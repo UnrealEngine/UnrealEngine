@@ -106,7 +106,7 @@ FAnimNextGraphInstance* FAnimNextGraphInstance::GetParentGraphInstance() const
 	}
 	else
 	{
-		return static_cast<FAnimNextGraphInstance*>(HostInstance.Pin().Get());
+		return static_cast<FAnimNextGraphInstance*>(HostInstance);
 	}
 }
 
@@ -219,12 +219,13 @@ void FAnimNextGraphInstance::AllocateVariablesInternal(const TSharedPtr<const UE
 
 	if (InParentGraphInstance.IsValid())
 	{
-		HostInstance = InParentGraphInstance;
-		RootGraphInstance = InParentGraphInstance.Pin()->GetRootGraphInstance();
+		const TSharedPtr<FAnimNextGraphInstance> ParentGraphInstance = InParentGraphInstance.Pin();
+		HostInstance = ParentGraphInstance.Get();
+		RootGraphInstance = ParentGraphInstance->GetRootGraphInstance();
 	}
 	else
 	{
-		HostInstance = ModuleInstance;
+		HostInstance = ModuleInstance.Pin().Get();
 		RootGraphInstance = this;
 	}
 

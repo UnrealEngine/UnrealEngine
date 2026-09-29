@@ -11,7 +11,7 @@ namespace UE::UAF::Tests
 	// component at a chosen depth. No asset and no variables are involved.
 	struct FUAFAnimNodeTestFixture
 	{
-		static void SetHost(FUAFAssetInstance& InInstance, const TSharedPtr<FUAFAssetInstance>& InHost)
+		static void SetHost(FUAFAssetInstance& InInstance, FUAFAssetInstance* InHost)
 		{
 			InInstance.HostInstance = InHost;
 		}

@@ -8,6 +8,7 @@
 #include "Script/UAFRigVMComponent.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/ScopeExit.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
@@ -23,15 +24,24 @@
 namespace UE::UAF::StateTree
 {
 	
-FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjectPtr<const UStateTree> InStateTree)
+FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const UAnimNextStateTree* InAsset)
 	: FUAFBlendStackNode(Context)
+	, Asset(InAsset)
+	, AssetInstance(InAsset, Context.GetVariablesOwner())
 {
 	InitializeAs<FUAFStateTreeNode>(Context);
-	
-	StateTree = InStateTree;
+
+	StateTree = Asset ? Asset->StateTree : nullptr;
 
 	if (StateTree)
 	{
+		// Initialize inside our variable scope
+		Context.PushVariablesOwner(&AssetInstance);
+		ON_SCOPE_EXIT
+		{
+			Context.PopVariablesOwner();
+		};
+
 		UObject* Owner = GetTransientPackage();
 #if ENABLE_ANIM_DEBUG 
 		Owner = const_cast<UObject*>(Context.GetHostObject());
@@ -56,76 +66,6 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjec
 
 		const FInstancedPropertyBag& StateTreeParameters = StateTree->GetDefaultParameters();
 		StateTreeExternalParameters.Reset();
-	
-		TArray<int32> StartPropertyOffsets;
-		FUAFRigVMComponent& RigVMComponent = Context.GetVariablesOwner()->GetOrAddComponent<FUAFRigVMComponent>();
-		const FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
-
-		// Variable Binding:  It might be possible to get this block of code working in a way where it binds the state tree variables to their values in the System/Module, but as-is the layouts mismatch and it fails.
-		// #if ENABLE_ANIM_DEBUG 
-		// if (!Context.GetVariablesOwner()->LayoutMatches(StateTree->GetDefaultParameters()))
-		// {
-		// 	UE_LOGF(LogAnimation, Error, "Anim StateTree Parameter Layout Mismatch: %ls - StateTree: %ls", *Owner->GetFName().ToString(),  *StateTree->GetOuter()->GetFName().ToString());
-		// 	StateTreeExecutionContext.Stop(EStateTreeRunStatus::Failed);
-		// 	return;
-		//}
-		// #endif // ENABLE_ANIM_DEBUG 
-		//
-		// const int32 NumVariables = StateTreeParameters.GetNumPropertiesInBag();
-		// for(int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
-		// {
-		// 	const FPropertyBagPropertyDesc& Desc = StateTreeParameters.GetPropertyBagStruct()->GetPropertyDescs()[VariableIndex];
-		// 	StartPropertyOffsets.Add(Desc.CachedProperty->GetOffset_ForInternal());
-		// }
-		//
-		// for (const FPropertyBindingCopyInfoBatch& Batch : StateTree->GetPropertyBindings().GetCopyBatches())
-		// {
-		// 	for (const FPropertyBindingCopyInfo& Copy : StateTree->GetPropertyBindings().Super::GetBatchCopies(Batch))
-		// 	{
-		// 		const FStateTreeDataHandle& Handle = Copy.SourceDataHandle.Get<FStateTreeDataHandle>();
-		// 		if (Handle.GetSource() == EStateTreeDataSourceType::ExternalGlobalParameterData)
-		// 		{
-		//
-		// 			const int32 RequiredOffset = [&Copy]()
-		// 			{
-		// 				if(Copy.SourceIndirection.Type == EPropertyBindingPropertyAccessType::Offset)
-		// 				{
-		// 					return (int32)Copy.SourceIndirection.Offset;
-		// 				}
-		//
-		// 				checkf(false, TEXT("Only expecting offset indirections for remapping"));
-		// 				return Copy.SourceLeafProperty->GetOffset_ForInternal();
-		// 			}();
-		//
-		// 			uint8* MemoryPtr = nullptr;
-		// 			const int32 NumOffsets = StartPropertyOffsets.Num();
-		// 			for (int32 Index = 0; Index < NumOffsets; ++Index)
-		// 			{
-		// 				const int32 NextOffset = (Index < (NumOffsets - 1)) ? StartPropertyOffsets[Index + 1] : INDEX_NONE;
-		// 				if (RequiredOffset >= StartPropertyOffsets[Index] && (RequiredOffset < NextOffset || NextOffset == INDEX_NONE))
-		// 				{
-		// 					// Incorporate the UPropertyBag root-level property offset into the remapped memory-ptr itself, so that the property-access indirection works "as-normal"
-		// 					MemoryPtr = (uint8*)ExtendedExecuteContext.ExternalVariableRuntimeData[Index].Memory - StartPropertyOffsets[Index];
-		// 					break;
-		// 				}
-		// 			}
-		// 			check(MemoryPtr != nullptr);
-		//
-		// 			if (StateTreeExternalParameters.Add(Copy, MemoryPtr))
-		// 			{
-		// #if ENABLE_ANIM_DEBUG 
-		// 						UE_CLOGF(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, "Mapped: Source: %ls\nTarget: %lsSize: %i\nOffset: %i\nType: %ls", *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
-		// 					}
-		// 					else
-		// 					{
-		// 						UE_CLOGF(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, "Skipped: Source: %ls\nTarget: %lsSize: %i\nOffset: %i\nType: %ls", *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
-		// #endif // ENABLE_ANIM_DEBUG 
-		// 			}
-		// 		}
-		// 	}
-		// }
-	
-		// StateTreeExecutionContext.SetExternalGlobalParameters(&StateTreeExternalParameters);
 
 		StateTreeExecutionContext.SetCollectExternalDataCallback(FOnCollectStateTreeExternalData::CreateLambda([this, &UAFStateTreeContext](const FStateTreeExecutionContext& Context, const UStateTree* InStateTree, TArrayView<const FStateTreeExternalDataDesc> ExternalDataDescs, TArrayView<FStateTreeDataView> OutDataViews) -> bool
 			{
@@ -151,9 +91,17 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjec
 	}
 }
 
+FUAFStateTreeNode::~FUAFStateTreeNode()
+{
+	// Ensure children are deleted before AssetInstance they may have references to (eg as the Host of their own)
+	ResetChildren();
+}
+
 void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(Controller_Update_StateTree, FColor::Blue);
+
+	Context.PushVariablesOwner(&AssetInstance);
 
 	FUAFBlendStackNode::PreUpdate(Context);
 
@@ -208,11 +156,20 @@ void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	ValidateSingleChild();
 }
-	
+
+void FUAFStateTreeNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
+{
+	FUAFBlendStackNode::PostUpdate(Context);
+
+	Context.PopVariablesOwner();
+}
+
 void FUAFStateTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 {
 	FUAFStateTreeNode* That = static_cast<FUAFStateTreeNode*>(This);
+	Collector.AddReferencedObject(That->Asset);
 	Collector.AddReferencedObject(That->StateTree);
+	Collector.AddPropertyReferencesWithStructARO(FUAFAssetInstance::StaticStruct(), &That->AssetInstance);
 }
 	
 void FUAFStateTreeNode::BlendTo(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeDesc* NodeDesc, const FUAFTransitionDesc* TransitionBlend)
@@ -250,7 +207,7 @@ FUAFAnimNodePtr  FUAFStateTreeNodeDesc::CreateInstance(FUAFAnimGraphUpdateContex
 {
 	if (StateTree && StateTree->StateTree)
 	{
-		return MakeAnimNode<FUAFStateTreeNode>(Context, StateTree->StateTree);
+		return MakeAnimNode<FUAFStateTreeNode>(Context, StateTree);
 	}
 
 	// The node has no state tree, and thus it can play nothing.

@@ -37,6 +37,7 @@ FName FUAFAnimTreeNodeDesc::GetAssetPropertyName() const
 FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset)
 	: FUAFAnimNode(Context)
 	, Asset(InAsset)
+	, AssetInstance(InAsset, Context.GetVariablesOwner())
 {
 	InitializeAs<FUAFAnimTreeNode>(Context);
 
@@ -44,7 +45,10 @@ FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UU
 	{
 		if (Asset->NodeDesc.IsValid())
 		{
+			// Construct the subtree inside our variable scope
+			Context.PushVariablesOwner(&AssetInstance);
 			AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
+			Context.PopVariablesOwner();
 		}
 		
 #if WITH_EDITOR
@@ -58,25 +62,37 @@ FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UU
 	}
 }
 
-void FUAFAnimTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+FUAFAnimTreeNode::~FUAFAnimTreeNode()
 {
-	Collector.AddReferencedObject(static_cast<FUAFAnimTreeNode*>(This)->Asset);
+	// Ensure children are deleted before AssetInstance they may have references to (eg as the Host of their own)
+	ResetChildren();
 }
 
-#if UAF_TRACE_ENABLED || WITH_EDITOR
-	
+void FUAFAnimTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+{
+	FUAFAnimTreeNode* That = static_cast<FUAFAnimTreeNode*>(This);
+	Collector.AddReferencedObject(That->Asset);
+	Collector.AddPropertyReferencesWithStructARO(FUAFAssetInstance::StaticStruct(), &That->AssetInstance);
+}
+
 void FUAFAnimTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 #if WITH_EDITOR
 	if (Asset && CompileCounter != Asset->GetCompileCounter())
 	{
 		CompileCounter = Asset->GetCompileCounter();
-		// Anim Tree has been recompiled, reinstantiate 
+		// Anim Tree has been recompiled 
 		ResetChildren();
+
+		// The recompiled asset's variable bags have a new layout, so the instance is rebuilt too
+		AssetInstance.InitializeFromAsset(Asset, Context.GetVariablesOwner());
+
 		if (Asset->NodeDesc.IsValid())
 		{
+			Context.PushVariablesOwner(&AssetInstance);
 			AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
-		}			
+			Context.PopVariablesOwner();
+		}
 		else
 		{
 			AddChild(MakeAnimNode<FUAFNullPoseNode>(Context));
@@ -89,8 +105,16 @@ void FUAFAnimTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", FConstStructView::Make(FUAFAssetTraceInfo(Asset)));
 	UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), Asset, Context.GetTotalWeight(), "Asset");
 
+	Context.PushVariablesOwner(&AssetInstance);
+	
+	TRACE_UAF_VARIABLES(&AssetInstance, Context.GetHostObject());
 }
-#endif // UAF_TRACE_ENABLED || WITH_EDITOR
+
+void FUAFAnimTreeNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
+{
+	FUAFAnimNode::PostUpdate(Context);
+	Context.PopVariablesOwner();
+}
 
 #if UAF_TRACE_ENABLED
 FString FUAFAnimTreeNode::GetDebugName() const

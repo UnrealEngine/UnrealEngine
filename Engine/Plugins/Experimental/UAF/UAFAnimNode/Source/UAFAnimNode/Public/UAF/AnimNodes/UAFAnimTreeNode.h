@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IUAFAnimNodeDescHasAsset.h"
+#include "UAFAssetInstance.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 
@@ -42,13 +43,14 @@ namespace UE::UAF
 	{
 	public:
 		UE_API FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree*  InAsset);
+		UE_API ~FUAFAnimTreeNode();
 
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
-#if UAF_TRACE_ENABLED || WITH_EDITOR
+		// Pushes AssetInstance as the variables owner for our subtree; PostUpdate pops it
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
-#endif
-		
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+
 #if UAF_TRACE_ENABLED
 		virtual FString GetDebugName() const override;
 		virtual UStruct* GetDebugStruct() const override;
@@ -60,6 +62,10 @@ namespace UE::UAF
 #if WITH_EDITOR
 		int32 CompileCounter = 0;
 #endif
+
+		// Holds the anim tree asset's own variables, so its Local-scope variables resolve against it
+		// rather than against the enclosing module or graph
+		FUAFAssetInstance AssetInstance;
 	};
 }
 

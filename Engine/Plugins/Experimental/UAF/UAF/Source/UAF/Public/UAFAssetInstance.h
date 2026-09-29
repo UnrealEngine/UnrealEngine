@@ -45,6 +45,16 @@ struct FUAFAssetInstance
 
 	UE_API explicit FUAFAssetInstance(UScriptStruct* InScriptStruct);
 
+	// Creates an instance holding the variables declared by InAsset
+	// @param	InAsset				The asset whose variables this instance holds. May be null, in which case the instance holds no variables.
+	// @param	InHost				The instance that Internal-scope lookups continue up into. null for a root. Must outlive this instance.
+	UE_API FUAFAssetInstance(const UUAFSharedVariables* InAsset, FUAFAssetInstance* InHost);
+
+	// (Re)initializes an existing UAFAssetInstance from a Shared Variables asset (used on Recompile etc)
+	// @param	InAsset				The asset whose variables this instance holds. May be null, in which case the instance holds no variables.
+	// @param	InHost				The instance that Internal-scope lookups continue up into. null for a root. Must outlive this instance.
+	UE_API void InitializeFromAsset(const UUAFSharedVariables* InAsset, FUAFAssetInstance* InHost);
+
 	// Get the asset that this instance represents
 	template<typename AssetType>
 	const AssetType* GetAsset() const
@@ -255,7 +265,7 @@ struct FUAFAssetInstance
 	// Get the instance (graph, module etc.) that owns/hosts us
 	FUAFAssetInstance* GetHost() const
 	{
-		return HostInstance.Pin().Get();
+		return HostInstance;
 	}
 
 	// Get the root module instance that owns us. Can be nullptr in some cases, such as automated tests.
@@ -372,8 +382,8 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<const UScriptStruct> ScriptStruct;
 
-	// The instance (graph, module etc.) that owns/hosts us
-	TWeakPtr<FUAFAssetInstance> HostInstance;
+	// The instance (graph, module etc.) that owns/hosts us. Hosts must always outlive the instances they host
+	FUAFAssetInstance* HostInstance = nullptr;
 
 	friend UE::UAF::FInjectionInfo;
 	friend FAnimNextModuleInjectionComponent;
