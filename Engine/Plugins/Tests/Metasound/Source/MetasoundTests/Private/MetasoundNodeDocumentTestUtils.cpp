@@ -8,7 +8,6 @@
 #include "Containers/UnrealString.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundBuilderSubsystem.h"
-#include "MetasoundDynamicInterfaceNodeConfiguration.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendGraph.h"
@@ -126,29 +125,6 @@ namespace MetasoundNodeTestsPrivate
 
 			return true;
 		}
-
-		// The configuration that resolves InNode to one shape. From the registry, since the builder drops one of any other type.
-		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> MakeNodeConfiguration(FAutomationTestBase& InTest,
-			const FNodeClassRegistryKey& InKey, const FNodeUnderTest& InNode)
-		{
-			TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(InKey);
-
-			FMetaSoundDynamicInterfaceNodeConfiguration* DynamicConfiguration = Configuration.IsValid()
-				? Configuration.GetMutablePtr<FMetaSoundDynamicInterfaceNodeConfiguration>()
-				: nullptr;
-
-			if (!DynamicConfiguration)
-			{
-				InTest.AddError(FString::Printf(TEXT("%s does not register a dynamic interface node configuration, so its variants and sub-interfaces cannot be selected"), *InKey.ToString()));
-
-				return {};
-			}
-
-			DynamicConfiguration->VariantSelections = InNode.VariantSelections;
-			DynamicConfiguration->SubInterfaceCounts = InNode.SubInterfaceCounts;
-
-			return Configuration;
-		}
 	}
 
 	FMetaSoundFrontendDocumentBuilder& FSingleNodeDocument::GetDocumentBuilder()
@@ -221,11 +197,11 @@ namespace MetasoundNodeTestsPrivate
 			return Document;
 		}
 
-		// Fall back to a configuration built from the node's own variant selections and counts.
-		if (!InNodeConfiguration.IsValid() && InNode.IsConfigured())
+		// With no explicit configuration, build one from the registry and apply the node's variant selections and counts to it. A
+		// configurable class with nothing selected gets the registry default, the same one AddNodeInternal already attached.
+		if (!InNodeConfiguration.IsValid())
 		{
-			InNodeConfiguration = DocumentInternal::MakeNodeConfiguration(InTest, Key, InNode);
-			if (!InNodeConfiguration.IsValid())
+			if (MakeNodeConfiguration(InTest, Key, InNode, InNodeConfiguration) == ENodeConfigurationResult::Failed)
 			{
 				// MakeNodeConfiguration already logged why the class could not carry one.
 				Document.Builder.Reset();

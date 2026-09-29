@@ -13,7 +13,9 @@
 #include "HAL/PlatformTime.h"
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundDataReference.h"
+#include "MetasoundDynamicInterfaceNodeConfiguration.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendGraphBuilder.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendRegistryKey.h"
@@ -26,8 +28,10 @@
 #include "MetasoundVertexData.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 
 // Setup the node DSP tests share: the settings every operator is built at, node creation straight from the registry, input
@@ -98,8 +102,8 @@ namespace MetasoundNodeTestsPrivate
 		return InNode;
 	}
 
-	// Maps old indexed vertex names onto sub-interface instance naming. Instance 0 keeps the bare name, the rest are _1 upwards, 
-	// to remain consistant with TInterfaceConfigurationBuilder::SetNumSubInterfaces().
+	// Maps old indexed vertex names onto sub-interface instance naming. Instance 0 keeps the bare name, the rest are _1 upwards,
+	// to remain consistent with TInterfaceConfigurationBuilder::SetNumSubInterfaces().
 	inline TMap<FName, FName> MakeIndexedVertexRemap(const TCHAR* InOldNameFormat, const TCHAR* InNewBaseName, int32 InCount)
 	{
 		TMap<FName, FName> Remap;
@@ -279,34 +283,51 @@ namespace MetasoundNodeTestsPrivate
 		return INodeClassRegistry::GetChecked().FindDefaultVertexInterface(Key, VertexInterface);
 	}
 
-	// The vertex interface to build InNode's instance from. Variants and sub-interface counts resolve here, since both are read
-	// back off the instance interface when the operator is created.
-	inline bool ResolveVertexInterface(FAutomationTestBase& InTest, const Metasound::Frontend::FNodeClassRegistryKey& InKey,
-		const FNodeUnderTest& InNode, Metasound::FVertexInterface& OutVertexInterface)
+	// Whether a class needs a configuration to name one instantiation, and whether the case could supply one.
+	enum class ENodeConfigurationResult : uint8
 	{
-		using namespace Metasound;
+		Unconfigured, // The class registers no configuration, so its default instantiation is the only shape it has.
+		Configured,   // The class registers one, carrying whatever shape the case named.
+		Failed        // The case named a shape the class cannot carry. Already reported as a test error.
+	};
+
+	// Builds the configuration that resolves InNode to one shape. Sourced from the registry so its script struct always matches
+	// the class, then filled with the case's variant selections and sub-interface counts.
+	inline ENodeConfigurationResult MakeNodeConfiguration(FAutomationTestBase& InTest, const Metasound::Frontend::FNodeClassRegistryKey& InKey,
+		const FNodeUnderTest& InNode, TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& OutConfiguration)
+	{
 		using namespace Metasound::Frontend;
 
-		INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
-
-		if (!InNode.IsConfigured())
+		OutConfiguration = INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(InKey);
+		if (!OutConfiguration.IsValid())
 		{
-			return Registry.FindDefaultVertexInterface(InKey, OutVertexInterface);
+			if (InNode.IsConfigured())
+			{
+				InTest.AddError(FString::Printf(TEXT("%s registers no node configuration, so the variants and sub-interface counts this case names cannot be applied"), *InKey.ToString()));
+
+				return ENodeConfigurationResult::Failed;
+			}
+
+			return ENodeConfigurationResult::Unconfigured;
 		}
 
-		FClassInterface ClassInterface;
-		if (!Registry.FindClassInterface(InKey, ClassInterface))
+		// Only a dynamic interface configuration carries selections. A class with a configuration type of its own reshapes
+		// itself and leaves a case nothing to select, so it is configured without anything being written here.
+		if (InNode.IsConfigured())
 		{
-			return false;
+			FMetaSoundDynamicInterfaceNodeConfiguration* DynamicConfiguration = OutConfiguration.GetMutablePtr<FMetaSoundDynamicInterfaceNodeConfiguration>();
+			if (!DynamicConfiguration)
+			{
+				InTest.AddError(FString::Printf(TEXT("%s does not register a dynamic interface node configuration, so its variants and sub-interfaces cannot be selected"), *InKey.ToString()));
+
+				return ENodeConfigurationResult::Failed;
+			}
+
+			DynamicConfiguration->VariantSelections = InNode.VariantSelections;
+			DynamicConfiguration->SubInterfaceCounts = InNode.SubInterfaceCounts;
 		}
 
-		// An unsupported selection is ignored and the facade falls back to its first type.
-		InTest.AddInfo(FString::Printf(TEXT("Configuring %s with %d variant selection(s) and %d sub-interface count(s)"),
-			*InKey.ToString(), InNode.VariantSelections.Num(), InNode.SubInterfaceCounts.Num()));
-
-		OutVertexInterface = ClassInterface.CreateVertexInterface(InNode.SubInterfaceCounts, InNode.VariantSelections);
-
-		return true;
+		return ENodeConfigurationResult::Configured;
 	}
 
 	// Resolves InNode, records the key it resolved to so the test report says which version actually ran, then pulls that node
@@ -328,18 +349,51 @@ namespace MetasoundNodeTestsPrivate
 
 		InTest.AddInfo(FString::Printf(TEXT("Resolved '%s' to %s"), *InNode.ClassName.ToString(), *Key.ToString()));
 
-		FVertexInterface VertexInterface;
-		if (!ResolveVertexInterface(InTest, Key, InNode, VertexInterface))
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
+		const ENodeConfigurationResult ConfigurationResult = MakeNodeConfiguration(InTest, Key, InNode, Configuration);
+		if (ConfigurationResult == ENodeConfigurationResult::Failed)
 		{
-			InTest.AddError(FString::Printf(TEXT("%s is registered but exposes no interface to build an instance from"), *Key.ToString()));
-
+			// MakeNodeConfiguration already logged what the case asked for that the class could not carry.
 			return TUniquePtr<INode>();
 		}
 
-		TUniquePtr<INode> Node = INodeClassRegistry::GetChecked().CreateNode(Key, FNodeData{ "TestNode", FGuid(), MoveTemp(VertexInterface) });
+		// A class with no configuration has one default instantiation and is built straight from it. NodeTest::CreateConfiguredNode
+		// ensures on an empty configuration, so those classes must not go through it.
+		if (ConfigurationResult == ENodeConfigurationResult::Unconfigured)
+		{
+			INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
+
+			FVertexInterface VertexInterface;
+			if (!Registry.FindDefaultVertexInterface(Key, VertexInterface))
+			{
+				InTest.AddError(FString::Printf(TEXT("%s is registered but exposes no default vertex interface"), *Key.ToString()));
+
+				return TUniquePtr<INode>();
+			}
+
+			TUniquePtr<INode> Node = Registry.CreateNode(Key, FNodeData{ "TestNode", FGuid(), MoveTemp(VertexInterface) });
+			if (!Node.IsValid())
+			{
+				InTest.AddError(FString::Printf(TEXT("The registry declined to create a node for %s"), *Key.ToString()));
+			}
+
+			return Node;
+		}
+
+		// Name the shape rather than count its entries: "1 sub-interface count(s)" reads the same for Trigger Any at two inputs
+		// and at eight, which is exactly the distinction the count-varying cases turn on.
+		check(Configuration.IsValid());
+		FString ConfigurationText;
+		Configuration.GetScriptStruct()->ExportText(ConfigurationText, Configuration.GetMemory(), nullptr, nullptr, PPF_None, nullptr);
+		InTest.AddInfo(FString::Printf(TEXT("Configuring %s with %s"), *Key.ToString(), *ConfigurationText));
+
+		// Resolves the vertex interface for the named shape and carries the configuration's operator data onto the node. A
+		// misspelled variant or sub-interface name is ignored rather than rejected and an out-of-range count is clamped to the
+		// declared range, so a mis-authored shape surfaces downstream as a vertex mismatch rather than here.
+		TUniquePtr<INode> Node = NodeTest::CreateConfiguredNode(Key, Configuration, "TestNode", FGuid());
 		if (!Node.IsValid())
 		{
-			InTest.AddError(FString::Printf(TEXT("The registry declined to create a node for %s"), *Key.ToString()));
+			InTest.AddError(FString::Printf(TEXT("The registry declined to create a node for %s in the requested shape"), *Key.ToString()));
 		}
 
 		return Node;
