@@ -115,6 +115,13 @@ class UNotifyState_AlignmentBase : public UAnimNotifyState
     {
 		AlignOffset = NewTransform;
     }
+
+	// For automating setting the Disable variable name on the NotifyState
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "TechAnimUtils")
+	void SetDisableName(FName NewName)
+	{
+		Disable = NewName;
+	}
 #endif
 
 	// Optional bone to Align to target transform
