@@ -18,6 +18,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "BlueNoise.h"
+#include "SystemTextures.h"
 
 DECLARE_GPU_STAT(GaussianSplat);
 
@@ -47,9 +48,10 @@ static TAutoConsoleVariable<int32> CVarGaussianSplatHardwareRasterization(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarGaussianSplatGPUDrivenPipeline(
-	TEXT("r.GaussianSplat.GPUDrivenPipeline"),
+	TEXT("r.GaussianSplat.Debug.GPUDrivenPipeline"),
 	1,
-	TEXT("Enables GPU-Driven Pipeline (default = 1)"),
+	TEXT("Enables GPU-Driven Pipeline (default = 1)\n")
+	TEXT("Requires debug mode to toggle"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarGaussianSplatBlueNoise(
@@ -98,15 +100,17 @@ static TAutoConsoleVariable<float> CVarGaussianSplatShadingOpacityThreshold(
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarGaussianSplatShadingFrustumCull(
-	TEXT("r.GaussianSplat.Shading.FrustumCull"),
+	TEXT("r.GaussianSplat.Debug.FrustumCull"),
 	1,
-	TEXT("Apply frustum culling during shading (default = 1)"),
+	TEXT("Apply frustum culling during shading (default = 1)\n")
+	TEXT("Requires debug mode to toggle"),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarGaussianSplatClusterCulling(
-	TEXT("r.GaussianSplat.ClusterCulling"),
+	TEXT("r.GaussianSplat.Debug.ClusterCulling"),
 	1,
-	TEXT("Bundle splats into clusters and apply view-based culling (default = 1)"),
+	TEXT("Bundle splats into clusters and apply view-based culling (default = 1)\n")
+	TEXT("Requires debug mode to toggle"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<float> CVarGaussianSplatExpectedDepthScale(
@@ -496,13 +500,9 @@ class FShadeGaussianSplatCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FShadeGaussianSplatCS, FGlobalShader);
 
 	// Permutations
-	class FCoordinateSpace : SHADER_PERMUTATION_INT ("COORDINATE_SPACE", 3);
-	class FGpuDrivenPipeline : SHADER_PERMUTATION_BOOL("GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE");
-	class FClustering : SHADER_PERMUTATION_BOOL("GAUSSIAN_SPLAT_CLUSTERING");
-	class FFrustumCull : SHADER_PERMUTATION_BOOL("FRUSTUM_CULL");
+	class FShaderDebug : SHADER_PERMUTATION_BOOL("SHADER_DEBUG");
 	class FSHDegree : SHADER_PERMUTATION_INT ("SH_DEGREE", 4);
-	class FWriteSortKeys : SHADER_PERMUTATION_BOOL("GAUSSIAN_SPLAT_WRITE_SORT_KEYS");
-	using FPermutationDomain = TShaderPermutationDomain<FCoordinateSpace, FGpuDrivenPipeline, FClustering, FFrustumCull, FSHDegree, FWriteSortKeys>;
+	using FPermutationDomain = TShaderPermutationDomain<FShaderDebug, FSHDegree>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		// Scene data
@@ -510,6 +510,12 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		// Need private dependency on the Renderer module in your Build.cs:
 		// PrivateDependencyModuleNames.Add("Renderer");
 		// SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
+
+		// Debug pipeline configurations require FShaderDebug=1
+		SHADER_PARAMETER(uint32, DebugGpuDrivenPipeline)
+		SHADER_PARAMETER(uint32, DebugClustering)
+		SHADER_PARAMETER(uint32, DebugFrustumCull)
+		SHADER_PARAMETER(uint32, DebugWriteSortKeys)
 
 		// Transform data
 		SHADER_PARAMETER(FMatrix44f, LocalToWorld)
@@ -537,6 +543,9 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, ColorScale)
 		SHADER_PARAMETER(FVector4f, ColorBias)
 
+		// Spherical harmonics
+		SHADER_PARAMETER(uint32, SHCoordinateSpace)
+
 		// Per-component overrides
 		SHADER_PARAMETER(float, PointScaleFactor)
 		SHADER_PARAMETER(float, OpacityScale)
@@ -554,17 +563,6 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, SortKeyBits)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		const FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FClustering>() && !PermutationVector.Get<FGpuDrivenPipeline>())
-		{
-			return false;
-		}
-
-		return FGlobalShader::ShouldCompilePermutation(Parameters);
-	}
-
 	static int32 GetThreadGroupSize1D() { return 64; }
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -572,8 +570,7 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_1D"), GetThreadGroupSize1D());
 
-		const FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FGpuDrivenPipeline>() && PlatformSupportsWaveOps(Parameters.Platform))
+		if (PlatformSupportsWaveOps(Parameters.Platform))
 		{
 			OutEnvironment.SetDefine(TEXT("GAUSSIAN_SPLAT_USE_WAVE_OPS"), 1);
 			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
@@ -1086,8 +1083,7 @@ void RasterizeHardware(
 	ERenderTargetLoadAction ColorLoadAction = ERenderTargetLoadAction::ELoad
 )
 {
-	const bool bGpuDrivenPipeline = GaussianSplat::IsGPUDrivenPipeline();
-	checkf(!bGpuDrivenPipeline || SplatCountBuffer, TEXT("GaussianSplat GPU-driven pipeline requires SplatCountBuffer"));
+	const bool bGpuDrivenPipeline = (SplatCountBuffer != nullptr);
 
 	const EGaussianSplatDepthMode DepthMode = GetDepthMode(View.GetShaderPlatform());
 	const uint32 SortElementCount = NumSplats;
@@ -1752,8 +1748,16 @@ static void RenderProxyInternal(
 		TEXT("GaussianSplat.ShadedBuffer")
 	);
 
-	const bool bGpuDrivenPipeline = GaussianSplat::IsGPUDrivenPipeline();
-	const bool bClusterDispatch = bGpuDrivenPipeline && RenderProxy.HasClusters() && IsClusterCullingEnabled();
+	// Debug pipeline configurations
+	const bool bDebug = IsDebug();
+	const bool bShadeDebug = bDebug || !RenderProxy.HasClusters() || !bHWRaster;
+	const bool bGpuDrivenPipeline = bHWRaster && (!bDebug || GaussianSplat::IsGPUDrivenPipeline());
+	const bool bClusterDispatch = bGpuDrivenPipeline && RenderProxy.HasClusters() && (!bDebug || IsClusterCullingEnabled());
+	const bool bShadeFrustumCull = !bDebug || IsFrustumCullingEnabledForShading();
+	if (!bClusterDispatch)
+	{
+		NumSplats = RenderProxy.GetNumLOD0Splats();
+	}
 	FRDGBufferRef SplatCountBuffer = nullptr;
 
 	FRDGBufferRef SortKeyBuffer = nullptr;
@@ -1842,17 +1846,24 @@ static void RenderProxyInternal(
 		}
 
 		FShadeGaussianSplatCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FShadeGaussianSplatCS::FCoordinateSpace>(static_cast<int>(RenderProxy.SHCoordinateSpace));
-		PermutationVector.Set<FShadeGaussianSplatCS::FGpuDrivenPipeline>(bGpuDrivenPipeline);
-		PermutationVector.Set<FShadeGaussianSplatCS::FClustering>(bClusterDispatch);
-		PermutationVector.Set<FShadeGaussianSplatCS::FFrustumCull>(IsFrustumCullingEnabledForShading());
+		PermutationVector.Set<FShadeGaussianSplatCS::FShaderDebug>(bShadeDebug);
 		PermutationVector.Set<FShadeGaussianSplatCS::FSHDegree>(FMath::Clamp(RenderProxy.SHDegree, 0, 3));
-		PermutationVector.Set<FShadeGaussianSplatCS::FWriteSortKeys>(bHWRaster);
 		TShaderMapRef<FShadeGaussianSplatCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()), PermutationVector);
 		FShadeGaussianSplatCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadeGaussianSplatCS::FParameters>();
+
+		auto CreateDummyUAV = [&GraphBuilder](const TCHAR* Name)
+		{
+			return GraphBuilder.CreateUAV(GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), Name), PF_R32_UINT);
+		};
 		{
 			// Scene
 			PassParameters->View = View.ViewUniformBuffer;
+
+			// Debug pipeline configurations
+			PassParameters->DebugGpuDrivenPipeline = bGpuDrivenPipeline ? 1u : 0u;
+			PassParameters->DebugClustering = bClusterDispatch ? 1u : 0u;
+			PassParameters->DebugFrustumCull = bShadeFrustumCull ? 1u : 0u;
+			PassParameters->DebugWriteSortKeys = bHWRaster ? 1u : 0u;
 
 			// Transform
 			PassParameters->LocalToWorld = RenderProxy.LocalToWorld;
@@ -1870,6 +1881,13 @@ static void RenderProxyInternal(
 				PassParameters->ClusterCountBuffer = GraphBuilder.CreateSRV(ClusterCountBuffer, PF_R32_UINT);
 				PassParameters->IndirectArgs = ShadeIndirectArgs;
 			}
+			else
+			{
+				// Default bindings when disabled
+				PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FGaussianSplatCluster)));
+				PassParameters->ClusterIndexBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(uint32)), PF_R32_UINT);
+				PassParameters->ClusterCountBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(uint32)), PF_R32_UINT);
+			}
 
 			// Compression
 			PassParameters->BufferFormat = RenderProxy.BufferFormat;
@@ -1883,6 +1901,9 @@ static void RenderProxyInternal(
 			PassParameters->SHScale = RenderProxy.SHScale;
 			PassParameters->SHBias = RenderProxy.SHBias;
 
+			// Spherical harmonics
+			PassParameters->SHCoordinateSpace = static_cast<uint32>(RenderProxy.SHCoordinateSpace);
+
 			// Per-component overrides
 			PassParameters->PointScaleFactor = RenderProxy.PointScaleFactor;
 			PassParameters->OpacityScale     = RenderProxy.OpacityScale;
@@ -1891,10 +1912,12 @@ static void RenderProxyInternal(
 
 			// Output
 			PassParameters->RWShadedGaussianSplatBuffer = GraphBuilder.CreateUAV(ShadedGaussianSplatBuffer);
-			PassParameters->RWSplatCount = SplatCountBuffer ? GraphBuilder.CreateUAV(SplatCountBuffer, PF_R32_UINT) : nullptr;
+			PassParameters->RWSplatCount = SplatCountBuffer
+				? GraphBuilder.CreateUAV(SplatCountBuffer, PF_R32_UINT)
+				: CreateDummyUAV(TEXT("GaussianSplat.SplatCount.Dummy"));
 
-			PassParameters->RWSortKeys   = bHWRaster ? GraphBuilder.CreateUAV(SortKeyBuffer, PF_R32_UINT) : nullptr;
-			PassParameters->RWSortValues = bHWRaster ? GraphBuilder.CreateUAV(SplatIndexBuffer, PF_R32_UINT) : nullptr;
+			PassParameters->RWSortKeys   = bHWRaster ? GraphBuilder.CreateUAV(SortKeyBuffer, PF_R32_UINT)    : CreateDummyUAV(TEXT("GaussianSplat.SortKeyBuffer.Dummy"));
+			PassParameters->RWSortValues = bHWRaster ? GraphBuilder.CreateUAV(SplatIndexBuffer, PF_R32_UINT) : CreateDummyUAV(TEXT("GaussianSplat.SplatIndexBuffer.Dummy"));
 			PassParameters->SortKeyFrontToBack = bExpectedDepth ? 1u : 0u;
 			PassParameters->SortKeyBits        = GetSortKeyBits(View.GetShaderPlatform());
 		}

@@ -52,6 +52,7 @@ FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Comp
 	TSharedPtr<FGaussianSplatRenderResource> Resource = GaussianSplat->GetResource();
 
 	Proxy->NumSplats = Resource->GetNumSplats();
+	Proxy->NumLOD0Splats = Resource->GetNumLOD0Splats();
 	Proxy->SHDegree = Resource->GetSHDegree();
 	Proxy->SHCoordinateSpace = GaussianSplat->GetSHCoordinateSpace();
 
