@@ -42,7 +42,8 @@ namespace Chaos
 /** Cached result of a single suspension raycast, reused during resimulation.
  *  During resim the vehicle position differs from the original frame, so we
  *  cache the ground-plane data (hit point, normal, surface properties) and
- *  recompute the spring length each resim frame via ray-plane intersection. */
+ *  recompute the spring length each resim frame via ray-plane intersection.
+ *  The ground body and hit object are cached with the plane and restored with it. */
 struct FCachedSuspensionRaycast
 {
 	bool bHasHit = false;
@@ -55,6 +56,12 @@ struct FCachedSuspensionRaycast
 
 	TEnumAsByte<EPhysicalSurface> SurfaceType = EPhysicalSurface::SurfaceType_Default;
 	float SurfaceFriction = 1.f;
+
+	/** The live hit called SetGroundInteraction; GroundParticle is what it passed (null for a static body). */
+	bool bHasGroundInteraction = false;
+	Chaos::FPBDRigidParticleHandle* GroundParticle = nullptr;
+	/** The hit object the live path gave FSuspensionTargetPoint. */
+	IPhysicsProxyBase* HitProxy = nullptr;
 };
 
 class FModularVehicleSimulation;
@@ -172,6 +179,8 @@ public:
 	{
 		int32 PhysicsFrame = INDEX_NONE;
 		bool bValid = false;
+		/** Scene body generation when written; GroundParticle and HitProxy may be freed once it changes. */
+		uint32 SceneBodyGeneration = 0;
 		TArray<FCachedSuspensionRaycast> Raycasts;
 	};
 
@@ -183,6 +192,12 @@ public:
 	const FSuspensionRaycastCacheFrame* FindSuspensionRaycastCache(const int32 PhysicsFrame) const;
 	FSuspensionRaycastCacheFrame& AcquireSuspensionRaycastCache(const int32 PhysicsFrame);
 	void InvalidateSuspensionRaycastCache();
+
+	/**
+	 * Marks every cached suspension raycast frame stale. Call when a physics body is unregistered, before it leaves the
+	 * scene (game thread) and before it is freed (physics thread). Thread safe.
+	 */
+	UE_API static void NotifySceneBodyUnregistered();
 
 	FModularVehicleSimulationCallback VehicleSimulationCallback;
 

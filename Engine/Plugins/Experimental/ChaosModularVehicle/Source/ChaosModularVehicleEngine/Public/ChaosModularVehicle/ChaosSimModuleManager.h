@@ -122,6 +122,7 @@ private:
 	FDelegateHandle OnNetDriverCreatedHandle;
 	FDelegateHandle OnPhysScenePreTickHandle;
 	FDelegateHandle OnPhysScenePostTickHandle;
+	FDelegateHandle ParticleUnregisteredGTHandle;
 
 	static UE_API FDelegateHandle OnPostWorldInitializationHandle;
 	static UE_API FDelegateHandle OnWorldCleanupHandle;

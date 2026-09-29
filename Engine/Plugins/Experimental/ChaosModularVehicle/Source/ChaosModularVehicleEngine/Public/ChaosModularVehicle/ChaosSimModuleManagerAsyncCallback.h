@@ -349,7 +349,7 @@ struct FChaosSimModuleManagerAsyncOutput : public Chaos::FSimCallbackOutput
  * Async callback from the Physics Engine where we can perform our vehicle simulation
  */
 class FChaosSimModuleManagerAsyncCallback : public Chaos::TSimCallbackObject<FChaosSimModuleManagerAsyncInput, FChaosSimModuleManagerAsyncOutput
-	, Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::Rewind | Chaos::ESimCallbackOptions::ContactModification | Chaos::ESimCallbackOptions::PostSolve>
+	, Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::Rewind | Chaos::ESimCallbackOptions::ContactModification | Chaos::ESimCallbackOptions::PostSolve | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
 public:
 	UE_API virtual FName GetFNameForStatId() const override;
@@ -358,6 +358,7 @@ private:
 	UE_API virtual void OnPreSimulate_Internal() override;
 	UE_API virtual void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifications) override;
 	UE_API virtual void OnPostSolve_Internal() override;
+	UE_API virtual void OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
 };
 
 #undef UE_API

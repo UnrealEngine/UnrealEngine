@@ -3,6 +3,7 @@
 #include "ChaosModularVehicle/ChaosSimModuleManager.h"
 #include "ChaosModularVehicle/ModuleInputTokenStore.h"
 #include "ChaosModularVehicle/ModularVehicleBaseComponent.h"
+#include "ChaosModularVehicle/ModularVehicleSimulationCU.h"
 #include "PBDRigidsSolver.h"
 #include "GameFramework/HUD.h" // for ShowDebugInfo
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -155,6 +156,15 @@ void FChaosSimModuleManager::RegisterCallbacks(UWorld* InWorld)
 	check(AsyncCallback == nullptr);
 	AsyncCallback = Scene.GetSolver()->CreateAndRegisterSimCallbackObject_External<FChaosSimModuleManagerAsyncCallback>();
 
+	// Fires before the particle leaves the scene, so cached suspension raycasts never point at a removed body.
+PRAGMA_DISABLE_INTERNAL_WARNINGS
+	ParticleUnregisteredGTHandle = Scene.GetSolver()->AddParticleUnregisteredGTCallback(
+		FSolverParticleUnregisteredGT::FDelegate::CreateLambda([](Chaos::FSingleParticlePhysicsProxy* /*Proxy*/, Chaos::FUniqueIdx /*UniqueIdx*/)
+		{
+			FModularVehicleSimulation::NotifySceneBodyUnregistered();
+		}));
+PRAGMA_ENABLE_INTERNAL_WARNINGS
+
 	if (FNetworkPhysicsCallback* SolverCallback = static_cast<FNetworkPhysicsCallback*>(Scene.GetSolver()->GetRewindCallback()))
 	{
 		SolverCallback->InjectInputsExternal.AddRaw(this, &FChaosSimModuleManager::InjectInputs_External);
@@ -167,6 +177,14 @@ void FChaosSimModuleManager::UnregisterCallbacks()
 	Scene.OnPhysScenePostTick.Remove(OnPhysScenePostTickHandle);
 	FWorldDelegates::OnNetDriverCreated.Remove(OnNetDriverCreatedHandle);
 	
+	if (ParticleUnregisteredGTHandle.IsValid())
+	{
+PRAGMA_DISABLE_INTERNAL_WARNINGS
+		Scene.GetSolver()->RemoveParticleUnregisteredGTCallback(ParticleUnregisteredGTHandle);
+PRAGMA_ENABLE_INTERNAL_WARNINGS
+		ParticleUnregisteredGTHandle.Reset();
+	}
+
 	if (AsyncCallback)
 	{
 		Scene.GetSolver()->UnregisterAndFreeSimCallbackObject_External(AsyncCallback);

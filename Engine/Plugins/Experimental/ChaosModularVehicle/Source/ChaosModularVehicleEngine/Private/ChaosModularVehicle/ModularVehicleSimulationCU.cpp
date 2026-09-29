@@ -22,6 +22,10 @@
 #include "Engine/OverlapResult.h"
 #include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 
+#include "AutoRTFM.h"
+
+#include <atomic>
+
 FModularVehicleDebugParams GModularVehicleDebugParams;
 DEFINE_LOG_CATEGORY(LogModularVehicleSim);
 
@@ -36,8 +40,43 @@ FAutoConsoleVariableRef CVarModularVehicleResimRaycastCache(TEXT("p.ModularVehic
 bool bModularVehicle_IgnoreQueryOnlyShapesForSuspension = true;
 FAutoConsoleVariableRef CVarModularVehicleIgnoreQueryOnlyShapesForSuspension(TEXT("p.ModularVehicle.IgnoreQueryOnlyShapesForSuspension"), bModularVehicle_IgnoreQueryOnlyShapesForSuspension, TEXT("Whether to ignore QueryOnly shapes for suspension raycasts."));
 
-bool bModularVehicle_ResimRaycastCache_IncludeLocalPlayer = false;
-FAutoConsoleVariableRef CVarModularVehicleResimRaycastCacheIncludeLocalPlayer(TEXT("p.ModularVehicle.ResimRaycastCache.IncludeLocalPlayer"), bModularVehicle_ResimRaycastCache_IncludeLocalPlayer, TEXT("When enabled (alongside ResimRaycastCache.Enabled), also use the cached suspension raycasts during resim for the locally controlled vehicle. When disabled, the locally controlled vehicle always performs full raycasts during resim and only simulated proxies use the cache."));
+#if !UE_BUILD_SHIPPING
+bool bModularVehicle_ResimRaycastCache_DebugIncludeLocalPlayer = false;
+FAutoConsoleVariableRef CVarModularVehicleResimRaycastCacheDebugIncludeLocalPlayer(TEXT("p.ModularVehicle.ResimRaycastCache.Debug.IncludeLocalPlayer"), bModularVehicle_ResimRaycastCache_DebugIncludeLocalPlayer, TEXT("Testing only, not in Shipping. Also let the locally controlled vehicle use the resim raycast cache, so a single-vehicle test exercises it."));
+#endif
+
+namespace ModularVehicleSuspensionCache
+{
+	std::atomic<uint32> SceneBodyGeneration{ 0 };
+
+	/** The cached ground bodies still exist and are still in the scene. */
+	bool AreBodiesValid(const FModularVehicleSimulation::FSuspensionRaycastCacheFrame& Frame)
+	{
+		if (Frame.SceneBodyGeneration != SceneBodyGeneration.load(std::memory_order_relaxed))
+		{
+			return false;
+		}
+		for (const FCachedSuspensionRaycast& Raycast : Frame.Raycasts)
+		{
+			// Unregistering disables a particle at once but frees it frames later.
+			if (Raycast.GroundParticle && Raycast.GroundParticle->Disabled())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+void FModularVehicleSimulation::NotifySceneBodyUnregistered()
+{
+	// A Verse transaction can unregister a body on the game thread, and AutoRTFM forbids atomic writes inside one.
+	// An extra bump from a transaction that later aborts only costs one live trace.
+	UE_AUTORTFM_OPEN
+	{
+		ModularVehicleSuspensionCache::SceneBodyGeneration.fetch_add(1, std::memory_order_relaxed);
+	};
+}
 
 #if CHAOS_DEBUG_DRAW
 FAutoConsoleVariableRef CVarChaosModularVehiclesShowRaycasts(TEXT("p.ModularVehicle.ShowSuspensionRaycasts"), GModularVehicleDebugParams.ShowSuspensionRaycasts, TEXT("Enable/Disable Suspension Raycast Visualisation."));
@@ -277,15 +316,18 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 		
 		const TArray<FSimModuleTree::FSimModuleNode>& ModuleArray = SimModuleTree->GetSimulationModuleTree();
 
-		// Simulated proxies always use the cache; the locally controlled vehicle only
-		// uses it when explicitly opted in via the IncludeLocalPlayer CVar.
-		const bool bControllerAllowsCache = !InputData.bIsLocallyControlled || bModularVehicle_ResimRaycastCache_IncludeLocalPlayer;
+		// Only vehicles this client does not control replay cached contacts; the locally controlled vehicle always
+		// traces.
+		bool bControllerAllowsCache = !InputData.bIsLocallyControlled;
+#if !UE_BUILD_SHIPPING
+		bControllerAllowsCache |= bModularVehicle_ResimRaycastCache_DebugIncludeLocalPlayer;
+#endif
 		const bool bCacheEnabled = bModularVehicle_ResimRaycastCache_Enabled && bUsingNetworkPhysicsPrediction && bControllerAllowsCache;
 		const bool bWriteCache = bCacheEnabled && !bIsResimming;
-		// Only usable if this exact frame was cached; otherwise fall through to a live trace.
+		// Only usable if this exact frame was cached and its ground bodies still exist; otherwise fall through to a live trace.
 		const FSuspensionRaycastCacheFrame* ResimCacheFrame = (bCacheEnabled && bIsResimming)
 			? FindSuspensionRaycastCache(CurrentPhysicsFrame) : nullptr;
-		const bool bUseResimCache = ResimCacheFrame != nullptr;
+		const bool bUseResimCache = ResimCacheFrame != nullptr && ModularVehicleSuspensionCache::AreBodiesValid(*ResimCacheFrame);
 
 		if (bUseResimCache)
 		{
@@ -316,6 +358,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 
 				float Offset = Suspension->GetMaxSpringLength();
 				FVector HitPoint = FVector::ZeroVector;
+				FVector GroundHitPoint = FVector::ZeroVector;
 				bool bInContact = false;
 
 				if (Cache.bHasHit && GModularVehicleDebugParams.SuspensionRaycastsEnabled)
@@ -340,6 +383,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 
 							// Reconstruct HitPoint the same way the normal path does
 							FVector NewWorldHitPos = TraceStart + TraceDir * NewDistance;
+							GroundHitPoint = NewWorldHitPos;
 							if (InputData.PhysicsInputs.TraceType == ETraceType::Spherecast)
 							{
 								HitPoint = NewWorldHitPos;
@@ -360,7 +404,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 					Offset,
 					bInContact,
 					Cache.SurfaceType,
-					nullptr  // no HitProxy during resim  - pointer lifetime not guaranteed
+					bInContact ? Cache.HitProxy : nullptr
 				);
 				Suspension->SetTargetPoint(TargetPoint);
 
@@ -370,6 +414,10 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 					if (Wheel)
 					{
 						Wheel->SetSurfaceFriction(Cache.SurfaceFriction);
+						if (Cache.bHasGroundInteraction)
+						{
+							Wheel->SetGroundInteraction(Cache.GroundParticle, GroundHitPoint, Cache.GroundHitNormal);
+						}
 					}
 				}
 			}
@@ -487,11 +535,13 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 		if (bWriteCache)
 		{
 			WriteCacheFrame = &AcquireSuspensionRaycastCache(CurrentPhysicsFrame);
+			// Slots are reused; an entry this frame does not write must not keep a body pointer from an earlier frame.
+			WriteCacheFrame->Raycasts.Reset();
 			WriteCacheFrame->Raycasts.SetNum(ModuleArray.Num());
 			WriteCacheFrame->bValid = false;
+			WriteCacheFrame->SceneBodyGeneration = ModularVehicleSuspensionCache::SceneBodyGeneration.load(std::memory_order_relaxed);
 		}
 
-		bool bAnyDynamicBodyHit = false;
 		for (int32 NodeIdx = 0; NodeIdx < ModuleArray.Num(); ++NodeIdx)
 		{
 			const FSimModuleTree::FSimModuleNode& Node = ModuleArray[NodeIdx];
@@ -580,6 +630,8 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 					
 					FOverlapResult ActualHitOverlapResult;
 					FConstPhysicsObjectHandle ActualHitObjectHandle;
+					bool bHasGroundInteraction = false;
+					Chaos::FPBDRigidParticleHandle* GroundInteractionParticle = nullptr;
 					if (bHasActualHit)
 					{
 						if (!HitResult.Actor)
@@ -644,6 +696,8 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 										{
 											Chaos::FPBDRigidParticleHandle* GroundParticle = HitResult.Actor->CastToRigidParticle(); 
 											Wheel->SetGroundInteraction(GroundParticle, HitResult.WorldPosition, HitResult.WorldNormal);
+											bHasGroundInteraction = true;
+											GroundInteractionParticle = GroundParticle;
 										}
 									}
 								}
@@ -781,6 +835,9 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 						Cache.GroundHitPosition = HitResult.WorldPosition;
 						Cache.GroundHitNormal = HitResult.WorldNormal;
 						Cache.SurfaceType = SurfaceType;
+						Cache.bHasGroundInteraction = bHasGroundInteraction;
+						Cache.GroundParticle = GroundInteractionParticle;
+						Cache.HitProxy = bHasActualHit && HitResult.Actor ? HitResult.Actor->PhysicsProxy() : nullptr;
 
 						if (bHasActualHit && Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
 						{
@@ -794,20 +851,6 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 						{
 							Cache.SurfaceFriction = 1.f;
 						}
-
-						// Don't cache raycasts touching dynamic bodies - they may move during resim.
-						// Note: sleeping bodies (EObjectStateType::Sleeping) are allowed through
-						// since they won't move unless woken, which is an acceptable edge case.
-						if (bHasActualHit && HitResult.Actor)
-						{
-							if (FPBDRigidParticleHandle* RigidParticle = HitResult.Actor->CastToRigidParticle())
-							{
-								if (RigidParticle->ObjectState() == EObjectStateType::Dynamic)
-								{
-									bAnyDynamicBodyHit = true;
-								}
-							}
-						}
 					}
 
 				}
@@ -818,7 +861,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 
 		if (WriteCacheFrame != nullptr)
 		{
-			WriteCacheFrame->bValid = !bAnyDynamicBodyHit;
+			WriteCacheFrame->bValid = true;
 		}
 
 		} // end else (normal path)
