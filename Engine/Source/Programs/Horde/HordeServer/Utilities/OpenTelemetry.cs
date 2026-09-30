@@ -176,6 +176,7 @@ public static class OpenTelemetryHelper
 		builder.AddMeter(OpenTelemetryMeters.MeterNames);
 		builder.AddAspNetCoreInstrumentation();
 		builder.AddHttpClientInstrumentation();
+		builder.SetResourceBuilder(GetResourceBuilder(settings));
 
 		if (settings.EnableConsoleExporter)
 		{
