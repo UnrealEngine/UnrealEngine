@@ -1408,7 +1408,7 @@ namespace EpicGames.UHT.Types
 			{
 				collector.AddExportType(this);
 				collector.AddSingleton(this);
-				collector.AddDeclaration(this, UhtSingletonType.Registered);
+				collector.AddDeclaration(this);
 				collector.AddObjectReference(this, UhtSingletonType.Registered);
 				collector.AddObjectReference(Package, UhtSingletonType.Registered);
 			}

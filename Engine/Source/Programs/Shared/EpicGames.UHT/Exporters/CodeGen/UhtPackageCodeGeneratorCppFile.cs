@@ -36,9 +36,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				foreach (UhtHeaderFile headerFile in packageSortedHeaders)
 				{
 					ref UhtTypeInfo.HeaderInfo headerInfo = ref TypeInfo.Headers[headerFile.HeaderFileTypeIndex];
-					foreach (UhtObjectAndSingletonTypeFlag pair in headerFile.References.Declaration.GetFilteredReferences(UhtSingletonTypeFlag.Params))
+					foreach (UhtObject obj in headerFile.References.Declarations.SortedReferences)
 					{
-						declarations.Append($"\t{pair.Object.RegisteredExternalDecl}\r\n");
+						declarations.Append($"\t{obj.RegisteredExternalDecl}\r\n");
 					}
 
 					singletons.AddRange(headerFile.References.Singletons);
