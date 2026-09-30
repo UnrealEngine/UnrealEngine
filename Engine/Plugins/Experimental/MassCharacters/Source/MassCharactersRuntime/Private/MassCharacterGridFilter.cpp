@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectGridFilter.h"
 #include "Iris/Core/IrisProfiler.h"
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Net/Core/NetBitArray.h"
@@ -24,6 +25,15 @@ void UMassCharacterGridFilter::SetReplicatedToConnection(UE::Net::FNetRefHandle 
 	FPerConnectionReplicationInfo& ConnectionReplicationInfo = PerConnectionReplicationInfo[ConnectionId];
 
 	const uint32 ObjectIndex = GetObjectIndex(RefHandle);
+
+	// Updates are queued earlier in the frame and applied here, after Iris may already have removed
+	// the object from this filter. A bit set for an index this filter no longer owns would carry over
+	// to whichever object is added at that index next.
+	if (!IsObjectFiltered(ObjectIndex))
+	{
+		return;
+	}
+
 	if (ObjectIndex >= ConnectionReplicationInfo.ReplicatedObjects.GetNumBits())
 	{
 		ensureMsgf(false,
@@ -32,7 +42,44 @@ void UMassCharacterGridFilter::SetReplicatedToConnection(UE::Net::FNetRefHandle 
 		return;
 	}
 
+	// An always-replicated object is only distance-culled, whatever later per-connection updates ask.
+	if (!bIsReplicated && ObjectIndex < AlwaysReplicatedObjects.GetNumBits() && AlwaysReplicatedObjects.GetBit(ObjectIndex))
+	{
+		return;
+	}
+
 	ConnectionReplicationInfo.ReplicatedObjects.SetBitValue(ObjectIndex, bIsReplicated);
+}
+
+void UMassCharacterGridFilter::SetAlwaysReplicated(UE::Net::FNetRefHandle RefHandle)
+{
+	const UE::Net::FInternalNetRefIndex ObjectIndex = GetObjectIndex(RefHandle);
+
+	// The handle was queued earlier and its object may have left this filter since.
+	if (!IsObjectFiltered(ObjectIndex))
+	{
+		return;
+	}
+
+	if (ObjectIndex >= AlwaysReplicatedObjects.GetNumBits())
+	{
+		ensureMsgf(false,
+			TEXT("UMassCharacterGridFilter::SetAlwaysReplicated. ObjectIndex=%u is greater than numbits available (%u)"),
+			ObjectIndex, AlwaysReplicatedObjects.GetNumBits());
+		return;
+	}
+
+	AlwaysReplicatedObjects.SetBit(ObjectIndex);
+
+	// Apply immediately to every connection that already exists. AddConnection seeds connections that
+	// join later directly from AlwaysReplicatedObjects.
+	for (FPerConnectionReplicationInfo& ConnectionReplicationInfo : PerConnectionReplicationInfo)
+	{
+		if (ConnectionReplicationInfo.bIsValid)
+		{
+			ConnectionReplicationInfo.ReplicatedObjects.SetBit(ObjectIndex);
+		}
+	}
 }
 
 void UMassCharacterGridFilter::OnInit(const FNetObjectFilterInitParams& NetObjectFilterInitParams)
@@ -41,6 +88,7 @@ void UMassCharacterGridFilter::OnInit(const FNetObjectFilterInitParams& NetObjec
 	
 	CurrentMaxInternalIndex = NetObjectFilterInitParams.CurrentMaxInternalIndex;
 	PerConnectionReplicationInfo.SetNum(NetObjectFilterInitParams.MaxConnectionCount + 1);
+	AlwaysReplicatedObjects.Init(CurrentMaxInternalIndex);
 
 	ReplicationSystem = NetObjectFilterInitParams.ReplicationSystem;
 }
@@ -50,6 +98,7 @@ void UMassCharacterGridFilter::OnMaxInternalNetRefIndexIncreased(uint32 NewMaxIn
 	Super::OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
 	
 	CurrentMaxInternalIndex = NewMaxInternalIndex;
+	AlwaysReplicatedObjects.SetNumBits(CurrentMaxInternalIndex);
 	for (FPerConnectionReplicationInfo& ConnectionReplicationInfo : PerConnectionReplicationInfo)
 	{
 		if (ConnectionReplicationInfo.bIsValid)
@@ -67,6 +116,10 @@ void UMassCharacterGridFilter::AddConnection(uint32 ConnectionId)
 	FPerConnectionReplicationInfo& ConnInfo = PerConnectionReplicationInfo[ConnectionId];
 	ConnInfo.bIsValid = true;
 	ConnInfo.ReplicatedObjects.Init(CurrentMaxInternalIndex);
+
+	// Seed with the always-replicated mask so an object marked before this connection joined is not
+	// invisible to it. See SetAlwaysReplicated.
+	ConnInfo.ReplicatedObjects.Combine(AlwaysReplicatedObjects, UE::Net::FNetBitArray::OrOp);
 }
 
 void UMassCharacterGridFilter::RemoveConnection(uint32 ConnectionId)
@@ -75,6 +128,25 @@ void UMassCharacterGridFilter::RemoveConnection(uint32 ConnectionId)
 	PerConnectionReplicationInfo[ConnectionId].Reset();
 	
 	Super::RemoveConnection(ConnectionId);
+}
+
+void UMassCharacterGridFilter::RemoveObject(UE::Net::FInternalNetRefIndex ObjectNetIndex, const FNetObjectFilteringInfo& Info)
+{
+	// Iris recycles the index for an unrelated object, and nothing else clears these bits.
+	if (ObjectNetIndex < AlwaysReplicatedObjects.GetNumBits())
+	{
+		AlwaysReplicatedObjects.ClearBit(ObjectNetIndex);
+	}
+
+	for (FPerConnectionReplicationInfo& ConnectionReplicationInfo : PerConnectionReplicationInfo)
+	{
+		if (ConnectionReplicationInfo.bIsValid && ObjectNetIndex < ConnectionReplicationInfo.ReplicatedObjects.GetNumBits())
+		{
+			ConnectionReplicationInfo.ReplicatedObjects.ClearBit(ObjectNetIndex);
+		}
+	}
+
+	Super::RemoveObject(ObjectNetIndex, Info);
 }
 
 void UMassCharacterGridFilter::Filter(FNetObjectFilteringParams& NetObjectFilteringParams)
@@ -123,14 +195,22 @@ void UMassCharacterGridFilter::ApplyPendingReplicationUpdates()
 	}
 	
 	const TArray<UMassCharacterSubsystem::FPawnReplicationUpdateInfo>& PendingUpdates = CharacterSubsystem->GetPendingPawnReplicationUpdateInfos();
-	if (PendingUpdates.Num() == 0)
+	if (PendingUpdates.Num() > 0)
 	{
-		return;
+		for (const UMassCharacterSubsystem::FPawnReplicationUpdateInfo& UpdateInfo : PendingUpdates)
+		{
+			SetReplicatedToConnection(UpdateInfo.NetRefHandle, UpdateInfo.ConnectionId, UpdateInfo.bShouldReplicate);
+		}
+		CharacterSubsystem->ClearPendingPawnReplicationUpdateInfos();
 	}
 
-	for (const UMassCharacterSubsystem::FPawnReplicationUpdateInfo& UpdateInfo : PendingUpdates)
+	const TArray<UE::Net::FNetRefHandle>& PendingAlwaysReplicated = CharacterSubsystem->GetPendingAlwaysReplicatedRefHandles();
+	if (PendingAlwaysReplicated.Num() > 0)
 	{
-		SetReplicatedToConnection(UpdateInfo.NetRefHandle, UpdateInfo.ConnectionId, UpdateInfo.bShouldReplicate);
+		for (const UE::Net::FNetRefHandle& RefHandle : PendingAlwaysReplicated)
+		{
+			SetAlwaysReplicated(RefHandle);
+		}
+		CharacterSubsystem->ClearPendingAlwaysReplicatedRefHandles();
 	}
-	CharacterSubsystem->ClearPendingPawnReplicationUpdateInfos();
 }

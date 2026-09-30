@@ -28,12 +28,18 @@ protected:
 	virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) override;
 	virtual void AddConnection(uint32 ConnectionId) override;
 	virtual void RemoveConnection(uint32 ConnectionId) override;
+	virtual void RemoveObject(UE::Net::FInternalNetRefIndex ObjectNetIndex, const FNetObjectFilteringInfo& Info) override;
 	virtual void Filter(FNetObjectFilteringParams& NetObjectFilteringParams) override;
 
 private:
 	void ApplyPendingReplicationUpdates();
 	void SetReplicatedToConnection(UE::Net::FNetRefHandle RefHandle, uint32 ConnectionId, bool bIsReplicated);
-	
+
+	// For an object left on this filter with no entity behind it: makes its bit permissive for every
+	// connection, including later ones, while Super::Filter() still distance-culls it. Ignored for
+	// objects not currently on this filter.
+	void SetAlwaysReplicated(UE::Net::FNetRefHandle RefHandle);
+
 	struct FPerConnectionReplicationInfo
 	{
 		void Reset()
@@ -42,13 +48,17 @@ private:
 			bIsValid = false;
 		}
 
-		// which objects are replicated for this connection
+		// Which objects are replicated for this connection. Cleared per index by RemoveObject.
 		UE::Net::FNetBitArray ReplicatedObjects;
 		bool bIsValid = false;
 	};
 
 	TArray<FPerConnectionReplicationInfo> PerConnectionReplicationInfo;
 	uint32 CurrentMaxInternalIndex = 0;
+
+	// See SetAlwaysReplicated. Sized with CurrentMaxInternalIndex, and cleared per index by RemoveObject
+	// so a recycled index never inherits a permissive bit.
+	UE::Net::FNetBitArray AlwaysReplicatedObjects;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UReplicationSystem> ReplicationSystem = nullptr;

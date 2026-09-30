@@ -30,11 +30,23 @@
 #include "MassSpawnerSubsystem.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+#include "Templates/Function.h"
 
 // Register the FMassSystem wrapper so Mass processor subsystem requirements resolve to it.
 UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassCharacterSubsystem, FMassSystem_MassCharacterSubsystem);
 
 DEFINE_LOG_CATEGORY(LogMassCharacters);
+
+namespace UE::MassCharacters::CVars
+{
+	static int32 MaxEntityCreationWaitFrames = 300;
+	static FAutoConsoleVariableRef CVarMaxEntityCreationWaitFrames(
+		TEXT("mass.characters.MaxEntityCreationWaitFrames"),
+		MaxEntityCreationWaitFrames,
+		TEXT("Frames a character component may stay deferred by GetEntityCreationDecision before its entity is created anyway. ")
+		TEXT("0 disables the timeout."),
+		ECVF_Default);
+}
 
 const TArray<UMassCharacterSubsystem::FPawnReplicationUpdateInfo>& UMassCharacterSubsystem::GetPendingPawnReplicationUpdateInfos()
 {
@@ -44,6 +56,16 @@ const TArray<UMassCharacterSubsystem::FPawnReplicationUpdateInfo>& UMassCharacte
 void UMassCharacterSubsystem::ClearPendingPawnReplicationUpdateInfos()
 {
 	PendingPawnReplicationUpdateInfos.Reset();
+}
+
+const TArray<UE::Net::FNetRefHandle>& UMassCharacterSubsystem::GetPendingAlwaysReplicatedRefHandles() const
+{
+	return PendingAlwaysReplicatedRefHandles;
+}
+
+void UMassCharacterSubsystem::ClearPendingAlwaysReplicatedRefHandles()
+{
+	PendingAlwaysReplicatedRefHandles.Reset();
 }
 
 void UMassCharacterSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -168,6 +190,58 @@ void UMassCharacterSubsystem::HandleClientProxyAttached(UMassNetGenericProxy* Pr
 	}
 }
 
+namespace UE::MassCharacters::Private
+{
+/** Moves components satisfying IsReady to the front of InOutQueue and returns how many there are.
+ *  Relative order is preserved within both groups. */
+static int32 StablePartitionReadyComponents(
+	TArray<UMassCharacterComponent*>& InOutQueue,
+	TFunctionRef<bool(const UMassCharacterComponent*)> IsReady)
+{
+	TArray<UMassCharacterComponent*, TInlineAllocator<16>> NotReady;
+	int32 ReadyCount = 0;
+
+	for (UMassCharacterComponent* Component : InOutQueue)
+	{
+		if (IsReady(Component))
+		{
+			InOutQueue[ReadyCount++] = Component;
+		}
+		else
+		{
+			NotReady.Add(Component);
+		}
+	}
+
+	for (int32 Index = 0; Index < NotReady.Num(); ++Index)
+	{
+		InOutQueue[ReadyCount + Index] = NotReady[Index];
+	}
+
+	return ReadyCount;
+}
+
+/** True when Component's decision can be acted on this phase: anything but Defer, or a Defer that has
+ *  lasted longer than MaxWaitFrames (0 disables the timeout). */
+static bool IsDecidedOrTimedOut(const UMassCharacterComponent* Component, int32 MaxWaitFrames)
+{
+	if (Component->GetEntityCreationDecision() != EMassEntityCreationDecision::Defer)
+	{
+		return true;
+	}
+
+	if (MaxWaitFrames > 0 && GFrameCounter - Component->GetFrameQueuedForEntityCreation() > static_cast<uint64>(MaxWaitFrames))
+	{
+		UE_LOGF(LogMassCharacters, Warning,
+			"Character component on %ls was still deferring entity creation after %d frames. Creating its entity anyway.",
+			*GetNameSafe(Component->GetOwner()), MaxWaitFrames);
+		return true;
+	}
+
+	return false;
+}
+}
+
 FMassEntityTemplateID UMassCharacterSubsystem::RegisterCharacterComponent(UMassCharacterComponent* CharacterComponent)
 {
 	AActor* AgentActor = CharacterComponent->GetOwner();
@@ -190,7 +264,15 @@ FMassEntityTemplateID UMassCharacterSubsystem::RegisterCharacterComponent(UMassC
 
 	const FMassEntityConfig& EntityConfig = EntityConfigAsset->GetConfig();
 	const FMassEntityTemplate& EntityTemplate = EntityConfig.GetOrCreateEntityTemplate(*World);
-	
+
+	// Deciding now keeps a component that will decline off the grid filter entirely, so clients never
+	// lose the owner to a join that is undone a phase later.
+	if (CharacterComponent->GetEntityCreationDecision() == EMassEntityCreationDecision::Decline)
+	{
+		CharacterComponent->DeclineMassEntity(this);
+		return EntityTemplate.GetTemplateID();
+	}
+
 	TArray<UMassCharacterComponent*>& AgentQueue = PendingCharacterEntities.FindOrAdd(EntityTemplate.GetTemplateID());
 	
 	check(AgentQueue.Find(CharacterComponent) == INDEX_NONE);
@@ -456,6 +538,7 @@ void UMassCharacterSubsystem::UnsubscribeFromReplicationSystem()
 	// Drop queued state that referenced the old system. Per-entity cleanup is deferred to the
 	// processor via bFullResetPending because it requires entity iteration.
 	PendingPawnReplicationUpdateInfos.Reset();
+	PendingAlwaysReplicatedRefHandles.Reset();
 	PendingConnectionRemovals.Reset();
 	bFullResetPending = true;
 }
@@ -493,37 +576,34 @@ void UMassCharacterSubsystem::HandleIrisConnectionRemoved(UE::Net::FConnectionHa
 	PendingConnectionRemovals.Add(ConnectionId);
 }
 
-void UMassCharacterSubsystem::RegisterForIrisFilter(const UMassCharacterComponent* Component, UReplicationSystem* ReplicationSystem) const
+bool UMassCharacterSubsystem::TryRegisterForIrisFilter(
+	const AActor* Owner,
+	UE::Net::FNetRefHandle OwnerRefHandle,
+	UReplicationSystem* ReplicationSystem)
 {
-	if (!Component)
-	{
-		UE_LOGF(LogMassCharacters, Warning, "RegisterForIrisFilter: Null Component");
-		return;
-	}
-	
 	check(ReplicationSystem);
-	const UEngineReplicationBridge* Bridge = Cast<UEngineReplicationBridge>(ReplicationSystem->GetReplicationBridge());
-	if (Bridge != nullptr)
+
+	const UE::Net::FNetObjectFilterHandle CharacterFilterHandle = ReplicationSystem->GetFilterHandle(UMassCharacterGridFilter::Name);
+	if (!ensure(CharacterFilterHandle != UE::Net::InvalidNetObjectFilterHandle))
 	{
-		const AActor* Owner = Component->GetOwner();
-		const UE::Net::FNetRefHandle ReplicatedHandle = Bridge->GetReplicatedRefHandle(Owner);
-		if (ReplicatedHandle.IsValid())
-		{
-			const UE::Net::FNetObjectFilterHandle CharacterFilterHandle = ReplicationSystem->GetFilterHandle(UMassCharacterGridFilter::Name);
-			if (ensure(CharacterFilterHandle != UE::Net::InvalidNetObjectFilterHandle))
-			{
-				ReplicationSystem->SetFilter(ReplicatedHandle, CharacterFilterHandle);
-			}
-		}
-		else
-		{
-			UE_LOGF(LogMassCharacters, Warning, "RegisterForIrisFilter: ReplicationHandle Invalid (%ls)", *GetNameSafe(Owner));
-		}
+		return false;
 	}
-	else
+
+	const FName FilterProfile = GetDefault<UMassCharacterSettings>()->PawnGridFilterProfile;
+	if (!ReplicationSystem->SetFilter(OwnerRefHandle, CharacterFilterHandle, FilterProfile))
 	{
-		UE_LOGF(LogMassCharacters, Warning, "RegisterForIrisFilter: Failed to find Bridge");
+		UE_LOGF(LogMassCharacters, Warning, "TryRegisterForIrisFilter: Failed to set the Mass grid filter (%ls)", *GetNameSafe(Owner));
+		return false;
 	}
+
+	// SetFilter re-adds the object with every bit cleared. Updates still queued for the previous
+	// membership would otherwise land on the new one, outside what the processor believes it sent.
+	PendingAlwaysReplicatedRefHandles.Remove(OwnerRefHandle);
+	PendingPawnReplicationUpdateInfos.RemoveAll([OwnerRefHandle](const FPawnReplicationUpdateInfo& Info)
+	{
+		return Info.NetRefHandle == OwnerRefHandle;
+	});
+	return true;
 }
 
 void UMassCharacterSubsystem::HandlePendingInitialization()
@@ -541,8 +621,32 @@ void UMassCharacterSubsystem::HandlePendingInitialization()
 		const FMassEntityTemplate& EntityTemplate = EntityTemplatePtr->Get();
 	
 		TArray<UMassCharacterComponent*>& CharacterComponents = EntitiesPerTemplateID.Value;
-		const int32 NewEntityCount = CharacterComponents.Num();
-	
+
+		// Decided components move to the front so the index-parallel loops below stay aligned. Deferred
+		// ones are carried over to a later phase.
+		const int32 MaxWaitFrames = UE::MassCharacters::CVars::MaxEntityCreationWaitFrames;
+		int32 ReadyCount = UE::MassCharacters::Private::StablePartitionReadyComponents(CharacterComponents,
+			[MaxWaitFrames](const UMassCharacterComponent* Component)
+			{
+				return UE::MassCharacters::Private::IsDecidedOrTimedOut(Component, MaxWaitFrames);
+			});
+
+		// A declined component is dropped from the queue and only decided again if it registers again. A
+		// deferral that timed out is created. ReadyCount is kept in sync with each removal so the deferred
+		// tail never enters the spawn range below.
+		for (int32 Index = ReadyCount - 1; Index >= 0; --Index)
+		{
+			UMassCharacterComponent* Component = CharacterComponents[Index];
+			if (Component->GetEntityCreationDecision() == EMassEntityCreationDecision::Decline)
+			{
+				Component->DeclineMassEntity(this);
+				CharacterComponents.RemoveAt(Index, 1, EAllowShrinking::No);
+				--ReadyCount;
+			}
+		}
+
+		const int32 NewEntityCount = ReadyCount;
+
 		if (NewEntityCount <= 0)
 		{
 			// this case is perfectly fine, all agents registered and unregistered before we processed the queue
@@ -600,9 +704,19 @@ void UMassCharacterSubsystem::HandlePendingInitialization()
 		{
 			CharacterComponents[AgentIndex]->SetEntityHandle(Entities[AgentIndex]);
 		}
+
+		// Drop the components whose entities were just created; the not-ready tail stays queued.
+		CharacterComponents.RemoveAt(0, NewEntityCount, EAllowShrinking::No);
 	}
 
-	PendingCharacterEntities.Reset();
+	// Templates whose queue fully drained are removed so an empty entry does not linger.
+	for (auto It = PendingCharacterEntities.CreateIterator(); It; ++It)
+	{
+		if (It.Value().IsEmpty())
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void UMassCharacterSubsystem::SetPawnReplicatedToConnection(UE::Net::FNetRefHandle NetRefHandle, uint32 ConnectionId, bool bShouldReplicate)
@@ -611,6 +725,11 @@ void UMassCharacterSubsystem::SetPawnReplicatedToConnection(UE::Net::FNetRefHand
 	NewReplicationUpdateInfo.NetRefHandle = NetRefHandle;
 	NewReplicationUpdateInfo.ConnectionId = ConnectionId;
 	NewReplicationUpdateInfo.bShouldReplicate = bShouldReplicate;
+}
+
+void UMassCharacterSubsystem::SetPawnAlwaysReplicated(UE::Net::FNetRefHandle NetRefHandle)
+{
+	PendingAlwaysReplicatedRefHandles.Add(NetRefHandle);
 }
 
 const TSet<uint32>& UMassCharacterSubsystem::GetPendingConnectionRemovals() const

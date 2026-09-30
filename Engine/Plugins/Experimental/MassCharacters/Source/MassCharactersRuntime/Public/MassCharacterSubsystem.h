@@ -74,8 +74,17 @@ public:
 	};
 	const TArray<FPawnReplicationUpdateInfo>& GetPendingPawnReplicationUpdateInfos();
 	void ClearPendingPawnReplicationUpdateInfos();
-	
-	void RegisterForIrisFilter(const UMassCharacterComponent* Component, UReplicationSystem* ReplicationSystem) const;
+
+	/** Replicates NetRefHandle to every connection on the Mass grid filter, subject only to distance
+	 *  culling. For an owner left on the filter with no entity. */
+	void SetPawnAlwaysReplicated(UE::Net::FNetRefHandle NetRefHandle);
+	const TArray<UE::Net::FNetRefHandle>& GetPendingAlwaysReplicatedRefHandles() const;
+	void ClearPendingAlwaysReplicatedRefHandles();
+
+	/** Puts OwnerRefHandle on the Mass grid filter with UMassCharacterSettings::PawnGridFilterProfile.
+	 *  Joining again after a leave re-adds the object, so clients lose it until the new entity's first
+	 *  pawn replication pass. */
+	bool TryRegisterForIrisFilter(const AActor* Owner, UE::Net::FNetRefHandle OwnerRefHandle, UReplicationSystem* ReplicationSystem);
 
 	UE_API bool MakeSkinnedMeshVisualizationDescFromDataAsset(const UMassCharacterISKMDataAsset* InDataAsset, FSkinnedMeshInstanceVisualizationDesc& OutDesc);
 
@@ -156,6 +165,11 @@ private:
 	FDelegateHandle ClientProxyAttachedHandle;
 
 	TArray<FPawnReplicationUpdateInfo> PendingPawnReplicationUpdateInfos;
+
+	// See SetPawnAlwaysReplicated. Kept separate from PendingPawnReplicationUpdateInfos: entries here
+	// have no ConnectionId, and HandleIrisConnectionRemoved's per-ConnectionId cleanup of that array
+	// does not apply to them.
+	TArray<UE::Net::FNetRefHandle> PendingAlwaysReplicatedRefHandles;
 
 	// Iris connection IDs that need per-entity PawnSpawnTime / OwningConnectionId cleanup on the next processor tick.
 	TSet<uint32> PendingConnectionRemovals;

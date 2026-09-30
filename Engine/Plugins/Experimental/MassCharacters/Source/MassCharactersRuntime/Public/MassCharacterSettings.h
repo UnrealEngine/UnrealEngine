@@ -20,4 +20,10 @@ class UMassCharacterSettings : public UMassModuleSettings
 public:
 	UPROPERTY(EditAnywhere, Config, Category = Default)
 	TArray<TSoftObjectPtr<UMassEntityConfigAsset>> CharacterEntityConfigsToRegister;
+
+	/** Iris filter profile for pawns on the Mass grid filter, looked up in the grid filter's config and
+	 *  in ReplicationFilteringConfig's hysteresis profiles. Normally the profile the project gives pawns
+	 *  on its spatial filter, so a Mass pawn culls the same way. None uses the filter defaults. */
+	UPROPERTY(EditAnywhere, Config, Category = Replication)
+	FName PawnGridFilterProfile;
 };

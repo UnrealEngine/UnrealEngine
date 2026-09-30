@@ -37,7 +37,16 @@ void UMassCharacterComponent::SetEntityHandle(const FMassEntityHandle NewHandle)
 	{
 		return;
 	}
-	
+
+	// A re-queued component that declined earlier can be accepted on re-evaluation.
+	// Mass never hides an authority's own meshes, so they stay visible and bDeclinedMeshesShown keeps
+	// saying so. Clients hand theirs back to Mass in OnRep_MassEntityDeclined.
+	if (bMassEntityDeclined)
+	{
+		bMassEntityDeclined = false;
+		MARK_PROPERTY_DIRTY_FROM_NAME(UMassCharacterComponent, bMassEntityDeclined, this);
+	}
+
 	if (const UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(GetWorld()))
 	{
 		const FMassEntityManager& EntityManager = EntitySubsystem->GetEntityManager();
@@ -49,9 +58,8 @@ void UMassCharacterComponent::SetEntityHandle(const FMassEntityHandle NewHandle)
 			MARK_PROPERTY_DIRTY_FROM_NAME(UMassCharacterComponent, NetID, this);
 		}
 	}
-	
-	// Setup Fragment with network information
-	SetupPawnReplicationFilterFragment();
+
+	TryJoinIrisFilter();
 #endif // UE_REPLICATION_COMPILE_SERVER_CODE
 }
 
@@ -62,6 +70,7 @@ const FMassEntityHandle& UMassCharacterComponent::GetEntityHandle() const
 
 void UMassCharacterComponent::ClearEntityHandle()
 {
+	ensureMsgf(!IrisFilterRefHandle.IsValid(), TEXT("%s cleared its entity while still on the Mass grid filter."), *GetNameSafe(GetOwner()));
 	CharacterEntityHandle = FMassEntityManager::InvalidEntity;
 	CurrentEntityState = EEntityState::None;
 }
@@ -74,11 +83,44 @@ UMassCharacterComponent::EEntityState UMassCharacterComponent::GetCurrentState()
 void UMassCharacterComponent::SetPendingEntityCreation()
 {
 	CurrentEntityState = EEntityState::EntityPendingCreation;
+	FrameQueuedForEntityCreation = GFrameCounter;
 }
 
 void UMassCharacterComponent::EntityCreationAborted()
 {
+	ensureMsgf(!IrisFilterRefHandle.IsValid(), TEXT("%s aborted entity creation while still on the Mass grid filter."), *GetNameSafe(GetOwner()));
 	CurrentEntityState = EEntityState::None;
+}
+
+EMassEntityCreationDecision UMassCharacterComponent::GetEntityCreationDecision() const
+{
+	return EMassEntityCreationDecision::Create;
+}
+
+void UMassCharacterComponent::DeclineMassEntity([[maybe_unused]] TNotNull<UMassCharacterSubsystem*> CharacterSubsystem)
+{
+	CurrentEntityState = EEntityState::None;
+
+#if UE_REPLICATION_COMPILE_SERVER_CODE
+	// Marked first so clients that receive the pawn from now on get the decision in its initial state
+	// and never hide its meshes. Clients that already have it get it through OnRep.
+	bMassEntityDeclined = true;
+	MARK_PROPERTY_DIRTY_FROM_NAME(UMassCharacterComponent, bMassEntityDeclined, this);
+
+	LeaveIrisFilter(CharacterSubsystem);
+#endif // UE_REPLICATION_COMPILE_SERVER_CODE
+
+	OnMassEntityDeclined();
+}
+
+bool UMassCharacterComponent::HasDeclinedMassEntity() const
+{
+	return bMassEntityDeclined;
+}
+
+uint64 UMassCharacterComponent::GetFrameQueuedForEntityCreation() const
+{
+	return FrameQueuedForEntityCreation;
 }
 
 FMassEntityTemplateID UMassCharacterComponent::GetTemplateID() const
@@ -89,6 +131,102 @@ FMassEntityTemplateID UMassCharacterComponent::GetTemplateID() const
 FMassNetworkID UMassCharacterComponent::GetNetID() const
 {
 	return NetID;
+}
+
+void UMassCharacterComponent::TryJoinIrisFilter()
+{
+#if UE_REPLICATION_COMPILE_SERVER_CODE
+	// The grid filter only ever decides what a server sends, so a simulated proxy has nothing to join.
+	if (IsNetSimulating() || CurrentEntityState == EEntityState::None)
+	{
+		return;
+	}
+
+	// A declined pawn that is re-queued keeps replicating as a regular actor until it is actually
+	// accepted, so that clients do not drop it and receive it again while it is re-evaluated.
+	if (bMassEntityDeclined && CurrentEntityState == EEntityState::EntityPendingCreation)
+	{
+		return;
+	}
+
+	UReplicationSystem* ReplicationSystem = UE::Net::FReplicationSystemUtil::GetReplicationSystem(GetOwner());
+	if (ReplicationSystem == nullptr)
+	{
+		return;
+	}
+
+	// A valid handle is what "replication has started for the owner" means, and it stays valid across a
+	// component re-registration on a live actor. The call sites are triggers, not the condition.
+	const UE::Net::FNetRefHandle OwnerRefHandle = GetOwnerNetRefHandle(ReplicationSystem);
+	if (!OwnerRefHandle.IsValid())
+	{
+		return;
+	}
+
+	if (!IsIrisFilterInstalledOn(ReplicationSystem, OwnerRefHandle))
+	{
+		UMassCharacterSubsystem* CharacterSubsystem = UWorld::GetSubsystem<UMassCharacterSubsystem>(GetWorld());
+		if (CharacterSubsystem != nullptr && CharacterSubsystem->TryRegisterForIrisFilter(GetOwner(), OwnerRefHandle, ReplicationSystem))
+		{
+			IrisFilterRefHandle = OwnerRefHandle;
+			IrisFilterReplicationSystem = ReplicationSystem;
+
+			// Until an entity exists nothing sets the owner's per-connection bits, and the owning
+			// connection must still see its own pawn. The replication filter processor keeps this bit
+			// set once the entity exists. An owner assigned while the entity is pending is only picked
+			// up at entity creation.
+			const uint32 OwningConnectionId = ReplicationSystem->GetOwningNetConnection(OwnerRefHandle);
+			if (!CharacterEntityHandle.IsValid() && OwningConnectionId != UE::Net::InvalidConnectionId)
+			{
+				CharacterSubsystem->SetPawnReplicatedToConnection(OwnerRefHandle, OwningConnectionId, true);
+			}
+		}
+	}
+
+	// Populated even when the join failed, so the entity's data stays in step with its owner. The
+	// fragment lives on the entity, so a component that gets a new entity needs it populated again.
+	SetupPawnReplicationFilterFragment();
+#endif // UE_REPLICATION_COMPILE_SERVER_CODE
+}
+
+void UMassCharacterComponent::LeaveIrisFilter([[maybe_unused]] TNotNull<UMassCharacterSubsystem*> CharacterSubsystem)
+{
+#if UE_REPLICATION_COMPILE_SERVER_CODE
+	if (!IrisFilterRefHandle.IsValid())
+	{
+		return;
+	}
+
+	UReplicationSystem* ReplicationSystem = UE::Net::FReplicationSystemUtil::GetReplicationSystem(GetOwner());
+	const UE::Net::FNetRefHandle OwnerRefHandle = ReplicationSystem != nullptr ? GetOwnerNetRefHandle(ReplicationSystem) : UE::Net::FNetRefHandle();
+	const bool bInstalledOnCurrentHandle = IsIrisFilterInstalledOn(ReplicationSystem, OwnerRefHandle);
+	IrisFilterRefHandle = UE::Net::FNetRefHandle();
+	IrisFilterReplicationSystem.Reset();
+
+	// The owner stopped replicating since the install, and the filter assignment went with its old handle.
+	if (!bInstalledOnCurrentHandle)
+	{
+		return;
+	}
+
+	// The owner stays on the grid filter, which distance-culls it like any spatially filtered actor,
+	// but no entity is left to drive its per-connection bit.
+	CharacterSubsystem->SetPawnAlwaysReplicated(OwnerRefHandle);
+#endif // UE_REPLICATION_COMPILE_SERVER_CODE
+}
+
+bool UMassCharacterComponent::IsIrisFilterInstalledOn(const UReplicationSystem* ReplicationSystem, UE::Net::FNetRefHandle OwnerRefHandle) const
+{
+	// Handle equality compares ids only, and a recreated replication system reuses them.
+	return IrisFilterRefHandle.IsValid()
+		&& IrisFilterRefHandle == OwnerRefHandle
+		&& IrisFilterReplicationSystem.Get() == ReplicationSystem;
+}
+
+UE::Net::FNetRefHandle UMassCharacterComponent::GetOwnerNetRefHandle(const UReplicationSystem* ReplicationSystem) const
+{
+	const UEngineReplicationBridge* Bridge = Cast<UEngineReplicationBridge>(ReplicationSystem->GetReplicationBridge());
+	return Bridge != nullptr ? Bridge->GetReplicatedRefHandle(GetOwner()) : UE::Net::FNetRefHandle();
 }
 
 bool UMassCharacterComponent::UpdateCosmeticsReadyState()
@@ -184,6 +322,12 @@ void UMassCharacterComponent::OnRegister()
 	{
 		TemplateID = CharacterSubsystem->RegisterCharacterComponent(this);
 	}
+
+#if UE_REPLICATION_COMPILE_SERVER_CODE
+	// Covers registration on an owner that is already replicating (re-registration, or a component
+	// added at runtime), where no replication-started callback follows.
+	TryJoinIrisFilter();
+#endif // UE_REPLICATION_COMPILE_SERVER_CODE
 }
 
 void UMassCharacterComponent::OnUnregister()
@@ -197,10 +341,17 @@ void UMassCharacterComponent::OnUnregister()
 		return;
 	}
 
-	if (UMassCharacterSubsystem* CharacterSubsystem = UWorld::GetSubsystem<UMassCharacterSubsystem>(World))
+	UMassCharacterSubsystem* CharacterSubsystem = UWorld::GetSubsystem<UMassCharacterSubsystem>(World);
+	if (CharacterSubsystem == nullptr)
 	{
-		CharacterSubsystem->UnregisterCharacterComponent(this);
+		return;
 	}
+
+#if UE_REPLICATION_COMPILE_SERVER_CODE
+	LeaveIrisFilter(CharacterSubsystem);
+#endif // UE_REPLICATION_COMPILE_SERVER_CODE
+
+	CharacterSubsystem->UnregisterCharacterComponent(this);
 }
 
 void UMassCharacterComponent::OnReplicationStartedForIris(const FOnReplicationStartedParams& OnReplicationStartedParams)
@@ -208,14 +359,7 @@ void UMassCharacterComponent::OnReplicationStartedForIris(const FOnReplicationSt
 	Super::OnReplicationStartedForIris(OnReplicationStartedParams);
 	
 #if UE_REPLICATION_COMPILE_SERVER_CODE
-	if (const UMassCharacterSubsystem* CharacterSubsystem = UWorld::GetSubsystem<UMassCharacterSubsystem>(GetWorld()))
-	{
-		UReplicationSystem* ReplicationSystem = UE::Net::FReplicationSystemUtil::GetReplicationSystem(GetOwner());
-		check(ReplicationSystem != nullptr);
-		CharacterSubsystem->RegisterForIrisFilter(this, ReplicationSystem);
-	}
-	
-	SetupPawnReplicationFilterFragment();
+	TryJoinIrisFilter();
 #endif
 }
 
@@ -299,6 +443,32 @@ void UMassCharacterComponent::OnRep_NetID()
 #endif // UE_REPLICATION_COMPILE_CLIENT_CODE
 }
 
+void UMassCharacterComponent::OnRep_MassEntityDeclined()
+{
+	if (bMassEntityDeclined)
+	{
+		OnMassEntityDeclined();
+	}
+	else if (bDeclinedMeshesShown)
+	{
+		// Accepted after a decline: hide the meshes and hand them back to Mass, which reveals the pawn
+		// again once it is promoted and its cosmetics are ready. Applied directly because the cosmetics
+		// state may have reached Ready while the meshes were shown, and a Hidden request would then
+		// see no change to make.
+		bDeclinedMeshesShown = false;
+		if (CurrentCosmeticsState == EMassCharacterCosmeticsState::Visible)
+		{
+			CurrentCosmeticsState = EMassCharacterCosmeticsState::Ready;
+		}
+		ApplySkeletalMeshVisibility(/*bVisible=*/false, /*bShouldTick=*/false);
+	}
+}
+
+void UMassCharacterComponent::OnMassEntityDeclined()
+{
+	SetSkeletalMeshVisibility(EMassCharacterSkeletalMeshVisibility::Visible);
+}
+
 void UMassCharacterComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -306,31 +476,54 @@ void UMassCharacterComponent::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	FDoRepLifetimeParams SharedParams;
 	SharedParams.bIsPushBased = true;
 	DOREPLIFETIME_WITH_PARAMS_FAST(UMassCharacterComponent, NetID, SharedParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UMassCharacterComponent, bMassEntityDeclined, SharedParams);
 }
 
 void UMassCharacterComponent::SetSkeletalMeshVisibility(EMassCharacterSkeletalMeshVisibility NewVisibility)
 {
-	// If we're not ready, do not try to make things visible
-	if (NewVisibility == EMassCharacterSkeletalMeshVisibility::Visible && CurrentCosmeticsState < EMassCharacterCosmeticsState::Ready)
-	{
-		return;
-	}
+	const bool bVisible = NewVisibility == EMassCharacterSkeletalMeshVisibility::Visible;
+	const bool bShouldTick = NewVisibility >= EMassCharacterSkeletalMeshVisibility::TickOnly;
 
-	bool bVisible = NewVisibility == EMassCharacterSkeletalMeshVisibility::Visible;
-	bool bShouldTick = NewVisibility >= EMassCharacterSkeletalMeshVisibility::TickOnly;
-
-	// Only mess with current state if we're already ready
-	if (CurrentCosmeticsState >= EMassCharacterCosmeticsState::Ready)
+	if (bMassEntityDeclined)
 	{
-		EMassCharacterCosmeticsState NewCosmeticsState = NewVisibility == EMassCharacterSkeletalMeshVisibility::Visible ?
-			EMassCharacterCosmeticsState::Visible : EMassCharacterCosmeticsState::Ready;
-		if (NewCosmeticsState == CurrentCosmeticsState)
+		// A declined pawn has no Mass instance, so its own meshes are its only visual whatever a
+		// subclass asks for. They show before cosmetics are ready; the cosmetics state keeps tracking
+		// loading so that a later accept starts from the real state.
+		if (!bVisible || bDeclinedMeshesShown)
 		{
 			return;
 		}
-		CurrentCosmeticsState = NewCosmeticsState;
+		bDeclinedMeshesShown = true;
+		if (CurrentCosmeticsState >= EMassCharacterCosmeticsState::Ready)
+		{
+			CurrentCosmeticsState = EMassCharacterCosmeticsState::Visible;
+		}
+	}
+	else
+	{
+		// If we're not ready, do not try to make things visible
+		if (bVisible && CurrentCosmeticsState < EMassCharacterCosmeticsState::Ready)
+		{
+			return;
+		}
+
+		// Only mess with current state if we're already ready
+		if (CurrentCosmeticsState >= EMassCharacterCosmeticsState::Ready)
+		{
+			EMassCharacterCosmeticsState NewCosmeticsState = bVisible ? EMassCharacterCosmeticsState::Visible : EMassCharacterCosmeticsState::Ready;
+			if (NewCosmeticsState == CurrentCosmeticsState)
+			{
+				return;
+			}
+			CurrentCosmeticsState = NewCosmeticsState;
+		}
 	}
 
+	ApplySkeletalMeshVisibility(bVisible, bShouldTick);
+}
+
+void UMassCharacterComponent::ApplySkeletalMeshVisibility(bool bVisible, bool bShouldTick)
+{
 	// Actually toggle the current visible state for all SKMs
 	if (ACharacter* OwningPlayerPawn = Cast<ACharacter>(GetOwner()))
 	{
@@ -362,5 +555,5 @@ void UMassCharacterComponent::SetSkeletalMeshVisibility(EMassCharacterSkeletalMe
 
 bool UMassCharacterComponent::IsSkeletalMeshVisible() const
 {
-	return CurrentCosmeticsState == EMassCharacterCosmeticsState::Visible;
+	return bDeclinedMeshesShown || CurrentCosmeticsState == EMassCharacterCosmeticsState::Visible;
 }
