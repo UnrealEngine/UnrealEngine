@@ -74,11 +74,18 @@ void SEntityPrefabViewport::Construct(const FArguments& InArgs, const FAssetEdit
 	{
 		ViewportClient->SetViewportWidget(SharedThis(this));
 		ViewportClient->SetWidgetRow(WidgetRow);
-		DropHandler = MakeUnique<UE::Editor::FViewportDropHandler>(ViewportClient.ToSharedRef(),
-			[WidgetRow = WidgetRow](const FEditorViewportClient&)
-			{
-				return UE::Editor::EntityPrefabViewport_Private::GetDragAndDropTarget(WidgetRow);
-			});
+
+		// All drop operations can be removed when the toolkit is disabled. Set once at construction time.
+		const TSharedPtr<FEntityPrefabToolkit> Toolkit = AssetEditorToolkitPtr.Pin();
+		ensureMsgf(Toolkit && !Toolkit->GetObjectsCurrentlyBeingEdited()->IsEmpty(), TEXT("The editing object should be set before the viewport is created."));
+		if (Toolkit && Toolkit->IsEditingEnabled())
+		{
+			DropHandler = MakeUnique<UE::Editor::FViewportDropHandler>(ViewportClient.ToSharedRef(),
+				[WidgetRow = WidgetRow](const FEditorViewportClient&)
+				{
+					return UE::Editor::EntityPrefabViewport_Private::GetDragAndDropTarget(WidgetRow);
+				});
+		}
 
 		if (InViewportConstructionArgs.ViewportType == LVT_Perspective)
 		{

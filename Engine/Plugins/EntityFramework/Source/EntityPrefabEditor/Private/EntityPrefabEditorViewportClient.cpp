@@ -208,6 +208,36 @@ void FEntityPrefabEditorViewportClient::SummonContextMenu(const FTypedElementHan
 	FEntityPrefabEditorContextMenu::SummonMenuInViewport(AssetEditorToolkit.Pin().ToSharedRef(), LastClickInfo);
 }
 
+bool FEntityPrefabEditorViewportClient::CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const
+{
+	if (!IsToolkitEditingEnabled())
+	{
+		return false;
+	}
+
+	return FEditorViewportClient::CanSetWidgetMode(NewMode);
+}
+
+UE::Widget::EWidgetMode FEntityPrefabEditorViewportClient::GetWidgetMode() const
+{
+	if (!IsToolkitEditingEnabled())
+	{
+		return UE::Widget::WM_None;
+	}
+
+	return FEditorViewportClient::GetWidgetMode();
+}
+
+void FEntityPrefabEditorViewportClient::SetWidgetMode(UE::Widget::EWidgetMode NewMode)
+{
+	if (!IsToolkitEditingEnabled())
+	{
+		return;
+	}
+
+	FEditorViewportClient::SetWidgetMode(NewMode);
+}
+
 void FEntityPrefabEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY)
 {
 	LastClickInfo.Reset();
@@ -370,8 +400,19 @@ void FEntityPrefabEditorViewportClient::EndTransaction()
 	}
 }
 
+bool FEntityPrefabEditorViewportClient::IsToolkitEditingEnabled() const
+{
+	const TSharedPtr<FEntityPrefabToolkit> PinnedToolkit = AssetEditorToolkit.Pin();
+	return PinnedToolkit && PinnedToolkit->IsEditingEnabled();
+}
+
 void FEntityPrefabEditorViewportClient::TrackingStarted(const struct FInputEventState& InInputState, bool bIsDraggingWidget, bool bNudge)
 {
+	if (!IsToolkitEditingEnabled())
+	{
+		return;
+	}
+
 	auto BeginGizmoManipulation = [this]()
 	{
 		bHasAppliedGizmoDelta = false;
@@ -409,6 +450,11 @@ void FEntityPrefabEditorViewportClient::TrackingStarted(const struct FInputEvent
 
 void FEntityPrefabEditorViewportClient::TrackingStopped()
 {
+	if (!IsToolkitEditingEnabled())
+	{
+		return;
+	}
+
 	const bool bDidMove = bHasAppliedGizmoDelta;
 	bHasAppliedGizmoDelta = false;
 
@@ -469,6 +515,11 @@ void FEntityPrefabEditorViewportClient::InitializeViewportInteraction()
 
 bool FEntityPrefabEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisList::Type CurrentAxis, FVector& Drag, FRotator& Rot, FVector& Scale)
 {
+	if (!IsToolkitEditingEnabled())
+	{
+		return false;
+	}
+
 	if (CurrentAxis == EAxisList::None)
 	{
 		return false;
@@ -508,6 +559,11 @@ bool FEntityPrefabEditorViewportClient::InputWidgetDelta(FViewport* InViewport, 
 
 bool FEntityPrefabEditorViewportClient::BeginTransform(const FGizmoState& InState)
 {
+	if (!IsToolkitEditingEnabled())
+	{
+		return false;
+	}
+
 	if (ensure(EntityPrefabEditorViewportClientLocals::AreNewGizmosEnabled(AssetEditorToolkit)))
 	{
 		TrackingStarted(FInputEventState(Viewport, FKey(), EInputEvent::IE_MAX), false, false);
@@ -519,6 +575,11 @@ bool FEntityPrefabEditorViewportClient::BeginTransform(const FGizmoState& InStat
 
 bool FEntityPrefabEditorViewportClient::EndTransform(const FGizmoState& InState)
 {
+	if (!IsToolkitEditingEnabled())
+	{
+		return false;
+	}
+
 	if (ensure(EntityPrefabEditorViewportClientLocals::AreNewGizmosEnabled(AssetEditorToolkit)))
 	{
 		TrackingStopped();

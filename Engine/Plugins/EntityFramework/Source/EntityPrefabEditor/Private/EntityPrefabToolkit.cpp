@@ -2240,11 +2240,10 @@ void FEntityPrefabToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& In
 		DetailsSpawner->SetReadOnlyBehavior(ETabReadOnlyBehavior::Custom);
 	}
 
-	// Currently, disable the entire viewport in View Only mode to block gizmo actions. 
-	// In the future, we may want custom handling to enable camera orbit for a better View mode experience
+	// Custom keeps the viewport navigable and selectable in View Only mode, the viewport client disables the gizmo/drag-drop edit paths
 	if (const TSharedPtr<FTabSpawnerEntry> ViewportSpawner = InTabManager->FindTabSpawnerFor(FBaseAssetToolkit::ViewportTabID))
 	{
-		ViewportSpawner->SetReadOnlyBehavior(ETabReadOnlyBehavior::Disabled);
+		ViewportSpawner->SetReadOnlyBehavior(ETabReadOnlyBehavior::Custom);
 	}
 
 	InTabManager->RegisterTabSpawner(OutlinerTabID, FOnSpawnTab::CreateSP(this, &FEntityPrefabToolkit::SpawnTab_Outliner))

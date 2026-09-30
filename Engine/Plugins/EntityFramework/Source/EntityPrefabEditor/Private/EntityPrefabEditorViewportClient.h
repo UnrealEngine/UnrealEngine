@@ -32,6 +32,11 @@ public:
 	virtual const FEditorViewportCameraSpeedSettings& GetCameraSpeedSettings() const override;
 	virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;
 	virtual void SummonContextMenu(const FTypedElementHandle& HitProxyElement = FTypedElementHandle()) override;
+
+	/** Hides the gizmo entirely when the toolkit isn't open for editing, so View Only prefab selection can't be dragged and modified. */
+	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override;
+	virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
+	virtual void SetWidgetMode(UE::Widget::EWidgetMode NewMode) override;
 	// End: FEditorViewportClient interface
 
 	// Need this setter because our viewport widget actually gets constructed after we do,
@@ -64,6 +69,9 @@ private:
 
 	void BeginTransaction(FText Text);
 	void EndTransaction();
+
+	/** False when the toolkit is invalid or opened in View Only, in which case nothing may be modified from the viewport. */
+	bool IsToolkitEditingEnabled() const;
 
 	/** Weak pointer back to asset editor we are embedded in */
 	TWeakPtr<FEntityPrefabToolkit> AssetEditorToolkit;
