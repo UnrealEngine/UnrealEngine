@@ -5,6 +5,7 @@
 #include "AnimNextRigVMAsset.h"
 #include "ObjectTrace.h"
 #include "Logging/StructuredLog.h"
+#include "Variables/AnimNextSharedVariables.h"
 #include "Variables/VariableOverrides.h"
 #include "Variables/VariableOverridesCollection.h"
 #include "UAFAssetInstanceComponent.h"
@@ -51,6 +52,32 @@ FUAFAssetInstance::FUAFAssetInstance(UScriptStruct* InScriptStruct)
 #if UAF_TRACE_ENABLED
 	UniqueId = FObjectTrace::AllocateInstanceId();
 #endif
+}
+
+FUAFAssetInstance::FUAFAssetInstance(const UUAFSharedVariables* InAsset, FUAFAssetInstance* InHost)
+	: FUAFAssetInstance(StaticStruct())
+{
+	InitializeFromAsset(InAsset, InHost);
+}
+
+void FUAFAssetInstance::InitializeFromAsset(const UUAFSharedVariables* InAsset, FUAFAssetInstance* InHost)
+{
+	Asset = InAsset;
+	HostInstance = InHost;
+
+	ReleaseComponents();
+
+	if (Asset == nullptr)
+	{
+		Variables.Reset();
+		return;
+	}
+
+	CopyDefaultComponents();
+	InitializeVariables();
+
+	// Components bind only once the variables they read are in place
+	BindDefaultComponents();
 }
 
 #if DO_CHECK
@@ -120,9 +147,9 @@ FUAFAssetInstanceComponent* FUAFAssetInstance::TryGetComponent(const UScriptStru
 
 FAnimNextModuleInstance* FUAFAssetInstance::GetRootInstance()
 {
-	for (FUAFAssetInstance* CurrentHost = this; CurrentHost != nullptr; CurrentHost = CurrentHost->HostInstance.Pin().Get())
+	for (FUAFAssetInstance* CurrentHost = this; CurrentHost != nullptr; CurrentHost = CurrentHost->HostInstance)
 	{
-		if (!CurrentHost->HostInstance.IsValid())
+		if (CurrentHost->HostInstance == nullptr)
 		{
 			return CurrentHost->AsPtr<FAnimNextModuleInstance>();
 		}

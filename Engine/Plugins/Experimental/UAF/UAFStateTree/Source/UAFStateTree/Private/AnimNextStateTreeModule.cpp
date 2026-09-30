@@ -35,7 +35,7 @@ void FAnimNextStateTreeModule::StartupModule()
 	UAFStateTreeClassPath = FUAFAnimNodeFactory::RegisterAsset(UAnimNextStateTree::StaticClass(), [](UObject* Object, FUAFAnimGraphUpdateContext& Context)
 		{
 			UAnimNextStateTree* StateTree = CastChecked<UAnimNextStateTree>(Object);
-			return MakeAnimNode<FUAFStateTreeNode>(Context, StateTree->StateTree);
+			return MakeAnimNode<FUAFStateTreeNode>(Context, StateTree);
 		});
 }
 	

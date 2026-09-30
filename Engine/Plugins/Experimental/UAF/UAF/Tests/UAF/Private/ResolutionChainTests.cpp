@@ -91,7 +91,7 @@ struct FInternalVariableRegistryTestFixture
 // wires headless instance hierarchies
 struct FUAFBindingTestFixture
 {
-	static void InitInstance(FUAFAssetInstance& InInstance, const UUAFRigVMAsset* InAsset, const TSharedPtr<FUAFAssetInstance>& InHost, const TSharedPtr<const FVariableOverridesCollection>& InOverrides = nullptr)
+	static void InitInstance(FUAFAssetInstance& InInstance, const UUAFRigVMAsset* InAsset, FUAFAssetInstance* InHost, const TSharedPtr<const FVariableOverridesCollection>& InOverrides = nullptr)
 	{
 		InInstance.Asset = InAsset;
 		InInstance.HostInstance = InHost;
@@ -128,7 +128,7 @@ TEST_CASE("ResolutionChain::AncestorInternalVisibleLocalInvisible", "[UAF][unit]
 	FUAFBindingTestFixture::InitInstance(*Parent, AssetA, nullptr);
 
 	TSharedPtr<FUAFAssetInstance> Child = MakeShared<FUAFAssetInstance>();
-	FUAFBindingTestFixture::InitInstance(*Child, AssetB, Parent);
+	FUAFBindingTestFixture::InitInstance(*Child, AssetB, Parent.Get());
 
 	const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(TEXT("InternalVar"), AssetA);
 	const FAnimNextVariableReference LocalRef = FAnimNextVariableReference::FromName(TEXT("LocalVar"), AssetA);
@@ -165,11 +165,11 @@ TEST_CASE("ResolutionChain::ModuleRegistryResolvesUnreferencedSources", "[UAF][u
 
 	// Sibling A references SharedAsset (creating the registry container); sibling B does not
 	TSharedPtr<FUAFAssetInstance> SiblingA = MakeShared<FUAFAssetInstance>();
-	FUAFBindingTestFixture::InitInstance(*SiblingA, EmptyAssetA, Module);
+	FUAFBindingTestFixture::InitInstance(*SiblingA, EmptyAssetA, Module.Get());
 	FUAFBindingTestFixture::AddReferencedSource(*SiblingA, SharedAsset);
 
 	TSharedPtr<FUAFAssetInstance> SiblingB = MakeShared<FUAFAssetInstance>();
-	FUAFBindingTestFixture::InitInstance(*SiblingB, EmptyAssetB, Module);
+	FUAFBindingTestFixture::InitInstance(*SiblingB, EmptyAssetB, Module.Get());
 
 	const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(TEXT("InternalVar"), SharedAsset);
 	const FAnimNextVariableReference LocalRef = FAnimNextVariableReference::FromName(TEXT("LocalVar"), SharedAsset);
@@ -205,12 +205,12 @@ TEST_CASE("ResolutionChain::ChildSharesHostOverrideContainer", "[UAF][unit][Must
 	Overrides->Collection.Emplace(static_cast<const UUAFRigVMAsset*>(SharedAsset), MoveTemp(AssetOverrides));
 
 	TSharedPtr<FUAFAssetInstance> Host = MakeShared<FUAFAssetInstance>();
-	FUAFBindingTestFixture::InitInstance(*Host, HostAsset, Module, Overrides);
+	FUAFBindingTestFixture::InitInstance(*Host, HostAsset, Module.Get(), Overrides);
 
 	// The child references SharedAsset directly and so holds its own container for it, as an
 	// injected graph does for each of its variable sources
 	TSharedPtr<FUAFAssetInstance> Child = MakeShared<FUAFAssetInstance>();
-	FUAFBindingTestFixture::InitInstance(*Child, ChildAsset, Host);
+	FUAFBindingTestFixture::InitInstance(*Child, ChildAsset, Host.Get());
 	FUAFBindingTestFixture::AddReferencedSource(*Child, SharedAsset);
 
 	const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(TEXT("InternalVar"), SharedAsset);
@@ -240,11 +240,11 @@ TEST_CASE("ResolutionChain::LocalPrivateToDefiningAsset", "[UAF][unit][MustPass]
 
 	// Owner instance whose OWN asset is SharedAsset -> may read its own Local
 	TSharedPtr<FUAFAssetInstance> Owner = MakeShared<FUAFAssetInstance>();
-	FUAFBindingTestFixture::InitInstance(*Owner, SharedAsset, Module);
+	FUAFBindingTestFixture::InitInstance(*Owner, SharedAsset, Module.Get());
 
 	// A different instance that DIRECTLY references SharedAsset (holds its container)
 	TSharedPtr<FUAFAssetInstance> Referencer = MakeShared<FUAFAssetInstance>();
-	FUAFBindingTestFixture::InitInstance(*Referencer, EmptyAsset, Module);
+	FUAFBindingTestFixture::InitInstance(*Referencer, EmptyAsset, Module.Get());
 	FUAFBindingTestFixture::AddReferencedSource(*Referencer, SharedAsset);
 
 	const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(TEXT("InternalVar"), SharedAsset);
@@ -277,7 +277,7 @@ TEST_CASE("ResolutionChain::InputDomainReadOnlyFromInside", "[UAF][unit][MustPas
 	FUAFBindingTestFixture::InstallInputContext(*Module, Context);
 
 	TSharedPtr<FUAFAssetInstance> Child = MakeShared<FUAFAssetInstance>();
-	FUAFBindingTestFixture::InitInstance(*Child, EmptyAsset, Module);
+	FUAFBindingTestFixture::InitInstance(*Child, EmptyAsset, Module.Get());
 
 	const FAnimNextVariableReference InputRef = FAnimNextVariableReference::FromName(TEXT("InputVar"), ProviderAsset);
 

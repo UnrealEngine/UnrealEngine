@@ -100,7 +100,7 @@ namespace UE::UAF::CallFunctionNodeTests
 		{
 			TSharedPtr<FUAFAssetInstance> NewHost = MakeShared<FUAFAssetInstance>();
 
-			Tests::FUAFAnimNodeTestFixture::SetHost(Hosts.IsEmpty() ? Instance : *Hosts.Last(), NewHost);
+			Tests::FUAFAnimNodeTestFixture::SetHost(Hosts.IsEmpty() ? Instance : *Hosts.Last(), NewHost.Get());
 
 			Hosts.Add(NewHost);
 			return *NewHost;
