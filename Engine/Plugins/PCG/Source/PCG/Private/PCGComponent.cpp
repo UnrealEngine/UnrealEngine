@@ -86,13 +86,6 @@ namespace PCGComponent
 		TEXT("When a partitioned component depends on another partitioned component, only react to local changes. Can be disabled if it has unwanted side effects."));
 #endif // WITH_EDITOR
 
-	[[nodiscard]] double RoundTrackingPriority(double InTrackingPriority)
-	{
-		// Round to 4 decimals (10^4)
-		constexpr double Factor = 10000;
-		return FMath::RoundToDouble(InTrackingPriority * Factor) / Factor;
-	}
-
 	EPCGHiGenGrid GetUnscaledGenerationGrid(uint32 ScaledGridSize, const UPCGGraph* Graph)
 	{
 		const double GridScale = Graph ? Graph->GetGridSizeMultiplier() : 1.0;
@@ -235,7 +228,7 @@ void UPCGComponent::SetGraphInterfaceLocal(UPCGGraphInterface* InGraphInterface)
 	if (ensure(GraphInstance))
 	{
 		GraphInstance->SetGraph(InGraphInterface);
-		RefreshAfterGraphChanged(GraphInstance, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
+		UPCGComponentBase::OnGraphChanged(GraphInstance, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
 	}
 }
 
@@ -457,14 +450,6 @@ void UPCGComponent::OnGenerationStarted()
 	PCGComponent::BroadcastDynamicDelegate(OnPCGGraphStartGeneratingExternal, this);
 }
 
-void UPCGComponent::PreScheduleGraphTask()
-{
-#if WITH_EDITOR
-	// No need for lock since it is not executed in parallel.
-	ChangeTracker.ResetCurrentExecution();
-#endif // WITH_EDITOR
-}
-
 FPCGElementPtr UPCGComponent::CreateInputElement() const
 {
 	return MakeShared<FPCGFetchInputElement>();
@@ -475,11 +460,6 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, FPCGContext* Conte
 	const bool bHadGeneratedOutputBefore = GeneratedGraphOutput.TaggedData.Num() > 0;
 
 	BeginPostProcessGraph(InNewBounds);
-
-#if WITH_EDITOR
-	ResetIgnoredChangeOrigins(/*bLogIfAnyPresent=*/true);
-#endif
-
 	RetainGeneratedOutput(Context);
 
 	if (Context && PCGComponent::CVarConvertToPointDataInPostProcessGraph.GetValueOnAnyThread())
@@ -651,7 +631,7 @@ void UPCGComponent::PostCleanupGraph(bool bRemoveComponents)
 	ClearPerPinGeneratedOutput();
 
 #if WITH_EDITOR
-	ChangeTracker.DynamicallyTrackedKeysToSettings.Reset();
+	ChangeTracker.ResetDynamicTracking();
 
 	// Notify Subsystem first
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
@@ -675,7 +655,6 @@ void UPCGComponent::PostCleanupGraph(bool bRemoveComponents)
 void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResources)
 {
 #if WITH_EDITOR
-	// On abort, there may be ignores still registered, silently remove these.
 	ResetIgnoredChangeOrigins(/*bLogIfAnyPresent=*/false);
 
 	LocalChangedBounds = FBox(EForceInit::ForceInit);
@@ -684,12 +663,6 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	AbortExecution(bQuiet, bCleanupUnusedResources);
 
 #if WITH_EDITOR
-	CurrentRefreshTask = InvalidPCGTaskId;
-	// Implementation note: while it may seem logical to clear the bDirtyGenerated flag here,
-	// the component is still considered dirty if we aborted processing, hence it should stay this way.
-
-	StopGenerationInProgress();
-
 	// Notify Subsystem first
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
 	{
@@ -1411,23 +1384,9 @@ void UPCGComponent::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 #if WITH_EDITORONLY_DATA
-	if (!Ar.IsCooking() && !Ar.IsLoadingFromCookedPackage())
+	if (Ar.IsLoading() && !Ar.IsLoadingFromCookedPackage() && Ar.CustomVer(FPCGCustomVersion::GUID) < FPCGCustomVersion::SupportPartitionedComponentsInNonPartitionedLevels)
 	{
-		int32 DataVersion = FPCGCustomVersion::LatestVersion;
-		if (Ar.IsLoading())
-		{
-			DataVersion = Ar.CustomVer(FPCGCustomVersion::GUID);
-
-			if (DataVersion < FPCGCustomVersion::SupportPartitionedComponentsInNonPartitionedLevels)
-			{
-				bDisableIsComponentPartitionedOnLoad = true;
-			}
-		}
-
-		if (DataVersion >= FPCGCustomVersion::DynamicTrackingKeysSerializedInComponent)
-		{
-			ChangeTracker.Serialize(Ar);
-		}
+		bDisableIsComponentPartitionedOnLoad = true;
 	}
 #endif // WITH_EDITORONLY_DATA
 }
@@ -1495,11 +1454,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		GraphInstance->SetGraph(Graph_DEPRECATED);
 		Graph_DEPRECATED = nullptr;
+		UpdateTrackingCache();
 	}
-	
+
 	GenerationRadii.ApplyDeprecation();
 
-	UpdateTrackingCache();
 	BindGraphInstanceCallbacks();
 
 	// Always set the editing mode to Preview when we're in GenerateAtRuntime mode
@@ -1598,63 +1557,8 @@ TStructOnScope<FActorComponentInstanceData> UPCGComponent::GetComponentInstanceD
 	return InstanceData;
 }
 
-void UPCGComponent::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType)
+void UPCGComponent::OnGraphChangedAtRuntime(bool bHasGraph, EPCGChangeType ChangeType)
 {
-	RefreshAfterGraphChanged(InGraph, ChangeType);
-}
-
-void UPCGComponent::RefreshAfterGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType)
-{
-	if (InGraph != GraphInstance)
-	{
-		return;
-	}
-
-	const bool bIsTrivial = (ChangeType & ~(EPCGChangeType::Cosmetic | EPCGChangeType::GraphCustomization)) == EPCGChangeType::None;
-	if (bIsTrivial)
-	{
-		// If it is a cosmetic change (or no change), nothing to do
-		return;
-	}
-
-	const bool bHasGraph = (InGraph && InGraph->GetGraph());
-
-	const bool bIsStructural = ((ChangeType & (EPCGChangeType::Edge | EPCGChangeType::Structural)) != EPCGChangeType::None);
-	const bool bDirtyInputs = bIsStructural || ((ChangeType & EPCGChangeType::Input) != EPCGChangeType::None);
-
-#if WITH_EDITOR
-	// In editor, since we've changed the graph, we might have changed the tracked actor tags as well
-	if (!PCGHelpers::IsRuntimeOrPIE())
-	{
-		if (UPCGSubsystem* Subsystem = GetSubsystem())
-		{
-			// Don't update the tracking if nothing changed for the tracking.
-			TArray<FPCGSelectionKey> ChangedKeys;
-			if (UpdateTrackingCache(&ChangedKeys))
-			{
-				Subsystem->UpdateTracking(this, &ChangedKeys);
-			}
-		}
-
-		DirtyGenerated(bDirtyInputs ? (EPCGComponentDirtyFlag::Actor | EPCGComponentDirtyFlag::Landscape) : EPCGComponentDirtyFlag::None);
-
-		// If there is no graph, we should still refresh if we are runtime-managed, since the RuntimeGenScheduler will need to flush its resources.
-		if (bHasGraph || IsManagedByRuntimeGenSystem())
-		{
-			Refresh(ChangeType);
-		}
-		else
-		{
-			// With no graph, we clean up
-			CleanupLocal(/*bRemoveComponents=*/true);
-		}
-
-		ExecutionState.GetInspection().ClearInspectionData();
-
-		return;
-	}
-#endif
-
 	if (IsManagedByRuntimeGenSystem())
 	{
 		if (UPCGSubsystem* Subsystem = GetSubsystem())
@@ -1733,41 +1637,22 @@ void UPCGComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 {
 	LLM_SCOPE_BYTAG(PCG);
 
-	if (!PropertyChangedEvent.Property || !IsValidChecked(this))
-	{
-		Super::PostEditChangeProperty(PropertyChangedEvent);
-		return;
-	}
-
-	const FName PropName = PropertyChangedEvent.Property->GetFName();
-
-	bool bTransientPropertyChangedThatDoesNotRequireARefresh = false;
-
 	// Implementation note:
 	// Since the current editing mode is a transient variable, if we do not do this transition here before going in the Super call,
 	//  we can end up in a situation where BP actors are reconstructed (... this component included ...) which makes this fall into the !IsValid case just after
-	if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, CurrentEditingMode))
+	if (PropertyChangedEvent.Property && IsValidChecked(this) && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGComponent, CurrentEditingMode))
 	{
 		// When affecting the editing mode from the user's point of view, we need to change both the current & serialized values
 		SetEditingMode(CurrentEditingMode, CurrentEditingMode);
 		ChangeTransientState(CurrentEditingMode);
-		bTransientPropertyChangedThatDoesNotRequireARefresh = true;
 	}
-
-	bool bWasDirtyGenerated = bDirtyGenerated;
-	bDirtyGenerated = true;
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
 
-	// BP actors will early out here as construction script will have created a new component.
-	if (!IsValidChecked(this))
-	{
-		return;
-	}
-
-	// Restore dirty flag for non BP cases. BP components will always regenerate for now.
-	bDirtyGenerated = bWasDirtyGenerated;
-
+void UPCGComponent::OnEditorPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	const FName PropName = PropertyChangedEvent.Property->GetFName();
 	const FName MemberName = PropertyChangedEvent.MemberProperty->GetFName();
 
 	if (MemberName == GET_MEMBER_NAME_CHECKED(UPCGComponent, bOverrideGenerationRadii))
@@ -1814,39 +1699,15 @@ void UPCGComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 			}
 		}
 	}
-	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, GraphInstance))
-	{
-		// If anything happens on the graph instance, it will be handled there.
-	}
 	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, InputType))
 	{
-		if (UPCGSubsystem* Subsystem = GetSubsystem())
-		{
-			TArray<FPCGSelectionKey> ChangedKeys;
-			if (UpdateTrackingCache(&ChangedKeys))
-			{
-				Subsystem->UpdateTracking(this, &ChangedKeys);
-			}
-		}
-
+		UpdateTracking();
 		DirtyGenerated(EPCGComponentDirtyFlag::Input);
 		Refresh();
 	}
 	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, bParseActorComponents))
 	{
 		DirtyGenerated(EPCGComponentDirtyFlag::Input);
-		Refresh();
-	}
-	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, Seed))
-	{
-		DirtyGenerated();
-		Refresh();
-	}
-	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, TrackingPriority))
-	{
-		TrackingPriority = PCGComponent::RoundTrackingPriority(TrackingPriority);
-
-		DirtyGenerated();
 		Refresh();
 	}
 	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, SchedulingPolicyClass))
@@ -1882,19 +1743,14 @@ void UPCGComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 			Refresh();
 		}
 	}
-	// General properties that don't affect behavior
-	else if(!bTransientPropertyChangedThatDoesNotRequireARefresh)
+	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, CurrentEditingMode))
 	{
-		Refresh();
+		// The transient state was applied before the edit, nothing else changes.
 	}
-}
-
-void UPCGComponent::PostEditImport()
-{
-	LLM_SCOPE_BYTAG(PCG);
-	Super::PostEditImport();
-
-	UpdateTrackingCache();
+	else
+	{
+		Super::OnEditorPropertyChanged(PropertyChangedEvent);
+	}
 }
 
 void UPCGComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
@@ -1944,7 +1800,7 @@ void UPCGComponent::PreEditUndo()
 	}
 }
 
-void UPCGComponent::RefreshAfterUndo()
+void UPCGComponent::RestoreStateAfterUndo()
 {
 	// Handle undo/redo of CurrentEditingMode
 	if (LastEditingModePriorToUndo != CurrentEditingMode)
@@ -1952,82 +1808,24 @@ void UPCGComponent::RefreshAfterUndo()
 		ChangeTransientState(CurrentEditingMode);
 		LastEditingModePriorToUndo = CurrentEditingMode;
 	}
-
-	UpdateTrackingCache();
-	DirtyGenerated(EPCGComponentDirtyFlag::All);
-
-	if (UPCGSubsystem* Subsystem = GetSubsystem())
-	{
-		Subsystem->UpdateTracking(this);
-	}
-
-	if (bGenerated)
-	{
-		// Cancel existing means a refresh will always be scheduled even if another refresh was pending. If an undo
-		// operation removes the component, a valid refresh task ID is set but the refresh task itself will fail
-		// and leave the valid task ID hanging on the component. Forcing here means if we later retrieve this state
-		// from the undo/redo buffer, the refresh will be forced which will reset the state.
-		Refresh(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid, /*bCancelExistingRefresh=*/true);
-	}
 }
 
-bool UPCGComponent::UpdateTrackingCache(TArray<FPCGSelectionKey>* OptionalChangedKeys)
+void UPCGComponent::AppendTrackedKeys(FPCGSelectionKeyToSettingsMap& InOutKeysToSettings) const
 {
-	// Without an owner, it probably means we are in a BP template, so no need to update the tracking cache.
-	// Same for local components, as we will use the cache of the original component.
-	if (!GetOwner() || IsLocalComponent())
-	{
-		return false;
-	}
-
-	// Store in a temporary map to detect key changes.
-	FPCGSelectionKeyToSettingsMap NewTrackedKeysToSettings;
-
-	const int32 PreviousKeyCount = ChangeTracker.StaticallyTrackedKeysToSettings.Num();
-	
-	bool bHasChanged = false;
-
-	if (UPCGGraph* PCGGraph = GetGraph())
-	{
-		// @todo_pcg: to remove usage
+	// @todo_pcg: to remove usage
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// Also add a key for the landscape, with settings null and always culled, if we should track the landscape
-		if (ShouldTrackLandscape())
+	// Also add a key for the landscape, with settings null and always culled, if we should track the landscape
+	if (ShouldTrackLandscape())
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		{
-			FPCGSelectionKey LandscapeKey = FPCGSelectionKey(ALandscapeProxy::StaticClass());
-			NewTrackedKeysToSettings.FindOrAdd(LandscapeKey).Emplace(/*Settings*/nullptr, /*bIsCulled*/true);
-		}
-
-		bHasChanged = PCGGraph->UpdateTrackedSelectionKeys(ChangeTracker.StaticallyTrackedKeysToSettings, NewTrackedKeysToSettings, OptionalChangedKeys);
-	}
-	else
 	{
-		// Handle case were we no longer have a graph
-		bHasChanged = ChangeTracker.StaticallyTrackedKeysToSettings.Num() > 0;
-		if (OptionalChangedKeys)
-		{
-			OptionalChangedKeys->Reserve(ChangeTracker.StaticallyTrackedKeysToSettings.Num());
-			for (const TPair<FPCGSelectionKey, TArray<FPCGSettingsAndCulling>>& It : ChangeTracker.StaticallyTrackedKeysToSettings)
-			{
-				OptionalChangedKeys->Add(It.Key);
-			}
-		}
+		FPCGSelectionKey LandscapeKey = FPCGSelectionKey(ALandscapeProxy::StaticClass());
+		InOutKeysToSettings.FindOrAdd(LandscapeKey).Emplace(/*Settings*/nullptr, /*bIsCulled*/true);
 	}
-
-	ChangeTracker.StaticallyTrackedKeysToSettings = MoveTemp(NewTrackedKeysToSettings);
-
-	return bHasChanged;
 }
 
-void UPCGComponent::DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag, const bool bDispatchToLocalComponents)
+void UPCGComponent::DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag, bool bDispatchToLocalComponents)
 {
-	if (GetSubsystem() && GetSubsystem()->IsGraphCacheDebuggingEnabled())
-	{
-		UE_LOGF(LogPCG, Log, "[%ls] --- DIRTY GENERATED ---", *GetOwner()->GetName());
-	}
-
-	bDirtyGenerated = true;
+	Super::DirtyGenerated(DirtyFlag, bDispatchToLocalComponents);
 
 	// Dirty data as a waterfall from basic values
 	if (!!(DirtyFlag & EPCGComponentDirtyFlag::Actor))
@@ -2073,14 +1871,8 @@ void UPCGComponent::DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag, const bool 
 	}
 }
 
-void UPCGComponent::Refresh(EPCGChangeType ChangeType, bool bCancelExistingRefresh)
+EPCGRefreshRequestResult UPCGComponent::ProcessRefreshRequest(EPCGChangeType ChangeType)
 {
-	// Disable auto-refreshing on preview actors until we have something more robust on the execution side.
-	if (IsOwnedByEditorPreviewActor())
-	{
-		return;
-	}
-
 	// Runtime component refreshes should go through the runtime scheduler.
 	if (IsManagedByRuntimeGenSystem())
 	{
@@ -2089,7 +1881,7 @@ void UPCGComponent::Refresh(EPCGChangeType ChangeType, bool bCancelExistingRefre
 			Subsystem->RefreshRuntimeGenExecutionSource(this, ChangeType);
 		}
 
-		return;
+		return EPCGRefreshRequestResult::Handled;
 	}
 
 	// If the component is tagged as not to regenerate in the editor, only exceptional cases should trigger a refresh
@@ -2105,55 +1897,19 @@ void UPCGComponent::Refresh(EPCGChangeType ChangeType, bool bCancelExistingRefre
 			Subsystem->RegisterOrUpdateExecutionSource(this, bGenerated);
 		}
 
-		return;
+		return EPCGRefreshRequestResult::Rejected;
 	}
 
-	// If refresh is disabled, just exit
-	if (PCGSystemSwitches::CVarGlobalDisableRefresh.GetValueOnAnyThread() || IsRunningCommandlet())
-	{
-		return;
-	}
-
-	// Discard any refresh if have already one scheduled.
-	if (UPCGSubsystem* Subsystem = GetSubsystem())
-	{
-		// Cancel an already existing generation if either the change is structural in nature (which requires a recompilation, so a full-rescheduling)
-		// or if the generation is already started
-		const bool bGenerationWasInProgress = IsGenerationInProgress();
-		const bool bStructural = !!(ChangeType & EPCGChangeType::Structural);
-		bool bNeedToCancelCurrentTasks = (CurrentGenerationTask != InvalidPCGTaskId && (bStructural || bGenerationWasInProgress));
-
-		// Cancel an already existing refresh if caller allows this
-		if (bCancelExistingRefresh && CurrentRefreshTask != InvalidPCGTaskId)
-		{
-			bNeedToCancelCurrentTasks = true;
-
-			CurrentRefreshTask = InvalidPCGTaskId;
-		}
-
-		const bool bScheduleRefresh = CurrentRefreshTask == InvalidPCGTaskId && CurrentCleanupTask == InvalidPCGTaskId;
-
-		if (bNeedToCancelCurrentTasks)
-		{
-			Subsystem->CancelGeneration(this, /*bCleanupManagedResources=*/!bScheduleRefresh);
-		}
-
-		// Calling a new refresh here might not be sufficient; if the current component was generating but was not previously generated,
-		// then the bGenerated flag will be false, which will prevent a subsequent update here
-		if (bScheduleRefresh)
-		{
-			CurrentRefreshTask = Subsystem->ScheduleRefresh(this, bGenerationWasInProgress);
-		}
-	}
+	return EPCGRefreshRequestResult::Continue;
 }
 
 void UPCGComponent::StartGenerationInProgress()
 {
+	Super::StartGenerationInProgress();
+
 	// Implementation detail:
 	// Since the original component is not guaranteed to run the FetchInput element, local components are "allowed" to mark generation in progress on their original component.
 	// However, the PostProcessGraph on the original component will be guaranteed to be called at the end of the execution so we do not need this mechanism in that case.
-	bGenerationInProgress = true;
-
 	if (IsLocalComponent())
 	{
 		if (UPCGComponent* OriginalComponent = CastChecked<APCGPartitionActor>(GetOwner())->GetOriginalComponent(this))
@@ -2161,16 +1917,6 @@ void UPCGComponent::StartGenerationInProgress()
 			OriginalComponent->bGenerationInProgress = true;
 		}
 	}
-}
-
-void UPCGComponent::StopGenerationInProgress()
-{
-	bGenerationInProgress = false;
-}
-
-bool UPCGComponent::IsGenerationInProgress()
-{
-	return bGenerationInProgress;
 }
 
 bool UPCGComponent::ShouldGenerateBPPCGAddedToWorld() const
@@ -2236,7 +1982,7 @@ void UPCGComponent::OnRefresh(bool bForceRefresh)
 		// generation of local components. Also, for BPs, we ask if we should generate, to support generate on added to world.
 		if ((bWasGeneratedOrGenerating || ShouldGenerateBPPCGAddedToWorld()) && !IsLocalComponent() && (!bGenerated || bRegenerateInEditor))
 		{
-			GenerateLocal(/*bForce=*/false);
+			GenerateLocal(/*bForce=*/bForceRefresh);
 		}
 	}
 }
@@ -2461,10 +2207,6 @@ void UPCGComponent::ExecutePreGraph(FPCGContext* InContext)
 {
 	Super::ExecutePreGraph(InContext);
 
-#if WITH_EDITOR
-	StartGenerationInProgress();
-#endif
-
 	// Call getters which will create the data and cache it
 	GetActorPCGData();
 	GetOriginalActorPCGData();
@@ -2683,21 +2425,6 @@ FBox UPCGComponent::GetGridBounds(const AActor* Actor) const
 }
 
 #if WITH_EDITOR
-void UPCGComponent::ApplyToEachSettings(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const
-{
-	ChangeTracker.ForEachSettingTrackingKey(InKey, InCallback);
-}
-
-TArray<FPCGSelectionKey> UPCGComponent::GatherTrackingKeys() const
-{
-	return ChangeTracker.GatherTrackingKeys();
-}
-
-bool UPCGComponent::IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool& bOutIsCulled) const
-{
-	return ChangeTracker.IsKeyTrackedAndCulled(Key, bOutIsCulled);
-}
-
 // deprecated
 bool UPCGComponent::ShouldTrackLandscape() const
 {
@@ -2715,87 +2442,9 @@ bool UPCGComponent::ShouldTrackLandscape() const
 	return bUseLandscapePin || bHasLandscapeHasInput;
 }
 
-void UPCGComponent::RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling)
+bool UPCGComponent::IsChangeOriginIgnoredByPolicy(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const
 {
-	ChangeTracker.RegisterDynamicTracking(InSettings, InDynamicKeysAndCulling);
-}
-
-void UPCGComponent::RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings)
-{
-	ChangeTracker.RegisterDynamicTracking(InKeysToSettings);
-}
-
-void UPCGComponent::UpdateDynamicTracking()
-{
-	ChangeTracker.UpdateDynamicTracking(this);
-}
-
-void UPCGComponent::StartIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore)
-{
-	StartIgnoringChangeOriginsDuringGeneration(TArrayView<const UObject*>(&InChangeOriginToIgnore, 1));
-}
-
-void UPCGComponent::StartIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore)
-{
-	UE::TWriteScopeLock Lock(IgnoredChangeOriginsLock);
-	for (const UObject* InChangeOriginToIgnore : InChangeOriginsToIgnore)
-	{
-		if (int32* FoundCounter = IgnoredChangeOriginsToCounters.Find(InChangeOriginToIgnore))
-		{
-			int32& Counter = *FoundCounter; // Put in local variable to evade SA warnings.
-			ensure(Counter >= 0);
-
-			Counter = FMath::Max(0, Counter) + 1;
-		}
-		else
-		{
-			IgnoredChangeOriginsToCounters.Add(InChangeOriginToIgnore, 1);
-		}
-	}
-}
-
-void UPCGComponent::StopIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore)
-{
-	StopIgnoringChangeOriginsDuringGeneration(TArrayView<const UObject*>(&InChangeOriginToIgnore, 1));
-}
-
-void UPCGComponent::StopIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore)
-{
-	UE::TWriteScopeLock Lock(IgnoredChangeOriginsLock);
-
-	for (const UObject* InChangeOriginToIgnore : InChangeOriginsToIgnore)
-	{
-		int32* FoundCounter = IgnoredChangeOriginsToCounters.Find(InChangeOriginToIgnore);
-		if (ensure(FoundCounter))
-		{
-			int32& Counter = *FoundCounter; // Put in local variable to evade SA warnings.
-			ensure(Counter > 0);
-
-			if (--Counter <= 0)
-			{
-				IgnoredChangeOriginsToCounters.Remove(InChangeOriginToIgnore);
-			}
-		}
-	}
-}
-
-bool UPCGComponent::IsIgnoringChangeOrigin(const UObject* InChangeOrigin) const 
-{
-	const UObject* Dummy = nullptr;
-	return IsIgnoringAnyChangeOrigins(TArrayView<const UObject*>(&InChangeOrigin, 1), Dummy);
-}
-
-bool UPCGComponent::IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound) const
-{
-	EPCGIgnoreChangeOriginReason Reason;
-	return IsIgnoringAnyChangeOrigins(InChangeOrigins, OutFirstObjectFound, Reason);
-}
-
-bool UPCGComponent::IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const
-{
-	OutReason = EPCGIgnoreChangeOriginReason::None;
-
-	if ((bIgnoreLandscapeTracking || (GetGraph() && GetGraph()->bIgnoreLandscapeTracking)))
+	if (bIgnoreLandscapeTracking || (GetGraph() && GetGraph()->bIgnoreLandscapeTracking))
 	{
 		const int32 Index = Algo::IndexOfByPredicate(InChangeOrigins, [](const UObject* ChangeOrigin) { return Cast<ALandscapeProxy>(ChangeOrigin); });
 		if (Index != INDEX_NONE)
@@ -2806,52 +2455,7 @@ bool UPCGComponent::IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> 
 		}
 	}
 
-	{
-		UE::TReadScopeLock Lock(IgnoredChangeOriginsLock);
-		for (const UObject* ChangeOrigin : InChangeOrigins)
-		{
-			const int32* Counter = IgnoredChangeOriginsToCounters.Find(ChangeOrigin);
-			if (Counter && ensure(*Counter > 0))
-			{
-				OutFirstObjectFound = ChangeOrigin;
-				OutReason = EPCGIgnoreChangeOriginReason::GenerationIgnoredObject;
-				return true;
-			}
-		}
-	}
-
-	if (UPCGGraph* Graph = GetGraph())
-	{
-		for (UClass* ChangeTrackingIgnoredClass : Graph->GetChangeTrackingIgnoredClasses())
-		{
-			for (const UObject* ChangeOrigin : InChangeOrigins)
-			{
-				if(ChangeOrigin && ChangeOrigin->IsA(ChangeTrackingIgnoredClass))
-				{
-					OutFirstObjectFound = ChangeOrigin;
-					OutReason = EPCGIgnoreChangeOriginReason::GraphIgnoredClass;
-					return true;
-				}
-			}
-		}
-	}
-	
 	return false;
-}
-
-void UPCGComponent::ResetIgnoredChangeOrigins(bool bLogIfAnyPresent)
-{
-	UE::TWriteScopeLock Lock(IgnoredChangeOriginsLock);
-
-	if (bLogIfAnyPresent && !IgnoredChangeOriginsToCounters.IsEmpty())
-	{
-		UE_LOGF(LogPCG, Warning, "[%ls/%ls] ResetIgnoredChangeOrigins: IgnoredChangeOrigins should be empty but %d found, purged.",
-			GetOwner() ? *GetOwner()->GetName() : TEXT("MISSINGACTOR"),
-			*GetName(),
-			IgnoredChangeOriginsToCounters.Num());
-	}
-
-	IgnoredChangeOriginsToCounters.Reset();
 }
 #endif // WITH_EDITOR
 
@@ -2966,8 +2570,8 @@ FPCGComponentInstanceData::FPCGComponentInstanceData(const UPCGComponent* InSour
 		}
 	};
 	
-	CopyFromTrackingKeys(InSourceComponent->ChangeTracker.DynamicallyTrackedKeysToSettings, DynamicallyTrackedKeysToSettings);
-	CopyFromTrackingKeys(InSourceComponent->ChangeTracker.StaticallyTrackedKeysToSettings, StaticallyTrackedKeysToSettings);
+	CopyFromTrackingKeys(InSourceComponent->ChangeTracker.GetDynamicallyTrackedKeysToSettings(), DynamicallyTrackedKeysToSettings);
+	CopyFromTrackingKeys(InSourceComponent->ChangeTracker.GetStaticallyTrackedKeysToSettings(), StaticallyTrackedKeysToSettings);
 #endif
 }
 
@@ -3005,24 +2609,19 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 		PCGComponent->CurrentEditingMode = CurrentEditingMode;
 		PCGComponent->bGeneratedOffline = bGeneratedOffline;
 
-		auto CopyToTrackingKeys = [](const TArray<FPCGTrackedKeyInstanceData>& InTrackingKeys, FPCGSelectionKeyToSettingsMap& OutKeysToSettingsMap)
+		auto CopyToTrackingKeys = [](const TArray<FPCGTrackedKeyInstanceData>& InTrackingKeys)
 		{
-			OutKeysToSettingsMap.Empty();
+			FPCGSelectionKeyToSettingsMap KeysToSettingsMap;
 			for(const FPCGTrackedKeyInstanceData& InstanceData : InTrackingKeys)
 			{
-				OutKeysToSettingsMap.FindOrAdd(InstanceData.SelectionKey).Add({ InstanceData.Settings , InstanceData.bValue });
+				KeysToSettingsMap.FindOrAdd(InstanceData.SelectionKey).Add({ InstanceData.Settings , InstanceData.bValue });
 			}
+
+			return KeysToSettingsMap;
 		};
 
-		CopyToTrackingKeys(StaticallyTrackedKeysToSettings, PCGComponent->ChangeTracker.StaticallyTrackedKeysToSettings);
-		CopyToTrackingKeys(DynamicallyTrackedKeysToSettings, PCGComponent->ChangeTracker.DynamicallyTrackedKeysToSettings);
-
-		if (const UPCGComponent* LegacyConstructionSourceComponent = Cast<UPCGComponent>(ConstructionSourceComponent))
-		{
-			// bDirtyGenerated is transient.
-			PCGComponent->bDirtyGenerated = LegacyConstructionSourceComponent->bDirtyGenerated;
-			PCGComponent->TrackingPriority = PCGComponent::RoundTrackingPriority(PCGComponent->TrackingPriority);
-		}
+		PCGComponent->ChangeTracker.RestoreTrackedKeysToSettings(CopyToTrackingKeys(StaticallyTrackedKeysToSettings), CopyToTrackingKeys(DynamicallyTrackedKeysToSettings));
+		PCGComponent->RestoreConstructionScriptEditorState(ConstructionSourceComponent);
 #endif
 
 		// If the generation mode or the policy class is changed, we won't receive a PostEditChange event, because this is a BP. Since it will not trigger a policy update, do it here.

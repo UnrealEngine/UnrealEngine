@@ -40,19 +40,6 @@ public:
 	UE_DEPRECATED_OVERRIDE(5.8, "Call/Implement Generate instead.")
 	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) override;
 
-#if WITH_EDITOR
-	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override;
-	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override;
-	virtual TArray<FPCGSelectionKey> GatherTrackingKeys() const override;
-	virtual bool IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool& bOutIsCulled) const override;
-	virtual void ForEachSettingTrackingKey(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const override;
-	virtual void AddLocalSourceDynamicTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceDynamicTrackingKeys) override;
-	virtual void AddLocalSourceCurrentTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceCurrentExecutionTrackingKeys, const TSet<const UPCGSettings*>& LocalSourceCurrentExecutionTrackingSettings) override;
-
-	virtual bool IsRefreshInProgress() const override;
-	virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const override;
-#endif // WITH_EDITOR
-
 private:
 	UPCGComponent* GetComponent() const;
 };

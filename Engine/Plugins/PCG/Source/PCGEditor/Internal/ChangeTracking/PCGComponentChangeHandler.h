@@ -26,7 +26,7 @@ public:
 private:
 	FPCGComponentChangeHandler(FPCGTrackingManager* InOwner);
 
-	bool ShouldDiscardComponent(UPCGComponent* InComponent) const;
+	bool ShouldDiscardComponent(const UPCGComponentBase* InComponent) const;
 
 	struct FCurrentChange
 	{
@@ -36,7 +36,7 @@ private:
 
 		TOptional<FPCGDynamicTrackingPriority> ChangedObjectDynamicTrackingPriority;
 		EPCGComponentDirtyFlag DirtyFlag = EPCGComponentDirtyFlag::None;
-		TSet<UPCGComponent*> DirtyComponents;
+		TSet<UPCGComponentBase*> DirtyComponents;
 	};
 
 	TUniquePtr<FCurrentChange> CurrentChange;

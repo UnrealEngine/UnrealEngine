@@ -7,11 +7,15 @@
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGManagedResourceContainer.h"
+#include "ChangeTracking/PCGChangeTracker.h"
 #include "Graph/PCGSourceDataContainer.h"
 #include "Utils/PCGExtraCapture.h"
 
 #include "Components/ActorComponent.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
+#include "Misc/TransactionallySafeRWLock.h"
+#include "UObject/ObjectKey.h"
 
 #include "PCGComponentBase.generated.h"
 
@@ -22,9 +26,43 @@ class UPCGGraph;
 class UPCGGraphInstance;
 class UPCGGraphInterface;
 class UPCGManagedResource;
+class UPCGSettings;
 class UPCGSubsystem;
 struct FPCGContext;
 struct FPCGStackContext;
+
+UENUM(meta = (Bitflags))
+enum class EPCGComponentDirtyFlag : uint8
+{
+	None = 0,
+	Actor = 1 << 0,
+	Landscape = 1 << 1,
+	Input = 1 << 2,
+	Data = 1 << 3,
+	All = Actor | Landscape | Input | Data
+};
+ENUM_CLASS_FLAGS(EPCGComponentDirtyFlag);
+
+UENUM()
+enum class EPCGIgnoreChangeOriginReason : uint8
+{
+	None = 0,
+	ComponentDisabledLandscapeTracking,
+	GraphDisabledLandscapeTracking,
+	GenerationIgnoredObject,
+	GraphIgnoredClass
+};
+
+/** Determines whether shared refresh scheduling is needed after component-specific processing. */
+enum class EPCGRefreshRequestResult : uint8
+{
+	/** The component declined the request. */
+	Rejected,
+	/** The component handled the request without shared scheduling. */
+	Handled,
+	/** Shared refresh scheduling should proceed. */
+	Continue
+};
 
 /**
  * Actor-component host for PCG execution sources.
@@ -51,6 +89,7 @@ public:
 	static PCG_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	PCG_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	PCG_API virtual void PostEditImport() override;
+	PCG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	PCG_API virtual void PreEditUndo() override;
 	PCG_API virtual void PostEditUndo() override;
 	PCG_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
@@ -118,7 +157,67 @@ public:
 	{
 		return bUnregisteredThroughUnloading;
 	}
+
+	/** Schedules a refresh of the component. If bCancelExistingRefresh is true, any existing refresh is cancelled and a new one is scheduled. */
+	PCG_API void Refresh(EPCGChangeType ChangeType = EPCGChangeType::None, bool bCancelExistingRefresh = false);
+
+	/** Runs the scheduled refresh: re-registers the component and regenerates it when its generated content is stale. */
+	PCG_API virtual void OnRefresh(bool bForceRefresh);
+
+	bool IsRefreshInProgress() const { return CurrentRefreshTask != InvalidPCGTaskId; }
+
+	/** Marks the generated content stale. Leaves invalidate their own caches and forward to their local sources. */
+	PCG_API virtual void DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag = EPCGComponentDirtyFlag::None, bool bDispatchToLocalSources = true);
+
+	/** Marks the current generation as executing rather than scheduled: a refresh then has to cancel it. */
+	PCG_API virtual void StartGenerationInProgress();
+	void StopGenerationInProgress() { bGenerationInProgress = false; }
+	bool IsGenerationInProgress() const { return bGenerationInProgress; }
+
+	/** To be called by an element to notify the component that this settings have a dynamic dependency. */
+	PCG_API void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling);
+
+	/** To be called to notify the component that this list of keys have a dynamic dependency. */
+	PCG_API void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings);
+
+	/** For duration of the current/next generation, any change triggers from this change origin will be discarded. */
+	PCG_API void StartIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore);
+	PCG_API void StartIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore);
+
+	PCG_API void StopIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore);
+	PCG_API void StopIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore);
+
+	PCG_API bool IsIgnoringChangeOrigin(const UObject* InChangeOrigin) const;
+	PCG_API bool IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound) const;
+	PCG_API bool IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const;
+	PCG_API void ResetIgnoredChangeOrigins(bool bLogIfAnyPresent);
 #endif // WITH_EDITOR
+
+	// Allow for the function to be defined outside of editor, so it's lighter at the calling site and will just call the InFunc.
+	// Note that this will mark the original component.
+	template <typename Func>
+	void IgnoreChangeOriginsDuringGenerationWithScope(const TArrayView<const UObject*> InChangeOriginsToIgnore, Func InFunc)
+	{
+#if WITH_EDITOR
+		UPCGComponentBase* OriginalComponent = Cast<UPCGComponentBase>(GetExecutionState().GetOriginalSource());
+		check(OriginalComponent);
+
+		OriginalComponent->StartIgnoringChangeOriginsDuringGeneration(InChangeOriginsToIgnore);
+
+		ON_SCOPE_EXIT
+		{
+			OriginalComponent->StopIgnoringChangeOriginsDuringGeneration(InChangeOriginsToIgnore);
+		};
+#endif // WITH_EDITOR
+
+		InFunc();
+	}
+
+	template <typename Func>
+	void IgnoreChangeOriginDuringGenerationWithScope(const UObject* InChangeOriginToIgnore, Func InFunc)
+	{
+		IgnoreChangeOriginsDuringGenerationWithScope(TArrayView<const UObject*>(&InChangeOriginToIgnore, 1), std::move(InFunc));
+	}
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayPriority = 600))
 	int32 Seed = 42;
@@ -126,6 +225,19 @@ public:
 	/** Flag to indicate whether this component has run in the editor. Note that for partitionable actors, this will always be false. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Debug, NonTransactional, meta = (NoResetToDefault, DisplayPriority=200))
 	bool bGenerated = false;
+
+#if WITH_EDITORONLY_DATA
+	/** Even if the graph has external dependencies, the component won't react to them. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Editing Settings", meta = (DisplayPriority = 450))
+	bool bOnlyTrackItself = false;
+
+	/** Tracking priority used to solve tracking dependencies between PCG Components. By default object path is used to create a default priority (order) but overriding this value gives control to the user. (smaller value is higher priority) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Editing Settings", meta = (DisplayPriority = 452, ClampMin="-10000.0", ClampMax="10000.0", UIMin="-10000.0", UIMax="10000.0", Delta="1"))
+	double TrackingPriority = 0;
+
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Transient, Category = Debug, meta = (NoResetToDefault, DisplayPriority="100"))
+	bool bDirtyGenerated = false;
+#endif // WITH_EDITORONLY_DATA
 
 #if PCG_PROFILING_ENABLED
 	mutable PCGUtils::FExtraCapture ExtraCapture;
@@ -142,12 +254,42 @@ protected:
 #if WITH_EDITOR
 	PCG_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
 
-	/** Temporary function while generation/refresh is still part of the old component.	 */
-	virtual void RefreshAfterUndo() {}
+	/** Reapplies leaf-owned state restored by the undo, before the shared tracking update and refresh. */
+	virtual void RestoreStateAfterUndo() {}
+
+	/** Applies component-specific refresh behavior and side effects. Only Continue proceeds to shared scheduling. */
+	virtual EPCGRefreshRequestResult ProcessRefreshRequest(EPCGChangeType ChangeType)
+	{
+		return EPCGRefreshRequestResult::Continue;
+	}
+
+	/** Reaction to a property change, once the component is known to have survived the edit (a construction script may have replaced it). */
+	PCG_API virtual void OnEditorPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
+
+	/** Keys tracked on top of the graph's, with the settings tracking them. Only consulted while there is a graph. */
+	virtual void AppendTrackedKeys(FPCGSelectionKeyToSettingsMap& InOutKeysToSettings) const {}
+
+	/** Leaf policy discarding change origins regardless of the generation scopes. */
+	virtual bool IsChangeOriginIgnoredByPolicy(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const { return false; }
+
+	/** Recomputes the statically tracked keys from the graph. Returns true if something changed in the tracking. */
+	PCG_API bool UpdateTrackingCache(TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr);
+
+	/** Recomputes the statically tracked keys and pushes the changed ones to the subsystem. */
+	PCG_API void UpdateTracking();
+
+	/** Merges the keys registered during the execution into the dynamically tracked ones and pushes the changes to the subsystem. */
+	PCG_API void UpdateDynamicTracking();
+
+	/** Schedules OnRefresh on the executor. */
+	PCG_API FPCGTaskId ScheduleRefreshTask(bool bForceRefresh);
 #endif
 
-	/** Reacts to a change of the assigned graph. The base owns the subscription; leaves decide the refresh policy. */
-	virtual void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType) {}
+	/** Reacts to a change of the assigned graph: in editor, updates the tracking, dirties and refreshes (or cleans up when the graph is gone). */
+	PCG_API virtual void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
+
+	/** Runtime and PIE reaction to a non-trivial graph change. Note that most of tracking changes are disabled at runtime (no Editor callbacks), so this will only catch a very small subset of changes (such as when the graph reference on the component is changed). */
+	virtual void OnGraphChangedAtRuntime(bool bHasGraph, EPCGChangeType ChangeType) {}
 
 	/**
 	 * A construction-script re-run recreates the component and reapplies its instance data; the content generated by the replaced
@@ -160,6 +302,9 @@ protected:
 	PCG_API void CompleteReconstruction(const UPCGComponentBase* InConstructionSourceComponent);
 
 #if WITH_EDITOR
+	/** Restores forward-only editor state before reconstruction invokes policy or resource callbacks. Call before CompleteReconstruction. */
+	PCG_API void RestoreConstructionScriptEditorState(const UPCGComponentBase* InConstructionSourceComponent);
+
 	PCG_API bool IsOwnedByEditorPreviewActor() const;
 
 	/** Rebinds this component to its graph instance's change notifications, dropping any stale binding first. */
@@ -245,9 +390,6 @@ protected:
 	/** Game-thread preparation run by the pre-graph task before any element executes. */
 	PCG_API virtual void ExecutePreGraph(FPCGContext* InContext);
 
-	/** Called right before this component's graph task is scheduled. */
-	virtual void PreScheduleGraphTask() {}
-
 	/** Called once a generation request is accepted, after the subsystem was notified. */
 	virtual void OnGenerationStarted() {}
 
@@ -284,7 +426,16 @@ protected:
 	/** Whether this component was already generated when it was loaded. */
 	bool bGeneratedOffline = false;
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = Debug, meta = (DisplayPriority=400))
+	bool bGenerationInProgress = false;
+
+	FPCGChangeTracker ChangeTracker;
+#endif // WITH_EDITORONLY_DATA
+
 #if WITH_EDITOR
+	FPCGTaskId CurrentRefreshTask = InvalidPCGTaskId;
+
 	bool bWasGeneratedThisSession = false;
 #endif // WITH_EDITOR
 
@@ -294,5 +445,12 @@ private:
 
 	/** Track if component was unregistered while in an unloading scope. */
 	bool bUnregisteredThroughUnloading = false;
+
+	/**
+	 * The tracking system will not trigger a generation on this component for these change origins. Populated within the scope
+	 * of an element. Entries removed when counter is decremented to 0, so empty map means no active ignores.
+	 */
+	TMap<TObjectKey<UObject>, int32> IgnoredChangeOriginsToCounters;
+	mutable FTransactionallySafeRWLock IgnoredChangeOriginsLock;
 #endif // WITH_EDITOR
 };

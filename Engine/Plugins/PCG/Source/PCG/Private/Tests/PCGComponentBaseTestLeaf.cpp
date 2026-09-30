@@ -57,3 +57,25 @@ UPCGComponentBaseTestLeaf::UPCGComponentBaseTestLeaf(const FObjectInitializer& I
 	, ExecutionState(this)
 {
 }
+
+#if WITH_EDITOR
+void UPCGComponentBaseTestLeaf::AppendTrackedKeys(FPCGSelectionKeyToSettingsMap& InOutKeysToSettings) const
+{
+	if (ExtraTrackedKey.IsSet())
+	{
+		InOutKeysToSettings.FindOrAdd(ExtraTrackedKey.GetValue()).Emplace(/*Settings=*/nullptr, /*bIsCulled=*/true);
+	}
+}
+
+bool UPCGComponentBaseTestLeaf::IsChangeOriginIgnoredByPolicy(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const
+{
+	if (PolicyIgnoredChangeOrigin && InChangeOrigins.Contains(PolicyIgnoredChangeOrigin))
+	{
+		OutFirstObjectFound = PolicyIgnoredChangeOrigin;
+		OutReason = EPCGIgnoreChangeOriginReason::ComponentDisabledLandscapeTracking;
+		return true;
+	}
+
+	return false;
+}
+#endif // WITH_EDITOR

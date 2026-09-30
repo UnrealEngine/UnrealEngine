@@ -59,7 +59,7 @@ namespace PCGTrackingManager
 			return false;
 		}
 		// Keep existing PCG Component conditions for now (should probably be moved inside execution source api)
-		else if (const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
+		else if (const UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource))
 		{
 			return PCGComponent->GetOwner() && !PCGComponent->GetOwner()->IsA<APCGPartitionActor>();
 		}
@@ -79,7 +79,7 @@ namespace PCGTrackingManager
 			return false;
 		}
 		// Keep existing PCG Component conditions for now (should probably be moved inside execution source api)
-		else if (const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
+		else if (const UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource))
 		{
 			return PCGComponent->GetOwner() != nullptr;
 		}
@@ -128,19 +128,19 @@ void FPCGTrackingManager::Tick()
 #if WITH_EDITOR
 
 	// Process delayed Registrations
-	TSet<TWeakObjectPtr<UPCGComponent>> ComponentsToUnregister;
-	TSet<TWeakObjectPtr<UPCGComponent>> ComponentsToRegister;
+	TSet<TWeakObjectPtr<UPCGComponentBase>> ComponentsToUnregister;
+	TSet<TWeakObjectPtr<UPCGComponentBase>> ComponentsToRegister;
 	{
 		PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 		ComponentsToUnregister = MoveTemp(DelayedComponentsToUnregister);
 		ComponentsToRegister = MoveTemp(DelayedComponentsToRegister);
 	}
 
-	Algo::ForEach(ComponentsToRegister, [this](TWeakObjectPtr<UPCGComponent> WeakComponent) 
+	Algo::ForEach(ComponentsToRegister, [this](TWeakObjectPtr<UPCGComponentBase> WeakComponent)
 	{
-		if(UPCGComponent* Component = WeakComponent.Get())
+		if(UPCGComponentBase* Component = WeakComponent.Get())
 		{
-			RegisterOrUpdateExecutionSource(Component, Component->bGenerated, /*bForce=*/true); 
+			RegisterOrUpdateExecutionSource(Component, Component->bGenerated, /*bForce=*/true);
 		}
 	});
 	
@@ -149,11 +149,11 @@ void FPCGTrackingManager::Tick()
 	// If it is still in delayed on the next tick, it means it is ready to be unregister.
 	// If the actor gets destroyed, the component is now unreachable and will be unregister at the next GC (when we run BeginDestroy)
 	// To force the unregistration, we allow to resolve the component even if pending kill.
-	Algo::ForEach(ComponentsToUnregister, [this](TWeakObjectPtr<UPCGComponent> WeakComponent)
-	{ 
-		if (UPCGComponent* Component = WeakComponent.GetEvenIfUnreachable(); WeakComponent.IsValid(/*bEvenIfPendingKill=*/true) && Component)
+	Algo::ForEach(ComponentsToUnregister, [this](TWeakObjectPtr<UPCGComponentBase> WeakComponent)
+	{
+		if (UPCGComponentBase* Component = WeakComponent.GetEvenIfUnreachable(); WeakComponent.IsValid(/*bEvenIfPendingKill=*/true) && Component)
 		{
-			UnregisterExecutionSource(Component, /*bForce=*/true); 
+			UnregisterExecutionSource(Component, /*bForce=*/true);
 		}
 	});
 
@@ -269,10 +269,9 @@ bool FPCGTrackingManager::RegisterOrUpdateExecutionSource(IPCGGraphExecutionSour
 		return false;
 	}
 
-	// @todo_pcg: support execution source
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
 #if WITH_EDITOR
-	if(PCGComponent)
+	// @todo_pcg: support generic execution source
+	if (UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource))
 	{
 		PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 
@@ -410,22 +409,23 @@ bool FPCGTrackingManager::RemapExecutionSource(const IPCGGraphExecutionSource* I
 		}
 	}
 
-	// @todo_pcg: support execution source
-	const UPCGComponent* OldComponent = Cast<UPCGComponent>(InOldExecutionSource);
-	UPCGComponent* NewComponent = Cast<UPCGComponent>(InNewExecutionSource);
-	
-	if (OldComponent && NewComponent)
-	{
 #if WITH_EDITOR
-		// This is called from within construction script to notify us that an execution source has been replaced with a new version.
-		// - We expect the old execution source might be in the delayed unregisters and we remove it
-		// - No need to touch delayed registers
-		{
-			PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
-			DelayedComponentsToUnregister.Remove(OldComponent);
-		}
+	// This is called from within construction script to notify us that an execution source has been replaced with a new version.
+	// - We expect the old execution source might be in the delayed unregisters and we remove it
+	// - No need to touch delayed registers
+	if (const UPCGComponentBase* OldComponentBase = Cast<UPCGComponentBase>(InOldExecutionSource))
+	{
+		PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
+		DelayedComponentsToUnregister.Remove(OldComponentBase);
+	}
 #endif
 
+	// @todo_pcg: support execution source and base component when the partitioning is handled there.
+	const UPCGComponent* OldComponent = Cast<UPCGComponent>(InOldExecutionSource);
+	UPCGComponent* NewComponent = Cast<UPCGComponent>(InNewExecutionSource);
+
+	if (OldComponent && NewComponent)
+	{
 		// Remap all previous instances
 		auto RemapPreviousInstances = [OldComponent, NewComponent](TMap<const UPCGComponent*, TSet<TObjectPtr<APCGPartitionActor>>>& Map, PCG::FSharedLock& Lock)
 		{
@@ -471,7 +471,7 @@ void FPCGTrackingManager::UnregisterExecutionSource(IPCGGraphExecutionSource* In
 	}
 
 #if WITH_EDITOR
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
+	UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource);
 
 	if(PCGComponent)
 	{
@@ -1452,7 +1452,7 @@ void FPCGTrackingManager::OnObjectChanged(const UObject* InObject, const FPCGTra
 	// Don't react to what the PCG Component is already reacting to.
 	static const TArray<const UClass*> ExcludedClasses =
 	{
-		UPCGComponent::StaticClass()
+		UPCGComponentBase::StaticClass()
 	};
 
 	if (Algo::AnyOf(ExcludedClasses, [InObject](const UClass* Class) -> bool { return InObject->IsA(Class); }))
@@ -1626,7 +1626,7 @@ void FPCGTrackingManager::OnPCGGraphStartsGenerating(IPCGGraphExecutionSource* I
 	}
 
 	// @todo_pcg: support execution source
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
+	UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource);
 	if (!PCGComponent)
 	{
 		return;
@@ -1641,7 +1641,7 @@ void FPCGTrackingManager::OnPCGGraphStartsGenerating(IPCGGraphExecutionSource* I
 
 	const FBox ExecutionSourceBounds = InExecutionSource->GetExecutionState().GetBounds();
 
-	auto IsKeyTrackingPCGData = [](const FPCGSelectionKey& InKey) { return InKey.OptionalExtraDependency && InKey.OptionalExtraDependency->IsChildOf(UPCGComponent::StaticClass()); };
+	auto IsKeyTrackingPCGData = [](const FPCGSelectionKey& InKey) { return InKey.OptionalExtraDependency && InKey.OptionalExtraDependency->IsChildOf(UPCGComponentBase::StaticClass()); };
 
 	AActor* Actor = PCGComponent->GetOwner();
 	const FPCGSelectionKey ActorKey = FPCGSelectionKey::CreateFromObjectPtr(Actor);
@@ -1659,7 +1659,7 @@ void FPCGTrackingManager::OnPCGGraphStartsGenerating(IPCGGraphExecutionSource* I
 		// Removing all components that aren't intersecting with it, since it won't contribute to refresh
 		for (IPCGGraphExecutionSource* TrackedExecutionSource : TempTrackedExecutionSources)
 		{
-			if (UPCGComponent* TrackedComponent = Cast<UPCGComponent>(TrackedExecutionSource))
+			if (UPCGComponentBase* TrackedComponent = Cast<UPCGComponentBase>(TrackedExecutionSource))
 			{
 				if (ensure(TrackedExecutionSource) && TrackedComponent->GetOwner() && PCGHelpers::GetActorBounds(TrackedComponent->GetOwner(), /*bIgnorePCGCreatedComponents=*/false).Intersect(ExecutionSourceBounds))
 				{
@@ -1689,7 +1689,7 @@ void FPCGTrackingManager::OnPCGGraphStartsGenerating(IPCGGraphExecutionSource* I
 				continue;
 			}
 
-			UPCGComponent* TrackedComponent = Cast<UPCGComponent>(TrackedExecutionSource);
+			UPCGComponentBase* TrackedComponent = Cast<UPCGComponentBase>(TrackedExecutionSource);
 			// If the tracked component is currently ignoring the refresh from InComponent, don't add to the dependencies
 			if (TrackedComponent && TrackedComponent->IsIgnoringChangeOrigin(Actor))
 			{
@@ -1739,7 +1739,7 @@ void FPCGTrackingManager::OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource*
 	
 	// @todo_pcg: add concept of Owner to the execution source? to abstract out the actor code here.
 	const UObject* ChangedRoot = ChangedObject;
-	if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
+	if (UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource))
 	{
 		ChangedRoot = PCGComponent->GetOwner();
 	}
@@ -1772,8 +1772,8 @@ bool FPCGTrackingManager::ClearCacheForKeys(TArrayView<FPCGSelectionKey> InKeys,
 
 		// todo_pcg: validate if this is needed for all execution source types
 		// Extra care if the change originates from a PCGComponent. Only dirty if we are tracking a PCG component.
-		if (InOriginatingChange && InOriginatingChange->IsA<UPCGComponent>()
-			&& (!Key.OptionalExtraDependency || !Key.OptionalExtraDependency->IsChildOf(UPCGComponent::StaticClass())))
+		if (InOriginatingChange && InOriginatingChange->IsA<UPCGComponentBase>()
+			&& (!Key.OptionalExtraDependency || !Key.OptionalExtraDependency->IsChildOf(UPCGComponentBase::StaticClass())))
 		{
 			return;
 		}

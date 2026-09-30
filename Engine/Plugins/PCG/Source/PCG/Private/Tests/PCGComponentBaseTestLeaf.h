@@ -4,11 +4,31 @@
 
 #include "PCGComponentBase.h"
 #include "PCGComponentBaseExecutionState.h"
+#include "PCGSettings.h"
+#include "Elements/PCGActorSelector.h"
 #include "Subsystems/IPCGBaseSubsystem.h"
 
 #include "PCGComponentBaseTestLeaf.generated.h"
 
 class UPCGComponentBaseTestLeaf;
+
+/** Pass-through node that statically tracks one configurable key. */
+UCLASS(MinimalAPI, NotBlueprintable, NotBlueprintType, Transient, HideDropdown, meta = (Hidden))
+class UPCGComponentBaseTestTrackingSettings : public UPCGTrivialSettings
+{
+	GENERATED_BODY()
+
+public:
+#if WITH_EDITOR
+	virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override
+	{
+		OutKeysToSettings.FindOrAdd(TrackedKey).Emplace(this, bCullTracking);
+	}
+#endif // WITH_EDITOR
+
+	FPCGSelectionKey TrackedKey;
+	bool bCullTracking = true;
+};
 
 /** Subsystem double: a bare graph executor the tests tick themselves, recording how each execution ended. */
 UCLASS(MinimalAPI, NotBlueprintable, NotBlueprintType, Transient, HideDropdown, meta = (Hidden))
@@ -21,6 +41,7 @@ public:
 
 	void Initialize() { InitializeBaseSubsystem(); }
 	void Shutdown() { DeinitializeBaseSubsystem(); }
+	using IPCGBaseSubsystem::Tick;
 
 	/** Ticks the executor until it has no task left. */
 	PCG_API void TickUntilIdle();
@@ -73,10 +94,19 @@ public:
 	using UPCGComponentBase::SetManagedResources;
 #if WITH_EDITOR
 	using UPCGComponentBase::bWasGeneratedThisSession;
+	using UPCGComponentBase::RestoreConstructionScriptEditorState;
+	using UPCGComponentBase::UpdateTrackingCache;
 #endif
 #if WITH_EDITORONLY_DATA
+	using UPCGComponentBase::ChangeTracker;
 	using UPCGComponentBase::LoadedPreviewGeneratedGraphOutput;
 #endif
+
+	virtual void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType) override
+	{
+		++NumGraphChangedNotifications;
+		Super::OnGraphChanged(InGraph, ChangeType);
+	}
 
 	FPCGDataCollection& GetMutableGeneratedGraphOutput() { return GeneratedGraphOutput; }
 
@@ -93,16 +123,47 @@ public:
 	int32 NumGraphChangedNotifications = 0;
 	int32 NumGenerationStartedNotifications = 0;
 
+	/** Optional input element for tests that need to control when graph execution completes. */
+	FPCGElementPtr InputElementOverride;
+
+	/** Graph presence and change type of each non-trivial graph change that reached the runtime reaction. */
+	TArray<TPair<bool, EPCGChangeType>> RuntimeGraphChanges;
+
 #if WITH_EDITOR
-	/** Bounds seen by RefreshAfterUndo, to verify the shared state is restored before the leaf reacts. */
-	FBox BoundsAtRefreshAfterUndo = FBox(EForceInit::ForceInit);
+	/** Bounds seen by RestoreStateAfterUndo, to verify the shared state is restored before the leaf reacts. */
+	FBox BoundsAtRestoreStateAfterUndo = FBox(EForceInit::ForceInit);
+
+	int32 NumRefreshes = 0;
+	EPCGRefreshRequestResult RefreshRequestResult = EPCGRefreshRequestResult::Continue;
+
+	/** Tracked on top of the graph's keys, as the legacy component does with its landscape input. */
+	TOptional<FPCGSelectionKey> ExtraTrackedKey;
+
+	/** Ignored regardless of the generation scopes, as the legacy component does with the landscape when its tracking is disabled. */
+	const UObject* PolicyIgnoredChangeOrigin = nullptr;
 #endif
 
 protected:
-	virtual void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType) override { ++NumGraphChangedNotifications; }
+	virtual FPCGElementPtr CreateInputElement() const override
+	{
+		return InputElementOverride ? InputElementOverride : Super::CreateInputElement();
+	}
+
+	virtual void OnGraphChangedAtRuntime(bool bHasGraph, EPCGChangeType ChangeType) override { RuntimeGraphChanges.Emplace(bHasGraph, ChangeType); }
 	virtual void OnGenerationStarted() override { ++NumGenerationStartedNotifications; }
 #if WITH_EDITOR
-	virtual void RefreshAfterUndo() override { BoundsAtRefreshAfterUndo = LastGeneratedBounds; }
+	virtual void RestoreStateAfterUndo() override { BoundsAtRestoreStateAfterUndo = LastGeneratedBounds; }
+	virtual void OnRefresh(bool bForceRefresh) override
+	{
+		++NumRefreshes;
+		Super::OnRefresh(bForceRefresh);
+	}
+	virtual EPCGRefreshRequestResult ProcessRefreshRequest(EPCGChangeType ChangeType) override
+	{
+		return RefreshRequestResult;
+	}
+	virtual void AppendTrackedKeys(FPCGSelectionKeyToSettingsMap& InOutKeysToSettings) const override;
+	virtual bool IsChangeOriginIgnoredByPolicy(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const override;
 #endif
 
 private:

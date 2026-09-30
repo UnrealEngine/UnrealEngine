@@ -2525,7 +2525,7 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 		// Also notify other systems that this graph changed, only if the owner is not a PCG Component nor PCG Subgraph.
 		// They already have their own system to trigger a refresh.
 		const UObject* Outer = GetOuter();
-		if (!Outer || !(Outer->IsA<UPCGComponent>() || Outer->IsA<UPCGSubgraphSettings>()))
+		if (!Outer || !(Outer->IsA<UPCGComponentBase>() || Outer->IsA<UPCGSubgraphSettings>()))
 		{
 			FPropertyChangedEvent EmptyEvent{ nullptr };
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, EmptyEvent);
@@ -3266,7 +3266,7 @@ void UPCGGraphInstance::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeTy
 			// Also notify other systems that this graph changed, only if the owner is not a PCG Component nor PCG Subgraph.
 			// They already have their own system to trigger a refresh.
 			const UObject* Outer = GetOuter();
-			if (!Outer || !(Outer->IsA<UPCGComponent>() || Outer->IsA<UPCGSubgraphSettings>()))
+			if (!Outer || !(Outer->IsA<UPCGComponentBase>() || Outer->IsA<UPCGSubgraphSettings>()))
 			{
 				FPropertyChangedEvent EmptyEvent{ nullptr };
 				FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, EmptyEvent);

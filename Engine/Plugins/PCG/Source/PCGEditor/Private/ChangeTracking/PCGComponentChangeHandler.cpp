@@ -18,12 +18,12 @@ const FLazyName FPCGComponentChangeHandler::Name = TEXT("PCGComponentChangeHandl
 
 namespace PCGComponentChangeHandler
 {
-	bool ShouldDirtyGenerated(UPCGComponent* InPCGComponent, const UObject* InChangedObject)
+	bool ShouldDirtyGenerated(const UPCGComponentBase* InPCGComponent, const UObject* InChangedObject)
 	{
-		// @todo_pcg: to remove usage
+		// @todo_pcg: to remove usage. The landscape is an implicit input of the legacy component only.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		check(InPCGComponent);
-		return InPCGComponent->ShouldTrackLandscape() && InChangedObject && InChangedObject->IsA<ALandscapeProxy>();
+		const UPCGComponent* LegacyComponent = Cast<UPCGComponent>(InPCGComponent);
+		return LegacyComponent && LegacyComponent->ShouldTrackLandscape() && InChangedObject && InChangedObject->IsA<ALandscapeProxy>();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
@@ -63,9 +63,9 @@ void FPCGComponentChangeHandler::BeginChangeHandling(const TSharedRef<FPCGChange
 	// @todo_pcg: Find a better way to get this info as this doesn't work for managed objects that were spawned under a different outer
 	if (AActor* OuterActor = InChange->OriginatingChangeObject ? InChange->OriginatingChangeObject->GetTypedOuter<AActor>() : nullptr)
 	{
-		TArray<UPCGComponent*> OriginatingComponents;
-		OuterActor->GetComponents<UPCGComponent>(OriginatingComponents);
-		for (UPCGComponent* OriginatingComponent : OriginatingComponents)
+		TArray<UPCGComponentBase*> OriginatingComponents;
+		OuterActor->GetComponents<UPCGComponentBase>(OriginatingComponents);
+		for (UPCGComponentBase* OriginatingComponent : OriginatingComponents)
 		{
 			if (!OriginatingComponent->IsCleaningUp() && OriginatingComponent->IsAnyObjectManagedByResource(CurrentChange->ChangedObjects))
 			{
@@ -92,12 +92,12 @@ void FPCGComponentChangeHandler::HandleChange(IPCGGraphExecutionSource* InExecut
 		return;
 	}
 
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
+	UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource);
 	if (!PCGComponent)
 	{
 		return;
 	}
-	
+
 	if (CurrentChange->DirtyComponents.Contains(PCGComponent) || ShouldDiscardComponent(PCGComponent))
 	{
 		return;
@@ -105,7 +105,7 @@ void FPCGComponentChangeHandler::HandleChange(IPCGGraphExecutionSource* InExecut
 
 	// Don't mark "Owner changed" if the change originate from a PCG Component. It will be delegated to the ClearCacheForActor.
 	// It is necessary to avoid infine loops when there are multiple PCG components on one actor, and one component was generated.
-	const bool bOwnerChanged = (PCGComponent->GetOwner() == Change->ChangedObject) && (!Change->OriginatingChangeObject || !Change->OriginatingChangeObject->IsA<UPCGComponent>());
+	const bool bOwnerChanged = (PCGComponent->GetOwner() == Change->ChangedObject) && (!Change->OriginatingChangeObject || !Change->OriginatingChangeObject->IsA<UPCGComponentBase>());
 	bool bShouldDirty = bOwnerChanged || PCGComponentChangeHandler::ShouldDirtyGenerated(PCGComponent, Change->ChangedObject);
 
 	// Since when we clear the cache for a settings, we clear it all, it's only necessary to do it once on the original component. And we will dirty all the local components (with dirty dispatch)
@@ -130,7 +130,7 @@ void FPCGComponentChangeHandler::HandleBoundedChange(IPCGGraphExecutionSource* I
 		return;
 	}
 
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
+	UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource);
 	if (!PCGComponent)
 	{
 		return;
@@ -141,7 +141,9 @@ void FPCGComponentChangeHandler::HandleBoundedChange(IPCGGraphExecutionSource* I
 		return;
 	}
 
-	if (PCGComponent->IsPartitioned())
+	// Dispatching to local components remains a legacy capability until the base supports partitioning.
+	UPCGComponent* PartitionedComponent = Cast<UPCGComponent>(PCGComponent);
+	if (PartitionedComponent && PartitionedComponent->IsPartitioned())
 	{
 		// Don't dirty if the component is not tracked, the origin of the change or its owner is the changed actor and we should not refresh.
 				// We can "re-dirty" it because changes can impact different local components, from the same
@@ -153,16 +155,16 @@ void FPCGComponentChangeHandler::HandleBoundedChange(IPCGGraphExecutionSource* I
 		}
 
 		const FBox Overlap = InChangeBounds.Overlap(InExecutionSourceBounds);
-		bool bShouldDirty = PCGComponentChangeHandler::ShouldDirtyGenerated(PCGComponent, Change->ChangedObject);
-		bShouldDirty |= Owner->ClearCacheForKeys(Change->MatchedKeys, PCGComponent, /*bIntersect=*/true, Change->OriginatingChangeObject);
+		bool bShouldDirty = PCGComponentChangeHandler::ShouldDirtyGenerated(PartitionedComponent, Change->ChangedObject);
+		bShouldDirty |= Owner->ClearCacheForKeys(Change->MatchedKeys, PartitionedComponent, /*bIntersect=*/true, Change->OriginatingChangeObject);
 		bool bWasDirtied = false;
 
 		// Since when we clear the cache for a settings, we clear it all, it's only necessary to do it once on the original component, then only dirty the local that intersects.
 		if (bShouldDirty)
 		{
-			Owner->ForAllIntersectingPartitionActors(Overlap, [PCGComponent, &bWasDirtied, this](APCGPartitionActor* InPartitionActor) -> void
+			Owner->ForAllIntersectingPartitionActors(Overlap, [PartitionedComponent, &bWasDirtied, this](APCGPartitionActor* InPartitionActor) -> void
 			{
-				if (UPCGComponent* LocalComponent = InPartitionActor->GetLocalComponent(PCGComponent))
+				if (UPCGComponent* LocalComponent = InPartitionActor->GetLocalComponent(PartitionedComponent))
 				{
 					bWasDirtied = true;
 					LocalComponent->DirtyGenerated(CurrentChange->DirtyFlag);
@@ -173,8 +175,8 @@ void FPCGComponentChangeHandler::HandleBoundedChange(IPCGGraphExecutionSource* I
 		if (bWasDirtied)
 		{
 			// Don't dispatch
-			PCGComponent->DirtyGenerated(CurrentChange->DirtyFlag, /*bDispatchToLocalComponents=*/false);
-			CurrentChange->DirtyComponents.Add(PCGComponent);
+			PartitionedComponent->DirtyGenerated(CurrentChange->DirtyFlag, /*bDispatchToLocalComponents=*/false);
+			CurrentChange->DirtyComponents.Add(PartitionedComponent);
 		}
 	}
 	else
@@ -202,7 +204,7 @@ void FPCGComponentChangeHandler::HandleBoundedChange(IPCGGraphExecutionSource* I
 	//   * The objects that changed are managed by it (safe-guard, would probably induce an infinite loop).
 	//   * The objects that changed are managed by a lower tracking priority component. (lower tracking priority value means higher priority)
 	//   * One of the objects that changed is ignored by its original component.
-bool FPCGComponentChangeHandler::ShouldDiscardComponent(UPCGComponent* InComponent) const
+bool FPCGComponentChangeHandler::ShouldDiscardComponent(const UPCGComponentBase* InComponent) const
 {
 	check(CurrentChange.IsValid());
 
@@ -223,7 +225,7 @@ bool FPCGComponentChangeHandler::ShouldDiscardComponent(UPCGComponent* InCompone
 	}
 
 	const UObject* ObjectIgnored = nullptr;
-	const UPCGComponent* OriginalComponent = InComponent->GetConstOriginalComponent();
+	const UPCGComponentBase* OriginalComponent = Cast<const UPCGComponentBase>(InComponent->GetExecutionState().GetOriginalSource());
 	EPCGIgnoreChangeOriginReason Reason;
 
 	if (ensure(OriginalComponent) && OriginalComponent->IsIgnoringAnyChangeOrigins(CurrentChange->ChangedObjects, ObjectIgnored, Reason))
@@ -260,7 +262,7 @@ void FPCGComponentChangeHandler::EndChangeHandling(bool bSkipRefresh)
 	const IPCGGraphExecutionSource* OriginatingExecutionSource = Cast<const IPCGGraphExecutionSource>(Change->OriginatingChangeObject);
 
 	// And refresh all dirtied components
-	for (UPCGComponent* Component : CurrentChange->DirtyComponents)
+	for (UPCGComponentBase* Component : CurrentChange->DirtyComponents)
 	{
 		if (!ensure(Component))
 		{
@@ -316,12 +318,12 @@ void FPCGComponentChangeHandler::EndChangeHandling(bool bSkipRefresh)
 				if (bActorLevelInstanceInComponentLevelInstanceHierarchy)
 				{
 					// Allow update if Component is inside Editing level instance or if it is only in preview mode (generates transient data because it is in a non editing Level instance)
-					if (!ComponentLevelInstance->IsEditing() && Component->GetEditingMode() != EPCGEditorDirtyMode::Preview)
+					if (!ComponentLevelInstance->IsEditing() && !Component->GetExecutionState().IsInPreviewMode())
 					{
 						continue;
 					}
 				} // Allow update of Component from a Editing Level instance contained actor if the Component being refreshed is in preview mode and not itself in a Level Instance
-				else if (Actor->IsInEditLevelInstanceHierarchy() && (Component->GetEditingMode() != EPCGEditorDirtyMode::Preview || ComponentLevelInstance != nullptr))
+				else if (Actor->IsInEditLevelInstanceHierarchy() && (!Component->GetExecutionState().IsInPreviewMode() || ComponentLevelInstance != nullptr))
 				{
 					continue;
 				}
