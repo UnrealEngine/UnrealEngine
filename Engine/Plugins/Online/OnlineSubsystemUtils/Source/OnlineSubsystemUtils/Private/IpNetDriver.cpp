@@ -1264,7 +1264,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 				UNetConnection* FoundConnection = *ConnectionMapValue;
 				if (FoundConnection)
 				{
-					if (ensureMsgf(FoundConnection->Driver, TEXT("Found invalid cleaned-up connection in Map: %s"), *Connection->Describe()))
+					if (ensureMsgf(FoundConnection->Driver, TEXT("Found invalid cleaned-up connection in Map: %s"), *FromAddr->ToString(true)))
 					{
 						Connection = FoundConnection;
 						check(CastChecked<UIpConnection>(Connection)->RemoteAddr->CompareEndpoints(*FromAddr));
