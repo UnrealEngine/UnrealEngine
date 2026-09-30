@@ -3647,6 +3647,9 @@ public:
     // Track the number of persistent values found per-package.
     int32_t _NumPersistentVars = 0;
 
+    // Track the number of those whose `weak_map` value type is not a `class`.
+    int32_t _NumNonClassPersistentVars = 0;
+
     // Track the number of concrete entitlement subclasses found per-package.
     int32_t _NumConcreteEntitlementSubclasses = 0;
 

@@ -20001,6 +20001,8 @@ private:
         return Class;
     }
 
+    static constexpr int32_t MaxNumNonClassPersistentVars = 3;
+
     void ValidateModuleScopedVarDef(const TSRef<CExprDataDefinition>& DataDefAst)
     {
         const TSRef<CDataDefinition>& DataDefinition = DataDefAst->_DataMember;
@@ -20045,10 +20047,12 @@ private:
                 CAstPackage* Package = GetPackage(*DataDefinition);
                 ULANG_ASSERTF(Package != nullptr, "Package was null for data definition");
 
+                bool bIsClassValue = false;
                 if (const CClass* Class = ValueType.GetChild()->GetNormalType().AsNullable<CClass>())
                 {
                     AssertConstrain(&ValueType, Class->_Negative);
-                    if (Package->_Role == EPackageRole::Source && !Class->IsStruct())
+                    bIsClassValue = !Class->IsStruct();
+                    if (Package->_Role == EPackageRole::Source && bIsClassValue)
                     {
                         _HasPersistentClass = true;
                     }
@@ -20057,9 +20061,13 @@ private:
                 if (Package->_Role == EPackageRole::Source)
                 {
                     ++Package->_NumPersistentVars;
+                    if (!bIsClassValue)
+                    {
+                        ++Package->_NumNonClassPersistentVars;
+                    }
                 }
 
-                EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, DataDefAst, Package]
+                EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, DataDefAst, Package, bIsClassValue]
                 {
                     if (!_HasPersistentClass && Package->_NumPersistentVars == _BuildParams._MaxNumPersistentVars)
                     {
@@ -20068,13 +20076,22 @@ private:
                             EDiagnostic::ErrSemantic_Unimplemented,
                             CUTF8String("If at the limit of allowed persistent `var`s, at least one persistent `var`'s `weak_map` value must be a `class`."));
                     }
-
-                    if (Package->_NumPersistentVars > _BuildParams._MaxNumPersistentVars)
+                    else if (Package->_NumPersistentVars > _BuildParams._MaxNumPersistentVars)
                     {
                         AppendGlitch(
                             *DataDefAst,
                             EDiagnostic::ErrSemantic_Unimplemented,
                             CUTF8String("Only %d persistent `var`s allowed (used %d).", _BuildParams._MaxNumPersistentVars, Package->_NumPersistentVars));
+                    }
+                    // Only when neither rule above fired.
+                    else if (!bIsClassValue
+                          && Package->_NumNonClassPersistentVars > MaxNumNonClassPersistentVars
+                          && VerseFN::UploadedAtFNVersion::CapNonClassPersistentVars(Package->_UploadedAtFNVersion))
+                    {
+                        AppendGlitch(
+                            *DataDefAst,
+                            EDiagnostic::ErrSemantic_Unimplemented,
+                            CUTF8String("At most %d persistent `weak_map`s may have a value type that is not a `class`. Use a `class` value type instead: its fields can be extended later, while a `weak_map(player, int)` can only ever hold one int.", MaxNumNonClassPersistentVars));
                     }
                 });
 
