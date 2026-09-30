@@ -2,10 +2,9 @@
 
 #include "Widgets/SLayerStack.h"
 
-#include "AnimNextAnimGraphSettings.h"
+#include "Widgets/LayerStackListItems.h"
 #include "UAFLayerStack.h"
 #include "IWorkspaceEditor.h"
-#include "LayerDragDropOp.h"
 #include "UncookedOnlyUtils.h"
 #include "UAFLayerStack_EditorData.h"
 #include "Layers/UAFLayer.h"
@@ -13,17 +12,19 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/SBoxPanel.h"
 #include "UAFLayeringStyle.h"
-#include "SAssetDropTarget.h"
 #include "LayeringUncookedOnlyTypes.h"
 #include "ScopedTransaction.h"
 #include "Layers/LayeringEditorUtils.h"
-#include "Layers/UAFBaseLayer.h"
 #include "Layers/UAFLayerAssetProvider.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Layers/UAFLayerContentProviderBase.h"
 #include "Layers/UAFLayerBlendProviderBase.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
+#include "Styling/StyleColors.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "StructUtils/InstancedStruct.h"
@@ -73,9 +74,13 @@ void SLayerStack::Construct(const FArguments& InArgs)
 	WeakWorkspaceEditor = InArgs._WorkspaceEditor;
 	ensure(LayerStack.IsValid());
 
-	UUAFLayerStack_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get());
-	EditorData->OnLayerLayoutChanged.AddSP(this, &SLayerStack::OnLayerLayoutChanged);
-	EditorData->OnLayerSelectionChanged.AddSP(this, &SLayerStack::OnLayerSelectionChanged);
+	UUAFLayerStack_EditorData* EditorData = GetEditorData();
+	if (EditorData)
+	{
+		EditorData->OnLayerLayoutChanged.AddSP(this, &SLayerStack::OnLayerLayoutChanged);
+		EditorData->OnLayerSelectionChanged.AddSP(this, &SLayerStack::OnLayerSelectionChanged);
+		EditorData->OnNewLayerAdded.AddSP(this, &SLayerStack::OnNewLayerAdded);
+	}
 	
 	CacheLayersForList();
 
@@ -106,88 +111,19 @@ void SLayerStack::Construct(const FArguments& InArgs)
 				+ SOverlay::Slot()
 				.Padding(10.0f)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					[
-						SAssignNew(LayerListView, SListView<TWeakObjectPtr<UUAFLayer>>)
-						.ListViewStyle(FUAFLayeringStyle::Get(), "LayerStack.ListView")
-						.ListItemsSource(&CachedLayerPointers)
-						.OnGenerateRow(this, &SLayerStack::GenerateLayerRow)
-						.ClearSelectionOnClick(true)
-						.SelectionMode(ESelectionMode::Single)
-						.OnSelectionChanged(this, &SLayerStack::OnListSelectionChanged)
-						.OnContextMenuOpening(this, &SLayerStack::OnConstructContextMenu)
-					]
-					+ SVerticalBox::Slot()
-					.MinHeight(50.0f)
-					.AutoHeight()
-					.VAlign(VAlign_Top)
-					.Padding(20.0f)
-					[
-						SNew(SAssetDropTarget)
-						.bSupportsMultiDrop(false)
-						.OnAreAssetsAcceptableForDrop_Lambda([](TArrayView<FAssetData> InAssets)
-							{
-								const TArray<UClass*> AllowedClasses = UAnimNextAnimGraphSettings::GetAllowedAssetClasses();
-								for (const FAssetData& AssetData : InAssets)
-								{
-									if (AllowedClasses.Contains(AssetData.GetClass()))
-									{
-										return true;
-									}
-								}
-								return false;
-							})
-						.OnAssetsDropped_Lambda([EditorData](const FDragDropEvent&, TArrayView<FAssetData> InAssets)
-							{
-								const TArray<UClass*> AllowedClasses = UAnimNextAnimGraphSettings::GetAllowedAssetClasses();
-								for (const FAssetData& AssetData : InAssets)
-								{
-									if (AllowedClasses.Contains(AssetData.GetClass()))
-									{
-										EditorData->AddDefaultAssetBasedLayer(AssetData);
-									}
-								}
-							})
-						[
-							SNew(SBorder)
-							.VAlign(VAlign_Fill)
-							.HAlign(HAlign_Fill)
-							.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AddLayerBackground")))
-							.ToolTipText(LOCTEXT("AddLayerTooltip", "Adds a new layer"))
-							[
-								SNew(SButton)
-								.ContentPadding(FMargin(10.0F))
-								.ButtonStyle(FUAFLayeringStyle::Get(), "AddLayerButton")
-								.ForegroundColor(FSlateColor::UseForeground())
-								.HAlign(HAlign_Center)
-								.VAlign(VAlign_Center)
-								.OnReleased_Lambda([EditorData]()
-									{
-										EditorData->AddDefaultAssetBasedLayer(FAssetData());
-									})
-								.Content()
-								[
-									SNew(SHorizontalBox)
-									+ SHorizontalBox::Slot()
-									.Padding(5.0f)
-									.AutoWidth()
-									[
-										SNew(SImage)
-										.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AddLayerIcon")))
-									]
-									+ SHorizontalBox::Slot()
-									.Padding(5.0f)
-									.AutoWidth()
-									[
-										SNew(STextBlock)
-										.Text(LOCTEXT("AddLayerLabel", "Add Layer"))
-									]
-
-								]
-							]
-						]
-					]
+					// The asset drop zone is generated as the last row of the list, so it scrolls together with the layers.
+					SAssignNew(LayerListView, SListView<TSharedPtr<FLayerStackListItem>>)
+					.ListViewStyle(FUAFLayeringStyle::Get(), "LayerStack.ListView")
+					.ListItemsSource(&CachedListItems)
+					.OnGenerateRow(this, &SLayerStack::GenerateListRow)
+					.OnIsSelectableOrNavigable_Lambda([](TSharedPtr<FLayerStackListItem> Item)
+						{
+							return Item->IsSelectableOrNavigable();
+						})
+					.ClearSelectionOnClick(true)
+					.SelectionMode(ESelectionMode::Single)
+					.OnSelectionChanged(this, &SLayerStack::OnListSelectionChanged)
+					.OnContextMenuOpening(this, &SLayerStack::OnConstructContextMenu)
 				]
 			]
 			+ SVerticalBox::Slot()
@@ -195,9 +131,9 @@ void SLayerStack::Construct(const FArguments& InArgs)
 			.VAlign(VAlign_Bottom)
 			.Padding(0.0f, 20.0f)
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
+				SNew(SOverlay)
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Left)
 				[
 					SNew(SBorder)
 					.Padding(10.0f)
@@ -230,7 +166,20 @@ void SLayerStack::Construct(const FArguments& InArgs)
 						]
 					]
 				]
-				+ SHorizontalBox::Slot()
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+					.Visibility_Lambda([this]()
+						{
+							return IsListScrollbarNeeded() ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+					[
+						CreateAddLayerButton(EditorData)
+					]
+				]
+				+ SOverlay::Slot()
 				.VAlign(VAlign_Bottom)
 				.HAlign(HAlign_Right)
 				[
@@ -262,7 +211,7 @@ void SLayerStack::Construct(const FArguments& InArgs)
 SLayerStack::~SLayerStack()
 {
 	LayerListView->ClearItemsSource();
-	CachedLayerPointers.Empty();
+	CachedListItems.Empty();
 }
 
 FReply SLayerStack::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -270,20 +219,12 @@ FReply SLayerStack::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 	if (InKeyEvent.GetKey() == EKeys::Delete)
 	{
 		// Removes the selected layer in the layer stack, unless it is the base layer
-		if (LayerListView.IsValid() && LayerStack.IsValid())
+		UUAFLayerStack_EditorData* EditorData = GetEditorData();
+		UUAFLayer* SelectedLayer = GetSelectedLayer();
+		if (EditorData && SelectedLayer && !EditorData->IsBaseLayer(SelectedLayer))
 		{
-			UUAFLayerStack_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get());
-			TArray<TWeakObjectPtr<UUAFLayer>> SelectedLayers = LayerListView->GetSelectedItems();
-			
-			if (EditorData && SelectedLayers.Num() > 0 && SelectedLayers[0].IsValid())
-			{
-				UUAFLayer* SelectedLayer = SelectedLayers[0].Get();
-				if (!EditorData->IsBaseLayer(SelectedLayer))
-				{
-					EditorData->RemoveLayer(SelectedLayer);
-					return FReply::Handled();
-				}
-			}
+			EditorData->RemoveLayer(SelectedLayer);
+			return FReply::Handled();
 		}
 	}
 
@@ -298,13 +239,33 @@ void SLayerStack::RefreshListView() const
 	}
 }
 
-void SLayerStack::OnListSelectionChanged(TWeakObjectPtr<UUAFLayer> SelectedItem, ESelectInfo::Type SelectInfo) const
+UUAFLayerStack_EditorData* SLayerStack::GetEditorData() const
+{
+	if (!LayerStack.IsValid())
+	{
+		return nullptr;
+	}
+
+	return UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get());
+}
+
+bool SLayerStack::IsLayerSelected(const UUAFLayer* InLayer) const
+{
+	return InLayer && GetSelectedLayer() == InLayer;
+}
+
+bool SLayerStack::IsListScrollbarNeeded() const
+{
+	return LayerListView.IsValid() && LayerListView->IsScrollbarNeeded();
+}
+
+void SLayerStack::OnListSelectionChanged(TSharedPtr<FLayerStackListItem> SelectedItem, ESelectInfo::Type SelectInfo) const
 {
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 	{
-		if (SelectedItem.IsValid())
+		if (UUAFLayer* SelectedLayer = SelectedItem.IsValid() ? SelectedItem->GetLayer() : nullptr)
 		{
-			SharedWorkspaceEditor->SetDetailsObjects({ SelectedItem.Get() });
+			SharedWorkspaceEditor->SetDetailsObjects({ SelectedLayer });
 		}
 		else
 		{
@@ -314,83 +275,25 @@ void SLayerStack::OnListSelectionChanged(TWeakObjectPtr<UUAFLayer> SelectedItem,
 	}
 }
 
-TSharedRef<ITableRow> SLayerStack::GenerateLayerRow(TWeakObjectPtr<UUAFLayer> Item, const TSharedRef<STableViewBase>& OwnerTable) const
+TSharedRef<ITableRow> SLayerStack::GenerateListRow(TSharedPtr<FLayerStackListItem> Item, const TSharedRef<STableViewBase>& OwnerTable) const
 {
-	return SNew(STableRow<TWeakObjectPtr<UUAFLayer>>, OwnerTable)
-		.Padding(3.0f)
-		.Style(FUAFLayeringStyle::Get(), "LayerStack.ListViewRow")
-		.ShowWires(true)
-		.ShowSelection(true)
-		.OnDragDetected_Lambda([Item](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-			{
-				if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-				{
-					// Check if this is a base layer, we won't allow drag and drop operations on these 
-					if (Item.IsValid() && !Item->IsA<UUAFBaseLayer>())
-					{
-						const TSharedRef<FLayerDragDropOp> DragDropOp = FLayerDragDropOp::New(Item);
-						return FReply::Handled().BeginDragDrop(DragDropOp);
-					}
-				}
-
-				return FReply::Unhandled();
-			})
-		.OnCanAcceptDrop_Lambda([](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TWeakObjectPtr<UUAFLayer> TargetItem) -> TOptional<EItemDropZone>
-			{
-				TOptional<EItemDropZone> ReturnedDropZone = DropZone;
-				const TSharedPtr<FLayerDragDropOp> LayerDragDropOp = DragDropEvent.GetOperationAs<FLayerDragDropOp>();
-				if (LayerDragDropOp.IsValid())
-				{
-					// If the target is a base layer, we can only drop below it 
-					if (TargetItem.IsValid() && TargetItem->IsA<UUAFBaseLayer>())
-					{
-						ReturnedDropZone = EItemDropZone::BelowItem;
-					}
-				}
-
-				return ReturnedDropZone;
-			})
-		.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TWeakObjectPtr<UUAFLayer> TargetItem) -> FReply
-			{
-				const TSharedPtr<FLayerDragDropOp> LayerDragDropOp = DragDropEvent.GetOperationAs<FLayerDragDropOp>();
-				if (LayerDragDropOp.IsValid() && LayerStack.IsValid() && LayerDragDropOp->DraggedLayer.IsValid())
-				{
-					UUAFLayerStack_EditorData* EditorData = UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get());
-					if (EditorData)
-					{
-						int32 TargetIndex = EditorData->GetIndexForLayer(TargetItem.Get(), EBaseLayerInclusion::Exclude);
-						if (DropZone == EItemDropZone::BelowItem)
-						{
-							TargetIndex += 1;
-						}
-					
-						EditorData->MoveLayerToIndex(LayerDragDropOp->DraggedLayer.Get(), TargetIndex);
-						
-						return FReply::Handled();
-					}
-				}
-				return FReply::Unhandled();
-			})
-		[
-			Item.IsValid() ? Item->CreateLayerWidget(SharedThis(this)) : SNullWidget::NullWidget
-		];
+	return Item->GenerateRow(OwnerTable, SharedThis(this));
 }
-	
+
 TSharedPtr<SWidget> SLayerStack::OnConstructContextMenu() const
 {
-	TArray<TWeakObjectPtr<UUAFLayer>> SelectedLayers = LayerListView->GetSelectedItems();
-	if (SelectedLayers.Num() == 0 || !SelectedLayers[0].IsValid())
+	UUAFLayer* SelectedLayer = GetSelectedLayer();
+	if (!SelectedLayer)
 	{
 		return SNullWidget::NullWidget;
 	}
-	
-	UUAFLayerStack_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get());
+
+	UUAFLayerStack_EditorData* EditorData = GetEditorData();
 	if (!EditorData)
 	{
 		return SNullWidget::NullWidget;
 	}
-	
-	UUAFLayer* SelectedLayer = SelectedLayers[0].Get();
+
 	const int32 LayerIndex = EditorData->GetIndexForLayer(SelectedLayer);
 	const int32 NumLayers = EditorData->GetNumLayers();
 	const bool bIsBaseLayer = EditorData->IsBaseLayer(SelectedLayer);
@@ -550,22 +453,17 @@ TSharedRef<SWidget> SLayerStack::CreateProviderStructViewer(const UScriptStruct*
 
 void SLayerStack::OnProviderStructPicked(const UScriptStruct* PickedStruct, bool bContentProvider) const
 {
-	if (PickedStruct && LayerListView.IsValid() && LayerStack.IsValid())
+	UUAFLayer* SelectedLayer = GetSelectedLayer();
+	UUAFLayerStack_EditorData* EditorData = GetEditorData();
+	if (PickedStruct && SelectedLayer && EditorData)
 	{
-		TArray<TWeakObjectPtr<UUAFLayer>> SelectedLayers = LayerListView->GetSelectedItems();
-		if (SelectedLayers.Num() > 0 && SelectedLayers[0].IsValid())
+		if (bContentProvider)
 		{
-			if (UUAFLayerStack_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get()))
-			{
-				if (bContentProvider)
-				{
-					EditorData->SetLayerContentProviderType(SelectedLayers[0].Get(), PickedStruct);
-				}
-				else
-				{
-					EditorData->SetLayerBlendProviderType(SelectedLayers[0].Get(), PickedStruct);
-				}
-			}
+			EditorData->SetLayerContentProviderType(SelectedLayer, PickedStruct);
+		}
+		else
+		{
+			EditorData->SetLayerBlendProviderType(SelectedLayer, PickedStruct);
 		}
 	}
 
@@ -584,9 +482,9 @@ void SLayerStack::OnLayerLayoutChanged()
 
 void SLayerStack::OnLayerSelectionChanged(const TWeakObjectPtr<UUAFLayer> SelectedLayer) const
 {
-	if (SelectedLayer.IsValid())
+	if (const TSharedPtr<FLayerStackListItem> SelectedItem = FindListItemForLayer(SelectedLayer.Get()))
 	{
-		LayerListView->SetSelection(SelectedLayer);
+		LayerListView->SetSelection(SelectedItem);
 	}
 	else
 	{
@@ -594,38 +492,136 @@ void SLayerStack::OnLayerSelectionChanged(const TWeakObjectPtr<UUAFLayer> Select
 	}
 }
 
+
 void SLayerStack::SelectLayer(UUAFLayer* InLayer) const
 {
 	if (LayerListView.IsValid() && InLayer != nullptr)
 	{
-		// Mouse-click signalling is what syncs the details panel.
-		LayerListView->SetSelection(InLayer, ESelectInfo::OnMouseClick);
+		if (const TSharedPtr<FLayerStackListItem> NewItem = FindListItemForLayer(InLayer))
+		{
+			// Mouse-click signalling is what syncs the details panel.
+			LayerListView->SetSelection(NewItem, ESelectInfo::OnMouseClick);
+		}
 	}
+}
+
+void SLayerStack::OnNewLayerAdded(const TWeakObjectPtr<UUAFLayer> NewLayer) const
+{
+	const TSharedPtr<FLayerStackListItem> NewItem = FindListItemForLayer(NewLayer.Get());
+	if (!NewItem.IsValid())
+	{
+		return;
+	}
+
+	LayerListView->SetSelection(NewItem);
+
+	// Target the row after the new layer so the drop zone below it scrolls into view too
+	const int32 NewItemIndex = CachedListItems.Find(NewItem);
+	const int32 ScrollTargetIndex = FMath::Min(NewItemIndex + 1, CachedListItems.Num() - 1);
+	LayerListView->RequestScrollIntoView(CachedListItems[ScrollTargetIndex]);
 }
 
 void SLayerStack::CacheLayersForList()
 {
-	if (!LayerStack.IsValid())
-	{
-		CachedLayerPointers.Empty();
-		return;
-	}
-		
-	UUAFLayerStack_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get());
+	UUAFLayerStack_EditorData* EditorData = GetEditorData();
 	if (!EditorData)
 	{
-		CachedLayerPointers.Empty();
+		CachedListItems.Empty();
 		return;
 	}
-		
+
 	const TArray<TObjectPtr<UUAFLayer>> Layers = EditorData->GetAllLayers();
-	CachedLayerPointers.Reset(Layers.Num());
+	TArray<TSharedPtr<FLayerStackListItem>> NewListItems;
+	NewListItems.Reserve(Layers.Num() + 1);
 	for (const TObjectPtr<UUAFLayer>& Layer : Layers)
 	{
-		CachedLayerPointers.Add(Layer);
+		// Reuse existing items so the list view keeps the selection across layout changes
+		TSharedPtr<FLayerStackListItem> Item = FindListItemForLayer(Layer);
+		if (!Item.IsValid())
+		{
+			Item = MakeShared<FLayerStackLayerItem>(Layer);
+		}
+		NewListItems.Add(Item);
 	}
+
+	if (!AssetDropZoneItem.IsValid())
+	{
+		AssetDropZoneItem = MakeShared<FLayerStackAssetDropZoneItem>();
+	}
+	NewListItems.Add(AssetDropZoneItem);
+
+	CachedListItems = MoveTemp(NewListItems);
 }
-	
+
+UUAFLayer* SLayerStack::GetSelectedLayer() const
+{
+	if (LayerListView.IsValid())
+	{
+		const TArray<TSharedPtr<FLayerStackListItem>> SelectedItems = LayerListView->GetSelectedItems();
+		if (SelectedItems.Num() > 0 && SelectedItems[0].IsValid())
+		{
+			return SelectedItems[0]->GetLayer();
+		}
+	}
+	return nullptr;
+}
+
+TSharedPtr<FLayerStackListItem> SLayerStack::FindListItemForLayer(const UUAFLayer* InLayer) const
+{
+	if (InLayer)
+	{
+		for (const TSharedPtr<FLayerStackListItem>& Item : CachedListItems)
+		{
+			if (Item->GetLayer() == InLayer)
+			{
+				return Item;
+			}
+		}
+	}
+	return nullptr;
+}
+
+TSharedRef<SWidget> SLayerStack::CreateAddLayerButton(UUAFLayerStack_EditorData* EditorData)
+{
+	return SNew(SBorder)
+		.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.WhiteBackground")))
+		.BorderBackgroundColor(FStyleColors::AccentGreen)
+		[
+			SNew(SButton)
+			.ContentPadding(FMargin(20.0f, 5.0f))
+			.ButtonStyle(FUAFLayeringStyle::Get(), "AddLayerButton")
+			.ForegroundColor(FStyleColors::White)
+			.ToolTipText(LOCTEXT("AddLayerTooltip", "Adds a new layer"))
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.OnReleased_Lambda([WeakEditorData = TWeakObjectPtr<UUAFLayerStack_EditorData>(EditorData)]()
+				{
+					if (UUAFLayerStack_EditorData* PinnedEditorData = WeakEditorData.Get())
+					{
+						PinnedEditorData->AddDefaultAssetBasedLayer(FAssetData());
+					}
+				})
+			.Content()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(5.0f)
+				.AutoWidth()
+				[
+					SNew(SImage)
+					.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AddLayerIcon")))
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(5.0f)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("AddLayerLabel", "Add Layer"))
+				]
+			]
+		];
+}
+
 }
 #undef LOCTEXT_NAMESPACE
 	

@@ -15,6 +15,7 @@ class UUAFLayerStack;
 
 DECLARE_MULTICAST_DELEGATE(FLayerLayoutChangedDelegate);
 DECLARE_MULTICAST_DELEGATE_OneParam(FLayerSelectionChangedDelegate, const TWeakObjectPtr<UUAFLayer>);
+DECLARE_MULTICAST_DELEGATE_OneParam(FNewLayerAddedDelegate, const TWeakObjectPtr<UUAFLayer>);
 
 namespace UE::UAF::Layering
 {
@@ -134,8 +135,8 @@ protected:
 	// End UObject interface
 
 private:
-	// Broadcasts if anything has changed in the current layer stack, with the option to refresh the layering UI
-	void BroadcastLayerStackChanged(EAnimNextEditorDataNotifType InType, bool bRefreshUI = false);
+	// Broadcasts if anything has changed in the current layer stack. By default also refreshes the layering UI.
+	void BroadcastLayerStackChanged(EAnimNextEditorDataNotifType InType, bool bRefreshUI = true);
 	
 	// Notify the layering UI to refresh its state
 	void NotifyLayerLayoutChanged() const;
@@ -151,6 +152,9 @@ public:
 	
 	FLayerLayoutChangedDelegate OnLayerLayoutChanged;
 	FLayerSelectionChangedDelegate OnLayerSelectionChanged;
+
+	// Broadcast after a new layer has been added
+	FNewLayerAddedDelegate OnNewLayerAdded;
 
 private:
 	// Which type of data this layer stack should create. 

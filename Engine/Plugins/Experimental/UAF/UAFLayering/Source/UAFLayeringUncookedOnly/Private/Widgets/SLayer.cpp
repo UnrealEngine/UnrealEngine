@@ -19,7 +19,6 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Widgets/Views/STableRow.h"
 
 #define LOCTEXT_NAMESPACE "FUAFLayerWidget"
 
@@ -305,7 +304,8 @@ void SLayer::Construct(const FArguments& InArgs)
 									[
 										SNew(STextBlock)
 										.Text(LOCTEXT("AdditiveRoleLabel", "Layer Role"))
-										.ToolTipText(LOCTEXT("AdditiveRoleLabelToolTip", "Whether this layer's own pose is the Source or the Base of its dynamic additive. The counterpart is supplied by the provided cached pose."))
+										.ToolTipText(LOCTEXT("AdditiveRoleLabelToolTip",
+										"Whether this layer's own pose is used as the Source or the Base for the creation of the dynamic additive.\nIf Base: Result = Counterpart Pose - This Layer's Own pose\nIf Source: Result = This Layer's Own pose - Counterpart Pose."))
 									]
 									+ SGridPanel::Slot(1, 0)
 									.VAlign(VAlign_Center)
@@ -564,9 +564,9 @@ FText SLayer::GetLayerName() const
 
 bool SLayer::IsSelected() const
 {
-	if (TSharedPtr<STableRow<TObjectPtr<UUAFLayer>>> OwningRow = StaticCastSharedPtr<STableRow<TObjectPtr<UUAFLayer>>>(this->GetParentWidget()))
+	if (const TSharedPtr<const SLayerStack> LayerStack = WeakOwnerLayerStackWidget.Pin())
 	{
-		return OwningRow->IsSelected();
+		return LayerStack->IsLayerSelected(Layer.Get());
 	}
 
 	return false;
