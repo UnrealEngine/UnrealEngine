@@ -923,6 +923,12 @@ bool FLevelEditorActionCallbacks::CanExecutePreviewPlatform(FPreviewPlatformInfo
 		return false;
 	}
 
+	// A platform enabled for this host may still not have its target platform settings built for this editor.
+	if (NewPreviewPlatform.PreviewShaderFormatName != NAME_None && !UEditorEngine::HasTargetPlatformSettingsForShaderFormat(NewPreviewPlatform.PreviewShaderFormatName))
+	{
+		return false;
+	}
+
 	const EShaderPlatform PreviewShaderPlatform = NewPreviewPlatform.ShaderPlatform;
 
 	if (FDataDrivenShaderPlatformInfo::IsValid(PreviewShaderPlatform) && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(PreviewShaderPlatform))

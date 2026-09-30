@@ -96,10 +96,17 @@ static bool TrySetPreviewPlatformByName(FName PreviewShaderPlatformName)
 
 			if (ShaderPlatform < SP_NumPlatforms)
 			{
+				const bool bIsDefaultShaderPlatform = FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(ShaderPlatform) == GMaxRHIShaderPlatform;
+
+				// SetPreviewPlatform refuses this silently, report it here so waiting callers fail instead of stalling.
+				if (!bIsDefaultShaderPlatform && !UEditorEngine::HasTargetPlatformSettingsForShaderFormat(Item.ShaderFormat))
+				{
+					break;
+				}
+
 				// Only report success once the change is actually requested; a name match with an
 				// unregistered shader platform must fail so waiting callers do not stall forever.
 				bFoundMatch = true;
-				const bool bIsDefaultShaderPlatform = FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(ShaderPlatform) == GMaxRHIShaderPlatform;
 
 				auto GetPreviewFeatureLevelInfo = [&]()
 					{
@@ -137,7 +144,7 @@ void UEditorSubsystemBlueprintLibrary::SetPreviewPlatform(FName PreviewShaderPla
 
 	if (!TrySetPreviewPlatformByName(PreviewShaderPlatformName))
 	{
-		UE_LOGF(LogBlueprint, Warning, "SetPreviewPlatform could not apply '%ls': unknown PreviewShaderPlatform DeviceProfile combination or its shader platform is not registered in this session", *PreviewShaderPlatformName.ToString());
+		UE_LOGF(LogBlueprint, Warning, "SetPreviewPlatform could not apply '%ls': unknown PreviewShaderPlatform DeviceProfile combination, its shader platform is not registered in this session, or no target platform settings for it are loaded", *PreviewShaderPlatformName.ToString());
 	}
 }
 
