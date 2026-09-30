@@ -329,6 +329,9 @@ protected:
 	/** Determines the reason why, if at all, this party is currently flat-out unjoinable  */
 	UE_API virtual FPartyJoinDenialReason DetermineCurrentJoinability() const;
 
+	/** Converts a reservation beacon response into the reason reported to the member(s) awaiting approval */
+	UE_API virtual FPartyJoinDenialReason GetReservationResponseDenialReason(const EPartyReservationResult::Type ReservationResponse) const;
+
 	/** Override in child classes to specify the type of UPartyMember to create */
 	UE_API virtual TSubclassOf<UPartyMember> GetDesiredMemberClass(bool bLocalPlayer) const;
 

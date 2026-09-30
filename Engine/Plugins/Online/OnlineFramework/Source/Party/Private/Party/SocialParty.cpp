@@ -1748,9 +1748,7 @@ void USocialParty::PumpApprovalQueue()
 	}
 }
 
-namespace
-{
-FPartyJoinDenialReason ReservationResponseToJoinDenialReason(const EPartyReservationResult::Type ReservationResponse)
+FPartyJoinDenialReason USocialParty::GetReservationResponseDenialReason(const EPartyReservationResult::Type ReservationResponse) const
 {
 	switch (ReservationResponse)
 	{
@@ -1763,14 +1761,13 @@ FPartyJoinDenialReason ReservationResponseToJoinDenialReason(const EPartyReserva
 	}
 	return EPartyJoinDenialReason::NoReason;
 }
-}
 
 void USocialParty::HandleReservationRequestComplete(EPartyReservationResult::Type ReservationResponse)
 {
 	UE_LOGF(LogParty, Verbose, "Reservation request complete with response: %ls", EPartyReservationResult::ToString(ReservationResponse));
 
 	const bool bReservationApproved = ReservationResponse == EPartyReservationResult::ReservationAccepted || ReservationResponse == EPartyReservationResult::ReservationDuplicate;
-	const FPartyJoinDenialReason DenialReason = ReservationResponseToJoinDenialReason(ReservationResponse);
+	const FPartyJoinDenialReason DenialReason = GetReservationResponseDenialReason(ReservationResponse);
 
 	if (bReservationApproved || DenialReason.HasAnyReason())
 	{
