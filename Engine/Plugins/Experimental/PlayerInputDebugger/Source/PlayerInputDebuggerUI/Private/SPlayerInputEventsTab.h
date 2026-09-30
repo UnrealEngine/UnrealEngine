@@ -12,10 +12,11 @@
 class SBox;
 
 /**
- * Combined Input Events tab: Slate input events, player input events and
- * device connection/pairing changes from the attached session in a single
- * clickable log. A filtered view of FPlayerInputDebuggerModel's event log;
- * clearing and the capture-side filter checkboxes act on the model.
+ * Combined Input Events tab: Slate input, focus, navigation, mouse-capture and
+ * cursor events, player input events and device connection/pairing changes
+ * from the attached session in a single clickable log. A filtered view of
+ * FPlayerInputDebuggerModel's event log; clearing and the capture-side filter
+ * checkboxes act on the model.
  */
 class SPlayerInputEventsTab : public SCompoundWidget
 {
@@ -35,6 +36,8 @@ private:
 	void OnEventLogCleared();
 	bool ShouldDisplayRecord(const FInputDebugEventRecord& Record) const;
 	void AppendRecords(TArrayView<const FRecordPtr> Records);
+	/** Rebuilds the visible list from the model's log after a view-side filter changes. */
+	void RefilterLog();
 	void RebuildDetails();
 
 	bool IsEventFilterFlagSet(uint32 Flag) const;
@@ -45,7 +48,7 @@ private:
 	TArray<FRecordPtr> LogItems;
 	TSharedPtr<SListView<FRecordPtr>> ListView;
 	bool bAutoScroll = true;
-	bool bIgnoreDebuggerWindowEvents = true;
+	bool bIgnoreDebuggerUIEvents = true;
 
 	FRecordPtr SelectedItem;
 	TSharedPtr<SBox> DetailsBox;

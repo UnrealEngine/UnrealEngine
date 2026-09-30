@@ -21,7 +21,9 @@
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Modules/ModuleManager.h"
 #include "PlatformInfo.h"
+#include "PlayerInputDebuggerMessages.h"
 #include "Styling/AppStyle.h"
+#include "Types/ISlateMetaData.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -81,6 +83,18 @@ void SPlayerInputDebuggerPanel::Construct(const FArguments& InArgs)
 	SAssignNew(EnhancedInputTab,     SEnhancedInputTab).Extensions(Extensions);
 	SAssignNew(ReplayTab,            SInputReplayTab).Extensions(Extensions);
 	SAssignNew(GlobalInfoSection,    SGlobalInputInfoSection);
+
+	// Lets a capture running in this process flag the input this UI generates
+	// (see FInputDebugEventRecord::bRoutedToDebuggerUI). Sub-tab contents and
+	// their SDockTabs (see RegisterSubTabs) are tagged individually because they
+	// can be floated out of the panel's widget tree. Combo/menu popups live in
+	// Slate's menu stack, not under us, so input to them is not flagged.
+	const FName DebuggerUITag(UE::PlayerInputDebugger::DebuggerUIWidgetTag);
+	AddMetadata(MakeShared<FTagMetaData>(DebuggerUITag));
+	PlayerInputEventsTab->AddMetadata(MakeShared<FTagMetaData>(DebuggerUITag));
+	DevicesTab->AddMetadata(MakeShared<FTagMetaData>(DebuggerUITag));
+	EnhancedInputTab->AddMetadata(MakeShared<FTagMetaData>(DebuggerUITag));
+	ReplayTab->AddMetadata(MakeShared<FTagMetaData>(DebuggerUITag));
 
 	TSharedPtr<SDockTab> ParentTab = InArgs._ParentTab;
 	check(ParentTab.IsValid());
@@ -309,6 +323,7 @@ void SPlayerInputDebuggerPanel::RegisterSubTabs(const TSharedPtr<SDockTab>& Pare
 		}));
 
 	// Save layout and tear down areas when the host tab is closed.
+	ParentTab->AddMetadata(MakeShared<FTagMetaData>(FName(UE::PlayerInputDebugger::DebuggerUIWidgetTag)));
 	ParentTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(
 		this, &SPlayerInputDebuggerPanel::OnParentTabClosed));
 
@@ -321,6 +336,7 @@ void SPlayerInputDebuggerPanel::RegisterSubTabs(const TSharedPtr<SDockTab>& Pare
 			FOnSpawnTab::CreateLambda([Content](const FSpawnTabArgs&) -> TSharedRef<SDockTab>
 			{
 				return SNew(SDockTab)
+					.AddMetaData<FTagMetaData>(FName(UE::PlayerInputDebugger::DebuggerUIWidgetTag))
 					.TabRole(ETabRole::PanelTab)
 					.Label(LOCTEXT("TabInputEvents", "Input Events"))
 					[ Content ];
@@ -333,6 +349,7 @@ void SPlayerInputDebuggerPanel::RegisterSubTabs(const TSharedPtr<SDockTab>& Pare
 			FOnSpawnTab::CreateLambda([Content](const FSpawnTabArgs&) -> TSharedRef<SDockTab>
 			{
 				return SNew(SDockTab)
+					.AddMetaData<FTagMetaData>(FName(UE::PlayerInputDebugger::DebuggerUIWidgetTag))
 					.TabRole(ETabRole::PanelTab)
 					.Label(LOCTEXT("TabInputDevices", "Input Devices"))
 					[ Content ];
@@ -345,6 +362,7 @@ void SPlayerInputDebuggerPanel::RegisterSubTabs(const TSharedPtr<SDockTab>& Pare
 			FOnSpawnTab::CreateLambda([Content](const FSpawnTabArgs&) -> TSharedRef<SDockTab>
 			{
 				return SNew(SDockTab)
+					.AddMetaData<FTagMetaData>(FName(UE::PlayerInputDebugger::DebuggerUIWidgetTag))
 					.TabRole(ETabRole::PanelTab)
 					.Label(LOCTEXT("TabEnhancedInput", "Enhanced Input"))
 					[ Content ];
@@ -357,6 +375,7 @@ void SPlayerInputDebuggerPanel::RegisterSubTabs(const TSharedPtr<SDockTab>& Pare
 			FOnSpawnTab::CreateLambda([Content](const FSpawnTabArgs&) -> TSharedRef<SDockTab>
 			{
 				return SNew(SDockTab)
+					.AddMetaData<FTagMetaData>(FName(UE::PlayerInputDebugger::DebuggerUIWidgetTag))
 					.TabRole(ETabRole::PanelTab)
 					.Label(LOCTEXT("TabInputReplay", "Record / Playback"))
 					[ Content ];
@@ -709,6 +728,10 @@ FText SPlayerInputDebuggerPanel::GetCapabilityWarningText() const
 	if (!(Capabilities & ECapability::SlateEvents))
 	{
 		Warnings.Add(LOCTEXT("NoSlateEvents", "Slate events unavailable in this build"));
+	}
+	else if (!(Capabilities & ECapability::SlateRoutingEvents))
+	{
+		Warnings.Add(LOCTEXT("NoSlateRoutingEvents", "Slate focus/navigation/cursor and unhandled events unavailable (older instance)"));
 	}
 	if (!(Capabilities & ECapability::PlayerInputEvents))
 	{

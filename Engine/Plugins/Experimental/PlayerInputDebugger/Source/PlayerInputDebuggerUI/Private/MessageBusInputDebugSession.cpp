@@ -656,6 +656,7 @@ void FMessageBusInputDebugSession::SendSubscribeRequest()
 		Request->EventFilterFlags         = EventFilterFlags;
 		Request->SnapshotRateHz           = SnapshotRateHz;
 		Request->TargetPlayerControllerId = TargetPlayerControllerId;
+		Request->ToolFeatureFlags         = UE::PlayerInputDebugger::EToolFeature::All;
 		Endpoint->Send(Request, ServiceAddress);
 	}
 }

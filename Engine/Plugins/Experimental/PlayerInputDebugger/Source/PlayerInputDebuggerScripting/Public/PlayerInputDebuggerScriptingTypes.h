@@ -91,6 +91,10 @@ struct FPlayerInputDebuggerInstanceInfo
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bSupportsSlateEvents = false;
 
+	/** Slate focus, navigation and cursor records and unhandled Slate events are captured. False for older instances. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	bool bSupportsSlateRoutingEvents = false;
+
 	/** Gameplay-side events (UPlayerInput keys, Enhanced Input actions, input component bindings) are captured. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bSupportsPlayerInputEvents = false;

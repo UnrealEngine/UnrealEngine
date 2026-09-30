@@ -189,6 +189,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Event Log")
 	static UE_API bool GetIncludeZeroValueLegacyEvents();
 
+	/** Capture Slate cursor-query results (SlateCursor records), reported whenever the answering widget or cursor type changes. Off by default. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Event Log")
+	static UE_API void SetIncludeCursorEvents(bool bInclude);
+
+	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Event Log")
+	static UE_API bool GetIncludeCursorEvents();
+
 	/** FInputDebugEventRecord::FrameNumber is a uint32, which Blueprint cannot represent (Python can read frame_number directly). */
 	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Event Log")
 	static UE_API int64 GetEventRecordFrameNumber(const FInputDebugEventRecord& Record);

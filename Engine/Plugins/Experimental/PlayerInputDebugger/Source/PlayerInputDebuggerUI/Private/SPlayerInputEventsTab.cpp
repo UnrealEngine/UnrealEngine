@@ -3,7 +3,6 @@
 #include "SPlayerInputEventsTab.h"
 
 #include "Brushes/SlateColorBrush.h"
-#include "Framework/Application/SlateApplication.h"
 #include "PlayerInputDebuggerMessages.h"
 #include "PlayerInputDebuggerModel.h"
 #include "Styling/AppStyle.h"
@@ -15,7 +14,6 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -33,6 +31,30 @@ namespace InputEventsTab
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+static bool IsSlateSource(EInputDebugEventSource Source)
+{
+	switch (Source)
+	{
+		case EInputDebugEventSource::Slate:
+		case EInputDebugEventSource::SlateMouseCapture:
+		case EInputDebugEventSource::SlatePreProcess:
+		case EInputDebugEventSource::SlateFocus:
+		case EInputDebugEventSource::SlateNavigation:
+		case EInputDebugEventSource::SlateCursor:
+			return true;
+		default:
+			return false;
+	}
+}
+
+// Focus / navigation rows: "from -> to" using the widget types, tolerating a missing side.
+static FText FormatWidgetTransition(const FString& SourceWidgetType, const FString& DestinationWidgetType)
+{
+	const FText Source      = SourceWidgetType.IsEmpty()      ? LOCTEXT("NoWidget", "<none>") : FText::FromString(SourceWidgetType);
+	const FText Destination = DestinationWidgetType.IsEmpty() ? LOCTEXT("NoWidget", "<none>") : FText::FromString(DestinationWidgetType);
+	return FText::Format(LOCTEXT("WidgetTransitionFmt", "{0} -> {1}"), Source, Destination);
+}
 
 // Slate row style: dark blue tint to distinguish from Player rows.
 static const FTableRowStyle& GetSlateRowStyle()
@@ -84,6 +106,28 @@ static FString FormatDeviceLabel(const FInputDebugEventRecord& Record)
 	return FString::Printf(TEXT("Device Id %d"), Record.InputDeviceId);
 }
 
+// Input device summary for Slate rows: registry name(s) when the device is
+// registered, otherwise just the raw id so an unregistered device is still visible.
+static FText FormatInputDeviceText(const FInputDebugEventRecord& Record)
+{
+	if (Record.InputDeviceId == INDEX_NONE)
+	{
+		return LOCTEXT("InputDeviceNone", "<none>");
+	}
+	const bool bHasHardwareName = !Record.HardwareDeviceIdentifierName.IsNone();
+	const bool bHasClassName = !Record.InputClassName.IsNone();
+	if (bHasHardwareName && bHasClassName)
+	{
+		return FText::Format(LOCTEXT("InputDeviceRegisteredFmt", "{0} ({1})"),
+			FText::FromName(Record.HardwareDeviceIdentifierName), FText::FromName(Record.InputClassName));
+	}
+	if (bHasHardwareName || bHasClassName)
+	{
+		return FText::FromName(bHasHardwareName ? Record.HardwareDeviceIdentifierName : Record.InputClassName);
+	}
+	return FText::Format(LOCTEXT("InputDeviceUnregisteredFmt", "Device Id {0} (not in FInputDeviceRegistry)"), FText::AsNumber(Record.InputDeviceId));
+}
+
 // Hyperlink to the asset when host navigation is available, plain text otherwise.
 static TSharedRef<SWidget> MakeAssetWidget(const FString& Name, const FSoftObjectPath& AssetPath,
 	const FInputDebugUIExtensions& Extensions, const FHyperlinkStyle* LinkStyle = nullptr)
@@ -127,9 +171,7 @@ public:
 		Item = InArgs._Item;
 		Extensions = InArgs._Extensions;
 		FSuperRowType::FArguments SuperArgs = FSuperRowType::FArguments().Padding(FMargin(2.f, 1.f));
-		if (Item->Source == EInputDebugEventSource::Slate
-			|| Item->Source == EInputDebugEventSource::SlateMouseCapture
-			|| Item->Source == EInputDebugEventSource::SlatePreProcess)
+		if (IsSlateSource(Item->Source))
 		{
 			SuperArgs.Style(&GetSlateRowStyle());
 		}
@@ -143,12 +185,17 @@ public:
 		const bool bIsFlush        = (Item->Source == EInputDebugEventSource::PlayerFlush);
 		const bool bIsMouseCapture = (Item->Source == EInputDebugEventSource::SlateMouseCapture);
 		const bool bIsPreProcess   = (Item->Source == EInputDebugEventSource::SlatePreProcess);
+		const bool bIsFocus        = (Item->Source == EInputDebugEventSource::SlateFocus);
+		const bool bIsNavigation   = (Item->Source == EInputDebugEventSource::SlateNavigation);
+		const bool bIsCursor       = (Item->Source == EInputDebugEventSource::SlateCursor);
 		const bool bIsDeviceEvent  = (Item->Source == EInputDebugEventSource::DeviceConnection
 			|| Item->Source == EInputDebugEventSource::DevicePairing);
 		static const FLinearColor FlushColor(0.9f, 0.2f, 0.2f);
 		static const FLinearColor DimColor(0.5f, 0.5f, 0.5f);
-		static const FLinearColor PreProcessColor(1.0f, 0.55f, 0.15f); // orange — pre-processor consumption
-		static const FLinearColor DeviceColor(0.8f, 0.5f, 1.0f);       // purple — device connection/pairing
+		static const FLinearColor PreProcessColor(1.0f, 0.55f, 0.15f); // orange - pre-processor consumption
+		static const FLinearColor DeviceColor(0.8f, 0.5f, 1.0f);       // purple - device connection/pairing
+		static const FLinearColor FocusColor(0.3f, 0.85f, 0.85f);      // teal - focus / navigation
+		static const FLinearColor CursorColor(0.6f, 0.6f, 0.75f);      // muted - cursor queries
 
 		// ── Frame ────────────────────────────────────────────────────────────
 		if (ColumnName == TEXT("Frame"))
@@ -168,6 +215,9 @@ public:
 			{
 			case EInputDebugEventSource::Slate:
 			case EInputDebugEventSource::SlateMouseCapture:
+			case EInputDebugEventSource::SlateFocus:
+			case EInputDebugEventSource::SlateNavigation:
+			case EInputDebugEventSource::SlateCursor:
 				SourceText  = LOCTEXT("SourceSlate",  "Slate");
 				SourceColor = FLinearColor(0.4f, 0.7f, 1.0f);   // blue
 				break;
@@ -223,6 +273,22 @@ public:
 					.ColorAndOpacity(PreProcessColor);
 			}
 
+			if (bIsFocus || bIsNavigation)
+			{
+				return SNew(STextBlock)
+					.Text(FText::FromString(Item->SlateEventTypeText))
+					.Font(FAppStyle::GetFontStyle("NormalFontBold"))
+					.ColorAndOpacity(FocusColor);
+			}
+
+			if (bIsCursor)
+			{
+				return SNew(STextBlock)
+					.Text(FText::FromString(Item->SlateEventTypeText))
+					.Font(FAppStyle::GetFontStyle("NormalFont"))
+					.ColorAndOpacity(CursorColor);
+			}
+
 			if (Item->Source == EInputDebugEventSource::DeviceConnection)
 			{
 				return SNew(STextBlock)
@@ -255,7 +321,8 @@ public:
 		// ── Key ──────────────────────────────────────────────────────────────
 		if (ColumnName == TEXT("Key"))
 		{
-			if (bIsFlush || bIsMouseCapture || bIsDeviceEvent || Item->Source == EInputDebugEventSource::Player)
+			if (bIsFlush || bIsMouseCapture || bIsDeviceEvent || bIsFocus || bIsNavigation || bIsCursor
+				|| Item->Source == EInputDebugEventSource::Player)
 			{
 				return SNew(STextBlock).Text(FText::GetEmpty());
 			}
@@ -318,12 +385,29 @@ public:
 					.ColorAndOpacity(PreProcessColor);
 			}
 
+			if (bIsFocus || bIsNavigation)
+			{
+				return SNew(STextBlock)
+					.Text(FormatWidgetTransition(Item->SourceWidgetType, Item->HandlerWidgetType))
+					.Font(FAppStyle::GetFontStyle("NormalFont"))
+					.ColorAndOpacity(FLinearColor(0.9f, 0.9f, 0.2f));  // yellow
+			}
+
+			if (bIsCursor)
+			{
+				return SNew(STextBlock)
+					.Text(Item->HandlerWidgetType.IsEmpty() ? LOCTEXT("NoWidget", "<none>") : FText::FromString(Item->HandlerWidgetType))
+					.Font(FAppStyle::GetFontStyle("NormalFont"))
+					.ColorAndOpacity(FLinearColor(0.9f, 0.9f, 0.2f));  // yellow
+			}
+
 			if (Item->Source == EInputDebugEventSource::Slate)
 			{
 				if (Item->HandlerWidgetType.IsEmpty())
 				{
 					return SNew(STextBlock)
-						.Text(LOCTEXT("NoHandler", "—"))
+						.Text(Item->bReplyHandled ? LOCTEXT("NoHandler", "—") : LOCTEXT("UnhandledEvent", "Unhandled"))
+						.Font(FAppStyle::GetFontStyle("NormalFontItalic"))
 						.ColorAndOpacity(FLinearColor(0.4f, 0.4f, 0.4f));
 				}
 
@@ -415,7 +499,10 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 				.Text(LOCTEXT("ClearBtn", "Clear"))
 				.OnClicked_Lambda([]() -> FReply
 				{
-					FPlayerInputDebuggerModel::Get().ClearEventLog();
+					if (FPlayerInputDebuggerModel* Model = FPlayerInputDebuggerModel::TryGet())
+					{
+						Model->ClearEventLog();
+					}
 					return FReply::Handled();
 				})
 			]
@@ -463,14 +550,15 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 			.Padding(0.f, 0.f, 8.f, 0.f)
 			[
 				SNew(SCheckBox)
-				.IsChecked_Lambda([this]() { return bIgnoreDebuggerWindowEvents ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.IsChecked_Lambda([this]() { return bIgnoreDebuggerUIEvents ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 				{
-					bIgnoreDebuggerWindowEvents = (State == ECheckBoxState::Checked);
+					bIgnoreDebuggerUIEvents = (State == ECheckBoxState::Checked);
+					RefilterLog();
 				})
-				.ToolTipText(LOCTEXT("IgnoreDebuggerTip", "Hide events routed to this debugger's own window. Only relevant when attached to this process."))
+				.ToolTipText(LOCTEXT("IgnoreDebuggerTip", "Hide events whose target or handler widget is part of this debugger's UI. Only relevant when attached to this process; input to the rest of the editor window is still shown."))
 				[
-					SNew(STextBlock).Text(LOCTEXT("IgnoreDebuggerLabel", "Ignore events on this window"))
+					SNew(STextBlock).Text(LOCTEXT("IgnoreDebuggerLabel", "Ignore this debugger's events"))
 				]
 			]
 
@@ -508,6 +596,26 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 				})
 				[
 					SNew(STextBlock).Text(LOCTEXT("FilterMouseFocusLabel", "Show Mouse Focus Events"))
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]()
+				{
+					return IsEventFilterFlagSet(UE::PlayerInputDebugger::EEventFilter::IncludeCursorEvents) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+				{
+					SetEventFilterFlag(UE::PlayerInputDebugger::EEventFilter::IncludeCursorEvents, State == ECheckBoxState::Checked);
+				})
+				.ToolTipText(LOCTEXT("FilterCursorTip", "Show which widget answered Slate's cursor query each time the answering widget or cursor type changes. Frequent while the mouse moves over varied UI."))
+				[
+					SNew(STextBlock).Text(LOCTEXT("FilterCursorLabel", "Show Cursor Events"))
 				]
 			]
 		];
@@ -568,9 +676,11 @@ bool SPlayerInputEventsTab::IsEventFilterFlagSet(const uint32 Flag) const
 
 void SPlayerInputEventsTab::SetEventFilterFlag(const uint32 Flag, const bool bSet)
 {
-	FPlayerInputDebuggerModel& Model = FPlayerInputDebuggerModel::Get();
-	const uint32 Flags = Model.GetEventFilterFlags();
-	Model.SetEventFilterFlags(bSet ? (Flags | Flag) : (Flags & ~Flag));
+	if (FPlayerInputDebuggerModel* Model = FPlayerInputDebuggerModel::TryGet())
+	{
+		const uint32 Flags = Model->GetEventFilterFlags();
+		Model->SetEventFilterFlags(bSet ? (Flags | Flag) : (Flags & ~Flag));
+	}
 }
 
 void SPlayerInputEventsTab::OnEventLogCleared()
@@ -592,21 +702,34 @@ void SPlayerInputEventsTab::OnEventLogAppended(const TArrayView<const FRecordPtr
 
 bool SPlayerInputEventsTab::ShouldDisplayRecord(const FInputDebugEventRecord& Record) const
 {
-	// Hide events routed to our own window (only matches when the capture runs
-	// in this process; remote window titles simply never match).
-	if (bIgnoreDebuggerWindowEvents && !Record.RoutedWindowTitle.IsEmpty() && FSlateApplication::IsInitialized())
+	// The capture side flags events aimed at a widget under our own tag (see
+	// SPlayerInputDebuggerPanel); remote captures never set it.
+	return !(bIgnoreDebuggerUIEvents && Record.bRoutedToDebuggerUI);
+}
+
+void SPlayerInputEventsTab::RefilterLog()
+{
+	// View-side filters can be re-applied to the model's retained log, unlike
+	// the capture-side ones, which only affect records captured afterwards.
+	LogItems.Reset();
+	if (const FPlayerInputDebuggerModel* Model = FPlayerInputDebuggerModel::TryGet())
 	{
-		const TSharedRef<SWidget> Self = ConstCastSharedRef<SWidget>(AsShared());
-		if (TSharedPtr<SWindow> OwnWindow = FSlateApplication::Get().FindWidgetWindow(Self))
-		{
-			if (OwnWindow->GetTitle().ToString() == Record.RoutedWindowTitle)
-			{
-				return false;
-			}
-		}
+		AppendRecords(Model->GetEventLog());
 	}
 
-	return true;
+	if (SelectedItem.IsValid() && !LogItems.Contains(SelectedItem))
+	{
+		SelectedItem.Reset();
+		if (ListView.IsValid())
+		{
+			ListView->ClearSelection();
+		}
+		RebuildDetails();
+	}
+	if (ListView.IsValid())
+	{
+		ListView->RequestListRefresh();
+	}
 }
 
 void SPlayerInputEventsTab::AppendRecords(const TArrayView<const FRecordPtr> Records)
@@ -624,7 +747,8 @@ void SPlayerInputEventsTab::AppendRecords(const TArrayView<const FRecordPtr> Rec
 	// The view keeps at most the model's capacity in visible records, so it
 	// cannot outgrow a capacity a script lowered. With a filter active it can
 	// still show records the model has already trimmed.
-	const int32 Excess = LogItems.Num() - FPlayerInputDebuggerModel::Get().GetEventLogCapacity();
+	const FPlayerInputDebuggerModel* Model = FPlayerInputDebuggerModel::TryGet();
+	const int32 Excess = Model ? LogItems.Num() - Model->GetEventLogCapacity() : 0;
 	if (Excess > 0)
 	{
 		LogItems.RemoveAt(0, Excess, EAllowShrinking::No);
@@ -748,6 +872,22 @@ void SPlayerInputEventsTab::RebuildDetails()
 	AddRow(LOCTEXT("DetailFrame", "Frame:"),
 		SNew(STextBlock).Text(FText::AsNumber(Item->FrameNumber)));
 
+	auto AddInputDeviceRows = [&AddRow, &Item]()
+	{
+		AddRow(LOCTEXT("DetailInputDevice", "Input Device:"),
+			SNew(STextBlock).Text(FormatInputDeviceText(*Item))
+				.ColorAndOpacity(FLinearColor(0.8f, 0.5f, 1.0f)));
+		if (Item->InputDeviceId != INDEX_NONE)
+		{
+			AddRow(LOCTEXT("DetailDeviceId", "Input Device Id:"),
+				SNew(STextBlock).Text(FText::AsNumber(Item->InputDeviceId)));
+			AddRow(LOCTEXT("DetailPlatformUser", "Platform User:"),
+				SNew(STextBlock).Text(Item->PlatformUserId >= 0 ? FText::AsNumber(Item->PlatformUserId) : LOCTEXT("PlatformUserNone", "<unpaired>")));
+			AddRow(LOCTEXT("DetailSlateUser", "Slate User Index:"),
+				SNew(STextBlock).Text(FText::AsNumber(Item->SlateUserIndex)));
+		}
+	};
+
 	if (Item->Source == EInputDebugEventSource::Slate)
 	{
 		AddRow(LOCTEXT("DetailSource",     "Source:"),
@@ -759,14 +899,30 @@ void SPlayerInputEventsTab::RebuildDetails()
 			SNew(STextBlock).Text(Item->Key.IsValid() ? FText::FromString(Item->Key.ToString()) : FText::GetEmpty()));
 		AddRow(LOCTEXT("DetailValue",      "Value:"),
 			SNew(STextBlock).Text(FText::FromString(FString::SanitizeFloat(Item->RawValue))));
-		AddRow(LOCTEXT("DetailHandler",    "Handler Widget:"),
-			MakeAssetWidget(Item->UserWidgetName.IsEmpty()
-				? Item->HandlerWidgetType
-				: FString::Printf(TEXT("%s (%s)"), *Item->HandlerWidgetType, *Item->UserWidgetName),
-				Item->UserWidgetAssetPath, Extensions));
+		AddInputDeviceRows();
+		if (Item->HandlerWidgetType.IsEmpty())
+		{
+			AddRow(LOCTEXT("DetailHandler",    "Handler Widget:"),
+				SNew(STextBlock)
+					.Text(Item->bReplyHandled ? LOCTEXT("NoHandler", "—") : LOCTEXT("UnhandledEventDetail", "<no widget handled this event>"))
+					.ColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f)));
+		}
+		else
+		{
+			AddRow(LOCTEXT("DetailHandler",    "Handler Widget:"),
+				MakeAssetWidget(Item->UserWidgetName.IsEmpty()
+					? Item->HandlerWidgetType
+					: FString::Printf(TEXT("%s (%s)"), *Item->HandlerWidgetType, *Item->UserWidgetName),
+					Item->UserWidgetAssetPath, Extensions));
+		}
 		AddRow(LOCTEXT("DetailReply",      "Reply Handled:"),
 			SNew(STextBlock).Text(Item->bReplyHandled ? LOCTEXT("Yes","Yes") : LOCTEXT("No","No"))
 				.ColorAndOpacity(Item->bReplyHandled ? FLinearColor(0.2f,0.9f,0.2f) : FLinearColor(0.5f,0.5f,0.5f)));
+		if (!Item->RoutedWindowTitle.IsEmpty())
+		{
+			AddRow(LOCTEXT("DetailWindow",     "Window:"),
+				SNew(STextBlock).Text(FText::FromString(Item->RoutedWindowTitle)));
+		}
 		if (!Item->AdditionalContent.IsEmpty())
 		{
 			AddRow(LOCTEXT("DetailAdditional", "Additional:"),
@@ -786,6 +942,60 @@ void SPlayerInputEventsTab::RebuildDetails()
 		AddRow(LOCTEXT("DetailCapWidget",     "Capturing Widget:"),
 			SNew(STextBlock).Text(FText::FromString(Item->HandlerWidgetType)));
 	}
+	else if (Item->Source == EInputDebugEventSource::SlateFocus || Item->Source == EInputDebugEventSource::SlateNavigation)
+	{
+		static const FLinearColor FocusColor(0.3f, 0.85f, 0.85f);
+		const bool bIsNavigation = (Item->Source == EInputDebugEventSource::SlateNavigation);
+
+		AddRow(LOCTEXT("DetailSource",     "Source:"),
+			SNew(STextBlock).Text(bIsNavigation ? LOCTEXT("SourceSlateNavigation", "Slate (Navigation)") : LOCTEXT("SourceSlateFocus", "Slate (Focus)"))
+				.ColorAndOpacity(FocusColor));
+		AddRow(LOCTEXT("DetailEventType",  "Event Type:"),
+			SNew(STextBlock).Text(FText::FromString(Item->SlateEventTypeText)));
+		AddRow(bIsNavigation ? LOCTEXT("DetailNavSource", "From Widget:") : LOCTEXT("DetailOldFocus", "Previously Focused:"),
+			SNew(STextBlock).Text(Item->SourceWidgetType.IsEmpty() ? LOCTEXT("NoWidget", "<none>") : FText::FromString(Item->SourceWidgetType)));
+		AddRow(bIsNavigation ? LOCTEXT("DetailNavDestination", "To Widget:") : LOCTEXT("DetailNewFocus", "Now Focused:"),
+			SNew(STextBlock).Text(Item->HandlerWidgetType.IsEmpty() ? LOCTEXT("NoWidget", "<none>") : FText::FromString(Item->HandlerWidgetType)));
+		if (bIsNavigation)
+		{
+			AddRow(LOCTEXT("DetailNavResolved", "Destination Found:"),
+				SNew(STextBlock).Text(Item->bReplyHandled ? LOCTEXT("Yes","Yes") : LOCTEXT("No","No"))
+					.ColorAndOpacity(Item->bReplyHandled ? FLinearColor(0.2f,0.9f,0.2f) : FLinearColor(0.5f,0.5f,0.5f)));
+		}
+		AddRow(LOCTEXT("DetailSlateUser",  "Slate User Index:"),
+			SNew(STextBlock).Text(FText::AsNumber(Item->SlateUserIndex)));
+		if (!Item->RoutedWindowTitle.IsEmpty())
+		{
+			AddRow(LOCTEXT("DetailWindow",     "Window:"),
+				SNew(STextBlock).Text(FText::FromString(Item->RoutedWindowTitle)));
+		}
+		if (!Item->AdditionalContent.IsEmpty())
+		{
+			AddRow(LOCTEXT("DetailReflectorText", "Widget Reflector:"),
+				SNew(STextBlock).Text(FText::FromString(Item->AdditionalContent)).AutoWrapText(true));
+		}
+	}
+	else if (Item->Source == EInputDebugEventSource::SlateCursor)
+	{
+		static const FLinearColor CursorColor(0.6f, 0.6f, 0.75f);
+		AddRow(LOCTEXT("DetailSource",     "Source:"),
+			SNew(STextBlock).Text(LOCTEXT("SourceSlateCursor", "Slate (Cursor Query)"))
+				.ColorAndOpacity(CursorColor));
+		AddRow(LOCTEXT("DetailEventType",  "Event Type:"),
+			SNew(STextBlock).Text(FText::FromString(Item->SlateEventTypeText)));
+		AddRow(LOCTEXT("DetailCursorWidget", "Answered By:"),
+			SNew(STextBlock).Text(Item->HandlerWidgetType.IsEmpty() ? LOCTEXT("NoWidget", "<none>") : FText::FromString(Item->HandlerWidgetType)));
+		if (!Item->RoutedWindowTitle.IsEmpty())
+		{
+			AddRow(LOCTEXT("DetailWindow",     "Window:"),
+				SNew(STextBlock).Text(FText::FromString(Item->RoutedWindowTitle)));
+		}
+		if (!Item->AdditionalContent.IsEmpty())
+		{
+			AddRow(LOCTEXT("DetailReflectorText", "Widget Reflector:"),
+				SNew(STextBlock).Text(FText::FromString(Item->AdditionalContent)).AutoWrapText(true));
+		}
+	}
 	else if (Item->Source == EInputDebugEventSource::SlatePreProcess)
 	{
 		static const FLinearColor PreProcessColor(1.0f, 0.55f, 0.15f);
@@ -804,6 +1014,7 @@ void SPlayerInputEventsTab::RebuildDetails()
 			SNew(STextBlock).Text(Item->Key.IsValid() ? FText::FromString(Item->Key.ToString()) : FText::GetEmpty()));
 		AddRow(LOCTEXT("DetailValue",      "Value:"),
 			SNew(STextBlock).Text(FText::FromString(FString::SanitizeFloat(Item->RawValue))));
+		AddInputDeviceRows();
 		AddRow(LOCTEXT("DetailPreProcNote", "Note:"),
 			SNew(STextBlock)
 				.Text(LOCTEXT("PreProcNoteText", "This event was consumed by an input pre-processor and did not reach Slate widget routing or the player input pipeline."))

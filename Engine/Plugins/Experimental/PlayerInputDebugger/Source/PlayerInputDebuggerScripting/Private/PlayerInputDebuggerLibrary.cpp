@@ -55,6 +55,7 @@ namespace UE::PlayerInputDebugger::Scripting::Private
 		Out.EngineVersion = Info.EngineVersion;
 		Out.NumPlayerControllers = Info.NumPlayerControllers;
 		Out.bSupportsSlateEvents = (Info.CapabilityFlags & ECapability::SlateEvents) != 0;
+		Out.bSupportsSlateRoutingEvents = (Info.CapabilityFlags & ECapability::SlateRoutingEvents) != 0;
 		Out.bSupportsPlayerInputEvents = (Info.CapabilityFlags & ECapability::PlayerInputEvents) != 0;
 		Out.bSupportsCommonUI = (Info.CapabilityFlags & ECapability::CommonUI) != 0;
 		Out.bSupportsInputComponentStack = (Info.CapabilityFlags & ECapability::InputComponentStack) != 0;
@@ -418,6 +419,16 @@ bool UPlayerInputDebuggerLibrary::GetIncludeZeroValueLegacyEvents()
 	return UE::PlayerInputDebugger::Scripting::Private::IsEventFilterFlagSet(UE::PlayerInputDebugger::EEventFilter::IncludeZeroValueLegacyEvents);
 }
 
+void UPlayerInputDebuggerLibrary::SetIncludeCursorEvents(const bool bInclude)
+{
+	UE::PlayerInputDebugger::Scripting::Private::SetEventFilterFlag(UE::PlayerInputDebugger::EEventFilter::IncludeCursorEvents, bInclude);
+}
+
+bool UPlayerInputDebuggerLibrary::GetIncludeCursorEvents()
+{
+	return UE::PlayerInputDebugger::Scripting::Private::IsEventFilterFlagSet(UE::PlayerInputDebugger::EEventFilter::IncludeCursorEvents);
+}
+
 int64 UPlayerInputDebuggerLibrary::GetEventRecordFrameNumber(const FInputDebugEventRecord& Record)
 {
 	return static_cast<int64>(Record.FrameNumber);
@@ -443,6 +454,18 @@ FString UPlayerInputDebuggerLibrary::DescribeEventRecord(const FInputDebugEventR
 		break;
 	case EInputDebugEventSource::SlatePreProcess:
 		Details = FString::Printf(TEXT("%s consumed %s %s"), *Record.PreprocessorName, *Record.SlateEventTypeText, *Record.Key.ToString());
+		break;
+	case EInputDebugEventSource::SlateFocus:
+		Details = FString::Printf(TEXT("%s %s -> %s"), *Record.SlateEventTypeText, *Record.SourceWidgetType, *Record.HandlerWidgetType);
+		break;
+	case EInputDebugEventSource::SlateNavigation:
+		Details = FString::Printf(TEXT("%s %s -> %s"),
+			*Record.SlateEventTypeText,
+			*Record.SourceWidgetType,
+			Record.bReplyHandled ? *Record.HandlerWidgetType : TEXT("(no destination)"));
+		break;
+	case EInputDebugEventSource::SlateCursor:
+		Details = FString::Printf(TEXT("%s from %s"), *Record.SlateEventTypeText, *Record.HandlerWidgetType);
 		break;
 	case EInputDebugEventSource::Player:
 		Details = FString::Printf(TEXT("PC %d %s raw=%.3f value=%s action=%s component=%s (priority %d) owner=%s listener=%s"),

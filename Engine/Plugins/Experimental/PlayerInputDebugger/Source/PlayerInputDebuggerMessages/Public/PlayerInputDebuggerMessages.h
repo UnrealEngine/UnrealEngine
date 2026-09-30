@@ -24,7 +24,11 @@
  *
  * Versioning: the handshake messages carry a protocol version; mismatched tools
  * are rejected at subscribe time. Evolve the protocol by adding fields only —
- * message bus struct serialization tolerates unknown and missing fields.
+ * message bus struct serialization tolerates unknown and missing fields — and
+ * advertise new data with an ECapability flag instead of bumping the version.
+ * Unknown enum values are NOT tolerated: the receiver silently keeps the field's
+ * default. So a new enum value may only be sent to tools that declare they
+ * understand it (FPlayerInputDebuggerSubscribeRequest::ToolFeatureFlags).
  */
 
 namespace UE::PlayerInputDebugger
@@ -49,7 +53,26 @@ namespace UE::PlayerInputDebugger
 		inline constexpr uint32 IncludeMouseFocusEvents = 1 << 0;
 		/** Include legacy (non-Enhanced-Input) events whose value is zero; these fire every tick per binding. */
 		inline constexpr uint32 IncludeZeroValueLegacyEvents = 1 << 1;
+		/** Include Slate cursor-query results (SlateCursor records); Slate reports one whenever the answering widget or cursor type changes, so they are frequent while the mouse moves over varied UI. */
+		inline constexpr uint32 IncludeCursorEvents = 1 << 2;
 	}
+
+	/** What the subscribing tool understands (FPlayerInputDebuggerSubscribeRequest::ToolFeatureFlags). */
+	namespace EToolFeature
+	{
+		/** The SlateFocus/SlateNavigation/SlateCursor sources. Without it the capture service withholds them, since an older tool would read them as EInputDebugEventSource::Slate. */
+		inline constexpr uint32 SlateRoutingSources = 1 << 0;
+		/** Everything this build of the tool understands. */
+		inline constexpr uint32 All = SlateRoutingSources;
+	}
+
+	/**
+	 * FTagMetaData tag a debugger UI adds to its root widgets. The capture side
+	 * marks records whose target or handler widget sits under a tagged widget
+	 * (FInputDebugEventRecord::bRoutedToDebuggerUI) so a UI hosted inside the
+	 * captured process can hide the input it generates itself.
+	 */
+	inline constexpr const TCHAR* DebuggerUIWidgetTag = TEXT("PlayerInputDebuggerUI");
 
 	/** What the captured instance can provide (FPlayerInputDebuggerServicePong::CapabilityFlags). */
 	namespace ECapability
@@ -62,6 +85,12 @@ namespace UE::PlayerInputDebugger
 		inline constexpr uint32 CommonUI = 1 << 2;
 		/** Input component stack; requires APlayerController debug stack (off in Test + Shipping). */
 		inline constexpr uint32 InputComponentStack = 1 << 3;
+		/**
+		 * Slate focus/navigation/cursor sources, unhandled Slate events, and the Slate
+		 * record fields that go with them (bRoutedToDebuggerUI, SourceWidgetType,
+		 * SlateUserIndex, device names). Requires WITH_SLATE_DEBUGGING.
+		 */
+		inline constexpr uint32 SlateRoutingEvents = 1 << 4;
 	}
 
 	/** Wire values of FPlayerInputDebuggerReplayStatusResponse::State (mirrors FInputReplayStatus::EState). */
@@ -169,6 +198,10 @@ struct FPlayerInputDebuggerSubscribeRequest
 	/** Player controller to target for snapshots; INDEX_NONE selects the first local PC. */
 	UPROPERTY()
 	int32 TargetPlayerControllerId = INDEX_NONE;
+
+	/** See UE::PlayerInputDebugger::EToolFeature. Zero from tools that predate it. */
+	UPROPERTY()
+	uint32 ToolFeatureFlags = 0;
 };
 
 /** Reply to FPlayerInputDebuggerSubscribeRequest. */

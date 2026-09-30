@@ -25,12 +25,26 @@ namespace UE::PlayerInputDebugger::Private
 {
 	// Capture-side event filtering shared by the enqueue fast path (union of all
 	// subscriber flags) and the per-subscriber batch flush.
-	static bool PassesEventFilter(const FInputDebugEventRecord& Record, uint32 EventFilterFlags)
+	static bool PassesEventFilter(const FInputDebugEventRecord& Record, uint32 EventFilterFlags, uint32 ToolFeatureFlags)
 	{
+		if (!(ToolFeatureFlags & EToolFeature::SlateRoutingSources)
+			&& (Record.Source == EInputDebugEventSource::SlateFocus
+				|| Record.Source == EInputDebugEventSource::SlateNavigation
+				|| Record.Source == EInputDebugEventSource::SlateCursor))
+		{
+			return false;
+		}
+
 		if (!(EventFilterFlags & EEventFilter::IncludeMouseFocusEvents)
 			&& (Record.Source == EInputDebugEventSource::Slate || Record.Source == EInputDebugEventSource::SlatePreProcess)
 			&& (Record.SlateEventTypeOrdinal == static_cast<uint8>(ESlateDebuggingInputEvent::MouseEnter)
 				|| Record.SlateEventTypeOrdinal == static_cast<uint8>(ESlateDebuggingInputEvent::MouseLeave)))
+		{
+			return false;
+		}
+
+		if (!(EventFilterFlags & EEventFilter::IncludeCursorEvents)
+			&& Record.Source == EInputDebugEventSource::SlateCursor)
 		{
 			return false;
 		}
@@ -157,6 +171,7 @@ void FInputDebugCaptureService::HandleSubscribe(const FPlayerInputDebuggerSubscr
 	Subscriber->EventFilterFlags         = Message.EventFilterFlags;
 	Subscriber->SnapshotRateHz           = Message.SnapshotRateHz;
 	Subscriber->TargetPlayerControllerId = Message.TargetPlayerControllerId;
+	Subscriber->ToolFeatureFlags         = Message.ToolFeatureFlags;
 	Subscriber->LastHeartbeatTime        = FPlatformTime::Seconds();
 
 	if (!bActive)
@@ -474,7 +489,7 @@ void FInputDebugCaptureService::OnEventRecord(FInputDebugEventRecord&& Record)
 {
 	using namespace UE::PlayerInputDebugger;
 
-	if (!(UnionTopicMask & ETopic::Events) || !Private::PassesEventFilter(Record, UnionEventFilterFlags))
+	if (!(UnionTopicMask & ETopic::Events) || !Private::PassesEventFilter(Record, UnionEventFilterFlags, UnionToolFeatureFlags))
 	{
 		return;
 	}
@@ -508,7 +523,7 @@ void FInputDebugCaptureService::FlushEventBatches()
 		Filtered.Reserve(PendingEvents.Num());
 		for (const FInputDebugEventRecord& Record : PendingEvents)
 		{
-			if (Private::PassesEventFilter(Record, Subscriber.EventFilterFlags))
+			if (Private::PassesEventFilter(Record, Subscriber.EventFilterFlags, Subscriber.ToolFeatureFlags))
 			{
 				Filtered.Add(Record);
 			}
@@ -802,7 +817,7 @@ uint32 FInputDebugCaptureService::GetCapabilityFlags() const
 	uint32 Flags = ECapability::CommonUI;
 
 #if WITH_SLATE_DEBUGGING
-	Flags |= ECapability::SlateEvents;
+	Flags |= ECapability::SlateEvents | ECapability::SlateRoutingEvents;
 #endif
 
 #if UE_PLAYER_INPUT_INCLUDE_DEBUG
@@ -847,10 +862,12 @@ void FInputDebugCaptureService::RecomputeSubscriberUnion()
 {
 	UnionTopicMask = 0;
 	UnionEventFilterFlags = 0;
+	UnionToolFeatureFlags = 0;
 
 	for (const FSubscriberState& Subscriber : Subscribers)
 	{
 		UnionTopicMask |= Subscriber.TopicMask;
 		UnionEventFilterFlags |= Subscriber.EventFilterFlags;
+		UnionToolFeatureFlags |= Subscriber.ToolFeatureFlags;
 	}
 }

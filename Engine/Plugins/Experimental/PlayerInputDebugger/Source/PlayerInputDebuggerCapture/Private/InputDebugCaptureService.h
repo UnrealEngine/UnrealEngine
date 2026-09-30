@@ -53,6 +53,8 @@ private:
 		uint32 EventFilterFlags = 0;
 		float SnapshotRateHz = 5.f;
 		int32 TargetPlayerControllerId = INDEX_NONE;
+		/** From the subscribe request only; a tool's features do not change mid-session. */
+		uint32 ToolFeatureFlags = 0;
 		double LastHeartbeatTime = 0.0;
 		uint64 NextEventBatchSerial = 0;
 		double LastEnhancedInputSendTime = 0.0;
@@ -118,6 +120,7 @@ private:
 	// Union of all subscriber masks, used to early-drop unwanted captures.
 	uint32 UnionTopicMask = 0;
 	uint32 UnionEventFilterFlags = 0;
+	uint32 UnionToolFeatureFlags = 0;
 
 	// Event capture
 	TUniquePtr<FInputDebugEventCollector> EventCollector;

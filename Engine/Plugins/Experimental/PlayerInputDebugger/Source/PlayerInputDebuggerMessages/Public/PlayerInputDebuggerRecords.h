@@ -45,6 +45,19 @@ enum class EInputDebugEventSource : uint8
 	DeviceConnection,
 	/** Device pairing change from IPlatformInputDeviceMapper::OnInputDevicePairingChange */
 	DevicePairing,
+
+	// Values below were added after the first protocol release. Enums travel by name
+	// and a tool that does not know a name silently reads the default (Slate), so the
+	// capture service only sends these to tools that set
+	// EToolFeature::SlateRoutingSources. Instances that emit them advertise
+	// ECapability::SlateRoutingEvents. New sources need the same treatment.
+
+	/** FSlateDebugging::FocusEvent (focus changing / lost / received) */
+	SlateFocus,
+	/** FSlateDebugging::AttemptNavigationEvent (a widget asked Slate to navigate focus) */
+	SlateNavigation,
+	/** FSlateDebugging::CursorChangedEvent (a widget answered the cursor query) */
+	SlateCursor,
 };
 
 /**
@@ -124,7 +137,11 @@ struct FInputDebugEventRecord
 
 	// ── Slate fields ─────────────────────────────────────────────────────────
 
-	/** ESlateDebuggingInputEvent ordinal; only meaningful within a version-matched session. */
+	/**
+	 * Per-source Slate enum ordinal: ESlateDebuggingInputEvent (Slate, SlatePreProcess), ESlateDebuggingFocusEvent (SlateFocus),
+	 * EUINavigation (SlateNavigation), EMouseCursor::Type (SlateCursor). The value comes
+	 * from the captured process's engine build and may not match the tool's; prefer SlateEventTypeText for display.
+	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	uint8 SlateEventTypeOrdinal = 0;
 
@@ -149,16 +166,33 @@ struct FInputDebugEventRecord
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FSoftObjectPath UserWidgetAssetPath;
 
-	/** Title of the top-level window the event was routed to; lets a local tool filter its own window. */
+	/** Title of the top-level window the event was routed to. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString RoutedWindowTitle;
+
+	/**
+	 * The event's target or handler widget lives under a widget tagged with
+	 * UE::PlayerInputDebugger::DebuggerUIWidgetTag, i.e. the debugger UI running in
+	 * the captured process generated it. Only set when that process runs the debugger UI
+	 * itself (for example the editor's debugger tab capturing PIE).
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	bool bRoutedToDebuggerUI = false;
+
+	/** SlateFocus: widget that had focus before the change. SlateNavigation: widget the navigation started from. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	FString SourceWidgetType;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString AdditionalContent;
 
-	/** Slate: reply handled; SlateMouseCapture: true=captured, false=lost. */
+	/** Slate: a widget handled the event (false = no widget handled it; Slate may still have consumed it outside the widget path, e.g. an unhandled-key handler or drag-drop cancel); SlateMouseCapture: true=captured, false=lost; SlateNavigation: a destination widget was found. Always true for SlatePreProcess, SlateFocus and SlateCursor. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	bool bReplyHandled = false;
+
+	/** Slate user index the event was routed for (all Slate sources but SlateCursor, whose query Slate doesn't attribute to a user); INDEX_NONE otherwise. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
+	int32 SlateUserIndex = INDEX_NONE;
 
 	// ── SlatePreProcess fields ───────────────────────────────────────────────
 
@@ -211,9 +245,11 @@ struct FInputDebugEventRecord
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FString ScriptCallstack;
 
-	// ── Device fields ────────────────────────────────────────────────────────
+	// ── Input device fields ──────────────────────────────────────────────────
+	// Device events: the device that changed. Slate / SlatePreProcess events: the
+	// device the FInputEvent came from, resolved through FInputDeviceRegistry.
 
-	/** FInputDeviceId internal id of the device that changed. */
+	/** FInputDeviceId internal id; INDEX_NONE when the event carried no device. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 InputDeviceId = INDEX_NONE;
 
@@ -225,9 +261,11 @@ struct FInputDebugEventRecord
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	int32 PreviousPlatformUserId = INDEX_NONE;
 
+	/** FInputDeviceDescriptor::InputDeviceName; NAME_None when the device is not in the registry. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FName InputClassName;
 
+	/** FInputDeviceDescriptor::HardwareDeviceIdentifier; NAME_None when the device is not in the registry. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Player Input Debugger")
 	FName HardwareDeviceIdentifierName;
 
