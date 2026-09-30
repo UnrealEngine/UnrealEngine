@@ -346,11 +346,6 @@ VNativeConstructorWrapper& VClass::NewNativeStruct(FAllocationContext Context)
 	return VNativeConstructorWrapper::New(Context, *this, NewObject);
 }
 
-namespace
-{
-// Generate a unique FName the like MakeUniqueObjectName, but consistent across content worker and server.
-// Does not try to support all the options or behaviors of MakeUniqueObjectName- just enough to let Verse
-// packages compiled on the server match Verse packages compiled in the content worker.
 FName MakeUniqueObjectNameForDefaultSubObject(UObject* Parent, UClass* Class)
 {
 	FName BaseName = Class->GetFName();
@@ -366,15 +361,14 @@ FName MakeUniqueObjectNameForDefaultSubObject(UObject* Parent, UClass* Class)
 	while (ExistingObject);
 	return TestName;
 }
-} // namespace
 
 FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype)
 {
 	V_DIE_IF(IsStruct());
 
 	UClass* Class = GetUETypeChecked<UClass>();
-	UObject* const Outer = verse::GetInstantiationOuter();
-	EObjectFlags const SetFlags = FInstantiationScope::Context.Flags;
+	UObject* Outer = verse::GetInstantiationOuter();
+	EObjectFlags SetFlags = FInstantiationScope::Context.Flags;
 
 	FName Name = NAME_None;
 	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || FInstantiationScope::Context.bModuleTopLevel)

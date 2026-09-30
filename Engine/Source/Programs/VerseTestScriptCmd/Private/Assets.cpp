@@ -17,6 +17,7 @@
 #include "ISolarisRuntime.h"
 #include "Templates/SharedPointer.h"
 #include "VerseField.h"
+#include "VerseVM/VVMInstantiationContext.h"
 
 namespace verse {
 
@@ -50,16 +51,19 @@ TEXTURE_IMPL()
 TNonNullPtr<verse::asset> verse::VerseTestScriptCmd::MakeAsset(verse::subtype<verse::asset> AssetType,
                                                                verse::string const& AssetPath)
 {
-    // Cache a pointer to the runtime the first time we enter this function
-    static const TWeakPtr<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+    UClass* Class = AssetType.AsUEClassChecked();
+    UObject* Outer = verse::GetInstantiationOuter();
+    EObjectFlags SetFlags = verse::GetInstantiationFlags();
 
-    check(Runtime.IsValid());
-    TSharedPtr<ISolarisRuntime> RuntimePinned = Runtime.Pin();
+    FName Name = NAME_None;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+    {
+        Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
+    }
+#endif
 
-    asset* Asset = NewObject<asset>(RuntimePinned->GetInstantiationOuter(),
-                                    AssetType.AsUEClassChecked(),
-                                    NAME_None,
-                                    RuntimePinned->GetInstantiationFlags());
+    asset* Asset = NewObject<asset>(Outer, Class, Name, SetFlags);
     checkf(Asset, TEXT("Expecting the asset to be created."));
     Asset->SetAssetPath(FString(AssetPath));
 
@@ -69,16 +73,19 @@ TNonNullPtr<verse::asset> verse::VerseTestScriptCmd::MakeAsset(verse::subtype<ve
 TNonNullPtr<verse::texture>
 verse::VerseTestScriptCmd::MakeTextureAsset(verse::string const& AssetPath, double Width, double Height)
 {
-    // Cache a pointer to the runtime the first time we enter this function
-    static const TWeakPtr<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+    UClass* Class = verse::texture::StaticClass();
+    UObject* Outer = verse::GetInstantiationOuter();
+    EObjectFlags SetFlags = verse::GetInstantiationFlags();
 
-    check(Runtime.IsValid());
-    TSharedPtr<ISolarisRuntime> RuntimePinned = Runtime.Pin();
+    FName Name = NAME_None;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+    {
+        Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
+    }
+#endif
 
-    verse::texture* Texture = NewObject<verse::texture>(RuntimePinned->GetInstantiationOuter(),
-                                                        verse::texture::StaticClass(),
-                                                        NAME_None,
-                                                        RuntimePinned->GetInstantiationFlags());
+    verse::texture* Texture = NewObject<verse::texture>(Outer, Class, Name, SetFlags);
     checkf(Texture, TEXT("Expecting the texture to be created."));
     Texture->SetAssetPath(FString(AssetPath));
     Texture->Width.Init(Width, Texture);

@@ -34,4 +34,9 @@ struct FInstantiationScope
 		Context = OldContext;
 	}
 };
+
+// Generate a unique FName like MakeUniqueObjectName, but consistent across content worker and server.
+// Does not try to support all the options or behaviors of MakeUniqueObjectName- just enough to let Verse
+// packages compiled on the server match Verse packages compiled in the content worker.
+COREUOBJECT_API FName MakeUniqueObjectNameForDefaultSubObject(UObject* Parent, UClass* Class);
 } // namespace Verse
