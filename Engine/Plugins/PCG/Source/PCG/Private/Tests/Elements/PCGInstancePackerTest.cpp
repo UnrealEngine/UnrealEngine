@@ -8,7 +8,7 @@
 #include "PCGManagedResource.h"
 #include "Data/PCGPointData.h"
 #include "Elements/PCGStaticMeshSpawner.h"
-#include "Elements/PCGStaticMeshSpawnerContext.h"
+#include "Elements/PCGMeshSpawnerContextBase.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerByRegex.h"

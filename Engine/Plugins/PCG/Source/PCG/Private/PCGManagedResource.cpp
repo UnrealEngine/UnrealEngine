@@ -945,6 +945,39 @@ void UPCGManagedComponentBase::ChangeTransientState(EPCGEditorDirtyMode NewEditi
 }
 #endif // WITH_EDITOR
 
+void UPCGManagedInstancedMeshComponent::ResetComponent()
+{
+	DataCrc = FPCGCrc();
+}
+
+void UPCGManagedInstancedMeshComponent::MarkAsUsed()
+{
+	const bool bWasMarkedUnused = bIsMarkedUnused;
+	Super::MarkAsUsed();
+
+	if (bWasMarkedUnused)
+	{
+		// Component subclasses may override ResetComponent without forwarding to the base.
+		DataCrc = FPCGCrc();
+		CrcReuseCount = INDEX_NONE;
+		DataCrcReuseCount = INDEX_NONE;
+	}
+}
+
+void UPCGManagedInstancedMeshComponent::MarkAsReused()
+{
+	Super::MarkAsReused();
+	CrcReuseCount = INDEX_NONE;
+	DataCrcReuseCount = INDEX_NONE;
+}
+
+bool UPCGManagedInstancedMeshComponent::CanBeUsedWith(const FPCGCrc& InSettingsCrc, const FPCGCrc& InDataCrc) const
+{
+	return SettingsCrc.IsValid() && SettingsCrc == InSettingsCrc
+		&& (!InDataCrc.IsValid() || DataCrc == InDataCrc)
+		&& CanBeUsed();
+}
+
 void UPCGManagedISMComponent::PostLoad()
 {
 	Super::PostLoad();
@@ -979,7 +1012,7 @@ bool UPCGManagedISMComponent::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutA
 
 void UPCGManagedISMComponent::ResetComponent()
 {
-	DataCrc = FPCGCrc();
+	Super::ResetComponent();
 
 	if (UInstancedStaticMeshComponent* ISMC = GetComponent())
 	{
@@ -997,10 +1030,6 @@ void UPCGManagedISMComponent::MarkAsUsed()
 	{
 		return;
 	}
-
-	DataCrc = FPCGCrc();
-	DataCrcReuseCount = INDEX_NONE;
-	CrcReuseCount = INDEX_NONE;
 
 	if (UInstancedStaticMeshComponent* ISMC = GetComponent())
 	{
@@ -1034,9 +1063,6 @@ void UPCGManagedISMComponent::MarkAsUsed()
 void UPCGManagedISMComponent::MarkAsReused()
 {
 	Super::MarkAsReused();
-
-	CrcReuseCount = INDEX_NONE;
-	DataCrcReuseCount = INDEX_NONE;
 
 	if (UInstancedStaticMeshComponent* ISMC = GetComponent())
 	{
@@ -1126,6 +1152,8 @@ bool UPCGManagedISKMComponent::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& Out
 
 void UPCGManagedISKMComponent::ResetComponent()
 {
+	Super::ResetComponent();
+
 	if (UInstancedSkinnedMeshComponent* ISKMC = GetComponent())
 	{
 		ISKMC->ClearInstances();
@@ -1142,8 +1170,6 @@ void UPCGManagedISKMComponent::MarkAsUsed()
 	{
 		return;
 	}
-
-	CrcReuseCount = INDEX_NONE;
 
 	if (UInstancedSkinnedMeshComponent* ISKMC = GetComponent())
 	{
@@ -1177,8 +1203,6 @@ void UPCGManagedISKMComponent::MarkAsUsed()
 void UPCGManagedISKMComponent::MarkAsReused()
 {
 	Super::MarkAsReused();
-
-	CrcReuseCount = INDEX_NONE;
 
 	if (UInstancedSkinnedMeshComponent* ISKMC = GetComponent())
 	{

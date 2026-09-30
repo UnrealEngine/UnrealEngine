@@ -5,7 +5,7 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGStaticMeshSpawner.h"
-#include "Elements/PCGStaticMeshSpawnerContext.h"
+#include "Elements/PCGMeshSpawnerContextBase.h"
 #include "Helpers/PCGHelpers.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorWeighted.h"

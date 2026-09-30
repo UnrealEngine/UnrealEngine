@@ -144,6 +144,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bSilenceOverrideAttributeNotFoundErrors = false;
 
+	/** Allows different inputs to share instanced mesh components. Disabling this can increase component count and preserve per-input reuse. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
+	bool bAllowMergeDifferentDataInSameInstancedComponents = true;
+
 	/** Adds a warning to the node on repeated spawning with identical conditions (ie. same mesh descriptor at same spawn location, etc). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bWarnOnIdenticalSpawn = true;

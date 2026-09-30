@@ -4,10 +4,9 @@
 
 #include "PCGCustomVersion.h"
 #include "PCGManagedResource.h"
-#include "PCGManagedResourceContainer.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
-#include "Elements/PCGSkinnedMeshSpawnerContext.h"
+#include "Elements/PCGMeshSpawnerContextBase.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
@@ -53,16 +52,21 @@ FPCGElementPtr UPCGSkinnedMeshSpawnerSettings::CreateElement() const
 	return MakeShared<FPCGSkinnedMeshSpawnerElement>();
 }
 
+UClass* FPCGSkinnedMeshSpawnerElement::GetManagedResourceClass() const
+{
+	return UPCGManagedISKMComponent::StaticClass();
+}
+
 FPCGContext* FPCGSkinnedMeshSpawnerElement::CreateContext()
 {
-	return new FPCGSkinnedMeshSpawnerContext();
+	return new FPCGMeshSpawnerContextBase();
 }
 
 bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSkinnedMeshSpawnerElement::PrepareDataInternal);
 	// TODO : time-sliced implementation
-	FPCGSkinnedMeshSpawnerContext* Context = static_cast<FPCGSkinnedMeshSpawnerContext*>(InContext);
+	FPCGMeshSpawnerContextBase* Context = static_cast<FPCGMeshSpawnerContextBase*>(InContext);
 	const UPCGSkinnedMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGSkinnedMeshSpawnerSettings>();
 	check(Settings);
 
@@ -73,7 +77,10 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 	}
 
 	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
-	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
+	if (!ExecutionSource)
+	{
+		return true;
+	}
 
 #if WITH_EDITOR
 	// In editor, we always want to generate this data for inspection & to prevent caching issues
@@ -82,67 +89,8 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 	const bool bGenerateOutput = Context->Node && Context->Node->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel);
 #endif
 
-	// Check if we can reuse existing resources
+	PrepareResourceReuse(Context);
 	bool& bSkippedDueToReuse = Context->bSkippedDueToReuse;
-
-	if (!Context->bReuseCheckDone)
-	{
-		// Compute CRC if it has not been computed (it likely isn't, but this is to futureproof this)
-		if (!Context->DependenciesCrc.IsValid())
-		{
-			FPCGDataCollection TempCollection;
-			const FPCGDataCollection* InputDataCollectionPtr = &Context->InputData;
-
-			// If the collection didn't have any Data crc information yet, we need to compute it, but can't do it on the input directly.
-			if (Context->InputData.DataCrcs.Num() != Context->InputData.TaggedData.Num())
-			{
-				TempCollection = Context->InputData;
-				TempCollection.ComputeCrcs(ShouldComputeFullOutputDataCrc(Context));
-				InputDataCollectionPtr = &TempCollection;
-			}
-
-			GetDependenciesCrc(FPCGGetDependenciesCrcParams(InputDataCollectionPtr, Settings, Context->ExecutionSource.Get()), Context->DependenciesCrc);
-		}
-		
-		if (Context->DependenciesCrc.IsValid() && ManagedResourcesContainerHelper.IsValid())
-		{
-			int32 CrcReuseCount = 0;
-			TArray<UPCGManagedISKMComponent*> MISKMCs;
-			ManagedResourcesContainerHelper.ForEachManagedResource([&MISKMCs, &Context, Settings, &CrcReuseCount](UPCGManagedResource* InResource)
-			{
-				if (UPCGManagedISKMComponent* Resource = Cast<UPCGManagedISKMComponent>(InResource))
-				{
-					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == Context->DependenciesCrc && Resource->GetCrcReuseCount() != INDEX_NONE)
-					{
-						if (ensure(CrcReuseCount == 0 || CrcReuseCount == Resource->GetCrcReuseCount()))
-						{
-							CrcReuseCount = Resource->GetCrcReuseCount();
-							MISKMCs.Add(Resource);
-						}
-					}
-				}
-			});
-
-			if (CrcReuseCount > 0 && CrcReuseCount == MISKMCs.Num())
-			{
-				for (UPCGManagedISKMComponent* MISKMC : MISKMCs)
-				{
-					if (!MISKMC->IsMarkedUnused() && Settings->bWarnOnIdenticalSpawn)
-					{
-						// TODO: Revisit if the stack is added to the managed components at creation
-						PCGLog::LogWarningOnGraph(LOCTEXT("IdenticalABMCSpawn", "Identical Instanced Skinned Mesh Component spawn occurred. It may be beneficial to re-check graph logic for identical spawn conditions (same mesh descriptor at same location, etc) or repeated nodes."), Context);
-					}
-
-					MISKMC->MarkAsReused();
-					Context->UsedResources.Resources.Add(MISKMC);
-				}
-
-				bSkippedDueToReuse = true;
-			}
-		}
-
-		Context->bReuseCheckDone = true;
-	}
 
 	// Early out - if we've established we could reuse resources and there is no need to generate an output, quit now
 	if (!bGenerateOutput && bSkippedDueToReuse)
@@ -152,6 +100,15 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 
 	// perform mesh selection
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	TArray<FPCGTaggedData> PrimitiveTableInputs = Context->InputData.GetInputsByPin(PCGMeshSpawner::PrimitiveTablePinLabel);
+
+	if (PrimitiveTableInputs.Num() > 1)
+	{
+		PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGMeshSpawner::PrimitiveTablePinLabel, Context);
+	}
+
+	const FPCGTaggedData* PrimitiveTableInput = !PrimitiveTableInputs.IsEmpty() ? &PrimitiveTableInputs[0] : nullptr;
+
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
 	while(Context->CurrentInputIndex < Inputs.Num())
@@ -184,6 +141,8 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 				continue;
 			}
 
+			const FPCGCrc DataCrc = PrepareInputResourceReuse(Context, Input, PrimitiveTableInput);
+
 			if (bGenerateOutput)
 			{
 				FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
@@ -210,12 +169,21 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 				Context->CurrentOutputPointData = OutputPointData;
 			}
 
-			FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Emplace_GetRef();
-			InstanceListData.TargetActor = TargetActor;
-			InstanceListData.SpatialData = PointData;
+			if (bGenerateOutput || !Context->bCurrentDataSkippedDueToReuse)
+			{
+				FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Emplace_GetRef();
+				InstanceListData.TargetActor = TargetActor;
+				InstanceListData.SpatialData = PointData;
+				InstanceListData.DataCrc = DataCrc;
+				InstanceListData.bSkippedDueToReuse = bSkippedDueToReuse || Context->bCurrentDataSkippedDueToReuse;
 
-			Context->CurrentPointData = PointData;
-			Context->bCurrentInputSetup = true;
+				Context->CurrentPointData = PointData;
+				Context->bCurrentInputSetup = true;
+			}
+			else
+			{
+				Context->bSelectionDone = true;
+			}
 		}
 
 		// TODO: If we know we re-use the mesh components, we should not run the Selection, as it can be pretty costly.
@@ -235,7 +203,7 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 		}
 
 		// If we need the output but would otherwise skip the resource creation, we don't need to run the instance packing part of the processing
-		if (!bSkippedDueToReuse)
+		if (!bSkippedDueToReuse && !Context->bCurrentDataSkippedDueToReuse)
 		{
 			FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Last();
 
@@ -318,7 +286,7 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSkinnedMeshSpawnerElement::Execute);
-	FPCGSkinnedMeshSpawnerContext* Context = static_cast<FPCGSkinnedMeshSpawnerContext*>(InContext);
+	FPCGMeshSpawnerContextBase* Context = static_cast<FPCGMeshSpawnerContextBase*>(InContext);
 	const UPCGSkinnedMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGSkinnedMeshSpawnerSettings>();
 	check(Settings && !Settings->ShouldExecuteOnGPU());
 
@@ -329,7 +297,7 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 	while(!Context->MeshInstancesData.IsEmpty())
 	{
 		const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceList = Context->MeshInstancesData.Last();
-		check(Context->bSkippedDueToReuse || InstanceList.MeshInstances.Num() == InstanceList.PackedCustomData.Num());
+		check(InstanceList.bSkippedDueToReuse || InstanceList.MeshInstances.Num() == InstanceList.PackedCustomData.Num());
 
 		const bool bTargetActorValid = (InstanceList.TargetActor && IsValid(InstanceList.TargetActor));
 
@@ -340,7 +308,7 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 				const FPCGMeshInstanceList& MeshInstance = InstanceList.MeshInstances[Context->CurrentDataIndex];
 				// We always have mesh instances, but if we are in re-use, we don't compute the packed custom data.
 				const FPCGPackedCustomData* PackedCustomData = InstanceList.PackedCustomData.IsValidIndex(Context->CurrentDataIndex) ? &InstanceList.PackedCustomData[Context->CurrentDataIndex] : nullptr;
-				SpawnSkinnedMeshInstances(Context, MeshInstance, InstanceList.TargetActor, PackedCustomData);
+				SpawnSkinnedMeshInstances(Context, InstanceList, MeshInstance, PackedCustomData);
 
 				const FPCGSoftSkinnedMeshComponentDescriptor& MeshInstanceDescriptor = MeshInstance.GetDescriptor<FPCGSkinnedMeshDescriptorWrapper>();
 
@@ -390,18 +358,7 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 	const bool bFinishedExecution = Context->MeshInstancesData.IsEmpty();
 	if (bFinishedExecution)
 	{
-		{
-			// We finished executing, make sure to add information needed to compare against full reuse
-			const int32 CrcReuseCount = Context->UsedResources.bMergedResources ? INDEX_NONE : Context->UsedResources.Resources.Num();
-
-			for (TWeakObjectPtr<UPCGManagedISKMComponent> WeakManagedResource : Context->UsedResources.Resources)
-			{
-				if (UPCGManagedISKMComponent* ManagedResource = WeakManagedResource.Get())
-				{
-					ManagedResource->SetCrcReuseCount(CrcReuseCount);
-				}
-			}
-		}
+		FinalizeResourceReuse(Context);
 
 		if (AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>())
 		{
@@ -464,7 +421,7 @@ void FPCGSkinnedMeshSpawnerElement::ExtractAnimationSequenceIndices(
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 // deprecated
-void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpawnerContext* Context, const FPCGSkinnedMeshInstanceList& InstanceList, AActor* TargetActor, const FPCGSkinnedMeshPackedCustomData* InPackedCustomData) const
+void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGMeshSpawnerContextBase* Context, const FPCGSkinnedMeshInstanceList& InstanceList, AActor* TargetActor, const FPCGSkinnedMeshPackedCustomData* InPackedCustomData) const
 {
 	FPCGMeshInstanceList ConvertedInstanceList(InstanceList.Descriptor);
 	ConvertedInstanceList.AttributePartitionIndex = InstanceList.AttributePartitionIndex;
@@ -488,12 +445,19 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 		ConvertedPackedCustomData.CustomData = InPackedCustomData->CustomData;
 	}
 
-	SpawnSkinnedMeshInstances(Context, ConvertedInstanceList, TargetActor, InPackedCustomData ? &ConvertedPackedCustomData : nullptr);
+	FPCGMeshSpawnerContextBase::FPackedInstanceListData InstanceListData;
+	InstanceListData.TargetActor = TargetActor;
+	// Callers without per-input identity can only participate in whole-execution reuse.
+	InstanceListData.DataCrc = Context->DependenciesCrc;
+	InstanceListData.bSkippedDueToReuse = Context->bSkippedDueToReuse;
+	SpawnSkinnedMeshInstances(Context, InstanceListData, ConvertedInstanceList, InPackedCustomData ? &ConvertedPackedCustomData : nullptr);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpawnerContext* Context, const FPCGMeshInstanceList& InstanceList, AActor* TargetActor, const FPCGPackedCustomData* InPackedCustomData) const
+void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGMeshSpawnerContextBase* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const
 {
+	AActor* TargetActor = InstanceListData.TargetActor;
+
 	// Populate the mesh component from the previously prepared entries
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSkinnedMeshSpawnerElement::Execute::PopulateAB);
 
@@ -519,7 +483,7 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	}
 
 	// Don't spawn meshes if we reuse the ISMCs, but we still want to be sure that the mesh is loaded at least (for operations downstream).
-	if (Context->bSkippedDueToReuse)
+	if (InstanceListData.bSkippedDueToReuse)
 	{
 		return;
 	}
@@ -559,6 +523,11 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	Params.SettingsCrc = Settings->GetSettingsCrc();
 	ensure(Params.SettingsCrc.IsValid());
 
+	if (!Settings->bAllowMergeDifferentDataInSameInstancedComponents)
+	{
+		Params.DataCrc = InstanceListData.DataCrc;
+	}
+
 	// Implementation note: in order to prevent components from merging together when they have tags, we need to incorporate the tags hash
 	// into the settings crc. This will make sure we don't select component that don't match up with what we're expecting.
 	// However, this validation is potentially too restrictive, as the order and composition of the tags ultimately don't really matter.
@@ -574,25 +543,7 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 
 	check(MISKMC);
 
-	// When spawning from different inputs, the dependencies crc will be the same on the same spawner but across multiple spawners it will change and needs
-	// to be updated to disable full reuse across multiple spawners.
-	if (MISKMC->GetCrc().IsValid() && MISKMC->GetCrc() != Context->DependenciesCrc)
-	{
-		FPCGCrc UpdatedCrc = MISKMC->GetCrc();
-		UpdatedCrc.Combine(Context->DependenciesCrc);
-		MISKMC->SetCrc(UpdatedCrc);
-		Context->UsedResources.bMergedResources = true;
-	}
-	else
-	{
-		MISKMC->SetCrc(Context->DependenciesCrc);
-	}
-
-	Context->UsedResources.Resources.Emplace(MISKMC);
-
-	// Keep track of all touched resources in the context, because if the execution is cancelled during the SMS execution
-	// we cannot easily guarantee that the state (esp. vs CRCs) is going to be entirely valid
-	Context->TouchedResources.Emplace(MISKMC);
+	TrackResource(Context, MISKMC, InstanceListData.DataCrc);
 
 	UInstancedSkinnedMeshComponent* ISKMC = MISKMC->GetComponent();
 	check(ISKMC);
@@ -673,18 +624,9 @@ void FPCGSkinnedMeshSpawnerElement::AbortInternal(FPCGContext* InContext) const
 		return;
 	}
 
-	FPCGSkinnedMeshSpawnerContext* Context = static_cast<FPCGSkinnedMeshSpawnerContext*>(InContext);
+	FPCGMeshSpawnerContextBase* Context = static_cast<FPCGMeshSpawnerContextBase*>(InContext);
 
-	// Any resources we've touched during the execution of this node can potentially be in a "not-quite complete state" especially if we have multiple sources of data writing to the same ISMC.
-	// In this case, we're aiming to mark the resources as "Unused" so they are picked up to be removed during the component's OnProcessGraphAborted, which is why we call Release here.
-	for (TWeakObjectPtr<UPCGManagedISKMComponent> ManagedResource : Context->TouchedResources)
-	{
-		if(ManagedResource.IsValid())
-		{
-			TSet<TSoftObjectPtr<AActor>> Dummy;
-			ManagedResource->Release(/*bHardRelease=*/false, Dummy);
-		}
-	}
+	ReleaseTouchedResources(Context);
 }
 
 void UPCGSkinnedMeshSpawnerSettings::PostLoad()

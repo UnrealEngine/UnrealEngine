@@ -15,8 +15,10 @@ class UPCGPointData;
 class UPCGSpatialData;
 struct FPCGContext;
 struct FPCGMeshInstanceList;
-struct FPCGSkinnedMeshSpawnerContext;
+struct FPCGMeshSpawnerContextBase;
 class UPCGSkinnedMeshSpawnerSettings;
+
+using FPCGSkinnedMeshSpawnerContext = FPCGMeshSpawnerContextBase;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 

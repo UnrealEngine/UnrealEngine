@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Elements/PCGMeshSpawnerContextBase.h"
+#include "Elements/PCGMeshSpawnerElementBase.h"
 #include "Elements/PCGMeshSpawnerSettingsBase.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
@@ -22,7 +24,6 @@ struct FPCGMeshInstanceList;
 struct FPCGPackedCustomData;
 struct FPCGSkinnedMeshInstanceList;
 struct FPCGSkinnedMeshPackedCustomData;
-struct FPCGSkinnedMeshSpawnerContext;
 
 class UAnimBank;
 
@@ -85,13 +86,14 @@ public:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
-class FPCGSkinnedMeshSpawnerElement : public IPCGElement
+class FPCGSkinnedMeshSpawnerElement : public FPCGMeshSpawnerElementBase
 {
 public:
 	UE_API virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 
 protected:
+	UE_API virtual UClass* GetManagedResourceClass() const override;
 	UE_API virtual FPCGContext* CreateContext() override;
 	UE_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
 	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
@@ -106,16 +108,16 @@ protected:
 		TArrayView<FPCGMeshInstanceList> InOutMeshInstances) const;
 
 	UE_API void SpawnSkinnedMeshInstances(
-		FPCGSkinnedMeshSpawnerContext* Context,
+		FPCGMeshSpawnerContextBase* Context,
+		const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData,
 		const FPCGMeshInstanceList& InstanceList,
-		AActor* TargetActor,
 		const FPCGPackedCustomData* InPackedCustomData) const;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	/** Converts to the shared types and forwards to the FPCGMeshInstanceList form. */
-	UE_DEPRECATED(6.0, "Call SpawnSkinnedMeshInstances with FPCGMeshInstanceList and FPCGPackedCustomData")
+	/** Converts to the shared types and forwards to the per-input spawning form. */
+	UE_DEPRECATED(6.0, "Use SpawnSkinnedMeshInstances with FPackedInstanceListData instead.")
 	UE_API void SpawnSkinnedMeshInstances(
-		FPCGSkinnedMeshSpawnerContext* Context,
+		FPCGMeshSpawnerContextBase* Context,
 		const FPCGSkinnedMeshInstanceList& InstanceList,
 		AActor* TargetActor,
 		const FPCGSkinnedMeshPackedCustomData* InPackedCustomData) const;

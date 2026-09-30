@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGCrc.h"
+#include "PCGManagedResource.h"
 #include "Async/PCGAsyncLoadingContext.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
@@ -50,6 +51,19 @@ public:
 	};
 
 	TArray<FPackedInstanceListData> MeshInstancesData;
+
+	/** Resources are reusable only when the entire group belongs to this execution or input. */
+	struct FResourceReuseInfo
+	{
+		bool bMergedResources = false;
+		TSet<TWeakObjectPtr<UPCGManagedInstancedMeshComponent>> Resources;
+	};
+
+	FResourceReuseInfo UsedResources;
+	TMap<uint32, FResourceReuseInfo> DataCrcToUsedResources;
+
+	/** Partially populated resources must be released if execution is aborted. */
+	TSet<TWeakObjectPtr<UPCGManagedInstancedMeshComponent>> TouchedResources;
 
 public:
 	PCG_API void ResetInputIterationData();

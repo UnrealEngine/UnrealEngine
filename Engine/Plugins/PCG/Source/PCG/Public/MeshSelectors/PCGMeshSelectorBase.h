@@ -20,8 +20,10 @@ class UPCGPointData;
 class UPCGSpatialData;
 class UStaticMesh;
 struct FPCGContext;
-struct FPCGStaticMeshSpawnerContext;
+struct FPCGMeshSpawnerContextBase;
 class UPCGStaticMeshSpawnerSettings;
+
+using FPCGStaticMeshSpawnerContext = FPCGMeshSpawnerContextBase;
 
 USTRUCT(BlueprintType)
 struct FPCGMeshInstanceList

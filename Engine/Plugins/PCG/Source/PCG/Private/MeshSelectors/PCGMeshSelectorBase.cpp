@@ -4,7 +4,7 @@
 
 #include "PCGElement.h"
 #include "Elements/PCGStaticMeshSpawner.h"
-#include "Elements/PCGStaticMeshSpawnerContext.h"
+#include "Elements/PCGMeshSpawnerContextBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSelectorBase)
 

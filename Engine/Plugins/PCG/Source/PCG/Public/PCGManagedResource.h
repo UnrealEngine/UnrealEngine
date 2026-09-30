@@ -348,8 +348,48 @@ private:
 	void AddGeneratedComponentsFromBP(const TArray<TSoftObjectPtr<UActorComponent>>& InGeneratedComponents);
 };
 
+/** Reuse identity shared by managed instanced mesh components. */
+UCLASS(MinimalAPI, Abstract)
+class UPCGManagedInstancedMeshComponent : public UPCGManagedComponent
+{
+	GENERATED_BODY()
+
+public:
+	UE_API virtual void ResetComponent() override;
+	UE_API virtual void MarkAsUsed() override;
+	UE_API virtual void MarkAsReused() override;
+
+	FPCGCrc GetSettingsCrc() const { return SettingsCrc; }
+	void SetSettingsCrc(const FPCGCrc& InSettingsCrc) { SettingsCrc = InSettingsCrc; }
+
+	FPCGCrc GetDataCrc() const { return DataCrc; }
+	void SetDataCrc(const FPCGCrc& InDataCrc) { DataCrc = InDataCrc; }
+
+	void SetCrcReuseCount(int32 InCount) { CrcReuseCount = InCount; }
+	int32 GetCrcReuseCount() const { return CrcReuseCount; }
+
+	void SetDataCrcReuseCount(int32 InCount) { DataCrcReuseCount = InCount; }
+	int32 GetDataCrcReuseCount() const { return DataCrcReuseCount; }
+
+	/** An invalid input CRC allows different inputs to share a component. */
+	UE_API bool CanBeUsedWith(const FPCGCrc& InSettingsCrc, const FPCGCrc& InDataCrc) const;
+
+protected:
+	UPROPERTY()
+	FPCGCrc SettingsCrc;
+
+	UPROPERTY()
+	FPCGCrc DataCrc;
+
+	UPROPERTY()
+	int32 CrcReuseCount = INDEX_NONE;
+
+	UPROPERTY()
+	int32 DataCrcReuseCount = INDEX_NONE;
+};
+
 UCLASS(MinimalAPI, BlueprintType)
-class UPCGManagedISMComponent : public UPCGManagedComponent
+class UPCGManagedISMComponent : public UPCGManagedInstancedMeshComponent
 {
 	GENERATED_BODY()
 
@@ -377,18 +417,6 @@ public:
 
 	UE_API void SetRootLocation(const FVector& InRootLocation);
 
-	FPCGCrc GetSettingsCrc() const { return SettingsCrc; }
-	void SetSettingsCrc(const FPCGCrc& InSettingsCrc) { SettingsCrc = InSettingsCrc; }
-
-	FPCGCrc GetDataCrc() const { return DataCrc; }
-	void SetDataCrc(const FPCGCrc& InDataCrc) { DataCrc = InDataCrc; }
-
-	void SetCrcReuseCount(int32 InCount) { CrcReuseCount = InCount; }
-	int32 GetCrcReuseCount() const { return CrcReuseCount; }
-
-	void SetDataCrcReuseCount(int32 InCount) { DataCrcReuseCount = InCount; }
-	int32 GetDataCrcReuseCount() const { return DataCrcReuseCount; }
-
 	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
 	uint64 GetSettingsUID() const { return -1; }
 	
@@ -407,22 +435,10 @@ protected:
 
 	UPROPERTY()
 	FVector RootLocation = FVector::ZeroVector;
-
-	UPROPERTY()
-	FPCGCrc SettingsCrc;
-	
-	UPROPERTY()
-	FPCGCrc DataCrc;
-
-	UPROPERTY()
-	int32 CrcReuseCount = INDEX_NONE;
-
-	UPROPERTY()
-	int32 DataCrcReuseCount = INDEX_NONE;
 };
 
 UCLASS(MinimalAPI, BlueprintType)
-class UPCGManagedISKMComponent : public UPCGManagedComponent
+class UPCGManagedISKMComponent : public UPCGManagedInstancedMeshComponent
 {
 	GENERATED_BODY()
 
@@ -450,12 +466,6 @@ public:
 
 	UE_API void SetRootLocation(const FVector& InRootLocation);
 
-	FPCGCrc GetSettingsCrc() const { return SettingsCrc; }
-	void SetSettingsCrc(const FPCGCrc& InSettingsCrc) { SettingsCrc = InSettingsCrc; }
-
-	void SetCrcReuseCount(int32 InCount) { CrcReuseCount = InCount; }
-	int32 GetCrcReuseCount() const { return CrcReuseCount; }
-
 protected:
 	UPROPERTY()
 	bool bHasDescriptor = false;
@@ -468,12 +478,6 @@ protected:
 
 	UPROPERTY()
 	FVector RootLocation = FVector::ZeroVector;
-
-	UPROPERTY()
-	FPCGCrc SettingsCrc;
-
-	UPROPERTY()
-	int32 CrcReuseCount = INDEX_NONE;
 };
 
 UCLASS(MinimalAPI, BlueprintType)

@@ -14,7 +14,6 @@ class UPCGBasePointData;
 class UPCGStaticMeshSpawnerSettings;
 struct FPCGMeshInstanceList;
 struct FPCGPackedCustomData;
-struct FPCGStaticMeshSpawnerContext;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 

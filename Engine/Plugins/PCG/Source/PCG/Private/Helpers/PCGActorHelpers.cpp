@@ -174,9 +174,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 
 				if (UPCGManagedISMComponent* Resource = Cast<UPCGManagedISMComponent>(InResource))
 				{
-					if (!Resource->GetSettingsCrc().IsValid() || Resource->GetSettingsCrc() != InParams.SettingsCrc || 
-						(InParams.DataCrc.IsValid() && Resource->GetDataCrc() != InParams.DataCrc) ||
-						!Resource->CanBeUsed())
+					if (!Resource->CanBeUsedWith(InParams.SettingsCrc, InParams.DataCrc))
 					{
 						return;
 					}
@@ -324,7 +322,9 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 		UPCGManagedISKMComponent* MatchingResource = nullptr;
 		if(InParams.SettingsCrc.IsValid())
 		{
-			ContainerHelper.ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor](UPCGManagedResource* InResource)
+			const bool bTransient = InParams.bTransient || InExecutionSource->GetExecutionState().IsInPreviewMode();
+
+			ContainerHelper.ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, bTransient](UPCGManagedResource* InResource)
 			{
 				// Early out if already found a match
 				if (MatchingResource)
@@ -334,7 +334,7 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 
 				if (UPCGManagedISKMComponent* Resource = Cast<UPCGManagedISKMComponent>(InResource))
 				{
-					if (!Resource->GetSettingsCrc().IsValid() || Resource->GetSettingsCrc() != InParams.SettingsCrc || !Resource->CanBeUsed())
+					if (!Resource->CanBeUsedWith(InParams.SettingsCrc, InParams.DataCrc))
 					{
 						return;
 					}
@@ -345,7 +345,7 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 							ISKMC->GetOwner() == InTargetActor &&
 							ISKMC->GetNumCustomDataFloats() == InParams.NumCustomDataFloats &&
 							Resource->GetDescriptor() == Descriptor &&
-							ISKMC->HasAnyFlags(RF_Transient) == InParams.bTransient &&
+							ISKMC->HasAnyFlags(RF_Transient) == bTransient &&
 							Algo::Compare(ISKMC->GetDefaultCustomPrimitiveData().Data, InParams.CustomPrimitiveData, [](const float LHS, const float RHS) { return FMath::IsNearlyEqual(LHS, RHS); }))
 						{
 							MatchingResource = Resource;

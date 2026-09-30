@@ -99,6 +99,7 @@ struct FPCGSkinnedMeshComponentBuilderParams
 	int32 NumCustomDataFloats = 0;
 	TConstArrayView<float> CustomPrimitiveData;
 	FPCGCrc SettingsCrc;
+	FPCGCrc DataCrc;
 	bool bTransient = false;
 
 	friend inline uint32 GetTypeHash(const FPCGSkinnedMeshComponentBuilderParams& Key)

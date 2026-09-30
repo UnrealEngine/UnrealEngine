@@ -4,7 +4,7 @@
 
 #include "PCGParamData.h"
 #include "Elements/PCGMeshSpawnerSettingsBase.h"
-#include "Elements/PCGStaticMeshSpawnerContext.h"
+#include "Elements/PCGMeshSpawnerContextBase.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
 

@@ -2,27 +2,6 @@
 
 #pragma once
 
-#include "PCGManagedResource.h"
 #include "Elements/PCGMeshSpawnerContextBase.h"
-#include "MeshSelectors/PCGSkinnedMeshSelector.h"
-#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
 
-class AActor;
-class UPCGBasePointData;
-class UPCGSpatialData;
-
-struct FPCGSkinnedMeshSpawnerContext : public FPCGMeshSpawnerContextBase
-{
-	// Keeping track of all touched resources to allow for correct cleanup on abort
-	TArray<TWeakObjectPtr<UPCGManagedISKMComponent>> TouchedResources;
-
-	// struct use to maintain the used resources and if those resources have been merged with another spawner
-	struct FResourceReuseInfo
-	{
-		bool bMergedResources = false;
-		TSet<TWeakObjectPtr<UPCGManagedISKMComponent>> Resources;
-	};
-
-	// information about all the resources used by this spawner for this execution
-	FResourceReuseInfo UsedResources;
-};
+using FPCGSkinnedMeshSpawnerContext UE_DEPRECATED(6.0, "Use FPCGMeshSpawnerContextBase instead.") = FPCGMeshSpawnerContextBase;
