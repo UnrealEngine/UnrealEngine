@@ -40,6 +40,7 @@ UAnimSequenceTransformProviderBuilder* UAnimSequenceTransformProviderBuilder::Ma
 
 	Builder->bEnablePoseMirroring = ProviderData->IsPoseMirroringEnabled();
 	Builder->bEnableBlendTracking = ProviderData->bEnableBlendTracking;
+	Builder->bEnableRootMotion = ProviderData->bEnableRootMotion;
 	Builder->SetBoundsQuality(ProviderData->GetBoundsQuality());
 	return Builder;
 }
@@ -84,6 +85,11 @@ void UAnimSequenceTransformProviderBuilder::SetEnablePoseMirroring(bool bEnable)
 void UAnimSequenceTransformProviderBuilder::SetEnableBlendTracking(bool bEnable)
 {
 	bEnableBlendTracking = bEnable;
+}
+
+void UAnimSequenceTransformProviderBuilder::SetEnableRootMotion(bool bEnable)
+{
+	bEnableRootMotion = bEnable;
 }
 
 void UAnimSequenceTransformProviderBuilder::SetBoundsQuality(EAnimSequenceBoundsQuality InQuality)
@@ -330,6 +336,7 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilde
 	Instance->MirrorDataTable = MirrorDataTable;
 	Instance->bEnablePoseMirroring = bEnablePoseMirroring;
 	Instance->bEnableBlendTracking = bEnableBlendTracking;
+	Instance->bEnableRootMotion = bEnableRootMotion;
 	Instance->BoundsQuality = BoundsQuality;
 
 	for (int32 PendingIndex = 0; PendingIndex < PendingSequences.Num(); ++PendingIndex)

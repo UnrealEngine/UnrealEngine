@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/AnimSequenceTransformProviderData.h"
+#include "Animation/AnimSequenceTrackRootMotion.h"
 #include "Skinning/AnimSequenceTransformProviderCommon.h"
 #include "SkinningSceneExtensionProxy.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
@@ -92,10 +93,10 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 {
 	constexpr auto MakeBitMask = [](uint32 Bits) -> uint32 { return (Bits >= 32) ? 0xffffffffu : ((1u << Bits) - 1u); };
 
-	constexpr uint32 SequenceIndexBits = 20;
+	constexpr uint32 SequenceIndexBits = 16;
 	constexpr uint32 SequenceIndexMask = MakeBitMask(SequenceIndexBits);
 
-	constexpr uint32 LoopModeShift = SequenceIndexBits;
+	constexpr uint32 LoopModeShift = 20;
 	constexpr uint32 LoopModeBits = 1;
 	constexpr uint32 LoopModeMask = MakeBitMask(LoopModeBits);
 
@@ -111,6 +112,10 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 	constexpr uint32 MirrorPoseBits = 1;
 	constexpr uint32 MirrorPoseMask = MakeBitMask(MirrorPoseBits);
 
+	constexpr uint32 RootMotionBlendShift = MirrorPoseShift + MirrorPoseBits;
+	constexpr uint32 ManualRootMotionShift = RootMotionBlendShift + 1;
+	static_assert(RootMotionBlendShift == 24 && ManualRootMotionShift == 25, "Serialized root motion bits moved");
+
 	uint32 PackedBits;
 
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTransformProviderLayers)
@@ -122,7 +127,9 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 				| ((LoopMode & LoopModeMask) << LoopModeShift)
 				| ((bAutoPlay & AutoPlayMask) << AutoPlayShift)
 				| ((bBlendSpace & BlendSpaceMask) << BlendSpaceShift)
-				| ((bMirrorPose & MirrorPoseMask) << MirrorPoseShift);
+				| ((bMirrorPose & MirrorPoseMask) << MirrorPoseShift)
+				| ((RootMotionBlend & 1u) << RootMotionBlendShift)
+				| ((ManualRootMotion & 1u) << ManualRootMotionShift);
 		}
 
 		Ar << PackedBits;
@@ -134,6 +141,8 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 			bAutoPlay = (PackedBits >> AutoPlayShift) & AutoPlayMask;
 			bBlendSpace = (PackedBits >> BlendSpaceShift) & BlendSpaceMask;
 			bMirrorPose = (PackedBits >> MirrorPoseShift) & MirrorPoseMask;
+			RootMotionBlend = (PackedBits >> RootMotionBlendShift) & 1u;
+			ManualRootMotion = (PackedBits >> ManualRootMotionShift) & 1u;
 			PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::Replace);
 		}
 
@@ -172,6 +181,8 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 		bAutoPlay = (PackedBits >> AutoPlayShift) & AutoPlayMask;
 		bBlendSpace = 0;
 		bMirrorPose = 0;
+		RootMotionBlend = 0;
+		ManualRootMotion = 0;
 		PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::Replace);
 
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTrackTimestamps)
@@ -1515,6 +1526,22 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 	{
 		return Entry.bMirrored;
 	});
+
+	if (bEnableRootMotion)
+	{
+		for (const FAnimSequenceTransformProviderSequence& Entry : EffectiveSequences)
+		{
+			if (Entry.Sequence && Entry.Sequence->HasRootMotion() && Entry.RootMotionMode == EAnimSequenceRootMotionMode::Animated)
+			{
+				Context.AddWarning(FText::Format(LOCTEXT("RootMotionAnimatedRoot",
+					"AnimSequenceTransformProvider {0}: sequence {1} enables root motion but uses the Animated root motion mode; it contributes no extracted root motion."),
+					FText::FromString(GetPathName()),
+					FText::FromString(Entry.Sequence->GetPathName())
+				));
+			}
+		}
+	}
+
 	const FAnimSequenceMirrorSnapshot MirrorSnapshot = FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, SkinnedAsset);
 
 	if (!HasAnySequences())
@@ -1848,6 +1875,7 @@ void UAnimSequenceTransformProviderDataInstance::InitializeSnapshotFromProvider(
 
 	bEnablePoseMirroring = ProviderData->bEnablePoseMirroring;
 	bEnableBlendTracking = ProviderData->bEnableBlendTracking;
+	bEnableRootMotion = ProviderData->bEnableRootMotion;
 
 	for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
 	{
@@ -2091,6 +2119,7 @@ void UAnimSequenceTransformProviderDataInstance::BeginDestroy()
 	});
 
 	TrackerData.Reset();
+	RootMotionState = nullptr;
 	Super::BeginDestroy();
 }
 
@@ -2434,6 +2463,7 @@ void UAnimSequenceTransformProviderDataInstance::CommitSequenceSlot(
 	}
 
 	Sequences[SlotIndex] = Sequence;
+	UpdateRootMotionSlot(SlotIndex);
 
 	MarkSequenceDataChanged();
 }
@@ -2487,7 +2517,16 @@ void UAnimSequenceTransformProviderDataInstance::InitLayerPools(bool bMarkDirty)
 	BuildBlendSpaceCaches();
 
 	// The tracker copy starts empty; the pools are fully dirty, so the next submit activates every track in it.
-	TrackerData = bEnableBlendTracking ? MakeUnique<FAnimSequenceTransformProviderRenderData>() : nullptr;
+	TrackerData = (bEnableBlendTracking || bEnableRootMotion) ? MakeUnique<FAnimSequenceTransformProviderRenderData>() : nullptr;
+	if (bEnableRootMotion)
+	{
+		RootMotionState = MakePimpl<FAnimSequenceRootMotionState>();
+		BuildRootMotionState();
+	}
+	else
+	{
+		RootMotionState = nullptr;
+	}
 
 	if (bMarkDirty)
 	{
@@ -2681,6 +2720,30 @@ bool UAnimSequenceTransformProviderDataInstance::ResolveBlendSpaceSamples(FAnimS
 	return true;
 }
 
+void UAnimSequenceTransformProviderDataInstance::InitializeLoadedTracks(double AnchorTime)
+{
+	if (!bNeedsPostLoadInit)
+	{
+		return;
+	}
+
+	for (FAnimSequenceTrackPool& Pool : TrackPools)
+	{
+		Pool.EnumerateActiveTracks([this, &Pool, AnchorTime](int32 TrackIndex)
+		{
+			FAnimSequenceTrackPackedData& Data = Pool.GetData(TrackIndex);
+			Data.PostLoad(AnchorTime);
+			if (Data.IsBlendSpace())
+			{
+				Data = ResolvePendingBlendSpace(Data, AnchorTime);
+			}
+			Pool.SetDirty(TrackIndex);
+		});
+	}
+
+	bNeedsPostLoadInit = false;
+}
+
 void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 {
 	check(RenderData);
@@ -2693,37 +2756,9 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 
 	const double AnchorTime = GetPreviousWorldTime();
 
-	if (bNeedsPostLoadInit)
-	{
-		for (FAnimSequenceTrackPool& Pool : TrackPools)
-		{
-			Pool.EnumerateActiveTracks([&Pool, AnchorTime](int32 TrackIndex)
-			{
-				Pool.GetData(TrackIndex).PostLoad(AnchorTime);
-				Pool.SetDirty(TrackIndex);
-			});
-		}
-		bNeedsPostLoadInit = false;
-	}
+	InitializeLoadedTracks(AnchorTime);
 
 	bPendingRenderStateDirty = false;
-
-	// Resolve blend space triangulation for dirty blend space tracks
-	for (int32 LayerIndex = 0; LayerIndex < TrackPools.Num(); LayerIndex++)
-	{
-		FAnimSequenceTrackPool& Pool = TrackPools[LayerIndex];
-		Pool.EnumerateActiveTracks([&](int32 TrackIndex)
-		{
-			if (Pool.IsDirtyIndex(TrackIndex))
-			{
-				FAnimSequenceTrackPackedData& Data = Pool.GetData(TrackIndex);
-				if (Data.IsBlendSpace())
-				{
-					Data = ResolvePendingBlendSpace(Data, AnchorTime);
-				}
-			}
-		});
-	}
 
 	const int32 NumLayers = Layers.Num();
 
@@ -3074,6 +3109,7 @@ bool UAnimSequenceTransformProviderDataInstance::DeallocateSequence(int32 SlotIn
 	QueueSequenceRelease(SlotIndex);
 	Sequences[SlotIndex] = FAnimSequenceTransformProviderSequence();
 	SequenceSlots.DeallocateTrack(SlotIndex);
+	UpdateRootMotionSlot(SlotIndex);
 
 	MarkSequenceDataChanged();
 	return true;
@@ -3115,6 +3151,7 @@ void UAnimSequenceTransformProviderDataInstance::SetMirrorDataTable(UMirrorDataT
 	}
 
 	MirrorDataTable = InMirrorDataTable;
+	BuildRootMotionState();
 	RebuildSnapshotBounds();
 	MarkOwnerBoundsDirty();
 	RecreateOwnerRenderState();
@@ -3333,12 +3370,7 @@ FAnimSequenceTrackPosition UAnimSequenceTransformProviderDataInstance::GetPositi
 		return {};
 	}
 
-	// Include changes made since the last submit.
-	const bool bDirty = TrackPools[LayerIndex].IsDirtyIndex(TrackIndex);
-	const FAnimSequenceTrackPackedData& PoolRequest = TrackPools[LayerIndex].GetData(TrackIndex);
-	const FAnimSequenceTrackPackedData Request = (bDirty && PoolRequest.IsBlendSpace())
-		? ResolvePendingBlendSpace(PoolRequest, GetPreviousWorldTime())
-		: PoolRequest;
+	const FAnimSequenceTrackPackedData& Request = TrackPools[LayerIndex].GetData(TrackIndex);
 	const FAnimSequenceTrackRenderPool* TrackerPool = (TrackerData && TrackerData->GetLayers().IsValidIndex(LayerIndex))
 		? &TrackerData->GetLayers()[LayerIndex].Tracks
 		: nullptr;
@@ -3352,22 +3384,40 @@ FAnimSequenceTrackPosition UAnimSequenceTransformProviderDataInstance::GetPositi
 		return Result;
 	}
 
-	const bool bTrackerActive = TrackerPool->IsActiveIndex(TrackIndex);
+	FTrackLayerState State;
+	ResolveTrackLayerState(TrackIndex, LayerIndex, GetPreviousWorldTime(), State);
+	return DerivePosition(*State.Target, State.BlendState, GetWorldTime());
+}
+
+void UAnimSequenceTransformProviderDataInstance::ResolveTrackLayerState(int32 TrackIndex, int32 LayerIndex, double AnchorTime, FTrackLayerState& OutState) const
+{
+	check(TrackerData);
+
+	const FAnimSequenceTrackPool& Pool = TrackPools[LayerIndex];
+	const FAnimSequenceTrackRenderPool* TrackerPool = TrackerData->GetLayers().IsValidIndex(LayerIndex) ? &TrackerData->GetLayers()[LayerIndex].Tracks : nullptr;
+	const bool bTrackerActive = TrackerPool && TrackerPool->IsActiveIndex(TrackIndex);
+	const bool bDirty = Pool.IsDirtyIndex(TrackIndex);
 	const FAnimSequenceTrackPackedData* SubmittedTarget = bTrackerActive ? &TrackerPool->GetData(TrackIndex).GetTarget() : nullptr;
 	const FAnimSequenceTrackBlendState* SubmittedBlendState = bTrackerActive ? TrackerData->FindBlendState(TrackIndex, LayerIndex) : nullptr;
 
-	if (!bTrackerActive || bDirty)
+	if (bTrackerActive && !bDirty)
 	{
-		const TOptional<FAnimSequenceTrackBlendState> BlendState = UE::AnimSequenceTrack::MakeTransitionBlendState(
-			Request,
-			SubmittedTarget,
-			SubmittedBlendState,
-			GetPreviousWorldTime(),
-			CVarAnimSequenceTransformProviderBlending.GetValueOnAnyThread());
-		return DerivePosition(Request, BlendState.GetPtrOrNull(), GetWorldTime());
+		OutState.Target = SubmittedTarget;
+		OutState.BlendState = SubmittedBlendState;
+		OutState.PreviousTarget = nullptr;
+		return;
 	}
 
-	return DerivePosition(*SubmittedTarget, SubmittedBlendState, GetWorldTime());
+	const FAnimSequenceTrackPackedData& PoolRequest = Pool.GetData(TrackIndex);
+	OutState.PreviewBlendState = UE::AnimSequenceTrack::MakeTransitionBlendState(
+		PoolRequest,
+		SubmittedTarget,
+		SubmittedBlendState,
+		AnchorTime,
+		CVarAnimSequenceTransformProviderBlending.GetValueOnAnyThread());
+	OutState.Target = &PoolRequest;
+	OutState.BlendState = OutState.PreviewBlendState.GetPtrOrNull();
+	OutState.PreviousTarget = SubmittedTarget;
 }
 
 FAnimSequenceTrackPosition UAnimSequenceTransformProviderDataInstance::DerivePosition(const FAnimSequenceTrackPackedData& Target, const FAnimSequenceTrackBlendState* BlendState, double WorldTime) const
@@ -3455,6 +3505,7 @@ bool UAnimSequenceTransformProviderDataInstance::SetBlendSpacePosition(int32 Tra
 	}
 
 	Data.SetBlendSpacePosition(Position);
+	Data = ResolvePendingBlendSpace(Data, GetPreviousWorldTime());
 	TrackPools[LayerIndex].SetDirty(TrackIndex);
 	MarkOwnerRenderStateDirty();
 	return true;

@@ -67,6 +67,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API void SetEnableBlendTracking(bool bEnable);
 
+	// Makes the built instance compute root motion (see UAnimSequenceTransformProviderDataInstance::PrepareRootMotion).
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API void SetEnableRootMotion(bool bEnable);
+
 	/** Enables per-frame dynamic instance bounds in GPU Scene. */
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API void SetBoundsQuality(EAnimSequenceBoundsQuality InQuality);
@@ -106,5 +110,6 @@ private:
 
 	bool bEnablePoseMirroring = false;
 	bool bEnableBlendTracking = false;
+	bool bEnableRootMotion = false;
 	EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::PerSequence;
 };

@@ -11,6 +11,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "AnimTrackPool.h"
 #include "Engine/DataAsset.h"
+#include "Templates/PimplPtr.h"
 
 #include "IO/IoHash.h"
 
@@ -28,6 +29,8 @@ class UAnimSequenceTransformProviderData;
 class FAnimSequenceTransformProviderProxy;
 class IAnimSequenceTransformProvider;
 struct FReferenceSkeleton;
+struct FAnimSequenceRootMotion;
+struct FAnimSequenceRootMotionState;
 
 struct FAnimSequenceMirrorSnapshot
 {
@@ -165,6 +168,37 @@ struct FAnimSequenceTransformProviderLayer
 	// Blend rotation in global space instead of local space.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Layer)
 	bool bMeshSpaceRotation = false;
+
+	// How much of this layer's root motion is used, on top of its pose weight. 0 keeps the layer's pose but ignores its
+	// root motion. Additive layers never contribute root motion.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Layer, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float RootMotionWeight = 1.0f;
+};
+
+// How root motion is shared while a track blends from its previous animation to a new one.
+UENUM(BlueprintType)
+enum class EAnimSequenceTrackRootMotionBlend : uint8
+{
+	// Root motion blends like the pose: the previous animation's share fades out as the new one fades in.
+	Blend,
+
+	// The new animation drives all the root motion from the start of the blend; only the pose cross-fades.
+	TargetOnly,
+};
+
+// What a manual track's root motion does when you change its position (for example when scrubbing).
+UENUM(BlueprintType)
+enum class EAnimSequenceTrackManualRootMotion : uint8
+{
+	// The pose jumps to the new position and the instance doesn't move.
+	Teleport,
+
+	/**
+	 * The instance moves as if the animation had played from the old position to the new one. Looping animations take
+	 * the shorter way around. The whole move happens in the frame of the change, even with a blend time. Changing to a
+	 * different sequence always teleports.
+	 */
+	Advance,
 };
 
 USTRUCT(BlueprintType)
@@ -191,6 +225,10 @@ struct FAnimSequenceTrackAutoPlayData
 	// The mode to control looping behavior.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop;
+
+	// How root motion is shared while blending in this animation.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RootMotion)
+	EAnimSequenceTrackRootMotionBlend RootMotionBlend = EAnimSequenceTrackRootMotionBlend::Blend;
 };
 
 USTRUCT(BlueprintType)
@@ -213,6 +251,14 @@ struct FAnimSequenceTrackManualData
 	// The mode to control looping behavior for when the position is not within the sequence bounds.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop;
+
+	// How root motion is shared while blending in this animation.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RootMotion)
+	EAnimSequenceTrackRootMotionBlend RootMotionBlend = EAnimSequenceTrackRootMotionBlend::Blend;
+
+	// What root motion a change of position produces.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RootMotion)
+	EAnimSequenceTrackManualRootMotion ManualRootMotion = EAnimSequenceTrackManualRootMotion::Teleport;
 };
 
 USTRUCT(BlueprintType)
@@ -229,7 +275,7 @@ struct FAnimSequenceTrackBlendSpaceData
 	FVector2f BlendPosition = FVector2f::ZeroVector;
 
 	// The starting time in seconds. Blend space samples stay in sync: each plays at the same fraction of its own length,
-	// over a cycle whose length depends on the sample weights, as in UE blend spaces.
+	// over a cycle whose length depends on the sample weights.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	float Position = 0.0f;
 
@@ -244,6 +290,10 @@ struct FAnimSequenceTrackBlendSpaceData
 	// The mode to control looping behavior.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop;
+
+	// How root motion is shared while blending in this blend space.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RootMotion)
+	EAnimSequenceTrackRootMotionBlend RootMotionBlend = EAnimSequenceTrackRootMotionBlend::Blend;
 };
 
 UENUM(BlueprintType)
@@ -350,6 +400,7 @@ public:
 	static FAnimSequenceTrackPackedData Pack(FAnimSequenceTrackAutoPlayData AutoPlayData, double AnchorTime)
 	{
 		FAnimSequenceTrackPackedData Data{};
+		check(AutoPlayData.SequenceIndex >= 0 && AutoPlayData.SequenceIndex <= MaxSequenceIndex);
 		Data.SequenceIndex = AutoPlayData.SequenceIndex;
 		Data.bAutoPlay = 1;
 		Data.LoopMode = static_cast<uint32>(AutoPlayData.LoopMode);
@@ -358,6 +409,7 @@ public:
 		Data.Auto.PlayRate = FFloat16(AutoPlayData.PlayRate);
 		Data.Rebase(AnchorTime, AutoPlayData.Position);
 		Data.BlendTime = FFloat16(AutoPlayData.BlendTime);
+		Data.RootMotionBlend = static_cast<uint32>(AutoPlayData.RootMotionBlend);
 		return Data;
 	}
 
@@ -372,12 +424,15 @@ public:
 	static FAnimSequenceTrackPackedData Pack(FAnimSequenceTrackManualData ManualData, float SequenceLength)
 	{
 		FAnimSequenceTrackPackedData Data{};
+		check(ManualData.SequenceIndex >= 0 && ManualData.SequenceIndex <= MaxSequenceIndex);
 		Data.SequenceIndex = ManualData.SequenceIndex;
 		Data.bAutoPlay = 0;
 		Data.LoopMode = static_cast<uint32>(ManualData.LoopMode);
 		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::Replace);
 		Data.Manual.Position = WrapPosition(ManualData.LoopMode, ManualData.Position, SequenceLength);
 		Data.BlendTime = FFloat16(ManualData.BlendTime);
+		Data.RootMotionBlend = static_cast<uint32>(ManualData.RootMotionBlend);
+		Data.ManualRootMotion = static_cast<uint32>(ManualData.ManualRootMotion);
 		return Data;
 	}
 
@@ -399,8 +454,10 @@ public:
 		Data.BlendSpace.Samples[0] = 0;
 		Data.BlendSpace.Samples[1] = 0;
 		Data.BlendSpace.Samples[2] = 0;
+		check(BlendSpaceData.BlendSpaceIndex >= 0 && BlendSpaceData.BlendSpaceIndex <= MaxBlendSpaceIndex);
 		Data.BlendSpace.BlendSpaceIndex = static_cast<uint8>(BlendSpaceData.BlendSpaceIndex);
 		Data.BlendTime = FFloat16(BlendSpaceData.BlendTime);
+		Data.RootMotionBlend = static_cast<uint32>(BlendSpaceData.RootMotionBlend);
 		return Data;
 	}
 
@@ -559,6 +616,16 @@ public:
 		return bMirrorPose;
 	}
 
+	EAnimSequenceTrackRootMotionBlend GetRootMotionBlend() const
+	{
+		return static_cast<EAnimSequenceTrackRootMotionBlend>(RootMotionBlend);
+	}
+
+	EAnimSequenceTrackManualRootMotion GetManualRootMotion() const
+	{
+		return static_cast<EAnimSequenceTrackManualRootMotion>(ManualRootMotion);
+	}
+
 	void ResetPatchFlags()
 	{
 		PatchFlags = 0;
@@ -662,7 +729,10 @@ private:
 		AnchorTimestamp = PlayRate != 0.0f ? AnchorTime - (PositionAtAnchor - Position) / PlayRate : PositionAtAnchor - Position;
 	}
 
-	uint32 SequenceIndex        : 20 = 0;
+	uint32 SequenceIndex        : 16 = 0;
+	uint32 RootMotionBlend      : 1 = 0;
+	uint32 ManualRootMotion     : 1 = 0;
+	uint32 UnusedBits           : 2 = 0;
 	uint32 LoopMode             : 1 = 0;
 	uint32 bAutoPlay            : 1 = 0;
 	uint32 bBlendSpace          : 1 = 0;
@@ -1665,6 +1735,11 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
 	bool bEnableBlendTracking = false;
 
+	// Computes how far each track's animation moves the character every frame, so the caller can move the instances
+	// (see PrepareRootMotion). Only sequences with Enable Root Motion and the RefPose root motion mode contribute.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = RootMotion, meta = (AllowPrivateAccess = "true"))
+	bool bEnableRootMotion = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
 	EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::PerSequence;
 
@@ -1706,6 +1781,8 @@ private:
 	friend class FAnimSequenceTransformProviderParentBoundsTest;
 	friend class FAnimSequenceTransformProviderEffectiveMirrorTest;
 	friend class FAnimSequenceTransformProviderBoundsMatrixTest;
+	friend class FAnimSequenceTrackRootMotionLoadTest;
+	friend class FAnimSequenceTrackRootMotionPoseMirrorTest;
 #endif
 };
 
@@ -1823,7 +1900,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API EAnimSequenceTrackLoopMode GetLoopMode(int32 TrackIndex, int32 LayerIndex) const;
 
-	// Returns the current playback position state for a track layer. Source/target blend info requires bEnableBlendTracking.
+	// Returns the current playback position state for a track layer. Source/target blend info requires bEnableBlendTracking or bEnableRootMotion.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API FAnimSequenceTrackPosition GetPosition(int32 TrackIndex, int32 LayerIndex) const;
 
@@ -1842,6 +1919,50 @@ public:
 	// Returns the current playback mode for a track layer.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API EAnimSequenceTrackMode GetTrackMode(int32 TrackIndex, int32 LayerIndex) const;
+
+	// Whether this instance computes root motion (bEnableRootMotion on the provider data).
+	UFUNCTION(BlueprintPure, Category = "TransformProviders|AnimSequence|RootMotion")
+	bool IsRootMotionEnabled() const
+	{
+		return bEnableRootMotion;
+	}
+
+	/**
+	 * Prepares this frame's root motion queries (GetRootMotion, GetRootMotions). Call it once per frame, after this
+	 * frame's track changes.
+	 *
+	 * Every frame must follow this order: make all track changes (play, blend, scrub...), call PrepareRootMotion, query
+	 * root motion, then let the instance submit its changes for rendering. Root motion depends on that submit: the
+	 * instance must belong to a registered instanced skinned mesh component whose render state updates every frame.
+	 * Changing a track after PrepareRootMotion in the same frame is not supported: that frame's pose would include the
+	 * change but its root motion would not, and the instance would end up offset by one frame of motion.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence|RootMotion")
+	ENGINE_API void PrepareRootMotion();
+
+	/**
+	 * How far a track moved during the last frame (from the previous frame's time to the current time), relative to the
+	 * instance. Apply it with NewInstanceTransform = RootMotion * InstanceTransform. Computed on each call from the state
+	 * set by PrepareRootMotion, and safe to call from several threads at once. A frame without queries loses that frame's
+	 * motion. Returns identity (no movement) for an invalid track or when root motion is off.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence|RootMotion")
+	ENGINE_API FTransform GetRootMotion(int32 TrackIndex) const;
+
+	// GetRootMotion for every track, computed in parallel into OutRootMotions (indexed by track).
+	ENGINE_API void GetRootMotions(TArray<FAnimSequenceRootMotion>& OutRootMotions) const;
+
+	/**
+	 * How far a sequence moves between two positions (in seconds, no looping), for example the movement left until the
+	 * end of a section when warping toward a target. Mirrored if the sequence entry is mirrored, but not by a track's
+	 * SetTrackMirrored: for a mirrored track, mirror the result with UE::AnimSequenceTrack::MirrorRootMotion.
+	 *
+	 * Returns identity if root motion is off, if the sequence has no root motion, or while its data is still being
+	 * prepared (editor compression). In the editor, a sequence's root motion is read once and shared; later edits to that
+	 * sequence (for example recompression) apply after the instances using it are recreated or reloaded.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence|RootMotion")
+	ENGINE_API FTransform GetSequenceRootMotion(int32 SequenceIndex, float StartPosition, float EndPosition) const;
 
 private:
 	void MarkOwnerRenderStateDirty();
@@ -1909,11 +2030,34 @@ private:
 
 	UE::FMutex SubmitChangesMutex;
 
-	// Game-thread copy of the render-side track state. Only with bEnableBlendTracking.
+	// Game-thread copy of the render-side track state. Created when bEnableBlendTracking or bEnableRootMotion is set.
 	TUniquePtr<FAnimSequenceTransformProviderRenderData> TrackerData;
+
+	struct FTrackLayerState
+	{
+		UE_NONCOPYABLE(FTrackLayerState);
+		FTrackLayerState() = default;
+
+		const FAnimSequenceTrackPackedData* Target = nullptr;
+		const FAnimSequenceTrackBlendState* BlendState = nullptr;
+		const FAnimSequenceTrackPackedData* PreviousTarget = nullptr;
+
+		TOptional<FAnimSequenceTrackBlendState> PreviewBlendState;
+	};
+
+	void ResolveTrackLayerState(int32 TrackIndex, int32 LayerIndex, double AnchorTime, FTrackLayerState& OutState) const;
 
 	FAnimSequenceTrackPosition DerivePosition(const FAnimSequenceTrackPackedData& Target, const FAnimSequenceTrackBlendState* BlendState, double WorldTime) const;
 	float DeriveRequestPosition(const FAnimSequenceTrackPackedData& Request, double WorldTime) const;
+
+	TPimplPtr<FAnimSequenceRootMotionState> RootMotionState;
+
+	void InitializeLoadedTracks(double AnchorTime);
+	void PrepareRootMotionAt(double AnchorTime, double EndTime);
+	void BuildRootMotionState();
+	void UpdateRootMotionSlot(int32 SlotIndex);
+	void RetryPendingRootMotionSlots();
+	FTransform EvaluateTrackRootMotion(int32 TrackIndex, double AnchorTime, double EndTime) const;
 
 	void BuildBlendSpaceCaches();
 	bool ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const;
@@ -1947,5 +2091,7 @@ private:
 	friend class FAnimSequenceTransformProviderParentBoundsTest;
 	friend class FAnimSequenceTransformProviderEffectiveMirrorTest;
 	friend class FAnimSequenceTransformProviderBoundsMatrixTest;
+	friend class FAnimSequenceTrackRootMotionLoadTest;
+	friend class FAnimSequenceTrackRootMotionPoseMirrorTest;
 #endif
 };
