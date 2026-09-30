@@ -27,21 +27,27 @@ namespace UE::ToolsetRegistry
 	 * editor UI code (Slate widgets, viewport gizmos) that may be running concurrently in a live
 	 * editor, so temporarily pointing it at a fake implementation for a test is a process-wide
 	 * change with a blast radius bigger than the test itself. This keeps the override local to
-	 * these converters. The same override also force-enables the CVar for its scope, so a test
-	 * simulating LUF display mode doesn't separately need to know about the feature flag.
+	 * these converters and GatherInstructions. By default the same override also force-enables the
+	 * CVar for its scope, so a test simulating LUF display mode doesn't separately need to know
+	 * about the feature flag. Its bInSpatialConversionEnabled parameter simulates the CVar off.
 	 */
 	class FSpatialConverter : public FToolsetJsonConverter
 	{
+	public:
+		// FToolsetRegistry::OnGatherInstructions listener. In LUF axis display, adds the instruction that
+		// tells the model whether tool calls convert spatial values to and from LUF.
+		static void GatherInstructions(TArray<FString>& OutInstructions);
+
 	protected:
 		// True when spatial values should convert to/from LUF: the ToolsetRegistry.EnableLUFSpatialConversion
 		// CVar is on (off by default while this conversion is validated) and the editor's axis display is
 		// currently set to LUF.
-		static bool IsLUFDisplayMode();
+		static bool IsLUFSpatialConversionActive();
 
-		// Builds and parses the wire format for a spatial FVector. In LUF display mode this is
-		// {left, up, forward}; otherwise {x, y, z} (matching FVector's own field names). Input is
-		// accepted in either shape regardless of the current display mode, so a caller that already
-		// knows which space its data is in doesn't need to match the editor's current mode.
+		// Builds and parses the wire format for a spatial FVector. When LUF spatial conversion is
+		// active this is {left, up, forward}; otherwise {x, y, z} (matching FVector's own field names).
+		// Input is accepted in either shape regardless of the current display mode, so a caller that
+		// already knows which space its data is in doesn't need to match the editor's current mode.
 		// bIsScale skips the Left/Right negation, since a scale isn't directional; the field names
 		// still relabel either way.
 		//
@@ -57,8 +63,8 @@ namespace UE::ToolsetRegistry
 			const TSharedPtr<FJsonValue>& JsonValue, FVector& OutVector, bool bIsScale = false,
 			TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
 
-		// Same idea for FRotator: {left, up, forward} degrees in LUF display mode (matching the
-		// Details panel's own Forward/Left/Up rotation-widget labels), else {pitch, yaw, roll}.
+		// Same idea for FRotator: {left, up, forward} degrees when LUF spatial conversion is active
+		// (matching the Details panel's own Forward/Left/Up rotation-widget labels), else {pitch, yaw, roll}.
 		static TSharedPtr<FJsonObject> RotatorJsonSchema();
 		static TSharedPtr<FJsonObject> RotatorJsonSchema(TNotNull<const FProperty*> Property);
 		static TSharedPtr<FJsonValue> RotatorToJson(const FRotator& EngineRotator);
@@ -75,6 +81,9 @@ namespace UE::ToolsetRegistry
 
 	private:
 		friend class UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride;
+
+		static bool IsLUFAxisDisplay();
+		static bool IsLUFSpatialConversionEnabled();
 
 		static TOptional<EAxisList::Type> TestOverrideCoordinateSystem;
 		static TOptional<bool> TestOverrideSpatialConversionEnabled;

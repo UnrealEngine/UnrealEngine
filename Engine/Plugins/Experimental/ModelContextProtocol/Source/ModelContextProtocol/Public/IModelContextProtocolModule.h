@@ -59,6 +59,17 @@ public:
 	 */
 	virtual void RefreshTools() = 0;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnGatherInstructions, TArray<FString>& /*OutInstructions*/);
+
+	/**
+	 * @return	A multicast delegate which is executed on each MCP initialize request. Listeners add their own model instructions, which the server
+	 *			joins into the initialize result's `instructions` field. Clients receive the instructions once, at initialize.
+	 */
+	virtual FOnGatherInstructions& OnGatherInstructions() = 0;
+
+	/** Broadcasts OnGatherInstructions and returns the model instructions that every listener adds. */
+	[[nodiscard]] virtual TArray<FString> GatherInstructions() const = 0;
+
 	/** Returns the MCP server instance, or nullptr if not created. */
 	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() = 0;
 

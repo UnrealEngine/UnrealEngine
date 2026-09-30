@@ -22,6 +22,8 @@ public:
 	virtual bool RemoveTool(const TSharedRef<IModelContextProtocolTool>& Tool) override;
 	virtual FOnRefreshTools& OnRefreshTools() override { return OnRefreshToolsDelegate; }
 	virtual void RefreshTools() override;
+	virtual FOnGatherInstructions& OnGatherInstructions() override { return OnGatherInstructionsDelegate; }
+	[[nodiscard]] virtual TArray<FString> GatherInstructions() const override;
 
 	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() override;
 	virtual void StartServer(uint32 Port, const FString& UrlPath) override;
@@ -57,6 +59,7 @@ protected:
 
 	FDelegateHandle PostEngineInitHandle;
 	FOnRefreshTools OnRefreshToolsDelegate;
+	FOnGatherInstructions OnGatherInstructionsDelegate;
 	TArray<TSharedRef<IModelContextProtocolTool>> Tools;
 	TArray<TSharedRef<IModelContextProtocolResourceProvider>> ResourceProviders;
 	TUniquePtr<FModelContextProtocolServer> Server;

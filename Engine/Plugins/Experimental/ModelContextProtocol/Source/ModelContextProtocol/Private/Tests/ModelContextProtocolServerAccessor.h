@@ -77,6 +77,9 @@ namespace UE::ModelContextProtocol
 		// Peek whether the given session id is still in Server.Sessions. Reports membership only.
 		static MODELCONTEXTPROTOCOL_API bool HasSession(const FModelContextProtocolServer& Server, const FString& SessionId);
 
+		// Drive an `initialize` request with empty params; the handler answers synchronously, so the single write has landed on return.
+		static MODELCONTEXTPROTOCOL_API FCapturedResponse RunInitializeAndCaptureResponse(FModelContextProtocolServer& Server);
+
 		// Captures every response in order; the tool runs synchronously, so all writes have landed on return.
 		static MODELCONTEXTPROTOCOL_API TArray<FCapturedResponse> RunToolCallAndCaptureResponses(
 			FModelContextProtocolServer& Server,

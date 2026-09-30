@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "IModelContextProtocolModule.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolServerAccessor.h"
 #include "ModelContextProtocolSettings.h"
@@ -8,9 +9,9 @@
 
 #include "Async/Async.h"
 #include "Containers/StringConv.h"
+#include "Dom/JsonObject.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
-#include "IModelContextProtocolModule.h"
 #include "HttpResultCallback.h"
 #include "HttpServerModule.h"
 #include "HttpServerRequest.h"
@@ -19,6 +20,8 @@
 #include "Math/NumericLimits.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
 #include "Templates/Function.h"
@@ -1294,6 +1297,79 @@ void FModelContextProtocolServerCancellationCapacityTests::Define()
 		TestTrue(TEXT("All completions drain the reservation table"), Session->CancelledRequestsPendingCompletion.IsEmpty());
 		TestTrue(TEXT("No active requests remain"), Session->ActiveRequests.IsEmpty());
 		TestEqual(TEXT("Later completions do not send another replacement response"), ReissuedResponseCount, 1);
+	});
+}
+
+// ---------------------------------------------------------------------------
+// FModelContextProtocolServerInitializeInstructionsTests
+//
+// Verifies that `initialize` joins the instructions of every
+// IModelContextProtocolModule::OnGatherInstructions listener into the result's
+// `instructions` field, and omits the field when no listener adds any.
+// ---------------------------------------------------------------------------
+
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerInitializeInstructionsTests, "AIAssistant.ModelContextProtocol.Server.InitializeInstructions", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+
+	TSharedPtr<FJsonObject> RunInitializeAndGetResult()
+	{
+		FModelContextProtocolServer Server;
+		const UE::ModelContextProtocol::FCapturedResponse Response = UE::ModelContextProtocol::FServerAccessor::RunInitializeAndCaptureResponse(Server);
+
+		TSharedPtr<FJsonObject> Envelope;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response.Body), Envelope) || !Envelope.IsValid())
+		{
+			AddError(FString::Printf(TEXT("initialize response is not a JSON object: %s"), *Response.Body));
+			return nullptr;
+		}
+
+		const TSharedPtr<FJsonObject>* Result = nullptr;
+		if (!Envelope->TryGetObjectField(TEXT("result"), Result))
+		{
+			AddError(FString::Printf(TEXT("initialize response has no result: %s"), *Response.Body));
+			return nullptr;
+		}
+		return *Result;
+	}
+
+	// The live listeners, e.g. the ToolsetRegistry adapter in LUF axis display, are moved out for each test so that it controls every instruction.
+	IModelContextProtocolModule::FOnGatherInstructions LiveListeners;
+
+END_DEFINE_SPEC(FModelContextProtocolServerInitializeInstructionsTests)
+
+void FModelContextProtocolServerInitializeInstructionsTests::Define()
+{
+	BeforeEach([this]()
+	{
+		LiveListeners = MoveTemp(IModelContextProtocolModule::GetChecked().OnGatherInstructions());
+	});
+
+	AfterEach([this]()
+	{
+		IModelContextProtocolModule::GetChecked().OnGatherInstructions() = MoveTemp(LiveListeners);
+	});
+
+	It("must add the instructions of a bound listener to the initialize result", [this]()
+	{
+		IModelContextProtocolModule::GetChecked().OnGatherInstructions().AddLambda([](TArray<FString>& OutInstructions)
+		{
+			OutInstructions.Add(TEXT("Listener instruction"));
+		});
+
+		const TSharedPtr<FJsonObject> Result = RunInitializeAndGetResult();
+		FString Instructions;
+		if (TestTrue("Result is present", Result.IsValid()) && TestTrue("Instructions are present", Result->TryGetStringField(TEXT("instructions"), Instructions)))
+		{
+			TestEqual("Instructions", Instructions, FString(TEXT("Listener instruction")));
+		}
+	});
+
+	It("must leave instructions unset when no listener adds any", [this]()
+	{
+		const TSharedPtr<FJsonObject> Result = RunInitializeAndGetResult();
+		if (TestTrue("Result is present", Result.IsValid()))
+		{
+			TestFalse("Instructions are present", Result->HasField(TEXT("instructions")));
+		}
 	});
 }
 

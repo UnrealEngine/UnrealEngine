@@ -30,6 +30,7 @@
 #include "ToolsetRegistry/ReferenceConverter.h"
 #include "ToolsetRegistry/RotatorConverter.h"
 #include "ToolsetRegistry/RunOnMainThread.h"
+#include "ToolsetRegistry/SpatialConverter.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/TransformConverter.h"
@@ -152,6 +153,8 @@ namespace UE::ToolsetRegistry
 
 		TSharedPtr<FToolsetEnumConverter> EnumConverter = MakeShared<FToolsetEnumConverter>();
 		RegisterConverter(EnumConverter);
+
+		OnGatherInstructionsDelegate.AddStatic(&FSpatialConverter::GatherInstructions);
 
 		FCoreDelegates::CleanupUnloadingObjects.AddRaw(this, &FToolsetRegistry::OnCleanupUnloadingObjects);
 	}
@@ -486,6 +489,13 @@ namespace UE::ToolsetRegistry
 			}
 		}
 		return Schemas;
+	}
+
+	TArray<FString> FToolsetRegistry::GatherInstructions() const
+	{
+		TArray<FString> Instructions;
+		OnGatherInstructionsDelegate.Broadcast(Instructions);
+		return Instructions;
 	}
 
 	bool FToolsetRegistry::RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter)

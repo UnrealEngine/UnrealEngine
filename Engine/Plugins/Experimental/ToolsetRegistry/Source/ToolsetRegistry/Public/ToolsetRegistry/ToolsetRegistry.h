@@ -136,6 +136,18 @@ namespace UE::ToolsetRegistry
 			return OnToolsetRegistryChanged;
 		}
 
+		// Delegate that listeners bind to add their own model instructions.
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnGatherInstructions, TArray<FString>& /*OutInstructions*/);
+
+		// Get the delegate that gathers model instructions.
+		FOnGatherInstructions& OnGatherInstructions()
+		{
+			return OnGatherInstructionsDelegate;
+		}
+
+		// Returns the model instructions that every OnGatherInstructions listener adds.
+		UE_API TArray<FString> GatherInstructions() const;
+
 		// Register a custom JSON converter. Returns true if registration was successful.
 		UE_API bool RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter);
 
@@ -194,6 +206,9 @@ namespace UE::ToolsetRegistry
 
 		// Callbacks to be called when the toolset registry changes.
 		FOnToolsetRegistryChanged OnToolsetRegistryChanged;
+
+		// Callbacks that add model instructions.
+		FOnGatherInstructions OnGatherInstructionsDelegate;
 	};
 
 	// Stateless forwarder that dispatches every call to FToolsetRegistry::Get()

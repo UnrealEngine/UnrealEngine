@@ -24,6 +24,7 @@
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "FakeToolset.h"
 #include "FakeConverter.h"
+#include "ScopedSpatialConverterAxisOverride.h"
 #include "ToolsetRegistryTestPermissionProvider.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1570,6 +1571,71 @@ namespace UE::ToolsetRegistry
 				(void)Registry->UnregisterToolset(Toolset);
 				TestEqual(TEXT("CallCount_AfterUnregisterToolset"), CallCount, 2);
 			});
+		});
+	}
+
+	BEGIN_DEFINE_SPEC(
+		FToolsetRegistryGatherInstructionsSpec,
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.GatherInstructions",
+		ToolsetRegistryTest::Flags)
+		TSharedPtr<FToolsetRegistry> Registry;
+	END_DEFINE_SPEC(FToolsetRegistryGatherInstructionsSpec)
+
+	void FToolsetRegistryGatherInstructionsSpec::Define()
+	{
+		BeforeEach([this]()
+		{
+			Registry = FToolsetRegistryTestFactory::CreateForTesting();
+		});
+
+		AfterEach([this]()
+		{
+			Registry.Reset();
+		});
+
+		It("adds no instruction when the axis display is not LUF", [this]()
+		{
+			Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::XYZ);
+
+			TestEqual(TEXT("Instructions"), Registry->GatherInstructions().Num(), 0);
+		});
+
+		It("tells the model that tool calls convert when LUF conversion is on", [this]()
+		{
+			Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::LeftUpForward);
+
+			const TArray<FString> Instructions = Registry->GatherInstructions();
+			if (TestEqual(TEXT("Instructions"), Instructions.Num(), 1))
+			{
+				TestTrue(TEXT("Conversion instruction"), Instructions[0].Contains(TEXT("tool calls already handle the conversion")));
+			}
+		});
+
+		It("tells the model to translate by hand when LUF conversion is off", [this]()
+		{
+			Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::LeftUpForward, /*bInSpatialConversionEnabled=*/false);
+
+			const TArray<FString> Instructions = Registry->GatherInstructions();
+			if (TestEqual(TEXT("Instructions"), Instructions.Num(), 1))
+			{
+				TestTrue(TEXT("Manual translation instruction"), Instructions[0].Contains(TEXT("tool calls do not convert")));
+			}
+		});
+
+		It("includes the instructions of a bound listener", [this]()
+		{
+			Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::XYZ);
+			FDelegateHandle Handle = Registry->OnGatherInstructions().AddLambda([](TArray<FString>& OutInstructions)
+			{
+				OutInstructions.Add(TEXT("Listener instruction"));
+			});
+			auto RaiiHandle = FDelegateHandleRaii::Create(Registry->OnGatherInstructions(), MoveTemp(Handle));
+
+			const TArray<FString> Instructions = Registry->GatherInstructions();
+			if (TestEqual(TEXT("Instructions"), Instructions.Num(), 1))
+			{
+				TestEqual(TEXT("Listener instruction"), Instructions[0], FString(TEXT("Listener instruction")));
+			}
 		});
 	}
 }

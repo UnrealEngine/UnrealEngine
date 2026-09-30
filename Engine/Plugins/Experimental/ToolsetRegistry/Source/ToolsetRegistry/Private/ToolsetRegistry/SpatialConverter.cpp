@@ -19,9 +19,9 @@ namespace
 		false,
 		TEXT("Experimental. When true, and the editor's axis display convention is set to LUF ")
 		TEXT("(Left-Up-Forward), tool-call spatial values (vectors, rotators, transforms) convert ")
-		TEXT("to/from LUF at the JSON boundary via FSpatialConverter. Does not affect the LUF usage ")
-		TEXT("instructions surfaced elsewhere (AI Assistant context, MCP initialize, execute_python's ")
-		TEXT("luf namespace), which key off the editor's axis display mode directly."),
+		TEXT("to/from LUF at the JSON boundary. The LUF model instructions sent to the AI Assistant and ")
+		TEXT("to MCP clients tell the model whether this conversion is on. execute_python's luf namespace ")
+		TEXT("keys off the editor's axis display mode directly."),
 		ECVF_Default);
 
 	// ToLUFEuler() derives its result from a quaternion and commonly leaves near-zero denormals;
@@ -120,31 +120,60 @@ namespace UE::ToolsetRegistry
 	TOptional<EAxisList::Type> FSpatialConverter::TestOverrideCoordinateSystem;
 	TOptional<bool> FSpatialConverter::TestOverrideSpatialConversionEnabled;
 
-	bool FSpatialConverter::IsLUFDisplayMode()
+	void FSpatialConverter::GatherInstructions(TArray<FString>& OutInstructions)
 	{
-		const bool bSpatialConversionEnabled = TestOverrideSpatialConversionEnabled.IsSet()
-			? TestOverrideSpatialConversionEnabled.GetValue()
-			: CVarEnableLUFSpatialConversion.GetValueOnAnyThread();
-		if (!bSpatialConversionEnabled)
+		if (!IsLUFAxisDisplay())
 		{
-			return false;
+			return;
 		}
+		if (IsLUFSpatialConversionEnabled())
+		{
+			OutInstructions.Add(TEXT(
+				"The editor is in LUF (Left-Up-Forward, the Verse/UEFN coordinate convention) mode. "
+				"Describe and expect positions and rotations in LUF terms, matching what the user "
+				"sees -- tool calls already handle the conversion to and from the engine's native "
+				"coordinates."));
+		}
+		else
+		{
+			OutInstructions.Add(TEXT(
+				"The editor is displaying positions and rotations to the user in LUF (Left-Up-Forward, "
+				"the Verse/UEFN coordinate convention), but tool calls do not convert: they still take "
+				"and return the engine's native XYZ (Forward-Right-Up) coordinates directly, so "
+				"translate to/from LUF yourself when describing them to the user."));
+		}
+	}
+
+	bool FSpatialConverter::IsLUFSpatialConversionActive()
+	{
+		return IsLUFSpatialConversionEnabled() && IsLUFAxisDisplay();
+	}
+
+	bool FSpatialConverter::IsLUFAxisDisplay()
+	{
 		const EAxisList::Type CoordinateSystem = TestOverrideCoordinateSystem.IsSet()
 			? TestOverrideCoordinateSystem.GetValue()
 			: AxisDisplayInfo::GetAxisDisplayCoordinateSystem();
 		return CoordinateSystem == EAxisList::LeftUpForward;
 	}
 
+	bool FSpatialConverter::IsLUFSpatialConversionEnabled()
+	{
+		return TestOverrideSpatialConversionEnabled.IsSet()
+			? TestOverrideSpatialConversionEnabled.GetValue()
+			: CVarEnableLUFSpatialConversion.GetValueOnAnyThread();
+	}
+
 	TSharedPtr<FJsonObject> FSpatialConverter::VectorJsonSchema()
 	{
-		return IsLUFDisplayMode()
+		return IsLUFSpatialConversionActive()
 			? BuildLeftUpForwardSchema()
 			: ToolsetStructToJsonSchema(TBaseStructure<FVector>::Get());
 	}
 
 	TSharedPtr<FJsonObject> FSpatialConverter::VectorJsonSchema(TNotNull<const FProperty*> Property)
 	{
-		if (!IsLUFDisplayMode())
+		if (!IsLUFSpatialConversionActive())
 		{
 			return PlainPropertySchema(Property);
 		}
@@ -155,7 +184,7 @@ namespace UE::ToolsetRegistry
 
 	TSharedPtr<FJsonValue> FSpatialConverter::VectorToJson(const FVector& EngineVector, bool bIsScale)
 	{
-		if (!IsLUFDisplayMode())
+		if (!IsLUFSpatialConversionActive())
 		{
 			return MakeShared<FJsonValueObject>(
 				ToolsetStructToJsonData(TBaseStructure<FVector>::Get(), &EngineVector));
@@ -193,14 +222,14 @@ namespace UE::ToolsetRegistry
 
 	TSharedPtr<FJsonObject> FSpatialConverter::RotatorJsonSchema()
 	{
-		return IsLUFDisplayMode()
+		return IsLUFSpatialConversionActive()
 			? BuildLeftUpForwardSchema()
 			: ToolsetStructToJsonSchema(TBaseStructure<FRotator>::Get());
 	}
 
 	TSharedPtr<FJsonObject> FSpatialConverter::RotatorJsonSchema(TNotNull<const FProperty*> Property)
 	{
-		if (!IsLUFDisplayMode())
+		if (!IsLUFSpatialConversionActive())
 		{
 			return PlainPropertySchema(Property);
 		}
@@ -227,7 +256,7 @@ namespace UE::ToolsetRegistry
 
 	TSharedPtr<FJsonValue> FSpatialConverter::RotatorToJson(const FRotator& EngineRotator)
 	{
-		if (!IsLUFDisplayMode())
+		if (!IsLUFSpatialConversionActive())
 		{
 			return MakeShared<FJsonValueObject>(
 				ToolsetStructToJsonData(TBaseStructure<FRotator>::Get(), &EngineRotator));

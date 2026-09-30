@@ -150,6 +150,13 @@ void FModelContextProtocolModule::RefreshTools()
 	OnRefreshToolsDelegate.Broadcast();
 }
 
+TArray<FString> FModelContextProtocolModule::GatherInstructions() const
+{
+	TArray<FString> Instructions;
+	OnGatherInstructionsDelegate.Broadcast(Instructions);
+	return Instructions;
+}
+
 const TArray<TSharedRef<IModelContextProtocolResourceProvider>>& FModelContextProtocolModule::GetResourceProviders() const
 {
 	return ResourceProviders;
@@ -242,8 +249,6 @@ void FModelContextProtocolModule::StartupModule()
 	check(Tools.IsEmpty());
 	check(ResourceProviders.IsEmpty());
 
-
-	FModuleManager::Get().LoadModule(TEXT("ToolsetRegistry"));
 	ToolsetRegistryAdapterManager.Initialize();
 
 	if (GIsRunning)

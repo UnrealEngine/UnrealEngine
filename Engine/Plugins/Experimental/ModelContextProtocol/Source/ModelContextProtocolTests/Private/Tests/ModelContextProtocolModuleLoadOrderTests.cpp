@@ -12,7 +12,7 @@ END_DEFINE_SPEC(FModelContextProtocolModuleLoadOrderTests)
 
 void FModelContextProtocolModuleLoadOrderTests::Define()
 {
-	// Guards the load-order invariant that FModelContextProtocolModule::StartupModule enforces via
+	// Guards the load-order invariant that FToolsetRegistryToolAdapterManager::Initialize() enforces via
 	// FModuleManager::LoadModule("ToolsetRegistry"). ModelContextProtocol and ToolsetRegistry are
 	// both LoadingPhase Default across separate plugins, so the declared PrivateDependencyModuleNames
 	// does not guarantee load ordering. If MCP loads first, FToolsetRegistry::Get() returns null

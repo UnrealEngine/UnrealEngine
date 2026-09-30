@@ -115,6 +115,22 @@ namespace UE::ModelContextProtocol
 			});
 	}
 
+	FCapturedResponse FServerAccessor::RunInitializeAndCaptureResponse(FModelContextProtocolServer& Server)
+	{
+		// Heap-own the capture buffer, as the sibling helpers do, so it stays valid if the handler ever keeps the callback past return.
+		const TSharedRef<FCapturedResponse> Captured = MakeShared<FCapturedResponse>();
+		FHttpResultCallback Capture = [Captured](TUniquePtr<FHttpServerResponse>&& Response)
+		{
+			*Captured = Tests::CaptureResponse(Response);
+		};
+
+		const TSharedPtr<FJsonValue> RequestId = MakeShared<FJsonValueString>(TEXT("test-initialize"));
+		const FHttpServerRequest Request;
+		Server.ProcessInitializeJsonRpcCall(Request, RequestId, MakeShared<FJsonObject>(), Capture);
+
+		return *Captured;
+	}
+
 	TArray<FCapturedResponse> FServerAccessor::RunToolCallAndCaptureResponses(
 		FModelContextProtocolServer& Server,
 		const TSharedRef<IModelContextProtocolTool>& Tool,

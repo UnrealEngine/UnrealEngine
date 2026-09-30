@@ -85,6 +85,7 @@ private:
 	TMap<FString, TSharedPtr<FJsonObject>> CachedOutputSchemas;
 
 	FDelegateHandle OnRefreshToolsHandle;
+	FDelegateHandle OnGatherInstructionsHandle;
 	FDelegateHandle OnToolsetRegisteredHandle;
 	FDelegateHandle OnToolSearchEnabledChangedHandle;
 };

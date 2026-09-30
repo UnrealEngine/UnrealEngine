@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "IModelContextProtocolModule.h"
 #include "ModelContextProtocolToolResults.h"
 #include "ModelContextProtocolToolsetRegistryAdapter.h"
 
@@ -9,8 +10,10 @@
 #include "Dom/JsonValue.h"
 #include "JsonUtils/JsonPointer.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -461,6 +464,30 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			{
 				TestEqual(TEXT("Jpeg slot remains JSON null"), static_cast<int32>(JpegSlot->Type), static_cast<int32>(EJson::Null));
 			}
+		});
+	});
+
+	Describe(TEXT("OnGatherInstructions"), [this]
+	{
+		It(TEXT("forwards the toolset registry instructions to the MCP module"), [this]
+		{
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			const IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
+			if (!TestNotNull(TEXT("Registry"), Registry) || !TestNotNull(TEXT("Module"), Module))
+			{
+				return;
+			}
+
+			const FDelegateHandle Handle = Registry->OnGatherInstructions().AddLambda([](TArray<FString>& OutInstructions)
+			{
+				OutInstructions.Add(TEXT("Registry instruction"));
+			});
+			ON_SCOPE_EXIT
+			{
+				Registry->OnGatherInstructions().Remove(Handle);
+			};
+
+			TestTrue(TEXT("MCP instructions contain the registry instruction"), Module->GatherInstructions().Contains(TEXT("Registry instruction")));
 		});
 	});
 }

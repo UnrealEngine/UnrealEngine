@@ -15,6 +15,7 @@
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonUtils/JsonPointer.h"
 #include "Misc/Guid.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/ValueOrError.h"
@@ -436,6 +437,8 @@ int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString&
 
 void FToolsetRegistryToolAdapterManager::Initialize()
 {
+	FModuleManager::Get().LoadModule(TEXT("ToolsetRegistry"));
+
 	//build bridge for any tools already in the toolset registry
 	RegisterTools();
 
@@ -445,6 +448,15 @@ void FToolsetRegistryToolAdapterManager::Initialize()
 		OnRefreshToolsHandle = Module->OnRefreshTools().AddLambda([this]()
 		{
 			RegisterTools();
+		});
+
+		//forward toolset registry instructions to mcp initialize
+		OnGatherInstructionsHandle = Module->OnGatherInstructions().AddLambda([](TArray<FString>& OutInstructions)
+		{
+			if (const UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry())
+			{
+				OutInstructions.Append(ToolsetRegistry->GatherInstructions());
+			}
 		});
 	}
 
@@ -474,8 +486,10 @@ void FToolsetRegistryToolAdapterManager::Shutdown()
 	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 	{
 		Module->OnRefreshTools().Remove(OnRefreshToolsHandle);
+		Module->OnGatherInstructions().Remove(OnGatherInstructionsHandle);
 	}
 	OnRefreshToolsHandle.Reset();
+	OnGatherInstructionsHandle.Reset();
 
 	if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
 	{
