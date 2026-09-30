@@ -27,7 +27,7 @@ struct FRelativeNodeEdgeSettingEntry
 	FName NodeB = NAME_None;
 
 	// Per-edge weight modifier
-	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
 	double Weight = 1.0;
 };
 
@@ -43,10 +43,10 @@ struct FRelativeNodeSettingEntry
 	FBoneReference SourceBone;
 
 	// Per-node weight modifier
-	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
 	double Weight = 1.0;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (TitleProperty=" > {NodeB}"))
 	TArray<FRelativeNodeEdgeSettingEntry> NodeEdges = {};
 };
 
