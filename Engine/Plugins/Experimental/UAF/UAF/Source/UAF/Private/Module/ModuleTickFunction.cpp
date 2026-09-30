@@ -7,6 +7,7 @@
 #include "RigVMRuntimeDataRegistry.h"
 #include "Algo/TopologicalSort.h"
 #include "CrashReporter/CrashReporterHandler.h"
+#include "Misc/ScopeExit.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
@@ -190,6 +191,13 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 {
 	SCOPED_NAMED_EVENT(UAF_Module_EventTick, FColor::Orange);
 	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), Run);
+
+	// Recorded for the duration of the event so anything it reaches can tell which phase it belongs to
+	ModuleInstance->ExecutingTickGroup = TickGroup;
+	ON_SCOPE_EXIT
+	{
+		ModuleInstance->ExecutingTickGroup.Reset();
+	};
 	
 	{
 		TUniqueFunction<void(const FModuleTaskContext&)> Function;
