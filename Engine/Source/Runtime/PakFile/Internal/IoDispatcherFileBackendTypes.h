@@ -43,8 +43,6 @@ struct FFileIoStoreContainerFilePartition
 	// must not outlive the borrowed reference.
 	TSharedPtr<IMappedFileHandle> BorrowMappedFileHandle();
 
-	void ResetMappedFileHandleFailure();
-
 	FString FilePath;
 	uint64 FileHandle = 0;
 	uint64 FileSize = 0;
@@ -54,7 +52,6 @@ struct FFileIoStoreContainerFilePartition
 private:
 	TSharedPtr<IMappedFileHandle> MappedFileHandle;
 	UE::FMutex MappedFileHandleMutex;
-	bool bMappedFileHandleFailed = false;
 };
 
 struct FFileIoStoreContainerFile

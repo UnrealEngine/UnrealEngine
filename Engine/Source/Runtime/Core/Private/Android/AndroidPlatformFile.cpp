@@ -1824,19 +1824,6 @@ public:
 		return MakeValue(new FAndroidMappedFileHandle(MoveTemp(Handle), MaximumSize, NormalizedFilename));
 	}
 
-	virtual bool SupportsMemoryMappedFile(const TCHAR* Filename) override
-	{
-		FString LocalPath;
-		FString AssetPath;
-		const bool bForceAllowLocal = false;
-		PathToAndroidPaths(LocalPath, AssetPath, Filename, bForceAllowLocal);
-
-		// Content served from the APK or an OBB sits at an arbitrary offset inside that archive, so it cannot
-		// honor the GetMemoryMappingAlignment() boundaries the cook aligned the data to. Only loose files
-		// deployed to the device can be mapped.
-		return IsLocal(LocalPath);
-	}
-
 	virtual int64 FileSize(const TCHAR* Filename) override
 	{
 		const bool bAllowAssets = false;
