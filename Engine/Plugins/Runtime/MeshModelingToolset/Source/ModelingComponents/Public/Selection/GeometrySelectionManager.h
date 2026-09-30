@@ -283,6 +283,26 @@ public:
 		FGeometrySelectionUpdateResult& ResultOut
 	);
 
+	/**
+	 * Use the given rectangle marquee to update the active element selection based on UpdateConfig.
+	 * @param ResultOut information on any element selection modifications is returned here
+	 */
+	UE_API virtual void UpdateSelectionViaRectangleMarquee(
+		const IGeometrySelector::FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
+
+	/**
+	 * Use the given poly lasso marquee to update the active element selection based on UpdateConfig.
+	 * @param ResultOut information on any element selection modifications is returned here
+	 */
+	UE_API virtual void UpdateSelectionViaPolyLassoMarquee(
+		const IGeometrySelector::FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
+
 
 
 	//

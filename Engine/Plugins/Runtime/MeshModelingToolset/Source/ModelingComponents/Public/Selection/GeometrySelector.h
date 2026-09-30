@@ -435,6 +435,48 @@ public:
 	) = 0;
 
 
+	struct FRectangleMarqueeQueryInfo
+	{
+		FInputDeviceRay StartDeviceRay;
+		FInputDeviceRay EndDeviceRay;
+		FViewCameraState CameraState;
+	};
+
+	/**
+	 * Update the active selection based on a screen-space rectangle spanned by the 2D positions of two input device rays.
+	 * Uses the provided SelectionEditor and UpdateConfig to do the update
+	 * Information about any changes actually made to the selection via the SelectionEditor are returned in ResultOut
+	 */
+	virtual void UpdateSelectionViaRectangleMarquee(
+		const FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	)
+	{
+	}
+
+	struct FPolyLassoMarqueeQueryInfo
+	{
+		TArray<FInputDeviceRay> DeviceRays;
+		FViewCameraState CameraState;
+	};
+
+	/**
+	 * Update the active selection based on a screen-space polygon traced by the 2D positions of the input device rays.
+	 * Uses the provided SelectionEditor and UpdateConfig to do the update
+	 * Information about any changes actually made to the selection via the SelectionEditor are returned in ResultOut
+	 */
+	virtual void UpdateSelectionViaPolyLassoMarquee(
+		const FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	)
+	{
+	}
+
+
 	enum class UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.") ESoftSelectionDistanceMode : uint8
 	{
 		Surface = 0,

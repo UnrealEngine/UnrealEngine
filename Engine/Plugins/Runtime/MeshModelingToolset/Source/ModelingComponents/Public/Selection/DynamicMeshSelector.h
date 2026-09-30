@@ -114,6 +114,18 @@ public:
 		FGeometrySelectionUpdateResult& ResultOut 
 	) override;
 
+	UE_API virtual void UpdateSelectionViaRectangleMarquee(
+		const FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+
+	UE_API virtual void UpdateSelectionViaPolyLassoMarquee(
+		const FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API virtual void UpdateSoftSelection(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig) override;

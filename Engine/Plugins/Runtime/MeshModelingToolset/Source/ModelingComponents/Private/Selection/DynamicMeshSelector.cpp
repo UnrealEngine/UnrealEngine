@@ -29,10 +29,44 @@ using namespace UE::Geometry;
 #define LOCTEXT_NAMESPACE "FBaseDynamicMeshSelector"
 
 
+namespace DynamicMeshSelectorLocals
+{
+
 static UDynamicMeshSelectionVisualizer* AsDynamicMeshSelectionVisualizer(IGeometrySelectionVisualizer* Visualizer)
 {
 	return Cast<UDynamicMeshSelectionVisualizer>(Visualizer);
 }
+
+[[nodiscard]] static TOptional<TArray<FVector2D>> GetViewportPositions(TConstArrayView<FInputDeviceRay> InDeviceRays)
+{
+	TArray<FVector2D> ViewportPositions;
+	ViewportPositions.Reserve(InDeviceRays.Num());
+	for (const FInputDeviceRay& DeviceRay : InDeviceRays)
+	{
+		if (DeviceRay.bHas2D == false)
+		{
+			return {};
+		}
+		ViewportPositions.Add(DeviceRay.ScreenPosition);
+	}
+	return ViewportPositions;
+}
+
+[[nodiscard]] static FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery MakeMarqueeQuery(
+	const FViewCameraState& InCameraState,
+	const FGeometrySelectionHitQueryConfig& InQueryConfig,
+	const TArray<FVector2D>& InViewportPositions)
+{
+	FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery MarqueeQuery;
+	MarqueeQuery.ViewKey = InCameraState.ViewKey.Get(0);
+	MarqueeQuery.ViewportBounds = FBox2D(InViewportPositions);
+	MarqueeQuery.bIncludeOccluded = !InQueryConfig.bOnlyVisible;
+	return MarqueeQuery;
+}
+
+} // namespace DynamicMeshSelectorLocals
+
+using namespace DynamicMeshSelectorLocals;
 
 
 FBaseDynamicMeshSelector::~FBaseDynamicMeshSelector()
@@ -617,6 +651,86 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 	}
 
 	if (InsideElements.Num() > 0 )
+	{
+		ResultOut.bSelectionModified = UpdateSelectionWithNewElements(&SelectionEditor, UpdateConfig.ChangeType, InsideElements, &ResultOut.SelectionDelta);
+		ResultOut.bSelectionMissed = false;
+	}
+}
+
+void FBaseDynamicMeshSelector::UpdateSelectionViaRectangleMarquee(
+	const FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+	FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut)
+{
+	ResultOut.bSelectionModified = false;
+	ResultOut.bSelectionMissed = false;
+
+	if (IsLockable() && IsLocked())
+	{
+		return;
+	}
+
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType());
+	if (FDynamicMeshSelectables::IsGPUSupported() == false || FDynamicMeshSelectables::IsModeSupported(SelectionMode) == false)
+	{
+		return;
+	}
+
+	const FInputDeviceRay CornerDeviceRays[] = { RectangleMarqueeInfo.StartDeviceRay, RectangleMarqueeInfo.EndDeviceRay };
+	const TOptional<TArray<FVector2D>> ViewportPositions = GetViewportPositions(CornerDeviceRays);
+	if (ViewportPositions.IsSet() == false)
+	{
+		return;
+	}
+
+	const FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery MarqueeQuery =
+		MakeMarqueeQuery(RectangleMarqueeInfo.CameraState, SelectionEditor.GetQueryConfig(), ViewportPositions.GetValue());
+
+	ResultOut.bSelectionMissed = true;
+	const TArray<uint64> InsideElements = GetVisibilityBufferCache()->QueryMarquee(
+		SelectionMode, GetSelectables().GetOrBuildModeData(SelectionMode), MarqueeQuery);
+	if (InsideElements.Num() > 0)
+	{
+		ResultOut.bSelectionModified = UpdateSelectionWithNewElements(&SelectionEditor, UpdateConfig.ChangeType, InsideElements, &ResultOut.SelectionDelta);
+		ResultOut.bSelectionMissed = false;
+	}
+}
+
+void FBaseDynamicMeshSelector::UpdateSelectionViaPolyLassoMarquee(
+	const FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+	FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut)
+{
+	ResultOut.bSelectionModified = false;
+	ResultOut.bSelectionMissed = false;
+
+	if (IsLockable() && IsLocked())
+	{
+		return;
+	}
+
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType());
+	if (FDynamicMeshSelectables::IsGPUSupported() == false || FDynamicMeshSelectables::IsModeSupported(SelectionMode) == false)
+	{
+		return;
+	}
+
+	TOptional<TArray<FVector2D>> ViewportPositions = GetViewportPositions(PolyLassoMarqueeInfo.DeviceRays);
+	if (ViewportPositions.IsSet() == false)
+	{
+		return;
+	}
+
+	FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery MarqueeQuery =
+		MakeMarqueeQuery(PolyLassoMarqueeInfo.CameraState, SelectionEditor.GetQueryConfig(), ViewportPositions.GetValue());
+	MarqueeQuery.ViewportPolygon = MoveTemp(ViewportPositions.GetValue());
+
+	ResultOut.bSelectionMissed = true;
+	const TArray<uint64> InsideElements = GetVisibilityBufferCache()->QueryMarquee(
+		SelectionMode, GetSelectables().GetOrBuildModeData(SelectionMode), MarqueeQuery);
+	if (InsideElements.Num() > 0)
 	{
 		ResultOut.bSelectionModified = UpdateSelectionWithNewElements(&SelectionEditor, UpdateConfig.ChangeType, InsideElements, &ResultOut.SelectionDelta);
 		ResultOut.bSelectionMissed = false;

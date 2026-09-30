@@ -969,6 +969,78 @@ void UGeometrySelectionManager::UpdateSelectionViaConvex(
 }
 
 
+void UGeometrySelectionManager::UpdateSelectionViaRectangleMarquee(
+	const IGeometrySelector::FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut )
+{
+	ResultOut.bSelectionModified = false;
+
+	if (ActiveTargetReferences.Num() == 0)
+	{
+		return;
+	}
+
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+	Target->Selector->UpdateSelectionViaRectangleMarquee(
+		RectangleMarqueeInfo, *Target->SelectionEditor, UpdateConfig, ResultOut );
+
+	if (ResultOut.bSelectionModified)
+	{
+		TUniquePtr<FGeometrySelectionDeltaChange> DeltaChange = MakeUnique<FGeometrySelectionDeltaChange>();
+		DeltaChange->Identifier = Target->TargetIdentifier;
+		DeltaChange->Delta = ResultOut.SelectionDelta;
+
+		GetTransactionsAPI()->BeginUndoTransaction(LOCTEXT("UpdateSelectionViaRectangleMarquee", "Change Selection"));
+		GetTransactionsAPI()->AppendChange(this, MoveTemp(DeltaChange), LOCTEXT("UpdateSelectionViaRectangleMarquee", "Change Selection"));
+		GetTransactionsAPI()->EndUndoTransaction();
+
+		OnSelectionModified.Broadcast();
+	}
+	else if (ResultOut.bSelectionMissed && UpdateConfig.ChangeType == EGeometrySelectionChangeType::Replace)
+	{
+		ClearSelection();
+	}
+}
+
+
+void UGeometrySelectionManager::UpdateSelectionViaPolyLassoMarquee(
+	const IGeometrySelector::FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut )
+{
+	ResultOut.bSelectionModified = false;
+
+	if (ActiveTargetReferences.Num() == 0)
+	{
+		return;
+	}
+
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+	Target->Selector->UpdateSelectionViaPolyLassoMarquee(
+		PolyLassoMarqueeInfo, *Target->SelectionEditor, UpdateConfig, ResultOut );
+
+	if (ResultOut.bSelectionModified)
+	{
+		TUniquePtr<FGeometrySelectionDeltaChange> DeltaChange = MakeUnique<FGeometrySelectionDeltaChange>();
+		DeltaChange->Identifier = Target->TargetIdentifier;
+		DeltaChange->Delta = ResultOut.SelectionDelta;
+
+		GetTransactionsAPI()->BeginUndoTransaction(LOCTEXT("UpdateSelectionViaPolyLassoMarquee", "Change Selection"));
+		GetTransactionsAPI()->AppendChange(this, MoveTemp(DeltaChange), LOCTEXT("UpdateSelectionViaPolyLassoMarquee", "Change Selection"));
+		GetTransactionsAPI()->EndUndoTransaction();
+
+		OnSelectionModified.Broadcast();
+	}
+	else if (ResultOut.bSelectionMissed && UpdateConfig.ChangeType == EGeometrySelectionChangeType::Replace)
+	{
+		ClearSelection();
+	}
+}
+
+
 
 bool UGeometrySelectionManager::CanBeginTrackedSelectionChange() const
 {
