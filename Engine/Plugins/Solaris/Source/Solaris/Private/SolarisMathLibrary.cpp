@@ -189,31 +189,6 @@ DEFINE_FUNCTION(USolarisMathLibrary_Int::execBitNot)
 	*(int64_t*)RESULT_PARAM = ~Value;
 }
 
-static bool VerseCheckedShiftLeft(int64_t Value, int64_t Count, int64_t* OutResult)
-{
-	if (Value == 0)
-	{
-		*OutResult = 0;
-		return true;
-	}
-	if (Count >= 64 || Value > (TNumericLimits<int64>::Max() >> Count) || Value < (TNumericLimits<int64>::Min() >> Count))
-	{
-		return false;
-	}
-	*OutResult = Value << Count;
-	return true;
-}
-
-DEFINE_FALLIBLE_BINARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, FInt64Property, Rhs >= 0, VerseCheckedShiftLeft, BitShiftLeft, "integer shift left overflow")
-
-DEFINE_FUNCTION(USolarisMathLibrary_Int::execBitShiftRight)
-{
-	PARAM_PASSED_BY_VAL_INITED(Value, FInt64Property, int64_t);
-	PARAM_PASSED_BY_VAL_INITED(Count, FInt64Property, int64_t);
-	P_FINISH;
-	*static_cast<TOptional<int64_t>*>(RESULT_PARAM) = Count >= 0 ? Value >> FMath::Min<int64_t>(Count, 63) : TOptional<int64_t>();
-}
-
 DEFINE_FUNCTION(USolarisMathLibrary_Int::execDivide)
 {
 	PARAM_PASSED_BY_VAL_INITED(Left, FInt64Property, int64);

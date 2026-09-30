@@ -35,8 +35,6 @@ public:
 	UFUNCTION(CustomThunk) static /*int64*/void BitOr(int64 LHS, int64 RHS);
 	UFUNCTION(CustomThunk) static /*int64*/void BitXor(int64 LHS, int64 RHS);
 	UFUNCTION(CustomThunk) static /*int64*/void BitNot(int64 Value);
-	UFUNCTION(CustomThunk) static /*TOptional<int64>*/void BitShiftLeft(int64 Value, int64 Count);  // Negative count fails; int64 overflow is a runtime error
-	UFUNCTION(CustomThunk) static /*TOptional<int64>*/void BitShiftRight(int64 Value, int64 Count); // Negative count fails
 	UFUNCTION(CustomThunk) static /*TOptional<FVerseRat>*/void Divide(int64 LHS, int64 RHS); // Integer divide by zero fails
 	UFUNCTION(CustomThunk) static /*int64*/void AddEquals(int64& LHS, int64 RHS);
 	UFUNCTION(CustomThunk) static /*int64*/void SubtractEquals(int64& LHS, int64 RHS);
@@ -51,8 +49,6 @@ public:
 	DECLARE_FUNCTION(execBitOr);
 	DECLARE_FUNCTION(execBitXor);
 	DECLARE_FUNCTION(execBitNot);
-	DECLARE_FUNCTION(execBitShiftLeft);
-	DECLARE_FUNCTION(execBitShiftRight);
 	DECLARE_FUNCTION(execDivide);
 	DECLARE_FUNCTION(execAddEquals);
 	DECLARE_FUNCTION(execSubtractEquals);

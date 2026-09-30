@@ -193,8 +193,6 @@ void CIntrinsicSymbols::Initialize(CSymbolTable& Symbols)
     _FuncNameBitOr = Symbols.AddChecked("BitOr");
     _FuncNameBitXor = Symbols.AddChecked("BitXor");
     _FuncNameBitNot = Symbols.AddChecked("BitNot");
-    _FuncNameBitShiftLeft = Symbols.AddChecked("BitShiftLeft");
-    _FuncNameBitShiftRight = Symbols.AddChecked("BitShiftRight");
     _FuncNameCeil = Symbols.AddChecked("Ceil");
     _FuncNameFloor = Symbols.AddChecked("Floor");
     _FuncNameWeakMap = Symbols.AddChecked("weak_map");
@@ -1421,18 +1419,12 @@ void CSemanticProgram::PopulateCoreAPI()
     _IntBitOr              = AddBinaryOp(_intType, _IntrinsicSymbols._FuncNameBitOr);
     _IntBitXor             = AddBinaryOp(_intType, _IntrinsicSymbols._FuncNameBitXor);
     _IntBitNot             = AddUnaryOp (_intType, _IntrinsicSymbols._FuncNameBitNot);
-    _IntBitShiftLeft       = AddBinaryOp(_intType, _IntrinsicSymbols._FuncNameBitShiftLeft, true);
-    _IntBitShiftRight      = AddBinaryOp(_intType, _IntrinsicSymbols._FuncNameBitShiftRight, true);
 
     constexpr uint64_t BitwiseAvailableVersion = 4200;
     AddAvailableAttribute(*this, _IntBitAnd, _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
     AddAvailableAttribute(*this, _IntBitOr,  _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
     AddAvailableAttribute(*this, _IntBitXor, _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
     AddAvailableAttribute(*this, _IntBitNot, _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
-
-    constexpr uint64_t BitShiftAvailableVersion = 4400;
-    AddAvailableAttribute(*this, _IntBitShiftLeft,  _IntrinsicSymbols._MinUploadedAtFNVersion, BitShiftAvailableVersion);
-    AddAvailableAttribute(*this, _IntBitShiftRight, _IntrinsicSymbols._MinUploadedAtFNVersion, BitShiftAvailableVersion);
 
     _IntGreaterOp          = AddBinaryOp(_intType, _IntrinsicSymbols._OpNameGreater, true);
     _IntGreaterEqualOp     = AddBinaryOp(_intType, _IntrinsicSymbols._OpNameGreaterEqual, true);

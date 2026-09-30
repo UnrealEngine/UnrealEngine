@@ -391,24 +391,6 @@ AUTORTFM_DISABLE static CCodeResult EmitBitNot(
 	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::BitNot, /*bCalleeYields*/ false);
 }
 
-AUTORTFM_DISABLE static CCodeResult EmitBitShiftLeft(
-	FOpEmitter& Emitter,
-	const FLocation& Location,
-	TArrayView<FValueOperand> Arguments,
-	const VIntrinsics& Intrinsics)
-{
-	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::BitShiftLeft, /*bCalleeYields*/ false);
-}
-
-AUTORTFM_DISABLE static CCodeResult EmitBitShiftRight(
-	FOpEmitter& Emitter,
-	const FLocation& Location,
-	TArrayView<FValueOperand> Arguments,
-	const VIntrinsics& Intrinsics)
-{
-	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::BitShiftRight, /*bCalleeYields*/ false);
-}
-
 AUTORTFM_DISABLE static CCodeResult EmitConcatenateMaps(
 	FOpEmitter& Emitter,
 	const FLocation& Location,
@@ -1925,8 +1907,6 @@ public:
 				{            Config.InProgram._IntBitOr,             &EmitBitOr},
 				{           Config.InProgram._IntBitXor,            &EmitBitXor},
 				{           Config.InProgram._IntBitNot,            &EmitBitNot},
-				{     Config.InProgram._IntBitShiftLeft,      &EmitBitShiftLeft},
-				{    Config.InProgram._IntBitShiftRight,     &EmitBitShiftRight},
 				{        Config.InProgram._RationalCeil,              &EmitCeil},
 				{       Config.InProgram._RationalFloor,             &EmitFloor},
 				{       Config.InProgram._FloatNegateOp,   &EmitUnaryOp<FOpNeg>},

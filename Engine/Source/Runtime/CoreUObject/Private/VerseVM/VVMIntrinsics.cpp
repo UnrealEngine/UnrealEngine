@@ -81,12 +81,6 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 	BitNot.Set(Context, MakeFunction(Context, 1, &BitNotImpl, "(/Verse.org/Verse:)BitNot"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)BitNot:)Native"), *BitNot);
 
-	BitShiftLeft.Set(Context, MakeFunction(Context, 2, &BitShiftLeftImpl, "(/Verse.org/Verse:)BitShiftLeft"));
-	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)BitShiftLeft:)Native"), *BitShiftLeft);
-
-	BitShiftRight.Set(Context, MakeFunction(Context, 2, &BitShiftRightImpl, "(/Verse.org/Verse:)BitShiftRight"));
-	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)BitShiftRight:)Native"), *BitShiftRight);
-
 	ConcatenateMaps.Set(Context, MakeFunction(Context, 2, &ConcatenateMapsImpl, "(/Verse.org/Verse:)ConcatenateMaps"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ConcatenateMaps:)Native"), *ConcatenateMaps);
 
@@ -171,39 +165,6 @@ FNativeCallResult VIntrinsics::BitNotImpl(FRunningContext Context, VValue Self, 
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
 	V_RETURN(VValue(VInt::BitNot(Context, VInt(Arguments[0]))));
-}
-
-FNativeCallResult VIntrinsics::BitShiftLeftImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
-{
-	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
-	V_REQUIRE_CONCRETE(Arguments[0]);
-	V_REQUIRE_CONCRETE(Arguments[1]);
-	const VInt Value(Arguments[0]);
-	const VInt Count(Arguments[1]);
-	if (Count.IsNegative())
-	{
-		return {FOpResult::Fail};
-	}
-	VInt Result(static_cast<int32>(0));
-	if (!VInt::BitShiftLeft(Context, Value, Count, Result))
-	{
-		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_MathIntrinsicCallFailure, FText::FromString(FString::Printf(TEXT("integer shift left result exceeds the maximum integer size of %u bits"), VHeapInt::MaxLengthBits)));
-		return {FOpResult::Error};
-	}
-	V_RETURN(VValue(Result));
-}
-
-FNativeCallResult VIntrinsics::BitShiftRightImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
-{
-	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
-	V_REQUIRE_CONCRETE(Arguments[0]);
-	V_REQUIRE_CONCRETE(Arguments[1]);
-	const VInt Count(Arguments[1]);
-	if (Count.IsNegative())
-	{
-		return {FOpResult::Fail};
-	}
-	V_RETURN(VValue(VInt::BitShiftRight(Context, VInt(Arguments[0]), Count)));
 }
 
 FNativeCallResult VIntrinsics::ConcatenateMapsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
@@ -308,8 +269,6 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(BitOr, TEXT("BitOr"));
 	Visitor.Visit(BitXor, TEXT("BitXor"));
 	Visitor.Visit(BitNot, TEXT("BitNot"));
-	Visitor.Visit(BitShiftLeft, TEXT("BitShiftLeft"));
-	Visitor.Visit(BitShiftRight, TEXT("BitShiftRight"));
 	Visitor.Visit(ConcatenateMaps, TEXT("ConcatenateMaps"));
 	Visitor.Visit(WeakMapType, TEXT("WeakMapType"));
 	Visitor.Visit(FitsInPlayerMap, TEXT("FitsInPlayerMap"));

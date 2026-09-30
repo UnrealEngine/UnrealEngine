@@ -40,8 +40,6 @@ SolarisIntrinsicMappings::FSemanticFunctionMap SolarisIntrinsicMappings::MakeSem
 		{ Program._IntBitOr             , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Int     , BitOr)          },
 		{ Program._IntBitXor            , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Int     , BitXor)         },
 		{ Program._IntBitNot            , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Int     , BitNot)         },
-		{ Program._IntBitShiftLeft      , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Int     , BitShiftLeft)   },
-		{ Program._IntBitShiftRight     , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Int     , BitShiftRight)  },
 		{ Program._MakeRationalFromInt  , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Rational, MakeRationalFromInt) },
 		{ Program._RationalCeil         , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Rational, Ceil)           },
 		{ Program._RationalFloor        , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Rational, Floor)          },
