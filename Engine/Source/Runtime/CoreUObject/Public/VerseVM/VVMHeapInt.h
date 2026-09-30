@@ -89,6 +89,8 @@ struct AUTORTFM_DISABLE VHeapInt final : VHeapValue
 	COREUOBJECT_API static VHeapInt* BitOr(FAllocationContext, VHeapInt& X, VHeapInt& Y);
 	COREUOBJECT_API static VHeapInt* BitXor(FAllocationContext, VHeapInt& X, VHeapInt& Y);
 	COREUOBJECT_API static VHeapInt* BitNot(FAllocationContext, VHeapInt& X);
+	COREUOBJECT_API static VHeapInt* BitShiftLeft(FAllocationContext, VHeapInt& X, uint32 Shift);
+	COREUOBJECT_API static VHeapInt* BitShiftRight(FAllocationContext, VHeapInt& X, uint32 Shift);
 
 	enum class ComparisonResult
 	{
@@ -110,6 +112,11 @@ struct AUTORTFM_DISABLE VHeapInt final : VHeapValue
 	AUTORTFM_ENABLE bool GetSign() const { return static_cast<bool>(Sign); }
 	AUTORTFM_ENABLE Digit GetDigit(const uint32 Index) const;
 	AUTORTFM_ENABLE unsigned int GetLength() const { return Length; }
+
+	uint64 GetMagnitudeBits() const
+	{
+		return IsZero() ? 0 : static_cast<uint64>(GetLength()) * DigitBits - FMath::CountLeadingZeros(GetDigit(GetLength() - 1));
+	}
 
 	COREUOBJECT_API void AppendDecimalToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context);
 	COREUOBJECT_API void AppendHexToString(FUtf8StringBuilderBase& Builder);

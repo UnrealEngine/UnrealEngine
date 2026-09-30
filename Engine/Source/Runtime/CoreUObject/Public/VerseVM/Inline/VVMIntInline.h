@@ -162,6 +162,28 @@ inline VInt VInt::BitNot(FAllocationContext Context, VInt N)
 	return VInt(*VHeapInt::BitNot(Context, NHeap));
 }
 
+inline bool VInt::BitShiftLeft(FAllocationContext Context, VInt Lhs, VInt Count, VInt& OutResult)
+{
+	checkSlow(!Count.IsNegative());
+	if (Lhs.IsInt32() && Count.IsInt32() && Count.AsInt32() < 32)
+	{
+		OutResult = VInt(Context, static_cast<int64>(Lhs.AsInt32()) << Count.AsInt32());
+		return true;
+	}
+	return VInt::BitShiftLeftSlowPath(Context, Lhs, Count, OutResult);
+}
+
+inline VInt VInt::BitShiftRight(FAllocationContext Context, VInt Lhs, VInt Count)
+{
+	checkSlow(!Count.IsNegative());
+	if (Lhs.IsInt32() && Count.IsInt32())
+	{
+		// Shifting an int32 by >= 32 is UB; any count >= 31 already yields the sign fill (0 or -1), so clamping is exact.
+		return VInt(static_cast<int32>(Lhs.AsInt32() >> FMath::Min(Count.AsInt32(), 31)));
+	}
+	return VInt::BitShiftRightSlowPath(Context, Lhs, Count);
+}
+
 inline bool VInt::Eq(FAllocationContext Context, VInt Lhs, VInt Rhs)
 {
 	if (Lhs.IsInt32() && Rhs.IsInt32())
@@ -364,6 +386,54 @@ inline VInt VInt::BitXorSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs)
 	VHeapInt& LhsHeap = VInt::AsHeapInt(Context, Lhs);
 	VHeapInt& RhsHeap = VInt::AsHeapInt(Context, Rhs);
 	return VInt(*VHeapInt::BitXor(Context, LhsHeap, RhsHeap));
+}
+
+inline bool VInt::BitShiftLeftSlowPath(FAllocationContext Context, VInt Lhs, VInt Count, VInt& OutResult)
+{
+	if (Lhs.IsZero())
+	{
+		OutResult = Lhs;
+		return true;
+	}
+	if (!Count.IsInt64())
+	{
+		return false;
+	}
+
+	const uint64 Shift = static_cast<uint64>(Count.AsInt64());
+	if (Lhs.IsInt64() && Shift < 64) // Medium path to handle  > int32 && < int64
+	{
+		const int64 Lhs64 = Lhs.AsInt64();
+		if (Lhs64 <= (TNumericLimits<int64>::Max() >> Shift) && Lhs64 >= -(TNumericLimits<int64>::Max() >> Shift) - 1)
+		{
+			OutResult = VInt(Context, Lhs64 << Shift);
+			return true;
+		}
+	}
+	VHeapInt& LhsHeap = VInt::AsHeapInt(Context, Lhs);
+	if (Shift > VHeapInt::MaxLengthBits - LhsHeap.GetMagnitudeBits())
+	{
+		return false;
+	}
+	OutResult = VInt(*VHeapInt::BitShiftLeft(Context, LhsHeap, static_cast<uint32>(Shift)));
+	return true;
+}
+
+inline VInt VInt::BitShiftRightSlowPath(FAllocationContext Context, VInt Lhs, VInt Count)
+{
+	// A count beyond int64 shifts out every bit.
+	const uint64 Shift = Count.IsInt64() ? static_cast<uint64>(Count.AsInt64()) : TNumericLimits<uint64>::Max();
+	if (Lhs.IsInt64()) // Medium path to handle  > int32 && < int64
+	{
+		// Same as the int32 fast path: a count >= 64 is UB, and 63 already yields the sign fill.
+		return VInt(Context, Lhs.AsInt64() >> FMath::Min<uint64>(Shift, 63));
+	}
+	VHeapInt& LhsHeap = Lhs.StaticCast<VHeapInt>();
+	if (Shift >= LhsHeap.GetMagnitudeBits())
+	{
+		return VInt(LhsHeap.GetSign() ? -1 : 0);
+	}
+	return VInt(*VHeapInt::BitShiftRight(Context, LhsHeap, static_cast<uint32>(Shift)));
 }
 
 inline bool VInt::LtSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs)

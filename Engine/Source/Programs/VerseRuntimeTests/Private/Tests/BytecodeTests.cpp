@@ -8842,5 +8842,146 @@ void FVerseVMBytecodeTestFixture::Define()
 			});
 		});
 	});
+
+	Describe("Invoking bit shift intrinsics", [this]() {
+		// Returns the shift's result, or 0.0 if the intrinsic failed.
+		const auto InvokeShift = [this](FRunningContext Context, TWriteBarrier<VFunction> VIntrinsics::*Member, int64 Value, int64 Count) -> FOpResult {
+			FEmptyLocationOpEmitter Emitter(Context, 1, 0);
+
+			const FRegisterIndex ValueRegister = Emitter.AllocateRegister();
+			const FRegisterIndex CountRegister = Emitter.AllocateRegister();
+			const FRegisterIndex ResultRegister = Emitter.AllocateRegister();
+
+			const FConstantIndex IntrinsicConstant = Emitter.AllocateConstant(*(GlobalProgram->GetIntrinsics().*Member).Get());
+			const FConstantIndex ValueConstant = Emitter.AllocateConstant(VInt(Context, Value));
+			const FConstantIndex CountConstant = Emitter.AllocateConstant(VInt(Context, Count));
+			const FConstantIndex FailedConstant = Emitter.AllocateConstant(VFloat(0.0));
+
+			const FOpEmitter::FLabel OnFailLabel = Emitter.AllocateLabel();
+			const FOpEmitter::FLabel DoneLabel = Emitter.AllocateLabel();
+
+			Emitter.Move(ValueRegister, ValueConstant);
+			Emitter.Move(CountRegister, CountConstant);
+			const FFailureContextId Id = Emitter.GetNextFailureContextId();
+			Emitter.BeginFailureContext(OnFailLabel, Id);
+			Emitter.Call(ResultRegister, IntrinsicConstant, TArray<FValueOperand>{ValueRegister, CountRegister}, TArray<TWriteBarrier<VUniqueString>>{}, TArray<FValueOperand>{}, /*bSuspends*/ false);
+			Emitter.EndFailureContext(DoneLabel, Id);
+			Emitter.Return(ResultRegister);
+			Emitter.BindLabel(OnFailLabel);
+			Emitter.Return(FailedConstant);
+			Emitter.BindLabel(DoneLabel);
+
+			VFunction& Function = MakeFunction(Context, Emitter);
+			return TransactThenInvoke(Context, Function, VInt(0));
+		};
+
+		const auto CheckShift = [this, InvokeShift](TWriteBarrier<VFunction> VIntrinsics::*Member, int64 Value, int64 Count, int64 Expected) {
+			WithRunningContextAndFrankenGC([this, InvokeShift, Member, Value, Count, Expected](FRunningContext Context) {
+				FOpResult Result = InvokeShift(Context, Member, Value, Count);
+				check(Result.IsReturn() && Result.Value.IsInt() && VInt::Eq(Context, Result.Value.AsInt(), VInt(Context, Expected)));
+			});
+		};
+
+		const auto CheckShiftFails = [this, InvokeShift](TWriteBarrier<VFunction> VIntrinsics::*Member, int64 Value, int64 Count) {
+			WithRunningContextAndFrankenGC([this, InvokeShift, Member, Value, Count](FRunningContext Context) {
+				FScopedRuntimeErrorRecorder Recorder{};
+
+				FOpResult Result = InvokeShift(Context, Member, Value, Count);
+				check(Result.IsReturn() && Result.Value.IsFloat());
+			});
+		};
+
+		const auto CheckShiftRaises = [this, InvokeShift](TWriteBarrier<VFunction> VIntrinsics::*Member, int64 Value, int64 Count) {
+			WithRunningContextAndFrankenGC([this, InvokeShift, Member, Value, Count](FRunningContext Context) {
+				FScopedRuntimeErrorRecorder Recorder{ERuntimeDiagnostic::ErrRuntime_MathIntrinsicCallFailure};
+
+				FOpResult Result = InvokeShift(Context, Member, Value, Count);
+				check(Result.Kind == FOpResult::Error);
+			});
+		};
+
+		It("BitShiftLeft should multiply its argument by a power of two", [this, CheckShift]() {
+			CheckShift(&VIntrinsics::BitShiftLeft, 3, 5, 3 * 32);
+		});
+
+		It("BitShiftLeft should widen past int32 onto the heap-int path", [this, CheckShift]() {
+			CheckShift(&VIntrinsics::BitShiftLeft, 1, 62, int64(1) << 62);
+		});
+
+		It("BitShiftRight should floor-divide its argument by a power of two", [this, CheckShift]() {
+			CheckShift(&VIntrinsics::BitShiftRight, 96, 5, 3);
+		});
+
+		It("BitShiftRight should floor a negative argument away from zero", [this, CheckShift]() {
+			CheckShift(&VIntrinsics::BitShiftRight, -97, 5, -4);
+			CheckShift(&VIntrinsics::BitShiftRight, INT64_MIN, 63, -1);
+		});
+
+		It("BitShiftRight past the width of its argument should yield the sign fill", [this, CheckShift]() {
+			CheckShift(&VIntrinsics::BitShiftRight, -1, 4096, -1);
+			CheckShift(&VIntrinsics::BitShiftRight, 5, 4096, 0);
+		});
+
+		It("Shifting zero by a large count should still be zero", [this, CheckShift]() {
+			CheckShift(&VIntrinsics::BitShiftLeft, 0, int64(1) << 40, 0);
+		});
+
+		It("BitShiftLeft of a negative value should multiply it by a power of two", [this, CheckShift]() {
+			CheckShift(&VIntrinsics::BitShiftLeft, -5, 2, -20);
+			CheckShift(&VIntrinsics::BitShiftLeft, -1, 0, -1);
+			CheckShift(&VIntrinsics::BitShiftLeft, -1, 63, INT64_MIN);
+			CheckShift(&VIntrinsics::BitShiftLeft, -(int64(1) << 62), 1, INT64_MIN);
+		});
+
+		It("BitShiftLeft with a negative count should fail", [this, CheckShiftFails]() {
+			CheckShiftFails(&VIntrinsics::BitShiftLeft, 5, -2);
+			CheckShiftFails(&VIntrinsics::BitShiftLeft, 0, -1);
+			CheckShiftFails(&VIntrinsics::BitShiftLeft, 5, INT64_MIN);
+		});
+
+		It("BitShiftRight with a negative count should fail", [this, CheckShiftFails]() {
+			CheckShiftFails(&VIntrinsics::BitShiftRight, 5, -2);
+			CheckShiftFails(&VIntrinsics::BitShiftRight, 2, -5);
+			CheckShiftFails(&VIntrinsics::BitShiftRight, 5, -1);
+			CheckShiftFails(&VIntrinsics::BitShiftRight, 0, -1);
+			CheckShiftFails(&VIntrinsics::BitShiftRight, -5, -2);
+			CheckShiftFails(&VIntrinsics::BitShiftRight, 5, INT32_MIN);
+			CheckShiftFails(&VIntrinsics::BitShiftRight, 5, int64(INT32_MIN) - 1);
+			CheckShiftFails(&VIntrinsics::BitShiftRight, 5, INT64_MIN);
+			CheckShiftFails(&VIntrinsics::BitShiftRight, int64(1) << 40, -2);
+			CheckShiftFails(&VIntrinsics::BitShiftRight, INT64_MIN, -2);
+			CheckShiftFails(&VIntrinsics::BitShiftRight, INT64_MAX, -1);
+		});
+
+		It("BitShiftLeft should raise a runtime error when the result exceeds MaxLengthBits", [this, CheckShiftRaises]() {
+			CheckShiftRaises(&VIntrinsics::BitShiftLeft, 1, VHeapInt::MaxLengthBits);
+			CheckShiftRaises(&VIntrinsics::BitShiftLeft, 1, INT64_MAX);
+		});
+
+		It("BitShiftLeft of a negative value should raise a runtime error when the result exceeds MaxLengthBits", [this, CheckShiftRaises]() {
+			CheckShiftRaises(&VIntrinsics::BitShiftLeft, -1, VHeapInt::MaxLengthBits);
+		});
+
+		It("BitShiftLeft up to exactly MaxLengthBits should succeed", [this, InvokeShift]() {
+			WithRunningContextAndFrankenGC([this, InvokeShift](FRunningContext Context) {
+				FOpResult Result = InvokeShift(Context, &VIntrinsics::BitShiftLeft, 1, VHeapInt::MaxLengthBits - 1);
+				check(Result.IsReturn() && Result.Value.IsInt());
+				check(Result.Value.StaticCast<VHeapInt>().GetMagnitudeBits() == VHeapInt::MaxLengthBits);
+			});
+		});
+
+		It("BitShiftLeft of a multi-digit heap int up to MaxLengthBits should not overflow its allocation", [this, InvokeShift]() {
+			WithRunningContextAndFrankenGC([this, InvokeShift](FRunningContext Context) {
+				FOpResult Result = InvokeShift(Context, &VIntrinsics::BitShiftLeft, int64(1) << 40, VHeapInt::MaxLengthBits - 64);
+				check(Result.IsReturn() && Result.Value.IsInt());
+				check(Result.Value.StaticCast<VHeapInt>().GetMagnitudeBits() == 41 + VHeapInt::MaxLengthBits - 64);
+			});
+		});
+
+		It("BitShiftLeft should handle the exact int64 boundaries", [this, CheckShift]() {
+			CheckShift(&VIntrinsics::BitShiftLeft, (int64(1) << 62) - 1, 1, INT64_MAX - 1);
+			CheckShift(&VIntrinsics::BitShiftLeft, int64(1) << 31, 31, int64(1) << 62);
+		});
+	});
 }
 #endif
