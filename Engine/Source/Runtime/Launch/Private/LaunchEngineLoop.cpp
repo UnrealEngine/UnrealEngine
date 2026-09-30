@@ -52,6 +52,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Stats/StatsSystem.h"
 #include "Stats/ThreadIdleStats.h"
+#include "Tasks/TaskTiming.h"
 #include "Trace/Trace.inl"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -4565,7 +4566,7 @@ int32 FEngineLoop::PreInit(const TCHAR* CmdLine)
 	FBootProfiling::InitCounters();
 
 #if UE_TASK_TIMING_ENABLE
-	UE::Tasks::Timing::SetFrameCounter(0);
+	UE::Tasks::Timing::DeclareThreadStage(UE::Tasks::Timing::EStageKind::CpuThread, TEXT("GameThread"));
 #endif
 
 	int32 Return = PreInitPreStartupScreen(CmdLine);

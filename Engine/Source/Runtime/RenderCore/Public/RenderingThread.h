@@ -268,10 +268,18 @@ namespace UE::RenderCommandPipe
 				, Function(MoveTemp(InFunction))
 			{
 				CaptureInheritedContext();
+
+			#if UE_TASK_TIMING_ENABLE
+				UE::Tasks::Timing::LaunchTask(TimingNode);
+			#endif
 			}
 
 			const FRenderCommandTag& Tag;
 			FRenderCommandFunctionVariant Function;
+
+		#if UE_TASK_TIMING_ENABLE
+			UE::Tasks::Timing::FNodeHandle TimingNode;
+		#endif
 		};
 
 		struct FExecuteCommandListCommand : public FCommand
@@ -343,10 +351,27 @@ namespace UE::RenderCommandPipe
 				if (Command->Type == ECommandType::ExecuteFunction)
 				{
 					FExecuteFunctionCommand* FunctionCommand = static_cast<FExecuteFunctionCommand*>(Command);
+
+				#if UE_TASK_TIMING_ENABLE
+					const bool bTimed = (bool)FunctionCommand->TimingNode;
+					if (bTimed)
+					{
+						UE::Tasks::Timing::StartTask(FunctionCommand->TimingNode);
+					}
+				#endif
+
 					{
 						UE::FInheritedContextScope InheritedContextScope = FunctionCommand->RestoreInheritedContext();
 						Lambda(MoveTemp(FunctionCommand->Function), FunctionCommand->Tag);
 					}
+
+				#if UE_TASK_TIMING_ENABLE
+					if (bTimed)
+					{
+						UE::Tasks::Timing::EndTask(FunctionCommand->TimingNode);
+					}
+				#endif
+
 					FunctionCommand->~FExecuteFunctionCommand();
 				}
 				else
@@ -415,6 +440,8 @@ public:
 protected:
 	void ResetContext()
 	{
+		check(Mutex.IsLocked());
+
 		// If the context's command list is not empty then a task must have been launched that will consume its contents.
 		// Replace the context with a new one and mark the old one for deletion. Any new commands issued into the new context
 		// will issue a new task scheduled after this command list executes.
@@ -562,6 +589,8 @@ public:
 			}
 		}
 	}
+
+	RENDERCORE_API static void ClosePipe();
 
 private:
 	static RENDERCORE_API FRenderThreadCommandPipe Instance;

@@ -119,9 +119,8 @@ namespace UE::Tasks
 	private:
 		friend class Private::FTaskBase;
 
-		// pushes given task into the pipe: adds the task as a subsequent to the last task if any and sets it as the new last task
-		// returns the accounted reference to the previous piped task if we managed to register the given task as its subsequent, otherwise nullptr.
-		// the reference must be released by the caller when not needed anymore
+		// sets the given task as the pipe's new last task and returns the accounted reference to the previous one, if any.
+		// the caller registers itself as its subsequent and must release the reference when not needed anymore
 		[[nodiscard]] Private::FTaskBase* PushIntoPipe(Private::FTaskBase& Task);
 
 		// pipe holds a "weak" reference to a task. the task must be cleared from the pipe when its execution finished before its completion, 
@@ -135,6 +134,12 @@ namespace UE::Tasks
 		// pipe builds a chain (a linked list) of tasks and so needs to store only the last one. the last task is null if the pipe is not blocked
 		std::atomic<Private::FTaskBase*> LastTask{ nullptr };
 		std::atomic<uint64> TaskCount { 0 };
+
+	#if UE_TASK_TIMING_ENABLE
+		// Node of a task that cleared before the pipe emptied; two overlapping Close tails may leave the earlier one here.
+		std::atomic<Timing::FNodeHandle> LastClearedHandle{};
+	#endif
+
 		TSharedRef<UE::FEventCount> EmptyEventRef;
 	public:
 		FORCENOINLINE const TCHAR* GetDebugName() const

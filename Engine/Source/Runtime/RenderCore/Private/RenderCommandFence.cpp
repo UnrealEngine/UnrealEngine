@@ -140,11 +140,6 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 	{
 		SCOPE_CYCLE_COUNTER(STAT_GameIdleTime);
 		{
-		#if UE_TASK_TIMING_ENABLE
-			// @todo task timing - fix the game thread wait below to handle task DAG build correctly
-			UE::Stats::FThreadIdleStats::FScopeIdle IdleScope;
-			Task.Wait();
-		#else
 			static int32 NumRecursiveCalls = 0;
 
 			// Check for recursion. It's not completely safe but because we pump messages while 
@@ -181,6 +176,10 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 			bool bRenderThreadEnsured = FDebug::IsEnsuring();
 
 			static bool bDisabled = FParse::Param(FCommandLine::Get(), TEXT("nothreadtimeout"));
+
+		#if UE_TASK_TIMING_ENABLE
+			const bool bWasInTask = UE::Tasks::Timing::WaitForTaskBegin();
+		#endif
 
 			// Creating the wait task manually is a workaround for the problem of FTast::Wait creating
 			// a separate wait task and event object on each call. It's a problem because we may call
@@ -233,8 +232,14 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 #endif
 			} while (!bDone);
 
-			NumRecursiveCalls--;
+		#if UE_TASK_TIMING_ENABLE
+			if (bWasInTask)
+			{
+				UE::Tasks::Timing::WaitForTaskEnd(Task.GetTimingHandle());
+			}
 		#endif
+
+			NumRecursiveCalls--;
 		}
 	}
 }

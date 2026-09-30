@@ -123,11 +123,6 @@ uint32 GRenderThreadIdle[ERenderThreadIdleTypes::Num] = { 0 };
 /** How many cycles the from sampling input to the frame being flipped. */
 std::atomic<uint64> GInputLatencyTime = 0;
 
-#if UE_TASK_TIMING_ENABLE
-uint64 GSlackTime = 0;
-RHI_API TSpscQueue<UE::Tasks::Timing::FNodeRef> GRHIFrameTimingQueue;
-#endif
-
 FRHICommandListExecutor GRHICommandList;
 
 static FCriticalSection GRHIThreadOnTasksCritical;
@@ -564,6 +559,11 @@ struct FRHICommandListExecutor::FTaskPipe::FTask final : public ITask
 
 	bool bExtended = false;
 
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::FNodeHandle TimingNode = nullptr;
+	bool bTimingStarted = false;
+#endif
+
 	FTask(ENamedThreads::Type NamedThread, FGraphEventArray&& Prereqs, FFunc&& Lambda)
 		: Lambda       (MoveTemp(Lambda))
 		, Prereqs      (MoveTemp(Prereqs))
@@ -648,6 +648,10 @@ void FRHICommandListExecutor::FTaskPipe::Enqueue(ENamedThreads::Type NamedThread
 	FTask* Existing = Current;
 	Current = new FTask(NamedThread, MoveTemp(Prereqs), MoveTemp(Lambda));
 
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::LaunchTask(Current->TimingNode);
+#endif
+
 	// Attempt to append the new task to an existing task.
 	if (Existing)
 	{
@@ -675,6 +679,25 @@ void FRHICommandListExecutor::FTaskPipe::Enqueue(ENamedThreads::Type NamedThread
 	// Failed to append, or no running task. Start a new one...
 	LastEvent = LaunchTask(Current);
 }
+
+#if UE_TASK_TIMING_ENABLE
+// RHI thread items are staged by LogicalThread, not the running thread: with r.RHIThread.Enable 2 they run on a high priority worker, which is deliberately not a stage.
+static UE::Tasks::Timing::FStageId StageForItem(ENamedThreads::Type LogicalThread, UE::Tasks::Timing::FStageId PipeStage)
+{
+	if (LogicalThread == ENamedThreads::RHIThread)
+	{
+		// Also registered by the dedicated RHI thread when there is one; RegisterStage de-duplicates by name, so both get the same id.
+		static const UE::Tasks::Timing::FStageId RHIThreadStage = UE::Tasks::Timing::RegisterStage(
+			UE::Tasks::Timing::EStageKind::CpuThread, TEXT("RHIThread"));
+
+		return RHIThreadStage;
+	}
+
+	// Not for items on the render thread, which is where dispatch goes when parallel execution is off:
+	// a stage of their own would move the render thread stage's endpoints inwards and shorten it.
+	return LogicalThread != ENamedThreads::GetRenderThread_Local() ? PipeStage : UE::Tasks::Timing::NoStage;
+}
+#endif
 
 FGraphEventRef FRHICommandListExecutor::FTaskPipe::Close()
 {
@@ -741,6 +764,15 @@ Restart:
 		{
 			if (Event && !Event->IsComplete())
 			{
+			#if UE_TASK_TIMING_ENABLE
+				// Only an extended task reaches here having already run; the resumed run starts the continuation Pause leaves behind.
+				if (Task->bTimingStarted)
+				{
+					UE::Tasks::Timing::PauseTask(Task->TimingNode);
+					Task->bTimingStarted = false;
+				}
+			#endif
+
 				// There is at least one unresolved prerequisite.
 				// Break from the loop and add a new task to continue once the prereqs are resolved.
 				FGraphEventRef NewEvent = LaunchTask(Task);
@@ -752,14 +784,45 @@ Restart:
 		}
 	}
 
+#if UE_TASK_TIMING_ENABLE
+	// Skipped for an extended task whose new prereqs were already met: nothing waited on them, so nothing depended on them.
+	if (!Task->bTimingStarted)
+	{
+		// On the append path these prereqs never reach the TaskGraph, so the edges exist nowhere else.
+		// All are complete by now, so their handles are safe to read.
+		for (FGraphEventRef& Event : Task->Prereqs)
+		{
+			if (Event)
+			{
+				UE::Tasks::Timing::AddPrerequisite(Task->TimingNode, Event->GetTimingHandle());
+			}
+		}
+
+		// Stamped by the executing thread, not the enqueueing one: only a stamp already in this stream is visible to the continuations this item mints.
+		const UE::Tasks::Timing::FStageId ItemStage = StageForItem(Task->LogicalThread, Stage);
+		if (ItemStage != UE::Tasks::Timing::NoStage)
+		{
+			UE::Tasks::Timing::SetNodeStage(Task->TimingNode, ItemStage);
+		}
+
+		UE::Tasks::Timing::StartTask(Task->TimingNode);
+		Task->bTimingStarted = true;
+	}
+#endif
+
 	// All prereqs are resolved (if any). Run the task.
 	Task->bExtended = false;
 	Task->Lambda(*Task);
 
 	if (Task->bExtended)
 	{
+		// Same item with new work, so its node stays open across the restart.
 		goto Restart;
 	}
+
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::EndTask(Task->TimingNode);
+#endif
 
 	// Attempt to close the command chain.
 	FTask* Expected = nullptr;
@@ -1462,6 +1525,15 @@ void FRHICommandListExecutor::FSubmitState::Submit_Close(const FCloseArgs& Args)
 
 		GDynamicRHI->RHIEndFrame(EndFrameArgs);
 	}
+
+#if UE_TASK_TIMING_ENABLE
+	// After the submit above, so the token is ordered behind this frame's work rather than beside it.
+	if (GDynamicRHI && EnumHasAnyFlags(SubmitFlags, ERHISubmitFlags::CloseTimingFrame))
+	{
+		SCOPED_NAMED_EVENT(CloseTimingFrame_RHIT, FColor::Red);
+		GDynamicRHI->RHICloseTimingFrame();
+	}
+#endif
 
 	CompletionEvent->DispatchSubsequents();
 	delete this;

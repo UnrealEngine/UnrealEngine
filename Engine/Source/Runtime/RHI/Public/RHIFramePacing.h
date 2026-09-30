@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "HAL/Event.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/Optional.h"
+#include "Tasks/TaskTiming.h"
+
+// Frame pacing diagnostics (Insights bookmarks, per-stage logs)
+#define UE_FRAME_PACING_EXTRA_LOGS (UE_TASK_TIMING_ENABLE && !UE_BUILD_SHIPPING)
+
+#if UE_TASK_TIMING_ENABLE
+
+namespace UE::FramePacing
+{
+	struct FPacingTarget
+	{
+		// When the frame should start, in FPlatformTime::Cycles64() cycles.
+		int64 TargetStart = 0;
+
+	#if UE_FRAME_PACING_EXTRA_LOGS
+		// Forecast time the frame should be ready for display, in FPlatformTime::Cycles64() cycles.
+		int64 Deadline = 0;
+
+		uint64 FrameCounter = 0;
+
+		// The counter of the previous frame used as the pacing anchor.
+		uint64 AnchorFrame = 0;
+
+		// The achievable frame period, in cycles.
+		uint64 Period = 0;
+
+		RHI_API void EmitPacingBookmarks() const;
+	#endif
+	};
+	
+	// Given the current frame number and time (FPlatformTime::Seconds()), computes the optimal time to start the frame.
+	extern RHI_API TOptional<FPacingTarget> GetPacingTarget(uint64 FrameCounter);
+
+	// Blocks the calling thread until the timeout expires, or a new pacing anchor is published.
+	extern RHI_API void Wait(const FTimespan& Timeout);
+
+	// Called by platform RHIs to report that the UE::Tasks::Timing frame FrameSerial is complete.
+	extern RHI_API void CloseFrame(uint64 FrameSerial);
+
+	// Slack of the most recently processed frame; written by the pacer, read by stat unit.
+	extern RHI_API uint64 GSlackTime;
+}
+
+#endif // UE_TASK_TIMING_ENABLE

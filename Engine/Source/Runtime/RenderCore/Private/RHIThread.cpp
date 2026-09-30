@@ -8,6 +8,7 @@
 #include "HAL/RunnableThread.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderingThread.h"
+#include "Tasks/TaskTiming.h"
 
 TOptional<ERHIThreadMode> GPendingRHIThreadMode;
 
@@ -87,6 +88,10 @@ public:
 #endif
 		{
 			FTaskTagScope Scope(ETaskTag::ERhiThread);
+
+		#if UE_TASK_TIMING_ENABLE
+			UE::Tasks::Timing::DeclareThreadStage(UE::Tasks::Timing::EStageKind::CpuThread, TEXT("RHIThread"));
+		#endif
 
 			FMemory::SetupTLSCachesOnCurrentThread();
 			{

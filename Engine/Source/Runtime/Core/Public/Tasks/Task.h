@@ -168,6 +168,14 @@ namespace UE::Tasks
 				return Pimpl->GetExtendedPriority();
 			}
 
+		#if UE_TASK_TIMING_ENABLE
+			// The node this task is recorded as; final once IsCompleted().
+			Timing::FNodeHandle GetTimingHandle() const
+			{
+				return IsValid() ? Pimpl->GetTimingHandle() : Timing::FNodeHandle();
+			}
+		#endif
+
 			bool operator==(const FTaskHandle& Other) const
 			{
 				return Pimpl == Other.Pimpl;
@@ -496,12 +504,34 @@ namespace UE::Tasks
 			);
 		}
 
-		if (SharedData->Event.WaitFor(UE::FMonotonicTimeSpan::FromMilliseconds(Timeout.GetTotalMilliseconds())))
-		{
-			return SharedData->CompletedTaskIndex.load(std::memory_order_relaxed);
-		}
+	#if UE_TASK_TIMING_ENABLE
+		const bool bWasInTask = Timing::WaitForTaskBegin();
+	#endif
 
-		return INDEX_NONE;
+		const int32 Winner = SharedData->Event.WaitFor(UE::FMonotonicTimeSpan::FromMilliseconds(Timeout.GetTotalMilliseconds()))
+			? SharedData->CompletedTaskIndex.load(std::memory_order_relaxed)
+			: INDEX_NONE;
+
+	#if UE_TASK_TIMING_ENABLE
+		if (bWasInTask)
+		{
+			Timing::FNodeHandle Awaited;
+			if (Winner != INDEX_NONE)
+			{
+				if constexpr (std::is_same_v<std::decay_t<decltype(Tasks[Winner])>, FGraphEventRef>)
+				{
+					Awaited = Tasks[Winner]->GetTimingHandle();
+				}
+				else
+				{
+					Awaited = AsGraphEvent(Tasks[Winner])->GetTimingHandle();
+				}
+			}
+			Timing::WaitForTaskEnd(Awaited);
+		}
+	#endif
+
+		return Winner;
 	}
 
 	/** Returns a task that gets completed as soon as any of the given tasks gets completed */

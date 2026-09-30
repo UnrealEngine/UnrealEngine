@@ -229,6 +229,12 @@ public:
 	RHI_API virtual void RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList);
 	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) = 0;
 
+#if UE_TASK_TIMING_ENABLE
+	// Called by the RHI thread when the current timing frame should be closed.
+	// Platform RHIs must insert timing nodes for the swapchain stages, then publish the completed frame's FrameSerial to the frame pacer.
+	virtual void RHICloseTimingFrame() {}
+#endif
+
 	// FlushType: Thread safe
 	virtual FSamplerStateRHIRef RHICreateSamplerState(const FSamplerStateInitializerRHI& Initializer) = 0;
 

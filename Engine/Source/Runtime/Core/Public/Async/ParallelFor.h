@@ -208,7 +208,7 @@ namespace ParallelForImpl
 			LowLevelTasks::FTask Task;
 			std::atomic<TaskTrace::FId> TraceId = TaskTrace::InvalidId;
 		#if UE_TASK_TIMING_ENABLE
-			UE::Tasks::Timing::FNodeRef TimingNode;
+			UE::Tasks::Timing::FNodeHandle TimingHandle = nullptr;
 		#endif
 		};
 
@@ -234,7 +234,7 @@ namespace ParallelForImpl
 
 			#if UE_TASK_TIMING_ENABLE
 				// Sized for the common case of one node per worker.
-				EndedTimingNodes.Reserve(InNumWorkers);
+				EndedTiming.Reserve(InNumWorkers);
 			#endif
 
 				CaptureInheritedContext();
@@ -273,7 +273,7 @@ namespace ParallelForImpl
 
 		#if UE_TASK_TIMING_ENABLE
 			UE::FMutex TimingNodesMutex;
-			TArray<UE::Tasks::Timing::FNodeRef> EndedTimingNodes;
+			TArray<UE::Tasks::Timing::FNodeHandle> EndedTiming;
 			bool bTimingNodesSealed = false;
 		#endif
 
@@ -307,16 +307,16 @@ namespace ParallelForImpl
 				OutstandingWork.fetch_add(1, std::memory_order_relaxed);
 			}
 
-			void WorkerEnded(UE::Tasks::Timing::FNodeRef&& TimingNode)
+			void WorkerEnded(UE::Tasks::Timing::FNodeHandle Handle)
 			{
-				if (TimingNode)
+				if (Handle)
 				{
 					// Publish the final timing node for this worker back to the parent.
 					// If the array is already sealed, this worker did not contribute to the ParallelFor, so the node can be discarded.
 					UE::TUniqueLock Lock(TimingNodesMutex);
 					if (!bTimingNodesSealed)
 					{
-						EndedTimingNodes.Add(MoveTemp(TimingNode));
+						EndedTiming.Add(Handle);
 					}
 				}
 
@@ -352,14 +352,14 @@ namespace ParallelForImpl
 				if (bWasInTask)
 				{
 					// Seal the timing node array and gather the resulting nodes.
-					TArray<UE::Tasks::Timing::FNodeRef> EndedNodes;
+					TArray<UE::Tasks::Timing::FNodeHandle> Ended;
 					{
 						UE::TUniqueLock Lock(TimingNodesMutex);
 						bTimingNodesSealed = true;
-						EndedNodes = MoveTemp(EndedTimingNodes);
+						Ended = MoveTemp(EndedTiming);
 					}
 
-					UE::Tasks::Timing::WaitForTaskEnd(EndedNodes);
+					UE::Tasks::Timing::WaitForTaskEnd(Ended);
 				}
 			#endif
 			}
@@ -403,20 +403,20 @@ namespace ParallelForImpl
 			void operator()() const noexcept
 			{
 			#if UE_TASK_TIMING_ENABLE
-				UE::Tasks::Timing::FNodeRef LocalTimingNode;
+				UE::Tasks::Timing::FNodeHandle LocalHandle = nullptr;
 
 				if (!bParentThread)
 				{
-					LocalTimingNode = MoveTemp(Data->Tasks[WorkerIndex].TimingNode);
+					LocalHandle = Data->Tasks[WorkerIndex].TimingHandle;
 					Data->WorkerStarted();
-					UE::Tasks::Timing::StartTask(LocalTimingNode);
+					UE::Tasks::Timing::StartTask(LocalHandle);
 				}
 				ON_SCOPE_EXIT
 				{
 					if (!bParentThread)
 					{
-						UE::Tasks::Timing::EndTask(LocalTimingNode);
-						Data->WorkerEnded(MoveTemp(LocalTimingNode));
+						UE::Tasks::Timing::EndTask(LocalHandle);
+						Data->WorkerEnded(LocalHandle);
 					}
 				};
 			#endif
@@ -503,7 +503,8 @@ namespace ParallelForImpl
 					#if UE_TASK_TIMING_ENABLE
 						// Create the successor node while this worker's node is still on the TaskStack,
 						// so the reschedule is a proper continuation in the DAG.
-						UE::Tasks::Timing::LaunchTask(Data->Tasks[WorkerIndex].TimingNode);
+						Data->Tasks[WorkerIndex].TimingHandle = {};
+						UE::Tasks::Timing::LaunchTask(Data->Tasks[WorkerIndex].TimingHandle);
 					#endif
 						return;
 					}
@@ -526,9 +527,9 @@ namespace ParallelForImpl
 				TaskTrace::Launched(TracedTask.TraceId, DebugName, false, ENamedThreads::AnyThread, 0);
 
 			#if UE_TASK_TIMING_ENABLE
-				if (!TracedTask.TimingNode)
+				if (!TracedTask.TimingHandle)
 				{
-					UE::Tasks::Timing::LaunchTask(TracedTask.TimingNode);
+					UE::Tasks::Timing::LaunchTask(TracedTask.TimingHandle);
 				}
 			#endif
 

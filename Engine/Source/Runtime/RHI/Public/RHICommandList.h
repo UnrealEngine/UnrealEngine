@@ -35,6 +35,7 @@
 #include "RHITextureReference.h"
 #include "RHIResourceReplace.h"
 #include "Stats/ThreadIdleStats.h"
+#include "Tasks/TaskTiming.h"
 #include "Trace/Trace.h"
 
 #include "DynamicRHI.h"
@@ -136,16 +137,6 @@ struct FRenderThreadIdleScope
 
 /** How many cycles the from sampling input to the frame being flipped. */
 extern RHI_API std::atomic<uint64> GInputLatencyTime;
-
-#if UE_TASK_TIMING_ENABLE
-extern RHI_API TSpscQueue<UE::Tasks::Timing::FNodeRef> GRHIFrameTimingQueue;
-extern RHI_API uint64 GSlackTime;
-#endif
-
-/*UE::Trace::FChannel& FORCEINLINE GetRHICommandsChannel() 
-{
-
-}*/
 
 /**
 * Whether the RHI commands are being run in a thread other than the render thread
@@ -4398,7 +4389,12 @@ enum class ERHISubmitFlags
 
 #if WITH_RHI_BREADCRUMBS
 	EnableDrawEvents  = 1 << 8,
-	DisableDrawEvents = 1 << 9
+	DisableDrawEvents = 1 << 9,
+#endif
+
+#if UE_TASK_TIMING_ENABLE
+	// Calls FDynamicRHI::RHICloseTimingFrame, which declares the task timing frame complete.
+	CloseTimingFrame = 1 << 10,
 #endif
 };
 
@@ -5100,12 +5096,24 @@ private:
 		FGraphEventRef LastEvent = nullptr;
 		TOptional<ENamedThreads::Type> LastThread {};
 
+	#if UE_TASK_TIMING_ENABLE
+		const UE::Tasks::Timing::FStageId Stage = UE::Tasks::Timing::NoStage;
+	#endif
+
 		FGraphEventRef LaunchTask(FTask* Task) const;
 		void Execute(FTask* Task, FGraphEventRef const& CurrentEvent) const;
 
 	public:
 		struct ITask;
 		using FFunc = TFunction<void(ITask&)>;
+
+		FTaskPipe() = default;
+
+	#if UE_TASK_TIMING_ENABLE
+		FTaskPipe(UE::Tasks::Timing::EStageKind Kind, const TCHAR* Name)
+			: Stage(UE::Tasks::Timing::RegisterStage(Kind, Name))
+		{}
+	#endif
 
 		struct ITask
 		{
@@ -5220,7 +5228,15 @@ private:
 		void Submit_Close(const FCloseArgs& Args);
 	} *SubmitState = nullptr;
 
-	FTaskPipe DispatchPipe;
+	FTaskPipe DispatchPipe
+	{
+#if UE_TASK_TIMING_ENABLE
+		// A stage despite having no thread: every render thread command list passes through this pipe in order, so frame N+1's first dispatch waits on frame N's last.
+		UE::Tasks::Timing::EStageKind::CpuThread,
+		TEXT("RHIDispatch")
+#endif
+	};
+
 	FTaskPipe SingleTranslatePipe;
 	FTaskPipe SubmitPipe;
 

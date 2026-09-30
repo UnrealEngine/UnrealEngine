@@ -227,6 +227,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #endif
 
 #include "GeneralProjectSettings.h"
+#include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -261,6 +262,8 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 // MMV support in FakeStereoRenderingDevice
 #include "StereoRenderTargetManager.h"
 #include "ScreenRendering.h"
+
+#include "RHIFramePacing.h"
 
 #if WITH_DUMPGPU
 #include "RenderGraphBuilder.h"
@@ -3081,108 +3084,37 @@ void UEngine::SetFlashIndicatorLatencyMarker(uint64 FrameNumber)
 	}
 }
 
-#if UE_TASK_TIMING_ENABLE
-TAutoConsoleVariable<bool>  CVarFramePacingEnable(
-	TEXT("r.FramePacing.Enabled"),
-	false,
-	TEXT("Enables the game-thread frame pacing throttle that drives measured pipeline slack toward 'r.FramePacing.TargetSlack'.")
-);
-
-TAutoConsoleVariable<float> CVarFramePacingTargetSlack(
-	TEXT("r.FramePacing.TargetSlack"),
-	10.0f,
-	TEXT("Desired pipeline slack in milliseconds. The top-of-pipe game thread throttle is adjusted such that work completes ")
-	TEXT("just-in-time for the next vblank deadline, minus this amount of 'slack' time. Larger slack values increase input latency ")
-	TEXT("but allows for better hitch absorption.")
-);
-
-TAutoConsoleVariable<float> CVarFramePacingWorkForecastSmoothing(
-	TEXT("r.FramePacing.WorkForecastSmoothing"),
-	0.1f,
-	TEXT("Percentage of the previous work forecast to retain for the next frame. 0 disables smoothing.")
-);
-#endif
 
 void UEngine::UpdateTimeAndHandleMaxTickRate()
 {
 #if UE_TASK_TIMING_ENABLE
-	ON_SCOPE_EXIT
+	static bool bFirst = true;
+	if (!bFirst)
 	{
 		ENQUEUE_RENDER_COMMAND(CloseRHIPipes)([](FRHICommandListImmediate& RHICmdList)
 		{
+			SCOPED_NAMED_EVENT(CloseTimingFrame_RT, FColor::Red);
+
 			// Ensure RHI task pipes are closed so that they get the new timing context we set below.
-			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::SubmitToGPU | ERHISubmitFlags::ClosePipes);
+			// CloseTimingFrame rides the same flush: this is the game thread's last command for the frame, so the token lands behind all of its work.
+			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread,
+				ERHISubmitFlags::SubmitToGPU | ERHISubmitFlags::ClosePipes | ERHISubmitFlags::CloseTimingFrame);
 		});
-		
-		// Commit the new frame counter to the task timing system.
-		UE::Tasks::Timing::SetFrameCounter(GFrameCounter);
-	};
 
-	// The wall-clock time we should begin the next frame.
-	// (Default is the current time so that we begin immediately).
-	uint64 TargetStartTime = FPlatformTime::Cycles64();
+		FRenderThreadCommandPipe::ClosePipe();
 
-	bool bFramePacingActive = false;
-
-	{
-		const bool   bEnabled              = CVarFramePacingEnable.GetValueOnGameThread() && FApp::CanEverRender();
-		const double WorkForecastSmoothing = CVarFramePacingWorkForecastSmoothing.GetValueOnGameThread();
-		const int64  TargetSlack           = int64((CVarFramePacingTargetSlack.GetValueOnGameThread() / 1000.0) / FPlatformTime::GetSecondsPerCycle64());
-
-		static TOptional<uint64> WorkForecast;
-		static TOptional<UE::Tasks::Timing::FNodeRef> LastTiming;
-
-		// Drain the RHI frame data queue, even when frame pacing is disabled, to avoid leaks.
-		UE::Tasks::Timing::FNodeRef Timing;
-		extern RHI_API TSpscQueue<UE::Tasks::Timing::FNodeRef> GRHIFrameTimingQueue;
-		while (GRHIFrameTimingQueue.Dequeue(Timing))
-		{
-			LastTiming = Timing;
-
-			if (bEnabled)
-			{
-				UE::Tasks::Timing::FNode::FResult Result = Timing->ComputeSlackAndWorkCycles();
-
-				// Don't count the duration of the swapchain node as "work" time, since this is simply the time the completed image remains on screen for.
-				Result.Work -= Timing->GetDuration();
-
-				// Update our work forecast for the next frame based on the
-				// reported critical path work time from the previous frame.
-				if (WorkForecast.IsSet())
-				{
-					WorkForecast = (*WorkForecast) * WorkForecastSmoothing + Result.Work * (1.0 - WorkForecastSmoothing);
-				}
-				else
-				{
-					WorkForecast = Result.Work;
-				}
-
-				// Keep the latest reported slack in a global to report it via stat unit
-				GSlackTime = Result.Slack;
-			}
-			else
-			{
-				GSlackTime = 0;
-			}
-		}
-
-		if (bEnabled && LastTiming.IsSet() && WorkForecast.IsSet())
-		{
-			// The duration of the swapchain node represents the minimum time the image will be on-screen,
-			// i.e. the refresh rate the engine should be targeting.
-			const double FrameCycles = (*LastTiming)->GetDuration();
-
-			// Use the latest timing data and our work forecast to compute when we should start the next frame,
-			// such that all work for the frame is completed before the vblank deadline, with "target slack" milliseconds of spare time.
-			int64 FrameDelta = GFrameCounter - (*LastTiming)->GetFrameNumber();
-			int64 NextFlipTime = FrameDelta * FrameCycles + (*LastTiming)->GetStartTime();
-
-			TargetStartTime = NextFlipTime - *WorkForecast - TargetSlack;
-
-			bFramePacingActive = true;
-		}
+		UE::Tasks::Timing::EndFrame();
 	}
-#endif
+	bFirst = false;
+
+	ON_SCOPE_EXIT
+	{
+		// Seal any batch launched while no frame was open, so the new frame's first command starts a tracked one.
+		FRenderThreadCommandPipe::ClosePipe();
+
+		UE::Tasks::Timing::StartFrame(GFrameCounter);
+	};
+#endif // UE_TASK_TIMING_ENABLE
 
 	PumpABTest();
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -3202,10 +3134,8 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 
 	// This is always in realtime and is not adjusted by fixed framerate. Start slightly below current real time
 	static double LastRealTime = FPlatformTime::Seconds() - 0.0001;
-	static bool bTimeWasManipulated = false;
-	bool bTimeWasManipulatedDebug = bTimeWasManipulated;	//Just used for logging of previous frame
 
-															// Figure out whether we want to use real or fixed time step.
+	// Figure out whether we want to use real or fixed time step.
 #if WITH_FIXED_TIME_STEP_SUPPORT
 	const bool bUseFixedTimeStep = FApp::IsBenchmarking() || FApp::UseFixedTimeStep();
 #else
@@ -3217,10 +3147,9 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 	FApp::UpdateLastTime();
 
 	// Calculate delta time and update time.
-	if( bUseFixedTimeStep )
+	if (bUseFixedTimeStep)
 	{
 		// In fixed time step we set the real times to the logical time, this causes it to lie about how fast it is going
-		bTimeWasManipulated = true;
 		const double FixedDeltaTime = FApp::GetFixedDeltaTime();
 		FApp::SetDeltaTime(FixedDeltaTime);
 		LastRealTime = FApp::GetCurrentTime();
@@ -3244,14 +3173,13 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 			{
 				LastRealTime = CurrentRealTime - FApp::GetDeltaTime();
 			}
-			bTimeWasManipulated = false;
 		}
 
 		// Calculate delta time, this is in real time seconds
 		float DeltaRealTime = CurrentRealTime - LastRealTime;
 
 		// Negative delta time means something is wrong with the system. Error out so user can address issue.
-		if(DeltaRealTime < 0 )
+		if (DeltaRealTime < 0)
 		{
 			DeltaRealTime = CorrectNegativeTimeDelta(DeltaRealTime);
 		}
@@ -3262,11 +3190,11 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		// Get max tick rate based on network settings and current delta time.
 		const float GivenMaxTickRate = GetMaxTickRate(DeltaRealTime);
 		const float MaxTickRate = FABTest::StaticIsActive() ? 0.0f : (bUseFixedFrameRate ? FixedFrameRate : GivenMaxTickRate);
-		float WaitTime		= 0;
+		float WantedWaitTime = 0;
 		// Convert from max FPS to wait time.
-		if( MaxTickRate > 0 )
+		if (MaxTickRate > 0)
 		{
-			WaitTime = FMath::Max( 1.f / MaxTickRate - DeltaRealTime, 0.f );
+			WantedWaitTime = FMath::Max( 1.f / MaxTickRate - DeltaRealTime, 0.f );
 		}
 
 		bool bMaxTickRateHandled = false;
@@ -3282,22 +3210,28 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		}
 
 	#if UE_TASK_TIMING_ENABLE
-		if (!bMaxTickRateHandled && bFramePacingActive)
+		TOptional<UE::FramePacing::FPacingTarget> PacingTarget;
+
+		bool bUseFramePacer =
+			   !bMaxTickRateHandled
+			&& !bUseFixedFrameRate
+			&& FApp::CanEverRender()
+			&& (PacingTarget = UE::FramePacing::GetPacingTarget(GFrameCounter)).IsSet();
+
+		if (bUseFramePacer)
 		{
-			uint64 Cycles = FMath::Max(0ll, int64(TargetStartTime - FPlatformTime::Cycles64()));
-			WaitTime = Cycles * FPlatformTime::GetSecondsPerCycle64();
+			WantedWaitTime = FMath::Max(PacingTarget->TargetStart - int64(FPlatformTime::Cycles64()), 0) * FPlatformTime::GetSecondsPerCycle64();
 		}
 	#endif
 
 		// Enforce maximum framerate and smooth framerate by waiting.
 		double ActualWaitTime = 0.f;
-		if( WaitTime > 0 )
+		if (WantedWaitTime > 0)
 		{
 			// track all this waiting so that Game Thread is correct
 			UE::Stats::FThreadIdleStats::FScopeIdle Scope;
 
 			FSimpleScopeSecondsCounter ActualWaitTimeCounter(ActualWaitTime);
-			double WaitEndTime = CurrentRealTime + WaitTime;
 
 			SCOPE_CYCLE_COUNTER(STAT_GameTickWaitTime);
 			SCOPE_CYCLE_COUNTER(STAT_GameIdleTime);
@@ -3306,37 +3240,78 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 			{
 				if (IsRunningDedicatedServer()) // We aren't so concerned about wall time with a server, lots of CPU is wasted spinning. I suspect there is more to do with sleeping and time on dedicated servers.
 				{
-					FPlatformProcess::SleepNoStats(WaitTime);
+					FPlatformProcess::SleepNoStats(WantedWaitTime);
 				}
 				else
 				{
-					// Sleep if we're waiting more than 5 ms. We set the scheduler granularity to 1 ms
-					// at startup on PC. We reserve 2 ms of slack time which we will wait for by giving
-					// up our timeslice.
-					if (WaitTime > 5 / 1000.f)
+					const uint64 WantedWaitCycles = FMath::Max(WantedWaitTime / FPlatformTime::GetSecondsPerCycle64(), 0);
+					const uint64 StartCycles = FPlatformTime::Cycles64();
+
+					// Moved if newer frame pacer results arrive during the sleep.
+					uint64 WaitEndCycles = StartCycles + WantedWaitCycles;
+
+					while (true)
 					{
-						// For improved handling of drag and drop, continue to pump messages while throttled down
-						if (GIsEditor && ShouldThrottleCPUUsage())
+					#if UE_TASK_TIMING_ENABLE
+						if (bUseFramePacer)
 						{
-							do
+							// A new pacing anchor may have woken us, and may move the target earlier or later.
+							if ((PacingTarget = UE::FramePacing::GetPacingTarget(GFrameCounter)).IsSet())
 							{
-								FPlatformProcess::SleepNoStats(0.005f);
+								WaitEndCycles = PacingTarget->TargetStart;
+							}
+							else
+							{
+								// If the pacer doesn't return a result, it has stopped controlling the frame.
+								// Fall back to the original wait time
+								WaitEndCycles = StartCycles + WantedWaitCycles;
+								break;
+							}
+						}
+					#endif
+
+						int64 RemainingWaitCycles = WaitEndCycles - FPlatformTime::Cycles64();
+						if (RemainingWaitCycles <= 0)
+						{
+							break;
+						}
+
+						const double RemainingWaitTime = double(RemainingWaitCycles) * FPlatformTime::GetSecondsPerCycle64();
+
+						// Sleep for waits over 5 ms, stopping 2 ms short so the rest is spun and the frame starts on time.
+						const double CoarseWait = 5 / 1000.0;
+						const double Reserve = 2 / 1000.0;
+
+						if (RemainingWaitTime > CoarseWait)
+						{
+							if (GIsEditor && ShouldThrottleCPUUsage())
+							{
+								FPlatformProcess::SleepNoStats(float(CoarseWait));
+
+								// For improved handling of drag and drop, continue to pump messages while throttled down
 								FPlatformApplicationMisc::PumpMessages(true);
-							} while (ShouldThrottleCPUUsage() && FPlatformTime::Seconds() < (WaitEndTime - 0.005f));
+							}
+						#if UE_TASK_TIMING_ENABLE
+							else if (bUseFramePacer)
+							{
+								// Wakes early if new pacing data arrives, so the target can be recomputed.
+								UE::FramePacing::Wait(FTimespan::FromSeconds(RemainingWaitTime - Reserve));
+							}
+						#endif
+							else
+							{
+								FPlatformProcess::SleepNoStats(float(RemainingWaitTime - Reserve));
+							}
 						}
 						else
 						{
-							FPlatformProcess::SleepNoStats(WaitTime - 0.002f);
+							// Give up timeslice for remainder of wait time.
+							FPlatformProcess::SleepNoStats(0);
 						}
-					}
-
-					// Give up timeslice for remainder of wait time.
-					while (FPlatformTime::Seconds() < WaitEndTime)
-					{
-						FPlatformProcess::SleepNoStats(0);
 					}
 				}
 			}
+
 			CurrentRealTime = FPlatformTime::Seconds();
 
 			if(bUseFixedFrameRate)
@@ -3344,7 +3319,6 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 				// We are on fixed framerate but had to delay, we set the current time with a fixed time step, which will set Delta below
 				const double FrameTime = 1.0 / FixedFrameRate;
 				FApp::SetCurrentTime(LastRealTime + FrameTime);
-				bTimeWasManipulated = true;
 			}
 			else
 			{
@@ -3356,11 +3330,17 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 			// We are doing fixed framerate and the real delta time is bigger than our desired delta time. In this case we start falling behind real time (and that's ok)
 			const double FrameTime = 1.0 / FixedFrameRate;
 			FApp::SetCurrentTime(LastRealTime + FrameTime);
-			bTimeWasManipulated = true;
 		}
 
-		SET_FLOAT_STAT(STAT_GameTickWantedWaitTime,WaitTime * 1000.f);
-		double AdditionalWaitTime = ActualWaitTime - static_cast<double>(WaitTime);
+	#if UE_FRAME_PACING_EXTRA_LOGS
+		if (PacingTarget.IsSet())
+		{
+			PacingTarget->EmitPacingBookmarks();
+		}
+	#endif
+
+		SET_FLOAT_STAT(STAT_GameTickWantedWaitTime, WantedWaitTime * 1000.f);
+		double AdditionalWaitTime = ActualWaitTime - static_cast<double>(WantedWaitTime);
 		double AdditionalWaitTimeInMs = AdditionalWaitTime * 1000.0;
 		SET_FLOAT_STAT(STAT_GameTickAdditionalWaitTime,FMath::Max<float>(static_cast<float>(AdditionalWaitTimeInMs),0.f));
 
@@ -3369,7 +3349,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		FApp::SetIdleTime(ActualWaitTime);
 		FApp::SetIdleTimeOvershoot(FMath::Max(0.0, AdditionalWaitTime)); // don't report a negative value.
 
-																		 // Negative delta time means something is wrong with the system. Error out so user can address issue.
+		// Negative delta time means something is wrong with the system. Error out so user can address issue.
 		if( FApp::GetDeltaTime() < 0 )
 		{
 			UE_LOGF(LogEngine, Warning, "Detected negative delta time - ignoring");
@@ -3420,7 +3400,6 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 			FApp::SetDeltaTime(1.0f / OverrideFPS);
 			LastRealTime = FApp::GetCurrentTime();
 			FApp::SetCurrentTime(FApp::GetCurrentTime() + FApp::GetDeltaTime());
-			bTimeWasManipulated = true;
 		}
 	}
 #endif // !UE_BUILD_SHIPPING

@@ -30,6 +30,7 @@
 #include "RHIUtilities.h"
 #include "Stats/StatsData.h"
 #include "Stats/StatsSystem.h"
+#include "Tasks/TaskTiming.h"
 #include "TickableObjectRenderThread.h"
 
 //
@@ -311,6 +312,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual uint32 Run() final
 	{
+	#if UE_TASK_TIMING_ENABLE
+		UE::Tasks::Timing::DeclareThreadStage(UE::Tasks::Timing::EStageKind::CpuThread, TEXT("RenderThread"));
+	#endif
+
 		FMemory::SetupTLSCachesOnCurrentThread();
 		SetupRenderThread();
 

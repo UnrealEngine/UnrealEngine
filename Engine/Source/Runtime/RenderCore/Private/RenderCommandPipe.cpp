@@ -102,6 +102,12 @@ static void ExecuteCommand(FRHICommandList* RHICmdList, const FRenderCommandFunc
 
 FRenderThreadCommandPipe FRenderThreadCommandPipe::Instance;
 
+void FRenderThreadCommandPipe::ClosePipe()
+{
+	UE::TScopeLock Lock(Instance.Mutex);
+	Instance.ResetContext();
+}
+
 void FRenderThreadCommandPipe::EnqueueAndLaunch(FRenderCommandList* CommandList)
 {
 	EnqueueAndLaunch([this, CommandList](FRHICommandListImmediate&)
@@ -118,9 +124,8 @@ void FRenderThreadCommandPipe::EnqueueAndLaunch(TUniqueFunction<void(FRHICommand
 		return;
 #endif
 
-	Mutex.Lock();
+	UE::TScopeLock Lock(Mutex);
 	const bool bWasEmpty = Context->CommandList.Enqueue(FRenderCommandFunctionVariant(TInPlaceType<TUniqueFunction<void(FRHICommandListImmediate&)>>(), MoveTemp(Function)), Tag);
-	Mutex.Unlock();
 
 	if (bWasEmpty)
 	{

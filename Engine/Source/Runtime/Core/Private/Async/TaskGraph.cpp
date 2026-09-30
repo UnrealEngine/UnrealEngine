@@ -1519,12 +1519,43 @@ private:
 		WaitOnNamedThreadForTasks(Tasks, CurrentThreadIfKnown, NamedThreadWithFlags);
 	}
 
+#if UE_TASK_TIMING_ENABLE
+	static void GatherTimingHandles(const FGraphEventArray& Tasks, TArray<UE::Tasks::Timing::FNodeHandle, TInlineAllocator<8>>& Out)
+	{
+		Out.Reset();
+		for (const FGraphEventRef& Task : Tasks)
+		{
+			if (Task.IsValid())
+			{
+				if (UE::Tasks::Timing::FNodeHandle Handle = Task->GetTimingHandle())
+				{
+					Out.Add(Handle);
+				}
+			}
+		}
+	}
+#endif
+
 	void WaitOnNamedThreadForTasks(const FGraphEventArray& Tasks, ENamedThreads::Type BaseNamedThread, ENamedThreads::Type NamedThreadWithFlags)
 	{
 		if (BaseNamedThread != ENamedThreads::AnyThread && BaseNamedThread < NumNamedThreads && !IsThreadProcessingTasks(NamedThreadWithFlags))
 		{
+		#if UE_TASK_TIMING_ENABLE
+			const bool bWasInTask = UE::Tasks::Timing::WaitForTaskBegin();
+		#endif
+
 			TGraphTask<FReturnGraphTask>::CreateTask(&Tasks, NamedThreadWithFlags).ConstructAndDispatchWhenReady(NamedThreadWithFlags);
 			ProcessThreadUntilRequestReturn(NamedThreadWithFlags);
+
+		#if UE_TASK_TIMING_ENABLE
+			if (bWasInTask)
+			{
+				// Gather the handles *after* the wait, since they are mutated as the tasks we're waiting on run.
+				TArray<UE::Tasks::Timing::FNodeHandle, TInlineAllocator<8>> Awaited;
+				GatherTimingHandles(Tasks, Awaited);
+				UE::Tasks::Timing::WaitForTaskEnd(Awaited);
+			}
+		#endif
 			return;
 		}
 
@@ -1547,9 +1578,25 @@ private:
 			UE_LOGF(LogTaskGraph, Fatal, "Recursive waits are not allowed in single threaded mode.");
 		}
 
-		// We will just stall this thread on an event while we wait
-		FScopedEvent Event;
-		TriggerEventWhenTasksComplete(Event.Get(), Tasks, BaseNamedThread);
+	#if UE_TASK_TIMING_ENABLE
+		const bool bWasInTask = UE::Tasks::Timing::WaitForTaskBegin();
+	#endif
+
+		{
+			// We will just stall this thread on an event while we wait
+		    FScopedEvent Event;
+		    TriggerEventWhenTasksComplete(Event.Get(), Tasks, BaseNamedThread);
+		}
+
+	#if UE_TASK_TIMING_ENABLE
+		if (bWasInTask)
+		{
+			// Gather the handles *after* the wait, since they are mutated as the tasks we're waiting on run.
+			TArray<UE::Tasks::Timing::FNodeHandle, TInlineAllocator<8>> Awaited;
+			GatherTimingHandles(Tasks, Awaited);
+			UE::Tasks::Timing::WaitForTaskEnd(Awaited);
+		}
+	#endif
 	}
 
 	bool ProcessUntilTasksComplete(const FGraphEventArray& Tasks, ENamedThreads::Type CurrentThreadIfKnown, const FProcessTasksUpdateCallback& IdleWorkUpdate) final override

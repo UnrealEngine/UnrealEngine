@@ -28,6 +28,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/Timeout.h"
 #include "Misc/Timespan.h"
+#include "Tasks/TaskTiming.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Templates/EnableIf.h"
 #include "Templates/Invoke.h"
@@ -115,341 +116,6 @@ namespace UE::Tasks
 		FGraphEventRef AsGraphEvent(const FTaskHandle& Task);
 	}
 
-// @todo task timing - experimental system to build a directed acyclic graph of tasks for each frame
-// This will be used to drive frame pacing on the game thread. Currently disabled by default.
-#define UE_TASK_TIMING_ENABLE 0
-
-// Additional debugging options for use while we build the task DAG / frame pacing systems.
-#define UE_TASK_TIMING_DEBUG 0
-
-#if UE_TASK_TIMING_ENABLE
-	namespace Timing
-	{
-		class FTaskHandle;
-		class FFrameResult;
-
-		namespace Private
-		{
-			class FNodeAllocator;
-			struct FTLSState;
-			struct FNodeBlock;
-		}
-
-		class FNode;
-		class FNodeRef;
-
-		enum class EPrereqFlags
-		{
-			None = 0,
-			Continuation = 1 << 0,
-		};
-
-		class FNode
-		{
-		public:
-			// Lower bits to reserve in FNode pointers for additional fields
-			static constexpr uint32 NumPackedBits = 1;
-
-		private:
-			friend Private::FNodeAllocator;
-			friend Private::FTLSState;
-			friend FFrameResult;
-			friend FNodeRef;
-
-			class FPrerequisiteLink
-			{
-			private:
-				uintptr_t Node = 0;
-				FPrerequisiteLink* Next = nullptr;
-
-			public:
-				FPrerequisiteLink(FNode* Node, FPrerequisiteLink* Next, EPrereqFlags Flags)
-					: Node(reinterpret_cast<uintptr_t>(Node) | (EnumHasAnyFlags(Flags, EPrereqFlags::Continuation) ? 1 : 0))
-					, Next(Next)
-				{}
-
-				FNode* GetNode() const
-				{
-					return reinterpret_cast<FNode*>(Node & (~(1ull)));
-				}
-
-				FPrerequisiteLink* GetNext() const
-				{
-					return Next;
-				}
-
-				// Returns true if this prerequisite link is the continuation of a previous task on the same thread.
-				bool IsContinuation() const
-				{
-					return !!(Node & 1);
-				}
-			};
-
-			struct FPrerequisite
-			{
-				FNode const* Node;
-				bool bContinuation;
-			};
-
-			Private::FNodeAllocator* const Allocator;
-			FPrerequisiteLink* PrereqHead = nullptr;
-
-		#if UE_TASK_TIMING_DEBUG
-			TArray<FNode*> SkippedPrerequisites;
-			uint64 const ID;
-
-			std::atomic<uint64> StartCycles = 0;
-			std::atomic<uint64> EndCycles = 0;
-
-			bool bStarted = false;
-			bool bEnded = false;
-
-			void** ConstructBacktrace[64]{};
-			void** StartBacktrace[64]{};
-			void** EndBacktrace[64]{};
-		#else
-			uint64 StartCycles = 0;
-			uint64 EndCycles = 0;
-		#endif
-		
-			CORE_API FNode(Private::FNodeAllocator* Allocator);
-
-		public:
-			CORE_API void AddPrerequisite(FNode* Node, EPrereqFlags Flags);
-
-			CORE_API void SetStartTime(uint64 Cycles);
-			CORE_API void SetEndTime  (uint64 Cycles);
-
-			uint64 GetStartTime() const
-			{
-			#if UE_TASK_TIMING_DEBUG
-				check(bStarted);
-			#endif
-				return StartCycles;
-			}
-
-			uint64 GetEndTime() const
-			{
-			#if UE_TASK_TIMING_DEBUG
-				check(bEnded);
-			#endif
-				return EndCycles;
-			}
-			
-			uint64 GetDuration() const
-			{
-			#if UE_TASK_TIMING_DEBUG
-				check(bStarted);
-				check(bEnded);
-			#endif
-				return EndCycles - StartCycles;
-			}
-
-			inline uint64 GetFrameNumber() const;
-			inline FNode* CreateNode() const;
-
-			auto EnumeratePrerequisites() const
-			{
-				struct FIterator
-				{
-					FPrerequisiteLink* First;
-					auto begin() const
-					{
-						struct FInstance
-						{
-							FPrerequisiteLink* Current;
-
-							FPrerequisite operator* () const
-							{
-								return
-								{
-									.Node = Current->GetNode(),
-									.bContinuation = Current->IsContinuation()
-								};
-							}
-
-							FInstance& operator++()
-							{
-								Current = Current->GetNext();
-								return *this;
-							}
-
-							bool operator != (std::nullptr_t)
-							{
-								return Current != nullptr;
-							}
-						};
-
-						return FInstance
-						{
-							.Current = First
-						};
-					}
-
-					std::nullptr_t end() const
-					{
-						return nullptr;
-					}
-				};
-
-				return FIterator
-				{
-					.First = PrereqHead
-				};
-			}
-
-			struct FResult
-			{
-				uint64 Work = 0;
-				uint64 Slack = 0;
-			};
-
-			inline FResult ComputeSlackAndWorkCycles() const;
-
-		private:
-			static CORE_API FResult ComputeSlackAndWorkCycles(FNode const* RootNode, FNode const* SinkNode);
-		};
-
-		static_assert(alignof(FNode) >= (1 << FNode::NumPackedBits), "FNode alignment must be large enough to allow packing of additional fields in the lower pointer bits.");
-
-		class FNodeRef
-		{
-		private:
-			FNode* Node = nullptr;
-			TRefCountPtr<Private::FNodeAllocator> AllocatorRef;
-
-		public:
-			FNodeRef() = default;
-			FNodeRef(const FNodeRef&) = default;
-
-			FNodeRef(FNode* Node)
-				: Node(Node)
-			{
-				if (Node)
-				{
-					AllocatorRef = Node->Allocator;
-				}
-			}
-
-			FNodeRef(FNodeRef&& Other)
-				: Node(Other.Node)
-				, AllocatorRef(MoveTemp(Other.AllocatorRef))
-			{
-				Other.Node = nullptr;
-			}
-
-			FNodeRef& operator = (FNode* NewNode)
-			{
-				Node = NewNode;
-				AllocatorRef = NewNode ? NewNode->Allocator : nullptr;
-				return *this;
-			}
-
-			FNodeRef& operator = (const FNodeRef&) = default;
-			FNodeRef& operator = (FNodeRef&& RHS)
-			{
-				Node = RHS.Node;
-				RHS.Node = nullptr;
-
-				AllocatorRef = MoveTemp(RHS.AllocatorRef);
-				return *this;
-			}
-
-			bool operator == (FNode* RHS) const { return Node == RHS; }
-			bool operator != (FNode* RHS) const { return Node != RHS; }
-
-			bool operator == (FNodeRef const& RHS) const { return Node == RHS.Node; }
-			bool operator != (FNodeRef const& RHS) const { return Node != RHS.Node; }
-
-			operator FNode* () const { return Node; }
-			operator bool() const { return !!Node; }
-
-			FNode* operator -> () const { return Node; }
-			FNode* Get() const { return Node; }
-		};
-
-		namespace Private
-		{
-			class FNodeAllocator : public FRefCountedObject
-			{
-				friend Private::FTLSState;
-				friend FNodeRef;
-
-			#if UE_TASK_TIMING_DEBUG
-				FCriticalSection AllNodesCS;
-				TArray<FNode*> AllNodes;
-			#endif
-
-				FNode* RootNode = nullptr;
-				uint64 const FrameNumber;
-				uint64 const Serial; // unique, monotonic; used as the per-thread bump-cursor key
-
-				// Linked list of blocks owned by this allocator.
-				// Blocks are CAS - pushed concurrently while the allocator is live, and walked
-				// once (single-threaded) on destruction to return them to the global pool.
-				std::atomic<FNodeBlock*> BlockListHead{ nullptr };
-
-				struct FTLSData;
-				FCriticalSection TLSMapCS;
-				TMap<uint64, TUniquePtr<FTLSData>> TLSMap;
-
-			public:
-				CORE_API FNodeAllocator(uint64 FrameNumber);
-				CORE_API ~FNodeAllocator();
-
-				uint64 GetFrameNumber() const
-				{
-					return FrameNumber;
-				}
-
-				uint64 GetSerial() const
-				{
-					return Serial;
-				}
-
-				FNode* GetRootNode() const
-				{
-					return RootNode;
-				}
-
-				CORE_API FNode* CreateNode();
-
-				CORE_API FNodeBlock* AllocateBlock();
-
-				FTLSData& GetTLSDataForThread(uint64 ThreadID);
-			};
-		}
-
-		inline uint64 FNode::GetFrameNumber() const
-		{
-			return Allocator->GetFrameNumber();
-		}
-
-		inline FNode* FNode::CreateNode() const
-		{
-			return Allocator->CreateNode();
-		}
-
-		inline FNode::FResult FNode::ComputeSlackAndWorkCycles() const
-		{
-			return ComputeSlackAndWorkCycles(Allocator->GetRootNode(), this);
-		}
-
-		CORE_API void SetFrameCounter(uint64 FrameCounter);
-		CORE_API TOptional<uint64> GetFrameCounter();
-
-		CORE_API void LaunchTask(FNodeRef& TaskNode);
-		CORE_API void StartTask (FNodeRef& TaskNode);
-		CORE_API void PauseTask (FNodeRef& TaskNode);
-		CORE_API void SplitTask (FNodeRef& TaskNode);
-		CORE_API void EndTask   (FNodeRef& TaskNode);
-
-		CORE_API bool WaitForTaskBegin();
-		CORE_API void WaitForTaskEnd(FNodeRef const& TaskToWaitFor);
-		CORE_API void WaitForTaskEnd(TConstArrayView<FNodeRef> TasksToWaitFor);
-	}
-#endif
-
 	/** Namespace for internals of task system, do not use these from general engine code */
 	namespace Private
 	{
@@ -474,23 +140,6 @@ namespace UE::Tasks
 		class FTaskBase : private UE::FInheritedContextBase
 		{
 			UE_NONCOPYABLE(FTaskBase);
-
-		#if UE_TASK_TIMING_DEBUG
-		public:
-			std::atomic<bool> bSeenStart { false };
-			std::atomic<bool> bSeenEnd { false };
-
-			struct FBacktrace
-			{
-				void* Trace[64] {};
-
-				FBacktrace()
-				{
-					FPlatformStackWalk::CaptureStackBackTrace((uint64*)Trace, 64);
-				}
-			} ConstructBacktrace;
-		private:
-		#endif
 
 			// FManualPipe drives task execution from a consumer-side pump (PumpUntilIdle / Pump)
 			// and needs access to protected execution primitives (TryExecuteTask) without going
@@ -611,13 +260,7 @@ namespace UE::Tasks
 				checkf(PrevNumLocks + 1 < ExecutionFlag, TEXT("Max number of task prerequisites reached: %d"), ExecutionFlag);
 
 			#if UE_TASK_TIMING_ENABLE
-				//
-				// Always keep the prerequisite when the task timing system is enabled.
-				// 
-				// Task timing nodes are not final until a given task has finished executing. Even if we failed the call to AddSubsequent
-				// below (meaning the prerequisite is already complete), we haven't yet launched this task, so this->TimingNode is null,
-				// and there is nothing to add this prerequisite to.
-				//
+				// Kept even when AddSubsequent fails: TimingHandle is still null here, so the timing edge is only added in ReleasePrerequisites.
 				Prerequisite.AddRef(); // keep it alive until this task's execution
 				Prerequisites.Push(&Prerequisite); // release memory order
 			#endif
@@ -714,13 +357,7 @@ protected:
 						++NumCompletedPrerequisites;
 					}
 
-					//
-					// Always keep the prerequisite when the task timing system is enabled.
-					// 
-					// Task timing nodes are not final until a given task has finished executing. Even if we failed the call to AddSubsequent
-					// below (meaning the prerequisite is already complete), we haven't yet launched this task, so this->TimingNode is null,
-					// and there is nothing to add this prerequisite to.
-					//
+					// Kept even when AddSubsequent fails: TimingHandle is still null here, so the timing edge is only added in ReleasePrerequisites.
 					Prerequisite->AddRef(); // keep it alive until this task's execution
 					if (bLockPrerequisite)
 					{
@@ -833,9 +470,15 @@ public:
 			#endif
 
 			#if UE_TASK_TIMING_ENABLE
-				if (!TimingNode && (ExtendedPriority != EExtendedTaskPriority::Inline && ExtendedPriority != EExtendedTaskPriority::TaskEvent))
+				if (!TimingHandle && ExtendedPriority != EExtendedTaskPriority::Inline)
 				{
-					Timing::LaunchTask(TimingNode);
+					// A task event holding only its launch lock closes in TryUnlock below, on this thread, before this call returns.
+					// Its fused completion mints the node in one record; a Launch here would add only a continuation spanning the call.
+					const bool bClosesHere = ExtendedPriority == EExtendedTaskPriority::TaskEvent && Pipe == nullptr && NumLocks.load(std::memory_order_relaxed) == NumInitialLocks;
+					if (!bClosesHere)
+					{
+						Timing::LaunchTask(TimingHandle);
+					}
 				}
 			#endif
 
@@ -855,6 +498,11 @@ public:
 			// executed and has no other pending dependencies, but can be in the process of completion (concurrently). The caller still needs 
 			// to wait for completion explicitly.
 			CORE_API bool TryRetractAndExecute(FTimeout Timeout, uint32 RecursionDepth = 0);
+
+		#if UE_TASK_TIMING_ENABLE
+			// For wait sites that must name the task they block on.
+			Timing::FNodeHandle GetTimingHandle() const { return TimingHandle; }
+		#endif
 
 			// releases internal reference and maintains low-level task state. must be called iff the task was never launched, otherwise 
 			// the scheduler will do this in due course
@@ -932,28 +580,6 @@ public:
 			}
 
 		protected:
-		#if UE_TASK_TIMING_ENABLE
-			void Timing_StartTask()
-			{
-			#if UE_TASK_TIMING_DEBUG
-				bool bWasSeen = Task.bSeenStart.exchange(true);
-				check(!bWasSeen);
-			#endif
-
-				Timing::StartTask(TimingNode);
-			}
-
-			void Timing_EndTask()
-			{
-			#if UE_TASK_TIMING_DEBUG
-				bool bWasSeen = Task.bSeenEnd.exchange(true);
-				check(!bWasSeen);
-			#endif
-
-				Timing::EndTask(TimingNode);
-			}
-		#endif
-
 			// tries to get execution permission and if successful, executes given task body and completes the task if there're no pending nested tasks. 
 			// does all required accounting before/after task execution. the task can be deleted as a result of this call.
 			// @returns true if the task was executed by the current thread
@@ -970,7 +596,12 @@ public:
 				// it's released either later here if the task is closed, or when the last nested task is completed and unlocks its parent (in `TryUnlock`)
 
 			#if UE_TASK_TIMING_ENABLE
-				Timing_StartTask();
+				if (!TimingHandle && !Timing::IsInTrackedTask())
+				{
+					// Starting off any tracked thread: anchor to the newest prerequisite frame so the edges into this task survive.
+					TimingHandle = Timing::CreateNode(Prerequisites.PeekNewestTimingHandleNoLock());
+				}
+				Timing::StartTask(TimingHandle);
 			#endif
 
 				ReleasePrerequisites();
@@ -991,7 +622,7 @@ public:
 				}
 
 			#if UE_TASK_TIMING_ENABLE
-				Timing_EndTask();
+				Timing::EndTask(TimingHandle);
 			#endif
 
 				if (GetPipe() != nullptr)
@@ -1064,10 +695,6 @@ public:
 							FTaskBase* PrevPipedTask = TryPushIntoPipe();
 							if (PrevPipedTask != nullptr) // the pipe is blocked
 							{
-								// the prev task in pipe's chain becomes this task's prerequisite, to enabled piped task retraction.
-								// its ref count already accounted for this ref. the ref will be released when the prereq is not needed anymore
-								Prerequisites.Push(PrevPipedTask);
-								
 								// Avoid a possible leak if we just pushed the prerequisite after the task had already been executed
 								if (Subsequents.IsClosed())
 								{
@@ -1107,8 +734,13 @@ public:
 						if (TrySetExecutionFlag())
 						{
 						#if UE_TASK_TIMING_ENABLE
-							Timing_StartTask();
-							Timing_EndTask();
+							if (!TimingHandle && !Timing::IsInTrackedTask())
+							{
+								// Starting off any tracked thread: anchor to the newest prerequisite frame so the edges into this task survive.
+								TimingHandle = Timing::CreateNode(Prerequisites.PeekNewestTimingHandleNoLock());
+							}
+
+							Timing::CompleteTask(TimingHandle);
 						#endif
 
 							// task events are used as an empty prerequisites/subsequents
@@ -1183,10 +815,7 @@ public:
 					TASKGRAPH_VERBOSE_EVENT_SCOPE(FTaskBase::ReleasePrerequisite);
 
 				#if UE_TASK_TIMING_ENABLE
-					if (TimingNode && Prerequisite->TimingNode)
-					{
-						TimingNode->AddPrerequisite(Prerequisite->TimingNode, Timing::EPrereqFlags::None);
-					}
+					Timing::AddPrerequisite(TimingHandle, Prerequisite->TimingHandle);
 				#endif
 
 					Prerequisite->Release();
@@ -1212,7 +841,7 @@ public:
 			FPipe* Pipe{ nullptr };
 
 		#if UE_TASK_TIMING_ENABLE
-			Timing::FNodeRef TimingNode = nullptr;
+			Timing::FNodeHandle TimingHandle = nullptr;
 		#endif
 
 			FEventCount StateChangeEvent;
@@ -1281,6 +910,21 @@ public:
 
 					return nullptr;
 				}
+
+				// Handle of the prerequisite from the newest frame, or null.
+				Timing::FNodeHandle PeekNewestTimingHandleNoLock()
+				{
+					Timing::FNodeHandle Newest;
+					for (FTaskBase* Task : Prerequisites)
+					{
+						const Timing::FNodeHandle Handle = Task->GetTimingHandle();
+						if (Handle.GetFrameSerial() > Newest.GetFrameSerial())
+						{
+							Newest = Handle;
+						}
+					}
+					return Newest;
+				}
 			#endif
 
 				void Lock()
@@ -1295,7 +939,7 @@ public:
 			private:
 				TArray<FTaskBase*, AllocatorType> Prerequisites;
 			#if UE_TASK_TIMING_ENABLE
-				uint32 NextRetractionIndex = 0;
+				TArray<FTaskBase*, AllocatorType>::SizeType NextRetractionIndex = 0;
 			#endif
 				UE::FMutex Mutex{ UE::AcquireLock }; // Start locked by default to avoid compare exchange during construction.
 			};

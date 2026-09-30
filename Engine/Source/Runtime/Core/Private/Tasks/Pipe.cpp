@@ -19,14 +19,6 @@ namespace UE::Tasks
 			return nullptr;
 		}
 
-		if (!LastTask_Local->AddSubsequent(Task))
-		{
-			// the last task doesn't accept subsequents anymore because it's already completed (happened concurrently after we replaced it as
-			// the last pipe's task
-			LastTask_Local->Release(); // the pipe doesn't need it anymore
-			return nullptr;
-		}
-
 		return LastTask_Local; // transfer the reference to the caller that must release it
 	}
 
@@ -47,6 +39,11 @@ namespace UE::Tasks
 		// Since WaitUntilEmpty only looks at TaskCount to early out at which point
 		// we could decide to get rid of the pipe object.
 		TSharedRef<UE::FEventCount> LocalEmptyEvent = EmptyEventRef;
+
+	#if UE_TASK_TIMING_ENABLE
+		LastClearedHandle.store(Task.GetTimingHandle(), std::memory_order_relaxed);
+	#endif
+
 		if (TaskCount.fetch_sub(1, std::memory_order_release) == 1)
 		{
 			// use-after-free territory!
@@ -64,11 +61,26 @@ namespace UE::Tasks
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPipe::WaitUntilEmpty);
 
+	#if UE_TASK_TIMING_ENABLE
+		const bool bWasInTask = Timing::WaitForTaskBegin();
+		bool bEmptied = false;
+		ON_SCOPE_EXIT
+		{
+			if (bWasInTask)
+			{
+				Timing::WaitForTaskEnd(bEmptied ? LastClearedHandle.load(std::memory_order_relaxed) : Timing::FNodeHandle());
+			}
+		};
+	#endif
+
 		UE::FTimeout Timeout(InTimeout);
 		while (true)
 		{
 			if (TaskCount.load(std::memory_order_acquire) == 0)
 			{
+			#if UE_TASK_TIMING_ENABLE
+				bEmptied = true;
+			#endif
 				return true;
 			}
 
@@ -81,6 +93,9 @@ namespace UE::Tasks
 
 			if (TaskCount.load(std::memory_order_acquire) == 0)
 			{
+			#if UE_TASK_TIMING_ENABLE
+				bEmptied = true;
+			#endif
 				return true;
 			}
 

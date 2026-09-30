@@ -41,6 +41,7 @@
 #include "Stats/StatsTrace.h"
 #include "Stats/ThreadIdleStats.h"
 #include "RHIUtilities.h"
+#include "RHIFramePacing.h"
 #include "Engine/CoreSettings.h"
 #include "RenderTimer.h"
 
@@ -404,7 +405,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	RHITTime = 0.9 * RHITTime + 0.1 * RawRHITTime;
 
 #if UE_TASK_TIMING_ENABLE
-	RawSlackTime = FPlatformTime::ToMilliseconds64(GSlackTime);
+	RawSlackTime = FPlatformTime::ToMilliseconds64(UE::FramePacing::GSlackTime);
 	SlackTime = 0.9 * SlackTime + 0.1 * RawSlackTime;
 #endif
 
