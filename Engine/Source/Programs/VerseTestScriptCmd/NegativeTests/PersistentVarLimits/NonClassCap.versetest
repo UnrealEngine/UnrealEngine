@@ -1,0 +1,78 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Requires `--max-num-persistent-vars=6`. At most 3 persistent `var`s per package may have a `weak_map`
+# value that is not a `class`. Within one package, a limit of 4 or less makes one of the other two
+# rules fire first, so the cap is tested above it.
+#
+# Outside `Tests/` because the standard variants sweep that directory at the harness default.
+
+assert_valid:
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, int) = map{}
+    var X1:weak_map(class1, int) = map{}
+    var X2:weak_map(class1, int) = map{}
+    var X3:weak_map(class1, class2) = map{}
+    var X4:weak_map(class1, class2) = map{}
+    var X5:weak_map(class1, class2) = map{}
+
+# Only the non-class declarations are glitched.
+assert_semantic_error(3502, 3502, 3502, 3502):
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, int) = map{}
+    var X1:weak_map(class1, int) = map{}
+    var X2:weak_map(class1, int) = map{}
+    var X3:weak_map(class1, int) = map{}
+    var X4:weak_map(class1, class2) = map{}
+
+# A `struct` value is not a `class`.
+assert_semantic_error(3502, 3502, 3502, 3502):
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    struct1 := struct<persistable> { X:int = 0 }
+    var X0:weak_map(class1, struct1) = map{}
+    var X1:weak_map(class1, struct1) = map{}
+    var X2:weak_map(class1, struct1) = map{}
+    var X3:weak_map(class1, struct1) = map{}
+
+# Exactly at the limit: the `class` values satisfy the at-the-limit rule, and the cap still applies.
+assert_semantic_error(3502, 3502, 3502, 3502):
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, int) = map{}
+    var X1:weak_map(class1, int) = map{}
+    var X2:weak_map(class1, int) = map{}
+    var X3:weak_map(class1, int) = map{}
+    var X4:weak_map(class1, class2) = map{}
+    var X5:weak_map(class1, class2) = map{}
+
+# Over the limit: only the limit is reported, once per declaration, so 7 glitches and not 11.
+assert_semantic_error(3502, 3502, 3502, 3502, 3502, 3502, 3502):
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, int) = map{}
+    var X1:weak_map(class1, int) = map{}
+    var X2:weak_map(class1, int) = map{}
+    var X3:weak_map(class1, int) = map{}
+    var X4:weak_map(class1, class2) = map{}
+    var X5:weak_map(class1, class2) = map{}
+    var X6:weak_map(class1, class2) = map{}
+
+# Packages uploaded before 43.00 are exempt.
+assert_valid:
+    vpackage(P0, /A, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4240):
+        snippet:
+            class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+            var X0:weak_map(class1, int) = map{}
+            var X1:weak_map(class1, int) = map{}
+            var X2:weak_map(class1, int) = map{}
+            var X3:weak_map(class1, int) = map{}
+
+assert_semantic_error(3502, 3502, 3502, 3502):
+    vpackage(P0, /A, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4300):
+        snippet:
+            class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+            var X0:weak_map(class1, int) = map{}
+            var X1:weak_map(class1, int) = map{}
+            var X2:weak_map(class1, int) = map{}
+            var X3:weak_map(class1, int) = map{}

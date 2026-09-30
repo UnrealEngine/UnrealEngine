@@ -141,7 +141,9 @@ struct SAssert
     uLang::TArray<uLang::CUTF8String> BytecodeChecks;
 };
 
-constexpr int32_t MaxNumPersistentVars = 4;
+// A literal rather than `uLang::MaxNumPersistentVarsDefault`: `weak_map.versetest` is written
+// against 4. Overridable with `--max-num-persistent-vars=N`, which `Dev.py test persistent-var-limits` uses.
+int32_t MaxNumPersistentVars = 4;
 constexpr bool bGenerateAutoRTFMBytecode = UE_AUTORTFM;
 
 struct SRuntimeErrorInfo
@@ -7808,6 +7810,60 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                                      Verse::CVarLogAutoQualifiedCode.GetValueOnAnyThread();
         GState.bPrintPersistenceSnapshot = CmdLine._Switches.Contains("-print-persistence-snapshot");
 
+        // One or two dashes: `CommandLine::Init` strips exactly one. Matched without the `=` so the
+        // space-separated spelling reaches the diagnostic below. Mirrors the language server.
+        static constexpr char MaxNumPersistentVarsText[] = "-max-num-persistent-vars";
+        static constexpr char MaxNumPersistentVarsTextShort[] = "max-num-persistent-vars";
+        // Last occurrence wins, as a shell does: Dev.py generates the command line.
+        const int32_t MaxNumPersistentVarsIndex =
+            CmdLine._Switches.FindLastByPredicate([](const uLang::CUTF8String& Switch) {
+                const uLang::CUTF8StringView View = Switch.ToStringView();
+                const bool bLong = View.StartsWith(MaxNumPersistentVarsText);
+                if (!bLong && !View.StartsWith(MaxNumPersistentVarsTextShort))
+                {
+                    return false;
+                }
+                // Reject a longer switch that merely starts the same way.
+                const char* Rest =
+                    *Switch + (bLong ? sizeof(MaxNumPersistentVarsText) : sizeof(MaxNumPersistentVarsTextShort)) - 1;
+                return *Rest == '=' || *Rest == '\0';
+            });
+        if (MaxNumPersistentVarsIndex != uLang::IndexNone)
+        {
+            const uLang::CUTF8String& Option = CmdLine._Switches[MaxNumPersistentVarsIndex];
+            const uLang::CUTF8StringView OptionView = Option.ToStringView();
+            const size_t PrefixLen = OptionView.StartsWith(MaxNumPersistentVarsText)
+                                         ? sizeof(MaxNumPersistentVarsText) - 1
+                                         : sizeof(MaxNumPersistentVarsTextShort) - 1;
+            const char* ValueStart = *Option + PrefixLen;
+            if (*ValueStart != '=')
+            {
+                // `CommandLine::Init` files a following `6` as a token, not part of the switch.
+                AlwaysLog(uLang::ELogVerbosity::Error,
+                          "`--max-num-persistent-vars` needs its value attached, as "
+                          "`--max-num-persistent-vars=N`.");
+                ++GState.NumErrors;
+            }
+            else
+            {
+                const uLang::CUTF8String ValueText = ValueStart + 1;
+                int32_t Value = 0;
+                // `ParseIntLiteral` accepts the empty string as 0, so a bare `=` would otherwise
+                // mean "no persistent vars at all".
+                if (!ValueText.IsEmpty() && uLang::ParseIntLiteral(ValueText, Value))
+                {
+                    MaxNumPersistentVars = Value;
+                }
+                else
+                {
+                    AlwaysLog(uLang::ELogVerbosity::Error,
+                              "`--max-num-persistent-vars=` expects a 32-bit integer, got '%s'.",
+                              ValueText.AsCString());
+                    ++GState.NumErrors;
+                }
+            }
+        }
+
         // NOTE: (yiliang.siew) We want to to be able to debug this functionality, but not spam Crash Reporter every
         // single time someone runs `VerseTestScriptCmd`.
         IConsoleVariable* ReportVerseRuntimeErrorsCVar =
@@ -8131,6 +8187,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                       " [--print-qualified-code]"
                       " [--print-persistence-snapshot]"
 
+                      " [--max-num-persistent-vars=N]"
                       " [--report-runtime-errors]"
                       " [--update-localization-reference-files]"
 #if UE_AUTORTFM
@@ -8168,6 +8225,10 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                       "@@PERSISTENCE_SNAPSHOT_END markers. Used by `Dev.py test persistence-capture "
                       "--capture-fn-version <N>` to record a new per-release snapshot. The "
                       "`deserialized` asserts still run; the `encodes` check is skipped.\n\n"
+                      "--max-num-persistent-vars=N : Maximum number of persistent `var`s a `Source` package may "
+                      "declare, defaulting to 4 for this tool. `Dev.py test persistent-var-limits` runs each file "
+                      "under `NegativeTests/PersistentVarLimits` at the limit its header names; running them by "
+                      "hand at the default will not reproduce what they assert.\n\n"
                       "--report-runtime-errors : If specified, each Verse runtime errors will generate a XML file that "
                       "is compatible with `CrashReportClient`.\n\n"
 #if AUTORTFM_SANITIZER

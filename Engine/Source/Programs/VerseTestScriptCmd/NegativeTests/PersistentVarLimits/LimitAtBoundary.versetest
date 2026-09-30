@@ -1,0 +1,63 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Requires `--max-num-persistent-vars=3`.
+#
+# Two rules fire near the limit: at exactly the limit one `weak_map` value must be a `class`, and
+# above it every declaration is glitched regardless. Three is deliberately not the harness default,
+# so this fails if the limit stops driving the rules.
+#
+# Outside `Tests/` because the standard variants sweep that directory at the harness default.
+
+# Below the limit, value types do not matter.
+assert_valid:
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    var X0:weak_map(class1, int) = map{}
+    var X1:weak_map(class1, int) = map{}
+
+assert_valid:
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, class2) = map{}
+    var X1:weak_map(class1, class2) = map{}
+
+# Exactly at the limit with no `class` value type: one glitch per declaration.
+assert_semantic_error(3502, 3502, 3502):
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    var X0:weak_map(class1, int) = map{}
+    var X1:weak_map(class1, int) = map{}
+    var X2:weak_map(class1, int) = map{}
+
+# Exactly at the limit with one `class` value type: allowed.
+assert_valid:
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, int) = map{}
+    var X1:weak_map(class1, int) = map{}
+    var X2:weak_map(class1, class2) = map{}
+
+# Exactly at the limit with every value type a `class`: allowed.
+assert_valid:
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, class2) = map{}
+    var X1:weak_map(class1, class2) = map{}
+    var X2:weak_map(class1, class2) = map{}
+
+# One over the limit: glitched even though a `class` value type is present, because the
+# `class` rule only exempts the at-the-limit case.
+assert_semantic_error(3502, 3502, 3502, 3502):
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, int) = map{}
+    var X1:weak_map(class1, int) = map{}
+    var X2:weak_map(class1, int) = map{}
+    var X3:weak_map(class1, class2) = map{}
+
+# One over the limit with every value type a `class`: still glitched.
+assert_semantic_error(3502, 3502, 3502, 3502):
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, class2) = map{}
+    var X1:weak_map(class1, class2) = map{}
+    var X2:weak_map(class1, class2) = map{}
+    var X3:weak_map(class1, class2) = map{}

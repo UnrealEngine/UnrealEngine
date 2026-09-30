@@ -620,7 +620,9 @@ assert_semantic_error(3509):
         X := if (true?) {1} else {"hello"}
         not FitsInPlayerMap[X]
 
-# Limited number of persistent `var` `weak_map`s per island.  Set to 4 for VerseTestScriptCmd.
+# Limited number of persistent `var` `weak_map`s per UEFN module (one `Source` package), not per
+# Verse `module` or per island. Set to 4 for VerseTestScriptCmd; other limits are covered by
+# `NegativeTests/PersistentVarLimits`, run by `Dev.py test persistent-var-limits`.
 assert_valid:
     class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
     var X0:weak_map(class1, int) = map{}

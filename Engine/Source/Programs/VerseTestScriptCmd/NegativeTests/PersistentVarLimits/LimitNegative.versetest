@@ -1,0 +1,22 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Requires `--max-num-persistent-vars=-1`. A negative limit rejects every persistent `var`; it is
+# not a sentinel for unlimited, which is `EffectivelyUnlimited.versetest`. Indistinguishable from
+# `LimitZero.versetest` to the analyzer, so both pass at either value.
+#
+# Outside `Tests/` because the standard variants sweep that directory at the harness default.
+
+# No persistent `var`s at all is still valid, whatever the limit is.
+assert_valid:
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+
+# A single persistent `var` is already over a negative limit.
+assert_semantic_error(3502):
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    var X0:weak_map(class1, int) = map{}
+
+# A `class` value type does not exempt it from the limit.
+assert_semantic_error(3502):
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, class2) = map{}

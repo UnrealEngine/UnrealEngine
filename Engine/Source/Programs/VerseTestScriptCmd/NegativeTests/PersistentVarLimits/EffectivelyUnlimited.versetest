@@ -1,0 +1,111 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Requires `--max-num-persistent-vars=2147483647`, which is how "no limit" is expressed: the limit
+# checks are `>` and `==`, so INT32_MAX trips neither. It does not lift the cap of 3 non-`class`
+# values, see `NonClassCap.versetest`. A negative value is not unlimited, see `LimitNegative.versetest`.
+#
+# Outside `Tests/` because the standard variants sweep that directory at the harness default.
+
+# Six declarations, none with a `class` value type: only the non-class cap fires.
+assert_semantic_error(3502, 3502, 3502, 3502, 3502, 3502):
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    var X0:weak_map(class1, int) = map{}
+    var X1:weak_map(class1, int) = map{}
+    var X2:weak_map(class1, int) = map{}
+    var X3:weak_map(class1, int) = map{}
+    var X4:weak_map(class1, int) = map{}
+    var X5:weak_map(class1, int) = map{}
+
+# The same with every value type a `class`.
+assert_valid:
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, class2) = map{}
+    var X1:weak_map(class1, class2) = map{}
+    var X2:weak_map(class1, class2) = map{}
+    var X3:weak_map(class1, class2) = map{}
+    var X4:weak_map(class1, class2) = map{}
+    var X5:weak_map(class1, class2) = map{}
+
+# A `class` value type is still allowed, it is just no longer required.
+assert_valid:
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X0:weak_map(class1, int) = map{}
+    var X1:weak_map(class1, int) = map{}
+    var X2:weak_map(class1, int) = map{}
+    var X3:weak_map(class1, class2) = map{}
+    var X4:weak_map(class1, class2) = map{}
+
+# The count is still reported in compilation metadata when unlimited.
+assert_valid(?ExpectedNumPersistentWeakMaps:=6){class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}; class2 := class<final><persistable> {}; var X0:weak_map(class1, class2) = map{}; var X1:weak_map(class1, class2) = map{}; var X2:weak_map(class1, class2) = map{}; var X3:weak_map(class1, class2) = map{}; var X4:weak_map(class1, class2) = map{}; var X5:weak_map(class1, class2) = map{}}
+
+# Sixty-four declarations: six only proves the switch is honored, this catches anything that
+# degrades with declaration count.
+assert_valid:
+    class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}
+    class2 := class<final><persistable> {}
+    var X00:weak_map(class1, class2) = map{}
+    var X01:weak_map(class1, class2) = map{}
+    var X02:weak_map(class1, class2) = map{}
+    var X03:weak_map(class1, class2) = map{}
+    var X04:weak_map(class1, class2) = map{}
+    var X05:weak_map(class1, class2) = map{}
+    var X06:weak_map(class1, class2) = map{}
+    var X07:weak_map(class1, class2) = map{}
+    var X08:weak_map(class1, class2) = map{}
+    var X09:weak_map(class1, class2) = map{}
+    var X10:weak_map(class1, class2) = map{}
+    var X11:weak_map(class1, class2) = map{}
+    var X12:weak_map(class1, class2) = map{}
+    var X13:weak_map(class1, class2) = map{}
+    var X14:weak_map(class1, class2) = map{}
+    var X15:weak_map(class1, class2) = map{}
+    var X16:weak_map(class1, class2) = map{}
+    var X17:weak_map(class1, class2) = map{}
+    var X18:weak_map(class1, class2) = map{}
+    var X19:weak_map(class1, class2) = map{}
+    var X20:weak_map(class1, class2) = map{}
+    var X21:weak_map(class1, class2) = map{}
+    var X22:weak_map(class1, class2) = map{}
+    var X23:weak_map(class1, class2) = map{}
+    var X24:weak_map(class1, class2) = map{}
+    var X25:weak_map(class1, class2) = map{}
+    var X26:weak_map(class1, class2) = map{}
+    var X27:weak_map(class1, class2) = map{}
+    var X28:weak_map(class1, class2) = map{}
+    var X29:weak_map(class1, class2) = map{}
+    var X30:weak_map(class1, class2) = map{}
+    var X31:weak_map(class1, class2) = map{}
+    var X32:weak_map(class1, class2) = map{}
+    var X33:weak_map(class1, class2) = map{}
+    var X34:weak_map(class1, class2) = map{}
+    var X35:weak_map(class1, class2) = map{}
+    var X36:weak_map(class1, class2) = map{}
+    var X37:weak_map(class1, class2) = map{}
+    var X38:weak_map(class1, class2) = map{}
+    var X39:weak_map(class1, class2) = map{}
+    var X40:weak_map(class1, class2) = map{}
+    var X41:weak_map(class1, class2) = map{}
+    var X42:weak_map(class1, class2) = map{}
+    var X43:weak_map(class1, class2) = map{}
+    var X44:weak_map(class1, class2) = map{}
+    var X45:weak_map(class1, class2) = map{}
+    var X46:weak_map(class1, class2) = map{}
+    var X47:weak_map(class1, class2) = map{}
+    var X48:weak_map(class1, class2) = map{}
+    var X49:weak_map(class1, class2) = map{}
+    var X50:weak_map(class1, class2) = map{}
+    var X51:weak_map(class1, class2) = map{}
+    var X52:weak_map(class1, class2) = map{}
+    var X53:weak_map(class1, class2) = map{}
+    var X54:weak_map(class1, class2) = map{}
+    var X55:weak_map(class1, class2) = map{}
+    var X56:weak_map(class1, class2) = map{}
+    var X57:weak_map(class1, class2) = map{}
+    var X58:weak_map(class1, class2) = map{}
+    var X59:weak_map(class1, class2) = map{}
+    var X60:weak_map(class1, class2) = map{}
+    var X61:weak_map(class1, class2) = map{}
+    var X62:weak_map(class1, class2) = map{}
+    var X63:weak_map(class1, class2) = map{}
