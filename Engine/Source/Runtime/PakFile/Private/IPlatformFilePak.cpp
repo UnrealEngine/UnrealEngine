@@ -1970,7 +1970,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 					if (LastTime > 0.0 && NowTime - LastTime < 3.0)
 					{
 						NumRedundant++;
-						FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Redundant read at block %d, %6.1fms ago       (%d total redundant blocks)\r\n"), int32(CurBlock), 1000.0f * float(NowTime - LastTime), NumRedundant);
+						UE_LOGF(LogPakFile, Verbose, "Redundant read at block %d, %6.1fms ago       (%d total redundant blocks)", int32(CurBlock), 1000.0f * float(NowTime - LastTime), NumRedundant);
 					}
 					LastReadTime.Add(CurBlock, NowTime);
 				}
@@ -2101,7 +2101,6 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 				if (BlockMemoryHighWater / 1024 / 1024 / 16 != LastPrint)
 				{
 					LastPrint = BlockMemoryHighWater / 1024 / 1024 / 16;
-					//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Precache HighWater %dMB\r\n"), int32(LastPrint));
 					UE_LOGF(LogPakFile, Log, "Precache HighWater %dMB\r\n", int32(LastPrint * 16));
 				}
 #endif
@@ -6580,7 +6579,7 @@ int32 FPakPlatformFile::GetPakOrderFromPakFilePath(const FStringView PakFilePath
 
 IPakFile* FPakPlatformFile::HandleMountPakDelegate(const FString& PakFilePath, int32 PakOrder)
 {
-	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Mounting pak file: %s \n"), *PakFilePath);
+	UE_LOGF(LogPakFile, Verbose, "Mounting pak file: %ls", *PakFilePath);
 
 	if (PakOrder == INDEX_NONE)
 	{
@@ -6649,7 +6648,7 @@ bool UE::PakFile::Private::FHandleMountPaksExDelegate::HandleDelegate(
 			continue;
 		}
 
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Mounting pak file: %s \n"), Args.PakFilePath);
+		UE_LOGF(LogPakFile, Verbose, "Mounting pak file: %ls", Args.PakFilePath);
 
 		int32 PakOrder = Args.Order;
 		if (PakOrder == INDEX_NONE)
@@ -6693,7 +6692,7 @@ bool UE::PakFile::Private::FHandleMountPaksExDelegate::HandleDelegate(
 
 bool FPakPlatformFile::HandleUnmountPakDelegate(const FString& PakFilePath)
 {
-	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Unmounting pak file: %s \n"), *PakFilePath);
+	UE_LOGF(LogPakFile, Verbose, "Unmounting pak file: %ls", *PakFilePath);
 
 	return Unmount(*PakFilePath);
 }
