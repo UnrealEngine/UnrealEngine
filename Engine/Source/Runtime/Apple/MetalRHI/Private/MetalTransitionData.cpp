@@ -326,6 +326,8 @@ void TMetalRHICommandContext<TEnc>::RHIBeginTransitions(TArrayView<const FRHITra
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::RHIEndTransitions(TArrayView<const FRHITransition*> Transitions)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	MTL::Stages UAVConsumerStages = 0;
 
 	for (auto Transition : Transitions)
@@ -342,6 +344,8 @@ void TMetalRHICommandContext<TEnc>::RHIEndTransitions(TArrayView<const FRHITrans
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::InsertComputeMemoryBarrier(MTL::Stages ConsumerStages)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	if (Encoder.IsComputeCommandEncoderActive())
 	{
 		if constexpr (TEnc::bIsMetal4)

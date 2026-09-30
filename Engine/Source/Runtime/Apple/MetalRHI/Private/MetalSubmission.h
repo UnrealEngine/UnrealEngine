@@ -201,6 +201,9 @@ struct FMetalPayload : public FMetalPayloadBaseFixLayout
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 	TOptional<UE::RHI::GPUProfiler::FEvent::FFrameBoundary> EndFrameEvent;
 
+	// Metal 4 only. Driver-measured GPU busy cycles for the frame.
+	TOptional<uint64> ExternalGPUTime;
+
 	virtual ~FMetalPayload();
 
 	virtual void PreExecute();

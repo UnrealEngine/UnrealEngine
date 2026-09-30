@@ -11,6 +11,7 @@
 #include "RHI.h"
 #include "RHIFeatureLevel.h"
 #include "Containers/LockFreeList.h"
+#include <atomic>
 
 class FMetalCommandBuffer;
 class FMetalDevice;
@@ -270,6 +271,21 @@ public:
 	void AddResidencyDeferredImpl(MTL::Allocation* Resource);
 	void RemoveResidencyDeferredImpl(MTL::Allocation* Resource);
 
+	/** Submission thread only. Returns the commit's sequence number for its feedback handler. */
+	uint64 MarkCommitIssued() { return CommitsIssued.fetch_add(1, std::memory_order_relaxed); }
+
+	/** Driver feedback thread. */
+	void AccumulateFeedbackGPUTime(uint64 CommitSeq, double GPUStartTimeSeconds, double GPUEndTimeSeconds);
+
+	/**
+	 * GPU busy cycles for the newest fully completed engine frame, or the last value published if none
+	 * is ready. Unset only before the first. Frame boundary only.
+	 */
+	TOptional<uint64> CalculateFrameGPUBusyTime(uint32 CurrentFrameNumber);
+
+	/** Frame boundary only, after CalculateFrameGPUBusyTime. */
+	void CloseFrameWindow(uint32 FrameNumber);
+
 	/*
 	 * Applies every queued change in order and issues one commit.
 	 */
@@ -291,6 +307,39 @@ private:
 
 	FMetalCommandAllocatorPool AllocatorPool;
 	MTL4::CommandQueue* CommandQueue;
+
+	// A frame's busy time is the union of all intervals overlapping its wall-clock window, including
+	// earlier frames' work running into it, so feedback needs no frame identity.
+	struct FGPUInterval
+	{
+		// Seqlock: 0 while writing, else WriteIndex+1.
+		std::atomic<uint64> Seq { 0 };
+		std::atomic<uint64> Start { 0 };
+		std::atomic<uint64> End   { 0 };
+	};
+
+	static constexpr uint32 MaxGPUIntervals = 512;
+	FGPUInterval GPUIntervals[MaxGPUIntervals];
+	std::atomic<uint64> GPUIntervalWriteIndex { 0 };
+
+	// Keyed by engine FrameNumber, so busy time can never exceed its frame.
+	static constexpr uint32 NumFrameBoundaries = 16;
+	uint64 FrameBoundaries[NumFrameBoundaries] = {};
+
+	// FrameNumber + 1 of the frame each slot holds; 0 means never written.
+	uint64 FrameBoundaryTags[NumFrameBoundaries] = {};
+
+	// A window is complete once every commit issued before its end has reported. Feedback can
+	// arrive out of order, so completion is tracked per commit and only counted once contiguous.
+	std::atomic<uint64> CommitsIssued { 0 };
+	static constexpr uint32 MaxTrackedCommits = 1024;
+	std::atomic<uint64> CommitCompletions[MaxTrackedCommits] = {};	// CommitSeq + 1 once reported.
+	uint64 ContiguousCommitsCompleted = 0;	// Submission thread only.
+	uint64 FrameIssuedWatermark[NumFrameBoundaries] = {};
+
+	// Submission thread only.
+	uint64 LastPublishedGPUTimeFrame = 0;
+	TOptional<uint64> LastPublishedGPUBusyCycles;
 
 	// Residency sets are not inherently thread safe
 	FCriticalSection ResidencySetLock;

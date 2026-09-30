@@ -205,6 +205,7 @@ const TCHAR* FMetalTraceEntry::GetCommandTypeName(EMetalTraceCommandType Type)
 		// Synchronization
 		TEXT("BarrierAfterEncoderStages"),
 		TEXT("BarrierAfterQueueStages"),
+		TEXT("BarrierAfterStages"),
 		TEXT("SignalEvent"),
 		TEXT("WaitForEvent"),
 		TEXT("SignalSharedEvent"),
@@ -222,6 +223,9 @@ const TCHAR* FMetalTraceEntry::GetCommandTypeName(EMetalTraceCommandType Type)
 
 		TEXT("Unknown")
 	};
+
+	static_assert(UE_ARRAY_COUNT(Names) == static_cast<uint8>(EMetalTraceCommandType::Max) + 1,
+		"EMetalTraceCommandType and this name table are out of sync.");
 
 	const uint8 Index = static_cast<uint8>(Type);
 	if (Index < static_cast<uint8>(EMetalTraceCommandType::Max))

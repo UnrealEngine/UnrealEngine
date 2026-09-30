@@ -24,13 +24,13 @@ static int32 GMetalSampleBlitEncoderTimings = 0;
 static FAutoConsoleVariableRef CVarMetalSampleBlitEncoderTimings(
 	TEXT("rhi.Metal.SampleBlitEncoderTimings"),
 	GMetalSampleBlitEncoderTimings,
-	TEXT("Whether to include Blit Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders: off"));
+	TEXT("Whether to include Blit Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders (Metal 3 only): off"));
 
 static int32 GMetalSampleComputeEncoderTimings = 0;
 static FAutoConsoleVariableRef CVarMetalSampleComputeEncoderTimings(
 	TEXT("rhi.Metal.SampleComputeEncoderTimings"),
 	GMetalSampleComputeEncoderTimings,
-	TEXT("Whether to include Compute Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders: on"));
+	TEXT("Whether to include Compute Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders (Metal 3 only): off"));
 
 static int32 GMetalConcurrentDispatch = 1;
 static FAutoConsoleVariableRef CVarMetalConcurrentDispatch(
@@ -224,12 +224,14 @@ void TMetalRHICommandContext<TEnc>::EndComputeEncoder()
 {
 	check(Encoder.IsComputeCommandEncoderActive());
 
-	// If we are using breadcrumbs then end the encoding here so that our stat tracking is correct
 #if WITH_PROFILEGPU
-	if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleComputeEncoderTimings)
+	if constexpr (!TEnc::bIsMetal4)
 	{
-		Encoder.EndEncoding();
-		StateCache.ResetBindings();
+		if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleComputeEncoderTimings)
+		{
+			Encoder.EndEncoding();
+			StateCache.ResetBindings();
+		}
 	}
 #endif
 }
@@ -268,10 +270,13 @@ void TMetalRHICommandContext<TEnc>::EndBlitEncoder()
 	check(Encoder.IsBlitCommandEncoderActive());
 
 #if WITH_PROFILEGPU
-	if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleBlitEncoderTimings)
+	if constexpr (!TEnc::bIsMetal4)
 	{
-		Encoder.EndEncoding();
-		StateCache.ResetBindings();
+		if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling) && GMetalSampleBlitEncoderTimings)
+		{
+			Encoder.EndEncoding();
+			StateCache.ResetBindings();
+		}
 	}
 #endif
 }
@@ -764,7 +769,9 @@ void TMetalRHICommandContext<TEnc>::Finalize(TArray<FMetalPayload*>& OutPayloads
 			auto& Event = CommandBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
 			Event.GPUTimestampBOP = 0;
 			CommandBuffer->SetEndWorkTimestamp(&Event.GPUTimestampBOP);
+#if WITH_RHI_BREADCRUMBS
 			Encoder.WriteTimestamp(EMetal4TimestampStage::Bottom, &Event.GPUTimestampBOP);
+#endif
 		}
 	}
 
@@ -882,7 +889,9 @@ void TMetalRHICommandContext<TEnc>::StartCommandBuffer()
 
 	if constexpr (TEnc::bIsMetal4)
 	{
+#if WITH_RHI_BREADCRUMBS
 		Encoder.WriteTimestamp(EMetal4TimestampStage::Top, &Event.GPUTimestampTOP);
+#endif
 	}
 
 	// Add new command buffer to payload
@@ -916,7 +925,9 @@ void TMetalRHICommandContext<TEnc>::EndCommandBuffer()
 	{
 		if (EndWorkEvent)
 		{
+#if WITH_RHI_BREADCRUMBS
 			Encoder.WriteTimestamp(EMetal4TimestampStage::Bottom, &EndWorkEvent->GPUTimestampBOP);
+#endif
 		}
 	}
 

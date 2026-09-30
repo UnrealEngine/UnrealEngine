@@ -768,6 +768,8 @@ void FMetal4CommandEncoder::EmitBatchedComputeBarrier(EMetal4BatchedBarrierType 
 
 void FMetal4CommandEncoder::FlushBarriers(bool bResetAfterFlush)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	// Only intra-pass barriers accumulate. EmitProducerBarrier / EmitConsumerBarrier emit immediately.
 	if (IntraPassBarrier.bIsSet)
 	{

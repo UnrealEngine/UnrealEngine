@@ -320,6 +320,152 @@ FMetal4CommandQueue::~FMetal4CommandQueue()
 	}
 }
 
+void FMetal4CommandQueue::AccumulateFeedbackGPUTime(uint64 CommitSeq, double GPUStartTimeSeconds, double GPUEndTimeSeconds)
+{
+	// Either endpoint can be 0 for an untimed commit.
+	const double DurationSeconds = GPUEndTimeSeconds - GPUStartTimeSeconds;
+	constexpr double MaxPlausibleCommitSeconds = 1.0;
+	const bool bUsable = GPUStartTimeSeconds > 0.0 && GPUEndTimeSeconds > 0.0
+		&& DurationSeconds > 0.0 && DurationSeconds <= MaxPlausibleCommitSeconds;
+
+	if (bUsable)
+	{
+		const double SecondsPerCycle = FPlatformTime::GetSecondsPerCycle64();
+		const uint64 Index = GPUIntervalWriteIndex.fetch_add(1, std::memory_order_relaxed);
+		FGPUInterval& Interval = GPUIntervals[Index % MaxGPUIntervals];
+
+		// Fence keeps the data stores from becoming visible before Seq reads 0.
+		Interval.Seq.store(0, std::memory_order_relaxed);
+		std::atomic_thread_fence(std::memory_order_release);
+		Interval.Start.store(uint64(GPUStartTimeSeconds / SecondsPerCycle), std::memory_order_relaxed);
+		Interval.End.store(uint64(GPUEndTimeSeconds / SecondsPerCycle), std::memory_order_relaxed);
+		Interval.Seq.store(Index + 1, std::memory_order_release);
+	}
+
+	// Counted even when unusable so the frame still completes. Pairs with the acquire in
+	// CalculateFrameGPUBusyTime.
+	CommitCompletions[CommitSeq % MaxTrackedCommits].store(CommitSeq + 1, std::memory_order_release);
+}
+
+void FMetal4CommandQueue::CloseFrameWindow(uint32 FrameNumber)
+{
+	// CFTimeInterval and Cycles64 are both mach time.
+	const uint32 Slot = FrameNumber % NumFrameBoundaries;
+	FrameBoundaries[Slot] = FPlatformTime::Cycles64();
+	FrameIssuedWatermark[Slot] = CommitsIssued.load(std::memory_order_relaxed);
+	FrameBoundaryTags[Slot] = uint64(FrameNumber) + 1;
+}
+
+TOptional<uint64> FMetal4CommandQueue::CalculateFrameGPUBusyTime(uint32 CurrentFrameNumber)
+{
+	// Newest closed frame whose commits have all reported, so the value is never partial.
+	while (CommitCompletions[ContiguousCommitsCompleted % MaxTrackedCommits].load(std::memory_order_acquire)
+		== ContiguousCommitsCompleted + 1)
+	{
+		++ContiguousCommitsCompleted;
+	}
+	const uint64 Completed = ContiguousCommitsCompleted;
+	const uint64 Newest = CurrentFrameNumber > 0 ? uint64(CurrentFrameNumber) - 1 : 0;
+	const uint64 Oldest = Newest >= NumFrameBoundaries ? Newest - (NumFrameBoundaries - 2) : 1;
+
+	uint64 Frame = 0;
+	uint64 WindowStart = 0;
+	uint64 WindowEnd = 0;
+	for (uint64 Candidate = Newest; Candidate >= Oldest && Candidate > LastPublishedGPUTimeFrame; --Candidate)
+	{
+		const uint32 StartSlot = (Candidate - 1) % NumFrameBoundaries;
+		const uint32 EndSlot   = Candidate % NumFrameBoundaries;
+
+		// Both boundaries must have been closed for exactly this frame, not unset or stale.
+		if (FrameBoundaryTags[StartSlot] != Candidate || FrameBoundaryTags[EndSlot] != Candidate + 1)
+		{
+			continue;
+		}
+
+		if (Completed < FrameIssuedWatermark[EndSlot])
+		{
+			continue;
+		}
+
+		Frame = Candidate;
+		WindowStart = FrameBoundaries[StartSlot];
+		WindowEnd = FrameBoundaries[EndSlot];
+		break;
+	}
+
+	// Nothing new yet: repeat the last value rather than let the profiler fall back to timestamps,
+	// which are all 0 without breadcrumbs.
+	if (Frame == 0)
+	{
+		return LastPublishedGPUBusyCycles;
+	}
+
+	LastPublishedGPUTimeFrame = Frame;
+
+	TArray<TPair<uint64, uint64>, TInlineAllocator<128>> Clipped;
+	for (uint32 i = 0; i < MaxGPUIntervals; ++i)
+	{
+		const FGPUInterval& Interval = GPUIntervals[i];
+
+		const uint64 Seq = Interval.Seq.load(std::memory_order_acquire);
+		if (Seq == 0)
+		{
+			continue;
+		}
+
+		const uint64 Start = Interval.Start.load(std::memory_order_relaxed);
+		const uint64 End   = Interval.End.load(std::memory_order_relaxed);
+
+		// Fence keeps the data loads from moving past the recheck. A changed Seq means torn values.
+		std::atomic_thread_fence(std::memory_order_acquire);
+		if (Interval.Seq.load(std::memory_order_relaxed) != Seq)
+		{
+			continue;
+		}
+
+		const uint64 ClippedStart = FMath::Max(Start, WindowStart);
+		const uint64 ClippedEnd   = FMath::Min(End,   WindowEnd);
+		if (ClippedEnd > ClippedStart)
+		{
+			Clipped.Emplace(ClippedStart, ClippedEnd);
+		}
+	}
+
+	if (Clipped.Num() == 0)
+	{
+		return LastPublishedGPUBusyCycles;
+	}
+
+	Clipped.Sort([](const TPair<uint64, uint64>& A, const TPair<uint64, uint64>& B)
+	{
+		return A.Key < B.Key;
+	});
+
+	// Union, not sum: commits overlap on the GPU.
+	uint64 BusyCycles = 0;
+	uint64 SpanStart = Clipped[0].Key;
+	uint64 SpanEnd   = Clipped[0].Value;
+	for (int32 i = 1; i < Clipped.Num(); ++i)
+	{
+		if (Clipped[i].Key <= SpanEnd)
+		{
+			SpanEnd = FMath::Max(SpanEnd, Clipped[i].Value);
+			continue;
+		}
+
+		BusyCycles += SpanEnd - SpanStart;
+		SpanStart = Clipped[i].Key;
+		SpanEnd   = Clipped[i].Value;
+	}
+	BusyCycles += SpanEnd - SpanStart;
+
+	if (BusyCycles > 0)
+	{
+		LastPublishedGPUBusyCycles = BusyCycles;
+	}
+	return LastPublishedGPUBusyCycles;
+}
+
 FMetalCommandBuffer* FMetal4CommandQueue::CreateCommandBuffer()
 {
 	MTL4::CommandAllocator* Allocator = AllocatorPool.AcquireAllocator();
@@ -373,8 +519,12 @@ void FMetal4CommandQueue::CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer
 
 	// MarkFeedbackFinished reports the CPU completion notification, which ProcessInterruptQueue waits
 	// on before resolving and freeing the CB. Completion callbacks run in ProcessPendingCommandBuffers.
-	MTL4::CommitFeedbackHandlerFunction FeedbackHandler = [CommandBuffer](MTL4::CommitFeedback* Feedback)
+	const uint64 CommitSeq = MarkCommitIssued();
+
+	MTL4::CommitFeedbackHandlerFunction FeedbackHandler = [CommandBuffer, this, CommitSeq](MTL4::CommitFeedback* Feedback)
 	{
+		AccumulateFeedbackGPUTime(CommitSeq, Feedback->GPUStartTime(), Feedback->GPUEndTime());
+
 		if(Feedback->error())
 		{
 			CommandBuffer->CompletionError = NS::RetainPtr(Feedback->error());
@@ -462,9 +612,14 @@ void FMetal4CommandQueue::CommitCommandBufferBatch(TConstArrayView<FMetalCommand
 
 	TArray<FMetalCommandBuffer*> CBsForHandler(CommandBuffers.GetData(), CommandBuffers.Num());
 
+	const uint64 CommitSeq = MarkCommitIssued();
+
 	MTL4::CommitFeedbackHandlerFunction FeedbackHandler =
-		[CBsForHandler = MoveTemp(CBsForHandler)](MTL4::CommitFeedback* Feedback)
+		[CBsForHandler = MoveTemp(CBsForHandler), this, CommitSeq](MTL4::CommitFeedback* Feedback)
 		{
+			// One feedback per batch, so the batch's envelope is recorded once.
+			AccumulateFeedbackGPUTime(CommitSeq, Feedback->GPUStartTime(), Feedback->GPUEndTime());
+
 			NS::Error* const ErrorPtr = Feedback->error();
 
 			for (FMetalCommandBuffer* CB : CBsForHandler)

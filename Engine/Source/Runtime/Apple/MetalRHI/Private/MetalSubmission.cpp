@@ -579,6 +579,22 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueueBase::FPayloadArra
 
 		if (Payload->EndFrameEvent.IsSet())
 		{
+			if (Device->IsMetal4Device())
+			{
+				// Only publishes frames whose commits have all reported; lags a frame or two.
+				FMetal4CommandQueue& Metal4Queue = static_cast<FMetal4CommandQueue&>(Payload->Queue);
+
+				const uint32 FrameNumber = Payload->EndFrameEvent->FrameNumber;
+
+				Payload->ExternalGPUTime = Metal4Queue.CalculateFrameGPUBusyTime(FrameNumber);
+				if (Payload->ExternalGPUTime.IsSet())
+				{
+					Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameTime>(*Payload->ExternalGPUTime);
+				}
+
+				Metal4Queue.CloseFrameWindow(FrameNumber);
+			}
+
 			Payload->EndFrameEvent->CPUTimestamp = FPlatformTime::Cycles64();
 			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(*Payload->EndFrameEvent);
 		}
