@@ -300,13 +300,13 @@ void FGatherSettings::Initialize()
 #endif
 		;
 
-#if WITH_EDITOR || !UE_BUILD_SHIPPING
+#if WITH_EDITOR || WITH_EDITORONLY_DATA || !UE_BUILD_SHIPPING
 	bool bCommandlineSynchronous;
 	if (FParse::Bool(FCommandLine::Get(), TEXT("AssetGatherSync="), bCommandlineSynchronous))
 	{
 		bAsyncEnabled = !bCommandlineSynchronous;
 	}
-#endif // WITH_EDITOR || !UE_BUILD_SHIPPING
+#endif // WITH_EDITOR || WITH_EDITORONLY_DATA || !UE_BUILD_SHIPPING
 	if (bAsyncEnabled && (!FPlatformProcess::SupportsMultithreading() || !FTaskGraphInterface::IsRunning()))
 	{
 		bAsyncEnabled = false;
