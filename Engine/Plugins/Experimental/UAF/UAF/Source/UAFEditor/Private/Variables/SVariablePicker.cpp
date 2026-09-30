@@ -57,6 +57,7 @@ void SVariablePicker::Construct(const FArguments& InArgs)
 				.FieldIterator(FieldIterator.Get())
 				.FieldExpander(&FieldExpander)
 				.bShowSearchBox(true)
+				.bSanitizeName(true)
 				.bFocusSearchBox(Args.bFocusSearchWidget)
 			]
 			+SVerticalBox::Slot()
@@ -146,25 +147,24 @@ void SVariablePicker::RefreshEntries()
 							const FAnimNextSoftVariableReference VariableReference = FAnimNextSoftVariableReference::FromName(Export.Identifier, ExportPair.Key.ToSoftObjectPath());
 							if (!Args.OnFilterVariable.IsBound() || Args.OnFilterVariable.Execute(VariableReference) == EFilterVariableResult::Include)
 							{
-								bool bPassesTypeFilter = IsDirectlyCompatible(VariableEntry->Type);
+								bool bPassesTypeFilter = IsPickableType(VariableEntry->Type);
 
 								if (!bPassesTypeFilter && FieldIterator->bAllowStructExpansion &&
 									VariableEntry->Type.GetValueType() == EPropertyBagPropertyType::Struct)
 								{
 									if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(VariableEntry->Type.GetValueTypeObject()))
 									{
-										bPassesTypeFilter = FUtils::FindCompatibleStructProperty(ScriptStruct, [this](const FAnimNextParamType& InLeafType){ return IsDirectlyCompatible(InLeafType); });
+										// Without sub-property picking the struct row itself must still pass the type filter.
+										const bool bStructPassesFilter = Args.OnSubPropertyVariablePicked.IsBound() 
+											|| !Args.OnFilterVariableType.IsBound()
+											|| Args.OnFilterVariableType.Execute(VariableEntry->Type) == EFilterVariableResult::Include;
+										bPassesTypeFilter = bStructPassesFilter && HasPickableStructMember(ScriptStruct);
 									}
-								}
-
-								if (bPassesTypeFilter && Args.OnFilterVariableType.IsBound())
-								{
-									bPassesTypeFilter = (Args.OnFilterVariableType.Execute(VariableEntry->Type) == EFilterVariableResult::Include);
 								}
 
 								if (bPassesTypeFilter)
 								{
-									PropertyDescs.Emplace(Export.Identifier, VariableEntry->Type.GetContainerType(), VariableEntry->Type.GetValueType(), VariableEntry->Type.GetValueTypeObject());
+									FPropertyBagPropertyDesc& Desc = PropertyDescs.Emplace_GetRef(Export.Identifier, VariableEntry->Type.GetContainerType(), VariableEntry->Type.GetValueType(), VariableEntry->Type.GetValueTypeObject());
 								}
 							}
 						}
@@ -226,7 +226,7 @@ void SVariablePicker::HandleFieldPicked(UE::PropertyViewer::SPropertyViewer::FHa
 		FAnimNextSoftVariableReference SoftVariableReference;
 		if(GetFieldInfo(InHandle, InFields.Last(), SoftVariableReference, Type))
 		{
-			if (!IsDirectlyCompatible(Type))
+			if (!IsPickableType(Type))
 			{
 				return;  // not directly compatible — user must expand and pick a sub-property
 			}
@@ -257,7 +257,7 @@ void SVariablePicker::HandleFieldPicked(UE::PropertyViewer::SPropertyViewer::FHa
 			}
 			if (PathNames.Num() > 0 && LeafType.IsValid())
 			{
-				if (!IsDirectlyCompatible(LeafType))
+				if (!IsPickableType(LeafType))
 				{
 					return;  // intermediate struct node — user must expand further
 				}
@@ -353,19 +353,7 @@ TArray<FFieldVariant> SVariablePicker::FFieldIterator::GetFields(const UStruct* 
 			return false;
 		}
 		FAnimNextParamType Type = FAnimNextParamType::FromProperty(InProperty);
-		if (!Type.IsValid())
-		{
-			return false;
-		}
-		if (!Outer->IsDirectlyCompatible(Type))
-		{
-			return false;
-		}
-		if (Outer->Args.OnFilterVariableType.IsBound())
-		{
-			return Outer->Args.OnFilterVariableType.Execute(Type) == EFilterVariableResult::Include;
-		}
-		return true;
+		return Type.IsValid() && Outer->IsPickableType(Type);
 	};
 
 	TArray<FFieldVariant> Result;
@@ -381,7 +369,7 @@ TArray<FFieldVariant> SVariablePicker::FFieldIterator::GetFields(const UStruct* 
 			// Include struct-type properties that contain any compatible leaf at any depth (handles nested structs like FTransform -> FVector -> float)
 			if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
 			{
-				if (FUtils::FindCompatibleStructProperty(StructProp->Struct, [this](const FAnimNextParamType& InLeafType){ return Outer->IsDirectlyCompatible(InLeafType); }))
+				if (Outer->HasPickableStructMember(StructProp->Struct))
 				{
 					Result.Add(FFieldVariant(Property));
 				}
@@ -421,6 +409,17 @@ bool SVariablePicker::IsDirectlyCompatible(const FAnimNextParamType& TestType) c
 		}
 	}
 	return false;
+}
+
+bool SVariablePicker::IsPickableType(const FAnimNextParamType& TestType) const
+{
+	return IsDirectlyCompatible(TestType)
+		&& (!Args.OnFilterVariableType.IsBound() || Args.OnFilterVariableType.Execute(TestType) == EFilterVariableResult::Include);
+}
+
+bool SVariablePicker::HasPickableStructMember(const UScriptStruct* Struct) const
+{
+	return FUtils::FindCompatibleStructProperty(Struct, [this](const FAnimNextParamType& InLeafType){ return IsPickableType(InLeafType); });
 }
 
 }

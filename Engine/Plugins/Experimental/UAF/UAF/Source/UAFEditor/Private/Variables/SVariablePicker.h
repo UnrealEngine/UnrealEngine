@@ -44,6 +44,12 @@ private:
 	// Returns true unconditionally when CompatibleTypes is empty.
 	bool IsDirectlyCompatible(const FAnimNextParamType& TestType) const;
 
+	// Returns true if TestType can be picked: directly compatible and accepted by Args.OnFilterVariableType.
+	bool IsPickableType(const FAnimNextParamType& TestType) const;
+
+	// Returns true if Struct contains a pickable leaf at any depth.
+	bool HasPickableStructMember(const UScriptStruct* Struct) const;
+
 private:
 	friend class SVariablePickerRow;
 
