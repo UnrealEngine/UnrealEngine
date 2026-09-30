@@ -64,10 +64,12 @@ public:
 	FScope(
 		TWeakPtr<FAgentUndoStagingBackend> InBackend,
 		TUniquePtr<IToolCallScope> InInnerScope,
-		bool bInWindowOpen)
+		bool bInWindowOpen,
+		TWeakObjectPtr<UTransactor> InCaptureBuffer)
 		: Backend(MoveTemp(InBackend))
 		, InnerScope(MoveTemp(InInnerScope))
 		, bWindowOpen(bInWindowOpen)
+		, CaptureBuffer(MoveTemp(InCaptureBuffer))
 	{
 	}
 
@@ -84,6 +86,10 @@ public:
 		}
 	}
 
+	// TODO: Complete, Abort and the destructor act on whichever window the manager
+	// has open, not this scope's, so a DropAll followed by another tool call means
+	// the wrong window is committed or discarded. Per-tool-call windows key by id
+	// and close it.
 	virtual void Complete() override
 	{
 		if (bWindowOpen)
@@ -93,6 +99,10 @@ public:
 				PinnedBackend->GetUndoManager().CommitCaptureWindow();
 			}
 			bWindowOpen = false;
+			// Dropped here rather than left to the manager marking the buffer
+			// garbage: a close that cannot unregister the buffer leaves it alive,
+			// and this call is over either way.
+			CaptureBuffer.Reset();
 		}
 		if (InnerScope)
 		{
@@ -116,6 +126,7 @@ public:
 				}
 			}
 			bWindowOpen = false;
+			CaptureBuffer.Reset();
 		}
 		if (InnerScope)
 		{
@@ -123,10 +134,18 @@ public:
 		}
 	}
 
+	virtual TWeakObjectPtr<UTransactor> GetCaptureBuffer() const override
+	{
+		return CaptureBuffer;
+	}
+
 private:
 	TWeakPtr<FAgentUndoStagingBackend> Backend;
 	TUniquePtr<IToolCallScope> InnerScope;
 	bool bWindowOpen = false;
+
+	/** Buffer this call's edits are captured into; dropped when the call ends. */
+	TWeakObjectPtr<UTransactor> CaptureBuffer;
 };
 
 FAgentUndoStagingBackend::FAgentUndoStagingBackend(
@@ -207,8 +226,16 @@ TValueOrError<TUniquePtr<IToolCallScope>, FString> FAgentUndoStagingBackend::Beg
 		InnerScope = InnerResult.StealValue();
 	}
 
+	// Read now, while this call's window is the open one. Asking later would
+	// answer for whatever window is open then, which need not be this call's.
+	TWeakObjectPtr<UTransactor> CaptureBuffer;
+	if (bWindowOpen)
+	{
+		CaptureBuffer = UndoManager->GetCaptureBuffer();
+	}
+
 	return MakeValue(TUniquePtr<IToolCallScope>(MakeUnique<FScope>(
-		AsWeak(), MoveTemp(InnerScope), bWindowOpen)));
+		AsWeak(), MoveTemp(InnerScope), bWindowOpen, MoveTemp(CaptureBuffer))));
 }
 
 void FAgentUndoStagingBackend::OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options)

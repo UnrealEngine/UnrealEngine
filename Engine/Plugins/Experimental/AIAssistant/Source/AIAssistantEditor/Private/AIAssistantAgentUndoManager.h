@@ -11,12 +11,14 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "ToolsetRegistry/TransactionBufferOverride.h"
 
 #include "AIAssistantAgentUndoRecords.h"
 
 class UAIAssistantAgentTransBuffer;
+class UTransactor;
 enum class EPackageReloadPhase : uint8;
 class FPackageReloadedEvent;
 
@@ -92,6 +94,9 @@ public:
 
 	/** @return true while a capture window is open. */
 	bool IsCaptureWindowOpen() const;
+
+	/** @return The capture buffer, or null when no window is open. */
+	TWeakObjectPtr<UTransactor> GetCaptureBuffer() const;
 
 	/**
 	 * Undo the newest committed entry for a conversation. A record that
@@ -179,6 +184,13 @@ private:
 	{
 		FString ConversationId;
 		FString ToolCallName;
+
+		/** Registered name of this window's buffer. */
+		FName BufferName;
+
+		/** This window's buffer. */
+		TObjectPtr<UAIAssistantAgentTransBuffer> Buffer;
+
 		TSharedPtr<FAgentUndoRecordStore> Store;
 		TUniquePtr<FAgentCreatedObjectTracker> Tracker;
 		TOptional<UE::ToolsetRegistry::FTransactionBufferOverride> CaptureOverride;
@@ -215,19 +227,6 @@ private:
 	void HandleMapChange(uint32 MapChangeFlags);
 	void HandleMapOpened(const FString& Filename, bool bAsTemplate);
 	void HandlePackageReloaded(EPackageReloadPhase Phase, FPackageReloadedEvent* Event);
-
-	/**
-	 * Registered name of the capture buffer; the FName number part carries a
-	 * per-instance serial so the string part is hashed once and every
-	 * instance's name is unique.
-	 */
-	FName BufferName;
-
-	/**
-	 * Capture buffer; its FTransactionBufferManager registration under
-	 * BufferName is its only GC root, so it is used only while registered.
-	 */
-	TObjectPtr<UAIAssistantAgentTransBuffer> Buffer;
 
 	/** Open capture window, if any. */
 	TUniquePtr<FOpenWindow> OpenWindow;

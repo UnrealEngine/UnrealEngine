@@ -245,6 +245,92 @@ namespace UE::AIAssistant
 			});
 		});
 
+		Describe(TEXT("GetCaptureBuffer"), [this]
+		{
+			It(TEXT("returns the buffer while a window is open"), [this]
+			{
+				if (!TestTrue(TEXT("Opened"),
+					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+
+				TestTrue(TEXT("BufferReturned"), Manager->GetCaptureBuffer().IsValid());
+				TestEqual(
+					TEXT("IsTheInstalledBuffer"),
+					Manager->GetCaptureBuffer().Get(),
+					GEditor ? ToRawPtr(GEditor->Trans) : nullptr);
+
+				Manager->DiscardCaptureWindow();
+			});
+
+			It(TEXT("returns null when no window is open"), [this]
+			{
+				// There is no buffer between windows: one is made when a window
+				// opens and released when it closes.
+				TestFalse(TEXT("NoBuffer"), Manager->GetCaptureBuffer().IsValid());
+			});
+
+			It(TEXT("returns null again once the window is committed"), [this]
+			{
+				if (!TestTrue(TEXT("Committed"), CommitOneMutation(TEXT("conv-1"))))
+				{
+					return;
+				}
+
+				TestFalse(TEXT("NoBuffer"), Manager->GetCaptureBuffer().IsValid());
+			});
+
+			It(TEXT("kills the handle taken during a window when that window closes"), [this]
+			{
+				// A tool call keeps this handle and reinstalls the buffer on
+				// later ticks. If it stayed alive past its window, those edits
+				// would land in a buffer wired to no store, or worse to the next
+				// window's.
+				if (!TestTrue(TEXT("Opened"),
+					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				const TWeakObjectPtr<UTransactor> HandleFromFirstWindow =
+					Manager->GetCaptureBuffer();
+				if (!TestTrue(TEXT("HandleTaken"), HandleFromFirstWindow.IsValid()))
+				{
+					return;
+				}
+
+				Manager->DiscardCaptureWindow();
+
+				TestFalse(TEXT("HandleDead"), HandleFromFirstWindow.IsValid());
+			});
+
+			It(TEXT("gives a later window a different buffer than the one before it"), [this]
+			{
+				// The handle has to name one window. Reusing a single buffer
+				// would let a call that outlived its window record into the next
+				// window's store, under another conversation and tool call.
+				if (!TestTrue(TEXT("OpenedFirst"),
+					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				const TWeakObjectPtr<UTransactor> FirstBuffer = Manager->GetCaptureBuffer();
+				Manager->DiscardCaptureWindow();
+
+				if (!TestTrue(TEXT("OpenedSecond"),
+					Manager->OpenCaptureWindow(TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				const TWeakObjectPtr<UTransactor> SecondBuffer = Manager->GetCaptureBuffer();
+
+				TestTrue(TEXT("SecondBufferLive"), SecondBuffer.IsValid());
+				TestFalse(TEXT("FirstBufferDead"), FirstBuffer.IsValid());
+
+				Manager->DiscardCaptureWindow();
+			});
+		});
+
 		Describe(TEXT("UndoLastEntry"), [this]
 		{
 			It(TEXT("restores the newest committed entry"), [this]

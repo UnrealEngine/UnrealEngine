@@ -43,24 +43,6 @@ namespace UE::AIAssistant
 	{
 		check(IsInGameThread());
 
-		// A per-instance name so coexisting managers (or a leaked registration
-		// from an earlier one) can never share a buffer whose registration - its
-		// only GC root - another instance releases. The serial rides in the FName
-		// number part, so the string part is hashed once and reused.
-		static int32 NextBufferSerial = 0;
-		BufferName = FName(AgentUndoManager::BufferNamePrefix, ++NextBufferSerial);
-		Buffer = NewObject<UAIAssistantAgentTransBuffer>();
-		if (!FTransactionBufferManager::RegisterTransactionBuffer(BufferName, Buffer))
-		{
-			// An unregistered buffer has no GC root and could be collected
-			// mid-window, so refuse to use it at all; OpenCaptureWindow
-			// reports capture as unavailable.
-			UE_LOGF(LogAIAssistant, Error,
-				"Agent undo: failed to register transaction buffer '%ls'; "
-				"agent capture windows will be unavailable", *BufferName.ToString());
-			Buffer = nullptr;
-		}
-
 		ObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(
 			this, &FAgentUndoManager::HandleObjectsReinstanced);
 		PreBeginPIEHandle = UE::Editor::PIE::OnPreBegin.AddRaw(
@@ -86,11 +68,10 @@ namespace UE::AIAssistant
 		// Owner teardown: DropAll must not call back into a client that may
 		// itself be mid-destruction.
 		OnEntriesChanged = nullptr;
+
+		// DropAll closes any open window, which is what owns and unregisters
+		// that window's buffer, so nothing is left registered behind us.
 		DropAll(TEXT("agent undo manager shutting down"));
-		if (Buffer)
-		{
-			(void)FTransactionBufferManager::DestroyTransactionBuffer(BufferName);
-		}
 	}
 
 	TValueOrError<void, FString> FAgentUndoManager::OpenCaptureWindow(
@@ -119,23 +100,38 @@ namespace UE::AIAssistant
 		// reinstance inside the window; drain that work first.
 		FBlueprintCompilationManager::FlushCompilationQueueAndReinstance();
 
-		if (!Buffer)
-		{
-			return MakeError(FString(TEXT("Agent transaction buffer unavailable")));
-		}
 		OpenWindow = MakeUnique<FOpenWindow>();
-		OpenWindow->CaptureOverride.Emplace(Buffer);
+
+		// One buffer per window, registered under a name no other window uses.
+		// The registration is its only GC root, so it is created here and torn
+		// down when the window closes - which is what lets a handle to it name
+		// one window rather than whichever window happens to be open.
+		static int32 NextBufferSerial = 0;
+		OpenWindow->BufferName =
+			FName(AgentUndoManager::BufferNamePrefix, ++NextBufferSerial);
+		OpenWindow->Buffer = NewObject<UAIAssistantAgentTransBuffer>();
+		if (!FTransactionBufferManager::RegisterTransactionBuffer(
+			OpenWindow->BufferName, OpenWindow->Buffer))
+		{
+			OpenWindow.Reset();
+			return MakeError(FString(
+				TEXT("Failed to register the agent transaction buffer")));
+		}
+
+		OpenWindow->CaptureOverride.Emplace(OpenWindow->Buffer);
 		if (!OpenWindow->CaptureOverride->IsActive())
 		{
+			(void)FTransactionBufferManager::DestroyTransactionBuffer(OpenWindow->BufferName);
 			OpenWindow.Reset();
 			return MakeError(FString(
 				TEXT("Failed to override the global transaction buffer")));
 		}
+
 		OpenWindow->ConversationId = ConversationId;
 		OpenWindow->ToolCallName = ToolCallName;
 		OpenWindow->Store = MakeShared<FAgentUndoRecordStore>();
-		Buffer->SetRecordStore(OpenWindow->Store);
-		(void)Buffer->Begin(
+		OpenWindow->Buffer->SetRecordStore(OpenWindow->Store);
+		OpenWindow->Buffer->Begin(
 			AgentUndoManager::TransactionContext, FText::FromString(ToolCallName));
 		OpenWindow->Tracker = MakeUnique<FAgentCreatedObjectTracker>();
 		return MakeValue();
@@ -211,6 +207,12 @@ namespace UE::AIAssistant
 	{
 		check(IsInGameThread());
 		return OpenWindow.IsValid();
+	}
+
+	TWeakObjectPtr<UTransactor> FAgentUndoManager::GetCaptureBuffer() const
+	{
+		check(IsInGameThread());
+		return OpenWindow ? OpenWindow->Buffer : nullptr;
 	}
 
 	TOptional<TArray<FAgentRecordRestoreReport>> FAgentUndoManager::UndoLastEntry(
@@ -370,10 +372,47 @@ namespace UE::AIAssistant
 		}
 		Window->Tracker.Reset();
 
-		if (Buffer)
+		if (Window->Buffer)
 		{
-			(void)Buffer->End();
-			Buffer->SetRecordStore({});
+			Window->Buffer->End();
+			Window->Buffer->SetRecordStore({});
+		}
+
+		// Released before the buffer is destroyed: FTransactionBufferManager
+		// refuses to unregister a buffer that is still installed as the override.
+		Window->CaptureOverride.Reset();
+
+		if (Window->Buffer)
+		{
+			if (Window->Buffer->IsActive())
+			{
+				// A tool left a transaction open. Cancelled here, while GUndo is
+				// still this window's: left open, whatever ends it later would
+				// clear whichever window's GUndo is live by then, and that window
+				// would capture nothing from the Modify() calls that followed.
+				UE_LOGF(LogAIAssistant, Warning,
+					"Agent undo: tool call '%ls' left a transaction open on buffer '%ls'; "
+					"cancelling it so the next window keeps its own",
+					*Window->ToolCallName, *Window->BufferName.ToString());
+				Window->Buffer->Cancel();
+			}
+
+			if (FTransactionBufferManager::DestroyTransactionBuffer(Window->BufferName))
+			{
+				Window->Buffer->MarkAsGarbage();
+			}
+			else
+			{
+				// Only reachable when the redirect could not be restored, since
+				// the buffer is no longer active. Its registration roots it for
+				// the session, capturing into nothing. A scope that took a handle
+				// still holds one if this close came from DropAll, which does not
+				// go through the scope; only Complete and Abort drop it.
+				UE_LOGF(LogAIAssistant, Warning,
+					"Agent undo: buffer '%ls' could not be unregistered, so it keeps its "
+					"registration for the session",
+					*Window->BufferName.ToString());
+			}
 		}
 		return MoveTemp(Window->Store);
 	}

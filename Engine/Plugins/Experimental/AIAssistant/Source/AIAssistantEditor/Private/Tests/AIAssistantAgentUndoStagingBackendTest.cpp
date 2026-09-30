@@ -371,6 +371,66 @@ namespace UE::AIAssistant
 			(void)TestEqual(TEXT("InnerDecision"), Inner->PendingFileDecisionCount, 1);
 		});
 
+		Describe(TEXT("GetCaptureBuffer"), [this]
+		{
+			It(TEXT("names the buffer the call's edits are captured into"), [this]
+			{
+				// A tool call that resumes on a later tick reinstalls the
+				// redirect for each step, and this is where it gets the buffer
+				// to reinstall. Without it the steps run uncaptured.
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!TestTrue(TEXT("ScopeCreated"), Scope.IsValid()))
+				{
+					return;
+				}
+
+				TestTrue(TEXT("BufferNamed"), Scope->GetCaptureBuffer().IsValid());
+				TestEqual(
+					TEXT("IsTheManagersBuffer"),
+					Scope->GetCaptureBuffer().Get(),
+					Backend->GetUndoManager().GetCaptureBuffer().Get());
+
+				Scope->Complete();
+			});
+
+			It(TEXT("never names a later call's buffer in place of its own"), [this]
+			{
+				// The scope can outlive its window, so it must answer for the
+				// call it belongs to rather than for whichever window is open.
+				TUniquePtr<IToolCallScope> FirstScope = BeginToolCall();
+				if (!TestTrue(TEXT("FirstScope"), FirstScope.IsValid()))
+				{
+					return;
+				}
+				FirstScope->Complete();
+
+				TUniquePtr<IToolCallScope> SecondScope = BeginToolCall();
+				if (!TestTrue(TEXT("SecondScope"), SecondScope.IsValid()))
+				{
+					return;
+				}
+
+				TestFalse(
+					TEXT("FirstBufferDead"), FirstScope->GetCaptureBuffer().IsValid());
+				TestTrue(
+					TEXT("SecondBufferLive"), SecondScope->GetCaptureBuffer().IsValid());
+
+				SecondScope->Complete();
+			});
+
+			It(TEXT("names nothing once the call has completed"), [this]
+			{
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!TestTrue(TEXT("ScopeCreated"), Scope.IsValid()))
+				{
+					return;
+				}
+				Scope->Complete();
+
+				TestFalse(TEXT("NoBuffer"), Scope->GetCaptureBuffer().IsValid());
+			});
+		});
+
 		Describe(TEXT("pending file list"), [this]
 		{
 			It(TEXT("emits the touched packages when a tool call commits"), [this]
