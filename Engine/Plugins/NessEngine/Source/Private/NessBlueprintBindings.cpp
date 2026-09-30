@@ -33,6 +33,21 @@ ENGINE_API void AddUnresolvedPin(UEdGraphPin& RequestingPin, TWeakObjectPtr<UEdG
 ENGINE_API void ResolveReferencesToPin(UEdGraphPin* Pin);
 } // namespace UE::Private::EdGraphPinHelpers
 
+
+namespace UE::Ness
+{
+
+static FScopeId GetBlueprintScope() { return GUE.Scopes.Engine; }
+
+template<> struct TTypename<EEdGraphPinDirection>	{ inline static constexpr std::string_view DeclName = "EEdGraphPinDirection"; };
+template<> struct TTypename<FEdGraphPinType>		{ inline static constexpr std::string_view DeclName = "EdGraphPinType"; };
+template<> struct TTypename<UEdGraphPin>			{ inline static constexpr std::string_view DeclName = "EdGraphPin"; };
+inline FScopeId GetUEModule(TTypename<FEdGraphPinType>)			{ return GetBlueprintScope(); }
+inline FScopeId GetUEModule(TTypename<EEdGraphPinDirection>)	{ return GetBlueprintScope(); }
+inline FScopeId GetUEModule(TTypename<UEdGraphPin>)				{ return GetBlueprintScope(); }
+
+} // end namespace UE::Ness
+
 namespace UE::Ness::Blueprint
 {
 
@@ -46,18 +61,13 @@ enum class EPinResolveType : uint8
 	ReferencePassThroughConnection
 };
 
-static FScopeId GetBlueprintScope()
-{
-	return GUE.Scopes.Engine;
-}
-
 // struct id for nested ctti schema binding for UEdGraphPin (not-a-UClass)
 static FDualStructId IndexSchemaEdGraphPin()
 {
 	FType Type =
 	{
-		IndexScope<FRuntimeIds, TTypename<UEdGraphPin>>(),
-		FTypenameId(FRuntimeIds::IndexTypename("UEdGraphPin.Schema"))
+		GetBlueprintScope(),
+		FTypenameId(FRuntimeIds::IndexTypename("EdGraphPin.Schema"))
 	};
 	FStructId Id = FRuntimeIds::IndexStruct(Type);
 	return FDualStructId(Id);
@@ -366,6 +376,7 @@ void UK2Node_EditablePinBaseBinding::Load(UK2Node_EditablePinBase& Dst, FStructL
 
 namespace UE::Ness
 {
+
 void CustomBindBlueprintTypes(EBindMode Mode)
 {
 	using namespace Blueprint;
@@ -389,17 +400,4 @@ void CustomBindBlueprintTypes(EBindMode Mode)
 }
 } // namespace UE::Ness
 
-namespace UE::Ness
-{
-template<> struct TTypename<EEdGraphPinDirection>
-{ inline static constexpr std::string_view DeclName = "EEdGraphPinDirection"; };
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<EEdGraphPinDirection>>()
-{ return Blueprint::GetBlueprintScope(); }
-
-// Enable usage of FEdGraphPinType as a member in ctti reflected structs like UEdGraphPin 
-template<> struct TTypename<FEdGraphPinType>
-{ inline static constexpr std::string_view DeclName = "EdGraphPinType"; };
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FEdGraphPinType>>()
-{ return Blueprint::GetBlueprintScope(); }
-} // namespace UE::Ness
 

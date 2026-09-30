@@ -79,24 +79,19 @@ struct TStaticArrayTraitImpl<std::array<T, N>> {
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<class Ids, class Typename>
-FScopeId GetOuterScope()
-{
-	return NoId;
-}
-
-template<class Ids, class Typename>
 FScopeId IndexScope()
 {
-	// Opt: Make cached GetScopeId(), either via new namespace CTTI types (maybe NESS_REFLECT_NAMESPACE)
-	//		or some compile time string template parameters, perhaps a variadic template taking any number of chars
-	return GetOuterScope<Ids, Typename>();
+	return Ids::template GetOuterScope<Typename>();
 }
 
-template<class Ids, class Typename>
+template <class Ids>
+concept NamespaceScopedIds = requires { Ids::IndexNamespace(FAnsiStringView{}); };
+
+template<NamespaceScopedIds Ids, class Typename>
 FScopeId IndexScope() requires (Typename::Namespace.size() > 0)
 {
-	FScopeId Outer = GetOuterScope<Ids, Typename>();
-	FFlatScopeId Namespace = Ids::IndexScope(ToAnsiView(Typename::Namespace));
+	FScopeId Outer = Ids::template GetOuterScope<Typename>();
+	FFlatScopeId Namespace = Ids::IndexNamespace(ToAnsiView(Typename::Namespace));
 	return Outer ? Ids::GetIndexer().NestFlatScope(Outer, Namespace) : FScopeId(Namespace);
 }
 

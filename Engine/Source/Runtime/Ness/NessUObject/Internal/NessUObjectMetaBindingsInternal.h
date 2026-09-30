@@ -534,5 +534,5 @@ template<> struct TCustomBind<FPropertyBagContainerTypes> { using Type = FProper
 
 // traits for aux bindings
 template<> struct TOccupancyOf<FImplementedInterface> : FRequireAll {};
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FImplementedInterface>>() { return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FImplementedInterface>) { return GUE.Scopes.CoreUObject; }
 }

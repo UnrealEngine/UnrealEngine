@@ -296,6 +296,14 @@ struct FGlobals
 };
 UE_API extern FGlobals GUE;
 
+template<class Typename>
+FScopeId GetUEModule(Typename)
+{
+	// todo: uncomment after introducing NameStruct(TUEId<T>) support, which will remove most of GetUEModule call sites
+	//static_assert(!sizeof(Typename), "Missing GetUEModule(TTypename<T>) overload");
+	return NoId;
+}
+
 struct FRuntimeIds
 {
 	static FNameId				IndexName(FAnsiStringView Name)						{ return GUE.Names.MakeName(FName(Name)); }
@@ -309,7 +317,9 @@ struct FRuntimeIds
 	static FStructId			IndexStruct(FScopeId Scope, FAnsiStringView Name)	{ return GUE.Names.IndexStruct({Scope, GUE.Names.MakeTypename(Name)}); }
 	static FEnumId				IndexEnum(FType Type)								{ return GUE.Names.IndexEnum(Type); }
 	static FStructId			IndexStruct(FType Type)								{ return GUE.Names.IndexStruct(Type); }
-
+	template<class Typename>
+	static FScopeId				GetOuterScope()										{ return GetUEModule(Typename{}); }
+	// No IndexNamespace to ignore reflected namespace names and match UHT behavior 
 	static FIdIndexerBase&		GetIndexer()										{ return GUE.Names; }
 };
 
@@ -446,33 +456,43 @@ template<> struct TExternallyBound<FLinearColor, FDefaultRuntime> : std::true_ty
 template<> struct TExternallyBound<FTransform, FDefaultRuntime> : std::true_type {};
 
 // Enable usage of TObjectPtr<T> as members in ctti reflected structs
-template<typename T> struct	TTypename<TObjectPtr<T>>	{ static_assert(!sizeof(T), "Unsupported type for TObjectPtr"); };
-template<> struct TTypename<TObjectPtr<UClass>>			{ inline static constexpr std::string_view DeclName = "ClassPtr"; };
-template<> struct TTypename<TObjectPtr<UObject>>		{ inline static constexpr std::string_view DeclName = "ObjectPtr"; };
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<TObjectPtr<UClass>>>()	{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<TObjectPtr<UObject>>>()	{ return GUE.Scopes.CoreUObject; }
+template<typename T> struct	TTypename<TObjectPtr<T>>			{ static_assert(!sizeof(T), "Unsupported type for TObjectPtr"); };
+template<> struct TTypename<TObjectPtr<UClass>>					{ inline static constexpr std::string_view DeclName = "ClassPtr"; };
+template<> struct TTypename<TObjectPtr<UObject>>				{ inline static constexpr std::string_view DeclName = "ObjectPtr"; };
+inline FScopeId GetUEModule(TTypename<TObjectPtr<UClass>>)		{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TObjectPtr<UObject>>)		{ return GUE.Scopes.CoreUObject; }
 
 // custom bindings
 template<> struct TCustomBind<FFieldPath> { using Type = FFieldPathBinding; };
 template<> struct TCustomBind<FScriptDelegate> { using Type = FDelegateBinding; };
 template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = FMulticastInlineDelegateBinding; };
 
-// Temporary way to tie certain Core types to /Script/CoreUObject scope
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FName>>()					{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FText>>()					{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FIntPoint>>()				{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FQuat>>()					{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FTransform>>()				{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FVector>>()					{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FVector4>>()				{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FGuid>>()					{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FColor>>()					{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FLinearColor>>()			{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FFrameNumber>>()			{ return GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<TRange<FFrameNumber>>>()	{ return GUE.Scopes.CoreUObject; }
+// Tie Core types defined in NessCore to /Script/CoreUObject scope
+inline FScopeId GetUEModule(TTypename<FName>)					{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FText>)					{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FIntPoint>)				{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FQuat>)					{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FTransform>)				{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FVector>)					{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FVector4>)				{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FGuid>)					{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FColor>)					{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FLinearColor>)			{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FFrameNumber>)			{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TRange<FFrameNumber>>)	{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FString>)					{ return GUE.Scopes.CoreUObject; }
 
-template<> struct TTypename<FPropertyBagPropertyDesc>										{ inline static constexpr std::string_view DeclName = "PropertyBagPropertyDesc"; };
-template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FPropertyBagPropertyDesc>>()	{ return GUE.Scopes.CoreUObject; }
+template<> struct TTypename<FPropertyBagPropertyDesc>			{ inline static constexpr std::string_view DeclName = "PropertyBagPropertyDesc"; };
+inline FScopeId GetUEModule(TTypename<FPropertyBagPropertyDesc>){ return GUE.Scopes.CoreUObject; }
+
+template<typename K, typename V>
+inline FScopeId GetUEModule(TTypename<TPair<K,V>>)				{ return GUE.Scopes.CoreUObject; }
+
+template <typename T, typename F, typename A>
+inline FScopeId GetUEModule(TTypename<TSet<T, F, A>>)			{ return GUE.Scopes.CoreUObject; }
+
+template <typename K, typename V, typename A, typename F>
+inline FScopeId GetUEModule(TTypename<TMap<K, V, A, F>>)		{ return GUE.Scopes.CoreUObject; }
 
 }
 

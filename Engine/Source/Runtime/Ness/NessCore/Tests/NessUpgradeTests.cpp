@@ -48,16 +48,19 @@ struct FFixture
 
 struct FRuntimeIds
 {
-	static FNameId				IndexName(FAnsiStringView Name)		{ return GIds.MakeName(Name); }
-	static FMemberId			IndexMember(FAnsiStringView Name)	{ return GIds.NameMember(Name); }
-	static FMemberId			IndexNumeral(uint16 Numeral)		{ return GIds.IndexMemberNumeral(Numeral); }
-	static FNumeralSequence		IndexNumerals(uint32 N)				{ return GIds.IndexMemberNumerals(N); }
-	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)	{ return GIds.NameType(Name); }
-	static FConcreteTypenameId	IndexDecimal(uint64 Parameter)		{ return GIds.IndexTypenameDecimal(Parameter); }
-	static FFlatScopeId			IndexScope(FAnsiStringView Name)	{ return GIds.NameScope(Name); }
-	static FEnumId				IndexEnum(FType Type)				{ return GIds.IndexEnum(Type); }
-	static FStructId			IndexStruct(FType Type)				{ return GIds.IndexStruct(Type); }
-	static FIdIndexerBase&		GetIndexer()						{ return GIds; }
+	static FNameId				IndexName(FAnsiStringView Name)			{ return GIds.MakeName(Name); }
+	static FMemberId			IndexMember(FAnsiStringView Name)		{ return GIds.NameMember(Name); }
+	static FMemberId			IndexNumeral(uint16 Numeral)			{ return GIds.IndexMemberNumeral(Numeral); }
+	static FNumeralSequence		IndexNumerals(uint32 N)					{ return GIds.IndexMemberNumerals(N); }
+	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)		{ return GIds.NameType(Name); }
+	static FConcreteTypenameId	IndexDecimal(uint64 Parameter)			{ return GIds.IndexTypenameDecimal(Parameter); }
+	static FFlatScopeId			IndexScope(FAnsiStringView Name)		{ return GIds.NameScope(Name); }
+	static FEnumId				IndexEnum(FType Type)					{ return GIds.IndexEnum(Type); }
+	static FStructId			IndexStruct(FType Type)					{ return GIds.IndexStruct(Type); }
+	template<class Typename>
+	static inline FScopeId		GetOuterScope()							{ return NoId; }
+	static FFlatScopeId 		IndexNamespace(FAnsiStringView Name)	{ return IndexScope(Name); }
+	static FIdIndexerBase&		GetIndexer()							{ return GIds; }
 };
 
 struct FDefaultRuntime

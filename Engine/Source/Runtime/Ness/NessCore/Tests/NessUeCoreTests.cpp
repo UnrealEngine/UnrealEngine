@@ -43,16 +43,19 @@ static FCustomBindingsOverlay		GDeltaCustoms(GCustoms);
 
 struct FRuntimeIds
 {
-	static FNameId						IndexName(FAnsiStringView Name)		{ return GNames.MakeName(FName(Name)); }
-	static FMemberId					IndexMember(FAnsiStringView Name)	{ return GNames.NameMember(FName(Name)); }
-	static FMemberId					IndexNumeral(uint16 Numeral)		{ return GNames.IndexMemberNumeral(Numeral); }
-	static FNumeralSequence				IndexNumerals(uint32 N)				{ return GNames.IndexMemberNumerals(N); }
-	static FConcreteTypenameId			IndexTypename(FAnsiStringView Name)	{ return GNames.NameType(FName(Name)); }
-	static FConcreteTypenameId			IndexDecimal(uint64 Parameter)		{ return GNames.IndexTypenameDecimal(Parameter); }
-	static FFlatScopeId					IndexScope(FAnsiStringView Name)	{ return GNames.NameScope(FName(Name)); }
-	static FEnumId						IndexEnum(FType Type)				{ return GNames.IndexEnum(Type); }
-	static FStructId					IndexStruct(FType Type)				{ return GNames.IndexStruct(Type); }
-	static FIdIndexerBase&				GetIndexer()						{ return GNames; }
+	static FNameId					IndexName(FAnsiStringView Name)			{ return GNames.MakeName(FName(Name)); }
+	static FMemberId				IndexMember(FAnsiStringView Name)		{ return GNames.NameMember(FName(Name)); }
+	static FMemberId				IndexNumeral(uint16 Numeral)			{ return GNames.IndexMemberNumeral(Numeral); }
+	static FNumeralSequence			IndexNumerals(uint32 N)					{ return GNames.IndexMemberNumerals(N); }
+	static FConcreteTypenameId		IndexTypename(FAnsiStringView Name)		{ return GNames.NameType(FName(Name)); }
+	static FConcreteTypenameId		IndexDecimal(uint64 Parameter)			{ return GNames.IndexTypenameDecimal(Parameter); }
+	static FFlatScopeId				IndexScope(FAnsiStringView Name)		{ return GNames.NameScope(FName(Name)); }
+	static FEnumId					IndexEnum(FType Type)					{ return GNames.IndexEnum(Type); }
+	static FStructId				IndexStruct(FType Type)					{ return GNames.IndexStruct(Type); }
+	template<class Typename>
+	static inline FScopeId			GetOuterScope()							{ return NoId; }
+	static FFlatScopeId 			IndexNamespace(FAnsiStringView Name)	{ return IndexScope(Name); }
+	static FIdIndexerBase&			GetIndexer()							{ return GNames; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

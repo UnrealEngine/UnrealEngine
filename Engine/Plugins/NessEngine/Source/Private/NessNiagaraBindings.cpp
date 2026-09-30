@@ -138,6 +138,4 @@ template<> struct TOccupancyOf<FNiagaraTypeDefinition> : FRequireAll {};
 template<> struct TOccupancyOf<FNiagaraTypeDefinitionHandle> : FRequireAll {};
 
 // todo: Optionally add a fake "/Script/Niagara" scope to these non-reflected class internal native enums?
-// template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FNiagaraTypeDefinition::FUnderlyingType>>()	{ return Niagara::GetNiagaraScope(); }
-// template<> inline FScopeId GetOuterScope<FRuntimeIds, TTypename<FNiagaraTypeDefinition::FTypeFlags>>()		{ return Niagara::GetNiagaraScope(); }
 } // namespace UE::Ness
