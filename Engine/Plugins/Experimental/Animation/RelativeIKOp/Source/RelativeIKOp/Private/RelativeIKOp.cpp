@@ -667,6 +667,19 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 			AddRelEdge(NodeIdxB, NodeIdxA);
 		}
 		
+		// Add a floor-edge
+		AddRelEdge(NodeIdxA, FloorNodeIdx, true);
+	}
+	
+	for (int32 EffectorIdx=0; EffectorIdx < NumEffectors; ++EffectorIdx)
+	{
+		int32 NodeIdxA = EffectorIdx + EffectorStartIdx;
+		
+		const FName SourceBoneName = RelNodes[NodeIdxA].BoneName;
+		const TPair<FName,const FResolvedBoneChain*>* ChainPair = SourceEffectorChainMap.FindByPredicate(
+			[SourceBoneName](const TPair<FName,const FResolvedBoneChain*>& MapEntry){return (MapEntry.Key == SourceBoneName);});
+		const FResolvedBoneChain* ResolvedChain = (ChainPair) ? ChainPair->Value : nullptr;
+		
 		// Fix start point so we only create single-direction effector-effector edges
 		for (int32 EffectorIdxB=EffectorIdx+1; EffectorIdxB < NumEffectors; ++EffectorIdxB)
 		{
@@ -699,9 +712,6 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 			// Add in "old bake-style ordering"
 			AddRelEdge(NodeIdxA, NodeIdxB);
 		}
-		
-		// Add a floor-edge
-		AddRelEdge(NodeIdxA, FloorNodeIdx, true);
 	}
 	
 	// Make pin (effector) edges
@@ -737,9 +747,9 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 			int32 NodeIdxB = EffectorIdx + EffectorStartIdx;
 			// Skip edges for tracking bones we can't find in skel
 			// TODO: Can we do a chain (of parent) rejection, and should we?
-			FName TrackingBoneName = RelNodes[NodeIdxB].BoneName;
-			int32 TrackingBoneIdx = SourceSkeleton.FindBoneIndexByName(TrackingBoneName);
-			if (TrackingBoneIdx == INDEX_NONE)
+			FName EffectorBoneName = RelNodes[NodeIdxB].BoneName;
+			int32 EffectorBoneIdx = SourceSkeleton.FindBoneIndexByName(EffectorBoneName);
+			if (EffectorBoneIdx == INDEX_NONE)
 			{
 				continue;
 			}
@@ -754,6 +764,20 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 		AddRelEdge(NodeIdxA, FloorNodeIdx, true);
 	}
 
+	const int32 RuntimeNodesNum = RelNodes.Num();
+	RuntimeNodePairToNodeEdgeMapping.Init(INDEX_NONE,RuntimeNodesNum*RuntimeNodesNum);
+	for (int32 EdgeIdx=0; EdgeIdx < RuntimeGraphData.Edges.Num(); ++EdgeIdx)
+	{
+		const int32 EdgeNodeAIdx = 2*EdgeIdx;
+		const int32 NodeAIdx = RuntimeGraphData.EdgeNodes[EdgeNodeAIdx].NodeIndex;
+		
+		const int32 EdgeNodeBIdx = 2*EdgeIdx+1;
+		const int32 NodeBIdx = RuntimeGraphData.EdgeNodes[EdgeNodeBIdx].NodeIndex;
+		
+		RuntimeNodePairToNodeEdgeMapping[NodeAIdx*RuntimeNodesNum+NodeBIdx] = EdgeNodeAIdx;
+		RuntimeNodePairToNodeEdgeMapping[NodeBIdx*RuntimeNodesNum+NodeAIdx] = EdgeNodeBIdx;
+	}
+	
 	TArray<bool> VisitedEffectorEdges;
 	VisitedEffectorEdges.Init(false, Settings.EffectorEffectorEdges.Num());
 	TArray<int32> EffectorEdgeNodeIndex;
@@ -962,7 +986,8 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 	
 	const UPhysicsAsset* TargetPhysAsset = (Settings.IntersectPhysicsAssetOverride) ? Settings.IntersectPhysicsAssetOverride : TargetPhysicsAsset;
 	const TArray<FRelativeBodyNodeData>& RuntimeNodeData = RuntimeGraphData.Nodes;
-
+	const TArray<FRelativeBodyEdgeNodeData>& RuntimeEdgeNodeData = RuntimeGraphData.EdgeNodes;
+	
 	// TODO: Generalize this as base-setup or specialization for relative ops (pelvis as well)
 	// Setup node runtime data
 	const FName FloorName = FName("Floor");
@@ -1090,13 +1115,30 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 		UpdateNodeChainInfo(PoseOverlay, NodeIdx, TargetBoneName);
 	}
 	
+	const int32 RuntimeNodesNum = RuntimeGraphData.Nodes.Num();
+	
 	// TODO: This is in prep for a hybrid bake/runtime graph
 	// set baked/constraint type for all edges
 	EdgeFrameData.Init({}, GraphData.Edges.Num());
+	TArray<int32> RunTimeEdgeIdxToEdgeIdx;
+	RunTimeEdgeIdxToEdgeIdx.Init(INDEX_NONE, RuntimeGraphData.Edges.Num());
 	for (int32 EdgeIdx=0; EdgeIdx < GraphData.Edges.Num(); ++EdgeIdx)
 	{
+		const int32 EdgeNodeAIdx = 2*EdgeIdx;
+		const int32 NodeAIdx = GraphData.EdgeNodes[EdgeNodeAIdx].NodeIndex;
+		const FName NodeABoneName = GraphData.Nodes[NodeAIdx].BoneName;
+		const int32 RuntimeNodeIdxA = (bUseBakedData) ? RuntimeNodeData.IndexOfByPredicate([NodeABoneName](const FRelativeBodyNodeData& Node){return Node.BoneName == NodeABoneName;}) : NodeAIdx;
+		
 		const int32 EdgeNodeBIdx = 2*EdgeIdx+1;
 		const int32 NodeBIdx = GraphData.EdgeNodes[EdgeNodeBIdx].NodeIndex;
+		const FName NodeBBoneName = GraphData.Nodes[NodeBIdx].BoneName;
+		const int32 RuntimeNodeIdxB = (bUseBakedData) ? RuntimeNodeData.IndexOfByPredicate([NodeBBoneName](const FRelativeBodyNodeData& Node){return Node.BoneName == NodeBBoneName;}) : NodeBIdx;
+		if (RuntimeNodeIdxA != INDEX_NONE && RuntimeNodeIdxB != INDEX_NONE && RuntimeNodePairToNodeEdgeMapping[RuntimeNodeIdxA*RuntimeNodesNum+RuntimeNodeIdxB] != INDEX_NONE)
+		{
+			int32 RuntimeEdgeIdx = RuntimeNodePairToNodeEdgeMapping[RuntimeNodeIdxA*RuntimeNodesNum+RuntimeNodeIdxB]/2;
+			RunTimeEdgeIdxToEdgeIdx[RuntimeEdgeIdx] = EdgeIdx;
+		}
+		
 		const bool bFloor = (GraphData.Nodes[NodeBIdx].BoneName == FloorName);
 		const bool bFullPlant = (bFloor && Settings.bRunPlanting);
 		const ERelativeBodyNodeConstraintType BaseConstraintType = EdgeFrameData[EdgeIdx].ConstraintType = GraphData.Edges[EdgeIdx].ConstraintType;
@@ -1104,6 +1146,49 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 		EdgeFrameData[EdgeIdx].EdgeIdx = EdgeIdx;
 		EdgeFrameData[EdgeIdx].bIsBaked = bUseBakedData;
 		EdgeFrameData[EdgeIdx].ConstraintType = (bFullPlant) ? ERelativeBodyNodeConstraintType::Full : BaseConstraintType;
+	}
+	
+	// Add all tracking (non-moving relative to animation volumes)
+	for (int32 TrackingIdx=0; TrackingIdx < Settings.TrackingVolumes.Num(); ++TrackingIdx)
+	{
+		FRelativeNodeSettingEntry& TrackingVolume = Settings.TrackingVolumes[TrackingIdx];
+		const int32 RuntimeNodeIdxA = TrackingIdx;
+		
+		for (int32 EdgeSettingIdx = 0; EdgeSettingIdx < TrackingVolume.NodeEdges.Num(); ++EdgeSettingIdx)
+		{
+			const FName NodeBBoneName = TrackingVolume.NodeEdges[EdgeSettingIdx].NodeB;
+			const int32 RuntimeNodeIdxB = RuntimeNodeData.IndexOfByPredicate([NodeBBoneName](const FRelativeBodyNodeData& Node){return Node.BoneName == NodeBBoneName;});
+			if (RuntimeNodeIdxB != INDEX_NONE)
+			{
+				int32 RuntimeEdgeIdx = RuntimeNodePairToNodeEdgeMapping[RuntimeNodeIdxA*RuntimeNodesNum+RuntimeNodeIdxB]/2;
+				if (RuntimeNodePairToNodeEdgeMapping[RuntimeNodeIdxA*RuntimeNodesNum+RuntimeNodeIdxB] != INDEX_NONE && RunTimeEdgeIdxToEdgeIdx[RuntimeEdgeIdx] != INDEX_NONE)
+				{
+					EdgeFrameData[RunTimeEdgeIdxToEdgeIdx[RuntimeEdgeIdx]].Weight = TrackingVolume.NodeEdges[EdgeSettingIdx].Weight;
+				}
+			}
+		}
+	}
+	for (int32 EffectorIdx=0; EffectorIdx < Settings.EffectorVolumes.Num(); ++EffectorIdx)
+	{
+		const FRelativeNodeSettingEntry& Effector = Settings.EffectorVolumes[EffectorIdx];
+		const FName SourceBoneName = Effector.SourceBone.BoneName;
+		const int32 RuntimeNodeIdxA = RuntimeNodeData.IndexOfByPredicate([SourceBoneName](const FRelativeBodyNodeData& Node){return Node.BoneName == SourceBoneName;});
+		if (RuntimeNodeIdxA != INDEX_NONE)
+		{
+			for (int32 EdgeSettingIdx = 0; EdgeSettingIdx < Effector.NodeEdges.Num(); ++EdgeSettingIdx)
+			{
+				const FName NodeBBoneName = Effector.NodeEdges[EdgeSettingIdx].NodeB;
+				const int32 RuntimeNodeIdxB = RuntimeNodeData.IndexOfByPredicate([NodeBBoneName](const FRelativeBodyNodeData& Node){return Node.BoneName == NodeBBoneName;});
+				if (RuntimeNodeIdxB != INDEX_NONE)
+				{
+					int32 RuntimeEdgeIdx = RuntimeNodePairToNodeEdgeMapping[RuntimeNodeIdxA*RuntimeNodesNum+RuntimeNodeIdxB]/2;
+					if (RuntimeNodePairToNodeEdgeMapping[RuntimeNodeIdxA*RuntimeNodesNum+RuntimeNodeIdxB] != INDEX_NONE && RunTimeEdgeIdxToEdgeIdx[RuntimeEdgeIdx] != INDEX_NONE)
+					{
+						EdgeFrameData[RunTimeEdgeIdxToEdgeIdx[RuntimeEdgeIdx]].Weight = Effector.NodeEdges[EdgeSettingIdx].Weight;
+					}
+				}
+			}
+		}
 	}
 	
 	// TODO: Should init this somewhere else but this is fine for now

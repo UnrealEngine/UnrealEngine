@@ -15,6 +15,23 @@ enum class EGroundPlaneSpace : uint8
 	WorldSpace,
 };
 
+
+// Represents a node edge entry
+USTRUCT(BlueprintType)
+struct FRelativeNodeEdgeSettingEntry
+{
+	GENERATED_BODY()
+	
+	// Interacting node
+	UPROPERTY(EditAnywhere, Category = "Edge")
+	FName NodeB = NAME_None;
+
+	// Per-edge weight modifier
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
+	double Weight = 1.0;
+};
+
+
 // A bone + runtime weight used for both movable effectors and fixed tracking volumes
 USTRUCT(BlueprintType)
 struct FRelativeNodeSettingEntry
@@ -28,6 +45,9 @@ struct FRelativeNodeSettingEntry
 	// Per-node weight modifier
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
 	double Weight = 1.0;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	TArray<FRelativeNodeEdgeSettingEntry> NodeEdges = {};
 };
 
 // Represents a single effector-effector edge entry

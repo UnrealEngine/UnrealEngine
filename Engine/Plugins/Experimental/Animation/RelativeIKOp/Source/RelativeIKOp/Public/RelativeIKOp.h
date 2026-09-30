@@ -579,6 +579,7 @@ private:
 	// Runtime anim attribute graph/frame data (Init/Run computed)
 	FRelativeBodyGraphData RuntimeGraphData;
 	FRelativeBodyFrameData RuntimeFrameData;
+	TArray<int32> RuntimeNodePairToNodeEdgeMapping;
 	// Runtime volume data for sources (node-indexed csrs)
 	FRelativeNodeVolumesContainer BaseSourceNodeVolumes;
 	// Target volume data (node-indexed csrs) used for intersection bake/runtime built
