@@ -92,7 +92,7 @@ namespace EpicGames.Horde.Storage
 						"CREATE INDEX DirectoryParents ON Directories(parentDirectoryId);", cancellationToken);
 
 					await connection.ExecuteAsync(
-						"INSERT INTO Directories VALUES (0, NULL, \"\");", cancellationToken);
+						"INSERT INTO Directories VALUES (0, NULL, '');", cancellationToken);
 
 					// Configure the files table
 					await connection.ExecuteAsync(
