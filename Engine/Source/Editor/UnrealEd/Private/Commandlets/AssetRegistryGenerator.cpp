@@ -2078,6 +2078,9 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 
 	UpdateCollectionAssetData();
 
+	// Serializes and writes the development registry while the runtime registry is built below; joined before returning.
+	TOptional<UE::Tasks::TTask<uint64>> DevelopmentWriteTask;
+
 	// Write development first
 	if (DevelopmentSaveOptions.bSerializeAssetRegistry)
 	{
@@ -2088,37 +2091,45 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 		if (bSerializeDevelopmentAssetRegistry)
 		{
 			// Make a copy of the state so it can be filtered independently
-			FAssetRegistryState DevelopmentState;
-			DevelopmentState.InitializeFromExisting(State, DevelopmentSaveOptions);
+			TSharedRef<FAssetRegistryState> DevelopmentState = MakeShared<FAssetRegistryState>();
+			DevelopmentState->InitializeFromExisting(State, DevelopmentSaveOptions);
 			// No need to call FilterTags; it is called by InitializeFromExisting
 
-			// Create development registry data, used for DLC cooks, incremental cooks, and editor viewing
-			FBufferArchive64 SerializedAssetRegistry;
-
-			DevelopmentState.Save(SerializedAssetRegistry, DevelopmentSaveOptions);
-
-			UE::Tasks::TTask<uint64> HashTask = UE::Tasks::Launch(TEXT("HashDevelopmentAssetRegistry"),
-			 [&SerializedAssetRegistry]()
+			// Make a copy of the state so it can be filtered and saved independently
+			auto WriteDevelopmentRegistry =
+				[DevelopmentState, DevelopmentSaveOptions, PlatformSandboxPath, NumAssets = State.GetNumAssets()]()
 			{
-				FMemoryView ToHash = MakeMemoryView(SerializedAssetRegistry);
-				return UE::Cook::FCookMetadataState::ComputeHashOfDevelopmentAssetRegistry(ToHash);
-			});
+				LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
+				// Create development registry data, used for DLC cooks, incremental cooks, and editor viewing
+				FBufferArchive64 SerializedAssetRegistry;
 
-			// Save the generated registry
-			FFileHelper::SaveArrayToFile(SerializedAssetRegistry, *PlatformSandboxPath);
+				DevelopmentState->Save(SerializedAssetRegistry, DevelopmentSaveOptions);
 
-			uint64 WaitStartTime = FPlatformTime::Cycles64();
-			uint64 DevArXxHash = HashTask.GetResult();
-			double WaitTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - WaitStartTime);
+				UE::Tasks::TTask<uint64> HashTask = UE::Tasks::Launch(TEXT("HashDevelopmentAssetRegistry"),
+				 [&SerializedAssetRegistry]()
+				{
+					FMemoryView ToHash = MakeMemoryView(SerializedAssetRegistry);
+					return UE::Cook::FCookMetadataState::ComputeHashOfDevelopmentAssetRegistry(ToHash);
+				});
 
-			UE_LOGF(LogAssetRegistryGenerator, Display, 
-				"Generated development asset registry %ls num assets %d, size is %5.2fkb, "
-				"XxHash64[LE] = 0x%" UINT64_X_FMT ", waited on hash %.2f seconds",
-				*PlatformSandboxPath, State.GetNumAssets(), (float)SerializedAssetRegistry.Num() / 1024.f, 
-				DevArXxHash, WaitTime
-				);
+				// Save the generated registry
+				FFileHelper::SaveArrayToFile(SerializedAssetRegistry, *PlatformSandboxPath);
 
-			OutDevelopmentAssetRegistryHash = DevArXxHash;
+				uint64 WaitStartTime = FPlatformTime::Cycles64();
+				uint64 DevArXxHash = HashTask.GetResult();
+				double WaitTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - WaitStartTime);
+
+				UE_LOGF(LogAssetRegistryGenerator, Display,
+					"Generated development asset registry %ls num assets %d, size is %5.2fkb, "
+					"XxHash64[LE] = 0x%" UINT64_X_FMT ", waited on hash %.2f seconds",
+					*PlatformSandboxPath, NumAssets, (float)SerializedAssetRegistry.Num() / 1024.f,
+					DevArXxHash, WaitTime
+					);
+				return DevArXxHash;
+			};
+
+			DevelopmentWriteTask.Emplace(UE::Tasks::Launch(TEXT("WriteDevelopmentAssetRegistry"),
+				MoveTemp(WriteDevelopmentRegistry)));
 		}
 
 		if (bGenerateChunks || FParse::Param(FCommandLine::Get(), TEXT("ForceGenerateAllChunksInfo")))
@@ -2228,7 +2239,12 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 			UE_LOGF(LogAssetRegistryGenerator, Display, "Generated asset registry num assets %d, size is %5.2fkb", NumAssets, (float)SerializedAssetRegistry.Num() / 1024.f);
 		}
 	}
-	
+
+	if (DevelopmentWriteTask.IsSet())
+	{
+		OutDevelopmentAssetRegistryHash = DevelopmentWriteTask->GetResult();
+	}
+
 	return true;
 }
 
