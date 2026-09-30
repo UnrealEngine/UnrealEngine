@@ -559,6 +559,12 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetRegistry::UnregisterToolsetPermissionProvider(const TScriptInterface<IToolsetPermissionProvider>& Provider)
 	{
+		// Modules unregister from ShutdownModule, after PurgeAllUObjectsOnExit has freed the providers. Same guard as UnregisterToolsetClass.
+		if (!UObjectInitialized())
+		{
+			return false;
+		}
+
 		CleanupGarbageCollectedPermissionProviders();
 
 		if (Provider.GetInterface() == nullptr
