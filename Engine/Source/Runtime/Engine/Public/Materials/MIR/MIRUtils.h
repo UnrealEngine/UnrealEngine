@@ -4,6 +4,7 @@
 #include "Containers/Array.h"
 #include "MaterialValueType.h"
 #include "Misc/MemStack.h"
+#include "Templates/TypeHash.h"
 
 #if WITH_EDITOR
 
@@ -134,6 +135,17 @@ uint32 ArrayViewHash(TArrayView<T> Array)
 	{
 		Hash = HashCombine(Hash, GetTypeHash(Element));
 	}
+	return Hash;
+}
+
+// Combines the hashes of the given values in order using HashCombineFast.
+// Requires GetTypeHash to be defined for each value type.
+template <typename T, typename... TArgs>
+uint32 HashCombineAll(const T& Value, const TArgs&... Args)
+{
+	using ::GetTypeHash;
+	uint32 Hash = GetTypeHash(Value);
+	((Hash = HashCombineFast(Hash, GetTypeHash(Args))), ...);
 	return Hash;
 }
 

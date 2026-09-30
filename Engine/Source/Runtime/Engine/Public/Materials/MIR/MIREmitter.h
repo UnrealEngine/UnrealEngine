@@ -454,7 +454,14 @@ public:
 	//    if (Value) { /* handle case when value is provided */ }
 	// 
 	// Keep in mind that a reference can be null or hold FInvalid.
+	//
+	// The producer is read in the variant the current expression is built for (see GetVariant), so an expression that
+	// passes a value through forwards its variant without doing anything.
 	[[nodiscard]] UE_API FValueRef TryInput(const FExpressionInput* Input);
+
+	// TryInput reading variant InVariant of the producer instead of the current one. Only on-demand producers are built
+	// per variant, any other producer serves every variant with its default build.
+	[[nodiscard]] UE_API FValueRef TryInput(const FExpressionInput* Input, uint64 InVariant);
 
 	// TryInput for a SubstrateData input of a Substrate operator node. Substrate nodes are built once per operator
 	// position, so the operator names the position its child occupies (its FSubstrateOperator LeftIndex or RightIndex)
@@ -462,9 +469,22 @@ public:
 	// the child position when it pre-builds inputs.
 	UE_API FValueRef TrySubstrateInput(const FExpressionInput* Input, int32 ChildOperatorIndex);
 
-	// Retrieves the value flowing into given input.
+	// Retrieves the value flowing into given input, in the current variant like TryInput.
 	// If the value is missing, it returns the error value (see Error).
 	[[nodiscard]] UE_API FValueRef Input(const FExpressionInput* Input);
+
+	// Input reading variant InVariant of the producer instead of the current one, see TryInput.
+	[[nodiscard]] UE_API FValueRef Input(const FExpressionInput* Input, uint64 InVariant);
+
+	// Returns the variant the current expression is being built for, as chosen by the consumer that requested it (see
+	// TryInput). Zero is the default build. The meaning of other values is up to the expressions producing and consuming
+	// it, which typically build only the part of their result the variant asks for.
+	uint64 GetVariant() const { return Variant; }
+
+	// Returns the only output the current expression is being built for, or INDEX_NONE when it builds all of them.
+	// The builder builds an on-demand expression once per requested output when that breaks an expression loop, see
+	// FBuildModuleParams::bBreakLoopsPerOutput.
+	int32 GetRequestedOutput() const { return RequestedOutput; }
 
 	// If the input has no value flowing in (e.g., because the input is disconnected),
 	// these DefaultXXX() functions will emit a constant value, bind it to the input, and
@@ -595,7 +615,11 @@ public:
 	// A null reference otherwise. Does not report an error if the value is missing.
 	// If the expression opts into on-demand input resolution (see UMaterialExpression::GetBuildParams)
 	// and the dependency hasn't been built yet, sets Pending and returns FInvalid; use UE_MIR_CHECK to defer.
+	// The producer is read in the current variant, see TryInput.
 	[[nodiscard]] UE_API FValueRef TrySubgraphInput(int32 InputIndex);
+
+	// TrySubgraphInput reading variant InVariant of the producer instead of the current one, see TryInput.
+	[[nodiscard]] UE_API FValueRef TrySubgraphInput(int32 InputIndex, uint64 InVariant);
 
 	// Retrieves the value from the subgraph expression's input pin at the given index.
 	// If the value is missing, it returns the error value (see Error).
@@ -1251,6 +1275,10 @@ private:
 
 	// Substrate operator position the current expression is built for, INDEX_NONE outside the Substrate tree. Set by the builder.
 	int32 SubstrateOperatorIndex = INDEX_NONE;
+
+	// Variant and single requested output the current expression is built for, see GetVariant() and GetRequestedOutput(). Set by the builder.
+	uint64 Variant = 0;
+	int32 RequestedOutput = INDEX_NONE;
 
 	// Bit set per MaterialAttributes aggregate slot that received a non-null custom-output assignment in any Aggregate() call.
 	uint64 CustomAttributesBitmask = 0;

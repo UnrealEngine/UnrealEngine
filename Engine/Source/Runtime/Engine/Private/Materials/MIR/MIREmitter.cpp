@@ -701,12 +701,17 @@ FValueRef FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* 
 
 FValueRef FEmitter::TryInput(const FExpressionInput* InInput)
 {
-	return ResolveRequestedInput(InInput, Internal::RequestInputValue(ModuleBuilder, InInput));
+	return TryInput(InInput, Variant);
+}
+
+FValueRef FEmitter::TryInput(const FExpressionInput* InInput, uint64 InVariant)
+{
+	return ResolveRequestedInput(InInput, Internal::RequestInputValue(ModuleBuilder, InInput, InVariant));
 }
 
 FValueRef FEmitter::TrySubstrateInput(const FExpressionInput* InInput, int32 ChildOperatorIndex)
 {
-	return ResolveRequestedInput(InInput, Internal::RequestInputValue(ModuleBuilder, InInput, ChildOperatorIndex));
+	return ResolveRequestedInput(InInput, Internal::RequestInputValue(ModuleBuilder, InInput, Variant, ChildOperatorIndex));
 }
 
 FValueRef FEmitter::ResolveRequestedInput(const FExpressionInput* InInput, TOptional<FValue*> Result)
@@ -734,7 +739,12 @@ FValueRef FEmitter::ResolveRequestedInput(const FExpressionInput* InInput, TOpti
 
 FValueRef FEmitter::Input(const FExpressionInput* InInput)
 {
-	FValueRef Value = TryInput(InInput);
+	return Input(InInput, Variant);
+}
+
+FValueRef FEmitter::Input(const FExpressionInput* InInput, uint64 InVariant)
+{
+	FValueRef Value = TryInput(InInput, InVariant);
 	if (!Value)
 	{
 		return Value.To(Errorf(TEXT("Missing '%s' input value."), *SlowFindInputName(Expression, InInput).ToString()));
@@ -1151,7 +1161,12 @@ void FEmitter::Subgraph(FName Name, int32 NumInputs, TArrayView<FSubgraphOutputM
 
 FValueRef FEmitter::TrySubgraphInput(int32 InputIndex)
 {
-	TOptional<FValue*> Result = Internal::RequestSubgraphInputValue(ModuleBuilder, InputIndex);
+	return TrySubgraphInput(InputIndex, Variant);
+}
+
+FValueRef FEmitter::TrySubgraphInput(int32 InputIndex, uint64 InVariant)
+{
+	TOptional<FValue*> Result = Internal::RequestSubgraphInputValue(ModuleBuilder, InputIndex, InVariant);
 	if (!Result.IsSet())
 	{
 		check(bExpressionRequestsInputsOnDemand);

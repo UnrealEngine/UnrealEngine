@@ -70,31 +70,26 @@ struct FSubstratePosition
 
 	friend uint32 GetTypeHash(const FSubstratePosition& Position)
 	{
-		return HashCombineFast(GetTypeHash(Position.OperatorIndex), GetTypeHash(static_cast<uint8>(Position.CompilationContext)));
+		return HashCombineAll(Position.OperatorIndex, static_cast<uint8>(Position.CompilationContext));
 	}
 };
 
 // Identifies one build of an expression in FModuleBuilder. The same expression builds separately per subgraph
-// instantiation and per Substrate operator position.
+// instantiation, per Substrate operator position, per variant its consumers request (see FEmitter::TryInput) and, when
+// breaking a loop, per requested output (see FModuleBuilder::TryBreakLoop).
 struct FExpressionKey
 {
 	UMaterialExpression* Expression{};
 	FSubgraphContext* Context{};
-	FSubstratePosition Position;
+	FSubstratePosition Position; // MIR_TODO: the Substrate operator position is also chosen by the consumer (see TrySubstrateInput); consider folding it into Variant.
+	uint64 Variant = 0;
+	int32 RequestedOutput = INDEX_NONE;
 
-	bool operator==(const FExpressionKey& Other) const
-	{
-		return Expression == Other.Expression && Context == Other.Context && Position == Other.Position;
-	}
-
-	bool operator!=(const FExpressionKey& Other) const
-	{
-		return !(*this == Other);
-	}
+	bool operator==(const FExpressionKey& Other) const = default;
 
 	friend uint32 GetTypeHash(const FExpressionKey& Key)
 	{
-		return HashCombineFast(HashCombineFast(GetTypeHash(Key.Expression), GetTypeHash(Key.Context)), GetTypeHash(Key.Position));
+		return HashCombineAll(Key.Expression, Key.Context, Key.Position, Key.Variant, Key.RequestedOutput);
 	}
 };
 
@@ -104,15 +99,14 @@ struct FOutputKey
 	const FExpressionOutput* Output{};
 	FSubgraphContext* Context{};
 	FSubstratePosition Position;
+	uint64 Variant = 0;
+	int32 RequestedOutput = INDEX_NONE;
 
-	bool operator==(const FOutputKey& Other) const
-	{
-		return Output == Other.Output && Context == Other.Context && Position == Other.Position;
-	}
+	bool operator==(const FOutputKey& Other) const = default;
 
 	friend uint32 GetTypeHash(const FOutputKey& Key)
 	{
-		return HashCombineFast(HashCombineFast(GetTypeHash(Key.Output), GetTypeHash(Key.Context)), GetTypeHash(Key.Position));
+		return HashCombineAll(Key.Output, Key.Context, Key.Position, Key.Variant, Key.RequestedOutput);
 	}
 };
 
@@ -166,6 +160,19 @@ struct MIR::Internal::FModuleBuilder
 
 	// Substrate position currently being processed, unset outside the Substrate tree.
 	FSubstratePosition CurrentPosition;
+
+	// Variant and single requested output currently being processed, see FExpressionKey.
+	uint64 CurrentVariant = 0;
+	int32 CurrentRequestedOutput = INDEX_NONE;
+
+	// Expressions found on a loop, built once per requested output from then on, see TryBreakLoop.
+	TSet<UMaterialExpression*> PerOutputExpressions;
+
+	// Values the expression being built read from its inputs once a loop was broken, see PushInputConnectionInsight.
+	TMap<const FExpressionInput*, MIR::FValue*> BuiltInputValues;
+
+	// Set when a loop was broken; in-flight builds must be discarded before the traversal continues.
+	bool bRestartTraversal = false;
 
 	// Expression build stack, entries from any context interleave naturally.
 	TArray<FExpressionKey> ExpressionStack;
@@ -493,6 +500,7 @@ struct MIR::Internal::FModuleBuilder
 	void ResetToRootScope()
 	{
 		CurrentContext = RootContext;
+		SetCurrentVariant(0, INDEX_NONE);
 		SetCurrentPosition(FSubstratePosition{});
 	}
 
@@ -506,6 +514,15 @@ struct MIR::Internal::FModuleBuilder
 		{
 			Params.SubstrateTranslatorData->CurrentSubstrateCompilationContext = Position.CompilationContext;
 		}
+	}
+
+	// Makes Variant and RequestedOutput the active ones, also exposing them to the expression through the emitter.
+	void SetCurrentVariant(uint64 Variant, int32 RequestedOutput)
+	{
+		CurrentVariant = Variant;
+		CurrentRequestedOutput = RequestedOutput;
+		Emitter.Variant = Variant;
+		Emitter.RequestedOutput = RequestedOutput;
 	}
 
 	// Root position of the Substrate tree in the given compilation context, unset when the topology pass registered no root.
@@ -546,6 +563,7 @@ struct MIR::Internal::FModuleBuilder
 		const FExpressionKey Top = ExpressionStack.Last();
 		Emitter.Expression = Top.Expression;
 		CurrentContext = Top.Context;
+		SetCurrentVariant(Top.Variant, Top.RequestedOutput);
 		SetCurrentPosition(Top.Position);
 		Params.MetadataBuilder->OnEnteredExpression(Top.Expression, Top.Context);
 
@@ -569,6 +587,7 @@ struct MIR::Internal::FModuleBuilder
 		// Set the current expression to the emitter
 		Emitter.State = MIR::FEmitter::EState::None;
 		Emitter.bExpressionRequestsInputsOnDemand = Emitter.Expression->GetBuildParams().bOnDemandInputRequest;
+		BuiltInputValues.Reset();
 
 		// Auto-request all inputs unless the expression opts into on-demand input resolution.
 		if (!Emitter.bExpressionRequestsInputsOnDemand)
@@ -577,6 +596,12 @@ struct MIR::Internal::FModuleBuilder
 			for (FExpressionInputIterator It { Emitter.Expression }; It; ++It)
 			{
 				RequestInputValue(It.Input);
+			}
+
+			if (bRestartTraversal)
+			{
+				RestartTraversal();
+				return;
 			}
 
 			// Keep LIFO processing in input-pin order without disturbing existing stack entries.
@@ -593,6 +618,12 @@ struct MIR::Internal::FModuleBuilder
 		// emit IR values for its outputs (which will flow into connected expressions inputs).
 		Emitter.Expression->Build(Emitter);
 
+		if (bRestartTraversal)
+		{
+			RestartTraversal();
+			return;
+		}
+
 		// If the expression has a pending dependency, defer building it.
 		if (Emitter.State == MIR::FEmitter::EState::Pending)
 		{
@@ -604,7 +635,7 @@ struct MIR::Internal::FModuleBuilder
 			// propagate the failure rather than treating it as a missing input.
 			for (FExpressionOutput& Output : Emitter.Expression->GetOutputs())
 			{
-				OutputValues.FindOrAdd({ &Output, CurrentContext, CurrentPosition }, MIR::FInvalid::Get());
+				OutputValues.FindOrAdd({ &Output, CurrentContext, CurrentPosition, CurrentVariant, CurrentRequestedOutput }, MIR::FInvalid::Get());
 			}
 		}
 		else
@@ -624,10 +655,16 @@ struct MIR::Internal::FModuleBuilder
 	// subgraph context. Pushes unbuilt dependencies and returns an empty TOptional (caller should
 	// defer). Returns TOptional with the value (possibly nullptr for disconnected inputs) when
 	// available.
+	// Variant selects the build of the producer to read, see FEmitter::TryInput.
 	// A producer whose connected output carries SubstrateData is built at a Substrate operator position, see
 	// ResolveChildSubstratePosition. SubstrateChildOperatorIndex names it explicitly, INDEX_NONE inherits.
-	TOptional<MIR::FValue*> RequestInputValue(const FExpressionInput* Input, int32 SubstrateChildOperatorIndex = INDEX_NONE)
+	TOptional<MIR::FValue*> RequestInputValue(const FExpressionInput* Input, uint64 Variant = 0, int32 SubstrateChildOperatorIndex = INDEX_NONE)
 	{
+		if (bRestartTraversal)
+		{
+			return {};
+		}
+
 		if (!Input->Expression)
 		{
 			return nullptr;
@@ -668,21 +705,44 @@ struct MIR::Internal::FModuleBuilder
 			CurrentOutputIndex = OutputMapping.OutputIndex;
 		}
 
-		const FExpressionKey Key{ Expression, Context, Position };
+		// Only an on-demand expression chooses which inputs it reads, so only it can build a variant or a single output.
+		// Any other expression's default build serves every request.
+		uint64 ProducerVariant = 0;
+		int32 ProducerRequestedOutput = INDEX_NONE;
+		if ((Variant != 0 || !PerOutputExpressions.IsEmpty()) && Expression->GetBuildParams().bOnDemandInputRequest)
+		{
+			ProducerVariant = Variant;
+			if (PerOutputExpressions.Contains(Expression))
+			{
+				ProducerRequestedOutput = CurrentOutputIndex;
+			}
+		}
+
+		const FExpressionKey Key{ Expression, Context, Position, ProducerVariant, ProducerRequestedOutput };
 		switch (PushDependencyOnStack(Key))
 		{
 			case EPushResult::Cycle:
+				if (TryBreakLoop(Key))
+				{
+					return {};
+				}
 				Internal::ReportError(Module, Expression, Context, FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(Key)));
 				return MIR::FInvalid::Get();
 
 			case EPushResult::Built:
 			{
-				MIR::FValue** ValuePtr = OutputValues.Find({ Output, Context, Position });
+				const FOutputKey OutputKey{ Output, Context, Position, ProducerVariant, ProducerRequestedOutput };
+				MIR::FValue** ValuePtr = OutputValues.Find(OutputKey);
 				MIR::FValue* Value = ValuePtr ? *ValuePtr : nullptr;
+
+				if (ValuePtr && Params.TargetInsights && !PerOutputExpressions.IsEmpty())
+				{
+					BuiltInputValues.Add(Input, *ValuePtr);
+				}
 
 				if (Emitter.IsCompatibilityProfile())
 				{
-					Value = ApplyLegacyComponentMask(Input, { Output, Context, Position }, Value);
+					Value = ApplyLegacyComponentMask(Input, OutputKey, Value);
 				}
 
 				return Value;
@@ -779,7 +839,7 @@ struct MIR::Internal::FModuleBuilder
 	}
 
 	// Fetches the value from the subgraph expression's input pin at the given index, resolving in the parent scope.
-	TOptional<MIR::FValue*> RequestSubgraphInputValue(int32 InputIndex)
+	TOptional<MIR::FValue*> RequestSubgraphInputValue(int32 InputIndex, uint64 Variant = 0)
 	{
 		FSubgraphContext* SubgraphCtx = CurrentContext;
 		if (!SubgraphCtx->SubgraphExpression)
@@ -795,7 +855,7 @@ struct MIR::Internal::FModuleBuilder
 
 		// Request the value in the parent scope.
 		CurrentContext = SubgraphCtx->Parent;
-		TOptional<MIR::FValue*> Result = RequestInputValue(SubgraphInput);
+		TOptional<MIR::FValue*> Result = RequestInputValue(SubgraphInput, Variant);
 		CurrentContext = SubgraphCtx;
 
 		// Push a parent-side connection insight so the edge into the subgraph expression gets colored.
@@ -822,14 +882,23 @@ struct MIR::Internal::FModuleBuilder
 	// Formats the cycle as a callstack: error Expression, then its consumers walked outward, closed back on the target.
 	FString FormatCycle(const FExpressionKey& CycleTarget)
 	{
-		auto FormatExpressionLine = [](int32 CycleIndex, UMaterialExpression* Expr, FSubgraphContext* Ctx) -> FString
+		auto FormatExpressionLine = [](int32 CycleIndex, const FExpressionKey& Key) -> FString
 		{
 			const int32 ChopCount = FCString::Strlen(TEXT("MaterialExpression"));
-			const FString& ClassName = Expr->GetClass()->GetName();
+			const FString& ClassName = Key.Expression->GetClass()->GetName();
 			FString Line = FString::Printf(TEXT("[%d] %s"), CycleIndex, *ClassName + ChopCount);
 
+			if (Key.Variant != 0)
+			{
+				Line.Appendf(TEXT(" [Variant %llu]"), Key.Variant);
+			}
+			if (Key.RequestedOutput != INDEX_NONE)
+			{
+				Line.Appendf(TEXT(" [Output %d]"), Key.RequestedOutput);
+			}
+
 			TArray<const FSubgraphContext*, TInlineAllocator<8>> Chain;
-			for (const FSubgraphContext* C = Ctx; C; C = C->Parent)
+			for (const FSubgraphContext* C = Key.Context; C; C = C->Parent)
 			{
 				if (C->SubgraphExpression)
 				{
@@ -866,7 +935,7 @@ struct MIR::Internal::FModuleBuilder
 
 		int32 CycleIndex = 0;
 		FString Result = TEXT("\n");
-		Result.Append(FormatExpressionLine(CycleIndex++, CycleTarget.Expression, CycleTarget.Context));
+		Result.Append(FormatExpressionLine(CycleIndex++, CycleTarget));
 
 		if (TargetIndex == INDEX_NONE)
 		{
@@ -880,13 +949,70 @@ struct MIR::Internal::FModuleBuilder
 			if (MIR::Find(ExpressionStates, ExpressionStack[Index], State) && State == EExpressionBuildState::Building)
 			{
 				Result.Append(TEXT("\n"));
-				Result.Append(FormatExpressionLine(CycleIndex++, ExpressionStack[Index].Expression, ExpressionStack[Index].Context));
+				Result.Append(FormatExpressionLine(CycleIndex++, ExpressionStack[Index]));
 			}
 		}
 
 		Result.Append(TEXT("\n"));
-		Result.Append(FormatExpressionLine(CycleIndex, CycleTarget.Expression, CycleTarget.Context));
+		Result.Append(FormatExpressionLine(CycleIndex, CycleTarget));
 		return Result;
+	}
+
+	// A graph can loop at the granularity of whole values while no output depends on itself, e.g. an aggregate with a
+	// pin fed by another slot of that same aggregate. When allowed, the on-demand expressions with several outputs on
+	// the cycle switch to one build per requested output, so each can request only the variant of its inputs that output
+	// needs, and the traversal restarts keeping built work. Returns false when there is nothing new to switch, meaning
+	// the loop is real.
+	bool TryBreakLoop(const FExpressionKey& CycleTarget)
+	{
+		if (!Params.bBreakLoopsPerOutput)
+		{
+			return false;
+		}
+
+		bool bAddedAny = false;
+		auto AddIfSplittable = [this, &bAddedAny](UMaterialExpression* Expression)
+		{
+			if (Expression->GetBuildParams().bOnDemandInputRequest && Expression->GetOutputs().Num() > 1)
+			{
+				bool bAlreadyInSet = false;
+				PerOutputExpressions.Add(Expression, &bAlreadyInSet);
+				bAddedAny |= !bAlreadyInSet;
+			}
+		};
+
+		// The cycle is the target plus the expressions still building above its last stack entry, see FormatCycle.
+		AddIfSplittable(CycleTarget.Expression);
+		const int32 TargetIndex = ExpressionStack.FindLast(CycleTarget);
+		for (int32 Index = TargetIndex + 1; TargetIndex != INDEX_NONE && Index < ExpressionStack.Num(); ++Index)
+		{
+			EExpressionBuildState State;
+			if (MIR::Find(ExpressionStates, ExpressionStack[Index], State) && State == EExpressionBuildState::Building)
+			{
+				AddIfSplittable(ExpressionStack[Index].Expression);
+			}
+		}
+
+		// In-flight builds may be waiting on keys that now resolve per output, so they get discarded once
+		// BuildTopMaterialExpression unwinds, see RestartTraversal.
+		bRestartTraversal = bAddedAny;
+		return bAddedAny;
+	}
+
+	// Discards the in-flight builds, keeping everything already built. The build loops re-request their roots once the
+	// stack is empty, which traverses the graph again with the new per-output expressions.
+	void RestartTraversal()
+	{
+		for (const FExpressionKey& Key : ExpressionStack)
+		{
+			EExpressionBuildState State;
+			if (MIR::Find(ExpressionStates, Key, State) && State != EExpressionBuildState::Built)
+			{
+				ExpressionStates.Remove(Key);
+			}
+		}
+		ExpressionStack.Reset();
+		bRestartTraversal = false;
 	}
 
 	EPushResult PushDependencyOnStack(UMaterialExpression* Expression, FSubgraphContext* Context)
@@ -1292,31 +1418,38 @@ struct MIR::Internal::FModuleBuilder
 
 			// Queue connected root-node inputs and drive the build loop to completion before the BuildCommon calls below read them.
 			// PushRootExpressionDependencies() treats a hidden converted material as Substrate (FrontMaterial is the only "active" property).
+			// Breaking a loop (see TryBreakLoop) restarts the traversal and drops the queued inputs, so queue them again.
 			auto BuildInputDependencies = [this](TConstArrayView<FExpressionInput*> Inputs)
 			{
-				for (FExpressionInput* Input : Inputs)
+				int32 NumPerOutputExpressions;
+				do
 				{
-					if (Input && Input->GetTracedInput().Expression)
+					NumPerOutputExpressions = PerOutputExpressions.Num();
+					for (FExpressionInput* Input : Inputs)
 					{
-						RequestInputValue(Input);
+						if (Input && Input->GetTracedInput().Expression)
+						{
+							RequestInputValue(Input);
+						}
 					}
-				}
 
-				// Drain fully.  Exiting early on error can trigger the check(bExpressionRequestsInputsOnDemand) assert in
-				// MIR::FEmitter::TryInput, producing a fatal crash instead of reporting encountered errors normally.
-				while (!ExpressionStack.IsEmpty())
-				{
-					FMemMark MemMark{ FMemStack::Get() };
-					BuildTopMaterialExpression();
-				}
+					// Drain fully.  Exiting early on error can trigger the check(bExpressionRequestsInputsOnDemand) assert in
+					// MIR::FEmitter::TryInput, producing a fatal crash instead of reporting encountered errors normally.
+					while (!ExpressionStack.IsEmpty())
+					{
+						FMemMark MemMark{ FMemStack::Get() };
+						BuildTopMaterialExpression();
+					}
 
-				// BuildTopMaterialExpression sets CurrentContext (and Emitter.Expression) to each expression it processes, so after
-				// the drain they are left pointing at the last-built expression, which can be part of a subgraph context.  The BuildCommon
-				// calls below read these values, and assume root material scope, so restore the root context before those run.
-				// They also resolve their operator through the emitter, so the synthesised root operator becomes the active position.
-				ResetToRootScope();
-				SetCurrentPosition(RootSubstratePosition(Substrate::ESubstrateCompilationContext::SCC_Default));
-				Emitter.Expression = nullptr;
+					// BuildTopMaterialExpression sets CurrentContext (and Emitter.Expression) to each expression it processes, so after
+					// the drain they are left pointing at the last-built expression, which can be part of a subgraph context.  The BuildCommon
+					// calls below read these values, and assume root material scope, so restore the root context before those run.
+					// They also resolve their operator through the emitter, so the synthesised root operator becomes the active position.
+					ResetToRootScope();
+					SetCurrentPosition(RootSubstratePosition(Substrate::ESubstrateCompilationContext::SCC_Default));
+					Emitter.Expression = nullptr;
+				}
+				while (NumPerOutputExpressions != PerOutputExpressions.Num());
 			};
 
 			SetCurrentPosition(RootSubstratePosition(Substrate::ESubstrateCompilationContext::SCC_Default));
@@ -1504,7 +1637,7 @@ struct MIR::Internal::FModuleBuilder
 	{
 		for (FExpressionOutput& Output : Expression->GetOutputs())
 		{
-			MIR::FValue** ValuePtr = OutputValues.Find({ &Output, CurrentContext, CurrentPosition });
+			MIR::FValue** ValuePtr = OutputValues.Find({ &Output, CurrentContext, CurrentPosition, CurrentVariant, CurrentRequestedOutput });
 			if (ValuePtr && *ValuePtr && !(*ValuePtr)->IsInvalid())
 			{
 				return *ValuePtr;
@@ -1523,6 +1656,18 @@ struct MIR::Internal::FModuleBuilder
 		{
 			return;
 		}
+
+		// Once a loop was broken, producers can be built per variant or per output under keys only their consumer knows (see
+		// RequestInputValue), so use the value the expression read from this input while being built.
+		if (!PerOutputExpressions.IsEmpty())
+		{
+			if (MIR::FValue** ValuePtr = BuiltInputValues.Find(Input))
+			{
+				Params.MetadataBuilder->OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr, ConsumerValue);
+			}
+			return;
+		}
+
 		UMaterialExpression* Expression = Input->Expression;
 		int32 CurrentOutputIndex = OutputIndex;
 		FExpressionOutput* Output = Expression->GetOutput(CurrentOutputIndex);
@@ -1615,24 +1760,24 @@ struct MIR::Internal::FModuleBuilder
 
 namespace Internal {
 
-	TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionInput* Input, int32 SubstrateChildOperatorIndex)
+	TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionInput* Input, uint64 Variant, int32 SubstrateChildOperatorIndex)
 	{
-		return Builder->RequestInputValue(Input, SubstrateChildOperatorIndex);
+		return Builder->RequestInputValue(Input, Variant, SubstrateChildOperatorIndex);
 	}
 
 	void BindValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
-		Builder->OutputValues.Add({ Output, Builder->CurrentContext, Builder->CurrentPosition }, Value);
+		Builder->OutputValues.Add({ Output, Builder->CurrentContext, Builder->CurrentPosition, Builder->CurrentVariant, Builder->CurrentRequestedOutput }, Value);
 	}
 
 	void BindValueToExpressionOutputIfUnset(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
-		Builder->OutputValues.FindOrAdd({ Output, Builder->CurrentContext, Builder->CurrentPosition }, Value);
+		Builder->OutputValues.FindOrAdd({ Output, Builder->CurrentContext, Builder->CurrentPosition, Builder->CurrentVariant, Builder->CurrentRequestedOutput }, Value);
 	}
 
 	void BindPreMaskValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
-		Builder->PreMaskOutputValues.Add({ Output, Builder->CurrentContext, Builder->CurrentPosition }, Value);
+		Builder->PreMaskOutputValues.Add({ Output, Builder->CurrentContext, Builder->CurrentPosition, Builder->CurrentVariant, Builder->CurrentRequestedOutput }, Value);
 	}
 
 	void DeclareSubgraph(FModuleBuilder* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs)
@@ -1650,9 +1795,9 @@ namespace Internal {
 		return Builder->GetCurrentParameterOwner();
 	}
 
-	TOptional<FValue*> RequestSubgraphInputValue(FModuleBuilder* Builder, int32 InputIndex)
+	TOptional<FValue*> RequestSubgraphInputValue(FModuleBuilder* Builder, int32 InputIndex, uint64 Variant)
 	{
-		return Builder->RequestSubgraphInputValue(InputIndex);
+		return Builder->RequestSubgraphInputValue(InputIndex, Variant);
 	}
 
 	UMaterialExpression* GetSubgraphExpression(FModuleBuilder* Builder)

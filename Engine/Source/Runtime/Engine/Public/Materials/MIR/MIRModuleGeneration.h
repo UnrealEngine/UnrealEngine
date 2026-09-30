@@ -71,6 +71,12 @@ struct FBuildModuleParams
 	// Type-checks all quality branches instead of only the selected quality level.
 	bool bValidationMode = false;
 
+	// When an expression loop is found, rebuild the on-demand expressions with several outputs on it once per requested
+	// output instead of reporting it, and restart. An expression built for a single output can then request only the
+	// variant of its inputs that output needs (see FEmitter::GetRequestedOutput and FEmitter::GetVariant), which lets
+	// graphs whose loop only exists at the granularity of whole values build.
+	bool bBreakLoopsPerOutput = false;
+
 	// Custom output expressions to build into the module.
 	TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
 

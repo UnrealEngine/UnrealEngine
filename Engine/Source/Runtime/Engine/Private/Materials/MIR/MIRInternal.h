@@ -58,9 +58,10 @@ namespace MIR::Internal {
 // Resolves the value for a given expression input, following through call scope boundaries.
 // Returns an empty TOptional if a dependency was pushed (caller should defer).
 // Returns TOptional with the value (possibly nullptr for disconnected inputs) when available.
+// Variant selects the build of the producer to read, see FEmitter::TryInput.
 // SubstrateChildOperatorIndex names the Substrate operator position the producer is built for when the input carries
 // SubstrateData, see FEmitter::TrySubstrateInput. INDEX_NONE lets the producer inherit the requester's position.
-TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionInput* Input, int32 SubstrateChildOperatorIndex = INDEX_NONE);
+TOptional<FValue*> RequestInputValue(FModuleBuilder* Builder, const FExpressionInput* Input, uint64 Variant = 0, int32 SubstrateChildOperatorIndex = INDEX_NONE);
 
 // Flows a value into a given expression output.
 void BindValueToExpressionOutput(FModuleBuilder* Builder, const FExpressionOutput* Output, FValue* Value);
@@ -87,7 +88,7 @@ FMaterialParameterInfo GetCurrentParameterOwner(FModuleBuilder* Builder);
 // Fetches the value from the subgraph expression's input pin at the given index, resolving in the parent scope.
 // Returns an empty TOptional if a dependency was pushed (caller should defer).
 // Returns nullptr if not inside a subgraph scope or if the index is invalid.
-TOptional<FValue*> RequestSubgraphInputValue(FModuleBuilder* Builder, int32 InputIndex);
+TOptional<FValue*> RequestSubgraphInputValue(FModuleBuilder* Builder, int32 InputIndex, uint64 Variant = 0);
 
 // Returns the expression that declared the current subgraph scope, or null if at root level.
 UMaterialExpression* GetSubgraphExpression(FModuleBuilder* Builder);

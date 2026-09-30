@@ -98,7 +98,7 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0x21EFD73F, 0xEB1C4145, 0xB9F3CEA8, 0x913A9507);
+static FGuid const GMaterialIRTranslationDDCVersion(0xDAD79860, 0x6A0C494D, 0x958C86D3, 0x688F7802);
 
 static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
 	TEXT("r.Material.Translator.EnableDumpIRGraph"),
@@ -197,6 +197,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.bIsPreviewMaterial = Params.Material->IsPreview(),
 		.bDefaultParametersHalf = MaterialInterface->GetMaterial() != nullptr && MaterialInterface->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
 		.bValidationMode = Params.bValidationMode,
+		.bBreakLoopsPerOutput = MaterialInterface->GetTranslatorProfile() == EMaterialTranslatorProfile::Compatibility,
 		.CustomOutputExpressions = MoveTemp(CustomOutputExpressions),
 		.Temporary_PostBuildCallback = PostBuildCallback,
 		.MetadataBuilder = &MetadataBuilder,

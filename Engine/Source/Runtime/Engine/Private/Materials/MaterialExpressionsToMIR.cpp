@@ -610,6 +610,10 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 {
 	FValueRef OutputValue{};
 
+	// Only an aggregate input passes the variant through. A primitive one is read whole, as it may be extracted from an
+	// aggregate below.
+	const uint64 InputVariant = InputType == FunctionInput_MaterialAttributes ? Em.GetVariant() : 0;
+
 	// When inside a function call, find our input index and fetch the caller-provided value.
 	if (UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(Em.GetSubgraphExpression()))
 	{
@@ -617,7 +621,7 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 		if (InputIndex != INDEX_NONE)
 		{
 			// Fetch non-erroring; an unconnected input falls through to the Preview pin and then a type-appropriate default below (object types still error there).                                             
-			OutputValue = Em.TrySubgraphInput(InputIndex);
+			OutputValue = Em.TrySubgraphInput(InputIndex, InputVariant);
 			UE_MIR_CHECK(Em, OutputValue);
 		}
 		else
@@ -629,7 +633,7 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 	// Not inside a call or no provided value. Use the preview connection or a default constant.
 	if (!OutputValue)
 	{
-		OutputValue = Em.TryInput(&Preview);
+		OutputValue = Em.TryInput(&Preview, InputVariant);
 	}
 
 	// If a Value is available (either from the call or the preview input) cast it to our type.
@@ -4968,6 +4972,35 @@ void UMaterialExpressionLocalPosition::Build(MIR::FEmitter& Em)
 	Em.Output(2, Em.Subscript(LocalPosition, 2));
 }
 
+// When the builder breaks an expression loop (see MIR::FBuildModuleParams::bBreakLoopsPerOutput), the MaterialAttributes
+// expressions below can be built for a single attribute, like the legacy translator which compiles one attribute at a
+// time. A slice is the part of the aggregate a build is for. It travels as the emitter's opaque build variant: the
+// aggregate attribute index plus one, zero being the whole aggregate.
+struct FMaterialAttributesSlice
+{
+	static FMaterialAttributesSlice Whole() { return FMaterialAttributesSlice(INDEX_NONE); }
+	static FMaterialAttributesSlice Single(int32 AttributeIndex) { return FMaterialAttributesSlice(AttributeIndex); }
+	static FMaterialAttributesSlice FromVariant(uint64 Variant) { return FMaterialAttributesSlice(int32(Variant) - 1); }
+
+	uint64 ToVariant() const { return uint64(AttributeIndex + 1); }
+	bool IsWhole() const { return AttributeIndex == INDEX_NONE; }
+	bool Includes(int32 Index) const { return IsWhole() || Index == AttributeIndex; }
+
+	// The only attribute this slice covers, INDEX_NONE for the whole aggregate.
+	int32 GetAttributeIndex() const { return AttributeIndex; }
+
+private:
+	explicit FMaterialAttributesSlice(int32 InAttributeIndex) : AttributeIndex(InAttributeIndex) {}
+
+	int32 AttributeIndex;
+};
+
+// Returns the MaterialAttributes aggregate attribute index of the given attribute, INDEX_NONE for attributes without one (deprecated).
+static int32 GetMaterialAttributeIndex(const FGuid& AttributeID)
+{
+	return MaterialAttributesAggregate::Get()->FindAttributeIndexByName(*FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID));
+}
+
 // A full FMaterialAttributes value is prevented by UI from feeding a single attribute pin of Make/SetMaterialAttributes.
 // But there are legacy materials created before the UI restriction and the legacy translator handles this by subscripting the matching slot out of the aggregate.
 // We will error on this setup in strict mode.
@@ -4989,9 +5022,18 @@ void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
 	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ MP_MAX };
 	int32 NumAssignments = 0;
 
+	// Built for a single attribute, only that attribute's pin is read.
+	const FMaterialAttributesSlice Slice = FMaterialAttributesSlice::FromVariant(Em.GetVariant());
+
 	auto PushAttributeAssignment = [&](EMaterialProperty Property, FExpressionInput* Input)
 	{
-		if (FValueRef Value = Em.TryInput(Input))
+		if (!Slice.Includes(MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property)))
+		{
+			return;
+		}
+
+		// Attribute pins hold whole values, whatever attribute this expression is built for.
+		if (FValueRef Value = Em.TryInput(Input, 0))
 		{
 			FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(Property);
 			Value = ExtractAttributeIfMaterialAttributes(Em, Value, AttributeName);
@@ -5028,26 +5070,13 @@ void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
 	{
 		PushAttributeAssignment(EMaterialProperty(MP_CustomizedUVs0 + i), &CustomizedUVs[i]);
 	}
+	UE_MIR_CHECK(Em);
 
 	Em.Output(0, Em.Aggregate(MaterialAttributesAggregate::Get(), {}, Assignments.Left(NumAssignments)));
 }
 
 void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 {
-	FValueRef Input = Em.Input(&MaterialAttributes);
-	UE_MIR_CHECK(Em, Input);
-
-	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
-	// Allow on compatibility profile, though this is likely never an intentional setup. Error on strict profile.
-	const bool bBroadcastNonAggregate = Em.IsCompatibilityProfile() && Input.IsValid() && Input->Type.AsAggregate() != MaterialAttributesAggregate::Get();
-
-	FValueRef Prototype;
-	if (!bBroadcastNonAggregate)
-	{
-		Prototype = Em.CheckIsAggregate(Input, MaterialAttributesAggregate::Get());
-		UE_MIR_CHECK(Em, Prototype);
-	}
-
 	// Order must match UMaterialExpressionBreakMaterialAttributes constructor output pins.
 	static const EMaterialProperty Properties[] = {
 		MP_BaseColor,
@@ -5080,8 +5109,33 @@ void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 	};
 	check(UE_ARRAY_COUNT(Properties) == Outputs.Num());
 
+	// Built for a single output, only that output's attribute is read from the input.
+	const int32 RequestedOutput = Em.GetRequestedOutput();
+	const FMaterialAttributesSlice InputSlice = RequestedOutput != INDEX_NONE
+		? FMaterialAttributesSlice::Single(MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Properties[RequestedOutput]))
+		: FMaterialAttributesSlice::Whole();
+
+	FValueRef Input = Em.Input(&MaterialAttributes, InputSlice.ToVariant());
+	UE_MIR_CHECK(Em, Input);
+
+	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
+	// Allow on compatibility profile, though this is likely never an intentional setup. Error on strict profile.
+	const bool bBroadcastNonAggregate = Em.IsCompatibilityProfile() && Input.IsValid() && Input->Type.AsAggregate() != MaterialAttributesAggregate::Get();
+
+	FValueRef Prototype;
+	if (!bBroadcastNonAggregate)
+	{
+		Prototype = Em.CheckIsAggregate(Input, MaterialAttributesAggregate::Get());
+		UE_MIR_CHECK(Em, Prototype);
+	}
+
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Properties); ++Index)
 	{
+		if (RequestedOutput != INDEX_NONE && Index != RequestedOutput)
+		{
+			continue;
+		}
+
 		FValueRef OutputValue = bBroadcastNonAggregate ? Input : Em.Subscript(Prototype, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Properties[Index]));
 		Em.Output(Index, OutputValue);
 	}
@@ -5147,7 +5201,23 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	UE_MIR_CHECK(Em, CheckMaterialAttributesExpression(Em, AttributeGetTypes));
 
-	FValueRef Input = Em.TryInput(&MaterialAttributes);
+	// Built for a single output, the pass-through output 0 reads the input in the requested variant and any other output
+	// reads only its attribute.
+	const int32 RequestedOutput = Em.GetRequestedOutput();
+	FMaterialAttributesSlice InputSlice = RequestedOutput == 0 ? FMaterialAttributesSlice::FromVariant(Em.GetVariant()) : FMaterialAttributesSlice::Whole();
+	if (RequestedOutput > 0 && AttributeGetTypes.IsValidIndex(RequestedOutput - 1))
+	{
+		const int32 AttributeIndex = GetMaterialAttributeIndex(AttributeGetTypes[RequestedOutput - 1]);
+		if (AttributeIndex == INDEX_NONE)
+		{
+			// A deprecated attribute's default doesn't depend on the input, see below.
+			Em.Output(RequestedOutput, ConstantDeprecatedAttributeDefault(Em, AttributeGetTypes[RequestedOutput - 1]));
+			return;
+		}
+		InputSlice = FMaterialAttributesSlice::Single(AttributeIndex);
+	}
+
+	FValueRef Input = Em.TryInput(&MaterialAttributes, InputSlice.ToVariant());
 	UE_MIR_CHECK(Em, Input);
 
 	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
@@ -5167,12 +5237,20 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 		}
 	}
 
-	Em.Output(0, bBroadcastNonAggregate ? Input : Prototype);
+	if (RequestedOutput == INDEX_NONE || RequestedOutput == 0)
+	{
+		Em.Output(0, bBroadcastNonAggregate ? Input : Prototype);
+	}
 
 	// Lookup by AttributeID-derived name covers both standard and custom-output slots uniformly.
 	const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
 	for (int32 i = 0; i < AttributeGetTypes.Num(); ++i)
 	{
+		if (RequestedOutput != INDEX_NONE && i + 1 != RequestedOutput)
+		{
+			continue;
+		}
+
 		FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeGetTypes[i]);
 		int32 const AttributeIndex = Aggregate->FindAttributeIndexByName(*AttributeName);
 		if (AttributeIndex == INDEX_NONE)
@@ -5210,7 +5288,23 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	UE_MIR_CHECK(Em, CheckMaterialAttributesExpression(Em, AttributeSetTypes));
 
-	FValueRef Prototype = Em.TryInput(&Inputs[0]);
+	// Built for a single attribute, only the attribute's own pin is read, and the base only if that pin yields no value.
+	const FMaterialAttributesSlice Slice = FMaterialAttributesSlice::FromVariant(Em.GetVariant());
+	int32 SlicePinIndex = INDEX_NONE;
+	bool bSlicePinHasValue = false;
+	if (!Slice.IsWhole())
+	{
+		SlicePinIndex = AttributeSetTypes.IndexOfByPredicate([&Slice](const FGuid& AttributeID) { return GetMaterialAttributeIndex(AttributeID) == Slice.GetAttributeIndex(); });
+		if (SlicePinIndex != INDEX_NONE)
+		{
+			// Extracted like in the pin loop below, which skips a pin whose aggregate slot is unassigned.
+			FValueRef SlicePinValue = Em.TryInput(&Inputs[SlicePinIndex + 1], 0);
+			UE_MIR_CHECK(Em);
+			bSlicePinHasValue = static_cast<bool>(ExtractAttributeIfMaterialAttributes(Em, SlicePinValue, FMaterialAttributeDefinitionMap::GetAttributeName(AttributeSetTypes[SlicePinIndex])));
+		}
+	}
+
+	FValueRef Prototype = bSlicePinHasValue ? FValueRef{} : Em.TryInput(&Inputs[0]);
 	UE_MIR_CHECK(Em, Prototype);
 
 	// Compatibility profile: a non-MaterialAttributes value on the MA base pin is routed to BaseColor only (the rest default), matching legacy CompileStaticSwitchBranch. Strict profile errors via CheckIsAggregate.
@@ -5242,7 +5336,13 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 
 	for (int32 i = 0; i < AttributeSetTypes.Num(); ++i)
 	{
-		if (FValueRef Value = Em.TryInput(&Inputs[i + 1]))
+		if (!Slice.IsWhole() && i != SlicePinIndex)
+		{
+			continue;
+		}
+
+		// Attribute pins hold whole values, whatever attribute this expression is built for.
+		if (FValueRef Value = Em.TryInput(&Inputs[i + 1], 0))
 		{
 			FGuid const& AttributeID = AttributeSetTypes[i];
 			FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID);
@@ -5264,6 +5364,7 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 			}
 		}
 	}
+	UE_MIR_CHECK(Em);
 
 	if (!TouchedClasses.IsEmpty())
 	{
@@ -5468,10 +5569,21 @@ static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttr
 void UMaterialExpressionBlendMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
-	
-	FValueRef AValue = InputDefaultMaterialAttributes(Em, &A);
-	FValueRef BValue = InputDefaultMaterialAttributes(Em, &B);
-	FValueRef AlphaValue = Em.CastToFloat(Em.InputDefaultFloat(&Alpha, 0.0f), 1);
+
+	// Built for a single attribute, only the sides its blend mode keeps are read.
+	bool bReadA = true;
+	bool bReadB = true;
+	const FMaterialAttributesSlice Slice = FMaterialAttributesSlice::FromVariant(Em.GetVariant());
+	if (!Slice.IsWhole())
+	{
+		const EMaterialAttributeBlend::Type BlendType = GetSlotShaderFrequency(MaterialAttributes, Slice.GetAttributeIndex()) == SF_Vertex ? VertexAttributeBlendType : PixelAttributeBlendType;
+		bReadA = BlendType != EMaterialAttributeBlend::UseB;
+		bReadB = BlendType != EMaterialAttributeBlend::UseA;
+	}
+
+	FValueRef AValue = bReadA ? InputDefaultMaterialAttributes(Em, &A) : Em.Aggregate(MaterialAttributes);
+	FValueRef BValue = bReadB ? InputDefaultMaterialAttributes(Em, &B) : Em.Aggregate(MaterialAttributes);
+	FValueRef AlphaValue = bReadA && bReadB ? Em.CastToFloat(Em.InputDefaultFloat(&Alpha, 0.0f), 1) : Em.ConstantFloat(0.0f);
 
 	UE_MIR_CHECK(Em, AValue, BValue, AlphaValue);
 
@@ -6961,7 +7073,9 @@ void UMaterialExpressionGIReplace::Build(MIR::FEmitter& Em)
 	FValueRef DefaultValue = Em.Input(&Default);
 	UE_MIR_CHECK(Em, DefaultValue);
 
-	// Note: StaticIndirect is unused.
+	// StaticIndirect is unused, but still built like the legacy translator does, so errors in it fail the material.
+	(void)Em.TryInput(&StaticIndirect);
+
 	FValueRef LocalDynamicIndirectValue = Em.InputDefault(&DynamicIndirect, DefaultValue);
 	FValueRef GIReplaceStateValue = MaterialToMIR::EmitGIReplaceState(Em);
 
