@@ -516,8 +516,16 @@ EPCGRuntimeGenerationStatus FPCGRuntimeGenScheduler::GetStatus() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::GetStatus);
 
+	// After disabled cleanup, refresh and flush requests remain deferred until generation resumes.
+	if (!bRuntimeGenerationWasEnabledLastFrame && GeneratedSources.IsEmpty())
+	{
+		return IsGenerationPaused() ? EPCGRuntimeGenerationStatus::Paused : EPCGRuntimeGenerationStatus::Idle;
+	}
+
+	const bool bFlushHasWork = bActorFlushRequested && (Context.bAnyRuntimeGenSourcesExist || !GeneratedSources.IsEmpty());
+
 	// Queued work must drain, and replay scrubbing must finish before the scheduler can be considered idle.
-	if (bSuspendedForReplayScrub || bActorFlushRequested || !SourcesToGenerate.IsEmpty() || !GeneratedSourcesToRemove.IsEmpty())
+	if (bSuspendedForReplayScrub || bFlushHasWork || !SourcesToGenerate.IsEmpty() || !GeneratedSourcesToRemove.IsEmpty())
 	{
 		return EPCGRuntimeGenerationStatus::Busy;
 	}

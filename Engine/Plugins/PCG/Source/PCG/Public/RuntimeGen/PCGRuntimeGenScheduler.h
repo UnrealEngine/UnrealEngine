@@ -41,7 +41,7 @@ namespace PCGRuntimeGenSchedulerHelpers
 }
 
 /** Status of recorded runtime generation work. */
-enum class EPCGRuntimeGenerationStatus
+enum class EPCGRuntimeGenerationStatus : int
 {
 	/** No outstanding work or generation blocked on streaming. */
 	Idle,
@@ -373,7 +373,7 @@ private:
 	/** Startup and accepted refreshes require discovery before empty queues can imply idle. */
 	bool bGenerationScanPending = true;
 
-	/** Retained between discovery passes so throttled ticks do not hide streaming waits. */
+	/** Preserve the last discovery pass's streaming result while scheduler ticks are throttled. */
 	bool bAnyGenerationBlockedByStreaming = false;
 
 	// Local to TickQueueSourcesForGeneration, cached here for efficiency.
