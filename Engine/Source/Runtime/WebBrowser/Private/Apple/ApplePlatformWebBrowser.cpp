@@ -359,7 +359,7 @@ class SAppleWebBrowserWidget : public SViewport
 		FTextureRHIRef VideoTexture = [NativeWebBrowser GetVideoTexture];
 		bool bStaleVideoTexture = VideoTexture != nullptr && VideoTexture->GetSizeXY() != Size;
 									
-		if (VideoTexture == nullptr || bStaleVideoTexture)
+		if ((VideoTexture == nullptr || bStaleVideoTexture) && Size.X > 0 && Size.Y > 0)
 		{
 			// We need this texture to be accessible and writable from the CPU because we need to call
 			// replaceRegion:mipmapLevel:withBytes:bytesPerRow: to copy over a screenshot captured in WKWebView
