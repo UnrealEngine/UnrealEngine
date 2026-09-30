@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
@@ -15,6 +16,9 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 {
 	/** Property name as the ToolsetJson serializer emits it as a JSON key. */
 	FString ToWireKey(const FProperty* Property);
+
+	/** Struct's property named Name, matched on its FName first, then on its ToWireKey ignoring case. Null when none does. */
+	FProperty* FindPropertyByName(const UStruct* Struct, FStringView Name);
 
 	/**
 	 * Bounded, closest-first list of Container's field names in wire casing, for an error that

@@ -41,6 +41,7 @@
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/UnrealType.h"
+#include "VerseVM/VVMVerseStruct.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -568,6 +569,47 @@ void FToolsetLibrarySpec::Define()
 				TestTrue(TEXT("hidden included in the full view"),
 					IsPropertyListable(Class, Hidden, /*bUserVisiblePropertiesOnly=*/false));
 			}
+		});
+	});
+
+	Describe(TEXT("PropertyListing::FindPropertyByName"), [this]()
+	{
+		using namespace UE::ToolsetRegistry::Internal::PropertyListing;
+
+		It(TEXT("resolves every wire key back to its own property"), [this]()
+		{
+			UClass* Class = UToolsetJsonTestObject::StaticClass();
+			for (TFieldIterator<FProperty> It(Class); It; ++It)
+			{
+				TestTrue(*FString::Printf(TEXT("%s round trip"), *It->GetName()), FindPropertyByName(Class, ToWireKey(*It)) == *It);
+			}
+		});
+
+		It(TEXT("matches regardless of case and misses an unknown one"), [this]()
+		{
+			UClass* Class = UToolsetJsonTestObject::StaticClass();
+			FProperty* Hidden = Class->FindPropertyByName(TEXT("HiddenProperty"));
+			if (TestNotNull(TEXT("fixture has HiddenProperty"), Hidden))
+			{
+				TestTrue(TEXT("upper case"), FindPropertyByName(Class, TEXT("HIDDENPROPERTY")) == Hidden);
+			}
+			TestNull(TEXT("unknown"), FindPropertyByName(Class, TEXT("NoSuchProperty")));
+		});
+
+		It(TEXT("resolves a Verse field by its authored name in any case, and by its mangled FName"), [this]()
+		{
+			// UVerseStruct reports a field's DisplayName metadata as its authored name.
+			UVerseStruct* Struct = NewObject<UVerseStruct>(GetTransientPackage(), NAME_None, RF_Transient);
+			FIntProperty* Speed = new FIntProperty(Struct, FName("__verse_0x0000CAFE_speed"));
+			Speed->SetMetaData(TEXT("DisplayName"), TEXT("speed"));
+			Struct->AddCppProperty(Speed);
+			Struct->Bind();
+			Struct->StaticLink(/*bRelinkExistingProperties=*/true);
+
+			TestEqual(TEXT("wire key is the authored name"), ToWireKey(Speed), FString(TEXT("speed")));
+			TestTrue(TEXT("authored name"), FindPropertyByName(Struct, TEXT("speed")) == Speed);
+			TestTrue(TEXT("authored name, other case"), FindPropertyByName(Struct, TEXT("SPEED")) == Speed);
+			TestTrue(TEXT("mangled FName"), FindPropertyByName(Struct, TEXT("__verse_0x0000CAFE_speed")) == Speed);
 		});
 	});
 
@@ -3437,8 +3479,8 @@ void FToolsetLibrarySpec::Define()
 			});
 			const FString Msg = ExceptionHandler.GetException();
 			int32 Count = 0;
-				int32 Pos = INDEX_NONE;
-			while ((Pos = Msg.Find(TEXT("StructProp.dupGhost"), ESearchCase::CaseSensitive,
+			int32 Pos = INDEX_NONE;
+			while ((Pos = Msg.Find(TEXT("structProp.dupGhost"), ESearchCase::IgnoreCase,
 				ESearchDir::FromStart, Pos + 1)) != INDEX_NONE)
 				{
 					++Count;

@@ -20,6 +20,28 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 		return Property ? FJsonObjectConverter::StandardizeCase(Property->GetAuthoredName()) : FString();
 	}
 
+	FProperty* FindPropertyByName(const UStruct* Struct, FStringView Name)
+	{
+		if (!Struct)
+		{
+			return nullptr;
+		}
+		// FName (mangled for a Verse property)?
+		if (FProperty* Property = PropertyAccessUtil::FindPropertyByName(FName(Name, FNAME_Find), Struct))
+		{
+			return Property;
+		}
+		// Authored name?
+		for (FProperty* Property : TFieldRange<FProperty>(Struct))
+		{
+			if (Name.Equals(ToWireKey(Property), ESearchCase::IgnoreCase))
+			{
+				return Property;
+			}
+		}
+		return nullptr;
+	}
+
 	FString SummarizeWireFieldNames(const UStruct* Container, const FString& BadName, const FString& ListHint)
 	{
 		TArray<FString> Names;
@@ -288,7 +310,7 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 		}
 
 		/**
-		 * Finds Segment.Name on Struct via the property system's redirector-aware lookup.
+		 * Finds Segment.Name on Struct by FName or wire key.
 		 *
 		 * Applies the same listability check as a direct listing, so a RootPath cannot enumerate a
 		 * subtree under a property that would otherwise be refused. A hidden property is reported
@@ -298,7 +320,7 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 			const PropertyPath::FSegment& Segment, int32 SegmentIndex, const FString& FullPath,
 			const UStruct* Struct, const void* Container, bool bUserVisiblePropertiesOnly)
 		{
-			FProperty* Property = PropertyAccessUtil::FindPropertyByName(FName(Segment.Name), Struct);
+			FProperty* Property = FindPropertyByName(Struct, Segment.Name);
 			if (!Property || !IsPropertyListable(Struct, Property, bUserVisiblePropertiesOnly))
 			{
 				return MakeError(

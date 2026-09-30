@@ -16,6 +16,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolsetJson.h"
+#include "ToolsetRegistry/ToolsetPropertyListing.h"
 
 namespace UE::ToolsetRegistry::Internal
 {
@@ -225,17 +226,14 @@ bool ShouldRecurseIntoStruct(const FStructProperty* StructProp)
 	return true;
 }
 
-// Returns true if any JSON key in JsonObj resolves to an FProperty on Struct.
-// UUserDefinedStruct (Blueprint) member FNames carry auto-generated suffixes, so
-// FindFProperty by the user-visible JSON key returns null and field-by-field
-// recursion would silently fail. Callers gate ImportStructFieldsWithNotify on this.
+// Returns true if any JSON key in JsonObj names a property on Struct, by FName or wire key.
 bool JsonHasMatchingStructField(
 	const TSharedPtr<FJsonObject>& JsonObj,
 	const UScriptStruct* Struct)
 {
 	for (const TPair<FSharedString, TSharedPtr<FJsonValue>>& Pair : JsonObj->Values)
 	{
-		if (FindFProperty<FProperty>(Struct, FName(*Pair.Key)))
+		if (PropertyListing::FindPropertyByName(Struct, Pair.Key.ToView()))
 		{
 			return true;
 		}
@@ -364,7 +362,7 @@ bool HandleContainerElement(
 				: FString::Printf(TEXT("[%s]"), *MapKeyString);
 			return ImportStructFieldsWithNotify(*ElemJsonObj, ElemStructProp->Struct, ElemMem, ElemCtx);
 		}
-		// Struct element with custom importer, mangled-name UDS, or non-object JSON:
+		// Struct element with custom importer, JSON naming none of its fields, or non-object JSON:
 		// fall through to ValueSet so FJsonObjectConverter handles it.
 	}
 
@@ -500,7 +498,7 @@ bool HandleArraySizeChange(
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("SetObjectProperties: property '%s' — Array%s: elements changed alongside "
 				 "the size change; %s are ambiguous."),
-			*Property->GetName(),
+			*PropertyListing::ToWireKey(Property),
 			bGrowing ? TEXT("Add") : TEXT("Remove"),
 			bGrowing ? TEXT("insertion points") : TEXT("removed elements")));
 		return false;
@@ -681,7 +679,7 @@ bool HandleMapChange(
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 				TEXT("SetObjectProperties: property '%s' — keys swapped without size change; "
 					 "changes are ambiguous."),
-				*MapProp->GetName()));
+				*PropertyListing::ToWireKey(MapProp)));
 			return false;
 		}
 		return HandleMapElementRecursion(NewJsonObj, OldJsonObj, MapProp, PropertyMemory, Ctx);
@@ -694,7 +692,7 @@ bool HandleMapChange(
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 				TEXT("SetObjectProperties: property '%s' — MapAdd: keys removed alongside "
 					 "the size increase; changes are ambiguous."),
-				*MapProp->GetName()));
+				*PropertyListing::ToWireKey(MapProp)));
 			return false;
 		}
 		return HandleMapAdds(NewJsonObj, OldJsonObj, Diff.Keys, MapProp, PropertyMemory, Ctx);
@@ -710,7 +708,7 @@ bool HandleMapChange(
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("SetObjectProperties: property '%s' — MapRemove: keys added alongside "
 				 "the size decrease; changes are ambiguous."),
-			*MapProp->GetName()));
+			*PropertyListing::ToWireKey(MapProp)));
 		return false;
 	}
 	return HandleMapRemoves(NewJsonObj, OldJsonObj, Diff.Keys, MapProp, PropertyMemory, Ctx);
@@ -745,7 +743,7 @@ bool ImportStructFieldsWithNotify(
 	bool bAllOk = true;
 	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : NewJsonObj->Values)
 	{
-		FProperty* FieldProp = FindFProperty<FProperty>(Struct, FName(*Pair.Key));
+		FProperty* FieldProp = PropertyListing::FindPropertyByName(Struct, Pair.Key.ToView());
 		if (!FieldProp)
 		{
 			if (Ctx.OutUnmatchedKeys)
@@ -765,7 +763,7 @@ bool ImportStructFieldsWithNotify(
 		{
 			FieldCtx.PropertyPath += TEXT(".");
 		}
-		FieldCtx.PropertyPath += FieldProp->GetName();
+		FieldCtx.PropertyPath += PropertyListing::ToWireKey(FieldProp);
 
 		if (!ImportPropertyWithNotify(Pair.Value, FieldProp, FieldMem, FieldCtx))
 		{
@@ -805,7 +803,7 @@ bool ImportPropertyWithNotify(
 		{
 			return ImportStructFieldsWithNotify(*JsonObj, StructProp->Struct, PropertyMemory, Ctx);
 		}
-		// Struct with custom importer or mangled-name UDS: falls through to ValueSet below.
+		// Struct with custom importer, or JSON naming none of its fields: falls through to ValueSet below.
 	}
 	else if (Property->IsA<FArrayProperty>() || Property->IsA<FSetProperty>())
 	{

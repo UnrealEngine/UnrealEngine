@@ -359,7 +359,7 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 		const FString NameString = PropertyName.ToString();
 		if (!NameString.Contains(TEXT(".")) && !PropertyPath::HasSubscript(NameString))
 		{
-			FProperty* Property = PropertyAccessUtil::FindPropertyByName(PropertyName, Object->GetClass());
+			FProperty* Property = PropertyListing::FindPropertyByName(Object->GetClass(), NameString);
 			if (!Property)
 			{
 				InaccessibleProperties.Add(NameString);
@@ -381,7 +381,7 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 		// plain-name path above; per-hop gating is deferred.
 		TValueOrError<TArray<PropertyPath::FSegment>, FString> LeadingParse = PropertyPath::Parse(NameString);
 		FProperty* LeadingProperty = !LeadingParse.HasError() && !LeadingParse.GetValue().IsEmpty()
-			? PropertyAccessUtil::FindPropertyByName(FName(*LeadingParse.GetValue()[0].Name), Object->GetClass())
+			? PropertyListing::FindPropertyByName(Object->GetClass(), LeadingParse.GetValue()[0].Name)
 			: nullptr;
 		if (LeadingProperty && !UE::PropertyEditor::CheckCanGetProperty(Object, LeadingProperty).IsAllowed())
 		{
@@ -514,7 +514,7 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 			continue;
 		}
 
-		FProperty* Property = PropertyAccessUtil::FindPropertyByName(FName(Key), ObjectClass);
+		FProperty* Property = PropertyListing::FindPropertyByName(ObjectClass, Key.ToView());
 		if (!Property)
 		{
 			// Collect and report together after the loop: every miss is against the same class, so
@@ -555,7 +555,7 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		// PropertyPath must be kept parallel to Chain so the path builder includes the
 		// top-level property name. Without this seed, nested unmatched-key paths would
 		// start one level too shallow (e.g. "doesNotExist" instead of "StructProp.doesNotExist").
-		Ctx.PropertyPath = Property->GetName();
+		Ctx.PropertyPath = PropertyListing::ToWireKey(Property);
 		Ctx.bBypassContainerChecking = (BypassContainerCheck == EBypassContainerCheck::Yes);
 		Ctx.OutUnmatchedKeys = &NestedUnmatchedKeys;
 		Ctx.OutConversionFailures = &ConversionFailures;
@@ -584,7 +584,7 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		}
 		else if (NestedUnmatchedKeys.IsEmpty() && ConversionFailures.IsEmpty())
 		{
-			OutSetPropertyNames.Add(FName(*Key));
+			OutSetPropertyNames.Add(Property->GetFName());
 		}
 		// else: the leaf write succeeded but failures were recorded beneath it, so the key is
 		// withheld rather than over-reported on a call that returns false.
@@ -599,7 +599,7 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		// may not write it at all. Top-level segment only; per-hop gating is deferred.
 		TValueOrError<TArray<PropertyPath::FSegment>, FString> LeadingParse = PropertyPath::Parse(Key);
 		FProperty* LeadingProperty = !LeadingParse.HasError() && !LeadingParse.GetValue().IsEmpty()
-			? PropertyAccessUtil::FindPropertyByName(FName(*LeadingParse.GetValue()[0].Name), ObjectClass)
+			? PropertyListing::FindPropertyByName(ObjectClass, LeadingParse.GetValue()[0].Name)
 			: nullptr;
 		if (LeadingProperty)
 		{

@@ -639,7 +639,7 @@ namespace UE::ToolsetRegistry::Internal::PropertyPath
 			const FSegment& Segment = Segments[SegmentIndex];
 			const bool bMoreSegmentsFollow = SegmentIndex + 1 < Segments.Num();
 
-			FProperty* Property = PropertyAccessUtil::FindPropertyByName(FName(*Segment.Name), CurrentStruct);
+			FProperty* Property = PropertyListing::FindPropertyByName(CurrentStruct, Segment.Name);
 			if (!Property)
 			{
 				return MakeError(PropertyListing::DescribeUnknownSegment(
