@@ -15,6 +15,16 @@ enum class EUAFTestEnum : uint8
 	ValueC = 2,
 };
 
+UENUM(Flags)
+enum class EUAFTestFlagsEnum : uint8
+{
+	None = 0,
+	FlagA = 1 << 0,
+	FlagB = 1 << 1,
+	FlagC = 1 << 2,
+};
+ENUM_CLASS_FLAGS(EUAFTestFlagsEnum);
+
 /** Old-style enum for TEnumAsByte / FByteProperty testing. */
 UENUM()
 namespace EUAFTestByteEnum

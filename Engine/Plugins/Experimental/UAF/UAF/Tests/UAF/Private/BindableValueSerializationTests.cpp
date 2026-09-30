@@ -754,6 +754,230 @@ TEST_CASE("FBindableTransform.ImportTextItem.DoesNotPickUpSiblingBinding", "[UAF
 }
 
 // ===========================================================================
+// Plain value text import tests -- text saved before a property became a
+// bindable holds the bare value, e.g. NextUpdateInterruptMode=DoNotInterrupt.
+// ===========================================================================
+
+TEST_CASE("FBindableFloat.ImportTextItem.PlainValue", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("0.200000,NextProp=(ConstantValue=0,__Binding=())");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableFloat Dst;
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == 0.2f);
+	CHECK_FALSE(Dst.HasBinding());
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableFloat.ImportTextItem.BindingFirstIsNotPlainValue", "[UAF][unit][MustPass]")
+{
+	FBindableFloat Src;
+	Src.SetBinding(MakeTestBinding());
+	FString Exported;
+	Src.ExportTextItem(Exported, FBindableFloat(), nullptr, 0, nullptr);
+	const int32 BindingIndex = Exported.Find(TEXT("__Binding="));
+	REQUIRE(BindingIndex != INDEX_NONE);
+
+	const FString Buffer = TEXT("(") + Exported.Mid(BindingIndex) + TEXT(",NextProp=(ConstantValue=0)");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableFloat Dst(0.5f);
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.HasBinding());
+	CHECK(Dst.GetConstantValue() == 0.5f);
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableBool.ImportTextItem.PlainValue", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("True,NextProp=(ConstantValue=0)");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableBool Dst;
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == true);
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableEnum.ImportTextItem.PlainValue", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("ValueC,NextProp=(ConstantValue=0,__Binding=())");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableEnum Dst(EUAFTestEnum::ValueA);
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueC));
+	CHECK(Dst.GetEnumClass() == StaticEnum<EUAFTestEnum>());
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableEnum.ImportTextItem.PlainValue.Flags", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("FlagA | FlagC,NextProp=(ConstantValue=0,__Binding=())");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableEnum Dst(StaticEnum<EUAFTestFlagsEnum>());
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == static_cast<int32>(EUAFTestFlagsEnum::FlagA | EUAFTestFlagsEnum::FlagC));
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableEnum.ImportTextItem.PlainValue.Number", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("2,NextProp=(ConstantValue=0,__Binding=())");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableEnum Dst(EUAFTestEnum::ValueA);
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueC));
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableEnum.ImportTextItem.PlainValue.ClearsBinding", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("ValueB");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableEnum Dst(EUAFTestEnum::ValueA);
+	Dst.SetBinding(MakeTestBinding());
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueB));
+	CHECK_FALSE(Dst.HasBinding());
+}
+
+TEST_CASE("FBindableEnum.ImportTextItem.PlainValue.UnknownName", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("NotAValue,NextProp=(ConstantValue=0)");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableEnum Dst(EUAFTestEnum::ValueB);
+	CHECK_FALSE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueB));
+	CHECK(Ptr == *Buffer);
+}
+
+TEST_CASE("FBindableEnum.ImportTextItem.PlainValue.NoEnumClass", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("ValueC");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableEnum Dst;
+	CHECK_FALSE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Ptr == *Buffer);
+}
+
+TEST_CASE("FBindableVector.ImportTextItem.PlainValue", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("(X=1.000000,Y=2.000000,Z=3.000000),NextProp=(ConstantValue=0)");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableVector Dst;
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue() == FVector(1.0, 2.0, 3.0));
+	CHECK_FALSE(Dst.HasBinding());
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableQuat.ImportTextItem.PlainValue", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("(X=0.000000,Y=0.000000,Z=0.707000,W=0.707000)");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableQuat Dst;
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue().Equals(FQuat(0.0, 0.0, 0.707, 0.707)));
+}
+
+TEST_CASE("FBindableTransform.ImportTextItem.PlainValue", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("(Rotation=(X=0.000000,Y=0.000000,Z=0.000000,W=1.000000),Translation=(X=1.000000,Y=2.000000,Z=3.000000),Scale3D=(X=1.000000,Y=1.000000,Z=1.000000)),NextProp=(ConstantValue=0)");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableTransform Dst;
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.GetConstantValue().GetTranslation() == FVector(1.0, 2.0, 3.0));
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableStruct.ImportTextItem.PlainValue", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("(Vec=(X=4.000000,Y=5.000000,Z=6.000000)),NextProp=(ConstantValue=0)");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableStruct Dst(FUAFNestedTestStruct::StaticStruct());
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	const FUAFNestedTestStruct* Imported = Dst.GetConstantValue().GetPtr<FUAFNestedTestStruct>();
+	REQUIRE(Imported != nullptr);
+	CHECK(Imported->Vec == FVector(4.0, 5.0, 6.0));
+	CHECK(Dst.GetStructClass() == FUAFNestedTestStruct::StaticStruct());
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableStruct.ImportTextItem.PlainValue.NativeToken", "[UAF][unit][MustPass]")
+{
+	// FGuid has a native ExportTextItem that writes a bare token with no brackets.
+	const FGuid Guid(0x01234567, 0x89ABCDEF, 0x02468ACE, 0x13579BDF);
+	FString Buffer;
+	TBaseStructure<FGuid>::Get()->ExportText(Buffer, &Guid, nullptr, nullptr, PPF_None, nullptr);
+	REQUIRE_FALSE(Buffer.StartsWith(TEXT("(")));
+	Buffer += TEXT(",NextProp=(ConstantValue=0)");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableStruct Dst(TBaseStructure<FGuid>::Get());
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	const FGuid* Imported = Dst.GetConstantValue().GetPtr<FGuid>();
+	REQUIRE(Imported != nullptr);
+	CHECK(*Imported == Guid);
+	CHECK(Dst.GetStructClass() == TBaseStructure<FGuid>::Get());
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableStruct.ImportTextItem.PlainValue.NoStructClass", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("(Vec=(X=4.000000,Y=5.000000,Z=6.000000))");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableStruct Dst;
+	CHECK_FALSE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Ptr == *Buffer);
+}
+
+TEST_CASE("FUAFBindableMismatchNewFormat.ImportText.PlainValues", "[UAF][unit][MustPass]")
+{
+	FUAFBindableMismatchOldFormat Old;
+	Old.EnumVal = EUAFTestEnum::ValueC;
+	Old.ByteEnumVal = EUAFTestByteEnum::ByteC;
+	Old.StructVal.Vec = FVector(4.0, 5.0, 6.0);
+
+	FString Text;
+	FUAFBindableMismatchOldFormat::StaticStruct()->ExportText(Text, &Old, nullptr, nullptr, PPF_None, nullptr);
+
+	// EnumClass and StructClass come from the owning type's default constructor in real data.
+	FUAFBindableMismatchNewFormat New;
+	New.EnumVal = FBindableEnum(EUAFTestEnum::ValueA);
+	New.ByteEnumVal = FBindableEnum(StaticEnum<EUAFTestByteEnum::Type>());
+	New.StructVal = FBindableStruct(FUAFNestedTestStruct::StaticStruct());
+
+	REQUIRE(FUAFBindableMismatchNewFormat::StaticStruct()->ImportText(*Text, &New, nullptr, PPF_None, nullptr, TEXT("FUAFBindableMismatchNewFormat")) != nullptr);
+	CHECK(New.bBoolVal.GetConstantValue() == true);
+	CHECK(New.FloatVal.GetConstantValue() == 42.5f);
+	CHECK(New.DoubleVal.GetConstantValue() == 3.14);
+	CHECK(New.Int32Val.GetConstantValue() == 123);
+	CHECK(New.Int64Val.GetConstantValue() == 9876543210LL);
+	CHECK(New.ByteVal.GetConstantValue() == 7);
+	CHECK(New.NameVal.GetConstantValue() == FName(TEXT("TestName")));
+	CHECK(New.VectorVal.GetConstantValue() == FVector(1.0, 2.0, 3.0));
+	CHECK(New.QuatVal.GetConstantValue().Equals(Old.QuatVal));
+	CHECK(New.TransformVal.GetConstantValue().GetTranslation() == FVector(10.0, 20.0, 30.0));
+	REQUIRE(New.StructVal.GetConstantValue().GetPtr<FUAFNestedTestStruct>() != nullptr);
+	CHECK(New.StructVal.GetConstantValue().GetPtr<FUAFNestedTestStruct>()->Vec == FVector(4.0, 5.0, 6.0));
+	CHECK(New.EnumVal.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueC));
+	CHECK(New.ByteEnumVal.GetConstantValue() == static_cast<int32>(EUAFTestByteEnum::ByteC));
+	CHECK(New.ObjectVal.GetConstantValue() == nullptr);
+}
+
+// ===========================================================================
 // Binding-clear change detection tests -- verifies that the RigVM controller's
 // SetPinDefaultValue text comparison (RigVMController.cpp) can detect when a
 // binding is set or cleared. This is the bug that the always-emit __Binding=()
