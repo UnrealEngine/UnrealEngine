@@ -5,8 +5,9 @@
 #include "TSignal.h"
 
 #include "Templates/Invoke.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/Tuple.h"
+
+#include <type_traits>
 
 namespace UE::Signals
 {
@@ -125,9 +126,9 @@ private:
 
 /** A convenience function for creating a new computed signal from a lambda. */
 template<typename LambdaType>
-TComputedSignal<typename TRemoveReference<TInvokeResult_T<LambdaType&>>::Type >::FPtr ComputedLambda(LambdaType&& InFunction) 
+TComputedSignal<std::remove_reference_t<TInvokeResult_T<LambdaType&>>>::FPtr ComputedLambda(LambdaType&& InFunction) 
 {
-	using FValueType = TRemoveReference<TInvokeResult_T<LambdaType&>>::Type;
+	using FValueType = std::remove_reference_t<TInvokeResult_T<LambdaType&>>;
 	using FSignal = TComputedSignal<FValueType>;
 	return MakeShared<FSignal>(FSignal::FComputeEvent::CreateLambda(InFunction));
 }
@@ -135,3 +136,7 @@ TComputedSignal<typename TRemoveReference<TInvokeResult_T<LambdaType&>>::Type >:
 using FComputedBool = TComputedSignal<bool>;
 
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
+#endif

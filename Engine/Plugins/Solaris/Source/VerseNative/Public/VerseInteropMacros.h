@@ -537,7 +537,7 @@ namespace _Verse_Private___
 		bool Validate() \
 		{ \
 			using namespace _Verse_Private___; \
-			using ThisType = TRemoveReference<decltype(*this)>::Type; \
+			using ThisType = std::remove_reference_t<decltype(*this)>; \
 			\
 			static_assert(TIsClass<ThisType>::Value, "It's expected that this block of code be placed inside a struct."); \
 			static_assert(TIsExpectedType<ThisType, struct VStructName>::Value, "It's expected that the implementing struct be named `" #VStructName "`"); \
@@ -550,7 +550,7 @@ namespace _Verse_Private___
 		bool Validate() \
 		{ \
 			using namespace _Verse_Private___; \
-			using ThisType = TRemoveReference<decltype(*this)>::Type; \
+			using ThisType = std::remove_reference_t<decltype(*this)>; \
 			\
 			static_assert(TIsClass<ThisType>::Value, "It's expected that this block of code be placed inside a class."); \
 			static_assert(TIsExpectedType<ThisType, class VClassName>::Value, "It's expected that the implementing class be named `" #VClassName "`"); \
@@ -629,7 +629,7 @@ namespace _Verse_Private___
 	bool VClassName::Validate()										\
 	{																\
 		using namespace _Verse_Private___;							\
-		using ThisType = TRemoveReference<decltype(*this)>::Type;	\
+		using ThisType = std::remove_reference_t<decltype(*this)>;	\
 																	\
 		static_assert(TIsClass<ThisType>::Value, "It's expected that this block of code be placed inside a class."); \
 		static_assert(TIsExpectedType<ThisType, class VClassName>::Value, "It's expected that the implementing class be named `" #VClassName "`"); \

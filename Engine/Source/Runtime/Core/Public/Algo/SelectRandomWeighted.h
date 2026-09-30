@@ -9,10 +9,12 @@
 #include "Traits/ElementType.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 
+#include <type_traits>
+
 namespace AlgoImpl
 {
 	template <typename RangeType, typename ProjectionType>
-	[[nodiscard]] typename TRangePointerType<typename TRemoveReference<RangeType>::Type>::Type SelectRandomWeightedBy(RangeType&& Range, ProjectionType Proj)
+	[[nodiscard]] typename TRangePointerType<std::remove_reference_t<RangeType>>::Type SelectRandomWeightedBy(RangeType&& Range, ProjectionType Proj)
 	{
 		using WeightType = std::decay_t<TInvokeResult_T<ProjectionType, TElementType_T<RangeType>>>;
 

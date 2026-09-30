@@ -7,6 +7,8 @@
 #include "Async/Async.h"
 #include "Algo/LevenshteinDistance.h"
 
+#include <type_traits>
+
 /** Mapping of asset property tag aliases that can be used by text searches */
 class FFrontendFilter_AssetPropertyTagAliases_HackCopy
 {
@@ -69,7 +71,7 @@ private:
 class FFrontendFilter_TextFilterExpressionContext_HackCopy : public ITextFilterExpressionContext
 {
 public:
-	typedef TRemoveReference<const FAssetData&>::Type* FAssetFilterTypePtr;
+	typedef std::remove_reference_t<const FAssetData&>* FAssetFilterTypePtr;
 
 	FFrontendFilter_TextFilterExpressionContext_HackCopy()
 		: AssetPtr(nullptr)

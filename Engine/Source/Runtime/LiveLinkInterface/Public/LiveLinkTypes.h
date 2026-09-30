@@ -21,7 +21,6 @@
 #include "Serialization/Archive.h"
 #include "Templates/Casts.h"
 #include "Templates/Models.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/Class.h"
@@ -31,6 +30,8 @@
 #include "UObject/StructOnScope.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealNames.h"
+
+#include <type_traits>
 
 #include "LiveLinkTypes.generated.h"
 
@@ -353,7 +354,7 @@ public:
 	template<typename DataType>
 	void InitializeWith(const DataType* InData)
 	{
-		static_assert(TIsDerivedFrom<typename TRemoveReference<DataType>::Type, BaseType>::IsDerived, "'DataType' template parameter must be derived from 'BaseType' to InitializeWith.");
+		static_assert(TIsDerivedFrom<std::remove_reference_t<DataType>, BaseType>::IsDerived, "'DataType' template parameter must be derived from 'BaseType' to InitializeWith.");
 		InitializeWith(DataType::StaticStruct(), InData);
 	}
 
@@ -484,7 +485,7 @@ protected:
 			}
 			else
 			{
-				static_assert(TIsDerivedFrom<typename TRemoveReference<Type>::Type, BaseType>::IsDerived, "'Type' template parameter must be derived from 'BaseType' to Cast.");
+				static_assert(TIsDerivedFrom<std::remove_reference_t<Type>, BaseType>::IsDerived, "'Type' template parameter must be derived from 'BaseType' to Cast.");
 				if (ScriptStruct && ScriptStruct->IsChildOf(Type::StaticStruct()))
 				{
 					return StaticCast<Type*>(BaseData);
@@ -801,3 +802,7 @@ namespace UE::LiveLink::SourceTypes
 	/** Identifier prefix for sequencer-driven Live Link sources */
 	inline constexpr const TCHAR* SequencerSourcePrefix = TEXT("Sequencer Live Link");
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
+#endif

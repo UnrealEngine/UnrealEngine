@@ -47,7 +47,6 @@
 #include "Settings/ContentBrowserSettings.h"
 #include "SourceControlOperations.h"
 #include "SourceControlHelpers.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/UnrealTemplate.h"
 #include "TextFilterKeyValueHandlers.h"
 #include "TextFilterValueHandlers.h"
@@ -67,6 +66,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SEditableTextBox.h"
+
+#include <type_traits>
 
 class SWidget;
 
@@ -246,7 +247,7 @@ bool FFrontendFilter_GatherDynamicCollectionsExpressionContext::TestAgainstAvail
 class FFrontendFilter_TextFilterExpressionContext : public ITextFilterExpressionContext
 {
 public:
-	typedef TRemoveReference<FAssetFilterType>::Type* FAssetFilterTypePtr;
+	typedef std::remove_reference_t<FAssetFilterType>* FAssetFilterTypePtr;
 
 	FFrontendFilter_TextFilterExpressionContext(const TArray<TSharedPtr<ICollectionContainer>>& InCollectionContainers, const TArray<FCollectionRef>& InReferencedDynamicCollections)
 		: CollectionContainers(InCollectionContainers)

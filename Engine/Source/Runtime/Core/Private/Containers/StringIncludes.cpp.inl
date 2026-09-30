@@ -36,6 +36,5 @@
 #include "String/HexToBytes.h"
 #include "String/ParseTokens.h"
 #include "Templates/MemoryOps.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"

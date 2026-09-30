@@ -4,7 +4,6 @@
 #include "CoreTypes.h"
 #include "HAL/PlatformAtomics.h"
 #include "Misc/AssertionMacros.h"
-#include "Templates/RemoveReference.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
@@ -12,6 +11,8 @@
 #include "Internationalization/Text.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Misc/IFilter.h"
+
+#include <type_traits>
 
 /**
  *	A generic filter specialized for text restrictions
@@ -95,7 +96,7 @@ private:
 	class FTextFilterExpressionContext : public ITextFilterExpressionContext
 	{
 	public:
-		typedef typename TRemoveReference<ItemType>::Type* ItemTypePtr;
+		typedef std::remove_reference_t<ItemType>* ItemTypePtr;
 
 		FTextFilterExpressionContext(const FItemToStringArray& InTransformArrayDelegate, const FItemTestComplexExpression& InTestComplexExpressionDelegate)
 			: TransformArrayDelegate(InTransformArrayDelegate)
@@ -160,3 +161,7 @@ private:
 	/**	The event that fires whenever new search terms are provided */
 	FChangedEvent ChangedEvent;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
+#endif

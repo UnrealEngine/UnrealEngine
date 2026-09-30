@@ -6,6 +6,8 @@
 #include "StructUtils/StructTypeBitSet.h"
 #include "Mass/EntityElementTypes.h"
 
+#include <type_traits>
+
 #define UE_API MASSCORE_API
 
 /**
@@ -223,7 +225,7 @@ namespace UE::Mass
 		template<typename T> \
 		static const FElementBitSetBase& GetTypeBitSet() \
 		{ \
-			static_assert(TIsDerivedFrom<typename TRemoveReference<T>::Type, BaseType>::Value, \
+			static_assert(TIsDerivedFrom<std::remove_reference_t<T>, BaseType>::Value, \
 				"Type does not match the expected element type for this bitset."); \
 			return FElementBitSetBase::GetTypeBitSet<T>(); \
 		} \

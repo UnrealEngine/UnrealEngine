@@ -4,9 +4,6 @@
 
 #include "CoreTypes.h"
 
-/**
- * TRemoveReference<type> will remove any references from a type.
- */
-template <typename T> struct TRemoveReference      { typedef T Type; };
-template <typename T> struct TRemoveReference<T& > { typedef T Type; };
-template <typename T> struct TRemoveReference<T&&> { typedef T Type; };
+UE_DEPRECATED_HEADER(6.0, "Templates/RemoveReference.h has been deprecated, please include <type_traits> and use std::remove_reference instead.")
+
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"

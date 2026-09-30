@@ -228,7 +228,6 @@
 #include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/RefCounting.h"
 #include "Templates/RemoveExtent.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/ScopedCallback.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Sorting.h"
@@ -253,4 +252,5 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

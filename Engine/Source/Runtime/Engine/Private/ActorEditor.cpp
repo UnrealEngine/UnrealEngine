@@ -49,6 +49,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
+#include <type_traits>
+
 #define LOCTEXT_NAMESPACE "ErrorChecking"
 
 namespace ActorEditorSettings
@@ -1969,7 +1971,7 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 
 	auto CleanupDataLayers = [this, DataLayerManager](auto& DataLayerArray)
 	{
-		using ArrayType = typename TRemoveReference<decltype(DataLayerArray)>::Type;
+		using ArrayType = std::remove_reference_t<decltype(DataLayerArray)>;
 					
 		ArrayType ExistingDataLayer;
 		for (int32 Index = 0; Index < DataLayerArray.Num();)

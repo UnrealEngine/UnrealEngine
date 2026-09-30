@@ -16,6 +16,8 @@
 #include "Mass/EntityQuery.h"
 #include "MassClientBubbleHandlerInterface.h"
 
+#include <type_traits>
+
 #include "MassClientBubbleHandler.generated.h"
 
 class UWorld;
@@ -26,10 +28,10 @@ namespace UE::Mass::Replication
 	constexpr float AgentRemoveInterval = 5.f;
 
 	template<typename T>
-	concept TIsCallable = std::is_class_v<typename TRemoveReference<T>::Type>
+	concept TIsCallable = std::is_class_v<std::remove_reference_t<T>>
 		&& requires(T t)
 		{
-			&TRemoveReference<T>::Type::operator();
+			&std::remove_reference_t<T>::operator();
 		};
 }; //namespace UE::Mass::Replication
 

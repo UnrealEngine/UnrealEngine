@@ -9,7 +9,6 @@
 #include "Serialization/Archive.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "Templates/RemoveReference.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

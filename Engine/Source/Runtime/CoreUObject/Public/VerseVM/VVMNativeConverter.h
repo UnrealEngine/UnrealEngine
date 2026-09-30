@@ -44,6 +44,8 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseEnum.h"
 
+#include <type_traits>
+
 enum class EVerseFalse : uint8;
 enum class EVerseTrue : uint8;
 struct FVerseValue;
@@ -468,7 +470,7 @@ struct AUTORTFM_DISABLE FNativeConverter
 			// Only convert this element if the previous element successfully converted
 			if (Result.IsReturn())
 			{
-				TFromVValue<typename TRemoveReference<decltype(OutNativeElement)>::Type> NativeElement;
+				TFromVValue<std::remove_reference_t<decltype(OutNativeElement)>> NativeElement;
 				Result = FromVValue(Context, ElementValue, NativeElement);
 				if (Result.IsReturn())
 				{

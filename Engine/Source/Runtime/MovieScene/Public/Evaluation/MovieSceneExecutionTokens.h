@@ -22,8 +22,9 @@
 #include "MovieSceneFwd.h"
 #include "Templates/EnableIf.h"
 #include "Templates/PointerIsConvertibleFromTo.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/UnrealTemplate.h"
+
+#include <type_traits>
 
 class IMovieScenePlayer;
 
@@ -48,7 +49,7 @@ struct FMovieSceneExecutionTokens
 	 * Add a new IMovieSceneExecutionToken derived token to the stack
 	 */
 	template<typename T>
-	inline typename TEnableIf<TPointerIsConvertibleFromTo<typename TRemoveReference<T>::Type, const IMovieSceneExecutionToken>::Value>::Type Add(T&& InToken)
+	inline typename TEnableIf<TPointerIsConvertibleFromTo<std::remove_reference_t<T>, const IMovieSceneExecutionToken>::Value>::Type Add(T&& InToken)
 	{
 		check(Scope.Key.IsValid() && Operand.IsValid());
 		OrderedTokens.Add(FEntry(Operand, Scope, Context, Forward<T>(InToken)));
@@ -58,7 +59,7 @@ struct FMovieSceneExecutionTokens
 	* Add a new shared execution token to the sorted array of tokens
 	*/
 	template<typename T>
-	inline typename TEnableIf<TPointerIsConvertibleFromTo<typename TRemoveReference<T>::Type, const IMovieSceneSharedExecutionToken>::Value>::Type AddShared(FMovieSceneSharedDataId ID, T&& InToken)
+	inline typename TEnableIf<TPointerIsConvertibleFromTo<std::remove_reference_t<T>, const IMovieSceneSharedExecutionToken>::Value>::Type AddShared(FMovieSceneSharedDataId ID, T&& InToken)
 	{
 		checkf(!SharedTokens.Contains(ID), TEXT("Already added a shared token of this type"));
 		SharedTokens.Add(ID, MoveTemp(InToken));
@@ -186,3 +187,7 @@ private:
 	/** The current context */
 	FMovieSceneContext Context;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
+#endif

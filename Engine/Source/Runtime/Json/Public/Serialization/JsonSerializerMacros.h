@@ -15,6 +15,8 @@
 #include "Serialization/JsonSerializerWriter.h"
 #include "JsonGlobals.h"
 
+#include <type_traits>
+
 /**
  * Macros used to generate a serialization function for a class derived from FJsonSerializable
  */
@@ -370,7 +372,7 @@
 #define JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE(JsonName, JsonSerializableObject) \
 		if (Serializer.IsLoading()) \
 		{ \
-			using ObjectType = TRemoveReference<decltype(JsonSerializableObject.GetValue())>::Type; \
+			using ObjectType = std::remove_reference_t<decltype(JsonSerializableObject.GetValue())>; \
 			if (Serializer.GetObject()->HasTypedField<EJson::Object>(TEXTVIEW(JsonName))) \
 			{ \
 				TSharedPtr<FJsonObject> JsonObj = Serializer.GetObject()->GetObjectField(TEXTVIEW(JsonName)); \
@@ -394,7 +396,7 @@
 #define JSON_SERIALIZE_SHARED_OBJECT_SERIALIZABLE(JsonName, JsonSerializableObject) \
 		if (Serializer.IsLoading()) \
 		{ \
-			using ObjectType = TRemoveReference<decltype(*JsonSerializableObject)>::Type; \
+			using ObjectType = std::remove_reference_t<decltype(*JsonSerializableObject)>; \
 			if (Serializer.GetObject()->HasTypedField<EJson::Object>(TEXTVIEW(JsonName))) \
 			{ \
 				TSharedPtr<FJsonObject> JsonObj = Serializer.GetObject()->GetObjectField(TEXTVIEW(JsonName)); \

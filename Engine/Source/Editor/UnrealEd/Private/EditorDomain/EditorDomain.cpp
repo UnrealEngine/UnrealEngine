@@ -41,7 +41,6 @@
 #include "Serialization/CompactBinary.h"
 #include "TargetDomain/TargetDomainUtils.h"
 #include "Templates/RefCounting.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Detail/Channel.h"

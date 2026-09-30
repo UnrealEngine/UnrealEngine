@@ -6,7 +6,6 @@
 #include "HAL/UnrealMemory.h"
 #include "Templates/CopyQualifiersAndRefsFromTo.h"
 #include "Templates/UnrealTypeTraits.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/Requires.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/Identity.h"
@@ -806,4 +805,5 @@ UE_INTRINSIC_CAST UE_REWRITE decltype(auto) ForwardLike(U&& Obj)
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

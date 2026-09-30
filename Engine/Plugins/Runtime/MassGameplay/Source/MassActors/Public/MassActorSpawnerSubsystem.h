@@ -12,6 +12,9 @@
 #include "MassSubsystemBase.h"
 #include "Mass/EntityHandle.h"
 #include "StructUtils/StructView.h"
+
+#include <type_traits>
+
 #include "MassActorSpawnerSubsystem.generated.h"
 
 
@@ -139,7 +142,7 @@ public:
 	 * It will be auto removed after the execution of the spawn delegate.
 	 * @param InSpawnRequest the spawn request parameters, You can provide any type of UStruct as long at it derives from FMassActorSpawnRequest. This let you add more spawning information.
 	 */
-	template< typename T, typename = typename TEnableIf<TIsDerivedFrom<typename TRemoveReference<T>::Type, FMassActorSpawnRequest>::IsDerived, void>::Type >
+	template< typename T, typename = typename TEnableIf<TIsDerivedFrom<std::remove_reference_t<T>, FMassActorSpawnRequest>::IsDerived, void>::Type >
 	FMassActorSpawnRequestHandle RequestActorSpawn(const T& InSpawnRequest)
 	{
 		return RequestActorSpawnInternal(FConstStructView::Make(InSpawnRequest));

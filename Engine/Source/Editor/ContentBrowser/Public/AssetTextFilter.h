@@ -8,6 +8,8 @@
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Misc/TextFilterUtils.h"
 
+#include <type_traits>
+
 class FAssetTextFilterContext;
 class ICollectionContainer;
 class FCompiledAssetTextFilter;
@@ -140,7 +142,7 @@ private:
  */
 class FCompiledAssetTextFilter : private ITextFilterExpressionContext, public TSharedFromThis<FCompiledAssetTextFilter>
 {
-	typedef TRemoveReference<FAssetFilterType>::Type* FAssetFilterTypePtr;
+	typedef std::remove_reference_t<FAssetFilterType>* FAssetFilterTypePtr;
     friend class FAssetTextFilter;
 
 	struct FPrivateToken { explicit FPrivateToken() = default; };

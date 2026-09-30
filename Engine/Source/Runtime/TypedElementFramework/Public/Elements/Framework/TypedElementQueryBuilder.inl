@@ -867,7 +867,7 @@ namespace UE::Editor::DataStorage::Queries
 
 		template<typename ContextType> void RegisterDependencies(FQueryDescription& Query)
 		{
-			using BaseType = typename TRemoveReference<ContextType>::Type;
+			using BaseType = std::remove_reference_t<ContextType>;
 			if constexpr (TIsDerivedFrom<BaseType, FQueryContextForwarder>::Value)
 			{
 				BaseType::Register(Query);

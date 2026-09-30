@@ -1526,5 +1526,5 @@ PRAGMA_ENABLE_INTERNAL_WARNINGS;
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Memory/CompositeBuffer.h"
 #include "Templates/Function.h"
-#include "Templates/RemoveReference.h"
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

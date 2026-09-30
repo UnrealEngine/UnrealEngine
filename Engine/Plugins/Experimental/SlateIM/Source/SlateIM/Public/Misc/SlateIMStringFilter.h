@@ -6,6 +6,8 @@
 #include "Containers/UnrealString.h"
 #include "Misc/TextFilter.h"
 
+#include <type_traits>
+
 /**
  * Base template class for SlateIM text filters.
  *
@@ -24,7 +26,7 @@ public:
 	 * @param InArray The source array to filter
 	 * @return A new array containing only the items that pass the filter
 	 */
-	using ArrayItemType = std::remove_const_t<typename TRemoveReference<ItemType>::Type>;
+	using ArrayItemType = std::remove_const_t<std::remove_reference_t<ItemType>>;
 	TArray<ArrayItemType> Filter(const TArray<ArrayItemType>& InArray) const
 	{
 		if (!TextFilter.IsValid())

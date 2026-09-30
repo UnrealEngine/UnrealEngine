@@ -7,10 +7,12 @@
 #include "Templates/Invoke.h"
 #include "Templates/UnrealTemplate.h" // For MoveTemp
 
+#include <type_traits>
+
 namespace AlgoImpl
 {
 	template <typename RangeType, typename ValueType, typename ProjectionType>
-	constexpr typename TRangePointerType<typename TRemoveReference<RangeType>::Type>::Type FindBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
+	constexpr typename TRangePointerType<std::remove_reference_t<RangeType>>::Type FindBy(RangeType&& Range, const ValueType& Value, ProjectionType Proj)
 	{
 		for (auto&& Elem : Forward<RangeType>(Range))
 		{
@@ -24,7 +26,7 @@ namespace AlgoImpl
 	}
 
 	template <typename RangeType, typename PredicateType>
-	constexpr typename TRangePointerType<typename TRemoveReference<RangeType>::Type>::Type FindByPredicate(RangeType&& Range, PredicateType Pred)
+	constexpr typename TRangePointerType<std::remove_reference_t<RangeType>>::Type FindByPredicate(RangeType&& Range, PredicateType Pred)
 	{
 		for (auto&& Elem : Forward<RangeType>(Range))
 		{

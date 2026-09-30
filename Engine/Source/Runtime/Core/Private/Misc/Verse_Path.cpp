@@ -17,8 +17,9 @@
 #include "Modules/VisualizerDebuggingState.h"
 #include "Serialization/Archive.h"
 #include "Templates/IsConstructible.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/UniquePtr.h"
+
+#include <type_traits>
 
 DEFINE_LOG_CATEGORY(LogVersePathTable);
 
@@ -499,10 +500,10 @@ namespace Parse
 			return Mem ? ::new (Mem) T(Forward<ArgsT>(Args)...) : nullptr;
 		}
 
-		template<typename T UE_REQUIRES(TIsConstructible<typename TRemoveReference<T>::Type, T>::Value && std::is_trivially_destructible_v<T>)>
-		typename TRemoveReference<T>::Type* Emplace(T&& Obj)
+		template<typename T UE_REQUIRES(TIsConstructible<std::remove_reference_t<T>, T>::Value && std::is_trivially_destructible_v<T>)>
+		std::remove_reference_t<T>* Emplace(T&& Obj)
 		{
-			return this->New<typename TRemoveReference<T>::Type>(Forward<T>(Obj));
+			return this->New<std::remove_reference_t<T>>(Forward<T>(Obj));
 		}
 
 		template<typename CharT>

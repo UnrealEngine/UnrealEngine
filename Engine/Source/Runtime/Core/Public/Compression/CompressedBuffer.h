@@ -10,7 +10,6 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Templates/RefCounting.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/UnrealTemplate.h"
 
 class FArchive;
@@ -333,3 +332,7 @@ public:
 private:
 	FCompressedBufferReader& Reader;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
+#endif

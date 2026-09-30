@@ -5,6 +5,9 @@
 #include "StructUtils/StructArrayView.h"
 #include "Misc/EnumClassFlags.h"
 #include "Mass/Element.h"
+
+#include <type_traits>
+
 #include "MassCoreTypes.generated.h"
 
 #define UE_API MASSCORE_API
@@ -206,7 +209,7 @@ namespace UE::Mass
 	struct TMultiTypeList : TMultiTypeList<TOthers...>
 	{
 		using Super = TMultiTypeList<TOthers...>;
-		using FType = std::remove_const_t<typename TRemoveReference<T>::Type>;
+		using FType = std::remove_const_t<std::remove_reference_t<T>>;
 		enum
 		{
 			Ordinal = Super::Ordinal + 1
@@ -224,7 +227,7 @@ namespace UE::Mass
 	template<typename T>
 	struct TMultiTypeList<T>
 	{
-		using FType = std::remove_const_t<typename TRemoveReference<T>::Type>;
+		using FType = std::remove_const_t<std::remove_reference_t<T>>;
 		enum
 		{
 			Ordinal = 0
@@ -245,7 +248,7 @@ namespace UE::Mass
 	template<typename T, typename... TOthers>
 	struct TMultiArray : TMultiArray<TOthers...>
 	{
-		using FType = std::remove_const_t<typename TRemoveReference<T>::Type>;
+		using FType = std::remove_const_t<std::remove_reference_t<T>>;
 		using Super = TMultiArray<TOthers...>;
 
 		enum
@@ -323,7 +326,7 @@ namespace UE::Mass
 	template<typename T>
 	struct TMultiArray<T>
 	{
-		using FType = std::remove_const_t<typename TRemoveReference<T>::Type>;
+		using FType = std::remove_const_t<std::remove_reference_t<T>>;
 		enum { Ordinal = 0 };
 
 		SIZE_T GetAllocatedSize() const

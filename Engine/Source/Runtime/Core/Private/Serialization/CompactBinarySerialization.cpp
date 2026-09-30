@@ -27,7 +27,6 @@
 #include "Templates/Function.h"
 #include "Templates/IdentityFunctor.h"
 #include "Templates/Invoke.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 

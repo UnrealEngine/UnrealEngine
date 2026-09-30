@@ -24,6 +24,8 @@
 
 #include "ChaosVDSQTraceHelper.h"
 
+#include <type_traits>
+
 float DebugLineLifetime = 2.f;
 
 #include "PhysicsEngine/CollisionAnalyzerCapture.h"
@@ -1142,7 +1144,7 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 		{
 			const FSceneQueryCommonParams CommonParams(QueryCallback, QueryFilterData, QueryFlags, DebugParams);
 			{
-				FScopedSQHitchRepeater<typename TRemoveReference<decltype(OverlapBuffer)>::Type> HitchRepeater(OverlapBuffer, QueryCallback, FHitchDetectionInfo(GeomPose, TraceChannel, Params));
+				FScopedSQHitchRepeater<std::remove_reference_t<decltype(OverlapBuffer)>> HitchRepeater(OverlapBuffer, QueryCallback, FHitchDetectionInfo(GeomPose, TraceChannel, Params));
 				do
 				{
 					if constexpr (AccelContainerType::HasAccelerationStructureOverride())

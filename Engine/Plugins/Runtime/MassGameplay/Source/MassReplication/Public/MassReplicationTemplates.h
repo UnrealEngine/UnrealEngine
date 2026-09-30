@@ -9,6 +9,7 @@
 #include "Mass/EntityQuery.h"
 #include "MassReplicationFragments.h"
 #include <tuple>
+#include <type_traits>
 
 /**
  * Mass Replication Templates - Quick Setup Guide
@@ -175,7 +176,7 @@ namespace UE::Mass::Replication
 		using FReplicatedDataType = TReplicatedDataType;
 
 		template<typename TFragmentView>
-		using TFragmentType = typename TRemoveReference<TFragmentView>::Type::ElementType;
+		using TFragmentType = typename std::remove_reference_t<TFragmentView>::ElementType;
 
 		template<CFragment T>
 		TArrayView<const T>& GetView()
@@ -267,7 +268,7 @@ namespace UE::Mass::Replication
 		using FReplicatedDataType = TReplicatedDataType;
 
 		template<typename TFragmentView>
-		using TFragmentType = typename TRemoveReference<TFragmentView>::Type::ElementType;
+		using TFragmentType = typename std::remove_reference_t<TFragmentView>::ElementType;
 
 		template<CFragment T>
 		TArrayView<T>& GetView()
@@ -368,7 +369,7 @@ namespace UE::Mass::Replication
 	struct TReplicationProcessorHandlerPack
 	{
 		template<typename TDataHandler>
-		using TReplicatedData = typename TRemoveReference<TDataHandler>::Type::FReplicatedDataType;
+		using TReplicatedData = typename std::remove_reference_t<TDataHandler>::FReplicatedDataType;
 
 		static void AddRequirements(FMassEntityQuery& InQuery)
 		{
@@ -449,7 +450,7 @@ namespace UE::Mass::Replication
 	struct TClientBubbleDataHandlerPack : TCachedSpawnQuery<TClientBubbleDataHandlerPack<TFragmentHandlers...>>
 	{
 		template<typename TDataHandler>
-		using TReplicatedData = typename TRemoveReference<TDataHandler>::Type::FReplicatedDataType;
+		using TReplicatedData = typename std::remove_reference_t<TDataHandler>::FReplicatedDataType;
 		using TCachedSpawnQuery<TClientBubbleDataHandlerPack>::GetSpawnQuery;
 
 		static void AddRequirementsForSpawnQuery(FMassEntityQuery& InQuery)

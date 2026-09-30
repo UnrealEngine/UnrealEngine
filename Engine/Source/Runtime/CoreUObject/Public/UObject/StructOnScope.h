@@ -5,7 +5,8 @@
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Templates/Casts.h"
-#include "Templates/RemoveReference.h"
+
+#include <type_traits>
 
 class FReferenceCollector;
 
@@ -147,9 +148,9 @@ public:
 	TStructOnScope(TStructOnScope&& InOther) = default;
 	TStructOnScope& operator=(TStructOnScope&& InOther) = default;
 
-	template<typename U, typename = typename TEnableIf<TIsDerivedFrom<typename TRemoveReference<U>::Type, T>::IsDerived, void>::Type>
+	template<typename U, typename = typename TEnableIf<TIsDerivedFrom<std::remove_reference_t<U>, T>::IsDerived, void>::Type>
 	explicit TStructOnScope(U&& InStruct)
-		: FStructOnScope(TBaseStructure<typename TRemoveReference<U>::Type>::Get())
+		: FStructOnScope(TBaseStructure<std::remove_reference_t<U>>::Get())
 	{
 		if (const UScriptStruct* ScriptStructPtr = ::Cast<UScriptStruct>(ScriptStruct.Get()))
 		{
@@ -157,10 +158,10 @@ public:
 		}
 	}
 
-	template<typename U, typename = typename TEnableIf<TIsDerivedFrom<typename TRemoveReference<U>::Type, T>::IsDerived, void>::Type>
+	template<typename U, typename = typename TEnableIf<TIsDerivedFrom<std::remove_reference_t<U>, T>::IsDerived, void>::Type>
 	TStructOnScope& operator=(U&& InStruct)
 	{
-		Initialize(TBaseStructure<typename TRemoveReference<U>::Type>::Get());
+		Initialize(TBaseStructure<std::remove_reference_t<U>>::Get());
 		if (const UScriptStruct* ScriptStructPtr = ::Cast<UScriptStruct>(ScriptStruct.Get()))
 		{
 			ScriptStructPtr->CopyScriptStruct(SampleStructMemory, &InStruct);
@@ -173,7 +174,7 @@ public:
 	 * @params InArgs The arguments to pass to the constructor of type U
 	 */
 	template<typename U
-		, typename = typename TEnableIf<TIsDerivedFrom<typename TRemoveReference<U>::Type, T>::IsDerived, void>::Type
+		, typename = typename TEnableIf<TIsDerivedFrom<std::remove_reference_t<U>, T>::IsDerived, void>::Type
 		, typename... TArgs>
 	void InitializeAs(TArgs&&... InArgs)
 	{
@@ -383,3 +384,7 @@ FArchive& operator<<(FArchive& Ar, TStructOnScope<T>& Struct)
 	Struct.Serialize(Ar);
 	return Ar;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
+#endif

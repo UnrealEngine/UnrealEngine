@@ -9,7 +9,6 @@
 #include "Memory/MemoryView.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Function.h"
-#include "Templates/RemoveReference.h"
 
 const FCompositeBuffer FCompositeBuffer::Null;
 

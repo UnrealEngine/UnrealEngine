@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Templates/RemoveReference.h"
 #include <type_traits>
 
 namespace UE::Core::Private::Decay
@@ -42,5 +41,9 @@ namespace UE::Core::Private::Decay
 template <typename T>
 struct TDecay
 {
-	typedef typename UE::Core::Private::Decay::TDecayNonReference<typename TRemoveReference<T>::Type>::Type Type;
+	typedef typename UE::Core::Private::Decay::TDecayNonReference<std::remove_reference_t<T>>::Type Type;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
+#endif

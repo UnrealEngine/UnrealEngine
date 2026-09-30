@@ -5,11 +5,13 @@
 #include "Mass/EntityElementTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
 
+#include <type_traits>
+
 
 namespace UE::Mass
 {
 	template<typename T>
-	using Clean = typename TRemoveReference<T>::Type;
+	using Clean = std::remove_reference_t<T>;
 
 	template<typename T>
 	concept CFragment = TIsDerivedFrom<Clean<T>, FMassFragment>::Value &&
@@ -59,7 +61,7 @@ namespace UE::Mass
 	template<typename T>
 	bool IsSparse()
 	{
-		constexpr bool bIsSparse = CSparse<typename TRemoveReference<T>::Type>;
+		constexpr bool bIsSparse = CSparse<std::remove_reference_t<T>>;
 		return bIsSparse;
 	}
 } // namespace UE::Mass

@@ -7,6 +7,9 @@
 #include "Mass/EntityHandle.h"
 #include "Mass/ArchetypeGroup.h"
 #include "Mass/EntityMacros.h"
+
+#include <type_traits>
+
 #include "EntityRelations.generated.h"
 
 #define UE_API MASSCORE_API
@@ -337,7 +340,7 @@ namespace UE::Mass
 	}
 
 	template<typename T>
-	concept CRelation = TIsDerivedFrom<typename TRemoveReference<T>::Type, FMassRelation>::Value;
+	concept CRelation = TIsDerivedFrom<std::remove_reference_t<T>, FMassRelation>::Value;
 } // namespace UE::Mass
 
 #undef UE_API

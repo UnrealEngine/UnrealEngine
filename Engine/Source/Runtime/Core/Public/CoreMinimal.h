@@ -37,7 +37,6 @@
 #include "Templates/IsTriviallyCopyConstructible.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/EnableIf.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/IntegralConstant.h"
 #include "Templates/IsClass.h"
 #include "Templates/TypeCompatibleBytes.h"
@@ -154,4 +153,5 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

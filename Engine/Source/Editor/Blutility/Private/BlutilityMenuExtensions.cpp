@@ -75,6 +75,8 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include <type_traits>
+
 class IToolkitHost;
 
 #define LOCTEXT_NAMESPACE "BlutilityMenuExtensions"
@@ -143,7 +145,7 @@ namespace BlutilityUtil
 	class FTextFilterExpressionContext : public ITextFilterExpressionContext
 	{
 	public:
-		typedef TRemoveReference<const FAssetData&>::Type* FAssetFilterTypePtr;
+		typedef std::remove_reference_t<const FAssetData&>* FAssetFilterTypePtr;
 
 		FTextFilterExpressionContext()
 			: AssetPtr(nullptr)

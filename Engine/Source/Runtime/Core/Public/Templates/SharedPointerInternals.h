@@ -8,7 +8,6 @@
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
-#include "Templates/RemoveReference.h"
 #include "Templates/SharedPointerFwd.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "AutoRTFM.h"
@@ -468,7 +467,7 @@ namespace SharedPointerInternals
 	template <ESPMode Mode, typename ObjectType, typename DeleterType>
 	inline TReferenceControllerBase<Mode>* NewCustomReferenceController(ObjectType* Object, DeleterType&& Deleter)
 	{
-		return new TReferenceControllerWithDeleter<ObjectType, typename TRemoveReference<DeleterType>::Type, Mode>(Object, Forward<DeleterType>(Deleter));
+		return new TReferenceControllerWithDeleter<ObjectType, std::remove_reference_t<DeleterType>, Mode>(Object, Forward<DeleterType>(Deleter));
 	}
 
 	/** Creates an intrusive reference controller */
@@ -888,3 +887,7 @@ namespace SharedPointerInternals
 		}
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
+#endif

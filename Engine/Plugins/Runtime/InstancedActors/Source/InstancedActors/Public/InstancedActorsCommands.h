@@ -6,6 +6,8 @@
 #include "Mass/Commands.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include <type_traits>
+
 namespace UE::InstancedActors
 {
 	/**
@@ -51,9 +53,9 @@ struct FMassCommandAddFragmentInstancesAndResaveIAPersistence : public FMassComm
 {
 	using Super = FMassCommandAddFragmentInstances<TOthers...>;
 
-	void Add(FMassEntityHandle Entity, typename TRemoveReference<TManagerType>::Type& ManagerToResave, TOthers... InFragments)
+	void Add(FMassEntityHandle Entity, std::remove_reference_t<TManagerType>& ManagerToResave, TOthers... InFragments)
 	{
-		static_assert(TIsDerivedFrom<typename TRemoveReference<TManagerType>::Type, AInstancedActorsManager>::IsDerived, "TManagerType must be an AInstancedActorsManager");
+		static_assert(TIsDerivedFrom<std::remove_reference_t<TManagerType>, AInstancedActorsManager>::IsDerived, "TManagerType must be an AInstancedActorsManager");
 
 		Super::Add(Entity, InFragments...);
 		ManagersToResave.Add(&ManagerToResave);
