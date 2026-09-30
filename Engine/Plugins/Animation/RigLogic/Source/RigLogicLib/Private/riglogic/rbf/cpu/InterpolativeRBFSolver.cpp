@@ -157,7 +157,7 @@ InterpolativeRBFSolver::InterpolativeRBFSolver(const RBFSolverRecipe& recipe, Me
     coefficients{memRes} {
     const auto targetCount = targets.size();
     coefficients = Matrix<float>{targetCount, Vector<float>{targetCount, 0.0f, memRes}, memRes};
-    buildCoefficients(targets, getDistanceWeight, radius, coefficients);
+    buildCoefficients(getDistanceTargets(), getDistanceWeight, radius, coefficients);
 }
 
 RBFSolverType InterpolativeRBFSolver::getSolverType() const {
@@ -169,7 +169,7 @@ void InterpolativeRBFSolver::solve(ArrayView<float> input,
                                    ArrayView<float> outputWeights) const {
     convertInput(input);
     const std::size_t targetSize = targets.size();
-    getDistanceWeight(targets, input, intermediateWeights, radius);
+    getDistanceWeight(getDistanceTargets(), input, intermediateWeights, radius);
 
     for (std::size_t i = {}; i < targetSize; ++i) {
         float weight = 0.0f;
