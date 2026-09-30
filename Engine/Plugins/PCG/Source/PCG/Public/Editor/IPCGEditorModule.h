@@ -48,6 +48,9 @@ public:
 	static bool ShouldTreatViewportAsGenerationSource(const APCGWorldActor* InPCGWorldActor);
 #endif
 
+	/** Clear any data collected during execution, normally called prior to generating the component or when the source goes away. */
+	virtual void ClearExecutionMetadata(IPCGGraphExecutionSource* InSource) = 0;
+
 protected:
 	friend class IPCGBaseSubsystem;
 	friend class FPCGEditor;
@@ -60,9 +63,6 @@ protected:
 
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext) = 0;
 	virtual void OnGraphPreSave(UPCGGraph* Graph, FObjectPreSaveContext ObjectSaveContext) = 0;
-
-	/** Clear any data collected during execution, normally called prior to generating the component. */
-	virtual void ClearExecutionMetadata(IPCGGraphExecutionSource* InSource) = 0;
 
 	virtual void ClearExecutedStacks(const IPCGGraphExecutionSource* InRootSource) = 0;
 	virtual void ClearExecutedStacks(const UPCGGraph* InContainingGraph) = 0;
