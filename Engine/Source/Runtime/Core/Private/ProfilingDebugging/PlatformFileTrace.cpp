@@ -127,6 +127,13 @@ void FPlatformFileTrace::EndReOpen(uint64 NewFileHandle)
 	UE_TRACE_LOG(PlatformFile, EndReOpen, FileChannel)
 		<< EndReOpen.Cycle(FPlatformTime::Cycles64())
 		<< EndReOpen.NewFileHandle(NewFileHandle);
+	// Callers trace a failed reopen with the invalid handle value (the analyzer relies on that event) and then keep
+	// the old handle, so a failed reopen must not count as a new open handle. On Windows this is every
+	// IFileHandle::ShrinkBuffers call, because ReOpenFile rejects the FILE_ATTRIBUTE_NORMAL flag those handles keep.
+	if (NewFileHandle == uint64(-1))
+	{
+		return;
+	}
 #if PLATFORMFILETRACE_DEBUG_ENABLED
 	{
 		FScopeLock OpenHandlesScopeLock(&OpenHandlesLock);
