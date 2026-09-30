@@ -313,7 +313,7 @@ Delete a set of files.
 
 ### DeployTool
 
-Deploys a tool update through Horde
+Deploys a tool update through Horde. This task is a thin BuildGraph entrypoint: it parses and validates the XML parameters, then delegates to <see cref="M:AutomationTool.CommandUtils.DeployToolAsync(EpicGames.Horde.Tools.ToolId,System.String,EpicGames.Core.FileReference,EpicGames.Core.DirectoryReference,System.Nullable{System.Double},System.Nullable{System.Boolean},EpicGames.Core.FileReference,System.Threading.CancellationToken)" />, which is also callable directly from C# BuildGraph scripts.
 
 |           |           |          |                                                                                                         |
 | --------- | --------- | -------- | ------------------------------------------------------------------------------------------------------- |
@@ -862,7 +862,7 @@ Strips debugging information from a set of files.
 
 ### Submit
 
-Creates a new changelist and submits a set of files to a Perforce stream.
+Creates a new changelist and submits a set of files to a Perforce stream. This task is a thin BuildGraph entrypoint: it parses and resolves the XML parameters, then delegates to <see cref="M:AutomationTool.CommandUtils.SubmitFiles(System.Collections.Generic.IReadOnlyCollection{EpicGames.Core.FileReference},System.String,System.String,System.String,System.String,System.String,EpicGames.Core.DirectoryReference,System.Boolean,System.Boolean,System.Boolean)" />, which is also callable directly from C# BuildGraph scripts.
 
 |                 |                    |          |                                                                                                                                                                              |
 | --------------- | ------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
