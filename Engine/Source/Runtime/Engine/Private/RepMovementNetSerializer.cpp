@@ -12,6 +12,7 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/Serialization/PackedVectorNetSerializers.h"
+#include "Iris/Serialization/ReplicatedPropertiesChecksum.h"
 #include "Iris/Serialization/RotatorNetSerializers.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Net/Core/Trace/NetTrace.h"
@@ -963,37 +964,10 @@ bool FRepMovementNetSerializer::FNetSerializerRegistryDelegates::QuantizedTypeMe
 
 bool FRepMovementNetSerializer::FNetSerializerRegistryDelegates::IsRepMovementLayoutAsExpected() const
 {
-	const UStruct* RepMovementStruct = FRepMovement::StaticStruct();
-
-	constexpr int ExpectedStructureSize = 136;
-	if (!ensureMsgf(RepMovementStruct->GetStructureSize() == ExpectedStructureSize, TEXT("Unexpected FRepMovement structure size. %d != %d"), RepMovementStruct->GetStructureSize(), ExpectedStructureSize))
-	{
-		return false;
-	}
-
-#if !UE_BUILD_SHIPPING
-	{
-		constexpr const char* Fields[] =
-		{
-			"LinearVelocity", "AngularVelocity", "Location", "Rotation", "bSimulatedPhysicSleep", "bRepPhysics",
-			"LocationQuantizationLevel", "VelocityQuantizationLevel", "RotationQuantizationLevel",
-			"ServerFrame", "ServerPhysicsHandle", "bRepAcceleration", "Acceleration", "TeleportSeq"
-		};
-		constexpr SIZE_T FieldCount = sizeof(Fields)/sizeof(Fields[0]);
-
-		for (const char* PropertyName : Fields)
-		{
-			const FName PropertyFName(PropertyName);
-			if (!ensureMsgf(RepMovementStruct->FindPropertyByName(PropertyFName) != nullptr, TEXT("Couldn't find property %s in FRepMovement."), ToCStr(PropertyFName.ToString())))
-			{
-				return false;
-			}
-		}
-	}
-#endif
-
-	// All checks have passed. We believe we can handle the layout of the struct.
-	return true;
+	constexpr uint64 ExpectedRepMovementPropertiesChecksum = 0xde84851fd08f8198ULL;
+	const bool bChecksumCorrect = UE::Net::ValidateReplicatedPropertiesChecksum(FRepMovement::StaticStruct(), ExpectedRepMovementPropertiesChecksum, UTF8TEXT("FRepMovementNetSerializer"));
+	ensureMsgf(bChecksumCorrect, TEXT("%s"), TEXT("FRepMovement replicated property layout has changed. See LogIris for the current checksum."));
+	return bChecksumCorrect;
 }
 
 void FRepMovementNetSerializer::FNetSerializerRegistryDelegates::InitNetSerializer()

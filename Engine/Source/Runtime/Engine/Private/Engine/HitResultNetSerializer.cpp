@@ -10,6 +10,7 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/Serialization/NetSerializers.h"
+#include "Iris/Serialization/ReplicatedPropertiesChecksum.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 
@@ -158,7 +159,7 @@ void FHitResultNetSerializer::Serialize(FNetSerializationContext& Context, const
 
 	const uint32 MemberCount = Descriptor->MemberCount;
 
-	// Initalize mask as all dirty		
+	// Initialize mask as all dirty		
 	uint32 MemberMaskStorage = ~0U;
 	FNetBitArrayView MemberMask = GetMemberChangeMask(&MemberMaskStorage, MemberCount, ReplicationFlags);
 
@@ -200,7 +201,7 @@ void FHitResultNetSerializer::Deserialize(FNetSerializationContext& Context, con
 
 	const uint32 MemberCount = Descriptor->MemberCount;		
 
-	// Initalize mask as all dirty		
+	// Initialize mask as all dirty		
 	uint32 MemberMaskStorage = ~0U;
 	FNetBitArrayView MemberMask = GetMemberChangeMask(&MemberMaskStorage, MemberCount, ReplicationFlags);
 
@@ -343,7 +344,7 @@ bool FHitResultNetSerializer::IsEqual(FNetSerializationContext& Context, const F
 
 		const uint32 MemberCount = Descriptor->MemberCount;
 		
-		// Initalize mask as all dirty		
+		// Initialize mask as all dirty		
 		uint32 MemberMaskStorage = ~0U;
 		FNetBitArrayView MemberMask = GetMemberChangeMask(&MemberMaskStorage, MemberCount, Value0.ReplicationFlags);
 
@@ -455,11 +456,9 @@ void FHitResultNetSerializer::FNetSerializerRegistryDelegates::OnPostFreezeNetSe
 
 		const UStruct* HitResultStruct = FHitResult::StaticStruct();
 
-		// Had do comment this out as the size differs between editor and non-editor builds.
-		//if (HitResultStruct->GetStructureSize() != 240 || HitResultStruct->GetMinAlignment() != 8)
-		//{
-		//	LowLevelFatalError(TEXT("%s Size: %d Alignment: %d"), TEXT("FHitResult layout has changed. Need to update FHitResultNetSerializer."), HitResultStruct->GetStructureSize(), HitResultStruct->GetMinAlignment());
-		//}
+		constexpr uint64 ExpectedHitResultPropertiesChecksum = 0x9511d3aa353807c5ULL;
+		ensureMsgf(UE::Net::ValidateReplicatedPropertiesChecksum(HitResultStruct, ExpectedHitResultPropertiesChecksum, UTF8TEXT("FHitResultNetSerializer")),
+			TEXT("%s"), TEXT("FHitResult replicated property layout has changed. FHitResultNetSerializer may have to be updated. See LogIris for the current checksum."));
 
 		StructNetSerializerConfigForHitResult.StateDescriptor = FReplicationStateDescriptorBuilder::CreateDescriptorForStruct(HitResultStruct, Params);
 		const FReplicationStateDescriptor* Descriptor = StructNetSerializerConfigForHitResult.StateDescriptor.GetReference();

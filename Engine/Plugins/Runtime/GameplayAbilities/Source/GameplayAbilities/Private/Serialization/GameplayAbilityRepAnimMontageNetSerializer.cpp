@@ -14,6 +14,7 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/Serialization/NetSerializers.h"
+#include "Iris/Serialization/ReplicatedPropertiesChecksum.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "Net/Core/Trace/NetTrace.h"
@@ -549,19 +550,13 @@ void FGameplayAbilityRepAnimMontageNetSerializer::FNetSerializerRegistryDelegate
 
 void FGameplayAbilityRepAnimMontageNetSerializer::FNetSerializerRegistryDelegates::OnPostFreezeNetSerializerRegistry()
 {
-	/*
-#if PLATFORM_WINDOWS && UE_BUILD_DEVELOPMENT && !UE_EDITOR
-	constexpr SIZE_T ExpectedSizeOfFGameplayAbilityRepAnimMontage = 64;
-	constexpr SIZE_T ExpectedAlignOfFGameplayAbilityRepAnimMontage = 8;
-
-	// Do our best to detect changes to FGameplayAbilityRepAnimMontage
-	// If this assert triggers, this implementation must be verified against FGameplayAbilityRepAnimMontage::NetSerializee before updating the size and alignment
-	static_assert(sizeof(FGameplayAbilityRepAnimMontage) == ExpectedSizeOfFGameplayAbilityRepAnimMontage && alignof(FGameplayAbilityRepAnimMontage) == ExpectedAlignOfFGameplayAbilityRepAnimMontage, "FGameplayAbilityRepAnimMontage layout has changed. Might need to update FGameplayAbilityRepAnimMontageNetSerializer to include new data or update the size.");
-#endif
-	*/
-
 	// Use helper to avoid getting hold of the FGameplayAbilityRepAnimMontageNetSerializer that we are setting up and validating.
 	const UStruct* BaseStruct = FGameplayAbilityRepAnimMontage::StaticStruct();
+
+	constexpr uint64 ExpectedRepAnimMontagePropertiesChecksum = 0x842397752fa48669ULL;
+	ensureMsgf(UE::Net::ValidateReplicatedPropertiesChecksum(BaseStruct, ExpectedRepAnimMontagePropertiesChecksum, UTF8TEXT("FGameplayAbilityRepAnimMontageNetSerializer"), UE::Net::EReplicatedPropertiesChecksumFlags::IncludeNotReplicatedProperties), 
+		TEXT("%s"), TEXT("FGameplayAbilityRepAnimMontage layout has changed. Verify FGameplayAbilityRepAnimMontageNetSerializer covers every member. See LogIris for the current checksum."));
+
 	FReplicationStateDescriptorBuilder::FParameters Params;
 	Params.SkipCheckForCustomNetSerializerForStruct = 1U;
 	StructNetSerializerConfigForBase.StateDescriptor = FReplicationStateDescriptorBuilder::CreateDescriptorForStruct(BaseStruct, Params);

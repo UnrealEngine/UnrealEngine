@@ -15,6 +15,7 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/Serialization/NetSerializers.h"
+#include "Iris/Serialization/ReplicatedPropertiesChecksum.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 
@@ -520,6 +521,17 @@ void FGameplayEffectContextNetSerializer::FNetSerializerRegistryDelegates::OnPos
 	// Setup serializer for most members. The HitResult requires special care and is handled later.
 	{
 		const UStruct* GEStruct = FGameplayEffectContextAccessorForNetSerializer::StaticStruct();
+
+		constexpr uint64 ExpectedGameplayEffectContextPropertiesChecksum = 0xf93f405822456c32ULL;
+
+		// The serializer sends bReplicateInstigator, bReplicateEffectCauser and bReplicateSourceObject through ReplicationFlags, so NotReplicated members have to be part of the guard.
+		const bool bGameplayEffectContextChecksumMatches = UE::Net::ValidateReplicatedPropertiesChecksum(GEStruct, ExpectedGameplayEffectContextPropertiesChecksum, UTF8TEXT("FGameplayEffectContextNetSerializer"), UE::Net::EReplicatedPropertiesChecksumFlags::IncludeNotReplicatedProperties);
+
+		if (!bGameplayEffectContextChecksumMatches)
+		{
+			LowLevelFatalError(TEXT("%s"), TEXT("FGameplayEffectContext replicated property layout has changed. FGameplayEffectContextNetSerializer may have to be updated. See LogIris for the current checksum."));
+		}
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		if (GEStruct->GetStructureSize() != 176 || GEStruct->GetMinAlignment() != 8)
 #else

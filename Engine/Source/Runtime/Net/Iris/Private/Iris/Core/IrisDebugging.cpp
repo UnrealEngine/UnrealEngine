@@ -17,6 +17,10 @@
 #include "Iris/ReplicationState/PropertyReplicationState.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/InternalNetSerializationContext.h"
+#include "Iris/Serialization/InternalReplicatedPropertiesChecksum.h"
+#include "Iris/Serialization/ReplicatedPropertiesChecksum.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "UObject/Class.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Containers/StringFwd.h"
 
@@ -543,6 +547,66 @@ const TCHAR* DebugNetObjectProtocolReferencesToString(FReplicationProtocolIdenti
 	NetObjectProtocolReferencesToString(StringBuilder, ProtocolId, ReplicationSystemId);
 
 	return StringBuilder.ToString();
+}
+
+namespace IrisDebugHelperInternal
+{
+	static const UStruct* FindStructForPropertiesChecksum(const FString& StructName)
+	{
+		// Suppress TryFindTypeSlow warning that emits a callstack.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogClass, ELogVerbosity::Error);
+		if (const UStruct* Struct = UClass::TryFindTypeSlow<UScriptStruct>(StructName))
+		{
+			return Struct;
+		}
+
+		return nullptr;
+	}
+
+	static FAutoConsoleCommand NetIrisPrintReplicatedPropertiesChecksum(
+		TEXT("Net.Iris.PrintReplicatedPropertiesChecksum"),
+		TEXT("Print the replicated properties checksum of a struct, with a per property breakdown. Pass -notreplicated to also cover UPROPERTY(NotReplicated) members, or -skipnested to fold nested struct type names only. The arguments have to match the ones the validating serializer uses or the value will differ."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			using namespace UE::Net::Private;
+
+			if (Args.IsEmpty())
+			{
+				UE_LOGF(LogIris, Display, "Usage: Net.Iris.PrintReplicatedPropertiesChecksum <StructName> [%ls] [%ls]", NotReplicatedPropertiesChecksumArg, SkipNestedPropertiesChecksumArg);
+				return;
+			}
+
+			const UStruct* Struct = FindStructForPropertiesChecksum(Args[0]);
+			if (!Struct)
+			{
+				UE_LOGF(LogIris, Error, "Could not find a struct named %ls.", ToCStr(Args[0]));
+				return;
+			}
+
+			EReplicatedPropertiesChecksumFlags Flags = EReplicatedPropertiesChecksumFlags::None;
+			for (int32 ArgIt = 1, ArgEndIt = Args.Num(); ArgIt != ArgEndIt; ++ArgIt)
+			{
+				if (Args[ArgIt].Equals(NotReplicatedPropertiesChecksumArg, ESearchCase::IgnoreCase))
+				{
+					Flags |= EReplicatedPropertiesChecksumFlags::IncludeNotReplicatedProperties;
+				}
+				else if (Args[ArgIt].Equals(SkipNestedPropertiesChecksumArg, ESearchCase::IgnoreCase))
+				{
+					Flags |= EReplicatedPropertiesChecksumFlags::SkipNestedStructMembers;
+				}
+				else
+				{
+					// Ignoring a misspelled argument would print a checksum for flags the user did not ask for.
+					UE_LOGF(LogIris, Error, "Unknown argument %ls. Valid arguments are %ls and %ls.", ToCStr(Args[ArgIt]), NotReplicatedPropertiesChecksumArg, SkipNestedPropertiesChecksumArg);
+					return;
+				}
+			}
+
+			TUtf8StringBuilder<4096> StringBuilder;
+			AppendReplicatedPropertiesChecksumDetails(StringBuilder, Struct, Flags);
+
+			UE_LOGF(LogIris, Display, "Replicated properties checksum for %ls:\n%hs", ToCStr(Struct->GetName()), StringBuilder.ToString());
+		}));
 }
 
 } // End of namespaces

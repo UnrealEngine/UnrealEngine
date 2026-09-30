@@ -11,6 +11,7 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/Serialization/NetSerializers.h"
+#include "Iris/Serialization/ReplicatedPropertiesChecksum.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "Net/Core/Trace/NetTrace.h"
@@ -220,15 +221,9 @@ void FMinimalGameplayCueReplicationProxyNetSerializer::FNetSerializerRegistryDel
 
 void FMinimalGameplayCueReplicationProxyNetSerializer::FNetSerializerRegistryDelegates::OnPostFreezeNetSerializerRegistry()
 {
-	constexpr SIZE_T ExpectedSizeOfFMinimalGameplayCueReplicationProxy = 992;
-	constexpr SIZE_T ExpectedAlignOfFMinimalGameplayCueReplicationProxy = 16;
-
-	constexpr SIZE_T ActualSizeOfFMinimalGameplayCueReplicationProxy = sizeof(FMinimalGameplayCueReplicationProxy);
-	constexpr SIZE_T ActualAlignOfFMinimalGameplayCueReplicationProxy = alignof(FMinimalGameplayCueReplicationProxy);
-
-	// Do our best to detect changes to FMinimalGameplayCueReplicationProxy
-	// If this assert triggers, this NetSerializer implementation must be verified against FMinimalGameplayCueReplicationProxy::NetSerialize before updating the size and alignment.
-	//static_assert(ExpectedSizeOfFMinimalGameplayCueReplicationProxy == ActualSizeOfFMinimalGameplayCueReplicationProxy && ActualAlignOfFMinimalGameplayCueReplicationProxy == ExpectedAlignOfFMinimalGameplayCueReplicationProxy, "FMinimalGameplayCueReplicationProxy layout has changed. Might need to update FMinimalGameplayCueReplicationProxyNetSerializer to include new data or update the size.");
+	constexpr uint64 ExpectedGameplayCueProxyPropertiesChecksum = 0x7d2208707697a05aULL;
+	ensureMsgf(UE::Net::ValidateReplicatedPropertiesChecksum(FMinimalGameplayCueReplicationProxy::StaticStruct(), ExpectedGameplayCueProxyPropertiesChecksum, UTF8TEXT("FMinimalGameplayCueReplicationProxyNetSerializer")), 
+		TEXT("%s"), TEXT("FMinimalGameplayCueReplicationProxy replicated property layout has changed. FMinimalGameplayCueReplicationProxyNetSerializer may have to be updated. See LogIris for the current checksum."));
 
 	const UStruct* ReplicationProxyStruct = FMinimalGameplayCueReplicationProxyForNetSerializer::StaticStruct();
 	FReplicationStateDescriptorBuilder::FParameters Params;

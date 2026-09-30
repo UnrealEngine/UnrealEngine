@@ -10,6 +10,7 @@
 #include "GameplayEffectTypes.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/Serialization/NetSerializers.h"
+#include "Iris/Serialization/ReplicatedPropertiesChecksum.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "Serialization/InternalMinimalReplicationTagCountMapNetSerializer.h"
@@ -129,7 +130,7 @@ void FMinimalReplicationTagCountMapNetSerializer::Dequantize(FNetSerializationCo
 	const QuantizedType& SourceValue = *reinterpret_cast<const QuantizedType*>(Args.Source);
 	SourceType& TargetValue = *reinterpret_cast<SourceType*>(Args.Target);
 	
-	// The temporary value is required because of two reasons; the tag count needs to be verified and the real arget is a Map, which isn't supported for replication.
+	// The temporary value is required because of two reasons; the tag count needs to be verified and the real target is a Map, which isn't supported for replication.
 	FMinimalReplicationTagCountMapForNetSerializer TempValue;
 
 	FNetDequantizeArgs DequantizeArgs = Args;
@@ -260,8 +261,14 @@ void FMinimalReplicationTagCountMapNetSerializer::FNetSerializerRegistryDelegate
 	constexpr SIZE_T ActualSizeOfFMinimalReplicationTagCountMap = sizeof(FMinimalReplicationTagCountMap);
 	constexpr SIZE_T ActualAlignOfFMinimalReplicationTagCountMap = alignof(FMinimalReplicationTagCountMap);
 
-	// Try to detect changes to FMinimalReplicationTagCountMap. Ensure instead of check as it's not known to be an error until verified.
-	ensureMsgf(ExpectedSizeOfFMinimalReplicationTagCountMap == ActualSizeOfFMinimalReplicationTagCountMap && ExpectedAlignOfFMinimalReplicationTagCountMap == ActualAlignOfFMinimalReplicationTagCountMap, TEXT("%s"), TEXT("FMinimalReplicationTagCountMap layout has changed. Might need to update FMinimalReplicationTagCountMapNetSerializer to include new data."));
+	// Try to detect changes to FMinimalReplicationTagCountMap. It contains many plain C++ members which cannot be detected by the checksum.
+	ensureMsgf(ExpectedSizeOfFMinimalReplicationTagCountMap == ActualSizeOfFMinimalReplicationTagCountMap && ExpectedAlignOfFMinimalReplicationTagCountMap == ActualAlignOfFMinimalReplicationTagCountMap,
+		TEXT("%s"), TEXT("FMinimalReplicationTagCountMap layout has changed. FMinimalReplicationTagCountMapNetSerializer may have to be updated."));
+
+	// Complements the size check above by covering reflected properties. Obtain a new value from the LogIris error logged on mismatch, or from 'Net.Iris.PrintReplicatedPropertiesChecksum MinimalReplicationTagCountMap'.
+	constexpr uint64 ExpectedTagCountMapPropertiesChecksum = 0x61bbdfa910b58c9bULL;
+	ensureMsgf(UE::Net::ValidateReplicatedPropertiesChecksum(FMinimalReplicationTagCountMap::StaticStruct(), ExpectedTagCountMapPropertiesChecksum, UTF8TEXT("FMinimalReplicationTagCountMapNetSerializer")), 
+		TEXT("%s"), TEXT("FMinimalReplicationTagCountMap replicated property layout has changed. FMinimalReplicationTagCountMapNetSerializer may have to be updated. See LogIris for the current checksum."));
 
 	const UStruct* TagCountMapStruct = FMinimalReplicationTagCountMapForNetSerializer::StaticStruct();
 	FReplicationStateDescriptorBuilder::FParameters Params;
