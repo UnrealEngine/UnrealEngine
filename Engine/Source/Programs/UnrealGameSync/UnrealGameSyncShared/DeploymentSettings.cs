@@ -66,6 +66,11 @@ namespace UnrealGameSync
 		public string? ToolsDepotPath { get; set; } = null;
 
 		/// <summary>
+		/// Page that downloads the Unreal Toolbox installer, opened for a tool that is now installed from Toolbox when Toolbox is not installed
+		/// </summary>
+		public string? ToolboxInstallUrl { get; set; } = null;
+
+		/// <summary>
 		/// DSN for sending crash reports to Sentry.
 		/// </summary>
 		public string? SentryDsn { get; set; } = null;

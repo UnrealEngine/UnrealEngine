@@ -50,6 +50,73 @@ namespace UnrealGameSync
 		public bool SafeWhenBusy { get; set; }
 	}
 
+	// Declared by a tool definition once the tool is installed from Unreal Toolbox instead. UGS keeps updating an
+	// installed copy but never installs a new one.
+	public class ToolboxMapping
+	{
+		public const string UrlScheme = "unreal-toolbox";
+
+		public string ToolId { get; }
+		public string Source { get; }
+		public string? SourceDetail { get; }
+
+		public ToolboxMapping(string toolId, string source, string? sourceDetail)
+		{
+			ToolId = toolId;
+			Source = source;
+			SourceDetail = sourceDetail;
+		}
+
+		// Same rules as Unreal Toolbox's UnrealGameSyncInterop.ParseToolboxMapping, so a declaration UGS acts on is one Toolbox can migrate
+		public static ToolboxMapping? Parse(string toolName, string? toolId, string? source, string? sourceDetail, out string? error)
+		{
+			error = null;
+			if (toolId == null)
+			{
+				return null;
+			}
+			if (!StringId.TryParse(toolId, out StringId targetId, out string? idError))
+			{
+				error = $"Invalid Toolbox tool ID '{toolId}': {idError}";
+				return null;
+			}
+			// Exact names only. Toolbox rejects anything else, including numbers and comma-combined values.
+			string? canonicalSource = source?.ToUpperInvariant() switch
+			{
+				"HORDE" => "Horde",
+				"GITHUB" => "GitHub",
+				"EXTERNAL" => "External",
+				_ => null,
+			};
+			if (canonicalSource == null)
+			{
+				error = $"Unknown Toolbox source '{source}'. Use Horde, GitHub, or External.";
+				return null;
+			}
+			// Toolbox links reject control characters in the detail
+			if (sourceDetail == null ? canonicalSource != "Horde" : sourceDetail.Any(Char.IsControl))
+			{
+				error = "GitHub and External sources require a ToolboxSourceDetail, and a detail cannot contain control characters.";
+				return null;
+			}
+			// Toolbox identifies a UGS tool by its sanitized name and skips tools whose name sanitizes to nothing
+			StringId ugsToolId = StringId.Sanitize(toolName);
+			if (ugsToolId.IsEmpty || ugsToolId.Equals(targetId))
+			{
+				error = "The Toolbox tool ID must differ from the UGS tool's own ID, and the UGS tool name must contain letters or digits.";
+				return null;
+			}
+			return new ToolboxMapping(targetId.ToString(), canonicalSource, sourceDetail);
+		}
+
+		// Toolbox opens the tool only if it comes from this exact source. Pass on AbsoluteUri, since ToString() unescapes the detail.
+		public Uri GetUrl()
+		{
+			string url = $"{UrlScheme}://tools/{Uri.EscapeDataString(ToolId)}?source={Uri.EscapeDataString(Source)}";
+			return new Uri(SourceDetail == null ? url : $"{url}&detail={Uri.EscapeDataString(SourceDetail)}");
+		}
+	}
+
 	[DebuggerDisplay("{Name}")]
 	public class ToolInfo
 	{
@@ -62,6 +129,9 @@ namespace UnrealGameSync
 		public HashSet<Guid> DependsOnToolIds { get; set; } = new HashSet<Guid>();
 
 		public ToolSettings Settings { get; set; } = new ToolSettings();
+		public ToolboxMapping? Toolbox { get; set; }
+		[System.Text.Json.Serialization.JsonIgnore]
+		public string? ToolboxMappingError { get; set; }
 		public string Revision { get; set; }
 
 		public ToolInfo(Guid id, string name, string description, string revision)
@@ -100,6 +170,7 @@ namespace UnrealGameSync
 
 		IReadOnlyList<ToolInfo> _tools = Array.Empty<ToolInfo>();
 		IReadOnlyList<ToolInfo> _enabledTools = Array.Empty<ToolInfo>();
+		readonly ConcurrentDictionary<string, bool> _reportedToolboxMessages = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
 
 		IPerforceSettings PerforceSettings { get; }
 		DirectoryReference ToolsDir { get; }
@@ -362,18 +433,24 @@ namespace UnrealGameSync
 				}
 
 				// Find all the tools which are enabled, including those enabled due to dependencies from other tools
-				HashSet<Guid> enabledToolIds = new HashSet<Guid>();
-				FindEnabledTools(Settings.EnabledTools, tools, enabledToolIds);
+				LogIgnoredToolboxMappings(tools);
+				Dictionary<Guid, ToolInfo> toolboxBlockedTools = FindToolboxBlockedTools(tools, _enabledTools.Select(x => x.Id).ToHashSet());
+				HashSet<Guid> enabledToolIds = FindEnabledToolsExceptToolboxBlocked(Settings.EnabledTools, tools, toolboxBlockedTools);
 
 				// Install or update any new tools
 				if (update)
 				{
+					foreach ((ToolInfo tool, ToolInfo toolboxTool) in TakeUnreportedToolboxBlockedTools(Settings.EnabledTools.Concat(enabledToolIds).ToHashSet(), tools, toolboxBlockedTools, _reportedToolboxMessages))
+					{
+						_logger.LogInformation("Not installing {Tool}: {ToolboxTool} is now installed from Unreal Toolbox", tool.Name, toolboxTool.Name);
+					}
+
 					foreach (ToolInfo toolInfo in _tools)
 					{
 						if (enabledToolIds.Contains(toolInfo.Id))
 						{
 							ToolInfo? existingTool = _enabledTools.FirstOrDefault(x => x.Id == toolInfo.Id);
-							if (existingTool == null || !String.Equals(existingTool.Revision, toolInfo.Revision, StringComparison.OrdinalIgnoreCase))
+							if (NeedsInstallOrUpdate(toolInfo, existingTool, toolboxBlockedTools))
 							{
 								await UpdateToolAsync(perforce, toolInfo, cancellationToken);
 								hasChanged = true;
@@ -419,6 +496,110 @@ namespace UnrealGameSync
 					}
 				}
 			}
+		}
+
+		// Tools UGS has not installed and must not install: those now installed from Unreal Toolbox, and anything that
+		// depends on one. Each maps to the Toolbox tool responsible. Installed tools are never listed, so they keep updating.
+		public static Dictionary<Guid, ToolInfo> FindToolboxBlockedTools(IReadOnlyList<ToolInfo> tools, IReadOnlySet<Guid> installedToolIds)
+		{
+			Dictionary<Guid, ToolInfo> idToTool = new Dictionary<Guid, ToolInfo>();
+			foreach (ToolInfo tool in tools)
+			{
+				idToTool.TryAdd(tool.Id, tool);
+			}
+
+			HashSet<Guid> mappedToolIds = FindUsableToolboxMappings(tools);
+			Dictionary<Guid, ToolInfo> blockedTools = new Dictionary<Guid, ToolInfo>();
+			foreach (ToolInfo tool in tools)
+			{
+				if (!installedToolIds.Contains(tool.Id) && FindToolboxBlocker(tool, idToTool, installedToolIds, mappedToolIds, new HashSet<Guid>()) is ToolInfo blocker)
+				{
+					blockedTools[tool.Id] = blocker;
+				}
+			}
+			return blockedTools;
+		}
+
+		// A blocked selection is never installed, so neither are the tools it depends on
+		internal static HashSet<Guid> FindEnabledToolsExceptToolboxBlocked(HashSet<Guid> selectedToolIds, List<ToolInfo> tools, IReadOnlyDictionary<Guid, ToolInfo> toolboxBlockedTools)
+		{
+			HashSet<Guid> enabledToolIds = new HashSet<Guid>();
+			FindEnabledTools(selectedToolIds.Where(id => !toolboxBlockedTools.ContainsKey(id)).ToHashSet(), tools, enabledToolIds);
+			return enabledToolIds;
+		}
+
+		// Each wanted but blocked tool is reported once, since every poll sees the same selection
+		internal static List<(ToolInfo Tool, ToolInfo ToolboxTool)> TakeUnreportedToolboxBlockedTools(IReadOnlySet<Guid> wantedToolIds, IReadOnlyList<ToolInfo> tools, IReadOnlyDictionary<Guid, ToolInfo> toolboxBlockedTools, ConcurrentDictionary<string, bool> reported)
+		{
+			return tools
+				.Where(tool => wantedToolIds.Contains(tool.Id) && toolboxBlockedTools.TryGetValue(tool.Id, out ToolInfo? toolboxTool) && reported.TryAdd($"blocked:{tool.Id}:{toolboxTool.Id}", true))
+				.Select(tool => (tool, toolboxBlockedTools[tool.Id]))
+				.ToList();
+		}
+
+		// Once per problem, since every poll sees the same definitions
+		void LogIgnoredToolboxMappings(IReadOnlyList<ToolInfo> tools)
+		{
+			HashSet<Guid> mappedToolIds = FindUsableToolboxMappings(tools);
+			foreach (ToolInfo tool in tools)
+			{
+				string? problem = tool.ToolboxMappingError ?? (tool.Toolbox != null && !mappedToolIds.Contains(tool.Id) ? "another tool declares an overlapping Toolbox replacement" : null);
+				if (problem != null && _reportedToolboxMessages.TryAdd($"mapping:{tool.Id}:{problem}", true))
+				{
+					_logger.LogWarning("Ignoring the Toolbox replacement declared by {Tool}: {Problem}", tool.Name, problem);
+				}
+			}
+		}
+
+		// Same rule as Unreal Toolbox: declarations that overlap on a tool ID disable every tool involved, so neither app acts on them
+		public static HashSet<Guid> FindUsableToolboxMappings(IReadOnlyList<ToolInfo> tools)
+		{
+			List<(Guid Id, string UgsToolId, string TargetToolId)> mapped = tools
+				.Where(tool => tool.Toolbox != null)
+				.Select(tool => (tool.Id, StringId.Sanitize(tool.Name).ToString(), tool.Toolbox!.ToolId))
+				.ToList();
+
+			HashSet<Guid> usable = new HashSet<Guid>();
+			for (int idx = 0; idx < mapped.Count; idx++)
+			{
+				(Guid id, string ugsToolId, string targetToolId) = mapped[idx];
+				bool overlaps = mapped.Where((_, otherIdx) => otherIdx != idx)
+					.Any(other => other.UgsToolId == ugsToolId || other.TargetToolId == targetToolId || other.UgsToolId == targetToolId || other.TargetToolId == ugsToolId);
+				if (!overlaps)
+				{
+					usable.Add(id);
+				}
+			}
+			return usable;
+		}
+
+		static ToolInfo? FindToolboxBlocker(ToolInfo tool, Dictionary<Guid, ToolInfo> idToTool, IReadOnlySet<Guid> installedToolIds, HashSet<Guid> mappedToolIds, HashSet<Guid> visited)
+		{
+			if (!visited.Add(tool.Id))
+			{
+				return null;
+			}
+			if (mappedToolIds.Contains(tool.Id) && !installedToolIds.Contains(tool.Id))
+			{
+				return tool;
+			}
+			foreach (Guid dependsOnToolId in tool.DependsOnToolIds)
+			{
+				if (idToTool.TryGetValue(dependsOnToolId, out ToolInfo? dependsOnTool) && FindToolboxBlocker(dependsOnTool, idToTool, installedToolIds, mappedToolIds, visited) is ToolInfo blocker)
+				{
+					return blocker;
+				}
+			}
+			return null;
+		}
+
+		internal static bool NeedsInstallOrUpdate(ToolInfo tool, ToolInfo? installedTool, IReadOnlyDictionary<Guid, ToolInfo> toolboxBlockedTools)
+		{
+			if (installedTool == null)
+			{
+				return !toolboxBlockedTools.ContainsKey(tool.Id);
+			}
+			return !String.Equals(installedTool.Revision, tool.Revision, StringComparison.OrdinalIgnoreCase);
 		}
 
 		async Task ReadPerforceToolsAsync(IPerforceConnection perforce, List<ToolInfo> tools, CancellationToken cancellationToken)
@@ -543,7 +724,7 @@ namespace UnrealGameSync
 			return ParseToolInfo(response.Data.Contents, defaultToolName, toolRevision);
 		}
 
-		static ToolInfo? ParseToolInfo(string[] contents, string defaultToolName, string revision)
+		internal static ToolInfo? ParseToolInfo(string[] contents, string defaultToolName, string revision)
 		{
 			ConfigFile configFile = new ConfigFile();
 			configFile.Parse(contents);
@@ -571,6 +752,10 @@ namespace UnrealGameSync
 				}
 			}
 
+			tool.Toolbox = ToolboxMapping.Parse(toolName, GetNonEmptyValue(configFile, "Settings.ToolboxToolId"), GetNonEmptyValue(configFile, "Settings.ToolboxSource"),
+				GetNonEmptyValue(configFile, "Settings.ToolboxSourceDetail"), out string? toolboxMappingError);
+			tool.ToolboxMappingError = toolboxMappingError;
+
 			string[] statusPanelLinks = configFile.GetValues("Settings.StatusPanelLinks", Array.Empty<string>());
 			foreach (string statusPanelLink in statusPanelLinks)
 			{
@@ -589,6 +774,12 @@ namespace UnrealGameSync
 			}
 
 			return tool;
+		}
+
+		static string? GetNonEmptyValue(ConfigFile configFile, string key)
+		{
+			string? value = configFile.GetValue(key, null)?.Trim();
+			return String.IsNullOrEmpty(value) ? null : value;
 		}
 
 		public async Task RunCommandAsync(string toolName, string command, CancellationToken cancellationToken)
@@ -667,6 +858,7 @@ namespace UnrealGameSync
 
 		async Task<bool> UpdateToolAsync(IPerforceConnection? perforce, ToolInfo tool, CancellationToken cancellationToken)
 		{
+			ToolInfo? previousRecord = _enabledTools.FirstOrDefault(x => String.Equals(x.Name, tool.Name, StringComparison.OrdinalIgnoreCase));
 			try
 			{
 				DirectoryReference toolDir = DirectoryReference.Combine(ToolsDir, tool.Name);
@@ -756,7 +948,25 @@ namespace UnrealGameSync
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Exception while updating tool: {Message}", ex.Message);
+				await RestoreToolRecordAsync(previousRecord);
 				return false;
+			}
+		}
+
+		// The update drops the record before swapping folders. A failed update must not look like an uninstall, or a tool that has
+		// moved to Unreal Toolbox would be blocked instead of retried.
+		internal async Task RestoreToolRecordAsync(ToolInfo? previousRecord)
+		{
+			if (previousRecord != null && !_enabledTools.Any(x => String.Equals(x.Name, previousRecord.Name, StringComparison.OrdinalIgnoreCase)))
+			{
+				try
+				{
+					await SetToolRevisionAsync(previousRecord.Name, previousRecord, CancellationToken.None);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Unable to restore the record for {ToolName}: {Message}", previousRecord.Name, ex.Message);
+				}
 			}
 		}
 
@@ -765,7 +975,7 @@ namespace UnrealGameSync
 			return FileReference.Combine(ToolsDir, toolName, toolName + ".ini");
 		}
 
-		async Task ReadLegacyConfigAsync(IReadOnlyList<ToolInfo> tools, CancellationToken cancellationToken)
+		internal async Task ReadLegacyConfigAsync(IReadOnlyList<ToolInfo> tools, CancellationToken cancellationToken)
 		{
 			try
 			{
@@ -790,6 +1000,8 @@ namespace UnrealGameSync
 				}
 
 				await SaveAsync(enabledTools, cancellationToken);
+				// Legacy installs are installed tools, so this poll updates them rather than treating them as new installs, which a Toolbox mapping would block
+				_enabledTools = enabledTools;
 
 				foreach (FileReference deleteFile in deleteFiles)
 				{
@@ -820,7 +1032,7 @@ namespace UnrealGameSync
 			return 0;
 		}
 
-		async Task SetToolRevisionAsync(string toolName, ToolInfo? toolInfo, CancellationToken cancellationToken)
+		internal async Task SetToolRevisionAsync(string toolName, ToolInfo? toolInfo, CancellationToken cancellationToken)
 		{
 			List<ToolInfo> enabledTools = new List<ToolInfo>(_enabledTools);
 
@@ -830,6 +1042,11 @@ namespace UnrealGameSync
 				if (toolInfo == null)
 				{
 					enabledTools.RemoveAt(toolIndex);
+				}
+				else
+				{
+					// An update whose earlier attempt failed still has the old record, since there was no Current folder to move aside
+					enabledTools[toolIndex] = toolInfo;
 				}
 			}
 			else

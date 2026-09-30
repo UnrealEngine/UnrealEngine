@@ -95,11 +95,13 @@ namespace UnrealGameSyncCmd.Commands
 				logger.LogInformation("");
 				// Tab is the column delimiter so '|' can appear safely inside Name/Description
 				// without shifting columns when the Toolbox parser splits the row.
-				logger.LogInformation("  Id                                  \tName                                \tEnabled         \tDescription                                     \tDependencies");
-				logger.LogInformation("  ------------------------------------\t------------------------------------\t----------------\t------------------------------------------------\t------------");
+				// The Toolbox columns are appended, so parsers that read only the first five keep working.
+				logger.LogInformation("  Id                                  \tName                                \tEnabled         \tDescription                                     \tDependencies\tToolboxToolId\tToolboxSource\tToolboxSourceDetail");
+				logger.LogInformation("  ------------------------------------\t------------------------------------\t----------------\t------------------------------------------------\t------------\t-------------\t-------------\t-------------------");
 
 				IReadOnlyList<ToolInfo> enabled = toolUpdateMonitor.GetEnabledTools();
 				Dictionary<Guid, string> idToName = toolUpdateMonitor.GetTools().ToDictionary(t => t.Id, t => t.Name);
+				HashSet<Guid> toolboxMappedToolIds = ToolUpdateMonitor.FindUsableToolboxMappings(toolUpdateMonitor.GetTools());
 
 				foreach (ToolInfo toolInfo in toolUpdateMonitor.GetTools().OrderBy(t => enabled.All(e => t.Id != e.Id)))
 				{
@@ -107,7 +109,11 @@ namespace UnrealGameSyncCmd.Commands
 					// names are also the wire contract the Toolbox parser keys off.
 					string deps = String.Join(", ", toolInfo.DependsOnToolIds
 						.Select(depId => idToName.TryGetValue(depId, out string? n) ? n : depId.ToString()));
-					logger.LogInformation("  {Id,-36}\t{Name,-36}\t{Enabled,-16}\t{Description,-48}\t{Dependencies}", toolInfo.Id, toolInfo.Name, enabled.Any(t => t.Id == toolInfo.Id), toolInfo.Description, deps);
+					// Only mappings UGS acts on, and empty strings rather than nulls, which the console sink would print as "null"
+					ToolboxMapping? toolbox = toolboxMappedToolIds.Contains(toolInfo.Id) ? toolInfo.Toolbox : null;
+					logger.LogInformation("  {Id,-36}\t{Name,-36}\t{Enabled,-16}\t{Description,-48}\t{Dependencies}\t{ToolboxToolId}\t{ToolboxSource}\t{ToolboxSourceDetail}",
+						toolInfo.Id, toolInfo.Name, enabled.Any(t => t.Id == toolInfo.Id), toolInfo.Description, deps,
+						toolbox?.ToolId ?? String.Empty, toolbox?.Source ?? String.Empty, toolbox?.SourceDetail ?? String.Empty);
 				}
 			}
 
@@ -142,12 +148,24 @@ namespace UnrealGameSyncCmd.Commands
 				IReadOnlyDictionary<Guid, ToolInfo> tools = toolUpdateMonitor.GetTools().ToDictionary(t => t.Id);
 				IReadOnlyList<ToolInfo> enabled = toolUpdateMonitor.GetEnabledTools();
 				HashSet<Guid> newEnabledTools = new HashSet<Guid>(enabled.Select(t => t.Id));
+				Dictionary<Guid, ToolInfo> toolboxBlockedTools = ToolUpdateMonitor.FindToolboxBlockedTools(toolUpdateMonitor.GetTools(), newEnabledTools);
 
 				foreach (string id in options.Install.Select(id => id.Trim()))
 				{
 					if (Guid.TryParse(id, out Guid guid))
 					{
-						if (tools.TryGetValue(guid, out ToolInfo? toolInfo))
+						if (tools.TryGetValue(guid, out ToolInfo? toolInfo) && toolboxBlockedTools.TryGetValue(guid, out ToolInfo? toolboxTool))
+						{
+							if (toolboxTool.Id == toolInfo.Id)
+							{
+								logger.LogError("Tool '{Id}' - '{Name}' is now installed from Unreal Toolbox: {Url}", id, toolInfo.Name, toolboxTool.Toolbox!.GetUrl().AbsoluteUri);
+							}
+							else
+							{
+								logger.LogError("Tool '{Id}' - '{Name}' requires '{ToolboxTool}', which is now installed from Unreal Toolbox, so UGS cannot install it. Its tool definition needs to drop that dependency or move to Unreal Toolbox too.", id, toolInfo.Name, toolboxTool.Name);
+							}
+						}
+						else if (toolInfo != null)
 						{
 							logger.LogInformation("Adding tool '{Id}' - '{Name}' to the list of enabled tools", id, toolInfo.Name);
 							newEnabledTools.Add(guid);

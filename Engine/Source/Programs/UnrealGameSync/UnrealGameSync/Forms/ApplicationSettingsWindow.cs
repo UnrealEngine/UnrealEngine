@@ -62,11 +62,15 @@ namespace UnrealGameSync
 			public bool Enabled { get; set; }
 			public int DependencyRefCount { get; set; }
 
-			public ToolItem(int index, ToolInfo definition, bool enabled)
+			// Set when selecting the tool would need a new install of a tool that is now installed from Unreal Toolbox
+			public ToolInfo? ToolboxBlocker { get; }
+
+			public ToolItem(int index, ToolInfo definition, bool enabled, ToolInfo? toolboxBlocker)
 			{
 				Index = index;
 				Definition = definition;
 				Enabled = enabled;
+				ToolboxBlocker = toolboxBlocker;
 			}
 
 			public CheckState GetCheckState()
@@ -75,7 +79,8 @@ namespace UnrealGameSync
 				{
 					return CheckState.Checked;
 				}
-				else if (DependencyRefCount > 0)
+				// A blocked tool is never installed, so it does not show as selected even when a selected tool depends on it
+				else if (DependencyRefCount > 0 && ToolboxBlocker == null)
 				{
 					return CheckState.Indeterminate;
 				}
@@ -87,7 +92,7 @@ namespace UnrealGameSync
 
 			public override string ToString()
 			{
-				return Definition.Description;
+				return ToolboxBlocker?.Id == Definition.Id ? $"{Definition.Description} (install from Unreal Toolbox)" : Definition.Description;
 			}
 		}
 
@@ -166,9 +171,13 @@ namespace UnrealGameSync
 			{
 				List<ToolItem> toolItems = new List<ToolItem>();
 				Dictionary<Guid, ToolItem> idToToolItem = new Dictionary<Guid, ToolItem>();
-				foreach (ToolInfo tool in toolUpdateMonitor.GetTools().OrderBy(x => x.Name))
+				IReadOnlyList<ToolInfo> tools = toolUpdateMonitor.GetTools();
+				Dictionary<Guid, ToolInfo> toolboxBlockedTools = ToolUpdateMonitor.FindToolboxBlockedTools(tools, toolUpdateMonitor.GetEnabledTools().Select(x => x.Id).ToHashSet());
+				foreach (ToolInfo tool in tools.OrderBy(x => x.Name))
 				{
-					ToolItem toolItem = new ToolItem(toolItems.Count, tool, settings.EnabledTools.Contains(tool.Id));
+					// A blocked tool is never shown as selected, so saving drops a selection UGS cannot act on
+					toolboxBlockedTools.TryGetValue(tool.Id, out ToolInfo? toolboxBlocker);
+					ToolItem toolItem = new ToolItem(toolItems.Count, tool, toolboxBlocker == null && settings.EnabledTools.Contains(tool.Id), toolboxBlocker);
 					idToToolItem[tool.Id] = toolItem;
 					toolItems.Add(toolItem);
 				}
@@ -399,7 +408,11 @@ namespace UnrealGameSync
 				ToolItem toolItem = (ToolItem)CustomToolsListBox.Items[e.Index];
 
 				bool newEnabled = (e.CurrentValue == CheckState.Unchecked || e.CurrentValue == CheckState.Indeterminate);
-				if (newEnabled != toolItem.Enabled)
+				if (newEnabled && toolItem.ToolboxBlocker != null)
+				{
+					BeginInvoke(() => ShowToolboxInstall(toolItem));
+				}
+				else if (newEnabled != toolItem.Enabled)
 				{
 					toolItem.Enabled = newEnabled;
 
@@ -425,6 +438,41 @@ namespace UnrealGameSync
 				e.NewValue = toolItem.GetCheckState();
 				_recursiveItemCheck = false;
 			}
+		}
+
+		// The tool is never installed here, so the row opens it in Unreal Toolbox, or the Toolbox installer if Toolbox is missing
+		void ShowToolboxInstall(ToolItem toolItem)
+		{
+			ToolInfo toolboxTool = toolItem.ToolboxBlocker!;
+			if (toolboxTool.Id != toolItem.Definition.Id)
+			{
+				MessageBox.Show(this, $"{toolItem.Definition.Description} requires {toolboxTool.Description}, which is now installed from Unreal Toolbox, so UGS cannot install it. Its tool definition needs to drop that dependency or move to Unreal Toolbox too.", "Unreal Toolbox", MessageBoxButtons.OK);
+				return;
+			}
+
+			string? url = IsToolboxRegistered() ? toolboxTool.Toolbox!.GetUrl().AbsoluteUri : DeploymentSettings.Instance.ToolboxInstallUrl;
+			if (String.IsNullOrEmpty(url))
+			{
+				MessageBox.Show(this, $"{toolboxTool.Description} is now installed from Unreal Toolbox. Install Unreal Toolbox to get it.", "Unreal Toolbox", MessageBoxButtons.OK);
+				return;
+			}
+
+			try
+			{
+				Utility.OpenUrl(url);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to open {Url}", url);
+				MessageBox.Show(this, $"Unable to open {url}\n\n{ex.Message}", "Unreal Toolbox", MessageBoxButtons.OK);
+			}
+		}
+
+		// HKEY_CLASSES_ROOT merges per-user and per-machine registrations
+		static bool IsToolboxRegistered()
+		{
+			using RegistryKey? key = Registry.ClassesRoot.OpenSubKey(ToolboxMapping.UrlScheme);
+			return key != null;
 		}
 	}
 }
