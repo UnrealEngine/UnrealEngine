@@ -1823,7 +1823,7 @@ namespace AutomationTool
 		public string ChunkAssigner { private set; get; }
 
 		/// <summary>
-		/// Config/Custom/<Name> layer applied when UAT reads project settings before a deployment context exists (e.g. bRunChunkAssigner at cook time).
+		/// Config/Custom/Name layer applied when UAT reads project settings before a deployment context exists (e.g. bRunChunkAssigner at cook time).
 		/// Staging prefers the deployment context's CustomConfig when it has one.
 		/// </summary>
 		[Help("CustomConfig=<Name>", "Config/Custom/<Name> layer applied to UAT-side project settings reads, such as bRunChunkAssigner")]
