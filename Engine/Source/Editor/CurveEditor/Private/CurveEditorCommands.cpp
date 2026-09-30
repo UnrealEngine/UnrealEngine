@@ -37,7 +37,7 @@ void FCurveEditorCommands::RegisterCommands()
 	UI_COMMAND(InterpolationCubicUser, "User", "Cubic interpolation - User flat tangents", EUserInterfaceActionType::RadioButton, FInputChord(EKeys::Two));
 	UI_COMMAND(InterpolationCubicBreak, "Break", "Cubic interpolation - User broken tangents", EUserInterfaceActionType::RadioButton, FInputChord(EKeys::Three));
 	UI_COMMAND(InterpolationToggleWeighted, "Weighted Tangents", "Toggle weighted tangents for cubic interpolation modes. Only supported on some curve types", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control, EKeys::W));
-	UI_COMMAND(LockBrokenTangentsAngle, "Lock Tangent Angle", "Lock broken tangent angle and length", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::E));
+	UI_COMMAND(LockBrokenTangentsAngle, "Lock Tangent Angle", "Lock broken tangent angle and weight", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::E));
 
 	UI_COMMAND(FlattenTangents, "Flatten", "Flatten Tangents", EUserInterfaceActionType::Button, FInputChord(EKeys::Six));
 	UI_COMMAND(StraightenTangents, "Straighten", "Straighten Tangents", EUserInterfaceActionType::Button, FInputChord());
