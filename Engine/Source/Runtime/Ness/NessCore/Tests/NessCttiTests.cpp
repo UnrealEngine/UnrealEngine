@@ -161,6 +161,7 @@ namespace Expect
 {
 	struct S1_Ctti
 	{
+		static constexpr char Namespace[] = "UE::Ness::Test";
 		static constexpr char Name[] = "S1";
 		using Type = ::UE::Ness::Test::S1;
 		using Super = void;
@@ -198,6 +199,7 @@ static constexpr bool AssertVarEquivalence()
 	return true;
 }
 
+static_assert(std::string_view(Actual::S1_Ctti::Namespace) == std::string_view(Expect::S1_Ctti::Namespace));
 static_assert(std::string_view(Actual::S1_Ctti::Name) == std::string_view(Expect::S1_Ctti::Name));
 static_assert(std::is_same_v<Actual::S1_Ctti::Type, Expect::S1_Ctti::Type>);
 static_assert(std::is_same_v<Actual::S1_Ctti::Super, Expect::S1_Ctti::Super>);
