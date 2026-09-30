@@ -112,6 +112,8 @@ public:
 	using SegmentType = TSharedPtr<IBarGraphSegment>;
 	using SegmentSourceType = UE::Slate::ItemsSource::IItemsSource<SegmentType>;
 
+	DECLARE_DELEGATE_OneParam(FOnSegmentClicked, int32 /*SegmentIndex*/);
+
 	/** Default constructor. */
 	UE_API SSegmentedBarGraph();
 
@@ -120,6 +122,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SSegmentedBarGraph) {}
 		SLATE_ITEMS_SOURCE_ARGUMENT(SegmentType, SegmentsSource)
+		SLATE_EVENT(FOnSegmentClicked, OnSegmentClicked)
 		TUniquePtr<SegmentSourceType> MakeSegmentsSource(TSharedRef<SSegmentedBarGraph> InWidget) const
 		{
 			if (_SegmentsSource_ArrayPointer)
@@ -202,10 +205,13 @@ private:
 	FText GetSegmentToolTipText(int32 SegmentIndex) const;
 	FSlateColor GetSegmentColor(int32 SegmentIndex) const;
 	FSlateColor GetSegmentTextColor(int32 SegmentIndex) const;
+	FReply HandleSegmentClicked(int32 SegmentIndex);
 
 private:
 	/** Pointer to the source data that we are observing */
 	TUniquePtr<SegmentSourceType> SegmentsSource;
+
+	FOnSegmentClicked OnSegmentClicked;
 
 	TSharedPtr<SHorizontalBox> HorizontalBox;
 };

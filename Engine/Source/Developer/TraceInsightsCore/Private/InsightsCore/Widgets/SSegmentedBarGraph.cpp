@@ -6,8 +6,8 @@
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::SSegmentedBarGraph"
@@ -54,6 +54,7 @@ SSegmentedBarGraph::~SSegmentedBarGraph()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SSegmentedBarGraph::Construct(const FArguments& InArgs)
 {
+	OnSegmentClicked = InArgs._OnSegmentClicked;
 	this->SetSegmentsSource(InArgs.MakeSegmentsSource(this->SharedThis(this)));
 
 	ChildSlot
@@ -106,8 +107,12 @@ void SSegmentedBarGraph::AddHorizontalSegment(TSharedRef<SHorizontalBox> Box, in
 			.BorderBackgroundColor(this, &SSegmentedBarGraph::GetSegmentColor, SegmentIndex)
 			.ToolTipText(this, &SSegmentedBarGraph::GetSegmentToolTipText, SegmentIndex)
 			[
-				SNew(SBox)
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "NoBorder")
+				.ContentPadding(0.0f)
+				.IsFocusable(false)
 				.VAlign(VAlign_Center)
+				.OnClicked(this, &SSegmentedBarGraph::HandleSegmentClicked, SegmentIndex)
 				[
 					SNew(STextBlock)
 					.Margin(FMargin(2.0f, 0.0f))
@@ -180,6 +185,13 @@ FSlateColor SSegmentedBarGraph::GetSegmentTextColor(int32 SegmentIndex) const
 		return FSlateColor(Color);
 	}
 	return FSlateColor(Segments[SegmentIndex]->GetTextColor());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FReply SSegmentedBarGraph::HandleSegmentClicked(int32 SegmentIndex)
+{
+	return OnSegmentClicked.ExecuteIfBound(SegmentIndex) ? FReply::Handled() : FReply::Unhandled();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
