@@ -22,6 +22,7 @@
 #include "SceneView.h"
 #include "StaticMeshResources.h"
 #include "ToolContextInterfaces.h"
+#include "UnrealClient.h"
 #include "BaseBehaviors/SingleClickBehavior.h"
 #include "BaseGizmos/CombinedTransformGizmo.h"
 #include "BaseGizmos/TransformGizmoUtil.h"

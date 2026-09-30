@@ -15,6 +15,7 @@
 #include "Slate/SceneViewport.h"
 #include "LegacyScreenPercentageDriver.h"
 #include "SceneInterface.h"
+#include "Components/UMGViewportClient.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Viewport)
 

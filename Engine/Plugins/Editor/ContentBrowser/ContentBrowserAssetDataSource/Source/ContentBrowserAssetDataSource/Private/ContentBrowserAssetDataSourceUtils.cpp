@@ -7,6 +7,7 @@
 #include "Components/Viewport.h"
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
+#include "UnrealClient.h"
 
 int32 UE::Editor::ContentBrowserAssetDataSource::CaptureThumbnail(const TArray<FAssetData>& InAssets)
 {
