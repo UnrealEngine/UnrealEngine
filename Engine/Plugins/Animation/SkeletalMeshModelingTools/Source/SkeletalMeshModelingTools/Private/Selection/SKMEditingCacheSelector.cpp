@@ -139,7 +139,12 @@ FGeometrySelection RemapSelectionToPreviewMesh(
 			const int32 PreviewVID = SubmeshMapping->MapVertexToSubmesh(EditingVID);
 			if (PreviewVID != FDynamicMesh3::InvalidID)
 			{
-				PreviewSelection.SoftSelectedVertices.Add(FGeoSelectionID::MeshVertex(PreviewVID).Encoded(), Pair.Value);
+				FGeoSelectionID PreviewSoftID = FGeoSelectionID::MeshVertex(PreviewVID);
+				if (EditingSelection.TopologyType == EGeometryTopologyType::Polygroup && PreviewGroupTopology)
+				{
+					PreviewSoftID = FGeoSelectionID(static_cast<uint32>(PreviewVID), static_cast<uint32>(PreviewGroupTopology->GetCornerIDFromVertexID(PreviewVID)));
+				}
+				PreviewSelection.SoftSelectedVertices.Add(PreviewSoftID.Encoded(), Pair.Value);
 			}
 		}
 	}
@@ -486,7 +491,9 @@ void FSkeletalMeshEditingCacheSelector::UpdateSoftSelection(
 		int32 EditingVID = RemapVertexToEditingMesh(PreviewVID);
 		if (EditingVID != FDynamicMesh3::InvalidID)
 		{
-			Selection.SoftSelectedVertices.Add(FGeoSelectionID::MeshVertex(EditingVID).Encoded(), Pair.Value);
+			FGeoSelectionID EditingSoftID = RemapPreviewIDToEditingMesh(FGeoSelectionID(Pair.Key), Selection.TopologyType, EGeometryElementType::Vertex,
+				ActiveSubmeshMapping, TargetMesh.Get(), EditingMesh.Get(), GetEditingMeshGroupTopology());
+			Selection.SoftSelectedVertices.Add(EditingSoftID.Encoded(), Pair.Value);
 		}
 	}
 }
