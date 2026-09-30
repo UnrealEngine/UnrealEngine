@@ -1656,6 +1656,137 @@ int FCoreRedirectObjectName::Compare(const FCoreRedirectObjectName& Other) const
 	return 0;
 }
 
+namespace UE::CoreRedirects::Private
+{
+	static FCriticalSection ReverseIndexCreationLock;
+}
+
+struct FCoreRedirects::FReverseIndex
+{
+	struct FEntry
+	{
+		const FCoreRedirect* Redirect = nullptr;
+		int32 Order = INDEX_NONE;
+	};
+
+	/** Redirects keyed by NewName.GetSearchKey(MapFlags). Entries retain RedirectMap's iteration order. */
+	TMap<FName, TArray<FEntry>> ByNewKey;
+	std::atomic<bool> bDirty = true;
+	FCriticalSection RebuildLock;
+};
+
+FCoreRedirects::FRedirectNameMap::FRedirectNameMap(const FRedirectNameMap& Other)
+	: RedirectMap(Other.RedirectMap)
+	, Wildcards(Other.Wildcards)
+{
+	// The reverse index contains pointers into the source map and must never be shared by a copied context.
+	ReverseIndexPtr.store(nullptr, std::memory_order_relaxed);
+}
+
+FCoreRedirects::FRedirectNameMap& FCoreRedirects::FRedirectNameMap::operator=(const FRedirectNameMap& Other)
+{
+	if (this != &Other)
+	{
+		ReverseIndex.Reset();
+		ReverseIndexPtr.store(nullptr, std::memory_order_relaxed);
+		RedirectMap = Other.RedirectMap;
+		Wildcards = Other.Wildcards;
+	}
+	return *this;
+}
+
+FCoreRedirects::FRedirectNameMap::FRedirectNameMap(FRedirectNameMap&& Other) noexcept
+	: RedirectMap(MoveTemp(Other.RedirectMap))
+	, Wildcards(MoveTemp(Other.Wildcards))
+	, ReverseIndex(MoveTemp(Other.ReverseIndex))
+{
+	ReverseIndexPtr.store(ReverseIndex.Get(), std::memory_order_relaxed);
+	Other.ReverseIndexPtr.store(nullptr, std::memory_order_relaxed);
+}
+
+FCoreRedirects::FRedirectNameMap& FCoreRedirects::FRedirectNameMap::operator=(FRedirectNameMap&& Other) noexcept
+{
+	if (this != &Other)
+	{
+		ReverseIndex.Reset();
+		ReverseIndexPtr.store(nullptr, std::memory_order_relaxed);
+		RedirectMap = MoveTemp(Other.RedirectMap);
+		Wildcards = MoveTemp(Other.Wildcards);
+		ReverseIndex = MoveTemp(Other.ReverseIndex);
+		ReverseIndexPtr.store(ReverseIndex.Get(), std::memory_order_relaxed);
+		Other.ReverseIndexPtr.store(nullptr, std::memory_order_relaxed);
+	}
+	return *this;
+}
+
+void FCoreRedirects::FRedirectNameMap::MarkReverseIndexDirty()
+{
+	// Callers hold the context write lock and the index is only created under the read lock, so ReverseIndexPtr cannot
+	// change concurrently and a relaxed load is sufficient. Atomics are not allowed in closed code, so inside an AutoRTFM
+	// transaction both the load and the store run in the open, with the store recorded so an abort restores bDirty.
+	if (AutoRTFM::IsClosed())
+	{
+		UE_AUTORTFM_OPEN
+		{
+			if (FReverseIndex* Index = ReverseIndexPtr.load(std::memory_order_relaxed))
+			{
+				AutoRTFM::RecordOpenWrite(&Index->bDirty);
+				Index->bDirty.store(true, std::memory_order_release);
+			}
+		};
+	}
+	else if (FReverseIndex* Index = ReverseIndexPtr.load(std::memory_order_relaxed))
+	{
+		Index->bDirty.store(true, std::memory_order_release);
+	}
+}
+
+const FCoreRedirects::FReverseIndex* FCoreRedirects::FRedirectNameMap::GetReverseIndex(ECoreRedirectFlags MapFlags) const
+{
+	// Never mutate the cache or take its lock inside an AutoRTFM transaction; callers fall back to a full scan
+	if (AutoRTFM::IsTransactional())
+	{
+		return nullptr;
+	}
+
+	FReverseIndex* Index = ReverseIndexPtr.load(std::memory_order_acquire);
+	if (!Index)
+	{
+		// Readers hold the context read lock, so they cannot safely upgrade to the context write lock here.
+		// Publish the owning pointer under a small, process-wide creation lock and use an atomic raw pointer for
+		// subsequent lock-free reads. The map itself cannot be destroyed while a context read lock is held.
+		FScopeLock Lock(&UE::CoreRedirects::Private::ReverseIndexCreationLock);
+		Index = ReverseIndexPtr.load(std::memory_order_relaxed);
+		if (!Index)
+		{
+			ReverseIndex = MakeShared<FReverseIndex>();
+			Index = ReverseIndex.Get();
+			ReverseIndexPtr.store(Index, std::memory_order_release);
+		}
+	}
+
+	// RedirectMap is only modified under the context's write lock, which excludes the readers calling this, so
+	// the index cannot go stale while a reader is using it. The rebuild lock only serializes concurrent readers.
+	if (Index->bDirty.load(std::memory_order_acquire))
+	{
+		FScopeLock Lock(&Index->RebuildLock);
+		if (Index->bDirty.load(std::memory_order_relaxed))
+		{
+			int32 Order = 0;
+			Index->ByNewKey.Reset();
+			for (const TPair<FName, TArray<FCoreRedirect>>& Pair : RedirectMap)
+			{
+				for (const FCoreRedirect& Redirect : Pair.Value)
+				{
+					Index->ByNewKey.FindOrAdd(Redirect.NewName.GetSearchKey(MapFlags)).Add({ &Redirect, Order++ });
+				}
+			}
+			Index->bDirty.store(false, std::memory_order_release);
+		}
+	}
+	return Index;
+}
+
 FCoreRedirects::FRedirectTypeMap::FRedirectTypeMap(const FRedirectTypeMap& Other)
 {
 	FastIterable.Append(Other.FastIterable);
@@ -2049,13 +2180,51 @@ bool FCoreRedirects::FindPreviousNames(ECoreRedirectFlags SearchFlags, const FCo
 				FCoreRedirectObjectName::EMatchFlags MatchFlags = 
 					EnumHasAnyFlags(PairFlags, ECoreRedirectFlags::Type_Asset) 
 						? FCoreRedirectObjectName::EMatchFlags::AllowPartialRHSMatch : FCoreRedirectObjectName::EMatchFlags::None;
-				for (const TPair<FName, TArray<FCoreRedirect>>& RedirectPair : Pair.Value.RedirectMap)
+				// Matches() requires each field of the redirect's NewName to equal the target's field or be None, so only
+				// redirects whose NewName search key equals the target's search key, or is None, can match. If the target's
+				// key is None a partial RHS match could accept any key, so fall back to the full scan.
+				const FName TargetKey = NewObjectName.GetSearchKey(PairFlags);
+				const FReverseIndex* ReverseIndex = !TargetKey.IsNone() ? Pair.Value.GetReverseIndex(PairFlags) : nullptr;
+				if (ReverseIndex)
 				{
-					for (const FCoreRedirect& Redirect : RedirectPair.Value)
+					// Merge the two candidate lists by RedirectMap order so the results match the full scan
+					const TArray<FReverseIndex::FEntry>* TargetCandidates = ReverseIndex->ByNewKey.Find(TargetKey);
+					const TArray<FReverseIndex::FEntry>* NoneCandidates = ReverseIndex->ByNewKey.Find(FName());
+					int32 TargetIndex = 0;
+					int32 NoneIndex = 0;
+					while ((TargetCandidates && TargetIndex < TargetCandidates->Num()) || (NoneCandidates && NoneIndex < NoneCandidates->Num()))
 					{
-						if (Redirect.NewName.Matches(NewObjectName, MatchFlags))
+						const FReverseIndex::FEntry* Candidate = nullptr;
+						if (!NoneCandidates || NoneIndex >= NoneCandidates->Num()
+							|| (TargetCandidates && TargetIndex < TargetCandidates->Num()
+								&& (*TargetCandidates)[TargetIndex].Order < (*NoneCandidates)[NoneIndex].Order))
 						{
-							bFound |= TryReverseRedirect(Redirect, NewObjectName, PreviousNames);
+							if (TargetCandidates)
+							{
+								Candidate = &(*TargetCandidates)[TargetIndex++];
+							}
+						}
+						else
+						{
+							Candidate = &(*NoneCandidates)[NoneIndex++];
+						}
+
+						if (Candidate && Candidate->Redirect->NewName.Matches(NewObjectName, MatchFlags))
+						{
+							bFound |= TryReverseRedirect(*Candidate->Redirect, NewObjectName, PreviousNames);
+						}
+					}
+				}
+				else
+				{
+					for (const TPair<FName, TArray<FCoreRedirect>>& RedirectPair : Pair.Value.RedirectMap)
+					{
+						for (const FCoreRedirect& Redirect : RedirectPair.Value)
+						{
+							if (Redirect.NewName.Matches(NewObjectName, MatchFlags))
+							{
+								bFound |= TryReverseRedirect(Redirect, NewObjectName, PreviousNames);
+							}
 						}
 					}
 				}
@@ -2098,11 +2267,12 @@ void FCoreRedirects::ClearKnownMissing(ECoreRedirectFlags Type, ECoreRedirectFla
 	check((Channel & ~ECoreRedirectFlags::Option_MissingLoad) == ECoreRedirectFlags::None);
 	ECoreRedirectFlags RedirectFlags = Type | ECoreRedirectFlags::Category_Removed | Channel;
 
-	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
+	FScopeCoreRedirectsWriteLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
 	FRedirectNameMap* RedirectNameMap = LockedContext.Get().GetRedirectTypeMap().Find(RedirectFlags);
-	if (RedirectNameMap)
+	if (RedirectNameMap && !RedirectNameMap->RedirectMap.IsEmpty())
 	{
 		RedirectNameMap->RedirectMap.Empty();
+		RedirectNameMap->MarkReverseIndexDirty();
 	}
 }
 
@@ -2643,6 +2813,95 @@ bool FCoreRedirectObjectNameTest::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreRedirectFindPreviousNamesTest, "System.Core.Misc.CoreRedirects.FindPreviousNames", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FCoreRedirectFindPreviousNamesTest::RunTest(const FString& Parameters)
+{
+	// FindPreviousNames uses a per-map reverse index that is rebuilt lazily after the map changes. Most cases below change
+	// a map after its index was built, then check that the results match those of a scan over every redirect in the map.
+	FScopeCoreRedirectsContext ScopeContext;
+
+	auto TestPreviousNames = [this](const TCHAR* What, ECoreRedirectFlags SearchFlags, const FCoreRedirectObjectName& NewName, const TArray<FCoreRedirectObjectName>& Expected)
+	{
+		TArray<FCoreRedirectObjectName> PreviousNames;
+		FCoreRedirects::FindPreviousNames(SearchFlags, NewName, PreviousNames);
+		if (PreviousNames != Expected)
+		{
+			auto ToString = [](const FCoreRedirectObjectName& Name) { return Name.ToString(); };
+			AddError(FString::Printf(TEXT("FindPreviousNames(%s) %s: expected [%s], got [%s]"), *NewName.ToString(), What,
+				*FString::JoinBy(Expected, TEXT(", "), ToString), *FString::JoinBy(PreviousNames, TEXT(", "), ToString)));
+		}
+	};
+
+	const ECoreRedirectFlags ObjectFlags = ECoreRedirectFlags::Type_Object;
+	const FCoreRedirectObjectName Target(TEXT("/Game/ReverseIndexTarget.Target"));
+	const FCoreRedirectObjectName OldA(TEXT("/Game/ReverseIndexOldA.Source"));
+	// Reversing a package-only redirect keeps the ObjectName of the name being reversed
+	const FCoreRedirectObjectName OldNone(TEXT("/Game/ReverseIndexOldNone.Target"));
+
+	TArray<FCoreRedirect> Redirects;
+	Redirects.Emplace(ObjectFlags, TEXT("/Game/ReverseIndexOldA.Source"), TEXT("/Game/ReverseIndexTarget.Target"));
+	// Package-only NewName: its search key is None, so it is a candidate for every target
+	Redirects.Emplace(ObjectFlags, TEXT("/Game/ReverseIndexOldNone"), TEXT("/Game/ReverseIndexTarget"));
+	// Same search key as the target but another package: a candidate that Matches rejects
+	Redirects.Emplace(ObjectFlags, TEXT("/Game/ReverseIndexOldOther.Source"), TEXT("/Game/OtherPackage.Target"));
+	Redirects.Emplace(ObjectFlags, TEXT("/Game/ReverseIndexOldB.Source"), TEXT("/Game/ReverseIndexTarget.Other"));
+	FCoreRedirects::AddRedirectList(Redirects, TEXT("FindPreviousNamesTest"));
+
+	TestPreviousNames(TEXT("initial"), ObjectFlags, Target, { OldA, OldNone });
+	// A target with a None search key does not use the index
+	TestPreviousNames(TEXT("package-only target"), ObjectFlags, FCoreRedirectObjectName(TEXT("/Game/ReverseIndexTarget")), { FCoreRedirectObjectName(TEXT("/Game/ReverseIndexOldNone")) });
+
+	const FCoreRedirect Added(ObjectFlags, TEXT("/Game/ReverseIndexAdded.Source"), TEXT("/Game/ReverseIndexTarget.Target"));
+	const FCoreRedirectObjectName OldAdded(TEXT("/Game/ReverseIndexAdded.Source"));
+	FCoreRedirects::AddRedirectList(MakeArrayView(&Added, 1), TEXT("FindPreviousNamesTest.Add"));
+	TestPreviousNames(TEXT("after add"), ObjectFlags, Target, { OldA, OldAdded, OldNone });
+	FCoreRedirects::RemoveRedirectList(MakeArrayView(&Added, 1), TEXT("FindPreviousNamesTest.Remove"));
+	TestPreviousNames(TEXT("after remove"), ObjectFlags, Target, { OldA, OldNone });
+
+	FCoreRedirects::AddRedirectList(MakeArrayView(&Redirects[0], 1), TEXT("FindPreviousNamesTest.Duplicate"));
+	TestPreviousNames(TEXT("after duplicate add"), ObjectFlags, Target, { OldA, OldNone });
+
+	// A duplicate that fills in a None NewName ObjectName is merged into the existing redirect, which changes its search key.
+	// OldName is package-only in both: AddRedirectList fills None NewName fields from OldName, and merging requires equal OldNames.
+	const FCoreRedirectObjectName MergeTarget(TEXT("/Game/ReverseIndexMergeNew.MergedTarget"));
+	const FCoreRedirectObjectName MergeOther(TEXT("/Game/ReverseIndexMergeNew.OtherObject"));
+	const FCoreRedirect MergePartial(ObjectFlags, TEXT("/Game/ReverseIndexMergeOld"), TEXT("/Game/ReverseIndexMergeNew"));
+	FCoreRedirects::AddRedirectList(MakeArrayView(&MergePartial, 1), TEXT("FindPreviousNamesTest.MergePartial"));
+	TestPreviousNames(TEXT("before merge"), ObjectFlags, MergeOther, { FCoreRedirectObjectName(TEXT("/Game/ReverseIndexMergeOld.OtherObject")) });
+	const FCoreRedirect MergeFull(ObjectFlags, TEXT("/Game/ReverseIndexMergeOld"), TEXT("/Game/ReverseIndexMergeNew.MergedTarget"));
+	FCoreRedirects::AddRedirectList(MakeArrayView(&MergeFull, 1), TEXT("FindPreviousNamesTest.MergeFull"));
+	// The merged redirect now maps ObjectName MergedTarget to None, so reversing it clears the ObjectName
+	TestPreviousNames(TEXT("after merge"), ObjectFlags, MergeTarget, { FCoreRedirectObjectName(TEXT("/Game/ReverseIndexMergeOld")) });
+	TestPreviousNames(TEXT("after merge"), ObjectFlags, MergeOther, {});
+
+	// A copied context builds its own index, and changes to the copy do not reach the source context
+	{
+		FScopeCoreRedirectsContext CopiedContext(FCoreRedirectsContext::GetThreadContext());
+		TestPreviousNames(TEXT("in copied context"), ObjectFlags, Target, { OldA, OldNone });
+		FCoreRedirects::AddRedirectList(MakeArrayView(&Added, 1), TEXT("FindPreviousNamesTest.AddToCopy"));
+		TestPreviousNames(TEXT("after add in copied context"), ObjectFlags, Target, { OldA, OldAdded, OldNone });
+	}
+	TestPreviousNames(TEXT("after copied context"), ObjectFlags, Target, { OldA, OldNone });
+
+	// Emptying a map after its index was built must not leave the index pointing at freed redirects
+	const ECoreRedirectFlags RemovedObjectFlags = ObjectFlags | ECoreRedirectFlags::Category_Removed;
+	const FCoreRedirectObjectName KnownMissing(TEXT("/Game/ReverseIndexKnownMissing.Missing"));
+	FCoreRedirects::AddKnownMissing(ObjectFlags, KnownMissing);
+	TestPreviousNames(TEXT("known missing"), RemovedObjectFlags, KnownMissing, {});
+	FCoreRedirects::ClearKnownMissing(ObjectFlags);
+	TestPreviousNames(TEXT("after clear known missing"), RemovedObjectFlags, KnownMissing, {});
+
+	const FCoreRedirectObjectName AssetNew(TEXT("/Game/ReverseIndexAssetNew.Asset"));
+	TMap<FSoftObjectPath, FSoftObjectPath> AssetRedirects;
+	AssetRedirects.Add(FSoftObjectPath(TEXT("/Game/ReverseIndexAssetOld.Asset")), FSoftObjectPath(TEXT("/Game/ReverseIndexAssetNew.Asset")));
+	FCoreRedirects::AddAssetRedirects(AssetRedirects);
+	TestPreviousNames(TEXT("asset"), ECoreRedirectFlags::Type_Asset, AssetNew, { FCoreRedirectObjectName(TEXT("/Game/ReverseIndexAssetOld.Asset")) });
+	FCoreRedirects::RemoveAllAssetRedirects();
+	TestPreviousNames(TEXT("after remove all asset redirects"), ECoreRedirectFlags::Type_Asset, AssetNew, {});
+
+	return true;
+}
 #endif
 
 
@@ -2657,6 +2916,7 @@ void FCoreRedirects::AddAssetRedirects(const TMap<FSoftObjectPath, FSoftObjectPa
 	FRedirectNameMap* ExistingMap = &LockedContext.Get().GetRedirectTypeMap().FindOrAdd(ECoreRedirectFlags::Type_Asset);
 	int32 NumAdded = 0;
 	int32 NumSkipped = 0;
+	bool bMutated = false;
 	for (const TPair<FSoftObjectPath, FSoftObjectPath>& Pair : InRedirects)
 	{
 		// Asset redirects are, by definition, not package redirects
@@ -2682,6 +2942,7 @@ void FCoreRedirects::AddAssetRedirects(const TMap<FSoftObjectPath, FSoftObjectPa
 				Pair.Key.GetLongPackageName(), Pair.Value.GetLongPackageName());
 
 			ExistingRedirects.Add(PackageRedirect);
+			bMutated = true;
 		}
 
 		// Check that, among the existing redirects, this one won't be a duplicate. Don't bother checking the package entry
@@ -2706,7 +2967,13 @@ void FCoreRedirects::AddAssetRedirects(const TMap<FSoftObjectPath, FSoftObjectPa
 		{
 			ExistingRedirects.Add(ObjectRedirector);
 			NumAdded++;
+			bMutated = true;
 		}
+	}
+
+	if (bMutated)
+	{
+		ExistingMap->MarkReverseIndexDirty();
 	}
 
 	UE_LOGF(LogCoreRedirects, Display, 
@@ -2723,7 +2990,11 @@ void FCoreRedirects::RemoveAllAssetRedirects()
 {
 	FScopeCoreRedirectsWriteLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
 	FRedirectNameMap* ExistingMap = &LockedContext.Get().GetRedirectTypeMap().FindOrAdd(ECoreRedirectFlags::Type_Asset);
-	ExistingMap->RedirectMap.Reset();
+	if (!ExistingMap->RedirectMap.IsEmpty())
+	{
+		ExistingMap->RedirectMap.Reset();
+		ExistingMap->MarkReverseIndexDirty();
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreRedirectTest, "System.Core.Misc.CoreRedirects.Base", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -3024,10 +3295,17 @@ bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRed
 			if (bIsSameNewName)
 			{
 				// Merge fields from the two duplicate redirects
+				// The reverse index reads the merged redirect through its pointer, so only a change to the NewName search key
+				// (the index bucket) makes it stale
+				const FName NewKeyBeforeMerge = ExistingRedirect.NewName.GetSearchKey(NewRedirect.RedirectFlags);
 				bool bBothHaveValueChanges = ExistingRedirect.HasValueChanges() && NewRedirect.HasValueChanges();
 				ExistingRedirect.OldName.UnionFieldsInline(NewRedirect.OldName);
 				ExistingRedirect.NewName.UnionFieldsInline(NewRedirect.NewName);
 				ExistingRedirect.ValueChanges.Append(NewRedirect.ValueChanges);
+				if (!bIsWildcardMatch && ExistingRedirect.NewName.GetSearchKey(NewRedirect.RedirectFlags) != NewKeyBeforeMerge)
+				{
+					ExistingNameMap->MarkReverseIndexDirty();
+				}
 				if (bBothHaveValueChanges)
 				{
 					// No warning when there are values changes to merge
@@ -3063,6 +3341,7 @@ bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRed
 	else
 	{
 		ExistingRedirects->Add(NewRedirect);
+		ExistingNameMap->MarkReverseIndexDirty();
 	}
 
 #if WITH_EDITOR
@@ -3181,6 +3460,10 @@ bool FCoreRedirects::RemoveSingleRedirectUnderWriteLock(const FCoreRedirect& Red
 
 			bRemovedRedirect = true;
 			ExistingRedirects->RemoveAt(ExistingRedirectIndex);
+			if (!bIsWildcardMatch)
+			{
+				ExistingNameMap->MarkReverseIndexDirty();
+			}
 			break;
 		}
 	}

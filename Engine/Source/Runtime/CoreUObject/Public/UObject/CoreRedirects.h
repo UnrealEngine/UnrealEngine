@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -513,13 +515,31 @@ private:
 		FPredictMatch8 PredictMatch;
 	};
 
+	/** Index of a RedirectMap by the search key of each redirect's NewName, used to accelerate FindPreviousNames */
+	struct FReverseIndex;
+
 	/** There is one of these for each registered set of redirect flags */
 	struct FRedirectNameMap
 	{
+		FRedirectNameMap() = default;
+		FRedirectNameMap(const FRedirectNameMap& Other);
+		FRedirectNameMap& operator=(const FRedirectNameMap& Other);
+		FRedirectNameMap(FRedirectNameMap&& Other) noexcept;
+		FRedirectNameMap& operator=(FRedirectNameMap&& Other) noexcept;
+
 		/** Map from name of thing being mapped to full list. List must be filtered further */
 		TMap<FName, TArray<FCoreRedirect>> RedirectMap;
 		/** Used to manage wildcard data and accelerate wildcard queries */
 		TSharedPtr<FWildcardData> Wildcards;
+		/** Lazily rebuilt reverse index of RedirectMap. Never shared between copies of the map. */
+		mutable TSharedPtr<FReverseIndex> ReverseIndex;
+		/** Lock-free publication of ReverseIndex for readers; the owning pointer is kept above. */
+		mutable std::atomic<FReverseIndex*> ReverseIndexPtr{ nullptr };
+
+		/** Must be called whenever RedirectMap is modified */
+		void MarkReverseIndexDirty();
+		/** Returns the reverse index for this map (rebuilding it if dirty), or null if it cannot be used */
+		const FReverseIndex* GetReverseIndex(ECoreRedirectFlags MapFlags) const;
 	};
 
 	/** Map from name of thing being mapped to full list. List must be filtered further */
