@@ -51,36 +51,45 @@ namespace UE::Dataflow
 	class FDataflowNodeDetailExtensionHandler;
 	namespace Private
 	{
-		// Class to store log messages emitted by nodes
-		// @see MarkPending()
-		// @see CommitAll()
+		// Storage for the log messages emitted by nodes.
+		// An entry stays live while the node timestamp it was emitted under still matches its node's pending timestamp
 		struct FLogMessageStorage
 		{
 		public:
+			/** Add a log message. duplicated messages will be ignored */
 			void Add(const UE::Dataflow::FContext::FLogMessage& Message);
-			void RemoveForNode(const FDataflowNode& Node, const FTimestamp& Timestamp = FTimestamp::Invalid);
+
+			/** Drops every entry belonging to a node, for when the node leaves the graph */
+			void RemoveForNode(const FDataflowNode& Node);
+
+			/* Get all live/valid messages */
+			void GetMessages(TArray<UE::Dataflow::FContext::FLogMessage>& OutMessages) const;
+
+			/* Get all live/valid messages for a specific node */
 			void GetMessageForNode(const FDataflowNode& Node, TArray<UE::Dataflow::FContext::FLogMessage>& OutMessages) const;
+
+			EMessageSeverity::Type GetMaxSeverity() const;
 			EMessageSeverity::Type GetMaxSeverityForNode(const FDataflowNode& Node) const;
-			int32 Num() const { return Entries.Num(); }
-			void GetMessage(int32 Index, UE::Dataflow::FContext::FLogMessage& OutMessage) const;
-			EMessageSeverity::Type GetMaxSeverity();
 
-			// Mark a node as touched in the current evaluation cycle. @see CommitAll() for details
-			void MarkPending(const FDataflowNode& Node);
-
-			// Called at the end of a graph evaluation: for every node marked pending, drop its prior committed entries; then promote all pending entries to committed.
-			void CommitAll();
+			/** 
+			* Discards entries whose node has moved on or no longer exists.
+			* Housekeeping only: stale entries are never reported, so when this runs only affects memory use.
+			*/
+			void CollectGarbage();
 
 		private:
 			struct FEntry
 			{
-				UE::Dataflow::FTimestamp Timestamp;
+				FGuid NodeGuid; // Kept alongside the message's weak node pointer so that entries stay attributable after the node is destroyed, and across the node instances undo/redo rebuilds.
+				UE::Dataflow::FTimestamp Timestamp = UE::Dataflow::FTimestamp::Invalid;
 				UE::Dataflow::FContext::FLogMessage Message;
-				bool bPending = true;
+				uint32 MessageHash = 0; // Covers severity, output and text so that Add() can rule out the entries it is scanning without paying for a text comparison on each one.
 			};
 
+			static uint32 GetMessageHash(const UE::Dataflow::FContext::FLogMessage& Message);
+			static bool IsLive(const FEntry& Entry);
+
 			TArray<FEntry> Entries;
-			TSet<FGuid> PendingNodes;
 		};
 	}
 }

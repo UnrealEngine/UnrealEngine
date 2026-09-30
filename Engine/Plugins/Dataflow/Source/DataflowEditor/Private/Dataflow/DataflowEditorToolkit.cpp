@@ -252,68 +252,89 @@ namespace UE::Dataflow::Private
 
 	//////////////////////////////////////////////////////////////
 
-	void FLogMessageStorage::GetMessage(int32 Index, UE::Dataflow::FContext::FLogMessage& OutMessage) const
+	uint32 FLogMessageStorage::GetMessageHash(const UE::Dataflow::FContext::FLogMessage& Message)
 	{
-		if (Entries.IsValidIndex(Index))
-		{
-			OutMessage = Entries[Index].Message;
-		}
-		else
-		{
-			OutMessage = UE::Dataflow::FContext::FLogMessage();
-		}
+		uint32 Hash = GetTypeHash(Message.Text.ToString());
+		Hash = HashCombine(Hash, GetTypeHash(Message.OutputGuid));
+		Hash = HashCombine(Hash, GetTypeHash(static_cast<uint32>(Message.Severity)));
+		return Hash;
+	}
 
+	bool FLogMessageStorage::IsLive(const FEntry& Entry)
+	{
+		if (!Entry.NodeGuid.IsValid())
+		{
+			// Context level message: no node owns it, so no node timestamp governs it either.
+			return true;
+		}
+		const TSharedPtr<const FDataflowNode> Node = Entry.Message.Node.Pin();
+		return Node.IsValid() && Entry.Timestamp >= Node->GetTimestamp();
 	}
 
 	void FLogMessageStorage::Add(const UE::Dataflow::FContext::FLogMessage& Message)
 	{
+		FGuid NodeGuid;
 		FTimestamp Timestamp = FTimestamp::Invalid;
-		if (TSharedPtr<const FDataflowNode> Node = Message.Node.Pin())
+		if (const TSharedPtr<const FDataflowNode> Node = Message.Node.Pin())
 		{
-			Timestamp = Node->GetTimestamp();
-			PendingNodes.Add(Node->GetGuid());
+			NodeGuid = Node->GetGuid();
+			// We use the pending timestamp as this may be called inside a Pause/Resume invalidations block
+			// This prevents messages emitted in between from dropping 
+			Timestamp = Node->GetPendingTimestamp();
 		}
-		Entries.Emplace(FEntry
+		const uint32 MessageHash = GetMessageHash(Message);
+
+		// Avoid message duplication
+		const bool bAlreadyRecorded = Entries.ContainsByPredicate(
+			[&NodeGuid, &Timestamp, MessageHash, &Message](const FEntry& Entry)
 			{
-				.Timestamp = Timestamp,
-				.Message = Message,
-				.bPending = true,
+				return Entry.MessageHash == MessageHash
+					&& Entry.NodeGuid == NodeGuid
+					&& Entry.Timestamp == Timestamp
+					&& Entry.Message.OutputGuid == Message.OutputGuid
+					&& Entry.Message.Severity == Message.Severity
+					&& Entry.Message.Text.EqualTo(Message.Text);
 			});
-	}
 
-	void FLogMessageStorage::MarkPending(const FDataflowNode& Node)
-	{
-		PendingNodes.Add(Node.GetGuid());
-	}
-
-	void FLogMessageStorage::CommitAll()
-	{
-		// Drop the previously-committed entries for every node touched this cycle
-		// Entries still tagged pending are what we're about to promote in their place.
-		Entries.RemoveAllSwap([this](const FEntry& Entry)
+		if (!bAlreadyRecorded)
 		{
-			if (Entry.bPending)
-			{
-				return false;
-			}
-			const TSharedPtr<const FDataflowNode> Node = Entry.Message.Node.Pin();
-			return Node.IsValid() && PendingNodes.Contains(Node->GetGuid());
-		});
-
-		// Promote everything that survived (either pending from this cycle, or committed for nodes we didn't touch) into the committed set.
-		for (FEntry& Entry : Entries)
-		{
-			Entry.bPending = false;
+			Entries.Emplace(FEntry
+				{
+					.NodeGuid = NodeGuid,
+					.Timestamp = Timestamp,
+					.Message = Message,
+					.MessageHash = MessageHash,
+				});
 		}
+	}
 
-		PendingNodes.Reset();
+	void FLogMessageStorage::CollectGarbage()
+	{
+		// RemoveAll rather than RemoveAllSwap: the output log renders entries in array order.
+		Entries.RemoveAll([](const FEntry& Entry)
+		{
+			return !IsLive(Entry);
+		});
+	}
+
+	void FLogMessageStorage::GetMessages(TArray<UE::Dataflow::FContext::FLogMessage>& OutMessages) const
+	{
+		OutMessages.Reserve(OutMessages.Num() + Entries.Num());
+		for (const FEntry& Entry : Entries)
+		{
+			if (IsLive(Entry))
+			{
+				OutMessages.Add(Entry.Message);
+			}
+		}
 	}
 
 	void FLogMessageStorage::GetMessageForNode(const FDataflowNode& Node, TArray<UE::Dataflow::FContext::FLogMessage>& OutMessages) const
 	{
+		const FGuid NodeGuid = Node.GetGuid();
 		for (const FEntry& Entry : Entries)
 		{
-			if (Entry.Message.Node == Node.AsWeak())
+			if (Entry.NodeGuid == NodeGuid && IsLive(Entry))
 			{
 				OutMessages.Add(Entry.Message);
 			}
@@ -322,54 +343,40 @@ namespace UE::Dataflow::Private
 
 	EMessageSeverity::Type FLogMessageStorage::GetMaxSeverityForNode(const FDataflowNode& Node) const
 	{
+		const FGuid NodeGuid = Node.GetGuid();
 		EMessageSeverity::Type OutSeverity = EMessageSeverity::Info;
 		for (const FEntry& Entry : Entries)
 		{
-			if (Entry.Message.Node == Node.AsWeak())
+			// Severity leads deliberately: an entry that cannot lower the running maximum does not
+			// need to be attributed or have its node resolved, and lower compares as more severe.
+			if (Entry.Message.Severity < OutSeverity && Entry.NodeGuid == NodeGuid && IsLive(Entry))
 			{
-				if (Entry.Message.Severity < OutSeverity)
-				{
-					OutSeverity = Entry.Message.Severity;
-				}
+				OutSeverity = Entry.Message.Severity;
 			}
 		}
 		return OutSeverity;
 	}
 
-	void FLogMessageStorage::RemoveForNode(const FDataflowNode& Node, const FTimestamp& Timestamp)
+	void FLogMessageStorage::RemoveForNode(const FDataflowNode& Node)
 	{
-		TArray<FEntry> NewEntries;
-		NewEntries.Reserve(Entries.Num());
-
-		for (const FEntry& Entry : Entries)
+		const FGuid NodeGuid = Node.GetGuid();
+		if (!NodeGuid.IsValid())
 		{
-			bool bKeep = true;
-			if (Entry.Message.Node == Node.AsWeak())
-			{
-				if (Timestamp == FTimestamp::Invalid || Entry.Timestamp < Timestamp)
-				{
-					bKeep = false;
-				}
-			}
-			else if (!Entry.Message.Node.IsValid())
-			{
-				// cleanupo orphaned entries (destroyed nodes or messages not associated with a node)
-				bKeep = false;
-			}
-			if (bKeep)
-			{
-				NewEntries.Emplace(Entry);
-			}
+			// An invalid guid is what the context level entries carry, and they belong to no node.
+			return;
 		}
-		Entries = MoveTemp(NewEntries);
+		Entries.RemoveAll([&NodeGuid](const FEntry& Entry)
+		{
+			return Entry.NodeGuid == NodeGuid;
+		});
 	}
 
-	EMessageSeverity::Type FLogMessageStorage::GetMaxSeverity()
+	EMessageSeverity::Type FLogMessageStorage::GetMaxSeverity() const
 	{
 		EMessageSeverity::Type OutSeverity = EMessageSeverity::Info;
 		for (const FEntry& Entry : Entries)
 		{
-			if (Entry.Message.Severity < OutSeverity)
+			if (Entry.Message.Severity < OutSeverity && IsLive(Entry))
 			{
 				OutSeverity = Entry.Message.Severity;
 			}
@@ -2304,8 +2311,6 @@ void FDataflowEditorToolkit::OnNodeInvalidated(UDataflow& DataflowAsset, FDatafl
 			}
 		}
 	}
-
-	LogMessages->MarkPending(Node);
 }
 
 void FDataflowEditorToolkit::OnNodeDeleted(const TSet<UObject*>& NewSelection)
@@ -2353,10 +2358,6 @@ void FDataflowEditorToolkit::OnSimulationViewSelectionChanged(const TArray<UPrim
 
 void FDataflowEditorToolkit::OnNodeBeginEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
 {
-	if (Node)
-	{
-		LogMessages->MarkPending(*Node);
-	}
 	if (bDataflowLogNodeEvaluation)
 	{
 		if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
@@ -2431,11 +2432,10 @@ void FDataflowEditorToolkit::RefreshLogMessageView()
 	{
 		DataflowOutputLog->ClearMessageLog();
 
-		UE::Dataflow::FContext::FLogMessage Message;
-		const int32 NumMessages = LogMessages->Num();
-		for (int32 Index = 0; Index < NumMessages; ++Index)
+		TArray<UE::Dataflow::FContext::FLogMessage> Messages;
+		LogMessages->GetMessages(Messages);
+		for (const UE::Dataflow::FContext::FLogMessage& Message : Messages)
 		{
-			LogMessages->GetMessage(Index, Message);
 			TSharedPtr<const FDataflowNode> Node = Message.Node.Pin();
 			const FDataflowOutput* Output = Node ? Node->FindOutput(Message.OutputGuid) : nullptr;
 			LogMessage(Message.Severity, Node.Get(), Output, Message.Text);
@@ -2446,23 +2446,6 @@ void FDataflowEditorToolkit::RefreshLogMessageView()
 void FDataflowEditorToolkit::OnContextLog(const UE::Dataflow::FContext::FLogMessage& InLogMessage)
 {
 	LogMessages->Add(InLogMessage);
-}
-
-namespace UE::Dataflow::Private
-{
-	static int32 GetMilliseconds(const FTimespan& InTimespan)
-	{
-		const int64 Ticks = InTimespan.GetTicks();
-		return (int32)((Ticks / ETimespan::TicksPerMillisecond) % 1000);
-	}
-
-	static FString GetElapsedTimeString(const FDateTime& InGraphEvaluationFinished, const FDateTime& InGraphEvaluationBegin)
-	{
-		const FTimespan ElapsedTimespan = InGraphEvaluationFinished - InGraphEvaluationBegin;
-		const FString ElapsedTimeString = FString::Printf(TEXT("%02dm %02ds %02dms"), ElapsedTimespan.GetMinutes(), ElapsedTimespan.GetSeconds(), GetMilliseconds(ElapsedTimespan));
-
-		return ElapsedTimeString;
-	}
 }
 
 void FDataflowEditorToolkit::OnOutputLogMessageTokenClicked(const FString TokenString)
@@ -2604,17 +2587,14 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 		{
 			if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 			{
-				const FDateTime StartEvaluationTime = FDateTime::Now();
-
 				// when evaluation completes, refresh the views
 				TWeakObjectPtr<UDataflowBaseContent> WeakEditorContent = EditorContent;
 				TWeakPtr<FDataflowEditorToolkit> WeakToolkit = SharedThis(this);
 				TWeakPtr<const FDataflowNode> WeakNode = Node->AsWeak();
-				auto OnEvaluationCompleted = [WeakEditorContent, WeakToolkit, WeakNode, StartEvaluationTime](UE::Dataflow::FContext& Context)
+				auto OnEvaluationCompleted = [WeakEditorContent, WeakToolkit, WeakNode](UE::Dataflow::FContext& Context)
 					{
 						check(IsInGameThread());
 
-						const FDateTime EndEvaluationTime = FDateTime::Now();
 						TSharedPtr<FDataflowEditorToolkit> ToolKit = WeakToolkit.Pin();
 						// refresh views
 						if (ToolKit)
@@ -2624,11 +2604,6 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 						}
 						if (TSharedPtr<const FDataflowNode> Node = WeakNode.Pin())
 						{
-							const FText ElapsedTimeText = FText::FromString(UE::Dataflow::Private::GetElapsedTimeString(EndEvaluationTime, StartEvaluationTime));
-							const FText NodeNameText = FText::FromName(Node->GetName());
-							const FText MessageText = FText::Format(LOCTEXT("EvalElapsedLog", "Graph evaluation from node [{0}] time : {1}"), NodeNameText, ElapsedTimeText);
-							Context.Info(MessageText, Node.Get());
-
 							if (TStrongObjectPtr<UDataflowBaseContent> EditorContent = WeakEditorContent.Pin())
 							{
 								if (Node->GetName().ToString() == EditorContent->GetDataflowTerminal())
@@ -2641,7 +2616,7 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 						// last operation to make sure we capture all log message emitted in this function
 						if (ToolKit)
 						{
-							ToolKit->LogMessages->CommitAll();
+							ToolKit->LogMessages->CollectGarbage();
 						}
 					};
 				bool bUseAsyncEvaluation = false;
