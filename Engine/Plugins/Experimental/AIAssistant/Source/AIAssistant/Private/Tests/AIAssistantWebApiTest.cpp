@@ -279,7 +279,7 @@ bool FAIAssistantWebApiTestIsAvailable::RunTest(const FString& UnusedParameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestCreateConversation,
-	"AIAssistant.Assistant.WebApi.CreateConversation",
+	"AIAssistant.Assistant.WebApi.CreateConversation.DefaultOptions",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestCreateConversation::RunTest(const FString& UnusedParameters)

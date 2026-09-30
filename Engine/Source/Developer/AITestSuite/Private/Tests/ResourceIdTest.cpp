@@ -128,4 +128,4 @@ struct FAITest_ResourceSet : public FAITestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FAITest_ResourceSet, "System.AI.Resource ID.Resource locking")
+IMPLEMENT_AI_INSTANT_TEST(FAITest_ResourceSet, "System.AI.Resource ID.Resource set")

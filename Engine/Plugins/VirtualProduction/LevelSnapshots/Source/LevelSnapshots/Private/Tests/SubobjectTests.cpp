@@ -554,7 +554,7 @@ namespace UE::LevelSnapshots::Private::Tests
 	/**
 	* Make subobject A reference subobject B and vice versa.
 	*/
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCircularSubobjectDependency, "VirtualProduction.LevelSnapshots.Snapshot.Subobject.NestedSubobjectOuters", (EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter));
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCircularSubobjectDependency, "VirtualProduction.LevelSnapshots.Snapshot.Subobject.CircularSubobjectDependency", (EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter));
 	bool FCircularSubobjectDependency::RunTest(const FString& Parameters)
 	{
 		struct Local

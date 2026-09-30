@@ -177,7 +177,7 @@ struct FEntityView_GetSparseFragmentDataPtr_NonExistent : FEntityTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FEntityView_GetSparseFragmentDataPtr_NonExistent, "System.Mass.Stress.EntityView.Sparse.GetSparseFragmentDataPtr.NonExistent");
+IMPLEMENT_AI_INSTANT_TEST(FEntityView_GetSparseFragmentDataPtr_NonExistent, "System.Mass.Stress.EntityView.Sparse.GetSparseFragmentDataPtrNonExistent");
 
 
 struct FEntityView_SparseFragments_MultipleTypes : FEntityTestBase

@@ -1985,7 +1985,7 @@ struct FSparseElements_UnifiedAPI_AddFragmentToEntity_WithInitializer : FEntityT
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FSparseElements_UnifiedAPI_AddFragmentToEntity_WithInitializer, "System.Mass.Stress.Sparse.UnifiedAPI.AddFragmentToEntity.WithInitializer");
+IMPLEMENT_AI_INSTANT_TEST(FSparseElements_UnifiedAPI_AddFragmentToEntity_WithInitializer, "System.Mass.Stress.Sparse.UnifiedAPI.AddFragmentToEntityWithInitializer");
 
 
 struct FSparseElements_UnifiedAPI_RemoveFragmentFromEntity : FEntityTestBase

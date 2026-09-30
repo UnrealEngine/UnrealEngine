@@ -81,7 +81,7 @@ struct FSequenceTestingProcessor
 	}
 };
 
-TEST_CASE_NAMED(EditorDataStorage_FCommandBuffer, "Editor::DataStorage::Command Buffer", "[ApplicationContextMask][EngineFilter]")
+TEST_CASE_NAMED(EditorDataStorage_FCommandBuffer, "Editor::DataStorage::Command Buffer::FCommandBuffer", "[ApplicationContextMask][EngineFilter]")
 {
 	using namespace UE::Editor::DataStorage;
 	

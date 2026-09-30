@@ -311,11 +311,11 @@ namespace HarmonixMidiTests::MusicTimeRangeTests
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FMusicTimeRangeSpanAcrossMeterChangeTest,
-		"Harmonix.Midi.MusicTimeRange.SpanConstructor.AcrossMeterChange",
+		"Harmonix.Midi.MusicTimeRange.SpanAcrossMeterChange",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
 		FMusicTimeRangeSpanAcrossMeterChangeTest,
-		"Harmonix.Midi.MusicTimeRange.SpanConstructor.AcrossMeterChange",
+		"Harmonix.Midi.MusicTimeRange.SpanAcrossMeterChange",
 		"[MustPass]")
 	bool FMusicTimeRangeSpanAcrossMeterChangeTest::RunTest(const FString&)
 	{

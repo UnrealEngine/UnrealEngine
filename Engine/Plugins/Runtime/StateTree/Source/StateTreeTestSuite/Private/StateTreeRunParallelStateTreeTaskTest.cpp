@@ -829,7 +829,7 @@ struct FStateTreeTest_ParallelEventPriority : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ParallelEventPriority, "System.StateTree.ParallelTask.ParallelEventPriority");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ParallelEventPriority, "System.StateTree.ParallelTask.ParallelEventPriority.Normal");
 
 
 struct FStateTreeTest_ParallelEventPriority_Low : FStateTreeTest_ParallelEventPriority

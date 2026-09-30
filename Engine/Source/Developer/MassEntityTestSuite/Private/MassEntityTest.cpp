@@ -207,7 +207,7 @@ struct FEntityTest_AddingFragmentInstance : FEntityTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FEntityTest_AddingFragmentInstance, "System.Mass.Entity.AddingFragmentType");
+IMPLEMENT_AI_INSTANT_TEST(FEntityTest_AddingFragmentInstance, "System.Mass.Entity.AddingFragmentInstance");
 
 
 struct FEntityTest_RemovingFragment : FEntityTestBase

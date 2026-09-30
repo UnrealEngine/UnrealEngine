@@ -179,7 +179,7 @@ R"_JSON({
 	return bResult;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditorConfigTests_Load_SimpleStruct_Partial, "EditorConfig.Load.SimpleStruct.All", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditorConfigTests_Load_SimpleStruct_Partial, "EditorConfig.Load.SimpleStruct.Partial", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FEditorConfigTests_Load_SimpleStruct_Partial::RunTest(const FString& Parameters)
 {
@@ -213,7 +213,7 @@ R"_JSON({
 	return bResult;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditorConfigTests_Load_SimpleStruct_Filtered, "EditorConfig.Load.SimpleStruct.All", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditorConfigTests_Load_SimpleStruct_Filtered, "EditorConfig.Load.SimpleStruct.Filtered", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FEditorConfigTests_Load_SimpleStruct_Filtered::RunTest(const FString& Parameters)
 {

@@ -736,7 +736,7 @@ struct FConstSharedFragment_RemoveFromEntity_Typed : FEntityTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FConstSharedFragment_RemoveFromEntity_Typed, "System.Mass.ConstSharedFragments.RemoveFromEntity.Typed");
+IMPLEMENT_AI_INSTANT_TEST(FConstSharedFragment_RemoveFromEntity_Typed, "System.Mass.ConstSharedFragments.RemoveFromEntityTyped");
 
 struct FSharedFragment_BatchAddToEntity : FEntityTestBase
 {
