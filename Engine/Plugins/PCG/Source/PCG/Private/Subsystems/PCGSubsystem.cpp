@@ -776,6 +776,13 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, uint32 
 		return InvalidPCGTaskId;
 	}
 
+	const UPCGGraph* Graph = PCGComponent->GetGraph();
+	if (Graph && (PCGComponent->IsPartitioned() || PCGComponent->IsLocalComponent()) && !Graph->HasValidGridSizes())
+	{
+		PCGComponent->OnProcessGraphAborted(/*bQuiet=*/false, /*bCleanupUnusedResources=*/true);
+		return InvalidPCGTaskId;
+	}
+
 	bool bHasUnbounded = false;
 	PCGHiGenGrid::FSizeArray GridSizes;
 	ensure(PCGHelpers::GetGenerationGridSizes(PCGComponent->GetGraph(), GetPCGWorldActor(), GridSizes, bHasUnbounded));

@@ -1625,11 +1625,25 @@ void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGe
 				continue;
 			}
 
+			if (!PCGHiGenGrid::IsValidGrid(PrimingInfo.Grid))
+			{
+				continue;
+			}
+
+			const double GridScale = Graph ? Graph->GetGridSizeMultiplier() : 1.0;
+
+			// Round up so priming covers at least the requested extent.
+			const double RoundedGridSize = FMath::CeilToDouble(PCGHiGenGrid::GridToGridSize(PrimingInfo.Grid) * GridScale);
+			if (!FMath::IsFinite(RoundedGridSize) || RoundedGridSize < 100.0 || RoundedGridSize >= PCGHiGenGrid::UnboundedGridSize())
+			{
+				continue;
+			}
+
+			const uint32 GridSize = static_cast<uint32>(RoundedGridSize);
+
 			for (URuntimeVirtualTextureComponent* VirtualTextureComponent : *VirtualTextureComponents)
 			{
 				check(VirtualTextureComponent);
-
-				const uint32 GridSize = PCGHiGenGrid::GridToGridSize(PrimingInfo.Grid) * (Graph ? Graph->GetGridSizeMultiplier() : 1.0);
 
 				const double PrimingRadius = OriginalComponent->GetGenerationRadiusFromGrid(GridSize) + GridSize;
 

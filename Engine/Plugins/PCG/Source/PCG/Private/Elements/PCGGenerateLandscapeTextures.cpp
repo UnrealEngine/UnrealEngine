@@ -876,6 +876,9 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 					}
 				}
 			}
+
+			UE_LOGF(LogPCG, Verbose, "PCGGenerateLandscapeTextures: %ls, selected %d landscape components from %d XY-overlap candidates for generation bounds %ls.",
+				*Context->GetExecutionSourceName(), Context->LandscapeComponents.Num(), OverlappingComponents.Num(), *Context->GenerationBounds.ToString());
 		}
 
 		if (Context->LandscapeComponents.IsEmpty() || (Context->GrassNamesToOutput.IsEmpty() && !Settings->bGenerateHeightMap) || !Context->TotalLandscapeComponentBounds.IsValid)

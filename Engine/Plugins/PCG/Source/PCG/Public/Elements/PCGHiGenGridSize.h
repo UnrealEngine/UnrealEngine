@@ -15,6 +15,9 @@ class UPCGHiGenGridSizeSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	/** Grid level before applying the graph's size multiplier. */
+	EPCGHiGenGrid GetGrid() const { return HiGenGridSize; }
+
 	uint32 GetScaledGridSize() const;
 
 	bool ShouldOutputCellVolumeData() const;

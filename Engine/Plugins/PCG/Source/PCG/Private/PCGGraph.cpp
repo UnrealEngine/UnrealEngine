@@ -1259,7 +1259,7 @@ uint32 UPCGGraph::GetDefaultGridSize() const
 
 	if (IsHierarchicalGenerationEnabled() && PCGHiGenGrid::IsValidGrid(HiGenGridSize))
 	{
-		return FMath::RoundToInt(PCGHiGenGrid::GridToGridSize(HiGenGridSize) * GetGridSizeMultiplier());
+		return GetScaledGridSize(HiGenGridSize);
 	}
 	else
 	{
@@ -1921,9 +1921,164 @@ void UPCGGraph::GetGridSizes(PCGHiGenGrid::FSizeArray& OutGridSizes, bool& bOutH
 	bOutHasUnbounded = CachedGridInfo->bHasUnbounded;
 }
 
+TOptional<UPCGGraph::FGridSizeScale> UPCGGraph::GetGridSizeScale() const
+{
+	if (const UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->GetGridSizeScale();
+	}
+
+	PCG::TScopeLock Lock(CachedGridSizeScaleLock);
+	if (!bGridSizeScaleComputed)
+	{
+		CachedGridSizeScale = ComputeGridSizeScale();
+		bGridSizeScaleComputed = true;
+	}
+
+	return CachedGridSizeScale;
+}
+
+TOptional<UPCGGraph::FGridSizeScale> UPCGGraph::ComputeGridSizeScale() const
+{
+	if (!FMath::IsFinite(HiGenGridSizeMultiplier) || HiGenGridSizeMultiplier <= 0.0)
+	{
+		UE_LOGF(LogPCG, Error, "Graph '%ls' cannot partition: HiGen Grid Size Multiplier must be finite and positive.", *GetPathName());
+		return {};
+	}
+
+	uint32 SmallestGridSize = PCGHiGenGrid::UnboundedGridSize();
+	uint32 LargestGridSize = 0;
+	bool bValidGrids = true;
+	auto IncludeGrid = [&SmallestGridSize, &LargestGridSize, &bValidGrids](EPCGHiGenGrid Grid)
+	{
+		if (Grid == EPCGHiGenGrid::Unbounded)
+		{
+			return;
+		}
+
+		if (!PCGHiGenGrid::IsValidGrid(Grid) || !FMath::IsPowerOfTwo(static_cast<uint32>(Grid)))
+		{
+			bValidGrids = false;
+			return;
+		}
+
+		const uint32 GridSize = PCGHiGenGrid::GridToGridSize(Grid);
+		SmallestGridSize = FMath::Min(SmallestGridSize, GridSize);
+		LargestGridSize = FMath::Max(LargestGridSize, GridSize);
+	};
+
+	IncludeGrid(HiGenGridSize);
+
+	// Only top-level, enabled Grid Size nodes establish execution grids. Subgraphs inherit their caller's grid.
+	for (const UPCGNode* Node : Nodes)
+	{
+		const UPCGHiGenGridSizeSettings* GridSettings = Cast<UPCGHiGenGridSizeSettings>(Node->GetSettings());
+		if (GridSettings && GridSettings->bEnabled)
+		{
+			IncludeGrid(GridSettings->GetGrid());
+		}
+	}
+
+	if (!bValidGrids)
+	{
+		UE_LOGF(LogPCG, Error, "Graph '%ls' cannot partition: a grid setting is not a supported grid level.", *GetPathName());
+		return {};
+	}
+
+	if (SmallestGridSize == PCGHiGenGrid::UnboundedGridSize())
+	{
+		return FGridSizeScale{};
+	}
+
+	// Grid Size nodes cannot increase the execution grid beyond the graph default.
+	if (PCGHiGenGrid::IsValidGrid(HiGenGridSize))
+	{
+		LargestGridSize = PCGHiGenGrid::GridToGridSize(HiGenGridSize);
+	}
+
+	const double RequestedGridSize = SmallestGridSize * HiGenGridSizeMultiplier;
+	const double EffectiveMultiplier = PCGHiGenGrid::SanitizeGridSizeMultiplier(HiGenGridSizeMultiplier, SmallestGridSize);
+
+	// Recover the sanitized integer size without floating-point division/multiplication noise.
+	const double RoundedGridSize = FMath::RoundToDouble(SmallestGridSize * EffectiveMultiplier);
+	if (!FMath::IsFinite(RoundedGridSize) || RoundedGridSize < 100.0 || RoundedGridSize >= PCGHiGenGrid::UnboundedGridSize())
+	{
+		UE_LOGF(LogPCG, Error, "Graph '%ls' cannot partition: its smallest scaled grid must be at least 100 cm and less than %u cm (requested %.17g cm).", *GetPathName(), PCGHiGenGrid::UnboundedGridSize(), RequestedGridSize);
+		return {};
+	}
+
+	const uint32 SmallestScaledGridSize = static_cast<uint32>(RoundedGridSize);
+	if (static_cast<uint64>(SmallestScaledGridSize) * (LargestGridSize / SmallestGridSize) >= PCGHiGenGrid::UnboundedGridSize())
+	{
+		UE_LOGF(LogPCG, Error, "Graph '%ls' cannot partition: its largest scaled grid exceeds the supported grid size.", *GetPathName());
+		return {};
+	}
+
+	// Ignore floating-point noise, but make spatial changes caused by rounding visible to the author.
+	if (!FMath::IsNearlyEqual(RequestedGridSize, RoundedGridSize, UE_DOUBLE_SMALL_NUMBER))
+	{
+		UE_LOGF(LogPCG, Warning, "Graph '%ls': HiGen grid scaling rounds the smallest used grid (%u cm) from %.17g cm to %u cm. Requested multiplier: %.17g; effective multiplier: %.17g. All larger grids use this effective scale.",
+			*GetPathName(), SmallestGridSize, RequestedGridSize, SmallestScaledGridSize, HiGenGridSizeMultiplier,
+			static_cast<double>(SmallestScaledGridSize) / SmallestGridSize);
+	}
+
+	return FGridSizeScale{SmallestGridSize, SmallestScaledGridSize};
+}
+
+double UPCGGraph::GetGridSizeMultiplier() const
+{
+	if (const UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->GetGridSizeMultiplier();
+	}
+
+	const TOptional<FGridSizeScale> Scale = GetGridSizeScale();
+	if (!Scale.IsSet())
+	{
+		return 0.0;
+	}
+
+	return Scale->SmallestGridSize ? static_cast<double>(Scale->SmallestScaledGridSize) / Scale->SmallestGridSize : HiGenGridSizeMultiplier;
+}
+
+uint32 UPCGGraph::GetScaledGridSize(EPCGHiGenGrid Grid) const
+{
+	if (Grid == EPCGHiGenGrid::Unbounded)
+	{
+		return PCGHiGenGrid::UnboundedGridSize();
+	}
+
+	const TOptional<FGridSizeScale> Scale = GetGridSizeScale();
+	if (!Scale.IsSet() || !Scale->SmallestGridSize || !PCGHiGenGrid::IsValidGrid(Grid) || !FMath::IsPowerOfTwo(static_cast<uint32>(Grid)))
+	{
+		return PCGHiGenGrid::UninitializedGridSize();
+	}
+
+	// Integer arithmetic preserves nesting, even when the effective multiplier has no exact binary representation.
+	const uint64 Numerator = static_cast<uint64>(PCGHiGenGrid::GridToGridSize(Grid)) * Scale->SmallestScaledGridSize;
+	const uint64 GridSize = Numerator / Scale->SmallestGridSize;
+	if (Numerator % Scale->SmallestGridSize != 0 || GridSize < 100 || GridSize >= PCGHiGenGrid::UnboundedGridSize())
+	{
+		return PCGHiGenGrid::UninitializedGridSize();
+	}
+
+	return static_cast<uint32>(GridSize);
+}
+
+bool UPCGGraph::HasValidGridSizes() const
+{
+	return !IsHierarchicalGenerationEnabled() || GetGridSizeScale().IsSet();
+}
+
 void UPCGGraph::CacheGridSizesInternalNoLock() const
 {
 	FGridInfo GridInfo;
+
+	if (!HasValidGridSizes())
+	{
+		CachedGridInfo = MoveTemp(GridInfo);
+		return;
+	}
 
 	GridInfo.bHasUnbounded = HiGenGridSize == EPCGHiGenGrid::Unbounded;
 
@@ -2018,13 +2173,25 @@ void UPCGGraph::GetParentGridSizes(const uint32 InChildGridSize, PCGHiGenGrid::F
 
 double UPCGGraph::GetGridGenerationRadiusFromGrid(uint32 Grid) const
 {
-	const EPCGHiGenGrid UnscaledGrid = PCGHiGenGrid::ScaledGridSizeToGrid(Grid, GetGridSizeMultiplier());
+	const double GridScale = GetGridSizeMultiplier();
+	if (GridScale == 0.0 && Grid != PCGHiGenGrid::UnboundedGridSize())
+	{
+		return 0.0;
+	}
+
+	const EPCGHiGenGrid UnscaledGrid = PCGHiGenGrid::ScaledGridSizeToGrid(Grid, GridScale);
 	return GenerationRadii.GetGenerationRadiusFromGrid(UnscaledGrid);
 }
 
 double UPCGGraph::GetGridCleanupRadiusFromGrid(uint32 Grid) const
 {
-	const EPCGHiGenGrid UnscaledGrid = PCGHiGenGrid::ScaledGridSizeToGrid(Grid, GetGridSizeMultiplier());
+	const double GridScale = GetGridSizeMultiplier();
+	if (GridScale == 0.0 && Grid != PCGHiGenGrid::UnboundedGridSize())
+	{
+		return 0.0;
+	}
+
+	const EPCGHiGenGrid UnscaledGrid = PCGHiGenGrid::ScaledGridSizeToGrid(Grid, GridScale);
 	return GenerationRadii.GetCleanupRadiusFromGrid(UnscaledGrid);
 }
 
@@ -2287,6 +2454,12 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 	{
 		// Graph settings, nodes, graph structure can all change the higen grid sizes.
 		{
+			PCG::TScopeLock Lock(CachedGridSizeScaleLock);
+			CachedGridSizeScale.Reset();
+			bGridSizeScaleComputed = false;
+		}
+
+		{
 			PCG::TUniqueScopeLock WriteLock(NodeToGridSizeLock);
 			NodeToGridSize.Reset();
 			NodeToAllGridSizes.Reset();
@@ -2534,8 +2707,6 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	}
 	else if (HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSizeMultiplier))
 	{
-		HiGenGridSizeMultiplier = PCGHiGenGrid::SanitizeGridSizeMultiplier(HiGenGridSizeMultiplier);
-
 		bHiGenSettingsChanged = true;
 	}
 	else if (HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Title)

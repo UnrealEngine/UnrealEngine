@@ -610,6 +610,9 @@ namespace PCGHiGenGrid
 	PCG_API uint32 UninitializedGridSize();
 	PCG_API uint32 UnboundedGridSize();
 	PCG_API double SanitizeGridSizeMultiplier(double GridSizeMultiplier);
+
+	/** Rounds the multiplier so InSmallestGridSize (in cm, nonzero) scales to whole centimeters. Does not clamp; the caller must validate the resulting grid sizes. */
+	PCG_API double SanitizeGridSizeMultiplier(double InGridSizeMultiplier, uint32 InSmallestGridSize);
 }
 
 UENUM()

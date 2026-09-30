@@ -1060,6 +1060,11 @@ double UPCGComponent::GetGenerationRadiusFromGrid(uint32 Grid) const
 
 	if (bOverrideGenerationRadii)
 	{
+		if (Graph && Graph->GetGridSizeMultiplier() == 0.0 && Grid != PCGHiGenGrid::UnboundedGridSize())
+		{
+			return 0.0;
+		}
+
 		const EPCGHiGenGrid UnscaledGrid = PCGComponent::GetUnscaledGenerationGrid(Grid, GetGraph());
 		return Multiplier * GenerationRadii.GetGenerationRadiusFromGrid(UnscaledGrid);
 	}
@@ -1080,6 +1085,11 @@ double UPCGComponent::GetCleanupRadiusFromGrid(uint32 Grid) const
 
 	if (bOverrideGenerationRadii)
 	{
+		if (Graph && Graph->GetGridSizeMultiplier() == 0.0 && Grid != PCGHiGenGrid::UnboundedGridSize())
+		{
+			return 0.0;
+		}
+
 		const EPCGHiGenGrid UnscaledGrid = PCGComponent::GetUnscaledGenerationGrid(Grid, GetGraph());
 		return Multiplier * GenerationRadii.GetCleanupRadiusFromGrid(UnscaledGrid);
 	}

@@ -550,8 +550,14 @@ public:
 	/** Returns all parent grid sizes for the given child grid size, calculated by inspecting nodes. */
 	UE_API void GetParentGridSizes(const uint32 InChildGridSize, PCGHiGenGrid::FSizeArray& OutParentGridSizes) const;
 
-	/** Returns multiplier on grid size. */
-	double GetGridSizeMultiplier() const { return PCGHiGenGrid::SanitizeGridSizeMultiplier(HiGenGridSizeMultiplier); }
+	/** Returns the effective multiplier after rounding the smallest used grid to whole centimeters. */
+	UE_API double GetGridSizeMultiplier() const;
+
+	/** Returns an exactly nested grid size in centimeters, or Uninitialized if it cannot be represented. */
+	uint32 GetScaledGridSize(EPCGHiGenGrid Grid) const;
+
+	/** Whether the hierarchical grid settings can be partitioned safely. Logs invalid settings once per cache rebuild. */
+	bool HasValidGridSizes() const;
 
 	/** Gets generation radius from grid, considering grid size multiplier. */
 	UE_API double GetGridGenerationRadiusFromGrid(uint32 Grid) const;
@@ -741,7 +747,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "HiGen Default Grid Size", EditCondition = "CanEditHierarchicalGeneration() && bUseHierarchicalGeneration", EditConditionHides))
 	EPCGHiGenGrid HiGenGridSize = EPCGHiGenGrid::Grid256;
 
-	/** Scales the grid sizes allowing to use larger or smaller grids than those provided out of the box. Can be useful to align generation to other grids in the world. */
+	/** Requested grid scale. The smallest used grid is rounded to whole centimeters, and larger grids retain exact integer ratios.
+	 * Adding or enabling a smaller grid can change the effective scale. Can be useful to align generation to other grids in the world.
+	 */
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "HiGen Grid Size Multiplier", EditCondition = "SupportHierarchicalGeneration && bUseHierarchicalGeneration", EditConditionHides))
 	double HiGenGridSizeMultiplier = 1.0;
 
@@ -821,6 +829,19 @@ private:
 	/** Builds and returns list of pins as visible for graph creation purposes. */
 	FPCGAssetCachedPins BuildCachedPins() const;
 #endif // WITH_EDITORONLY_DATA
+
+	struct FGridSizeScale
+	{
+		uint32 SmallestGridSize = 0;
+		uint32 SmallestScaledGridSize = 0;
+	};
+
+	TOptional<FGridSizeScale> GetGridSizeScale() const;
+	TOptional<FGridSizeScale> ComputeGridSizeScale() const;
+
+	mutable TOptional<FGridSizeScale> CachedGridSizeScale;
+	mutable bool bGridSizeScaleComputed = false;
+	mutable PCG::FLock CachedGridSizeScaleLock;
 
 public:
 	virtual const FInstancedPropertyBag* GetUserParametersStruct() const override { return &UserParameters; }

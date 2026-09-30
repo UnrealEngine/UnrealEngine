@@ -34,14 +34,12 @@ uint32 UPCGHiGenGridSizeSettings::GetScaledGridSize() const
 		return PCGHiGenGrid::UnboundedGridSize();
 	}
 
-	uint32 GridSize = PCGHiGenGrid::GridToGridSize(HiGenGridSize);
-
 	if (UPCGGraph* Graph = GetTypedOuter<UPCGGraph>())
 	{
-		GridSize = FMath::RoundToInt(GridSize * Graph->GetGridSizeMultiplier());
+		return Graph->GetScaledGridSize(HiGenGridSize);
 	}
 
-	return GridSize;
+	return PCGHiGenGrid::GridToGridSize(HiGenGridSize);
 }
 
 bool UPCGHiGenGridSizeSettings::ShouldOutputCellVolumeData() const

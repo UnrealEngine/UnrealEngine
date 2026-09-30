@@ -1311,6 +1311,11 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::GetCompiledTasks(UPCGGraph* InGraph, ui
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::GetCompiledTasks);
 	UE_LOG_CONTEXT("PCGGraph", FSoftObjectPath(InGraph));
+
+	if (InGraph && bIsTopGraph && GenerationGridSize != PCGHiGenGrid::UninitializedGridSize() && !InGraph->HasValidGridSizes())
+	{
+		return {};
+	}
 	
 #if !WITH_EDITOR
 	// In standalone builds, try using cooked tasks first.

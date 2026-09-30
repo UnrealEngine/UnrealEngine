@@ -239,13 +239,15 @@ namespace PCGHiGenGrid
 		{
 			return EPCGHiGenGrid::Uninitialized;
 		}
-		else if (InGridScale <= UE_KINDA_SMALL_NUMBER)
+		else if (!FMath::IsFinite(InGridScale) || InGridScale <= 0.0)
 		{
 			ensure(false);
 			return EPCGHiGenGrid::Uninitialized;
 		}
 
-		const uint32 UnscaledGridSize = static_cast<uint32>(FMath::RoundToInt(static_cast<double>(InScaledGridSize) / InGridScale));
+		// Coarse grids can use very small scales. Clamp before converting to avoid integer overflow.
+		const double UnscaledSize = FMath::Clamp(static_cast<double>(InScaledGridSize) / InGridScale, static_cast<double>(GridToGridSize(EPCGHiGenGrid::GridMin)), static_cast<double>(GridToGridSize(EPCGHiGenGrid::GridMax)));
+		const uint32 UnscaledGridSize = FMath::RoundToInt(UnscaledSize);
 
 		return GridSizeToGrid(UnscaledGridSize);
 	}
@@ -262,11 +264,20 @@ namespace PCGHiGenGrid
 
 	double SanitizeGridSizeMultiplier(double InGridSizeMultiplier)
 	{
-		// The smallest grid scaled by the multiplier have an integral size.
-		const double SmallestGridSize = static_cast<double>(GridToGridSize(EPCGHiGenGrid::GridMin));
+		const uint32 SmallestGridSize = GridToGridSize(EPCGHiGenGrid::GridMin);
 		// Arbitrary choice. We could reduce this if we hear the requirement to have smaller grid cells.
 		const double SmallestScaledGridSize = 100.0;
-		return FMath::Max(SmallestScaledGridSize, FMath::RoundToDouble(InGridSizeMultiplier * SmallestGridSize)) / SmallestGridSize;
+
+		const double RoundedMultiplier = SanitizeGridSizeMultiplier(InGridSizeMultiplier, SmallestGridSize);
+		const double MinimumMultiplier = SmallestScaledGridSize / SmallestGridSize;
+
+		return FMath::Max(MinimumMultiplier, RoundedMultiplier);
+	}
+
+	double SanitizeGridSizeMultiplier(double InGridSizeMultiplier, uint32 InSmallestGridSize)
+	{
+		check(InSmallestGridSize > 0);
+		return FMath::RoundToDouble(InGridSizeMultiplier * InSmallestGridSize) / InSmallestGridSize;
 	}
 }
 
