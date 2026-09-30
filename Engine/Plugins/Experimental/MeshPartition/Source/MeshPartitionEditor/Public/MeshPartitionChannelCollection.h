@@ -14,6 +14,7 @@
 
 class FBlake3;
 class UTexture;
+class UTexture2DArray;
 enum EPixelFormat : uint8;
 
 namespace UE::MeshPartition
@@ -138,12 +139,18 @@ public:
 	*/
 	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bInDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution);
 
+	/**
+	* Builds the channel texture for a mesh whose UV topology was cached with GenerateUVMeshTopology.
+	* @param InReuseTexture Optional texture from a previous build of the same target. When possible it is rendered in-place, instead of
+	*  allocating a new texture (same size/format/etc).
+	*/
 	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSectionWithCachedTopology(
 		const Geometry::FDynamicMesh3& InSectionMesh,
 		const FChannelRenderUVMeshTopology& InCachedTopology,
 		UObject* InOwner,
 		bool bInDownloadToAsset,
-		const MeshPartition::FChannelMap& InChannels);
+		const MeshPartition::FChannelMap& InChannels,
+		UTexture* InReuseTexture = nullptr);
 
 	static UE_API FChannelRenderUVMeshTopology GenerateUVMeshTopology(const Geometry::FDynamicMesh3& InSectionMesh, FVector InScale, float InTexelResolution); 
 
@@ -223,8 +230,8 @@ private:
 	static UE_API void RenderSectionChannels(UTexture* InOutSectionTextures, FSection InSection);
 	static UE_API void DownloadSectionTextureToAsset(UTexture* InAllocatedTexture);
 
-	static Tasks::TTask<TOptional<UTexture*>> LaunchAllocateTextureTask(Tasks::TTask<FSection> InBuildSectionTask, UObject* InOwner);
-	static Tasks::TTask<FSectionChannels> LaunchRenderTextureTask(Tasks::TTask<FSection> InBuildSectionTask, Tasks::TTask<TOptional<UTexture*>> InAllocateTextureTask, bool bInDownloadToAsset, bool bInExtractUVSectionMeshData = false);
+	static Tasks::TTask<TOptional<UTexture*>> LaunchAllocateTextureTask(Tasks::TTask<FSection> InBuildSectionTask, UObject* InOwner, UTexture2DArray* InReuseCandidate = nullptr);
+	static Tasks::TTask<FSectionChannels> LaunchRenderTextureTask(Tasks::TTask<FSection> InBuildSectionTask, Tasks::TTask<TOptional<UTexture*>> InAllocateTextureTask, bool bInDownloadToAsset, bool bInExtractUVSectionMeshData = false, const UTexture* InReuseCandidate = nullptr);
 
 public:
 	// @param OptionalWorldTransform World transform of the associated section, used for debug/visualization tooling

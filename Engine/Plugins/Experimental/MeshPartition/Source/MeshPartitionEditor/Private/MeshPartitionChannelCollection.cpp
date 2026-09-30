@@ -212,13 +212,43 @@ UTexture* FChannelTextureRenderer::GetDefaultTexture()
 	return BlackTexture.LoadSynchronous();
 }
 
+namespace ChannelTextureRendererLocals
+{
+	constexpr EPixelFormat SectionTextureFormat = PF_G8;
+
+	/**
+	 * Whether InTexture has the exact shape AllocateSectionTextureResource would give a new texture for these parameters,
+	 *  so rendering into it overwrites every texel of every slice and mip (see RenderSectionChannels).
+	 */
+	bool SectionTextureMatches(const UTexture2DArray& InTexture, int32 InSizeX, int32 InSizeY, int32 InArraySize, EPixelFormat InFormat)
+	{
+		const FTexturePlatformData* PlatformData = InTexture.GetPlatformData();
+		if (!PlatformData)
+		{
+			return false;
+		}
+
+		// AllocateSectionTextureResource clamps mip sizes to the block size, so it always allocates the full chain.
+		const int32 ExpectedNumMips = FMath::FloorLog2(FMath::Max(InSizeX, InSizeY)) + 1;
+
+		return PlatformData->SizeX == InSizeX
+			&& PlatformData->SizeY == InSizeY
+			&& PlatformData->GetNumSlices() == InArraySize
+			&& PlatformData->PixelFormat == InFormat
+			&& PlatformData->Mips.Num() == ExpectedNumMips;
+	}
+} // namespace ChannelTextureRendererLocals
+
 Tasks::TTask<TOptional<UTexture*>> FChannelTextureRenderer::LaunchAllocateTextureTask(
 	Tasks::TTask<FSection> InBuildSectionTask,
-	UObject* InOwner)
+	UObject* InOwner,
+	UTexture2DArray* InReuseCandidate)
 {
 	return Tasks::Launch(TEXT("AllocateTexture"),
-		[InBuildSectionTask, InOwner]() mutable
+		[InBuildSectionTask, InOwner, InReuseCandidate]() mutable
 		{
+			using namespace ChannelTextureRendererLocals;
+
 			const FSection& Section = InBuildSectionTask.GetResult();
 
 			TOptional<UTexture*> SectionRenderTexture;
@@ -226,16 +256,26 @@ Tasks::TTask<TOptional<UTexture*>> FChannelTextureRenderer::LaunchAllocateTextur
 			int32 NumActiveSlices = Section.NumActivePages();
 			if (NumActiveSlices)
 			{
-				UObject* Outer = InOwner ? InOwner : GetTransientPackage();
-				if (UTexture* AllocatedTexture = AllocateSectionTextureResource(
-						Section.RasterResolution.X,
-						Section.RasterResolution.Y,
-						NumActiveSlices,
-						PF_G8,
-						Outer,
-						MakeUniqueObjectName(Outer, UTexture::StaticClass(), TEXT("MeshPartitionChannelTexture"))))
+				const int32 SizeX = static_cast<int32>(Section.RasterResolution.X);
+				const int32 SizeY = static_cast<int32>(Section.RasterResolution.Y);
+
+				if (InReuseCandidate && SectionTextureMatches(*InReuseCandidate, SizeX, SizeY, NumActiveSlices, SectionTextureFormat))
 				{
-					SectionRenderTexture = AllocatedTexture;
+					SectionRenderTexture = InReuseCandidate;
+				}
+				else
+				{
+					UObject* Outer = InOwner ? InOwner : GetTransientPackage();
+					if (UTexture* AllocatedTexture = AllocateSectionTextureResource(
+							SizeX,
+							SizeY,
+							NumActiveSlices,
+							SectionTextureFormat,
+							Outer,
+							MakeUniqueObjectName(Outer, UTexture::StaticClass(), TEXT("MeshPartitionChannelTexture"))))
+					{
+						SectionRenderTexture = AllocatedTexture;
+					}
 				}
 			}
 
@@ -249,10 +289,11 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::LaunchRen
 	Tasks::TTask<FSection> InBuildSectionTask,
 	Tasks::TTask<TOptional<UTexture*>> InAllocateTextureTask,
 	bool bInDownloadToAsset,
-	bool bInExtractSectionMeshData
+	bool bInExtractSectionMeshData,
+	const UTexture* InReuseCandidate
 ) {
 	return Tasks::Launch(TEXT("RenderSectionChannels"),
-		[InBuildSectionTask, InAllocateTextureTask, bInDownloadToAsset, bInExtractSectionMeshData]() mutable
+		[InBuildSectionTask, InAllocateTextureTask, bInDownloadToAsset, bInExtractSectionMeshData, InReuseCandidate]() mutable
 		{
 			FSection Section = MoveTemp(InBuildSectionTask.GetResult());
 			TArray<uint8> ChannelOffsetTable = Section.ChannelOffsetTable;
@@ -297,19 +338,26 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::LaunchRen
 			}
 			else
 			{
-				SectionRenderTexture.GetValue()->UpdateResource();
+				UTexture* SectionTexture = SectionRenderTexture.GetValue();
+
+				// A reused texture already has an RHI resource of the right shape. Re-initializing it would recreate that resource
+				const bool bReused = (InReuseCandidate != nullptr) && (SectionTexture == InReuseCandidate);
+				if (!bReused)
+				{
+					SectionTexture->UpdateResource();
+				}
 
 				// Render section channels
-				RenderSectionChannels(SectionRenderTexture.GetValue(), MoveTemp(Section));
+				RenderSectionChannels(SectionTexture, MoveTemp(Section));
 
 				// and eventually download the texels to the asset in the case of the compiled section
 				if (bInDownloadToAsset)
 				{
-					DownloadSectionTextureToAsset(SectionRenderTexture.GetValue());
+					DownloadSectionTextureToAsset(SectionTexture);
 				}
 
 				// Finally, we update the section with the render target results.
-				ChannelTexture = TStrongObjectPtr<UTexture>(SectionRenderTexture.GetValue());
+				ChannelTexture = TStrongObjectPtr<UTexture>(SectionTexture);
 			}
 
 			if (ChannelTexture)
@@ -361,10 +409,22 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildText
 	const FChannelRenderUVMeshTopology& InCachedTopology,
 	UObject* InOwner,
 	bool bDownloadToAsset,
-	const MeshPartition::FChannelMap& InChannels
+	const MeshPartition::FChannelMap& InChannels,
+	UTexture* InReuseTexture
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::BuildTextureForSectionWithCachedTopology);
+
+	// Only textures this function previously built for the same owner are rendered into in place
+	UTexture2DArray* ReuseCandidate = nullptr;
+	if (!bDownloadToAsset && InOwner)
+	{
+		UTexture2DArray* ReuseTexture2DArray = Cast<UTexture2DArray>(InReuseTexture);
+		if (IsValid(ReuseTexture2DArray) && (ReuseTexture2DArray->GetOuter() == InOwner) && ReuseTexture2DArray->GetResource())
+		{
+			ReuseCandidate = ReuseTexture2DArray;
+		}
+	}
 
 	Tasks::TTask<FSection> BuildSection = Tasks::Launch(TEXT("BuildSectionFromCache"),
 		[&SectionMesh = InSectionMesh, &CachedTopology = InCachedTopology, ChannelMap = InChannels]() mutable
@@ -379,8 +439,10 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildText
 		}
 	);
 
-	Tasks::TTask<TOptional<UTexture*>> AllocateTexture = LaunchAllocateTextureTask(BuildSection, InOwner);
-	return LaunchRenderTextureTask(BuildSection, AllocateTexture, bDownloadToAsset);
+	Tasks::TTask<TOptional<UTexture*>> AllocateTexture = LaunchAllocateTextureTask(BuildSection, InOwner, ReuseCandidate);
+
+	constexpr bool bExtractSectionMeshData = false;
+	return LaunchRenderTextureTask(BuildSection, AllocateTexture, bDownloadToAsset, bExtractSectionMeshData, ReuseCandidate);
 }
 
 void FChannelTextureRenderer::GenerateSectionMeshChannels(const FMeshData& InSectionMesh, FChannelTextureRenderer::FSection& InSection, const MeshPartition::FChannelMap& InChannels)

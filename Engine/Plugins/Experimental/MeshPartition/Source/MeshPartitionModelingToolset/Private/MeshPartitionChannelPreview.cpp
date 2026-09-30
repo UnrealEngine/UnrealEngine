@@ -77,12 +77,15 @@ void FMeshPartitionChannelPreview::UpdateRenderTexture(const FDynamicMesh3& 			I
 		return;
 	}
 
+	UTexture* PreviousChannelTexture = ChannelTexture;
+
 	Tasks::TTask<MeshPartition::FSectionChannels> RenderSectionChannels = FChannelTextureRenderer::BuildTextureForSectionWithCachedTopology(
 		InPreviewMesh,
 		CachedUVTopology.GetValue(),
 		InOuter,
 		bDownloadToAsset,
-		ChannelMap);
+		ChannelMap,
+		PreviousChannelTexture);
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshPartitionChannelPreview::WaitForChannelTexture);
@@ -96,6 +99,13 @@ void FMeshPartitionChannelPreview::UpdateRenderTexture(const FDynamicMesh3& 			I
 
 	MID = MeshPartition::EditorUtils::GetOrCreateMaterialInstance(MID, InEditorComponent->GetEditorOverrideMaterial(), InOuter, TEXT("ModifierToolTargetMID"), RF_Transient);
 	MID->SetTextureParameterValue(UE::MeshPartition::ChannelTextureParameterName, ChannelTexture);
+
+	// The previous texture was replaced (its shape changed, or no channel is active anymore). Free its GPU memory now rather than
+	//  at the next GC. Only textures we own are released; this excludes the shared default texture.
+	if (PreviousChannelTexture && (PreviousChannelTexture != ChannelTexture) && (PreviousChannelTexture->GetOuter() == InOuter))
+	{
+		PreviousChannelTexture->ReleaseResource();
+	}
 }
 
 void FMeshPartitionChannelPreview::ConfigurePreviewForRendering(UPrimitiveComponent* InPrimitiveComponent) const
