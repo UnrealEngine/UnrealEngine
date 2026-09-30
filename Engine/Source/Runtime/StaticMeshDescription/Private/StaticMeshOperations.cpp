@@ -1378,8 +1378,17 @@ void FStaticMeshOperations::ComputeTangentsAndNormals(FMeshDescription& MeshDesc
 
 	const bool bForceComputeNormals = EnumHasAllFlags(ComputeNTBsOptions, EComputeNTBsFlags::Normals);
 	const bool bForceComputeTangent = EnumHasAnyFlags(ComputeNTBsOptions, EComputeNTBsFlags::Normals | EComputeNTBsFlags::Tangents);
-	const bool bComputeTangentWithMikkTSpace = bForceComputeTangent && EnumHasAllFlags(ComputeNTBsOptions, EComputeNTBsFlags::UseMikkTSpace);
+	bool bComputeTangentWithMikkTSpace = bForceComputeTangent && EnumHasAllFlags(ComputeNTBsOptions, EComputeNTBsFlags::UseMikkTSpace);
 	const bool bComputeWeightedNormals = EnumHasAllFlags(ComputeNTBsOptions, EComputeNTBsFlags::WeightedNTBs);
+
+	// MikkTSpace derives tangents from UV0. A mesh description with no UV channels takes the UV-less averaging path below.
+	const bool bHasUVChannels = MeshDescription.VertexInstanceAttributes().GetAttributeChannelCount(MeshAttribute::VertexInstance::TextureCoordinate) > 0;
+	if (bComputeTangentWithMikkTSpace && !bHasUVChannels)
+	{
+		UE_LOGF(LogStaticMeshOperations, Display,
+		        "ComputeTangentsAndNormals: mesh description has no UV channels; MikkTSpace was requested, averaging tangents per vertex instead.");
+		bComputeTangentWithMikkTSpace = false;
+	}
 
 	//Clear any data we want to force-recompute since the following code actually look for any invalid data and recompute it.
 	ClearNormalsAndTangentsData(MeshDescription, bForceComputeNormals, bForceComputeTangent);
@@ -1768,6 +1777,13 @@ void FStaticMeshOperations::ComputeMikktTangents(FMeshDescription& MeshDescripti
 	if (NumTriangles == 0)
 	{
 		return; // nothing to compute
+	}
+
+	// MikkTSpace reads UV0 through MeshDescriptionMikktSpaceInterface::MikkGetTexCoord; without a UV channel there is nothing to derive tangents from.
+	if (MeshDescription.VertexInstanceAttributes().GetAttributeChannelCount(MeshAttribute::VertexInstance::TextureCoordinate) == 0)
+	{
+		UE_LOGF(LogStaticMeshOperations, Warning, "ComputeMikktTangents: mesh description has no UV channels; MikkTSpace needs UV0, tangents left unchanged.");
+		return;
 	}
 
 	// we can use mikktspace to calculate the tangents
