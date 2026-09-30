@@ -2706,26 +2706,13 @@ void SCompositePanelLayerTree::PasteSelectedItems()
 
 		LayersToSelect.Add(CompositeActor, TArray<int32>());
 		
-		CompositeActor->Modify();
 		for (UCompositeLayerBase* LayerToPaste : Factory.CompositeLayers)
 		{
-			UCompositeLayerBase* NewLayer = DuplicateObject(LayerToPaste, CompositeActor);
-			
-			FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
-			CompositeActor->PreEditChange(CompositeLayersProperty);
-			
-			CompositeActor->CompositeLayers.Insert(NewLayer, IndexToPasteAt);
-
-			FEditPropertyChain EditChain;
-			EditChain.AddTail(CompositeLayersProperty);
-			EditChain.SetActivePropertyNode(CompositeLayersProperty);
-
-			FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
-			FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
-			CompositeActor->PostEditChangeChainProperty(ChainEvent);
-			
-			LayersToSelect[CompositeActor].Add(IndexToPasteAt);
-			++IndexToPasteAt;
+			if (UCompositeEditorLibrary::CopyLayer(*CompositeActor, *LayerToPaste, IndexToPasteAt))
+			{
+				LayersToSelect[CompositeActor].Add(IndexToPasteAt);
+				++IndexToPasteAt;
+			}
 		}
 
 		constexpr bool bRefreshTree = false;

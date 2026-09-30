@@ -6,17 +6,27 @@
 #include "Camera/CameraComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "CompositeActor.h"
+#include "CompositeCleanPlateCaptureSession.h"
+#include "CompositeEditorUtils.h"
 #include "CompositeAnalytics.h"
 #include "CompositeDepthMeshActor.h"
+#include "Components/CompositeDepthMeshComponent.h"
 #include "CompositeMaterialOverrideAssetUserData.h"
 #include "CompositeMeshActor.h"
 #include "CompositeSkySphereActor.h"
 #include "Editor.h"
+#include "EngineUtils.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "ISequencer.h"
+#include "LevelEditorSequencerIntegration.h"
+#include "LevelEditorSubsystem.h"
+#include "LevelSequence.h"
 #include "Layers/CompositeLayerBase.h"
 #include "Layers/CompositeLayerMainRender.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Passes/CompositePassBase.h"
 #include "ScopedTransaction.h"
 #include "UI/CompositeEditorPanelWorld.h"
@@ -33,18 +43,6 @@
 
 namespace UE::CompositeEditor::Private
 {
-	static void NotifyCompositeLayersChanged(
-		ACompositeActor& CompositeActor, FProperty* CompositeLayersProperty, EPropertyChangeType::Type ChangeType)
-	{
-		FEditPropertyChain EditChain;
-		EditChain.AddTail(CompositeLayersProperty);
-		EditChain.SetActivePropertyNode(CompositeLayersProperty);
-
-		FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, ChangeType);
-		FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
-		CompositeActor.PostEditChangeChainProperty(ChainEvent);
-	}
-
 	static TSharedPtr<ICompositePassListOwner> MakePassListOwner(UCompositeLayerBase* Layer)
 	{
 		if (UCompositeLayerPlate* Plate = Cast<UCompositeLayerPlate>(Layer))
@@ -188,6 +186,119 @@ bool UCompositeEditorLibrary::ApplyCompositeMeshMaterialWithEditorDefaults(UComp
 	return true;
 }
 
+bool UCompositeEditorLibrary::GetAutoApplyCompositeMeshMaterial()
+{
+	return GetDefault<UCompositeEditorPanelSettings>()->bAutoApplyCompositeMeshMaterial;
+}
+
+void UCompositeEditorLibrary::SetAutoApplyCompositeMeshMaterial(bool bAutoApply)
+{
+	UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
+	Settings->bAutoApplyCompositeMeshMaterial = bAutoApply;
+	Settings->SaveConfig();
+}
+
+ECompositeMeshAppliedMaterialType UCompositeEditorLibrary::GetCompositeMeshMaterialType()
+{
+	return GetDefault<UCompositeEditorPanelSettings>()->CompositeMeshMaterialType;
+}
+
+void UCompositeEditorLibrary::SetCompositeMeshMaterialType(ECompositeMeshAppliedMaterialType MaterialType)
+{
+	UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
+	Settings->CompositeMeshMaterialType = MaterialType;
+	Settings->SaveConfig();
+}
+
+UMaterialInterface* UCompositeEditorLibrary::GetCustomCompositeMeshMaterial()
+{
+	return GetDefault<UCompositeEditorPanelSettings>()->CustomCompositeMeshMaterial.LoadSynchronous();
+}
+
+void UCompositeEditorLibrary::SetCustomCompositeMeshMaterial(UMaterialInterface* Material)
+{
+	if (Material && (!IsValid(Material) || !Material->IsAsset()))
+	{
+		return;
+	}
+	UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
+	Settings->CustomCompositeMeshMaterial = Material;
+	Settings->SaveConfig();
+}
+
+TArray<FName> UCompositeEditorLibrary::GetCompositeMeshHiddenColumns()
+{
+	return GetDefault<UCompositeEditorPanelSettings>()->CompositeMeshTableHiddenColumns;
+}
+
+void UCompositeEditorLibrary::SetCompositeMeshHiddenColumns(const TArray<FName>& HiddenColumns)
+{
+	UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
+	Settings->CompositeMeshTableHiddenColumns = HiddenColumns;
+	Settings->SaveConfig();
+}
+
+bool UCompositeEditorLibrary::GetSyncActorSelection()
+{
+	return GetDefault<UCompositeEditorPanelSettings>()->bSyncActorSelection;
+}
+
+void UCompositeEditorLibrary::SetSyncActorSelection(bool bSyncSelection)
+{
+	UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
+	Settings->bSyncActorSelection = bSyncSelection;
+	Settings->SaveConfig();
+}
+
+ECompositeMeshVisualizationMode UCompositeEditorLibrary::GetMeshVisualizationMode()
+{
+	return GetDefault<UCompositeEditorPanelSettings>()->MeshVisualizationMode;
+}
+
+bool UCompositeEditorLibrary::SetMeshVisualizationMode(ECompositeMeshVisualizationMode Mode)
+{
+	if (Mode != ECompositeMeshVisualizationMode::Disabled
+		&& Mode != ECompositeMeshVisualizationMode::EnabledWhenNotPiloting
+		&& Mode != ECompositeMeshVisualizationMode::Enabled)
+	{
+		return false;
+	}
+
+	UWorld* World = CompositeEditorPanelWorld::ResolvePanelWorld();
+	UMaterialParameterCollection* MPC = LoadObject<UMaterialParameterCollection>(
+		nullptr, TEXT("/Composite/Materials/MPC_Composite.MPC_Composite"));
+	if (!World || !MPC)
+	{
+		return false;
+	}
+
+	bool bIsPilotingCompositeCamera = false;
+	if (GEditor)
+	{
+		if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+		{
+			AActor* PilotedActor = LevelEditorSubsystem->GetPilotLevelActor();
+			for (TActorIterator<ACompositeActor> It(World); It; ++It)
+			{
+				if (PilotedActor && It->GetIsActive() && It->GetCameraActor().Get() == PilotedActor)
+				{
+					bIsPilotingCompositeCamera = true;
+					break;
+				}
+			}
+		}
+	}
+
+	const bool bShowGrid = Mode == ECompositeMeshVisualizationMode::Enabled
+		|| (Mode == ECompositeMeshVisualizationMode::EnabledWhenNotPiloting && !bIsPilotingCompositeCamera);
+	const float Value = bShowGrid ? 1.0f : 0.0f;
+	UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>();
+	Settings->MeshVisualizationMode = Mode;
+	Settings->SaveConfig();
+	UKismetMaterialLibrary::SetScalarParameterValue(World, MPC, FName(TEXT("MeshVisualization")), Value);
+	return true;
+}
+
 bool UCompositeEditorLibrary::AddCompositeMeshWithEditorDefaults(UCompositeLayerPlate* Plate, AActor* Actor)
 {
 	if (!IsValid(Plate) || !IsValid(Actor))
@@ -210,12 +321,16 @@ bool UCompositeEditorLibrary::AddCompositeMeshWithEditorDefaults(UCompositeLayer
 	}
 
 	// Apply after insertion so GetPrimitivesForActor can resolve the actor through plate membership.
-	ApplyCompositeMeshMaterialWithEditorDefaults(Plate, Actor);
+	const bool bMaterialApplied = ApplyCompositeMeshMaterialWithEditorDefaults(Plate, Actor);
+	if (!bMaterialApplied && !bAlreadyRegistered)
+	{
+		Plate->CompositeMeshes.Remove(Actor);
+	}
 
 	FPropertyChangedEvent ChangedEvent(
-		CompositeMeshesProperty, bAlreadyRegistered ? EPropertyChangeType::ValueSet : EPropertyChangeType::ArrayAdd);
+		CompositeMeshesProperty, bAlreadyRegistered || !bMaterialApplied ? EPropertyChangeType::ValueSet : EPropertyChangeType::ArrayAdd);
 	Plate->PostEditChangeProperty(ChangedEvent);
-	return Plate->CompositeMeshes.Contains(Actor);
+	return bMaterialApplied && Plate->CompositeMeshes.Contains(Actor);
 }
 
 ACompositeMeshActor* UCompositeEditorLibrary::CreateAndAddCompositeMeshActor(UCompositeLayerPlate* Plate)
@@ -290,6 +405,28 @@ ACompositeDepthMeshActor* UCompositeEditorLibrary::CreateAndAddCompositeDepthMes
 	return DepthMeshActor;
 }
 
+UCompositeCleanPlateCaptureSession* UCompositeEditorLibrary::CaptureCleanPlate(UCompositePassColorKeyer* Keyer)
+{
+	UCompositeCleanPlateCaptureSession* Session = NewObject<UCompositeCleanPlateCaptureSession>(GetTransientPackage());
+	return Session->Capture(Keyer) ? Session : nullptr;
+}
+
+bool UCompositeEditorLibrary::IsDepthGridMeshUpToDate(const UCompositeDepthMeshComponent* Component)
+{
+	return IsValid(Component) && Component->IsGridMeshUpToDate();
+}
+
+bool UCompositeEditorLibrary::GenerateDepthGridMesh(UCompositeDepthMeshComponent* Component)
+{
+	if (!IsValid(Component))
+	{
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("GenerateDepthGridMesh", "Generate Depth Grid Mesh"));
+	return Component->GenerateGridMesh();
+}
+
 ACompositeSkySphereActor* UCompositeEditorLibrary::CreateSkySphereForPlate(UCompositeLayerPlate* Plate)
 {
 	if (!IsValid(Plate))
@@ -349,6 +486,63 @@ UCompositeLayerBase* UCompositeEditorLibrary::AddLayer(
 
 	CompositeActor->SetCompositeLayers(MoveTemp(Layers));
 	UE::CompositeEditor::Private::NotifyCompositeLayersChanged(*CompositeActor, CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
+	Composite::Analytics::RecordLayerAdded(*NewLayer);
+	return NewLayer;
+}
+
+UCompositeLayerBase* UCompositeEditorLibrary::DuplicateLayer(
+	ACompositeActor* DestinationActor, UCompositeLayerBase* SourceLayer, int32 Index)
+{
+	if (!IsValid(DestinationActor) || !IsValid(SourceLayer))
+	{
+		return nullptr;
+	}
+
+	ACompositeActor* SourceActor = SourceLayer->GetTypedOuter<ACompositeActor>();
+	if (!IsValid(SourceActor) || !SourceActor->CompositeLayers.Contains(SourceLayer))
+	{
+		return nullptr;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("DuplicateLayer", "Duplicate Layer"));
+	return CopyLayer(*DestinationActor, *SourceLayer, Index);
+}
+
+UCompositeLayerBase* UCompositeEditorLibrary::CopyLayer(ACompositeActor& DestinationActor, UCompositeLayerBase& SourceLayer, int32 Index)
+{
+	DestinationActor.Modify();
+	UCompositeLayerBase* NewLayer = DuplicateObject<UCompositeLayerBase>(&SourceLayer, &DestinationActor);
+	if (!IsValid(NewLayer))
+	{
+		return nullptr;
+	}
+	NewLayer->SetFlags(RF_Transactional);
+	if (UCompositeLayerPlate* NewPlate = Cast<UCompositeLayerPlate>(NewLayer))
+	{
+		// Clear copied ownership before registration. The setter would unregister the source plate's primitives.
+		NewPlate->CompositeMeshes.Reset();
+		NewPlate->CompositeMeshPrimitives.Reset();
+		NewPlate->SpawnableBindings = FCompositeSpawnableBindings();
+	}
+
+	FProperty* CompositeLayersProperty = FindFProperty<FProperty>(
+		ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+	check(CompositeLayersProperty);
+	DestinationActor.PreEditChange(CompositeLayersProperty);
+
+	TArray<UCompositeLayerBase*> Layers = DestinationActor.GetCompositeLayers();
+	const int32 NewIndex = Index == INDEX_NONE ? Layers.Num() : FMath::Clamp(Index, 0, Layers.Num());
+	Layers.Insert(NewLayer, NewIndex);
+	TArray<TObjectPtr<UCompositeLayerBase>> NameSiblings;
+	NameSiblings.Reserve(Layers.Num());
+	for (UCompositeLayerBase* Layer : Layers)
+	{
+		NameSiblings.Add(Layer);
+	}
+	NewLayer->SetDisplayName(UE::CompositeEditor::Private::MakeUniqueCopiedDisplayName(
+		NewLayer->GetDisplayName(), MakeArrayView(NameSiblings), NewLayer));
+	DestinationActor.SetCompositeLayers(MoveTemp(Layers));
+	UE::CompositeEditor::Private::NotifyCompositeLayersChanged(DestinationActor, CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
 	Composite::Analytics::RecordLayerAdded(*NewLayer);
 	return NewLayer;
 }
@@ -444,6 +638,45 @@ UCompositePassBase* UCompositeEditorLibrary::AddPass(
 	return NewPass;
 }
 
+UCompositePassBase* UCompositeEditorLibrary::DuplicatePass(
+	UCompositeLayerBase* DestinationLayer, UCompositePassBase* SourcePass,
+	ECompositeEditorPassGroup Group, int32 Index)
+{
+	if (!IsValid(DestinationLayer) || !IsValid(SourcePass) || SourcePass->IsA<UCompositeLayerBase>())
+	{
+		return nullptr;
+	}
+
+	UCompositeLayerBase* SourceLayer = SourcePass->GetTypedOuter<UCompositeLayerBase>();
+	TSharedPtr<ICompositePassListOwner> SourceOwner = IsValid(SourceLayer)
+		? UE::CompositeEditor::Private::MakePassListOwner(SourceLayer) : nullptr;
+	int32 SourceGroup = INDEX_NONE;
+	int32 SourceIndex = INDEX_NONE;
+	if (!SourceOwner.IsValid() || !UE::CompositeEditor::Private::FindPass(
+		*SourceOwner, SourceLayer, SourcePass, SourceGroup, SourceIndex))
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<ICompositePassListOwner> DestinationOwner = UE::CompositeEditor::Private::MakePassListOwner(DestinationLayer);
+	const int32 GroupIndex = UE::CompositeEditor::Private::GetPassGroupIndex(DestinationLayer, Group);
+	if (!DestinationOwner.IsValid() || GroupIndex == MAX_int32)
+	{
+		return nullptr;
+	}
+
+	TArray<TObjectPtr<UCompositePassBase>>& Passes = DestinationOwner->GetPassesForGroup(GroupIndex);
+	const int32 NewIndex = Index == INDEX_NONE ? Passes.Num() : FMath::Clamp(Index, 0, Passes.Num());
+	if (!DestinationOwner->CanAddPass(SourcePass->GetClass(), GroupIndex, NewIndex))
+	{
+		return nullptr;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("DuplicatePass", "Duplicate Pass"));
+	const TArray<int32> AddedIndices = DestinationOwner->CopyPasses({ SourcePass }, GroupIndex, NewIndex);
+	return AddedIndices.Num() == 1 ? DestinationOwner->GetPass(GroupIndex, AddedIndices[0]) : nullptr;
+}
+
 bool UCompositeEditorLibrary::MovePass(
 	UCompositeLayerBase* Layer,
 	UCompositePassBase* Pass,
@@ -494,6 +727,54 @@ bool UCompositeEditorLibrary::RemovePass(UCompositeLayerBase* Layer, UCompositeP
 	FScopedTransaction Transaction(LOCTEXT("RemovePass", "Remove Pass"));
 	Owner->RemovePasses(GroupIndex, { PassIndex });
 	return true;
+}
+
+FGuid UCompositeEditorLibrary::BindCompositeObjectToOpenSequencer(ULevelSequence* Sequence, UObject* Object)
+{
+	if (!IsValid(Sequence) || !IsValid(Object))
+	{
+		return FGuid();
+	}
+
+	if (UCompositeLayerBase* Layer = Cast<UCompositeLayerBase>(Object))
+	{
+		ACompositeActor* Actor = Layer->GetTypedOuter<ACompositeActor>();
+		if (!IsValid(Actor) || !Actor->CompositeLayers.Contains(Layer))
+		{
+			return FGuid();
+		}
+	}
+	else if (UCompositePassBase* Pass = Cast<UCompositePassBase>(Object))
+	{
+		UCompositeLayerBase* ParentLayer = Pass->GetTypedOuter<UCompositeLayerBase>();
+		ACompositeActor* Actor = IsValid(ParentLayer) ? ParentLayer->GetTypedOuter<ACompositeActor>() : nullptr;
+		if (!IsValid(Actor) || !Actor->CompositeLayers.Contains(ParentLayer))
+		{
+			return FGuid();
+		}
+		TSharedPtr<ICompositePassListOwner> Owner = UE::CompositeEditor::Private::MakePassListOwner(ParentLayer);
+		int32 GroupIndex = INDEX_NONE;
+		int32 PassIndex = INDEX_NONE;
+		if (!Owner.IsValid() || !UE::CompositeEditor::Private::FindPass(*Owner, ParentLayer, Pass, GroupIndex, PassIndex))
+		{
+			return FGuid();
+		}
+	}
+	else if (!Object->IsA<ACompositeActor>())
+	{
+		return FGuid();
+	}
+
+	for (const TWeakPtr<ISequencer>& WeakSequencer : FLevelEditorSequencerIntegration::Get().GetSequencers())
+	{
+		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+		if (Sequencer.IsValid() && Sequencer->GetFocusedMovieSceneSequence() == Sequence)
+		{
+			FScopedTransaction Transaction(LOCTEXT("BindCompositeObjectToSequencer", "Bind Composite Object to Sequencer"));
+			return Sequencer->GetHandleToObject(Object);
+		}
+	}
+	return FGuid();
 }
 
 #undef LOCTEXT_NAMESPACE

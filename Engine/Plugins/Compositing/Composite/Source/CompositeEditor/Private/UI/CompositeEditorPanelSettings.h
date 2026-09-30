@@ -2,33 +2,11 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CompositeEditorSettingsTypes.h"
 #include "UObject/Object.h"
 #include "CompositeEditorPanelSettings.generated.h"
 
 class UMaterialInterface;
-
-UENUM()
-enum class ECompositeMeshAppliedMaterialType : uint8
-{
-	LitMaskedMaterial,
-	UnlitAlphaMaterial,
-	CustomMaterial
-};
-
-/** Mode controlling the composite mesh visualization overlay driven by the MPC_Composite "MeshVisualization" scalar. */
-UENUM()
-enum class ECompositeMeshVisualizationMode : uint8
-{
-	/** Visualization overlay is off. */
-	Disabled,
-
-	/** Overlay is shown only while the active composite actor's camera is not being piloted. */
-	EnabledWhenNotPiloting,
-
-	/** Overlay is always shown. */
-	Enabled,
-};
 
 /** Settings for the Composure panel */
 UCLASS(MinimalAPI, Config=EditorPerProjectUserSettings)
