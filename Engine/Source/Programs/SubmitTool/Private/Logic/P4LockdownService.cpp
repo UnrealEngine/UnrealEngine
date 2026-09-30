@@ -191,7 +191,11 @@ FSubmitToolLockdownData FP4LockdownService::IsPathInLockdown(const FSCFileRef& I
 			{
 				bOverallLockdownResult.LockdownType = data.LockdownType;
 			}
-			bOverallLockdownResult.bIsAllowlisted &= bAllowlisted;
+			// Controlled groups gate via RequiredTags instead
+			if (data.LockdownType == ELockdownType::Hardcore)
+			{
+				bOverallLockdownResult.bIsAllowlisted &= bAllowlisted;
+			}
 			bOverallLockdownResult.bAllowIntegrationRequests &= data.bAllowIntegrationRequests;
 
 			if (!data.bAllowIntegrationRequests)
@@ -199,9 +203,9 @@ FSubmitToolLockdownData FP4LockdownService::IsPathInLockdown(const FSCFileRef& I
 				UE_LOGF(LogSubmitToolP4, Log, "Integration requests disabled for %ls by lockdown section %ls", *InPath->GetDepotPath(), *data.GroupName);
 			}
 
-			if (bOverallLockdownResult.LockdownType == ELockdownType::Controlled && !bAllowlisted)
+			if (data.LockdownType == ELockdownType::Controlled && !bAllowlisted)
 			{
-				bOverallLockdownResult.RequiredTags.Add(data.ValidTag, data.Members);
+				bOverallLockdownResult.RequiredTags.Add(FString::Printf(TEXT("%s/%s"), *data.FileId, *data.GroupName), FLockdownTagRequirement{ data.GroupName, data.ValidTag, data.Members });
 			}
 		}
 	}
@@ -221,11 +225,6 @@ FSubmitToolLockdownData FP4LockdownService::IsPathInLockdown(const FSCFileRef& I
 
 	if (bOverallLockdownResult.LockdownType != ELockdownType::None)
 	{
-		if (bOverallLockdownResult.LockdownType == ELockdownType::Hardcore)
-		{
-			bOverallLockdownResult.RequiredTags.Reset();
-		}
-
 		UE_LOGF(LogSubmitToolP4Debug, Warning, "File %ls is %ls locked down by %ls.\n%ls", *InPath->GetDepotPath(), *StaticEnum<ELockdownType>()->GetNameStringByValue(static_cast<int64>(bOverallLockdownResult.LockdownType)), *FSubmitToolCoreUtils::StringBuilderJoin<64>(bOverallLockdownResult.GroupNames, TEXT(", ")), *FSubmitToolCoreUtils::StringBuilderJoin(bOverallLockdownResult.GroupMessages, TEXT("\n")));
 	}
 

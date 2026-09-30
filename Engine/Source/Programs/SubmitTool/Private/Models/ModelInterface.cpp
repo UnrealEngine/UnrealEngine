@@ -917,7 +917,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				}
 			}
 
-			ChangeState(ESubmitToolAppState::Submitting, LockdownStatus.LockdownType != ELockdownType::None && LockdownStatus.bIsAllowlisted);
+			ChangeState(ESubmitToolAppState::Submitting, IsIntegrationRequired() && LockdownStatus.bIsAllowlisted);
 			ChangelistService->DeleteShelvedFiles(
 				[this](const FSCCommand& InCmd) {
 					check(SubmitToolState == ESubmitToolAppState::Submitting);
@@ -934,7 +934,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 		}
 		else
 		{
-			ChangeState(ESubmitToolAppState::Submitting, LockdownStatus.LockdownType != ELockdownType::None && LockdownStatus.bIsAllowlisted);
+			ChangeState(ESubmitToolAppState::Submitting, IsIntegrationRequired() && LockdownStatus.bIsAllowlisted);
 			Submit();
 		}
 	}
@@ -946,7 +946,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 void FModelInterface::RequestIntegration()
 {
-	if (IsCLValid())
+	if (IsCLValid() && EvaluateControlledLockdownAllowed())
 	{
 		EvaluateFailedValidatorsTag();
 		EvaluateDisabledValidatorsTag();
@@ -1597,21 +1597,22 @@ void FModelInterface::ReevaluateControlledLockdown()
 bool FModelInterface::EvaluateControlledLockdownAllowed()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::EvaluateControlledLockdownAllowed);
-	if (LockdownStatus.LockdownType == ELockdownType::Controlled && !LockdownStatus.bIsAllowlisted)
+	if (!LockdownStatus.RequiredTags.IsEmpty())
 	{
 		bool bFillsRequirements = true;
-		for (const TPair<FString, TSet<FString, FCaseInsensitiveStringKeyFuncs>>& RequiredTag : LockdownStatus.RequiredTags)
+		for (const TPair<FString, FLockdownTagRequirement>& RequiredTag : LockdownStatus.RequiredTags)
 		{
+			const FLockdownTagRequirement& Requirement = RequiredTag.Value;
 
 			FTagDefinition Definition;
-			Definition.TagId = RequiredTag.Key;
+			Definition.TagId = Requirement.Tag;
 			FTag TransientTag(Definition);
 			TransientTag.ParseTag(ChangelistService->GetCLDescription());
 
-			bool bFillsTagRequirements = TransientTag.IsEnabled() && RequiredTag.Value.Num() == 0;
+			bool bFillsTagRequirements = TransientTag.IsEnabled() && Requirement.Approvers.Num() == 0;
 			for (const FString& Value : TransientTag.GetValues())
 			{
-				if (RequiredTag.Value.Contains(Value))
+				if (Requirement.Approvers.Contains(Value))
 				{
 					bFillsTagRequirements = true;
 					break;
@@ -1620,20 +1621,20 @@ bool FModelInterface::EvaluateControlledLockdownAllowed()
 
 			if (!bFillsTagRequirements)
 			{
-				if (RequiredTag.Value.Num() == 0)
+				if (Requirement.Approvers.Num() == 0)
 				{
-					UE_LOGF(LogSubmitTool, Error, "Your CL contains changes under controlled lockdown %ls requiring the tag %ls", *FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupNames, TEXT(", ")), *RequiredTag.Key);
+					UE_LOGF(LogSubmitTool, Error, "Your CL contains changes under controlled lockdown %ls requiring the tag %ls", *Requirement.GroupName, *Requirement.Tag);
 				}
 				else
 				{
-					UE_LOGF(LogSubmitTool, Error, "Your CL contains changes under controlled lockdown %ls requiring the tag %ls followed by one of approved allowlisters:\n%ls", *FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupNames, TEXT(", ")), *RequiredTag.Key, *FSubmitToolCoreUtils::StringBuilderJoin(RequiredTag.Value, TEXT(", ")));
+					UE_LOGF(LogSubmitTool, Error, "Your CL contains changes under controlled lockdown %ls requiring the tag %ls followed by one of approved allowlisters:\n%ls", *Requirement.GroupName, *Requirement.Tag, *FSubmitToolCoreUtils::StringBuilderJoin(Requirement.Approvers, TEXT(", ")));
 				}
 			}
 
 			bFillsRequirements &= bFillsTagRequirements;
 		}
 
-		if (bFillsRequirements || LockdownStatus.RequiredTags.Num() == 0)
+		if (bFillsRequirements)
 		{
 			bIsControlledLock = false;
 			return !bIsControlledLock;

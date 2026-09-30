@@ -27,12 +27,21 @@ struct FCaseInsensitiveStringKeyFuncs : DefaultKeyFuncs<FString, false>
 	}
 };
 
+struct FLockdownTagRequirement
+{
+	FString GroupName;
+	FString Tag;
+	// Empty means the tag alone is enough
+	TSet<FString, FCaseInsensitiveStringKeyFuncs> Approvers;
+};
+
 struct FSubmitToolLockdownData
 {
 	TSet<FString, FCaseInsensitiveStringKeyFuncs> GroupNames;
 	TSet<FString, FCaseInsensitiveStringKeyFuncs> GroupMessages;
 	ELockdownType LockdownType = ELockdownType::None;
-	TMap<FString, TSet<FString, FCaseInsensitiveStringKeyFuncs>> RequiredTags;
+	// Keyed by lockdown file id and group name, each group is satisfied independently even when groups share a tag or name
+	TMap<FString, FLockdownTagRequirement> RequiredTags;
 	bool bIsAllowlisted = true;
 	bool bAllowIntegrationRequests = true;
 
@@ -45,14 +54,6 @@ struct FSubmitToolLockdownData
 
 		GroupNames.Append(MoveTemp(OtherLockdown.GroupNames));
 		GroupMessages.Append(MoveTemp(OtherLockdown.GroupMessages));
-		for (auto It = OtherLockdown.RequiredTags.CreateIterator(); It; ++It)
-		{
-			if (RequiredTags.Contains(It->Key))
-			{
-				RequiredTags[It->Key].Append(MoveTemp(It->Value));
-				It.RemoveCurrent();
-			}
-		}
 		RequiredTags.Append(MoveTemp(OtherLockdown.RequiredTags));
 		bIsAllowlisted &= OtherLockdown.bIsAllowlisted;
 		bAllowIntegrationRequests &= OtherLockdown.bAllowIntegrationRequests;

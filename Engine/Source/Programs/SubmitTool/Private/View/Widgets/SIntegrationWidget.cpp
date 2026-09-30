@@ -143,7 +143,7 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 					})
 				.IsEnabled_Lambda([this]
 					{
-						return ModelInterface->GetState() != ESubmitToolAppState::Finished && bAreFieldsValid && !ModelInterface->IsBlockingOperationRunning() && ModelInterface->HasSubmitToolTag() && ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bAllowIntegrationRequests;
+						return ModelInterface->GetState() != ESubmitToolAppState::Finished && bAreFieldsValid && !ModelInterface->IsBlockingOperationRunning() && ModelInterface->HasSubmitToolTag() && ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bAllowIntegrationRequests && !ModelInterface->IsSubmissionBlocked();
 					})
 				.OnClicked(this, &SIntegrationWidget::OnRequestIntegrationClicked)
 			]
@@ -549,7 +549,23 @@ void SIntegrationWidget::IntegrationValueChanged(const TSharedPtr<FIntegrationOp
 {
 	UpdateUIOptions();
 
-	if(!InOption->FieldDefinition.ValidationGroups.IsEmpty() || InOption->FieldDefinition.bRequiredValue)
+	bool bAffectsValidation = !InOption->FieldDefinition.ValidationGroups.IsEmpty() || InOption->FieldDefinition.bRequiredValue;
+
+	if(!bAffectsValidation)
+	{
+		// A required field gated on DependsOn is only validated once its dependency has a value, so
+		// editing that dependency changes whether the required field applies. DependsOn holds Names.
+		for(const TPair<FString, TSharedPtr<FIntegrationOptionBase>>& Option : ModelInterface->GetIntegrationOptions())
+		{
+			if(Option.Value->FieldDefinition.DependsOn.Contains(InOption->FieldDefinition.Name))
+			{
+				bAffectsValidation = true;
+				break;
+			}
+		}
+	}
+
+	if(bAffectsValidation)
 	{
 		bAreFieldsValid = ModelInterface->ValidateIntegrationOptions(false);
 	}
