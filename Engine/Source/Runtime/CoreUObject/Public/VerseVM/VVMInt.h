@@ -91,6 +91,8 @@ struct AUTORTFM_DISABLE VInt : VValue
 	static VInt BitOr(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static VInt BitXor(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static VInt BitNot(FAllocationContext Context, VInt N);
+	static bool BitShiftLeft(FAllocationContext Context, VInt Lhs, VInt Count, VInt& OutResult); // Count must be non-negative; false if the result exceeds VHeapInt::MaxLengthBits
+	static VInt BitShiftRight(FAllocationContext Context, VInt Lhs, VInt Count);                 // Count must be non-negative
 	static bool Eq(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static bool Eq(FAllocationContext Context, VInt Lhs, VValue Rhs);
 	static bool Gt(FAllocationContext Context, VInt Lhs, VInt Rhs);
@@ -117,6 +119,8 @@ private:
 	static VInt BitAndSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static VInt BitOrSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static VInt BitXorSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	static bool BitShiftLeftSlowPath(FAllocationContext Context, VInt Lhs, VInt Count, VInt& OutResult);
+	static VInt BitShiftRightSlowPath(FAllocationContext Context, VInt Lhs, VInt Count);
 	static bool EqSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static bool LtSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);
 	static bool GtSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);

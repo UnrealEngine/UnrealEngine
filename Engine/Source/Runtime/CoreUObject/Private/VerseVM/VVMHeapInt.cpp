@@ -1421,6 +1421,94 @@ VHeapInt* VHeapInt::BitNot(FAllocationContext Context, VHeapInt& X)
 	return Result->RightTrim(Context);
 }
 
+VHeapInt* VHeapInt::BitShiftLeft(FAllocationContext Context, VHeapInt& X, uint32 Shift)
+{
+	if (X.IsZero() || Shift == 0)
+	{
+		return &X;
+	}
+
+	const uint64 ResultBits = X.GetMagnitudeBits() + Shift;
+	checkSlow(ResultBits <= MaxLengthBits);
+	const uint32 NumDigits = static_cast<uint32>((ResultBits + DigitBits - 1) / DigitBits);
+	const uint32 DigitShift = Shift / DigitBits;
+	const uint32 BitShift = Shift % DigitBits;
+	VHeapInt* Result = CreateWithLength(Context, NumDigits);
+
+	for (uint32 Index = 0; Index < DigitShift; ++Index)
+	{
+		Result->SetDigit(Index, Digit(0));
+	}
+	Digit Carry = 0;
+	for (uint32 Index = 0; Index < X.GetLength(); ++Index)
+	{
+		const Digit XDigit = X.GetDigit(Index);
+		Result->SetDigit(Index + DigitShift, (XDigit << BitShift) | Carry);
+		Carry = BitShift != 0 ? XDigit >> (DigitBits - BitShift) : Digit(0);
+	}
+	if (X.GetLength() + DigitShift < NumDigits)
+	{
+		Result->SetDigit(NumDigits - 1, Carry);
+	}
+	Result->SetSign(X.GetSign());
+	return Result;
+}
+
+VHeapInt* VHeapInt::BitShiftRight(FAllocationContext Context, VHeapInt& X, uint32 Shift)
+{
+	if (X.IsZero() || Shift == 0)
+	{
+		return &X;
+	}
+
+	const uint64 XBits = X.GetMagnitudeBits();
+	if (Shift >= XBits)
+	{
+		return X.GetSign() ? &FromInt64(Context, -1) : CreateZero(Context);
+	}
+
+	const uint32 NumDigits = static_cast<uint32>((XBits - Shift + DigitBits - 1) / DigitBits);
+	const uint32 DigitShift = Shift / DigitBits;
+	const uint32 BitShift = Shift % DigitBits;
+	VHeapInt* Result = CreateWithLength(Context, NumDigits);
+
+	// Floor division: a negative magnitude rounds up when a set bit shifts out.
+	Digit Carry = 0;
+	if (X.GetSign())
+	{
+		for (uint32 Index = 0; Index < DigitShift && !Carry; ++Index)
+		{
+			Carry = X.GetDigit(Index) != 0;
+		}
+		if (!Carry && BitShift != 0)
+		{
+			Carry = (X.GetDigit(DigitShift) << (DigitBits - BitShift)) != 0;
+		}
+	}
+	for (uint32 Index = 0; Index < NumDigits; ++Index)
+	{
+		const uint32 XIndex = Index + DigitShift;
+		Digit ResultDigit = X.GetDigit(XIndex) >> BitShift;
+		if (BitShift != 0 && XIndex + 1 < X.GetLength())
+		{
+			ResultDigit |= X.GetDigit(XIndex + 1) << (DigitBits - BitShift);
+		}
+		ResultDigit += Carry;
+		Carry = ResultDigit < Carry;
+		Result->SetDigit(Index, ResultDigit);
+	}
+	Result->SetSign(X.GetSign());
+	if (Carry)
+	{
+		VHeapInt* Widened = CreateWithLength(Context, NumDigits + 1);
+		Widened->Initialize(InitializationType::WithZero);
+		Widened->SetDigit(NumDigits, Digit(1));
+		Widened->SetSign(true);
+		return Widened;
+	}
+	return Result;
+}
+
 VHeapInt* VHeapInt::RightTrim(FAllocationContext Context)
 {
 	if (IsZero())

@@ -247,6 +247,8 @@ public:
     CSymbol _FuncNameBitOr;
     CSymbol _FuncNameBitXor;
     CSymbol _FuncNameBitNot;
+    CSymbol _FuncNameBitShiftLeft;
+    CSymbol _FuncNameBitShiftRight;
     CSymbol _FuncNameCeil;
     CSymbol _FuncNameFloor;
     CSymbol _FuncNameWeakMap;
@@ -524,6 +526,8 @@ public:
     CFunction* _IntBitOr{nullptr};
     CFunction* _IntBitXor{nullptr};
     CFunction* _IntBitNot{nullptr};
+    CFunction* _IntBitShiftLeft{nullptr};
+    CFunction* _IntBitShiftRight{nullptr};
 
     CFunction* _IntGreaterOp{nullptr};
     CFunction* _IntGreaterEqualOp{nullptr};
