@@ -43,6 +43,7 @@
 #include "Camera/CameraComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "LevelEditorViewport.h"
+#include "CameraSpaceNudge.h"
 #include "UnrealEdMisc.h"
 #include "UnrealEdGlobals.h"
 #include "Editor/EditorEngineDelegates.h"
@@ -1715,6 +1716,11 @@ void SLevelViewport::BindCommands()
 	BindPIECommands(*PIECommands);
 }
 	
+void SLevelViewport::OnNudgeCameraSpace( ECameraSpaceNudgeDirection Direction )
+{
+	GetLevelViewportClient().ApplyCameraSpaceNudge( Direction );
+}
+
 void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 {
 	const FLevelViewportCommands& ViewportActions = FLevelViewportCommands::Get();
@@ -1925,6 +1931,36 @@ void SLevelViewport::BindViewCommands( FUICommandList& OutCommandList )
 		ViewportActions.PilotSelectedActor,
 		FExecuteAction::CreateSP( this, &SLevelViewport::OnActorLockSelected ),
 		FCanExecuteAction::CreateSP( this, &SLevelViewport::CanExecuteActorLockSelected )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceUp,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Up )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceDown,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Down )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceLeft,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Left )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceRight,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Right )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceForward,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Forward )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceBackward,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Backward )
 		);
 
 	if (TSharedPtr<FLevelViewportLayout> LayoutPinned = ParentLayout.Pin())

@@ -59,6 +59,13 @@ void FLevelViewportCommands::RegisterCommands()
 	UI_COMMAND( EjectActorPilot, "Eject from Item Pilot", "Stop piloting an item with the current viewport. Unlocks the viewport's position and orientation from the item the viewport is currently piloting.", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( ToggleActorPilotCameraView, "Item Pilot Camera View", "Toggles showing the exact camera view when using the viewport to pilot a camera", EUserInterfaceActionType::ToggleButton, FInputChord( EModifierKey::Control | EModifierKey::Shift, EKeys::C ) );
 
+	UI_COMMAND( NudgeCameraSpaceUp, "Nudge Camera Space Up", "Nudges the selection up in camera space. The step scales with camera distance. Translates in translate mode.", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( NudgeCameraSpaceDown, "Nudge Camera Space Down", "Nudges the selection down in camera space. The step scales with camera distance. Translates in translate mode.", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( NudgeCameraSpaceLeft, "Nudge Camera Space Left", "Nudges the selection left in camera space. The step scales with camera distance. Translates in translate mode, rotates counter-clockwise in rotate mode.", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( NudgeCameraSpaceRight, "Nudge Camera Space Right", "Nudges the selection right in camera space. The step scales with camera distance. Translates in translate mode, rotates clockwise in rotate mode.", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( NudgeCameraSpaceForward, "Nudge Camera Space Forward", "Nudges the selection toward the camera in camera space. The step scales with camera distance. Translates in translate mode.", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( NudgeCameraSpaceBackward, "Nudge Camera Space Backward", "Nudges the selection away from the camera in camera space. The step scales with camera distance. Translates in translate mode.", EUserInterfaceActionType::Button, FInputChord() );
+
 	UI_COMMAND( ViewportConfig_OnePane, "Layout One Pane", "Changes the viewport arrangement to one pane", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( ViewportConfig_TwoPanesH, "Layout Two Panes (horizontal)", "Changes the viewport arrangement to two panes, side-by-side", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( ViewportConfig_TwoPanesV, "Layout Two Panes (vertical)", "Changes the viewport arrangement to two panes, one above the other", EUserInterfaceActionType::ToggleButton, FInputChord() );

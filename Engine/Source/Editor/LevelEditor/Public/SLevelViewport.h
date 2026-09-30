@@ -37,6 +37,7 @@ class SDebugCanvas;
 class UFoliageType;
 class UTypedElementSelectionSet;
 enum class EMapChangeType : uint8;
+enum class ECameraSpaceNudgeDirection : uint8;
 enum ELabelAnchorMode : int;
 
 // This implementation is only present so that ULevelViewportToolBarContext & UViewportToolbarContext continues to have a valid public pointer.
@@ -756,6 +757,9 @@ private:
 	 * @param CommandList	The list to bind commands to
 	 */
 	UE_API void BindOptionCommands( FUICommandList& CommandList );
+
+	/** Applies a camera-space nudge to the selection via the viewport client. Bound to the NudgeCameraSpace* commands. */
+	UE_API void OnNudgeCameraSpace( ECameraSpaceNudgeDirection Direction );
 
 	/**
 	 * Binds commands for our toolbar view menu
