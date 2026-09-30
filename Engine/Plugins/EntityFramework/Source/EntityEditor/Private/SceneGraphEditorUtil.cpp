@@ -19,6 +19,7 @@
 #include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Elements/Actor/ActorElementData.h"
+#include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementUObjectColumn
 #include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
@@ -1102,6 +1103,27 @@ bool UE::SceneGraphEditorUtil::CanConstructClassFromScope(
 	RowHandle TargetRow = InvalidRowHandle;
 	IVerseAccessSpecifierProvider* Provider = SceneGraphEditorUtilLocals::ResolveClassAccessCheck(Storage, ScopeVersePathRow, ClassToConstruct, TargetRow);
 	return Provider == nullptr || Provider->CanConstruct(Storage, ScopeVersePathRow, TargetRow).Result >= MinAccessLevel;
+}
+
+bool UE::SceneGraphEditorUtil::CanSubclassVerseClass(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	const UClass* Class)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (Class == nullptr)
+	{
+		return true;
+	}
+
+	const UE::Core::FVersePath ClassVersePath = Class->GetVersePath();
+	if (!ClassVersePath.IsValid())
+	{
+		return true;
+	}
+
+	const RowHandle ClassRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(ClassVersePath.ToString())));
+	return ClassRow == InvalidRowHandle || !Storage.HasColumns<FVersePathIsFinalTag>(ClassRow);
 }
 
 bool UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced()

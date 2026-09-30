@@ -273,6 +273,10 @@ namespace
 		{
 			Tags += TEXT(" abstract");
 		}
+		if (Storage.HasColumns<FVersePathIsFinalTag>(Row))
+		{
+			Tags += TEXT(" final");
+		}
 		if (Storage.HasColumns<FVersePathAccessAuthoredTag>(Row))
 		{
 			Tags += TEXT(" authored");

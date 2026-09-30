@@ -251,6 +251,10 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* 
 	{
 		PathDesc.Flags |= EFlags::Abstract;
 	}
+	if (!bIsInterface && Class->GetEffectAttributable().HasAttributeClass(SemanticProgram->_finalClass, *SemanticProgram))
+	{
+		PathDesc.Flags |= EFlags::Final;
+	}
 	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingDefinitionPath(ClassDefinition));
 	check(PathDesc.Parent.IsValidHandle());
 

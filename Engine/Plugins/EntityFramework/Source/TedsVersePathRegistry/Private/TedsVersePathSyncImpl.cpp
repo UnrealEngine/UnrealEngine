@@ -40,7 +40,7 @@ namespace
 		return UE::Editor::DataStorage::NormalizeVersePathForLookup(Path);
 	}
 
-	// Applies the var/abstract/EpicInternal flag tags and the kind tag identifying the row
+	// Applies the var/abstract/final/EpicInternal flag tags and the kind tag identifying the row
 	void ApplyKindAndFlagTags(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle Row,
@@ -77,6 +77,7 @@ namespace
 
 		(PathData.IsVar() ? ToAdd : ToRemove).Add(FVersePathIsVarTag::StaticStruct());
 		(PathData.IsAbstract() ? ToAdd : ToRemove).Add(FVersePathIsAbstractTag::StaticStruct());
+		(PathData.IsFinal() ? ToAdd : ToRemove).Add(FVersePathIsFinalTag::StaticStruct());
 		(PathData.IsEpicInternalScope() ? ToAdd : ToRemove).Add(FVersePathEpicInternalTag::StaticStruct());
 
 		Storage.AddRemoveColumns(Row, ToAdd, ToRemove);
@@ -392,6 +393,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 
 	TArray<RowHandle> IsVarRows;
 	TArray<RowHandle> IsAbstractRows;
+	TArray<RowHandle> IsFinalRows;
 	TArray<RowHandle> IsEpicInternalRows;
 
 	TArray<TPair<RowHandle, FPathData>> InitialRows;
@@ -444,6 +446,10 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 			{
 				IsAbstractRows.Add(Row);
 			}
+			if (PathData.IsFinal())
+			{
+				IsFinalRows.Add(Row);
+			}
 			if (PathData.IsEpicInternalScope())
 			{
 				IsEpicInternalRows.Add(Row);
@@ -462,6 +468,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 		};
 	BatchAdd(IsVarRows, FVersePathIsVarTag::StaticStruct());
 	BatchAdd(IsAbstractRows, FVersePathIsAbstractTag::StaticStruct());
+	BatchAdd(IsFinalRows, FVersePathIsFinalTag::StaticStruct());
 	BatchAdd(IsEpicInternalRows, FVersePathEpicInternalTag::StaticStruct());
 
 	for (TPair<RowHandle, FPathData>& Pair : InitialRows)

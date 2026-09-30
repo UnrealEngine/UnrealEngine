@@ -316,10 +316,16 @@ void SEntityPrefabPickerDialog::RebuildClassTree()
 				}
 			}
 
-			// Hide classes the destination can't construct per their Verse access specifiers
-			if (EntryClass && Storage != nullptr && DestinationScopeVersePathRow != UE::Editor::DataStorage::InvalidRowHandle)
+			// Hide classes the destination can't construct per their Verse access specifiers, and <final> classes since a prefab subclasses the class it is created from
+			if (EntryClass && Storage != nullptr)
 			{
-				if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, DestinationScopeVersePathRow, EntryClass, UE::Editor::DataStorage::EAccessResult::Full))
+				if (DestinationScopeVersePathRow != UE::Editor::DataStorage::InvalidRowHandle
+					&& !UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, DestinationScopeVersePathRow, EntryClass, UE::Editor::DataStorage::EAccessResult::Full))
+				{
+					continue;
+				}
+
+				if (!UE::SceneGraphEditorUtil::CanSubclassVerseClass(*Storage, EntryClass))
 				{
 					continue;
 				}

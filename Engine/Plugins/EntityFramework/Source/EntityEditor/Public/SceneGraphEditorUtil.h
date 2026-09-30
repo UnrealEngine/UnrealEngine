@@ -291,6 +291,16 @@ namespace UE::SceneGraphEditorUtil
 		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
 
 	/**
+	 * Returns false if Class is <final> in Verse, which forbids deriving a class (e.g. new prefab subtype) from it.
+	 * Combine with CanConstructClassFromScope when construct access also matters.
+	 *
+	 * Returns true when: Class is null or has no Verse path, or the class path is absent from the Verse path mapping domain.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API bool CanSubclassVerseClass(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		const UClass* Class);
+
+	/**
 	 * Returns true if the field that ValueRow is the value of can be read from the scope identified by ScopeVersePathRow
 	 * (a Verse-path mapping-domain row; obtain it via ResolveEditingScopeVerseRow). Walks VerseFieldValueOf
 	 * (Subject = ValueRow, Object = Field row) and asks IVerseAccessSpecifierProvider::CanRead with the Field row as
