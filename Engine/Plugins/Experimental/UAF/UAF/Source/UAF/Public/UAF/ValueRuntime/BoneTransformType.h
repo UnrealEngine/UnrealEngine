@@ -26,8 +26,8 @@ namespace UE::UAF
 	// How many bone transform types we support
 	inline constexpr uint32 NUM_BONE_TRANSFORM_TYPES = 4;
 
-	// Non-uniform scale support is uncommon and so we default to uniform scale with float64
-	inline constexpr EBoneTransformType DEFAULT_BONE_TRANSFORM_TYPE = EBoneTransformType::VQSd;
+	// Non-uniform scale is common (MetaHuman correctives, RigLogic joints) so we default to it
+	inline constexpr EBoneTransformType DEFAULT_BONE_TRANSFORM_TYPE = EBoneTransformType::VQVd;
 
 	// Template function that returns the bone transform type from a transform type
 	template<class TransformType>

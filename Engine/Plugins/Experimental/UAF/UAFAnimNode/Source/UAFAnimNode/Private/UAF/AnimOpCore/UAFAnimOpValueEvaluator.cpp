@@ -15,7 +15,7 @@ namespace UE::UAF
 	namespace Private
 	{
 		int32 GForceBoneTransformType = -1;
-		static FAutoConsoleVariableRef CVar_ForceBoneTransformType(TEXT("UAF.ForceBoneTransformType"), GForceBoneTransformType, TEXT("Forces the UAF bone transform type. [-1: Default (VQSd), 0: VQSf, 1: VQSd, 2: VQVf, 3: VQVd]"));
+		static FAutoConsoleVariableRef CVar_ForceBoneTransformType(TEXT("UAF.ForceBoneTransformType"), GForceBoneTransformType, TEXT("Forces the UAF bone transform type. [-1: Default (VQVd), 0: VQSf, 1: VQSd, 2: VQVf, 3: VQVd]"));
 	}
 
 	const FUAFStackName VALUE_STACK_NAME = FName("Value Stack");
