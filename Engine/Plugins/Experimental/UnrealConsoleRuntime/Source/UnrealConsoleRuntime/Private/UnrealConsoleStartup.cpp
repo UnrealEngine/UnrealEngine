@@ -51,6 +51,7 @@
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "IModelContextProtocolModule.h"
+#include "MCP/UCHostToolset.h"
 #include "MCP/UCMcpIntegration.h"
 #include "UCMinimalEngine.h"
 #include "UCNullEngineLoop.h"
@@ -327,6 +328,13 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	}
 	LOG_TIME("source control");
 
+	// FEngineLoop runs this phase from AppInit, which this boot never calls, so nothing registered for it
+	// ran. The asset registry's gatherer preloader is registered here, and without it constructing the
+	// gatherer - any path scan - asserts check(bInitialized). Its registrants want config, GIsEditor and the
+	// project directories, all of which are set by now.
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::IniSystemReady);
+	LOG_TIME("ini system ready");
+
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
 	ProcessNewlyLoadedUObjects();
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
@@ -505,6 +513,15 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 		// its factories.
 		FModuleManager::Get().LoadModule(TEXT("EditorFramework"));
 
+		// Close the DisregardForGC window before the engine exists, as FEngineLoop does - it closes it in
+		// PreInitPostStartupScreen, well before GEngine->Init. Everything created while the window is open
+		// is rooted when it closes, and the editor world must not be: loading a map destroys the current
+		// world, and CheckForWorldGCLeaks fails fatally if a collection cannot free it. Single-shot boots
+		// need this too, because while the window is open CollectGarbage is a no-op and the same check
+		// fails. RunConsole's later call for long-lived sessions then finds the window closed and returns.
+		FlushAsyncLoading();
+		UUnrealConsoleHostToolset::EnableGarbageCollectionForLongLivedSession();
+
 		// Both globals, GUnrealEd left null - the same assignment HandleCommandletExecution makes
 		// for every -run= commandlet. GEditor is what the editor-side asserts actually test; the
 		// level-instance editor module is one of them.
@@ -512,6 +529,11 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 		GEngine = MinimalEngine;
 		GEditor = MinimalEngine;
 		GEngine->Init(&NullEngineLoop);
+
+		// FEngineLoop::Init sets this once the engine has started, and editor code gates real work on it:
+		// UEditorEngine::Cleanse, which runs the collection a map load depends on, does nothing without it.
+		// Cleared again in Shutdown.
+		GIsRunning = true;
 		LOG_TIME("minimal engine");
 	}
 
