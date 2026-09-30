@@ -436,7 +436,9 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDel
 	CleanupDelayedRefreshSources();
 
 	// 1. Queue nearby execution sources for generation.
-	
+	bGenerationScanPending = false;
+	bAnyGenerationBlockedByStreaming = false;
+
 	if (!GenSources.IsEmpty())
 	{
 		FTickQueueSourcesForGenerationInputs Inputs;
@@ -508,6 +510,70 @@ void FPCGRuntimeGenScheduler::ResumeGeneration()
 bool FPCGRuntimeGenScheduler::IsGenerationPaused() const
 {
 	return GenerationPauseCount > 0;
+}
+
+EPCGRuntimeGenerationStatus FPCGRuntimeGenScheduler::GetStatus() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::GetStatus);
+
+	// Queued work must drain, and replay scrubbing must finish before the scheduler can be considered idle.
+	if (bSuspendedForReplayScrub || bActorFlushRequested || !SourcesToGenerate.IsEmpty() || !GeneratedSourcesToRemove.IsEmpty())
+	{
+		return EPCGRuntimeGenerationStatus::Busy;
+	}
+
+	// Pausing or disabling generation still requires previously generated sources to be cleaned up.
+	if (IsGenerationPaused() || !bRuntimeGenerationWasEnabledLastFrame)
+	{
+		if (!GeneratedSources.IsEmpty())
+		{
+			return EPCGRuntimeGenerationStatus::Busy;
+		}
+
+		return IsGenerationPaused() ? EPCGRuntimeGenerationStatus::Paused : EPCGRuntimeGenerationStatus::Idle;
+	}
+
+	// Accepted refreshes and invalidated discovery must be consumed before empty queues can imply idle.
+	if (bContextDirty || (Context.bAnyRuntimeGenSourcesExist && bNonSpatialCellFinishedStreaming && bGenerationScanPending))
+	{
+		return EPCGRuntimeGenerationStatus::Busy;
+	}
+
+	// Existing generated sources still need to be checked for cleanup.
+	if (bCleanupScanRequired && !GeneratedSources.IsEmpty())
+	{
+		return EPCGRuntimeGenerationStatus::Busy;
+	}
+
+	// Sources enter this set when scheduled, so their generation may still be running.
+	for (const FGridGenerationKey& Key : GeneratedSources)
+	{
+		if (!Key.IsValid())
+		{
+			continue;
+		}
+
+		const IPCGGraphExecutionSource* ExecutionSource = Key.GetGridDescriptor().IsUnboundedGrid() ? Key.GetOriginalSource() : Key.GetCachedLocalSource();
+		if (!ExecutionSource)
+		{
+			ExecutionSource = Key.GetOriginalSource()->GetExecutionState().GetLocalSource(Key.GetGridDescriptor(), Key.GetGridCoords());
+		}
+
+		// Scheduled generation can still be running after the pending queue empties.
+		if (ExecutionSource && ExecutionSource->GetExecutionState().IsGenerating())
+		{
+			return EPCGRuntimeGenerationStatus::Busy;
+		}
+	}
+
+	// Streaming can hold back generation before any work reaches the queue.
+	if (Context.bAnyRuntimeGenSourcesExist && (!bNonSpatialCellFinishedStreaming || bAnyGenerationBlockedByStreaming))
+	{
+		return EPCGRuntimeGenerationStatus::WaitingForStreaming;
+	}
+
+	// All recorded work has drained and no generation is waiting for streaming.
+	return EPCGRuntimeGenerationStatus::Idle;
 }
 
 bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)
@@ -916,24 +982,25 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 
 				if (bHasUnbounded)
 				{
-					// Poll for streaming to complete on the unbounded grid.
-					if (bCheckStreaming && Policy->DoesGridDependOnWorldStreaming(PCGHiGenGrid::UnboundedGridSize()))
-					{
-						const FVector StreamingLocation = OriginalSourceBounds.GetCenter();
-						const FVector StreamingSize = OriginalSourceBounds.GetSize();
-
-						if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved))
-						{
-							UE_LOGF(LogPCG, VeryVerbose, "Partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
-							continue;
-						}
-					}
-					
 					// Ignore execution sources that have already been generated or marked for generation. Unbounded grid size means not-partitioned.
 					FGridGenerationKey Key(PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalExecutionSource);
 					if (!Inputs.GeneratedSources->Contains(Key) &&
 						(!Policy || Policy->ShouldGenerate(GenSource, OriginalSourceBounds, bIs2DGrid)))
 					{
+						// Poll for streaming to complete on the unbounded grid.
+						if (bCheckStreaming && Policy->DoesGridDependOnWorldStreaming(PCGHiGenGrid::UnboundedGridSize()))
+						{
+							const FVector StreamingLocation = OriginalSourceBounds.GetCenter();
+							const FVector StreamingSize = OriginalSourceBounds.GetSize();
+
+							if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved))
+							{
+								UE_LOGF(LogPCG, VeryVerbose, "Partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
+								bAnyGenerationBlockedByStreaming = true;
+								continue;
+							}
+						}
+
 						check(Key.GetGridDescriptor().Is2DGrid() == bIs2DGrid);
 						AddSourceToGenerate(Key, GenSource, Policy, OriginalSourceBounds, bIs2DGrid);
 					}
@@ -1039,6 +1106,8 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 					}
 				}
 
+				bAnyGenerationBlockedByStreaming |= bAnyCellGenerationBlockedByStreaming;
+
 				// Require repeated scanning if we are waiting for level to stream.
 				// todo_pcg: We can definitely do better than this. We should probably have a separate list of keys for execution sources that are awaiting streaming so
 				// that we can keep track of these specifically rather than requiring a full rescan.
@@ -1095,6 +1164,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 			const FBox OriginalSourceBounds = OriginalExecutionState.GetBounds();
 
 			// Poll for streaming to complete.
+			bool bStreamingComplete = true;
 			if (bCheckStreaming && Policy->DoesGridDependOnWorldStreaming(PCGHiGenGrid::UnboundedGridSize()))
 			{
 				const TSet<FName>& PolicyTargetGrids = Policy->GetWorldPartitionTargetGrids();
@@ -1108,11 +1178,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				const FVector StreamingLocation = OriginalSourceBounds.GetCenter();
 				const FVector StreamingSize = OriginalSourceBounds.GetSize();
 
-				if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved))
-				{
-					UE_LOGF(LogPCG, VeryVerbose, "Non-partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
-					continue;
-				}
+				bStreamingComplete = IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved);
 			}
 
 			// Unbounded will grab the base GenerationRadius used for non-partitioned and unbounded.
@@ -1140,6 +1206,13 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				if (DistanceSquared <= MaxGenerationRadius * MaxGenerationRadius && 
 					(!Policy || Policy->ShouldGenerate(GenSource, OriginalSourceBounds, /*bUse2DGrid=*/false)))
 				{
+					if (!bStreamingComplete)
+					{
+						UE_LOGF(LogPCG, VeryVerbose, "Non-partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
+						bAnyGenerationBlockedByStreaming = true;
+						break;
+					}
+
 					// Unbounded grid size means not-partitioned.
 					FGridGenerationKey Key(PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalExecutionSource);
 					AddSourceToGenerate(Key, GenSource, Policy, OriginalSourceBounds, /*bUse2DGrid=*/false);
@@ -2271,6 +2344,7 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 
 	// Trigger a rescan of generation cells for this execution source.
 	ChangeDetector.FlushCachedState(OriginalSource);
+	bGenerationScanPending = true;
 
 	TimeToNextTick = 0.0;
 

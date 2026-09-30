@@ -40,6 +40,19 @@ namespace PCGRuntimeGenSchedulerHelpers
 	extern PCG_API TAutoConsoleVariable<float> CVarRuntimeGenerationRadiusMultiplier;
 }
 
+/** Status of recorded runtime generation work. */
+enum class EPCGRuntimeGenerationStatus
+{
+	/** No outstanding work or generation blocked on streaming. */
+	Idle,
+	/** World streaming is blocking generation, with no other recorded work outstanding. */
+	WaitingForStreaming,
+	/** Generation, cleanup, or discovery is outstanding. */
+	Busy,
+	/** Generation is paused and previously generated sources have been cleaned up. */
+	Paused
+};
+
 /** Used to inform what virtual textures to prime and on what grids they need to be present. */
 USTRUCT(BlueprintType)
 struct FPCGVirtualTexturePrimingInfo
@@ -101,6 +114,9 @@ public:
 
 	/** Whether any generation pause requests remain outstanding. */
 	bool IsGenerationPaused() const;
+
+	/** Queries the status of the runtime generation scheduler. */
+	PCG_API EPCGRuntimeGenerationStatus GetStatus() const;
 
 #if WITH_EDITOR
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
@@ -353,6 +369,12 @@ private:
 	const IPCGGraphExecutionSource* OriginalSourceBeingRegistered = nullptr;
 
 	int32 FramesUntilGeneration = 0;
+
+	/** Startup and accepted refreshes require discovery before empty queues can imply idle. */
+	bool bGenerationScanPending = true;
+
+	/** Retained between discovery passes so throttled ticks do not hide streaming waits. */
+	bool bAnyGenerationBlockedByStreaming = false;
 
 	// Local to TickQueueSourcesForGeneration, cached here for efficiency.
 	struct FStreamingCompleteQueryKey
