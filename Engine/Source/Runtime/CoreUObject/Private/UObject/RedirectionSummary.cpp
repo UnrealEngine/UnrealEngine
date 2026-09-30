@@ -199,30 +199,33 @@ void FRedirectionSummary::GetHashAffectingPackages(const TConstArrayView<FName>&
 		}
 	}
 
-	//Now add prefixed redirects.
-	for (int32 PackageIndex = 0; PackageIndex < PackageNamesNum; ++PackageIndex)
+	// Now add prefixed redirects.
+	if (!PrefixedRedirects.IsEmpty())
 	{
-		const FName& PackageName = PackageNamesData[PackageIndex];
-
-		bool bPrefixedRedirectFound = false;
-		FBlake3 Hasher;
-		for (const TPair<FCoreRedirect, bool>& Pair : PrefixedRedirects)
+		for (int32 PackageIndex = 0; PackageIndex < PackageNamesNum; ++PackageIndex)
 		{
+			const FName& PackageName = PackageNamesData[PackageIndex];
+
+			bool bPrefixedRedirectFound = false;
+			FBlake3 Hasher;
+			// Parsed once per package rather than once per prefixed redirect; the parse depends only on PackageName.
 			FCoreRedirectObjectName ObjectName(NAME_None, NAME_None, PackageName);
-
-			const FCoreRedirect& Redirect = Pair.Key;
-			bool bMatch = Redirect.Matches(ObjectName);
-			if (bMatch)
+			for (const TPair<FCoreRedirect, bool>& Pair : PrefixedRedirects)
 			{
-				Redirect.AppendHash(Hasher);
-				bPrefixedRedirectFound = true;
+				const FCoreRedirect& Redirect = Pair.Key;
+				bool bMatch = Redirect.Matches(ObjectName);
+				if (bMatch)
+				{
+					Redirect.AppendHash(Hasher);
+					bPrefixedRedirectFound = true;
+				}
 			}
-		}
 
-		if (bPrefixedRedirectFound)
-		{
-			Hasher.Update(&Hashes[PackageIndex], sizeof(FBlake3Hash));
-			Hashes[PackageIndex] = Hasher.Finalize();
+			if (bPrefixedRedirectFound)
+			{
+				Hasher.Update(&Hashes[PackageIndex], sizeof(FBlake3Hash));
+				Hashes[PackageIndex] = Hasher.Finalize();
+			}
 		}
 	}
 }
