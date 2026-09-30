@@ -1289,12 +1289,20 @@ void FPyWrapperTypeRegistry::UpdateGenerateWrappedTypeForRename(const FSoftObjec
 	check(TypeRegistryName.IsValid() && !GeneratedWrappedTypes.Contains(TypeRegistryName));
 	GeneratedWrappedTypes.Add(TypeRegistryName, GeneratedWrappedType);
 
+	// Blueprint generated types never register a Python type name, and only they can be renamed as assets
+	constexpr bool bUnregisterName = false;
+	constexpr bool bDetectNameConflicts = false;
+
 	// The type lookup is keyed by path as well
 	if (PyTypeObject* ClassPyType = PythonWrappedClasses.FindRef(InOldTypeRegistryName))
 	{
-		// The false skips the Python type name, which Blueprint generated types never register
-		UnregisterWrappedClassType(InOldTypeRegistryName, ClassPyType, false);
-		RegisterWrappedClassType(TypeRegistryName, ClassPyType, false);
+		UnregisterWrappedClassType(InOldTypeRegistryName, ClassPyType, bUnregisterName);
+		RegisterWrappedClassType(TypeRegistryName, ClassPyType, bDetectNameConflicts);
+	}
+	else if (PyTypeObject* EnumPyType = PythonWrappedEnums.FindRef(InOldTypeRegistryName))
+	{
+		UnregisterWrappedEnumType(InOldTypeRegistryName, EnumPyType, bUnregisterName);
+		RegisterWrappedEnumType(TypeRegistryName, EnumPyType, bDetectNameConflicts);
 	}
 }
 
@@ -2683,9 +2691,13 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedEnumType(const UEnum* InEnu
 	GeneratedWrappedType->TypeDoc = PyGenUtil::TCHARToUTF8Buffer(*TypeDocString);
 	GeneratedWrappedType->ExtractEnumEntries(InEnum);
 
-	GeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperEnum);
-	GeneratedWrappedType->PyType.tp_base = &PyWrapperEnumType;
-	GeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT;
+	if (bIsNewType)
+	{
+		// A rebuild keeps the same size and parent, and reassigning tp_flags would clear Py_TPFLAGS_VALID_VERSION_TAG so PyType_Modified could no longer invalidate the attribute cache
+		GeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperEnum);
+		GeneratedWrappedType->PyType.tp_base = &PyWrapperEnumType;
+		GeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT;
+	}
 
 	TSharedRef<FPyWrapperEnumMetaData> EnumMetaData = MakeShared<FPyWrapperEnumMetaData>();
 	EnumMetaData->Enum = (UEnum*)InEnum;
