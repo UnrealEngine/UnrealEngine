@@ -108,6 +108,9 @@ public:
 	 */
 	bool HasReceivedDelta() const { return bHasReceivedAddDelta; }
 
+	/** Sets whether the tracker has received a delta since tracking started. */
+	void SetHasReceivedDelta(bool bInHasReceivedDelta) { bHasReceivedAddDelta = bInHasReceivedDelta; }
+
 	/**
 	 * Marks that something caused the equivalent of mouse dragging, but with other means (keyboard short cut, mouse wheel).  Allows suppression of context menus with flight camera, etc
 	 */

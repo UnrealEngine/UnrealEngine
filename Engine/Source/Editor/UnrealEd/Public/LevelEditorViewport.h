@@ -28,6 +28,7 @@ class UTypedElementSelectionSet;
 struct FWorldContext;
 struct FTypedElementHandle;
 struct FGizmoState;
+enum class ECameraSpaceNudgeDirection : uint8;
 
 /** Describes an object that's currently hovered over in the level viewport */
 struct FViewportHoverTarget
@@ -322,6 +323,13 @@ public:
 	UNREALED_API EAxisList::Type GetVertAxis() const;
 
 	UNREALED_API virtual void NudgeSelectedObjects( const struct FInputEventState& InputState ) override;
+
+	/**
+	 * Nudges the current selection in camera space. The step size is derived from the world distance a screen
+	 * pixel covers at the gizmo, so it scales with camera distance. In translate mode all four directions move
+	 * the selection; in rotate mode Left/Right spin about the view axis and Up/Down are ignored.
+	 */
+	UNREALED_API void ApplyCameraSpaceNudge( ECameraSpaceNudgeDirection Direction );
 
 	/**
 	 * Moves the viewport camera according to the locked actors location and rotation

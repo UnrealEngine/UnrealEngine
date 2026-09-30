@@ -57,6 +57,7 @@
 #include "AudioDevice.h"
 #include "MouseDeltaTracker.h"
 #include "ScopedTransaction.h"
+#include "CameraSpaceNudge.h"
 #include "HModel.h"
 #include "Layers/LayersSubsystem.h"
 #include "StaticLightingSystem/StaticLightingPrivate.h"
@@ -108,6 +109,7 @@
 #include "Materials/MaterialExpressionBounds.h"
 #include "LevelEditorDragDropHandler.h"
 #include "UnrealWidget.h"
+#include "TransformGizmoEditorSettings.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -3984,6 +3986,99 @@ void FLevelEditorViewportClient::NudgeSelectedObjects( const struct FInputEventS
 		bIsTracking = false;
 		Widget->SetCurrentAxis( EAxisList::None );
 	}
+
+	RedrawAllViewportsIntoThisScene();
+}
+
+void FLevelEditorViewportClient::ApplyCameraSpaceNudge( ECameraSpaceNudgeDirection Direction )
+{
+	const UE::Widget::EWidgetMode WidgetMode = GetWidgetMode();
+
+	bool bRotate = false;
+	switch (WidgetMode)
+	{
+	case UE::Widget::WM_Translate:
+	case UE::Widget::WM_TranslateRotateZ:
+	case UE::Widget::WM_2D:
+		bRotate = false;
+		break;
+	case UE::Widget::WM_Rotate:
+		bRotate = true;
+		break;
+	default:
+		// Scale and other modes are not nudged.
+		return;
+	}
+
+	if (bRotate && Direction != ECameraSpaceNudgeDirection::Left && Direction != ECameraSpaceNudgeDirection::Right)
+	{
+		return;
+	}
+
+	if (!Viewport)
+	{
+		return;
+	}
+
+	// Build a live scene view to measure the camera-space delta at the gizmo.
+	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
+		Viewport,
+		GetScene(),
+		EngineShowFlags)
+		.SetRealtimeUpdate( IsRealtime() ));
+	FSceneView* View = CalcSceneView( &ViewFamily );
+	if (!View)
+	{
+		return;
+	}
+
+	// Measure at the gizmo's drawn location.
+	const FVector GizmoLocation = GetWidgetLocation();
+
+	// Rotate-ring radius the gizmo draws here, from the widget scale and Ctrl+/- gizmo size.
+	double RotationWorldRadius = 0.0;
+	const double ViewToClipXX = View->ViewMatrices.GetViewToClip().M[0][0];
+	const int32 ViewWidth = View->UnscaledViewRect.Width();
+	if (ViewToClipXX != 0.0 && ViewWidth > 0)
+	{
+		const double GizmoScale = FMath::Abs(View->WorldToScreen(GizmoLocation).W) * (4.0 / (ViewWidth * ViewToClipXX)) * GetModeTools()->GetWidgetScale();
+		RotationWorldRadius = (FWidget::OUTER_AXIS_CIRCLE_RADIUS * 1.25 * GizmoScale) + GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
+	}
+
+	FVector Drag = FVector::ZeroVector;
+	FRotator Rot = FRotator::ZeroRotator;
+	if (!ComputeCameraSpaceNudgeDelta(*View, GizmoLocation, RotationWorldRadius, Direction, bRotate, Drag, Rot))
+	{
+		return;
+	}
+
+	// Apply the delta through the same tracking path as a mouse drag.
+	const int32 MouseX = Viewport->GetMouseX();
+	const int32 MouseY = Viewport->GetMouseY();
+	const FInputEventState InputState( Viewport, EKeys::Invalid, IE_Pressed );
+
+	const EAxisList::Type SavedAxis = GetCurrentWidgetAxis();
+
+	// Set the screen axis before starting the tracked move.
+	SetCurrentWidgetAxis( EAxisList::Screen );
+
+	MouseDeltaTracker->StartTracking( this, MouseX, MouseY, InputState, /*bNudge=*/true );
+	bIsTracking = true;
+	bWidgetAxisControlledByDrag = false;
+
+	// Send the delta through the widget input and flag the tracker as having received it.
+	MouseDeltaTracker->SetHasReceivedDelta( true );
+	FVector Scale = FVector::ZeroVector;
+	InputWidgetDelta( Viewport, EAxisList::Screen, Drag, Rot, Scale );
+	if (!Rot.IsZero() && Widget)
+	{
+		Widget->UpdateDeltaRotation();
+	}
+	Invalidate( false, false );
+
+	MouseDeltaTracker->EndTracking( this );
+	bIsTracking = false;
+	SetCurrentWidgetAxis( SavedAxis );
 
 	RedrawAllViewportsIntoThisScene();
 }
