@@ -1184,8 +1184,8 @@ static UMaterialInterface* GetSafeRenderProxyParent(UMaterialInstance* Instance)
 
 // Tracks the two places a fallback proxy pointer outlives the fetch: scene-proxy construction (per component) and the static-mesh
 // DrawStaticElements bake (per FPrimitiveSceneInfo, component-agnostic, so FastGeo/Mass/StateStream are covered). Untrackable bakes
-// (non-UPrimitiveComponent proxies, owner-constructed proxies, light functions) force-materialize instead.
-// Not tracked (re-resolve every frame, or assumed to never use runtime-elided MIDs): Slate/UMG, RVT pages, Lumen captures,
+// (non-UPrimitiveComponent proxies, owner-constructed proxies, light functions, Slate material resources) force-materialize instead.
+// Not tracked (re-resolve every frame, or assumed to never use runtime-elided MIDs): RVT pages, Lumen captures,
 // and the proxy-owned ray-tracing material caches of niche dynamic primitives (Cable, TextRender, LidarPointCloud); field remedy is the mode CVar.
 // Accessors expose per-thread state to scene-proxy construction, including inside closed AutoRTFM transactions.
 static UE::MaterialInstance::FRenderProxyDependencyContext& GetMutableRenderProxyDependencyContext()

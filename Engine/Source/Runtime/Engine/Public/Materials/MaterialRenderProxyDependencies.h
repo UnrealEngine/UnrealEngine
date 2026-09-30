@@ -32,7 +32,7 @@ struct FRenderProxyDependencyContext
 	FSceneInterface* BakingScene = nullptr;
 	FPrimitiveSceneInfo* BakingPrimitive = nullptr;
 
-	/** Untrackable bake (light functions, owner-constructed scene proxies): a proxy-less instance materializes instead of handing out a fallback that could go stale. */
+	/** Untrackable bake (light functions, owner-constructed scene proxies, Slate material resources): a proxy-less instance materializes instead of handing out a fallback that could go stale. */
 	bool bForceMaterialize = false;
 };
 
@@ -60,7 +60,11 @@ ENGINE_API uint32 GetUntrackedFallbackRenderProxyFetchCount();
  * A render-thread bake may still stall on a transaction at its first fetch; per-frame render-side fetches read RenderThreadRenderProxy instead.
  */
 
-/** RAII scope installing the thread-local dependency context; saves and restores the previous value. */
+/**
+ * RAII scope installing the thread-local dependency context; saves and restores the previous value.
+ *
+ * Covers only work done synchronously on the installing thread: a GetRenderProxy() that the bake hands to a task, a ParallelFor body or a render command does not see the context and gets an untracked fallback.
+ */
 class FScopedRenderProxyDependent
 {
 public:

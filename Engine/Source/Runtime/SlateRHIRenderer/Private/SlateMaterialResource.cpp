@@ -5,6 +5,7 @@
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
 #include "MaterialShared.h"
 #include "Styling/SlateBrush.h"
 
@@ -75,6 +76,9 @@ FSlateMaterialResource::FSlateMaterialResource(const UMaterialInterface& InMater
 	, CachedSlatePostBuffers(ESlatePostRT::None)
 	, CachedUsesVirtualTextures(false)
 {
+	// MaterialProxy stays cached until the next UpdateMaterial and only FSlateBrush re-validates it; widgets that draw a cached handle (SMeshWidget, custom verts) never do, so a proxy-less material instance materializes instead of handing out its parent's proxy.
+	UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
+
 #if SLATE_CHECK_UOBJECT_RENDER_RESOURCES
 	SlateMaterialResource::CheckInvalidUMaterial(InMaterialResource, NAME_None);
 
@@ -155,6 +159,8 @@ bool FSlateMaterialResource::IsResourceValid() const
 
 void FSlateMaterialResource::UpdateMaterial(const UMaterialInterface& InMaterialResource, const FVector2f InImageSize, FSlateShaderResource* InTextureMask)
 {
+	UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
+
 	MaterialObject = ensure(IsValid(&InMaterialResource) && InMaterialResource.IsValidLowLevelFast(false)) ? &InMaterialResource : nullptr;
 	MaterialProxy = MaterialObject ? MaterialObject->GetRenderProxy() : nullptr;
 
