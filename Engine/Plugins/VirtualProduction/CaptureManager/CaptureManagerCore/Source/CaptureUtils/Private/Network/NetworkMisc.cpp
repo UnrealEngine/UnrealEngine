@@ -90,21 +90,31 @@ TOptional<FText> ValidateIPv4Address(const FString& InIpAddress)
 		return LOCTEXT("IpAddress_InvalidSize", "Ip Address (v4) contains too many characters");
 	}
 
+	// Inspect the full FString before splitting, including any embedded NULs that
+	// null-terminated parsing would otherwise treat as the end of the address.
+	for (TCHAR Character : InIpAddress)
+	{
+		if ((Character < TEXT('0') || Character > TEXT('9')) && Character != TEXT('.'))
+		{
+			return LOCTEXT("IpAddress_InvalidCharacters", "Ip Address (v4) must contain only ASCII decimal digits and dots");
+		}
+	}
+
 	TArray<FString> Components;
 	InIpAddress.ParseIntoArray(Components, TEXT("."), false);
 
 	if (Components.Num() != 4)
 	{
-		return LOCTEXT("IpAddress_InvalidFormat", "Invalid format for Ip Address (v4)");
+		return LOCTEXT("IpAddress_InvalidFormat", "Ip Address (v4) must contain exactly four dot-separated octets");
 	}
 
 	const TRange<int32> IpRange = TRange<int32>::Inclusive(0, 255);
 
 	for (const FString& Component : Components)
 	{
-		if (!Component.IsNumeric())
+		if (Component.Len() < 1 || Component.Len() > 3)
 		{
-			return LOCTEXT("IpAddress_Numeric", "Ip Address (v4) must only contain numbers");
+			return LOCTEXT("IpAddress_InvalidOctetSize", "Each Ip Address (v4) octet must contain 1-3 ASCII decimal digits");
 		}
 
 		const int32 ComponentNum = FCString::Atoi(*Component);
