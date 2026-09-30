@@ -532,6 +532,8 @@ half AccumulateReflection(
 	uint GridIndex, 
 	half3 SpecularTint,
 	half3 DiffuseTint,
+	half CaptureDiffuseMul,
+	half3 CaptureDiffuseAdd,
 	inout FLightAccumulator DirectLighting)
 {
 	half3 SpecularIBLLighting = (half3)0.0f;
@@ -623,7 +625,8 @@ half AccumulateReflection(
 	}
 
 #if DIFFUSE_FROM_CAPTURE
-	DiffuseIBL.xyz *= DiffuseColor * GBuffer.GBufferAO * DiffuseTint;
+	// DiffuseIBL.xyz is already scaled by capture coverage, but CaptureDiffuseAdd is not and must be scaled explicitly
+	DiffuseIBL.xyz = (CaptureDiffuseMul * DiffuseIBL.xyz + (1.0 - DiffuseIBL.w) * CaptureDiffuseAdd) * DiffuseColor * DiffuseTint;
 #endif
 
 	LightAccumulator_AddSplit(DirectLighting, DiffuseIBL.xyz, SpecularIBLLighting * SpecularTint, 0.0f, 1.0f, false);

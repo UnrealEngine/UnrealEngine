@@ -1132,6 +1132,8 @@ void Main(
 		, GridIndex
 		, SpecularTint
 		, DiffuseTint
+		, GBuffer.GBufferAO
+		, half3(0.0, 0.0, 0.0)
 		, DirectLighting);
 #endif
 

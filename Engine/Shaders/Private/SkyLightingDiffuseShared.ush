@@ -82,13 +82,9 @@ FSkyLightVisibilityData GetSkyLightVisibilityData(float3 SkyLightingNormal, cons
 	return SkyVisData;
 }
 
-float3 SkyLightDiffuse(FGBufferData GBuffer, float AmbientOcclusion, float2 BufferUV, float2 ScreenPosition, float3 BentNormal, float3 DiffuseColor)
+float3 SkyLightDiffuse(FGBufferData GBuffer, FSkyLightVisibilityData SkyVisData, float2 ScreenPosition, float3 DiffuseColor)
 {
-	float2 UV = BufferUV;
 	float3 Lighting = 0;
-
-	float3 SkyLightingNormal = GetClearCoatBottomNormal(GBuffer, GBuffer.WorldNormal);
-	FSkyLightVisibilityData SkyVisData = GetSkyLightVisibilityData(SkyLightingNormal, GBuffer.WorldNormal, GBuffer.GBufferAO, AmbientOcclusion, BentNormal);
 
 	const float3 N = GBuffer.WorldNormal;
 	const float3 V = -normalize(mul(float3(ScreenPosition, 1), DFToFloat3x3(PrimaryView.ScreenToWorld)).xyz);
@@ -136,7 +132,12 @@ float3 SkyLightDiffuse(FGBufferData GBuffer, float AmbientOcclusion, float2 Buff
 	Lighting *= View.PreExposure;
 #endif
 
-	//Lighting = (Texture2DSampleLevel(BentNormalAOTexture, BentNormalAOSampler, UV, 0).xyz);
-
 	return Lighting;
+}
+
+float3 SkyLightDiffuse(FGBufferData GBuffer, float AmbientOcclusion, float2 BufferUV, float2 ScreenPosition, float3 BentNormal, float3 DiffuseColor)
+{
+	const float3 SkyLightingNormal = GetClearCoatBottomNormal(GBuffer, GBuffer.WorldNormal);
+	const FSkyLightVisibilityData SkyVisData = GetSkyLightVisibilityData(SkyLightingNormal, GBuffer.WorldNormal, GBuffer.GBufferAO, AmbientOcclusion, BentNormal);
+	return SkyLightDiffuse(GBuffer, SkyVisData, ScreenPosition, DiffuseColor);
 }

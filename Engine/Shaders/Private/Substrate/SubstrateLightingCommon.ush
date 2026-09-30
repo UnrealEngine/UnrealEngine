@@ -421,14 +421,17 @@ void SubstrateEnvLightingCommon(
 
 	#if DIFFUSE_FROM_CAPTURE
 		// Keep diffuse from capture separate so the caller can apply ALV skylight tint to the sky environment term only
+		// Match normal diffuse behavior and use SkyVisData.SkyDiffuseLookUpMul/Add so that skylight DFAO is still applied
 		if (bProcessFrontFaceDiffuse)
 		{
-			CaptureDiffuseLighting = BSDFThroughput * CombinedScreenAndMaterialAO * (float3)CaptureDiffuseIBL.rgb * SubstrateEnvLight.DiffuseWeight;
+			// CaptureDiffuseIBL.rgb is already scaled based on capture coverage, but SkyDiffuseLookUpAdd is not and must be scaled explicitly
+			const float CaptureCoverage = 1.0f - (float)CaptureDiffuseIBL.a;
+			CaptureDiffuseLighting = BSDFThroughput * (SkyVisData.SkyDiffuseLookUpMul * (float3)CaptureDiffuseIBL.rgb + CaptureCoverage * SkyVisData.SkyDiffuseLookUpAdd) * SubstrateEnvLight.DiffuseWeight;
 		}
 		if (bProcessBackFaceDiffuse)
 		{
 			// Currently re-using front face CaptureDiffuseIBL here rather than re-calling GetEnvSpecularLightingAndDiffuseFromCapture with -SubstrateBSDFContext.N
-			CaptureDiffuseLighting += BSDFThroughput * CombinedScreenAndMaterialAO * (float3)CaptureDiffuseIBL.rgb * SubstrateEnvLight.DiffuseBackFaceWeight;
+			CaptureDiffuseLighting += BSDFThroughput * SkyVisData.SkyDiffuseLookUpMul * (float3)CaptureDiffuseIBL.rgb * SubstrateEnvLight.DiffuseBackFaceWeight;
 		}
 	#endif
 	}
