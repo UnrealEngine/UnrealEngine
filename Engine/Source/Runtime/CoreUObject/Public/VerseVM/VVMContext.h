@@ -567,7 +567,12 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 
 	void RecordCell(VCell* Cell)
 	{
-		GetImpl()->RecordCell(Cell);
+#if WITH_EDITOR
+		if (GetImpl()->CurrentPackage)
+		{
+			GetImpl()->RecordCell(Cell);
+		}
+#endif
 	}
 
 	VPackage* PackageForCell(VCell* Cell)

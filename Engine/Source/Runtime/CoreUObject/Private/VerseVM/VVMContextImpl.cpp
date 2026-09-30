@@ -647,7 +647,7 @@ V_NO_SANITIZE_ADDRESS void FContextImpl::MarkConservativeStack()
 
 void FContextImpl::MarkReferencedCells()
 {
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	MarkStack.Mark(CellToPackage);
 	MarkStack.Mark(CurrentPackage);
 #endif
@@ -956,7 +956,7 @@ void FContextImpl::StopComputationWatchdog()
 
 VPackage* FContextImpl::SetCurrentPackage(VPackage* Package)
 {
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	// CellToPackage is currently only used by the cooker.
 	// Disabling it elsewhere enables GC tests to ignore this VWeakCellMap.
 	if (!IsRunningCookCommandlet())
@@ -980,20 +980,21 @@ VPackage* FContextImpl::SetCurrentPackage(VPackage* Package)
 #endif
 }
 
+#if WITH_EDITOR
 void FContextImpl::RecordCell(VCell* Cell)
 {
-#if WITH_EDITORONLY_DATA
-	if (CurrentPackage != nullptr && Cell->GetEmergentType()->CppClassInfo->SerializeIdentity)
+	checkSlow(CurrentPackage != nullptr);
+	if (Cell->GetEmergentType()->CppClassInfo->SerializeIdentity)
 	{
 		FAllocationContext Context(this, EIsInHandshake::No);
 		CellToPackage->Add(Context, Cell, CurrentPackage);
 	}
-#endif
 }
+#endif
 
 VPackage* FContextImpl::PackageForCell(VCell* Cell)
 {
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	if (CellToPackage != nullptr)
 	{
 		FAccessContext Context(this, EIsInHandshake::No);

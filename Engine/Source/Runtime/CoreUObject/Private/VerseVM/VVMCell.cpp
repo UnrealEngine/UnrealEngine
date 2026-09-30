@@ -30,7 +30,7 @@ VCell::VCell(FAllocationContext Context, const VEmergentType* EmergentType)
 	// TODO: assert that if the emergent type has a destructor, that this cell is allocated in an appropriate subspace
 	Context.RunWriteBarrierNonNull(EmergentType);
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	Context.RecordCell(this);
 #endif
 }

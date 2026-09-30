@@ -518,18 +518,20 @@ struct AUTORTFM_DISABLE FContextImpl
 	COREUOBJECT_API VPackage* SetCurrentPackage(VPackage* Package);
 	VPackage* GetCurrentPackage()
 	{
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 		return CurrentPackage;
 #else
 		return nullptr;
 #endif
 	}
-	void RecordCell(VCell* Cell);
+#if WITH_EDITOR
+	FORCENOINLINE void RecordCell(VCell* Cell);
+#endif
 	VPackage* PackageForCell(VCell* Cell);
 
 	void PushImport(FTopLevelAssetPath Path)
 	{
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 		V_DIE_UNLESS(ImportQueue.IsNull() && !Path.IsNull());
 		ImportQueue = Path;
 #endif
@@ -537,7 +539,7 @@ struct AUTORTFM_DISABLE FContextImpl
 
 	FTopLevelAssetPath PopImport()
 	{
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 		V_DIE_UNLESS(ImportQueue.IsValid());
 		FTopLevelAssetPath Result = ImportQueue;
 		ImportQueue.Reset();
@@ -759,7 +761,7 @@ private:
 	// When the RuntimeErrorRequestedBit in State is set, this specifies the runtime error code to raise.
 	ERuntimeDiagnostic RequestedRuntimeError{};
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	VWeakCellMap* CellToPackage = nullptr;
 	VPackage* CurrentPackage = nullptr;
 
