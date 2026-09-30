@@ -89,7 +89,9 @@ void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrim
 	WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(PrimitiveData.PreSkinnedLocalBoundsMax, PrimitiveData.InstanceLocalBoundsCenter.z));
 	DataIdx += 2u;
 
-	// CustomPrimitiveData (capped by remaining stride budget)
+	// CustomPrimitiveData (capped by remaining stride budget). Skipped slots are left stale, the loader gates on the same flag.
+	BRANCH
+	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_PRIMITIVE_CUSTOM_DATA) != 0u)
 	{
 		uint NumCustomData = min(NUM_CUSTOM_PRIMITIVE_DATA, BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4 - DataIdx);
 		UNROLL
