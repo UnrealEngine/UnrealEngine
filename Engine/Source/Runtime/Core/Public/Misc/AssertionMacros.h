@@ -429,7 +429,7 @@ namespace UE::Assert::Private
 			[&]() UE_COLD UE_MINSIZE UE_DEBUG_SECTION \
 			{ \
 				UE_VALIDATE_FORMAT_STRING(InFormat, ##__VA_ARGS__); \
-				static const constinit ::UE::Assert::Private::FStaticEnsureRecord ENSURE_Static(InFormat, #InExpression, __builtin_FILE(), __builtin_LINE(), Always); \
+				static const constinit ::UE::Assert::Private::FStaticEnsureRecord ENSURE_Static{InFormat, #InExpression, __builtin_FILE(), __builtin_LINE(), Always}; \
 				if (::UE::Assert::Private::CheckEnsureFailed(&ENSURE_Static) && ::UE::Assert::Private::EnsureFailed(&ENSURE_Static, ##__VA_ARGS__)) \
 				{ \
 					PLATFORM_BREAK(); \

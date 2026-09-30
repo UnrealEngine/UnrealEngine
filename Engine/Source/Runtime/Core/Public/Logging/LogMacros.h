@@ -263,7 +263,7 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 	if constexpr (::UE::Logging::Private::bIsVerbosityCompiledInForCategory<::ELogVerbosity::Verbosity, decltype(UE_PRIVATE_LOG_CATEGORY(Category))>) \
 	{ \
 		UE_IF(UE_PRIVATE_LOG_USE_STATIC_RECORD, static const constinit, constexpr) ::UE::Logging::Private::FStaticBasicLogRecord \
-			LOG_Static({Format} UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION UE_PRIVATE_LOG_RECORD_TRACE_ID); \
+			LOG_Static(::UE::Logging::Private::FStaticBasicLogRecord{{Format} UE_PRIVATE_LOG_RECORD_SOURCE_LOCATION UE_PRIVATE_LOG_RECORD_TRACE_ID}); \
 		if constexpr (::UE::Logging::Private::bIsFatal<::ELogVerbosity::Verbosity>) \
 		{ \
 			Condition \
