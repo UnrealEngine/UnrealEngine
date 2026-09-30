@@ -1011,6 +1011,9 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 			{
 				return InType.GetValueType() == EPropertyBagPropertyType::Enum ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;
 			});
+
+			// Enums have multiple types, so generally allow for struct expansion so they can be reached (We can't filter by type)
+			PickerArgs.bAllowStructExpansion = true;
 		}
 
 		// Write a Variable binding.
@@ -1030,8 +1033,13 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 		});
 
 		// Write a SubProperty binding.
-		PickerArgs.OnSubPropertyVariablePicked = FOnSubPropertyVariablePicked::CreateSPLambda(this, [this, SetBindingDirect](const FAnimNextSoftVariableReference& TopVarRef, const TArray<FName>& SubPropertyPath, const FAnimNextParamType& /*LeafType*/)
+		PickerArgs.OnSubPropertyVariablePicked = FOnSubPropertyVariablePicked::CreateSPLambda(this, [this, SetBindingDirect](const FAnimNextSoftVariableReference& TopVarRef, const TArray<FName>& SubPropertyPath, const FAnimNextParamType& LeafType)
 		{
+			if (IsBindableA<FBindableEnum>() && LeafType.IsValid())
+			{
+				StampEnumClassOnSelection(const_cast<UEnum*>(Cast<UEnum>(LeafType.GetValueTypeObject())));
+			}
+
 			FUAFPropertyBinding NewBinding;
 			NewBinding.SourceType = EUAFBindingSourceType::SubProperty;
 			NewBinding.SourceVariable = FAnimNextVariableReference(TopVarRef);
