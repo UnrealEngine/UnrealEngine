@@ -13,15 +13,27 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeTypeId.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
 #define UE_API UAFANIMNODE_API
+
+// Declares various implementation details for an anim node
+#define UAF_DECLARE_ANIMNODE(AnimNodeName) UAF_DECLARE_ANIMNODE_WITH_ID(AnimNodeName, #AnimNodeName)
+
+// As UAF_DECLARE_ANIMNODE, but names the type explicitly. The id is hashed from this string, so two
+// node types that share an unqualified name need one of them to say which it is.
+#define UAF_DECLARE_ANIMNODE_WITH_ID(AnimNodeName, AnimNodeIdString) \
+	static constexpr UE::UAF::FUAFAnimNodeTypeId AnimNodeTypeId = UE::UAF::FUAFAnimNodeTypeId::MakeFromString(TEXT(AnimNodeIdString)); \
+	virtual UE::UAF::FUAFAnimNodeTypeId GetTypeId() const override { return AnimNodeTypeId; }
 
 struct FAnimNextEvaluationTask;
 class FReferenceCollector;
 
 namespace UE::UAF
 {
+	class FUAFNetArchive;
+
 	// Smart pointer to an instance of FUAFAnimNode
 	using FUAFAnimNodePtr = TRefCountPtr<class FUAFAnimNode>;
 
@@ -70,6 +82,33 @@ namespace UE::UAF
 		// We prohibit creating an anim node without an update context
 		FUAFAnimNode() = delete;
 
+		// Builds a node without an update context, for the clone path to read state into. It cannot be
+		// updated until PostNetSerialize has wired it up.
+		explicit FUAFAnimNode(EForceInit);
+
+		// Names this node's type in a snapshot. A compile time constant, so a buffer can be read back
+		// without the reflection system resolving anything.
+		virtual FUAFAnimNodeTypeId GetTypeId() const;
+
+		// Reads or writes everything this node needs to run again through the archive
+		// A clone is built through the EForceInit constructor and then reads this back, so it has to cover
+		// what a constructor would have derived as well as the state that accumulates. Topology is written
+		// by the tree walker in UAFAnimNodeSerialization.h, not here. Nodes that take part in snapshots
+		// override this. The base writes nothing: a node that does not override it and has no type id is
+		// refused by a clone, but a restore onto a live tree skips its state without a word.
+		// LoadAnimNodeState also reads this into a live node and never runs PostNetSerialize afterwards, so a
+		// load must leave a node that was already wired up still consistent, e.g. by reading into objects the
+		// node's AnimOps already point at rather than replacing them.
+		UE_API virtual void NetSerialize(FUAFNetArchive& NetAr);
+
+		// Hands every desc this node was built from to FUAFNetArchive::CollectDescriptor. Saving a tree calls
+		// this on every node before any NetSerialize, so each desc has an index before a record refers to it.
+		UE_API virtual void NetCollectDescriptors(FUAFNetArchive& NetAr) const;
+
+		// Performs the context-dependent wiring a constructor would normally do, after a clone has read its
+		// state and children back: registering with GC, resolving component caches, installing AnimOps.
+		UE_API virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context);
+
 		// Resets this node to its initial state
 		// This must be called when a node is re-used
 		// Cannot be called if the node is attached to a parent
@@ -77,6 +116,13 @@ namespace UE::UAF
 
 		// Returns the child at the specified index
 		[[nodiscard]] const FUAFAnimNodePtr& GetChildAt(int32 ChildIndex) const;
+
+		// @todo: remove this API after removing TUAFInlineAnimNode
+		// 
+		// Returns the child at the specified index when this node holds it as a member instead of allocating
+		// it, nullptr otherwise. The clone path reads that child's record into the member rather than into a
+		// fresh allocation the owner would never look at.
+		[[nodiscard]] virtual FUAFAnimNode* GetInlineChildAt(int32 ChildIndex) { return nullptr; }
 
 		// Returns the first child
 		[[nodiscard]] const FUAFAnimNodePtr& GetFirstChild() const;
@@ -336,6 +382,7 @@ namespace UE::UAF
 #endif
 
 		friend class FUAFAnimNodeInterfaceCache;
+		friend struct FUAFAnimNodeCloneAccess;
 	};
 
 	// Constructs a new anim node of the specified type with the provided arguments and returns a smart pointer to it
@@ -355,6 +402,20 @@ namespace UE::UAF
 
 	inline FUAFAnimNode::FUAFAnimNode(FUAFAnimGraphUpdateContext& Context)
 	{
+	}
+
+	inline FUAFAnimNode::FUAFAnimNode(EForceInit)
+	{
+#if DO_CHECK
+		// There is no update context to initialize against, so satisfy the destructor's invariant here
+		bIsInitialized = true;
+#endif
+	}
+
+	inline FUAFAnimNodeTypeId FUAFAnimNode::GetTypeId() const
+	{
+		// The base is never cloned directly, so it deliberately has no id of its own
+		return FUAFAnimNodeTypeId();
 	}
 
 	template<class AnimNodeType>

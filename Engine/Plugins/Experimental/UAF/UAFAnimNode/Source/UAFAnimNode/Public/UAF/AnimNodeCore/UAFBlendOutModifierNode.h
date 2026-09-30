@@ -20,7 +20,18 @@ namespace UE::UAF
 	class FUAFBlendOutModifierNode : public FUAFModifierAnimNode
 	{
 	public:
+		// The id lets a timed transition's inline source modifier check its record. Deliberately no clone
+		// factory: a derived type that does not declare its own id inherits this one and would clone as this
+		// type instead of being refused.
+		UAF_DECLARE_ANIMNODE(FUAFBlendOutModifierNode)
+
+		explicit FUAFBlendOutModifierNode(EForceInit) : FUAFModifierAnimNode(ForceInit) {}
+
 		UE_API explicit FUAFBlendOutModifierNode(FUAFAnimGraphUpdateContext& Context);
+
+		// FUAFAnimNode impl
+		UE_API virtual void NetSerialize(FUAFNetArchive& NetAr) override;
+		UE_API virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context) override;
 
 		// Returns whether or not the pose we wrap is blending out
 		[[nodiscard]] bool IsBlendingOut() const;

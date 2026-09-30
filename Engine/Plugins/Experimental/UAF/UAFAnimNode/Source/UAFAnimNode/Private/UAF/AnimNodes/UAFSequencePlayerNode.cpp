@@ -2,6 +2,9 @@
 
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 
+#include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeSerialization.h"
+
 #include "AnimationRuntime.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Graph/AnimNextAnimationGraph.h"
@@ -11,6 +14,11 @@
 #include "UAF/Synchronization/UAFSynchronizationData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFSequencePlayerNode)
+
+UAF_IMPLEMENT_ANIMNODE_CLONE(UE::UAF::FUAFSequencePlayerNode);
+
+// Motion matching and the chooser build the wrapped form from code, and it is a node type of its own
+UAF_IMPLEMENT_ANIMNODE_CLONE(UE::UAF::TUAFAnimNodeDescContainer<UE::UAF::FUAFSequencePlayerNode>);
 
 namespace UE::UAF
 {
@@ -85,6 +93,42 @@ namespace UE::UAF
 			}
 
 			SetPostAnimOp(&DecompressAnimOp);
+		}
+		else
+		{
+			SetPostAnimOp(FUAFNullAnimOp::Get());
+		}
+	}
+
+	void FUAFSequencePlayerNode::NetSerialize(FUAFNetArchive& NetAr)
+	{
+		FUAFAnimNode::NetSerialize(NetAr);
+
+		FUAFMemoryArchive& Ar = NetAr;
+
+		// SyncData is re-resolved from the sequence in PostNetSerialize, and SyncCache is rebuilt by
+		// FindPhaseForTime, so neither is written
+		Ar << CurrentPhase;
+		Ar << PhaseVelocity;
+		DecompressAnimOp.NetSerialize(Ar);
+	}
+
+	void FUAFSequencePlayerNode::PostNetSerialize(FUAFAnimGraphUpdateContext& Context)
+	{
+		FUAFAnimNode::PostNetSerialize(Context);
+
+		InitializeAs<FUAFSequencePlayerNode>(Context);
+
+		if (const UAnimSequence* Sequence = DecompressAnimOp.GetAnimSequence())
+		{
+			DecompressAnimOp.SetDebugOwner(this);
+			SetPostAnimOp(&DecompressAnimOp);
+
+			SyncData = Sequence->FindMetaDataByClass<UUAFSynchronizationData>();
+			if (SyncData != nullptr && SyncData->PhaseTracks.Num() == 0)
+			{
+				SyncData = nullptr;
+			}
 		}
 		else
 		{

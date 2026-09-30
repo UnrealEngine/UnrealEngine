@@ -4,8 +4,11 @@
 
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeSerialization.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFSimpleTransitionNode)
+
+UAF_IMPLEMENT_ANIMNODE_CLONE(UE::UAF::FUAFSimpleTransitionNode);
 
 namespace UE::UAF
 {
@@ -59,5 +62,27 @@ namespace UE::UAF
 		return FUAFSimpleTransitionDesc::StaticStruct();
 	}
 #endif
+
+	void FUAFSimpleTransitionNode::NetSerialize(FUAFNetArchive& NetAr)
+	{
+		FUAFTimedTransitionNode::NetSerialize(NetAr);
+	}
+
+	void FUAFSimpleTransitionNode::PostNetSerialize(FUAFAnimGraphUpdateContext& Context)
+	{
+		FUAFTimedTransitionNode::PostNetSerialize(Context);
+
+		// A completed transition has already cleared its op and pruned its source
+		InitializeAs<FUAFSimpleTransitionNode>(Context);
+
+		if (!IsComplete() && GetSource() && GetTarget())
+		{
+			BlendAnimOp.SetDebugOwner(this);
+			BlendAnimOp.SetBlendOption(BlendOption);
+			BlendAnimOp.SetInterpolationAlpha(GetTargetWeight());
+
+			SetPostAnimOp(&BlendAnimOp);
+		}
+	}
 
 }

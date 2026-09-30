@@ -23,6 +23,9 @@ namespace UE::UAF
 	public:
 		explicit TUAFInlineAnimNode(FUAFAnimGraphUpdateContext& Context);
 
+		// For an owner built by the clone path. The wrapped node is wired up by the owner's PostNetSerialize.
+		explicit TUAFInlineAnimNode(EForceInit);
+
 		// Returns a mutable pointer to the wrapped anim node
 		[[nodiscard]] AnimNodeType* Get();
 
@@ -47,6 +50,15 @@ namespace UE::UAF
 		: Node(Context)
 	{
 		// Add a reference we never remove, so ref counted pointers will never delete this inline instance
+		Node.AddRef();
+	}
+
+	template <class AnimNodeType>
+	inline TUAFInlineAnimNode<AnimNodeType>::TUAFInlineAnimNode(EForceInit)
+		: Node(ForceInit)
+	{
+		// Same reference the context constructor takes: an inline node lives in this wrapper, so a ref
+		// counted pointer must never delete it
 		Node.AddRef();
 	}
 

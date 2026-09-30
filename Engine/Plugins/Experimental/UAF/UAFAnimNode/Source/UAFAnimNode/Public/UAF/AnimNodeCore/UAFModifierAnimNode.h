@@ -23,6 +23,15 @@ namespace UE::UAF
 	 */
 	struct FUAFModifierAnimNode : public FUAFAnimNode
 	{
+		// Deliberately no id of its own: every derived type would inherit it and name itself a plain modifier.
+		// Still flags itself a modifier as the context constructor does, or a clone would stop every
+		// StopAtNonModifier search, and a transition nested under a source modifier would notify itself.
+		explicit FUAFModifierAnimNode(EForceInit)
+			: FUAFAnimNode(ForceInit)
+		{
+			SetIsModifier(true);
+		}
+
 		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("FUAFModifierAnimNode"));
 
 		// Returns the modifier child

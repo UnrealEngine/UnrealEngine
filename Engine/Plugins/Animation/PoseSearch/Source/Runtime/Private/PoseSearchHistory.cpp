@@ -1310,11 +1310,89 @@ bool FPoseIndicesHistory::operator==(const FPoseIndicesHistory& Other) const
 	return IndexToTime.OrderIndependentCompareEqual(Other.IndexToTime);
 }
 
+FArchive& operator<<(FArchive& Ar, FHistoricalPoseIndex& Index)
+{
+	Ar << Index.PoseIndex;
+	Ar << Index.DatabaseKey;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FPoseIndicesHistory& History)
+{
+	Ar << History.IndexToTime;
+	return Ar;
+}
+
 } // namespace UE::PoseSearch
 
 
 //////////////////////////////////////////////////////////////////////////
 // FPoseSearchHistory
+FArchive& operator<<(FArchive& Ar, FPoseSearchHistory& History)
+{
+	Ar << History.Trajectory;
+	Ar << History.MaxNumPoses;
+	Ar << History.SamplingInterval;
+	Ar << History.TrajectorySpeedMultiplier;
+
+	Ar << History.LastUpdateSkeleton;
+
+	Ar << History.BoneToTransformMap;
+	Ar << History.CollectedCurves;
+	Ar << History.BoneToTransformMapTypeHash;
+
+	// TRingBuffer has no archive support of its own, so the entries travel as a count followed by the
+	// entries oldest first, which is the order GetEntry reports them in
+	int32 NumEntries = History.Entries.Num();
+	Ar << NumEntries;
+
+	if (Ar.IsLoading())
+	{
+		// A count beyond what is left of the archive cannot be honest. EvaluateComponentSpace leaves at most
+		// one entry past MaxNumPoses, the future root bone entry, which the next update pops before anything else.
+		const int64 TotalSize = Ar.TotalSize();
+		const bool bCountFitsInArchive = TotalSize < 0 || NumEntries <= TotalSize - Ar.Tell();
+		const int64 MaxNumEntries = static_cast<int64>(History.MaxNumPoses) + 1;
+		if (Ar.IsError() || NumEntries < 0 || NumEntries > MaxNumEntries || !bCountFitsInArchive)
+		{
+			Ar.SetError();
+			return Ar;
+		}
+
+		// No capacity: both bounds above come out of the buffer, and an entry is far larger than the byte
+		// the archive check allows it, so reserving for the count would let a corrupt one size the allocation
+		History.Entries.Empty();
+		for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+		{
+			Ar << History.Entries.Emplace_GetRef();
+
+			if (Ar.IsError())
+			{
+				return Ar;
+			}
+		}
+
+		// Only a future entry is popped ahead of the update. Any other entry past MaxNumPoses survives it, and the
+		// update only rotates the queue once it holds exactly MaxNumPoses, so the queue would grow every update.
+		if (NumEntries > History.MaxNumPoses && NumEntries > 0 && History.Entries.Last().AccumulatedSeconds <= 0.f)
+		{
+			Ar.SetError();
+			return Ar;
+		}
+	}
+	else
+	{
+		for (UE::PoseSearch::FPoseHistoryEntry& Entry : History.Entries)
+		{
+			Ar << Entry;
+		}
+	}
+
+	Ar << History.PoseIndicesHistory;
+
+	return Ar;
+}
+
 void FPoseSearchHistory::Initialize(int32 InNumPoses, float InSamplingInterval)
 {
 	check(InNumPoses >= 2);

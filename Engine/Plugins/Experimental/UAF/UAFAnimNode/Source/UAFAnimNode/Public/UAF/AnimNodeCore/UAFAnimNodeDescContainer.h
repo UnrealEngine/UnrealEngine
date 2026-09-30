@@ -3,7 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Serialization/Archive.h"
+#include "Templates/TypeHash.h"
+#include "UObject/Class.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeTypeId.h"
+#include "UAF/AnimNodeCore/UAFNetArchive.h"
+
+#include <type_traits>
 
 #define UE_API UAFANIMNODE_API
 
@@ -14,27 +21,98 @@ namespace UE::UAF
 	// A templated Node subclass which is used to wrap an AnimNode instance together with it's Desc data
 	// for cases when nodes are dynamically constructed from code and it's inconvenient to manage the Desc lifetime.
 	// requires BaseNodeType to:
-	//  - type def DescType as the type of Desc it is initialized with
+	//  - type def DescType as the type of Desc it is initialized with, default constructible
 	//  - have a constructor which takes a Context and a const BaseNodeType::DescType& as input
+	// and, when it declares UAF_DECLARE_ANIMNODE to take part in snapshots, to:
+	//  - have an EForceInit constructor
+	//  - have SetDesc(const BaseNodeType::DescType&), which points a clone at the desc copy read back here.
+	//    Required even when empty, so adding a desc pointer to a node cannot silently leave a clone of it
+	//    reading nothing.
 	template <class BaseNodeType>
 	class TUAFAnimNodeDescContainer : public BaseNodeType
 	{
+		static_assert(std::is_base_of_v<FUAFAnimNode, BaseNodeType>,
+			"TUAFAnimNodeDescContainer can only wrap an FUAFAnimNode derived type.");
+
 	public:
-		UE_NONCOPYABLE(TUAFAnimNodeDescContainer);	
-		
+		// Whether the wrapped type opted into snapshots with UAF_DECLARE_ANIMNODE. If not, the container
+		// writes no desc and names no type, so cloning refuses it.
+		static constexpr bool bWrappedTypeIsSerializable = requires { BaseNodeType::AnimNodeTypeId; };
+
+		// What UAF_DECLARE_ANIMNODE gives a concrete node, written out because that macro hashes a literal
+		// and every instantiation would share one id. Distinct from the wrapped type's id, because a
+		// container owns the desc its wrapped node reads and so restores differently.
+		static constexpr FUAFAnimNodeTypeId AnimNodeTypeId = []()
+		{
+			if constexpr (bWrappedTypeIsSerializable)
+			{
+				return FUAFAnimNodeTypeId(
+					HashCombineFast(BaseNodeType::AnimNodeTypeId.GetUID(), FUAFAnimNodeTypeId::MakeFromString(TEXT("TUAFAnimNodeDescContainer")).GetUID()),
+					TEXT("TUAFAnimNodeDescContainer"));
+			}
+			else
+			{
+				return FUAFAnimNodeTypeId();
+			}
+		}();
+
+		virtual FUAFAnimNodeTypeId GetTypeId() const override { return AnimNodeTypeId; }
+
+		UE_NONCOPYABLE(TUAFAnimNodeDescContainer);
+
+		// The desc starts default constructed because the destructor ends its lifetime either way, and
+		// NetSerialize reads the captured one over it
+		explicit TUAFAnimNodeDescContainer(EForceInit)
+			: BaseNodeType(ForceInit)
+		{
+			DescStorage.EmplaceUnchecked();
+		}
+
 		// Forward the additional arguments to the wrapped node. A modifier receives its child through these arguments.
 		template<typename... ArgTypes>
 		TUAFAnimNodeDescContainer(FUAFAnimGraphUpdateContext& Context, const BaseNodeType::DescType& InDesc, ArgTypes&&... Args)
-			: BaseNodeType(Context, SetDesc(InDesc), Forward<ArgTypes>(Args)...)
+			: BaseNodeType(Context, SetInternalDesc(InDesc), Forward<ArgTypes>(Args)...)
 		{
 			this->template InitializeAs<TUAFAnimNodeDescContainer>(Context);
 		}
-		
+
 		virtual ~TUAFAnimNodeDescContainer()
 		{
 			DescStorage.DestroyUnchecked();
 		}
-		
+
+		// This node owns the desc it reads, so it writes the desc by value. UAF_IMPLEMENT_ANIMNODE_CLONE goes
+		// per instantiation, next to the wrapped type's own registration (see UAFSequencePlayerNode.cpp).
+		virtual void NetSerialize(FUAFNetArchive& NetAr) override
+		{
+			BaseNodeType::NetSerialize(NetAr);
+
+			if constexpr (bWrappedTypeIsSerializable)
+			{
+				// The id above fixes the desc type, so it needs no type token of its own
+				BaseNodeType::DescType::StaticStruct()->SerializeItem(NetAr, DescStorage.GetTypedPtr(), nullptr);
+			}
+		}
+
+		virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context) override
+		{
+			if constexpr (bWrappedTypeIsSerializable)
+			{
+				// Before the wrapped type's PostNetSerialize, so its wiring can read the desc the way the
+				// constructor did, and overriding any desc pointer it read out of the archive itself
+				this->SetDesc(*DescStorage.GetTypedPtr());
+
+				BaseNodeType::PostNetSerialize(Context);
+
+				// Registers AddReferencedObjects below, which keeps the desc read back reachable by GC
+				this->template InitializeAs<TUAFAnimNodeDescContainer>(Context);
+			}
+			else
+			{
+				BaseNodeType::PostNetSerialize(Context);
+			}
+		}
+
 		// garbage collection traversal, track any references in Desc
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 		{
@@ -44,8 +122,9 @@ namespace UE::UAF
 		}
 		
 	private:
-		// Copies input InDesc, to internal Desc, and returns a reference to the internal Desc
-		const BaseNodeType::DescType& SetDesc(const BaseNodeType::DescType& InDesc)
+		// Copies input InDesc, to internal Desc, and returns a reference to the internal Desc.
+		// Not named SetDesc, which would hide the wrapped type's hook of that name
+		const BaseNodeType::DescType& SetInternalDesc(const BaseNodeType::DescType& InDesc)
 		{
 			DescStorage.EmplaceUnchecked(InDesc);
 			return *DescStorage.GetTypedPtr();

@@ -2,6 +2,7 @@
 
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFNetArchive.h"
 #include "ObjectTrace.h"
 
 namespace UE::UAF
@@ -33,6 +34,18 @@ namespace UE::UAF
 			TRACE_INSTANCE_LIFETIME_END(UpdateContext->GetHostObject(), DebugInstanceId);
 		}
 #endif
+	}
+
+	void FUAFAnimNode::NetSerialize(FUAFNetArchive& NetAr)
+	{
+	}
+
+	void FUAFAnimNode::NetCollectDescriptors(FUAFNetArchive& NetAr) const
+	{
+	}
+
+	void FUAFAnimNode::PostNetSerialize(FUAFAnimGraphUpdateContext& Context)
+	{
 	}
 
 	void FUAFAnimNode::Reset()

@@ -5,6 +5,7 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
+#include "AnimNode/IUAFAnimNodePoseHistory.h"
 #include "AnimNodes/UAFMirrorNode.h"
 #include "Component/AnimNextComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -22,6 +23,7 @@
 #include "PoseSearch/PoseSearchSchema.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeSerialization.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
@@ -31,6 +33,11 @@
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAFAssetInstance.h"
 #include "VisualLogger/VisualLogger.h"
+
+UAF_IMPLEMENT_ANIMNODE_CLONE(UE::UAF::FMotionMatchingNode);
+
+// Built from code as well as from an asset, and the wrapped form is a node type of its own
+UAF_IMPLEMENT_ANIMNODE_CLONE(UE::UAF::TUAFAnimNodeDescContainer<UE::UAF::FMotionMatchingNode>);
 
 #if ENABLE_ANIM_DEBUG
 namespace UE::UAF::Private
@@ -57,6 +64,64 @@ static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingPlayRateEnabled(
 namespace UE::UAF
 {
 
+namespace Private
+{
+
+// TObjectPtr has no archive form for a const element type
+template<typename ObjectType>
+static void SerializeConstObjectReference(FArchive& Ar, TObjectPtr<const ObjectType>& Object)
+{
+	UObject* MutableObject = const_cast<UObject*>(static_cast<const UObject*>(Object.Get()));
+	Ar << MutableObject;
+
+	if (Ar.IsLoading())
+	{
+		Object = Cast<ObjectType>(MutableObject);
+	}
+}
+
+// FPoseSearchBlueprintResult has no archive form of its own, so this has to be kept in step with it
+static void SerializeSearchResult(FArchive& Ar, FPoseSearchBlueprintResult& Result)
+{
+	Ar << Result.SelectedAnim;
+	Ar << Result.SelectedTime;
+	Ar << Result.bIsContinuingPoseSearch;
+	Ar << Result.WantedPlayRate;
+	Ar << Result.bLoop;
+	Ar << Result.bIsMirrored;
+	Ar << Result.BlendParameters;
+	SerializeConstObjectReference(Ar, Result.SelectedDatabase);
+	Ar << Result.SearchCost;
+	Ar << Result.bIsInteraction;
+	Ar << Result.Role;
+	Ar << Result.RoleIndex;
+	Ar << Result.ActorRootTransforms;
+	Ar << Result.ActorRootBoneTransforms;
+
+	// Each element is a const TObjectPtr, which TArray's operator<< cannot carry
+	int32 NumAnimContexts = Result.AnimContexts.Num();
+	Ar << NumAnimContexts;
+
+	if (Ar.IsLoading())
+	{
+		if (!IsPlausibleSnapshotCount(Ar, NumAnimContexts))
+		{
+			// The walk checks the error flag after every node and reports which one
+			Ar.SetError();
+			return;
+		}
+
+		Result.AnimContexts.SetNum(NumAnimContexts);
+	}
+
+	for (TObjectPtr<const UObject>& AnimContext : Result.AnimContexts)
+	{
+		SerializeConstObjectReference(Ar, AnimContext);
+	}
+}
+
+} // namespace Private
+
 //////////////////////////////////////////////////////////////////////////
 // FUAFMotionMatchingWarpAnimOp
 //
@@ -68,6 +133,23 @@ FUAFMotionMatchingWarpAnimOp::FUAFMotionMatchingWarpAnimOp()
 	: FUAFAnimOp(1, 1)
 {
 	InitializeAs<FUAFMotionMatchingWarpAnimOp>();
+}
+
+void FUAFMotionMatchingWarpAnimOp::NetSerialize(FArchive& Ar)
+{
+	FUAFAnimOp::NetSerialize(Ar);
+
+	// The per-frame values are resolved every PreUpdate, but a restored tree can be evaluated before it is
+	// updated. HostObject stays out: it is an editor-only VisualLogger aid the next PreUpdate reassigns.
+	Ar << bEnabled;
+	Private::SerializeSearchResult(Ar, SearchResult);
+	Ar << ComponentTransform;
+	Ar << CurrentResultRoleIndex;
+	Ar << bWarpUsingRootBone;
+	Ar << WarpingRotationRatio;
+	Ar << WarpingTranslationRatio;
+	Ar << WarpingRotationCurveName;
+	Ar << WarpingTranslationCurveName;
 }
 
 void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
@@ -210,7 +292,7 @@ void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eval
 
 FMotionMatchingNode::FMotionMatchingNode(FUAFAnimGraphUpdateContext& Context, const FMotionMatchingNodeDesc& InData)
 	: FUAFAnimNode(Context)
-	, Data(InData)
+	, Data(&InData)
 	, BlendStack(Context)
 {
 	InitializeAs<FMotionMatchingNode>(Context);
@@ -218,6 +300,11 @@ FMotionMatchingNode::FMotionMatchingNode(FUAFAnimGraphUpdateContext& Context, co
 	// The blend stack hosts the selected animation graph (IBlendStack trait dependency).
 	AddChild(BlendStack.Get());
 
+	WarpAnimOp.bWarpUsingRootBone = InData.bWarpUsingRootBone;
+	WarpAnimOp.WarpingRotationRatio = InData.WarpingRotationRatio;
+	WarpAnimOp.WarpingTranslationRatio = InData.WarpingTranslationRatio;
+	WarpAnimOp.WarpingRotationCurveName = InData.WarpingRotationCurveName;
+	WarpAnimOp.WarpingTranslationCurveName = InData.WarpingTranslationCurveName;
 	WarpAnimOp.SetDebugOwner(this);
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
@@ -227,24 +314,31 @@ FMotionMatchingNode::FMotionMatchingNode(FUAFAnimGraphUpdateContext& Context, co
 
 const UE::PoseSearch::IPoseHistory* FMotionMatchingNode::GetPoseHistory(FUAFAnimGraphUpdateContext& Context) const
 {
-	if (!Data.PoseHistory.IsValid())
+	// An explicitly named variable wins: it is the only way to reach a collector this node does not sit under
+	if (Data->PoseHistory.IsValid())
 	{
+		if (const FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner())
+		{
+			FPoseHistoryReference Reference;
+			if (VariablesOwner->GetVariable(Data->PoseHistory, Reference) == EPropertyBagResult::Success)
+			{
+				return Reference.PoseHistory.Get();
+			}
+		}
+
 		return nullptr;
 	}
 
-	const FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
-	if (!VariablesOwner)
+	// Raw parents, one node at a time: see IUAFAnimNodePoseHistory for why FindInterface cannot do this
+	for (const FUAFAnimNode* Ancestor = GetParent(); Ancestor != nullptr; Ancestor = Ancestor->GetParent())
 	{
-		return nullptr;
+		if (const IUAFAnimNodePoseHistory* PoseHistoryNode = Cast<IUAFAnimNodePoseHistory>(Ancestor))
+		{
+			return PoseHistoryNode->GetPoseHistory();
+		}
 	}
 
-	FPoseHistoryReference Reference;
-	if (VariablesOwner->GetVariable(Data.PoseHistory, Reference) != EPropertyBagResult::Success)
-	{
-		return nullptr;
-	}
-
-	return Reference.PoseHistory.Get();
+	return nullptr;
 }
 
 void FMotionMatchingNode::JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context, float DesiredPlayRate)
@@ -307,7 +401,7 @@ void FMotionMatchingNode::JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context
 		}
 	}
 
-	BlendStack->TransitionTo(Context, PlayerNode, Data.Transition.GetPtr());
+	BlendStack->TransitionTo(Context, PlayerNode, Data->Transition.GetPtr());
 }
 
 void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -316,10 +410,15 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	SCOPED_NAMED_EVENT(AnimNode_Update_MotionMatching, FColor::Blue);
 
+	if (!ensure(Data.IsInitialized()))
+	{
+		return;
+	}
+
 	const UE::PoseSearch::IPoseHistory* PoseHistory = GetPoseHistory(Context);
 	if (!PoseHistory)
 	{
-		UE_LOGF(LogPoseSearch, Error, "FMotionMatchingNode::PreUpdate, missing pose history (is a Pose History node feeding the '%ls' variable?)", *Data.PoseHistory.GetName().ToString());
+		UE_LOGF(LogPoseSearch, Error, "FMotionMatchingNode::PreUpdate, missing pose history (needs a Pose History node above this one, or one feeding the '%ls' variable)", *Data->PoseHistory.GetName().ToString());
 		return;
 	}
 
@@ -341,10 +440,9 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	//@todo: figure out the blend time from the Transition
 	const float BlendTime = 0.f;
 
-	const TArrayView<const FPoseSearchInteractionAvailability> Availabilities = Data.Availabilities;
 	// MotionMatchInteraction synchronizes and integrates MotionMatchingState.SearchResult internally
-	UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities, AnimContext, FName(), PoseHistory,
-		Data.bValidateResultAgainstAvailabilities, Data.bKeepInteractionAlive, BlendTime, DeltaTime);
+	UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Data->Availabilities, AnimContext, FName(), PoseHistory,
+		Data->bValidateResultAgainstAvailabilities, Data->bKeepInteractionAlive, BlendTime, DeltaTime);
 
 	// performing the regular single character motion matching search in case there's no MM interaction
 	if (!MotionMatchingState.SearchResult.bIsInteraction)
@@ -392,25 +490,24 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 			}
 		};
 
-		if (Data.Databases.HasBinding())
+		if (Data->Databases.HasBinding())
 		{
-			AppendDatabases(Data.Databases.GetValue<TArray<TObjectPtr<UObject>>>(Instance));
+			AppendDatabases(Data->Databases.GetValue<TArray<TObjectPtr<UObject>>>(Instance));
 		}
-		else if (const TArray<TObjectPtr<UObject>>* ConstantDatabases = Data.Databases.GetConstantValuePtr<TArray<TObjectPtr<UObject>>>())
+		else if (const TArray<TObjectPtr<UObject>>* ConstantDatabases = Data->Databases.GetConstantValuePtr<TArray<TObjectPtr<UObject>>>())
 		{
 			AppendDatabases(*ConstantDatabases);
 		}
 
-		FFloatInterval PoseSearchPlayRate = Data.PlayRate;
+		FFloatInterval PoseSearchPlayRate = Data->PlayRate;
 #if ENABLE_ANIM_DEBUG
 		const bool bPoseSearchPlayRateEnabled = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::UAF::Private::EPlayRateState::Enabled || GVarAnimNodeMotionMatchingPlayRateEnabled == UE::UAF::Private::EPlayRateState::PoseSearchOnly;
 		PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
 #endif // ENABLE_ANIM_DEBUG
 
-		const float SearchThrottleTime = Data.SearchThrottleTime.GetValue(Instance);
+		const float SearchThrottleTimeValue = Data->SearchThrottleTime.GetValue(Instance);
 
-		FPoseSearchEvent EventToSearch = Data.EventToSearch;
-		FSearchContext SearchContext(0.f, Data.PoseJumpThresholdTime, EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate));
+		FSearchContext SearchContext(0.f, Data->PoseJumpThresholdTime, Data->EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate));
 
 		FChooserEvaluationContext ChooserEvaluationContext(const_cast<UObject*>(AnimContext));
 		if (Instance)
@@ -422,7 +519,7 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		// If we can't advance or enough time has elapsed since the last pose jump then search
 		bool bSearch = true;
 		FSearchResult SearchResult;
-		if (MotionMatchingState.ElapsedPoseSearchTime < SearchThrottleTime)
+		if (MotionMatchingState.ElapsedPoseSearchTime < SearchThrottleTimeValue)
 		{
 			SearchResult.InitFrom(MotionMatchingState.SearchResult);
 			SearchContext.UpdateContinuingPoseSearchResult(SearchResult, SearchResult);
@@ -441,7 +538,7 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 			}
 
 			FPoseSearchContinuingProperties ContinuingProperties;
-			ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, Data.NextUpdateInterruptMode.GetValue<EPoseSearchInterruptMode>(Instance));
+			ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, Data->NextUpdateInterruptMode.GetValue<EPoseSearchInterruptMode>(Instance));
 			FSearchResults_Single SearchResults;
 			UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties, SearchResults);
 			SearchResult = SearchResults.GetBestResult();
@@ -465,13 +562,13 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 		}
 
-		const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory->GetTrajectorySpeedMultiplier(), EventToSearch);
+		const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory->GetTrajectorySpeedMultiplier(), Data->EventToSearch);
 		MotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
 
 		if (const FPoseIndicesHistory* PoseIndicesHistory = PoseHistory->GetPoseIndicesHistory())
 		{
 			// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
-			const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(SearchResult, DeltaTime, Data.PoseReselectHistory.GetValue(Instance));
+			const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(SearchResult, DeltaTime, Data->PoseReselectHistory.GetValue(Instance));
 		}
 	}
 
@@ -489,7 +586,7 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	PublishResults(Context);
 
 	// Write the interaction alignment transform variable (FMotionMatchingTrait::PreUpdate)
-	if (MotionMatchingState.SearchResult.bIsInteraction && Data.bEnableWarp)
+	if (MotionMatchingState.SearchResult.bIsInteraction && Data->bEnableWarp)
 	{
 		if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(MotionMatchingState.SearchResult.SelectedAnim))
 		{
@@ -502,14 +599,14 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 				TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedTransforms;
 				FullAlignedTransforms.SetNum(NumRoles);
 
-				CalculateFullAlignedTransforms(MotionMatchingState.SearchResult, MultiAnimAsset->GetPlayLength(FVector::ZeroVector), 0.f, Data.bWarpUsingRootBone, FullAlignedTransforms);
+				CalculateFullAlignedTransforms(MotionMatchingState.SearchResult, MultiAnimAsset->GetPlayLength(FVector::ZeroVector), 0.f, WarpAnimOp.bWarpUsingRootBone, FullAlignedTransforms);
 
-				if (Data.AlignmentTransformVariableName != NAME_None)
+				if (Data->AlignmentTransformVariableName != NAME_None)
 				{
 					if (FUAFAssetInstance* Instance = Context.GetVariablesOwner())
 					{
 						PRAGMA_DISABLE_DEPRECATION_WARNINGS
-						Instance->SetVariable(FAnimNextVariableReference(Data.AlignmentTransformVariableName), FullAlignedTransforms[CurrentResultRoleIndex]);
+						Instance->SetVariable(FAnimNextVariableReference(Data->AlignmentTransformVariableName), FullAlignedTransforms[CurrentResultRoleIndex]);
 						PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
@@ -519,7 +616,7 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	// Resolve the warp AnimOp values for this frame (FMotionMatchingTrait::PostEvaluate)
 	WarpAnimOp.bEnabled = false;
-	if (Data.bEnableWarp && MotionMatchingState.SearchResult.bIsInteraction)
+	if (Data->bEnableWarp && MotionMatchingState.SearchResult.bIsInteraction)
 	{
 		if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(MotionMatchingState.SearchResult.SelectedAnim))
 		{
@@ -537,11 +634,6 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 							WarpAnimOp.SearchResult = MotionMatchingState.SearchResult;
 							WarpAnimOp.ComponentTransform = SkeletalMeshComponent->GetComponentTransform();
 							WarpAnimOp.CurrentResultRoleIndex = CurrentResultRoleIndex;
-							WarpAnimOp.bWarpUsingRootBone = Data.bWarpUsingRootBone;
-							WarpAnimOp.WarpingRotationRatio = Data.WarpingRotationRatio;
-							WarpAnimOp.WarpingTranslationRatio = Data.WarpingTranslationRatio;
-							WarpAnimOp.WarpingRotationCurveName = Data.WarpingRotationCurveName;
-							WarpAnimOp.WarpingTranslationCurveName = Data.WarpingTranslationCurveName;
 #if ENABLE_ANIM_DEBUG && WITH_EDITORONLY_DATA
 							WarpAnimOp.HostObject = AnimContext;
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITORONLY_DATA
@@ -559,7 +651,7 @@ void FMotionMatchingNode::PublishResults(FUAFAnimGraphUpdateContext& Context) co
 {
 	using namespace UE::PoseSearch;
 
-	const FName ResultOutputVariableName = Data.MotionMatchingResultVariableName;
+	const FName ResultOutputVariableName = Data->MotionMatchingResultVariableName;
 	if (ResultOutputVariableName == NAME_None)
 	{
 		return;
@@ -644,6 +736,54 @@ void* FMotionMatchingNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAF
 	}
 
 	return nullptr;
+}
+
+void FMotionMatchingNode::NetSerialize(FUAFNetArchive& NetAr)
+{
+	FUAFAnimNode::NetSerialize(NetAr);
+
+	NetAr.SerializeDescriptor(Data);
+
+	FUAFMemoryArchive& Ar = NetAr;
+
+	// MotionMatchingState::PoseIndicesHistory is deprecated and unused here: the reselect history lives in
+	// the pose history node. The blend stack is child 0, so the tree walk carries it.
+	Private::SerializeSearchResult(Ar, MotionMatchingState.SearchResult);
+	Ar << MotionMatchingState.ElapsedPoseSearchTime;
+
+	WarpAnimOp.NetSerialize(Ar);
+
+	// Anim contexts are the other interacting characters, spawned at runtime, so a path to one names nothing
+	// or a different actor elsewhere. The warp op keeps its own copy of the result after an interaction ends.
+	if (!MotionMatchingState.SearchResult.AnimContexts.IsEmpty() || !WarpAnimOp.SearchResult.AnimContexts.IsEmpty())
+	{
+		UAF_ANIMNODE_STATE_NOT_PORTABLE(FMotionMatchingNode);
+	}
+}
+
+void FMotionMatchingNode::NetCollectDescriptors(FUAFNetArchive& NetAr) const
+{
+	FUAFAnimNode::NetCollectDescriptors(NetAr);
+
+	if (Data.IsInitialized())
+	{
+		NetAr.CollectDescriptor(*Data);
+	}
+}
+
+void FMotionMatchingNode::PostNetSerialize(FUAFAnimGraphUpdateContext& Context)
+{
+	FUAFAnimNode::PostNetSerialize(Context);
+
+	// Unlike the constructor this must not attach the blend stack: the tree walk already did
+	InitializeAs<FMotionMatchingNode>(Context);
+
+	WarpAnimOp.SetDebugOwner(this);
+	SetPostAnimOp(WarpAnimOp.bEnabled ? &WarpAnimOp : nullptr);
+
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+	RegisterInterfaceCache(CachedTimelineInterface);
+#endif
 }
 
 } // namespace UE::UAF

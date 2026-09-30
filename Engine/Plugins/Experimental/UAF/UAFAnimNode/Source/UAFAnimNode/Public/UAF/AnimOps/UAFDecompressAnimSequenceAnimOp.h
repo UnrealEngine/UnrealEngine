@@ -78,6 +78,7 @@ namespace UE::UAF
 		void SetPoseAttributeRequestsView(const FUAFPoseAttributeRequestsView* InRequestsView);
 
 		// FUAFAnimOp impl
+		UE_API virtual void NetSerialize(FArchive& Ar) override;
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 		UE_API virtual void EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator) override;
 

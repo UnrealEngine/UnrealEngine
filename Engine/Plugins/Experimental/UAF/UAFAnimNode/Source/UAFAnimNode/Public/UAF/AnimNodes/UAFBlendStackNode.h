@@ -35,9 +35,17 @@ enum class EBlendStackEvaluationFrequency : uint8
 class FUAFBlendStackNode : public FUAFAnimNode, public IUAFTransitionContainerNode
 {
 public:
+	// The id lets a motion matching node's inline blend stack check its record. Deliberately no clone
+	// factory: a derived type that does not declare its own id inherits this one and would clone as this
+	// type instead of being refused.
+	UAF_DECLARE_ANIMNODE(FUAFBlendStackNode)
+
+	explicit FUAFBlendStackNode(EForceInit) : FUAFAnimNode(ForceInit) {}
 	UAFANIMNODE_API FUAFBlendStackNode(FUAFAnimGraphUpdateContext& Context);
 
 	// FAnimNode
+	UAFANIMNODE_API virtual void NetSerialize(FUAFNetArchive& NetAr) override;
+	UAFANIMNODE_API virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context) override;
 	UAFANIMNODE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 	UAFANIMNODE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 
@@ -51,8 +59,8 @@ public:
 	bool HasValidChild() const;
 		
 #if UAF_TRACE_ENABLED
-		virtual FString GetDebugName() const override;
-		virtual UStruct* GetDebugStruct() const override;
+		UAFANIMNODE_API virtual FString GetDebugName() const override;
+		UAFANIMNODE_API virtual UStruct* GetDebugStruct() const override;
 #endif
 
 protected:

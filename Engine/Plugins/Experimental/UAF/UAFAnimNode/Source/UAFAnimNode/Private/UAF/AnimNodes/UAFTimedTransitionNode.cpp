@@ -3,6 +3,7 @@
 #include "UAF/AnimNodes/UAFTimedTransitionNode.h"
 
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFNetArchive.h"
 #include "UAF/AnimNodeCore/UAFTransitionDesc.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 
@@ -344,4 +345,18 @@ namespace UE::UAF
 	}
 #endif
 	
+	void FUAFTimedTransitionNode::NetSerialize(FUAFNetArchive& NetAr)
+	{
+		FUAFAnimNode::NetSerialize(NetAr);
+
+		FUAFMemoryArchive& Ar = NetAr;
+
+		Ar << Duration;
+		Ar << BlendOption;
+		Ar << PhaseSync;
+
+		Ar << TimeRemaining;
+		Ar << bNestedTransitionComplete;
+	}
+
 }

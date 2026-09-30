@@ -4,6 +4,7 @@
 
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
+#include "UAF/AnimNodeCore/UAFNetArchive.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 
@@ -115,6 +116,25 @@ void* FUAFBlendStackNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeV
 void FUAFBlendStackNode::NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode)
 {
 	bTransitionCompleted = true;
+}
+
+void FUAFBlendStackNode::NetSerialize(FUAFNetArchive& NetAr)
+{
+	FUAFAnimNode::NetSerialize(NetAr);
+
+	FUAFMemoryArchive& Ar = NetAr;
+
+	// Consumed by the next update to prune the stack; dropping it keeps a finished source alive an update longer
+	Ar << bTransitionCompleted;
+}
+
+void FUAFBlendStackNode::PostNetSerialize(FUAFAnimGraphUpdateContext& Context)
+{
+	FUAFAnimNode::PostNetSerialize(Context);
+
+	// The EForceInit constructor skips this, and clusters only run a node's PreUpdate, which prunes the
+	// stack and picks its output AnimOp, when InitializeAs has recorded that it has one
+	InitializeAs<FUAFBlendStackNode>(Context);
 }
 
 }
