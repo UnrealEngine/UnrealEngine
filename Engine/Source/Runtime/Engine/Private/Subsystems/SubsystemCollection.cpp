@@ -529,14 +529,16 @@ void FSubsystemCollectionBase::AddAndInitializeSubsystems(TConstArrayView<UClass
 	{
 		// Only mark ourselves as populating now - some subsystems call GetSubsystem in their ShouldCreateSubsystem 
 		TGuardValue PopulatingGuard(Initialization, &LocalInitialization);
-		for (TPair<UClass*, UClass*> Pair : LocalInitialization.ClassMap)
+
+		// Use TIterator to allow re-entrant addition to classmap while iterating it
+		for (TMap<UClass*, UClass*>::TIterator Iter = LocalInitialization.ClassMap.CreateIterator(); Iter; ++Iter)
 		{
 			// Only initialize the requested classes, other keys are for finding via the inheritence hierarchy 
 			// with re-entrant calls to GetSubsystem
 			// Skip creation if we created the subsystem re-entrantly
-			if (Pair.Key == Pair.Value && !SubsystemMap.Contains(Pair.Key))
+			if (Iter->Key == Iter->Value && !SubsystemMap.Contains(Iter->Key))
 			{
-				AddAndInitializeValidatedSubsystem(Pair.Key);
+				AddAndInitializeValidatedSubsystem(Iter->Key);
 			}
 		}
 	}
