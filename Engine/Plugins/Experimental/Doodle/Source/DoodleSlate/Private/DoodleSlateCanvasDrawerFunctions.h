@@ -8,16 +8,20 @@
 #include "Math/Color.h"
 #include "Math/IntRect.h"
 #include "Math/MathFwd.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RHIResources.h"
 #include "RenderGraphUtils.h"
-#include "Templates/SharedPointer.h"
 
 class FBatchedElements;
 class FRDGBuilder;
 class FRDGTexture;
 class FRHIBlendState;
+class FRHICommandListBase;
 class FRHIDepthStencilState;
 class FSceneView;
 struct FMeshPassProcessorRenderState;
+
+DECLARE_GPU_STAT_NAMED_EXTERN(DoodleCanvas, TEXT("Doodle Canvas"));
 
 namespace UE::Doodle
 {
@@ -25,34 +29,51 @@ namespace UE::Doodle
 struct FGeometryScene;
 struct FSlateSceneDrawParams;
 
+/** GPU copy of a geometry scene, uploaded once and drawn from until the scene is replaced. */
+struct FGeometrySceneBuffers
+{
+	bool IsValid() const
+	{
+		return Positions.IsValid() && Colors.IsValid() && Indices.IsValid();
+	}
+
+	/** Vertex positions of the scene */
+	FBufferRHIRef Positions;
+
+	/** Vertex colors of the scene, parallel to the positions */
+	FBufferRHIRef Colors;
+
+	/** Triangle indices of the scene, addressing the scene's vertices */
+	FBufferRHIRef Indices;
+
+	/** Number of vertices in the position and color buffers */
+	uint32 NumVertices = 0;
+};
+
+/** Consecutive triangles to draw from the scene index buffer. */
+struct FGeometryIndexRange
+{
+	/** First index into the scene index buffer */
+	uint32 StartIndex = 0;
+
+	/** Number of triangles from the first index */
+	uint32 NumPrimitives = 0;
+};
+
 /** Geometry data for a render pass. */
 struct FGeometryDraw
 {
-	FGeometryDraw() = default;
+	/** Buffers of the scene the ranges draw from */
+	FGeometrySceneBuffers Buffers;
 
-	explicit FGeometryDraw(TSharedRef<const FGeometryScene> InGeometryScene)
-		: GeometryScene(MoveTemp(InGeometryScene))
-	{
-	}
+	/** Triangle ranges to draw. Has to outlive the render pass, so is expected to be allocated by the graph. */
+	TConstArrayView<FGeometryIndexRange> Ranges;
 
-	/** Vertices of the geometry. */
-	TConstArrayView<FVector2f> Vertices;
-
-	/** Vertex colors, parallel to vertices */
-	TConstArrayView<FLinearColor> Colors;
-
-	/** Triangle indices into vertices */
-	TConstArrayView<int32> Indices;
-
-	/** Multiplier on Colors */
+	/** Multiplier on the vertex colors */
 	FLinearColor ColorScale = FLinearColor::White;
 
-	/** Added to the scaled color. A zero ColorScale with an offset ignores Colors for a constant. */
+	/** Added to the scaled color. A zero ColorScale with an offset ignores the vertex colors for a constant. */
 	FLinearColor ColorOffset = FLinearColor::Transparent;
-
-private:
-	/** Keeps alive the geometry scene the vertex and color views address. The geometry scene data must be immutable. */
-	TSharedPtr<const FGeometryScene> GeometryScene;
 };
 
 /** Pipeline state a geometry pass draws with. */
@@ -104,18 +125,18 @@ FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FR
 /** Adds the triangles of the geometry scene as lines (wireframe) into the given batched elements */
 void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, const FSlateSceneDrawParams& InDrawParams);
 
-/** Returns the triangle indices of the scene as a flat array view. */
-TConstArrayView<int32> GetSceneIndices(const FGeometryScene& InGeometryScene);
+/** Uploads the geometry scene into buffers for the GPU to draw from. Returns invalid buffers when the scene has nothing to draw. */
+FGeometrySceneBuffers CreateGeometrySceneBuffers(FRHICommandListBase& InRHICmdList, const FGeometryScene& InGeometryScene);
 
-/** Returns the triangle indices of a primitive as a flat array view. */
-TConstArrayView<int32> GetPrimitiveIndices(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex);
+/** Returns the range drawing every triangle of the scene. The array allocation is tied to the graph. */
+TConstArrayView<FGeometryIndexRange> MakeSceneIndexRanges(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene);
 
 /**
- * Gathers only the given primitives into a draw, packing their vertices together and rebasing their indices.
- * The array allocations are tied to the graph.
- * Invalid primitive indices are skipped, so the result can be empty.
+ * Returns the ranges drawing the triangles of the given primitives, merging primitives that are next to each other in the scene.
+ * The array allocation is tied to the graph.
+ * Invalid primitive indices and primitives without triangles are skipped, so the result can be empty.
  */
-FGeometryDraw BuildGeometryDraw(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene, TConstArrayView<int32> InPrimitiveIndices);
+TConstArrayView<FGeometryIndexRange> MakePrimitiveIndexRanges(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene, TConstArrayView<int32> InPrimitiveIndices);
 
 /** Adds a raster pass drawing the given geometry into the target, binding the given depth stencil if any. */
 void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder

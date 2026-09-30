@@ -65,6 +65,8 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 		return;
 	}
 
+	RDG_EVENT_SCOPE_STAT(InGraphBuilder, DoodleCanvas, "DoodleCanvas");
+
 	const uint16 MSAASampleCount = GetMSAASampleCount();
 	const bool bDebugWireframe = IsDebugWireframeEnabled();
 	const bool bUseMSAA = MSAASampleCount > 1 && !bDebugWireframe && RHISupportsMSAA(GMaxRHIShaderPlatform);
@@ -108,10 +110,9 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 			RenderState.BlendState = GetSceneBlendState();
 			RenderState.DepthStencilState = DepthStencilState;
 
-			FGeometryDraw Draw(GeometryScene);
-			Draw.Vertices = GeometrySceneRef.Vertices;
-			Draw.Colors = GeometrySceneRef.VertexColors;
-			Draw.Indices = GetSceneIndices(GeometrySceneRef);
+			FGeometryDraw Draw;
+			Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
+			Draw.Ranges = MakeSceneIndexRanges(InGraphBuilder, GeometrySceneRef);
 			Draw.ColorScale = FLinearColor(1.f, 1.f, 1.f, DrawParams.GlobalOpacity);
 
 			AddGeometryPass_RenderThread(InGraphBuilder
@@ -163,7 +164,9 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 		RenderState.BlendState = TStaticBlendState<>::GetRHI();
 		RenderState.DepthStencilState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI();
 
-		FGeometryDraw Draw = BuildGeometryDraw(InGraphBuilder, GeometrySceneRef, SelectedPrimitives);
+		FGeometryDraw Draw;
+		Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
+		Draw.Ranges = MakePrimitiveIndexRanges(InGraphBuilder, GeometrySceneRef, SelectedPrimitives);
 		Draw.ColorScale = FLinearColor::Transparent;
 		Draw.ColorOffset = FLinearColor::White;
 

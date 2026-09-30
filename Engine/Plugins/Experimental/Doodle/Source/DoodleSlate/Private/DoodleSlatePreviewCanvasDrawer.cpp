@@ -12,46 +12,6 @@
 
 namespace UE::Doodle
 {
-namespace Private
-{
-namespace
-{
-
-FGeometryDraw MakePrimitiveGeometryDraw(FRDGBuilder& InGraphBuilder, TSharedRef<const FGeometryScene> InGeometryScene, int32 InPrimitiveIndex)
-{
-	const FGeometryScene& GeometrySceneRef = InGeometryScene.Get();
-
-	const TConstArrayView<int32> SceneIndices = GetPrimitiveIndices(GeometrySceneRef, InPrimitiveIndex);
-	if (SceneIndices.IsEmpty())
-	{
-		return {};
-	}
-
-	const TConstArrayView<int32> VertexStarts = GeometrySceneRef.PrimitiveVertexStarts;
-
-	const int32 VertexStart = VertexStarts[InPrimitiveIndex];
-	const int32 VertexEnd = VertexStarts.IsValidIndex(InPrimitiveIndex + 1)
-		? VertexStarts[InPrimitiveIndex + 1]
-		: GeometrySceneRef.Vertices.Num();
-
-	const int32 VertexCount = VertexEnd - VertexStart;
-
-	int32* const Indices = InGraphBuilder.AllocPODArray<int32>(SceneIndices.Num());
-	for (int32 Index = 0; Index < SceneIndices.Num(); ++Index)
-	{
-		Indices[Index] = SceneIndices[Index] - VertexStart;
-	}
-
-	FGeometryDraw Draw(InGeometryScene);
-	Draw.Vertices = TConstArrayView<FVector2f>(GeometrySceneRef.Vertices).Slice(VertexStart, VertexCount);
-	Draw.Colors = TConstArrayView<FLinearColor>(GeometrySceneRef.VertexColors).Slice(VertexStart, VertexCount);
-	Draw.Indices = TConstArrayView<int32>(Indices, SceneIndices.Num());
-
-	return Draw;
-}
-
-} // Anonymous namespace
-} // Private
 
 void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs)
 {
@@ -59,6 +19,8 @@ void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, c
 	{
 		return;
 	}
+
+	RDG_EVENT_SCOPE_STAT(InGraphBuilder, DoodleCanvas, "DoodlePreviewCanvas");
 
 	const uint16 MSAASampleCount = GetMSAASampleCount();
 	const bool bDebugWireframe   = IsDebugWireframeEnabled();
@@ -143,11 +105,15 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 	ClaimOnceRenderState.DepthStencilState = ClaimOnceState;
 	ClaimOnceRenderState.StencilRef = ClaimOnceValue;
 
+	const FGeometrySceneBuffers& Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
+
 	// One primitive per pass, each clearing the claims the last one left.
 	// Passes are not shared, as that would union primitives into each other instead of letting them blend.
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 	{
-		FGeometryDraw Draw = Private::MakePrimitiveGeometryDraw(InGraphBuilder, GeometryScene, PrimitiveIndex);
+		FGeometryDraw Draw;
+		Draw.Buffers = Buffers;
+		Draw.Ranges = MakePrimitiveIndexRanges(InGraphBuilder, GeometrySceneRef, TConstArrayView<int32>(&PrimitiveIndex, 1));
 		Draw.ColorScale = FLinearColor(1.f, 1.f, 1.f, DrawParams.GlobalOpacity);
 
 		AddGeometryPass_RenderThread(InGraphBuilder

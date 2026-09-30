@@ -42,6 +42,16 @@ void FSlateCanvasDrawerBase::SetGeometryScene_RenderThread(TSharedRef<const FGeo
 	}
 
 	GeometryScene = MoveTemp(InGeometryScene);
+	GeometrySceneBuffers = FGeometrySceneBuffers();
+}
+
+const FGeometrySceneBuffers& FSlateCanvasDrawerBase::GetGeometrySceneBuffers_RenderThread(FRHICommandListBase& InRHICmdList)
+{
+	if (!GeometrySceneBuffers.IsValid())
+	{
+		GeometrySceneBuffers = CreateGeometrySceneBuffers(InRHICmdList, GeometryScene.Get());
+	}
+	return GeometrySceneBuffers;
 }
 
 } // UE::Doodle
