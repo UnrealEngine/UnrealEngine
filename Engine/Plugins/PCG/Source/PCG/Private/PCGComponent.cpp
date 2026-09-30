@@ -210,7 +210,7 @@ FPCGGridDescriptor UPCGComponent::GetGridDescriptorInternal(uint32 GridSize, boo
 
 void UPCGComponent::SetGraph_Implementation(UPCGGraphInterface* InGraph)
 {
-	SetGraphInterfaceLocal(InGraph);
+	SetGraphInterface(InGraph);
 }
 
 UPCGGraph* UPCGComponent::GetGraph() const
@@ -220,16 +220,7 @@ UPCGGraph* UPCGComponent::GetGraph() const
 
 void UPCGComponent::SetGraphLocal(UPCGGraphInterface* InGraph)
 {
-	SetGraphInterfaceLocal(InGraph);
-}
-
-void UPCGComponent::SetGraphInterfaceLocal(UPCGGraphInterface* InGraphInterface)
-{
-	if (ensure(GraphInstance))
-	{
-		GraphInstance->SetGraph(InGraphInterface);
-		UPCGComponentBase::OnGraphChanged(GraphInstance, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
-	}
+	SetGraphInterface(InGraph);
 }
 
 void UPCGComponent::AddToManagedResources(UPCGManagedResource* InResource)
@@ -2549,107 +2540,37 @@ TArray<TSoftObjectPtr<AActor>> UPCGComponent::GetManagedActorPaths(AActor* InAct
 #endif // WITH_EDITOR
 
 FPCGComponentInstanceData::FPCGComponentInstanceData(const UPCGComponent* InSourceComponent)
-	: FActorComponentInstanceData(InSourceComponent)
-	, SourceComponent(InSourceComponent)
+	: FPCGComponentBaseInstanceData(InSourceComponent)
 #if WITH_EDITOR
 	, CurrentEditingMode(InSourceComponent->CurrentEditingMode)
 	, PreviousEditingMode(InSourceComponent->PreviousEditingMode)
 	, bForceGenerateOnBPAddedToWorld(InSourceComponent->bForceGenerateOnBPAddedToWorld)
-	, bGeneratedOffline(InSourceComponent->bGeneratedOffline)
 #endif
 {
-#if WITH_EDITOR
-	auto CopyFromTrackingKeys = [](const FPCGSelectionKeyToSettingsMap& InKeysToSettingsMap, TArray<FPCGTrackedKeyInstanceData>& OutTrackingKeys)
-	{
-		for (const auto& KeyValuePair : InKeysToSettingsMap)
-		{
-			for (const auto& SettingsAndCullingPair : KeyValuePair.Value)
-			{
-				OutTrackingKeys.Add(FPCGTrackedKeyInstanceData { KeyValuePair.Key, SettingsAndCullingPair.Key, SettingsAndCullingPair.Value });
-			}
-		}
-	};
-	
-	CopyFromTrackingKeys(InSourceComponent->ChangeTracker.GetDynamicallyTrackedKeysToSettings(), DynamicallyTrackedKeysToSettings);
-	CopyFromTrackingKeys(InSourceComponent->ChangeTracker.GetStaticallyTrackedKeysToSettings(), StaticallyTrackedKeysToSettings);
-#endif
 }
 
-bool FPCGComponentInstanceData::ContainsData() const
+void FPCGComponentInstanceData::RestoreLeafStateBeforeReconstruction(UPCGComponentBase* InComponent)
 {
-	return true;
-}
-
-void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase)
-{
-	Super::ApplyToComponent(Component, CacheApplyPhase);
-
-	if (CacheApplyPhase == ECacheApplyPhase::PostUserConstructionScript)
-	{
-		UPCGComponent* PCGComponent = CastChecked<UPCGComponent>(Component);
-
-		// IMPORTANT NOTE:
-		// ConstructionSourceComponent: The previous instance of the PCGComponent (not related to annotation, will be the OldComponent in the OnObjectsReplaced call)
-		// We will transfer/copy properties/resources from this component that flow forward only (aren't undo/redoable)
-		//
-		// SourceComponent: The previous instance (same as ConstructionSourceComponent on a regular edit but an annotated Component when in a Undo/Redo operation)
-		// We will transfer/copy properties from this component that should reflect undo redo (annotation)
-		const UPCGComponentBase* ConstructionSourceComponent = PCGComponent->FindConstructionScriptSourceComponent(SourceComponent);
+	UPCGComponent* PCGComponent = CastChecked<UPCGComponent>(InComponent);
 
 #if WITH_EDITOR
-		// Any members:
-		//
-		// - UPROPERTY() with no specifiers
-		// - Transient UPROPERTY
-		// - non UPROPERTY
-		//
-		// are NOT copied over when re-running the construction script and need to be handled by the instance data so we reapply them here.
-		PCGComponent->bForceGenerateOnBPAddedToWorld = bForceGenerateOnBPAddedToWorld;
-		PCGComponent->PreviousEditingMode = PreviousEditingMode;
-		PCGComponent->CurrentEditingMode = CurrentEditingMode;
-		PCGComponent->bGeneratedOffline = bGeneratedOffline;
-
-		auto CopyToTrackingKeys = [](const TArray<FPCGTrackedKeyInstanceData>& InTrackingKeys)
-		{
-			FPCGSelectionKeyToSettingsMap KeysToSettingsMap;
-			for(const FPCGTrackedKeyInstanceData& InstanceData : InTrackingKeys)
-			{
-				KeysToSettingsMap.FindOrAdd(InstanceData.SelectionKey).Add({ InstanceData.Settings , InstanceData.bValue });
-			}
-
-			return KeysToSettingsMap;
-		};
-
-		PCGComponent->ChangeTracker.RestoreTrackedKeysToSettings(CopyToTrackingKeys(StaticallyTrackedKeysToSettings), CopyToTrackingKeys(DynamicallyTrackedKeysToSettings));
-		PCGComponent->RestoreConstructionScriptEditorState(ConstructionSourceComponent);
+	PCGComponent->bForceGenerateOnBPAddedToWorld = bForceGenerateOnBPAddedToWorld;
+	PCGComponent->PreviousEditingMode = PreviousEditingMode;
+	PCGComponent->CurrentEditingMode = CurrentEditingMode;
 #endif
 
-		// If the generation mode or the policy class is changed, we won't receive a PostEditChange event, because this is a BP. Since it will not trigger a policy update, do it here.
-		PCGComponent->RefreshSchedulingPolicy();
-
-		PCGComponent->CompleteReconstruction(ConstructionSourceComponent);
-
-#if WITH_EDITOR
-		// Make sure to apply latest editing mode
-		PCGComponent->ChangeTransientState(PCGComponent->CurrentEditingMode);
-
-		// Finally, start a delayed refresh task (if there is not one already), in editor only
-		// It is important to be delayed, because we cannot spawn Partition Actors within this scope,
-		// because we are in a construction script.
-		// Note that we only do this if we are not currently loading
-		if (!ConstructionSourceComponent || !ConstructionSourceComponent->HasAllFlags(RF_WasLoaded))
-		{
-			PCGComponent->Refresh();
-		}
-#endif // WITH_EDITOR
-	}
+	// If the generation mode or the policy class is changed, we won't receive a PostEditChange event, because this is a BP. Since it will not trigger a policy update, do it here.
+	PCGComponent->RefreshSchedulingPolicy();
 }
 
-void FPCGComponentInstanceData::AddReferencedObjects(FReferenceCollector& Collector)
+void FPCGComponentInstanceData::FinalizeLeafStateAfterReconstruction(UPCGComponentBase* InComponent)
 {
-	Super::AddReferencedObjects(Collector);
+#if WITH_EDITOR
+	UPCGComponent* PCGComponent = CastChecked<UPCGComponent>(InComponent);
 
-	Collector.AddReferencedObject(SourceComponent);
+	// Make sure to apply latest editing mode
+	PCGComponent->ChangeTransientState(PCGComponent->CurrentEditingMode);
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -52,6 +52,9 @@ namespace PCGHelpers
 	/** Returns the bounds of InActor, intersected with the execution source if InActor is a partition actor */
 	PCG_API FBox GetGridBounds(const AActor* InActor, const IPCGGraphExecutionSource* InSource);
 
+	/** Spatial data of InActor as the data function registry builds it for InSource, unioned when there are several. Null when the actor yields none. */
+	PCG_API UPCGData* CreateActorSpatialData(AActor* InActor, const IPCGGraphExecutionSource* InSource);
+
 	PCG_API FBox GetActorBounds(const AActor* InActor, bool bIgnorePCGCreatedComponents = true);
 	PCG_API FBox GetActorLocalBounds(const AActor* InActor, bool bIgnorePCGCreatedComponents = true);
 	PCG_API FBox GetLandscapeBounds(const ALandscapeProxy* InLandscape);

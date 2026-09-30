@@ -60,7 +60,7 @@ void FPCGComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 
 	for (TWeakInterfacePtr<IPCGGraphExecutionSource>& ExecutionSource : ExecutionSources)
 	{
-		if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource.Get()))
+		if (UPCGComponentBase* Component = Cast<UPCGComponentBase>(ExecutionSource.Get()))
 		{
 			AActor* ComponentOwner = Component->GetOwner();
 			if (!ComponentOwner || (ComponentOwner->IsInLevelInstance() && !ComponentOwner->IsInEditLevelInstance()))
@@ -72,7 +72,7 @@ void FPCGComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 	}
 
 	// Only promote the special view if customized objects are not a component themselves
-	if (Algo::NoneOf(ObjectsBeingCustomized, [](const TWeakObjectPtr<UObject>& Object) { return !Object.IsValid() || Object.Get()->IsA<UPCGComponent>(); }))
+	if (Algo::NoneOf(ObjectsBeingCustomized, [](const TWeakObjectPtr<UObject>& Object) { return !Object.IsValid() || Object.Get()->IsA<UPCGComponentBase>(); }))
 	{
 		TArray<UObject*> Objects;
 		Objects.Reserve(ExecutionSources.Num());

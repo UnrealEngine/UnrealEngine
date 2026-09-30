@@ -8,9 +8,11 @@
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGManagedResourceContainer.h"
 #include "ChangeTracking/PCGChangeTracker.h"
+#include "Elements/PCGActorSelector.h"
 #include "Graph/PCGSourceDataContainer.h"
 #include "Utils/PCGExtraCapture.h"
 
+#include "ComponentInstanceDataCache.h"
 #include "Components/ActorComponent.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
@@ -74,6 +76,7 @@ class UPCGComponentBase : public UActorComponent, public IPCGGraphExecutionSourc
 
 	friend class FPCGComponentBaseExecutionState;
 	friend class UPCGSubsystem;
+	friend struct FPCGComponentBaseInstanceData;
 
 public:
 	/** Subclasses must supply both overloads; the base does not allocate an execution state. */
@@ -112,6 +115,9 @@ public:
 	PCG_API UPCGGraph* GetGraph() const;
 
 	UPCGGraphInstance* GetGraphInstance() const { return GraphInstance; }
+
+	/** Assigns the graph or graph instance to the owned graph instance and notifies the change, at runtime too where the instance stays silent. */
+	PCG_API void SetGraphInterface(UPCGGraphInterface* InGraphInterface);
 
 	PCG_API UPCGSubsystem* GetSubsystem() const;
 
@@ -246,6 +252,10 @@ public:
 protected:
 	PCG_API UPCGComponentBase(const FObjectInitializer& InObjectInitializer);
 
+	//~Begin UActorComponent interface
+	PCG_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
+	//~End UActorComponent interface
+
 	/** Runs after resource teardown and before subsystem unregister, including when teardown is skipped. */
 	virtual void OnComponentDestroyedBeforeUnregister()
 	{
@@ -253,6 +263,9 @@ protected:
 
 #if WITH_EDITOR
 	PCG_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
+
+	/** Warns when the graph reads input-node pins that the default input element leaves empty. */
+	PCG_API void LogImplicitInputUsage() const;
 
 	/** Reapplies leaf-owned state restored by the undo, before the shared tracking update and refresh. */
 	virtual void RestoreStateAfterUndo() {}
@@ -384,7 +397,7 @@ protected:
 	/** Whether a cleanup must be scheduled even when this component holds nothing, typically to reach its local sources. */
 	virtual bool HasLocalSourcesToCleanup() { return false; }
 
-	/** Element feeding the graph's input node. The default provides no input; graph parameters come from the pre-graph task regardless. */
+	/** Element feeding the graph's input node. The default provides no input and warns when the graph reads those pins; graph parameters come from the pre-graph task regardless. */
 	PCG_API virtual FPCGElementPtr CreateInputElement() const;
 
 	/** Game-thread preparation run by the pre-graph task before any element executes. */
@@ -453,4 +466,61 @@ private:
 	TMap<TObjectKey<UObject>, int32> IgnoredChangeOriginsToCounters;
 	mutable FTransactionallySafeRWLock IgnoredChangeOriginsLock;
 #endif // WITH_EDITOR
+};
+
+USTRUCT()
+struct FPCGTrackedKeyInstanceData
+{
+	GENERATED_BODY();
+
+	UPROPERTY()
+	FPCGSelectionKey SelectionKey;
+
+	UPROPERTY()
+	TSoftObjectPtr<const UPCGSettings> Settings;
+
+	UPROPERTY()
+	bool bValue = false;
+};
+
+/**
+ * Carries the component state that reflection does not copy across a construction-script re-run, and hands the replaced instance's
+ * generated content over to the new one. Leaves add their own state through the hooks.
+ */
+USTRUCT()
+struct FPCGComponentBaseInstanceData : public FActorComponentInstanceData
+{
+	GENERATED_BODY()
+
+	FPCGComponentBaseInstanceData() = default;
+	PCG_API explicit FPCGComponentBaseInstanceData(const UPCGComponentBase* InSourceComponent);
+
+protected:
+	//~Begin FActorComponentInstanceData interface
+	virtual bool ContainsData() const override { return true; }
+	PCG_API virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase) override;
+	PCG_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	//~End FActorComponentInstanceData interface
+
+	/** Reapplies leaf state before the shared reconstruction, which reads it when the subsystem remaps the component. */
+	virtual void RestoreLeafStateBeforeReconstruction(UPCGComponentBase* InComponent) {}
+
+	/** Leaf reaction once the shared reconstruction is done, before the refresh. */
+	virtual void FinalizeLeafStateAfterReconstruction(UPCGComponentBase* InComponent) {}
+
+	/** The replaced instance on a regular edit, the annotated instance during undo/redo. */
+	UPROPERTY()
+	TObjectPtr<const UPCGComponentBase> SourceComponent;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	bool bGeneratedOffline = false;
+
+	// The tracked keys are stored as arrays to avoid custom serialization.
+	UPROPERTY()
+	TArray<FPCGTrackedKeyInstanceData> DynamicallyTrackedKeysToSettings;
+
+	UPROPERTY()
+	TArray<FPCGTrackedKeyInstanceData> StaticallyTrackedKeysToSettings;
+#endif // WITH_EDITORONLY_DATA
 };

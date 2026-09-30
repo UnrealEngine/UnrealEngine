@@ -8,8 +8,12 @@
 
 #include "PCGComponentLite.generated.h"
 
-/** Lightweight PCG execution-source host. */
-UCLASS(MinimalAPI, BlueprintType, Hidden, ClassGroup = (Procedural))
+/**
+ * PCG actor component that generates in editor worlds only. It is the actor-component implementation shared with UPCGComponent without
+ * the implicit inputs, generation triggers and runtime generation: the graph receives no implicit input data, and partitioned execution
+ * is not supported yet.
+ */
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (BlueprintSpawnableComponent, PrioritizeCategories = "PCG"))
 class UPCGComponentLite : public UPCGComponentBase
 {
 	GENERATED_BODY()
@@ -17,8 +21,19 @@ class UPCGComponentLite : public UPCGComponentBase
 public:
 	PCG_API UPCGComponentLite(const FObjectInitializer& InObjectInitializer);
 
+	//~Begin IPCGGraphExecutionSource interface
 	PCG_API virtual IPCGGraphExecutionState& GetExecutionState() override;
 	PCG_API virtual const IPCGGraphExecutionState& GetExecutionState() const override;
+	//~End IPCGGraphExecutionSource interface
+
+	/** Generation is supported in editor worlds only: not in PIE or game worlds. */
+	PCG_API bool IsGenerationSupported() const;
+
+protected:
+	//~Begin UPCGComponentBase interface
+	PCG_API virtual FPCGTaskId RequestGeneration(const IPCGGraphExecutionState::FGenerateParams& InGenerateParams) override;
+	PCG_API virtual void ExecutePreGraph(FPCGContext* InContext) override;
+	//~End UPCGComponentBase interface
 
 private:
 	FPCGComponentBaseExecutionState ExecutionState;

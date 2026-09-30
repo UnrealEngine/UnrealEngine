@@ -645,6 +645,9 @@ bool FPCGComponentBaseRefreshTest::RunTest(const FString& Parameters)
 		Graph->AddEdge(Graph->GetInputNode(), PCGPinConstants::DefaultInputLabel, Graph->GetOutputNode(), PCGPinConstants::DefaultOutputLabel);
 		Harness.Subsystem->TickUntilIdle();
 
+		// The initial generation runs on the default input element, which warns that the graph reads the input pin it leaves empty.
+		AddExpectedMessage(TEXT("reads the implicit input pins (In)"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/1, /*IsRegex=*/false);
+
 		UTEST_TRUE("Initial generation accepted", Harness.Generate() != InvalidPCGTaskId);
 		Harness.Subsystem->TickUntilIdle();
 		UTEST_TRUE("Previously generated", Harness.Leaf->bGenerated);

@@ -5,8 +5,10 @@
 #include "PCGContext.h"
 #include "PCGCustomVersion.h"
 #include "PCGGraph.h"
+#include "PCGInputOutputSettings.h"
 #include "PCGManagedResource.h"
 #include "PCGModule.h"
+#include "PCGNode.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
 #include "Graph/PCGStackContext.h"
@@ -56,6 +58,30 @@ namespace PCGComponentBase
 		return FMath::RoundToDouble(InTrackingPriority * Factor) / Factor;
 	}
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+	void CaptureTrackedKeys(const FPCGSelectionKeyToSettingsMap& InKeysToSettings, TArray<FPCGTrackedKeyInstanceData>& OutTrackedKeys)
+	{
+		for (const TPair<FPCGSelectionKey, TArray<FPCGSettingsAndCulling>>& KeyToSettings : InKeysToSettings)
+		{
+			for (const FPCGSettingsAndCulling& SettingsAndCulling : KeyToSettings.Value)
+			{
+				OutTrackedKeys.Add(FPCGTrackedKeyInstanceData{ KeyToSettings.Key, SettingsAndCulling.Key, SettingsAndCulling.Value });
+			}
+		}
+	}
+
+	FPCGSelectionKeyToSettingsMap RestoreTrackedKeys(const TArray<FPCGTrackedKeyInstanceData>& InTrackedKeys)
+	{
+		FPCGSelectionKeyToSettingsMap KeysToSettings;
+		for (const FPCGTrackedKeyInstanceData& TrackedKey : InTrackedKeys)
+		{
+			KeysToSettings.FindOrAdd(TrackedKey.SelectionKey).Add({ TrackedKey.Settings, TrackedKey.bValue });
+		}
+
+		return KeysToSettings;
+	}
+#endif // WITH_EDITOR
 }
 
 UPCGComponentBase::UPCGComponentBase(const FObjectInitializer& InObjectInitializer)
@@ -145,6 +171,8 @@ void UPCGComponentBase::PostLoad()
 	UpdateTrackingCache();
 	BindGraphInstanceCallbacks();
 #endif // WITH_EDITOR
+
+	bGeneratedOffline = bGenerated;
 }
 
 void UPCGComponentBase::PostInitProperties()
@@ -701,6 +729,20 @@ bool UPCGComponentBase::ChangeGeneratedContentTransientState(EPCGEditorDirtyMode
 UPCGGraph* UPCGComponentBase::GetGraph() const
 {
 	return GraphInstance ? GraphInstance->GetGraph() : nullptr;
+}
+
+void UPCGComponentBase::SetGraphInterface(UPCGGraphInterface* InGraphInterface)
+{
+	if (ensure(GraphInstance))
+	{
+		GraphInstance->SetGraph(InGraphInterface);
+		OnGraphChanged(GraphInstance, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
+	}
+}
+
+TStructOnScope<FActorComponentInstanceData> UPCGComponentBase::GetComponentInstanceData() const
+{
+	return MakeStructOnScope<FActorComponentInstanceData, FPCGComponentBaseInstanceData>(this);
 }
 
 UPCGSubsystem* UPCGComponentBase::GetSubsystem() const
@@ -1369,6 +1411,10 @@ FPCGTaskId UPCGComponentBase::ScheduleCleanupTasks(bool bReleaseManagedResources
 
 FPCGElementPtr UPCGComponentBase::CreateInputElement() const
 {
+#if WITH_EDITOR
+	LogImplicitInputUsage();
+#endif
+
 	return MakeShared<FPCGInputForwardingElement>(FPCGDataCollection());
 }
 
@@ -1707,6 +1753,86 @@ bool UPCGComponentBase::GetStackContext(FPCGStackContext& OutStackContext) const
 
 	return false;
 }
+
+void UPCGComponentBase::LogImplicitInputUsage() const
+{
+	const UPCGGraph* Graph = GetGraph();
+	const UPCGNode* InputNode = Graph ? Graph->GetInputNode() : nullptr;
+	if (!InputNode || !Graph->HasDefaultConstructedInputs())
+	{
+		return;
+	}
+
+	TArray<FString> ConnectedPins;
+	for (const FName Label : { PCGPinConstants::DefaultInputLabel, PCGInputOutputConstants::DefaultInputLabel, PCGInputOutputConstants::DefaultActorLabel, PCGInputOutputConstants::DefaultOriginalActorLabel, PCGInputOutputConstants::DefaultLandscapeLabel, PCGInputOutputConstants::DefaultLandscapeHeightLabel })
+	{
+		if (InputNode->IsOutputPinConnected(Label))
+		{
+			ConnectedPins.Add(Label.ToString());
+		}
+	}
+
+	if (!ConnectedPins.IsEmpty())
+	{
+		UE_LOGF(LogPCG, Warning, "[%ls] Graph '%ls' reads the implicit input pins (%ls) of its input node, which this component leaves empty. Use explicit getter nodes instead, such as Get Actor Data or Get Landscape Data.", *GetExecutionState().GetDebugName(), *Graph->GetName(), *FString::Join(ConnectedPins, TEXT(", ")));
+	}
+}
 #endif // WITH_EDITOR
+
+FPCGComponentBaseInstanceData::FPCGComponentBaseInstanceData(const UPCGComponentBase* InSourceComponent)
+	: FActorComponentInstanceData(InSourceComponent)
+	, SourceComponent(InSourceComponent)
+#if WITH_EDITOR
+	, bGeneratedOffline(InSourceComponent->bGeneratedOffline)
+#endif
+{
+#if WITH_EDITOR
+	PCGComponentBase::CaptureTrackedKeys(InSourceComponent->ChangeTracker.GetDynamicallyTrackedKeysToSettings(), DynamicallyTrackedKeysToSettings);
+	PCGComponentBase::CaptureTrackedKeys(InSourceComponent->ChangeTracker.GetStaticallyTrackedKeysToSettings(), StaticallyTrackedKeysToSettings);
+#endif
+}
+
+void FPCGComponentBaseInstanceData::ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase)
+{
+	Super::ApplyToComponent(Component, CacheApplyPhase);
+
+	if (CacheApplyPhase != ECacheApplyPhase::PostUserConstructionScript)
+	{
+		return;
+	}
+
+	UPCGComponentBase* PCGComponent = CastChecked<UPCGComponentBase>(Component);
+
+	// Forward-only state comes from the instance the construction script replaced; during undo/redo the annotated SourceComponent stands in for it.
+	const UPCGComponentBase* ConstructionSourceComponent = PCGComponent->FindConstructionScriptSourceComponent(SourceComponent);
+
+#if WITH_EDITOR
+	// Properties without specifiers, transient properties and plain members are not carried over by the construction script.
+	PCGComponent->bGeneratedOffline = bGeneratedOffline;
+	PCGComponent->ChangeTracker.RestoreTrackedKeysToSettings(PCGComponentBase::RestoreTrackedKeys(StaticallyTrackedKeysToSettings), PCGComponentBase::RestoreTrackedKeys(DynamicallyTrackedKeysToSettings));
+	PCGComponent->RestoreConstructionScriptEditorState(ConstructionSourceComponent);
+#endif
+
+	RestoreLeafStateBeforeReconstruction(PCGComponent);
+
+	PCGComponent->CompleteReconstruction(ConstructionSourceComponent);
+
+	FinalizeLeafStateAfterReconstruction(PCGComponent);
+
+#if WITH_EDITOR
+	// The refresh is delayed: a construction script cannot spawn partition actors itself. A load has nothing to refresh.
+	if (!ConstructionSourceComponent || !ConstructionSourceComponent->HasAllFlags(RF_WasLoaded))
+	{
+		PCGComponent->Refresh();
+	}
+#endif
+}
+
+void FPCGComponentBaseInstanceData::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(Collector);
+
+	Collector.AddReferencedObject(SourceComponent);
+}
 
 #undef LOCTEXT_NAMESPACE

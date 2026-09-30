@@ -3,7 +3,6 @@
 #include "PCGDefaultActorExecutionSource.h"
 
 #include "PCGSubsystem.h"
-#include "Data/PCGUnionData.h"
 #include "Graph/PCGGraphPerExecutionCache.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -41,31 +40,8 @@ UPCGData* FPCGDefaultActorExecutionState::GetSelfDataInternal() const
 	{
 		return FPCGDefaultWorldObjectExecutionState::GetSelfData();
 	}
-	
-	FPCGGetDataFunctionRegistryParams Params;
-	Params.Source = GetSource();
-	Params.bParseActor = true;
-	Params.DataTypeFilter = EPCGDataType::Spatial;
 
-	FPCGGetDataFunctionRegistryOutput Output;
-	FPCGModule::ConstGetDataFunctionRegistry().GetDataFromActor(/*Context=*/nullptr, Params, Actor, Output);
-
-	if (Output.Collection.TaggedData.Num() > 1)
-	{
-		UPCGUnionData* Union = NewObject<UPCGUnionData>();
-		for (const FPCGTaggedData& TaggedData : Output.Collection.TaggedData)
-		{
-			Union->AddData(CastChecked<const UPCGSpatialData>(TaggedData.Data));
-		}
-
-		return Union;
-	}
-	else if (Output.Collection.TaggedData.Num() == 1)
-	{
-		return const_cast<UPCGData*>(Output.Collection.TaggedData[0].Data.Get());
-	}
-
-	return nullptr;
+	return PCGHelpers::CreateActorSpatialData(Actor, GetSource());
 }
 
 UPCGData* FPCGDefaultActorExecutionState::GetSelfData() const

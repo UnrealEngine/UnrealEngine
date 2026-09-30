@@ -578,32 +578,13 @@ private:
 	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime && bOverrideUseActorComponentlessGeneration", EditConditionHides))
 	bool bUseActorComponentlessGeneration = false;
 
-	// Graph instance
 private:
-	/** Will set the given graph interface into our owned graph instance. Must not be used on local components.*/
-	UE_API void SetGraphInterfaceLocal(UPCGGraphInterface* InGraphInterface);
-
 	FPCGComponentExecutionState ExecutionState;
 };
 
+/** Adds the editing modes and the Blueprint generation flag to the shared instance data. */
 USTRUCT()
-struct FPCGTrackedKeyInstanceData
-{
-	GENERATED_BODY();
-
-	UPROPERTY()
-	FPCGSelectionKey SelectionKey;
-
-	UPROPERTY()
-	TSoftObjectPtr<const UPCGSettings> Settings;
-
-	UPROPERTY()
-	bool bValue = false;
-};
-
-/** Used to store generated resources data during RerunConstructionScripts */
-USTRUCT()
-struct FPCGComponentInstanceData : public FActorComponentInstanceData
+struct FPCGComponentInstanceData : public FPCGComponentBaseInstanceData
 {
 	GENERATED_BODY()
 public:
@@ -611,12 +592,10 @@ public:
 	explicit FPCGComponentInstanceData(const UPCGComponent* InSourceComponent);
 
 protected:
-	virtual bool ContainsData() const override;
-	virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase) override;
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-
-	UPROPERTY()
-	TObjectPtr<const UPCGComponent> SourceComponent;
+	//~Begin FPCGComponentBaseInstanceData interface
+	virtual void RestoreLeafStateBeforeReconstruction(UPCGComponentBase* InComponent) override;
+	virtual void FinalizeLeafStateAfterReconstruction(UPCGComponentBase* InComponent) override;
+	//~End FPCGComponentBaseInstanceData interface
 
 #if WITH_EDITORONLY_DATA
 	// We could rely on the SourceComponent to re-apply the non editable members but to simplify future code we capture
@@ -626,7 +605,7 @@ protected:
 	// UPCGComponent::CurrentEditingMode is a Transient property so we need to capture/apply it ourselves
 	UPROPERTY()
 	EPCGEditorDirtyMode CurrentEditingMode = EPCGEditorDirtyMode::Normal;
-	
+
 	// UPCGComponent::PreviousEditingMode is not a property so we need to capture/apply it ourselves
 	UPROPERTY()
 	EPCGEditorDirtyMode PreviousEditingMode = EPCGEditorDirtyMode::Normal;
@@ -634,18 +613,6 @@ protected:
 	// UPCGComponent::bForceGenerateOnBPAddedToWorld is not a visible property so we need to capture/apply it ourselves
 	UPROPERTY()
 	bool bForceGenerateOnBPAddedToWorld = false;
-
-	// UPCGComponent::bGeneratedOffline is not a property so we need to capture/apply it ourselves
-	UPROPERTY()
-	bool bGeneratedOffline = false;
-
-	// UPCGComponent::DynamicallyTrackedKeysToSettings/StaticallyTrackedKeysToSettings are not properties so we need to capture/apply them ourselves.
-	// To avoid having to write custom serialization code the map is converted into an array for serialization.
-	UPROPERTY()
-	TArray<FPCGTrackedKeyInstanceData> DynamicallyTrackedKeysToSettings;
-
-	UPROPERTY()
-	TArray<FPCGTrackedKeyInstanceData> StaticallyTrackedKeysToSettings;
 #endif
 };
 

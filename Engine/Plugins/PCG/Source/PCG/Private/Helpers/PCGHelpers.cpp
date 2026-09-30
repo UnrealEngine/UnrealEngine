@@ -10,6 +10,9 @@
 #include "PCGSettings.h"
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
+#include "Data/PCGSpatialData.h"
+#include "Data/PCGUnionData.h"
+#include "Data/Registry/PCGGetDataFunctionRegistry.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -151,6 +154,34 @@ namespace PCGHelpers
 		}
 
 		return Bounds;
+	}
+
+	UPCGData* CreateActorSpatialData(AActor* InActor, const IPCGGraphExecutionSource* InSource)
+	{
+		if (!InActor)
+		{
+			return nullptr;
+		}
+
+		FPCGGetDataFunctionRegistryParams Params;
+		Params.Source = InSource;
+		Params.DataTypeFilter = EPCGDataType::Spatial;
+
+		FPCGGetDataFunctionRegistryOutput Output;
+		FPCGModule::ConstGetDataFunctionRegistry().GetDataFromActor(/*InContext=*/nullptr, Params, InActor, Output);
+
+		if (Output.Collection.TaggedData.Num() > 1)
+		{
+			UPCGUnionData* Union = NewObject<UPCGUnionData>();
+			for (const FPCGTaggedData& TaggedData : Output.Collection.TaggedData)
+			{
+				Union->AddData(CastChecked<const UPCGSpatialData>(TaggedData.Data));
+			}
+
+			return Union;
+		}
+
+		return Output.Collection.TaggedData.IsEmpty() ? nullptr : const_cast<UPCGData*>(Output.Collection.TaggedData[0].Data.Get());
 	}
 
 	FBox GetActorBounds(const AActor* InActor, bool bIgnorePCGCreatedComponents)

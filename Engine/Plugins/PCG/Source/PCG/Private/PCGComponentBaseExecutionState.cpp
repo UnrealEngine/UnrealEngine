@@ -56,6 +56,22 @@ FBox FPCGComponentBaseExecutionState::GetBounds() const
 	});
 }
 
+FBox FPCGComponentBaseExecutionState::GetLocalSpaceBounds() const
+{
+	return IPCGBaseSubsystem::GetOrCreateExecutionCacheValue(Component, PCGPerExecutionCacheGuids::LocalSpaceBounds, [this]()
+	{
+		return PCGHelpers::GetActorLocalBounds(Component->GetOwner());
+	});
+}
+
+UPCGData* FPCGComponentBaseExecutionState::GetSelfData() const
+{
+	return IPCGBaseSubsystem::GetOrCreateExecutionCacheValue(Component, PCGPerExecutionCacheGuids::SelfData, [this]()
+	{
+		return PCGHelpers::CreateActorSpatialData(Component->GetOwner(), Component);
+	});
+}
+
 UPCGGraph* FPCGComponentBaseExecutionState::GetGraph() const
 {
 	return Component->GetGraph();

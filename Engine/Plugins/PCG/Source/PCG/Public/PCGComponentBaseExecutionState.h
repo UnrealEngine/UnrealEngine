@@ -7,7 +7,7 @@
 class UPCGComponentBase;
 
 /**
- * Execution-state adapter shared by the PCG actor components.
+ * Execution-state adapter shared by the PCG actor components: the owner actor is the target and provides the bounds and the self data.
  */
 class FPCGComponentBaseExecutionState : public IPCGGraphExecutionState
 {
@@ -17,7 +17,7 @@ public:
 	PCG_API explicit FPCGComponentBaseExecutionState(UPCGComponentBase* InComponent);
 
 	//~Begin IPCGGraphExecutionState interface
-	virtual UPCGData* GetSelfData() const override { return nullptr; }
+	PCG_API virtual UPCGData* GetSelfData() const override;
 	PCG_API virtual int32 GetSeed() const override;
 	PCG_API virtual FString GetDebugName() const override;
 	PCG_API virtual FTransform GetTransform() const override;
@@ -25,6 +25,7 @@ public:
 	PCG_API virtual UObject* GetTarget() const override;
 	PCG_API virtual bool HasAuthority() const override;
 	PCG_API virtual FBox GetBounds() const override;
+	PCG_API virtual FBox GetLocalSpaceBounds() const override;
 	PCG_API virtual UPCGGraph* GetGraph() const override;
 	PCG_API virtual UPCGGraphInstance* GetGraphInstance() const override;
 	PCG_API virtual void Cancel() override;
