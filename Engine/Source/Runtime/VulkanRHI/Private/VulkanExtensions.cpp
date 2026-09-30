@@ -3052,6 +3052,121 @@ private:
 };
 
 
+// ***** VK_KHR_present_id2 (dependency of VK_EXT_present_timing)
+class FVulkanKHRPresentId2Extension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanKHRPresentId2Extension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_KHR_PRESENT_ID_2_EXTENSION_NAME, UE_INPUT_LATENCY_TRACKING)
+	{
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(PresentIdFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR);
+		AddToPNext(PhysicalDeviceFeatures2, PresentIdFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (PresentIdFeatures.presentId2 == VK_TRUE);
+		ExtensionFlags.HasKHRPresentId2 = bRequirementsPassed;
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, PresentIdFeatures);
+		}
+	}
+
+private:
+	VkPhysicalDevicePresentId2FeaturesKHR PresentIdFeatures;
+};
+
+
+// ***** VK_EXT_present_timing
+class FVulkanEXTPresentTimingExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanEXTPresentTimingExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_PRESENT_TIMING_EXTENSION_NAME, UE_INPUT_LATENCY_TRACKING)
+	{
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(PresentTimingFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT);
+		AddToPNext(PhysicalDeviceFeatures2, PresentTimingFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		// VK_EXT_present_timing depends on VK_KHR_present_id2 and VK_KHR_calibrated_timestamps
+		bRequirementsPassed = (PresentTimingFeatures.presentTiming == VK_TRUE) &&
+			ExtensionFlags.HasKHRPresentId2 && ExtensionFlags.HasKHRCalibratedTimestamps;
+		ExtensionFlags.HasEXTPresentTiming = bRequirementsPassed;
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, PresentTimingFeatures);
+		}
+	}
+
+private:
+	VkPhysicalDevicePresentTimingFeaturesEXT PresentTimingFeatures;
+};
+
+
+// ***** VK_EXT_texture_compression_astc_hdr
+class FVulkanEXTTextureCompressionASTCHDRExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanEXTTextureCompressionASTCHDRExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_TEXTURE_COMPRESSION_ASTC_HDR_EXTENSION_NAME, VULKAN_SUPPORTS_TEXTURE_COMPRESSION_ASTC_HDR, VK_API_VERSION_1_3)
+	{
+		bEnabledInCode = bEnabledInCode && FVulkanPlatform::SupportsASTCTextureFormats();
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(TextureCompressionASTCHDRFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TEXTURE_COMPRESSION_ASTC_HDR_FEATURES);
+		AddToPNext(PhysicalDeviceFeatures2, TextureCompressionASTCHDRFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (TextureCompressionASTCHDRFeatures.textureCompressionASTC_HDR == VK_TRUE);
+		ExtensionFlags.HasEXTTextureCompressionASTCHDR = bRequirementsPassed;
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, TextureCompressionASTCHDRFeatures);
+		}
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasEXTTextureCompressionASTCHDR = PhysicalDeviceFeatures.GetCore13().textureCompressionASTC_HDR;
+	}
+
+private:
+	VkPhysicalDeviceTextureCompressionASTCHDRFeaturesEXT TextureCompressionASTCHDRFeatures;
+};
+
+
+// ^^^ Insert new device extensions above ^^^
+
 
 template <typename ExtensionType>
 static void FlagExtensionSupport(const TArray<VkExtensionProperties>& ExtensionProperties, TArray<TUniquePtr<ExtensionType>>& UEExtensions, uint32 ApiVersion, const ANSICHAR* ExtensionTypeName)
@@ -3141,78 +3256,6 @@ public:
 
 private:
 	TSharedRef<FVulkanRHIExternalDeviceExtensionBase> ExternalDeviceExtensionBase;
-};
-
-
-// ***** VK_KHR_present_id2 (dependency of VK_EXT_present_timing)
-class FVulkanKHRPresentId2Extension : public FVulkanDeviceExtension
-{
-public:
-
-	FVulkanKHRPresentId2Extension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_KHR_PRESENT_ID_2_EXTENSION_NAME, UE_INPUT_LATENCY_TRACKING)
-	{
-	}
-
-	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
-	{
-		ZeroVulkanStruct(PresentIdFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR);
-		AddToPNext(PhysicalDeviceFeatures2, PresentIdFeatures);
-	}
-
-	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
-	{
-		bRequirementsPassed = (PresentIdFeatures.presentId2 == VK_TRUE);
-		ExtensionFlags.HasKHRPresentId2 = bRequirementsPassed;
-	}
-
-	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
-	{
-		if (bRequirementsPassed)
-		{
-			AddToPNext(DeviceCreateInfo, PresentIdFeatures);
-		}
-	}
-
-private:
-	VkPhysicalDevicePresentId2FeaturesKHR PresentIdFeatures;
-};
-
-
-// ***** VK_EXT_present_timing
-class FVulkanEXTPresentTimingExtension : public FVulkanDeviceExtension
-{
-public:
-
-	FVulkanEXTPresentTimingExtension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_EXT_PRESENT_TIMING_EXTENSION_NAME, UE_INPUT_LATENCY_TRACKING)
-	{
-	}
-
-	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
-	{
-		ZeroVulkanStruct(PresentTimingFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT);
-		AddToPNext(PhysicalDeviceFeatures2, PresentTimingFeatures);
-	}
-
-	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
-	{
-		// VK_EXT_present_timing depends on VK_KHR_present_id2 and VK_KHR_calibrated_timestamps
-		bRequirementsPassed = (PresentTimingFeatures.presentTiming == VK_TRUE) && 
-			ExtensionFlags.HasKHRPresentId2 && ExtensionFlags.HasKHRCalibratedTimestamps;
-		ExtensionFlags.HasEXTPresentTiming = bRequirementsPassed;
-	}
-
-	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
-	{
-		if (bRequirementsPassed)
-		{
-			AddToPNext(DeviceCreateInfo, PresentTimingFeatures);
-		}
-	}
-
-private:
-	VkPhysicalDevicePresentTimingFeaturesEXT PresentTimingFeatures;
 };
 
 
@@ -3307,6 +3350,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTRobustness2Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRShaderUntypedPointersExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorHeapExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTTextureCompressionASTCHDRExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRPipelineBinaryExtension);  // must be placed AFTER all the requirements for GraphicsPiplineLibraries (see FVulkanDevice::SupportsGraphicPipelineLibraries)
 
 	// Needed for Raytracing
