@@ -7,9 +7,22 @@
 #include "AIAssistantLog.h"
 
 void UAIAssistantAgentTransBuffer::SetRecordStore(
-	UE::AIAssistant::FAgentUndoRecordStore* InRecordStore)
+	TWeakPtr<UE::AIAssistant::FAgentUndoRecordStore> InRecordStore)
 {
 	RecordStore = InRecordStore;
+	// Transactions copy the store at Begin, so re-point the ones already begun
+	// too. One of them may still be open, and without this it would keep
+	// capturing into a store its call no longer owns.
+	//
+	// Every transaction here is one Begin created, so the cast holds: the only
+	// path that adds a new one is BeginInternal, and the reinsertions that End
+	// and Cancel make only put back transactions that came out of this same
+	// buffer.
+	for (const TSharedRef<FTransaction>& Transaction : UndoBuffer)
+	{
+		static_cast<UE::AIAssistant::FAgentCaptureTransaction&>(Transaction.Get())
+			.SetRecordStore(InRecordStore);
+	}
 }
 
 int32 UAIAssistantAgentTransBuffer::Begin(const TCHAR* SessionContext, const FText& Description)

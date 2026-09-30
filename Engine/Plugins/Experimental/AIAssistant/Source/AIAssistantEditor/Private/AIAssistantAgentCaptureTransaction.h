@@ -4,6 +4,7 @@
 
 #include "Containers/Set.h"
 #include "Editor/Transactor.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -44,12 +45,18 @@ public:
 	/**
 	 * Wire the record store that receives safe records for every saved object.
 	 *
-	 * @param InRecordStore Store to capture into; may be null to disable the
-	 *        tee. Not owned; must outlive this transaction.
+	 * Held weakly, so a transaction that outlives the store stops teeing rather
+	 * than writing through a dangling pointer. That is a backstop, not the
+	 * mechanism: a committed window's store lives on in its queued entry, so a
+	 * transaction still wired to it there would go on adding records to a tool
+	 * call that has already finished. What stops the tee is the buffer clearing
+	 * it, which reaches the transactions the buffer holds.
+	 *
+	 * @param InRecordStore Store to capture into; empty to disable the tee.
 	 */
-	void SetRecordStore(FAgentUndoRecordStore* InRecordStore)
+	void SetRecordStore(TWeakPtr<FAgentUndoRecordStore> InRecordStore)
 	{
-		RecordStore = InRecordStore;
+		RecordStore = MoveTemp(InRecordStore);
 	}
 
 	//~ Begin ITransaction Interface.
@@ -62,8 +69,8 @@ public:
 	//~ End ITransaction Interface.
 
 private:
-	/** Store receiving safe records. Non-owning. */
-	FAgentUndoRecordStore* RecordStore = nullptr;
+	/** Store receiving safe records, for as long as its call still owns it. */
+	TWeakPtr<FAgentUndoRecordStore> RecordStore;
 };
 
 /**

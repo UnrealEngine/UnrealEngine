@@ -23,7 +23,7 @@ namespace UE::AIAssistant
 		FAIAssistantAgentCaptureSpec,
 		"AIAssistant.Assistant.AgentCapture",
 		AIAssistantTest::Flags)
-		TUniquePtr<FAgentUndoRecordStore> Store;
+		TSharedPtr<FAgentUndoRecordStore> Store;
 		TStrongObjectPtr<UAIAssistantAgentUndoTestObject> Object;
 		UAIAssistantAgentTransBuffer* Buffer = nullptr;
 
@@ -55,7 +55,7 @@ namespace UE::AIAssistant
 	{
 		BeforeEach([this]
 		{
-			Store = MakeUnique<FAgentUndoRecordStore>();
+			Store = MakeShared<FAgentUndoRecordStore>();
 			Object.Reset(NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
 			Object->SetFlags(RF_Transactional);
 			SetInitialState();
@@ -77,7 +77,7 @@ namespace UE::AIAssistant
 			It(TEXT("captures a safe record on SaveObject and keeps base bookkeeping"), [this]
 			{
 				FAgentCaptureTransaction Transaction(TEXT("AgentCaptureSpec"));
-				Transaction.SetRecordStore(Store.Get());
+				Transaction.SetRecordStore(Store);
 
 				Transaction.SaveObject(Object.Get());
 				MutateState();
@@ -93,7 +93,7 @@ namespace UE::AIAssistant
 			It(TEXT("captures a full-object record on SaveArray"), [this]
 			{
 				FAgentCaptureTransaction Transaction(TEXT("AgentCaptureSpec"));
-				Transaction.SetRecordStore(Store.Get());
+				Transaction.SetRecordStore(Store);
 
 				// Mirrors a TTransArray-style notification. The null struct
 				// callbacks would crash the engine's array-delta record; the
@@ -117,7 +117,7 @@ namespace UE::AIAssistant
 			It(TEXT("captures each object once across repeated saves"), [this]
 			{
 				FAgentCaptureTransaction Transaction(TEXT("AgentCaptureSpec"));
-				Transaction.SetRecordStore(Store.Get());
+				Transaction.SetRecordStore(Store);
 
 				Transaction.SaveObject(Object.Get());
 				MutateState();
@@ -146,7 +146,7 @@ namespace UE::AIAssistant
 				(void)TestTrue(
 					TEXT("Registered"),
 					FTransactionBufferManager::RegisterTransactionBuffer(BufferName, Buffer));
-				Buffer->SetRecordStore(Store.Get());
+				Buffer->SetRecordStore(Store);
 			});
 
 			It(TEXT("routes Modify() into the record store during a transaction"), [this]
@@ -160,6 +160,20 @@ namespace UE::AIAssistant
 
 				(void)Store->RestoreAll();
 				ExpectInitialState();
+			});
+
+			It(TEXT("stops capturing when the store is cleared mid-transaction"), [this]
+			{
+				// Clearing has to reach the transaction already begun, not just
+				// the member later ones copy, so a transaction left open by work
+				// still in flight stops teeing into a store nobody owns.
+				(void)Buffer->Begin(TEXT("AgentCaptureSpec"), FText::GetEmpty());
+				Buffer->SetRecordStore({});
+				Object->Modify();
+				MutateState();
+				(void)Buffer->End();
+
+				TestEqual(TEXT("StoreNum"), Store->Num(), 0);
 			});
 
 			It(TEXT("captures through nested begins"), [this]

@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Misc/Optional.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
@@ -170,7 +171,7 @@ private:
 	{
 		FString ConversationId;
 		FString ToolCallName;
-		TUniquePtr<FAgentUndoRecordStore> Records;
+		TSharedPtr<FAgentUndoRecordStore> Records;
 	};
 
 	/** State that only exists while a capture window is open. */
@@ -178,7 +179,7 @@ private:
 	{
 		FString ConversationId;
 		FString ToolCallName;
-		TUniquePtr<FAgentUndoRecordStore> Store;
+		TSharedPtr<FAgentUndoRecordStore> Store;
 		TUniquePtr<FAgentCreatedObjectTracker> Tracker;
 		TOptional<UE::ToolsetRegistry::FTransactionBufferOverride> CaptureOverride;
 	};
@@ -187,7 +188,7 @@ private:
 	 * Close the open window's capture machinery (tracker flush, transaction
 	 * end, global-buffer restore) and hand back its record store.
 	 */
-	TUniquePtr<FAgentUndoRecordStore> CloseCaptureWindow();
+	TSharedPtr<FAgentUndoRecordStore> CloseCaptureWindow();
 
 	/**
 	 * Objects held after this entry: the entries still queued past it, which

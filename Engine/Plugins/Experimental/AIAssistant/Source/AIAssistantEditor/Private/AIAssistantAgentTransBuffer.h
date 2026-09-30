@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Editor/TransBuffer.h"
+#include "Templates/SharedPointer.h"
 
 #include "AIAssistantAgentTransBuffer.generated.h"
 
@@ -34,10 +35,13 @@ public:
 	/**
 	 * Wire the record store that transactions begun by this buffer capture into.
 	 *
-	 * @param InRecordStore Store receiving safe records; may be null to disable
-	 *        capture. Not owned; must outlive any active transaction.
+	 * Applies to transactions already begun as well as later ones, so clearing
+	 * the store stops a transaction left open by work still in flight.
+	 *
+	 * @param InRecordStore Store receiving safe records; empty to stop
+	 *        capturing. Held weakly, so it may outlive or predecease the buffer.
 	 */
-	void SetRecordStore(UE::AIAssistant::FAgentUndoRecordStore* InRecordStore);
+	void SetRecordStore(TWeakPtr<UE::AIAssistant::FAgentUndoRecordStore> InRecordStore);
 
 	//~ Begin UTransactor Interface.
 	virtual int32 Begin(const TCHAR* SessionContext, const FText& Description) override;
@@ -46,6 +50,6 @@ public:
 	//~ End UTransactor Interface.
 
 private:
-	/** Store wired into transactions this buffer begins. Non-owning. */
-	UE::AIAssistant::FAgentUndoRecordStore* RecordStore = nullptr;
+	/** Store wired into transactions this buffer begins. */
+	TWeakPtr<UE::AIAssistant::FAgentUndoRecordStore> RecordStore;
 };

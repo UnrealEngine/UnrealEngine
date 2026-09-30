@@ -133,8 +133,8 @@ namespace UE::AIAssistant
 		}
 		OpenWindow->ConversationId = ConversationId;
 		OpenWindow->ToolCallName = ToolCallName;
-		OpenWindow->Store = MakeUnique<FAgentUndoRecordStore>();
-		Buffer->SetRecordStore(OpenWindow->Store.Get());
+		OpenWindow->Store = MakeShared<FAgentUndoRecordStore>();
+		Buffer->SetRecordStore(OpenWindow->Store);
 		(void)Buffer->Begin(
 			AgentUndoManager::TransactionContext, FText::FromString(ToolCallName));
 		OpenWindow->Tracker = MakeUnique<FAgentCreatedObjectTracker>();
@@ -151,7 +151,7 @@ namespace UE::AIAssistant
 
 		const FString ConversationId = OpenWindow->ConversationId;
 		const FString ToolCallName = OpenWindow->ToolCallName;
-		TUniquePtr<FAgentUndoRecordStore> Store = CloseCaptureWindow();
+		TSharedPtr<FAgentUndoRecordStore> Store = CloseCaptureWindow();
 		if (!Store || Store->IsEmpty())
 		{
 			return;
@@ -173,7 +173,7 @@ namespace UE::AIAssistant
 			return {};
 		}
 
-		TUniquePtr<FAgentUndoRecordStore> Store = CloseCaptureWindow();
+		TSharedPtr<FAgentUndoRecordStore> Store = CloseCaptureWindow();
 		if (!Store)
 		{
 			return {};
@@ -191,7 +191,7 @@ namespace UE::AIAssistant
 		UE_LOGF(LogAIAssistant, Verbose,
 			"Agent undo: discarding the capture window for tool call '%ls'",
 			*OpenWindow->ToolCallName);
-		TUniquePtr<FAgentUndoRecordStore> Store = CloseCaptureWindow();
+		TSharedPtr<FAgentUndoRecordStore> Store = CloseCaptureWindow();
 		// Discarding keeps the window's changes for good, the same bargain
 		// DropConversation makes, so the entries must be told before the store
 		// goes. This window captured after every one of them, so none may
@@ -354,7 +354,7 @@ namespace UE::AIAssistant
 		}
 	}
 
-	TUniquePtr<FAgentUndoRecordStore> FAgentUndoManager::CloseCaptureWindow()
+	TSharedPtr<FAgentUndoRecordStore> FAgentUndoManager::CloseCaptureWindow()
 	{
 		if (!OpenWindow)
 		{
@@ -373,7 +373,7 @@ namespace UE::AIAssistant
 		if (Buffer)
 		{
 			(void)Buffer->End();
-			Buffer->SetRecordStore(nullptr);
+			Buffer->SetRecordStore({});
 		}
 		return MoveTemp(Window->Store);
 	}

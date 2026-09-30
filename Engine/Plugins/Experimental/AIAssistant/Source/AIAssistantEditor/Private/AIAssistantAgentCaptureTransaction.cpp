@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AIAssistantAgentCaptureTransaction.h"
 
@@ -12,9 +12,9 @@ namespace UE::AIAssistant
 
 void FAgentCaptureTransaction::SaveObject(UObject* Object)
 {
-	if (RecordStore && Object)
+	if (const TSharedPtr<FAgentUndoRecordStore> Store = RecordStore.Pin(); Store && Object)
 	{
-		(void)RecordStore->CaptureObject(Object);
+		Store->CaptureObject(Object);
 	}
 	FTransaction::SaveObject(Object);
 }
@@ -24,9 +24,9 @@ void FAgentCaptureTransaction::SaveArray(
 	int32 ElementSize, uint32 ElementAlignment, STRUCT_DC DefaultConstructor,
 	STRUCT_AR Serializer, STRUCT_DTOR Destructor)
 {
-	if (RecordStore && Object)
+	if (const TSharedPtr<FAgentUndoRecordStore> Store = RecordStore.Pin(); Store && Object)
 	{
-		(void)RecordStore->CaptureObject(Object);
+		Store->CaptureObject(Object);
 	}
 	// Deliberately record the whole object instead of delegating to
 	// FTransaction::SaveArray: an array-delta record stores a raw FScriptArray*
@@ -37,9 +37,9 @@ void FAgentCaptureTransaction::SaveArray(
 
 void FAgentCaptureTransaction::StoreUndo(UObject* Object, TUniquePtr<FChange> UndoChange)
 {
-	if (RecordStore && Object)
+	if (const TSharedPtr<FAgentUndoRecordStore> Store = RecordStore.Pin(); Store && Object)
 	{
-		(void)RecordStore->CaptureObject(Object);
+		Store->CaptureObject(Object);
 	}
 	FTransaction::StoreUndo(Object, MoveTemp(UndoChange));
 }
