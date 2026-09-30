@@ -44,32 +44,61 @@ namespace UnrealGameSync
 			this.EstimateButton = new System.Windows.Forms.Button();
 			this.AlwaysRemoveCheckBox = new System.Windows.Forms.CheckBox();
 			this.EstimateLabel = new System.Windows.Forms.Label();
+			this.SearchTextBox = new UnrealGameSync.TextBoxWithCueBanner();
+			this.ShownLabel = new System.Windows.Forms.Label();
 			this.SuspendLayout();
+			//
+			// SearchTextBox
+			//
+			this.SearchTextBox.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)
+						| System.Windows.Forms.AnchorStyles.Right)));
+			this.SearchTextBox.Location = new System.Drawing.Point(13, 52);
+			this.SearchTextBox.Name = "SearchTextBox";
+			this.SearchTextBox.Size = new System.Drawing.Size(755, 23);
+			this.SearchTextBox.TabIndex = 9;
+			this.SearchTextBox.TextChanged += new System.EventHandler(this.SearchTextBox_TextChanged);
+			//
+			// ShownLabel
+			//
+			this.ShownLabel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+			this.ShownLabel.AutoEllipsis = true;
+			this.ShownLabel.Location = new System.Drawing.Point(774, 51);
+			this.ShownLabel.Name = "ShownLabel";
+			this.ShownLabel.Size = new System.Drawing.Size(134, 24);
+			this.ShownLabel.TabIndex = 10;
+			this.ShownLabel.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
 			//
 			// GroupList
 			//
 			this.GroupList.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
 						| System.Windows.Forms.AnchorStyles.Left)
 						| System.Windows.Forms.AnchorStyles.Right)));
-			this.GroupList.CheckBoxes = true;
 			this.GroupList.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] {
 						this.LocationHeader,
 						this.FilesHeader,
 						this.SizeHeader});
 			this.GroupList.FullRowSelect = true;
 			this.GroupList.HeaderStyle = System.Windows.Forms.ColumnHeaderStyle.Nonclickable;
-			this.GroupList.Location = new System.Drawing.Point(13, 78);
+			this.GroupList.Location = new System.Drawing.Point(13, 81);
 			this.GroupList.Name = "GroupList";
 			this.GroupList.ShowGroups = false;
 			this.GroupList.ShowItemToolTips = true;
-			this.GroupList.Size = new System.Drawing.Size(895, 330);
+			this.GroupList.Size = new System.Drawing.Size(895, 327);
 			this.GroupList.TabIndex = 1;
 			this.GroupList.UseCompatibleStateImageBehavior = false;
 			this.GroupList.View = System.Windows.Forms.View.Details;
+			this.GroupList.VirtualMode = true;
+			this.GroupList.RetrieveVirtualItem += new System.Windows.Forms.RetrieveVirtualItemEventHandler(this.GroupList_RetrieveVirtualItem);
+			this.GroupList.MouseDown += new System.Windows.Forms.MouseEventHandler(this.GroupList_MouseDown);
+			this.GroupList.KeyDown += new System.Windows.Forms.KeyEventHandler(this.GroupList_KeyDown);
+			this.GroupList.OwnerDraw = true;
+			this.GroupList.DrawColumnHeader += new System.Windows.Forms.DrawListViewColumnHeaderEventHandler(this.GroupList_DrawColumnHeader);
+			this.GroupList.DrawItem += new System.Windows.Forms.DrawListViewItemEventHandler(this.GroupList_DrawItem);
+			this.GroupList.DrawSubItem += new System.Windows.Forms.DrawListViewSubItemEventHandler(this.GroupList_DrawSubItem);
 			//
 			// LocationHeader
 			//
-			this.LocationHeader.Text = "Remove | Location";
+			this.LocationHeader.Text = "Remove | Directories";
 			this.LocationHeader.Width = 520;
 			//
 			// FilesHeader
@@ -90,7 +119,7 @@ namespace UnrealGameSync
 						| System.Windows.Forms.AnchorStyles.Right)));
 			this.SummaryLabel.Location = new System.Drawing.Point(10, 12);
 			this.SummaryLabel.Name = "SummaryLabel";
-			this.SummaryLabel.Size = new System.Drawing.Size(898, 60);
+			this.SummaryLabel.Size = new System.Drawing.Size(898, 34);
 			this.SummaryLabel.TabIndex = 0;
 			this.SummaryLabel.Text = "The sync filter has changed.";
 			//
@@ -179,6 +208,8 @@ namespace UnrealGameSync
 			this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			this.CancelButton = this.CancelBtn;
 			this.ClientSize = new System.Drawing.Size(920, 480);
+			this.Controls.Add(this.ShownLabel);
+			this.Controls.Add(this.SearchTextBox);
 			this.Controls.Add(this.AlwaysRemoveCheckBox);
 			this.Controls.Add(this.EstimateLabel);
 			this.Controls.Add(this.EstimateButton);
@@ -211,5 +242,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.Button EstimateButton;
 		private System.Windows.Forms.Label EstimateLabel;
 		private System.Windows.Forms.CheckBox AlwaysRemoveCheckBox;
+		private UnrealGameSync.TextBoxWithCueBanner SearchTextBox;
+		private System.Windows.Forms.Label ShownLabel;
 	}
 }
