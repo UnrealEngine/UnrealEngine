@@ -14,6 +14,7 @@
 #include "UAF/AnimOps/UAFDuplicatePoseAnimOp.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 #include "Animation/BuiltInAttributeTypes.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "TestMacros/Assertions.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
 #include "UObject/StrongObjectPtr.h"
@@ -349,6 +350,10 @@ TEST_CASE("FUAFOverlayModifierAnimNode.UnsetCurveAttributeHoldsTheBlendAtZero", 
 	// The Curve input type with no attribute label named. The chain still stands, because nothing knows
 	// the weight in time to skip anything, but the blend has to hold at zero so the modifier stays
 	// inactive. Nothing else sets the blend alpha in this mode, so the overlay has to set it explicitly
+
+	// The overlay warns about the unset label. This test sets it up on purpose, so keep it out of the log
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FTestGraph Graph;
 	Graph.Desc.AlphaInputType = EAnimAlphaInputType::Curve;
 	Graph.Build();
