@@ -5,36 +5,65 @@
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
 #include "HAL/FileManager.h"
+#include "UObject/CoreRedirects.h"
 
 FString FSubmitToolUserPrefs::FilePath = FString();
 FSubmitToolUserPrefs* FSubmitToolUserPrefs::Instance = nullptr;
 
 FSubmitToolUserPrefs::~FSubmitToolUserPrefs()
 {
-	if(Instance != nullptr)
+	if(Instance == this)
 	{
-		FString OutputText;
-		FSubmitToolUserPrefs::StaticStruct()->ExportText(OutputText, Instance, Instance, nullptr, PPF_None, nullptr);
-
-		FArchive* File = IFileManager::Get().CreateFileWriter(*FilePath, EFileWrite::FILEWRITE_EvenIfReadOnly);
-		if (File != nullptr)
-		{
-			*File << OutputText;
-			File->Close();
-			delete File;
-			File = nullptr;
-			UE_LOGF(LogSubmitToolDebug, Verbose, "Saved User Prefs to %ls:\n%ls", *FilePath, *OutputText);
-		}
-		else
-		{
-			UE_LOGF(LogSubmitToolDebug, Verbose, "Failed to create a file for User Prefs with path %ls:", *FilePath);
-		}
+		Save();
 		Instance = nullptr;
 	}
 }
 
+void FSubmitToolUserPrefs::Save()
+{
+	if(Instance == nullptr)
+	{
+		return;
+	}
+
+	FString OutputText;
+	FSubmitToolUserPrefs::StaticStruct()->ExportText(OutputText, Instance, Instance, nullptr, PPF_None, nullptr);
+
+	FArchive* File = IFileManager::Get().CreateFileWriter(*FilePath, EFileWrite::FILEWRITE_EvenIfReadOnly);
+	if (File != nullptr)
+	{
+		*File << OutputText;
+		File->Close();
+		delete File;
+		File = nullptr;
+		UE_LOGF(LogSubmitToolDebug, Verbose, "Saved User Prefs to %ls:\n%ls", *FilePath, *OutputText);
+	}
+	else
+	{
+		UE_LOGF(LogSubmitTool, Warning, "Failed to save User Prefs to %ls", *FilePath);
+	}
+}
+
+void FSubmitToolUserPrefs::AddPropertyRedirects()
+{
+	static bool bAdded = false;
+	if(bAdded)
+	{
+		return;
+	}
+	bAdded = true;
+
+	// Keeps values saved under a property's old name when it is renamed.
+	const TArray<FCoreRedirect> Redirects =
+	{
+		FCoreRedirect(ECoreRedirectFlags::Type_Property, TEXT("/Script/SubmitToolCore.SubmitToolUserPrefs.bOpenTrackCL"), TEXT("bOpenRobomergeTrackCL"))
+	};
+	FCoreRedirects::AddRedirectList(Redirects, TEXT("FSubmitToolUserPrefs"));
+}
+
 TUniquePtr<FSubmitToolUserPrefs> FSubmitToolUserPrefs::Initialize(const FString& InFilePath)
 {
+	AddPropertyRedirects();
 	FilePath = InFilePath;
 	TUniquePtr<FSubmitToolUserPrefs> NewPrefs = MakeUnique<FSubmitToolUserPrefs>();
 	if(FPaths::FileExists(FilePath))
@@ -75,6 +104,7 @@ TUniquePtr<FSubmitToolUserPrefs> FSubmitToolUserPrefs::Initialize(const FString&
 	}
 
 	Instance = NewPrefs.Get();
+	FSubmitToolUserPrefsRegistry::RegisterStruct(StaticStruct(), []() -> void* { return Instance; }, &Save);
 
 	return NewPrefs;
 }

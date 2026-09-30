@@ -125,7 +125,7 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 				UE_LOGF(LogSubmitTool, Log, "The required local validation has succeeded, you're ALLOWED TO SUBMIT.")
 			}
 
-			if (ValidationService->GetIsAnyTaskRunning())
+			if (ValidationService->GetIsAnyTaskRunningOrQueued())
 			{
 				UE_LOGF(LogSubmitTool, Warning, "You still have optional validations running you might want to consider waiting for them to finish.")
 			}
@@ -1275,7 +1275,7 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 			}
 		}
 
-		if (FSlateApplication::IsInitialized() && FSubmitToolUserPrefs::Get()->bOpenTrackCL && !Parameters.GeneralParameters.RobomergeTrackUrl.IsEmpty() && SubmittedCLString != nullptr && SubmittedCLString->IsNumeric())
+		if (FSlateApplication::IsInitialized() && FSubmitToolUserPrefs::Get()->bOpenRobomergeTrackCL && !Parameters.GeneralParameters.RobomergeTrackUrl.IsEmpty() && SubmittedCLString != nullptr && SubmittedCLString->IsNumeric())
 		{
 			FPlatformProcess::LaunchURL(*FConfiguration::Substitute(Parameters.GeneralParameters.RobomergeTrackUrl), nullptr, nullptr);
 		}

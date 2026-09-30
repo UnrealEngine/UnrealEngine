@@ -287,6 +287,19 @@ void FTasksService::ToggleEnabled(const FName& InTaskId)
 
 bool FTasksService::GetIsAnyTaskRunning() const
 {
+	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
+	{
+		if(TaskPair.Value->GetIsRunning())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FTasksService::GetIsAnyTaskRunningOrQueued() const
+{
 	bool bAnyTaskRunningOrQueued = false;
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
 	{

@@ -5,10 +5,13 @@
 #include "SubmitToolMenu.h"
 #include "Models/ModelInterface.h"
 #include "Widgets/SubmitToolHelpWidget.h"
+#include "Widgets/UserPrefsWidget.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logging/LogMacros.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "Utils/SubmitToolUtils.h"
 #include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "FSubmitToolCommandHandler"
@@ -17,35 +20,44 @@
 #include "ISlateReflectorModule.h"
 #endif
 
+TWeakPtr<SWindow> FSubmitToolCommandHandler::SettingsWindow;
+
 void FSubmitToolCommandHandler::AddToCommandList(FModelInterface * InModelInterface, TSharedRef<FUICommandList> CommandList)
 {
 	FSubmitToolCommandList::Register();
-	ModelInterface = InModelInterface;
 
+	// Actions bind statically so they do not depend on this handler outliving the command list.
 #if !UE_BUILD_SHIPPING
 	CommandList->MapAction(
 		FSubmitToolCommandList::Get().ForceCrashCommandInfo,
-		FExecuteAction::CreateRaw(this, &FSubmitToolCommandHandler::OnForceCrashCommandPressed),
+		FExecuteAction::CreateStatic(&FSubmitToolCommandHandler::OnForceCrashCommandPressed),
 		FCanExecuteAction::CreateLambda([]() {return true; }),
 		FIsActionChecked::CreateLambda([]() {return false; })
 	);
 	CommandList->MapAction(
 		FSubmitToolCommandList::Get().WidgetReflectCommandInfo,
-		FExecuteAction::CreateRaw(this, &FSubmitToolCommandHandler::OnWidgetReflectCommandPressed),
+		FExecuteAction::CreateStatic(&FSubmitToolCommandHandler::OnWidgetReflectCommandPressed),
 		FCanExecuteAction::CreateLambda([]() {return true; }),
 		FIsActionChecked::CreateLambda([]() {return false; })
 	);
 #endif
 	CommandList->MapAction(
+		FSubmitToolCommandList::Get().SettingsCommandInfo,
+		FExecuteAction::CreateStatic(&FSubmitToolCommandHandler::OpenSettingsWindow),
+		FCanExecuteAction::CreateLambda([]() {return true; }),
+		FIsActionChecked::CreateLambda([]() {return false; })
+	);
+
+	CommandList->MapAction(
 		FSubmitToolCommandList::Get().HelpCommandInfo,
-		FExecuteAction::CreateRaw(this, &FSubmitToolCommandHandler::OnHelpCommandPressed),
+		FExecuteAction::CreateStatic(&FSubmitToolCommandHandler::OnHelpCommandPressed, InModelInterface),
 		FCanExecuteAction::CreateLambda([]() {return true; }),
 		FIsActionChecked::CreateLambda([]() {return false;})
 	);
 
 	CommandList->MapAction(
 		FSubmitToolCommandList::Get().ExitCommandInfo,
-		FExecuteAction::CreateRaw(this, &FSubmitToolCommandHandler::OnExitCommandPressed),
+		FExecuteAction::CreateStatic(&FSubmitToolCommandHandler::OnExitCommandPressed),
 		FCanExecuteAction::CreateLambda([]() {return true; }),
 		FIsActionChecked::CreateLambda([]() {return false; })
 	);
@@ -63,27 +75,55 @@ void FSubmitToolCommandHandler::OnWidgetReflectCommandPressed()
 }
 #endif
 
-void FSubmitToolCommandHandler::OnHelpCommandPressed()
+void FSubmitToolCommandHandler::OpenSettingsWindow()
+{
+	UE_LOGF(LogSubmitToolDebug, Log, "OpenSettingsWindow");
+
+	if (const TSharedPtr<SWindow> ExistingWindow = SettingsWindow.Pin())
+	{
+		ExistingWindow->BringToFront();
+		return;
+	}
+
+	// OpenWindow would refuse, and the discarded widget saves prefs when destroyed.
+	if (FSlateApplication::Get().GetActiveModalWindow() != nullptr)
+	{
+		return;
+	}
+
+	SettingsWindow = OpenWindow(LOCTEXT("SettingsWindowHeader", "Settings"), SNew(SUserPrefsWidget), false);
+}
+
+void FSubmitToolCommandHandler::OnHelpCommandPressed(FModelInterface* InModelInterface)
 {
 	UE_LOGF(LogSubmitToolDebug, Log, "OnHelpCommandPressed");
 
+	OpenWindow(LOCTEXT("WindowHeader", "Help"), SNew(SSubmitToolHelpWidget).ModelInterface(InModelInterface), true);
+}
+
+TSharedPtr<SWindow> FSubmitToolCommandHandler::OpenWindow(const FText& InTitle, const TSharedRef<SWidget>& InContent, bool bInModal)
+{
 	FSlateApplication& SlateApplicaton = FSlateApplication::Get();
 
 	if (SlateApplicaton.GetActiveModalWindow() != nullptr)
 	{
-		return;
+		return nullptr;
 	}
 
 	TSharedPtr<SWidget> ParentWidget = SlateApplicaton.GetUserFocusedWidget(0);
-	if (!ensure(ParentWidget))
+	if (bInModal && !ensure(ParentWidget))
 	{
-		return;
+		return nullptr;
 	}
 
 	// Determine the position of the window so that it will spawn near the mouse, but not go off the screen.
 	const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
-	FSlateRect Anchor(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y);
-	FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, FVector2D(441, 537), true, FVector2D::ZeroVector, Orient_Horizontal);
+	InContent->SlatePrepass(SlateApplicaton.GetApplicationScale());
+	const FVector2D ContentSize = InContent->GetDesiredSize();
+	const FVector2D TopLeft = CursorPos - ContentSize * FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(CursorPos.X, CursorPos.Y) * 0.5f;
+	FSlateRect Anchor(TopLeft.X, TopLeft.Y, TopLeft.X, TopLeft.Y);
+	// CalculatePopupWindowPosition applies the DPI scale to ContentSize itself.
+	FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, ContentSize, true, FVector2D::ZeroVector, Orient_Horizontal);
 
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 		.AutoCenter(EAutoCenter::None)
@@ -91,13 +131,35 @@ void FSubmitToolCommandHandler::OnHelpCommandPressed()
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		.SizingRule(ESizingRule::Autosized)
-		.Title(LOCTEXT("WindowHeader", "Help"));
+		.Title(InTitle);
 
-	Window->SetContent(SNew(SSubmitToolHelpWidget)
-	.ModelInterface(ModelInterface)
-	);
+	Window->SetContent(InContent);
 
-	FSlateApplication::Get().AddModalWindow(Window.ToSharedRef(), ParentWidget);
+	if (bInModal)
+	{
+		SlateApplicaton.AddModalWindow(Window.ToSharedRef(), ParentWidget);
+		return Window;
+	}
+
+	TSharedPtr<SWindow> ParentWindow = ParentWidget.IsValid() ? SlateApplicaton.FindWidgetWindow(ParentWidget.ToSharedRef()) : nullptr;
+	while (ParentWindow.IsValid() && ParentWindow->GetParentWindow().IsValid())
+	{
+		ParentWindow = ParentWindow->GetParentWindow();
+	}
+
+	if (ParentWindow.IsValid())
+	{
+		SlateApplicaton.AddWindowAsNativeChild(Window.ToSharedRef(), ParentWindow.ToSharedRef());
+	}
+	else
+	{
+		SlateApplicaton.AddWindow(Window.ToSharedRef());
+	}
+
+	// The window now has its real size, title bar included.
+	FSubmitToolUtils::EnsureWindowIsInView(Window.ToSharedRef(), true);
+
+	return Window;
 }
 
 void FSubmitToolCommandHandler::OnExitCommandPressed()

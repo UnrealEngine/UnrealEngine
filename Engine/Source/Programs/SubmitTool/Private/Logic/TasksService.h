@@ -36,6 +36,7 @@ public:
 
 	virtual bool GetIsRunSuccessful(bool bWaitForOptionalCompletes = true) const override;
 	virtual bool GetIsAnyTaskRunning() const override;
+	virtual bool GetIsAnyTaskRunningOrQueued() const override;
 	virtual bool AreTasksPendingQueue() const override;
 
 	virtual const TWeakPtr<const FValidatorBase> GetTask(const FName& InId) const override;

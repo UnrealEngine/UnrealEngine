@@ -22,6 +22,7 @@ public:
 	TSharedPtr<FUICommandInfo> ForceCrashCommandInfo;
 	TSharedPtr<FUICommandInfo> WidgetReflectCommandInfo;
 #endif
+	TSharedPtr<FUICommandInfo> SettingsCommandInfo;
 	TSharedPtr<FUICommandInfo> HelpCommandInfo;
 	TSharedPtr<FUICommandInfo> ExitCommandInfo;
 
@@ -33,6 +34,7 @@ public:
 		UI_COMMAND(WidgetReflectCommandInfo, "Widget Reflector", "Open the Widget Reflector Tab.", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(ForceCrashCommandInfo, "Force Crash", "Force A Crash", EUserInterfaceActionType::Button, FInputChord());
 #endif
+		UI_COMMAND(SettingsCommandInfo, "Settings", "Edit the SubmitTool user preferences.", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(HelpCommandInfo, "Help", "Show the help page for the SubmitTool.", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(ExitCommandInfo, "Exit", "Close the application.", EUserInterfaceActionType::Button, FInputChord());
 	}

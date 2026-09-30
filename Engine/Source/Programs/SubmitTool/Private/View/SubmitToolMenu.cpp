@@ -8,6 +8,7 @@ void FSubmitToolMenu::FillMainMenuEntries(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.BeginSection("Main");
 	{
+		MenuBuilder.AddMenuEntry(FSubmitToolCommandList::Get().SettingsCommandInfo);
 		MenuBuilder.AddMenuEntry(FSubmitToolCommandList::Get().HelpCommandInfo);
 		MenuBuilder.AddMenuEntry(FSubmitToolCommandList::Get().ExitCommandInfo);
 	}

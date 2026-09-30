@@ -557,142 +557,6 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Text(FText::FromString(TEXT("Auto-Submit")))
 				]
 			]
-		]+SHorizontalBox::Slot()
-		.FillWidth(1.f)
-		.HAlign(HAlign_Right)
-		.MaxWidth(700)
-		.Padding(4, 0)
-		.AutoWidth()
-		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SCheckBox)
-				.IsChecked_Lambda([this]() { return FSubmitToolUserPrefs::Get()->bOpenTrackCL ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState) { FSubmitToolUserPrefs::Get()->bOpenTrackCL = !FSubmitToolUserPrefs::Get()->bOpenTrackCL; })
-				.IsFocusable(false)
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-				.IsFocusable(false)	
-				.OnClicked_Lambda([this]() { FSubmitToolUserPrefs::Get()->bOpenTrackCL = !FSubmitToolUserPrefs::Get()->bOpenTrackCL; return FReply::Handled(); })
-				[
-					SNew(STextBlock)
-					.Justification(ETextJustify::Left)
-					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
-					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Open Track CL")))
-				]
-			]
-		]
-		+SHorizontalBox::Slot()
-		.FillWidth(1.f)
-		.HAlign(HAlign_Right)
-		.MaxWidth(700)
-		.AutoWidth()
-		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SCheckBox)
-				.IsChecked_Lambda([this]() { return FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState) { FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit = !FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit; })
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-				.IsFocusable(false)	
-				.OnClicked_Lambda([this]() { FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit = !FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit; return FReply::Handled(); })
-				[
-					SNew(STextBlock)
-					.Justification(ETextJustify::Left)
-					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
-					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Open Browser to Jira")))
-				]
-			]
-		]
-		+SHorizontalBox::Slot()
-		.FillWidth(1.f)
-		.HAlign(HAlign_Right)
-		.MaxWidth(700)
-		.AutoWidth()
-		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SCheckBox)
-				.IsChecked_Lambda([this]() { return FSubmitToolUserPrefs::Get()->bCloseOnSubmit ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState) { FSubmitToolUserPrefs::Get()->bCloseOnSubmit = !FSubmitToolUserPrefs::Get()->bCloseOnSubmit; })
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-				.IsFocusable(false)	
-				.OnClicked_Lambda([this]() { FSubmitToolUserPrefs::Get()->bCloseOnSubmit = !FSubmitToolUserPrefs::Get()->bCloseOnSubmit; return FReply::Handled(); })
-				[
-					SNew(STextBlock)
-					.Justification(ETextJustify::Left)
-					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
-					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Close on Submit")))
-				]
-			]
-		]
-		+SHorizontalBox::Slot()
-		.FillWidth(1.f)
-		.HAlign(HAlign_Right)
-		.MaxWidth(700)
-		.AutoWidth()
-		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SCheckBox)
-				.IsChecked_Lambda([this]() { return FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState)
-				{
-					FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont = !FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont;
-				})
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-				.IsFocusable(false)
-				.OnClicked_Lambda([this]()
-				{
-					FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont = !FSubmitToolUserPrefs::Get()->bUseMonospaceDescriptionFont;
-					return FReply::Handled();
-				})
-				[
-					SNew(STextBlock)
-					.Justification(ETextJustify::Left)
-					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
-					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Monospace Description")))
-				]
-			]
 		]
 		+SHorizontalBox::Slot()
 		.FillWidth(1.f)
@@ -720,6 +584,25 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Text(FText::FromString(TEXT("Open Integration Window")))
 			]
 		]
+		+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "Button")
+				.NormalPaddingOverride(FMargin(3.0f, 1.5f))
+				.PressedPaddingOverride(FMargin(3.0f, 2.5f, 3.0f, 0.5f))
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ToolTipText(LOCTEXT("SettingsButtonTooltip", "Settings"))
+				.OnClicked_Lambda([]() { FSubmitToolCommandHandler::OpenSettingsWindow(); return FReply::Handled(); })
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
+					.DesiredSizeOverride(FVector2D(14.0f, 14.0f))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
 		+ SHorizontalBox::Slot()
 			.FillWidth(1.f)
 			.HAlign(HAlign_Right)

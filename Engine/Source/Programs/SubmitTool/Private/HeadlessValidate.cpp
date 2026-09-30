@@ -271,7 +271,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 				bValidationStarted = true;
 			}
 		}
-		else if (bQueueFinished || !ModelInterface->IsValidationRunning())
+		else if (bQueueFinished || !ModelInterface->IsValidationRunningOrQueued())
 		{
 			// bQueueFinished is the normal signal, but FTasksService only broadcasts it on a
 			// running->idle transition. If ValidateChangelist queued nothing - an already-green

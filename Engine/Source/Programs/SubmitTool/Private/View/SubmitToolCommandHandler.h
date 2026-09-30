@@ -7,22 +7,28 @@
 
 class FModelInterface;
 class FUICommandList;
+class SWidget;
+class SWindow;
 
 class FSubmitToolCommandHandler
 {
 public:
 	void AddToCommandList(FModelInterface * InModelInterface, TSharedRef<FUICommandList> CommandList);
 
+	static void OpenSettingsWindow();
+
 private:
 
 #if !UE_BUILD_SHIPPING
-	void OnWidgetReflectCommandPressed();
-	void OnForceCrashCommandPressed();
+	static void OnWidgetReflectCommandPressed();
+	static void OnForceCrashCommandPressed();
 #endif
 
-	void OnHelpCommandPressed();
-	void OnExitCommandPressed();
+	static void OnHelpCommandPressed(FModelInterface* InModelInterface);
+	static void OnExitCommandPressed();
 
-private:
-	FModelInterface* ModelInterface;
+	/** Modal windows block until closed. */
+	static TSharedPtr<SWindow> OpenWindow(const FText& InTitle, const TSharedRef<SWidget>& InContent, bool bInModal);
+
+	static TWeakPtr<SWindow> SettingsWindow;
 };

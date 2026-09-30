@@ -31,7 +31,9 @@ public:
 	virtual void ToggleEnabled(const FName& InTaskId) = 0;
 
 	virtual bool GetIsRunSuccessful(bool bWaitForOptionalCompletes = true) const = 0;
+	/** Only tasks in the Running state count; see GetIsAnyTaskRunningOrQueued() to include queued ones. */
 	virtual bool GetIsAnyTaskRunning() const = 0;
+	virtual bool GetIsAnyTaskRunningOrQueued() const = 0;
 	virtual bool AreTasksPendingQueue() const = 0;
 
 	virtual const TWeakPtr<const FValidatorBase> GetTask(const FName& InId) const = 0;

@@ -22,22 +22,42 @@ TMap<FString, TMap<bool, TSet<FString>>> FSubmitToolUtils::HierarchyWildcardsCac
 
 void FSubmitToolUtils::EnsureWindowIsInView(TSharedRef<SWindow> InWindow, bool bSingleWindow)
 {
-	FDeprecateSlateVector2D WinPos = InWindow->GetPositionInScreen();
+	const FDeprecateSlateVector2D WinPos = InWindow->GetPositionInScreen();
+	const FDeprecateSlateVector2D WinSize = InWindow->GetSizeInScreen();
 
 	FDisplayMetrics DisplayMetrics;
 	FSlateApplicationBase::Get().GetCachedDisplayMetrics(DisplayMetrics);
-	const FPlatformRect& VirtualDisplayRect = bSingleWindow ? DisplayMetrics.PrimaryDisplayWorkAreaRect : DisplayMetrics.VirtualDisplayRect;
 
-	if(WinPos.X < VirtualDisplayRect.Left ||
-		WinPos.X >= VirtualDisplayRect.Right ||
-		WinPos.Y < VirtualDisplayRect.Top ||
-		WinPos.Y >= VirtualDisplayRect.Bottom)
+	FPlatformRect Area = DisplayMetrics.VirtualDisplayRect;
+	if (bSingleWindow)
 	{
-		FDeprecateSlateVector2D ClampedPosition;
-		ClampedPosition.X = FMath::Clamp(WinPos.X, VirtualDisplayRect.Left, VirtualDisplayRect.Right - InWindow->GetSizeInScreen().X);
-		ClampedPosition.Y = FMath::Clamp(WinPos.Y, VirtualDisplayRect.Top, VirtualDisplayRect.Bottom - InWindow->GetSizeInScreen().Y);
+		// The monitor under the window's centre, or the nearest one when the centre is off every monitor.
+		Area = DisplayMetrics.PrimaryDisplayWorkAreaRect;
+		const double CenterX = WinPos.X + WinSize.X * 0.5;
+		const double CenterY = WinPos.Y + WinSize.Y * 0.5;
+		double BestDistanceSquared = TNumericLimits<double>::Max();
+		for (const FMonitorInfo& Monitor : DisplayMetrics.MonitorInfo)
+		{
+			const FPlatformRect& WorkArea = Monitor.WorkArea;
+			const double DeltaX = CenterX - FMath::Clamp<double>(CenterX, WorkArea.Left, WorkArea.Right);
+			const double DeltaY = CenterY - FMath::Clamp<double>(CenterY, WorkArea.Top, WorkArea.Bottom);
+			const double DistanceSquared = DeltaX * DeltaX + DeltaY * DeltaY;
+			if (DistanceSquared < BestDistanceSquared)
+			{
+				BestDistanceSquared = DistanceSquared;
+				Area = WorkArea;
+			}
+		}
+	}
+
+	// Clamp the whole window, not just its corner; when it is larger than the area, keep the top-left visible.
+	FDeprecateSlateVector2D ClampedPosition;
+	ClampedPosition.X = FMath::Max<double>(Area.Left, FMath::Min<double>(WinPos.X, Area.Right - WinSize.X));
+	ClampedPosition.Y = FMath::Max<double>(Area.Top, FMath::Min<double>(WinPos.Y, Area.Bottom - WinSize.Y));
+	if (ClampedPosition != WinPos)
+	{
 		InWindow->MoveWindowTo(ClampedPosition);
-	}	
+	}
 }
 
 TSharedRef<SHorizontalBox> FSubmitToolUtils::BuildUserPrefCheckboxUI(bool& InUserPrefOption, const FText&& InText)

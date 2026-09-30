@@ -5,73 +5,95 @@
 #include "CoreMinimal.h"
 
 #include "Logging/SubmitToolLog.h"
+#include "Models/SubmitToolUserPrefsRegistry.h"
 #include "SubmitToolUserPrefs.generated.h"
 
+/** Every UPROPERTY is listed in the Settings window; SUBMITTOOL_USERPREF_INFO sets its category and description, AdvancedDisplay hides it. */
 USTRUCT()
 struct FSubmitToolUserPrefs
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(AdvancedDisplay)
 	TMap<FString, FString> ValidatorOptions;
+	SUBMITTOOL_USERPREF_INFO(ValidatorOptions, "Validators", "Last option chosen for each validator that offers a choice, such as the UBT platform or configuration.");
 	
 	UPROPERTY()
 	bool bCloseOnSubmit = true;
+	SUBMITTOOL_USERPREF_INFO(bCloseOnSubmit, "Submit", "Close SubmitTool after the changelist is submitted.");
 
 	UPROPERTY()
 	bool bOpenJiraOnSubmit = true;
+	SUBMITTOOL_USERPREF_INFO(bOpenJiraOnSubmit, "Submit", "Open the Jira issues from the #jira tag in the browser after submitting.");
 
 	UPROPERTY()
-	bool bOpenTrackCL = false;
+	bool bOpenRobomergeTrackCL = false;
+	SUBMITTOOL_USERPREF_INFO(bOpenRobomergeTrackCL, "Submit", "Open the Robomerge track page for the changelist after submitting.");
 	
-	UPROPERTY()
+	UPROPERTY(AdvancedDisplay)
 	bool bExpandFilesInCL = false;
+	SUBMITTOOL_USERPREF_INFO(bExpandFilesInCL, "Layout", "Whether the changelist file list is expanded.");
 	
-	UPROPERTY()
+	UPROPERTY(AdvancedDisplay)
 	bool bWindowMaximized = false;
+	SUBMITTOOL_USERPREF_INFO(bWindowMaximized, "Layout", "Whether the main window was maximized when it was last closed.");
 
 	UPROPERTY()
 	bool bAutoUpdatePreflight = false;
+	SUBMITTOOL_USERPREF_INFO(bAutoUpdatePreflight, "Preflight", "Update the #preflight tag with the latest preflight for this changelist without asking.");
 	
 	UPROPERTY()
 	bool bAutoStompShelf = false;
+	SUBMITTOOL_USERPREF_INFO(bAutoStompShelf, "Submit", "Re-shelve without asking when the shelf does not match the local files.");
 
-	UPROPERTY()
+	UPROPERTY(AdvancedDisplay)
 	FVector2D WindowPosition = FVector2D();
+	SUBMITTOOL_USERPREF_INFO(WindowPosition, "Layout", "Position of the main window when it was last closed.");
 
-	UPROPERTY()
+	UPROPERTY(AdvancedDisplay)
 	FVector2D WindowSize = FVector2D();
+	SUBMITTOOL_USERPREF_INFO(WindowSize, "Layout", "Size of the main window when it was last closed.");
 	
-	UPROPERTY()
+	UPROPERTY(AdvancedDisplay)
 	float TagSectionSize = FLT_MAX;
+	SUBMITTOOL_USERPREF_INFO(TagSectionSize, "Layout", "Splitter size of the tags section.");
 
-	UPROPERTY()
+	UPROPERTY(AdvancedDisplay)
 	float P4SectionSize = 34;
+	SUBMITTOOL_USERPREF_INFO(P4SectionSize, "Layout", "Splitter size of the changelist section.");
 	
-	UPROPERTY()
+	UPROPERTY(AdvancedDisplay)
 	float ValidatorSectionSize = 22;
+	SUBMITTOOL_USERPREF_INFO(ValidatorSectionSize, "Layout", "Splitter size of the validators section.");
 	
-	UPROPERTY()
+	UPROPERTY(AdvancedDisplay)
 	float LogSectionSize = 46;
+	SUBMITTOOL_USERPREF_INFO(LogSectionSize, "Layout", "Splitter size of the log section.");
 
-	UPROPERTY()
+	UPROPERTY(AdvancedDisplay)
 	TMap<FName, bool> UISectionExpandState =
 	{};
+	SUBMITTOOL_USERPREF_INFO(UISectionExpandState, "Layout", "Expanded state of each validator group.");
 
 	UPROPERTY()
 	bool bAutoUpdate = true;
+	SUBMITTOOL_USERPREF_INFO(bAutoUpdate, "Application", "Install new SubmitTool versions automatically on startup. Takes effect on the next launch.");
 	
 	UPROPERTY()
 	bool bAppendAtForP4Users = true;
+	SUBMITTOOL_USERPREF_INFO(bAppendAtForP4Users, "Description", "Prefix users picked from the user selector with @ so Perforce notifies them of the review.");
 
 	UPROPERTY()
 	bool bAppendAtForP4Groups = true;
+	SUBMITTOOL_USERPREF_INFO(bAppendAtForP4Groups, "Description", "Prefix groups picked from the group selector with @ so Perforce notifies them of the review.");
 
 	UPROPERTY()
 	bool bUseMonospaceDescriptionFont = false;
+	SUBMITTOOL_USERPREF_INFO(bUseMonospaceDescriptionFont, "Description", "Use a monospace font for the changelist description.");
 
 	UPROPERTY()
 	bool bAutoSortValidatorsByStatus = true;
+	SUBMITTOOL_USERPREF_INFO(bAutoSortValidatorsByStatus, "Validators", "Sort validators by their current status.");
 
 	virtual ~FSubmitToolUserPrefs();
 
@@ -86,7 +108,12 @@ struct FSubmitToolUserPrefs
 	}
 
 	static TUniquePtr<FSubmitToolUserPrefs> Initialize(const FString& InFilePath);
+
+	/** Writes the live instance to disk. */
+	static void Save();
+
 	private:
+	static void AddPropertyRedirects();
 
 	static FString FilePath;
 	static FSubmitToolUserPrefs* Instance;

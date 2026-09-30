@@ -193,10 +193,18 @@ TSharedPtr<SWidget> FPreflightValidator::GetValidatorUI() const
 			[
 				SNew(SButton)
 				.ContentPadding(-5)
-				// Slate evaluates this every frame the row paints, so it must stay O(1):
-				// GetTaggedPreflights() compiles a regex per tag value. A tag holding something that is
-				// not a job id leaves the button enabled but inert, which OnClicked handles.
-				.IsEnabled_Lambda([this] { return PreflightTag != nullptr && PreflightTag->GetValues().Num() != 0; })
+				.IsEnabled_Lambda([this]()
+				{
+					if (PreflightTag == nullptr || PreflightTag->GetTagState() != ETagState::Success || PreflightTag->GetValues().IsEmpty())
+					{
+						return false;
+					}
+
+					return !PreflightTag->GetValues().ContainsByPredicate([](const FString& Value)
+					{
+						return Value.Equals(TEXT("none"), ESearchCase::IgnoreCase) || Value.Equals(TEXT("skip"), ESearchCase::IgnoreCase);
+					});
+				})
 				.IsFocusable(true)
 				.ToolTipText(LOCTEXT("OpenPreflightTooltip", "Open the most recent preflight for this changelist in your web browser."))
 				.OnClicked_Lambda([this]()

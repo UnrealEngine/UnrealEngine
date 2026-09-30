@@ -134,7 +134,9 @@ public:
 	void ReevaluateSubmitToolTag();
 	void UpdateSubmitToolTag(bool InbAdd);
 	bool HasSubmitToolTag() const;
+	/** Queued validators do not count; see IsValidationRunningOrQueued(). */
 	bool IsValidationRunning() const												{ return ValidationService->GetIsAnyTaskRunning(); }
+	bool IsValidationRunningOrQueued() const										{ return ValidationService->GetIsAnyTaskRunningOrQueued(); }
 	const TArray<TWeakPtr<const FValidatorBase>>& GetValidators() const				{ return ValidationService->GetTasks(); }
 	const TArray<TWeakPtr<const FValidatorBase>>& GetPreSubmitOperations() const	{ return PresubmitOperationsService->GetTasks(); }
 	void CancelValidations(const FName& InValidatorId = FName(), bool InbAsFailed = false) const { ValidationService->StopTasks(InValidatorId, InbAsFailed); }
