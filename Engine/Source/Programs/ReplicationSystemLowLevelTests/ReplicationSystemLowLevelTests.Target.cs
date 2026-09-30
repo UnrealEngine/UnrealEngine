@@ -31,5 +31,8 @@ public class ReplicationSystemLowLevelTestsTarget : TestTargetRules
 		// Load time profiling brings object construction to a crawl.
 		GlobalDefinitions.Add("LOADTIMEPROFILERTRACE_ENABLED=0");
 		GlobalDefinitions.Add("UE_WITH_REMOTE_OBJECT_HANDLE=0");
+
+		// Required by TestGarbageObjectPtrReference
+		bWithGCBarrier = true;
 	}
 }
