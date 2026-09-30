@@ -47,7 +47,7 @@ namespace UE::Geometry::Private
 			{
 				Path.emplace_back(PackVector<RealType, OutputType>(InPolygon[Idx], InMin, InRange));
 			}
-			else if constexpr (TIsFloatingPoint<OutputType>::Value)
+			else if constexpr (std::is_floating_point_v<OutputType>)
 			{
 				Path.emplace_back(InPolygon[Idx].X, InPolygon[Idx].Y);
 			}
@@ -67,7 +67,7 @@ namespace UE::Geometry::Private
 			{
 				Path.emplace_back(PackVector<RealType, OutputType>(InPolygon[Idx], InMin, InRange));
 			}
-			else if constexpr (TIsFloatingPoint<OutputType>::Value)
+			else if constexpr (std::is_floating_point_v<OutputType>)
 			{
 				Path.emplace_back(InPolygon[Idx].X, InPolygon[Idx].Y);
 			}
@@ -116,7 +116,7 @@ namespace UE::Geometry::Private
 			{
 				Polygon.AppendVertex(UnpackVector<InputType, RealType>(Point, InMin, InRange));
 			}
-			else if constexpr (TIsFloatingPoint<InputType>::Value)
+			else if constexpr (std::is_floating_point_v<InputType>)
 			{
 				Polygon.AppendVertex({static_cast<RealType>(Point.x), static_cast<RealType>(Point.y)});
 			}
@@ -165,7 +165,7 @@ namespace UE::Geometry::Private
 			{
 				Path.Add(UnpackVector<InputType, RealType>(Point, InMin, InRange));
 			}
-			else if constexpr (TIsFloatingPoint<InputType>::Value)
+			else if constexpr (std::is_floating_point_v<InputType>)
 			{
 				Path.Add({ static_cast<RealType>(Point.x), static_cast<RealType>(Point.y) });
 			}

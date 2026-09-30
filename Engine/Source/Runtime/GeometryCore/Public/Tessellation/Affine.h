@@ -245,6 +245,6 @@ FORCEINLINE TAffine< T, Num > Normalize( const TAffine< T, Num >& x )
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Templates/EnableIf.h"
-#include "Templates/IsFloatingPoint.h"
+#include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
 #include "Templates/IsMemberPointer.h"
 #endif

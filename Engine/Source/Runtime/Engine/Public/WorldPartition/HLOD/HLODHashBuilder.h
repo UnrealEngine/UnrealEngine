@@ -157,7 +157,7 @@ private:
 		{
 			return EnumToPrettyString(InFieldValue);
 		}
-		else if constexpr (TIsFloatingPoint<T>::Value)
+		else if constexpr (std::is_floating_point_v<T>)
 		{
 			static const int32 Precision = 4;
 			FString S = FString::Printf(TEXT("%.*f"), Precision, InFieldValue);

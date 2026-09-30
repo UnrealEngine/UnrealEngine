@@ -9,6 +9,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/StringFormatArg.h"
 
+#include <type_traits>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MotionTrajectoryTypes)
 
 #if ENABLE_ANIM_DEBUG
@@ -33,7 +35,7 @@ namespace
 		float D2;
 		float D3;
 
-		if constexpr (TIsFloatingPoint<U>::Value)
+		if constexpr (std::is_floating_point_v<U>)
 		{
 			D1 = FMath::Abs(P1 - P0);
 			D2 = FMath::Abs(P2 - P1);

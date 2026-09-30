@@ -44,7 +44,7 @@ namespace UE::ImageWrapper::Private
 
 				// get source value in [0,1]
 				double SrcValue;
-				if constexpr (std::is_same_v<DataTypeSrc, FFloat16> || TIsFloatingPoint<DataTypeSrc>::Value)
+				if constexpr (std::is_same_v<DataTypeSrc, FFloat16> || std::is_floating_point_v<DataTypeSrc>)
 				{
 					SrcValue = FMath::Clamp((double)ReadValue, 0.0, 1.0);
 				}
@@ -54,7 +54,7 @@ namespace UE::ImageWrapper::Private
 				}
 				
 				// quantize to dest :
-				if constexpr (std::is_same_v<DataTypeDest, FFloat16> || TIsFloatingPoint<DataTypeDest>::Value)
+				if constexpr (std::is_same_v<DataTypeDest, FFloat16> || std::is_floating_point_v<DataTypeDest>)
 				{
 					return DataTypeDest(SrcValue);
 				}
@@ -1033,7 +1033,7 @@ namespace UE::ImageWrapper::Private
 		
 		if (Photometric == PHOTOMETRIC_MINISWHITE)
 		{
-			if constexpr (std::is_same_v<DataTypeDest, FFloat16> || TIsFloatingPoint<DataTypeDest>::Value)
+			if constexpr (std::is_same_v<DataTypeDest, FFloat16> || std::is_floating_point_v<DataTypeDest>)
 			{
 				// miniswhite with floating point tiff is an odd thing to do
 				// it's unclear if you should invert against 1.f or something else?
@@ -1290,7 +1290,7 @@ namespace UE::ImageWrapper::Private
 			ParallelFor(CurrSubImageWidth * CurrSubImageHeight, [NumOfChannelDest, &WriteArray](int32 Index)
 				{
 					const int64 WriteIndex = int64(NumOfChannelDest) * Index + NumOfChannelDest-1;
-					if constexpr (std::is_same_v<DataTypeDest, FFloat16> || TIsFloatingPoint<DataTypeDest>::Value)
+					if constexpr (std::is_same_v<DataTypeDest, FFloat16> || std::is_floating_point_v<DataTypeDest>)
 					{
 						WriteArray[WriteIndex] = DataTypeDest(1.f);
 					}

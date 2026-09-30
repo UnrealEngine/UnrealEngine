@@ -16,6 +16,8 @@
 #include "Math/Rotator.h"
 #include "Math/Matrix.h"
 
+#include <type_traits>
+
 class Error;
 class FArchive;
 
@@ -857,7 +859,7 @@ inline TQuat<T>::TQuat(T InX, T InY, T InZ, T InW)
 	, Z(InZ)
 	, W(InW)
 {
-	static_assert(TIsFloatingPoint<T>::Value);
+	static_assert(std::is_floating_point_v<T>);
 	DiagnosticCheckNaN();
 }
 

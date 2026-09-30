@@ -20,7 +20,6 @@
 #include "Math/VectorRegister.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Build.h"
-#include "Templates/IsFloatingPoint.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/NameTypes.h"
 
@@ -2020,6 +2019,7 @@ inline TVector<T> TTransform<T>::GetSafeScaleReciprocal(const TVector<T>& InScal
 #endif // ENABLE_VECTORIZED_TRANSFORM
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
 #include "Serialization/Archive.h"
 #include "Serialization/StructuredArchiveAdapters.h"
 #endif

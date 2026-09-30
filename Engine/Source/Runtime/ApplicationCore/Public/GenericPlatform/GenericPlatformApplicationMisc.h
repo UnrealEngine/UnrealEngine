@@ -9,7 +9,6 @@
 #include "HAL/IConsoleManager.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
-#include "Templates/IsFloatingPoint.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/Function.h"
 #include "Misc/EnumClassFlags.h"
@@ -461,3 +460,7 @@ private:
 	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarUseLegacySoftwareGestureFallback;
 	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarSuppressMouseAxesWhenFakingTouch;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
+#endif

@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#include "Concepts/FloatingPoint.h"
+#include "Concepts/Integral.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -86,7 +88,7 @@ namespace RemoteControlTypeTraits
 }
 
 /** Various RemoteControl type traits */
-template <typename ValueType, typename Enable = void>
+template <typename ValueType>
 struct TRemoteControlTypeTraits;
 
 /** Various RemoteControl property type traits */
@@ -96,12 +98,9 @@ struct TRemoteControlPropertyTypeTraits;
 #pragma region Numeric Types
 
 /** RemoteControlTypeTraits for integers */
-template <typename ValueType>
-struct TRemoteControlTypeTraits<ValueType,
-	typename TEnableIf<
-		std::is_arithmetic_v<ValueType> &&
-		!std::is_floating_point_v<ValueType> &&
-		TModels_V<RemoteControlTypeTraits::Concepts::CNumerical, ValueType>, void>::Type>
+template <UE::CIntegral ValueType>
+	requires (TModels_V<RemoteControlTypeTraits::Concepts::CNumerical, ValueType>)
+struct TRemoteControlTypeTraits<ValueType>
 {
 	using Type = ValueType;
 
@@ -125,9 +124,8 @@ struct TRemoteControlTypeTraits<ValueType,
 };
 
 /** RemoteControlTypeTraits for floats */
-template <typename ValueType>
-struct TRemoteControlTypeTraits<ValueType,
-	typename TEnableIf<TIsFloatingPoint<ValueType>::Value, void>::Type>
+template <UE::CFloatingPoint ValueType>
+struct TRemoteControlTypeTraits<ValueType>
 {
 	using Type = ValueType;
 

@@ -435,7 +435,7 @@ void FMathStructCustomization::ExtractNumericMetadata(TSharedRef<IPropertyHandle
 		if (StructProp->Struct == TBaseStructure<FRotator>::Get())
 		{
 			// The units for degrees does not support floats
-			if constexpr (TIsFloatingPoint<NumericType>::Value && std::is_same<FRotator::FReal, NumericType>::value)
+			if constexpr (std::is_floating_point_v<NumericType> && std::is_same<FRotator::FReal, NumericType>::value)
 			{
 				MetadataOut.TypeInterface = MakeShared<TNumericUnitTypeInterface<FRotator::FReal>>(EUnit::Degrees);
 			}

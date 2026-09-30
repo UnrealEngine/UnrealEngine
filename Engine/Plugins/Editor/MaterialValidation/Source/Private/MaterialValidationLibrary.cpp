@@ -19,6 +19,8 @@
 #include "MaterialCachedData.h"
 #include "MaterialShared.h"
 
+#include <type_traits>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialValidationLibrary)
 
 #define LOCTEXT_NAMESPACE "MaterialValidation"
@@ -1520,7 +1522,7 @@ static FString GetStaticPropertyValueAsString(FStaticPermutationProperties const
 	{
 		return  UEnum::GetDisplayValueAsText((*GetterPtr)(InProperties)).ToString();
 	}
- 	else if constexpr (TIsFloatingPoint<ReturnType>::Value)
+ 	else if constexpr (std::is_floating_point_v<ReturnType>)
  	{
  		return FString::Printf(TEXT("%g"), (*GetterPtr)(InProperties));
  	}

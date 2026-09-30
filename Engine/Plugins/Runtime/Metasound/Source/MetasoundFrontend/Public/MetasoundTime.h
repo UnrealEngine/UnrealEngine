@@ -14,7 +14,7 @@ namespace Metasound
 	class FTime
 	{
 		using TimeType = double;
-		static_assert(TIsFloatingPoint<TimeType>::Value, "TimeType must be floating point.");
+		static_assert(std::is_floating_point_v<TimeType>, "TimeType must be floating point.");
 
 		TimeType Time = 0;
 

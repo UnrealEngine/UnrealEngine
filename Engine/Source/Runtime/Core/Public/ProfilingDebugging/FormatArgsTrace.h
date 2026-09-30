@@ -6,7 +6,6 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CString.h"
-#include "Templates/IsFloatingPoint.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Traits/IsCharType.h"
@@ -172,3 +171,7 @@ private:
 		EncodeArgumentsInternal(ArgDescriptorsPtr, ArgPayloadPtr, Tail...);
 	}
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
+#endif

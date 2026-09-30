@@ -13,7 +13,6 @@
 #include "HAL/PlatformCrt.h"
 #include "Templates/AndOrNot.h"
 #include "Templates/Decay.h"
-#include "Templates/IsFloatingPoint.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/Requires.h"
 #include "Templates/ResolveTypeAmbiguity.h"
@@ -1362,3 +1361,7 @@ template<>
 {
 	return fabs(A);
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
+#endif

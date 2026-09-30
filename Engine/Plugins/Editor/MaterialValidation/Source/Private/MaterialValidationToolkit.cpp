@@ -31,6 +31,8 @@
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
 
+#include <type_traits>
+
 #define LOCTEXT_NAMESPACE "MaterialValidation"
 
 namespace MaterialValidation {
@@ -862,7 +864,7 @@ static TSharedRef<SWidget> GenerateWidgetForStaticProperty(TSharedPtr<FMaterialI
 	{
 		return GenerateAssetPathWidget((*GetterPtr)(*RowItem), FSlateColor::UseForeground());
 	}
-	else if constexpr(TIsFloatingPoint<ReturnType>::Value)
+	else if constexpr(std::is_floating_point_v<ReturnType>)
 	{
 		static const FNumberFormattingOptions FormatOptions = FNumberFormattingOptions().SetMaximumFractionalDigits(6);
 		return SNew(STextBlock).Text(FText::AsNumber((*GetterPtr)(*RowItem), &FormatOptions)).ColorAndOpacity(GetColor((*ModifiedGetterPtr)(*RowItem)));
