@@ -1824,8 +1824,14 @@ namespace UE { namespace TasksTests
 		constexpr double StrandedTimeoutSeconds = 2.0;
 
 		FTaskConcurrencyLimiter TaskConcurrencyLimiter(1);
-		std::atomic<uint32> NumProcessed = 0;
-		std::atomic<bool> bFinishing = false;
+		// Heap state shared with the tasks: on the undrained failure path Wait() is skipped, and the limiter does not wait
+		// for pending tasks on destruction, so a task may still run after this function returns.
+		struct FState
+		{
+			std::atomic<uint32> NumProcessed = 0;
+			std::atomic<bool> bFinishing = false;
+		};
+		TSharedRef<FState> State = MakeShared<FState>();
 		uint32 Seed = 0x2545F491;
 		bool bStranded = false;
 		uint32 Round = 0;
@@ -1834,61 +1840,61 @@ namespace UE { namespace TasksTests
 		const double StartTime = FPlatformTime::Seconds();
 		for (; Round < MaxRounds && FPlatformTime::Seconds() - StartTime < TimeLimitSeconds; ++Round)
 		{
-			bFinishing.store(false, std::memory_order_relaxed);
+			State->bFinishing.store(false, std::memory_order_relaxed);
 			TaskConcurrencyLimiter.Push(UE_SOURCE_LOCATION,
-				[&NumProcessed, &bFinishing](uint32)
+				[State](uint32)
 				{
-					NumProcessed.fetch_add(1, std::memory_order_relaxed);
+					State->NumProcessed.fetch_add(1, std::memory_order_relaxed);
 					// last action before CompleteWorkItem -> ProcessQueue -> Pop -> Release
-					bFinishing.store(true, std::memory_order_release);
+					State->bFinishing.store(true, std::memory_order_release);
 				});
 
 			// The first Push can also land in the Pop -> Release window of the previous round's second task, whose worker
 			// is still in CompleteWorkItem after the count was bumped, so this wait must detect stranding too.
 			const double FirstPushTime = FPlatformTime::Seconds();
-			while (!bFinishing.load(std::memory_order_acquire) && FPlatformTime::Seconds() - FirstPushTime < StrandedTimeoutSeconds)
+			while (!State->bFinishing.load(std::memory_order_acquire) && FPlatformTime::Seconds() - FirstPushTime < StrandedTimeoutSeconds)
 			{
 			}
 
 			// sweep the second Push across the Pop -> Release window of the first task's slot owner
 			Seed = Seed * 1664525u + 1013904223u;
 			const uint64 DelayCycles = (Seed >> 8) % 2048;
-			const bool bFirstStranded = !bFinishing.load(std::memory_order_acquire);
+			const bool bFirstStranded = !State->bFinishing.load(std::memory_order_acquire);
 			uint32 Expected = Round * 2 + 1;
 			if (!bFirstStranded)
 			{
 				FPlatformProcess::YieldCycles(DelayCycles);
 
 				TaskConcurrencyLimiter.Push(UE_SOURCE_LOCATION,
-					[&NumProcessed](uint32) { NumProcessed.fetch_add(1, std::memory_order_relaxed); });
+					[State](uint32) { State->NumProcessed.fetch_add(1, std::memory_order_relaxed); });
 
 				// Can't call Wait() here: it never returns if the item is stranded
 				Expected = (Round + 1) * 2;
 				const double RoundStartTime = FPlatformTime::Seconds();
-				while (NumProcessed.load(std::memory_order_relaxed) != Expected && FPlatformTime::Seconds() - RoundStartTime < StrandedTimeoutSeconds)
+				while (State->NumProcessed.load(std::memory_order_relaxed) != Expected && FPlatformTime::Seconds() - RoundStartTime < StrandedTimeoutSeconds)
 				{
 					FPlatformProcess::Yield();
 				}
 			}
 
-			if (NumProcessed.load(std::memory_order_relaxed) != Expected)
+			if (State->NumProcessed.load(std::memory_order_relaxed) != Expected)
 			{
 				bStranded = true;
 				UE_LOGF(LogTemp, Error, "TaskConcurrencyLimiter %ls Push stranded: round %u, delay %llu cycles, processed %u of %u after %.1fs",
 					bFirstStranded ? TEXT("first") : TEXT("second"), Round, bFirstStranded ? 0ull : DelayCycles,
-					NumProcessed.load(std::memory_order_relaxed), Expected, StrandedTimeoutSeconds);
+					State->NumProcessed.load(std::memory_order_relaxed), Expected, StrandedTimeoutSeconds);
 
 				// A new Push allocates the free slot and drains the queue in FIFO order, so the stranded item runs first.
 				// This proves the item was sitting in WorkQueue with no slot owner rather than being slow.
 				const double KickTime = FPlatformTime::Seconds();
 				TaskConcurrencyLimiter.Push(UE_SOURCE_LOCATION,
-					[&NumProcessed](uint32) { NumProcessed.fetch_add(1, std::memory_order_relaxed); });
-				while (NumProcessed.load(std::memory_order_relaxed) != Expected + 1 && FPlatformTime::Seconds() - KickTime < StrandedTimeoutSeconds)
+					[State](uint32) { State->NumProcessed.fetch_add(1, std::memory_order_relaxed); });
+				while (State->NumProcessed.load(std::memory_order_relaxed) != Expected + 1 && FPlatformTime::Seconds() - KickTime < StrandedTimeoutSeconds)
 				{
 					FPlatformProcess::Yield();
 				}
 				UE_LOGF(LogTemp, Error, "After kick Push: processed %u of %u in %.6fs",
-					NumProcessed.load(std::memory_order_relaxed), Expected + 1, FPlatformTime::Seconds() - KickTime);
+					State->NumProcessed.load(std::memory_order_relaxed), Expected + 1, FPlatformTime::Seconds() - KickTime);
 				ExpectedTotal = Expected + 1;
 				++Round;
 				break;
@@ -1901,7 +1907,7 @@ namespace UE { namespace TasksTests
 		{
 			ExpectedTotal = Round * 2;
 		}
-		if (NumProcessed.load(std::memory_order_relaxed) == ExpectedTotal)
+		if (State->NumProcessed.load(std::memory_order_relaxed) == ExpectedTotal)
 		{
 			TaskConcurrencyLimiter.Wait();
 		}
