@@ -362,6 +362,11 @@ public:
 	 */
 	FCurveEditorAxisSnap GetAxisSnap() const { return AxisSnapMetrics; }
 	void SetAxisSnap(const FCurveEditorAxisSnap& InAxisSnap) { AxisSnapMetrics = InAxisSnap; }
+
+	/** Returns true if broken tangent handles hold their angle and lengths while one is dragged. */
+	bool IsBrokenTangentsAngleLocked() const { return bLockBrokenTangentsAngle; }
+	void SetBrokenTangentsAngleLocked(bool bInLockBrokenTangentsAngle) { bLockBrokenTangentsAngle = bInLockBrokenTangentsAngle; }
+
 	TAttribute<FText> GetGridLineLabelFormatXAttribute() const { return GridLineLabelFormatXAttribute; }
 	TAttribute<FText> GetGridLineLabelFormatYAttribute() const { return GridLineLabelFormatYAttribute; }
 	TAttribute<FKeyAttributes> GetDefaultKeyAttributes() const { return DefaultKeyAttributes; }
@@ -841,6 +846,9 @@ protected:
 
 	/** Track which axis UI movements should be snapped to (where applicable) based on limitations imposed by the UI. */
 	FCurveEditorAxisSnap AxisSnapMetrics;
+
+	/** Not saved, so a new curve editor starts unlocked. */
+	bool bLockBrokenTangentsAngle = false;
 
 	/** Buffered Curves. When a curve is buffered it is copied and the new copy is uniquely owned by the Curve Editor. */
 	TArray<TUniquePtr<IBufferedCurveModel>> BufferedCurves;
