@@ -11,7 +11,6 @@
 
 //#include "ChaosFlesh/FleshCollectionUtility.h"
 #include "Math/NumericLimits.h"
-#include "Templates/IsIntegral.h"
 #include "Chaos/Plane.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
 #include "Chaos/Matrix.h"
@@ -234,3 +233,7 @@ namespace Chaos
 
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
+#endif

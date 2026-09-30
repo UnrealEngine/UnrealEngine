@@ -2,6 +2,8 @@
 
 #include "Widgets/ColorGrading/SColorGradingComponentSpinBox.h"
 
+#include <type_traits>
+
 namespace UE::ColorGrading
 {
 
@@ -581,7 +583,7 @@ const TArray<FLinearColor>& SColorGradingComponentSpinBox::GetHueGradientColors(
 
 float SColorGradingComponentSpinBox::RoundIfIntegerValue(double ValueToRound) const
 {
-	constexpr bool bIsIntegral = TIsIntegral<float>::Value;
+	constexpr bool bIsIntegral = std::is_integral_v<float>;
 	constexpr bool bCanBeRepresentedInDouble = std::numeric_limits<double>::digits >= std::numeric_limits<float>::digits;
 	if (bIsIntegral && !bCanBeRepresentedInDouble)
 	{

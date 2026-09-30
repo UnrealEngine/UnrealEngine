@@ -16,6 +16,8 @@
 #include "Misc/ScopeExit.h"
 #include "StructUtils/PropertyBag.h"
 
+#include <type_traits>
+
 
 // Expected values.
 
@@ -202,7 +204,7 @@ void TestNumericProperties(FAutomationTestBase& Test, const TSharedPtr<FJsonObje
 			Test.TestTrue("Properties", Properties->Get()->TryGetObjectField(PropertyName, Property));
 			if (Property)
 			{
-				if constexpr (TIsIntegral<T>::Value)
+				if constexpr (std::is_integral_v<T>)
 				{
 					TestInteger(Test, *Property, PropertyDescription, Min, Max, PropertyDefault);
 				}

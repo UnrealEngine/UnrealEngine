@@ -3,8 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/Integral.h"
 #include "Fonts/FontCache.h"
-#include "Templates/IsIntegral.h"
 #include "Templates/IsFloatingPoint.h"
 #include "Misc/Optional.h"
 
@@ -140,8 +140,8 @@ float GetBitmapRenderScale(FT_Face InFace);
 #endif // WITH_FREETYPE
 
 /** Convert the given value from 26.6 space into rounded pixel space */
-template <typename TRetType, typename TParamType>
-FORCEINLINE typename TEnableIf<TIsIntegral<TParamType>::Value, TRetType>::Type Convert26Dot6ToRoundedPixel(TParamType InValue)
+template <typename TRetType, UE::CIntegral TParamType>
+FORCEINLINE TRetType Convert26Dot6ToRoundedPixel(TParamType InValue)
 {
 	return static_cast<TRetType>((InValue + (1<<5)) >> 6);
 }
@@ -154,8 +154,8 @@ FORCEINLINE typename TEnableIf<TIsFloatingPoint<TParamType>::Value, TRetType>::T
 }
 
 /** Convert the given value from pixel space into 26.6 space */
-template <typename TRetType, typename TParamType>
-FORCEINLINE typename TEnableIf<TIsIntegral<TParamType>::Value, TRetType>::Type ConvertPixelTo26Dot6(TParamType InValue)
+template <typename TRetType, UE::CIntegral TParamType>
+FORCEINLINE TRetType ConvertPixelTo26Dot6(TParamType InValue)
 {
 	return static_cast<TRetType>(InValue << 6);
 }
@@ -168,8 +168,8 @@ FORCEINLINE typename TEnableIf<TIsFloatingPoint<TParamType>::Value, TRetType>::T
 }
 
 /** Convert the given value from pixel space into 16.16 space */
-template <typename TRetType, typename TParamType>
-FORCEINLINE typename TEnableIf<TIsIntegral<TParamType>::Value, TRetType>::Type ConvertPixelTo16Dot16(TParamType InValue)
+template <typename TRetType, UE::CIntegral TParamType>
+FORCEINLINE TRetType ConvertPixelTo16Dot16(TParamType InValue)
 {
 	return static_cast<TRetType>(InValue << 16);
 }

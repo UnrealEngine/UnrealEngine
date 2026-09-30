@@ -37,6 +37,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 
+#include <type_traits>
+
 class FFieldClass;
 class SWidget;
 struct FSlateBrush;
@@ -682,7 +684,7 @@ void FMathStructCustomization::SetValue(NumericType NewValue, EPropertyValueSetF
 
 								// Apply ratio in double precision; round to nearest integer for integral types.
 								NumericType ChildNewValue;
-								if constexpr (TIsIntegral<NumericType>::Value)
+								if constexpr (std::is_integral_v<NumericType>)
 								{
 									ChildNewValue = static_cast<NumericType>(FMath::RoundToInt64(static_cast<double>(ChildOldValue) * Ratio));
 								}

@@ -109,7 +109,6 @@
 #include "CoreMinimal.h"
 #include "Math/UnrealMath.h"
 #include "Templates/IsFloatingPoint.h"
-#include "Templates/IsIntegral.h"
 #include "Templates/IsSigned.h"
 #include "Templates/Greater.h"
 #include "Math/ColorList.h"

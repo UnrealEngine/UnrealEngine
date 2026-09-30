@@ -12,7 +12,7 @@
 namespace Metasound
 {
 	using FSampleCount = int64;
-	static_assert(TIsIntegral<FSampleCount>::Value, "FSample must be integral type.");
+	static_assert(std::is_integral_v<FSampleCount>, "FSample must be integral type.");
 
 	class FSampleCounter
 	{
@@ -166,14 +166,14 @@ namespace Metasound
 			template<typename IntegralType>
 			friend FSampleCounter operator+(const FSampleCounter& InLHS, const IntegralType& InRHS)
 			{
-				static_assert(TIsIntegral<IntegralType>::Value, "Right-hand addend type must be integral.");
+				static_assert(std::is_integral_v<IntegralType>, "Right-hand addend type must be integral.");
 				return FSampleCounter(InLHS.NumSamples + InRHS, InLHS.SampleRate);
 			}
 
 			template<typename IntegralType>
 			friend FSampleCounter operator-(const FSampleCounter& InLHS, const IntegralType& InRHS)
 			{
-				static_assert(TIsIntegral<IntegralType>::Value, "Subtrahend type must be integral.");
+				static_assert(std::is_integral_v<IntegralType>, "Subtrahend type must be integral.");
 				return FSampleCounter(InLHS.NumSamples - InRHS, InLHS.SampleRate);
 			}
 
@@ -232,7 +232,7 @@ namespace Metasound
 			template<typename IntegralType>
 			friend FSampleCounter operator+=(FSampleCounter& InLHS, const IntegralType& InRHS)
 			{
-				static_assert(TIsIntegral<IntegralType>::Value, "Addend type must be integral.");
+				static_assert(std::is_integral_v<IntegralType>, "Addend type must be integral.");
 				InLHS.NumSamples += InRHS;
 				return InLHS;
 			}
@@ -240,7 +240,7 @@ namespace Metasound
 			template<typename IntegralType>
 			friend FSampleCounter& operator-=(FSampleCounter& InLHS, const IntegralType& InRHS)
 			{
-				static_assert(TIsIntegral<IntegralType>::Value, "Subtrahend type must be integral.");
+				static_assert(std::is_integral_v<IntegralType>, "Subtrahend type must be integral.");
 				InLHS.NumSamples -= InRHS;
 				return InLHS;
 			}

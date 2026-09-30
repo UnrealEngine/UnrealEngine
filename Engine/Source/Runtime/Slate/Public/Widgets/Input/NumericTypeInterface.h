@@ -4,12 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "Algo/Find.h"
-#include "Templates/IsIntegral.h"
 #include "Templates/ValueOrError.h"
 #include "Misc/ExpressionParserTypes.h"
 #include "Math/BasicMathExpressionEvaluator.h"
 #include "Internationalization/FastDecimalFormat.h"
 #include "Misc/Attribute.h"
+
+#include <type_traits>
 
 enum class EUnit : uint8;
 
@@ -107,9 +108,9 @@ struct TDefaultNumericTypeInterface : INumericTypeInterface<NumericType>
 	{
 		const FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
 			.SetUseGrouping(false)
-			.SetMinimumFractionalDigits(TIsIntegral<NumericType>::Value ? 0 : MinFractionalDigits)
-			.SetMaximumFractionalDigits(TIsIntegral<NumericType>::Value ? 0 : FMath::Max(MaxFractionalDigits, MinFractionalDigits))
-			.SetIndicateNearlyInteger(TIsIntegral<NumericType>::Value ? false : bIndicateNearlyInteger);
+			.SetMinimumFractionalDigits(std::is_integral_v<NumericType> ? 0 : MinFractionalDigits)
+			.SetMaximumFractionalDigits(std::is_integral_v<NumericType> ? 0 : FMath::Max(MaxFractionalDigits, MinFractionalDigits))
+			.SetIndicateNearlyInteger(std::is_integral_v<NumericType> ? false : bIndicateNearlyInteger);
 		return FastDecimalFormat::NumberToString(Value, ExpressionParser::GetLocalizedNumberFormattingRules(), NumberFormattingOptions);
 	}
 
@@ -202,3 +203,7 @@ struct TNumericUnitTypeInterface : TDefaultNumericTypeInterface<NumericType>
 	 * For example, if underlying units are cm/s, but the provided value is over 100, it will use m/s instead. */
 	void SetupFixedDisplay(const NumericType& InValue);
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
+#endif

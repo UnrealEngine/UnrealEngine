@@ -4,10 +4,13 @@
 
 #if WITH_EDITOR
 
+#include "Concepts/Integral.h"
 #include "Math/MathFwd.h"
 #include "Misc/TransformUtilities.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "UObject/Class.h"
+
+#include <type_traits>
 
 class UMaterialInterface;
 class UTexture;
@@ -24,32 +27,29 @@ public:
 	/** Pop context */
 	void PopObjectContext();
 
-	template <typename TParamType>
-	typename TEnableIf<TIsIntegral<TParamType>::Value, FArchive&>::Type operator<<(TParamType InValue)
+	template <UE::CIntegral TParamType>
+	FArchive& operator<<(TParamType InValue)
 	{
 		FArchive& Self = *this;
 		return Self << InValue;
 	}
 
-	// Numeric / enum values will be logged as string (order preserved)
 	template <typename T>
-	typename TEnableIf< TIsIntegral<T>::Value || TIsFloatingPoint<T>::Value || TIsEnum<T>::Value, void>::Type
-	HashField(const T& InFieldValue, const FName& InFieldName)
+	void HashField(const T& InFieldValue, const FName& InFieldName)
 	{
-		AddField(InFieldName, FieldValueToString(InFieldValue));
+		if constexpr (std::is_arithmetic_v<T> || TIsEnum<T>::Value)
+		{
+			// Numeric / enum values will be logged as string (order preserved)
+			AddField(InFieldName, FieldValueToString(InFieldValue));
+		}
+		else
+		{
+			// Everything else will log a CRC32 as 8-hex string
+			FArchiveCrc32 FieldHashAr;
+			FieldHashAr << const_cast<T&>(InFieldValue);
 
-		*this << const_cast<T&>(InFieldValue);
-	}
-
-	// Everything else will log a CRC32 as 8-hex string
-	template <typename T>
-	typename TEnableIf< !(TIsIntegral<T>::Value || TIsFloatingPoint<T>::Value || TIsEnum<T>::Value), void>::Type
-	HashField(const T& InFieldValue, const FName& InFieldName)
-	{
-		FArchiveCrc32 FieldHashAr;
-		FieldHashAr << const_cast<T&>(InFieldValue);
-
-		AddField(InFieldName, FString::Printf(TEXT("%08X"), FieldHashAr.GetCrc()));
+			AddField(InFieldName, FString::Printf(TEXT("%08X"), FieldHashAr.GetCrc()));
+		}
 
 		*this << const_cast<T&>(InFieldValue);
 	}
@@ -174,7 +174,7 @@ private:
 
 			return S.IsEmpty() ? TEXT("0") : S;
 		}
-		else if constexpr (TIsIntegral<T>::Value)
+		else if constexpr (std::is_integral_v<T>)
 		{
 			return LexToString(InFieldValue);
 		}

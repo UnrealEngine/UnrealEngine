@@ -9,6 +9,9 @@
 #include "Templates/SharedPointerFwd.h"
 #include "UObject/Interface.h"
 #include "Dom/JsonObject.h"
+
+#include <type_traits>
+
 #include "DMJsonUtils.generated.h"
 
 class FJsonValue;
@@ -91,7 +94,7 @@ public:
 
 		if (DeserializeNumber(InJsonValue, Value))
 		{
-			if constexpr (TIsIntegral<InArithmeticType>::Value)
+			if constexpr (std::is_integral_v<InArithmeticType>)
 			{
 				OutValue = FMath::RoundToInt(Value);
 			}

@@ -19,7 +19,6 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateTypes.h"
-#include "Templates/IsIntegral.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/NumericTypeInterface.h"
@@ -28,6 +27,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
+
+#include <type_traits>
 
 /*
  * This function compute a slider position by simulating two log on both side of the neutral value
@@ -933,7 +934,7 @@ private:
 	/** Rounds the submitted value to the correct value if it's an integer. */
 	NumericType RoundIfIntegerValue( double ValueToRound ) const
 	{
-		return TIsIntegral<NumericType>::Value
+		return std::is_integral_v<NumericType>
 			? (NumericType)FMath::FloorToDouble( ValueToRound + 0.5 )
 			: (NumericType)ValueToRound;
 	}

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Widgets/Input/SSpinBox.h"
 
+#include <type_traits>
+
 namespace SpinBoxPrivate
 {
 	bool bUseSpinBoxMouseMoveOptimization = true;
@@ -722,7 +724,7 @@ FReply SSpinBox<NumericType>::OnKeyDown(const FGeometry& MyGeometry, const FKeyE
 
 		// A modifier can scale the step below one, which an integer cannot represent: the press would look like a
 		// no-op while the internal value accumulates.
-		if constexpr (TIsIntegral<NumericType>::Value)
+		if constexpr (std::is_integral_v<NumericType>)
 		{
 			LocalDelta = FMath::Max(LocalDelta, 1.0);
 		}
@@ -1303,7 +1305,7 @@ bool SSpinBox<NumericType>::IsCharacterValid(TCHAR InChar) const
 template <typename NumericType>
 NumericType SSpinBox<NumericType>::RoundIfIntegerValue(double ValueToRound) const
 {
-	constexpr bool bIsIntegral = TIsIntegral<NumericType>::Value;
+	constexpr bool bIsIntegral = std::is_integral_v<NumericType>;
 	constexpr bool bCanBeRepresentedInDouble = std::numeric_limits<double>::digits >= std::numeric_limits<NumericType>::digits;
 	if (bIsIntegral && !bCanBeRepresentedInDouble)
 	{
@@ -1334,7 +1336,7 @@ double SSpinBox<NumericType>::GetDefaultStepSize(const FInputEvent& InputEvent, 
 {
 	// A discrete step is added to the value, which an integer cannot do with the small step. A continuous step only
 	// scales cursor movement, where the small step is what keeps a short slider usable.
-	constexpr bool bIsIntegral = TIsIntegral<NumericType>::Value;
+	constexpr bool bIsIntegral = std::is_integral_v<NumericType>;
 	const bool bAllowSmallStep = (InStepMode == EStepMode::Continuous) || !bIsIntegral;
 
 	const bool bIsSmallStep = bAllowSmallStep && (GetMaxSliderValue() - GetMinSliderValue()) <= SmallStepSizeMax;

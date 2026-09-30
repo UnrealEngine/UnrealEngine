@@ -11,7 +11,6 @@
 #include "Misc/ScopeLock.h"
 #include "SignalProcessingModule.h"
 #include "Templates/IsFloatingPoint.h"
-#include "Templates/IsIntegral.h"
 #include "Templates/IsSigned.h"
 
 #include <type_traits>
@@ -1268,7 +1267,7 @@ namespace Audio
 		template <typename SampleTypeToCheck>
 		static void CheckValidityOfSampleType()
 		{
-			constexpr bool bIsTypeValid = !!(TIsFloatingPoint<SampleTypeToCheck>::Value || TIsIntegral<SampleTypeToCheck>::Value);
+			constexpr bool bIsTypeValid = std::is_arithmetic_v<SampleTypeToCheck>;
 			static_assert(bIsTypeValid, "Invalid sample type! TSampleRef only supports float or integer values.");
 		}
 
@@ -1305,7 +1304,7 @@ namespace Audio
 			{
 				return static_cast<ReturnType>(Sample);
 			}
-			else if (TIsIntegral<SampleType>::Value)
+			else if (std::is_integral_v<SampleType>)
 			{
 				// Cast from fixed to float.
 				return static_cast<ReturnType>(Sample) / QFactor;
@@ -1320,10 +1319,10 @@ namespace Audio
 		template<typename ReturnType, uint32 ReturnQ = (sizeof(SampleType) * 8 - 1)>
 		ReturnType AsFixedPrecisionInt()
 		{
-			static_assert(TIsIntegral<ReturnType>::Value, "This function must be called with an integer type as ReturnType.");
+			static_assert(std::is_integral_v<ReturnType>, "This function must be called with an integer type as ReturnType.");
 			CheckValidityOfQ<ReturnType, ReturnQ>();
 
-			if (TIsIntegral<SampleType>::Value)
+			if (std::is_integral_v<SampleType>)
 			{
 				if (Q > ReturnQ)
 				{
@@ -1355,13 +1354,13 @@ namespace Audio
 				Sample = InSample;
 				return *this;
 			}
-			else if (TIsIntegral<OtherSampleType>::Value && TIsFloatingPoint<SampleType>::Value)
+			else if (std::is_integral_v<OtherSampleType> && TIsFloatingPoint<SampleType>::Value)
 			{
 				// Cast from Q15 to float.
 				Sample = ((SampleType)InSample) / QFactor;
 				return *this;
 			}
-			else if (TIsFloatingPoint<OtherSampleType>::Value && TIsIntegral<SampleType>::Value)
+			else if (TIsFloatingPoint<OtherSampleType>::Value && std::is_integral_v<SampleType>)
 			{
 				// cast from float to Q15.
 				Sample = static_cast<SampleType>(InSample * QFactor);
@@ -1387,7 +1386,7 @@ namespace Audio
 					// float * float.
 					return LHS.Sample * RHS;
 				}
-				else if (TIsIntegral<OtherSampleType>::Value)
+				else if (std::is_integral_v<OtherSampleType>)
 				{
 					// float * Q.
 					SampleType FloatRHS = ((SampleType)RHS) / QFactor;
@@ -1401,7 +1400,7 @@ namespace Audio
 
 			}
 			// Q Case
-			else if (TIsIntegral<SampleType>::Value)
+			else if (std::is_integral_v<SampleType>)
 			{
 				if (TIsFloatingPoint<OtherSampleType>::Value)
 				{
@@ -1410,7 +1409,7 @@ namespace Audio
 					OtherSampleType Result = FMath::Clamp(FloatLHS * RHS, MinValue, MaxValue);
 					return static_cast<SampleType>(Result * QFactor);
 				}
-				else if (TIsIntegral<OtherSampleType>::Value)
+				else if (std::is_integral_v<OtherSampleType>)
 				{
 					// Q * Q.
 					float FloatLHS = ((float)LHS.Sample) / QFactor;
@@ -1456,7 +1455,7 @@ namespace Audio
 		template <typename SampleTypeToCheck>
 		static void CheckValidityOfSampleType()
 		{
-			constexpr bool bIsTypeValid = !!(TIsFloatingPoint<SampleTypeToCheck>::Value || TIsIntegral<SampleTypeToCheck>::Value);
+			constexpr bool bIsTypeValid = std::is_arithmetic_v<SampleTypeToCheck>;
 			static_assert(bIsTypeValid, "Invalid sample type! TSampleRef only supports float or integer values.");
 		}
 
@@ -1493,7 +1492,7 @@ namespace Audio
 			{
 				return static_cast<ReturnType>(Sample);
 			}
-			else if (TIsIntegral<SampleType>::Value)
+			else if (std::is_integral_v<SampleType>)
 			{
 				// Cast from fixed to float.
 				return static_cast<ReturnType>(Sample) / QFactor;
@@ -1508,11 +1507,11 @@ namespace Audio
 		template<typename ReturnType, uint32 ReturnQ = (sizeof(SampleType) * 8 - 1)>
 		ReturnType AsFixedPrecisionInt()
 		{
-			static_assert(TIsIntegral<ReturnType>::Value, "This function must be called with an integer type as ReturnType.");
+			static_assert(std::is_integral_v<ReturnType>, "This function must be called with an integer type as ReturnType.");
 			
 			CheckValidityOfQ<ReturnType, ReturnQ>();
 
-			if (TIsIntegral<SampleType>::Value)
+			if (std::is_integral_v<SampleType>)
 			{
 				if (Q > ReturnQ)
 				{
@@ -1544,13 +1543,13 @@ namespace Audio
 				Sample = InSample;
 				return *this;
 			}
-			else if (TIsIntegral<OtherSampleType>::Value && TIsFloatingPoint<SampleType>::Value)
+			else if (std::is_integral_v<OtherSampleType> && TIsFloatingPoint<SampleType>::Value)
 			{
 				// Cast from fixed to float.
 				Sample = ((SampleType)InSample) / QFactor;
 				return *this;
 			}
-			else if (TIsFloatingPoint<OtherSampleType>::Value && TIsIntegral<SampleType>::Value)
+			else if (TIsFloatingPoint<OtherSampleType>::Value && std::is_integral_v<SampleType>)
 			{
 				// cast from float to fixed.
 				Sample = (SampleType)(InSample * QFactor);
@@ -1576,7 +1575,7 @@ namespace Audio
 					// float * float.
 					return LHS.Sample * RHS;
 				}
-				else if (TIsIntegral<OtherSampleType>::Value)
+				else if (std::is_integral_v<OtherSampleType>)
 				{
 					// float * fixed.
 					SampleType FloatRHS = ((SampleType)RHS) / QFactor;
@@ -1590,7 +1589,7 @@ namespace Audio
 
 			}
 			// Fixed Precision Case
-			else if (TIsIntegral<SampleType>::Value)
+			else if (std::is_integral_v<SampleType>)
 			{
 				if (TIsFloatingPoint<OtherSampleType>::Value)
 				{
@@ -1599,7 +1598,7 @@ namespace Audio
 					OtherSampleType Result = FMath::Clamp(FloatLHS * RHS, MinValue, MaxValue);
 					return static_cast<SampleType>(Result * QFactor);
 				}
-				else if (TIsIntegral<OtherSampleType>::Value)
+				else if (std::is_integral_v<OtherSampleType>)
 				{
 					// fixed * fixed.
 					float FloatLHS = ((float)LHS.Sample) / QFactor;
@@ -1623,3 +1622,6 @@ namespace Audio
 	};
 }
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
+#endif

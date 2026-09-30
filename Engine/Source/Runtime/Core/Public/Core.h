@@ -21,7 +21,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Templates/EnableIf.h"
 #include "Templates/AndOrNot.h"
 #include "Templates/IsFloatingPoint.h"
-#include "Templates/IsIntegral.h"
 #include "Templates/IsPODType.h"
 #include "Templates/IsUECoreType.h"
 #include "Templates/IsSigned.h"
@@ -312,6 +311,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

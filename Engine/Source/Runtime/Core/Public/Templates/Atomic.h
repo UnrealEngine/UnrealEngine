@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Integral.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "HAL/ThreadSafeCounter64.h"
-#include "Templates/IsIntegral.h"
 #include "Templates/IsTrivial.h"
 #include "Traits/IntType.h"
 #include "Traits/IsTriviallyRelocatable.h"
@@ -183,33 +183,34 @@ namespace UE::Core::Private::Atomic
 		return *(const T*)&Result;
 	}
 
-	template <typename T, bool bIsVoidPointer, bool bIsIntegral, bool bCanUsePlatformAtomics>
+	template <typename T, bool bIsVoidPointer, bool bCanUsePlatformAtomics>
 	struct TAtomicBaseType
 	{
 		using Type = TAtomicBase_Basic<T>;
 	};
 
 	template <typename T>
-	struct TAtomicBaseType<T, false, false, false>
+		requires (!UE::CIntegral<T>)
+	struct TAtomicBaseType<T, false, false>
 	{
 		static_assert(sizeof(T) == 0, "TAtomic of this size are not currently supported");
 		using Type = TAtomicBase_Mutex<T>;
 	};
 
 	template <typename T>
-	struct TAtomicBaseType<T*, false, false, true>
+	struct TAtomicBaseType<T*, false, true>
 	{
 		using Type = TAtomicBase_Pointer<T*>;
 	};
 
-	template <typename T>
-	struct TAtomicBaseType<T, false, true, true>
+	template <UE::CIntegral T>
+	struct TAtomicBaseType<T, false, true>
 	{
 		using Type = TAtomicBase_Integral<T>;
 	};
 
-	template <typename T, bool bIsVoidPointer = TIsVoidPointer<T>::Value, bool bIsIntegral = TIsIntegral<T>::Value, bool bCanUsePlatformAtomics = TIsSupportedSize<sizeof(T)>::Value>
-	using TAtomicBaseType_T = typename TAtomicBaseType<T, bIsVoidPointer, bIsIntegral, bCanUsePlatformAtomics>::Type;
+	template <typename T, bool bIsVoidPointer = TIsVoidPointer<T>::Value, bool bCanUsePlatformAtomics = TIsSupportedSize<sizeof(T)>::Value>
+	using TAtomicBaseType_T = typename TAtomicBaseType<T, bIsVoidPointer, bCanUsePlatformAtomics>::Type;
 }
 
 // Basic storage and implementation - only allows getting and setting via platform atomics.
@@ -594,3 +595,7 @@ template <typename T> struct TIsTriviallyRelocatable<TAtomic<T>>
 {
 	static inline constexpr bool Value = false;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
+#endif

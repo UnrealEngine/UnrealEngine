@@ -304,7 +304,7 @@ namespace Metasound
 			}
 
 			// make sure the underlying type is integral
-			if constexpr (!TIsIntegral<UnderlyingType>::Value)
+			if constexpr (!std::is_integral_v<UnderlyingType>)
 			{
 				return false;
 			}

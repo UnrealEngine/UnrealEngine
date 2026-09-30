@@ -17,6 +17,8 @@
 #include "Misc/FileHelper.h"
 #include "Nodes/PVPresetLoaderSettings.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+
+#include <type_traits>
  
 namespace PV::Utilities
 {
@@ -231,7 +233,7 @@ namespace PV::Utilities
 	template <typename T>
 	static FORCEINLINE T LerpValue(const T& A, const T& B, float Alpha)
 	{
-		if constexpr (TIsIntegral<T>::Value)
+		if constexpr (std::is_integral_v<T>)
 		{
 			const float Val = FMath::Lerp(static_cast<float>(A), static_cast<float>(B), Alpha);
 			return static_cast<T>(FMath::RoundToInt(Val));

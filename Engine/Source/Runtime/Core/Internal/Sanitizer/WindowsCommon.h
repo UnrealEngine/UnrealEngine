@@ -7,7 +7,6 @@
 #if USING_INSTRUMENTATION
 
 #include "CoreTypes.h"
-#include "Templates/IsIntegral.h"
 #include "Instrumentation/Defines.h"
 
 #include <type_traits>
@@ -91,7 +90,7 @@ namespace UE::Sanitizer::WindowsCommon
 	template <typename T>
 	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr T AlignDown(T Val, uint64 Alignment)
 	{
-		static_assert(TIsIntegral<T>::Value || std::is_pointer_v<T>, "AlignDown expects an integer or pointer type");
+		static_assert(std::is_integral_v<T> || std::is_pointer_v<T>, "AlignDown expects an integer or pointer type");
 
 		return (T)(((uint64)Val) & ~(Alignment - 1));
 	}
@@ -99,7 +98,7 @@ namespace UE::Sanitizer::WindowsCommon
 	template <typename T>
 	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr T Align(T Val, uint64 Alignment)
 	{
-		static_assert(TIsIntegral<T>::Value || std::is_pointer_v<T>, "Align expects an integer or pointer type");
+		static_assert(std::is_integral_v<T> || std::is_pointer_v<T>, "Align expects an integer or pointer type");
 
 		return (T)(((uint64)Val + Alignment - 1) & ~(Alignment - 1));
 	}
@@ -108,5 +107,6 @@ namespace UE::Sanitizer::WindowsCommon
 #endif // USING_INSTRUMENTATION
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
 #endif

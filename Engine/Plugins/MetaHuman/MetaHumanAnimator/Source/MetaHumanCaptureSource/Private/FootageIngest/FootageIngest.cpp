@@ -21,7 +21,6 @@
 
 #include "HAL/IConsoleManager.h"
 
-#include "Templates/IsIntegral.h"
 
 #define LOCTEXT_NAMESPACE "FootageIngest"
 

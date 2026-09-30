@@ -19,6 +19,8 @@
 
 #include "MetaHumanCaptureSourceLog.h"
 
+#include <type_traits>
+
 #define LOCTEXT_NAMESPACE "IngestAssetCreator"
 
 const FText FIngestAssetCreator::AudioImportFailedText = LOCTEXT("IngestError_AudioImport", "Error importing audio clip");
@@ -767,7 +769,7 @@ template<typename ArrayElement>
 int32 FindArrayIndexByTakeId(const TArray<ArrayElement>& InArray, TakeId InTakeId)
 {
 	static_assert(TIsClass<ArrayElement>::Value, "Array element must be a struct/class");
-	static_assert(TIsIntegral<decltype(ArrayElement::TakeId)>::Value, "Array element must contain TakeId member");
+	static_assert(std::is_integral_v<decltype(ArrayElement::TakeId)>, "Array element must contain TakeId member");
 
 	return InArray.IndexOfByPredicate([InTakeId](const ArrayElement& InElem)
 	{

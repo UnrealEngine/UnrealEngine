@@ -3,11 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/Integral.h"
 #include "RewindDebugger/UAFTrace.h"
 #include "StructUtils/StructView.h"
-#include "Templates/EnableIf.h"
 #include "Templates/IsEnum.h"
-#include "Templates/IsIntegral.h"
 #include "UObject/UObjectGlobals.h"
 #include "RewindDebugger/UAFTrace.h"
 #include <type_traits>
@@ -45,7 +44,8 @@ namespace UE::UAF
 	UE_API void TraceAnimValue(const FUAFAnimDebugContext& DebugContext, uint64 DebugInstanceId, FName PropertyName, const UEnum* EnumType, int64 EnumValue);
 	
 	// Convenience overload so any UENUM types can be traced without passing in the UEnum as a param
-	template <typename ValueType, typename = typename TEnableIf<(TIsEnum<ValueType>::Value || TIsIntegral<ValueType>::Value) && !std::is_same_v<ValueType, bool>>::Type>
+	template <typename ValueType>
+		requires ((!!TIsEnum<ValueType>::Value || UE::CIntegral<ValueType>) && !std::is_same_v<ValueType, bool>)
 	void TraceAnimValue(const FUAFAnimDebugContext& DebugContext, uint64 DebugInstanceId, FName PropertyName, ValueType Value)
 	{
 		if constexpr (TIsEnum<ValueType>::Value)
@@ -74,3 +74,8 @@ namespace UE::UAF
 #endif
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
+#endif

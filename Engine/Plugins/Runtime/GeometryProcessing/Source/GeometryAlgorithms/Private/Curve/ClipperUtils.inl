@@ -4,6 +4,8 @@
 #include "Curve/ClipperUtils.h"
 #endif
 
+#include <type_traits>
+
 namespace UE::Geometry::Private
 {
 	template <typename RealType, typename OutputType>
@@ -41,7 +43,7 @@ namespace UE::Geometry::Private
 		for(int32 Idx = 0; Idx < InPolygon.VertexCount(); ++Idx)
 		{
 			// Integral output normalized the input floating point values
-			if constexpr (TIsIntegral<OutputType>::Value)
+			if constexpr (std::is_integral_v<OutputType>)
 			{
 				Path.emplace_back(PackVector<RealType, OutputType>(InPolygon[Idx], InMin, InRange));
 			}
@@ -61,7 +63,7 @@ namespace UE::Geometry::Private
 		for(int32 Idx = 0; Idx < InPolygon.Num(); ++Idx)
 		{
 			// Integral output normalized the input floating point values
-			if constexpr (TIsIntegral<OutputType>::Value)
+			if constexpr (std::is_integral_v<OutputType>)
 			{
 				Path.emplace_back(PackVector<RealType, OutputType>(InPolygon[Idx], InMin, InRange));
 			}
@@ -110,7 +112,7 @@ namespace UE::Geometry::Private
 		for(int32 PointIdx = 0; PointIdx < InPath.size(); ++PointIdx)
 		{
 			const Clipper2Lib::Point<InputType> Point = InPath[PointIdx];
-			if constexpr (TIsIntegral<InputType>::Value)
+			if constexpr (std::is_integral_v<InputType>)
 			{
 				Polygon.AppendVertex(UnpackVector<InputType, RealType>(Point, InMin, InRange));
 			}
@@ -159,7 +161,7 @@ namespace UE::Geometry::Private
 		Path.Reserve(InPath.size());
 		for (const Clipper2Lib::Point<InputType>& Point : InPath)
 		{
-			if constexpr (TIsIntegral<InputType>::Value)
+			if constexpr (std::is_integral_v<InputType>)
 			{
 				Path.Add(UnpackVector<InputType, RealType>(Point, InMin, InRange));
 			}

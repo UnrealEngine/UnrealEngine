@@ -4,10 +4,10 @@
 
 #include <type_traits>
 
+#include "Concepts/UnsignedIntegral.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsIntegral.h"
 #include "Templates/IsSigned.h"
 
 namespace UE::Net
@@ -129,7 +129,8 @@ inline void DeserializeIntDelta(FNetBitStreamReader& Reader, T& OutValue, const 
 	OutValue = T(Value);
 }
 
-template<typename T, typename TEnableIf<!TIsSigned<T>::Value && TIsIntegral<T>::Value && sizeof(T) <= 8U, uint32>::Type U = 1U>
+template<UE::CUnsignedIntegral T>
+	requires (sizeof(T) <= 8U)
 inline void SerializeUintDelta(FNetBitStreamWriter& Writer, const T Value, const T PrevValue, const uint8* SmallBitCountTable, const uint32 SmallBitCountTableEntryCount, uint8 LargeBitCount)
 {
 	// Careful casting to allow the delta between small positive numbers and large positive numbers to be small.
@@ -137,7 +138,8 @@ inline void SerializeUintDelta(FNetBitStreamWriter& Writer, const T Value, const
 	return SerializeUintDelta(Writer, UnsignedType(Value), UnsignedType(PrevValue), SmallBitCountTable, SmallBitCountTableEntryCount, LargeBitCount);
 }
 
-template<typename T, typename TEnableIf<!TIsSigned<T>::Value && TIsIntegral<T>::Value && sizeof(T) <= 8U, uint32>::Type U = 1U>
+template<UE::CUnsignedIntegral T>
+	requires (sizeof(T) <= 8U)
 inline void DeserializeUintDelta(FNetBitStreamReader& Reader, T& OutValue, const T PrevValue, const uint8* SmallBitCountTable, const uint32 SmallBitCountTableEntryCount, uint8 LargeBitCount)
 {
 	using UnsignedType = std::conditional_t<sizeof(T) == 8, uint64, uint32>;
@@ -187,3 +189,7 @@ inline uint32 DeserializeSignedUnitFloat(FNetBitStreamReader& Reader, uint32 Bit
 }
 
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
+#endif

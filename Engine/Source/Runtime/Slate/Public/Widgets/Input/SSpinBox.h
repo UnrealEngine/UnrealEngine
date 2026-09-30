@@ -17,7 +17,6 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateTypes.h"
-#include "Templates/IsIntegral.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/NumericTypeInterface.h"
@@ -602,3 +601,7 @@ private:
 	/** Largest numerical value to use the SmallStepSize instead of StepSize. **/
 	const double SmallStepSizeMax = 10.f;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
+#endif

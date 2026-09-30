@@ -3,6 +3,8 @@
 #include "CoreTypes.h"
 #include "Misc/ByteSwap.h"
 
+#include <type_traits>
+
 #if WITH_TESTS
 
 #include "Tests/TestHarnessAdapter.h"
@@ -51,7 +53,7 @@ TEST_CASE_NAMED(FByteSwapTest, "System::Core::Misc::ByteSwap", "[ApplicationCont
 template<typename T, typename ByteSwapFn>
 TPair<FTimespan, T> BenchmarkByteswapping(T InitialValue, uint64 LoopCount, ByteSwapFn InByteSwapFn)
 {
-	static_assert(TIsIntegral<T>::Value, "The test only works with integers");
+	static_assert(std::is_integral_v<T>, "The test only works with integers");
 	static_assert(!TIsSigned<T>::Value, "The test must support overflowing T when making the sum, value cannot be signed.");
 
 	T Sum = 0; // The sum value is not very relevant, but it is an observable result the compiler cannot ignore (prevent to optimize away the entire loop).

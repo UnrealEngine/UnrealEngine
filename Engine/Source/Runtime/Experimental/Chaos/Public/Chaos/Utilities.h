@@ -9,7 +9,8 @@
 #include "Chaos/Vector.h"
 
 #include "Math/NumericLimits.h"
-#include "Templates/IsIntegral.h"
+
+#include <type_traits>
 
 namespace Chaos
 {
@@ -28,7 +29,7 @@ namespace Chaos
 		template<class TINT = uint64>
 		TINT Factorial(TINT Num)
 		{
-			static_assert(TIsIntegral<TINT>::Value, "Templated type must be integral.");
+			static_assert(std::is_integral_v<TINT>, "Templated type must be integral.");
 			TINT Result = Num;
 			while (Num > 2)
 			{
@@ -41,7 +42,7 @@ namespace Chaos
 		template<class TINT = uint64>
 		TINT NChooseR(const TINT N, const TINT R)
 		{
-			static_assert(TIsIntegral<TINT>::Value, "Templated type must be integral.");
+			static_assert(std::is_integral_v<TINT>, "Templated type must be integral.");
 			return Factorial(N) / (Factorial(R) * Factorial(N - R));
 		}
 
@@ -49,7 +50,7 @@ namespace Chaos
 		template<class TINT = uint64>
 		TINT NPermuteR(const TINT N, const TINT R)
 		{
-			static_assert(TIsIntegral<TINT>::Value, "Templated type must be integral.");
+			static_assert(std::is_integral_v<TINT>, "Templated type must be integral.");
 			return Factorial(N) / Factorial(N - R);
 		}
 
@@ -1426,3 +1427,7 @@ namespace Chaos
 		}
 	} // namespace Utilities
 } // namespace Chaos
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
+#endif

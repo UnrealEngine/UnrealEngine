@@ -4,12 +4,14 @@
 
 #include "CoreMinimal.h"
 
+#include <type_traits>
+
 #define UE_API METASOUNDGRAPHCORE_API
 
 namespace Metasound
 {
 	using FSampleRate = int32;
-	static_assert(TIsIntegral<FSampleRate>::Value, "FSampleRate must be integral type.");
+	static_assert(std::is_integral_v<FSampleRate>, "FSampleRate must be integral type.");
 
 	/** FOperatorSettings
 	 *
