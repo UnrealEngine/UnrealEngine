@@ -218,15 +218,24 @@ TSharedRef<SDockTab> FInsightsTestRunner::SpawnAutomationWindowTab(const FSpawnT
 
 	TArray<TSharedPtr<ISessionInfo>> OutSessions;
 	SessionManager->GetSessions(OutSessions);
-	for (auto Session : OutSessions)
+	for (const TSharedPtr<ISessionInfo>& Session : OutSessions)
 	{
-		if (Session->GetSessionName() == TEXT("UnrealInsights"))
+		if (Session->GetSessionId() == FApp::GetSessionId())
 		{
-			SessionManager->SelectSession(OutSessions[0]);
-			TArray<TSharedPtr<ISessionInstanceInfo>> OutSessionsInstances;
-			OutSessions[0]->GetInstances(OutSessionsInstances);
+			SessionManager->SelectSession(Session);
 
-			SessionManager->SetInstanceSelected(OutSessionsInstances[0].ToSharedRef(), true);
+			TArray<TSharedPtr<ISessionInstanceInfo>> OutSessionsInstances;
+			Session->GetInstances(OutSessionsInstances);
+			for (const TSharedPtr<ISessionInstanceInfo>& SessionInstance : OutSessionsInstances)
+			{
+				if (SessionInstance.IsValid() &&
+					SessionInstance->GetInstanceId() == FApp::GetInstanceId())
+				{
+					SessionManager->SetInstanceSelected(SessionInstance.ToSharedRef(), true);
+					break;
+				}
+			}
+			break;
 		}
 	}
 	return DockTab;
