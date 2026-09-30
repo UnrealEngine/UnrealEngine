@@ -23,4 +23,9 @@ private:
 
 	void RegisterEditorToolTracking();
 	void UnregisterEditorToolTracking();
+
+	void RegisterModifierExecutionSourceProvider();
+	void UnregisterModifierExecutionSourceProvider();
+
+	int32 ModifierExecutionSourceProviderHandle = INDEX_NONE;
 };

@@ -9,11 +9,11 @@
 
 #include "MeshPartitionPCGVertexModifier.generated.h"
 
-class UPCGComponent;
 class UPCGGraphInstance;
 
 namespace UE::MeshPartition
 {
+class UPCGModifierExecutionSource;
 
 UENUM(BlueprintType, Meta = (DisplayName = "Mesh Partition PCG Vertex Modifier Bounds Type"))
 enum class EPCGVertexModifierBoundsType : uint8
@@ -41,6 +41,7 @@ public:
 
 	// UObject
 	void Serialize(FArchive& Ar);
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 
 	UFUNCTION(BlueprintCallable, Category = "PCGVertexModifier")
 	UPCGGraphInstance* GetPCGGraphInstance();
@@ -60,9 +61,6 @@ public:
 	virtual void DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const override;
 	virtual FGuid GetCodeVersionKey() const override;
 
-	// AActorComponent
-	virtual void DestroyComponent(bool bPromoteChildren = false) override;
-
 protected:
 	virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencyContext) const override;
 
@@ -72,10 +70,15 @@ private:
 	TArray<MeshPartition::FChannelName> GetUsedWeightChannelNames() const;
 	TArray<int32> GetUsedUVChannelIndices() const;
 
-	//~ If this is cleared by the user, there doesn't seem to be a good way to get it back...
-	//~ TODO: Would be nice to just expose the graph and nothing else.
-	UPROPERTY(EditAnywhere, Category = PCG, NoClear, meta = (NoResetToDefault))
-	TObjectPtr<UPCGComponent> PCGComponent;
+	UPROPERTY(VisibleAnywhere, Instanced, Category = PCG)
+	TObjectPtr<UPCGGraphInstance> GraphInstance;
+
+	UPROPERTY(EditAnywhere, Category = PCG)
+	int32 Seed = 42;
+
+	/** Execution source used for all executions of the graph. */
+	UPROPERTY(Transient)
+	TObjectPtr<UPCGModifierExecutionSource> ExecutionSource;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (GetOptions = "GetMegaMeshDefinitionChannels"))
 	TArray<MeshPartition::FChannelName> WeightChannelNames;
@@ -107,5 +110,13 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "MegaMesh")
 	bool bIsContiguous = false;
+	
+	/**
+	 * #hack [roey]: Hack. Regenerated whenever the PCG editor requests a regeneration (e.g. selecting this source for inspection/force build),
+	 *  and mixed into the cache key so the next build can't hit a cached result to ensure the graph is actually re-executed.
+	 *  We clear it in PreSave so it never affects the serialized cache key. Would probably be better if the OnChanged payload could indicate
+	 *  disabling the caches somehow...
+	 */
+	FGuid InspectorHack;
 };
 }

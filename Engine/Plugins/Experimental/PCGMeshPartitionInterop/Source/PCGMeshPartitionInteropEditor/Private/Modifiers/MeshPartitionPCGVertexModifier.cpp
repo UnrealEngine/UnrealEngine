@@ -15,13 +15,13 @@
 #include "MeshPartitionModule.h" // FCustomVersion
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
-#include "PCGComponent.h"
+#include "PCGContext.h"
+#include "MeshPartitionPCGModifierExecutionSource.h"
 #include "PCGData.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
-#include "PCGSubgraph.h" // FPCGInputForwardingElement
-#include "PCGSubsystem.h"
 #include "PrimitiveDrawingUtils.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h" 
 #include "UObject/UObjectGlobals.h" // GetTransientPackage
 #include "Utils/PCGValueRange.h"
@@ -70,81 +70,76 @@ namespace MegaMeshPCGVertexModifierLocals
 		return UVAttributeNames[UVChannelIndex];
 	}
 
+	/**
+	 * Runs the graph through the modifier's execution source and blocks the calling background thread until it completes.
+	 */
 	bool ScheduleGraphAndWait(
-		UPCGComponent* PCGComponent, const FPCGDataCollection& InputData,
-		FPCGDataCollection& OutputData)
+		const TWeakObjectPtr<UPCGModifierExecutionSource>& ExecutionSource,
+		int32 Seed,
+		const FPCGDataCollection& InputData,
+		FPCGDataCollection& OutputData
+	)
 	{
-		if (!PCGComponent)
+		// Shared with the game thread callbacks, which can outlive this call if we give up waiting.
+		struct FSharedState
 		{
-			return false;
-		}
-
-		UPCGGraph* Subgraph = PCGComponent->GetGraph();
-		if (!Subgraph)
-		{
-			return false;
-		}
-
-		UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(PCGComponent->GetWorld());
-		if (!ensure(Subsystem))
-		{
-			return false;
-		}
-		const FPCGTaskId TaskId = Subsystem->ScheduleGraph(Subgraph, PCGComponent, nullptr,
-			MakeShared<FPCGInputForwardingElement>(InputData),
-			/*Dependencies*/{},
-			/*InFromStack*/ nullptr,
-			/*bAllowHierarchicalGeneration*/ false);
-
-		Tasks::FTaskEvent CompletedEvent(TEXT("MegaMeshPCGVertexModifierLocals::ScheduleGraphAndWait_Completed"));
-
-		// Currently this doesn't really need to be stored in a shared pointer, but we'll keep
-		//  it this way in case we change the code to have a timeout.
-		struct FOutputState
-		{
+			Tasks::FTaskEvent CompletedEvent{ TEXT("MeshPartitionPCGVertexModifierLocals::GenerateGraphAndWait_Completed") };
+			FCriticalSection Lock;
 			FPCGDataCollection Output;
+			// Set once the graph output has been received.
 			bool bDone = false;
+			// Set once the waiting thread gave up. After that the input data is no longer kept alive by us.
+			bool bAbandoned = false;
 		};
-		TSharedPtr<FOutputState> OutputState = MakeShared<FOutputState>();
 
-		FPCGScheduleGenericParams ScheduleGenericParams(
-			[CompletedEvent, Subsystem, OutputStateWeak = OutputState.ToWeakPtr(), TaskId](FPCGContext*) mutable
-			{
-				TSharedPtr<FOutputState> OutputStatePinned = OutputStateWeak.Pin();
-				if (OutputStatePinned.IsValid())
-				{
-					Subsystem->GetOutputData(TaskId, OutputStatePinned->Output);
-					OutputStatePinned->bDone = true;
-				}
+		TSharedRef<FSharedState> State = MakeShared<FSharedState>();
+		Tasks::FTaskEvent& CompletedEvent = State->CompletedEvent;
 
-				CompletedEvent.Trigger();
-				return true;
-			}, PCGComponent);
-		ScheduleGenericParams.AbortOperation =
-			[CompletedEvent, Subsystem, OutputStateWeak = OutputState.ToWeakPtr(), TaskId](FPCGContext*) mutable
+		// Generation must be started from the game thread.
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [State, ExecutionSource, Seed, InputDataCopy = InputData]() mutable
+		{
+			// Holding the lock keeps the waiting thread from abandoning (and releasing the input data) until the input
+			//  data is referenced by the execution source.
+			FScopeLock ScopeLock(&State->Lock);
+			if (State->bAbandoned)
 			{
-				CompletedEvent.Trigger();
+				return;
+			}
+
+			UPCGModifierExecutionSource* ExecutionSourcePtr = ExecutionSource.Get();
+			if (!ExecutionSourcePtr)
+			{
+				State->CompletedEvent.Trigger();
+				return;
+			}
+
+			FPCGModifierExecutionParams ExecutionParams;
+			ExecutionParams.Seed = Seed;
+			ExecutionParams.InputData = MoveTemp(InputDataCopy);
+			ExecutionParams.OnOutput = [State](const FPCGDataCollection& InOutput)
+			{
+				FScopeLock ScopeLock(&State->Lock);
+				State->Output = InOutput;
+				State->bDone = true;
 			};
-		ScheduleGenericParams.ExecutionDependencies.Add(TaskId);
-		ScheduleGenericParams.bCanExecuteOnlyOnMainThread = false;
-		
-		FPCGTaskId TaskID = Subsystem->ScheduleGeneric(ScheduleGenericParams);
 
-		if (GameThreadProgressionTimeoutSeconds < 0) // if we don't have to wake up over and over
+			// Called on completion as well as on abort/failure to start.
+			ExecutionParams.OnExecutionDone = [State](EPCGGenerationStatus)
+			{
+				State->CompletedEvent.Trigger();
+			};
+
+			ExecutionSourcePtr->Execute(MoveTemp(ExecutionParams));
+		});
+
+		if (GameThreadProgressionTimeoutSeconds < 0)
 		{
 			if (TimeoutSeconds >= 0)
 			{
 				FTimespan Timeout = FTimespan::FromSeconds(TimeoutSeconds);
 				if (!CompletedEvent.Wait(Timeout))
 				{
-					UE_LOGF(LogMegaMeshEditor, Error, "MegaMeshPCGVertexModifier had a PCG graph that timed out in execution "
-						"(set by MegaMesh.PCGVertexModifier.TimeoutSeconds).");
-
-					// It would be nice to cancel the graph here (and other failures) but this is currently awkward for two reasons: 
-					//  1. Cancelling is currently done based on the PCGComponent, but we use the same one multiple times if 
-					//   our modifier is applied to multiple sections.
-					//  2. Cancelling is done on tick, so it seems that theoretically we could end up starting up another
-					//   run before then.
+					UE_LOGF(LogMegaMeshEditor, Error, "MegaMeshPCGVertexModifier had a PCG graph that timed out in execution (set by MegaMesh.PCGVertexModifier.TimeoutSeconds).");
 				}
 			}
 			else
@@ -185,20 +180,42 @@ namespace MegaMeshPCGVertexModifierLocals
 			}
 		}
 
-		if (OutputState->bDone)
+		bool bDone = false;
 		{
-			OutputData = OutputState->Output;
+			FScopeLock ScopeLock(&State->Lock);
+			bDone = State->bDone;
+			if (bDone)
+			{
+				OutputData = MoveTemp(State->Output);
+			}
+			else
+			{
+				State->bAbandoned = true;
+			}
 		}
 
-		// If something went wrong above and we timed out without triggering the completed event, we still 
-		//  need to trigger the completed event or else its destructor will complain. This seems to happen
-		//  when switching levels, probably by causing the generic function above to not be run.
+		if (!bDone)
+		{
+			// It would be nice to cancel the graph here (and other failures) but this is currently awkward for two reasons: 
+			//  1. Cancellation is per source, so this also aborts the executions of other sections of this modifier.
+			//  2. Cancelling is done on tick, so it seems that theoretically we could end up starting up another
+			//   run before then.
+			//ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExecutionSource]
+			//{
+			//	if (UPCGModifierExecutionSource* ExecutionSourcePtr = ExecutionSource.Get())
+			//	{
+			//		ExecutionSourcePtr->GetExecutionState().Cancel();
+			//	}
+			//});
+		}
+
+		// If we gave up without the completed event being triggered, we still need to trigger it or else its destructor will complain.
 		if (!CompletedEvent.IsCompleted())
 		{
 			CompletedEvent.Trigger();
 		}
 
-		return OutputState->bDone;
+		return bDone;
 	}
 
 	class FBackgroundOp : public MeshPartition::IModifierBackgroundOp
@@ -214,9 +231,9 @@ namespace MegaMeshPCGVertexModifierLocals
 		TArray<MeshPartition::FChannelName> WeightChannelNames;
 		TArray<int32> UVChannelIndices;
 		FTransform ComponentToWorld;
-		// TODO: It is generally unsafe to use UObjects on a background thread, but I believe this only gets used as a 
-		//  key when interacting with PCG. Still, would be nice to not have this here.
-		UPCGComponent* PCGComponent;
+		// Only dereferenced on the game thread.
+		TWeakObjectPtr<UPCGModifierExecutionSource> ExecutionSource;
+		int32 Seed = 0;
 		Geometry::FAxisAlignedBox3d WorldBounds;
 		FString PackageName;
 		FString ActorName;
@@ -228,7 +245,7 @@ namespace MegaMeshPCGVertexModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("b3f1c7d2-5e84-4a9b-9c61-2d7e0a4f8b13"));
+			static FGuid VersionKey(TEXT("a4e7c2b9-3d51-4f86-b0e2-7c9d15a8f340"));
 			return VersionKey;
 		}
 
@@ -240,12 +257,7 @@ UPCGVertexModifier::UPCGVertexModifier()
 {
 	using namespace MegaMeshPCGVertexModifierLocals;
 
-	PCGComponent = CreateDefaultSubobject<UPCGComponent>(TEXT("PCG Component"));
-	// TODO: When the PCG API makes it simpler, we will likely want to switch to holding a graph directly
-	//  like this instead:
-	//GraphInstance = CreateDefaultSubobject<UPCGGraphInstance>(TEXT("PCGGraphInstance"));
-
-	UPCGGraphInstance* GraphInstance = PCGComponent->GetGraphInstance();
+	GraphInstance = CreateDefaultSubobject<UPCGGraphInstance>(TEXT("PCGGraphInstance"));
 	if (GraphInstance)
 	{
 		GraphInstance->OnGraphChangedDelegate.AddWeakLambda(this, [this](UPCGGraphInterface* GraphInterface, EPCGChangeType ChangeType)
@@ -255,6 +267,20 @@ UPCGVertexModifier::UPCGVertexModifier()
 				return;
 			}
 
+			OnChanged(ComputeBounds(), EChangeType::StateChange);
+		});
+	}
+
+	ExecutionSource = CreateDefaultSubobject<UPCGModifierExecutionSource>(TEXT("PCGExecutionSource"), /*bTransient=*/true);
+	if (ExecutionSource)
+	{
+		// Not a UPROPERTY on the source, so it isn't overwritten from the archetype's subobject during initialization.
+		ExecutionSource->SetGraphInterface(GraphInstance);
+
+		// Selecting the source for inspection in the PCG editor requests a regeneration, which requires rebuilding the modifier.
+		ExecutionSource->OnRegenerateRequested.BindWeakLambda(this, [this]()
+		{
+			InspectorHack = FGuid::NewGuid();
 			OnChanged(ComputeBounds(), EChangeType::StateChange);
 		});
 	}
@@ -274,23 +300,21 @@ void UPCGVertexModifier::Serialize(FArchive& Ar)
 	}
 }
 
-UPCGGraphInstance* UPCGVertexModifier::GetPCGGraphInstance()
+void UPCGVertexModifier::PreSave(FObjectPreSaveContext SaveContext)
 {
-	return PCGComponent ? PCGComponent->GetGraphInstance() : nullptr;
-}
-
-void UPCGVertexModifier::DestroyComponent(bool bPromoteChildren)
-{
-	// Make sure our subobject doesn't stick around. No need to unregister from OnGraphChangedDelegate, as
-	//  it will not be triggered when the subobject is dead, and not unregistering works better for undo.
-	if (IsValid(PCGComponent))
+	// Reset the guid and rebuild the cache key to ensure it doesn't dirty the serialized cache key.
+	if (InspectorHack.IsValid())
 	{
-		PCGComponent->Modify();
-		PCGComponent->DestroyComponent(false);
-		PCGComponent = nullptr;
+		InspectorHack.Invalidate();
+		UpdateCacheKey();
 	}
 
-	Super::DestroyComponent(bPromoteChildren);
+	Super::PreSave(SaveContext);
+}
+
+UPCGGraphInstance* UPCGVertexModifier::GetPCGGraphInstance()
+{
+	return GraphInstance;
 }
 
 TArray<FBox> UPCGVertexModifier::ComputeBounds() const
@@ -302,13 +326,7 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> UPCGVertexModifier::Creat
 {
 	using namespace MegaMeshPCGVertexModifierLocals;
 
-	if (!ensure(PCGComponent))
-	{
-		return nullptr;
-	}
-
-	UPCGGraph* Subgraph = PCGComponent->GetGraph();
-	if (!Subgraph)
+	if (!ensure(GraphInstance) || !ensure(ExecutionSource) || !GraphInstance->GetGraph())
 	{
 		return nullptr;
 	}
@@ -322,7 +340,8 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> UPCGVertexModifier::Creat
 	Op->WeightChannelNames = GetUsedWeightChannelNames();
 	Op->UVChannelIndices = GetUsedUVChannelIndices();
 	Op->ComponentToWorld = GetComponentToWorld();
-	Op->PCGComponent = PCGComponent;
+	Op->ExecutionSource = ExecutionSource;
+	Op->Seed = Seed;
 	Op->WorldBounds = GetWorldBounds();
 	Op->PackageName = GetNameSafe(GetPackage());
 	Op->ActorName = GetNameSafe(GetAttachmentRootActor());
@@ -514,7 +533,7 @@ void MegaMeshPCGVertexModifierLocals::FBackgroundOp::ApplyModifications(MeshPart
 
 	FPCGDataCollection OutputData;
 
-	bool bSuccessful = ScheduleGraphAndWait(PCGComponent, InputData, OutputData);
+	const bool bSuccessful = ScheduleGraphAndWait(ExecutionSource, Seed, InputData, OutputData);
 	if (!bSuccessful)
 	{
 		UE_LOGF(LogMegaMeshEditor, Warning, "MegaMeshPCGVertexModifier had a PCG graph that could not be executed. "
@@ -726,11 +745,15 @@ void UPCGVertexModifier::GatherDependencies(MeshPartition::IDependencyInterface&
 	InDependencyContext += GetUsedWeightChannelNames();
 	InDependencyContext += GetUsedUVChannelIndices();
 
-	UPCGGraphInstance* GraphInstance = PCGComponent ? PCGComponent->GetGraphInstance() : nullptr;
+	if (InspectorHack.IsValid())
+	{
+		InDependencyContext += InspectorHack;
+	}
+
 	const bool bHasGraph = GraphInstance && GraphInstance->GetGraph();
 	if (bHasGraph)
 	{
-		InDependencyContext += PCGComponent->Seed;
+		InDependencyContext += Seed;
 
 		// Use the PCG graph object hashing system to detect changes to the graph and subgraphs.
 		// NOTE: soft references and most external objects are hashed by path only (content changes are ignored).
