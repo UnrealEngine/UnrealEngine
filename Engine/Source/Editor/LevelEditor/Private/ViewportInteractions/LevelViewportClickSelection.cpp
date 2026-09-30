@@ -176,10 +176,11 @@ FInputRayHit ULevelViewportClickSelection::BeginHoverSequenceHitTest(const FInpu
 		return LastResult.Get(false) ? FInputRayHit(0.0f) : FInputRayHit();
 	}
 
-	LastProxy = GetHitProxy(PressPos);
+	const HHitProxy* HitProxy = GetHitProxy(PressPos);
+	LastProxyId = HitProxy ? HitProxy->Id : FHitProxyId();
 	LastPosition = PressPos.ScreenPosition;
 
-	if (LastProxy.IsValid())
+	if (HitProxy)
 	{
 		LastResult = true;
 		return FInputRayHit(0.0);
@@ -196,6 +197,9 @@ void ULevelViewportClickSelection::OnBeginHover(const FInputDeviceRay& DevicePos
 
 bool ULevelViewportClickSelection::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
+	const TRefCountPtr<HHitProxy> LastProxy = GetHitProxyById(LastProxyId);
+	LastProxyId = FHitProxyId();
+
 	if (LastProxy.IsValid())
 	{
 		const EMouseCursor::Type Cursor = FEditorViewportSelectability::PassesAdditionalObjectSelectablePredicates(LastProxy)
@@ -207,7 +211,6 @@ bool ULevelViewportClickSelection::OnUpdateHover(const FInputDeviceRay& DevicePo
 		{
 			Client->CheckHoveredHitProxy(LastProxy);
 		}
-		LastProxy = nullptr;
 	}
 	
 	return true;
@@ -216,6 +219,7 @@ bool ULevelViewportClickSelection::OnUpdateHover(const FInputDeviceRay& DevicePo
 void ULevelViewportClickSelection::OnEndHover()
 {
 	LastPosition.Reset();
+	LastProxyId = FHitProxyId();
 	ClearMouseCursorOverride();
 	if (FEditorViewportClient* Client = static_cast<FEditorViewportClient*>(GetEditorViewportClient()))
 	{
