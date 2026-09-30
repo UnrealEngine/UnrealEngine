@@ -266,6 +266,28 @@ TEST_CLASS(FBindableArrayTypeTests, "Animation.UAF.Editor.BindableArrayType")
 
 	// The meta keys are the documented strings; guards against an accidental rename divorcing the
 	// customization from the UPROPERTY tags authored across the codebase.
+	TEST_METHOD(Container_DetailRows_ExposeValueArrayForEditing)
+	{
+		UUAFBindableContainerTestObject* Object = MakeFixture<UUAFBindableContainerTestObject>();
+		Object->Elements.SetConstantValue(TArray<FUAFContainerElementStruct>{ { TEXT("A"), nullptr, 1.f }, { TEXT("B"), nullptr, 2.f } });
+
+		// The customization exposes the constant bag's single value property as an array row
+		const TArray<TSharedRef<IDetailTreeNode>>& Roots = RegenerateRows(Object);
+		const TSharedPtr<IPropertyHandle> ValueHandle = FindHandle(Roots, FName(TEXT("Value")));
+		ASSERT_THAT(IsTrue(ValueHandle.IsValid()));
+		const TSharedPtr<IPropertyHandleArray> ValueArray = ValueHandle->AsArray();
+		ASSERT_THAT(IsTrue(ValueArray.IsValid()));
+		uint32 NumElements = 0;
+		ValueArray->GetNumElements(NumElements);
+		ASSERT_THAT(AreEqual(2, static_cast<int32>(NumElements)));
+
+		// Editing through the row writes the container's constant
+		ValueArray->AddItem();
+		const TArray<FUAFContainerElementStruct>* Constant = Object->Elements.GetConstantValuePtr<TArray<FUAFContainerElementStruct>>();
+		ASSERT_THAT(IsNotNull(Constant));
+		ASSERT_THAT(AreEqual(3, Constant->Num()));
+	}
+
 	TEST_METHOD(MetaKeys_MatchDocumentedNames)
 	{
 		ASSERT_THAT(IsTrue(

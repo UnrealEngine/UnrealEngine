@@ -41,7 +41,7 @@ static EPropertyBagResult CopyValueToBagSlot(FInstancedPropertyBag& OutBag, int3
 }
 
 // Strict-type value copy out of a property bag slot
-static EPropertyBagResult CopyValueFromBagSlot(const FInstancedPropertyBag& InBag, int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutValue)
+static EPropertyBagResult CopyValueFromBagSlot(const FInstancedPropertyBag& InBag, int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutValue, const FProperty* InDestProperty)
 {
 	const UPropertyBag* PropertyBagStruct = InBag.GetPropertyBagStruct();
 	check(PropertyBagStruct != nullptr);
@@ -53,7 +53,7 @@ static EPropertyBagResult CopyValueFromBagSlot(const FInstancedPropertyBag& InBa
 		// Converting-read parity with container storage: readers of Internal variables get
 		// type conversion, so readers of Input variables must too
 		const uint8* MismatchedSrcMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InBag.GetValue().GetMemory());
-		return GetVariableFromMismatchedType(Desc.CachedProperty, StoredType, InType, MismatchedSrcMemory, OutValue.GetData());
+		return GetVariableFromMismatchedType(Desc.CachedProperty, StoredType, InType, MismatchedSrcMemory, OutValue.GetData(), InDestProperty);
 	}
 
 	const uint8* SrcMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InBag.GetValue().GetMemory());
@@ -199,7 +199,7 @@ void FUAFInputVariableContext::ReconcileEntryLayout(FUAFInputVariableProviderEnt
 				}
 				else
 				{
-					Private::GetVariableFromMismatchedType(OldDesc->CachedProperty, OldType, NewType, SrcMemory, DestMemory);
+					Private::GetVariableFromMismatchedType(OldDesc->CachedProperty, OldType, NewType, SrcMemory, DestMemory, NewDesc.CachedProperty);
 				}
 			}
 		}
@@ -482,7 +482,7 @@ EPropertyBagResult FUAFInputVariableContext::ReadVariable(const FAnimNextVariabl
 	return EPropertyBagResult::Success;
 }
 
-EPropertyBagResult FUAFInputVariableContext::ReadLiveVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue) const
+EPropertyBagResult FUAFInputVariableContext::ReadLiveVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue, const FProperty* InDestProperty) const
 {
 	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
 	if (ProviderAsset == nullptr)
@@ -496,7 +496,7 @@ EPropertyBagResult FUAFInputVariableContext::ReadLiveVariable(const FAnimNextVar
 	{
 		if (const int32* VariableIndex = Record->Entry->NameToIndex.Find(InVariable.GetName()))
 		{
-			return Private::CopyValueFromBagSlot(Record->Entry->LiveValues, *VariableIndex, InType, OutValue);
+			return Private::CopyValueFromBagSlot(Record->Entry->LiveValues, *VariableIndex, InType, OutValue, InDestProperty);
 		}
 		return EPropertyBagResult::PropertyNotFound;
 	}
@@ -509,7 +509,7 @@ EPropertyBagResult FUAFInputVariableContext::ReadLiveVariable(const FAnimNextVar
 	{
 		return EPropertyBagResult::PropertyNotFound;
 	}
-	return Private::CopyValueFromBagSlot(InputDefaults, VariableIndex, InType, OutValue);
+	return Private::CopyValueFromBagSlot(InputDefaults, VariableIndex, InType, OutValue, InDestProperty);
 }
 
 void FUAFInputVariableContext::FlushDirtyInputs()

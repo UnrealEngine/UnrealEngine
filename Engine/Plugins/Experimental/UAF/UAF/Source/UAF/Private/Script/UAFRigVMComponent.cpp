@@ -15,6 +15,7 @@
 #include "Variables/UAFInstanceVariableContainer.h"
 #include "Variables/UAFInstanceVariableData.h"
 #include "Variables/UAFInputVariableContext.h"
+#include "Variables/UAFVariableTypeConversion.h"
 #include "StructUtils/PropertyBag.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFRigVMComponent)
@@ -339,68 +340,21 @@ bool FUAFRigVMComponent::CallFunctionOnAsset(const FAnimNextRigVMFunctionData& F
 
 bool FUAFRigVMComponent::CopyArgumentCoerced(const FProperty* SrcProp, const void* SrcMem, int32 SrcSize, const FProperty* DstProp, void* DstMem, int32 DstSize)
 {
-	// Direct copy in case of matching property types
-	if (SrcProp != nullptr && DstProp != nullptr && SrcProp->SameType(DstProp))
+	// Both sides reflected: convert exactly as variable and sub-property bindings do
+	if (SrcProp != nullptr && DstProp != nullptr)
 	{
-		SrcProp->CopyCompleteValue(DstMem, SrcMem);
-		return true;
-	}
-
-	// Helper to retrieve base (or enum-backing numeric property)
-	auto AsUnderlyingNumeric = [](const FProperty* Property) -> const FNumericProperty*
-	{
-		const FNumericProperty* ReturnProperty = nullptr;
-		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
+		if (UE::UAF::Private::CopyPropertyValueCoerced(SrcProp, SrcMem, DstProp, DstMem))
 		{
-			ReturnProperty = NumericProperty;
-		}
-		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-		{
-			ReturnProperty = EnumProperty->GetUnderlyingProperty(); 
-		}
-
-		return ReturnProperty;
-	};
-
-	// Explicit bool coercion to numeric target as 0/1
-	if (const FBoolProperty* SrcBool = CastField<FBoolProperty>(SrcProp))
-	{
-		if (const FNumericProperty* DstNum = AsUnderlyingNumeric(DstProp))
-		{
-			const bool bValue = SrcBool->GetPropertyValue(SrcMem);
-			if (DstNum->IsFloatingPoint())
-			{
-				DstNum->SetFloatingPointPropertyValue(DstMem, bValue ? 1.0 : 0.0);
-			}
-			else
-			{
-				DstNum->SetIntPropertyValue(DstMem, bValue ? (int64)1 : (int64)0);
-			}
 			return true;
 		}
+
+		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::CopyArgumentCoerced: '%ls' (%ls) can't convert to '%ls' (%ls).",
+			*SrcProp->GetName(), *SrcProp->GetClass()->GetName(),
+			*DstProp->GetName(), *DstProp->GetClass()->GetName());
+		return false;
 	}
 
-	// Numeric coercion — float<->double and any int width / signedness / enum, via typed get/set on each side.
-	if (const FNumericProperty* SrcNum = AsUnderlyingNumeric(SrcProp))
-	{
-		if (const FNumericProperty* DstNum = AsUnderlyingNumeric(DstProp))
-		{
-			if (SrcNum->IsFloatingPoint() && DstNum->IsFloatingPoint())
-			{
-				const double Value = SrcNum->GetFloatingPointPropertyValue(SrcMem);
-				DstNum->SetFloatingPointPropertyValue(DstMem, Value);
-				return true;
-			}
-			if (SrcNum->IsInteger() && DstNum->IsInteger())
-			{
-				const int64 Value = SrcNum->GetSignedIntPropertyValue(SrcMem);
-				DstNum->SetIntPropertyValue(DstMem, Value);
-				return true;
-			}
-		}
-	}
-
-	// Matching type size (partially unsafe, as types might differ)
+	// A side has no reflection info: the caller opted into a raw fixed-size copy
 	if (DstSize > 0 && DstSize == SrcSize)
 	{
 		FMemory::Memcpy(DstMem, SrcMem, SrcSize);

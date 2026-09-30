@@ -542,7 +542,7 @@ bool FUAFInstanceVariableData::IsInputDomainVariable(const FAnimNextVariableRefe
 	return false;
 }
 
-EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
+EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty) const
 {
 	using namespace UE::UAF;
 
@@ -557,7 +557,7 @@ EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVar
 		{
 			if (TSharedPtr<FUAFInputVariableContext> InputContext = RootInstance->GetInputVariableContext())
 			{
-				return InputContext->ReadLiveVariable(InVariable, InType, OutResult);
+				return InputContext->ReadLiveVariable(InVariable, InType, OutResult, InDestProperty);
 			}
 		}
 	}
@@ -606,18 +606,18 @@ EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVar
 	return EPropertyBagResult::Success;
 }
 
-EPropertyBagResult FUAFInstanceVariableData::GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
+EPropertyBagResult FUAFInstanceVariableData::GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty) const
 {
 	using namespace UE::UAF;
 
 	FResolvedContainerSlot Slot;
 	if (ResolveContainerSlot(InVariable, Slot))
 	{
-		return Slot.Container->GetVariable(Slot.VariableIndex, InType, OutResult);
+		return Slot.Container->GetVariable(Slot.VariableIndex, InType, OutResult, InDestProperty);
 	}
 
 	// Input-scope variables never live in containers; read through the root context
-	return GetInputVariable(ResolveNameOnlyInputVariable(InVariable), InType, OutResult);
+	return GetInputVariable(ResolveNameOnlyInputVariable(InVariable), InType, OutResult, InDestProperty);
 }
 
 FAnimNextVariableReference FUAFInstanceVariableData::ResolveNameOnlyInputVariable(const FAnimNextVariableReference& InVariable) const

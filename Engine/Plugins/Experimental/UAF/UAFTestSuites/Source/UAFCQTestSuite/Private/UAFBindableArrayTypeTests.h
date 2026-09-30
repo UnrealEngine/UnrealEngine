@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "UAFBindableArrayTestTypes.h"
 
 #include "UAFBindableArrayTypeTests.generated.h"
 
@@ -57,4 +58,15 @@ class UUAFBindableBadTagTestObject : public UObject
 public:
 	UPROPERTY(EditAnywhere, Category = "Test", meta = (BindableStructType = "/Script/Engine.ThisStructDoesNotExist"))
 	TArray<FBindableStruct> BadTagStructs;
+};
+
+// FBindableContainer members: the constant bag must surface as fixed-layout value rows.
+UCLASS()
+class UUAFBindableContainerTestObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Test")
+	FBindableContainer Elements = FBindableContainer::Make<TArray<FUAFContainerElementStruct>>();
 };

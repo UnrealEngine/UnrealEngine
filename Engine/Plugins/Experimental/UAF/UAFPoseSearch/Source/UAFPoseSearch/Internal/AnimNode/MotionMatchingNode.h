@@ -122,8 +122,9 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FAnimNextVariableReference PoseHistory;
 
+		// The databases to search, resolved as one unit to support binding.
 		UPROPERTY(EditAnywhere, Category = Properties)
-		TArray<FBindableObject> Databases;
+		FBindableContainer Databases = FBindableContainer::Make<TArray<TObjectPtr<UObject>>>();
 
 		// @todo: add a tunable transition once FUAFBlendStackNode::TransitionTo allows to pass a FUAFAnimNodePtr as transition
 		// How to transition between selected animations on the blend stack
@@ -207,7 +208,11 @@ namespace UE::UAF
 
 		// IUAFAnimNodeDescHasAsset impl
 		// The first database stands in for the node's asset, driving the details panel thumbnail
-		virtual UObject* GetAsset() const override { return Databases.IsEmpty() ? nullptr : Databases[0].GetConstantValue(); }
+		virtual UObject* GetAsset() const override
+	{
+		const TArray<TObjectPtr<UObject>>* ConstantDatabases = Databases.GetConstantValuePtr<TArray<TObjectPtr<UObject>>>();
+		return ConstantDatabases && !ConstantDatabases->IsEmpty() ? (*ConstantDatabases)[0].Get() : nullptr;
+	}
 
 		// NAME_None keeps Databases editable in place: unlike the single-asset player nodes, motion matching
 		// searches an array of databases, which the header's single-slot asset selector can't represent.

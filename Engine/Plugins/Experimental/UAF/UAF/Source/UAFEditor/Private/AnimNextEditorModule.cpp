@@ -178,6 +178,17 @@ static FAutoConsoleVariableRef CVarEnableUAFBrowser(
 	bEnableUAFBrowser,
 	TEXT("Experimental. If true enables the UAF Browser."));
 
+// Every FBindableXxx type customized by FBindableValueCustomization. The single source of truth for
+// StartupModule's global registration, the per-details-view registration, and ShutdownModule's
+// unregistration — extend this list (only) when adding a new bindable type.
+static const FName GBindableTypeNames[] = {
+	"BindableBool",      "BindableFloat",  "BindableDouble",
+	"BindableInt32",     "BindableInt64",  "BindableByte",
+	"BindableName",      "BindableVector", "BindableQuat",
+	"BindableTransform", "BindableEnum",   "BindableStruct",
+	"BindableObject",    "BindableContainer"
+};
+
 void FAnimNextEditorModule::StartupModule()
 {
 	FVariableOverrideCommands::Register();
@@ -281,14 +292,7 @@ void FAnimNextEditorModule::StartupModule()
 
 	FSharedVariablesEntryCustomization::RegisterToolMenus();
 
-	static const FName BindableTypes[] = {
-		"BindableBool",      "BindableFloat",  "BindableDouble",
-		"BindableInt32",     "BindableInt64",  "BindableByte",
-		"BindableName",      "BindableVector", "BindableQuat",
-		"BindableTransform", "BindableEnum",   "BindableStruct",
-		"BindableObject"
-	};
-	for (FName TypeName : BindableTypes)
+	for (FName TypeName : GBindableTypeNames)
 	{
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 			TypeName,
@@ -625,7 +629,7 @@ void FAnimNextEditorModule::StartupModule()
 			}
 
 			// Registered per-DetailsView (overriding the global) so the lozenge's "Go to" navigates within this workspace editor.
-			for (const FName BindableTypeName : BindableTypes)
+			for (const FName BindableTypeName : GBindableTypeNames)
 			{
 				InDetailsView->RegisterInstancedCustomPropertyTypeLayout(BindableTypeName, FOnGetPropertyTypeCustomizationInstance::CreateLambda([InWorkspaceEditor]()
 				{
@@ -724,14 +728,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomClassLayout("UAFSharedVariablesEntry");
 		PropertyModule.UnregisterCustomClassLayout("UAFRigVMAssetEditorData");
 
-		static const FName BindableTypes[] = {
-			"BindableBool",      "BindableFloat",  "BindableDouble",
-			"BindableInt32",     "BindableInt64",  "BindableByte",
-			"BindableName",      "BindableVector", "BindableQuat",
-			"BindableTransform", "BindableEnum",   "BindableStruct",
-			"BindableObject"
-		};
-		for (FName TypeName : BindableTypes)
+		for (FName TypeName : GBindableTypeNames)
 		{
 			PropertyModule.UnregisterCustomPropertyTypeLayout(TypeName);
 		}

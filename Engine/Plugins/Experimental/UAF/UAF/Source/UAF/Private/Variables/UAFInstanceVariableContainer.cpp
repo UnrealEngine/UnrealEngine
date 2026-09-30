@@ -10,6 +10,7 @@
 #include "VariableOverrides.h"
 #include "Param/ParamType.h"
 #include "Variables/VariableOverridesCollection.h"
+#include "Variables/UAFVariableTypeConversion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFInstanceVariableContainer)
 
@@ -357,7 +358,17 @@ namespace UE::UAF::Private
 		}
 	}
 
-	EPropertyBagResult GetVariableFromMismatchedArrayType(const FProperty* InProperty, const FAnimNextParamType& InSrcType, const FAnimNextParamType& InDestType, const uint8* InAddress, uint8* OutResult)
+	// Property describing a value of InType, from the property bag generated for that single-property layout.
+	// UPropertyBag::GetOrCreateFromDescs finds an existing bag by layout hash, creating it on first use.
+	static const FProperty* FindOrCreateProperty(const FAnimNextParamType& InType)
+	{
+		static const FName ValueName(TEXT("Value"));
+		const UPropertyBag* Bag = UPropertyBag::GetOrCreateFromDescs({ FPropertyBagPropertyDesc(ValueName, InType.GetContainerType(), InType.GetValueType(), InType.GetValueTypeObject()) });
+		const FPropertyBagPropertyDesc* Desc = Bag ? Bag->FindPropertyDescByName(ValueName) : nullptr;
+		return Desc ? Desc->CachedProperty : nullptr;
+	}
+
+	EPropertyBagResult GetVariableFromMismatchedArrayType(const FProperty* InProperty, const FAnimNextParamType& InSrcType, const FAnimNextParamType& InDestType, const uint8* InAddress, uint8* OutResult, const FProperty* InDestProperty)
 	{
 		if(!InSrcType.IsValid() || !InDestType.IsValid())
 		{
@@ -376,10 +387,22 @@ namespace UE::UAF::Private
 		const int32 NumElements = SrcArray->Num();
 		const size_t SrcValueTypeSize = InSrcType.GetValueTypeSize();
 		const size_t DestValueTypeSize = InDestType.GetValueTypeSize();
-		const size_t DestValueTypeAlignment = InDestType.GetAlignment(); 
 
-		// Reallocate dest array
-		DestArray->SetNumUninitialized(NumElements, DestValueTypeSize, DestValueTypeAlignment);
+		// Resize dest array through FScriptArrayHelper wrapping the property so we correctly call ctors & dtors.
+		// The caller's property is only used if it describes exactly InDestType: a different inner of the same size
+		// would construct and destroy the elements as the wrong type.
+		const FArrayProperty* DestArrayProperty = CastField<FArrayProperty>(InDestProperty);
+		if (!DestArrayProperty || FAnimNextParamType::FromProperty(DestArrayProperty) != InDestType)
+		{
+			// Caller did not provide a matching destination property: build one from the type (slower, cached by the engine per type)
+			DestArrayProperty = CastField<FArrayProperty>(FindOrCreateProperty(InDestType));
+			if (DestArrayProperty == nullptr)
+			{
+				return EPropertyBagResult::TypeMismatch;
+			}
+		}
+		FScriptArrayHelper DestHelper(DestArrayProperty, OutResult);
+		DestHelper.Resize(NumElements);
 
 		// Perform per-element conversion
 		bool bSucceeded = true;
@@ -395,7 +418,7 @@ namespace UE::UAF::Private
 		return bSucceeded ? EPropertyBagResult::Success : EPropertyBagResult::TypeMismatch;
 	}
 
-	EPropertyBagResult GetVariableFromMismatchedType(const FProperty* InProperty, const FAnimNextParamType& InSrcType, const FAnimNextParamType& InDestType, const uint8* InAddress, uint8* OutResult)
+	EPropertyBagResult GetVariableFromMismatchedType(const FProperty* InProperty, const FAnimNextParamType& InSrcType, const FAnimNextParamType& InDestType, const uint8* InAddress, uint8* OutResult, const FProperty* InDestProperty)
 	{
 		switch (InSrcType.GetContainerType())
 		{
@@ -408,11 +431,56 @@ namespace UE::UAF::Private
 		case EPropertyBagContainerType::Array:
 			if (InDestType.GetContainerType() == EPropertyBagContainerType::Array)
 			{
-				return GetVariableFromMismatchedArrayType(InProperty, InSrcType, InDestType, InAddress, OutResult);
+				return GetVariableFromMismatchedArrayType(InProperty, InSrcType, InDestType, InAddress, OutResult, InDestProperty);
 			}
 			return EPropertyBagResult::TypeMismatch;
 		default:
 			return EPropertyBagResult::TypeMismatch;
+		}
+	}
+
+	bool CopyPropertyValueCoerced(const FProperty* InSrcProperty, const void* InSrcAddress, const FProperty* InDestProperty, void* OutDestAddress)
+	{
+		// FProperty::SameType treats a bitfield bool like a native one, but the copy assumes both sides share one bit layout
+		const FBoolProperty* SrcBool = CastField<FBoolProperty>(InSrcProperty);
+		const FBoolProperty* DestBool = CastField<FBoolProperty>(InDestProperty);
+		const bool bHasBitfieldBool = (SrcBool && !SrcBool->IsNativeBool()) || (DestBool && !DestBool->IsNativeBool());
+
+		// Do default property copy. Neither side is a bitfield bool & the types match. 
+		if (!bHasBitfieldBool && InSrcProperty->SameType(InDestProperty))
+		{
+			InDestProperty->CopyCompleteValue(OutDestAddress, InSrcAddress);
+			return true;
+		}
+
+		// Conversion needed.
+		{
+			// Types a variable can hold convert through the variable path: numbers, bool, enums (as source), arrays, and struct / object upcasts
+			const FAnimNextParamType SrcType = FAnimNextParamType::FromProperty(InSrcProperty);
+			const FAnimNextParamType DestType = FAnimNextParamType::FromProperty(InDestProperty);
+			if (!bHasBitfieldBool && SrcType.IsValid() && DestType.IsValid() && SrcType != DestType)
+			{
+				return GetVariableFromMismatchedType(InSrcProperty, SrcType, DestType, static_cast<const uint8*>(InSrcAddress),
+					static_cast<uint8*>(OutDestAddress), InDestProperty) == EPropertyBagResult::Success;
+			}
+
+			// As in the variable path, an enum destination only takes its own enum.
+			if (DestType.GetValueType() == EPropertyBagPropertyType::Enum && SrcType != DestType)
+			{
+				return false;
+			}
+
+			// Floating point destinations read the source as double
+			const FNumericProperty* DestNumeric = CastField<FNumericProperty>(InDestProperty);
+			if (DestNumeric && DestNumeric->IsFloatingPoint())
+			{
+				const TValueOrError<double, void> Value = UE::StructUtils::GetPropertyValueAsDouble(InSrcProperty, InSrcAddress);
+				return Value.HasValue() && UE::StructUtils::SetPropertyValueFromDouble(InDestProperty, OutDestAddress, Value.GetValue());
+			}
+
+			// Everything else reads it as int64 (including bitfield bools). Floating points truncate toward zero like BPs
+			const TValueOrError<int64, void> Value = UE::StructUtils::GetPropertyValueAsInt64(InSrcProperty, InSrcAddress);
+			return Value.HasValue() && UE::StructUtils::SetPropertyValueFromInt64(InDestProperty, OutDestAddress, Value.GetValue());
 		}
 	}
 }
@@ -517,7 +585,7 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	ResolveOverrides();
 }
 
-EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
+EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty) const
 {
 	using namespace UE::UAF;
 
@@ -571,7 +639,7 @@ EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIn
 
 	if (FoundType != InType)
 	{
-		return Private::GetVariableFromMismatchedType(Property, FoundType, InType, Memory, OutResult.GetData());
+		return Private::GetVariableFromMismatchedType(Property, FoundType, InType, Memory, OutResult.GetData(), InDestProperty);
 	}
 
 	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
@@ -789,6 +857,8 @@ int32 FUAFInstanceVariableContainer::FindVariableIndex(FName InName) const
 
 EPropertyBagResult FUAFInstanceVariableContainer::SetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
+	// @TODO: Take an optional property describing InNewValue, so mismatched writes needn't look one up from InType. Typed callers
+	// could pass one cached per type, and the untyped ones (notify, StateTree task, Blueprint) already hold one.
 	using namespace UE::UAF;
 
 	const bool bHasOverrides = ResolvedOverrides.Num() > 0;
@@ -840,7 +910,10 @@ EPropertyBagResult FUAFInstanceVariableContainer::SetVariable(int32 InVariableIn
 	
 	if (FoundType != InType)
 	{
-		return Private::GetVariableFromMismatchedType(Property, FoundType, InType, InNewValue.GetData(), Memory);
+		// InNewValue holds a value of InType and Memory holds the variable, so convert from the former into the latter
+		const FProperty* NewValueProperty = Private::FindOrCreateProperty(InType);
+		return NewValueProperty && Private::CopyPropertyValueCoerced(NewValueProperty, InNewValue.GetData(), Property, Memory)
+			? EPropertyBagResult::Success : EPropertyBagResult::TypeMismatch;
 	}
 
 	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))

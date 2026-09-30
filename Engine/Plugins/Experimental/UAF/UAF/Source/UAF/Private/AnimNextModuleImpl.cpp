@@ -120,7 +120,8 @@ namespace UE::UAF
 			FBindableTransform::StaticStruct(),
 			FBindableEnum::StaticStruct(),
 			FBindableStruct::StaticStruct(),
-			FBindableObject::StaticStruct(),			
+			FBindableObject::StaticStruct(),
+			FBindableContainer::StaticStruct(),
 			// RigVM types explicitly required for successful UAF trait Import/Export-text calls
 			FRigVMGraphFunctionIdentifier::StaticStruct(),
 			FRigVMGraphFunctionArgument::StaticStruct(),

@@ -18,7 +18,7 @@ public:
 			[](UPoseSearchDatabase* Database)
 				{
 					FMotionMatchingNodeDesc MotionMatching;
-					MotionMatching.Databases.Emplace(Database);
+					MotionMatching.Databases.SetConstantValue(TArray<TObjectPtr<UObject>>{ Database });
 					return MotionMatching;
 				});
 	}

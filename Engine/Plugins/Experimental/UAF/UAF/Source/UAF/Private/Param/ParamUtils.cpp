@@ -14,6 +14,12 @@ namespace UE::UAF
 
 FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLHS, const FAnimNextParamType& InRHS)
 {
+	// Container kinds must match before value types are considered.
+	if (InLHS.GetContainerType() != InRHS.GetContainerType())
+	{
+		return EParamCompatibility::Incompatible;
+	}
+
 	switch (InRHS.GetValueType())
 	{
 	case EPropertyBagPropertyType::Bool:

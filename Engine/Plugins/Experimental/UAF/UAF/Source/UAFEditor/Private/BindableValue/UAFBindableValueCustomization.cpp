@@ -38,6 +38,7 @@
 #include "IDetailChildrenBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "InstancedStructDetails.h"
+#include "PropertyBagDetails.h"
 #include "Widgets/Images/SImage.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SButton.h"
@@ -108,6 +109,26 @@ T* ResolveTypeFromMetaTag(TSharedPtr<IPropertyHandle> InPropertyHandle, const FN
 	return ResolvedType;
 }
 
+/** Value rows of a FBindableContainer's constant bag: fixed layout (the node declares the type), disabled while bound. */
+class FBindableContainerValueDetails : public FPropertyBagInstanceDataDetails
+{
+public:
+	FBindableContainerValueDetails(const FConstructParams& InParams, TAttribute<bool> bInIsEnabled)
+		: FPropertyBagInstanceDataDetails(InParams)
+		, bIsEnabled(MoveTemp(bInIsEnabled))
+	{
+	}
+
+	virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) override
+	{
+		FPropertyBagInstanceDataDetails::OnChildRowAdded(ChildRow);
+		ChildRow.IsEnabled(bIsEnabled);
+	}
+
+private:
+	TAttribute<bool> bIsEnabled;
+};
+
 } // anonymous namespace
 
 namespace UE::UAF::Editor
@@ -131,6 +152,7 @@ bool FBindableValueCustomization::ShouldApplyPickerTypeFilter(const UScriptStruc
 	// For polymorphic bindables with RequireBinding, the type discriminator
 	// (EnumClass / StructClass / ObjectClass) is set from the picked variable.
 	// Filtering the picker by it would lock the user into the first-picked type.
+	// FBindableContainer is not among them: its type is declared by the node, so filtering applies.
 	return BindableStruct != FBindableEnum::StaticStruct()
 		&& BindableStruct != FBindableStruct::StaticStruct()
 		&& BindableStruct != FBindableObject::StaticStruct();
@@ -671,6 +693,29 @@ TSharedRef<SWidget> FBindableValueCustomization::BuildConstantValueWidget()
 			.PropertyHandle(ConstantValueHandle)
 			.AllowedClass(EffectiveClass ? EffectiveClass : UObject::StaticClass())
 			.DisplayThumbnail(bShowThumbnail);
+	}
+	else if (BindableType == FBindableContainer::StaticStruct())
+	{
+		// The elements are edited in the child rows; the header summarizes the declared type and element count
+		ConstantWidget = SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text_Lambda([this]() -> FText
+			{
+				const FBindableContainer* Container = GetFirstTypedBindable<FBindableContainer>();
+				if (Container == nullptr || !Container->GetValueType().IsValid())
+				{
+					return LOCTEXT("ContainerUntyped", "No container type declared");
+				}
+
+				// Blueprint's type wording, e.g. "Array of Object References"
+				const FText TypeText = FUtils::GetFriendlyTypeName(Container->GetValueType());
+				if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Container->GetValueProperty()))
+				{
+					const FScriptArrayHelper Helper(ArrayProperty, Container->GetConstantValueMemory());
+					return FText::Format(LOCTEXT("ContainerArraySummary", "{0} ({1} {1}|plural(one=element,other=elements))"), TypeText, Helper.Num());
+				}
+				return TypeText;
+			});
 	}
 	else
 	{
@@ -1460,7 +1505,21 @@ void FBindableValueCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> 
 			}
 		}
 	}
-	
+	// FBindableContainer: the constant bag's single value property, edited with the element type's own editors
+	// (array rows, struct members, class-restricted object pickers).
+	else if (IsBindableA<FBindableContainer>())
+	{
+		FPropertyBagInstanceDataDetails::FConstructParams Params;
+		Params.BagStructProperty = ConstantValueHandle;
+		Params.PropUtils = PropertyUtilities;
+		Params.ChildRowFeatures = EPropertyBagChildRowFeatures::Fixed;
+		ChildBuilder.AddCustomBuilder(MakeShared<FBindableContainerValueDetails>(Params,
+			TAttribute<bool>::CreateLambda([Handle = PropertyHandle]()
+			{
+				return !FirstBindableHasBinding(Handle);
+			})));
+	}
+
 	// All other types: intentionally empty -- suppresses ConstantValue and Binding as separate child rows.
 }
 
