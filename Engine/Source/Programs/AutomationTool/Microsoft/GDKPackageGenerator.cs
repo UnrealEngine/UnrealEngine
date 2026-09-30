@@ -795,9 +795,23 @@ namespace AutomationUtils.GDK
 			{ "Please use the MicrosoftGame.config Editor \"Associate with Store\" feature", "Please use the \"Update Partner Center Association\" button in Unreal Editor's Project Settings" },
 		};
 
+		private static readonly Dictionary<string, string> RsaSignatureAdvisoryToDowngrade = new Dictionary<string, string>()
+		{
+			{ "Note:\\s*(?<file>[^\\r\\n]*?):\\s*No embedded RSA code signing signature was found.*", "Note: ${file}: no embedded RSA code signing signature (this will be a warning in Shipping for Distribution)" },
+		};
+
 		protected virtual void PrepareMessageFilterForMakePkg(SpewFilterHelper Filter, ConfigHierarchy EngineIni, ProjectParams Params, DeploymentContext SC)
 		{
 			Filter.ReplaceMessages(StoreAssociationMessageToAlter);
+
+			bool bSubmissionValidatorRsaSignatureWarning = false;
+			if (!EngineIni.GetBool(IniSection_TargetSettings, "bSubmissionValidatorRsaSignatureWarning", out bSubmissionValidatorRsaSignatureWarning) || !bSubmissionValidatorRsaSignatureWarning)
+			{
+				if (!Params.Distribution || !Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Shipping))
+				{
+					Filter.RegExReplaceMessages(RsaSignatureAdvisoryToDowngrade);
+				}
+			}
 
 			bool bSubmissionValidatorExpirationError = false;
 			if (!EngineIni.GetBool(IniSection_TargetSettings, "bSubmissionValidatorExpirationError", out bSubmissionValidatorExpirationError) || !bSubmissionValidatorExpirationError)
