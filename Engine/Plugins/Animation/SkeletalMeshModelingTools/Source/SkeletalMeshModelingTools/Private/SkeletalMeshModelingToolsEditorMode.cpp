@@ -24,7 +24,7 @@
 #include "Selection/SKMGeometrySelectionTransformTweaker.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryClickSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryDoubleClickSelection.h"
-#include "ViewportInteractions/SKMModelingToolsGeometryFrustumSelection.h"
+#include "ViewportInteractions/SKMModelingToolsGeometryRectangleMarqueeSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryHoverInteraction.h"
 #include "ViewportInteractions/SKMModelingToolsGeometrySoftSelectRadiusDrag.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -1388,9 +1388,9 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 
 void USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
 {
-	USkeletalMeshModelingToolsGeometryFrustumSelection* GeometryFrustumSelection =
-		Source->AddInteraction<USkeletalMeshModelingToolsGeometryFrustumSelection>();
-	GeometryFrustumSelection->BindSelectionManager(SelectionManager);
+	USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection* GeometryRectangleMarqueeSelection =
+		Source->AddInteraction<USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection>();
+	GeometryRectangleMarqueeSelection->BindSelectionManager(SelectionManager);
 
 	USkeletalMeshModelingToolsGeometryClickSelection* GeometryClickSelection =
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryClickSelection>();
@@ -1446,7 +1446,7 @@ void USkeletalMeshModelingToolsEditorMode::ToggleGeometrySelectionViewportIntera
 	{
 		UViewportInteractionsBehaviorSource* BehaviorSource = GetModeManager()->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource();
 		
-		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryFrustumSelection::StaticClass())->SetEnabled(bEnable);
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryClickSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryDoubleClickSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryHoverInteraction::StaticClass())->SetEnabled(bEnable);

@@ -2,26 +2,26 @@
 
 #pragma once
 
-#include "EditorDragTools/FrustumSelectInteraction.h"
-#include "SKMModelingToolsGeometryFrustumSelection.generated.h"
+#include "EditorDragTools/MarqueeSelectInteraction.h"
+#include "SKMModelingToolsGeometryRectangleMarqueeSelection.generated.h"
 
 class UGeometrySelectionManager;
 
 UCLASS(MinimalAPI, Transient)
-class USkeletalMeshModelingToolsGeometryFrustumSelection : public UFrustumSelectInteraction
+class USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection : public UMarqueeSelectInteraction
 {
 	GENERATED_BODY()
 
 public:
-	USkeletalMeshModelingToolsGeometryFrustumSelection();
+	USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection();
 
 	void BindSelectionManager(UGeometrySelectionManager* InSelectionManager);
 
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
+	virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
+	virtual void OnDrag(const FDragArgs& InDrag) override;
 	virtual void OnDragEnd(const FInputDeviceRay& InReleasePos) override;
 
-	virtual TArray<FEditorModeID> GetUnsupportedModes() const override {return {};}
-	
 protected:
 	TWeakObjectPtr<UGeometrySelectionManager> SelectionManager;
 };

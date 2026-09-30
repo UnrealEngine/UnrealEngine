@@ -56,7 +56,7 @@ END_SHADER_PARAMETER_STRUCT()
 	RegionParameters.Min = InRegionTestInputs.RegionBounds.Min;
 	RegionParameters.Size = InRegionTestInputs.RegionBounds.Size();
 	RegionParameters.bUseMask = bUseMask ? 1u : 0u;
-	RegionParameters.Mask = bUseMask ? InRegionTestInputs.RegionMask : FRDGSystemTextures::Get(InOutGraphBuilder).ZeroUIntDummy;
+	RegionParameters.Mask = bUseMask ? InRegionTestInputs.RegionMask : GSystemTextures.GetZeroUIntDummy(InOutGraphBuilder);
 	return RegionParameters;
 }
 
