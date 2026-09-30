@@ -6650,7 +6650,7 @@ namespace AutomationScripts
 				{
 					CreatePaksUsingChunkManifests(Params, SC);
 				}
-				else if (Params.RunChunkAssigner && DoesChunkPakManifestExist(Params, SC))
+				else if (Params.ShouldRunChunkAssigner(SC) && DoesChunkPakManifestExist(Params, SC))
 				{
 					CreatePaksUsingChunkManifests(Params, SC);
 				}
@@ -7211,13 +7211,14 @@ namespace AutomationScripts
 		}
 
 		/// <summary>
-		/// Runs OplogChunkAssigner (if requested) and any additional commandlets before staging manifests are created.
-		/// Both read from cook output rather than staging output, so they can safely run before CreateStagingManifest.
+		/// Runs OplogChunkAssigner (if requested by -RunChunkAssigner or bRunChunkAssigner) and any additional commandlets
+		/// before staging manifests are created. Both read from cook output rather than staging output, so they can safely
+		/// run before CreateStagingManifest.
 		/// </summary>
 		private static void RunPreStagingCommandlets(ProjectParams Params, DeploymentContext DeployContext)
 		{
 			// Only run if we are intending on running the pak step.
-			if (Params.RunChunkAssigner)
+			if (Params.ShouldRunChunkAssigner(DeployContext))
 			{
 				LoadPackageStoreData(Params, DeployContext);
 				if (DeployContext.PackageStoreData != null && DeployContext.PackageStoreData.ZenServerStore != null)

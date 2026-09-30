@@ -472,6 +472,7 @@ namespace AutomationTool
 			this.StopAfterChunkAssignment = InParams.StopAfterChunkAssignment;
 			this.SkipChunkAssignerLocalization = InParams.SkipChunkAssignerLocalization;
 			this.ChunkAssigner = InParams.ChunkAssigner;
+			this.CustomConfig = InParams.CustomConfig;
 			this.AdditionalCommandlets = InParams.AdditionalCommandlets;
 			this.PreStaged = InParams.PreStaged;
             this.StageDirectoryParam = InParams.StageDirectoryParam;
@@ -702,6 +703,7 @@ namespace AutomationTool
 			bool? StopAfterChunkAssignment = null,
 			bool? SkipChunkAssignerLocalization = null,
 			string ChunkAssigner = null,
+			string CustomConfig = null,
 			List<KeyValuePair<string, string>> AdditionalCommandlets = null,
 			bool? Stage = null,
 			bool? PreStaged = null,
@@ -1011,6 +1013,7 @@ namespace AutomationTool
 			{
 				this.RunChunkAssigner = true;
 			}
+			this.CustomConfig = ParseParamValueIfNotSpecified(Command, CustomConfig, "CustomConfig", String.Empty);
 
 			if (AdditionalCommandlets != null)
 			{
@@ -1742,15 +1745,69 @@ namespace AutomationTool
 		public bool SkipStage { private set; get; }
 
 		/// <summary>
-		/// Staging: run OplogChunkAssigner before staging to generate pak chunk manifests from the Zen oplog.
+		/// Staging: force OplogChunkAssigner to run before staging for every target, including dedicated servers.
+		/// Without this flag, [/Script/UnrealEd.ProjectPackagingSettings] bRunChunkAssigner decides for client/game targets.
+		/// Use <see cref="ShouldRunChunkAssigner(DeploymentContext)"/> for the effective value.
 		/// </summary>
-		[Help("RunChunkAssigner", "Run OplogChunkAssigner before staging to generate pak chunk manifests from the Zen oplog")]
+		[Help("RunChunkAssigner", "Run OplogChunkAssigner before staging to generate pak chunk manifests from the Zen oplog. Required for dedicated servers; client/game targets also run it when [/Script/UnrealEd.ProjectPackagingSettings] bRunChunkAssigner is set.")]
 		public bool RunChunkAssigner { private set; get; }
+
+		/// <summary>
+		/// Reads [/Script/UnrealEd.ProjectPackagingSettings] bRunChunkAssigner for a platform. When packaging DLC, the plugin's
+		/// Config/Game.ini takes precedence over the project setting.
+		/// </summary>
+		public static bool IsChunkAssignerEnabledByConfig(FileReference ProjectFile, UnrealTargetPlatform IniPlatform, string CustomConfig, IEnumerable<string> ConfigOverrides, FileReference DLCFile)
+		{
+			const string PackagingSection = "/Script/UnrealEd.ProjectPackagingSettings";
+			const string RunChunkAssignerKey = "bRunChunkAssigner";
+
+			ConfigHierarchy GameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, ProjectFile.Directory, IniPlatform, CustomConfig ?? "", ConfigOverrides?.ToArray());
+			GameConfig.GetBool(PackagingSection, RunChunkAssignerKey, out bool bRunChunkAssigner);
+
+			if (DLCFile != null)
+			{
+				FileReference PluginGameIni = FileReference.Combine(DLCFile.Directory, "Config", "Game.ini");
+				if (FileReference.Exists(PluginGameIni) && new ConfigFile(PluginGameIni).TryGetSection(PackagingSection, out ConfigFileSection Section))
+				{
+					foreach (ConfigLine Line in Section.Lines)
+					{
+						if (Line.Key.Equals(RunChunkAssignerKey, StringComparison.OrdinalIgnoreCase))
+						{
+							ConfigHierarchy.TryParse(Line.Value, out bRunChunkAssigner);
+						}
+					}
+				}
+			}
+			return bRunChunkAssigner;
+		}
+
+		/// <summary>
+		/// Whether OplogChunkAssigner runs for a deployment context: forced by -RunChunkAssigner or -ChunkAssigner=, otherwise
+		/// bRunChunkAssigner for client/game targets (see <see cref="IsChunkAssignerEnabledByConfig"/>). Dedicated servers never
+		/// run it from config.
+		/// </summary>
+		public bool ShouldRunChunkAssigner(DeploymentContext SC)
+		{
+			return RunChunkAssigner
+				|| (!SC.DedicatedServer && IsChunkAssignerEnabledByConfig(RawProjectPath, SC.StageTargetPlatform.IniPlatformType,
+					String.IsNullOrEmpty(SC.CustomConfig) ? CustomConfig : SC.CustomConfig, ConfigOverrideParams, DLCFile));
+		}
+
+		/// <summary>
+		/// Whether the cook needs chunk assigner inputs (no cook-time chunking, bulk data metadata in the oplog): forced by
+		/// -RunChunkAssigner, otherwise true if any cooked client platform enables bRunChunkAssigner. The cook overrides are
+		/// global to the commandlet, so a server cooked in the same commandlet gets them too.
+		/// </summary>
+		public bool ShouldCookForChunkAssigner()
+		{
+			return RunChunkAssigner
+				|| (!NoClient && ClientTargetPlatforms.Any(Platform => IsChunkAssignerEnabledByConfig(RawProjectPath, Platform.Type, CustomConfig, ConfigOverrideParams, DLCFile)));
+		}
 
 		/// <summary>
 		/// Staging: after OplogChunkAssigner runs, stop the build gracefully before the pak step (fast chunk-assignment iteration).
 		/// </summary>
-		[Help("StopAfterChunkAssignment", "After OplogChunkAssigner runs, stop the build gracefully before the pak step. Requires -RunChunkAssigner. Intended for fast chunk-assignment iteration.")]
+		[Help("StopAfterChunkAssignment", "After OplogChunkAssigner runs, stop the build gracefully before the pak step. Only applies when the chunk assigner runs. Intended for fast chunk-assignment iteration.")]
 		public bool StopAfterChunkAssignment { private set; get; }
 
 		/// <summary>
@@ -1764,6 +1821,13 @@ namespace AutomationTool
 		/// </summary>
 		[Help("ChunkAssigner", "Name of a custom chunk assigner")]
 		public string ChunkAssigner { private set; get; }
+
+		/// <summary>
+		/// Config/Custom/<Name> layer applied when UAT reads project settings before a deployment context exists (e.g. bRunChunkAssigner at cook time).
+		/// Staging prefers the deployment context's CustomConfig when it has one.
+		/// </summary>
+		[Help("CustomConfig=<Name>", "Config/Custom/<Name> layer applied to UAT-side project settings reads, such as bRunChunkAssigner")]
+		public string CustomConfig { private set; get; }
 
 		/// <summary>
 		/// Staging: additional editor commandlets to run in RunPreStagingCommandlets after the chunk assigner.

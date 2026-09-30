@@ -266,7 +266,7 @@ namespace AutomationScripts
 				Maps = MapsList.ToArray();
 			}
 
-			if (Params.RunChunkAssigner)
+			if (Params.ShouldCookForChunkAssigner())
 			{
 				CommandletParams += " -ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:bGenerateNoChunks=true";
 				CommandletParams += " -ini:Engine:[Core.System.Experimental]:WriteBulkDataMetadataToOpLog=true";
