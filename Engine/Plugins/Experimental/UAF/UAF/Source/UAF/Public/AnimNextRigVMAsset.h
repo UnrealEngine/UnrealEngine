@@ -120,6 +120,9 @@ public:
 	// Get the RigVM object we host
 	const URigVM* GetRigVM() const { return RigVM; }
 
+	// Get the injection site used when a request names none. None when the asset does not declare one.
+	const FAnimNextVariableReference& GetDefaultInjectionSite() const { return DefaultInjectionSite; }
+
 #if WITH_EDITOR
 	// Delegate called in editor when an asset's compilation has started (i.e. asset data that instances rely on is going to change)
 	using FOnCompileJobEvent = TTSMulticastDelegate<void(UUAFRigVMAsset*)>;

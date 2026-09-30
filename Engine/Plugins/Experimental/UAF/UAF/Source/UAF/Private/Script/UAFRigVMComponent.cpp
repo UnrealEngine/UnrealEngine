@@ -6,6 +6,7 @@
 #include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMFunctionData.h"
+#include "Graph/RigUnit_UAFWriteSystemOutput.h"
 #include "RigVMRuntimeAsset.h"
 #include "UAFAssetInstance.h"
 #include "Module/AnimNextModuleInstance.h"
@@ -781,4 +782,135 @@ TConstArrayView<UE::UAF::FScriptEventInfo> FUAFRigVMComponent::GetScriptEvents()
 	});
 
 	return ImplementedEvents;
+}
+
+namespace UE::UAF::Private
+{
+
+// Whether the instructions an event runs, starting at its entry instruction, include a write of the system output
+static bool EventWritesSystemOutput(const FRigVMByteCode& InByteCode, const FRigVMInstructionArray& InInstructions, const TArray<const FRigVMFunction*>& InFunctions, int32 InEntryInstructionIndex)
+{
+	// Last is INDEX_NONE for an entry, which runs until it exits
+	struct FInstructionRange
+	{
+		int32 First = INDEX_NONE;
+		int32 Last = INDEX_NONE;
+	};
+
+	TArray<FInstructionRange, TInlineAllocator<8>> PendingRanges;
+	PendingRanges.Add({ InEntryInstructionIndex, INDEX_NONE });
+	TSet<int32> VisitedRangeStarts;
+
+	while (!PendingRanges.IsEmpty())
+	{
+		const FInstructionRange Range = PendingRanges.Pop();
+
+		bool bAlreadyVisited = false;
+		VisitedRangeStarts.Add(Range.First, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			continue;
+		}
+
+		for (int32 InstructionIndex = Range.First; InInstructions.IsValidIndex(InstructionIndex) && (Range.Last == INDEX_NONE || InstructionIndex <= Range.Last); ++InstructionIndex)
+		{
+			const FRigVMInstruction& Instruction = InInstructions[InstructionIndex];
+
+			if (Instruction.OpCode == ERigVMOpCode::Execute)
+			{
+				const FRigVMExecuteOp& Op = InByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
+				const FRigVMFunction* Function = InFunctions.IsValidIndex(Op.CallableIndex) ? InFunctions[Op.CallableIndex] : nullptr;
+				if (Function != nullptr && Function->Struct != nullptr && Function->Struct->IsChildOf(FRigUnit_UAFWriteSystemOutput::StaticStruct()))
+				{
+					return true;
+				}
+			}
+			else if (Instruction.OpCode == ERigVMOpCode::InvokeCallable)
+			{
+				const FRigVMInvokeCallableOp& Op = InByteCode.GetOpAt<FRigVMInvokeCallableOp>(Instruction);
+				if (const FRigVMCallableInfo* Callable = InByteCode.GetCallable(Op.CallableIndex); Callable != nullptr && Callable->GetNumInstructions() > 0)
+				{
+					PendingRanges.Add({ Callable->FirstInstruction, Callable->LastInstruction });
+				}
+			}
+			else if (Instruction.OpCode == ERigVMOpCode::InvokeEntry)
+			{
+				const FRigVMInvokeEntryOp& Op = InByteCode.GetOpAt<FRigVMInvokeEntryOp>(Instruction);
+				const int32 EntryIndex = InByteCode.FindEntryIndex(Op.EntryName);
+				if (EntryIndex != INDEX_NONE)
+				{
+					PendingRanges.Add({ InByteCode.GetEntry(EntryIndex).InstructionIndex, INDEX_NONE });
+				}
+			}
+			else if (Instruction.OpCode == ERigVMOpCode::RunInstructions)
+			{
+				const FRigVMRunInstructionsOp& Op = InByteCode.GetOpAt<FRigVMRunInstructionsOp>(Instruction);
+				if (Op.StartInstruction != INDEX_NONE && Op.EndInstruction != INDEX_NONE)
+				{
+					PendingRanges.Add({ Op.StartInstruction, Op.EndInstruction });
+				}
+			}
+			else if (Instruction.OpCode == ERigVMOpCode::Exit && Range.Last == INDEX_NONE)
+			{
+				break;
+			}
+		}
+	}
+
+	return false;
+}
+
+}
+
+TArray<ETickingGroup> FUAFRigVMComponent::GetSystemOutputTickGroups(const UUAFRigVMAsset& InAsset)
+{
+	TArray<ETickingGroup> TickGroups;
+
+	const URigVM* VM = InAsset.GetRigVM();
+	if (VM == nullptr)
+	{
+		return TickGroups;
+	}
+
+	// See GetScriptEvents: a VM loaded ahead of its asset's recompile has no function table to read yet
+	const TArray<const FRigVMFunction*>& Functions = VM->GetFunctions();
+	if (Functions.Num() != VM->GetFunctionNames().Num())
+	{
+		return TickGroups;
+	}
+
+	const FRigVMByteCode& ByteCode = VM->GetByteCode();
+	const FRigVMInstructionArray Instructions = ByteCode.GetInstructions();
+
+	for (int32 EntryIndex = 0; EntryIndex < ByteCode.NumEntries(); ++EntryIndex)
+	{
+		const FRigVMByteCodeEntry& Entry = ByteCode.GetEntry(EntryIndex);
+		if (!Instructions.IsValidIndex(Entry.InstructionIndex))
+		{
+			continue;
+		}
+
+		const FRigVMInstruction& Instruction = Instructions[Entry.InstructionIndex];
+		if (Instruction.OpCode != ERigVMOpCode::Execute)
+		{
+			continue;
+		}
+
+		const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
+		const FRigVMFunction* Function = Functions.IsValidIndex(Op.CallableIndex) ? Functions[Op.CallableIndex] : nullptr;
+		if (Function == nullptr || Function->Struct == nullptr || !Function->Struct->IsChildOf(FRigUnit_AnimNextModuleEventBase::StaticStruct()))
+		{
+			continue;
+		}
+
+		if (UE::UAF::Private::EventWritesSystemOutput(ByteCode, Instructions, Functions, Entry.InstructionIndex))
+		{
+			TInstancedStruct<FRigUnit_AnimNextModuleEventBase> Event;
+			Event.InitializeAsScriptStruct(Function->Struct);
+			TickGroups.AddUnique(Event.Get().GetTickGroup());
+		}
+	}
+
+	TickGroups.Sort();
+	return TickGroups;
 }
