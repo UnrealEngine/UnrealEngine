@@ -2,13 +2,16 @@
 <BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../../../Build/Graph/Schema.xsd" >
 
 	<!-- Ness test suite. For each requested project the editor is compiled once with the NessEngine plugin
-	     force enabled, and every enabled test family then runs against that editor.
+	     force enabled, and the content test families (roundtrips) run against that editor. The low level tests
+	     need no project and run on their own agent, and target platforms get build only coverage.
 	     Run standalone:
 	     RunUAT.bat BuildGraph -Script=Engine/Plugins/NessEngine/Build/NessTest.xml -Target="Ness Tests"
 
-	     To add a test family: declare a With<Family> option, add a <Do If="$(With<Family>)"> block in the test
-	     agent that requires $(CompileNodeName), append its nodes to $(ProjectNessNodes) and to a
-	     $(Ness<Family>Nodes) accumulator, then give the family its own <Aggregate>. -->
+	     To add a test family: declare a With<Family> option and a $(Ness<Family>Nodes) accumulator, give the family
+	     its own <Aggregate>, and append its nodes to $(AllNessTestNodes). A family that runs against content goes in
+	     a <Do If="$(With<Family>)"> block in the project test agent, requires $(CompileNodeName) and also appends to
+	     $(ProjectNessNodes). A family that needs neither project nor content goes outside the Projects loop, like
+	     the low level tests. -->
 
 	<!-- Shared options -->
 	<Option Name="CompileCategory" DefaultValue="Editors" Description="Category string for the compile labels"/>
@@ -16,7 +19,7 @@
 	<Option Name="AdditionalEditorCompileArgs" DefaultValue="" Description="Additional compile arguments for the editor"/>
 	<Option Name="NessPlugins" DefaultValue="NessEngine" Description="Plugins to force enable at both build and run time"/>
 	<Option Name="PlatformCompileCategory" DefaultValue="Platforms" Description="Category string for the target platform compile labels"/>
-	<Option Name="NessCompilePlatforms" DefaultValue="" Description="';' separated target platforms to compile UnrealGame for with the Ness plugins enabled. Build only, nothing runs on the platform"/>
+	<Option Name="NessCompilePlatforms" DefaultValue="" Description="';' separated target platforms to compile UnrealGame (with the Ness plugins enabled) and NessUObjectTests for. Build only, nothing runs on the platform"/>
 
 	<!-- Agent types are a ';' separated fallback chain: the first entry the stream declares wins, and the
 	     trailing Win64 keeps the graph runnable in streams that declare none of them.
@@ -43,12 +46,15 @@
 	<Option Name="NessSkipAssets" DefaultValue="" Description="Comma separated package names to exclude"/>
 	<Option Name="NessAdditionalCommandletArgs" DefaultValue="" Description="Extra arguments appended to every Ness commandlet, for example -ups -strictsave -yaml"/>
 
+	<!-- Low level tests family options -->
+	<Option Name="WithNessLowLevelTests" Restrict="true|false" DefaultValue="true" Description="Build and run the NessUObjectTests low level tests (NessCore and NessUObject [Ness] tests) on Win64"/>
+
 	<Property Name="NessAssetSet" Value="$(NessAssets)"/>
 	<Property Name="NessAssetSet" Value="$(NessAssetsOverride)" If="'$(NessAssetsOverride)' != ''"/>
 
 	<Error Message="No projects specified" If="'$(Projects)' == '' or '$(Projects)' == 'false'"/>
 	<Error Message="No asset set specified: set NessAssets or NessAssetsOverride" If="'$(NessAssetSet)' == ''"/>
-	<Error Message="No test family is enabled, so there is nothing to run" If="!$(WithNessLinkerRoundtrip) and !$(WithNessMemoryRoundtrip)"/>
+	<Error Message="No test family is enabled, so there is nothing to run" If="!$(WithNessLinkerRoundtrip) and !$(WithNessMemoryRoundtrip) and !$(WithNessLowLevelTests)"/>
 
 	<Property Name="EditorPlatform" Value="Win64"/>
 
@@ -71,7 +77,7 @@
 	<!-- RunCommandlet already supplies -abslog -stdout -CrashForUAT -unattended -NoLogTimes. -->
 	<Property Name="NessCommandletArgs" Value="$(NessRunPluginArgs) -assets=$(NessAssetSet)"/>
 	<Property Name="NessCommandletArgs" Value="$(NessCommandletArgs) -allowcommandletaudio"/>
-	
+
 	<Property Name="NessCommandletArgs" Value="$(NessCommandletArgs) -ini:Engine:[ConsoleVariables]:r.Material.SkipSavingInlinedReferencesInEditor=0"/>
 	<Property Name="NessCommandletArgs" Value="$(NessCommandletArgs) -skipassets=$(NessSkipAssets)" If="'$(NessSkipAssets)' != ''"/>
 	<Property Name="NessCommandletArgs" Value="$(NessCommandletArgs) $(NessAdditionalCommandletArgs)" If="'$(NessAdditionalCommandletArgs)' != ''"/>
@@ -145,9 +151,27 @@
 
 	</ForEach> <!-- Projects -->
 
+	<!-- Low level tests family. NessUObjectTests needs no project or content, so it builds and runs on one Win64
+	     agent with the arguments the Low Level Tests job uses for it. Its own HordeTestDataKey keeps the results
+	     apart from that job. -->
+	<Property Name="NessLowLevelTestNodes" Value=""/>
+	<Do If="$(WithNessLowLevelTests)">
+		<Property Name="LowLevelTestsNodeName" Value="Ness Low Level Tests $(EditorPlatform)"/>
+		<Agent Name="Ness Low Level Tests $(EditorPlatform)" Type="Win64">
+			<Node Name="$(LowLevelTestsNodeName)">
+				<Compile Target="NessUObjectTests" Platform="$(EditorPlatform)" Configuration="Development" Arguments="-Mode=Test -allmodules"/>
+				<Command Name="RunLowLevelTests" Arguments="-test=LowLevelTests -testapp=NessUObjectTests -platform=$(EditorPlatform) -configuration=Development -tags=&quot;[Ness]&quot; -ReportType=testdata -build=&quot;Engine/Binaries/$(EditorPlatform)/NessUObjectTests&quot; -HordeTestDataKey=&quot;Ness Low Level Tests&quot; -LowLevelTestsTelemetry -VeryVerbose"/>
+			</Node>
+			<Label Category="$(RunCategory)" Name="Ness Low Level Tests $(EditorPlatform)" Requires="$(LowLevelTestsNodeName)"/>
+		</Agent>
+		<Property Name="NessLowLevelTestNodes" Value="$(LowLevelTestsNodeName)"/>
+		<Property Name="AllNessTestNodes" Value="$(AllNessTestNodes);$(LowLevelTestsNodeName)"/>
+	</Do>
+
 	<!-- Build only coverage for target platforms that have no test agents here. UnrealGame needs no project, and
 	     compiling it with the same plugin and define arguments as the editor catches Ness code that no longer
-	     builds for the platform. -->
+	     builds for the platform. NessUObjectTests adds the Ness low level tests, NessCore and NessUObject Tests
+	     folders included, compiled the way the Low Level Tests job does. -->
 	<Property Name="NessPlatformCompileNodes" Value=""/>
 	<ForEach Name="CompilePlatform" Values="$(NessCompilePlatforms)">
 		<Property Name="PlatformCompileNodeName" Value="Compile UnrealGame $(CompilePlatform) Ness"/>
@@ -155,13 +179,23 @@
 			<Node Name="$(PlatformCompileNodeName)">
 				<Compile Target="UnrealGame" Platform="$(CompilePlatform)" Configuration="Development" Arguments="$(NessBuildPluginArgs) $(NessBuildDefines)"/>
 			</Node>
-			<Label Category="$(PlatformCompileCategory)" Name="Ness Compile $(CompilePlatform)" Requires="$(PlatformCompileNodeName)"/>
+			<Label Category="$(PlatformCompileCategory)" Name="Ness Compile UnrealGame $(CompilePlatform)" Requires="$(PlatformCompileNodeName)"/>
 		</Agent>
 		<Property Name="NessPlatformCompileNodes" Value="$(NessPlatformCompileNodes);$(PlatformCompileNodeName)"/>
+
+		<Property Name="PlatformTestsCompileNodeName" Value="Compile NessUObjectTests $(CompilePlatform)"/>
+		<Agent Name="Ness Compile NessUObjectTests $(CompilePlatform)" Type="$(CompileAgentType)">
+			<Node Name="$(PlatformTestsCompileNodeName)">
+				<Compile Target="NessUObjectTests" Platform="$(CompilePlatform)" Configuration="Development" Arguments="-Mode=Test -allmodules"/>
+			</Node>
+			<Label Category="$(PlatformCompileCategory)" Name="Ness Compile NessUObjectTests $(CompilePlatform)" Requires="$(PlatformTestsCompileNodeName)"/>
+		</Agent>
+		<Property Name="NessPlatformCompileNodes" Value="$(NessPlatformCompileNodes);$(PlatformTestsCompileNodeName)"/>
 	</ForEach> <!-- NessCompilePlatforms -->
 
-	<!-- Per family aggregate, so the roundtrip tests can be scheduled without the rest of the suite. -->
+	<!-- Per family aggregates, so each family can be scheduled without the rest of the suite. -->
 	<Aggregate Name="Ness Roundtrip Tests" Requires="$(NessRoundtripNodes)"/>
+	<Aggregate Name="Ness Low Level Tests" Requires="$(NessLowLevelTestNodes)"/>
 
 	<!-- Target platform compiles on their own. -->
 	<Aggregate Name="Ness Platform Compiles" Requires="$(NessPlatformCompileNodes)"/>
