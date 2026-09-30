@@ -8,6 +8,7 @@
 #include "IO/IoContainerId.h"
 #include "IO/IoStatus.h"
 #include "IO/PackageId.h"
+#include "Misc/EnumClassFlags.h"
 #include "Serialization/MappedName.h"
 #include "UObject/NameBatchSerialization.h"
 
@@ -95,6 +96,13 @@ struct FIoContainerHeaderSerialInfo
 	CORE_API friend FArchive& operator<<(FArchive& Ar, FIoContainerHeaderSerialInfo& SerialInfo);
 };
 
+enum class EIoContainerHeaderPatchFlags : uint8
+{
+	None	= 0,
+	Deleted	= (1 << 0)
+};
+ENUM_CLASS_FLAGS(EIoContainerHeaderPatchFlags);
+
 enum class EIoContainerHeaderVersion : uint32
 {
 	Initial = 0,
@@ -125,6 +133,7 @@ struct FIoContainerHeader
 	TArray<FIoContainerHeaderPackageRedirect> PackageRedirects;
 	FIoContainerHeaderSerialInfo SoftPackageReferencesSerialInfo;
 	FIoContainerHeaderSoftPackageReferences SoftPackageReferences;
+	TArray<EIoContainerHeaderPatchFlags> PatchFlags; //Transient, EIoContainerHeaderPatchFlags[PackageIds.Num()]
 
 	CORE_API friend FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader);
 	[[nodiscard]] static CORE_API TIoStatusOr<FIoContainerHeader> Trim(const FIoContainerHeader& Header, TConstArrayView<FPackageId> ToKeep);

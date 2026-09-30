@@ -98,7 +98,8 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, EIoContainerFlags Flags)
 		TEXT("Encrypted"),
 		TEXT("Signed"),
 		TEXT("Indexed"),
-		TEXT("OnDemand")
+		TEXT("OnDemand"),
+		TEXT("Patch")
 	};
 	constexpr uint32 BitCount = 1 + FMath::CountTrailingZeros(
 		static_cast<std::underlying_type_t<EIoContainerFlags>>(EIoContainerFlags::Last));

@@ -10,6 +10,7 @@
 #include "IO/IoDispatcher.h"
 #include "IO/IoStore.h"
 #include "Containers/Array.h"
+#include "Containers/BitArray.h"
 #include "Containers/Map.h"
 #include "Containers/SpscQueue.h"
 #include "Stats/Stats.h"
@@ -40,9 +41,8 @@ public:
 		return ContainerFile.ContainerInstanceId;
 	}
 	FIoStatus Close();
-	bool DoesChunkExist(const FIoChunkId& ChunkId) const;
-	TIoStatusOr<uint64> GetSizeForChunk(const FIoChunkId& ChunkId) const;
-	const FIoOffsetAndLength* Resolve(const FIoChunkId& ChunkId) const;
+	TIoStatusOr<uint64> GetSizeForChunk(const FIoChunkId& ChunkId, EIoStoreTocPatchFlags& OutPatchFlags) const;
+	const FIoOffsetAndLength* Resolve(const FIoChunkId& ChunkId, EIoStoreTocPatchFlags& OutPatchFlags) const;
 	FFileIoStoreContainerFile* GetContainerFile() { return &ContainerFile; }
 	const FFileIoStoreContainerFile* GetContainerFile() const { return &ContainerFile; }
 	TUniquePtr<IMappedFileHandle> GetMappedContainerFileHandle(uint64 TocOffset);
@@ -60,7 +60,7 @@ public:
 #endif
 
 private:
-	const FIoOffsetAndLength* FindChunkInternal(const FIoChunkId& ChunkId) const;
+	const FIoOffsetAndLength* FindChunkInternal(const FIoChunkId& ChunkId, EIoStoreTocPatchFlags& OutPatchFlags) const;
 	uint64 GetTocAllocatedSize() const;
 	
 	IPlatformFileIoStore& PlatformImpl;
@@ -71,9 +71,16 @@ private:
 		TConstArrayView<int32> TocChunkHashSeeds;
 		TConstArrayView<FIoChunkId> TocChunkIds;
 		TConstArrayView<FIoOffsetAndLength> TocOffsetAndLengths;
+		TBitArray<> DeletedSlots;
 	};
 	FPerfectHashMap PerfectHashMap;
-	TMap<FIoChunkId, FIoOffsetAndLength> TocImperfectHashMapFallback;
+
+	struct FChunkEntry
+	{
+		FIoOffsetAndLength OffsetLength;
+		EIoStoreTocPatchFlags PatchFlags = EIoStoreTocPatchFlags::None;
+	};
+	TMap<FIoChunkId, FChunkEntry> TocImperfectHashMapFallback;
 	FFileIoStoreContainerFile ContainerFile;
 	FIoContainerId ContainerId;
 	// Owns the data for ArrayViews in ContainerFile and in PerfectHash map

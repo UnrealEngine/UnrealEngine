@@ -192,6 +192,33 @@ static FIoStatus TrimSoftPackageReferences(
 	return FIoStatus::Ok;
 }
 
+static FIoStatus TrimPatchFlags(
+	TConstArrayView<EIoContainerHeaderPatchFlags> PatchFlags,
+	int32 NumPackages,
+	TConstArrayView<int32> KeptIndices,
+	TArray<EIoContainerHeaderPatchFlags>& Out)
+{
+	Out.Reset();
+
+	if (PatchFlags.IsEmpty())
+	{
+		return FIoStatus::Ok;
+	}
+
+	if (PatchFlags.Num() != NumPackages)
+	{
+		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Container header patch flags don't match the number of packages");
+	}
+
+	Out.Reserve(KeptIndices.Num());
+	for (int32 Index : KeptIndices)
+	{
+		Out.Add(PatchFlags[Index]);
+	}
+
+	return FIoStatus::Ok;
+}
+
 } // namespace UE::IoContainerHeader::Private
 
 FArchive& operator<<(FArchive& Ar, FIoContainerHeaderPackageRedirect& Redirect)
@@ -326,6 +353,11 @@ TIoStatusOr<FIoContainerHeader> FIoContainerHeader::Trim(const FIoContainerHeade
 	}
 
 	if (FIoStatus Status = TrimSoftPackageReferences(Header.SoftPackageReferences, Header.PackageIds.Num(), KeptIndices, Result.SoftPackageReferences); !Status.IsOk())
+	{
+		return Status;
+	}
+
+	if (FIoStatus Status = TrimPatchFlags(Header.PatchFlags, Header.PackageIds.Num(), KeptIndices, Result.PatchFlags); !Status.IsOk())
 	{
 		return Status;
 	}

@@ -131,9 +131,10 @@ private:
 #endif //if WITH_EDITOR
 
 	void Update();
-	FEntryHandle AddNewEntryData(const FFilePackageStoreEntry& Entry, const FFilePackageStoreEntrySoftReferences* SoftReferences);
+	FEntryHandle AddNewEntryData(const FFilePackageStoreEntry& Entry, const FFilePackageStoreEntrySoftReferences* SoftReferences, bool bDeleted);
 	FEntryHandle AddOldEntryData(FEntryHandle OldHandle, TConstArrayView<uint32> OldEntryData);
 	TConstArrayView<FPackageId> GetImportedPackages(FEntryHandle Handle);
 	TConstArrayView<FShaderHash> GetShaderHashes(FEntryHandle Handle);
 	TConstArrayView<uint32> GetSoftReferenceIndices(FEntryHandle Handle);
+	bool IsDeleted(FEntryHandle Handle) const;
 };

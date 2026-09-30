@@ -5,6 +5,7 @@
 #include "Algo/BinarySearch.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "Containers/BitArray.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformFileManager.h"
@@ -90,7 +91,7 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 struct FChunkLookup
 {
-	const FIoOffsetAndLength*	Find(const FIoChunkId& ChunkId) const;
+	const FIoOffsetAndLength*	Find(const FIoChunkId& ChunkId, EIoStoreTocPatchFlags& OutPatchFlags) const;
 #if !UE_BUILD_SHIPPING
 	void						GetChunkIds(TArray<FIoChunkId>& Out);
 #endif
@@ -106,19 +107,38 @@ struct FChunkLookup
 		TConstArrayView<int32>				ChunkHashSeeds;
 		TConstArrayView<FIoChunkId>			ChunkIds;
 		TConstArrayView<FIoOffsetAndLength>	Offsets;
+		TBitArray<>							DeletedSlots;
+	};
+
+	struct FChunkEntry
+	{
+		FIoOffsetAndLength					OffsetLength;
+		EIoStoreTocPatchFlags				PatchFlags = EIoStoreTocPatchFlags::None;
 	};
 
 	FPerfectHashMap							PerfectMap;
-	TMap<FIoChunkId, FIoOffsetAndLength>	DefaultMap;
+	TMap<FIoChunkId, FChunkEntry>			DefaultMap;
 	EType									Type = EType::Default;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-const FIoOffsetAndLength* FChunkLookup::Find(const FIoChunkId& ChunkId) const
+const FIoOffsetAndLength* FChunkLookup::Find(const FIoChunkId& ChunkId, EIoStoreTocPatchFlags& OutPatchFlags) const
 {
+	OutPatchFlags = EIoStoreTocPatchFlags::None;
+
+	auto FindInDefaultMap = [this, &ChunkId, &OutPatchFlags]() -> const FIoOffsetAndLength*
+	{
+		if (const FChunkEntry* Entry = DefaultMap.Find(ChunkId))
+		{
+			OutPatchFlags = Entry->PatchFlags;
+			return EnumHasAnyFlags(OutPatchFlags, EIoStoreTocPatchFlags::Deleted) ? nullptr : &Entry->OffsetLength;
+		}
+		return nullptr;
+	};
+
 	if (Type == EType::Default)
 	{
-		return DefaultMap.Find(ChunkId);
+		return FindInDefaultMap();
 	}
 
 	// See FIoStoreWriterImpl::GeneratePerfectHashes
@@ -148,7 +168,7 @@ const FIoOffsetAndLength* FChunkLookup::Find(const FIoChunkId& ChunkId) const
 		else
 		{
 			// Entry without perfect hash
-			return DefaultMap.Find(ChunkId);
+			return FindInDefaultMap();
 		}
 	}
 	else
@@ -158,6 +178,11 @@ const FIoOffsetAndLength* FChunkLookup::Find(const FIoChunkId& ChunkId) const
 
 	if (PerfectMap.ChunkIds[Slot] == ChunkId)
 	{
+		if (PerfectMap.DeletedSlots.IsEmpty() == false && PerfectMap.DeletedSlots[Slot])
+		{
+			OutPatchFlags = EIoStoreTocPatchFlags::Deleted;
+			return nullptr;
+		}
 		return &PerfectMap.Offsets[Slot];
 	}
 
@@ -170,14 +195,28 @@ void FChunkLookup::GetChunkIds(TArray<FIoChunkId>& Out)
 	if (Type == EType::Default)
 	{
 		Out.Reserve(Out.Num() + DefaultMap.Num());
-		for (const TPair<FIoChunkId, FIoOffsetAndLength>& Kv : DefaultMap)
+		for (const TPair<FIoChunkId, FChunkEntry>& Kv : DefaultMap)
 		{
-			Out.Add(Kv.Key);
+			if (EnumHasAnyFlags(Kv.Value.PatchFlags, EIoStoreTocPatchFlags::Deleted) == false)
+			{
+				Out.Add(Kv.Key);
+			}
 		}
+	}
+	else if (PerfectMap.DeletedSlots.IsEmpty())
+	{
+		Out.Append(PerfectMap.ChunkIds);
 	}
 	else
 	{
-		Out.Append(PerfectMap.ChunkIds);
+		Out.Reserve(Out.Num() + PerfectMap.ChunkIds.Num());
+		for (int32 Slot = 0; Slot < PerfectMap.ChunkIds.Num(); ++Slot)
+		{
+			if (PerfectMap.DeletedSlots[Slot] == false)
+			{
+				Out.Add(PerfectMap.ChunkIds[Slot]);
+			}
+		}
 	}
 }
 #endif
@@ -276,16 +315,40 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 	Container->InstanceId				= InstanceId;
 
 	// Parse lookup table information
+	// NOTE: Patching container TOC file(s) relies on the higher level system to provide the correct mount order.
+	const bool bHasPatchFlags = TocView.PatchFlags.Num() == TocView.ChunkIds.Num();
 	if (TocView.ChunkPerfectHashSeeds.IsEmpty() == false)
 	{
 		for (int32 ChunkIndex : TocView.ChunkIndicesWithoutPerfectHash)
 		{
 			const FIoChunkId&			ChunkId = TocView.ChunkIds[ChunkIndex];
 			const FIoOffsetAndLength&	OffsetLength = TocView.ChunkOffsetLengths[ChunkIndex];
-			
-			Container->ChunkLookup.DefaultMap.Add(ChunkId, OffsetLength);
+			const EIoStoreTocPatchFlags	PatchFlags = bHasPatchFlags ? TocView.PatchFlags[ChunkIndex] : EIoStoreTocPatchFlags::None;
+
+			Container->ChunkLookup.DefaultMap.Add(ChunkId, FChunkLookup::FChunkEntry
+			{
+				.OffsetLength	= OffsetLength,
+				.PatchFlags		= PatchFlags
+			});
 		}
-		
+
+		if (bHasPatchFlags)
+		{
+			// The writer lays out the patch flags in perfect hash slot order, see FIoStoreWriterImpl::GeneratePerfectHashes
+			TBitArray<>& DeletedSlots = Container->ChunkLookup.PerfectMap.DeletedSlots;
+			for (int32 Slot = 0; Slot < TocView.PatchFlags.Num(); ++Slot)
+			{
+				if (EnumHasAnyFlags(TocView.PatchFlags[Slot], EIoStoreTocPatchFlags::Deleted))
+				{
+					if (DeletedSlots.IsEmpty())
+					{
+						DeletedSlots.Init(false, TocView.PatchFlags.Num());
+					}
+					DeletedSlots[Slot] = true;
+				}
+			}
+		}
+
 		Container->ChunkLookup.PerfectMap.ChunkHashSeeds	= MoveTemp(TocView.ChunkPerfectHashSeeds);
 		Container->ChunkLookup.PerfectMap.Offsets			= MoveTemp(TocView.ChunkOffsetLengths);
 		Container->ChunkLookup.PerfectMap.ChunkIds			= MoveTemp(TocView.ChunkIds);
@@ -297,8 +360,13 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 		{
 			const FIoChunkId&			ChunkId = TocView.ChunkIds[ChunkIndex];
 			const FIoOffsetAndLength&	OffsetLength = TocView.ChunkOffsetLengths[ChunkIndex];
+			const EIoStoreTocPatchFlags	PatchFlags = bHasPatchFlags ? TocView.PatchFlags[ChunkIndex] : EIoStoreTocPatchFlags::None;
 
-			Container->ChunkLookup.DefaultMap.Add(ChunkId, OffsetLength);
+			Container->ChunkLookup.DefaultMap.Add(ChunkId, FChunkLookup::FChunkEntry
+			{
+				.OffsetLength	= OffsetLength,
+				.PatchFlags		= PatchFlags
+			});
 		}
 		Container->ChunkLookup.Type	= FChunkLookup::EType::Default;
 	}
@@ -354,7 +422,8 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 
 	// Read the container header information 
 	const FIoChunkId HeaderChunkId				= CreateContainerHeaderChunkId(Container->ContainerId);
-	const FIoOffsetAndLength* OffsetAndLength	= Container->ChunkLookup.Find(HeaderChunkId);
+	EIoStoreTocPatchFlags HeaderPatchFlags;
+	const FIoOffsetAndLength* OffsetAndLength	= Container->ChunkLookup.Find(HeaderChunkId, HeaderPatchFlags);
 
 	// Deserialize the container header
 	if (OffsetAndLength != nullptr)
@@ -487,7 +556,7 @@ FContainerPartition& FContainer::GetPartition(uint64 Offset, uint64& OutPartitio
 
 uint64 FContainer::GetAllocatedSize() const
 {
-	return TocStorage.GetAllocatedSize() + ChunkLookup.DefaultMap.GetAllocatedSize();
+	return TocStorage.GetAllocatedSize() + ChunkLookup.DefaultMap.GetAllocatedSize() + ChunkLookup.PerfectMap.DeletedSlots.GetAllocatedSize();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -653,9 +722,16 @@ FChunkInfo FFileIoStore::GetChunkInfo(const FIoChunkId& ChunkId) const
 {
 	for (const FUniqueContainer& Container : MountedContainers)
 	{
-		if (const FIoOffsetAndLength* OffsetLength = Container->ChunkLookup.Find(ChunkId))
+		EIoStoreTocPatchFlags PatchFlags;
+		if (const FIoOffsetAndLength* OffsetLength = Container->ChunkLookup.Find(ChunkId, PatchFlags))
 		{
 			return FChunkInfo(Container.Get(), OffsetLength);
+		}
+
+		if (EnumHasAnyFlags(PatchFlags, EIoStoreTocPatchFlags::Deleted))
+		{
+			// Don't iterate through lower priority containers if this entry is marked as deleted in a patch
+			break;
 		}
 	}
 
@@ -678,6 +754,20 @@ TIoStatusOr<FIoContainerHeader>	FFileIoStore::Mount(const TCHAR* TocPath, int32 
 	FUniqueContainer Container				= Status.ConsumeValueOrDie();
 	const EIoContainerFlags ContainerFlags	= Container->ContainerFlags;
 	int32 MountIndex						= INDEX_NONE;
+
+	if (EnumHasAnyFlags(ContainerFlags, EIoContainerFlags::Patch))
+	{
+		Hdr.PatchFlags.SetNumZeroed(Hdr.PackageIds.Num());
+		for (int32 Idx = 0; Idx < Hdr.PackageIds.Num(); ++Idx)
+		{
+			EIoStoreTocPatchFlags ChunkPatchFlags;
+			Container->ChunkLookup.Find(CreatePackageDataChunkId(Hdr.PackageIds[Idx]), ChunkPatchFlags);
+			if (EnumHasAnyFlags(ChunkPatchFlags, EIoStoreTocPatchFlags::Deleted))
+			{
+				Hdr.PatchFlags[Idx] = EIoContainerHeaderPatchFlags::Deleted;
+			}
+		}
+	}
 	{
 		FWriteScopeLock _(RwLock);
 

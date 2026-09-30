@@ -37,6 +37,7 @@ enum class EIoStoreTocVersion : uint8
 	ReplaceIoChunkHashWithIoHash,
 	AddedSourceHashes,
 	ContainerEncryptionMethod,
+	TocPatchFlags,
 	LatestPlusOne,
 	Latest = LatestPlusOne - 1
 };
@@ -95,6 +96,13 @@ enum class FIoStoreTocEntryMetaFlags : uint8
 };
 
 ENUM_CLASS_FLAGS(FIoStoreTocEntryMetaFlags);
+
+enum class EIoStoreTocPatchFlags : uint8
+{
+	None		= 0,
+	Deleted		= (1 << 0)
+};
+ENUM_CLASS_FLAGS(EIoStoreTocPatchFlags);
 
 /**
  * TOC entry meta data
@@ -294,6 +302,7 @@ struct FIoStoreTocResourceView
 	TArray<FName> CompressionMethods;
 	FSHAHash SignatureHash;
 	TConstArrayView<FSHAHash> ChunkBlockSignatures;
+	TConstArrayView<EIoStoreTocPatchFlags> PatchFlags;
 	TConstArrayView<uint8> DirectoryIndexBuffer;
 	TConstArrayView<FIoStoreTocEntryMeta> ChunkMetas;
 	TArray<FIoStoreTocEntryMeta> LegacyChunkMetas; // For Version < EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash otherwise empty
@@ -340,6 +349,8 @@ struct FIoStoreTocResource
 	FSHAHash SignatureHash;
 
 	TArray<FSHAHash> ChunkBlockSignatures;
+
+	TArray<EIoStoreTocPatchFlags> PatchFlags;
 
 	TArray<uint8> DirectoryIndexBuffer; 
 

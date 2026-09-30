@@ -2514,6 +2514,7 @@ public:
 		uint32 ChunkCount = TocResource.ChunkIds.Num();
 		uint32 SeedCount = FMath::Max(1, FMath::RoundToInt32(ChunkCount / 2.0));
 		check(TocResource.ChunkOffsetLengths.Num() == ChunkCount);
+		check((!ContainerSettings.IsPatch() && TocResource.PatchFlags.IsEmpty()) || (ContainerSettings.IsPatch() && TocResource.PatchFlags.Num() == ChunkCount));
 		
 		TArray<FIoChunkId> OutTocChunkIds;
 		OutTocChunkIds.SetNum(ChunkCount);
@@ -2521,6 +2522,12 @@ public:
 		OutTocOffsetAndLengths.SetNum(ChunkCount);
 		TArray<FIoStoreTocEntryMeta> OutTocChunkMetas;
 		OutTocChunkMetas.SetNum(ChunkCount);
+		const bool bHasPatchFlags = !TocResource.PatchFlags.IsEmpty();
+		TArray<EIoStoreTocPatchFlags> OutTocPatchFlags;
+		if (bHasPatchFlags)
+		{
+			OutTocPatchFlags.SetNumZeroed(ChunkCount);
+		}
 		TArray<int32> OutTocChunkHashSeeds;
 		OutTocChunkHashSeeds.SetNumZeroed(SeedCount);
 		TArray<int32> OutTocChunkIndicesWithoutPerfectHash;
@@ -2680,6 +2687,10 @@ public:
 					OutTocChunkIds[Slot] = ChunkId;
 					OutTocOffsetAndLengths[Slot] = TocResource.ChunkOffsetLengths[ChunkIndex];
 					OutTocChunkMetas[Slot] = TocResource.ChunkMetas[ChunkIndex];
+					if (bHasPatchFlags)
+					{
+						OutTocPatchFlags[Slot] = TocResource.PatchFlags[ChunkIndex];
+					}
 				}
 			}
 		}
@@ -2701,6 +2712,10 @@ public:
 				OutTocChunkIds[Slot] = ChunkId;
 				OutTocOffsetAndLengths[Slot] = TocResource.ChunkOffsetLengths[ChunkIndex];
 				OutTocChunkMetas[Slot] = TocResource.ChunkMetas[ChunkIndex];
+				if (bHasPatchFlags)
+				{
+					OutTocPatchFlags[Slot] = TocResource.PatchFlags[ChunkIndex];
+				}
 			}
 		}
 
@@ -2716,6 +2731,10 @@ public:
 				OutTocChunkIds[Slot] = ChunkId;
 				OutTocOffsetAndLengths[Slot] = TocResource.ChunkOffsetLengths[OverflowEntryIndex];
 				OutTocChunkMetas[Slot] = TocResource.ChunkMetas[OverflowEntryIndex];
+				if (bHasPatchFlags)
+				{
+					OutTocPatchFlags[Slot] = TocResource.PatchFlags[OverflowEntryIndex];
+				}
 				OverflowEntryIndex = Slot;
 			}
 		}
@@ -2729,6 +2748,7 @@ public:
 		TocResource.ChunkIds = MoveTemp(OutTocChunkIds);
 		TocResource.ChunkOffsetLengths = MoveTemp(OutTocOffsetAndLengths);
 		TocResource.ChunkMetas = MoveTemp(OutTocChunkMetas);
+		TocResource.PatchFlags = MoveTemp(OutTocPatchFlags);
 		TocResource.ChunkPerfectHashSeeds = MoveTemp(OutTocChunkHashSeeds);
 		TocResource.ChunkIndicesWithoutPerfectHash = MoveTemp(OutTocChunkIndicesWithoutPerfectHash);
 
@@ -2976,6 +2996,12 @@ public:
 		FIoStoreTocResource& TocResource = TocBuilder.GetTocResource();
 
 		TocBuilder.SortSourceHashes();
+
+		// TODO: Enable marking entries as deleted from container target(s)
+		if (ContainerSettings.IsPatch() && TocResource.PatchFlags.IsEmpty())
+		{
+			TocResource.PatchFlags.SetNumZeroed(TocResource.ChunkIds.Num());
+		}
 
 		GeneratePerfectHashes(TocResource, *FPaths::GetBaseFilename(TocFilePath));
 

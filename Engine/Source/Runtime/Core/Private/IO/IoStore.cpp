@@ -1510,6 +1510,12 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 		}
 	}
 
+	// Patch containers have patch flags for each TOC entry
+	if (Header.Version >= static_cast<uint8>(EIoStoreTocVersion::TocPatchFlags) && EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Patch))
+	{
+		OutTocResource.PatchFlags = TocStorage.ChopView<EIoStoreTocPatchFlags>(Header.TocEntryCount);
+	}
+
 	// Directory index
 	if (EnumHasAnyFlags(ReadOptions, EIoStoreTocReadOptions::ReadDirectoryIndex) &&
 		EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Indexed) &&
@@ -1585,6 +1591,7 @@ FIoStoreTocResource FIoStoreTocResource::BuildResourceFromMappedView(const FIoSt
 	Resource.DirectoryIndexBuffer = View.DirectoryIndexBuffer;
 	Resource.ChunkMetas = View.ChunkMetas;
 	Resource.SourceHashes = View.SourceHashes;
+	Resource.PatchFlags = View.PatchFlags;
 
 	return Resource;
 }
@@ -1637,6 +1644,16 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 	if (TocResource.ChunkIds.Num() != TocResource.ChunkMetas.Num())
 	{
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Number of TOC chunk IDs doesn't match the number of chunk meta data"));
+	}
+
+	if (ContainerSettings.IsPatch() && !TocResource.PatchFlags.IsEmpty() && TocResource.ChunkIds.Num() != TocResource.PatchFlags.Num())
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Number of TOC chunk IDs doesn't match the number of patch flags"));
+	}
+
+	if (!ContainerSettings.IsPatch() && TocResource.PatchFlags.IsEmpty() == false)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Only patch containers can have patch flags"));
 	}
 
 	const EIoEncryptionMethod EncryptionMethod = ContainerSettings.IsEncrypted() ? ContainerSettings.EncryptionMethod : EIoEncryptionMethod::None;
@@ -1818,6 +1835,22 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 		}
 	}
 
+	// Patch flags are only written for patch TOCs
+	if (EnumHasAnyFlags(TocHeader.ContainerFlags, EIoContainerFlags::Patch))
+	{
+		TArray<EIoStoreTocPatchFlags> DefaultPatchFlags;
+		if (TocResource.PatchFlags.IsEmpty())
+		{
+			DefaultPatchFlags.SetNumZeroed(TocResource.Header.TocEntryCount);
+		}
+		const TArray<EIoStoreTocPatchFlags>& PatchFlags = TocResource.PatchFlags.IsEmpty() ? DefaultPatchFlags : TocResource.PatchFlags;
+		check(PatchFlags.Num() == TocResource.Header.TocEntryCount);
+		if (!WriteArray(TocFileHandle.Get(), PatchFlags))
+		{
+			return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write patch flags.")));
+		}
+	}
+
 	// Directory index (EIoStoreTocReadOptions::ReadDirectoryIndex)
 	if (EnumHasAnyFlags(TocHeader.ContainerFlags, EIoContainerFlags::Indexed))
 	{
@@ -1862,6 +1895,7 @@ FIoStoreTocResourceView FIoStoreTocResource::AsView() const
 	Result.ChunkMetas = ChunkMetas;
 	Result.LegacyChunkMetas = {};
 	Result.SourceHashes = SourceHashes;
+	Result.PatchFlags = PatchFlags;
 	return Result;
 }
 

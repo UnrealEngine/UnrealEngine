@@ -769,7 +769,7 @@ FFileIoStoreReader::~FFileIoStoreReader()
 
 uint64 FFileIoStoreReader::GetTocAllocatedSize() const
 {
-	return DataContainer.GetAllocatedSize() + TocImperfectHashMapFallback.GetAllocatedSize();
+	return DataContainer.GetAllocatedSize() + TocImperfectHashMapFallback.GetAllocatedSize() + PerfectHashMap.DeletedSlots.GetAllocatedSize();
 }
 
 FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrder)
@@ -816,11 +816,33 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 		Partition.ContainerFileIndex = GlobalPartitionIndex++;
 	}
 
+	// NOTE: Patching container TOC file(s) relies on the higher level system to provide the correct mount order.
+	const bool bHasPatchFlags = TocResource.PatchFlags.Num() == TocResource.ChunkIds.Num();
 	if (GIoDispatcherTocsEnablePerfectHashing && !TocResource.ChunkPerfectHashSeeds.IsEmpty())
 	{
 		for (int32 ChunkIndexWithoutPerfectHash : TocResource.ChunkIndicesWithoutPerfectHash)
 		{
-			TocImperfectHashMapFallback.Add(TocResource.ChunkIds[ChunkIndexWithoutPerfectHash], TocResource.ChunkOffsetLengths[ChunkIndexWithoutPerfectHash]);
+			TocImperfectHashMapFallback.Add(TocResource.ChunkIds[ChunkIndexWithoutPerfectHash], FChunkEntry
+			{
+				.OffsetLength	= TocResource.ChunkOffsetLengths[ChunkIndexWithoutPerfectHash],
+				.PatchFlags		= bHasPatchFlags ? TocResource.PatchFlags[ChunkIndexWithoutPerfectHash] : EIoStoreTocPatchFlags::None
+			});
+		}
+
+		if (bHasPatchFlags)
+		{
+			// The writer lays out the patch flags in perfect hash slot order, see FIoStoreWriterImpl::GeneratePerfectHashes
+			for (int32 Slot = 0; Slot < TocResource.PatchFlags.Num(); ++Slot)
+			{
+				if (EnumHasAnyFlags(TocResource.PatchFlags[Slot], EIoStoreTocPatchFlags::Deleted))
+				{
+					if (PerfectHashMap.DeletedSlots.IsEmpty())
+					{
+						PerfectHashMap.DeletedSlots.Init(false, TocResource.PatchFlags.Num());
+					}
+					PerfectHashMap.DeletedSlots[Slot] = true;
+				}
+			}
 		}
 
 		PerfectHashMap.TocChunkHashSeeds = MoveTemp(TocResource.ChunkPerfectHashSeeds);
@@ -833,7 +855,11 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 		UE_LOGF(LogIoDispatcher, Warning, "Falling back to imperfect hashmap for container '%ls'", InTocFilePath);
 		for (uint32 ChunkIndex = 0; ChunkIndex < TocResource.Header.TocEntryCount; ++ChunkIndex)
 		{
-			TocImperfectHashMapFallback.Add(TocResource.ChunkIds[ChunkIndex], TocResource.ChunkOffsetLengths[ChunkIndex]);
+			TocImperfectHashMapFallback.Add(TocResource.ChunkIds[ChunkIndex], FChunkEntry
+			{
+				.OffsetLength	= TocResource.ChunkOffsetLengths[ChunkIndex],
+				.PatchFlags		= bHasPatchFlags ? TocResource.PatchFlags[ChunkIndex] : EIoStoreTocPatchFlags::None
+			});
 		}
 		bHasPerfectHashMap = false;
 	}
@@ -885,8 +911,20 @@ FIoStatus FFileIoStoreReader::Close()
 	return FIoStatus::Ok;
 }
 
-const FIoOffsetAndLength* FFileIoStoreReader::FindChunkInternal(const FIoChunkId& ChunkId) const
+const FIoOffsetAndLength* FFileIoStoreReader::FindChunkInternal(const FIoChunkId& ChunkId, EIoStoreTocPatchFlags& OutPatchFlags) const
 {
+	OutPatchFlags = EIoStoreTocPatchFlags::None;
+
+	auto FindInFallback = [this, &ChunkId, &OutPatchFlags]() -> const FIoOffsetAndLength*
+	{
+		if (const FChunkEntry* Entry = TocImperfectHashMapFallback.Find(ChunkId))
+		{
+			OutPatchFlags = Entry->PatchFlags;
+			return EnumHasAnyFlags(OutPatchFlags, EIoStoreTocPatchFlags::Deleted) ? nullptr : &Entry->OffsetLength;
+		}
+		return nullptr;
+	};
+
 	if (bHasPerfectHashMap)
 	{
 		// See FIoStoreWriterImpl::GeneratePerfectHashes
@@ -913,7 +951,7 @@ const FIoOffsetAndLength* FFileIoStoreReader::FindChunkInternal(const FIoChunkId
 			else
 			{
 				// Entry without perfect hash
-				return TocImperfectHashMapFallback.Find(ChunkId);
+				return FindInFallback();
 			}
 		}
 		else
@@ -922,40 +960,36 @@ const FIoOffsetAndLength* FFileIoStoreReader::FindChunkInternal(const FIoChunkId
 		}
 		if (PerfectHashMap.TocChunkIds[Slot] == ChunkId)
 		{
+			if (!PerfectHashMap.DeletedSlots.IsEmpty() && PerfectHashMap.DeletedSlots[Slot])
+			{
+				OutPatchFlags = EIoStoreTocPatchFlags::Deleted;
+				return nullptr;
+			}
 			return &PerfectHashMap.TocOffsetAndLengths[Slot];
 		}
 		return nullptr;
 	}
 	else
 	{
-		return TocImperfectHashMapFallback.Find(ChunkId);
+		return FindInFallback();
 	}
 }
 
-bool FFileIoStoreReader::DoesChunkExist(const FIoChunkId& ChunkId) const
+TIoStatusOr<uint64> FFileIoStoreReader::GetSizeForChunk(const FIoChunkId& ChunkId, EIoStoreTocPatchFlags& OutPatchFlags) const
 {
 	check(!bClosed);
-	return FindChunkInternal(ChunkId) != nullptr;
-}
-
-TIoStatusOr<uint64> FFileIoStoreReader::GetSizeForChunk(const FIoChunkId& ChunkId) const
-{
-	check(!bClosed);
-	const FIoOffsetAndLength* OffsetAndLength = FindChunkInternal(ChunkId);
-	if (OffsetAndLength)
-	{
-		return OffsetAndLength->GetLength();
-	}
-	else
+	const FIoOffsetAndLength* OffsetAndLength = FindChunkInternal(ChunkId, OutPatchFlags);
+	if (OffsetAndLength == nullptr)
 	{
 		return FIoStatus(EIoErrorCode::NotFound);
 	}
+	return OffsetAndLength->GetLength();
 }
 
-const FIoOffsetAndLength* FFileIoStoreReader::Resolve(const FIoChunkId& ChunkId) const
+const FIoOffsetAndLength* FFileIoStoreReader::Resolve(const FIoChunkId& ChunkId, EIoStoreTocPatchFlags& OutPatchFlags) const
 {
 	check(!bClosed);
-	return FindChunkInternal(ChunkId);
+	return FindChunkInternal(ChunkId, OutPatchFlags);
 }
 
 TUniquePtr<IMappedFileHandle> FFileIoStoreReader::GetMappedContainerFileHandle(uint64 TocOffset)
@@ -984,7 +1018,8 @@ TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader(bool bRe
 	LLM_SCOPE_BYNAME(TEXT("Filesystem/FileIOStore"));
 	TRACE_CPUPROFILER_EVENT_SCOPE(ReadContainerHeader);
 	FIoChunkId HeaderChunkId = CreateIoChunkId(ContainerId.Value(), 0, EIoChunkType::ContainerHeader);
-	const FIoOffsetAndLength* OffsetAndLength = FindChunkInternal(HeaderChunkId);
+	EIoStoreTocPatchFlags PatchFlags;
+	const FIoOffsetAndLength* OffsetAndLength = FindChunkInternal(HeaderChunkId, PatchFlags);
 	if (!OffsetAndLength)
 	{
 		return FIoStatus(FIoStatusBuilder(EIoErrorCode::NotFound) << TEXT("Container header chunk not found"));
@@ -1118,14 +1153,31 @@ void FFileIoStoreReader::GetChunkIds(TArray<FIoChunkId>& Out) const
 {
 	if (bHasPerfectHashMap)
 	{
-		Out.Append(PerfectHashMap.TocChunkIds);
+		if (PerfectHashMap.DeletedSlots.IsEmpty())
+		{
+			Out.Append(PerfectHashMap.TocChunkIds);
+		}
+		else
+		{
+			Out.Reserve(Out.Num() + PerfectHashMap.TocChunkIds.Num());
+			for (int32 Slot = 0; Slot < PerfectHashMap.TocChunkIds.Num(); ++Slot)
+			{
+				if (!PerfectHashMap.DeletedSlots[Slot])
+				{
+					Out.Add(PerfectHashMap.TocChunkIds[Slot]);
+				}
+			}
+		}
 	}
 	else
 	{
 		Out.Reserve(Out.Num() + TocImperfectHashMapFallback.Num());
-		for (const TPair<FIoChunkId, FIoOffsetAndLength>& Kv : TocImperfectHashMapFallback)
+		for (const TPair<FIoChunkId, FChunkEntry>& Kv : TocImperfectHashMapFallback)
 		{
-			Out.Add(Kv.Key);
+			if (!EnumHasAnyFlags(Kv.Value.PatchFlags, EIoStoreTocPatchFlags::Deleted))
+			{
+				Out.Add(Kv.Key);
+			}
 		}
 	}
 }
@@ -1586,6 +1638,20 @@ TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(
 		return ContainerHeaderReadResult;
 	}
 
+	if (Reader->GetContainerFile() != nullptr && EnumHasAnyFlags(Reader->GetContainerFile()->ContainerFlags, EIoContainerFlags::Patch))
+	{
+		ContainerHeader.PatchFlags.SetNumZeroed(ContainerHeader.PackageIds.Num());
+		for (int32 Idx = 0; Idx < ContainerHeader.PackageIds.Num(); ++Idx)
+		{
+			EIoStoreTocPatchFlags ChunkPatchFlags;
+			Reader->Resolve(CreatePackageDataChunkId(ContainerHeader.PackageIds[Idx]), ChunkPatchFlags);
+			if (EnumHasAnyFlags(ChunkPatchFlags, EIoStoreTocPatchFlags::Deleted))
+			{
+				ContainerHeader.PatchFlags[Idx] = EIoContainerHeaderPatchFlags::Deleted;
+			}
+		}
+	}
+
 	int32 InsertionIndex;
 	{
 		FWriteScopeLock _(IoStoreReadersLock);
@@ -1688,7 +1754,8 @@ bool FFileIoStore::Resolve(FIoRequestImpl* Request)
 	// Assumes readers are locked, see ResolveIoRequests
 	for (const TUniquePtr<FFileIoStoreReader>& Reader : IoStoreReaders)
 	{
-		if (const FIoOffsetAndLength* OffsetAndLength = Reader->Resolve(Request->ChunkId))
+		EIoStoreTocPatchFlags PatchFlags;
+		if (const FIoOffsetAndLength* OffsetAndLength = Reader->Resolve(Request->ChunkId, PatchFlags))
 		{
 			uint64 RequestedOffset = Request->Options.GetOffset();
 			uint64 ResolvedOffset = OffsetAndLength->GetOffset() + RequestedOffset;
@@ -1739,6 +1806,12 @@ bool FFileIoStore::Resolve(FIoRequestImpl* Request)
 
 			return true;
 		}
+
+		if (EnumHasAnyFlags(PatchFlags, EIoStoreTocPatchFlags::Deleted))
+		{
+			// Don't iterate through lower priority containers if this entry is marked as deleted in a patch
+			break;
+		}
 	}
 
 	return false;
@@ -1787,15 +1860,7 @@ void FFileIoStore::UpdatePriorityForIoRequest(FIoRequestImpl* Request)
 
 bool FFileIoStore::DoesChunkExist(const FIoChunkId& ChunkId) const
 {
-	FReadScopeLock _(IoStoreReadersLock);
-	for (const TUniquePtr<FFileIoStoreReader>& Reader : IoStoreReaders)
-	{
-		if (Reader->DoesChunkExist(ChunkId))
-		{
-			return true;
-		}
-	}
-	return false;
+	return GetSizeForChunk(ChunkId).IsOk();
 }
 
 TIoStatusOr<uint64> FFileIoStore::GetSizeForChunk(const FIoChunkId& ChunkId) const
@@ -1803,9 +1868,11 @@ TIoStatusOr<uint64> FFileIoStore::GetSizeForChunk(const FIoChunkId& ChunkId) con
 	FReadScopeLock _(IoStoreReadersLock);
 	for (const TUniquePtr<FFileIoStoreReader>& Reader : IoStoreReaders)
 	{
-		TIoStatusOr<uint64> ReaderResult = Reader->GetSizeForChunk(ChunkId);
-		if (ReaderResult.IsOk())
+		EIoStoreTocPatchFlags PatchFlags;
+		TIoStatusOr<uint64> ReaderResult = Reader->GetSizeForChunk(ChunkId, PatchFlags);
+		if (ReaderResult.IsOk() || EnumHasAnyFlags(PatchFlags, EIoStoreTocPatchFlags::Deleted))
 		{
+			// Don't iterate through lower priority containers if this entry is marked as deleted in a patch
 			return ReaderResult;
 		}
 	}
@@ -2272,7 +2339,8 @@ TIoStatusOr<FIoMappedRegion> FFileIoStore::OpenMapped(const FIoChunkId& ChunkId,
 	FReadScopeLock _(IoStoreReadersLock);
 	for (TUniquePtr<FFileIoStoreReader>& Reader : IoStoreReaders)
 	{
-		if (const FIoOffsetAndLength* OffsetAndLength = Reader->Resolve(ChunkId))
+		EIoStoreTocPatchFlags PatchFlags;
+		if (const FIoOffsetAndLength* OffsetAndLength = Reader->Resolve(ChunkId, PatchFlags))
 		{
 			uint64 ResolvedOffset = OffsetAndLength->GetOffset();
 			uint64 ResolvedSize = FMath::Min(Options.GetSize(), OffsetAndLength->GetLength());
@@ -2308,6 +2376,12 @@ TIoStatusOr<FIoMappedRegion> FFileIoStore::OpenMapped(const FIoChunkId& ChunkId,
 				UE_LOGF(LogIoDispatcher, Error, "MapRegion failed on: %ls (0x%016" INT64_x_FMT ", size: %" UINT64_FMT ")", *FilePath, MappingOffset, ResolvedSize);
 				return FIoStatus(EIoErrorCode::ReadError);
 			}
+		}
+
+		if (EnumHasAnyFlags(PatchFlags, EIoStoreTocPatchFlags::Deleted))
+		{
+			// Don't iterate through lower priority containers if this entry is marked as deleted in a patch
+			break;
 		}
 	}
 

@@ -309,6 +309,8 @@ static bool IsEmpty(FEntryHandle Handle)
 
 } // namespace UE::FilePackageStorePrivate
 
+static constexpr uint32 DeletedEntryMarker = ~0u;
+
 static bool IsEmpty(const FFilePackageStoreEntry& E, const FFilePackageStoreEntrySoftReferences* SoftRefs)
 {
 	return (E.ImportedPackages.Num() + E.ShaderMapHashes.Num() == 0) && (SoftRefs == nullptr || SoftRefs->Indices.Num() == 0);
@@ -335,6 +337,11 @@ EPackageStoreEntryStatus FFilePackageStoreBackend::GetPackageStoreEntry(FPackage
 {
 	if (const FEntryHandle* Entry = PackageEntries.Find(PackageId))
 	{
+		if (IsDeleted(*Entry))
+		{
+			return EPackageStoreEntryStatus::Missing;
+		}
+
 		if (!IsEmpty(*Entry))
 		{
 			OutPackageStoreEntry.ImportedPackageIds = GetImportedPackages(*Entry);
@@ -376,7 +383,7 @@ bool FFilePackageStoreBackend::GetPackageRedirectInfo(FPackageId PackageId, FNam
 			if (!LocalizedPackageName.IsNone())
 			{
 				FPackageId LocalizedPackageId = FPackageId::FromName(LocalizedPackageName);
-				if (PackageEntries.Find(LocalizedPackageId))
+				if (const FEntryHandle* LocalizedEntry = PackageEntries.Find(LocalizedPackageId); LocalizedEntry != nullptr && !IsDeleted(*LocalizedEntry))
 				{
 					OutSourcePackageName = *FindLocalizedPackageSourceName;
 					OutRedirectedToPackageId = LocalizedPackageId;
@@ -484,13 +491,17 @@ constexpr uint32 GetNumWords(uint32 Num)
 	return (sizeof(T) / sizeof(uint32)) * Num;
 }
 
-FFilePackageStoreBackend::FEntryHandle FFilePackageStoreBackend::AddNewEntryData(const FFilePackageStoreEntry& Entry, const FFilePackageStoreEntrySoftReferences* SoftReferences)
+FFilePackageStoreBackend::FEntryHandle FFilePackageStoreBackend::AddNewEntryData(const FFilePackageStoreEntry& Entry, const FFilePackageStoreEntrySoftReferences* SoftReferences, bool bDeleted)
 {
 	check(EntryData.Num() < (1u << FEntryHandle::OffsetBits));
 	FEntryHandle Out;
 	Out.Offset = EntryData.Num();
 
-	if (IsEmpty(Entry, SoftReferences))
+	if (bDeleted)
+	{
+		EntryData.Add(DeletedEntryMarker);
+	}
+	else if (IsEmpty(Entry, SoftReferences))
 	{
 		EntryData.Add(0u);
 	}
@@ -533,7 +544,7 @@ FFilePackageStoreBackend::FEntryHandle FFilePackageStoreBackend::AddOldEntryData
 
 	if (IsEmpty(OldHandle))
 	{
-		EntryData.Add(0u);
+		EntryData.Add(OldEntryData[OldHandle.Offset]);
 	}
 	else
 	{
@@ -567,6 +578,11 @@ TConstArrayView<T> MakeEntryDataSlice(const uint32* NumHeader, TConstArrayView<u
 	check(Out.Num() > 0);
 	check(reinterpret_cast<const uint32*>(Out.end()) <= Bounds.end());
 	return Out;
+}
+
+bool FFilePackageStoreBackend::IsDeleted(FEntryHandle Handle) const
+{
+	return IsEmpty(Handle) && EntryData[Handle.Offset] == DeletedEntryMarker;
 }
 
 TConstArrayView<FPackageId> FFilePackageStoreBackend::GetImportedPackages(FEntryHandle Handle)
@@ -737,7 +753,11 @@ void FFilePackageStoreBackend::Update()
 
 				// Add an empty entry per mounted container to allow inverse mapping handle offset -> container,
 				// which in turn allows releasing FIoContainerHeader::PackageIds after first Update()
-				UniqueEntriesPerNewContainer.Add({&EmptyEntry}, AddNewEntryData(EmptyEntry, nullptr));
+				UniqueEntriesPerNewContainer.Add({&EmptyEntry}, AddNewEntryData(EmptyEntry, nullptr, false));
+
+				// Add an entry for package(s) marked as deleted in a patch
+				const bool bHasPatchFlags = ContainerHeader->PatchFlags.IsEmpty() == false;
+				const FEntryHandle DeletedHandle = bHasPatchFlags ? AddNewEntryData(EmptyEntry, nullptr, true) : IllegalHandle;
 
 				TConstArrayView<FFilePackageStoreEntrySoftReferences> AllSoftReferences;
 				if (ContainerHeader->SoftPackageReferences.bContainsSoftPackageReferences)
@@ -747,14 +767,21 @@ void FFilePackageStoreBackend::Update()
 						ContainerHeader->PackageIds.Num());
 				}
 
+				check(ContainerHeader->PatchFlags.IsEmpty() || ContainerHeader->PatchFlags.Num() == NumNewPackages);
 				TConstArrayView<FFilePackageStoreEntry> PackageStoreEntries = MakeArrayView(reinterpret_cast<const FFilePackageStoreEntry*>(ContainerHeader->StoreEntries.GetData()), NumNewPackages);
 				for (int32 Idx = 0; const FFilePackageStoreEntry& StoreEntry : PackageStoreEntries)
 				{
 					const FFilePackageStoreEntrySoftReferences* SoftReferences = AllSoftReferences.IsEmpty() ? nullptr : &AllSoftReferences[Idx];
-					FEntryHandle& Handle = UniqueEntriesPerNewContainer.FindOrAdd({&StoreEntry, SoftReferences}, IllegalHandle);
-					if (Handle == IllegalHandle)
+					const bool bDeleted = bHasPatchFlags && EnumHasAnyFlags(ContainerHeader->PatchFlags[Idx], EIoContainerHeaderPatchFlags::Deleted);
+					FEntryHandle Handle = DeletedHandle;
+					if (bDeleted == false)
 					{
-						Handle = AddNewEntryData(StoreEntry, SoftReferences);
+						FEntryHandle& UniqueHandle = UniqueEntriesPerNewContainer.FindOrAdd({&StoreEntry, SoftReferences}, IllegalHandle);
+						if (UniqueHandle == IllegalHandle)
+						{
+							UniqueHandle = AddNewEntryData(StoreEntry, SoftReferences, false);
+						}
+						Handle = UniqueHandle;
 					}
 
 					const FPackageId& PackageId = ContainerHeader->PackageIds[Idx++];
@@ -767,6 +794,7 @@ void FFilePackageStoreBackend::Update()
 				MountedContainer.NumMountedPackages = NumNewPackages;
 				ContainerHeader->PackageIds.Empty();
 				ContainerHeader->SoftPackageReferences.PackageIndices.Empty();
+				ContainerHeader->PatchFlags.Empty();
 			}
 
 			

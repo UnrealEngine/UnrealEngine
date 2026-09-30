@@ -441,7 +441,8 @@ enum class EIoContainerFlags : uint8
 	Signed		= (1 << 2),
 	Indexed		= (1 << 3),
 	OnDemand	= (1 << 4),
-	Last		= OnDemand
+	Patch		= (1 << 5),
+	Last		= Patch
 };
 ENUM_CLASS_FLAGS(EIoContainerFlags);
 
@@ -490,6 +491,11 @@ struct FIoContainerSettings
 	bool IsOnDemand() const
 	{
 		return !!(ContainerFlags & EIoContainerFlags::OnDemand);
+	}
+
+	bool IsPatch() const
+	{
+		return !!(ContainerFlags & EIoContainerFlags::Patch);
 	}
 };
 
