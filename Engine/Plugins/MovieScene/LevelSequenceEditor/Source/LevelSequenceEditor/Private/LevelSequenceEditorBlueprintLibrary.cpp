@@ -496,6 +496,16 @@ TArray<UMovieSceneFolder*> ULevelSequenceEditorBlueprintLibrary::GetSelectedFold
 	return OutSelectedFolders;
 }
 
+TArray<UMovieSceneFolder*> ULevelSequenceEditorBlueprintLibrary::GetDirectlySelectedFolders()
+{
+	TArray<UMovieSceneFolder*> OutSelectedFolders;
+	if (const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin())
+	{
+		Sequencer->GetDirectlySelectedFolders(OutSelectedFolders);
+	}
+	return OutSelectedFolders;
+}
+
 TArray<FMovieSceneBindingProxy> ULevelSequenceEditorBlueprintLibrary::GetSelectedBindings()
 {
 	TArray<FMovieSceneBindingProxy> OutSelectedBindings;

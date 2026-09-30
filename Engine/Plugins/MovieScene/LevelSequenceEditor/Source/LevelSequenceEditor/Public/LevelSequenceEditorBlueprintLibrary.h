@@ -195,6 +195,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
 	static UE_API TArray<UMovieSceneFolder*> GetSelectedFolders();
 
+	/** Gets the folders selected in the outliner, unlike GetSelectedFolders which also returns the parent folder of any selected item */
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	static UE_API TArray<UMovieSceneFolder*> GetDirectlySelectedFolders();
+
 	/** Gets the currently selected object bindings */
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
 	static UE_API TArray<FMovieSceneBindingProxy> GetSelectedBindings();

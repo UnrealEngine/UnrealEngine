@@ -8025,6 +8025,23 @@ void FSequencer::GetSelectedFolders(TArray<UMovieSceneFolder*>& OutSelectedFolde
 	CalculateSelectedFolderAndPath(OutSelectedFolders, OutNewNodePath);
 }
 
+void FSequencer::GetDirectlySelectedFolders(TArray<UMovieSceneFolder*>& OutSelectedFolders)
+{
+	using namespace UE::Sequencer;
+
+	for (const FViewModelPtr& Node : ViewModel->GetSelection()->Outliner)
+	{
+		if (const TViewModelPtr<FFolderModel> FolderModel = Node.ImplicitCast())
+		{
+			UMovieSceneFolder* const Folder = FolderModel->GetFolder();
+			if (Folder && !OutSelectedFolders.Contains(Folder))
+			{
+				OutSelectedFolders.Add(Folder);
+			}
+		}
+	}
+}
+
 void FSequencer::GetSelectedObjects(TArray<FGuid>& Objects)
 {
 	Objects = GetSelection().GetBoundObjectsGuids().Array();
