@@ -10,6 +10,8 @@
 
 #define UE_API TRACEINSIGHTSFRONTEND_API
 
+class IAutomationControllerManager;
+
 DECLARE_LOG_CATEGORY_EXTERN(InsightsAutomationController, Log, All);
 
 namespace UE::Insights
@@ -39,11 +41,18 @@ public:
 	UE_API void RunTests(const FString& InCmd);
 
 private:
+	UE_API void OnTestsCompleted();
+
+private:
 	/** The delegate to be invoked when this manager ticks. */
 	FTickerDelegate OnTick;
 
 	/** Handle to the registered OnTick. */
 	FTSTicker::FDelegateHandle OnTickHandle;
+
+	/** Handle to the OnTestsComplete binding. The controller is held weakly so Shutdown() does not recreate it after the AutomationController module is gone. */
+	FDelegateHandle TestsCompletedHandle;
+	TWeakPtr<IAutomationControllerManager> AutomationControllerWeak;
 
 	bool bAutoQuit = false;
 	ETestsState RunningTestsState = ETestsState::NotStarted;

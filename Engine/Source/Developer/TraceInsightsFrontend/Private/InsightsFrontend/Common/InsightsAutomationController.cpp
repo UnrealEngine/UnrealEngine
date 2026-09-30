@@ -74,6 +74,13 @@ void FInsightsAutomationController::Shutdown()
 {
 #if INSIGHTS_ENABLE_AUTOMATION
 	FTSTicker::RemoveTicker(OnTickHandle);
+
+	if (TSharedPtr<IAutomationControllerManager> AutomationController = AutomationControllerWeak.Pin())
+	{
+		AutomationController->OnTestsComplete().Remove(TestsCompletedHandle);
+	}
+	AutomationControllerWeak.Reset();
+	TestsCompletedHandle.Reset();
 #endif
 }
 
@@ -92,15 +99,22 @@ void FInsightsAutomationController::RunTests(const FString& InCmd)
 	IAutomationControllerModule& AutomationControllerModule = FModuleManager::LoadModuleChecked<IAutomationControllerModule>(TEXT("AutomationController"));
 	IAutomationControllerManagerRef AutomationControllerManager = AutomationControllerModule.GetAutomationController();
 
-	AutomationControllerManager->OnTestsComplete().AddLambda(
-		[this]()
-		{
-			RunningTestsState = ETestsState::Finished;
-		});
+	if (!TestsCompletedHandle.IsValid())
+	{
+		TestsCompletedHandle = AutomationControllerManager->OnTestsComplete().AddSP(this, &FInsightsAutomationController::OnTestsCompleted);
+		AutomationControllerWeak = AutomationControllerManager;
+	}
 
 	RunningTestsState = ETestsState::Running;
 	StaticExec(NULL, *ActualCmd);
 #endif
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FInsightsAutomationController::OnTestsCompleted()
+{
+	RunningTestsState = ETestsState::Finished;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

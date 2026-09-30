@@ -83,6 +83,13 @@ void FInsightsTestRunner::Shutdown()
 	FTSTicker::RemoveTicker(OnTickHandle);
 
 	FInsightsManager::Get()->GetSessionAnalysisCompletedEvent().Remove(SessionAnalysisCompletedHandle);
+
+	if (TSharedPtr<IAutomationControllerManager> AutomationController = AutomationControllerWeak.Pin())
+	{
+		AutomationController->OnTestsComplete().Remove(TestsCompletedHandle);
+	}
+	AutomationControllerWeak.Reset();
+	TestsCompletedHandle.Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -162,11 +169,11 @@ void FInsightsTestRunner::RunTests()
 	IAutomationControllerModule& AutomationControllerModule = FModuleManager::LoadModuleChecked<IAutomationControllerModule>(TEXT("AutomationController"));
 	IAutomationControllerManagerRef AutomationControllerManager = AutomationControllerModule.GetAutomationController();
 
-	AutomationControllerManager->OnTestsComplete().AddLambda(
-		[this]()
-		{
-			RunningTestsState = ETestsState::Finished;
-		});
+	if (!TestsCompletedHandle.IsValid())
+	{
+		TestsCompletedHandle = AutomationControllerManager->OnTestsComplete().AddSP(this, &FInsightsTestRunner::OnTestsCompleted);
+		AutomationControllerWeak = AutomationControllerManager;
+	}
 
 	RunningTestsState = ETestsState::Running;
 	StaticExec(NULL, *CommandToExecute);
@@ -179,6 +186,13 @@ void FInsightsTestRunner::OnSessionAnalysisCompleted()
 	FInsightsManager::Get()->GetSessionAnalysisCompletedEvent().Remove(SessionAnalysisCompletedHandle);
 
 	RunTests();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FInsightsTestRunner::OnTestsCompleted()
+{
+	RunningTestsState = ETestsState::Finished;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

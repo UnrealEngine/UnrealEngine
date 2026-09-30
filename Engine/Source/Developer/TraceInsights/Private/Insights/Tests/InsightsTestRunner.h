@@ -12,6 +12,8 @@
 
 #define UE_API TRACEINSIGHTS_API
 
+class IAutomationControllerManager;
+
 DECLARE_LOG_CATEGORY_EXTERN(InsightsTestRunner, Log, All);
 
 namespace UE::Insights
@@ -52,6 +54,7 @@ public:
 private:
 	UE_API TSharedRef<SDockTab> SpawnAutomationWindowTab(const FSpawnTabArgs& Args);
 	UE_API void OnSessionAnalysisCompleted();
+	UE_API void OnTestsCompleted();
 
 private:
 	/** The delegate to be invoked when this manager ticks. */
@@ -61,6 +64,10 @@ private:
 	FTSTicker::FDelegateHandle OnTickHandle;
 
 	FDelegateHandle SessionAnalysisCompletedHandle;
+
+	/** Handle to the OnTestsComplete binding. The controller is held weakly so Shutdown() does not recreate it after the AutomationController module is gone. */
+	FDelegateHandle TestsCompletedHandle;
+	TWeakPtr<IAutomationControllerManager> AutomationControllerWeak;
 
 	FString CommandToExecute;
 
