@@ -55,6 +55,9 @@ public:
 
 	/** Call to directly establish what the simulation controls (in cases where it's not the MoverComponent's UpdatedComponent) */
 	CHAOSMOVER_API void SetUpdatedObjectOverride(const TScriptInterface<IPhysicsBodyInstanceOwnerResolver>& InUpdatedObjectOverride);
+
+	/** Game-thread access to the controlled body's owner, including any updated object override. */
+	CHAOSMOVER_API IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwner() const;
 	
 	CHAOSMOVER_API UChaosMoverSimulation* GetSimulation();
 	CHAOSMOVER_API const UChaosMoverSimulation* GetSimulation() const;
@@ -171,8 +174,6 @@ protected:
 	// All roles independently enqueue the same action (having detected the condition from GetLastInputCmd() in PostSim).
 	void InjectLayeredMoveInstancesAsActions(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances);
 
-	IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwner() const;
-	
 private:
 
 	void ConvertToSerializable(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects, FChaosNetInstantMovementEffectsQueue& OutNetInstantMovementEffectsQueue);

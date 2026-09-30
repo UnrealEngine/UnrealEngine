@@ -2,15 +2,13 @@
 
 #include "ChaosMover/Character/Executors/ChaosKinematicAirExecutor.h"
 
+#include "Character/ChaosCharacterSimUtils.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
-#include "Components/CapsuleComponent.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
-#include "GameFramework/Character.h"
 #include "MoverComponent.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoverSimulationTypes.h"
@@ -24,38 +22,14 @@
 
 void UChaosKinematicAirExecutor::OnModeRegistered(const FName ModeName)
 {
-	if (TargetHeightOverride.IsSet())
-	{
-		TargetHeight = TargetHeightOverride.GetValue();
-	}
-	else if (const ACharacter* CharacterOwner = GetTypedOuter<ACharacter>())
-	{
-		TargetHeight = -CharacterOwner->GetMesh()->GetRelativeLocation().Z;
-	}
+	float GeometryGroundToOriginHeight = TargetHeight;
+	float GeometryRadius = QueryRadius;
+	UE::ChaosMover::GetBodyCapsuleDimensions(this, GeometryGroundToOriginHeight, GeometryRadius);
 
-	if (QueryRadiusOverride.IsSet())
-	{
-		QueryRadius = QueryRadiusOverride.GetValue();
-	}
-	else if (const ACharacter* CharacterOwner = GetTypedOuter<ACharacter>())
-	{
-		if (const UCapsuleComponent* CapsuleComp = CharacterOwner->GetCapsuleComponent())
-		{
-			QueryRadius = FMath::Max(CapsuleComp->GetScaledCapsuleRadius() - 5.0f, 0.0f);
-		}
-	}
+	TargetHeight = TargetHeightOverride.IsSet() ? TargetHeightOverride.GetValue() : GeometryGroundToOriginHeight;
+	QueryRadius = QueryRadiusOverride.IsSet() ? QueryRadiusOverride.GetValue() : FMath::Max(GeometryRadius - 5.0f, 0.0f);
 
-	{
-		float CapsuleRadius = 0.0f;
-		if (const ACharacter* CharacterOwner = GetTypedOuter<ACharacter>())
-		{
-			if (const UCapsuleComponent* CapsuleComp = CharacterOwner->GetCapsuleComponent())
-			{
-				CapsuleRadius = CapsuleComp->GetScaledCapsuleRadius();
-			}
-		}
-		FloorQueryRadius = FMath::Max(FloorQueryRadiusFraction * CapsuleRadius + FloorQueryRadiusOffset, 0.0f);
-	}
+	FloorQueryRadius = FMath::Max(FloorQueryRadiusFraction * GeometryRadius + FloorQueryRadiusOffset, 0.0f);
 
 	if (UMoverComponent* MoverComp = GetTypedOuter<UMoverComponent>())
 	{

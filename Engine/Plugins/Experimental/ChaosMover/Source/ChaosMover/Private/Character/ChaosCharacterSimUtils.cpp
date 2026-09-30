@@ -3,6 +3,7 @@
 #include "Character/ChaosCharacterSimUtils.h"
 
 #include "Chaos/Character/CharacterGroundConstraint.h"
+#include "ChaosMover/Backends/ChaosMoverBackend.h"
 #include "ChaosMover/Character/ChaosCharacterInputs.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
@@ -12,13 +13,21 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverTypes.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
+#include "PhysicsEngine/SphylElem.h"
 
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
@@ -351,5 +360,59 @@ void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 			1.0e10,
 			0.5f
 		});
+	}
+}
+
+// ---------------------------------------------------------------------------
+// GetBodyCapsuleDimensions
+// ---------------------------------------------------------------------------
+
+namespace
+{
+	const FBodyInstance* GetCharacterCapsuleBodyInstance(const UChaosMoveExecutorBase& Executor)
+	{
+		if (const AActor* Owner = Executor.GetTypedOuter<AActor>())
+		{
+			if (const UChaosMoverBackendComponent* Backend = Owner->FindComponentByClass<UChaosMoverBackendComponent>())
+			{
+				if (const IPhysicsBodyInstanceOwner* BodyOwner = Backend->GetPhysicsBodyInstanceOwner())
+				{
+					if (const FBodyInstance* BodyInstance = BodyOwner->GetBodyInstance())
+					{
+						const UBodySetup* BodySetup = BodyInstance->GetBodySetup();
+						if (BodySetup && BodySetup->AggGeom.GetElementCount() == 1 && BodySetup->AggGeom.SphylElems.Num() == 1
+							&& BodySetup->AggGeom.SphylElems[0].Rotation.IsNearlyZero())
+						{
+							return BodyInstance;
+						}
+					}
+				}
+			}
+		}
+		return nullptr;
+	}
+}
+
+void UE::ChaosMover::GetBodyCapsuleDimensions(const TNonNullPtr<UChaosMoveExecutorBase> Executor, float& InOutGroundToOriginHeight, float& InOutRadius)
+{
+	if (const ACharacter* CharacterOwner = Executor->GetTypedOuter<ACharacter>())
+	{
+		if (const USkeletalMeshComponent* Mesh = CharacterOwner->GetMesh())
+		{
+			InOutGroundToOriginHeight = -Mesh->GetRelativeLocation().Z;
+		}
+
+		if (const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent())
+		{
+			InOutRadius = Capsule->GetScaledCapsuleRadius();
+		}
+	}
+	else if (const FBodyInstance* BodyInstance = GetCharacterCapsuleBodyInstance(*Executor))
+	{
+		const FKSphylElem& CapsuleShape = BodyInstance->GetBodySetup()->AggGeom.SphylElems[0];
+		const FVector Scale = BodyInstance->Scale3D;
+		// Scene Graph capsules can be offset from the body origin used by ground queries.
+		InOutGroundToOriginHeight = CapsuleShape.GetScaledHalfLength(Scale) - CapsuleShape.Center.Z * Scale.Z;
+		InOutRadius = CapsuleShape.GetScaledRadius(Scale);
 	}
 }

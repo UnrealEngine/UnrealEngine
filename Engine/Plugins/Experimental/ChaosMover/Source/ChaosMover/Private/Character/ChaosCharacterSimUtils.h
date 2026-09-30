@@ -2,12 +2,15 @@
 
 #pragma once
 
+#include "Templates/NonNullPointer.h"
+
 struct FChaosMoverPreSimContext;
 struct FChaosMoverPostSimContext;
 class IChaosMotionParametersInterface;
 class IChaosCharacterFloorInterface;
 class IChaosCharacterOrientationInterface;
 class IChaosCharacterConstraintInterface;
+class UChaosMoveExecutorBase;
 
 namespace UE::ChaosMover
 {
@@ -44,4 +47,11 @@ namespace UE::ChaosMover
 	void ConfigureCharacterGroundConstraint(
 		FChaosMoverPostSimContext& Context,
 		IChaosCharacterConstraintInterface* ConstraintInterface);
+
+	/**
+	 * Returns height from the character geometry's origin to the floor, and capsule radius, if valid geometry is available.
+	 * If no valid geometry is found, the values will be left untouched.
+	 * Note: supports capsules only! Changes will be needed in the future to support other geometry.
+	*/
+	void GetBodyCapsuleDimensions(const TNonNullPtr<UChaosMoveExecutorBase> Executor, float& InOutGroundToOriginHeight, float& InOutRadius);
 }
