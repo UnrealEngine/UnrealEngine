@@ -96,6 +96,12 @@ public:
 	/** Set the fixed frame rate (fps) that the toggle applies. */
 	virtual void SetFixedFrameRate(float Fps) = 0;
 
+	/** Get the preferred import destination for gameplay captures, which will get written to the recorded manifest */
+	virtual FString GetPreferredImportDestination() const = 0;
+
+	/** Set the preferred import destination for gameplay captures, which will get written to the recorded manifest */
+	virtual void SetPreferredImportDestination(const FString& InImportDestination) = 0;
+
 	/** Delegate broadcast when a recording starts. */
 	virtual FOnGameplayCaptureRecordingStarted& OnRecordingStarted() = 0;
 
