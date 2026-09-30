@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Generic;
+using System.IO.Compression;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 namespace AutomationTool.Tasks
 {
@@ -49,6 +51,21 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true, ValidationType = TaskParameterValidationType.TagList)]
 		public string Tag { get; set; }
+
+		/// <summary>
+		/// Compression effort level. For parallel zips, compression runs on every available core, so Optimal usually costs
+		/// very little extra time over Fastest while producing a smaller archive for compressible content.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public CompressionLevel CompressionLevel { get; set; } = CompressionLevel.Fastest;
+
+		/// <summary>
+		/// Compresses across every available core instead of one entry at a time. The archive it produces is an ordinary zip
+		/// equivalent to the one the default path produces, and on a machine with cores to spare it is many times faster.
+		/// Off by default so that graphs can opt in one at a time.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool Parallel { get; set; }
 	}
 
 	/// <summary>
@@ -77,33 +94,50 @@ namespace AutomationTool.Tasks
 		/// <param name="job">Information about the current job</param>
 		/// <param name="buildProducts">Set of build products produced by this node.</param>
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include</param>
-		public override Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
+		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
+			using TelemetrySpan scope = CommandUtils.GlobalTracer.StartActiveSpan("Zip");
+			scope.SetAttribute("fromDir", _parameters.FromDir.FullName);
+			scope.SetAttribute("zipFile", _parameters.ZipFile.FullName);
+
 			// Find all the input files
 			List<FileReference> files;
-			if (_parameters.Files == null)
+			HashSet<FileReference> executableFiles = null;
+			using (TelemetrySpan resolveScope = CommandUtils.GlobalTracer.StartActiveSpan("Zip.ResolveFiles"))
 			{
-				files = DirectoryReference.EnumerateFiles(_parameters.FromDir, "*", System.IO.SearchOption.AllDirectories).ToList();
-			}
-			else
-			{
-				files = ResolveFilespec(_parameters.FromDir, _parameters.Files, tagNameToFileSet).ToList();
+				if (_parameters.Files == null)
+				{
+					files = DirectoryReference.EnumerateFiles(_parameters.FromDir, "*", System.IO.SearchOption.AllDirectories).ToList();
+				}
+				else
+				{
+					files = ResolveFilespec(_parameters.FromDir, _parameters.Files, tagNameToFileSet).ToList();
+				}
+
+				if (_parameters.ExecutableFiles != null)
+				{
+					executableFiles = ResolveFilespec(_parameters.FromDir, _parameters.ExecutableFiles, tagNameToFileSet);
+					foreach (FileReference executableFile in files.Intersect(executableFiles))
+					{
+						Logger.LogInformation("  Executable file: {File}", executableFile);
+					}
+				}
+
+				resolveScope.SetAttribute("files", files.Count);
 			}
 
 			// Create the zip file
 			Logger.LogInformation("Adding {NumFiles} files to {ZipFile}...", files.Count, _parameters.ZipFile);
 
-			HashSet<FileReference> executableFiles = null;
-			if (_parameters.ExecutableFiles != null)
+			scope.SetAttribute("parallel", _parameters.Parallel);
+			if (_parameters.Parallel)
 			{
-				executableFiles = ResolveFilespec(_parameters.FromDir, _parameters.ExecutableFiles, tagNameToFileSet);
-				foreach (FileReference executableFile in files.Intersect(executableFiles))
-				{
-					Logger.LogInformation("  Executable file: {File}", executableFile);
-				}
+				await CommandUtils.ZipFilesInParallelAsync(_parameters.ZipFile, _parameters.FromDir, files, executableFiles, _parameters.CompressionLevel);
 			}
-
-			CommandUtils.ZipFiles(_parameters.ZipFile, _parameters.FromDir, files, executableFiles);
+			else
+			{
+				CommandUtils.ZipFiles(_parameters.ZipFile, _parameters.FromDir, files, executableFiles, _parameters.CompressionLevel);
+			}
 
 			// Apply the optional tag to the produced archive
 			foreach (string tagName in FindTagNamesFromList(_parameters.Tag))
@@ -116,7 +150,6 @@ namespace AutomationTool.Tasks
 				// Add the archive to the set of build products
 				buildProducts.Add(_parameters.ZipFile);
 			}
-			return Task.CompletedTask;
 		}
 
 		/// <summary>

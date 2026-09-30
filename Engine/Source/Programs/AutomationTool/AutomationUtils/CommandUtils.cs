@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.ParallelZip;
 using JetBrains.Annotations;
 using Microsoft.Extensions.Logging;
 using System;
@@ -2392,8 +2393,20 @@ namespace AutomationTool
 		/// <param name="BaseDirectory">Base directory to store relative paths in the zip file to</param>
 		/// <param name="Files">Files to include in the archive</param>
 		/// <param name="ExecutableFiles">Files to flag with the executable attribute</param>
-		public static void ZipFiles(FileReference OutputFile, DirectoryReference BaseDirectory, IEnumerable<FileReference> Files, HashSet<FileReference> ExecutableFiles = null)
+		/// <param name="Level">Compression level to use</param>
+		/// <remarks>
+		/// This compresses one entry at a time on the calling thread, so it runs at the speed of a single deflate stream no
+		/// matter how many cores are available, and on Windows the Unix modes it records are discarded by readers. See
+		/// <see cref="ZipFilesInParallelAsync"/>, which has neither problem; this remains the default so that callers can
+		/// adopt that one at their own pace.
+		/// </remarks>
+		public static void ZipFiles(FileReference OutputFile, DirectoryReference BaseDirectory, IEnumerable<FileReference> Files, HashSet<FileReference> ExecutableFiles = null, CompressionLevel Level = CompressionLevel.Fastest)
 		{
+			using TelemetrySpan Scope = GlobalTracer.StartActiveSpan("ZipFiles");
+			Scope.SetAttribute("zip", OutputFile.GetFileName());
+			Scope.SetAttribute("compressionLevel", Level.ToString());
+			Scope.SetAttribute("parallel", false);
+
 			if (!DirectoryReference.Exists(OutputFile.Directory))
 			{
 				DirectoryReference.CreateDirectory(OutputFile.Directory);
@@ -2403,6 +2416,10 @@ namespace AutomationTool
 			{
 				FileUtils.ForceDeleteFile(OutputFile);
 			}
+
+			Stopwatch Timer = Stopwatch.StartNew();
+			int NumFiles = 0;
+			long UncompressedSize = 0;
 
 			using (ZipArchive ZipArchive = ZipFile.Open(OutputFile.FullName, ZipArchiveMode.Create))
 			{
@@ -2414,7 +2431,12 @@ namespace AutomationTool
 						Name = Name.Replace(Path.DirectorySeparatorChar, '/');
 					}
 
-					ZipArchiveEntry entry = ZipArchive.CreateEntryFromFile_CrossPlatform(File.FullName, Name, CompressionLevel.Fastest);
+					// Taken from the source rather than the entry, because an entry's Length is unavailable once it has
+					// been opened for writing.
+					UncompressedSize += File.ToFileInfo().Length;
+					NumFiles++;
+
+					ZipArchiveEntry entry = ZipArchive.CreateEntryFromFile_CrossPlatform(File.FullName, Name, Level);
 					if (ExecutableFiles != null)
 					{
 						if (ExecutableFiles.Contains(File))
@@ -2428,6 +2450,122 @@ namespace AutomationTool
 					}
 				}
 			}
+
+			Timer.Stop();
+
+			RecordZipStats(Scope, new ParallelZipStats(NumFiles, UncompressedSize, OutputFile.ToFileInfo().Length, 1, Timer.Elapsed, TimeSpan.Zero, TimeSpan.Zero));
+		}
+
+		/// <summary>
+		/// Creates a zip file containing the given input files, compressing across every available core.
+		/// </summary>
+		/// <param name="OutputFile">Filename for the zip</param>
+		/// <param name="BaseDirectory">Base directory to store relative paths in the zip file to</param>
+		/// <param name="Files">Files to include in the archive</param>
+		/// <param name="ExecutableFiles">Files to flag with the executable attribute</param>
+		/// <param name="Level">Compression level to use. Compression is spread over the cores, so a stronger level typically
+		/// costs little wall time and produces a noticeably smaller archive.</param>
+		/// <param name="CancellationToken">Cancellation token for the operation</param>
+		/// <remarks>
+		/// Produces an ordinary zip archive many times faster than <see cref="ZipFiles(FileReference, DirectoryReference, IEnumerable{FileReference}, HashSet{FileReference}, CompressionLevel)"/>
+		/// on a machine with cores to spare. Kept separate from that method so it can be adopted one caller at a time.
+		///
+		/// The contents are the same, but the recorded Unix file modes are not, and this is the better of the two. An
+		/// archive written on Windows by the method above is marked as MS-DOS made, because that is what
+		/// <see cref="ZipArchive"/> records and it offers no way to say otherwise, and readers therefore discard the modes
+		/// it stores. So a Mac or Linux binary staged from a Windows build machine arrives without its executable bit,
+		/// which is the very thing <paramref name="ExecutableFiles"/> exists to carry. This method marks each entry
+		/// according to the modes it actually recorded, so those modes survive.
+		/// </remarks>
+		public static async Task ZipFilesInParallelAsync(FileReference OutputFile, DirectoryReference BaseDirectory, IEnumerable<FileReference> Files, HashSet<FileReference> ExecutableFiles = null, CompressionLevel Level = CompressionLevel.Fastest, CancellationToken CancellationToken = default)
+		{
+			using TelemetrySpan Scope = GlobalTracer.StartActiveSpan("ZipFiles");
+			Scope.SetAttribute("zip", OutputFile.GetFileName());
+			Scope.SetAttribute("compressionLevel", Level.ToString());
+			Scope.SetAttribute("parallel", true);
+
+			ParallelZipEntry[] Entries = BuildZipEntries(BaseDirectory, Files.ToArray(), ExecutableFiles, Level);
+			ParallelZipStats Stats = await ParallelZipWriter.CreateAsync(OutputFile, Entries, null, CancellationToken);
+
+			RecordZipStats(Scope, Stats);
+		}
+
+		/// <summary>
+		/// Builds the entry list for an archive, resolving each file's name relative to the base directory and the mode bits
+		/// it should be recorded with.
+		/// </summary>
+		private static ParallelZipEntry[] BuildZipEntries(DirectoryReference BaseDirectory, FileReference[] Files, HashSet<FileReference> ExecutableFiles, CompressionLevel Level)
+		{
+			ParallelZipEntry[] Entries = new ParallelZipEntry[Files.Length];
+
+			for (int Idx = 0; Idx < Files.Length; Idx++)
+			{
+				FileReference File = Files[Idx];
+
+				string Name = File.MakeRelativeTo(BaseDirectory);
+				if (Path.DirectorySeparatorChar != '/')
+				{
+					Name = Name.Replace(Path.DirectorySeparatorChar, '/');
+				}
+
+				// A source file's own mode already carries its file type, but a Windows host has no mode to read and
+				// returns zero, so the regular file bit has to be supplied alongside the permissions below. Without it
+				// the recorded mode would name a file of no type, which is not something a reader can act on.
+				const int UnixRegularFile = 0x8000; // S_IFREG
+				const int UnixExecutableMode = UnixRegularFile | 0b_111_111_101; // rwx rwx r-x
+				const int UnixReadWriteMode = UnixRegularFile | 0b_110_110_100; // rw- rw- r--
+
+				int ExternalAttributes = GetSourceFileMode(File) << 16;
+				if (ExecutableFiles != null)
+				{
+					ExternalAttributes |= (ExecutableFiles.Contains(File) ? UnixExecutableMode : UnixReadWriteMode) << 16;
+				}
+
+				Entries[Idx] = new ParallelZipEntry(File, Name, ExternalAttributes, Level);
+			}
+
+			return Entries;
+		}
+
+		/// <summary>
+		/// Returns the Unix mode bits to record for a source file, or zero on platforms that do not have any.
+		/// </summary>
+		private static int GetSourceFileMode(FileReference File)
+		{
+			int Mode = -1;
+			if (OperatingSystem.IsLinux())
+			{
+				Mode = FileUtils.GetFileMode_Linux(File.FullName);
+			}
+			else if (OperatingSystem.IsMacOS())
+			{
+				Mode = FileUtils.GetFileMode_Mac(File.FullName);
+			}
+			return Mode >= 0 ? Mode : 0;
+		}
+
+		/// <summary>
+		/// Attaches the results of an archive write to the current trace span.
+		/// </summary>
+		private static void RecordZipStats(TelemetrySpan Scope, ParallelZipStats Stats)
+		{
+			Scope.SetAttribute("files", Stats.EntryCount);
+			Scope.SetAttribute("uncompressedBytes", Stats.UncompressedSize);
+			Scope.SetAttribute("compressedBytes", Stats.CompressedSize);
+			Scope.SetAttribute("workers", Stats.WorkerCount);
+			Scope.SetAttribute("elapsedSeconds", Stats.Elapsed.TotalSeconds);
+			// A writer that spends its time waiting for data is compression bound; a reader that spends its time waiting for
+			// queue space is output bound. Between them these say which half of the pipeline to attack next.
+			Scope.SetAttribute("writerStallSeconds", Stats.WriterStallTime.TotalSeconds);
+			Scope.SetAttribute("readerStallSeconds", Stats.ReaderStallTime.TotalSeconds);
+
+			if (Stats.Elapsed.TotalSeconds > 0)
+			{
+				Scope.SetAttribute("megabytesPerSecond", (long)(Stats.UncompressedSize / Stats.Elapsed.TotalSeconds / (1024 * 1024)));
+			}
+
+			Logger.LogInformation("Wrote {NumFiles} files ({UncompressedSize:n0} bytes) to archive as {CompressedSize:n0} bytes in {Elapsed:n1}s using {Workers} threads",
+				Stats.EntryCount, Stats.UncompressedSize, Stats.CompressedSize, Stats.Elapsed.TotalSeconds, Stats.WorkerCount);
 		}
 
 		/// <summary>
