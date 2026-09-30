@@ -396,15 +396,20 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 			// Prepare the deformer target (render) mesh descriptor
 			const ClothingMeshUtils::ClothMeshDesc TargetMesh = PrepareDeformerTargetDescriptor(LODIndex, SectionIndex);
 
+			// Use the deformer settings of the section's own cloth binding, like its number of influences
+			const UClothingAssetCommon* const SectionClothingAsset = Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid));
+			const FClothLODDataCommon* const SectionClothLODData = SectionClothingAsset && SectionClothingAsset->LodData.IsValidIndex(Section.ClothingData.AssetLodIndex) ?
+				&SectionClothingAsset->LodData[Section.ClothingData.AssetLodIndex] : nullptr;
+
 			// Generate the missing bias mapping data
 			ClothingMeshUtils::GenerateMeshToMeshVertData(
 				MeshToMeshData,
 				TargetMesh,
 				SourceMesh,
 				MaxDistances,
-				bSmoothTransition,
+				SectionClothLODData ? SectionClothLODData->bSmoothTransition : bSmoothTransition,
 				UsesMultipleInfluences(Section),
-				SkinningKernelRadius);
+				SectionClothLODData ? SectionClothLODData->SkinningKernelRadius : SkinningKernelRadius);
 
 			UE_LOGF(LogClothingAsset, Verbose, "Added deformer data for [%ls/%ls], section %d, LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d",
 				*SkeletalMesh->GetName(),
