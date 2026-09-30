@@ -2,7 +2,8 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms("Win64")]
+// All platforms so platform extensions can build it, NessCoreTests.Build.cs only adds NessCore where it's supported
+[SupportedPlatforms(UnrealPlatformClass.All)]
 public class NessCoreTestsTarget : TestTargetRules
 {
 	public NessCoreTestsTarget(TargetInfo Target) : base(Target)

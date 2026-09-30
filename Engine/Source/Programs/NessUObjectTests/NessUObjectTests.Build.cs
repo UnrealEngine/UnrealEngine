@@ -29,10 +29,14 @@ public class NessUObjectTests : TestModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			[
 				"Core",
-				"CoreUObject",
-				"NessCore",
-				"NessUObject"
+				"CoreUObject"
 			]);
+
+		// NessCore/NessUObject only support Win64, platform extensions call AddNessDependencies for their platform
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			AddNessDependencies();
+		}
 
 		if (Target.bBuildWithEditorOnlyData)
 		{
@@ -41,5 +45,10 @@ public class NessUObjectTests : TestModuleRules
 			// Tests folder) can bring up a cache graph instead of fataling (see FoundationTests).
 			PrivateDependencyModuleNames.AddRange(["DerivedDataCache", "DesktopPlatform", "NetworkCacheStores"]);
 		}
+	}
+
+	protected void AddNessDependencies()
+	{
+		PrivateDependencyModuleNames.AddRange(["NessCore", "NessUObject"]);
 	}
 }

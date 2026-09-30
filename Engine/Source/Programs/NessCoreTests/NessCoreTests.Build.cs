@@ -28,13 +28,23 @@ public class NessCoreTests : TestModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			[
-				"Core",
-				"NessCore"
+				"Core"
 			]);
+
+		// NessCore only supports Win64, platform extensions call AddNessDependencies for their platform
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			AddNessDependencies();
+		}
 
 		if (Target.bBuildWithEditorOnlyData)
 		{
 			PrivateDependencyModuleNames.AddRange(["DesktopPlatform"]);
 		}
+	}
+
+	protected void AddNessDependencies()
+	{
+		PrivateDependencyModuleNames.Add("NessCore");
 	}
 }

@@ -2,7 +2,8 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms("Win64")]
+// All platforms so platform extensions can build it, NessUObjectTests.Build.cs only adds the Ness modules where they're supported
+[SupportedPlatforms(UnrealPlatformClass.All)]
 public class NessUObjectTestsTarget : TestTargetRules
 {
 	public NessUObjectTestsTarget(TargetInfo Target) : base(Target)
@@ -11,7 +12,7 @@ public class NessUObjectTestsTarget : TestTargetRules
 		bWithLowLevelTestsOverride = true;
 		bCompileWithPluginSupport = true;
 
-		// Unlike NessTests, the NessUObject tests bind real CoreUObject types
+		// Unlike NessCoreTests, the NessUObject tests bind real CoreUObject types
 		// (FName / FObjectImport / FObjectExport / FPackageFileSummary)
 		bCompileAgainstCoreUObject = true;
 
