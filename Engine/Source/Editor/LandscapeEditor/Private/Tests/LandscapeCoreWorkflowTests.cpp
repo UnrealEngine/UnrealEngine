@@ -14,6 +14,11 @@
 #include "EditorModeManager.h"
 #include "Modules/ModuleManager.h"
 #include "Landscape.h"
+#include "LandscapeComponent.h"
+#include "LandscapeDataAccess.h"
+#include "LandscapeEditLayer.h"
+#include "LandscapeInfo.h"
+#include "LandscapeProxy.h"
 #include "LandscapeEdMode.h"
 #include "EditorModeTools.h"
 #include "IAssetViewport.h"
@@ -205,6 +210,56 @@ TEST_CLASS_WITH_FLAGS(LandscapeCoreWorkflow, "Editor.Landscape", EAutomationTest
 		ASSERT_THAT(IsTrue(ActiveBrushName == ExpectedBrushName, TEXT("The default landscape sculpt brush is not 'Circle_Smooth'.")));
 	}
 
+	// ULandscapeInfo maps a component key to only the first component registered for it, so when two components overlap the merge can
+	// never resolve the second one.
+	TEST_METHOD(Verify_Landscape_EditLayers_Update_With_Overlapping_Component)
+	{
+		FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
+		EditorModeTools.ActivateMode(LandscapeMode);
+		ASSERT_THAT(IsTrue(EditorModeTools.IsModeActive(LandscapeMode), TEXT("Failed to activate Landscape Mode.")));
+
+		LandscapeEditMode = static_cast<FEdModeLandscape*>(EditorModeTools.GetActiveMode(LandscapeMode));
+		ASSERT_THAT(IsNotNull(LandscapeEditMode, TEXT("Failed to retrieve the Landscape Edit Mode.")));
+
+		ALandscape* CreatedLandscape = CreateLandscape();
+		ASSERT_THAT(IsNotNull(CreatedLandscape, TEXT("Failed to create a landscape in the viewport.")));
+
+		ULandscapeInfo* LandscapeInfo = CreatedLandscape->GetLandscapeInfo();
+		ASSERT_THAT(IsNotNull(LandscapeInfo, TEXT("Failed to retrieve the landscape info.")));
+
+		const FIntPoint OverlappedComponentKey(0, 0);
+		ULandscapeComponent* ExistingComponent = LandscapeInfo->XYtoComponentMap.FindRef(OverlappedComponentKey);
+		ASSERT_THAT(IsNotNull(ExistingComponent, TEXT("Failed to retrieve the landscape component to overlap.")));
+
+		ULandscapeComponent* OverlappingComponent = AddOverlappingComponent(*CreatedLandscape, *ExistingComponent);
+		ASSERT_THAT(IsNotNull(OverlappingComponent, TEXT("Failed to add a component overlapping an existing one.")));
+
+		// The test only means anything while the original component is still the one mapped to the key :
+		ASSERT_THAT(AreEqual(ExistingComponent, LandscapeInfo->XYtoComponentMap.FindRef(OverlappedComponentKey),
+			TEXT("The overlapping component unexpectedly replaced the already-registered one.")));
+
+		CreatedLandscape->RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_All, /*bInUserTriggered = */true);
+
+		// A user triggered change is only reconciled on the update that follows the one processing it, so tick twice :
+		CreatedLandscape->ForceUpdateLayersContent();
+		CreatedLandscape->ForceUpdateLayersContent();
+
+		// The overlapping component takes no part in the merge, so only the mapped components are expected to be up to date :
+		bool bAllMappedComponentsUpdated = true;
+		LandscapeInfo->ForAllLandscapeComponents([OverlappingComponent, &bAllMappedComponentsUpdated](ULandscapeComponent* Component)
+		{
+			if ((Component != OverlappingComponent)
+				&& ((Component->GetLayerUpdateFlagPerMode() != 0) || Component->GetUserTriggeredChangeRequested()))
+			{
+				bAllMappedComponentsUpdated = false;
+			}
+		});
+		ASSERT_THAT(IsTrue(bAllMappedComponentsUpdated, TEXT("The edit layers update left pending update flags on a mapped landscape component.")));
+		ASSERT_THAT(IsTrue(CreatedLandscape->IsUpToDate(), TEXT("The landscape still has pending edit layers updates.")));
+		ASSERT_THAT(AreEqual(ExistingComponent, LandscapeInfo->XYtoComponentMap.FindRef(OverlappedComponentKey),
+			TEXT("The overlapping component unexpectedly got mapped.")));
+	}
+
 	AFTER_EACH()
 	{
 		FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
@@ -238,6 +293,46 @@ TEST_CLASS_WITH_FLAGS(LandscapeCoreWorkflow, "Editor.Landscape", EAutomationTest
 				}
 			}
 		}
+	}
+
+	// Adds a second component covering InExistingComponent's section
+	static ULandscapeComponent* AddOverlappingComponent(ALandscape& InLandscape, const ULandscapeComponent& InExistingComponent)
+	{
+		ALandscapeProxy* LandscapeProxy = InExistingComponent.GetLandscapeProxy();
+		if (LandscapeProxy == nullptr)
+		{
+			UE_LOGF(LandscapeTestsLog, Error, "Failed to retrieve the landscape proxy of the component to overlap.");
+			return nullptr;
+		}
+
+		ULandscapeComponent* OverlappingComponent = NewObject<ULandscapeComponent>(LandscapeProxy, NAME_None, RF_Transactional);
+		const FIntPoint SectionBase = InExistingComponent.GetSectionBase();
+		OverlappingComponent->Init(
+			SectionBase.X, SectionBase.Y,
+			LandscapeProxy->ComponentSizeQuads,
+			LandscapeProxy->NumSubsections,
+			LandscapeProxy->SubsectionSizeQuads
+		);
+
+		// The final heightmap has to exist before the edit layer data can be added on top of it :
+		TArray<FColor> HeightData;
+		const int32 ComponentVerts = (OverlappingComponent->SubsectionSizeQuads + 1) * OverlappingComponent->NumSubsections;
+		HeightData.Init(LandscapeDataAccess::GetDefaultPackedHeightColor(), FMath::Square(ComponentVerts));
+		OverlappingComponent->InitHeightmapData(HeightData, /*bUpdateCollision = */false);
+
+		for (const ULandscapeEditLayerBase* EditLayer : InLandscape.GetEditLayersConst())
+		{
+			if (EditLayer != nullptr)
+			{
+				TMap<UTexture2D*, UTexture2D*> CreatedHeightmapTextures;
+				OverlappingComponent->AddDefaultLayerData(EditLayer->GetGuid(), { OverlappingComponent }, CreatedHeightmapTextures);
+			}
+		}
+
+		OverlappingComponent->UpdateMaterialInstances();
+		OverlappingComponent->RegisterComponent();
+
+		return OverlappingComponent;
 	}
 
 	static ALandscape* CreateLandscape()

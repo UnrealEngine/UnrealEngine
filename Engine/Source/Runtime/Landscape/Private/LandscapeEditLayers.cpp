@@ -407,10 +407,19 @@ struct FTextureToComponentHelper
 	}
 
 	FTextureToComponentHelper(const ULandscapeInfo& InLandscapeInfo, TArrayView<ULandscapeComponent*> Components, ERefreshFlags Flags)
-		: LandscapeInfo(&InLandscapeInfo),
-		LandscapeComponents(Components)
+		: LandscapeInfo(&InLandscapeInfo)
 	{
 		check(!EnumHasAnyFlags(Flags, ERefreshFlags::RefreshComponents));  // Expect Height and/or Weight
+		LandscapeComponents.Reserve(Components.Num());
+		for (ULandscapeComponent* Component : Components)
+		{
+			// Filter out overlapped components (i.e. not the one mapped to their component key) : the merge addresses components by key so they
+			// can be neither rendered nor resolved :
+			if (InLandscapeInfo.IsLandscapeComponentMapped(Component))
+			{
+				LandscapeComponents.Add(Component);
+			}
+		}
 		Refresh(Flags);
 	}
 
@@ -424,7 +433,7 @@ struct FTextureToComponentHelper
 			check(EnumHasAllFlags(InRefreshFlags, ERefreshFlags::RefreshAll));
 
 			LandscapeComponents.Reset();
-			LandscapeInfo->ForAllLandscapeComponents([&](ULandscapeComponent* Component)
+			LandscapeInfo->ForEachMappedLandscapeComponent([this](ULandscapeComponent* Component)
 			{
 				LandscapeComponents.Add(Component);
 			});
@@ -6880,16 +6889,7 @@ void ULandscapeComponent::RequestHeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 		ActorFlags &= ~ELandscapeLayerUpdateMode::Update_Heightmap_All_Modes;  // Remove _All_Modes flag
 	}
 
-	if (ALandscape* LandscapeActor = GetLandscapeActor())
-	{
-		LandscapeActor->RequestLayersContentUpdate((ELandscapeLayerUpdateMode)ActorFlags);
-	}
-	else
-	{
-		// This condition is only valid with streaming proxies, since the landscape actor will always be reachable in the non-WP Case
-		ALandscapeStreamingProxy* LandscapeStreamingProxy = CastChecked<ALandscapeStreamingProxy>(GetLandscapeProxy());
-		LandscapeStreamingProxy->RequestDeferredLayerContentUpdateModes((ELandscapeLayerUpdateMode)ActorFlags);
-	}
+	RequestLayersContentUpdateOnLandscape((ELandscapeLayerUpdateMode)ActorFlags);
 }
 
 void ULandscapeComponent::RequestWeightmapUpdate(bool bUpdateAll, bool bUpdateCollision, bool bInUserTriggered)
@@ -6916,15 +6916,20 @@ void ULandscapeComponent::RequestWeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 		ActorFlags &= ~ELandscapeLayerUpdateMode::Update_Weightmap_All_Modes;  // Remove _All_Modes flag
 	}
 
+	RequestLayersContentUpdateOnLandscape((ELandscapeLayerUpdateMode)ActorFlags);
+}
+
+void ULandscapeComponent::RequestLayersContentUpdateOnLandscape(ELandscapeLayerUpdateMode InUpdateModes)
+{
 	if (ALandscape* LandscapeActor = GetLandscapeActor())
 	{
-		LandscapeActor->RequestLayersContentUpdate((ELandscapeLayerUpdateMode)ActorFlags);
+		LandscapeActor->RequestLayersContentUpdate(InUpdateModes);
 	}
 	else
 	{
 		// This condition is only valid with streaming proxies, since the landscape actor will always be reachable in the non-WP Case
 		ALandscapeStreamingProxy* LandscapeStreamingProxy = CastChecked<ALandscapeStreamingProxy>(GetLandscapeProxy());
-		LandscapeStreamingProxy->RequestDeferredLayerContentUpdateModes((ELandscapeLayerUpdateMode)ActorFlags);
+		LandscapeStreamingProxy->RequestDeferredLayerContentUpdateModes(InUpdateModes);
 	}
 }
 
@@ -7284,8 +7289,8 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	// User triggered change has been completely processed, resetting user triggered flag on all components.
 	if(IsUpToDate())
 	{
-		GetLandscapeInfo()->ForAllLandscapeComponents(
-			[this](ULandscapeComponent* Component) -> void
+		LandscapeInfo->ForEachMappedLandscapeComponent(
+			[](ULandscapeComponent* Component) -> void
 			{
 				if (Component->GetUserTriggeredChangeRequested())
 				{
