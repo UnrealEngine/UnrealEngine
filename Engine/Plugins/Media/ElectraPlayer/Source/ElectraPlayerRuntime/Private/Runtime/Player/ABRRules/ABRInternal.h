@@ -69,6 +69,13 @@ namespace Electra
 	public:
 		virtual ~IABRRule() = default;
 
+		struct FABRSwitchParams
+		{
+			double UsableBandwidthScaleFactor = 1.0;
+			double MinimumUpswitchScaleFactor = 1.0;
+			int64 MinimumUpswitchAddConstBps = 0;
+		};
+
 		// Same as the ones from IAdaptiveStreamingPlayerMetrics
 		virtual FABRDownloadProgressDecision ReportDownloadProgress(const Metrics::FSegmentDownloadStats& SegmentDownloadStats) = 0;
 		virtual void ReportDownloadEnd(const Metrics::FSegmentDownloadStats& SegmentDownloadStats) = 0;
@@ -78,6 +85,7 @@ namespace Electra
 		virtual void ReportPlaybackResumed() = 0;
 		virtual void ReportPlaybackEnded() = 0;
 
+		virtual void GetSwitchParams(FABRSwitchParams& OutSwitchParams) = 0;
 		virtual FTimeValue GetMinBufferTimeForPlayback(IAdaptiveStreamSelector::EMinBufferType InBufferingType, FTimeValue InDefaultMBT) = 0;
 		virtual IAdaptiveStreamSelector::FRebufferAction GetRebufferAction() = 0;
 		virtual IAdaptiveStreamSelector::EHandlingAction PeriodicHandle() = 0;

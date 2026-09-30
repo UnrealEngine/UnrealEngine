@@ -176,9 +176,9 @@ public:
 	void SetPlayableBitrateRange(Electra::EStreamType InStreamType, int32 InLowestBitrate, int32 InHighestBitrate);
 
 	/**
-	 * Sets a bandwidth limit of a media type this platform is currently allowed to play.
+	 * Sets a bandwidth limit and the reason why of a media type this platform is currently allowed to play.
 	 */
-	void SetBandwidthLimit(Electra::EStreamType InStreamType, int32 InLimitedBitrate);
+	void SetBandwidthLimit(Electra::EStreamType InStreamType, int32 InLimitedBitrate, const FString& InReason);
 
 
 	/**
@@ -539,9 +539,19 @@ private:
 	FCriticalSection ReportElementsLock;
 	TArray<TSharedPtr<FReportElement, ESPMode::ThreadSafe>> ReportElements;
 	FString PlatformKey;
+	FString LimitReasonKey;
 	TMap<Electra::EStreamType, FBandwidths> Bandwidths;
 	TMap<Electra::EStreamType, int32> CurrentlyActiveBandwidths;
-	TMap<Electra::EStreamType, int32> BandwidthLimits;
+	struct FBandwidthLimit
+	{
+		FBandwidthLimit() = default;
+		FBandwidthLimit(const FString& InReason, int32 InLimit)
+			: Reason(InReason), Limit(InLimit)
+		{}
+		FString Reason;
+		int32 Limit = 0;
+	};
+	TMap<Electra::EStreamType, FBandwidthLimit> BandwidthLimits;
 
 	FTimeValue MaxBufferDurationVideo;
 	FTimeValue MaxBufferDurationAudio;
@@ -657,6 +667,7 @@ private:
 	void Add_tb(FReqHeaders& OutHeaders, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
 	void Add_v(FReqHeaders& OutHeaders, const FReportElement& InParams);
 	void Add_platform(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_limitreason(FReqHeaders& OutHeaders, const FReportElement& InParams);
 
 	// Version 2 additions
 	void Add_ec(FReqHeaders& OutHeaders, const FReportElement& InParams);

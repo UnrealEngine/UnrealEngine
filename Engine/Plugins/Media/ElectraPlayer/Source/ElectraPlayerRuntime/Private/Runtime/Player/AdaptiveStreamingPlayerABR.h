@@ -157,9 +157,6 @@ public:
 	//! Returns the average measured latency in seconds.
 	virtual double GetAverageLatency() = 0;
 
-	//! Sets a highest bandwidth limit. Call with 0 to disable.
-	virtual void SetBandwidthCeiling(int32 HighestManifestBitrate) = 0;
-
 	//! Limits video resolution.
 	virtual void SetMaxVideoResolution(int32 MaxWidth, int32 MaxHeight) = 0;
 

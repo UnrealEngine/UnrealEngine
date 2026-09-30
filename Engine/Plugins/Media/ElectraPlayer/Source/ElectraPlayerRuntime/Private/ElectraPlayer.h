@@ -284,7 +284,6 @@ private:
 			InitialAudioTrackAttributes.Reset();
 			InitialSubtitleTrackAttributes.Reset();
 			MaxVerticalStreamResolution.Reset();
-			MaxBandwidthForStreaming.Reset();
 			bDoNotPreload = false;
 		}
 		TOptional<FTimespan>		TimeOffset;
@@ -292,7 +291,6 @@ private:
 		FStreamSelectionAttributes	InitialAudioTrackAttributes;
 		FStreamSelectionAttributes	InitialSubtitleTrackAttributes;
 		TOptional<int32>			MaxVerticalStreamResolution;
-		TOptional<int32>			MaxBandwidthForStreaming;
 		bool						bDoNotPreload = false;
 	};
 

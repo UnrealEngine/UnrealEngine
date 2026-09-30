@@ -47,6 +47,7 @@ public:
 	void ReportPlaybackResumed() override;
 	void ReportPlaybackEnded() override;
 
+	void GetSwitchParams(FABRSwitchParams& OutSwitchParams) override;
 	FTimeValue GetMinBufferTimeForPlayback(IAdaptiveStreamSelector::EMinBufferType InBufferingType, FTimeValue InDefaultMBT) override;
 	IAdaptiveStreamSelector::FRebufferAction GetRebufferAction() override;
 	IAdaptiveStreamSelector::EHandlingAction PeriodicHandle() override;
@@ -1403,6 +1404,13 @@ bool FABROnDemand::HasStableBuffer(int32& OutGain, int32& OutTrend, EStreamType 
 	return false;
 }
 
+
+void FABROnDemand::GetSwitchParams(FABRSwitchParams& OutSwitchParams)
+{
+	OutSwitchParams = {};
+	OutSwitchParams.UsableBandwidthScaleFactor = UsableBandwidthScaleFactor;
+	OutSwitchParams.MinimumUpswitchScaleFactor = 1.5;
+}
 
 FTimeValue FABROnDemand::GetMinBufferTimeForPlayback(IAdaptiveStreamSelector::EMinBufferType InBufferingType, FTimeValue InDefaultMBT)
 {

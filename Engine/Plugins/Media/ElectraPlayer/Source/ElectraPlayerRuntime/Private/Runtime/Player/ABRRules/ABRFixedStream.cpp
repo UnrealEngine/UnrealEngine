@@ -25,6 +25,8 @@ public:
 	void ReportPlaybackResumed() override {}
 	void ReportPlaybackEnded() override {}
 
+	void GetSwitchParams(FABRSwitchParams& OutSwitchParams) override
+	{ OutSwitchParams = {}; }
 	FTimeValue GetMinBufferTimeForPlayback(IAdaptiveStreamSelector::EMinBufferType InBufferingType, FTimeValue InDefaultMBT) override
 	{ return FTimeValue(); }
 	IAdaptiveStreamSelector::FRebufferAction GetRebufferAction() override;

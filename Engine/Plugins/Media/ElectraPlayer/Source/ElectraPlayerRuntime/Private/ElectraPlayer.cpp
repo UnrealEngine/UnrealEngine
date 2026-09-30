@@ -66,7 +66,6 @@ namespace ElectraMediaOptions
 	static const FName ElectraThrowErrorWhenRebuffering(TEXT("ElectraThrowErrorWhenRebuffering"));
 	static const FName ElectraGetDenyStreamCode(TEXT("ElectraGetDenyStreamCode"));
 	static const FName MaxResolutionForMediaStreaming(TEXT("MaxResolutionForMediaStreaming"));
-	static const FName ElectraMaxStreamingBandwidth(TEXT("ElectraMaxStreamingBandwidth"));
 	static const FName Mimetype(TEXT("mimetype"));
 	static const FName CodecOptions[] = { TEXT("preferred_codecs_video"), TEXT("preferred_codecs_audio"),TEXT("preferred_codecs_subtitles") };
 	static const FName ElectraGetPlaylistData(TEXT("ElectraGetPlaylistData"));
@@ -78,7 +77,6 @@ namespace ElectraMediaOptions
 	enum class EOptionType
 	{
 		MaxVerticalStreamResolution = 0,
-		MaxBandwidthForStreaming,
 		PlayListData,
 		LicenseKeyData,
 		CustomAnalyticsMetric,
@@ -103,10 +101,6 @@ namespace ElectraMediaOptions
 					case EOptionType::MaxVerticalStreamResolution:
 					{
 						return FVariantValue((int64)Options->GetMediaOption(MaxResolutionForMediaStreaming, (int64)0));
-					}
-					case EOptionType::MaxBandwidthForStreaming:
-					{
-						return FVariantValue((int64)Options->GetMediaOption(ElectraMaxStreamingBandwidth, (int64)0));
 					}
 					case EOptionType::PlayListData:
 					{
@@ -627,13 +621,6 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 		PlaystartOptions.MaxVerticalStreamResolution = (int32)MaxVerticalStreamResolution;
 	}
 
-	int64 MaxBandwidthForStreaming = InOptions->GetMediaOption(ElectraMediaOptions::ElectraMaxStreamingBandwidth, (int64)0);
-	if (MaxBandwidthForStreaming > 0)
-	{
-		UE_LOGF(LogElectraPlayer, Log, "[%u] Limiting max streaming bandwidth to %d bps", PlayerUniqueID, (int32)MaxBandwidthForStreaming);
-		PlaystartOptions.MaxBandwidthForStreaming = (int32)MaxBandwidthForStreaming;
-	}
-
 	AnalyticsInstanceEventCount = 0;
 	QueuedAnalyticEvents.Empty();
 	NumQueuedAnalyticEvents = 0;
@@ -688,10 +675,6 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	if (PlaystartOptions.MaxVerticalStreamResolution.IsSet())
 	{
 		NewPlayer->AdaptivePlayer->SetMaxResolution(0, PlaystartOptions.MaxVerticalStreamResolution.GetValue());
-	}
-	if (PlaystartOptions.MaxBandwidthForStreaming.IsSet())
-	{
-		NewPlayer->AdaptivePlayer->SetBitrateCeiling(PlaystartOptions.MaxBandwidthForStreaming.GetValue());
 	}
 
 	// Apply options that may have been set prior to calling Open().
@@ -901,17 +884,6 @@ void FElectraPlayer::TickInternal(FTimespan DeltaTime, FTimespan Timecode)
 			}
 		}
 
-		FVariantValue BandwidthLimit = ElectraMediaOptions::GetOptionValue(OptionInterface, ElectraMediaOptions::EOptionType::MaxBandwidthForStreaming, FVariantValue());
-		if (BandwidthLimit.IsValid())
-		{
-			int64 NewBandwidthForStreaming = BandwidthLimit.GetInt64();
-			if (NewBandwidthForStreaming != PlaystartOptions.MaxBandwidthForStreaming.Get(0))
-			{
-				PlaystartOptions.MaxBandwidthForStreaming = NewBandwidthForStreaming;
-				UE_LOGF(LogElectraPlayer, Log, "[%u] Limiting max streaming bandwidth to %d bps", PlayerUniqueID, (int32)NewBandwidthForStreaming);
-				Player->AdaptivePlayer->SetBitrateCeiling((int32)NewBandwidthForStreaming);
-			}
-		}
 		}
 
 		{

@@ -187,6 +187,11 @@ bool FCMCDHandler::InitializeInternal(EInitFrom InInitFrom, const FString& InCon
 		{
 			PlatformKey = TEXT("com.epicgames.platform-id");
 		}
+		// Likewise for the bandwidth limit reason.
+		if (!(Config->TryGetStringField(TEXT("limitreasonKey"), LimitReasonKey)))
+		{
+			LimitReasonKey = TEXT("com.epicgames.limit-reason");
+		}
 
 		// Does the config allow or prohibit the use of parameters conveyed in the playlist?
 		bool bAllowPlaylistParams = false;
@@ -558,11 +563,11 @@ void FCMCDHandler::SetPlayableBitrateRange(Electra::EStreamType InStreamType, in
 	Bandwidths.Add(InStreamType, MoveTemp(bw));
 }
 
-void FCMCDHandler::SetBandwidthLimit(Electra::EStreamType InStreamType, int32 InLimitedBitrate)
+void FCMCDHandler::SetBandwidthLimit(Electra::EStreamType InStreamType, int32 InLimitedBitrate, const FString& InReason)
 {
 	if (InLimitedBitrate > 0)
 	{
-		BandwidthLimits.Add(InStreamType, InLimitedBitrate);
+		BandwidthLimits.Add(InStreamType, FBandwidthLimit(InReason, InLimitedBitrate));
 	}
 	else
 	{
@@ -770,6 +775,7 @@ void FCMCDHandler::Add_common(FReqHeaders& OutHeaders, const FReportElement& InP
 	Add_su(OutHeaders, InParams);
 	Add_v(OutHeaders, InParams);
 	Add_platform(OutHeaders, InParams);
+	Add_limitreason(OutHeaders, InParams);
 
 	// v2: ec, ltc, msd, pb, pt, sn, sta
 	Add_ec(OutHeaders, InParams);
@@ -1235,7 +1241,25 @@ void FCMCDHandler::Add_platform(FReqHeaders& OutHeaders, const FReportElement& I
 	}
 }
 
-
+void FCMCDHandler::Add_limitreason(FReqHeaders& OutHeaders, const FReportElement& InParams)
+{
+	if (LimitReasonKey.Len())
+	{
+		FString Reason;
+		if (BandwidthLimits.Contains(Electra::EStreamType::Video))
+		{
+			Reason = BandwidthLimits[Electra::EStreamType::Video].Reason;
+		}
+		else if (BandwidthLimits.Contains(Electra::EStreamType::Audio))
+		{
+			Reason = BandwidthLimits[Electra::EStreamType::Audio].Reason;
+		}
+		if (Reason.Len())
+		{
+			OutHeaders.Object.Emplace(FString::Printf(TEXT("%s=\"%s\""), *LimitReasonKey, *Reason));
+		}
+	}
+}
 
 void FCMCDHandler::Add_ec(FReqHeaders& OutHeaders, const FReportElement& InParams)
 {
@@ -1533,24 +1557,24 @@ void FCMCDHandler::Add_tpb(FReqHeaders& OutHeaders, EObjectType InObject, const 
 	{
 		if (BandwidthLimits.Contains(Electra::EStreamType::Video) && BandwidthLimits.Contains(Electra::EStreamType::Audio))
 		{
-			OutHeaders.Object.Emplace(FString::Printf(TEXT("tpb=(%d;v %d;a)"), BandwidthLimits[Electra::EStreamType::Video] / 1000, BandwidthLimits[Electra::EStreamType::Audio] / 1000));
+			OutHeaders.Object.Emplace(FString::Printf(TEXT("tpb=(%d;v %d;a)"), BandwidthLimits[Electra::EStreamType::Video].Limit / 1000, BandwidthLimits[Electra::EStreamType::Audio].Limit / 1000));
 		}
 		else if (BandwidthLimits.Contains(Electra::EStreamType::Video))
 		{
-			OutHeaders.Object.Emplace(FString::Printf(TEXT("tpb=(%d;v)"), BandwidthLimits[Electra::EStreamType::Video] / 1000));
+			OutHeaders.Object.Emplace(FString::Printf(TEXT("tpb=(%d;v)"), BandwidthLimits[Electra::EStreamType::Video].Limit / 1000));
 		}
 		else if (BandwidthLimits.Contains(Electra::EStreamType::Audio))
 		{
-			OutHeaders.Object.Emplace(FString::Printf(TEXT("tpb=(%d;a)"), BandwidthLimits[Electra::EStreamType::Audio] / 1000));
+			OutHeaders.Object.Emplace(FString::Printf(TEXT("tpb=(%d;a)"), BandwidthLimits[Electra::EStreamType::Audio].Limit / 1000));
 		}
 	}
 	else if ((InObject == EObjectType::VideoOnly || InObject == EObjectType::MuxedAudioAndVideo) && BandwidthLimits.Contains(Electra::EStreamType::Video))
 	{
-		OutHeaders.Object.Emplace(FString::Printf(TEXT("tpb=(%d;v)"), BandwidthLimits[Electra::EStreamType::Video] / 1000));
+		OutHeaders.Object.Emplace(FString::Printf(TEXT("tpb=(%d;v)"), BandwidthLimits[Electra::EStreamType::Video].Limit / 1000));
 	}
 	else if (InObject == EObjectType::AudioOnly && BandwidthLimits.Contains(Electra::EStreamType::Audio))
 	{
-		OutHeaders.Object.Emplace(FString::Printf(TEXT("tpb=(%d;a)"), BandwidthLimits[Electra::EStreamType::Audio] / 1000));
+		OutHeaders.Object.Emplace(FString::Printf(TEXT("tpb=(%d;a)"), BandwidthLimits[Electra::EStreamType::Audio].Limit / 1000));
 	}
 }
 

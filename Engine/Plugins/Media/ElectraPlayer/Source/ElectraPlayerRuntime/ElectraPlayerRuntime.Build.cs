@@ -17,6 +17,9 @@ namespace UnrealBuildTool.Rules
 
 			bRequiresPlatformSDK = true;
 
+            // Currently experimental only.
+            bool bEnableBandwidthAllocator = false;
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
@@ -48,6 +51,17 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"ElectraPlayerRuntime/Private/Runtime",
 				});
+
+            if (bEnableBandwidthAllocator)
+            {
+			    PrivateDefinitions.Add("ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR=1");
+			    PrivateDependencyModuleNames.AddRange(
+				    new string[] {
+					    "DownlinkBandwidthManager",
+                        "DownlinkBandwidthAllocator",
+                        "DownlinkBandwidthMeasurementTool"
+				});
+            }
 
 			//
 			// Common platform setup...

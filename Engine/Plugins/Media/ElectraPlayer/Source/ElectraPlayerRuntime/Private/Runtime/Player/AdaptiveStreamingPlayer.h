@@ -319,9 +319,6 @@ public:
 	// Manual stream selection functions
 	//
 
-	//! Sets the highest bitrate when selecting a candidate stream.
-	virtual void SetBitrateCeiling(int32 HighestSelectableBitrate) = 0;
-
 	//! Sets the maximum resolution to use. Set both to 0 to disable, set only one to limit widht or height only.
 	//! Setting both will limit on either width or height, whichever limits first.
 	virtual void SetMaxResolution(int32 MaxWidth, int32 MaxHeight) = 0;

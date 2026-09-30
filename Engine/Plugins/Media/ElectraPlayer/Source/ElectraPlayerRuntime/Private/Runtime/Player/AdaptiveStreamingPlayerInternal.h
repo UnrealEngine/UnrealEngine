@@ -1182,7 +1182,6 @@ public:
 	void GetSelectedTrackAttributes(FStreamSelectionAttributes& OutAttributes, EStreamType StreamType) const override;
 	void GetReplayEventState(FEventReplayState& OutReplayEventState) const override;
 
-	void SetBitrateCeiling(int32 highestSelectableBitrate) override;
 	void SetMaxResolution(int32 MaxWidth, int32 MaxHeight) override;
 
 	//void SelectTrackByMetadata(EStreamType StreamType, const FTrackMetadata& StreamMetadata) override;
@@ -1655,7 +1654,6 @@ private:
 				Pause,
 				Resume,
 				Close,
-				ChangeBitrate,
 				LimitResolution,
 				SelectTrackByMetadata,
 				SelectTrackByAttributes,
@@ -1798,14 +1796,6 @@ private:
 			FMessage Msg;
 			Msg.Type = FMessage::EType::Close;
 			Msg.Data.Emplace<FMessage::FEvent>(MoveTemp(ev));
-			TriggerSharedWorkerThread(MoveTemp(Msg));
-		}
-		void SendBitrateMessage(EStreamType /*InType*/, int32 InValue, int32 /*InWhich*/)
-		{
-			FMessage::FBitrate br { InValue };
-			FMessage Msg;
-			Msg.Type = FMessage::EType::ChangeBitrate;
-			Msg.Data.Emplace<FMessage::FBitrate>(MoveTemp(br));
 			TriggerSharedWorkerThread(MoveTemp(Msg));
 		}
 		void SendPlayerSessionMessage(const TSharedPtrTS<IPlayerMessage>& InMessage)
@@ -2430,7 +2420,6 @@ private:
 	TSharedPtrTS<FCMCDHandler>											CMCDHandler;
 
 	TSharedPtrTS<IAdaptiveStreamSelector>								StreamSelector;
-	int32																BitrateCeiling;
 	int32																VideoResolutionLimitWidth;
 	int32																VideoResolutionLimitHeight;
 

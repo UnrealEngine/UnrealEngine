@@ -113,7 +113,6 @@ FAdaptiveStreamingPlayer::FAdaptiveStreamingPlayer(const IAdaptiveStreamingPlaye
 	NextLoopStates.Empty();
 	bFirstSegmentRequestIsForLooping = false;
 
-	BitrateCeiling = 0;
 	VideoResolutionLimitWidth = 0;
 	VideoResolutionLimitHeight = 0;
 
@@ -948,18 +947,6 @@ void FAdaptiveStreamingPlayer::GetSelectedTrackAttributes(FStreamSelectionAttrib
 
 //-----------------------------------------------------------------------------
 /**
- * Sets the highest bitrate when selecting a candidate stream.
- *
- * @param highestSelectableBitrate
- */
-void FAdaptiveStreamingPlayer::SetBitrateCeiling(int32 highestSelectableBitrate)
-{
-	WorkerThread.SendBitrateMessage(EStreamType::Video, highestSelectableBitrate, 1);
-}
-
-
-//-----------------------------------------------------------------------------
-/**
  * Sets the maximum resolution to use. Set both to 0 to disable, set only one to limit widht or height only.
  * Setting both will limit on either width or height, whichever limits first.
  *
@@ -1639,14 +1626,6 @@ bool FAdaptiveStreamingPlayer::InternalHandleThreadMessages()
 				{
 					ev.Event->Signal();
 				}
-				break;
-			}
-
-			case FWorkerThreadMessages::FMessage::EType::ChangeBitrate:
-			{
-				FWorkerThreadMessages::FMessage::FBitrate& ev = msg.Data.Get<FWorkerThreadMessages::FMessage::FBitrate>();
-				BitrateCeiling = ev.Value;
-				StreamSelector->SetBandwidthCeiling(BitrateCeiling);
 				break;
 			}
 
@@ -4466,7 +4445,6 @@ void FAdaptiveStreamingPlayer::InternalStartAt(const FSeekParam& NewPosition, co
 #endif
 
 	// (Re-)configure the stream selector
-	StreamSelector->SetBandwidthCeiling(BitrateCeiling);
 	StreamSelector->SetMaxVideoResolution(VideoResolutionLimitWidth, VideoResolutionLimitHeight);
 
 	// Create the stream reader

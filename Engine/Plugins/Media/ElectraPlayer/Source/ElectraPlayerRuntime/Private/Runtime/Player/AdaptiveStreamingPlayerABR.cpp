@@ -16,6 +16,16 @@
 #include "Utilities/Utilities.h"
 #include "Utilities/URLParser.h"
 
+#include "ElectraPlayerMisc.h"
+#include <atomic>
+
+#ifndef ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
+#define ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR 0
+#endif
+#if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
+#include "DownlinkBandwidthManager.h"
+#endif
+
 // --------------------------------------------------------------------------------------------------------------------
 #include "HAL/IConsoleManager.h"
 static TAutoConsoleVariable<bool> CVarElectraABRVODMethod(
@@ -23,6 +33,23 @@ static TAutoConsoleVariable<bool> CVarElectraABRVODMethod(
 	false,
 	TEXT("true to use old VoD ABR, false (default) to use new one."),
 	ECVF_Default);
+
+
+#if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
+// This cvar is intended to be changed during startup only, not during playback.
+static TAutoConsoleVariable<bool> CVarElectraABREnableBA(
+	TEXT("Electra.ABR.bEnableBA"),
+	false,
+	TEXT("true to enable bandwidth allocator, false to ignore it."),
+	ECVF_Default);
+
+// This cvar is intended to be changed during startup only, not during playback.
+static TAutoConsoleVariable<bool> CVarElectraABRIgnoreBA(
+	TEXT("Electra.ABR.bIgnoreBA"),
+	true,
+	TEXT("true to ignore bandwidth allocator allotment, false to apply it."),
+	ECVF_Default);
+#endif
 // --------------------------------------------------------------------------------------------------------------------
 
 
@@ -35,7 +62,6 @@ namespace Electra
 		FAdaptiveStreamSelector(IPlayerSessionServices* PlayerSessionServices, IPlayerABRLiveControl* InPlayerLiveControl);
 		virtual ~FAdaptiveStreamSelector();
 		void SetFormatType(EMediaFormatType FormatType) override;
-		void SetBandwidthCeiling(int32 HighestManifestBitrate) override;
 		void SetMaxVideoResolution(int32 MaxWidth, int32 MaxHeight) override;
 		void SetCurrentPlaybackPeriod(EStreamType InStreamType, TSharedPtrTS<IManifest::IPlayPeriod> InCurrentPlayPeriod) override;
 		void SetBandwidth(int64 bitsPerSecond) override;
@@ -99,10 +125,19 @@ namespace Electra
 		FIntPoint GetMaxStreamResolution() override
 		{ return MaxStreamResolution; }
 		int32 GetBandwidthCeiling() override
-		{ return BandwidthCeiling; }
+		{
+			int32 ba = AllotedBABandwidth;
+			return Utils::Min(BandwidthCeiling, ba);
+		}
+		void SetBAAllotment(int32 InAllotment)
+		{
+			// <= 0 indicates that there is no restriction, so set a large value.
+			UpdatedAllotedBABandwidth = InAllotment > 0 ? InAllotment : 0x7fffffff;
+		}
 
 		void UpdateCurrentPlaybackPeriods();
 		void UpdateCMCDLimits();
+		void UpdateBA();
 		ESegmentAction SelectSuitableStreamByType(FTimeValue& OutDelay, TSharedPtrTS<const IStreamSegment> CurrentSegment, TSharedPtrTS<IManifest::IPlayPeriod> CurrentPlayPeriod, EStreamType StreamType);
 
 		FTimeValue ABRGetPlayPosition() const override
@@ -137,25 +172,185 @@ namespace Electra
 		{ PlayerLiveControl->ABRTriggerPlaylistRefresh(); }
 
 
-		IPlayerSessionServices*								PlayerSessionServices;
-		IPlayerABRLiveControl*								PlayerLiveControl;
+		IPlayerSessionServices* PlayerSessionServices;
+		IPlayerABRLiveControl* PlayerLiveControl;
 
-		FCriticalSection									AccessMutex;
-		TSharedPtrTS<IManifest::IPlayPeriod>				CurrentPlayPeriodVideo;
-		TSharedPtrTS<IManifest::IPlayPeriod>				CurrentPlayPeriodAudio;
+		FCriticalSection AccessMutex;
+		TSharedPtrTS<IManifest::IPlayPeriod> CurrentPlayPeriodVideo;
+		TSharedPtrTS<IManifest::IPlayPeriod> CurrentPlayPeriodAudio;
 
-		TArray<TSharedPtrTS<FABRStreamInformation>>			StreamInformationVideo;
-		TArray<TSharedPtrTS<FABRStreamInformation>>			StreamInformationAudio;
-		FString												CurrentVideoAdaptationSetID;
-		FString												CurrentAudioAdaptationSetID;
+		TArray<TSharedPtrTS<FABRStreamInformation>> StreamInformationVideo;
+		TArray<TSharedPtrTS<FABRStreamInformation>> StreamInformationAudio;
+		FString CurrentVideoAdaptationSetID;
+		FString CurrentAudioAdaptationSetID;
 
-		TArray<FDenylistedStream>							DenylistedExternally;
+		TArray<FDenylistedStream> DenylistedExternally;
 
-		FIntPoint											MaxStreamResolution;
-		int32												BandwidthCeiling = 0x7fffffff;
+		FIntPoint MaxStreamResolution;
+		// Currently a const until we allow it to be set externally.
+		const int32 BandwidthCeiling = 0x7fffffff;
+		std::atomic<int32> AllotedBABandwidth { 0x7fffffff };
+		std::atomic<int32> UpdatedAllotedBABandwidth { 0x7fffffff };
 
-		TUniquePtr<IABRRule>								ABRMethod;
+		TUniquePtr<IABRRule> ABRMethod;
+
+		struct FBAInstanceConfig : public IABRRule::FABRSwitchParams
+		{
+			int64 MaxStreamBandwidth = 0;
+			int64 AdditionalStreamBandwidth = 0;
+			int64 AllocatedBandwidth = 0;
+		};
+		FBAInstanceConfig BAInstanceConfig;
+
+#if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
+		static FCriticalSection BALock;
+		static TMap<FAdaptiveStreamSelector*, FBAInstanceConfig*> BAInstanceConfigs;
+		static UE::BandwidthManager::FServiceHandleID BAServiceHandle;
+		static std::atomic<int64> BAUpdatedAllocatedBW;
+		static std::atomic<int64> BAPreviousAllocatedBW;
+		static int64 BARequestedBW;
+
+		static void AddBAInstance(FAdaptiveStreamSelector* InThis)
+		{
+			FScopeLock lock(&BALock);
+			BAInstanceConfigs.Add(InThis, &InThis->BAInstanceConfig);
+			// Number of instances has changed, so we invalidate the previous distributions to force a recalculation.
+			BAPreviousAllocatedBW = -1;
+		}
+		static void RemoveBAInstance(FAdaptiveStreamSelector* InThis)
+		{
+			FScopeLock lock(&BALock);
+			BAInstanceConfigs.Remove(InThis);
+			// Number of instances has changed, so we invalidate the previous distributions to force a recalculation.
+			BAPreviousAllocatedBW = -1;
+			if (BAInstanceConfigs.IsEmpty())
+			{
+				if (BAServiceHandle != UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+				{
+					FDownlinkBandwidthManager::Get().UnregisterMonitoredService(BAServiceHandle);
+					BARequestedBW = 0;
+					BAUpdatedAllocatedBW = 0;
+					BAServiceHandle = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
+				}
+			}
+			else
+			{
+				lock.Unlock();
+				UpdateBAInstances();
+			}
+		}
+		static void UpdateBAInstances()
+		{
+			if (!CVarElectraABREnableBA.GetValueOnAnyThread())
+			{
+				return;
+			}
+
+			// To check if BA has usable values we check if it has made any measurement
+			// until there's a dedicated method to determine this.
+			const double LastBAMeasurementTime = FDownlinkBandwidthManager::Get().GetLastMeasurementTimeSec();
+			if (LastBAMeasurementTime <= 0.0)
+			{
+				return;
+			}
+
+			auto CalcBandwidthSum = []() -> int64
+			{
+				int64 Sum = 0;
+				for(auto &It : BAInstanceConfigs)
+				{
+					Sum += It.Value->MaxStreamBandwidth + It.Value->AdditionalStreamBandwidth;
+				}
+				return Sum;
+			};
+
+			BALock.Lock();
+			bool bActiveInstances = !BAInstanceConfigs.IsEmpty();
+			int64 BandwidthSum = CalcBandwidthSum();
+			// A cumulated bandwidth sum can be zero only when an external limit (ie resolution limit)
+			// is applied before the player has loaded the playlist. We ignore this until the player is ready to go.
+			if (BandwidthSum <= 0)
+			{
+				BALock.Unlock();
+				return;
+			}
+			bool bChanged = false;
+			if (BAServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+			{
+				BAPreviousAllocatedBW = -1;
+				BAUpdatedAllocatedBW = 0;
+				BARequestedBW = BandwidthSum;
+				UE::BandwidthManager::FManagedServiceConfigurableData Cfg;
+				Cfg.GuaranteedBandwidthInKbps = static_cast<int32>(BandwidthSum / 1000);
+				Cfg.InGameplayPriority = UE::BandwidthManager::HighPriority;
+				Cfg.IdleGameplayPriority = UE::BandwidthManager::HighPriority;
+				BAServiceHandle = FDownlinkBandwidthManager::Get().RegisterMonitoredService(TEXT("Electra Player"), Cfg, false,
+					[](int32 AllottedBandwidthKbps)
+				{
+					UE_LOGF(LogElectraPlayer, Log, "FAdaptiveStreamSelector: Bandwidth allocator assigned %d Kbps, asked for %d Kbps", AllottedBandwidthKbps, (int32)(BARequestedBW/1000));
+					BAUpdatedAllocatedBW = static_cast<int64>(AllottedBandwidthKbps) * 1000;
+				});
+				bChanged = true;
+			}
+			bChanged |= BandwidthSum != BARequestedBW;
+			if (bChanged)
+			{
+				BARequestedBW = BandwidthSum;
+				BAPreviousAllocatedBW = -1;
+			}
+			BALock.Unlock();
+			if (bChanged)
+			{
+				FDownlinkBandwidthManager::Get().UpdateServiceGuaranteedAvailableBandwidth(BAServiceHandle, static_cast<int32>(BandwidthSum / 1000));
+				FDownlinkBandwidthManager::Get().SetActivationForService(BAServiceHandle, bActiveInstances);
+			}
+		}
+		static void RefreshBAAllotments()
+		{
+			const bool bIgnoreBA = CVarElectraABRIgnoreBA.GetValueOnAnyThread() || !CVarElectraABREnableBA.GetValueOnAnyThread();
+			FScopeLock lock(&BALock);
+			if (bIgnoreBA)
+			{
+				for(auto &It : BAInstanceConfigs)
+				{
+					It.Key->SetBAAllotment(-1);
+				}
+				BAPreviousAllocatedBW = -1;
+			}
+			else if (BAUpdatedAllocatedBW && BAUpdatedAllocatedBW != BAPreviousAllocatedBW)
+			{
+				BAPreviousAllocatedBW = BAUpdatedAllocatedBW.load();
+
+				for(auto &It : BAInstanceConfigs)
+				{
+					if (BARequestedBW > 0)
+					{
+						const double Percentage = (double)It.Value->MaxStreamBandwidth / BARequestedBW;
+						const int32 AllocatedCeiling = static_cast<int32>(BAUpdatedAllocatedBW * Percentage);
+						It.Key->SetBAAllotment(AllocatedCeiling);
+					}
+					else
+					{
+						It.Key->SetBAAllotment(0);
+					}
+				}
+			}
+		}
+#else
+		static void AddBAInstance(FAdaptiveStreamSelector* /*InThis*/) {}
+		static void RemoveBAInstance(FAdaptiveStreamSelector* /*InThis*/) {}
+		static void UpdateBAInstances() {}
+		static void RefreshBAAllotments() {}
+#endif
 	};
+#if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
+	FCriticalSection FAdaptiveStreamSelector::BALock;
+	TMap<FAdaptiveStreamSelector*, FAdaptiveStreamSelector::FBAInstanceConfig*> FAdaptiveStreamSelector::BAInstanceConfigs;
+	UE::BandwidthManager::FServiceHandleID FAdaptiveStreamSelector::BAServiceHandle {UE_INVALID_BANDWIDTH_SERVICE_HANDLE};
+	std::atomic<int64> FAdaptiveStreamSelector::BAUpdatedAllocatedBW {0};
+	std::atomic<int64> FAdaptiveStreamSelector::BAPreviousAllocatedBW {-1};
+	int64 FAdaptiveStreamSelector::BARequestedBW = 0;
+#endif
 
 
 
@@ -185,6 +380,7 @@ namespace Electra
 		, PlayerLiveControl(InPlayerLiveControl)
 	{
 		MaxStreamResolution.X = MaxStreamResolution.Y = 32768;
+		AddBAInstance(this);
 	}
 
 	//-----------------------------------------------------------------------------
@@ -193,6 +389,7 @@ namespace Electra
 	 */
 	FAdaptiveStreamSelector::~FAdaptiveStreamSelector()
 	{
+		RemoveBAInstance(this);
 	}
 
 	//-----------------------------------------------------------------------------
@@ -232,6 +429,11 @@ namespace Electra
 				PresentationType = PlayerLiveControl->ABRGetLowLatencyDescriptor().IsValid() ? EABRPresentationType::LowLatency : EABRPresentationType::Live;
 				ABRMethod.Reset(IABRLiveStream::Create(this, InFormatType, PresentationType));
 			}
+		}
+		// Get the default switching configuration. This may change during playback.
+		if (ABRMethod)
+		{
+			ABRMethod->GetSwitchParams(BAInstanceConfig);
 		}
 	}
 
@@ -343,7 +545,14 @@ namespace Electra
 		{
 			ABRMethod->RepresentationsChanged(EStreamType::Video, CurrentPlayPeriodVideo);
 			ABRMethod->RepresentationsChanged(EStreamType::Audio, CurrentPlayPeriodAudio);
+
+			// Get an updated set of switching parameters.
+			ABRMethod->GetSwitchParams(BAInstanceConfig);
 		}
+
+		// Update bandwidth allocator
+		UpdateBA();
+
 		// Update CMCD as well.
 		UpdateCMCDLimits();
 	}
@@ -357,7 +566,7 @@ namespace Electra
 	 */
 	void FAdaptiveStreamSelector::SetCurrentPlaybackPeriod(EStreamType InStreamType, TSharedPtrTS<IManifest::IPlayPeriod> InCurrentPlayPeriod)
 	{
-		FScopeLock lock(&AccessMutex);
+		AccessMutex.Lock();
 		if (InStreamType == EStreamType::Video)
 		{
 			CurrentPlayPeriodVideo = InCurrentPlayPeriod;
@@ -366,7 +575,9 @@ namespace Electra
 		{
 			CurrentPlayPeriodAudio = InCurrentPlayPeriod;
 		}
+		AccessMutex.Unlock();
 		UpdateCurrentPlaybackPeriods();
+		UpdateBAInstances();
 	}
 
 	//-----------------------------------------------------------------------------
@@ -397,48 +608,115 @@ namespace Electra
 
 	//-----------------------------------------------------------------------------
 	/**
-	 * Sets a highest bandwidth limit for a stream type. Call with 0 to disable.
-	 *
-	 * @param InHighestManifestBitrate
-	 */
-	void FAdaptiveStreamSelector::SetBandwidthCeiling(int32 InHighestManifestBitrate)
-	{
-		FScopeLock lock(&AccessMutex);
-		BandwidthCeiling = InHighestManifestBitrate > 0 ? InHighestManifestBitrate : 0x7fffffff;
-		UpdateCMCDLimits();
-	}
-
-	//-----------------------------------------------------------------------------
-	/**
 	 * Updates the CMCD handler with current limits.
 	 */
 	void FAdaptiveStreamSelector::UpdateCMCDLimits()
 	{
 		if (auto cmcdHdlr = PlayerSessionServices->GetCMCDHandler())
 		{
-			// If we have video then this applies to video bitrate only.
-			auto GetLowest = [&](const TArray<TSharedPtrTS<FABRStreamInformation>>& InSI, int32 MaxW=0, int32 MaxH=0) -> int32
+			auto GetLowestByBW = [&](const TArray<TSharedPtrTS<FABRStreamInformation>>& InSI) -> int32
 			{
-				int32 Best = 0, Lowest = 0x7fffffff, Highest = 0;
-				for(auto &It : InSI)
+				const int32 Ceil = GetBandwidthCeiling();
+				for(int32 i=InSI.Num()-1; i>=0; --i)
 				{
-					Highest = It->Bitrate > Highest ? It->Bitrate : Highest;
-					Lowest = It->Bitrate < Lowest ? It->Bitrate : Lowest;
-					Best = (It->Bitrate > Best && It->Bitrate <= BandwidthCeiling && !It->ExceedsLimit(FIntPoint(MaxW, MaxH))) ? It->Bitrate : Best;
+					if (i==0 || InSI[i]->Bitrate <= Ceil)
+					{
+						// If the best candidate is also the highest bitrate return 0 to indicate no limit,
+						// otherwise return the bitrate.
+						return i == InSI.Num()-1 ? 0 : InSI[i]->Bitrate;
+					}
 				}
-				// If the current best is also the best overall, return 0 to indicate no artificial limit.
-				return Best == Highest ? 0 : Best > Lowest ? Best : Lowest;
+				return 0;
 			};
-			cmcdHdlr->SetBandwidthLimit(EStreamType::Video, 0);
-			cmcdHdlr->SetBandwidthLimit(EStreamType::Audio, 0);
-			cmcdHdlr->SetBandwidthLimit(EStreamType::Subtitle, 0);
+			auto GetLowestByReso = [&](const TArray<TSharedPtrTS<FABRStreamInformation>>& InSI, int32 MaxW, int32 MaxH) -> int32
+			{
+				TArray<int32> Candidates;
+				for(int32 i=0; i<InSI.Num(); ++i)
+				{
+					if (!InSI[i]->ExceedsLimit(FIntPoint(MaxW, MaxH)))
+					{
+						Candidates.Emplace(i);
+					}
+				}
+				if (Candidates.IsEmpty())
+				{
+					return InSI.IsEmpty() ? 0 : InSI[0]->Bitrate;
+				}
+				// If the best candidate is also the highest bitrate return 0 to indicate no limit.
+				return Candidates.Last() == InSI.Num()-1 ? 0 : InSI[Candidates.Last()]->Bitrate;
+			};
+			cmcdHdlr->SetBandwidthLimit(EStreamType::Video, 0, FString());
+			cmcdHdlr->SetBandwidthLimit(EStreamType::Audio, 0, FString());
+			cmcdHdlr->SetBandwidthLimit(EStreamType::Subtitle, 0, FString());
 			if (StreamInformationVideo.Num())
 			{
-				cmcdHdlr->SetBandwidthLimit(EStreamType::Video, GetLowest(StreamInformationVideo, MaxStreamResolution.X, MaxStreamResolution.Y));
+				const int32 LimitBW = GetLowestByBW(StreamInformationVideo);
+				const int32 LimitReso = GetLowestByReso(StreamInformationVideo, MaxStreamResolution.X, MaxStreamResolution.Y);
+				int32 Limit = 0;
+				FString Reason;
+				if (LimitBW && LimitReso)
+				{
+					Reason = LimitBW < LimitReso ? TEXT("ba") : TEXT("dim");
+					Limit = Utils::Min(LimitBW, LimitReso);
+				}
+				else if (LimitBW)
+				{
+					Reason = TEXT("ba");
+					Limit = LimitBW;
+				}
+				else if (LimitReso)
+				{
+					Reason = TEXT("dim");
+					Limit = LimitReso;
+				}
+				cmcdHdlr->SetBandwidthLimit(EStreamType::Video, Limit, Reason);
 			}
 			else if (StreamInformationAudio.Num())
 			{
-				cmcdHdlr->SetBandwidthLimit(EStreamType::Audio, GetLowest(StreamInformationAudio));
+				const int32 LimitBW = GetLowestByBW(StreamInformationAudio);
+				cmcdHdlr->SetBandwidthLimit(EStreamType::Audio, LimitBW, LimitBW ? TEXT("ba") : TEXT(""));
+			}
+		}
+	}
+
+	void FAdaptiveStreamSelector::UpdateBA()
+	{
+		double HighestBitrate = 0.0;
+		int64 AddSecondaryBitrate = 0;
+		if (StreamInformationVideo.Num())
+		{
+			HighestBitrate = StreamInformationVideo[0]->Bitrate;
+			for(int32 i=StreamInformationVideo.Num()-1; i>=0; --i)
+			{
+				if (!StreamInformationVideo[i]->ExceedsLimit(FIntPoint(MaxStreamResolution.X, MaxStreamResolution.Y)))
+				{
+					HighestBitrate = StreamInformationVideo[i]->Bitrate;
+					break;
+				}
+			}
+			if (StreamInformationAudio.Num())
+			{
+				AddSecondaryBitrate = StreamInformationAudio.Last()->Bitrate;
+			}
+		}
+		else if (StreamInformationAudio.Num())
+		{
+			HighestBitrate = StreamInformationAudio.Last()->Bitrate;
+		}
+		if (HighestBitrate)
+		{
+			// The ABR method uses only a fraction of the available bandwidth in its consideration. We apply the inverse to increase what we
+			// need to ensure we have headroom for quality upswitching.
+			HighestBitrate = HighestBitrate / (BAInstanceConfig.UsableBandwidthScaleFactor > 0.0 ? BAInstanceConfig.UsableBandwidthScaleFactor : 1.0);
+			// The ABR may want to have a little boost factor for its decision making.
+			HighestBitrate = HighestBitrate * (BAInstanceConfig.MinimumUpswitchScaleFactor > 0.0 ? BAInstanceConfig.MinimumUpswitchScaleFactor : 1.0) + BAInstanceConfig.MinimumUpswitchAddConstBps;
+
+			// Any change from the previous settings.
+			if (static_cast<int64>(HighestBitrate) != BAInstanceConfig.MaxStreamBandwidth ||
+				BAInstanceConfig.AdditionalStreamBandwidth != AddSecondaryBitrate)
+			{
+				BAInstanceConfig.MaxStreamBandwidth = static_cast<int64>(HighestBitrate);
+				BAInstanceConfig.AdditionalStreamBandwidth = AddSecondaryBitrate;
 			}
 		}
 	}
@@ -455,7 +733,11 @@ namespace Electra
 		FScopeLock lock(&AccessMutex);
 		MaxStreamResolution.X = InMaxWidth;
 		MaxStreamResolution.Y = InMaxHeight;
+		UpdateBA();
 		UpdateCMCDLimits();
+		// Update the bandwidth allocator instance. The access mutex must not be held for this.
+		lock.Unlock();
+		UpdateBAInstances();
 	}
 
 	//-----------------------------------------------------------------------------
@@ -496,6 +778,7 @@ namespace Electra
 	void FAdaptiveStreamSelector::PathwayChanged(const FString& InNewPathway)
 	{
 		UpdateCurrentPlaybackPeriods();
+		UpdateBAInstances();
 	}
 
 	//-----------------------------------------------------------------------------
@@ -724,6 +1007,15 @@ namespace Electra
 	IAdaptiveStreamSelector::ESegmentAction FAdaptiveStreamSelector::SelectSuitableStreamByType(FTimeValue& OutDelay, TSharedPtrTS<const IStreamSegment> CurrentSegment, TSharedPtrTS<IManifest::IPlayPeriod> CurrentPlayPeriod, EStreamType StreamType)
 	{
 		FTimeValue TimeNow = PlayerSessionServices->GetSynchronizedUTCTime()->GetTime();
+
+		// Update all instance BA allotments.
+		RefreshBAAllotments();
+		// If the limit has changed we update CMCD with the new value.
+		if (UpdatedAllotedBABandwidth != AllotedBABandwidth)
+		{
+			AllotedBABandwidth = UpdatedAllotedBABandwidth.load();
+			UpdateCMCDLimits();
+		}
 
 		// Get the initial list of representations that are currently possible to choose from.
 		TArray<TSharedPtrTS<FABRStreamInformation>> CandidateRepresentations;
