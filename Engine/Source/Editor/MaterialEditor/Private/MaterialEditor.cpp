@@ -156,6 +156,7 @@
 #include "Engine/Selection.h"
 #include "Materials/Material.h"
 #include "AdvancedPreviewSceneModule.h"
+#include "GraphEditorSettings.h"
 #include "MaterialLayersFunctionsCustomization.h"
 #include "MaterialEditor/MaterialEditorPreviewParameters.h"
 #include "SMaterialLayersFunctionsTree.h"
@@ -6427,24 +6428,38 @@ UMaterialExpressionComment* FMaterialEditor::CreateNewMaterialExpressionComment(
 		FScopedMaterialChecker Checker{ this, __FUNCTION__ };
 		ModifyMaterial();
 
-		int32 CommentPosX = NodePos.X;
-		int32 CommentPosY = NodePos.Y;
-		int32 CommentSizeX = 400;
-		int32 CommentSizeY = 100;
+		UObject* ExpressionOuter = Material;
+		if (MaterialFunction)
+		{
+			ExpressionOuter = MaterialFunction;
+		}
+
+		NewComment = NewObject<UMaterialExpressionComment>(ExpressionOuter, NAME_None, RF_Transactional);
+
+		// Add to the list of comments associated with this material.
+		Material->GetExpressionCollection().AddComment( NewComment );
 
 		FSlateRect Bounds;
 		if (FocusedGraphEd && FocusedGraphEd->GetBoundsForSelectedNodes(Bounds, 50.0f))
 		{
-			CommentPosX = Bounds.Left;
-			CommentPosY = Bounds.Top;
+			NewComment->MaterialExpressionEditorX = Bounds.Left;
+			NewComment->MaterialExpressionEditorY = Bounds.Top;
 
 			FVector2D Size = Bounds.GetSize();
-			CommentSizeX = Size.X;
-			CommentSizeY = Size.Y;
+			NewComment->SizeX = Size.X;
+			NewComment->SizeY = Size.Y;
+		}
+		else
+		{
+
+			NewComment->MaterialExpressionEditorX = NodePos.X;
+			NewComment->MaterialExpressionEditorY = NodePos.Y;
+			NewComment->SizeX = 400;
+			NewComment->SizeY = 100;
 		}
 
-		const FString CommentText = NSLOCTEXT("K2Node", "CommentBlock_NewEmptyComment", "Comment").ToString();
-		NewComment = UMaterialEditingLibrary::CreateMaterialExpressionCommentEx(Material, MaterialFunction, CommentText, CommentPosX, CommentPosY, CommentSizeX, CommentSizeY);
+		NewComment->Text = NSLOCTEXT("K2Node", "CommentBlock_NewEmptyComment", "Comment").ToString();
+		NewComment->CommentColor = GetDefault<UGraphEditorSettings>()->DefaultCommentNodeTitleColor;
 
 		ExpressionGraph->AddComment(NewComment, true);
 
@@ -6761,7 +6776,8 @@ void FMaterialEditor::DeleteNodesInternal(const TArray<class UEdGraphNode*>& Nod
 			{
 				CommentNode->Modify();
 				CommentNode->BreakAllNodeLinks();
-				UMaterialEditingLibrary::DeleteMaterialExpressionCommentEx(Material, MaterialFunction, CommentNode->MaterialExpressionComment);
+				CommentNode->MaterialExpressionComment->Modify();
+				Material->GetExpressionCollection().RemoveComment( CommentNode->MaterialExpressionComment );
 			}
 
 			// Now that we are done with the node, remove it

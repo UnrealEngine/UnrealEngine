@@ -15,7 +15,6 @@ class UMaterialFunction;
 class UMaterialInstance;
 class FMaterialUpdateContext;
 class UMaterialInstanceConstant;
-class UMaterialExpressionComment;
 class URuntimeVirtualTexture;
 
 USTRUCT(BlueprintType)
@@ -92,30 +91,6 @@ public:
 	*/
 	static UE_API UMaterialExpression* CreateMaterialExpressionEx(UMaterial* Material, UMaterialFunction* MaterialFunction, TSubclassOf<UMaterialExpression> ExpressionClass,
 		UObject* SelectedAsset = nullptr, int32 NodePosX = 0, int32 NodePosY = 0, bool bAllowMarkingPackageDirty = true);
-
-	/**
-	*	Create a new comment box within the supplied material. Comments are stored separately from expressions and are never connected.
-	*	@note	If a MaterialFunction and Material are specified, the comment is added to Material and not MaterialFunction, following the same convention as CreateMaterialExpressionEx.
-	*	@param	Material					Material asset to add the comment to
-	*	@param	MaterialFunction			Specified if adding a comment to a MaterialFunction, used as Outer for the new comment object
-	*	@param	Text						Text displayed in the comment header
-	*	@param	NodePosX					X position of the comment box
-	*	@param	NodePosY					Y position of the comment box
-	*	@param	SizeX						Width of the comment box
-	*	@param	SizeY						Height of the comment box
-	*	@param	bAllowMarkingPackageDirty	Packages can't be marked dirty outside of the game thread. If this is false, package will need to be dirtied through other means.
-	*	@param	OutFailureReason			Populated with the reason when the comment could not be created; empty on success.
-	*	@return	The new comment, or null on failure.
-	*/
-	static UE_API UMaterialExpressionComment* CreateMaterialExpressionCommentEx(UMaterial* Material, UMaterialFunction* MaterialFunction, const FString& Text, int32 NodePosX = 0, int32 NodePosY = 0, int32 SizeX = 400, int32 SizeY = 100, bool bAllowMarkingPackageDirty = true, FText* OutFailureReason = nullptr);
-
-	/**
-	*	Remove a comment box from the supplied material or material function. Follows the same Material/MaterialFunction convention as CreateMaterialExpressionCommentEx.
-	*	@note	Unlike CreateMaterialExpressionCommentEx there is no bAllowMarkingPackageDirty: deletion transacts the comment via Modify(), which dirties the package regardless, so the flag could not be honoured. Off-game-thread callers create expressions (as Interchange import does) but do not delete them.
-	*	@param	OutFailureReason	Populated with the reason when the comment could not be removed; empty on success.
-	*	@return	true if the comment was found in the owner's comment list and removed
-	*/
-	static UE_API bool DeleteMaterialExpressionCommentEx(UMaterial* Material, UMaterialFunction* MaterialFunction, UMaterialExpressionComment* Comment, FText* OutFailureReason = nullptr);
 
 	/**
 	*	Rebuilds dependent Material Instance Editors
@@ -202,47 +177,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API UMaterialExpression* DuplicateMaterialExpression(UMaterial* Material, UMaterialFunction* MaterialFunction, UMaterialExpression* Expression);
-
-	/** Returns the comment boxes contained in this Material. Comments are not part of GetMaterialExpressions. */
-	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
-	static UE_API TArray<UMaterialExpressionComment*> GetMaterialExpressionComments(const UMaterial* Material);
-
-	/**
-	 *	Create a new comment box within the supplied material. The comment is placed in the root graph.
-	 *	An open Material Editor will not show the change until RefreshMaterialEditor is called.
-	 *	@param	Material			Material asset to add the comment to
-	 *	@param	Text				Text displayed in the comment header
-	 *	@param	NodePosX			X position of the comment box
-	 *	@param	NodePosY			Y position of the comment box
-	 *	@param	SizeX				Width of the comment box
-	 *	@param	SizeY				Height of the comment box
-	 *	@param	OutFailureReason	Populated on failure with the reason; empty on success.
-	 *	@return	The new comment, or null on failure.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
-	static UE_API UMaterialExpressionComment* CreateMaterialExpressionComment(UMaterial* Material, const FString& Text, FText& OutFailureReason, int32 NodePosX = 0, int32 NodePosY = 0, int32 SizeX = 400, int32 SizeY = 100);
-
-	/**
-	 *	Delete a comment box from a material. The comment must be owned by Material.
-	 *	@param	bOutSuccess			True when the comment was removed.
-	 *	@param	OutFailureReason	Populated on failure with the reason; empty on success.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
-	static UE_API void DeleteMaterialExpressionComment(UMaterial* Material, UMaterialExpressionComment* Comment, bool& bOutSuccess, FText& OutFailureReason);
-
-	/**
-	 *	Set the text, position, size, color and font size of an existing comment box on a material or material function.
-	 *	An open editor will not show the change until RefreshMaterialEditor or RefreshMaterialFunctionEditor is called.
-	 *	SizeX and SizeY below 1, and FontSize outside 1-1000, are clamped rather than rejected.
-	 *	@param	bOutSuccess			True when the comment was updated.
-	 *	@param	OutFailureReason	Populated on failure with the reason; empty on success.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
-	static UE_API void UpdateMaterialExpressionComment(UMaterialExpressionComment* Comment, const FString& Text, int32 NodePosX, int32 NodePosY, int32 SizeX, int32 SizeY, FLinearColor CommentColor, bool& bOutSuccess, FText& OutFailureReason, int32 FontSize);
-
-	/** Get the position and size of a comment box. All values are zero when Comment is null. */
-	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
-	static UE_API void GetMaterialExpressionCommentBounds(const UMaterialExpressionComment* Comment, int32& NodePosX, int32& NodePosY, int32& SizeX, int32& SizeY);
 
 	/** 
 	 *	Enable a particular usage for the supplied material (e.g. SkeletalMesh, ParticleSprite etc)
@@ -455,33 +389,6 @@ public:
 	/** Delete a specific expression from a material function. Will disconnect from other expressions. */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API void DeleteMaterialExpressionInFunction(UMaterialFunction* MaterialFunction, UMaterialExpression* Expression);
-
-	/** Returns the comment boxes contained in this Material Function. Comments are not part of GetMaterialFunctionExpressions. */
-	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
-	static UE_API TArray<UMaterialExpressionComment*> GetMaterialFunctionExpressionComments(const UMaterialFunction* MaterialFunction);
-
-	/**
-	 *	Create a new comment box within the supplied material function. The comment is placed in the root graph.
-	 *	An open Material Function Editor will not show the change until RefreshMaterialFunctionEditor is called.
-	 *	@param	MaterialFunction	Material function asset to add the comment to
-	 *	@param	Text				Text displayed in the comment header
-	 *	@param	NodePosX			X position of the comment box
-	 *	@param	NodePosY			Y position of the comment box
-	 *	@param	SizeX				Width of the comment box
-	 *	@param	SizeY				Height of the comment box
-	 *	@param	OutFailureReason	Populated on failure with the reason; empty on success.
-	 *	@return	The new comment, or null on failure.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
-	static UE_API UMaterialExpressionComment* CreateMaterialExpressionCommentInFunction(UMaterialFunction* MaterialFunction, const FString& Text, FText& OutFailureReason, int32 NodePosX = 0, int32 NodePosY = 0, int32 SizeX = 400, int32 SizeY = 100);
-
-	/**
-	 *	Delete a comment box from a material function. The comment must be owned by MaterialFunction.
-	 *	@param	bOutSuccess			True when the comment was removed.
-	 *	@param	OutFailureReason	Populated on failure with the reason; empty on success.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
-	static UE_API void DeleteMaterialExpressionCommentInFunction(UMaterialFunction* MaterialFunction, UMaterialExpressionComment* Comment, bool& bOutSuccess, FText& OutFailureReason);
 
 	/**
 	 *	Update a Material Function after edits have been made.

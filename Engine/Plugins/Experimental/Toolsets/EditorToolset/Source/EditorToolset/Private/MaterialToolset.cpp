@@ -11,7 +11,6 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionParameter.h"
@@ -144,105 +143,6 @@ void UMaterialToolset::DeleteExpression(UObject* MaterialOrFunction, UMaterialEx
 TArray<UMaterialExpression*> UMaterialToolset::GetExpressions(UObject* MaterialOrFunction)
 {
 	return GetGraphExpressions(MaterialOrFunction);
-}
-
-void UMaterialToolset::UpdateComment(UMaterialExpressionComment* CommentBox, TOptional<FString> Text, TOptional<FIntPoint> Position, TOptional<FIntPoint> Size, TOptional<FLinearColor> Color, TOptional<int32> FontSize)
-{
-	if (!CommentBox)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("CommentBox must not be null."));
-		return;
-	}
-
-	// The library writes the whole record, so fill every omitted property from the comment's
-	// current state rather than making the caller read and echo them back.
-	const FString NewText = Text.Get(CommentBox->Text);
-	const FIntPoint NewPosition = Position.Get(FIntPoint(CommentBox->MaterialExpressionEditorX, CommentBox->MaterialExpressionEditorY));
-	const FIntPoint NewSize = Size.Get(FIntPoint(CommentBox->SizeX, CommentBox->SizeY));
-	const FLinearColor NewColor = Color.Get(CommentBox->CommentColor);
-	const int32 NewFontSize = FontSize.Get(CommentBox->FontSize);
-
-	bool bSuccess = false;
-	FText FailureReason;
-	UMaterialEditingLibrary::UpdateMaterialExpressionComment(CommentBox, NewText, NewPosition.X, NewPosition.Y, NewSize.X, NewSize.Y, NewColor, bSuccess, FailureReason, NewFontSize);
-	if (!bSuccess)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FailureReason.ToString());
-		return;
-	}
-	RefreshEditor(CommentBox->GetOuter());
-}
-
-TArray<UMaterialExpressionComment*> UMaterialToolset::GetComments(UObject* MaterialOrFunction)
-{
-	TOptional<TArray<UMaterialExpressionComment*>> Comments = Dispatch<TArray<UMaterialExpressionComment*>>(MaterialOrFunction,
-		[](UMaterial* Material) { return UMaterialEditingLibrary::GetMaterialExpressionComments(Material); },
-		[](UMaterialFunction* Function) { return UMaterialEditingLibrary::GetMaterialFunctionExpressionComments(Function); });
-	if (!Comments.IsSet())
-	{
-		return {}; // Invalid graph type; Dispatch already raised.
-	}
-	return *Comments;
-}
-
-UMaterialExpressionComment* UMaterialToolset::AddComment(UObject* MaterialOrFunction, const FString& Text, int32 X, int32 Y, int32 SizeX, int32 SizeY)
-{
-	FText FailureReason;
-	TOptional<UMaterialExpressionComment*> Dispatched = Dispatch<UMaterialExpressionComment*>(MaterialOrFunction,
-		[&](UMaterial* Material) { return UMaterialEditingLibrary::CreateMaterialExpressionComment(Material, Text, FailureReason, X, Y, SizeX, SizeY); },
-		[&](UMaterialFunction* Function) { return UMaterialEditingLibrary::CreateMaterialExpressionCommentInFunction(Function, Text, FailureReason, X, Y, SizeX, SizeY); });
-	if (!Dispatched.IsSet())
-	{
-		return nullptr; // Invalid graph type; Dispatch already raised.
-	}
-	UMaterialExpressionComment* NewComment = *Dispatched;
-	if (!NewComment)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FailureReason.IsEmpty()
-			? TEXT("Failed to create comment box.")
-			: FailureReason.ToString());
-		return nullptr;
-	}
-	RefreshEditor(MaterialOrFunction);
-	return NewComment;
-}
-
-void UMaterialToolset::DeleteComment(UObject* MaterialOrFunction, UMaterialExpressionComment* CommentBox)
-{
-	if (!CommentBox)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("CommentBox must not be null."));
-		return;
-	}
-	bool bSuccess = false;
-	FText FailureReason;
-	if (!DispatchVoid(MaterialOrFunction,
-		[&](UMaterial* Material) { UMaterialEditingLibrary::DeleteMaterialExpressionComment(Material, CommentBox, bSuccess, FailureReason); },
-		[&](UMaterialFunction* Function) { UMaterialEditingLibrary::DeleteMaterialExpressionCommentInFunction(Function, CommentBox, bSuccess, FailureReason); }))
-	{
-		return; // Invalid graph type; DispatchVoid already raised.
-	}
-	if (!bSuccess)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FailureReason.ToString());
-		return;
-	}
-	RefreshEditor(MaterialOrFunction);
-}
-
-TArray<int32> UMaterialToolset::GetCommentBounds(UMaterialExpressionComment* CommentBox)
-{
-	if (!CommentBox)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("CommentBox must not be null."));
-		return {};
-	}
-	int32 X = 0;
-	int32 Y = 0;
-	int32 SizeX = 0;
-	int32 SizeY = 0;
-	UMaterialEditingLibrary::GetMaterialExpressionCommentBounds(CommentBox, X, Y, SizeX, SizeY);
-	return { X, Y, SizeX, SizeY };
 }
 
 void UMaterialToolset::LayoutExpressions(UObject* MaterialOrFunction)
