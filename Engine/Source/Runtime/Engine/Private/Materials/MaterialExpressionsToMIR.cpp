@@ -4982,7 +4982,7 @@ struct FMaterialAttributesSlice
 	static FMaterialAttributesSlice Single(int32 AttributeIndex) { return FMaterialAttributesSlice(AttributeIndex); }
 	static FMaterialAttributesSlice FromVariant(uint64 Variant) { return FMaterialAttributesSlice(int32(Variant) - 1); }
 
-	uint64 ToVariant() const { return uint64(AttributeIndex + 1); }
+	uint64 ToVariant() const { return IsWhole() ? 0 : uint64(AttributeIndex) + 1; }
 	bool IsWhole() const { return AttributeIndex == INDEX_NONE; }
 	bool Includes(int32 Index) const { return IsWhole() || Index == AttributeIndex; }
 
