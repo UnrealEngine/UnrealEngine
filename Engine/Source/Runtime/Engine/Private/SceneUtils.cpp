@@ -24,10 +24,17 @@ static TAutoConsoleVariable<int32> CVarCustomDepth(
 
 void OnCustomDepthChanged(IConsoleVariable* Var)
 {
+	// An unchanged mode needs no proxy recreation, and the whole-world reregister below is a large hitch
+	const int32 NewCustomDepthMode = CVarCustomDepth.GetValueOnAnyThread();
+	if (NewCustomDepthMode == GCustomDepthMode)
+	{
+		return;
+	}
+
 	// Easiest way to update all static scene proxies is to recreate them
 	FlushRenderingCommands();
 	FGlobalComponentReregisterContext ReregisterContext;
-	GCustomDepthMode = CVarCustomDepth.GetValueOnAnyThread();
+	GCustomDepthMode = NewCustomDepthMode;
 }
 
 void InitCustomDepth()
