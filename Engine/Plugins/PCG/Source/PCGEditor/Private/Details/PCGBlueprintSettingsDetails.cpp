@@ -2,6 +2,8 @@
 
 #include "Details/PCGBlueprintSettingsDetails.h"
 
+#include "PCGModule.h"
+
 #include "DetailLayoutBuilder.h"
 //#include "ObjectDetailsTools.h"
 
@@ -59,6 +61,11 @@ void FPCGBlueprintSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& Detail
 
 void FPCGBlueprintSettingsDetails::AddCallInEditorMethods(IDetailLayoutBuilder& DetailBuilder)
 {
+	if (!FPCGModule::IsUserFunctionExecutionAllowed())
+	{
+		return;
+	}
+
 	check(SelectedObject.IsValid());
 	// NOTE: this is an adaptation of FObjectDetails::AddCallInEditorMethods
 	// metadata tag for defining sort order of function buttons within a Category
@@ -179,6 +186,11 @@ void FPCGBlueprintSettingsDetails::AddCallInEditorMethods(IDetailLayoutBuilder& 
 
 FReply FPCGBlueprintSettingsDetails::OnExecuteCallInEditorFunction(TWeakObjectPtr<UFunction> WeakFunctionPtr)
 {
+	if (!FPCGModule::IsUserFunctionExecutionAllowed())
+	{
+		return FReply::Handled();
+	}
+
 	if (UFunction* Function = WeakFunctionPtr.Get())
 	{
 		//@TODO: Consider naming the transaction scope after the fully qualified function name for better UX

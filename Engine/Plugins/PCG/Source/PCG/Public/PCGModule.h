@@ -66,6 +66,11 @@ public:
 
 	PCG_API static void SetEditorOnlyGeneration(bool bEnabled);
 	PCG_API static bool IsEditorOnlyGeneration();
+
+	/** Sets whether user function execution is allowed. */
+	PCG_API static void SetUserFunctionExecutionAllowed(bool bAllowed);
+	/** Returns whether user function execution is allowed. */
+	PCG_API static bool IsUserFunctionExecutionAllowed();
 #endif
 
 	PCG_API static FPCGModule& GetPCGModuleChecked();
@@ -153,5 +158,6 @@ private:
 
 	bool bIsCPUOnlyExecution = false;
 	bool bIsEditorOnlyGeneration = false;
+	bool bUserFunctionExecutionAllowed = true;
 #endif // WITH_EDITOR
 };

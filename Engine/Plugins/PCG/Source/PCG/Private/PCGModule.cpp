@@ -366,6 +366,16 @@ bool FPCGModule::IsEditorOnlyGeneration()
 {
 	return FPCGModule::GetPCGModuleChecked().bIsEditorOnlyGeneration;
 }
+
+void FPCGModule::SetUserFunctionExecutionAllowed(bool bAllowed)
+{
+	FPCGModule::GetPCGModuleChecked().bUserFunctionExecutionAllowed = bAllowed;
+}
+
+bool FPCGModule::IsUserFunctionExecutionAllowed()
+{
+	return FPCGModule::GetPCGModuleChecked().bUserFunctionExecutionAllowed;
+}
 #endif // WITH_EDITOR
 
 IMPLEMENT_MODULE(FPCGModule, PCG);

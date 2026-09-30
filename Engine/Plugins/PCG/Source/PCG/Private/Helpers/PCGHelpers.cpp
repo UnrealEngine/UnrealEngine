@@ -654,6 +654,13 @@ namespace PCGHelpers
 	{
 		TArray<UFunction*> Functions;
 
+#if WITH_EDITOR
+		if (!FPCGModule::IsUserFunctionExecutionAllowed())
+		{
+			return Functions;
+		}
+#endif
+
 		if (!ObjectClass)
 		{
 			return Functions;

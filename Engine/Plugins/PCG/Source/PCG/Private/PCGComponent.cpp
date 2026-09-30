@@ -8,6 +8,7 @@
 #include "PCGGraph.h"
 #include "PCGInputOutputSettings.h"
 #include "PCGManagedResource.h"
+#include "PCGModule.h"
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
@@ -576,6 +577,13 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, FPCGContext* Conte
 void UPCGComponent::CallPostGenerateFunctions(FPCGContext* Context) const
 {
 	check(Context);
+
+#if WITH_EDITOR
+	if (!FPCGModule::IsUserFunctionExecutionAllowed())
+	{
+		return;
+	}
+#endif
 
 	if (AActor* Owner = GetOwner())
 	{
