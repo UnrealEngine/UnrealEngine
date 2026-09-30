@@ -7,6 +7,7 @@
 #include "EntityVerseEngineSubsystem.h"
 #include "SceneGraph.bounded.gen.ipp"
 #include "SimulationEntity.h"
+#include "TransformEntityComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Bounded)
 
@@ -126,9 +127,19 @@ namespace UE::SceneGraphAPI
 
 	FBox GetLocalBounds(TNonNullPtr<const verse::entity> InEntity)
 	{
-		return GetBounds(InEntity, [](TNonNullPtr<const verse::entity> Entity)
+		const FTransform RootGlobalTransform = GetGlobalFTransform(InEntity.Get());
+
+		return GetBounds(InEntity, [InEntity, &RootGlobalTransform](TNonNullPtr<const verse::entity> Entity)
 		{
-			return GetSelfLocalBounds(Entity);
+			// Each local box is in its own entity's space: bring the owned entities' boxes into the root entity's space.
+			// Relative global transforms rather than composed local ones, since a local transform can be relative to an origin instead of the parent.
+			const FBox SelfLocalBounds = GetSelfLocalBounds(Entity);
+			if (!SelfLocalBounds.IsValid || Entity.Get() == InEntity.Get())
+			{
+				return SelfLocalBounds;
+			}
+
+			return SelfLocalBounds.TransformBy(GetGlobalFTransform(Entity.Get()).GetRelativeTransform(RootGlobalTransform));
 		});
 	}
 

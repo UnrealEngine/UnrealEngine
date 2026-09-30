@@ -7,7 +7,7 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 @doc("A `capsule_light_component` emits light in all directions into the scene from a capsule shaped source with a specified radius and length. A radius and length of 0 makes it a point light. You can use these\n{
      }to simulate any kind of light sources that emit in all directions and need an elongated source shape, such as a long light bulb.")
-capsule_light_component<native><public> := class<final>(light_component):
+capsule_light_component<native><public> := class<final>(light_component, bounded):
 
     @doc("Set the visible light intensity emitted in SI unit Candela.\n{
          }Specified before ColorFilter (which multiplies each color component after the intensity calculation and can change the effective intensity of the light).")
@@ -79,3 +79,10 @@ capsule_light_component<native><public> := class<final>(light_component):
     var _SourceLength<private><native>:float = 50.0
 
     OnRep__SourceLength<native>():void
+
+    # bounded interface
+    @doc("Returns the bounded box of this component, in world space.")
+    GetBoundedGlobalBox<override><native>()<reads>:bounded_box
+
+    @doc("Returns the bounded box of this component, in local space.")
+    GetBoundedLocalBox<override><native>()<reads>:bounded_box

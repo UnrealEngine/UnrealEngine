@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Bounded.h"
 #include "LightEntityComponent.h"
 
 #include "SceneGraph.capsule_light_component.gen.h"
@@ -40,6 +41,9 @@ public:
 
 	UE_API double GetSourceLength(Eaccessor);
 	UE_API void SetSourceLength(Eaccessor, double InSourceLength);
+
+	UE_API void GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const;
+	UE_API void GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const;
 
 private:
 

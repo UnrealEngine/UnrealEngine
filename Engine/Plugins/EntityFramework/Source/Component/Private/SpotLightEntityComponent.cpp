@@ -4,6 +4,7 @@
 
 #include "Components/SpotLightComponent.h"
 #include "Light/MassEngineLightFragments.h"
+#include "Lights/LightUnitConversion.h"
 #include "Misc/NotNull.h"
 #include "TransformEntityComponent.h"
 #include "VerseVM/VVMNames.h"
@@ -211,14 +212,22 @@ namespace verse
 		});
 	}
 
+	/** Bounding sphere of the cone in the entity's own space, where the light points along +X. */
+	static FSphere ComputeSpotLightConeSphere(double AttenuationRadius, double InnerConeAngleDegrees, double OuterConeAngleDegrees)
+	{
+		// The renderer draws the cone with the angles clamped like USpotLightComponent does, so the bounds use the same clamp;
+		// an unclamped angle past 90 degrees would also make ComputeBoundingSphereForCone undersize the cone.
+		const double OuterConeAngleRadians = UE::Lights::ClampSpotConeAngles(static_cast<float>(InnerConeAngleDegrees), static_cast<float>(OuterConeAngleDegrees)).Y;
+		return FMath::ComputeBoundingSphereForCone(FVector::ZeroVector, FVector::ForwardVector, AttenuationRadius, FMath::Cos(OuterConeAngleRadians), FMath::Sin(OuterConeAngleRadians));
+	}
+
 	void spot_light_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
 	{
-		if (TransformComponent.IsValid() && _AttenuationRadius.Get().IsSet())
+		// An unset radius still lights with UnsetAttenuationRadius, so the bounds use it too. The entity's scale applies, as it does to the local box.
+		if (TransformComponent.IsValid())
 		{
-			FSphere::FReal CosConeAngle = FMath::Cos(_OuterConeAngleDegrees.Get() * UE_PI / 180.0);
-			FSphere::FReal SinConeAngle = FMath::Sin(_OuterConeAngleDegrees.Get() * UE_PI / 180.0);
-			const FSphere Sphere = FMath::ComputeBoundingSphereForCone(TransformComponent->GetGlobalFTransform().GetTranslation(), TransformComponent->GetGlobalFTransform().GetRotation().GetForwardVector(), _AttenuationRadius.Get().GetValue(), CosConeAngle, SinConeAngle);
-			OutBoundedBox = FBoundedBox::FromFBox(FBox(Sphere));
+			const FSphere Sphere = ComputeSpotLightConeSphere(_AttenuationRadius.Get().Get(UnsetAttenuationRadius), _InnerConeAngleDegrees.Get(), _OuterConeAngleDegrees.Get());
+			OutBoundedBox = FBoundedBox::FromFBox(ComputeGlobalSphereBox(Sphere, TransformComponent->GetGlobalFTransform()));
 		}
 		else
 		{
@@ -228,17 +237,8 @@ namespace verse
 
 	void spot_light_component::GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const
 	{
-		if (TransformComponent.IsValid() && _AttenuationRadius.Get().IsSet())
-		{
-			FSphere::FReal CosConeAngle = FMath::Cos(_OuterConeAngleDegrees.Get() * UE_PI / 180.0);
-			FSphere::FReal SinConeAngle = FMath::Sin(_OuterConeAngleDegrees.Get() * UE_PI / 180.0);
-			const FSphere Sphere = FMath::ComputeBoundingSphereForCone(FVector::ZeroVector, FVector::ForwardVector, _AttenuationRadius.Get().GetValue(), CosConeAngle, SinConeAngle);
-			OutBoundedBox = FBoundedBox::FromFBox(FBox(Sphere));
-		}
-		else
-		{
-			OutBoundedBox = FBoundedBox();
-		}
+		// In the entity's own space, so it needs no transform component. An unset radius still lights with UnsetAttenuationRadius, so the bounds use it too.
+		OutBoundedBox = FBoundedBox::FromFBox(FBox(ComputeSpotLightConeSphere(_AttenuationRadius.Get().Get(UnsetAttenuationRadius), _InnerConeAngleDegrees.Get(), _OuterConeAngleDegrees.Get())));
 	}
 
 	/////////////////////////////////////////////////////////////////////////////////

@@ -663,7 +663,9 @@ namespace verse {
 
 	void mesh_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
 	{
-		OutBoundedBox = FBoundedBox::FromFBox((Impl && Impl->IsAddedToWorld()) ? Impl->GetBounds().GetBox() : FBoundedBox::ToFBox(CachedLocalBounds.Get()).TransformBy(GetTransform()));
+		// From the current transform rather than the render proxy's world bounds (Impl->GetBounds()), which only follow a transform change on the next render proxy update
+		const FBox LocalBox = (Impl && Impl->IsAddedToWorld()) ? Impl->GetLocalBounds().GetBox() : FBoundedBox::ToFBox(CachedLocalBounds.Get());
+		OutBoundedBox = FBoundedBox::FromFBox(LocalBox.IsValid ? LocalBox.TransformBy(GetTransform()) : LocalBox);
 	}
 
 	void mesh_component::GetBoundedGlobalBoxPredicts(FBoundedBox& OutBoundedBox) const

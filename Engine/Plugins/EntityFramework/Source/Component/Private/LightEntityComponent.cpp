@@ -542,6 +542,17 @@ namespace verse
 
 #endif // WITH_EDITOR
 
+	FBox light_component::ComputeGlobalSphereBox(const FSphere& LocalSphere, const FTransform& GlobalTransform)
+	{
+		// Row-vector convention: world axis I of a transformed direction D is Sum(D[J] * M[J][I]), at most |D| times the length of column I
+		const FMatrix Matrix = GlobalTransform.ToMatrixWithScale();
+		const FVector Extent(
+			LocalSphere.W * FVector(Matrix.M[0][0], Matrix.M[1][0], Matrix.M[2][0]).Size(),
+			LocalSphere.W * FVector(Matrix.M[0][1], Matrix.M[1][1], Matrix.M[2][1]).Size(),
+			LocalSphere.W * FVector(Matrix.M[0][2], Matrix.M[1][2], Matrix.M[2][2]).Size());
+		return FBox::BuildAABB(GlobalTransform.TransformPosition(LocalSphere.Center), Extent);
+	}
+
 	void light_component::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 	{
 		Super::AddReferencedObjects(InThis, Collector);

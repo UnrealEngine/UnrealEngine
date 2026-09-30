@@ -185,6 +185,13 @@ protected:
 
 	UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
+	/**
+	 * World-space box of a sphere given in the entity's own space, under the entity's global transform, scale included, so it is the local box
+	 * under that transform. Tight under any rotation and non-uniform scale: the transformed sphere is an ellipsoid, whose extent along a world axis
+	 * is the radius times the length of that axis' column in the transform's linear part.
+	 */
+	UE_API static FBox ComputeGlobalSphereBox(const FSphere& LocalSphere, const FTransform& GlobalTransform);
+
 	/** Whether this light publishes Mass light fragments instead of driving a proxy actor, decided at initialization. */
 	bool PresentsThroughMass() const
 	{

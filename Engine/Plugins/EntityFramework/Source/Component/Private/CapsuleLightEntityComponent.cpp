@@ -5,6 +5,7 @@
 #include "Components/PointLightComponent.h"
 #include "Light/MassEngineLightFragments.h"
 #include "Misc/NotNull.h"
+#include "TransformEntityComponent.h"
 
 #include "SceneGraph.capsule_light_component.gen.ipp"
 
@@ -136,5 +137,27 @@ namespace verse
 		{
 			PointLight->SetSourceLength(static_cast<float>(_SourceLength.Get()));
 		});
+	}
+
+	void capsule_light_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
+	{
+		// The capsule shape only sets where the light comes from; what it lights is the attenuation sphere around the entity, like a sphere light.
+		// An unset radius still lights with UnsetAttenuationRadius, so the bounds use it too. The entity's scale applies, as it does to the local box.
+		if (TransformComponent.IsValid())
+		{
+			const FSphere Sphere(FVector::ZeroVector, _AttenuationRadius.Get().Get(UnsetAttenuationRadius));
+			OutBoundedBox = FBoundedBox::FromFBox(ComputeGlobalSphereBox(Sphere, TransformComponent->GetGlobalFTransform()));
+		}
+		else
+		{
+			OutBoundedBox = FBoundedBox();
+		}
+	}
+
+	void capsule_light_component::GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const
+	{
+		// In the entity's own space, so it needs no transform component. An unset radius still lights with UnsetAttenuationRadius, so the bounds use it too.
+		const FSphere Sphere(FVector::ZeroVector, _AttenuationRadius.Get().Get(UnsetAttenuationRadius));
+		OutBoundedBox = FBoundedBox::FromFBox(FBox(Sphere));
 	}
 }

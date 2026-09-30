@@ -214,10 +214,11 @@ namespace verse
 
 	void rect_light_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
 	{
-		if (TransformComponent.IsValid() && _AttenuationRadius.Get().IsSet())
+		// An unset radius still lights with UnsetAttenuationRadius, so the bounds use it too. The entity's scale applies, as it does to the local box.
+		if (TransformComponent.IsValid())
 		{
-			const FSphere Sphere(TransformComponent->GetGlobalFTransform().GetTranslation(), _AttenuationRadius.Get().GetValue());
-			OutBoundedBox = FBoundedBox::FromFBox(FBox(Sphere));
+			const FSphere Sphere(FVector::ZeroVector, _AttenuationRadius.Get().Get(UnsetAttenuationRadius));
+			OutBoundedBox = FBoundedBox::FromFBox(ComputeGlobalSphereBox(Sphere, TransformComponent->GetGlobalFTransform()));
 		}
 		else
 		{
@@ -227,14 +228,9 @@ namespace verse
 
 	void rect_light_component::GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const
 	{
-		if (TransformComponent.IsValid() && _AttenuationRadius.Get().IsSet())
-		{
-			const FSphere Sphere(TransformComponent->GetLocalFTransform().GetTranslation(), _AttenuationRadius.Get().GetValue());
-			OutBoundedBox = FBoundedBox::FromFBox(FBox(Sphere));
-		}
-		else
-		{
-			OutBoundedBox = FBoundedBox();
-		}
+		// In the entity's own space, like the spot light and the mesh components: the local transform places the entity, not its bounds,
+		// so it needs no transform component. An unset radius still lights with UnsetAttenuationRadius, so the bounds use it too.
+		const FSphere Sphere(FVector::ZeroVector, _AttenuationRadius.Get().Get(UnsetAttenuationRadius));
+		OutBoundedBox = FBoundedBox::FromFBox(FBox(Sphere));
 	}
 }
