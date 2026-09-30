@@ -9,11 +9,12 @@
 #include "PCGDataVisualizationRegistry.h"
 #include "PCGEditorModule.h"
 #include "PCGModule.h"
-#include "Data/Registry/PCGDataTypeRegistry.h"
 #include "ChangeTracking/PCGEditorToolTracker.h"
+#include "Data/Registry/PCGDataTypeRegistry.h"
 
 #include "MeshTerrainMode.h"
 #include "ModelingToolsEditorMode.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_MODULE(FPCGMegaMeshInteropEditorModule, PCGMeshPartitionInteropEditor);
@@ -25,9 +26,23 @@ void FPCGMegaMeshInteropEditorModule::StartupModule()
 	RegisterPinColors();
 	RegisterDataVisualizations();
 	RegisterEditorToolTracking();
+
+	// Register onto the PreExit, because we need the class to be still valid to remove them from the mapping
+	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGMegaMeshInteropEditorModule::PreExit);
 }
 
 void FPCGMegaMeshInteropEditorModule::ShutdownModule()
+{
+	// Make sure to do the cleanup in PreExit if the module is shutdown while the engine still runs (like in the UnitTests for example)
+	if (!IsEngineExitRequested())
+	{
+		PreExit();
+	}
+
+	FCoreDelegates::OnPreExit.RemoveAll(this);
+}
+
+void FPCGMegaMeshInteropEditorModule::PreExit()
 {
 	UnregisterEditorToolTracking();
 	UnregisterDataVisualizations();
@@ -57,11 +72,7 @@ void FPCGMegaMeshInteropEditorModule::RegisterDataVisualizations()
 
 void FPCGMegaMeshInteropEditorModule::UnregisterDataVisualizations()
 {
-	// UnregisterPCGDataVisualization takes a TSubclassOf, which has no operator==, so TMap::Remove compares
-	// keys through the implicit operator UClass*() -> operator*() -> Class->IsChildOf(). At
-	// UnloadModulesAtShutdown the UObject graph has already been purged, so that dereferences freed
-	// memory. Skip the unregistration entirely in that case; the map is about to go away anyway.
-	if (FPCGModule::IsPCGModuleLoaded() && UObjectInitialized() && !IsEngineExitRequested())
+	if (FPCGModule::IsPCGModuleLoaded())
 	{
 		FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetMutablePCGDataVisualizationRegistry();
 		DataVisRegistry.UnregisterPCGDataVisualization(UE::MeshPartition::UPCGMeshTerrainSectionData::StaticClass());
