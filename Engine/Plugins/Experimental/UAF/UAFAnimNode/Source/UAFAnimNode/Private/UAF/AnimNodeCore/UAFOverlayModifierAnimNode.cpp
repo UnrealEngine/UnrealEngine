@@ -43,7 +43,7 @@ namespace UE::UAF
 				}
 			}
 
-			UE_LOGFMT(LogAnimation, Error, "An overlay modifier uses the Curve alpha input type with an unset float attribute label. The modifier stays inactive. Host Object: [{HostObject}]", GetNameSafe(HostObject));
+			UE_LOGFMT(LogAnimation, Warning, "An overlay modifier uses the Curve alpha input type with an unset float attribute label. The modifier stays inactive. Host Object: [{HostObject}]", GetNameSafe(HostObject));
 		}
 #endif
 
