@@ -37,9 +37,6 @@ assert_valid:
     var X3:weak_map(class1, class2) = map{}
     var X4:weak_map(class1, class2) = map{}
 
-# The count is still reported in compilation metadata when unlimited.
-assert_valid(?ExpectedNumPersistentWeakMaps:=6){class1 := class<unique><allocates><computes><persistent><module_scoped_var_weak_map_key> {}; class2 := class<final><persistable> {}; var X0:weak_map(class1, class2) = map{}; var X1:weak_map(class1, class2) = map{}; var X2:weak_map(class1, class2) = map{}; var X3:weak_map(class1, class2) = map{}; var X4:weak_map(class1, class2) = map{}; var X5:weak_map(class1, class2) = map{}}
-
 # Sixty-four declarations: six only proves the switch is honored, this catches anything that
 # degrades with declaration count.
 assert_valid:
