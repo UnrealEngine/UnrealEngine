@@ -1838,6 +1838,14 @@ bool IsBlueprintLevelScriptClass(const UClass* InClass)
 	return InClass->ClassGeneratedBy && InClass->ClassGeneratedBy->IsA<ULevelScriptBlueprint>();
 }
 
+bool ShouldWrapBlueprintClass(const UClass* InClass)
+{
+	return IsBlueprintGeneratedClass(InClass)
+		&& !IsBlueprintSkeletonClass(InClass)
+		&& !IsBlueprintLevelScriptClass(InClass)
+		&& !InClass->HasAnyClassFlags(CLASS_NewerVersionExists);
+}
+
 bool IsBlueprintGeneratedStruct(const UScriptStruct* InStruct)
 {
 	return InStruct->IsA<UUserDefinedStruct>();

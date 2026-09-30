@@ -1424,6 +1424,12 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		return nullptr;
 	}
 
+	// Checked here so no generation path can wrap a class that must never be wrapped
+	if (bIsBlueprintGeneratedType && !PyGenUtil::ShouldWrapBlueprintClass(InClass))
+	{
+		return nullptr;
+	}
+
 	// Should this type be exported?
 	if (!EnumHasAnyFlags(InGenerationFlags, EPyTypeGenerationFlags::ForceShouldExport) && !PyGenUtil::ShouldExportClass(InClass))
 	{
@@ -2263,9 +2269,8 @@ PyTypeObject* FPyWrapperTypeRegistry::GetOrGenerateWrappedClassType(const UClass
 
 	// Startup skips Blueprint generated classes, so the lookup lands on a native base until one is wrapped on demand
 	if (UE::Python::Private::GPythonWrapBlueprintClassesOnDemand
-		&& InClass && FPyWrapperObjectMetaData::GetClass(PyType) != InClass && PyGenUtil::IsBlueprintGeneratedClass(InClass)
-		&& !PyGenUtil::IsBlueprintSkeletonClass(InClass) && !PyGenUtil::IsBlueprintLevelScriptClass(InClass)
-		&& !InClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+		&& InClass && FPyWrapperObjectMetaData::GetClass(PyType) != InClass
+		&& PyGenUtil::ShouldWrapBlueprintClass(InClass))
 	{
 		FGeneratedWrappedTypeReferences GeneratedWrappedTypeReferences;
 		TSet<FName> DirtyModules;
