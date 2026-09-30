@@ -40,6 +40,50 @@ static_assert(sizeof(ispc::FIntVector4) == sizeof(Chaos::TVec4<int32>), "sizeof(
 #endif
 namespace Chaos::Softs
 {
+	namespace Private
+	{
+		/** Rest volume of a vertex-face tet, from the face rest positions and the rest distance of the vertex to the face. */
+		static FSolverReal CalculateRestVolume(const FSolverVec3& X1, const FSolverVec3& X2, const FSolverVec3& X3, const FSolverReal RestLength)
+		{
+			// Volume = area of the triangle * rest length
+			return FSolverVec3::CrossProduct(X2 - X1, X3 - X1).Length() * RestLength / (FSolverReal)6.;
+		}
+
+		/** Push the tet made of the P1 P2 P3 face and the P4 vertex back to its rest volume when squashed, the points can come from any particle ranges. Return whether it was active. */
+		static bool ApplyTetVolumeConstraint(
+			FSolverVec3& P1, FSolverVec3& P2, FSolverVec3& P3, FSolverVec3& P4,
+			const FSolverReal InvM1, const FSolverReal InvM2, const FSolverReal InvM3, const FSolverReal InvM4,
+			const FSolverReal RestVolume, const FSolverReal Stiffness)
+		{
+			TVec4<FSolverVec3> Grads;
+			const FSolverVec3 P2P1 = P2 - P1;
+			const FSolverVec3 P4P1 = P4 - P1;
+			const FSolverVec3 P3P1 = P3 - P1;
+			Grads[1] = FSolverVec3::CrossProduct(P3P1, P4P1) / (FSolverReal)6.;
+			Grads[2] = FSolverVec3::CrossProduct(P4P1, P2P1) / (FSolverReal)6.;
+			Grads[3] = FSolverVec3::CrossProduct(P2P1, P3P1) / (FSolverReal)6.;
+			Grads[0] = -(Grads[1] + Grads[2] + Grads[3]);
+
+			const FSolverReal Volume = FSolverVec3::DotProduct(FSolverVec3::CrossProduct(P2P1, P3P1), P4P1) / (FSolverReal)6.;
+			if ((Volume - RestVolume) >= 0)
+			{
+				return false;
+			}
+
+			const FSolverReal S = Stiffness * (Volume - RestVolume) / (
+				InvM1 * Grads[0].SizeSquared() +
+				InvM2 * Grads[1].SizeSquared() +
+				InvM3 * Grads[2].SizeSquared() +
+				InvM4 * Grads[3].SizeSquared());
+
+			P1 -= S * InvM1 * Grads[0];
+			P2 -= S * InvM2 * Grads[1];
+			P3 -= S * InvM3 * Grads[2];
+			P4 -= S * InvM4 * Grads[3];
+			return true;
+		}
+	}
+
 	FPBDUnilateralTetConstraints::FPBDUnilateralTetConstraints(
 		const FSolverParticlesRange& Particles,
 		TArray<TVector<int32, 4>>&& InConstraints,
@@ -51,7 +95,7 @@ namespace Chaos::Softs
 		, Stiffness(InStiffness)
 		, MaxNumIters(InMaxNumIters)
 	{
-		TrimKinematicConstraints(Particles);
+		TrimKinematicConstraints(Particles, Particles);
 		InitColor(Particles);
 
 #if CHAOS_DEBUG_DRAW
@@ -59,7 +103,27 @@ namespace Chaos::Softs
 #endif
 	}
 
-	void FPBDUnilateralTetConstraints::TrimKinematicConstraints(const FSolverParticlesRange& Particles)
+	FPBDUnilateralTetConstraints::FPBDUnilateralTetConstraints(
+		const FSolverParticlesRange& SourceParticles,
+		const FSolverParticlesRange& TargetParticles,
+		TArray<TVector<int32, 4>>&& InConstraints,
+		TArray<FSolverReal>&& InVolumes,
+		FSolverReal InStiffness,
+		int32 InMaxNumIters)
+		: Constraints(MoveTemp(InConstraints))
+		, Volumes(MoveTemp(InVolumes))
+		, Stiffness(InStiffness)
+		, MaxNumIters(InMaxNumIters)
+	{
+		// No coloring, the two range Apply is serial
+		TrimKinematicConstraints(SourceParticles, TargetParticles);
+
+#if CHAOS_DEBUG_DRAW
+		ConstraintIsActive.SetNum(Constraints.Num());
+#endif
+	}
+
+	void FPBDUnilateralTetConstraints::TrimKinematicConstraints(const FSolverParticlesRange& SourceParticles, const FSolverParticlesRange& TargetParticles)
 	{
 		TArray<TVector<int32, 4>> TrimmedConstraints;
 		TArray<FSolverReal> TrimmedVolumes;
@@ -68,10 +132,10 @@ namespace Chaos::Softs
 
 		for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
 		{
-			if (Particles.InvM(Constraints[ConstraintIndex][0]) != (FSolverReal)0.f ||
-				Particles.InvM(Constraints[ConstraintIndex][1]) != (FSolverReal)0.f ||
-				Particles.InvM(Constraints[ConstraintIndex][2]) != (FSolverReal)0.f ||
-				Particles.InvM(Constraints[ConstraintIndex][3]) != (FSolverReal)0.f)
+			if (SourceParticles.InvM(Constraints[ConstraintIndex][0]) != (FSolverReal)0.f ||
+				TargetParticles.InvM(Constraints[ConstraintIndex][1]) != (FSolverReal)0.f ||
+				TargetParticles.InvM(Constraints[ConstraintIndex][2]) != (FSolverReal)0.f ||
+				TargetParticles.InvM(Constraints[ConstraintIndex][3]) != (FSolverReal)0.f)
 			{
 				TrimmedConstraints.Add(Constraints[ConstraintIndex]);
 				TrimmedVolumes.Add(Volumes[ConstraintIndex]);
@@ -118,63 +182,41 @@ namespace Chaos::Softs
 	
 	void FPBDUnilateralTetConstraints::Apply(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 	{
-		ApplyVolumeConstraint(Particles, Dt);
+		ApplyVolumeConstraint(Particles, Particles);
 	}
 
-	void FPBDUnilateralTetConstraints::ApplyVolumeConstraint(FSolverParticlesRange& Particles, const FSolverReal Dt) const
+	void FPBDUnilateralTetConstraints::Apply(FSolverParticlesRange& SourceParticles, FSolverParticlesRange& TargetParticles, const FSolverReal Dt) const
+	{
+		ApplyVolumeConstraint(SourceParticles, TargetParticles);
+	}
+
+	void FPBDUnilateralTetConstraints::ApplyVolumeConstraint(FSolverParticlesRange& SourceParticles, FSolverParticlesRange& TargetParticles) const
 	{
 		// TODO ISPC
 		const TVec4<int32>* const ConstraintsData = Constraints.GetData();
 
-		FPAndInvM* const PAndInvM = Particles.GetPAndInvM().GetData();
+		// The vertex (index 0) lives in the source range and the face (indices 1 to 3) in the target range, the same range for tets within one body
+		FPAndInvM* const SourcePAndInvM = SourceParticles.GetPAndInvM().GetData();
+		FPAndInvM* const TargetPAndInvM = TargetParticles.GetPAndInvM().GetData();
 
 		for (int32 Iter = 0; Iter < MaxNumIters; ++Iter)
 		{
 			bool bAnyActive = false;
 			for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
 			{
-#if CHAOS_DEBUG_DRAW
-				ConstraintIsActive[ConstraintIndex] = false;
-#endif
 				const TVec4<int32>& Constraint = ConstraintsData[ConstraintIndex];
 				const int32 Index1 = Constraint[1];
 				const int32 Index2 = Constraint[2];
 				const int32 Index3 = Constraint[3];
 				const int32 Index4 = Constraint[0];
-				FSolverVec3& P1 = PAndInvM[Index1].P;
-				FSolverVec3& P2 = PAndInvM[Index2].P;
-				FSolverVec3& P3 = PAndInvM[Index3].P;
-				FSolverVec3& P4 = PAndInvM[Index4].P;
 
-				TVec4<FSolverVec3> Grads;
-				const FSolverVec3 P2P1 = P2 - P1;
-				const FSolverVec3 P4P1 = P4 - P1;
-				const FSolverVec3 P3P1 = P3 - P1;
-				Grads[1] = FSolverVec3::CrossProduct(P3P1, P4P1) / (FSolverReal)6.;
-				Grads[2] = FSolverVec3::CrossProduct(P4P1, P2P1) / (FSolverReal)6.;
-				Grads[3] = FSolverVec3::CrossProduct(P2P1, P3P1) / (FSolverReal)6.;
-				Grads[0] = -(Grads[1] + Grads[2] + Grads[3]);
-
-				const FSolverReal Volume = FSolverVec3::DotProduct(FSolverVec3::CrossProduct(P2P1, P3P1), P4P1) / (FSolverReal)6.;
-				if ((Volume - Volumes[ConstraintIndex]) >= 0)
-				{
-					continue;
-				}
-
-				const FSolverReal S = Stiffness * (Volume - Volumes[ConstraintIndex]) / (
-					PAndInvM[Index1].InvM * Grads[0].SizeSquared() +
-					PAndInvM[Index2].InvM * Grads[1].SizeSquared() +
-					PAndInvM[Index3].InvM * Grads[2].SizeSquared() +
-					PAndInvM[Index4].InvM * Grads[3].SizeSquared());
-
-				P1 -= S * PAndInvM[Index1].InvM * Grads[0];
-				P2 -= S * PAndInvM[Index2].InvM * Grads[1];
-				P3 -= S * PAndInvM[Index3].InvM * Grads[2];
-				P4 -= S * PAndInvM[Index4].InvM * Grads[3];
-
-				bAnyActive = true;
+				const bool bIsActive = Private::ApplyTetVolumeConstraint(
+					TargetPAndInvM[Index1].P, TargetPAndInvM[Index2].P, TargetPAndInvM[Index3].P, SourcePAndInvM[Index4].P,
+					TargetPAndInvM[Index1].InvM, TargetPAndInvM[Index2].InvM, TargetPAndInvM[Index3].InvM, SourcePAndInvM[Index4].InvM,
+					Volumes[ConstraintIndex], Stiffness);
+				bAnyActive |= bIsActive;
 #if CHAOS_DEBUG_DRAW
-				ConstraintIsActive[ConstraintIndex] = true;
+				ConstraintIsActive[ConstraintIndex] = bIsActive;
 #endif
 			}
 			if (!bAnyActive)
@@ -210,6 +252,24 @@ namespace Chaos::Softs
 			Particles
 			, ExtractConstraintIndices(SpringConstraintFacade)
 			, ExtractVolumes(Particles, SpringConstraintFacade)
+			, FMath::Clamp(PropertyCollection.GetValue<float>(GetStiffnessPropertyKey(SpringConstraintFacade.GetConstraintName()), (float)DefaultStiffness), MinStiffness, MaxStiffness)
+			, FMath::Max(PropertyCollection.GetValue<int32>(GetMaxRepulsionItersPropertyKey(SpringConstraintFacade.GetConstraintName()), 1), 1)
+		)
+		, StiffnessIndex(PropertyCollection.GetKeyNameIndex(GetStiffnessPropertyKey(SpringConstraintFacade.GetConstraintName())))
+		, MaxRepulsionItersIndex(PropertyCollection.GetKeyNameIndex(GetMaxRepulsionItersPropertyKey(SpringConstraintFacade.GetConstraintName())))
+	{
+	}
+
+	FPBDVertexFaceRepulsionConstraints::FPBDVertexFaceRepulsionConstraints(
+		const FSolverParticlesRange& SourceParticles,
+		const FSolverParticlesRange& TargetParticles,
+		const FCollectionPropertyConstFacade& PropertyCollection,
+		const FEmbeddedSpringConstraintFacade& SpringConstraintFacade)
+		: FPBDUnilateralTetConstraints(
+			SourceParticles
+			, TargetParticles
+			, ExtractConstraintIndices(SpringConstraintFacade)
+			, ExtractVolumes(TargetParticles, SpringConstraintFacade)
 			, FMath::Clamp(PropertyCollection.GetValue<float>(GetStiffnessPropertyKey(SpringConstraintFacade.GetConstraintName()), (float)DefaultStiffness), MinStiffness, MaxStiffness)
 			, FMath::Max(PropertyCollection.GetValue<int32>(GetMaxRepulsionItersPropertyKey(SpringConstraintFacade.GetConstraintName()), 1), 1)
 		)
@@ -266,12 +326,7 @@ namespace Chaos::Softs
 		for (int32 ConstraintIdx = 0; ConstraintIdx < NumConstraints; ++ConstraintIdx)
 		{
 			const TArray<int32>& Constraint = InTargetIndices[ConstraintIdx];
-			// Calculate Volume = area of triangle * restlength.
-			const FSolverReal Volume =
-				(FSolverVec3::CrossProduct(Particles.X(Constraint[1]) - Particles.X(Constraint[0]), Particles.X(Constraint[2]) - Particles.X(Constraint[0]))).Length()
-				* InSpringLengths[ConstraintIdx] / (FSolverReal)6.;
-
-			ResultVolumes.Emplace(Volume);
+			ResultVolumes.Emplace(Private::CalculateRestVolume(Particles.X(Constraint[0]), Particles.X(Constraint[1]), Particles.X(Constraint[2]), InSpringLengths[ConstraintIdx]));
 		}
 		return ResultVolumes;
 	}

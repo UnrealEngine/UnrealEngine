@@ -76,5 +76,8 @@ FORTNITE_RELEASE_VERSION(UAFVariableScopeAdded, 21)
 // FTriMeshCollisionData no longer serializes its vertex array twice
 FORTNITE_RELEASE_VERSION(TriMeshCollisionDataSingleVertexSerialization, 22)
 
+// Added the per-LOD cross cloth collections to the Chaos Outfit
+FORTNITE_RELEASE_VERSION(ChaosOutfitCrossClothCollections, 23)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_RELEASE_VERSION

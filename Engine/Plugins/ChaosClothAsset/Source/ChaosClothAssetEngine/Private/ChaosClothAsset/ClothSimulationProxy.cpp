@@ -170,6 +170,7 @@ namespace UE::Chaos::ClothAsset
 		Colliders.Reset();
 		Cloths.Reset();
 		ClothSimulationModels.Reset();
+		CrossClothCollections.Reset();
 
 		// Create solver config simulation thread object first. Need to know which solver type we're creating.
 		const int32 SolverConfigIndex = Configs.Emplace(MakeUnique<FClothingSimulationConfig>(ClothComponentAdapter.GetSolverPropertyCollections()));
@@ -197,6 +198,11 @@ namespace UE::Chaos::ClothAsset
 		for (const UChaosClothAssetBase* const Asset : ClothComponentAdapter.GetAssets())
 		{
 			const int32 NumClothSimulationModels = Asset ? Asset->GetNumClothSimulationModels() : 0;
+			FClothingSimulationCrossClothCollections& AssetCrossClothCollections = CrossClothCollections.AddDefaulted_GetRef();  // One entry per asset, null ones included
+			if (Asset)
+			{
+				AssetCrossClothCollections.LODCollections = Asset->GetCrossClothCollections();
+			}
 			for (int32 ModelIndex = 0; ModelIndex < NumClothSimulationModels; ++ModelIndex)
 			{
 				const int32 SimulationGroupId = ClothComponentAdapter.GetSimulationGroupId(Asset, ModelIndex);
@@ -248,6 +254,7 @@ namespace UE::Chaos::ClothAsset
 						Meshes[MeshIndex].Get(),
 						ColliderIndex != INDEX_NONE ? TArray<FClothingSimulationCollider*>({ Colliders[ColliderIndex].Get() }) : TArray<FClothingSimulationCollider*>(),
 						SolverGroupId));
+					AssetCrossClothCollections.GuidToCloth.Add(Asset->GetAssetGuid(ModelIndex), Cloths[ClothIndex].Get());
 				}
 			}
 		}
@@ -270,6 +277,7 @@ namespace UE::Chaos::ClothAsset
 			LocalNumKinematicParticles += Cloth->GetNumActiveKinematicParticles();
 			LocalNumDynamicParticles += Cloth->GetNumActiveDynamicParticles();
 		}
+		Solver->SetCrossClothConstraints(CrossClothCollections);
 
 		// Update cloth stats
 		NumCloths = LocalNumCloths;
@@ -321,9 +329,13 @@ namespace UE::Chaos::ClothAsset
 		// Recreate all cloths.
 		// This loop matches the loop in BeginInitialization_GameThread and expects Cloths to have been added in that order (and for the assets to have not changed since last initialization).
 		int32 ClothIndex = 0;
+		int32 AssetIndex = 0;
 		for (const UChaosClothAssetBase* const Asset : ClothComponentAdapter.GetAssets())
 		{
 			const int32 NumClothSimulationModels = Asset ? Asset->GetNumClothSimulationModels() : 0;
+			check(CrossClothCollections.IsValidIndex(AssetIndex));
+			TMap<FGuid, const FClothingSimulationCloth*>& GuidToCloth = CrossClothCollections[AssetIndex++].GuidToCloth;
+			GuidToCloth.Reset();  // The cloths are recreated, the collections are unchanged
 			for (int32 ModelIndex = 0; ModelIndex < NumClothSimulationModels; ++ModelIndex)
 			{
 				const int32 SimulationGroupId = ClothComponentAdapter.GetSimulationGroupId(Asset, ModelIndex);
@@ -350,6 +362,7 @@ namespace UE::Chaos::ClothAsset
 
 					// Re-add cloth to the solver
 					Solver->AddCloth(Cloth.Get());
+					GuidToCloth.Add(Asset->GetAssetGuid(ModelIndex), Cloth.Get());
 
 					// Update stats
 					++LocalNumCloths;
@@ -359,6 +372,7 @@ namespace UE::Chaos::ClothAsset
 			}
 		}
 		check(ClothIndex == Cloths.Num());
+		Solver->SetCrossClothConstraints(CrossClothCollections);
 
 		// Update cloth stats
 		NumCloths = LocalNumCloths;

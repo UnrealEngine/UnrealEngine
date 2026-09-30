@@ -9,12 +9,16 @@
 #include "Chaos/Transform.h"
 #include "Chaos/Framework/PhysicsSolverBase.h"
 #include "Chaos/ImplicitObject.h"
+#include "Containers/Map.h"
+#include "Misc/Guid.h"
 #include "PhysicsProxy/PerSolverFieldSystem.h"
+#include "Templates/SharedPointer.h"
 #include "ChaosClothingSimulationSolver.generated.h"
 
 class USkeletalMeshComponent;
 class UClothingAssetCommon;
 struct FClothingSimulationCacheData;
+struct FManagedArrayCollection;
 
 /**
  * Fictitious forces model.
@@ -39,6 +43,7 @@ namespace Chaos
 
 	class FClothingSimulationCloth;
 	class FClothingSimulationCollider;
+	class FClothingSimulationCrossClothConstraints;
 	class FClothingSimulationMesh;
 	class FClothingSimulationConfig;
 	class FClothComplexColliders;
@@ -47,6 +52,13 @@ namespace Chaos
 	{
 		class FCollectionPropertyConstFacade;
 	}
+
+	/** Per-LOD collections holding springs between cloths, with the added cloths they reference by GUID. GUIDs only need to be unique within one entry. */
+	struct FClothingSimulationCrossClothCollections
+	{
+		TArray<TSharedRef<const FManagedArrayCollection>> LODCollections;
+		TMap<FGuid, const FClothingSimulationCloth*> GuidToCloth;
+	};
 
 	// Solver simulation node
 	class FClothingSimulationSolver final : public FPhysicsSolverEvents
@@ -101,6 +113,13 @@ namespace Chaos
 		CHAOSCLOTH_API void RefreshCloths();
 
 		TConstArrayView<const FClothingSimulationCloth*> GetCloths() const { return Cloths; }
+
+		/**
+		 * Set the springs tying cloths together from the given cross cloth collections, replacing any existing ones. FEvolution only.
+		 * Must be called once all cloths have been added; cloths removal resets them. See FClothingSimulationCrossClothConstraints.
+		 */
+		CHAOSCLOTH_API void SetCrossClothConstraints(TConstArrayView<FClothingSimulationCrossClothCollections> CrossClothCollections);
+		const FClothingSimulationCrossClothConstraints* GetCrossClothConstraints() const { return CrossClothConstraints.Get(); }
 
 		/** Get the solver configuration. */
 		FClothingSimulationConfig* GetConfig() const { return Config; }
@@ -595,6 +614,9 @@ namespace Chaos
 
 		// Cloth constraints
 		TMap<int32, TUniquePtr<FClothConstraints>> ClothsConstraints;
+
+		// Springs between cloths (FEvolution only)
+		TUniquePtr<FClothingSimulationCrossClothConstraints> CrossClothConstraints;
 
 		// Local space simulation
 		FReal OldLocalSpaceScale = 1.; // Multiply this to simulation space coordinates to get world space coordinates.

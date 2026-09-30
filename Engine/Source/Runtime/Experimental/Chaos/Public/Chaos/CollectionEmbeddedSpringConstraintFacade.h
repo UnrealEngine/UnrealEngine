@@ -3,6 +3,7 @@
 #pragma once
 
 #include "GeometryCollection/Facades/CollectionPositionTargetFacade.h"
+#include "Misc/Guid.h"
 
 namespace Chaos::Softs
 {
@@ -55,7 +56,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** Facade for managing groups of springs with the same embedding type (e.g., vertex-vertex or barycentric point-vertex) */
-	class FEmbeddedSpringConstraintFacade final : public FEmbeddedSpringBaseFacade
+	class FEmbeddedSpringConstraintFacade : public FEmbeddedSpringBaseFacade
 	{
 		typedef FEmbeddedSpringBaseFacade Base;
 	public:
@@ -182,11 +183,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		/** Remove springs with invalid vertices. */
 		CHAOS_API void CleanupAndCompactInvalidSprings();
 
-	private:
+	protected:
 		friend class FEmbeddedSpringFacade;
 		FEmbeddedSpringConstraintFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup, int32 InConstraintIndex);
 		FEmbeddedSpringConstraintFacade(const FManagedArrayCollection& InCollection, const FName& InVerticesGroup, int32 InConstraintIndex);
 
+	private:
 		void SetDefaults();
 		void SetNumSprings(int32 NumSprings);
 
@@ -205,7 +207,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** Facade for managing all FEmbeddedSpringConstraintFacade within a collection */
-	class FEmbeddedSpringFacade final : public FEmbeddedSpringBaseFacade
+	class FEmbeddedSpringFacade : public FEmbeddedSpringBaseFacade
 	{
 		typedef FEmbeddedSpringBaseFacade Base;
 	public:
@@ -241,5 +243,84 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		/** Remove springs with invalid vertices.*/
 		CHAOS_API void CleanupAndCompactInvalidSprings();
+	};
+
+	/**
+	 * One set of springs between two collections (e.g. two cloths of an outfit): the embedded spring set plus the source and target collection GUIDs,
+	 * and per-spring stiffness and damping scales in [0, 1] standing in for the weight maps that can't be resolved across collections at solve time.
+	 */
+	class FEmbeddedSpringCrossCollectionConstraintFacade final : public FEmbeddedSpringConstraintFacade
+	{
+		typedef FEmbeddedSpringConstraintFacade Base;
+	public:
+		FEmbeddedSpringCrossCollectionConstraintFacade(FEmbeddedSpringCrossCollectionConstraintFacade&&) = default;
+
+		//~ Spring Constraint Group, invalid GUIDs when the cross collection schema is absent
+		CHAOS_API FGuid GetSourceCollectionGuid() const;
+		CHAOS_API FGuid GetTargetCollectionGuid() const;
+		CHAOS_API void SetCollectionGuids(const FGuid& SourceCollectionGuid, const FGuid& TargetCollectionGuid);
+
+		//~ Group PositionTargets, the const views are empty when the cross collection schema is absent
+		CHAOS_API TArrayView<float> GetExtensionStiffnessScale();
+		CHAOS_API TConstArrayView<float> GetExtensionStiffnessScaleConst() const;
+		CHAOS_API TArrayView<float> GetCompressionStiffnessScale();
+		CHAOS_API TConstArrayView<float> GetCompressionStiffnessScaleConst() const;
+		CHAOS_API TArrayView<float> GetDampingRatioScale();
+		CHAOS_API TConstArrayView<float> GetDampingRatioScaleConst() const;
+
+		/** Initialize from another cross collection constraint, GUIDs and scales included. */
+		using Base::Initialize;
+		CHAOS_API void Initialize(const FEmbeddedSpringCrossCollectionConstraintFacade& Other, const int32 VertexOffset);
+
+	private:
+		friend class FEmbeddedSpringCrossCollectionFacade;
+		FEmbeddedSpringCrossCollectionConstraintFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup, int32 InConstraintIndex);
+		FEmbeddedSpringCrossCollectionConstraintFacade(const FManagedArrayCollection& InCollection, const FName& InVerticesGroup, int32 InConstraintIndex);
+
+		//~ Spring Constraint Group
+		TManagedArrayAccessor<FGuid> SourceCollectionGuidAttribute;
+		TManagedArrayAccessor<FGuid> TargetCollectionGuidAttribute;
+
+		//~ Group PositionTargets
+		TManagedArrayAccessor<float> ExtensionStiffnessScaleAttribute;
+		TManagedArrayAccessor<float> CompressionStiffnessScaleAttribute;
+		TManagedArrayAccessor<float> DampingRatioScaleAttribute;
+	};
+
+	/** Facade for managing all FEmbeddedSpringCrossCollectionConstraintFacade within a collection. */
+	class FEmbeddedSpringCrossCollectionFacade final : public FEmbeddedSpringFacade
+	{
+		typedef FEmbeddedSpringFacade Base;
+	public:
+		// Spring Constraint Group
+		static CHAOS_API const FName SourceCollectionGuid;
+		static CHAOS_API const FName TargetCollectionGuid;
+		// Group PositionTargets
+		static CHAOS_API const FName ExtensionStiffnessScale;
+		static CHAOS_API const FName CompressionStiffnessScale;
+		static CHAOS_API const FName DampingRatioScale;
+
+		CHAOS_API FEmbeddedSpringCrossCollectionFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup = FGeometryCollection::VerticesGroup);
+		CHAOS_API FEmbeddedSpringCrossCollectionFacade(const FManagedArrayCollection& InCollection, const FName& InVerticesGroup = FGeometryCollection::VerticesGroup);
+
+		CHAOS_API bool IsValid() const;
+		CHAOS_API void DefineSchema();
+
+		CHAOS_API FEmbeddedSpringCrossCollectionConstraintFacade GetSpringConstraint(int32 ConstraintIndex);
+		CHAOS_API FEmbeddedSpringCrossCollectionConstraintFacade GetSpringConstraintConst(int32 ConstraintIndex) const;
+		FEmbeddedSpringCrossCollectionConstraintFacade AddGetSpringConstraint()
+		{
+			return GetSpringConstraint(AddSpringConstraint());
+		}
+
+	private:
+		//~ Spring Constraint Group
+		TManagedArrayAccessor<FGuid> SourceCollectionGuidAttribute;
+		TManagedArrayAccessor<FGuid> TargetCollectionGuidAttribute;
+
+		//~ Group PositionTargets
+		TManagedArrayAccessor<float> ExtensionStiffnessScaleAttribute;
+		TManagedArrayAccessor<float> CompressionStiffnessScaleAttribute;
+		TManagedArrayAccessor<float> DampingRatioScaleAttribute;
 	};
 }

@@ -54,6 +54,10 @@ private:
 	UE_API virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const override;
 	UE_API virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const override;
 	UE_API virtual FGuid GetAssetGuid(int32 ModelIndex) const override;
+	virtual TConstArrayView<TSharedRef<const FManagedArrayCollection>> GetCrossClothCollections() const override
+	{
+		return CrossClothCollections;
+	}
 #if WITH_EDITOR
 	virtual UChaosClothAssetBase* CreatePreviewAssetCopy(UObject* Outer, EObjectFlags Flags) const override
 	{
@@ -121,6 +125,8 @@ private:
 
 	UPROPERTY()
 	FManagedArrayCollection OutfitCollection;
+
+	TArray<TSharedRef<const FManagedArrayCollection>> CrossClothCollections;  // Data spanning pieces (e.g. springs), one collection per LOD, see FOutfitCrossClothSprings
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Instanced)

@@ -33,6 +33,15 @@ namespace Chaos::Softs
 			FSolverReal InStiffness,
 			int32 InMaxNumIters);
 
+		/** Tets between two particle ranges, the vertex (constraint index 0) in SourceParticles and the face (indices 1 to 3) in TargetParticles. */
+		CHAOS_API FPBDUnilateralTetConstraints(
+			const FSolverParticlesRange& SourceParticles,
+			const FSolverParticlesRange& TargetParticles,
+			TArray<TVector<int32, 4>>&& InConstraints,
+			TArray<FSolverReal>&& InVolumes,
+			FSolverReal InStiffness,
+			int32 InMaxNumIters);
+
 		~FPBDUnilateralTetConstraints() = default;
 
 		void ApplyProperties(const FSolverReal /*Dt*/, const int32 /*NumIterations*/)
@@ -40,7 +49,10 @@ namespace Chaos::Softs
 		}
 
 		CHAOS_API void Apply(FSolverParticlesRange& Particles, const FSolverReal Dt) const;
-		
+
+		/** Apply the tets built between two particle ranges. */
+		CHAOS_API void Apply(FSolverParticlesRange& SourceParticles, FSolverParticlesRange& TargetParticles, const FSolverReal Dt) const;
+
 		const TArray<TVector<int32, 4>>& GetConstraints() const { return Constraints; }
 
 #if CHAOS_DEBUG_DRAW
@@ -51,10 +63,10 @@ namespace Chaos::Softs
 
 	private:
 
-		void TrimKinematicConstraints(const FSolverParticlesRange& Particles);
+		void TrimKinematicConstraints(const FSolverParticlesRange& SourceParticles, const FSolverParticlesRange& TargetParticles);
 		void InitColor(const FSolverParticlesRange& Particles);
 
-		void ApplyVolumeConstraint(FSolverParticlesRange& Particles, const FSolverReal Dt) const;
+		void ApplyVolumeConstraint(FSolverParticlesRange& SourceParticles, FSolverParticlesRange& TargetParticles) const;
 #if INTEL_ISPC
 		void ApplyVolumeConstraint_ISPC(FSolverParticlesRange& Particles, const FSolverReal Dt) const {}
 #endif
@@ -94,14 +106,22 @@ namespace Chaos::Softs
 			const FCollectionPropertyConstFacade& PropertyCollection,
 			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade);
 
+		/** Repulsion between two particle ranges (e.g. two cloths), the vertices in SourceParticles and the faces in TargetParticles. */
+		CHAOS_API FPBDVertexFaceRepulsionConstraints(
+			const FSolverParticlesRange& SourceParticles,
+			const FSolverParticlesRange& TargetParticles,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade);
+
 		CHAOS_API void SetProperties(const FCollectionPropertyConstFacade& PropertyCollection);
+
+		/** Property keys of a set, e.g. "VertexFaceRepulsionStiffness_<SetName>". */
+		static CHAOS_API FName GetStiffnessPropertyKey(const FString& ConstraintName);
+		static CHAOS_API FName GetMaxRepulsionItersPropertyKey(const FString& ConstraintName);
 
 	private:
 		static TArray<TVector<int32, 4>> ExtractConstraintIndices(const FEmbeddedSpringConstraintFacade& SpringConstraintFacade);
 		static TArray<FSolverReal> ExtractVolumes(const FSolverParticlesRange& Particles, const FEmbeddedSpringConstraintFacade& SpringConstraintFacade);
-
-		static FName GetStiffnessPropertyKey(const FString& ConstraintName);
-		static FName GetMaxRepulsionItersPropertyKey(const FString& ConstraintName);
 
 		int32 StiffnessIndex = INDEX_NONE;
 		int32 MaxRepulsionItersIndex = INDEX_NONE;

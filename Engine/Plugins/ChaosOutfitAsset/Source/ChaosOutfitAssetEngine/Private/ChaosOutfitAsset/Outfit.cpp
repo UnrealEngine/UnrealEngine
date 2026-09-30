@@ -12,6 +12,7 @@
 #include "ChaosOutfitAsset/OutfitAssetPrivate.h"
 #include "ChaosOutfitAsset/OutfitAssetUtility.h"
 #include "ChaosOutfitAsset/OutfitCollection.h"
+#include "ChaosOutfitAsset/OutfitCrossClothSprings.h"
 #include "ChaosOutfitAsset/SizedOutfitSource.h"
 #include "Engine/SkeletalMesh.h"
 #include "MeshResizing/RBFInterpolation.h"
@@ -22,6 +23,7 @@
 #include "StaticMeshResources.h"
 #include "Tasks/Task.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Outfit)
 
@@ -202,6 +204,27 @@ namespace UE::Chaos::OutfitAsset::Private
 			}
 		}
 	}
+
+	static void AppendCrossClothCollections(
+		TConstArrayView<TSharedRef<const FManagedArrayCollection>> InCrossClothCollections,
+		const TArray<FGuid>& PieceGuidsFilter,
+		TArray<TSharedRef<const FManagedArrayCollection>>& OutCrossClothCollections)
+	{
+		for (int32 LodIndex = 0; LodIndex < InCrossClothCollections.Num(); ++LodIndex)
+		{
+			if (!FOutfitCrossClothSprings::GetNumSpringSets(*InCrossClothCollections[LodIndex]))
+			{
+				continue;
+			}
+			while (OutCrossClothCollections.Num() <= LodIndex)
+			{
+				OutCrossClothCollections.Emplace(MakeShared<FManagedArrayCollection>());
+			}
+			const TSharedRef<FManagedArrayCollection> OutCrossClothCollection = MakeShared<FManagedArrayCollection>(*OutCrossClothCollections[LodIndex]);
+			FOutfitCrossClothSprings::AppendSpringSets(InCrossClothCollections[LodIndex], &PieceGuidsFilter, OutCrossClothCollection);
+			OutCrossClothCollections[LodIndex] = OutCrossClothCollection;
+		}
+	}
 }  // namespace UE::Chaos::OutfitAsset::Private
 
 FChaosOutfitPiece::FChaosOutfitPiece()
@@ -316,7 +339,8 @@ UChaosOutfit::UChaosOutfit(const FObjectInitializer& ObjectInitializer)
 		ReferenceSkeleton,
 		RenderData,
 		Materials,
-		OutfitCollection);
+		OutfitCollection,
+		CrossClothCollections);
 }
 
 UChaosOutfit::UChaosOutfit(FVTableHelper& Helper)
@@ -334,12 +358,14 @@ void UChaosOutfit::Append(const UChaosOutfit& Other, const FString& BodySizeName
 		Other.OutfitCollection,
 		Other.Pieces,
 		Other.Pieces.Num(),
+		Other.CrossClothCollections,
 		BodySizeNameFilter,
 		Pieces,
 		ReferenceSkeleton,
 		RenderData.Get(),
 		Materials,
-		OutfitCollection);
+		OutfitCollection,
+		CrossClothCollections);
 }
 
 void UChaosOutfit::Add(const UChaosClothAssetBase& ClothAssetBase)
@@ -376,12 +402,14 @@ void UChaosOutfit::Add(const UChaosClothAssetBase& ClothAssetBase)
 		*InOutfitCollectionPtr,
 		ClothAssetBase,
 		ClothAssetBase.GetNumClothSimulationModels(),
+		ClothAssetBase.GetCrossClothCollections(),
 		{},
 		Pieces,
 		ReferenceSkeleton,
 		RenderData.Get(),
 		Materials,
-		OutfitCollection);
+		OutfitCollection,
+		CrossClothCollections);
 }
 
 void UChaosOutfit::Add(const FChaosSizedOutfitSource& SizedOutfitSource, const FGuid& OutfitGuid)
@@ -467,12 +495,14 @@ void UChaosOutfit::Add(const FChaosSizedOutfitSource& SizedOutfitSource, const F
 			InOutfitCollection,
 			*ClothAssetBase,
 			ClothAssetBase->GetNumClothSimulationModels(),
+			ClothAssetBase->GetCrossClothCollections(),
 			{},
 			Pieces,
 			ReferenceSkeleton,
 			RenderData.Get(),
 			Materials,
-			OutfitCollection);
+			OutfitCollection,
+			CrossClothCollections);
 	}
 	else
 	{
@@ -487,14 +517,16 @@ void UChaosOutfit::CopyTo(
 	FReferenceSkeleton& OutReferenceSkeleton,
 	TUniquePtr<FSkeletalMeshRenderData>& OutSkeletalMeshRenderData,
 	TArray<FSkeletalMaterial>& OutMaterials,
-	FManagedArrayCollection& OutOutfitCollection) const
+	FManagedArrayCollection& OutOutfitCollection,
+	TArray<TSharedRef<const FManagedArrayCollection>>& OutCrossClothCollections) const
 {
 	Init(
 		OutPieces,
 		OutReferenceSkeleton,
 		OutSkeletalMeshRenderData,
 		OutMaterials,
-		OutOutfitCollection);
+		OutOutfitCollection,
+		OutCrossClothCollections);
 
 	Merge(
 		ReferenceSkeleton,
@@ -503,12 +535,14 @@ void UChaosOutfit::CopyTo(
 		OutfitCollection,
 		Pieces,
 		Pieces.Num(),
+		CrossClothCollections,
 		{},
 		OutPieces,
 		OutReferenceSkeleton,
 		OutSkeletalMeshRenderData.Get(),
 		OutMaterials,
-		OutOutfitCollection);
+		OutOutfitCollection,
+		OutCrossClothCollections);
 }
 
 int32 UChaosOutfit::GetNumLods() const
@@ -571,6 +605,42 @@ void UChaosOutfit::Serialize(FArchive& Ar)
 		UE::Chaos::OutfitAsset::FCollectionOutfitFacade OutfitFacade(OutfitCollection);
 		OutfitFacade.PostSerialize(Ar);
 	}
+	SerializeCrossClothCollections(Ar, CrossClothCollections);
+}
+
+void UChaosOutfit::SerializeCrossClothCollections(FArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& InOutCrossClothCollections)
+{
+	Ar.UsingCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID);
+	if (Ar.CustomVer(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::ChaosOutfitCrossClothCollections)
+	{
+		InOutCrossClothCollections.Reset();
+		return;
+	}
+
+	int32 NumCollections = InOutCrossClothCollections.Num();
+	Ar << NumCollections;
+
+	if (Ar.IsLoading())
+	{
+		InOutCrossClothCollections.Reset(NumCollections);
+		for (int32 Index = 0; Index < NumCollections; ++Index)
+		{
+			TSharedRef<FManagedArrayCollection> NewCollection = MakeShared<FManagedArrayCollection>();
+			NewCollection->Serialize(Ar);
+
+			::Chaos::Softs::FCollectionPropertyMutableFacade MutablePropertyFacade(NewCollection);
+			MutablePropertyFacade.PostSerialize(Ar);
+
+			InOutCrossClothCollections.Emplace(MoveTemp(NewCollection));
+		}
+	}
+	else
+	{
+		for (int32 Index = 0; Index < NumCollections; ++Index)
+		{
+			ConstCastSharedRef<FManagedArrayCollection>(InOutCrossClothCollections[Index])->Serialize(Ar);
+		}
+	}
 }
 
 template<typename RenderDataType UE_REQUIRES_DEFINITION(std::is_same_v<RenderDataType, FSkeletalMeshRenderData> || std::is_same_v<RenderDataType, UChaosOutfit::FRenderData>)>
@@ -579,13 +649,15 @@ void UChaosOutfit::Init(
 	FReferenceSkeleton& OutReferenceSkeleton,
 	TUniquePtr<RenderDataType>& OutSkeletalMeshRenderData,
 	TArray<FSkeletalMaterial>& OutMaterials,
-	FManagedArrayCollection& OutOutfitCollection)
+	FManagedArrayCollection& OutOutfitCollection,
+	TArray<TSharedRef<const FManagedArrayCollection>>& OutCrossClothCollections)
 {
 	OutPieces.Reset();
 	OutReferenceSkeleton.Empty();
 	OutSkeletalMeshRenderData = MakeUnique<RenderDataType>();
 	OutMaterials.Reset();
 	OutOutfitCollection.Reset();
+	OutCrossClothCollections.Reset();
 
 	// Create a default valid reference skeleton
 	OutReferenceSkeleton.Empty(1);
@@ -816,12 +888,14 @@ void UChaosOutfit::Merge(
 	const FManagedArrayCollection& InOutfitCollection,
 	const PiecesType& Pieces,
 	const int32 NumPieces,
+	TConstArrayView<TSharedRef<const FManagedArrayCollection>> InCrossClothCollections,
 	const FString& BodySizeNameFilter,
 	TArray<FChaosOutfitPiece>& OutPieces,
 	FReferenceSkeleton& OutReferenceSkeleton,
 	OutRenderDataType* const OutSkeletalMeshRenderData,
 	TArray<FSkeletalMaterial>& OutMaterials,
-	FManagedArrayCollection& OutOutfitCollection)
+	FManagedArrayCollection& OutOutfitCollection,
+	TArray<TSharedRef<const FManagedArrayCollection>>& OutCrossClothCollections)
 {
 	using namespace UE::Chaos::OutfitAsset;
 
@@ -883,6 +957,9 @@ void UChaosOutfit::Merge(
 			AssetGuids.Add(Piece.AssetGuid);
 		}
 	}
+
+	// Merge the data spanning pieces, dropping the spring sets whose pieces were filtered out
+	Private::AppendCrossClothCollections(InCrossClothCollections, AssetGuids, OutCrossClothCollections);
 
 	// Merge materials
 	const int32 MaterialOffset = OutMaterials.Num();

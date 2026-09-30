@@ -133,16 +133,22 @@ namespace Chaos::Softs
 	}
 
 	// Attributes
-	const FName FEmbeddedSpringBaseFacade::SpringLength(TEXT("SpringLength"));
+	const FName FEmbeddedSpringBaseFacade::SpringLength("SpringLength");
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FName FEmbeddedSpringBaseFacade::CompressionStiffness(TEXT("CompressionStiffness"));
+	const FName FEmbeddedSpringBaseFacade::CompressionStiffness("CompressionStiffness");
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	const FName FEmbeddedSpringBaseFacade::SpringConstraintGroupName(TEXT("SpringConstraint"));
-	const FName FEmbeddedSpringBaseFacade::ConstraintStart(TEXT("ConstraintStart"));
-	const FName FEmbeddedSpringBaseFacade::ConstraintEnd(TEXT("ConstraintEnd"));
-	const FName FEmbeddedSpringBaseFacade::ConstraintEndPointNumIndices(TEXT("ConstraintEndPointNumIndices"));
-	const FName FEmbeddedSpringBaseFacade::ConstraintName(TEXT("ConstraintName"));
+	const FName FEmbeddedSpringBaseFacade::SpringConstraintGroupName("SpringConstraint");
+	const FName FEmbeddedSpringBaseFacade::ConstraintStart("ConstraintStart");
+	const FName FEmbeddedSpringBaseFacade::ConstraintEnd("ConstraintEnd");
+	const FName FEmbeddedSpringBaseFacade::ConstraintEndPointNumIndices("ConstraintEndPointNumIndices");
+	const FName FEmbeddedSpringBaseFacade::ConstraintName("ConstraintName");
+
+	const FName FEmbeddedSpringCrossCollectionFacade::SourceCollectionGuid("SourceCollectionGuid");
+	const FName FEmbeddedSpringCrossCollectionFacade::TargetCollectionGuid("TargetCollectionGuid");
+	const FName FEmbeddedSpringCrossCollectionFacade::ExtensionStiffnessScale("ExtensionStiffnessScale");
+	const FName FEmbeddedSpringCrossCollectionFacade::CompressionStiffnessScale("CompressionStiffnessScale");
+	const FName FEmbeddedSpringCrossCollectionFacade::DampingRatioScale("DampingRatioScale");
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS  // CompressionStiffnessAttribute
 	FEmbeddedSpringBaseFacade::FEmbeddedSpringBaseFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup)
@@ -730,5 +736,144 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			RemoveSprings(SortedSpringsToRemove);
 		}
+	}
+
+	FEmbeddedSpringCrossCollectionConstraintFacade::FEmbeddedSpringCrossCollectionConstraintFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup, int32 InConstraintIndex)
+		: Base(InCollection, InVerticesGroup, InConstraintIndex)
+		, SourceCollectionGuidAttribute(InCollection, FEmbeddedSpringCrossCollectionFacade::SourceCollectionGuid, SpringConstraintGroupName)
+		, TargetCollectionGuidAttribute(InCollection, FEmbeddedSpringCrossCollectionFacade::TargetCollectionGuid, SpringConstraintGroupName)
+		, ExtensionStiffnessScaleAttribute(InCollection, FEmbeddedSpringCrossCollectionFacade::ExtensionStiffnessScale, GroupName)
+		, CompressionStiffnessScaleAttribute(InCollection, FEmbeddedSpringCrossCollectionFacade::CompressionStiffnessScale, GroupName)
+		, DampingRatioScaleAttribute(InCollection, FEmbeddedSpringCrossCollectionFacade::DampingRatioScale, GroupName)
+	{
+	}
+
+	FEmbeddedSpringCrossCollectionConstraintFacade::FEmbeddedSpringCrossCollectionConstraintFacade(const FManagedArrayCollection& InCollection, const FName& InVerticesGroup, int32 InConstraintIndex)
+		: Base(InCollection, InVerticesGroup, InConstraintIndex)
+		, SourceCollectionGuidAttribute(InCollection, FEmbeddedSpringCrossCollectionFacade::SourceCollectionGuid, SpringConstraintGroupName)
+		, TargetCollectionGuidAttribute(InCollection, FEmbeddedSpringCrossCollectionFacade::TargetCollectionGuid, SpringConstraintGroupName)
+		, ExtensionStiffnessScaleAttribute(InCollection, FEmbeddedSpringCrossCollectionFacade::ExtensionStiffnessScale, GroupName)
+		, CompressionStiffnessScaleAttribute(InCollection, FEmbeddedSpringCrossCollectionFacade::CompressionStiffnessScale, GroupName)
+		, DampingRatioScaleAttribute(InCollection, FEmbeddedSpringCrossCollectionFacade::DampingRatioScale, GroupName)
+	{
+	}
+
+	FGuid FEmbeddedSpringCrossCollectionConstraintFacade::GetSourceCollectionGuid() const
+	{
+		return SourceCollectionGuidAttribute.IsValid() ? SourceCollectionGuidAttribute[GetConstraintIndex()] : FGuid();
+	}
+
+	FGuid FEmbeddedSpringCrossCollectionConstraintFacade::GetTargetCollectionGuid() const
+	{
+		return TargetCollectionGuidAttribute.IsValid() ? TargetCollectionGuidAttribute[GetConstraintIndex()] : FGuid();
+	}
+
+	void FEmbeddedSpringCrossCollectionConstraintFacade::SetCollectionGuids(const FGuid& InSourceCollectionGuid, const FGuid& InTargetCollectionGuid)
+	{
+		check(!IsConst());
+		SourceCollectionGuidAttribute.Add();
+		TargetCollectionGuidAttribute.Add();
+		SourceCollectionGuidAttribute.ModifyAt(GetConstraintIndex(), InSourceCollectionGuid);
+		TargetCollectionGuidAttribute.ModifyAt(GetConstraintIndex(), InTargetCollectionGuid);
+	}
+
+	TArrayView<float> FEmbeddedSpringCrossCollectionConstraintFacade::GetExtensionStiffnessScale()
+	{
+		check(!IsConst());
+		ExtensionStiffnessScaleAttribute.Add();
+		return Private::GetArrayView(ExtensionStiffnessScaleAttribute, ConstraintStartAttribute, ConstraintEndAttribute, GetConstraintIndex());
+	}
+
+	TConstArrayView<float> FEmbeddedSpringCrossCollectionConstraintFacade::GetExtensionStiffnessScaleConst() const
+	{
+		return Private::GetConstArrayView(ExtensionStiffnessScaleAttribute, ConstraintStartAttribute, ConstraintEndAttribute, GetConstraintIndex());
+	}
+
+	TArrayView<float> FEmbeddedSpringCrossCollectionConstraintFacade::GetCompressionStiffnessScale()
+	{
+		check(!IsConst());
+		CompressionStiffnessScaleAttribute.Add();
+		return Private::GetArrayView(CompressionStiffnessScaleAttribute, ConstraintStartAttribute, ConstraintEndAttribute, GetConstraintIndex());
+	}
+
+	TConstArrayView<float> FEmbeddedSpringCrossCollectionConstraintFacade::GetCompressionStiffnessScaleConst() const
+	{
+		return Private::GetConstArrayView(CompressionStiffnessScaleAttribute, ConstraintStartAttribute, ConstraintEndAttribute, GetConstraintIndex());
+	}
+
+	TArrayView<float> FEmbeddedSpringCrossCollectionConstraintFacade::GetDampingRatioScale()
+	{
+		check(!IsConst());
+		DampingRatioScaleAttribute.Add();
+		return Private::GetArrayView(DampingRatioScaleAttribute, ConstraintStartAttribute, ConstraintEndAttribute, GetConstraintIndex());
+	}
+
+	TConstArrayView<float> FEmbeddedSpringCrossCollectionConstraintFacade::GetDampingRatioScaleConst() const
+	{
+		return Private::GetConstArrayView(DampingRatioScaleAttribute, ConstraintStartAttribute, ConstraintEndAttribute, GetConstraintIndex());
+	}
+
+	void FEmbeddedSpringCrossCollectionConstraintFacade::Initialize(const FEmbeddedSpringCrossCollectionConstraintFacade& Other, const int32 VertexOffset)
+	{
+		Base::Initialize(Other, VertexOffset);
+		SetCollectionGuids(Other.GetSourceCollectionGuid(), Other.GetTargetCollectionGuid());
+		// Sets authored without scales copy as zeros, i.e. the Low value like the missing attribute
+		auto CopyScales = [](const TArrayView<float>& To, const TConstArrayView<float>& From)
+			{
+				if (From.Num() == To.Num())
+				{
+					Private::CopyArrayViewData(To, From);
+				}
+			};
+		CopyScales(GetExtensionStiffnessScale(), Other.GetExtensionStiffnessScaleConst());
+		CopyScales(GetCompressionStiffnessScale(), Other.GetCompressionStiffnessScaleConst());
+		CopyScales(GetDampingRatioScale(), Other.GetDampingRatioScaleConst());
+	}
+
+	FEmbeddedSpringCrossCollectionFacade::FEmbeddedSpringCrossCollectionFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup)
+		: Base(InCollection, InVerticesGroup)
+		, SourceCollectionGuidAttribute(InCollection, SourceCollectionGuid, SpringConstraintGroupName)
+		, TargetCollectionGuidAttribute(InCollection, TargetCollectionGuid, SpringConstraintGroupName)
+		, ExtensionStiffnessScaleAttribute(InCollection, ExtensionStiffnessScale, GroupName)
+		, CompressionStiffnessScaleAttribute(InCollection, CompressionStiffnessScale, GroupName)
+		, DampingRatioScaleAttribute(InCollection, DampingRatioScale, GroupName)
+	{
+	}
+
+	FEmbeddedSpringCrossCollectionFacade::FEmbeddedSpringCrossCollectionFacade(const FManagedArrayCollection& InCollection, const FName& InVerticesGroup)
+		: Base(InCollection, InVerticesGroup)
+		, SourceCollectionGuidAttribute(InCollection, SourceCollectionGuid, SpringConstraintGroupName)
+		, TargetCollectionGuidAttribute(InCollection, TargetCollectionGuid, SpringConstraintGroupName)
+		, ExtensionStiffnessScaleAttribute(InCollection, ExtensionStiffnessScale, GroupName)
+		, CompressionStiffnessScaleAttribute(InCollection, CompressionStiffnessScale, GroupName)
+		, DampingRatioScaleAttribute(InCollection, DampingRatioScale, GroupName)
+	{
+	}
+
+	bool FEmbeddedSpringCrossCollectionFacade::IsValid() const
+	{
+		return Base::IsValid()
+			&& SourceCollectionGuidAttribute.IsValid() && TargetCollectionGuidAttribute.IsValid()
+			&& ExtensionStiffnessScaleAttribute.IsValid() && CompressionStiffnessScaleAttribute.IsValid() && DampingRatioScaleAttribute.IsValid();
+	}
+
+	void FEmbeddedSpringCrossCollectionFacade::DefineSchema()
+	{
+		Base::DefineSchema();
+		SourceCollectionGuidAttribute.Add();
+		TargetCollectionGuidAttribute.Add();
+		ExtensionStiffnessScaleAttribute.Add();
+		CompressionStiffnessScaleAttribute.Add();
+		DampingRatioScaleAttribute.Add();
+	}
+
+	FEmbeddedSpringCrossCollectionConstraintFacade FEmbeddedSpringCrossCollectionFacade::GetSpringConstraint(int32 ConstraintIndex)
+	{
+		return IsConst() ? FEmbeddedSpringCrossCollectionConstraintFacade(ConstCollection, VerticesGroup, ConstraintIndex) : FEmbeddedSpringCrossCollectionConstraintFacade(*Collection, VerticesGroup, ConstraintIndex);
+	}
+
+	FEmbeddedSpringCrossCollectionConstraintFacade FEmbeddedSpringCrossCollectionFacade::GetSpringConstraintConst(int32 ConstraintIndex) const
+	{
+		return FEmbeddedSpringCrossCollectionConstraintFacade(ConstCollection, VerticesGroup, ConstraintIndex);
 	}
 }

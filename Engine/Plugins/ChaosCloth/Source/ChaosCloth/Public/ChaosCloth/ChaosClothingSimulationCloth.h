@@ -107,6 +107,8 @@ namespace Chaos
 		CHAOSCLOTH_API FAABB3 CalculateBoundingBox(const FClothingSimulationSolver* Solver) const;
 		// Return the current LOD ParticleRangeId, or INDEX_NONE if no LOD is currently selected.
 		CHAOSCLOTH_API int32 GetParticleRangeId(const FClothingSimulationSolver* Solver) const;
+		// Return the specified LOD ParticleRangeId, or INDEX_NONE if the LOD doesn't exist.
+		CHAOSCLOTH_API int32 GetParticleRangeId(const FClothingSimulationSolver* Solver, int32 InLODIndex) const;
 		UE_DEPRECATED(5.4, "Offset has been renamed ParticleRangeId to reflect that it is no longer an offset.")
 		int32 GetOffset(const FClothingSimulationSolver* Solver) const { return GetParticleRangeId(Solver); }
 		// Return the current LOD num particles, or 0 if no LOD is currently selected.
@@ -207,7 +209,6 @@ namespace Chaos
 
 	private:
 		CHAOSCLOTH_API int32 GetNumParticles(int32 InLODIndex) const;
-		CHAOSCLOTH_API int32 GetParticleRangeId(const FClothingSimulationSolver* Solver, int32 InLODIndex) const;
 
 	private:
 		struct FLODData;

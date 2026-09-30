@@ -106,7 +106,8 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 			TempReferenceSkeleton,
 			TempSkeletalMeshRenderData,
 			Materials,
-			OutfitCollection);
+			OutfitCollection,
+			CrossClothCollections);
 
 #if WITH_EDITORONLY_DATA
 		if (Outfit != InOutfit)
@@ -198,7 +199,8 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 			TempReferenceSkeleton,
 			TempSkeletalMeshRenderData,
 			Materials,
-			OutfitCollection);
+			OutfitCollection,
+			CrossClothCollections);
 
 #if WITH_EDITORONLY_DATA
 		Outfit = nullptr;
@@ -339,6 +341,8 @@ void UChaosOutfitAsset::Serialize(FArchive& Ar)
 		UE::Chaos::OutfitAsset::FCollectionOutfitFacade OutfitFacade(OutfitCollection);
 		OutfitFacade.PostSerialize(Ar);
 	}
+
+	UChaosOutfit::SerializeCrossClothCollections(Ar, CrossClothCollections);
 }
 
 void UChaosOutfitAsset::PostLoad()

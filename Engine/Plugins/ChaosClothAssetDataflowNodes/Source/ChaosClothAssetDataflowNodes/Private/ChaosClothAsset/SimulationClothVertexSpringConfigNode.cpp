@@ -5,125 +5,15 @@
 #include "ChaosClothAsset/ClothDataflowTools.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
+#include "ChaosClothAsset/SpringConstructionTools.h"
 #include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
-#include "Spatial/SparseDynamicPointOctree3.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimulationClothVertexSpringConfigNode)
 
 
 #define LOCTEXT_NAMESPACE "SimulationClothVertexSpringConfigNode"
-
-namespace UE::Chaos::ClothAsset::Private
-{
-	static void AppendConstraintsSourceToClosestTarget(const TSet<int32>& SourceVertices, const TSet<int32>& TargetVertices, const TConstArrayView<FVector3f>& Positions, TSet<FIntVector2>& Constraints)
-	{
-		constexpr int32 MaxBruteForceTargetCount = 500;
-		constexpr int32 MaxBruteForceCompareCount = 10000;
-		if (TargetVertices.Num() <= MaxBruteForceTargetCount || SourceVertices.Num() * TargetVertices.Num() <= MaxBruteForceCompareCount)
-		{
-			// Do a brute force comparison for smaller numbers of points.
-			for (const int32 SourceIndex : SourceVertices)
-			{
-				if (!Positions.IsValidIndex(SourceIndex))
-				{
-					continue;
-				}
-				const FVector3f& SourcePos = Positions[SourceIndex];
-				int32 ClosestIndex = INDEX_NONE;
-				float ClosestDistSq = UE_MAX_FLT;
-				for (const int32 TargetIndex : TargetVertices)
-				{
-					if (SourceIndex != TargetIndex && Positions.IsValidIndex(TargetIndex))
-					{
-						const float DistSq = FVector3f::DistSquared(SourcePos, Positions[TargetIndex]);
-						if (DistSq < ClosestDistSq)
-						{
-							ClosestDistSq = DistSq;
-							ClosestIndex = TargetIndex;
-						}
-					}
-				}
-				if (ClosestIndex != INDEX_NONE)
-				{
-					Constraints.Add(SourceIndex < ClosestIndex ? FIntVector2(SourceIndex, ClosestIndex) : FIntVector2(ClosestIndex, SourceIndex));
-				}				
-			}
-		}
-		else
-		{
-			// Put target vertices in an acceleration structure for faster lookup.
-			UE::Geometry::FSparseDynamicPointOctree3 Octree;
-			UE::Geometry::FAxisAlignedBox3d BBox;
-			for (const int32 TargetIndex : TargetVertices)
-			{
-				if (Positions.IsValidIndex(TargetIndex))
-				{
-					BBox.Contain(FVector3d(Positions[TargetIndex]));
-				}
-			}
-
-			Octree.ConfigureFromPointCountEstimate(BBox.MaxDim(), TargetVertices.Num());
-
-			for (const int32 TargetIndex : TargetVertices)
-			{
-				if (Positions.IsValidIndex(TargetIndex))
-				{
-					Octree.InsertPoint_DynamicExpand(TargetIndex,
-						[&Positions](int32 Index)
-						{
-							return FVector3d(Positions[Index]);
-						}
-					);
-				}
-			}
-
-			TArray<const UE::Geometry::FSparsePointOctreeCell*> Buffer;
-			for (const int32 SourceIndex : SourceVertices)
-			{
-				if (!Positions.IsValidIndex(SourceIndex))
-				{
-					continue;
-				}
-				const FVector3f& SourcePos = Positions[SourceIndex];
-
-				const int32 ClosestTargetIndex = Octree.FindClosestPoint(FVector3d(SourcePos), UE_BIG_NUMBER,
-					[SourceIndex](int32 Index)
-					{
-						return Index != SourceIndex;
-					},
-					[&SourcePos, &Positions](int32 Index)
-					{
-						return (double)FVector3f::DistSquared(SourcePos, Positions[Index]);
-					}, &Buffer);
-
-				if (ensure(Positions.IsValidIndex(ClosestTargetIndex)))
-				{
-					Constraints.Add(SourceIndex < ClosestTargetIndex ? FIntVector2(SourceIndex, ClosestTargetIndex) : FIntVector2(ClosestTargetIndex, SourceIndex));
-				}
-			}
-		}
-	}
-
-	static void AppendConstraintsSourceToAllTargets(const TSet<int32>& SourceVertices, const TSet<int32>& TargetVertices, const int32 NumPositions, TSet<FIntVector2>& Constraints)
-	{
-		auto IsValidIndex = [NumPositions](int32 Index)
-			{
-				return Index >= 0 && Index < NumPositions;
-			};
-		for (const int32 SourceIndex : SourceVertices)
-		{
-			for (const int32 TargetIndex : TargetVertices)
-			{
-				if (SourceIndex != TargetIndex && IsValidIndex(SourceIndex) && IsValidIndex(TargetIndex))
-				{
-					Constraints.Add(SourceIndex < TargetIndex ? FIntVector2(SourceIndex, TargetIndex) : FIntVector2(TargetIndex, SourceIndex));
-				}
-			}
-		}
-	}
-}
 
 FChaosClothAssetSimulationClothVertexSpringConfigNode_v2::FChaosClothAssetSimulationClothVertexSpringConfigNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FChaosClothAssetSimulationBaseConfigNode(InParam, InGuid)
@@ -356,6 +246,7 @@ void FChaosClothAssetSimulationClothVertexSpringConfigNode_v2::CreateConstraints
 		TSet<FIntVector2> Constraints;
 		const TArray<FConstructionSetData> ConstructionSetData = GetConstructionSetData(Context);
 		const TConstArrayView<FVector3f> Positions = ClothFacade.GetSimPosition3D();
+		constexpr bool bIsSameMesh = true;
 		for (const FConstructionSetData& Data : ConstructionSetData)
 		{
 			TSet<int32> SourceSet;
@@ -385,16 +276,16 @@ void FChaosClothAssetSimulationClothVertexSpringConfigNode_v2::CreateConstraints
 				switch (Data.ConstructionMethod)
 				{
 				case EChaosClothAssetClothVertexSpringConstructionMethod::SourceToClosestTarget:
-					Private::AppendConstraintsSourceToClosestTarget(SourceSet, TargetSet, Positions, Constraints);
+					FSpringConstructionTools::AppendSourceToClosestTarget(SourceSet, TargetSet, Positions, Positions, bIsSameMesh, Constraints);
 					break;
 
 				case EChaosClothAssetClothVertexSpringConstructionMethod::ClosestSourceToClosestTarget:
-					Private::AppendConstraintsSourceToClosestTarget(SourceSet, TargetSet, Positions, Constraints);
-					Private::AppendConstraintsSourceToClosestTarget(TargetSet, SourceSet, Positions, Constraints);
+					FSpringConstructionTools::AppendSourceToClosestTarget(SourceSet, TargetSet, Positions, Positions, bIsSameMesh, Constraints);
+					FSpringConstructionTools::AppendSourceToClosestTarget(TargetSet, SourceSet, Positions, Positions, bIsSameMesh, Constraints);
 					break;
 
 				case EChaosClothAssetClothVertexSpringConstructionMethod::AllSourceToAllTargets:
-					Private::AppendConstraintsSourceToAllTargets(SourceSet, TargetSet, Positions.Num(), Constraints);
+					FSpringConstructionTools::AppendSourceToAllTargets(SourceSet, TargetSet, Positions.Num(), Positions.Num(), bIsSameMesh, Constraints);
 					break;
 
 				default:
@@ -646,6 +537,7 @@ void FChaosClothAssetSimulationClothVertexSpringConfigNode::CreateConstraints(UE
 		TSet<FIntVector2> Constraints;
 		const TArray<FConstructionSetData> ConstructionSetData = GetConstructionSetData(Context);
 		const TConstArrayView<FVector3f> Positions = ClothFacade.GetSimPosition3D();
+		constexpr bool bIsSameMesh = true;
 		for (const FConstructionSetData& Data : ConstructionSetData)
 		{
 			TSet<int32> SourceSet;
@@ -656,16 +548,16 @@ void FChaosClothAssetSimulationClothVertexSpringConfigNode::CreateConstraints(UE
 				switch (Data.ConstructionMethod)
 				{
 				case EChaosClothAssetClothVertexSpringConstructionMethod::SourceToClosestTarget:
-					Private::AppendConstraintsSourceToClosestTarget(SourceSet, TargetSet, Positions, Constraints);
+					FSpringConstructionTools::AppendSourceToClosestTarget(SourceSet, TargetSet, Positions, Positions, bIsSameMesh, Constraints);
 					break;
 
 				case EChaosClothAssetClothVertexSpringConstructionMethod::ClosestSourceToClosestTarget:
-					Private::AppendConstraintsSourceToClosestTarget(SourceSet, TargetSet, Positions, Constraints);
-					Private::AppendConstraintsSourceToClosestTarget(TargetSet, SourceSet, Positions, Constraints);
+					FSpringConstructionTools::AppendSourceToClosestTarget(SourceSet, TargetSet, Positions, Positions, bIsSameMesh, Constraints);
+					FSpringConstructionTools::AppendSourceToClosestTarget(TargetSet, SourceSet, Positions, Positions, bIsSameMesh, Constraints);
 					break;
 
 				case EChaosClothAssetClothVertexSpringConstructionMethod::AllSourceToAllTargets:
-					Private::AppendConstraintsSourceToAllTargets(SourceSet, TargetSet, Positions.Num(), Constraints);
+					FSpringConstructionTools::AppendSourceToAllTargets(SourceSet, TargetSet, Positions.Num(), Positions.Num(), bIsSameMesh, Constraints);
 					break;
 
 				default:

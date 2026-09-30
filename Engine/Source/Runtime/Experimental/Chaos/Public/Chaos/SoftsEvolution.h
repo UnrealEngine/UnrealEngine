@@ -71,6 +71,9 @@ struct FEvolutionGroupContext
  * 
  * A Group can contain multiple "SoftBodies". SoftBodies can interact but have different 
  * constraint rules/forces.
+ *
+ * Cross soft body rules are the one exception to group independence: they tie two soft bodies that may live in
+ * different groups, so when any are registered the PBD iteration loop is hoisted above the groups and stepped in lockstep.
  */
 class FEvolution
 {
@@ -281,6 +284,20 @@ public:
 	{
 		return GetRules(SoftBodyId, SoftBodies.PostSubstepConstraintRules);
 	}
+
+	/**
+	 * Cross Soft Body Rules (PBD only).
+	 * Rules are skipped while either soft body is inactive, so they can be registered up front for every LOD pair.
+	 * Per-iteration rules run after every soft body's PerIterationPBDConstraintRules and before the collision rules.
+	 */
+	typedef TFunction<void(const FSolverParticlesRange& SourceParticles, const FSolverParticlesRange& TargetParticles, const FSolverReal Dt)> CrossSoftBodyInitFunc;
+	typedef TFunction<void(FSolverParticlesRange& SourceParticles, FSolverParticlesRange& TargetParticles, const FSolverReal Dt)> PBDCrossSoftBodyConstraintRuleFunc;
+
+	// Runs once per substep after all soft bodies' initial guess and initialization is done (e.g. to reset XPBD multipliers)
+	CHAOS_API void AddPostInitialGuessCrossSoftBodyInit(int32 SourceSoftBodyId, int32 TargetSoftBodyId, CrossSoftBodyInitFunc&& InitFunc);
+	CHAOS_API void AddPerIterationPBDCrossSoftBodyConstraintRule(int32 SourceSoftBodyId, int32 TargetSoftBodyId, PBDCrossSoftBodyConstraintRuleFunc&& RuleFunc);
+	CHAOS_API void ResetCrossSoftBodyRules();
+	bool HasCrossSoftBodyRules() const { return !PerIterationPBDCrossSoftBodyConstraintRules.IsEmpty() || !PostInitialGuessCrossSoftBodyInits.IsEmpty(); }
 
 	/** Solver settings */
 	FSolverReal GetTime() const { return Time; }
@@ -504,7 +521,42 @@ private:
 		return TArrayView<RuleFunc>(RuleArray[SoftBodyId]);
 	}
 
+	template<typename RuleFunc>
+	struct TCrossSoftBodyRule
+	{
+		int32 SourceSoftBodyId;
+		int32 TargetSoftBodyId;
+		RuleFunc Rule;
+	};
+
+	// Per soft body step settings, resolved once per substep
+	struct FSoftBodyStepParams
+	{
+		ESolverMode SolverMode = ESolverMode::None;
+		int32 NumPBDIterations = 0;
+		bool bDoNewtonUpdate = false;
+	};
+
+	enum struct EPBDIterationBucket : uint8
+	{
+		Constraints,
+		Collisions,
+		PostCollisions
+	};
+
+	FSoftBodyStepParams GetSoftBodyStepParams(int32 SoftBodyId, const int32 TimeDependentNumIterations) const;
+	bool AreCrossSoftBodyRuleBodiesActive(int32 SourceSoftBodyId, int32 TargetSoftBodyId) const;
+
+	// Steps shared by both AdvanceOneTimeStep paths
+	void BeginGroupStep(uint32 GroupId, const FSolverReal Dt, TArray<FSolverCollisionParticlesRange>& OutActiveCollisionRanges);
+	void PreIterationStep(uint32 GroupId, int32 SoftBodyId, const FSoftBodyStepParams& StepParams, const FSolverReal Dt);
+	void IterationStep(uint32 GroupId, int32 SoftBodyId, int32 Iteration, EPBDIterationBucket Bucket, const FSolverReal Dt, const TArray<FSolverCollisionParticlesRange>& ActiveCollisionRanges);
+	void PostIterationStep(uint32 GroupId, int32 SoftBodyId, const FSoftBodyStepParams& StepParams, const FSolverReal Dt, const TArray<FSolverCollisionParticlesRange>& ActiveCollisionRanges);
+
+	// Groups stepped independently and in parallel, the whole substep per soft body
 	void AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 TimeDependentNumIterations, uint32 GroupId);
+	// Groups stepped in lockstep so the cross soft body rules can run inside the shared PBD iteration loop
+	void AdvanceOneTimeStepCrossSoftBodies(const FSolverReal Dt, const int32 TimeDependentNumIterations, const TArray<uint32>& ActiveGroupsArray);
 
 	// Solver data
 	FSolverReal Time;
@@ -540,6 +592,10 @@ private:
 
 	// Per-Group data
 	FGroups Groups;
+
+	// Cross soft body rules, evolution wide since the two soft bodies may belong to different groups
+	TArray<TCrossSoftBodyRule<CrossSoftBodyInitFunc>> PostInitialGuessCrossSoftBodyInits;
+	TArray<TCrossSoftBodyRule<PBDCrossSoftBodyConstraintRuleFunc>> PerIterationPBDCrossSoftBodyConstraintRules;
 
 	KinematicUpdateFunc KinematicUpdate;
 	CollisionKinematicUpdateFunc CollisionKinematicUpdate;

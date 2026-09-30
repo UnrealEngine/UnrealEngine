@@ -277,6 +277,89 @@ namespace Chaos::Softs
 		, CompressionStiffness(InCompressionStiffness.ClampAxes(MinStiffness, MaxStiffness))
 		, DampingRatio(InDampingRatio.ClampAxes(MinDampingRatio, MaxDampingRatio))
 	{
+		InitConstraints(Particles, Particles, InSourceIndices, InSourceWeights, InTargetIndices, InTargetWeights, InSpringLengths);
+
+#if INTEL_ISPC
+		if constexpr (bCanUseISPC)
+		{
+			InitColor(Particles);
+		}
+#endif
+
+		// Per-spring multipliers are computed once the constraints are in their final trimmed and colored order.
+		if (!InExtensionStiffnessVertexMap.IsEmpty())
+		{
+			ExtensionStiffness = FPBDFlatWeightMap(InExtensionStiffness.ClampAxes(MinStiffness, MaxStiffness), ComputePerSpringMultipliers(InExtensionStiffnessVertexMap, Particles));
+		}
+		if (!InCompressionStiffnessVertexMap.IsEmpty())
+		{
+			CompressionStiffness = FPBDFlatWeightMap(InCompressionStiffness.ClampAxes(MinStiffness, MaxStiffness), ComputePerSpringMultipliers(InCompressionStiffnessVertexMap, Particles));
+		}
+		if (!InDampingVertexMap.IsEmpty())
+		{
+			DampingRatio = FPBDFlatWeightMap(InDampingRatio.ClampAxes(MinDampingRatio, MaxDampingRatio), ComputePerSpringMultipliers(InDampingVertexMap, Particles));
+		}
+	}
+
+	template<int32 Source, int32 Target>
+	TXPBDEmbeddedSpringConstraints<Source, Target>::TXPBDEmbeddedSpringConstraints(
+		const FSolverParticlesRange& SourceParticles,
+		const FSolverParticlesRange& TargetParticles,
+		const TConstArrayView<TArray<int32>>& InSourceIndices,
+		const TConstArrayView<TArray<FRealSingle>>& InSourceWeights,
+		const TConstArrayView<TArray<int32>>& InTargetIndices,
+		const TConstArrayView<TArray<FRealSingle>>& InTargetWeights,
+		const TConstArrayView<FRealSingle>& InSpringLengths,
+		const TConstArrayView<FRealSingle>& InExtensionStiffnessMultipliers,
+		const TConstArrayView<FRealSingle>& InCompressionStiffnessMultipliers,
+		const TConstArrayView<FRealSingle>& InDampingMultipliers,
+		const FSolverVec2& InExtensionStiffness,
+		const FSolverVec2& InCompressionStiffness,
+		const FSolverVec2& InDampingRatio)
+		: ExtensionStiffness(InExtensionStiffness.ClampAxes(MinStiffness, MaxStiffness))
+		, CompressionStiffness(InCompressionStiffness.ClampAxes(MinStiffness, MaxStiffness))
+		, DampingRatio(InDampingRatio.ClampAxes(MinDampingRatio, MaxDampingRatio))
+	{
+		// No coloring, the two range Apply is serial, so the multipliers only follow the kinematic trimming
+		const TArray<int32> KeptConstraints = InitConstraints(SourceParticles, TargetParticles, InSourceIndices, InSourceWeights, InTargetIndices, InTargetWeights, InSpringLengths);
+
+		auto GatherMultipliers = [&KeptConstraints, NumConstraints = InSourceIndices.Num()](const TConstArrayView<FRealSingle>& InMultipliers)
+			{
+				TArray<FRealSingle> Multipliers;
+				if (InMultipliers.Num() == NumConstraints)
+				{
+					Multipliers.Reserve(KeptConstraints.Num());
+					for (const int32 ConstraintIdx : KeptConstraints)
+					{
+						Multipliers.Add(FMath::Clamp(InMultipliers[ConstraintIdx], 0.f, 1.f));
+					}
+				}
+				return Multipliers;
+			};
+		if (!InExtensionStiffnessMultipliers.IsEmpty())
+		{
+			ExtensionStiffness = FPBDFlatWeightMap(InExtensionStiffness.ClampAxes(MinStiffness, MaxStiffness), GatherMultipliers(InExtensionStiffnessMultipliers));
+		}
+		if (!InCompressionStiffnessMultipliers.IsEmpty())
+		{
+			CompressionStiffness = FPBDFlatWeightMap(InCompressionStiffness.ClampAxes(MinStiffness, MaxStiffness), GatherMultipliers(InCompressionStiffnessMultipliers));
+		}
+		if (!InDampingMultipliers.IsEmpty())
+		{
+			DampingRatio = FPBDFlatWeightMap(InDampingRatio.ClampAxes(MinDampingRatio, MaxDampingRatio), GatherMultipliers(InDampingMultipliers));
+		}
+	}
+
+	template<int32 Source, int32 Target>
+	TArray<int32> TXPBDEmbeddedSpringConstraints<Source, Target>::InitConstraints(
+		const FSolverParticlesRange& SourceParticles,
+		const FSolverParticlesRange& TargetParticles,
+		const TConstArrayView<TArray<int32>>& InSourceIndices,
+		const TConstArrayView<TArray<FRealSingle>>& InSourceWeights,
+		const TConstArrayView<TArray<int32>>& InTargetIndices,
+		const TConstArrayView<TArray<FRealSingle>>& InTargetWeights,
+		const TConstArrayView<FRealSingle>& InSpringLengths)
+	{
 		// Validate data
 		const int32 NumConstraints = InSourceIndices.Num();
 		check(InSourceWeights.Num() == NumConstraints);
@@ -287,8 +370,10 @@ namespace Chaos::Softs
 		Constraints.Reserve(NumConstraints);
 		Weights.Reserve(NumConstraints);
 		SpringLengths.Reserve(NumConstraints);
+		TArray<int32> KeptConstraints;
+		KeptConstraints.Reserve(NumConstraints);
 
-		auto IsKinematic = [&Particles](const TArray<int32>& Indices, const TArray<FRealSingle>& InWeights, int32 ExpectedNum)
+		auto IsKinematic = [](const FSolverParticlesRange& Particles, const TArray<int32>& Indices, const TArray<FRealSingle>& InWeights, int32 ExpectedNum)
 			{
 				for (int32 Idx = 0; Idx < ExpectedNum; ++Idx)
 				{
@@ -302,8 +387,8 @@ namespace Chaos::Softs
 
 		for (int32 ConstraintIdx = 0; ConstraintIdx < NumConstraints; ++ConstraintIdx)
 		{
-			if (IsKinematic(InSourceIndices[ConstraintIdx], InSourceWeights[ConstraintIdx], Source)
-				&& IsKinematic(InTargetIndices[ConstraintIdx], InTargetWeights[ConstraintIdx], Target))
+			if (IsKinematic(SourceParticles, InSourceIndices[ConstraintIdx], InSourceWeights[ConstraintIdx], Source)
+				&& IsKinematic(TargetParticles, InTargetIndices[ConstraintIdx], InTargetWeights[ConstraintIdx], Target))
 			{
 				// Strip this constraint
 				continue;
@@ -326,28 +411,9 @@ namespace Chaos::Softs
 			Constraints.Emplace(Constraint);
 			Weights.Emplace(Weight);
 			SpringLengths.Emplace(InSpringLengths[ConstraintIdx]);
+			KeptConstraints.Add(ConstraintIdx);
 		}
-
-#if INTEL_ISPC
-		if constexpr (bCanUseISPC)
-		{
-			InitColor(Particles);
-		}
-#endif
-
-		// Per-spring multipliers are computed once the constraints are in their final trimmed and colored order.
-		if (!InExtensionStiffnessVertexMap.IsEmpty())
-		{
-			ExtensionStiffness = FPBDFlatWeightMap(InExtensionStiffness.ClampAxes(MinStiffness, MaxStiffness), ComputePerSpringMultipliers(InExtensionStiffnessVertexMap, Particles));
-		}
-		if (!InCompressionStiffnessVertexMap.IsEmpty())
-		{
-			CompressionStiffness = FPBDFlatWeightMap(InCompressionStiffness.ClampAxes(MinStiffness, MaxStiffness), ComputePerSpringMultipliers(InCompressionStiffnessVertexMap, Particles));
-		}
-		if (!InDampingVertexMap.IsEmpty())
-		{
-			DampingRatio = FPBDFlatWeightMap(InDampingRatio.ClampAxes(MinDampingRatio, MaxDampingRatio), ComputePerSpringMultipliers(InDampingVertexMap, Particles));
-		}
+		return KeptConstraints;
 	}
 
 	template<int32 Source, int32 Target>
@@ -421,6 +487,77 @@ namespace Chaos::Softs
 		}
 	}
 
+	template<int32 Source, int32 Target>
+	void TXPBDEmbeddedSpringConstraints<Source, Target>::Apply(FSolverParticlesRange& SourceParticles, FSolverParticlesRange& TargetParticles, const FSolverReal Dt) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TXPBDEmbeddedSpringConstraints_ApplyTwoRanges);
+
+		// TODO: ISPC path taking the two PAndInvM buffers, the single range kernel indexes one buffer for all end points
+		// The first Source end points live in SourceParticles, the last Target ones in TargetParticles, the accessors read each end point in place
+		auto ParticlesOf = [&SourceParticles, &TargetParticles](int32 NIndex) -> FSolverParticlesRange&
+			{
+				return NIndex < Source ? SourceParticles : TargetParticles;
+			};
+		const TVector<int32, N>* Constraint = nullptr;  // The spring being applied, set by the loops below
+		auto GetP = [&ParticlesOf, &Constraint](int32 NIndex) { return ParticlesOf(NIndex).P((*Constraint)[NIndex]); };
+		auto GetX = [&ParticlesOf, &Constraint](int32 NIndex) { return ParticlesOf(NIndex).X((*Constraint)[NIndex]); };
+		auto GetInvM = [&ParticlesOf, &Constraint](int32 NIndex) { return ParticlesOf(NIndex).InvM((*Constraint)[NIndex]); };
+		auto Scatter = [this, &ParticlesOf, &Constraint](int32 ConstraintIndex, const FSolverVec3& Delta)
+			{
+				for (int32 NIndex = 0; NIndex < N; ++NIndex)
+				{
+					FSolverParticlesRange& Particles = ParticlesOf(NIndex);
+					const int32 NodeIndex = (*Constraint)[NIndex];
+					Particles.P(NodeIndex) += Particles.InvM(NodeIndex) * Weights[ConstraintIndex][NIndex] * Delta;
+				}
+			};
+
+		const bool bDampingHasWeightMap = DampingRatio.HasWeightMap();
+		const FSolverReal DampingNoMap = (FSolverReal)DampingRatio;
+		if (DampingNoMap > 0 || bDampingHasWeightMap)
+		{
+			// Damping
+			for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+			{
+				Constraint = &Constraints[ConstraintIndex];
+				const FSolverVec3 Delta = Spring::GetXPBDEmbeddedSpringDampingDelta<N>(GetP, GetX, GetInvM, Dt, Weights[ConstraintIndex], SpringLengths[ConstraintIndex], LambdasDamping[ConstraintIndex], ExtensionStiffness.GetValue(ConstraintIndex), CompressionStiffness.GetValue(ConstraintIndex), DampingRatio.GetValue(ConstraintIndex));
+				Scatter(ConstraintIndex, Delta);
+			}
+		}
+
+		// Stretch
+		for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+		{
+			Constraint = &Constraints[ConstraintIndex];
+			const FSolverVec3 Delta = Spring::GetXPBDEmbeddedSpringDelta<N>(GetP, GetInvM, Dt, Weights[ConstraintIndex], SpringLengths[ConstraintIndex], Lambdas[ConstraintIndex], ExtensionStiffness.GetValue(ConstraintIndex), CompressionStiffness.GetValue(ConstraintIndex));
+			Scatter(ConstraintIndex, Delta);
+		}
+	}
+
+	template <int32 Source, int32 Target>
+	void TXPBDEmbeddedSpringConstraints<Source, Target>::GetSpringEndPoints(int32 ConstraintIndex, TConstArrayView<FSolverVec3> SourcePositions, TConstArrayView<FSolverVec3> TargetPositions, FSolverVec3& OutSource, FSolverVec3& OutTarget) const
+	{
+		// The first Source end points interpolate with positive weights, the last Target ones with negated weights
+		const TVector<int32, N>& Constraint = Constraints[ConstraintIndex];
+		const TVector<FSolverReal, N>& Weight = Weights[ConstraintIndex];
+		OutSource = OutTarget = FSolverVec3(0.f);
+		for (int32 NIndex = 0; NIndex < Source; ++NIndex)
+		{
+			OutSource += Weight[NIndex] * SourcePositions[Constraint[NIndex]];
+		}
+		for (int32 NIndex = Source; NIndex < N; ++NIndex)
+		{
+			OutTarget -= Weight[NIndex] * TargetPositions[Constraint[NIndex]];
+		}
+	}
+
+	template <int32 Source, int32 Target>
+	bool TXPBDEmbeddedSpringConstraints<Source, Target>::IsSpringActive(int32 ConstraintIndex, const FSolverVec3& InSource, const FSolverVec3& InTarget) const
+	{
+		const FSolverReal Stiffness = FSolverVec3::DistSquared(InSource, InTarget) >= FMath::Square(SpringLengths[ConstraintIndex]) ? GetExtensionStiffness(ConstraintIndex) : GetCompressionStiffness(ConstraintIndex);
+		return Stiffness > (FSolverReal)0.;
+	}
+
 #if CHAOS_DEBUG_DRAW
 	template <int32 Source, int32 Target>
 	void TXPBDEmbeddedSpringConstraints<Source, Target>::DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
@@ -429,6 +566,7 @@ namespace Chaos::Softs
 		static const FLinearColor ActiveColor = FLinearColor(FColor::Turquoise);
 		static const FLinearColor InactiveColor = FLinearColor(FColor::Silver);
 
+		const TConstArrayView<FSolverVec3> Positions = Particles.XArray();
 		for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
 		{
 			const TVector<int32, N>& Constraint = Constraints[ConstraintIndex];
@@ -449,27 +587,10 @@ namespace Chaos::Softs
 					continue;
 				}
 			}
-			const TVector<FSolverReal, N>& Weight = Weights[ConstraintIndex];
 
-			// Compute source point (first Source vertices)
-			FSolverVec3 SourcePos(0.);
-			for (int32 VertexIdx = 0; VertexIdx < Source; ++VertexIdx)
-			{
-				SourcePos += Weight[VertexIdx] * Particles.X(Constraint[VertexIdx]);
-			}
-
-			// Compute target point (last Target vertices, negated weights)
-			FSolverVec3 TargetPos(0.);
-			for (int32 VertexIdx = Source; VertexIdx < N; ++VertexIdx)
-			{
-				TargetPos -= Weight[VertexIdx] * Particles.X(Constraint[VertexIdx]);
-			}
-
-			const FSolverReal DistSq = FSolverVec3::DistSquared(SourcePos, TargetPos);
-			const FSolverReal Stiffness = DistSq >= FMath::Square(SpringLengths[ConstraintIndex])
-				? GetExtensionStiffness(ConstraintIndex)
-				: GetCompressionStiffness(ConstraintIndex);
-			const bool bIsActive = Stiffness > (FSolverReal)0.;
+			FSolverVec3 SourcePos, TargetPos;
+			GetSpringEndPoints(ConstraintIndex, Positions, Positions, SourcePos, TargetPos);
+			const bool bIsActive = IsSpringActive(ConstraintIndex, SourcePos, TargetPos);
 
 			Draw.SetColor(bIsActive ? ActiveColor : InactiveColor);
 			Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(SourcePos)), DeformableDebugDraw::GetWorldPosition(Params, FVector(TargetPos)));
@@ -522,11 +643,14 @@ namespace Chaos::Softs
 	}
 
 	const FString FXPBDVertexConstraints::ConstraintNameBase = TEXT("VertexSpringConstraint");
+	const FString FXPBDVertexConstraints::ExtensionStiffnessPropertyName = TEXT("VertexSpringExtensionStiffness");
+	const FString FXPBDVertexConstraints::CompressionStiffnessPropertyName = TEXT("VertexSpringCompressionStiffness");
+	const FString FXPBDVertexConstraints::DampingPropertyName = TEXT("VertexSpringDamping");
 
 	bool FXPBDVertexConstraints::IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection, const FString& ConstraintName)
 	{
 		const FEmbeddedSpringSetPropertyKeys Keys = Private::MakeEmbeddedSpringSetPropertyKeys(ConstraintName, ConstraintNameBase,
-			TEXT("VertexSpringExtensionStiffness"), TEXT("VertexSpringCompressionStiffness"), TEXT("VertexSpringDamping"));
+			*ExtensionStiffnessPropertyName, *CompressionStiffnessPropertyName, *DampingPropertyName);
 		return PropertyCollection.IsEnabled(Keys.ExtensionStiffnessName, false);
 	}
 
@@ -537,7 +661,7 @@ namespace Chaos::Softs
 		const FEmbeddedSpringConstraintFacade& SpringConstraintFacade)
 		: FXPBDVertexConstraints(Particles, WeightMaps, PropertyCollection, SpringConstraintFacade,
 			Private::MakeEmbeddedSpringSetPropertyKeys(SpringConstraintFacade.GetConstraintName(), ConstraintNameBase,
-				TEXT("VertexSpringExtensionStiffness"), TEXT("VertexSpringCompressionStiffness"), TEXT("VertexSpringDamping")))
+				*ExtensionStiffnessPropertyName, *CompressionStiffnessPropertyName, *DampingPropertyName))
 	{
 	}
 
@@ -557,6 +681,44 @@ namespace Chaos::Softs
 			WeightMaps.FindRef(PropertyCollection.GetStringValue(PropertyKeys.ExtensionStiffnessName, PropertyKeys.ExtensionStiffnessName.ToString())),
 			WeightMaps.FindRef(PropertyCollection.GetStringValue(PropertyKeys.CompressionStiffnessName, PropertyKeys.CompressionStiffnessName.ToString())),
 			WeightMaps.FindRef(PropertyCollection.GetStringValue(PropertyKeys.DampingName, PropertyKeys.DampingName.ToString())),
+			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.ExtensionStiffnessName, (float)DefaultStiffness)),
+			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.CompressionStiffnessName, (float)DefaultStiffness)),
+			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.DampingName, (float)DefaultDamping))
+		)
+		, ExtensionStiffnessIndex(PropertyCollection.GetKeyNameIndex(PropertyKeys.ExtensionStiffnessName))
+		, CompressionStiffnessIndex(PropertyCollection.GetKeyNameIndex(PropertyKeys.CompressionStiffnessName))
+		, DampingIndex(PropertyCollection.GetKeyNameIndex(PropertyKeys.DampingName))
+	{
+	}
+
+	FXPBDVertexConstraints::FXPBDVertexConstraints(
+		const FSolverParticlesRange& SourceParticles,
+		const FSolverParticlesRange& TargetParticles,
+		const FCollectionPropertyConstFacade& PropertyCollection,
+		const FEmbeddedSpringCrossCollectionConstraintFacade& SpringConstraintFacade)
+		: FXPBDVertexConstraints(SourceParticles, TargetParticles, PropertyCollection, SpringConstraintFacade,
+			Private::MakeEmbeddedSpringSetPropertyKeys(SpringConstraintFacade.GetConstraintName(), ConstraintNameBase,
+				*ExtensionStiffnessPropertyName, *CompressionStiffnessPropertyName, *DampingPropertyName))
+	{
+	}
+
+	FXPBDVertexConstraints::FXPBDVertexConstraints(
+		const FSolverParticlesRange& SourceParticles,
+		const FSolverParticlesRange& TargetParticles,
+		const FCollectionPropertyConstFacade& PropertyCollection,
+		const FEmbeddedSpringCrossCollectionConstraintFacade& SpringConstraintFacade,
+		const FEmbeddedSpringSetPropertyKeys& PropertyKeys)
+		: TXPBDEmbeddedSpringConstraints<1, 1>(
+			SourceParticles,
+			TargetParticles,
+			SpringConstraintFacade.GetSourceIndexConst(),
+			SpringConstraintFacade.GetSourceWeightsConst(),
+			SpringConstraintFacade.GetTargetIndexConst(),
+			SpringConstraintFacade.GetTargetWeightsConst(),
+			SpringConstraintFacade.GetSpringLengthConst(),
+			SpringConstraintFacade.GetExtensionStiffnessScaleConst(),
+			SpringConstraintFacade.GetCompressionStiffnessScaleConst(),
+			SpringConstraintFacade.GetDampingRatioScaleConst(),
 			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.ExtensionStiffnessName, (float)DefaultStiffness)),
 			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.CompressionStiffnessName, (float)DefaultStiffness)),
 			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.DampingName, (float)DefaultDamping))
@@ -597,11 +759,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	const FString FXPBDVertexFaceConstraints::ConstraintNameBase = TEXT("VertexFaceSpringConstraint");
+	const FString FXPBDVertexFaceConstraints::ExtensionStiffnessPropertyName = TEXT("VertexFaceSpringExtensionStiffness");
+	const FString FXPBDVertexFaceConstraints::CompressionStiffnessPropertyName = TEXT("VertexFaceSpringCompressionStiffness");
+	const FString FXPBDVertexFaceConstraints::DampingPropertyName = TEXT("VertexFaceSpringDamping");
 
 	bool FXPBDVertexFaceConstraints::IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection, const FString& ConstraintName)
 	{
 		const FEmbeddedSpringSetPropertyKeys Keys = Private::MakeEmbeddedSpringSetPropertyKeys(ConstraintName, ConstraintNameBase,
-			TEXT("VertexFaceSpringExtensionStiffness"), TEXT("VertexFaceSpringCompressionStiffness"), TEXT("VertexFaceSpringDamping"));
+			*ExtensionStiffnessPropertyName, *CompressionStiffnessPropertyName, *DampingPropertyName);
 		return PropertyCollection.IsEnabled(Keys.ExtensionStiffnessName, false);
 	}
 
@@ -612,7 +777,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FEmbeddedSpringConstraintFacade& SpringConstraintFacade)
 		: FXPBDVertexFaceConstraints(Particles, WeightMaps, PropertyCollection, SpringConstraintFacade,
 			Private::MakeEmbeddedSpringSetPropertyKeys(SpringConstraintFacade.GetConstraintName(), ConstraintNameBase,
-				TEXT("VertexFaceSpringExtensionStiffness"), TEXT("VertexFaceSpringCompressionStiffness"), TEXT("VertexFaceSpringDamping")))
+				*ExtensionStiffnessPropertyName, *CompressionStiffnessPropertyName, *DampingPropertyName))
 	{
 	}
 
@@ -632,6 +797,44 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			WeightMaps.FindRef(PropertyCollection.GetStringValue(PropertyKeys.ExtensionStiffnessName, PropertyKeys.ExtensionStiffnessName.ToString())),
 			WeightMaps.FindRef(PropertyCollection.GetStringValue(PropertyKeys.CompressionStiffnessName, PropertyKeys.CompressionStiffnessName.ToString())),
 			WeightMaps.FindRef(PropertyCollection.GetStringValue(PropertyKeys.DampingName, PropertyKeys.DampingName.ToString())),
+			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.ExtensionStiffnessName, (float)DefaultStiffness)),
+			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.CompressionStiffnessName, (float)DefaultStiffness)),
+			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.DampingName, (float)DefaultDamping))
+		)
+		, ExtensionStiffnessIndex(PropertyCollection.GetKeyNameIndex(PropertyKeys.ExtensionStiffnessName))
+		, CompressionStiffnessIndex(PropertyCollection.GetKeyNameIndex(PropertyKeys.CompressionStiffnessName))
+		, DampingIndex(PropertyCollection.GetKeyNameIndex(PropertyKeys.DampingName))
+	{
+	}
+
+	FXPBDVertexFaceConstraints::FXPBDVertexFaceConstraints(
+		const FSolverParticlesRange& SourceParticles,
+		const FSolverParticlesRange& TargetParticles,
+		const FCollectionPropertyConstFacade& PropertyCollection,
+		const FEmbeddedSpringCrossCollectionConstraintFacade& SpringConstraintFacade)
+		: FXPBDVertexFaceConstraints(SourceParticles, TargetParticles, PropertyCollection, SpringConstraintFacade,
+			Private::MakeEmbeddedSpringSetPropertyKeys(SpringConstraintFacade.GetConstraintName(), ConstraintNameBase,
+				*ExtensionStiffnessPropertyName, *CompressionStiffnessPropertyName, *DampingPropertyName))
+	{
+	}
+
+	FXPBDVertexFaceConstraints::FXPBDVertexFaceConstraints(
+		const FSolverParticlesRange& SourceParticles,
+		const FSolverParticlesRange& TargetParticles,
+		const FCollectionPropertyConstFacade& PropertyCollection,
+		const FEmbeddedSpringCrossCollectionConstraintFacade& SpringConstraintFacade,
+		const FEmbeddedSpringSetPropertyKeys& PropertyKeys)
+		: TXPBDEmbeddedSpringConstraints<1, 3>(
+			SourceParticles,
+			TargetParticles,
+			SpringConstraintFacade.GetSourceIndexConst(),
+			SpringConstraintFacade.GetSourceWeightsConst(),
+			SpringConstraintFacade.GetTargetIndexConst(),
+			SpringConstraintFacade.GetTargetWeightsConst(),
+			SpringConstraintFacade.GetSpringLengthConst(),
+			SpringConstraintFacade.GetExtensionStiffnessScaleConst(),
+			SpringConstraintFacade.GetCompressionStiffnessScaleConst(),
+			SpringConstraintFacade.GetDampingRatioScaleConst(),
 			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.ExtensionStiffnessName, (float)DefaultStiffness)),
 			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.CompressionStiffnessName, (float)DefaultStiffness)),
 			FSolverVec2(PropertyCollection.GetWeightedFloatValue(PropertyKeys.DampingName, (float)DefaultDamping))

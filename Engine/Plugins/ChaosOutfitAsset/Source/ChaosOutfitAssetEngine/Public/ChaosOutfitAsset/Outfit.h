@@ -3,8 +3,9 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Templates/SharedPointerFwd.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 #include "ReferenceSkeleton.h"
 
@@ -100,7 +101,20 @@ public:
 		FReferenceSkeleton& OutReferenceSkeleton,
 		TUniquePtr<FSkeletalMeshRenderData>& OutSkeletalMeshRenderData,
 		TArray<FSkeletalMaterial>& OutMaterials,
-		FManagedArrayCollection& OutOutfitCollection) const;
+		FManagedArrayCollection& OutOutfitCollection,
+		TArray<TSharedRef<const FManagedArrayCollection>>& OutCrossClothCollections) const;
+
+	UE_DEPRECATED(6.0, "Use the CopyTo overload taking OutCrossClothCollections, this one drops the cross cloth collections.")
+	void CopyTo(
+		TArray<FChaosOutfitPiece>& OutPieces,
+		FReferenceSkeleton& OutReferenceSkeleton,
+		TUniquePtr<FSkeletalMeshRenderData>& OutSkeletalMeshRenderData,
+		TArray<FSkeletalMaterial>& OutMaterials,
+		FManagedArrayCollection& OutOutfitCollection) const
+	{
+		TArray<TSharedRef<const FManagedArrayCollection>> DroppedCrossClothCollections;
+		CopyTo(OutPieces, OutReferenceSkeleton, OutSkeletalMeshRenderData, OutMaterials, OutOutfitCollection, DroppedCrossClothCollections);
+	}
 
 	const TArray<FChaosOutfitPiece>& GetPieces() const
 	{
@@ -110,6 +124,12 @@ public:
 	TArrayView<FChaosOutfitPiece> GetPieces()
 	{
 		return Pieces;
+	}
+
+	/** Return the collections holding the data spanning pieces (e.g. springs, see FOutfitCrossClothSprings), one per LOD. */
+	TArray<TSharedRef<const FManagedArrayCollection>>& GetCrossClothCollections()
+	{
+		return CrossClothCollections;
 	}
 
 	const TArray<FSkeletalMaterial>& GetMaterials() const
@@ -144,6 +164,9 @@ public:
 
 	UE_API bool HasBodySize(const FString& SizeName) const;
 
+	/** Serialize a cross cloth collections array, guarded by FFortniteReleaseBranchCustomObjectVersion::ChaosOutfitCrossClothCollections so older assets load without it. */
+	static void SerializeCrossClothCollections(FArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& InOutCrossClothCollections);
+
 	//~ Begin UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject interface
@@ -157,7 +180,21 @@ public:
 		FReferenceSkeleton& OutReferenceSkeleton,
 		TUniquePtr<RenderDataType>& OutSkeletalMeshRenderData,
 		TArray<FSkeletalMaterial>& OutMaterials,
-		FManagedArrayCollection& OutOutfitCollection);
+		FManagedArrayCollection& OutOutfitCollection,
+		TArray<TSharedRef<const FManagedArrayCollection>>& OutCrossClothCollections);
+
+	template<typename RenderDataType UE_REQUIRES(std::is_same_v<RenderDataType, FSkeletalMeshRenderData> || std::is_same_v<RenderDataType, UChaosOutfit::FRenderData>)>
+	UE_DEPRECATED(6.0, "Use the Init overload taking OutCrossClothCollections, this one leaves them empty.")
+	static void Init(
+		TArray<FChaosOutfitPiece>& OutPieces,
+		FReferenceSkeleton& OutReferenceSkeleton,
+		TUniquePtr<RenderDataType>& OutSkeletalMeshRenderData,
+		TArray<FSkeletalMaterial>& OutMaterials,
+		FManagedArrayCollection& OutOutfitCollection)
+	{
+		TArray<TSharedRef<const FManagedArrayCollection>> EmptyCrossClothCollections;
+		Init(OutPieces, OutReferenceSkeleton, OutSkeletalMeshRenderData, OutMaterials, OutOutfitCollection, EmptyCrossClothCollections);
+	}
 private:
 	template<typename InLODRenderDataType, typename OutLODRenderDataType>
 	static void MergeLODRenderDatas(
@@ -176,12 +213,14 @@ private:
 		const FManagedArrayCollection& InOutfitCollection,
 		const PiecesType& Pieces,
 		const int32 NumPieces,
+		TConstArrayView<TSharedRef<const FManagedArrayCollection>> InCrossClothCollections,
 		const FString& BodySizeNameFilter,
 		TArray<FChaosOutfitPiece>& OutPieces,
 		FReferenceSkeleton& OutReferenceSkeleton,
 		OutRenderDataType* const OutRenderData,
 		TArray<FSkeletalMaterial>& OutMaterials,
-		FManagedArrayCollection& OutOutfitCollection);
+		FManagedArrayCollection& OutOutfitCollection,
+		TArray<TSharedRef<const FManagedArrayCollection>>& OutCrossClothCollections);
 
 	UPROPERTY()
 	TArray<FChaosOutfitPiece> Pieces;
@@ -195,6 +234,8 @@ private:
 	FReferenceSkeleton ReferenceSkeleton;
 
 	TUniquePtr<FRenderData> RenderData;
+
+	TArray<TSharedRef<const FManagedArrayCollection>> CrossClothCollections;  // One per LOD, see FOutfitCrossClothSprings
 };
 
 #undef UE_API

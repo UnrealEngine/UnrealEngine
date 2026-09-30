@@ -6,6 +6,7 @@
 #include "ChaosCloth/ChaosClothingSimulationCloth.h"
 #include "ChaosCloth/ChaosClothingSimulationCollider.h"
 #include "ChaosCloth/ChaosClothingSimulationConfig.h"
+#include "ChaosCloth/ChaosClothingSimulationCrossClothConstraints.h"
 #include "ChaosCloth/ChaosWeightMapTarget.h"
 #include "Chaos/DebugDrawQueue.h"
 #include "Chaos/Capsule.h"
@@ -3907,11 +3908,18 @@ namespace Chaos
 		{
 			return;
 		}
-		// Hue identifies the constraint family, while inactive constraints of every family share the same silver.
+		// Color legend, by constraint family:
+		//   Turquoise: vertex-vertex spring
+		//   Orange:    vertex-face spring
+		//   Yellow:    face-face spring
+		//   Red:       vertex-face repulsion
+		//   Magenta:   spring or repulsion between two cloths (e.g. outfit pieces), drawn from the source vertex to the target point
+		//   Silver:    any constraint whose current stiffness is zero
 		static const FLinearColor ActiveVertexSpringColor = FColor::Turquoise;
 		static const FLinearColor ActiveVertexFaceSpringColor = FColor::Orange;
 		static const FLinearColor ActiveFaceSpringColor = FColor::Yellow;
 		static const FLinearColor ActiveRepulsionColor = FColor::Red;
+		static const FLinearColor ActiveCrossClothSpringColor = FColor::Magenta;
 		static const FLinearColor InactiveConstraintColor = FColor::Silver;
 		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
 		{
@@ -4051,6 +4059,61 @@ namespace Chaos
 						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
 						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
 						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);
+					}
+				}
+			}
+		}
+
+		if (const FClothingSimulationCrossClothConstraints* const CrossClothConstraints = Solver->GetCrossClothConstraints())
+		{
+			for (const FClothingSimulationCrossClothConstraints::FSpringSet& SpringSet : CrossClothConstraints->GetSpringSets())
+			{
+				if (!SpringSet.IsActive(*Solver))
+				{
+					continue;
+				}
+				const TConstArrayView<Softs::FSolverVec3> SourcePositions = SpringSet.SourceCloth->GetParticlePositions(Solver);
+				const TConstArrayView<Softs::FSolverVec3> TargetPositions = SpringSet.TargetCloth->GetParticlePositions(Solver);
+
+				auto DrawCrossClothConstraint = [this, &Context](const Softs::FSolverVec3& P1, const Softs::FSolverVec3& P2, bool bIsActive)
+					{
+						const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
+						const FVec3 Pos1 = GetWorldPosition(*Solver, P2);
+						const FLinearColor& ConstraintColor = bIsActive ? ActiveCrossClothSpringColor : InactiveConstraintColor;
+						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
+						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
+						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);
+					};
+
+				// Springs are active when their current stiffness is non zero, repulsion when it pushed at the last apply
+				auto DrawSprings = [&SourcePositions, &TargetPositions, &DrawCrossClothConstraint](const auto& Springs)
+					{
+						for (int32 ConstraintIndex = 0; ConstraintIndex < Springs.GetConstraints().Num(); ++ConstraintIndex)
+						{
+							Softs::FSolverVec3 P1, P2;
+							Springs.GetSpringEndPoints(ConstraintIndex, SourcePositions, TargetPositions, P1, P2);
+							DrawCrossClothConstraint(P1, P2, Springs.IsSpringActive(ConstraintIndex, P1, P2));
+						}
+					};
+				if (SpringSet.VertexSprings)
+				{
+					DrawSprings(*SpringSet.VertexSprings);
+				}
+				else if (SpringSet.VertexFaceSprings)
+				{
+					DrawSprings(*SpringSet.VertexFaceSprings);
+				}
+				else if (SpringSet.Repulsion)
+				{
+					const TArray<TVec4<int32>>& Constraints = SpringSet.Repulsion->GetConstraints();
+					const TArray<bool>& IsActive = SpringSet.Repulsion->GetConstraintIsActive();
+					for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+					{
+						const TVec4<int32>& Constraint = Constraints[ConstraintIndex];
+						const Softs::FSolverVec3& P1 = SourcePositions[Constraint[0]];
+						FSolverVec3 Bary;
+						const Softs::FSolverVec3 P2 = FindClosestPointAndBaryOnTriangle(TargetPositions[Constraint[1]], TargetPositions[Constraint[2]], TargetPositions[Constraint[3]], P1, Bary);
+						DrawCrossClothConstraint(P1, P2, IsActive[ConstraintIndex]);
 					}
 				}
 			}

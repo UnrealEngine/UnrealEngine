@@ -3,6 +3,8 @@
 #pragma once
 
 #include "ChaosDeformableBase/DeformableAssetBase.h"
+#include "Containers/ArrayView.h"
+#include "Templates/SharedPointer.h"
 #include "ClothAssetBase.generated.h"
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
@@ -54,6 +56,15 @@ public:
 	/** Return the asset GUID used to match the render sections for this asset model. */
 	virtual FGuid GetAssetGuid(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetAssetGuid, return FGuid(););
+
+	/**
+	 * Return the per-LOD collections holding data that spans two of this asset's cloths (e.g. springs between outfit pieces).
+	 * Cloths are identified by their asset GUIDs, and vertex indices are local to each cloth's LOD collection.
+	 */
+	virtual TConstArrayView<TSharedRef<const FManagedArrayCollection>> GetCrossClothCollections() const
+	{
+		return TConstArrayView<TSharedRef<const FManagedArrayCollection>>();
+	}
 
 #if WITH_EDITOR
 	// Covariant override so cloth callers keep a UChaosClothAssetBase* return.

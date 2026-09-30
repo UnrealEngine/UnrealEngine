@@ -65,6 +65,25 @@ namespace Chaos::Softs
 			const FSolverVec2& InCompressionStiffness,
 			const FSolverVec2& InDampingRatio);
 
+		/**
+		 * Springs between two particle ranges, the source end points indexing SourceParticles and the target end points TargetParticles (e.g. two cloths).
+		 * The per-spring multipliers in [0,1] select within the low-high parameter ranges, since weight maps of two ranges can't be averaged at solve time.
+		 */
+		TXPBDEmbeddedSpringConstraints(
+			const FSolverParticlesRange& SourceParticles,
+			const FSolverParticlesRange& TargetParticles,
+			const TConstArrayView<TArray<int32>>& InSourceIndices,
+			const TConstArrayView<TArray<FRealSingle>>& InSourceWeights,
+			const TConstArrayView<TArray<int32>>& InTargetIndices,
+			const TConstArrayView<TArray<FRealSingle>>& InTargetWeights,
+			const TConstArrayView<FRealSingle>& InSpringLengths,
+			const TConstArrayView<FRealSingle>& InExtensionStiffnessMultipliers,
+			const TConstArrayView<FRealSingle>& InCompressionStiffnessMultipliers,
+			const TConstArrayView<FRealSingle>& InDampingMultipliers,
+			const FSolverVec2& InExtensionStiffness,
+			const FSolverVec2& InCompressionStiffness,
+			const FSolverVec2& InDampingRatio);
+
 		virtual ~TXPBDEmbeddedSpringConstraints() = default;
 
 		CHAOS_API void Init();
@@ -74,6 +93,9 @@ namespace Chaos::Softs
 		}
 
 		CHAOS_API void Apply(FSolverParticlesRange& Particles, const FSolverReal Dt) const;
+
+		/** Apply the springs built between two particle ranges. */
+		CHAOS_API void Apply(FSolverParticlesRange& SourceParticles, FSolverParticlesRange& TargetParticles, const FSolverReal Dt) const;
 
 		const TArray<TVector<int32, N>>& GetConstraints() const
 		{
@@ -96,6 +118,12 @@ namespace Chaos::Softs
 			return CompressionStiffness.GetValue(ConstraintIndex);
 		}
 
+		/** End points of a spring interpolated from the given positions, pass the same view twice for single range springs. */
+		CHAOS_API void GetSpringEndPoints(int32 ConstraintIndex, TConstArrayView<FSolverVec3> SourcePositions, TConstArrayView<FSolverVec3> TargetPositions, FSolverVec3& OutSource, FSolverVec3& OutTarget) const;
+
+		/** Whether the spring pulls at the given end points, i.e. the stiffness for its current length is non zero. */
+		CHAOS_API bool IsSpringActive(int32 ConstraintIndex, const FSolverVec3& InSource, const FSolverVec3& InTarget) const;
+
 		// Emits this constraint's springs as generic weighted spring rows with their extension stiffness; target weights are stored negated internally.
 		CHAOS_API void AppendWeightedSpringRows(TArray<Spring::FWeightedSpringRow>& OutRows) const;
 
@@ -104,6 +132,16 @@ namespace Chaos::Softs
 #endif
 
 	private:
+
+		/** Fill the constraints from the end point arrays, skipping the fully kinematic springs. Return the indices of the kept springs. */
+		TArray<int32> InitConstraints(
+			const FSolverParticlesRange& SourceParticles,
+			const FSolverParticlesRange& TargetParticles,
+			const TConstArrayView<TArray<int32>>& InSourceIndices,
+			const TConstArrayView<TArray<FRealSingle>>& InSourceWeights,
+			const TConstArrayView<TArray<int32>>& InTargetIndices,
+			const TConstArrayView<TArray<FRealSingle>>& InTargetWeights,
+			const TConstArrayView<FRealSingle>& InSpringLengths);
 
 		/** Average a per-vertex weight map into per-spring multipliers using the endpoint barycentric weights (empty result when the map size doesn't match the particle range). */
 		TArray<FRealSingle> ComputePerSpringMultipliers(const TConstArrayView<FRealSingle>& VertexWeightMap, const FSolverParticlesRange& Particles) const;
@@ -144,6 +182,9 @@ namespace Chaos::Softs
 
 		/** Base constraint set name; a named set appends "_<SetName>" to it and to its property keys. */
 		static CHAOS_API const FString ConstraintNameBase;
+		static CHAOS_API const FString ExtensionStiffnessPropertyName;
+		static CHAOS_API const FString CompressionStiffnessPropertyName;
+		static CHAOS_API const FString DampingPropertyName;
 
 		static CHAOS_API bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection, const FString& ConstraintName);
 
@@ -158,6 +199,14 @@ namespace Chaos::Softs
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 			const FCollectionPropertyConstFacade& PropertyCollection,
 			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade
+		);
+
+		/** Springs between two particle ranges (e.g. two cloths), the cross collection set's scales standing in for the weight maps. */
+		CHAOS_API FXPBDVertexConstraints(
+			const FSolverParticlesRange& SourceParticles,
+			const FSolverParticlesRange& TargetParticles,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringCrossCollectionConstraintFacade& SpringConstraintFacade
 		);
 
 		UE_DEPRECATED(6.0, "Use the constructor taking WeightMaps instead.")
@@ -177,6 +226,13 @@ namespace Chaos::Softs
 			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade,
 			const FEmbeddedSpringSetPropertyKeys& PropertyKeys);
 
+		FXPBDVertexConstraints(
+			const FSolverParticlesRange& SourceParticles,
+			const FSolverParticlesRange& TargetParticles,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringCrossCollectionConstraintFacade& SpringConstraintFacade,
+			const FEmbeddedSpringSetPropertyKeys& PropertyKeys);
+
 		int32 ExtensionStiffnessIndex = INDEX_NONE;
 		int32 CompressionStiffnessIndex = INDEX_NONE;
 		int32 DampingIndex = INDEX_NONE;
@@ -190,6 +246,9 @@ namespace Chaos::Softs
 
 		/** Base constraint set name; a named set appends "_<SetName>" to it and to its property keys. */
 		static CHAOS_API const FString ConstraintNameBase;
+		static CHAOS_API const FString ExtensionStiffnessPropertyName;
+		static CHAOS_API const FString CompressionStiffnessPropertyName;
+		static CHAOS_API const FString DampingPropertyName;
 
 		static CHAOS_API bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection, const FString& ConstraintName);
 
@@ -204,6 +263,14 @@ namespace Chaos::Softs
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 			const FCollectionPropertyConstFacade& PropertyCollection,
 			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade
+		);
+
+		/** Springs between two particle ranges (e.g. two cloths), the cross collection set's scales standing in for the weight maps. */
+		CHAOS_API FXPBDVertexFaceConstraints(
+			const FSolverParticlesRange& SourceParticles,
+			const FSolverParticlesRange& TargetParticles,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringCrossCollectionConstraintFacade& SpringConstraintFacade
 		);
 
 		UE_DEPRECATED(6.0, "Use the constructor taking WeightMaps instead.")
@@ -221,6 +288,13 @@ namespace Chaos::Softs
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 			const FCollectionPropertyConstFacade& PropertyCollection,
 			const FEmbeddedSpringConstraintFacade& SpringConstraintFacade,
+			const FEmbeddedSpringSetPropertyKeys& PropertyKeys);
+
+		FXPBDVertexFaceConstraints(
+			const FSolverParticlesRange& SourceParticles,
+			const FSolverParticlesRange& TargetParticles,
+			const FCollectionPropertyConstFacade& PropertyCollection,
+			const FEmbeddedSpringCrossCollectionConstraintFacade& SpringConstraintFacade,
 			const FEmbeddedSpringSetPropertyKeys& PropertyKeys);
 
 		int32 ExtensionStiffnessIndex = INDEX_NONE;

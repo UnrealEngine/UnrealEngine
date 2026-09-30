@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosCloth/ChaosClothingSimulationSolver.h"
 #include "ChaosCloth/ChaosClothingSimulationCloth.h"
+#include "ChaosCloth/ChaosClothingSimulationCrossClothConstraints.h"
 #include "ChaosCloth/ChaosClothComplexColliders.h"
 #include "ChaosCloth/ChaosClothingSimulationCollider.h"
 #include "ChaosCloth/ChaosClothingSimulationMesh.h"
@@ -452,6 +453,7 @@ void FClothingSimulationSolver::RemoveCloth(FClothingSimulationCloth* InCloth)
 	Cloths.RemoveSwap(InCloth);
 
 	// Reset all particles, collisions, constraints
+	CrossClothConstraints.Reset();  // Its sets reference the removed cloth
 	Reset();
 
 	// Re-add the remaining cloths' particles
@@ -480,6 +482,7 @@ void FClothingSimulationSolver::RemoveCloths()
 
 	// Reset solver collisions
 	// Reset cloth particles and associated elements
+	CrossClothConstraints.Reset();  // Its sets reference the removed cloths
 	Reset();
 }
 
@@ -517,6 +520,12 @@ void FClothingSimulationSolver::RefreshCloths()
 		Cloth->Update(this);
 	}
 
+	// The evolution reset dropped the cross soft body rules, rebuild them on the re-added cloths' new particle ranges
+	if (CrossClothConstraints)
+	{
+		CrossClothConstraints->RegisterRules(*Evolution, *this);
+	}
+
 	// Update solver collider's offset
 	CollisionParticlesOffset = PBDEvolution ? PBDEvolution->CollisionParticles().Size() : 0;
 }
@@ -550,6 +559,20 @@ void FClothingSimulationSolver::SetSolverLOD(int32 LODIndex)
 	SolverLOD = FMath::Min(LODIndex, Config->GetNumLODs() - 1);
 }
 
+void FClothingSimulationSolver::SetCrossClothConstraints(TConstArrayView<FClothingSimulationCrossClothCollections> InCrossClothCollections)
+{
+	if (Evolution)
+	{
+		Evolution->ResetCrossSoftBodyRules();  // Before releasing the constraints the rules point at
+		CrossClothConstraints.Reset();
+		if (!InCrossClothCollections.IsEmpty())
+		{
+			CrossClothConstraints = MakeUnique<FClothingSimulationCrossClothConstraints>(InCrossClothCollections);
+			CrossClothConstraints->RegisterRules(*Evolution, *this);
+		}
+	}
+}
+
 void FClothingSimulationSolver::Reset()
 {
 	if (Evolution)
@@ -557,6 +580,7 @@ void FClothingSimulationSolver::Reset()
 		constexpr bool bResetGlobalRules = false;
 		Evolution->Reset(bResetGlobalRules);
 		ClothsConstraints.Reset();
+		// CrossClothConstraints survives, it only references cloths and gets its rules rebuilt by RefreshCloths or dropped by RemoveCloth(s)
 	}
 	else
 	{

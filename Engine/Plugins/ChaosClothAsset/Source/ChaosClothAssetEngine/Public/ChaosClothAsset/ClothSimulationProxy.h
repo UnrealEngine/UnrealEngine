@@ -8,6 +8,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Math/Transform.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
@@ -21,6 +22,7 @@ namespace Chaos
 	class FClothingSimulationConfig;
 	class FClothingSimulationCollider;
 	class FClothVisualizationNoGC;
+	struct FClothingSimulationCrossClothCollections;
 }
 
 class UChaosClothAssetBase;
@@ -172,6 +174,9 @@ namespace UE::Chaos::ClothAsset
 		TArray<FSimulationGroup> SimulationGroups;
 
 		TUniquePtr<::Chaos::FClothVisualizationNoGC> Visualization;
+
+		// Per asset cross cloth data (e.g. springs between outfit pieces), one entry per asset, gathered on the game thread and handed to the solver once the cloths are added
+		TArray<::Chaos::FClothingSimulationCrossClothCollections> CrossClothCollections;
 
 		// Chaos Cache needs to have access to the solver.
 		friend class FClothComponentCacheAdapter;
