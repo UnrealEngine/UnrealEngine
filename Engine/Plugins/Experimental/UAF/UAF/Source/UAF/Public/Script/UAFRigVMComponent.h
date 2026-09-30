@@ -64,6 +64,11 @@ struct FUAFRigVMComponent : public FUAFScriptComponent
 	}
 	virtual TConstArrayView<UE::UAF::FScriptEventInfo> GetScriptEvents() override;
 
+	// Returns the tick groups of the events that write the system's output, read from the asset's compiled
+	// RigVM without executing it. Calls from an event into functions and other events are followed, but
+	// calls into other assets are not.
+	static UE_API TArray<ETickingGroup> GetSystemOutputTickGroups(const UUAFRigVMAsset& InAsset);
+
 private:
 	// Calls an event in RigVM with appropriate context setup, possibly using external VMs / execute contexts if needed
 	UE_API static void StaticCallEvent(TStructView<FUAFScriptComponent> InScriptComponent, TConstStructView<FUAFScriptContextData> InContextData);
