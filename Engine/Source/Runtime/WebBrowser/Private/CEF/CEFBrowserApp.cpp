@@ -38,12 +38,14 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 #if PLATFORM_WINDOWS
 		// Make sure CEF uses the same adapter as UE for shared textures to work,
 		// which requires using ANGLE's D3D11 backend and having a valid (non-zero) LUID
+		// The high part must be formatted signed to match LUID::HighPart: Chromium parses it with
+		// StringToInt and aborts ANGLE D3D11 display creation entirely if it doesn't fit in an int32
 		const uint64_t AdapterLuid = FCEFWebBrowserWindowRHIHelper::GetRHIAdapterLuid();
 		if (AdapterLuid)
 		{
 			CommandLine->AppendSwitchWithValue("use-angle", "d3d11");
 			CommandLine->AppendSwitchWithValue("use-adapter-luid",
-				*FString::Printf(TEXT("%u,%u"), static_cast<uint32_t>(AdapterLuid >> 32), static_cast<uint32_t>(AdapterLuid & 0xFFFFFFFF)));
+				*FString::Printf(TEXT("%d,%u"), static_cast<int32>(AdapterLuid >> 32), static_cast<uint32>(AdapterLuid & 0xFFFFFFFF)));
 		}
 #endif // PLATFORM_WINDOWS
 
@@ -73,7 +75,13 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 	CommandLine->AppendSwitch("enable-begin-frame-scheduling");
 	CommandLine->AppendSwitch("disable-pinch"); // the web pages we have don't expect zoom to work right now so disable touchpad pinch zoom
 
-	CommandLine->AppendSwitchWithValue("disable-features", "WebPayments"); // CEF has incomplete PaymentRequest UI support, force fallback to regular popups
+	// AppendSwitchWithValue overwrites rather than appending, so we need to merge our disable-features with any values set internally by CEF
+	const FString ExistingDisableFeatures = WCHAR_TO_TCHAR(CommandLine->GetSwitchValue("disable-features").ToWString().c_str());
+	TArray<FString> DisableFeatures;
+	ExistingDisableFeatures.ParseIntoArray(DisableFeatures, TEXT(","));
+	DisableFeatures.AddUnique(TEXT("WebPayments")); // CEF has incomplete PaymentRequest UI support, force fallback to regular popups
+	
+	CommandLine->AppendSwitchWithValue("disable-features", TCHAR_TO_WCHAR(*FString::Join(DisableFeatures, TEXT(","))));
 
 	// These settings reduce the amount of (unused) data downloaded by Chromium under cache_path
 	CommandLine->AppendSwitch("disable-background-networking");
