@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 #include "Math/IntRect.h"
+#include "Math/Vector2D.h"
 #include "RenderGraphFwd.h"
 #include "Selection/DynamicMeshSelectionTriangleVisibilityPass.h"
 
@@ -15,9 +17,13 @@ struct FDynamicMeshSelectableRegionTestInputs
 	int32 NumSelectables = 0;
 
 	FIntRect RegionBounds;
+	FRDGTextureRef RegionMask = nullptr;
 
 	bool bIncludeOccluded = false;
 };
+
+FRDGTextureRef AddDynamicMeshSelectionRegionMaskPass(
+	FRDGBuilder& InOutGraphBuilder, const FIntRect& InRegionBounds, TConstArrayView<FVector2f> InViewPixelPolygon);
 
 void AddDynamicMeshSelectableVertexRegionTestPass(
 	FRDGBuilder& InOutGraphBuilder,

@@ -73,7 +73,49 @@ END_SHADER_PARAMETER_STRUCT()
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, )
 	SHADER_PARAMETER(FIntPoint, Min)
 	SHADER_PARAMETER(FIntPoint, Size)
+	SHADER_PARAMETER(uint32, bUseMask)
+
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, Mask)
 END_SHADER_PARAMETER_STRUCT()
+
+class FDynamicMeshSelectionRegionFanVS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectionRegionFanVS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectionRegionFanVS, FGlobalShader);
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FVector2f, RegionSize)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+};
+
+class FDynamicMeshSelectionRegionFanPS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectionRegionFanPS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectionRegionFanPS, FGlobalShader);
+
+public:
+	using FParameters = FEmptyShaderParameters;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+};
+
+class FDynamicMeshSelectionRegionCoverPS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectionRegionCoverPS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectionRegionCoverPS, FGlobalShader);
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+	static void ModifyCompilationEnvironment(
+		const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+};
 
 class FDynamicMeshSelectableVertexRegionTestCS : public FGlobalShader
 {
@@ -386,3 +428,4 @@ MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectablePo
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableLineOverlayVertexDeclaration();
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableLinePositionsVertexDeclaration();
 MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectableTriangleCornersVertexDeclaration();
+MESHMODELINGTOOLSETSHADERS_API FRHIVertexDeclaration* GetDynamicMeshSelectionRegionFanVertexDeclaration();

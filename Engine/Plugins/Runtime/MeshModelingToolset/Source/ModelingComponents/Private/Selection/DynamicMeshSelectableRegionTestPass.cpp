@@ -6,6 +6,7 @@
 #include "MeshModelingToolsetShaders/Selection/DynamicMeshSelectableShaders.h"
 #include "PipelineStateCache.h"
 #include "PixelFormat.h"
+#include "PixelShaderUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
@@ -38,6 +39,27 @@ BEGIN_SHADER_PARAMETER_STRUCT(FFaceRegionTestPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+BEGIN_SHADER_PARAMETER_STRUCT(FRegionFanPassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectionRegionFanVS::FParameters, VS)
+
+	RDG_BUFFER_ACCESS(RegionFanPositions, ERHIAccess::VertexOrIndexBuffer)
+
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+[[nodiscard]] static FDynamicMeshSelectionRegionParameters MakeRegionParameters(
+	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs)
+{
+	const bool bUseMask = InRegionTestInputs.RegionMask != nullptr;
+
+	FDynamicMeshSelectionRegionParameters RegionParameters;
+	RegionParameters.Min = InRegionTestInputs.RegionBounds.Min;
+	RegionParameters.Size = InRegionTestInputs.RegionBounds.Size();
+	RegionParameters.bUseMask = bUseMask ? 1u : 0u;
+	RegionParameters.Mask = bUseMask ? InRegionTestInputs.RegionMask : FRDGSystemTextures::Get(InOutGraphBuilder).ZeroUIntDummy;
+	return RegionParameters;
+}
+
 [[nodiscard]] static FIntRect MakeRegionTestScissorRect(const FIntRect& InRegionBounds, const FIntPoint& InTargetSize)
 {
 	return FIntRect(InRegionBounds.Min.ComponentMax(FIntPoint::ZeroValue), InRegionBounds.Max.ComponentMin(InTargetSize));
@@ -61,6 +83,107 @@ static void SetRegionTestViewportAndScissor(FRHICommandList& InOutRHICmdList, co
 
 using namespace DynamicMeshSelectableRegionTestPassLocals;
 
+FRDGTextureRef AddDynamicMeshSelectionRegionMaskPass(
+	FRDGBuilder& InOutGraphBuilder, const FIntRect& InRegionBounds, TConstArrayView<FVector2f> InViewPixelPolygon)
+{
+	check(IsInRenderingThread());
+	check(InRegionBounds.Width() > 0 && InRegionBounds.Height() > 0);
+	check(InViewPixelPolygon.Num() >= 3);
+
+	const FIntPoint RegionSize = InRegionBounds.Size();
+	const FVector2f RegionMin(InRegionBounds.Min);
+
+	TArray<FVector2f> RegionFanPositions;
+	RegionFanPositions.Reserve((InViewPixelPolygon.Num() - 2) * 3);
+	for (int32 PointIndex = 1; PointIndex + 1 < InViewPixelPolygon.Num(); ++PointIndex)
+	{
+		RegionFanPositions.Add(InViewPixelPolygon[0] - RegionMin);
+		RegionFanPositions.Add(InViewPixelPolygon[PointIndex] - RegionMin);
+		RegionFanPositions.Add(InViewPixelPolygon[PointIndex + 1] - RegionMin);
+	}
+	const uint32 NumFanTriangles = (uint32)(RegionFanPositions.Num() / 3);
+
+	FRDGBufferRef RegionFanPositionBuffer = InOutGraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateBufferDesc(sizeof(FVector2f), RegionFanPositions.Num()),
+		TEXT("DynamicMeshSelection.RegionFanPositions"));
+	InOutGraphBuilder.QueueBufferUpload(RegionFanPositionBuffer, MakeConstArrayView(RegionFanPositions));
+
+	FRDGTextureRef RegionMask = InOutGraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(
+			RegionSize, PF_R8_UINT, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource),
+		TEXT("DynamicMeshSelection.RegionMask"));
+
+	FRDGTextureRef RegionStencil = InOutGraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(
+			RegionSize, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_DepthStencilTargetable),
+		TEXT("DynamicMeshSelection.RegionStencil"));
+
+	FRegionFanPassParameters* FanParameters = InOutGraphBuilder.AllocParameters<FRegionFanPassParameters>();
+	FanParameters->VS.RegionSize = FVector2f(RegionSize);
+	FanParameters->RegionFanPositions = RegionFanPositionBuffer;
+	FanParameters->RenderTargets[0] = FRenderTargetBinding(RegionMask, ERenderTargetLoadAction::EClear);
+	FanParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
+		RegionStencil, ERenderTargetLoadAction::ENoAction, ERenderTargetLoadAction::EClear,
+		FExclusiveDepthStencil::DepthNop_StencilWrite);
+
+	TShaderMapRef<FDynamicMeshSelectionRegionFanVS> FanVertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FDynamicMeshSelectionRegionFanPS> FanPixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+
+	InOutGraphBuilder.AddPass(
+		RDG_EVENT_NAME("DynamicMeshSelection.RegionFan"),
+		FanParameters,
+		ERDGPassFlags::Raster,
+		[FanParameters, FanVertexShader, FanPixelShader, RegionFanPositionBuffer, NumFanTriangles, RegionSize](FRHICommandList& InOutRHICmdList)
+		{
+			InOutRHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)RegionSize.X, (float)RegionSize.Y, 1.0f);
+
+			FGraphicsPipelineStateInitializer PSOInit;
+			InOutRHICmdList.ApplyCachedRenderTargets(PSOInit);
+			PSOInit.PrimitiveType = PT_TriangleList;
+			PSOInit.BlendState = TStaticBlendState<CW_NONE>::GetRHI();
+			PSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+			constexpr bool bEnableDepthWrite = false;
+			constexpr bool bEnableFrontFaceStencil = true;
+			PSOInit.DepthStencilState = TStaticDepthStencilState<
+				bEnableDepthWrite, CF_Always,
+				bEnableFrontFaceStencil, CF_Always, SO_Keep, SO_Keep, SO_Invert>::GetRHI();
+			PSOInit.BoundShaderState.VertexDeclarationRHI = GetDynamicMeshSelectionRegionFanVertexDeclaration();
+			PSOInit.BoundShaderState.VertexShaderRHI = FanVertexShader.GetVertexShader();
+			PSOInit.BoundShaderState.PixelShaderRHI = FanPixelShader.GetPixelShader();
+			SetGraphicsPipelineState(InOutRHICmdList, PSOInit, 0);
+
+			SetShaderParameters(InOutRHICmdList, FanVertexShader, FanVertexShader.GetVertexShader(), FanParameters->VS);
+
+			InOutRHICmdList.SetStreamSource(0, RegionFanPositionBuffer->GetRHI(), 0);
+			InOutRHICmdList.DrawPrimitive(0, NumFanTriangles, 1);
+		});
+
+	FDynamicMeshSelectionRegionCoverPS::FParameters* CoverParameters =
+		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectionRegionCoverPS::FParameters>();
+	CoverParameters->RenderTargets[0] = FRenderTargetBinding(RegionMask, ERenderTargetLoadAction::ELoad);
+	CoverParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
+		RegionStencil, ERenderTargetLoadAction::ENoAction, ERenderTargetLoadAction::ELoad,
+		FExclusiveDepthStencil::DepthNop_StencilRead);
+
+	TShaderMapRef<FDynamicMeshSelectionRegionCoverPS> CoverPixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+
+	constexpr bool bEnableDepthWrite = false;
+	constexpr bool bEnableFrontFaceStencil = true;
+	FPixelShaderUtils::AddFullscreenPass(
+		InOutGraphBuilder,
+		GetGlobalShaderMap(GMaxRHIShaderPlatform),
+		RDG_EVENT_NAME("DynamicMeshSelection.RegionCover"),
+		CoverPixelShader,
+		CoverParameters,
+		FIntRect(FIntPoint::ZeroValue, RegionSize),
+		nullptr,
+		nullptr,
+		TStaticDepthStencilState<bEnableDepthWrite, CF_Always, bEnableFrontFaceStencil, CF_NotEqual>::GetRHI(),
+		0u);
+
+	return RegionMask;
+}
+
 void AddDynamicMeshSelectableVertexRegionTestPass(
 	FRDGBuilder& InOutGraphBuilder,
 	const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
@@ -83,8 +206,7 @@ void AddDynamicMeshSelectableVertexRegionTestPass(
 	FDynamicMeshSelectableVertexRegionTestCS::FParameters* Parameters =
 		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectableVertexRegionTestCS::FParameters>();
 	Parameters->Occlusion = GetDynamicMeshSelectableOcclusionParameters(InOutGraphBuilder, InVisibilityBuffer);
-	Parameters->Region.Min = RegionBounds.Min;
-	Parameters->Region.Size = RegionBounds.Size();
+	Parameters->Region = MakeRegionParameters(InOutGraphBuilder, InRegionTestInputs);
 
 	Parameters->NumPoints = NumPoints;
 	Parameters->NumSelectables = (uint32)InRegionTestInputs.NumSelectables;
@@ -142,8 +264,7 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 	PassParameters->VS.LineWidthPixels = OverlayLineWidthPixels;
 
 	PassParameters->PS.Occlusion = Occlusion;
-	PassParameters->PS.Region.Min = InRegionTestInputs.RegionBounds.Min;
-	PassParameters->PS.Region.Size = InRegionTestInputs.RegionBounds.Size();
+	PassParameters->PS.Region = MakeRegionParameters(InOutGraphBuilder, InRegionTestInputs);
 	PassParameters->PS.UnscaledViewSize = UnscaledViewSize;
 	PassParameters->PS.LineWidthPixels = OverlayLineWidthPixels;
 	PassParameters->PS.NumSelectables = (uint32)InRegionTestInputs.NumSelectables;
@@ -219,8 +340,7 @@ void AddDynamicMeshSelectableFaceRegionTestPass(
 	PassParameters->VS.LocalToClip = InVisibilityBuffer.LocalToClip;
 	PassParameters->VS.ViewSize = FVector2f(TargetSize);
 
-	PassParameters->PS.Region.Min = InRegionTestInputs.RegionBounds.Min;
-	PassParameters->PS.Region.Size = InRegionTestInputs.RegionBounds.Size();
+	PassParameters->PS.Region = MakeRegionParameters(InOutGraphBuilder, InRegionTestInputs);
 	PassParameters->PS.NumSelectables = (uint32)InRegionTestInputs.NumSelectables;
 	PassParameters->PS.bSelectableFaceIndexIsTriangleIndex = bInSelectableFaceIndexIsTriangleIndex ? 1u : 0u;
 	PassParameters->PS.bIncludeOccluded = InRegionTestInputs.bIncludeOccluded ? 1u : 0u;

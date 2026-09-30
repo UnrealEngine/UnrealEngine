@@ -17,28 +17,35 @@ namespace UE::Geometry
 namespace DynamicMeshSelectionVisibilityBufferCacheLocals
 {
 
-[[nodiscard]] static FIntRect MakeRegionBounds(TConstArrayView<FVector2D> InScreenPolygon, const FDynamicMeshSelectionPixelSpace& InPixelSpace)
+[[nodiscard]] static FVector2D ViewportToViewPixelPosition(const FVector2D& InViewportPosition, const FDynamicMeshSelectionPixelSpace& InPixelSpace)
 {
-	check(InScreenPolygon.Num() > 0);
-
-	const FVector2D UnscaledViewRectMin(InPixelSpace.UnscaledViewRect.Min);
 	const FVector2D PixelScale = FVector2D(InPixelSpace.ViewRect.Size()) / FVector2D(InPixelSpace.UnscaledViewRect.Size());
+	return (InViewportPosition - FVector2D(InPixelSpace.UnscaledViewRect.Min)) * PixelScale;
+}
 
-	FVector2D PolygonMin = (InScreenPolygon[0] - UnscaledViewRectMin) * PixelScale;
-	FVector2D PolygonMax = PolygonMin;
-	for (const FVector2D& ScreenPosition : InScreenPolygon)
-	{
-		const FVector2D PixelPosition = (ScreenPosition - UnscaledViewRectMin) * PixelScale;
-		PolygonMin = FVector2D::Min(PolygonMin, PixelPosition);
-		PolygonMax = FVector2D::Max(PolygonMax, PixelPosition);
-	}
+[[nodiscard]] static FIntRect MakeRegionBounds(const FBox2D& InViewportBounds, const FDynamicMeshSelectionPixelSpace& InPixelSpace)
+{
+	const FVector2D PixelMin = ViewportToViewPixelPosition(InViewportBounds.Min, InPixelSpace);
+	const FVector2D PixelMax = ViewportToViewPixelPosition(InViewportBounds.Max, InPixelSpace);
 
 	const FIntPoint ViewSize = InPixelSpace.ViewRect.Size();
 	return FIntRect(
-		FMath::Clamp(FMath::FloorToInt32(PolygonMin.X), 0, ViewSize.X),
-		FMath::Clamp(FMath::FloorToInt32(PolygonMin.Y), 0, ViewSize.Y),
-		FMath::Clamp(FMath::CeilToInt32(PolygonMax.X), 0, ViewSize.X),
-		FMath::Clamp(FMath::CeilToInt32(PolygonMax.Y), 0, ViewSize.Y));
+		FMath::Clamp(FMath::FloorToInt32(PixelMin.X), 0, ViewSize.X),
+		FMath::Clamp(FMath::FloorToInt32(PixelMin.Y), 0, ViewSize.Y),
+		FMath::Clamp(FMath::CeilToInt32(PixelMax.X), 0, ViewSize.X),
+		FMath::Clamp(FMath::CeilToInt32(PixelMax.Y), 0, ViewSize.Y));
+}
+
+[[nodiscard]] static TArray<FVector2f> MakeViewPixelPolygon(
+	TConstArrayView<FVector2D> InViewportPolygon, const FDynamicMeshSelectionPixelSpace& InPixelSpace)
+{
+	TArray<FVector2f> ViewPixelPolygon;
+	ViewPixelPolygon.Reserve(InViewportPolygon.Num());
+	for (const FVector2D& ViewportPosition : InViewportPolygon)
+	{
+		ViewPixelPolygon.Add(FVector2f(ViewportToViewPixelPosition(ViewportPosition, InPixelSpace)));
+	}
+	return ViewPixelPolygon;
 }
 
 static void AddMarqueePasses(
@@ -65,8 +72,18 @@ static void AddMarqueePasses(
 
 	FDynamicMeshSelectableRegionTestInputs RegionTestInputs;
 	RegionTestInputs.NumSelectables = InModeRenderData.NumSelectables;
-	RegionTestInputs.RegionBounds = MakeRegionBounds(InMarqueeQuery.ScreenPolygon, VisibilityBuffer.PixelSpace);
+	RegionTestInputs.RegionBounds = MakeRegionBounds(InMarqueeQuery.ViewportBounds, VisibilityBuffer.PixelSpace);
 	RegionTestInputs.bIncludeOccluded = InMarqueeQuery.bIncludeOccluded;
+	if (RegionTestInputs.RegionBounds.Width() <= 0 || RegionTestInputs.RegionBounds.Height() <= 0)
+	{
+		return;
+	}
+
+	if (InMarqueeQuery.ViewportPolygon.IsSet())
+	{
+		RegionTestInputs.RegionMask = AddDynamicMeshSelectionRegionMaskPass(
+			InOutGraphBuilder, RegionTestInputs.RegionBounds, MakeViewPixelPolygon(InMarqueeQuery.ViewportPolygon.GetValue(), VisibilityBuffer.PixelSpace));
+	}
 
 	InModeRenderData.AddSelectableRegionTestPassesFunc(InOutGraphBuilder, RegionTestInputs, VisibilityBuffer, OutSelectableInRegionMask);
 }
@@ -157,7 +174,8 @@ TArray<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryMarquee(
 
 	TArray<uint64> EncodedSelectionIDs;
 
-	if (InMarqueeQuery.ScreenPolygon.IsEmpty())
+	if (InMarqueeQuery.ViewportBounds.bIsValid == false
+		|| (InMarqueeQuery.ViewportPolygon.IsSet() && InMarqueeQuery.ViewportPolygon->Num() < 3))
 	{
 		return EncodedSelectionIDs;
 	}

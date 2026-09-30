@@ -175,6 +175,56 @@ FRHIVertexDeclaration* GetDynamicMeshSelectableTriangleCornersVertexDeclaration(
 	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 }
 
+FRHIVertexDeclaration* GetDynamicMeshSelectionRegionFanVertexDeclaration()
+{
+	constexpr bool bUseInstanceIndex = false;
+	FVertexDeclarationElementList Elements;
+	Elements.Add(FVertexElement(0, 0, VET_Float2, 0, (uint16)sizeof(FVector2f), bUseInstanceIndex));
+
+	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+}
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectionRegionFanVS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionRegionMask.usf",
+	"RegionFanVS", SF_Vertex);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectionRegionFanPS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionRegionMask.usf",
+	"RegionFanPS", SF_Pixel);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectionRegionCoverPS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionRegionMask.usf",
+	"RegionCoverPS", SF_Pixel);
+
+bool FDynamicMeshSelectionRegionFanVS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectionRegionFanPS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectionRegionCoverPS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectionRegionCoverPS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	OutEnvironment.SetRenderTargetOutputFormat(0, PF_R8_UINT);
+}
+
 IMPLEMENT_GLOBAL_SHADER(
 	FDynamicMeshSelectionTriangleVisibilityVS,
 	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionTriangleVisibility.usf",

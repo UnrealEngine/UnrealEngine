@@ -4,9 +4,11 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Math/Box2D.h"
 #include "Math/Matrix.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
+#include "Misc/Optional.h"
 #include "RenderGraphFwd.h"
 #include "RenderGraphResources.h"
 #include "RendererInterface.h"
@@ -27,7 +29,8 @@ public:
 	{
 		uint32 ViewKey = 0;
 
-		TArray<FVector2D> ScreenPolygon;
+		FBox2D ViewportBounds = FBox2D(ForceInit);
+		TOptional<TArray<FVector2D>> ViewportPolygon;
 
 		bool bIncludeOccluded = false;
 	};
