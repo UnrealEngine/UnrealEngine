@@ -44,7 +44,7 @@ void UUAFLayerStack_EditorData::PostUndo(bool bSuccess)
 {
 	if (bSuccess)
 	{
-		BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::UndoRedo, true);
+		BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::UndoRedo);
 	}
 }
 
@@ -246,7 +246,8 @@ void UUAFLayerStack_EditorData::PostEditChangeChainProperty(FPropertyChangedChai
 void UUAFLayerStack_EditorData::OnLayerAdded(const TNonNullPtr<UUAFLayer> NewLayer)
 {
 	NewLayer->RenameLayer(GetUniqueNameForLayer(NewLayer));
-	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
+	OnNewLayerAdded.Broadcast(NewLayer.Get());
 }
 
 void UUAFLayerStack_EditorData::NotifyLayerLayoutChanged() const
@@ -295,7 +296,7 @@ void UUAFLayerStack_EditorData::MoveLayerUp(const TNonNullPtr<UUAFLayer> LayerTo
 	const int32 TargetIndex = SourceLayerIndex - 1;
 	Layers.Swap(SourceLayerIndex, TargetIndex);
 
-	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
 }
 
 void UUAFLayerStack_EditorData::MoveLayerDown(const TNonNullPtr<UUAFLayer> LayerToMove)
@@ -325,7 +326,7 @@ void UUAFLayerStack_EditorData::MoveLayerDown(const TNonNullPtr<UUAFLayer> Layer
 	const int32 TargetIndex = SourceLayerIndex + 1;
 	Layers.Swap(SourceLayerIndex, TargetIndex);
 
-	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
 }
 
 void UUAFLayerStack_EditorData::RemoveLayer(const TNonNullPtr<UUAFLayer> LayerToDelete)
@@ -341,7 +342,7 @@ void UUAFLayerStack_EditorData::RemoveLayer(const TNonNullPtr<UUAFLayer> LayerTo
 	
 	Layers.Remove(LayerToDelete);
 	
-	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
 }
 
 void UUAFLayerStack_EditorData::SetLayerState(const TNonNullPtr<UUAFLayer> Layer, EUAFLayerState LayerState)
@@ -505,7 +506,7 @@ void UUAFLayerStack_EditorData::MoveLayerToIndex(const TNonNullPtr<UUAFLayer> La
 		Layers.Swap(NewLayerIndex, OriginalLayerIndex);
 		Layers.RemoveAt(OriginalLayerIndex);
 		
-		BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
+		BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
 	}
 }
 
@@ -567,7 +568,7 @@ void UUAFLayerStack_EditorData::SetLayerContentProviderType(const TNonNullPtr<UU
 	}
 	Layer->SetLayerContentProvider(ContentProvider);
 
-	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
 }
 
 void UUAFLayerStack_EditorData::SetLayerBlendProviderType(const TNonNullPtr<UUAFLayer> Layer, const TNonNullPtr<const UScriptStruct> NewType)
@@ -592,7 +593,7 @@ void UUAFLayerStack_EditorData::SetLayerBlendProviderType(const TNonNullPtr<UUAF
 	BlendProvider.InitializeAsScriptStruct(NewType);
 	Layer->SetLayerBlendProvider(BlendProvider);
 
-	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
 }
 
 bool UUAFLayerStack_EditorData::ShouldCreateAnimNodeData() const

@@ -37,7 +37,9 @@ public:
 		return false;
 	}
 };
-	
+
+class FLayerStackListItem;
+
 class SLayerStack : public SCompoundWidget
 {
 	SLATE_DECLARE_WIDGET_API(SLayerStack, SCompoundWidget, UE_API)
@@ -57,12 +59,27 @@ public:
 	
 	void RefreshListView() const;
 
+	// If the given layer is currently selected in the list view
+	bool IsLayerSelected(const UUAFLayer* InLayer) const;
+
 private:
-	TSharedRef<ITableRow> GenerateLayerRow(TWeakObjectPtr<UUAFLayer> Item, const TSharedRef<STableViewBase>& OwnerTable) const;
-	void OnListSelectionChanged(TWeakObjectPtr<UUAFLayer> SelectedItem, ESelectInfo::Type SelectInfo) const;
+	// Returns the editor data of the displayed layer stack, if valid
+	UUAFLayerStack_EditorData* GetEditorData() const;
+
+	// Returns the layer of the currently selected list item, if any
+	UUAFLayer* GetSelectedLayer() const;
+
+	// Returns the list item representing the given layer, if any
+	TSharedPtr<FLayerStackListItem> FindListItemForLayer(const UUAFLayer* InLayer) const;
+
+	bool IsListScrollbarNeeded() const;
+
+	TSharedRef<ITableRow> GenerateListRow(TSharedPtr<FLayerStackListItem> Item, const TSharedRef<STableViewBase>& OwnerTable) const;
+	void OnListSelectionChanged(TSharedPtr<FLayerStackListItem> SelectedItem, ESelectInfo::Type SelectInfo) const;
 	TSharedPtr<SWidget> OnConstructContextMenu() const;
 	void OnLayerLayoutChanged();
 	void OnLayerSelectionChanged(const TWeakObjectPtr<UUAFLayer> SelectedLayer) const;
+	void OnNewLayerAdded(const TWeakObjectPtr<UUAFLayer> NewLayer) const;
 	void CacheLayersForList();
 
 	// Builds a struct viewer widget for picking a layer provider type.
@@ -71,13 +88,20 @@ private:
 	// Applies a picked provider struct to the currently selected layer
 	void OnProviderStructPicked(const UScriptStruct* PickedStruct, bool bContentProvider) const;
 	
+	// Builds the add layer button. Used both by the asset drop zone row and at the bottom of the stack while the list is scrolling.
+	static TSharedRef<SWidget> CreateAddLayerButton(UUAFLayerStack_EditorData* EditorData);
+
 private:
-	TSharedPtr<SListView<TWeakObjectPtr<UUAFLayer>>> LayerListView = nullptr;
-	TArray<TWeakObjectPtr<UUAFLayer>> CachedLayerPointers;
+	TSharedPtr<SListView<TSharedPtr<FLayerStackListItem>>> LayerListView = nullptr;
+	TArray<TSharedPtr<FLayerStackListItem>> CachedListItems;
+	TSharedPtr<FLayerStackListItem> AssetDropZoneItem;
 
 	TSharedPtr<FUICommandList> CommandList = nullptr;
 	TWeakObjectPtr<UUAFLayerStack> LayerStack = nullptr;
 	TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakWorkspaceEditor = nullptr;
+	
+	friend class FLayerStackLayerItem;
+	friend class FLayerStackAssetDropZoneItem;
 };
 
 }
