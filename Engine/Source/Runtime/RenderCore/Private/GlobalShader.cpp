@@ -526,6 +526,7 @@ bool FGlobalShaderType::ShouldCompilePipeline(const FShaderPipelineType* ShaderP
 bool FGlobalShaderType::ForEachCompiledPermutation(EShaderPlatform Platform, EShaderPermutationFlags PermutationFlags, TFunction<bool(int32)> Function)
 {
 	bool bSuccess = true;
+#if UE_SHADERS_WITH_SPECIALIZATION_CONSTANTS
 	if (FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(Platform) && (GetSpecializationCount() > 0))
 	{
 		// If the shader type includes specialization, collapse the permutations into valid IDs
@@ -548,6 +549,7 @@ bool FGlobalShaderType::ForEachCompiledPermutation(EShaderPlatform Platform, ESh
 		}
 	}
 	else
+#endif
 	{
 		for (int32 PermutationId = 0; PermutationId < GetPermutationCount(); PermutationId++)
 		{
@@ -668,9 +670,24 @@ bool FGlobalShaderMapSection::Serialize(FShaderSerializeContext& Ctx)
 
 TShaderRef<FShader> FGlobalShaderMapSection::GetShader(EShaderPlatform ShaderPlatform, FShaderType* ShaderType, int32 PermutationId) const
 {
-	const bool bSupportsSpecConsts = FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(ShaderPlatform);
-	FShader* Shader = GetContent()->GetShader(ShaderType, bSupportsSpecConsts ? ShaderType->GetUnspecializedId(PermutationId) : PermutationId);
-	return Shader ? TShaderRef<FShader>(Shader, *this, bSupportsSpecConsts ? ShaderType->GetSpecializationValues(PermutationId) : FSpecializationContainerType()) : TShaderRef<FShader>();
+#if UE_SHADERS_WITH_SPECIALIZATION_CONSTANTS
+	if (FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(ShaderPlatform))
+	{
+		if (FShader* Shader = GetContent()->GetShader(ShaderType, ShaderType->GetUnspecializedId(PermutationId)))
+		{
+			return TShaderRef<FShader>(Shader, *this, ShaderType->GetSpecializationValues(PermutationId));
+		}
+	}
+	else
+#endif
+	{
+		if (FShader* Shader = GetContent()->GetShader(ShaderType, PermutationId))
+		{
+			return TShaderRef<FShader>(Shader, *this);
+		}
+	}
+
+	return TShaderRef<FShader>();
 }
 
 FShaderPipelineRef FGlobalShaderMapSection::GetShaderPipeline(const FShaderPipelineType* PipelineType) const
