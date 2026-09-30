@@ -439,7 +439,8 @@ FRayTracingMeshProcessor::FRayTracingMeshProcessor(FRayTracingMeshCommandContext
 	Scene(InScene),
 	ViewIfDynamicMeshCommand(InViewIfDynamicMeshCommand),
 	FeatureLevel(InScene ? InScene->GetFeatureLevel() : GMaxRHIFeatureLevel),
-	RayTracingType(InRayTracingType)
+	RayTracingType(InRayTracingType),
+	bPlatformCompileRayTracingShaders(ShouldCompileRayTracingShadersForProject(InScene ? InScene->GetShaderPlatform() : GMaxRHIShaderPlatform))
 {
 }
 
@@ -454,7 +455,7 @@ bool FRayTracingMeshProcessor::Process(
 	const FUniformLightMapPolicy& RESTRICT LightMapPolicy)
 {
 	TShaderRef<FMaterialCHS> RayTracingShader;
-	if (GRHISupportsRayTracingShaders)
+	if (GRHISupportsRayTracingShaders && bPlatformCompileRayTracingShaders)
 	{
 		if (!GetRayTracingMeshProcessorShaders(LightMapPolicy, MeshBatch.VertexFactory, MaterialResource, Scene->GetShaderPlatform(), RayTracingShader))
 		{
