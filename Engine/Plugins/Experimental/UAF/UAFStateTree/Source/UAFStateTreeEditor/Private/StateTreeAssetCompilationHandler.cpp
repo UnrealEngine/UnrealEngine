@@ -67,7 +67,7 @@ UE::UAF::Editor::FCompilationResult FStateTreeAssetCompilationHandler::GetCompil
 	UE::UAF::Editor::ECompileStatus StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Unknown;
 	if (AnimNextStateTree->StateTree)
 	{
-		if (AnimNextStateTree->StateTree->IsEditorDataDirty())
+		if (UStateTreeEditingSubsystem::NeedsRecompile(AnimNextStateTree->StateTree))
 		{
 			StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Dirty;
 		}
