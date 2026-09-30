@@ -302,7 +302,7 @@ template <
 >
 [[nodiscard]] constexpr inline auto MakeMemoryView(ContainerType&& Container)
 {
-	using ElementType = typename TRemovePointer<decltype(GetData(DeclVal<ContainerType>()))>::Type;
+	using ElementType = std::remove_pointer_t<decltype(GetData(DeclVal<ContainerType>()))>;
 	constexpr bool bIsConst = std::is_const_v<ElementType>;
 	using DataType = std::conditional_t<bIsConst, const void, void>;
 	return TMemoryView<DataType>(GetData(Container), GetNum(Container) * sizeof(ElementType));

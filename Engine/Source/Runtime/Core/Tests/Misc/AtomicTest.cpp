@@ -9,6 +9,8 @@
 #include "Traits/IntType.h"
 #include "Containers/UnrealString.h"
 
+#include <type_traits>
+
 #if WITH_TESTS
 
 #include "Tests/TestHarnessAdapter.h"
@@ -132,7 +134,7 @@ namespace
 	template <typename ElementType>
 	void RunArithmeticAtomicTests(ElementType Init)
 	{
-		typename TRemovePointer<ElementType>::Type Array[100] = {};
+		std::remove_pointer_t<ElementType> Array[100] = {};
 		TAtomicTestWrapper<ElementType> Data(Init);
 		Data.Check();
 
@@ -361,7 +363,7 @@ namespace
 	{
 		RunBasicAtomicTests<ElementType>();
 
-		typename TRemovePointer<ElementType>::Type Array[100] = {};
+		std::remove_pointer_t<ElementType> Array[100] = {};
 		RunArithmeticAtomicTests<ElementType>(&Array[50]);
 	}
 }

@@ -516,8 +516,8 @@ struct TKeyValuePair
  * TRemovePointer<      int32**>::Type == int32*
  * TRemovePointer<const int32* >::Type == const int32
  */
-template <typename T> struct TRemovePointer     { typedef T Type; };
-template <typename T> struct TRemovePointer<T*> { typedef T Type; };
+template <typename T> struct UE_DEPRECATED(6.0, "TRemovePointer has been deprecated, please use std::remove_pointer instead.") TRemovePointer     { typedef T Type; };
+template <typename T> struct UE_DEPRECATED(6.0, "TRemovePointer has been deprecated, please use std::remove_pointer instead.") TRemovePointer<T*> { typedef T Type; };
 
 /**
  * MoveTemp will cast a reference to an rvalue reference.

@@ -75,10 +75,10 @@ private:
 	template <typename T>
 	struct TIsStringArgument
 	{
-		enum { Value = std::is_pointer_v<T> && TIsCharType<std::remove_cv_t<typename TRemovePointer<T>::Type>>::Value };
+		enum { Value = std::is_pointer_v<T> && TIsCharType<std::remove_cv_t<std::remove_pointer_t<T>>>::Value };
 	};
 
-	template <typename T, typename CharType = std::remove_cv_t<typename TRemovePointer<T>::Type>>
+	template <typename T, typename CharType = std::remove_cv_t<std::remove_pointer_t<T>>>
 	constexpr static uint64 GetArgumentEncodedSize(T Argument)
 	{
 		if constexpr (TIsStringArgument<T>::Value)
@@ -114,7 +114,7 @@ private:
 	{
 		if constexpr (TIsStringArgument<T>::Value)
 		{
-			using CharType = std::remove_cv_t<typename TRemovePointer<T>::Type>;
+			using CharType = std::remove_cv_t<std::remove_pointer_t<T>>;
 
 			*TypeCodesPtr++ = FormatArgTypeCode_CategoryString | sizeof(CharType);
 			if (Argument != nullptr)

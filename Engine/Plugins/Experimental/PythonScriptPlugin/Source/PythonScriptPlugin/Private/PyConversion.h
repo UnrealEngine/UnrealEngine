@@ -11,6 +11,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/PointerIsConvertibleFromTo.h"
 
+#include <type_traits>
+
 #if WITH_PYTHON
 
 /**
@@ -139,11 +141,11 @@ namespace PyConversion
 
 		/** Override the catch-all for UObject types */
 		template <typename T>
-		struct FTypeConv<T, typename TEnableIf<TPointerIsConvertibleFromTo<typename TRemovePointer<T>::Type, UObject>::Value>::Type>
+		struct FTypeConv<T, typename TEnableIf<TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, UObject>::Value>::Type>
 		{
 			static FPyConversionResult Nativize(PyObject* PyObj, T& OutVal, const ESetErrorState SetErrorState)
 			{
-				return PyConversion::NativizeObject(PyObj, (UObject*&)OutVal, TRemovePointer<T>::Type::StaticClass(), SetErrorState);
+				return PyConversion::NativizeObject(PyObj, (UObject*&)OutVal, std::remove_pointer_t<T>::StaticClass(), SetErrorState);
 			}
 
 			static FPyConversionResult Pythonize(const T& Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState)

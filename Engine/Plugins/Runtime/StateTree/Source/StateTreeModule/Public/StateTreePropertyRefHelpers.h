@@ -6,6 +6,8 @@
 #include "UObject/TextProperty.h"
 #include "UObject/EnumProperty.h"
 
+#include <type_traits>
+
 #if WITH_EDITOR
 #include "Containers/ContainersFwd.h"
 #include "Templates/SharedPointerFwd.h"
@@ -209,13 +211,13 @@ namespace UE::StateTree::PropertyRefHelpers
 	bool STATETREEMODULE_API IsPropertyCompatibleWithClass(const FProperty& Property, const class UClass& Class);
 
 	template<class T>
-	struct Validator<T, typename TEnableIf<TIsDerivedFrom<typename TRemovePointer<T>::Type, UObject>::IsDerived>::Type>
+	struct Validator<T, typename TEnableIf<TIsDerivedFrom<std::remove_pointer_t<T>, UObject>::IsDerived>::Type>
 	{
 		static bool IsValid(const FProperty& Property)
 		{		
 			if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&Property))
 			{
-				return ObjectProperty->PropertyClass == TRemovePointer<T>::Type::StaticClass();
+				return ObjectProperty->PropertyClass == std::remove_pointer_t<T>::StaticClass();
 			}
 
 			return false;

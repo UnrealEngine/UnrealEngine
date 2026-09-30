@@ -28,7 +28,7 @@ public:
 	{
 		if constexpr (std::is_pointer_v<ValueType>)
 		{
-			using DecayedValueType = typename TDecay<TRemovePointer<ValueType>>::Type;
+			using DecayedValueType = typename TDecay<std::remove_pointer_t<ValueType>>::Type;
 
 #if WITH_EDITOR
 			Modify();

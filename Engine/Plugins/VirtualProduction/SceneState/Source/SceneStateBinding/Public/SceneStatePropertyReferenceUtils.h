@@ -8,6 +8,8 @@
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
 
+#include <type_traits>
+
 #define UE_API SCENESTATEBINDING_API
 
 struct FEdGraphPinType;
@@ -147,13 +149,13 @@ namespace UE::SceneState
 		}
 	};
 
-	template<class InDataType UE_REQUIRES(TModels_V<CStaticClassProvider, typename TRemovePointer<InDataType>::Type>)>
+	template<class InDataType UE_REQUIRES(TModels_V<CStaticClassProvider, std::remove_pointer_t<InDataType>>)>
 	struct TDataTypeHelper<InDataType>
 	{
 		static bool IsValid(const FProperty* InProperty)
 		{
 			const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty);
-			return ObjectProperty && ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf(TRemovePointer<InDataType>::Type::StaticClass());
+			return ObjectProperty && ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf(std::remove_pointer_t<InDataType>::StaticClass());
 		}
 	};
 

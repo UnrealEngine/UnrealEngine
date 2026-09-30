@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "BehaviorTree/BTNode.h"
+
+#include <type_traits>
+
 #include "BTAuxiliaryNode.generated.h"
 
 struct FBTAuxiliaryMemory : public FBTInstancedNodeMemory
@@ -115,7 +118,7 @@ protected:
 
 #define INIT_AUXILIARY_NODE_NOTIFY_FLAGS() \
 	do { \
-	using NodeType = TRemovePointer<decltype(this)>::Type; \
+	using NodeType = std::remove_pointer_t<decltype(this)>; \
 	InitNotifyFlags(&NodeType::TickNode, &NodeType::OnBecomeRelevant, &NodeType::OnCeaseRelevant); \
 	} while (false)
 

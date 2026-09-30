@@ -140,7 +140,7 @@ namespace UE_RepLayout_Private
 	{
 		using ConstOrNotOutputType = TCopyQualifiersFromTo_T<BufferType, OutputType>;
 
-		using BaseBufferType = typename TRemovePointer<typename TDecay<BufferType>::Type>::Type;
+		using BaseBufferType = std::remove_pointer_t<typename TDecay<BufferType>::Type>;
 
 		static_assert(!std::is_pointer_v<OutputType>, "GetTypedProperty invalid OutputType!  Don't specify output as a pointer.");
 		static_assert(std::is_same_v<uint8, BaseBufferType> || std::is_same_v<void, BaseBufferType>, "GetTypedProperty invalid BufferType! Only TRepDataBufferBase, void*, and uint8* are supported!");

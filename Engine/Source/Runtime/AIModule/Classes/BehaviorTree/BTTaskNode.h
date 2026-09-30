@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "BehaviorTree/BTNode.h"
+
+#include <type_traits>
+
 #include "BTTaskNode.generated.h"
 
 class UBTService;
@@ -137,7 +140,7 @@ protected:
 
 #define INIT_TASK_NODE_NOTIFY_FLAGS() \
 	do { \
-	using NodeType = TRemovePointer<decltype(this)>::Type; \
+	using NodeType = std::remove_pointer_t<decltype(this)>; \
 	InitNotifyFlags(&NodeType::TickTask, &NodeType::OnTaskFinished); \
 	} while (false)
 

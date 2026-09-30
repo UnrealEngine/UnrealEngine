@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "BehaviorTree/BTAuxiliaryNode.h"
+
+#include <type_traits>
+
 #include "BTService.generated.h"
 
 /** 
@@ -103,7 +106,7 @@ protected:
 
 #define INIT_SERVICE_NODE_NOTIFY_FLAGS() \
 	do { \
-	using NodeType = TRemovePointer<decltype(this)>::Type; \
+	using NodeType = std::remove_pointer_t<decltype(this)>; \
 	InitNotifyFlags(&NodeType::TickNode, \
 					&NodeType::OnBecomeRelevant, \
 					&NodeType::OnCeaseRelevant, \

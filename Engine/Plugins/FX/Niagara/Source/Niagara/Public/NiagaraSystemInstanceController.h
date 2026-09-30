@@ -8,6 +8,8 @@
 #include "NiagaraSystemRenderData.h"
 #include "NiagaraWorldManager.h"
 
+#include <type_traits>
+
 #ifndef NIAGARA_SYSTEM_INSTANCE_CONTROLLER_ASYNC
 /** When true, instance handle operations are asynchronous. Otherwise, the interface is pass-through */
 #define NIAGARA_SYSTEM_INSTANCE_CONTROLLER_ASYNC 0
@@ -17,7 +19,7 @@
 #define NIAGARA_SYSTEM_INSTANCE_CONTROLLER_DEFFERED_METHOD(MethodName) \
 	template <typename... ArgTypes> \
 	inline void MethodName ## _Deferred(ArgTypes... Args) { \
-		using ThisClass = typename TRemovePointer<decltype(this)>::Type; \
+		using ThisClass = std::remove_pointer_t<decltype(this)>; \
 		WorldManager->GetDeferredMethodQueue().Enqueue(FNiagaraDeferredMethodQueue::FMethod::CreateThreadSafeSP(this, &ThisClass::MethodName, Forward<ArgTypes>(Args)...)); \
 	}
 #else

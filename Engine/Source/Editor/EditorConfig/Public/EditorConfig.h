@@ -230,14 +230,14 @@ void FEditorConfig::SetRootUObject(const T& InValue, EPropertyFilter Filter)
 {
 	if constexpr (std::is_pointer_v<T>)
 	{
-		static_assert(TIsDerivedFrom<typename TRemovePointer<T>::Type, UObject>::Value, "Type is not derived from UObject.");
+		static_assert(TIsDerivedFrom<std::remove_pointer_t<T>, UObject>::Value, "Type is not derived from UObject.");
 		checkf(InValue != nullptr, TEXT("Object value was null."));
 
-		SetRootUObject(TRemovePointer<T>::Type::StaticClass(), InValue, Filter);
+		SetRootUObject(std::remove_pointer_t<T>::StaticClass(), InValue, Filter);
 	}
 	else
 	{
-		static_assert(TIsDerivedFrom<typename TRemovePointer<T>::Type, UObject>::Value, "Type is not derived from UObject.");
+		static_assert(TIsDerivedFrom<std::remove_pointer_t<T>, UObject>::Value, "Type is not derived from UObject.");
 
 		SetRootUObject(T::StaticClass(), &InValue, Filter);
 	}

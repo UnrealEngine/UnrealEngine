@@ -22,6 +22,8 @@
 #include "Templates/EnableIf.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
+#include <type_traits>
+
 #include "FastArraySerializer.generated.h"
 
 class Error;
@@ -251,7 +253,7 @@ private:
 	}();
 
 public:
-	using FastArrayItemType = typename TRemovePointer<typename std::decay<decltype(FastArrayTypePtr)>::type>::Type;
+	using FastArrayItemType = std::remove_pointer_t<typename std::decay<decltype(FastArrayTypePtr)>::type>;
 
 	/**
 	 * Returns true if auto detected FastArrayItemType is a valid FastArrayItemType

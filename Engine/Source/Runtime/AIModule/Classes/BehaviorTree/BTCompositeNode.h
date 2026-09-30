@@ -3,6 +3,9 @@
 
 #include "CoreMinimal.h"
 #include "BehaviorTree/BTNode.h"
+
+#include <type_traits>
+
 #include "BTCompositeNode.generated.h"
 
 class UBTCompositeNode;
@@ -282,7 +285,7 @@ protected:
 
 #define INIT_COMPOSITE_NODE_NOTIFY_FLAGS() \
 	do { \
-	using NodeType = TRemovePointer<decltype(this)>::Type; \
+	using NodeType = std::remove_pointer_t<decltype(this)>; \
 	InitNotifyFlags(&NodeType::NotifyChildExecution,\
 					&NodeType::NotifyNodeActivation,\
 					&NodeType::NotifyNodeDeactivation, \

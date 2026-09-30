@@ -3,6 +3,9 @@
 
 #include "CoreMinimal.h"
 #include "BehaviorTree/BTAuxiliaryNode.h"
+
+#include <type_traits>
+
 #include "BTDecorator.generated.h"
 
 class FBehaviorDecoratorDetails;
@@ -142,7 +145,7 @@ protected:
 
 #define INIT_DECORATOR_NODE_NOTIFY_FLAGS() \
 	do { \
-	using NodeType = TRemovePointer<decltype(this)>::Type; \
+	using NodeType = std::remove_pointer_t<decltype(this)>; \
 	InitNotifyFlags(&NodeType::TickNode, \
 					&NodeType::OnBecomeRelevant, \
 					&NodeType::OnCeaseRelevant, \

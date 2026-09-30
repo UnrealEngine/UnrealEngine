@@ -15,6 +15,8 @@
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include <type_traits>
+
 #define LOCTEXT_NAMESPACE "DatasmithSceneDetails"
 
 void FDatasmithSceneDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
@@ -25,7 +27,7 @@ void FDatasmithSceneDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	UDatasmithScene* DatasmithScene = Cast< UDatasmithScene >( Objects[0].Get() );
 	check( DatasmithScene );
 
-	static_assert( std::is_same_v< typename TRemovePointer< typename TRemoveObjectPointer<decltype( UDatasmithScene::AssetImportData )>::Type >::Type, UDatasmithSceneImportData >, "Please update this details customization" );
+	static_assert( std::is_same_v< std::remove_pointer_t<typename TRemoveObjectPointer<decltype( UDatasmithScene::AssetImportData )>::Type>, UDatasmithSceneImportData >, "Please update this details customization" );
 	static_assert( TIsDerivedFrom < UDatasmithSceneImportData, UAssetImportData >::IsDerived, "Please update this details customization" );
 
 	TSharedRef< IPropertyHandle > AssetImportDataPropertyHandle = DetailBuilder.GetProperty( GET_MEMBER_NAME_CHECKED( UDatasmithScene, AssetImportData ) );

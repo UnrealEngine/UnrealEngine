@@ -390,7 +390,7 @@ namespace UE::Core::Private::Function
 				}
 			}
 
-			using DecayedFunctorType = typename ::TRemovePointer<decltype(Binding)>::Type;
+			using DecayedFunctorType = std::remove_pointer_t<decltype(Binding)>;
 
 			Callable = &TFunctionRefCaller<DecayedFunctorType, Ret, ParamTypes...>::Call;
 		}
