@@ -15,6 +15,7 @@
 #include "Misc/ScopeExit.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "Templates/Tuple.h"
 #include "Tests/TestHarnessAdapter.h"
 #if WITH_LOW_LEVEL_TESTS
 #include "TestCommon/Expectations.h"
@@ -404,6 +405,10 @@ TEST_CASE_NAMED(FFileCompetingCaseDirectoriesTest, "System::Core::Misc::FileComp
 	RunScenario(TEXT("QueryMixedFirst"), /*bQueryUpperDirFirst*/false);
 }
 
+// Android low level tests never set GFilePathBase, so no FPaths location is writable there
+// (see ConfigUtilitiesTest.cpp). The cooked-client run still covers Android.
+#if !(PLATFORM_ANDROID && WITH_LOW_LEVEL_TESTS)
+
 // DeleteDirectory() removes an empty directory and fails on a non-empty one; removing a tree is
 // DeleteDirectoryRecursively()'s job. Nothing else in this file distinguishes the two.
 TEST_CASE_NAMED(FFileDeleteDirectoryNonRecursiveTest, "System::Core::Misc::FileDeleteDirectoryNonRecursive", "[ClientContext][EditorContext][CriticalPriority][EngineFilter]")
@@ -531,22 +536,26 @@ TEST_CASE_NAMED(FFileDeleteDirectoryNonRecursiveTest, "System::Core::Misc::FileD
 		}
 	};
 
-	RunContract(TEXT("TempDir"), FPlatformProcess::UserTempDir());
-
-	// Often a different filesystem implementation than the temp directory.
+	// Platforms often back these with different filesystem implementations.
+	TArray<TPair<const TCHAR*, FString>> Roots;
+	Roots.Emplace(TEXT("TempDir"), FPlatformProcess::UserTempDir());
+	Roots.Emplace(TEXT("SavedDir"), FPaths::ProjectSavedDir());
 	if (FPaths::HasProjectPersistentDownloadDir())
 	{
-		const FString PersistentDir = FPaths::ProjectPersistentDownloadDir();
-		if (!PersistentDir.IsEmpty())
+		Roots.Emplace(TEXT("PersistentDownloadDir"), FPaths::ProjectPersistentDownloadDir());
+	}
+
+	for (const TPair<const TCHAR*, FString>& Root : Roots)
+	{
+		if (!Root.Value.IsEmpty())
 		{
-			RunContract(TEXT("PersistentDownloadDir"), PersistentDir);
+			RunContract(Root.Key, Root.Value);
 		}
 	}
 
-	if (NumRootsRun == 0)
-	{
-		WARN(FString(TEXT("No writable root was available; nothing was tested.")));
-	}
+	CHECK_MESSAGE(FString(TEXT("No writable root was available; nothing was tested.")), NumRootsRun > 0);
 }
+
+#endif // !(PLATFORM_ANDROID && WITH_LOW_LEVEL_TESTS)
 
 #endif //WITH_TESTS
