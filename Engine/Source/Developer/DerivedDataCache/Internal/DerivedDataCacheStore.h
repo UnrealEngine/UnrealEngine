@@ -9,19 +9,25 @@
 #include "Features/IModularFeature.h"
 #include "Math/NumericLimits.h"
 #include "Misc/MonotonicTime.h"
+#include "Misc/UEOps.h"
+#include "Serialization/CompactBinary.h"
 #include "String/StringLiteral.h"
 #include "Templates/DontCopy.h"
+#include "Templates/TypeHash.h"
 
 #define UE_API DERIVEDDATACACHE_API
 
 class FText;
 
+namespace UE::DerivedData { class FCacheChunk; }
 namespace UE::DerivedData { class FCacheRecord; }
+namespace UE::DerivedData { class FCacheRequest; }
 namespace UE::DerivedData { class FCacheStats; }
 namespace UE::DerivedData { class FCacheStoreRequestTimer; }
 namespace UE::DerivedData { class FValue; }
 namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class ICacheStoreStats; }
+namespace UE::DerivedData { struct FCacheRequestPrivate; }
 namespace UE::DerivedData { struct FCacheStoreRequestStats; }
 namespace UE::DerivedData { enum class ECacheStoreRequestOp : uint8; }
 namespace UE::DerivedData { enum class ECacheStoreRequestType : uint8; }
@@ -31,7 +37,36 @@ namespace UE::DerivedData
 {
 
 /** Index of a cache store within its owner. */
-struct FCacheStoreIndex { uint32 Index = MAX_uint32; };
+struct FCacheStoreIndex
+{
+	uint32 Index = MAX_uint32;
+	constexpr explicit operator bool() const { return Index != MAX_uint32; }
+};
+
+/** Index of a request within its owner. */
+struct FCacheRequestIndex
+{
+	uint32 Index = MAX_uint32;
+
+	constexpr explicit operator bool() const { return Index != MAX_uint32; }
+
+	[[nodiscard]] constexpr bool UEOpEquals(const FCacheRequestIndex Other) const
+	{
+		return Index == Other.Index;
+	}
+
+	[[nodiscard]] constexpr bool UEOpLessThan(const FCacheRequestIndex Other) const
+	{
+		return Index < Other.Index;
+	}
+
+	[[nodiscard]] friend uint32 GetTypeHash(const FCacheRequestIndex RequestIndex)
+	{
+		return ::GetTypeHash(RequestIndex.Index);
+	}
+};
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
  * Interface to a store of cache records and cache values.
@@ -115,6 +150,33 @@ public:
 		FOnCacheGetChunkComplete&& OnComplete) = 0;
 
 	/**
+	 * Start async processing of the requests.
+	 *
+	 * Call ICacheStoreOwner::TryStart() for every request and process only the requests that return true.
+	 * See ICacheStoreOwner::TryStart() for the requirements around processing a request.
+	 */
+	UE_API virtual void Start(TConstArrayView<FCacheRequestIndex> Requests) /*= 0*/;
+
+	/**
+	 * Cancel async processing of the requests.
+	 *
+	 * Caller guarantees that requests have returned true from ICacheStoreOwner::TryStart() before calling Cancel().
+	 * Must not return until this store has completed processing of the requests as described by TryStart().
+	 * Might be called on a started request that this store has already completed.
+	 * See ICacheStoreOwner::TryStart() for the requirements around processing a request.
+	 */
+	UE_API virtual void Cancel(TConstArrayView<FCacheRequestIndex> Requests) /*= 0*/;
+
+	/**
+	 * Wait on completion of the requests.
+	 *
+	 * May include requests that were never started. Wait() must start these through ICacheStoreOwner::TryStart().
+	 * Must not return until this store has completed processing of the requests as described by TryStart().
+	 * See ICacheStoreOwner::TryStart() for the requirements around processing a request.
+	 */
+	UE_API virtual void Wait(TConstArrayView<FCacheRequestIndex> Requests) /*= 0*/;
+
+	/**
 	 * Called by the owner after its WaitForIdle() has completed in-flight requests.
 	 */
 	virtual void PostOwnerWaitForIdle() {}
@@ -130,6 +192,8 @@ public:
 	/** TEMP: Returns the index that identifies this store within its owner. */
 	virtual FCacheStoreIndex GetIndex() const = 0;
 };
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
  * The type of data accessed by a request.
@@ -235,7 +299,200 @@ public:
 	virtual bool IsShuttingDown() const = 0;
 	virtual void SetShuttingDown() = 0;
 	virtual void WaitForIdle() = 0;
+
+	/** Accesses a request by index. */
+	[[nodiscard]] UE_API virtual FCacheRequest& GetRequest(FCacheRequestIndex Index) /*= 0*/;
+
+	/**
+	 * Tries to start processing of the request by the store.
+	 *
+	 * Call this before anything that can block or that accesses the request.
+	 * Returns true at most once for each time the request is sent to the store.
+	 * Start() and Wait() may race on TryStart() and neither may return true
+	 * if the request is canceled by the owner before TryStart() is called.
+	 *
+	 * The calling store must register the request with itself in a way that it can
+	 * handle Cancel() and Wait() calls for the request *before* it calls TryStart()
+	 * because the owner uses this call to gate Cancel() and Wait() calls.
+	 *
+	 * If TryStart() returns true, the store is required to process the request and
+	 * then call either Complete() or TryRecoverValueData() to indicate completion.
+	 *
+	 * @param StoreIndex   Index of the store that is starting the request.
+	 * @param RequestIndex   Index of the request that is being started.
+	 * @return true if the caller must process the request, otherwise false.
+	 */
+	[[nodiscard]] UE_API virtual bool TryStart(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex) /*= 0*/;
+
+	/**
+	 * Conditionally completes processing of a request by a store,
+	 * if at least one earlier store may be able to recover missing value data.
+	 *
+	 * If earlier stores fail to recover the value data the request will be started on the calling
+	 * store as a Recover operation. Both query-class and store-class operations may recover data.
+	 *
+	 * Not valid until TryStart() has returned true for the combination of store and request.
+	 * The calling store must not access the request after this function returns true.
+	 * The calling store must call Complete() later if this function returns false.
+	 *
+	 * @param StoreIndex   Index of the store that is releasing ownership.
+	 * @param RequestIndex   Index of the request that is being released.
+	 * @return true if value recovery has started, otherwise false.
+	 */
+	[[nodiscard]] UE_API virtual bool TryRecoverValueData(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex) /*= 0*/;
+
+	/**
+	 * Completes processing of a request by a store.
+	 *
+	 * Not valid until TryStart() has returned true for the combination of store and request.
+	 * The calling store must not access the request after this function returns.
+	 *
+	 * @param StoreIndex   Index of the store that is releasing ownership.
+	 * @param RequestIndex   Index of the request that is being released.
+	 */
+	UE_API virtual void Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex) /*= 0*/;
 };
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Operations that can be performed on a cache request.
+ *
+ * Access to the corresponding request is documented as:
+ * - r: Access to read the value(s) on the request.
+ * - w: Access to write the value(s) on the request.
+ * - d: Access to write data for the value(s) on the request.
+ *
+ * Values encode access and op class as:
+ * 0bxxx'xxx
+ *         ^ Access to write data for the value(s) on the request.
+ *        ^  Access to write the value(s) on the request.
+ *       ^   Access to read value(s) on the request.
+ *     ^     Flags a query-class operation.
+ *    ^      Flags a store-class operation.
+ *   ^       Flags a touch-class operation.
+ */
+enum class ECacheStoreOp : uint8
+{
+	/** Construct the request from its source. Access: rwd. */
+	Construct      = 0b000'111,
+	/** Query the cache store to populate the request. Access: -wd. */
+	Query          = 0b001'011,
+	/** Query the cache store to populate value data on the request. Access: r-d. */
+	Recover        = 0b001'101,
+	/** Recover, with fallback to Query if recovery fails. Access: rwd. */
+	RecoverOrQuery = 0b001'111,
+	/** Store to the cache store from the request. Populate with existing data if the policy allows. Access: rwd. */
+	Store          = 0b010'111,
+	/** Store to the cache store from the request. Does not populate the request with existing data. Access: r--. */
+	Replicate      = 0b010'100,
+	/** Refresh the last access time of the entry without transferring or storing data. Access: r--. */
+	Touch          = 0b100'100,
+	/** Complete and now read-only. Access: r--. */
+	Complete       = 0b000'100,
+};
+
+constexpr bool CanReadRequest(ECacheStoreOp Op)      { return !!((uint8)Op & 0b000'100); }
+constexpr bool CanWriteRequest(ECacheStoreOp Op)     { return !!((uint8)Op & 0b000'010); }
+constexpr bool CanWriteRequestData(ECacheStoreOp Op) { return !!((uint8)Op & 0b000'001); }
+
+constexpr bool IsQueryOp(ECacheStoreOp Op) { return !!((uint8)Op & 0b001'000); }
+constexpr bool IsStoreOp(ECacheStoreOp Op) { return !!((uint8)Op & 0b010'000); }
+constexpr bool IsTouchOp(ECacheStoreOp Op) { return !!((uint8)Op & 0b100'000); }
+
+/** Fixed ID assigned to a value accessed through the public value API. */
+[[nodiscard]] UE_API const FValueId& GetCacheValueId();
+
+/**
+ * A request for a chunk, which is a subset of a value. Owned by FCacheRequest.
+ */
+class FCacheChunk
+{
+public:
+	/** The ID of the value containing the chunk. */
+	const FValueId& GetId() const { return Id; }
+	/** The raw hash that the value containing the chunk must have, otherwise zero. */
+	const FIoHash& GetRawHash() const { return RawHash; }
+	/** The offset into the raw bytes of the value at which to start fetching. */
+	uint64 GetRawOffset() const { return RawOffset; }
+	/** The maximum number of raw bytes to fetch. */
+	uint64 GetRawSize() const { return RawSize; }
+	/** Whether this chunk holds raw data, which it does when satisfied. */
+	bool HasRawData() const { return !!RawData; }
+
+private:
+	friend FCacheRequest;
+	friend FCacheRequestPrivate;
+
+	FValueId Id;
+	FIoHash RawHash;
+	uint64 RawOffset = 0;
+	uint64 RawSize = MAX_uint64;
+	FSharedBuffer RawData;
+};
+
+/**
+ * A cache request and response as used by the cache stores.
+ *
+ * A request accesses either a cache record or a cache value as distinguished by GetType().
+ * Value requests hold at most one value, under GetCacheValueId(), have no metadata, and have a uniform policy.
+ */
+class FCacheRequest
+{
+public:
+	ECacheStoreOp GetOp() const { return Op; }
+	ECacheStoreRequestType GetType() const { return Type; }
+
+	const FSharedString& GetName() const { return Name; }
+	const FCacheKey& GetKey() const { return Key; }
+	const FCacheRecordPolicy& GetPolicy() const { return Policy; }
+
+	UE_API const FCbObject& GetMeta() const;    // Access: r
+	UE_API void SetMeta(const FCbObject& Meta); // Access: w
+
+	UE_API TConstArrayView<FValueWithId> GetValues() const;      // Access: r
+	UE_API void SetValues(TConstArrayView<FValueWithId> Values); // Access: w
+
+	/** Set the data on the value with Id. Value must exist. Safe to call concurrently for *different* values. */
+	UE_API void SetValueData(const FValueId& Id, const FCompressedBuffer& Data); // Access: d
+
+	/**
+	 * Subsets of value data that the request expects to load.
+	 *
+	 * Chunks will only be requested as part of query-class operations.
+	 *
+	 * When the associated value policy does *not* contain SkipData, the store must populate the value
+	 * data and ignore the chunk. Otherwise, the store must populate the chunk data if it is missing.
+	 */
+	TConstArrayView<FCacheChunk> GetChunks() const { return Chunks; }
+
+	/**
+	 * Set the data on the chunk, by index. Data must not be null.
+	 *
+	 * SetValues must have been called prior to SetChunkData.
+	 * Request must hold the value containing the chunk.
+	 * RawData must match the range that was requested.
+	 * Safe to call concurrently for different chunks but not concurrently with SetValueData for the associated value.
+	 */
+	UE_API void SetChunkData(int32 ChunkIndex, FSharedBuffer&& RawData); // Access: d
+
+	/** Status of the most recent visit to a store. Set by the store before it transfers ownership back. */
+	UE_API EStatus GetStatus() const;      // Access: wd
+	UE_API void SetStatus(EStatus Status); // Access: wd
+
+protected:
+	FSharedString Name;
+	FCacheKey Key;
+	FCacheRecordPolicy Policy;
+	FCbObject Meta;
+	TArray<FValueWithId> Values;
+	TArray<FCacheChunk> Chunks;
+	ECacheStoreOp Op = ECacheStoreOp::Construct;
+	ECacheStoreRequestType Type = ECacheStoreRequestType::None;
+	EStatus Status = EStatus::Error;
+};
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 enum class ECacheStoreStatusCode : uint8
 {
@@ -349,6 +606,8 @@ inline void CompleteWithStatus(RequestRangeType&& Requests, OnCompleteType&& OnC
 		OnComplete(Request.MakeResponse(Status));
 	}
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FCacheStoreFactory : public IModularFeature
 {

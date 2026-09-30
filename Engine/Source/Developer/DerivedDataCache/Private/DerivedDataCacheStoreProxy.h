@@ -90,6 +90,26 @@ public:
 		OuterOwner.WaitForIdle();
 	}
 
+	FCacheRequest& GetRequest(FCacheRequestIndex Index) override
+	{
+		return OuterOwner.GetRequest(Index);
+	}
+
+	bool TryStart(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex) override
+	{
+		return OuterOwner.TryStart(StoreIndex, RequestIndex);
+	}
+
+	bool TryRecoverValueData(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex) override
+	{
+		return OuterOwner.TryRecoverValueData(StoreIndex, RequestIndex);
+	}
+
+	void Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex) override
+	{
+		OuterOwner.Complete(StoreIndex, RequestIndex);
+	}
+
 	void PostOwnerWaitForIdle() override
 	{
 		check(InnerStore);
