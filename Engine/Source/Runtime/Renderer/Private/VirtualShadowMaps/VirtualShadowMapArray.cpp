@@ -2974,11 +2974,17 @@ void FVirtualShadowMapArray::BeginMarkPages(
 
 	ETextureCreateFlags PageTableFlags = ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV | ETextureCreateFlags::AtomicCompatible;
 	
+	FClearValueBinding PageTableClearBinding;
 	const EPageTableClearMethod PageTableClearMethod = GetPageTableClearMethod();
 	if (PageTableClearMethod == EPageTableClearMethod::Native)
 	{
 		// Required for fast clear on select platforms.
 		PageTableFlags |= ETextureCreateFlags::RenderTargetable;
+		PageTableClearBinding = FClearValueBinding();
+	}
+	else
+	{
+		PageTableClearBinding = FClearValueBinding(EClearBinding::ENoneBound);
 	}
 
 	auto AllocatePageTable = [&](bool bAllocateMipLevels, EPixelFormat PixelFormat, const TCHAR* DebugName, uint32 SampleStride = 1u)
@@ -2987,7 +2993,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 			FRDGTextureDesc::Create2D(
 				PageTableTextureSize * SampleStride, 
 				PixelFormat, 
-				FClearValueBinding(), 
+				PageTableClearBinding, 
 				PageTableFlags,
 				// Technically one Hmip too little but the 1x1 level is meaningless as it mixes the info from all the various mip levels. 
 				// TODO: Should this be Log2(SampleStride)...? Only used with 2 currently
@@ -3011,7 +3017,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 				FRDGTextureDesc::Create2D(
 					FIntPoint(VSM_PAGE_TABLE_TEX2D_SIZE_X, VSM_PAGE_TABLE_TEX2D_SIZE_Y), 
 					PF_R32_UINT, 
-					FClearValueBinding(), 
+					PageTableClearBinding, 
 					PageTableFlags,
 					VSM_MAX_MIP_LEVELS), 
 				TEXT("Shadow.Virtual.PageTableDummy"));
@@ -3073,7 +3079,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 				FRDGTextureDesc::Create2D(
 					PageReceiverMaskTextureSize,
 					PF_R32_UINT, 
-					FClearValueBinding(), 
+					PageTableClearBinding, 
 					PageTableFlags,
 					// Technically one Hmip too few but the 1x1 level is meaningless as it mixes the info from all the various mip levels. 
 					// One extra mip level for the 2x2 tiles
