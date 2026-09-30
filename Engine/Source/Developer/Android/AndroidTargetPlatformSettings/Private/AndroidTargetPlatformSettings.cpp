@@ -105,6 +105,16 @@ bool FAndroidTargetPlatformSettings::SupportsVulkanSM5() const
 	return bSupportsMobileVulkanSM5;
 }
 
+bool FAndroidTargetPlatformSettings::SupportsVulkanSM6() const
+{
+	// default to no support for VulkanSM6
+	bool bSupportsMobileVulkanSM6 = false;
+#if WITH_ENGINE
+	GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkanSM6"), bSupportsMobileVulkanSM6, GEngineIni);
+#endif
+	return bSupportsMobileVulkanSM6;
+}
+
 bool FAndroidTargetPlatformSettings::SupportsFeature(ETargetPlatformFeatures Feature) const
 {
 	switch (Feature)
@@ -122,7 +132,7 @@ bool FAndroidTargetPlatformSettings::SupportsFeature(ETargetPlatformFeatures Fea
 
 	case ETargetPlatformFeatures::HighQualityLightmaps:
 	case ETargetPlatformFeatures::DeferredRendering:
-		return SupportsVulkanSM5();
+		return SupportsDesktopVulkan();
 
 	case ETargetPlatformFeatures::DistanceFieldAO:
 		return UsesDistanceFields();
@@ -142,7 +152,7 @@ void FAndroidTargetPlatformSettings::GetReflectionCaptureFormats(TArray<FName>& 
 {
 	const bool bMobileDeferredShading = (GetMobileShadingPath() == 1);
 
-	if (SupportsVulkanSM5() || bMobileDeferredShading || GetIsMobileForwardEnableClusteredReflections())
+	if (SupportsDesktopVulkan() || bMobileDeferredShading || GetIsMobileForwardEnableClusteredReflections())
 	{
 		// use Full HDR with SM5 and Mobile Deferred
 		OutFormats.Add(FName(TEXT("FullHDR")));
@@ -162,6 +172,7 @@ void FAndroidTargetPlatformSettings::GetAllPossibleShaderFormats(TArray<FName>& 
 	static FName NAME_SF_VULKAN_ES31_ANDROID(TEXT("SF_VULKAN_ES31_ANDROID"));
 	static FName NAME_GLSL_ES3_1_ANDROID(TEXT("GLSL_ES3_1_ANDROID"));
 	static FName NAME_SF_VULKAN_SM5_ANDROID(TEXT("SF_VULKAN_SM5_ANDROID"));
+	static FName NAME_SF_VULKAN_SM6_ANDROID(TEXT("SF_VULKAN_SM6_ANDROID"));
 
 	if (SupportsVulkan())
 	{
@@ -171,6 +182,11 @@ void FAndroidTargetPlatformSettings::GetAllPossibleShaderFormats(TArray<FName>& 
 	if (SupportsVulkanSM5())
 	{
 		OutFormats.AddUnique(NAME_SF_VULKAN_SM5_ANDROID);
+	}
+
+	if (SupportsVulkanSM6())
+	{
+		OutFormats.AddUnique(NAME_SF_VULKAN_SM6_ANDROID);
 	}
 
 	if (SupportsES31())

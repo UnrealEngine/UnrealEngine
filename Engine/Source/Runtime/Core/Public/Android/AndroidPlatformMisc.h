@@ -259,12 +259,20 @@ public:
 	 *			and not we are not forcing GLES with a command line switch
 	 */
 	static CORE_API bool IsVulkanAvailable();
-	static CORE_API bool IsDesktopVulkanAvailable();
-	
+	static CORE_API bool IsVulkanES31Available();
+	static CORE_API bool IsVulkanSM5Available();
+	static CORE_API bool IsVulkanSM6Available();
+	static bool IsDesktopVulkanAvailable()
+	{
+		return IsVulkanSM5Available() || IsVulkanSM6Available();
+	}
+
 	/* ShouldUseVulkan
 	 * @return true if Vulkan is available, and not disabled by device profile cvar
 	 */
 	static CORE_API bool ShouldUseVulkan();
+	static CORE_API bool ShouldUseVulkanSM5();
+	static CORE_API bool ShouldUseVulkanSM6();
 	static CORE_API bool ShouldUseDesktopVulkan();
 	static CORE_API FString GetVulkanVersion();
 	static CORE_API FString GetVKQualityRecommendation();

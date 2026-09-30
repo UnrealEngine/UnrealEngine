@@ -479,9 +479,13 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Support Vulkan"))
 	bool bSupportsVulkan;
 
-	// Enable Vulkan SM5 rendering support
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Support Vulkan Desktop [Experimental]"))
+	// Support SM5 Desktop Vulkan rendering on Android
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Support Vulkan SM5 Desktop [Experimental]"))
 	bool bSupportsVulkanSM5;
+
+	// Support SM6 Desktop Vulkan rendering on Android
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Support Vulkan SM6 Desktop [Experimental]"))
+	bool bSupportsVulkanSM6;
 
 	/** Directory for Debug Vulkan Layers to package */
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Debug Vulkan Layer Directory"))

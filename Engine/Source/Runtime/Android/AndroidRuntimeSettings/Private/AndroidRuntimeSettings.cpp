@@ -239,7 +239,7 @@ void UAndroidRuntimeSettings::PostInitProperties()
 void UAndroidRuntimeSettings::EnsureValidGPUArch()
 {
 	// Ensure that at least one GPU architecture is supported
-	if (!bSupportsVulkan && !bBuildForES31 && !bSupportsVulkanSM5)
+	if (!bSupportsVulkan && !bBuildForES31 && !bSupportsVulkanSM5 && !bSupportsVulkanSM6)
 	{
 		UE_LOGF(LogAndroidRuntimeSettings, Warning, "No GPU architecture is selected.\n");
 		// Default to Vulkan for XR devices

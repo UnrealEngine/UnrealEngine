@@ -134,14 +134,16 @@ namespace UE
 
 FDynamicRHI* PlatformCreateDynamicRHI()
 {
-	FDynamicRHI* DynamicRHI = NULL;
+	FDynamicRHI* DynamicRHI = nullptr;
 
 	// Load the dynamic RHI module.
-	IDynamicRHIModule* DynamicRHIModule = NULL;
+	IDynamicRHIModule* DynamicRHIModule = nullptr;
 	ERHIFeatureLevel::Type RequestedFeatureLevel = ERHIFeatureLevel::Num;
 	FString GraphicsRHI;
 
-	if (FPlatformMisc::ShouldUseVulkan() || FPlatformMisc::ShouldUseDesktopVulkan())
+	const bool bShouldUseVulkan = FPlatformMisc::ShouldUseVulkan();
+	const bool bShouldUseDesktopVulkan = FPlatformMisc::ShouldUseDesktopVulkan();
+	if (bShouldUseVulkan || bShouldUseDesktopVulkan)
 	{
 		// Vulkan is required, release the EGL created by FAndroidAppEntry::PlatformInit.
 		FAndroidAppEntry::ReleaseEGL();
@@ -152,13 +154,28 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 			DynamicRHIModule = &FModuleManager::LoadModuleChecked<IDynamicRHIModule>(TEXT("OpenGLDrv"));
 			GraphicsRHI = TEXT("OpenGL");
 		}
-		else
+		else if (bShouldUseDesktopVulkan && FPlatformMisc::ShouldUseVulkanSM6() && DynamicRHIModule->IsSupported(ERHIFeatureLevel::SM6))
 		{
-			RequestedFeatureLevel = FPlatformMisc::ShouldUseDesktopVulkan() ? ERHIFeatureLevel::SM5 : ERHIFeatureLevel::ES3_1;
+			RequestedFeatureLevel = ERHIFeatureLevel::SM6;
 			GraphicsRHI = TEXT("Vulkan");
 		}
+		else if (bShouldUseDesktopVulkan && FPlatformMisc::ShouldUseVulkanSM5() && DynamicRHIModule->IsSupported(ERHIFeatureLevel::SM5))
+		{
+			RequestedFeatureLevel = ERHIFeatureLevel::SM5;
+			GraphicsRHI = TEXT("Vulkan");
+		}
+		else if (bShouldUseVulkan && FPlatformMisc::IsVulkanES31Available())
+		{
+			RequestedFeatureLevel = ERHIFeatureLevel::ES3_1;
+			GraphicsRHI = TEXT("Vulkan");
+		}
+		else
+		{
+			DynamicRHIModule = nullptr;
+		}
 	}
-	else
+	
+	if (DynamicRHIModule == nullptr)
 	{
 		DynamicRHIModule = &FModuleManager::LoadModuleChecked<IDynamicRHIModule>(TEXT("OpenGLDrv"));
 		GraphicsRHI = TEXT("OpenGL");

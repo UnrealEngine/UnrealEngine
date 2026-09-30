@@ -138,6 +138,11 @@ public:
 	ANDROIDTARGETPLATFORMSETTINGS_API bool SupportsES31() const;
 	ANDROIDTARGETPLATFORMSETTINGS_API bool SupportsVulkan() const;
 	ANDROIDTARGETPLATFORMSETTINGS_API bool SupportsVulkanSM5() const;
+	ANDROIDTARGETPLATFORMSETTINGS_API bool SupportsVulkanSM6() const;
+	bool SupportsDesktopVulkan() const
+	{
+		return SupportsVulkanSM5() || SupportsVulkanSM6();
+	}
 
 	virtual bool UsesDistanceFields() const override;
 

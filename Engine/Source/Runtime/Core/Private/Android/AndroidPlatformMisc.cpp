@@ -2523,25 +2523,41 @@ static void EstablishVulkanDeviceSupport()
 	}
 }
 
-bool FAndroidMisc::IsDesktopVulkanAvailable()
+static bool IsVulkanFeatureLevelAvailable(const TCHAR* KeyName, int32& CachedValue)
 {
-	static int CachedDesktopVulkanAvailable = -1;
+	static int32 CachedVulkanES31Available = -1;
 
-	if (CachedDesktopVulkanAvailable == -1)
+	if (CachedValue == -1)
 	{
-		CachedDesktopVulkanAvailable = 0;
+		CachedValue = 0;
 
-		bool bSupportsVulkanSM5 = false;
-
-		GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkanSM5"), bSupportsVulkanSM5, GEngineIni);
-
-		if (bSupportsVulkanSM5)
+		bool bSupportsVulkanFeatureLevel = false;
+		GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), KeyName, bSupportsVulkanFeatureLevel, GEngineIni);
+		if (bSupportsVulkanFeatureLevel)
 		{
-			CachedDesktopVulkanAvailable = 1;
+			CachedValue = 1;
 		}
 	}
 
-	return CachedDesktopVulkanAvailable == 1;
+	return CachedValue == 1;
+}
+
+bool FAndroidMisc::IsVulkanES31Available()
+{
+	static int32 CachedVulkanES31Available = -1;
+	return IsVulkanFeatureLevelAvailable(TEXT("bSupportsVulkan"), CachedVulkanES31Available);
+}
+
+bool FAndroidMisc::IsVulkanSM5Available()
+{
+	static int32 CachedVulkanSM5Available = -1;
+	return IsVulkanFeatureLevelAvailable(TEXT("bSupportsVulkanSM5"), CachedVulkanSM5Available);
+}
+
+bool FAndroidMisc::IsVulkanSM6Available()
+{
+	static int32 CachedVulkanSM6Available = -1;
+	return IsVulkanFeatureLevelAvailable(TEXT("bSupportsVulkanSM6"), CachedVulkanSM6Available);
 }
 
 bool FAndroidMisc::IsVulkanAvailable()
@@ -2554,15 +2570,14 @@ bool FAndroidMisc::IsVulkanAvailable()
 		CachedVulkanAvailable = 0;
 		if (VulkanSupport == EDeviceVulkanSupportStatus::Supported)
 		{
-			bool bSupportsVulkan = false;
-			GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkan"), bSupportsVulkan, GEngineIni);
+			const bool bSupportsVulkan = IsVulkanES31Available();
 
 			// whether to detect Vulkan by default or require the -detectvulkan command line parameter
 			bool bDetectVulkanByDefault = true;
 			GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bDetectVulkanByDefault"), bDetectVulkanByDefault, GEngineIni);
 			const bool bDetectVulkanCmdLine = FParse::Param(FCommandLine::Get(), TEXT("detectvulkan"));
 
-			const bool bSupportsVulkanSM5 = IsDesktopVulkanAvailable();
+			const bool bSupportsDesktopVulkan = IsDesktopVulkanAvailable();
 
 			const bool bVulkanDisabledCmdLine = FParse::Param(FCommandLine::Get(), TEXT("GL")) || FParse::Param(FCommandLine::Get(), TEXT("OpenGL"));
 
@@ -2570,9 +2585,9 @@ bool FAndroidMisc::IsVulkanAvailable()
 			{
 				UE_LOGF(LogAndroid, Log, "Vulkan not available as VulkanRHI not present.");
 			}
-			else if (!(bSupportsVulkan || bSupportsVulkanSM5))
+			else if (!(bSupportsVulkan || bSupportsDesktopVulkan))
 			{
-				UE_LOGF(LogAndroid, Log, "Vulkan not available as project packaged without bSupportsVulkan or bSupportsVulkanSM5.");
+				UE_LOGF(LogAndroid, Log, "Vulkan not available as project packaged without bSupportsVulkan, bSupportsVulkanSM5 or bSupportsVulkanSM6.");
 			}
 			else if (bVulkanDisabledCmdLine)
 			{
@@ -2630,6 +2645,54 @@ bool FAndroidMisc::ShouldUseVulkan()
 	return CachedShouldUseVulkan == 1;
 }
 
+bool FAndroidMisc::ShouldUseVulkanSM5()
+{
+	static int CachedShouldUseVulkanSM5 = -1;
+
+	if (CachedShouldUseVulkanSM5 == -1)
+	{
+		CachedShouldUseVulkanSM5 = 0;
+
+		static const auto CVarDisableVulkanSM5 = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Android.DisableVulkanSM5Support"));
+		const bool bVulkanSM5Disabled = CVarDisableVulkanSM5->GetValueOnAnyThread() == 1;
+
+		if (IsVulkanSM5Available() && !bVulkanSM5Disabled)
+		{
+			CachedShouldUseVulkanSM5 = 1;
+		}
+		else if (bVulkanSM5Disabled)
+		{
+			UE_LOGF(LogAndroid, Log, "Vulkan SM5 is disabled for this device.");
+		}
+	}
+
+	return CachedShouldUseVulkanSM5 == 1;
+}
+
+bool FAndroidMisc::ShouldUseVulkanSM6()
+{
+	static int CachedShouldUseVulkanSM6 = -1;
+
+	if (CachedShouldUseVulkanSM6 == -1)
+	{
+		CachedShouldUseVulkanSM6 = 0;
+
+		static const auto CVarDisableVulkanSM6 = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Android.DisableVulkanSM6Support"));
+		const bool bVulkanSM6Disabled = CVarDisableVulkanSM6->GetValueOnAnyThread() == 1;
+
+		if (IsVulkanSM6Available() && !bVulkanSM6Disabled)
+		{
+			CachedShouldUseVulkanSM6 = 1;
+		}
+		else if (bVulkanSM6Disabled)
+		{
+			UE_LOGF(LogAndroid, Log, "Vulkan SM6 is disabled for this device.");
+		}
+	}
+
+	return CachedShouldUseVulkanSM6 == 1;
+}
+
 bool FAndroidMisc::ShouldUseDesktopVulkan()
 {
 	static int CachedShouldUseDesktopVulkan = -1;
@@ -2638,27 +2701,22 @@ bool FAndroidMisc::ShouldUseDesktopVulkan()
 	{
 		CachedShouldUseDesktopVulkan = 0;
 
-		const bool bVulkanSM5Enabled = IsDesktopVulkanAvailable();
-
-		static const auto CVarDisableVulkanSM5 = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Android.DisableVulkanSM5Support"));
-		const bool bVulkanSM5Disabled = CVarDisableVulkanSM5->GetValueOnAnyThread() == 1;
-
-		if (bVulkanSM5Enabled && !bVulkanSM5Disabled)
+		if (ShouldUseVulkanSM5() || ShouldUseVulkanSM6())
 		{
 			CachedShouldUseDesktopVulkan = 1;
-			UE_LOGF(LogAndroid, Log, "Vulkan SM5 RHI will be used!");
+			UE_LOGF(LogAndroid, Log, "Vulkan SM5 or SM6 RHI will be used!");
 		}
-		else if(bVulkanSM5Disabled)
+		else if (IsDesktopVulkanAvailable())
 		{
-			UE_LOGF(LogAndroid, Log, "Vulkan SM5 is available but disabled for this device.");
+			UE_LOGF(LogAndroid, Log, "Vulkan SM5/SM6 is available but disabled for this device.");
 		}
-		else if (!bVulkanSM5Enabled)
+		else
 		{
-			UE_LOGF(LogAndroid, Log, "** Vulkan SM5 support is not available (Driver, RHI or shaders are missing, or disabled by cmdline, see above logging for details)");
+			UE_LOGF(LogAndroid, Log, "** Vulkan SM5/SM6 support is not available (Driver, RHI or shaders are missing, or disabled by cmdline, see above logging for details)");
 		}
 	}
 
-	return CachedShouldUseDesktopVulkan;
+	return CachedShouldUseDesktopVulkan == 1;
 }
 
 FString FAndroidMisc::GetVulkanVersion()

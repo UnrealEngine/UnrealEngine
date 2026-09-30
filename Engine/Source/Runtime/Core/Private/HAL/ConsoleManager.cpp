@@ -4703,6 +4703,14 @@ static TAutoConsoleVariable<int32> CVarDisableVulkanSM5Support(
 		 "  1 = Vulkan SM5 will be disabled, Vulkan or OpenGL fall back will be used."),
 	ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarDisableVulkanSM6Support(
+	TEXT("r.Android.DisableVulkanSM6Support"),
+	0,
+	TEXT("Disable support for Vulkan SM6. (Android Only)\n"
+		 "  0 = Vulkan SM6 API will be used (providing device and project supports it) [default]\n"
+		 "  1 = Vulkan SM6 will be disabled, Vulkan SM5, Vulkan or OpenGL fall back will be used."),
+	ECVF_ReadOnly);
+
 static TAutoConsoleVariable<int32> CVarDisableOpenGLES31Support(
 	TEXT("r.Android.DisableOpenGLES31Support"),
 	0,

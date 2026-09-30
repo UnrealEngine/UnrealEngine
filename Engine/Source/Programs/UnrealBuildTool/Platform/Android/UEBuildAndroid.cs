@@ -49,10 +49,16 @@ namespace UnrealBuildTool
 		public bool bEnableRayTracing { get; set; } = false;
 
 		/// <summary>
-		/// Enables the desktop renderer.
+		/// Enables the desktop renderer at SM5 feature level.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings")]
 		public bool bSupportsVulkanSM5 { get; set; } = false;
+
+		/// <summary>
+		/// Enables the desktop renderer at SM6 feature level.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings")]
+		public bool bSupportsVulkanSM6 { get; set; } = false;
 
 		/// <summary>
 		/// Enables ASIS plugin and STANDALONE support.
@@ -277,7 +283,8 @@ namespace UnrealBuildTool
 		{
 			string[] BoolKeys = new string[] {
 				"bBuildForArm64", "bBuildForX8664",
-				"bBuildForES31", "bBuildWithHiddenSymbolVisibility", "bSaveSymbols", "bSupportsVulkan", "bSupportsVulkanSM5"
+				"bBuildForES31", "bBuildWithHiddenSymbolVisibility", "bSaveSymbols", 
+				"bSupportsVulkan", "bSupportsVulkanSM5", "bSupportsVulkanSM6"
 			};
 			string[] StringKeys = new string[] {
 				"NDKAPILevelOverride"
@@ -488,7 +495,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("WITH_EDITOR=0");
 			CompileEnvironment.Definitions.Add("USE_NULL_RHI=0");
 
-			if (Target.AndroidPlatform.bEnableRayTracing && Target.AndroidPlatform.bSupportsVulkanSM5)
+			if (Target.AndroidPlatform.bEnableRayTracing && (Target.AndroidPlatform.bSupportsVulkanSM5 || Target.AndroidPlatform.bSupportsVulkanSM6))
 			{
 				Logger.LogInformation("Compiling with ray tracing enabled");
 				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");

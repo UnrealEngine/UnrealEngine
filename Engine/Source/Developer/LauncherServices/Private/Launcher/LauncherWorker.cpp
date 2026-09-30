@@ -345,10 +345,13 @@ static void AddDeviceToLaunchCommand(const FString& DeviceId, TSharedPtr<ITarget
 			FConfigFile AndroidEngineSettings;
 			FConfigCacheIni::LoadLocalIniFile(AndroidEngineSettings, TEXT("Engine"), true, TEXT("Android"));
 
-			bool bAndroidSupportsVulkan, bAndroidSupportsVulkanSM5;
+			bool bAndroidSupportsVulkan = false;
+			bool bAndroidSupportsVulkanSM5 = false;
+			bool bAndroidSupportsVulkanSM6 = false;
 			AndroidEngineSettings.GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkan"), bAndroidSupportsVulkan);
 			AndroidEngineSettings.GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkanSM5"), bAndroidSupportsVulkanSM5);
-			bCookedVulkan = bAndroidSupportsVulkan || bAndroidSupportsVulkanSM5;
+			AndroidEngineSettings.GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bSupportsVulkanSM6"), bAndroidSupportsVulkanSM6);
+			bCookedVulkan = bAndroidSupportsVulkan || bAndroidSupportsVulkanSM5 || bAndroidSupportsVulkanSM6;
 			bCheckTargetedRHIs = false;
 		}
 
