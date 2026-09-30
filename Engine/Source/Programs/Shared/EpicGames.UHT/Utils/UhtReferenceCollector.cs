@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using EpicGames.UHT.Types;
 
@@ -29,7 +28,8 @@ namespace EpicGames.UHT.Utils
 		/// Add an object declaration
 		/// </summary>
 		/// <param name="obj">Object in question</param>
-		void AddDeclaration(UhtObject obj);
+		/// <param name="type">Type of reference required</param>
+		void AddDeclaration(UhtObject obj, UhtSingletonType type);
 
 		/// <summary>
 		/// Add a field as a singleton for exporting
@@ -59,6 +59,13 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
+	/// Pair of the object type and type flags
+	/// </summary>
+	/// <param name="Object">The object</param>
+	/// <param name="Flags">The type flags</param>
+	public record UhtObjectAndSingletonTypeFlag(UhtObject Object, UhtSingletonTypeFlag Flags);
+
+	/// <summary>
 	/// Maintains a list of referenced object indices.
 	/// </summary>
 	public class UhtUniqueReferenceCollection
@@ -71,91 +78,12 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// List of all unique references and the types required.
 		/// </summary>
-		private readonly HashSet<UhtObject> _uniques = [];
+		private readonly Dictionary<UhtObject, UhtSingletonTypeFlag> _uniques = [];
 
 		/// <summary>
 		/// Return the sorted references.  This is only valid after collection is complete
 		/// </summary>
-		public UhtObject[] SortedReferences { get; internal set; } = [];
-
-		/// <summary>
-		/// Add the given object to the references
-		/// </summary>
-		/// <param name="obj">Object to be added</param>
-		public void Add(UhtObject? obj)
-		{
-			if (obj != null)
-			{
-				_uniques.Add(obj);
-			}
-		}
-
-		/// <summary>
-		/// Sort the collection
-		/// </summary>
-		public void CollectionComplete()
-		{
-			SortedReferences = [.. _uniques];
-			Array.Sort(SortedReferences, (x, y) => Comparer<int>.Default.Compare(x.ObjectSortIndex, y.ObjectSortIndex));
-		}
-	}
-
-	/// <summary>
-	/// Type of singleton to retrieve a name or declaration for
-	/// </summary>
-	public enum UhtSingletonType
-	{
-		/// <summary>
-		/// Function that returns a fully constructed object - the distinction between this and Unregistered is only important for classes.
-		/// The use of Registered will add the include file containing the referenced type to the list of the referencing header's 
-		/// referenced include files.
-		/// </summary>
-		Registered = 0,
-
-		/// <summary>
-		/// Function that returns a partially constructed object
-		/// </summary>
-		Unregistered = 1,
-
-		/// <summary>
-		/// Constinit variable (C++20 feature)
-		/// </summary>
-		ConstInit = 2,
-	}
-
-	/// <summary>
-	/// Pair of the object type and type flags
-	/// </summary>
-	/// <param name="Object">The object</param>
-	/// <param name="Type">The merged type from all the references to this object</param>
-	public record UhtObjectAndSingletonType(UhtObject Object, UhtSingletonType Type)
-	{
-
-		/// <summary>
-		/// True if the type is either Registered or Unregistered
-		/// </summary>
-		public bool HasParamsType => Type == UhtSingletonType.Registered || Type == UhtSingletonType.Unregistered;
-	}
-
-	/// <summary>
-	/// Maintains a list of referenced object indices.
-	/// </summary>
-	public class UhtUniqueReferenceCollectionWithFlags
-	{
-		/// <summary>
-		/// Returns whether there is anything in this collection
-		/// </summary>
-		public bool IsEmpty => _uniques.Count == 0;
-
-		/// <summary>
-		/// List of all unique references and the types required.
-		/// </summary>
-		private readonly Dictionary<UhtObject, UhtSingletonType> _uniques = [];
-
-		/// <summary>
-		/// Return the sorted references.  This is only valid after collection is complete
-		/// </summary>
-		public UhtObjectAndSingletonType[] SortedReferences { get; internal set; } = [];
+		public UhtObjectAndSingletonTypeFlag[] SortedReferences { get; internal set; } = [];
 
 		/// <summary>
 		/// Add the given object to the references
@@ -166,19 +94,26 @@ namespace EpicGames.UHT.Utils
 		{
 			if (obj != null)
 			{
-				ref UhtSingletonType existingType = ref CollectionsMarshal.GetValueRefOrAddDefault(_uniques, obj, out bool exists);
-				if (exists)
+				UhtSingletonTypeFlag flag = type.ToFlag();
+				if (!_uniques.TryAdd(obj, flag))
 				{
-					existingType = (existingType, type) switch
-					{
-						(UhtSingletonType.Registered, _) or (_, UhtSingletonType.Registered) => UhtSingletonType.Registered,
-						(UhtSingletonType.Unregistered, _) or (_, UhtSingletonType.Unregistered) => UhtSingletonType.Unregistered,
-						_ => UhtSingletonType.ConstInit,
-					};
+					_uniques[obj] |= flag;
 				}
-				else
+			}
+		}
+
+		/// <summary>
+		/// Return a sorted collection of references filtered by the given flags
+		/// </summary>
+		/// <param name="flags">Requested flags</param>
+		/// <returns>Enumerator</returns>
+		public IEnumerable<UhtObjectAndSingletonTypeFlag> GetFilteredReferences(UhtSingletonTypeFlag flags)
+		{
+			foreach (UhtObjectAndSingletonTypeFlag value in SortedReferences)
+			{
+				if (value.Flags.HasAnyFlags(flags))
 				{
-					existingType = type;
+					yield return value;
 				}
 			}
 		}
@@ -188,7 +123,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public void CollectionComplete()
 		{
-			SortedReferences = [.. _uniques.Select(p => new UhtObjectAndSingletonType(p.Key, p.Value))];
+			SortedReferences = [.. _uniques.Select(p => new UhtObjectAndSingletonTypeFlag(p.Key, p.Value))];
 			Array.Sort(SortedReferences, (x, y) => Comparer<int>.Default.Compare(x.Object.ObjectSortIndex, y.Object.ObjectSortIndex));
 		}
 	}
@@ -207,17 +142,17 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Collection of unique object references in this module
 		/// </summary>
-		public UhtUniqueReferenceCollectionWithFlags InternalObjects { get; set; } = new();
+		public UhtUniqueReferenceCollection InternalObjects { get; set; } = new();
 
 		/// <summary>
 		/// Collection of unique object references in other modules
 		/// </summary>
-		public UhtUniqueReferenceCollectionWithFlags ExternalObjects { get; set; } = new();
+		public UhtUniqueReferenceCollection ExternalObjects { get; set; } = new();
 
 		/// <summary>
 		/// Collection of unique declarations
 		/// </summary>
-		public UhtUniqueReferenceCollection Declarations { get; set; } = new();
+		public UhtUniqueReferenceCollection Declaration { get; set; } = new();
 
 		/// <summary>
 		/// Collection of singletons
@@ -266,9 +201,9 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <inheritdoc/>
-		public void AddDeclaration(UhtObject obj)
+		public void AddDeclaration(UhtObject obj, UhtSingletonType type)
 		{
-			Declarations.Add(obj);
+			Declaration.Add(obj, type);
 		}
 
 		/// <inheritdoc/>
@@ -316,7 +251,7 @@ namespace EpicGames.UHT.Utils
 		{
 			InternalObjects.CollectionComplete();
 			ExternalObjects.CollectionComplete();
-			Declarations.CollectionComplete();
+			Declaration.CollectionComplete();
 		}
 	}
 }

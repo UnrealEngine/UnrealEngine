@@ -2360,14 +2360,15 @@ namespace EpicGames.UHT.Types
 			base.CollectReferences(collector);
 
 			// Add myself as declarations and cross module references
-			collector.AddDeclaration(this);
+			collector.AddDeclaration(this, UhtSingletonType.Unregistered);
+			collector.AddDeclaration(this, UhtSingletonType.Registered);
 			collector.AddObjectReference(this, UhtSingletonType.Unregistered);
 			collector.AddObjectReference(this, UhtSingletonType.Registered);
 
 			// Add the super class
 			if (SuperClass != null)
 			{
-				collector.AddDeclaration(SuperClass);
+				collector.AddDeclaration(SuperClass, UhtSingletonType.Registered);
 				collector.AddObjectReference(SuperClass, UhtSingletonType.Registered);
 			}
 
@@ -2387,7 +2388,7 @@ namespace EpicGames.UHT.Types
 			}
 
 			// Add the package
-			collector.AddDeclaration(Package);
+			collector.AddDeclaration(Package, UhtSingletonType.Registered);
 			collector.AddObjectReference(Package, UhtSingletonType.Registered);
 
 			// Pointers that are needed for constinit only

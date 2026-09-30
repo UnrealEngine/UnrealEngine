@@ -73,7 +73,7 @@ internal static class UhtCodeGeneratorReferences
 		private StringBuilder AppendCppFileForwardDeclarations(UhtSession session, UhtModule module, UhtReferenceCollector references)
 		{
 
-			if (!references.Declarations.IsEmpty)
+			if (!references.Declaration.IsEmpty)
 			{
 				using UhtCodeBlockComment blockComment = new(builder, "Forward Declarations");
 				builder.AppendConstInitBlock(session, () =>
@@ -83,9 +83,9 @@ internal static class UhtCodeGeneratorReferences
 						builder.Append($"{package.ConstInitExternalDecl}\r\n");
 					}
 
-					foreach (UhtObject obj in references.Declarations.SortedReferences)
+					foreach (UhtObjectAndSingletonTypeFlag pair in references.Declaration.SortedReferences)
 					{
-						builder.Append($"{obj.ConstInitExternalDecl}\r\n");
+						builder.Append($"{pair.Object.ConstInitExternalDecl}\r\n");
 					}
 				});
 			}
@@ -101,7 +101,7 @@ internal static class UhtCodeGeneratorReferences
 				{
 					builder.AppendLine("// Cross-module objects can only be linked directly in monolithic builds");
 					builder.AppendLine("#if IS_MONOLITHIC");
-					foreach (UhtObjectAndSingletonType pair in references.ExternalObjects.SortedReferences)
+					foreach (UhtObjectAndSingletonTypeFlag pair in references.ExternalObjects.SortedReferences)
 					{
 						builder.Append($"{pair.Object.ConstInitExternalDecl}\r\n");
 					}
@@ -110,7 +110,12 @@ internal static class UhtCodeGeneratorReferences
 
 				builder.AppendParamsBlock(session, () =>
 				{
-					foreach (UhtObjectAndSingletonType pair in references.ExternalObjects.SortedReferences.Where(x => x.HasParamsType))
+					foreach (UhtObjectAndSingletonTypeFlag pair in references.ExternalObjects.GetFilteredReferences(UhtSingletonTypeFlag.Registered))
+					{
+						builder.Append($"{pair.Object.RegisteredExternalDecl}\r\n");
+					}
+
+					foreach (UhtObjectAndSingletonTypeFlag pair in references.ExternalObjects.GetFilteredReferences(UhtSingletonTypeFlag.Unregistered))
 					{
 						builder.Append($"{pair.Object.RegisteredExternalDecl}\r\n");
 					}
@@ -127,7 +132,7 @@ internal static class UhtCodeGeneratorReferences
 				using UhtCodeBlockComment blockComment = new(builder, "Same Module References");
 				builder.AppendConstInitBlock(session, () =>
 				{
-					foreach (UhtObjectAndSingletonType pair in references.InternalObjects.SortedReferences)
+					foreach (UhtObjectAndSingletonTypeFlag pair in references.InternalObjects.SortedReferences)
 					{
 						if (pair.Object is UhtPartial)
 						{
@@ -139,7 +144,12 @@ internal static class UhtCodeGeneratorReferences
 
 				builder.AppendParamsBlock(session, () =>
 				{
-					foreach (UhtObjectAndSingletonType pair in references.InternalObjects.SortedReferences.Where(x => x.HasParamsType))
+					foreach (UhtObjectAndSingletonTypeFlag pair in references.InternalObjects.GetFilteredReferences(UhtSingletonTypeFlag.Registered))
+					{
+						builder.Append($"{pair.Object.RegisteredExternalDecl}\r\n");
+					}
+
+					foreach (UhtObjectAndSingletonTypeFlag pair in references.InternalObjects.GetFilteredReferences(UhtSingletonTypeFlag.Unregistered))
 					{
 						builder.Append($"{pair.Object.RegisteredExternalDecl}\r\n");
 					}
