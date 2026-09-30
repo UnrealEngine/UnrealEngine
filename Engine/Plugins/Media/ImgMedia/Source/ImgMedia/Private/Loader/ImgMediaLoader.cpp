@@ -393,6 +393,23 @@ const FString& FImgMediaLoader::GetImagePath(int32 FrameNumber) const
 }
 
 
+const FString& FImgMediaLoader::GetSourcePath() const
+{
+	if (bIsContainerFile)
+	{
+		return ContainerPath;
+	}
+
+	if (ImagePaths.IsEmpty())
+	{
+		static const FString EmptyString;
+		return EmptyString;
+	}
+
+	return ImagePaths[0];
+}
+
+
 void FImgMediaLoader::ResetFetchLogic()
 {
 	QueuedSampleFetch.LoopIndex = 0;
@@ -844,9 +861,9 @@ IQueuedWork* FImgMediaLoader::GetWork()
 
 	if (MinimumMipLevelToUpscale >= 0 && NumMipLevels <= 1)
 	{
-		UE_CALL_ONCE([ImagePath = GetImagePath(0)]
+		UE_CALL_ONCE([SourcePath = GetSourcePath()]
 			{
-				UE_LOGF(LogImgMedia, Display, "No upscaling for sequence without mips: %ls", *ImagePath);
+				UE_LOGF(LogImgMedia, Display, "No upscaling for sequence without mips: %ls", *SourcePath);
 			});
 	}
 
@@ -979,6 +996,8 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 
 	if (bIsContainerFile)
 	{
+		ContainerPath = SequencePath;
+
 		// Container file: create the reader first, get frame count from the demuxer track info.
 		ContainerReader = FTmvImgMediaReader::CreateReader(AsShared(), SequencePath);
 		if (!ContainerReader.IsValid())

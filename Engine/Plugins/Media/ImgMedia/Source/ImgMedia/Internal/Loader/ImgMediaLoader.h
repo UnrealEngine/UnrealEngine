@@ -286,6 +286,15 @@ public:
 	 */
 	const FString& GetImagePath(int32 FrameNumber) const;
 
+	/**
+	 * Get a path that identifies the source, for logging and analytics.
+	 *
+	 * Unlike GetImagePath(0), this is valid for container files, which have no per-frame image paths.
+	 *
+	 * @return The container file path, the first image path, or an empty string if no sequence is loaded.
+	 */
+	const FString& GetSourcePath() const;
+
 	/** Gets the layer name being read in the sequence, if the images are EXR images */
 	const FString& GetLayerName() const { return LayerName; }
 
@@ -609,6 +618,9 @@ private:
 	 * Not used for container files.
 	 */
 	TArray<FString> ImagePaths;
+
+	/** Path to the container file (only valid when bIsContainerFile is true). */
+	FString ContainerPath;
 
 	/** Whether the source is a container file rather than a file sequence. */
 	bool bIsContainerFile = false;
