@@ -43,6 +43,11 @@ namespace AutomationUtils.GDK
 		/// When true, specifying -NoDebugInfo will cause /skipsymbolbundling to be passed to the package generator for non-submission packages. This will mean the symbols zip file for uploading to Partner Center will not be created. Potentially useful for iteration.
 		public bool NoDebugInfoSkipsSymbolBundling { get; protected set; } = false;
 
+		/// Whether to opt in to MSIXVC2 packaging instead of MSIXVC. Only takes effect where GDKExports.IsMSIXVC2Supported is also true
+		public bool UseMSIXVC2 { get; protected set; } = false;
+
+		// 2604 has dedicated preview versions of makepkg2 & packageutil2
+		protected bool IsMSIXVC2Preview => (UseMSIXVC2 && GDKExports.IsMSIXVC2Preview());
 
 		protected static int GDKEdition => GDKExports.GetGDKVersionNumber() ?? 0;
 		protected static string GDKRootDir => Utils.CleanDirectorySeparators(Path.Combine(GDKExports.GetGSDKRoot()));
@@ -75,6 +80,15 @@ namespace AutomationUtils.GDK
 			{
 				NoDebugInfoSkipsSymbolBundling = bNoDebugInfoSkipsSymbolBundling;
 			}
+			if (EngineIni.GetBool(IniSection_TargetSettings, "bUseMSIXVC2", out bool bUseMSIXVC2))
+			{
+				UseMSIXVC2 = bUseMSIXVC2;
+				if (bUseMSIXVC2 && !GDKExports.IsMSIXVC2Supported(PlatformType))
+				{
+					Logger.LogWarning("bUseMSIXVC2 is set but MSIXVC2 is not supported for {Platform} on GDK {GDKEdition} - falling back to MSIXVC.", PlatformType, GDKEdition);
+					UseMSIXVC2 = false;
+				}
+			}
 
 			// makepkg validation only honors layout.xml from March 2024 GDK. (prior to this it would ensure the executables were relative to the MicrosoftGame.config) 
 			if (GDKEdition < 240300)
@@ -99,8 +113,24 @@ namespace AutomationUtils.GDK
 		{
 		}
 
+		/// <summary>
+		/// Returns whether the package at the given path is MSIXVC2 format
+		/// </summary>
+		protected static bool IsMSIXVC2Package(string PackagePath)
+		{
+			// simplest is to check for the MSIXVC1 companion appx manifest file - but not necessarily the most robust but should be good enough
+			string CompanionAppxManifestPath = Path.Combine(Path.GetDirectoryName(PackagePath), Path.GetFileNameWithoutExtension(PackagePath) + "_appxmanifest.xml");
+			return !File.Exists(CompanionAppxManifestPath);
+		}
+
+
 		protected string GetPackagingEncryptionOptions(ProjectParams Params)
 		{
+			if (UseMSIXVC2)
+			{
+				return ""; // encryption is handled via Partner Center with MSIXVC2
+			}
+
 			string EncryptionOptions = "/lt";
 			if (Params.Distribution)
 			{
@@ -119,6 +149,11 @@ namespace AutomationUtils.GDK
 
 		protected string GetPackageEncryptionOptions(string PackagePath)
 		{
+			if (IsMSIXVC2Package(PackagePath))
+			{
+				return ""; // encryption is handled via Partner Center with MSIXVC2
+			}
+
 			string PackageUtilPath = Path.Combine(GDKBinariesDir, "PackageUtil.exe");
 			string PackageUtilCommandLine = String.Format("license {0}", PackagePath);
 
@@ -387,7 +422,7 @@ namespace AutomationUtils.GDK
 			}
 
 			// prepare paths
-			string MakePkgPath = Path.Combine(GDKBinariesDir, "makepkg.exe");
+			string MakePkgPath = Path.Combine(GDKBinariesDir, IsMSIXVC2Preview ? "makepkg2.exe" : "makepkg.exe");
 			if (DirectoryReference.Exists(PackagePath))
 			{
 				CommandUtils.DeleteDirectory(PackagePath);
@@ -397,6 +432,10 @@ namespace AutomationUtils.GDK
 			// prepare the makepkg command line
 			string AdditionalOptions = GetPlatformSpecificPackageCommandlineOptions(Params, SC, DLCPackage) + " " + GetPackagingEncryptionOptions(Params);
 			string PackageCommandline = string.Format("pack /f \"{0}\" {1} /d \"{2}\" /pd \"{3}\" /loggable", LayoutPath, AdditionalOptions, SourceFolder, PackagePath);
+			if (UseMSIXVC2)
+			{
+				PackageCommandline += " /msixvc2";
+			}
 
 			// add path to shared submission validator, if necessary
 			if (MakePkgValidationPath != null)
@@ -477,8 +516,15 @@ namespace AutomationUtils.GDK
 					ReleasePackagePath = FindPackageFile(ReleaseVersionPath);
 					if (!String.IsNullOrEmpty(ReleasePackagePath))
 					{
-						Logger.LogDebug("{Text}", String.Format("Found base package for delta patching {0}", ReleasePackagePath));
-						PackageCommandline += String.Format(" /priorpackage \"{0}\"", ReleasePackagePath);
+						if (UseMSIXVC2 == IsMSIXVC2Package(ReleasePackagePath)) // priorpackage cannot handle cross-versioning
+						{
+							Logger.LogDebug("{Text}", String.Format("Found base package for delta patching {0}", ReleasePackagePath));
+							PackageCommandline += String.Format(" /priorpackage \"{0}\"", ReleasePackagePath);
+						}
+						else
+						{
+							Logger.LogDebug("{Text}", String.Format("Base package for delta patching {0} is not the same package version (MSIXVC1 vs MSIXVC2)", ReleasePackagePath));
+						}
 						break;
 					}
 				}
@@ -531,7 +577,11 @@ namespace AutomationUtils.GDK
 				{
 					GDKGameConfigInfo ReleasePackageInfo = new(Path.GetFileNameWithoutExtension(ReleasePackagePath));
 					GDKGameConfigInfo PatchPackageInfo = new(Path.GetFileNameWithoutExtension(PatchPackagePath));
-					if (Version.Parse(ReleasePackageInfo.Version) <= Version.Parse(PatchPackageInfo.Version))
+					if (UseMSIXVC2 != IsMSIXVC2Package(ReleasePackagePath))
+					{
+						Logger.LogWarning("Cannot patch compare MSIXVC1 against MSIXVC2 for release package {ReleasePackagePath} - skipping patch size estimate.", ReleasePackagePath);
+					}
+					else if (Version.Parse(ReleasePackageInfo.Version) <= Version.Parse(PatchPackageInfo.Version))
 					{
 						string ReleasePackageEncryptionOptions = GetPackageEncryptionOptions(ReleasePackagePath);
 						string PatchPackageEncryptionOptions = GetPackageEncryptionOptions(PatchPackagePath);
@@ -539,7 +589,7 @@ namespace AutomationUtils.GDK
 						{
 							Logger.LogDebug("Found patch package for patch size estimate {releasepath}", ReleasePackagePath);
 
-							string PackageUtilPath = Path.Combine(GDKBinariesDir, "PackageUtil.exe");
+							string PackageUtilPath = Path.Combine(GDKBinariesDir, IsMSIXVC2Preview ? "PackageUtil2.exe" : "PackageUtil.exe");
 							string PackageUtilCommandLine = String.Format("compare {0} {1}", ReleasePackagePath, PatchPackagePath);
 
 							Logger.LogInformation("Running \"{PackageUtilPath}\" {PackageUtilCommandLine}", PackageUtilPath, PackageUtilCommandLine);
