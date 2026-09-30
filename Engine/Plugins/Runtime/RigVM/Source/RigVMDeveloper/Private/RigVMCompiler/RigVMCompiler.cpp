@@ -4080,7 +4080,14 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 			Function = DispatchNode->GetResolvedFunction();
 		}
 
-		checkf(Function, TEXT("Could not find function for node %s in package %s"), *Node->GetPathName(), *GetPackage()->GetPathName());
+		// A moved/renamed user-defined type leaves a node's path-derived token stale so no permutation
+		// resolves; fail the compile gracefully instead of asserting (backstop to the on-load reconcile).
+		if (Function == nullptr)
+		{
+			WorkData.ReportErrorf(TEXT("Could not find function for node %s in package %s (a referenced user-defined type may be unresolved after a move/rename)."),
+				*Node->GetPathName(), *GetPackage()->GetPathName());
+			return false;
+		}
 
 		FRigVMOperand CountOperand;
 		FRigVMOperand IndexOperand;

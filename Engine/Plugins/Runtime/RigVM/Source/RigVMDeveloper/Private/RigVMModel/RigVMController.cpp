@@ -20875,13 +20875,19 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 
 			if (Pin->GetTypeIndex() != NewPinInfo->TypeIndex)
 			{
-				// we expect these changes to only apply to float and double pins.
-				check((NewPinInfo->TypeIndex == RigVMTypeUtils::TypeIndex::Float) ||
+				const FRigVMTemplateArgumentType& NewType = Registry.GetType(NewPinInfo->TypeIndex);
+
+				// A pin's resolved type can change during numerical conversions 
+				// or for enums / structs during a move operation (Name hashes change).
+				const bool bIsFloatOrDoublePin =
+					(NewPinInfo->TypeIndex == RigVMTypeUtils::TypeIndex::Float) ||
 					(NewPinInfo->TypeIndex == RigVMTypeUtils::TypeIndex::FloatArray) ||
 					(NewPinInfo->TypeIndex == RigVMTypeUtils::TypeIndex::Double) ||
-					(NewPinInfo->TypeIndex == RigVMTypeUtils::TypeIndex::DoubleArray));
-
-				const FRigVMTemplateArgumentType& NewType = Registry.GetType(NewPinInfo->TypeIndex);
+					(NewPinInfo->TypeIndex == RigVMTypeUtils::TypeIndex::DoubleArray);
+				const bool bIsEnumOrStructPin =
+					NewType.CPPTypeObject != nullptr &&
+					(NewType.CPPTypeObject->IsA<UEnum>() || NewType.CPPTypeObject->IsA<UScriptStruct>());
+				check(bIsFloatOrDoublePin || bIsEnumOrStructPin);
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
 				UE_LOGF(LogRigVMDeveloper, Display, "Changing pin '%ls' type from %ls to %ls.",
 					*PinPath,
@@ -20891,8 +20897,15 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 #endif
 				Pin->CPPType = NewType.CPPType.ToString();
 				Pin->CPPTypeObject = NewType.CPPTypeObject;
-				check(Pin->CPPTypeObject == nullptr);
-				Pin->CPPTypeObjectPath = NAME_None;
+				if (Pin->CPPTypeObject)
+				{
+					// Path name can change on asset move which will trigger different type indexes.
+					Pin->CPPTypeObjectPath = *Pin->CPPTypeObject->GetPathName();
+				}
+				else
+				{
+					Pin->CPPTypeObjectPath = NAME_None;
+				}
 				Pin->LastKnownTypeIndex = NewPinInfo->TypeIndex;
 				Pin->bIsInputVariable = NewPinInfo->bIsInputVariable;
 				Pin->IncrementVersion();
@@ -21985,6 +21998,29 @@ bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int3
 		if(Factory)
 		{
 			FRigVMTemplateTypeMap TypeMap = InNode->GetTemplate()->GetTypesForPermutation(InNode->ResolvedPermutation);
+
+			// GetOrCreateDispatchFunction FindChecked's every argument's type; a relocated or renamed
+			// user-defined type can leave the map missing an arg or INDEX_NONE, which would assert. Soft-fail.
+			bool bTypeMapIsComplete = true;
+			for (int32 ArgIndex = 0; ArgIndex < Template->NumArguments(); ArgIndex++)
+			{
+				const FName ArgumentName = Template->GetArgument(ArgIndex)->GetName();
+				const TRigVMTypeIndex* FoundTypeIndex = TypeMap.Find(ArgumentName);
+				if (FoundTypeIndex == nullptr || *FoundTypeIndex == INDEX_NONE)
+				{
+					bTypeMapIsComplete = false;
+					break;
+				}
+			}
+			if (!bTypeMapIsComplete)
+			{
+				ReportErrorf(TEXT("Template node %s: permutation %d has an incomplete type map — a referenced type is likely missing from the RigVM registry."),
+					*InNode->GetNodePath(),
+					InNode->ResolvedPermutation);
+				InNode->ResolvedPermutation = INDEX_NONE;
+				return false;
+			}
+
 			const FRigVMFunctionPtr DispatchFunction = Factory->GetOrCreateDispatchFunction(TypeMap);
 			const FRigVMFunction* ResolvedFunction = Template->GetOrCreatePermutation(InNode->ResolvedPermutation);
 			check(DispatchFunction);
