@@ -85,10 +85,12 @@ bool GridSampleGrassDataValidationTextureSampleUsesAtlasParameter(const UMateria
 /** Edge with its direction precomputed, so the per-texel loops do no redundant work. */
 struct FCoverageEdge
 {
-	FVector2f A;
-	FVector2f B;
-	FVector2f AB;
+	FVector2f Start;
+	FVector2f End;
+	FVector2f Direction;
 	float InvLengthSquared;
+	float MinY;
+	float MaxY;
 };
 
 /** Signed distance to the outline, positive inside, 0.5 at the boundary; a binary mask would ramp density across a texel. */
@@ -100,6 +102,7 @@ static void RasterizeSignedDistance(
 	float RangeCm,
 	TArray<uint8>& OutTexels)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(GridSampleGrass_RasterizeSignedDistance);
 	Resolution = FMath::Max(Resolution, 1);
 	OutTexels.SetNumUninitialized(Resolution * Resolution);
 
@@ -113,55 +116,179 @@ static void RasterizeSignedDistance(
 
 	TArray<FCoverageEdge> Edges;
 	Edges.Reserve(NumPoints);
-	FBox2f OutlineBounds(ForceInit);
 	for (int32 Index = 0, Previous = NumPoints - 1; Index < NumPoints; Previous = Index++)
 	{
 		FCoverageEdge& Edge = Edges.AddDefaulted_GetRef();
-		Edge.A = PolygonCm[Previous];
-		Edge.B = PolygonCm[Index];
-		Edge.AB = Edge.B - Edge.A;
-		const float LengthSquared = Edge.AB.SizeSquared();
+		Edge.Start = PolygonCm[Previous];
+		Edge.End = PolygonCm[Index];
+		Edge.Direction = Edge.End - Edge.Start;
+		const float LengthSquared = Edge.Direction.SizeSquared();
 		Edge.InvLengthSquared = (LengthSquared > UE_SMALL_NUMBER) ? 1.0f / LengthSquared : 0.0f;
-		OutlineBounds += Edge.A;
+		Edge.MinY = FMath::Min(Edge.Start.Y, Edge.End.Y);
+		Edge.MaxY = FMath::Max(Edge.Start.Y, Edge.End.Y);
 	}
 
 	const float InvRange = 1.0f / FMath::Max(RangeCm, UE_SMALL_NUMBER);
+	const float RangeSquared = RangeCm * RangeCm;
 	const float InvResolution = 1.0f / (float)Resolution;
+	const float TexelsPerCmX = 0.5f * (float)Resolution / MaskHalfExtentCm.X;
+	const int32 PaddedResolution = Align(Resolution, 4);
+	// Turns a position in the level (X, in cm) into a mask column number.
+	auto CmToTexelX = [&MaskCenterCm, TexelsPerCmX, Resolution](float Cm)
+	{
+		return (Cm - MaskCenterCm.X) * TexelsPerCmX + 0.5f * (float)Resolution - 0.5f;
+	};
 
+	// Where each mask column's center is, worked out once for every row. The extra padding columns are so far away they never count as close.
+	TArray<float> TexelCentersX;
+	TexelCentersX.SetNumUninitialized(PaddedResolution);
+	for (int32 X = 0; X < Resolution; ++X)
+	{
+		TexelCentersX[X] = MaskCenterCm.X + (((float)X + 0.5f) * InvResolution * 2.0f - 1.0f) * MaskHalfExtentCm.X;
+	}
+	for (int32 X = Resolution; X < PaddedResolution; ++X)
+	{
+		TexelCentersX[X] = TexelCentersX[Resolution - 1] + 1.0e6f;
+	}
+
+	const VectorRegister4Float RangeSquaredVec = VectorSetFloat1(RangeSquared);
+	const VectorRegister4Float ZeroVec = VectorSetFloat1(0.0f);
+	const VectorRegister4Float OneVec = VectorSetFloat1(1.0f);
+	const VectorRegister4Float MinusOneVec = VectorSetFloat1(-1.0f);
+	const VectorRegister4Float HalfVec = VectorSetFloat1(0.5f);
+	const VectorRegister4Float ByteMaxVec = VectorSetFloat1(255.0f);
+	const VectorRegister4Float InvRangeVec = VectorSetFloat1(InvRange);
+
+	// Each row finds inside/outside from where the outline crosses it, and measures distances only near the outline.
+	TArray<float> Crossings;
+	TArray<float> RowClosestSquared;
+	RowClosestSquared.SetNumUninitialized(PaddedResolution);
 	for (int32 Y = 0; Y < Resolution; ++Y)
 	{
-		// Texel centres, U along +X and V along +Y, matching the shader's mask UV derivation.
-		const float WorldY = MaskCenterCm.Y + (((float)Y + 0.5f) * InvResolution * 2.0f - 1.0f) * MaskHalfExtentCm.Y;
+		// Where this row's center is.
+		const float RowCenterY = MaskCenterCm.Y + (((float)Y + 0.5f) * InvResolution * 2.0f - 1.0f) * MaskHalfExtentCm.Y;
 		uint8* Row = OutTexels.GetData() + (SIZE_T)Y * Resolution;
-		const bool bRowFarOut = WorldY < OutlineBounds.Min.Y - RangeCm || WorldY > OutlineBounds.Max.Y + RangeCm;
+		float* ClosestSquared = RowClosestSquared.GetData();
 
-		for (int32 X = 0; X < Resolution; ++X)
+		// Every texel starts as far from the outline, only nearby edges bring it closer.
+		Crossings.Reset();
+		for (int32 X = 0; X < PaddedResolution; X += 4)
 		{
-			const float WorldX = MaskCenterCm.X + (((float)X + 0.5f) * InvResolution * 2.0f - 1.0f) * MaskHalfExtentCm.X;
-			// Saturated past the range anyway, and this keeps the border ring at zero.
-			if (bRowFarOut || WorldX < OutlineBounds.Min.X - RangeCm || WorldX > OutlineBounds.Max.X + RangeCm)
+			VectorStore(RangeSquaredVec, ClosestSquared + X);
+		}
+
+		for (const FCoverageEdge& Edge : Edges)
+		{
+			// Inside/outside needs every crossing, even from edges far away.
+			if ((Edge.End.Y > RowCenterY) != (Edge.Start.Y > RowCenterY))
 			{
-				Row[X] = 0;
+				Crossings.Add((Edge.Start.X - Edge.End.X) * (RowCenterY - Edge.End.Y) / (Edge.Start.Y - Edge.End.Y) + Edge.End.X);
+			}
+
+			// Distances only matter within range of this row.
+			if (RowCenterY < Edge.MinY - RangeCm || RowCenterY > Edge.MaxY + RangeCm)
+			{
 				continue;
 			}
 
-			bool bInside = false;
-			float MinDistanceSquared = TNumericLimits<float>::Max();
-			for (const FCoverageEdge& Edge : Edges)
+			// Only the part of the edge near this row can be close to its texels.
+			float SpanMinX = FMath::Min(Edge.Start.X, Edge.End.X);
+			float SpanMaxX = FMath::Max(Edge.Start.X, Edge.End.X);
+			if (FMath::Abs(Edge.Direction.Y) > UE_SMALL_NUMBER)
 			{
-				if (((Edge.B.Y > WorldY) != (Edge.A.Y > WorldY)) &&
-					(WorldX < (Edge.A.X - Edge.B.X) * (WorldY - Edge.B.Y) / (Edge.A.Y - Edge.B.Y) + Edge.B.X))
-				{
-					bInside = !bInside;
-				}
-				const FVector2f ToSample(WorldX - Edge.A.X, WorldY - Edge.A.Y);
-				const float T = FMath::Clamp(FVector2f::DotProduct(ToSample, Edge.AB) * Edge.InvLengthSquared, 0.0f, 1.0f);
-				MinDistanceSquared = FMath::Min(MinDistanceSquared, (ToSample - Edge.AB * T).SizeSquared());
+				const float FractionAtBandLow = FMath::Clamp((RowCenterY - RangeCm - Edge.Start.Y) / Edge.Direction.Y, 0.0f, 1.0f);
+				const float FractionAtBandHigh = FMath::Clamp((RowCenterY + RangeCm - Edge.Start.Y) / Edge.Direction.Y, 0.0f, 1.0f);
+				const float XAtBandLow = Edge.Start.X + Edge.Direction.X * FractionAtBandLow;
+				const float XAtBandHigh = Edge.Start.X + Edge.Direction.X * FractionAtBandHigh;
+				SpanMinX = FMath::Min(XAtBandLow, XAtBandHigh);
+				SpanMaxX = FMath::Max(XAtBandLow, XAtBandHigh);
+			}
+			// Texels that part of the edge can reach, plus one spare texel each side for rounding.
+			const int32 SlackFirstX = FMath::FloorToInt32(CmToTexelX(SpanMinX - RangeCm)) - 1;
+			const int32 SlackLastX = FMath::CeilToInt32(CmToTexelX(SpanMaxX + RangeCm)) + 1;
+			const int32 FirstX = FMath::Max(SlackFirstX, 0);
+			const int32 LastX = FMath::Min(SlackLastX, Resolution - 1);
+			if (FirstX > LastX)
+			{
+				continue;
 			}
 
-			const float SignedCm = (bInside ? 1.0f : -1.0f) * FMath::Sqrt(MinDistanceSquared);
-			const float Encoded = 0.5f + 0.5f * FMath::Clamp(SignedCm * InvRange, -1.0f, 1.0f);
-			Row[X] = (uint8)FMath::RoundToInt(Encoded * 255.0f);
+			const VectorRegister4Float EdgeStartX = VectorSetFloat1(Edge.Start.X);
+			const VectorRegister4Float EdgeDirectionX = VectorSetFloat1(Edge.Direction.X);
+			const VectorRegister4Float EdgeDirectionY = VectorSetFloat1(Edge.Direction.Y);
+			const VectorRegister4Float EdgeInvLengthSquared = VectorSetFloat1(Edge.InvLengthSquared);
+			const VectorRegister4Float RowOffsetY = VectorSetFloat1(RowCenterY - Edge.Start.Y);
+			const VectorRegister4Float RowOffsetAlongEdge = VectorMultiply(RowOffsetY, EdgeDirectionY);
+			// Distance to the edge for four texels at a time. Starting on a multiple of four keeps every group inside the arrays.
+			for (int32 X = FirstX & ~3; X <= LastX; X += 4)
+			{
+				const VectorRegister4Float TexelOffsetX = VectorSubtract(VectorLoad(TexelCentersX.GetData() + X), EdgeStartX);
+				const VectorRegister4Float AlongEdge = VectorAdd(VectorMultiply(TexelOffsetX, EdgeDirectionX), RowOffsetAlongEdge);
+				const VectorRegister4Float NearestFraction = VectorMin(VectorMax(VectorMultiply(AlongEdge, EdgeInvLengthSquared), ZeroVec), OneVec);
+				const VectorRegister4Float GapX = VectorSubtract(TexelOffsetX, VectorMultiply(EdgeDirectionX, NearestFraction));
+				const VectorRegister4Float GapY = VectorSubtract(RowOffsetY, VectorMultiply(EdgeDirectionY, NearestFraction));
+				const VectorRegister4Float EdgeDistanceSquared = VectorAdd(VectorMultiply(GapX, GapX), VectorMultiply(GapY, GapY));
+				VectorStore(VectorMin(VectorLoad(ClosestSquared + X), EdgeDistanceSquared), ClosestSquared + X);
+			}
+		}
+
+		// Fill inside/outside in runs: a texel is inside when an odd number of crossings lie to its right.
+		Crossings.Sort();
+		const int32 NumCrossings = Crossings.Num();
+		int32 RunStart = 0;
+		for (int32 CrossingIndex = 0; CrossingIndex <= NumCrossings && RunStart < Resolution; ++CrossingIndex)
+		{
+			int32 RunEnd = Resolution;
+			if (CrossingIndex < NumCrossings)
+			{
+				const float CrossingX = Crossings[CrossingIndex];
+				// Guess where the run ends, then step to the exact texel below.
+				const int32 GuessedRunEnd = FMath::CeilToInt32(CmToTexelX(CrossingX));
+				RunEnd = FMath::Clamp(GuessedRunEnd, RunStart, Resolution);
+				while (RunEnd > RunStart && TexelCentersX[RunEnd - 1] >= CrossingX)
+				{
+					--RunEnd;
+				}
+				while (RunEnd < Resolution && TexelCentersX[RunEnd] < CrossingX)
+				{
+					++RunEnd;
+				}
+			}
+			const bool bInside = ((NumCrossings - CrossingIndex) & 1) != 0;
+			FMemory::Memset(Row + RunStart, bInside ? 0xff : 0x00, RunEnd - RunStart);
+			RunStart = RunEnd;
+		}
+
+		// Only texels near the outline need a real value, the rest keep the inside/outside fill.
+		for (int32 X = 0; X < Resolution; X += 4)
+		{
+			const VectorRegister4Float GroupClosestSquared = VectorLoad(ClosestSquared + X);
+			const int32 NearOutlineMask = (int32)VectorMaskBits(VectorCompareLT(GroupClosestSquared, RangeSquaredVec));
+			if (NearOutlineMask == 0)
+			{
+				continue;
+			}
+			// The last group of a row can be shorter than four, so only real texels are read and written.
+			const int32 NumLanes = FMath::Min(4, Resolution - X);
+			alignas(16) float Signs[4] = { -1.0f, -1.0f, -1.0f, -1.0f };
+			for (int32 Lane = 0; Lane < NumLanes; ++Lane)
+			{
+				Signs[Lane] = Row[X + Lane] ? 1.0f : -1.0f;
+			}
+			const VectorRegister4Float SignVec = VectorLoadAligned(Signs);
+			const VectorRegister4Float SignedDistance = VectorMultiply(SignVec, VectorSqrt(GroupClosestSquared));
+			const VectorRegister4Float NormalizedDistance = VectorMin(VectorMax(VectorMultiply(SignedDistance, InvRangeVec), MinusOneVec), OneVec);
+			const VectorRegister4Float EncodedZeroToOne = VectorAdd(HalfVec, VectorMultiply(HalfVec, NormalizedDistance));
+			// Same rounding as FMath::RoundToInt, since the value is never negative.
+			alignas(16) int32 EncodedBytes[4];
+			VectorIntStore(VectorFloatToInt(VectorAdd(VectorMultiply(EncodedZeroToOne, ByteMaxVec), HalfVec)), EncodedBytes);
+			for (int32 Lane = 0; Lane < NumLanes; ++Lane)
+			{
+				if (NearOutlineMask & (1 << Lane))
+				{
+					Row[X + Lane] = (uint8)EncodedBytes[Lane];
+				}
+			}
 		}
 	}
 }
