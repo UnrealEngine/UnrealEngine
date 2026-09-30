@@ -91,6 +91,13 @@ namespace Chaos
 			bChaos_Collision_RestitutionUsePreIntegrateVelocity,
 			TEXT("Experimental: when true, the restitution target velocity is computed against the contact velocity with this frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity. Applied on every contact (initial and persistent) since empirical testing showed per-frame compensation is helpful for sustained/rolling contacts on curved geometry. Default false preserves existing behavior. Only affects the restitution target; friction/tangent direction still uses post-integrate velocity."));
 
+		// Also exclude the contact velocity added by this step's torques, (AngularAcceleration*Dt) x r, from the restitution target.
+		bool bChaos_Collision_RestitutionUsePreIntegrateAngularVelocity = false;
+		FAutoConsoleVariableRef CVarChaosCollisionRestitutionUsePreIntegrateAngularVelocity(
+			TEXT("p.Chaos.PBDCollisionSolver.RestitutionUsePreIntegrateAngularVelocity"),
+			bChaos_Collision_RestitutionUsePreIntegrateAngularVelocity,
+			TEXT("Experimental: subtract this step's torque contribution, (AngularAcceleration*Dt) x lever arm, from the contact velocity before computing the restitution target, so torques applied this step do not bounce. Independent of RestitutionUsePreIntegrateVelocity, which does the linear Acceleration*Dt part. Angular impulses are not excluded. Default false."));
+
 		// When true, reorders each container's collision constraints so dynamic-vs-dynamic contacts
 		// are solved before dynamic-vs-static/kinematic contacts. No-ops when partitioning is enabled
 		// (p.Chaos.Solver.PartitionManager.Partitioning), since that partition's constraint order is
@@ -219,19 +226,32 @@ namespace Chaos
 		FRealSingle WorldContactTargetVelocityNormal = FRealSingle(0);
 		if (Restitution > FRealSingle(0))
 		{
-			// Optionally back out this frame's Acceleration*Dt from the contact velocity so the
-			// restitution target is computed against pre-integrate velocity. See CVar description above.
+			// Optionally exclude this step's Acceleration*Dt and (AngularAcceleration*Dt) x r from the contact velocity
+			// used for the restitution target. See the CVars above.
 			FRealSingle RestitutionContactVelocityNormal = ContactVelocityNormal;
-			if (CVars::bChaos_Collision_RestitutionUsePreIntegrateVelocity)
+			if (CVars::bChaos_Collision_RestitutionUsePreIntegrateVelocity || CVars::bChaos_Collision_RestitutionUsePreIntegrateAngularVelocity)
 			{
 				const FGeometryParticleHandle* Particle0 = Constraint->GetParticle0();
 				const FGeometryParticleHandle* Particle1 = Constraint->GetParticle1();
 				const FPBDRigidParticleHandle* Rigid0 = Particle0 ? Particle0->CastToRigidParticle() : nullptr;
 				const FPBDRigidParticleHandle* Rigid1 = Particle1 ? Particle1->CastToRigidParticle() : nullptr;
-				const FVec3 Accel0 = Rigid0 ? Rigid0->Acceleration() : FVec3(0);
-				const FVec3 Accel1 = Rigid1 ? Rigid1->Acceleration() : FVec3(0);
-				const FRealSingle AccelDeltaVelocityNormal = FVec3f::DotProduct(FVec3f((Accel0 - Accel1) * FReal(Dt)), WorldContactNormal);
-				RestitutionContactVelocityNormal -= AccelDeltaVelocityNormal;
+
+				if (CVars::bChaos_Collision_RestitutionUsePreIntegrateVelocity)
+				{
+					const FVec3 Accel0 = Rigid0 ? Rigid0->Acceleration() : FVec3(0);
+					const FVec3 Accel1 = Rigid1 ? Rigid1->Acceleration() : FVec3(0);
+					const FRealSingle AccelDeltaVelocityNormal = FVec3f::DotProduct(FVec3f((Accel0 - Accel1) * FReal(Dt)), WorldContactNormal);
+					RestitutionContactVelocityNormal -= AccelDeltaVelocityNormal;
+				}
+
+				if (CVars::bChaos_Collision_RestitutionUsePreIntegrateAngularVelocity)
+				{
+					const FVec3f TorqueDeltaW0 = Rigid0 ? FVec3f(Rigid0->AngularAcceleration() * FReal(Dt)) : FVec3f(0);
+					const FVec3f TorqueDeltaW1 = Rigid1 ? FVec3f(Rigid1->AngularAcceleration() * FReal(Dt)) : FVec3f(0);
+					const FVec3f TorqueContactVel = FVec3f::CrossProduct(TorqueDeltaW0, WorldRelativeContact0)
+						- FVec3f::CrossProduct(TorqueDeltaW1, WorldRelativeContact1);
+					RestitutionContactVelocityNormal -= FVec3f::DotProduct(TorqueContactVel, WorldContactNormal);
+				}
 			}
 
 			if (RestitutionContactVelocityNormal < -RestitutionVelocityThreshold)
