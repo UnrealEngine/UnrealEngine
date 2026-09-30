@@ -1711,7 +1711,17 @@ namespace UE::EntityDetails
 	{
 		ISolarisEditorModule& SolarisEditorModule = ISolarisEditorModule::Get();
 		TConstArrayView<uLang::CUTF8String> ContentDirs = SolarisEditorModule.GetProjectContentDirs();
-		if (ContentDirs.Find(FULangConversionUtils::FStringToULangStr(DestinationFolder)) == INDEX_NONE)
+
+		// Normalize paths to account for trailing slashes, separators, case or relative vs absolute paths
+		FPaths::NormalizeDirectoryName(DestinationFolder);
+		const bool bIsKnownContentDir = !DestinationFolder.IsEmpty() && ContentDirs.ContainsByPredicate([&DestinationFolder](const uLang::CUTF8String& ContentDir) -> bool
+		{
+			FString NormalizedContentDir = FULangConversionUtils::ULangStrToFString(ContentDir);
+			FPaths::NormalizeDirectoryName(NormalizedContentDir);
+			return FPaths::IsSamePath(NormalizedContentDir, DestinationFolder);
+		});
+		
+		if (!bIsKnownContentDir)
 		{
 			// fallback to current projects content directory if none provided
 			DestinationFolder = !ContentDirs.IsEmpty() ? FULangConversionUtils::ULangStrToFString(ContentDirs[0]) : FString();
