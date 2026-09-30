@@ -174,6 +174,14 @@ TAutoConsoleVariable<int32> GVulkanAllowAddressBindingReport(
 	ECVF_ReadOnly
 );
 
+TAutoConsoleVariable<int32> GCVarVulkanUseCoreStructs(
+	TEXT("r.Vulkan.UseCoreStructs"),
+	0,
+	TEXT("When API version allows it, use core Vulkan feature/property structs to load functionalities instead of extensions."),
+	ECVF_ReadOnly
+);
+
+
 #if VULKAN_HAS_DEBUGGING_ENABLED
 extern TAutoConsoleVariable<int32> GGPUValidationCvar;
 #endif
@@ -281,6 +289,15 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		if (PhysicalDeviceFeatures.GetCore13().maintenance4)
+		{
+			ExtensionFlags.HasKHRMaintenance4 = true;
+			GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer = FMath::Min<uint64>(PhysicalDeviceProperties.GetCore13().maxBufferSize, GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer);
+		}
+	}
+
 private:
 	VkPhysicalDeviceMaintenance4Features Maintenance4Features;
 	VkPhysicalDeviceMaintenance4Properties Maintenance4Properties;
@@ -319,6 +336,11 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHRMaintenance5 = PhysicalDeviceFeatures.GetCore14().maintenance5;
+	}
+
 private:
 	VkPhysicalDeviceMaintenance5FeaturesKHR Maintenance5Features;
 };
@@ -354,6 +376,11 @@ public:
 		{
 			AddToPNext(DeviceCreateInfo, Maintenance6Features);
 		}
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHRMaintenance6 = PhysicalDeviceFeatures.GetCore14().maintenance6;
 	}
 
 private:
@@ -466,18 +493,30 @@ public:
 
 	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
 	{
-		VkPhysicalDeviceDriverPropertiesKHR& PhysicalDeviceDriverProperties = GetDeviceExtensionProperties().PhysicalDeviceDriverProperties;
 		ZeroVulkanStruct(PhysicalDeviceDriverProperties, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES_KHR);
 		AddToPNext(PhysicalDeviceProperties2, PhysicalDeviceDriverProperties);
 	}
 
 	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		const VkPhysicalDeviceDriverPropertiesKHR& PhysicalDeviceDriverProperties = GetDeviceExtensionProperties().PhysicalDeviceDriverProperties;
 		UE_LOGF(LogVulkanRHI, Display, "Vulkan Physical Device Driver Properties:");
 		UE_LOGF(LogVulkanRHI, Display, "- driverName: %s", PhysicalDeviceDriverProperties.driverName);
 		UE_LOGF(LogVulkanRHI, Display, "- driverInfo: %s", PhysicalDeviceDriverProperties.driverInfo);
+
+		GetDeviceExtensionProperties().DriverID = PhysicalDeviceDriverProperties.driverID;
 	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		UE_LOGF(LogVulkanRHI, Display, "Vulkan Physical Device Driver Properties:");
+		UE_LOGF(LogVulkanRHI, Display, "- driverName: %s", PhysicalDeviceProperties.GetCore12().driverName);
+		UE_LOGF(LogVulkanRHI, Display, "- driverInfo: %s", PhysicalDeviceProperties.GetCore12().driverInfo);
+
+		GetDeviceExtensionProperties().DriverID = PhysicalDeviceProperties.GetCore12().driverID;
+	}
+
+private:
+	VkPhysicalDeviceDriverPropertiesKHR PhysicalDeviceDriverProperties;
 };
 
 
@@ -513,6 +552,12 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHRShaderAtomicInt64 = PhysicalDeviceFeatures.GetCore12().shaderBufferInt64Atomics;
+	}
+
+private:
 	VkPhysicalDeviceShaderAtomicInt64Features BufferAtomicFeatures;
 };
 
@@ -553,6 +598,7 @@ public:
 		}
 	}
 
+private:
 	VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT ImageAtomicFeatures;
 };
 
@@ -570,6 +616,15 @@ public:
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
 		GRHISupportsArrayIndexFromAnyShader = true;
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		if (PhysicalDeviceFeatures.GetCore12().shaderOutputLayer && 
+			PhysicalDeviceFeatures.GetCore12().shaderOutputViewportIndex)
+		{
+			GRHISupportsArrayIndexFromAnyShader = true;
+		}
 	}
 };
 
@@ -604,6 +659,11 @@ public:
 		{
 			AddToPNext(DeviceCreateInfo, SeparateDepthStencilLayoutsFeatures);
 		}
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasSeparateDepthStencilLayouts = PhysicalDeviceFeatures.GetCore12().separateDepthStencilLayouts;
 	}
 
 private:
@@ -643,6 +703,11 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHRSynchronization2 = PhysicalDeviceFeatures.GetCore13().synchronization2;
+	}
+
 private:
 	VkPhysicalDeviceSynchronization2FeaturesKHR Synchronization2Features;
 };
@@ -678,6 +743,11 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHRMultiview = PhysicalDeviceFeatures.GetCore11().multiview;
+	}
+
 private:
 	VkPhysicalDeviceMultiviewFeatures DeviceMultiviewFeatures;
 };
@@ -711,6 +781,11 @@ public:
 		{
 			AddToPNext(DeviceCreateInfo, ScalarBlockLayoutFeatures);
 		}
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasEXTScalarBlockLayout = PhysicalDeviceFeatures.GetCore12().scalarBlockLayout;
 	}
 
 private:
@@ -750,6 +825,15 @@ public:
 		{
 			AddToPNext(DeviceCreateInfo, DescriptorIndexingFeatures);
 		}
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasEXTDescriptorIndexing = 
+			(PhysicalDeviceFeatures.GetCore12().runtimeDescriptorArray == VK_TRUE) &&
+			(PhysicalDeviceFeatures.GetCore12().descriptorBindingPartiallyBound == VK_TRUE) &&
+			(PhysicalDeviceFeatures.GetCore12().descriptorBindingUpdateUnusedWhilePending == VK_TRUE) &&
+			(PhysicalDeviceFeatures.GetCore12().descriptorBindingVariableDescriptorCount == VK_TRUE);
 	}
 
 private:
@@ -990,6 +1074,8 @@ public:
 	}
 };
 
+
+// ***** VK_EXT_fragment_density_map_offset
 class FVulkanEXTFragmentDensityMapOffsetExtension : public FVulkanDeviceExtension
 {
 public:
@@ -1048,7 +1134,6 @@ public:
 
 	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
 	{
-		VkPhysicalDeviceFragmentShaderBarycentricPropertiesKHR& FragmentShaderBarycentricProps = GetDeviceExtensionProperties().FragmentShaderBarycentricProps;
 		ZeroVulkanStruct(FragmentShaderBarycentricProps, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_PROPERTIES_KHR);
 		AddToPNext(PhysicalDeviceProperties2, FragmentShaderBarycentricProps);
 	}
@@ -1070,7 +1155,6 @@ public:
 
 	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		VkPhysicalDeviceFragmentShaderBarycentricPropertiesKHR& FragmentShaderBarycentricProps = GetDeviceExtensionProperties().FragmentShaderBarycentricProps;
 		//UE_LOGF(LogVulkanRHI, Verbose, "triStripVertexOrderIndependentOfProvokingVertex is %ls", FragmentShaderBarycentricProps.triStripVertexOrderIndependentOfProvokingVertex ? TEXT("true") : TEXT("false"));
 	}
 
@@ -1084,7 +1168,9 @@ public:
 		}
 	}
 
+private:
 	VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR FragmentShaderBarycentricFeatures;
+	VkPhysicalDeviceFragmentShaderBarycentricPropertiesKHR FragmentShaderBarycentricProps;
 };
 
 
@@ -1101,14 +1187,12 @@ public:
 
 	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
 	{
-		VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR& ComputeShaderDerivativesFeatures = GetDeviceExtensionProperties().ComputeShaderDerivativesFeatures;
 		ZeroVulkanStruct(ComputeShaderDerivativesFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR);
 		AddToPNext(PhysicalDeviceFeatures2, ComputeShaderDerivativesFeatures);
 	}
 
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR& ComputeShaderDerivativesFeatures = GetDeviceExtensionProperties().ComputeShaderDerivativesFeatures;
 		bRequirementsPassed = (ComputeShaderDerivativesFeatures.computeDerivativeGroupLinear == VK_TRUE);
 		// Should be runtime guaranteed through SM6 profile
 	}
@@ -1117,10 +1201,12 @@ public:
 	{
 		if (bRequirementsPassed)
 		{
-			VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR& ComputeShaderDerivativesFeatures = GetDeviceExtensionProperties().ComputeShaderDerivativesFeatures;
 			AddToPNext(DeviceCreateInfo, ComputeShaderDerivativesFeatures);
 		}
 	}
+
+private:
+	VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR ComputeShaderDerivativesFeatures;
 };
 
 
@@ -1151,6 +1237,11 @@ public:
 		{
 			AddToPNext(DeviceCreateInfo, BufferDeviceAddressFeatures);
 		}
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasBufferDeviceAddress = PhysicalDeviceFeatures.GetCore12().bufferDeviceAddress;
 	}
 
 private:
@@ -1351,6 +1442,11 @@ public:
 		{
 			AddToPNext(DeviceCreateInfo, TimelineSemaphoreFeatures);
 		}
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHRTimelineSemaphore = PhysicalDeviceFeatures.GetCore12().timelineSemaphore;
 	}
 
 private:
@@ -1666,6 +1762,11 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasEXTHostQueryReset = PhysicalDeviceFeatures.GetCore12().hostQueryReset;
+	}
+
 private:
 	VkPhysicalDeviceHostQueryResetFeaturesEXT HostQueryResetFeatures;
 };
@@ -1715,6 +1816,23 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		if (PhysicalDeviceFeatures.GetCore13().subgroupSizeControl)
+		{
+			ExtensionFlags.HasEXTSubgroupSizeControl = true;
+
+			GRHIMinimumWaveSize = PhysicalDeviceProperties.GetCore13().minSubgroupSize;
+			GRHIMaximumWaveSize = PhysicalDeviceProperties.GetCore13().maxSubgroupSize;
+
+			VkPhysicalDeviceSubgroupSizeControlPropertiesEXT& SubgroupSizeControlProperties = GetDeviceExtensionProperties().SubgroupSizeControlProperties;
+			SubgroupSizeControlProperties.minSubgroupSize = PhysicalDeviceProperties.GetCore13().minSubgroupSize;
+			SubgroupSizeControlProperties.maxSubgroupSize = PhysicalDeviceProperties.GetCore13().maxSubgroupSize;
+			SubgroupSizeControlProperties.maxComputeWorkgroupSubgroups = PhysicalDeviceProperties.GetCore13().maxComputeWorkgroupSubgroups;
+			SubgroupSizeControlProperties.requiredSubgroupSizeStages = PhysicalDeviceProperties.GetCore13().requiredSubgroupSizeStages;
+		}
+	}
+
 private:
 	VkPhysicalDeviceSubgroupSizeControlFeaturesEXT SubgroupSizeControlFeatures;
 };
@@ -1747,6 +1865,11 @@ public:
 		{
 			AddToPNext(DeviceCreateInfo, ShaderDemoteToHelperInvocationFeatures);
 		}
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		// PhysicalDeviceFeatures.GetCore13().shaderDemoteToHelperInvocation untracked
 	}
 
 private:
@@ -2000,7 +2123,7 @@ class FVulkanKHR16BitStorageExtension : public FVulkanDeviceExtension
 public:
 
 	FVulkanKHR16BitStorageExtension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_KHR_16BIT_STORAGE_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+		: FVulkanDeviceExtension(InDevice, VK_KHR_16BIT_STORAGE_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VK_API_VERSION_1_1)
 	{
 		bEnabledInCode = bEnabledInCode && (GRHIAllow16bitOps.GetValueOnAnyThread() != 0);
 	}
@@ -2028,6 +2151,15 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHR16bitStorage = 
+			PhysicalDeviceFeatures.GetCore11().storageBuffer16BitAccess == VK_TRUE &&
+			PhysicalDeviceFeatures.GetCore11().uniformAndStorageBuffer16BitAccess == VK_TRUE &&
+			PhysicalDeviceFeatures.GetCore11().storagePushConstant16 == VK_TRUE;
+	}
+
+private:
 	VkPhysicalDevice16BitStorageFeaturesKHR Device16BitStorageFeatures;
 };
 
@@ -2037,7 +2169,7 @@ class FVulkanKHRShaderFloat16Int8Extension : public FVulkanDeviceExtension
 public:
 
 	FVulkanKHRShaderFloat16Int8Extension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+		: FVulkanDeviceExtension(InDevice, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VK_API_VERSION_1_2)
 	{
 		bEnabledInCode = bEnabledInCode && (GRHIAllow16bitOps.GetValueOnAnyThread() != 0);
 	}
@@ -2067,6 +2199,15 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHRShaderFloat16 = PhysicalDeviceFeatures.GetCore12().shaderFloat16;
+
+		GRHIGlobals.SupportsNative16BitOps = ExtensionFlags.HasKHR16bitStorage && ExtensionFlags.HasKHRShaderFloat16 &&
+			(FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(GMaxRHIShaderPlatform) != ERHIFeatureSupport::Unsupported);
+	}
+
+private:
 	VkPhysicalDeviceShaderFloat16Int8Features  ShaderFloat16Int8Features;
 };
 
@@ -2076,7 +2217,7 @@ class FVulkanKHRDepthStencilResolveExtension : public FVulkanDeviceExtension
 public:
 
 	FVulkanKHRDepthStencilResolveExtension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+		: FVulkanDeviceExtension(InDevice, VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VK_API_VERSION_1_2)
 	{
 	}
 
@@ -2084,6 +2225,12 @@ public:
 	{
 		ExtensionFlags.HasKHRDepthStencilResolve = 1;
 		GRHISupportsDepthStencilResolve = ExtensionFlags.HasKHRDepthStencilResolve;
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHRDepthStencilResolve = true;
+		GRHISupportsDepthStencilResolve = true;
 	}
 };
 
@@ -2093,7 +2240,7 @@ class FVulkanEXTImageRobustnessExtension : public FVulkanDeviceExtension
 public:
 
 	FVulkanEXTImageRobustnessExtension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_EXT_IMAGE_ROBUSTNESS_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_IMAGE_ROBUSTNESS_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VK_API_VERSION_1_3)
 	{
 		bEnabledInCode = bEnabledInCode && (GVulkanAllowImageRobustness.GetValueOnAnyThread() != 0);
 	}
@@ -2118,6 +2265,12 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasEXTImageRobustness = PhysicalDeviceFeatures.GetCore13().robustImageAccess;
+	}
+
+private:
 	VkPhysicalDeviceImageRobustnessFeaturesEXT ImageRobustnessFeature;
 };
 
@@ -2150,6 +2303,12 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasEXTPipelineCreationCacheControl = PhysicalDeviceFeatures.GetCore13().pipelineCreationCacheControl;
+	}
+
+private:
 	VkPhysicalDevicePipelineCreationCacheControlFeatures PhysicalDevicePipelineCreationCacheControlFeatures;
 };
 
@@ -2183,6 +2342,10 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHRSamplerYcbcrConversion = PhysicalDeviceFeatures.GetCore11().samplerYcbcrConversion;
+	}
 
 private:
 	VkPhysicalDeviceSamplerYcbcrConversionFeatures PhysicalDeviceSamplerYcbcrConversionFeatures;
@@ -2406,6 +2569,15 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		if (GVulkanAllowDynamicRenderingCVar.GetValueOnAnyThread() != 0)
+		{
+			ExtensionFlags.HasKHRDynamicRendering = PhysicalDeviceFeatures.GetCore13().dynamicRendering;
+		}
+	}
+
+private:
 	VkPhysicalDeviceDynamicRenderingFeaturesKHR DynamicRenderingFeatures;
 };
 
@@ -2448,6 +2620,12 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasKHRDynamicRendering &= PhysicalDeviceFeatures.GetCore14().dynamicRenderingLocalRead;
+	}
+
+private:
 	VkPhysicalDeviceDynamicRenderingLocalReadFeatures DynamicRenderingLocalReadFeatures;
 };
 
@@ -2490,6 +2668,7 @@ public:
 		}
 	}
 
+private:
 	VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT DynamicRenderingUnusedAttachmentsFeatures;
 };
 
@@ -2524,6 +2703,12 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasEXTExtendedDynamicState1 = true;
+	}
+
+private:
 	VkPhysicalDeviceExtendedDynamicStateFeaturesEXT ExtendedDynamicStateFeatures;
 };
 
@@ -2558,6 +2743,12 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasEXTExtendedDynamicState2 = true;
+	}
+
+private:
 	VkPhysicalDeviceExtendedDynamicState2FeaturesEXT ExtendedDynamicState2Features;
 };
 
@@ -2598,6 +2789,7 @@ public:
 		}
 	}
 
+private:
 	VkPhysicalDeviceExtendedDynamicState3FeaturesEXT ExtendedDynamicState3Features;
 };
 
@@ -2632,6 +2824,7 @@ public:
 		}
 	}
 
+private:
 	VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT VertexInputDynamicStateFeatures;
 };
 
@@ -2730,6 +2923,14 @@ public:
 		}
 	}
 
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		ExtensionFlags.HasEXTHostImageCopy = 
+			PhysicalDeviceFeatures.GetCore14().hostImageCopy &&
+			PhysicalDeviceProperties.GetCore14().identicalMemoryTypeRequirements;
+	}
+
+private:
 	VkPhysicalDeviceHostImageCopyFeatures HostImageCopyFeatures;
 	VkPhysicalDeviceHostImageCopyProperties HostImageCopyProperties;
 };
@@ -2741,7 +2942,7 @@ class FVulkanEXTDeviceGeneratedCommandsExtension : public FVulkanDeviceExtension
 public:
 
 	FVulkanEXTDeviceGeneratedCommandsExtension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_EXT_DEVICE_GENERATED_COMMANDS_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VK_API_VERSION_1_4)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_DEVICE_GENERATED_COMMANDS_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
 		, DeviceGeneratedCommandsProperties(GetDeviceExtensionProperties().DeviceGeneratedCommandsProperties)
 	{
 		bEnabledInCode = bEnabledInCode && FDataDrivenShaderPlatformInfo::GetSupportsShaderBundleDispatch(GMaxRHIShaderPlatform);
@@ -2789,6 +2990,7 @@ public:
 		}
 	}
 
+private:
 	VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT DeviceGeneratedCommandsFeatures;
 	VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT& DeviceGeneratedCommandsProperties;
 };
@@ -2844,6 +3046,7 @@ public:
 		}
 	}
 
+private:
 	VkPhysicalDeviceRobustness2FeaturesEXT Robustness2Features;
 	VkPhysicalDeviceRobustness2PropertiesEXT Robustness2Properties;
 };
@@ -2853,6 +3056,16 @@ public:
 template <typename ExtensionType>
 static void FlagExtensionSupport(const TArray<VkExtensionProperties>& ExtensionProperties, TArray<TUniquePtr<ExtensionType>>& UEExtensions, uint32 ApiVersion, const ANSICHAR* ExtensionTypeName)
 {
+	// NOTE: Only start flagging core extensions for 1.2+ instances, since that's when the first feature/property structs were introduced
+	if ((ApiVersion >= VK_API_VERSION_1_2) && (GCVarVulkanUseCoreStructs.GetValueOnAnyThread() != 0))
+	{
+		// Set the core flag if the extension was promoted for our current api version
+		for (TUniquePtr<ExtensionType>& Extension : UEExtensions)
+		{
+			Extension->SetCore(ApiVersion);
+		}
+	}
+
 	// Flag the extension support
 	UE_LOGF(LogVulkanRHI, Display, "Found %d available %s extensions :", ExtensionProperties.Num(), ExtensionTypeName);
 	for (const VkExtensionProperties& Extension : ExtensionProperties)
@@ -2863,9 +3076,7 @@ static void FlagExtensionSupport(const TArray<VkExtensionProperties>& ExtensionP
 		if (bFound)
 		{
 			UEExtensions[ExtensionIndex]->SetSupported();
-
-			// Set the core flag if the extension was promoted for our current api version
-			bIsCore = UEExtensions[ExtensionIndex]->SetCore(ApiVersion);
+			bIsCore = UEExtensions[ExtensionIndex]->UsedAsCore();
 		}
 
 		UE_LOGF(LogVulkanRHI, Display, "  %s %s", bIsCore ? "*" : bFound ? "+" : "-", Extension.extensionName);
@@ -3070,8 +3281,8 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceFaultExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceAddressBindingReportExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderDemoteToHelperInvocationExtension);
-	ADD_CUSTOM_EXTENSION(FVulkanKHR16BitStorageExtension);
-	ADD_CUSTOM_EXTENSION(FVulkanKHRShaderFloat16Int8Extension);
+	ADD_CUSTOM_EXTENSION(FVulkanKHR16BitStorageExtension);       // must be kept BEFORE KHRShaderFloat16Int8!
+	ADD_CUSTOM_EXTENSION(FVulkanKHRShaderFloat16Int8Extension);  // must be kept AFTER KHR16BitStorage!
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDepthStencilResolveExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTImageRobustnessExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTPipelineCreationCacheControlExtension);

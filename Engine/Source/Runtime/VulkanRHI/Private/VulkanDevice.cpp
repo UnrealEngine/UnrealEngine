@@ -27,8 +27,8 @@
 static TAutoConsoleVariable<int32> GRHIAllowAsyncComputeCvar(
 	TEXT("r.Vulkan.AllowAsyncCompute"),
 	1,
-	TEXT("0 to disable async compute queue (default)\n")
-	TEXT("1 to allow async compute queue if available"),
+	TEXT("0 to disable async compute queue\n")
+	TEXT("1 to allow async compute queue if available (default)"),
 	ECVF_ReadOnly
 );
 
@@ -84,6 +84,9 @@ static TAutoConsoleVariable<int32> CVarVulkanAllowSparseResidency(
 	TEXT("1 to allow when supported (default)\n"),
 	ECVF_ReadOnly
 );
+
+extern TAutoConsoleVariable<int32> GVulkanAllowImageRobustness;
+extern TAutoConsoleVariable<int32> GCVarVulkanUseCoreStructs;
 
 // Mirror GPixelFormats with format information for buffers
 VkFormat GVulkanBufferFormat[PF_MAX];
@@ -229,8 +232,47 @@ FVulkanPhysicalDeviceFeatures::FVulkanPhysicalDeviceFeatures(VkPhysicalDevice In
 
 	VulkanRHI::vkGetPhysicalDeviceFeatures2(InPhysicalDevice, &Core10);
 
+	RemoveUnusedFeatures();
+}
+
+void FVulkanPhysicalDeviceFeatures::AddToCreateDevice(VkDeviceCreateInfo& DeviceInfo)
+{
+	if ((APIVersion >= VK_API_VERSION_1_2) && (GCVarVulkanUseCoreStructs.GetValueOnAnyThread() != 0))
+	{
+		check(!DeviceInfo.pEnabledFeatures);
+
+		AddToPNext(DeviceInfo, Core10);
+		AddToPNext(DeviceInfo, Core11);
+		AddToPNext(DeviceInfo, Core12);
+
+		if (APIVersion >= VK_API_VERSION_1_3)
+		{
+			AddToPNext(DeviceInfo, Core13);
+		}
+
+		if (APIVersion >= VK_API_VERSION_1_4)
+		{
+			AddToPNext(DeviceInfo, Core14);
+		}
+	}
+	else
+	{
+		DeviceInfo.pEnabledFeatures = &Core10.features;
+	}
+}
+
+void FVulkanPhysicalDeviceFeatures::RemoveUnusedFeatures()
+{
 	// Apply config modifications
-	Core10.features.robustBufferAccess = GCVarRobustBufferAccess.GetValueOnAnyThread() > 0 ? VK_TRUE : VK_FALSE;
+	if (GCVarRobustBufferAccess.GetValueOnAnyThread() == 0)
+	{
+		Core10.features.robustBufferAccess = VK_FALSE;
+	}
+
+	if (GVulkanAllowImageRobustness.GetValueOnAnyThread() == 0)
+	{
+		Core13.robustImageAccess = VK_FALSE;
+	}
 
 	// Apply platform restrictions
 	if (CVarVulkanAllowSparseResidency.GetValueOnAnyThread() == 0)
@@ -247,6 +289,18 @@ FVulkanPhysicalDeviceFeatures::FVulkanPhysicalDeviceFeatures(VkPhysicalDevice In
 		Core10.features.sparseResidency8Samples = VK_FALSE;
 		Core10.features.sparseResidencyAliased = VK_FALSE;
 	}
+
+	// Clean out other features we do not use
+	Core11.multiviewTessellationShader = VK_FALSE;
+	Core13.inlineUniformBlock = VK_FALSE;
+	Core13.descriptorBindingInlineUniformBlockUpdateAfterBind = VK_FALSE;
+	Core13.privateData = VK_FALSE;
+	Core14.rectangularLines = VK_FALSE;
+	Core14.bresenhamLines = VK_FALSE;
+	Core14.smoothLines = VK_FALSE;
+	Core14.stippledRectangularLines = VK_FALSE;
+	Core14.stippledBresenhamLines = VK_FALSE;
+	Core14.stippledSmoothLines = VK_FALSE;
 }
 
 FVulkanPhysicalDeviceProperties::FVulkanPhysicalDeviceProperties(VkPhysicalDevice InPhysicalDevice, uint32 InAPIVersion)
@@ -351,11 +405,11 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	VkDeviceCreateInfo DeviceInfo;
 	ZeroVulkanStruct(DeviceInfo, VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
 
-	DeviceInfo.pEnabledFeatures = &PhysicalDeviceFeatures.GetCore10();
+	PhysicalDeviceFeatures.AddToCreateDevice(DeviceInfo);
 
 	for (TUniquePtr<FVulkanDeviceExtension>& UEExtension : UEExtensions)
 	{
-		if (UEExtension->InUse())
+		if (UEExtension->UsedAsExtension())
 		{
 			DeviceExtensions.Add(UEExtension->GetExtensionName());
 			UEExtension->PreCreateDevice(DeviceInfo);
@@ -1409,14 +1463,26 @@ void FVulkanDevice::InitGPU()
 	FVulkanDeviceExtensionArray UEExtensions = FVulkanDeviceExtension::GetUESupportedDeviceExtensions(this, RHI->GetApiVersion());
 	TArray<const ANSICHAR*> DeviceLayers = SetupDeviceLayers(UEExtensions);
 
-	// Query advanced features
+	// Query core features and properties
+	if ((RHI->GetApiVersion() >= VK_API_VERSION_1_2) && (GCVarVulkanUseCoreStructs.GetValueOnAnyThread() != 0))
+	{
+		for (TUniquePtr<FVulkanDeviceExtension>& UEExtension : UEExtensions)
+		{
+			if (UEExtension->UsedAsCore())
+			{
+				UEExtension->HandleCoreFeaturesAndProperties(PhysicalDeviceFeatures, PhysicalDeviceProperties, OptionalDeviceExtensions);
+			}
+		}
+	}
+
+	// Query advanced extension features
 	{
 		VkPhysicalDeviceFeatures2 PhysicalDeviceFeatures2;
 		ZeroVulkanStruct(PhysicalDeviceFeatures2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
 
 		for (TUniquePtr<FVulkanDeviceExtension>& UEExtension : UEExtensions)
 		{
-			if (UEExtension->InUse())
+			if (UEExtension->UsedAsExtension())
 			{
 				UEExtension->PrePhysicalDeviceFeatures(PhysicalDeviceFeatures2);
 			}
@@ -1426,21 +1492,21 @@ void FVulkanDevice::InitGPU()
 
 		for (TUniquePtr<FVulkanDeviceExtension>& UEExtension : UEExtensions)
 		{
-			if (UEExtension->InUse())
+			if (UEExtension->UsedAsExtension())
 			{
 				UEExtension->PostPhysicalDeviceFeatures(OptionalDeviceExtensions);
 			}
 		}
 	}
 
-	// Query advances properties
+	// Query advanced extension properties
 	{
 		VkPhysicalDeviceProperties2 PhysicalDeviceProperties2;
 		ZeroVulkanStruct(PhysicalDeviceProperties2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
 
 		for (TUniquePtr<FVulkanDeviceExtension>& UEExtension : UEExtensions)
 		{
-			if (UEExtension->InUse())
+			if (UEExtension->UsedAsExtension())
 			{
 				UEExtension->PrePhysicalDeviceProperties(PhysicalDeviceProperties2);
 			}
@@ -1450,7 +1516,7 @@ void FVulkanDevice::InitGPU()
 
 		for (TUniquePtr<FVulkanDeviceExtension>& UEExtension : UEExtensions)
 		{
-			if (UEExtension->InUse())
+			if (UEExtension->UsedAsExtension())
 			{
 				UEExtension->PostPhysicalDeviceProperties(OptionalDeviceExtensions);
 			}

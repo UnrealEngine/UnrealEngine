@@ -176,7 +176,7 @@ struct FOptionalVulkanDeviceExtensionProperties
 		FMemory::Memzero(*this);
 	}
 
-	VkPhysicalDeviceDriverPropertiesKHR PhysicalDeviceDriverProperties;
+	VkDriverId DriverID;
 	VkPhysicalDeviceMaintenance7PropertiesKHR PhysicalDeviceMaintenance7Properties;
 
 	VkPhysicalDeviceDescriptorBufferPropertiesEXT DescriptorBufferProps;
@@ -190,8 +190,6 @@ struct FOptionalVulkanDeviceExtensionProperties
 	VkPhysicalDeviceFragmentDensityMapFeaturesEXT FragmentDensityMapFeatures;
 	VkPhysicalDeviceFragmentDensityMap2FeaturesEXT FragmentDensityMap2Features;
 
-	VkPhysicalDeviceFragmentShaderBarycentricPropertiesKHR FragmentShaderBarycentricProps;
-	VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR ComputeShaderDerivativesFeatures;
 	VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT GraphicsPipelineLibraryProperties;
 	VkPhysicalDevicePipelineBinaryPropertiesKHR PipelineBinaryProperties;
 	VkPhysicalDeviceShaderObjectPropertiesEXT ShaderObjectProperties;
@@ -212,7 +210,11 @@ public:
 	const VkPhysicalDeviceVulkan13Features& GetCore13() const { check(APIVersion >= VK_API_VERSION_1_3); return Core13; }
 	const VkPhysicalDeviceVulkan14Features& GetCore14() const { check(APIVersion >= VK_API_VERSION_1_4); return Core14; }
 
+	void AddToCreateDevice(VkDeviceCreateInfo& DeviceInfo);
+
 private:
+	void RemoveUnusedFeatures();
+
 	const uint32 APIVersion;
 	VkPhysicalDeviceFeatures2        Core10;
 	VkPhysicalDeviceVulkan11Features Core11;

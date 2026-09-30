@@ -677,7 +677,7 @@ void FVulkanDynamicRHI::CreateInstance()
 	InstanceLayers = SetupInstanceLayers(UEInstanceExtensions, InstanceLayerSettings);
 	for (TUniquePtr<FVulkanInstanceExtension>& Extension : UEInstanceExtensions)
 	{
-		if (Extension->InUse())
+		if (Extension->UsedAsExtension())
 		{
 			InstanceExtensions.Add(Extension->GetExtensionName());
 			Extension->PreCreateInstance(InstInfo, OptionalInstanceExtensions);
@@ -969,7 +969,7 @@ void FVulkanDynamicRHI::InitInstance()
 				UE_LOGF(LogVulkanRHI, Warning, "The driver does not support acceleration structures in the mutable descriptor set, ray tracing disabled.");
 			}
 
-			if (Device->GetOptionalExtensionProperties().PhysicalDeviceDriverProperties.driverID == VK_DRIVER_ID_MESA_RADV)
+			if (Device->GetOptionalExtensionProperties().DriverID == VK_DRIVER_ID_MESA_RADV)
 			{
 				// Some crashes were found in rt pipeline creation in version 25.X.X and some
 				// distros max out at versions prior to 26.X.X, let them use the engine without ray tracing.
@@ -981,8 +981,8 @@ void FVulkanDynamicRHI::InitInstance()
 					UE_LOGF(LogVulkanRHI, Warning, "Using MESA RADV version prior to 26.X.X, ray tracing disabled.");
 				}
 			}
-			else if ((Device->GetOptionalExtensionProperties().PhysicalDeviceDriverProperties.driverID == VK_DRIVER_ID_AMD_PROPRIETARY) ||
-					(Device->GetOptionalExtensionProperties().PhysicalDeviceDriverProperties.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE))
+			else if ((Device->GetOptionalExtensionProperties().DriverID == VK_DRIVER_ID_AMD_PROPRIETARY) ||
+					(Device->GetOptionalExtensionProperties().DriverID == VK_DRIVER_ID_AMD_OPEN_SOURCE))
 			{
 				// Some GPUs have issues with inline rt, others have issues with rt shaders, disable until we can properly map it.
 				GRHISupportsRayTracing = false;

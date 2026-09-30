@@ -9,6 +9,8 @@
 #include "VulkanConfiguration.h"
 
 struct FOptionalVulkanInstanceExtensions;
+class FVulkanPhysicalDeviceFeatures;
+class FVulkanPhysicalDeviceProperties;
 
 
 #define VULKAN_EXTENSION_NOT_PROMOTED UINT32_MAX
@@ -52,19 +54,15 @@ public:
 
 	virtual ~FVulkanExtensionBase() = default;
 
-	inline void SetSupported() { bSupported = true; }
-	inline void SetActivated() { bActivated = true; }
-	inline bool SetCore(uint32 ApiVersion) { return (bCore = (ApiVersion >= PromotedVersion)); }
+	void SetSupported() { bSupported = true; }
+	void SetActivated() { bActivated = true; }
+	bool SetCore(uint32 ApiVersion) { return (bCore = (ApiVersion >= PromotedVersion)); }
 
-	inline const ANSICHAR* GetExtensionName() const { return ExtensionName; }
-	inline bool IsEnabled() const { return bEnabledInCode; }
-	inline bool IsSupported() const { return bSupported; }
-	inline bool IsCore() { return bCore; }
-
-	inline bool InUse() const
-	{
-		return bEnabledInCode && bSupported && bActivated;
-	}
+	const ANSICHAR* GetExtensionName() const { return ExtensionName; }
+	bool IsEnabled() const { return bEnabledInCode; }
+	bool IsSupported() const { return bSupported || bCore; }
+	bool UsedAsExtension() const { return bEnabledInCode && bActivated && !bCore && bSupported; }
+	bool UsedAsCore() const { return bEnabledInCode && bActivated && bCore; }
 
 	template <typename ExtensionType>
 	static int32 FindExtension(const TArray<TUniquePtr<ExtensionType>>& UEExtensions, const ANSICHAR* ExtensionName)
@@ -118,6 +116,15 @@ public:
 	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) {}
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags)
 	{
+		if (FlagSetter)
+		{
+			FlagSetter(ExtensionFlags);
+		}
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags)
+	{
+		check(bCore);
 		if (FlagSetter)
 		{
 			FlagSetter(ExtensionFlags);
