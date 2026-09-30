@@ -975,7 +975,7 @@ TEST_CASE("FBindableValueBase.GetBindableValueType.ResolvesEveryBindableType", "
 		FBindableValueBase* Bindable = reinterpret_cast<FBindableValueBase*>(Instance.GetMutableMemory());
 		REQUIRE(Bindable != nullptr);
 
-		// The enum/struct variants resolve their type from the instance, so give them a concrete type
+		// The enum/struct/container variants resolve their type from the instance, so give them a concrete type
 		// (mirrors a declaring node setting these in its constructor) before querying.
 		if (BindableStruct == FBindableEnum::StaticStruct())
 		{
@@ -984,6 +984,10 @@ TEST_CASE("FBindableValueBase.GetBindableValueType.ResolvesEveryBindableType", "
 		else if (BindableStruct == FBindableStruct::StaticStruct())
 		{
 			static_cast<FBindableStruct*>(Bindable)->SetStructClass(TBaseStructure<FVector>::Get());
+		}
+		else if (BindableStruct == FBindableContainer::StaticStruct())
+		{
+			*static_cast<FBindableContainer*>(Bindable) = FBindableContainer::Make<TArray<float>>();
 		}
 
 		const FAnimNextParamType ResolvedType = FBindableValueBase::GetBindableValueType(BindableStruct, Bindable);
