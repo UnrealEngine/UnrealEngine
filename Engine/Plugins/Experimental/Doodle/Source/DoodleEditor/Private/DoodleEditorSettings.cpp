@@ -23,6 +23,14 @@ UDoodleEditorSettings::UDoodleEditorSettings()
 			FDoodleEditorColor::CreateColor(COLOR("#FFDC1AFF")),
 			FDoodleEditorColor::CreateColor(COLOR("#8BC24AFF")),
 		};
+
+	LastToolSettings.BrushColor = Colors[0].GetColor();
+}
+
+void UDoodleEditorSettings::SetLastToolSettings(const FDoodleSlateToolSettings& InToolSettings)
+{
+	LastToolSettings = InToolSettings;
+	SaveConfig();
 }
 
 void UDoodleEditorSettings::PostInitProperties()

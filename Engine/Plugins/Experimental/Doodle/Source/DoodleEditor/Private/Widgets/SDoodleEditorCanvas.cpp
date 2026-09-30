@@ -6,6 +6,7 @@
 #include "Color/SDoodleEditorColorBar.h"
 #include "DoodleEditorCanvasContext.h"
 #include "DoodleEditorCommands.h"
+#include "DoodleEditorSettings.h"
 #include "DoodleEditorToolbox.h"
 #include "DoodleScene.h"
 #include "DoodleSceneFunctions.h"
@@ -16,9 +17,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "SDoodleSlateCanvas.h"
 #include "ScopedTransaction.h"
-#include "Tools/DoodleSlateAreaDrawTool.h"
-#include "Tools/DoodleSlateFreeDrawTool.h"
-#include "Tools/DoodleSlateSelectionTool.h"
+#include "Tools/DoodleSlateToolSettings.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -26,22 +25,6 @@
 
 namespace UE::Doodle
 {
-namespace Private
-{
-namespace
-{
-
-const float BrushSizeSmall  = 5.f;
-const float BrushSizeMedium = 15.f;
-const float BrushSizeLarge  = 30.f;
-
-FName GetToolNameSafe(const TSharedPtr<FUICommandInfo>& InCommand)
-{
-	return InCommand.IsValid() ? InCommand->GetCommandName() : NAME_None;
-}
-
-} // Anonymous namespace
-} // Private
 
 SEditorCanvas::SEditorCanvas()
 	: CommandList(MakeShared<FUICommandList>())
@@ -49,8 +32,22 @@ SEditorCanvas::SEditorCanvas()
 {
 }
 
+SEditorCanvas::~SEditorCanvas()
+{
+	ConditionallySaveToolSettings();
+}
+
 void SEditorCanvas::Construct(const FArguments& InArgs)
 {
+	if (const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>())
+	{
+		ToolSettings = Settings->GetLastToolSettings();
+
+		// Clamp opacities
+		SetStrokeOpacity(ToolSettings.StrokeOpacity);
+		SetFillOpacity(ToolSettings.FillOpacity);
+	}
+
 	InitializeToolbox();
 
 	CanvasContext = InArgs._CanvasContext;
@@ -100,12 +97,8 @@ void SEditorCanvas::Construct(const FArguments& InArgs)
 		]
 	];
 
-	SetBrushSize(Private::BrushSizeMedium);
-
-	// Activate the tool free draw by default
-	CommandList->ExecuteAction(FEditorCommands::Get().ToolFreeDraw.ToSharedRef());
-
 	UpdateCanvasBrushStyle();
+	ActivateTool(ToolSettings.ToolType);
 
 	FSceneProviderRegistry& SceneProviderRegistry = FSceneProviderRegistry::Get();
 	SceneProviderRegistry.OnProvidersChanged().AddSPLambda(this, [this]
@@ -261,6 +254,7 @@ void SEditorCanvas::InitializeToolbox()
 
 	Toolbox->Initialize(SharedThis(this));
 	Toolbox->SetColorBar(SNew(SEditorColorBar)
+		.InitialColor(ToolSettings.BrushColor)
 		.OnColorChanged(this, &SEditorCanvas::OnColorChanged));
 
 	auto WrapWidget = [](TSharedRef<SWidget> InWidget)->TSharedRef<SWidget>
@@ -307,10 +301,7 @@ void SEditorCanvas::BindCommands()
 	const FEditorCommands& Commands = FEditorCommands::Get();
 	const FGenericCommands& GenericCommands = FGenericCommands::Get();
 
-	CommandList->MapAction(Commands.ToolSelect
-		, FExecuteAction::CreateSP(this, &SEditorCanvas::ActivateSelectTool)
-		, FCanExecuteAction()
-		, FIsActionChecked::CreateSP(this, &SEditorCanvas::IsSelectionToolActive));
+	MapToolCommand(Commands.ToolSelect, EDoodleSlateToolType::Select);
 
 	BindAreaDrawToolCommands(Commands);
 	BindFreeDrawToolCommands(Commands);
@@ -337,28 +328,19 @@ void SEditorCanvas::BindCommands()
 
 void SEditorCanvas::BindAreaDrawToolCommands(const FEditorCommands& InCommands)
 {
-	auto MapAreaDrawTool = [This=this](const TSharedPtr<FUICommandInfo>& InCommand, ESlateAreaDrawToolType InType)
-		{
-			const FName ToolName = Private::GetToolNameSafe(InCommand);
-			This->ToolCommands.Add(ToolName, InCommand);
-			This->CommandList->MapAction(InCommand
-				, FExecuteAction::CreateSP(This, &SEditorCanvas::ActivateAreaDrawTool, ToolName, InType)
-				, FCanExecuteAction()
-				, FIsActionChecked::CreateSP(This, &SEditorCanvas::IsToolActive, ToolName));
-		};
-
-	MapAreaDrawTool(InCommands.ToolLine     , ESlateAreaDrawToolType::Line);
-	MapAreaDrawTool(InCommands.ToolArrow    , ESlateAreaDrawToolType::Arrow);
-	MapAreaDrawTool(InCommands.ToolEllipse  , ESlateAreaDrawToolType::Ellipse);
-	MapAreaDrawTool(InCommands.ToolRectangle, ESlateAreaDrawToolType::Rectangle);
-	MapAreaDrawTool(InCommands.ToolTriangle , ESlateAreaDrawToolType::Triangle);
+	MapToolCommand(InCommands.ToolLine     , EDoodleSlateToolType::Line);
+	MapToolCommand(InCommands.ToolArrow    , EDoodleSlateToolType::Arrow);
+	MapToolCommand(InCommands.ToolEllipse  , EDoodleSlateToolType::Ellipse);
+	MapToolCommand(InCommands.ToolRectangle, EDoodleSlateToolType::Rectangle);
+	MapToolCommand(InCommands.ToolTriangle , EDoodleSlateToolType::Triangle);
 
 	CommandList->MapAction(InCommands.ToolArrowBidirectional
 		, FExecuteAction::CreateSPLambda(this, [this]()
 			{
-				bBidirectionalArrow = !bBidirectionalArrow;
+				ToolSettings.bBidirectionalArrow = !ToolSettings.bBidirectionalArrow;
+				RequestSaveToolSettings();
 
-				if (ActiveToolName == Private::GetToolNameSafe(FEditorCommands::Get().ToolArrow))
+				if (IsToolActive(EDoodleSlateToolType::Arrow))
 				{
 					ReactivateActiveTool();
 				}
@@ -366,29 +348,19 @@ void SEditorCanvas::BindAreaDrawToolCommands(const FEditorCommands& InCommands)
 		, FCanExecuteAction()
 		, FIsActionChecked::CreateSPLambda(this, [this]()
 			{
-				return bBidirectionalArrow;
+				return ToolSettings.bBidirectionalArrow;
 			}));
 }
 
 void SEditorCanvas::BindFreeDrawToolCommands(const FEditorCommands& InCommands)
 {
-	auto MapFreeDrawTool = [This=this](const TSharedPtr<FUICommandInfo>& InCommand, ESlateFreeDrawToolType InType)
-		{
-			const FName ToolName = Private::GetToolNameSafe(InCommand);
-			This->ToolCommands.Add(ToolName, InCommand);
-			This->CommandList->MapAction(InCommand
-				, FExecuteAction::CreateSP(This, &SEditorCanvas::ActivateFreeDrawTool, ToolName, InType)
-				, FCanExecuteAction()
-				, FIsActionChecked::CreateSP(This, &SEditorCanvas::IsToolActive, ToolName));
-		};
-
-	MapFreeDrawTool(InCommands.ToolFreeDraw, ESlateFreeDrawToolType::Freeform);
-	MapFreeDrawTool(InCommands.ToolLasso   , ESlateFreeDrawToolType::Lasso);
+	MapToolCommand(InCommands.ToolFreeDraw, EDoodleSlateToolType::FreeDraw);
+	MapToolCommand(InCommands.ToolLasso   , EDoodleSlateToolType::Lasso);
 }
 
 void SEditorCanvas::BindBrushCommands(const FEditorCommands& InCommands)
 {
-	auto MapBrushSize = [This=this](const TSharedPtr<FUICommandInfo>& InCommand, float InBrushSize)
+	auto MapBrushSize = [This=this](const TSharedPtr<FUICommandInfo>& InCommand, EDoodleSlateBrushSize InBrushSize)
 		{
 			This->CommandList->MapAction(InCommand
 				, FExecuteAction::CreateSP(This, &SEditorCanvas::SetBrushSize, InBrushSize)
@@ -396,13 +368,21 @@ void SEditorCanvas::BindBrushCommands(const FEditorCommands& InCommands)
 				, FIsActionChecked::CreateSPLambda(This,
 					[This, InBrushSize]()->bool
 					{
-						return FMath::IsNearlyEqual(This->BrushStyle.Size, InBrushSize);
+						return This->ToolSettings.BrushSize == InBrushSize;
 					}));
 		};
 
-	MapBrushSize(InCommands.BrushSmall , Private::BrushSizeSmall);
-	MapBrushSize(InCommands.BrushMedium, Private::BrushSizeMedium);
-	MapBrushSize(InCommands.BrushLarge , Private::BrushSizeLarge);
+	MapBrushSize(InCommands.BrushSmall , EDoodleSlateBrushSize::Small);
+	MapBrushSize(InCommands.BrushMedium, EDoodleSlateBrushSize::Medium);
+	MapBrushSize(InCommands.BrushLarge , EDoodleSlateBrushSize::Large);
+}
+
+void SEditorCanvas::MapToolCommand(const TSharedPtr<FUICommandInfo>& InCommand, EDoodleSlateToolType InToolType)
+{
+	CommandList->MapAction(InCommand
+		, FExecuteAction::CreateSP(this, &SEditorCanvas::ActivateTool, InToolType)
+		, FCanExecuteAction()
+		, FIsActionChecked::CreateSP(this, &SEditorCanvas::IsToolActive, InToolType));
 }
 
 void SEditorCanvas::ResetScene()
@@ -416,119 +396,95 @@ void SEditorCanvas::ResetScene()
 		, /*bTransact*/true);
 }
 
-void SEditorCanvas::ActivateSelectTool()
+void SEditorCanvas::ActivateTool(EDoodleSlateToolType InToolType)
 {
-	ActivateTool(Private::GetToolNameSafe(FEditorCommands::Get().ToolSelect),
-		[]()->FSlateTool
-		{
-			return FSlateSelectionTool();
-		});
-}
-
-void SEditorCanvas::ActivateAreaDrawTool(FName InToolName, ESlateAreaDrawToolType InDrawToolType)
-{
-	ActivateTool(InToolName,
-		[InDrawToolType, this]()->FSlateTool
-		{
-			FSlateAreaDrawToolOptions Options;
-			Options.StrokeOpacity = StrokeOpacity;
-			Options.FillOpacity = FillOpacity;
-			Options.bBidirectional = bBidirectionalArrow;
-			return FSlateAreaDrawTool(InDrawToolType, Options);
-		});
-}
-
-void SEditorCanvas::ActivateFreeDrawTool(FName InToolName, ESlateFreeDrawToolType InDrawToolType)
-{
-	ActivateTool(InToolName,
-		[InDrawToolType, this]()->FSlateTool
-		{
-			FSlateFreeDrawToolOptions Options;
-			Options.StrokeOpacity = StrokeOpacity;
-			Options.FillOpacity = FillOpacity;
-			return FSlateFreeDrawTool(InDrawToolType, Options);
-		});
-}
-
-void SEditorCanvas::ActivateTool(FName InToolName, TFunctionRef<FSlateTool()> InCreateToolFunc)
-{
-	if (ActiveToolName != InToolName && DrawCanvas.IsValid())
+	if (IsToolActive(InToolType) || !DrawCanvas.IsValid())
 	{
-		ActiveToolName = InToolName;
-		DrawCanvas->SetCurrentTool(InCreateToolFunc());
-		UpdateToolboxLatestTools();
+		return;
+	}
+
+	const bool bToolTypeChanged = ToolSettings.ToolType != InToolType;
+
+	ActiveToolType = InToolType;
+	ToolSettings.ToolType = InToolType;
+
+	DrawCanvas->SetCurrentTool(MakeSlateTool(ToolSettings));
+	UpdateToolboxLatestTools();
+
+	if (bToolTypeChanged)
+	{
+		RequestSaveToolSettings();
 	}
 }
 
 void SEditorCanvas::ReactivateActiveTool()
 {
-	const TSharedPtr<FUICommandInfo>* const ToolCommand = ToolCommands.Find(ActiveToolName);
-	if (ToolCommand && ToolCommand->IsValid())
+	if (ActiveToolType.IsSet())
 	{
-		ActiveToolName = NAME_None;
-		CommandList->ExecuteAction(ToolCommand->ToSharedRef());
+		const EDoodleSlateToolType ToolType = *ActiveToolType;
+		ActiveToolType.Reset();
+		ActivateTool(ToolType);
 	}
 }
 
-bool SEditorCanvas::IsSelectionToolActive() const
+bool SEditorCanvas::IsToolActive(EDoodleSlateToolType InToolType) const
 {
-	return IsToolActive(Private::GetToolNameSafe(FEditorCommands::Get().ToolSelect));
+	return ActiveToolType.IsSet() && *ActiveToolType == InToolType;
 }
 
-bool SEditorCanvas::IsToolActive(FName InToolName) const
+void SEditorCanvas::SetBrushSize(EDoodleSlateBrushSize InBrushSize)
 {
-	return ActiveToolName == InToolName;
-}
-
-void SEditorCanvas::SetBrushSize(float InBrushSize)
-{
-	if (!FMath::IsNearlyEqual(BrushStyle.Size, InBrushSize))
+	if (ToolSettings.BrushSize != InBrushSize)
 	{
-		BrushStyle.Size = InBrushSize;
+		ToolSettings.BrushSize = InBrushSize;
 		UpdateCanvasBrushStyle();
 		UpdateToolboxLatestTools();
+		RequestSaveToolSettings();
 	}
 }
 
 void SEditorCanvas::OnColorChanged(const FDoodleEditorColor& InColor)
 {
 	const FLinearColor Color = InColor.GetColor();
-	if (!Color.Equals(BrushStyle.Color))
+	if (!Color.Equals(ToolSettings.BrushColor))
 	{
-		BrushStyle.Color = Color;
+		ToolSettings.BrushColor = Color;
 		UpdateCanvasBrushStyle();
+		RequestSaveToolSettings();
 	}
 }
 
 float SEditorCanvas::GetStrokeOpacity() const
 {
-	return StrokeOpacity;
+	return ToolSettings.StrokeOpacity;
 }
 
 void SEditorCanvas::SetStrokeOpacity(float InStrokeOpacity)
 {
-	StrokeOpacity = FMath::Clamp(InStrokeOpacity, 0.f, 1.f);
+	ToolSettings.StrokeOpacity = FMath::Clamp(InStrokeOpacity, 0.f, 1.f);
 }
 
 void SEditorCanvas::OnStrokeOpacityCommitted(float InStrokeOpacity, ETextCommit::Type InCommitType)
 {
 	SetStrokeOpacity(InStrokeOpacity);
+	RequestSaveToolSettings();
 	ReactivateActiveTool();
 }
 
 float SEditorCanvas::GetFillOpacity() const
 {
-	return FillOpacity;
+	return ToolSettings.FillOpacity;
 }
 
 void SEditorCanvas::SetFillOpacity(float InFillOpacity)
 {
-	FillOpacity = FMath::Clamp(InFillOpacity, 0.f, 1.f);
+	ToolSettings.FillOpacity = FMath::Clamp(InFillOpacity, 0.f, 1.f);
 }
 
 void SEditorCanvas::OnFillOpacityCommitted(float InFillOpacity, ETextCommit::Type InCommitType)
 {
 	SetFillOpacity(InFillOpacity);
+	RequestSaveToolSettings();
 	ReactivateActiveTool();
 }
 
@@ -541,7 +497,43 @@ void SEditorCanvas::UpdateCanvasBrushStyle()
 {
 	if (DrawCanvas.IsValid())
 	{
-		DrawCanvas->SetToolBrushStyle(BrushStyle);
+		DrawCanvas->SetToolBrushStyle(MakeBrushStyle(ToolSettings));
+	}
+}
+
+void SEditorCanvas::RequestSaveToolSettings()
+{
+	if (bToolSettingsSaveRequested)
+	{
+		return;
+	}
+
+	bToolSettingsSaveRequested = true;
+
+	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSPLambda(this,
+		[this](double, float)
+		{
+			ConditionallySaveToolSettings();
+			return EActiveTimerReturnType::Stop;
+		}));
+}
+
+void SEditorCanvas::ConditionallySaveToolSettings()
+{
+	if (!bToolSettingsSaveRequested)
+	{
+		return;
+	}
+
+	bToolSettingsSaveRequested = false;
+
+	if (UObjectInitialized())
+	{
+		if (UDoodleEditorSettings* const Settings = GetMutableDefault<UDoodleEditorSettings>())
+		{
+			// When multiple canvases are opened, the last one to have modified the tool settings wins.
+			Settings->SetLastToolSettings(ToolSettings);
+		}
 	}
 }
 

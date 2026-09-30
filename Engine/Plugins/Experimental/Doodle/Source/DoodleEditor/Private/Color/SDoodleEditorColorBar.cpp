@@ -31,6 +31,11 @@ void SEditorColorBar::Construct(const FArguments& InArgs)
 
 	OnColorChanged = InArgs._OnColorChanged;
 
+	if (InArgs._InitialColor.IsSet())
+	{
+		SetInitialColor(*InArgs._InitialColor);
+	}
+
 	if (UDoodleEditorSettings* const Settings = GetMutableDefault<UDoodleEditorSettings>())
 	{
 		Settings->OnSettingChanged().AddSPLambda(this,
@@ -103,6 +108,24 @@ void SEditorColorBar::Refresh()
 		}
 		ColorListView->RequestListRefresh();
 	}
+}
+
+void SEditorColorBar::SetInitialColor(const FLinearColor& InColor)
+{
+	if (const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>())
+	{
+		for (const FDoodleEditorColor& PresetColor : Settings->GetColors().Left(UDoodleEditorSettings::MaxColorNum))
+		{
+			if (PresetColor.GetColor().Equals(InColor))
+			{
+				ActiveColor = PresetColor;
+				return;
+			}
+		}
+	}
+
+	CustomColorItem.Color = FDoodleEditorColor::CreateColor(InColor);
+	ActiveColor = CustomColorItem.Color;
 }
 
 bool SEditorColorBar::IsColorActive(TSharedRef<FEditorColorItem> InItem) const

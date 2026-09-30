@@ -4,9 +4,9 @@
 
 #include "Containers/ArrayView.h"
 #include "DoodleView.h"
-#include "Primitives/DoodleBrushStyle.h"
+#include "Misc/Optional.h"
 #include "SDoodleSlateCanvas.h"
-#include "Tools/DoodleSlateTool.h"
+#include "Tools/DoodleSlateToolSettings.h"
 #include "UObject/GCObject.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
@@ -24,8 +24,6 @@ class FEditorToolbox;
 class IDoodleSceneObjectProvider;
 class IEditorCanvasContext;
 class UDoodleSceneObject;
-enum class ESlateAreaDrawToolType : uint8;
-enum class ESlateFreeDrawToolType : uint8;
 struct FDoodleEditorColor;
 struct FDoodleScene;
 
@@ -43,6 +41,7 @@ public:
 	SLATE_END_ARGS()
 
 	SEditorCanvas();
+	virtual ~SEditorCanvas() override;
 
 	void Construct(const FArguments& InArgs);
 
@@ -93,32 +92,23 @@ private:
 	void BindFreeDrawToolCommands(const FEditorCommands& InCommands);
 	void BindBrushCommands(const FEditorCommands& InCommands);
 
+	/** Maps the given command to activating the tool of the given type */
+	void MapToolCommand(const TSharedPtr<FUICommandInfo>& InCommand, EDoodleSlateToolType InToolType);
+
 	/** Called to reset the drawings */
 	void ResetScene();
 
-	/** Called to activate the select tool */
-	void ActivateSelectTool();
+	/** Activates the tool of the given type, unless it is already the active tool */
+	void ActivateTool(EDoodleSlateToolType InToolType);
 
-	/** Called to activate the area tool of the given type */
-	void ActivateAreaDrawTool(FName InToolName, ESlateAreaDrawToolType InDrawToolType);
-
-	/** Called to activate the free draw of the given type */
-	void ActivateFreeDrawTool(FName InToolName, ESlateFreeDrawToolType InDrawToolType);
-
-	/** Activates the given tool item. All activate functions above call this. */
-	void ActivateTool(FName InToolName, TFunctionRef<FSlateTool()> InCreateToolFunc);
-
-	/** Re-activates the current tool */
+	/** Re-activates the current tool, so that it picks up the latest tool options */
 	void ReactivateActiveTool();
 
-	/** Determines whether selection tool is active */
-	bool IsSelectionToolActive() const;
-
-	/** Determines whether the last activated tool matches the given tool name */
-	bool IsToolActive(FName InToolName) const;
+	/** Determines whether the last activated tool is of the given type */
+	bool IsToolActive(EDoodleSlateToolType InToolType) const;
 
 	/** Sets the tool settings brush size */
-	void SetBrushSize(float InBrushSize);
+	void SetBrushSize(EDoodleSlateBrushSize InBrushSize);
 
 	/** Called when the color has changed */
 	void OnColorChanged(const FDoodleEditorColor& InColor);
@@ -170,11 +160,14 @@ private:
 	/** Sets the brush style the canvas hands to its tools to the latest data */
 	void UpdateCanvasBrushStyle();
 
+	/** Requests the tool settings to be saved on the next tick */
+	void RequestSaveToolSettings();
+
+	/** Saves the tool settings in editor settings, if it was requested. */
+	void ConditionallySaveToolSettings();
+
 	/** Commands for manipulating the scene */
 	TSharedRef<FUICommandList> CommandList;
-
-	/** Tool name to the tool command */
-	TMap<FName, TSharedPtr<FUICommandInfo>> ToolCommands;
 
 	/** Toolbox toolbar generator */
 	TSharedRef<FEditorToolbox> Toolbox;
@@ -200,23 +193,17 @@ private:
 	/** Size mode every canvas draws with */
 	TAttribute<ESizeMode> SizeMode;
 
-	/** Name of the currently active tool */
-	FName ActiveToolName;
+	/** Type of the currently active tool, or unset before the first tool is activated */
+	TOptional<EDoodleSlateToolType> ActiveToolType;
 
-	/** Brush properties (size, color, etc.) the canvas tools draw with */
-	FBrushStyle BrushStyle;
+	/** Tool, brush and tool options the canvas draws with. Restored from and saved to the editor settings. */
+	FDoodleSlateToolSettings ToolSettings;
 
 	/** Called to request exit of this tool */
 	TDelegate<void(TSharedRef<SEditorCanvas>)> OnRequestExitDelegate;
 
-	/** Stroke opacity to use for primitives */
-	float StrokeOpacity = 1.f;
-
-	/** Fill opacity to use for any primitive / tool that requires it */
-	float FillOpacity = 0.25f;
-
-	/** Whether a bidirectional arrow should be drawn for the arrow shape */
-	bool bBidirectionalArrow = false;
+	/** Whether the tool settings changed since they were last saved, with a timer pending to save them */
+	bool bToolSettingsSaveRequested = false;
 
 	/** Slot for the toolbox */
 	SConstraintCanvas::FSlot* ToolboxSlot = nullptr;

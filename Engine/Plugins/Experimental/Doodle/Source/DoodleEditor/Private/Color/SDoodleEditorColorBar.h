@@ -35,6 +35,8 @@ class SEditorColorBar : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SEditorColorBar) {}
+		/** Color to start with. Selects the first preset of that color, or the custom color otherwise. The first preset is selected if unset. */
+		SLATE_ARGUMENT(TOptional<FLinearColor>, InitialColor)
 		SLATE_EVENT(TDelegate<void(const FDoodleEditorColor&)>, OnColorChanged)
 	SLATE_END_ARGS()
 
@@ -43,6 +45,9 @@ public:
 private:
 	/** Called to re-gather the available colors and active color */
 	void Refresh();
+
+	/** Sets the color to start with as the active color, as the first preset matching it or the custom color otherwise */
+	void SetInitialColor(const FLinearColor& InColor);
 
 	bool IsColorActive(TSharedRef<FEditorColorItem> InItem) const;
 

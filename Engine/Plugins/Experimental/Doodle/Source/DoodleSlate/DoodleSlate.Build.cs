@@ -7,6 +7,7 @@ public class DoodleSlate : ModuleRules
 	public DoodleSlate(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		bAllowUETypesInNamespaces = true;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]

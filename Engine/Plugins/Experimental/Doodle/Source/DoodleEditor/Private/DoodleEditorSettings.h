@@ -5,6 +5,7 @@
 #include "Color/DoodleEditorColor.h"
 #include "Containers/Array.h"
 #include "Engine/DeveloperSettings.h"
+#include "Tools/DoodleSlateToolSettings.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
 #include "DoodleEditorSettings.generated.h"
@@ -43,6 +44,13 @@ public:
 		return Colors;
 	}
 
+	const FDoodleSlateToolSettings& GetLastToolSettings() const
+	{
+		return LastToolSettings;
+	}
+
+	void SetLastToolSettings(const FDoodleSlateToolSettings& InToolSettings);
+
 	//~ Begin UObject
 	virtual void PostInitProperties() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
@@ -67,6 +75,10 @@ private:
 	/** Whether to include the capture context with the doodle drawing composited on top, or only include the doodle drawing */
 	UPROPERTY(Config, EditAnywhere, Category="Capture Settings", meta=(DisplayPriority=1))
 	bool bIncludeContextInCapture = true;
+
+	/** Tool settings a canvas was last left with. */
+	UPROPERTY(Config, VisibleAnywhere, Category="Tool Settings")
+	FDoodleSlateToolSettings LastToolSettings;
 };
 
 } // UE::Doodle
