@@ -34,6 +34,7 @@ struct SPackageRef
 struct SProjectDesc
 {
     TArray<SPackageRef> _Packages;
+    TOptional<int32_t> _MaxNumPersistentVars; // UEFN writes `Verse.MaxNumPersistentVars` here for the language server
 };
 
 // A root folder inside a VSCode workspace

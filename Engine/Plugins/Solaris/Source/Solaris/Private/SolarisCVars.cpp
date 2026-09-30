@@ -7,7 +7,7 @@
 TAutoConsoleVariable<int32> Verse::CVarMaxNumPersistentVars(
 	TEXT("Verse.MaxNumPersistentVars"),
 	uLang::MaxNumPersistentVarsDefault,
-	TEXT("Set maximum allowed number of persistent `var`s."));
+	TEXT("Maximum number of persistent `var`s a UEFN module may contain. Please note that this is not the same as Verse module."));
 
 TAutoConsoleVariable<int32> Verse::CVarMaxNumConcreteEntitlementSubclasses(
 	TEXT("Verse.MaxNumConcreteEntitlementSubclasses"),

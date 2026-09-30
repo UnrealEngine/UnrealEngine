@@ -154,6 +154,9 @@ public:
 
     virtual const CUTF8String& GetFilePath() const override { return _FilePath; }
 
+    /// Unset when the project file does not specify one.
+    const TOptional<int32_t>& GetMaxNumPersistentVars() const { return _MaxNumPersistentVars; }
+
     VERSECOMPILER_API bool WriteProjectFile(const CUTF8String& ProjectFilePath, const TSRef<CDiagnostics>& Diagnostics);
 
     VERSECOMPILER_API TOptional<TSRef<CSourceFileSnippet>> FindSnippetByFilePath(const CUTF8StringView& FilePath) const;
@@ -171,6 +174,7 @@ private:
 
     CUTF8String              _FilePath;
     const TSRef<IFileSystem> _FileSystem;
+    TOptional<int32_t>       _MaxNumPersistentVars;
 };
 
 }

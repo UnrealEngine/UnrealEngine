@@ -1045,6 +1045,7 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 	uLang::TSRef<FSolFileSystemBroker> Filesystem = uLang::TSRef<FSolFileSystemBroker>::New();
 	const uLang::TSRef<uLang::CSourceProject> Project = SourceProject->GetProject();
 	uLang::SProjectDesc ProjectDesc = uLang::CSourceProjectWriter::GetProjectDesc(*Project);
+	ProjectDesc._MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread();
 	uLang::SWorkspaceDesc WorkspaceDesc = uLang::CSourceProjectWriter::GetWorkspaceDesc(*Project, VerseProjectFilePathUtf8, uLang::CUTF8String(), ProjectContentDirs);
 
 	// Maps project indices to workspace indices

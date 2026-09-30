@@ -595,6 +595,11 @@ bool FromJSON(const JSONValue& JSON, SPackageRef* Value)
 
 bool FromJSON(const JSONValue& JSON, SProjectDesc* Value)
 {
+    // Ignored when malformed rather than failing the whole project.
+    if (!FromJSON(JSON, "maxNumPersistentVars", &Value->_MaxNumPersistentVars, false))
+    {
+        Value->_MaxNumPersistentVars = EResult::Unspecified;
+    }
     return FromJSON(JSON, "packages", &Value->_Packages, true);
 }
 
@@ -623,6 +628,7 @@ CSourceFileProject::CSourceFileProject(const CUTF8String& ProjectFilePath, const
         ProjectDocument.Parse(ProjectFileContents.AsCString(), ProjectFileContents.ByteLen());
         if (!ProjectDocument.HasParseError() && FromJSON(ProjectDocument, &ProjectDesc))
         {
+            _MaxNumPersistentVars = ProjectDesc._MaxNumPersistentVars;
             for (const SPackageRef& PackageRef : ProjectDesc._Packages)
             {
                 // Add packages to build and skip packages not to build. [Could alternatively pass along `_Build` setting.]

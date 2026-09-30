@@ -153,7 +153,8 @@ bool ToJSON(const SProjectDesc& Value, JSONDocument* JSON)
 
     JSON->SetObject();
 
-    return ToJSON(Value._Packages, "packages", JSON, JSON->GetAllocator());
+    return ToJSON(Value._Packages, "packages", JSON, JSON->GetAllocator())
+        && ToJSON(Value._MaxNumPersistentVars, "maxNumPersistentVars", JSON, JSON->GetAllocator());
 }
 
 bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUTF8String& DestinationDir, const EWriteFlags WriteFlags, SPackageDesc* OutPackageDesc) const
