@@ -4207,8 +4207,8 @@ bool FEdModeLandscape::IsToolEnabled(FName ToolName) const
 		return true;
 	}
 
-	// Other tools are available if there is an existing landscape.
-	if (GetLandscapeList().Num() > 0)
+	// Other tools require an existing landscape that can be edited (e.g. its ALandscape actor must be loaded).
+	if (GetLandscapeList().Num() > 0 && CanEditCurrentTarget())
 	{
 		return true;
 	}
