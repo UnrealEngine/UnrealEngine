@@ -11,6 +11,7 @@
 
 class UMaterial;
 class UMaterialExpression;
+class UMaterialExpressionComment;
 class UMaterialFunction;
 class UMaterialParameterCollection;
 class FJsonValue;
@@ -117,6 +118,67 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MaterialToolset")
 	static TArray<UMaterialExpression*> GetExpressions(UObject* MaterialOrFunction);
+
+	/**
+	 * Changes one or more properties of an existing comment box, leaving the rest untouched.
+	 *
+	 * Comment boxes are the titled, colored rectangles used to annotate and group a region of
+	 * material logic. They are stored separately from expressions, so GetExpressions does not
+	 * return them.
+	 *
+	 * Every property is optional: omit one to keep its current value. To recolor a comment
+	 * without disturbing its text or geometry, pass only Color.
+	 * @param CommentBox The comment box to modify.
+	 * @param Text Text displayed in the comment header.
+	 * @param Position Position of the comment box as (X, Y).
+	 * @param Size Size of the comment box as (Width, Height). Values below 1 are clamped to 1.
+	 * @param Color Color to style the comment with.
+	 * @param FontSize Size of the comment text. Clamped to between 1 and 1000.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MaterialToolset")
+	static void UpdateComment(UMaterialExpressionComment* CommentBox, TOptional<FString> Text, TOptional<FIntPoint> Position, TOptional<FIntPoint> Size, TOptional<FLinearColor> Color, TOptional<int32> FontSize);
+
+	/**
+	 * Returns the comment boxes in a Material or MaterialFunction graph.
+	 *
+	 * Comments are stored separately from expressions, so GetExpressions does not return them.
+	 * @param MaterialOrFunction The Material or MaterialFunction to query.
+	 * @return All comment boxes in the graph.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MaterialToolset")
+	static TArray<UMaterialExpressionComment*> GetComments(UObject* MaterialOrFunction);
+
+	/**
+	 * Adds a comment box to a Material or MaterialFunction graph.
+	 *
+	 * Comment boxes are the titled, colored rectangles used to annotate and group a region of
+	 * material logic. The comment is placed in the root graph.
+	 * @param MaterialOrFunction The Material or MaterialFunction to add the comment to.
+	 * @param Text Text displayed in the comment header.
+	 * @param X X position of the comment box.
+	 * @param Y Y position of the comment box.
+	 * @param SizeX Width of the comment box. Values below 1 are clamped to 1.
+	 * @param SizeY Height of the comment box. Values below 1 are clamped to 1.
+	 * @return The newly created comment box.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MaterialToolset")
+	static UMaterialExpressionComment* AddComment(UObject* MaterialOrFunction, const FString& Text, int32 X = 0, int32 Y = 0, int32 SizeX = 400, int32 SizeY = 100);
+
+	/**
+	 * Removes a comment box from a Material or MaterialFunction graph.
+	 * @param MaterialOrFunction The Material or MaterialFunction that owns the comment box.
+	 * @param CommentBox The comment box to remove.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MaterialToolset")
+	static void DeleteComment(UObject* MaterialOrFunction, UMaterialExpressionComment* CommentBox);
+
+	/**
+	 * Returns the position and size of a comment box as (X, Y, SizeX, SizeY).
+	 * @param CommentBox The comment box to measure.
+	 * @return Four values: X, Y, SizeX, SizeY.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MaterialToolset")
+	static TArray<int32> GetCommentBounds(UMaterialExpressionComment* CommentBox);
 
 	/**
 	 * Automatically arranges all expression nodes in a Material or MaterialFunction graph.

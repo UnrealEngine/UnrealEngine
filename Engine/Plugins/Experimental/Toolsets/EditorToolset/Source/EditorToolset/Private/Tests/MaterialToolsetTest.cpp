@@ -11,6 +11,7 @@
 #include "MaterialEditingLibrary.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
@@ -252,6 +253,333 @@ void FMaterialToolsetSpec::Define()
 			const int32 CountBefore = UMaterialToolset::GetExpressions(Function).Num();
 			UMaterialToolset::DeleteExpression(Function, Expr);
 			TestEqual(TEXT("One fewer"), UMaterialToolset::GetExpressions(Function).Num(), CountBefore - 1);
+		});
+	});
+
+	Describe(TEXT("AddComment / GetComments / DeleteComment / GetCommentBounds / UpdateComment"), [this]()
+	{
+		It(TEXT("adds a comment box to a Material with the requested bounds"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(
+				Material, TEXT("Region"), 10, 20, 500, 200);
+			if (TestNotNull(TEXT("Created"), Comment))
+			{
+				TestEqual(TEXT("Text"), Comment->Text, FString(TEXT("Region")));
+				TestEqual(TEXT("Bounds"), UMaterialToolset::GetCommentBounds(Comment), TArray<int32>({10, 20, 500, 200}));
+			}
+		});
+
+		It(TEXT("adds a comment box to a MaterialFunction"), [this]()
+		{
+			UMaterialFunction* Function = Sandbox->CreateFunction();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(
+				Function, TEXT("FuncRegion"), 5, 6, 320, 160);
+			if (TestNotNull(TEXT("Created"), Comment))
+			{
+				TestEqual(TEXT("Bounds"), UMaterialToolset::GetCommentBounds(Comment), TArray<int32>({5, 6, 320, 160}));
+			}
+		});
+
+		It(TEXT("clamps sizes below 1 rather than failing"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(
+				Material, TEXT("Tiny"), 0, 0, -50, -50);
+			if (TestNotNull(TEXT("Created"), Comment))
+			{
+				TestEqual(TEXT("Clamped to 1x1"), UMaterialToolset::GetCommentBounds(Comment), TArray<int32>({0, 0, 1, 1}));
+			}
+		});
+
+		It(TEXT("AddComment raises for a non-Material/MaterialFunction"), [this]()
+		{
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::AddComment(Sandbox->CreateMaterial()->GetOuter(), TEXT("Nope"));
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("Expected a Material or MaterialFunction")));
+		});
+
+		It(TEXT("GetComments returns added comments and excludes expressions"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialToolset::AddExpression(Material, UMaterialExpressionConstant::StaticClass());
+			UMaterialToolset::AddComment(Material, TEXT("A"));
+			UMaterialToolset::AddComment(Material, TEXT("B"));
+			TestEqual(TEXT("Two comments"), UMaterialToolset::GetComments(Material).Num(), 2);
+			// Comments live in a separate collection, so GetExpressions must not surface them.
+			for (UMaterialExpression* Expr : UMaterialToolset::GetExpressions(Material))
+			{
+				TestFalse(TEXT("No comment in GetExpressions"), Expr->IsA(UMaterialExpressionComment::StaticClass()));
+			}
+		});
+
+		It(TEXT("GetComments returns added comments (MaterialFunction)"), [this]()
+		{
+			UMaterialFunction* Function = Sandbox->CreateFunction();
+			UMaterialToolset::AddComment(Function, TEXT("A"));
+			TestEqual(TEXT("One comment"), UMaterialToolset::GetComments(Function).Num(), 1);
+		});
+
+		It(TEXT("GetComments raises for a non-Material/MaterialFunction"), [this]()
+		{
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::GetComments(Sandbox->CreateMaterial()->GetOuter());
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("Expected a Material or MaterialFunction")));
+		});
+
+		It(TEXT("DeleteComment removes the comment from the graph"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Material, TEXT("Doomed"));
+			UMaterialToolset::DeleteComment(Material, Comment);
+			TestEqual(TEXT("None left"), UMaterialToolset::GetComments(Material).Num(), 0);
+		});
+
+		It(TEXT("DeleteComment removes the comment from the graph (MaterialFunction)"), [this]()
+		{
+			UMaterialFunction* Function = Sandbox->CreateFunction();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Function, TEXT("Doomed"));
+			UMaterialToolset::DeleteComment(Function, Comment);
+			TestEqual(TEXT("None left"), UMaterialToolset::GetComments(Function).Num(), 0);
+		});
+
+		It(TEXT("DeleteComment raises for a null comment"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::DeleteComment(Material, nullptr);
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("CommentBox must not be null")));
+		});
+
+		It(TEXT("DeleteComment raises when the comment belongs to another Material"), [this]()
+		{
+			UMaterial* Owner = Sandbox->CreateMaterial();
+			UMaterial* Other = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Owner, TEXT("Elsewhere"));
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::DeleteComment(Other, Comment);
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("is not owned by Material")));
+			TestEqual(TEXT("Still owned by original"), UMaterialToolset::GetComments(Owner).Num(), 1);
+		});
+
+		It(TEXT("DeleteComment raises when the comment belongs to another MaterialFunction"), [this]()
+		{
+			UMaterialFunction* Owner = Sandbox->CreateFunction();
+			UMaterialFunction* Other = Sandbox->CreateFunction();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Owner, TEXT("Elsewhere"));
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::DeleteComment(Other, Comment);
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("is not owned by MaterialFunction")));
+		});
+
+		It(TEXT("GetCommentBounds raises for a null comment"), [this]()
+		{
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::GetCommentBounds(nullptr);
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("CommentBox must not be null")));
+		});
+
+		It(TEXT("UpdateComment applies every property"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Material, TEXT("Before"));
+			UMaterialToolset::UpdateComment(Comment, FString(TEXT("After")), FIntPoint(7, 9), FIntPoint(512, 256), FLinearColor(0.9f, 0.4f, 0.1f, 1.0f), 36);
+			TestEqual(TEXT("Text"), Comment->Text, FString(TEXT("After")));
+			TestEqual(TEXT("Bounds"), UMaterialToolset::GetCommentBounds(Comment), TArray<int32>({7, 9, 512, 256}));
+			TestEqual(TEXT("FontSize"), Comment->FontSize, 36);
+			TestEqual(TEXT("Color"), Comment->CommentColor, FLinearColor(0.9f, 0.4f, 0.1f, 1.0f));
+		});
+
+		It(TEXT("UpdateComment changes only the color when only Color is supplied"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Material, TEXT("Keep me"), 11, 22, 333, 444);
+			UMaterialToolset::UpdateComment(Comment, {}, {}, {}, FLinearColor(0.0f, 1.0f, 0.0f, 1.0f), {});
+			TestEqual(TEXT("Color changed"), Comment->CommentColor, FLinearColor(0.0f, 1.0f, 0.0f, 1.0f));
+			TestEqual(TEXT("Text preserved"), Comment->Text, FString(TEXT("Keep me")));
+			TestEqual(TEXT("Bounds preserved"), UMaterialToolset::GetCommentBounds(Comment), TArray<int32>({11, 22, 333, 444}));
+			TestEqual(TEXT("FontSize preserved"), Comment->FontSize, 18);
+		});
+
+		It(TEXT("UpdateComment changes only the size when only Size is supplied"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Material, TEXT("Resize me"), 5, 6, 100, 100);
+			UMaterialToolset::UpdateComment(Comment, {}, {}, FIntPoint(800, 600), {}, {});
+			TestEqual(TEXT("Size changed, position preserved"), UMaterialToolset::GetCommentBounds(Comment), TArray<int32>({5, 6, 800, 600}));
+			TestEqual(TEXT("Text preserved"), Comment->Text, FString(TEXT("Resize me")));
+		});
+
+		It(TEXT("UpdateComment changes only the text when only Text is supplied"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Material, TEXT("Old"), 1, 2, 300, 200);
+			UMaterialToolset::UpdateComment(Comment, FString(TEXT("New")), {}, {}, {}, {});
+			TestEqual(TEXT("Text changed"), Comment->Text, FString(TEXT("New")));
+			TestEqual(TEXT("Bounds preserved"), UMaterialToolset::GetCommentBounds(Comment), TArray<int32>({1, 2, 300, 200}));
+		});
+
+		It(TEXT("UpdateComment can clear the text with an explicit empty string"), [this]()
+		{
+			// An empty string is a legal value, distinct from omitting the argument - this is
+			// exactly what TOptional buys over a sentinel default.
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Material, TEXT("Has text"));
+			UMaterialToolset::UpdateComment(Comment, FString(), {}, {}, {}, {});
+			TestEqual(TEXT("Text cleared"), Comment->Text, FString());
+		});
+
+		It(TEXT("UpdateComment with no properties supplied leaves the comment unchanged"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Material, TEXT("Untouched"), 3, 4, 250, 150);
+			UMaterialToolset::UpdateComment(Comment, {}, {}, {}, {}, {});
+			TestEqual(TEXT("Text"), Comment->Text, FString(TEXT("Untouched")));
+			TestEqual(TEXT("Bounds"), UMaterialToolset::GetCommentBounds(Comment), TArray<int32>({3, 4, 250, 150}));
+			TestEqual(TEXT("FontSize"), Comment->FontSize, 18);
+		});
+
+		It(TEXT("UpdateComment clamps size and font rather than failing"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Material, TEXT("Clamp"));
+			UMaterialToolset::UpdateComment(Comment, {}, FIntPoint(1, 1), FIntPoint(-9, -9), {}, 0);
+			TestEqual(TEXT("Size clamped"), UMaterialToolset::GetCommentBounds(Comment), TArray<int32>({1, 1, 1, 1}));
+			TestEqual(TEXT("Font clamped low"), Comment->FontSize, 1);
+
+			UMaterialToolset::UpdateComment(Comment, {}, {}, FIntPoint(10, 10), {}, 5000);
+			TestEqual(TEXT("Font clamped high"), Comment->FontSize, 1000);
+		});
+
+		It(TEXT("UpdateComment raises for a null comment"), [this]()
+		{
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::UpdateComment(nullptr, FString(TEXT("Nope")), {}, {}, {}, {});
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("must not be null")));
+		});
+
+		It(TEXT("undoing a scripted delete restores the comment to the owner's list"), [this]()
+		{
+			// The owner's EditorComments array must be transacted alongside the comment, or undo
+			// revives the object without putting it back in the list, orphaning it.
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Material, TEXT("Undo me"), 5, 6, 200, 100);
+
+			GEditor->BeginTransaction(FText::FromString(TEXT("MaterialToolsetSpec_DeleteComment")));
+			UMaterialToolset::DeleteComment(Material, Comment);
+			GEditor->EndTransaction();
+			TestEqual(TEXT("Deleted"), UMaterialToolset::GetComments(Material).Num(), 0);
+
+			GEditor->UndoTransaction();
+
+			TArray<UMaterialExpressionComment*> Restored = UMaterialToolset::GetComments(Material);
+			if (TestEqual(TEXT("Back in the owner's list"), Restored.Num(), 1))
+			{
+				TestSamePtr(TEXT("Same object restored"), Restored[0], Comment);
+				// A restored comment must be usable again, not a rejected stale handle.
+				UMaterialToolset::UpdateComment(Comment, FString(TEXT("Alive")), {}, {}, {}, {});
+				TestEqual(TEXT("Usable after undo"), Comment->Text, FString(TEXT("Alive")));
+			}
+		});
+
+		It(TEXT("undoing a scripted create removes the comment from the owner's list"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+
+			GEditor->BeginTransaction(FText::FromString(TEXT("MaterialToolsetSpec_AddComment")));
+			UMaterialToolset::AddComment(Material, TEXT("Transient"), 1, 2, 150, 80);
+			GEditor->EndTransaction();
+			TestEqual(TEXT("Created"), UMaterialToolset::GetComments(Material).Num(), 1);
+
+			GEditor->UndoTransaction();
+
+			TestEqual(TEXT("No stale entry left behind"), UMaterialToolset::GetComments(Material).Num(), 0);
+		});
+
+		It(TEXT("undoing a scripted delete in a MaterialFunction restores the comment"), [this]()
+		{
+			UMaterialFunction* Function = Sandbox->CreateFunction();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Function, TEXT("Undo me"));
+
+			GEditor->BeginTransaction(FText::FromString(TEXT("MaterialToolsetSpec_DeleteFuncComment")));
+			UMaterialToolset::DeleteComment(Function, Comment);
+			GEditor->EndTransaction();
+			TestEqual(TEXT("Deleted"), UMaterialToolset::GetComments(Function).Num(), 0);
+
+			GEditor->UndoTransaction();
+
+			TestEqual(TEXT("Back in the owner's list"), UMaterialToolset::GetComments(Function).Num(), 1);
+		});
+
+		It(TEXT("UpdateComment raises for a comment that has already been deleted"), [this]()
+		{
+			// Deleting a comment removes it from the owner's EditorComments but leaves its Outer
+			// pointing at the Material, so an Outer-only check would let a stale handle through
+			// and report success on a garbage object.
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Material, TEXT("Gone"));
+			UMaterialToolset::DeleteComment(Material, Comment);
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::UpdateComment(Comment, FString(TEXT("Zombie")), {}, {}, {}, {});
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("no longer in")));
+			TestEqual(TEXT("Still no comments on the material"), UMaterialToolset::GetComments(Material).Num(), 0);
+		});
+
+		It(TEXT("UpdateComment raises for a deleted comment in a MaterialFunction"), [this]()
+		{
+			UMaterialFunction* Function = Sandbox->CreateFunction();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(Function, TEXT("Gone"));
+			UMaterialToolset::DeleteComment(Function, Comment);
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::UpdateComment(Comment, FString(TEXT("Zombie")), {}, {}, {}, {});
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("no longer in")));
+		});
+
+		It(TEXT("UpdateComment raises for a comment owned by neither a Material nor a MaterialFunction"), [this]()
+		{
+			// A comment whose Outer is a package, not a Material/MaterialFunction, is the orphan
+			// case the library guards against.
+			UMaterialExpressionComment* Orphan = NewObject<UMaterialExpressionComment>(GetTransientPackage());
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::UpdateComment(Orphan, FString(TEXT("Nope")), {}, {}, {}, {});
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("is not owned by a Material or MaterialFunction")));
+		});
+
+		It(TEXT("a comment survives a graph rebuild with its bounds intact"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpressionComment* Comment = UMaterialToolset::AddComment(
+				Material, TEXT("Persisted"), 33, 44, 640, 320);
+			UMaterialToolset::Recompile(Material);
+			TArray<UMaterialExpressionComment*> Comments = UMaterialToolset::GetComments(Material);
+			if (TestEqual(TEXT("Still one comment"), Comments.Num(), 1))
+			{
+				// The rebuild must preserve the same expression object, not just an equivalent
+				// one - a stale handle held across a recompile has to stay valid.
+				TestSamePtr(TEXT("Same object survived the rebuild"), Comments[0], Comment);
+				TestEqual(TEXT("Text"), Comments[0]->Text, FString(TEXT("Persisted")));
+				TestEqual(TEXT("Bounds"), UMaterialToolset::GetCommentBounds(Comments[0]), TArray<int32>({33, 44, 640, 320}));
+			}
 		});
 	});
 

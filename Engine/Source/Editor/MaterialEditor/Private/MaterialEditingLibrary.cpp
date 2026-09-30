@@ -36,8 +36,12 @@
 #include "ShaderCompiler.h"
 #include "UObject/UObjectIterator.h"
 #include "MaterialCachedData.h"
+#include "Materials/MaterialExpressionComment.h"
+#include "GraphEditorSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialEditingLibrary)
+
+#define LOCTEXT_NAMESPACE "MaterialEditingLibrary"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialEditingLibrary, Log, All);
 
@@ -678,6 +682,233 @@ UMaterialExpression* UMaterialEditingLibrary::DuplicateMaterialExpression(UMater
 UMaterialExpression* UMaterialEditingLibrary::CreateMaterialExpressionInFunction(UMaterialFunction* MaterialFunction, TSubclassOf<UMaterialExpression> ExpressionClass, int32 NodePosX, int32 NodePosY)
 {
 	return CreateMaterialExpressionEx(nullptr, MaterialFunction, ExpressionClass, nullptr, NodePosX, NodePosY);
+}
+
+TArray<UMaterialExpressionComment*> UMaterialEditingLibrary::GetMaterialExpressionComments(const UMaterial* Material)
+{
+	if (Material)
+	{
+		return TArray<UMaterialExpressionComment*>(Material->GetEditorComments());
+	}
+
+	return {};
+}
+
+UMaterialExpressionComment* UMaterialEditingLibrary::CreateMaterialExpressionComment(UMaterial* Material, const FString& Text, FText& OutFailureReason, int32 NodePosX, int32 NodePosY, int32 SizeX, int32 SizeY)
+{
+	return CreateMaterialExpressionCommentEx(Material, nullptr, Text, NodePosX, NodePosY, SizeX, SizeY, true, &OutFailureReason);
+}
+
+void UMaterialEditingLibrary::DeleteMaterialExpressionComment(UMaterial* Material, UMaterialExpressionComment* Comment, bool& bOutSuccess, FText& OutFailureReason)
+{
+	bOutSuccess = false;
+	OutFailureReason = FText::GetEmpty();
+
+	if (!Material)
+	{
+		OutFailureReason = LOCTEXT("DeleteCommentInMaterial_NullMaterial", "Material must not be null.");
+		return;
+	}
+	if (!Comment)
+	{
+		OutFailureReason = LOCTEXT("DeleteCommentInMaterial_NullComment", "Comment must not be null.");
+		return;
+	}
+	if (Comment->GetOuter() != Material)
+	{
+		OutFailureReason = FText::Format(
+			LOCTEXT("DeleteCommentInMaterial_NotOwned", "Comment '{0}' is not owned by Material '{1}'."),
+			FText::FromString(Comment->GetPathName()),
+			FText::FromString(Material->GetPathName()));
+		return;
+	}
+
+	bOutSuccess = DeleteMaterialExpressionCommentEx(Material, nullptr, Comment, &OutFailureReason);
+}
+
+UMaterialExpressionComment* UMaterialEditingLibrary::CreateMaterialExpressionCommentEx(UMaterial* Material, UMaterialFunction* MaterialFunction, const FString& Text, int32 NodePosX, int32 NodePosY, int32 SizeX, int32 SizeY, bool bAllowMarkingPackageDirty, FText* OutFailureReason)
+{
+	if (OutFailureReason)
+	{
+		*OutFailureReason = FText::GetEmpty();
+	}
+
+	if (!Material && !MaterialFunction)
+	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = LOCTEXT("CreateComment_NoOwner", "Either a Material or a MaterialFunction must be supplied.");
+		}
+		return nullptr;
+	}
+
+	UObject* ExpressionOuter = Material;
+	if (MaterialFunction)
+	{
+		ExpressionOuter = MaterialFunction;
+	}
+
+	UMaterialExpressionComment* NewComment = NewObject<UMaterialExpressionComment>(ExpressionOuter, NAME_None, RF_Transactional);
+
+	if (Material)
+	{
+		// EditorComments lives on the editor-only data, so record that object for undo too -
+		// otherwise undoing a scripted create leaves a stale entry in the owner's list.
+		Material->Modify();
+		if (UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData())
+		{
+			EditorOnlyData->Modify();
+		}
+		Material->GetExpressionCollection().AddComment(NewComment);
+		NewComment->Material = Material;
+	}
+
+	if (MaterialFunction && !Material)
+	{
+		MaterialFunction->Modify();
+		MaterialFunction->GetEditorOnlyData()->Modify();
+		MaterialFunction->GetExpressionCollection().AddComment(NewComment);
+		NewComment->Function = MaterialFunction;
+	}
+
+	NewComment->MaterialExpressionEditorX = NodePosX;
+	NewComment->MaterialExpressionEditorY = NodePosY;
+	NewComment->SizeX = FMath::Max(SizeX, 1);
+	NewComment->SizeY = FMath::Max(SizeY, 1);
+	NewComment->Text = Text;
+	NewComment->CommentColor = GetDefault<UGraphEditorSettings>()->DefaultCommentNodeTitleColor;
+
+	if (bAllowMarkingPackageDirty)
+	{
+		NewComment->MarkPackageDirty();
+	}
+
+	return NewComment;
+}
+
+bool UMaterialEditingLibrary::DeleteMaterialExpressionCommentEx(UMaterial* Material, UMaterialFunction* MaterialFunction, UMaterialExpressionComment* Comment, FText* OutFailureReason)
+{
+	if (OutFailureReason)
+	{
+		*OutFailureReason = FText::GetEmpty();
+	}
+
+	if (!Comment)
+	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = LOCTEXT("DeleteComment_NullComment", "Comment must not be null.");
+		}
+		return false;
+	}
+
+	if (!Material && !MaterialFunction)
+	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = LOCTEXT("DeleteComment_NoOwner", "Either a Material or a MaterialFunction must be supplied.");
+		}
+		return false;
+	}
+
+	UObject* Owner = Material ? static_cast<UObject*>(Material) : static_cast<UObject*>(MaterialFunction);
+	FMaterialExpressionCollection& Collection = Material ? Material->GetExpressionCollection() : MaterialFunction->GetExpressionCollection();
+	if (!Collection.EditorComments.Contains(Comment))
+	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = FText::Format(
+				LOCTEXT("DeleteComment_NotOwned", "Comment '{0}' is not in the comment list of '{1}'."),
+				FText::FromString(Comment->GetPathName()),
+				FText::FromString(Owner->GetPathName()));
+		}
+		return false;
+	}
+
+	// Record the owner as well as the comment: EditorComments lives on the editor-only data, and
+	// undoing a delete that only transacted the comment would restore the object without putting
+	// it back in the owner's list, orphaning it.
+	if (Material)
+	{
+		Material->Modify();
+		if (UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData())
+		{
+			EditorOnlyData->Modify();
+		}
+	}
+	else
+	{
+		MaterialFunction->Modify();
+		MaterialFunction->GetEditorOnlyData()->Modify();
+	}
+
+	Comment->Modify();
+	Collection.RemoveComment(Comment);
+	Comment->MarkAsGarbage();
+	Owner->MarkPackageDirty();
+
+	return true;
+}
+
+void UMaterialEditingLibrary::UpdateMaterialExpressionComment(UMaterialExpressionComment* Comment, const FString& Text, int32 NodePosX, int32 NodePosY, int32 SizeX, int32 SizeY, FLinearColor CommentColor, bool& bOutSuccess, FText& OutFailureReason, int32 FontSize)
+{
+	bOutSuccess = false;
+	OutFailureReason = FText::GetEmpty();
+
+	if (!Comment)
+	{
+		OutFailureReason = LOCTEXT("UpdateComment_NullComment", "Comment must not be null.");
+		return;
+	}
+
+	UObject* Outer = Comment->GetOuter();
+	UMaterial* OwnerMaterial = Cast<UMaterial>(Outer);
+	UMaterialFunction* OwnerFunction = Cast<UMaterialFunction>(Outer);
+	if (!OwnerMaterial && !OwnerFunction)
+	{
+		OutFailureReason = FText::Format(
+			LOCTEXT("UpdateComment_BadOwner", "Comment '{0}' is not owned by a Material or MaterialFunction (outer is '{1}')."),
+			FText::FromString(Comment->GetPathName()),
+			FText::FromString(GetNameSafe(Outer ? Outer->GetClass() : nullptr)));
+		return;
+	}
+
+	const TConstArrayView<TObjectPtr<UMaterialExpressionComment>> OwnerComments = OwnerMaterial ? OwnerMaterial->GetEditorComments() : OwnerFunction->GetEditorComments();
+	if (!OwnerComments.Contains(Comment))
+	{
+		OutFailureReason = FText::Format(
+			LOCTEXT("UpdateComment_NotInOwner", "Comment '{0}' is no longer in the comment list of '{1}'; it may have been deleted."),
+			FText::FromString(Comment->GetPathName()),
+			FText::FromString(Outer->GetPathName()));
+		return;
+	}
+
+	Comment->Modify();
+	Comment->Text = Text;
+	Comment->MaterialExpressionEditorX = NodePosX;
+	Comment->MaterialExpressionEditorY = NodePosY;
+	Comment->SizeX = FMath::Max(SizeX, 1);
+	Comment->SizeY = FMath::Max(SizeY, 1);
+	Comment->CommentColor = CommentColor;
+	Comment->FontSize = FMath::Clamp(FontSize, 1, 1000);
+	Comment->MarkPackageDirty();
+
+	bOutSuccess = true;
+}
+
+void UMaterialEditingLibrary::GetMaterialExpressionCommentBounds(const UMaterialExpressionComment* Comment, int32& NodePosX, int32& NodePosY, int32& SizeX, int32& SizeY)
+{
+	NodePosX = 0;
+	NodePosY = 0;
+	SizeX = 0;
+	SizeY = 0;
+	if (Comment)
+	{
+		NodePosX = Comment->MaterialExpressionEditorX;
+		NodePosY = Comment->MaterialExpressionEditorY;
+		SizeX = Comment->SizeX;
+		SizeY = Comment->SizeY;
+	}
 }
 
 
@@ -1382,6 +1613,48 @@ void UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(UMaterialFuncti
 
 		MaterialFunction->MarkPackageDirty();
 	}
+}
+
+TArray<UMaterialExpressionComment*> UMaterialEditingLibrary::GetMaterialFunctionExpressionComments(const UMaterialFunction* MaterialFunction)
+{
+	if (MaterialFunction)
+	{
+		return TArray<UMaterialExpressionComment*>(MaterialFunction->GetEditorComments());
+	}
+
+	return {};
+}
+
+UMaterialExpressionComment* UMaterialEditingLibrary::CreateMaterialExpressionCommentInFunction(UMaterialFunction* MaterialFunction, const FString& Text, FText& OutFailureReason, int32 NodePosX, int32 NodePosY, int32 SizeX, int32 SizeY)
+{
+	return CreateMaterialExpressionCommentEx(nullptr, MaterialFunction, Text, NodePosX, NodePosY, SizeX, SizeY, true, &OutFailureReason);
+}
+
+void UMaterialEditingLibrary::DeleteMaterialExpressionCommentInFunction(UMaterialFunction* MaterialFunction, UMaterialExpressionComment* Comment, bool& bOutSuccess, FText& OutFailureReason)
+{
+	bOutSuccess = false;
+	OutFailureReason = FText::GetEmpty();
+
+	if (!MaterialFunction)
+	{
+		OutFailureReason = LOCTEXT("DeleteCommentInFunction_NullFunction", "MaterialFunction must not be null.");
+		return;
+	}
+	if (!Comment)
+	{
+		OutFailureReason = LOCTEXT("DeleteCommentInFunction_NullComment", "Comment must not be null.");
+		return;
+	}
+	if (Comment->GetOuter() != MaterialFunction)
+	{
+		OutFailureReason = FText::Format(
+			LOCTEXT("DeleteCommentInFunction_NotOwned", "Comment '{0}' is not owned by MaterialFunction '{1}'."),
+			FText::FromString(Comment->GetPathName()),
+			FText::FromString(MaterialFunction->GetPathName()));
+		return;
+	}
+
+	bOutSuccess = DeleteMaterialExpressionCommentEx(nullptr, MaterialFunction, Comment, &OutFailureReason);
 }
 
 void UMaterialEditingLibrary::UpdateMaterialFunctionInternal(FMaterialUpdateContext& UpdateContext, UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial)
@@ -2263,3 +2536,5 @@ UMaterialInterface* UMaterialEditingLibrary::GetNaniteOverrideMaterial(UMaterial
 {
 	return Material->GetNaniteOverride();
 }
+
+#undef LOCTEXT_NAMESPACE
