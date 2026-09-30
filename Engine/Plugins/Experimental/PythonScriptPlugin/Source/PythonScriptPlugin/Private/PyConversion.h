@@ -104,6 +104,11 @@ namespace PyConversion
 	FPyConversionResult PythonizeStruct(UScriptStruct* Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState = ESetErrorState::Yes);
 	PyObject* PythonizeStruct(UScriptStruct* Val, const ESetErrorState SetErrorState = ESetErrorState::Yes);
 
+	/** Conversion for enum types */
+	FPyConversionResult NativizeEnum(PyObject* PyObj, UEnum*& OutVal, const ESetErrorState SetErrorState = ESetErrorState::Yes);
+	FPyConversionResult PythonizeEnum(UEnum* Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState = ESetErrorState::Yes);
+	PyObject* PythonizeEnum(UEnum* Val, const ESetErrorState SetErrorState = ESetErrorState::Yes);
+
 	/** Conversion for enum entries */
 	FPyConversionResult NativizeEnumEntry(PyObject* PyObj, const UEnum* EnumType, int64& OutVal, const ESetErrorState SetErrorState = ESetErrorState::Yes);
 	FPyConversionResult PythonizeEnumEntry(const int64 Val, const UEnum* EnumType, PyObject*& OutPyObj, const ESetErrorState SetErrorState = ESetErrorState::Yes);

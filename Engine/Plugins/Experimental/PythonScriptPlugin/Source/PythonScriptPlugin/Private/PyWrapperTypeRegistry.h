@@ -429,9 +429,6 @@ public:
 	/** True if we have wrapped type for the given object name */
 	bool HasWrappedTypeForObjectName(const FSoftObjectPath& InName) const;
 
-	/** Get the best wrapped type for the given object */
-	PyTypeObject* GetWrappedTypeForObject(const UObject* InObj) const;
-
 	/** Generate a wrapped type for the given class (only if this class has not yet been registered; will also register the type) */
 	PyTypeObject* GenerateWrappedClassType(const UClass* InClass, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences, TSet<FName>& OutDirtyModules, const EPyTypeGenerationFlags InGenerationFlags = EPyTypeGenerationFlags::None);
 

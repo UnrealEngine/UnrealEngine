@@ -610,7 +610,8 @@ PyObject* PythonizeStruct(UScriptStruct* Val, const ESetErrorState SetErrorState
 
 void EnsureWrappedBlueprintEnumType(const UEnum* EnumType)
 {
-	if (PyGenUtil::IsBlueprintGeneratedEnum(EnumType))
+	// Nativizing Python None yields a null enum, which IsBlueprintGeneratedEnum would not check
+	if (EnumType && PyGenUtil::IsBlueprintGeneratedEnum(EnumType))
 	{
 		FPyWrapperTypeRegistry& PyWrapperTypeRegistry = FPyWrapperTypeRegistry::Get();
 
@@ -622,6 +623,40 @@ void EnsureWrappedBlueprintEnumType(const UEnum* EnumType)
 		PyWrapperTypeRegistry.GenerateWrappedTypesForReferences(GeneratedWrappedTypeReferences, DirtyModules);
 		PyWrapperTypeRegistry.NotifyModulesDirtied(DirtyModules);
 	}
+}
+
+FPyConversionResult NativizeEnum(PyObject* PyObj, UEnum*& OutVal, const ESetErrorState SetErrorState)
+{
+	UEnum* Enum = nullptr;
+
+	if (PyType_Check(PyObj) && PyType_IsSubtype((PyTypeObject*)PyObj, &PyWrapperEnumType))
+	{
+		Enum = FPyWrapperEnumMetaData::GetEnum((PyTypeObject*)PyObj);
+	}
+
+	if (Enum || NativizeObject(PyObj, (UObject*&)Enum, UEnum::StaticClass(), SetErrorState))
+	{
+		EnsureWrappedBlueprintEnumType(Enum);
+
+		OutVal = Enum;
+		return FPyConversionResult::Success();
+	}
+
+	PYCONVERSION_RETURN(FPyConversionResult::Failure(), TEXT("NativizeEnum"), *FString::Printf(TEXT("Cannot nativize '%s' as 'Enum'"), *PyUtil::GetFriendlyTypename(PyObj)));
+}
+
+FPyConversionResult PythonizeEnum(UEnum* Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
+{
+	EnsureWrappedBlueprintEnumType(Val);
+
+	return PythonizeObject(Val, OutPyObj, SetErrorState);
+}
+
+PyObject* PythonizeEnum(UEnum* Val, const ESetErrorState SetErrorState)
+{
+	PyObject* Obj = nullptr;
+	PythonizeEnum(Val, Obj, SetErrorState);
+	return Obj;
 }
 
 FPyConversionResult NativizeEnumEntry(PyObject* PyObj, const UEnum* EnumType, int64& OutVal, const ESetErrorState SetErrorState)

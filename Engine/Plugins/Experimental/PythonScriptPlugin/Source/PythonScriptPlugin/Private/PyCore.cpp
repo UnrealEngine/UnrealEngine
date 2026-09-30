@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PyCore.h"
+#include "PyConversion.h"
 #include "PyGIL.h"
 #include "PyGenUtil.h"
 #include "PyReferenceCollector.h"
@@ -1928,7 +1929,7 @@ PyObject* GetTypeFromEnum(PyObject* InSelf, PyObject* InArgs)
 	check(PyObj);
 
 	UEnum* Enum = nullptr;
-	if (!PyConversion::Nativize(PyObj, Enum))
+	if (!PyConversion::NativizeEnum(PyObj, Enum))
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, TEXT("get_type_from_enum"), *FString::Printf(TEXT("Parameter must be a 'Enum' not '%s'"), *PyUtil::GetFriendlyTypename(PyObj)));
 		return nullptr;

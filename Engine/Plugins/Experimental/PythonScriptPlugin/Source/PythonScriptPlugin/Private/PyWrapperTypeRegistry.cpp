@@ -1379,34 +1379,6 @@ bool FPyWrapperTypeRegistry::HasWrappedTypeForObjectName(const FSoftObjectPath& 
 	return GeneratedWrappedTypes.Contains(InName);
 }
 
-PyTypeObject* FPyWrapperTypeRegistry::GetWrappedTypeForObject(const UObject* InObj) const
-{
-	if (const UClass* Class = Cast<const UClass>(InObj))
-	{
-		return GetWrappedClassType(Class);
-	}
-
-	if (const UScriptStruct* Struct = Cast<const UScriptStruct>(InObj))
-	{
-		return GetWrappedStructType(Struct);
-	}
-
-	if (const UEnum* Enum = Cast<const UEnum>(InObj))
-	{
-		return GetWrappedEnumType(Enum);
-	}
-
-	if (const UFunction* Func = Cast<const UFunction>(InObj))
-	{
-		if (Func->HasAnyFunctionFlags(FUNC_Delegate))
-		{
-			return GetWrappedDelegateType(Func);
-		}
-	}
-
-	return nullptr;
-}
-
 PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InClass, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences, TSet<FName>& OutDirtyModules, const EPyTypeGenerationFlags InGenerationFlags)
 {
 	SCOPE_SECONDS_ACCUMULATOR(STAT_GenerateWrappedClassTotalTime);
