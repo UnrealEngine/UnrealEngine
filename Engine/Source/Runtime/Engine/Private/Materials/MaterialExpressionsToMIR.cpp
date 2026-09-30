@@ -5296,11 +5296,41 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 	Em.Output(0, Prototype);
 }
 
-// Utility to input a MaterialAttributes value, or return the default instance (with each attribute set to zero). 
+static bool IsFloatMaterialAttributesSlot(int32 SlotIndex)
+{
+	switch (MaterialAttributesAggregate::Get()->Attributes[SlotIndex].Type)
+	{
+		case EMaterialAggregateAttributeType::Float1:
+		case EMaterialAggregateAttributeType::Float2:
+		case EMaterialAggregateAttributeType::Float3:
+		case EMaterialAggregateAttributeType::Float4:
+			return true;
+		default:
+			return false;
+	}
+}
+
+// Utility to input a MaterialAttributes value, or return the default instance (with each attribute set to zero).
 static FValueRef InputDefaultMaterialAttributes(MIR::FEmitter& Em, FExpressionInput* Input)
 {
 	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
-	FValueRef Value = Em.CheckIsAggregate(Em.TryInput(Input), MaterialAttributes);
+	FValueRef Value = Em.TryInput(Input);
+
+	// Compatibility profile: legacy content can pass a non-MaterialAttributes value through a MaterialAttributes function input.
+	// The legacy translator compiles the graph once per attribute, so that value stands in for every attribute. Broadcast it to the float slots,
+	// leaving non-float slots (e.g. ShadingModel, FrontMaterial) and custom outputs at their defaults.
+	if (Em.IsCompatibilityProfile() && Value.IsValid() && Value->Type.IsPrimitive())
+	{
+		MIR::TTemporaryArray<FValueRef> SlotValues{ MaterialAttributes->Attributes.Num() };
+		for (int32 i = 0; i < MaterialAttributes->Attributes.Num(); ++i)
+		{
+			const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
+			SlotValues[i] = (IsFloatMaterialAttributesSlot(i) && !bIsCustomOutputSlot) ? Value : FValueRef{};
+		}
+		return Em.Aggregate(MaterialAttributes, {}, SlotValues);
+	}
+
+	Value = Em.CheckIsAggregate(Value, MaterialAttributes);
 	return Value ? Value : Em.Aggregate(MaterialAttributes);
 }
 

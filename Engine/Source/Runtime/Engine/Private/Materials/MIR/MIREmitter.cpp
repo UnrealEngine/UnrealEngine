@@ -3878,6 +3878,37 @@ static FValueRef TryFoldOperator(FEmitter& Emitter, EOperator Op, FValueRef A, F
 	return {};
 }
 
+// UI prevents connecting a full FMaterialAttributes value to an operator input, but legacy content has that pattern.
+// The legacy translator compiles such a value as the slot of whichever material attribute is being compiled, so the operator
+// result differs per attribute. Mirror that by applying the operator to every slot and returning a MaterialAttributes value.
+// The consumer then selects the slot for its attribute, e.g. ExtractAttributeIfMaterialAttributes on a Set/MakeMaterialAttributes pin.
+// Slots whose type the operator rejects hold a deferred error, reported only if a consumer reads that slot.
+static TOptional<FValueRef> TryLiftOperatorOverMaterialAttributes(FEmitter& Emitter, EOperator Op, FValueRef A, FValueRef B, FValueRef C)
+{
+	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
+	auto IsMaterialAttributes = [MaterialAttributes](FValueRef Value)
+	{
+		return Value && Value->Type.AsAggregate() == MaterialAttributes;
+	};
+	if (!IsMaterialAttributes(A) && !IsMaterialAttributes(B) && !IsMaterialAttributes(C))
+	{
+		return {};
+	}
+
+	auto GetSlot = [&Emitter, &IsMaterialAttributes](FValueRef Value, int32 Index)
+	{
+		return IsMaterialAttributes(Value) ? Emitter.Subscript(Value, Index) : Value;
+	};
+
+	TTemporaryArray<FValueRef> SlotValues{ MaterialAttributes->Attributes.Num() };
+	for (int32 Index = 0; Index < SlotValues.Num(); ++Index)
+	{
+		// Operator returns null for a null slot, so an unassigned custom output stays unassigned.
+		SlotValues[Index] = Emitter.Operator(Op, GetSlot(A, Index), GetSlot(B, Index), GetSlot(C, Index));
+	}
+	return Emitter.Aggregate(MaterialAttributes, {}, SlotValues);
+}
+
 static FValueRef PatchOperatorArgumentsForCompatibilityProfile(FEmitter& Emitter, EOperator Op, FValueRef& A, FValueRef& B, FValueRef& C)
 {
 	// Leave non-primitive arguments to the normal validator.
@@ -4020,6 +4051,11 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 
 	if (IsCompatibilityProfile())
 	{
+		if (TOptional<FValueRef> Lifted = TryLiftOperatorOverMaterialAttributes(*this, Op, A, B, C))
+		{
+			return *Lifted;
+		}
+
 		if (FValueRef ErrorValue = PatchOperatorArgumentsForCompatibilityProfile(*this, Op, A, B, C))
 		{
 			return Check(ErrorValue, A, B, C);
