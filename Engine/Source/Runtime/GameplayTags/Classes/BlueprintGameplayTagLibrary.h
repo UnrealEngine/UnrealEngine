@@ -220,6 +220,16 @@ class UBlueprintGameplayTagLibrary : public UBlueprintFunctionLibrary
 	static GAMEPLAYTAGS_API FGameplayTagQuery MakeGameplayTagQuery_MatchAnyTags(const FGameplayTagContainer& InTags);
 
 	/**
+	 * Creates a literal FGameplayTagQuery with a prepopulated AnyTagsExactMatch expression
+	 *
+	 * @param	InTags	value to set the FGameplayTagQuery expression
+	 *
+	 * @return	The literal FGameplayTagQuery
+	 */
+	UFUNCTION(BlueprintPure, Category = "GameplayTags", meta = (BlueprintThreadSafe))
+	static GAMEPLAYTAGS_API FGameplayTagQuery MakeGameplayTagQuery_ExactMatchAnyTags(const FGameplayTagContainer& InTags);
+
+	/**
 	 * Creates a literal FGameplayTagQuery with a prepopulated AllTagsMatch expression
 	 *
 	* @param	InTags	value to set the FGameplayTagQuery expression
@@ -228,6 +238,16 @@ class UBlueprintGameplayTagLibrary : public UBlueprintFunctionLibrary
 	 */
 	UFUNCTION(BlueprintPure, Category = "GameplayTags", meta = (BlueprintThreadSafe))
 	static GAMEPLAYTAGS_API FGameplayTagQuery MakeGameplayTagQuery_MatchAllTags(const FGameplayTagContainer& InTags);
+
+	/**
+	 * Creates a literal FGameplayTagQuery with a prepopulated AllTagsExactMatch expression
+	 *
+	 * @param	InTags	value to set the FGameplayTagQuery expression
+	 *
+	 * @return	The literal FGameplayTagQuery
+	 */
+	UFUNCTION(BlueprintPure, Category = "GameplayTags", meta = (BlueprintThreadSafe))
+	static GAMEPLAYTAGS_API FGameplayTagQuery MakeGameplayTagQuery_ExactMatchAllTags(const FGameplayTagContainer& InTags);
 
 	/**
 	 * Creates a literal FGameplayTagQuery with a prepopulated NoTagsMatch expression

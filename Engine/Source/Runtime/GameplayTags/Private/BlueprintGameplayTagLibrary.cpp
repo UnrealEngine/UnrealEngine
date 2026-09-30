@@ -192,9 +192,19 @@ FGameplayTagQuery UBlueprintGameplayTagLibrary::MakeGameplayTagQuery_MatchAnyTag
 	return FGameplayTagQuery::MakeQuery_MatchAnyTags(InTags);
 }
 
+FGameplayTagQuery UBlueprintGameplayTagLibrary::MakeGameplayTagQuery_ExactMatchAnyTags(const FGameplayTagContainer& InTags)
+{
+	return FGameplayTagQuery::MakeQuery_ExactMatchAnyTags(InTags);
+}
+
 FGameplayTagQuery UBlueprintGameplayTagLibrary::MakeGameplayTagQuery_MatchAllTags(const FGameplayTagContainer& InTags)
 {
 	return FGameplayTagQuery::MakeQuery_MatchAllTags(InTags);
+}
+
+FGameplayTagQuery UBlueprintGameplayTagLibrary::MakeGameplayTagQuery_ExactMatchAllTags(const FGameplayTagContainer& InTags)
+{
+	return FGameplayTagQuery::MakeQuery_ExactMatchAllTags(InTags);
 }
 
 FGameplayTagQuery UBlueprintGameplayTagLibrary::MakeGameplayTagQuery_MatchNoTags(const FGameplayTagContainer& InTags)
