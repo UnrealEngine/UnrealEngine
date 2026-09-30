@@ -827,7 +827,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 					// ground hit (before wheel-radius offset) so the resim path can
 					// recompute spring length from the vehicle's actual position via
 					// ray-plane intersection.
-					if (bWriteCache)
+					if (WriteCacheFrame != nullptr)
 					{
 						FCachedSuspensionRaycast& Cache = WriteCacheFrame->Raycasts[NodeIdx];
 						Cache.bHasHit = bHasActualHit;
