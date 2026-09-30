@@ -15,6 +15,7 @@
 #include "TestHarness.h"
 #include "Tests/WarnFilterScope.h"
 
+#include <atomic>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
@@ -41,12 +42,48 @@ static constexpr FCacheToTest GCachesToTest[] =
 	return FValue::Compress(FSharedBuffer::MakeView(MakeMemoryView<uint32>({Value})));
 }
 
+/** Creates a value of consecutive uint32 values that start at FirstValue, which lets a chunk be checked by its offset. */
+[[nodiscard]] static FValue CreateIndexValue(uint32 FirstValue, uint32 ValueCount)
+{
+	FUniqueBuffer Buffer = FUniqueBuffer::Alloc(ValueCount * sizeof(uint32));
+	uint32* Values = static_cast<uint32*>(Buffer.GetData());
+	for (uint32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
+	{
+		Values[ValueIndex] = FirstValue + ValueIndex;
+	}
+	return FValue::Compress(Buffer.MoveToShared());
+}
+
+/** Returns whether the data is consecutive uint32 values that start at FirstValue. */
+[[nodiscard]] static bool IsIndexData(const FSharedBuffer& Data, uint32 FirstValue)
+{
+	const uint32* Values = static_cast<const uint32*>(Data.GetData());
+	for (uint64 ValueIndex = 0, ValueCount = Data.GetSize() / sizeof(uint32); ValueIndex < ValueCount; ++ValueIndex)
+	{
+		if (Values[ValueIndex] != FirstValue + uint32(ValueIndex))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 [[nodiscard]] static ICacheEx* CreateVerifyTestCache(const FCacheToTest& CacheToTest, ECacheVerifyPolicy Policy = DefaultCacheVerifyPolicy)
 {
 	FCacheKeyFilter MatchAllFilter = FCacheKeyFilter::Parse(nullptr, nullptr, nullptr, 100.0f);
 	ICacheEx* Cache = CacheToTest.Create();
 	Cache->Verify(MatchAllFilter, Policy, {});
 	return Cache;
+}
+
+/** Suppresses the verbose verify log output so the verify tests are not coupled to exact log strings. */
+[[nodiscard]] static FWarnFilterScope FilterVerifyLogs()
+{
+	return FWarnFilterScope([](const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)
+	{
+		return Category == "LogDerivedDataCache" &&
+			(Verbosity == ELogVerbosity::Display || Verbosity == ELogVerbosity::Warning);
+	});
 }
 
 TEST_CASE("DerivedData::Cache::PartialRecordPropagation", "[DerivedData]")
@@ -66,119 +103,103 @@ TEST_CASE("DerivedData::Cache::PartialRecordPropagation", "[DerivedData]")
 	const FValueWithId Value0(Id0, CreateTestValue(0));
 	const FValueWithId Value1(Id1, CreateTestValue(1));
 	const FValueWithId Value2(Id2, CreateTestValue(2));
+	const FValueWithId Value0Diff(Id0, CreateTestValue(3));
 	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({0, 1, 2}))};
 
-	Store0->AddRecord(Key, {Value0, Value1.RemoveData(), Value2.RemoveData()});
-	Store1->AddRecord(Key, {Value0, Value1, Value2.RemoveData()});
-	Store2->AddRecord(Key, {Value0, Value1, Value2});
-
-	FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Default);
-	PolicyBuilder.AddValuePolicy(Id0, ECachePolicy::Local);
-
-	FRequestOwner Owner(EPriority::Normal);
-	Cache->Get({{{TEXTVIEW("PropagatePartial")}, Key, PolicyBuilder.Build(), 12345}}, Owner, [](FCacheGetResponse&& Response)
+	SECTION("Each store is asked only for the values that earlier stores did not provide")
 	{
-		CHECK(Response.UserData == 12345);
-		CHECK(Response.Status == EStatus::Ok);
-		CHECK(Response.Record.GetValues().Num() == 3);
-		CHECK(Algo::AllOf(Response.Record.GetValues(), &FValue::HasData));
-	});
+		Store0->AddRecord(Key, {Value0, Value1.RemoveData(), Value2.RemoveData()});
+		Store1->AddRecord(Key, {Value0, Value1, Value2.RemoveData()});
+		Store2->AddRecord(Key, {Value0, Value1, Value2});
 
-	// Check that every value is requested from Store0.
-	CHECK(Store0->GetTotalRequestCount() == 1);
-	CHECK(Store1->GetTotalRequestCount() == 0);
-	CHECK(Store2->GetTotalRequestCount() == 0);
-	REQUIRE(Store0->GetGetRequests().Num() == 1);
-	const FCacheGetRequest& Request0 = Store0->GetGetRequests()[0];
-	CHECK(Request0.Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
-	CHECK(Request0.Policy.GetValuePolicy(Id0) == ECachePolicy::Local);
-	CHECK(Request0.Policy.GetValuePolicies().Num() == 1);
+		FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Default);
+		PolicyBuilder.AddValuePolicy(Id0, ECachePolicy::Local);
 
-	Store0->ExecuteAsync();
+		FRequestOwner Owner(EPriority::Normal);
+		Cache->Get({{{TEXTVIEW("PropagatePartial")}, Key, PolicyBuilder.Build(), 12345}}, Owner, [](FCacheGetResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Record.GetValues().Num() == 3);
+			CHECK(Algo::AllOf(Response.Record.GetValues(), &FValue::HasData));
+		});
 
-	// Check that every value except Value0 is requested from Store1.
-	CHECK(Store0->GetTotalRequestCount() == 1);
-	CHECK(Store1->GetTotalRequestCount() == 1);
-	CHECK(Store2->GetTotalRequestCount() == 0);
-	REQUIRE(Store1->GetGetRequests().Num() == 1);
-	const FCacheGetRequest& Request1 = Store1->GetGetRequests()[0];
-	CHECK(Request1.Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
-	CHECK(Request1.Policy.GetValuePolicy(Id0) == ECachePolicy::None);
-	CHECK(Request1.Policy.GetValuePolicies().Num() == 1);
+		// Check that every value is requested from Store0.
+		CHECK(Store0->GetTotalRequestCount() == 1);
+		CHECK(Store1->GetTotalRequestCount() == 0);
+		CHECK(Store2->GetTotalRequestCount() == 0);
+		REQUIRE(Store0->GetGetRequests().Num() == 1);
+		const FCacheGetRequest& Request0 = Store0->GetGetRequests()[0];
+		CHECK(Request0.Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
+		CHECK(Request0.Policy.GetValuePolicy(Id0) == ECachePolicy::Local);
+		CHECK(Request0.Policy.GetValuePolicies().Num() == 1);
 
-	Store1->ExecuteAsync();
+		Store0->ExecuteAsync();
 
-	// Check that every value except Value0 and Value1 is requested from Store2.
-	CHECK(Store0->GetTotalRequestCount() == 1);
-	CHECK(Store1->GetTotalRequestCount() == 1);
-	CHECK(Store2->GetTotalRequestCount() == 1);
-	REQUIRE(Store2->GetGetRequests().Num() == 1);
-	const FCacheGetRequest& Request2 = Store2->GetGetRequests()[0];
-	CHECK(Request2.Policy.GetRecordPolicy() == ECachePolicy::Default);
-	CHECK(Request2.Policy.GetValuePolicy(Id0) == ECachePolicy::None);
-	CHECK(Request2.Policy.GetValuePolicy(Id1) == ECachePolicy::None);
-	CHECK(Request2.Policy.GetValuePolicies().Num() == 2);
+		// Check that every value except Value0 is requested from Store1.
+		CHECK(Store0->GetTotalRequestCount() == 1);
+		CHECK(Store1->GetTotalRequestCount() == 1);
+		CHECK(Store2->GetTotalRequestCount() == 0);
+		REQUIRE(Store1->GetGetRequests().Num() == 1);
+		const FCacheGetRequest& Request1 = Store1->GetGetRequests()[0];
+		CHECK(Request1.Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
+		CHECK(Request1.Policy.GetValuePolicy(Id0) == ECachePolicy::None);
+		CHECK(Request1.Policy.GetValuePolicies().Num() == 1);
 
-	Store2->ExecuteAsync();
+		Store1->ExecuteAsync();
 
-	// Check that the complete record is put to Store0.
-	CHECK(Store0->GetTotalRequestCount() == 2);
-	REQUIRE(Store0->GetPutRequests().Num() == 1);
-	const FCachePutRequest& PutRequest0 = Store0->GetPutRequests()[0];
-	CHECK(PutRequest0.Policy.GetRecordPolicy() == ECachePolicy::Store);
-	CHECK(PutRequest0.Policy.GetValuePolicy(Id0) == ECachePolicy::StoreLocal);
-	CHECK(PutRequest0.Policy.GetValuePolicies().Num() == 1);
-	CHECK(PutRequest0.Record.GetValues().Num() == 3);
-	CHECK(Algo::AllOf(PutRequest0.Record.GetValues(), &FValue::HasData));
+		// Check that every value except Value0 and Value1 is requested from Store2.
+		CHECK(Store0->GetTotalRequestCount() == 1);
+		CHECK(Store1->GetTotalRequestCount() == 1);
+		CHECK(Store2->GetTotalRequestCount() == 1);
+		REQUIRE(Store2->GetGetRequests().Num() == 1);
+		const FCacheGetRequest& Request2 = Store2->GetGetRequests()[0];
+		CHECK(Request2.Policy.GetRecordPolicy() == ECachePolicy::Default);
+		CHECK(Request2.Policy.GetValuePolicy(Id0) == ECachePolicy::None);
+		CHECK(Request2.Policy.GetValuePolicy(Id1) == ECachePolicy::None);
+		CHECK(Request2.Policy.GetValuePolicies().Num() == 2);
 
-	CHECK(!Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
-	CHECK(!Store0->FindContent(Value2.GetRawHash(), Value2.GetRawSize()));
-	Store0->ExecuteAsync();
-	CHECK(Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
-	CHECK(Store0->FindContent(Value2.GetRawHash(), Value2.GetRawSize()));
+		Store2->ExecuteAsync();
 
-	// Check that the complete record is put to Store1.
-	CHECK(Store1->GetTotalRequestCount() == 2);
-	REQUIRE(Store1->GetPutRequests().Num() == 1);
-	const FCachePutRequest& PutRequest1 = Store1->GetPutRequests()[0];
-	CHECK(PutRequest1.Policy.GetRecordPolicy() == ECachePolicy::Store);
-	CHECK(PutRequest1.Policy.GetValuePolicy(Id0) == ECachePolicy::StoreLocal);
-	CHECK(PutRequest1.Policy.GetValuePolicies().Num() == 1);
-	CHECK(PutRequest1.Record.GetValues().Num() == 3);
-	CHECK(Algo::AllOf(PutRequest1.Record.GetValues(), &FValue::HasData));
+		// Check that the complete record is put to Store0. The query flags are masked off because the
+		// caches differ in whether propagation keeps them.
+		CHECK(Store0->GetTotalRequestCount() == 2);
+		REQUIRE(Store0->GetPutRequests().Num() == 1);
+		const FCachePutRequest& PutRequest0 = Store0->GetPutRequests()[0];
+		CHECK((PutRequest0.Policy.GetRecordPolicy() & ~ECachePolicy::Query) == ECachePolicy::Store);
+		CHECK((PutRequest0.Policy.GetValuePolicy(Id0) & ~ECachePolicy::Query) == ECachePolicy::StoreLocal);
+		CHECK(PutRequest0.Policy.GetValuePolicies().Num() == 1);
+		CHECK(PutRequest0.Record.GetValues().Num() == 3);
+		CHECK(Algo::AllOf(PutRequest0.Record.GetValues(), &FValue::HasData));
 
-	CHECK(!Store1->FindContent(Value2.GetRawHash(), Value2.GetRawSize()));
-	Store1->ExecuteAsync();
-	CHECK(Store1->FindContent(Value2.GetRawHash(), Value2.GetRawSize()));
+		CHECK(!Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
+		CHECK(!Store0->FindContent(Value2.GetRawHash(), Value2.GetRawSize()));
+		Store0->ExecuteAsync();
+		CHECK(Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
+		CHECK(Store0->FindContent(Value2.GetRawHash(), Value2.GetRawSize()));
 
-	// Wait to ensure that the counts checked below are final.
-	Owner.Wait();
+		// Check that the complete record is put to Store1.
+		CHECK(Store1->GetTotalRequestCount() == 2);
+		REQUIRE(Store1->GetPutRequests().Num() == 1);
+		const FCachePutRequest& PutRequest1 = Store1->GetPutRequests()[0];
+		CHECK((PutRequest1.Policy.GetRecordPolicy() & ~ECachePolicy::Query) == ECachePolicy::Store);
+		CHECK((PutRequest1.Policy.GetValuePolicy(Id0) & ~ECachePolicy::Query) == ECachePolicy::StoreLocal);
+		CHECK(PutRequest1.Policy.GetValuePolicies().Num() == 1);
+		CHECK(PutRequest1.Record.GetValues().Num() == 3);
+		CHECK(Algo::AllOf(PutRequest1.Record.GetValues(), &FValue::HasData));
 
-	// Check that the stores are not accessed again.
-	CHECK(Store0->GetTotalRequestCount() == 2);
-	CHECK(Store1->GetTotalRequestCount() == 2);
-	CHECK(Store2->GetTotalRequestCount() == 1);
-}
+		CHECK(!Store1->FindContent(Value2.GetRawHash(), Value2.GetRawSize()));
+		Store1->ExecuteAsync();
+		CHECK(Store1->FindContent(Value2.GetRawHash(), Value2.GetRawSize()));
 
-TEST_CASE("DerivedData::Cache::PartialNonDeterministicRecordPropagation", "[DerivedData]")
-{
-	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
-	CAPTURE(CacheToTest.Name);
-	TUniquePtr<ICacheEx> Cache(CacheToTest.Create());
-	ICacheStoreOwner& StoreOwner = Cache->GetCacheStoreOwner();
+		// Wait to ensure that the counts checked below are final.
+		Owner.Wait();
 
-	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
-	ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
-	ITestCacheStore* Store2 = CreateTestCacheStore(TEXT("Store2"), StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
-
-	const FValueId Id0 = FValueId::FromName("0");
-	const FValueId Id1 = FValueId::FromName("1");
-	const FValueId Id2 = FValueId::FromName("2");
-	const FValueWithId Value0(Id0, CreateTestValue(0));
-	const FValueWithId Value1(Id1, CreateTestValue(1));
-	const FValueWithId Value2(Id2, CreateTestValue(2));
-	const FValueWithId Value0Diff(Id0, CreateTestValue(3));
-	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({0, 1, 2, 3}))};
+		// Check that the stores are not accessed again.
+		CHECK(Store0->GetTotalRequestCount() == 2);
+		CHECK(Store1->GetTotalRequestCount() == 2);
+		CHECK(Store2->GetTotalRequestCount() == 1);
+	}
 
 	SECTION("Store is requeried if its response contains differing values that were not queried initially")
 	{
@@ -861,7 +882,7 @@ TEST_CASE("DerivedData::Cache::LocalRemoteFlags", "[DerivedData]")
 	}
 }
 
-TEST_CASE("DerivedData::Cache::RecoverValueData", "[DerivedData]")
+TEST_CASE("DerivedData::Cache::Chunks", "[DerivedData]")
 {
 	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
 	CAPTURE(CacheToTest.Name);
@@ -870,41 +891,374 @@ TEST_CASE("DerivedData::Cache::RecoverValueData", "[DerivedData]")
 
 	const FValueId Id0 = FValueId::FromName("0");
 	const FValueId Id1 = FValueId::FromName("1");
-	const FValueWithId Value0(Id0, CreateTestValue(0x50));
-	const FValueWithId Value1(Id1, CreateTestValue(0x51));
-	const FCacheKey KeyA{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({60, 61, 62}))};
-	const FCacheKey KeyB{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({63, 64, 65}))};
+	const FCacheKey KeyA{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({30, 31, 32}))};
+	const FCacheKey KeyB{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({33, 34, 35}))};
+	const FSharedString Name(TEXTVIEW("Chunks"));
 
-	SECTION("Value data written under a different key is recovered from a later store")
+	SECTION("Chunks of one record become one record request and replicate")
 	{
 		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), StoreOwner,
 			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
 		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), StoreOwner,
 			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
 
-		Store0->AddRecord(KeyA, {Value0, Value1.RemoveData()});
-		Store1->AddRecord(KeyA, {Value0, Value1.RemoveData()});
-		Store1->AddRecord(KeyB, {Value1});
-		REQUIRE(Store1->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
-		REQUIRE(!Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
+		const FValueWithId Value0(Id0, CreateIndexValue(0, 1024));
+		const FValueWithId Value1(Id1, CreateIndexValue(0, 16));
+		Store1->AddRecord(KeyA, {Value0, Value1});
 
 		FRequestOwner Owner(EPriority::Blocking);
-		EStatus Status = EStatus::Error;
-		Cache->Get({{{TEXTVIEW("RecoverAcrossKeys")}, KeyA, ECachePolicy::Default, 12345}}, Owner,
-			[&Status](FCacheGetResponse&& Response)
+		std::atomic<uint32> OkCount = 0;
+		Cache->GetChunks(
 			{
-				CHECK(Response.UserData == 12345);
-				CHECK(Response.Record.GetValues().Num() == 2);
-				CHECK(Algo::AllOf(Response.Record.GetValues(), &FValue::HasData));
-				Status = Response.Status;
+				{Name, KeyA, Id0, 512 * sizeof(uint32), 256 * sizeof(uint32), {}, ECachePolicy::Default, 0},
+				{Name, KeyA, Id0, 0, 16 * sizeof(uint32), {}, ECachePolicy::Default, 1},
+				{Name, KeyA, Id1, 0, 16 * sizeof(uint32), {}, ECachePolicy::Default, 2},
+			},
+			Owner,
+			[&OkCount](FCacheGetChunkResponse&& Response)
+			{
+				CHECK(Response.Status == EStatus::Ok);
+				const uint64 ExpectedOffset = Response.UserData == 0 ? 512 * sizeof(uint32) : 0;
+				CHECK(Response.RawOffset == ExpectedOffset);
+				CHECK(Response.RawData.GetSize() == Response.RawSize);
+				CHECK(IsIndexData(Response.RawData, uint32(ExpectedOffset / sizeof(uint32))));
+				OkCount.fetch_add(1, std::memory_order_relaxed);
 			});
 		Owner.Wait();
-
-		CHECK(Status == EStatus::Ok);
-
-		CHECK(Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
-		CHECK(Algo::AllOf(Store0->FindRecord(KeyA), &FValue::HasData));
+		CHECK(OkCount == 3);
 	}
+
+	SECTION("Chunks of a value entry become one value request and replicate")
+	{
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		Store1->AddValue(KeyA, CreateIndexValue(0, 1024));
+
+		FRequestOwner Owner(EPriority::Blocking);
+		Cache->GetChunks({{Name, KeyA, {}, 256 * sizeof(uint32), 128 * sizeof(uint32), {}, ECachePolicy::Default, 7}}, Owner,
+			[](FCacheGetChunkResponse&& Response)
+			{
+				CHECK(Response.Status == EStatus::Ok);
+				CHECK(Response.UserData == 7);
+				CHECK(Response.RawSize == 128 * sizeof(uint32));
+				CHECK(Response.RawData.GetSize() == Response.RawSize);
+				CHECK(IsIndexData(Response.RawData, 256));
+			});
+		Owner.Wait();
+	}
+
+	SECTION("Chunks of two keys become one request for each key")
+	{
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		const FValueWithId ValueA(Id0, CreateIndexValue(0, 1024));
+		const FValueWithId ValueB(Id0, CreateIndexValue(0, 512));
+		Store1->AddRecord(KeyA, {ValueA});
+		Store1->AddRecord(KeyB, {ValueB});
+
+		FRequestOwner Owner(EPriority::Blocking);
+		std::atomic<uint32> OkCount = 0;
+		Cache->GetChunks(
+			{
+				{Name, KeyA, Id0, 0, 16 * sizeof(uint32), {}, ECachePolicy::Default, 0},
+				{Name, KeyB, Id0, 0, 16 * sizeof(uint32), {}, ECachePolicy::Default, 1},
+				{Name, KeyA, Id0, 64 * sizeof(uint32), 16 * sizeof(uint32), {}, ECachePolicy::Default, 2},
+				{Name, KeyB, Id0, 64 * sizeof(uint32), 16 * sizeof(uint32), {}, ECachePolicy::Default, 3},
+			},
+			Owner,
+			[&OkCount](FCacheGetChunkResponse&& Response)
+			{
+				CHECK(Response.Status == EStatus::Ok);
+				CHECK(Response.RawSize == 16 * sizeof(uint32));
+				CHECK(Response.RawData.GetSize() == Response.RawSize);
+				OkCount.fetch_add(1, std::memory_order_relaxed);
+			});
+		Owner.Wait();
+		CHECK(OkCount == 4);
+	}
+
+	SECTION("A record chunk and a value chunk for one key become separate requests")
+	{
+		ITestCacheStore* Store = CreateTestCacheStore(TEXT("Store"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		const FValueWithId RecordValue(Id0, CreateIndexValue(0, 1024));
+		const FValue EntryValue = CreateIndexValue(4096, 512);
+		Store->AddRecord(KeyA, {RecordValue});
+		Store->AddValue(KeyA, EntryValue);
+
+		FRequestOwner Owner(EPriority::Blocking);
+		std::atomic<uint32> OkCount = 0;
+		Cache->GetChunks(
+			{
+				{Name, KeyA, Id0, 0, MAX_uint64, {}, ECachePolicy::Default, 0},
+				{Name, KeyA, {}, 0, MAX_uint64, {}, ECachePolicy::Default, 1},
+			},
+			Owner,
+			[&OkCount, &RecordValue, &EntryValue](FCacheGetChunkResponse&& Response)
+			{
+				CHECK(Response.Status == EStatus::Ok);
+				const FValue& Expected = Response.Id.IsValid() ? static_cast<const FValue&>(RecordValue) : EntryValue;
+				CHECK(Response.RawHash == Expected.GetRawHash());
+				CHECK(Response.RawSize == Expected.GetRawSize());
+				CHECK(Response.RawData.GetSize() == Response.RawSize);
+				OkCount.fetch_add(1, std::memory_order_relaxed);
+			});
+		Owner.Wait();
+		CHECK(OkCount == 2);
+	}
+
+	SECTION("A chunk request for a whole value replicates it to a later local store")
+	{
+		ITestCacheStore* Local0 = CreateTestCacheStore(TEXT("Local0"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+		ITestCacheStore* Local1 = CreateTestCacheStore(TEXT("Local1"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		const FValue EntryValue = CreateIndexValue(0, 1024);
+		Local0->AddValue(KeyA, EntryValue);
+
+		FRequestOwner Owner(EPriority::Blocking);
+		Cache->GetChunks({{Name, KeyA, {}, 0, MAX_uint64, {}, ECachePolicy::Default, 15}}, Owner,
+			[&EntryValue](FCacheGetChunkResponse&& Response)
+			{
+				CHECK(Response.Status == EStatus::Ok);
+				CHECK(Response.RawOffset == 0);
+				CHECK(Response.RawSize == EntryValue.GetRawSize());
+				CHECK(Response.RawHash == EntryValue.GetRawHash());
+				CHECK(Response.RawData.GetSize() == Response.RawSize);
+			});
+		Owner.Wait();
+	}
+
+	SECTION("Chunk requests that skip the data are answered from the values of a separate request")
+	{
+		ITestCacheStore* Store = CreateTestCacheStore(TEXT("Store"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		const FValueWithId Value0(Id0, CreateIndexValue(0, 1024));
+		const FValueWithId Value1(Id1, CreateIndexValue(2048, 512));
+		Store->AddRecord(KeyA, {Value0, Value1});
+
+		FRequestOwner Owner(EPriority::Blocking);
+		std::atomic<uint32> OkCount = 0;
+		Cache->GetChunks(
+			{
+				{Name, KeyA, Id0, 8 * sizeof(uint32), 16 * sizeof(uint32), {}, ECachePolicy::Default, 0},
+				{Name, KeyA, Id0, 8 * sizeof(uint32), 16 * sizeof(uint32), {}, ECachePolicy::Default | ECachePolicy::SkipData, 1},
+				{Name, KeyA, Id1, 0, MAX_uint64, {}, ECachePolicy::Default | ECachePolicy::SkipData, 2},
+			},
+			Owner,
+			[&OkCount, &Id0, &Value0, &Value1](FCacheGetChunkResponse&& Response)
+			{
+				CHECK(Response.Status == EStatus::Ok);
+				const FValue& Expected = Response.Id == Id0 ? static_cast<const FValue&>(Value0) : Value1;
+				CHECK(Response.RawHash == Expected.GetRawHash());
+				if (Response.UserData == 0)
+				{
+					CHECK(Response.RawSize == 16 * sizeof(uint32));
+					CHECK(Response.RawData.GetSize() == Response.RawSize);
+				}
+				else
+				{
+					// A chunk request that skips the data receives the size of the sub-range and the
+					// raw hash of the value that contains it, and no data.
+					CHECK(Response.RawSize == (Response.UserData == 1 ? 16 * sizeof(uint32) : Expected.GetRawSize()));
+					CHECK(Response.RawData.IsNull());
+				}
+				OkCount.fetch_add(1, std::memory_order_relaxed);
+			});
+		Owner.Wait();
+		CHECK(OkCount == 3);
+	}
+
+	SECTION("Chunks of values held by different stores are satisfied across the traversal")
+	{
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		const FValueWithId Value0(Id0, CreateIndexValue(0, 1024));
+		const FValueWithId Value1(Id1, CreateIndexValue(2048, 1024));
+		Store0->AddRecord(KeyA, {Value0});
+		Store1->AddRecord(KeyA, {Value0, Value1});
+
+		FRequestOwner Owner(EPriority::Blocking);
+		std::atomic<uint32> OkCount = 0;
+		Cache->GetChunks(
+			{
+				{Name, KeyA, Id0, 0, 8 * sizeof(uint32), {}, ECachePolicy::Default, 0},
+				{Name, KeyA, Id1, 0, 8 * sizeof(uint32), {}, ECachePolicy::Default, 1},
+			},
+			Owner,
+			[&OkCount, &Value0, &Value1](FCacheGetChunkResponse&& Response)
+			{
+				CHECK(Response.Status == EStatus::Ok);
+				CHECK(Response.RawSize == 8 * sizeof(uint32));
+				CHECK(Response.RawData.GetSize() == Response.RawSize);
+				const FValue& Expected = Response.UserData == 0 ? static_cast<const FValue&>(Value0) : Value1;
+				CHECK(Response.RawHash == Expected.GetRawHash());
+				CHECK(IsIndexData(Response.RawData, Response.UserData == 0 ? 0 : 2048));
+				OkCount.fetch_add(1, std::memory_order_relaxed);
+			});
+		Owner.Wait();
+		CHECK(OkCount == 2);
+	}
+
+	SECTION("A partial record merges across stores and propagates with its metadata")
+	{
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+		ITestCacheStore* Store2 = CreateTestCacheStore(TEXT("Store2"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		const FCbObject Meta = [] { FCbWriter Writer; Writer.BeginObject(); Writer << "Name" << 1; Writer.EndObject(); return Writer.Save().AsObject(); }();
+		const FValueWithId Value0(Id0, CreateIndexValue(0, 1024));
+		const FValueWithId Value1(Id1, CreateIndexValue(2048, 1024));
+		// Store1 holds the record and the metadata, but only has the data for one of its values.
+		Store1->AddRecord(KeyA, {Value0, Value1.RemoveData()}, &Meta);
+		Store2->AddRecord(KeyA, {Value0, Value1}, &Meta);
+
+		FRequestOwner Owner(EPriority::Blocking);
+		std::atomic<uint32> OkCount = 0;
+		Cache->GetChunks(
+			{
+				{Name, KeyA, Id0, 0, 8 * sizeof(uint32), {}, ECachePolicy::Default, 0},
+				{Name, KeyA, Id1, 0, 8 * sizeof(uint32), {}, ECachePolicy::Default, 1},
+			},
+			Owner,
+			[&OkCount, &Value0, &Value1](FCacheGetChunkResponse&& Response)
+			{
+				CHECK(Response.Status == EStatus::Ok);
+				const FValue& Expected = Response.UserData == 0 ? static_cast<const FValue&>(Value0) : Value1;
+				CHECK(Response.RawHash == Expected.GetRawHash());
+				CHECK(Response.RawData.GetSize() == 8 * sizeof(uint32));
+				OkCount.fetch_add(1, std::memory_order_relaxed);
+			});
+		Owner.Wait();
+		CHECK(OkCount == 2);
+	}
+
+	SECTION("A chunk with an unexpected raw hash is not satisfied and is not replicated")
+	{
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		Store1->AddRecord(KeyA, {FValueWithId(Id0, CreateIndexValue(0, 1024))});
+		const FIoHash DifferentHash = FIoHash::HashBuffer(MakeMemoryView<uint8>({36, 37, 38}));
+
+		FRequestOwner Owner(EPriority::Blocking);
+		Cache->GetChunks({{Name, KeyA, Id0, 0, MAX_uint64, DifferentHash, ECachePolicy::Default, 9}}, Owner,
+			[](FCacheGetChunkResponse&& Response)
+			{
+				CHECK(Response.UserData == 9);
+				CHECK(Response.Status == EStatus::Error);
+				CHECK(Response.RawSize == 0);
+				CHECK(Response.RawHash.IsZero());
+				CHECK(Response.RawData.IsNull());
+			});
+		Owner.Wait();
+	}
+
+	SECTION("A chunk past the end of a value is satisfied with an empty buffer")
+	{
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), StoreOwner,
+			ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+		const FValue EntryValue = CreateIndexValue(0, 1024);
+		Store1->AddValue(KeyA, EntryValue);
+
+		FRequestOwner Owner(EPriority::Blocking);
+		Cache->GetChunks({{Name, KeyA, {}, 1024 * 1024 * 1024, 512, {}, ECachePolicy::Default, 11}}, Owner,
+			[&EntryValue](FCacheGetChunkResponse&& Response)
+			{
+				// The sub-range is clamped to the value, which is why an out of bounds offset is a hit
+				// with no bytes rather than an error.
+				CHECK(Response.UserData == 11);
+				CHECK(Response.Status == EStatus::Ok);
+				CHECK(Response.RawOffset == 1024 * 1024 * 1024);
+				CHECK(Response.RawSize == 0);
+				CHECK(Response.RawHash == EntryValue.GetRawHash());
+				CHECK(Response.RawData);
+				CHECK(Response.RawData.GetSize() == 0);
+			});
+		Owner.Wait();
+	}
+}
+
+TEST_CASE("DerivedData::Cache::RecoverValueData", "[DerivedData]")
+{
+	// Value data that no store holds under the key of the record is completed from content that a later
+	// store holds under another key. FCache recovers it with RecoverOrQuery and the hierarchy queries for
+	// the missing value, which reach the stores as the same requests.
+	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
+	CAPTURE(CacheToTest.Name);
+	TUniquePtr<ICacheEx> Cache(CacheToTest.Create());
+	ICacheStoreOwner& StoreOwner = Cache->GetCacheStoreOwner();
+
+	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), StoreOwner,
+		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+	ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), StoreOwner,
+		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+	const FValueId Id0 = FValueId::FromName("0");
+	const FValueId Id1 = FValueId::FromName("1");
+	const FValueWithId Value0(Id0, CreateTestValue(0x50));
+	const FValueWithId Value1(Id1, CreateTestValue(0x51));
+	const FCacheKey KeyA{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({60, 61, 62}))};
+	const FCacheKey KeyB{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({63, 64, 65}))};
+
+	// Store1 can serve the data of Value1 because the record under KeyB wrote content with the same raw
+	// hash, and content is addressed by hash.
+	Store0->AddRecord(KeyA, {Value0, Value1.RemoveData()});
+	Store1->AddRecord(KeyA, {Value0, Value1.RemoveData()});
+	Store1->AddRecord(KeyB, {Value1});
+	REQUIRE(Store1->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
+	REQUIRE(!Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
+
+	FRequestOwner Owner(EPriority::Blocking);
+	EStatus Status = EStatus::Error;
+	Cache->Get({{{TEXTVIEW("RecoverAcrossKeys")}, KeyA, ECachePolicy::Default, 12345}}, Owner,
+		[&Status](FCacheGetResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Record.GetValues().Num() == 2);
+			CHECK(Algo::AllOf(Response.Record.GetValues(), &FValue::HasData));
+			Status = Response.Status;
+		});
+	Owner.Wait();
+
+	CHECK(Status == EStatus::Ok);
+
+	// The partial record from Store0 is requested with PartialRecord so that the value it is missing can
+	// be recovered instead of discarding everything that it did hold.
+	REQUIRE(Store0->GetGetRequests().Num() == 1);
+	CHECK(EnumHasAnyFlags(Store0->GetGetRequests()[0].Policy.GetRecordPolicy(), ECachePolicy::PartialRecord));
+
+	// Store1 is visited once, for the missing value alone: the value that Store0 supplied is dropped
+	// from the policy rather than being transferred a second time.
+	REQUIRE(Store1->GetGetRequests().Num() == 1);
+	const FCacheRecordPolicy& Store1Policy = Store1->GetGetRequests()[0].Policy;
+	CHECK(Store1Policy.GetValuePolicy(Id0) == ECachePolicy::None);
+	CHECK(EnumHasAnyFlags(Store1Policy.GetValuePolicy(Id1), ECachePolicy::Query));
+	CHECK(!EnumHasAnyFlags(Store1Policy.GetValuePolicy(Id1), ECachePolicy::SkipData));
+
+	// The recovered data completes the record on the store that was missing it.
+	CHECK(Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
+	CHECK(Algo::AllOf(Store0->FindRecord(KeyA), &FValue::HasData));
 }
 
 namespace ReplayTest
@@ -979,16 +1333,6 @@ private:
 [[nodiscard]] static FCacheKeyFilter ReplayMatchAllKeyFilter()
 {
 	return FCacheKeyFilter::Parse(nullptr, nullptr, nullptr, 100.0f);
-}
-
-/** Suppresses the verbose verify log output so the verify replay test is not coupled to exact log strings. */
-[[nodiscard]] static FWarnFilterScope FilterVerifyLogs()
-{
-	return FWarnFilterScope([](const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)
-	{
-		return Category == "LogDerivedDataCache" &&
-			(Verbosity == ELogVerbosity::Display || Verbosity == ELogVerbosity::Warning);
-	});
 }
 
 } // ReplayTest
@@ -1131,6 +1475,10 @@ TEST_CASE("DerivedData::Cache::Replay::RecordsRequestsInInputOrder", "[DerivedDa
 	Store1->ExecuteAsync(); // KeyA hits here and finishes second.
 	Owner.Wait();
 
+	// Flush the puts that replicate each hit to the other store so that no work is pending at teardown.
+	Store0->ExecuteAsync();
+	Store1->ExecuteAsync();
+
 	// A single recorded batch whose requests are in input order despite the reversed completion order.
 	REQUIRE(Recorded.GetRequests.Num() == 2);
 	CHECK(Recorded.GetRequests[0].Key == KeyA);
@@ -1264,58 +1612,6 @@ TEST_CASE("DerivedData::Cache::Replay::RestartUsesNewWriter", "[DerivedData]")
 	CHECK(Recorded2.GetRequests[0].Key == KeyB);
 }
 
-TEST_CASE("DerivedData::Cache::Replay::RecordsVerifiedPutWithFix", "[DerivedData]")
-{
-	using namespace ReplayTest;
-
-	FWarnFilterScope VerifyLogFilter = FilterVerifyLogs();
-
-	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
-	CAPTURE(CacheToTest.Name);
-	TUniquePtr<ICacheEx> Cache(CreateVerifyTestCache(CacheToTest, ECacheVerifyPolicy::OverwriteIfDiffers));
-	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), Cache->GetCacheStoreOwner(),
-		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
-
-	const FValueId Id0 = FValueId::FromName("0");
-	const FValueWithId ValueOld(Id0, CreateTestValue(0xD4D4));
-	const FValueWithId ValueNew(Id0, CreateTestValue(0xE5E5));
-	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({6, 6, 6}))};
-	Store0->AddRecord(Key, {ValueOld});
-
-	FRecordedReplay Recorded;
-	Cache->StartReplay(MakeUnique<FMockReplayWriter>(Recorded), ReplayMatchAllKeyFilter(), FCacheMethodFilter());
-
-	FRequestOwner Owner(EPriority::Normal);
-	FCacheRecordBuilder Builder(Key);
-	Builder.AddValue(ValueNew);
-	Cache->Put({{{TEXTVIEW("ReplayVerify")}, Builder.Build(), ECachePolicy::Default}}, Owner, [](FCachePutResponse&&) {});
-
-	// Meta Get, then data Get after the mismatch, then the overwriting forward Put.
-	Store0->ExecuteAsync();
-	Store0->ExecuteAsync();
-	Store0->ExecuteAsync();
-	Owner.Wait();
-
-	// The store observes the verify-internal gets and the overwriting put with Query removed.
-	CHECK(Store0->GetGetRequests().Num() == 2);
-	REQUIRE(Store0->GetPutRequests().Num() == 1);
-	CHECK_FALSE(EnumHasAnyFlags(Store0->GetPutRequests()[0].Policy.GetRecordPolicy(), ECachePolicy::Query));
-
-	// The replay hides the internal traffic and records the caller's put with its original policy.
-	CHECK(Recorded.GetRequests.Num() == 0);
-	REQUIRE(Recorded.PutRequests.Num() == 1);
-	CHECK(Recorded.PutRequests[0].Record.GetKey() == Key);
-	CHECK(EnumHasAnyFlags(Recorded.PutRequests[0].Policy.GetRecordPolicy(), ECachePolicy::Query));
-	REQUIRE(Recorded.PutResponses.Num() == 1);
-	CHECK(Recorded.PutResponses[0].Status == EStatus::Ok);
-
-	// The fixed entry matches the request, so the response mirrors it and carries no conflict.
-	REQUIRE(Recorded.PutResponses[0].Record.GetValues().Num() == 1);
-	CHECK(Recorded.PutResponses[0].Record.GetValues()[0].GetRawHash() == ValueNew.GetRawHash());
-
-	Cache->StopReplay();
-}
-
 TEST_CASE("DerivedData::Cache::Replay::RecordsSimulatedVerifyMiss", "[DerivedData]")
 {
 	using namespace ReplayTest;
@@ -1333,7 +1629,6 @@ TEST_CASE("DerivedData::Cache::Replay::RecordsSimulatedVerifyMiss", "[DerivedDat
 	FRecordedReplay Recorded;
 	Cache->StartReplay(MakeUnique<FMockReplayWriter>(Recorded), ReplayMatchAllKeyFilter(), FCacheMethodFilter());
 
-	// A Get for a key in the verify filter is completed as a simulated miss without any batch reaching a store.
 	FRequestOwner Owner(EPriority::Normal);
 	EStatus Status = EStatus::Ok;
 	Cache->Get({{{TEXTVIEW("ReplayVerifyMiss")}, Key, ECachePolicy::Default}}, Owner,
@@ -1342,8 +1637,7 @@ TEST_CASE("DerivedData::Cache::Replay::RecordsSimulatedVerifyMiss", "[DerivedDat
 
 	CHECK(Status == EStatus::Error);
 
-	// The simulated miss is what the caller observes, so the replay records the get with the
-	// caller's key and policy and an Error response, even though no store was queried.
+	// The simulated miss is what the caller observes.
 	CHECK(Recorded.BatchCount == 1);
 	REQUIRE(Recorded.GetRequests.Num() == 1);
 	CHECK(Recorded.GetRequests[0].Key == Key);
@@ -1415,50 +1709,6 @@ TEST_CASE("DerivedData::Cache::Replay::RecordsVerifiedPutConflict", "[DerivedDat
 	Cache->StopReplay();
 }
 
-TEST_CASE("DerivedData::Cache::Replay::RecordsVerifiedPutMatch", "[DerivedData]")
-{
-	using namespace ReplayTest;
-
-	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
-	CAPTURE(CacheToTest.Name);
-	TUniquePtr<ICacheEx> Cache(CreateVerifyTestCache(CacheToTest));
-	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), Cache->GetCacheStoreOwner(),
-		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
-
-	const FValueWithId Value0(FValueId::FromName("0"), CreateTestValue(0xC9C9));
-	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({10, 10, 10}))};
-	Store0->AddRecord(Key, {Value0});
-
-	FRecordedReplay Recorded;
-	Cache->StartReplay(MakeUnique<FMockReplayWriter>(Recorded), ReplayMatchAllKeyFilter(), FCacheMethodFilter());
-
-	FRequestOwner Owner(EPriority::Normal);
-	FCacheRecordBuilder Builder(Key);
-	Builder.AddValue(Value0);
-	EStatus Status = EStatus::Error;
-	Cache->Put({{{TEXTVIEW("ReplayVerifyMatch")}, Builder.Build(), ECachePolicy::Default}}, Owner,
-		[&Status](FCachePutResponse&& Response) { Status = Response.Status; });
-
-	// The meta Get matches, so no data Get and no put reach the store.
-	Store0->ExecuteAsync();
-	Owner.Wait();
-
-	CHECK(Status == EStatus::Ok);
-	CHECK(Store0->GetGetRequests().Num() == 1);
-	CHECK(Store0->GetPutRequests().Num() == 0);
-
-	// The replay records the put with a response that mirrors the request and carries no conflict.
-	CHECK(Recorded.GetRequests.Num() == 0);
-	REQUIRE(Recorded.PutRequests.Num() == 1);
-	CHECK(Recorded.PutRequests[0].Record.GetKey() == Key);
-	REQUIRE(Recorded.PutResponses.Num() == 1);
-	CHECK(Recorded.PutResponses[0].Status == EStatus::Ok);
-	REQUIRE(Recorded.PutResponses[0].Record.GetValues().Num() == 1);
-	CHECK(Recorded.PutResponses[0].Record.GetValues()[0].GetRawHash() == Value0.GetRawHash());
-
-	Cache->StopReplay();
-}
-
 TEST_CASE("DerivedData::Cache::Verify::HitNoForward", "[DerivedData]")
 {
 	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
@@ -1473,6 +1723,9 @@ TEST_CASE("DerivedData::Cache::Verify::HitNoForward", "[DerivedData]")
 	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({1, 2, 3, 4}))};
 
 	Store0->AddRecord(Key, {Value0});
+
+	ReplayTest::FRecordedReplay Recorded;
+	Cache->StartReplay(MakeUnique<ReplayTest::FMockReplayWriter>(Recorded), ReplayTest::ReplayMatchAllKeyFilter(), FCacheMethodFilter());
 
 	FRequestOwner Owner(EPriority::Normal);
 	bool bCompleted = false;
@@ -1500,6 +1753,17 @@ TEST_CASE("DerivedData::Cache::Verify::HitNoForward", "[DerivedData]")
 	CHECK(Store0->GetPutRequests().Num() == 0);
 	CHECK(bCompleted);
 	CHECK(CompletedStatus == EStatus::Ok);
+
+	// The replay records the put with a response that mirrors the request and carries no conflict.
+	CHECK(Recorded.GetRequests.Num() == 0);
+	REQUIRE(Recorded.PutRequests.Num() == 1);
+	CHECK(Recorded.PutRequests[0].Record.GetKey() == Key);
+	REQUIRE(Recorded.PutResponses.Num() == 1);
+	CHECK(Recorded.PutResponses[0].Status == EStatus::Ok);
+	REQUIRE(Recorded.PutResponses[0].Record.GetValues().Num() == 1);
+	CHECK(Recorded.PutResponses[0].Record.GetValues()[0].GetRawHash() == Value0.GetRawHash());
+
+	Cache->StopReplay();
 }
 
 TEST_CASE("DerivedData::Cache::Verify::MismatchNoFix", "[DerivedData]")
@@ -1577,6 +1841,9 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchWithFix", "[DerivedData]")
 
 	Store0->AddRecord(Key, {ValueOld});
 
+	ReplayTest::FRecordedReplay Recorded;
+	Cache->StartReplay(MakeUnique<ReplayTest::FMockReplayWriter>(Recorded), ReplayTest::ReplayMatchAllKeyFilter(), FCacheMethodFilter());
+
 	FRequestOwner Owner(EPriority::Normal);
 	bool bCompleted = false;
 	EStatus CompletedStatus = EStatus::Error;
@@ -1597,6 +1864,7 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchWithFix", "[DerivedData]")
 	}
 
 	// After the full data Get reveals the difference, verify forwards an overwriting Put.
+	CHECK(Store0->GetGetRequests().Num() == 2);
 	REQUIRE(Store0->GetPutRequests().Num() == 1);
 	const FCachePutRequest& ForwardedPut = Store0->GetPutRequests()[0];
 	CHECK_FALSE(EnumHasAnyFlags(ForwardedPut.Policy.GetRecordPolicy(), ECachePolicy::Query));
@@ -1606,6 +1874,85 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchWithFix", "[DerivedData]")
 
 	CHECK(bCompleted);
 	CHECK(CompletedStatus == EStatus::Ok);
+
+	// The replay hides the internal traffic and records the caller's put with its original policy.
+	CHECK(Recorded.GetRequests.Num() == 0);
+	REQUIRE(Recorded.PutRequests.Num() == 1);
+	CHECK(Recorded.PutRequests[0].Record.GetKey() == Key);
+	CHECK(EnumHasAnyFlags(Recorded.PutRequests[0].Policy.GetRecordPolicy(), ECachePolicy::Query));
+	REQUIRE(Recorded.PutResponses.Num() == 1);
+	CHECK(Recorded.PutResponses[0].Status == EStatus::Ok);
+
+	// The fixed entry matches the request, so the response mirrors it and carries no conflict.
+	REQUIRE(Recorded.PutResponses[0].Record.GetValues().Num() == 1);
+	CHECK(Recorded.PutResponses[0].Record.GetValues()[0].GetRawHash() == ValueNew.GetRawHash());
+
+	Cache->StopReplay();
+}
+
+TEST_CASE("DerivedData::Cache::Verify::PutOfTestedKeySkipsVerification", "[DerivedData]")
+{
+	FWarnFilterScope VerifyLogFilter = FilterVerifyLogs();
+
+	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
+	CAPTURE(CacheToTest.Name);
+	TUniquePtr<ICacheEx> Cache(CreateVerifyTestCache(CacheToTest, ECacheVerifyPolicy::OverwriteIfDiffers));
+
+	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), Cache->GetCacheStoreOwner(),
+		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+	const FValueId Id0 = FValueId::FromName("0");
+	const FValueWithId ValueOld(Id0, CreateTestValue(0xD4D4));
+	const FValueWithId ValueNew(Id0, CreateTestValue(0xE5E5));
+	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({1, 2, 3}))};
+	Store0->AddRecord(Key, {ValueOld});
+
+	{
+		INFO("Get of a verified key simulates a miss without querying any store or marking the key as tested");
+		FRequestOwner Owner(EPriority::Blocking);
+		Cache->Get({{{TEXTVIEW("VerifyGet")}, Key, ECachePolicy::Default, 111}}, Owner, [](FCacheGetResponse&& Response)
+		{
+			CHECK(Response.UserData == 111);
+			CHECK(Response.Status == EStatus::Error);
+		});
+		Owner.Wait();
+		CHECK(Store0->GetTotalRequestCount() == 0);
+	}
+
+	{
+		INFO("Put of differing data compares against the cache and overwrites it");
+		FCacheRecordBuilder Builder(Key);
+		Builder.AddValue(ValueNew);
+		FRequestOwner Owner(EPriority::Blocking);
+		Cache->Put({{{TEXTVIEW("VerifyPut")}, Builder.Build(), ECachePolicy::Default, 222}}, Owner, [](FCachePutResponse&& Response)
+		{
+			CHECK(Response.UserData == 222);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+		Owner.Wait();
+
+		CHECK(Store0->GetGetRequests().Num() == 2);
+		REQUIRE(Store0->GetPutRequests().Num() == 1);
+		CHECK_FALSE(EnumHasAnyFlags(Store0->GetPutRequests()[0].Policy.GetRecordPolicy(), ECachePolicy::Query));
+		const TConstArrayView<FValueWithId> StoredValues = Store0->FindRecord(Key);
+		REQUIRE(StoredValues.Num() == 1);
+		CHECK(StoredValues[0].GetRawHash() == ValueNew.GetRawHash());
+	}
+
+	{
+		INFO("Put of a key that was already tested forwards without verification");
+		FCacheRecordBuilder Builder(Key);
+		Builder.AddValue(ValueNew);
+		FRequestOwner Owner(EPriority::Blocking);
+		Cache->Put({{{TEXTVIEW("VerifyPutAgain")}, Builder.Build(), ECachePolicy::Default, 333}}, Owner, [](FCachePutResponse&& Response)
+		{
+			CHECK(Response.UserData == 333);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+		Owner.Wait();
+		CHECK(Store0->GetGetRequests().Num() == 2);
+		CHECK(Store0->GetPutRequests().Num() == 2);
+	}
 }
 
 } // UE::DerivedData
