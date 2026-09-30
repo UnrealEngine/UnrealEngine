@@ -547,7 +547,7 @@ bool UClothMeshSelectionTool::GetSelectedNodeInfo(FString& OutSelectionName, UE:
 	};
 
 	// Get the input set.
-	InputSelectionSet.Reset();
+	TSet<int32> InputSelectionSet;
 	TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext;
 	if (DataflowContextObject)
 	{
@@ -668,6 +668,13 @@ void UClothMeshSelectionTool::UpdateSelectedNode()
 	GetFinalSet(SelectionNodeToUpdate->Group, FinalSet);
 	if (DataflowContext)
 	{
+		// Input set in the saved group, which can change after Setup with the view mode or selection type
+		TSet<int32> InputSelectionSet;
+		if (const TSharedPtr<const FManagedArrayCollection> ClothCollection = DataflowContextObject->GetSelectedCollection())
+		{
+			const FName InputName = SelectionNodeToUpdate->GetInputName(*DataflowContext);
+			FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection.ToSharedRef(), InputName, GroupName, InputSelectionSet);
+		}
 		SelectionNodeToUpdate->SaveFinalSelectionToSnapshot(*DataflowContext, InputSelectionSet, FinalSet);
 	}
 }
@@ -788,11 +795,17 @@ void UClothMeshSelectionTool::NotifyTargetChanged()
 		}
 		else if (bHasNonManifoldMapping)
 		{
-			ForEachNewIndex([this, &NewSelection](const FDynamicMesh3& /*Mesh*/, const int32 SelectionIndex)
+			ForEachNewIndex([this, &NewSelection](const FDynamicMesh3& Mesh, const int32 SelectionIndex)
 				{
 					if (SelectionToDynamicMesh.IsValidIndex(SelectionIndex))
 					{
-						NewSelection.SelectedCornerIDs.Append(SelectionToDynamicMesh[SelectionIndex]);
+						for (const int32 VertexIndex : SelectionToDynamicMesh[SelectionIndex])
+						{
+							if (Mesh.IsVertex(VertexIndex))
+							{
+								NewSelection.SelectedCornerIDs.Add(VertexIndex);
+							}
+						}
 					}
 				});
 		}

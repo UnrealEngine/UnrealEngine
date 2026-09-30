@@ -159,7 +159,6 @@ private:
 	TArray<TArray<int32>> SelectionToDynamicMesh;
 
 	FChaosClothAssetSelectionNode_v2* SelectionNodeToUpdate = nullptr;
-	TSet<int32> InputSelectionSet;
 
 public:
 
