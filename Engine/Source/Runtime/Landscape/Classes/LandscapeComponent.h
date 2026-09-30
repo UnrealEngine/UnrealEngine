@@ -1274,6 +1274,8 @@ public:
 	LANDSCAPE_API void RequestHeightmapUpdate(bool bUpdateAll = false, bool bUpdateCollision = true, bool bInUserTriggered = false, bool bInAllowDebounce = false);
 	LANDSCAPE_API void RequestEditingClientUpdate(bool bInUserTriggered = false, bool bInAllowDebounce = false);
 	LANDSCAPE_API void RequestDeferredClientUpdate();
+	/** Requests the update on the landscape actor, or defers it on the streaming proxy until its landscape actor is registered */
+	void RequestLayersContentUpdateOnLandscape(ELandscapeLayerUpdateMode InUpdateModes, bool bInAllowDebounce);
 	uint32 GetLayerUpdateFlagPerMode() const { return LayerUpdateFlagPerMode; }
 	LANDSCAPE_API uint32 ComputeWeightmapsHash();
 

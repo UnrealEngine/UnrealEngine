@@ -2955,6 +2955,11 @@ bool ULandscapeInfo::IsLandscapeEditableWorld() const
 	return false;
 }
 
+bool ULandscapeInfo::IsLandscapeComponentMapped(const ULandscapeComponent* InLandscapeComponent) const
+{
+	return (InLandscapeComponent != nullptr) && (XYtoComponentMap.FindRef(InLandscapeComponent->GetComponentKey()) == InLandscapeComponent);
+}
+
 bool ULandscapeInfo::AreAllComponentsRegistered() const
 {
 	bool bAllRegistered = true;
@@ -4800,6 +4805,17 @@ void ULandscapeInfo::ForAllLandscapeComponents(TFunctionRef<void(ULandscapeCompo
 		}
 		return true;
 	});
+}
+
+void ULandscapeInfo::ForEachMappedLandscapeComponent(TFunctionRef<void(ULandscapeComponent*)> Fn) const
+{
+	for (const auto& [ComponentKey, Component] : XYtoComponentMap)
+	{
+		if (Component != nullptr)
+		{
+			Fn(Component);
+		}
+	}
 }
 
 bool ULandscapeInfo::GetSelectedExtent(int32& MinX, int32& MinY, int32& MaxX, int32& MaxY) const
