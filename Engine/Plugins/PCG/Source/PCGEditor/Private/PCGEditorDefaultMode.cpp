@@ -6,6 +6,7 @@
 #include "PCGEditorTabFactories.h"
 
 #include "Delegates/DelegateCombinations.h"
+#include "Framework/Docking/TabManager.h"
 
 #define LOCTEXT_NAMESPACE "PCGGraphEditor"
 
@@ -162,6 +163,9 @@ void FPCGEditorDefaultMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabMa
 		PCGEditor->PushTabFactories(TabFactories);
 		PCGEditor->PushTabFactories(ExtraTabFactories);
 		PCGEditor->RegisterGraphDocumentReadOnlyBehavior(InTabManager.ToSharedRef());
+
+		// Include graph documents in workspace-based tab allow-lists while keeping their spawner hidden.
+		InTabManager->FindTabSpawnerFor(PCGEditorTabs::GraphEditorID)->SetGroup(GetWorkspaceMenuCategory());
 	}
 }
 
