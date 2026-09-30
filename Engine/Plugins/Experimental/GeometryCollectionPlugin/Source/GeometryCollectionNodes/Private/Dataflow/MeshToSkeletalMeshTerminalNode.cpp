@@ -4,6 +4,8 @@
 
 #include "BoneWeights.h"
 #include "DynamicMeshToMeshDescription.h"
+#include "DynamicMesh/DynamicBoneAttribute.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "UDynamicMesh.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
@@ -22,6 +24,7 @@
 #include "Dataflow/DataflowMesh.h"
 
 #if WITH_EDITOR
+#include "LODUtilities.h"
 #include "StaticToSkeletalMeshConverter.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "Dataflow/DataflowSkeletalMeshNodes.h"
@@ -196,6 +199,194 @@ namespace MeshToSkeletalMeshAssetLocals
 		FAssetRegistryModule::AssetCreated(OutAsset.Get());
 		return OutAsset;
 	}
+
+	// Converts a dataflow mesh to a mesh description whose bones and skin weights match RefSkeleton
+	struct FSkeletalMeshDescriptionBuilder
+	{
+		/** Ref skeleton to build against, the mesh bones it is missing get appended to it */
+		FReferenceSkeleton RefSkeleton;
+		FMeshDescription MeshDescription;
+		TArray<FSkeletalMaterial> Materials;
+
+		/** True if an input material moved to another base slot index (reordered or removed materials) */
+		bool bMaterialSlotsMoved = false;
+
+		/** InBaseMaterials are the slots to keep, the input materials update them by index */
+		FSkeletalMeshDescriptionBuilder(const FReferenceSkeleton& InRefSkeleton, const TArray<FSkeletalMaterial>& InBaseMaterials)
+			: RefSkeleton(InRefSkeleton)
+			, Materials(InBaseMaterials)
+		{
+		}
+
+		/** Returns false if some skin weights reference bones that could not be mapped to the ref skeleton */
+		[[nodiscard]] bool Build(const UE::Geometry::FDynamicMesh3& InMesh, const TArray<TObjectPtr<UMaterialInterface>>& InMaterials)
+		{
+			const bool bNeedsBoneRemap = BuildRefSkeleton(*InMesh.Attributes());
+
+			FSkeletalMeshAttributes Attributes(MeshDescription);
+			Attributes.Register();
+
+			FConversionToMeshDescriptionOptions ConversionOptions;
+			FDynamicMeshToMeshDescription Converter(ConversionOptions);
+			Converter.Convert(&InMesh, MeshDescription);
+
+			if (bNeedsBoneRemap)
+			{
+				if (!RemapSkinWeights())
+				{
+					return false;
+				}
+				RebuildMeshDescriptionBones();
+			}
+
+			BuildMaterials(InMaterials);
+			return true;
+		}
+
+	private:
+		TArray<int32> MeshToSkeletonBoneMapping;
+
+		// Skin weights index into the mesh bones, while the skeletal mesh build reads them as ref skeleton indices
+		bool BuildRefSkeleton(const UE::Geometry::FDynamicMeshAttributeSet& DynAttributes)
+		{
+			const int32 NumMeshBones = DynAttributes.GetNumBones();
+			MeshToSkeletonBoneMapping.Init(INDEX_NONE, NumMeshBones);
+
+			bool bNeedsBoneRemap = false;
+			FReferenceSkeletonModifier Modifier(RefSkeleton, /* Skeleton */ nullptr);
+			const UE::Geometry::FDynamicMeshBoneNameAttribute* BoneNames = DynAttributes.GetBoneNames();
+			const UE::Geometry::FDynamicMeshBoneParentIndexAttribute* BoneParents = DynAttributes.GetBoneParentIndices();
+			const UE::Geometry::FDynamicMeshBonePoseAttribute* BonePoses = DynAttributes.GetBonePoses();
+
+			// Assuming that the bones are in order (from parent to children)
+			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; MeshBoneIndex++)
+			{
+				const FName BoneName = BoneNames->GetValue(MeshBoneIndex);
+				int32 SkeletonBoneIndex = Modifier.FindBoneIndex(BoneName);
+				if (SkeletonBoneIndex == INDEX_NONE)
+				{
+					const int32 MeshBoneParent = BoneParents->GetValue(MeshBoneIndex);
+					const int32 SkeletonBoneParent = MeshToSkeletonBoneMapping.IsValidIndex(MeshBoneParent) ?
+						MeshToSkeletonBoneMapping[MeshBoneParent] : INDEX_NONE;
+					if (SkeletonBoneParent != INDEX_NONE)
+					{
+						const FTransform BonePose = BonePoses->GetValue(MeshBoneIndex);
+						Modifier.Add(FMeshBoneInfo(BoneName, BoneName.ToString(), SkeletonBoneParent), BonePose);
+						SkeletonBoneIndex = Modifier.FindBoneIndex(BoneName);
+					}
+				}
+				MeshToSkeletonBoneMapping[MeshBoneIndex] = SkeletonBoneIndex;
+				bNeedsBoneRemap |= (SkeletonBoneIndex != MeshBoneIndex);
+			}
+			bNeedsBoneRemap |= (NumMeshBones != Modifier.GetReferenceSkeleton().GetRawBoneNum());
+			return bNeedsBoneRemap;
+		}
+
+		bool RemapSkinWeights()
+		{
+			FSkeletalMeshAttributes Attributes(MeshDescription);
+			UE::AnimationCore::FBoneWeightsSettings RemapSettings;
+			RemapSettings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::None);
+			TArray<UE::AnimationCore::FBoneWeight, TInlineAllocator<UE::AnimationCore::MaxInlineBoneWeightCount>> RemappedWeights;
+
+			for (const FName ProfileName : Attributes.GetSkinWeightProfileNames())
+			{
+				FSkinWeightsVertexAttributesRef VertexSkinWeights = Attributes.GetVertexSkinWeights(ProfileName);
+				for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+				{
+					RemappedWeights.Reset();
+					for (const UE::AnimationCore::FBoneWeight BoneWeight : VertexSkinWeights.Get(VertexID))
+					{
+						const int32 SkeletonBoneIndex = MeshToSkeletonBoneMapping.IsValidIndex(BoneWeight.GetBoneIndex()) ?
+							MeshToSkeletonBoneMapping[BoneWeight.GetBoneIndex()] : INDEX_NONE;
+						if (SkeletonBoneIndex == INDEX_NONE)
+						{
+							return false;
+						}
+						RemappedWeights.Emplace(static_cast<FBoneIndexType>(SkeletonBoneIndex), BoneWeight.GetRawWeight());
+					}
+					VertexSkinWeights.Set(VertexID, RemappedWeights, RemapSettings);
+				}
+			}
+			return true;
+		}
+
+		// Keep the stored mesh description bones consistent with the remapped weights
+		void RebuildMeshDescriptionBones()
+		{
+			FSkeletalMeshAttributes Attributes(MeshDescription);
+			Attributes.Bones().Reset(RefSkeleton.GetRawBoneNum());
+			FSkeletalMeshAttributes::FBoneNameAttributesRef MeshDescBoneNames = Attributes.GetBoneNames();
+			FSkeletalMeshAttributes::FBoneParentIndexAttributesRef MeshDescBoneParentIndices = Attributes.GetBoneParentIndices();
+			FSkeletalMeshAttributes::FBonePoseAttributesRef MeshDescBonePoses = Attributes.GetBonePoses();
+			for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetRawBoneNum(); ++BoneIndex)
+			{
+				const FBoneID BoneID = Attributes.CreateBone();
+				MeshDescBoneNames.Set(BoneID, RefSkeleton.GetRawRefBoneInfo()[BoneIndex].Name);
+				MeshDescBoneParentIndices.Set(BoneID, RefSkeleton.GetRawRefBoneInfo()[BoneIndex].ParentIndex);
+				MeshDescBonePoses.Set(BoneID, RefSkeleton.GetRawRefBonePose()[BoneIndex]);
+			}
+		}
+
+		void BuildMaterials(const TArray<TObjectPtr<UMaterialInterface>>& InMaterials)
+		{
+			// Slots are matched by index, so a material found at another base index means the sections no longer line up
+			const int32 NumMatchedSlots = FMath::Min(InMaterials.Num(), Materials.Num());
+			for (int32 MatIndex = 0; MatIndex < NumMatchedSlots && !bMaterialSlotsMoved; ++MatIndex)
+			{
+				const UMaterialInterface* InMaterial = InMaterials[MatIndex];
+				if (InMaterial && InMaterial != Materials[MatIndex].MaterialInterface)
+				{
+					bMaterialSlotsMoved = Materials.ContainsByPredicate([InMaterial](const FSkeletalMaterial& Material){ return Material.MaterialInterface == InMaterial; });
+				}
+			}
+
+			for (int32 MatIndex = 0; MatIndex < InMaterials.Num(); ++MatIndex)
+			{
+				// Existing slots keep their names, which the other LODs and the material overrides rely on
+				if (Materials.IsValidIndex(MatIndex))
+				{
+					if (InMaterials[MatIndex])
+					{
+						Materials[MatIndex].MaterialInterface = InMaterials[MatIndex];
+					}
+					continue;
+				}
+
+				FName SlotName = FName("Material", MatIndex);
+				while (Materials.ContainsByPredicate([SlotName](const FSkeletalMaterial& Material){ return Material.MaterialSlotName == SlotName; }))
+				{
+					SlotName.SetNumber(SlotName.GetNumber() + 1);
+				}
+
+				FSkeletalMaterial NewMaterial;
+				NewMaterial.MaterialInterface = InMaterials[MatIndex];
+				NewMaterial.MaterialSlotName = SlotName;
+				NewMaterial.ImportedMaterialSlotName = SlotName;
+				Materials.Add(NewMaterial);
+			}
+			
+			// Sections are resolved from the polygon group slot names (see InitializeSkeletalMeshFromMeshDescriptions)
+			if (!Materials.IsEmpty())
+			{
+				FSkeletalMeshAttributes Attributes(MeshDescription);
+				TPolygonGroupAttributesRef<FName> MaterialSlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
+				for (const FPolygonGroupID PolygonGroupID : MeshDescription.PolygonGroups().GetElementIDs())
+				{
+					const FName SlotName = MaterialSlotNames.Get(PolygonGroupID);
+					const bool bHasValidSlotName = !SlotName.IsNone() && Materials.ContainsByPredicate([SlotName](const FSkeletalMaterial& Material)
+					{
+						return Material.MaterialSlotName == SlotName;
+					});
+					if (!bHasValidSlotName)
+					{
+						const int32 MaterialIndex = FMath::Clamp(PolygonGroupID.GetValue(), 0, Materials.Num() - 1);
+						MaterialSlotNames.Set(PolygonGroupID, Materials[MaterialIndex].MaterialSlotName);
+					}
+				}
+			}
+		}
+	};
 #endif
 }
 
@@ -461,14 +652,51 @@ void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dat
 		return;
 	}
 
-	// now convert
-	FMeshDescription MeshDescription;
-	FSkeletalMeshAttributes Attributes(MeshDescription);
-	Attributes.Register();
+	constexpr int32 LODIndex = 0;
+	const bool bCommitToLOD = bCommitToExistingLOD && OutSkeletalMesh->IsValidLODIndex(LODIndex) && OutSkeletalMesh->HasMeshDescription(LODIndex);
 
-	FConversionToMeshDescriptionOptions ConversionOptions;
-	FDynamicMeshToMeshDescription Converter(ConversionOptions);
-	Converter.Convert(InMesh->GetDynamicMesh(), MeshDescription);
+	// Build the mesh description before modifying the asset so that any failure leaves the asset untouched
+	// When committing, start from the mesh ref skeleton so that the bone indices used by the other LODs and the clothing stay valid
+	MeshToSkeletalMeshAssetLocals::FSkeletalMeshDescriptionBuilder Builder(
+		bCommitToLOD ? OutSkeletalMesh->GetRefSkeleton() : Skeleton->GetReferenceSkeleton(),
+		bCommitToLOD ? OutSkeletalMesh->GetMaterials() : TArray<FSkeletalMaterial>());
+	if (!Builder.Build(*InMesh->GetDynamicMesh(), InMesh->GetMaterials()))
+	{
+		Context.Error(FText::Format(
+			LOCTEXT("FailedToRemapSkinWeights", "Skin weights reference bones that could not be mapped to the skeleton: path = {0}"),
+			FText::FromString(InAssetPath)),
+			this);
+		SetValue(Context, NullSkeletalMeshPtr, &SkeletalMeshAsset);
+		return;
+	}
+
+	if (bCommitToLOD)
+	{
+		if (Builder.bMaterialSlotsMoved)
+		{
+			Context.Warning(FText::Format(
+				LOCTEXT("MaterialSlotsMoved", "Input materials were reordered or removed relative to the existing material slots, sections and clothing may be mis-assigned: path = {0}"),
+				FText::FromString(InAssetPath)),
+				this);
+		}
+
+		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(OutSkeletalMesh);
+
+		OutSkeletalMesh->SetFlags(RF_Transactional);
+		OutSkeletalMesh->Modify();
+		OutSkeletalMesh->ModifyMeshDescription(LODIndex);
+
+		OutSkeletalMesh->SetRefSkeleton(Builder.RefSkeleton);
+		OutSkeletalMesh->CalculateInvRefMatrices();
+		OutSkeletalMesh->SetMaterials(Builder.Materials);
+
+		OutSkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(Builder.MeshDescription));
+		OutSkeletalMesh->CommitMeshDescription(LODIndex);
+		FLODUtilities::UpdateLODInfoVertexAttributes(OutSkeletalMesh, LODIndex, LODIndex, false);
+
+		SetValue(Context, OutSkeletalMesh, &SkeletalMeshAsset);
+		return;
+	}
 
 	TOptional<FScopedSkeletalMeshPostEditChange> ScopedPostEditChange;
 	ScopedPostEditChange.Emplace(OutSkeletalMesh);
@@ -477,61 +705,13 @@ void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dat
 
 	// set back a few things since Clear is quite thorough :)
 	OutSkeletalMesh->SetSkeleton(Skeleton);
-	OutSkeletalMesh->SetRefSkeleton(Skeleton->GetReferenceSkeleton());
+	OutSkeletalMesh->SetRefSkeleton(Builder.RefSkeleton);
 
-	// Copy bones to skeleton
-	if (Attributes.GetNumBones())
-	{
-		FReferenceSkeletonModifier Modifier(OutSkeletalMesh->GetRefSkeleton(), /* Skeleton */ nullptr);
-		// For now, we assume the bone hierarchy is consistent and can construct a well-formed ref skeleton.
-		FSkeletalMeshAttributesShared::FBoneNameAttributesConstRef BoneNames(Attributes.GetBoneNames());
-		FSkeletalMeshAttributesShared::FBoneParentIndexAttributesConstRef BoneParents(Attributes.GetBoneParentIndices());
-		FSkeletalMeshAttributesShared::FBonePoseAttributesConstRef BonePoses(Attributes.GetBonePoses());
-
-		// Assuming that the bones are in order (from parent to children) 
-		TMap<int32, int32> MeshToSkeletonBoneMapping;
-		for (int32 MeshBoneIndex = 0; MeshBoneIndex < Attributes.GetNumBones(); MeshBoneIndex++)
-		{
-			const FName BoneName = BoneNames.Get(MeshBoneIndex);
-			int32 SkeletonBoneIndex = Modifier.FindBoneIndex(BoneName);
-			if (SkeletonBoneIndex == INDEX_NONE)
-			{
-				const int32 MeshBoneParent = BoneParents.Get(MeshBoneIndex);
-				const int32 SkeletonBoneParent = MeshToSkeletonBoneMapping.FindRef(MeshBoneParent, INDEX_NONE);
-				if (SkeletonBoneParent != INDEX_NONE)
-				{
-					const FTransform BonePose = BonePoses.Get(MeshBoneIndex);
-					Modifier.Add(FMeshBoneInfo(BoneName, BoneName.ToString(), SkeletonBoneParent), BonePose);
-					SkeletonBoneIndex = Modifier.FindBoneIndex(BoneName);
-				}
-			}
-			if (SkeletonBoneIndex != INDEX_NONE)
-			{
-				MeshToSkeletonBoneMapping.Add(MeshBoneIndex, SkeletonBoneIndex);
-			}
-		}
-	}
-
-	const TArray<TObjectPtr<UMaterialInterface>>& InMaterials = InMesh->GetMaterials();
-
-	// Set skeletal materials from InMaterials
-	TArray<FSkeletalMaterial> SkeletalMaterials;
-	for (int32 MatIndex = 0; MatIndex < InMaterials.Num(); ++MatIndex)
-	{
-		const FName SlotName = FName("Material", MatIndex);
-
-		FSkeletalMaterial NewMaterial;
-		NewMaterial.MaterialInterface = InMaterials.IsValidIndex(MatIndex) ? InMaterials[MatIndex] : nullptr;
-		NewMaterial.MaterialSlotName = SlotName;
-		NewMaterial.ImportedMaterialSlotName = SlotName;
-		SkeletalMaterials.Add(NewMaterial);
-	}
-
-	TArray<const FMeshDescription*> MeshDescriptions = { &MeshDescription };
+	TArray<const FMeshDescription*> MeshDescriptions = { &Builder.MeshDescription };
 
 	// Update the skeletal mesh from the description
 	FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
-	Parameters.Materials = SkeletalMaterials;
+	Parameters.Materials = Builder.Materials;
 	Parameters.bRecomputeNormals = false;
 	Parameters.bRecomputeTangents = false;
 

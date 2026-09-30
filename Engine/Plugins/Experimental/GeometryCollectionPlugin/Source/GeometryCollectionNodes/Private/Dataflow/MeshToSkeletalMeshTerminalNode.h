@@ -125,6 +125,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowInput))
 	FString AssetPath;
 
+	/** Commit to the existing LOD 0 instead of rebuilding the asset, preserving its other data (LODs, clothing, ...) */
+	UPROPERTY(EditAnywhere, Category = Asset, AdvancedDisplay)
+	bool bCommitToExistingLOD = false;
+
 	/** Created Skeletal Mesh */
 	UPROPERTY(meta = (DataflowOutput))
 	TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr;
