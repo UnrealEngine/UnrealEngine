@@ -12,6 +12,20 @@ namespace UE::GraphDsl::Values
 	inline constexpr const TCHAR* ObjPrefix = TEXT("obj:");
 	inline constexpr const TCHAR* ClassPrefix = TEXT("class:");
 	inline constexpr const TCHAR* SoftPrefix = TEXT("soft:");
+	// Heads an instanced struct value: (struct:/Script/Module.Type :Field value ...).
+	inline constexpr const TCHAR* StructPrefix = TEXT("struct:");
+
+	// A bare symbol when Text is a safe bare atom, otherwise a string literal.
+	GRAPHDSL_API FDslForm BareOrString(const FString& Text);
+
+	// A name the document introduces, such as a bind or a reference: bare when safe, backticked otherwise.
+	GRAPHDSL_API FDslForm LocalName(const FString& Name);
+
+	// A name that belongs to the graph, such as a node type or pin label: always backticked.
+	inline FDslForm GraphName(const FString& Name) { return FDslForm::MakeExternalName(Name); }
+
+	// A keyword naming a pin, property, or field, backticked.
+	inline FDslForm KeywordName(const FString& Key) { return FDslForm::MakeExternalName(TEXT(":") + Key); }
 
 	// Strips a recognized object-reference prefix, leaving OutPath unchanged when none is present.
 	GRAPHDSL_API bool StripRefPrefix(const FString& Text, FString& OutPath);
@@ -24,4 +38,7 @@ namespace UE::GraphDsl::Values
 
 	// Parses struct field pairs, ignoring an optional informational type tag and resetting OutPairs.
 	GRAPHDSL_API bool ParseStructPairs(const FDslForm& Form, TArray<TPair<FString, const FDslForm*>>& OutPairs);
+
+	// Parses the :Key value pairs of a list from item First on, resetting OutPairs.
+	GRAPHDSL_API bool ParseKeywordPairs(const FDslForm& Form, int32 First, TArray<TPair<FString, const FDslForm*>>& OutPairs);
 }

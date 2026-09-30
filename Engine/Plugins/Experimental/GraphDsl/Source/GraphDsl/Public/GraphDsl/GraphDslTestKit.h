@@ -61,7 +61,6 @@ namespace UE::GraphDsl::TestKit
 
 	namespace Private
 	{
-		// Result captured by WriteThenRead.
 		struct FRoundTrip
 		{
 			bool bOk = false;
@@ -102,8 +101,9 @@ namespace UE::GraphDsl::TestKit
 			return Trip;
 		}
 
-		// Requires canonical write/read stability and returns the captured result.
-		inline FRoundTrip ExpectStableRoundTrip(FAutomationTestBase& Test, IGraphDslDomain& Domain, const FString& AssetPath, const FString& Dsl, const FString& Scope)
+		/** Requires the write to produce Expected and the read to reproduce it, returning the
+		 *  captured result. */
+		inline FRoundTrip ExpectStableRoundTrip(FAutomationTestBase& Test, IGraphDslDomain& Domain, const FString& AssetPath, const FString& Dsl, const FString& Expected, const FString& Scope)
 		{
 			FRoundTrip Trip = WriteThenRead(Domain, AssetPath, Dsl, Scope);
 			if (!Trip.bOk)
@@ -111,9 +111,31 @@ namespace UE::GraphDsl::TestKit
 				Test.AddError(FString::Printf(TEXT("round trip failed: %s"), *Trip.Error));
 				return Trip;
 			}
+			Test.TestEqual(TEXT("write text == expected canonical text"), Trip.WriteDsl, Expected);
 			Test.TestEqual(TEXT("write text == read text (canonical stability)"), Trip.WriteDsl, Trip.ReadDsl);
 			Test.TestFalse(TEXT("revision is non-empty"), Trip.WriteRevision.IsEmpty());
 			return Trip;
+		}
+
+		// Requires the write to fail, with the error code and the message piece when given.
+		inline void ExpectRefused(FAutomationTestBase& Test, IGraphDslDomain& Domain, const FString& AssetPath, const FString& Dsl,
+			FName Code, const FString& Piece, const FString& Scope)
+		{
+			TValueOrError<FGraphDslResult, FGraphDslError> Write = FGraphDslService::Get().Write(Domain, AssetPath, Dsl, Scope);
+			if (!Write.HasError())
+			{
+				Test.AddError(FString::Printf(TEXT("write unexpectedly succeeded:\n%s"), *Write.GetValue().Dsl));
+				return;
+			}
+			const FString Rendered = Write.GetError().FormatForModel();
+			if (!Code.IsNone())
+			{
+				Test.TestTrue(FString::Printf(TEXT("error carries [%s] (got: %s)"), *Code.ToString(), *Rendered), HasErrorCode(Rendered, Code));
+			}
+			if (!Piece.IsEmpty())
+			{
+				Test.TestTrue(FString::Printf(TEXT("error mentions '%s' (got: %s)"), *Piece, *Rendered), Rendered.Contains(Piece, ESearchCase::CaseSensitive));
+			}
 		}
 
 		// A second write of canonical text must reproduce it exactly.
@@ -129,7 +151,6 @@ namespace UE::GraphDsl::TestKit
 			Test.TestEqual(TEXT("re-write is idempotent"), Second.GetValue().Dsl, CanonicalDsl);
 		}
 
-		// Captured Edit-vs-twin-Write result. Implementation detail, see RunEditEquivalence.
 		struct FEditEquivalence
 		{
 			bool bOk = false;
@@ -203,14 +224,14 @@ namespace UE::GraphDsl::TestKit
 	};
 
 	/**
-	 * Registers a dialect's round-trip and edit-equivalence cases with FGraphDslService. Call
-	 * Register() inside Describe(); the domain must outlive the registered callbacks.
+	 * Registers a dialect's round-trip, refusal, and edit-equivalence cases with FGraphDslService.
+	 * Call Register() inside Describe(); the domain must outlive the registered callbacks.
 	 */
 	template <typename TAsset>
 	struct TDialectConformance
 	{
-		/** A document that must read back byte-identically and, by default, remain unchanged by a
-		 *  second write. */
+		/** A document that must read back byte-identically (or as Expected, when the write
+		 *  canonicalizes it) and, by default, remain unchanged by a second write. */
 		struct FRoundTripCase
 		{
 			FString Name;
@@ -221,6 +242,19 @@ namespace UE::GraphDsl::TestKit
 			// Checks live state after round-trip success and before the optional second write.
 			TFunction<void(FAutomationTestBase&, const TCaseResult<TAsset>&)> ExtraCheck;
 			// Scope passed to Write and Read; empty for the whole document.
+			FString Scope;
+			// The canonical text the write produces; empty when Doc is already canonical.
+			FString Expected;
+		};
+
+		// A document the write must refuse with Code, mentioning Piece when given.
+		struct FRefusedCase
+		{
+			FString Name;
+			FString Doc;
+			FName Code;
+			FString Piece;
+			TFunction<void(TAsset&)> Setup;
 			FString Scope;
 		};
 
@@ -244,6 +278,7 @@ namespace UE::GraphDsl::TestKit
 		};
 
 		TArray<FRoundTripCase> RoundTripCases;
+		TArray<FRefusedCase> RefusedCases;
 		TArray<FEditCase> EditCases;
 
 		// Domain used for every case. It must outlive the registered test callbacks.
@@ -273,8 +308,8 @@ namespace UE::GraphDsl::TestKit
 
 			for (const FRoundTripCase& Case : RoundTripCases)
 			{
-				/** Hash package paths from case names so separately declared conformance groups do not
-				 *  create fixtures at the same path. */
+				/** Hash package paths from case names so separately declared groups do not create
+				 *  fixtures at the same path. */
 				const FString PackagePath = FString::Printf(TEXT("/Temp/GraphDslConformanceRT_%s_%u"), *AssetTag, GetTypeHash(Case.Name));
 				Spec.It(FString::Printf(TEXT("round-trips %s"), *Case.Name), [&Spec, Case, PackagePath, Factory, LocalAssetName = AssetName, DomainPtr, bExpectCounter = bExpectChangeCounter]()
 				{
@@ -284,7 +319,8 @@ namespace UE::GraphDsl::TestKit
 						Case.Setup(*Fixture.Asset);
 					}
 					const uint64 CounterBefore = DomainPtr->GetChangeCounter(Fixture.Asset);
-					const Private::FRoundTrip Trip = Private::ExpectStableRoundTrip(Spec, *DomainPtr, Fixture.Path, Case.Doc, Case.Scope);
+					const Private::FRoundTrip Trip = Private::ExpectStableRoundTrip(Spec, *DomainPtr, Fixture.Path, Case.Doc,
+						Case.Expected.IsEmpty() ? Case.Doc : Case.Expected, Case.Scope);
 					if (bExpectCounter && Trip.bOk)
 					{
 						Spec.TestTrue(TEXT("the write moved the domain's change counter"),
@@ -296,9 +332,22 @@ namespace UE::GraphDsl::TestKit
 					}
 					if (Case.bCheckIdempotent && Trip.bOk)
 					{
-						// Use canonical output because Doc may not use canonical formatting.
 						Private::ExpectIdempotent(Spec, *DomainPtr, Fixture.Path, Trip.WriteDsl, Case.Scope);
 					}
+				});
+			}
+
+			for (const FRefusedCase& Case : RefusedCases)
+			{
+				const FString PackagePath = FString::Printf(TEXT("/Temp/GraphDslConformanceRefused_%s_%u"), *AssetTag, GetTypeHash(Case.Name));
+				Spec.It(FString::Printf(TEXT("refuses %s"), *Case.Name), [&Spec, Case, PackagePath, Factory, LocalAssetName = AssetName, DomainPtr]()
+				{
+					TGraphDslAssetFixture<TAsset> Fixture(*PackagePath, *LocalAssetName, Factory);
+					if (Case.Setup)
+					{
+						Case.Setup(*Fixture.Asset);
+					}
+					Private::ExpectRefused(Spec, *DomainPtr, Fixture.Path, Case.Doc, Case.Code, Case.Piece, Case.Scope);
 				});
 			}
 

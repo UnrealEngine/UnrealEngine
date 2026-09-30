@@ -8,13 +8,27 @@
 
 using namespace UE::GraphDsl;
 
-BEGIN_DEFINE_SPEC(FGraphDslMetaKeywordsSpec, "GraphDsl.Core.MetaKeywords", GraphDslTest::Flags)
-	// ExtractPair with every test capability enabled.
-	Meta::EDslMetaExtract Extract(const TCHAR* MetaName, const FDslForm& Value,
-		Meta::FDslMetaValues& OutValues, FString& OutIssue,
-		const TArray<FString>& Supported = { TEXT("pos"), TEXT("pinned"), TEXT("event"), TEXT("class") })
+namespace
+{
+	// A dialect's table: one semantic name keyword, one that refuses where unsupported.
+	const Meta::FDslMetaKeywordDesc TestKeywords[] =
 	{
-		return Meta::ExtractPair(MetaName, Value, Supported, OutValues, OutIssue);
+		{ TEXT("flavor"), TEXT(":!flavor"), Meta::EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("a flavor name") },
+		{ TEXT("shape"),  TEXT(":!shape"),  Meta::EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("a shape name") },
+	};
+	// Another dialect's table owning the same name with a different meaning.
+	const Meta::FDslMetaKeywordDesc OtherKeywords[] =
+	{
+		{ TEXT("flavor"), TEXT(":!flavor"), Meta::EDslMetaValueShape::Bool, /*bAdvisory*/ true, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("true or false") },
+	};
+}
+
+BEGIN_DEFINE_SPEC(FGraphDslMetaKeywordsSpec, "GraphDsl.Core.MetaKeywords", GraphDslTest::Flags)
+	Meta::EDslMetaExtract Extract(const TCHAR* MetaName, const FDslForm& Value,
+		Meta::FDslMetaValue& OutValue, FString& OutIssue,
+		const TArray<FString>& Supported = { TEXT("pos"), TEXT("pinned"), TEXT("flavor") })
+	{
+		return Meta::ExtractPair(MetaName, Value, TestKeywords, Supported, OutValue, OutIssue);
 	}
 END_DEFINE_SPEC(FGraphDslMetaKeywordsSpec)
 
@@ -24,24 +38,31 @@ void FGraphDslMetaKeywordsSpec::Define()
 	{
 		It(TEXT("finds keywords case-insensitively, like every core meta comparison"), [this]()
 		{
-			const Meta::FDslMetaKeywordDesc* Pos = Meta::FindMetaKeyword(TEXT("POS"));
+			const Meta::FDslMetaKeywordDesc* Pos = Meta::FindMetaKeyword(TEXT("POS"), {});
 			if (TestNotNull(TEXT("POS found"), Pos))
 			{
-				TestTrue(TEXT("it is pos"), Pos->Keyword == Meta::EDslMetaKeyword::Pos);
+				TestTrue(TEXT("it is pos"), Pos->Shape == Meta::EDslMetaValueShape::Pos);
 				TestTrue(TEXT("advisory"), Pos->bAdvisory);
 			}
-			const Meta::FDslMetaKeywordDesc* Event = Meta::FindMetaKeyword(TEXT("event"));
-			if (TestNotNull(TEXT("event found"), Event))
-			{
-				TestFalse(TEXT("semantic, not advisory"), Event->bAdvisory);
-			}
-			const Meta::FDslMetaKeywordDesc* Id = Meta::FindMetaKeyword(TEXT("id"));
+			const Meta::FDslMetaKeywordDesc* Id = Meta::FindMetaKeyword(TEXT("id"), {});
 			if (TestNotNull(TEXT("id found"), Id))
 			{
 				TestTrue(TEXT("service-owned"), Id->bServiceOwned);
 			}
-			TestNull(TEXT("unknown keyword is null"), Meta::FindMetaKeyword(TEXT("bogus")));
-			TestNull(TEXT("note left the table (notes are trailing ';' comments)"), Meta::FindMetaKeyword(TEXT("note")));
+			TestNull(TEXT("unknown keyword is null"), Meta::FindMetaKeyword(TEXT("bogus"), {}));
+			TestNull(TEXT("note left the table (notes are trailing ';' comments)"), Meta::FindMetaKeyword(TEXT("note"), {}));
+		});
+
+		It(TEXT("finds a dialect's keyword only through that dialect's table"), [this]()
+		{
+			const Meta::FDslMetaKeywordDesc* Flavor = Meta::FindMetaKeyword(TEXT("Flavor"), TestKeywords);
+			if (TestNotNull(TEXT("flavor found"), Flavor))
+			{
+				TestFalse(TEXT("semantic, not advisory"), Flavor->bAdvisory);
+			}
+			const Meta::FDslMetaKeywordDesc* Other = Meta::FindMetaKeyword(TEXT("flavor"), OtherKeywords);
+			TestTrue(TEXT("another dialect's flavor keeps its own meaning"), Other && Other->Shape == Meta::EDslMetaValueShape::Bool);
+			TestNull(TEXT("no table, no dialect keyword"), Meta::FindMetaKeyword(TEXT("flavor"), {}));
 		});
 	});
 
@@ -49,122 +70,83 @@ void FGraphDslMetaKeywordsSpec::Define()
 	{
 		It(TEXT("applies a well-formed :!pos and drops a malformed one with the canonical warning"), [this]()
 		{
-			Meta::FDslMetaValues Values;
+			Meta::FDslMetaValue Value;
 			FString Issue;
 			const FDslForm Good = FDslForm::MakeArray({ FDslForm::MakeInt(3), FDslForm::MakeInt(-7) });
-			TestTrue(TEXT("applied"), Extract(TEXT("pos"), Good, Values, Issue) == Meta::EDslMetaExtract::Applied);
-			TestTrue(TEXT("value set"), Values.Pos.IsSet() && Values.Pos.GetValue() == FIntPoint(3, -7));
+			TestTrue(TEXT("applied"), Extract(TEXT("pos"), Good, Value, Issue) == Meta::EDslMetaExtract::Applied);
+			TestTrue(TEXT("value set"), Value.Is(Meta::PosToken) && Value.Pos == FIntPoint(3, -7));
 
-			Meta::FDslMetaValues Dropped;
+			Meta::FDslMetaValue Dropped;
 			const FDslForm Bad = FDslForm::MakeArray({ FDslForm::MakeInt(3) });
 			TestTrue(TEXT("ignored"), Extract(TEXT("pos"), Bad, Dropped, Issue) == Meta::EDslMetaExtract::Ignored);
-			TestFalse(TEXT("nothing half-applied"), Dropped.Pos.IsSet());
+			TestFalse(TEXT("nothing half-applied"), Dropped.Is(Meta::PosToken));
 			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT(":!pos expects [x y] with two numbers")));
-		});
-
-		It(TEXT("drops a retired :!note pair as an unknown keyword"), [this]()
-		{
-			/** Notes use trailing ';' comments. :!note is not a recognized metadata keyword and
-			 * therefore follows the unknown-keyword policy. */
-			Meta::FDslMetaValues Values;
-			FString Issue;
-			TestTrue(TEXT("ignored"),
-				Extract(TEXT("note"), FDslForm::MakeString(TEXT("hi")), Values, Issue) == Meta::EDslMetaExtract::Ignored);
-			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT("unknown metadata keyword ':!note'")));
 		});
 
 		It(TEXT("takes :!pinned as a real bool only"), [this]()
 		{
-			Meta::FDslMetaValues Values;
+			Meta::FDslMetaValue Value;
 			FString Issue;
 			TestTrue(TEXT("bool applies"),
-				Extract(TEXT("pinned"), FDslForm::MakeBool(true), Values, Issue) == Meta::EDslMetaExtract::Applied);
-			TestTrue(TEXT("pinned set"), Values.Pinned.IsSet() && Values.Pinned.GetValue());
+				Extract(TEXT("pinned"), FDslForm::MakeBool(true), Value, Issue) == Meta::EDslMetaExtract::Applied);
+			TestTrue(TEXT("pinned set"), Value.Is(Meta::PinnedToken) && Value.bFlag);
 
-			Meta::FDslMetaValues Dropped;
+			Meta::FDslMetaValue Dropped;
 			TestTrue(TEXT("a typo symbol drops"),
 				Extract(TEXT("pinned"), FDslForm::MakeSymbol(TEXT("ture")), Dropped, Issue) == Meta::EDslMetaExtract::Ignored);
 			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT(":!pinned expects true or false")));
 		});
 
-		It(TEXT("hard-errors a malformed :!event (semantic, not advisory)"), [this]()
+		It(TEXT("hard-errors a malformed semantic value"), [this]()
 		{
-			Meta::FDslMetaValues Values;
+			Meta::FDslMetaValue Value;
 			FString Issue;
 			TestTrue(TEXT("name applies"),
-				Extract(TEXT("event"), FDslForm::MakeSymbol(TEXT("Custom|Evt")), Values, Issue) == Meta::EDslMetaExtract::Applied);
-			TestTrue(TEXT("event set"), Values.EventName.IsSet() && Values.EventName.GetValue() == TEXT("Custom|Evt"));
+				Extract(TEXT("flavor"), FDslForm::MakeSymbol(TEXT("Custom|Evt")), Value, Issue) == Meta::EDslMetaExtract::Applied);
+			TestTrue(TEXT("name set"), Value.Is(TEXT(":!flavor")) && Value.Name == TEXT("Custom|Evt"));
 
-			Meta::FDslMetaValues Dropped;
+			Meta::FDslMetaValue Dropped;
 			TestTrue(TEXT("a literal errors"),
-				Extract(TEXT("event"), FDslForm::MakeInt(42), Dropped, Issue) == Meta::EDslMetaExtract::Error);
-			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT(":!event expects an event name")));
+				Extract(TEXT("flavor"), FDslForm::MakeInt(42), Dropped, Issue) == Meta::EDslMetaExtract::Error);
+			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT(":!flavor expects a flavor name")));
 		});
 
-		It(TEXT("hard-errors a malformed :!class (semantic, not advisory)"), [this]()
+		It(TEXT("refuses a refuse-where-unsupported keyword instead of dropping it"), [this]()
 		{
-			Meta::FDslMetaValues Values;
+			Meta::FDslMetaValue Value;
 			FString Issue;
-			TestTrue(TEXT("path applies"),
-				Extract(TEXT("class"), FDslForm::MakeSymbol(TEXT("/Script/Engine.Actor")), Values, Issue) == Meta::EDslMetaExtract::Applied);
-			TestTrue(TEXT("path set"), Values.DeclaringClassPath.IsSet()
-				&& Values.DeclaringClassPath.GetValue() == TEXT("/Script/Engine.Actor"));
-
-			Meta::FDslMetaValues Dropped;
-			TestTrue(TEXT("a literal errors"),
-				Extract(TEXT("class"), FDslForm::MakeInt(42), Dropped, Issue) == Meta::EDslMetaExtract::Error);
-			TestFalse(TEXT("nothing half-applied"), Dropped.DeclaringClassPath.IsSet());
-			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT(":!class expects a class path")));
-		});
-
-		It(TEXT("applies :!version and :!enabled and hard-errors malformed values (semantic)"), [this]()
-		{
-			const TArray<FString> Supported = { TEXT("version"), TEXT("enabled") };
-			Meta::FDslMetaValues Values;
-			FString Issue;
-			TestTrue(TEXT("version string applies"),
-				Extract(TEXT("version"), FDslForm::MakeString(TEXT("1.3")), Values, Issue, Supported) == Meta::EDslMetaExtract::Applied);
-			TestTrue(TEXT("version set"), Values.Version.IsSet() && Values.Version.GetValue() == TEXT("1.3"));
-			TestTrue(TEXT("enabled bool applies"),
-				Extract(TEXT("enabled"), FDslForm::MakeBool(false), Values, Issue, Supported) == Meta::EDslMetaExtract::Applied);
-			TestTrue(TEXT("enabled set"), Values.Enabled.IsSet() && !Values.Enabled.GetValue());
-
-			Meta::FDslMetaValues Dropped;
-			TestTrue(TEXT("a list version errors"),
-				Extract(TEXT("version"), FDslForm::MakeList({}), Dropped, Issue, Supported) == Meta::EDslMetaExtract::Error);
-			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT(":!version expects a version")));
-			TestTrue(TEXT("a typo symbol errors (dropping would re-enable the node)"),
-				Extract(TEXT("enabled"), FDslForm::MakeSymbol(TEXT("ture")), Dropped, Issue, Supported) == Meta::EDslMetaExtract::Error);
-			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT(":!enabled expects true or false")));
+			TestTrue(TEXT("errors rather than ignoring"),
+				Extract(TEXT("shape"), FDslForm::MakeSymbol(TEXT("round")), Value, Issue) == Meta::EDslMetaExtract::Error);
+			TestFalse(TEXT("nothing applied"), Value.Is(TEXT(":!shape")));
+			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT(":!shape does not belong here")));
 		});
 
 		It(TEXT("drops an unsupported keyword with a warning, valid value or not"), [this]()
 		{
-			// This capability list recognizes :!pinned but does not support it.
-			Meta::FDslMetaValues Values;
+			Meta::FDslMetaValue Value;
 			FString Issue;
-			const TArray<FString> PcgSupported = { TEXT("pos") };
+			const TArray<FString> PosOnly = { TEXT("pos") };
 			TestTrue(TEXT("ignored"),
-				Extract(TEXT("pinned"), FDslForm::MakeBool(true), Values, Issue, PcgSupported) == Meta::EDslMetaExtract::Ignored);
-			TestFalse(TEXT("not applied"), Values.Pinned.IsSet());
+				Extract(TEXT("pinned"), FDslForm::MakeBool(true), Value, Issue, PosOnly) == Meta::EDslMetaExtract::Ignored);
+			TestFalse(TEXT("not applied"), Value.Is(Meta::PinnedToken));
 			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT(":!pinned is not supported here")));
 		});
 
 		It(TEXT("drops an unknown keyword with a warning"), [this]()
 		{
-			Meta::FDslMetaValues Values;
+			Meta::FDslMetaValue Value;
 			FString Issue;
 			TestTrue(TEXT("ignored"),
-				Extract(TEXT("bogus"), FDslForm::MakeBool(true), Values, Issue) == Meta::EDslMetaExtract::Ignored);
+				Extract(TEXT("bogus"), FDslForm::MakeBool(true), Value, Issue) == Meta::EDslMetaExtract::Ignored);
 			TestTrue(TEXT("canonical text"), Issue.Contains(TEXT("unknown metadata keyword ':!bogus'")));
 		});
 
 		It(TEXT("drops a direct :!id (the service strips it before any domain)"), [this]()
 		{
-			Meta::FDslMetaValues Values;
+			Meta::FDslMetaValue Value;
 			FString Issue;
 			TestTrue(TEXT("ignored"),
-				Extract(TEXT("id"), FDslForm::MakeString(TEXT("/Some/Path")), Values, Issue) == Meta::EDslMetaExtract::Ignored);
+				Extract(TEXT("id"), FDslForm::MakeString(TEXT("/Some/Path")), Value, Issue) == Meta::EDslMetaExtract::Ignored);
 			TestTrue(TEXT("names :!id"), Issue.Contains(TEXT(":!id")));
 		});
 	});
@@ -176,8 +158,7 @@ void FGraphDslMetaKeywordsSpec::Define()
 			TArray<FDslForm> Items;
 			Meta::AppendPos(Items, FIntPoint(3, -7));
 			Meta::AppendPinned(Items);
-			Meta::AppendEvent(Items, TEXT("Custom|Evt"));
-			if (!TestEqual(TEXT("six items (pos, pinned, event)"), Items.Num(), 6))
+			if (!TestEqual(TEXT("four items (pos, pinned)"), Items.Num(), 4))
 			{
 				return;
 			}
@@ -186,15 +167,6 @@ void FGraphDslMetaKeywordsSpec::Define()
 				&& Items[1].Items[0].IntValue == 3 && Items[1].Items[1].IntValue == -7);
 			TestTrue(TEXT("pinned pair"), Items[2].StringValue == Meta::PinnedToken
 				&& Items[3].Kind == EDslFormKind::Bool && Items[3].bBoolValue);
-			TestTrue(TEXT("event pair"), Items[4].StringValue == Meta::EventToken
-				&& Items[5].Kind == EDslFormKind::Symbol && Items[5].StringValue == TEXT("Custom|Evt"));
-
-			TArray<FDslForm> ClassPair;
-			Meta::AppendClass(ClassPair, TEXT("/Script/Engine.Actor"));
-			TestTrue(TEXT("class pair"), ClassPair.Num() == 2
-				&& ClassPair[0].StringValue == Meta::ClassToken
-				&& ClassPair[1].Kind == EDslFormKind::Symbol
-				&& ClassPair[1].StringValue == TEXT("/Script/Engine.Actor"));
 		});
 	});
 }

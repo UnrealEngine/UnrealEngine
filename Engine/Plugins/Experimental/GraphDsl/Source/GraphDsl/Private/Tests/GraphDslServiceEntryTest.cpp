@@ -34,7 +34,6 @@ namespace ServiceEntryTest
 			Info.AssetClasses = { UGraphDslTestAsset::StaticClass() };
 			Info.ContainerHeads = { TEXT("group"), TEXT("cluster") };
 			Info.Vocabulary = { TEXT("group"), TEXT("cluster") };
-			Info.SupportedMetaKeywords = { TEXT("pos") };
 			Info.DialectDocs = TEXT("Entry test domain: (group|cluster Name (bind ...)) with inline edge refs.");
 			// Raise emits every :!pos itself, so injected auto-layout must stay off.
 			Info.bDomainOwnsLayout = true;
@@ -532,7 +531,7 @@ namespace ServiceEntryTest
 	using FEntryTestAsset = UE::GraphDsl::TestKit::TGraphDslAssetFixture<UGraphDslTestAsset>;
 }
 
-/** Service behavior for named top-level entries: rebuilding, created-node ID resolution,
+/** Named-entry service behavior: rebuilding, created-node ID resolution,
  *  deletion, comment-box reconciliation, and positioned edit sessions. */
 BEGIN_DEFINE_SPEC(FGraphDslServiceEntrySpec, "GraphDsl.Service.Entries", GraphDslTest::Flags)
 	TSharedPtr<ServiceEntryTest::FEntryTestGraphDslDomain> Domain;
@@ -651,7 +650,7 @@ void FGraphDslServiceEntrySpec::Define()
 			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryRebuild"));
 			const FString Revision = SeedAndRead(Fixture.Path, ModeDoc);
 			if (Revision.IsEmpty()) { return; }
-			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain,
 				Fixture.Path, { { TEXT(":mode a"), TEXT(":mode b"), false } }, Revision, FString());
 			if (!TestTrue(TEXT("edit succeeded"), Result.IsValid()))
 			{
@@ -674,7 +673,7 @@ void FGraphDslServiceEntrySpec::Define()
 			const FString Revision = SeedAndRead(Fixture.Path, ModeDoc);
 			if (Revision.IsEmpty()) { return; }
 			Domain->LowerEntryResult = EGraphDslOpResult::Failed;
-			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain,
 				Fixture.Path, { { TEXT(":mode a"), TEXT(":mode b"), false } }, Revision, FString());
 			TestTrue(TEXT("edit failed"), Result.HasError());
 			TestTrue(TEXT("the domain's error surfaced"),
@@ -690,7 +689,7 @@ void FGraphDslServiceEntrySpec::Define()
 			const FString Revision = SeedAndRead(Fixture.Path, ModeDoc);
 			if (Revision.IsEmpty()) { return; }
 			Domain->LowerEntryResult = EGraphDslOpResult::NotImplemented;
-			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain,
 				Fixture.Path, { { TEXT(":mode a"), TEXT(":mode b"), false } }, Revision, FString());
 			if (!TestTrue(TEXT("edit succeeded"), Result.IsValid()))
 			{
@@ -717,7 +716,7 @@ void FGraphDslServiceEntrySpec::Define()
 				"(cluster E\n"
 				"\t(bind other (Sink :!pos [0 0])))\n"));
 			if (Revision.IsEmpty()) { return; }
-			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain,
 				Fixture.Path, { { TEXT(":mode a"), TEXT(":mode b"), false } }, Revision, FString());
 			if (!TestTrue(TEXT("edit succeeded"), Result.IsValid()))
 			{
@@ -882,7 +881,7 @@ void FGraphDslServiceEntrySpec::Define()
 			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslEntryReconcile"));
 			const FString Revision = SeedAndRead(Fixture.Path, BoxDoc);
 			if (Revision.IsEmpty()) { return; }
-			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Result = Service->Edit(*Domain,
 				Fixture.Path, { { TEXT("; label"), TEXT("; renamed"), false } }, Revision, FString());
 			if (!TestTrue(TEXT("edit succeeded"), Result.IsValid()))
 			{
@@ -909,7 +908,7 @@ void FGraphDslServiceEntrySpec::Define()
 
 			// NotImplemented falls back to a full document rebuild in the same transaction.
 			Domain->ReconcileResult = EGraphDslOpResult::NotImplemented;
-			TValueOrError<FGraphDslResult, FGraphDslError> Escalated = Service->Edit(*Domain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Escalated = Service->Edit(*Domain,
 				Fixture.Path, { { TEXT("; label"), TEXT("; renamed"), false } }, Revision, FString());
 			if (!TestTrue(TEXT("escalated edit succeeded"), Escalated.IsValid()))
 			{
@@ -927,7 +926,7 @@ void FGraphDslServiceEntrySpec::Define()
 				return;
 			}
 			Domain->ReconcileResult = EGraphDslOpResult::Failed;
-			TValueOrError<FGraphDslResult, FGraphDslError> Failed = Service->Edit(*Domain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Failed = Service->Edit(*Domain,
 				Fixture.Path, { { TEXT("; renamed"), TEXT("; boom"), false } }, Reread.GetValue().Revision, FString());
 			TestTrue(TEXT("failed edit reports the failure"), Failed.HasError());
 			if (Failed.HasError())
@@ -954,7 +953,7 @@ void FGraphDslServiceEntrySpec::Define()
 			FlatDomain.bReportNoChangeCounter = true;
 
 			ServiceEntryTest::FEntryTestAsset Fixture(TEXT("/Temp/GraphDslPositionedSession"));
-			TValueOrError<FGraphDslResult, FGraphDslError> Seeded = FlatService.Write(FlatDomain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Seeded = FlatService.Write(FlatDomain,
 				Fixture.Path, TEXT("(bind A (Source :v 1 :!pos [1 2]))\n"), FString());
 			if (!TestTrue(TEXT("seed write"), Seeded.IsValid()))
 			{
@@ -968,7 +967,7 @@ void FGraphDslServiceEntrySpec::Define()
 				return;
 			}
 			TestTrue(TEXT("positions are in the text"), PosRead.GetValue().Dsl.Contains(TEXT(":!pos [1 2]")));
-			TValueOrError<FGraphDslResult, FGraphDslError> Moved = FlatService.Edit(FlatDomain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Moved = FlatService.Edit(FlatDomain,
 				Fixture.Path, { { TEXT(":!pos [1 2]"), TEXT(":!pos [30 40]"), false } },
 				PosRead.GetValue().Revision, FString());
 			if (!TestTrue(TEXT("position edit succeeded"), Moved.IsValid()))
@@ -986,7 +985,7 @@ void FGraphDslServiceEntrySpec::Define()
 				return;
 			}
 			Fixture.Asset->Nodes[0].Pos = FIntPoint(7, 8);
-			TValueOrError<FGraphDslResult, FGraphDslError> Blind = FlatService.Edit(FlatDomain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Blind = FlatService.Edit(FlatDomain,
 				Fixture.Path, { { TEXT(":v 1"), TEXT(":v 2"), false } }, Plain.GetValue().Revision, FString());
 			TestTrue(TEXT("a position-less session accepts the edit"), Blind.IsValid());
 
@@ -997,7 +996,7 @@ void FGraphDslServiceEntrySpec::Define()
 				return;
 			}
 			Fixture.Asset->Nodes[0].Pos = FIntPoint(500, 600);
-			TValueOrError<FGraphDslResult, FGraphDslError> Stale = FlatService.Edit(FlatDomain, 
+			TValueOrError<FGraphDslResult, FGraphDslError> Stale = FlatService.Edit(FlatDomain,
 				Fixture.Path, { { TEXT(":v 2"), TEXT(":v 3"), false } }, Positioned.GetValue().Revision, FString());
 			TestTrue(TEXT("the positioned session is stale"), Stale.HasError());
 			TestTrue(TEXT("the error asks for a re-read"), Stale.HasError()

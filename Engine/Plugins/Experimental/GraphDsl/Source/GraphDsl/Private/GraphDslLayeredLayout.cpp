@@ -227,8 +227,9 @@ namespace UE::GraphDsl
 			{
 				for (const int32 Member : Members)
 				{
-					const int32 Cluster = Nodes[Member].Cluster;
-					if (!LocalCluster.Contains(Cluster))
+					// Memberless boxes between a node and the root still nest their children.
+					for (int32 Cluster = Nodes[Member].Cluster; Cluster != INDEX_NONE && !LocalCluster.Contains(Cluster);
+						Cluster = ClusterParents->IsValidIndex(Cluster) ? (*ClusterParents)[Cluster] : INDEX_NONE)
 					{
 						LocalCluster.Add(Cluster, LocalParents.Num());
 						LocalParents.Add(INDEX_NONE);
@@ -395,7 +396,9 @@ namespace UE::GraphDsl
 					MaxInRangeId = FMath::Max(MaxInRangeId, (int64)Node.Cluster);
 				}
 			}
-			int32 ClusterCount = (int32)FMath::Clamp(MaxInRangeId + 1, (int64)0, (int64)Nodes.Num());
+			// Parent tables may also name memberless boxes above every node's cluster.
+			int32 ClusterCount = FMath::Max((int32)FMath::Clamp(MaxInRangeId + 1, (int64)0, (int64)Nodes.Num()),
+				ClusterParents ? ClusterParents->Num() : 0);
 			TArray<TArray<int32>> ClusterMembers;
 			ClusterMembers.SetNum(ClusterCount);
 			TMap<int32, int32> OutOfRangeSlots;
@@ -1669,22 +1672,6 @@ namespace UE::GraphDsl
 				}
 			}
 			return FIntPoint(X, Y);
-		}
-
-		int32 NearestClusterAncestor(int32 Start, int32 MaxHops,
-			TFunctionRef<int32(int32)> GetParent, TFunctionRef<int32(int32)> GetCluster)
-		{
-			int32 Walk = GetParent(Start);
-			for (int32 Hop = 0; Walk != INDEX_NONE && Hop < MaxHops; ++Hop)
-			{
-				const int32 Cluster = GetCluster(Walk);
-				if (Cluster != INDEX_NONE)
-				{
-					return Cluster;
-				}
-				Walk = GetParent(Walk);
-			}
-			return INDEX_NONE;
 		}
 	}
 }

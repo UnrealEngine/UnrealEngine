@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GraphDsl/DslForm.h"
+#include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/GraphDslError.h"
 #include "GraphDsl/GraphDslErrorCodes.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -81,9 +82,12 @@ namespace UE::GraphDsl
 		 *  planner treats (wire ...) values as unclassifiable. */
 		bool bWireValueForms = false;
 
-		/** Applicable ':!' metadata names. Other recognized metadata warns and drops; the service
-		 *  always strips :!id before lowering. */
-		TArray<FString> SupportedMetaKeywords;
+		/** The ':!' keywords this domain owns. Only this domain's lookups see them, so another
+		 *  domain may own the same name. The table must outlive the domain, so use static storage. */
+		TConstArrayView<Meta::FDslMetaKeywordDesc> MetaKeywords;
+
+		// Core ':!' keywords this domain applies, such as "pos" and "pinned".
+		TArray<FString> AcceptedCoreMetaKeywords;
 
 		// Case-sensitive form heads claimed by this domain.
 		TArray<FString> Vocabulary;
@@ -95,8 +99,8 @@ namespace UE::GraphDsl
 		bool bDomainOwnsLayout = false;
 	};
 
-	/** Result of an incremental operation. NotImplemented requests a safe rebuild; Failed rolls
-	 * back the transaction. */
+	/** Result of an incremental operation. NotImplemented requests a safe rebuild; after mutation,
+	 *  use it only when that rebuild will replace the partial change. Failed rolls back. */
 	enum class EGraphDslOpResult : uint8
 	{
 		Succeeded,
@@ -151,9 +155,6 @@ namespace UE::GraphDsl
 				*GetInfo().DomainName.ToString()));
 			return EGraphDslDeleteEntry::NotSupported;
 		}
-
-		/** An incremental operation may return NotImplemented after mutation only when the subsequent
-		 * complete rebuild replaces that partial change. */
 
 		/** Creates the node named BindName from NodeForm and returns its ID. It applies literals and
 		 * metadata only; references arrive later as Connect calls. */
@@ -224,8 +225,8 @@ namespace UE::GraphDsl
 			return EGraphDslOpResult::NotImplemented;
 		}
 
-		/** Reset the graph parameter ParamName to its type's zero-init, the value an undeclared
-		 *  :default lowers to. Same emission conditions as SetParamDefault. */
+		/** Resets ParamName to the zero-init used when :default is absent. Same result contract as
+		 *  SetParamDefault. */
 		virtual EGraphDslOpResult ClearParamDefault(UObject* Asset, const FGraphDslOpContext& Ctx, const FString& ParamName, FGraphDslError& OutError)
 		{
 			return EGraphDslOpResult::NotImplemented;
@@ -258,8 +259,8 @@ namespace UE::GraphDsl
 		 * record because UTransBuffer cannot cancel only part of one. */
 		virtual void EndMutation(UObject* Asset, const FString& Scope, bool bSuccess) {}
 
-		/** Verifies complete rebuilds and incremental edits after warnings are drained but before
-		 *  EndMutation. Failure rolls back the transaction; this hook must not add warnings. */
+		/** Verifies a mutation after warnings are drained but before EndMutation. Failure rolls back;
+		 *  this hook must not add warnings. */
 		virtual bool VerifyAfterMutation(UObject* Asset, const FString& Scope, FGraphDslError& OutError)
 		{
 			return true;
@@ -271,9 +272,8 @@ namespace UE::GraphDsl
 
 		/**
 		 * Returns NodeType's schema for display and edit planning. Asset provides context when the
-		 * available node types depend on the asset, as they do for a Blueprint palette. Domains with
-		 * asset-independent schemas may ignore it. Returns false when the type is unknown or schemas
-		 * are unsupported, with the reason in OutError.
+		 * available types depend on the asset. Domains with asset-independent schemas may ignore it.
+		 * Returns false with OutError when the type is unknown or schemas are unsupported.
 		 */
 		virtual bool GetNodeSchema(UObject* Asset, const FString& NodeType, FGraphDslNodeSchema& OutSchema, FGraphDslError& OutError) const
 		{

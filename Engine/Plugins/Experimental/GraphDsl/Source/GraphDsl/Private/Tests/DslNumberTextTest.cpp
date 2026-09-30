@@ -29,11 +29,11 @@ void FGraphDslNumberTextSpec::Define()
 			TestEqualSensitive(TEXT("1/3"), CanonicalFloatText(1.0f / 3.0f), FString(TEXT("0.33333334")));
 		});
 
-		It(TEXT("renders integral floats in %g form"), [this]()
+		It(TEXT("renders integral floats in plain decimal"), [this]()
 		{
-			// Shortest-round-trip via %g: 100 prints at precision 1 as scientific notation.
 			TestEqualSensitive(TEXT("1"), CanonicalFloatText(1.0f), FString(TEXT("1")));
-			TestEqualSensitive(TEXT("100"), CanonicalFloatText(100.0f), FString(TEXT("1e+02")));
+			TestEqualSensitive(TEXT("100"), CanonicalFloatText(100.0f), FString(TEXT("100")));
+			TestEqualSensitive(TEXT("1e+20"), CanonicalFloatText(1.0e20f), FString(TEXT("1e+20")));
 		});
 
 		It(TEXT("round-trips a sweep of odd values bit-exactly"), [this]()
@@ -49,11 +49,18 @@ void FGraphDslNumberTextSpec::Define()
 
 		It(TEXT("renders non-finite values as text no strict parser accepts"), [this]()
 		{
-			/** The contract is behavioral: whatever the platform prints for inf/nan, the strict
-			 * tag-number grammar must reject it, so such a value reads back as label text. */
+			// Non-finite output must parse as label text, not a tag number.
 			float Parsed = 0.0f;
 			TestFalse(TEXT("inf rejected"), ParseStrictTagNumber(CanonicalFloatText(std::numeric_limits<float>::infinity()), Parsed));
 			TestFalse(TEXT("nan rejected"), ParseStrictTagNumber(CanonicalFloatText(std::numeric_limits<float>::quiet_NaN()), Parsed));
+			TestEqualSensitive(TEXT("nan"), CanonicalFloatText(-std::numeric_limits<float>::quiet_NaN()), FString(TEXT("nan")));
+			TestEqualSensitive(TEXT("-inf"), CanonicalFloatText(-std::numeric_limits<float>::infinity()), FString(TEXT("-inf")));
+			TestTrue(TEXT("CanonicalFloat keeps infinity"), CanonicalFloat(std::numeric_limits<float>::infinity()) == std::numeric_limits<double>::infinity());
+		});
+
+		It(TEXT("expands a large float from its shortest decimal"), [this]()
+		{
+			TestEqualSensitive(TEXT("3e15f"), CanonicalFloatText(3.0e15f), FString(TEXT("3000000000000000")));
 		});
 	});
 
@@ -61,13 +68,16 @@ void FGraphDslNumberTextSpec::Define()
 	{
 		It(TEXT("renders the shortest decimal that stays a Float on reparse"), [this]()
 		{
-			/** The formatter's Float-form renderer: shortest round trip, but integral doubles
-			 * keep a decimal point so the token re-tokenizes as a Float, never an Int. */
 			TestEqualSensitive(TEXT("1.0"), CanonicalDoubleText(1.0), FString(TEXT("1.0")));
 			TestEqualSensitive(TEXT("2.5"), CanonicalDoubleText(2.5), FString(TEXT("2.5")));
 			TestEqualSensitive(TEXT("-0.0"), CanonicalDoubleText(-0.0), FString(TEXT("-0.0")));
+			TestEqualSensitive(TEXT("30.0"), CanonicalDoubleText(30.0), FString(TEXT("30.0")));
+			TestEqualSensitive(TEXT("360.0"), CanonicalDoubleText(360.0), FString(TEXT("360.0")));
+			TestEqualSensitive(TEXT("1234.5"), CanonicalDoubleText(1234.5), FString(TEXT("1234.5")));
+			// Exponent form only past the repr thresholds: below 1e-4 and from 1e16 up.
 			TestEqualSensitive(TEXT("0.0001"), CanonicalDoubleText(0.0001), FString(TEXT("0.0001")));
 			TestEqualSensitive(TEXT("1e-05"), CanonicalDoubleText(0.00001), FString(TEXT("1e-05")));
+			TestEqualSensitive(TEXT("1e+16"), CanonicalDoubleText(1.0e16), FString(TEXT("1e+16")));
 			TestEqualSensitive(TEXT("nan"), CanonicalDoubleText(std::numeric_limits<double>::quiet_NaN()), FString(TEXT("nan")));
 			TestEqualSensitive(TEXT("-inf"), CanonicalDoubleText(-std::numeric_limits<double>::infinity()), FString(TEXT("-inf")));
 		});
@@ -88,8 +98,7 @@ void FGraphDslNumberTextSpec::Define()
 	{
 		It(TEXT("carries the double whose rendering matches the text"), [this]()
 		{
-			/** The stored double and the emitted literal agree: 0.15f becomes the double 0.15,
-			 * not 0.15000000596046448. Strict == throughout (no tolerance). */
+			// The stored double must match the emitted decimal exactly, without float noise.
 			TestTrue(TEXT("0.15f as double"), CanonicalFloat(0.15f) == 0.15);
 			TestTrue(TEXT("0.5f as double"), CanonicalFloat(0.5f) == 0.5);
 			TestTrue(TEXT("text agreement"), CanonicalFloat(3.14159265f) == FCString::Atod(*CanonicalFloatText(3.14159265f)));

@@ -66,10 +66,9 @@ namespace UE::GraphDsl
 		Info.AssetClasses = { UGraphDslTestAsset::StaticClass() };
 		// This domain accepts top-level binds only, so it declares no container heads.
 		Info.Vocabulary = { TEXT("Source"), TEXT("Filter"), TEXT("Sink") };
-		// Only position metadata is supported; other metadata warns and is ignored.
-		Info.SupportedMetaKeywords = { TEXT("pos"), TEXT("pinned") };
 		// Edges spell inline at their consumer, so the planner diffs (wire ...) values.
 		Info.bWireValueForms = true;
+		Info.AcceptedCoreMetaKeywords = { TEXT("pos"), TEXT("pinned") };
 		Info.DialectDocs = TEXT("Test domain: (bind Name (Type :key value :pin ref :pin (wire ref...))) nodes with inline edges, own-line ';' comment groups as boxes.");
 		Info.bDomainOwnsLayout = false;
 	}
@@ -376,10 +375,10 @@ namespace UE::GraphDsl
 					}
 					else if (Item.IsMetaKeyword())
 					{
-						// Unsupported metadata warns and is ignored through the shared table.
-						Meta::FDslMetaValues Unused;
+						// Only position and pinned state apply; other metadata warns and is ignored.
+						Meta::FDslMetaValue Unused;
 						FString Issue;
-						Meta::ExtractPair(Item.MetaName(), *ValueForm, Info.SupportedMetaKeywords, Unused, Issue);
+						Meta::ExtractPair(Item.MetaName(), *ValueForm, Info.MetaKeywords, Info.AcceptedCoreMetaKeywords, Unused, Issue);
 						OutWarnings.Add(FString::Printf(TEXT("%s: %s"), *Node.Name, *Issue));
 					}
 					else if (ValueForm->Kind == EDslFormKind::List

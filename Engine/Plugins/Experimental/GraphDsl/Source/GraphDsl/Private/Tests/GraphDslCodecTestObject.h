@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 #include "UObject/UnrealType.h"
@@ -29,6 +30,19 @@ struct FGraphDslCodecTestStruct
 
 	UPROPERTY()
 	FString Label;
+
+	UPROPERTY(Transient)
+	bool bShown = false;
+};
+
+// A struct without native Make/Break holding one that has them.
+USTRUCT()
+struct FGraphDslCodecTestPose
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FTransform Transform = FTransform::Identity;
 };
 
 // Properties exercised by GraphDsl.Core.PropertyCodec, initialized to their class defaults.
@@ -57,6 +71,9 @@ public:
 	FName Id;
 
 	UPROPERTY()
+	FText Caption;
+
+	UPROPERTY()
 	EGraphDslCodecTestKind Kind = EGraphDslCodecTestKind::Normal;
 
 	UPROPERTY()
@@ -76,6 +93,18 @@ public:
 
 	UPROPERTY()
 	FGraphDslCodecTestStruct Nested;
+
+	UPROPERTY()
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	UPROPERTY()
+	FTransform Transform = FTransform::Identity;
+
+	UPROPERTY()
+	FInstancedStruct Instanced;
+
+	UPROPERTY()
+	TInstancedStruct<FGraphDslCodecTestStruct> TypedInstanced;
 
 	// Fixed-size C array (ArrayDim == 4), all zero-initialized by default.
 	UPROPERTY()
@@ -105,6 +134,19 @@ UCLASS()
 class UGraphDslCodecTestPayloadVariant : public UGraphDslCodecTestPayload
 {
 	GENERATED_BODY()
+};
+
+// A payload referencing its own default subobject, like an actor and its root component.
+UCLASS()
+class UGraphDslCodecTestPayloadWithPart : public UGraphDslCodecTestPayload
+{
+	GENERATED_BODY()
+
+public:
+	UGraphDslCodecTestPayloadWithPart() { PartRef = CreateDefaultSubobject<UGraphDslCodecTestPayload>(TEXT("Part")); }
+
+	UPROPERTY(EditAnywhere, Category = "Test")
+	TObjectPtr<UObject> PartRef;
 };
 
 // Owner pairing a class selector with an instanced property, like engine renderer templates.

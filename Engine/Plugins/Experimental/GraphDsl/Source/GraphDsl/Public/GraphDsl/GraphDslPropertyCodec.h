@@ -18,7 +18,7 @@ namespace UE::GraphDsl::Props
 	/**
 	 * Converts between DSL forms and Unreal properties. Unsupported nested values reject their
 	 * entire struct or container, and multi-step writes normally commit only after every value
-	 * succeeds.
+	 * succeeds. An FInstancedStruct spells as (struct:/Path :Field value ...), or null when empty.
 	 *
 	 * Instanced-subobject class selectors are an exception because their owner callback may replace
 	 * the live instance immediately. A later failure leaves that instance at the requested class's
@@ -77,6 +77,15 @@ namespace UE::GraphDsl::Props
 		 * continues to the custom or shared mapping. A hook that fails after mutation must restore
 		 * the value. */
 		TFunction<EDslHookVerdict(const UScriptStruct* Struct, const FProperty* OwnerProperty, void* StructPtr, const FDslForm& Value, FString& OutError)> TryWriteStruct;
+
+		/** Optional choice of the instanced-subobject fields that are read, written and compared.
+		 *  Unset selects editable fields that are not advanced, read-only or transient. */
+		TFunction<bool(const FProperty&)> IsSubobjectField;
+
+		/** Struct members at every depth spell as native Make/Break parameters, as split pins do.
+		 *  WriteStructValue and ReadStructValue set this. Stored properties leave it off, because
+		 *  those signatures narrow some members, such as Rotator's float components. */
+		bool bNativeMakeBreak = false;
 	};
 
 	/**
@@ -167,8 +176,13 @@ namespace UE::GraphDsl::Props
 	 */
 	GRAPHDSL_API bool WriteProperty(UObject* Object, FProperty* Property, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks = nullptr);
 
-	// Writes raw memory, including property bags; instanced subobjects require an owner and fail.
-	GRAPHDSL_API bool WritePropertyValue(FProperty* Property, void* ValuePtr, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks = nullptr);
+	/** Writes raw memory, including property bags. Owner is the object the memory belongs to: written
+	 * text is localized under its package, and instanced subobjects fail without one. */
+	GRAPHDSL_API bool WritePropertyValue(FProperty* Property, void* ValuePtr, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks = nullptr, UObject* Owner = nullptr);
+
+	/** The text that writing Source over Current produces, as the details panel does: Current when its
+	 * source string is unchanged, otherwise localizable text keeping Current's key under Owner's package. */
+	GRAPHDSL_API FText EditedText(const FText& Current, const FString& Source, const UObject* Owner);
 
 	// Reads a property, returning AtDefault when it matches the compatible DefaultObject property.
 	GRAPHDSL_API EReadResult ReadProperty(const UObject* Object, const FProperty* Property, const UObject* DefaultObject, FDslForm& OutForm, FString& OutError, const FDslPropertyCodecHooks* Hooks = nullptr);
@@ -176,8 +190,22 @@ namespace UE::GraphDsl::Props
 	// Reads a raw property address, optionally comparing it with DefaultValuePtr.
 	GRAPHDSL_API EReadResult ReadPropertyValue(const FProperty* Property, const void* ValuePtr, const void* DefaultValuePtr, FDslForm& OutForm, FString& OutError, const FDslPropertyCodecHooks* Hooks = nullptr);
 
-	/** Tests one property value against its default. Instanced subobjects compare editable content,
-	 * structs may use the domain hook, and other values use FProperty::Identical. A null default is
-	 * never equal. Writers use the same result for omission resets and change detection. */
+	/** Tests one property value against its default. Instanced subobjects compare the fields the text
+	 * carries, structs may use the domain hook, structs without native Identical compare their fields
+	 * and skip transient and deprecated ones, and other values use FProperty::Identical. A null default
+	 * is never equal. Writers use the same result for omission resets and change detection. */
 	GRAPHDSL_API bool IsPropertyAtDefault(const FProperty* Property, const void* ValuePtr, const void* DefaultValuePtr, const FDslPropertyCodecHooks* Hooks = nullptr);
+
+	/** Struct values with no owning property, such as a graph pin's default. The struct mapping is
+	 * the one properties use: a numeric tuple for the vector family, (struct :Member value ...)
+	 * otherwise, where the members are the native Make/Break parameters when the struct has both
+	 * and its fields otherwise. A read never returns AtDefault; default omission applies to
+	 * members only. */
+	GRAPHDSL_API bool WriteStructValue(const UScriptStruct* Struct, void* StructPtr, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks = nullptr);
+	GRAPHDSL_API EReadResult ReadStructValue(const UScriptStruct* Struct, const void* StructPtr, FDslForm& OutForm, const FDslPropertyCodecHooks* Hooks = nullptr);
+
+	/** The vector-family struct a bare numeric tuple of Arity components denotes when no pin type
+	 * says otherwise, or null when none or more than one does (four components fit both Vector4
+	 * and Quat). */
+	GRAPHDSL_API UScriptStruct* TupleStruct(int32 Arity);
 }

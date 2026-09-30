@@ -51,11 +51,11 @@ namespace UE::GraphDsl::Refs
 		return !Value.bExternalName && MatchesAnyName(Value, BindNames);
 	}
 
-	// Encodes note text as one trailing-comment line after normalizing line endings.
+	// Encodes note text as one trailing-comment line after normalizing line endings. The parser trims the comment, so the encoding does too.
 	inline FString EncodeNoteText(const FString& Note)
 	{
 		FString Normalized = Note.Replace(TEXT("\r\n"), TEXT("\n")).Replace(TEXT("\r"), TEXT("\n"));
-		return Normalized.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\n"), TEXT("\\n"));
+		return Normalized.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\n"), TEXT("\\n")).TrimStartAndEnd();
 	}
 
 	// Decodes '\n' and '\\'; other backslashes remain verbatim.

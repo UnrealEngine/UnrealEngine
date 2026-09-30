@@ -7,64 +7,63 @@
 #include "Math/IntPoint.h"
 
 /**
- * Defines shared ':!' metadata and value coercion. Invalid advisory values and unsupported
- * keywords produce warnings and are ignored; invalid semantic values fail. The service consumes
- * :!id and :!delete before Lower. Only :!pos can be applied as an isolated metadata edit.
+ * Shared ':!' metadata lookup and value coercion. A lookup sees the core table and the calling
+ * domain's own table, so domains cannot affect each other and two domains may own the same name.
+ * Invalid advisory values and unsupported keywords produce warnings and are ignored; invalid
+ * semantic values fail. The service consumes :!id and :!delete before Lower. Only :!pos can be
+ * applied as an isolated metadata edit.
  */
 namespace UE::GraphDsl::Meta
 {
 	inline constexpr const TCHAR* PosToken = TEXT(":!pos");
 	inline constexpr const TCHAR* PinnedToken = TEXT(":!pinned");
-	inline constexpr const TCHAR* EventToken = TEXT(":!event");
-	inline constexpr const TCHAR* ClassToken = TEXT(":!class");
 	inline constexpr const TCHAR* IdToken = TEXT(":!id");
 	inline constexpr const TCHAR* DeleteToken = TEXT(":!delete");
-	inline constexpr const TCHAR* LabelToken = TEXT(":!label");
-	inline constexpr const TCHAR* VersionToken = TEXT(":!version");
-	inline constexpr const TCHAR* EnabledToken = TEXT(":!enabled");
 
-	enum class EDslMetaKeyword : uint8
+	// What a keyword's value must be; ExtractPair coerces by shape.
+	enum class EDslMetaValueShape : uint8
 	{
+		// [x y] with two numbers.
 		Pos,
-		Pinned,
-		Event,
-		Class,
-		Id,
-		Delete,
-		Label,
-		Version,
-		Enabled,
+		Bool,
+		// A symbol, string, or backticked reference.
+		Name,
 	};
 
 	struct FDslMetaKeywordDesc
 	{
-		EDslMetaKeyword Keyword;
 		const TCHAR* Name;
 		const TCHAR* Token;
+		EDslMetaValueShape Shape;
 		// Advisory keywords warn and drop on malformed values; semantic keywords fail.
 		bool bAdvisory;
 		// Stripped by the service before domains see the forms, such as :!id.
 		bool bServiceOwned;
-		// Human-readable value syntax used in documentation and diagnostics.
+		/** Makes an unsupported occurrence an error. Use for metadata that selects the form's
+		 *  identity, where dropping it would build something else. */
+		bool bRefuseWhereUnsupported;
+		// What the value is, used in documentation and in the "expects" diagnostics.
 		const TCHAR* ValueShapeDoc;
 	};
 
-	// Returns the complete table of recognized metadata keywords.
-	GRAPHDSL_API TConstArrayView<FDslMetaKeywordDesc> GetMetaKeywordTable();
+	// Keywords every domain can use, such as :!pos. A domain's own table must not reuse these names.
+	GRAPHDSL_API TConstArrayView<FDslMetaKeywordDesc> CoreMetaKeywords();
 
-	// Looks up the name after ':!' case-insensitively.
-	GRAPHDSL_API const FDslMetaKeywordDesc* FindMetaKeyword(const FString& MetaName);
+	// Case-insensitive lookup in the core table, then in DomainKeywords.
+	GRAPHDSL_API const FDslMetaKeywordDesc* FindMetaKeyword(const FString& MetaName, TConstArrayView<FDslMetaKeywordDesc> DomainKeywords);
 
-	// Values collected from valid metadata pairs.
-	struct FDslMetaValues
+	// One coerced pair: the field the keyword's shape names is set.
+	struct FDslMetaValue
 	{
-		TOptional<FIntPoint> Pos;
-		TOptional<bool> Pinned;
-		TOptional<FString> EventName;
-		TOptional<FString> DeclaringClassPath;
-		TOptional<FString> Label;
-		TOptional<FString> Version;
-		TOptional<bool> Enabled;
+		const FDslMetaKeywordDesc* Keyword = nullptr;
+		FIntPoint Pos = FIntPoint::ZeroValue;
+		bool bFlag = false;
+		FString Name;
+
+		bool Is(const TCHAR* Token) const
+		{
+			return Keyword != nullptr && FCString::Strcmp(Keyword->Token, Token) == 0;
+		}
 	};
 
 	enum class EDslMetaExtract : uint8
@@ -76,30 +75,15 @@ namespace UE::GraphDsl::Meta
 		Error,
 	};
 
-	/** Coerces one pair against the supplied capability list. OutIssue contains the canonical
-	 * diagnostic for Ignored and Error. */
+	/** Coerces one pair against the supplied capability list. DomainKeywords is the calling
+	 * domain's own table. Supported names every keyword accepted here, core or domain-owned.
+	 * OutIssue contains the canonical diagnostic for Ignored and Error. */
 	GRAPHDSL_API EDslMetaExtract ExtractPair(
-		const FString& MetaName, const FDslForm& Value, const TArray<FString>& Supported,
-		FDslMetaValues& OutValues, FString& OutIssue);
+		const FString& MetaName, const FDslForm& Value, TConstArrayView<FDslMetaKeywordDesc> DomainKeywords,
+		const TArray<FString>& Supported, FDslMetaValue& OutValue, FString& OutIssue);
 
 	// Appends the exact position retained by session baselines.
 	GRAPHDSL_API void AppendPos(TArray<FDslForm>& Items, const FIntPoint& Pos);
 
-	// Appends ':!pinned true'; false is implicit.
 	GRAPHDSL_API void AppendPinned(TArray<FDslForm>& Items);
-
-	// Appends ':!event EventName'.
-	GRAPHDSL_API void AppendEvent(TArray<FDslForm>& Items, const FString& EventName);
-
-	// Appends the declaring class that disambiguates a node type.
-	GRAPHDSL_API void AppendClass(TArray<FDslForm>& Items, const FString& ClassPath);
-
-	// Appends the entry-local statement label that (goto ...) forms target.
-	GRAPHDSL_API void AppendLabel(TArray<FDslForm>& Items, const FString& Label);
-
-	// Appends ':!version "1.3"' pinning an asset version that differs from the exposed one.
-	GRAPHDSL_API void AppendVersion(TArray<FDslForm>& Items, const FString& Version);
-
-	// Appends ':!enabled false'; true is implicit.
-	GRAPHDSL_API void AppendEnabledFalse(TArray<FDslForm>& Items);
 }

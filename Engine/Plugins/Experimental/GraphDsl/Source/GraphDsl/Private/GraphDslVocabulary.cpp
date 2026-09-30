@@ -39,8 +39,7 @@ namespace UE::GraphDsl
 			}
 		}
 
-		/** These head lists are consumed independently. Validate their agreement before an edit uses
-		 *  them. */
+		// Reject contradictory head classifications before edit planning.
 		for (const FString& Head : Info.ContainerHeads)
 		{
 			for (const TCHAR* Reserved : GetReservedHeads())
@@ -111,15 +110,26 @@ namespace UE::GraphDsl
 			}
 		}
 
-		// Domain metadata must name a domain-owned keyword from the core table.
-		for (const FString& MetaName : Info.SupportedMetaKeywords)
+		for (int32 Index = 0; Index < Info.MetaKeywords.Num(); ++Index)
 		{
-			const Meta::FDslMetaKeywordDesc* Desc = Meta::FindMetaKeyword(MetaName);
+			// The lookup checks the core table first, so a repeated name could never be reached, and ExtractPair ignores service-owned keywords.
+			const TCHAR* Name = Info.MetaKeywords[Index].Name;
+			if (Info.MetaKeywords[Index].bServiceOwned || Meta::FindMetaKeyword(Name, Info.MetaKeywords.Left(Index)) != nullptr)
+			{
+				OutError = FString::Printf(
+					TEXT("Domain '%s' declares metadata keyword ':!%s' twice, over a core keyword, or as service-owned."),
+					*Info.DomainName.ToString(), Name);
+				return false;
+			}
+		}
+		for (const FString& Name : Info.AcceptedCoreMetaKeywords)
+		{
+			const Meta::FDslMetaKeywordDesc* Desc = Meta::FindMetaKeyword(Name, {});
 			if (Desc == nullptr || Desc->bServiceOwned)
 			{
 				OutError = FString::Printf(
-					TEXT("Domain '%s' declares metadata keyword '%s', which is not a domain-appliable ':!' keyword."),
-					*Info.DomainName.ToString(), *MetaName);
+					TEXT("Domain '%s' accepts ':!%s', which is not a core keyword a domain can apply."),
+					*Info.DomainName.ToString(), *Name);
 				return false;
 			}
 		}

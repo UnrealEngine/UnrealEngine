@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/** Covers ordered pin growth, occupied inputs, and node IDs that change during a complete
- *  rebuild. */
+// Fidelity cases for ordered pin growth, occupied inputs, and IDs replaced by full rebuilds.
 
 #include "Misc/AutomationTest.h"
 #include "Editor.h"
@@ -190,8 +189,8 @@ void FGraphDslTestDomainFidelitySpec::Define()
 		Conformance.Domain = &FTestGraphDslDomain::Get();
 		Conformance.bExpectChangeCounter = true;
 		Conformance.RoundTripCases = {
-			{ TEXT("a canonical two-bind document"), TEXT("(bind A (Source :value 1))\n(bind B (Sink :in A))\n") },
-			{ TEXT("a boxed document with a trailing note"), TEXT("; grp\n(bind C (Source :value 1))\n(bind D (Filter :in C)) ; note\n") },
+			{ TEXT("a canonical two-bind document"), TEXT("(bind A\n  (Source :value 1))\n\n(bind B\n  (Sink :in A))\n") },
+			{ TEXT("a boxed document with a trailing note"), TEXT("; grp\n(bind C\n  (Source :value 1))\n\n(bind D\n  (Filter :in C)) ; note\n") },
 		};
 		Conformance.EditCases = {
 			{ TEXT("a value edit"), TEXT("(bind A (Source :value 1))\n(bind B (Sink :in A))\n"),

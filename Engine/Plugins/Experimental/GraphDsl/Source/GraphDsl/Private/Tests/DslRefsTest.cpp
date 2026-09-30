@@ -24,6 +24,8 @@ void FGraphDslRefsSpec::Define()
 				Refs::EncodeNoteText(TEXT("line1\nC:\\dir")), FString(TEXT("line1\\nC:\\\\dir")));
 			TestEqual(TEXT("CR line endings normalize to LF first"),
 				Refs::EncodeNoteText(TEXT("a\r\nb\rc")), FString(TEXT("a\\nb\\nc")));
+			TestEqual(TEXT("edge spaces drop as the parser drops them; an edge newline stays"),
+				Refs::EncodeNoteText(TEXT(" tag \nnext \n")), FString(TEXT("tag \\nnext \\n")));
 		});
 
 		It(TEXT("decodes what encode produced, byte for byte"), [this]()

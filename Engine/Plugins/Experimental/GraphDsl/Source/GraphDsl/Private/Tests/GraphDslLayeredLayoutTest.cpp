@@ -61,6 +61,22 @@ void FGraphDslLayeredLayoutSpec::Define()
 			ExpectPos(TEXT("c one stride further"), Out[2], FIntPoint(850, 0));
 		});
 
+		It(TEXT("keeps sibling boxes that hold only boxes apart"), [this]()
+		{
+			// Boxes 0 and 1 hold no nodes; box 0 holds boxes 2 and 4, box 1 holds box 3. Wires run a -> b -> c.
+			TArray<FLayeredLayoutNode> Nodes = { LayeredLayoutTest::Free(2, true), LayeredLayoutTest::Free(3, true), LayeredLayoutTest::Free(4, true) };
+			TArray<FLayeredLayoutEdge> Edges;
+			Edges.AddDefaulted_GetRef() = { 0, 1 };
+			Edges.AddDefaulted_GetRef() = { 1, 2 };
+			const TArray<int32> ClusterParents = { INDEX_NONE, INDEX_NONE, 0, 1, 0 };
+			TArray<FIntPoint> Out;
+			RunLayeredLayout(Nodes, Edges, &ClusterParents, Out);
+			const FIntRect Outer0(Out[0].ComponentMin(Out[2]), Out[0].ComponentMax(Out[2]) + Nodes[0].Size);
+			const FIntRect Outer1(Out[1], Out[1] + Nodes[1].Size);
+			TestFalse(FString::Printf(TEXT("box 0 spans (%d, %d)-(%d, %d) and must not cover b at (%d, %d)"),
+				Outer0.Min.X, Outer0.Min.Y, Outer0.Max.X, Outer0.Max.Y, Out[1].X, Out[1].Y), Outer0.Intersect(Outer1));
+		});
+
 		/** The script-facing nested-layout entry point accepts caller-supplied cluster IDs and parent
 		 * links. These malformed inputs verify bounded, crash-free behavior rather than exact geometry. */
 		It(TEXT("tolerates a cluster id at MAX_int32 without corrupting the cluster table"), [this]()
@@ -534,26 +550,6 @@ void FGraphDslLayeredLayoutSpec::Define()
 			ExpectPos(TEXT("empty graph still bands down"),
 				LayeredLayout::PlaceCreatedNode(TOptional<FIntPoint>(), LayeredLayout::NodeWidth, TArray<FIntPoint>()),
 				FIntPoint(0, LayeredLayout::BandGap));
-		});
-
-		It(TEXT("walks cluster parenthood past memberless ancestors"), [this]()
-		{
-			// Ancestor lookup skips parent levels that do not own a cluster.
-			const TArray<int32> Parents = { 1, 2, INDEX_NONE };
-			const TArray<int32> Clusters = { 7, INDEX_NONE, 9 };
-			auto GetParent = [&Parents](int32 Index) { return Parents[Index]; };
-			auto GetCluster = [&Clusters](int32 Index) { return Clusters[Index]; };
-			TestEqual(TEXT("skips the memberless middle"),
-				LayeredLayout::NearestClusterAncestor(0, Parents.Num(), GetParent, GetCluster), 9);
-			TestEqual(TEXT("no owning ancestor"),
-				LayeredLayout::NearestClusterAncestor(2, Parents.Num(), GetParent, GetCluster), (int32)INDEX_NONE);
-			// Cyclic parent input terminates at the hop bound.
-			const TArray<int32> Cycle = { 1, 0 };
-			const TArray<int32> NoClusters = { INDEX_NONE, INDEX_NONE };
-			TestEqual(TEXT("cycle degrades"),
-				LayeredLayout::NearestClusterAncestor(0, Cycle.Num(),
-					[&Cycle](int32 Index) { return Cycle[Index]; },
-					[&NoClusters](int32 Index) { return NoClusters[Index]; }), (int32)INDEX_NONE);
 		});
 	});
 

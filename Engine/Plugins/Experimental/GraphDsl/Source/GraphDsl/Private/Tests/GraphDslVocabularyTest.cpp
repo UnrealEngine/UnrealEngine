@@ -11,7 +11,6 @@ using namespace UE::GraphDsl;
 
 namespace VocabularyTest
 {
-	// A named domain info carrying just a vocabulary; each case fills in the head lists it needs.
 	FGraphDslDomainInfo MakeInfo(const TCHAR* DomainName, TArray<FString> Vocabulary = TArray<FString>())
 	{
 		FGraphDslDomainInfo Info;
@@ -39,7 +38,6 @@ void FGraphDslVocabularySpec::Define()
 
 		It(TEXT("compares vocabulary case-sensitively against the reserved heads"), [this]()
 		{
-			// Title Case dialect words are legal beside lowercase core keywords.
 			const FGraphDslDomainInfo Info = VocabularyTest::MakeInfo(TEXT("TitleCase"), { TEXT("If"), TEXT("Bind") });
 			FString Error;
 			TestTrue(TEXT("Title Case beside a reserved head validates"), ValidateDomainVocabulary(Info, Error));
@@ -56,8 +54,6 @@ void FGraphDslVocabularySpec::Define()
 
 		It(TEXT("rejects structural-head drift"), [this]()
 		{
-			/** The planner reads the head lists independently. Validation prevents inconsistent lists
-			 *  from misclassifying an edit. */
 			FString Error;
 
 			FGraphDslDomainInfo StrayStatement = VocabularyTest::MakeInfo(TEXT("StrayStatement"), { TEXT("alpha") });
@@ -86,7 +82,6 @@ void FGraphDslVocabularySpec::Define()
 
 		It(TEXT("rejects an empty value-form prefix"), [this]()
 		{
-			// A bare ":" would prefix-match every token.
 			FGraphDslDomainInfo EmptyPrefix = VocabularyTest::MakeInfo(TEXT("EmptyPrefix"));
 			EmptyPrefix.ValueFormHeads = { TEXT(":") };
 			FString Error;
@@ -94,24 +89,52 @@ void FGraphDslVocabularySpec::Define()
 			TestTrue(TEXT("names the empty prefix"), Error.Contains(TEXT("empty value-form prefix")));
 		});
 
-		It(TEXT("rejects metadata capabilities outside the core table"), [this]()
+		It(TEXT("checks a domain's metadata keywords against the core table and itself"), [this]()
 		{
-			/** SupportedMetaKeywords names rows in the core metadata table. Validation prevents a typo
-			 *  from declaring a keyword the dialect can never match. */
+			static const Meta::FDslMetaKeywordDesc Colliding[] =
+			{
+				{ TEXT("pinned"), TEXT(":!pinned"), Meta::EDslMetaValueShape::Bool, true, false, false, TEXT("a second pinned") },
+			};
+			static const Meta::FDslMetaKeywordDesc Twice[] =
+			{
+				{ TEXT("flavor"), TEXT(":!flavor"), Meta::EDslMetaValueShape::Name, false, false, false, TEXT("a flavor name") },
+				{ TEXT("Flavor"), TEXT(":!Flavor"), Meta::EDslMetaValueShape::Name, false, false, false, TEXT("a flavor name") },
+			};
 			FString Error;
 
-			FGraphDslDomainInfo Typo = VocabularyTest::MakeInfo(TEXT("MetaTypo"));
-			Typo.SupportedMetaKeywords = { TEXT("pos"), TEXT("nope") };
-			TestFalse(TEXT("unknown keyword rejected"), ValidateDomainVocabulary(Typo, Error));
-			TestTrue(TEXT("names the keyword"), Error.Contains(TEXT("nope")));
+			FGraphDslDomainInfo Collides = VocabularyTest::MakeInfo(TEXT("MetaCollides"));
+			Collides.MetaKeywords = Colliding;
+			TestFalse(TEXT("a core name is refused"), ValidateDomainVocabulary(Collides, Error));
+			TestTrue(TEXT("names the keyword"), Error.Contains(TEXT(":!pinned")));
 
-			FGraphDslDomainInfo ServiceOwned = VocabularyTest::MakeInfo(TEXT("MetaId"));
-			ServiceOwned.SupportedMetaKeywords = { TEXT("id") };
-			TestFalse(TEXT(":!id is service-owned, never a domain capability"), ValidateDomainVocabulary(ServiceOwned, Error));
+			FGraphDslDomainInfo Repeats = VocabularyTest::MakeInfo(TEXT("MetaRepeats"));
+			Repeats.MetaKeywords = Twice;
+			TestFalse(TEXT("a repeated name is refused"), ValidateDomainVocabulary(Repeats, Error));
 
-			FGraphDslDomainInfo Ok = VocabularyTest::MakeInfo(TEXT("MetaOk"));
-			Ok.SupportedMetaKeywords = { TEXT("pos"), TEXT("pinned"), TEXT("event") };
-			TestTrue(TEXT("the full appliable table validates"), ValidateDomainVocabulary(Ok, Error));
+			FGraphDslDomainInfo Accepts = VocabularyTest::MakeInfo(TEXT("MetaAccepts"));
+			Accepts.AcceptedCoreMetaKeywords = { TEXT("pos"), TEXT("id") };
+			TestFalse(TEXT("a service-owned keyword cannot be accepted"), ValidateDomainVocabulary(Accepts, Error));
+			Accepts.AcceptedCoreMetaKeywords = { TEXT("pos"), TEXT("pinned") };
+			TestTrue(TEXT("pos and pinned can be accepted"), ValidateDomainVocabulary(Accepts, Error));
+		});
+
+		It(TEXT("lets two domains own the same metadata keyword"), [this]()
+		{
+			static const Meta::FDslMetaKeywordDesc First[] =
+			{
+				{ TEXT("flavor"), TEXT(":!flavor"), Meta::EDslMetaValueShape::Name, false, false, false, TEXT("a flavor name") },
+			};
+			static const Meta::FDslMetaKeywordDesc Second[] =
+			{
+				{ TEXT("flavor"), TEXT(":!flavor"), Meta::EDslMetaValueShape::Bool, true, false, false, TEXT("true or false") },
+			};
+			FString Error;
+			FGraphDslDomainInfo A = VocabularyTest::MakeInfo(TEXT("MetaFirst"));
+			A.MetaKeywords = First;
+			FGraphDslDomainInfo B = VocabularyTest::MakeInfo(TEXT("MetaSecond"));
+			B.MetaKeywords = Second;
+			TestTrue(TEXT("the first validates"), ValidateDomainVocabulary(A, Error));
+			TestTrue(TEXT("the second validates too"), ValidateDomainVocabulary(B, Error));
 		});
 	});
 }

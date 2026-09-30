@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
+#include "StructUtils/PropertyBag.h"
 #include "UObject/Package.h"
 
 #include "GraphDsl/DslForm.h"
@@ -13,10 +14,6 @@
 
 using namespace UE::GraphDsl;
 
-/**
- * Tests the shared property codec's property mappings, default omission, all-or-nothing writes, and
- * domain hooks. PCG graph round-trip tests provide broader integration coverage.
- */
 BEGIN_DEFINE_SPEC(FGraphDslPropertyCodecSpec, "GraphDsl.Core.PropertyCodec", GraphDslTest::Flags)
 	UGraphDslCodecTestObject* Target = nullptr;
 
@@ -71,6 +68,24 @@ void FGraphDslPropertyCodecSpec::Define()
 				&& Form.Kind == EDslFormKind::Symbol && Form.StringValue == TEXT("MyName"));
 		});
 
+		// Key reuse on an edit is the engine's call (GetTextIdForEdit), so only the codec's own rules are checked.
+		It(TEXT("keeps unchanged text as it was and writes edited text as localizable"), [this]()
+		{
+			Target->Caption = FText::AsLocalizable_Advanced(TEXT("Ns"), TEXT("Key"), TEXT("hello"));
+			TestTrue(TEXT("write same text"), Write(TEXT("Caption"), FDslForm::MakeString(TEXT("hello"))));
+			TestEqual(TEXT("unchanged text keeps its key"), FTextInspector::GetKey(Target->Caption).Get(FString()), FString(TEXT("Key")));
+			TestTrue(TEXT("write edited text"), Write(TEXT("Caption"), FDslForm::MakeString(TEXT("bye"))));
+			TestEqual(TEXT("edited text has the new source"), Target->Caption.BuildSourceString(), FString(TEXT("bye")));
+			TestTrue(TEXT("edited text is localizable"), !Target->Caption.IsCultureInvariant() && !FTextInspector::GetKey(Target->Caption).Get(FString()).IsEmpty());
+		});
+
+		It(TEXT("reads a struct that differs only in a transient field as at default"), [this]()
+		{
+			Target->Nested.bShown = true;
+			FDslForm Form;
+			TestTrue(TEXT("at default"), Read(TEXT("Nested"), Form) == Props::EReadResult::AtDefault);
+		});
+
 		It(TEXT("reads a name that cannot stand as a bare atom as a string"), [this]()
 		{
 			/** FName values use string literals when their text cannot be represented as a bare atom.
@@ -96,13 +111,11 @@ void FGraphDslPropertyCodecSpec::Define()
 			TestTrue(TEXT("reads as a string"), Read(TEXT("Kind"), Form) == Props::EReadResult::Value
 				&& Form.Kind == EDslFormKind::String && Form.StringValue == TEXT("Inf"));
 
-			// The rendering must reparse as the same atom rather than as a float.
 			const TArray<FDslForm> Reparsed = GraphDslTest::ParseOk(FDslFormatter::FormatInline(Form));
 			if (TestEqual(TEXT("one atom"), Reparsed.Num(), 1))
 			{
 				TestTrue(TEXT("round-trips to the same form"), Reparsed[0].Equals(Form));
 			}
-			// Writing that same form back selects the entry it names.
 			Target->Kind = EGraphDslCodecTestKind::Normal;
 			TestTrue(TEXT("write entry"), Write(TEXT("Kind"), Form));
 			TestTrue(TEXT("entry selected"), Target->Kind == EGraphDslCodecTestKind::Inf);
@@ -125,7 +138,6 @@ void FGraphDslPropertyCodecSpec::Define()
 			TestTrue(TEXT("write vector"), Write(TEXT("Location"), FDslForm::MakeList({
 				FDslForm::MakeInt(1), FDslForm::MakeInt(2), FDslForm::MakeInt(3)})));
 			FDslForm Form;
-			// FVector components are doubles, so they read back as Float forms.
 			TestTrue(TEXT("vector reads as tuple"), Read(TEXT("Location"), Form) == Props::EReadResult::Value
 				&& Form.Kind == EDslFormKind::List && Form.Items.Num() == 3
 				&& Form.Items[2].Kind == EDslFormKind::Float && Form.Items[2].FloatValue == 3.0);
@@ -149,7 +161,6 @@ void FGraphDslPropertyCodecSpec::Define()
 			{
 				return;
 			}
-			// Struct field keywords carry external names.
 			for (int32 Index = 1; Index + 1 < Form.Items.Num(); Index += 2)
 			{
 				TestTrue(*FString::Printf(TEXT("%s is a name"), *Form.Items[Index].StringValue),
@@ -200,6 +211,92 @@ void FGraphDslPropertyCodecSpec::Define()
 				&& Form.Items.Num() == 3 && Form.Items[1].Items[0].StringValue == TEXT("a"));
 		});
 
+		It(TEXT("reads and writes a bare struct value and names a tuple's struct by arity"), [this]()
+		{
+			FString Error;
+			FVector Vector = FVector::ZeroVector;
+			TestTrue(TEXT("write tuple"), Props::WriteStructValue(TBaseStructure<FVector>::Get(), &Vector,
+				FDslForm::MakeList({ FDslForm::MakeInt(1), FDslForm::MakeInt(2), FDslForm::MakeInt(3) }), Error));
+			TestTrue(TEXT("vector written"), Vector == FVector(1.0, 2.0, 3.0));
+			FDslForm Form;
+			TestTrue(TEXT("vector reads as a tuple"),
+				Props::ReadStructValue(TBaseStructure<FVector>::Get(), &Vector, Form) == Props::EReadResult::Value
+				&& Form.Kind == EDslFormKind::List && Form.Items.Num() == 3 && Form.Items[1].FloatValue == 2.0);
+			FRotator Rotator = FRotator::ZeroRotator;
+			TestTrue(TEXT("write rotator struct form"), Props::WriteStructValue(TBaseStructure<FRotator>::Get(), &Rotator,
+				FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT("struct")), FDslForm::MakeSymbol(TEXT(":Yaw")), FDslForm::MakeInt(90) }), Error));
+			TestTrue(TEXT("rotator written"), Rotator.Yaw == 90.0);
+			TestTrue(TEXT("rotator reads as a struct form with default fields omitted"),
+				Props::ReadStructValue(TBaseStructure<FRotator>::Get(), &Rotator, Form) == Props::EReadResult::Value
+				&& Values::IsStructForm(Form) && Form.Items.Num() == 3);
+			TestTrue(TEXT("three components denote a vector"), Props::TupleStruct(3) == TBaseStructure<FVector>::Get());
+			TestTrue(TEXT("two components denote a 2D vector"), Props::TupleStruct(2) == TBaseStructure<FVector2D>::Get());
+			TestTrue(TEXT("four components are ambiguous"), Props::TupleStruct(4) == nullptr);
+		});
+
+		// Split pins name a nested Transform's members as MakeTransform does, at any depth.
+		It(TEXT("spells a bare value's nested members as native Make/Break parameters"), [this]()
+		{
+			FString Error;
+			FGraphDslCodecTestPose Pose;
+			TestTrue(TEXT("a nested :Location writes"), Props::WriteStructValue(FGraphDslCodecTestPose::StaticStruct(), &Pose,
+				FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT("struct")), FDslForm::MakeSymbol(TEXT(":Transform")),
+					FDslForm::MakeList({ FDslForm::MakeSymbol(TEXT("struct")), FDslForm::MakeSymbol(TEXT(":Location")),
+						FDslForm::MakeList({ FDslForm::MakeInt(1), FDslForm::MakeInt(2), FDslForm::MakeInt(3) }) }) }), Error));
+			TestTrue(TEXT("translation written"), Pose.Transform.GetTranslation() == FVector(1.0, 2.0, 3.0));
+			FDslForm Form;
+			TestTrue(TEXT("reads back as :Location"),
+				Props::ReadStructValue(FGraphDslCodecTestPose::StaticStruct(), &Pose, Form) == Props::EReadResult::Value
+				&& Form.Items.Num() == 3 && Form.Items[2].Items.Num() == 3 && Form.Items[2].Items[1].StringValue == TEXT(":Location"));
+		});
+
+		// Native Make/Break take float components, so a stored property must not pass through them.
+		It(TEXT("rewrites a rotator and a transform property exactly from their own text"), [this]()
+		{
+			const FRotator Rotation(0.0, 12.3456789012, 0.0);
+			const FTransform Transform(FQuat(FVector(1.0, 2.0, 3.0).GetSafeNormal(), 0.7), FVector(1.0, 2.0, 3.0), FVector(1.0, 1.0, 2.0));
+			Target->Rotation = Rotation;
+			Target->Transform = Transform;
+			FDslForm RotationForm;
+			FDslForm TransformForm;
+			TestTrue(TEXT("rotator reads"), Read(TEXT("Rotation"), RotationForm) == Props::EReadResult::Value);
+			TestTrue(TEXT("transform reads"), Read(TEXT("Transform"), TransformForm) == Props::EReadResult::Value);
+			Target->Rotation = FRotator::ZeroRotator;
+			Target->Transform = FTransform::Identity;
+			TestTrue(TEXT("rotator writes"), Write(TEXT("Rotation"), RotationForm));
+			TestTrue(TEXT("transform writes"), Write(TEXT("Transform"), TransformForm));
+			TestTrue(TEXT("rotator is unchanged"), Target->Rotation == Rotation);
+			TestTrue(TEXT("transform is unchanged"), Target->Transform.Equals(Transform, 0.0));
+		});
+
+		It(TEXT("round-trips an instanced struct as its type and fields"), [this]()
+		{
+			const FString Text = TEXT("(struct:/Script/GraphDsl.GraphDslCodecTestStruct :`Count` 9 :`Label` \"x\")");
+			FString Error;
+			TestTrue(TEXT("writes"), Write(TEXT("Instanced"), GraphDslTest::ParseOk(Text)[0], &Error));
+			FDslForm Form;
+			TestTrue(TEXT("reads"), Read(TEXT("Instanced"), Form) == Props::EReadResult::Value);
+			TestEqual(TEXT("same text"), FDslFormatter::FormatInline(Form), Text);
+
+			TestTrue(TEXT("null writes"), Write(TEXT("Instanced"), FDslForm::MakeSymbol(TEXT("null"))));
+			TestTrue(TEXT("an empty instanced struct is at default"), Read(TEXT("Instanced"), Form) == Props::EReadResult::AtDefault);
+			AddExpectedMessagePlain(TEXT("Failed to find object 'ScriptStruct /Script/GraphDsl.NoSuchStruct'"), ELogVerbosity::Warning);
+			TestFalse(TEXT("an unknown type is refused"), Write(TEXT("Instanced"),
+				GraphDslTest::ParseOk(TEXT("(struct:/Script/GraphDsl.NoSuchStruct)"))[0]));
+			TestFalse(TEXT("a type outside the property's base struct is refused"), Write(TEXT("TypedInstanced"),
+				GraphDslTest::ParseOk(TEXT("(struct:/Script/GraphDsl.GraphDslCodecTestPose)"))[0]));
+			TestTrue(TEXT("the base struct itself is accepted"), Write(TEXT("TypedInstanced"),
+				GraphDslTest::ParseOk(TEXT("(struct:/Script/GraphDsl.GraphDslCodecTestStruct :`Count` 1)"))[0]));
+		});
+
+		It(TEXT("refuses an instanced struct whose type has no loadable path"), [this]()
+		{
+			FInstancedPropertyBag Bag;
+			Bag.AddProperty(TEXT("A"), EPropertyBagPropertyType::Int32);
+			Target->Instanced.InitializeAs(Bag.GetPropertyBagStruct(), Bag.GetValue().GetMemory());
+			FDslForm Form;
+			TestTrue(TEXT("unsupported"), Read(TEXT("Instanced"), Form) == Props::EReadResult::Unsupported);
+		});
 	});
 
 	/** Fixed-size C arrays must round-trip every element because the scalar FProperty operations
@@ -225,7 +322,6 @@ void FGraphDslPropertyCodecSpec::Define()
 
 		It(TEXT("a non-default element 0 does not hide the elements after it"), [this]()
 		{
-			// If only element 0 were written, this would read back as [9 0 0 0] with 5 lost.
 			TestTrue(TEXT("write [9 5 0 0]"), Write(TEXT("Slots"), FDslForm::MakeArray({
 				FDslForm::MakeInt(9), FDslForm::MakeInt(5), FDslForm::MakeInt(0), FDslForm::MakeInt(0) })));
 			FDslForm Form;
@@ -299,7 +395,6 @@ void FGraphDslPropertyCodecSpec::Define()
 				FDslForm::MakeSymbol(TEXT("struct")),
 				FDslForm::MakeSymbol(TEXT(":Count")), FDslForm::MakeInt(45)})));
 			FString Error;
-			// :Label would apply, then :Count fails; neither may reach the live struct.
 			TestFalse(TEXT("write failed"), Write(TEXT("Nested"), FDslForm::MakeList({
 				FDslForm::MakeSymbol(TEXT("struct")),
 				FDslForm::MakeSymbol(TEXT(":Label")), FDslForm::MakeString(TEXT("applied")),
@@ -313,7 +408,6 @@ void FGraphDslPropertyCodecSpec::Define()
 			TestTrue(TEXT("seed array"), Write(TEXT("Values"), FDslForm::MakeArray({
 				FDslForm::MakeInt(1), FDslForm::MakeInt(2)})));
 			FString Error;
-			// The first element would apply, the second is not an integer; the live array keeps both seeds.
 			TestFalse(TEXT("write failed"), Write(TEXT("Values"), FDslForm::MakeArray({
 				FDslForm::MakeInt(3), FDslForm::MakeList({FDslForm::MakeInt(1)})}), &Error));
 			FDslForm Form;
@@ -331,7 +425,6 @@ void FGraphDslPropertyCodecSpec::Define()
 			FDslForm Form;
 			TestTrue(TEXT("set kept its previous elements"), Read(TEXT("Tags"), Form) == Props::EReadResult::Value
 				&& DescribeForm(Form) == TEXT("[A B]"));
-			// A rewrite proves the container hash survived the failed write intact.
 			TestTrue(TEXT("subsequent write succeeded"), Write(TEXT("Tags"), FDslForm::MakeArray({
 				FDslForm::MakeSymbol(TEXT("X")), FDslForm::MakeSymbol(TEXT("Y"))})));
 			TestTrue(TEXT("rewrite landed"), Read(TEXT("Tags"), Form) == Props::EReadResult::Value
@@ -401,11 +494,9 @@ void FGraphDslPropertyCodecSpec::Define()
 			TestEqual(TEXT("hook applied"), Target->Nested.Label, FString(TEXT("via-hook")));
 
 			FDslForm Form;
-			// No default object: the claimed struct must still read through the hook.
 			TestTrue(TEXT("hook read"), Props::ReadProperty(Target, Prop(TEXT("Nested")), nullptr, Form, Error, &Hooks) == Props::EReadResult::Value
 				&& Form.Kind == EDslFormKind::Int && Form.IntValue == 5);
 
-			// Without hooks the same struct takes the generic mapping.
 			TestTrue(TEXT("generic read without hooks"), Read(TEXT("Nested"), Form) == Props::EReadResult::Value
 				&& Form.Kind == EDslFormKind::List);
 		});
@@ -426,7 +517,6 @@ void FGraphDslPropertyCodecSpec::Define()
 				OutForm = FDslForm::MakeInt(static_cast<const FGraphDslCodecTestStruct*>(StructPtr)->Count);
 				return Props::EReadResult::Value;
 			};
-			// Count is the semantic payload; Label stands in for cached bytes the compare ignores.
 			Hooks.IsCustomStructAtDefault = [](const UScriptStruct* Struct, const void* StructPtr, const void* DefaultPtr) -> TOptional<bool>
 			{
 				if (Struct != FGraphDslCodecTestStruct::StaticStruct())
@@ -452,7 +542,6 @@ void FGraphDslPropertyCodecSpec::Define()
 					== Props::EReadResult::Value
 				&& Form.Kind == EDslFormKind::Int && Form.IntValue == 7);
 
-			// An unset verdict falls back to the standard property comparison.
 			Hooks.IsCustomStructAtDefault = [](const UScriptStruct*, const void*, const void*)
 			{
 				return TOptional<bool>();
@@ -533,6 +622,43 @@ void FGraphDslPropertyCodecSpec::Define()
 			TestEqual(TEXT("class switch fires the callback"), Owner->SelectorCallbackCount, 2);
 			TestTrue(TEXT("variant installed"), Owner->Payload != nullptr
 				&& Owner->Payload->GetClass() == UGraphDslCodecTestPayloadVariant::StaticClass());
+		});
+
+		It(TEXT("omits a reference to the instance's own subobject"), [this]()
+		{
+			UGraphDslCodecTestSelectorOwner* Owner = NewObject<UGraphDslCodecTestSelectorOwner>(GetTransientPackage());
+			FProperty* Payload = UGraphDslCodecTestSelectorOwner::StaticClass()->FindPropertyByName(TEXT("Payload"));
+			Owner->Payload = NewObject<UGraphDslCodecTestPayloadWithPart>(Owner);
+			Owner->Payload->Amount = 3;
+			FDslForm Form;
+			FString Error;
+			TestTrue(TEXT("reads"), Props::ReadProperty(Owner, Payload, GetDefault<UGraphDslCodecTestSelectorOwner>(), Form, Error) == Props::EReadResult::Value);
+			TestEqual(TEXT("the own-subobject reference is left out"), FDslFormatter::FormatInline(Form),
+				FString(TEXT("(class:/Script/GraphDsl.GraphDslCodecTestPayloadWithPart :`Amount` 3)")));
+		});
+
+		It(TEXT("reads, writes and compares only the fields the domain chooses"), [this]()
+		{
+			UGraphDslCodecTestSelectorOwner* Owner = NewObject<UGraphDslCodecTestSelectorOwner>(GetTransientPackage());
+			const UGraphDslCodecTestSelectorOwner* Defaults = GetDefault<UGraphDslCodecTestSelectorOwner>();
+			FProperty* Payload = UGraphDslCodecTestSelectorOwner::StaticClass()->FindPropertyByName(TEXT("Payload"));
+			Owner->Payload = NewObject<UGraphDslCodecTestPayload>(Owner);
+			Owner->Payload->bFactoryFlag = true;
+			Owner->Payload->Amount = 3;
+			Props::FDslPropertyCodecHooks Hooks;
+			Hooks.IsSubobjectField = [](const FProperty& Field) { return Field.GetFName() == TEXT("Amount"); };
+			FDslForm Form;
+			FString Error;
+			TestTrue(TEXT("reads"), Props::ReadProperty(Owner, Payload, Defaults, Form, Error, &Hooks) == Props::EReadResult::Value);
+			TestEqual(TEXT("only the chosen field"), FDslFormatter::FormatInline(Form),
+				FString(TEXT("(class:/Script/GraphDsl.GraphDslCodecTestPayload :`Amount` 3)")));
+
+			TObjectPtr<UGraphDslCodecTestPayload> Other = NewObject<UGraphDslCodecTestPayload>(Owner);
+			Other->Amount = 3;
+			TestTrue(TEXT("an unchosen field does not count as a difference"), Props::IsPropertyAtDefault(Payload,
+				Payload->ContainerPtrToValuePtr<void>(Owner), &Other, &Hooks));
+			TestFalse(TEXT("the default rule sees the difference"), Props::IsPropertyAtDefault(Payload,
+				Payload->ContainerPtrToValuePtr<void>(Owner), &Other));
 		});
 	});
 }

@@ -2,8 +2,20 @@
 
 #include "GraphDsl/DslValueForms.h"
 
+#include "GraphDsl/DslAtomClassify.h"
+
 namespace UE::GraphDsl::Values
 {
+	FDslForm BareOrString(const FString& Text)
+	{
+		return Atoms::IsSafeBareAtom(Text) ? FDslForm::MakeSymbol(Text) : FDslForm::MakeString(Text);
+	}
+
+	FDslForm LocalName(const FString& Name)
+	{
+		return Atoms::IsSafeBareAtom(Name) ? FDslForm::MakeSymbol(Name) : FDslForm::MakeExternalName(Name);
+	}
+
 	bool StripRefPrefix(const FString& Text, FString& OutPath)
 	{
 		for (const TCHAR* Prefix : { ObjPrefix, ClassPrefix, SoftPrefix })
@@ -47,12 +59,14 @@ namespace UE::GraphDsl::Values
 		{
 			return false;
 		}
-		int32 Index = 1;
-		if (Index < Form.Items.Num() && !Form.Items[Index].IsKeyword())
-		{
-			++Index; // informational type tag
-		}
-		for (; Index < Form.Items.Num(); Index += 2)
+		// Skip an informational type tag.
+		return ParseKeywordPairs(Form, Form.Items.Num() > 1 && !Form.Items[1].IsKeyword() ? 2 : 1, OutPairs);
+	}
+
+	bool ParseKeywordPairs(const FDslForm& Form, int32 First, TArray<TPair<FString, const FDslForm*>>& OutPairs)
+	{
+		OutPairs.Reset();
+		for (int32 Index = First; Index < Form.Items.Num(); Index += 2)
 		{
 			const FDslForm& Key = Form.Items[Index];
 			if (!Key.IsKeyword() || Index + 1 >= Form.Items.Num())

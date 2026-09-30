@@ -2,19 +2,21 @@
 
 #include "GraphDsl/GraphDslPropertyCodec.h"
 
-#include "GraphDsl/DslAtomClassify.h"
 #include "GraphDsl/DslForm.h"
 #include "GraphDsl/DslFormArgs.h"
 #include "GraphDsl/DslNumberText.h"
 #include "GraphDsl/DslValueForms.h"
 
+#include "Internationalization/TextPackageNamespaceUtil.h"
 #include "Misc/StringOutputDevice.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Field.h"
 #include "UObject/Package.h"
 #include "UObject/StrProperty.h"
+#include "UObject/StructOnScope.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
 
@@ -26,31 +28,31 @@ namespace UE::GraphDsl::Props
 	namespace
 	{
 		// Vector-family structs have canonical tuple order; Rotator and Transform do not.
+		struct FVectorFamily
+		{
+			UScriptStruct* (*Get)();
+			TArray<FName> Components;
+		};
+		TConstArrayView<FVectorFamily> VectorFamilies()
+		{
+			static const FVectorFamily Families[] = {
+				{ &TBaseStructure<FVector>::Get, { TEXT("X"), TEXT("Y"), TEXT("Z") } },
+				{ &TBaseStructure<FVector2D>::Get, { TEXT("X"), TEXT("Y") } },
+				{ &TBaseStructure<FVector4>::Get, { TEXT("X"), TEXT("Y"), TEXT("Z"), TEXT("W") } },
+				{ &TBaseStructure<FQuat>::Get, { TEXT("X"), TEXT("Y"), TEXT("Z"), TEXT("W") } },
+			};
+			return Families;
+		}
+
 		bool GetVectorComponents(const UScriptStruct* Struct, TArray<FName>& OutComponents)
 		{
-			if (!Struct)
+			for (const FVectorFamily& Family : VectorFamilies())
 			{
-				return false;
-			}
-			if (Struct == TBaseStructure<FVector>::Get())
-			{
-				OutComponents = {TEXT("X"), TEXT("Y"), TEXT("Z")};
-				return true;
-			}
-			if (Struct == TBaseStructure<FVector2D>::Get())
-			{
-				OutComponents = {TEXT("X"), TEXT("Y")};
-				return true;
-			}
-			if (Struct == TBaseStructure<FVector4>::Get())
-			{
-				OutComponents = {TEXT("X"), TEXT("Y"), TEXT("Z"), TEXT("W")};
-				return true;
-			}
-			if (Struct == TBaseStructure<FQuat>::Get())
-			{
-				OutComponents = {TEXT("X"), TEXT("Y"), TEXT("Z"), TEXT("W")};
-				return true;
+				if (Struct && Struct == Family.Get())
+				{
+					OutComponents = Family.Components;
+					return true;
+				}
 			}
 			return false;
 		}
@@ -145,9 +147,7 @@ namespace UE::GraphDsl::Props
 				// A value outside the enum has no entry name and carries its number instead.
 				return FDslForm::MakeInt(EnumValue);
 			}
-			const FString Name = Enum->GetNameStringByIndex(Index);
-			// Use a string literal when the enum name cannot be represented as a bare atom.
-			return Atoms::IsSafeBareAtom(Name) ? FDslForm::MakeSymbol(Name) : FDslForm::MakeString(Name);
+			return Values::BareOrString(Enum->GetNameStringByIndex(Index));
 		}
 
 		bool WriteObjectRef(const FObjectPropertyBase* ObjProp, void* ValuePtr, const FDslForm& Value, FString& OutError)
@@ -222,8 +222,7 @@ namespace UE::GraphDsl::Props
 			{
 				return FDslForm::MakeSymbol(TEXT("null"));
 			}
-			// Use a string literal when the path cannot be represented as a bare atom.
-			return Atoms::IsSafeBareAtom(Path) ? FDslForm::MakeSymbol(Path) : FDslForm::MakeString(Path);
+			return Values::BareOrString(Path);
 		}
 
 		// Instanced subobjects need an owner for their outer and matching class selector.
@@ -272,21 +271,107 @@ namespace UE::GraphDsl::Props
 			return nullptr;
 		}
 
-		bool WriteGenericStruct(UObject* Owner, const UScriptStruct* Struct, void* StructPtr, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks)
+		bool IsNativeOutput(const FProperty& Param)
 		{
-			if (Value.Kind != EDslFormKind::List)
+			return Param.HasAnyPropertyFlags(CPF_OutParm) && !Param.HasAnyPropertyFlags(CPF_ConstParm | CPF_ReturnParm);
+		}
+
+		// Make's return value, or Break's struct input: the first parameter that is neither an output nor a return.
+		const FProperty* StructParam(UFunction* Function, bool bReturn)
+		{
+			for (TFieldIterator<FProperty> It(Function); It; ++It)
+			{
+				if (bReturn ? It->HasAnyPropertyFlags(CPF_ReturnParm) : !IsNativeOutput(**It) && !It->HasAnyPropertyFlags(CPF_ReturnParm))
+				{
+					return *It;
+				}
+			}
+			return nullptr;
+		}
+
+		bool IsStructParam(UFunction* Function, bool bReturn, const UScriptStruct* Struct)
+		{
+			const FStructProperty* Param = Function ? CastField<FStructProperty>(StructParam(Function, bReturn)) : nullptr;
+			return Param && Param->Struct == Struct;
+		}
+
+		/** Native Make/Break parameters are Blueprint-facing member names (for example, Transform's
+		 *  Location rather than Translation) and match split pins. */
+		bool NativeMakeBreak(const UScriptStruct* Struct, const FDslPropertyCodecHooks* Hooks, UFunction*& OutMake, UFunction*& OutBreak)
+		{
+			if (!Hooks || !Hooks->bNativeMakeBreak)
 			{
 				return false;
 			}
-			// The caller commits this temporary value only after every field succeeds.
-			TArray<TPair<FString, const FDslForm*>> Pairs;
-			if (!Values::ParseStructPairs(Value, Pairs))
+			OutMake = FindObject<UFunction>(nullptr, *Struct->GetMetaData(TEXT("HasNativeMake")));
+			OutBreak = FindObject<UFunction>(nullptr, *Struct->GetMetaData(TEXT("HasNativeBreak")));
+			return IsStructParam(OutMake, true, Struct) && IsStructParam(OutBreak, false, Struct);
+		}
+
+		// Static library functions run on their class default object.
+		void CallNative(UFunction* Function, void* Params)
+		{
+			Function->GetOuterUClass()->GetDefaultObject()->ProcessEvent(Function, Params);
+		}
+
+		// Runs the Break function on Value; its output parameters are the struct's members.
+		void BreakValue(const UScriptStruct* Struct, UFunction* Break, const void* Value, FStructOnScope& OutParams)
+		{
+			Struct->CopyScriptStruct(StructParam(Break, false)->ContainerPtrToValuePtr<void>(OutParams.GetStructMemory()), Value);
+			CallNative(Break, OutParams.GetStructMemory());
+		}
+
+		// Seed Make parameters from the constructed default, then overlay the authored members.
+		bool WriteNativeMake(UObject* Owner, const UScriptStruct* Struct, UFunction* Make, UFunction* Break, void* StructPtr,
+			const TArray<TPair<FString, const FDslForm*>>& Pairs, FString& OutError, const FDslPropertyCodecHooks* Hooks)
+		{
+			FStructScratch DefaultValue(*Struct);
+			FStructOnScope Default(Break);
+			BreakValue(Struct, Break, DefaultValue.Get(), Default);
+			FStructOnScope Params(Make);
+			uint8* Memory = Params.GetStructMemory();
+			TSet<FString> Used;
+			for (TFieldIterator<FProperty> It(Make); It; ++It)
 			{
-				OutError = FString::Printf(TEXT("malformed (struct ...) for %s"), *Struct->GetName());
-				return false;
+				FProperty* Param = *It;
+				if (Param->HasAnyPropertyFlags(CPF_ReturnParm))
+				{
+					continue;
+				}
+				void* ValuePtr = Param->ContainerPtrToValuePtr<void>(Memory);
+				const TPair<FString, const FDslForm*>* Pair = Pairs.FindByPredicate(
+					[Param](const TPair<FString, const FDslForm*>& Candidate) { return Candidate.Key == Param->GetName(); });
+				if (Pair)
+				{
+					Used.Add(Pair->Key);
+					if (!WriteValueIntoProperty(Owner, Param, ValuePtr, *Pair->Value, OutError, Hooks))
+					{
+						return false;
+					}
+					continue;
+				}
+				const FProperty* Member = Break->FindPropertyByName(Param->GetFName());
+				if (Member && IsNativeOutput(*Member) && Member->SameType(Param))
+				{
+					Param->CopyCompleteValue(ValuePtr, Member->ContainerPtrToValuePtr<void>(Default.GetStructMemory()));
+				}
 			}
-			// ClearScriptStruct restores constructor defaults such as identity Transform.
-			Struct->ClearScriptStruct(StructPtr);
+			for (const TPair<FString, const FDslForm*>& Pair : Pairs)
+			{
+				if (!Used.Contains(Pair.Key))
+				{
+					OutError = FString::Printf(TEXT("%s has no member '%s'"), *Struct->GetName(), *Pair.Key);
+					return false;
+				}
+			}
+			CallNative(Make, Memory);
+			Struct->CopyScriptStruct(StructPtr, StructParam(Make, true)->ContainerPtrToValuePtr<void>(Memory));
+			return true;
+		}
+
+		bool WriteStructFields(UObject* Owner, const UScriptStruct* Struct, void* StructPtr,
+			const TArray<TPair<FString, const FDslForm*>>& Pairs, FString& OutError, const FDslPropertyCodecHooks* Hooks)
+		{
 			for (const TPair<FString, const FDslForm*>& Pair : Pairs)
 			{
 				FProperty* Field = FindFieldByReadName(Struct, Pair.Key);
@@ -303,6 +388,65 @@ namespace UE::GraphDsl::Props
 			return true;
 		}
 
+		// Breaks the live value and the constructed default; members that agree are omitted.
+		EReadResult ReadNativeBreak(const UScriptStruct* Struct, UFunction* Break, const void* StructPtr, FDslForm& OutForm, const FDslPropertyCodecHooks* Hooks)
+		{
+			FStructScratch DefaultValue(*Struct);
+			FStructOnScope Live(Break);
+			FStructOnScope Default(Break);
+			BreakValue(Struct, Break, StructPtr, Live);
+			BreakValue(Struct, Break, DefaultValue.Get(), Default);
+			TArray<FDslForm> Items;
+			Items.Add(FDslForm::MakeSymbol(TEXT("struct")));
+			for (TFieldIterator<FProperty> It(Break); It; ++It)
+			{
+				FProperty* Param = *It;
+				if (!IsNativeOutput(*Param))
+				{
+					continue;
+				}
+				FString Ignored;
+				FDslForm MemberForm;
+				const EReadResult Result = ReadValueFromProperty(Param, Param->ContainerPtrToValuePtr<void>(Live.GetStructMemory()),
+					Param->ContainerPtrToValuePtr<void>(Default.GetStructMemory()), MemberForm, Ignored, Hooks);
+				if (Result == EReadResult::Unsupported)
+				{
+					return EReadResult::Unsupported;
+				}
+				if (Result == EReadResult::Value)
+				{
+					Items.Add(FDslForm::MakeExternalName(FString(TEXT(":")) + Param->GetName()));
+					Items.Add(MoveTemp(MemberForm));
+				}
+			}
+			OutForm = FDslForm::MakeList(MoveTemp(Items));
+			return EReadResult::Value;
+		}
+
+		bool WriteGenericStruct(UObject* Owner, const UScriptStruct* Struct, void* StructPtr, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks)
+		{
+			if (Value.Kind != EDslFormKind::List)
+			{
+				return false;
+			}
+			TArray<TPair<FString, const FDslForm*>> Pairs;
+			if (!Values::ParseStructPairs(Value, Pairs))
+			{
+				OutError = FString::Printf(TEXT("malformed (struct ...) for %s"), *Struct->GetName());
+				return false;
+			}
+			UFunction* Make = nullptr;
+			UFunction* Break = nullptr;
+			if (NativeMakeBreak(Struct, Hooks, Make, Break))
+			{
+				return WriteNativeMake(Owner, Struct, Make, Break, StructPtr, Pairs, OutError, Hooks);
+			}
+			// Reinitialize to the defaults reads compare against: identity Transform, or a user-defined struct's default values.
+			Struct->DestroyStruct(StructPtr);
+			Struct->InitializeStruct(StructPtr);
+			return WriteStructFields(Owner, Struct, StructPtr, Pairs, OutError, Hooks);
+		}
+
 		FDslForm ReadVectorTuple(const UScriptStruct* Struct, const void* StructPtr, const TArray<FName>& Components)
 		{
 			TArray<FDslForm> Items;
@@ -314,15 +458,17 @@ namespace UE::GraphDsl::Props
 			return FDslForm::MakeList(MoveTemp(Items));
 		}
 
-		// Reject the whole struct when any field is unrepresentable.
-		EReadResult ReadGenericStruct(const UScriptStruct* Struct, const void* StructPtr, FDslForm& OutForm, const FDslPropertyCodecHooks* Hooks)
+		/** Reads the struct's fields after Head, rejecting the whole struct when any field is
+		 * unrepresentable, or when it has no fields to carry a value that differs from the default. */
+		EReadResult ReadStructFields(const UScriptStruct* Struct, const void* StructPtr, FDslForm Head, FDslForm& OutForm, const FDslPropertyCodecHooks* Hooks)
 		{
 			// Compare fields against constructor defaults, not zeroed memory.
 			FStructScratch DefaultStorage(*Struct);
 
 			TArray<FDslForm> Items;
-			Items.Add(FDslForm::MakeSymbol(TEXT("struct")));
+			Items.Add(MoveTemp(Head));
 			bool bUnsupported = false;
+			bool bHasFields = false;
 			for (TFieldIterator<FProperty> It(Struct); It; ++It)
 			{
 				FProperty* Field = *It;
@@ -331,6 +477,7 @@ namespace UE::GraphDsl::Props
 					// Skip transient display state that would churn the text.
 					continue;
 				}
+				bHasFields = true;
 				const void* FieldPtr = Field->ContainerPtrToValuePtr<void>(StructPtr);
 				const void* DefaultFieldPtr = Field->ContainerPtrToValuePtr<void>(DefaultStorage.Get());
 				FString Ignored;
@@ -345,11 +492,10 @@ namespace UE::GraphDsl::Props
 					bUnsupported = true; // Reject the containing struct as well.
 					break;
 				}
-				// Field names are external names and retain backtick delimiters.
 				Items.Add(FDslForm::MakeExternalName(FString(TEXT(":")) + Field->GetAuthoredName()));
 				Items.Add(MoveTemp(FieldForm));
 			}
-			if (bUnsupported)
+			if (bUnsupported || (!bHasFields && !Struct->CompareScriptStruct(StructPtr, DefaultStorage.Get(), PPF_None)))
 			{
 				return EReadResult::Unsupported;
 			}
@@ -357,14 +503,86 @@ namespace UE::GraphDsl::Props
 			return EReadResult::Value;
 		}
 
-		bool WriteStruct(UObject* Owner, const FStructProperty* StructProp, void* StructPtr, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks)
+		EReadResult ReadGenericStruct(const UScriptStruct* Struct, const void* StructPtr, FDslForm& OutForm, const FDslPropertyCodecHooks* Hooks)
 		{
-			UScriptStruct* Struct = StructProp->Struct;
+			UFunction* Make = nullptr;
+			UFunction* Break = nullptr;
+			if (NativeMakeBreak(Struct, Hooks, Make, Break))
+			{
+				return ReadNativeBreak(Struct, Break, StructPtr, OutForm, Hooks);
+			}
+			return ReadStructFields(Struct, StructPtr, FDslForm::MakeSymbol(TEXT("struct")), OutForm, Hooks);
+		}
 
-			// Try form-dependent representations before the standard struct mapping.
+		// The head names the held type, so the value reads and writes as its own fields.
+		EReadResult ReadInstancedStruct(const FInstancedStruct& Instanced, FDslForm& OutForm, const FDslPropertyCodecHooks* Hooks)
+		{
+			const UScriptStruct* Struct = Instanced.GetScriptStruct();
+			if (!Struct)
+			{
+				OutForm = FDslForm::MakeSymbol(TEXT("null"));
+				return EReadResult::Value;
+			}
+			// Generated types, such as property bags, have no path a write could load.
+			if (Struct->GetPackage() == GetTransientPackage())
+			{
+				return EReadResult::Unsupported;
+			}
+			return ReadStructFields(Struct, Instanced.GetMemory(),
+				FDslForm::MakeSymbol(FString(Values::StructPrefix) + Struct->GetPathName()), OutForm, Hooks);
+		}
+
+		// A TInstancedStruct<T> property, or the container holding it, names T as its BaseStruct.
+		const UScriptStruct* InstancedBaseStruct(const FProperty* OwnerProperty)
+		{
+			for (const FProperty* Property = OwnerProperty; Property; Property = Property->GetOwner<FProperty>())
+			{
+				if (Property->HasMetaData(TEXT("BaseStruct")))
+				{
+					return FindObject<UScriptStruct>(nullptr, *Property->GetMetaData(TEXT("BaseStruct")));
+				}
+			}
+			return nullptr;
+		}
+
+		bool WriteInstancedStruct(UObject* Owner, const FProperty* OwnerProperty, FInstancedStruct& Instanced, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks)
+		{
+			FString Head;
+			if (Forms::TryValueText(Value, Head) && Head == TEXT("null"))
+			{
+				Instanced.Reset();
+				return true;
+			}
+			TArray<TPair<FString, const FDslForm*>> Pairs;
+			if (Value.Kind != EDslFormKind::List || Value.Items.IsEmpty() || !Forms::TryValueText(Value.Items[0], Head)
+				|| !Head.StartsWith(Values::StructPrefix, ESearchCase::CaseSensitive) || !Values::ParseKeywordPairs(Value, 1, Pairs))
+			{
+				OutError = TEXT("expected (struct:/path :Field value ...) or null for an instanced struct");
+				return false;
+			}
+			const FString Path = Head.RightChop(FCString::Strlen(Values::StructPrefix));
+			const UScriptStruct* Struct = LoadObject<UScriptStruct>(nullptr, *Path);
+			if (!Struct)
+			{
+				OutError = FString::Printf(TEXT("could not resolve struct '%s'"), *Path);
+				return false;
+			}
+			const UScriptStruct* Base = InstancedBaseStruct(OwnerProperty);
+			if (Base && !Struct->IsChildOf(Base))
+			{
+				OutError = FString::Printf(TEXT("'%s' is not a %s"), *Path, *Base->GetName());
+				return false;
+			}
+			Instanced.InitializeAs(Struct);
+			return WriteStructFields(Owner, Struct, Instanced.GetMutableMemory(), Pairs, OutError, Hooks);
+		}
+
+		// OwnerProperty supplies hook metadata; it is null for a bare struct value.
+		bool WriteStruct(UObject* Owner, const UScriptStruct* Struct, const FProperty* OwnerProperty, void* StructPtr, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks)
+		{
 			if (Hooks && Hooks->TryWriteStruct)
 			{
-				const EDslHookVerdict Verdict = Hooks->TryWriteStruct(Struct, StructProp, StructPtr, Value, OutError);
+				const EDslHookVerdict Verdict = Hooks->TryWriteStruct(Struct, OwnerProperty, StructPtr, Value, OutError);
 				if (Verdict != EDslHookVerdict::NotHandled)
 				{
 					return Verdict == EDslHookVerdict::Handled;
@@ -378,13 +596,17 @@ namespace UE::GraphDsl::Props
 			}
 
 			// Build in scratch so a failing field never leaves the live struct half-written.
-			FScratchValue Scratch(StructProp);
+			FStructScratch Scratch(*Struct);
 			// Text import may set only the fields it mentions, so start from the live value.
-			Scratch.CopyFrom(StructPtr);
+			Struct->CopyScriptStruct(Scratch.Get(), StructPtr);
 
 			bool bWritten = false;
+			if (Struct == FInstancedStruct::StaticStruct())
+			{
+				bWritten = WriteInstancedStruct(Owner, OwnerProperty, *static_cast<FInstancedStruct*>(Scratch.Get()), Value, OutError, Hooks);
+			}
 			// Explicit struct forms override positional vector syntax.
-			if (Values::IsStructForm(Value))
+			else if (Values::IsStructForm(Value))
 			{
 				bWritten = WriteGenericStruct(Owner, Struct, Scratch.Get(), Value, OutError, Hooks);
 			}
@@ -401,7 +623,7 @@ namespace UE::GraphDsl::Props
 					if (Forms::TryValueText(Value, Text))
 					{
 						FStringOutputDevice Errors;
-						bWritten = StructProp->ImportText_Direct(*Text, Scratch.Get(), nullptr, PPF_None, &Errors) != nullptr;
+						bWritten = Struct->ImportText(*Text, Scratch.Get(), nullptr, PPF_None, &Errors, Struct->GetName()) != nullptr;
 					}
 					if (!bWritten)
 					{
@@ -411,18 +633,16 @@ namespace UE::GraphDsl::Props
 			}
 			if (bWritten)
 			{
-				Scratch.CommitTo(StructPtr);
+				Struct->CopyScriptStruct(StructPtr, Scratch.Get());
 			}
 			return bWritten;
 		}
 
-		EReadResult ReadStruct(const FStructProperty* StructProp, const void* StructPtr, FDslForm& OutForm, const FDslPropertyCodecHooks* Hooks)
+		EReadResult ReadStruct(const UScriptStruct* Struct, const FProperty* OwnerProperty, const void* StructPtr, FDslForm& OutForm, const FDslPropertyCodecHooks* Hooks)
 		{
-			UScriptStruct* Struct = StructProp->Struct;
-			// Try state-dependent representations before the standard struct mapping.
 			if (Hooks && Hooks->TryReadStruct)
 			{
-				const EDslHookVerdict Verdict = Hooks->TryReadStruct(Struct, StructProp, StructPtr, OutForm);
+				const EDslHookVerdict Verdict = Hooks->TryReadStruct(Struct, OwnerProperty, StructPtr, OutForm);
 				if (Verdict != EDslHookVerdict::NotHandled)
 				{
 					return Verdict == EDslHookVerdict::Handled ? EReadResult::Value : EReadResult::Unsupported;
@@ -431,6 +651,10 @@ namespace UE::GraphDsl::Props
 			if (Hooks && Hooks->IsCustomStruct && Hooks->IsCustomStruct(Struct))
 			{
 				return Hooks->ReadCustomStruct(Struct, StructPtr, OutForm);
+			}
+			if (Struct == FInstancedStruct::StaticStruct())
+			{
+				return ReadInstancedStruct(*static_cast<const FInstancedStruct*>(StructPtr), OutForm, Hooks);
 			}
 			TArray<FName> Components;
 			if (GetVectorComponents(Struct, Components))
@@ -606,15 +830,15 @@ namespace UE::GraphDsl::Props
 			return ObjProp && ObjProp->HasAnyPropertyFlags(CPF_PersistentInstance);
 		}
 
-		// Serialize only editable authored state, excluding advanced, read-only, and transient fields.
-		TArray<FProperty*> EditableSubobjectProperties(const UClass* Class)
+		// The domain's field rule, or by default editable authored state that is not advanced, read-only or transient.
+		TArray<FProperty*> SubobjectFields(const UClass* Class, const FDslPropertyCodecHooks* Hooks)
 		{
 			TArray<FProperty*> Properties;
 			for (TFieldIterator<FProperty> It(Class, EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::ExcludeDeprecated); It; ++It)
 			{
 				FProperty* Property = *It;
-				if (Property && Property->HasAnyPropertyFlags(CPF_Edit)
-					&& !Property->HasAnyPropertyFlags(CPF_AdvancedDisplay | CPF_EditConst | CPF_Transient))
+				if (Hooks && Hooks->IsSubobjectField ? Hooks->IsSubobjectField(*Property)
+					: Property->HasAnyPropertyFlags(CPF_Edit) && !Property->HasAnyPropertyFlags(CPF_AdvancedDisplay | CPF_EditConst | CPF_Transient))
 				{
 					Properties.Add(Property);
 				}
@@ -622,12 +846,24 @@ namespace UE::GraphDsl::Props
 			return Properties;
 		}
 
-		// A class selector is paired by matching its MetaClass to an instanced property's class.
+		// An instanced property's class selector: the live one whose MetaClass is the instance's class.
+		FClassProperty* PairedSelector(const UClass* OwnerClass, const FObjectProperty* ObjProp)
+		{
+			for (TFieldIterator<FClassProperty> It(OwnerClass); It; ++It)
+			{
+				if (It->MetaClass == ObjProp->PropertyClass && !It->HasAnyPropertyFlags(CPF_Deprecated) && !It->HasMetaData(TEXT("DeprecatedProperty")))
+				{
+					return *It;
+				}
+			}
+			return nullptr;
+		}
+
 		bool PairsAnInstancedProperty(const UClass* OwnerClass, const FClassProperty* ClassProp)
 		{
 			for (TFieldIterator<FObjectProperty> It(OwnerClass); It; ++It)
 			{
-				if (It->HasAnyPropertyFlags(CPF_PersistentInstance) && It->PropertyClass == ClassProp->MetaClass)
+				if (It->HasAnyPropertyFlags(CPF_PersistentInstance) && PairedSelector(OwnerClass, *It) == ClassProp)
 				{
 					return true;
 				}
@@ -635,8 +871,17 @@ namespace UE::GraphDsl::Props
 			return false;
 		}
 
-		// Compare editable content because recreated instances can have different object names.
-		bool InstancedSubobjectsIdentical(const FObjectProperty* ObjProp, const void* A, const void* B)
+		// A reference into the object's own subobjects, like an actor's root component, which the object rebuilds itself.
+		bool SameOwnSubobject(const FProperty* Field, const UObject* A, const UObject* B)
+		{
+			const FObjectPropertyBase* ObjField = CastField<FObjectPropertyBase>(Field);
+			const UObject* TargetA = ObjField ? ObjField->GetObjectPropertyValue_InContainer(A) : nullptr;
+			const UObject* TargetB = ObjField ? ObjField->GetObjectPropertyValue_InContainer(B) : nullptr;
+			return TargetA && TargetB && TargetA->IsIn(A) && TargetB->IsIn(B) && TargetA->GetPathName(A) == TargetB->GetPathName(B);
+		}
+
+		// Compare the fields the text carries, because recreated instances can have different object names.
+		bool InstancedSubobjectsIdentical(const FObjectProperty* ObjProp, const void* A, const void* B, const FDslPropertyCodecHooks* Hooks)
 		{
 			const UObject* ObjectA = ObjProp->GetObjectPropertyValue(A);
 			const UObject* ObjectB = ObjProp->GetObjectPropertyValue(B);
@@ -648,18 +893,18 @@ namespace UE::GraphDsl::Props
 			{
 				return false;
 			}
-			for (const FProperty* Field : EditableSubobjectProperties(ObjectA->GetClass()))
+			for (const FProperty* Field : SubobjectFields(ObjectA->GetClass(), Hooks))
 			{
 				// Apply the same name-independent comparison to nested instances.
 				if (IsInstancedSubobjectProperty(Field))
 				{
 					if (!InstancedSubobjectsIdentical(CastField<FObjectProperty>(Field),
-						Field->ContainerPtrToValuePtr<void>(ObjectA), Field->ContainerPtrToValuePtr<void>(ObjectB)))
+						Field->ContainerPtrToValuePtr<void>(ObjectA), Field->ContainerPtrToValuePtr<void>(ObjectB), Hooks))
 					{
 						return false;
 					}
 				}
-				else if (!Field->Identical_InContainer(ObjectA, ObjectB, 0, PPF_DeepCompareInstances))
+				else if (!SameOwnSubobject(Field, ObjectA, ObjectB) && !Field->Identical_InContainer(ObjectA, ObjectB, 0, PPF_DeepCompareInstances))
 				{
 					return false;
 				}
@@ -680,8 +925,12 @@ namespace UE::GraphDsl::Props
 			const UObject* ClassDefault = InstanceClass->GetDefaultObject();
 
 			TArray<TPair<FString, FDslForm>> Values;
-			for (const FProperty* Field : EditableSubobjectProperties(InstanceClass))
+			for (const FProperty* Field : SubobjectFields(InstanceClass, Hooks))
 			{
+				if (SameOwnSubobject(Field, Instance, ClassDefault))
+				{
+					continue;
+				}
 				FDslForm FieldForm;
 				FString FieldError;
 				const void* FieldPtr = Field->ContainerPtrToValuePtr<void>(Instance);
@@ -750,19 +999,9 @@ namespace UE::GraphDsl::Props
 			}
 
 			// Nested instanced subobjects do not use their outer owner's class-selector pairing.
-			FClassProperty* TypeProp = nullptr;
 			const UClass* PropertyOwnerClass = ObjProp->GetOwner<UClass>();
-			if (PropertyOwnerClass && Owner->GetClass()->IsChildOf(PropertyOwnerClass))
-			{
-				for (TFieldIterator<FClassProperty> It(Owner->GetClass()); It; ++It)
-				{
-					if (It->MetaClass == ObjProp->PropertyClass)
-					{
-						TypeProp = *It;
-						break;
-					}
-				}
-			}
+			FClassProperty* TypeProp = PropertyOwnerClass && Owner->GetClass()->IsChildOf(PropertyOwnerClass)
+				? PairedSelector(Owner->GetClass(), ObjProp) : nullptr;
 
 			/**
 			 * Clearing also clears the matching selector. A CPF_NoClear selector must remain populated
@@ -987,12 +1226,12 @@ namespace UE::GraphDsl::Props
 			{
 				FString Text;
 				if (!Forms::TryValueText(Value, Text)) { OutError = TEXT("expected text"); return false; }
-				TextProp->SetPropertyValue(ValuePtr, FText::FromString(Text));
+				TextProp->SetPropertyValue(ValuePtr, EditedText(TextProp->GetPropertyValue(ValuePtr), Text, Owner));
 				return true;
 			}
 			if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
 			{
-				return WriteStruct(Owner, StructProp, ValuePtr, Value, OutError, Hooks);
+				return WriteStruct(Owner, StructProp->Struct, StructProp, ValuePtr, Value, OutError, Hooks);
 			}
 			if (IsInstancedSubobjectProperty(Property))
 			{
@@ -1057,8 +1296,7 @@ namespace UE::GraphDsl::Props
 					return false;
 				}
 				FScratchValue Scratch(Property);
-				/** This scratch represents the complete fixed array, unlike the per-element scratch used
-				 * by nested struct and container writers. Seed and commit every element together. */
+				// Fixed-array scratch owns and commits every element together.
 				Scratch.CopyAllFrom(ValuePtr);
 				for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
 				{
@@ -1115,9 +1353,7 @@ namespace UE::GraphDsl::Props
 			}
 			if (const FNameProperty* NameProp = CastField<FNameProperty>(Property))
 			{
-				const FString Text = NameProp->GetPropertyValue(ValuePtr).ToString();
-				// Use a string literal when the name cannot be represented as a bare atom.
-				OutForm = Atoms::IsSafeBareAtom(Text) ? FDslForm::MakeSymbol(Text) : FDslForm::MakeString(Text);
+				OutForm = Values::BareOrString(NameProp->GetPropertyValue(ValuePtr).ToString());
 				return EReadResult::Value;
 			}
 			if (const FTextProperty* TextProp = CastField<FTextProperty>(Property))
@@ -1128,7 +1364,7 @@ namespace UE::GraphDsl::Props
 			}
 			if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
 			{
-				return ReadStruct(StructProp, ValuePtr, OutForm, Hooks);
+				return ReadStruct(StructProp->Struct, StructProp, ValuePtr, OutForm, Hooks);
 			}
 			if (const FObjectPropertyBase* ObjProp = CastField<FObjectPropertyBase>(Property))
 			{
@@ -1191,15 +1427,32 @@ namespace UE::GraphDsl::Props
 		return WriteValueIntoProperty(Object, Property, ValuePtr, Value, OutError, Hooks);
 	}
 
-	bool WritePropertyValue(FProperty* Property, void* ValuePtr, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks)
+	FText EditedText(const FText& Current, const FString& Source, const UObject* Owner)
+	{
+		if (Current.BuildSourceString().Equals(Source, ESearchCase::CaseSensitive))
+		{
+			return Current;
+		}
+		if (Source.IsEmpty())
+		{
+			return FText::GetEmpty();
+		}
+		const FTextId Id = FTextInspector::GetTextId(Current);
+		FString Namespace;
+		FString Key;
+		TextNamespaceUtil::GetTextIdForEdit(Owner ? Owner->GetPackage() : nullptr, TextNamespaceUtil::ETextEditAction::SourceString, Source,
+			Id.GetNamespace().ToString(), Id.GetKey().ToString(), Namespace, Key);
+		return FText::AsLocalizable_Advanced(Namespace, Key, Source);
+	}
+
+	bool WritePropertyValue(FProperty* Property, void* ValuePtr, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks, UObject* Owner)
 	{
 		if (!Property || !ValuePtr)
 		{
 			OutError = TEXT("null property or value pointer");
 			return false;
 		}
-		// Property-bag memory has no UObject owner, so it cannot contain writable instanced subobjects.
-		return WriteValueIntoProperty(nullptr, Property, ValuePtr, Value, OutError, Hooks);
+		return WriteValueIntoProperty(Owner, Property, ValuePtr, Value, OutError, Hooks);
 	}
 
 	EReadResult ReadProperty(const UObject* Object, const FProperty* Property, const UObject* DefaultObject, FDslForm& OutForm, FString& OutError, const FDslPropertyCodecHooks* Hooks)
@@ -1235,23 +1488,34 @@ namespace UE::GraphDsl::Props
 		{
 			return false;
 		}
-		// Recreated instances carry different object names, so compare editable content.
+		// Recreated instances carry different object names, so compare the fields the text carries.
 		if (IsInstancedSubobjectProperty(Property))
 		{
-			return InstancedSubobjectsIdentical(CastField<FObjectProperty>(Property), ValuePtr, DefaultValuePtr);
+			return InstancedSubobjectsIdentical(CastField<FObjectProperty>(Property), ValuePtr, DefaultValuePtr, Hooks);
 		}
 		/** Domains may define semantic equality for scalar struct properties. Static arrays keep the
 		 * standard comparison because the hook receives only one element at a time. */
-		if (Hooks != nullptr && Hooks->IsCustomStructAtDefault && Property->ArrayDim == 1)
+		const FStructProperty* StructProp = CastField<FStructProperty>(Property);
+		if (StructProp && Hooks != nullptr && Hooks->IsCustomStructAtDefault && Property->ArrayDim == 1)
 		{
-			if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
+			const TOptional<bool> Verdict = Hooks->IsCustomStructAtDefault(StructProp->Struct, ValuePtr, DefaultValuePtr);
+			if (Verdict.IsSet())
 			{
-				const TOptional<bool> Verdict = Hooks->IsCustomStructAtDefault(StructProp->Struct, ValuePtr, DefaultValuePtr);
-				if (Verdict.IsSet())
+				return Verdict.GetValue();
+			}
+		}
+		// Transient and deprecated fields have no text form, so they cannot move a struct off its default.
+		if (StructProp && Property->ArrayDim == 1 && !(StructProp->Struct->StructFlags & STRUCT_IdenticalNative))
+		{
+			for (TFieldIterator<FProperty> It(StructProp->Struct); It; ++It)
+			{
+				if (!It->HasAnyPropertyFlags(CPF_Transient | CPF_Deprecated) && !IsPropertyAtDefault(*It,
+					It->ContainerPtrToValuePtr<void>(ValuePtr), It->ContainerPtrToValuePtr<void>(DefaultValuePtr), Hooks))
 				{
-					return Verdict.GetValue();
+					return false;
 				}
 			}
+			return true;
 		}
 		/** FProperty::Identical compares one element; a static array (ArrayDim > 1) is only at
 		 * default when every element is, and the loop must run even when the property-bag or
@@ -1270,5 +1534,36 @@ namespace UE::GraphDsl::Props
 			return true;
 		}
 		return Property->Identical(ValuePtr, DefaultValuePtr, PPF_None);
+	}
+
+	bool WriteStructValue(const UScriptStruct* Struct, void* StructPtr, const FDslForm& Value, FString& OutError, const FDslPropertyCodecHooks* Hooks)
+	{
+		FDslPropertyCodecHooks Bare = Hooks ? *Hooks : FDslPropertyCodecHooks();
+		Bare.bNativeMakeBreak = true;
+		return WriteStruct(nullptr, Struct, nullptr, StructPtr, Value, OutError, &Bare);
+	}
+
+	EReadResult ReadStructValue(const UScriptStruct* Struct, const void* StructPtr, FDslForm& OutForm, const FDslPropertyCodecHooks* Hooks)
+	{
+		FDslPropertyCodecHooks Bare = Hooks ? *Hooks : FDslPropertyCodecHooks();
+		Bare.bNativeMakeBreak = true;
+		return ReadStruct(Struct, nullptr, StructPtr, OutForm, &Bare);
+	}
+
+	UScriptStruct* TupleStruct(int32 Arity)
+	{
+		UScriptStruct* Found = nullptr;
+		for (const FVectorFamily& Family : VectorFamilies())
+		{
+			if (Family.Components.Num() == Arity)
+			{
+				if (Found)
+				{
+					return nullptr;
+				}
+				Found = Family.Get();
+			}
+		}
+		return Found;
 	}
 } // namespace UE::GraphDsl::Props

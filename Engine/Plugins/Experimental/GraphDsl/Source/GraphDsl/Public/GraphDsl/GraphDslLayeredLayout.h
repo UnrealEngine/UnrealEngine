@@ -84,11 +84,6 @@ namespace UE::GraphDsl
 		 */
 		GRAPHDSL_API FIntPoint PlaceCreatedNode(const TOptional<FIntPoint>& DeepestUpstream,
 			int32 AnchorWidth, TConstArrayView<FIntPoint> Occupied);
-
-		/** Return the nearest ancestor with a layout cluster, skipping memberless boxes.
-		 *  MaxHops bounds malformed parent cycles. */
-		GRAPHDSL_API int32 NearestClusterAncestor(int32 Start, int32 MaxHops,
-			TFunctionRef<int32(int32)> GetParent, TFunctionRef<int32(int32)> GetCluster);
 	}
 
 	// One node to lay out; array order breaks placement ties.
