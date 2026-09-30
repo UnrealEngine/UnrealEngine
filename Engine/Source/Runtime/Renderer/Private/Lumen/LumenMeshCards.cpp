@@ -474,7 +474,7 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 		FRDGBuffer* SceneInstanceIndexToMeshCardsIndexBuffer = ResizeByteAddressBufferIfNeeded(GraphBuilder, LumenSceneData.SceneInstanceIndexToMeshCardsIndexBuffer, IndicesSizeInBytes, TEXT("Lumen.SceneInstanceIndexToMeshCardsIndexBuffer"));
 		FrameTemporaries.SceneInstanceIndexToMeshCardsIndexBufferSRV = GraphBuilder.CreateSRV(SceneInstanceIndexToMeshCardsIndexBuffer);
 
-		uint32 NumIndexUploads = 0;
+		int64 NumIndexUploads = 0;
 
 		for (int32 PrimitiveIndex : LumenSceneData.PrimitivesToUpdateMeshCards)
 		{
@@ -485,13 +485,16 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 			}
 		}
 
+		// Don't allocate more than NumIndices as anything above NumIndices will skipped during the upload
+		NumIndexUploads = FMath::Min<int64>(NumIndexUploads, NumIndices);
+
 		if (NumIndexUploads > 0)
 		{
 			UploadBuilder.AddPass(
 				GraphBuilder,
 				LumenSceneData.SceneInstanceIndexToMeshCardsIndexUploadBuffer,
 				SceneInstanceIndexToMeshCardsIndexBuffer,
-				NumIndexUploads,
+				static_cast<uint32>(NumIndexUploads),
 				IndexSizeInBytes,
 				TEXT("Lumen.SceneInstanceIndexToMeshCardsIndexUploadBuffer"),
 				[&LumenSceneData, &Scene, NumIndices] (FRDGScatterUploader& Uploader)
