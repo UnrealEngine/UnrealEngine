@@ -4,6 +4,7 @@
 
 #include "DynamicMeshEditor.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "MeshAdapter/MeshVertexNormals.h"
 #include "MeshPartitionMeshData.h"
 
 namespace UE::MeshPartition
@@ -11,6 +12,52 @@ namespace UE::MeshPartition
 namespace MeshViewLocals
 {
 	static const FName BaseIDOverlayLayerName = TEXT("MegaMeshBaseID");
+
+	/**
+	 * Adapter over the base mesh which only exposes the triangles fully inside the view, with their vertices remapped to view indices.
+	 */
+	struct FMeshViewAdapter
+	{
+		const FMeshData* Mesh = nullptr;
+		/** Base mesh VID -> view vertex index, INDEX_NONE if the vertex is not in the view. */
+		TConstArrayView<int32> BaseToViewVertex;
+		/** Positions indexed by view vertex index. */
+		TConstArrayView<FVector3d> ViewPositions;
+
+		int32 MaxVertexID() const { return ViewPositions.Num(); }
+		bool IsVertex(int32 VertexID) const { return ViewPositions.IsValidIndex(VertexID); }
+		int32 MaxTriangleID() const { return Mesh->MaxTriangleID(); }
+
+		bool IsTriangle(int32 InTriangleID) const
+		{
+			if (!Mesh->IsTriangle(InTriangleID))
+			{
+				return false;
+			}
+			const Geometry::FIndex3i Triangle = Mesh->GetTriangle(InTriangleID);
+			return BaseToViewVertex[Triangle.A] != INDEX_NONE
+				&& BaseToViewVertex[Triangle.B] != INDEX_NONE
+				&& BaseToViewVertex[Triangle.C] != INDEX_NONE;
+		}
+
+		Geometry::FIndex3i GetTriangle(int32 InTriangleID) const
+		{
+			checkSlow(IsTriangle(InTriangleID));
+
+			const Geometry::FIndex3i Triangle = Mesh->GetTriangle(InTriangleID);
+			return Geometry::FIndex3i(BaseToViewVertex[Triangle.A], BaseToViewVertex[Triangle.B], BaseToViewVertex[Triangle.C]);
+		}
+
+		void GetTriVertices(int32 InTriangleID, FVector3d& OutA, FVector3d& OutB, FVector3d& OutC) const
+		{
+			checkSlow(IsTriangle(InTriangleID));
+
+			const Geometry::FIndex3i ViewTriangle = GetTriangle(InTriangleID);
+			OutA = ViewPositions[ViewTriangle.A];
+			OutB = ViewPositions[ViewTriangle.B];
+			OutC = ViewPositions[ViewTriangle.C];
+		}
+	};
 }
 
 FDynamicSubmesh::FDynamicSubmesh(const FMeshData& InSourceMesh, const TArray<int>& InTriangles, TSet<Geometry::FIndex2i>&& InEdgesOnSubmeshBoundary)
@@ -231,6 +278,7 @@ FMeshView::FMeshView(FMeshData* InMesh, FBox InBounds, EMeshViewComponents InRea
 , UsedChannels(InUsedChannels)
 {
 	ensure(MeshInternal);
+	ensureMsgf(!EnumHasAnyFlags(WriteComponents, EMeshViewComponents::VertexNormals), TEXT("EMeshViewComponents::VertexNormals is currently read only and cannot be written."));
 }
 
 bool FMeshView::Compare(const MeshPartition::FMeshView& InOther)
@@ -239,6 +287,7 @@ bool FMeshView::Compare(const MeshPartition::FMeshView& InOther)
 		&& VertexPositions == InOther.VertexPositions
 		&& TriangleIDs == InOther.TriangleIDs
 		&& VertexUVs == InOther.VertexUVs
+		&& VertexNormals == InOther.VertexNormals
 		&& AttributeWeightChannels.OrderIndependentCompareEqual(InOther.AttributeWeightChannels);
 }
 
@@ -253,6 +302,7 @@ void FMeshView::Build()
 		const bool bNeedsDynamicSubmesh = EnumHasAnyFlags(ReadComponents | WriteComponents, EMeshViewComponents::DynamicSubmesh);
 		const bool bNeedsVertexAttributeWeight = EnumHasAnyFlags(ReadComponents | WriteComponents, EMeshViewComponents::VertexAttributeWeight);
 		const bool bNeedsVertexUVs = EnumHasAnyFlags(ReadComponents | WriteComponents, EMeshViewComponents::VertexUVs);
+		const bool bReadsVertexNormals = EnumHasAnyFlags(ReadComponents, EMeshViewComponents::VertexNormals);
 		
 		if (bNeedsVertexUVs)
 		{
@@ -320,7 +370,8 @@ void FMeshView::Build()
 
 					// Writing to vertex positions requires building a buffer of all vertex positions since it currently reuses the same buffer for writes.
 					// #todo: it may be a better idea to separate writebacks to the vertex positions into a separate buffer of pairs of (vid, pos) to allow sparse writes
-					if (bReadsVertexPos || bWritesVertexPos)
+					// Vertex normals are computed from these cached positions in BuildVertexNormals().
+					if (bReadsVertexPos || bWritesVertexPos || bReadsVertexNormals)
 					{
 						VertexPositions.Emplace(Vertex);
 					}
@@ -336,6 +387,11 @@ void FMeshView::Build()
 			}
 		}
 
+		if (bReadsVertexNormals)
+		{
+			BuildVertexNormals();
+		}
+
 		if (bNeedsVertexAttributeWeight)
 		{
 			for (const FName WeightLayerName : MeshInternal->GetWeightLayerNames())
@@ -349,6 +405,55 @@ void FMeshView::Build()
 				AttributeWeightChannels.Emplace(WeightLayerName, MoveTemp(WeightChannelValues));
 			}
 		}
+	}
+}
+
+void FMeshView::BuildVertexNormals()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshView::BuildVertexNormals);
+
+	const bool bHasSubmesh = EnumHasAnyFlags(ReadComponents | WriteComponents, EMeshViewComponents::DynamicSubmesh);
+
+	VertexNormals.Reset();
+
+	const int32 NumViewVertices = VertexIDs.Num();
+	if (NumViewVertices == 0)
+	{
+		return;
+	}
+
+	// Only triangles fully inside the bounds contribute, so the normals only depend on data inside the bounds (data outside of the bounds isn't covered by modifier dependencies).
+	VertexNormals.SetNumZeroed(NumViewVertices);
+
+	if (bHasSubmesh)
+	{
+		const Geometry::FDynamicMesh3& SubmeshMesh = Submesh.GetSubmesh();
+
+		// If this ensure fails, we made a change to how Build constructs the submesh (it is non-compact and we are not building the VertexID array) 
+		// which breaks our assumptions here.
+		if (!ensureMsgf(SubmeshMesh.IsCompactV() && SubmeshMesh.MaxVertexID() == NumViewVertices,
+			TEXT("MeshView submesh vertices no longer map 1:1 to view vertices, vertex normals will be zero.")))
+		{
+			return;
+		}
+
+		Geometry::MeshNormals::ComputeVertexNormals(SubmeshMesh, VertexNormals, /*bRequireDeterministicNormals=*/true);
+	}
+	else
+	{
+		// Build the dense base VID -> view index map
+		TArray<int32> BaseToViewVertex;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshView::BuildVertexNormals::VertexMap);
+			BaseToViewVertex.Init(INDEX_NONE, MeshInternal->MaxVertexID());
+			for (int32 ViewVertexIndex = 0; ViewVertexIndex < NumViewVertices; ++ViewVertexIndex)
+			{
+				BaseToViewVertex[VertexIDs[ViewVertexIndex]] = ViewVertexIndex;
+			}
+		}
+
+		const MeshViewLocals::FMeshViewAdapter FilteredMesh{ MeshInternal, BaseToViewVertex, VertexPositions };
+		Geometry::MeshNormals::ComputeVertexNormals(FilteredMesh, VertexNormals, /*bRequireDeterministicNormals=*/true);
 	}
 }
 
@@ -420,6 +525,18 @@ FVector2f FMeshView::GetVertexUV(int InVertexIndex, int InUVChannelIndex) const
 		return VertexUVs[InUVChannelIndex][InVertexIndex];
 	}
 	return {};
+}
+
+FVector3f FMeshView::GetVertexNormal(int InVertexIndex) const
+{
+	if (!ensureMsgf(EnumHasAnyFlags(ReadComponents, EMeshViewComponents::VertexNormals),
+			TEXT("Attempted to retrieve a vertex normal but mesh view components doesn't contain vertex normal data"))
+		|| !ensure(VertexNormals.IsValidIndex(InVertexIndex)))
+	{
+		return FVector3f::ZeroVector;
+	}
+
+	return VertexNormals[InVertexIndex];
 }
 
 void FMeshView::SetVertexPos(int InVertexIndex, FVector3d InNewVertexPos)
@@ -722,6 +839,7 @@ void FMeshView::Release()
 	TriangleIDs.Empty();
 	VertexPositions.Empty();
 	VertexUVs.Empty();
+	VertexNormals.Empty();
 	AttributeWeightChannels.Empty();
 	TriangleIDsTouchingBounds.Empty();
 }
@@ -741,6 +859,7 @@ double FMeshView::GetMemoryUsageMB() const
 	{
 		ByteCount += UVs.GetAllocatedSize();
 	}
+	ByteCount += VertexNormals.GetAllocatedSize();
 	ByteCount += TriangleIDs.GetAllocatedSize();
 	ByteCount += TriangleIDsTouchingBounds.GetAllocatedSize();
 	for (const TPair<FName, TArray<float>>& Pair : AttributeWeightChannels)

@@ -30,7 +30,13 @@ enum class EMeshViewComponents : int32
 	VertexAttributeWeight 	= (1 << 2),
 
 	/** Reads or writes to the vertex uv sets. */
-	VertexUVs = (1 << 3)
+	VertexUVs = (1 << 3),
+
+	/**
+	* Read only. Precomputes smooth vertex normals (in the local space of the mesh) for the vertices in the view when the view is built.
+	* Only triangles which are fully inside the view bounds contribute, so the result only depends on data inside the bounds.
+	*/
+	VertexNormals = (1 << 4)
 };
 
 ENUM_CLASS_FLAGS(EMeshViewComponents);
@@ -116,6 +122,13 @@ public:
 
 	MESHPARTITIONEDITOR_API FVector2f GetVertexUV(int InVertexIndex, int InUVChannelIndex) const;
 
+	/**
+	* Returns the precomputed vertex normal (in the local space of the mesh) for a given vertex index. Requires the view to read
+	* EMeshViewComponents::VertexNormals. Normals reflect the vertex positions at the time the view was built, not subsequent writes.
+	* May return a zero vector for vertices which are not part of any triangle fully inside the view bounds.
+	*/
+	MESHPARTITIONEDITOR_API FVector3f GetVertexNormal(int InVertexIndex) const;
+
 	/** Sets the vertex position in the base mesh for a given vertex index. */
 	MESHPARTITIONEDITOR_API void SetVertexPos(int InVertexIndex, FVector3d InNewVertexPos);
 
@@ -126,7 +139,7 @@ public:
 
 	int VertexCount() const
 	{
-		ensureMsgf(EnumHasAnyFlags(ReadComponents, EMeshViewComponents::VertexPos | EMeshViewComponents::DynamicSubmesh), TEXT("Attempted to retrieve vertex ids but mesh view components doesn't contain vertex data"));
+		ensureMsgf(EnumHasAnyFlags(ReadComponents, EMeshViewComponents::VertexPos | EMeshViewComponents::DynamicSubmesh | EMeshViewComponents::VertexNormals), TEXT("Attempted to retrieve vertex ids but mesh view components doesn't contain vertex data"));
 		return VertexIDs.Num();
 	}
 
@@ -178,6 +191,11 @@ private:
 	void Build();
 
 	/**
+	* Computes VertexNormals for all vertices in VertexIDs, using only the triangles which are fully inside the view.
+	*/
+	void BuildVertexNormals();
+
+	/**
 	* Remaps all internal data structures which reference a specific base DynamicMesh to point to the new dynamic mesh.
 	* This is used to retarged the mesh view output data so it can be applied to a new base mesh.
 	*/
@@ -215,6 +233,9 @@ private:
 	/** Cache vertex positions for deferred writeback */
 	TArray<FVector3d> VertexPositions;
 	TArray<TArray<FVector2f>> VertexUVs;
+
+	/** Precomputed vertex normals, 1:1 with VertexIDs. Only populated when reading EMeshViewComponents::VertexNormals. */
+	TArray<FVector3f> VertexNormals;
 
 	/** View of triangle ids of the source mesh which overlap the view bounds */
 	TArray<int> TriangleIDs;
