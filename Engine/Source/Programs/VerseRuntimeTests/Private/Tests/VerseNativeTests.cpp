@@ -3097,8 +3097,7 @@ void FExecutionResultTestFixture::Define()
 
 		SolarisEnv.Reset();
 		SolarisModule = nullptr;
-		::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
-		VerseRuntimeTestsCpp::ExitFrankenGCContext();
+		VerseRuntimeTestsCpp::ResetGlobalProgramAndExitFrankenGCContext();
 	});
 }

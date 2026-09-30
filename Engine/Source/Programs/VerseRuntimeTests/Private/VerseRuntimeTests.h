@@ -42,11 +42,5 @@ AUTORTFM_DISABLE inline void EnterFrankenGCContext()
 #endif
 }
 
-AUTORTFM_DISABLE inline void ExitFrankenGCContext()
-{
-#if WITH_VERSE_VM
-	UE::GC::EnableFrankenGCMode(false);
-#endif
-	ExitVMContext();
-}
+AUTORTFM_DISABLE void ResetGlobalProgramAndExitFrankenGCContext();
 } // namespace VerseRuntimeTestsCpp

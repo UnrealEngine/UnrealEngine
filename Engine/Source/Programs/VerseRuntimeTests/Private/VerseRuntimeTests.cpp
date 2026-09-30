@@ -11,6 +11,10 @@
 #include "ULangUEUtils.h"
 #include "UObject/GCObject.h"
 #include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMGlobalProgram.h"
+#include "VerseVM/VVMIntrinsics.h"
+#include "VerseVM/VVMProgram.h"
+#include "VerseVM/VVMTask.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
@@ -43,6 +47,23 @@ size_t NumTests{0};
 const FConfig& GetConfig()
 {
 	return Config;
+}
+
+void ResetGlobalProgramAndExitFrankenGCContext()
+{
+#if WITH_VERSE_VM
+	// Verse collections outside FrankenGC must not reach UObjects, so the global program must not keep imported UE types.
+	{
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		Verse::GlobalProgram->Reset(Context);
+		Verse::VIntrinsics::Initialize(Context);
+		Verse::VTask::BindStructTrivial(Context);
+	}
+	// Sweep the dropped program while FrankenGC still destroys dead cells before the UObjects they reference.
+	::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	UE::GC::EnableFrankenGCMode(false);
+#endif
+	ExitVMContext();
 }
 } // namespace VerseRuntimeTestsCpp
 

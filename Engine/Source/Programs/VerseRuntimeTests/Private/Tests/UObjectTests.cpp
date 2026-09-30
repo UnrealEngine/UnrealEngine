@@ -309,7 +309,7 @@ void FVerseVMUObjectTestFixture::Define()
 		});
 
 		It("Disable Franken GC", []() {
-			VerseRuntimeTestsCpp::ExitFrankenGCContext();
+			VerseRuntimeTestsCpp::ResetGlobalProgramAndExitFrankenGCContext();
 		});
 	});
 
