@@ -2,7 +2,6 @@
 
 #include "Async/RecursiveMutex.h"
 
-#include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParkingLot.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTLS.h"
@@ -113,10 +112,6 @@ FORCENOINLINE void FRecursiveMutex::LockSlow(uint32 CurrentState, const uint32 C
 			}
 			CurrentState |= MayHaveWaitingLockFlag;
 		}
-
-		// Do not enter oversubscription during a wait on a mutex since the wait is generally too short
-		// for it to matter and it can worsen performance a lot for heavily contended locks.
-		LowLevelTasks::Private::FOversubscriptionAllowedScope _(false);
 
 		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
 		ParkingLot::Wait(&State, [this, CurrentState] { return State.load(std::memory_order_relaxed) == CurrentState; }, nullptr);

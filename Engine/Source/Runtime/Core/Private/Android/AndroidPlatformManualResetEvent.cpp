@@ -2,8 +2,6 @@
 
 #include "Android/AndroidPlatformManualResetEvent.h"
 
-#include "Async/Fundamental/Oversubscription.h"
-
 #include <limits>
 #include <linux/futex.h>
 #include <sys/syscall.h>
@@ -27,8 +25,6 @@ inline static const struct timespec* SecondsToTimeSpec(double Seconds, struct ti
 
 FORCENOINLINE void FAndroidManualResetEvent::WaitSlow()
 {
-	LowLevelTasks::FOversubscriptionScope _;
-
 	for (;;)
 	{
 		if (State.load(std::memory_order_acquire))
@@ -46,7 +42,6 @@ FORCENOINLINE bool FAndroidManualResetEvent::WaitForSlow(FMonotonicTimeSpan Wait
 		return true;
 	}
 
-	LowLevelTasks::FOversubscriptionScope _(WaitTime > FMonotonicTimeSpan::Zero());
 	struct timespec WaitTimeSpec;
 	const struct timespec* WaitTimeSpecPtr = SecondsToTimeSpec(WaitTime.ToSeconds(), WaitTimeSpec);
 
@@ -69,7 +64,6 @@ FORCENOINLINE bool FAndroidManualResetEvent::WaitForSlow(FMonotonicTimeSpan Wait
 
 FORCENOINLINE bool FAndroidManualResetEvent::WaitUntilSlow(FMonotonicTimePoint WaitTime)
 {
-	LowLevelTasks::FOversubscriptionScope _;
 	struct timespec WaitTimeSpec;
 	const struct timespec* WaitTimeSpecPtr = SecondsToTimeSpec(WaitTime.ToSeconds(), WaitTimeSpec);
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParkingLot.h"
 
 namespace UE
@@ -82,17 +83,20 @@ public:
 	template<typename TLock>
 	void Wait(TLock& Lock)
 	{
-		ParkingLot::Wait(
-			&bMayHaveWaiters,
-			[this] () -> bool
-			{
-				bMayHaveWaiters = true;
-				return true;
-			},
-			[&Lock] ()
-			{
-				Lock.Unlock();
-			});
+		{
+			LowLevelTasks::FOversubscriptionScope _;
+			ParkingLot::Wait(
+				&bMayHaveWaiters,
+				[this] () -> bool
+				{
+					bMayHaveWaiters = true;
+					return true;
+				},
+				[&Lock] ()
+				{
+					Lock.Unlock();
+				});
+		}
 		Lock.Lock();
 	}
 
@@ -109,18 +113,22 @@ public:
 	template<typename TLock>
 	bool WaitFor(TLock& Lock, FMonotonicTimeSpan WaitTime)
 	{
-		ParkingLot::FWaitState WaitState = ParkingLot::WaitFor(
-			&bMayHaveWaiters,
-			[this] () -> bool
-			{
-				bMayHaveWaiters = true;
-				return true;
-			},
-			[&Lock] ()
-			{
-				Lock.Unlock();
-			},
-			WaitTime);
+		ParkingLot::FWaitState WaitState;
+		{
+			LowLevelTasks::FOversubscriptionScope _(WaitTime > FMonotonicTimeSpan::Zero());
+			WaitState = ParkingLot::WaitFor(
+				&bMayHaveWaiters,
+				[this] () -> bool
+				{
+					bMayHaveWaiters = true;
+					return true;
+				},
+				[&Lock] ()
+				{
+					Lock.Unlock();
+				},
+				WaitTime);
+		}
 		Lock.Lock();
 		return WaitState.bDidWake;
 	}
@@ -138,18 +146,22 @@ public:
 	template<typename TLock>
 	bool WaitUntil(TLock& Lock, FMonotonicTimePoint WaitTime)
 	{
-		ParkingLot::FWaitState WaitState = ParkingLot::WaitUntil(
-			&bMayHaveWaiters,
-			[this] () -> bool
-			{
-				bMayHaveWaiters = true;
-				return true;
-			},
-			[&Lock] ()
-			{
-				Lock.Unlock();
-			},
-			WaitTime);
+		ParkingLot::FWaitState WaitState;
+		{
+			LowLevelTasks::FOversubscriptionScope _(WaitTime > FMonotonicTimePoint::Now());
+			WaitState = ParkingLot::WaitUntil(
+				&bMayHaveWaiters,
+				[this] () -> bool
+				{
+					bMayHaveWaiters = true;
+					return true;
+				},
+				[&Lock] ()
+				{
+					Lock.Unlock();
+				},
+				WaitTime);
+		}
 		Lock.Lock();
 		return WaitState.bDidWake;
 	}

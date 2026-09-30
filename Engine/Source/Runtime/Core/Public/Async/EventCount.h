@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParkingLot.h"
 #include <atomic>
 #include <type_traits>
@@ -107,6 +108,7 @@ public:
 	{
 		if ((Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value)
 		{
+			LowLevelTasks::FOversubscriptionScope _;
 			ParkingLot::Wait(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr);
 		}
 	}
@@ -122,6 +124,7 @@ public:
 	{
 		if ((Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value)
 		{
+			LowLevelTasks::FOversubscriptionScope _(WaitTime > FMonotonicTimeSpan::Zero());
 			const ParkingLot::FWaitState WaitState = ParkingLot::WaitFor(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr, WaitTime);
 
 			// Make sure we return true if we did wait but also if the wait was skipped because the value actually changed before we had the opportunity to wait.
@@ -141,6 +144,7 @@ public:
 	{
 		if ((Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value)
 		{
+			LowLevelTasks::FOversubscriptionScope _(WaitTime > FMonotonicTimePoint::Now());
 			const ParkingLot::FWaitState WaitState = ParkingLot::WaitUntil(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr, WaitTime);
 
 			// Make sure we return true if we did wait but also if the wait was skipped because the value actually changed before we had the opportunity to wait.

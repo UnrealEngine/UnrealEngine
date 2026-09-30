@@ -2,7 +2,6 @@
 
 #include "Microsoft/MicrosoftPlatformManualResetEvent.h"
 
-#include "Async/Fundamental/Oversubscription.h"
 #include "HAL/PlatformMath.h"
 #include "Microsoft/WindowsHWrapper.h"
 
@@ -11,8 +10,6 @@ namespace UE::HAL::Private
 
 FORCENOINLINE void FMicrosoftManualResetEvent::WaitSlow()
 {
-	LowLevelTasks::FOversubscriptionScope _;
-
 	for (;;)
 	{
 		bool bLocalWait = bWait.load(std::memory_order_acquire);
@@ -31,8 +28,6 @@ FORCENOINLINE bool FMicrosoftManualResetEvent::WaitForSlow(FMonotonicTimeSpan Wa
 	{
 		return !bLocalWait;
 	}
-
-	LowLevelTasks::FOversubscriptionScope _;
 
 	// Clamp to INFINITE. Test against INFINITE - 1 because of the ceiling operation.
 	const double RawWaitMs = WaitTime.ToMilliseconds();
@@ -54,7 +49,6 @@ FORCENOINLINE bool FMicrosoftManualResetEvent::WaitForSlow(FMonotonicTimeSpan Wa
 FORCENOINLINE bool FMicrosoftManualResetEvent::WaitUntilSlow(FMonotonicTimePoint WaitTime)
 {
 	FMonotonicTimeSpan WaitSpan = WaitTime - FMonotonicTimePoint::Now();
-	LowLevelTasks::FOversubscriptionScope _(WaitSpan > FMonotonicTimeSpan::Zero());
 
 	for (;;)
 	{

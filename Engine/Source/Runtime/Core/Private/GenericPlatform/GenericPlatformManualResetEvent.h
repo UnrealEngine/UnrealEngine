@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Async/Fundamental/Oversubscription.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/MonotonicTime.h"
 
@@ -61,7 +60,6 @@ public:
 	 */
 	void Wait()
 	{
-		LowLevelTasks::FOversubscriptionScope _;
 		std::unique_lock SelfLock(Lock);
 		Condition.wait(SelfLock, [this] { return !bWait; });
 	}
@@ -88,7 +86,6 @@ public:
 			return !bWait;
 		}
 
-		LowLevelTasks::FOversubscriptionScope _;
 		std::unique_lock SelfLock(Lock);
 		const int64 WaitMs = FPlatformMath::CeilToInt64(WaitTime.ToMilliseconds());
 		return Condition.wait_for(SelfLock, std::chrono::milliseconds(WaitMs), [this] { return !bWait; });

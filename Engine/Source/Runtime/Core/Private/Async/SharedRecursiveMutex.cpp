@@ -2,7 +2,6 @@
 
 #include "Async/SharedRecursiveMutex.h"
 
-#include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParkingLot.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTLS.h"
@@ -177,10 +176,6 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSlow(uint32 CurrentState, const ui
 			CurrentState |= MayHaveWaitingLockFlag;
 		}
 
-		// Do not enter oversubscription during a wait on a mutex since the wait is generally too short
-		// for it to matter and it can worsen performance a lot for heavily contended locks.
-		LowLevelTasks::Private::FOversubscriptionAllowedScope _(false);
-
 		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
 		ParkingLot::Wait(GetLockAddress(), [this, CurrentState]
 		{
@@ -304,10 +299,6 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSharedSlow(Core::Private::FSharedR
 			}
 			CurrentState |= MayHaveWaitingSharedLockFlag;
 		}
-
-		// Do not enter oversubscription during a wait on a mutex since the wait is generally too short
-		// for it to matter and it can worsen performance a lot for heavily contended locks.
-		LowLevelTasks::Private::FOversubscriptionAllowedScope _(false);
 
 		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
 		ParkingLot::Wait(GetSharedLockAddress(), [this, CurrentState]

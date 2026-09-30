@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParkingLot.h"
 #include <atomic>
 
@@ -68,6 +69,7 @@ public:
 			if ((CurrentState & MaybeWaitingFlag) ||
 				State.compare_exchange_weak(CurrentState, MaybeWaitingFlag, std::memory_order_acq_rel))
 			{
+				LowLevelTasks::FOversubscriptionScope _;
 				ParkingLot::WaitUntil(&State, [this]
 				{
 					uint8 NewState = State.load(std::memory_order_relaxed);

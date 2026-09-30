@@ -2,7 +2,6 @@
 
 #include "Unix/UnixPlatformManualResetEvent.h"
 
-#include "Async/Fundamental/Oversubscription.h"
 #include "HAL/PlatformTime.h"
 
 #include <limits>
@@ -28,8 +27,6 @@ inline static const struct timespec* SecondsToTimeSpec(double Seconds, struct ti
 
 FORCENOINLINE void FUnixManualResetEvent::WaitSlow()
 {
-	LowLevelTasks::FOversubscriptionScope _;
-
 	for (;;)
 	{
 		if (State.load(std::memory_order_acquire))
@@ -47,7 +44,6 @@ FORCENOINLINE bool FUnixManualResetEvent::WaitForSlow(FMonotonicTimeSpan WaitTim
 		return true;
 	}
 
-	LowLevelTasks::FOversubscriptionScope _(WaitTime > FMonotonicTimeSpan::Zero());
 	struct timespec WaitTimeSpec;
 	const struct timespec* WaitTimeSpecPtr = SecondsToTimeSpec(WaitTime.ToSeconds(), WaitTimeSpec);
 
@@ -71,7 +67,6 @@ FORCENOINLINE bool FUnixManualResetEvent::WaitForSlow(FMonotonicTimeSpan WaitTim
 
 FORCENOINLINE bool FUnixManualResetEvent::WaitUntilSlow(FMonotonicTimePoint WaitTime)
 {
-	LowLevelTasks::FOversubscriptionScope _;
 	struct timespec WaitTimeSpec;
 	const struct timespec* WaitTimeSpecPtr = SecondsToTimeSpec(WaitTime.ToSeconds(), WaitTimeSpec);
 
