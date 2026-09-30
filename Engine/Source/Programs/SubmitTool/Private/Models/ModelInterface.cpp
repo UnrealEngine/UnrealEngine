@@ -923,6 +923,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 					check(SubmitToolState == ESubmitToolAppState::Submitting);
 					if (InCmd.bSuccess)
 					{
+						bShelfDeletedForSubmit = true;
 						Submit();
 					}
 					else
@@ -1179,6 +1180,7 @@ void FModelInterface::OnPresubmitOperationsComplete(bool bInSuccess)
 	{
 		UE_LOGF(LogSubmitTool, Warning, "Presubmit operations have failed, submission is not possible, please fix errors and try again.");
 		PresubmitOperationsService->ResetStates();
+		RestoreShelfAfterFailedSubmit();
 	}
 }
 
@@ -1289,9 +1291,69 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 	}
 	else
 	{
-		ChangeState(ESubmitToolAppState::WaitingUserInput);
-		SubmitFinishedCallback.Broadcast(false);
+		TFunction<void()> FinishFailedSubmit = [this]()
+			{
+				ChangeState(ESubmitToolAppState::WaitingUserInput);
+				SubmitFinishedCallback.Broadcast(false);
+			};
+
+		if (InCmd.bDroppedConnection)
+		{
+			// Set by a user cancel or a lost connection; the server may still have committed the submit.
+			if (bShelfDeletedForSubmit)
+			{
+				bShelfDeletedForSubmit = false;
+				UE_LOGF(LogSubmitTool, Warning, "Submit was cancelled or lost its connection; not restoring the deleted shelf for CL %ls.", *GetCLID());
+				ServiceProvider->GetService<IDialogService>()->ShowInformationDialog(FText::FromString(TEXT("Shelf Not Restored")),
+					FText::FromString(FString::Printf(TEXT("The submit was cancelled or lost its connection, so the shelf deleted before submitting was not restored.\n\nCheck CL %s in P4V and re-shelve it if it is still pending."), *GetCLID())));
+			}
+			FinishFailedSubmit();
+		}
+		else
+		{
+			// Input stays disabled until the shelve lands so a retry cannot race it.
+			RestoreShelfAfterFailedSubmit(MoveTemp(FinishFailedSubmit));
+		}
 	}
+}
+
+void FModelInterface::RestoreShelfAfterFailedSubmit(TFunction<void()> OnComplete)
+{
+	if (!bShelfDeletedForSubmit || ChangelistService->GetFilesInCL().IsEmpty())
+	{
+		if (bShelfDeletedForSubmit)
+		{
+			UE_LOGF(LogSubmitTool, Warning, "Submit failed and CL %ls has no open files; its deleted shelf cannot be restored.", *GetCLID());
+		}
+		bShelfDeletedForSubmit = false;
+
+		if (OnComplete.IsSet())
+		{
+			OnComplete();
+		}
+		return;
+	}
+	bShelfDeletedForSubmit = false;
+
+	UE_LOGF(LogSubmitTool, Log, "Submit failed; restoring the shelf for CL %ls from the local files.", *GetCLID());
+	ChangelistService->CreateShelvedFiles([this, OnComplete = MoveTemp(OnComplete)](const FSCCommand& InCmd)
+		{
+			if (InCmd.bSuccess)
+			{
+				UE_LOGF(LogSubmitTool, Log, "Shelf for CL %ls restored.", *GetCLID());
+			}
+			else
+			{
+				UE_LOGF(LogSubmitTool, Error, "Submit failed and the shelf deleted for it could not be restored for CL %ls.", *GetCLID());
+				ServiceProvider->GetService<IDialogService>()->ShowInformationDialog(FText::FromString(TEXT("Shelf Not Restored")),
+					FText::FromString(FString::Printf(TEXT("The submit failed and the shelf deleted before submitting could not be restored.\n\nRe-shelve CL %s from P4V."), *GetCLID())));
+			}
+
+			if (OnComplete.IsSet())
+			{
+				OnComplete();
+			}
+		});
 }
 
 bool FModelInterface::Tick(float InDeltaTime)

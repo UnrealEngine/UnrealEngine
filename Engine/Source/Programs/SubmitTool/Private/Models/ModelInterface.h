@@ -281,6 +281,7 @@ private:
 	void Submit();
 	void OnPresubmitOperationsComplete(bool bInSuccess);
 	void OnSubmitOperationComplete(const FSCCommand& InCmd);
+	void RestoreShelfAfterFailedSubmit(TFunction<void()> OnComplete = nullptr);
 	void OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview>& InReview, const FString& InErrorMessage);
 	void OnSwarmCreateCompleted(bool InResult, const FString& InErrorMessage);
 	bool RemoveTagFromDescription(const FString& InTag, FString& InOutCLDescription) const;
@@ -311,6 +312,7 @@ private:
 	TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
 	bool bPreflightQueued = false;
 	bool bIsControlledLock = false;
+	bool bShelfDeletedForSubmit = false;
 	mutable FString TitleMessage;
 	bool Tick(float InDeltaTime);
 
