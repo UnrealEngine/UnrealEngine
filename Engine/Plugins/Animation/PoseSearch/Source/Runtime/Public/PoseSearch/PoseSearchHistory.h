@@ -46,6 +46,9 @@ struct FHistoricalPoseIndex
 	int32 PoseIndex = INDEX_NONE;
 	FObjectKey DatabaseKey;
 };
+// Experimental, this feature might be removed without warning, not for production use
+UE_EXPERIMENTAL(6.0, "This API is experimental and might be removed without warning, not for production use.")
+FArchive& operator<<(FArchive& Ar, FHistoricalPoseIndex& Index);
 
 struct FPoseIndicesHistory
 {
@@ -55,6 +58,9 @@ struct FPoseIndicesHistory
 		
 	TMap<FHistoricalPoseIndex, float> IndexToTime;
 };
+// Experimental, this feature might be removed without warning, not for production use
+UE_EXPERIMENTAL(6.0, "This API is experimental and might be removed without warning, not for production use.")
+FArchive& operator<<(FArchive& Ar, FPoseIndicesHistory& History);
 
 struct IComponentSpacePoseProvider
 {
@@ -128,6 +134,16 @@ struct FPoseHistoryEntry
 FArchive& operator<<(FArchive& Ar, FPoseHistoryEntry& Entry);
 
 } // namespace UE::PoseSearch
+
+struct FPoseSearchHistory;
+
+// Reads or writes a live pose history, collected poses included, for state snapshots rather than anything
+// persistent. The pose indices history is keyed by FObjectKey, which only means something in the process
+// that wrote it.
+//
+// Experimental, this feature might be removed without warning, not for production use
+UE_EXPERIMENTAL(6.0, "This API is experimental and might be removed without warning, not for production use.")
+UE_API FArchive& operator<<(FArchive& Ar, FPoseSearchHistory& History);
 
 // Experimental, this feature might be removed without warning, not for production use
 USTRUCT(Experimental, BlueprintType)
@@ -205,6 +221,9 @@ private:
 	// @todo: make it a UPROPERTY
 	// data structure containing the previously played pose indexes with their respective datababases
 	UE::PoseSearch::FPoseIndicesHistory PoseIndicesHistory;
+
+	// Most of what accumulates in here is not reflected
+	friend UE_API FArchive& operator<<(FArchive& Ar, FPoseSearchHistory& History);
 };
 
 namespace UE::PoseSearch

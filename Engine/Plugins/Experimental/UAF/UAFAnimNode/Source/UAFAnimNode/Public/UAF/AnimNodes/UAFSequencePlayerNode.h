@@ -75,12 +75,17 @@ namespace UE::UAF
 		, public IUAFPoseAttributeProvider
 		, public IUAFNodeComponentCaches<FUAFPoseAttributeRequestComponent>
 	{
+		UAF_DECLARE_ANIMNODE(FUAFSequencePlayerNode)
+
 		typedef FUAFSequencePlayerNodeDesc DescType;
 
+		explicit FUAFSequencePlayerNode(EForceInit);
 		UE_API explicit FUAFSequencePlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFSequencePlayerNodeDesc& InData);
 		UE_API explicit FUAFSequencePlayerNode(FUAFAnimGraphUpdateContext& Context, const UAnimSequence* Sequence, EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto);
 
 		// FUAFAnimNode impl
+		UE_API virtual void NetSerialize(FUAFNetArchive& NetAr) override;
+		UE_API virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
@@ -98,6 +103,11 @@ namespace UE::UAF
 		// IUAFRootMotionProvider
 		UE_API virtual FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool AllowLooping) const override;
 		
+	protected:
+		// Required by TUAFAnimNodeDescContainer. Empty because the node keeps nothing from its desc: the
+		// sequence and playback configuration live in the decompress op and travel with it.
+		void SetDesc(const FUAFSequencePlayerNodeDesc& InDesc) {}
+
 	private:
 		const UUAFSynchronizationData* SyncData = nullptr;
 		FUAFPhaseTrackCache SyncCache;
@@ -106,6 +116,14 @@ namespace UE::UAF
 		FPhaseValue CurrentPhase;
 		FPhaseValue PhaseVelocity;
 	};
+
+	//////////////////////////////////////////////////////////////////////////
+	// Inline implementation
+
+	inline FUAFSequencePlayerNode::FUAFSequencePlayerNode(EForceInit)
+		: FUAFAnimNode(ForceInit)
+	{
+	}
 }
 
 #undef UE_API

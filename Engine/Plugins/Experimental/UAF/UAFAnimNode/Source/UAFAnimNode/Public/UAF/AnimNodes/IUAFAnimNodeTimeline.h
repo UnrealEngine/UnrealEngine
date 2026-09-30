@@ -66,6 +66,15 @@ namespace UE::UAF
 
 		UAFANIMNODE_API	static FPhaseValue Lerp(FPhaseValue PhaseValueA, FPhaseValue PhaseValueB, float AlphaValue);
 
+		// Reads or writes the value and its validity together, which is what keeps the invariant that
+		// SetValue maintains intact across a state snapshot
+		friend FArchive& operator<<(FArchive& Ar, FPhaseValue& PhaseValue)
+		{
+			Ar << PhaseValue.Value;
+			Ar << PhaseValue.bIsValid;
+			return Ar;
+		}
+
 	private:
 		// Reflected only for pin plumbing and serialization: authoring these directly would let a
 		// user break the value/validity invariant that SetValue maintains

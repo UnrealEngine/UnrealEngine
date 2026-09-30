@@ -57,10 +57,15 @@ namespace UE::UAF
 	class FUAFSimpleTransitionNode : public FUAFTimedTransitionNode
 	{
 	public:
+		UAF_DECLARE_ANIMNODE(FUAFSimpleTransitionNode)
+
+		explicit FUAFSimpleTransitionNode(EForceInit) : FUAFTimedTransitionNode(ForceInit) {}
 		UE_API FUAFSimpleTransitionNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption,
 			EUAFTimedTransitionPhaseSync PhaseSync = EUAFTimedTransitionPhaseSync::None);
 
 		// FUAFAnimNode impl
+		UE_API virtual void NetSerialize(FUAFNetArchive& NetAr) override;
+		UE_API virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		
 #if UAF_TRACE_ENABLED

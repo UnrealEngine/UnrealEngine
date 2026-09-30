@@ -2,11 +2,14 @@
 
 #pragma once
 
+#include "AnimNode/IUAFAnimNodePoseHistory.h"
 #include "CoreMinimal.h"
 #include "HistoryCollectorTraitData.h"
 #include "PoseSearch/PoseSearchHistory.h"
+#include "Templates/NonNullPointer.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "Variables/AnimNextVariableReference.h"
 
 #include "UAFPoseHistoryNode.generated.h"
 
@@ -37,6 +40,7 @@ struct FUAFHistoryCollectorPostAnimOp : public FUAFAnimOp
 	FUAFHistoryCollectorPostAnimOp();
 
 	virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
+	virtual void NetSerialize(FArchive& Ar) override;
 
 	TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory> PoseHistory;
 	bool bStoreScales = false;
@@ -53,25 +57,40 @@ struct FUAFHistoryCollectorPostAnimOp : public FUAFAnimOp
 	TArray<FName> CollectedCurves;
 };
 
-struct FUAFPoseHistoryNode : public FUAFModifierAnimNode
+struct FUAFPoseHistoryNode : public FUAFModifierAnimNode, public IUAFAnimNodePoseHistory
 {
+	UAF_DECLARE_ANIMNODE(FUAFPoseHistoryNode)
+
+	explicit FUAFPoseHistoryNode(EForceInit) : FUAFModifierAnimNode(ForceInit) {}
 	FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseHistoryNodeDesc& InData);
 
 	// FUAFAnimNode impl
+	virtual void NetSerialize(FUAFNetArchive& NetAr) override;
+	virtual void NetCollectDescriptors(FUAFNetArchive& NetAr) const override;
+	virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context) override;
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
-	
+	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
+
+	// IUAFAnimNodePoseHistory impl
+	virtual const UE::PoseSearch::IPoseHistory* GetPoseHistory() const override { return PoseHistory.Get(); }
+
 	#if UAF_TRACE_ENABLED
     	virtual FString GetDebugName() const override;
     	virtual UStruct* GetDebugStruct() const override;
     #endif
 
 private:
+	// Points both ops at PoseHistory and installs them. A clone builds its own history, so it runs this too.
+	void InitializeAnimOps();
+
+	// A pointer rather than a reference so the EForceInit constructor can leave it uninitialized; a snapshot
+	// restores it through the desc table (FUAFNetArchive::SerializeDescriptor)
+	TNonNullPtr<const FUAFPoseHistoryNodeDesc> Data { EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+
 	TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory> PoseHistory;
-	
+
 	FUAFHistoryCollectorPreAnimOp PreAnimOp;
 	FUAFHistoryCollectorPostAnimOp PostAnimOp;
-
-	const FUAFPoseHistoryNodeDesc& Data;
 };
 
 
@@ -94,5 +113,5 @@ struct FUAFPoseHistoryNodeDesc : public FUAFModifierAnimNodeDesc
 
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
-	
+
 }

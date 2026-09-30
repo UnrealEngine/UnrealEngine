@@ -35,6 +35,16 @@ namespace UE::UAF
 	class FUAFTimedTransitionNode : public FUAFAnimNode, public IUAFTransitionNode, public IUAFTransitionContainerNode, public IUAFAnimNodeTimeline 
 	{
 	public:
+		// Deliberately no id of its own: a derived transition that does not declare one would inherit it and
+		// clone as this type. The source modifier starts blending out, as the context constructor leaves it,
+		// because a clone whose source slot is empty has no record to read that back from.
+		explicit FUAFTimedTransitionNode(EForceInit)
+			: FUAFAnimNode(ForceInit)
+			, SourceModifier(ForceInit)
+		{
+			SetSourceIsBlendingOut(true);
+		}
+
 		UE_API FUAFTimedTransitionNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption,
 									EUAFTimedTransitionPhaseSync InPhaseSync = EUAFTimedTransitionPhaseSync::None);
 
@@ -60,9 +70,13 @@ namespace UE::UAF
 		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
 		
 		// FUAFAnimNode impl
+		UE_API virtual void NetSerialize(FUAFNetArchive& NetAr) override;
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual float GetChildBlendWeight(int32 ChildIndex) const override;
+
+		// The source slot holds our own SourceModifier, which GetSource reads through
+		virtual FUAFAnimNode* GetInlineChildAt(int32 ChildIndex) override { return ChildIndex == SourceChildIndex ? SourceModifier.Get() : nullptr; }
 
 		void GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB);
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;

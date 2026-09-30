@@ -150,6 +150,48 @@ namespace UE::UAF
 		bExtractTrajectory = bInExtractTrajectory;
 	}
 
+	void FUAFDecompressAnimSequenceAnimOp::NetSerialize(FArchive& Ar)
+	{
+		FUAFAnimOp::NetSerialize(Ar);
+
+		// TObjectPtr has no archive form for a const element type
+		UObject* MutableAnimSequence = const_cast<UAnimSequence*>(AnimSequence.Get());
+		Ar << MutableAnimSequence;
+		if (Ar.IsLoading())
+		{
+			AnimSequence = Cast<UAnimSequence>(MutableAnimSequence);
+		}
+
+		Ar << Duration;
+		Ar << bIsLooping;
+		Ar << bInterpolate;
+		Ar << bExtractTrajectory;
+		Ar << bExtractNotifies;
+
+		Ar << CurrentTime;
+		Ar << PreviousTime;
+		Ar << TimeAdvanceResult;
+
+		// FDeltaTimeRecord keeps its previous time private and its setters always mark it valid, so the
+		// validity flag has to travel separately to round-trip an op that has never advanced
+		float ArchivedDelta = DeltaTimeRecord.Delta;
+		float ArchivedPrevious = DeltaTimeRecord.GetPrevious();
+		bool bArchivedPreviousIsValid = DeltaTimeRecord.IsPreviousValid();
+
+		Ar << ArchivedDelta;
+		Ar << ArchivedPrevious;
+		Ar << bArchivedPreviousIsValid;
+
+		if (Ar.IsLoading())
+		{
+			DeltaTimeRecord = FDeltaTimeRecord(ArchivedDelta);
+			if (bArchivedPreviousIsValid)
+			{
+				DeltaTimeRecord.SetPrevious(ArchivedPrevious);
+			}
+		}
+	}
+
 	ETypeAdvanceAnim FUAFDecompressAnimSequenceAnimOp::AdvanceTime(float DeltaTime)
 	{
 		if (AnimSequence)

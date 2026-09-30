@@ -44,6 +44,11 @@ namespace UE::UAF
 		// Returns the derived type for the AnimOp
 		virtual const UScriptStruct* GetStruct() const;
 
+		// Reads or writes the state this AnimOp carries across frames through the archive
+		// Ops are persistent by design, so what accumulates is sim state. A clone starts from a default
+		// constructed op, so configuration the owning node set at construction has to travel here too.
+		UE_API virtual void NetSerialize(FArchive& Ar);
+
 		// Returns the number of inputs this AnimOp consumes
 		[[nodiscard]] uint8 GetNumInputs() const;
 

@@ -3,6 +3,7 @@
 #include "UAF/AnimNodeCore/UAFBlendOutModifierNode.h"
 
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFNetArchive.h"
 
 namespace UE::UAF
 {
@@ -37,6 +38,23 @@ namespace UE::UAF
 		{
 			Context.PushIsBlendingOut(true);
 		}
+	}
+
+	void FUAFBlendOutModifierNode::NetSerialize(FUAFNetArchive& NetAr)
+	{
+		FUAFModifierAnimNode::NetSerialize(NetAr);
+
+		FUAFMemoryArchive& Ar = NetAr;
+		Ar << bIsBlendingOut;
+	}
+
+	void FUAFBlendOutModifierNode::PostNetSerialize(FUAFAnimGraphUpdateContext& Context)
+	{
+		FUAFModifierAnimNode::PostNetSerialize(Context);
+
+		// The EForceInit constructor skips this, and clusters only run a node's PostUpdate, where the
+		// pushed blend out flag is popped, when InitializeAs has recorded that it has one
+		InitializeAs<FUAFBlendOutModifierNode>(Context);
 	}
 
 	void FUAFBlendOutModifierNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)

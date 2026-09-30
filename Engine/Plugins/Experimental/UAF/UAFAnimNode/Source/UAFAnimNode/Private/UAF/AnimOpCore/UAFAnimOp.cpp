@@ -24,6 +24,10 @@ namespace UE::UAF
 #endif
 	}
 
+	void FUAFAnimOp::NetSerialize(FArchive& Ar)
+	{
+	}
+
 	void FUAFAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		// Don't inline to ensure that we have a unique branch target for derived types that don't override this

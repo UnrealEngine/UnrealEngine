@@ -9,6 +9,7 @@
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/NonNullPointer.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
@@ -36,15 +37,18 @@ namespace UE::UAF
 
 		// FUAFAnimOp impl
 		virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
+		virtual void NetSerialize(FArchive& Ar) override;
 
 		// Per-frame values resolved by the node's PreUpdate
 		bool bEnabled = false;
-		
+
 		UPROPERTY(Transient)
 		FPoseSearchBlueprintResult SearchResult;
 
 		FTransform ComponentTransform = FTransform::Identity;
 		int32 CurrentResultRoleIndex = INDEX_NONE;
+
+		// Authored warp configuration, copied out of the node's desc at construction
 		bool bWarpUsingRootBone = true;
 		float WarpingRotationRatio = 1.f;
 		float WarpingTranslationRatio = 1.f;
@@ -60,25 +64,38 @@ namespace UE::UAF
 
 	// Performs the motion matching search every update and pushes the selected animation onto an owned
 	// blend stack child (the IBlendStack trait dependency becomes an inline FUAFBlendStackNode). The pose
-	// history is read from a variable reference written by an upstream FUAFPoseHistoryNode (the scoped
-	// IPoseHistory trait dependency becomes a variable input). The interaction warp alignment (the IEvaluate
-	// PostEvaluate task) is applied through a PostAnimOp.
+	// history comes from the nearest FUAFPoseHistoryNode above this one through IUAFAnimNodePoseHistory (the
+	// scoped IPoseHistory trait dependency), or from a named variable when one is set. The interaction warp
+	// alignment (the IEvaluate PostEvaluate task) is applied through a PostAnimOp.
 	class FMotionMatchingNode : public FUAFAnimNode
 	{
 	public:
+		UAF_DECLARE_ANIMNODE(FMotionMatchingNode)
+
 		typedef FMotionMatchingNodeDesc DescType;
 
+		explicit FMotionMatchingNode(EForceInit) : FUAFAnimNode(ForceInit), BlendStack(ForceInit) {}
 		FMotionMatchingNode(FUAFAnimGraphUpdateContext& Context, const FMotionMatchingNodeDesc& InData);
 
 		// FUAFAnimNode impl
+		virtual void NetSerialize(FUAFNetArchive& NetAr) override;
+		virtual void NetCollectDescriptors(FUAFNetArchive& NetAr) const override;
+		virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context) override;
 		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+
+		// Child 0 is the BlendStack member, which JumpToSelectedAnim drives directly
+		virtual FUAFAnimNode* GetInlineChildAt(int32 ChildIndex) override { return ChildIndex == 0 ? BlendStack.Get() : nullptr; }
 
 #if UAF_TRACE_ENABLED
 		virtual FString GetDebugName() const override;
 		virtual UStruct* GetDebugStruct() const override;
 #endif
+
+	protected:
+		// Required by TUAFAnimNodeDescContainer, which points a clone at the desc copy it read back
+		void SetDesc(const FMotionMatchingNodeDesc& InDesc) { Data = &InDesc; }
 
 	private:
 		// Resolves the pose history from the input variable, returns nullptr if not available
@@ -90,7 +107,9 @@ namespace UE::UAF
 		// Writes the search result to the optional output variable(s) (FMotionMatchingTrait::PublishResults)
 		void PublishResults(FUAFAnimGraphUpdateContext& Context) const;
 
-		const FMotionMatchingNodeDesc& Data;
+		// A pointer rather than a reference so the EForceInit constructor can leave it uninitialized; a snapshot
+		// restores it through the desc table (FUAFNetArchive::SerializeDescriptor)
+		TNonNullPtr<const FMotionMatchingNodeDesc> Data { EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 
 		// Persistent motion matching state (FMotionMatchingTrait::FInstanceData::MotionMatchingState)
 		FMotionMatchingState MotionMatchingState;
@@ -116,9 +135,9 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		// todo: this should be some sort of input binding when we build that system
-		// Variable reference to read the pose history from (written by an upstream Pose History node).
-		// Replaces the scoped IPoseHistory trait interface.
+		// Variable reference to read the pose history from, written by a Pose History node. Only needed to
+		// reach a collector this node does not sit under: left unset, the node takes the history off the
+		// nearest Pose History node above it through IUAFAnimNodePoseHistory.
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FAnimNextVariableReference PoseHistory;
 
