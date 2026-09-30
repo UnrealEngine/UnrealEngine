@@ -1488,9 +1488,17 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplate
 				check(Types.IsValidIndex(ExistingIndices->Get<0>()));
 				check(Types.IsValidIndex(ExistingIndices->Get<1>()));
 				check(Types.IsValidIndex(ExistingIndices->Get<2>()));
-				Indices.Add(ExistingIndices->Get<0>());
-				Indices.Add(ExistingIndices->Get<1>());
-				Indices.Add(ExistingIndices->Get<2>());
+
+				// Reuse slots if unknown. Keeps global indices stable across a module unload->reload. Same if CPPType matches (default case). 
+				// Refuse if a known different type is found, so a moved/renamed user type can't steal another type's slot.
+				// This happens during user-defined type moves/renames (resolved in OnAssetRenamed_NoLock). Get<0> suffices: 1/2 are array forms.
+				const FTypeInfo& ExistingInfo = Types[ExistingIndices->Get<0>()];
+				if (ExistingInfo.IsUnknownType() || ExistingInfo.Type.CPPType == ElementType.CPPType)
+				{
+					Indices.Add(ExistingIndices->Get<0>());
+					Indices.Add(ExistingIndices->Get<1>());
+					Indices.Add(ExistingIndices->Get<2>());
+				}
 			}
 		}
 		

@@ -210,6 +210,13 @@ TRigVMTypeIndex FRigVMExternalVariable::GetTypeIndex() const
 {
 	if(IsValid(true))
 	{
+		// Resolve via the type OBJECT when present: a user-defined enum/struct's name embeds its asset
+		// path, so the stored string goes stale on a move while the object stays valid (as pins resolve).
+		if (UObject* TypeObject = const_cast<UObject*>(GetCPPTypeObject()))
+		{
+			const FRigVMTemplateArgumentType Type(GetExtendedCPPType(), TypeObject);
+			return FRigVMRegistry_RWLock::Get().FindOrAddType(Type);
+		}
 		return FRigVMRegistry_RWLock::Get().GetTypeIndexFromCPPType(GetExtendedCPPType());
 	}
 	return INDEX_NONE;
