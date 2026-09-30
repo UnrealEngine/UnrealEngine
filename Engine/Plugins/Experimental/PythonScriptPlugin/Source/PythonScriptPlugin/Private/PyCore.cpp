@@ -2338,11 +2338,12 @@ void ShutdownModule()
 	{
 		UObject* PythonTypesPackage = GetPythonTypeContainerSingleton().Get();
 		PythonTypesPackage->Rename(TEXT("PythonTypes_Garbage"), nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-		PythonTypesPackage->MarkAsGarbage();
+		// Unroot first: MarkAsGarbage check()s !IsRooted()
 		if (PythonTypesPackage->IsRooted())
 		{
 			PythonTypesPackage->RemoveFromRoot();
 		}
+		PythonTypesPackage->MarkAsGarbage();
 		PythonTypesPackage->ClearFlags(RF_Public | RF_Standalone);
 		GetPythonTypeContainerSingleton().Reset();
 	}
