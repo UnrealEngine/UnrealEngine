@@ -9,6 +9,7 @@
 #include "RigVMRuntimeDataRegistry.h"
 #include "UniversalObjectLocator.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/BlendSpace1D.h"
 #include "Animation/BlendProfile.h"
@@ -69,6 +70,7 @@ namespace UE::UAF
 		static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
 		{
 			{ UAnimSequence::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			{ UAnimSequenceBase::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UBlendSpace::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UBlendSpace1D::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UScriptStruct::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
