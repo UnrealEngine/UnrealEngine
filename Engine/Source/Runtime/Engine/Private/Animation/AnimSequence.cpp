@@ -5539,6 +5539,12 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 		return FIoHash::Zero;
 	}
 
+	// After exit is requested finished tasks stay in CacheTasksByKeyHash, so a new request would fail the in-flight check.
+	if (IsEngineExitRequested())
+	{
+		return FIoHash::Zero;
+	}
+
 	// Wait for any in-flight requests to finish
 	// Once a compression request finishes, it might modify the compression settings below and the key hash as well
 	UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({ this, RefPoseSeq });
