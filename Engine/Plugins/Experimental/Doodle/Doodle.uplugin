@@ -55,7 +55,8 @@
 		},
 		{
 			"Name": "StylusInput",
-			"Enabled": true,
+			"Enabled": false,
+			"Optional": true,
 			"TargetAllowList": [
 				"Editor"
 			]

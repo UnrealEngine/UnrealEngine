@@ -5,7 +5,7 @@
 #include "Containers/SpscQueue.h"
 #include "Math/Vector2D.h"
 #include "Misc/CoreMiscDefines.h"
-#include "StylusInput.h"
+#include "StylusInputInstance.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include <atomic>

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Input/DoodleSlateStylusInputEventHandler.h"
+#include "IStylusInput.h"
 #include "StylusInputPacket.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/PlatformTLS.h"
@@ -52,7 +53,9 @@ bool FStylusInputEventHandler::Register(TSharedRef<SWindow> InWindow)
 		return IsRegistered();
 	}
 
-	UE::StylusInput::IStylusInputInstance* const NewInstance = StylusInput::CreateInstance(*InWindow);
+	StylusInput::IStylusInput* const StylusInputFeature = StylusInput::IStylusInput::GetPtr();
+
+	UE::StylusInput::IStylusInputInstance* const NewInstance = StylusInputFeature ? StylusInputFeature->CreateInstance(*InWindow) : nullptr;
 	if (!NewInstance)
 	{
 		++FailedAttemptCount;
@@ -81,8 +84,12 @@ void FStylusInputEventHandler::ReleaseInstance()
 	UE::StylusInput::IStylusInputInstance* const ReleasedInstance = Instance.exchange(nullptr, std::memory_order_acq_rel);
 	if (ReleasedInstance)
 	{
-		ReleasedInstance->RemoveEventHandler(this);
-		StylusInput::ReleaseInstance(ReleasedInstance);
+		// The stylus backends destroy their instances before the feature unregisters, so without it there is nothing left to release
+		if (StylusInput::IStylusInput* const StylusInputFeature = StylusInput::IStylusInput::GetPtr())
+		{
+			ReleasedInstance->RemoveEventHandler(this);
+			StylusInputFeature->ReleaseInstance(ReleasedInstance);
+		}
 	}
 
 	// A delivery already past the instance check can still enqueue past this drain; only StylusInput can close that
