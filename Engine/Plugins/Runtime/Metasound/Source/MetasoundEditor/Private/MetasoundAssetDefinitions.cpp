@@ -1350,25 +1350,27 @@ namespace MenuExtension_MetaSoundTemplate
 					const FNewToolMenuSectionDelegate BaseDelegate = FNewToolMenuSectionDelegate::CreateLambda(
 						[ExecuteBrowseInputs](FToolMenuSection& InSection)
 					{
+						// Only add the entry when the selection contains a MetaSound asset. Adding a hidden entry
+						// still causes the section heading to be displayed for unrelated asset types.
+						const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection);
+						if (!CBContext)
+						{
+							return;
+						}
+
+						const bool bHasMetaSoundAsset = CBContext->SelectedAssets.ContainsByPredicate([](const FAssetData& AssetData)
+						{
+							const UClass* AssetClass = AssetData.GetClass();
+							return AssetClass && Metasound::IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass);
+						});
+
+						if (!bHasMetaSoundAsset)
+						{
+							return;
+						}
+
 						FToolUIAction UIAction;
 						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(ExecuteBrowseInputs);
-						UIAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateLambda([](const FToolMenuContext& InContext)
-						{
-							const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
-							if (!CBContext)
-							{
-								return false;
-							}
-							for (const FAssetData& AssetData : CBContext->SelectedAssets)
-							{
-								const UClass* AssetClass = AssetData.GetClass();
-								if (AssetClass && Metasound::IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass))
-								{
-									return true;
-								}
-							}
-							return false;
-						});
 
 						InSection.AddMenuEntry(
 							"MetaSound_BrowseInputs",
