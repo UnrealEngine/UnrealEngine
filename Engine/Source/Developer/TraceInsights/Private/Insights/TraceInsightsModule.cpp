@@ -219,6 +219,7 @@ void FTraceInsightsModule::UnregisterComponent(TSharedPtr<IInsightsComponent> Co
 	if (Component.IsValid())
 	{
 		LLM_SCOPE_BYTAG(Insights);
+		Component->UnregisterMajorTabs();
 		Component->Shutdown();
 		Components.Remove(Component.ToSharedRef());
 	}

@@ -167,8 +167,8 @@ void FObjectProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 		{
 			// Register tab spawner for the Object Insights.
 			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(MajorTabId,
-					FOnSpawnTab::CreateRaw(this, &FObjectProfilerManager::SpawnTab),
-					FCanSpawnTab::CreateRaw(this, &FObjectProfilerManager::CanSpawnTab))
+					FOnSpawnTab::CreateSP(this, &FObjectProfilerManager::SpawnTab),
+					FCanSpawnTab::CreateSP(this, &FObjectProfilerManager::CanSpawnTab))
 				.SetDisplayName(Config.TabLabel.IsSet() ? Config.TabLabel.GetValue() : LOCTEXT("ObjectProfilerTabTitle", "Object Insights"))
 				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("ObjectProfilerTooltipText", "Open the Object Insights tab."))
 				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ObjectProfiler"))
@@ -199,7 +199,7 @@ TSharedRef<SDockTab> FObjectProfilerManager::SpawnTab(const FSpawnTabArgs& Args)
 		.TabRole(ETabRole::NomadTab);
 
 	// Register OnTabClosed to handle Object profiler manager shutdown.
-	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FObjectProfilerManager::OnTabClosed));
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &FObjectProfilerManager::OnTabClosed));
 
 	// Create the SObjectProfilerWindow widget.
 	TSharedRef<SObjectProfilerWindow> Window = SNew(SObjectProfilerWindow, DockTab, Args.GetOwnerWindow());

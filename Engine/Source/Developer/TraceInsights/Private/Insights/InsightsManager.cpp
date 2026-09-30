@@ -193,7 +193,7 @@ void FInsightsManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsModule)
 	{
 		// Register tab spawner for the Session Info.
 		FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FInsightsManagerTabs::SessionInfoTabId,
-			FOnSpawnTab::CreateRaw(this, &FInsightsManager::SpawnSessionInfoTab))
+			FOnSpawnTab::CreateSP(this, &FInsightsManager::SpawnSessionInfoTab))
 			.SetDisplayName(SessionInfoConfig.TabLabel.IsSet() ? SessionInfoConfig.TabLabel.GetValue() : LOCTEXT("SessionInfoTabTitle", "Session"))
 			.SetTooltipText(SessionInfoConfig.TabTooltip.IsSet() ? SessionInfoConfig.TabTooltip.GetValue() : LOCTEXT("SessionInfoTooltipText", "Open the Session tab."))
 			.SetIcon(SessionInfoConfig.TabIcon.IsSet() ? SessionInfoConfig.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.SessionInfo"));
@@ -228,7 +228,7 @@ TSharedRef<SDockTab> FInsightsManager::SpawnSessionInfoTab(const FSpawnTabArgs& 
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab);
 
-	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FInsightsManager::OnSessionInfoTabClosed));
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &FInsightsManager::OnSessionInfoTabClosed));
 
 	// Create the SSessionInfoWindow widget.
 	TSharedRef<SSessionInfoWindow> Window = SNew(SSessionInfoWindow, DockTab, Args.GetOwnerWindow());
@@ -1203,7 +1203,7 @@ void FInsightsManager::RegisterTraceControlTab()
 {
 #if !WITH_EDITOR
 	FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FInsightsManagerTabs::TraceControlTabId,
-		FOnSpawnTab::CreateRaw(this, &FInsightsManager::SpawnTraceControlTab))
+		FOnSpawnTab::CreateSP(this, &FInsightsManager::SpawnTraceControlTab))
 		.SetDisplayName(LOCTEXT("TraceControl", "Trace Control"))
 		.SetTooltipText(LOCTEXT("TraceControlTooltip", "Open the Trace Control tab."))
 		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TraceControl"))
@@ -1218,7 +1218,7 @@ TSharedRef<SDockTab> FInsightsManager::SpawnTraceControlTab(const FSpawnTabArgs&
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab);
 
-	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FInsightsManager::OnTraceControlTabClosed));
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &FInsightsManager::OnTraceControlTabClosed));
 
 	ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
 	TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();

@@ -171,8 +171,8 @@ void FMemoryProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 		{
 			// Register tab spawner for the Memory Insights.
 			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(MajorTabId,
-					FOnSpawnTab::CreateRaw(this, &FMemoryProfilerManager::SpawnTab),
-					FCanSpawnTab::CreateRaw(this, &FMemoryProfilerManager::CanSpawnTab))
+					FOnSpawnTab::CreateSP(this, &FMemoryProfilerManager::SpawnTab),
+					FCanSpawnTab::CreateSP(this, &FMemoryProfilerManager::CanSpawnTab))
 				.SetDisplayName(Config.TabLabel.IsSet() ? Config.TabLabel.GetValue() : LOCTEXT("MemoryProfilerTabTitle", "Memory Insights"))
 				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("MemoryProfilerTooltipText", "Open the Memory Insights tab."))
 				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemoryProfiler"));
@@ -199,7 +199,7 @@ TSharedRef<SDockTab> FMemoryProfilerManager::SpawnTab(const FSpawnTabArgs& Args)
 		.TabRole(ETabRole::NomadTab);
 
 	// Register OnTabClosed to handle Memory profiler manager shutdown.
-	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FMemoryProfilerManager::OnTabClosed));
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &FMemoryProfilerManager::OnTabClosed));
 
 	// Create the SMemoryProfilerWindow widget.
 	TSharedRef<SMemoryProfilerWindow> Window = SNew(SMemoryProfilerWindow, DockTab, Args.GetOwnerWindow());

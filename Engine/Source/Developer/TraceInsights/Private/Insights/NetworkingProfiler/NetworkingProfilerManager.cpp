@@ -146,8 +146,8 @@ void FNetworkingProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& Insigh
 		{
 			// Register tab spawner for the Networking Insights.
 			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(MajorTabId,
-					FOnSpawnTab::CreateRaw(this, &FNetworkingProfilerManager::SpawnTab),
-					FCanSpawnTab::CreateRaw(this, &FNetworkingProfilerManager::CanSpawnTab))
+					FOnSpawnTab::CreateSP(this, &FNetworkingProfilerManager::SpawnTab),
+					FCanSpawnTab::CreateSP(this, &FNetworkingProfilerManager::CanSpawnTab))
 				.SetReuseTabMethod(FOnFindTabToReuse::CreateStatic(&NeverReuse))
 				.SetDisplayName(Config.TabLabel.IsSet() ? Config.TabLabel.GetValue() : LOCTEXT("NetworkingProfilerTabTitle", "Networking Insights"))
 				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("NetworkingProfilerTooltipText", "Open the Networking Insights tab."))
@@ -516,7 +516,7 @@ TSharedRef<SDockTab> FNetworkingProfilerManager::SpawnTab(const FSpawnTabArgs& A
 		.TabRole(ETabRole::NomadTab);
 
 	// Register OnTabClosed to handle Networking profiler manager shutdown.
-	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FNetworkingProfilerManager::OnTabClosed));
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &FNetworkingProfilerManager::OnTabClosed));
 
 	// Create the SNetworkingProfilerWindow widget.
 	TSharedRef<SNetworkingProfilerWindow> Window = SNew(SNetworkingProfilerWindow, DockTab, Args.GetOwnerWindow());
