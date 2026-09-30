@@ -88,5 +88,7 @@
     <PackageReference Include="Microsoft.IdentityModel.Tokens" />
     <PackageReference Include="MySql.Data"  PrivateAssets="all" />
     <PackageReference Include="Newtonsoft.Json" PrivateAssets="all" />
+    <!-- Only used through Appium.WebDriver. Referenced directly so that it resolves to the pinned version rather than the lowest one Appium.WebDriver allows. -->
+    <PackageReference Include="Selenium.WebDriver" />
   </ItemGroup>
 </Project>
