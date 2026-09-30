@@ -52,11 +52,15 @@ struct FParameterBinding : FMemberBinding
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Todo: FRefCountedItemRangeBinding is now not trivially destructable
+// to handle deletion of duplicated property, which can be remove once we can share FProperty internals instead 
 struct FRefCountedItemRangeBinding : IItemRangeBinding
 {
 	int32	RefCount = 1;
 
 	using IItemRangeBinding::IItemRangeBinding;
+
+	virtual ~FRefCountedItemRangeBinding() = default;
 };
 
 struct FRefCountedCustomBinding : ICustomBinding
@@ -70,6 +74,8 @@ struct FRefCountedCustomBinding : ICustomBinding
 enum class EPropertyKind : uint8 { Range, Struct, Bool, U8, U16, U32, U64, F32, F64 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
+
+TUniquePtr<FProperty> DuplicateProperty(const FProperty* In);
 
 inline uint64 NumBytes(int32 NumItems, SIZE_T ItemSize)
 {
@@ -234,14 +240,14 @@ struct TInnerStructuralProperty
 {
 	static constexpr EMemberKind	Kind = InKind;
 
-	FProperty*						Property;
+	TUniquePtr<FProperty>			Property;
 	uint32							Size;
 	bool							bConstruct;
 	bool							bDestruct;
 	bool							bHashable;
 
 	TInnerStructuralProperty(FProperty* In)
-	: Property(In)
+	: Property(DuplicateProperty(In))
 	, Size(In->GetElementSize())
 	, bConstruct(HasConstructor(In))
 	, bDestruct(HasDestructor(In))
@@ -252,7 +258,7 @@ struct TInnerStructuralProperty
 	{
 		if (bConstruct)
 		{
-			ConstructValue(Property, Item);
+			ConstructValue(Property.Get(), Item);
 		}
 		else
 		{
@@ -264,7 +270,7 @@ struct TInnerStructuralProperty
 	{
 		if (bDestruct)
 		{
-			DestroyValue(Property, Item);
+			DestroyValue(Property.Get(), Item);
 		}
 	}
 };
@@ -285,7 +291,7 @@ inline auto	MakeHashFn(const InnerPropertyType& Inner)
 	}
 	else
 	{
-		return [P = Inner.Property](const void* In) { return HashValue(P, In); };
+		return [P = Inner.Property.Get()](const void* In) { return HashValue(P, In); };
 	}
 }
 
@@ -298,7 +304,7 @@ inline auto	MakeIdenticalFn(const InnerPropertyType& Inner)
 	}
 	else
 	{
-		return [P = Inner.Property](const void* A, const void* B) { return P->Identical(A, B); };
+		return [P = Inner.Property.Get()](const void* A, const void* B) { return P->Identical(A, B); };
 	}
 }
 
@@ -309,7 +315,7 @@ inline void InitStridedItems(const InnerPropertyType& Inner, void* Items, uint64
 	{}
 	else if (Inner.bConstruct)
 	{
-		ConstructValues(Inner.Property, static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Stride);
+		ConstructValues(Inner.Property.Get(), static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Stride);
 	}
 	else
 	{
@@ -324,7 +330,7 @@ inline void DestroyStridedItems(const InnerPropertyType& Inner, void* Items, uin
 	{}
 	else if (Inner.bDestruct)
 	{
-		DestroyValues(Inner.Property, static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Stride);
+		DestroyValues(Inner.Property.Get(), static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Stride);
 	}
 }
 
@@ -761,43 +767,35 @@ template<typename BindingType, typename ScriptType>
 void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView Src, FOverriddenPropertySet* Overrides = nullptr)
 {
 	FMemberLoader Members(Src);
-	FOptionalMemberId Name = Members.PeekName();
-	FRangeLoadView Range = Members.GrabRange();
-	if (Name == GUE.Members.Insert)
-	{
-		InsertSetItems(Binding, Dst, Range);
 
-		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Add);
-	}
-	else if (Name == GUE.Members.Assign)
+	while (Members.HasMore())
 	{
-		Binding.DestroyAll(Dst);
-		Dst.Empty(Dst.Max(), Binding.Layout);
-		Binding.AssignEmpty(Dst, Range);
-
-		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Replace);
-	}
-	else if (Name == GUE.Members.Remove)
-	{
-		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Remove);
-
-		Binding.Remove(Dst, Range);
-		if (Members.HasMore())
+		FOptionalMemberId Name = Members.PeekName();
+		FRangeLoadView Range = Members.GrabRange();
+		if (Name == GUE.Members.Assign)
 		{
-			checkSlow(Members.PeekNameUnchecked() == GUE.Members.Insert);
-			FRangeLoadView InsertRange = Members.GrabRange();
-			InsertSetItems(Binding, Dst, InsertRange);
-			Binding.RestoreOverrides(Dst, InsertRange, Overrides, EOverriddenPropertyOperation::Add);
+			Binding.DestroyAll(Dst);
+			Dst.Empty(Dst.Max(), Binding.Layout);
+			Binding.AssignEmpty(Dst, Range);
+			Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Replace);
+			checkSlow(!Members.HasMore());
+		}
+		else if (Name == GUE.Members.Insert)
+		{
+			InsertSetItems(Binding, Dst, Range);
+			Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Add);
+		}
+		else if (Name == GUE.Members.Remove)
+		{
+			Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Remove);
+			Binding.Remove(Dst, Range);
+		}
+		else
+		{
+			checkSlow(Name == GUE.Members.Modify);
+			Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Modified);
 		}
 	}
-	else
-	{
-		checkSlow(Name == GUE.Members.Modify);
-
-		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Modified);
-	}
-
-	checkSlow(!Members.HasMore());
 }
 
 template<typename BindingType, typename ScriptType>

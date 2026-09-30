@@ -14,92 +14,16 @@ namespace UE::Ness
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FOverridableMapBindings::~FOverridableMapBindings()
-{
-	for (TPair<FBindId, FRefCountedMap>& Cached : Bindings)
-	{
-		delete Cached.Value.Binding;
-	}
-}
+FOverridableMapBindings::~FOverridableMapBindings() = default;
 
 FBindId FOverridableMapBindings::Bind(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
 {
-	// Index custom delta binding struct name
-	FBothStructId BothMap;
-	TArray<FInnerStruct, TInlineAllocator<3>> Inners;
-	if (Members.Key.RangeBindings.Num() + Members.Value.RangeBindings.Num() > 0)
-	{
-		FBothType BothKey = Members.Key.IndexParameterName(GUE.Names);
-		FBothType BothValue = Members.Value.IndexParameterName(GUE.Names);
-		checkf(BothKey.IsLowered() || BothValue.IsLowered(), TEXT("Key or Value is range-bound and should be type-erased / lowered"));
-		FType BindParams[2] = {BothKey.BindType, BothValue.BindType};
-		FType DeclParams[2] = {BothKey.DeclType, BothValue.DeclType};
-		FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.OverridableMap, BindParams)) };
-		FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.OverridableMap, DeclParams)) };
-		BothMap = { GUE.Names.IndexBindId(BindType), GUE.Names.IndexDeclId(DeclType) };
-
-		if (BothKey.IsLowered())
-		{
-			FBindId KeyId = GUE.Names.IndexBindId(BothKey.BindType);
-			Inners.Emplace(GUE.Members.Assign, PairId);
-			Inners.Emplace(GUE.Members.Remove, KeyId);
-			Inners.Emplace(GUE.Members.Insert, PairId);
-		}
-		else
-		{
-			Inners.Emplace(GUE.Members.Assign, PairId);
-			Inners.Emplace(GUE.Members.Insert, PairId);
-		}
-
-		Inners.Emplace(GUE.Members.Modify, PairId);
-	}
-	else
-	{
-		checkf(!Members.Key.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
-		checkf(!Members.Value.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
-
-		FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostId.Get().AsStruct()).Name.AsParametric();
-		TConstArrayView<FType> PairParams = GUE.Names.Resolve(PairTypename).GetParameters();
-		FType MapParams[2] = { PairParams[0], PairParams[1] };
-		FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.OverridableMap, MapParams)) };
-		FDualStructId Dual{GUE.Names.IndexStruct(Type)};
-		BothMap = { Dual, Dual };
-	}
-
-	if (FRefCountedMap* Cached = Bindings.Find(BothMap.BindId))
-	{
-		++Cached->Binding->RefCount;
-		return BothMap.BindId;
-	}
-
-	// Todo: clone and leak a factory owned property (the creating class may go out of scope)
-	FMapProperty* Clone = CastFieldChecked<FMapProperty>(FField::Duplicate(Property, GetTransientPackage()));
-	// PostDuplicate copies the layout and inner properties, but not the allocator flags.
-	Clone->MapFlags = Property->MapFlags;
-
-	FRefCountedCustomBinding* Custom = nullptr;
-	MakeMapBinding(Clone, Members, &BothMap, Inners, /* out */ &Custom);
-	Bindings.Emplace(BothMap.BindId, FRefCountedMap{Custom, PairId, false});
-	return BothMap.BindId;
+	return BindMapCustom(Bindings, Property, PairId, Members, /*bOverridable*/ true);
 }
 
 FBindId FOverridableMapBindings::Unbind(FMapProperty*, FBindId CustomId)
 {
-	FRefCountedMap& Cached = Bindings.FindChecked(CustomId);
-	FBindId PairId = Cached.PairId;
-	if (--Cached.Binding->RefCount == 0)
-	{
-		// Todo: leak, load plans reference the binding directly and blueprint regeneration
-		// drops mid-load, corrupting live batches. Leak it until load plans are handled
-		//delete Cached.Binding;
-		GUE.Customs.DropStruct(CustomId);
-		if (Cached.bDefaultsBound)
-		{
-			GUE.Defaults.Drop(CustomId);
-		}
-		Bindings.Remove(CustomId);
-	}
-	return PairId;
+	return UnbindMapCustom(Bindings, CustomId);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -165,7 +89,7 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 		, Range(Elem)
 	{
 		check(Inner.bHashable);
-		checkf(CastField<FObjectProperty>(Inner.Property) && Inner.Property->HasAnyPropertyFlags(CPF_PersistentInstance),
+		checkf(CastField<FObjectProperty>(Inner.Property.Get()) && Inner.Property->HasAnyPropertyFlags(CPF_PersistentInstance),
 			TEXT("Only instanced sub-object arrays can be overridable"));
 	}
 
@@ -430,7 +354,7 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 		for (int32 Idx = 0; Idx < Array.Num(); ++Idx)
 		{
 			void* Item = Array.GetData(Idx, Layout);
-			DestroyValue(Inner.Property, Item);
+			DestroyValue(Inner.Property.Get(), Item);
 		}
 	}
 
@@ -580,17 +504,10 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FOverridableArrayBindings::~FOverridableArrayBindings()
-{
-	for (TPair<FBindId, FRefCountedCustomBinding*>& Cached : Bindings)
-	{
-		delete Cached.Value;
-	}
-}
+FOverridableArrayBindings::~FOverridableArrayBindings() = default;
 
 FBindId FOverridableArrayBindings::Bind(FArrayProperty* Property, FMemberBinding InnerBinding)
 {
-	FProperty* Inner = Property->Inner;
 	FArrayPropertyInfo Info(Property);
 
 	check(Info.IsTrivial());
@@ -599,7 +516,7 @@ FBindId FOverridableArrayBindings::Bind(FArrayProperty* Property, FMemberBinding
 	FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.BindType, 1))) };
 	FBindId BindId = GUE.Names.IndexBindId(BindType);
 
-	if (FRefCountedCustomBinding** Cached = Bindings.Find(BindId))
+	if (TUniquePtr<FRefCountedCustomBinding>* Cached = Bindings.Find(BindId))
 	{
 		++(*Cached)->RefCount;
 		return BindId;
@@ -612,17 +529,17 @@ FBindId FOverridableArrayBindings::Bind(FArrayProperty* Property, FMemberBinding
 
 	FOverridableArrayPropertyBinding* New = new FOverridableArrayPropertyBinding(Property, InnerBinding);
 	GUE.Customs.BindStruct(BindId, *New, New->DeclareCustom(DeclId), {});
-	Bindings.Emplace(BindId, New);
+	Bindings.Emplace(BindId, TUniquePtr<FRefCountedCustomBinding>(New));
 	return BindId;
 }
 
 void FOverridableArrayBindings::Unbind(FBindId Id, FArrayProperty*)
 {
-	FRefCountedCustomBinding*& Cached = Bindings.FindChecked(Id);
+	TUniquePtr<FRefCountedCustomBinding>& Cached = Bindings.FindChecked(Id);
 	if (--Cached->RefCount == 0)
 	{
 		// Todo: leak, load plans
-		//delete Cached;
+		(void)Cached.Release();
 		GUE.Customs.DropStruct(Id);
 		Bindings.Remove(Id);
 	}

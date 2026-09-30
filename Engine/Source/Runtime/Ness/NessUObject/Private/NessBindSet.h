@@ -4,6 +4,7 @@
 
 #include "NessTypes.h"
 #include "Containers/Map.h"
+#include "Templates/UniquePtr.h"
 
 class FSetProperty;
 
@@ -18,7 +19,7 @@ struct FRefCountedCustomBinding;
 class FSetBindings
 {
 	// Cached bindings shared per element shape, released when the last bound property unbinds
-	TMap<FBindId, FRefCountedCustomBinding*>	Bindings;
+	TMap<FBindId, TUniquePtr<FRefCountedCustomBinding>>	Bindings;
 
 	template<EPropertyKind ItemKind>
 	FRefCountedCustomBinding* BindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both);

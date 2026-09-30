@@ -3,6 +3,8 @@
 #if WITH_TESTS
 
 #include "Math/Vector.h"
+#include "NessBindMap.h"
+#include "NessBindOverridableContainer.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessVisitMember.h"
@@ -79,6 +81,43 @@ struct FCustomShapeBaseline
 			&& (GUE.Defaults.Find(MemberId) != nullptr) == (External != nullptr);
 	}
 };
+
+TEST_CASE_NAMED(FNessUObjectPropertyDuplicationTest, "System::Core::Serialization::Ness::UObject::PropertyDuplication", "[Core][Ness]")
+{
+	SECTION("DuplicateProperty")
+	{
+		FPropertyBagPropertyDesc NameDesc(MakeUniqueMemberName(TEXT("Name")), EPropertyBagPropertyType::Name);
+		const UPropertyBag* Bag = UPropertyBag::GetOrCreateFromDescs({NameDesc});
+		FProperty* Source = Bag->FindPropertyByName(NameDesc.Name);
+
+		TUniquePtr<FProperty> Dup = DuplicateProperty(Source);
+		CHECK(Dup.IsValid());
+		CHECK(Dup.Get() != Source);
+		CHECK(Dup->GetClass() == Source->GetClass());
+		CHECK(Dup->GetElementSize() == Source->GetElementSize());
+		// FField::Duplicate parents the clone to the transient package, not the source's owner
+		CHECK(Dup->GetOwnerVariant() != Source->GetOwnerVariant());
+	}
+
+	SECTION("InnerStructuralPropertyOwnsAndMatchesSource")
+	{
+		// FStrProperty needs real construct/destruct - exercises bConstruct/bDestruct, not just Size
+		FPropertyBagPropertyDesc StrDesc(MakeUniqueMemberName(TEXT("Str")), EPropertyBagPropertyType::String);
+		const UPropertyBag* Bag = UPropertyBag::GetOrCreateFromDescs({StrDesc});
+		FProperty* Source = Bag->FindPropertyByName(StrDesc.Name);
+
+		TInnerStructuralProperty<EMemberKind::Struct> Inner(Source);
+		CHECK(Inner.Property.Get() != Source);
+		CHECK(Inner.Size == Source->GetElementSize());
+		CHECK(Inner.bConstruct == HasConstructor(Source));
+		CHECK(Inner.bDestruct == HasDestructor(Source));
+
+		alignas(FString) uint8 Raw[sizeof(FString)];
+		Inner.InitItem(Raw);
+		CHECK(reinterpret_cast<FString*>(Raw)->IsEmpty());
+		Inner.DestroyItem(Raw);
+	}
+}
 
 TEST_CASE_NAMED(FNessUObjectSetLifetimeTest, "System::Core::Serialization::Ness::UObject::SetLifetime", "[Core][Ness]")
 {
@@ -268,6 +307,42 @@ TEST_CASE_NAMED(FNessUObjectMapLifetimeTest, "System::Core::Serialization::Ness:
 		DropStruct(Id, Bag);
 		CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
 		CHECK(Baseline.IsExternalState());
+	}
+
+	SECTION("StructValueOwnsDuplicate")
+	{
+		// Same shape as StructValue: TMap<int64,FVector> value binds as struct kind. Verifies the
+		// binding's InnerValue owns a private duplicate of ValueProp rather than borrowing the
+		// UPropertyBag's own pointer.
+		FPropertyBagPropertyDesc MapDesc(MakeUniqueMemberName(TEXT("MapVecOwns")), EPropertyBagContainerType::Map, EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get(), CPF_Edit, EPropertyBagPropertyType::Int64);
+		const UPropertyBag* Bag = UPropertyBag::GetOrCreateFromDescs({MapDesc});
+		const FMapProperty* SourceMap = CastFieldChecked<FMapProperty>(Bag->FindPropertyByName(MapDesc.Name));
+
+		FBindId Id = BindTransientStruct(Bag);
+		FBindId MapId = GetFirstStructMemberId(Id);
+		const auto* Binding = static_cast<const TMapPropertyCustomBinding<EPropertyKind::U64, EPropertyKind::Struct>*>(GUE.Customs.FindStruct(MapId));
+		REQUIRE(Binding != nullptr);
+		CHECK(Binding->InnerValue.Property.Get() != SourceMap->ValueProp);
+
+		DropStruct(Id, Bag);
+	}
+
+	SECTION("OverridableOwnsMapPropertyItself")
+	{
+		// TOverridableMapBinding separately captures the whole FMapProperty (for FScriptMapHelper /
+		// GetKeyProperty()), not just Key/Value - this must be owned too, not just InnerKey/InnerValue.
+		FPropertyBagPropertyDesc MapDesc(MakeUniqueMemberName(TEXT("MapVecOverridable")), EPropertyBagContainerType::Map, EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get(), CPF_Edit | CPF_ExperimentalOverridableLogic, EPropertyBagPropertyType::Int64);
+		const UPropertyBag* Bag = UPropertyBag::GetOrCreateFromDescs({MapDesc});
+		const FMapProperty* SourceMap = CastFieldChecked<FMapProperty>(Bag->FindPropertyByName(MapDesc.Name));
+
+		FBindId Id = BindTransientStruct(Bag);
+		FBindId MapId = GetFirstStructMemberId(Id);
+		const auto* Binding = static_cast<const TOverridableMapBinding<EPropertyKind::U64, EPropertyKind::Struct>*>(GUE.Customs.FindStruct(MapId));
+		REQUIRE(Binding != nullptr);
+		CHECK(Binding->MapProperty.Get() != SourceMap);
+		CHECK(Binding->InnerValue.Property.Get() != SourceMap->ValueProp);
+
+		DropStruct(Id, Bag);
 	}
 }
 

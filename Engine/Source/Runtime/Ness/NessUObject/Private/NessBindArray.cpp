@@ -55,21 +55,22 @@ struct TTrivialArrayBinding : FRefCountedItemRangeBinding
 template<class ScriptArray>
 struct TNonTrivialArrayBinding : TTrivialArrayBinding<ScriptArray>
 {
-	const FProperty* Inner;
+	const TUniquePtr<FProperty> Inner;
 
 	using TTrivialArrayBinding<ScriptArray>::Info;
 
-	TNonTrivialArrayBinding(FArrayPropertyInfo InFo, const FProperty* InNer)
-	: TTrivialArrayBinding<ScriptArray>(InFo, GUE.Typenames.NonTrivialArray)
-	, Inner(InNer)
+	TNonTrivialArrayBinding(FArrayPropertyInfo InInfo, const FProperty* In)
+	: TTrivialArrayBinding<ScriptArray>(InInfo, GUE.Typenames.NonTrivialArray)
+	, Inner(DuplicateProperty(In))
 	{}
+	virtual ~TNonTrivialArrayBinding() = default;
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
 		ScriptArray& Array = Ctx.Request.GetRange<ScriptArray>();
 
 		int32 NumDestroy = Info.bDestructor * Array.Num();
-		DestroyValues(Inner, static_cast<uint8*>(Array.GetData()), NumDestroy, Info.ItemSize);
+		DestroyValues(Inner.Get(), static_cast<uint8*>(Array.GetData()), NumDestroy, Info.ItemSize);
 
 		uint64 NewNum = Ctx.Request.NumTotal();
 		Array.SetNumUninitialized(static_cast<int32>(NewNum), Info.ItemSize, Info.ItemAlign);
@@ -82,7 +83,7 @@ struct TNonTrivialArrayBinding : TTrivialArrayBinding<ScriptArray>
 	{
 		if (Info.bConstructor)
 		{
-			ConstructValues(Inner, static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Info.ItemSize);
+			ConstructValues(Inner.Get(), static_cast<uint8*>(Items), IntCastChecked<int32>(Num), Info.ItemSize);
 		}
 		else if (Num)
 		{
@@ -152,29 +153,17 @@ template struct TLeafArrayBinding<ELeafType::IntU, ELeafWidth::B16>;
 template struct TLeafArrayBinding<ELeafType::IntU, ELeafWidth::B32>;
 template struct TLeafArrayBinding<ELeafType::IntU, ELeafWidth::B64>;
 
-FArrayPropertyBindings::~FArrayPropertyBindings()
-{
-	for (TPair<FArrayPropertyInfo, FRefCountedItemRangeBinding*>& Cached : Trivials)
-	{
-		FMemory::Free(Cached.Value);
-	}
-	for (TPair<uint64, FRefCountedItemRangeBinding*>& Cached : LargeStaticArrays)
-	{
-		FMemory::Free(Cached.Value);
-	}
-}
+FArrayPropertyBindings::~FArrayPropertyBindings() = default;
 
 template<typename ScriptArray>
 FRefCountedItemRangeBinding* FArrayPropertyBindings::CreateTrivial(FArrayPropertyInfo Info)
 {
-	static_assert(std::is_trivially_destructible_v<TTrivialArrayBinding<ScriptArray>>);
-	return Trivials.Emplace(Info, new TTrivialArrayBinding<ScriptArray>(Info));
+	return Trivials.Emplace(Info, MakeUnique<TTrivialArrayBinding<ScriptArray>>(Info)).Get();
 }
 
 template<typename ScriptArray>
 IItemRangeBinding* FArrayPropertyBindings::CreateNonTrivial(FArrayPropertyInfo Info, FProperty* Inner)
 {
-	static_assert(std::is_trivially_destructible_v<TNonTrivialArrayBinding<ScriptArray>>);
 	IItemRangeBinding* Out = new TNonTrivialArrayBinding<ScriptArray>(Info, Inner);
 	return Out;
 }
@@ -197,7 +186,7 @@ FRangeBinding FArrayPropertyBindings::RangeBindTrivial(FArrayPropertyInfo Info, 
 			? DownCast(Bool) : (HasAny<CASTCLASS_FFloatProperty>(InnerCastFlags) ? DownCast(Float) : Double);
 		return FRangeBinding(Binding, SizeType);
 	}
-	else if (FRefCountedItemRangeBinding** Cached = Trivials.Find(Info))
+	else if (TUniquePtr<FRefCountedItemRangeBinding>* Cached = Trivials.Find(Info))
 	{
 		++(*Cached)->RefCount;
 		return FRangeBinding(**Cached, SizeType);
@@ -221,7 +210,7 @@ FRangeBinding FArrayPropertyBindings::RangeBindNonTrivial(FArrayPropertyInfo Inf
 FRangeBinding FArrayPropertyBindings::RangeBindLargeStaticArray(uint32 Num, uint32 Stride, bool bAddSchemaRef)
 {
 	uint64 Key = static_cast<uint64>(Num) << 32 | Stride;
-	if (FRefCountedItemRangeBinding** Cached = LargeStaticArrays.Find(Key))
+	if (TUniquePtr<FRefCountedItemRangeBinding>* Cached = LargeStaticArrays.Find(Key))
 	{
 		(*Cached)->RefCount += bAddSchemaRef;
 		return FRangeBinding(**Cached, ESizeType::U32);
@@ -229,9 +218,7 @@ FRangeBinding FArrayPropertyBindings::RangeBindLargeStaticArray(uint32 Num, uint
 
 	// A cache miss implies no live wrapper schema references this shape yet
 	check(bAddSchemaRef);
-	static_assert(std::is_trivially_destructible_v<FLargeStaticArrayBinding>);
-	FRefCountedItemRangeBinding* New = new FLargeStaticArrayBinding(Num, Stride);
-	LargeStaticArrays.Emplace(Key, New);
+	FRefCountedItemRangeBinding* New = LargeStaticArrays.Emplace(Key, MakeUnique<FLargeStaticArrayBinding>(Num, Stride)).Get();
 	return FRangeBinding(*New, ESizeType::U32);
 }
 
@@ -264,12 +251,12 @@ void FArrayPropertyBindings::RangeUnbind(FRangeMemberBinding RangeMember, FArray
 	// Shared leaf bindings are factory members and never released
 	else if (!HasAny<LeafMask>(Inner->GetCastFlags()) || Info.bFreezable)
 	{
-		FRefCountedItemRangeBinding*& Cached = Trivials.FindChecked(Info);
+		TUniquePtr<FRefCountedItemRangeBinding>& Cached = Trivials.FindChecked(Info);
 		if (--Cached->RefCount == 0)
 		{
 			// Todo: leak, load plans reference the binding directly and blueprint regeneration
 			// drops mid-load, corrupting live batches. Leak it until load plans are handled
-			//FMemory::Free(Cached);
+			(void)Cached.Release();
 			Trivials.Remove(Info);
 		}
 	}
@@ -290,12 +277,12 @@ void FArrayPropertyBindings::UnbindStaticArray(FBindId StaticArrayId, uint32 Arr
 
 void FArrayPropertyBindings::RangeUnbindLargeStaticArray(uint64 Key)
 {
-	FRefCountedItemRangeBinding*& Cached = LargeStaticArrays.FindChecked(Key);
+	TUniquePtr<FRefCountedItemRangeBinding>& Cached = LargeStaticArrays.FindChecked(Key);
 	if (--Cached->RefCount == 0)
 	{
 		// Todo: leak, load plans reference the binding directly and blueprint regeneration
 		// drops mid-load, corrupting live batches. Leak it until load plans are handled
-		//FMemory::Free(Cached);
+		(void)Cached.Release();
 		LargeStaticArrays.Remove(Key);
 	}
 }

@@ -67,14 +67,14 @@ struct FTrivialOptionalBinding : FRefCountedItemRangeBinding
 
 struct FOptionalBindingBase : FRefCountedItemRangeBinding
 {
-	const FProperty*	Inner;
-	const uint32		ItemSize;
-	const bool			bConstructor;
-	const bool			bDestructor;
+	const TUniquePtr<FProperty>		Inner;
+	const uint32					ItemSize;
+	const bool						bConstructor;
+	const bool						bDestructor;
 
 	explicit FOptionalBindingBase(const FProperty* In, FConcreteTypenameId BindName)
 	: FRefCountedItemRangeBinding(BindName)
-	, Inner(In)
+	, Inner(DuplicateProperty(In))
 	, ItemSize(In->GetElementSize())
 	, bConstructor(HasConstructor(In))
 	, bDestructor(HasDestructor(In))
@@ -84,7 +84,7 @@ struct FOptionalBindingBase : FRefCountedItemRangeBinding
 	{
 		if (bConstructor)
 		{
-			ConstructValue(Inner, Value);
+			ConstructValue(Inner.Get(), Value);
 		}
 		else
 		{
@@ -139,7 +139,7 @@ struct FNonIntrusiveOptionalBinding : FOptionalBindingBase
 		bool& bSet = reinterpret_cast<bool&>(Value[ItemSize]);
 		if (bDestructor && bSet)
 		{
-			DestroyValue(Inner, Value);
+			DestroyValue(Inner.Get(), Value);
 		}
 
 		bSet = Ctx.Request.NumTotal() > 0;
@@ -155,20 +155,10 @@ struct FNonIntrusiveOptionalBinding : FOptionalBindingBase
 	}
 };
 
-FOptionalBindings::~FOptionalBindings()
-{
-	for (TPair<FParameterBinding, FRefCountedItemRangeBinding*>& Cached : Bindings)
-	{
-		FMemory::Free(Cached.Value);
-	}
-}
+FOptionalBindings::~FOptionalBindings() = default;
 
 IItemRangeBinding* FOptionalBindings::BindNew(FProperty* Inner, bool& bOutAllocated)
 {
-	static_assert(std::is_trivially_destructible_v<FIntrusiveOptionalBinding>);
-	static_assert(std::is_trivially_destructible_v<FNonIntrusiveOptionalBinding>);
-	static_assert(std::is_trivially_destructible_v<FTrivialOptionalBinding>);
-
 	bOutAllocated = true;
 	if (Inner->HasIntrusiveUnsetOptionalState())
 	{
@@ -200,14 +190,12 @@ FRangeBinding FOptionalBindings::Bind(FProperty* Inner, FMemberBinding Key)
 {
 	check(Key.Offset == 0);
 
-	if (FRefCountedItemRangeBinding** Cached = Bindings.Find(FParameterBinding(Key)))
+	if (TUniquePtr<FRefCountedItemRangeBinding>* Cached = Bindings.Find(FParameterBinding(Key)))
 	{
 		++(*Cached)->RefCount;
 		return FRangeBinding(**Cached, ESizeType::Uni);
 	}
 
-	// Todo: captures Inner for ctor/dtor and intrusive state,
-	// should own a duplicate to survive the creating class
 	bool bAllocated = true;
 	IItemRangeBinding* Out = BindNew(Inner, /* out */ bAllocated);
 	if (Key.RangeBindings.Num())
@@ -217,7 +205,7 @@ FRangeBinding FOptionalBindings::Bind(FProperty* Inner, FMemberBinding Key)
 	// if allocated track it in the bindings list
 	if (bAllocated)
 	{
-		Bindings.Emplace(Key, static_cast<FRefCountedItemRangeBinding*>(Out));
+		Bindings.Emplace(Key, TUniquePtr<FRefCountedItemRangeBinding>(static_cast<FRefCountedItemRangeBinding*>(Out)));
 	}
 	return FRangeBinding(*Out, ESizeType::Uni);
 }
@@ -231,11 +219,11 @@ void FOptionalBindings::Unbind(FRangeMemberBinding Member, FProperty* Inner)
 	Key.InnermostId = Member.InnermostId;
 	Key.RangeBindings = MakeArrayView(Member.RangeBindings + 1, Member.NumRanges - 1);
 
-	FRefCountedItemRangeBinding** Cached = Bindings.Find(FParameterBinding(Key));
+	TUniquePtr<FRefCountedItemRangeBinding>* Cached = Bindings.Find(FParameterBinding(Key));
 	if (Cached && --(*Cached)->RefCount == 0)
 	{
 		// Todo: Leak
-		//FMemory::Free(*Cached);
+		(void)Cached->Release();
 		Bindings.Remove(FParameterBinding(Key));
 	}
 }

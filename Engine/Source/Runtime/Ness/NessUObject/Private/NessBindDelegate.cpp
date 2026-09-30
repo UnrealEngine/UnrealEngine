@@ -356,13 +356,7 @@ FSparseDelegateBindings::FSparseDelegateBindings()
 : Declaration(DeclareMulticastDelegate())
 {}
 
-FSparseDelegateBindings::~FSparseDelegateBindings()
-{
-	for (TPair<FBindId, FRefCountedCustomBinding*>& Cached : Bindings)
-	{
-		delete Cached.Value;
-	}
-}
+FSparseDelegateBindings::~FSparseDelegateBindings() = default;
 
 FBindId FSparseDelegateBindings::Bind(FBindId Owner, FMulticastSparseDelegateProperty* Property)
 {
@@ -372,7 +366,7 @@ FBindId FSparseDelegateBindings::Bind(FBindId Owner, FMulticastSparseDelegatePro
 	FType UniqueBindName = GUE.Names.MakeParametricType(MulticastSparseDelegate, {OwnerParam, PropertyParam});
 	FBindId Id = GUE.Names.IndexBindId(UniqueBindName);
 
-	if (FRefCountedCustomBinding** Cached = Bindings.Find(Id))
+	if (TUniquePtr<FRefCountedCustomBinding>* Cached = Bindings.Find(Id))
 	{
 		++(*Cached)->RefCount;
 		return Id;
@@ -380,17 +374,17 @@ FBindId FSparseDelegateBindings::Bind(FBindId Owner, FMulticastSparseDelegatePro
 
 	FRefCountedCustomBinding* New = new FMulticastSparseDelegateBinding(CastChecked<USparseDelegateFunction>(Property->SignatureFunction));
 	GUE.Customs.BindStruct(Id, *New, FStructDeclarationPtr(Declaration), {});
-	Bindings.Emplace(Id, New);
+	Bindings.Emplace(Id, TUniquePtr<FRefCountedCustomBinding>(New));
 	return Id;
 }
 
 void FSparseDelegateBindings::Unbind(FBindId Id)
 {
-	FRefCountedCustomBinding*& Cached = Bindings.FindChecked(Id);
+	TUniquePtr<FRefCountedCustomBinding>& Cached = Bindings.FindChecked(Id);
 	if (--Cached->RefCount == 0)
 	{
 		// Todo: leak, load plans
-		//delete Cached;
+		(void)Cached.Release();
 		GUE.Customs.DropStruct(Id);
 		Bindings.Remove(Id);
 	}

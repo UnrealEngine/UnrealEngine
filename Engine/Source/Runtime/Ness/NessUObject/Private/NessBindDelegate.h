@@ -5,6 +5,7 @@
 #include "NessDeclare.h"
 #include "Containers/Map.h"
 #include "Templates/RefCounting.h"
+#include "Templates/UniquePtr.h"
 
 class FMulticastSparseDelegateProperty;
 
@@ -18,7 +19,7 @@ class FSparseDelegateBindings
 	FStructDeclarationPtr Declaration;
 
 	// Bind names are parametric over the owner, each binding lives and dies with its single owner
-	TMap<FBindId, FRefCountedCustomBinding*> Bindings;
+	TMap<FBindId, TUniquePtr<FRefCountedCustomBinding>> Bindings;
 
 public:
 	FSparseDelegateBindings();

@@ -55,13 +55,7 @@ FInterfaceBindings::FInterfaceBindings()
 , Declaration(Declare({GUE.Structs.ScriptInterface, NoId, 0, EMemberPresence::RequireAll, {GUE.Members.Object}, {FMemberSpec(GUE.Structs.ObjectPtr)}}))
 {}
 
-FInterfaceBindings::~FInterfaceBindings()
-{
-	for (TPair<FBindId, FRefCountedCustomBinding*>& Cached : Bindings)
-	{
-		delete Cached.Value;
-	}
-}
+FInterfaceBindings::~FInterfaceBindings() = default;
 
 FBindId FInterfaceBindings::Bind(FInterfaceProperty* Property)
 {
@@ -69,7 +63,7 @@ FBindId FInterfaceBindings::Bind(FInterfaceProperty* Property)
 	FType UniqueBindName = GUE.Names.MakeParametricType(ScriptInterface, {Class});
 	FBindId BindId = GUE.Names.IndexBindId(UniqueBindName);
 
-	if (FRefCountedCustomBinding** Cached = Bindings.Find(BindId))
+	if (TUniquePtr<FRefCountedCustomBinding>* Cached = Bindings.Find(BindId))
 	{
 		++(*Cached)->RefCount;
 		return BindId;
@@ -78,17 +72,17 @@ FBindId FInterfaceBindings::Bind(FInterfaceProperty* Property)
 	FRefCountedCustomBinding* New = new FInterfaceBinding(Property->InterfaceClass);
 	GUE.Customs.BindStruct(BindId, *New, FStructDeclarationPtr(Declaration), {});
 	GUE.Defaults.BindZeroes(BindId, Property->GetElementSize(), Property->GetMinAlignment());
-	Bindings.Emplace(BindId, New);
+	Bindings.Emplace(BindId, TUniquePtr<FRefCountedCustomBinding>(New));
 	return BindId;
 }
 
 void FInterfaceBindings::Unbind(FBindId Id)
 {
-	FRefCountedCustomBinding*& Cached = Bindings.FindChecked(Id);
+	TUniquePtr<FRefCountedCustomBinding>& Cached = Bindings.FindChecked(Id);
 	if (--Cached->RefCount == 0)
 	{
 		// Todo: leak, load plans
-		//delete Cached;
+		(void)Cached.Release();
 		GUE.Customs.DropStruct(Id);
 		GUE.Defaults.Drop(Id);
 		Bindings.Remove(Id);

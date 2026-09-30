@@ -15,7 +15,7 @@ namespace UE::Ness
 class FOverridableArrayBindings
 {
 	// Cached bindings shared per element shape, released when the last bound property unbinds
-	TMap<FBindId, FRefCountedCustomBinding*> Bindings;
+	TMap<FBindId, TUniquePtr<FRefCountedCustomBinding>> Bindings;
 
 public:
 	~FOverridableArrayBindings();
@@ -28,14 +28,7 @@ public:
 
 class FOverridableMapBindings
 {
-	struct FRefCountedMap
-	{
-		FRefCountedCustomBinding* Binding;
-		FBindId					  PairId;
-		bool					  bDefaultsBound;
-	};
-
-	TMap<FBindId, FRefCountedMap> Bindings;
+	TMap<FBindId, FRefCountedMapBinding> Bindings;
 
 public:
 	~FOverridableMapBindings();
@@ -145,11 +138,11 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 	using Super::KeyRange;
 	using Super::PairRange;
 
-	FMapProperty*	MapProperty;
+	TUniquePtr<FMapProperty>	MapProperty;
 
 	TOverridableMapBinding(FMapProperty* Map, FMapMemberBindings Members)
 		: Super(Map, Members)
-		, MapProperty(Map)
+		, MapProperty(CastFieldChecked<FMapProperty>(DuplicateProperty(Map).Release()))
 	{
 	}
 
@@ -175,8 +168,8 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 			}
 			else
 			{
-				FScriptMapHelper MapHelper(MapProperty, &Map);
-				FScriptMapHelper DefaultMapHelper(MapProperty, &Default);
+				FScriptMapHelper MapHelper(MapProperty.Get(), &Map);
+				FScriptMapHelper DefaultMapHelper(MapProperty.Get(), &Default);
 
 				for (const FOverriddenPropertyNode& SubNode : MapNode->GetSubPropertyNodes())
 				{

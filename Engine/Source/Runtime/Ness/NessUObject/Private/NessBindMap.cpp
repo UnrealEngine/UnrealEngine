@@ -2,23 +2,12 @@
 
 #include "NessBindMap.h"
 #include "NessBindOverridableContainer.h"
-#include "UObject/Package.h" // GetTransientPackage
 #include "UObject/UnrealType.h"
 
 namespace UE::Ness
 {
 
-FMapBindings::~FMapBindings()
-{
-	for (TPair<FBindId, FRefCountedMap>& Cached : NormalBindings)
-	{
-		delete Cached.Value.Binding;
-	}
-	for (TPair<FBindId, FRefCountedItemRangeBinding*>& Cached : FrozenBindings)
-	{
-		FMemory::Free(Cached.Value);
-	}
-}
+FMapBindings::~FMapBindings() = default;
 
 namespace
 {
@@ -28,13 +17,10 @@ FRefCountedItemRangeBinding* New3(FMapProperty* Property, FMapMemberBindings Mem
 {
 	if (BothMap == nullptr) // Freezable maps aren't delta serialized
 	{
-		static_assert(std::is_trivially_destructible_v<TMapPropertyItemBinding<FFreezableScriptMap, KeyKind, ValueKind>>);
 		return new TMapPropertyItemBinding<FFreezableScriptMap, KeyKind, ValueKind>(Property);
 	}
 
-	// Todo: Property and its inners are owned and leaked by the factory, not the creating class.
 	TMapPropertyCustomBinding<KeyKind, ValueKind>* Out = nullptr;
-
 	if (Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic))
 	{
 		auto Binding = new TOverridableMapBinding<KeyKind, ValueKind>(Property, Members);
@@ -89,11 +75,34 @@ FRefCountedItemRangeBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBi
 	}
 }
 
-FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
+FBindId UnbindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FBindId CustomId)
 {
+	FRefCountedMapBinding& Cached = Cache.FindChecked(CustomId);
+	FBindId PairId = Cached.PairId;
+	if (--Cached.Binding->RefCount == 0)
+	{
+		// Todo: leak, load plans reference the binding directly and blueprint regeneration
+		// drops mid-load, corrupting live batches. Leak it until load plans are handled
+		(void)Cached.Binding.Release();
+		GUE.Customs.DropStruct(CustomId);
+		if (Cached.bBoundDefault)
+		{
+			GUE.Defaults.Drop(CustomId);
+		}
+		Cache.Remove(CustomId);
+	}
+	return PairId;
+}
+
+FBindId BindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FMapProperty* Property, FBindId PairId, FMapMemberBindings Members, bool bOverridable)
+{
+	// MakeMapBinding picks the binding type and whether defaults are bound from the property flag
+	check(bOverridable == Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic));
+	const FConcreteTypenameId MapTypename = bOverridable ? GUE.Typenames.OverridableMap : GUE.Typenames.Map;
+
 	// Index custom delta binding struct name
 	FBothStructId BothMap;
-	TArray<FInnerStruct, TInlineAllocator<3>> Inners;
+	TArray<FInnerStruct, TInlineAllocator<4>> Inners;
 	if (Members.Key.RangeBindings.Num() + Members.Value.RangeBindings.Num() > 0)
 	{
 		FBothType BothKey = Members.Key.IndexParameterName(GUE.Names);
@@ -101,21 +110,19 @@ FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMem
 		checkf(BothKey.IsLowered() || BothValue.IsLowered(), TEXT("Key or Value is range-bound and should be type-erased / lowered"));
 		FType BindParams[2] = {BothKey.BindType, BothValue.BindType};
 		FType DeclParams[2] = {BothKey.DeclType, BothValue.DeclType};
-		FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, BindParams)) };
-		FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, DeclParams)) };
+		FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(MapTypename, BindParams)) };
+		FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(MapTypename, DeclParams)) };
 		BothMap = { GUE.Names.IndexBindId(BindType), GUE.Names.IndexDeclId(DeclType) };
 
+		Inners.Emplace(GUE.Members.Assign, PairId);
 		if (BothKey.IsLowered())
 		{
-			FBindId KeyId = GUE.Names.IndexBindId(BothKey.BindType);
-			Inners.Emplace(GUE.Members.Assign, PairId);
-			Inners.Emplace(GUE.Members.Remove, KeyId);
-			Inners.Emplace(GUE.Members.Insert, PairId);
+			Inners.Emplace(GUE.Members.Remove, GUE.Names.IndexBindId(BothKey.BindType));
 		}
-		else
+		Inners.Emplace(GUE.Members.Insert, PairId);
+		if (bOverridable)
 		{
-			Inners.Emplace(GUE.Members.Assign, PairId);
-			Inners.Emplace(GUE.Members.Insert, PairId);
+			Inners.Emplace(GUE.Members.Modify, PairId);
 		}
 	}
 	else
@@ -126,68 +133,54 @@ FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMem
 		FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostId.Get().AsStruct()).Name.AsParametric();
 		TConstArrayView<FType> PairParams = GUE.Names.Resolve(PairTypename).GetParameters();
 		FType MapParams[2] = { PairParams[0], PairParams[1] };
-		FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, MapParams)) };
+		FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(MapTypename, MapParams)) };
 		FDualStructId Dual{GUE.Names.IndexStruct(Type)};
 		BothMap = { Dual, Dual };
 	}
 
-	if (FRefCountedMap* Cached = NormalBindings.Find(BothMap.BindId))
+	if (FRefCountedMapBinding* Cached = Cache.Find(BothMap.BindId))
 	{
 		++Cached->Binding->RefCount;
 		return BothMap.BindId;
 	}
 
-	// Todo: clone and leak a factory owned property (the creating class may go out of scope)
-	FMapProperty* Clone = CastFieldChecked<FMapProperty>(FField::Duplicate(Property, GetTransientPackage()));
-	// PostDuplicate copies the layout and inner properties, but not the allocator flags.
-	Clone->MapFlags = Property->MapFlags;
-
 	FRefCountedCustomBinding* Custom = nullptr;
-	MakeMapBinding(Clone, Members, &BothMap, Inners, /* out */ &Custom);
-	NormalBindings.Emplace(BothMap.BindId, FRefCountedMap{Custom, PairId, /*bDefaultsBound*/true});
+	MakeMapBinding(Property, Members, &BothMap, Inners, /* out */ &Custom);
+	Cache.Emplace(BothMap.BindId, FRefCountedMapBinding{TUniquePtr<FRefCountedCustomBinding>(Custom), PairId, /*bBoundDefault*/ !bOverridable});
 	return BothMap.BindId;
+}
+
+FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
+{
+	return BindMapCustom(NormalBindings, Property, PairId, Members, /*bOverridable*/ false);
 }
 
 FRangeBinding FMapBindings::BindFreezable(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
 {
-	if (FRefCountedItemRangeBinding** Cached = FrozenBindings.Find(PairId))
+	if (TUniquePtr<FRefCountedItemRangeBinding>* Cached = FrozenBindings.Find(PairId))
 	{
 		++(*Cached)->RefCount;
 		return FRangeBinding(**Cached, DefaultRangeMax);
 	}
 
 	FRefCountedItemRangeBinding* Binding = MakeMapBinding(Property, Members, nullptr, {}, nullptr);
-	FrozenBindings.Emplace(PairId, Binding);
+	FrozenBindings.Emplace(PairId, TUniquePtr<FRefCountedItemRangeBinding>(Binding));
 	return FRangeBinding(*Binding, DefaultRangeMax);
 }
 
 FBindId FMapBindings::UnbindNormal(FBindId CustomId)
 {
-	FRefCountedMap& Cached = NormalBindings.FindChecked(CustomId);
-	FBindId PairId = Cached.PairId;
-	if (--Cached.Binding->RefCount == 0)
-	{
-		// Todo: leak, load plans reference the binding directly and blueprint regeneration
-		// drops mid-load, corrupting live batches. Leak it until load plans are handled
-		//delete Cached.Binding;
-		GUE.Customs.DropStruct(CustomId);
-		if (Cached.bDefaultsBound)
-		{
-			GUE.Defaults.Drop(CustomId);
-		}
-		NormalBindings.Remove(CustomId);
-	}
-	return PairId;
+	return UnbindMapCustom(NormalBindings, CustomId);
 }
 
 void FMapBindings::UnbindFreezable(FBindId PairId)
 {
-	FRefCountedItemRangeBinding*& Cached = FrozenBindings.FindChecked(PairId);
+	TUniquePtr<FRefCountedItemRangeBinding>& Cached = FrozenBindings.FindChecked(PairId);
 	if (--Cached->RefCount == 0)
 	{
 		// Todo: leaked like the normal map bindings, schema footers and cloned load
 		// plans hold the instance pointer
-		//FMemory::Free(Cached);
+		(void)Cached.Release();
 		FrozenBindings.Remove(PairId);
 	}
 }

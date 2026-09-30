@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "NessUObjectRuntime.h"
+#include "Templates/UniquePtr.h"
+#include "NessBindContainerHelper.h"
 
 class FArrayProperty;
 class FProperty;
@@ -10,7 +11,6 @@ class FProperty;
 namespace UE::Ness
 {
 
-struct FRefCountedItemRangeBinding;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -73,9 +73,9 @@ class FArrayPropertyBindings
 	const FRangeBinding											Integers[2][4];
 
 	// Cached trivial ranges shared per array shape, released when the last bound property unbinds
-	TMap<FArrayPropertyInfo, FRefCountedItemRangeBinding*>	Trivials;
+	TMap<FArrayPropertyInfo, TUniquePtr<FRefCountedItemRangeBinding>>	Trivials;
 	// Cached large static array ranges keyed by packed (Num, Stride)
-	TMap<uint64, FRefCountedItemRangeBinding*>				LargeStaticArrays;
+	TMap<uint64, TUniquePtr<FRefCountedItemRangeBinding>>				LargeStaticArrays;
 
 	inline const ILeafRangeBinding& DownCast(const ILeafRangeBinding& In) { return In; }
 

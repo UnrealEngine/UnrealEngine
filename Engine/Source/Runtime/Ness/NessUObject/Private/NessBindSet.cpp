@@ -105,7 +105,7 @@ struct TSetPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 			{
 				if (Set.IsValidIndex(Idx))
 				{
-					DestroyValue(Inner.Property, It);
+					DestroyValue(Inner.Property.Get(), It);
 				}
 				It += Stride;
 			}
@@ -302,19 +302,11 @@ struct TSetPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FSetBindings::~FSetBindings()
-{
-	for (TPair<FBindId, FRefCountedCustomBinding*>& Cached : Bindings)
-	{
-		delete Cached.Value;
-	}
-}
+FSetBindings::~FSetBindings() = default;
 
 template<EPropertyKind ItemKind>
 FRefCountedCustomBinding* FSetBindings::BindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both)
 {
-	// Todo: captures Property->ElementProp for struct/range elements,
-	// should own a duplicate to survive the creating class
 	TSetPropertyBinding<ItemKind>* New = new TSetPropertyBinding<ItemKind>(Property, Elem);
 	GUE.Customs.BindStruct(Both.BindId, *New, New->DeclareCustom(Both.DeclId), {});
 	GUE.Defaults.BindZeroes(Both.BindId, Property->GetElementSize(), Property->GetMinAlignment());
@@ -347,7 +339,7 @@ FBindId FSetBindings::Bind(FSetProperty* Property, FMemberBinding Elem)
 	FType BindType = FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.BindType, 1))) };
 	FBindId BindId = GUE.Names.IndexBindId(BindType);
 
-	if (FRefCountedCustomBinding** Cached = Bindings.Find(BindId))
+	if (TUniquePtr<FRefCountedCustomBinding>* Cached = Bindings.Find(BindId))
 	{
 		++(*Cached)->RefCount;
 		return BindId;
@@ -358,7 +350,7 @@ FBindId FSetBindings::Bind(FSetProperty* Property, FMemberBinding Elem)
 					 : BindType;
 	FDeclId DeclId = Param.IsLowered() ? GUE.Names.IndexDeclId(DeclType) : LowerCast(BindId);
 
-	Bindings.Emplace(BindId, DeltaBindNew(Property, Elem, {BindId, DeclId}));
+	Bindings.Emplace(BindId, TUniquePtr<FRefCountedCustomBinding>(DeltaBindNew(Property, Elem, {BindId, DeclId})));
 	return BindId;
 }
 
@@ -366,11 +358,11 @@ void FSetBindings::Unbind(FBindId Id, FSetProperty*)
 {
 	// Element bindings need no recursive unbinding: set properties can't nest
 	// containers, and leaf/struct/string element bindings own no factory instances
-	FRefCountedCustomBinding*& Cached = Bindings.FindChecked(Id);
+	TUniquePtr<FRefCountedCustomBinding>& Cached = Bindings.FindChecked(Id);
 	if (--Cached->RefCount == 0)
 	{
 		// Todo: leak, load plans
-		//delete Cached;
+		(void)Cached.Release();
 		GUE.Customs.DropStruct(Id);
 		GUE.Defaults.Drop(Id);
 		Bindings.Remove(Id);

@@ -336,23 +336,31 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+struct FRefCountedMapBinding
+{
+	TUniquePtr<FRefCountedCustomBinding>	Binding;
+	FBindId									PairId;
+	bool									bBoundDefault;
+};
+
 // Constructs the per-key/value-shape range or custom binding for a map property.
 FRefCountedItemRangeBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
+
+// Finds or creates the custom delta binding for a map property in Cache.
+// Overridable maps use a distinct typename, an extra Modify member and no zeroed defaults.
+FBindId BindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FMapProperty* Property, FBindId PairId, FMapMemberBindings Members, bool bOverridable);
+
+// Releases a reference to a custom delta binding in Cache.
+// Returns the pair id the dropped binding referenced so the caller can release it
+FBindId UnbindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FBindId CustomId);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FMapBindings
 {
-	struct FRefCountedMap
-	{
-		FRefCountedCustomBinding*	Binding;
-		FBindId						PairId;
-		bool						bDefaultsBound;
-	};
-
 	// Cached bindings shared per key/value shape, released when the last bound property unbinds
-	TMap<FBindId, FRefCountedMap>				NormalBindings;
-	TMap<FBindId, FRefCountedItemRangeBinding*>	FrozenBindings;
+	TMap<FBindId, FRefCountedMapBinding>					NormalBindings;
+	TMap<FBindId, TUniquePtr<FRefCountedItemRangeBinding>>	FrozenBindings;
 
 public:
 	~FMapBindings();

@@ -5,6 +5,7 @@
 #include "NessDeclare.h"
 #include "Containers/Map.h"
 #include "Templates/RefCounting.h"
+#include "Templates/UniquePtr.h"
 
 class FInterfaceProperty;
 
@@ -19,7 +20,7 @@ class FInterfaceBindings
 	FStructDeclarationPtr Declaration;
 
 	// Cached bindings shared per interface class, released when the last bound property unbinds
-	TMap<FBindId, FRefCountedCustomBinding*> Bindings;
+	TMap<FBindId, TUniquePtr<FRefCountedCustomBinding>> Bindings;
 
 public:
 	FInterfaceBindings();

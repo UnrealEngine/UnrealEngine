@@ -2,6 +2,8 @@
 
 #include "NessBindContainerHelper.h"
 #include "Misc/DefinePrivateMemberPtr.h"
+#include "UObject/Field.h"
+#include "UObject/Package.h"
 
 // These must be defined exactly once. Declared extern in NessBindContainerHelper.h for the
 // array/set/map/optional/overridable-container translation units that share ConstructValue/
@@ -12,6 +14,13 @@ UE_DEFINE_PRIVATE_MEMBER_PTR(uint32(const void*) const, GHashPropertyValue, FPro
 
 namespace UE::Ness
 {
+
+TUniquePtr<FProperty> DuplicateProperty(const FProperty* In)
+{
+	// Todo: remove duplication of property in favor or sharing internal function pointer ops
+	// Todo: if the first option isn't done, duplicated property might have to be added to the cache to properly participate to GC
+	return TUniquePtr<FProperty>(CastFieldChecked<FProperty>(FField::Duplicate(In, GetTransientPackage())));
+}
 
 FMemberSpec ToSpec(FMemberBinding Binding)
 {

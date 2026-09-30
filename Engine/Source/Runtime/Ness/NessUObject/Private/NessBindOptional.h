@@ -30,7 +30,7 @@ class FOptionalBindings
 	TTrivialOptionalBinding<32> Trivial32;
 
 	// Cached bindings shared per value shape, released when the last bound property unbinds
-	TMap<FParameterBinding, FRefCountedItemRangeBinding*>	Bindings;
+	TMap<FParameterBinding, TUniquePtr<FRefCountedItemRangeBinding>>	Bindings;
 
 	IItemRangeBinding* BindNew(FProperty* Inner, bool& bOutAllocated);
 
