@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/HitResult.h"
 #include "IOutputProviderLogic.h"
@@ -52,8 +53,8 @@ namespace UE::PixelStreamingVCam
 		FHitResult 	LastViewportTouchResult;
 		/** Whether we overwrote the widget class with the empty widget class; remember: PS needs a widget. */
 		bool bUsingDummyUMG = false;
-		/** Cached setting from settings object. */
-		bool bOldThrottleCPUWhenNotForeground;
+		/** Held in UEditorEngine::ShouldDisableCPUThrottlingDelegates while active with PreventEditorIdle. */
+		FDelegateHandle CPUThrottlingOptOutHandle;
 
 		TObjectPtr<UPixelStreamingMediaOutput> MediaOutput = nullptr;
 		TObjectPtr<UPixelStreamingMediaIOCapture> MediaCapture = nullptr;

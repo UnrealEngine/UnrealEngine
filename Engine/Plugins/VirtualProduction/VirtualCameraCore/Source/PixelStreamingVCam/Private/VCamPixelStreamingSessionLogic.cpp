@@ -12,7 +12,7 @@
 
 #include "Async/Async.h"
 #include "Containers/UnrealString.h"
-#include "Editor/EditorPerformanceSettings.h"
+#include "Editor.h"
 #include "GameFramework/Actor.h"
 #include "IPixelStreamingInputModule.h"
 #include "IPixelStreamingModule.h"
@@ -149,12 +149,11 @@ namespace UE::PixelStreamingVCam
 			MediaOutput->GetStreamer()->OnStreamingStopped().AddSP(this, &FVCamPixelStreamingSessionLogic::OnStreamingStopped);
 		}
 
-		UEditorPerformanceSettings* Settings = GetMutableDefault<UEditorPerformanceSettings>();
-		bOldThrottleCPUWhenNotForeground = Settings->bThrottleCPUWhenNotForeground;
-		if (This->PreventEditorIdle)
+		if (This->PreventEditorIdle && GEditor && !CPUThrottlingOptOutHandle.IsValid())
 		{
-			Settings->bThrottleCPUWhenNotForeground = false;
-			Settings->PostEditChange();
+			CPUThrottlingOptOutHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Add_GetRef(
+				UEditorEngine::FShouldDisableCPUThrottling::CreateLambda([]() { return true; }))
+				.GetHandle();
 		}
 
 		// Super::Activate() creates our UMG which we need before setting up our custom input handling
@@ -202,9 +201,19 @@ namespace UE::PixelStreamingVCam
 			bUsingDummyUMG = false;
 		}
 
-		UEditorPerformanceSettings* Settings = GetMutableDefault<UEditorPerformanceSettings>();
-		Settings->bThrottleCPUWhenNotForeground = bOldThrottleCPUWhenNotForeground;
-		Settings->PostEditChange();
+		if (CPUThrottlingOptOutHandle.IsValid() && GEditor)
+		{
+			const int32 Index = GEditor->ShouldDisableCPUThrottlingDelegates.IndexOfByPredicate(
+				[this](const UEditorEngine::FShouldDisableCPUThrottling& Delegate)
+				{
+					return Delegate.GetHandle() == CPUThrottlingOptOutHandle;
+				});
+			if (ensure(Index != INDEX_NONE))
+			{
+				GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAtSwap(Index);
+			}
+		}
+		CPUThrottlingOptOutHandle.Reset();
 
 		UnregisterPixelStreamingDelegates();
 		

@@ -43,7 +43,6 @@
 #include "IAssetViewport.h"
 #include "LevelEditor.h"
 #include "SequencerSettings.h"
-#include "Editor/EditorPerformanceSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CacheTrackRecorder)
@@ -737,16 +736,26 @@ void UCacheTrackRecorder::PreRecord()
 	FSlateThrottleManager::Get().DisableThrottle(true);
 	OnStopCleanup.Add([]() { FSlateThrottleManager::Get().DisableThrottle(false); });
 
-	UEditorPerformanceSettings* EditorPerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
-	if (EditorPerformanceSettings && EditorPerformanceSettings->bThrottleCPUWhenNotForeground)
+	// keep recording at full rate if the editor loses focus, without touching the user's "Use less CPU in background" setting
+	if (GEditor)
 	{
-		EditorPerformanceSettings->bThrottleCPUWhenNotForeground = false;
-		EditorPerformanceSettings->PostEditChange();
-		OnStopCleanup.Add([]()
+		const FDelegateHandle ThrottleOptOutHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Add_GetRef(
+			UEditorEngine::FShouldDisableCPUThrottling::CreateLambda([]() { return true; }))
+			.GetHandle();
+		OnStopCleanup.Add([ThrottleOptOutHandle]()
 		{
-			UEditorPerformanceSettings* PerformanceSettings = GetMutableDefault<UEditorPerformanceSettings>();
-			PerformanceSettings->bThrottleCPUWhenNotForeground = true;
-			PerformanceSettings->PostEditChange();
+			if (GEditor)
+			{
+				const int32 Index = GEditor->ShouldDisableCPUThrottlingDelegates.IndexOfByPredicate(
+					[ThrottleOptOutHandle](const UEditorEngine::FShouldDisableCPUThrottling& Delegate)
+					{
+						return Delegate.GetHandle() == ThrottleOptOutHandle;
+					});
+				if (ensure(Index != INDEX_NONE))
+				{
+					GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAtSwap(Index);
+				}
+			}
 		});
 	}
 	
