@@ -234,7 +234,8 @@ void FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 	OuterLayer->Modify();
 	
 	AssetData.Reset();
-	LayerAssetAnimNodeDesc.GetBase().Reset();
+
+	LayerAssetAnimNodeDesc.ResetBase();
 	LayerAsset = InNewAsset;
 	
 	const UUAFLayerStack_EditorData* EditorData = OuterLayer->GetTypedOuter<UUAFLayerStack_EditorData>();
