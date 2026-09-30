@@ -64,9 +64,8 @@ enum class EPingType : uint32
 	RoundTripExclFrame		= 0x00000002,	// Round Trip ping which may attempt to exclude server frame time delay (inaccurate)
 	ICMP					= 0x00000004,	// Standard ICMP ping (GameNetDriver client only, accuracy affected by network ICMP throttling)
 	UDPQoS					= 0x00000008,	// UDP based ping used with QoS ping host on server (more accurate than ICMP)
-	RoundTripExclLocalFrame	= 0x00000010,	// As RoundTripExclFrame, also excluding the expected local frame dispatch delay (half a frame)
 
-	Max						= RoundTripExclLocalFrame,
+	Max						= UDPQoS,
 	Count					= UE::Net::Private::PingTypeToIdx(static_cast<EPingType>(EPingType::Max)) + 1
 };
 

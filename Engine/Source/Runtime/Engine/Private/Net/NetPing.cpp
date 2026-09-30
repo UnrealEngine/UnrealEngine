@@ -15,7 +15,6 @@ DECLARE_STATS_GROUP(TEXT("Ping"), STATGROUP_Ping, STATCAT_Advanced)
 // Special values: -1 for ping types which are not enabled, -2 for ping types which have been disabled due to failure/timeout
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ping (Incl. Frame)"), STAT_Ping_RoundTripInclFrame, STATGROUP_Ping);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ping (Excl. Frame)"), STAT_Ping_RoundTripExclFrame, STATGROUP_Ping);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ping (Excl. Local Frame)"), STAT_Ping_RoundTripExclLocalFrame, STATGROUP_Ping);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ping (ICMP)"), STAT_Ping_ICMP, STATGROUP_Ping);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ping Timeouts (ICMP)"), STAT_PingTimeouts_ICMP, STATGROUP_Ping);
 DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("Ping Timeout Percent (ICMP)"), STAT_PingTimeoutPercent_ICMP, STATGROUP_Ping);
@@ -249,8 +248,8 @@ void FNetPing::FPlayerStateAvgStorage::UpdatePing(double TimeVal, float InPing)
 {
 	// APlayerState::UpdatePing copy
 
-	// Clamped both ends - PingSum is unsigned 13 bit, negatives wrap to ~8191. Floors per reading, so offset types read high.
-	InPing = FMath::Clamp(InPing, 0.f, 1.1f);
+	// Limit the size of the ping, to avoid overflowing PingBucket values
+	InPing = FMath::Min(1.1f, InPing);
 
 	PingValues.PeekMeasurement(TimeVal, static_cast<double>(InPing));
 
@@ -440,13 +439,6 @@ void FNetPing::Init()
 		PingAverageStorageIdx[PingTypeIdx] = GetNewStorageIdx(PingAverageTypes[PingTypeIdx]);
 	}
 
-	if (EnumHasAnyFlags(PingTypes, EPingType::RoundTripExclLocalFrame))
-	{
-		const int32 PingTypeIdx = PingTypeToIdx(EPingType::RoundTripExclLocalFrame);
-
-		PingAverageStorageIdx[PingTypeIdx] = GetNewStorageIdx(PingAverageTypes[PingTypeIdx]);
-	}
-
 	if (UNetConnection* ServerConn = (Owner && Owner->Driver ? Owner->Driver->ServerConnection : nullptr))
 	{
 		if (EnumHasAnyFlags(PingTypes, EPingType::ICMP))
@@ -472,7 +464,6 @@ void FNetPing::Init()
 #if STATS
 	SET_DWORD_STAT(STAT_Ping_RoundTripInclFrame, (EnumHasAnyFlags(PingTypes, EPingType::RoundTrip) ? 0 : -1));
 	SET_DWORD_STAT(STAT_Ping_RoundTripExclFrame, (EnumHasAnyFlags(PingTypes, EPingType::RoundTripExclFrame) ? 0 : -1));
-	SET_DWORD_STAT(STAT_Ping_RoundTripExclLocalFrame, (EnumHasAnyFlags(PingTypes, EPingType::RoundTripExclLocalFrame) ? 0 : -1));
 	SET_DWORD_STAT(STAT_Ping_ICMP, (EnumHasAnyFlags(PingTypes, EPingType::ICMP) ? 0 : -1));
 	SET_DWORD_STAT(STAT_Ping_UDPQoS, (EnumHasAnyFlags(PingTypes, EPingType::UDPQoS) ? 0 : -1));
 #endif
@@ -603,8 +594,7 @@ void FNetPing::UpdatePingTimeout(EPingType PingType)
 #if STATS
 void FNetPing::UpdatePingStats(EPingType PingType, double CurrentValue)
 {
-	// Clamped: negative values would be indistinguishable from the -1/-2 special values these stats use.
-	const int32 CurrentValueMS = FMath::TruncToInt(FMath::Max(CurrentValue, 0.0) * 1000.0);
+	const int32 CurrentValueMS = FMath::TruncToInt(CurrentValue * 1000.0);
 
 	if (PingType == EPingType::RoundTrip)
 	{
@@ -613,10 +603,6 @@ void FNetPing::UpdatePingStats(EPingType PingType, double CurrentValue)
 	else if (PingType == EPingType::RoundTripExclFrame)
 	{
 		SET_DWORD_STAT(STAT_Ping_RoundTripExclFrame, CurrentValueMS);
-	}
-	else if (PingType == EPingType::RoundTripExclLocalFrame)
-	{
-		SET_DWORD_STAT(STAT_Ping_RoundTripExclLocalFrame, CurrentValueMS);
 	}
 	else
 	{
@@ -710,20 +696,19 @@ FPingValues FNetPing::GetPingValues(EPingType PingType) const
 		const double CurStorageMin = CurStorageValues.GetMin();
 		const double CurStorageMax = CurStorageValues.GetMax();
 
-		// Clamped on the aggregate, so types subtracting a modelled offset average unbiased under None and MovingAverage.
 		if (CurStorageValues.GetSampleCount() > 0)
 		{
-			ReturnVal.Current = FMath::Max(CurStorageValues.GetCurrent(), 0.0);
+			ReturnVal.Current = CurStorageValues.GetCurrent();
 		}
 
 		if (CurStorageMin != std::numeric_limits<double>::max())
 		{
-			ReturnVal.Min = FMath::Max(CurStorageMin, 0.0);
+			ReturnVal.Min = CurStorageMin;
 		}
 
 		if (CurStorageMax != std::numeric_limits<double>::min())
 		{
-			ReturnVal.Max = FMath::Max(CurStorageMax, 0.0);
+			ReturnVal.Max = CurStorageMax;
 		}
 	}
 
@@ -807,14 +792,6 @@ void FNetPing::TickRealtime(double CurTimeSeconds)
 			FPingValues CurPingValues = GetPingValues(EPingType::RoundTripExclFrame);
 
 			UE_LOGF(LogNet, Log, " - RoundTripExclFrame: Min: %f, Max: %f, Current: %f", CurPingValues.Min, CurPingValues.Max,
-					CurPingValues.Current);
-		}
-
-		if (EnumHasAnyFlags(PingTypes, EPingType::RoundTripExclLocalFrame))
-		{
-			FPingValues CurPingValues = GetPingValues(EPingType::RoundTripExclLocalFrame);
-
-			UE_LOGF(LogNet, Log, " - RoundTripExclLocalFrame: Min: %f, Max: %f, Current: %f", CurPingValues.Min, CurPingValues.Max,
 					CurPingValues.Current);
 		}
 

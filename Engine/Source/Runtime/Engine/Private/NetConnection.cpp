@@ -65,7 +65,7 @@ static TAutoConsoleVariable<int32> CVarPingUsePacketRecvTime(TEXT("net.PingUsePa
 	TEXT("Use OS or Receive Thread packet receive time, for calculating the ping. Excludes frame time."));
 
 static TAutoConsoleVariable<int32> CVarPingPlayerFacingPingType(TEXT("net.PlayerFacingPingType"), int32(EPingType::RoundTripExclFrame),
-	TEXT("The preferred ping type reported to the player controller. 1 = RoundTrip (including server frame time), 2 = RoundTripExclFrame, 4 = ICMP, 8 = UDPQoS, 16 = RoundTripExclLocalFrame"));
+	TEXT("The preferred ping type reported to the player controller. 1 = RoundTrip (including server frame time), 2 = RoundTripExclFrame, 4 = ICMP, 8 = UDPQoS"));
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarPingDisplayServerTime(TEXT("net.PingDisplayServerTime"), 0,
@@ -3172,10 +3172,6 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 
 	const bool bExcludeFrameTime = !!CVarPingExcludeFrameTime.GetValueOnAnyThread();
 
-	// Mean local dispatch delay of acks this frame (cf. ServerFrameTime, which is remote). Client only, and only when timed off the frame clock.
-	const bool bHasFrameDispatchDelay = !Driver->IsServer() && (PacketReceiveTime == 0.0) && !FApp::UseFixedTimeStep();
-	const double LocalHalfFrameTime = bHasFrameDispatchDelay ? (0.5 * FApp::GetDeltaTime()) : 0.0;
-
 	// Go trought all the ACKs we received
 	for (int32 AckId = OutFirstAckPacketId; AckId <= OutAckPacketId; ++AckId)
 	{
@@ -3196,22 +3192,11 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 		const double RTTExclFrame = RTT - (bExcludeFrameTime ? ServerFrameTime : 0.0);
 		const double PacketPing = FMath::Max(RTTExclFrame, 0.0);
 
-		// Deliberately unfloored - max(0,x) is convex, so clamping per packet biases the mean up. Both consumers clamp.
-		const double PacketPingExclLocalFrame = RTTExclFrame - LocalHalfFrameTime;
-
 		LagAcc += PacketPing;
 		LagCount++;
 
 		// Keep the highest ping as the RawPing value for this frame
 		RawPingInSeconds = FMath::Max(RawPingInSeconds, PacketPing);
-
-		// Updated before the player facing ping is read below, so a type read back out of NetPing includes this ack.
-		if (NetPing.IsValid())
-		{
-			NetPing->UpdatePing(EPingType::RoundTrip, CurrentTime, FMath::Max(RTT, 0.0));
-			NetPing->UpdatePing(EPingType::RoundTripExclFrame, CurrentTime, PacketPing);
-			NetPing->UpdatePing(EPingType::RoundTripExclLocalFrame, CurrentTime, PacketPingExclLocalFrame);
-		}
 
 		if (PlayerController)
 		{
@@ -3237,22 +3222,20 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 					case EPingType::RoundTrip:
 						PlayerFacingPing = RTT;
 						break;
-					case EPingType::RoundTripExclLocalFrame:
-						{
-							// The same clamped aggregate metrics see, falling back to this ack until the first bin closes.
-							const double AggregatePing = NetPing.IsValid() ? NetPing->GetPingValues(EPingType::RoundTripExclLocalFrame).Current : -1.0;
-
-							PlayerFacingPing = (AggregatePing >= 0.0) ? AggregatePing : PacketPingExclLocalFrame;
-						}
-						break;
 					case EPingType::RoundTripExclFrame:
 					default:
 						PlayerFacingPing = RTTExclFrame;
 						break;
 				}
-
+				
 				PlayerController->UpdatePing(FMath::Max(PlayerFacingPing, 0.f));
 			}
+		}
+
+		if (NetPing.IsValid())
+		{
+			NetPing->UpdatePing(EPingType::RoundTrip, CurrentTime, FMath::Max(RTT, 0.0)); 
+			NetPing->UpdatePing(EPingType::RoundTripExclFrame, CurrentTime, PacketPing);
 		}
 
 		if (NetworkCongestionControl)
