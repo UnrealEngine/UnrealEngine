@@ -21,6 +21,7 @@
 #include "PCGGraph.h"
 #include "PCGModule.h"
 #include "PrimitiveDrawingUtils.h"
+#include "TransformTypes.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h" 
 #include "UObject/UObjectGlobals.h" // GetTransientPackage
@@ -68,6 +69,28 @@ namespace MegaMeshPCGVertexModifierLocals
 
 		check(UVChannelIndex >= 0 && UVChannelIndex < FMeshData::MAX_SOURCE_UV_CHANNELS);
 		return UVAttributeNames[UVChannelIndex];
+	}
+
+	// Precomputed vertex normals are exchanged with the graph as a world space FVector attribute with this name.
+	const FName NormalAttributeName = TEXT("Normal");
+
+	/**
+	 * Builds a point transform whose up axis is the given normal. Matches the orthonormalization used by the Mesh Partition Query
+	 *  node when converting vertices to points (MegaMeshQueryHelpers::GetOrthonormalImpactTransform). Falls back to an identity
+	 *  rotation if the normal is degenerate.
+	 */
+	FTransform GetOrthonormalTransformFromNormal(const FVector3d& Position, const FVector3d& Normal)
+	{
+		if (!Normal.IsNormalized())
+		{
+			return FTransform(Position);
+		}
+
+		const FVector ArbitraryVector = (FMath::Abs(Normal.Y) < (1.f - UE_KINDA_SMALL_NUMBER) ? FVector::YAxisVector : FVector::ZAxisVector);
+		const FVector XAxis = (ArbitraryVector ^ Normal).GetSafeNormal();
+		const FVector YAxis = (Normal ^ XAxis);
+
+		return FTransform(XAxis, YAxis, Normal, Position);
 	}
 
 	/**
@@ -230,6 +253,7 @@ namespace MegaMeshPCGVertexModifierLocals
 		FVector3d BoxDimensions;
 		TArray<MeshPartition::FChannelName> WeightChannelNames;
 		TArray<int32> UVChannelIndices;
+		bool bPrecomputeVertexNormals = false;
 		FTransform ComponentToWorld;
 		// Only dereferenced on the game thread.
 		TWeakObjectPtr<UPCGModifierExecutionSource> ExecutionSource;
@@ -245,7 +269,7 @@ namespace MegaMeshPCGVertexModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("a4e7c2b9-3d51-4f86-b0e2-7c9d15a8f340"));
+			static FGuid VersionKey(TEXT("5c1f8e3a-92d4-4b7e-a6f0-3e8b21d7c946"));
 			return VersionKey;
 		}
 
@@ -339,6 +363,7 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> UPCGVertexModifier::Creat
 	Op->BoxDimensions = BoxDimensions;
 	Op->WeightChannelNames = GetUsedWeightChannelNames();
 	Op->UVChannelIndices = GetUsedUVChannelIndices();
+	Op->bPrecomputeVertexNormals = bPrecomputeVertexNormals;
 	Op->ComponentToWorld = GetComponentToWorld();
 	Op->ExecutionSource = ExecutionSource;
 	Op->Seed = Seed;
@@ -452,6 +477,24 @@ void MegaMeshPCGVertexModifierLocals::FBackgroundOp::ApplyModifications(MeshPart
 		UVChannelData.Emplace();
 	}
 
+	// Precomputed normals are always used for the point rotations, but the attribute is skipped if it conflicts with a weight channel.
+	bool bWriteNormalAttribute = false;
+	TArray<FVector3d> PointWorldNormals; // 1:1 with PointWorldPositions when bPrecomputeVertexNormals
+	if (bPrecomputeVertexNormals)
+	{
+		if (FilteredChannelNames.Contains(NormalAttributeName))
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "MegaMeshPCGVertexModifier precomputed normal attribute conflicts with weight channel \"%ls\" "
+				"and will not be written. (Package: %ls, Actor: %ls)", *NormalAttributeName.ToString(), *PackageName, *ActorName);
+		}
+		else
+		{
+			bWriteNormalAttribute = PCGMetadataElementCommon::ClearOrCreateAttribute<FVector>(Metadata, NormalAttributeName) != nullptr;
+		}
+	}
+
+	const Geometry::FTransformSRT3d NormalTransform(InTransform);
+
 	// Gather all the relevant vertices
 	for (int VertexIndex = 0; VertexIndex < InMeshView.VertexCount(); ++VertexIndex)
 	{
@@ -464,6 +507,11 @@ void MegaMeshPCGVertexModifierLocals::FBackgroundOp::ApplyModifications(MeshPart
 
 		ModifiedPointIndices.Add(VertexIndex);
 		PointWorldPositions.Add(WorldPosition);
+
+		if (bPrecomputeVertexNormals)
+		{
+			PointWorldNormals.Add(NormalTransform.TransformNormal(FVector3d(InMeshView.GetVertexNormal(VertexIndex))));
+		}
 
 		// Prep the weight inputs for this vert
 		for (int32 ChannelIndex = 0; ChannelIndex < FilteredChannelNames.Num(); ++ChannelIndex)
@@ -494,7 +542,9 @@ void MegaMeshPCGVertexModifierLocals::FBackgroundOp::ApplyModifications(MeshPart
 	TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
 	for (int32 PointIndex = 0; PointIndex < PointWorldPositions.Num(); ++PointIndex)
 	{
-		TransformRange[PointIndex] = FTransform(PointWorldPositions[PointIndex]);
+		TransformRange[PointIndex] = bPrecomputeVertexNormals
+			? GetOrthonormalTransformFromNormal(PointWorldPositions[PointIndex], PointWorldNormals[PointIndex])
+			: FTransform(PointWorldPositions[PointIndex]);
 		SeedRange[PointIndex] = PCGHelpers::ComputeSeedFromPosition(PointWorldPositions[PointIndex]);
 		MetadataEntryRange[PointIndex] = PCGInvalidEntryKey;
 	}
@@ -524,6 +574,16 @@ void MegaMeshPCGVertexModifierLocals::FBackgroundOp::ApplyModifications(MeshPart
 		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, Selector);
 		ensure(Accessor && Keys
 			&& Accessor->SetRange<FVector2D>(UVChannelData[UVIndex], 0, *Keys));
+	}
+
+	// Update the precomputed normal attribute on our pcg input
+	if (bWriteNormalAttribute)
+	{
+		Selector.SetAttributeName(NormalAttributeName);
+
+		TUniquePtr<IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateAccessor(PointData, Selector);
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, Selector);
+		ensure(Accessor && Keys && Accessor->SetRange<FVector>(PointWorldNormals, 0, *Keys));
 	}
 	
 	FPCGDataCollection InputData;
@@ -673,6 +733,11 @@ void MegaMeshPCGVertexModifierLocals::FBackgroundOp::GetInstancesInBounds(const 
 		Info.WriteViewComponents |= EMeshViewComponents::VertexUVs;
 		Info.WrittenUVChannels.Append(UVChannelIndices);
 	}
+
+	if (bPrecomputeVertexNormals)
+	{
+		Info.ReadViewComponents |= EMeshViewComponents::VertexNormals;
+	}
 }
 
 TArray<MeshPartition::FChannelName> UPCGVertexModifier::GetUsedWeightChannelNames() const
@@ -744,6 +809,7 @@ void UPCGVertexModifier::GatherDependencies(MeshPartition::IDependencyInterface&
 	InDependencyContext += BoxDimensions;
 	InDependencyContext += GetUsedWeightChannelNames();
 	InDependencyContext += GetUsedUVChannelIndices();
+	InDependencyContext += bPrecomputeVertexNormals;
 
 	if (InspectorHack.IsValid())
 	{

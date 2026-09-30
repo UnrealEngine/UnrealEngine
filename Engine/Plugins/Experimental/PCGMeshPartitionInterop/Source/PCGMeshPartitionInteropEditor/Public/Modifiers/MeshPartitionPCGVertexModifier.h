@@ -87,6 +87,13 @@ private:
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (UIMin = "0", UIMax = "6", ClampMin = "0", ClampMax = "6"))
 	TArray<int32> UVChannelIndices;
 
+	/**
+	* When true, smooth vertex normals are precomputed for the input vertices before running the graph.
+	* The normal is used as the up axis of the input point rotations, and it is also provided (in world space) as an FVector attribute named Normal.
+	*/
+	UPROPERTY(EditAnywhere, Category = Settings)
+	bool bPrecomputeVertexNormals = false;
+
 	UPROPERTY(EditAnywhere, Category = Settings)
 	MeshPartition::EPCGVertexModifierBoundsType BoundsType = MeshPartition::EPCGVertexModifierBoundsType::Cylinder;
 
