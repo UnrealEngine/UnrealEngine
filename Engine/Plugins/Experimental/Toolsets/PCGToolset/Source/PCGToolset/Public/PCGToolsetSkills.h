@@ -18,8 +18,6 @@ protected:
 		FString CustomInstructions = InitialInstructions;
 		CustomInstructions.ReplaceInline(TEXT("{Subgraphs}"),
 			*FString::Join(UPCGToolset::ListAvailableSubgraphs(), TEXT(", ")));
-		CustomInstructions.ReplaceInline(TEXT("{Nodes}"),
-			*FString::Join(UPCGToolset::ListNativeNodes(true), TEXT(", ")));
 		CustomInstructions.ReplaceInline(TEXT("{Examples}"),
 			*FString::Join(PCGToolsetLibrary::Graph::FindGraphPaths(
 				PCGToolsetLibrary::Constants::GetExamplesDirectories()), TEXT(", ")));
