@@ -165,6 +165,7 @@ bool VerifyFloorConstraint(const FQuat& FloorOrient)
 
 void ComputePairConstraints(
 	TArray<FSolverNodeConstraint>& OutConstraints,
+	TArray<double>& OutNodeFloorWeights,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintComputeParams& ConstraintParams,
 	double SourceScale)
@@ -190,8 +191,9 @@ void ComputePairConstraints(
 	
 	// TODO: Verify this properly resets constriants (always)
 	OutConstraints.Init({}, EdgeNodes.Num());
+	OutNodeFloorWeights.Init(0.0, SolverContext.GraphData.Nodes.Num());
 	
-	int32 NumEdges = Edges.Num();
+	const int32 NumEdges = Edges.Num();
 	
 	const FName FloorName = FName("Floor");
 	const FRelativeNodeTargetContainer& TargetContainer = SolverContext.TargetContainer;
@@ -378,6 +380,9 @@ void ComputePairConstraints(
 			WeightMultiplier = RadialDir * RadialDir;
 			if (bIsFloorConstraint)
 			{
+				// Use FloorThreshold Instead
+				SourceWeight = GetDistanceWeight(ConstraintParams.DistanceMode, ScaledSourceVertDist, ConstraintParams.FloorThreshold, ConstraintParams.DistHalfPointLambda);
+				
 				TargetOffsetVec = FVector::ZeroVector;
 				// Apply horizontal floor planting prediction
 				if (ConstraintType == ERelativeBodyNodeConstraintType::Full)
@@ -390,30 +395,57 @@ void ComputePairConstraints(
 					const FVector SourceDelta = InvSourceScale * (SourceBoneTfmA.GetLocation() - SourcePrevLoc);
 					const FVector TargetPredPos = SourceDelta + TargetPrevLoc;
 					
-					const FVector TargetPredOffset = TargetPredPos - TargetBoneTfmA.GetLocation();
-					const FVector TargetPredPlaneOffset = FVector::VectorPlaneProject(TargetPredOffset, UpDir);
-					const FVector TargetPlantOffset = ConstraintParams.FloorPlantingDeltaRate * TargetPredPlaneOffset;
+					const FVector& AnchorPos = SolverContext.DeltaData[NodeIdxA].AnchorLocation;
+					const FVector AnchorPredPos = SourceDelta + AnchorPos;
+					
+					// const FVector TargetAnchorPos = FMath::Lerp(TargetPredPos, AnchorPredPos, );
+					
+					const FVector TargetPredOffset = FVector::VectorPlaneProject(TargetPredPos - TargetBoneTfmA.GetLocation(), UpDir);
+					const FVector AnchorPredOffset = FVector::VectorPlaneProject(AnchorPredPos - TargetBoneTfmA.GetLocation(), UpDir);
+					
+					const FVector TargetPlantOffset = ConstraintParams.FloorPlantingDeltaRate * TargetPredOffset;
+					const FVector AnchorPlantOffset = ConstraintParams.FloorPlantingDeltaRate * AnchorPredOffset;
 					
 					// Have to fixup dist vec to include the horz offset to get the right drop-height
-					TargetDistVec = TargetDistVec - TargetPlantOffset;
-					// Use 3-D radial for A
-					TargetRadialA = FullRadialA;
+					const FVector TargetPlantDistVec = TargetDistVec - TargetPlantOffset;
+					const FVector AnchorPlantDistVec = TargetDistVec - AnchorPlantOffset;
+					
+					// Compute distance to plane projection then scale up by gravity projection
+					const double GravityProj = FVector::DotProduct(TargetCompNormB, UpDir);
+					const double TargetPlantNormDist = FVector::DotProduct(TargetPlantDistVec, -TargetCompNormB) / GravityProj;
+					const double AnchorPlantNormDist = FVector::DotProduct(AnchorPlantDistVec, -TargetCompNormB) / GravityProj;
+					
+					// This is a nonlinear fixed-point problem, but probably like an iter or 2 is fine (TBD)
+					double GuessFloorWeight = 0.0;
+					for (int32 Iter=0; Iter<2; ++Iter)
+					{
+						const double PredDist = FMath::Lerp(TargetPlantNormDist, AnchorPlantNormDist, GuessFloorWeight);
+						const double PredWeight = GetDistanceWeight(ConstraintParams.DistanceMode, PredDist, ConstraintParams.FloorThreshold, ConstraintParams.DistHalfPointLambda);
+						
+						GuessFloorWeight = FMath::Lerp(PredWeight, 1.0, SourceWeight);
+					}
 					
 					// TODO: Better display/differential floor weighting
 					const FVector PlaneVec = FVector::ForwardVector + FVector::RightVector;
 					const FVector WeightPlane = ConstraintParams.FloorPlantingWeightScale * PlaneVec;
+					
+					// Use 3-D radial for A
+					TargetRadialA = FullRadialA;
 					// Hacky, but these are all exact cardinal directions so don't actually need to do the inner prods
 					WeightMultiplier = WeightPlane + UpDir;
-					TargetOffsetVec = TargetPlantOffset;
+					TargetOffsetVec = FMath::Lerp(TargetPlantOffset, AnchorPlantOffset, GuessFloorWeight);
+					
+					// Need to update target dist w/ anchored guess
+					TargetDistVec = TargetDistVec - TargetOffsetVec;
+					
+					OutNodeFloorWeights[NodeIdxA] = GuessFloorWeight;
 				}
 				
 				// Compute distance to plane projection then scale up by gravity projection
 				const double GravityProj = FVector::DotProduct(TargetCompNormB, UpDir);
-				const double TargetFloorNormDist = FVector::DotProduct(TargetDistVec, -TargetCompNormB) / GravityProj;	
+				const double TargetFloorNormDist = FVector::DotProduct(TargetDistVec, -TargetCompNormB) / GravityProj;
 				const double FloorOffsetDist = (SourceVertDist - TargetFloorNormDist);
 				
-				// Use FloorThreshold Instead
-				SourceWeight = GetDistanceWeight(ConstraintParams.DistanceMode, ScaledSourceVertDist, ConstraintParams.FloorThreshold, ConstraintParams.DistHalfPointLambda);
 				// Compute floor threshold from actual threshold * scaled half-point lambda
 				// TODO: Consider implications of this heuristic
 				const double ActualFloorThreshold = ConstraintParams.DistHalfPointLambda * ConstraintParams.FloorThreshold;
@@ -424,7 +456,8 @@ void ComputePairConstraints(
 				double TargetWeight = GetDistanceWeight(ConstraintParams.DistanceMode, -TargetFloorOffset, ActualFloorThreshold, ConstraintParams.DistHalfPointLambda);
 				TargetOffsetVec += FMath::Lerp(FMath::Lerp(FloorOffsetDist, TargetFloorOffset, TargetWeight), FloorOffsetDist, SourceWeight) * UpDir;
 				// TargetOffsetVec = FMath::Lerp(FloorOffsetDist, TargetFloorOffset, TargetWeight) * UpDir;
-				Weight = ConstraintParams.FloorConstraintAmplifier * FMath::Lerp(TargetWeight, 1.0, SourceWeight);
+				const double FloorWeight = FMath::Lerp(TargetWeight, 1.0, SourceWeight);
+				Weight = ConstraintParams.FloorConstraintAmplifier * FloorWeight;
 			}
 		}
 	
@@ -771,45 +804,6 @@ void SolveConstraints(
 			return CoupledDelta + AnchorDelta + BiasDelta;
 		};
 	
-	
-	// // Make stable convex combination of anchor/coupled weights and offsets
-	// // TODO: Potentially move this to reweight post-solve deltas instead of offsets
-	// TArray<double> TargetWeights;
-	// TargetWeights.SetNumUninitialized(3*NumTargets);
-	// for (int32 OffsetIdx = 0; OffsetIdx < 3*NumTargets; ++OffsetIdx)
-	// {
-	// 	const double AnchorWeight = TargetAnchorWeights[OffsetIdx];
-	// 	const double CoupledWeight = TargetCoupledWeights[OffsetIdx];
-	// 	
-	// 	const double CoupledOffset = CoupledOffsets(OffsetIdx);
-	// 	const double AnchorOffset = AnchorOffsets(OffsetIdx);
-	// 	
-	// 	const double MaxW = FMath::Max(CoupledWeight, AnchorWeight);
-	// 	const double ScaleW = (!FMath::IsNearlyZero(MaxW)) ? (1.0 / MaxW) : 0.0;
-	// 	
-	// 	TargetWeights[OffsetIdx] = CoupledWeight + AnchorWeight;
-	// 	Offsets(OffsetIdx) = ScaleW * (CoupledWeight * CoupledOffset + AnchorWeight * AnchorOffset);
-	// }
-	//
-	// if (NumScales > 0)
-	// {
-	// 	const int32 ScaleOffsetIdx = 3*NumTargets;
-	// 	for (int32 ScaleIdx = 0; ScaleIdx < NumScales; ++ScaleIdx)
-	// 	{
-	// 		const int32 OffsetIdx = ScaleIdx + ScaleOffsetIdx;
-	// 		const int32 ScaleTargetIdx = ScaleTargets[ScaleIdx];
-	// 		
-	// 		// Approximate using max dim weights
-	// 		const double AnchorWeight = FMath::Max3(TargetAnchorWeights[ScaleTargetIdx], TargetAnchorWeights[ScaleTargetIdx+NumTargets], TargetAnchorWeights[ScaleTargetIdx+2*NumTargets]);
-	// 		const double CoupledWeight = FMath::Max3(TargetCoupledWeights[ScaleTargetIdx], TargetCoupledWeights[ScaleTargetIdx+NumTargets], TargetCoupledWeights[ScaleTargetIdx+2*NumTargets]);
-	// 		
-	// 		const double MaxW = FMath::Max(CoupledWeight, AnchorWeight);
-	// 		const double ScaleW = (!FMath::IsNearlyZero(MaxW)) ? (1.0 / MaxW) : 0.0;
-	// 		
-	// 		Offsets(OffsetIdx) = ScaleW * (CoupledWeight * CoupledOffsets(OffsetIdx) + AnchorWeight * AnchorOffsets(OffsetIdx));
-	// 	}
-	// }
-	
 	if (NumScales > 0)
 	{
 		// Clamp scale solve in range and reduce accordingly
@@ -1146,6 +1140,8 @@ void ApplyConstraintDeltas(
 void UpdateConstraintNodeDeltas(
 	FRelativeConstraintsContext& SolverContext,
 	const TArray<FRelativeConstraintSolveResult>& SolveDeltas,
+	const TArray<double>& NodeFloorWeights,
+	const double InvSourceScale,
 	bool bSolveWithPropDamping)
 {
 	TArray<FNodeTargetDeltaData>& OutDeltaData = SolverContext.DeltaData;
@@ -1159,22 +1155,37 @@ void UpdateConstraintNodeDeltas(
 	// Update source/target node velocities
 	for (int32 NodeIdx=0; NodeIdx<NodeFrameData.Num(); ++NodeIdx)
 	{
+		// Keep these around to update anchor pos
+		const FVector PrevSourceLoc = OutDeltaData[NodeIdx].PrevSourceLocation;
+		const FVector PrevAnchorLoc = OutDeltaData[NodeIdx].AnchorLocation;
+		
 		int32 SourceBoneIdx = NodeFrameData[NodeIdx].SourceSkelIndex;
 		int32 TargetBoneIdx = NodeFrameData[NodeIdx].TargetSkelIndex;
-		if (SourcePose.IsValidIndex(SourceBoneIdx))
+		
+		const bool bValidSourceBone = SourcePose.IsValidIndex(SourceBoneIdx);
+		const bool bValidTargetBone = TargetPoseOverlay.GetBasePose().IsValidIndex(TargetBoneIdx);
+		
+		// TODO: Did we need updating on only valid source/target or just update only on both valid?
+		if (! bValidSourceBone || ! bValidTargetBone)
 		{
-			const FVector BoneLoc = SourcePose[SourceBoneIdx].GetLocation();
-			const FQuat BoneRot = SourcePose[SourceBoneIdx].GetRotation();
-			// Update pos for next frame here
-			OutDeltaData[NodeIdx].PrevSourceLocation = BoneLoc;
-			OutDeltaData[NodeIdx].PrevSourceRotation = BoneRot;
+			continue;
 		}
 		
-		if (TargetPoseOverlay.GetBasePose().IsValidIndex(TargetBoneIdx))
-		{
-			const FVector BoneLoc = TargetPoseOverlay[TargetBoneIdx].GetLocation();
-			OutDeltaData[NodeIdx].PrevTargetLocation = BoneLoc;
-		}
+		const FVector SourceBoneLoc = SourcePose[SourceBoneIdx].GetLocation();
+		const FQuat SourceBoneRot = SourcePose[SourceBoneIdx].GetRotation();
+		// Update pos for next frame here
+		OutDeltaData[NodeIdx].PrevSourceLocation = SourceBoneLoc;
+		OutDeltaData[NodeIdx].PrevSourceRotation = SourceBoneRot;
+		
+		// Update target pos
+		const FVector TargetBoneLoc = TargetPoseOverlay[TargetBoneIdx].GetLocation();
+		OutDeltaData[NodeIdx].PrevTargetLocation = TargetBoneLoc;
+		
+		// Update anchor pos
+		const double Alpha = NodeFloorWeights[NodeIdx];
+		const FVector SourceDelta = InvSourceScale * (SourceBoneLoc - PrevSourceLoc);
+		const FVector AnchorExrapPos = SourceDelta + PrevAnchorLoc;
+		OutDeltaData[NodeIdx].AnchorLocation = FMath::Lerp(TargetBoneLoc, AnchorExrapPos, Alpha);
 	}
 	
 	// Update target accumulators

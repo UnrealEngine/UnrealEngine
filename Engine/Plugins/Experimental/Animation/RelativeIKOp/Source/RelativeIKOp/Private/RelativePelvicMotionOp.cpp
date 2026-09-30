@@ -274,7 +274,8 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		};
 		
 		// Compute retarget local space pairs
-		ComputePairConstraints(FrameBoneConstraints, SolverContext, ComputeParams, SourceScale);
+		TArray<double> FloorWeights;
+		ComputePairConstraints(FrameBoneConstraints, FloorWeights, SolverContext, ComputeParams, SourceScale);
 		// Apply user node weights
 		ApplyNodeWeights(GraphData);
 		
@@ -336,7 +337,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		}
 		
 		// Update delta accumulators for next frame
-		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, Settings.bSolveWithPelvisDamping);
+		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, FloorWeights, 1.0, Settings.bSolveWithPelvisDamping);
 	}
 
 #if WITH_EDITOR
@@ -945,6 +946,8 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeDeltaData(const FRelativeBodyGr
 			const FTransform SourceTfm = (SourcePose.IsValidIndex(SourceIdx)) ? SourcePose[SourceIdx] : FTransform::Identity;
 			NodeDeltaData[NodeIdx].PrevSourceLocation = SourceTfm.GetLocation();
 			NodeDeltaData[NodeIdx].PrevSourceRotation = SourceTfm.GetRotation();
+			// TODO: Not used in pelvic motion so can just zero for now
+			NodeDeltaData[NodeIdx].AnchorLocation = FVector::ZeroVector;
 			// NOTE: unused but should still probably initialize
 			NodeDeltaData[NodeIdx].AccumDeltaPos = FVector::ZeroVector;
 			NodeDeltaData[NodeIdx].AccumDeltaScale = 0.0;

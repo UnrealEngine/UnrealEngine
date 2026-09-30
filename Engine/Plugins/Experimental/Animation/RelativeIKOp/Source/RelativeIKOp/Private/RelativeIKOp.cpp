@@ -244,7 +244,8 @@ void FIKRetargetRelativeIKOp::Run(
 	};
 	
 	// Compute retarget local space pairs
-	ComputePairConstraints(FrameBoneConstraints, SolverContext, ComputeParams, SourceScale);
+	TArray<double> FloorWeights;
+	ComputePairConstraints(FrameBoneConstraints, FloorWeights, SolverContext, ComputeParams, SourceScale);
 	
 	if (Settings.bApplyImportanceWeighting)
 	{
@@ -328,7 +329,9 @@ void FIKRetargetRelativeIKOp::Run(
 		UpdateIKGoalTargets(IKGoals, TargetPoseOverlay);
 		
 		// Update delta accumulators for next frame
-		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, Settings.bSolveWithPropDamping);
+		// TODO: Handle invsourcescell better since it's used in so many places now
+		const double InvSourceScale = (Settings.bIgnoreSourceScale) ? 1.0 / SourceScale : 1.0;
+		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, FloorWeights, InvSourceScale, Settings.bSolveWithPropDamping);
 		
 		// Mark damping initialized after first solve/apply
 		bPropDampingInitialized = true;
@@ -1225,7 +1228,9 @@ void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const FRelativeBodyGraphData& G
 			NodeDeltaData[NodeIdx].PrevSourceRotation = SourceTfm.GetRotation();
 
 			int32 TargetSkelIdx = NodeFrameData[NodeIdx].TargetSkelIndex;
-			NodeDeltaData[NodeIdx].PrevTargetLocation = (TargetPoseOverlay.GetBasePose().IsValidIndex(TargetSkelIdx)) ? TargetPoseOverlay[TargetSkelIdx].GetLocation() : FVector::ZeroVector;
+			const FVector ResetTargetLoc = (TargetPoseOverlay.GetBasePose().IsValidIndex(TargetSkelIdx)) ? TargetPoseOverlay[TargetSkelIdx].GetLocation() : FVector::ZeroVector;
+			NodeDeltaData[NodeIdx].PrevTargetLocation = ResetTargetLoc;
+			NodeDeltaData[NodeIdx].AnchorLocation = ResetTargetLoc;
 
 			NodeDeltaData[NodeIdx].AccumDeltaPos = FVector::ZeroVector;
 			NodeDeltaData[NodeIdx].AccumDeltaScale = 0.0;

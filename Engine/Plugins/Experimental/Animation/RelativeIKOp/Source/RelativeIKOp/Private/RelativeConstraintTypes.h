@@ -274,6 +274,9 @@ struct FNodeTargetDeltaData
 
 	// Previous frame target location for delta/velocity plant matching
 	FVector PrevTargetLocation = FVector::ZeroVector;
+	
+	// Estimated planting anchor point
+	FVector AnchorLocation = FVector::ZeroVector;
 
 	// Integrated delta over position (for maintaining global deltas and damping)
 	FVector AccumDeltaPos = FVector::ZeroVector;
