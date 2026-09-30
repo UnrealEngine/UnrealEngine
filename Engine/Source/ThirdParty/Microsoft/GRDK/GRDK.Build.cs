@@ -240,5 +240,39 @@ public class GRDK : ModuleRules
 			Module.PublicSystemIncludePaths.Add(Path.Combine( GetPlatformIncludeDirectory(Target), IncludeSubPath));
 		}
 	}
+
+	public static void AddLegacyRedistDLL( ReadOnlyTargetRules Target, ModuleRules Module, string ExtensionDirectoryName, string Name, bool bRequired = false )
+	{
+		if (IsLegacyFolderStructure())
+		{
+			throw new BuildException("Legacy GDK folder structure should use AddLegacyExtensionDependency - calling code needs to check via IsLegacyFolderStructure");
+		}
+
+		// Modern GDK folder structure still ships the legacy-named extension redist DLLs. Stage one for third party binaries that delay-load it by its legacy name.
+		// No lib, include path or delay-load entry is added since the executable itself does not import it.
+		string RedistDir = Path.Combine(GetCurrentGDKDir(), "GRDK", "ExtensionLibraries", ExtensionDirectoryName, "Redist", "x64");
+		string DLLName = Name + ".dll";
+		if (!File.Exists(Path.Combine(RedistDir, DLLName)))
+		{
+			if (bRequired)
+			{
+				throw new BuildException($"Cannot find legacy {DLLName} redist DLL at {RedistDir} - it is required by a third party binary in this target");
+			}
+
+			Module.Logger.LogWarning("Legacy {0} redist DLL not found at {1} - it will not be staged", DLLName, RedistDir);
+			return;
+		}
+
+		Module.RuntimeDependencies.Add("$(TargetOutputDir)/" + DLLName, Path.Combine(RedistDir, DLLName), StagedFileType.SystemNonUFS);
+
+		if (Target.Type != TargetType.Editor) // prevent duplicate file errors when making installed build
+		{
+			string PDBName = Name + ".pdb";
+			if (File.Exists(Path.Combine(RedistDir, PDBName)))
+			{
+				Module.RuntimeDependencies.Add("$(TargetOutputDir)/" + PDBName, Path.Combine(RedistDir, PDBName), StagedFileType.DebugNonUFS);
+			}
+		}
+	}
 }
 
