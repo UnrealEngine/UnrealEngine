@@ -5,6 +5,7 @@
 #include "ShaderRuntimeCommon.h"
 #include "GPUReshape/DXILPhysicalBlockScan.h"
 #include "GPUReshape/DXBC/DXBCPhysicalBlockScan.h"
+#include "GPUReshape/LibCommon/ArenaAllocator.h"
 #include "GPUReshape/LLVM/LLVMBlockMetadata.h"
 #include <algorithm>
 #include <list>
@@ -934,8 +935,8 @@ static void AssignAbbreviations(const FShaderRuntimeGroupCompressionInfo& Info, 
 struct FRuntimeGroupCompressionShaderData
 {
 	FRuntimeGroupCompressionShaderData()
-		: DXBCScan(FMemStack::Get())
-		, Scan(FMemStack::Get())
+		: DXBCScan(FBitcodeArena::Get())
+		, Scan(FBitcodeArena::Get())
 	{
 	}
 
@@ -949,12 +950,12 @@ struct FRuntimeGroupCompressionShaderData
 	DXILPhysicalBlockScan Scan;
 	
 	/** All relevant blocks within this shader */
-	TArray<LLVMBlock*, TMemStackAllocator<>> FunctionBlocks;
+	TArray<LLVMBlock*, TArenaAllocator<>> FunctionBlocks;
 };
 
 bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Group, const FShaderRuntimeGroupCompressionInfo& Info)
 {
-	FMemMark Mark(FMemStack::Get());
+	FBitcodeArenaMark Mark(FBitcodeArena::Get());
 	std::list<FRuntimeGroupCompressionShaderData> Shaders;
 
 	// Parse all inbound shaders
@@ -1152,11 +1153,14 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 			return false;
 		}
 
+		// The optional chunk view points into the byte code about to be emptied
+		TArray<uint8> OptionalChunk(Shader.Chunks.OptionalChunk.GetData(), Shader.Chunks.OptionalChunk.Num());
 		Entry.ByteCode->Empty();
 
 		// Re-compose the shader chunks
 		// TODO: I wonder if we can somehow stitch in place?
 		Shader.Chunks.ShaderChunk = TConstArrayView<uint8>(Stream.GetData(), Stream.GetByteSize());
+		Shader.Chunks.OptionalChunk = TConstArrayView<uint8>(OptionalChunk.GetData(), OptionalChunk.Num());
 		ComposeShaderChunksDXBC(Shader.Chunks, Entry.Frequency, *Entry.ByteCode);
 	}
 

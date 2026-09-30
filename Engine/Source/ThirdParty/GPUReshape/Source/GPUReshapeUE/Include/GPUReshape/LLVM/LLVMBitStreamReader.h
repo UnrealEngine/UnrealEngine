@@ -28,6 +28,9 @@
 
 #include "CoreMinimal.h"
 
+// UE Change
+inline constexpr uint32_t GBitStreamQWordBits = 64u;
+
 /// Bit stream reader
 struct LLVMBitStreamReader {
     template<typename T>
@@ -67,7 +70,8 @@ struct LLVMBitStreamReader {
     /// \param fixedWidth bit width of this type
     /// \return read value
     template<typename T>
-    T Fixed(uint8_t fixedWidth = sizeof(T) * 8) {
+	// UE Change
+	FORCEINLINE T Fixed(uint8_t fixedWidth = sizeof(T) * 8) {
         // UE Change
         checkfSlow(fixedWidth <= 64, TEXT("Enum width must be less or equal to 64 bits"));
         return Variable<T>(fixedWidth);
@@ -78,7 +82,8 @@ struct LLVMBitStreamReader {
     /// \param fixedWidth bit width of this type
     /// \return read value
     template<typename T>
-    T FixedEnum(uint8_t fixedWidth = sizeof(T) * 8) {
+	// UE Change
+	FORCEINLINE T FixedEnum(uint8_t fixedWidth = sizeof(T) * 8) {
         // UE Change
         checkfSlow(fixedWidth <= 64, TEXT("Enum width must be less or equal to 64 bits"));
         return static_cast<T>(Variable<std::underlying_type_t<T>>(fixedWidth));
@@ -91,7 +96,7 @@ struct LLVMBitStreamReader {
     /// \return accumulated value
     // UE Change Begin
     template<typename T>
-    T VBR(uint8_t bitWidth) {
+	FORCEINLINE T VBR(uint8_t bitWidth) {
         using TChunk = ChunkType<T>;
 
         uint8_t chunkBitOffset = 1 << (bitWidth - 1);
@@ -159,46 +164,31 @@ struct LLVMBitStreamReader {
 
     /// Read the char6 value
     /// \return read value
-    char Char6() {
-        auto encoded = Variable<uint8_t>(6);
-
-        if (encoded <= 25) {
-            return char('a' + encoded);
-        } else if (encoded <= 51) {
-            return char('A' + encoded - 26);
-        } else if (encoded <= 61) {
-            return char('0' + encoded - 52);
-        } else if (encoded == 62) {
-            return '.';
-        } else if (encoded == 63) {
-            return '_';
-        }
-
-        // Debugging
-        // UE Change
-        checkfSlow(false, TEXT("Invalid Char6 in LLVM bit-stream"));
-
-        // Mark as failed
-        errorState = true;
-        return 0x0;
+	// UE Change Begin
+	FORCEINLINE char Char6() {
+		static constexpr char Char6Table[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._";
+		constexpr uint8_t Char6Bits = 6u;
+		return Char6Table[Variable<uint8_t>(Char6Bits)];
     }
+    // UE Change End
 
     /// Read a variable width data type
     /// \tparam T type to be used, underlying type also used for expansion
     /// \param count bit count
     /// \return read value
+    // UE Change Begin
     template<typename T>
-    T Variable(uint8_t count) {
-        uint8_t available = 64u - bitOffset;
+	FORCEINLINE T Variable(uint8_t count) {
+		const uint32_t Available = GBitStreamQWordBits - bitOffset;
+		const uint64_t Crossing = count > Available ? 1ull : 0ull;
+
+		// Touch the next qword only when the read crosses into it
+		const uint64_t Low = *ptr >> bitOffset;
+		const uint64_t High = *(ptr + Crossing) << (Available & (GBitStreamQWordBits - 1u));
+		const T data = static_cast<T>(Low | (High & (0ull - Crossing)));
+		// UE Change End
 
         T mask = static_cast<T>((1ull << count) - 1ull);
-
-        T data;
-        if (count > available) {
-            data = static_cast<T>((*ptr >> bitOffset) | (*(ptr + 1) << available));
-        } else {
-            data = static_cast<T>(*ptr >> bitOffset);
-        }
 
         bitOffset += count;
 

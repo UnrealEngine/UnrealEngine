@@ -26,6 +26,9 @@
 
 #pragma once
 
+// UE Change
+#include "GPUReshape/LibCommon/ArenaAllocator.h"
+
 // Layer
 #include "DXBCPhysicalBlock.h"
 #include "DXBCPhysicalBlockType.h"
@@ -38,7 +41,7 @@ struct DXStream;
 struct DXBCPhysicalBlockScan {
 public:
     // UE Change
-    GPURESHAPEUE_API DXBCPhysicalBlockScan(FMemStack& Allocator);
+	GPURESHAPEUE_API DXBCPhysicalBlockScan(FBitcodeArena& InArena);
 
     /// Scan the DXBC bytecode
     /// \param byteCode code start
@@ -105,9 +108,9 @@ private:
     };
 	
 	// UE Change
-	FMemStack& Allocator;
+	FBitcodeArena& Arena;
 
     /// All sections
     // UE Change
-    TArray<Section, TMemStackAllocator<>> sections;
+	TArray<Section, TArenaAllocator<>> sections;
 };

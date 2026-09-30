@@ -27,7 +27,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/MemStack.h"
+// UE Change
+#include "GPUReshape/LibCommon/ArenaAllocator.h"
 
 // Std
 #include <vector>
@@ -166,5 +167,5 @@ private:
 
     /// Stream data
     // UE Change
-    TArray<uint8_t, TMemStackAllocator<>> stream;
+	TArray<uint8_t, TArenaAllocator<>> stream;
 };

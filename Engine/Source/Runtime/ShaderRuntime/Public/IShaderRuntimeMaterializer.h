@@ -56,6 +56,15 @@ public:
 	virtual bool Materialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) = 0;
 
 	/**
+	 * Precompute the container hash, if any
+	 * @param ShaderCode Read-write shader to compute hash for
+	 * @param Table Must match runtime canonical table
+	 * @param Info Must match runtime materialization info
+	 * @return success state
+	 */
+	virtual bool PrecomputeContainerHash(TArrayView<uint8> ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info) = 0;
+
+	/**
 	 * Merge a set of canonical tables, merging occurs through canonical identities
 	 */
 	virtual void Merge(FShaderRuntimeCanonicalTable* Dest, TConstArrayView<FShaderRuntimeCanonicalTable*> Tables) = 0;

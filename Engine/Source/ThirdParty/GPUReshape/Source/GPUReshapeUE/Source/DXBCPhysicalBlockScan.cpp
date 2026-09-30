@@ -29,7 +29,7 @@
 #include "Misc/SecureHash.h"
 
 // UE Change Begin
-DXBCPhysicalBlockScan::DXBCPhysicalBlockScan(FMemStack& Allocator) : Allocator(Allocator) {
+DXBCPhysicalBlockScan::DXBCPhysicalBlockScan(FBitcodeArena& InArena) : Arena(InArena) {
 
 }
 // UE Change End

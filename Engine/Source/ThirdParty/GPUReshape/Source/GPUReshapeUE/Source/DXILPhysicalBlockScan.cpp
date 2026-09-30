@@ -29,8 +29,6 @@
 #include "GPUReshape/LLVM/LLVMBitStreamWriter.h"
 #include "GPUReshape/LLVM/LLVMBlockMetadata.h"
 
-#include "Misc/MemStack.h"
-
 /*
  * The LLVM bit-stream specification is easy to understand, that is once you've already implemented it.
  *
@@ -39,7 +37,18 @@
  * */
 
 // UE Change Begin
-DXILPhysicalBlockScan::DXILPhysicalBlockScan(FMemStack& Allocator) : Allocator(Allocator), recordAllocator(Allocator) {
+static constexpr uint8_t  GUnabbreviatedVBRWidth = 6u;
+static constexpr uint32_t GReservedAbbreviationCount = 4u;
+static constexpr uint32_t GScanRecordNone = ~0u;
+static constexpr uint32_t GShapeKindBits = 4u;
+static constexpr uint32_t GShapeKindNone = (1u << GShapeKindBits) - 1u;
+static constexpr uint32_t GShapeMaxParameters = 5u;
+static constexpr uint32_t GShapeLiteralLiteralArrayOperands = 2u;
+static constexpr uint32_t GShapeLiteralLiteralArrayElement = 4u;
+// UE Change End
+
+// UE Change Begin
+DXILPhysicalBlockScan::DXILPhysicalBlockScan(FBitcodeArena& InArena) : Arena(InArena), recordAllocator(InArena) {
 
 }
 // UE Change End
@@ -115,6 +124,80 @@ static float GetBlockRecordPreallocationFactor(LLVMReservedBlock Block)
 }
 // UE Change End
 
+// UE Change Begin
+static void AppendLocalAbbreviation(FScanBlockState& State, const LLVMBlock* Block, uint32_t MetadataCount) {
+	const uint32_t LocalCount = static_cast<uint32_t>(Block->abbreviations.Num());
+	FScanAbbreviationEntry& Entry = State.Abbreviations.AddDefaulted_GetRef();
+	Entry.Tag.type = LLVMRecordAbbreviationType::BlockLocal;
+	Entry.Tag.abbreviationId = LocalCount - 1;
+
+	// The local array may have relocated, re-point every local entry
+	for (uint32_t i = 0; i < LocalCount; i++) {
+		State.Abbreviations[MetadataCount + i].Abbreviation = &Block->abbreviations[i];
+	}
+}
+
+template<bool bByteAlignedRecords>
+DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanBlockElements(LLVMBitStreamReader& stream, LLVMBlock* block) {
+	// Metadata abbreviations take the first ids, local ones follow as they are defined
+	FScanBlockState State;
+	const uint32_t MetadataCount = block->metadata ? static_cast<uint32_t>(block->metadata->abbreviations.Num()) : 0u;
+	for (uint32_t i = 0; i < MetadataCount; i++) {
+		FScanAbbreviationEntry& Entry = State.Abbreviations.AddDefaulted_GetRef();
+		Entry.Abbreviation = &block->metadata->abbreviations[i];
+		Entry.Tag.type = LLVMRecordAbbreviationType::BlockMetadata;
+		Entry.Tag.abbreviationId = i;
+	}
+
+	const uint8_t AbbreviationSize = static_cast<uint8_t>(block->abbreviationSize);
+
+	for (;;) {
+		if constexpr (bByteAlignedRecords) {
+			stream.AlignByte();
+		}
+
+		const uint32_t AbbreviationId = stream.Fixed<uint32_t>(AbbreviationSize);
+		if (AbbreviationId == static_cast<uint32_t>(LLVMReservedAbbreviation::EndBlock)) {
+			stream.AlignDWord();
+			break;
+		}
+
+		switch (AbbreviationId) {
+			default: {
+				const uint32_t AbbreviationIndex = AbbreviationId - GReservedAbbreviationCount;
+				checkfSlow(AbbreviationIndex < static_cast<uint32_t>(State.Abbreviations.Num()), TEXT("Abbreviation id out of range"));
+				if (ScanRecord(stream, block, State.Abbreviations.GetData()[AbbreviationIndex]) != ScanResult::OK) {
+					return ScanResult::Error;
+				}
+				break;
+			}
+			case static_cast<uint32_t>(LLVMReservedAbbreviation::EnterSubBlock): {
+				block->elements.Add(LLVMBlockElement(LLVMBlockElementType::Block, static_cast<uint32_t>(block->blocks.Num())));
+				if (ScanEnterSubBlock(stream, block->blocks.Add_GetRef(new LLVMBlock())) != ScanResult::OK) {
+					return ScanResult::Error;
+				}
+				break;
+			}
+			case static_cast<uint32_t>(LLVMReservedAbbreviation::DefineAbbreviation): {
+				if (ScanAbbreviation(stream, block) != ScanResult::OK) {
+					return ScanResult::Error;
+				}
+				AppendLocalAbbreviation(State, block, MetadataCount);
+				break;
+			}
+			case static_cast<uint32_t>(LLVMReservedAbbreviation::UnabbreviatedRecord): {
+				if (ScanUnabbreviatedRecord(stream, block) != ScanResult::OK) {
+					return ScanResult::Error;
+				}
+				break;
+			}
+		}
+	}
+
+	return ScanResult::OK;
+}
+// UE Change End
+
 DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanEnterSubBlock(LLVMBitStreamReader &stream, LLVMBlock *block) {
     /*
      * LLVM Specification
@@ -171,66 +254,60 @@ DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanEnterSubBlock(LLVMB
 	block->elements.Reserve(reservedRecords);
 	// UE Change End
 
-    // Scan all abbreviations
-	for (;;) {
-		// UE Change Begin
-		// Aligned?
-		if (enableRecordByteAlignment) {
-			stream.AlignByte();
-		}
-		// UE Change End
+	// UE Change Begin
+	// The alignment flag is fixed for the whole scan, pick the loop variant once per block
+	if (enableRecordByteAlignment) {
+		return ScanBlockElements<true>(stream, block);
+	}
 
-        // Read id
-        auto abbreviationId = stream.Fixed<uint32_t>(block->abbreviationSize);
-
-        // Stop current block?
-        if (abbreviationId == static_cast<uint32_t>(LLVMReservedAbbreviation::EndBlock)) {
-            stream.AlignDWord();
-            break;
-        }
-
-        // Handle identifier
-        switch (abbreviationId) {
-            default: {
-                if (ScanRecord(stream, block, abbreviationId) != ScanResult::OK) {
-                    return ScanResult::Error;
-                }
-                break;
-            }
-
-            case static_cast<uint32_t>(LLVMReservedAbbreviation::EnterSubBlock): {
-                // Add element
-                block->elements.Add(LLVMBlockElement(LLVMBlockElementType::Block, static_cast<uint32_t>(block->blocks.Num())));
-
-                // Scan child tree
-            	// UE Change Begin
-            	// TODO: MemStack
-                if (ScanEnterSubBlock(stream, block->blocks.Add_GetRef(new LLVMBlock())) != ScanResult::OK) {
-                    return ScanResult::Error;
-                }
-            	// UE Change End
-                break;
-            }
-
-            case static_cast<uint32_t>(LLVMReservedAbbreviation::DefineAbbreviation): {
-                if (ScanAbbreviation(stream, block) != ScanResult::OK) {
-                    return ScanResult::Error;
-                }
-                break;
-            }
-
-            case static_cast<uint32_t>(LLVMReservedAbbreviation::UnabbreviatedRecord): {            	
-                if (ScanUnabbreviatedRecord(stream, block) != ScanResult::OK) {
-                    return ScanResult::Error;
-                }
-                break;
-            }
-        }
-    }
-
-    // OK
-    return ScanResult::OK;
+	return ScanBlockElements<false>(stream, block);
 }
+
+static constexpr uint32_t ShapeKey(uint32_t First, uint32_t Second, uint32_t Third, uint32_t Fourth) {
+	return First | (Second << GShapeKindBits) | (Third << (2u * GShapeKindBits)) | (Fourth << (3u * GShapeKindBits));
+}
+
+static LLVMAbbreviationShape ClassifyAbbreviationShape(const TArray<LLVMAbbreviationParameter, TArenaAllocator<>>& Parameters) {
+	const uint32_t Count = static_cast<uint32_t>(Parameters.Num());
+	
+	// Odd shape?
+	if (Count < 1 || Count > GShapeMaxParameters || Parameters[0].encoding != LLVMAbbreviationEncoding::Literal) {
+		return LLVMAbbreviationShape::Generic;
+	}
+
+	// Get key
+	uint32_t Key = 0;
+	for (uint32_t i = 1; i < GShapeMaxParameters; i++) {
+		const uint32_t Kind = i < Count ? static_cast<uint32_t>(Parameters[i].encoding) : GShapeKindNone;
+		Key |= Kind << ((i - 1) * GShapeKindBits);
+	}
+
+	static constexpr uint32_t GKindLiteral = static_cast<uint32_t>(LLVMAbbreviationEncoding::Literal);
+	static constexpr uint32_t GKindFixed = static_cast<uint32_t>(LLVMAbbreviationEncoding::Fixed);
+	static constexpr uint32_t GKindVBR = static_cast<uint32_t>(LLVMAbbreviationEncoding::VBR);
+	
+	switch (Key) {
+		case ShapeKey(GKindLiteral, GKindLiteral, static_cast<uint32_t>(LLVMAbbreviationEncoding::Array), GKindVBR):
+			return LLVMAbbreviationShape::LiteralLiteralArrayVBR;
+		case ShapeKey(GKindVBR, GKindVBR, GKindVBR, GKindLiteral):
+			return LLVMAbbreviationShape::VBRVBRVBRLiteral;
+		case ShapeKey(GKindVBR, GKindVBR, GKindLiteral, GShapeKindNone):
+			return LLVMAbbreviationShape::VBRVBRLiteral;
+		case ShapeKey(GKindVBR, GKindVBR, GKindLiteral, GKindLiteral):
+			return LLVMAbbreviationShape::VBRVBRLiteralLiteral;
+		case ShapeKey(GKindLiteral, GKindLiteral, GShapeKindNone, GShapeKindNone):
+			return LLVMAbbreviationShape::LiteralLiteral;
+		case ShapeKey(GKindVBR, GKindVBR, GKindFixed, GKindFixed):
+			return LLVMAbbreviationShape::VBRVBRFixedFixed;
+		case ShapeKey(GKindVBR, GKindVBR, GKindFixed, GShapeKindNone):
+			return LLVMAbbreviationShape::VBRVBRFixed;
+		case ShapeKey(GKindVBR, GKindLiteral, GShapeKindNone, GShapeKindNone):
+			return LLVMAbbreviationShape::VBRLiteral;
+		default:
+			return LLVMAbbreviationShape::Generic;
+	}
+}
+// UE Change End
 
 DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanAbbreviation(LLVMBitStreamReader &stream, LLVMBlock *block) {
     /*
@@ -291,6 +368,9 @@ DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanAbbreviation(LLVMBi
         }
     }
 
+	// UE Change
+	abbreviation.Shape = ClassifyAbbreviationShape(abbreviation.parameters);
+
     // OK
     return ScanResult::OK;
 }
@@ -304,25 +384,34 @@ DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanUnabbreviatedRecord
     // Add element
     block->elements.Add(LLVMBlockElement(LLVMBlockElementType::Record, static_cast<uint32_t>(block->records.Num())));
 
-    // Add record
-    LLVMRecord &record = block->records.AddDefaulted_GetRef();
+	// UE Change Begin
+	// Every field is written here or below, skip the default construction
+	const int32 RecordIndex = block->records.AddUninitialized();
+	LLVMRecord& record = block->records.GetData()[RecordIndex];
+	record.abbreviation = LLVMRecordAbbreviation();
+	record.userRecord = 0;
+	record.hasValue = 0;
+	record.sourceAnchor = GScanRecordNone;
+	record.result = GScanRecordNone;
+	record.blobSize = 0;
+	record.blob = nullptr;
 
-    // Get id
-    record.id = stream.VBR<uint32_t>(6);
+	// Decode from a local cursor
+	LLVMBitStreamReader Cursor = stream;
+	record.id = Cursor.VBR<uint32_t>(GUnabbreviatedVBRWidth);
+	const uint32_t OpCount = Cursor.VBR<uint32_t>(GUnabbreviatedVBRWidth);
+	uint64_t* Ops = recordAllocator.AllocateArray<uint64_t>(OpCount);
 
-    // Get number of operands
-    record.opCount = stream.VBR<uint32_t>(6);
+	for (uint32_t i = 0; i < OpCount; i++) {
+		Ops[i] = Cursor.VBR<uint64_t>(GUnabbreviatedVBRWidth);
+	}
 
-    // Allocate
-    record.ops = recordAllocator.AllocateArray<uint64_t>(record.opCount);
+	record.opCount = OpCount;
+	record.ops = Ops;
+	stream = Cursor;
 
-    // Scan all ops
-    for (uint32_t i = 0; i < record.opCount; i++) {
-        record.ops[i] = stream.VBR<uint64_t>(6);
-    }
-
-    // OK
-    return ScanResult::OK;
+	return ScanResult::OK;
+	// UE Change End
 }
 
 DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanBlockInfo(LLVMBitStreamReader &stream, LLVMBlock *block, uint32_t abbreviationSize) {
@@ -441,204 +530,227 @@ DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanUnabbreviatedInfoRe
     return ScanResult::OK;
 }
 
-DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanRecord(LLVMBitStreamReader &stream, LLVMBlock *block, uint32_t encodedAbbreviationId) {
-    /*
-     * LLVM Specification
-     *   Abbreviation IDs 4 and above are defined by the stream itself, and specify an abbreviated record encoding.
-     * */
+// UE Change Begin
+static FORCEINLINE uint64_t ScanTrivialAbbreviationParameter(LLVMBitStreamReader& Stream, const LLVMAbbreviationParameter& Parameter) {
+	switch (Parameter.encoding) {
+		default:
+			checkfSlow(false, TEXT("Unexpected encoding"));
+			return 0;
+		case LLVMAbbreviationEncoding::Literal:
+			return Parameter.value;
+		case LLVMAbbreviationEncoding::Fixed:
+			return Stream.Fixed<uint64_t>(static_cast<uint8_t>(Parameter.value));
+		case LLVMAbbreviationEncoding::VBR:
+			return Stream.VBR<uint64_t>(static_cast<uint8_t>(Parameter.value));
+		case LLVMAbbreviationEncoding::Char6:
+			return Stream.Char6();
+	}
+}
 
-    // Check validity
-    if (encodedAbbreviationId < 4) {
-        checkfSlow(false, TEXT("Invalid record entered"));
-        return ScanResult::Error;
-    }
+template<LLVMAbbreviationEncoding Kind>
+static FORCEINLINE uint64_t ScanKind(LLVMBitStreamReader& Cursor, const LLVMAbbreviationParameter& Parameter) {
+	if constexpr (Kind == LLVMAbbreviationEncoding::Fixed) {
+		return Cursor.Fixed<uint64_t>(static_cast<uint8_t>(Parameter.value));
+	} else if constexpr (Kind == LLVMAbbreviationEncoding::VBR) {
+		return Cursor.VBR<uint64_t>(static_cast<uint8_t>(Parameter.value));
+	} else if constexpr (Kind == LLVMAbbreviationEncoding::Char6) {
+		return Cursor.Char6();
+	} else {
+		return Parameter.value;
+	}
+}
 
+template<LLVMAbbreviationEncoding... Kinds>
+static FORCEINLINE void ScanShapeOperands(LLVMBitStreamReader& Cursor, const LLVMAbbreviationParameter* Parameters, uint64_t* Ops) {
+	uint32_t i = 0;
+	(void)((Ops[i] = ScanKind<Kinds>(Cursor, Parameters[i]), i++), ...);
+}
+
+FORCEINLINE DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanRecord(LLVMBitStreamReader &stream, LLVMBlock *block, const FScanAbbreviationEntry& Entry) {
     // Add element
     block->elements.Add(LLVMBlockElement(LLVMBlockElementType::Record, static_cast<uint32_t>(block->records.Num())));
 
-    // Add record
-    LLVMRecord &record = block->records.AddDefaulted_GetRef();
+	// Every field is written here or at the end, skip the default construction
+	const int32 RecordIndex = block->records.AddUninitialized();
+	LLVMRecord& record = block->records.GetData()[RecordIndex];
+	record.abbreviation = Entry.Tag;
+	record.userRecord = 0;
+	record.hasValue = 0;
+	record.sourceAnchor = GScanRecordNone;
+	record.result = GScanRecordNone;
+	record.blobSize = 0;
+	record.blob = nullptr;
+	const LLVMAbbreviation* abbreviation = Entry.Abbreviation;
 
-    // To index
-    uint32_t abbreviationIndex = encodedAbbreviationId - 4;
+	// Decode from a local cursor
+	LLVMBitStreamReader Cursor = stream;
+	const LLVMAbbreviationParameter* Parameters = abbreviation->parameters.GetData();
+	const uint32_t ParameterCount = static_cast<uint32_t>(abbreviation->parameters.Num());
 
-    // Get abbreviation
-    const LLVMAbbreviation *abbreviation{nullptr};
+	// Every parameter after the id yields at most one operand, arrays extend in place
+	uint32_t Capacity = ParameterCount - 1;
+	uint64_t* Ops = recordAllocator.AllocateArray<uint64_t>(Capacity);
+	uint32_t OpCount = Capacity;
+	record.id = static_cast<uint32_t>(Parameters[0].value);
 
-    // Does this block have an associated BLOCKINFO?
-    if (block->metadata) {
-        /*
-         * LLVM Specification
-         *   Any abbreviations defined in a BLOCKINFO record for the particular block type receive IDs first, in order, followed by any abbreviations defined within the block itself.
-         *   Abbreviated data records reference this ID to indicate what abbreviation they are invoking.
-         * */
+	// Straight-line decode per shape, the parameter walk for everything else
+	switch (abbreviation->Shape) {
+		case LLVMAbbreviationShape::LiteralLiteralArrayVBR: {
+			ScanShapeOperands<LLVMAbbreviationEncoding::Literal, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			const uint32_t ElementCount = static_cast<uint32_t>(Cursor.VBR<uint64_t>(GUnabbreviatedVBRWidth));
+			const uint8_t Width = static_cast<uint8_t>(Parameters[GShapeLiteralLiteralArrayElement].value);
 
-        // Part of the BLOCKINFO's set?
-        if (abbreviationIndex < static_cast<uint32_t>(block->metadata->abbreviations.Num())) {
-            abbreviation = &block->metadata->abbreviations[abbreviationIndex];
+			Ops = recordAllocator.ExtendArray<uint64_t>(Ops, Capacity, GShapeLiteralLiteralArrayOperands + ElementCount);
+			Capacity = GShapeLiteralLiteralArrayOperands + ElementCount;
+			OpCount = Capacity;
+			uint64_t* Elements = Ops + GShapeLiteralLiteralArrayOperands;
+			for (uint32_t j = 0; j < ElementCount; j++) {
+				Elements[j] = Cursor.VBR<uint64_t>(Width);
+			}
+			break;
+		}
+		case LLVMAbbreviationShape::VBRVBRVBRLiteral: {
+			ScanShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::VBRVBRLiteral: {
+			ScanShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::VBRVBRLiteralLiteral: {
+			ScanShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Literal, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::LiteralLiteral: {
+			ScanShapeOperands<LLVMAbbreviationEncoding::Literal, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::VBRVBRFixedFixed: {
+			ScanShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Fixed, LLVMAbbreviationEncoding::Fixed>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::VBRVBRFixed: {
+			ScanShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Fixed>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::VBRLiteral: {
+			ScanShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		default: {
+			return ScanRecordGeneric(stream, record, *abbreviation, Ops, Capacity);
+		}
+	}
 
-            // Set as metadata
-            record.abbreviation.type = LLVMRecordAbbreviationType::BlockMetadata;
-            record.abbreviation.abbreviationId = abbreviationIndex;
-        } else {
-            abbreviationIndex -= static_cast<uint32_t>(block->metadata->abbreviations.Num());
-        }
-    }
+	record.opCount = OpCount;
+	record.ops = Ops;
+	stream = Cursor;
 
-    // No info or beyond the info abbreviations?
-    if (!abbreviation) {
-        abbreviation = &block->abbreviations[abbreviationIndex];
-
-        // Set as local
-        record.abbreviation.type = LLVMRecordAbbreviationType::BlockLocal;
-        record.abbreviation.abbreviationId = abbreviationIndex;
-    }
-
-    // Scan id
-    record.id = static_cast<uint32_t>(ScanTrivialAbbreviationParameter(stream, abbreviation->parameters[0]));
-	
-	// TODO: You can avoid this entirely by doing a pre-pass + alloc
-
-    // Flush
-    // UE Change
-    recordOperandCache.resize(0);
-
-    // Early reserve
-    if (recordOperandCache.capacity() < abbreviation->parameters.Num() - 1) {
-        recordOperandCache.reserve(abbreviation->parameters.Num() - 1);
-    }
-
-    // Scan all ops
-    for (uint32_t i = 1; i < static_cast<uint32_t>(abbreviation->parameters.Num()); i++) {
-        const LLVMAbbreviationParameter &parameter = abbreviation->parameters[i];
-
-        // Handle encoding
-        switch (parameter.encoding) {
-            default: {
-                checkfSlow(false, TEXT("Unknown encoding"));
-                return ScanResult::Error;
-            }
-
-                /* Trivial types */
-            case LLVMAbbreviationEncoding::Literal:
-            case LLVMAbbreviationEncoding::Fixed:
-            case LLVMAbbreviationEncoding::VBR:
-            case LLVMAbbreviationEncoding::Char6: {
-                recordOperandCache.push_back(ScanTrivialAbbreviationParameter(stream, parameter));
-                break;
-            }
-
-                /* Array */
-            case LLVMAbbreviationEncoding::Array: {
-                /*
-                 * LLVM Specification
-                *    When reading an array in an abbreviated record, the first integer is a vbr6 that indicates the array length, followed by the encoded elements of the array.
-                 *   An array may only occur as the last operand of an abbreviation (except for the one final operand that gives the array’s type).
-                 * */
-
-                // Get contained type
-                const LLVMAbbreviationParameter &contained = abbreviation->parameters[++i];
-
-                // Get array count
-                auto count = stream.VBR<uint64_t>(6);
-
-                // Preallocate length
-                const uint64_t dataOffset = recordOperandCache.size();
-                recordOperandCache.resize(dataOffset + count);
-
-                // Scan all elements
-                //  ? Flatten the switch to improve inlining efforts
-                switch (contained.encoding) {
-                    default:
-                        checkfSlow(false, TEXT("Unexpected encoding"));
-                        break;
-
-                    /* Handle cases */
-                    case LLVMAbbreviationEncoding::Literal: {
-                        std::fill_n(recordOperandCache.data() + dataOffset, count, contained.value);
-                        break;
-                    }
-                    case LLVMAbbreviationEncoding::Fixed: {
-                        for (uint32_t elementIndex = 0; elementIndex < count; elementIndex++) {
-                            recordOperandCache[dataOffset + elementIndex] = stream.Fixed<uint64_t>(static_cast<uint32_t>(contained.value));
-                        }
-                        break;
-                    }
-                    case LLVMAbbreviationEncoding::VBR: {
-                        for (uint32_t elementIndex = 0; elementIndex < count; elementIndex++) {
-                            recordOperandCache[dataOffset + elementIndex] = stream.VBR<uint64_t>(static_cast<uint32_t>(contained.value));
-                        }
-                        break;
-                    }
-                    case LLVMAbbreviationEncoding::Char6: {
-                        for (uint32_t elementIndex = 0; elementIndex < count; elementIndex++) {
-                            recordOperandCache[dataOffset + elementIndex] = stream.Char6();
-                        }
-                        break;
-                    }
-                }
-
-                // Must be end
-                checkfSlow(i == abbreviation->parameters.Num() - 1, TEXT("Array contained type not last abbreviation parameter"));
-                break;
-            }
-
-                /* Blob */
-            case LLVMAbbreviationEncoding::Blob: {
-                /*
-                 * LLVM Specification
-                *    This field is emitted as a vbr6, followed by padding to a 32-bit boundary (for alignment) and an array of 8-bit objects.
-                 *    The array of bytes is further followed by tail padding to ensure that its total length is a multiple of 4 bytes.
-                 * */
-
-                // Read size
-                record.blobSize = stream.VBR<uint64_t>(6);
-
-                // Align
-                stream.AlignDWord();
-
-                // Assign blob
-                record.blob = stream.GetSafeData();
-
-                // Skip blob (takes byte count)
-                stream.Skip(static_cast<uint32_t>(record.blobSize));
-                break;
-            }
-        }
-    }
-
-    // Set op count
-    record.opCount = static_cast<uint32_t>(recordOperandCache.size());
-
-    // Allocate final records
-    record.ops = recordAllocator.AllocateArray<uint64_t>(static_cast<uint32_t>(recordOperandCache.size()));
-    std::memcpy(record.ops, recordOperandCache.data(), sizeof(uint64_t) * recordOperandCache.size());
-
-    // OK
-    return ScanResult::OK;
+	return ScanResult::OK;
 }
 
-uint64_t DXILPhysicalBlockScan::ScanTrivialAbbreviationParameter(LLVMBitStreamReader &stream, const LLVMAbbreviationParameter &parameter) {
-    switch (parameter.encoding) {
-        default:
-			checkfSlow(false, TEXT("Unexpected encoding"));
-            return 0;
+DXILPhysicalBlockScan::ScanResult DXILPhysicalBlockScan::ScanRecordGeneric(LLVMBitStreamReader& stream, LLVMRecord& record, const LLVMAbbreviation& Abbreviation, uint64_t* Ops, uint32_t Capacity) {
+	// Decode from a local cursor
+	LLVMBitStreamReader Cursor = stream;
+	const LLVMAbbreviationParameter* Parameters = Abbreviation.parameters.GetData();
+	const uint32_t ParameterCount = static_cast<uint32_t>(Abbreviation.parameters.Num());
+	record.id = static_cast<uint32_t>(ScanTrivialAbbreviationParameter(Cursor, Parameters[0]));
+	uint32_t OpCount = 0;
 
-            /* Handle cases */
-        case LLVMAbbreviationEncoding::Literal: {
-            return parameter.value;
-        }
-        case LLVMAbbreviationEncoding::Fixed: {
-            return stream.Fixed<uint64_t>(static_cast<uint32_t>(parameter.value));
-        }
-        case LLVMAbbreviationEncoding::VBR: {
-            return stream.VBR<uint64_t>(static_cast<uint32_t>(parameter.value));
-        }
-        case LLVMAbbreviationEncoding::Char6: {
-            return stream.Char6();
-        }
-    }
+	for (uint32_t i = 1; i < ParameterCount; i++) {
+		const LLVMAbbreviationParameter& parameter = Parameters[i];
+
+		switch (parameter.encoding) {
+			default: {
+				checkfSlow(false, TEXT("Unknown encoding"));
+				return ScanResult::Error;
+			}
+			case LLVMAbbreviationEncoding::Literal: {
+				Ops[OpCount++] = parameter.value;
+				break;
+			}
+			case LLVMAbbreviationEncoding::Fixed: {
+				Ops[OpCount++] = Cursor.Fixed<uint64_t>(static_cast<uint8_t>(parameter.value));
+				break;
+			}
+			case LLVMAbbreviationEncoding::VBR: {
+				Ops[OpCount++] = Cursor.VBR<uint64_t>(static_cast<uint8_t>(parameter.value));
+				break;
+			}
+			case LLVMAbbreviationEncoding::Char6: {
+				Ops[OpCount++] = Cursor.Char6();
+				break;
+			}
+			case LLVMAbbreviationEncoding::Array: {
+				const LLVMAbbreviationParameter& contained = Parameters[++i];
+				const uint32_t ElementCount = static_cast<uint32_t>(Cursor.VBR<uint64_t>(GUnabbreviatedVBRWidth));
+
+				Ops = recordAllocator.ExtendArray<uint64_t>(Ops, Capacity, OpCount + ElementCount);
+				Capacity = OpCount + ElementCount;
+				uint64_t* Elements = Ops + OpCount;
+				OpCount += ElementCount;
+
+				switch (contained.encoding) {
+					default: {
+						checkfSlow(false, TEXT("Unexpected encoding"));
+						for (uint32_t j = 0; j < ElementCount; j++) {
+							Elements[j] = 0;
+						}
+						break;
+					}
+					case LLVMAbbreviationEncoding::Literal: {
+						for (uint32_t j = 0; j < ElementCount; j++) {
+							Elements[j] = contained.value;
+						}
+						break;
+					}
+					case LLVMAbbreviationEncoding::Fixed: {
+						const uint8_t Width = static_cast<uint8_t>(contained.value);
+						for (uint32_t j = 0; j < ElementCount; j++) {
+							Elements[j] = Cursor.Fixed<uint64_t>(Width);
+						}
+						break;
+					}
+					case LLVMAbbreviationEncoding::VBR: {
+						const uint8_t Width = static_cast<uint8_t>(contained.value);
+						for (uint32_t j = 0; j < ElementCount; j++) {
+							Elements[j] = Cursor.VBR<uint64_t>(Width);
+						}
+						break;
+					}
+					case LLVMAbbreviationEncoding::Char6: {
+						for (uint32_t j = 0; j < ElementCount; j++) {
+							Elements[j] = Cursor.Char6();
+						}
+						break;
+					}
+				}
+
+				checkfSlow(i == ParameterCount - 1, TEXT("Array contained type not last abbreviation parameter"));
+				break;
+			}
+			case LLVMAbbreviationEncoding::Blob: {
+				record.blobSize = Cursor.VBR<uint64_t>(GUnabbreviatedVBRWidth);
+				Cursor.AlignDWord();
+				record.blob = Cursor.GetSafeData();
+				Cursor.Skip(static_cast<uint32_t>(record.blobSize));
+				break;
+			}
+		}
+	}
+
+	// Blob parameters yield no operand, return the slack
+	if (OpCount != Capacity) {
+		Ops = recordAllocator.ExtendArray<uint64_t>(Ops, Capacity, OpCount);
+	}
+
+	record.opCount = OpCount;
+	record.ops = Ops;
+	stream = Cursor;
+
+	return ScanResult::OK;
 }
+// UE Change End
 
 void DXILPhysicalBlockScan::Stitch(DXStream &out) {
     // Write back header
@@ -683,6 +795,102 @@ void DXILPhysicalBlockScan::DestroyBlockContents(const LLVMBlock *block) {
 }
 // UE Change End
 
+// UE Change Begin
+struct FWriteShapeEntry {
+	/** Abbreviation the encoded id refers to */
+	const LLVMAbbreviation* Abbreviation{nullptr};
+
+	/** Encode shape of the current parameters */
+	LLVMAbbreviationShape Shape{LLVMAbbreviationShape::Generic};
+};
+
+static void BuildWriteShapeTable(const LLVMBlock* block, TArray<FWriteShapeEntry, TArenaAllocator<>>& Table) {
+	const int32 MetadataCount = block->metadata ? block->metadata->abbreviations.Num() : 0;
+	Table.Reserve(MetadataCount + block->abbreviations.Num());
+
+	// Metadata abbreviations take the first ids, then the local ones
+	for (int32 i = 0; i < MetadataCount; i++) {
+		const LLVMAbbreviation& Abbreviation = block->metadata->abbreviations[i];
+		Table.Add(FWriteShapeEntry{.Abbreviation = &Abbreviation, .Shape = ClassifyAbbreviationShape(Abbreviation.parameters)});
+	}
+	for (const LLVMAbbreviation& Abbreviation : block->abbreviations) {
+		Table.Add(FWriteShapeEntry{.Abbreviation = &Abbreviation, .Shape = ClassifyAbbreviationShape(Abbreviation.parameters)});
+	}
+}
+
+template<LLVMAbbreviationEncoding Kind>
+static FORCEINLINE void WriteKind(LLVMBitStreamWriter::FCursor& Cursor, const LLVMAbbreviationParameter& Parameter, uint64_t Op) {
+	if constexpr (Kind == LLVMAbbreviationEncoding::Fixed) {
+		Cursor.Variable(Op, static_cast<uint32_t>(Parameter.value));
+	} else if constexpr (Kind == LLVMAbbreviationEncoding::VBR) {
+		Cursor.VBR(Op, static_cast<uint32_t>(Parameter.value));
+	} else if constexpr (Kind == LLVMAbbreviationEncoding::Char6) {
+		Cursor.Char6(static_cast<char>(Op));
+	}
+}
+
+template<LLVMAbbreviationEncoding... Kinds>
+static FORCEINLINE void WriteShapeOperands(LLVMBitStreamWriter::FCursor& Cursor, const LLVMAbbreviationParameter* Parameters, const uint64_t* Ops) {
+	uint32_t i = 0;
+	(void)((WriteKind<Kinds>(Cursor, Parameters[i], Ops[i]), i++), ...);
+}
+
+static void WriteRecordShaped(LLVMBitStreamWriter& stream, const FWriteShapeEntry& Entry, const LLVMRecord& record) {
+	LLVMBitStreamWriter::FCursor Cursor(stream);
+	const LLVMAbbreviationParameter* Parameters = Entry.Abbreviation->parameters.GetData();
+	const uint64_t* Ops = record.ops;
+
+	// Straight-line encode per shape, the id is a literal in every shape
+	switch (Entry.Shape) {
+		default: {
+			checkfSlow(false, TEXT("Generic shape in the shaped writer"));
+			break;
+		}
+		case LLVMAbbreviationShape::LiteralLiteralArrayVBR: {
+			const uint32_t Count = record.opCount - GShapeLiteralLiteralArrayOperands;
+			const uint32_t Width = static_cast<uint32_t>(Parameters[GShapeLiteralLiteralArrayElement].value);
+			const uint64_t* Elements = Ops + GShapeLiteralLiteralArrayOperands;
+
+			Cursor.VBR(Count, GUnabbreviatedVBRWidth);
+			for (uint32_t i = 0; i < Count; i++) {
+				Cursor.VBR(Elements[i], Width);
+			}
+			break;
+		}
+		case LLVMAbbreviationShape::VBRVBRVBRLiteral: {
+			WriteShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::VBRVBRLiteral: {
+			WriteShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::VBRVBRLiteralLiteral: {
+			WriteShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Literal, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::LiteralLiteral: {
+			WriteShapeOperands<LLVMAbbreviationEncoding::Literal, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::VBRVBRFixedFixed: {
+			WriteShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Fixed, LLVMAbbreviationEncoding::Fixed>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::VBRVBRFixed: {
+			WriteShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Fixed>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+		case LLVMAbbreviationShape::VBRLiteral: {
+			WriteShapeOperands<LLVMAbbreviationEncoding::VBR, LLVMAbbreviationEncoding::Literal>(Cursor, Parameters + 1, Ops);
+			break;
+		}
+	}
+
+	Cursor.Commit();
+}
+// UE Change End
+
 DXILPhysicalBlockScan::WriteResult DXILPhysicalBlockScan::WriteSubBlock(LLVMBitStreamWriter &stream, const LLVMBlock *block) {
     /*
      * LLVM Specification
@@ -712,6 +920,11 @@ DXILPhysicalBlockScan::WriteResult DXILPhysicalBlockScan::WriteSubBlock(LLVMBitS
 	if (block->blockScanData) {
 		return WriteBlockScanData(stream, block, lengthPos);
 	}
+	// UE Change End
+
+	// UE Change Begin
+	TArray<FWriteShapeEntry, TArenaAllocator<>> ShapeTable;
+	BuildWriteShapeTable(block, ShapeTable);
 	// UE Change End
 
     // Write according to element order
@@ -788,7 +1001,15 @@ DXILPhysicalBlockScan::WriteResult DXILPhysicalBlockScan::WriteSubBlock(LLVMBitS
                     stream.Fixed<uint32_t>(encodedAbbreviationId, static_cast<uint8_t>(block->abbreviationSize));
 
                     // Write contents
-                    result = WriteRecord(stream, block, record);
+					// UE Change Begin
+					const FWriteShapeEntry& Entry = ShapeTable[static_cast<int32>(encodedAbbreviationId - GReservedAbbreviationCount)];
+					if (Entry.Shape == LLVMAbbreviationShape::Generic) {
+						result = WriteRecord(stream, block, record);
+					} else {
+						WriteRecordShaped(stream, Entry, record);
+						result = WriteResult::OK;
+					}
+					// UE Change End
                 } else {
                     // Write id
                     stream.Fixed<uint32_t>(static_cast<uint32_t>(LLVMReservedAbbreviation::UnabbreviatedRecord), static_cast<uint8_t>(block->abbreviationSize));
@@ -945,20 +1166,83 @@ DXILPhysicalBlockScan::WriteResult DXILPhysicalBlockScan::WriteUnabbreviatedReco
     *   [UNABBREV_RECORD, codevbr6, numopsvbr6, op0vbr6, op1vbr6, …]
     * */
 
-    // Write id
-    stream.VBR<uint32_t>(record.id, 6);
+	// UE Change Begin
+	LLVMBitStreamWriter::FCursor Cursor(stream);
 
-    // Write count
-    stream.VBR<uint32_t>(record.opCount, 6);
+	// Id and operand count
+	Cursor.VBR(record.id, GUnabbreviatedVBRWidth);
+	Cursor.VBR(record.opCount, GUnabbreviatedVBRWidth);
 
-    // Write all operands
-    for (uint32_t i = 0; i < record.opCount; i++) {
-        stream.VBR<uint64_t>(record.ops[i], 6);
-    }
+	// Operands
+	for (uint32_t i = 0; i < record.opCount; i++) {
+		Cursor.VBR(record.ops[i], GUnabbreviatedVBRWidth);
+	}
 
-    // OK
-    return WriteResult::OK;
+	Cursor.Commit();
+
+	return WriteResult::OK;
 }
+
+static FORCEINLINE bool WriteCursorOperand(LLVMBitStreamWriter::FCursor& Cursor, const LLVMAbbreviationParameter& Parameter, uint64_t Op) {
+	switch (Parameter.encoding) {
+		default: {
+			checkfSlow(false, TEXT("Unexpected encoding"));
+			return false;
+		}
+		case LLVMAbbreviationEncoding::Literal: {
+			break;
+		}
+		case LLVMAbbreviationEncoding::Fixed: {
+			Cursor.Variable(Op, static_cast<uint32_t>(Parameter.value));
+			break;
+		}
+		case LLVMAbbreviationEncoding::VBR: {
+			Cursor.VBR(Op, static_cast<uint32_t>(Parameter.value));
+			break;
+		}
+		case LLVMAbbreviationEncoding::Char6: {
+			Cursor.Char6(static_cast<char>(Op));
+			break;
+		}
+	}
+
+	return true;
+}
+
+static FORCEINLINE bool WriteCursorOperands(LLVMBitStreamWriter::FCursor& Cursor, const LLVMAbbreviationParameter& Parameter, const uint64_t* Ops, uint32_t Count) {
+	switch (Parameter.encoding) {
+		default: {
+			checkfSlow(false, TEXT("Unexpected encoding"));
+			return false;
+		}
+		case LLVMAbbreviationEncoding::Literal: {
+			break;
+		}
+		case LLVMAbbreviationEncoding::Fixed: {
+			const uint32_t Width = static_cast<uint32_t>(Parameter.value);
+			for (uint32_t i = 0; i < Count; i++) {
+				Cursor.Variable(Ops[i], Width);
+			}
+			break;
+		}
+		case LLVMAbbreviationEncoding::VBR: {
+			const uint32_t Width = static_cast<uint32_t>(Parameter.value);
+			for (uint32_t i = 0; i < Count; i++) {
+				Cursor.VBR(Ops[i], Width);
+			}
+			break;
+		}
+		case LLVMAbbreviationEncoding::Char6: {
+			for (uint32_t i = 0; i < Count; i++) {
+				Cursor.Char6(static_cast<char>(Ops[i]));
+			}
+			break;
+		}
+	}
+
+	return true;
+}
+// UE Change End
 
 DXILPhysicalBlockScan::WriteResult DXILPhysicalBlockScan::WriteRecord(LLVMBitStreamWriter &stream, const LLVMBlock *block, const LLVMRecord &record) {
     // Get abbreviation
@@ -979,113 +1263,71 @@ DXILPhysicalBlockScan::WriteResult DXILPhysicalBlockScan::WriteRecord(LLVMBitStr
     // Validate
     checkfSlow(abbreviation, TEXT("Writing abbreviated record with no abbreviation"));
 
-    // Current operand offset
-    uint32_t operandOffset{0};
+	// UE Change Begin
+	uint32_t operandOffset{0};
+	LLVMBitStreamWriter::FCursor Cursor(stream);
 
-    // Write id, usually literal parameter with no writeback
-    if (abbreviation->parameters[0].encoding != LLVMAbbreviationEncoding::Literal) {
-        WriteTrivialAbbreviationParameter(stream, abbreviation->parameters[0], record.id);
-    }
+	// Id, usually a literal parameter with no writeback
+	if (abbreviation->parameters[0].encoding != LLVMAbbreviationEncoding::Literal) {
+		WriteCursorOperand(Cursor, abbreviation->parameters[0], record.id);
+	}
 
-    // Write all operands
-    for (uint32_t i = 1; i < static_cast<uint32_t>(abbreviation->parameters.Num()); i++) {
-        const LLVMAbbreviationParameter &parameter = abbreviation->parameters[i];
+	// Operands
+	for (uint32_t i = 1; i < static_cast<uint32_t>(abbreviation->parameters.Num()); i++) {
+		const LLVMAbbreviationParameter& parameter = abbreviation->parameters[i];
 
-        // Handle encoding
-        switch (parameter.encoding) {
-            default: {
-                checkfSlow(false, TEXT("Unknown encoding"));
-                return WriteResult::Error;
-            }
+		switch (parameter.encoding) {
+			default: {
+				checkfSlow(false, TEXT("Unknown encoding"));
+				Cursor.Commit();
+				return WriteResult::Error;
+			}
+			case LLVMAbbreviationEncoding::Literal: {
+				operandOffset++;
+				break;
+			}
+			case LLVMAbbreviationEncoding::Fixed: {
+				Cursor.Variable(record.Op(operandOffset++), static_cast<uint32_t>(parameter.value));
+				break;
+			}
+			case LLVMAbbreviationEncoding::VBR: {
+				Cursor.VBR(record.Op(operandOffset++), static_cast<uint32_t>(parameter.value));
+				break;
+			}
+			case LLVMAbbreviationEncoding::Char6: {
+				Cursor.Char6(static_cast<char>(record.Op(operandOffset++)));
+				break;
+			}
+			case LLVMAbbreviationEncoding::Array: {
+				const LLVMAbbreviationParameter& contained = abbreviation->parameters[++i];
+				const uint32_t count = record.opCount - operandOffset;
 
-                /* Trivial types */
-            case LLVMAbbreviationEncoding::Literal:
-            case LLVMAbbreviationEncoding::Fixed:
-            case LLVMAbbreviationEncoding::VBR:
-            case LLVMAbbreviationEncoding::Char6: {
-                if (WriteResult result = WriteTrivialAbbreviationParameter(stream, parameter, record.Op(operandOffset++)); result != WriteResult::OK) {
-                    return result;
-                }
-                break;
-            }
+				Cursor.VBR(count, GUnabbreviatedVBRWidth);
+				if (!WriteCursorOperands(Cursor, contained, record.ops + operandOffset, count)) {
+					Cursor.Commit();
+					return WriteResult::Error;
+				}
 
-                /* Array */
-            case LLVMAbbreviationEncoding::Array: {
-                /*
-                 * LLVM Specification
-                *    When reading an array in an abbreviated record, the first integer is a vbr6 that indicates the array length, followed by the encoded elements of the array.
-                 *   An array may only occur as the last operand of an abbreviation (except for the one final operand that gives the array’s type).
-                 * */
+				operandOffset += count;
+				break;
+			}
+			case LLVMAbbreviationEncoding::Blob: {
+				Cursor.VBR(record.blobSize, GUnabbreviatedVBRWidth);
+				Cursor.Commit();
 
-                // Get contained type
-                const LLVMAbbreviationParameter &contained = abbreviation->parameters[++i];
+				// Blob bytes go straight to the stream, dword aligned
+				stream.AlignDWord();
+				checkfSlow(record.blobSize % sizeof(uint32_t) == 0, TEXT("Blob size must dword aligned"));
+				stream.WriteDWord(record.blob, static_cast<uint32_t>(record.blobSize / sizeof(uint32_t)));
+				Cursor.Open();
+				break;
+			}
+		}
+	}
 
-                // Always the last parameter
-                const uint32_t count = record.opCount - operandOffset;
+	Cursor.Commit();
 
-                // Write count
-                stream.VBR<uint64_t>(count, 6);
-
-                // Write all elements
-                for (uint32_t elementIndex = 0; elementIndex < count; elementIndex++) {
-                    if (WriteResult result = WriteTrivialAbbreviationParameter(stream, contained, record.Op(operandOffset++)); result != WriteResult::OK) {
-                        return result;
-                    }
-                }
-                break;
-            }
-
-                /* Blob */
-            case LLVMAbbreviationEncoding::Blob: {
-                /*
-                 * LLVM Specification
-                *    This field is emitted as a vbr6, followed by padding to a 32-bit boundary (for alignment) and an array of 8-bit objects.
-                 *    The array of bytes is further followed by tail padding to ensure that its total length is a multiple of 4 bytes.
-                 * */
-
-                // Write size
-                stream.VBR<uint64_t>(record.blobSize, 6);
-
-                // Align to dword
-                stream.AlignDWord();
-
-                // Write out blob, size already aligned to dword
-                checkfSlow(record.blobSize % sizeof(uint32_t) == 0, TEXT("Blob size must dword aligned"));
-                stream.WriteDWord(record.blob, static_cast<uint32_t>(record.blobSize / sizeof(uint32_t)));
-                break;
-            }
-        }
-    }
-
-    // OK
-    return WriteResult::OK;
+	return WriteResult::OK;
+	// UE Change End
 }
 
-DXILPhysicalBlockScan::WriteResult DXILPhysicalBlockScan::WriteTrivialAbbreviationParameter(LLVMBitStreamWriter &stream, const LLVMAbbreviationParameter &parameter, uint64_t op) {
-    switch (parameter.encoding) {
-        default:
-			checkfSlow(false, TEXT("Unexpected encoding"));
-            return WriteResult::Error;
-
-            /* Handle cases */
-        case LLVMAbbreviationEncoding::Literal: {
-            // No writeback, already part of the abbreviation
-            break;
-        }
-        case LLVMAbbreviationEncoding::Fixed: {
-            stream.Fixed<uint64_t>(op, static_cast<uint32_t>(parameter.value));
-            break;
-        }
-        case LLVMAbbreviationEncoding::VBR: {
-            stream.VBR<uint64_t>(op, static_cast<uint32_t>(parameter.value));
-            break;
-        }
-        case LLVMAbbreviationEncoding::Char6: {
-            stream.Char6(static_cast<char>(op));
-            break;
-        }
-    }
-
-    // OK
-    return WriteResult::OK;
-}

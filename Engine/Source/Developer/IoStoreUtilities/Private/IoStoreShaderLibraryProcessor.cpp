@@ -725,6 +725,48 @@ static void CompressShaderGroupRuntimes(
 	Group.UncompressedSize = UncompressedGroupMemory.Num();
 }
 
+static bool PrecomputeShaderGroupContainerHashes(
+	IShaderRuntimeMaterializer* Materializer,
+	FShaderRuntimeCanonicalTable* CanonicalTable,
+	const FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader,
+	const FIoStoreShaderGroupEntry& Group,
+	TArray<uint8>& UncompressedGroupMemory)
+{
+	bool bAnyFailed = false;
+
+	for (uint32 GroupShaderIdx = 0; GroupShaderIdx < Group.NumShaders; ++GroupShaderIdx)
+	{
+		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + GroupShaderIdx];
+		const FIoStoreShaderCodeEntry& Entry = IoStoreLibraryHeader.ShaderEntries[ShaderIndex];
+		const uint32 Offset = Entry.UncompressedOffsetInGroup;
+
+		uint32 Size;
+		if (GroupShaderIdx + 1 < Group.NumShaders)
+		{
+			const int32 NextShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + GroupShaderIdx + 1];
+			Size = IoStoreLibraryHeader.ShaderEntries[NextShaderIndex].UncompressedOffsetInGroup - Offset;
+		}
+		else
+		{
+			Size = Group.UncompressedSize - Offset;
+		}
+
+		// Must match materialization side
+		FShaderRuntimeMaterializationInfo Info;
+		Info.bSourceByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
+		Info.Frequency = static_cast<EShaderFrequency>(Entry.Frequency);
+
+		// Precompute in place
+		if (!Materializer->PrecomputeContainerHash(TArrayView<uint8>(UncompressedGroupMemory.GetData() + Offset, Size), CanonicalTable, Info))
+		{
+			UE_LOGF(LogIoStore, Error, "Failed to precompute the container hash of shader %d (hash %ls, frequency %d)", ShaderIndex, *IoStoreLibraryHeader.ShaderHashes[ShaderIndex].ToString(), static_cast<int32>(Entry.Frequency));
+			bAnyFailed = true;
+		}
+	}
+
+	return !bAnyFailed;
+}
+
 static TArray<uint8> CompressShaderGroup(
 	const uint8* UncompressedGroupMemory,
 	const FIoStoreShaderGroupEntry& Group,
@@ -815,7 +857,8 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 
 	// Dematerialize all tables against its canonical table, if any
 	FSerializedShaderArchiveBuffer SerializedShaders;
-	if (const FSharedMaterializationContext* Ctx = SharedCanonicalTables.Find(LibraryPlatform))
+	const FSharedMaterializationContext* Ctx = SharedCanonicalTables.Find(LibraryPlatform);
+	if (Ctx)
 	{
 		const int32 NumShaders = SourceSerializedShaders.ShaderEntries.Num();
 		const int64 OriginalSize = SourceSerializedShaders.GetTotalShaderCodeSize();
@@ -906,8 +949,10 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 	
 	FShaderRuntimeRuntimeGroupCompressionStats RuntimeStats;
 
+	std::atomic<bool> bAnyContainerHashFailed{false};
+
 	ParallelFor(CodeIoChunks.Num(),
-		[this, &IoStoreLibraryHeader, RuntimeGroupCompression, &SerializedShaders, &RuntimeStats, bCompressShaderGroup, &LibraryChunkId](int32 GroupIndex)
+		[this, &IoStoreLibraryHeader, RuntimeGroupCompression, &SerializedShaders, &RuntimeStats, bCompressShaderGroup, &LibraryChunkId, Ctx, &bAnyContainerHashFailed](int32 GroupIndex)
 		{
 			FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[GroupIndex];
 
@@ -919,6 +964,12 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 			if (RuntimeGroupCompression)
 			{
 				CompressShaderGroupRuntimes(RuntimeGroupCompression, IoStoreLibraryHeader, Group, RuntimeStats, UncompressedGroupMemory);
+			}
+
+			// Precompute the container hashes, after RGC to stay compliant
+			if (Ctx != nullptr && !PrecomputeShaderGroupContainerHashes(Ctx->Materializer, Ctx->CanonicalTable, IoStoreLibraryHeader, Group, UncompressedGroupMemory))
+			{
+				bAnyContainerHashFailed = true;
 			}
 
 			TArray<uint8> CompressedGroupMemory;
@@ -976,6 +1027,12 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 			RuntimeStats.AccumulatedOriginal.load(), RuntimeStats.AccumulatedRGC.load(),
 			static_cast<float>(RuntimeStats.AccumulatedRGC.load()) / static_cast<float>(RuntimeStats.AccumulatedOriginal.load()) * 100.0f
 		);
+	}
+
+	// Failure to sign is a total failure
+	if (bAnyContainerHashFailed)
+	{
+		UE_LOGF(LogIoStore, Fatal, "Precomputed container hash failed for '%ls'", *LibraryNameInfo.GetLibraryName());
 	}
 
 	// Calculate and log stats
@@ -1577,6 +1634,7 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 			{
 				FShaderRuntimeCanonicalTable* FrozenTable = Materializer->CreateCanonicalTable();
 				Materializer->Serialize(FrozenTable, *FrozenAr);
+				Materializer->BuildDematerializationTree(FrozenTable);
 				Materializer->Commit(FrozenTable);
 				
 				Context.CanonicalTable = FrozenTable;
@@ -1595,7 +1653,7 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 		// Serialize the shipping table (frozen or local)
 		TArray<uint8> TableData;
 		FMemoryWriter TableAr(TableData);
-		Materializer->Serialize(CanonicalTable, TableAr);
+		Materializer->Serialize(Context.CanonicalTable, TableAr);
 
 		// Create io-chunk, save it as MaterializationCanonical-[SP]
 		Context.TableChunk.ChunkId = ShaderCodeArchive::GetCanonicalTableChunkId(PlatformName);

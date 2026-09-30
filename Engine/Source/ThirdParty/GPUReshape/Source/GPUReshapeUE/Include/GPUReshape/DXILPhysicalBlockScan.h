@@ -39,11 +39,26 @@ struct LLVMBitStreamReader;
 struct LLVMBitStreamWriter;
 struct LLVMBlockMetadata;
 
+// UE Change Begin
+struct FScanAbbreviationEntry {
+	/** Abbreviation the record decodes with */
+	const LLVMAbbreviation* Abbreviation;
+
+	/** Abbreviation tag written to the scanned record */
+	LLVMRecordAbbreviation Tag;
+};
+
+struct FScanBlockState {
+	/** Abbreviation entries by encoded id past the reserved ids */
+	TArray<FScanAbbreviationEntry, TInlineAllocator<32>> Abbreviations;
+};
+// UE Change End
+
 /// DXIL LLVM decoder
 struct DXILPhysicalBlockScan {
 public:
     // UE Change Begin
-    GPURESHAPEUE_API DXILPhysicalBlockScan(FMemStack& Allocator);
+	GPURESHAPEUE_API DXILPhysicalBlockScan(FBitcodeArena& InArena);
     GPURESHAPEUE_API ~DXILPhysicalBlockScan();
     // UE Change End
 
@@ -126,18 +141,23 @@ private:
     /// \return success or traversal state
     ScanResult ScanBlockInfo(LLVMBitStreamReader& stream, LLVMBlock* block, uint32_t abbreviationSize);
 
-    /// Scan an abbreviated record
-    /// \param stream the current stream
-    /// \param block block to populate
-    /// \param encodedAbbreviationId encoded identifier for abbreviation expansion
-    /// \return success or traversal state
-    ScanResult ScanRecord(LLVMBitStreamReader& stream, LLVMBlock* block, uint32_t encodedAbbreviationId);
+	// UE Change Begin
+	template<bool bByteAlignedRecords>
+	ScanResult ScanBlockElements(LLVMBitStreamReader& stream, LLVMBlock* block);
 
-    /// Expand a trivial abbreviated parameter
-    /// \param stream the current stream
-    /// \param parameter the trivial parameter
-    /// \return expanded value
-    uint64_t ScanTrivialAbbreviationParameter(LLVMBitStreamReader& stream, const LLVMAbbreviationParameter& parameter);
+	/// Scan an abbreviated record
+	/// \param stream the current stream
+	/// \param block block to populate
+	/// \param encodedAbbreviationId encoded identifier for abbreviation expansion
+	/// \return success or traversal state
+	ScanResult ScanRecord(LLVMBitStreamReader& stream, LLVMBlock* block, const FScanAbbreviationEntry& Entry);
+
+	/// Expand a trivial abbreviated parameter
+	/// \param stream the current stream
+	/// \param parameter the trivial parameter
+	/// \return expanded value
+	ScanResult ScanRecordGeneric(LLVMBitStreamReader& stream, LLVMRecord& record, const LLVMAbbreviation& Abbreviation, uint64_t* Ops, uint32_t Capacity);
+	// UE Change End
 
 private:
     /// Result of a write operation
@@ -184,16 +204,9 @@ private:
     /// \return success state
     WriteResult WriteUnabbreviatedRecord(LLVMBitStreamWriter& stream, const LLVMRecord& record);
 
-    /// Write a a trivial abbreviation parameter
-    /// \param stream destination stream
-    /// \param parameter the parameter to be written
-    /// \param op the source opcode
-    /// \return success state
-    WriteResult WriteTrivialAbbreviationParameter(LLVMBitStreamWriter& stream, const LLVMAbbreviationParameter& parameter, uint64_t op);
-
 private:
 	// UE Change
-	FMemStack& Allocator;
+	FBitcodeArena& Arena;
 
     /// Top header
     DXILHeader header;
@@ -207,10 +220,6 @@ private:
 
     /// Current filter
     uint64_t shlBlockFilter = UINT64_MAX;
-
-    /// Cache for flat operand scanning
-    // UE Change
-	std::vector<uint64_t> recordOperandCache;
 
 	/// Shared allocator for records
 	LinearBlockAllocator<sizeof(uint64_t) * 1024u> recordAllocator;

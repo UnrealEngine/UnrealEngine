@@ -27,7 +27,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/MemStack.h"
+// UE Change
+#include "GPUReshape/LibCommon/ArenaAllocator.h"
 
 // Layer
 #include "LLVMRecord.h"
@@ -211,16 +212,16 @@ struct LLVMBlock {
 
     // UE Change Begin
     /// All child blocks
-    TArray<LLVMBlock*, TMemStackAllocator<>> blocks;
+	TArray<LLVMBlock*, TArenaAllocator<>> blocks;
 
     /// All records within this block
-    TArray<LLVMRecord, TMemStackAllocator<>> records;
+	TArray<LLVMRecord, TArenaAllocator<>> records;
 
     /// All abbreviations local to this block
-    TArray<LLVMAbbreviation, TMemStackAllocator<>> abbreviations;
+	TArray<LLVMAbbreviation, TArenaAllocator<>> abbreviations;
 
     /// Elements in declaration order
-    TArray<LLVMBlockElement, TMemStackAllocator<>> elements;
+	TArray<LLVMBlockElement, TArenaAllocator<>> elements;
     // UE Change End
 
     /// Optional metadata

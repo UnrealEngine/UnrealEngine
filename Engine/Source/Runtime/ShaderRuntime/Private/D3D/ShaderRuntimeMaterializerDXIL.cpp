@@ -3,7 +3,9 @@
 #include "D3D/ShaderRuntimeMaterializerDXIL.h"
 #include "DXBCShaderFormatHelper.h"
 #include "GPUReshape/DXILPhysicalBlockScan.h"
+#include "GPUReshape/DXBC/DXBCHeader.h"
 #include "GPUReshape/DXBC/DXBCPhysicalBlockScan.h"
+#include "GPUReshape/LibCommon/ArenaAllocator.h"
 #include "ShaderRuntimeCommon.h"
 #include "Compression/OodleDataCompression.h"
 #include "HAL/IConsoleManager.h"
@@ -187,23 +189,23 @@ struct FMaterializationTableContext
 	LLVMBlock* EmitterBlock = nullptr;
 	
 	/** Inlined (i.e., not de-materialized) records to materialized ids */
-	TMap<uint32, uint32> InlineToLocalIds;
+	TArray<uint32, TArenaAllocator<>> InlineToLocalIds;
 	
 	/** Canonical indices to materialized ids */
-	TArray<uint32> CanonicalToLocalIds;
+	TArray<uint32, TArenaAllocator<>> CanonicalToLocalIds;
 	
 	/** All heads used for indexing */
 	FMaterializationValueHeads ValueHeads;
 	
 	/** Inline value remapping, i.e., de-materialized value indexing -> materialized value indexing */
-	TArray<uint32, TMemStackAllocator<>> ValueRemap;
+	TArray<uint32, TArenaAllocator<>> ValueRemap;
 
 	/** Canonical value remapping, i.e., materialized canonical indices -> materialized value indexing */
-	TArray<uint32, TMemStackAllocator<>> CanonicalRemap;
+	TArray<uint32, TArenaAllocator<>> CanonicalRemap;
 
 	/** All pending resolves */
-	TArray<FMaterializationUnresolvedOperand> UnresolvedOperands;
-	TArray<FMaterializationUnresolvedOperand> UnresolvedAbsoluteOperands;
+	TArray<FMaterializationUnresolvedOperand, TArenaAllocator<>> UnresolvedOperands;
+	TArray<FMaterializationUnresolvedOperand, TArenaAllocator<>> UnresolvedAbsoluteOperands;
 };
 
 struct FMaterializationTypeTableContext : FMaterializationTableContext
@@ -254,7 +256,7 @@ struct FModuleMaterializationContext
 	FShaderRuntimeMaterializerDXIL::FCanonicalTable* Table = nullptr;
     
 	/** Shared allocator for records */
-	LinearBlockAllocator<sizeof(uint64_t) * 4096u> RecordAllocator{FMemStack::Get()};
+	LinearBlockAllocator<sizeof(uint64_t) * 4096u> RecordAllocator{FBitcodeArena::Get()};
 	
 	/** Child tables */
 	FMaterializationTypeTableContext  TypeTable;
@@ -263,7 +265,7 @@ struct FModuleMaterializationContext
 	FMaterializationTableContext      KindTable;
 	
 	/** All globals pending resolves */
-	TArray<FMaterializationUnresolvedOperand> UnresolvedGlobals;
+	TArray<FMaterializationUnresolvedOperand, TArenaAllocator<>> UnresolvedGlobals;
 };
 
 struct FModuleDematerializationContext
@@ -272,7 +274,7 @@ struct FModuleDematerializationContext
 	FShaderRuntimeMaterializerDXIL::FCanonicalTable* Table = nullptr;
     
 	/** Shared allocator for records */
-	LinearBlockAllocator<sizeof(uint64_t) * 1024u> RecordAllocator{FMemStack::Get()};
+	LinearBlockAllocator<sizeof(uint64_t) * 1024u> RecordAllocator{FBitcodeArena::Get()};
 	
 	/** Child tables */
 	FDematerializationTypeTableContext TypeTable;
@@ -338,6 +340,113 @@ static void UnpackOperandRange(TConstArrayView<uint8> BitRange, uint64_t* Operan
 	{
 		Operands[Index] = Reader.VBR<uint64_t>(6);
 	}
+}
+
+static uint16 NarrowCanonicalRecordId(uint32 Id)
+{
+	check(Id <= MAX_uint16);
+	return static_cast<uint16>(Id);
+}
+
+static void DecodeCanonicalOperands(TConstArrayView<uint8> BitRange, TArray<uint64_t>& Operands, uint32& OutOffset, uint32& OutCount)
+{
+	OutOffset = static_cast<uint32>(Operands.Num());
+	OutCount = GetOperandRangeCount(BitRange);
+
+	int32 First = Operands.AddUninitialized(static_cast<int32>(OutCount));
+	UnpackOperandRange(BitRange, Operands.GetData() + First);
+}
+
+static void DecodeCanonicalName(const FAnsiString& Name, TArray<ANSICHAR>& Names, uint32& OutOffset, uint16& OutLength)
+{
+	check(Name.Len() <= MAX_uint16);
+	OutOffset = static_cast<uint32>(Names.Num());
+	OutLength = static_cast<uint16>(Name.Len());
+	Names.Append(*Name, Name.Len());
+}
+
+static void WidenCanonicalName(const ANSICHAR* Name, uint32 Length, uint64_t* Out)
+{
+	for (uint32 i = 0; i < Length; i++)
+	{
+		Out[i] = static_cast<uint64_t>(Name[i]);
+	}
+}
+
+static void DecodeCanonicalRecord(const FShaderRuntimeMaterializerDXIL::LLVMCanonicalizedRecord& Record, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalBucket<FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalFunctionRecord>& Bucket, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalFunctionRecord& Decoded)
+{
+	DecodeCanonicalOperands(Record.BitRange, Bucket.Operands, Decoded.OperandOffset, Decoded.OperandCount);
+}
+
+static void DecodeCanonicalRecord(const FShaderRuntimeMaterializerDXIL::LLVMCanonicalizedTypeRecord& Record, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalBucket<FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalNamedRecord>& Bucket, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalNamedRecord& Decoded)
+{
+	Decoded.Id = NarrowCanonicalRecordId(Record.Id);
+	DecodeCanonicalOperands(Record.BitRange, Bucket.Operands, Decoded.OperandOffset, Decoded.OperandCount);
+	DecodeCanonicalName(Record.OptionalName, Bucket.Names, Decoded.NameOffset, Decoded.NameLength);
+}
+
+static void DecodeCanonicalRecord(const FShaderRuntimeMaterializerDXIL::LLVMCanonicalizedConstantRecord& Record, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalBucket<FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalConstantRecord>& Bucket, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalConstantRecord& Decoded)
+{
+	Decoded.Id = NarrowCanonicalRecordId(Record.Id);
+	Decoded.CanonicalType = Record.CanonicalType;
+	DecodeCanonicalOperands(Record.BitRange, Bucket.Operands, Decoded.OperandOffset, Decoded.OperandCount);
+}
+
+static void DecodeCanonicalRecord(const FShaderRuntimeMaterializerDXIL::LLVMCanonicalizedMetadataRecord& Record, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalBucket<FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalNamedRecord>& Bucket, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalNamedRecord& Decoded)
+{
+	Decoded.Id = NarrowCanonicalRecordId(Record.Id);
+	DecodeCanonicalOperands(Record.BitRange, Bucket.Operands, Decoded.OperandOffset, Decoded.OperandCount);
+	DecodeCanonicalName(Record.OptionalName, Bucket.Names, Decoded.NameOffset, Decoded.NameLength);
+}
+
+static void DecodeCanonicalRecord(const FShaderRuntimeMaterializerDXIL::LLVMCanonicalSymbol& Record, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalBucket<FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalSymbolRecord>& Bucket, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalSymbolRecord& Decoded)
+{
+	DecodeCanonicalName(Record.Name, Bucket.Names, Decoded.NameOffset, Decoded.NameLength);
+}
+
+template<typename TCanonical, typename TDecoded>
+static void DecodeCanonicalBucket(const FShaderRuntimeMaterializerDXIL::LLVMCanonicalizedBucket<TCanonical>& Bucket, FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalBucket<TDecoded>& Decoded)
+{
+	Decoded.Reset();
+	Decoded.Records.SetNum(Bucket.Records.Num());
+
+	for (int32 i = 0; i < Bucket.Records.Num(); i++)
+	{
+		DecodeCanonicalRecord(Bucket.Records[i], Decoded, Decoded.Records[i]);
+	}
+
+	Decoded.Operands.Shrink();
+	Decoded.Names.Shrink();
+}
+
+template<typename TDecoded>
+static void AccumulateDecodedBucket(const FShaderRuntimeMaterializerDXIL::LLVMDecodedCanonicalBucket<TDecoded>& Bucket, int32& RecordCount, int32& OperandCount, int32& NameCount, uint64& AllocatedBytes)
+{
+	RecordCount += Bucket.Records.Num();
+	OperandCount += Bucket.Operands.Num();
+	NameCount += Bucket.Names.Num();
+	AllocatedBytes += Bucket.Records.GetAllocatedSize() + Bucket.Operands.GetAllocatedSize() + Bucket.Names.GetAllocatedSize();
+}
+
+static void BuildDecodedCanonicalView(FShaderRuntimeMaterializerDXIL::FCanonicalTable* Table)
+{
+	DecodeCanonicalBucket(Table->CanonicalType, Table->DecodedType);
+	DecodeCanonicalBucket(Table->CanonicalConstant, Table->DecodedConstant);
+	DecodeCanonicalBucket(Table->CanonicalMetadata, Table->DecodedMetadata);
+	DecodeCanonicalBucket(Table->CanonicalModuleFunctions, Table->DecodedModuleFunctions);
+	DecodeCanonicalBucket(Table->CanonicalSymbols, Table->DecodedSymbols);
+
+	int32 RecordCount = 0;
+	int32 OperandCount = 0;
+	int32 NameCount = 0;
+	uint64 AllocatedBytes = 0;
+	AccumulateDecodedBucket(Table->DecodedType, RecordCount, OperandCount, NameCount, AllocatedBytes);
+	AccumulateDecodedBucket(Table->DecodedConstant, RecordCount, OperandCount, NameCount, AllocatedBytes);
+	AccumulateDecodedBucket(Table->DecodedMetadata, RecordCount, OperandCount, NameCount, AllocatedBytes);
+	AccumulateDecodedBucket(Table->DecodedModuleFunctions, RecordCount, OperandCount, NameCount, AllocatedBytes);
+	AccumulateDecodedBucket(Table->DecodedSymbols, RecordCount, OperandCount, NameCount, AllocatedBytes);
+
+	UE_LOGF(LogShaderRuntime, Display, "Decoded canonical view: %d records, %d operands, %d name characters, %.2f MiB", RecordCount, OperandCount, NameCount, static_cast<double>(AllocatedBytes) / (1024.0 * 1024.0));
 }
 
 namespace Indexing
@@ -845,7 +954,7 @@ FShaderRuntimeCanonicalTable* FShaderRuntimeMaterializerDXIL::CreateCanonicalTab
 
 void FShaderRuntimeMaterializerDXIL::Merge(FShaderRuntimeCanonicalTable* Dest, TConstArrayView<FShaderRuntimeCanonicalTable*> Tables)
 {
-	FMemMark Mark(FMemStack::Get());
+	FBitcodeArenaMark Mark(FBitcodeArena::Get());
 	
 	/**
 	 * Merge a set of canonical tables by their identities, and re-write the referencing within
@@ -876,7 +985,8 @@ void FShaderRuntimeMaterializerDXIL::Discard(FShaderRuntimeCanonicalTable* Table
 
 bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* OpaqueTable, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out)
 {
-	FMemMark Mark(FMemStack::Get());
+	FBitcodeArena& Arena = FBitcodeArena::Get();
+	FBitcodeArenaMark Mark(Arena);
 	
 	// Get the standard chunks
 	FShaderFormatChunksDXBC Chunks;
@@ -887,7 +997,7 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 	Context.Table = static_cast<FCanonicalTable*>(OpaqueTable);
 	
 	// Try to scan the DXBC container
-	DXBCPhysicalBlockScan DXBCScan(FMemStack::Get());
+	DXBCPhysicalBlockScan DXBCScan(Arena);
 	if (!DXBCScan.Scan(Chunks.ShaderChunk.GetData(), Chunks.ShaderChunk.Num()))
 	{
 		UE_LOGF(LogShaderRuntime, Error, "Failed to dematerialize, malformed DXBC chunks");
@@ -903,7 +1013,7 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 	}
 
 	// Scan the DXIL-LLVM module in its entirety
-	DXILPhysicalBlockScan Scan(FMemStack::Get());
+	DXILPhysicalBlockScan Scan(Arena);
 	Scan.SetRecordByteAlignment(Info.bSourceByteAlignedRecords);
 	if (!Scan.Scan(DXILBlock->ptr, DXILBlock->length))
 	{
@@ -1065,8 +1175,8 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 
 bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* OpaqueTable, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out)
 {
-	auto& MemStack = FMemStack::Get();
-	FMemMark Mark(MemStack);
+	FBitcodeArena& Arena = FBitcodeArena::Get();
+	FBitcodeArenaMark Mark(Arena);
 	
 	// Get the standard chunks
 	FShaderFormatChunksDXBC Chunks;
@@ -1077,7 +1187,7 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 	Context.Table = static_cast<FCanonicalTable*>(OpaqueTable);
 	
 	// Scan the DXBC-container
-	DXBCPhysicalBlockScan DXBCScan(FMemStack::Get());
+	DXBCPhysicalBlockScan DXBCScan(Arena);
 	if (!DXBCScan.Scan(Chunks.ShaderChunk.GetData(), Chunks.ShaderChunk.Num()))
 	{
 		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, malformed DXBC chunks");
@@ -1095,7 +1205,7 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 	// TODO: You could ignore some blocks
 	
 	// Scan the DXIL-LLVM module in its entirety
-	DXILPhysicalBlockScan Scan(FMemStack::Get());
+	DXILPhysicalBlockScan Scan(Arena);
 	Scan.SetRecordByteAlignment(Info.bSourceByteAlignedRecords);
 	if (!Scan.Scan(DXILBlock->ptr, DXILBlock->length))
 	{
@@ -1366,16 +1476,24 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 		Root.elements.Insert(LLVMBlockElement(LLVMBlockElementType::Record, Index), 0);
 	}
 
-	// Conservative estimation
-	// TODO: Find a better constant!
-	DXILBlock->stream.Reserve(ShaderCode.Num() * 1.5f);
+	// Conservative estimation, ratio covers the p90-p99 out/in band
+	constexpr float ReserveRatio = 2.0f;
+	DXILBlock->stream.Reserve(ShaderCode.Num() * ReserveRatio);
 
 	// Stitch the re-materialized module into the same DXIL block
 	Scan.SetRecordByteAlignment(Info.bDestByteAlignedRecords);
 	Scan.Stitch(DXILBlock->stream);
 	
+	uint32 ContainerByteCount = sizeof(DXBCHeader) + DXBCScan.GetSectionCount() * (sizeof(DXBCChunkEntryHeader) + sizeof(DXBCChunkHeader));
+
+	for (uint32 SectionIndex = 0; SectionIndex < DXBCScan.GetSectionCount(); SectionIndex++)
+	{
+		DXBCPhysicalBlock& Section = DXBCScan.GetPhysicalBlock(SectionIndex);
+		ContainerByteCount += Section.stream.GetByteSize() ? Section.stream.GetByteSize() : Section.length;
+	}
+
 	DXStream Stream;
-	Stream.Reserve(ShaderCode.Num());
+	Stream.Reserve(ContainerByteCount);
 	
 	// Stitch the DXBC container, sign it requested
 	if (!DXBCScan.Stitch(Stream, Info.bSign))
@@ -1393,6 +1511,49 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 	
 	// TODO: Timings
 
+	return true;
+}
+
+bool FShaderRuntimeMaterializerDXIL::PrecomputeContainerHash(TArrayView<uint8> ShaderCode, FShaderRuntimeCanonicalTable* OpaqueTable, const FShaderRuntimeMaterializationInfo& Info)
+{
+	// Enable signing
+	FShaderRuntimeMaterializationInfo SignedInfo = Info;
+	SignedInfo.bSign = true;
+
+	// Materialize with MD5 signing
+	TArray<uint8> Reference;
+	if (!Materialize(ShaderCode, OpaqueTable, SignedInfo, Reference))
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to precompute the container hash, materialization failed");
+		return false;
+	}
+
+	// Get the destination chunks
+	FShaderFormatChunksDXBC DestChunks;
+	DecomposeShaderChunksDXBC(ShaderCode, Info.Frequency, DestChunks);
+
+	// Get the signed chunks
+	FShaderFormatChunksDXBC SignedChunks;
+	DecomposeShaderChunksDXBC(Reference, Info.Frequency, SignedChunks);
+
+	// Health check
+	if (DestChunks.ShaderChunk.Num() < sizeof(DXBCHeader) || SignedChunks.ShaderChunk.Num() < sizeof(DXBCHeader))
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to precompute the container hash, malformed DXBC container");
+		return false;
+	}
+
+	const DXBCHeader* SignedHeader = reinterpret_cast<const DXBCHeader*>(SignedChunks.ShaderChunk.GetData());
+	
+	DXBCHeader* DestHeader = reinterpret_cast<DXBCHeader*>(ShaderCode.GetData() + (DestChunks.ShaderChunk.GetData() - ShaderCode.GetData()));
+	if (DestHeader->identifier != SignedHeader->identifier)
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to precompute the container hash, malformed DXBC container headers");
+		return false;
+	}
+
+	// Just copy over the final checksum
+	FMemory::Memcpy(DestHeader->privateChecksum, SignedHeader->privateChecksum, sizeof(DestHeader->privateChecksum));
 	return true;
 }
 
@@ -1422,6 +1583,9 @@ void FShaderRuntimeMaterializerDXIL::Serialize(FShaderRuntimeCanonicalTable* Opa
 		// Serialize the compressed table
 		FMemoryReader Ar(Data);
 		Ar << *Table;
+
+		// Decode for materialization
+		BuildDecodedCanonicalView(Table);
 	}
 	else
 	{
@@ -1581,7 +1745,7 @@ struct FMaterializationPruneEntry
 
 void FShaderRuntimeMaterializerDXIL::Prune(FShaderRuntimeCanonicalTable* DestOpaque, FShaderRuntimeCanonicalTable* SourceOpaque)
 {
-	FMemMark Mark(FMemStack::Get());
+	FBitcodeArenaMark Mark(FBitcodeArena::Get());
 	
 	// TODO: We forgot to account for the dependent byte size, original impl. had it, but got lazy
 	
@@ -1728,6 +1892,9 @@ void FShaderRuntimeMaterializerDXIL::Commit(FShaderRuntimeCanonicalTable* Opaque
 	// Mark as committed
 	auto* Table = static_cast<FCanonicalTable*>(OpaqueTable);
 	Table->bCommitted = true;
+
+	// Decode for materialization
+	BuildDecodedCanonicalView(Table);
 }
 
 void FShaderRuntimeMaterializerDXIL::BuildDematerializationTree(FShaderRuntimeCanonicalTable* OpaqueTable)
@@ -2119,7 +2286,7 @@ void FShaderRuntimeMaterializerDXIL::DematerializeCanonicalTableBlock(
 	 */
 	
 	// Record indices we decided to keep
-	TArray<TTuple<LLVMIntermediateRecord, uint32>, TMemStackAllocator<>> InlineIndices;
+	TArray<TTuple<LLVMIntermediateRecord, uint32>, TArenaAllocator<>> InlineIndices;
 	
 	// Early out
 	if (Block->records.IsEmpty())
@@ -2332,16 +2499,16 @@ void FShaderRuntimeMaterializerDXIL::MaterializeModuleFunctionRecord(FModuleMate
 	if (Record.opCount == 1)
 	{
 		// Function canonical
-		LLVMCanonicalizedRecord& CanonicalRecord = Context.Table->CanonicalModuleFunctions.Records[Record.Op32(0)];
+		const LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalFunctionRecord>& DecodedBucket = Context.Table->DecodedModuleFunctions;
+		check(DecodedBucket.Records.Num() == Context.Table->CanonicalModuleFunctions.Records.Num());
 	
-		// Unpack literals
-		TArray<uint64_t, TInlineAllocator<64>> Operands;
-		UnpackOperandRange(CanonicalRecord.BitRange, Operands);
+		const LLVMDecodedCanonicalFunctionRecord& CanonicalRecord = DecodedBucket.Records[Record.Op32(0)];
+		const uint64_t* CanonicalOperands = DecodedBucket.Operands.GetData() + CanonicalRecord.OperandOffset;
 		
 		// Setup record
-		Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Operands.Num());
-		Record.opCount = Operands.Num();
-		FMemory::Memcpy(Record.ops, Operands.GetData(), Operands.NumBytes());
+		Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(CanonicalRecord.OperandCount);
+		Record.opCount = CanonicalRecord.OperandCount;
+		FMemory::Memcpy(Record.ops, CanonicalOperands, CanonicalRecord.OperandCount * sizeof(uint64_t));
 	
 		// Materialize the function type
 		Record.ops[0] = MaterializeType(Context, Record.ops[0]);
@@ -2638,7 +2805,7 @@ void FShaderRuntimeMaterializerDXIL::MaterializeFunctionTableReferences(FModuleM
 	}
 	
 	// Cleanup
-	Context.ValueTable.UnresolvedOperands.Empty();
+	Context.ValueTable.UnresolvedOperands.Reset();
 
 	// Reset the value anchor
 	Context.ValueTable.ValueHeads.MaxDematerializedValueAllocator = FMath::Max(Context.ValueTable.ValueHeads.DematerializedValueAllocator, Context.ValueTable.ValueHeads.MaxDematerializedValueAllocator);
@@ -2649,6 +2816,9 @@ void FShaderRuntimeMaterializerDXIL::MaterializeTypeTableReferences(FModuleMater
 {
 	// Number of inlined records
 	uint32 NumSourceRecords = Block->records.Num();
+	
+	// Upper bound on inline ids, avoids growth during the loop below
+	Context.TypeTable.InlineToLocalIds.Reserve(NumSourceRecords);
 	
 	// Last name record waiting to be assigned
 	uint32 LastNameRecord = UINT32_MAX;
@@ -2711,7 +2881,7 @@ void FShaderRuntimeMaterializerDXIL::MaterializeTypeTableReferences(FModuleMater
 		// Allocate LLVM value
 		if (EnumHasAnyFlags(Result, EMaterializationResult::Value))
 		{
-			Context.TypeTable.InlineToLocalIds.Add(Context.TypeTable.ValueHeads.DematerializedValueAllocator, Id);
+			Context.TypeTable.InlineToLocalIds.Add(Id);
 			Record.sourceAnchor = Context.TypeTable.ValueHeads.DematerializedValueAllocator++;
 		}
 	
@@ -2991,7 +3161,7 @@ void FShaderRuntimeMaterializerDXIL::MaterializeAttachmentTableReferences(FModul
 
 void FShaderRuntimeMaterializerDXIL::DematerializeMetaKindTypeTable(FModuleDematerializationContext& Context, LLVMBlock* Block)
 {
-	TArray<uint32, TMemStackAllocator<>> InlineIndices;
+	TArray<uint32, TArenaAllocator<>> InlineIndices;
 	
 	for (int32 i = 0; i < Block->records.Num(); i++)
 	{
@@ -3795,7 +3965,7 @@ void FShaderRuntimeMaterializerDXIL::StitchFunctionTable(FModuleMaterializationC
 	}
 	
 	// Cleanup
-	Context.ValueTable.UnresolvedOperands.Empty();
+	Context.ValueTable.UnresolvedOperands.Reset();
 	
 	// Make sure that existing literal and fixed abbreviation operands can accomodate
 	InflateAbbreviations(Block);
@@ -4829,30 +4999,30 @@ uint32_t FShaderRuntimeMaterializerDXIL::MaterializeType(FModuleMaterializationC
 		return Absolute;
 	}
 	
-	LLVMCanonicalizedTypeRecord& CanonicalRecord = Context.Table->CanonicalType.Records[CanonicalIndex];
+	const LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalNamedRecord>& DecodedBucket = Context.Table->DecodedType;
+	check(DecodedBucket.Records.Num() == Context.Table->CanonicalType.Records.Num());
+
+	const LLVMDecodedCanonicalNamedRecord& CanonicalRecord = DecodedBucket.Records[CanonicalIndex];
+	const uint64_t* CanonicalOperands = DecodedBucket.Operands.GetData() + CanonicalRecord.OperandOffset;
 	
 	// Create record
 	LLVMRecord Record;
 	Record.id = CanonicalRecord.Id;
-	Record.opCount = GetOperandRangeCount(CanonicalRecord.BitRange);
-	Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Record.opCount);
-	UnpackOperandRange(CanonicalRecord.BitRange, Record.ops);
+	Record.opCount = CanonicalRecord.OperandCount;
+	Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(CanonicalRecord.OperandCount);
+	FMemory::Memcpy(Record.ops, CanonicalOperands, CanonicalRecord.OperandCount * sizeof(uint64_t));
 
 	// Pull in implicit dependencies
 	MaterializeTypeReferences(Context, Record, true);
 	
 	// If named, add it
-	if (!CanonicalRecord.OptionalName.IsEmpty())
+	if (CanonicalRecord.NameLength > 0)
 	{
 		LLVMRecord NameRecord{};
 		NameRecord.id = static_cast<uint32>(LLVMTypeRecord::StructName);
-		NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(CanonicalRecord.OptionalName.Len());
-		NameRecord.opCount = CanonicalRecord.OptionalName.Len();
-				
-		for (int32 i = 0; i < CanonicalRecord.OptionalName.Len(); i++)
-		{
-			NameRecord.ops[i] = CanonicalRecord.OptionalName[i];
-		}
+		NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(CanonicalRecord.NameLength);
+		NameRecord.opCount = CanonicalRecord.NameLength;
+		WidenCanonicalName(DecodedBucket.Names.GetData() + CanonicalRecord.NameOffset, CanonicalRecord.NameLength, NameRecord.ops);
 				
 		Context.TypeTable.EmitterBlock->AddRecord(NameRecord);
 	}
@@ -4878,7 +5048,11 @@ uint32_t FShaderRuntimeMaterializerDXIL::MaterializeConstant(FModuleMaterializat
 		return Absolute;
 	}
 
-	LLVMCanonicalizedConstantRecord& CanonicalRecord = Context.Table->CanonicalConstant.Records[CanonicalIndex];
+	const LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalConstantRecord>& DecodedBucket = Context.Table->DecodedConstant;
+	check(DecodedBucket.Records.Num() == Context.Table->CanonicalConstant.Records.Num());
+
+	const LLVMDecodedCanonicalConstantRecord& CanonicalRecord = DecodedBucket.Records[CanonicalIndex];
+	const uint64_t* CanonicalOperands = DecodedBucket.Operands.GetData() + CanonicalRecord.OperandOffset;
 	
 	// Pull in type dependency
 	uint32 AbsoluteTypeIndex = MaterializeType(Context, CanonicalRecord.CanonicalType);
@@ -4886,9 +5060,9 @@ uint32_t FShaderRuntimeMaterializerDXIL::MaterializeConstant(FModuleMaterializat
 	// Create record
 	LLVMRecord Record;
 	Record.id = CanonicalRecord.Id;
-	Record.opCount = GetOperandRangeCount(CanonicalRecord.BitRange);
-	Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Record.opCount);
-	UnpackOperandRange(CanonicalRecord.BitRange, Record.ops);
+	Record.opCount = CanonicalRecord.OperandCount;
+	Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(CanonicalRecord.OperandCount);
+	FMemory::Memcpy(Record.ops, CanonicalOperands, CanonicalRecord.OperandCount * sizeof(uint64_t));
 	
 	// Pull in implicit dependencies
 	MaterializeConstantReferences(Context, Record, true);
@@ -4926,30 +5100,30 @@ uint32_t FShaderRuntimeMaterializerDXIL::MaterializeMetadata(FModuleMaterializat
 		return KindIndex;
 	}
 	
-	LLVMCanonicalizedMetadataRecord& CanonicalRecord = Context.Table->CanonicalMetadata.Records[CanonicalIndex];
+	const LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalNamedRecord>& DecodedBucket = Context.Table->DecodedMetadata;
+	check(DecodedBucket.Records.Num() == Context.Table->CanonicalMetadata.Records.Num());
+
+	const LLVMDecodedCanonicalNamedRecord& CanonicalRecord = DecodedBucket.Records[CanonicalIndex];
+	const uint64_t* CanonicalOperands = DecodedBucket.Operands.GetData() + CanonicalRecord.OperandOffset;
 	
 	// Create record
 	LLVMRecord Record;
 	Record.id = CanonicalRecord.Id;
-	Record.opCount = GetOperandRangeCount(CanonicalRecord.BitRange);
-	Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Record.opCount);
-	UnpackOperandRange(CanonicalRecord.BitRange, Record.ops);
+	Record.opCount = CanonicalRecord.OperandCount;
+	Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(CanonicalRecord.OperandCount);
+	FMemory::Memcpy(Record.ops, CanonicalOperands, CanonicalRecord.OperandCount * sizeof(uint64_t));
 	
 	// Pull in implicit dependencies
 	MaterializeMetadataReferences(Context, Record, true);
 	
 	// If named, add it
-	if (!CanonicalRecord.OptionalName.IsEmpty())
+	if (CanonicalRecord.NameLength > 0)
 	{
 		LLVMRecord NameRecord{};
 		NameRecord.id = static_cast<uint32>(LLVMMetadataRecord::Name);
-		NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(CanonicalRecord.OptionalName.Len());
-		NameRecord.opCount = CanonicalRecord.OptionalName.Len();
-				
-		for (int32 i = 0; i < CanonicalRecord.OptionalName.Len(); i++)
-		{
-			NameRecord.ops[i] = CanonicalRecord.OptionalName[i];
-		}
+		NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(CanonicalRecord.NameLength);
+		NameRecord.opCount = CanonicalRecord.NameLength;
+		WidenCanonicalName(DecodedBucket.Names.GetData() + CanonicalRecord.NameOffset, CanonicalRecord.NameLength, NameRecord.ops);
 				
 		Context.MetaTable.EmitterBlock->AddRecord(NameRecord);
 	}
@@ -4975,24 +5149,24 @@ uint32_t FShaderRuntimeMaterializerDXIL::MaterializeKind(FModuleMaterializationC
 		return KindIndex;
 	}
 
-	LLVMCanonicalSymbol& CanonicalRecord = Context.Table->CanonicalSymbols.Records[CanonicalIndex];
+	const LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalSymbolRecord>& DecodedBucket = Context.Table->DecodedSymbols;
+	check(DecodedBucket.Records.Num() == Context.Table->CanonicalSymbols.Records.Num());
+
+	const LLVMDecodedCanonicalSymbolRecord& CanonicalRecord = DecodedBucket.Records[CanonicalIndex];
+	const ANSICHAR* CanonicalName = DecodedBucket.Names.GetData() + CanonicalRecord.NameOffset;
 	
 	// Create record
 	LLVMRecord Record;
 	Record.id = static_cast<uint32_t>(LLVMMetadataRecord::Kind);
-	Record.opCount = CanonicalRecord.Name.Len() + 1;
+	Record.opCount = CanonicalRecord.NameLength + 1;
 	Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Record.opCount);
 	
 	// Allocate canonical index
 	uint32 Id = Context.KindTable.ValueHeads.LinearCanonicalAllocator++;
 	Record.result = Id;
 	Record.ops[0] = Id;
+	WidenCanonicalName(CanonicalName, CanonicalRecord.NameLength, Record.ops + 1);
 	
-	for (int32 i = 0; i < CanonicalRecord.Name.Len(); i++)
-	{
-		Record.ops[i + 1] = CanonicalRecord.Name[i];
-	}
-
 	// Add it
 	Context.KindTable.EmitterBlock->AddRecord(Record);
 	Context.KindTable.CanonicalToLocalIds[CanonicalIndex] = Id;

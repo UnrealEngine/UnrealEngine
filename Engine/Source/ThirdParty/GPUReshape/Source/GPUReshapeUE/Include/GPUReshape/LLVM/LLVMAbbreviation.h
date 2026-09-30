@@ -26,14 +26,34 @@
 
 #pragma once
 
-#include "Misc/MemStack.h"
+// UE Change
+#include "GPUReshape/LibCommon/ArenaAllocator.h"
 
 // Layer
 #include "LLVMHeader.h"
+
+// UE Change Begin
+enum class LLVMAbbreviationShape : uint8_t {
+	Generic,
+	LiteralLiteralArrayVBR,
+	VBRVBRVBRLiteral,
+	VBRVBRLiteral,
+	VBRVBRLiteralLiteral,
+	LiteralLiteral,
+	VBRVBRFixedFixed,
+	VBRVBRFixed,
+	VBRLiteral
+};
+// UE Change End
 
 /// LLVM Record Abbreviation
 struct LLVMAbbreviation {
     /// All parameters of this abbreviation for later expansion
     // UE Change
-    TArray<LLVMAbbreviationParameter, TMemStackAllocator<>> parameters;
+	TArray<LLVMAbbreviationParameter, TArenaAllocator<>> parameters;
+
+	// UE Change Begin
+	/** Decode shape of the parameters */
+	LLVMAbbreviationShape Shape{LLVMAbbreviationShape::Generic};
+	// UE Change End
 };

@@ -27,7 +27,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/MemStack.h"
+// UE Change
+#include "GPUReshape/LibCommon/ArenaAllocator.h"
 
 // Std
 #include <vector>
@@ -36,7 +37,7 @@ template<size_t BLOCK_SIZE>
 struct LinearBlockAllocator {
     // UE Change Begin
     /// Constructor
-    LinearBlockAllocator(FMemStack& allocators) : allocators(allocators) {
+	LinearBlockAllocator(FBitcodeArena& InArena) : Arena(InArena) {
 
     }
 
@@ -57,7 +58,7 @@ struct LinearBlockAllocator {
 
     	// Allow for unexpected sizes on arrays
     	if (size > BLOCK_SIZE) {
-    		return reinterpret_cast<T*>(allocators.PushBytes(size, alignof(T)));
+			return reinterpret_cast<T*>(Arena.Allocate(size, static_cast<uint32>(alignof(T))));
     	}
 
     	// Push new block
@@ -67,6 +68,29 @@ struct LinearBlockAllocator {
     	return reinterpret_cast<T*>(block.data);
     }
     // UE Change End
+
+	// UE Change Begin
+	template<typename T>
+	T* ExtendArray(T* Array, uint32_t OldCount, uint32_t NewCount) {
+		uint8_t* OldTop = reinterpret_cast<uint8_t*>(Array) + sizeof(T) * OldCount;
+		uint8_t* NewTop = reinterpret_cast<uint8_t*>(Array) + sizeof(T) * NewCount;
+
+		// Last allocation in the current block?
+		if (LIKELY(OldTop == blockTop && NewTop <= blockEnd)) {
+			blockTop = NewTop;
+			return Array;
+		}
+
+		// Relocate
+		T* Relocated = AllocateArray<T>(NewCount);
+		const uint32_t CopyCount = FMath::Min(OldCount, NewCount);
+		if (CopyCount > 0) {
+			FMemory::Memcpy(Relocated, Array, sizeof(T) * CopyCount);
+		}
+
+		return Relocated;
+	}
+	// UE Change End
 
 private:
     struct Block {
@@ -85,13 +109,13 @@ private:
         Block& block = blocks.emplace_back();
         block.tail = length;
         // UE Change
-        block.data = allocators.PushBytes(block.tail, 8);
+		block.data = Arena.Allocate(block.tail, GBitcodeArenaNarrowAlignment);
         return block;
     }
 
 private:
     // UE Change
-    FMemStack& allocators;
+	FBitcodeArena& Arena;
 
     /// All allocated blocks
     std::vector<Block> blocks;

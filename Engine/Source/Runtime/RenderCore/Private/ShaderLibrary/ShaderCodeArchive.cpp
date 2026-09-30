@@ -3376,10 +3376,15 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	TArray<uint8> MaterializedData;
 	if (MaterializationTableRef)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreShaderCodeArchive::MaterializeShader);
+
 		// Shader runtime compression produces byte aligned records
 		FShaderRuntimeMaterializationInfo Info;
 		Info.bSourceByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
 		Info.Frequency = static_cast<EShaderFrequency>(ShaderEntry.Frequency);
+
+		// The cook stored the materialized container hash, the stitch passes it through
+		Info.bSign = false;
 		
 		if (!MaterializationTableRef->Materializer->Materialize(
 			TConstArrayView<uint8>(ShaderCode, ShaderSize),

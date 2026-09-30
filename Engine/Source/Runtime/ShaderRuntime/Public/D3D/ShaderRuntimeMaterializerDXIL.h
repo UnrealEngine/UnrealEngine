@@ -28,6 +28,7 @@ public:
 	virtual void Discard(FShaderRuntimeCanonicalTable* Table) override;
 	virtual bool Dematerialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) override;
 	virtual bool Materialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) override;
+	virtual bool PrecomputeContainerHash(TArrayView<uint8> ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info) override;
 	virtual void Serialize(FShaderRuntimeCanonicalTable* Table, FArchive& Ar) override;
 	virtual void BuildDematerializationTree(FShaderRuntimeCanonicalTable* Table) override;
 	virtual void Dump(FShaderRuntimeCanonicalTable* Table, bool bVerbose) override;
@@ -224,6 +225,77 @@ public:
 		TMap<uint32, FStructuralIdentityHash> MemoizedHashes;
 	};
 	
+	struct LLVMDecodedCanonicalFunctionRecord
+	{
+		/** Offset of the first operand in the bucket operands */
+		uint32 OperandOffset = 0;
+
+		/** Number of operands */
+		uint32 OperandCount = 0;
+	};
+
+	struct LLVMDecodedCanonicalConstantRecord
+	{
+		/** Offset of the first operand in the bucket operands */
+		uint32 OperandOffset = 0;
+
+		/** Number of operands */
+		uint32 OperandCount = 0;
+
+		/** Canonical type of this record */
+		uint32 CanonicalType = UINT32_MAX;
+
+		/** Identifier of this record */
+		uint16 Id = 0;
+	};
+
+	struct LLVMDecodedCanonicalNamedRecord
+	{
+		/** Offset of the first operand in the bucket operands */
+		uint32 OperandOffset = 0;
+
+		/** Number of operands */
+		uint32 OperandCount = 0;
+
+		/** Offset of the first character in the bucket names */
+		uint32 NameOffset = 0;
+
+		/** Number of name characters */
+		uint16 NameLength = 0;
+
+		/** Identifier of this record */
+		uint16 Id = 0;
+	};
+
+	struct LLVMDecodedCanonicalSymbolRecord
+	{
+		/** Offset of the first character in the bucket names */
+		uint32 NameOffset = 0;
+
+		/** Number of name characters */
+		uint16 NameLength = 0;
+	};
+
+	template<typename TRecord>
+	struct LLVMDecodedCanonicalBucket
+	{
+		void Reset()
+		{
+			Records.Reset();
+			Operands.Reset();
+			Names.Reset();
+		}
+
+		/** Canonical index -> decoded record */
+		TArray<TRecord> Records;
+
+		/** Operands of all records */
+		TArray<uint64_t> Operands;
+
+		/** Name characters of all records */
+		TArray<ANSICHAR> Names;
+	};
+
 	struct FCanonicalTable : FShaderRuntimeCanonicalTable
 	{
 		friend void operator<<(FArchive& Ar, FCanonicalTable& Table)
@@ -256,6 +328,12 @@ public:
 
 			CanonicalModuleFunctions.Records.Empty();
 			CanonicalModuleFunctions.Ids.Empty();
+
+			DecodedType.Reset();
+			DecodedConstant.Reset();
+			DecodedMetadata.Reset();
+			DecodedModuleFunctions.Reset();
+			DecodedSymbols.Reset();
 		}
 		
 		bool bCommitted = false;
@@ -265,6 +343,12 @@ public:
 		LLVMCanonicalizedBucket<LLVMCanonicalizedMetadataRecord> CanonicalMetadata;
 		LLVMCanonicalizedBucket<LLVMCanonicalizedRecord>         CanonicalModuleFunctions;
 		LLVMCanonicalizedBucket<LLVMCanonicalSymbol>             CanonicalSymbols;
+
+		LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalNamedRecord> DecodedType;
+		LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalConstantRecord> DecodedConstant;
+		LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalNamedRecord> DecodedMetadata;
+		LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalFunctionRecord> DecodedModuleFunctions;
+		LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalSymbolRecord> DecodedSymbols;
 	};
 	
 private:

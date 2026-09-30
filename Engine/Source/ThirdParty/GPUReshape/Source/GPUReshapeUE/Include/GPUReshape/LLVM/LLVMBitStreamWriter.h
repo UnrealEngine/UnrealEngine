@@ -35,6 +35,11 @@ struct LLVMBitStreamWriter {
     template<typename T>
     using ChunkType = std::conditional_t<(sizeof(T) > 4), uint64_t, uint32_t>;
 
+	// UE Change Begin
+	static constexpr uint32_t GBitStreamWordBits = 64;
+	static constexpr uint32_t GBitStreamChar6Width = 6;
+	// UE Change End
+
     /// Position within the stream
     struct Position {
         /// Determinet the dword delta
@@ -54,6 +59,98 @@ struct LLVMBitStreamWriter {
         uint64_t offset;
         uint8_t bitOffset;
     };
+
+	// UE Change Begin
+	struct FCursor {
+		FORCEINLINE explicit FCursor(LLVMBitStreamWriter& InWriter) : Writer(InWriter) {
+			Open();
+		}
+
+		FORCEINLINE void Open() {
+			Ptr = Writer.ptr;
+			Word = *Ptr;
+			BitOffset = Writer.bitOffset;
+		}
+
+		FORCEINLINE void Commit() {
+			*Ptr = Word;
+			Writer.ptr = Ptr;
+			Writer.bitOffset = static_cast<uint8_t>(BitOffset);
+		}
+
+		FORCEINLINE void Variable(uint64_t Value, uint32_t Count) {
+			checkfSlow(Count == GBitStreamWordBits || Value < (1ull << Count), TEXT("Value exceeds fixed-width field capacity"));
+
+			const uint32_t Available = GBitStreamWordBits - BitOffset;
+			Word |= Value << BitOffset;
+
+			// Fits?
+			if (LIKELY(Count < Available)) {
+				BitOffset += Count;
+				return;
+			}
+
+			// Spill into the next word
+			*Ptr = Word;
+			Ptr = Writer.stream.NextWord64();
+			Word = (Count > Available) ? (Value >> Available) : 0;
+			BitOffset = Count - Available;
+		}
+
+		FORCEINLINE void VBR(uint64_t Value, uint32_t Width) {
+			const uint8_t ContinuationBit = static_cast<uint8_t>(1u << (Width - 1));
+			const uint64_t Mask = static_cast<uint64_t>(ContinuationBit) - 1;
+
+			// Single chunk?
+			if (LIKELY(Value <= Mask)) {
+				Variable(Value, Width);
+				return;
+			}
+
+			uint64_t Packed = 0;
+			uint32_t PackedBits = 0;
+			for (;;) {
+				const uint64_t Chunk = Value & Mask;
+				Value >>= Width - 1;
+
+				// Last chunk?
+				if (!Value) {
+					Packed |= Chunk << PackedBits;
+					PackedBits += Width;
+					break;
+				}
+
+				Packed |= (Chunk | ContinuationBit) << PackedBits;
+				PackedBits += Width;
+
+				// Field full?
+				if (PackedBits + Width > GBitStreamWordBits) {
+					Variable(Packed, PackedBits);
+					Packed = 0;
+					PackedBits = 0;
+				}
+			}
+
+			Variable(Packed, PackedBits);
+		}
+
+		FORCEINLINE void Char6(char Ch) {
+			Variable(EncodeChar6(Ch), GBitStreamChar6Width);
+		}
+
+		/** Writer receiving the committed state */
+		LLVMBitStreamWriter& Writer;
+
+		/** Qword being assembled */
+		uint64_t Word{0};
+
+		/** Stream slot of the qword being assembled */
+		uint64_t* Ptr{nullptr};
+
+		/** Bits used in the qword being assembled */
+		uint32_t BitOffset{0};
+	};
+	// UE Change End
 
     LLVMBitStreamWriter(DXStream& stream) : stream(stream) {
         ptr = stream.NextWord64();
@@ -112,38 +209,14 @@ struct LLVMBitStreamWriter {
     /// \tparam T type to be used
     /// \param value the value to be written
     /// \param bitWidth the bit width of each chunk
+    // UE Change Begin
     template<typename T>
-    Position VBR(T value, uint8_t bitWidth) {
-        using TChunk = ChunkType<T>;
-
-        Position anchor = Pos();
-
-        uint8_t chunkBitOffset = 1 << (bitWidth - 1);
-
-        TChunk mask = chunkBitOffset - 1;
-
-    	// UE Change Begin
-    	if (LIKELY(value <= mask)) {
-    		Variable(value, bitWidth);
-    		return anchor;
-    	}
-    	// UE Change End
-
-        do {
-            TChunk masked = value & mask;
-
-            // Next chunk?
-            if (value > masked) {
-                masked |= chunkBitOffset;
-            }
-
-            Variable(masked, bitWidth);
-
-            value >>= bitWidth - 1;
-        } while (value);
-
-        return anchor;
-    }
+	void VBR(T value, uint8_t bitWidth) {
+		FCursor Cursor(*this);
+		Cursor.VBR(static_cast<uint64_t>(value), bitWidth);
+		Cursor.Commit();
+	}
+	// UE Change End
 
     /// Encode a signed LLVM value
     static uint64_t EncodeSigned(int64_t value) {
@@ -251,12 +324,8 @@ struct LLVMBitStreamWriter {
     }
     // UE Change End
 
-    /// Write a char6 value
-    /// \param ch ansi char
-    Position Char6(char ch) {
-        Position anchor = Pos();
-
-        // Encode it
+	// UE Change Begin
+	static uint8_t EncodeChar6(char ch) {
         uint8_t encoded;
         if (ch >= 'a' && ch <= 'z') {
             encoded = (ch - 'a') + 0;
@@ -273,11 +342,13 @@ struct LLVMBitStreamWriter {
             encoded = 0;
         }
 
-        // Write out encoded char
-        Variable<uint8_t>(encoded, 6);
+		return encoded;
+	}
 
-        return anchor;
-    }
+	void Char6(char ch) {
+		Variable<uint8_t>(EncodeChar6(ch), GBitStreamChar6Width);
+	}
+	// UE Change End
 
     /// Write a variable width data type
     /// \tparam T type to be used
@@ -285,30 +356,13 @@ struct LLVMBitStreamWriter {
     /// \param count bit count
     template<typename T>
     Position Variable(const T& value, uint8_t count) {
-        uint8_t available = 64u - bitOffset;
-
-    	// UE Change Begin
-    	checkfSlow(
-			count == 64 || static_cast<uint64_t>(value) < (1ull << count),
-			TEXT("Value exceeds fixed-width field capacity")
-		);
-    	// UE Change End
-
         Position anchor = Pos();
 
-        if (count > available) {
-            *ptr |= static_cast<uint64_t>(value) << bitOffset;
-            ptr = stream.NextWord64();
-            *ptr |= static_cast<uint64_t>(value) >> available;
-            bitOffset = count - available;
-        } else if (count == available) {
-            *ptr |= static_cast<uint64_t>(value) << bitOffset;
-            ptr = stream.NextWord64();
-            bitOffset = 0;
-        } else {
-            *ptr |= static_cast<uint64_t>(value) << bitOffset;
-            bitOffset += count;
-        }
+		// UE Change Begin
+		FCursor Cursor(*this);
+		Cursor.Variable(static_cast<uint64_t>(value), count);
+		Cursor.Commit();
+		// UE Change End
 
         return anchor;
     }
