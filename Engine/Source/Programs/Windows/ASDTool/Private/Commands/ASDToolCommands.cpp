@@ -43,6 +43,9 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 	FParse::Value(CmdLine, TEXT("-Profile="),            OutParams.ProfileName);
 	FParse::Value(CmdLine, TEXT("-ExistingManifest="),   OutParams.ExistingManifestPath);
 	OutParams.bLocalAdapter = FParse::Param(CmdLine, TEXT("LocalAdapter"));
+	OutParams.bWriteEmptyPSDB = FParse::Param(CmdLine, TEXT("WriteEmptyPSDB"));
+	OutParams.bRequireSameSODB = FParse::Param(CmdLine, TEXT("RequireSameSODB"));
+	OutParams.bAllowCoverageLoss = FParse::Param(CmdLine, TEXT("AllowCoverageLoss"));
 
 	if (OutParams.SODBPath.IsEmpty() || OutParams.OutputDir.IsEmpty() || OutParams.PluginDir.IsEmpty())
 	{
@@ -139,11 +142,28 @@ int32 DownloadManifest()
 // Useful as a pipeline debugging step: inspect what jobs the pipeline would create before
 // running them. JSON output is compatible with compilepsdbs and compilepso.
 //
+// Also writes publish_plan.json next to compile_jobs.json: the publish action decided against
+// -ExistingManifest, which uploadpsdbs consumes.
+//
 // Usage: ASDTool setupcompilejobs -SODBPath=<file_or_dir> -OutputDir=<dir> -PluginDir=<dir>
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
-//          [-ExistingManifest=<path>]
+//          [-ExistingManifest=<path>] [-WriteEmptyPSDB] [-RequireSameSODB] [-AllowCoverageLoss]
 // ================================================================================================
+static bool WritePublishPlanToOutputDir(const FString& OutputDir, const FASDPublishPlan& Plan, const TCHAR* CommandLabel)
+{
+	const FString PlanPath = FPaths::Combine(OutputDir, ASDPublishPlanFileName);
+	FString WriteError;
+	if (!WriteASDPublishPlan(PlanPath, Plan, WriteError))
+	{
+		UE_LOGF(LogASDTool, Error, "%ls: %ls", CommandLabel, *WriteError);
+		return false;
+	}
+	UE_LOGF(LogASDTool, Display, "%ls: wrote publish plan (%ls, %d group(s)) to %ls",
+		CommandLabel, PublishActionToString(Plan.Action), Plan.Groups.Num(), *PlanPath);
+	return true;
+}
+
 int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 {
 	const TCHAR* CmdLine = FCommandLine::Get();
@@ -155,10 +175,16 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 	}
 
 	ASDCore::FASDCompileJobList JobList;
+	FASDPublishPlan Plan;
 	FString BuildError;
-	if (!BuildCompileJobList(Setup, JobList, BuildError))
+	if (!BuildCompileJobList(Setup, JobList, Plan, BuildError))
 	{
 		UE_LOGF(LogASDTool, Error, "setupcompilejobs: %ls", *BuildError);
+		return 1;
+	}
+
+	if (!WritePublishPlanToOutputDir(Setup.OutputDir, Plan, TEXT("setupcompilejobs")))
+	{
 		return 1;
 	}
 
@@ -186,10 +212,10 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 // Usage (build mode): ASDTool compilepsdbs -SODBPath=<file_or_dir> -OutputDir=<dir> -PluginDir=<dir>
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
-//          [-ExistingManifest=<path>]
-//          [-DDCCache] [-CompressChunkSize=<MB>] [-CompressLevel=Normal|Optimal2] [-NoCompress] [-WriteEmptyPSDB]
+//          [-ExistingManifest=<path>] [-RequireSameSODB] [-AllowCoverageLoss] [-WriteEmptyPSDB] (job-list input)
+//          [-DDCCache] [-CompressChunkSize=<MB>] [-CompressLevel=Normal|Optimal2] [-NoCompress]
+//          (also writes publish_plan.json to -OutputDir)
 // Usage (JSON mode): ASDTool compilepsdbs -JobListFile=<path>
-// Shared: [-WriteEmptyPSDB]
 // Shared: [-CompileBackend=InProcess|Exe] [-Sequential] [-SerialMergeAndCompression]
 //         [-ParallelDiskWrite] [-NoCompress] [-UBA] [-UBABatchSize=<n>]
 //         [-ManifestPath=<path>] [-SourceBuild=<id>]
@@ -214,6 +240,11 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 			UE_LOGF(LogASDTool, Error, "compilepsdbs: %ls", *LoadError);
 			return 1;
 		}
+		if (FParse::Param(CmdLine, TEXT("WriteEmptyPSDB")) && !JobList.bWriteEmptyPSDB)
+		{
+			UE_LOGF(LogASDTool, Error, "compilepsdbs: -WriteEmptyPSDB conflicts with the job list; rerun setupcompilejobs with -WriteEmptyPSDB.");
+			return 1;
+		}
 		UE_LOGF(LogASDTool, Display, "compilepsdbs: loaded %d job(s) from %ls", JobList.Jobs.Num(), *JobListFile);
 	}
 	else
@@ -225,17 +256,22 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 			return 1;
 		}
 
+		FASDPublishPlan Plan;
 		FString BuildError;
-		if (!BuildCompileJobList(Setup, JobList, BuildError))
+		if (!BuildCompileJobList(Setup, JobList, Plan, BuildError))
 		{
 			UE_LOGF(LogASDTool, Error, "compilepsdbs: %ls", *BuildError);
+			return 1;
+		}
+		if (!WritePublishPlanToOutputDir(Setup.OutputDir, Plan, TEXT("compilepsdbs")))
+		{
 			return 1;
 		}
 	}
 
 	FCompilePSDBPipelineConfig Config;
 
-	// Compile-time config knobs (parsed here, not in job list)
+	// Compile-time config knobs are CLI-owned; WriteEmptyPSDB comes from the job list.
 	Config.bCompress = !FParse::Param(CmdLine, TEXT("NoCompress"));
 	if (FParse::Param(CmdLine, TEXT("CompressLegacy")))
 	{
@@ -269,7 +305,8 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 		Config.CompressChunkSizeMB = FCString::Atoi(*ChunkSizeStr);
 	}
 	Config.bUseDDCCache = FParse::Param(CmdLine, TEXT("DDCCache"));
-	Config.bWriteEmptyPSDB = FParse::Param(CmdLine, TEXT("WriteEmptyPSDB"));
+	// This output-set choice is defined when the job list is created.
+	Config.bWriteEmptyPSDB = JobList.bWriteEmptyPSDB;
 	FParse::Value(CmdLine, TEXT("-ManifestPath="), Config.ManifestPath);
 	FParse::Value(CmdLine, TEXT("-OutputDir="), Config.OutputDir);
 	FParse::Value(CmdLine, TEXT("-SourceBuild="), Config.SourceBuild);
@@ -309,8 +346,8 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 		}
 	}
 
-	const int32 NumFailedJobs = RunCompilePSDBPipeline(JobList, Config);
-	return (NumFailedJobs == 0) ? 0 : 1;
+	const int32 Result = RunCompilePSDBPipeline(JobList, Config);
+	return (Result == 0) ? 0 : 1;
 }
 
 } // namespace ASDTool

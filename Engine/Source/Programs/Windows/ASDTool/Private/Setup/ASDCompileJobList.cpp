@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ASDCompileJobList.h"
+#include "Utils/ASDToolUtil.h"
 
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
@@ -21,6 +22,7 @@ namespace JsonFields
 	static const TCHAR* Version = TEXT("Version");
 	static const TCHAR* Common  = TEXT("Common");
 	static const TCHAR* Jobs    = TEXT("Jobs");
+	static const TCHAR* WriteEmptyPSDB = TEXT("WriteEmptyPSDB");
 
 	// Common (application identity -- ASDCore::FApplicationDesc)
 	static const TCHAR* AppName       = TEXT("AppName");
@@ -39,6 +41,11 @@ namespace JsonFields
 	static const TCHAR* PluginDLL       = TEXT("PluginDLL");
 	static const TCHAR* IHV             = TEXT("IHV");
 	static const TCHAR* CompilerVersion = TEXT("CompilerVersion");
+	static const TCHAR* SODBId            = TEXT("SODBId");
+	static const TCHAR* AppProfileVersion = TEXT("AppProfileVersion");
+	static const TCHAR* PluginDllHash     = TEXT("PluginDllHash");
+	static const TCHAR* CompilerDllHash   = TEXT("CompilerDllHash");
+	static const TCHAR* CompileInputsId   = TEXT("CompileInputsId");
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -59,6 +66,7 @@ bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& L
 	CommonObj->SetStringField(JsonFields::AppVersion,    FString::Printf(TEXT("%llu"), List.AppDesc.AppVersion));
 	CommonObj->SetStringField(JsonFields::EngineVersion, FString::Printf(TEXT("%llu"), List.AppDesc.EngineVersion));
 	Root->SetObjectField(JsonFields::Common, CommonObj);
+	Root->SetBoolField(JsonFields::WriteEmptyPSDB, List.bWriteEmptyPSDB);
 
 	TArray<TSharedPtr<FJsonValue>> JobsArray;
 	JobsArray.Reserve(List.Jobs.Num());
@@ -73,6 +81,11 @@ bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& L
 		ItemObj->SetStringField(JsonFields::PluginDLL,       Item.PluginDLL);
 		ItemObj->SetStringField(JsonFields::IHV,             Item.IHV);
 		ItemObj->SetStringField(JsonFields::CompilerVersion, Item.CompilerVersion);
+		ItemObj->SetStringField(JsonFields::SODBId,            LexToString(Item.SODBId));
+		ItemObj->SetStringField(JsonFields::AppProfileVersion, FString::Printf(TEXT("%llu"), Item.AppProfileVersion));
+		ItemObj->SetStringField(JsonFields::PluginDllHash,     LexToString(Item.PluginDllHash));
+		ItemObj->SetStringField(JsonFields::CompilerDllHash,   LexToString(Item.CompilerDllHash));
+		ItemObj->SetStringField(JsonFields::CompileInputsId,   LexToString(Item.CompileInputsId));
 		JobsArray.Add(MakeShared<FJsonValueObject>(ItemObj));
 	}
 	Root->SetArrayField(JsonFields::Jobs, JobsArray);
@@ -132,12 +145,18 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 		return false;
 	}
 	const int32 Version = static_cast<int32>(VersionField);
-	// Accept v in [1, current]; missing newer fields fall through to C++ defaults below.
-	if (Version < 1 || Version > ASDCompileJobListVersion)
+	if (Version != ASDCompileJobListVersion)
 	{
 		OutError = FString::Printf(
-			TEXT("Compile job list '%s' schema version %d is not supported (this build understands 1..%d)"),
+			TEXT("Compile job list '%s' schema version %d is not supported (expected %d); rerun setupcompilejobs"),
 			*FilePath, Version, ASDCompileJobListVersion);
+		return false;
+	}
+
+	if (!Root->TryGetBoolField(JsonFields::WriteEmptyPSDB, OutList.bWriteEmptyPSDB))
+	{
+		OutError = FString::Printf(TEXT("Compile job list '%s' is missing the '%s' field"),
+			*FilePath, JsonFields::WriteEmptyPSDB);
 		return false;
 	}
 
@@ -153,21 +172,23 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 	(*CommonObj)->TryGetStringField(JsonFields::ExePath,     OutList.AppDesc.ExePath);
 	(*CommonObj)->TryGetStringField(JsonFields::EngineName,  OutList.AppDesc.EngineName);
 
-	// uint64 versions are serialized as decimal strings. Missing -> C++ default (0).
-	auto ReadU64 = [&](const TCHAR* Field, uint64& Out)
+	// Missing optional versions keep their zero defaults; supplied values must be valid.
+	if (((*CommonObj)->HasField(JsonFields::AppVersion)
+			&& !ASDTool::TryReadJsonUInt64(*CommonObj, JsonFields::AppVersion, OutList.AppDesc.AppVersion))
+		|| ((*CommonObj)->HasField(JsonFields::EngineVersion)
+			&& !ASDTool::TryReadJsonUInt64(*CommonObj, JsonFields::EngineVersion, OutList.AppDesc.EngineVersion)))
 	{
-		FString Str;
-		if ((*CommonObj)->TryGetStringField(Field, Str) && !Str.IsEmpty())
-		{
-			Out = FCString::Strtoui64(*Str, nullptr, 10);
-		}
-	};
-	ReadU64(JsonFields::AppVersion,    OutList.AppDesc.AppVersion);
-	ReadU64(JsonFields::EngineVersion, OutList.AppDesc.EngineVersion);
+		OutError = FString::Printf(TEXT("Compile job list '%s': Common has an invalid application or engine version"), *FilePath);
+		return false;
+	}
 
 	// Embedded-quote check on AppDesc fields. These are interpolated into quoted command-line
 	// arguments downstream; an embedded '"' would produce a malformed worker invocation.
-	struct FCommonField { const TCHAR* Name; const FString& Value; };
+	struct FCommonField
+	{
+		const TCHAR* Name;
+		const FString& Value;
+	};
 	const FCommonField CommonFields[] =
 	{
 		{ JsonFields::AppName,     OutList.AppDesc.AppName     },
@@ -216,15 +237,7 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 		(*JobObj)->TryGetStringField(JsonFields::IHV,             Item.IHV);
 		(*JobObj)->TryGetStringField(JsonFields::CompilerVersion, Item.CompilerVersion);
 
-		// ABI is serialized as a decimal string so we can distinguish "missing" from a numeric 0.
-		FString ABIStr;
-		bool bABIValid = false;
-		if ((*JobObj)->TryGetStringField(JsonFields::ABI, ABIStr) && !ABIStr.IsEmpty())
-		{
-			TCHAR* End = nullptr;
-			Item.ABI = FCString::Strtoui64(*ABIStr, &End, 10);
-			bABIValid = (End != nullptr && *End == TEXT('\0'));
-		}
+		const bool bABIValid = ASDTool::TryReadJsonUInt64(*JobObj, JsonFields::ABI, Item.ABI);
 
 		// Required-field validation. Reject here with a clear error rather than failing in the
 		// worker with a malformed compile invocation.
@@ -262,6 +275,36 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 			OutError = FString::Printf(
 				TEXT("Compile job list '%s': job entry %d has a missing, non-numeric, or zero '%s' field"),
 				*FilePath, JobIndex, JsonFields::ABI);
+			return false;
+		}
+
+		struct FRequiredHash
+		{
+			const TCHAR* Name;
+			FIoHash& Value;
+		};
+		const FRequiredHash RequiredHashes[] =
+		{
+			{ JsonFields::SODBId,          Item.SODBId          },
+			{ JsonFields::PluginDllHash,   Item.PluginDllHash   },
+			{ JsonFields::CompilerDllHash, Item.CompilerDllHash },
+			{ JsonFields::CompileInputsId, Item.CompileInputsId },
+		};
+		for (const FRequiredHash& Required : RequiredHashes)
+		{
+			if (!ASDTool::TryReadJsonHash(*JobObj, Required.Name, Required.Value) || Required.Value.IsZero())
+			{
+				OutError = FString::Printf(
+					TEXT("Compile job list '%s': job entry %d has a missing, malformed, or zero '%s' field"),
+					*FilePath, JobIndex, Required.Name);
+				return false;
+			}
+		}
+		if (!ASDTool::TryReadJsonUInt64(*JobObj, JsonFields::AppProfileVersion, Item.AppProfileVersion))
+		{
+			OutError = FString::Printf(
+				TEXT("Compile job list '%s': job entry %d has a missing or non-numeric '%s' field"),
+				*FilePath, JobIndex, JsonFields::AppProfileVersion);
 			return false;
 		}
 

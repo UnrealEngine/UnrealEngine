@@ -143,7 +143,6 @@ struct FWorkerHandler
 
 struct FHarvestStats
 {
-	int32 NumExited     = 0;
 	int32 NumFailedExit = 0;
 };
 
@@ -334,7 +333,6 @@ static FHarvestStats HarvestExits(TArray<FWorkerHandler>& Handlers)
 		int32 ExitCode = -1;
 		H.bExitedSuccessfully = FPlatformProcess::GetProcReturnCode(H.Process, &ExitCode) && ExitCode == 0;
 		FPlatformProcess::CloseProc(H.Process);
-		++Stats.NumExited;
 		if (!H.bExitedSuccessfully)
 		{
 			++Stats.NumFailedExit;

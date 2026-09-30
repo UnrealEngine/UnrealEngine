@@ -3,11 +3,47 @@
 #include "ASDToolUtil.h"
 #include "Commands/ASDToolCommands.h"
 
+#include "Dom/JsonObject.h"
+#include "IO/IoHash.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformProcess.h"
 
 namespace ASDTool
 {
+
+bool TryReadJsonHash(const TSharedPtr<FJsonObject>& Object, const TCHAR* FieldName, FIoHash& OutHash)
+{
+	FString Value;
+	return Object->HasTypedField<EJson::String>(FieldName)
+		&& Object->TryGetStringField(FieldName, Value) && TryLexFromString(OutHash, FStringView(Value));
+}
+
+bool TryReadJsonUInt64(const TSharedPtr<FJsonObject>& Object, const TCHAR* FieldName, uint64& OutValue)
+{
+	FString Text;
+	if (!Object->HasTypedField<EJson::String>(FieldName)
+		|| !Object->TryGetStringField(FieldName, Text) || Text.IsEmpty())
+	{
+		return false;
+	}
+
+	uint64 Value = 0;
+	for (const TCHAR Character : Text)
+	{
+		if (Character < TEXT('0') || Character > TEXT('9'))
+		{
+			return false;
+		}
+		const uint64 Digit = static_cast<uint64>(Character - TEXT('0'));
+		if (Value > (MAX_uint64 - Digit) / 10)
+		{
+			return false;
+		}
+		Value = Value * 10 + Digit;
+	}
+	OutValue = Value;
+	return true;
+}
 
 FString SanitizeCompileTempComponent(const FString& Component)
 {

@@ -3,6 +3,7 @@
 #include "DDCCacheKey.h"
 
 #include "Commands/ASDToolCommands.h"
+#include "Utils/ASDHashUtils.h"
 #include "Utils/ASDToolUtil.h"
 #include "ASDFiles/SODBFile.h"
 #include "ASDFiles/PSDBFile.h"
@@ -10,10 +11,8 @@
 
 #include "DerivedDataCacheKey.h"
 
+#include "ASDUtils.h"
 #include "Hash/Blake3.h"
-#include "HAL/FileManager.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 
 #include "RHIDefinitions.h"  
 
@@ -36,36 +35,18 @@ static const UE::DerivedData::FCacheBucket& GetASDCacheBucket()
 	return Bucket;
 }
 
-/** Length-prefixed update -- prevents "AB"+"C" colliding with "A"+"BC". */
-static void UpdateLenBytes(FBlake3& Hasher, const void* Data, int64 Size)
-{
-	const uint64 Len = (uint64)Size;
-	Hasher.Update(&Len, sizeof(Len));
-	if (Size > 0)
-	{
-		Hasher.Update(Data, Size);
-	}
-}
-
-template<typename T>
-static void UpdatePOD(FBlake3& Hasher, const T& Value)
-{
-	Hasher.Update(&Value, sizeof(T));
-}
-
-/** Hash entire file contents. Returns FIoHash{} on failure. */
+/** Blake3 FIoHash of the entire file contents. Returns FIoHash{} on failure. Feeds cache keys, so
+ *  the digest must stay stable. */
 static FIoHash HashFileBytes(const FString& FilePath)
 {
-	TArray<uint8> FileBytes;
-	if (!FFileHelper::LoadFileToArray(FileBytes, *FilePath))
+	FIoHash Hash;
+	int64 Size = 0;
+	if (!ASDCore::HashFileContents(FilePath, Hash, Size))
 	{
 		UE_LOGF(LogASDTool, Warning, "ASDCacheKey: failed to load '%ls' for hashing", *FilePath);
 		return FIoHash();
 	}
-
-	FBlake3 Hasher;
-	Hasher.Update(FileBytes.GetData(), FileBytes.Num());
-	return FIoHash(Hasher.Finalize());
+	return Hash;
 }
 
 static const UE::DerivedData::FValueId& GetPsoValueSeed()
@@ -131,14 +112,9 @@ FIoHash ComputeGlobalInputHash(const ASDCore::FASDCompileJobItem&   Job, uint64 
 
 	// Identity strings. Redundant with the DLL hashes below for collision avoidance, but cheap
 	// and make miss diagnosis easier in cross-IHV runs.
-	auto MixString = [&](const FString& S)
-	{
-		auto Utf8 = StringCast<UTF8CHAR>(*S);
-		UpdateLenBytes(Hasher, Utf8.Get(), Utf8.Length());
-	};
-	MixString(Job.IHV);
-	MixString(Job.AdapterFamily);
-	MixString(Job.CompilerVersion);
+	UpdateLenString(Hasher, Job.IHV);
+	UpdateLenString(Hasher, Job.AdapterFamily);
+	UpdateLenString(Hasher, Job.CompilerVersion);
 	UpdatePOD(Hasher, Job.ABI);
 	// The resolved profile version is part of the generated shader-data identity. This deliberately
 	// invalidates existing warm entries once when profile-aware keying is introduced.

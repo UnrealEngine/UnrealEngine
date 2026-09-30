@@ -4,8 +4,17 @@
 
 #include "CoreMinimal.h"
 
+class FJsonObject;
+struct FIoHash;
+
 namespace ASDTool
 {
+/** Read a hash string; callers decide whether a zero hash is valid. */
+bool TryReadJsonHash(const TSharedPtr<FJsonObject>& Object, const TCHAR* FieldName, FIoHash& OutHash);
+
+/** Read an unsigned decimal string, rejecting signs, whitespace and overflow. */
+bool TryReadJsonUInt64(const TSharedPtr<FJsonObject>& Object, const TCHAR* FieldName, uint64& OutValue);
+
 inline constexpr TCHAR CompileTempDirectoryName[] = TEXT("Temp");
 
 FString SanitizeCompileTempComponent(const FString& Component);

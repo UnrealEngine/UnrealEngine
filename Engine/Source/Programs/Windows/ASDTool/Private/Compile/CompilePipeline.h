@@ -36,8 +36,6 @@ enum class EDispatchMode : uint8
 };
 
 bool ParseCompileBackend(const FString& Text, ECompileBackend& OutBackend);
-bool ParseDispatchMode(const FString& Text, EDispatchMode& OutMode);
-const TCHAR* CompileBackendToString(ECompileBackend Backend);
 const TCHAR* DispatchModeToString(EDispatchMode Mode);
 
 struct FCompilePSDBPipelineConfig
@@ -63,7 +61,6 @@ struct FCompilePSDBPipelineConfig
 	FString TempRoot;
 
 	bool  bSequential = false;
-	bool  bDebug      = false;
 	// Serialize merge and compression separately. This does not bound queued result memory.
 	bool  bSerialMergeAndCompression = false;
 	// Allow concurrent disk writes instead of using the serial WritePipe.

@@ -92,8 +92,10 @@ static bool ParseListOutput(const FString& Output, TArray<FAdapterFamily>& OutFa
 		}
 
 		// Parse line-by-line. Mid() offsets = len(prefix) + 1 (skip colon).
-		if      (Trimmed.StartsWith(TEXT("Adapter Family:")))   CurrentFamily->Name            = Trimmed.Mid(16).TrimStartAndEnd();
-		else if (Trimmed.StartsWith(TEXT("Compiler Version:"))) CurrentFamily->CompilerVersion = Trimmed.Mid(18).TrimStartAndEnd();
+		if (Trimmed.StartsWith(TEXT("Adapter Family:")))
+		{
+			CurrentFamily->Name = Trimmed.Mid(16).TrimStartAndEnd();
+		}
 		else if (Trimmed.StartsWith(TEXT("ABI Versions:")))
 		{
 			FString ABIStr = Trimmed.Mid(14).TrimStartAndEnd();
@@ -163,8 +165,10 @@ static bool EnumerateLocalAdapters(const FString& CompilerExe, TArray<FLocalAdap
 	{
 		if (!Current.FamilyName.IsEmpty() && Current.MaxABIVersion > 0)
 		{
-			const bool bAlreadyAdded = OutAdapters.ContainsByPredicate(
-				[&](const FLocalAdapterInfo& E) { return E.FamilyName == Current.FamilyName; });
+			const bool bAlreadyAdded = OutAdapters.ContainsByPredicate([&Current](const FLocalAdapterInfo& Adapter)
+			{
+				return Adapter.FamilyName == Current.FamilyName;
+			});
 			if (!bAlreadyAdded)
 			{
 				OutAdapters.Add(Current);
@@ -188,9 +192,18 @@ static bool EnumerateLocalAdapters(const FString& CompilerExe, TArray<FLocalAdap
 			continue;
 		}
 		// Parse line-by-line. Mid() offsets = len(prefix) + 1 (skip colon).
-		if      (Trimmed.StartsWith(TEXT("Adapter Family:")))           CurrentAdapter.FamilyName     = Trimmed.Mid(16).TrimStartAndEnd();
-		else if (Trimmed.StartsWith(TEXT("MinimumABISupportVersion:"))) CurrentAdapter.MinABIVersion  = FCString::Strtoui64(*Trimmed.Mid(25).TrimStartAndEnd(), nullptr, 10);
-		else if (Trimmed.StartsWith(TEXT("MaximumABISupportVersion:"))) CurrentAdapter.MaxABIVersion  = FCString::Strtoui64(*Trimmed.Mid(25).TrimStartAndEnd(), nullptr, 10);
+		if (Trimmed.StartsWith(TEXT("Adapter Family:")))
+		{
+			CurrentAdapter.FamilyName = Trimmed.Mid(16).TrimStartAndEnd();
+		}
+		else if (Trimmed.StartsWith(TEXT("MinimumABISupportVersion:")))
+		{
+			CurrentAdapter.MinABIVersion = FCString::Strtoui64(*Trimmed.Mid(25).TrimStartAndEnd(), nullptr, 10);
+		}
+		else if (Trimmed.StartsWith(TEXT("MaximumABISupportVersion:")))
+		{
+			CurrentAdapter.MaxABIVersion = FCString::Strtoui64(*Trimmed.Mid(25).TrimStartAndEnd(), nullptr, 10);
+		}
 	}
 	// Commit the final adapter (output ends without a trailing header).
 	if (bSeenFirstHeader)
@@ -206,8 +219,7 @@ static bool EnumerateLocalAdapters(const FString& CompilerExe, TArray<FLocalAdap
 
 int32 DiscoverAndEnumeratePlugins(
 	const FString& PluginDir,
-	TArray<FCompilerPlugin>& OutPlugins,
-	int32& OutTotalFamilies)
+	TArray<FCompilerPlugin>& OutPlugins)
 {
 	// Always resolve the compiler exe from the AgilitySDK drop -- avoids version skew between
 	// the exe and the DLLs it loads.
@@ -225,13 +237,13 @@ int32 DiscoverAndEnumeratePlugins(
 		return 1;
 	}
 
-	OutTotalFamilies = 0;
+	int32 TotalFamilies = 0;
 	for (int32 i = OutPlugins.Num() - 1; i >= 0; --i)
 	{
 		FCompilerPlugin& Plugin = OutPlugins[i];
 		if (EnumeratePlugin(CompilerExe, Plugin))
 		{
-			OutTotalFamilies += Plugin.Families.Num();
+			TotalFamilies += Plugin.Families.Num();
 		}
 		else
 		{
@@ -240,26 +252,8 @@ int32 DiscoverAndEnumeratePlugins(
 		}
 	}
 
-	UE_LOGF(LogASDTool, Display, "Discovered %d plugin DLL(s), %d adapter families.", OutPlugins.Num(), OutTotalFamilies);
+	UE_LOGF(LogASDTool, Display, "Discovered %d plugin DLL(s), %d adapter families.", OutPlugins.Num(), TotalFamilies);
 	return 0;
-}
-
-void LogDiscoveredPlugins(const TArray<FCompilerPlugin>& Plugins)
-{
-	for (const FCompilerPlugin& Plugin : Plugins)
-	{
-		UE_LOGF(LogASDTool, Display, "  %ls/%ls: %d adapter families",
-			   *Plugin.IHVName, *Plugin.CompilerVersion, Plugin.Families.Num());
-		for (const FAdapterFamily& Family : Plugin.Families)
-		{
-			FString ABIStr;
-			for (uint64 ABI : Family.ABIVersions)
-			{
-				ABIStr += (ABIStr.IsEmpty() ? TEXT("") : TEXT(", ")) + FString::Printf(TEXT("%llu"), ABI);
-			}
-			UE_LOGF(LogASDTool, Display, "    %-40ls  ABI: {%ls}  Compiler: %ls", *Family.Name, *ABIStr, *Family.CompilerVersion);
-		}
-	}
 }
 
 int32 EnumerateAndLogLocalAdapters(TArray<FLocalAdapterInfo>& OutAdapters)

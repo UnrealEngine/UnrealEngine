@@ -11,6 +11,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "S3/S3Client.h"
+#include "Setup/ASDPublishPlan.h"
 #include "Ssl.h"
 
 namespace ASDTool
@@ -24,7 +25,8 @@ namespace ASDTool
 //
 // Usage: ASDTool uploadpsdbs -InputDir=<dir> -Bucket=<bucket> -UploadPath=<prefix>
 //          -Region=<region> -CredentialsFile=<file> -CredentialsProfile=<name>
-//          [-Update -ExistingManifest=<baseline-file>]
+//          [-PublishPlan=<file>]          default: <InputDir>/publish_plan.json
+//          [-ExistingManifest=<baseline-file>]   required for Update/Replace plans
 //          [-MaxConcurrentUploads=<n>]   default: 16
 // ================================================================================================
 
@@ -50,8 +52,8 @@ struct FUploadPSDBsArgs
 	FString CredentialsFile;
 	FString CredentialsProfile;
 	FString ExistingManifest;
+	FString PublishPlanPath;
 	int32   MaxConcurrentUploads = DefaultMaxConcurrentUploads;
-	bool    bUpdate = false;
 };
 
 // One file to upload: where it is on disk, and the S3 object key it lands under.
@@ -61,11 +63,13 @@ struct FUploadItem
 	FString ObjectKey;
 };
 
-// Payloads come from the input manifest; updates publish a merged manifest last.
+// Payloads are final-manifest entries absent from the baseline; the final manifest is published last.
 struct FUploadPlan
 {
 	TArray<FUploadItem> PSDBs;
 	FUploadItem         Manifest;
+	bool                bNothingToPublish = false;  // NoOp plan
+	bool                bHasBaseline = false;       // Publish conditionally on the verified baseline ETag
 };
 
 static void PrintUploadUsage()
@@ -81,8 +85,8 @@ static void PrintUploadUsage()
 	UE_LOGF(LogASDTool, Display, "    -CredentialsProfile=<name>  AWS credentials profile");
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "Optional:");
-	UE_LOGF(LogASDTool, Display, "    -Update                      Merge this delta into the existing manifest at UploadPath");
-	UE_LOGF(LogASDTool, Display, "    -ExistingManifest=<file>     Local baseline manifest required with -Update");
+	UE_LOGF(LogASDTool, Display, "    -PublishPlan=<file>          Setup's publish plan (default: <InputDir>/publish_plan.json)");
+	UE_LOGF(LogASDTool, Display, "    -ExistingManifest=<file>     Local baseline manifest; required for Update and Replace plans");
 	UE_LOGF(LogASDTool, Display, "    -MaxConcurrentUploads=<n>    Simultaneous uploads (default: %d)", DefaultMaxConcurrentUploads);
 }
 
@@ -97,8 +101,12 @@ static bool ParseArgs(FUploadPSDBsArgs& OutArgs)
 	FParse::Value(CmdLine, TEXT("-CredentialsFile="),      OutArgs.CredentialsFile);
 	FParse::Value(CmdLine, TEXT("-CredentialsProfile="),   OutArgs.CredentialsProfile);
 	FParse::Value(CmdLine, TEXT("-ExistingManifest="),     OutArgs.ExistingManifest);
+	FParse::Value(CmdLine, TEXT("-PublishPlan="),          OutArgs.PublishPlanPath);
 	FParse::Value(CmdLine, TEXT("-MaxConcurrentUploads="), OutArgs.MaxConcurrentUploads);
-	OutArgs.bUpdate = FParse::Param(CmdLine, TEXT("Update"));
+	if (FParse::Param(CmdLine, TEXT("Update")))
+	{
+		UE_LOGF(LogASDTool, Warning, "uploadpsdbs: -Update is ignored; the publish action comes from the publish plan");
+	}
 
 	auto MissingArg = [](const TCHAR* Name) -> bool
 	{
@@ -131,23 +139,16 @@ static bool ParseArgs(FUploadPSDBsArgs& OutArgs)
 	{
 		return MissingArg(TEXT("-CredentialsProfile"));
 	}
-	if (OutArgs.bUpdate && OutArgs.ExistingManifest.IsEmpty())
-	{
-		UE_LOGF(LogASDTool, Error, "uploadpsdbs: -Update requires -ExistingManifest");
-		return false;
-	}
-	if (!OutArgs.bUpdate && !OutArgs.ExistingManifest.IsEmpty())
-	{
-		UE_LOGF(LogASDTool, Error, "uploadpsdbs: -ExistingManifest is only valid with -Update");
-		return false;
-	}
-
 	// Normalize so relative paths can be derived by prefix removal, and so the prefix never
 	// contributes an empty key segment.
 	FPaths::NormalizeDirectoryName(OutArgs.InputDir);
-	if (OutArgs.bUpdate)
+	if (!OutArgs.ExistingManifest.IsEmpty())
 	{
 		OutArgs.ExistingManifest = FPaths::ConvertRelativePathToFull(OutArgs.ExistingManifest);
+	}
+	if (OutArgs.PublishPlanPath.IsEmpty())
+	{
+		OutArgs.PublishPlanPath = OutArgs.InputDir / ASDPublishPlanFileName;
 	}
 	OutArgs.UploadPath.RemoveFromStart(TEXT("/"));
 	OutArgs.UploadPath.RemoveFromEnd(TEXT("/"));
@@ -238,58 +239,183 @@ static bool VerifyArtifactIdentity(const FUploadItem& Item, const ASDCore::FASDP
 	return true;
 }
 
-// Upload only input-manifest artifacts; updates retain baseline entries without revalidating their payloads.
-// An empty update schedules no uploads.
+// Missing outputs withhold a group; duplicate or unplanned outputs fail the publish.
+static bool SelectCompleteGroups(
+	const FASDPublishPlan& PublishPlan,
+	const ASDCore::FASDPSDBManifest& Delta,
+	ASDCore::FASDPSDBManifest& OutCompleteDelta,
+	TSet<ASDCore::FASDPSDBGroupKey>& OutCompleteGroups)
+{
+	TMap<ASDCore::FASDPSDBGroupKey, const FASDPublishPlanGroup*> PlanGroups;
+	for (const FASDPublishPlanGroup& Group : PublishPlan.Groups)
+	{
+		PlanGroups.Add(ASDCore::FASDPSDBGroupKey(Group.AdapterFamily, Group.ABI), &Group);
+	}
+
+	TMap<ASDCore::FASDPSDBGroupKey, TSet<FString>> OutputsByGroup;
+	for (const ASDCore::FASDPSDBManifestEntry& Entry : Delta.Files)
+	{
+		const ASDCore::FASDPSDBGroupKey GroupKey(Entry.AdapterFamily, Entry.ABI);
+		const FASDPublishPlanGroup* const* Group = PlanGroups.Find(GroupKey);
+		if (!Group)
+		{
+			UE_LOGF(LogASDTool, Error, "uploadpsdbs: delta entry '%ls' (%ls / %llu) is not in the publish plan",
+				*Entry.Path, *Entry.AdapterFamily, Entry.ABI);
+			return false;
+		}
+		const FString Name = FPaths::GetCleanFilename(Entry.Path);
+		if (!(*Group)->ExpectedOutputs.Contains(Name) || Entry.CompileInputsId != (*Group)->CompileInputsId
+			|| !Entry.CompilerVersion.Equals((*Group)->CompilerVersion, ESearchCase::CaseSensitive))
+		{
+			UE_LOGF(LogASDTool, Error,
+				"uploadpsdbs: delta entry '%ls' does not match its planned group (expected outputs, compilerVersion, or compileInputsId %ls)",
+				*Entry.Path, *LexToString((*Group)->CompileInputsId));
+			return false;
+		}
+		bool bDuplicate = false;
+		OutputsByGroup.FindOrAdd(GroupKey).Add(Name, &bDuplicate);
+		if (bDuplicate)
+		{
+			UE_LOGF(LogASDTool, Error, "uploadpsdbs: duplicate output '%ls' in group %ls / %llu", *Name, *Entry.AdapterFamily, Entry.ABI);
+			return false;
+		}
+	}
+
+	OutCompleteGroups.Reset();
+	for (const FASDPublishPlanGroup& Group : PublishPlan.Groups)
+	{
+		const ASDCore::FASDPSDBGroupKey GroupKey(Group.AdapterFamily, Group.ABI);
+		const TSet<FString>* Outputs = OutputsByGroup.Find(GroupKey);
+		const int32 NumOutputs = Outputs ? Outputs->Num() : 0;
+		if (NumOutputs != Group.ExpectedOutputs.Num())
+		{
+			UE_LOGF(LogASDTool, Warning, "uploadpsdbs: group %ls / %llu is incomplete (%d of %d outputs); not publishing it",
+				*Group.AdapterFamily, Group.ABI, NumOutputs, Group.ExpectedOutputs.Num());
+			continue;
+		}
+		OutCompleteGroups.Add(GroupKey);
+	}
+
+	OutCompleteDelta = Delta;
+	OutCompleteDelta.Files.Reset();
+	for (const ASDCore::FASDPSDBManifestEntry& Entry : Delta.Files)
+	{
+		if (OutCompleteGroups.Contains(ASDCore::FASDPSDBGroupKey(Entry.AdapterFamily, Entry.ABI)))
+		{
+			OutCompleteDelta.Files.Add(Entry);
+		}
+	}
+	return true;
+}
+
+// The publish plan decides the action. The final manifest is built from the complete groups and
+// written beside the delta; only final entries absent from the baseline are uploaded.
 static bool BuildUploadPlan(const FUploadPSDBsArgs& Args, FUploadPlan& OutPlan, TArray<uint8>& OutBaselineData)
 {
 	const FString ManifestPath = Args.InputDir / TEXT("manifest.json");
-	ASDCore::FASDPSDBManifest Manifest;
-	TArray<uint8> ManifestData;
-	if (!LoadManifestFile(ManifestPath, ManifestData, Manifest))
+	ASDCore::FASDPSDBManifest Delta;
+	TArray<uint8> DeltaData;
+	if (!LoadManifestFile(ManifestPath, DeltaData, Delta))
 	{
 		return false;
 	}
 
-	OutPlan.Manifest.LocalPath = ManifestPath;
-	OutPlan.Manifest.ObjectKey = Args.UploadPath / TEXT("manifest.json");
-
-	if (Args.bUpdate)
+	FASDPublishPlan PublishPlan;
+	FString Error;
+	if (!ReadASDPublishPlan(Args.PublishPlanPath, PublishPlan, Error))
 	{
-		ASDCore::FASDPSDBManifest Baseline;
+		UE_LOGF(LogASDTool, Error, "uploadpsdbs: cannot read publish plan '%ls': %ls", *Args.PublishPlanPath, *Error);
+		return false;
+	}
+	UE_LOGF(LogASDTool, Display, "uploadpsdbs: publish action %ls, %d planned group(s)",
+		PublishActionToString(PublishPlan.Action), PublishPlan.Groups.Num());
+
+	const bool bNeedsBaseline = PublishPlan.Action == EASDPublishAction::Update || PublishPlan.Action == EASDPublishAction::Replace;
+	if (bNeedsBaseline && Args.ExistingManifest.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "uploadpsdbs: a %ls plan requires -ExistingManifest", PublishActionToString(PublishPlan.Action));
+		return false;
+	}
+	if (PublishPlan.Action == EASDPublishAction::Initial && !Args.ExistingManifest.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "uploadpsdbs: -ExistingManifest is not valid for an Initial plan");
+		return false;
+	}
+	if (!Delta.Files.IsEmpty() && Delta.SODBId != PublishPlan.SODBId)
+	{
+		UE_LOGF(LogASDTool, Error, "uploadpsdbs: delta SODB %ls does not match the publish plan SODB %ls",
+			*LexToString(Delta.SODBId), *LexToString(PublishPlan.SODBId));
+		return false;
+	}
+	if (PublishPlan.Action == EASDPublishAction::NoOp)
+	{
+		if (!Delta.Files.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "uploadpsdbs: NoOp publish plan but the delta lists %d file(s)", Delta.Files.Num());
+			return false;
+		}
+		OutPlan.bNothingToPublish = true;
+		return true;
+	}
+
+	ASDCore::FASDPSDBManifest Baseline;
+	if (bNeedsBaseline)
+	{
 		if (!LoadManifestFile(Args.ExistingManifest, OutBaselineData, Baseline))
 		{
 			return false;
 		}
-		if (Manifest.Files.IsEmpty())
+		// Binds this publish to the exact baseline setup planned against.
+		if (FIoHash::HashBuffer(OutBaselineData.GetData(), OutBaselineData.Num()) != PublishPlan.BaselineDigest)
 		{
-			return true;
-		}
-
-		ASDCore::FASDPSDBManifest MergedManifest;
-		FString Error;
-		if (!ASDCore::MergeASDPSDBManifests(Baseline, Manifest, MergedManifest, Error))
-		{
-			UE_LOGF(LogASDTool, Error, "uploadpsdbs: cannot merge baseline and delta manifests: %ls", *Error);
+			UE_LOGF(LogASDTool, Error, "uploadpsdbs: baseline '%ls' changed since setup; rerun from setup", *Args.ExistingManifest);
 			return false;
 		}
-
-		// Keep the merged manifest beside the delta for inspection.
-		OutPlan.Manifest.LocalPath = Args.InputDir / TEXT("manifest.merged.json");
-		if (!ASDCore::WriteASDPSDBManifest(OutPlan.Manifest.LocalPath, MergedManifest, Error))
-		{
-			UE_LOGF(LogASDTool, Error, "uploadpsdbs: failed to write merged manifest: %ls", *Error);
-			return false;
-		}
+		OutPlan.bHasBaseline = true;
 	}
-	else if (Manifest.Files.IsEmpty())
+
+	ASDCore::FASDPSDBManifest CompleteDelta;
+	TSet<ASDCore::FASDPSDBGroupKey> CompleteGroups;
+	if (!SelectCompleteGroups(PublishPlan, Delta, CompleteDelta, CompleteGroups))
 	{
-		UE_LOGF(LogASDTool, Error, "uploadpsdbs: manifest lists no PSDBs; refusing to publish it: %ls", *ManifestPath);
+		return false;
+	}
+	if (CompleteGroups.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "uploadpsdbs: no planned group is complete; nothing published");
 		return false;
 	}
 
-	OutPlan.PSDBs.Reserve(Manifest.Files.Num());
-	for (const ASDCore::FASDPSDBManifestEntry& Entry : Manifest.Files)
+	// Replace starts from the delta alone: the baseline was compiled against a different SODB.
+	const ASDCore::FASDPSDBManifest* ApplyBaseline = PublishPlan.Action == EASDPublishAction::Update ? &Baseline : nullptr;
+	ASDCore::FASDPSDBManifest FinalManifest;
+	if (!ASDCore::ApplyASDPSDBManifestDelta(ApplyBaseline, CompleteDelta, CompleteGroups, FinalManifest, Error))
 	{
+		UE_LOGF(LogASDTool, Error, "uploadpsdbs: cannot build the final manifest: %ls", *Error);
+		return false;
+	}
+
+	// Keep the final manifest beside the delta for inspection.
+	OutPlan.Manifest.LocalPath = Args.InputDir / TEXT("manifest.merged.json");
+	OutPlan.Manifest.ObjectKey = Args.UploadPath / TEXT("manifest.json");
+	if (!ASDCore::WriteASDPSDBManifest(OutPlan.Manifest.LocalPath, FinalManifest, Error))
+	{
+		UE_LOGF(LogASDTool, Error, "uploadpsdbs: failed to write final manifest: %ls", *Error);
+		return false;
+	}
+
+	// Never infer "already remote" from a missing local file: every new final entry must be local.
+	TSet<TTuple<FString, FIoHash>> BaselineArtifacts;
+	for (const ASDCore::FASDPSDBManifestEntry& Entry : Baseline.Files)
+	{
+		BaselineArtifacts.Add(MakeTuple(Entry.Path, Entry.ArtifactId));
+	}
+	for (const ASDCore::FASDPSDBManifestEntry& Entry : FinalManifest.Files)
+	{
+		if (BaselineArtifacts.Contains(MakeTuple(Entry.Path, Entry.ArtifactId)))
+		{
+			continue;
+		}
 		FUploadItem& Item = OutPlan.PSDBs.AddDefaulted_GetRef();
 		if (!MakeUploadItem(Args, Args.InputDir / Entry.Path, Item) || !VerifyArtifactIdentity(Item, Entry))
 		{
@@ -425,7 +551,7 @@ static bool VerifyRemoteBaseline(
 	if (!MakeMemoryView(LocalBaselineData).EqualBytes(RemoteData.GetView()))
 	{
 		UE_LOGF(LogASDTool, Error,
-			"uploadpsdbs: local baseline '%ls' is stale; it does not match 's3://%ls/%ls'. Re-fetch the manifest.",
+			"uploadpsdbs: local baseline '%ls' is stale; it does not match 's3://%ls/%ls'. Re-fetch the manifest and rerun from setup.",
 			*Args.ExistingManifest, *Args.Bucket, *ManifestKey);
 		return false;
 	}
@@ -484,7 +610,7 @@ static bool PublishManifest(UE::FS3Client& Client, const FString& Bucket, const 
 	TStringBuilder<512> ErrorMsg;
 	Response.GetErrorResponse(ErrorMsg);
 	UE_LOGF(LogASDTool, Error,
-		"uploadpsdbs: failed to publish 's3://%ls/%ls': %ls. If another publisher changed the manifest, re-fetch it and rerun as an update.",
+		"uploadpsdbs: failed to publish 's3://%ls/%ls': %ls. If another publisher changed the manifest, rerun from setup against the new manifest.",
 		*Bucket, *Manifest.ObjectKey, ErrorMsg.ToString());
 	return false;
 }
@@ -516,9 +642,9 @@ int32 UploadPSDBs()
 		return 1;
 	}
 
-	if (Plan.PSDBs.IsEmpty())
+	if (Plan.bNothingToPublish)
 	{
-		UE_LOGF(LogASDTool, Display, "uploadpsdbs: update delta is empty; nothing to publish");
+		UE_LOGF(LogASDTool, Display, "uploadpsdbs: publish plan is NoOp; nothing to publish");
 		return 0;
 	}
 
@@ -535,7 +661,7 @@ int32 UploadPSDBs()
 	UE::FS3Client Client(Config, Credentials);
 
 	FString BaselineETag;
-	if (Args.bUpdate && !VerifyRemoteBaseline(Client, Args, Plan.Manifest.ObjectKey, BaselineData, BaselineETag))
+	if (Plan.bHasBaseline && !VerifyRemoteBaseline(Client, Args, Plan.Manifest.ObjectKey, BaselineData, BaselineETag))
 	{
 		return 1;
 	}

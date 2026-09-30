@@ -335,7 +335,11 @@ bool ReadCompileReport(const FString& Path, FCompileReport& OutReport, FString& 
 			return false;
 		}
 		Record.HResult = static_cast<int32>(Hr);
-		Record.Outcome = ParseCompileOutcome(Outcome);
+		if (!TryParseCompileOutcome(Outcome, Record.Outcome))
+		{
+			OutError = FString::Printf(TEXT("Unknown compile outcome token '%s'"), *Outcome);
+			return false;
+		}
 		OutReport.Outcomes.Add(MoveTemp(Record));
 	}
 	return ValidateAccounting(OutReport, OutError);

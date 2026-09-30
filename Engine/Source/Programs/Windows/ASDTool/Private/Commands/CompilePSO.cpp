@@ -256,7 +256,7 @@ int32 CompilePSO(const ASDCore::FApplicationDesc& AppDesc)
 	UE_LOGF(LogASDTool, Display, "  Compile failed:    %d", Stats.NumFailed);
 
 	// compilepso is a diagnostic repro command, so every selected non-success result is an error.
-	return (Stats.NumSkippedUnsupported == 0 && Stats.NumFatal() == 0) ? 0 : 1;
+	return (Stats.NumSkippedUnsupported == 0 && Stats.NumOmitted() == 0) ? 0 : 1;
 }
 
 } // namespace ASDTool

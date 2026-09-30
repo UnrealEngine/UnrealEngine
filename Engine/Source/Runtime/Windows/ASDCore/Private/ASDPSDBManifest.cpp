@@ -12,7 +12,8 @@ namespace ASDCore
 
 bool IsSafePSDBManifestPath(const FString& Path)
 {
-	if (Path.IsEmpty() || Path.StartsWith(TEXT("/")) || Path.Contains(TEXT("\\")) || Path.Contains(TEXT("://")))
+	// ':' covers URL schemes, drive letters, drive-relative paths and NTFS alternate data streams.
+	if (Path.IsEmpty() || Path.StartsWith(TEXT("/")) || Path.Contains(TEXT("\\")) || Path.Contains(TEXT(":")))
 	{
 		return false;
 	}
@@ -64,6 +65,14 @@ bool WriteASDPSDBManifest(const FString& FilePath, const FASDPSDBManifest& Manif
 		WriteHashField(Writer, TEXT("artifactId"), Entry.ArtifactId);
 		Writer->WriteValue(TEXT("psdbSize"), Entry.PSDBSize);
 		WriteHashField(Writer, TEXT("psdbId"), Entry.PSDBId);
+		if (!Entry.CompileInputsId.IsZero())
+		{
+			WriteHashField(Writer, TEXT("compileInputsId"), Entry.CompileInputsId);
+		}
+		if (!Entry.CompilerVersion.IsEmpty())
+		{
+			Writer->WriteValue(TEXT("compilerVersion"), Entry.CompilerVersion);
+		}
 		Writer->WriteObjectEnd();
 	}
 	Writer->WriteArrayEnd();
@@ -158,6 +167,9 @@ bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& Out
 			OutError = FString::Printf(TEXT("Manifest entry '%s' is missing a valid artifactId or psdbId"), *Entry.Path);
 			return false;
 		}
+
+		Entry.CompileInputsId = ReadHashField(*FileObject, TEXT("compileInputsId"));
+		(*FileObject)->TryGetStringField(TEXT("compilerVersion"), Entry.CompilerVersion);
 	}
 
 	if (OutManifest.SODBId.IsZero() && !OutManifest.Files.IsEmpty())
@@ -169,53 +181,77 @@ bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& Out
 	return true;
 }
 
-bool MergeASDPSDBManifests(const FASDPSDBManifest& Baseline, const FASDPSDBManifest& Delta, FASDPSDBManifest& OutMerged, FString& OutError)
+bool ApplyASDPSDBManifestDelta(
+	const FASDPSDBManifest* Baseline,
+	const FASDPSDBManifest& Delta,
+	const TSet<FASDPSDBGroupKey>& ReplacedGroups,
+	FASDPSDBManifest& OutFinal,
+	FString& OutError)
 {
-	OutMerged = FASDPSDBManifest();
+	OutFinal = FASDPSDBManifest();
 	OutError.Reset();
 
-	if (Baseline.SODBId.IsZero() || Baseline.SODBId != Delta.SODBId)
+	FASDPSDBManifest Final;
+	if (Baseline)
 	{
-		OutError = TEXT("Baseline and delta manifests must have the same valid SODB ID");
-		return false;
+		if (Baseline->SODBId.IsZero() || Baseline->SODBId != Delta.SODBId)
+		{
+			OutError = TEXT("Baseline and delta manifests must have the same valid SODB ID");
+			return false;
+		}
+		for (const FASDPSDBManifestEntry& Entry : Delta.Files)
+		{
+			if (!ReplacedGroups.Contains(FASDPSDBGroupKey(Entry.AdapterFamily, Entry.ABI)))
+			{
+				OutError = FString::Printf(TEXT("Delta entry '%s' belongs to group '%s' / %llu, which is not being replaced"),
+					*Entry.Path, *Entry.AdapterFamily, Entry.ABI);
+				return false;
+			}
+		}
+
+		// Preserve the source application's identity and provenance, not the current tool's defaults.
+		Final = *Baseline;
+		Final.Files.RemoveAll([&ReplacedGroups](const FASDPSDBManifestEntry& Entry)
+		{
+			return ReplacedGroups.Contains(FASDPSDBGroupKey(Entry.AdapterFamily, Entry.ABI));
+		});
+		Final.Files.Append(Delta.Files);
+	}
+	else
+	{
+		Final = Delta;
 	}
 
 	// Distinguish seed and payload by filename; FString keys also reject case-only collisions.
 	TSet<TTuple<FString, uint64, FString>> CoveredArtifacts;
 	TSet<FString> Paths;
-	for (const TArray<FASDPSDBManifestEntry>* Entries : { &Baseline.Files, &Delta.Files })
+	for (const FASDPSDBManifestEntry& Entry : Final.Files)
 	{
-		for (const FASDPSDBManifestEntry& Entry : *Entries)
+		if (!IsSafePSDBManifestPath(Entry.Path))
 		{
-			if (!IsSafePSDBManifestPath(Entry.Path))
-			{
-				OutError = FString::Printf(TEXT("Manifest has an unsafe PSDB path '%s'"), *Entry.Path);
-				return false;
-			}
+			OutError = FString::Printf(TEXT("Manifest has an unsafe PSDB path '%s'"), *Entry.Path);
+			return false;
+		}
 
-			bool bAlreadyCovered = false;
-			CoveredArtifacts.Add(MakeTuple(Entry.AdapterFamily, Entry.ABI, FPaths::GetCleanFilename(Entry.Path)), &bAlreadyCovered);
-			if (bAlreadyCovered)
-			{
-				OutError = FString::Printf(TEXT("Duplicate adapter-family/ABI/filename in baseline or delta: '%s' / %llu / '%s'"),
-					*Entry.AdapterFamily, Entry.ABI, *FPaths::GetCleanFilename(Entry.Path));
-				return false;
-			}
+		bool bAlreadyCovered = false;
+		CoveredArtifacts.Add(MakeTuple(Entry.AdapterFamily, Entry.ABI, FPaths::GetCleanFilename(Entry.Path)), &bAlreadyCovered);
+		if (bAlreadyCovered)
+		{
+			OutError = FString::Printf(TEXT("Duplicate adapter-family/ABI/filename in final manifest: '%s' / %llu / '%s'"),
+				*Entry.AdapterFamily, Entry.ABI, *FPaths::GetCleanFilename(Entry.Path));
+			return false;
+		}
 
-			bool bPathAlreadyUsed = false;
-			Paths.Add(Entry.Path, &bPathAlreadyUsed);
-			if (bPathAlreadyUsed)
-			{
-				OutError = FString::Printf(TEXT("Duplicate PSDB path in baseline or delta: '%s'"), *Entry.Path);
-				return false;
-			}
+		bool bPathAlreadyUsed = false;
+		Paths.Add(Entry.Path, &bPathAlreadyUsed);
+		if (bPathAlreadyUsed)
+		{
+			OutError = FString::Printf(TEXT("Duplicate PSDB path in final manifest: '%s'"), *Entry.Path);
+			return false;
 		}
 	}
 
-	// Preserve the source application's identity and provenance, not the current tool's defaults.
-	OutMerged = Baseline;
-	OutMerged.Files.Append(Delta.Files);
-	OutMerged.Files.Sort([](const FASDPSDBManifestEntry& Left, const FASDPSDBManifestEntry& Right)
+	Final.Files.Sort([](const FASDPSDBManifestEntry& Left, const FASDPSDBManifestEntry& Right)
 	{
 		const int32 FamilyOrder = Left.AdapterFamily.Compare(Right.AdapterFamily);
 		if (FamilyOrder != 0)
@@ -228,6 +264,7 @@ bool MergeASDPSDBManifests(const FASDPSDBManifest& Baseline, const FASDPSDBManif
 		}
 		return Left.Path.Compare(Right.Path) < 0;
 	});
+	OutFinal = MoveTemp(Final);
 	return true;
 }
 

@@ -33,6 +33,9 @@ struct FASDPSDBManifestEntry
 	int64   PSDBSize = 0;       // Byte count after decompression; lets the client check free space
 	FIoHash PSDBId;             // Hash after decompression -- the installed identity
 
+	// Producer-side provenance, ignored by the downloader. Optional: omitted when unset.
+	FIoHash CompileInputsId;    // Hash of every input that affects compiling this entry's (family, ABI) group
+	FString CompilerVersion;    // Compiler (driver) version that produced the entry
 };
 
 /** Top-level manifest. */
@@ -51,8 +54,21 @@ ASDCORE_API bool IsSafePSDBManifestPath(const FString& Path);
 ASDCORE_API bool WriteASDPSDBManifest(const FString& FilePath, const FASDPSDBManifest& Manifest, FString& OutError);
 ASDCORE_API bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& OutManifest, FString& OutError);
 
-/** Merge a delta for the same SODB, retaining the baseline's identity and source build. Rejects
- *  adapter-family/ABI/filename or full-path overlaps (case-insensitive) and sorts deterministically. */
-ASDCORE_API bool MergeASDPSDBManifests(const FASDPSDBManifest& Baseline, const FASDPSDBManifest& Delta, FASDPSDBManifest& OutMerged, FString& OutError);
+/** (AdapterFamily, ABI) group key; FString comparison is case-insensitive. */
+using FASDPSDBGroupKey = TTuple<FString, uint64>;
+
+/** Build the final manifest from a delta.
+ *  - No baseline (initial publish, or a new SODB replacing everything): final = delta.
+ *  - Baseline: same SODB required; final = baseline minus every entry in ReplacedGroups, plus the
+ *    delta, keeping the baseline's identity and source build. Every delta entry must belong to
+ *    ReplacedGroups.
+ *  The final set is checked for unsafe paths and adapter-family/ABI/filename or full-path
+ *  duplicates (case-insensitive), then sorted by family, ABI and path. */
+ASDCORE_API bool ApplyASDPSDBManifestDelta(
+	const FASDPSDBManifest* Baseline,
+	const FASDPSDBManifest& Delta,
+	const TSet<FASDPSDBGroupKey>& ReplacedGroups,
+	FASDPSDBManifest& OutFinal,
+	FString& OutError);
 
 } // namespace ASDCore

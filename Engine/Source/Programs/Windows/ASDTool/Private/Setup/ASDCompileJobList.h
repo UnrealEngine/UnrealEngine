@@ -3,25 +3,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IO/IoHash.h"
 #include "ASDUtils.h"   // ASDCore::FApplicationDesc
 
 namespace ASDCore
 {
 
-//--------------------------------------------------------------------------------------------------
-// ASD compile job list -- shared contract between setupcompilejobs (producer), the
-// ASDCompileCoordinator commandlet (distributed dispatch), and compilepsdbs (worker). Adding
-// fields here is the only edit needed for new args; workers don't need CLI plumbing.
-//
-// Reader treats missing fields as their C++ defaults, so additive changes are backward
-// compatible. Bump ASDCompileJobListVersion only on real incompatibilities (renames, removed
-// fields, semantic changes).
-//--------------------------------------------------------------------------------------------------
-
-// v2: Common is now ASDCore::FApplicationDesc directly (FASDCompileJobCommon wrapper was
-// collapsed). CompressChunkSizeMB / bUseDDCCache compile knobs moved out of the job list (they
-// are compile-time config, not part of "what to compile").
-inline constexpr int32 ASDCompileJobListVersion = 2;
+// Setup-to-compile contract; only the current schema is accepted.
+// Compile verifies SODB/DLL hashes and profile version. Upload checks CompileInputsId against the plan.
+inline constexpr int32 ASDCompileJobListVersion = 3;
 
 /** A single PSDB compile job. OutputPath is the absolute path where the worker writes its PSDB. */
 struct FASDCompileJobItem
@@ -34,12 +24,19 @@ struct FASDCompileJobItem
 	FString PluginDLL;        // Absolute path to the IHV compiler plugin DLL
 	FString IHV;              // IHV name (e.g. "AMD")
 	FString CompilerVersion;  // Driver/compiler version string
+
+	FIoHash SODBId;                 // Hash of the uncompressed SODB
+	uint64  AppProfileVersion = 0;  // Resolved at setup; zero is a valid value. Decimal string in JSON
+	FIoHash PluginDllHash;          // Bytes of PluginDLL
+	FIoHash CompilerDllHash;        // Bytes of D3D12StateObjectCompiler.dll
+	FIoHash CompileInputsId;        // Same for every job of one (AdapterFamily, ABI) group
 };
 
 /** Top-level job list. */
 struct FASDCompileJobList
 {
 	FApplicationDesc           AppDesc;
+	bool                       bWriteEmptyPSDB = false;  // Adds empty.psdb to every group's output set
 	TArray<FASDCompileJobItem> Jobs;
 };
 

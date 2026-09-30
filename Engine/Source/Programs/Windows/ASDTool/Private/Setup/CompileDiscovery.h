@@ -15,7 +15,6 @@ namespace ASDTool
 struct FAdapterFamily
 {
 	FString Name;              // e.g. "AMD_NAVI31:gfx1100"
-	FString CompilerVersion;   // e.g. "32.0.23027.2005"
 	TArray<uint64> ABIVersions;
 };
 
@@ -39,14 +38,10 @@ struct FLocalAdapterInfo
 //--------------------------------------------------------------------------------------------------
 
 /** Find plugin DLLs and enumerate adapter families + ABI versions for each. Logs a one-line
- *  summary; use LogDiscoveredPlugins for the per-family breakdown. */
+ *  summary. */
 int32 DiscoverAndEnumeratePlugins(
 	const FString& PluginDir,
-	TArray<FCompilerPlugin>& OutPlugins,
-	int32& OutTotalFamilies);
-
-/** Verbose breakdown of every plugin/family/ABI; for -ListOnly. */
-void LogDiscoveredPlugins(const TArray<FCompilerPlugin>& Plugins);
+	TArray<FCompilerPlugin>& OutPlugins);
 
 /** Query installed GPUs via `list --adapters` and log the ABI range for each match. */
 int32 EnumerateAndLogLocalAdapters(TArray<FLocalAdapterInfo>& OutAdapters);

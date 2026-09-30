@@ -62,23 +62,25 @@ private:
 };
 
 
-/** Classification of a PSO compile result. E_INVALIDARG can mean either an unsupported
- *  target feature or an ASD stream-construction failure. */
+/** Per-PSO outcomes from the InProcess compiler; Exe does not report this classification. */
 enum class ECompileOutcome : uint8
 {
 	Succeeded,
 	/** The compiler returned E_INVALIDARG; currently treated as an unsupported target feature. */
 	SkippedUnsupported,
-	/** ASD failed to produce a usable PSO stream. Always fatal -- this is our own bug. */
+	/** ASD could not produce a usable PSO stream; the affected PSO is omitted deterministically. */
 	MalformedInput,
-	/** Any other compiler failure. Fatal. */
+	/** A compiler-rejected PSO is omitted deterministically unless its HRESULT is transient. */
 	CompilerFailure
 };
 
-/** Parse a fail-file reason token. Unknown or absent tokens are fatal. */
-ECompileOutcome ParseCompileOutcome(const FString& Token);
+/** Rejects unknown or absent tokens; report readers use this to detect worker version skew. */
+bool TryParseCompileOutcome(const FString& Token, ECompileOutcome& OutOutcome);
 
-/** Return the stable token written to fail files. */
+/** Returns true for compiler HRESULTs that should be retried on a later run. */
+bool IsTransientCompileHResult(int32 Hr);
+
+/** Stable token for compile report serialization. */
 const TCHAR* CompileOutcomeToString(ECompileOutcome Outcome);
 
 /** Aggregate result of a compile loop pass. */
@@ -87,13 +89,13 @@ struct FCompileLoopStats
 	int32 NumOk                 = 0;
 	/** Expected, non-fatal. Excluded from the PSDB but not a job failure. */
 	int32 NumSkippedUnsupported = 0;
-	/** ASD-side stream construction failures. Fatal. */
+	/** ASD-side stream construction failures; these PSOs are omitted deterministically. */
 	int32 NumMalformed          = 0;
-	/** Compiler failures other than the unsupported-input case. Fatal. */
+	/** Compiler-rejected PSOs, including transient HRESULTs classified by the host. */
 	int32 NumFailed             = 0;
 
-	/** Failures that must fail the job. Unsupported skips are deliberately excluded. */
-	int32 NumFatal() const { return NumMalformed + NumFailed; }
+	/** Returns malformed and compiler-failed PSO counts, not job-level fatal failures. */
+	int32 NumOmitted() const { return NumMalformed + NumFailed; }
 };
 
 /** Set up the in-process compiler and run the compile loop end to end:

@@ -8,22 +8,19 @@
 #include "ASDCompileJobList.h"
 #include "CompileDiscovery.h"
 #include "CompileProfile.h"
+#include "ASDPublishPlan.h"
 
 namespace ASDTool
 {
 
-//--------------------------------------------------------------------------------------------------
-// Parameters for building a compile job list. BuildCompileJobList discovers IHV plugins +
-// adapters, applies the compile profile, and forms the (plugin x family x ABI x SODB) job
-// set in memory -- no job-list JSON file required.
-//--------------------------------------------------------------------------------------------------
+/** Discovery and publication options for a single SODB. */
 struct FBuildCompileJobListParams
 {
-	FString SODBPath;             // SODB file or directory of .sodb files (required)
+	FString SODBPath;             // SODB file or directory containing exactly one .sodb (required)
 	FString OutputDir;            // Root for per-job OutputPath (required)
 	FString PluginDir;            // IHV compiler plugin DLL root (required)
 
-	// Application identity for a full compile; incremental jobs reuse the baseline identity.
+	// Application identity for initial/replacement compiles; same-SODB updates reuse the baseline identity.
 	ASDCore::FApplicationDesc AppDesc;
 
 	FString AdapterFamily;        // Single-family override (bypasses the profile); empty = all
@@ -31,20 +28,20 @@ struct FBuildCompileJobListParams
 
 	FString CompileProfileFile;   // Optional compile-profile JSON path
 	FString ProfileName;          // Profile to select within the file
-	FString ExistingManifestPath; // Optional published manifest used for incremental filtering
+	FString ExistingManifestPath; // Optional published baseline manifest for incremental planning
 	bool    bLocalAdapter = false;// Restrict to installed-GPU families
+
+	bool    bWriteEmptyPSDB = false;    // Every group also outputs empty.psdb
+	bool    bRequireSameSODB = false;   // A baseline with a different SODB is an error instead of a Replace
+	bool    bAllowCoverageLoss = false; // Allow setup to omit baseline groups when planning Replace
 };
 
-//--------------------------------------------------------------------------------------------------
-// BuildCompileJobList  -- Discover plugins/adapters, apply the profile, and produce the job list
-// in memory. Returns false (with OutError set) on any fatal setup error. Logs progress.
-//
-// Independent of the compile pipeline: clean (FBuildCompileJobListParams) -> (FASDCompileJobList) transform,
-// usable by any host that wants to form a job set (CompilePSDBs uses it for its Setup overload).
-//--------------------------------------------------------------------------------------------------
+/** Discover and filter jobs, stamp compile identities, and plan publication.
+ *  Persist OutPlan beside the job list for uploadpsdbs. Returns false with OutError on failure. */
 bool BuildCompileJobList(
 	const FBuildCompileJobListParams& Params,
 	ASDCore::FASDCompileJobList& OutJobList,
+	FASDPublishPlan& OutPlan,
 	FString& OutError);
 
 bool ApplyCompileProfile(
@@ -53,10 +50,18 @@ bool ApplyCompileProfile(
 	TArray<ASDCore::FASDCompileJobItem>& Jobs,
 	FString& OutError);
 
-/** Remove baseline-covered (raw family, ABI) pairs and return the count. Caller validates SODB identity. */
-int32 FilterJobsAgainstManifest(
-	const ASDCore::FASDPSDBManifest& Manifest,
-	TArray<ASDCore::FASDCompileJobItem>& Jobs);
+/** Decide the publish action for Groups (every group this run could compile) against an optional
+ *  baseline. OutPlan.Groups receives the groups that must be compiled; BaselineDigest is left for
+ *  the caller. Update keeps baseline groups outside Groups; a baseline group is skipped when its
+ *  CompileInputsId and output names match, or (Warning) when it was built by a newer compiler. */
+bool DecidePublishPlan(
+	const TArray<FASDPublishPlanGroup>& Groups,
+	const ASDCore::FASDPSDBManifest* Baseline,
+	const FIoHash& SODBId,
+	bool bRequireSameSODB,
+	bool bAllowCoverageLoss,
+	FASDPublishPlan& OutPlan,
+	FString& OutError);
 
 bool DeduplicateCompileJobs(
 	TArray<ASDCore::FASDCompileJobItem>& Jobs,

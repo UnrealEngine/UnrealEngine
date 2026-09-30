@@ -399,21 +399,37 @@ bool FArrayItemSource::Next(FCompileItem& Out)
 	return true;
 }
 
-ECompileOutcome ParseCompileOutcome(const FString& Token)
+bool IsTransientCompileHResult(int32 Hr)
+{
+	// Memory exhaustion surfaces under several Win32 codes; all of them must retry, not publish as omitted.
+	return Hr == static_cast<int32>(E_OUTOFMEMORY)
+		|| Hr == static_cast<int32>(HRESULT_FROM_WIN32(ERROR_NOT_ENOUGH_MEMORY))
+		|| Hr == static_cast<int32>(HRESULT_FROM_WIN32(ERROR_COMMITMENT_LIMIT));
+}
+
+bool TryParseCompileOutcome(const FString& Token, ECompileOutcome& OutOutcome)
 {
 	if (Token == TEXT("unsupported"))
 	{
-		return ECompileOutcome::SkippedUnsupported;
+		OutOutcome = ECompileOutcome::SkippedUnsupported;
+		return true;
 	}
 	if (Token == TEXT("malformed"))
 	{
-		return ECompileOutcome::MalformedInput;
+		OutOutcome = ECompileOutcome::MalformedInput;
+		return true;
 	}
 	if (Token == TEXT("success"))
 	{
-		return ECompileOutcome::Succeeded;
+		OutOutcome = ECompileOutcome::Succeeded;
+		return true;
 	}
-	return ECompileOutcome::CompilerFailure;
+	if (Token == TEXT("compiler_failure"))
+	{
+		OutOutcome = ECompileOutcome::CompilerFailure;
+		return true;
+	}
+	return false;
 }
 
 const TCHAR* CompileOutcomeToString(ECompileOutcome Outcome)
