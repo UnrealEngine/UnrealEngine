@@ -599,7 +599,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferences(IUhtReferenceCollector collector)
 		{
 			collector.AddExportType(this);
-			collector.AddDeclaration(this, UhtSingletonType.Registered);
+			collector.AddDeclaration(this);
 			collector.AddObjectReference(this, UhtSingletonType.Registered);
 			collector.AddObjectReference(Package, UhtSingletonType.Registered);
 

@@ -80,16 +80,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (Session.IncludeDebugOutput)
 				{
 					builder.Append("#if 0\r\n");
-					foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.Declaration.SortedReferences)
+					foreach (UhtObject obj in HeaderFile.References.Declarations.SortedReferences)
 					{
-						if (pair.Flags.HasAnyFlags(UhtSingletonTypeFlag.Params))
-						{
-							builder.Append($"\t{pair.Object.RegisteredExternalDecl}\r\n");
-						}
-						if (pair.Flags.HasAnyFlags(UhtSingletonTypeFlag.ConstInit))
-						{
-							builder.Append($"\t{pair.Object.ConstInitExternalDecl}\r\n");
-						}
+						builder.Append($"\t{obj.RegisteredExternalDecl}\r\n");
 					}
 					builder.Append("#endif\r\n");
 				}
