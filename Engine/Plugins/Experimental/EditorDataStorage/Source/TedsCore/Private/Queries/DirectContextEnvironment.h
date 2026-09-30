@@ -7,6 +7,7 @@
 #include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "Queries/QueryContextCapabilities/ContextEnvironment.h"
+#include "Queries/QueryContextCapabilities/ColumnManagement.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 #include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "Queries/QueryContextCapabilities/RowBatch.h"
@@ -64,7 +65,8 @@ namespace UE::Editor::DataStorage::Queries
 		FTableInfoContextCapability,
 		FCurrentRowInfoContextCapability,
 		FCurrentBatchInfoContextCapability,
-		FDynamicColumnInfoContextCapability>;
+		FDynamicColumnInfoContextCapability,
+		FColumnManagementContextCapability>;
 
 	using QueryContext_ConstDirectApi = TQueryContextImpl<true, FConstDirectContextEnvironment,
 		FCurrentTableInfoContextCapability,

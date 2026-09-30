@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include <algorithm>
 #include "DataStorage/Handles.h"
 #include "DataStorage/MapKey.h"
 
-#include <algorithm>
 #include "CommonTypes.generated.h"
 
 /**
@@ -179,10 +179,52 @@ namespace UE
 		// Standard callbacks.
 
 		using RowCreationCallbackRef = TFunctionRef<void(RowHandle Row)>;
+		/** Non-owning callable for low-level single-column data initialization. Always called immediately and never stored. */
 		using ColumnCreationCallbackRef = TFunctionRef<void(void* Column, const UScriptStruct& ColumnType)>;
 		using ColumnListCallbackRef = TFunctionRef<void(const UScriptStruct& ColumnType)>;
 		using ColumnListWithDataCallbackRef = TFunctionRef<void(void* Column, const UScriptStruct& ColumnType)>;
+		/**
+		 * Copy or move constructs a column at Destination from Source. Destination is uninitialized memory, so
+		 * typically a placement-new constructor is used.
+		 */
 		using ColumnCopyOrMoveCallback = void (*)(const UScriptStruct& ColumnType, void* Destination, void* Source);
+
+		/**
+		 * Describes a data column to add, together with pre-constructed column data and the
+		 * placement-new callbacks needed to write it into Mass fragment memory.
+		 *
+		 * Callers constructing this struct should leave bDataSecured at its default (false),
+		 * pointing ColumnData at their own data. TEDS will secure the data into its own storage
+		 * when it needs to defer or batch the operation. Set bDataSecured to true only if you
+		 * have explicitly transferred ColumnData ownership to TEDS-managed storage.
+		 */
+		struct FColumnCreationInfo
+		{
+			/** The column type to add. */
+			const UScriptStruct* ColumnType = nullptr;
+
+			/** Pointer to pre-constructed column data. See struct comment for lifetime contract. */
+			void* ColumnData = nullptr;
+
+			/**
+			 * Placement-new move constructor: move-constructs the column at an uninitialized destination from ColumnData.
+			 * Setting this authorises TEDS to consume ColumnData, so the info can only be used once. Leave it null
+			 * to have TEDS copy instead.
+			 */
+			ColumnCopyOrMoveCallback MoveConstructor = nullptr;
+
+			/**
+			 * Placement-new copy constructor: copy-constructs the column at an uninitialized destination from ColumnData.
+			 */
+			ColumnCopyOrMoveCallback CopyConstructor = nullptr;
+
+			/**
+			 * True when ColumnData has been copied into TEDS-managed storage and can be forwarded
+			 * across call boundaries without further copying. Leave false when constructing directly.
+			 * Internal state management for TEDS, do not change after construction.
+			 */
+			bool bDataSecured = false;
+		};
 
 		template<typename T>
 		concept THasDynamicColumnTemplateSpecifier = std::is_empty_v<typename T::EditorDataStorage_DynamicColumnTemplate>;
@@ -211,8 +253,11 @@ namespace UE
 		template <int N>
 		struct TVariantName
 		{
+			/** Allows TVariantNameType concept checks to identify TVariantName instantiations. */
+			using VariantNameTag = void;
+
 			static constexpr int Size = N;
-			char Name[N > 1 ? (N - 1) : 1];
+			char Name[N > 1 ? (N - 1) : 1]{};
 
 			constexpr TVariantName() requires (N == 0) = default;
 			constexpr TVariantName(const char(&InName)[N]) requires (N > 0)
@@ -220,10 +265,16 @@ namespace UE
 				std::copy_n(InName, N - 1, Name);
 			}
 
+			friend constexpr bool operator==(const TVariantName&, const TVariantName&) = default;
+
 			FName GetName() const
 			{
 				return N > 1 ? FName(N - 1, Name) : NAME_None;
 			}
 		};
+
+		/** Satisfied by any TVariantName<N> instantiation. Use to constrain auto NTTP parameters that accept only variant name values. */
+		template<typename T>
+		concept TVariantNameType = requires { typename UE::remove_cvref_t<T>::VariantNameTag; };
 	} // namespace Editor::DataStorage
 } // namespace UE

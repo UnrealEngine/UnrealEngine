@@ -4,6 +4,7 @@
 
 #include "DataStorage/Handles.h"
 #include "DataStorage/CommonTypes.h"
+#include "Templates/SharedPointer.h"
 
 #include "TypedElementTestColumns.generated.h"
 
@@ -55,13 +56,22 @@ struct FTestColumnDynamic final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 };
 
+USTRUCT(meta = (DisplayName = "ColumnDynamicData", EditorDataStorage_DynamicColumnTemplate))
+struct FTestColumnDynamicData final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 TestInt = 0;
+};
+
 USTRUCT(meta = (DisplayName = "ColumnInt"))
 struct FTestColumnInt final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 	
 	UPROPERTY()
-	int TestInt = 0;
+	int32 TestInt = 0;
 };
 
 // Deliberately identical in layout to FTestColumnInt so tests can detect a column binding
@@ -82,6 +92,29 @@ struct FTestColumnString final : public FEditorDataStorageColumn
 	
 	UPROPERTY()
     FString TestString;
+};
+
+/**
+ * Reports its own destruction through a counter shared with the test, so a test can prove a value already resident in a
+ * fragment was destroyed rather than overwritten. The count is shared rather than borrowed so a value that outlives the
+ * test body, such as one a failing test never destroyed, still has somewhere valid to report to. DestructionCount is
+ * deliberately not a UPROPERTY, so an instance that was zeroed but never constructed leaves it null and reports nothing.
+ * The user declared destructor is what keeps the column out of the plain-old-data and no-destructor categories.
+ */
+USTRUCT(meta = (DisplayName = "ColumnDestructionCounter"))
+struct FTestColumnDestructionCounter final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	~FTestColumnDestructionCounter()
+	{
+		if (DestructionCount.IsValid())
+		{
+			++(*DestructionCount);
+		}
+	}
+
+	TSharedPtr<int32> DestructionCount;
 };
 
 

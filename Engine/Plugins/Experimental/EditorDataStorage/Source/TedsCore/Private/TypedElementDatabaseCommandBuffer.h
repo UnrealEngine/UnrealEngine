@@ -5,6 +5,7 @@
 #include <type_traits>
 #include "DataStorage/Handles.h"
 #include "DataStorage/CommonTypes.h"
+#include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Mass/ArchetypeTypes.h"
 #include "Misc/TVariant.h"
 #include "UObject/Class.h"
@@ -40,12 +41,28 @@ namespace UE::Editor::DataStorage
 			void Queue_AddColumnCommand(RowHandle Row, const UScriptStruct* ColumnType);
 			void* Queue_AddDataColumnCommandUnitialized(RowHandle Row, const UScriptStruct* ColumnType,
 				ColumnCopyOrMoveCallback Relocator);
-			void Queue_AddColumnsCommand(RowHandle Row, FMassFragmentBitSet FragmentsToAdd, FMassTagBitSet TagsToAdd);
-	
+			void Queue_AddColumnsCommand(RowHandle Row, FMassElementBitSet ElementsToAdd);
+			/** Queues a single command that adds all columns and initializes their data at execution. */
+			void Queue_AddColumnsWithDataCommand(RowHandle Row,
+				TArrayView<FColumnCreationInfo> DataColumns,
+				FMassElementBitSet ZeroInitializedElements);
+			/**
+			 * Multi-row variant. At execution the value is constructed into the first row, moved when ownership
+			 * allows it, and the remaining rows are copy-constructed from that row's fragment.
+			 */
+			void Queue_AddColumnsWithDataCommand(FRowHandleArrayView Rows,
+				TArrayView<FColumnCreationInfo> DataColumns,
+				FMassElementBitSet ZeroInitializedElements);
+
 			void Queue_RemoveColumnCommand(RowHandle Row, const UScriptStruct* ColumnType);
-			void Queue_RemoveColumnsCommand(RowHandle Row, FMassFragmentBitSet FragmentsToRemove, FMassTagBitSet TagsToRemove);
+			void Queue_RemoveColumnsCommand(RowHandle Row, FMassElementBitSet ElementsToRemove);
 
 			void Queue_AddRemoveColumnsCommand(TConstArrayView<RowHandle> Rows, FMassElementBitSet ColumnsToAdd, FMassElementBitSet ColumnsToRemove);
+			/** Single deferred command combining data-column adds, zero-init adds, and removes for multiple rows. */
+			void Queue_AddRemoveColumnsWithDataCommand(FRowHandleArrayView Rows,
+				TArrayView<FColumnCreationInfo> DataColumns,
+				FMassElementBitSet ZeroInitializedElements,
+				FMassElementBitSet ElementsToRemove);
 	
 			/**
 			 * @section Execute_* functions directly execute a command with limited validation checks.
@@ -63,72 +80,68 @@ namespace UE::Editor::DataStorage
 				FMassEntityManager& MassEntityManager, RowHandle Row, const FConstSharedStruct& SharedColumn);
 			static void Execute_RemoveSharedColumnCommand(
 				FMassEntityManager& MassEntityManager, RowHandle Row, const UScriptStruct& ColumnType);
-			static void Execute_AddColumnsCommand(
-				FMassEntityManager& MassEntityManager, RowHandle Row,
-				FMassFragmentBitSet FragmentsToAdd, FMassTagBitSet TagsToAdd);
 			static void Execute_RemoveColumnCommand(
 				FMassEntityManager& MassEntityManager, RowHandle Row, const UScriptStruct* ColumnType);
-			static void Execute_RemoveColumnsCommand(
-				FMassEntityManager& MassEntityManager, RowHandle Row,
-				FMassFragmentBitSet FragmentsToRemove, FMassTagBitSet TagsToRemove);
-			static void Execute_AddRemoveColumnsCommand(
-				FMassEntityManager& MassEntityManager, TArrayView<RowHandle> Rows,
-				FMassElementBitSet ElementsToAdd, FMassElementBitSet ElementsToRemove);
-	
 			void ProcessCommands();
 			void ClearCommands();
-	
+
 		private:
-			struct FAddColumnCommand
-			{
-				RowHandle Row;
-				TWeakObjectPtr<const UScriptStruct> ColumnType;
-			};
 			struct FAddDataColumnCommand
 			{
 				RowHandle Row;
 				TWeakObjectPtr<const UScriptStruct> ColumnType;
 				ColumnCopyOrMoveCallback Relocator;
 				void* Data;
-	
-				~FAddDataColumnCommand();
 			};
 			struct FAddColumnsCommand
 			{
 				RowHandle Row;
-				FMassFragmentBitSet FragmentsToAdd;
-				FMassTagBitSet TagsToAdd;
-			};
-			struct FRemoveColumnCommand
-			{
-				RowHandle Row;
-				TWeakObjectPtr<const UScriptStruct> ColumnType;
+				FMassElementBitSet ElementsToAdd;
 			};
 			struct FRemoveColumnsCommand
 			{
 				RowHandle Row;
-				FMassFragmentBitSet FragmentsToRemove;
-				FMassTagBitSet TagsToRemove;
+				FMassElementBitSet ElementsToRemove;
 			};
 			struct FAddRemoveColumnsCommand
 			{
-				TArrayView<RowHandle> Rows;
+				FRowHandleArrayView Rows;  // points into scratch buffer
 				FMassElementBitSet ElementsToAdd;
 				FMassElementBitSet ElementsToRemove;
 			};
+			struct FAddRemoveColumnsWithDataCommand
+			{
+				FRowHandleArrayView Rows;                          // points into scratch buffer
+				TArrayView<FColumnCreationInfo> DataColumnsToAdd;  // points into scratch buffer
+				FMassElementBitSet ZeroInitializedElements;
+				FMassElementBitSet ElementsToRemove;
+
+				FAddRemoveColumnsWithDataCommand() = default;
+				FAddRemoveColumnsWithDataCommand(FAddRemoveColumnsWithDataCommand&& Other) = default;
+				FAddRemoveColumnsWithDataCommand(const FAddRemoveColumnsWithDataCommand&) = delete;
+				FAddRemoveColumnsWithDataCommand& operator=(FAddRemoveColumnsWithDataCommand&& Other) = default;
+				FAddRemoveColumnsWithDataCommand& operator=(const FAddRemoveColumnsWithDataCommand&) = delete;
+			};
 			using CommandData = TVariant<
-				FAddColumnCommand,
 				FAddDataColumnCommand,
 				FAddColumnsCommand,
-				FRemoveColumnCommand,
 				FRemoveColumnsCommand,
-				FAddRemoveColumnsCommand>;
+				FAddRemoveColumnsCommand,
+				FAddRemoveColumnsWithDataCommand>;
 
 			template<typename T>
 			void AddCommand(T&& Args);
 	
+			struct FPendingColumn
+			{
+				/** Null when the column was queued without a value. */
+				void* Data = nullptr;
+				/** True when Data is a single value queued for several rows, so it can't be written to for one of them. */
+				bool bShared = false;
+			};
+
 			using PendingColumnMappingKey = TPair<RowHandle, TWeakObjectPtr<const UScriptStruct>>;
-			TMap<PendingColumnMappingKey, void*> PendingColumns;
+			TMap<PendingColumnMappingKey, FPendingColumn> PendingColumns;
 			TArray<CommandData> Commands;
 			FEnvironment& Environment;
 		};

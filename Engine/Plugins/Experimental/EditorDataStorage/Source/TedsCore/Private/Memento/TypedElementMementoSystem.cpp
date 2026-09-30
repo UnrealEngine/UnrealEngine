@@ -71,6 +71,11 @@ namespace UE::Editor::DataStorage
 					},
 					[](const UScriptStruct& ColumnType, void* Destination, void* Source)
 					{
+						// CopyScriptStruct copy-assigns anything that isn't plain-old-data, so the destination needs a live object first.
+						if (!(ColumnType.StructFlags & STRUCT_IsPlainOldData))
+						{
+							ColumnType.InitializeStruct(Destination);
+						}
 						ColumnType.CopyScriptStruct(Destination, Source);
 					});
 
@@ -98,9 +103,14 @@ namespace UE::Editor::DataStorage
 					},
 					[](const UScriptStruct& ColumnType, void* Destination, void* Source)
 					{
+						// CopyScriptStruct copy-assigns anything that isn't plain-old-data, so the destination needs a live object first.
+						if (!(ColumnType.StructFlags & STRUCT_IsPlainOldData))
+						{
+							ColumnType.InitializeStruct(Destination);
+						}
 						ColumnType.CopyScriptStruct(Destination, Source);
 					});
-				
+
 				if (const UScriptStruct* Tag = Translator->GetColumnToAddOnRestore())
 				{
 					DataStorage.AddColumn(TargetRow, Tag);

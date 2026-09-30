@@ -128,7 +128,8 @@ namespace Queries
 	{
 	public:
 		virtual ~IQueryConditionCompileContext() = default;
-		virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription& Description) const = 0;
+		virtual const UScriptStruct* GenerateDynamicColumnType(
+			const UScriptStruct& TemplateType, const FName& Identifier) const = 0;
 	};
 
 	/*
@@ -138,7 +139,8 @@ namespace Queries
 	{
 	public:
 		TYPEDELEMENTFRAMEWORK_API explicit FEditorStorageQueryConditionCompileContext(ICoreProvider* InDataStorage);
-		TYPEDELEMENTFRAMEWORK_API virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription& Description) const override;
+		TYPEDELEMENTFRAMEWORK_API virtual const UScriptStruct* GenerateDynamicColumnType(
+			const UScriptStruct& TemplateType, const FName& Identifier) const override;
 
 	private:
 		ICoreProvider* DataStorage;

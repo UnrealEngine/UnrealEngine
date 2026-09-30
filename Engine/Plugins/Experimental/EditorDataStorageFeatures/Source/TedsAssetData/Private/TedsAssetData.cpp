@@ -337,7 +337,9 @@ void FTedsAssetData::Initialize()
 			FPhaseAmble(FPhaseAmble::ELocation::Postamble, EQueryTickPhase::FrameEnd),
 			[](IQueryContext& Context, const RowHandle* Rows)
 			{
-				Context.RemoveColumns<FUpdatedPathTag>(TConstArrayView<RowHandle>(Rows, Context.GetRowCount()));
+				FBatchBuilderScope StagedScope = Context.CreateStagedBuilderScope(
+					FRowHandleArrayView(Rows, Context.GetRowCount(), FRowHandleArrayView::EFlags::IsUnique));
+				Context.ChangeColumns(StagedScope).Remove<FUpdatedPathTag>().Commit();
 			})
 		.Where()
 		.All<FUpdatedPathTag>()
@@ -349,7 +351,9 @@ void FTedsAssetData::Initialize()
 			FPhaseAmble(FPhaseAmble::ELocation::Postamble, EQueryTickPhase::FrameEnd),
 			[](IQueryContext& Context, const RowHandle* Rows)
 			{
-				Context.RemoveColumns<FUpdatedAssetDataTag>(TConstArrayView<RowHandle>(Rows, Context.GetRowCount()));
+				FBatchBuilderScope StagedScope = Context.CreateStagedBuilderScope(
+					FRowHandleArrayView(Rows, Context.GetRowCount(), FRowHandleArrayView::EFlags::IsUnique));
+				Context.ChangeColumns(StagedScope).Remove<FUpdatedAssetDataTag>().Commit();
 			})
 		.Where()
 		.All<FUpdatedAssetDataTag>()

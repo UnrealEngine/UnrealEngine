@@ -10,6 +10,7 @@
 #include "Templates/SharedPointer.h"
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "UObject/ObjectMacros.h"
+#include "Queries/QueryContextCapabilities/ColumnManagement.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 #include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "Queries/DirectContextEnvironment.h"
@@ -34,6 +35,7 @@ using ImplementationForwarder = UE::Editor::DataStorage::Queries::Private::TImpl
 	UE::Editor::DataStorage::ICoreProvider,
 	UE::Editor::DataStorage::Queries::FTableInfoContextCapability,
 	UE::Editor::DataStorage::Queries::FTableManagementContextCapability,
+	UE::Editor::DataStorage::Queries::FColumnManagementContextCapability,
 	UE::Editor::DataStorage::Queries::FDynamicColumnInfoContextCapability>;
 
 UCLASS(MinimalAPI)
@@ -122,20 +124,16 @@ public:
 	virtual void FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& Result, UE::Editor::DataStorage::FRowHandleArrayView Input, 
 		EFilterOptions Options, UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>& Filter) const override;
 
-	UE_API virtual void AddColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
+	using UE::Editor::DataStorage::ICoreProvider::AddColumn;
+	using UE::Editor::DataStorage::ICoreProvider::RemoveColumn;
 	UE_API virtual void AddColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag, const FName& InValue) override;
+	UE_API virtual void RemoveColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag) override;
 	UE_API virtual void AddColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType,
 		const UE::Editor::DataStorage::ColumnCreationCallbackRef Initializer,
 		UE::Editor::DataStorage::ColumnCopyOrMoveCallback Relocator) override;
-	UE_API virtual void RemoveColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
-	UE_API virtual void RemoveColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag) override;
 	UE_API virtual void* GetColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
 	UE_API virtual const void* GetColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) const override;
-	UE_API virtual void AddColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> Columns) override;
-	UE_API virtual void RemoveColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> Columns) override;
-	UE_API virtual void AddRemoveColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnsToAdd,
-		TConstArrayView<const UScriptStruct*> ColumnsToRemove) override;
-	UE_API virtual void BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,TConstArrayView<const UScriptStruct*> ColumnsToAdd,
+	UE_API virtual void BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnsToAdd,
 		TConstArrayView<const UScriptStruct*> ColumnsToRemove) override;
 	UE_API virtual bool HasColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) const override;
 	UE_API virtual bool HasColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes) const override;
@@ -351,6 +349,21 @@ public:
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
+	// Wrapper around ActiveCallsCount to avoid issues with timing such as early outs.
+	// Not private: the column management query capability opens a scope around the direct API calls it makes.
+	struct FActiveCallScope
+	{
+		explicit FActiveCallScope(const UEditorDataStorage& Owner);
+		~FActiveCallScope();
+
+		FActiveCallScope(const FActiveCallScope&) = delete;
+		FActiveCallScope(FActiveCallScope&&) = delete;
+		FActiveCallScope& operator=(const FActiveCallScope&) = delete;
+		FActiveCallScope& operator=(FActiveCallScope&&) = delete;
+
+		const UEditorDataStorage& Owner;
+	};
+
 private:
 	// Whether exactly one call is counted, meaning no other call is nested around it.
 	bool HasSingleActiveCall() const;
@@ -367,20 +380,6 @@ private:
 		TObjectPtr<UClass> Type;
 
 		TObjectPtr<UEditorDataStorageFactory> Instance;
-	};
-
-	// Wrapper around ActiveCallsCount to avoid issues with timing such as early outs.
-	struct FActiveCallScope
-	{
-		explicit FActiveCallScope(const UEditorDataStorage& Owner);
-		~FActiveCallScope();
-
-		FActiveCallScope(const FActiveCallScope&) = delete;
-		FActiveCallScope(FActiveCallScope&&) = delete;
-		FActiveCallScope& operator=(const FActiveCallScope&) = delete;
-		FActiveCallScope& operator=(FActiveCallScope&&) = delete;
-
-		const UEditorDataStorage& Owner;
 	};
 
 	static UE_API const FName TickGroupName_Default;

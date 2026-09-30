@@ -15,12 +15,19 @@ namespace UE::Editor::DataStorage::Queries
 	const UScriptStruct* FDynamicColumnInfoContextCapability::FindDynamicColumnType(
 		const IContextEnvironment& Environment, const UScriptStruct& TemplateType, const FName& Identifier)
 	{
-		return Environment.GetEnvironment()->FindDynamicColumn(TemplateType, Identifier);
+		return Environment.GetEnvironment()->GetDynamicColumnGenerator().FindByTemplateId(TemplateType, Identifier);
 	}
 
 	void FDynamicColumnInfoContextCapability::ForEachDynamicColumnType(
 		const IContextEnvironment& Environment, const UScriptStruct& TemplateType, TFunctionRef<void(const UScriptStruct& Type)> Callback)
 	{
-		Environment.GetEnvironment()->ForEachDynamicColumn(TemplateType, Callback);
+		Environment.GetEnvironment()->GetDynamicColumnGenerator().ForEachDynamicColumn(TemplateType,
+			[Callback](const FDynamicColumnGeneratorInfo& Info)
+			{
+				if (Info.Type)
+				{
+					Callback(*Info.Type);
+				}
+			});
 	}
 } // namespace UE::Editor::DataStorage::Queries

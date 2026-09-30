@@ -228,8 +228,7 @@ void UTedsAssetDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 				RowHandle AssetRow = Context.LookupMappedRow(UE::Editor::AssetData::MappingDomain, UnresolvedFavoriteColumn.MappingIndex);
 				if (Context.IsRowAvailable(AssetRow))
 				{
-					Context.AddColumns<FTypedElementSyncFromWorldTag>(AssetRow);
-					Context.AddColumns<FFavoriteTag>(AssetRow);
+					Context.ChangeColumns(AssetRow).AddZeroed<FTypedElementSyncFromWorldTag, FFavoriteTag>().Commit();
 					Context.RemoveRow(Row);
 				}
 			}

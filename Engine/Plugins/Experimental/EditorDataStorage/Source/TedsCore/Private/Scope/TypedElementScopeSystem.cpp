@@ -58,7 +58,7 @@ RowHandle FScopeSystem::AddScopeRow(FStringView Label)
 		},
 		[](const UScriptStruct&, void* Destination, void* Source)
 		{
-			*static_cast<FTypedElementLabelColumn*>(Destination) = MoveTemp(*static_cast<FTypedElementLabelColumn*>(Source));
+			new(Destination) FTypedElementLabelColumn(MoveTemp(*static_cast<FTypedElementLabelColumn*>(Source)));
 		});
 
 	return Row;
