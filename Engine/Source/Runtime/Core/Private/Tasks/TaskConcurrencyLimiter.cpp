@@ -26,6 +26,10 @@ void FPimpl::AddWorkItem(FLimiterTask* Task)
 
 	WorkQueue.Push(Task);
 
+	// Pairs with the fence in ProcessQueue after releasing a slot: either our Alloc sees that slot, or the releasing
+	// thread's WorkQueue re-check sees our item. Without it both can miss each other and strand the item.
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
 	uint32 ConcurrencySlot;
 	if (ConcurrencySlots.Alloc(ConcurrencySlot))
 	{
@@ -138,7 +142,15 @@ void FPimpl::ProcessQueue(uint32 ConcurrencySlot, bool bSkipFirstWakeUp)
 		else
 		{
 			ConcurrencySlots.Release(ConcurrencySlot);
-			break;
+
+			// A Push may have landed between our Pop and our Release: its Alloc failed while we still held the slot, so
+			// it relies on us to process its item. Re-check the queue and, if it is non-empty, reclaim a slot via the
+			// loop condition. The fence pairs with the one in AddWorkItem.
+			std::atomic_thread_fence(std::memory_order_seq_cst);
+			if (WorkQueue.IsEmpty())
+			{
+				break;
+			}
 		}
 
 		// Don't skip wake-up if we launch any additional tasks.
