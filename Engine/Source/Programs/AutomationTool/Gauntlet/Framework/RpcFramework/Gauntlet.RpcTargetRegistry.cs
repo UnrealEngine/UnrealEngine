@@ -709,6 +709,7 @@ namespace Gauntlet
 				}
 
 				RpcExecutor.Instance.RegisterMessageDelegate(ReceivedRpcListUpdateMessage, "", "", RpcUpdateMessage);
+				RpcExecutor.Instance.ShutdownListenThread();
 			}
 			else
 			{
