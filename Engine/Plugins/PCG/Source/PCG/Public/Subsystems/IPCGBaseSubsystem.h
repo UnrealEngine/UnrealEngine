@@ -67,9 +67,6 @@ public:
 	/** Cancels currently running generation */
 	PCG_API void CancelGeneration(IPCGGraphExecutionSource* Source);
 
-	/** Cancels currently running generation. Keeping the unused resources lets a regeneration scheduled right after reuse them. */
-	PCG_API void CancelGeneration(IPCGGraphExecutionSource* Source, bool bCleanupUnusedResources);
-
 	/** Cancels currently running generation on given graph */
 	PCG_API void CancelGeneration(UPCGGraph* Graph);
 
@@ -216,7 +213,9 @@ protected:
 
 	/** Tick the graph executor. Return expected end time. */
 	PCG_API double Tick();
-
+	
+	PCG_API void CancelGeneration(IPCGGraphExecutionSource* Source, bool bCleanupUnusedResources);
+	
 	virtual void CancelGenerationInternal(IPCGGraphExecutionSource* Source, bool bCleanupUnusedResources) {};
 
 	PCG_API FPCGPerExecutionCache* GetCacheInternal() const;

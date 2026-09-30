@@ -169,58 +169,6 @@ FPCGGraphExecutionInspection& FPCGComponentBaseExecutionState::GetInspection()
 #endif // PCG_PROFILING_ENABLED
 
 #if WITH_EDITOR
-void FPCGComponentBaseExecutionState::RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling)
-{
-	Component->RegisterDynamicTracking(InSettings, InDynamicKeysAndCulling);
-}
-
-void FPCGComponentBaseExecutionState::RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings)
-{
-	Component->RegisterDynamicTracking(InKeysToSettings);
-}
-
-TArray<FPCGSelectionKey> FPCGComponentBaseExecutionState::GatherTrackingKeys() const
-{
-	return Component->ChangeTracker.GatherTrackingKeys();
-}
-
-bool FPCGComponentBaseExecutionState::IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool& bOutIsCulled) const
-{
-	return Component->ChangeTracker.IsKeyTrackedAndCulled(Key, bOutIsCulled);
-}
-
-void FPCGComponentBaseExecutionState::ForEachSettingTrackingKey(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const
-{
-	Component->ChangeTracker.ForEachSettingTrackingKey(InKey, InCallback);
-}
-
-void FPCGComponentBaseExecutionState::AddLocalSourceDynamicTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceDynamicTrackingKeys)
-{
-	Component->ChangeTracker.AddLocalSourceDynamicTrackingKeys(LocalSourceDynamicTrackingKeys);
-}
-
-void FPCGComponentBaseExecutionState::AddLocalSourceCurrentTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceCurrentExecutionTrackingKeys, const TSet<const UPCGSettings*>& LocalSourceCurrentExecutionTrackingSettings)
-{
-	Component->ChangeTracker.AddLocalSourceCurrentTrackingKeys(LocalSourceCurrentExecutionTrackingKeys, LocalSourceCurrentExecutionTrackingSettings);
-}
-
-bool FPCGComponentBaseExecutionState::IsRefreshInProgress() const
-{
-	return Component->IsRefreshInProgress();
-}
-
-FPCGDynamicTrackingPriority FPCGComponentBaseExecutionState::GetDynamicTrackingPriority() const
-{
-	// Hash [0, 1]
-	double Fraction = static_cast<double>(GetTypeHash(Component->GetPathName())) / std::numeric_limits<uint32>::max();
-	// Divide Fraction by 2^14 so that max value most significant decimal is the 5th (1.0 / 16384 -> 0.00006103515625)
-	// TrackingPriority is rounded to 4 decimals so that Fraction (Hash) doesn't interfere with it (or almost never, in which case difference in value would be minimal).
-	Fraction /= 16384;
-
-	// So that leading integer and fractional user part stay the same add or subtract the hash based fraction based on sign
-	return Component->TrackingPriority >= 0 ? Component->TrackingPriority + Fraction : Component->TrackingPriority - Fraction;
-}
-
 bool FPCGComponentBaseExecutionState::WasGeneratedThisSession() const
 {
 	return Component->bWasGeneratedThisSession;

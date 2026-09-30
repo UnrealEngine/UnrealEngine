@@ -54,15 +54,9 @@ public:
 #endif // PCG_PROFILING_ENABLED
 
 #if WITH_EDITOR
-	PCG_API virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override;
-	PCG_API virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override;
-	PCG_API virtual TArray<FPCGSelectionKey> GatherTrackingKeys() const override;
-	PCG_API virtual bool IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool& bOutIsCulled) const override;
-	PCG_API virtual void ForEachSettingTrackingKey(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const override;
-	PCG_API virtual void AddLocalSourceDynamicTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceDynamicTrackingKeys) override;
-	PCG_API virtual void AddLocalSourceCurrentTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceCurrentExecutionTrackingKeys, const TSet<const UPCGSettings*>& LocalSourceCurrentExecutionTrackingSettings) override;
-	PCG_API virtual bool IsRefreshInProgress() const override;
-	PCG_API virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const override;
+	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override {}
+	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override {}
+	virtual bool IsRefreshInProgress() const override { return false; }
 	PCG_API virtual bool WasGeneratedThisSession() const override;
 #endif // WITH_EDITOR
 	//~End IPCGGraphExecutionState interface

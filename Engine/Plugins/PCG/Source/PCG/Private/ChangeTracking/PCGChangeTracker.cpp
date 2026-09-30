@@ -88,15 +88,16 @@ bool FPCGChangeTracker::IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool&
 	return bIsTracked;
 }
 
-bool FPCGChangeTracker::UpdateTrackingCache(const UPCGGraph* InGraph, TArray<FPCGSelectionKey>* OptionalChangedKeys, FPCGSelectionKeyToSettingsMap InAdditionalKeysToSettings)
+bool FPCGChangeTracker::UpdateTrackingCache(const UPCGGraph* InGraph, TArray<FPCGSelectionKey>* OptionalChangedKeys)
 {
 	FPCGSelectionKeyToSettingsMap NewTrackedKeysToSettings;
+
+	const int32 PreviousKeyCount = StaticallyTrackedKeysToSettings.Num();
 
 	bool bHasChanged = false;
 
 	if (InGraph)
 	{
-		NewTrackedKeysToSettings = MoveTemp(InAdditionalKeysToSettings);
 		bHasChanged = InGraph->UpdateTrackedSelectionKeys(StaticallyTrackedKeysToSettings, NewTrackedKeysToSettings, OptionalChangedKeys);
 	}
 	else
@@ -116,19 +117,6 @@ bool FPCGChangeTracker::UpdateTrackingCache(const UPCGGraph* InGraph, TArray<FPC
 	StaticallyTrackedKeysToSettings = MoveTemp(NewTrackedKeysToSettings);
 
 	return bHasChanged;
-}
-
-void FPCGChangeTracker::ResetDynamicTracking()
-{
-	PCG::TScopeLock Lock(CurrentExecutionDynamicTrackingLock);
-	DynamicallyTrackedKeysToSettings.Reset();
-}
-
-void FPCGChangeTracker::RestoreTrackedKeysToSettings(FPCGSelectionKeyToSettingsMap InStaticallyTrackedKeysToSettings, FPCGSelectionKeyToSettingsMap InDynamicallyTrackedKeysToSettings)
-{
-	PCG::TScopeLock Lock(CurrentExecutionDynamicTrackingLock);
-	StaticallyTrackedKeysToSettings = MoveTemp(InStaticallyTrackedKeysToSettings);
-	DynamicallyTrackedKeysToSettings = MoveTemp(InDynamicallyTrackedKeysToSettings);
 }
 
 void FPCGChangeTracker::ForEachSettingTrackingKey(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const

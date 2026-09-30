@@ -1540,11 +1540,21 @@ void UPCGSubsystem::LogCacheStats()
 
 #if WITH_EDITOR
 
-FPCGTaskId UPCGSubsystem::ScheduleRefresh(UPCGComponentBase* Component, bool bForceRegen)
+FPCGTaskId UPCGSubsystem::ScheduleRefresh(UPCGComponent* Component, bool bForceRegen)
 {
-	check(Component && !Component->GetExecutionState().IsManagedByRuntimeGenSystem());
+	check(Component && !Component->IsManagedByRuntimeGenSystem());
 
-	return Component->ScheduleRefreshTask(bForceRegen);
+	TWeakObjectPtr<UPCGComponent> ComponentPtr(Component);
+
+	auto RefreshTask = [ComponentPtr, bForceRegen]() {
+		if (UPCGComponent* Component = ComponentPtr.Get())
+		{
+			Component->OnRefresh(bForceRegen);
+		}
+		return true;
+	};
+
+	return GraphExecutor->ScheduleGeneric(RefreshTask, Component, {});
 }
 
 void UPCGSubsystem::DirtyGraph(UPCGComponent* Component, const FBox& InBounds, EPCGComponentDirtyFlag DirtyFlag)

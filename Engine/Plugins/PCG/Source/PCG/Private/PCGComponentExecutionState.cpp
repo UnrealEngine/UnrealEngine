@@ -163,3 +163,60 @@ FPCGTaskId FPCGComponentExecutionState::GenerateLocalGetTaskId(EPCGHiGenGrid Gri
 
 	return Generate(GenerateParams);
 }
+
+#if WITH_EDITOR
+void FPCGComponentExecutionState::RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling)
+{
+	GetComponent()->RegisterDynamicTracking(InSettings, InDynamicKeysAndCulling);
+}
+
+void FPCGComponentExecutionState::RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings)
+{
+	GetComponent()->RegisterDynamicTracking(InKeysToSettings);
+}
+
+TArray<FPCGSelectionKey> FPCGComponentExecutionState::GatherTrackingKeys() const
+{
+	return GetComponent()->GatherTrackingKeys();
+}
+
+bool FPCGComponentExecutionState::IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool& bOutIsCulled) const
+{
+	return GetComponent()->IsKeyTrackedAndCulled(Key, bOutIsCulled);
+}
+
+void FPCGComponentExecutionState::ForEachSettingTrackingKey(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const
+{
+	GetComponent()->ApplyToEachSettings(InKey, InCallback);
+}
+
+void FPCGComponentExecutionState::AddLocalSourceDynamicTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceDynamicTrackingKeys)
+{
+	GetComponent()->ChangeTracker.AddLocalSourceDynamicTrackingKeys(LocalSourceDynamicTrackingKeys);
+}
+
+void FPCGComponentExecutionState::AddLocalSourceCurrentTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceCurrentExecutionTrackingKeys, const TSet<const UPCGSettings*>& LocalSourceCurrentExecutionTrackingSettings)
+{
+	GetComponent()->ChangeTracker.AddLocalSourceCurrentTrackingKeys(LocalSourceCurrentExecutionTrackingKeys, LocalSourceCurrentExecutionTrackingSettings);
+}
+
+bool FPCGComponentExecutionState::IsRefreshInProgress() const
+{
+	return GetComponent()->IsRefreshInProgress();
+}
+
+FPCGDynamicTrackingPriority FPCGComponentExecutionState::GetDynamicTrackingPriority() const
+{
+	const UPCGComponent* PCGComponent = GetComponent();
+
+	// Hash [0, 1]
+	double Fraction = static_cast<double>(GetTypeHash(PCGComponent->GetPathName())) / std::numeric_limits<uint32>::max();
+	// Divide Fraction by 2^14 so that max value most significant decimal is the 5th (1.0 / 16384 -> 0.00006103515625)
+	// TrackingPriority is rounded to 4 decimals so that Fraction (Hash) doesn't interfere with it (or almost never, in which case difference in value would be minimal).
+	Fraction /= 16384;
+
+	// So that leading integer and fractional user part stay the same add or subtract the hash based fraction based on sign
+	return PCGComponent->TrackingPriority >= 0 ? (double)PCGComponent->TrackingPriority + Fraction : (double)PCGComponent->TrackingPriority - Fraction;
+}
+
+#endif // WITH_EDITOR

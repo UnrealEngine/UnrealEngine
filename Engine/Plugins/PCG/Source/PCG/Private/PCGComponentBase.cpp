@@ -3,7 +3,6 @@
 #include "PCGComponentBase.h"
 
 #include "PCGContext.h"
-#include "PCGCustomVersion.h"
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
 #include "PCGModule.h"
@@ -47,15 +46,6 @@ namespace PCGComponentBase
 		TEXT("pcg.Advanced.DeletePreviewResourcesWhenUnloading"),
 		true,
 		TEXT("Delete generated preview resources (actors) when PCG Component gets unloaded."));
-
-#if WITH_EDITORONLY_DATA
-	[[nodiscard]] double RoundTrackingPriority(double InTrackingPriority)
-	{
-		// Round to 4 decimals (10^4)
-		constexpr double Factor = 10000;
-		return FMath::RoundToDouble(InTrackingPriority * Factor) / Factor;
-	}
-#endif // WITH_EDITORONLY_DATA
 }
 
 UPCGComponentBase::UPCGComponentBase(const FObjectInitializer& InObjectInitializer)
@@ -79,8 +69,6 @@ void UPCGComponentBase::AddReferencedObjects(UObject* InThis, FReferenceCollecto
 void UPCGComponentBase::Serialize(FArchive& Ar)
 {
 	LLM_SCOPE_BYTAG(PCG);
-
-	Ar.UsingCustomVersion(FPCGCustomVersion::GUID);
 
 #if WITH_EDITOR
 	// Preview generation must not overwrite the persistent saved result: the loaded content is what gets written.
@@ -110,13 +98,6 @@ void UPCGComponentBase::Serialize(FArchive& Ar)
 		GeneratedGraphOutput = MoveTemp(GeneratedGraphOutputCopy);
 	}
 #endif // WITH_EDITOR
-
-#if WITH_EDITORONLY_DATA
-	if (!Ar.IsCooking() && !Ar.IsLoadingFromCookedPackage() && Ar.CustomVer(FPCGCustomVersion::GUID) >= FPCGCustomVersion::DynamicTrackingKeysSerializedInComponent)
-	{
-		ChangeTracker.Serialize(Ar);
-	}
-#endif // WITH_EDITORONLY_DATA
 }
 
 void UPCGComponentBase::PostLoad()
@@ -141,8 +122,6 @@ void UPCGComponentBase::PostLoad()
 		bGenerated = false;
 		GeneratedGraphOutput.Reset();
 	}
-
-	UpdateTrackingCache();
 #endif // WITH_EDITOR
 }
 
@@ -197,59 +176,6 @@ void UPCGComponentBase::PostEditImport()
 	Super::PostEditImport();
 
 	BindGraphInstanceCallbacks();
-	UpdateTrackingCache();
-}
-
-void UPCGComponentBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	LLM_SCOPE_BYTAG(PCG);
-
-	if (!PropertyChangedEvent.Property || !IsValidChecked(this))
-	{
-		Super::PostEditChangeProperty(PropertyChangedEvent);
-		return;
-	}
-
-	// A construction script re-run inside Super replaces this component; the replacement inherits the flag so that it regenerates.
-	const bool bWasDirtyGenerated = bDirtyGenerated;
-	bDirtyGenerated = true;
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	if (!IsValidChecked(this))
-	{
-		return;
-	}
-
-	bDirtyGenerated = bWasDirtyGenerated;
-
-	OnEditorPropertyChanged(PropertyChangedEvent);
-}
-
-void UPCGComponentBase::OnEditorPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent)
-{
-	const FName PropName = PropertyChangedEvent.Property->GetFName();
-
-	if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponentBase, GraphInstance))
-	{
-		// Changes to the graph instance are notified through OnGraphChanged.
-	}
-	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponentBase, Seed))
-	{
-		DirtyGenerated();
-		Refresh();
-	}
-	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponentBase, TrackingPriority))
-	{
-		TrackingPriority = PCGComponentBase::RoundTrackingPriority(TrackingPriority);
-
-		DirtyGenerated();
-		Refresh();
-	}
-	else
-	{
-		Refresh();
-	}
 }
 
 void UPCGComponentBase::PreEditUndo()
@@ -282,24 +208,7 @@ void UPCGComponentBase::PostEditUndo()
 		}
 	}
 
-	RestoreStateAfterUndo();
-
-	UpdateTrackingCache();
-	DirtyGenerated(EPCGComponentDirtyFlag::All);
-
-	if (UPCGSubsystem* Subsystem = GetSubsystem())
-	{
-		Subsystem->UpdateTracking(this);
-	}
-
-	if (bGenerated)
-	{
-		// Cancel existing means a refresh will always be scheduled even if another refresh was pending. If an undo
-		// operation removes the component, a valid refresh task ID is set but the refresh task itself will fail
-		// and leave the valid task ID hanging on the component. Forcing here means if we later retrieve this state
-		// from the undo/redo buffer, the refresh will be forced which will reset the state.
-		Refresh(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid, /*bCancelExistingRefresh=*/true);
-	}
+	RefreshAfterUndo();
 
 	Super::PostEditUndo();
 }
@@ -641,15 +550,6 @@ void UPCGComponentBase::CompleteReconstruction(const UPCGComponentBase* InConstr
 }
 
 #if WITH_EDITOR
-void UPCGComponentBase::RestoreConstructionScriptEditorState(const UPCGComponentBase* InConstructionSourceComponent)
-{
-	if (InConstructionSourceComponent)
-	{
-		bDirtyGenerated = InConstructionSourceComponent->bDirtyGenerated;
-		TrackingPriority = PCGComponentBase::RoundTrackingPriority(TrackingPriority);
-	}
-}
-
 bool UPCGComponentBase::IsOwnedByEditorPreviewActor() const
 {
 	const AActor* Owner = GetOwner();
@@ -1048,9 +948,7 @@ FPCGTaskId UPCGComponentBase::CreateGenerateTask(const TArray<FPCGTaskId>& InDep
 		return InvalidPCGTaskId;
 	}
 
-#if WITH_EDITOR
-	ChangeTracker.ResetCurrentExecution();
-#endif // WITH_EDITOR
+	PreScheduleGraphTask();
 
 	IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem();
 	if (!Subsystem)
@@ -1163,21 +1061,15 @@ void UPCGComponentBase::PostProcessGraph(const FBox& InNewBounds, FPCGContext* I
 	RetainGeneratedOutput(InContext);
 
 #if WITH_EDITOR
-	bDirtyGenerated = false;
-
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
 	{
 		Subsystem->OnPCGGraphGenerated(this);
 	}
 
-	UpdateDynamicTracking();
-
 	if (IsValidChecked(this))
 	{
 		BroadcastGeneratedOutputChanged(bHadGeneratedOutput);
 	}
-
-	StopGenerationInProgress();
 #endif // WITH_EDITOR
 
 	NotifyGenerationDone(EPCGGenerationStatus::Completed);
@@ -1191,10 +1083,6 @@ void UPCGComponentBase::BeginPostProcessGraph(const FBox& InNewBounds)
 
 	CleanupUnusedManagedResources();
 	ClearGraphGeneratedOutput();
-
-#if WITH_EDITOR
-	ResetIgnoredChangeOrigins(/*bLogIfAnyPresent=*/true);
-#endif // WITH_EDITOR
 }
 
 void UPCGComponentBase::RetainGeneratedOutput(FPCGContext* InContext)
@@ -1239,12 +1127,6 @@ void UPCGComponentBase::AbortExecution(bool bQuiet, bool bCleanupUnusedResources
 	CurrentGenerationTask = InvalidPCGTaskId;
 	// A cancelled generation also drops the cleanup chained to it.
 	CurrentCleanupTask = InvalidPCGTaskId;
-
-#if WITH_EDITOR
-	// The cancellation also dropped the pending refresh task. The dirty flag stays: the content is still stale.
-	CurrentRefreshTask = InvalidPCGTaskId;
-	StopGenerationInProgress();
-#endif // WITH_EDITOR
 }
 
 void UPCGComponentBase::NotifyGenerationDone(EPCGGenerationStatus InStatus)
@@ -1287,14 +1169,10 @@ void UPCGComponentBase::PostCleanupGraph(bool bReleaseManagedResources)
 	ClearGraphGeneratedOutput();
 
 #if WITH_EDITOR
-	ChangeTracker.ResetDynamicTracking();
-
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
 	{
 		Subsystem->OnPCGGraphCleaned(this);
 	}
-
-	bDirtyGenerated = false;
 
 	BroadcastGeneratedOutputChanged(bHadGeneratedOutput);
 #endif // WITH_EDITOR
@@ -1302,10 +1180,6 @@ void UPCGComponentBase::PostCleanupGraph(bool bReleaseManagedResources)
 
 void UPCGComponentBase::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResources)
 {
-#if WITH_EDITOR
-	ResetIgnoredChangeOrigins(/*bLogIfAnyPresent=*/false);
-#endif // WITH_EDITOR
-
 	AbortExecution(bQuiet, bCleanupUnusedResources);
 
 #if WITH_EDITOR
@@ -1321,12 +1195,7 @@ void UPCGComponentBase::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedRe
 FPCGTaskId UPCGComponentBase::RequestGeneration(const IPCGGraphExecutionState::FGenerateParams& InGenerateParams)
 {
 	// A component being cleaned up is about to lose its generated state: the request is honored and chained after the cleanup.
-	bool bConsiderGenerated = bGenerated && !IsCleaningUp();
-#if WITH_EDITORONLY_DATA
-	bConsiderGenerated &= !bDirtyGenerated;
-#endif // WITH_EDITORONLY_DATA
-
-	if (bConsiderGenerated && !InGenerateParams.bEvenIfAlreadyGenerated)
+	if (bGenerated && !IsCleaningUp() && !InGenerateParams.bEvenIfAlreadyGenerated)
 	{
 		return InvalidPCGTaskId;
 	}
@@ -1372,322 +1241,9 @@ void UPCGComponentBase::ExecutePreGraph(FPCGContext* InContext)
 
 	// Elements query the bounds from worker threads; prime the per-execution cache while on the game thread.
 	GetExecutionState().GetBounds();
-
-#if WITH_EDITOR
-	StartGenerationInProgress();
-#endif // WITH_EDITOR
-}
-
-void UPCGComponentBase::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType)
-{
-	if (InGraph != GraphInstance)
-	{
-		return;
-	}
-
-	const bool bIsTrivial = (ChangeType & ~(EPCGChangeType::Cosmetic | EPCGChangeType::GraphCustomization)) == EPCGChangeType::None;
-	if (bIsTrivial)
-	{
-		return;
-	}
-
-	const bool bHasGraph = (InGraph && InGraph->GetGraph());
-
-#if WITH_EDITOR
-	if (!PCGHelpers::IsRuntimeOrPIE())
-	{
-		// The graph change might have changed the tracked keys.
-		UpdateTracking();
-
-		const bool bIsStructural = ((ChangeType & (EPCGChangeType::Edge | EPCGChangeType::Structural)) != EPCGChangeType::None);
-		const bool bDirtyInputs = bIsStructural || ((ChangeType & EPCGChangeType::Input) != EPCGChangeType::None);
-		DirtyGenerated(bDirtyInputs ? (EPCGComponentDirtyFlag::Actor | EPCGComponentDirtyFlag::Landscape) : EPCGComponentDirtyFlag::None);
-
-		// A runtime-managed component refreshes even without a graph, so that the runtime scheduler flushes its resources.
-		if (bHasGraph || GetExecutionState().IsManagedByRuntimeGenSystem())
-		{
-			Refresh(ChangeType);
-		}
-		else
-		{
-			ScheduleCleanup(/*bReleaseManagedResources=*/true, {});
-		}
-
-		GetExecutionState().GetInspection().ClearInspectionData();
-		return;
-	}
-#endif // WITH_EDITOR
-
-	OnGraphChangedAtRuntime(bHasGraph, ChangeType);
 }
 
 #if WITH_EDITOR
-void UPCGComponentBase::Refresh(EPCGChangeType ChangeType, bool bCancelExistingRefresh)
-{
-	// Disable auto-refreshing on preview actors until we have something more robust on the execution side.
-	if (IsOwnedByEditorPreviewActor() || ProcessRefreshRequest(ChangeType) != EPCGRefreshRequestResult::Continue)
-	{
-		return;
-	}
-
-	if (PCGSystemSwitches::CVarGlobalDisableRefresh.GetValueOnAnyThread() || IsRunningCommandlet())
-	{
-		return;
-	}
-
-	IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem();
-	if (!Subsystem)
-	{
-		return;
-	}
-
-	// A generation that has not started executing picks the change up by itself, unless the graph has to be recompiled.
-	const bool bGenerationWasInProgress = IsGenerationInProgress();
-	const bool bStructural = !!(ChangeType & EPCGChangeType::Structural);
-	bool bNeedToCancelCurrentTasks = (CurrentGenerationTask != InvalidPCGTaskId && (bStructural || bGenerationWasInProgress));
-
-	if (bCancelExistingRefresh && CurrentRefreshTask != InvalidPCGTaskId)
-	{
-		bNeedToCancelCurrentTasks = true;
-		CurrentRefreshTask = InvalidPCGTaskId;
-	}
-
-	// A pending refresh or cleanup already leads to the regeneration.
-	const bool bScheduleRefresh = CurrentRefreshTask == InvalidPCGTaskId && CurrentCleanupTask == InvalidPCGTaskId;
-
-	if (bNeedToCancelCurrentTasks)
-	{
-		Subsystem->CancelGeneration(this, /*bCleanupUnusedResources=*/!bScheduleRefresh);
-	}
-
-	// Calling a new refresh here might not be sufficient; if the current component was generating but was not previously generated,
-	// then the bGenerated flag will be false, which will prevent a subsequent update here
-	if (bScheduleRefresh)
-	{
-		CurrentRefreshTask = ScheduleRefreshTask(bGenerationWasInProgress);
-	}
-}
-
-FPCGTaskId UPCGComponentBase::ScheduleRefreshTask(bool bForceRefresh)
-{
-	IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem();
-	if (!Subsystem)
-	{
-		return InvalidPCGTaskId;
-	}
-
-	TWeakObjectPtr<UPCGComponentBase> WeakThis(this);
-	return Subsystem->ScheduleGeneric(FPCGScheduleGenericParams([WeakThis, bForceRefresh](FPCGContext*)
-	{
-		if (UPCGComponentBase* Component = WeakThis.Get())
-		{
-			Component->OnRefresh(bForceRefresh);
-		}
-
-		return true;
-	}, this));
-}
-
-void UPCGComponentBase::OnRefresh(bool bForceRefresh)
-{
-	CurrentRefreshTask = InvalidPCGTaskId;
-
-	const bool bWasGeneratedOrGenerating = bGenerated || bForceRefresh || IsGenerating();
-
-	// The bounds might have changed; the mapping is only worth redoing when there is generated content to map.
-	if (UPCGSubsystem* Subsystem = GetSubsystem())
-	{
-		Subsystem->RegisterOrUpdateExecutionSource(this, /*bDoPartitionMapping=*/bWasGeneratedOrGenerating);
-	}
-
-	if (bWasGeneratedOrGenerating)
-	{
-		IPCGGraphExecutionState::FGenerateParams GenerateParams;
-		GenerateParams.bEvenIfAlreadyGenerated = bForceRefresh;
-		RequestGeneration(GenerateParams);
-	}
-}
-
-void UPCGComponentBase::DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag, bool bDispatchToLocalSources)
-{
-	if (UPCGSubsystem* Subsystem = GetSubsystem(); Subsystem && Subsystem->IsGraphCacheDebuggingEnabled())
-	{
-		UE_LOGF(LogPCG, Log, "[%ls] --- DIRTY GENERATED ---", *GetOwner()->GetName());
-	}
-
-	bDirtyGenerated = true;
-}
-
-void UPCGComponentBase::StartGenerationInProgress()
-{
-	bGenerationInProgress = true;
-}
-
-void UPCGComponentBase::RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling)
-{
-	ChangeTracker.RegisterDynamicTracking(InSettings, InDynamicKeysAndCulling);
-}
-
-void UPCGComponentBase::RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings)
-{
-	ChangeTracker.RegisterDynamicTracking(InKeysToSettings);
-}
-
-bool UPCGComponentBase::UpdateTrackingCache(TArray<FPCGSelectionKey>* OptionalChangedKeys)
-{
-	// Without an owner, it probably means we are in a BP template, so no need to update the tracking cache.
-	// Same for local components, as we will use the cache of the original component.
-	if (!GetOwner() || GetExecutionState().IsLocalSource())
-	{
-		return false;
-	}
-
-	const UPCGGraph* Graph = GetGraph();
-
-	FPCGSelectionKeyToSettingsMap AdditionalKeysToSettings;
-	if (Graph)
-	{
-		AppendTrackedKeys(AdditionalKeysToSettings);
-	}
-
-	return ChangeTracker.UpdateTrackingCache(Graph, OptionalChangedKeys, MoveTemp(AdditionalKeysToSettings));
-}
-
-void UPCGComponentBase::UpdateTracking()
-{
-	if (UPCGSubsystem* Subsystem = GetSubsystem())
-	{
-		TArray<FPCGSelectionKey> ChangedKeys;
-		if (UpdateTrackingCache(&ChangedKeys))
-		{
-			Subsystem->UpdateTracking(this, &ChangedKeys);
-		}
-	}
-}
-
-void UPCGComponentBase::UpdateDynamicTracking()
-{
-	ChangeTracker.UpdateDynamicTracking(this);
-}
-
-void UPCGComponentBase::StartIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore)
-{
-	StartIgnoringChangeOriginsDuringGeneration(TArrayView<const UObject*>(&InChangeOriginToIgnore, 1));
-}
-
-void UPCGComponentBase::StartIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore)
-{
-	UE::TWriteScopeLock Lock(IgnoredChangeOriginsLock);
-	for (const UObject* InChangeOriginToIgnore : InChangeOriginsToIgnore)
-	{
-		if (int32* FoundCounter = IgnoredChangeOriginsToCounters.Find(InChangeOriginToIgnore))
-		{
-			int32& Counter = *FoundCounter; // Put in local variable to evade SA warnings.
-			ensure(Counter >= 0);
-
-			Counter = FMath::Max(0, Counter) + 1;
-		}
-		else
-		{
-			IgnoredChangeOriginsToCounters.Add(InChangeOriginToIgnore, 1);
-		}
-	}
-}
-
-void UPCGComponentBase::StopIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore)
-{
-	StopIgnoringChangeOriginsDuringGeneration(TArrayView<const UObject*>(&InChangeOriginToIgnore, 1));
-}
-
-void UPCGComponentBase::StopIgnoringChangeOriginsDuringGeneration(const TArrayView<const UObject*> InChangeOriginsToIgnore)
-{
-	UE::TWriteScopeLock Lock(IgnoredChangeOriginsLock);
-
-	for (const UObject* InChangeOriginToIgnore : InChangeOriginsToIgnore)
-	{
-		int32* FoundCounter = IgnoredChangeOriginsToCounters.Find(InChangeOriginToIgnore);
-		if (ensure(FoundCounter))
-		{
-			int32& Counter = *FoundCounter; // Put in local variable to evade SA warnings.
-			ensure(Counter > 0);
-
-			if (--Counter <= 0)
-			{
-				IgnoredChangeOriginsToCounters.Remove(InChangeOriginToIgnore);
-			}
-		}
-	}
-}
-
-bool UPCGComponentBase::IsIgnoringChangeOrigin(const UObject* InChangeOrigin) const
-{
-	const UObject* Dummy = nullptr;
-	return IsIgnoringAnyChangeOrigins(TArrayView<const UObject*>(&InChangeOrigin, 1), Dummy);
-}
-
-bool UPCGComponentBase::IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound) const
-{
-	EPCGIgnoreChangeOriginReason Reason;
-	return IsIgnoringAnyChangeOrigins(InChangeOrigins, OutFirstObjectFound, Reason);
-}
-
-bool UPCGComponentBase::IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const
-{
-	OutReason = EPCGIgnoreChangeOriginReason::None;
-
-	if (IsChangeOriginIgnoredByPolicy(InChangeOrigins, OutFirstObjectFound, OutReason))
-	{
-		return true;
-	}
-
-	{
-		UE::TReadScopeLock Lock(IgnoredChangeOriginsLock);
-		for (const UObject* ChangeOrigin : InChangeOrigins)
-		{
-			const int32* Counter = IgnoredChangeOriginsToCounters.Find(ChangeOrigin);
-			if (Counter && ensure(*Counter > 0))
-			{
-				OutFirstObjectFound = ChangeOrigin;
-				OutReason = EPCGIgnoreChangeOriginReason::GenerationIgnoredObject;
-				return true;
-			}
-		}
-	}
-
-	if (UPCGGraph* Graph = GetGraph())
-	{
-		for (UClass* ChangeTrackingIgnoredClass : Graph->GetChangeTrackingIgnoredClasses())
-		{
-			for (const UObject* ChangeOrigin : InChangeOrigins)
-			{
-				if (ChangeOrigin && ChangeOrigin->IsA(ChangeTrackingIgnoredClass))
-				{
-					OutFirstObjectFound = ChangeOrigin;
-					OutReason = EPCGIgnoreChangeOriginReason::GraphIgnoredClass;
-					return true;
-				}
-			}
-		}
-	}
-
-	return false;
-}
-
-void UPCGComponentBase::ResetIgnoredChangeOrigins(bool bLogIfAnyPresent)
-{
-	UE::TWriteScopeLock Lock(IgnoredChangeOriginsLock);
-
-	if (bLogIfAnyPresent && !IgnoredChangeOriginsToCounters.IsEmpty())
-	{
-		UE_LOGF(LogPCG, Warning, "[%ls/%ls] ResetIgnoredChangeOrigins: IgnoredChangeOrigins should be empty but %d found, purged.",
-			GetOwner() ? *GetOwner()->GetName() : TEXT("MISSINGACTOR"),
-			*GetName(),
-			IgnoredChangeOriginsToCounters.Num());
-	}
-
-	IgnoredChangeOriginsToCounters.Reset();
-}
-
 bool UPCGComponentBase::GetStackContext(FPCGStackContext& OutStackContext) const
 {
 	UPCGSubsystem* Subsystem = GetSubsystem();

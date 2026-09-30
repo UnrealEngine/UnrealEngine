@@ -643,8 +643,10 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 	if (Context->bPerformedQuery)
 	{
 #if WITH_EDITOR
+		UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource);
 		// Remove ignored change origins now that we've completed the wait tasks.
-		if (UPCGComponentBase* OriginalComponent = Cast<UPCGComponentBase>(ExecutionSource->GetExecutionState().GetOriginalSource()))
+		UPCGComponent* OriginalComponent = PCGComponent ? PCGComponent->GetOriginalComponent() : nullptr;
+		if (OriginalComponent)
 		{
 			for (TObjectKey<UObject>& IgnoredChangeOriginKey : Context->IgnoredChangeOrigins)
 			{
@@ -734,7 +736,7 @@ void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* 
 			// Signal that any change notifications from generating upstream component should not trigger re-executions of this component.
 			// Such change notifications can cancel the current execution.
 			// Note: Uses owner because FPCGTrackingManager::OnPCGGraphGeneratedOrCleaned reports change on owner.
-			if (UPCGComponentBase* OriginalComponent = Cast<UPCGComponentBase>(OriginalSource))
+			if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(OriginalSource))
 			{
 				OriginalComponent->StartIgnoringChangeOriginDuringGeneration(UpstreamComponent->GetOwner());
 			}
