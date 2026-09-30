@@ -171,6 +171,15 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	// Supplied by the host at construction, valid for the module's lifetime.
 	UE_API TSharedPtr<UE::UAF::FUAFInputVariableContext> GetInputVariableContext() const;
 
+	// The tick group of the event tick function running right now, for work that only belongs to one phase.
+	// Set whenever an event tick function runs, including one run directly rather than by the engine's tick,
+	// and unset otherwise, such as for RunScriptEvent called on its own.
+	// A system may run several events in a frame, in different phases, and each writes its own pose.
+	TOptional<ETickingGroup> GetExecutingTickGroup() const
+	{
+		return ExecutingTickGroup;
+	}
+
 	UE::UAF::FUAFInternalVariableRegistry& GetInternalVariableRegistry()
 	{
 		return InternalVariableRegistry;
@@ -331,6 +340,9 @@ private:
 
 	// Current initialization state
 	EInitState InitState = EInitState::NotInitialized;
+
+	// Set by the event tick function for the duration of each event it runs
+	TOptional<ETickingGroup> ExecutingTickGroup;
 
 	enum class ERunState : uint8
 	{

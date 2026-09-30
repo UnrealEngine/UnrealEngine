@@ -7,6 +7,7 @@
 #include "ReferencePose.h"
 #include "Engine/SkeletalMesh.h"
 #include "Graph/AnimNext_LODPose.h"
+#include "Graph/UAFSystemOutputFilter.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 #include "UAF/ValueRuntime/IVirtualValueBundle.h"
@@ -75,9 +76,18 @@ void FUAFSystemOutputComponent::WriteOutput(const FUAFValueBundle& InValue)
 		WriteSerialNumber++;
 	}
 	
+	bool bWrotePose = false;
 	if (InValue.IsRefPose())
 	{
+		// Laid out for the current reference pose first, since the pose may still be laid out for a previous mesh
+		const UE::UAF::FReferencePose* OutputRefPose = RefPose.ReferencePose.IsValid() ? RefPose.ReferencePose.GetPtr<UE::UAF::FReferencePose>() : nullptr;
+		if (OutputRefPose != nullptr && Pose.LODPose.RefPose != OutputRefPose)
+		{
+			Pose.LODPose.PrepareForLOD(*OutputRefPose, OutputRefPose->GetSourceLODLevel(), true, false);
+		}
+
 		Pose.LODPose.SetRefPose();
+		bWrotePose = OutputRefPose != nullptr && Pose.LODPose.LocalTransformsView.Num() > 0;
 	}
 	else
 	{
@@ -86,7 +96,7 @@ void FUAFSystemOutputComponent::WriteOutput(const FUAFValueBundle& InValue)
 		// TODO: Value bundle version of this
 		if (const FAnimNextGraphLODPose* ValuePose = Impl.GetLODPose())
 		{
-			RemapLODPoseToOutput(*ValuePose, Pose);
+			bWrotePose = RemapLODPoseToOutput(*ValuePose, Pose);
 		}
 	}
 
@@ -95,12 +105,68 @@ void FUAFSystemOutputComponent::WriteOutput(const FUAFValueBundle& InValue)
 		PreviousPoseSnapshot.Reset();
 	}
 
+	// Applied before the adapter is signalled, so everything downstream of the write reads the
+	// filtered result. Only a newly written pose is filtered.
+	if (bWrotePose && !OutputFilters.IsEmpty())
+	{
+		// A filter may add or remove filters while it runs, so this runs the filters installed when the write
+		// began, skipping any removed since. A filter added during the write runs from the next one.
+		TArray<uint32, TInlineAllocator<4>> FilterIds;
+		for (const FOutputFilterEntry& Entry : OutputFilters)
+		{
+			FilterIds.Add(Entry.Id);
+		}
+
+		for (const uint32 FilterId : FilterIds)
+		{
+			const FOutputFilterEntry* Entry = OutputFilters.FindByPredicate([FilterId](const FOutputFilterEntry& Candidate) { return Candidate.Id == FilterId; });
+			if (Entry != nullptr)
+			{
+				UE::UAF::ISystemOutputFilter* Filter = Entry->Filter;
+				Filter->FilterSystemOutput(UE::UAF::FModuleTaskContext(GetModuleInstance()), Pose, RefPose, LOD, GetModuleInstance().GetExecutingTickGroup());
+			}
+		}
+	}
+
 	if (SystemOutputAdapter != nullptr)
 	{
 		SystemOutputAdapter->SignalOutputWritten(UE::UAF::FModuleTaskContext(GetModuleInstance()));
 	}
 
 	bHasWrittenThisFrame = true;
+}
+
+UE::UAF::FSystemOutputFilterHandle FUAFSystemOutputComponent::AddOutputFilter(UE::UAF::ISystemOutputFilter* InOutputFilter, int32 InPriority)
+{
+	UE::UAF::FSystemOutputFilterHandle Handle;
+	if (InOutputFilter == nullptr)
+	{
+		return Handle;
+	}
+
+	Handle.Id = NextOutputFilterId++;
+	if (NextOutputFilterId == 0)
+	{
+		NextOutputFilterId = 1;
+	}
+
+	// After every filter of the same priority, so equal priorities run in the order they were added
+	int32 InsertIndex = 0;
+	while (InsertIndex < OutputFilters.Num() && OutputFilters[InsertIndex].Priority <= InPriority)
+	{
+		++InsertIndex;
+	}
+
+	OutputFilters.Insert(FOutputFilterEntry{ InOutputFilter, InPriority, Handle.Id }, InsertIndex);
+	return Handle;
+}
+
+void FUAFSystemOutputComponent::RemoveOutputFilter(UE::UAF::FSystemOutputFilterHandle InHandle)
+{
+	if (InHandle.IsValid())
+	{
+		OutputFilters.RemoveAll([&InHandle](const FOutputFilterEntry& Entry) { return Entry.Id == InHandle.Id; });
+	}
 }
 
 bool FUAFSystemOutputComponent::GenerateRenderData(uint32 InSerialNumber, FReadOutputFunc InFunction) const
@@ -172,22 +238,45 @@ void FUAFSystemOutputComponent::UnbindSystemOutputAdapter()
 	SystemOutputAdapter = nullptr;
 }
 
-void FUAFSystemOutputComponent::RemapLODPoseToOutput(const FAnimNextGraphLODPose& InInputPose, FAnimNextGraphLODPose& InOutputPose)
+bool FUAFSystemOutputComponent::RemapLODPoseToOutput(const FAnimNextGraphLODPose& InInputPose, FAnimNextGraphLODPose& InOutputPose)
 {
 	const UE::UAF::FReferencePose* InputRefPose = InInputPose.LODPose.RefPose;
 	const UE::UAF::FReferencePose* OutputRefPose = RefPose.ReferencePose.IsValid() ? RefPose.ReferencePose.GetPtr<UE::UAF::FReferencePose>() : nullptr;
-	if (InputRefPose != nullptr && OutputRefPose != nullptr)
+	if (InputRefPose == nullptr || OutputRefPose == nullptr)
 	{
-		if (InputRefPose != OutputRefPose)
+		return false;
+	}
+
+	if (InputRefPose != OutputRefPose)
+	{
+		// Cross-skeleton: prepare the output with the target reference pose, then copy/remap via shared pool
+		InOutputPose.LODPose.PrepareForLOD(*OutputRefPose, OutputRefPose->GetSourceLODLevel(), true, InInputPose.LODPose.IsAdditive());
+		InOutputPose.CopyFrom(InInputPose);
+	}
+	else
+	{
+		// Same skeleton: direct copy, no remap needed
+		InOutputPose = InInputPose;
+	}
+	return true;
+}
+
+namespace UE::UAF
+{
+	FSystemOutputFilterHandle AddSystemOutputFilter(FAnimNextModuleInstance& InModuleInstance, ISystemOutputFilter* InFilter, int32 InPriority)
+	{
+		if (FUAFSystemOutputComponent* OutputComponent = InModuleInstance.TryGetComponent<FUAFSystemOutputComponent>())
 		{
-			// Cross-skeleton: prepare the output with the target reference pose, then copy/remap via shared pool
-			InOutputPose.LODPose.PrepareForLOD(*OutputRefPose, OutputRefPose->GetSourceLODLevel(), true, InInputPose.LODPose.IsAdditive());
-			InOutputPose.CopyFrom(InInputPose);
+			return OutputComponent->AddOutputFilter(InFilter, InPriority);
 		}
-		else
+		return FSystemOutputFilterHandle();
+	}
+
+	void RemoveSystemOutputFilter(FAnimNextModuleInstance& InModuleInstance, FSystemOutputFilterHandle InHandle)
+	{
+		if (FUAFSystemOutputComponent* OutputComponent = InModuleInstance.TryGetComponent<FUAFSystemOutputComponent>())
 		{
-			// Same skeleton: direct copy, no remap needed
-			InOutputPose = InInputPose;
+			OutputComponent->RemoveOutputFilter(InHandle);
 		}
 	}
 }

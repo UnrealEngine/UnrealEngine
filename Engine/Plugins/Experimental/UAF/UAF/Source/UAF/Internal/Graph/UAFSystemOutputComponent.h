@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AnimNext_LODPose.h"
+#include "Graph/UAFSystemOutputFilter.h"
 #include "Module/UAFModuleInstanceComponent.h"
 
 #include "UAFSystemOutputComponent.generated.h"
@@ -87,8 +88,15 @@ struct FUAFSystemOutputComponent : public FUAFModuleInstanceComponent
 	using FReadOutputFunc = TFunctionRef<void(uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)>;
 
 	// Helper function used to remap a LOD pose to the output pose's refpose
-	// Temporary until the value runtime is ready
-	UE_API void RemapLODPoseToOutput(const FAnimNextGraphLODPose& InInputPose, FAnimNextGraphLODPose& InOutputPose);
+	// Temporary until the value runtime is ready. Returns false, leaving the output untouched, when either
+	// pose has no reference pose.
+	UE_API bool RemapLODPoseToOutput(const FAnimNextGraphLODPose& InInputPose, FAnimNextGraphLODPose& InOutputPose);
+
+	// Installs a filter that may replace the pose this system writes. See UE::UAF::AddSystemOutputFilter.
+	UE_API UE::UAF::FSystemOutputFilterHandle AddOutputFilter(UE::UAF::ISystemOutputFilter* InOutputFilter, int32 InPriority);
+
+	// Removes a filter this component installed. Does nothing for an invalid or already removed handle.
+	UE_API void RemoveOutputFilter(UE::UAF::FSystemOutputFilterHandle InHandle);
 
 private:
 	// FUAFModuleInstanceComponent interface
@@ -154,6 +162,19 @@ private:
 
 	// Adapter to use for output
 	UE::UAF::ISystemOutputAdapter* SystemOutputAdapter = nullptr;
+
+	struct FOutputFilterEntry
+	{
+		UE::UAF::ISystemOutputFilter* Filter = nullptr;
+		int32 Priority = 0;
+		uint32 Id = 0;
+	};
+
+	// Filters that replace the pose before it reaches the adapter, in the order they run
+	TArray<FOutputFilterEntry> OutputFilters;
+
+	// The id the next installed filter is given. Never zero, which marks an invalid handle.
+	uint32 NextOutputFilterId = 1;
 
 	// The LOD that our system is running at this tick
 	int32 LOD = 0;
