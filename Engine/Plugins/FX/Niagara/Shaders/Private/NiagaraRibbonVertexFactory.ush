@@ -806,7 +806,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	if (NiagaraRibbonVF.V0RangeOverrideDataOffset != -1)
 	{
 		float2 V0RangeForSegment = lerp(GetVec2(NiagaraRibbonVF.V0RangeOverrideDataOffset, InterpVtxData.ParticleId0), GetVec2(NiagaraRibbonVF.V0RangeOverrideDataOffset, InterpVtxData.ParticleId1), InterpVtxData.Alpha);
-		V0ForSegment = (1 - UnpackParticleVertexTextureV(Input.InterpVtxId) * V0RangeForSegment.x) + (UnpackParticleVertexTextureV(Input.InterpVtxId) * V0RangeForSegment.y);
+		V0ForSegment = lerp(V0RangeForSegment.x, V0RangeForSegment.y, UnpackParticleVertexTextureV(Input.InterpVtxId));
 	}
 	else
 	{
@@ -818,7 +818,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	if (NiagaraRibbonVF.V1RangeOverrideDataOffset != -1)
 	{
 		float2 V1RangeForSegment = lerp(GetVec2(NiagaraRibbonVF.V1RangeOverrideDataOffset, InterpVtxData.ParticleId0), GetVec2(NiagaraRibbonVF.V1RangeOverrideDataOffset, InterpVtxData.ParticleId1), InterpVtxData.Alpha);
-		V1ForSegment = (1 - UnpackParticleVertexTextureV(Input.InterpVtxId) * V1RangeForSegment.x) + (UnpackParticleVertexTextureV(Input.InterpVtxId) * V1RangeForSegment.y);
+		V1ForSegment = lerp(V1RangeForSegment.x, V1RangeForSegment.y, UnpackParticleVertexTextureV(Input.InterpVtxId));
 	}
 	else
 	{
