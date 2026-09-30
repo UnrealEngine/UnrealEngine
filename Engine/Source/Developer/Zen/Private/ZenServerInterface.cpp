@@ -510,7 +510,7 @@ GetInTreeOidcTokenPath()
 #endif
 	;
 
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), TEXT("DotNet"), TEXT("OidcToken"), PlatformDir, GetOidcTokenExecutableName()));
+	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), TEXT("DotNET"), TEXT("OidcToken"), PlatformDir, GetOidcTokenExecutableName()));
 }
 
 static FString
