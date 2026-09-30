@@ -58,11 +58,6 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	COREUOBJECT_API void StopAndWaitForExit();
 	void Pause() { bPauseRequested.store(true, std::memory_order_seq_cst); }
 
-	/**
-	 * Drops the traced string table so every string a later sample references is declared again.
-	 */
-	void RequestStringRedeclaration() { bRedeclareStrings.store(true, std::memory_order_release); }
-
 	// FRunnable Interface
 	COREUOBJECT_API uint32 Run() override;
 	void Stop() override
@@ -78,12 +73,14 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	void ProcessSamples();
 	void MarkReferencedCells(FMarkStack&);
 
+	void RedeclareTracedStrings();
+
 	TUniquePtr<FRunnableThread> Thread;
 	FProcessor Processor;
 
 	TArray<FSampledFrame> Samples; // Written by Sample() under SampleMutex
 
-	// Used to trace the strings already emitted to insights this session
+	// Strings already declared to trace. Ids stay stable while a tail buffer exists.
 	uint32 StringIdCounter = 0;
 	TMap<VUniqueString*, uint32> TracedStringIds;
 
@@ -91,7 +88,6 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	std::atomic<bool> SampleRequested = false;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bPauseRequested = false;
-	std::atomic<bool> bRedeclareStrings = false;
 
 	std::atomic<bool> bThreadExited = false;
 

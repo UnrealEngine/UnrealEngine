@@ -142,7 +142,7 @@ AUTORTFM_DISABLE static void HandleTraceConnected()
 		return;
 	}
 
-	Sampler->RequestStringRedeclaration();
+	Sampler->RedeclareTracedStrings();
 }
 
 AUTORTFM_DISABLE static void HandleTraceStarted(FTraceAuxiliary::EConnectionType, const FString&)
@@ -208,9 +208,8 @@ FSamplingProfiler::FSamplingProfiler()
 	// The channel toggle is not a reliable restart hook, so drive the restart off the trace itself.
 	FTraceAuxiliary::OnTraceStarted.AddStatic(&HandleTraceStarted);
 
-	// Starting a trace and a session connecting to it are not the same moment: the secure transport opens a
-	// listening socket and the peer attaches seconds later. Strings are declared once, so a session that attaches
-	// after the sampler has been running would never see the declarations its samples refer to.
+	// Strings are declared only when first sampled, so every connection (a new trace, a secure peer attaching after
+	// the trace started, a snapshot) needs the declarations sent before the samples that refer to them.
 	FTraceAuxiliary::OnConnection.AddStatic(&HandleTraceConnected);
 #endif // UE_TRACE_MINIMAL_ENABLED
 
@@ -229,12 +228,6 @@ void FSamplingProfiler::Start()
 	if (bThreadExited.exchange(false, std::memory_order_acq_rel))
 	{
 		Thread.Reset();
-
-		// We need to clear the trace strings if this is a new trace so they can
-		// be sent again. The lock keeps GC from marking the map mid-reset.
-		UE::TUniqueLock Lock(ProcessingMutex);
-		UE_LOGF(LogVerseVM, Log, "Dropping %d traced string declarations for the next trace", TracedStringIds.Num());
-		TracedStringIds.Reset();
 
 		// The processor exits without a final drain, so leftover samples from the
 		// ended trace would be emitted into the new one with stale timestamps.
@@ -345,6 +338,16 @@ void FSamplingProfiler::Exit()
 		Processor.Thread = nullptr;
 	}
 
+	// The processor was the only writer, so this is the last point the table can change. A tail or
+	// snapshot can still hold samples that reference the current ids, so keep them while one exists.
+	// The id counter keeps counting so a re-issued id can never collide with one still in flight.
+	if (!UE::Trace::IsTailing())
+	{
+		UE::TUniqueLock Lock(ProcessingMutex);
+		UE_LOGF(LogVerseVM, Log, "Sampler stopped, dropping %d traced string declarations", TracedStringIds.Num());
+		TracedStringIds.Reset();
+	}
+
 	bThreadExited.store(true, std::memory_order_release);
 }
 
@@ -420,6 +423,18 @@ void FSamplingProfiler::MarkReferencedCells(FMarkStack& MarkStack)
 	}
 }
 
+void FSamplingProfiler::RedeclareTracedStrings()
+{
+	UE::TUniqueLock Lock(ProcessingMutex);
+	UE_LOGF(LogVerseVM, Log, "Trace connected, re-declaring %d traced strings", TracedStringIds.Num());
+	for (const TPair<VUniqueString*, uint32>& Pair : TracedStringIds)
+	{
+		UE_TRACE_MINIMAL_LOG(Verse, DeclareString, VerseChannel)
+			<< DeclareString.Id(Pair.Value)
+			<< DeclareString.Name(*Pair.Key->AsString());
+	}
+}
+
 void FSamplingProfiler::ProcessSamples()
 {
 	auto GetAndTraceString = [this](VUniqueString* String) -> uint32 {
@@ -434,12 +449,6 @@ void FSamplingProfiler::ProcessSamples()
 	};
 
 	UE::TUniqueLock GCLock(ProcessingMutex);
-
-	if (bRedeclareStrings.exchange(false, std::memory_order_acq_rel))
-	{
-		UE_LOGF(LogVerseVM, Log, "Session connected, re-declaring %d traced strings", TracedStringIds.Num());
-		TracedStringIds.Reset();
-	}
 
 	TArray<FSampledFrame> LocalSamples;
 	{
