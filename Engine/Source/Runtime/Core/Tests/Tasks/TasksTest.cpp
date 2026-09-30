@@ -1814,6 +1814,105 @@ namespace UE { namespace TasksTests
 		UE_BENCHMARK(5, TaskConcurrencyLimiter_LaunchRetractionRaceStressTest<20>);
 	}
 
+	// Repro for a suspected lost wake-up between AddWorkItem and ProcessQueue. A slot owner that finds WorkQueue empty
+	// releases its ConcurrencySlot without re-checking the queue; a Push whose Alloc lands between that Pop and that
+	// Release finds no free slot and relies on the slot owner, which has already given up. The item is then stranded
+	// until the next Push, and Wait() spins forever because it only retracts ScheduledTasks.
+	// With a single slot, each round times the second Push to land on the first task's completion.
+	void TaskConcurrencyLimiter_PushCompletionRaceTest(uint32 MaxRounds, double TimeLimitSeconds)
+	{
+		constexpr double StrandedTimeoutSeconds = 2.0;
+
+		FTaskConcurrencyLimiter TaskConcurrencyLimiter(1);
+		std::atomic<uint32> NumProcessed = 0;
+		std::atomic<bool> bFinishing = false;
+		uint32 Seed = 0x2545F491;
+		bool bStranded = false;
+		uint32 Round = 0;
+		uint32 ExpectedTotal = 0;
+
+		const double StartTime = FPlatformTime::Seconds();
+		for (; Round < MaxRounds && FPlatformTime::Seconds() - StartTime < TimeLimitSeconds; ++Round)
+		{
+			bFinishing.store(false, std::memory_order_relaxed);
+			TaskConcurrencyLimiter.Push(UE_SOURCE_LOCATION,
+				[&NumProcessed, &bFinishing](uint32)
+				{
+					NumProcessed.fetch_add(1, std::memory_order_relaxed);
+					// last action before CompleteWorkItem -> ProcessQueue -> Pop -> Release
+					bFinishing.store(true, std::memory_order_release);
+				});
+
+			// The first Push can also land in the Pop -> Release window of the previous round's second task, whose worker
+			// is still in CompleteWorkItem after the count was bumped, so this wait must detect stranding too.
+			const double FirstPushTime = FPlatformTime::Seconds();
+			while (!bFinishing.load(std::memory_order_acquire) && FPlatformTime::Seconds() - FirstPushTime < StrandedTimeoutSeconds)
+			{
+			}
+
+			// sweep the second Push across the Pop -> Release window of the first task's slot owner
+			Seed = Seed * 1664525u + 1013904223u;
+			const uint64 DelayCycles = (Seed >> 8) % 2048;
+			const bool bFirstStranded = !bFinishing.load(std::memory_order_acquire);
+			uint32 Expected = Round * 2 + 1;
+			if (!bFirstStranded)
+			{
+				FPlatformProcess::YieldCycles(DelayCycles);
+
+				TaskConcurrencyLimiter.Push(UE_SOURCE_LOCATION,
+					[&NumProcessed](uint32) { NumProcessed.fetch_add(1, std::memory_order_relaxed); });
+
+				// Can't call Wait() here: it never returns if the item is stranded
+				Expected = (Round + 1) * 2;
+				const double RoundStartTime = FPlatformTime::Seconds();
+				while (NumProcessed.load(std::memory_order_relaxed) != Expected && FPlatformTime::Seconds() - RoundStartTime < StrandedTimeoutSeconds)
+				{
+					FPlatformProcess::Yield();
+				}
+			}
+
+			if (NumProcessed.load(std::memory_order_relaxed) != Expected)
+			{
+				bStranded = true;
+				UE_LOGF(LogTemp, Error, "TaskConcurrencyLimiter %ls Push stranded: round %u, delay %llu cycles, processed %u of %u after %.1fs",
+					bFirstStranded ? TEXT("first") : TEXT("second"), Round, bFirstStranded ? 0ull : DelayCycles,
+					NumProcessed.load(std::memory_order_relaxed), Expected, StrandedTimeoutSeconds);
+
+				// A new Push allocates the free slot and drains the queue in FIFO order, so the stranded item runs first.
+				// This proves the item was sitting in WorkQueue with no slot owner rather than being slow.
+				const double KickTime = FPlatformTime::Seconds();
+				TaskConcurrencyLimiter.Push(UE_SOURCE_LOCATION,
+					[&NumProcessed](uint32) { NumProcessed.fetch_add(1, std::memory_order_relaxed); });
+				while (NumProcessed.load(std::memory_order_relaxed) != Expected + 1 && FPlatformTime::Seconds() - KickTime < StrandedTimeoutSeconds)
+				{
+					FPlatformProcess::Yield();
+				}
+				UE_LOGF(LogTemp, Error, "After kick Push: processed %u of %u in %.6fs",
+					NumProcessed.load(std::memory_order_relaxed), Expected + 1, FPlatformTime::Seconds() - KickTime);
+				ExpectedTotal = Expected + 1;
+				++Round;
+				break;
+			}
+		}
+
+		UE_LOGF(LogTemp, Display, "PushCompletionRace: %u rounds in %.1fs, stranded=%d", Round, FPlatformTime::Seconds() - StartTime, bStranded ? 1 : 0);
+		// the limiter supports destruction with pending work, so skip Wait() if the kick did not drain it
+		if (!bStranded)
+		{
+			ExpectedTotal = Round * 2;
+		}
+		if (NumProcessed.load(std::memory_order_relaxed) == ExpectedTotal)
+		{
+			TaskConcurrencyLimiter.Wait();
+		}
+		CHECK(!bStranded);
+	}
+
+	TEST_CASE_NAMED(FTasksConcurrencyLimiterPushCompletionRaceTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter::PushCompletionRace", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		TaskConcurrencyLimiter_PushCompletionRaceTest(10'000'000, 60.0);
+	}
+
 	void BenchmarkBlockUnblockWorkers(uint32 NumWorkers)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BenchmarkBlockUnblockWorkers);
@@ -2296,6 +2395,59 @@ namespace UE { namespace TasksTests
 		Pipe.PumpUntilIdle();
 		Task.Wait();
 		CHECK(Task.GetResult() == 42);
+	}
+
+	TEST_CASE_NAMED(FTasksManualPipeNoRetraction, "System::Core::Tasks::ManualPipe::NoRetraction", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		// Waiting on a pipe-routed task (directly or through a subsequent) must not retract and
+		// execute it on the waiting thread: pipe tasks run only when the pipe is pumped.
+		auto RunCase = [](bool bWaitOnSubsequent)
+		{
+			FManualPipe Pipe{ UE_SOURCE_LOCATION };
+			std::atomic<int32> ExecutionCount{ 0 };
+			std::atomic<uint32> ExecutionThreadId{ 0 };
+
+			FTask PipeTask = Pipe.Launch(UE_SOURCE_LOCATION,
+				[&ExecutionCount, &ExecutionThreadId]()
+				{
+					ExecutionCount.fetch_add(1, std::memory_order_relaxed);
+					ExecutionThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
+				});
+			FTask Subsequent = Launch(UE_SOURCE_LOCATION, []() {}, PipeTask);
+
+			// Wait from a worker thread without pumping. The wait is expected to time out.
+			std::atomic<uint32> WaiterThreadId{ 0 };
+			FTask Waiter = Launch(UE_SOURCE_LOCATION,
+				[&WaiterThreadId, &PipeTask, &Subsequent, bWaitOnSubsequent]()
+				{
+					WaiterThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
+					(bWaitOnSubsequent ? Subsequent : PipeTask).Wait(FTimespan::FromMilliseconds(100));
+				});
+			// Poll rather than Wait, so this thread doesn't retract the waiter and become the waiter itself.
+			while (!Waiter.IsCompleted())
+			{
+				FPlatformProcess::Sleep(0.001f);
+			}
+
+			CHECK_MESSAGE(TEXT("pipe task must not be executed by a waiter"), ExecutionCount.load() == 0);
+			CHECK_MESSAGE(TEXT("pipe task must not run on the waiter's thread"), ExecutionThreadId.load() != WaiterThreadId.load());
+			CHECK(!PipeTask.IsCompleted());
+
+			const uint32 PumpThreadId = FPlatformTLS::GetCurrentThreadId();
+			Pipe.PumpUntilIdle();
+			CHECK(ExecutionCount.load() == 1);
+			CHECK(ExecutionThreadId.load() == PumpThreadId);
+			Subsequent.Wait();
+			CHECK(!Pipe.HasWork());
+		};
+
+		RunCase(false);
+		RunCase(true);
 	}
 
 	TEST_CASE_NAMED(FTasksTickingPipeAutoPump, "System::Core::Tasks::TickingPipe::AutoPump", "[.][ApplicationContextMask][EngineFilter]")

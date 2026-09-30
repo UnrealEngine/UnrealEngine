@@ -152,6 +152,11 @@ namespace UE::Tasks
 				return true;
 			}
 
+			if (!bRetractable)
+			{
+				return IsCompleted();
+			}
+
 			if (Timeout.IsExpired())
 			{
 				return IsCompleted();

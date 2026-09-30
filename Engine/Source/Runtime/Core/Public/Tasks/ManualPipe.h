@@ -47,9 +47,12 @@ namespace UE::Tasks
 	 * internal mutex so a violation degrades to a blocking wait rather than a queue
 	 * corruption.
 	 *
-	 * Hazards: do NOT call Task::Wait() on a pipe-routed task from a thread that does
-	 * not pump this pipe. The wait will block waiting for the task, which can only run
-	 * when the pipe is pumped, deadlocking if the pumper is the same thread.
+	 * Hazards: pipe-routed tasks are never retracted, so Wait() on one (or on a task that
+	 * depends on one) blocks until some thread pumps the pipe; the waiter never executes
+	 * it. Waiting from the pumping thread itself therefore deadlocks.
+	 *
+	 * Extended priorities don't apply to pipe-routed tasks and are ignored; Inline and
+	 * TaskEvent are a checked runtime error.
 	 */
 	class FManualPipe
 	{
@@ -182,9 +185,19 @@ namespace UE::Tasks
 		{
 		public:
 			TManualPipeExecutableTask(FManualPipe& InPipe, const TCHAR* InDebugName, TaskBodyType&& TaskBody, ETaskPriority InPriority, EExtendedTaskPriority InExtendedPriority, ETaskFlags Flags)
-				: TExecutableTaskBase<TaskBodyType>(InDebugName, MoveTemp(TaskBody), InPriority, InExtendedPriority, Flags)
+				// Extended priority is ignored: pipe tasks are always dispatched through Schedule into the pipe, so no
+				// extended priority applies. Named-thread values would only misreport the executing thread and
+				// misroute Wait().
+				: TExecutableTaskBase<TaskBodyType>(InDebugName, MoveTemp(TaskBody), InPriority, EExtendedTaskPriority::None, Flags)
 				, Pipe(&InPipe)
 			{
+				// Inline and TaskEvent request dispatch semantics that contradict the pipe (run on the unlocking thread,
+				// or don't run the body at all), so reject them rather than silently ignoring them.
+				checkf(InExtendedPriority != EExtendedTaskPriority::Inline && InExtendedPriority != EExtendedTaskPriority::TaskEvent,
+					TEXT("FManualPipe '%s': task '%s' can't use Inline or TaskEvent extended priority"), InPipe.GetDebugName(), InDebugName);
+
+				// Only the pump may execute pipe tasks; a waiter retracting one would run it on the waiter's thread.
+				this->DisableRetraction();
 			}
 
 			static TManualPipeExecutableTask* Create(FManualPipe& InPipe, const TCHAR* InDebugName, TaskBodyType&& TaskBody, ETaskPriority InPriority, EExtendedTaskPriority InExtendedPriority, ETaskFlags Flags)

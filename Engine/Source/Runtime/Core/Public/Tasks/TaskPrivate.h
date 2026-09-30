@@ -233,6 +233,16 @@ namespace UE::Tasks
 				return ExtendedPriority >= EExtendedTaskPriority::GameThreadNormalPri;
 			}
 
+		protected:
+			// Prevents waiters from retracting and executing this task. Must be called before the task is launched.
+			// Used by tasks whose execution thread is controlled by their owner (e.g. FManualPipe tasks run only when the pipe is pumped).
+			void DisableRetraction()
+			{
+				bRetractable = false;
+			}
+
+		public:
+
 			ETaskPriority GetPriority() const
 			{
 				return LowLevelTask.GetPriority();
@@ -847,6 +857,9 @@ public:
 			FEventCount StateChangeEvent;
 
 			EExtendedTaskPriority ExtendedPriority; // internal priorities, if any
+
+			// if false, TryRetractAndExecute still helps with prerequisites but never executes this task (see `DisableRetraction`)
+			bool bRetractable = true;
 
 			// Note: Only ever set when the task is launched from Trigger()
 			std::atomic<bool> TaskTriggered = false;
