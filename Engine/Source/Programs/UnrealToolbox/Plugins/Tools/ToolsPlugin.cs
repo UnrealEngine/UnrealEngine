@@ -56,6 +56,68 @@ namespace UnrealToolbox.Plugins.Tools
 		public override Control CreateSettingsPage(SettingsContext context)
 			=> new ToolsSettingsPage(context);
 
+		public override IReadOnlyList<string> UrlProtocols
+			=> new[] { ToolDeepLink.UrlScheme };
+
+		// A link only brings up the tool's card. Installing still takes a click in Toolbox.
+		public override bool HandleUrl(Uri url)
+		{
+			if (!ToolDeepLink.IsToolboxLink(url))
+			{
+				return false;
+			}
+			_ = OpenToolLinkAsync(url);
+			return true;
+		}
+
+		internal async Task OpenToolLinkAsync(Uri url)
+		{
+			string error;
+			try
+			{
+				ToolDeepLink? link = ToolDeepLink.TryParse(url);
+				if (link == null)
+				{
+					_logger.LogWarning("Ignoring invalid Toolbox link {Url}", url);
+					error = "This Toolbox link is not valid.";
+				}
+				else
+				{
+					// Refresh first. UGS may have just removed its own copy, which is what lets the replacement card show.
+					// The refresh can take seconds, so show Tools now to answer the click.
+					_host.OpenToolboxPage(ToolboxPage.Tools);
+					ToolCatalogRefreshResult refresh = await _toolCatalog.RequestUpdateAsync(CancellationToken.None);
+					IToolCatalogItem? item = _toolCatalog.Items.FirstOrDefault(link.Matches);
+					if (item != null)
+					{
+						_host.OpenTool(item);
+						return;
+					}
+					_logger.LogWarning("Toolbox link target {ToolId} is not available from {Source} (refresh {Refresh})", link.ToolId, link.SourceLabel, refresh);
+					// A source that could not be refreshed may still offer the tool, so do not say it is missing
+					// The source detail comes from the link, so keep a long one from filling the window
+					string source = link.SourceLabel.Length <= 120 ? link.SourceLabel : $"{link.SourceLabel[..117]}...";
+					error = refresh is ToolCatalogRefreshResult.Failed or ToolCatalogRefreshResult.AuthenticationRequired
+						? $"Toolbox could not refresh all of its tool sources, so it cannot tell whether '{link.ToolId}' is available from {source}. Try the link again in a moment."
+						: $"The tool '{link.ToolId}' is not available from {source}.";
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Unable to open Toolbox link {Url}", url);
+				error = "Toolbox could not open this link. Check the Toolbox log for details.";
+			}
+
+			try
+			{
+				_host.ShowWindow(new TextBlock { Text = error, TextWrapping = TextWrapping.Wrap, MaxWidth = 480 }, "Unable to open tool");
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Unable to show why Toolbox link {Url} could not open", url);
+			}
+		}
+
 		public override void PopulateContextMenu(NativeMenu contextMenu)
 		{
 			NativeMenuItem toolsMenuItem = new NativeMenuItem("Tools...");

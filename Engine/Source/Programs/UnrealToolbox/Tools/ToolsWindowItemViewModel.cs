@@ -98,6 +98,7 @@ namespace UnrealToolbox
 		static readonly Color s_busyColor = Color.Parse("#CA5010");
 		static readonly Color s_installColor = Color.Parse("#0078D4");
 		static readonly Color s_runColor = Color.Parse("#038387");
+		static readonly Color s_blockedColor = Color.Parse("#8A8886");
 		static readonly Color s_transparentColor = Colors.Transparent;
 		// Source colors match the filter-dropdown dot colors in ToolsWindowViewModel for visual consistency.
 		static readonly Color s_hordeSourceColor = Color.Parse("#2DD4BF");
@@ -112,6 +113,7 @@ namespace UnrealToolbox
 		readonly ManagedToolInstallDialogDelegate? _showInstallDialog;
 		readonly TerminalLaunchDialogDelegate? _showTerminalDialog;
 		readonly ToolNoticeService? _notices;
+		readonly ToolMigrationCoordinator? _migrations;
 		DispatcherTimer? _profileLoadingTimer;
 		DateTimeOffset _profileLoadingStartedAt;
 		bool _disposed;
@@ -123,9 +125,10 @@ namespace UnrealToolbox
 		/// </summary>
 		public IToolCatalogItem Item => _item;
 
-		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null)
+		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null, ToolMigrationCoordinator? migrations = null)
 		{
 			_item = item;
+			_migrations = migrations;
 			_profileItem = item as IToolProfileCatalogItem;
 			_catalog = catalog;
 			_workspaceProfileLoading = catalog as IWorkspaceProfileLoading;
@@ -376,6 +379,58 @@ namespace UnrealToolbox
 		/// </summary>
 		public void RefreshProfiles() => UpdateFromModel();
 
+		/// <summary>The migration offered for this card. Only UGS-installed tools with a declared Toolbox replacement have one.</summary>
+		MigrationItemViewModel? ActiveMigration => _item.Source?.Kind == ToolSourceKind.UnrealGameSync ? _migrations?.GetItem(_item.Id) : null;
+
+		/// <summary>Re-reads migration state after the coordinator reports a change.</summary>
+		public void RefreshMigration()
+		{
+			if (!_disposed)
+			{
+				UpdateFromModel();
+			}
+		}
+
+		// A mapped UGS tool is only ever moved to Toolbox from here, so Migrate is its single action.
+		void ApplyMigrationMode(MigrationItemViewModel migration)
+		{
+			ShowAdd = false;
+			ShowUpdate = false;
+			ShowRemove = false;
+			ShowRepair = false;
+			ShowForgetInstallation = false;
+			ShowRetrySaving = false;
+			ShowRecheckLocation = false;
+			ShowRun = false;
+			ShowPlay = false;
+			ShowRunInTerminal = false;
+			ShowAdditionalArguments = false;
+			ShowOpenFolder = false;
+			ShowSecondaryBadge = false;
+			// Same rule as the normal card, so a failed UGS removal still offers its log
+			ShowStatusLink = _item.Pending != null && _item.Pending.ShowLogLink;
+
+			bool canStart = migration.CanMigrate && !migration.IsBusy;
+			// A ready tool can still be blocked from outside, which must not look like a silent dead end.
+			// Only when nothing about this tool itself stops it, since its own reason outlasts the other migration
+			string? blockReason = migration.WaitingOnOthers ? _migrations?.BlockReason : null;
+			// Retry alone does not say what went wrong.
+			bool stopped = migration.State is MigrationItemState.Failed or MigrationItemState.RecoveryRequired;
+			IsBusy = migration.IsBusy;
+			Status = blockReason ?? migration.StatusDetail;
+			ShowStatusText = (!canStart || stopped) && !migration.IsBusy && !String.IsNullOrWhiteSpace(Status);
+			StatusText = canStart ? migration.ActionText : blockReason != null ? "Unavailable" : migration.StatusText;
+			// Green only for a finished move, so a card that cannot start does not look healthy
+			StatusBrush = CreateBrush(migration.State == MigrationItemState.Failed ? s_errorColor : migration.IsBusy ? s_busyColor : canStart ? s_installColor
+				: migration.State is MigrationItemState.Completed or MigrationItemState.AlreadyMigrated ? s_installedColor : s_blockedColor);
+			ShowStatusBadge = true;
+			ShowGridBadge = true;
+			IsStatusBadgeClickable = canStart;
+			InstallActionTooltip = canStart && !stopped ? $"Move this tool from UGS to the {migration.TargetSourceLabel} version in Toolbox" : Status;
+			SourceTooltip = $"Installed by UnrealGameSync. Migrate to use the {migration.TargetSourceLabel} version in Toolbox.";
+			Category = ToolItemCategory.Installed;
+		}
+
 		void UpdateFromModel()
 		{
 			UpdateNotice();
@@ -616,6 +671,11 @@ namespace UnrealToolbox
 			else
 			{
 				Category = ToolItemCategory.Available;
+			}
+
+			if (ActiveMigration is MigrationItemViewModel migration)
+			{
+				ApplyMigrationMode(migration);
 			}
 
 			VersionTooltip = ComputeRawVersionText();
@@ -1081,6 +1141,11 @@ namespace UnrealToolbox
 
 		public async Task StatusBadgeCommandAsync()
 		{
+			if (ActiveMigration is MigrationItemViewModel migration)
+			{
+				migration.Migrate();
+				return;
+			}
 			if (ShowRetrySaving)
 			{
 				await RetrySavingAsync();

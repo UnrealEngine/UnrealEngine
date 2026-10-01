@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
@@ -13,22 +14,38 @@ namespace UnrealToolbox
 		Failed,
 		AlreadyMigrated,
 		MissingSource,
-		MissingTarget
+		MissingTarget,
+		CheckingSource,
+		RecoveryRequired
 	}
 
 	partial class MigrationItemViewModel : ObservableObject, IDisposable
 	{
 		readonly ToolMigrationEntry _entry;
+		readonly Func<bool, string?> _savePending;
+		readonly Func<bool> _canStart;
+		readonly ILogger? _logger;
+		PendingToolDeploymentInfo? _pendingBeforeStart;
 		IToolCatalogItem? _ugsItem;
-		IToolCatalogItem? _hordeItem;
-		MigrationItemState _pendingTransition;
+		IToolCatalogItem? _targetItem;
+		bool? _ugsInstalled;
+		bool _hasAttempt;
+		bool _removalConfirmed;
+		bool _disposed;
+		string? _failure;
+		string _failureSummary = "Migration failed";
 
 		public ToolMigrationEntry Entry => _entry;
-
-		public string DisplayName => _entry.DisplayName;
+		public string TargetSourceLabel => _entry.TargetSourceLabel;
+		public bool IsConfigured { get; }
+		public string ActionText => _hasAttempt ? "Retry" : "Migrate";
+		public event Action? OnMigrationChanged;
 
 		[ObservableProperty]
 		string _statusText = String.Empty;
+
+		[ObservableProperty]
+		string _statusDetail = String.Empty;
 
 		[ObservableProperty]
 		bool _isBusy;
@@ -39,219 +56,285 @@ namespace UnrealToolbox
 		[ObservableProperty]
 		MigrationItemState _state;
 
-		public MigrationItemViewModel(ToolMigrationEntry entry, IToolCatalogItem? ugsItem, IToolCatalogItem? hordeItem)
+		public MigrationItemViewModel(ToolMigrationEntry entry, IToolCatalogItem? ugsItem, IToolCatalogItem? targetItem, bool needsRecovery = false, Func<bool, string?>? savePending = null, Func<bool>? canStart = null, ILogger? logger = null, bool isConfigured = true)
 		{
-			_entry = entry;
-			_ugsItem = ugsItem;
-			_hordeItem = hordeItem;
+			_entry = entry.Normalize();
+			IsConfigured = isConfigured;
+			_logger = logger;
+			_savePending = savePending ?? (_ => null);
+			_canStart = canStart ?? (() => true);
+			_hasAttempt = needsRecovery;
+			// No UGS item yet means unknown, not removed, so recovery cannot finish before discovery confirms it
+			UpdateCatalogItems(ugsItem, targetItem, ugsItem == null ? null : ugsItem.Current != null);
+		}
 
+		public void UpdateCatalogItems(IToolCatalogItem? ugsItem, IToolCatalogItem? targetItem, bool? ugsInstalled)
+		{
+			// Keep observing an in-flight operation even if discovery omits its row first.
+			if (State == MigrationItemState.Uninstalling && ugsItem == null)
+			{
+				ugsItem = _ugsItem;
+			}
+			if (State == MigrationItemState.Installing && targetItem == null)
+			{
+				targetItem = _targetItem;
+			}
+			if (ugsInstalled == true && ugsItem?.Current != null)
+			{
+				_removalConfirmed = false;
+			}
+			Unsubscribe();
+			_ugsItem = ugsItem;
+			_targetItem = targetItem;
+			_ugsInstalled = ugsInstalled;
 			if (_ugsItem != null)
 			{
 				_ugsItem.OnItemChanged += OnItemChanged;
 			}
-			if (_hordeItem != null)
+			if (_targetItem != null)
 			{
-				_hordeItem.OnItemChanged += OnItemChanged;
+				_targetItem.OnItemChanged += OnItemChanged;
 			}
-
-			ComputeState();
+			OnItemChanged();
 		}
 
-		public void Dispose()
+		bool TargetReady => _targetItem is { Latest: not null, IsInstallReady: true }
+			&& _entry.MatchesTarget(_targetItem.Id, _targetItem.Source)
+			&& _targetItem.Pending is not { Failed: false } && String.IsNullOrWhiteSpace(_targetItem.LifecycleError);
+
+		bool TargetInstalled => _targetItem is { Current: not null, Pending: null }
+			&& _entry.MatchesTarget(_targetItem.Id, _targetItem.Source)
+			&& String.IsNullOrWhiteSpace(_targetItem.LifecycleError);
+
+		bool CanRemoveSource => _ugsItem is { Current: not null } && _ugsItem.Pending is not { Failed: false }
+			&& _ugsItem.RequiredByNames.Count == 0 && String.IsNullOrWhiteSpace(_ugsItem.LifecycleError);
+
+		public void RefreshCanMigrate()
 		{
-			if (_ugsItem != null)
-			{
-				_ugsItem.OnItemChanged -= OnItemChanged;
-			}
-			if (_hordeItem != null)
-			{
-				_hordeItem.OnItemChanged -= OnItemChanged;
-			}
+			bool actionable = State is MigrationItemState.Ready or MigrationItemState.RecoveryRequired or MigrationItemState.Failed;
+			bool sourceReady = _hasAttempt && (_removalConfirmed || _ugsInstalled == false) || _ugsInstalled == true && CanRemoveSource;
+			bool readyOnItsOwn = IsConfigured && !_disposed && actionable && _ugsInstalled.HasValue && sourceReady && (TargetReady || TargetInstalled);
+			CanMigrate = readyOnItsOwn && _canStart();
+			WaitingOnOthers = readyOnItsOwn && !CanMigrate;
 		}
 
-		public void UpdateCatalogItems(IToolCatalogItem? ugsItem, IToolCatalogItem? hordeItem)
-		{
-			if (_ugsItem != null)
-			{
-				_ugsItem.OnItemChanged -= OnItemChanged;
-			}
-			if (_hordeItem != null)
-			{
-				_hordeItem.OnItemChanged -= OnItemChanged;
-			}
-
-			_ugsItem = ugsItem;
-			_hordeItem = hordeItem;
-
-			if (_ugsItem != null)
-			{
-				_ugsItem.OnItemChanged += OnItemChanged;
-			}
-			if (_hordeItem != null)
-			{
-				_hordeItem.OnItemChanged += OnItemChanged;
-			}
-
-			// Only recompute if we're not in the middle of a migration
-			if (State != MigrationItemState.Uninstalling && State != MigrationItemState.Installing)
-			{
-				ComputeState();
-			}
-		}
+		// Only something outside this tool, such as another migration, stops it from starting
+		public bool WaitingOnOthers { get; private set; }
 
 		public void Migrate()
 		{
+			RefreshCanMigrate();
 			if (!CanMigrate)
 			{
 				return;
 			}
+			string? startFailure = _savePending(true);
+			if (startFailure != null)
+			{
+				Fail(startFailure, "Not started");
+				return;
+			}
+			_hasAttempt = true;
+			_failure = null;
+			OnPropertyChanged(nameof(ActionText));
+			if (_removalConfirmed || _ugsInstalled == false)
+			{
+				BeginInstall();
+				return;
+			}
+			_pendingBeforeStart = _ugsItem?.Pending;
+			SetState(MigrationItemState.Uninstalling);
+			try
+			{
+				_ugsItem!.Uninstall();
+			}
+			catch (OperationCanceledException exception)
+			{
+				_logger?.LogInformation(exception, "UGS removal was cancelled for {ToolId}", _entry.UgsToolId);
+				Fail("UGS removal was cancelled. Refresh tool status and retry.", "Removal cancelled");
+			}
+			catch (Exception exception)
+			{
+				_logger?.LogWarning(exception, "Unable to start UGS removal for {ToolId}", _entry.UgsToolId);
+				Fail("UGS removal could not start. Check the log and retry.", "Removal failed");
+			}
+		}
 
-			State = MigrationItemState.Uninstalling;
-			_pendingTransition = MigrationItemState.Uninstalling;
-			UpdateVisuals();
-
-			_ugsItem!.Uninstall();
+		void BeginInstall()
+		{
+			if (TargetInstalled)
+			{
+				Complete();
+				return;
+			}
+			if (!TargetReady)
+			{
+				Fail($"UGS removal completed, but the {TargetSourceLabel} target is unavailable. Refresh and retry.", "Target unavailable");
+				return;
+			}
+			_pendingBeforeStart = _targetItem?.Pending;
+			SetState(MigrationItemState.Installing);
+			try
+			{
+				_targetItem!.Install();
+			}
+			catch (OperationCanceledException exception)
+			{
+				_logger?.LogInformation(exception, "Target installation was cancelled for {ToolId}", _entry.TargetToolId);
+				Fail($"{TargetSourceLabel} installation was cancelled. Refresh tool status and retry.", "Install cancelled");
+			}
+			catch (Exception exception)
+			{
+				_logger?.LogWarning(exception, "Unable to start target installation for {ToolId}", _entry.TargetToolId);
+				Fail($"{TargetSourceLabel} installation could not start. Check the log and retry.", "Install failed");
+			}
 		}
 
 		void OnItemChanged()
 		{
-			if (_pendingTransition == MigrationItemState.Uninstalling)
+			if (_disposed)
 			{
-				HandleUninstallProgress();
+				return;
 			}
-			else if (_pendingTransition == MigrationItemState.Installing)
+			if (State == MigrationItemState.Uninstalling)
 			{
-				HandleInstallProgress();
+				if (_ugsItem?.Pending is { Failed: true } pending && !ReferenceEquals(pending, _pendingBeforeStart))
+				{
+					Fail(pending.Message ?? "UGS removal failed.", "Removal failed");
+				}
+				else if (!String.IsNullOrWhiteSpace(_ugsItem?.LifecycleError))
+				{
+					Fail(_ugsItem.LifecycleError, "Removal failed");
+				}
+				else if (_ugsItem is { Current: null, Pending: null })
+				{
+					_removalConfirmed = true;
+					BeginInstall();
+				}
+				return;
+			}
+			if (State == MigrationItemState.Installing)
+			{
+				if (_targetItem != null && !_entry.MatchesTarget(_targetItem.Id, _targetItem.Source))
+				{
+					Fail("The destination source changed. Restore the configured source before retrying.", "Source changed");
+					return;
+				}
+				if (_targetItem?.Pending is { Failed: true } pending && !ReferenceEquals(pending, _pendingBeforeStart))
+				{
+					Fail(pending.Message ?? $"{TargetSourceLabel} installation failed.", "Install failed");
+				}
+				else if (!String.IsNullOrWhiteSpace(_targetItem?.LifecycleError))
+				{
+					Fail(_targetItem.LifecycleError, "Install failed");
+				}
+				else if (TargetInstalled)
+				{
+					Complete();
+				}
+				return;
+			}
+			if (_hasAttempt && _ugsInstalled == false && TargetInstalled)
+			{
+				Complete();
+			}
+			else if (!_hasAttempt && _removalConfirmed && TargetInstalled)
+			{
+				SetState(MigrationItemState.AlreadyMigrated);
+			}
+			else if (!_ugsInstalled.HasValue)
+			{
+				SetState(MigrationItemState.CheckingSource);
+			}
+			else if (_failure != null)
+			{
+				SetState(MigrationItemState.Failed);
+			}
+			else if (_hasAttempt)
+			{
+				SetState(MigrationItemState.RecoveryRequired);
+			}
+			else if (_ugsInstalled == false)
+			{
+				SetState(TargetInstalled ? MigrationItemState.AlreadyMigrated : MigrationItemState.MissingSource);
+			}
+			else if (_ugsItem?.Current == null)
+			{
+				SetState(MigrationItemState.CheckingSource);
 			}
 			else
 			{
-				ComputeState();
+				SetState(TargetReady || TargetInstalled ? MigrationItemState.Ready : MigrationItemState.MissingTarget);
 			}
 		}
 
-		void HandleUninstallProgress()
+		void Complete()
 		{
-			if (_ugsItem == null)
+			string? finishFailure = _savePending(false);
+			if (finishFailure != null)
 			{
+				Fail(finishFailure, "Cannot finish");
 				return;
 			}
+			_hasAttempt = false;
+			_failure = null;
+			OnPropertyChanged(nameof(ActionText));
+			SetState(MigrationItemState.Completed);
+		}
 
-			PendingToolDeploymentInfo? pending = _ugsItem.Pending;
-			if (pending != null && pending.Failed)
+		void Fail(string message, string summary = "Migration failed")
+		{
+			_failure = message;
+			_failureSummary = summary;
+			SetState(MigrationItemState.Failed);
+		}
+
+		void SetState(MigrationItemState state)
+		{
+			State = state;
+			IsBusy = state is MigrationItemState.Uninstalling or MigrationItemState.Installing;
+			StatusDetail = state switch
 			{
-				_pendingTransition = 0;
-				State = MigrationItemState.Failed;
-				UpdateVisuals();
-				return;
+				MigrationItemState.Ready => CanRemoveSource ? "Ready" : "UGS removal is blocked. Check dependencies or tool status.",
+				MigrationItemState.Uninstalling => "Removing UGS version...",
+				MigrationItemState.Installing => $"Installing {TargetSourceLabel} version...",
+				MigrationItemState.Completed => "Migrated",
+				MigrationItemState.Failed => _failure ?? "Migration failed. Check the tool status and retry.",
+				MigrationItemState.AlreadyMigrated => $"{TargetSourceLabel} version installed",
+				MigrationItemState.MissingSource => "UGS version not installed",
+				MigrationItemState.MissingTarget => $"{TargetSourceLabel} version unavailable",
+				MigrationItemState.CheckingSource => "Waiting for successful UGS discovery and matching catalog state",
+				MigrationItemState.RecoveryRequired => IsConfigured ? "Unfinished migration. Refresh tool status, then retry to continue." : "Unfinished migration is no longer configured. Restore the Toolbox mapping in the tool's UGS definition before retrying.",
+				_ => String.Empty,
+			};
+			StatusText = state switch
+			{
+				MigrationItemState.Failed => _failureSummary,
+				MigrationItemState.CheckingSource => "Checking UGS...",
+				MigrationItemState.Ready when !CanRemoveSource => "Removal blocked",
+				MigrationItemState.RecoveryRequired => IsConfigured ? "Recovery needed" : "Mapping unavailable",
+				_ => StatusDetail,
+			};
+			RefreshCanMigrate();
+			OnMigrationChanged?.Invoke();
+		}
+
+		void Unsubscribe()
+		{
+			if (_ugsItem != null)
+			{
+				_ugsItem.OnItemChanged -= OnItemChanged;
 			}
-
-			// Uninstall is done when Current is null and there's no pending operation
-			if (_ugsItem.Current == null && _ugsItem.Pending == null)
+			if (_targetItem != null)
 			{
-				State = MigrationItemState.Installing;
-				_pendingTransition = MigrationItemState.Installing;
-				UpdateVisuals();
-
-				_hordeItem!.Install();
+				_targetItem.OnItemChanged -= OnItemChanged;
 			}
 		}
 
-		void HandleInstallProgress()
+		public void Dispose()
 		{
-			if (_hordeItem == null)
-			{
-				return;
-			}
-
-			PendingToolDeploymentInfo? pending = _hordeItem.Pending;
-			if (pending != null && pending.Failed)
-			{
-				_pendingTransition = 0;
-				State = MigrationItemState.Failed;
-				UpdateVisuals();
-				return;
-			}
-
-			// Install is done when Current is set and there's no pending operation
-			if (_hordeItem.Current != null && _hordeItem.Pending == null)
-			{
-				_pendingTransition = 0;
-				State = MigrationItemState.Completed;
-				UpdateVisuals();
-			}
-		}
-
-		void ComputeState()
-		{
-			bool ugsInstalled = _ugsItem != null && _ugsItem.Current != null;
-			bool hordeInstalled = _hordeItem != null && _hordeItem.Current != null;
-			bool hordeAvailable = _hordeItem != null && _hordeItem.Latest != null && _hordeItem.IsInstallReady;
-
-			if (hordeInstalled && !ugsInstalled)
-			{
-				State = MigrationItemState.AlreadyMigrated;
-			}
-			else if (!ugsInstalled)
-			{
-				State = MigrationItemState.MissingSource;
-			}
-			else if (!hordeAvailable)
-			{
-				State = MigrationItemState.MissingTarget;
-			}
-			else
-			{
-				State = MigrationItemState.Ready;
-			}
-
-			UpdateVisuals();
-		}
-
-		void UpdateVisuals()
-		{
-			switch (State)
-			{
-				case MigrationItemState.Ready:
-					StatusText = "Ready";
-					IsBusy = false;
-					CanMigrate = true;
-					break;
-				case MigrationItemState.Uninstalling:
-					StatusText = "Removing UGS version...";
-					IsBusy = true;
-					CanMigrate = false;
-					break;
-				case MigrationItemState.Installing:
-					StatusText = "Installing Horde version...";
-					IsBusy = true;
-					CanMigrate = false;
-					break;
-				case MigrationItemState.Completed:
-					StatusText = "Migrated";
-					IsBusy = false;
-					CanMigrate = false;
-					break;
-				case MigrationItemState.Failed:
-					StatusText = "Failed";
-					IsBusy = false;
-					CanMigrate = true;
-					break;
-				case MigrationItemState.AlreadyMigrated:
-					StatusText = "Already on Horde";
-					IsBusy = false;
-					CanMigrate = false;
-					break;
-				case MigrationItemState.MissingSource:
-					StatusText = "UGS version not installed";
-					IsBusy = false;
-					CanMigrate = false;
-					break;
-				case MigrationItemState.MissingTarget:
-					StatusText = "Horde version unavailable";
-					IsBusy = false;
-					CanMigrate = false;
-					break;
-			}
+			_disposed = true;
+			Unsubscribe();
 		}
 	}
 }

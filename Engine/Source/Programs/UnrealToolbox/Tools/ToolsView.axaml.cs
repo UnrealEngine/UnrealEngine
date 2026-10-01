@@ -47,7 +47,8 @@ namespace UnrealToolbox
 				ILogger<ToolsWindowViewModel> viewModelLogger = serviceProvider.GetRequiredService<ILogger<ToolsWindowViewModel>>();
 				IHordeClientProvider? hordeClientProvider = serviceProvider.GetService<IHordeClientProvider>();
 				ToolNoticeService? notices = serviceProvider.GetService<ToolNoticeService>();
-				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync, hordeClientProvider, notices, ShowTerminalLaunchDialogAsync);
+				ToolMigrationCoordinator? migrations = serviceProvider.GetService<ToolMigrationCoordinator>();
+				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync, hordeClientProvider, notices, ShowTerminalLaunchDialogAsync, migrations);
 				DataContext = _viewModel;
 			}
 
@@ -596,6 +597,11 @@ namespace UnrealToolbox
 		public void SelectSourceFilter(ToolSourceKind kind)
 		{
 			_viewModel?.SelectSourceFilter(kind);
+		}
+
+		public void ShowTool(IToolCatalogItem item)
+		{
+			_viewModel?.ShowTool(item);
 		}
 
 		public void Dispose()

@@ -11,6 +11,14 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
+	sealed class UnrealGameSyncCommandException : Exception
+	{
+		public UnrealGameSyncCommandException(string message, Exception? innerException = null)
+			: base(message, innerException)
+		{
+		}
+	}
+
 	/// <summary>
 	/// Tool information parsed from <c>ugs tools -List</c> output.
 	/// </summary>
@@ -20,7 +28,9 @@ namespace UnrealToolbox
 	/// <param name="Description">Description text</param>
 	/// <param name="Enabled">Whether the tool is currently enabled/installed in UGS</param>
 	/// <param name="DependencyNames">Display names of tools this tool depends on</param>
-	record class ParsedToolInfo(ToolId Id, Guid ToolGuid, string Name, string Description, bool Enabled, IReadOnlyList<string> DependencyNames);
+	/// <param name="ToolboxMapping">Validated Toolbox replacement declared by the tool's UGS definition, if any</param>
+	/// <param name="ToolboxMappingError">Why a declared Toolbox replacement was rejected, if it was</param>
+	record class ParsedToolInfo(ToolId Id, Guid ToolGuid, string Name, string Description, bool Enabled, IReadOnlyList<string> DependencyNames, ToolMigrationEntry? ToolboxMapping = null, string? ToolboxMappingError = null);
 
 	/// <summary>
 	/// Update information parsed from <c>ugs tools -CheckAvailableUpdates</c> output.
@@ -115,8 +125,7 @@ namespace UnrealToolbox
 					while (await reader.ReadLineAsync(timeoutSource.Token) is string line)
 					{
 						string message = line.Trim();
-						if (message.StartsWith("Error while polling Perforce for available tools:", StringComparison.Ordinal)
-							|| message.StartsWith("Error while polling Horde for available tools:", StringComparison.Ordinal))
+						if (s_backendFailurePrefixes.Any(prefix => message.StartsWith(prefix, StringComparison.Ordinal)))
 						{
 							throw new InvalidOperationException($"{UgsExe} {arguments} reported a backend failure (exit code {result.ExitCode}). {BoundDiagnostic(message)}");
 						}
@@ -128,6 +137,97 @@ namespace UnrealToolbox
 			{
 				throw new TimeoutException($"{UgsExe} {arguments} did not finish within {DiscoveryTimeout.TotalSeconds} seconds.");
 			}
+		}
+
+		/// <summary>Requires a fresh, unambiguous disabled row, not just a successful process exit.</summary>
+		public async Task VerifyToolUninstalledAsync(Guid toolGuid, CancellationToken cancellationToken)
+		{
+			(int ExitCode, string Output, string ErrorOutput) result;
+			try
+			{
+				result = await RunDiscoveryCommandAsync("tools -List", cancellationToken);
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch (Exception exception)
+			{
+				throw new UnrealGameSyncCommandException("UGS removal could not be verified. Check the UGS connection and the log before retrying.", exception);
+			}
+			if (result.ExitCode != 0)
+			{
+				throw new UnrealGameSyncCommandException($"UGS removal verification failed with exit code {result.ExitCode}. {GetFailureDiagnostic(result.Output, result.ErrorOutput)}");
+			}
+			foreach (string output in new[] { result.Output, result.ErrorOutput })
+			{
+				using StringReader failures = new StringReader(output);
+				while (await failures.ReadLineAsync(cancellationToken) is string line)
+				{
+					// Inventory rows are tab-separated and carry free-text descriptions, so they are never failure reports
+					if (!line.Contains('\t', StringComparison.Ordinal) && GetReportedCommandFailure(line) is string failure)
+					{
+						throw new UnrealGameSyncCommandException($"UGS removal verification failed: {failure}");
+					}
+				}
+			}
+			int matches = 0;
+			bool disabled = false;
+			using StringReader reader = new StringReader(result.Output);
+			while (await reader.ReadLineAsync(cancellationToken) is string line)
+			{
+				string[] columns = line.Split('\t');
+				if (Guid.TryParse(columns[IdColumn].Trim(), out Guid id) && id == toolGuid)
+				{
+					matches++;
+					disabled = columns.Length >= MinColumnsLegacyFormat && String.Equals(columns[EnabledColumn].Trim(), "False", StringComparison.OrdinalIgnoreCase);
+				}
+			}
+			if (matches != 1 || !disabled)
+			{
+				throw new UnrealGameSyncCommandException("UGS did not confirm removal. The tool is still reported as installed, or its inventory result is missing or ambiguous. Repair or refresh its UGS state before retrying.");
+			}
+		}
+
+		// `ugs tools -Uninstall` also updates every other enabled tool, so only failures of UGS as a whole or of this tool count
+		internal static string? GetReportedUninstallFailure(string line, Guid toolGuid, string toolName)
+		{
+			string? failure = GetReportedCommandFailure(line);
+			if (failure == null)
+			{
+				return null;
+			}
+			string message = line.Trim();
+			bool concernsUgs = s_ugsWideFailurePrefixes.Any(prefix => message.StartsWith(prefix, StringComparison.Ordinal));
+			// UGS installs each tool in Tools\<name>, and nested tool output starts with the tool name
+			bool concernsTool = message.Contains(toolGuid.ToString(), StringComparison.OrdinalIgnoreCase) || message.StartsWith($"{toolName}>", StringComparison.OrdinalIgnoreCase)
+				|| message.Contains($"\\Tools\\{toolName}\\", StringComparison.OrdinalIgnoreCase) || message.Contains($"/Tools/{toolName}/", StringComparison.OrdinalIgnoreCase);
+			return concernsUgs || concernsTool ? failure : null;
+		}
+
+		// UGS catches these failures and can still exit zero. The first two lists are about UGS as a whole, the last about a single tool.
+		static readonly string[] s_backendFailurePrefixes = { "Error while polling Perforce for available tools:", "Error while polling Horde for available tools:" };
+		static readonly string[] s_ugsWideFailurePrefixes =
+		[
+			.. s_backendFailurePrefixes, "Unable to read previous tools list:", "Could not uninstall ", "Cannot uninstall ", "Could not retrieve user settings.",
+		];
+		static readonly string[] s_toolFailurePrefixes = { "Exception while removing tool ", "Exception while updating tool:", "Unable to delete directory ", "Unable to print " };
+
+		internal static string? GetReportedCommandFailure(string line)
+		{
+			string message = line.Trim();
+			// Nested tool output has a name prefix
+			if (s_ugsWideFailurePrefixes.Concat(s_toolFailurePrefixes).Any(prefix => message.StartsWith(prefix, StringComparison.Ordinal)))
+			{
+				return BoundDiagnostic(message);
+			}
+			const string ExitMarker = "> Exit code ";
+			int exitIndex = message.LastIndexOf(ExitMarker, StringComparison.Ordinal);
+			if (exitIndex > 0 && Int32.TryParse(message[(exitIndex + ExitMarker.Length)..].TrimEnd(')'), out int exitCode) && exitCode != 0)
+			{
+				return BoundDiagnostic(message);
+			}
+			return null;
 		}
 
 		static string GetFailureDiagnostic(string output, string errorOutput)
@@ -233,6 +333,10 @@ namespace UnrealToolbox
 		const int EnabledColumn = 2;
 		const int DescriptionColumn = 3;
 		const int DependenciesColumn = 4;
+		// Optional trailing columns from the tool definition's Toolbox keys. Older UGS builds omit them.
+		const int ToolboxToolIdColumn = 5;
+		const int ToolboxSourceColumn = 6;
+		const int ToolboxSourceDetailColumn = 7;
 		const int MinColumnsLegacyFormat = 4;
 		const int MinColumnsWithDependencies = 5;
 
@@ -241,6 +345,8 @@ namespace UnrealToolbox
 		/// Each data row is tab-delimited: <c>{Guid}\t{Name}\t{Enabled}\t{Description}</c>
 		/// (legacy 4-column) or <c>{Guid}\t{Name}\t{Enabled}\t{Description}\t{DepName1,DepName2,...}</c>
 		/// (5-column with comma-separated dependency names introduced alongside dep enforcement).
+		/// Newer UGS builds may append <c>\t{ToolboxToolId}\t{ToolboxSource}\t{ToolboxSourceDetail}</c>
+		/// from the tool definition. An empty tool ID means no Toolbox replacement is declared. Later columns are ignored.
 		/// Tab is used as the delimiter so '|' may appear inside Name/Description without
 		/// shifting columns.
 		/// </summary>
@@ -297,10 +403,52 @@ namespace UnrealToolbox
 					}
 				}
 
-				tools.Add(new ParsedToolInfo(toolId, guid, name, description, enabled, dependencyNames));
+				(ToolMigrationEntry? mapping, string? mappingError) = ParseToolboxMapping(parts, toolId, name);
+				tools.Add(new ParsedToolInfo(toolId, guid, name, description, enabled, dependencyNames, mapping, mappingError));
 			}
 
 			return tools;
+		}
+
+		static (ToolMigrationEntry? Mapping, string? Error) ParseToolboxMapping(string[] parts, ToolId ugsToolId, string name)
+		{
+			string Column(int index) => parts.Length > index ? parts[index].Trim() : String.Empty;
+
+			string targetId = Column(ToolboxToolIdColumn);
+			if (targetId.Length == 0)
+			{
+				return (null, null);
+			}
+			string source = Column(ToolboxSourceColumn);
+			try
+			{
+				if (!StringId.TryParse(targetId, out StringId targetStringId, out string? idError))
+				{
+					throw new InvalidDataException($"Invalid Toolbox tool ID '{targetId}': {idError}");
+				}
+				// Exact names only. Enum parsing would also accept numbers and comma-combined values.
+				ToolSourceKind kind = source.ToUpperInvariant() switch
+				{
+					"HORDE" => ToolSourceKind.Horde,
+					"GITHUB" => ToolSourceKind.GitHub,
+					"EXTERNAL" => ToolSourceKind.External,
+					_ => throw new InvalidDataException($"Unknown Toolbox source '{source}'. Use Horde, GitHub, or External."),
+				};
+				string detail = Column(ToolboxSourceDetailColumn);
+				ToolMigrationEntry mapping = new ToolMigrationEntry
+				{
+					UgsToolId = ugsToolId,
+					TargetToolId = new ToolId(targetStringId),
+					TargetSourceKind = kind,
+					TargetSourceDetail = detail.Length > 0 ? detail : null,
+					DisplayName = name,
+				};
+				return (mapping.Normalize(), null);
+			}
+			catch (InvalidDataException exception)
+			{
+				return (null, exception.Message);
+			}
 		}
 
 		/// <summary>

@@ -1057,6 +1057,70 @@ namespace UnrealToolbox.Tests
 			Assert.True(Program.ShouldCreateSelfUpdateState(Array.Empty<string>(), isWindows: true));
 		}
 
+		// A browser link must not be able to act as a command line option, even when it escapes its quotes.
+		[Theory]
+		[InlineData(new[] { "-quiet", "--", "unreal-toolbox://tools/example-tool?source=Horde" }, "unreal-toolbox://tools/example-tool?source=Horde")]
+		[InlineData(new[] { "-quiet", "--", "unreal-toolbox://tools/example-tool", "-Close", "" }, null)]
+		[InlineData(new[] { "-quiet", "--", "-Close" }, "-Close")]
+		[InlineData(new[] { "-quiet", "--" }, null)]
+		public void UrlHandlerArgumentsNeverBecomeOptions(string[] args, string? expectedUrl)
+		{
+			(string[] options, string? launchUrl) = Program.SplitLaunchArguments(args);
+
+			Assert.Equal(new[] { "-quiet" }, options);
+			Assert.Equal(expectedUrl, launchUrl);
+			Assert.True(Program.ShouldCreateSelfUpdateState(options, isWindows: true));
+		}
+
+		[Fact]
+		public void CommandLinesWithoutTheMarkerAreUnchanged()
+		{
+			string[] args = { "-Settings", "-Url=horde-artifact://example" };
+
+			Assert.Equal((args, (string?)null), Program.SplitLaunchArguments(args));
+		}
+
+		[Fact]
+		public void ProtocolCommandPutsTheUrlAloneAfterTheEndOfOptionsMarker()
+		{
+			string exe = @"C:\Program Files\Unreal Toolbox\UnrealToolbox.exe";
+			string[] command = CommandLineArguments.Split(App.GetProtocolCommand(exe));
+
+			Assert.Equal(exe, command[0]);
+			(string[] options, string? launchUrl) = Program.SplitLaunchArguments(command[1..]);
+			Assert.Equal("%1", launchUrl);
+			Assert.Contains("-quiet", options);
+		}
+
+		[Fact]
+		public void UpdateTimeoutFallbackKeepsNoUpdateAheadOfTheLaunchUrl()
+		{
+			DirectoryInfo root = Directory.CreateTempSubdirectory("UnrealToolbox-Fallback-");
+			try
+			{
+				DirectoryReference baseDir = new DirectoryReference(Path.Combine(root.FullName, "update-base"));
+				Directory.CreateDirectory(baseDir.FullName);
+				string installedPath = Path.Combine(root.FullName, "installed.dll");
+				File.WriteAllText(installedPath, "fixture");
+				string url = "unreal-toolbox://tools/example-tool?source=Horde";
+				string[]? forwarded = null;
+
+				Assert.True(SelfUpdateState.TryLaunchWithoutUpdate(baseDir, new FileReference(installedPath), new[] { "-quiet", "--", url }, (_, args) =>
+				{
+					forwarded = args;
+					return true;
+				}));
+
+				(string[] options, string? launchUrl) = Program.SplitLaunchArguments(forwarded!);
+				Assert.Equal(url, launchUrl);
+				Assert.Equal(new[] { "-quiet", "-NoUpdate" }, options);
+			}
+			finally
+			{
+				root.Delete(recursive: true);
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

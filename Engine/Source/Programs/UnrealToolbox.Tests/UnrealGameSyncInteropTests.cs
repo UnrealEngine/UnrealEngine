@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -117,6 +118,129 @@ namespace UnrealToolbox.Tests
 					}
 					return (ExitCode, Output, ErrorOutput);
 				}
+			}
+
+			[Theory]
+			[InlineData("False", true)]
+			[InlineData("True", false)]
+			[InlineData("unknown", false)]
+			public async Task RemovalVerificationRequiresExplicitDisabledInventory(string enabled, bool success)
+			{
+				FakeInterop interop = new FakeInterop { Output = $"{s_guid1}\tTool\t{enabled}\tDescription" };
+				if (success)
+				{
+					await interop.VerifyToolUninstalledAsync(s_guid1, CancellationToken.None);
+				}
+				else
+				{
+					await Assert.ThrowsAsync<UnrealGameSyncCommandException>(() => interop.VerifyToolUninstalledAsync(s_guid1, CancellationToken.None));
+				}
+				Assert.Equal("tools -List", Assert.Single(interop.Commands));
+			}
+
+			// Descriptions are free text, so an inventory row that happens to end like a command result is not a failure report
+			[Fact]
+			public async Task InventoryRowTextIsNotReadAsAFailureReport()
+			{
+				FakeInterop interop = new FakeInterop { Output = $"{s_guid1}\tTool\tFalse\tPrints its last step > Exit code 5" };
+
+				await interop.VerifyToolUninstalledAsync(s_guid1, CancellationToken.None);
+			}
+
+			[Fact]
+			public async Task EmptyOrDuplicateRemovalInventoryCannotProveSuccess()
+			{
+				FakeInterop interop = new FakeInterop();
+				await Assert.ThrowsAsync<UnrealGameSyncCommandException>(() => interop.VerifyToolUninstalledAsync(s_guid1, CancellationToken.None));
+				interop.Output = $"{s_guid1}\tTool\tFalse\tDescription\n{s_guid1}\tTool\tFalse\tDescription";
+				await Assert.ThrowsAsync<UnrealGameSyncCommandException>(() => interop.VerifyToolUninstalledAsync(s_guid1, CancellationToken.None));
+			}
+
+			[Theory]
+			[InlineData("11111111-1111-1111-1111-111111111111\tTool\tFalse")]
+			[InlineData("22222222-2222-2222-2222-222222222222\tOther tool\tFalse\tDescription")]
+			[InlineData("11111111-1111-1111-1111-111111111111\tTool\tFalse\tDescription\n11111111-1111-1111-1111-111111111111")]
+			public async Task MissingMalformedOrPartiallyDuplicatedTargetRowsCannotConfirmRemoval(string output)
+			{
+				FakeInterop interop = new FakeInterop { Output = output };
+				await Assert.ThrowsAsync<UnrealGameSyncCommandException>(() => interop.VerifyToolUninstalledAsync(s_guid1, CancellationToken.None));
+			}
+
+			[Fact]
+			public async Task NonzeroVerificationExitCannotBeOverriddenByADisabledRow()
+			{
+				FakeInterop interop = new FakeInterop { ExitCode = 1, Output = $"{s_guid1}\tTool\tFalse\tDescription" };
+				UnrealGameSyncCommandException exception = await Assert.ThrowsAsync<UnrealGameSyncCommandException>(() => interop.VerifyToolUninstalledAsync(s_guid1, CancellationToken.None));
+				Assert.Contains("exit code 1", exception.Message);
+			}
+
+			[Fact]
+			public void RemovalDiagnosticBoundsAndRedactionArePreserved()
+			{
+				string longFailure = "Exception while removing tool abc: " + new string('x', 2000);
+				string bounded = Assert.IsType<string>(UnrealGameSyncInterop.GetReportedCommandFailure(longFailure));
+				Assert.EndsWith(" [truncated]", bounded);
+				Assert.True(bounded.Length < longFailure.Length);
+				string redacted = Assert.IsType<string>(UnrealGameSyncInterop.GetReportedCommandFailure("Exception while removing tool abc: password=secret-value"));
+				Assert.DoesNotContain("secret-value", redacted);
+				Assert.Contains("omitted", redacted);
+			}
+
+			[Fact]
+			public async Task RemovalVerificationBackendFailureTimeoutAndCancellationStayFailures()
+			{
+				// A valid disabled row, so only the reported failure can fail the verification
+				FakeInterop interop = new FakeInterop { Output = $"Error while polling Perforce for available tools: unavailable\n{s_guid1}\tTool\tFalse\tDescription" };
+				await Assert.ThrowsAsync<UnrealGameSyncCommandException>(() => interop.VerifyToolUninstalledAsync(s_guid1, CancellationToken.None));
+				interop.Output = $"{s_guid1}\tTool\tFalse\tDescription";
+				interop.ErrorOutput = "Unable to read previous tools list: invalid cache";
+				await Assert.ThrowsAsync<UnrealGameSyncCommandException>(() => interop.VerifyToolUninstalledAsync(s_guid1, CancellationToken.None));
+				interop.ErrorOutput = String.Empty;
+				interop.Hang = true;
+				interop.CommandTimeout = TimeSpan.FromMilliseconds(25);
+				// Fail rather than hang the run if the command timeout ever stops working
+				await Assert.ThrowsAsync<UnrealGameSyncCommandException>(() => interop.VerifyToolUninstalledAsync(s_guid1, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+				using CancellationTokenSource cancelled = new CancellationTokenSource();
+				cancelled.Cancel();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => interop.VerifyToolUninstalledAsync(s_guid1, cancelled.Token));
+			}
+
+			// ugs tools -Uninstall also updates every other tool, so another tool's failure must not fail this removal
+			[Theory]
+			[InlineData("Exception while removing tool 11111111-1111-1111-1111-111111111111: Unable to create process", true)]
+			[InlineData("Exception while removing tool 22222222-2222-2222-2222-222222222222: Unable to create process", false)]
+			[InlineData("Exception while updating tool: The process cannot access the file", false)]
+			[InlineData("ExampleTool> Exit code 1)", true)]
+			[InlineData("OtherTool> Exit code 1)", false)]
+			[InlineData("Unable to delete directory C:\\Tools\\ExampleTool\\Current", true)]
+			[InlineData("Unable to delete directory C:\\Tools\\OtherTool\\Prev-0000000000000001", false)]
+			[InlineData("Unable to print //depot/Tools/OtherTool/OtherTool.zip@1", false)]
+			[InlineData("Error while polling Perforce for available tools: unavailable", true)]
+			[InlineData("Could not uninstall tool '11111111-1111-1111-1111-111111111111'", true)]
+			public void UninstallFailuresCountOnlyForThisToolOrUgsItself(string output, bool failed)
+			{
+				Assert.Equal(failed, UnrealGameSyncInterop.GetReportedUninstallFailure(output, new Guid("11111111-1111-1111-1111-111111111111"), "ExampleTool") != null);
+			}
+
+			// A tool named like a folder in the UGS tools path must not claim every other tool's folder warnings
+			[Theory]
+			[InlineData("UnrealGameSync")]
+			[InlineData("Tools")]
+			public void ToolNamedLikeTheToolsPathDoesNotClaimOtherToolsFolders(string toolName)
+			{
+				string otherToolWarning = "Unable to delete directory C:\\Users\\me\\AppData\\Local\\UnrealGameSync\\Tools\\OtherTool\\Prev-0000000000000001";
+				Assert.Null(UnrealGameSyncInterop.GetReportedUninstallFailure(otherToolWarning, new Guid("11111111-1111-1111-1111-111111111111"), toolName));
+			}
+
+			[Theory]
+			[InlineData("Exception while removing tool abc: Unable to create process", true)]
+			[InlineData("Unable to delete directory C:\\Tools\\Current", true)]
+			[InlineData("Tool> Exit code 7)", true)]
+			[InlineData("Tool> Exit code 0)", false)]
+			[InlineData("Tool> Exception while removing tool is part of this description", false)]
+			public void ReportedCommandErrorsAreNotMistakenForSuccessfulOrNestedOutput(string output, bool failed)
+			{
+				Assert.Equal(failed, UnrealGameSyncInterop.GetReportedCommandFailure(output) != null);
 			}
 
 			static Task DiscoverAsync(UnrealGameSyncInterop interop, bool checkUpdates, CancellationToken cancellationToken)
@@ -560,6 +684,67 @@ namespace UnrealToolbox.Tests
 				Assert.Equal(2, result.Count);
 				Assert.Contains(result, t => t.ToolGuid == s_guid1 && t.DependencyNames.SequenceEqual(new[] { "B" }));
 				Assert.Contains(result, t => t.ToolGuid == s_guid2 && t.DependencyNames.Count == 0);
+			}
+
+			// Older UGS builds print five columns. They must keep parsing, and never imply a migration.
+			[Theory]
+			[InlineData("\tDep")]
+			[InlineData("\tDep\t")]
+			[InlineData("\tDep\t\tHorde\tsome detail")]
+			public void RowsWithoutAToolboxIdDeclareNoReplacement(string tail)
+			{
+				ParsedToolInfo info = Assert.Single(UnrealGameSyncInterop.ParseToolsListOutput($"  {s_guid1}\tOldTool\tTrue\tDesc{tail}"));
+
+				Assert.Null(info.ToolboxMapping);
+				Assert.Null(info.ToolboxMappingError);
+				Assert.Equal(new[] { "Dep" }, info.DependencyNames);
+			}
+
+			// Columns after the source detail are ignored, so a UGS build that prints more still parses.
+			[Fact]
+			public void ToolboxColumnsDeclareTheExactReplacement()
+			{
+				string output = $"  {s_guid1}\tSampleTool\tTrue\tDesc\t\tsample-tool\thorde\t\tfuture column\n"
+					+ $"  {s_guid2}\tDemoTool\tFalse\tDesc\t\tdemo-tool\tGitHub\tExample Marketplace (example-org/example-marketplace)\t";
+
+				List<ParsedToolInfo> result = UnrealGameSyncInterop.ParseToolsListOutput(output);
+
+				ToolMigrationEntry horde = Assert.IsType<ToolMigrationEntry>(result[0].ToolboxMapping);
+				Assert.Equal(new ToolId("sampletool"), horde.UgsToolId);
+				Assert.Equal(new ToolId("sample-tool"), horde.TargetToolId);
+				Assert.Equal(ToolSourceKind.Horde, horde.TargetSourceKind);
+				Assert.Null(horde.TargetSourceDetail);
+				Assert.Equal("SampleTool", horde.DisplayName);
+
+				ToolMigrationEntry gitHub = Assert.IsType<ToolMigrationEntry>(result[1].ToolboxMapping);
+				Assert.Equal(ToolSourceKind.GitHub, gitHub.TargetSourceKind);
+				Assert.Equal("Example Marketplace (example-org/example-marketplace)", gitHub.TargetSourceDetail);
+				Assert.False(result[1].Enabled);
+			}
+
+			// A malformed declaration must not activate a migration or resolve to a different source.
+			// Same cases as UnrealGameSyncShared.Tests ToolboxMappingTests.DeclarationsToolboxRejectsAreIgnoredWithAReason, so UGS never blocks a tool Toolbox cannot migrate.
+			[Theory]
+			[InlineData("new-tool\tPerforce\t\t")]
+			[InlineData("new-tool\t0\t\t")]
+			[InlineData("new-tool\tHorde,GitHub\t\t")]
+			[InlineData("new-tool\tHorde,GitHub\tStudio tools\t")]
+			[InlineData("new-tool\tHorde, Horde\t\t")]
+			[InlineData("new-tool\t1\tStudio tools\t")]
+			[InlineData("new-tool\tUnrealGameSync\t\t")]
+			[InlineData("new-tool\t\t\t")]
+			[InlineData("new-tool\tGitHub\t\t")]
+			[InlineData("new-tool\tExternal\t \t")]
+			[InlineData("new-tool\tGitHub\tStudio\u0007tools\t")]
+			[InlineData("oldtool\tHorde\t\t")]
+			[InlineData("Not A Valid Id!\tHorde\t\t")]
+			public void InvalidToolboxDeclarationsAreRejectedWithAReason(string columns)
+			{
+				ParsedToolInfo info = Assert.Single(UnrealGameSyncInterop.ParseToolsListOutput($"  {s_guid1}\tOldTool\tTrue\tDesc\t\t{columns}"));
+
+				Assert.Null(info.ToolboxMapping);
+				Assert.False(String.IsNullOrWhiteSpace(info.ToolboxMappingError));
+				Assert.True(info.Enabled);
 			}
 		}
 

@@ -846,6 +846,10 @@ namespace UnrealToolbox
 						await SaveStateAsync(CancellationToken.None);
 						failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
 						_requestCleanup();
+						if (previousState.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync)
+						{
+							RequestUpdate();
+						}
 						operationResult = new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, uninstallResult.ExitCode, installKind, requiresElevation, uninstallResult.MsiProcessStarted);
 					}
 					catch (Exception ex)
@@ -872,8 +876,8 @@ namespace UnrealToolbox
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Error updating deployment: {Message}", ex.Message);
-				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, GetDeploymentFailureMessage(item._state.Name, ex), deploymentInfo, ShowLogLink: true) });
-				operationResult = operationContext.GetFailure(ClassifyErrorKind(ex), ex is MsiLifecycleIntentWriteException ? ToolboxTelemetryFailureStage.StatePersistence : failureStage);
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, ex is UnrealGameSyncCommandException ? ex.Message : GetDeploymentFailureMessage(item._state.Name, ex), deploymentInfo, ShowLogLink: true) });
+				operationResult = operationContext.GetFailure(ex is UnrealGameSyncCommandException ? ToolboxTelemetryErrorKind.ProcessFailed : ClassifyErrorKind(ex), ex is MsiLifecycleIntentWriteException ? ToolboxTelemetryFailureStage.StatePersistence : failureStage);
 			}
 			finally
 			{

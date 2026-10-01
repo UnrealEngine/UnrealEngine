@@ -752,6 +752,110 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(1, item.OperationValidationCalls);
 		}
 
+		// UGS may have just removed its own copy when it sends the user here, so the link resolves after a refresh.
+		[AvaloniaFact]
+		public async Task ToolLinkOpensTheToolFromTheExpectedSourceAfterRefreshing()
+		{
+			FakeCatalogItem hordeTool = new FakeCatalogItem(null) { Source = new ToolSourceInfo(ToolSourceKind.Horde, "horde.example.com") };
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog() { ItemsAfterRefresh = new[] { hordeTool } }, NullLogger<ToolsPlugin>.Instance);
+
+			await plugin.OpenToolLinkAsync(new Uri("unreal-toolbox://tools/popup-tool?source=Horde"));
+
+			Assert.Same(hordeTool, host.OpenedTool);
+			Assert.Equal(0, host.ShownWindows);
+		}
+
+		// The refresh can take seconds, and a click that shows nothing for that long looks broken and gets repeated.
+		[AvaloniaFact]
+		public async Task ToolLinkShowsToolsBeforeWaitingForTheRefresh()
+		{
+			FakeCatalogItem hordeTool = new FakeCatalogItem(null) { Source = new ToolSourceInfo(ToolSourceKind.Horde, "horde.example.com") };
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolboxPage? pageWhileRefreshing = null;
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog() { ItemsAfterRefresh = new[] { hordeTool }, Refreshing = () => pageWhileRefreshing = host.OpenedPage }, NullLogger<ToolsPlugin>.Instance);
+
+			await plugin.OpenToolLinkAsync(new Uri("unreal-toolbox://tools/popup-tool?source=Horde"));
+
+			Assert.Equal(ToolboxPage.Tools, pageWhileRefreshing);
+			Assert.Same(hordeTool, host.OpenedTool);
+		}
+
+		// A tool with the right ID from the wrong source is a lookalike, so the user is told instead of shown it.
+		[AvaloniaTheory]
+		[InlineData("unreal-toolbox://tools/popup-tool?source=Horde", "not available from Horde")]
+		[InlineData("unreal-toolbox://tools/popup-tool?source=External&detail=Studio%20tools", "not available from Studio tools")]
+		[InlineData("unreal-toolbox://tools/popup-tool?source=Horde&install=true", "not valid")]
+		public async Task ToolLinkNeverOpensALookalikeOrMalformedLink(string url, string expectedMessage)
+		{
+			FakeCatalogItem gitHubTool = new FakeCatalogItem(null) { Source = new ToolSourceInfo(ToolSourceKind.GitHub, "Horde") };
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog(gitHubTool), NullLogger<ToolsPlugin>.Instance);
+
+			await plugin.OpenToolLinkAsync(new Uri(url));
+
+			Assert.Null(host.OpenedTool);
+			Assert.Equal(1, host.ShownWindows);
+			Assert.Contains(expectedMessage, Assert.IsType<TextBlock>(host.WindowContent).Text, StringComparison.Ordinal);
+		}
+
+		// A source that could not be refreshed may still offer the tool, so the user is told to retry rather than that it is missing.
+		[AvaloniaTheory]
+		[InlineData(ToolCatalogRefreshResult.Failed, "could not refresh")]
+		[InlineData(ToolCatalogRefreshResult.AuthenticationRequired, "could not refresh")]
+		[InlineData(ToolCatalogRefreshResult.Success, "not available from Horde")]
+		public async Task ToolLinkMessageDependsOnWhetherTheRefreshWorked(ToolCatalogRefreshResult refresh, string expectedMessage)
+		{
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog() { RefreshResult = refresh }, NullLogger<ToolsPlugin>.Instance);
+
+			await plugin.OpenToolLinkAsync(new Uri("unreal-toolbox://tools/popup-tool?source=Horde"));
+
+			Assert.Null(host.OpenedTool);
+			Assert.Contains(expectedMessage, Assert.IsType<TextBlock>(host.WindowContent).Text, StringComparison.Ordinal);
+		}
+
+		// The source detail comes from the link itself, so a huge one must not fill the message window.
+		[AvaloniaFact]
+		public async Task ToolLinkMessageShortensALongSourceDetail()
+		{
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog(), NullLogger<ToolsPlugin>.Instance);
+
+			await plugin.OpenToolLinkAsync(new Uri($"unreal-toolbox://tools/popup-tool?source=External&detail={new string('a', 2000)}"));
+
+			string message = Assert.IsType<TextBlock>(host.WindowContent).Text!;
+			Assert.Contains("...", message, StringComparison.Ordinal);
+			Assert.True(message.Length < 300, message);
+		}
+
+		// An unexpected failure still has to answer the click, or it looks as if nothing happened.
+		[AvaloniaFact]
+		public async Task ToolLinkFailureTellsTheUser()
+		{
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog() { RefreshException = new InvalidOperationException("Refresh failed.") }, NullLogger<ToolsPlugin>.Instance);
+
+			await plugin.OpenToolLinkAsync(new Uri("unreal-toolbox://tools/popup-tool?source=Horde"));
+
+			Assert.Contains("could not open this link", Assert.IsType<TextBlock>(host.WindowContent).Text, StringComparison.Ordinal);
+		}
+
+		// Claiming a malformed Toolbox link keeps it from falling through to another plugin's handler.
+		[AvaloniaFact]
+		public void ToolboxSchemeLinksAreClaimedAndOthersAreLeftForOtherPlugins()
+		{
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			ToolsPlugin plugin = new ToolsPlugin(host, new FakeCatalog(), NullLogger<ToolsPlugin>.Instance);
+
+			Assert.Equal(new[] { ToolDeepLink.UrlScheme }, plugin.UrlProtocols);
+			Assert.False(plugin.HandleUrl(new Uri("unreal-onboard://launch/travel-package/catalog/byId/popup-tool")));
+			Assert.False(plugin.HandleUrl(new Uri("horde-artifact://popup-tool")));
+			Assert.Equal(0, host.ShownWindows);
+			Assert.True(plugin.HandleUrl(new Uri("unreal-toolbox://tools/popup-tool/extra?source=Horde")));
+			Assert.Equal(1, host.ShownWindows);
+		}
+
 		class FakeCatalogItem : IToolCatalogItem
 		{
 			public FakeCatalogItem(ToolMenuItem? popupMenu, bool includeDirectory = true)
@@ -864,7 +968,11 @@ namespace UnrealToolbox.Tests
 				Items = items;
 			}
 
-			public IReadOnlyList<IToolCatalogItem> Items { get; }
+			public IReadOnlyList<IToolCatalogItem> Items { get; private set; }
+			public IReadOnlyList<IToolCatalogItem>? ItemsAfterRefresh { get; init; }
+			public Action? Refreshing { get; init; }
+			public ToolCatalogRefreshResult RefreshResult { get; init; } = ToolCatalogRefreshResult.Success;
+			public Exception? RefreshException { get; init; }
 			public Task InitialRefreshCompletedTask { get; } = Task.CompletedTask;
 			public bool AutoUpdate { get; set; }
 			public bool IsLoadingWorkspaceProfiles => false;
@@ -883,7 +991,13 @@ namespace UnrealToolbox.Tests
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 				RequestUpdate();
-				return Task.FromResult(ToolCatalogRefreshResult.Success);
+				Refreshing?.Invoke();
+				if (RefreshException != null)
+				{
+					throw RefreshException;
+				}
+				Items = ItemsAfterRefresh ?? Items;
+				return Task.FromResult(RefreshResult);
 			}
 
 			public void RequestUpdate() { }
@@ -905,10 +1019,13 @@ namespace UnrealToolbox.Tests
 			public Control? WindowContent { get; private set; }
 			public string? WindowTitle { get; private set; }
 			public Exception? WindowException { get; init; }
+			public IToolCatalogItem? OpenedTool { get; private set; }
+			public ToolboxPage? OpenedPage { get; private set; }
 
 			public void UpdateStatus() { }
-			public void OpenToolboxPage(ToolboxPage page) { }
+			public void OpenToolboxPage(ToolboxPage page) => OpenedPage = page;
 			public void OpenToolsForUgs() { }
+			public void OpenTool(IToolCatalogItem item) => OpenedTool = item;
 			public void OpenPluginSettings(Type pluginType) { }
 			public IToolboxWindow ShowWindow(Control content, string title)
 			{

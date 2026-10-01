@@ -148,6 +148,12 @@ namespace UnrealToolbox
 			GetRealizedToolsSettingsPage()?.SelectSourceFilter(ToolSourceKind.UnrealGameSync);
 		}
 
+		public void ShowTool(IToolCatalogItem item)
+		{
+			ShowPage(ToolboxPage.Tools);
+			GetRealizedToolsSettingsPage()?.ShowTool(item);
+		}
+
 		// Navigate to a plugin's settings page by its type (nav items are tagged with the plugin type's FullName).
 		// Mirrors ShowPage, but keyed on the plugin type rather than a built-in ToolboxPage.
 		public void ShowPluginPage(Type pluginType)

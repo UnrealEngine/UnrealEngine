@@ -23,7 +23,7 @@ namespace UnrealToolbox.Tests
 		sealed class FakeUnrealGameSyncInterop : UnrealGameSyncInterop
 		{
 			readonly int _listExitCode;
-			readonly string _listOutput;
+			public string ListOutput { get; set; }
 
 			public FileNotFoundException? ListFailure { get; set; }
 			public int UpdateCheckCount { get; private set; }
@@ -37,7 +37,7 @@ namespace UnrealToolbox.Tests
 				: base(NullLogger<UnrealGameSyncInterop>.Instance)
 			{
 				_listExitCode = listExitCode;
-				_listOutput = listOutput ?? String.Empty;
+				ListOutput = listOutput ?? String.Empty;
 				UgsExe = OperatingSystem.IsWindows() ? "ugs.exe" : "ugs";
 			}
 
@@ -55,10 +55,10 @@ namespace UnrealToolbox.Tests
 					{
 						await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
 					}
-					return (_listExitCode != 0 ? _listExitCode : UpdateExitCode, _listOutput + "\n" + UpdateOutput, String.Empty);
+					return (_listExitCode != 0 ? _listExitCode : UpdateExitCode, ListOutput + "\n" + UpdateOutput, String.Empty);
 				}
 				int exitCode = arguments == "tools -List" ? _listExitCode : 0;
-				string output = arguments == "tools -List" ? _listOutput : String.Empty;
+				string output = arguments == "tools -List" ? ListOutput : String.Empty;
 				return (exitCode, output, String.Empty);
 			}
 		}
@@ -109,6 +109,62 @@ namespace UnrealToolbox.Tests
 			{
 				Directory.Delete(_tempRoot.FullName, recursive: true);
 			}
+		}
+
+		[Fact]
+		public async Task InstalledIdSnapshotIsUnknownUntilSuccessAndRetainedAcrossFailures()
+		{
+			FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput: "bb58deca-a8a7-498d-9bf7-97e44fa1b8f9\tExampleTool\tTrue\tHorde CLI");
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop);
+			Assert.Null(marketplace.LastAuthoritativeInstalledToolIds);
+
+			await marketplace.GetToolsAsync(CancellationToken.None);
+			IReadOnlySet<ToolId> installed = Assert.IsAssignableFrom<IReadOnlySet<ToolId>>(marketplace.LastAuthoritativeInstalledToolIds);
+			Assert.Contains(new ToolId("exampletool"), installed);
+
+			interop.ListOutput = String.Empty;
+			interop.UpdateExitCode = 1;
+			await marketplace.GetToolsAsync(CancellationToken.None);
+			Assert.False(marketplace.LastRefreshWasAuthoritative);
+			Assert.Same(installed, marketplace.LastAuthoritativeInstalledToolIds);
+
+			interop.UpdateExitCode = 0;
+			await marketplace.GetToolsAsync(CancellationToken.None);
+			Assert.True(marketplace.LastRefreshWasAuthoritative);
+			Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<ToolId>>(marketplace.LastAuthoritativeInstalledToolIds));
+		}
+
+		// Migration and card hiding act on these mappings, so a failed refresh must not erase or invent them.
+		[Fact]
+		public async Task ToolboxMappingsAreUnknownUntilSuccessRetainedAcrossFailuresAndInvalidOnesLoggedOnce()
+		{
+			const string MappedRow = "bb58deca-a8a7-498d-9bf7-97e44fa1b8f9\tExampleTool\tTrue\tHorde CLI\t\texample-tool\tHorde\t\t";
+			const string InvalidRow = "3f0c9a2e-6d41-4b8e-a7c5-2e9d81b4f607\tExtraTool\tTrue\tExtra Tool\t\textra-tool\tPerforce\t\t";
+			FakeUnrealGameSyncInterop interop = new FakeUnrealGameSyncInterop(listOutput: MappedRow + "\n" + InvalidRow);
+			WarningLogger logger = new WarningLogger();
+			await using UnrealGameSyncMarketplace marketplace = CreateMarketplace(interop, logger);
+			Assert.Null(marketplace.LastAuthoritativeToolboxMappings);
+
+			await marketplace.GetToolsAsync(CancellationToken.None);
+			IReadOnlyList<ToolMigrationEntry> mappings = Assert.IsAssignableFrom<IReadOnlyList<ToolMigrationEntry>>(marketplace.LastAuthoritativeToolboxMappings);
+			ToolMigrationEntry mapping = Assert.Single(mappings);
+			Assert.Equal(new ToolId("exampletool"), mapping.UgsToolId);
+			Assert.Equal(new ToolId("example-tool"), mapping.TargetToolId);
+			Assert.Single(logger.Warnings, warning => warning.Contains("extratool", StringComparison.Ordinal));
+
+			interop.ListOutput = String.Empty;
+			interop.UpdateExitCode = 1;
+			await marketplace.GetToolsAsync(CancellationToken.None);
+			Assert.Same(mappings, marketplace.LastAuthoritativeToolboxMappings);
+
+			interop.ListOutput = MappedRow + "\n" + InvalidRow;
+			interop.UpdateExitCode = 0;
+			await marketplace.GetToolsAsync(CancellationToken.None);
+			Assert.Single(logger.Warnings, warning => warning.Contains("extratool", StringComparison.Ordinal));
+
+			interop.ListOutput = "bb58deca-a8a7-498d-9bf7-97e44fa1b8f9\tExampleTool\tTrue\tHorde CLI\t";
+			await marketplace.GetToolsAsync(CancellationToken.None);
+			Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<ToolMigrationEntry>>(marketplace.LastAuthoritativeToolboxMappings));
 		}
 
 		UnrealGameSyncMarketplace CreateMarketplace(UnrealGameSyncInterop interop, ILogger<UnrealGameSyncMarketplace>? logger = null, ToolboxSentry? sentry = null)

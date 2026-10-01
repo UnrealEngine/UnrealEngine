@@ -46,6 +46,11 @@ namespace UnrealToolbox
 		void OpenToolsForUgs();
 
 		/// <summary>
+		/// Opens Tools showing a single catalog item
+		/// </summary>
+		void OpenTool(IToolCatalogItem item) => OpenToolboxPage(ToolboxPage.Tools);
+
+		/// <summary>
 		/// Opens the Toolbox settings window at a registered plugin's settings page. The type must be the plugin's
 		/// exact implementation type, and the plugin must provide a settings page.
 		/// </summary>

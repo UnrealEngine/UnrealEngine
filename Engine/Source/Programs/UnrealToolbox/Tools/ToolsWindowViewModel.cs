@@ -149,6 +149,7 @@ namespace UnrealToolbox
 		readonly TerminalLaunchDialogDelegate? _showTerminalDialog;
 		readonly IHordeClientProvider? _hordeClientProvider;
 		readonly ToolNoticeService? _notices;
+		readonly ToolMigrationCoordinator? _migrations;
 		readonly Dictionary<IToolCatalogItem, ToolsWindowItemViewModel> _items = new Dictionary<IToolCatalogItem, ToolsWindowItemViewModel>();
 		readonly Dictionary<string, ToolExtensionItemViewModel> _toolExtensionRows = new Dictionary<string, ToolExtensionItemViewModel>(StringComparer.OrdinalIgnoreCase);
 		readonly HashSet<IToolCatalogItem> _subscribedItems = new HashSet<IToolCatalogItem>();
@@ -396,7 +397,7 @@ namespace UnrealToolbox
 			: this(catalog, toolExtensionManager, null, telemetry, telemetryEventBuilder)
 		{ }
 
-		public ToolsWindowViewModel(IToolCatalog catalog, IToolExtensionManager toolExtensionManager, IToolExtensionCatalog? toolExtensionCatalog, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null, JsonConfig<ToolsSettings>? settings = null, ILogger<ToolsWindowViewModel>? logger = null, ManagedToolInstallDialogDelegate? showInstallDialog = null, IHordeClientProvider? hordeClientProvider = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null)
+		public ToolsWindowViewModel(IToolCatalog catalog, IToolExtensionManager toolExtensionManager, IToolExtensionCatalog? toolExtensionCatalog, IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null, JsonConfig<ToolsSettings>? settings = null, ILogger<ToolsWindowViewModel>? logger = null, ManagedToolInstallDialogDelegate? showInstallDialog = null, IHordeClientProvider? hordeClientProvider = null, ToolNoticeService? notices = null, TerminalLaunchDialogDelegate? showTerminalDialog = null, ToolMigrationCoordinator? migrations = null)
 		{
 			_catalog = catalog;
 			_toolExtensionManager = toolExtensionManager;
@@ -409,6 +410,7 @@ namespace UnrealToolbox
 			_showTerminalDialog = showTerminalDialog;
 			_hordeClientProvider = hordeClientProvider;
 			_notices = notices;
+			_migrations = migrations;
 			_showInstalledOnly = settings?.Current.ShowInstalledOnly ?? false;
 			int savedStatusIndex = settings?.Current.SelectedStatusIndex ?? 0;
 			_selectedStatusIndex = savedStatusIndex >= 0 && savedStatusIndex < StatusOptions.Count ? savedStatusIndex : 0;
@@ -441,8 +443,30 @@ namespace UnrealToolbox
 				}
 				_toolExtensionCatalog.OnItemsChanged += OnToolExtensionCatalogItemsChanged;
 			}
+			if (_migrations != null)
+			{
+				_migrations.OnChanged += OnMigrationsChanged;
+			}
 			RefreshItems();
 			UpdateActiveFilters();
+		}
+
+		void OnMigrationsChanged()
+		{
+			if (!Dispatcher.UIThread.CheckAccess())
+			{
+				Dispatcher.UIThread.Post(OnMigrationsChanged);
+				return;
+			}
+			if (_disposed)
+			{
+				return;
+			}
+			foreach (ToolsWindowItemViewModel itemViewModel in _items.Values)
+			{
+				itemViewModel.RefreshMigration();
+			}
+			ApplyFilter();
 		}
 
 		partial void OnSearchTextChanged(string value)
@@ -658,6 +682,19 @@ namespace UnrealToolbox
 			ShowSearchSuggestions = false;
 		}
 
+		// Clears anything that could hide the tool, then narrows the list to it by name. A replacement hidden by its
+		// installed UGS copy is shown as that UGS card, which offers Migrate.
+		public void ShowTool(IToolCatalogItem item)
+		{
+			ToolMigrationEntry? hiding = _migrations?.FindHidingEntry(item);
+			IToolCatalogItem shown = hiding == null ? item
+				: _catalog?.Items.FirstOrDefault(candidate => candidate.Id == hiding.UgsToolId && candidate.Source?.Kind == ToolSourceKind.UnrealGameSync) ?? item;
+			ClearFilters();
+			// The search matches card display names, which differ from raw names (hyphens become non-breaking).
+			SearchText = _items.TryGetValue(shown, out ToolsWindowItemViewModel? card) ? card.Name : shown.Name;
+			ShowSearchSuggestions = false;
+		}
+
 		public void SelectSourceFilter(ToolSourceKind kind)
 		{
 			for (int idx = 0; idx < _sourceFilters.Count; idx++)
@@ -702,6 +739,10 @@ namespace UnrealToolbox
 		public void Dispose()
 		{
 			_disposed = true;
+			if (_migrations != null)
+			{
+				_migrations.OnChanged -= OnMigrationsChanged;
+			}
 			foreach (SourceOptionItem option in SourceOptions)
 			{
 				option.SelectionChanged -= OnSourceOptionSelectionChanged;
@@ -771,7 +812,7 @@ namespace UnrealToolbox
 				{
 					if (!_items.ContainsKey(item))
 					{
-						ToolsWindowItemViewModel itemViewModel = new ToolsWindowItemViewModel(item, _catalog, _showInstallDialog, _notices, _showTerminalDialog);
+						ToolsWindowItemViewModel itemViewModel = new ToolsWindowItemViewModel(item, _catalog, _showInstallDialog, _notices, _showTerminalDialog, _migrations);
 						itemViewModel.PropertyChanged += OnToolRowPropertyChanged;
 						_items.Add(item, itemViewModel);
 					}
@@ -1149,8 +1190,9 @@ namespace UnrealToolbox
 				return;
 			}
 
+			// Like the list, a hidden replacement is represented by its UGS card rather than offered as not installed
 			foreach (ToolsWindowItemViewModel item in _items.Values
-				.Where(x => x.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
+				.Where(x => x.Name.Contains(search, StringComparison.OrdinalIgnoreCase) && !(_migrations?.IsHiddenReplacement(x.Item) ?? false))
 				.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
 				.Take(4))
 			{
@@ -1201,16 +1243,28 @@ namespace UnrealToolbox
 
 			if (_catalog != null)
 			{
+				HashSet<ToolsWindowItemViewModel> standIns = new HashSet<ToolsWindowItemViewModel>();
 				foreach (IToolCatalogItem item in _catalog.Items)
 				{
-					if (_items.TryGetValue(item, out ToolsWindowItemViewModel? itemViewModel))
+					if (_items.TryGetValue(item, out ToolsWindowItemViewModel? itemViewModel) && MatchesSearch(itemViewModel) && MatchesSource(item) && MatchesInstalledMode(itemViewModel))
 					{
-						if (MatchesSearch(itemViewModel) && MatchesSource(item) && MatchesInstalledMode(itemViewModel))
+						// A replacement stays hidden while UGS still has the tool installed, so each tool shows one card. When the replacement
+						// is what matches the filters, its UGS card stands in for it rather than both disappearing.
+						if (_migrations?.FindHidingEntry(item) is ToolMigrationEntry hiding)
+						{
+							IToolCatalogItem? ugsItem = _catalog.Items.FirstOrDefault(candidate => candidate.Id == hiding.UgsToolId && candidate.Source?.Kind == ToolSourceKind.UnrealGameSync);
+							if (ugsItem != null && _items.TryGetValue(ugsItem, out ToolsWindowItemViewModel? ugsViewModel))
+							{
+								standIns.Add(ugsViewModel);
+							}
+						}
+						else
 						{
 							matched.Add(itemViewModel);
 						}
 					}
 				}
+				matched.AddRange(standIns.Where(standIn => !matched.Contains(standIn)));
 			}
 
 			foreach (ToolExtensionItemViewModel extensionViewModel in _toolExtensionRows.Values)

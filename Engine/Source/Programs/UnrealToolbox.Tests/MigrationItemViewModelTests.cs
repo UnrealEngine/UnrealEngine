@@ -48,6 +48,55 @@ namespace UnrealToolbox.Tests
 			=> new CurrentToolDeploymentInfo(id, "1.0", new DirectoryReference(Path.GetTempPath()), new ToolConfig());
 
 		[Fact]
+		public void InstalledDependentsPreventSavingOrStartingMigration()
+		{
+			ToolMigrationEntry entry = new ToolMigrationEntry { UgsToolId = new ToolId("ugs-tool"), TargetToolId = new ToolId("horde-tool"), TargetSourceKind = ToolSourceKind.Horde };
+			FakeCatalogItem ugs = new FakeCatalogItem
+			{
+				Current = MakeCurrent(MakeDeploymentId("000000000000000000000001")),
+				RequiredByNames = new[] { "Dependent tool" },
+			};
+			FakeCatalogItem horde = new FakeCatalogItem
+			{
+				Id = entry.TargetToolId,
+				Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde"),
+				Latest = new ToolDeploymentInfo(MakeDeploymentId("000000000000000000000002"), "2.0"),
+			};
+			int saves = 0;
+			using MigrationItemViewModel model = new MigrationItemViewModel(entry, ugs, horde, savePending: _ => { saves++; return null; });
+
+			model.Migrate();
+
+			Assert.False(model.CanMigrate);
+			Assert.Equal(0, saves);
+			Assert.Equal(0, ugs.UninstallCalls);
+
+			// Without the dependent, the same tool can migrate, so the dependent is what blocked it
+			FakeCatalogItem independentUgs = new FakeCatalogItem { Current = MakeCurrent(MakeDeploymentId("000000000000000000000001")) };
+			using MigrationItemViewModel independent = new MigrationItemViewModel(entry, independentUgs, horde, savePending: _ => null);
+			Assert.True(independent.CanMigrate);
+		}
+
+		// Recovery only finishes once discovery confirms the UGS copy is gone, never because the UGS item is not known yet.
+		[Fact]
+		public void MissingUgsItemIsUnknownRatherThanRemoved()
+		{
+			ToolMigrationEntry entry = new ToolMigrationEntry { UgsToolId = new ToolId("ugs-tool"), TargetToolId = new ToolId("horde-tool"), TargetSourceKind = ToolSourceKind.Horde };
+			FakeCatalogItem horde = new FakeCatalogItem
+			{
+				Id = entry.TargetToolId,
+				Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde"),
+				Current = MakeCurrent(MakeDeploymentId("000000000000000000000002")),
+			};
+			int saves = 0;
+
+			using MigrationItemViewModel model = new MigrationItemViewModel(entry, null, horde, needsRecovery: true, savePending: _ => { saves++; return null; });
+
+			Assert.Equal(MigrationItemState.CheckingSource, model.State);
+			Assert.Equal(0, saves);
+		}
+
+		[Fact]
 		public void CachedHordeTargetDoesNotUninstallUgsUntilInstallReady()
 		{
 			ToolId ugsToolId = new ToolId("ugs-tool");
@@ -60,13 +109,15 @@ namespace UnrealToolbox.Tests
 			FakeCatalogItem hordeItem = new FakeCatalogItem
 			{
 				Id = hordeToolId,
+				Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde"),
 				Latest = new ToolDeploymentInfo(MakeDeploymentId("000000000000000000000002"), "2.0"),
 				IsInstallReady = false,
 			};
 			ToolMigrationEntry entry = new ToolMigrationEntry
 			{
 				UgsToolId = ugsToolId,
-				HordeToolId = hordeToolId,
+				TargetToolId = hordeToolId,
+				TargetSourceKind = ToolSourceKind.Horde,
 				DisplayName = "Test Tool",
 			};
 

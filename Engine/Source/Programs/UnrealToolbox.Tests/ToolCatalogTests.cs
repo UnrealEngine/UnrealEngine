@@ -175,10 +175,13 @@ namespace UnrealToolbox.Tests
 		}
 
 		ToolCatalog CreateCatalog(IProcessRunner processRunner, params IToolMarketplace[] marketplaces)
+			=> CreateCatalogWithUgsVerifier(processRunner, (_, _) => Task.CompletedTask, marketplaces);
+
+		ToolCatalog CreateCatalogWithUgsVerifier(IProcessRunner processRunner, Func<CurrentToolDeploymentInfo, CancellationToken, Task>? verifier, params IToolMarketplace[] marketplaces)
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
-			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, processRunner: processRunner);
+			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, processRunner: processRunner, ugsUninstallVerifier: verifier);
 		}
 
 		static IReadOnlyList<ToolboxTelemetryEvent> GetCompletionEvents(CapturingTelemetry telemetry)
@@ -344,7 +347,7 @@ namespace UnrealToolbox.Tests
 				_toolsDir,
 				requestCleanup: requestCleanup,
 				stateWriter: stateWriter,
-				processRunner: processRunner, sentry: sentry);
+				processRunner: processRunner, sentry: sentry, ugsUninstallVerifier: processRunner == null ? null : (_, _) => Task.CompletedTask);
 		}
 
 		ToolCatalog CreateCatalogWithMsiSeams(
@@ -630,12 +633,18 @@ namespace UnrealToolbox.Tests
 			}
 
 			public IAwaitableLaunchBlock? AwaitableLaunch { get; private set; }
+			public string? OutputMessage { get; init; }
+			public OutputSource OutputStream { get; init; } = OutputSource.StdOut;
 
 			public void Start(ILaunchBlock launch) => throw new NotSupportedException();
 
 			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch)
 			{
 				AwaitableLaunch = launch;
+				if (launch is CapturedLaunch captured && OutputMessage != null)
+				{
+					captured.Output?.Deliver(OutputMessage, OutputStream);
+				}
 				return _handle ?? new CompletedProcessHandle();
 			}
 		}
@@ -1383,7 +1392,8 @@ namespace UnrealToolbox.Tests
 			ToolMigrationEntry entry = new ToolMigrationEntry
 			{
 				UgsToolId = ugsToolId,
-				HordeToolId = hordeToolId,
+				TargetToolId = hordeToolId,
+				TargetSourceKind = ToolSourceKind.Horde,
 				DisplayName = "Migration Tool",
 			};
 			using MigrationItemViewModel migration = new MigrationItemViewModel(entry, ugsItem, hordeItem);
@@ -2412,6 +2422,247 @@ namespace UnrealToolbox.Tests
 			Assert.False(DirectoryReference.Exists(_toolsDir));
 		}
 
+		[Theory]
+		[InlineData(OutputSource.StdOut)]
+		[InlineData(OutputSource.StdErr)]
+		public async Task UgsReportedFailureWithZeroExitRetainsInstallationAndDoesNotVerifySuccess(OutputSource stream)
+		{
+			ToolId toolId = new ToolId("ugs-reported-failure");
+			RecordingProcessRunner runner = new RecordingProcessRunner
+			{
+				OutputMessage = "Exception while removing tool 11111111-1111-1111-1111-111111111111: Unable to create process (code 0x00000002)",
+				OutputStream = stream,
+			};
+			int verifications = 0;
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(runner, (_, _) => { verifications++; return Task.CompletedTask; });
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "ugs.exe" } };
+			CurrentToolDeploymentInfo current = MakeCurrent("11111111-1111-1111-1111-111111111111", config);
+			ApplyAndFlush(catalog, MakeTool(toolId, "UGS failure", current: current, source: new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.True(item.Pending?.Failed);
+			Assert.Contains("UGS reported an uninstall failure", item.Pending?.Message);
+			Assert.Equal(0, verifications);
+		}
+
+		// Saved UGS tools stay listed while the UGS source is turned off, and without it the removal could never be confirmed.
+		[Fact]
+		public async Task UgsRemovalWithoutTheUgsSourceRemovesNothing()
+		{
+			ToolId toolId = new ToolId("ugs-no-source");
+			RecordingProcessRunner runner = new RecordingProcessRunner();
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(runner, null);
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "ugs.exe" } };
+			CurrentToolDeploymentInfo current = MakeCurrent("11111111-1111-1111-1111-111111111111", config);
+			ApplyAndFlush(catalog, MakeTool(toolId, "UGS without source", current: current, source: new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.Null(runner.AwaitableLaunch);
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.Contains("Nothing was removed", item.Pending?.Message ?? item.LifecycleError, StringComparison.Ordinal);
+		}
+
+		// UGS explains a failed removal in its output, which tells the user more than the exit code.
+		[Fact]
+		public async Task UgsNonzeroExitKeepsTheReportedFailure()
+		{
+			ToolId toolId = new ToolId("ugs-nonzero-exit");
+			TaskCompletionSource<int> exitCode = new TaskCompletionSource<int>();
+			exitCode.SetResult(1);
+			RecordingProcessRunner runner = new RecordingProcessRunner(new ControlledProcessHandle(new TaskCompletionSource(), exitCode))
+			{
+				OutputMessage = "Exception while removing tool 11111111-1111-1111-1111-111111111111: Unable to create process (code 0x00000002)",
+			};
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(runner, (_, _) => Task.CompletedTask);
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "ugs.exe" } };
+			CurrentToolDeploymentInfo current = MakeCurrent("11111111-1111-1111-1111-111111111111", config);
+			ApplyAndFlush(catalog, MakeTool(toolId, "UGS nonzero exit", current: current, source: new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.Contains("Unable to create process", item.Pending?.Message, StringComparison.Ordinal);
+			Assert.True(item.Pending?.ShowLogLink);
+		}
+
+		// Removal is only confirmed by the tool's GUID, so a UGS tool without one must not be removed at all.
+		[Fact]
+		public async Task UgsRemovalWithoutAToolIdentityRemovesNothing()
+		{
+			ToolId toolId = new ToolId("ugs-no-identity");
+			RecordingProcessRunner runner = new RecordingProcessRunner();
+			int verifications = 0;
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(runner, (_, _) => { verifications++; return Task.CompletedTask; });
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "ugs.exe" } };
+			CurrentToolDeploymentInfo current = MakeCurrent("1.0", config);
+			ApplyAndFlush(catalog, MakeTool(toolId, "UGS without identity", current: current, source: new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.Null(runner.AwaitableLaunch);
+			Assert.Equal(0, verifications);
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.Contains("Nothing was removed", item.Pending?.Message ?? item.LifecycleError, StringComparison.Ordinal);
+		}
+
+		// ugs tools -Uninstall also updates every other tool, so their failures must not fail a removal that worked
+		[Fact]
+		public async Task UgsFailureOfAnotherToolDoesNotFailThisRemoval()
+		{
+			ToolId toolId = new ToolId("ugs-other-failure");
+			RecordingProcessRunner runner = new RecordingProcessRunner { OutputMessage = "Exception while updating tool: The process cannot access the file" };
+			int verifications = 0;
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(runner, (_, _) => { verifications++; return Task.CompletedTask; });
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "ugs.exe" } };
+			CurrentToolDeploymentInfo current = MakeCurrent("11111111-1111-1111-1111-111111111111", config);
+			ApplyAndFlush(catalog, MakeTool(toolId, "UGS removal", current: current, source: new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(1, verifications);
+			Assert.Null(item.Current);
+			Assert.False(item.Pending?.Failed ?? false);
+		}
+
+		[Fact]
+		public async Task UgsZeroExitMustWaitForVerificationBeforeClearingCurrentAndRefreshing()
+		{
+			ToolId toolId = new ToolId("ugs-verification-wait");
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource verified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(new RecordingProcessRunner(), async (_, token) =>
+			{
+				started.TrySetResult();
+				await verified.Task.WaitAsync(token);
+			});
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "ugs.exe" } };
+			CurrentToolDeploymentInfo current = MakeCurrent("11111111-1111-1111-1111-111111111111", config);
+			ApplyAndFlush(catalog, MakeTool(toolId, "UGS verification", current: current, source: new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			AsyncEvent refreshEvent = (AsyncEvent)typeof(ToolCatalog).GetField("_updateEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(catalog)!;
+			Task refresh = refreshEvent.Task;
+			item.Uninstall();
+			object task = GetDeploymentTask(catalog, toolId);
+			try
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				catalog.UpdateMainThread();
+				Assert.NotNull(item.Current);
+				Assert.False(refresh.IsCompleted);
+			}
+			finally
+			{
+				verified.TrySetResult();
+				await WaitForDeploymentTaskAsync(task);
+			}
+			catalog.UpdateMainThread();
+			Assert.Null(item.Current);
+			Assert.True(refresh.IsCompleted);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UgsUnverifiedOrCancelledRemovalRetainsCurrent(bool cancelled)
+		{
+			ToolId toolId = new ToolId("ugs-unverified-removal");
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(new RecordingProcessRunner(), (_, _) => cancelled
+				? Task.FromException(new OperationCanceledException())
+				: Task.FromException(new UnrealGameSyncCommandException("UGS still reports this tool as installed.")));
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "ugs.exe" } };
+			CurrentToolDeploymentInfo current = MakeCurrent("11111111-1111-1111-1111-111111111111", config);
+			ApplyAndFlush(catalog, MakeTool(toolId, "UGS unverified", current: current, source: new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.True(item.Pending?.Failed);
+		}
+
+		[Fact]
+		public async Task UgsRemovalWithoutAVerificationSourceFailsClosed()
+		{
+			ToolId toolId = new ToolId("ugs-no-verifier");
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(new RecordingProcessRunner(), null);
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "ugs.exe" } };
+			ApplyAndFlush(catalog, MakeTool(toolId, "UGS missing source", current: MakeCurrent("11111111-1111-1111-1111-111111111111", config), source: new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+			Assert.NotNull(item.Current);
+			Assert.True(item.Pending?.Failed);
+			Assert.Contains("cannot be verified", item.Pending?.Message);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UgsRemovalWithoutAnObservableCommandFailsBeforeStartingAProcess(bool elevated)
+		{
+			ToolId toolId = new ToolId("ugs-unobservable-removal");
+			RecordingProcessRunner runner = new RecordingProcessRunner();
+			int verifications = 0;
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(runner, (_, _) => { verifications++; return Task.CompletedTask; });
+			ToolConfig config = new ToolConfig { RequiresElevation = elevated, UninstallCommand = elevated ? new ToolCommand { FileName = "ugs.exe" } : null };
+			CurrentToolDeploymentInfo current = MakeCurrent("11111111-1111-1111-1111-111111111111", config);
+			ApplyAndFlush(catalog, MakeTool(toolId, "UGS unobservable", current: current, source: new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync")));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.True(item.Pending?.Failed);
+			Assert.Null(runner.AwaitableLaunch);
+			Assert.Equal(0, verifications);
+		}
+
+		[Fact]
+		public async Task OrdinaryToolUninstallDoesNotInterpretOutputAsUgsOrRequireItsVerifier()
+		{
+			ToolId toolId = new ToolId("ordinary-uninstall");
+			RecordingProcessRunner runner = new RecordingProcessRunner { OutputMessage = "Exception while removing tool is ordinary application output" };
+			int verifications = 0;
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(runner, (_, _) =>
+			{
+				verifications++;
+				return Task.FromException(new UnrealGameSyncCommandException("Must not verify non-UGS tools."));
+			});
+			ToolConfig config = new ToolConfig { UninstallCommand = new ToolCommand { FileName = "uninstall.exe" } };
+			ApplyAndFlush(catalog, MakeTool(toolId, "Ordinary tool", current: MakeCurrent(config: config)));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.UpdateMainThread();
+
+			Assert.NotNull(runner.AwaitableLaunch);
+			Assert.Null(item.Current);
+			Assert.Null(item.Pending);
+			Assert.Equal(0, verifications);
+		}
+
 		[Fact]
 		public async Task UgsExternalUninstallRunsWithoutToolboxDeploymentDirectory()
 		{
@@ -2928,7 +3179,7 @@ namespace UnrealToolbox.Tests
 
 			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
 			await using ToolCatalog catalog = CreateCatalog(processRunner, marketplace);
-			ApplyAndFlush(catalog, MakeTool(toolId, "Pinned Unavailable Tool", current: MakeCurrent(config: config), source: source));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Pinned Unavailable Tool", current: MakeCurrent("11111111-1111-1111-1111-111111111111", config), source: source));
 			catalog.SetPinned(toolId, true);
 			catalog.UpdateMainThread();
 
@@ -2970,8 +3221,9 @@ namespace UnrealToolbox.Tests
 				UninstallCommand = new ToolCommand { FileName = $"missing-uninstall-{Guid.NewGuid():N}.exe" }
 			};
 
-			await using ToolCatalog catalog = CreateCatalog();
-			MarketplaceTool installedTool = MakeTool(toolId, "Failed Uninstall Tool", current: MakeCurrent(config: config), source: source);
+			// A verifier lets the removal get past its preconditions, so it fails at the missing executable this test is about
+			await using ToolCatalog catalog = CreateCatalogWithUgsVerifier(new ProcessRunner(), (_, _) => Task.CompletedTask);
+			MarketplaceTool installedTool = MakeTool(toolId, "Failed Uninstall Tool", current: MakeCurrent("11111111-1111-1111-1111-111111111111", config), source: source);
 			catalog.SetMarketplaceTools(new[] { installedTool }, new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
 			catalog.UpdateMainThread();
 
@@ -3011,7 +3263,7 @@ namespace UnrealToolbox.Tests
 			};
 
 			await using ToolCatalog catalog = CreateCatalogWithStateWriter(stateWriter, processRunner: processRunner);
-			ApplyAndFlush(catalog, MakeTool(toolId, "Uninstall Shutdown Race", current: MakeCurrent(config: config), source: source));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Uninstall Shutdown Race", current: MakeCurrent("11111111-1111-1111-1111-111111111111", config), source: source));
 
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			item.Uninstall();

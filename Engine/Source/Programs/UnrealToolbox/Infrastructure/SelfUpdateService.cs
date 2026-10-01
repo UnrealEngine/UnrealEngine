@@ -353,7 +353,9 @@ namespace UnrealToolbox
 				}
 
 				// Bypass updating only in the recovery process, so it cannot repeat this timeout.
-				string[] launchArgs = args.Any(arg => arg.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase)) ? args : args.Append("-NoUpdate").ToArray();
+				// Options must stay ahead of a URL handler's end-of-options marker.
+				int optionCount = Array.IndexOf(args, Program.EndOfOptions) is int marker and >= 0 ? marker : args.Length;
+				string[] launchArgs = args[..optionCount].Any(arg => arg.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase)) ? args : [.. args[..optionCount], "-NoUpdate", .. args[optionCount..]];
 				return launch(executable.FullName, launchArgs);
 			}
 			catch (Exception exception)

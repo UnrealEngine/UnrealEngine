@@ -180,8 +180,6 @@ namespace UnrealToolbox.Tests
 
 				using GeneralSettingsPage generalSettingsPage = new GeneralSettingsPage(new SettingsContext(settingsWindow, services));
 				using ToolsView toolsView = new ToolsView(services);
-				using MigrationWindow migrationWindow = new MigrationWindow();
-				windows.Add(migrationWindow);
 				GitHubMarketplaceSettingsPage gitHubMarketplaceSettingsPage = new GitHubMarketplaceSettingsPage();
 				DownloadOptionsWindow downloadOptionsWindow = new DownloadOptionsWindow();
 				windows.Add(downloadOptionsWindow);
@@ -191,7 +189,6 @@ namespace UnrealToolbox.Tests
 				Assert.NotNull(generalSettingsPage);
 				Assert.NotNull(toolsView);
 				Assert.True(Assert.IsType<ToolsWindowViewModel>(toolsView.DataContext).ShowInstalledOnly);
-				Assert.NotNull(migrationWindow);
 				Assert.NotNull(gitHubMarketplaceSettingsPage);
 				Assert.NotNull(downloadOptionsWindow);
 				Assert.NotNull(downloadProgressWindow);

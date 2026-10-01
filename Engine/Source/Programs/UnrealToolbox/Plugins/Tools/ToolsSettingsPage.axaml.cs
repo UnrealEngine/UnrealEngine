@@ -37,6 +37,11 @@ namespace UnrealToolbox.Plugins.Tools
 			_toolsView?.SelectSourceFilter(kind);
 		}
 
+		public void ShowTool(IToolCatalogItem item)
+		{
+			_toolsView?.ShowTool(item);
+		}
+
 		public void Dispose()
 		{
 			_toolsView?.Dispose();

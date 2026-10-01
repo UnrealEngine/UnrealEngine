@@ -38,6 +38,14 @@ namespace UnrealToolbox
 		/// <inheritdoc/>
 		public bool LastRefreshWasAuthoritative { get; private set; }
 
+		/// <summary>Last complete installed-ID inventory, retained on failures. Null means no successful discovery yet.</summary>
+		public IReadOnlySet<ToolId>? LastAuthoritativeInstalledToolIds { get; private set; }
+
+		/// <summary>Validated Toolbox replacements from the last successful discovery. Null means no successful discovery yet.</summary>
+		public IReadOnlyList<ToolMigrationEntry>? LastAuthoritativeToolboxMappings { get; private set; }
+
+		readonly HashSet<string> _loggedMappingErrors = new HashSet<string>(StringComparer.Ordinal);
+
 		/// <inheritdoc/>
 		public ToolCatalogRefreshResult LastRefreshResult { get; private set; } = ToolCatalogRefreshResult.Failed;
 
@@ -161,6 +169,15 @@ namespace UnrealToolbox
 					if (!update.IsNewInstall)
 					{
 						updatesAvailable.Add(update.ToolGuid);
+					}
+				}
+				LastAuthoritativeInstalledToolIds = tools.Where(tool => tool.Enabled).Select(tool => tool.Id).ToHashSet();
+				LastAuthoritativeToolboxMappings = tools.Where(tool => tool.ToolboxMapping != null).Select(tool => tool.ToolboxMapping!).ToList();
+				foreach (ParsedToolInfo tool in tools.Where(tool => tool.ToolboxMappingError != null))
+				{
+					if (_loggedMappingErrors.Add($"{tool.Id}:{tool.ToolboxMappingError}"))
+					{
+						_logger.LogWarning("Ignoring the Toolbox replacement declared for UGS tool {ToolId}: {Error}", tool.Id, tool.ToolboxMappingError);
 					}
 				}
 				LastRefreshWasAuthoritative = true;

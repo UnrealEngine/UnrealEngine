@@ -85,9 +85,6 @@
     <Compile Update="Plugins\GitHubMarketplace\GitHubMarketplaceSettingsPage.axaml.cs">
       <DependentUpon>GitHubMarketplaceSettingsPage.axaml</DependentUpon>
     </Compile>
-    <Compile Update="Migration\MigrationWindow.axaml.cs">
-      <DependentUpon>MigrationWindow.axaml</DependentUpon>
-    </Compile>
     <Compile Update="Plugins\Tools\ToolsSettingsPage.axaml.cs">
       <DependentUpon>ToolsSettingsPage.axaml</DependentUpon>
     </Compile>
@@ -110,9 +107,6 @@
 
   <ItemGroup>
     <None Update="Deploy.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="ToolMigrations.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

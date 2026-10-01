@@ -319,6 +319,7 @@ namespace UnrealToolbox
 		async Task<ToolUninstallResult> UninstallInternalAsync(Item item, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			CurrentToolDeploymentInfo? current = item._state.Current;
+			bool isUgs = item._state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync;
 			bool msiProcessStarted = false;
 			int? exitCode = null;
 			if (current != null)
@@ -328,21 +329,57 @@ namespace UnrealToolbox
 				{
 					return await UninstallManifestMsiAsync(item, current, operationContext, cancellationToken);
 				}
+				if (isUgs && current.Config.RequiresElevation)
+				{
+					throw new UnrealGameSyncCommandException("Elevated UGS removal cannot be observed safely. Use the standard UGS-managed installation.");
+				}
+				// Removal is confirmed through the UGS source by the tool's GUID, so never remove a tool whose removal could not be verified
+				// afterwards. Saved UGS tools stay listed while the UGS source is turned off.
+				Guid ugsToolGuid = Guid.Empty;
+				if (isUgs && (!Guid.TryParse(current.Version, out ugsToolGuid) || (_verifiesUgsUninstallThroughMarketplace && !_marketplaces.OfType<UnrealGameSyncMarketplace>().Any())))
+				{
+					throw new UnrealGameSyncCommandException("UGS removal cannot be verified because the UGS source or the tool identity is unavailable. Nothing was removed.");
+				}
 				if (current.Config.UninstallCommand != null && (current.Dir != null || item._state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync))
 				{
 					PendingToolDeploymentInfo? pending = new PendingToolDeploymentInfo(false, $"Removing {current.Version}", null);
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
 
-					exitCode = await RunCommandAsync(item.Id.ToString(), current.Config.UninstallCommand, current.Dir?.FullName ?? AppContext.BaseDirectory,
-						current.Config.RequiresElevation, current.Config.Hidden, cancellationToken);
+					string? ugsFailure = null;
+					string ugsToolName = item._state.Name;
+					Action<string>? observeOutput = isUgs ? line =>
+					{
+						string? failure = UnrealGameSyncInterop.GetReportedUninstallFailure(line, ugsToolGuid, ugsToolName);
+						if (failure != null)
+						{
+							Interlocked.CompareExchange(ref ugsFailure, failure, null);
+						}
+					} : null;
+					exitCode = await RunCommandWithOutputAsync(item.Id.ToString(), current.Config.UninstallCommand, current.Dir?.FullName ?? AppContext.BaseDirectory,
+						current.Config.RequiresElevation, current.Config.Hidden, observeOutput, cancellationToken);
 					operationContext.ExitCode = exitCode;
 					if (exitCode != 0)
 					{
-						pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({exitCode}).", current);
+						// UGS explains a failure in its output, which says more than the exit code
+						string message = Volatile.Read(ref ugsFailure) is string uninstallFailure ? $"UGS reported an uninstall failure: {uninstallFailure}" : $"Uninstall failed ({exitCode}).";
+						pending = new PendingToolDeploymentInfo(true, message, current, ShowLogLink: isUgs);
 						UpdateStateAndNotify(item, state => state with { Pending = pending, Current = current });
 						return new ToolUninstallResult(false, ErrorKind: ToolboxTelemetryErrorKind.ProcessFailed, ExitCode: exitCode);
 					}
+					if (isUgs)
+					{
+						if (Volatile.Read(ref ugsFailure) is string reportedFailure)
+						{
+							throw new UnrealGameSyncCommandException($"UGS reported an uninstall failure: {reportedFailure}");
+						}
+						// Once verified, the removal has happened, so it is recorded even if Toolbox is shutting down
+						await _verifyUgsUninstall(current, cancellationToken);
+					}
 					UpdateStateAndNotify(item, state => state with { Current = null, ObservedVersion = null });
+				}
+				else if (isUgs)
+				{
+					throw new UnrealGameSyncCommandException("The UGS uninstall command is unavailable. Repair its UGS installation before retrying.");
 				}
 				else if (_isWindows() && IsLegacyMsi(item._state))
 				{
@@ -418,7 +455,20 @@ namespace UnrealToolbox
 			return new ToolUninstallResult(true, MsiProcessStarted: msiProcessStarted, ErrorKind: ToolboxTelemetryErrorKind.None, ExitCode: exitCode);
 		}
 
-		async Task<int> RunCommandAsync(string toolName, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, CancellationToken cancellationToken)
+		async Task VerifyUgsUninstallAsync(CurrentToolDeploymentInfo current, CancellationToken cancellationToken)
+		{
+			UnrealGameSyncMarketplace? marketplace = _marketplaces.OfType<UnrealGameSyncMarketplace>().FirstOrDefault();
+			if (marketplace == null || !Guid.TryParse(current.Version, out Guid toolGuid))
+			{
+				throw new UnrealGameSyncCommandException("UGS removal cannot be verified because its source or tool identity is unavailable.");
+			}
+			await marketplace.Interop.VerifyToolUninstalledAsync(toolGuid, cancellationToken);
+		}
+
+		Task<int> RunCommandAsync(string toolName, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, CancellationToken cancellationToken)
+			=> RunCommandWithOutputAsync(toolName, command, workingDir, elevateProcess, hidden, null, cancellationToken);
+
+		async Task<int> RunCommandWithOutputAsync(string toolName, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, Action<string>? observeOutput, CancellationToken cancellationToken)
 		{
 			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 			properties.Add("ToolDir", workingDir);
@@ -450,7 +500,11 @@ namespace UnrealToolbox
 			{
 				launch = new CapturedLaunch(fileName, argumentList, workingDirRef)
 				{
-					Output = new MergedOutputBlock(line => _logger.LogInformation("{ToolName}> {Line}", toolName, line)),
+					Output = new MergedOutputBlock(line =>
+					{
+						_logger.LogInformation("{ToolName}> {Line}", toolName, line);
+						observeOutput?.Invoke(line);
+					}),
 					WindowStyle = hidden ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal,
 				};
 			}

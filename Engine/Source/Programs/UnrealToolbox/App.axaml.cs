@@ -71,13 +71,7 @@ namespace UnrealToolbox
 		internal App(JsonConfig<DeploySettings> deployConfig, ToolboxSentry diagnostics, ToolboxSentry.Operation? startupTrace)
 		{
 			_startupTrace = startupTrace;
-			DirectoryReference appDir = new DirectoryReference(AppContext.BaseDirectory);
 			RuntimeFeatures runtimeFeatures = GetRuntimeFeatures(deployConfig.Current, OperatingSystem.IsWindows());
-
-			JsonConfig<ToolMigrationSettings> migrationConfig = new JsonConfig<ToolMigrationSettings>(
-				FileReference.Combine(appDir, "ToolMigrations.json"));
-			migrationConfig.LoadSettings();
-			IReadOnlyList<ToolMigrationEntry> migrationEntries = migrationConfig.Current.Migrations;
 
 			_generalConfig = new JsonConfig<GeneralSettings>(
 				FileReference.Combine(Program.DataDir, "GeneralSettings.json"));
@@ -182,11 +176,18 @@ namespace UnrealToolbox
 				serviceCollection.AddSingleton<UnrealGameSyncInterop>();
 				serviceCollection.AddSingleton<UnrealGameSyncMarketplace>();
 				serviceCollection.AddSingleton<IToolMarketplace>(sp => sp.GetRequiredService<UnrealGameSyncMarketplace>());
+				serviceCollection.AddSingleton(sp =>
+				{
+					UnrealGameSyncMarketplace marketplace = sp.GetRequiredService<UnrealGameSyncMarketplace>();
+					return new ToolMigrationCoordinator(sp.GetRequiredService<IToolCatalog>(),
+						() => marketplace.LastAuthoritativeToolboxMappings, () => marketplace.LastAuthoritativeInstalledToolIds,
+						FileReference.Combine(Program.DataDir, "ToolMigrationState.json"),
+						sp.GetRequiredService<ILogger<ToolMigrationCoordinator>>());
+				});
 			}
 
 			RegisterAdditionalServices(serviceCollection, deployConfig.Current);
 
-			serviceCollection.AddSingleton<IReadOnlyList<ToolMigrationEntry>>(migrationEntries);
 			serviceCollection.AddSingleton(_generalConfig);
 			serviceCollection.AddSingleton(toolsConfig);
 
@@ -470,12 +471,15 @@ namespace UnrealToolbox
 
 						using (RegistryKey commandKey = baseKey.CreateSubKey("shell\\open\\command"))
 						{
-							commandKey.SetValue(null, $"\"{exeFile}\" -url=\"%1\" -quiet");
+							commandKey.SetValue(null, GetProtocolCommand(exeFile));
 						}
 					}
 				}, _logger);
 			}
 		}
+
+		// The URL comes last, after the end-of-options marker, so a URL that escapes its quotes cannot add options.
+		internal static string GetProtocolCommand(string exeFile) => $"\"{exeFile}\" -quiet {Program.EndOfOptions} \"%1\"";
 
 		internal static void RegisterProtocolHandlers(IEnumerable<string> protocols, Action<string> registerProtocol, ILogger logger)
 		{
@@ -826,6 +830,19 @@ namespace UnrealToolbox
 			}
 		}
 
+		/// <inheritdoc/>
+		public void OpenTool(IToolCatalogItem item)
+		{
+			if (Dispatcher.UIThread.CheckAccess())
+			{
+				OpenToolMainThread(item);
+			}
+			else
+			{
+				Dispatcher.UIThread.Post(() => OpenToolMainThread(item));
+			}
+		}
+
 		void OpenToolboxPageMainThread(ToolboxPage page)
 		{
 			if (_settingsWindow == null)
@@ -852,6 +869,19 @@ namespace UnrealToolbox
 			}
 
 			_settingsWindow.ShowToolsForUgs();
+			Program.BringWindowToFront(_settingsWindow);
+			_settingsWindow.FocusToolsSearch();
+		}
+
+		void OpenToolMainThread(IToolCatalogItem item)
+		{
+			if (_settingsWindow == null)
+			{
+				_settingsWindow = new SettingsWindow(_serviceProvider);
+				_settingsWindow.Closed += SettingsWindow_Closed;
+			}
+
+			_settingsWindow.ShowTool(item);
 			Program.BringWindowToFront(_settingsWindow);
 			_settingsWindow.FocusToolsSearch();
 		}

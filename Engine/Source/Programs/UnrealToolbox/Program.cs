@@ -43,7 +43,8 @@ namespace UnrealToolbox
 			{
 				JsonConfig<DeploySettings> deployConfig = ToolboxSentry.LoadDeploymentSettings();
 				diagnostics = ToolboxSentry.Create(deployConfig.Current);
-				foreach (string arg in args)
+				(string[] options, string? launchUrl) = SplitLaunchArguments(args);
+				foreach (string arg in options)
 				{
 					const string DataDirArgument = "-DataDir=";
 					if (arg.StartsWith(DataDirArgument, StringComparison.OrdinalIgnoreCase))
@@ -55,7 +56,7 @@ namespace UnrealToolbox
 				return RunWithUpdateTimeoutFallback(() =>
 				{
 					phase = "self-update initialization";
-					if (ShouldCreateSelfUpdateState(args, OperatingSystem.IsWindows()))
+					if (ShouldCreateSelfUpdateState(options, OperatingSystem.IsWindows()))
 					{
 						Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);
 					}
@@ -66,7 +67,7 @@ namespace UnrealToolbox
 							phase = "self-update promotion and launch";
 							return Update != null && TryLaunchLatest(Update, diagnostics);
 						},
-						() => RealMain(args, deployConfig, diagnostics, ref phase),
+						() => RealMain(args, options, launchUrl, deployConfig, diagnostics, ref phase),
 						() => ShouldRestartForUpdate(Update?.IsUpdatePending() ?? false, ConsumeUpdateRestartRequest()),
 						() =>
 						{
@@ -132,6 +133,21 @@ namespace UnrealToolbox
 			}
 		}
 
+		// Registered URL handlers launch "<exe> -quiet -- <url>". Nothing after the marker is read as an option,
+		// and anything other than exactly one URL there means the URL was split, so it is ignored.
+		internal static (string[] Options, string? LaunchUrl) SplitLaunchArguments(string[] args)
+		{
+			int marker = Array.IndexOf(args, EndOfOptions);
+			if (marker < 0)
+			{
+				return (args, null);
+			}
+			string[] trailing = args[(marker + 1)..];
+			return (args[..marker], trailing.Length == 1 ? trailing[0] : null);
+		}
+
+		internal const string EndOfOptions = "--";
+
 		internal static bool ShouldCreateSelfUpdateState(string[] args, bool isWindows)
 		{
 			return isWindows && !args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase) || x.Equals("-Close", StringComparison.OrdinalIgnoreCase));
@@ -160,11 +176,11 @@ namespace UnrealToolbox
 			return launched;
 		}
 
-		static int RealMain(string[] args, JsonConfig<DeploySettings> deployConfig, ToolboxSentry diagnostics, ref string phase)
+		static int RealMain(string[] args, string[] options, string? launchUrl, JsonConfig<DeploySettings> deployConfig, ToolboxSentry diagnostics, ref string phase)
 		{
 			phase = "single-instance command handling";
 			using EventWaitHandle? closeEvent = CreateNamedEvent(CloseEventName);
-			if (args.Any(x => x.Equals("-Close", StringComparison.OrdinalIgnoreCase)))
+			if (options.Any(x => x.Equals("-Close", StringComparison.OrdinalIgnoreCase)))
 			{
 				Process[] runningInstances = GetOtherProcessesWithSameName();
 				try
@@ -182,20 +198,25 @@ namespace UnrealToolbox
 			}
 
 			using EventWaitHandle? refreshEvent = CreateNamedEvent(RefreshEventName);
-			if (args.Any(x => x.Equals("-Refresh", StringComparison.OrdinalIgnoreCase)))
+			if (options.Any(x => x.Equals("-Refresh", StringComparison.OrdinalIgnoreCase)))
 			{
 				refreshEvent?.Set();
 				return 0;
 			}
 
 			using EventWaitHandle? toolsEvent = CreateNamedEvent(ToolsEventName);
-			if (!args.Any(x => x.Equals("-Quiet", StringComparison.OrdinalIgnoreCase)))
+			if (!options.Any(x => x.Equals("-Quiet", StringComparison.OrdinalIgnoreCase)))
 			{
 				toolsEvent?.Set();
 			}
 
 			using EventWaitHandle? commandEvent = CreateNamedEvent(CommandEventName);
-			foreach (string arg in args)
+			if (launchUrl != null)
+			{
+				CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = launchUrl });
+				commandEvent?.Set();
+			}
+			foreach (string arg in options)
 			{
 				const string UrlArgument = "-Url=";
 				if (arg.StartsWith(UrlArgument, StringComparison.OrdinalIgnoreCase))
