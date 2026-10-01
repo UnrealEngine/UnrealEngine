@@ -8,6 +8,8 @@
 #include "Math/NumericLimits.h"
 #include "UObject/PhysicsObjectVersion.h"
 
+#include <type_traits>
+
 namespace Chaos
 {
 	// Default convex structure index traits - assumes signed
@@ -18,7 +20,7 @@ namespace Chaos
 		static const FIndex InvalidIndex = TNumericLimits<FIndex>::Lowest();
 		static const FIndex MaxIndex = TNumericLimits<FIndex>::Max();
 
-		static_assert(TIsSigned<T_INDEX>::Value, "The default TConvexStructureIndexTraits implementation is only valid for signed T_INDEX");
+		static_assert(std::is_signed_v<T_INDEX>, "The default TConvexStructureIndexTraits implementation is only valid for signed T_INDEX");
 	};
 
 	// uint8 uses 255 as InvalidIndex, and therefore supports elements with indices 0...254

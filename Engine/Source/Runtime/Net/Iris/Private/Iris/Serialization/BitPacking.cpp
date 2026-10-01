@@ -6,6 +6,8 @@
 #include "Misc/AssertionMacros.h"
 #include "Traits/IntType.h"
 
+#include <type_traits>
+
 namespace UE::Net::Private
 {
 
@@ -38,7 +40,7 @@ inline float Uint32AsFloat(uint32 Value)
 template<typename T>
 static inline void SerializeUintDeltaImpl(FNetBitStreamWriter& Writer, const T Value, const T PrevValue, const uint8* SmallBitCountTable, const uint32 SmallBitCountTableEntryCount, uint8 LargeBitCount)
 {
-	static_assert(!TIsSigned<T>::Value, "This function assumes unsigned integral types");
+	static_assert(std::is_unsigned_v<T>, "This function assumes unsigned integral types");
 	static_assert(sizeof(T) >= sizeof(int), "This function assumes types at least as large as ints");
 
 	using SignedType = typename TSignedIntType<sizeof(T)>::Type;
@@ -95,7 +97,7 @@ static inline void SerializeUintDeltaImpl(FNetBitStreamWriter& Writer, const T V
 template<bool bMaskOutValue, bool bSignExtendValue, typename T>
 static inline void DeserializeUintDeltaImpl(FNetBitStreamReader& Reader, T& OutValue, const T PrevValue, const uint8* SmallBitCountTable, const uint32 SmallBitCountTableEntryCount, uint8 LargeBitCount)
 {
-	static_assert(!TIsSigned<T>::Value, "This function assumes unsigned integral types");
+	static_assert(std::is_unsigned_v<T>, "This function assumes unsigned integral types");
 	static_assert(sizeof(T) >= sizeof(int), "This function assumes types at least as large as ints");
 
 	using SignedType = typename TSignedIntType<sizeof(T)>::Type;

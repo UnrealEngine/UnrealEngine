@@ -28,6 +28,8 @@
 #include "UObject/ObjectVersion.h"
 #include "UObject/UnrealNames.h"
 
+#include <type_traits>
+
 namespace UE::Core::Private
 {
 	// Declared in Serialization/ArchiveVersionHelpers.h. Defined here so that low-layer headers can query
@@ -46,7 +48,7 @@ namespace ArchiveUtil
 template<typename T>
 FArchive& SerializeByteOrderSwapped(FArchive& Ar, T& Value)
 {
-	static_assert(!TIsSigned<T>::Value, "To reduce the number of template instances, cast 'Value' to a uint16&, uint32& or uint64& prior to the call.");
+	static_assert(std::is_unsigned_v<T>, "To reduce the number of template instances, cast 'Value' to a uint16&, uint32& or uint64& prior to the call.");
 
 	if (Ar.IsLoading())
 	{

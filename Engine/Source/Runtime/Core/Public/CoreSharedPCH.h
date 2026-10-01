@@ -218,7 +218,6 @@
 #include "Templates/IsClass.h"
 #include "Templates/IsEnumClass.h"
 #include "Templates/IsPODType.h"
-#include "Templates/IsSigned.h"
 #include "Templates/IsTriviallyCopyAssignable.h"
 #include "Templates/IsTriviallyCopyConstructible.h"
 #include "Templates/Less.h"
@@ -252,5 +251,6 @@
 #include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
 #include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#include "Templates/IsSigned_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

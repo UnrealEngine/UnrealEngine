@@ -4,7 +4,6 @@
 
 #include "CoreTypes.h"
 #include "Templates/UnrealTypeTraits.h"
-#include "Templates/IsSigned.h"
 #include "Templates/Requires.h"
 
 /**
@@ -173,4 +172,5 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
 #include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
+#include "Templates/IsSigned_DeprecatedIncludeOrder.h"
 #endif

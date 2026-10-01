@@ -8,12 +8,11 @@
 #include "HAL/PlatformAtomics.h"
 #include "UObject/UnrealType.h"
 #include "UObject/CoreNetTypes.h"
-#include "Templates/IsSigned.h"
 
 namespace UE::Net
 {
 
-//static_assert(TIsSigned<__underlying_type(ELifetimeCondition)>::Value == TIsSigned<decltype(FReplicationStateMemberLifetimeConditionDescriptor::Condition)>::Value, "FReplicationStateMemberLifetimeConditionDescriptor::Condition is not compatible with ELifetimeCondition");
+//static_assert(std::is_signed_v<__underlying_type(ELifetimeCondition)> == std::is_signed_v<decltype(FReplicationStateMemberLifetimeConditionDescriptor::Condition)>, "FReplicationStateMemberLifetimeConditionDescriptor::Condition is not compatible with ELifetimeCondition");
 static_assert(static_cast<__underlying_type(ELifetimeCondition)>(ELifetimeCondition::COND_Max - 1) <= TNumericLimits<decltype(FReplicationStateMemberLifetimeConditionDescriptor::Condition)>::Max(), "FReplicationStateMemberLifetimeConditionDescriptor::Condition is not compatible with ELifetimeCondition");
 
 void DescribeReplicationDescriptor(FString& OutString, const FReplicationStateDescriptor* Descriptor)

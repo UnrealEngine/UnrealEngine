@@ -312,8 +312,8 @@ namespace Metasound
 			// if this is a scoped enum make sure the underlying type will fit in the serialized type
 			if constexpr (TIsEnumClass<EnumType>::Value)
 			{
-				constexpr bool SerializedIsSigned = TIsSigned<SerializedType>::Value;
-				constexpr bool UnderlyingIsSigned = TIsSigned<UnderlyingType>::Value;
+				constexpr bool SerializedIsSigned = std::is_signed_v<SerializedType>;
+				constexpr bool UnderlyingIsSigned = std::is_signed_v<UnderlyingType>;
 
 				// if the serialized type is signed, the underlying type must be
 				// smaller than the serialized type if it is unsigned,

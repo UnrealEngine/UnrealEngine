@@ -22,7 +22,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Templates/AndOrNot.h"
 #include "Templates/IsPODType.h"
 #include "Templates/IsUECoreType.h"
-#include "Templates/IsSigned.h"
 #include "Templates/IsTriviallyCopyAssignable.h"
 #include "Templates/IsTriviallyCopyConstructible.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
@@ -313,5 +312,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
 #include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#include "Templates/IsSigned_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

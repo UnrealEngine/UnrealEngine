@@ -14,7 +14,6 @@
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CoreStats.h"
-#include "Templates/IsSigned.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "ImageCoreUtils.h"
 

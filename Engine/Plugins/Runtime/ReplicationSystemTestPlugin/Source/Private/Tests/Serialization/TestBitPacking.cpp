@@ -6,6 +6,7 @@
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include <limits>
+#include <type_traits>
 
 namespace UE::Net::Private
 {
@@ -47,7 +48,7 @@ template<typename SourceType, uint8 BitCount> const uint32 TTestBitPacking<Sourc
 
 template<typename SourceType, uint8 BitCount> const SourceType TTestBitPacking<SourceType, BitCount>::Values[] =
 {
-	TIsSigned<SourceType>::Value ? (SourceType(-(typename TSignedIntType<sizeof(SourceType)>::Type)(std::numeric_limits<SourceType>::max() >> (sizeof(SourceType)*8U - BitCount)) - SourceType(1))) : SourceType(0), // MinValue
+	std::is_signed_v<SourceType> ? (SourceType(-(typename TSignedIntType<sizeof(SourceType)>::Type)(std::numeric_limits<SourceType>::max() >> (sizeof(SourceType)*8U - BitCount)) - SourceType(1))) : SourceType(0), // MinValue
 	SourceType(Values[0] + SourceType(1)),
 	std::numeric_limits<SourceType>::max() >> (sizeof(SourceType)*8U - BitCount), // Max value for desired bitcount
 	SourceType(SourceType(Values[0] + Values[2])/SourceType(2)),
@@ -105,7 +106,7 @@ void TTestBitPacking<SourceType, BitCount>::SerializeDelta(const SourceType Valu
 {
 	typedef typename TUnsignedIntType<sizeof(SourceType)>::Type UnsignedType;
 	typedef typename TSignedIntType<sizeof(SourceType)>::Type SignedType;
-	if (TIsSigned<SourceType>::Value)
+	if (std::is_signed_v<SourceType>)
 	{
 		SerializeIntDelta(Writer, SignedType(Value), SignedType(PrevValue), SmallBitCountTable, SmallBitCountTableEntryCount, BitCount);
 	}
@@ -122,7 +123,7 @@ void TTestBitPacking<SourceType, BitCount>::DeserializeDelta(SourceType& OutValu
 {
 	typedef typename TUnsignedIntType<sizeof(SourceType)>::Type UnsignedType;
 	typedef typename TSignedIntType<sizeof(SourceType)>::Type SignedType;
-	if (TIsSigned<SourceType>::Value)
+	if (std::is_signed_v<SourceType>)
 	{
 		DeserializeIntDelta(Reader, reinterpret_cast<SignedType&>(OutValue), SignedType(PrevValue), SmallBitCountTable, SmallBitCountTableEntryCount, BitCount);
 	}
@@ -152,7 +153,7 @@ void TTestBitPacking<SourceType, BitCount>::TestSerialize()
 			DeserializeDelta(DeserializedValue, PrevValue);
 			UE_NET_ASSERT_FALSE_MSG(Reader.IsOverflown(), "Deserialize delta between " << Value << " and " << PrevValue << " caused bit stream overflow");
 
-			UE_NET_ASSERT_EQ_MSG(DeserializedValue, Value, "Failed serializing value " << Value << " with previous value " << PrevValue << " using " << (TIsSigned<SourceType>::Value ? "signed " : "unsigned ") << BitCount << "-bit integer");
+			UE_NET_ASSERT_EQ_MSG(DeserializedValue, Value, "Failed serializing value " << Value << " with previous value " << PrevValue << " using " << (std::is_signed_v<SourceType> ? "signed " : "unsigned ") << BitCount << "-bit integer");
 		}
 	}
 }

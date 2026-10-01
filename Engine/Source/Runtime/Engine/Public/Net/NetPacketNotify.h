@@ -5,7 +5,6 @@
 #include "EngineLogs.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
-#include "Templates/IsSigned.h"
 #include "Net/Core/Misc/ResizableCircularQueue.h"
 #include "Util/SequenceNumber.h"
 #include "Util/SequenceHistory.h"
@@ -329,3 +328,7 @@ void FNetPacketNotify::ProcessReceivedAcks(const FNotificationHeader& Notificati
 		}
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsSigned_DeprecatedIncludeOrder.h"
+#endif

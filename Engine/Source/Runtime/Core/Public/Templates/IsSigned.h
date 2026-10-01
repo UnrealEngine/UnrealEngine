@@ -4,20 +4,6 @@
 
 #include "CoreTypes.h"
 
-/**
- * Traits class which tests if a type is a signed integral type.
- */
-template <typename T>
-struct TIsSigned
-{
-	enum { Value = false };
-};
+UE_DEPRECATED_HEADER(6.0, "Templates/IsSigned.h has been deprecated, please include <type_traits> and use std::is_signed or std::is_unsigned, or include Concepts/SignedIntegral.h and use the UE::CSignedIntegral concept instead.")
 
-template <> struct TIsSigned<int8>  { enum { Value = true }; };
-template <> struct TIsSigned<int16> { enum { Value = true }; };
-template <> struct TIsSigned<int32> { enum { Value = true }; };
-template <> struct TIsSigned<int64> { enum { Value = true }; };
-
-template <typename T> struct TIsSigned<const          T> { enum { Value = TIsSigned<T>::Value }; };
-template <typename T> struct TIsSigned<      volatile T> { enum { Value = TIsSigned<T>::Value }; };
-template <typename T> struct TIsSigned<const volatile T> { enum { Value = TIsSigned<T>::Value }; };
+#include "Templates/IsSigned_DeprecatedIncludeOrder.h"

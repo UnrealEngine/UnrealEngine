@@ -5,13 +5,14 @@
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
-#include "Templates/IsSigned.h"
+
+#include <type_traits>
 
 /** Helper class to work with sequence numbers */
 template <SIZE_T NumBits, typename SequenceType>
 class TSequenceNumber
 {
-	static_assert(TIsSigned<SequenceType>::Value == false, "The base type for sequence numbers must be unsigned");
+	static_assert(std::is_unsigned_v<SequenceType>, "The base type for sequence numbers must be unsigned");
 
 public:
 	using SequenceT = SequenceType;
@@ -104,3 +105,7 @@ typename TSequenceNumber<NumBits, SequenceType>::DifferenceT TSequenceNumber<Num
 
 	return (DifferenceT)((ValueA - ValueB) << ShiftValue) >> ShiftValue;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsSigned_DeprecatedIncludeOrder.h"
+#endif

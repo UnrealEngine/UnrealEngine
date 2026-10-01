@@ -18,6 +18,8 @@
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfilePlaybackManager.h"
 
+#include <type_traits>
+
 namespace UE::MetaHuman::Pipeline
 {
 
@@ -30,7 +32,7 @@ void ConvertAudioSamples(const void* InRawBuffer, int32 InNumDataItems, TArray<f
 	// integers have one more negative value than positive (e.g. int16 range is -32768 to 32767),
 	// so dividing by Max() would push the minimum value past -1.0. Using -Min() (32768 for int16)
 	// keeps all output within [-1.0, 1.0]. For unsigned types, Max() is the correct divisor.
-	constexpr float MaxMagnitude = TIsSigned<T>::Value
+	constexpr float MaxMagnitude = std::is_signed_v<T>
 		? -static_cast<float>(TNumericLimits<T>::Min())
 		:  static_cast<float>(TNumericLimits<T>::Max());
 

@@ -19,11 +19,12 @@
 #include "Templates/EnableIf.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Templates/IsEnumClass.h"
-#include "Templates/IsSigned.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Templates/UnrealTemplate.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
 #include "UObject/ObjectVersion.h"
+
+#include <type_traits>
 
 class FArchive;
 class FBulkData;
@@ -2165,7 +2166,7 @@ private:
 	template<typename T>
 	FArchive& ByteOrderSerialize(T& Value)
 	{
-		static_assert(!TIsSigned<T>::Value, "To reduce the number of template instances, cast 'Value' to a uint16&, uint32& or uint64& prior to the call or use ByteOrderSerialize(void*, int32).");
+		static_assert(std::is_unsigned_v<T>, "To reduce the number of template instances, cast 'Value' to a uint16&, uint32& or uint64& prior to the call or use ByteOrderSerialize(void*, int32).");
 
 		if (!IsByteSwapping()) // Most likely case (hot path)
 		{
@@ -2428,3 +2429,6 @@ UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, EnumType& Value)
 	return Ar << (__underlying_type(EnumType)&)Value;
 }
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsSigned_DeprecatedIncludeOrder.h"
+#endif

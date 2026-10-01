@@ -10,7 +10,6 @@
 #include "Math/UnrealMath.h"
 #include "Misc/ScopeLock.h"
 #include "SignalProcessingModule.h"
-#include "Templates/IsSigned.h"
 
 #include <type_traits>
 
@@ -1283,7 +1282,7 @@ namespace Audio
 
 		// for fixed precision types, the max and min values that we can represent are calculated here:
 		static constexpr float MaxValue = TGetPower<2, (sizeof(SampleType) * 8 - Q)>::Value;
-		static constexpr float MinValue = !!TIsSigned<SampleType>::Value ? (-1.0f * MaxValue) : 0.0f;
+		static constexpr float MinValue = std::is_signed_v<SampleType> ? (-1.0f * MaxValue) : 0.0f;
 
 	public:
 
@@ -1471,7 +1470,7 @@ namespace Audio
 
 		// for fixed precision types, the max and min values that we can represent are calculated here:
 		static constexpr float MaxValue = TGetPower<2, (sizeof(SampleType) * 8 - Q)>::Value;
-		static constexpr float MinValue = !!TIsSigned<SampleType>::Value ? (-1.0f * MaxValue) : 0.0f;
+		static constexpr float MinValue = std::is_signed_v<SampleType> ? (-1.0f * MaxValue) : 0.0f;
 
 	public:
 
@@ -1624,4 +1623,5 @@ namespace Audio
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
 #include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
+#include "Templates/IsSigned_DeprecatedIncludeOrder.h"
 #endif

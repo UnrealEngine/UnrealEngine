@@ -5,7 +5,6 @@
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
-#include "Templates/IsSigned.h"
 #include "Serialization/BitWriter.h"
 #include "Serialization/BitReader.h"
 
@@ -139,3 +138,7 @@ void TSequenceHistory<HistorySize>::Read(FBitReader& Reader, SIZE_T NumWords)
 		Reader << Storage[CurrentWordIt];
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsSigned_DeprecatedIncludeOrder.h"
+#endif

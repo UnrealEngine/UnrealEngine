@@ -13,6 +13,8 @@
 #include "UObject/PropertyStateTracking.h"
 #endif
 
+#include <type_traits>
+
 namespace UE::CoreUObject
 {
 	const TCHAR* ParseEnumValueFromBuffer(UEnum* Enum, const TCHAR* PropertyClassName, const TCHAR* Buffer, int64& OutEnumValue, FOutputDevice* ErrorText)
@@ -96,7 +98,7 @@ namespace UE::CoreUObject::Private
 	template <typename OldIntType>
 	void ConvertIntValueToEnumProperty(OldIntType OldValue, FEnumProperty* EnumProp, FNumericProperty* UnderlyingProp, UEnum* Enum, void* Obj)
 	{
-		using LargeIntType = std::conditional_t<TIsSigned<OldIntType>::Value, int64, uint64>;
+		using LargeIntType = std::conditional_t<std::is_signed_v<OldIntType>, int64, uint64>;
 
 		LargeIntType NewValue = OldValue;
 		if (!UnderlyingProp->CanHoldValue(NewValue) || !Enum->IsValidEnumValueOrBitfield(NewValue))

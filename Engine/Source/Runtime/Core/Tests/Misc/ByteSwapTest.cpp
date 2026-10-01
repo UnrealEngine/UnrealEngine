@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Concepts/UnsignedIntegral.h"
 #include "CoreTypes.h"
 #include "Misc/ByteSwap.h"
-
-#include <type_traits>
 
 #if WITH_TESTS
 
@@ -50,12 +49,10 @@ TEST_CASE_NAMED(FByteSwapTest, "System::Core::Misc::ByteSwap", "[ApplicationCont
  * Compare the performance of swapping bytes using the intrinsic vs generic implementation. See comment above UE_BYTE_SWAP_BENCHMARK_ENABLED.
  */
 
-template<typename T, typename ByteSwapFn>
+// T must be unsigned to support overflowing T when making the sum.
+template<UE::CUnsignedIntegral T, typename ByteSwapFn>
 TPair<FTimespan, T> BenchmarkByteswapping(T InitialValue, uint64 LoopCount, ByteSwapFn InByteSwapFn)
 {
-	static_assert(std::is_integral_v<T>, "The test only works with integers");
-	static_assert(!TIsSigned<T>::Value, "The test must support overflowing T when making the sum, value cannot be signed.");
-
 	T Sum = 0; // The sum value is not very relevant, but it is an observable result the compiler cannot ignore (prevent to optimize away the entire loop).
 	FDateTime StartTime = FDateTime::UtcNow();
 	for (uint64 I = 0; I < LoopCount; ++I)

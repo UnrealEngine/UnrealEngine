@@ -6,6 +6,7 @@
 #include "Iris/Serialization/InternalEnumNetSerializers.h"
 #include "EnumTestTypes.h"
 #include <limits>
+#include <type_traits>
 
 namespace UE::Net::Private
 {
@@ -114,7 +115,7 @@ void FTestEnumIntNetSerializer<SerializerConfig, SourceType, EnumType>::SetUp()
 		// NumEnums actually also contain the generated _MAX enum value which might not even be a valid value by the backed type. Skip it!
 		const int32 EnumValueCount = Enum->NumEnums() - 1;
 
-		using LargeIntegerType = std::conditional_t<TIsSigned<SourceType>::Value, int64, uint64>;
+		using LargeIntegerType = std::conditional_t<std::is_signed_v<SourceType>, int64, uint64>;
 
 		// Valid values
 		TArray<SourceType> TempValues;

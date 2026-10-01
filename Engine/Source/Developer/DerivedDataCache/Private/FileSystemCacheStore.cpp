@@ -54,6 +54,7 @@
 #include "Templates/Greater.h"
 
 #include <atomic>
+#include <type_traits>
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
@@ -154,7 +155,7 @@ static uint64 RandFromGuid()
 template <typename T, T Modulus = 0>
 class TLinearCongruentialGenerator
 {
-	static_assert(!TIsSigned<T>::Value);
+	static_assert(std::is_unsigned_v<T>);
 	static_assert((Modulus & (Modulus - 1)) == 0, "Modulus must be a power of two.");
 
 public:
