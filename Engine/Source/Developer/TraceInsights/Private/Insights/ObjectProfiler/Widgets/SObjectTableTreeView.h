@@ -122,6 +122,8 @@ public:
 	// IObjectProfilerSession
 	virtual bool IsHideObjectsExternalToProject() const override { return bHideObjectsExternalToProject; }
 	virtual void SetHideObjectsExternalToProject(bool bHide) override;
+	virtual bool IsShowOnlySceneGraphObjects() const override { return bShowOnlySceneGraphObjects; }
+	virtual void SetShowOnlySceneGraphObjects(bool bShowOnly) override;
 	// End IObjectProfilerSession
 
 	bool HasTotalEstimatedMemory() const { return bHasTotalEstimatedMemory; }
@@ -195,6 +197,8 @@ private:
 	bool bHideSubObjects = false; // hide sub-objects
 
 	bool bHideObjectsExternalToProject = false; // UEFN: hide objects whose matched asset is not under the user's currently-opened project mount points or who don't have a matching asset
+
+	bool bShowOnlySceneGraphObjects = false; // shows only the Scene Graph objects
 
 	bool bFilterByClassType = false;
 	bool bShowOnlyFieldObjects = false; // shows only the UField objects (including UStruct objects)

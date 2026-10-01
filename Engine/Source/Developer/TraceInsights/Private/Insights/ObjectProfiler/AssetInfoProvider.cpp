@@ -356,6 +356,10 @@ void FAssetInfoProvider::InitCategories()
 	AddClass("Verse", "VerseMovableObjectBase");
 	AddClass("Verse", "VerseAsset");
 
+	AddCategory(nullptr, "BaseVerseSubobject", "Scene Graph", FColor(104, 49, 178), nullptr);
+	AddCategory("BaseVerseSubobject", "BaseEntity", "Scene Graph Entity", FColor(134, 79, 208), nullptr);
+	AddCategory("BaseVerseSubobject", "BaseComponent", "Scene Graph Component", FColor(164, 109, 238), nullptr);
+
 	AddCategory(nullptr, "World", "World", FColor(192, 208, 255), "Icons.UWorld.TreeItem");
 	AddCategory(nullptr, "Level", "Level", FColor(246, 150, 0), "Icons.ULevel.TreeItem");
 }

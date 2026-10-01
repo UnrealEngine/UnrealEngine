@@ -666,6 +666,24 @@ void SObjectTableTreeView::SetHideObjectsExternalToProject(bool bHide)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SObjectTableTreeView::SetShowOnlySceneGraphObjects(bool bShowOnly)
+{
+	if (bShowOnlySceneGraphObjects != bShowOnly)
+	{
+		bShowOnlySceneGraphObjects = bShowOnly;
+		if (bShowOnlySceneGraphObjects)
+		{
+			bHideObjectsExternalToProject = false;
+			bHideObjectsWithZeroReferencingActors = false;
+			bHideSubObjects = false;
+		}
+
+		OnNodeFilteringChanged();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
@@ -683,10 +701,13 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 				FExecuteAction::CreateLambda(
 					[this]
 					{
-						bHideObjectsExternalToProject = !bHideObjectsExternalToProject;
-						OnNodeFilteringChanged();
+						SetHideObjectsExternalToProject(!bHideObjectsExternalToProject);
 					}),
-				FCanExecuteAction(),
+				FCanExecuteAction::CreateLambda(
+					[this]() -> bool
+					{
+						return !bShowOnlySceneGraphObjects;
+					}),
 				FIsActionChecked::CreateLambda(
 					[this]() -> bool
 					{
@@ -902,10 +923,29 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 			EUserInterfaceActionType::ToggleButton);
 	}
 
+	MenuBuilder.AddMenuSeparator();
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ShowOnlySceneGraphObjects", "Show only the Scene Graph objects"),
+		LOCTEXT("ShowOnlySceneGraphObjects_TT", "Shows only the Scene Graph objects (the entities and the components)."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda(
+				[this]
+				{
+					SetShowOnlySceneGraphObjects(!bShowOnlySceneGraphObjects);
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda(
+				[this]() -> bool
+				{
+					return bShowOnlySceneGraphObjects;
+				})),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton);
+
 	if (!bIsSimplifiedMode && bShowAdvancedUI)
 	{
-		MenuBuilder.AddMenuSeparator();
-
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("ShowOnlyFieldObjects", "Show only the UField objects"),
 			LOCTEXT("ShowOnlyFieldObjects_TT", "Shows only the UField objects (including UStruct objects)."),
@@ -1119,7 +1159,11 @@ void SObjectTableTreeView::PostApplyAssetsViewPreset()
 		bHideObjectsWithLowTotalImpact = false;
 
 		bHidePackages = true;
-		bHideSubObjects = true;
+		// Must not undo the value set by Scene Graph filtering
+		if (!bShowOnlySceneGraphObjects)
+		{
+			bHideSubObjects = true;
+		}
 
 		HideColumn(FObjectTableColumns::EstimatedSizeColumnId);
 		HideColumn(FObjectTableColumns::ImpactColumnId);
@@ -1323,6 +1367,61 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 							// ...Now we can init the object paths.
 							NodePtr->InitObjectPath();
+						}
+					}
+
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_SetIsSceneGraph);
+
+						TArray<uint32, TInlineAllocator<16>> VisitedClassIds;
+						TMap<uint32, bool> IsSceneGraphByClassId;
+
+						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+						{
+							constexpr int32 MaxParentChainLength = 32;
+							if (!NodePtr.IsValid())
+							{
+								continue;
+							}
+
+							VisitedClassIds.Reset();
+							bool bIsSceneGraph = false;
+							uint32 CurrentId = NodePtr->GetClassId();
+
+							while (CurrentId != FObjectNode::InvalidObjectId && (VisitedClassIds.Num() < MaxParentChainLength))
+							{
+								// Check if we've seen this class before.
+								if (const bool* bSeen = IsSceneGraphByClassId.Find(CurrentId))
+								{
+									bIsSceneGraph = *bSeen;
+									break;
+								}
+
+								const TSharedPtr<FObjectNode> ClassNode = GetObjectNode(CurrentId);
+								if (!ClassNode.IsValid())
+								{
+									break;
+								}
+
+								VisitedClassIds.Add(CurrentId);
+
+								const FString& ClassPath = ClassNode->GetObjectPath();
+								if (ClassPath == TEXT("/Script/Entity.BaseEntity") || ClassPath == TEXT("/Script/Entity.BaseComponent"))
+								{
+									bIsSceneGraph = true;
+									break;
+								}
+
+								// Go up the chain
+								CurrentId = ClassNode->Is<FStructObjectNode>() ? ClassNode->As<FStructObjectNode>().GetSuperId() : FObjectNode::InvalidObjectId;
+							}
+
+							for (const uint32 Id : VisitedClassIds)
+							{
+								IsSceneGraphByClassId.Add(Id, bIsSceneGraph);
+							}
+
+							NodePtr->SetIsSceneGraph(bIsSceneGraph);
 						}
 					}
 
@@ -1597,7 +1696,8 @@ bool SObjectTableTreeView::HasCustomNodeFilter() const
 		|| bHideObjectsWithLowTotalImpact
 		|| bHidePackages
 		|| bHideSubObjects
-		|| bHideObjectsExternalToProject;
+		|| bHideObjectsExternalToProject
+		|| bShowOnlySceneGraphObjects;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1607,6 +1707,11 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 	if (InNode.Is<FObjectNode>())
 	{
 		const FObjectNode& ObjectNode = InNode.As<FObjectNode>();
+
+		if (bShowOnlySceneGraphObjects && !ObjectNode.IsSceneGraph())
+		{
+			return false;
+		}
 
 		if (bHideObjectsExternalToProject && !ObjectNode.IsOwnedByCurrentProject())
 		{
@@ -1736,10 +1841,18 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 
 void SObjectTableTreeView::UpdateBannerText()
 {
-	if (bHideObjectsExternalToProject && FilteredNodesPtr && FilteredNodesPtr->Num() == 0 && TableRowNodes.Num() > 0)
+	if (FilteredNodesPtr && FilteredNodesPtr->Num() == 0 && TableRowNodes.Num() > 0)
 	{
-		TreeViewBannerText = LOCTEXT("OnlyExternalObjectsFound", "All objects have been filtered out. Uncheck 'Hide External Objects' in the toolbar.");
-		return;
+		if (bHideObjectsExternalToProject)
+		{
+			TreeViewBannerText = LOCTEXT("OnlyExternalObjectsFound", "All objects have been filtered out. Uncheck 'Hide External Objects' in the toolbar.");
+			return;
+		}
+		if (bShowOnlySceneGraphObjects)
+		{
+			TreeViewBannerText = LOCTEXT("NoSceneGraphObjectsFound", "No Scene Graph objects found. Uncheck 'Show only the Scene Graph objects' in the Filters menu.");
+			return;
+		}
 	}
 
 	STableTreeView::UpdateBannerText();

@@ -140,6 +140,9 @@ public:
 	bool IsOwnedByCurrentProject() const { return bIsOwnedByCurrentProject; }
 	void SetOwnedByCurrentProject(bool bInOwnedByCurrentProject) { bIsOwnedByCurrentProject = bInOwnedByCurrentProject; }
 
+	bool IsSceneGraph() const { return bIsSceneGraph; }
+	void SetIsSceneGraph(bool bInIsSceneGraph) { bIsSceneGraph = bInIsSceneGraph; }
+
 	virtual const TCHAR* GetSourcePackageName() const { return nullptr; }
 
 	static TSharedRef<FObjectNode> Clone(FObjectNode& InNode);
@@ -198,6 +201,7 @@ private:
 
 	bool bIdentityMasked = false;
 	bool bIsOwnedByCurrentProject = false;
+	bool bIsSceneGraph = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -17,6 +17,10 @@ public:
 	/** Toggle the "hide objects external to the current project" tree-view filter. */
 	virtual void SetHideObjectsExternalToProject(bool bHide) = 0;
 	virtual bool IsHideObjectsExternalToProject() const = 0;
+
+	/** Toggle the "show only the Verse Scene Graph objects" tree-view filter. */
+	virtual void SetShowOnlySceneGraphObjects(bool bShowOnly) = 0;
+	virtual bool IsShowOnlySceneGraphObjects() const = 0;
 };
 
 } // namespace UE::Insights::ObjectProfiler
