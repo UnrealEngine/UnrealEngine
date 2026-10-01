@@ -184,6 +184,20 @@ namespace D3DX12Residency
 #endif
 	}
 
+	inline void InsertAfterClose(ResidencySet& Set, FD3D12ResidencyHandle& Object)
+	{
+#if ENABLE_RESIDENCY_MANAGEMENT
+		if (GEnableResidencyManagement)
+		{
+			check(Object.IsInitialized());
+			if (!Set.InsertAfterClose(&Object))
+			{
+				VERIFYD3D12RESULT(E_OUTOFMEMORY);
+			}
+		}
+#endif
+	}
+
 	inline void Insert(ResidencySet& Set, FD3D12ResidencyHandle* pObject)
 	{
 #if ENABLE_RESIDENCY_MANAGEMENT

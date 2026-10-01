@@ -743,7 +743,7 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 				D3DCommandLists.Add(CommandList->Interfaces.CommandList);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-				ResidencySets.Add(CommandList->CloseResidencySet());
+				ResidencySets.Add(CommandList->FinalizeResidencySet());
 #endif
 			}
 			CommandLists.Append(MoveTemp(Payload->CommandListsToExecute));

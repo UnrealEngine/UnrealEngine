@@ -105,8 +105,8 @@ public:
 	// Immediately add residency handles to the residency set for this command list.
 	void AddToResidencySet(TConstArrayView<FD3D12ResidencyHandle*> Handles);
 
-	// Closes and returns the residency set. Used only during submission.
-	FD3D12ResidencySet* CloseResidencySet();
+	// Flushes pending updates to the residency set and returns the residency set. Used only during submission.
+	FD3D12ResidencySet* FinalizeResidencySet();
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	template <typename TEventType, typename... TArgs>

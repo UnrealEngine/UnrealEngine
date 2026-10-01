@@ -23,16 +23,26 @@ void FD3D12CommandList::UpdateResidency(const FD3D12Resource* Resource)
 }
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-FD3D12ResidencySet* FD3D12CommandList::CloseResidencySet()
+FD3D12ResidencySet* FD3D12CommandList::FinalizeResidencySet()
 {
+	// Add the DeferredResidencyUpdateSet handles to the residency set now that they are known.
+	// The residency set should be closed at this point, so we have to insert them through a custom function.
+	// Note: DeferredResidencyUpdateSet resources each have their own heap, so we don't need to deduplicate their residency handles.
+
 	for (const FD3D12Resource* Resource : State.DeferredResidencyUpdateSet)
 	{
-		AddToResidencySet(Resource->GetResidencyHandles());
-	}
+		for (FD3D12ResidencyHandle* Handle : Resource->GetResidencyHandles())
+		{
+			if (!D3DX12Residency::IsInitialized(Handle))
+			{
+				continue;
+			}
 
-	if (State.DeferredResidencyUpdateSet.Num() > 0)
-	{
-		D3DX12Residency::Close(ResidencySet);
+#if DO_CHECK
+			check(Device->GetGPUMask() == Handle->GPUObject->GetGPUMask());
+#endif
+			D3DX12Residency::InsertAfterClose(*ResidencySet, *Handle);
+		}
 	}
 
 	return ResidencySet;
@@ -243,10 +253,7 @@ void FD3D12CommandList::Close()
 
 	VERIFYD3D12RESULT(hr);
 
-	if (State.DeferredResidencyUpdateSet.Num() == 0)
-	{
-		D3DX12Residency::Close(ResidencySet);
-	}
+	D3DX12Residency::Close(ResidencySet);
 
 	State.IsClosed = true;
 }

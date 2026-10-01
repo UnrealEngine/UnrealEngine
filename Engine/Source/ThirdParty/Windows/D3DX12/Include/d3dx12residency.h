@@ -210,6 +210,29 @@ namespace D3DX12Residency
 			}
 		}
 
+		// BEGIN EPIC MOD
+		// Appends to a closed set without reserving a command list slot. Callers must avoid duplicates themselves.
+		// Returns false if the set could not grow.
+		inline bool InsertAfterClose(ManagedObject* pObject)
+		{
+			RESIDENCY_CHECK(IsOpen == false);
+			RESIDENCY_CHECK(CommandListIndex == InvalidIndex);
+
+			if (ppSet == nullptr || CurrentSetSize >= MaxResidencySetSize)
+			{
+				Realloc();
+			}
+			if (ppSet == nullptr)
+			{
+				OutOfMemory = true;
+				return false;
+			}
+			ppSet[CurrentSetSize++] = pObject;
+
+			return true;
+		}
+		// END EPIC MOD
+
 		HRESULT Open()
 		{
 			Internal::ScopedLock Lock(&pSyncManager->MaskCriticalSection);
