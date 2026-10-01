@@ -224,6 +224,9 @@ void FWindowsWindow::Initialize( FWindowsApplication* const Application, const T
 		return;
 	}
 
+	// Initialize DPI from the window's monitor; creation sends no WM_DPICHANGED.
+	DPIScaleFactor = static_cast<float>(FPlatformApplicationMisc::GetMonitorDPI(::MonitorFromWindow(HWnd, MONITOR_DEFAULTTONEAREST))) / USER_DEFAULT_SCREEN_DPI;
+
 	if ( RegisterTouchWindow( HWnd, 0 ) == false )
 	{
 		uint32 Error = GetLastError();

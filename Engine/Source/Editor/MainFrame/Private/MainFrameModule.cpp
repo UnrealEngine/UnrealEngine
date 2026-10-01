@@ -415,6 +415,18 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 
 		const FText CloseButtonToolTipText = LOCTEXT("MainFrameModuleCloseButtonToolTip", "Close Unreal Editor");
 
+		// Off-desktop positions are left to Slate, which recenters the window and scales for the monitor it lands on.
+		FDisplayMetrics RestoreDisplayMetrics;
+		FSlateApplication::Get().GetCachedDisplayMetrics(RestoreDisplayMetrics);
+		const FPlatformRect& VirtualDisplayRect = RestoreDisplayMetrics.VirtualDisplayRect;
+		const FVector2D& SavedScreenPosition = DefaultWindowLocation.ScreenPosition;
+		const bool bUseScreenPosition = WindowConfig.CenterRules == EAutoCenter::None
+			&& SavedScreenPosition.X >= VirtualDisplayRect.Left && SavedScreenPosition.X < VirtualDisplayRect.Right
+			&& SavedScreenPosition.Y >= VirtualDisplayRect.Top && SavedScreenPosition.Y < VirtualDisplayRect.Bottom;
+
+		// Scale the saved size without scaling its screen position.
+		const float ScreenPositionDPIScale = bUseScreenPosition ? FPlatformApplicationMisc::GetDPIScaleFactorAtPoint((float)SavedScreenPosition.X, (float)SavedScreenPosition.Y) : 1.0f;
+
 		// If the parent window is not valid it will be initialized below
 		TSharedPtr<SWindow> RootWindowPtr = GetParentWindow();
 		if (!RootWindowPtr.IsValid())
@@ -427,7 +439,8 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				.Title(WindowConfig.WindowTitle)
 				.CloseButtonToolTipText(CloseButtonToolTipText)
 				.ScreenPosition(DefaultWindowLocation.ScreenPosition)
-				.ClientSize(DefaultWindowLocation.WindowSize)
+				.ClientSize(DefaultWindowLocation.WindowSize * ScreenPositionDPIScale)
+				.AdjustInitialSizeAndPositionForDPIScale(!bUseScreenPosition)
 				.CreateTitleBar(!WindowConfig.bEmbedTitleAreaContent)
 				.SizingRule(WindowConfig.bIsUserSizable ? ESizingRule::UserSized : ESizingRule::FixedSize)
 				.SupportsMaximize(WindowConfig.bSupportsMaximize)
@@ -482,7 +495,8 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				.CloseButtonToolTipText(CloseButtonToolTipText)
 				.IsInitiallyMaximized(DefaultWindowLocation.InitiallyMaximized)
 				.ScreenPosition( DefaultWindowLocation.ScreenPosition)
-				.ClientSize(DefaultWindowLocation.WindowSize)
+				.ClientSize(DefaultWindowLocation.WindowSize * ScreenPositionDPIScale)
+				.AdjustInitialSizeAndPositionForDPIScale(!bUseScreenPosition)
 				.CreateTitleBar(!WindowConfig.bEmbedTitleAreaContent)
 				.SizingRule(WindowConfig.bIsUserSizable ? ESizingRule::UserSized : ESizingRule::FixedSize)
 				.SupportsMaximize(WindowConfig.bSupportsMaximize)
