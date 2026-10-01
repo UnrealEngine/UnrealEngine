@@ -3,6 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Xml.Linq;
 using AutomationTool;
 using UnrealBuildTool;
 using System.Text.RegularExpressions;
@@ -397,9 +401,376 @@ namespace Gauntlet
 
 	public class MacAppInstance : DesktopCommonAppInstance<MacAppInstall, TargetDeviceMac>
 	{
+		// Both locations are shared by every process on the host: reports are matched by pid, else by executable name (.ips) or the launch -userdir (engine folders), and by launch time
+		readonly DateTime LaunchTimeUtc;
+
+		// -userdir exactly as this process was launched with; the device's UserDir can be relocated later by CleanArtifacts
+		readonly string LaunchedUserDir;
+
+		// pid of the launched process, or 0 when a concurrent StopProcess() had already nulled or closed the handle; every .ips body records the pid
+		readonly int ProcessId;
+
+		// 128 + signal for the signals macOS writes a crash report for (QUIT, ILL, TRAP, ABRT, EMT, FPE, BUS, SEGV, SYS); SIGKILL and clean exits never produce one
+		static readonly int[] CrashSignalExitCodes = { 131, 132, 133, 134, 135, 136, 138, 139, 140 };
+
+		bool bHaveSavedArtifacts;
+
+		string CrashDir => Path.Combine(Install.ArtifactPath, "Crashes");
+		string ProcessName => Path.GetFileNameWithoutExtension(Install.ExecutablePath);
+
 		public MacAppInstance(MacAppInstall InInstall, ILongProcessResult InProcess, string ProcessLogFile = null)
 			: base(InInstall, InProcess, ProcessLogFile)
-		{ }
+		{
+			LaunchTimeUtc = DateTime.UtcNow;
+			LaunchedUserDir = UserDirArgument(CommandLine);
+			ProcessId = ProcessIdOf(InProcess);
+		}
+
+		public override string ArtifactPath
+		{
+			get
+			{
+				if (HasExited && !bHaveSavedArtifacts)
+				{
+					bHaveSavedArtifacts = true;
+					try
+					{
+						SaveCrashReports();
+					}
+					catch (Exception Ex)
+					{
+						Log.Warning(KnownLogEvents.Gauntlet, "Crash report collection failed for {Process}: {Message}", ProcessName, Ex.Message);
+					}
+				}
+
+				return Install.ArtifactPath;
+			}
+		}
+
+		/// <summary>
+		/// Copies the .ips reports written by the macOS crash reporter and the CrashReport/EnsureReport folders written by the engine's own
+		/// Mac handler into the artifact folder, so they are archived like any other file. Neither lands under the -userdir tree.
+		/// </summary>
+		void SaveCrashReports()
+		{
+			// The system reporter writes the .ips a few seconds after a crash signal: poll until this process's report has settled, then keep only its own
+			DateTime Deadline = DateTime.UtcNow.AddSeconds(10);
+			List<FileInfo> Candidates = FindSystemCrashReports();
+			while (CrashSignalExitCodes.Contains(ExitCode) && DateTime.UtcNow < Deadline && !HaveSettledReport(Candidates))
+			{
+				Thread.Sleep(1000);
+				Candidates = FindSystemCrashReports();
+			}
+			List<FileInfo> SystemReports = Candidates.Where(IsThisProcessReport).ToList();
+
+			List<DirectoryInfo> EngineReports = FindEngineCrashReports();
+			if (SystemReports.Count == 0 && EngineReports.Count == 0)
+			{
+				// Record the exit code when nothing was collected: a plain error exit and a death that left no report look the same otherwise
+				if (ExitCode != 0)
+				{
+					Log.Info("No macOS or engine crash report found for {Process} (exit code {ExitCode})", ProcessName, ExitCode);
+				}
+				return;
+			}
+
+			foreach (FileInfo Report in SystemReports)
+			{
+				if (TryCollect(Report.FullName, () => Report.CopyTo(Path.Combine(CrashDir, Report.Name), true)))
+				{
+					LogCrashReportSummary(Report);
+				}
+			}
+
+			foreach (DirectoryInfo Report in EngineReports)
+			{
+				TryCollect(Report.FullName, () => SystemHelpers.CopyDirectory(Report.FullName, Path.Combine(CrashDir, Report.Name)));
+			}
+		}
+
+		/// <summary>
+		/// .ips reports for this executable written since launch, from the system and user DiagnosticReports folders. Same-executable roles on one
+		/// host share this set; IsThisProcessReport narrows it to this pid once the reports have settled.
+		/// </summary>
+		List<FileInfo> FindSystemCrashReports()
+		{
+			try
+			{
+				return MacCrashReportUtils.FindCrashReports(LaunchTimeUtc, ProcessName);
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet, "Could not search DiagnosticReports: {Message}", Ex.Message);
+				return new List<FileInfo>();
+			}
+		}
+
+		/// <summary>
+		/// True once this process's report is readable and has been quiet for a second, or, when the pid is unknown, once every candidate is
+		/// </summary>
+		bool HaveSettledReport(List<FileInfo> Reports)
+		{
+			bool IsQuiet(FileInfo Report) => Report.LastWriteTimeUtc < DateTime.UtcNow.AddSeconds(-1);
+			if (ProcessId != 0)
+			{
+				return Reports.Any(Report => IsQuiet(Report) && IpsProcessId(Report) == ProcessId);
+			}
+			return Reports.Count > 0 && Reports.All(Report => IsQuiet(Report) && IpsProcessId(Report) != 0);
+		}
+
+		/// <summary>
+		/// Pid match when the pid is known; otherwise the executable-name match stands and same-executable roles share attribution
+		/// </summary>
+		bool IsThisProcessReport(FileInfo Report) => ProcessId == 0 || IpsProcessId(Report) == ProcessId;
+
+		/// <summary>
+		/// Pid recorded in a .ips body, or 0 when the file cannot be read or parsed yet
+		/// </summary>
+		static int IpsProcessId(FileInfo Report)
+		{
+			try
+			{
+				using JsonDocument Body = JsonDocument.Parse(string.Join('\n', File.ReadAllLines(Report.FullName).Skip(1)));
+				return Body.RootElement.TryGetProperty("pid", out JsonElement Pid) && Pid.TryGetInt32(out int Value) ? Value : 0;
+			}
+			catch (Exception)
+			{
+				return 0;
+			}
+		}
+
+		/// <summary>
+		/// Pid of a launched process, or 0 when a concurrent StopProcess() has already nulled or closed its handle
+		/// </summary>
+		static int ProcessIdOf(ILongProcessResult Result)
+		{
+			try
+			{
+				return Result.ProcessObject?.Id ?? 0;
+			}
+			catch (InvalidOperationException)
+			{
+				return 0;
+			}
+		}
+
+		/// <summary>
+		/// CrashReport/EnsureReport folders written since launch by this process. With -userdir the Mac engine writes them to
+		/// FPaths::GameAgnosticSavedDir()/Crashes, i.e. FPlatformProcess::UserSettingsDir()/<Product>/<Version>/Saved/Crashes.
+		/// </summary>
+		List<DirectoryInfo> FindEngineCrashReports()
+		{
+			List<DirectoryInfo> Reports = new List<DirectoryInfo>();
+			// Without a pid or a -userdir on the launch command line there is no per-role key to attribute a folder by
+			if (ProcessId == 0 && LaunchedUserDir == null)
+			{
+				return Reports;
+			}
+
+			// The engine's Mac UserSettingsDir is Apple's Application Support folder plus the company folder (ApplePlatformProcess::ApplicationSettingsDir);
+			// EpicGames.Build's UserSettingDirectory follows the XDG layout (~/.config) on macOS, so only its company folder name is reused here
+			string HomeDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+			DirectoryInfo SettingsDir = new DirectoryInfo(Path.Combine(HomeDir, "Library", "Application Support", Unreal.UserSettingDirectory.GetDirectoryName()));
+
+			// One folder at a time: the settings tree holds other engine installs too, and an unreadable one must not end the search
+			foreach (DirectoryInfo ProductDir in Subdirectories(SettingsDir, "*"))
+			{
+				foreach (DirectoryInfo VersionDir in Subdirectories(ProductDir, "*"))
+				{
+					DirectoryInfo CrashesDir = new DirectoryInfo(Path.Combine(VersionDir.FullName, "Saved", "Crashes"));
+					Reports.AddRange(Subdirectories(CrashesDir, "*Report-UE-*").Where(Report => Report.LastWriteTimeUtc >= LaunchTimeUtc && IsThisRolesReport(Report)));
+				}
+			}
+			return Reports;
+		}
+
+		/// <summary>
+		/// Subdirectories matching a pattern, or none when the folder is missing or unreadable
+		/// </summary>
+		static DirectoryInfo[] Subdirectories(DirectoryInfo Dir, string Pattern)
+		{
+			try
+			{
+				return Dir.Exists ? Dir.GetDirectories(Pattern) : Array.Empty<DirectoryInfo>();
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet, "Could not list {Dir}: {Message}", Dir.FullName, Ex.Message);
+				return Array.Empty<DirectoryInfo>();
+			}
+		}
+
+		/// <summary>
+		/// True when the folder's CrashContext.runtime-xml records this pid, or, when the pid is unknown, a command line carrying exactly the -userdir this
+		/// process was launched with. The engine caps that command line at CR_MAX_COMMANDLINE_CHARS with -userdir at its end, so the fallback can miss a long launch line.
+		/// </summary>
+		bool IsThisRolesReport(DirectoryInfo Report)
+		{
+			string ContextPath = Path.Combine(Report.FullName, "CrashContext.runtime-xml");
+			if (!File.Exists(ContextPath))
+			{
+				return false;
+			}
+
+			try
+			{
+				XDocument Context = XDocument.Load(ContextPath);
+				if (ProcessId != 0)
+				{
+					return Context.Descendants("ProcessId").Any(Element => Element.Value.Trim() == ProcessId.ToString());
+				}
+
+				string ReportUserDir = Context.Descendants("CommandLine").Select(Element => UserDirArgument(Element.Value)).FirstOrDefault(Value => Value != null);
+				if (ReportUserDir == null)
+				{
+					Log.Info("Cannot attribute {Report}: its recorded command line carries no -userdir", Report.FullName);
+					return false;
+				}
+				return ReportUserDir == LaunchedUserDir;
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet, "Could not read {Context}: {Message}", ContextPath, Ex.Message);
+				return false;
+			}
+		}
+
+		/// <summary>
+		/// Value of the -userdir argument in a command line (bare, or quoted when it holds a space), or null when absent.
+		/// Compared whole because a substring test would let UserDir match a relocated sibling such as UserDir_1.
+		/// </summary>
+		static string UserDirArgument(string CommandLine)
+		{
+			Match UserDirMatch = Regex.Match(CommandLine, "(?<!\\S)-userdir=(?:\"([^\"]*)\"|(\\S+))", RegexOptions.IgnoreCase);
+			if (!UserDirMatch.Success)
+			{
+				return null;
+			}
+			return UserDirMatch.Groups[1].Success ? UserDirMatch.Groups[1].Value : UserDirMatch.Groups[2].Value;
+		}
+
+		/// <summary>
+		/// Copies one report into the artifact folder's Crashes directory, logging instead of throwing so one unreadable report does not drop the rest
+		/// </summary>
+		bool TryCollect(string Source, Action Copy)
+		{
+			try
+			{
+				Directory.CreateDirectory(CrashDir);
+				Copy();
+				Log.Info("Collected crash report {Report}", Source);
+				return true;
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet, "Could not collect crash report {Report}: {Message}", Source, Ex.Message);
+				return false;
+			}
+		}
+
+		/// <summary>
+		/// Logs the exception and the faulting thread of a .ips report (one JSON header line, then a JSON body) so the step log shows the callstack
+		/// </summary>
+		static void LogCrashReportSummary(FileInfo Report)
+		{
+			try
+			{
+				using JsonDocument Body = JsonDocument.Parse(string.Join('\n', File.ReadAllLines(Report.FullName).Skip(1)));
+				JsonElement Root = Body.RootElement;
+				string ExceptionInfo = Root.TryGetProperty("exception", out JsonElement ExceptionElement) ? ExceptionElement.GetRawText() : "unknown";
+				string TerminationInfo = Root.TryGetProperty("termination", out JsonElement TerminationElement) ? TerminationElement.GetRawText() : "unknown";
+				Log.Info("Crash: exception={ExceptionInfo} termination={TerminationInfo}", ExceptionInfo, TerminationInfo);
+
+				if (!TryGetFaultingFrames(Root, out JsonElement Frames))
+				{
+					Log.Info("Crash: no faulting thread recorded");
+					return;
+				}
+
+				JsonElement Images = Root.TryGetProperty("usedImages", out JsonElement ImagesElement) ? ImagesElement : default;
+				foreach (JsonElement Frame in Frames.EnumerateArray())
+				{
+					LogFrame(Frame, Images);
+				}
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet, "Could not summarize crash report {Report}: {Message}", Report.Name, Ex.Message);
+			}
+		}
+
+		/// <summary>
+		/// Logs one frame; a malformed frame is logged raw so the rest of the stack still prints
+		/// </summary>
+		static void LogFrame(JsonElement Frame, JsonElement Images)
+		{
+			try
+			{
+				Log.Info("Crash:   {Image} + 0x{Offset}{Symbol}", ImageNameOf(Frame, Images), ImageOffsetOf(Frame), SymbolOf(Frame));
+			}
+			catch (InvalidOperationException)
+			{
+				// System.Text.Json throws this when a field is present with an unexpected kind
+				Log.Info("Crash:   {Frame}", Frame.GetRawText());
+			}
+		}
+
+		/// <summary>
+		/// Frames of the thread that raised the exception, when the report records one
+		/// </summary>
+		static bool TryGetFaultingFrames(JsonElement Root, out JsonElement Frames)
+		{
+			Frames = default;
+			if (!Root.TryGetProperty("faultingThread", out JsonElement FaultingThread) || !FaultingThread.TryGetInt32(out int ThreadIndex))
+			{
+				return false;
+			}
+			if (!Root.TryGetProperty("threads", out JsonElement Threads) || ThreadIndex < 0 || ThreadIndex >= Threads.GetArrayLength())
+			{
+				return false;
+			}
+			return Threads[ThreadIndex].TryGetProperty("frames", out Frames);
+		}
+
+		/// <summary>
+		/// Name of the image a frame belongs to, or "?" when the frame or the image table lacks it
+		/// </summary>
+		static string ImageNameOf(JsonElement Frame, JsonElement Images)
+		{
+			if (!Frame.TryGetProperty("imageIndex", out JsonElement IndexElement) || !IndexElement.TryGetInt32(out int Index))
+			{
+				return "?";
+			}
+			if (Images.ValueKind != JsonValueKind.Array || Index < 0 || Index >= Images.GetArrayLength())
+			{
+				return "?";
+			}
+			return Images[Index].TryGetProperty("name", out JsonElement NameElement) ? NameElement.GetString() : "?";
+		}
+
+		/// <summary>
+		/// Hex offset of a frame within its image, or "?"
+		/// </summary>
+		static string ImageOffsetOf(JsonElement Frame)
+		{
+			if (Frame.TryGetProperty("imageOffset", out JsonElement OffsetElement) && OffsetElement.TryGetInt64(out long Offset))
+			{
+				return Offset.ToString("X");
+			}
+			return "?";
+		}
+
+		/// <summary>
+		/// " symbol + location" for a symbolicated frame, empty otherwise
+		/// </summary>
+		static string SymbolOf(JsonElement Frame)
+		{
+			if (Frame.TryGetProperty("symbol", out JsonElement SymbolElement) && Frame.TryGetProperty("symbolLocation", out JsonElement LocationElement))
+			{
+				return $" {SymbolElement.GetString()} + {LocationElement.GetRawText()}";
+			}
+			return string.Empty;
+		}
 	}
 
 	public class MacDeviceFactory : IDeviceFactory
