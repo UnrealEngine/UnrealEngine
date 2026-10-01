@@ -789,7 +789,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 				}
 
 				// Generate mips as needed
-				if (CurrentNumMips > 1 && !Cleared && Sample->GetNumMips() == 1 && !IsBlockCompressedFormat(OutputTarget->GetFormat()))
+				if (OutputTarget.IsValid() && CurrentNumMips > 1 && !Cleared && Sample->GetNumMips() == 1 && !IsBlockCompressedFormat(OutputTarget->GetFormat()))
 				{
 					CacheRenderTarget(OutputTarget, TEXT("MipGeneration"), MipGenerationCache);
 
@@ -937,9 +937,9 @@ void FMediaTextureResource::InitRHI(FRHICommandListBase& RHICmdListBase)
 
 void FMediaTextureResource::ReleaseRHI()
 {
-	if (RenderTargetTextureRHI.IsValid())
+	if (IntermediateTarget.IsValid())
 	{
-		FMediaDelegates::OnMediaTextureResourceReleased_RenderThread.Broadcast(RenderTargetTextureRHI.GetReference());
+		FMediaDelegates::OnMediaTextureResourceReleased_RenderThread.Broadcast(IntermediateTarget.GetReference());
 	}
 
 	Cleared = false;
@@ -1680,7 +1680,17 @@ void FMediaTextureResource::CopySample(FRHICommandListImmediate& RHICmdList, con
 			UpdateTextureReference(RHICmdList, SampleTexture);
 
 			MipGenerationCache.SafeRelease();
-			IntermediateTarget.SafeRelease();
+			if (IntermediateTarget.IsValid())
+			{
+				FMediaDelegates::OnMediaTextureResourceReleased_RenderThread.Broadcast(IntermediateTarget.GetReference());
+				if (OutputTarget == IntermediateTarget)
+				{
+					OutputTarget.SafeRelease();
+					bRecreateOutputTarget = true;
+				}
+				IntermediateTarget.SafeRelease();
+				UpdateResourceSize();
+			}
 		}
 		else
 		{
@@ -1876,8 +1886,17 @@ void FMediaTextureResource::CreateIntermediateRenderTarget(FRHICommandListImmedi
 	// Explicitly catch a removed sRGB flag, which the (flags & OutputCreateFlags) subset check in the if below misses.
 	const bool bSrgbFlagMismatch = IntermediateTarget.IsValid() && (EnumHasAnyFlags(IntermediateTarget->GetFlags(), TexCreate_SRGB) != bInSRGB);
 
+	// Held until the texture reference below has moved to the replacement, so the release
+	// notification is raised only once nothing recorded after it can reference the old target.
+	FTextureRHIRef PreviousIntermediateTarget;
+
 	if ((InClearColor != CurrentClearColor) || !IntermediateTarget.IsValid() || (IntermediateTarget->GetSizeXY() != InDim) || (IntermediateTarget->GetFormat() != InPixelFormat) || ((IntermediateTarget->GetFlags() & OutputCreateFlags) != OutputCreateFlags) || bSrgbFlagMismatch || CurrentNumMips != InNumMips)
 	{
+		PreviousIntermediateTarget = MoveTemp(IntermediateTarget);
+		if (OutputTarget == PreviousIntermediateTarget)
+		{
+			OutputTarget.SafeRelease();
+		}
 		MipGenerationCache.SafeRelease();
 
 		const static FLazyName ClassName(TEXT("FMediaTextureResource"));
@@ -1908,6 +1927,13 @@ void FMediaTextureResource::CreateIntermediateRenderTarget(FRHICommandListImmedi
 	if (RenderTargetTextureRHI != IntermediateTarget)
 	{
 		UpdateTextureReference(RHICmdList, IntermediateTarget);
+	}
+
+	// A replaced target is dropped here rather than in ReleaseRHI, so subscribers holding
+	// per-texture GPU state for it (e.g. reserved-resource tile mappings) must hear about it now.
+	if (PreviousIntermediateTarget.IsValid())
+	{
+		FMediaDelegates::OnMediaTextureResourceReleased_RenderThread.Broadcast(PreviousIntermediateTarget.GetReference());
 	}
 }
 

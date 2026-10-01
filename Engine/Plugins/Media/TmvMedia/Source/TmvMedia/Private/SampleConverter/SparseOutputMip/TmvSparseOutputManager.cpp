@@ -15,6 +15,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
 #include "RHI.h"
+#include "RHICommandList.h"
 #include "RenderingThread.h"
 
 namespace UE::TmvMedia
@@ -45,10 +46,7 @@ FTmvSparseOutputManager::FTmvSparseOutputManager()
 	}
 
 	// Drain everything on shutdown so heap refs are released before the
-	// D3D12 device is torn down. There is no in-session GC tick: an
-	// FRHITexture can still be bound to material SRVs long after its
-	// converter stops calling RequestFloor, and unmapping under a live SRV
-	// faults the GPU (NVIDIA MMU fault -> device removal).
+	// D3D12 device is torn down.
 	//
 	// UpdateTileMappings(unmap) lands on the GPU queue while the GPU may
 	// still have draws in flight that sample these reserved textures. The GPU
@@ -67,18 +65,32 @@ FTmvSparseOutputManager::FTmvSparseOutputManager()
 		FlushRenderingCommands();
 		FScopeLock ScopeLock(&Lock);
 		DrainAll_NoLock();
+		bShutdownDrained = true;
 	});
 
-	// Unregister per-texture state on the render thread the moment
-	// FMediaTextureResource drops its intermediate target, while the underlying
-	// ID3D12Resource is still alive. Without this, the engine-exit drain runs
-	// against a Resource that's already been freed by deferred-delete.
-	OnMediaTextureReleasedHandle = FMediaDelegates::OnMediaTextureResourceReleased_RenderThread.AddRaw(
-		this, &FTmvSparseOutputManager::HandleMediaTextureReleased);
+	// Both delegates are broadcast on the render thread, so subscribe there; runs inline when
+	// the singleton is first created on the render thread.
+	if (Backend.IsValid())
+	{
+		ENQUEUE_RENDER_COMMAND(TmvSparseOutputManagerSubscribe)(
+			[this](FRHICommandListImmediate&)
+			{
+				// Without this, textures FMediaTextureResource drops stay registered for the rest of
+				// the session, holding their budget-exempt always-resident mips.
+				OnMediaTextureReleasedHandle = FMediaDelegates::OnMediaTextureResourceReleased_RenderThread.AddRaw(
+					this, &FTmvSparseOutputManager::HandleMediaTextureReleased);
+
+				OnEndFrameRTHandle = FCoreDelegates::OnEndFrameRT.AddRaw(this, &FTmvSparseOutputManager::ProcessPendingReleases);
+			});
+	}
 }
 
 FTmvSparseOutputManager::~FTmvSparseOutputManager()
 {
+	if (OnEndFrameRTHandle.IsValid())
+	{
+		FCoreDelegates::OnEndFrameRT.Remove(OnEndFrameRTHandle);
+	}
 	if (OnMediaTextureReleasedHandle.IsValid())
 	{
 		FMediaDelegates::OnMediaTextureResourceReleased_RenderThread.Remove(OnMediaTextureReleasedHandle);
@@ -93,7 +105,55 @@ FTmvSparseOutputManager::~FTmvSparseOutputManager()
 
 void FTmvSparseOutputManager::HandleMediaTextureReleased(FRHITexture* Texture)
 {
-	UnregisterOutput(Texture);
+	if (!Backend.IsValid() || !Texture)
+	{
+		return;
+	}
+
+	FScopeLock ScopeLock(&Lock);
+
+	// Most notifications are for textures that never went sparse (clear targets, outputs of
+	// other players).
+	if (States.Remove(Texture) == 0)
+	{
+		return;
+	}
+	Lru.RemoveSingle(Texture);
+
+	Backend->SetTexturePinned(Texture, true);
+
+	FGPUFenceRHIRef Fence = RHICreateGPUFence("TmvSparseOutputRelease");
+	FRHICommandListImmediate::Get().WriteGPUFence(Fence);
+
+	FPendingRelease& PendingRelease = PendingReleases.AddDefaulted_GetRef();
+	PendingRelease.Texture = Texture;
+	PendingRelease.Fence = MoveTemp(Fence);
+}
+
+int32 FTmvSparseOutputManager::FindPendingRelease_NoLock(const FRHITexture* Texture) const
+{
+	return PendingReleases.IndexOfByPredicate([Texture](const FPendingRelease& PendingRelease)
+		{
+			return PendingRelease.Texture.GetReference() == Texture;
+		});
+}
+
+void FTmvSparseOutputManager::ProcessPendingReleases()
+{
+	FScopeLock ScopeLock(&Lock);
+	ProcessPendingReleases_NoLock();
+}
+
+void FTmvSparseOutputManager::ProcessPendingReleases_NoLock()
+{
+	for (int32 Index = PendingReleases.Num() - 1; Index >= 0; --Index)
+	{
+		if (PendingReleases[Index].Fence->Poll())
+		{
+			Backend->UnregisterOutput(PendingReleases[Index].Texture.GetReference());
+			PendingReleases.RemoveAtSwap(Index);
+		}
+	}
 }
 
 void FTmvSparseOutputManager::DrainAll_NoLock()
@@ -102,8 +162,14 @@ void FTmvSparseOutputManager::DrainAll_NoLock()
 	{
 		States.Reset();
 		Lru.Reset();
+		PendingReleases.Reset();
 		return;
 	}
+	for (const FPendingRelease& PendingRelease : PendingReleases)
+	{
+		Backend->UnregisterOutput(PendingRelease.Texture.GetReference());
+	}
+	PendingReleases.Reset();
 	// Make a copy of keys - UnregisterOutput mutates States/Lru.
 	TArray<FRHITexture*> AllKeys;
 	AllKeys.Reserve(States.Num());
@@ -134,12 +200,25 @@ bool FTmvSparseOutputManager::RegisterOutput(FRHITexture* Texture, const FTmvSpa
 	// unregistering the stale state.
 	{
 		FScopeLock ScopeLock(&Lock);
+
+		// Anything registered after the shutdown drain would only be released by the static destructor.
+		if (bShutdownDrained)
+		{
+			return false;
+		}
+
 		if (FTextureState* Existing = States.Find(Texture))
 		{
 			if (Existing->NumMips == Layout.NumMips)
 			{
 				return true;
 			}
+		}
+
+		// Released and still waiting on its fence; registering it again would unregister it unfenced.
+		if (FindPendingRelease_NoLock(Texture) != INDEX_NONE)
+		{
+			return false;
 		}
 	}
 	UnregisterOutput(Texture);
@@ -179,14 +258,22 @@ void FTmvSparseOutputManager::UnregisterOutput(FRHITexture* Texture)
 		return;
 	}
 
+	{
+		FScopeLock ScopeLock(&Lock);
+		States.Remove(Texture);
+		Lru.RemoveSingle(Texture);
+
+		// Already waiting on its release fence, which unregisters it.
+		if (FindPendingRelease_NoLock(Texture) != INDEX_NONE)
+		{
+			return;
+		}
+	}
+
 	if (Backend.IsValid())
 	{
 		Backend->UnregisterOutput(Texture);
 	}
-
-	FScopeLock ScopeLock(&Lock);
-	States.Remove(Texture);
-	Lru.RemoveSingle(Texture);
 }
 
 void FTmvSparseOutputManager::RequestFloor(const FTmvSparseOutputFrameRequest& Request)
@@ -327,8 +414,8 @@ void FTmvSparseOutputManager::Dump(FOutputDevice& Ar) const
 		Ar.Logf(TEXT("FTmvSparseOutputManager: no backend registered for running RHI; sparse-output path disabled."));
 		return;
 	}
-	Ar.Logf(TEXT("FTmvSparseOutputManager: %d tracked textures, total committed bytes = %lld."),
-		States.Num(), Backend->GetTotalCommittedBytes());
+	Ar.Logf(TEXT("FTmvSparseOutputManager: %d tracked textures, %d awaiting GPU release, total committed bytes = %lld."),
+		States.Num(), PendingReleases.Num(), Backend->GetTotalCommittedBytes());
 	for (const TPair<FRHITexture*, FTextureState>& Pair : States)
 	{
 		const FTextureState& State = Pair.Value;

@@ -49,12 +49,9 @@ public:
 	static MEDIAUTILS_API FOnSampleRenderedDelegate OnSampleRendered_RenderThread;
 
 	/**
-	 * Fires from FMediaTextureResource::ReleaseRHI immediately before the intermediate
-	 * render target's RHI reference is dropped. Subscribers receive the FRHITexture*
-	 * while it is still valid and must not retain it past the callback. Lets a subscriber
-	 * drop per-texture GPU state while the underlying resource is alive (e.g. unmap
-	 * reserved-resource tiles), avoiding stale-pointer dereference during process-exit
-	 * drain.
+	 * Fires when FMediaTextureResource releases its intermediate render target, immediately
+	 * before the reference is dropped. Take a counted reference (FTextureRHIRef) to keep the
+	 * texture past the callback.
 	 */
 	static MEDIAUTILS_API FOnMediaTextureResourceReleasedDelegate OnMediaTextureResourceReleased_RenderThread;
 };
