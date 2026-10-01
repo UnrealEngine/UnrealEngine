@@ -2045,17 +2045,20 @@ FArchive& FRegistryBuilder::Serialize(FArchive& Ar)
 
 void UVersePathRegistryPayload::Serialize(FArchive& Ar)
 {
-	Ar << Builder;
-
-	if (GEnableRegistrationFromSerializedPayloads && Ar.IsLoading())
+	if (GEnableRegistrationFromSerializedPayloads)
 	{
-		// Registration happens during serialize as Verse code can execute during PostLoad and we need the registry to be populated by the time
-		// Verse code from this package can be executed since it may rely on the registry for access checks
-		FVersePathRegistry::Get().RegisterPackagePaths(Builder);
+		Ar << Builder;
 
-		// Drop the path data now that it is registered, but keep the package name so BeginDestroy can
-		// unregister on unmount. FRegistryBuilder::Empty() intentionally preserves PackageName.
-		Builder.Empty();
+		if (Ar.IsLoading())
+		{
+			// Registration happens during serialize as Verse code can execute during PostLoad and we need the registry to be populated by the time
+			// Verse code from this package can be executed since it may rely on the registry for access checks
+			FVersePathRegistry::Get().RegisterPackagePaths(Builder);
+
+			// Drop the path data now that it is registered, but keep the package name so BeginDestroy can
+			// unregister on unmount. FRegistryBuilder::Empty() intentionally preserves PackageName.
+			Builder.Empty();
+		}
 	}
 }
 
