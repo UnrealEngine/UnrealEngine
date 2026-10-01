@@ -1177,7 +1177,10 @@ void FEditorBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAllowRegiste
 			
 			if (IsDataVirtualized(UpdatedFlags))
 			{
-				if (IsStoredInPackageTrailer(UpdatedFlags))
+				// IsStoredInPackageTrailer implies a non-null LinkerSave - ShouldUseLegacySerialization forces the
+				// legacy path and clears the trailer flag whenever LinkerSave is null - but check it explicitly so
+				// the dereference is verified before use, consistent with the null check on the callback path below.
+				if (LinkerSave != nullptr && IsStoredInPackageTrailer(UpdatedFlags))
 				{
 					LinkerSave->PackageTrailerBuilder->AddVirtualizedPayload(PayloadContentId, PayloadSize);
 				}
