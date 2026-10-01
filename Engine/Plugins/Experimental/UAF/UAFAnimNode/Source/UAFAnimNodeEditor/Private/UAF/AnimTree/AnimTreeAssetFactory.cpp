@@ -2,6 +2,7 @@
 
 #include "AnimTreeAssetFactory.h"
 #include "Editor.h"
+#include "UAFCompilationScope.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "AnimNode/UAFAnimTree_EditorData.h"
 
@@ -21,7 +22,13 @@ UObject* UUAFAnimTreeAssetFactory::FactoryCreateNew(UClass* Class, UObject* InPa
 	// Create internal editor data
 	UUAFAnimTree_EditorData* EditorData = NewObject<UUAFAnimTree_EditorData>(NewUAFAnimTree, TEXT("EditorData"), RF_Transactional);
 	NewUAFAnimTree->SetEditorData(EditorData);
+
+	// Without this the asset's RigVM client has no outer host until the asset is saved and reloaded, so the first
+	// recompile from an authoring edit asserts.
 	EditorData->Initialize(/*bRecompileVM*/false);
+
+	UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(NewUAFAnimTree);
+	ensure(!EditorData->bErrorsDuringCompilation);
 
 	return NewUAFAnimTree;
 }

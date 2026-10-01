@@ -12,6 +12,7 @@
 
 class FCompilerResultsLog;
 class UAssetUserData;
+class UUAFAnimTreeAssetFactory;
 class UUAFAnimTreeEdGraph;
 struct FRigVMCompileSettings;
 
@@ -56,6 +57,8 @@ protected:
 	UE_API virtual bool MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo) override;
 
 private:
+	friend class UUAFAnimTreeAssetFactory;
+
 	/** Bakes the graph into the asset's NodeDesc. */
 	void BakeGraphToNodeDesc(FCompilerResultsLog& Log);
 
