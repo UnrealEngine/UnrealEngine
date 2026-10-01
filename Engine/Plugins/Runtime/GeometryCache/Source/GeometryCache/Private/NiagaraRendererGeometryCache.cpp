@@ -13,6 +13,72 @@
 #include "Async/Async.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/ScopeLock.h"
+
+using namespace UE::GeometryCache::Private;
+
+namespace
+{
+	struct FParkedPool
+	{
+		TWeakObjectPtr<AActor> SpawnedOwner;
+		TArray<FComponentPoolEntry> ComponentPool;
+	};
+
+	FCriticalSection ParkedPoolsCS;
+	TMap<FPoolKey, FParkedPool> ParkedPools;
+
+	void DestroyComponentPool(const FParkedPool& Parked)
+	{
+		for (const FComponentPoolEntry& PoolEntry : Parked.ComponentPool)
+		{
+			if (PoolEntry.Component.IsValid())
+			{
+				IGeometryCacheStreamingManager::Get().RemoveStreamingComponent(PoolEntry.Component.Get());
+				PoolEntry.Component->DestroyComponent();
+			}
+		}
+
+		if (AActor* OwnerActor = Parked.SpawnedOwner.Get())
+		{
+			OwnerActor->Destroy();
+		}
+	}
+
+	void ParkComponentPool(const FPoolKey& Key, FParkedPool&& Pool)
+	{
+		{
+			FScopeLock Lock(&ParkedPoolsCS);
+			ParkedPools.Add(Key, MoveTemp(Pool));
+		}
+
+		// CreateSceneProxy and ForEachEnabledRenderer can both decline to rebuild the renderer, and a recreate
+		// finishes before the game thread pumps its tasks, so anything still parked here was never adopted.
+		AsyncTask(
+			ENamedThreads::GameThread,
+			[Key]()
+			{
+				FParkedPool Orphaned;
+				{
+					FScopeLock Lock(&ParkedPoolsCS);
+					if (!ParkedPools.RemoveAndCopyValue(Key, Orphaned))
+					{
+						return;
+					}
+				}
+				DestroyComponentPool(Orphaned);
+			}
+		);
+	}
+
+	FParkedPool AdoptComponentPool(const FPoolKey& Key)
+	{
+		FScopeLock Lock(&ParkedPoolsCS);
+		FParkedPool Pool;
+		ParkedPools.RemoveAndCopyValue(Key, Pool);
+		return Pool;
+	}
+}
 
 static float GNiagaraGeometryComponentRenderPoolInactiveTimeLimit = 5;
 static FAutoConsoleVariableRef CVarNiagaraComponentRenderPoolInactiveTimeLimit(
@@ -75,28 +141,38 @@ void FNiagaraRendererGeometryCache::Initialize(const UNiagaraRendererProperties*
 				);
 		}
 	}
+
+	const FNiagaraSystemInstance* SystemInstance = Emitter->GetParentSystemInstance();
+	WeakAttachComponent = SystemInstance ? SystemInstance->GetAttachComponent() : nullptr;
+	PoolKey.SystemInstanceID = SystemInstance ? SystemInstance->GetId() : 0;
+	PoolKey.Properties = InProps;
+
+	if (PoolKey.SystemInstanceID != 0)
+	{
+		FParkedPool Parked = AdoptComponentPool(PoolKey);
+		SpawnedOwner = Parked.SpawnedOwner;
+		ComponentPool = MoveTemp(Parked.ComponentPool);
+	}
 }
 
 void FNiagaraRendererGeometryCache::DestroyRenderState_Concurrent()
 {
+	// A recreate never invalidated these components, and the renderer replacing us cannot respawn them: a recreate
+	// runs inside SendAllEndOfFrameUpdates, where registering a component asserts. So hand them over instead.
+	const USceneComponent* AttachComponent = WeakAttachComponent.Get();
+	if (PoolKey.SystemInstanceID != 0 && AttachComponent && AttachComponent->IsRenderStateRecreating())
+	{
+		ParkComponentPool(PoolKey, {MoveTemp(SpawnedOwner), MoveTemp(ComponentPool)});
+		SpawnedOwner.Reset();
+		return;
+	}
+
 	// Rendering resources are being destroyed, but the component pool and their owner actor must be destroyed on the game thread
 	AsyncTask(
 		ENamedThreads::GameThread,
-		[Pool_GT = MoveTemp(ComponentPool), Owner_GT = MoveTemp(SpawnedOwner)]()
+		[Parked_GT = FParkedPool{MoveTemp(SpawnedOwner), MoveTemp(ComponentPool)}]()
 		{
-			for (const FComponentPoolEntry& PoolEntry : Pool_GT)
-			{
-				if (PoolEntry.Component.IsValid())
-				{
-					IGeometryCacheStreamingManager::Get().RemoveStreamingComponent(PoolEntry.Component.Get());
-					PoolEntry.Component->DestroyComponent();
-				}
-			}
-
-			if (AActor* OwnerActor = Owner_GT.Get())
-			{
-				OwnerActor->Destroy();
-			}
+			DestroyComponentPool(Parked_GT);
 		}
 	);
 	SpawnedOwner.Reset();
@@ -533,6 +609,7 @@ void FNiagaraRendererGeometryCache::PostSystemTick_GameThread(const UNiagaraRend
 				IGeometryCacheStreamingManager::Get().RemoveStreamingComponent(PoolEntry.Component.Get());
 				Component->DestroyComponent();
 			}
+			ComponentPool.Pop(EAllowShrinking::No);
 		}
 	}
 }
