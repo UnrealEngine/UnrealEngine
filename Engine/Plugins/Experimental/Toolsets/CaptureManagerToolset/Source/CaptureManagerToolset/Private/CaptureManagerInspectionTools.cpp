@@ -3,6 +3,7 @@
 #include "CaptureManagerInspectionTools.h"
 
 #include "Results/CaptureManagerInspectionAsyncResult.h"
+#include "Results/CaptureManagerFrameReadAsyncResult.h"
 #include "CaptureManagerIngestBlueprintLibrary.h"
 
 #include "CaptureManagerTakeMetadata.h"
@@ -13,6 +14,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Utils/ParseTakeUtils.h"
 
@@ -24,7 +26,9 @@
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "ImageSequenceUtils.h"
 #include "SoundWaveTimecodeUtils.h"
-
+#include "IImageWrapperModule.h"
+#include "ImageCore.h"
+#include "Misc/FileHelper.h"
 
 namespace UE::CaptureManager::Private
 {
@@ -842,6 +846,59 @@ static FExtractionConfig MakeExtractionConfigFromSettings()
 
 	return Config;
 }
+
+static FString ReadSequenceCameraId(const UImgMediaSource* Sequence)
+{
+#if WITH_METADATA
+	if (Sequence != nullptr)
+	{
+		if (UPackage* Package = Sequence->GetPackage())
+		{
+			FMetaData& MetaData = Package->GetMetaData();
+			if (MetaData.HasValue(Sequence, TEXT("CameraId")))
+			{
+				return MetaData.GetValue(Sequence, TEXT("CameraId"));
+			}
+		}
+	}
+#endif
+
+	return FString();
+}
+
+/**
+ * Returns one label per sequence: the CameraId metadata ingest writes on the sequence asset, otherwise
+ * "<FallbackPrefix> <index>" for null sequences or sequences without that metadata. Must be called on the game thread.
+ */
+static TArray<FString> BuildSequenceCameraNames(const TArray<TObjectPtr<UImgMediaSource>>& Sequences, const TCHAR* FallbackPrefix)
+{
+	check(IsInGameThread());
+
+	TArray<FString> CameraNames;
+	CameraNames.Reserve(Sequences.Num());
+	for (int32 Index = 0; Index < Sequences.Num(); ++Index)
+	{
+		FString CameraId = ReadSequenceCameraId(Sequences[Index]);
+		if (CameraId.IsEmpty())
+		{
+			CameraId = FString::Printf(TEXT("%s %d"), FallbackPrefix, Index);
+		}
+
+		CameraNames.Add(MoveTemp(CameraId));
+	}
+
+	return CameraNames;
+}
+
+static TArray<FString> BuildImageSequenceCameraNames(const UFootageCaptureData& CaptureData)
+{
+	return BuildSequenceCameraNames(CaptureData.ImageSequences, TEXT("Camera"));
+}
+
+static TArray<FString> BuildDepthSequenceCameraNames(const UFootageCaptureData& CaptureData)
+{
+	return BuildSequenceCameraNames(CaptureData.DepthSequences, TEXT("Depth"));
+}
 }
 
 UCaptureManagerInspectionAsyncResult* UCaptureManagerInspectionTools::InspectCapturedTake(const FString& TakePath)
@@ -853,17 +910,39 @@ UCaptureManagerInspectionAsyncResult* UCaptureManagerInspectionTools::InspectCap
 	// worker: the extraction code must not touch the settings CDO off the game thread.
 	const UE::CaptureManager::FExtractionConfig Config = UE::CaptureManager::Private::MakeExtractionConfigFromSettings();
 
-	Async(EAsyncExecution::ThreadPool, [TakePath, Config, LifetimeGuard = MoveTemp(LifetimeGuard)]() mutable
-		  {
-			  ECaptureManagerInspectionError Error = ECaptureManagerInspectionError::None;
-			  FString ErrorMessage;
-			  FCaptureManagerCapturedTakeInspection Inspection = UE::CaptureManager::Private::InspectOnWorker(TakePath, Config, Error, ErrorMessage);
+	using FResult = TValueOrError<FCaptureManagerCapturedTakeInspection, FString>;
 
-			  AsyncTask(ENamedThreads::GameThread, [Inspection = MoveTemp(Inspection), Error, ErrorMessage = MoveTemp(ErrorMessage), LifetimeGuard = MoveTemp(LifetimeGuard)]() mutable
-						{
-							LifetimeGuard->Complete(MoveTemp(Inspection), Error, ErrorMessage);
-						});
-		  });
+	UE::Tasks::TTask<FResult> Executor =
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [TakePath, Config, LifetimeGuard = LifetimeGuard]() -> FResult
+	{
+		ECaptureManagerInspectionError ErrorCode = ECaptureManagerInspectionError::None;
+		FString ErrorMessage;
+		FCaptureManagerCapturedTakeInspection Inspection = UE::CaptureManager::Private::InspectOnWorker(TakePath, Config, ErrorCode, ErrorMessage);
+
+		if (ErrorCode != ECaptureManagerInspectionError::None)
+		{
+			return MakeError(MoveTemp(ErrorMessage));
+		}
+		
+		return MakeValue(MoveTemp(Inspection));
+	}, UE::Tasks::ETaskPriority::BackgroundNormal);
+
+	UE::Tasks::FTask ResultHandler = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Executor, LifetimeGuard = LifetimeGuard]() mutable
+	{
+		check(IsInGameThread());
+
+		FResult ExecutionResult = MoveTemp(Executor.GetResult());
+
+		if (ExecutionResult.HasError())
+		{
+			LifetimeGuard->SetError(ExecutionResult.StealError());
+		}
+		else
+		{
+			LifetimeGuard->SetValue(ExecutionResult.StealValue());
+		}
+
+	}, Executor, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 
 	return Result;
 }
@@ -894,6 +973,71 @@ FCaptureManagerFootageCaptureInspection UCaptureManagerInspectionTools::InspectF
 		AddTruncationFinding(OutInspection, ECaptureManagerInspectedField::Calibration, TEXT("Calibration list reached its cap; additional calibrations were omitted."), ECaptureManagerFindingSeverity::Warning);
 	}
 
+	const TArray<FString> ImageSequenceCameraNames = BuildImageSequenceCameraNames(*CaptureData);
+	const TArray<FString> DepthSequenceCameraNames = BuildDepthSequenceCameraNames(*CaptureData);
+
+	TMap<const UImgMediaSource*, int32> FirstImageSequenceIndices;
+	for (int32 Index = 0; Index < CaptureData->ImageSequences.Num(); ++Index)
+	{
+		const TObjectPtr<UImgMediaSource>& Sequence = CaptureData->ImageSequences[Index];
+		if (Sequence == nullptr)
+		{
+			continue;
+		}
+
+		if (const int32* FirstIndex = FirstImageSequenceIndices.Find(Sequence.Get()))
+		{
+			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Warning, ECaptureManagerFindingKind::InvalidValue, ECaptureManagerInspectedField::CandidateStreams, ImageSequenceCameraNames[Index], FString::Printf(TEXT("ImageSequences[%d] duplicates ImageSequences[%d] ('%s')."), Index, *FirstIndex, *Sequence->GetPathName()));
+		}
+		else
+		{
+			FirstImageSequenceIndices.Add(Sequence.Get(), Index);
+		}
+	}
+
+	TMap<const UImgMediaSource*, int32> FirstDepthSequenceIndices;
+	for (int32 Index = 0; Index < CaptureData->DepthSequences.Num(); ++Index)
+	{
+		const TObjectPtr<UImgMediaSource>& Sequence = CaptureData->DepthSequences[Index];
+		if (Sequence == nullptr)
+		{
+			continue;
+		}
+
+		if (const int32* ImageIndex = FirstImageSequenceIndices.Find(Sequence.Get()))
+		{
+			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Error, ECaptureManagerFindingKind::InvalidValue, ECaptureManagerInspectedField::CandidateStreams, DepthSequenceCameraNames[Index], FString::Printf(TEXT("DepthSequences[%d] references the same asset as ImageSequences[%d] ('%s')."), Index, *ImageIndex, *Sequence->GetPathName()));
+		}
+
+		if (const int32* FirstDepthIndex = FirstDepthSequenceIndices.Find(Sequence.Get()))
+		{
+			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Warning, ECaptureManagerFindingKind::InvalidValue, ECaptureManagerInspectedField::CandidateStreams, DepthSequenceCameraNames[Index], FString::Printf(TEXT("DepthSequences[%d] duplicates DepthSequences[%d] ('%s')."), Index, *FirstDepthIndex, *Sequence->GetPathName()));
+		}
+		else
+		{
+			FirstDepthSequenceIndices.Add(Sequence.Get(), Index);
+		}
+	}
+
+	TMap<const USoundWave*, int32> FirstAudioTrackIndices;
+	for (int32 Index = 0; Index < CaptureData->AudioTracks.Num(); ++Index)
+	{
+		USoundWave* AudioTrack = CaptureData->AudioTracks[Index];
+		if (AudioTrack == nullptr)
+		{
+			continue;
+		}
+
+		if (const int32* FirstIndex = FirstAudioTrackIndices.Find(AudioTrack))
+		{
+			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Warning, ECaptureManagerFindingKind::InvalidValue, ECaptureManagerInspectedField::CandidateStreams, FString::Printf(TEXT("Audio %d"), Index), FString::Printf(TEXT("AudioTracks[%d] duplicates AudioTracks[%d] ('%s')."), Index, *FirstIndex, *AudioTrack->GetPathName()));
+		}
+		else
+		{
+			FirstAudioTrackIndices.Add(AudioTrack, Index);
+		}
+	}
+
 	int32 SkippedCandidates = 0;
 	for (int32 Index = 0; Index < CaptureData->ImageSequences.Num(); ++Index)
 	{
@@ -905,11 +1049,11 @@ FCaptureManagerFootageCaptureInspection UCaptureManagerInspectionTools::InspectF
 		if (Sequence == nullptr)
 		{
 			++SkippedCandidates;
-			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Error, ECaptureManagerFindingKind::InvalidValue, ECaptureManagerInspectedField::CandidateStreams, FString::Printf(TEXT("Camera_%d"), Index), TEXT("Image sequence entry is null."));
+			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Error, ECaptureManagerFindingKind::InvalidValue, ECaptureManagerInspectedField::CandidateStreams, ImageSequenceCameraNames[Index], TEXT("Image sequence entry is null."));
 			continue;
 		}
 		FCaptureManagerInspectionStream& Stream = OutInspection.Streams.AddDefaulted_GetRef();
-		Stream.CameraName = FString::Printf(TEXT("Camera_%d"), Index);
+		Stream.CameraName = ImageSequenceCameraNames[Index];
 		Stream.MediaCategory = ECaptureManagerMediaCategory::ImageSequence;
 		Stream.FilePath = Sequence->GetFullPath();
 		Stream.StartTimecode = Sequence->StartTimecode;
@@ -951,11 +1095,11 @@ FCaptureManagerFootageCaptureInspection UCaptureManagerInspectionTools::InspectF
 		if (Sequence == nullptr)
 		{
 			++SkippedCandidates;
-			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Error, ECaptureManagerFindingKind::InvalidValue, ECaptureManagerInspectedField::CandidateStreams, FString::Printf(TEXT("Depth_%d"), Index), TEXT("Depth sequence entry is null."));
+			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Error, ECaptureManagerFindingKind::InvalidValue, ECaptureManagerInspectedField::CandidateStreams, DepthSequenceCameraNames[Index], TEXT("Depth sequence entry is null."));
 			continue;
 		}
 		FCaptureManagerInspectionStream& Stream = OutInspection.Streams.AddDefaulted_GetRef();
-		Stream.CameraName = FString::Printf(TEXT("Depth_%d"), Index);
+		Stream.CameraName = DepthSequenceCameraNames[Index];
 		Stream.MediaCategory = ECaptureManagerMediaCategory::Depth;
 		Stream.FilePath = Sequence->GetFullPath();
 		Stream.StartTimecode = Sequence->StartTimecode;
@@ -997,12 +1141,12 @@ FCaptureManagerFootageCaptureInspection UCaptureManagerInspectionTools::InspectF
 		if (AudioTrack == nullptr)
 		{
 			++SkippedCandidates;
-			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Error, ECaptureManagerFindingKind::InvalidValue, ECaptureManagerInspectedField::CandidateStreams, FString::Printf(TEXT("Audio_%d"), Index), TEXT("Audio track entry is null."));
+			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Error, ECaptureManagerFindingKind::InvalidValue, ECaptureManagerInspectedField::CandidateStreams, FString::Printf(TEXT("Audio %d"), Index), TEXT("Audio track entry is null."));
 			continue;
 		}
 
 		FCaptureManagerInspectionStream& Stream = OutInspection.Streams.AddDefaulted_GetRef();
-		Stream.CameraName = FString::Printf(TEXT("Audio_%d"), Index);
+		Stream.CameraName = FString::Printf(TEXT("Audio %d"), Index);
 		Stream.MediaCategory = ECaptureManagerMediaCategory::Audio;
 		Stream.FilePath = AudioTrack->GetPathName();
 		// Capture Manager audio assets are guaranteed to originate from the WAV-only pipeline.
@@ -1034,4 +1178,137 @@ FCaptureManagerFootageCaptureInspection UCaptureManagerInspectionTools::InspectF
 	}
 
 	return OutInspection;
+}
+
+UCaptureManagerFrameReadAsyncResult* UCaptureManagerInspectionTools::ReadFootageCaptureFrame(
+	UFootageCaptureData* CaptureData,
+	int32 CameraIndex,
+	int32 FrameIndex,
+	int32 MaxEdgePixels)
+{
+	UCaptureManagerFrameReadAsyncResult* Result = NewObject<UCaptureManagerFrameReadAsyncResult>();
+
+	if (CaptureData == nullptr)
+	{
+		Result->SetError(TEXT("InvalidCaptureData: A valid UFootageCaptureData asset is required."));
+		return Result;
+	}
+
+	if (!CaptureData->ImageSequences.IsValidIndex(CameraIndex))
+	{
+		Result->SetError(FString::Printf(TEXT("CameraIndexOutOfRange: CameraIndex %d is invalid. Asset has %d camera image sequence(s)."),
+			CameraIndex, CaptureData->ImageSequences.Num()));
+		return Result;
+	}
+
+	const TObjectPtr<UImgMediaSource>& Sequence = CaptureData->ImageSequences[CameraIndex];
+	if (Sequence == nullptr)
+	{
+		Result->SetError(FString::Printf(TEXT("InvalidImageSequence: Image sequence at camera index %d is null."), CameraIndex));
+		return Result;
+	}
+
+	const FString SequencePath = Sequence->GetFullPath();
+
+	// A fresh module load is only allowed on the game thread; the worker then gets the already-loaded module.
+	FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+
+	const int32 ClampedMaxEdge = FMath::Clamp(MaxEdgePixels, 128, 2048);
+	const FString CameraName = UE::CaptureManager::Private::BuildImageSequenceCameraNames(*CaptureData)[CameraIndex];
+
+	TStrongObjectPtr<UCaptureManagerFrameReadAsyncResult> LifetimeGuard(Result);
+
+	using FResult = TValueOrError<FCaptureManagerFrameReadValue, FString>;
+	UE::Tasks::TTask<FResult> Executor = 
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [SequencePath, CameraIndex, CameraName, FrameIndex, ClampedMaxEdge, LifetimeGuard = LifetimeGuard]() -> FResult
+	{
+		if (SequencePath.IsEmpty() || !IFileManager::Get().DirectoryExists(*SequencePath))
+		{
+			return MakeError(FString::Printf(TEXT("SequenceDirectoryNotFound: Directory '%s' does not exist."), *SequencePath));
+		}
+
+		TArray<FString> ImageFiles;
+		if (!FImageSequenceUtils::GetImageSequenceFilesFromPath(SequencePath, ImageFiles, true) || ImageFiles.IsEmpty())
+		{
+			return MakeError(FString::Printf(TEXT("NoImagesFound: No image files found in sequence directory '%s'."), *SequencePath));
+		}
+
+		if (!ImageFiles.IsValidIndex(FrameIndex))
+		{
+			return MakeError(FString::Printf(TEXT("FrameIndexOutOfRange: Requested frame index %d is out of range [0, %d)."),
+				FrameIndex, ImageFiles.Num()));
+		}
+
+		const FString SelectedFileName = ImageFiles[FrameIndex];
+		const FString FullFilePath = FPaths::Combine(SequencePath, SelectedFileName);
+
+		TArray64<uint8> FileBytes;
+		if (!FFileHelper::LoadFileToArray(FileBytes, *FullFilePath))
+		{
+			return MakeError(FString::Printf(TEXT("FileReadFailed: Failed to read file '%s'."), *FullFilePath));
+		}
+
+		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+		if (ImageWrapperModule.DetectImageFormat(FileBytes.GetData(), FileBytes.Num()) == EImageFormat::EXR)
+		{
+			return MakeError(FString::Printf(TEXT("UnsupportedImageFormat: Unsupported image format detected '%s'."), *FullFilePath));
+		}
+
+		FImage DecodedImage;
+		if (!ImageWrapperModule.DecompressImage(FileBytes.GetData(), FileBytes.Num(), DecodedImage))
+		{
+			return MakeError(FString::Printf(TEXT("ImageDecodeFailed: Failed to decode image '%s'."), *FullFilePath));
+		}
+
+		const int32 LongestEdge = FMath::Max(DecodedImage.SizeX, DecodedImage.SizeY);
+		if (LongestEdge > ClampedMaxEdge)
+		{
+			const double Scale = static_cast<double>(ClampedMaxEdge) / static_cast<double>(LongestEdge);
+			const int32 NewX = FMath::Max(1, FMath::RoundToInt32(DecodedImage.SizeX * Scale));
+			const int32 NewY = FMath::Max(1, FMath::RoundToInt32(DecodedImage.SizeY * Scale));
+
+			FImage ResizedImage;
+			FImageCore::ResizeImageAllocDest(DecodedImage, ResizedImage, NewX, NewY);
+			DecodedImage = MoveTemp(ResizedImage);
+		}
+
+		FToolsetImage ToolsetImage;
+		if (!ToolsetImage.SetFromImageView(DecodedImage, true))
+		{
+			return MakeError(FString::Printf(TEXT("ImageEncodeFailed: Failed to encode image '%s' into ToolsetImage format."), *FullFilePath));
+		}
+
+		ToolsetImage.Label = FString::Printf(TEXT("%s - Frame %d"), *CameraName, FrameIndex);
+
+		FCaptureManagerFrameReadValue ResultValue;
+		ResultValue.CameraIndex = CameraIndex;
+		ResultValue.CameraName = CameraName;
+		ResultValue.FrameIndex = FrameIndex;
+		ResultValue.SourceFileName = SelectedFileName;
+		ResultValue.Width = DecodedImage.SizeX;
+		ResultValue.Height = DecodedImage.SizeY;
+		ResultValue.Image = MoveTemp(ToolsetImage);
+
+		return MakeValue(MoveTemp(ResultValue));
+
+	}, UE::Tasks::ETaskPriority::BackgroundNormal);
+
+	UE::Tasks::FTask ResultHandler = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Executor, LifetimeGuard = LifetimeGuard]() mutable
+	{
+		check(IsInGameThread());
+
+		FResult ExecutionResult = MoveTemp(Executor.GetResult());
+
+		if (ExecutionResult.HasError())
+		{
+			LifetimeGuard->SetError(ExecutionResult.StealError());
+		}
+		else
+		{
+			LifetimeGuard->SetValue(ExecutionResult.StealValue());
+		}
+
+	}, Executor, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+
+	return Result;
 }

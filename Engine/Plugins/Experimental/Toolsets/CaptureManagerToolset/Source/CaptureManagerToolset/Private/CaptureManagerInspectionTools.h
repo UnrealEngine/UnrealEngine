@@ -64,4 +64,34 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "CaptureManager|Inspection")
 	static FCaptureManagerFootageCaptureInspection InspectFootageCapture(UFootageCaptureData* CaptureData);
+
+	/**
+	 * Reads one decoded camera frame from an already-ingested FootageCaptureData asset for visual review.
+	 * Use when asked to describe or inspect capture content (e.g., checking composition, verifying if a frame
+	 * contains a full body vs. face only, or evaluating expressions to select a neutral frame).
+	 *
+	 * This returns a single still image, not continuous video or audio. To evaluate motion or select a neutral
+	 * frame across a take, sample representative frame indices across the sequence via separate calls.
+	 *
+	 * @param CaptureData    The ingested FootageCaptureData asset. Required.
+	 * @param CameraIndex    Zero-based camera index into the arbitrary-length CaptureData->ImageSequences
+	 *                       array (e.g., 0 for mono, 0/1 for stereo, or higher for multi-camera rigs).
+	 *                       Reads RGB image sequences only; depth sequences are not accessed by this tool.
+	 * @param FrameIndex     Zero-based index into the image files on disk, sorted by filename frame number
+	 *                       (0 is the first file). It is not a timecode or take frame number.
+	 * @param MaxEdgePixels  Longest edge clamp for the returned image (128 to 2048, Default: 512). The default
+	 *                       is sized for vision model inspection without excessive payload overhead.
+	 * @return Pending result object. Value is present only on success, containing the decoded frame image and
+	 *         its source identity. On failure, Value is not populated and the result completes with an error:
+	 *         InvalidCaptureData, CameraIndexOutOfRange, and InvalidImageSequence fail immediately on game-thread
+	 *         validation; SequenceDirectoryNotFound, NoImagesFound, FrameIndexOutOfRange, FileReadFailed,
+	 *         UnsupportedImageFormat, ImageDecodeFailed, and ImageEncodeFailed are reported when the result
+	 *         resolves asynchronously.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "CaptureManager|Inspection")
+	static class UCaptureManagerFrameReadAsyncResult* ReadFootageCaptureFrame(
+		UFootageCaptureData* CaptureData,
+		int32 CameraIndex,
+		int32 FrameIndex,
+		int32 MaxEdgePixels = 512);
 };

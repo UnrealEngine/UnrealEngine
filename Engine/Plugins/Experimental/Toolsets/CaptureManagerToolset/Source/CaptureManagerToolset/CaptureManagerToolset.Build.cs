@@ -24,6 +24,8 @@ public class CaptureManagerToolset : ModuleRules
 			"DataIngestCore",
 			"CaptureManagerTakeMetadata",
 			"ImgMedia",
+			"ImageCore",
+			"ImageWrapper",
 			"CaptureManagerEditorSettings"
 		});
 	}
