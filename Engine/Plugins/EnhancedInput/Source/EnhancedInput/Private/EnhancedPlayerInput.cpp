@@ -524,15 +524,14 @@ void UEnhancedPlayerInput::ProcessActionMappingEvent(
 	// Update values and triggers for all actionable mappings each frame
 	FTriggerStateTracker TriggerStateTracker;
 
-	// Reset action data on the first event processed for the action this tick.
-	bool bResetActionData = !ActionsWithEventsThisTick.Contains(Action);
-
 	// If the key state is changing or the key is actuated and being held (and not coming back up this tick) recalculate its value and resulting trigger state.
 	if (KeyEvent != EKeyEvent::None || bHasAlwaysTickTrigger)
 	{
-		if (bResetActionData)
+		// Reset action data on the first event processed for the action this tick.
+		bool bActionAlreadyHadEvents = false;
+		ActionsWithEventsThisTick.FindOrAdd(Action, &bActionAlreadyHadEvents);
+		if (!bActionAlreadyHadEvents)
 		{
-			ActionsWithEventsThisTick.Add(Action);
 			ActionData.Value.Reset();	// TODO: what if default value isn't 0 (e.g. bool value with negate modifier). Move reset out to a pre-pass? This may be confusing as triggering requires key interaction for value processing for performance reasons.
 		}
 
