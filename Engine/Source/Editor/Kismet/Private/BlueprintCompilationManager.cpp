@@ -3568,7 +3568,14 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 	const bool bIsInActualLoadingThread = IsInActualLoadingThread();
 	for (TObjectIterator<UObjectRedirector> Itr; Itr; ++Itr)
 	{
-		if (Itr->DestinationObject && 
+		// Skip loaded redirectors that are still being deserialized, DestinationObject is not stable until RF_LoadCompleted is set.
+		// Redirectors created in memory (i.e. rename, consolidate) never get RF_WasLoaded and must still be patched.
+		if (Itr->HasAnyFlags(RF_WasLoaded) && !Itr->HasAnyFlags(RF_LoadCompleted, std::memory_order_acquire))
+		{
+			continue;
+		}
+
+		if (Itr->DestinationObject &&
 			Itr->DestinationObject->HasAnyFlags(RF_ClassDefaultObject|RF_ArchetypeObject))
 		{
 			// When we're in the loading thread, we limit the replacements to UObjectRedirector that the loader thread owns since
@@ -4650,4 +4657,3 @@ static struct FBlueprintCompilationManagerDefaultValueHookRegistrar
 } GBlueprintCompilationManagerDefaultValueHookRegistrar_Instance;
 
 #undef LOCTEXT_NAMESPACE
-
