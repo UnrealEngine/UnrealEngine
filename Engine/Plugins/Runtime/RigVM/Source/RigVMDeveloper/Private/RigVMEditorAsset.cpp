@@ -918,7 +918,7 @@ bool IRigVMEditorAssetInterface::TryImportGraphFromText(const FString& InClipboa
             FunctionLibraryController->RequestLocalizeFunctionDelegate,
             FRigVMController_RequestLocalizeFunctionDelegate::CreateLambda([this](FRigVMGraphFunctionIdentifier& InFunctionToLocalize)
             {
-            	BroadcastRequestLocalizeFunctionDialog(InFunctionToLocalize);
+            	BroadcastRequestLocalizeFunctionDialog(InFunctionToLocalize, true);
 				const URigVMLibraryNode* LocalizedFunctionNode = GetLocalFunctionLibrary()->FindPreviouslyLocalizedFunction(InFunctionToLocalize);
 				return LocalizedFunctionNode != nullptr;
             })
