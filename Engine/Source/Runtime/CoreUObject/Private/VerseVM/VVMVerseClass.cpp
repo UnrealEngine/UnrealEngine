@@ -861,6 +861,14 @@ struct FInitializedPropertyVisitor
 
 		VisitedPropValues.Add(Data.PropertyData);
 
+		// Soft, weak and lazy object references never own subobjects created by the CDO, so there is nothing to track
+		// behind them. Stepping into one resolves its target only when that object happens to be in memory, which reads
+		// an object in another package and, when cooking, records a load-order-dependent build dependency on it.
+		if (Property->IsA<FObjectPropertyBase>() && !Property->IsA<FObjectProperty>())
+		{
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+
 		if (bIsInCDO && bIsCreatedByCDO)
 		{
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
