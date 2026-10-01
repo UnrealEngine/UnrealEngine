@@ -34,6 +34,7 @@
 #include "Stats/StatsTrace.h"
 #include "UObject/EnumProperty.h"
 #include "Iris/IrisConfig.h"
+#include "Net/Core/GroupedRepNotify.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
 #include <type_traits>
@@ -4697,19 +4698,59 @@ void FRepLayout::CallRepNotifies(FReceivingRepState* RepState, UObject* Object) 
 		}
 
 		const FRepParentCmd& Parent = Parents[RepProperty->RepIndex];
-		const int32 NumParms = RepNotifyFunc->NumParms;
+		const bool bIsGroupedRepNotify = RepProperty->HasAnyPropertyFlags(CPF_GroupedRepNotify);
+		if (bIsGroupedRepNotify && Parent.RepNotifyNumParams == INDEX_NONE)
+		{
+			// The grouped RepNotify signature was rejected when the layout was built.
+			continue;
+		}
+
+		// A grouped RepNotify receives the changed property rather than the previous value, so it is handled like a RepNotify without parameters.
+		const int32 NumParms = !bIsGroupedRepNotify ? RepNotifyFunc->NumParms : 0;
 
 		switch (NumParms)
 		{
 			case 0:
 			{
-				Object->ProcessEvent(RepNotifyFunc, nullptr);
+				if (!bIsGroupedRepNotify)
+				{
+					Object->ProcessEvent(RepNotifyFunc, nullptr);
+				}
+				else if (RepProperty->ArrayDim == 1)
+				{
+					FGroupedRepNotifyInfo GroupedRepNotifyInfo(RepProperty, (ObjectData + Parent).Data, 0);
+					Object->ProcessEvent(RepNotifyFunc, &GroupedRepNotifyInfo);
+				}
+				else
+				{
+					// Only the array property is queued so we find which index changed by diffing the object against the shadow state.
+					const uint8* ShadowElements = (ShadowData + Parent).Data;
+					const uint8* ObjectElements = (ObjectData + Parent).Data;
+					const int32 ElementSize = RepProperty->GetElementSize();
+
+					TArray<int32, TInlineAllocator<16>> ChangedArrayIndices;
+					for (int32 ArrayIndex = 0; ArrayIndex < RepProperty->ArrayDim; ++ArrayIndex)
+					{
+						if (!RepProperty->Identical(ShadowElements + ArrayIndex * ElementSize, ObjectElements + ArrayIndex * ElementSize))
+						{
+							ChangedArrayIndices.Add(ArrayIndex);
+						}
+					}
+
+					for (const int32 ArrayIndex : ChangedArrayIndices)
+					{
+						FGroupedRepNotifyInfo GroupedRepNotifyInfo(RepProperty, ObjectElements + ArrayIndex * ElementSize, ArrayIndex);
+						Object->ProcessEvent(RepNotifyFunc, &GroupedRepNotifyInfo);
+					}
+				}
 
 				// TODO CopyCompleteValue no matter the field is replicated or not
 				// will be a performance regression for any RepNotify arrays.
 				// One fix is to track the incoming changelist and then resize the array and 
 				// recursively copy over only the fields we care about.
-				if (EnumHasAnyFlags(Parent.Flags, ERepParentFlags::HasDynamicArrayProperties) && !EnumHasAnyFlags(Parent.Flags, ERepParentFlags::IsFastArray))
+				// A grouped C array is diffed against the shadow state on the next receive, so it is always copied too.
+				const bool bIsGroupedStaticArray = bIsGroupedRepNotify && RepProperty->ArrayDim > 1;
+				if ((bIsGroupedStaticArray || EnumHasAnyFlags(Parent.Flags, ERepParentFlags::HasDynamicArrayProperties)) && !EnumHasAnyFlags(Parent.Flags, ERepParentFlags::IsFastArray))
 				{
 					RepProperty->CopyCompleteValue(ShadowData + Parent, ObjectData + Parent);
 				}
@@ -6314,7 +6355,22 @@ void FRepLayout::InitFromClass(
 
 		if (UFunction* RepNotifyFunc = InObjectClass->FindFunctionByName(RepParentCmd.Property->RepNotifyFunc))
 		{
-			RepParentCmd.RepNotifyNumParams = RepNotifyFunc->NumParms;
+			if (!RepParentCmd.Property->HasAnyPropertyFlags(CPF_GroupedRepNotify))
+			{
+				RepParentCmd.RepNotifyNumParams = RepNotifyFunc->NumParms;
+			}
+			else if (EnumHasAnyFlags(RepParentCmd.Flags, ERepParentFlags::IsFastArray))
+			{
+				ensureMsgf(false, TEXT("%s is flagged CPF_GroupedRepNotify, which is not supported on FastArraySerializer properties"), *RepParentCmd.Property->GetPathName());
+			}
+			else if (UE::Net::IsValidGroupedRepNotify(RepNotifyFunc))
+			{
+				RepParentCmd.RepNotifyNumParams = 0;
+			}
+			else
+			{
+				ensureMsgf(false, TEXT("%s is flagged CPF_GroupedRepNotify but the signature of %s is invalid. It should only take a single FGroupedRepNotifyInfo parameter"), *RepParentCmd.Property->GetPathName(), *RepNotifyFunc->GetPathName());
+			}
 		}
 
 		if (!EnumHasAnyFlags(RepParentCmd.Flags, ERepParentFlags::IsCustomDelta))

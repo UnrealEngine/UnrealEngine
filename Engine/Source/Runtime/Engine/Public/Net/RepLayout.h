@@ -827,7 +827,7 @@ public:
 	ELifetimeRepNotifyCondition RepNotifyCondition;
 
 	/**
-	 * Number of parameters that we need to pass to the RepNotify function (if any).
+	 * Number of previous-value parameters that we need to pass to the RepNotify function (if any).
 	 * If this value is INDEX_NONE, it means there is no RepNotify function associated
 	 * with the property.
 	 */

@@ -4735,7 +4735,7 @@ COREUOBJECT_API TArray<const TCHAR*> ParsePropertyFlags(EPropertyFlags InFlags)
 		TEXT("CPF_InstancedReference"),
 		TEXT("CPF_ExperimentalExternalObjects"),
 		TEXT("CPF_DuplicateTransient"),
-		TEXT("0x0000000000400000"),
+		TEXT("CPF_GroupedRepNotify"),
 		TEXT("0x0000000000800000"),
 		TEXT("CPF_SaveGame"),	
 		TEXT("CPF_NoClear"),

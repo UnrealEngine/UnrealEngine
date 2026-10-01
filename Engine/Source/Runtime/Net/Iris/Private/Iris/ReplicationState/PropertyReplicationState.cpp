@@ -8,6 +8,7 @@
 #include "Iris/ReplicationState/InternalReplicationStateDescriptorUtils.h"
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Net/Core/GroupedRepNotify.h"
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/Core/Trace/NetDebugName.h"
@@ -501,14 +502,16 @@ void FPropertyReplicationState::CallRepNotifies(void* RESTRICT DstData, const FC
 			if (RepNotifyFunction && (bIsInitState || IsDirty(MemberIt)))
 			{
 				const FProperty* Property = MemberProperties[MemberIt];
-				// If this is the same property we already processed it's yet another element in a C array.
-				if (Property == LastPropertyWithRepNotify)
+				const bool bIsGroupedRepNotify = EnumHasAnyFlags(Descriptor->MemberTraitsDescriptors[MemberIt].Traits, EReplicationStateMemberTraits::HasGroupedRepNotify);
+
+				// If this is the same property we already processed it's yet another element in a C array. A grouped RepNotify is called once per changed element instead.
+				if (!bIsGroupedRepNotify && Property == LastPropertyWithRepNotify)
 				{
 					checkSlow(MemberPropertyDescriptor.ArrayIndex > 0);
 					continue;
 				}
 
-				// For C arrays the RepNotify is for the entire array, not an individual element.
+				// For C arrays a regular RepNotify is for the entire array, not an individual element.
 				const FReplicationStateMemberDescriptor& MemberDescriptor = MemberDescriptors[MemberIt];
 				const uint32 ExternalMemberOffset = MemberDescriptors[MemberIt].ExternalMemberOffset;
 				
@@ -536,7 +539,16 @@ void FPropertyReplicationState::CallRepNotifies(void* RESTRICT DstData, const FC
 
 					// We only want to call RepNotify once for c-arrays
 					LastPropertyWithRepNotify = Property;
-					Object->ProcessEvent(const_cast<UFunction*>(RepNotifyFunction), const_cast<uint8*>(PrevValuePtr));
+					if (!bIsGroupedRepNotify)
+					{
+						Object->ProcessEvent(const_cast<UFunction*>(RepNotifyFunction), const_cast<uint8*>(PrevValuePtr));
+					}
+					else
+					{
+						const int32 ArrayIndex = MemberPropertyDescriptor.ArrayIndex;
+						FGroupedRepNotifyInfo GroupedRepNotifyInfo(Property, Property->ContainerPtrToValuePtr<void>(Object, ArrayIndex), ArrayIndex);
+						Object->ProcessEvent(const_cast<UFunction*>(RepNotifyFunction), &GroupedRepNotifyInfo);
+					}
 				}
 
 #if !UE_BUILD_SHIPPING

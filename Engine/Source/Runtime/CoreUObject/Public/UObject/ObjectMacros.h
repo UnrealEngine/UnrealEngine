@@ -453,7 +453,7 @@ enum EPropertyFlags : uint64
 	CPF_InstancedReference				= 0x0000000000080000,	///< Property is a component references.
 	CPF_ExperimentalExternalObjects		= 0x0000000000100000,	///< Property saves objects in separate files, breaks hard links and reload them based on discovery.
 	CPF_DuplicateTransient				= 0x0000000000200000,	///< Property should always be reset to the default value during any type of duplication (copy/paste, binary duplication, etc.)
-	//CPF_								= 0x0000000000400000,	///< 
+	CPF_GroupedRepNotify				= 0x0000000000400000,	///< Replicated property that triggers an OnRep function that is reused across multiple properties.
 	//CPF_    							= 0x0000000000800000,	///< 
 	CPF_SaveGame						= 0x0000000001000000,	///< Property should be serialized for save games, this is only checked for game-specific archives with ArIsSaveGame
 	CPF_NoClear							= 0x0000000002000000,	///< Hide clear button.

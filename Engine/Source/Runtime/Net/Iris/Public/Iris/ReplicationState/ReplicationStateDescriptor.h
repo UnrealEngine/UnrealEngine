@@ -49,6 +49,7 @@ enum class EReplicationStateMemberTraits : uint16
 	HasRepNotifyAlways = HasConnectionSpecificSerialization << 1U,
 	UseSerializerIsEqual = HasRepNotifyAlways << 1U,
 	HasPushBasedDirtiness = UseSerializerIsEqual << 1U,
+	HasGroupedRepNotify = HasPushBasedDirtiness << 1U,
 };
 ENUM_CLASS_FLAGS(EReplicationStateMemberTraits);
 

@@ -1070,7 +1070,11 @@ namespace EpicGames.Core
 		/// </summary>
 		DuplicateTransient = 0x0000000000200000,
 
-		// Unused = 0x0000000000400000,
+		/// <summary>
+		/// Replicated property that triggers an OnRep function that is reused across multiple properties.
+		/// </summary>
+		GroupedRepNotify = 0x0000000000400000,
+
 		// Unused = 0x0000000000800000,
 
 		/// <summary>

@@ -7,6 +7,7 @@
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/Core/MemoryLayoutUtil.h"
+#include "Net/Core/GroupedRepNotify.h"
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/Misc/NetCVars.h"
 #include "Net/Core/Trace/NetDebugName.h"
@@ -106,6 +107,7 @@ enum class EMemberPropertyTraits : uint32
 	HasConnectionSpecificSerialization	= IsInvalidFastArray << 1U,
 	HasPushBasedDirtiness				= HasConnectionSpecificSerialization << 1U,
 	UseSerializerIsEqual				= HasPushBasedDirtiness << 1U,
+	HasGroupedRepNotify					= UseSerializerIsEqual << 1U,
 };
 ENUM_CLASS_FLAGS(EMemberPropertyTraits);
 
@@ -1228,6 +1230,7 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberTraitsDescriptors(FR
 		CurrentMemberTraitsDescriptor->Traits |= (EnumHasAnyFlags(Info.Traits, EMemberPropertyTraits::RepNotifyAlways) ? EReplicationStateMemberTraits::HasRepNotifyAlways : EReplicationStateMemberTraits::None);
 		CurrentMemberTraitsDescriptor->Traits |= (EnumHasAnyFlags(Info.Traits, EMemberPropertyTraits::UseSerializerIsEqual) ? EReplicationStateMemberTraits::UseSerializerIsEqual : EReplicationStateMemberTraits::None);
 		CurrentMemberTraitsDescriptor->Traits |= (EnumHasAnyFlags(Info.Traits, EMemberPropertyTraits::HasPushBasedDirtiness) ? EReplicationStateMemberTraits::HasPushBasedDirtiness : EReplicationStateMemberTraits::None);
+		CurrentMemberTraitsDescriptor->Traits |= (EnumHasAnyFlags(Info.Traits, EMemberPropertyTraits::HasGroupedRepNotify) ? EReplicationStateMemberTraits::HasGroupedRepNotify : EReplicationStateMemberTraits::None);
 		++CurrentMemberTraitsDescriptor;
 	}
 
@@ -2138,7 +2141,37 @@ void FPropertyReplicationStateDescriptorBuilder::GetIrisPropertyTraits(FMemberPr
 			{
 				Traits |= Data->RepNotifyCondition == ELifetimeRepNotifyCondition::REPNOTIFY_OnChanged ? EMemberPropertyTraits::RepNotifyOnChanged : EMemberPropertyTraits::None;
 				Traits |= Data->RepNotifyCondition == ELifetimeRepNotifyCondition::REPNOTIFY_Always ? EMemberPropertyTraits::RepNotifyAlways : EMemberPropertyTraits::None;
-				Traits |= PropertyRepNotifyFunction->NumParms > 0 ? EMemberPropertyTraits::NeedPreviousState : EMemberPropertyTraits::None;
+
+				if (Property->HasAnyPropertyFlags(CPF_GroupedRepNotify))
+				{
+					// TODO: Exclude this validation from shipping (or all) code once we confirm UHT/Verse will validate the signature before applying the trait.
+					// FastArray fragments call their RepNotify without parameters, so they cannot pass a FGroupedRepNotifyInfo.
+					const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+					const bool bIsFastArray = StructProperty && StructProperty->Struct->IsChildOf(FFastArraySerializer::StaticStruct());
+					const bool bIsValidFunction = UE::Net::IsValidGroupedRepNotify(PropertyRepNotifyFunction);
+					if (!bIsFastArray && bIsValidFunction)
+					{
+						Traits |= EMemberPropertyTraits::HasGroupedRepNotify;
+					}
+					else
+					{
+						Traits &= ~(EMemberPropertyTraits::RepNotifyAlways | EMemberPropertyTraits::RepNotifyOnChanged);
+
+						if (bIsFastArray)
+						{
+							ensureMsgf(false, TEXT("%s is flagged CPF_GroupedRepNotify, which is not supported on FastArraySerializer properties"), *Property->GetPathName());
+						}
+						else
+						{
+							ensureMsgf(false, TEXT("%s is flagged CPF_GroupedRepNotify but the signature of %s is invalid. It should only take a single FGroupedRepNotifyInfo parameter"), *Property->GetPathName(), *PropertyRepNotifyFunction->GetPathName());
+						}
+						PropertyRepNotifyFunction = nullptr;
+					}
+				}
+				else
+				{
+					Traits |= PropertyRepNotifyFunction->NumParms > 0 ? EMemberPropertyTraits::NeedPreviousState : EMemberPropertyTraits::None;
+				}
 			}
 			else
 			{
