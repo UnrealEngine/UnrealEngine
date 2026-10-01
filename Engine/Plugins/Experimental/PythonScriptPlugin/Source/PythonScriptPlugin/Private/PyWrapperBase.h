@@ -20,6 +20,9 @@ extern PyTypeObject PyWrapperBaseType;
 /** Initialize the PyWrapperBase types and add them to the given Python module */
 void InitializePyWrapperBase(PyGenUtil::FNativePythonModule& ModuleInfo);
 
+/** Forget the Python objects owned by PyWrapperBase; must run after Py_Finalize */
+void ShutdownPyWrapperBase();
+
 /** Base type for all Unreal exposed instances */
 struct FPyWrapperBase
 {

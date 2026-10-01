@@ -15,6 +15,7 @@
 #include "PyMethodWithClosure.h"
 #include "PyReferenceCollector.h"
 #include "PyUtil.h"
+#include "PyWrapperBase.h"
 #include "PyWrapperTypeRegistry.h"
 #include "EngineAnalytics.h"
 #include "Interfaces/IAnalyticsProvider.h"
@@ -1638,6 +1639,7 @@ void FPythonScriptPlugin::ShutdownPython()
 		Py_Finalize();
 	}
 
+	ShutdownPyWrapperBase();
 	ShutdownPyWrappers();
 	PyUtil::ShutdownScriptExceptionCapture();
 	FPyReferenceCollector::Get().Shutdown();

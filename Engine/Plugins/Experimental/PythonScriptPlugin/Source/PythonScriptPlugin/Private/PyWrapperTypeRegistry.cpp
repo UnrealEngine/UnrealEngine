@@ -951,21 +951,51 @@ FPyWrapperTypeRegistry& FPyWrapperTypeRegistry::Get()
 
 void FPyWrapperTypeRegistry::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	auto AddTypeReferencedObjects = [&InCollector](const auto& PythonWrappedTypes)
+	// The wrapped types are all Python objects, so there is nothing to reference until Python is up
+	if (!Py_IsInitialized())
 	{
-		PythonWrappedTypes.ForEach([&InCollector](const auto& PythonWrappedTypePair)
-		{
-			if (FPyWrapperBaseMetaData* PythonWrappedTypeMetaData = FPyWrapperBaseMetaData::GetMetaData(PythonWrappedTypePair.Value))
-			{
-				PythonWrappedTypeMetaData->AddTypeReferencedObjects(InCollector);
-			}
-		});
-	};
+		return;
+	}
 
-	AddTypeReferencedObjects(PythonWrappedClasses);
-	AddTypeReferencedObjects(PythonWrappedStructs);
-	AddTypeReferencedObjects(PythonWrappedEnums);
-	AddTypeReferencedObjects(PythonWrappedDelegates);
+	// Take the GIL once for the whole walk. GetMetaData takes it per-call, and with Python live on other
+	// threads each release/re-acquire is a GIL handoff, costing hundreds of microseconds per wrapped type.
+	FPyScopedGIL GIL;
+
+	// Only walk the types that can reference collectable objects; most wrapped types are native and would add nothing
+	GCReferencedWrappedTypes.ForEach([&InCollector](const TPair<FSoftObjectPath, PyTypeObject*>& PythonWrappedTypePair)
+	{
+		if (FPyWrapperBaseMetaData* PythonWrappedTypeMetaData = FPyWrapperBaseMetaData::GetMetaData(PythonWrappedTypePair.Value))
+		{
+			PythonWrappedTypeMetaData->AddTypeReferencedObjects(InCollector);
+		}
+	});
+}
+
+void FPyWrapperTypeRegistry::RegisterGCReferencedWrappedType(const FSoftObjectPath& InUnrealTypeName, PyTypeObject* InPyType, const bool bAlwaysReference)
+{
+	// Native types are never garbage collected, so there is no need to report them. Types without meta-data are kept to be safe.
+	// Prefer the generated type data when we have it, as reading meta-data from the Python type takes the GIL, which is heavily
+	// contended during multithreaded generation. Types generated from Python (eg, UPythonGeneratedClass) aren't in that map, but
+	// register rarely and outside of generation.
+	const FPyWrapperBaseMetaData* PythonWrappedTypeMetaData = nullptr;
+	TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType = GeneratedWrappedTypes.FindRef(InUnrealTypeName);
+	if (GeneratedWrappedType && &GeneratedWrappedType->PyType == InPyType)
+	{
+		PythonWrappedTypeMetaData = GeneratedWrappedType->MetaData.Get();
+	}
+	else
+	{
+		PythonWrappedTypeMetaData = FPyWrapperBaseMetaData::GetMetaData(InPyType);
+	}
+	const UField* MetaType = PythonWrappedTypeMetaData ? PythonWrappedTypeMetaData->GetMetaType() : nullptr;
+	if (bAlwaysReference || !MetaType || !MetaType->HasAnyInternalFlags(EInternalObjectFlags::Native))
+	{
+		GCReferencedWrappedTypes.Add(InUnrealTypeName, InPyType);
+	}
+	else
+	{
+		GCReferencedWrappedTypes.Remove(InUnrealTypeName);
+	}
 }
 
 FString FPyWrapperTypeRegistry::GetReferencerName() const
@@ -1219,6 +1249,7 @@ void FPyWrapperTypeRegistry::OrphanWrappedType(const FSoftObjectPath& InTypeRegi
 		PythonWrappedStructs.Remove(InTypeRegistryName);
 		PythonWrappedEnums.Remove(InTypeRegistryName);
 		PythonWrappedDelegates.Remove(InTypeRegistryName);
+		GCReferencedWrappedTypes.Remove(InTypeRegistryName);
 	}
 }
 
@@ -2211,6 +2242,7 @@ void FPyWrapperTypeRegistry::RegisterWrappedClassType(const FSoftObjectPath& Cla
 		RegisterPythonTypeName(UTF8_TO_TCHAR(PyType->tp_name), ClassName);
 	}
 	PythonWrappedClasses.Add(ClassName, PyType);
+	RegisterGCReferencedWrappedType(ClassName, PyType);
 }
 
 void FPyWrapperTypeRegistry::UnregisterWrappedClassType(const FSoftObjectPath& ClassName, PyTypeObject* PyType, const bool InUnregisterName)
@@ -2220,6 +2252,7 @@ void FPyWrapperTypeRegistry::UnregisterWrappedClassType(const FSoftObjectPath& C
 		UnregisterPythonTypeName(UTF8_TO_TCHAR(PyType->tp_name), ClassName);
 	}
 	PythonWrappedClasses.Remove(ClassName);
+	GCReferencedWrappedTypes.Remove(ClassName);
 }
 
 bool FPyWrapperTypeRegistry::HasWrappedClassType(const UClass* InClass) const
@@ -2557,6 +2590,7 @@ void FPyWrapperTypeRegistry::RegisterWrappedStructType(const FSoftObjectPath& St
 		RegisterPythonTypeName(UTF8_TO_TCHAR(PyType->tp_name), StructName);
 	}
 	PythonWrappedStructs.Add(StructName, PyType);
+	RegisterGCReferencedWrappedType(StructName, PyType);
 }
 
 void FPyWrapperTypeRegistry::UnregisterWrappedStructType(const FSoftObjectPath& StructName, PyTypeObject* PyType, const bool InUnregisterName)
@@ -2566,6 +2600,7 @@ void FPyWrapperTypeRegistry::UnregisterWrappedStructType(const FSoftObjectPath& 
 		UnregisterPythonTypeName(UTF8_TO_TCHAR(PyType->tp_name), StructName);
 	}
 	PythonWrappedStructs.Remove(StructName);
+	GCReferencedWrappedTypes.Remove(StructName);
 }
 
 bool FPyWrapperTypeRegistry::HasWrappedStructType(const UScriptStruct* InStruct) const
@@ -2764,6 +2799,7 @@ void FPyWrapperTypeRegistry::RegisterWrappedEnumType(const FSoftObjectPath& Enum
 		RegisterPythonTypeName(UTF8_TO_TCHAR(PyType->tp_name), EnumName);
 	}
 	PythonWrappedEnums.Add(EnumName, PyType);
+	RegisterGCReferencedWrappedType(EnumName, PyType);
 }
 
 void FPyWrapperTypeRegistry::UnregisterWrappedEnumType(const FSoftObjectPath& EnumName, PyTypeObject* PyType, const bool InUnregisterName)
@@ -2773,6 +2809,7 @@ void FPyWrapperTypeRegistry::UnregisterWrappedEnumType(const FSoftObjectPath& En
 		UnregisterPythonTypeName(UTF8_TO_TCHAR(PyType->tp_name), EnumName);
 	}
 	PythonWrappedEnums.Remove(EnumName);
+	GCReferencedWrappedTypes.Remove(EnumName);
 }
 
 bool FPyWrapperTypeRegistry::HasWrappedEnumType(const UEnum* InEnum) const
@@ -2979,6 +3016,8 @@ void FPyWrapperTypeRegistry::RegisterWrappedDelegateType(const FSoftObjectPath& 
 		RegisterPythonTypeName(UTF8_TO_TCHAR(PyType->tp_name), DelegateName);
 	}
 	PythonWrappedDelegates.Add(DelegateName, PyType);
+	// Always referenced, as the meta-data also holds the generated (non-native) Python callable class
+	RegisterGCReferencedWrappedType(DelegateName, PyType, /*bAlwaysReference*/true);
 }
 
 void FPyWrapperTypeRegistry::UnregisterWrappedDelegateType(const FSoftObjectPath& DelegateName, PyTypeObject* PyType, const bool InUnregisterName)
@@ -2988,6 +3027,7 @@ void FPyWrapperTypeRegistry::UnregisterWrappedDelegateType(const FSoftObjectPath
 		UnregisterPythonTypeName(UTF8_TO_TCHAR(PyType->tp_name), DelegateName);
 	}
 	PythonWrappedDelegates.Remove(DelegateName);
+	GCReferencedWrappedTypes.Remove(DelegateName);
 }
 
 bool FPyWrapperTypeRegistry::HasWrappedDelegateType(const UFunction* InDelegateSignature) const
@@ -3446,6 +3486,7 @@ void FPyWrapperTypeRegistry::Shutdown()
 	PythonWrappedStructs.Empty();
 	PythonWrappedEnums.Empty();
 	PythonWrappedDelegates.Empty();
+	GCReferencedWrappedTypes.Empty();
 	GeneratedWrappedTypes.Empty();
 	GeneratedWrappedTypesForModule.Empty();
 	UnresolvedMakeFuncs.Empty();

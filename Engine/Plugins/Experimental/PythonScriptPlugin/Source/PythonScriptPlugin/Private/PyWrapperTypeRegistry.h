@@ -516,6 +516,9 @@ private:
 	/** Unregister a Python type name if it corresponds to the given Unreal type name */
 	void UnregisterPythonTypeName(const FString& InPythonTypeName, const FSoftObjectPath& InUnrealTypeName);
 
+	/** Track the given wrapped type for AddReferencedObjects, unless its meta type is native (and so never collected) and bAlwaysReference is false */
+	void RegisterGCReferencedWrappedType(const FSoftObjectPath& InUnrealTypeName, PyTypeObject* InPyType, const bool bAlwaysReference = false);
+
 	FPyWrapperTypeRegistry();
 
 	/** True if we can register inline struct factories, False if we've already started generating types */
@@ -542,6 +545,9 @@ private:
 
 	/** Map from the Unreal delegate signature name to the Python type */
 	TStripedMap<StripeCount, FSoftObjectPath, PyTypeObject*> PythonWrappedDelegates;
+
+	/** Subset of the wrapped type maps above whose meta-data holds collectable objects, and so must be walked by AddReferencedObjects */
+	TStripedMap<StripeCount, FSoftObjectPath, PyTypeObject*> GCReferencedWrappedTypes;
 
 	/** Map from the Unreal type name to the generated Python type data */
 	TStripedMap<StripeCount, FSoftObjectPath, TSharedPtr<PyGenUtil::FGeneratedWrappedType>> GeneratedWrappedTypes;

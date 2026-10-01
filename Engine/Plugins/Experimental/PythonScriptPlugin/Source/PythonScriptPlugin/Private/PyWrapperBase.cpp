@@ -22,6 +22,13 @@ struct FPyWrapperBaseMetaDataObject
 	FPyWrapperBaseMetaData* MetaData;
 };
 
+/**
+ * Interned key used to store FPyWrapperBaseMetaDataObject in a type's dict.
+ * Interning it avoids building a temporary string object on every meta-data lookup.
+ * @note This is owned by the current Python session, so is re-created each time Python is initialized.
+ */
+static PyObject* PyWrapperBaseMetaDataKey = nullptr;
+
 void InitializePyWrapperBase(PyGenUtil::FNativePythonModule& ModuleInfo)
 {
 	if (PyType_Ready(&PyWrapperBaseType) == 0)
@@ -30,6 +37,14 @@ void InitializePyWrapperBase(PyGenUtil::FNativePythonModule& ModuleInfo)
 	}
 
 	PyType_Ready(&PyWrapperBaseMetaDataType);
+
+	PyWrapperBaseMetaDataKey = PyUnicode_InternFromString("_wrapper_meta_data");
+}
+
+void ShutdownPyWrapperBase()
+{
+	// Python code can use the key until Py_Finalize returns, and the interpreter is gone after that, so just forget it rather than releasing it
+	PyWrapperBaseMetaDataKey = nullptr;
 }
 
 FPyWrapperBase* FPyWrapperBase::New(PyTypeObject* InType)
@@ -116,18 +131,18 @@ PyTypeObject PyWrapperBaseMetaDataType = InitializePyWrapperBaseMetaDataType();
 
 void FPyWrapperBaseMetaData::SetMetaData(PyTypeObject* PyType, FPyWrapperBaseMetaData* MetaData)
 {
-	if (PyType && PyType->tp_dict)
+	if (PyType && PyType->tp_dict && PyWrapperBaseMetaDataKey)
 	{
 		FPyScopedGIL GIL;
 
-		FPyWrapperBaseMetaDataObject* PyWrapperMetaData = (FPyWrapperBaseMetaDataObject*)PyDict_GetItemString(PyType->tp_dict, "_wrapper_meta_data");
+		FPyWrapperBaseMetaDataObject* PyWrapperMetaData = (FPyWrapperBaseMetaDataObject*)PyDict_GetItem(PyType->tp_dict, PyWrapperBaseMetaDataKey);
 		if (!PyWrapperMetaData)
 		{
 			PyWrapperMetaData = (FPyWrapperBaseMetaDataObject*)PyObject_CallObject((PyObject*)&PyWrapperBaseMetaDataType, nullptr);
 			checkf(PyWrapperMetaData, TEXT("PyWrapperMetaData is null for PyType: %s"),
 				*PyUtil::GetFriendlyTypename(PyType));
 
-			PyDict_SetItemString(PyType->tp_dict, "_wrapper_meta_data", (PyObject*)PyWrapperMetaData);
+			PyDict_SetItem(PyType->tp_dict, PyWrapperBaseMetaDataKey, (PyObject*)PyWrapperMetaData);
 			Py_DECREF(PyWrapperMetaData);
 		}
 		PyWrapperMetaData->MetaData = MetaData;
@@ -136,11 +151,11 @@ void FPyWrapperBaseMetaData::SetMetaData(PyTypeObject* PyType, FPyWrapperBaseMet
 
 FPyWrapperBaseMetaData* FPyWrapperBaseMetaData::GetMetaData(PyTypeObject* PyType)
 {
-	if (PyType && PyType->tp_dict)
+	if (PyType && PyType->tp_dict && PyWrapperBaseMetaDataKey)
 	{
 		FPyScopedGIL GIL;
 
-		FPyWrapperBaseMetaDataObject* PyWrapperMetaData = (FPyWrapperBaseMetaDataObject*)PyDict_GetItemString(PyType->tp_dict, "_wrapper_meta_data");
+		FPyWrapperBaseMetaDataObject* PyWrapperMetaData = (FPyWrapperBaseMetaDataObject*)PyDict_GetItem(PyType->tp_dict, PyWrapperBaseMetaDataKey);
 		if (PyWrapperMetaData)
 		{
 			return PyWrapperMetaData->MetaData;
