@@ -90,6 +90,8 @@ struct FRelativeConstraintComputeParams
 	double FloorPlantingDeltaRate = 1.0;
 	// Floor planting weight multiplier (relative to floor weight)
 	double FloorPlantingWeightScale = 1.0;
+	// How much to weight source vs. target floor heights when anchoring plants
+	double SourcePlantWeightBlend = 0.0;
 };
 
 // Settings for amplifying some weights to keep e.g. hands on props

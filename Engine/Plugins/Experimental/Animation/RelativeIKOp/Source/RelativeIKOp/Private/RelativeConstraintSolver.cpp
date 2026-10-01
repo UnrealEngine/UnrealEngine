@@ -380,8 +380,13 @@ void ComputePairConstraints(
 			WeightMultiplier = RadialDir * RadialDir;
 			if (bIsFloorConstraint)
 			{
+				// Compute floor threshold from actual threshold * scaled half-point lambda
+				// TODO: Consider implications of this heuristic
+				const double ActualFloorThreshold = ConstraintParams.DistHalfPointLambda * ConstraintParams.FloorThreshold;
+				
 				// Use FloorThreshold Instead
-				SourceWeight = GetDistanceWeight(ConstraintParams.DistanceMode, ScaledSourceVertDist, ConstraintParams.FloorThreshold, ConstraintParams.DistHalfPointLambda);
+				const double SourceFloorDist = InvSourceScale * SourceVertDist;
+				SourceWeight = GetDistanceWeight(ConstraintParams.DistanceMode, SourceFloorDist, ConstraintParams.FloorThreshold, ConstraintParams.DistHalfPointLambda);
 				
 				TargetOffsetVec = FVector::ZeroVector;
 				// Apply horizontal floor planting prediction
@@ -398,8 +403,6 @@ void ComputePairConstraints(
 					const FVector& AnchorPos = SolverContext.DeltaData[NodeIdxA].AnchorLocation;
 					const FVector AnchorPredPos = SourceDelta + AnchorPos;
 					
-					// const FVector TargetAnchorPos = FMath::Lerp(TargetPredPos, AnchorPredPos, );
-					
 					const FVector TargetPredOffset = FVector::VectorPlaneProject(TargetPredPos - TargetBoneTfmA.GetLocation(), UpDir);
 					const FVector AnchorPredOffset = FVector::VectorPlaneProject(AnchorPredPos - TargetBoneTfmA.GetLocation(), UpDir);
 					
@@ -415,15 +418,10 @@ void ComputePairConstraints(
 					const double TargetPlantNormDist = FVector::DotProduct(TargetPlantDistVec, -TargetCompNormB) / GravityProj;
 					const double AnchorPlantNormDist = FVector::DotProduct(AnchorPlantDistVec, -TargetCompNormB) / GravityProj;
 					
-					// This is a nonlinear fixed-point problem, but probably like an iter or 2 is fine (TBD)
-					double GuessFloorWeight = 0.0;
-					for (int32 Iter=0; Iter<2; ++Iter)
-					{
-						const double PredDist = FMath::Lerp(TargetPlantNormDist, AnchorPlantNormDist, GuessFloorWeight);
-						const double PredWeight = GetDistanceWeight(ConstraintParams.DistanceMode, PredDist, ConstraintParams.FloorThreshold, ConstraintParams.DistHalfPointLambda);
-						
-						GuessFloorWeight = FMath::Lerp(PredWeight, 1.0, SourceWeight);
-					}
+					// Guess distance by using weight lower-bound (SourceWeight) on line from target-pred -> anchor-pred
+					const double PredDist = FMath::Lerp(TargetPlantNormDist, AnchorPlantNormDist, SourceWeight);
+					const double TargetWeight = GetDistanceWeight(ConstraintParams.DistanceMode, PredDist, ActualFloorThreshold, ConstraintParams.DistHalfPointLambda);
+					const double PlantFloorWeight = FMath::Lerp((1.0 - ConstraintParams.SourcePlantWeightBlend)*TargetWeight, 1.0, SourceWeight);
 					
 					// TODO: Better display/differential floor weighting
 					const FVector PlaneVec = FVector::ForwardVector + FVector::RightVector;
@@ -433,12 +431,12 @@ void ComputePairConstraints(
 					TargetRadialA = FullRadialA;
 					// Hacky, but these are all exact cardinal directions so don't actually need to do the inner prods
 					WeightMultiplier = WeightPlane + UpDir;
-					TargetOffsetVec = FMath::Lerp(TargetPlantOffset, AnchorPlantOffset, GuessFloorWeight);
+					TargetOffsetVec = FMath::Lerp(TargetPlantOffset, AnchorPlantOffset, PlantFloorWeight);
 					
 					// Need to update target dist w/ anchored guess
 					TargetDistVec = TargetDistVec - TargetOffsetVec;
 					
-					OutNodeFloorWeights[NodeIdxA] = GuessFloorWeight;
+					OutNodeFloorWeights[NodeIdxA] = PlantFloorWeight;
 				}
 				
 				// Compute distance to plane projection then scale up by gravity projection
@@ -446,9 +444,6 @@ void ComputePairConstraints(
 				const double TargetFloorNormDist = FVector::DotProduct(TargetDistVec, -TargetCompNormB) / GravityProj;
 				const double FloorOffsetDist = (SourceVertDist - TargetFloorNormDist);
 				
-				// Compute floor threshold from actual threshold * scaled half-point lambda
-				// TODO: Consider implications of this heuristic
-				const double ActualFloorThreshold = ConstraintParams.DistHalfPointLambda * ConstraintParams.FloorThreshold;
 				// Offset vector (A -> Floor(B)) solver tries to get this offset -> 0
 				double TargetFloorOffset = FMath::Max(-TargetFloorNormDist, -ActualFloorThreshold);
 				// TODO: See above note (should all planar projections be left +/-)?

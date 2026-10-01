@@ -240,7 +240,8 @@ void FIKRetargetRelativeIKOp::Run(
 		FloorOrient,
 		FloorOffset,
 		Settings.FloorPlantPredictionRate,
-		Settings.FloorPlantWeightMultiplier
+		Settings.FloorPlantWeightMultiplier,
+		Settings.SourcePlantWeightBlend
 	};
 	
 	// Compute retarget local space pairs

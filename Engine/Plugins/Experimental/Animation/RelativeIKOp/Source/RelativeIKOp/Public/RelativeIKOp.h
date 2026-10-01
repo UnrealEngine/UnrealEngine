@@ -130,6 +130,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Weight multiplier relative to vertical floor weighting
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planting", meta=(ClampMin = "0", ClampMax = "2"))
 	double FloorPlantWeightMultiplier = 1.0;
+	
+	// Source floor planting bias (how much to bias towards source vs. target plant floor weight)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planting", meta=(ClampMin = "0", ClampMax = "1"))
+	double SourcePlantWeightBlend = 0.75;
 
 	// Maximum distance for which prop-floor info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params", meta=(ClampMin = "0.1"))
