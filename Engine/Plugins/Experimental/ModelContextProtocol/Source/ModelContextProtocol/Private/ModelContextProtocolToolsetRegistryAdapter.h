@@ -60,6 +60,9 @@ struct FToolsetRegistryToolAdapterManager
 	/** Removes all previously registered adapter tools. Optionally broadcasts tools/list_changed. */
 	void DeregisterTools(bool bBroadcast = true);
 
+	/** Schedules a tools/list_changed broadcast to every connected client. */
+	static void NotifyClientsToolsListChanged();
+
 	/** True iff Initialize() successfully bound the OnToolsetRegistered subscription. If ToolsetRegistry
 	 *  isn't loaded when Initialize runs, the subscription silently drops and every future toolset
 	 *  registration becomes invisible to MCP -- callers rely on this to guard the load-order invariant. */

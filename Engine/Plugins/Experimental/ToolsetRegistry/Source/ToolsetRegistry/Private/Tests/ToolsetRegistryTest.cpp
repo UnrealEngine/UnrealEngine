@@ -1343,6 +1343,21 @@ namespace UE::ToolsetRegistry
 		return true;
 	}
 
+	// A fake whose schema can vanish entirely, so the registry sees a toolset with no tool to advertise.
+	class FVanishingSchemaFakeToolset : public FFakeToolset
+	{
+	public:
+		using FFakeToolset::FFakeToolset;
+
+		bool bHasSchema = true;
+
+	protected:
+		FToolsetJsonSchema GetJsonSchemaInternal() const override
+		{
+			return bHasSchema ? FFakeToolset::GetJsonSchemaInternal() : FToolsetJsonSchema();
+		}
+	};
+
 	BEGIN_DEFINE_SPEC(
 		FToolsetRegistryFilterSpec,
 		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Filters",
@@ -1381,6 +1396,59 @@ namespace UE::ToolsetRegistry
 			Other = MakeShared<FFakeToolset>(TEXT("Other"));
 			Registry->RegisterToolset(Fake);
 			Registry->RegisterToolset(Other);
+		});
+
+		Describe("Nothing to advertise", [this]()
+		{
+			It("disables a toolset whose schema lists no tool, and re-enables it when tools are back", [this]()
+			{
+				TSharedPtr<FVanishingSchemaFakeToolset> Vanishing = MakeShared<FVanishingSchemaFakeToolset>(TEXT("Vanishing"));
+				// Fulfilled up front: the tool is never executed, and an unfulfilled promise asserts on destruction.
+				Vanishing->AddFakeToolCall(
+					TEXT("Probe"),
+					MakeFulfilledPromise<TValueOrError<FString, FString>>(MakeValue(FFakeToolset::SUCCESSFUL_RESULT)));
+				Vanishing->bHasSchema = false;
+				TestTrue(TEXT("RegisterToolset"), Registry->RegisterToolset(Vanishing));
+				TestFalse(TEXT("EmptySchema_IsEnabled"), Vanishing->IsEnabled());
+				TestFalse(TEXT("EmptySchema_Find"), Registry->Find(TEXT("Vanishing"), /*LogErrors=*/false).IsValid());
+
+				// A provider reporting a change is what makes the registry look again.
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
+				TestTrue(TEXT("RegisterToolsetPermissionProvider"), Registry->RegisterToolsetPermissionProvider(Provider.Get()));
+
+				Vanishing->bHasSchema = true;
+				Provider->OnPermissionsChanged.Broadcast();
+				TestTrue(TEXT("SchemaBack_IsEnabled"), Vanishing->IsEnabled());
+				TestTrue(TEXT("SchemaBack_Find"), Registry->Find(TEXT("Vanishing"), /*LogErrors=*/false).IsValid());
+
+				Vanishing->bHasSchema = false;
+				Provider->OnPermissionsChanged.Broadcast();
+				TestFalse(TEXT("SchemaGone_IsEnabled"), Vanishing->IsEnabled());
+			});
+
+			It("re-filters when a permission provider registers or unregisters", [this]()
+			{
+				TSharedPtr<FVanishingSchemaFakeToolset> Vanishing = MakeShared<FVanishingSchemaFakeToolset>(TEXT("Vanishing"));
+				Vanishing->AddFakeToolCall(
+					TEXT("Probe"),
+					MakeFulfilledPromise<TValueOrError<FString, FString>>(MakeValue(FFakeToolset::SUCCESSFUL_RESULT)));
+				TestTrue(TEXT("RegisterToolset"), Registry->RegisterToolset(Vanishing));
+				TestTrue(TEXT("Initial_IsEnabled"), Vanishing->IsEnabled());
+
+				// The schema vanishes while no filter pass runs: the toolset is stale-enabled.
+				Vanishing->bHasSchema = false;
+				TestTrue(TEXT("StaleEnabled_BeforeProvider"), Vanishing->IsEnabled());
+
+				// Registering a provider is itself a filter pass.
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
+				TestTrue(TEXT("RegisterToolsetPermissionProvider"), Registry->RegisterToolsetPermissionProvider(Provider.Get()));
+				TestFalse(TEXT("ProviderRegistered_IsDisabled"), Vanishing->IsEnabled());
+
+				// So is unregistering one.
+				Vanishing->bHasSchema = true;
+				TestTrue(TEXT("UnregisterToolsetPermissionProvider"), Registry->UnregisterToolsetPermissionProvider(Provider.Get()));
+				TestTrue(TEXT("ProviderUnregistered_IsEnabled"), Vanishing->IsEnabled());
+			});
 		});
 
 		Describe("BlockList", [this]()
@@ -1570,6 +1638,25 @@ namespace UE::ToolsetRegistry
 
 				(void)Registry->UnregisterToolset(Toolset);
 				TestEqual(TEXT("CallCount_AfterUnregisterToolset"), CallCount, 2);
+			});
+
+			It("calls registered callbacks when a registered permission provider reports a change, and stops once it unregisters", [this]()
+			{
+				int32 CallCount = 0;
+				auto RaiiHandle = FDelegateHandleRaii::Create(
+					Registry->OnToolsetRegistered(),
+					Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
+
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
+				(void)Registry->RegisterToolsetPermissionProvider(Provider.Get());
+				TestEqual(TEXT("CallCount_AfterProviderRegistered"), CallCount, 1);
+				Provider->OnPermissionsChanged.Broadcast();
+				TestEqual(TEXT("CallCount_AfterProviderBroadcast"), CallCount, 2);
+
+				(void)Registry->UnregisterToolsetPermissionProvider(Provider.Get());
+				TestEqual(TEXT("CallCount_AfterProviderUnregistered"), CallCount, 3);
+				Provider->OnPermissionsChanged.Broadcast();
+				TestEqual(TEXT("CallCount_AfterUnregisteredProviderBroadcast"), CallCount, 3);
 			});
 		});
 	}

@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
 #include "UObject/Interface.h"
 
 #include "ToolsetPermissionProvider.generated.h"
@@ -29,4 +30,7 @@ public:
 	// Whether the host is currently restricting which tools are exposed.
 	UFUNCTION(BlueprintCallable, Category = "Toolset")
 	virtual bool IsRestricted() const = 0;
+
+	// Must be fired by the toolset permission provider owner when either method above changes.
+	FSimpleMulticastDelegate OnPermissionsChanged;
 };

@@ -55,12 +55,20 @@ namespace UE::ToolsetRegistry
 
 		// Apply to individual tools.
 		DisabledTools.Empty();
+		
+		TArray<FString> ToolNames = ListToolNames();
+		if (ToolNames.IsEmpty())
+		{
+			// Disable the toolset whether the toolset has no tools or a permission provider withholds them all.
+			SetEnabled(false);
+			return;
+		}
+
 		if (BlockPatterns.IsEmpty() && AllowPatterns.IsEmpty())
 		{
 			return;
 		}
 
-		TArray<FString> ToolNames = ListToolNames();
 		for (const FString& ToolName : ToolNames)
 		{
 			if (!Internal::IsNameAllowed(ToolName, CompiledBlock, CompiledAllow))
@@ -68,7 +76,7 @@ namespace UE::ToolsetRegistry
 				DisabledTools.Add(ToolName);
 			}
 		}
-		if (!ToolNames.IsEmpty() && DisabledTools.Num() == ToolNames.Num())
+		if (DisabledTools.Num() == ToolNames.Num())
 		{
 			SetEnabled(false);
 		}

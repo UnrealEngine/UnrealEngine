@@ -466,6 +466,7 @@ void FToolsetRegistryToolAdapterManager::Initialize()
 		OnToolsetRegisteredHandle = Registry->OnToolsetRegistered().AddLambda([this]()
 		{
 			RegisterTools();
+			NotifyClientsToolsListChanged();
 		});
 	}
 	else
@@ -588,12 +589,17 @@ void FToolsetRegistryToolAdapterManager::DeregisterTools(bool bBroadcast)
 
 	if (bBroadcast)
 	{
-		if (IModelContextProtocolModule* const Module = IModelContextProtocolModule::Get())
+		NotifyClientsToolsListChanged();
+	}
+}
+
+void FToolsetRegistryToolAdapterManager::NotifyClientsToolsListChanged()
+{
+	if (IModelContextProtocolModule* const Module = IModelContextProtocolModule::Get())
+	{
+		if (FModelContextProtocolServer* const Server = Module->GetServer())
 		{
-			if (FModelContextProtocolServer* const Server = Module->GetServer())
-			{
-				Server->ScheduleToolsListChangedBroadcast();
-			}
+			Server->ScheduleToolsListChangedBroadcast();
 		}
 	}
 }

@@ -501,6 +501,11 @@ namespace
 			UE::ToolsetRegistry::FToolsetRegistry::Get()->UnregisterToolsetPermissionProvider(Provider.Get());
 		}
 
+		void BroadcastPermissionsChanged() const
+		{
+			Provider->OnPermissionsChanged.Broadcast();
+		}
+
 	private:
 		TStrongObjectPtr<UToolsetRegistryEditorTestPermissionProvider> Provider;
 	};
@@ -642,7 +647,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 }
 
 // A definition that withholds itself is treated as withholding every tool it has: the schema lists
-// none and none can be executed, while the toolset itself stays registered and enabled.
+// none and none can be executed. The toolset stays registered, and the registry disables it on its
+// next filter pass and re-enables it once the definition stops withholding.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestHidingWholeToolset,
 	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.Hiding.WholeToolset",
@@ -665,8 +671,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedOnlyToolName));
 
 	UFakeToolsetThatHidesItself::bHidden = true;
-	TestTrue(TEXT("Withheld: toolset is still enabled"), Toolset->IsEnabled());
+	TestTrue(TEXT("Withheld, registry not yet told: toolset is still enabled"), Toolset->IsEnabled());
 	TestTrue(TEXT("Withheld: schema lists no tools"), Toolset->GetJsonSchema().ListToolNames().IsEmpty());
+	ProviderGuard.BroadcastPermissionsChanged();
+	TestFalse(TEXT("Withheld, registry told: toolset is disabled"), Toolset->IsEnabled());
+	TestTrue(TEXT("Withheld, registry told: schema is empty"), Toolset->GetJsonSchema().IsEmpty());
 	AddCommand(
 		UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<TValueOrError<FString, FString>>(
 			Toolset->ExecuteTool(OnlyToolName, FakeToolsetInput),
@@ -676,6 +685,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 			}));
 
 	UFakeToolsetThatHidesItself::bHidden = false;
+	ProviderGuard.BroadcastPermissionsChanged();
+	TestTrue(TEXT("After releasing: toolset is enabled again"), Toolset->IsEnabled());
 	TestTrue(TEXT("After releasing: tool is listed again"),
 		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedOnlyToolName));
 	return true;

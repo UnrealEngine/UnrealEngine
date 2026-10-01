@@ -158,8 +158,9 @@ namespace UE::ToolsetRegistry
 		UE_API TSharedPtr<FToolsetJsonConverter> GetConverterForProperty(
 			TNotNull<const FProperty*> Property);
 
-		// Register a permission provider for toolsets to consult. The registry does not keep the
-		// provider alive; the caller must. Returns false if null or already registered.
+		// Register a permission provider for toolsets to consult. The caller must keep the provider alive,
+		// and must unregister it before letting it go (Garbage Collected providers are only dropped lazily).
+		// Returns false if null or already registered.
 		UE_API bool RegisterToolsetPermissionProvider(const TScriptInterface<IToolsetPermissionProvider>& Provider);
 
 		// Unregister a previously registered permission provider. Returns false if it wasn't found.
@@ -171,15 +172,20 @@ namespace UE::ToolsetRegistry
 	private:
 		UE_API FToolsetRegistry();
 
-		// Calls SetNameFilters on every registered toolset, then broadcasts
-		// OnToolsetRegistryChanged. Called after any change to BlockedNames or AllowedNames.
+		// Calls SetNameFilters on every registered toolset, then broadcasts OnToolsetRegistryChanged.
+		// Called after any change to BlockedNames or AllowedNames, or to permission providers.
 		void ApplyFiltersToAllToolsets();
 
 		// Retire the toolset who are behing unloaded
 		void OnCleanupUnloadingObjects(TArrayView<UObject*> UnloadingObjects);
 
 		// Cleanup permission providers that were garbage collected without being unregistered.
-		void CleanupGarbageCollectedPermissionProviders();
+		// Returns whether any were dropped.
+		bool CleanupGarbageCollectedPermissionProviders();
+
+		// Removes this registry's binding from the provider's OnPermissionsChanged even if already
+		// marked for GC.
+		void UnbindPermissionProvider(const TWeakInterfacePtr<IToolsetPermissionProvider>& Provider);
 
 		friend struct FToolsetRegistryTestFactory;
 		friend class ::FToolsetRegistryModule;

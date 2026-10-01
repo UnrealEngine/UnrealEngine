@@ -162,6 +162,10 @@ namespace UE::ToolsetRegistry
 	FToolsetRegistry::~FToolsetRegistry()
 	{
 		FCoreDelegates::CleanupUnloadingObjects.RemoveAll(this);
+		for (const TWeakInterfacePtr<IToolsetPermissionProvider>& Provider : PermissionProviders)
+		{
+			UnbindPermissionProvider(Provider);
+		}
 	}
 
 	FToolsetRegistry* FToolsetRegistry::Get()
@@ -544,17 +548,25 @@ namespace UE::ToolsetRegistry
 			return false;
 		}
 
-		CleanupGarbageCollectedPermissionProviders();
+		const bool bCollectedProviders = CleanupGarbageCollectedPermissionProviders();
 
 		const TWeakInterfacePtr<IToolsetPermissionProvider> WeakProvider(Provider);
-		if (PermissionProviders.Contains(WeakProvider))
+		const bool bAdded = !PermissionProviders.Contains(WeakProvider);
+		if (bAdded)
+		{
+			PermissionProviders.Add(WeakProvider);
+			Provider->OnPermissionsChanged.AddRaw(this, &FToolsetRegistry::ApplyFiltersToAllToolsets);
+		}
+		else
 		{
 			UE_LOGF(LogToolsetRegistry, Warning, "Permission provider already registered");
-			return false;
 		}
 
-		PermissionProviders.Add(WeakProvider);
-		return true;
+		if (bAdded || bCollectedProviders)
+		{
+			ApplyFiltersToAllToolsets();
+		}
+		return bAdded;
 	}
 
 	bool FToolsetRegistry::UnregisterToolsetPermissionProvider(const TScriptInterface<IToolsetPermissionProvider>& Provider)
@@ -565,16 +577,24 @@ namespace UE::ToolsetRegistry
 			return false;
 		}
 
-		CleanupGarbageCollectedPermissionProviders();
+		const bool bCollectedProviders = CleanupGarbageCollectedPermissionProviders();
 
-		if (Provider.GetInterface() == nullptr
-			|| PermissionProviders.RemoveSingle(TWeakInterfacePtr<IToolsetPermissionProvider>(Provider)) == 0)
+		const bool bRemoved = Provider.GetInterface() != nullptr
+			&& PermissionProviders.RemoveSingle(TWeakInterfacePtr<IToolsetPermissionProvider>(Provider)) > 0;
+		if (bRemoved)
+		{
+			Provider->OnPermissionsChanged.RemoveAll(this);
+		}
+		else
 		{
 			UE_LOGF(LogToolsetRegistry, Warning, "Permission provider not registered");
-			return false;
 		}
 
-		return true;
+		if (bRemoved || bCollectedProviders)
+		{
+			ApplyFiltersToAllToolsets();
+		}
+		return bRemoved;
 	}
 
 	TArray<TScriptInterface<IToolsetPermissionProvider>> FToolsetRegistry::GetToolsetPermissionProviders() const
@@ -591,16 +611,34 @@ namespace UE::ToolsetRegistry
 		return Providers;
 	}
 
-	void FToolsetRegistry::CleanupGarbageCollectedPermissionProviders()
+	bool FToolsetRegistry::CleanupGarbageCollectedPermissionProviders()
 	{
 		const int32 CollectedCount = PermissionProviders.RemoveAll(
-			[](const TWeakInterfacePtr<IToolsetPermissionProvider>& RegisteredProvider)
+			[this](const TWeakInterfacePtr<IToolsetPermissionProvider>& RegisteredProvider)
 			{
-				return !RegisteredProvider.IsValid();
+				if (RegisteredProvider.IsValid())
+				{
+					return false;
+				}
+				UnbindPermissionProvider(RegisteredProvider);
+				return true;
 			});
 		UE_CLOGF(
 			CollectedCount > 0, LogToolsetRegistry, Warning,
 			"Dropped %d permission provider(s) collected without unregistering; their restrictions no longer apply",
 			CollectedCount);
+		return CollectedCount > 0;
+	}
+
+	void FToolsetRegistry::UnbindPermissionProvider(const TWeakInterfacePtr<IToolsetPermissionProvider>& Provider)
+	{
+		if (UObjectInitialized())
+		{
+			UObject* ProviderObject = Provider.GetWeakObjectPtr().Get(/*bEvenIfPendingKill=*/true);
+			if (IToolsetPermissionProvider* ProviderInterface = Cast<IToolsetPermissionProvider>(ProviderObject))
+			{
+				ProviderInterface->OnPermissionsChanged.RemoveAll(this);
+			}
+		}
 	}
 }
