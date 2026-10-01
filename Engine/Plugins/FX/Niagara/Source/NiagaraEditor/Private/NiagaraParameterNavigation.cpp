@@ -136,20 +136,80 @@ namespace NiagaraParameterNavigationPrivate
 		return bBinds;
 	}
 
-	bool ModuleReadsParameter(UNiagaraStackModuleItem& ModuleItem, const FNiagaraVariableBase& Parameter)
+	/** The property row under Container that edits a binding on Host naming Parameter. */
+	UNiagaraStackEntry* FindBindingRow(UNiagaraStackEntry& Container, UObject* Host, const FNiagaraVariableBase& Parameter)
+	{
+		if (Host == nullptr)
+		{
+			return nullptr;
+		}
+
+		TSet<const void*> BindingAddresses;
+		FNiagaraParameterReferenceWalk::ForEachReference(
+			Host,
+			[&BindingAddresses, &Parameter](const FNiagaraParameterReference& Reference)
+			{
+				if (MatchesParameter(Reference.Parameter, Parameter) || MatchesParameter(Reference.AliasedParameter, Parameter))
+				{
+					BindingAddresses.Add(Reference.Binding);
+				}
+			}
+		);
+
+		if (BindingAddresses.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		TArray<UNiagaraStackPropertyRow*> PropertyRows;
+		Container.GetUnfilteredChildrenOfType(PropertyRows, true);
+		for (UNiagaraStackPropertyRow* PropertyRow : PropertyRows)
+		{
+			if (BindingAddresses.Contains(GetPropertyRowAddress(*PropertyRow)))
+			{
+				return PropertyRow;
+			}
+		}
+
+		return nullptr;
+	}
+
+	UNiagaraStackFunctionInput* FindReadingInput(UNiagaraStackModuleItem& ModuleItem, const FNiagaraVariableBase& Parameter)
 	{
 		TArray<UNiagaraStackFunctionInput*> Inputs;
 		ModuleItem.GetUnfilteredChildrenOfType(Inputs, true);
 
-		for (const UNiagaraStackFunctionInput* Input : Inputs)
+		for (UNiagaraStackFunctionInput* Input : Inputs)
 		{
 			if (Input != nullptr && Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Linked && MatchesParameter(Input->GetLinkedParameterValue(), Parameter))
 			{
-				return true;
+				return Input;
 			}
 		}
 
-		return false;
+		return nullptr;
+	}
+
+	/** The Set Parameters row assigning Parameter, whose input name is the assignment target. */
+	UNiagaraStackFunctionInput* FindAssignmentInput(UNiagaraStackModuleItem& ModuleItem, const FNiagaraVariableBase& Parameter)
+	{
+		if (Cast<UNiagaraNodeAssignment>(&ModuleItem.GetModuleNode()) == nullptr)
+		{
+			return nullptr;
+		}
+
+		TArray<UNiagaraStackFunctionInput*> Inputs;
+		ModuleItem.GetUnfilteredChildrenOfType(Inputs, true);
+
+		for (UNiagaraStackFunctionInput* Input : Inputs)
+		{
+			if (Input != nullptr && Input->GetInputParameterHandlePath().Num() == 1 && Input->GetInputParameterHandle().GetName() == Parameter.GetName())
+			{
+				return Input;
+			}
+		}
+
+		return nullptr;
 	}
 
 	/** Covers every module, not only the Set Parameters modules that assign a parameter directly. */
@@ -252,7 +312,7 @@ TArray<FNiagaraParameterUsageLocation> FNiagaraParameterNavigation::GatherUsages
 		return Usages;
 	}
 
-	auto AddUsage = [&Usages](UNiagaraStackEntry* Entry, bool bRead, bool bWrite)
+	auto AddUsage = [&Usages](UNiagaraStackEntry* Entry, UNiagaraStackEntry* Row, bool bRead, bool bWrite)
 	{
 		if (Entry == nullptr || (bRead == false && bWrite == false))
 		{
@@ -263,10 +323,14 @@ TArray<FNiagaraParameterUsageLocation> FNiagaraParameterNavigation::GatherUsages
 		{
 			Existing->bRead |= bRead;
 			Existing->bWrite |= bWrite;
+			if (Existing->Row.IsValid() == false)
+			{
+				Existing->Row = Row;
+			}
 			return;
 		}
 
-		Usages.Add({ Entry, bRead, bWrite });
+		Usages.Add({ Entry, Row, bRead, bWrite });
 	};
 
 	// A stateless module item owns a stack object displaying the same module; without this the
@@ -288,13 +352,17 @@ TArray<FNiagaraParameterUsageLocation> FNiagaraParameterNavigation::GatherUsages
 	{
 		if (UNiagaraStackModuleItem* ModuleItem = Cast<UNiagaraStackModuleItem>(Entry))
 		{
-			AddUsage(Entry, ModuleReadsParameter(*ModuleItem, Parameter), ModuleWritesParameter(*ModuleItem, Parameter));
+			UNiagaraStackFunctionInput* ReadingInput = FindReadingInput(*ModuleItem, Parameter);
+			const bool bWrites = ModuleWritesParameter(*ModuleItem, Parameter);
+			UNiagaraStackFunctionInput* AssignmentInput = bWrites ? FindAssignmentInput(*ModuleItem, Parameter) : nullptr;
+			AddUsage(Entry, AssignmentInput != nullptr ? AssignmentInput : ReadingInput, ReadingInput != nullptr, bWrites);
 		}
 		else if (UNiagaraStackStatelessModuleItem* StatelessItem = Cast<UNiagaraStackStatelessModuleItem>(Entry))
 		{
 			if (UNiagaraStatelessModule* StatelessModule = StatelessItem->GetStatelessModule())
 			{
-				AddUsage(Entry, ObjectBindsParameter(StatelessModule, Parameter), StatelessModuleWritesParameter(*StatelessModule, Parameter));
+				const bool bReads = ObjectBindsParameter(StatelessModule, Parameter);
+				AddUsage(Entry, bReads ? FindBindingRow(*Entry, StatelessModule, Parameter) : nullptr, bReads, StatelessModuleWritesParameter(*StatelessModule, Parameter));
 			}
 		}
 		else if (UNiagaraStackRendererItem* RendererItem = Cast<UNiagaraStackRendererItem>(Entry))
@@ -307,14 +375,15 @@ TArray<FNiagaraParameterUsageLocation> FNiagaraParameterNavigation::GatherUsages
 					[&Parameter](const FNiagaraVariable& Bound) { return MatchesParameter(Bound, Parameter); });
 			}
 
-			AddUsage(Entry, bReads, false);
+			AddUsage(Entry, bReads ? FindBindingRow(*Entry, Renderer, Parameter) : nullptr, bReads, false);
 		}
 		else if (UNiagaraStackObject* StackObject = Cast<UNiagaraStackObject>(Entry))
 		{
 			UObject* DisplayedObject = StackObject->GetDisplayedObject();
 			if (ObjectsCoveredBySpecificEntries.Contains(DisplayedObject) == false)
 			{
-				AddUsage(Entry, ObjectBindsParameter(DisplayedObject, Parameter), false);
+				const bool bReads = ObjectBindsParameter(DisplayedObject, Parameter);
+				AddUsage(Entry, bReads ? FindBindingRow(*Entry, DisplayedObject, Parameter) : nullptr, bReads, false);
 			}
 		}
 	}
@@ -334,7 +403,18 @@ void FNiagaraParameterNavigation::SelectUsage(TSharedRef<FNiagaraSystemViewModel
 		return;
 	}
 
-	SystemViewModel->GetSelectionViewModel()->UpdateSelectedEntries({ Entry }, {}, true);
+	UNiagaraSystemSelectionViewModel* SelectionViewModel = SystemViewModel->GetSelectionViewModel();
+	SelectionViewModel->UpdateSelectedEntries({ Entry }, {}, true);
+
+	// The selection stack shows the selected entry itself, so its rows can be selected directly.
+	if (UNiagaraStackEntry* Row = Usage.Row.Get())
+	{
+		FNiagaraStackEntrySelectionConfig Config;
+		Config.bScrollToAndExpand = true;
+		Config.bSelectRow = true;
+		Config.bPulse = true;
+		SelectionViewModel->GetSelectionStackViewModel()->SelectStackEntry(Row, Config);
+	}
 }
 
 void FNiagaraParameterNavigation::BuildUsageMenu(FMenuBuilder& MenuBuilder, TSharedRef<FNiagaraSystemViewModel> SystemViewModel, const FNiagaraVariableBase& Parameter)

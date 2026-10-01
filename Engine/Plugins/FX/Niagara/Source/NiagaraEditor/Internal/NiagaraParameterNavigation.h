@@ -18,6 +18,8 @@ class UNiagaraStackEntry;
 struct FNiagaraParameterUsageLocation
 {
 	TWeakObjectPtr<UNiagaraStackEntry> Entry;
+	TWeakObjectPtr<UNiagaraStackEntry> Row;
+
 	bool bRead = false;
 	bool bWrite = false;
 
