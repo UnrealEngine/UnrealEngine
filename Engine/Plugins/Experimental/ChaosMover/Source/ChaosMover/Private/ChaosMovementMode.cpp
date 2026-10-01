@@ -6,6 +6,7 @@
 #include "ChaosMover/ChaosMoverLog.h"
 #if WITH_EDITOR
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMover/Backends/ChaosMoverBackendComponent.h"
 #include "Internationalization/Text.h"
 #include "Misc/DataValidation.h"
 #include "MoverComponent.h"

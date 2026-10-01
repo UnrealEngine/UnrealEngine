@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMoverInputStateHandler.h"
 
 #include "Backends/ChaosMoverSubsystem.h"
 #include "MoverGameplayTagLog.h"
@@ -25,46 +26,37 @@
 #include "MotionWarpingComponent.h"
 #include "DefaultMovementSet/LayeredMoves/AnimRootMotionWarpingTypes.h"
 
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverBackend)
 
-UChaosMoverBackendComponent::UChaosMoverBackendComponent()
+UChaosMoverBackend::UChaosMoverBackend()
 	: ActuationConstraintPhysicsUserData(&ActuationConstraintInstance)
 {
-	PrimaryComponentTick.bCanEverTick = false;
-
-	bWantsInitializeComponent = true;
-	bAutoActivate = true;
-
 	SimulationClass = UChaosMoverSimulation::StaticClass();
 
 	if (const Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
 		bIsUsingAsyncPhysics = Solver->IsUsingAsyncResults();
 	}
-
-	if (Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled())
-	{
-		SetIsReplicatedByDefault(true);
-
-		// Let's make sure PhysicsReplicationMode is set to Resimulation
-		UWorld* World = GetWorld();
-		AActor* MyActor = GetOwner();
-		if (MyActor && World && World->IsGameWorld() && (World->GetNetMode() != ENetMode::NM_Standalone))
-		{
-			if (MyActor->GetPhysicsReplicationMode() != EPhysicsReplicationMode::Resimulation)
-			{
-				MyActor->SetPhysicsReplicationMode(EPhysicsReplicationMode::Resimulation);
-				UE_LOGF(LogChaosMover, Log, "ChaosMoverBackend: Setting Physics Replication Mode to Resimulation for %ls or movement will not replicate correctly", *GetNameSafe(MyActor));
-			}
-		}
-	}
 }
 
-void UChaosMoverBackendComponent::InitializeComponent()
+UWorld* UChaosMoverBackend::GetWorld() const
 {
-	Super::InitializeComponent();
+	// The class default object has no world. Returning null here, rather than asking the outer package, is what lets
+	// UObject::ImplementsGetWorld() see this override.
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return nullptr;
+	}
+	if (MoverComponent.IsValid())
+	{
+		return MoverComponent->GetWorld();
+	}
+	return GetOuter() ? GetOuter()->GetWorld() : nullptr;
+}
 
+
+void UChaosMoverBackend::InitializeBackend()
+{
 	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{
 		if (const Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
@@ -72,69 +64,70 @@ void UChaosMoverBackendComponent::InitializeComponent()
 			bIsUsingAsyncPhysics = Solver->IsUsingAsyncResults();
 		}
 
-		UMoverComponent& MoverComp = GetMoverComponent();
-
-		Simulation = NewObject<UChaosMoverSimulation>(GetOwner(), SimulationClass, TEXT("ChaosMoverSimulation"), RF_Transient);
-		Simulation->SetOwner(MoverComp.GetOwner());
-		MoverComp.SetSimulation(*Simulation);
-
-		NullMovementMode = NewObject<UNullMovementMode>(&MoverComp, TEXT("NullMovementMode"), RF_Transient);
-		ImmediateModeTransition = NewObject<UImmediateMovementModeTransition>(&GetMoverComponent(), TEXT("ImmediateModeTransition"), RF_Transient);
-		
-		const IPhysicsBodyInstanceOwner* PhysicsBodyInstanceOwner = GetPhysicsBodyInstanceOwner();
-		TransformOnInit = PhysicsBodyInstanceOwner ? PhysicsBodyInstanceOwner->GetPhysicsOwnerTransform() : GetMoverComponent().GetUpdatedComponentTransform();
-
-		// Create NetworkPhysicsComponent
-		if ((World->GetNetMode() != ENetMode::NM_Standalone) && Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled() && bIsUsingAsyncPhysics)
+		UMoverComponent& Mover = GetMoverComponent();
+		if (const AActor* Owner = Mover.GetOwner())
 		{
-			NetworkPhysicsComponent = NewObject<UNetworkPhysicsComponent>(GetOwner(), TEXT("PhysMover_NetworkPhysicsComponent"), RF_Transient);
-
-			// This isn't technically a DSO component, but set it net addressable as though it is
-			NetworkPhysicsComponent->SetNetAddressable();
-			NetworkPhysicsComponent->SetIsReplicated(true);
-			NetworkPhysicsComponent->RegisterComponent();
-			if (!NetworkPhysicsComponent->HasBeenInitialized())
-			{
-				NetworkPhysicsComponent->InitializeComponent();
-			}
-			NetworkPhysicsComponent->Activate(/* bReset = */ true);
-			NetworkPhysicsComponent->SetActionHandler(Simulation);
-
-			// Register network data for recording and rewind/resim
-			NetworkPhysicsComponent->CreateDataHistory<UE::ChaosMover::FNetworkDataTraits>(this);
-
-			if (NetworkPhysicsComponent->HasServerWorld())
-			{
-				if (APawn* PawnOwner = Cast<APawn>(GetOwner()))
-				{
-					// When we're owned by a pawn, keep an eye on whether it's currently player-controlled or not
-					PawnOwner->ReceiveControllerChangedDelegate.AddUniqueDynamic(this, &ThisClass::HandleOwningPawnControllerChanged_Server);
-					HandleOwningPawnControllerChanged_Server(PawnOwner, nullptr, PawnOwner->Controller);
-				}
-				else
-				{
-					// If the owner isn't a pawn, there's no chance of player input happening, so inputs to the simulation are always produced on the server
-					NetworkPhysicsComponent->SetIsRelayingLocalInputs(true);
-				}
-			}
+			PhysicsRepModeOnInit = Owner->GetPhysicsReplicationMode();
 		}
+
+		Simulation = NewObject<UChaosMoverSimulation>(this, SimulationClass, TEXT("ChaosMoverSimulation"), RF_Transient);
+		Mover.SetSimulation(*Simulation);
+
+		NullMovementMode = NewObject<UNullMovementMode>(&Mover, TEXT("NullMovementMode"), RF_Transient);
+		ImmediateModeTransition = NewObject<UImmediateMovementModeTransition>(&Mover, TEXT("ImmediateModeTransition"), RF_Transient);
+
+		const IPhysicsBodyInstanceOwner* PhysicsBodyInstanceOwner = GetPhysicsBodyInstanceOwner();
+		TransformOnInit = PhysicsBodyInstanceOwner ? PhysicsBodyInstanceOwner->GetPhysicsOwnerTransform() : Mover.GetUpdatedComponentTransform();
 	}
 }
 
-void UChaosMoverBackendComponent::UninitializeComponent()
+void UChaosMoverBackend::CreateInputStateHandler()
+{
+	// Same rule as InitActorNetworkPhysics: without a simulation there is nothing for the handler to route to.
+	if (!Simulation)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == ENetMode::NM_Standalone ||
+		!Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled() || !bIsUsingAsyncPhysics)
+	{
+		return;
+	}
+
+	TSharedPtr<FChaosMoverInputStateHandler> Handler = MakeShared<FChaosMoverInputStateHandler>();
+	Handler->Backend = this;
+	InputStateHandler = Handler;
+}
+
+void UChaosMoverBackend::UninitializeBackend()
 {
 	if (NetworkPhysicsComponent)
 	{
+		if (MoverComponent.IsValid())
+		{
+			if (APawn* Pawn = Cast<APawn>(MoverComponent->GetOwner()))
+			{
+				Pawn->ReceiveControllerChangedDelegate.RemoveDynamic(this, &ThisClass::HandleOwningPawnControllerChanged_Server);
+			}
+		}
+
 		NetworkPhysicsComponent->SetActionHandler(nullptr);
 		NetworkPhysicsComponent->RemoveDataHistory();
 		NetworkPhysicsComponent->DestroyComponent();
 		NetworkPhysicsComponent = nullptr;
 	}
 
-	Super::UninitializeComponent();
+	// InputStateHandler is usually null here. WireNetworkPhysicsComponent moves the handler into the network physics component, which owns it
+	// from then on: this is necessary because the worker thread calls the handler on every physics step, so the handler must outlive any step still in
+	// flight, even when this backend is torn down. For that reason, it's the network physics component that releases it on the worker thread after unregistering
+	// its async component. InputStateHandler is still set only when wiring never happened; then the handler was never
+	// marshalled to the worker thread and dropping it here is safe.
+	InputStateHandler.Reset();
 }
 
-void UChaosMoverBackendComponent::CreatePhysics()
+void UChaosMoverBackend::CreatePhysics()
 {
 	// Prevent the character particle from sleeping
 	Chaos::FPhysicsSolver* Solver = GetPhysicsSolver();
@@ -152,14 +145,14 @@ void UChaosMoverBackendComponent::CreatePhysics()
 	CreateActuationConstraint();
 }
 
-void UChaosMoverBackendComponent::DestroyPhysics()
+void UChaosMoverBackend::DestroyPhysics()
 {
 	// Destroy all constraints
 	DestroyCharacterGroundConstraint();
 	DestroyActuationConstraint();
 }
 
-void UChaosMoverBackendComponent::CreateCharacterGroundConstraint()
+void UChaosMoverBackend::CreateCharacterGroundConstraint()
 {
 	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
@@ -176,7 +169,7 @@ void UChaosMoverBackendComponent::CreateCharacterGroundConstraint()
 	}
 }
 
-void UChaosMoverBackendComponent::DestroyCharacterGroundConstraint()
+void UChaosMoverBackend::DestroyCharacterGroundConstraint()
 {
 	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
@@ -188,7 +181,7 @@ void UChaosMoverBackendComponent::DestroyCharacterGroundConstraint()
 	}
 }
 
-void UChaosMoverBackendComponent::CreateActuationConstraint()
+void UChaosMoverBackend::CreateActuationConstraint()
 {
 	if (const IPhysicsBodyInstanceOwner* PhysicsBodyInstanceOwner = GetPhysicsBodyInstanceOwner())
 	{
@@ -225,7 +218,7 @@ void UChaosMoverBackendComponent::CreateActuationConstraint()
 	}
 }
 
-void UChaosMoverBackendComponent::DestroyActuationConstraint()
+void UChaosMoverBackend::DestroyActuationConstraint()
 {
 	if (ActuationConstraintHandle.IsValid())
 	{
@@ -233,16 +226,17 @@ void UChaosMoverBackendComponent::DestroyActuationConstraint()
 	}
 }
 
-void UChaosMoverBackendComponent::HandleOwningPawnControllerChanged_Server(APawn* OwnerPawn, AController* OldController, AController* NewController)
+void UChaosMoverBackend::HandleOwningPawnControllerChanged_Server(APawn* OwnerPawn, AController* OldController, AController* NewController)
 {
 	// Inputs for player-controlled pawns originate on the player's client, all others originate on the server
+	const bool bIsPlayerControlled = OwnerPawn->IsPlayerControlled();
 	if (NetworkPhysicsComponent)
 	{
-		NetworkPhysicsComponent->SetIsRelayingLocalInputs(!OwnerPawn->IsPlayerControlled());
+		NetworkPhysicsComponent->SetIsRelayingLocalInputs(!bIsPlayerControlled);
 	}
 }
 
-void UChaosMoverBackendComponent::HandleUpdatedComponentPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange)
+void UChaosMoverBackend::HandleUpdatedComponentPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange)
 {
 	if (StateChange == EComponentPhysicsStateChange::Destroyed)
 	{
@@ -256,7 +250,7 @@ void UChaosMoverBackendComponent::HandleUpdatedComponentPhysicsStateChanged(UPri
 	}
 }
 
-Chaos::FPhysicsSolver* UChaosMoverBackendComponent::GetPhysicsSolver() const
+Chaos::FPhysicsSolver* UChaosMoverBackend::GetPhysicsSolver() const
 {
 	if (UWorld* World = GetWorld())
 	{
@@ -268,13 +262,94 @@ Chaos::FPhysicsSolver* UChaosMoverBackendComponent::GetPhysicsSolver() const
 	return nullptr;
 }
 
-UMoverComponent& UChaosMoverBackendComponent::GetMoverComponent() const
+void UChaosMoverBackend::SetMoverComponent(UMoverComponent* InMover)
 {
-	UActorComponent* ActorComponent = GetOwner()->GetComponentByClass<UMoverComponent>();
-	return *CastChecked<UMoverComponent>(ActorComponent);
+	MoverComponent = InMover;
 }
 
-Chaos::FPhysicsObject* UChaosMoverBackendComponent::GetPhysicsObject() const
+void UChaosMoverBackend::InitActorNetworkPhysics()
+{
+	// No simulation means InitializeBackend did not run in a game world; there is nothing to network then, and the
+	// data history and action handler registered below would point at nothing.
+	if (!Simulation)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == ENetMode::NM_Standalone ||
+		!Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled() || !bIsUsingAsyncPhysics)
+	{
+		return;
+	}
+
+	// The outer is the actor component that created this backend. FNetworkChaosMoverInputData::BuildData/ApplyData
+	// cast it back to its concrete type, so only the UActorComponent base is needed here.
+	UActorComponent* HandlerComponent = Cast<UActorComponent>(GetOuter());
+	check(HandlerComponent);
+
+	AActor* Owner = GetMoverComponent().GetOwner();
+	NetworkPhysicsComponent = NewObject<UNetworkPhysicsComponent>(Owner, TEXT("PhysMover_NetworkPhysicsComponent"), RF_Transient);
+
+	// Not a DSO component but set net addressable so UNetworkPhysicsComponent can replicate.
+	NetworkPhysicsComponent->SetNetAddressable();
+	NetworkPhysicsComponent->SetIsReplicated(/* bShouldReplicate = */ true);
+	NetworkPhysicsComponent->RegisterComponent();
+	if (!NetworkPhysicsComponent->HasBeenInitialized())
+	{
+		NetworkPhysicsComponent->InitializeComponent();
+	}
+	NetworkPhysicsComponent->Activate(/* bReset = */ true);
+
+	// The simulation receives and applies scheduled network actions (layered moves, instant effects).
+	NetworkPhysicsComponent->SetActionHandler(Simulation);
+
+	// Register input/state history; BuildData/ApplyData dispatch through HandlerComponent.
+	NetworkPhysicsComponent->CreateDataHistory<UE::ChaosMover::FNetworkDataTraits>(HandlerComponent);
+
+	// On a server world, relay-mode drives whether inputs are generated locally (AI) or expected from the client
+	// (player). This is a net-mode test, not an authority test: an actor that is authoritative on a client must not
+	// start relaying, since relaying makes the network physics component report it as locally controlled.
+	if (NetworkPhysicsComponent->HasServerWorld())
+	{
+		if (APawn* Pawn = Cast<APawn>(Owner))
+		{
+			Pawn->ReceiveControllerChangedDelegate.AddUniqueDynamic(this, &ThisClass::HandleOwningPawnControllerChanged_Server);
+			HandleOwningPawnControllerChanged_Server(Pawn, nullptr, Pawn->Controller);
+		}
+		else
+		{
+			// Non-pawn actors have no player, so inputs are always generated on the server.
+			NetworkPhysicsComponent->SetIsRelayingLocalInputs(/* bInRelayingLocalInputs = */ true);
+		}
+	}
+}
+
+UMoverComponent& UChaosMoverBackend::GetMoverComponent() const
+{
+	check(MoverComponent.IsValid());
+	return *MoverComponent.Get();
+}
+
+FAsyncNetworkPhysicsComponent* UChaosMoverBackend::GetAsyncNetworkPhysicsComponent() const
+{
+	return NetworkPhysicsComponent ? NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal() : nullptr;
+}
+
+bool UChaosMoverBackend::IsLocallyControlled() const
+{
+	return !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
+}
+
+void UChaosMoverBackend::CreateNetworkPhysicsDataHelpers(
+	TUniquePtr<FNetworkPhysicsDataHelper>& OutInputHelper,
+	TUniquePtr<FNetworkPhysicsDataHelper>& OutStateHelper)
+{
+	OutInputHelper = MakeUnique<TNetworkPhysicsDataHelper<FNetworkChaosMoverInputData>>();
+	OutStateHelper = MakeUnique<TNetworkPhysicsDataHelper<FNetworkChaosMoverStateData>>();
+}
+
+Chaos::FPhysicsObject* UChaosMoverBackend::GetPhysicsObject() const
 {
 	if (IPhysicsBodyInstanceOwner* PhysicsBodyInstanceOwner = GetPhysicsBodyInstanceOwner())
 	{
@@ -283,7 +358,7 @@ Chaos::FPhysicsObject* UChaosMoverBackendComponent::GetPhysicsObject() const
 	return nullptr;
 }
 
-Chaos::FPBDRigidParticle* UChaosMoverBackendComponent::GetControlledParticle() const
+Chaos::FPBDRigidParticle* UChaosMoverBackend::GetControlledParticle() const
 {
 	Chaos::EnsureIsInGameThreadContext();
 
@@ -295,7 +370,7 @@ Chaos::FPBDRigidParticle* UChaosMoverBackendComponent::GetControlledParticle() c
 	return nullptr;
 }
 
-void UChaosMoverBackendComponent::InitSimulation()
+void UChaosMoverBackend::InitSimulation()
 {
 	UMoverComponent& MoverComp = GetMoverComponent();
 
@@ -351,6 +426,14 @@ void UChaosMoverBackendComponent::InitSimulation()
 	Params.Solver = GetPhysicsSolver();
 	Params.World = GetWorld();
 	Params.bIsUsingAsyncPhysics = bIsUsingAsyncPhysics;
+	if (const AActor* Owner = MoverComp.GetOwner())
+	{
+		Params.OwnerLocalRole = Owner->GetLocalRole();
+		Params.OwnerActorName = Owner->GetName();
+	}
+	// Captured once in InitializeBackend: while the simulation is inactive the owner reports None, and a
+	// re-created simulation must still restore the real mode.
+	Params.InitialPhysicsRepMode = PhysicsRepModeOnInit;
 	
 	SimOutputRecord.Clear();
 
@@ -389,13 +472,17 @@ void UChaosMoverBackendComponent::InitSimulation()
 	bWantsCreateSim = false;
 }
 
-void UChaosMoverBackendComponent::DeinitSimulation()
+void UChaosMoverBackend::DeinitSimulation()
 {
-	Simulation->Deinit();
+	// Null when InitializeBackend ran outside a game world; StopBackend still reaches here in that case.
+	if (Simulation)
+	{
+		Simulation->Deinit();
+	}
 	bWantsDestroySim = false;
 }
 
-void UChaosMoverBackendComponent::ResetSimulation()
+void UChaosMoverBackend::ResetSimulation()
 {
 	// Queue the simulation to be recreated during a later phase where we're guaranteed to have valid physics constraint handles
 	if (Simulation)
@@ -405,22 +492,20 @@ void UChaosMoverBackendComponent::ResetSimulation()
 	}
 }
 
-void UChaosMoverBackendComponent::SetUpdatedObjectOverride(const TScriptInterface<IPhysicsBodyInstanceOwnerResolver>& InUpdatedObjectOverride)
+void UChaosMoverBackend::SetUpdatedObjectOverride(const TScriptInterface<IPhysicsBodyInstanceOwnerResolver>& InUpdatedObjectOverride)
 {
 	UpdatedObjectOverride = InUpdatedObjectOverride;
 }
 
-void UChaosMoverBackendComponent::BeginPlay()
+void UChaosMoverBackend::StartBackend()
 {
-	Super::BeginPlay();
-
 	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{
 		if (UPrimitiveComponent* UpdatedPrimitiveComp = Cast<UPrimitiveComponent>(GetMoverComponent().GetUpdatedComponent()))
 		{
 			if (!UpdatedPrimitiveComp->IsSimulatingPhysics())
 			{
-				UE_LOGF(LogChaosMover, Warning, "ChaosMoverBackend: Updated primitive component '%ls' on actor '%ls' does not have Simulate Physics enabled. ChaosMover requires updating the primitive component through physics, so 'Simulate Physics' must be enabled on the updated primitive component.", *GetNameSafe(UpdatedPrimitiveComp), *GetNameSafe(GetOwner()));
+				UE_LOGF(LogChaosMover, Warning, "ChaosMoverBackend: Updated primitive component '%ls' on actor '%ls' does not have Simulate Physics enabled. ChaosMover requires updating the primitive component through physics, so 'Simulate Physics' must be enabled on the updated primitive component.", *GetNameSafe(UpdatedPrimitiveComp), *GetNameSafe(GetMoverComponent().GetOwner()));
 			}
 		}
 
@@ -440,25 +525,27 @@ void UChaosMoverBackendComponent::BeginPlay()
 	}
 }
 
-void UChaosMoverBackendComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void UChaosMoverBackend::StopBackend(EEndPlayReason::Type EndPlayReason)
 {
 	DeinitSimulation();
 	DestroyPhysics();
 
-	if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(GetMoverComponent().GetUpdatedComponent()))
+	// Teardown tolerates a mover that is already gone, unlike the init and per-step paths.
+	if (UMoverComponent* Mover = MoverComponent.Get())
 	{
-		PrimComp->OnComponentPhysicsStateChanged.RemoveDynamic(this, &ThisClass::HandleUpdatedComponentPhysicsStateChanged);
+		if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(Mover->GetUpdatedComponent()))
+		{
+			PrimComp->OnComponentPhysicsStateChanged.RemoveDynamic(this, &ThisClass::HandleUpdatedComponentPhysicsStateChanged);
+		}
 	}
 
 	if (UChaosMoverSubsystem* ChaosMoverSubsystem = UWorld::GetSubsystem<UChaosMoverSubsystem>(GetWorld()))
 	{
 		ChaosMoverSubsystem->Unregister(this);
 	}
-
-	Super::EndPlay(EndPlayReason);
 }
 
-double UChaosMoverBackendComponent::GetCurrentSimTimeMs()
+double UChaosMoverBackend::GetCurrentSimTimeMs()
 {
 	// Note: this is implicitly an _External function
 	if (const Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
@@ -468,7 +555,7 @@ double UChaosMoverBackendComponent::GetCurrentSimTimeMs()
 	return 0.0;
 }
 
-int32 UChaosMoverBackendComponent::GetCurrentSimFrame()
+int32 UChaosMoverBackend::GetCurrentSimFrame()
 {
 	// Note: this is implicitly an _External function
 	if (UWorld* World = GetWorld())
@@ -478,12 +565,19 @@ int32 UChaosMoverBackendComponent::GetCurrentSimFrame()
 	return 0;
 }
 
-float UChaosMoverBackendComponent::GetEventSchedulingMinDelaySeconds() const
+FMoverTickFunctionRef UChaosMoverBackend::FindTickFunction(EMoverTickPhase MoverTickPhase)
+{
+	// TODO: Implement this when we are able to associate movement phases with Chaos simulation advancement
+	return FMoverTickFunctionRef();
+}
+
+float UChaosMoverBackend::GetEventSchedulingMinDelaySeconds() const
 {
 	// The event scheduling falls back to using MaxSupportedLatencyPrediction, but this is usually quite high (e.g. 1 second by default, 0.6 seconds on Fortnite)
 	// We expect this function to only be called once on init of the mover component, so we can bear the cost of calling FindComponentByClass here.
 	float EventSchedulingMinDelaySeconds = 0.3f;
-	if (UNetworkPhysicsSettingsComponent* NetworkPhysicsSettingsComponent = GetOwner()->FindComponentByClass<UNetworkPhysicsSettingsComponent>())
+	const AActor* Owner = GetMoverComponent().GetOwner();
+	if (UNetworkPhysicsSettingsComponent* NetworkPhysicsSettingsComponent = Owner ? Owner->FindComponentByClass<UNetworkPhysicsSettingsComponent>() : nullptr)
 	{
 		EventSchedulingMinDelaySeconds = NetworkPhysicsSettingsComponent->GetSettings().GeneralSettings.EventSchedulingMinDelaySeconds;
 	}
@@ -495,7 +589,7 @@ float UChaosMoverBackendComponent::GetEventSchedulingMinDelaySeconds() const
 	return EventSchedulingMinDelaySeconds;
 }
 
-FMoverTime UChaosMoverBackendComponent::GetScheduledNetworkTime(const FMoverTime& Time) const
+FMoverTime UChaosMoverBackend::GetScheduledNetworkTime(const FMoverTime& Time) const
 {
 	UWorld* World = GetWorld();
 	FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
@@ -510,32 +604,32 @@ FMoverTime UChaosMoverBackendComponent::GetScheduledNetworkTime(const FMoverTime
 	return IMoverBackendLiaisonInterface::GetScheduledNetworkTime(Time);
 }
 
-bool UChaosMoverBackendComponent::IsAsync() const
+bool UChaosMoverBackend::IsAsync() const
 {
 	return bIsUsingAsyncPhysics;
 }
 
-bool UChaosMoverBackendComponent::IsFixedDt() const
+bool UChaosMoverBackend::IsFixedDt() const
 {
 	return bIsUsingAsyncPhysics;
 }
 
-bool UChaosMoverBackendComponent::ShouldResim() const
+bool UChaosMoverBackend::ShouldResim() const
 {
 	return Simulation ? Simulation->ShouldResim() : IMoverBackendLiaisonInterface::ShouldResim();
 }
 
-UChaosMoverSimulation* UChaosMoverBackendComponent::GetSimulation()
+UChaosMoverSimulation* UChaosMoverBackend::GetSimulation()
 {
 	return Simulation;
 }
 
-const UChaosMoverSimulation* UChaosMoverBackendComponent::GetSimulation() const
+const UChaosMoverSimulation* UChaosMoverBackend::GetSimulation() const
 {
 	return Simulation;
 }
 
-void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumSteps, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
+void UChaosMoverBackend::ProduceInputData(int32 PhysicsStep, int32 NumSteps, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
 {
 	Chaos::EnsureIsInGameThreadContext();
 
@@ -555,7 +649,7 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 		return;
 	}
 
-	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
+	const bool bIsGeneratingInputsLocally = IsLocallyControlled();
 	if (bIsGeneratingInputsLocally)
 	{
 		GenerateInput(TimeStep, InputData);
@@ -563,8 +657,12 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 
 	if (UE::ChaosMover::CVars::bEnableServerLaunchOverride)
 	{
-		const bool bIsServer = NetworkPhysicsComponent && NetworkPhysicsComponent->HasServerWorld();
-		if (bIsServer)
+		// Only a networked backend on a server world generates server input. The async component stands in for the
+		// old UNetworkPhysicsComponent test, since it exists on both paths exactly when the backend is networked.
+		UWorld* CurrentWorld = GetWorld();
+		const bool bIsServerWorld = CurrentWorld &&
+			(CurrentWorld->GetNetMode() == NM_DedicatedServer || CurrentWorld->GetNetMode() == NM_ListenServer);
+		if (bIsServerWorld && GetAsyncNetworkPhysicsComponent())
 		{
 			GenerateServerInput(TimeStep, InputData);
 		}
@@ -577,11 +675,12 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 	SimInputs.Gravity = MoverComp.GetGravityAcceleration();
 	SimInputs.UpDir = MoverComp.GetUpDirection();
 	SimInputs.bIsGeneratingInputsLocally = bIsGeneratingInputsLocally;
-	APawn* OwnerAsPawn = Cast<APawn>(GetOwner());
+	AActor* OwningActor = MoverComp.GetOwner();
+	APawn* OwnerAsPawn = Cast<APawn>(OwningActor);
 	SimInputs.bIsRemotelyControlled = OwnerAsPawn ? (OwnerAsPawn->GetController() && !OwnerAsPawn->IsLocallyControlled()) : false;
-	SimInputs.OwningActor = GetOwner();
+	SimInputs.OwningActor = OwningActor;
 	SimInputs.World = GetWorld();
-	SimInputs.AsyncNetworkPhysicsComponent = NetworkPhysicsComponent ? NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal() : nullptr;
+	SimInputs.AsyncNetworkPhysicsComponent = GetAsyncNetworkPhysicsComponent();
 	SimInputs.PrimaryVisualComponentRelativeTransform = MoverComp.GetBaseVisualComponentTransform();
 
 	// Snapshot warp targets from UMotionWarpingComponent into the replicated input collection.
@@ -591,7 +690,7 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 	{
 		FMoverMotionWarpingInputs& WarpInputs = InputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FMoverMotionWarpingInputs>();
 		WarpInputs.WarpTargets.Reset();
-		if (const UMotionWarpingComponent* WarpComp = MoverComp.GetOwner()->GetComponentByClass<UMotionWarpingComponent>())
+		if (const UMotionWarpingComponent* WarpComp = OwningActor ? OwningActor->GetComponentByClass<UMotionWarpingComponent>() : nullptr)
 		{
 			for (const FMotionWarpingTarget& Target : WarpComp->GetWarpTargets())
 			{
@@ -670,13 +769,13 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 	}
 }
 
-void UChaosMoverBackendComponent::GenerateInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
+void UChaosMoverBackend::GenerateInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
 {
 	UMoverComponent& MoverComp = GetMoverComponent();
 	MoverComp.ProduceInput(TimeStep.StepMs, &InputData.InputCmd);
 }
 
-void UChaosMoverBackendComponent::GenerateServerInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
+void UChaosMoverBackend::GenerateServerInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
 {
 	UMoverComponent& MoverComp = GetMoverComponent();
 
@@ -686,14 +785,14 @@ void UChaosMoverBackendComponent::GenerateServerInput(const FMoverTimeStep& Time
 	}
 }
 
-void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
+void UChaosMoverBackend::InjectInstantMovementEffectsIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
 {
-	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
+	const bool bIsGeneratingInputsLocally = IsLocallyControlled();
 
 	TArray<FScheduledInstantMovementEffect> Effects = Simulation->ConsumeQueuedInstantMovementEffects();
 	if (!Effects.IsEmpty())
 	{
-		if (UE::ChaosMover::CVars::bNetworkInstantMovementEffectsWithSimActions && NetworkPhysicsComponent)
+		if (UE::ChaosMover::CVars::bNetworkInstantMovementEffectsWithSimActions && CanNetworkSimActions())
 		{
 			// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
 			// the same action with Proposed style. Server-authoritative and cheat-resistant.
@@ -717,13 +816,13 @@ void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoSim(UE::ChaosM
 	}
 }
 
-void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FScheduledInstantMovementEffect>& Effects)
+void UChaosMoverBackend::InjectInstantMovementEffectsIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FScheduledInstantMovementEffect>& Effects)
 {
 	FChaosNetInstantMovementEffectsQueue& NetInstantMovementEffectsQueue = OutInputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
 	ConvertToSerializable(Effects, NetInstantMovementEffectsQueue);
 }
 
-void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoLocalSimInput(const TArray<FScheduledInstantMovementEffect>& Effects)
+void UChaosMoverBackend::InjectInstantMovementEffectsIntoLocalSimInput(const TArray<FScheduledInstantMovementEffect>& Effects)
 {
 	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
 	FChaosMoverSimulationDefaultInputs& SimInputs = LocalSimInput.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
@@ -735,7 +834,7 @@ void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoLocalSimInput(
 	}
 }
 
-void UChaosMoverBackendComponent::InjectInstantMovementEffectsAsActions(const TArray<FScheduledInstantMovementEffect>& Effects)
+void UChaosMoverBackend::InjectInstantMovementEffectsAsActions(const TArray<FScheduledInstantMovementEffect>& Effects)
 {
 	if (!NetworkPhysicsComponent)
 	{
@@ -767,13 +866,13 @@ void UChaosMoverBackendComponent::InjectInstantMovementEffectsAsActions(const TA
 		NetworkPhysicsComponent->EnqueueScheduledAction_External(Action, /* SourceId = */ 0u, 0.f, /* bReliable = */ true);
 
 #if !UE_BUILD_SHIPPING
-		UE_LOGF(LogChaosMover, Verbose, "UChaosMoverBackendComponent: Scheduling instant effect as sim action [%ls]: %ls.",
+		UE_LOGF(LogChaosMover, Verbose, "UChaosMoverBackend: Scheduling instant effect as sim action [%ls]: %ls.",
 			*Scheduled.SchedulingInfo.ToString(), Scheduled.Effect.IsValid() ? *Scheduled.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 #endif // !UE_BUILD_SHIPPING
 	}
 }
 
-void UChaosMoverBackendComponent::ConvertToSerializable(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects, FChaosNetInstantMovementEffectsQueue& OutNetInstantMovementEffectsQueue)
+void UChaosMoverBackend::ConvertToSerializable(const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects, FChaosNetInstantMovementEffectsQueue& OutNetInstantMovementEffectsQueue)
 {
 	OutNetInstantMovementEffectsQueue.Effects.Empty();
 	for (const FScheduledInstantMovementEffect& ScheduledEffect : ScheduledInstantMovementEffects)
@@ -785,21 +884,21 @@ void UChaosMoverBackendComponent::ConvertToSerializable(const TArray<FScheduledI
 
 #if !UE_BUILD_SHIPPING
 		ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
-		UE_LOGF(LogChaosMover, Verbose, "(%ls) UChaosMoverBackendComponent: Transferring Instant Effect Scheduled [%ls] (Assigning Net ID %d) from the mover component to the async simulation: %ls.",
+		UE_LOGF(LogChaosMover, Verbose, "(%ls) UChaosMoverBackend: Transferring Instant Effect Scheduled [%ls] (Assigning Net ID %d) from the mover component to the async simulation: %ls.",
 			*ToString(NetMode), *ScheduledEffect.SchedulingInfo.ToString(), UniqueID, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 #endif // !UE_BUILD_SHIPPING
 	}
 	// The effects queue is cleared in ProduceInputData
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMovesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
+void UChaosMoverBackend::InjectLayeredMovesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
 {
-	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
+	const bool bIsGeneratingInputsLocally = IsLocallyControlled();
 
 	TArray<FScheduledLayeredMove> Moves = Simulation->ConsumeQueuedLayeredMoves();
 	if (!Moves.IsEmpty())
 	{
-		if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions && NetworkPhysicsComponent)
+		if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions && CanNetworkSimActions())
 		{
 			// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
 			// the same action with Proposed style. Server-authoritative and cheat-resistant.
@@ -825,7 +924,7 @@ void UChaosMoverBackendComponent::InjectLayeredMovesIntoSim(UE::ChaosMover::FSim
 
 // Transfers queued layered moves to the (networked) simulation input.
 // This is used in the input producing case.
-void UChaosMoverBackendComponent::InjectLayeredMovesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FScheduledLayeredMove>& Moves)
+void UChaosMoverBackend::InjectLayeredMovesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FScheduledLayeredMove>& Moves)
 {
 	FChaosNetLayeredMovesQueue& NetLayeredMovesQueue = OutInputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetLayeredMovesQueue>();
 	ConvertToSerializable(Moves, NetLayeredMovesQueue);
@@ -833,7 +932,7 @@ void UChaosMoverBackendComponent::InjectLayeredMovesIntoInput(UE::ChaosMover::FS
 
 // Transfers queued layered moves to the simulation directly, bypassing the networked input.
 // This is used in the non input producing case.
-void UChaosMoverBackendComponent::InjectLayeredMovesIntoLocalSimInput(const TArray<FScheduledLayeredMove>& Moves)
+void UChaosMoverBackend::InjectLayeredMovesIntoLocalSimInput(const TArray<FScheduledLayeredMove>& Moves)
 {
 	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
 	FChaosMoverSimulationDefaultInputs& SimInputs = LocalSimInput.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
@@ -845,7 +944,7 @@ void UChaosMoverBackendComponent::InjectLayeredMovesIntoLocalSimInput(const TArr
 	}
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMovesAsActions(const TArray<FScheduledLayeredMove>& Moves)
+void UChaosMoverBackend::InjectLayeredMovesAsActions(const TArray<FScheduledLayeredMove>& Moves)
 {
 	if (!NetworkPhysicsComponent)
 	{
@@ -880,13 +979,13 @@ void UChaosMoverBackendComponent::InjectLayeredMovesAsActions(const TArray<FSche
 		NetworkPhysicsComponent->EnqueueScheduledAction_External(Action, /* SourceId = */ 0u, 0.f, /* bReliable = */ true);
 
 #if !UE_BUILD_SHIPPING
-		UE_LOGF(LogChaosMover, Verbose, "UChaosMoverBackendComponent: Scheduling layered move as sim action [%ls]: %ls.",
+		UE_LOGF(LogChaosMover, Verbose, "UChaosMoverBackend: Scheduling layered move as sim action [%ls]: %ls.",
 			*Scheduled.SchedulingInfo.ToString(), MovePtr->ToSimpleString().IsEmpty() ? TEXT("UNKNOWN MOVE") : *MovePtr->ToSimpleString());
 #endif // !UE_BUILD_SHIPPING
 	}
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMoveInstancesAsActions(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances)
+void UChaosMoverBackend::InjectLayeredMoveInstancesAsActions(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances)
 {
 	if (!NetworkPhysicsComponent)
 	{
@@ -926,13 +1025,13 @@ void UChaosMoverBackendComponent::InjectLayeredMoveInstancesAsActions(const TArr
 		NetworkPhysicsComponent->EnqueueScheduledAction_External(Action, /* SourceId = */ 0u, 0.f, /* bReliable = */ true);
 
 #if !UE_BUILD_SHIPPING
-		UE_LOGF(LogChaosMover, Verbose, "UChaosMoverBackendComponent: Scheduling layered move instance as sim action [%ls]: LogicClass=%ls.",
+		UE_LOGF(LogChaosMover, Verbose, "UChaosMoverBackend: Scheduling layered move instance as sim action [%ls]: LogicClass=%ls.",
 			*Scheduled.SchedulingInfo.ToString(), Scheduled.Move->GetLogicClass() ? *Scheduled.Move->GetLogicClass()->GetName() : TEXT("null"));
 #endif // !UE_BUILD_SHIPPING
 	}
 }
 
-IPhysicsBodyInstanceOwner* UChaosMoverBackendComponent::GetPhysicsBodyInstanceOwner() const
+IPhysicsBodyInstanceOwner* UChaosMoverBackend::GetPhysicsBodyInstanceOwner() const
 {
 	IPhysicsBodyInstanceOwnerResolver* Resolver = UpdatedObjectOverride.GetInterface();
 	if (!Resolver)
@@ -947,7 +1046,7 @@ IPhysicsBodyInstanceOwner* UChaosMoverBackendComponent::GetPhysicsBodyInstanceOw
 	return nullptr;
 }
 
-void UChaosMoverBackendComponent::CullPastDueLocalSimInputMoves()
+void UChaosMoverBackend::CullPastDueLocalSimInputMoves()
 {
 	const int32 CurrentServerFrame = GetCurrentSimFrame();
 	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
@@ -969,7 +1068,7 @@ void UChaosMoverBackendComponent::CullPastDueLocalSimInputMoves()
 	}
 }
 
-void UChaosMoverBackendComponent::QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> Move)
+void UChaosMoverBackend::QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> Move)
 {
 	ensure(IsInGameThread());
 	if (Simulation)
@@ -978,7 +1077,7 @@ void UChaosMoverBackendComponent::QueueLayeredMoveInstance(TSharedPtr<FLayeredMo
 	}
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
+void UChaosMoverBackend::InjectLayeredMoveInstancesIntoSim(UE::ChaosMover::FSimulationInputData& OutInputData)
 {
 	TArray<TSharedPtr<FLayeredMoveInstance>> QueuedInstances = Simulation->ConsumeQueuedLayeredMoveInstances();
 	if (QueuedInstances.IsEmpty())
@@ -1000,8 +1099,8 @@ void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoSim(UE::ChaosMov
 		Scheduled.Move            = MoveInstance;
 	}
 
-	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
-	if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions && NetworkPhysicsComponent)
+	const bool bIsGeneratingInputsLocally = IsLocallyControlled();
+	if (UE::ChaosMover::CVars::bNetworkMovesWithSimActions && CanNetworkSimActions())
 	{
 		// Sim action path: all roles independently detect from GetLastInputCmd() in PostSim and enqueue
 		// the same action with Proposed style. Server-authoritative and cheat-resistant.
@@ -1018,13 +1117,13 @@ void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoSim(UE::ChaosMov
 	}
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances)
+void UChaosMoverBackend::InjectLayeredMoveInstancesIntoInput(UE::ChaosMover::FSimulationInputData& OutInputData, const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances)
 {
 	FChaosNetLayeredMoveInstancesQueue& NetQueue = OutInputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetLayeredMoveInstancesQueue>();
 	ConvertToSerializable(ScheduledInstances, NetQueue);
 }
 
-void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoLocalSimInput(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances)
+void UChaosMoverBackend::InjectLayeredMoveInstancesIntoLocalSimInput(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledInstances)
 {
 	FMoverDataCollection& LocalSimInput = Simulation->GetLocalSimInput_Mutable();
 	FChaosMoverSimulationDefaultInputs& SimInputs = LocalSimInput.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
@@ -1036,7 +1135,7 @@ void UChaosMoverBackendComponent::InjectLayeredMoveInstancesIntoLocalSimInput(co
 	}
 }
 
-uint8 UChaosMoverBackendComponent::GetNextUniqueSimCommandID()
+uint8 UChaosMoverBackend::GetNextUniqueSimCommandID()
 {
 	uint8 UniqueID = NextUniqueSimCommandID++;
 	if (UniqueID == 0xFF)
@@ -1047,7 +1146,7 @@ uint8 UChaosMoverBackendComponent::GetNextUniqueSimCommandID()
 	return UniqueID;
 }
 
-void UChaosMoverBackendComponent::ConvertToSerializable(const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves, FChaosNetLayeredMovesQueue& OutNetLayeredMovesQueue)
+void UChaosMoverBackend::ConvertToSerializable(const TArray<FScheduledLayeredMove>& ScheduledLayeredMoves, FChaosNetLayeredMovesQueue& OutNetLayeredMovesQueue)
 {
 	OutNetLayeredMovesQueue.Moves.Empty();
 	for (const FScheduledLayeredMove& ScheduledMove : ScheduledLayeredMoves)
@@ -1059,14 +1158,14 @@ void UChaosMoverBackendComponent::ConvertToSerializable(const TArray<FScheduledL
 
 #if !UE_BUILD_SHIPPING
 		ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
-		UE_LOGF(LogChaosMover, Verbose, "(%ls) UChaosMoverBackendComponent: Transferring move scheduled [%ls] (Assigning Net ID %d) from the mover component to the async simulation: %ls.",
+		UE_LOGF(LogChaosMover, Verbose, "(%ls) UChaosMoverBackend: Transferring move scheduled [%ls] (Assigning Net ID %d) from the mover component to the async simulation: %ls.",
 			*ToString(NetMode), *ScheduledMove.SchedulingInfo.ToString(), UniqueID, ScheduledMove.Move.IsValid() ? *ScheduledMove.Move->ToSimpleString() : TEXT("INVALID MOVE"));
 #endif // !UE_BUILD_SHIPPING
 	}
 	// The moves queue is cleared in ProduceInputData
 }
 
-void UChaosMoverBackendComponent::ConvertToSerializable(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledMoveInstances, FChaosNetLayeredMoveInstancesQueue& OutNetQueue)
+void UChaosMoverBackend::ConvertToSerializable(const TArray<FChaosScheduledLayeredMoveInstance>& ScheduledMoveInstances, FChaosNetLayeredMoveInstancesQueue& OutNetQueue)
 {
 	OutNetQueue.Moves.Empty();
 	for (const FChaosScheduledLayeredMoveInstance& ScheduledMove : ScheduledMoveInstances)
@@ -1075,13 +1174,14 @@ void UChaosMoverBackendComponent::ConvertToSerializable(const TArray<FChaosSched
 		OutNetQueue.Add(ScheduledMove, ScheduledMove.bShouldRollBack, UniqueID);
 #if !UE_BUILD_SHIPPING
 		ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
-		UE_LOGF(LogChaosMover, Verbose, "(%ls) UChaosMoverBackendComponent: Transferring Move Instance scheduled [%ls] (Assigning Net ID %d) from the backend to the async simulation.",
+		UE_LOGF(LogChaosMover, Verbose, "(%ls) UChaosMoverBackend: Transferring Move Instance scheduled [%ls] (Assigning Net ID %d) from the backend to the async simulation.",
 			*ToString(NetMode), *ScheduledMove.SchedulingInfo.ToString(), UniqueID);
 #endif // !UE_BUILD_SHIPPING
 	}
 }
 
-void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)
+
+void UChaosMoverBackend::ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)
 {
 	Chaos::EnsureIsInGameThreadContext();
 
@@ -1105,7 +1205,7 @@ void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeSt
 	}
 }
 
-void UChaosMoverBackendComponent::OnSimulationRollback(const FMoverSyncState& NewSyncState, const FMoverTimeStep& NewBaseTimeStep, const FMoverTimeStep& InPreRollbackTimeStep)
+void UChaosMoverBackend::OnSimulationRollback(const FMoverSyncState& NewSyncState, const FMoverTimeStep& NewBaseTimeStep, const FMoverTimeStep& InPreRollbackTimeStep)
 {
 	Chaos::EnsureIsInGameThreadContext();
 
@@ -1120,13 +1220,7 @@ void UChaosMoverBackendComponent::OnSimulationRollback(const FMoverSyncState& Ne
 		*Simulation->DebugOwnerName, *Simulation->DebugOwnerRole, NewBaseTimeStep.ServerFrame, (int32)NewBaseTimeStep.bIsResimulating, (int32)true, NewBaseTimeStep.ServerFrame);
 }
 
-FMoverTickFunctionRef UChaosMoverBackendComponent::FindTickFunction(EMoverTickPhase MoverTickPhase)
-{
-	// TODO: Implement this when we are able to associate movement phases with Chaos simulation advancement
-	return FMoverTickFunctionRef();
-}
-
-void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
+void UChaosMoverBackend::FinalizeFrame(double ResultsTimeInMs)
 {
 	Chaos::EnsureIsInGameThreadContext();
 
@@ -1185,3 +1279,4 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
 		MoverComp.OnPostFinalize.Broadcast(InterpolatedOutput.SyncState, UnusedAuxStateContext);
 	}
 }
+

@@ -107,6 +107,9 @@ public:
 	CHAOSMOVER_API bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
 
 	ENetRole GetLocalRole() const { return OwnerLocalRole; }
+
+	// Updates the owner's local role after Init, for owners whose role changes at runtime (possession). Game thread.
+	CHAOSMOVER_API void SetOwnerLocalRole(ENetRole InRole);
 	bool IsUsingAsyncPhysics() const { return bIsUsingAsyncPhysics; }
 
 	CHAOSMOVER_API bool ShouldResim() const;
@@ -127,10 +130,12 @@ public:
 		Chaos::FPhysicsSolver* Solver = nullptr;
 		UWorld* World = nullptr;
 		bool bIsUsingAsyncPhysics = true;
+		ENetRole OwnerLocalRole = ENetRole::ROLE_None;
+		FString OwnerActorName;
+		EPhysicsReplicationMode InitialPhysicsRepMode = EPhysicsReplicationMode::Default;
 	};
 
 	CHAOSMOVER_API void Init(const FInitParams& InitParams);
-	CHAOSMOVER_API void SetOwner(const AActor* Owner);
 	CHAOSMOVER_API void Deinit();
 
 	CHAOSMOVER_API void ProcessInputs(int32 PhysicsStep, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);

@@ -371,21 +371,20 @@ namespace
 {
 	const FBodyInstance* GetCharacterCapsuleBodyInstance(const UChaosMoveExecutorBase& Executor)
 	{
-		if (const AActor* Owner = Executor.GetTypedOuter<AActor>())
+		// The simulation is created with its backend as outer on both the actor path and the entity path. The
+		// owning actor's component list would only find the actor path's UChaosMoverBackendComponent; entity-path
+		// backends are plain UObjects injected into the mover component.
+		const UChaosMoverSimulation* Simulation = Executor.GetSimulation();
+		const UChaosMoverBackend* Backend = Simulation ? Simulation->GetTypedOuter<UChaosMoverBackend>() : nullptr;
+		if (const IPhysicsBodyInstanceOwner* BodyOwner = Backend ? Backend->GetPhysicsBodyInstanceOwner() : nullptr)
 		{
-			if (const UChaosMoverBackendComponent* Backend = Owner->FindComponentByClass<UChaosMoverBackendComponent>())
+			if (const FBodyInstance* BodyInstance = BodyOwner->GetBodyInstance())
 			{
-				if (const IPhysicsBodyInstanceOwner* BodyOwner = Backend->GetPhysicsBodyInstanceOwner())
+				const UBodySetup* BodySetup = BodyInstance->GetBodySetup();
+				if (BodySetup && BodySetup->AggGeom.GetElementCount() == 1 && BodySetup->AggGeom.SphylElems.Num() == 1
+					&& BodySetup->AggGeom.SphylElems[0].Rotation.IsNearlyZero())
 				{
-					if (const FBodyInstance* BodyInstance = BodyOwner->GetBodyInstance())
-					{
-						const UBodySetup* BodySetup = BodyInstance->GetBodySetup();
-						if (BodySetup && BodySetup->AggGeom.GetElementCount() == 1 && BodySetup->AggGeom.SphylElems.Num() == 1
-							&& BodySetup->AggGeom.SphylElems[0].Rotation.IsNearlyZero())
-						{
-							return BodyInstance;
-						}
-					}
+					return BodyInstance;
 				}
 			}
 		}

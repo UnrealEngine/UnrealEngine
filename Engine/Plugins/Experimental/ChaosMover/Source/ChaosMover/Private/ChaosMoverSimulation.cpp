@@ -142,6 +142,11 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 
 	CurrentSyncState = InitParams.InitialSyncState;
 
+	OwnerLocalRole = InitParams.OwnerLocalRole;
+	StateMachine.SetOwnerActorName(InitParams.OwnerActorName);
+	StateMachine.SetOwnerActorLocalNetRole(OwnerLocalRole);
+	LastPhysicsRepModeToRestore = InitParams.InitialPhysicsRepMode;
+
 	// Set the pathed movement basis to the initial location of the controlled particle
 	// We set this up before state machine init so the pathed movement modes have a pathed movement basis to work with on registration
 	FTransform NewMovementBasisTransform(InitParams.TransformOnInit.GetRotation(), InitParams.TransformOnInit.GetLocation());
@@ -190,16 +195,10 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 	bInitialized = true;
 }
 
-void UChaosMoverSimulation::SetOwner(const AActor* Owner)
+void UChaosMoverSimulation::SetOwnerLocalRole(ENetRole InRole)
 {
-	if (ensure(Owner))
-	{
-		OwnerLocalRole = Owner->GetLocalRole();
-		StateMachine.SetOwnerActorName(Owner->GetName());
-		StateMachine.SetOwnerActorLocalNetRole(OwnerLocalRole);
-
-		LastPhysicsRepModeToRestore = Owner->GetPhysicsReplicationMode();
-	}
+	OwnerLocalRole = InRole;
+	StateMachine.SetOwnerActorLocalNetRole(InRole);
 }
 
 void UChaosMoverSimulation::Deinit()
@@ -426,6 +425,10 @@ void UChaosMoverSimulation::OnDeinit()
 
 void UChaosMoverSimulation::OnOperationalModeChanged(EMoverOperationalMode OldMode, EMoverOperationalMode NewMode)
 {
+	// TODO: only the actor path is handled here. On the entity path the body's proxy owner is a verse::mesh_component,
+	// not a UPrimitiveComponent, so the cast below fails and a mode change has no effect on the body or its
+	// replication. To support it, we would have to move some of the code reacting to operational mode changes to the backend,
+	// since the simulation cannot manipulate entities or the Verse API directly.
 	AActor* OwningActor = nullptr;
 	UPrimitiveComponent* OwningPrimComp = nullptr;
 
@@ -587,7 +590,10 @@ void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const
 				if (SimInputs)
 				{
 					Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-					UpdatedParticle = ReadInterface.GetParticle(SimInputs->PhysicsObject);
+					if (ReadInterface.AreAllValid({ &SimInputs->PhysicsObject, 1 }))
+					{
+						UpdatedParticle = ReadInterface.GetParticle(SimInputs->PhysicsObject);
+					}
 				}
 
 				if (!UpdatedParticle)
@@ -1365,7 +1371,7 @@ DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueInstantMovementEffect)
 void UChaosMoverSimulation::QueueInstantMovementEffect_Internal(TSharedPtr<FInstantMovementEffect> InstantMovementEffect, bool bShouldRollBack)
 {
 	// We always use a server frame to schedule, never a time. This is because ChaosMover is always in async mode
-    // (if we're not, UChaosMoverBackendComponent::InitializeComponent should have warned us to fix that)
+    // (if we're not, UChaosMoverBackend::StartBackend should have warned us to fix that)
 	QueueInstantMovementEffect_Internal(FScheduledInstantMovementEffect{
 									FMoverSchedulingInfo{
 										/* ServerIssuanceTime  = */ FMoverTime{InternalServerFrame, 0.0},
@@ -1414,7 +1420,7 @@ DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueLayeredMove)
 void UChaosMoverSimulation::QueueLayeredMove_Internal(TSharedPtr<FLayeredMoveBase> LayeredMove, bool bShouldRollBack)
 {
 	// We always use a server frame to schedule, never a time. This is because ChaosMover is always in async mode
-	// (if we're not, UChaosMoverBackendComponent::InitializeComponent should have warned us to fix that)
+	// (if we're not, UChaosMoverBackend::StartBackend should have warned us to fix that)
 	QueueLayeredMove_Internal(FScheduledLayeredMove{
 						FMoverSchedulingInfo{
 							/* ServerIssuanceTime  = */ FMoverTime{InternalServerFrame, 0.0},

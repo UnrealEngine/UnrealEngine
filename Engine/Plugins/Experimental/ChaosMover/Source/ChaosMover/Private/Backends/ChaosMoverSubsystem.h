@@ -15,7 +15,7 @@ namespace UE::ChaosMover
 }
 
 class FChaosScene;
-class UChaosMoverBackendComponent;
+class UChaosMoverBackend;
 struct FMoverTimeStep;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosMoverOnPopulateBehaviors, UChaosMoverSubsystem&);
@@ -26,11 +26,11 @@ class UChaosMoverSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
-	void Register(TWeakObjectPtr<UChaosMoverBackendComponent> Backend);
-	void Unregister(TWeakObjectPtr<UChaosMoverBackendComponent> Backend);
+	void Register(TWeakObjectPtr<UChaosMoverBackend> Backend);
+	void Unregister(TWeakObjectPtr<UChaosMoverBackend> Backend);
 
 	// Remove invalid backends before returning
-	TArray<TWeakObjectPtr<UChaosMoverBackendComponent>>& ValidateAndGetBackends();
+	TArray<TWeakObjectPtr<UChaosMoverBackend>>& ValidateAndGetBackends();
 
 	FMoverTimeStep GetMoverTimeStep() const;
 	int32 GetNetworkPhysicsTickOffset() const;
@@ -85,7 +85,7 @@ protected:
 
 	void OnPostPhysicsTick(FChaosScene* Scene);
 
-	TArray<TWeakObjectPtr<UChaosMoverBackendComponent>> Backends;
+	TArray<TWeakObjectPtr<UChaosMoverBackend>> Backends;
 	TArray<FChaosMoverBehaviorEntry>                    Behaviors;
 
 	FDelegateHandle InjectInputsExternalCallbackHandle;

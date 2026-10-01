@@ -74,6 +74,12 @@ public:
 		Simulation = InSimulation;
 	}
 
+	/** The simulation this executor runs in; null outside of registration. */
+	const UChaosMoverSimulation* GetSimulation() const
+	{
+		return Simulation;
+	}
+
 protected:
 	UChaosMoverSimulation* Simulation = nullptr;
 };

@@ -111,7 +111,7 @@ void UChaosMoverSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackendComponent> InBackend)
+void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackend> InBackend)
 {
 	if (Backends.Num() == 0 && InBackend.IsValid())
 	{
@@ -148,15 +148,15 @@ void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackendComponent> 
 	Backends.AddUnique(InBackend);
 }
 
-void UChaosMoverSubsystem::Unregister(TWeakObjectPtr<UChaosMoverBackendComponent> InBackend)
+void UChaosMoverSubsystem::Unregister(TWeakObjectPtr<UChaosMoverBackend> InBackend)
 {
 	Backends.Remove(InBackend);
 }
 
-TArray<TWeakObjectPtr<UChaosMoverBackendComponent>>& UChaosMoverSubsystem::ValidateAndGetBackends()
+TArray<TWeakObjectPtr<UChaosMoverBackend>>& UChaosMoverSubsystem::ValidateAndGetBackends()
 {
 	// Clear invalid data before we attempt to use it.
-	Backends.RemoveAllSwap([](const TWeakObjectPtr<UChaosMoverBackendComponent> Backend) {
+	Backends.RemoveAllSwap([](const TWeakObjectPtr<UChaosMoverBackend> Backend) {
 		return !Backend.IsValid();
 		});
 
@@ -180,7 +180,7 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 	while (Chaos::TSimCallbackOutputHandle<UE::ChaosMover::FAsyncCallbackOutput> AsyncOutput = AsyncCallback->PopOutputData_External())
 	{
 		auto LambdaParallelUpdate = [&AsyncOutput](int32 Idx) {
-			if (UChaosMoverBackendComponent* Backend = AsyncOutput->Backends[Idx].Get())
+			if (UChaosMoverBackend* Backend = AsyncOutput->Backends[Idx].Get())
 			{
 				// In the async path, UMoverComponent::OnSimulationRollback is never called on the GT.
 				// The subsystem is the first to know about a rollback via bIsFirstResimFrame, so
@@ -209,7 +209,7 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 
 	// Call finalize frame
 	auto LambdaParallelUpdate = [this, ResultsTimeInMs](int32 Idx) {
-		if (UChaosMoverBackendComponent* Backend = Backends[Idx].Get())
+		if (UChaosMoverBackend* Backend = Backends[Idx].Get())
 		{
 			Backend->FinalizeFrame(ResultsTimeInMs);
 		}

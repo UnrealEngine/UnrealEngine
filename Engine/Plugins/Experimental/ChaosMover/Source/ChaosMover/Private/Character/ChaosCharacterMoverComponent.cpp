@@ -3,6 +3,7 @@
 #include "ChaosMover/Character/ChaosCharacterMoverComponent.h"
 
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMover/Backends/ChaosMoverBackendComponent.h"
 #include "ChaosMover/Character/ChaosCharacterInputs.h"
 #include "ChaosMover/Character/Modes/ChaosFallingMode.h"
 #include "ChaosMover/Character/Modes/ChaosFlyingMode.h"

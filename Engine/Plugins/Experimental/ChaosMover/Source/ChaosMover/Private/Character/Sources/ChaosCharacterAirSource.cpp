@@ -64,9 +64,9 @@ void UChaosCharacterAirSource::GenerateMove_Async(
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
-	if (!DefaultSimInputs || !CharacterInputs)
+	if (!DefaultSimInputs)
 	{
-		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirSource requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs.");
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirSource requires FChaosMoverSimulationDefaultInputs.");
 		return;
 	}
 
@@ -108,7 +108,7 @@ void UChaosCharacterAirSource::GenerateMove_Async(
 		constexpr bool bMaintainInputMagnitude = true;
 		Params.MoveInput = UPlanarConstraintUtils::ConstrainDirectionToPlane(FPlanarConstraint(), DirInput, bMaintainInputMagnitude);
 	}
-	else
+	else if (CharacterInputs)
 	{
 		Params.MoveInputType = CharacterInputs->GetMoveInputType();
 		constexpr bool bMaintainInputMagnitude = true;

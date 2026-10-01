@@ -2,12 +2,17 @@
 
 #include "Modules/ModuleManager.h"
 #include "Backends/ChaosMoverSubsystem.h"
+#include "Backends/NetworkChaosMoverDataNetSerializer.h"
 #include "Behaviors/ChaosMoverSimulationBehaviors.h"
 
 class FChaosMoverModule : public IModuleInterface
 {
 	virtual void StartupModule() override
 	{
+		// Force-link NetworkChaosMoverDataNetSerializer.cpp so its static Iris
+		// serializer delegate is initialized before IrisCore freezes the registry.
+		UE::Net::RegisterNetworkChaosMoverIrisSerializers();
+
 		UChaosMoverSubsystem::OnPopulateBehaviors.AddLambda(
 			[](UChaosMoverSubsystem& Subsystem)
 			{
