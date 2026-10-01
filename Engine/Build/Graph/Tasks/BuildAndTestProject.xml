@@ -898,7 +898,7 @@
 					     The tag is node-scoped because this node is defined once per platform and variation, and a
 					     shared literal tag would give the graph several producers of the same tag. -->
 					<Node Name="$(PlatformGenerateSodbNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName)" Produces="#$(PlatformGenerateSodbNodeName) Files">
-						<GenerateAsdSodb Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" ManifestUrl="$(AsdPsdbManifestUrl)" RequireManifestUrl="$(PublishAsdPsdbs)" Tag="#$(PlatformGenerateSodbNodeName) Files"/>
+						<GenerateAsdSodb Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" ManifestUrl="$(AsdPsdbManifestUrl)" RequireManifestUrl="$(PublishAsdPsdbs)" ArtifactId="$(ProjectName)" BuildVersion="$(BuildVersion)" UploadPath="$(AsdUploadPath)" Tag="#$(PlatformGenerateSodbNodeName) Files"/>
 					</Node>
 
 					<!-- Publish SODB as its own cloud artifact, not as part of the staged build. -->

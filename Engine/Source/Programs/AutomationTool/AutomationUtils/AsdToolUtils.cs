@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using UnrealBuildBase;
@@ -26,6 +28,129 @@ namespace AutomationTool
 		/// Every file written to the SODB directory by the run.
 		/// </summary>
 		public List<FileReference> OutputFiles { get; set; } = new List<FileReference>();
+	}
+
+	/// <summary>
+	/// Build identity a generatesodb run records next to the SODB (ASDBuild.json). A standalone PSDB compile job only
+	/// has the SODB artifact, and needs this to publish to the same location the producing build's ASD.ini points at.
+	/// </summary>
+	public class AsdBuildInfo
+	{
+		/// <summary>
+		/// Schema version written by this code. Readers reject any other version.
+		/// </summary>
+		public const int CurrentSchemaVersion = 1;
+
+		/// <summary>
+		/// File name inside the SODB directory.
+		/// </summary>
+		public const string FileName = "ASDBuild.json";
+
+		static readonly JsonSerializerOptions s_jsonOptions = new JsonSerializerOptions
+		{
+			PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+			WriteIndented = true,
+		};
+
+		/// <summary>
+		/// Schema version of the file.
+		/// </summary>
+		[JsonRequired]
+		public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+
+		/// <summary>
+		/// Identity of the application the SODB belongs to (the store artifact ID for Fortnite, the project name otherwise).
+		/// </summary>
+		[JsonRequired]
+		public string ArtifactId { get; set; }
+
+		/// <summary>
+		/// Build version the PSDBs are compiled for, recorded as their source build.
+		/// </summary>
+		[JsonRequired]
+		public string BuildVersion { get; set; }
+
+		/// <summary>
+		/// S3 key prefix the PSDBs and their manifest are published under.
+		/// </summary>
+		[JsonRequired]
+		public string UploadPath { get; set; }
+
+		/// <summary>
+		/// Location of the build info file in a SODB directory.
+		/// </summary>
+		public static FileReference GetFile(DirectoryReference sodbDir)
+		{
+			return FileReference.Combine(sodbDir, FileName);
+		}
+
+		/// <summary>
+		/// Validates and writes the build info.
+		/// </summary>
+		public async Task WriteAsync(FileReference file)
+		{
+			Validate(file);
+			await FileReference.WriteAllTextAsync(file, JsonSerializer.Serialize(this, s_jsonOptions));
+		}
+
+		/// <summary>
+		/// Reads and validates build info, throwing if the file is missing, malformed or of another schema version.
+		/// </summary>
+		public static AsdBuildInfo Read(FileReference file)
+		{
+			AsdBuildInfo buildInfo;
+			try
+			{
+				buildInfo = JsonSerializer.Deserialize<AsdBuildInfo>(FileReference.ReadAllText(file), s_jsonOptions);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+			{
+				throw new AutomationException(ex, "Missing or invalid ASD build info {0}: {1}", file.FullName, ex.Message);
+			}
+
+			if (buildInfo == null)
+			{
+				throw new AutomationException("ASD build info {0} is empty.", file.FullName);
+			}
+
+			buildInfo.Validate(file);
+			return buildInfo;
+		}
+
+		void Validate(FileReference file)
+		{
+			if (SchemaVersion != CurrentSchemaVersion)
+			{
+				throw new AutomationException("ASD build info {0} has schemaVersion {1}; expected {2}.", file.FullName, SchemaVersion, CurrentSchemaVersion);
+			}
+			if (string.IsNullOrWhiteSpace(ArtifactId) || string.IsNullOrWhiteSpace(BuildVersion))
+			{
+				throw new AutomationException("ASD build info {0} requires a nonempty artifactId and buildVersion.", file.FullName);
+			}
+			if (string.IsNullOrEmpty(UploadPath))
+			{
+				throw new AutomationException("ASD build info {0} requires a nonempty uploadPath.", file.FullName);
+			}
+
+			// Reject ambiguous URL/key spellings rather than silently publishing under a different prefix.
+			// URL-unreserved characters need no escaping and cannot introduce queries or encoded traversal.
+			foreach (string segment in UploadPath.Split('/'))
+			{
+				if (segment.Length == 0 || segment == "." || segment == "..")
+				{
+					throw new AutomationException("ASD build info {0} has a non-normalized uploadPath '{1}'.", file.FullName, UploadPath);
+				}
+				foreach (char character in segment)
+				{
+					if (!((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+						|| (character >= '0' && character <= '9') || character == '-' || character == '_'
+						|| character == '.' || character == '~'))
+					{
+						throw new AutomationException("ASD build info {0} has an unsafe uploadPath '{1}'. Use URL-unreserved characters separated by '/'.", file.FullName, UploadPath);
+					}
+				}
+			}
+		}
 	}
 
 	/// <summary>
@@ -125,11 +250,11 @@ namespace AutomationTool
 		{
 			if (projectFile == null)
 			{
-				throw new AutomationException("GenerateSODB requires a project file.");
+				throw new AutomationException("GenerateSodbAsync requires a project file.");
 			}
 			if (string.IsNullOrEmpty(cookPlatform))
 			{
-				throw new AutomationException("GenerateSODB requires a cook platform.");
+				throw new AutomationException("GenerateSodbAsync requires a cook platform.");
 			}
 
 			AsdGenerateSodbResult result = new AsdGenerateSodbResult();
@@ -177,14 +302,15 @@ namespace AutomationTool
 
 			if (!string.IsNullOrEmpty(artifactId) && !string.IsNullOrEmpty(buildVersion) && !string.IsNullOrEmpty(uploadPath))
 			{
-				FileReference buildInfoFile = FileReference.Combine(outputDir, "ASDBuild.json");
+				FileReference buildInfoFile = AsdBuildInfo.GetFile(outputDir);
 
-				JsonObject buildInfo = new JsonObject();
-				buildInfo.AddOrSetFieldValue("schemaVersion", 1);
-				buildInfo.AddOrSetFieldValue("projectName", artifactId);
-				buildInfo.AddOrSetFieldValue("buildVersion", buildVersion);
-				buildInfo.AddOrSetFieldValue("uploadPath", uploadPath);
-				await FileReference.WriteAllTextAsync(buildInfoFile, buildInfo.ToJsonString());
+				AsdBuildInfo buildInfo = new AsdBuildInfo
+				{
+					ArtifactId = artifactId,
+					BuildVersion = buildVersion,
+					UploadPath = uploadPath,
+				};
+				await buildInfo.WriteAsync(buildInfoFile);
 
 				result.OutputFiles.Add(buildInfoFile);
 			}
@@ -201,12 +327,13 @@ namespace AutomationTool
 		/// <param name="exeFilename">Exe filename string the SODB was generated with.</param>
 		/// <param name="buildVersion">Source build identity recorded in the PSDBs.</param>
 		/// <param name="profile">Single compile profile to run, or null for every profile.</param>
-		/// <param name="writeEmptyPsdb">Whether to emit a PSDB even when a job produces no entries.</param>
+		/// <param name="writeEmptyPsdb">Whether each compiled group also produces an empty.psdb seed.</param>
 		/// <param name="traceFile">Insights trace to write, or null for no trace.</param>
 		/// <param name="pluginDirOverride">IHV compiler plugin directory, when not the default one.</param>
 		/// <param name="sodbDirOverride">SODB input directory, when not the conventional one.</param>
 		/// <param name="outputDirOverride">PSDB output directory, when not the conventional one.</param>
 		/// <param name="compileProfileFileOverride">Compile profile file, when not the conventional one.</param>
+		/// <param name="existingManifest">Baseline used by setup to select groups and write the publication plan.</param>
 		public static DirectoryReference CompilePsdbs(
 			FileReference projectFile,
 			string cookPlatform,
@@ -218,7 +345,8 @@ namespace AutomationTool
 			DirectoryReference pluginDirOverride = null,
 			DirectoryReference sodbDirOverride = null,
 			DirectoryReference outputDirOverride = null,
-			FileReference compileProfileFileOverride = null)
+			FileReference compileProfileFileOverride = null,
+			FileReference existingManifest = null)
 		{
 			if (projectFile == null)
 			{
@@ -251,6 +379,15 @@ namespace AutomationTool
 			{
 				setupArgs.Add($"-Profile={profile}");
 			}
+			if (existingManifest != null)
+			{
+				setupArgs.Add($"-ExistingManifest=\"{existingManifest}\"");
+			}
+
+			if (writeEmptyPsdb)
+			{
+				setupArgs.Add("-WriteEmptyPSDB");
+			}
 
 			RunAsdTool(setupArgs);
 
@@ -264,10 +401,7 @@ namespace AutomationTool
 				"-DDCCache",
 				"-ExclusiveRemoteShaderCompiling",
 			};
-			if (writeEmptyPsdb)
-			{
-				compileArgs.Add("-WriteEmptyPSDB");
-			}
+
 			if (CommandUtils.IsBuildMachine)
 			{
 				compileArgs.Add("-buildmachine");
@@ -293,6 +427,7 @@ namespace AutomationTool
 		/// <param name="credentialsFile">AWS credentials file.</param>
 		/// <param name="credentialsProfile">AWS credentials profile.</param>
 		/// <param name="inputDirOverride">PSDB input directory, when not the conventional one.</param>
+		/// <param name="existingManifest">Exact baseline used by setup; upload applies the publication plan against it.</param>
 		public static void UploadPsdbs(
 			FileReference projectFile,
 			string bucket,
@@ -300,7 +435,8 @@ namespace AutomationTool
 			string region,
 			string credentialsFile,
 			string credentialsProfile,
-			DirectoryReference inputDirOverride = null)
+			DirectoryReference inputDirOverride = null,
+			FileReference existingManifest = null)
 		{
 			if (projectFile == null)
 			{
@@ -316,19 +452,55 @@ namespace AutomationTool
 			}
 
 			DirectoryReference inputDir = inputDirOverride ?? GetPsdbDir(projectFile);
+			FileReference publishPlanFile = FileReference.Combine(inputDir, "publish_plan.json");
 
 			List<string> args = new List<string>
 			{
 				"uploadpsdbs",
 				$"-InputDir=\"{inputDir}\"",
+				$"-PublishPlan=\"{publishPlanFile}\"",
 				$"-Bucket={bucket}",
 				$"-UploadPath={uploadPath}",
 				$"-Region={region}",
 				$"-CredentialsFile=\"{credentialsFile}\"",
 				$"-CredentialsProfile={credentialsProfile}",
 			};
+			if (existingManifest != null)
+			{
+				args.Add($"-ExistingManifest=\"{existingManifest}\"");
+			}
 
 			RunAsdTool(args);
+		}
+
+		/// <summary>
+		/// Downloads and validates a published PSDB manifest, writing its bytes unchanged so the update
+		/// upload can compare them against the manifest in S3.
+		/// </summary>
+		/// <param name="manifestUrl">Public URL of the published manifest.</param>
+		/// <param name="outputFile">Local file to write the manifest to.</param>
+		/// <param name="allowMissing">Succeed without writing outputFile when nothing is published at the URL.</param>
+		/// <returns>Whether a manifest was downloaded to outputFile.</returns>
+		public static bool DownloadManifest(string manifestUrl, FileReference outputFile, bool allowMissing = false)
+		{
+			if (string.IsNullOrEmpty(manifestUrl))
+			{
+				throw new AutomationException("DownloadManifest requires a manifest URL.");
+			}
+
+			List<string> args = new List<string>
+			{
+				"downloadmanifest",
+				$"-ManifestUrl=\"{manifestUrl}\"",
+				$"-OutputFile=\"{outputFile}\"",
+			};
+			if (allowMissing)
+			{
+				args.Add("-AllowMissing");
+			}
+
+			RunAsdTool(args);
+			return FileReference.Exists(outputFile);
 		}
 
 		/// <summary>
