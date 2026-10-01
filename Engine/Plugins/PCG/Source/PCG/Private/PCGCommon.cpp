@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGCommon.h"
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
 #include "PCGSubsystem.h"
@@ -12,7 +12,7 @@
 
 namespace PCGLog
 {
-	FString GetComponentOwnerName(const UPCGComponent* InComponent, bool bUseLabel, FString InDefaultName)
+	FString GetComponentOwnerName(const UPCGComponentBase* InComponent, bool bUseLabel, FString InDefaultName)
 	{
 		if (InComponent && InComponent->GetOwner())
 		{
@@ -35,7 +35,7 @@ namespace PCGLog
 
 	FString GetExecutionSourceName(const IPCGGraphExecutionSource* InExecutionSource, bool bUseLabel, FString InDefaultSource)
 	{
-		const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
+		const UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource);
 		if (PCGComponent)
 		{
 			return GetComponentOwnerName(PCGComponent, bUseLabel, InDefaultSource);

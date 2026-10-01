@@ -1339,7 +1339,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const UPCGSettings* Settings = InParams.Node ? InParams.Node->GetSettings() : nullptr;
 		const FString SettingsName = Settings ? Settings->GetName() : TEXT("Unknown");
-		UE_LOGF(LogPCG, Warning, "This node '%ls' implements a deprecated version of Initialize. Please implement version with FPCGInitializeElementParams parameter.", *SettingsName);
+		const bool bComponentDropped = InParams.ExecutionSource.IsValid() && !Cast<UPCGComponent>(InParams.ExecutionSource.GetObject());
+		UE_LOGF(LogPCG, Warning, "This node '%ls' implements a deprecated version of Initialize%ls. Please implement version with FPCGInitializeElementParams parameter.",
+			*SettingsName, bComponentDropped ? TEXT(" and received a null component because the execution source is not a legacy PCG component") : TEXT(""));
 	}
 
 	return Context;

@@ -3,6 +3,7 @@
 #include "Helpers/PCGBlueprintHelpers.h"
 
 #include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGContext.h"
 #include "PCGModule.h"
 #include "PCGParamData.h"
@@ -79,12 +80,12 @@ void UPCGBlueprintHelpers::SetSeedFromPosition(FPCGPoint& InPoint)
 	InPoint.Seed = ComputeSeedFromPosition(InPoint.Transform.GetLocation());
 }
 
-FRandomStream UPCGBlueprintHelpers::GetRandomStreamFromPoint(const FPCGPoint& InPoint, const UPCGSettings* OptionalSettings, const UPCGComponent* OptionalComponent)
+FRandomStream UPCGBlueprintHelpers::GetRandomStreamFromPoint(const FPCGPoint& InPoint, const UPCGSettings* OptionalSettings, const UPCGComponentBase* OptionalComponent)
 {
 	return PCGHelpers::GetRandomStreamFromSeed(InPoint.Seed, OptionalSettings, OptionalComponent);
 }
 
-FRandomStream UPCGBlueprintHelpers::GetRandomStreamFromTwoPoints(const FPCGPoint& InPointA, const FPCGPoint& InPointB, const UPCGSettings* OptionalSettings, const UPCGComponent* OptionalComponent)
+FRandomStream UPCGBlueprintHelpers::GetRandomStreamFromTwoPoints(const FPCGPoint& InPointA, const FPCGPoint& InPointB, const UPCGSettings* OptionalSettings, const UPCGComponentBase* OptionalComponent)
 {
 	return PCGHelpers::GetRandomStreamFromTwoSeeds(InPointA.Seed, InPointB.Seed, OptionalSettings, OptionalComponent);
 }
@@ -110,8 +111,8 @@ const UPCGSettings* UPCGBlueprintHelpers::GetSettingsWithContext(const FPCGBluep
 
 UPCGData* UPCGBlueprintHelpers::GetActorData(FPCGContext& Context)
 {
-	UPCGComponent* PCGComponent = GetComponent(Context);
-	return PCGComponent ? PCGComponent->GetActorPCGData() : nullptr;
+	const UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(Context.ExecutionSource.Get());
+	return PCGComponent ? PCGComponent->GetExecutionState().GetSelfData() : nullptr;
 }
 
 UPCGData* UPCGBlueprintHelpers::GetActorDataWithContext(const FPCGBlueprintContextHandle& ContextHandle)
@@ -155,45 +156,46 @@ UPCGComponent* UPCGBlueprintHelpers::GetComponent(FPCGContext& Context)
 
 UPCGComponent* UPCGBlueprintHelpers::GetComponentWithContext(const FPCGBlueprintContextHandle& ContextHandle)
 {
-	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
-	{
-		if (FPCGContext* Context = NativeContextHandle->GetContext())
-		{
-			return GetComponent(*Context);
-		}
-	}
-
-	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetComponentWithContext : Invalid context handle");
-	return nullptr;
+	return Cast<UPCGComponent>(GetComponentBaseWithContext(ContextHandle));
 }
 
 UPCGComponent* UPCGBlueprintHelpers::GetOriginalComponent(FPCGContext& Context)
 {
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context.ExecutionSource.Get());
-	APCGPartitionActor* PartitionActor = SourceComponent ? Cast<APCGPartitionActor>(SourceComponent->GetOwner()) : nullptr;
-	UPCGComponent* OriginalComponent = PartitionActor ? PartitionActor->GetOriginalComponent(SourceComponent) : nullptr;
-
-	if (OriginalComponent)
-	{
-		return OriginalComponent;
-	}
-	else
-	{
-		return SourceComponent;
-	}
+	const IPCGGraphExecutionSource* ExecutionSource = Context.ExecutionSource.Get();
+	return ExecutionSource ? Cast<UPCGComponent>(ExecutionSource->GetExecutionState().GetOriginalSource()) : nullptr;
 }
 
 UPCGComponent* UPCGBlueprintHelpers::GetOriginalComponentWithContext(const FPCGBlueprintContextHandle& ContextHandle)
+{
+	return Cast<UPCGComponent>(GetOriginalComponentBaseWithContext(ContextHandle));
+}
+
+UPCGComponentBase* UPCGBlueprintHelpers::GetComponentBaseWithContext(const FPCGBlueprintContextHandle& ContextHandle)
 {
 	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
 	{
 		if (FPCGContext* Context = NativeContextHandle->GetContext())
 		{
-			return GetOriginalComponent(*Context);
+			return Cast<UPCGComponentBase>(Context->ExecutionSource.Get());
 		}
 	}
 
-	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetOriginalComponentWithContext : Invalid context handle");
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetComponentBaseWithContext : Invalid context handle");
+	return nullptr;
+}
+
+UPCGComponentBase* UPCGBlueprintHelpers::GetOriginalComponentBaseWithContext(const FPCGBlueprintContextHandle& ContextHandle)
+{
+	if (TSharedPtr<FPCGContextHandle> NativeContextHandle = ContextHandle.Handle.Pin())
+	{
+		if (FPCGContext* Context = NativeContextHandle->GetContext())
+		{
+			const IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+			return ExecutionSource ? Cast<UPCGComponentBase>(ExecutionSource->GetExecutionState().GetOriginalSource()) : nullptr;
+		}
+	}
+
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetOriginalComponentBaseWithContext : Invalid context handle");
 	return nullptr;
 }
 

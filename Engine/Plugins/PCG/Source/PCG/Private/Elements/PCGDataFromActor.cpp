@@ -3,7 +3,9 @@
 #include "Elements/PCGDataFromActor.h"
 
 #include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGCustomVersion.h"
+#include "PCGGraph.h"
 #include "PCGIsolatedActor.h"
 #include "PCGParamData.h"
 #include "PCGSubsystem.h"
@@ -41,6 +43,19 @@ namespace PCGDataFromActorConstants
 
 namespace PCGDataFromActorHelpers
 {
+	/** Grid size the component executes on. A component that is neither partitioned nor local executes once, unbounded. */
+	static uint32 GetGenerationGridSize(const UPCGComponentBase* Component)
+	{
+		const uint32 GridSize = Component->GetExecutionState().GetGenerationGridSize();
+		return GridSize != PCGHiGenGrid::UninitializedGridSize() ? GridSize : PCGHiGenGrid::UnboundedGridSize();
+	}
+
+	static EPCGHiGenGrid GetUnscaledGenerationGrid(const UPCGComponentBase* Component)
+	{
+		const UPCGGraph* Graph = Component->GetExecutionState().GetGraph();
+		return PCGHiGenGrid::ScaledGridSizeToGrid(GetGenerationGridSize(Component), Graph ? Graph->GetGridSizeMultiplier() : 1.0);
+	}
+
 	/**
 	 * Get the PCG Components associated with an actor. Optionally, also search for any local components associated with components
 	 * on the actor using the 'bGetLocalComponents' flag. By default, gets data on all grids, but alternatively you can provide a
@@ -49,7 +64,7 @@ namespace PCGDataFromActorHelpers
 	 * If 'bMustOverlap' is true, it will only collect components which overlap with the given 'OverlappingBounds'. Note that this
 	 * overlap does not include bounds which are only touching, with no overlapping volume.
 	 */
-	static TInlineComponentArray<UPCGComponent*, 1> GetPCGComponentsFromActor(
+	static TInlineComponentArray<UPCGComponentBase*, 1> GetPCGComponentsFromActor(
 		AActor* Actor,
 		UPCGSubsystem* Subsystem,
 		bool bGetLocalComponents = false,
@@ -60,7 +75,7 @@ namespace PCGDataFromActorHelpers
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataFromActorElement::GetPCGComponentsFromActor);
 
-		TInlineComponentArray<UPCGComponent*, 1> PCGComponents;
+		TInlineComponentArray<UPCGComponentBase*, 1> PCGComponents;
 
 		if (!Actor || !Subsystem)
 		{
@@ -76,7 +91,7 @@ namespace PCGDataFromActorHelpers
 			// which is true at the time of writing, but may not always be the case (e.g. "truly" unbounded execution).
 			for (int I = PCGComponents.Num() - 1; I >= 0; I--)
 			{
-				const FBox ComponentBounds = PCGComponents[I]->GetGridBounds();
+				const FBox ComponentBounds = PCGComponents[I]->GetExecutionState().GetBounds();
 
 				// We reject overlaps with zero volume instead of simply checking Intersect(...) to avoid bounds which touch but do not overlap.
 				if (OverlappingBounds.Overlap(ComponentBounds).GetVolume() <= 0)
@@ -86,31 +101,32 @@ namespace PCGDataFromActorHelpers
 			}
 		}
 
-		TArray<UPCGComponent*> LocalComponents;
+		TArray<UPCGComponentBase*> LocalComponents;
 
 		if (bGetLocalComponents)
 		{
 			auto AddComponent = [&LocalComponents, bGetAllGrids, AllowedGrids](UPCGComponent* LocalComponent)
 			{
-				const EPCGHiGenGrid UnscaledGrid = LocalComponent->GetUnscaledGenerationGrid();
+				const EPCGHiGenGrid UnscaledGrid = GetUnscaledGenerationGrid(LocalComponent);
 				if (bGetAllGrids || (AllowedGrids & (int32)UnscaledGrid))
 				{
 					LocalComponents.Add(LocalComponent);
 				}
 			};
 
-			// Collect the local components for each actor PCG component.
-			for (UPCGComponent* Component : PCGComponents)
+			// Collect the local components for each actor PCG component. Only the legacy component supports partitioned execution for now.
+			for (UPCGComponentBase* Component : PCGComponents)
 			{
-				if (Component && Component->IsPartitioned())
+				UPCGComponent* PartitionedComponent = (Component && Component->GetExecutionState().IsPartitioned()) ? Cast<UPCGComponent>(Component) : nullptr;
+				if (PartitionedComponent)
 				{
 					if (bMustOverlap)
 					{
-						Subsystem->ForAllRegisteredIntersectingLocalComponents(Component, OverlappingBounds, AddComponent);
+						Subsystem->ForAllRegisteredIntersectingLocalComponents(PartitionedComponent, OverlappingBounds, AddComponent);
 					}
 					else
 					{
-						Subsystem->ForAllRegisteredLocalComponents(Component, AddComponent);
+						Subsystem->ForAllRegisteredLocalComponents(PartitionedComponent, AddComponent);
 					}
 				}
 			}
@@ -122,7 +138,7 @@ namespace PCGDataFromActorHelpers
 		{
 			for (int I = PCGComponents.Num() - 1; I >= 0; I--)
 			{
-				if (!(AllowedGrids & (int32)PCGComponents[I]->GetGenerationGridSize()))
+				if (!(AllowedGrids & (int32)GetGenerationGridSize(PCGComponents[I])))
 				{
 					PCGComponents.RemoveAtSwap(I);
 				}
@@ -158,7 +174,7 @@ void UPCGDataFromActorSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsM
 	FPCGSelectionKey Key = ActorSelector.GetAssociatedKey();
 	if (Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents)
 	{
-		Key.SetExtraDependency(UPCGComponent::StaticClass());
+		Key.SetExtraDependency(UPCGComponentBase::StaticClass());
 	}
 
 	OutKeysToSettings.FindOrAdd(Key).Emplace(this, bTrackActorsOnlyWithinBounds);
@@ -472,7 +488,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 				{
 					for (IPCGGraphExecutionSource* CurrentExecutionSource : Subsystem->GetAllIntersectingExecutionSources(Bounds))
 					{
-						if (UPCGComponent* Component = Cast<UPCGComponent>(CurrentExecutionSource))
+						if (UPCGComponentBase* Component = Cast<UPCGComponentBase>(CurrentExecutionSource))
 						{
 							if (AActor* Actor = Component->GetOwner())
 							{
@@ -488,7 +504,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 				{
 					for (IPCGGraphExecutionSource* CurrentExecutionSource : Subsystem->GetAllRegisteredExecutionSources())
 					{
-						if (UPCGComponent* Component = Cast<UPCGComponent>(CurrentExecutionSource))
+						if (UPCGComponentBase* Component = Cast<UPCGComponentBase>(CurrentExecutionSource))
 						{
 							if (AActor* Actor = Component->GetOwner())
 							{
@@ -551,7 +567,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 				FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(Path.Get<0>());
 				if (Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents)
 				{
-					Key.SetExtraDependency(UPCGComponent::StaticClass());
+					Key.SetExtraDependency(UPCGComponentBase::StaticClass());
 				}
 				
 				DynamicTracking.AddToTracking(MoveTemp(Key), /*bIsCulled=*/Settings->bTrackActorsOnlyWithinBounds);
@@ -564,7 +580,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 			FPCGSelectionKey Key(Settings->ActorSelector);
 			if (Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents)
 			{
-				Key.SetExtraDependency(UPCGComponent::StaticClass());
+				Key.SetExtraDependency(UPCGComponentBase::StaticClass());
 			}
 
 			// If we were using a custom bounding shape for retrieval, pass it to the selection key so it's properly preserved and tested against.
@@ -670,7 +686,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 	return true;
 }
 
-bool ShouldIgnorePCGComponent(FPCGDataFromActorContext* Context, const UPCGDataFromActorSettings* Settings, UPCGComponent* Component, const IPCGGraphExecutionSource* DownstreamOriginalSource)
+bool ShouldIgnorePCGComponent(FPCGDataFromActorContext* Context, const UPCGDataFromActorSettings* Settings, UPCGComponentBase* Component, const IPCGGraphExecutionSource* DownstreamOriginalSource)
 {
 	check(Context && Settings);
 	if (!Context->ComponentSelector.FilterComponent(Component))
@@ -678,12 +694,12 @@ bool ShouldIgnorePCGComponent(FPCGDataFromActorContext* Context, const UPCGDataF
 		return true;
 	}
 
-	const UPCGComponent* OriginalComponent = Component ? Component->GetOriginalComponent() : nullptr;
+	const IPCGGraphExecutionSource* OriginalSource = Component ? Component->GetExecutionState().GetOriginalSource() : nullptr;
 	const UObject* DownstreamOriginalOwner = DownstreamOriginalSource ? DownstreamOriginalSource->GetExecutionState().GetTarget() : nullptr;
 
-	return !OriginalComponent
-		|| OriginalComponent == DownstreamOriginalSource
-		|| (Settings->ActorSelector.bIgnoreSelfAndChildren && OriginalComponent->GetExecutionState().GetTarget() == DownstreamOriginalOwner);
+	return !OriginalSource
+		|| OriginalSource == DownstreamOriginalSource
+		|| (Settings->ActorSelector.bIgnoreSelfAndChildren && OriginalSource->GetExecutionState().GetTarget() == DownstreamOriginalOwner);
 }
 
 void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* InContext, TArray<FPCGTaskId>& OutWaitTasks) const
@@ -707,7 +723,7 @@ void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* 
 		return;
 	}
 
-	TInlineComponentArray<UPCGComponent*, 1> UpstreamComponents = PCGDataFromActorHelpers::GetPCGComponentsFromActor(
+	TInlineComponentArray<UPCGComponentBase*, 1> UpstreamComponents = PCGDataFromActorHelpers::GetPCGComponentsFromActor(
 		FoundActor,
 		Cast<UPCGSubsystem>(Source->GetExecutionState().GetSubsystem()),
 		/*bGetLocalComponents=*/true,
@@ -716,7 +732,7 @@ void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* 
 		Settings->bComponentsMustOverlapSelf,
 		Settings->bComponentsMustOverlapSelf ? Context->ComponentOverlapBounds : FBox());
 
-	for (UPCGComponent* UpstreamComponent : UpstreamComponents)
+	for (UPCGComponentBase* UpstreamComponent : UpstreamComponents)
 	{
 		// Avoid waiting on our own execution (including local components).
 		if (ShouldIgnorePCGComponent(Context, Settings, UpstreamComponent, OriginalSource))
@@ -728,7 +744,7 @@ void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* 
 		{
 			OutWaitTasks.Add(UpstreamComponent->GetGenerationTaskId());
 		}
-		else if (!UpstreamComponent->bGenerated && UpstreamComponent->bActivated && (UpstreamComponent->GetSerializedEditingMode() == EPCGEditorDirtyMode::Preview) && UpstreamComponent->GetOwner())
+		else if (UpstreamComponent->GetOwner() && UpstreamComponent->ShouldGenerateForDependentSource())
 		{
 #if WITH_EDITOR
 			// Signal that any change notifications from generating upstream component should not trigger re-executions of this component.
@@ -741,7 +757,7 @@ void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* 
 			Context->IgnoredChangeOrigins.Add(UpstreamComponent->GetOwner());
 #endif
 
-			const FPCGTaskId GenerateTask = UpstreamComponent->GenerateLocalGetTaskId(EPCGComponentGenerationTrigger::GenerateOnDemand, /*bForce=*/false);
+			const FPCGTaskId GenerateTask = UpstreamComponent->GetExecutionState().Generate();
 			if (GenerateTask != InvalidPCGTaskId)
 			{
 				PCGGraphExecutionLogging::LogGraphScheduleDependency(UpstreamComponent, Context->GetStack());
@@ -965,7 +981,7 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 	}
 
 	const UObject* SourceOwner = OriginalSource->GetExecutionState().GetTarget();
-	TInlineComponentArray<UPCGComponent*, 1> UpstreamComponents;
+	TInlineComponentArray<UPCGComponentBase*, 1> UpstreamComponents;
 	bool bHasGeneratedPCGData = false;
 	FProperty* FoundProperty = nullptr;
 
@@ -982,12 +998,12 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 
 		// Remove any PCG components that are filtered from the component selector &
 		// Remove any PCG components that don't belong to an external execution context (i.e. share the same original component), or that share a common root actor.
-		UpstreamComponents.RemoveAllSwap([Context, Settings, OriginalSource](UPCGComponent* UpstreamComponent)
+		UpstreamComponents.RemoveAllSwap([Context, Settings, OriginalSource](UPCGComponentBase* UpstreamComponent)
 		{
 			return ShouldIgnorePCGComponent(Context, Settings, UpstreamComponent, OriginalSource);
 		});
 
-		for (UPCGComponent* UpstreamComponent : UpstreamComponents)
+		for (UPCGComponentBase* UpstreamComponent : UpstreamComponents)
 		{
 			bHasGeneratedPCGData |= !UpstreamComponent->GetGeneratedGraphOutput().TaggedData.IsEmpty();
 		}
@@ -1044,7 +1060,7 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 
 	if (bHasGeneratedPCGData)
 	{
-		for (UPCGComponent* Component : UpstreamComponents)
+		for (UPCGComponentBase* Component : UpstreamComponents)
 		{
 			for (const FPCGTaggedData& TaggedData : Component->GetGeneratedGraphOutput().TaggedData)
 			{
@@ -1061,7 +1077,7 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 #endif
 
 					// Use stable/canonical grid size for tags.
-					const EPCGHiGenGrid UnscaledGrid = Component->GetUnscaledGenerationGrid();
+					const EPCGHiGenGrid UnscaledGrid = PCGDataFromActorHelpers::GetUnscaledGenerationGrid(Component);
 					DuplicatedTaggedData.Tags.Add(PCGDataFromActorConstants::PCGComponentDataGridSizeTagPrefix + FString::FromInt(PCGHiGenGrid::GridToGridSize(UnscaledGrid)));
 
 					// Add some logging if we have un-expected output pin

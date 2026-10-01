@@ -154,6 +154,9 @@ public:
 	FPCGTaskId GetGenerationTaskId() const { return CurrentGenerationTask; }
 	FPCGTaskId GetCleanupTaskId() const { return CurrentCleanupTask; }
 
+	/** Whether a source about to read this component's retained output should schedule its generation first. By default missing content is intentionally absent. */
+	virtual bool ShouldGenerateForDependentSource() const { return false; }
+
 #if WITH_EDITOR
 	/** Get execution stack information. */
 	PCG_API bool GetStackContext(FPCGStackContext& OutStackContext) const;

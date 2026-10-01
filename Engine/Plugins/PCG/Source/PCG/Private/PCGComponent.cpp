@@ -467,6 +467,12 @@ void UPCGComponent::OnGenerationStarted()
 	PCGComponent::BroadcastDynamicDelegate(OnPCGGraphStartGeneratingExternal, this);
 }
 
+bool UPCGComponent::ShouldGenerateForDependentSource() const
+{
+	// Preview content is not saved, so a dependent source has to produce it before reading it. Runtime-managed components only generate through their scheduler.
+	return !bGenerated && bActivated && !IsManagedByRuntimeGenSystem() && SerializedEditingMode == EPCGEditorDirtyMode::Preview;
+}
+
 FPCGElementPtr UPCGComponent::CreateInputElement() const
 {
 	return MakeShared<FPCGFetchInputElement>();

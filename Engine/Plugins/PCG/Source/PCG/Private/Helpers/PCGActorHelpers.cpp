@@ -5,6 +5,7 @@
 #include "Grid/PCGGridDescriptor.h"
 
 #include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGIsolatedActor.h"
 #include "PCGManagedResource.h"
 #include "PCGModule.h"
@@ -1093,7 +1094,7 @@ TArray<IPCGGraphExecutionSource*> UPCGActorHelpers::GetExecutionSourcesFromSelec
 
 	if (InParams.ActorFilter == EPCGActorFilter::Self || InParams.ActorFilter == EPCGActorFilter::Original)
 	{
-		InActor->GetComponents(UPCGComponent::StaticClass(), ActorComponents);
+		InActor->GetComponents(UPCGComponentBase::StaticClass(), ActorComponents);
 	}
 	else if (InParams.ActorFilter == EPCGActorFilter::Parent || (InParams.ActorFilter == EPCGActorFilter::Root && !InActor->GetParentActor()))
 	{
@@ -1104,7 +1105,7 @@ TArray<IPCGGraphExecutionSource*> UPCGActorHelpers::GetExecutionSourcesFromSelec
 		for (AActor* Current : ActorsToCheck)
 		{
 			// TempActorComponents is reset in GetComponents
-			Current->GetComponents(UPCGComponent::StaticClass(), TempActorComponents);
+			Current->GetComponents(UPCGComponentBase::StaticClass(), TempActorComponents);
 			ActorComponents.Append(TempActorComponents);
 		}
 	}

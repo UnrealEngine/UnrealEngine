@@ -496,6 +496,7 @@ private:
 	virtual FPCGElementPtr CreateInputElement() const override;
 	virtual void ExecutePreGraph(FPCGContext* InContext) override;
 	virtual void OnGenerationStarted() override;
+	virtual bool ShouldGenerateForDependentSource() const override;
 	virtual void PostProcessGraph(const FBox& InNewBounds, FPCGContext* InContext) override;
 	virtual void PostCleanupGraph(bool bRemoveComponents) override;
 	virtual void OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResources) override;

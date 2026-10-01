@@ -12,7 +12,7 @@
 // Test summary:
 //
 // Queries:
-//  - OwnerQueries:               target, original source, debug name, bounds, local bounds and self data all describe the owner actor
+//  - OwnerQueries:               target, original source, debug and log names, bounds, local bounds and self data all describe the owner actor
 //
 // Graph:
 //  - GraphAssignment:            SetGraphInterface assigns and clears the graph without touching the graph asset
@@ -83,6 +83,7 @@ TEST_CASE_METHOD(FPCGComponentLiteTest, "PCG::ComponentLite::OwnerQueries", "[PC
 	CHECK(State.GetTarget() == Actor);
 	CHECK(State.GetOriginalSource() == Lite);
 	CHECK(State.GetDebugName() == Actor->GetName());
+	CHECK(PCGLog::GetExecutionSourceName(Lite) == Actor->GetName());
 	CHECK(State.GetBounds().Equals(ExpectedBounds));
 	CHECK(State.GetLocalSpaceBounds().Equals(ExpectedBounds));
 

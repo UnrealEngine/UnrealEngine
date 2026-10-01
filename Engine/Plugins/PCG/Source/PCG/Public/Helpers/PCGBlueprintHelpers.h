@@ -12,6 +12,7 @@
 class IPCGGraphExecutionSource;
 
 class UPCGComponent;
+class UPCGComponentBase;
 class UPCGData;
 class UPCGGraphInterface;
 class UPCGParamData;
@@ -74,11 +75,11 @@ public:
 
 	/** Creates a random stream from a point's seed and settings/component's seed (optional) */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
-	static PCG_API FRandomStream GetRandomStreamFromPoint(const FPCGPoint& InPoint, const UPCGSettings* OptionalSettings = nullptr, const UPCGComponent* OptionalComponent = nullptr);
+	static PCG_API FRandomStream GetRandomStreamFromPoint(const FPCGPoint& InPoint, const UPCGSettings* OptionalSettings = nullptr, const UPCGComponentBase* OptionalComponent = nullptr);
 
 	/** Creates a random stream from using the random seeds from two points, as well as settings/component's seed (optional) */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
-	static PCG_API FRandomStream GetRandomStreamFromTwoPoints(const FPCGPoint& InPointA, const FPCGPoint& InPointB, const UPCGSettings* OptionalSettings = nullptr, const UPCGComponent* OptionalComponent = nullptr);
+	static PCG_API FRandomStream GetRandomStreamFromTwoPoints(const FPCGPoint& InPointA, const FPCGPoint& InPointB, const UPCGSettings* OptionalSettings = nullptr, const UPCGComponentBase* OptionalComponent = nullptr);
 
 	/** Prefer using GetSettingsWithContext */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
@@ -114,6 +115,14 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
 	static PCG_API UPCGComponent* GetOriginalComponentWithContext(const FPCGBlueprintContextHandle& ContextHandle);
+
+	/** The PCG actor component running this graph, whichever component type it is. Null for other execution sources. */
+	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	static PCG_API UPCGComponentBase* GetComponentBaseWithContext(const FPCGBlueprintContextHandle& ContextHandle);
+
+	/** The original component when this graph runs on a local component of a partitioned one, otherwise the component itself. */
+	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	static PCG_API UPCGComponentBase* GetOriginalComponentBaseWithContext(const FPCGBlueprintContextHandle& ContextHandle);
 
 	/** Prefer using GetTargetActorWithContext */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Temporary", meta = (ScriptMethod))
