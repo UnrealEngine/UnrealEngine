@@ -188,6 +188,9 @@ void UDownlinkBandwidthMeasurementToolSubsystem::PerformInitialConfiguration()
 		});
 	}
 	bIsConfigured = true;
+
+	//Kick off an initial measurement (internally checks if one has already started)
+	BeginMeasurement();
 }
 
 void UDownlinkBandwidthMeasurementToolSubsystem::SetDownloadingAllowed(const bool bCanDownload)
@@ -397,6 +400,7 @@ void UDownlinkBandwidthMeasurementToolSubsystem::StopMeasuring()
 	// Broadcast the measurement to any subscribers
 	OnBandwidthMeasurementComplete.Broadcast(CurrentBandwidthMeasurementInBps.load());
 	Log(false);
+	UE_LOGF(LogDownlinkBandwidthMeasurementTool, Log, "UDownlinkBandwidthMeasurementToolSubsystem has measured a bandwidth of %llu Bps.", CurrentBandwidthMeasurementInBps.load());
 
 	// Reset Values for next cycle
 	ActiveRequests.Empty();
