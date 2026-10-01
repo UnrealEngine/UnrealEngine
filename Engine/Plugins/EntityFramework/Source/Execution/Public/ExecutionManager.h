@@ -7,6 +7,7 @@
 #include "Containers/ChunkedArray.h"
 #include "Delegates/Delegate.h"
 #include "Templates/UniquePtr.h"
+#include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "UObject/Object.h"
 #include "ExecutionSubsystem.h"
 #include "UpdateConnector.h"
@@ -659,6 +660,18 @@ private:
 	// FUpdateNodeBase::SignalSerial). Pre-incremented per event: stamps start at 1, so a node's
 	// 0 always reads as "never signaled".
 	uint64 SignalEventCounter = 0;
+
+#if CSV_PROFILER_STATS
+	// Per-frame run accounting, emitted as SceneGraphExecution/* CSV stats at the end of each Execute and Continue.
+	struct FRunCounters
+	{
+		int32 NodeRuns = 0;
+		int32 UnconditionalNodeRuns = 0;
+		int32 SignalCalls = 0;
+	};
+	FRunCounters RunCounters;
+	void EmitRunCounters();
+#endif
 
 	bool bIsExecuting;
 	TArray<TFunction<void()>> PendingOperations;

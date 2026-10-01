@@ -101,6 +101,8 @@ static FAutoConsoleVariableRef CVarAllowDisconnectedSubGraphs(
 
 
 
+CSV_DEFINE_CATEGORY(SceneGraphExecution, true);
+
 // Disable sharing of nodes until we move to an indirect system that allows this to happen without the returned FUpdateConnector needing to be changed
 const bool GIsAllowObjectNodeSharing = false;
 
@@ -1589,6 +1591,9 @@ void FExecutionManager::RemoveDeferredSignalAt(int32 Index)
 
 void FExecutionManager::Signal(TNotNull<FUpdateNodeBase*> UpdateNode)
 {
+#if CSV_PROFILER_STATS
+	++RunCounters.SignalCalls;
+#endif
 	PropagateSignal(UpdateNode, ++SignalEventCounter);
 }
 
@@ -3404,6 +3409,16 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 			else
 			{
 				Node->Run(DT);
+#if CSV_PROFILER_STATS
+				if (Node->Type == FUpdateNodeBase::Function || Node->Type == FUpdateNodeBase::Object)
+				{
+					++RunCounters.NodeRuns;
+					if (!Node->bIsSignalable)
+					{
+						++RunCounters.UnconditionalNodeRuns;
+					}
+				}
+#endif
 			}
 
 			if (Node->bIsSignalable)
@@ -3491,11 +3506,24 @@ void FExecutionManager::RunStandAloneGraphInternal(FUpdateNodeBase& Continuation
 	}
 }
 
+#if CSV_PROFILER_STATS
+void FExecutionManager::EmitRunCounters()
+{
+	CSV_CUSTOM_STAT(SceneGraphExecution, NodeRuns, RunCounters.NodeRuns, ECsvCustomStatOp::Accumulate);
+	CSV_CUSTOM_STAT(SceneGraphExecution, UnconditionalNodeRuns, RunCounters.UnconditionalNodeRuns, ECsvCustomStatOp::Accumulate);
+	CSV_CUSTOM_STAT(SceneGraphExecution, SignalCalls, RunCounters.SignalCalls, ECsvCustomStatOp::Accumulate);
+	RunCounters = {};
+}
+#endif
+
 bool FExecutionManager::Execute(float DT)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ExecutionManager);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Execute);
 	UE_EXEC_CAPTURE_SCOPED(OnExecuteStart(DT), OnExecuteEnd());
+#if CSV_PROFILER_STATS
+	ON_SCOPE_EXIT { EmitRunCounters(); };
+#endif
 
 	if (PendingOperations.Num())
 	{
@@ -3737,6 +3765,9 @@ bool FExecutionManager::Continue(const FUpdateConnector& FromConnector, float DT
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ExecutionManager);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Continue);
 	UE_EXEC_CAPTURE_SCOPED(OnContinueStart(FromConnector, DT), OnContinueEnd());
+#if CSV_PROFILER_STATS
+	ON_SCOPE_EXIT { EmitRunCounters(); };
+#endif
 
 	FUpdateNodeBase* FromNode = FromConnector.UpdateNode;
 	checkf(FromNode, TEXT("Expecting a update node to continue on"));
