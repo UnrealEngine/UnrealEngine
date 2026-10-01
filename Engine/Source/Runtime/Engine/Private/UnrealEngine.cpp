@@ -235,9 +235,9 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "IEyeTrackerModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "Animation/SkeletonRemappingRegistry.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 
 #if !UE_BUILD_SHIPPING
-#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Streaming/StreamingManagerTexture.h"
 #endif
 
@@ -17115,6 +17115,11 @@ void UEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* WorldConte
 	{
 		UE_LOGF(LogLoad, Error, "Some previously active worlds or related objects were not cleaned up by garbage collection!");
 		UE_LOGF(LogLoad, Error, "Once a world has become active, it cannot be reused and must be destroyed and reloaded.");
+
+		if (LeakedPackages.Num())
+		{
+			FGenericCrashContext::SetEngineData(TEXT("LeakedWorldPackages"), FString::FromInt(LeakedPackages.Num()));
+		}
 
 		if (GVerifyLoadMapWorldCleanup_Severity != 0)
 		{
