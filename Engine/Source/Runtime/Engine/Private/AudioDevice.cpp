@@ -5880,6 +5880,9 @@ void FAudioDevice::AddVirtualLoop(const FAudioVirtualLoop& InVirtualLoop)
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	Audio::Trace::EventLog::SendActiveSoundEvent(ActiveSound, Audio::Trace::EventLog::ID::SoundVirtualized);
+
+	// Note: Trace owner identity must be assigned after the loop is stored in VirtualLoops, since copies do not carry it
+	VirtualLoops.FindChecked(&ActiveSound).SetModulationDestinationTraceOwnerInfo();
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	NotifySubsystemsVirtualizedSoundCreated(ActiveSound);

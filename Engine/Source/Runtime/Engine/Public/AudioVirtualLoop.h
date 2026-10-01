@@ -108,6 +108,9 @@ public:
 	ENGINE_API bool Update(float DeltaTime, bool bForceUpdate);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+	// Assigns AudioInsights trace owner identity to the loop's modulation destinations
+	ENGINE_API void SetModulationDestinationTraceOwnerInfo();
+
 	ENGINE_API void OnTraceStarted();
 #endif
 };

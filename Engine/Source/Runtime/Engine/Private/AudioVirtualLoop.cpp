@@ -192,6 +192,33 @@ bool FAudioVirtualLoop::Virtualize(const FActiveSound& InActiveSound, FAudioDevi
 	return true;
 }
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+void FAudioVirtualLoop::SetModulationDestinationTraceOwnerInfo()
+{
+	if (!ensure(ActiveSound != nullptr))
+	{
+		return;
+	}
+
+	const uint32 PlayOrder = ActiveSound->GetPlayOrder();
+	const USoundBase* const Sound = ActiveSound->GetSound();
+	const FString SoundName = Sound ? Sound->GetPathName() : TEXT("N/A");
+
+	for (Audio::FModulationDestination& Destination : VolumeConcurrencyDestinations)
+	{
+		Destination.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::VirtualLoop, PlayOrder, SoundName, TEXT("Volume"));
+	}
+
+	for (auto& [WaveInstanceHash, Data] : WaveInstanceData)
+	{
+		if (Data.PitchModulationDestination.IsActive())
+		{
+			Data.PitchModulationDestination.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::VirtualLoop, PlayOrder, SoundName, TEXT("Pitch"));
+		}
+	}
+}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 void FAudioVirtualLoop::CalculateUpdateInterval()
 {
 	check(ActiveSound);
