@@ -704,21 +704,191 @@ namespace UE::MetaHuman::StateOps
 	// ------------------------------------------------------------------------
 	// Conforming extraction that needs only DNA and identity models
 	// ------------------------------------------------------------------------
+
+	// UDNA readers are UE-space.
+	static TArray<FVector3f> PackDnaVertexPositions(TArrayView<const float> Xs, TArrayView<const float> Ys, TArrayView<const float> Zs)
+	{
+		TArray<FVector3f> Out;
+		Out.SetNumUninitialized(FMath::Min(Xs.Num(), FMath::Min(Ys.Num(), Zs.Num())));
+		for (int32 Index = 0; Index < Out.Num(); ++Index)
+		{
+			Out[Index] = FVector3f(Xs[Index], Ys[Index], Zs[Index]);
+		}
+		return Out;
+	}
+
+	EImportErrorCode GetMeshForHeadConformingFromDna(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InHeadDna, const TSet<FName>& InPartsToFit, TMap<FName, TArray<FVector3f>>& OutVertices)
+	{
+		OutVertices.Reset();
+
+		if (!InIdentityModels.Face.IsValid())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"Cannot conform a head from DNA: the identity models carry no face solver");
+			return EImportErrorCode::GeneralError;
+		}
+
+		const int32* HeadMeshIndex = InIdentityModels.HeadFitPartMeshIndices.Find(UE::MetaHuman::Private::HeadFitPartNames::Head);
+		if (!HeadMeshIndex)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot conform a head from DNA: the archetype has no head mesh");
+			return EImportErrorCode::NoHeadMeshPresent;
+		}
+
+		TMap<FName, TArray<FVector3f>> Result;
+
+		auto ExtractPart = [&](FName PartName, int32 MeshIndex, EImportErrorCode MismatchCode) -> EImportErrorCode
+		{
+			if (MeshIndex < 0 || MeshIndex >= static_cast<int32>(InHeadDna->GetMeshCount()))
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error,
+					"Head DNA has %i meshes; part '%ls' is mapped to index %i",
+					InHeadDna->GetMeshCount(), *PartName.ToString(), MeshIndex);
+				return MismatchCode;
+			}
+
+			const int32 ExpectedVertexCount = InIdentityModels.Face->GetNumLOD0MeshVertices(MeshIndex);
+			const int32 DnaVertexCount = static_cast<int32>(InHeadDna->GetVertexPositionCount(static_cast<uint16>(MeshIndex)));
+			if (ExpectedVertexCount <= 0 || DnaVertexCount != ExpectedVertexCount)
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error,
+					"Head DNA mesh %i for part '%ls' has %i vertices, expected %i",
+					MeshIndex, *PartName.ToString(), DnaVertexCount, ExpectedVertexCount);
+				return MismatchCode;
+			}
+
+			TArray<FVector3f> PartVertices = PackDnaVertexPositions(
+				InHeadDna->GetVertexPositionXs(static_cast<uint16>(MeshIndex)),
+				InHeadDna->GetVertexPositionYs(static_cast<uint16>(MeshIndex)),
+				InHeadDna->GetVertexPositionZs(static_cast<uint16>(MeshIndex)));
+			if (PartVertices.Num() != ExpectedVertexCount)
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error,
+					"Head DNA mesh %i for part '%ls' has incomplete coordinate data",
+					MeshIndex, *PartName.ToString());
+				return MismatchCode;
+			}
+
+			Result.Add(PartName, MoveTemp(PartVertices));
+			return EImportErrorCode::Success;
+		};
+
+		const EImportErrorCode HeadStatus = ExtractPart(UE::MetaHuman::Private::HeadFitPartNames::Head, *HeadMeshIndex, EImportErrorCode::InvalidHeadMesh);
+		if (HeadStatus != EImportErrorCode::Success)
+		{
+			return HeadStatus;
+		}
+
+		for (const FName PartName : InPartsToFit)
+		{
+			if (PartName == UE::MetaHuman::Private::HeadFitPartNames::Head)
+			{
+				continue;
+			}
+
+			const int32* MeshIndex = InIdentityModels.HeadFitPartMeshIndices.Find(PartName);
+			if (!MeshIndex)
+			{
+				continue;
+			}
+
+			const EImportErrorCode PartStatus = ExtractPart(PartName, *MeshIndex, EImportErrorCode::InvalidPartMesh);
+			if (PartStatus != EImportErrorCode::Success)
+			{
+				return PartStatus;
+			}
+		}
+
+		OutVertices = MoveTemp(Result);
+		return EImportErrorCode::Success;
+	}
+
+	EImportErrorCode GetHeadVerticesForBodyConformingFromDna(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InHeadDna, TArray<FVector3f>& OutHeadVertices)
+	{
+		OutHeadVertices.Reset();
+
+		TSharedPtr<IDNAReader> HeadArchetypeReader = InIdentityModels.FaceArchetypeDna;
+		if (!HeadArchetypeReader)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Face archetype DNA reader missing from identity models");
+			return EImportErrorCode::GeneralError;
+		}
+		if (InHeadDna->GetVertexPositionCount(0) != HeadArchetypeReader->GetVertexPositionCount(0))
+		{
+			return EImportErrorCode::InvalidHeadMesh;
+		}
+
+		OutHeadVertices = PackDnaVertexPositions(InHeadDna->GetVertexPositionXs(0), InHeadDna->GetVertexPositionYs(0), InHeadDna->GetVertexPositionZs(0));
+		if (OutHeadVertices.Num() != HeadArchetypeReader->GetVertexPositionCount(0))
+		{
+			OutHeadVertices.Reset();
+			return EImportErrorCode::InvalidHeadMesh;
+		}
+
+		return EImportErrorCode::Success;
+	}
+
+	EImportErrorCode CombineHeadAndBodyVerticesForConforming(const FIdentityModels& InIdentityModels, const TArray<FVector3f>& InHeadVertices, TArray<FVector3f>& InOutBodyVertices)
+	{
+		if (!InIdentityModels.Body.IsValid())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"Cannot combine head and body vertices: the identity models carry no body solver (fixed body-mesh identity)");
+			InOutBodyVertices.Reset();
+			return EImportErrorCode::GeneralError;
+		}
+
+		const TArray<int32> Mapping = GetBodyToCombinedMapping(InIdentityModels);
+		if (Mapping.Num() != InOutBodyVertices.Num())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"Body-to-combined mapping has %i entries for %i body vertices", Mapping.Num(), InOutBodyVertices.Num());
+			InOutBodyVertices.Reset();
+			return EImportErrorCode::GeneralError;
+		}
+
+		TSharedPtr<IDNAReader> HeadArchetypeReader = InIdentityModels.FaceArchetypeDna;
+		if (!HeadArchetypeReader)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Face archetype DNA reader missing from identity models");
+			InOutBodyVertices.Reset();
+			return EImportErrorCode::GeneralError;
+		}
+
+		const int32 ExpectedHeadVertexCount = static_cast<int32>(HeadArchetypeReader->GetVertexPositionCount(0));
+		if (ExpectedHeadVertexCount <= 0 || InHeadVertices.Num() != ExpectedHeadVertexCount)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"Head block for body conforming has %i vertices, expected %i",
+				InHeadVertices.Num(), ExpectedHeadVertexCount);
+			InOutBodyVertices.Reset();
+			return EImportErrorCode::InvalidHeadMesh;
+		}
+
+		TArray<FVector3f> CombinedVertices = InHeadVertices;
+		CombinedVertices.SetNumZeroed(GetNumBodyLOD0MeshVertices(InIdentityModels, true));
+
+		for (int32 BodyVertexIndex = 0; BodyVertexIndex < Mapping.Num(); ++BodyVertexIndex)
+		{
+			const int32 CombinedVertexIndex = Mapping[BodyVertexIndex];
+			if (!CombinedVertices.IsValidIndex(CombinedVertexIndex))
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error,
+					"Body-to-combined mapping entry %i is out of range for a combined mesh of %i vertices",
+					CombinedVertexIndex, CombinedVertices.Num());
+				InOutBodyVertices.Reset();
+				return EImportErrorCode::GeneralError;
+			}
+			CombinedVertices[CombinedVertexIndex] = InOutBodyVertices[BodyVertexIndex];
+		}
+
+		InOutBodyVertices = MoveTemp(CombinedVertices);
+		return EImportErrorCode::Success;
+	}
+
 	EImportErrorCode GetMeshForBodyConformingFromDna(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices)
 	{
-		// Corrupt Dna coordinate arrays trigger the hard check below rather than an error return; vertex-count guards
-		// reject a well-formed reader that does not fit this call.
-		auto PackToVectorView = [](TArrayView<const float> xs, TArrayView<const float> ys, TArrayView<const float> zs)
-		{
-			check(xs.Num() == ys.Num() && ys.Num() == zs.Num());
-			TArray<FVector3f> Out;
-			Out.SetNumUninitialized(xs.Num());
-			for (int32 i = 0; i < Out.Num(); ++i)
-			{
-				Out[i] = FVector3f(xs[i], ys[i], zs[i]);
-			}
-			return Out;
-		};
+		// Vertex-count guards reject a well-formed reader that does not fit this call.
 
 		// Keep results local until success so failures leave OutVertices empty.
 		OutVertices.Reset();
@@ -735,46 +905,26 @@ namespace UE::MetaHuman::StateOps
 		{
 			return EImportErrorCode::InvalidInputData;
 		}
-		TArray<FVector3f> BodyVertices = PackToVectorView(InBodyDna->GetVertexPositionXs(0), InBodyDna->GetVertexPositionYs(0), InBodyDna->GetVertexPositionZs(0));
+		TArray<FVector3f> BodyVertices = PackDnaVertexPositions(InBodyDna->GetVertexPositionXs(0), InBodyDna->GetVertexPositionYs(0), InBodyDna->GetVertexPositionZs(0));
+		if (BodyVertices.Num() != GetNumBodyLOD0MeshVertices(InIdentityModels, false))
+		{
+			return EImportErrorCode::InvalidInputData;
+		}
 
 		if (InHeadDna.IsValid())
 		{
-			TSharedPtr<IDNAReader> HeadArchetypeReader = InIdentityModels.FaceArchetypeDna;
-			if (!HeadArchetypeReader)
+			TArray<FVector3f> HeadVertices;
+			const EImportErrorCode HeadStatus = GetHeadVerticesForBodyConformingFromDna(InIdentityModels, InHeadDna.ToSharedRef(), HeadVertices);
+			if (HeadStatus != EImportErrorCode::Success)
 			{
-				UE_LOGF(LogMetaHumanTechEditTools, Error, "Face archetype DNA reader missing from identity models");
-				return EImportErrorCode::GeneralError;
-			}
-			if (InHeadDna->GetVertexPositionCount(0) != HeadArchetypeReader->GetVertexPositionCount(0))
-			{
-				return EImportErrorCode::InvalidHeadMesh;
+				return HeadStatus;
 			}
 
-			// Keep head vertices first and map body vertices into the combined array; zero new entries for defined unmapped positions.
-			// Validate mapping size and indices before reading or writing.
-			TArray<FVector3f> CombinedVertices = PackToVectorView(InHeadDna->GetVertexPositionXs(0), InHeadDna->GetVertexPositionYs(0), InHeadDna->GetVertexPositionZs(0));
-			const TArray<int32> Mapping = GetBodyToCombinedMapping(InIdentityModels);
-
-			if (Mapping.Num() != BodyVertices.Num())
+			const EImportErrorCode CombineStatus = CombineHeadAndBodyVerticesForConforming(InIdentityModels, HeadVertices, BodyVertices);
+			if (CombineStatus != EImportErrorCode::Success)
 			{
-				UE_LOGF(LogMetaHumanTechEditTools, Error, "Body-to-combined mapping has %i entries for %i body vertices", Mapping.Num(), BodyVertices.Num());
-				return EImportErrorCode::GeneralError;
+				return CombineStatus;
 			}
-
-			CombinedVertices.SetNumZeroed(GetNumBodyLOD0MeshVertices(InIdentityModels, true));
-
-			for (int32 BodyVertexIndex = 0; BodyVertexIndex < Mapping.Num(); ++BodyVertexIndex)
-			{
-				const int32 CombinedVertexIndex = Mapping[BodyVertexIndex];
-				if (!CombinedVertices.IsValidIndex(CombinedVertexIndex))
-				{
-					UE_LOGF(LogMetaHumanTechEditTools, Error, "Body-to-combined mapping entry %i is out of range for a combined mesh of %i vertices", CombinedVertexIndex, CombinedVertices.Num());
-					return EImportErrorCode::GeneralError;
-				}
-				CombinedVertices[CombinedVertexIndex] = BodyVertices[BodyVertexIndex];
-			}
-
-			BodyVertices = MoveTemp(CombinedVertices);
 		}
 
 		OutVertices = MoveTemp(BodyVertices);

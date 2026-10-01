@@ -9,6 +9,7 @@
 #include "MetaHumanCommonDataUtils.h"
 
 #include "Animation/Skeleton.h"
+#include "DNA.h"
 #include "SkelMeshDNAUtils.h"
 #include "DNAReader.h"
 #include "DNAUtils.h"
@@ -2167,6 +2168,75 @@ bool UMetaHumanSkeletalMeshEditTool::SetBodyMesh(const TArray<FVector3f>& InVert
 // IsBodyModelValid() here, and none of these commit.
 // ============================================================================
 
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GatherBodyVerticesForConforming(const FConformFromTemplateParams& InParams, TArray<FVector3f>& OutVertices)
+{
+	UDNA* BodyDna = Cast<UDNA>(InParams.BodyMesh);
+	UDNA* HeadDna = Cast<UDNA>(InParams.HeadMesh);
+	TSharedPtr<IDNAReader> BodyDnaReader = BodyDna ? BodyDna->GetDNAReader() : nullptr;
+	TSharedPtr<IDNAReader> HeadDnaReader = HeadDna ? HeadDna->GetDNAReader() : nullptr;
+
+	if (BodyDna)
+	{
+		if (!BodyDnaReader.IsValid())
+		{
+			return EImportErrorCode::InvalidInputData;
+		}
+
+		if (HeadDna && !HeadDnaReader.IsValid())
+		{
+			return EImportErrorCode::InvalidHeadMesh;
+		}
+
+		// A DNA head scatters through the DNA reader path; anything else is combined afterwards.
+		const EImportErrorCode BodyExtractStatus = GetMeshForBodyConforming(
+			BodyDnaReader.ToSharedRef(),
+			HeadDna ? HeadDnaReader : nullptr,
+			OutVertices);
+
+		if (BodyExtractStatus == EImportErrorCode::Success && !HeadDna && InParams.HeadMesh)
+		{
+			// Mesh head on a DNA body: the body-conform head slice (archetype mesh 0 / UV-matched),
+			// not GetDataForConforming, which is the face-fit part map.
+			TArray<FVector3f> HeadVertices;
+			const EImportErrorCode HeadExtractStatus = UE::MetaHuman::MeshOps::GetHeadVerticesForBodyConformingFromMesh(
+				*IdentityModels, InParams.HeadMesh, InParams.bMatchVerticesByUVs, HeadVertices);
+			if (HeadExtractStatus != EImportErrorCode::Success)
+			{
+				return HeadExtractStatus;
+			}
+
+			return UE::MetaHuman::StateOps::CombineHeadAndBodyVerticesForConforming(*IdentityModels, HeadVertices, OutVertices);
+		}
+
+		return BodyExtractStatus;
+	}
+
+	// Mesh body. A DNA head is scattered from its reader; a mesh head stays on the mesh pair path.
+	UObject* HeadForBodyPass = HeadDna ? nullptr : InParams.HeadMesh;
+	const EImportErrorCode MeshExtractStatus = GetMeshForBodyConforming(InParams.BodyMesh, HeadForBodyPass, InParams.bMatchVerticesByUVs, OutVertices);
+
+	if (MeshExtractStatus == EImportErrorCode::Success && HeadDna)
+	{
+		if (!HeadDnaReader.IsValid())
+		{
+			return EImportErrorCode::InvalidHeadMesh;
+		}
+
+		// DNA head on a mesh body: scatter the body-conform head slice (archetype mesh 0), not the face-fit part map.
+		TArray<FVector3f> HeadVertices;
+		const EImportErrorCode HeadExtractStatus = UE::MetaHuman::StateOps::GetHeadVerticesForBodyConformingFromDna(
+			*IdentityModels, HeadDnaReader.ToSharedRef(), HeadVertices);
+		if (HeadExtractStatus != EImportErrorCode::Success)
+		{
+			return HeadExtractStatus;
+		}
+
+		return UE::MetaHuman::StateOps::CombineHeadAndBodyVerticesForConforming(*IdentityModels, HeadVertices, OutVertices);
+	}
+
+	return MeshExtractStatus;
+}
+
 UMetaHumanSkeletalMeshEditTool::FConformFromTemplateResult UMetaHumanSkeletalMeshEditTool::ConformFromTemplate(const FConformFromTemplateParams& InParams)
 {
 	FConformFromTemplateResult Result;
@@ -2190,19 +2260,28 @@ UMetaHumanSkeletalMeshEditTool::FConformFromTemplateResult UMetaHumanSkeletalMes
 	// A fixed-body character is skipped rather than failed: there is no body state to conform.
 	const bool bRunBodyPass = InParams.BodyMesh && !InParams.bIsolateHeadFromBody && IsBodyModelValid();
 
+	UDNA* BodyDna = Cast<UDNA>(InParams.BodyMesh);
+	UDNA* HeadDna = Cast<UDNA>(InParams.HeadMesh);
+	TSharedPtr<IDNAReader> BodyDnaReader = BodyDna ? BodyDna->GetDNAReader() : nullptr;
+	TSharedPtr<IDNAReader> HeadDnaReader = HeadDna ? HeadDna->GetDNAReader() : nullptr;
+
 	if (bRunBodyPass)
 	{
 		Result.bBodyAttempted = true;
 
-		// Body vertices are gathered from the head/body pair, so the neck seam matches the head template.
 		TArray<FVector3f> BodyVertices;
-		Result.BodyStatus = GetMeshForBodyConforming(InParams.BodyMesh, InParams.HeadMesh, InParams.bMatchVerticesByUVs, BodyVertices);
+		Result.BodyStatus = GatherBodyVerticesForConforming(InParams, BodyVertices);
 
 		// Left empty for a static-mesh body: the conform solves the skeleton from the vertices alone.
 		TArray<FVector3f> JointRotations;
 		if (Result.BodyStatus == EImportErrorCode::Success)
 		{
-			if (USkeletalMesh* BodySkeletalMesh = Cast<USkeletalMesh>(InParams.BodyMesh))
+			if (BodyDna)
+			{
+				TArray<FVector3f> JointTranslations;
+				Result.BodyStatus = GetJointsForBodyConforming(BodyDnaReader.ToSharedRef(), JointTranslations, JointRotations);
+			}
+			else if (USkeletalMesh* BodySkeletalMesh = Cast<USkeletalMesh>(InParams.BodyMesh))
 			{
 				TArray<FVector3f> JointTranslations;
 				Result.BodyStatus = GetJointsForBodyConforming(BodySkeletalMesh, JointTranslations, JointRotations);
@@ -2226,25 +2305,52 @@ UMetaHumanSkeletalMeshEditTool::FConformFromTemplateResult UMetaHumanSkeletalMes
 	{
 		Result.bHeadAttempted = true;
 
-		FImportFromTemplateParams ImportParams;
-		ImportParams.bIsolateHeadFromBody = InParams.bIsolateHeadFromBody;
-		ImportParams.bMatchVerticesByUVs = InParams.bMatchVerticesByUVs;
-		ImportParams.PartsToFit = InParams.PartsToFit;
-		ImportParams.AlignmentOptions = InParams.AlignmentOptions;
-
-		// A skeletal head carries its own part sections, so separate templates are dropped.
-		const bool bHeadIsStaticMesh = Cast<UStaticMesh>(InParams.HeadMesh) != nullptr;
-
-		FConformTemplateMeshes TemplateMeshes{ InParams.HeadMesh };
-		if (bHeadIsStaticMesh)
+		if (HeadDna)
 		{
-			TemplateMeshes.PartMeshes = InParams.PartMeshes;
+			if (!HeadDnaReader.IsValid())
+			{
+				Result.HeadStatus = EImportErrorCode::InvalidHeadMesh;
+			}
+			else
+			{
+				// DNA heads follow the same vertex path as meshes; DNA has no UV matching to apply.
+				TMap<FName, TArray<FVector3f>> HeadPartVertices;
+				Result.HeadStatus = GetMeshForHeadConformingFromDna(HeadDnaReader.ToSharedRef(), InParams.PartsToFit, HeadPartVertices);
+				if (Result.HeadStatus == EImportErrorCode::Success)
+				{
+					const FFitToTargetOptions FitToTargetOptions{ InParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true };
+					if (!ConformHead(HeadPartVertices, FitToTargetOptions))
+					{
+						Result.HeadStatus = EImportErrorCode::FittingError;
+					}
+					else
+					{
+						Result.bAnyChangeApplied = true;
+					}
+				}
+			}
 		}
-
-		Result.HeadStatus = ConformHeadFromTemplate(TemplateMeshes, ImportParams);
-		if (Result.HeadStatus == EImportErrorCode::Success)
+		else
 		{
-			Result.bAnyChangeApplied = true;
+			FImportFromTemplateParams ImportParams;
+			ImportParams.bMatchVerticesByUVs = InParams.bMatchVerticesByUVs;
+			ImportParams.PartsToFit = InParams.PartsToFit;
+			ImportParams.AlignmentOptions = InParams.AlignmentOptions;
+
+			// A skeletal head carries its own part sections, so separate templates are dropped.
+			const bool bHeadIsStaticMesh = Cast<UStaticMesh>(InParams.HeadMesh) != nullptr;
+
+			FConformTemplateMeshes TemplateMeshes{ InParams.HeadMesh };
+			if (bHeadIsStaticMesh)
+			{
+				TemplateMeshes.PartMeshes = InParams.PartMeshes;
+			}
+
+			Result.HeadStatus = ConformHeadFromTemplate(TemplateMeshes, ImportParams);
+			if (Result.HeadStatus == EImportErrorCode::Success)
+			{
+				Result.bAnyChangeApplied = true;
+			}
 		}
 	}
 
@@ -2254,9 +2360,18 @@ UMetaHumanSkeletalMeshEditTool::FConformFromTemplateResult UMetaHumanSkeletalMes
 UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::ImportBodyMeshFromTemplate(const FConformFromTemplateParams& InParams)
 {
 	// Caller inputs before tool state, so a bad selection is not masked by a general failure.
+	// A DNA body with no readable reader is the same problem.
 	if (!InParams.BodyMesh)
 	{
 		return EImportErrorCode::InvalidInputData;
+	}
+
+	if (UDNA* BodyDna = Cast<UDNA>(InParams.BodyMesh))
+	{
+		if (!BodyDna->GetDNAReader().IsValid())
+		{
+			return EImportErrorCode::InvalidInputData;
+		}
 	}
 
 	// Checked first: IsBodyModelValid also fails for an uninitialized tool.
@@ -2275,7 +2390,7 @@ UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool:
 
 	// The head template shapes the neck region of the gathered body vertices. Null is supported.
 	TArray<FVector3f> BodyVertices;
-	const EImportErrorCode ErrorCode = GetMeshForBodyConforming(InParams.BodyMesh, InParams.HeadMesh, InParams.bMatchVerticesByUVs, BodyVertices);
+	const EImportErrorCode ErrorCode = GatherBodyVerticesForConforming(InParams, BodyVertices);
 	if (ErrorCode != EImportErrorCode::Success)
 	{
 		return ErrorCode;
@@ -2293,7 +2408,9 @@ UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool:
 {
 	// A static-mesh template has no skeleton to read joints from, so this is an input problem.
 	USkeletalMesh* BodySkeletalMesh = Cast<USkeletalMesh>(InParams.BodyMesh);
-	if (!BodySkeletalMesh)
+	UDNA* BodyDna = Cast<UDNA>(InParams.BodyMesh);
+	TSharedPtr<IDNAReader> BodyDnaReader = BodyDna ? BodyDna->GetDNAReader() : nullptr;
+	if (!BodySkeletalMesh && !BodyDnaReader.IsValid())
 	{
 		return EImportErrorCode::InvalidInputData;
 	}
@@ -2313,7 +2430,9 @@ UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool:
 
 	TArray<FVector3f> JointTranslations;
 	TArray<FVector3f> JointRotations;
-	const EImportErrorCode ErrorCode = GetJointsForBodyConforming(BodySkeletalMesh, JointTranslations, JointRotations);
+	const EImportErrorCode ErrorCode = BodyDna
+		? GetJointsForBodyConforming(BodyDnaReader.ToSharedRef(), JointTranslations, JointRotations)
+		: GetJointsForBodyConforming(BodySkeletalMesh, JointTranslations, JointRotations);
 	if (ErrorCode != EImportErrorCode::Success)
 	{
 		return ErrorCode;
@@ -2449,6 +2568,18 @@ UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool:
 	}
 
 	return UE::MetaHuman::StateOps::GetMeshForBodyConformingFromDna(*IdentityModels, InBodyDna, InHeadDna, OutVertices);
+}
+
+UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetMeshForHeadConformingFromDna(TSharedRef<IDNAReader> InHeadDna, const TSet<FName>& InPartsToFit, TMap<FName, TArray<FVector3f>>& OutVertices) const
+{
+	if (!IdentityModels.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"GetMeshForHeadConformingFromDna: the tool has no identity models; it is uninitialized or has been shut down");
+		return EImportErrorCode::GeneralError;
+	}
+
+	return UE::MetaHuman::StateOps::GetMeshForHeadConformingFromDna(*IdentityModels, InHeadDna, InPartsToFit, OutVertices);
 }
 
 UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::GetMeshForBodyConforming(UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices) const

@@ -9,6 +9,7 @@
 #include "SkeletalMeshTool/SkeletalMeshToolInternal.h"
 #include "SkeletalMeshEditToolTestUtils.h"
 
+#include "DNA.h"
 #include "DNAReader.h"
 #include "Animation/AnimInstance.h"
 #include "Engine/SkeletalMesh.h"
@@ -2201,6 +2202,99 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 						TEXT("Mirror check: as-is max %f cm, Y-negated max %f cm. A smaller Y-negated delta means the head was reflected, which points at the DNA coordinate space handed to the solver rather than at the fit."),
 						MaxDelta, MirrorDelta));
 				}
+			});
+
+			It("ConformFromTemplate: conforming the archetype DNA to itself leaves the head where it was", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+
+				const UMetaHumanSkeletalMeshEditToolConfig* TestConfig = SkelMeshToolTest::GetSharedTestIdentityConfig();
+				UDNA* ArchetypeDna = TestConfig ? TestConfig->FaceArchetypeDna.LoadSynchronous() : nullptr;
+				if (!ArchetypeDna || !ArchetypeDna->GetDNAReader().IsValid())
+				{
+					SkelMeshToolTest::SkipRow(*this, TEXT("the shared test config has no loadable face archetype DNA to conform against"));
+					return;
+				}
+
+				FToolFixture Fixture = PrepareToolFixture();
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+
+				const TArray<FVector3f> Before = Fixture.Tool->CopyFaceState()->Evaluate().Vertices;
+
+				UMetaHumanSkeletalMeshEditTool::FConformFromTemplateParams Params;
+				Params.HeadMesh = ArchetypeDna;
+				Params.AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
+
+				const UMetaHumanSkeletalMeshEditTool::FConformFromTemplateResult Result = Fixture.Tool->ConformFromTemplate(Params);
+				TestTrue(TEXT("The head pass was attempted"), Result.bHeadAttempted);
+				TestFalse(TEXT("No body template means no body pass"), Result.bBodyAttempted);
+				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Conforming the archetype DNA to itself"),
+					Result.HeadStatus, UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
+				if (Result.HeadStatus != UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success)
+				{
+					return;
+				}
+
+				const TArray<FVector3f> After = Fixture.Tool->CopyFaceState()->Evaluate().Vertices;
+				TestEqual(TEXT("The conformed state evaluates to the same vertex count"), After.Num(), Before.Num());
+				if (After.Num() != Before.Num())
+				{
+					return;
+				}
+
+				// The template IS this character's archetype DNA. A double coordinate swizzle in the head DNA
+				// extractor (UDNA is already UE-space; FitToTarget converts) would mirror the result.
+				float MaxDelta = 0.0f;
+				const bool bStayedPut = SkelMeshToolTest::CompareVertices(Before, After, 1.0f, MaxDelta);
+				TestTrue(FString::Printf(TEXT("Conforming the archetype DNA to itself does not move it (max %f cm)"), MaxDelta), bStayedPut);
+			});
+
+			It("ConformFromTemplate: a DNA head with a skeletal body both fit", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+
+				const UMetaHumanSkeletalMeshEditToolConfig* TestConfig = SkelMeshToolTest::GetSharedTestIdentityConfig();
+				UDNA* ArchetypeHeadDna = TestConfig ? TestConfig->FaceArchetypeDna.LoadSynchronous() : nullptr;
+				USkeletalMesh* ArchetypeBodyMesh = TestConfig ? TestConfig->BodyArchetypeMesh.LoadSynchronous() : nullptr;
+				if (!ArchetypeHeadDna || !ArchetypeHeadDna->GetDNAReader().IsValid())
+				{
+					SkelMeshToolTest::SkipRow(*this, TEXT("the shared test config has no loadable face archetype DNA"));
+					return;
+				}
+				if (!ArchetypeBodyMesh)
+				{
+					SkelMeshToolTest::SkipRow(*this, TEXT("the shared test config has no loadable body archetype mesh"));
+					return;
+				}
+
+				FToolFixture Fixture = PrepareToolFixture();
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+
+				// Mixed types must not be rejected: the body pass gathers its own vertices and scatters the DNA head.
+				UMetaHumanSkeletalMeshEditTool::FConformFromTemplateParams Params;
+				Params.HeadMesh = ArchetypeHeadDna;
+				Params.BodyMesh = ArchetypeBodyMesh;
+
+				const UMetaHumanSkeletalMeshEditTool::FConformFromTemplateResult Result = Fixture.Tool->ConformFromTemplate(Params);
+				TestTrue(TEXT("The head pass was attempted"), Result.bHeadAttempted);
+				TestTrue(TEXT("The body pass was attempted"), Result.bBodyAttempted);
+				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Conforming a DNA head"),
+					Result.HeadStatus, UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
+				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Conforming a skeletal body against a DNA head"),
+					Result.BodyStatus, UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
+				TestTrue(TEXT("At least one part changed the live state"), Result.bAnyChangeApplied);
 			});
 
 			It("ImportFromTemplateMeshes rejects an invalid template before touching anything", [this]()

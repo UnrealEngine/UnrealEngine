@@ -30,7 +30,8 @@ class UMetaHumanSkeletalMeshEditTool;
  *
  * Exactly one of the two controls applies, decided by the head template's class, and the other is hidden:
  * a static head needs a template per part (supplying one is the intent to fit it), while a skeletal head
- * already carries a section per part, leaving only whether to take it.
+ * already carries a section per part, leaving only whether to take it. A DNA head behaves like a skeletal
+ * one: the parts are already in the reader, so the choice is only whether to fit them.
  */
 USTRUCT()
 struct FMetaHumanConformTemplatePartSlot
@@ -45,7 +46,7 @@ struct FMetaHumanConformTemplatePartSlot
 		meta = (AllowedClasses = "/Script/Engine.StaticMesh", EditCondition = "bHeadIsStaticMesh", EditConditionHides, HideEditConditionToggle))
 	TSoftObjectPtr<UObject> Mesh;
 
-	// Fit this part from the head template's own section for it. Skeletal-mesh heads only.
+	// Fit this part from the head template's own section (skeletal mesh) or mesh (DNA) for it.
 	UPROPERTY(EditAnywhere, Category = "Template Assets",
 		meta = (EditCondition = "!bHeadIsStaticMesh", EditConditionHides, HideEditConditionToggle))
 	bool bFit = true;
@@ -70,14 +71,14 @@ class UMetaHumanConformFromTemplateInteractiveToolProperties : public UInteracti
 
 public:
 
-	// The head the character's face is conformed to. Skeletal or static mesh, consistent with MetaHuman topology.
+	// The head the character's face is conformed to. Skeletal mesh, static mesh, or DNA, consistent with MetaHuman topology.
 	UPROPERTY(EditAnywhere, Category = "Template Assets",
-		meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
+		meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh, /Script/RigLogicModule.DNA"))
 	TSoftObjectPtr<UObject> HeadMesh;
 
-	// The body the character's body is conformed to. Skeletal or static mesh, consistent with MetaHuman topology.
+	// The body the character's body is conformed to. Skeletal mesh, static mesh, or DNA, consistent with MetaHuman topology.
 	UPROPERTY(EditAnywhere, Category = "Template Assets",
-		meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh",
+		meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh, /Script/RigLogicModule.DNA",
 			EditCondition = "bHasBodyModel", EditConditionHides, HideEditConditionToggle))
 	TSoftObjectPtr<UObject> BodyMesh;
 
@@ -86,8 +87,9 @@ public:
 	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Template Assets")
 	TArray<FMetaHumanConformTemplatePartSlot> PartSlots;
 
-	// Match template vertices to the MetaHuman archetype by UV coordinate instead of by vertex order. Use this when the template shares the standard UV layout but was authored with a different vertex ordering.
-	UPROPERTY(EditAnywhere, Category = "Template Assets")
+	// Match template vertices to the MetaHuman archetype by UV coordinate instead of by vertex order. Use this when the template shares the standard UV layout but was authored with a different vertex ordering. Mesh templates only; a DNA source is matched by mesh index instead.
+	UPROPERTY(EditAnywhere, Category = "Template Assets",
+		meta = (EditCondition = "bMatchVerticesByUVsApplies", EditConditionHides, HideEditConditionToggle))
 	bool bMatchVerticesByUVs = true;
 
 	// Which components of the head's placement the fit is allowed to solve for. Anything not listed is taken from the template as authored.
@@ -133,6 +135,10 @@ public:
 	 */
 	UPROPERTY(meta = (TransientToolProperty))
 	bool bHeadIsStaticMesh = false;
+
+	/** Whether UV matching has a mesh template extraction will load. False when every in-scope slot is DNA. Empty slots and a body on a head-only character are ignored; Isolate Head From Body does not hide this, because Import Mesh still uses the body. */
+	UPROPERTY(meta = (TransientToolProperty))
+	bool bMatchVerticesByUVsApplies = true;
 
 };
 
@@ -195,7 +201,7 @@ public:
 	/** Replaces the body surface mesh from the body template, leaving the head alone. */
 	void ImportBodyMesh();
 
-	/** Replaces the body joints from the body template, which must be a skeletal mesh, leaving the mesh alone. */
+	/** Replaces the body joints from the body template, which must be a skeletal mesh or DNA, leaving the mesh alone. */
 	void ImportBodyJoints();
 
 	/** Display name shown for this tool in the mode panel. Set by the builder before Setup. */
@@ -206,7 +212,7 @@ public:
 	TObjectPtr<UMetaHumanConformFromTemplateInteractiveToolProperties> Properties;
 
 private:
-	/** Re-reads bHeadIsStaticMesh from the asset registry and refreshes the panel if it changed. */
+	/** Re-reads the head/body template classes from the asset registry and refreshes the panel if they changed. */
 	void RefreshHeadMeshClass();
 
 	/**

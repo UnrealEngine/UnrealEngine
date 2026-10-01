@@ -166,8 +166,14 @@ namespace UE::MetaHuman
 
 		// -- Conforming vertex extraction that needs only DNA and identity models.
 		//    Out-params are empty on every non-Success return --
-		// Clears OutVertices on every non-Success return; corrupt Dna coordinate arrays trigger a hard check rather than an error return.
+		// Packs LOD0 vertices per HeadFitPartMeshIndices. Head always; InPartsToFit adds optional parts.
+		EImportErrorCode GetMeshForHeadConformingFromDna(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InHeadDna, const TSet<FName>& InPartsToFit, TMap<FName, TArray<FVector3f>>& OutVertices);
+		// Clears OutVertices on every non-Success return.
 		EImportErrorCode GetMeshForBodyConformingFromDna(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices);
+		// Combines a FaceArchetype-mesh-0 head block with a body-sized InOutBodyVertices. Failures empty InOutBodyVertices.
+		EImportErrorCode CombineHeadAndBodyVerticesForConforming(const FIdentityModels& InIdentityModels, const TArray<FVector3f>& InHeadVertices, TArray<FVector3f>& InOutBodyVertices);
+		// FaceArchetype mesh 0 from InHeadDna, for scattering into a body-conform target.
+		EImportErrorCode GetHeadVerticesForBodyConformingFromDna(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InHeadDna, TArray<FVector3f>& OutHeadVertices);
 		// Clears both outputs on failure, including mismatched result counts; writes matching joint translations and rotations on success.
 		EImportErrorCode GetJointsForBodyConformingFromDna(const FIdentityModels& InIdentityModels, TSharedRef<IDNAReader> InBodyDna, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
 	}
@@ -265,6 +271,8 @@ namespace UE::MetaHuman
 		EImportErrorCode GetDataForConforming(const FIdentityModels& InIdentityModels, const UMetaHumanSkeletalMeshEditTool::FConformTemplateMeshes& InTemplateMeshes, const UMetaHumanSkeletalMeshEditTool::FImportFromTemplateParams& InImportParams, TMap<FName, TArray<FVector3f>>& OutVertices);
 		// Clears OutVertices on entry and on every failure; invalid templates, readers, or mappings return an error. In non-editor builds, editor-only extraction is not performed; the output remains empty and the function returns Success.
 		EImportErrorCode GetMeshForBodyConformingFromMeshes(const FIdentityModels& InIdentityModels, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices);
+		// FaceArchetype mesh 0 from a mesh head, for scattering into a body-conform target.
+		EImportErrorCode GetHeadVerticesForBodyConformingFromMesh(const FIdentityModels& InIdentityModels, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutHeadVertices);
 		// Clears both outputs on entry and on every failure, including an unmapped bone; successful outputs are sized to the reader's joint count. In non-editor builds, editor-only extraction is not performed; both outputs remain empty and the function returns Success.
 		EImportErrorCode GetJointsForBodyConformingFromMesh(const FIdentityModels& InIdentityModels, USkeletalMesh* InSkelMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
 	}

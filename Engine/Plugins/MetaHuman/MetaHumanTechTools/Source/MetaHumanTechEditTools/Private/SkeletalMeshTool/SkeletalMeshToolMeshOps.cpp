@@ -835,53 +835,17 @@ namespace UE::MetaHuman::MeshOps
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Metahuman character or body template not provided.");
 			return EImportErrorCode::GeneralError;
 		}
-		TSharedPtr<IDNAReader> BodyDnaReader = InIdentityModels.BodyArchetypeDna;         
-		TSharedPtr<IDNAReader> CombinedDnaReader = InIdentityModels.CombinedArchetypeDna; 
-		TSharedPtr<IDNAReader> HeadDnaReader = InIdentityModels.FaceArchetypeDna;         
+		TSharedPtr<IDNAReader> BodyDnaReader = InIdentityModels.BodyArchetypeDna;
+		TSharedPtr<IDNAReader> CombinedDnaReader = InIdentityModels.CombinedArchetypeDna;
 		if (!BodyDnaReader || !CombinedDnaReader)
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to get archetype DNA reader");
 			return EImportErrorCode::GeneralError;
 		}
-		// The head branches below feed this reader into map building / UV matching unguarded, so reject a
-		// head template up front when the face archetype is missing.
-		if (InHeadTemplateMesh && !HeadDnaReader)
-		{
-			UE_LOGF(LogMetaHumanTechEditTools, Error, "Face archetype DNA reader missing from identity models");
-			return EImportErrorCode::GeneralError;
-		}
 		const int32 Template2MHLODIndex = 0;
 		const int32 DNAArchetypeMeshIndex = 0;
-		const int32 NumHeadMeshVertices = HeadDnaReader ? (int32)HeadDnaReader->GetVertexPositionCount(0) : 0;
 		const int32 NumBodyMeshVertices = BodyDnaReader->GetVertexPositionCount(0);
 		const int32 NumCombinedBodyMeshVertices = CombinedDnaReader->GetVertexPositionCount(0);
-
-		// Keep head vertices first and map OutVertices into the combined array; zero new entries for defined unmapped positions.
-		// Check mapping size and indices before reading or writing.
-		auto ScatterBodyIntoCombined = [&InIdentityModels, &OutVertices](TArray<FVector3f>&& InHeadVertices) -> bool
-		{
-			const TArray<int32> Mapping = StateOps::GetBodyToCombinedMapping(InIdentityModels);
-			if (Mapping.Num() != OutVertices.Num())
-			{
-				UE_LOGF(LogMetaHumanTechEditTools, Error, "Body-to-combined mapping size (%d) does not match the body vertex count (%d); cannot combine with a head template.", Mapping.Num(), OutVertices.Num());
-				return false;
-			}
-
-			TArray<FVector3f> CombinedVertices = MoveTemp(InHeadVertices);
-			// Size from the body model to match its mapping; combined-archetype DNA may have a different count.
-			CombinedVertices.SetNumZeroed(StateOps::GetNumBodyLOD0MeshVertices(InIdentityModels, /*bInCombined*/ true));
-			for (int32 VertexIndex = 0; VertexIndex < Mapping.Num(); ++VertexIndex)
-			{
-				if (!CombinedVertices.IsValidIndex(Mapping[VertexIndex]))
-				{
-					UE_LOGF(LogMetaHumanTechEditTools, Error, "Body-to-combined mapping entry %d (%d) is outside the combined vertex range (%d).", VertexIndex, Mapping[VertexIndex], CombinedVertices.Num());
-					return false;
-				}
-				CombinedVertices[Mapping[VertexIndex]] = OutVertices[VertexIndex];
-			}
-			OutVertices = MoveTemp(CombinedVertices);
-			return true;
-		};
 
 		if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InBodyTemplateMesh))
 		{
@@ -950,76 +914,104 @@ namespace UE::MetaHuman::MeshOps
 			return EImportErrorCode::InvalidInputData;
 		}
 
+		if (InHeadTemplateMesh)
+		{
+			TArray<FVector3f> HeadVertices;
+			const EImportErrorCode HeadStatus = GetHeadVerticesForBodyConformingFromMesh(
+				InIdentityModels, InHeadTemplateMesh, bInMatchVerticesByUVs, HeadVertices);
+			if (HeadStatus != EImportErrorCode::Success)
+			{
+				OutVertices.Empty();
+				return HeadStatus;
+			}
+
+			const EImportErrorCode CombineStatus = StateOps::CombineHeadAndBodyVerticesForConforming(
+				InIdentityModels, HeadVertices, OutVertices);
+			if (CombineStatus != EImportErrorCode::Success)
+			{
+				return CombineStatus;
+			}
+		}
+#endif
+		return EImportErrorCode::Success;
+	}
+
+	EImportErrorCode GetHeadVerticesForBodyConformingFromMesh(const FIdentityModels& InIdentityModels, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutHeadVertices)
+	{
+		OutHeadVertices.Empty();
+#if WITH_EDITOR
+		if (!IsValid(InHeadTemplateMesh))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Head template mesh not provided for body conforming.");
+			return EImportErrorCode::InvalidHeadMesh;
+		}
+
+		TSharedPtr<IDNAReader> HeadDnaReader = InIdentityModels.FaceArchetypeDna;
+		if (!HeadDnaReader)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Face archetype DNA reader missing from identity models");
+			return EImportErrorCode::GeneralError;
+		}
+
+		const int32 Template2MHLODIndex = 0;
+		const int32 DNAArchetypeMeshIndex = 0;
+		const int32 NumHeadMeshVertices = static_cast<int32>(HeadDnaReader->GetVertexPositionCount(0));
+
+		TArray<FVector3f> CurVertices;
 		if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InHeadTemplateMesh))
 		{
-			// Owned locally, same reasoning as the body map above.
 			if (const TUniquePtr<FDNAToSkelMeshMap> DNAToSkelMeshMap{ USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(HeadDnaReader.Get(), TemplateSkeletalMesh) })
 			{
-				TArray<FVector3f> CurVertices;
-				if (bInMatchVerticesByUVs)
+				const bool bExtracted = bInMatchVerticesByUVs
+					? FMetaHumanSkeletalMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TemplateSkeletalMesh, Template2MHLODIndex, DNAToSkelMeshMap.Get(), HeadDnaReader, 0, CurVertices)
+					: FMetaHumanSkeletalMeshUtils::GetSkeletalMeshVertices(TemplateSkeletalMesh, Template2MHLODIndex, DNAToSkelMeshMap.Get(), 0, CurVertices);
+				if (!bExtracted)
 				{
-					if (!FMetaHumanSkeletalMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TemplateSkeletalMesh, Template2MHLODIndex, DNAToSkelMeshMap.Get(), HeadDnaReader, 0, CurVertices))
-					{
-						OutVertices.Empty();
-						return EImportErrorCode::InvalidInputData;
-					}
-				}
-				else
-				{
-					if (!FMetaHumanSkeletalMeshUtils::GetSkeletalMeshVertices(TemplateSkeletalMesh, Template2MHLODIndex, DNAToSkelMeshMap.Get(), 0, CurVertices))
-					{
-						OutVertices.Empty();
-						return EImportErrorCode::InvalidInputData;
-					}
-				}
-
-				// Combine head and body into one mesh; OutVertices already contains the body.
-				if (!ScatterBodyIntoCombined(MoveTemp(CurVertices)))
-				{
-					OutVertices.Empty();
-					return EImportErrorCode::InvalidInputData;
+					return EImportErrorCode::InvalidHeadMesh;
 				}
 			}
 			else
 			{
 				UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to create DNA to skel mesh map");
-				OutVertices.Empty();
 				return EImportErrorCode::GeneralError;
 			}
 		}
 		else if (UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InHeadTemplateMesh))
 		{
-			TArray<FVector3f> CurVertices;
 			if (bInMatchVerticesByUVs)
 			{
 				if (!FMetaHumanSkeletalMeshUtils::GetUVCorrespondingStaticMeshVertices(TemplateStaticMesh, Template2MHLODIndex, HeadDnaReader, DNAArchetypeMeshIndex, CurVertices))
 				{
-					OutVertices.Empty();
-					return EImportErrorCode::InvalidInputData;
+					return EImportErrorCode::InvalidHeadMesh;
 				}
 			}
 			else
 			{
-				int32 NumMeshVertices = GetNumberOfVertices(TemplateStaticMesh, Template2MHLODIndex);
-				if (NumMeshVertices != NumHeadMeshVertices)
+				if (GetNumberOfVertices(TemplateStaticMesh, Template2MHLODIndex) != NumHeadMeshVertices)
 				{
-					OutVertices.Empty();
-					return EImportErrorCode::InvalidInputData;
+					return EImportErrorCode::InvalidHeadMesh;
 				}
-
 				if (!FMetaHumanSkeletalMeshUtils::GetStaticMeshVertices(TemplateStaticMesh, Template2MHLODIndex, CurVertices))
 				{
-					OutVertices.Empty();
-					return EImportErrorCode::InvalidInputData;
+					return EImportErrorCode::InvalidHeadMesh;
 				}
 			}
-
-			if (!ScatterBodyIntoCombined(MoveTemp(CurVertices)))
-			{
-				OutVertices.Empty();
-				return EImportErrorCode::InvalidInputData;
-			}
 		}
+		else
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to get data for conforming as Template Mesh is invalid");
+			return EImportErrorCode::InvalidInputData;
+		}
+
+		if (CurVertices.Num() != NumHeadMeshVertices)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"Head template for body conforming has %i vertices, expected %i",
+				CurVertices.Num(), NumHeadMeshVertices);
+			return EImportErrorCode::InvalidHeadMesh;
+		}
+
+		OutHeadVertices = MoveTemp(CurVertices);
 #endif
 		return EImportErrorCode::Success;
 	}

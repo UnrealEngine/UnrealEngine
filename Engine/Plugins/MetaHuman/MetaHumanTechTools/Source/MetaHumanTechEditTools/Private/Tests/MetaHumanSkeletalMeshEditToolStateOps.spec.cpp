@@ -3122,6 +3122,154 @@ void FMetaHumanSkeletalMeshEditToolStateOpsSpec::Define()
 				TestEqual(TEXT("The out-param is cleared on failure"), OutVertices.Num(), 0);
 			});
 
+			It("Extract the head LOD0 vertices per declared part from face DNA", [this]()
+			{
+				if (!SharedModels)
+				{
+					return;
+				}
+
+				if (!SharedModels->FaceArchetypeDna.IsValid() || !SharedModels->Face.IsValid())
+				{
+					AddError(TEXT("The shared identity models carry no face archetype DNA reader and/or face solver"));
+					return;
+				}
+
+				const TMap<FName, int32>& PartMeshIndices = SharedModels->HeadFitPartMeshIndices;
+				const int32* HeadMeshIndex = PartMeshIndices.Find(Private::HeadFitPartNames::Head);
+				if (!HeadMeshIndex)
+				{
+					AddError(TEXT("The shared identity models declare no head mesh index"));
+					return;
+				}
+
+				TMap<FName, TArray<FVector3f>> OutVertices;
+				const UMetaHumanSkeletalMeshEditTool::EImportErrorCode Code =
+					StateOps::GetMeshForHeadConformingFromDna(*SharedModels, SharedModels->FaceArchetypeDna.ToSharedRef(), /*InPartsToFit*/ {}, OutVertices);
+
+				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Extraction succeeds"), Code, UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
+				TestTrue(TEXT("The head part is always extracted"), OutVertices.Contains(Private::HeadFitPartNames::Head));
+				TestEqual(TEXT("Head-only extraction yields one part"), OutVertices.Num(), 1);
+
+				const TArray<FVector3f>* HeadVertices = OutVertices.Find(Private::HeadFitPartNames::Head);
+				if (HeadVertices)
+				{
+					TestEqual(TEXT("One vertex per head LOD0 vertex"),
+						HeadVertices->Num(), SharedModels->Face->GetNumLOD0MeshVertices(*HeadMeshIndex));
+
+					// Pack the same mesh index ExtractPart reads. ReadDnaLod0Vertices is mesh 0 and would
+					// fail a valid config that maps Head to another DNA mesh.
+					const uint16 HeadDnaMesh = static_cast<uint16>(*HeadMeshIndex);
+					TSharedRef<IDNAReader> FaceDna = SharedModels->FaceArchetypeDna.ToSharedRef();
+					TArrayView<const float> Xs = FaceDna->GetVertexPositionXs(HeadDnaMesh);
+					TArrayView<const float> Ys = FaceDna->GetVertexPositionYs(HeadDnaMesh);
+					TArrayView<const float> Zs = FaceDna->GetVertexPositionZs(HeadDnaMesh);
+					TestEqual(TEXT("The reader supplies the head count"), Xs.Num(), HeadVertices->Num());
+					if (Xs.Num() == HeadVertices->Num() && Xs.Num() == Ys.Num() && Ys.Num() == Zs.Num())
+					{
+						TArray<FVector3f> Expected;
+						Expected.SetNumUninitialized(Xs.Num());
+						for (int32 Index = 0; Index < Expected.Num(); ++Index)
+						{
+							Expected[Index] = FVector3f(Xs[Index], Ys[Index], Zs[Index]);
+						}
+						TestTrue(TEXT("The extracted vertices are that mesh's LOD0 positions in reader order"),
+							SkelMeshToolTest::CompareVertices(Expected, *HeadVertices, 0.0f));
+					}
+				}
+			});
+
+			It("Extract declared optional parts when PartsToFit names them", [this]()
+			{
+				if (!SharedModels)
+				{
+					return;
+				}
+
+				if (!SharedModels->FaceArchetypeDna.IsValid() || !SharedModels->Face.IsValid())
+				{
+					AddError(TEXT("The shared identity models carry no face archetype DNA reader and/or face solver"));
+					return;
+				}
+
+				const TMap<FName, int32>& PartMeshIndices = SharedModels->HeadFitPartMeshIndices;
+				TSet<FName> PartsToFit;
+				for (const TPair<FName, int32>& Part : PartMeshIndices)
+				{
+					if (Part.Key != Private::HeadFitPartNames::Head)
+					{
+						PartsToFit.Add(Part.Key);
+					}
+				}
+
+				if (PartsToFit.IsEmpty())
+				{
+					SkelMeshToolTest::SkipRow(*this, TEXT("this character declares no optional head parts to fit"));
+					return;
+				}
+
+				TMap<FName, TArray<FVector3f>> OutVertices;
+				const UMetaHumanSkeletalMeshEditTool::EImportErrorCode Code =
+					StateOps::GetMeshForHeadConformingFromDna(*SharedModels, SharedModels->FaceArchetypeDna.ToSharedRef(), PartsToFit, OutVertices);
+
+				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("Extraction succeeds"), Code, UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success);
+				TestEqual(TEXT("Head plus every requested part is extracted"), OutVertices.Num(), PartsToFit.Num() + 1);
+
+				for (const TPair<FName, int32>& Part : PartMeshIndices)
+				{
+					const TArray<FVector3f>* PartVertices = OutVertices.Find(Part.Key);
+					TestTrue(FString::Printf(TEXT("Part '%s' was extracted"), *Part.Key.ToString()), PartVertices != nullptr);
+					if (PartVertices)
+					{
+						TestEqual(FString::Printf(TEXT("Part '%s' vertex count matches the model"), *Part.Key.ToString()),
+							PartVertices->Num(), SharedModels->Face->GetNumLOD0MeshVertices(Part.Value));
+					}
+				}
+			});
+
+			It("Reject head DNA whose part vertex counts do not match the face model", [this]()
+			{
+				if (!SharedModels)
+				{
+					return;
+				}
+
+				if (!SharedModels->FaceArchetypeDna.IsValid() || !SharedModels->BodyArchetypeDna.IsValid() || !SharedModels->Face.IsValid())
+				{
+					AddError(TEXT("The shared identity models carry no face and/or body archetype DNA reader"));
+					return;
+				}
+
+				// Body DNA as the head argument. ExtractPart reads HeadFitPartMeshIndices[Head], not mesh 0.
+				const int32* HeadMeshIndex = SharedModels->HeadFitPartMeshIndices.Find(Private::HeadFitPartNames::Head);
+				if (!HeadMeshIndex)
+				{
+					AddError(TEXT("The shared identity models declare no head mesh index"));
+					return;
+				}
+
+				const int32 HeadModelCount = SharedModels->Face->GetNumLOD0MeshVertices(*HeadMeshIndex);
+				const int32 BodyDnaMeshCount = static_cast<int32>(SharedModels->BodyArchetypeDna->GetMeshCount());
+				const bool bHeadIndexInRange = *HeadMeshIndex >= 0 && *HeadMeshIndex < BodyDnaMeshCount;
+				const int32 BodyDnaHeadCount = bHeadIndexInRange
+					? static_cast<int32>(SharedModels->BodyArchetypeDna->GetVertexPositionCount(static_cast<uint16>(*HeadMeshIndex)))
+					: INDEX_NONE;
+				TestTrue(TEXT("The stand-in head DNA cannot satisfy the declared head mesh (wrong count or missing mesh)"),
+					!bHeadIndexInRange || BodyDnaHeadCount != HeadModelCount);
+
+				TMap<FName, TArray<FVector3f>> OutVertices;
+				OutVertices.Add(Private::HeadFitPartNames::Head, TArray<FVector3f>{ FVector3f(1.0f, 2.0f, 3.0f) });
+
+				// ExtractPart logs Error before InvalidHeadMesh (count mismatch or out-of-range mesh index).
+				AddExpectedError(TEXT("Head DNA"), EAutomationExpectedErrorFlags::Contains, 1);
+
+				const UMetaHumanSkeletalMeshEditTool::EImportErrorCode Code =
+					StateOps::GetMeshForHeadConformingFromDna(*SharedModels, SharedModels->BodyArchetypeDna.ToSharedRef(), /*InPartsToFit*/ {}, OutVertices);
+
+				SkelMeshToolTest::TestImportErrorCode(*this, TEXT("A mis-sized head DNA is rejected"), Code, UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidHeadMesh);
+				TestEqual(TEXT("The out-param is cleared on failure"), OutVertices.Num(), 0);
+			});
+
 			It("Extract joint translations and rotations in UE space", [this]()
 			{
 				if (!SharedModels)

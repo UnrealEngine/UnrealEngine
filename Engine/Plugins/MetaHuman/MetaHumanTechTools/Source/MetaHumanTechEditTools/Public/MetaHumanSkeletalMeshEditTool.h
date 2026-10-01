@@ -184,10 +184,9 @@ public:
 		bool bShowTeethExpression = false;
 	};
 
-	/** Import options for template-mesh conforming */
+	/** Import options for template-mesh conforming. */
 	struct FImportFromTemplateParams
 	{
-		bool bIsolateHeadFromBody = false;
 		bool bMatchVerticesByUVs = false;
 
 		/** Optional head parts fit from a SKELETAL head template's own sections. Empty fits the head shape alone. */
@@ -206,22 +205,22 @@ public:
 	/** Inputs for one template-conform run. Each entry point reads only the fields it needs. */
 	struct FConformFromTemplateParams
 	{
-		/** Head template, skeletal or static mesh. Null skips the head entirely. */
+		/** Head template (skeletal mesh, static mesh, or UDNA). Null skips the head. */
 		UObject* HeadMesh = nullptr;
 
-		/** Body template, skeletal or static mesh. Null skips the body in ConformFromTemplate; the ImportBody* actions reject it. */
+		/** Body template (skeletal mesh, static mesh, or UDNA). Null skips the body; ImportBody* reject it. */
 		UObject* BodyMesh = nullptr;
 
-		/** Per-part templates, used only when HeadMesh is a static mesh. Unknown parts are ignored. */
+		/** Per-part templates when HeadMesh is a static mesh. Ignored for UDNA heads. */
 		TMap<FName, UObject*> PartMeshes;
 
-		/** Match template vertices to the archetype by UV rather than by vertex order. */
+		/** Match mesh template vertices by UV rather than vertex order. Ignored for UDNA. */
 		bool bMatchVerticesByUVs = true;
 
-		/** Conform the head alone, leaving the body untouched even when BodyMesh is set. */
+		/** Conform the head only, even when BodyMesh is set. */
 		bool bIsolateHeadFromBody = false;
 
-		/** Optional parts fit from a SKELETAL head template's own sections. Does not gate PartMeshes. */
+		/** Extra head parts to fit from a skeletal or UDNA head. Empty fits the head shape alone. */
 		TSet<FName> PartsToFit;
 
 		/** Which components of the head alignment the fit is allowed to solve. */
@@ -692,6 +691,9 @@ public:
 
 	/** Builds conforming vertices from body and optional head readers. Writes OutVertices and returns the underlying import status; failure leaves status to the delegated operation. Editor/game thread only. */
 	EImportErrorCode GetMeshForBodyConforming(TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices) const;
+
+	/** Builds head-part conforming vertices from InHeadDna, keyed by part name. Head is always extracted; InPartsToFit adds declared optional parts. */
+	EImportErrorCode GetMeshForHeadConformingFromDna(TSharedRef<IDNAReader> InHeadDna, const TSet<FName>& InPartsToFit, TMap<FName, TArray<FVector3f>>& OutVertices) const;
 	/** Builds conforming vertices from body and head template meshes, optionally matching by UVs. Writes OutVertices and returns the delegated import status. Editor/game thread only. */
 	EImportErrorCode GetMeshForBodyConforming(UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices) const;
 	/** Builds conforming vertices through the float-vector overload, converts them to FVector values in OutVertices, and returns its status. OutVertices is reset before conversion. Editor/game thread only. */
@@ -790,8 +792,11 @@ protected:
 
 private:
 
-	/** Extracts per-part target vertices from the templates, fits the face state, refits the neck when NeckAdaptParams is set. */
+	/** Extracts mesh-head vertices and fits them through ConformHead. */
 	EImportErrorCode ConformHeadFromTemplate(const FConformTemplateMeshes& InTemplateMeshes, const FImportFromTemplateParams& InImportParams);
+
+	/** Body-conform vertices from mesh or DNA templates, with the head scattered in for the neck seam when set. */
+	EImportErrorCode GatherBodyVerticesForConforming(const FConformFromTemplateParams& InParams, TArray<FVector3f>& OutVertices);
 
 	struct FGeneratedTarget
 	{

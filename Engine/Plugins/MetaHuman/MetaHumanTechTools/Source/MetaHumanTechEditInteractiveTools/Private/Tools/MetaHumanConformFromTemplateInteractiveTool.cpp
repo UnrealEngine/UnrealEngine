@@ -15,6 +15,9 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 
+// RigLogicModule
+#include "DNA.h"
+
 // InteractiveToolsFramework
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
@@ -37,23 +40,51 @@ namespace UE::MetaHuman::ConformFromTemplate::Private
 	using EImportErrorCode = UMetaHumanSkeletalMeshEditTool::EImportErrorCode;
 
 	/**
-	 * Reads an asset's class from the asset registry without loading it.
+	 * Reads an asset from the asset registry without loading it.
 	 *
 	 * Subclasses count, as they do for Cast<>, because the pickers allow derived classes. EResolveClass::No
 	 * keeps the no-load promise.
 	 */
-	bool IsAssetOfClass(const FSoftObjectPath& InAssetPath, TNotNull<const UClass*> InClass)
+	FAssetData GetAssetDataWithoutLoading(const FSoftObjectPath& InAssetPath)
 	{
 		if (!InAssetPath.IsValid())
+		{
+			return FAssetData();
+		}
+
+		return FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"))
+			.Get()
+			.GetAssetByObjectPath(InAssetPath);
+	}
+
+	bool IsAssetDataOfClass(const FAssetData& InAssetData, TNotNull<const UClass*> InClass)
+	{
+		return InAssetData.IsValid() && InAssetData.IsInstanceOf(InClass, EResolveClass::No);
+	}
+
+	bool IsAssetOfClass(const FSoftObjectPath& InAssetPath, TNotNull<const UClass*> InClass)
+	{
+		return IsAssetDataOfClass(GetAssetDataWithoutLoading(InAssetPath), InClass);
+	}
+
+	/** Same as IsAssetOfClass, but one registry lookup for several allowed classes. */
+	bool IsAssetOfAnyClass(const FSoftObjectPath& InAssetPath, TConstArrayView<const UClass*> InClasses)
+	{
+		if (InClasses.IsEmpty())
 		{
 			return false;
 		}
 
-		const FAssetData AssetData = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"))
-			.Get()
-			.GetAssetByObjectPath(InAssetPath);
+		const FAssetData AssetData = GetAssetDataWithoutLoading(InAssetPath);
+		for (const UClass* Class : InClasses)
+		{
+			if (Class && IsAssetDataOfClass(AssetData, Class))
+			{
+				return true;
+			}
+		}
 
-		return AssetData.IsValid() && AssetData.IsInstanceOf(InClass, EResolveClass::No);
+		return false;
 	}
 
 	/** Maps a conform failure onto the message shown in the tool's error banner. */
@@ -263,8 +294,9 @@ void UMetaHumanConformFromTemplateInteractiveTool::OnPropertyModified(UObject* P
 		return;
 	}
 
-	// Picking a head changes which part rows apply.
-	if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, HeadMesh))
+	// Head/body class change which templates mesh extraction can run on, and so which UV row to show.
+	if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, HeadMesh)
+		|| Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, BodyMesh))
 	{
 		RefreshHeadMeshClass();
 	}
@@ -279,13 +311,35 @@ void UMetaHumanConformFromTemplateInteractiveTool::RefreshHeadMeshClass()
 		return;
 	}
 
-	const bool bHeadIsStaticMesh = IsAssetOfClass(Properties->HeadMesh.ToSoftObjectPath(), UStaticMesh::StaticClass());
-	if (bHeadIsStaticMesh == Properties->bHeadIsStaticMesh)
+	const FSoftObjectPath HeadPath = Properties->HeadMesh.ToSoftObjectPath();
+	const FSoftObjectPath BodyPath = Properties->BodyMesh.ToSoftObjectPath();
+
+	const FAssetData HeadAsset = GetAssetDataWithoutLoading(HeadPath);
+	const bool bHeadIsStaticMesh = IsAssetDataOfClass(HeadAsset, UStaticMesh::StaticClass());
+	const bool bHeadIsDna = IsAssetDataOfClass(HeadAsset, UDNA::StaticClass());
+
+	// Body is in scope for UV matching whenever this character has a body model and a body is selected.
+	// Isolate Head From Body only skips the body on Conform; Import Mesh still extracts it with this flag.
+	const bool bBodySlotInScope = Properties->bHasBodyModel && BodyPath.IsValid();
+	const bool bBodyIsDna = bBodySlotInScope && IsAssetDataOfClass(GetAssetDataWithoutLoading(BodyPath), UDNA::StaticClass());
+
+	// UV matching is mesh-only. Hide the row when every in-scope slot is DNA; empty/out-of-scope slots
+	// do not count. Nothing in scope keeps the row visible.
+	const bool bAnyTemplateInScope = HeadPath.IsValid() || bBodySlotInScope;
+	const bool bAnyMeshTemplate =
+		(HeadPath.IsValid() && !bHeadIsDna)
+		|| (bBodySlotInScope && !bBodyIsDna);
+	const bool bMatchVerticesByUVsApplies = !bAnyTemplateInScope || bAnyMeshTemplate;
+
+	const bool bChanged = bHeadIsStaticMesh != Properties->bHeadIsStaticMesh
+		|| bMatchVerticesByUVsApplies != Properties->bMatchVerticesByUVsApplies;
+	if (!bChanged)
 	{
 		return;
 	}
 
 	Properties->bHeadIsStaticMesh = bHeadIsStaticMesh;
+	Properties->bMatchVerticesByUVsApplies = bMatchVerticesByUVsApplies;
 
 	// Mirrored into every slot: a struct's EditCondition resolves against the struct's own members, so it
 	// cannot see the owning property set's flag.
@@ -409,10 +463,12 @@ bool UMetaHumanConformFromTemplateInteractiveTool::CanImportBodyJoints(FText& Ou
 		return false;
 	}
 
-	// Joints come from the template's skeleton, so a static-mesh body has none to offer.
-	if (!IsAssetOfClass(Properties->BodyMesh.ToSoftObjectPath(), USkeletalMesh::StaticClass()))
+	// Joints come from the template's skeleton or rig, so a static-mesh body has none to offer.
+	const UClass* BodyJointClasses[] = { USkeletalMesh::StaticClass(), UDNA::StaticClass() };
+	const bool bBodyHasJoints = IsAssetOfAnyClass(Properties->BodyMesh.ToSoftObjectPath(), BodyJointClasses);
+	if (!bBodyHasJoints)
 	{
-		OutDisabledReason = LOCTEXT("CannotImportBodyJoints_NotSkeletal", "Select a skeletal mesh body template to import joints from.");
+		OutDisabledReason = LOCTEXT("CannotImportBodyJoints_NotSkeletal", "Select a skeletal mesh or DNA body template to import joints from.");
 		return false;
 	}
 

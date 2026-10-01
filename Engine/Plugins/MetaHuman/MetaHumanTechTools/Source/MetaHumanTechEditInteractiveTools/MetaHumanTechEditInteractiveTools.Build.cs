@@ -29,6 +29,7 @@ public class MetaHumanTechEditInteractiveTools : ModuleRules
 			"PropertyEditor",
 			"AssetRegistry",
 			"ContentBrowser",
+			"RigLogicModule",
 			"Slate",
 			"SlateCore",
 		});
