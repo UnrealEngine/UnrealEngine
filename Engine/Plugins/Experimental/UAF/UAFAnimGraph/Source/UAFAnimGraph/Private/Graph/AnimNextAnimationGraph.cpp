@@ -56,7 +56,7 @@ TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::PreAllocateInstance(const UE::
 	const FAnimNextTraitHandle ResolvedRootTraitHandle = ResolvedRootTraitHandles.FindRef(EntryPoint);
 	if (!ResolvedRootTraitHandle.IsValid())
 	{
-		UE_LOGF(LogAnimation, Error, "UUAFAnimGraph::AllocateInstance: Could not allocate graph instance - Root trait handle has not been resolved successfully.");
+		UE_LOGF(LogAnimation, Error, "UUAFAnimGraph::AllocateInstance: '%ls' has no resolved root trait handle for entry point '%ls'; an asset compiled without trait data reaches here.", *GetName(), *EntryPoint.ToString());
 		return nullptr;
 	}
 
