@@ -233,11 +233,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 						builder.AppendParamsBlock(Session, () =>
 						{
-							builder.Append($"\tstatic FPackageRegistrationInfo Z_Registration_Info_UPackage_{package.StrippedName};\r\n")
-								.Append($"\tFORCENOINLINE UPackage* {package.RegisteredSingletonName}(ETypeConstructPhase)\r\n")
-								.Append("\t{\r\n")
-								.Append($"\t\tif (!Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton)\r\n")
-								.Append("\t\t{\r\n");
+							builder.Append($"static FPackageRegistrationInfo Z_Registration_Info_UPackage_{package.StrippedName};\r\n")
+								.Append($"FORCENOINLINE UPackage* {package.RegisteredSingletonName}(ETypeConstructPhase)\r\n")
+								.Append("{\r\n")
+								.Append($"\tif (!Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton)\r\n")
+								.Append("\t{\r\n");
 
 							builder.AppendInstances(packageSingletons,
 								builder => builder.Append("\t\tstatic FTypeConstructFunc* SingletonFuncArray[] = {\r\n"),
