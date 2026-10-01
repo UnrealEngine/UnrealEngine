@@ -4,18 +4,52 @@
 
 #include "PCGCrc.h"
 #include "PCGElement.h"
+#include "Elements/PCGMeshSpawnerContextBase.h"
 
 class UClass;
 class UPCGManagedInstancedMeshComponent;
-struct FPCGMeshSpawnerContextBase;
+class UPCGMeshSpawnerSettingsBase;
 struct FPCGTaggedData;
 
 /** Shared behavior for mesh spawner elements. */
 class FPCGMeshSpawnerElementBase : public IPCGElement
 {
+public:
+	// ~Begin IPCGElement interface
+	PCG_API virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
+	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
+
 protected:
-	/** Managed resource type owned by this spawner. */
-	virtual UClass* GetManagedResourceClass() const = 0;
+	PCG_API virtual FPCGContext* CreateContext() override;
+	PCG_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
+	PCG_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	PCG_API virtual void AbortInternal(FPCGContext* Context) const override;
+	PCG_API virtual EPCGDataOverridePhase GetDataOverridePhase() const override;
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+	// ~End IPCGElement interface
+
+	/** Populates components, or loads the mesh for output bounds when the input's resources are reused. */
+	PCG_API void SpawnMeshInstances(FPCGMeshSpawnerContextBase* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const;
+
+private:
+	/** Rejects unsupported component descriptors before any assets are loaded. */
+	bool IsDescriptorValid(FPCGMeshSpawnerContextBase* Context, const FPCGMeshInstanceList& InstanceList) const;
+
+	/** Appends instances after the shared execution has recorded the resource for reuse and cancellation. */
+	void AddMeshInstances(FPCGMeshSpawnerContextBase* Context, UPCGManagedInstancedMeshComponent* ManagedResource, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData& PackedCustomData) const;
+
+	/** Selects the component builder from the descriptor without appending instances. */
+	UPCGManagedInstancedMeshComponent* GetOrCreateManagedComponent(FPCGMeshSpawnerContextBase* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData& PackedCustomData) const;
+
+	/** Applies shared spawn parameters to a builder whose descriptor has already been assigned. */
+	template<typename TBuilderParams>
+	void InitializeComponentBuilderParams(FPCGMeshSpawnerContextBase* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData& PackedCustomData, TBuilderParams& OutParams) const;
+
+	/** Scatters point sequence indices into the selected instance lists before custom data packing. */
+	void ExtractAnimationSequenceIndices(FPCGMeshSpawnerContextBase* Context) const;
+
+	/** Managed resource type corresponding to the settings descriptor. */
+	UClass* GetManagedResourceClass(const UPCGMeshSpawnerSettingsBase* Settings) const;
 
 	/** Computes execution identity and attempts whole-execution reuse once. */
 	void PrepareResourceReuse(FPCGMeshSpawnerContextBase* Context) const;

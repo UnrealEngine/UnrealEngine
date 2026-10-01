@@ -32,15 +32,13 @@ public:
 	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
 	UE_API virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const override;
 #endif // WITH_EDITOR
+	// ~End UPCGSettings interface
 
 protected:
 	// ~Begin UPCGMeshSpawnerSettingsBase interface
 	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGStaticMeshDescriptorWrapper::StaticStruct(); }
 	UE_API virtual void RefreshMeshSelectorState() override;
 	// ~End UPCGMeshSpawnerSettingsBase interface
-
-	UE_API virtual FPCGElementPtr CreateElement() const override;
-	// ~End UPCGSettings interface
 
 public:
 	// ~Begin UObject interface
@@ -86,21 +84,6 @@ public:
 	TObjectPtr<UPCGInstanceDataPackerBase> InstanceDataPackerParameters;
 };
 
-class FPCGStaticMeshSpawnerElement : public FPCGMeshSpawnerElementBase
-{
-public:
-	UE_API virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
-	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
-
-protected:
-	UE_API virtual UClass* GetManagedResourceClass() const override;
-	UE_API virtual FPCGContext* CreateContext() override;
-	UE_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
-	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
-	UE_API virtual void AbortInternal(FPCGContext* Context) const override;
-	UE_API void SpawnStaticMeshInstances(FPCGMeshSpawnerContextBase* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const;
-	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
-	UE_API virtual EPCGDataOverridePhase GetDataOverridePhase() const override;
-};
+class UE_DEPRECATED(6.0, "Use FPCGMeshSpawnerElementBase instead.") FPCGStaticMeshSpawnerElement : public FPCGMeshSpawnerElementBase {};
 
 #undef UE_API

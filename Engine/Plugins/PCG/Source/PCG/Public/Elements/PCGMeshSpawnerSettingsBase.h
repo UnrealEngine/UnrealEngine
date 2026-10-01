@@ -40,6 +40,7 @@ public:
 	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::GeneratesArtifacts | EPCGNodeCapabilities::AccessesActors; }
 
 protected:
+	PCG_API virtual FPCGElementPtr CreateElement() const override;
 	PCG_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
 	// ~End UPCGSettings interface

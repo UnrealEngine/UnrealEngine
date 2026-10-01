@@ -39,11 +39,9 @@ public:
 	UE_API virtual FText GetDefaultNodeTitle() const override;
 	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
 #endif
-
-protected:
-	UE_API virtual FPCGElementPtr CreateElement() const override;
 	// ~End UPCGSettings interface
 
+protected:
 	// ~Begin UPCGMeshSpawnerSettingsBase interface
 	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGSkinnedMeshDescriptorWrapper::StaticStruct(); }
 	// ~End UPCGMeshSpawnerSettingsBase interface
@@ -51,10 +49,7 @@ protected:
 public:
 	// ~Begin UObject interface
 	UE_API virtual void PostLoad() override;
-#if WITH_EDITOR
-	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	// ~End UObject interface
-#endif
 
 protected:
 #if WITH_EDITOR
@@ -86,36 +81,12 @@ public:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
-class FPCGSkinnedMeshSpawnerElement : public FPCGMeshSpawnerElementBase
+class UE_DEPRECATED(6.0, "Use FPCGMeshSpawnerElementBase instead.") FPCGSkinnedMeshSpawnerElement : public FPCGMeshSpawnerElementBase
 {
-public:
-	UE_API virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
-	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
-
 protected:
-	UE_API virtual UClass* GetManagedResourceClass() const override;
-	UE_API virtual FPCGContext* CreateContext() override;
-	UE_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
-	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
-	UE_API virtual void AbortInternal(FPCGContext* Context) const override;
-	UE_API virtual EPCGDataOverridePhase GetDataOverridePhase() const override;
-	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
-
-	UE_API void ExtractAnimationSequenceIndices(
-		FPCGContext* InContext,
-		const FPCGAttributePropertyInputSelector& InSequenceIndexAttribute,
-		const UPCGBasePointData* InPointData,
-		TArrayView<FPCGMeshInstanceList> InOutMeshInstances) const;
-
-	UE_API void SpawnSkinnedMeshInstances(
-		FPCGMeshSpawnerContextBase* Context,
-		const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData,
-		const FPCGMeshInstanceList& InstanceList,
-		const FPCGPackedCustomData* InPackedCustomData) const;
-
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Converts to the shared types and forwards to the per-input spawning form. */
-	UE_DEPRECATED(6.0, "Use SpawnSkinnedMeshInstances with FPackedInstanceListData instead.")
+	UE_DEPRECATED(6.0, "Use SpawnMeshInstances instead.")
 	UE_API void SpawnSkinnedMeshInstances(
 		FPCGMeshSpawnerContextBase* Context,
 		const FPCGSkinnedMeshInstanceList& InstanceList,

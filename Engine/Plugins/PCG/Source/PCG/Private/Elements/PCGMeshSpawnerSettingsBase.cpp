@@ -5,6 +5,7 @@
 #include "PCGNode.h"
 #include "Compute/PCGKernelHelpers.h"
 #include "Compute/BuiltInKernels/PCGMeshSpawnerAnalysisKernel.h"
+#include "Elements/PCGMeshSpawnerElementBase.h"
 #include "Elements/PCGMeshSpawnerKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGHelpers.h"
@@ -15,6 +16,7 @@
 #include "MeshSelectors/PCGMeshSelectorSimpleStruct.h"
 
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
@@ -37,6 +39,11 @@ namespace PCGMeshSpawnerSettingsBase
 	{
 		return FMath::RoundUpToPowerOfTwo(FMath::Max(In, 64));
 	}
+}
+
+FPCGElementPtr UPCGMeshSpawnerSettingsBase::CreateElement() const
+{
+	return MakeShared<FPCGMeshSpawnerElementBase>();
 }
 
 void UPCGMeshSpawnerSettingsBase::PostInitProperties()

@@ -2,15 +2,52 @@
 
 #include "Elements/PCGMeshSpawnerElementBase.h"
 
+#include "PCGCommon.h"
+#include "PCGContext.h"
 #include "PCGData.h"
-#include "PCGElement.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGManagedResource.h"
 #include "PCGManagedResourceContainer.h"
+#include "PCGNode.h"
+#include "Async/PCGAsyncLoadingContext.h"
+#include "Data/PCGBasePointData.h"
+#include "Data/PCGSpatialData.h"
 #include "Elements/PCGMeshSpawnerContextBase.h"
 #include "Elements/PCGMeshSpawnerSettingsBase.h"
+#include "Elements/PCGStaticMeshSpawner.h"
+#include "Graph/DataOverride/PCGDataOverride.h"
+#include "Helpers/PCGActorHelpers.h"
+#include "Helpers/PCGHelpers.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshSelectorBase.h"
+#include "MeshSelectors/PCGMeshSelectorStruct.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Metadata/PCGAttributePropertySelector.h"
+#include "Metadata/PCGMetadata.h"
 #include "Utils/PCGLogErrors.h"
+#include "Utils/PCGValueRange.h"
 
+#include "GrassInstancedStaticMeshComponent.h"
+#include "Animation/TransformProviderData.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SceneComponent.h"
+#include "Containers/ArrayView.h"
+#include "Engine/SkinnedAsset.h"
+#include "GameFramework/Actor.h"
+#include "Materials/MaterialInterface.h"
 #include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Templates/TypeHash.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/Object.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/Class.h"
+
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "PCGMeshSpawnerElementBase"
 
@@ -98,12 +135,637 @@ namespace PCGMeshSpawnerElementBase
 		EShadowCVarBehavior::Warn);
 };
 
+FPCGContext* FPCGMeshSpawnerElementBase::CreateContext()
+{
+	return new FPCGMeshSpawnerContextBase();
+}
+
+bool FPCGMeshSpawnerElementBase::PrepareDataInternal(FPCGContext* InContext) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSpawnerElementBase::PrepareDataInternal);
+	FPCGMeshSpawnerContextBase* Context = static_cast<FPCGMeshSpawnerContextBase*>(InContext);
+	const UPCGMeshSpawnerSettingsBase* Settings = Context->GetInputSettings<UPCGMeshSpawnerSettingsBase>();
+	check(Settings);
+
+	if (!Settings->GetMeshSelector())
+	{
+		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidMeshSelectorInstance", "No mesh selector is set on the Mesh Spawner"));
+		return true;
+	}
+
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ExecutionSource)
+	{
+		return true;
+	}
+
+#if WITH_EDITOR
+	// In editor, we always want to generate this data for inspection & to prevent caching issues
+	const bool bGenerateOutput = true;
+#else
+	const bool bGenerateOutput = Context->Node && Context->Node->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel);
+#endif
+
+	PrepareResourceReuse(Context);
+	bool& bSkippedDueToReuse = Context->bSkippedDueToReuse;
+
+	// Early out - if we've established we could reuse resources and there is no need to generate an output, quit now
+	if (!bGenerateOutput && bSkippedDueToReuse)
+	{
+		return true;
+	}
+
+	// perform mesh selection
+	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	TArray<FPCGTaggedData> PrimitiveTableInputs = Context->InputData.GetInputsByPin(PCGMeshSpawner::PrimitiveTablePinLabel);
+
+	if (PrimitiveTableInputs.Num() > 1)
+	{
+		PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGMeshSpawner::PrimitiveTablePinLabel, Context);
+	}
+
+	const FPCGTaggedData* PrimitiveTableInput = !PrimitiveTableInputs.IsEmpty() ? &PrimitiveTableInputs[0] : nullptr;
+
+	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
+
+	while (Context->CurrentInputIndex < Inputs.Num())
+	{
+		if (!Context->bCurrentInputSetup)
+		{
+			const FPCGTaggedData& Input = Inputs[Context->CurrentInputIndex];
+			const UPCGSpatialData* SpatialData = Cast<UPCGSpatialData>(Input.Data);
+
+			if (!SpatialData)
+			{
+				PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidInputData", "Invalid input data"));
+				++Context->CurrentInputIndex;
+				continue;
+			}
+
+			const UPCGBasePointData* PointData = SpatialData->ToBasePointData(Context);
+			if (!PointData)
+			{
+				PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoPointDataInInput", "Unable to get point data from input"));
+				++Context->CurrentInputIndex;
+				continue;
+			}
+
+			AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>();
+			if (!TargetActor)
+			{
+				PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetActor", "Invalid target actor. Ensure TargetActor member is initialized when creating SpatialData."));
+				++Context->CurrentInputIndex;
+				continue;
+			}
+
+			const FPCGCrc DataCrc = PrepareInputResourceReuse(Context, Input, PrimitiveTableInput);
+
+			if (bGenerateOutput)
+			{
+				FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
+
+				UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
+
+				// @todo_pcg: this could probably be inherited, since not all selectors output all points this works for now.
+				FPCGInitializeFromDataParams InitializeFromDataParams(PointData);
+				InitializeFromDataParams.bInheritSpatialData = false;
+				OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+
+				OutputPointData->SetNumPoints(PointData->GetNumPoints());
+				OutputPointData->AllocateProperties(PointData->GetAllocatedProperties());
+
+				if (OutputPointData->Metadata->HasAttribute(Settings->OutAttributeName))
+				{
+					OutputPointData->Metadata->DeleteAttribute(Settings->OutAttributeName);
+					PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("AttributeOverwritten", "Metadata attribute '{0}' is being overwritten in the output data"), FText::FromName(Settings->OutAttributeName)));
+				}
+
+				OutputPointData->Metadata->CreateStringAttribute(Settings->OutAttributeName, FName(NAME_None).ToString(), /*bAllowsInterpolation=*/false);
+
+				Output.Data = OutputPointData;
+				check(!Context->CurrentOutputPointData);
+				Context->CurrentOutputPointData = OutputPointData;
+			}
+
+			if (bGenerateOutput || !Context->bCurrentDataSkippedDueToReuse)
+			{
+				FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Emplace_GetRef();
+				InstanceListData.TargetActor = TargetActor;
+				InstanceListData.SpatialData = PointData;
+				InstanceListData.DataCrc = DataCrc;
+				InstanceListData.bSkippedDueToReuse = Context->bSkippedDueToReuse || Context->bCurrentDataSkippedDueToReuse;
+
+				Context->CurrentPointData = PointData;
+				Context->bCurrentInputSetup = true;
+			}
+			else
+			{
+				// skip selection
+				Context->bSelectionDone = true;
+			}
+		}
+
+		// TODO: If we know we reuse the mesh components, we should not run the Selection, as it can be pretty costly.
+		// At the moment, the selection is filling the output point data, so it is necessary to run it. But we should just hit the cache in that case.
+		if (!Context->bSelectionDone)
+		{
+			check(Context->CurrentPointData);
+			const FPCGMeshSelectorStructBase* Selector = Settings->GetMeshSelector();
+			check(Selector);
+			Context->bSelectionDone = Selector->SelectMeshInstances(*Context, Settings, Context->CurrentPointData, Context->MeshInstancesData.Last().MeshInstances, Context->CurrentOutputPointData);
+		}
+
+		if (!Context->bSelectionDone)
+		{
+			return false;
+		}
+
+		// If we need the output but would otherwise skip the resource creation, we don't need to run the instance packing part of the processing
+		if (!bSkippedDueToReuse && !Context->bCurrentDataSkippedDueToReuse)
+		{
+			if (!Context->bAnimSelectionExtracted)
+			{
+				const UScriptStruct* DescriptorStruct = Settings->GetMeshDescriptorWrapperStruct();
+				if (DescriptorStruct && DescriptorStruct->IsChildOf(FPCGSkinnedMeshDescriptorWrapper::StaticStruct()))
+				{
+					ExtractAnimationSequenceIndices(Context);
+					Context->bAnimSelectionExtracted = true;
+
+					if (Context->ShouldStop())
+					{
+						return false;
+					}
+				}
+			}
+
+			TArray<FPCGPackedCustomData>& PackedCustomData = Context->MeshInstancesData.Last().PackedCustomData;
+			const TArray<FPCGMeshInstanceList>& MeshInstances = Context->MeshInstancesData.Last().MeshInstances;
+
+			if (PackedCustomData.Num() != MeshInstances.Num())
+			{
+				PackedCustomData.SetNum(MeshInstances.Num());
+			}
+
+			if (Settings->InstancePackerParameters)
+			{
+				for (int32 InstanceListIndex = 0; InstanceListIndex < MeshInstances.Num(); ++InstanceListIndex)
+				{
+					Settings->InstancePackerParameters->PackInstances(*Context, Context->CurrentPointData, MeshInstances[InstanceListIndex], PackedCustomData[InstanceListIndex]);
+				}
+			}
+		}
+
+		// We're done - cleanup for next iteration if we still have time
+		++Context->CurrentInputIndex;
+		Context->ResetInputIterationData();
+
+		// Continue on to next iteration if there is time left, otherwise, exit here
+		if (Context->AsyncState.ShouldStop() && Context->CurrentInputIndex < Inputs.Num())
+		{
+			return false;
+		}
+	}
+
+	IPCGAsyncLoadingContext* AsyncLoadingContext = static_cast<IPCGAsyncLoadingContext*>(Context);
+
+	if (Context->CurrentInputIndex == Inputs.Num() && !AsyncLoadingContext->WasLoadRequested() && !Context->MeshInstancesData.IsEmpty() && !Settings->bSynchronousLoad)
+	{
+		TArray<FSoftObjectPath> ObjectsToLoad;
+		TArray<FSoftObjectPath> DescriptorAssets;
+		for (const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceData : Context->MeshInstancesData)
+		{
+			for (const FPCGMeshInstanceList& MeshInstanceList : InstanceData.MeshInstances)
+			{
+				const FPCGMeshDescriptorWrapperBase* DescriptorWrapper = MeshInstanceList.DescriptorWrapper.GetPtr();
+				if (!DescriptorWrapper)
+				{
+					continue;
+				}
+
+				DescriptorAssets.Reset();
+				DescriptorWrapper->GetAssetsToLoad(DescriptorAssets);
+				for (const FSoftObjectPath& AssetPath : DescriptorAssets)
+				{
+					ObjectsToLoad.AddUnique(AssetPath);
+				}
+			}
+		}
+
+		return AsyncLoadingContext->RequestResourceLoad(Context, MoveTemp(ObjectsToLoad), /*bAsynchronous=*/true);
+	}
+
+	return true;
+}
+
+bool FPCGMeshSpawnerElementBase::ExecuteInternal(FPCGContext* InContext) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSpawnerElementBase::Execute);
+	FPCGMeshSpawnerContextBase* Context = static_cast<FPCGMeshSpawnerContextBase*>(InContext);
+	const UPCGMeshSpawnerSettingsBase* Settings = Context->GetInputSettings<UPCGMeshSpawnerSettingsBase>();
+	check(Settings && !Settings->ShouldExecuteOnGPU());
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("AddMeshInstances", "Adding mesh components and instances from PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
+	while (!Context->MeshInstancesData.IsEmpty())
+	{
+		const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceList = Context->MeshInstancesData.Last();
+		check(InstanceList.bSkippedDueToReuse || InstanceList.MeshInstances.Num() == InstanceList.PackedCustomData.Num());
+
+		const bool bTargetActorValid = (InstanceList.TargetActor && IsValid(InstanceList.TargetActor));
+
+		if (bTargetActorValid)
+		{
+			while (Context->CurrentDataIndex < InstanceList.MeshInstances.Num())
+			{
+				const FPCGMeshInstanceList& MeshInstance = InstanceList.MeshInstances[Context->CurrentDataIndex];
+				// We always have mesh instances, but if we are in re-use, we don't compute the packed custom data.
+				const FPCGPackedCustomData* PackedCustomData = InstanceList.PackedCustomData.IsValidIndex(Context->CurrentDataIndex) ? &InstanceList.PackedCustomData[Context->CurrentDataIndex] : nullptr;
+				SpawnMeshInstances(Context, InstanceList, MeshInstance, PackedCustomData);
+
+				// Now that the mesh is loaded/spawned, set the bounds to out points if requested.
+				const FPCGMeshDescriptorWrapperBase& DescriptorWrapper = MeshInstance.DescriptorWrapper.Get<FPCGMeshDescriptorWrapperBase>();
+				const TSoftObjectPtr<UObject> Mesh = DescriptorWrapper.GetMesh();
+				if (Mesh.IsLoaded() && Settings->bApplyMeshBoundsToPoints)
+				{
+					if (TMap<UPCGBasePointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(Mesh))
+					{
+						const FBox Bounds = DescriptorWrapper.GetMeshBounds();
+						for (TPair<UPCGBasePointData*, TArray<int32>>& It : *OutPointDataToPointIndex)
+						{
+							check(It.Key);
+
+							TPCGValueRange<FVector> BoundsMinRange = It.Key->GetBoundsMinValueRange();
+							TPCGValueRange<FVector> BoundsMaxRange = It.Key->GetBoundsMaxValueRange();
+
+							for (int32 Index : It.Value)
+							{
+								BoundsMinRange[Index] = Bounds.Min;
+								BoundsMaxRange[Index] = Bounds.Max;
+							}
+						}
+					}
+				}
+
+				++Context->CurrentDataIndex;
+
+				if (Context->AsyncState.ShouldStop())
+				{
+					break;
+				}
+			}
+		}
+
+		if (!bTargetActorValid || Context->CurrentDataIndex == InstanceList.MeshInstances.Num())
+		{
+			Context->MeshInstancesData.RemoveAtSwap(Context->MeshInstancesData.Num() - 1);
+			Context->CurrentDataIndex = 0;
+		}
+
+		if (Context->AsyncState.ShouldStop())
+		{
+			break;
+		}
+	}
+
+	const bool bFinishedExecution = Context->MeshInstancesData.IsEmpty();
+	if (bFinishedExecution)
+	{
+		FinalizeResourceReuse(Context);
+
+		if (AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>())
+		{
+			for (UFunction* Function : PCGHelpers::FindUserFunctions(TargetActor->GetClass(), Settings->PostProcessFunctionNames, { UPCGFunctionPrototypes::GetPrototypeWithNoParams() }, Context))
+			{
+				TargetActor->ProcessEvent(Function, nullptr);
+			}
+		}
+	}
+
+	return bFinishedExecution;
+}
+
+bool FPCGMeshSpawnerElementBase::CanExecuteOnlyOnMainThread(FPCGContext* Context) const
+{
+	// PrepareData can call UPCGManagedComponent::MarkAsReused which registers the mesh component, which can go into Chaos code that asserts if not on main thread.
+	// TODO: We can likely re-enable multi-threading for PrepareData if we move the call to MarkAsReused to Execute. There should hopefully not be
+	// wider contention on resources resources are not shared across nodes and are also per-component.
+	return !Context || Context->CurrentPhase == EPCGExecutionPhase::Execute || Context->CurrentPhase == EPCGExecutionPhase::PrepareData;
+}
+
+EPCGDataOverridePhase FPCGMeshSpawnerElementBase::GetDataOverridePhase() const
+{
+	return EPCGDataOverridePhase::PrepareData;
+}
+
+void FPCGMeshSpawnerElementBase::AbortInternal(FPCGContext* InContext) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSpawnerElementBase::AbortInternal);
+	// It is possible to Abort a ready task with no context yet
+	if (!InContext)
+	{
+		return;
+	}
+
+	FPCGMeshSpawnerContextBase* Context = static_cast<FPCGMeshSpawnerContextBase*>(InContext);
+
+	ReleaseTouchedResources(Context);
+}
+
+void FPCGMeshSpawnerElementBase::ExtractAnimationSequenceIndices(FPCGMeshSpawnerContextBase* Context) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSpawnerElementBase::ExtractAnimationSequenceIndices);
+
+	const UPCGMeshSpawnerSettingsBase* Settings = Context->GetInputSettings<UPCGMeshSpawnerSettingsBase>();
+	check(Settings);
+	const UPCGBasePointData* PointData = Context->CurrentPointData;
+	TArray<FPCGMeshInstanceList>& MeshInstances = Context->MeshInstancesData.Last().MeshInstances;
+
+	if (!PointData || !PointData->Metadata || MeshInstances.IsEmpty())
+	{
+		return;
+	}
+
+	const FPCGAttributePropertyInputSelector SequenceSelector = Settings->SequenceIndexAttribute.CopyAndFixLast(PointData);
+	const FName SequenceAttributeName = SequenceSelector.GetAttributeName();
+
+	if (SequenceAttributeName == NAME_None || !PointData->Metadata->HasAttribute(SequenceAttributeName))
+	{
+		return;
+	}
+
+	TArray<int32> PointSequenceIndices;
+	if (!PCGAttributeAccessorHelpers::ExtractAllValues(PointData, SequenceSelector, PointSequenceIndices, Context) || PointSequenceIndices.IsEmpty())
+	{
+		return;
+	}
+
+	for (FPCGMeshInstanceList& InstanceList : MeshInstances)
+	{
+		// Instances record the point they came from, so the value is scattered rather than copied straight across.
+		InstanceList.AnimationIndices.Reset(InstanceList.InstancesIndices.Num());
+
+		for (int32 PointIndex : InstanceList.InstancesIndices)
+		{
+			InstanceList.AnimationIndices.Emplace(PointSequenceIndices.IsValidIndex(PointIndex) ? PointSequenceIndices[PointIndex] : INDEX_NONE);
+		}
+	}
+}
+
+void FPCGMeshSpawnerElementBase::SpawnMeshInstances(FPCGMeshSpawnerContextBase* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSpawnerElementBase::SpawnMeshInstances);
+
+	if (InstanceList.Instances.IsEmpty() || !IsDescriptorValid(Context, InstanceList))
+	{
+		return;
+	}
+
+	const FPCGMeshDescriptorWrapperBase& Descriptor = InstanceList.DescriptorWrapper.Get<FPCGMeshDescriptorWrapperBase>();
+	const TSoftObjectPtr<UObject> Mesh = Descriptor.GetMesh();
+
+	// PrepareData normally loads this asynchronously. Reused resources still need the mesh for output bounds.
+	UObject* LoadedMesh = Mesh.LoadSynchronous();
+	if (!LoadedMesh)
+	{
+		if (Mesh.IsLoaded())
+		{
+			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("MeshLoadFailed", "Unable to load mesh '{0}'"), FText::FromString(Mesh.ToString())));
+		}
+		return;
+	}
+
+	if (InstanceListData.bSkippedDueToReuse)
+	{
+		return;
+	}
+
+	for (const TSoftObjectPtr<UMaterialInterface>& OverrideMaterial : Descriptor.GetOverrideMaterials())
+	{
+		if (!OverrideMaterial.IsNull() && !OverrideMaterial.LoadSynchronous())
+		{
+			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("OverrideMaterialLoadFailed", "Unable to load override material '{0}'"), FText::FromString(OverrideMaterial.ToString())));
+			return;
+		}
+	}
+
+	if (!ensure(InPackedCustomData) || !ensure(Context->ExecutionSource.Get()))
+	{
+		return;
+	}
+
+	UPCGManagedInstancedMeshComponent* ManagedResource = GetOrCreateManagedComponent(Context, InstanceListData, InstanceList, *InPackedCustomData);
+	check(ManagedResource);
+
+	TrackResource(Context, ManagedResource, InstanceListData.DataCrc);
+	AddMeshInstances(Context, ManagedResource, InstanceList, *InPackedCustomData);
+
+	PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Added {0} instances of '{1}' on actor '{2}'"),
+		InstanceList.Instances.Num(), FText::FromName(LoadedMesh->GetFName()), FText::FromName(InstanceListData.TargetActor->GetFName())));
+}
+
+template<typename TBuilderParams>
+void FPCGMeshSpawnerElementBase::InitializeComponentBuilderParams(FPCGMeshSpawnerContextBase* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData& PackedCustomData, TBuilderParams& OutParams) const
+{
+	OutParams.NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
+	OutParams.CustomPrimitiveData = MakeConstArrayView(InstanceList.CustomPrimitiveData);
+
+	// Components must follow the mobility of the actor they attach to.
+	if (const USceneComponent* SceneComponent = InstanceListData.TargetActor->GetRootComponent())
+	{
+		OutParams.Descriptor.Mobility = SceneComponent->Mobility;
+	}
+
+	const UPCGMeshSpawnerSettingsBase* Settings = Context->GetInputSettings<UPCGMeshSpawnerSettingsBase>();
+	check(Settings);
+	OutParams.SettingsCrc = Settings->GetSettingsCrc();
+	ensure(OutParams.SettingsCrc.IsValid());
+
+	if (!Settings->bAllowMergeDifferentDataInSameInstancedComponents)
+	{
+		OutParams.DataCrc = InstanceListData.DataCrc;
+	}
+
+	// Descriptor equality excludes PCG tags, so the settings identity must distinguish components with different tags.
+	if (OutParams.Descriptor.HasTags())
+	{
+		const uint32 TagsArrayHash = OutParams.Descriptor.ComponentTags.IsEmpty() ? 1 : GetTypeHash(OutParams.Descriptor.ComponentTags);
+		const uint32 AdditionalTagsHash = OutParams.Descriptor.AdditionalCommaSeparatedTags.IsEmpty() ? 1 : GetTypeHash(OutParams.Descriptor.AdditionalCommaSeparatedTags);
+		OutParams.SettingsCrc.Combine(HashCombine(TagsArrayHash, AdditionalTagsHash));
+	}
+}
+
+UPCGManagedInstancedMeshComponent* FPCGMeshSpawnerElementBase::GetOrCreateManagedComponent(FPCGMeshSpawnerContextBase* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData& PackedCustomData) const
+{
+	// @todo_pcg: GetOrCreateManagedComponent could be a virtual on the descriptor instead of hard coding a branch on the descriptor here.
+
+	if (const FPCGStaticMeshDescriptorWrapper* StaticDescriptor = InstanceList.DescriptorWrapper.GetPtr<FPCGStaticMeshDescriptorWrapper>())
+	{
+		FPCGISMComponentBuilderParams Params;
+		Params.Descriptor = StaticDescriptor->Descriptor;
+		InitializeComponentBuilderParams(Context, InstanceListData, InstanceList, PackedCustomData, Params);
+
+		const UPCGStaticMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGStaticMeshSpawnerSettings>();
+		check(Settings);
+		Params.bAllowDescriptorChanges = Settings->bAllowDescriptorChanges;
+
+		UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(InstanceListData.TargetActor, Context->ExecutionSource.Get(), Params, Context);
+		check(MISMC);
+		ensure(Settings->bAllowMergeDifferentDataInSameInstancedComponents || !MISMC->GetDataCrc().IsValid() && MISMC->GetComponent() && MISMC->GetComponent()->GetNumInstances() == 0);
+		return MISMC;
+	}
+	else if (const FPCGSkinnedMeshDescriptorWrapper* SkinnedDescriptor = InstanceList.DescriptorWrapper.GetPtr<FPCGSkinnedMeshDescriptorWrapper>())
+	{
+		FPCGSkinnedMeshComponentBuilderParams Params;
+		Params.Descriptor = SkinnedDescriptor->Descriptor;
+		InitializeComponentBuilderParams(Context, InstanceListData, InstanceList, PackedCustomData, Params);
+
+		UPCGManagedISKMComponent* MISKMC = UPCGActorHelpers::GetOrCreateManagedABMC(InstanceListData.TargetActor, Context->ExecutionSource.Get(), Params, Context);
+		check(MISKMC);
+		return MISKMC;
+	}
+
+	checkNoEntry();
+	return nullptr;
+}
+
+bool FPCGMeshSpawnerElementBase::IsDescriptorValid(FPCGMeshSpawnerContextBase* Context, const FPCGMeshInstanceList& InstanceList) const
+{
+	if (const FPCGStaticMeshDescriptorWrapper* StaticDescriptor = InstanceList.DescriptorWrapper.GetPtr<FPCGStaticMeshDescriptorWrapper>())
+	{
+		const FPCGSoftISMComponentDescriptor& Descriptor = StaticDescriptor->Descriptor;
+		if (Descriptor.ComponentClass && Descriptor.ComponentClass->IsChildOf<UGrassInstancedStaticMeshComponent>())
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("NoSupportForGrassComponent", "Grass Instanced Static Mesh Component are not meant to be used outside of the landscape grass system, and are not supported by PCG."), Context);
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void FPCGMeshSpawnerElementBase::AddMeshInstances(FPCGMeshSpawnerContextBase* Context, UPCGManagedInstancedMeshComponent* ManagedResource, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData& PackedCustomData) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSpawnerElementBase::AddMeshInstances);
+	const int32 NewInstanceCount = InstanceList.Instances.Num();
+	const int32 NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
+
+	if (UPCGManagedISMComponent* ISMResource = Cast<UPCGManagedISMComponent>(ManagedResource))
+	{
+		UInstancedStaticMeshComponent* ISMC = ISMResource->GetComponent();
+		check(ISMC);
+
+		const int32 PreExistingInstanceCount = ISMC->GetInstanceCount();
+
+		check((ISMC->NumCustomDataFloats == 0 && PreExistingInstanceCount == 0) || ISMC->NumCustomDataFloats == NumCustomDataFloats);
+		ISMC->SetNumCustomDataFloats(NumCustomDataFloats);
+
+		// The index in ISMC PerInstanceSMCustomData where we should pick up to begin inserting new floats
+		const int32 PreviousCustomDataOffset = PreExistingInstanceCount * NumCustomDataFloats;
+
+		// Populate the ISM instances
+		ISMC->AddInstances(InstanceList.Instances, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+
+		// Copy new CustomData into the ISMC PerInstanceSMCustomData
+		if (NumCustomDataFloats > 0)
+		{
+			check(PreviousCustomDataOffset + PackedCustomData.CustomData.Num() == ISMC->PerInstanceSMCustomData.Num());
+			for (int32 NewIndex = 0; NewIndex < NewInstanceCount; ++NewIndex)
+			{
+				ISMC->SetCustomData(PreExistingInstanceCount + NewIndex, MakeArrayView(&PackedCustomData.CustomData[NewIndex * NumCustomDataFloats], NumCustomDataFloats));
+			}
+		}
+
+		ISMC->UpdateBounds();
+	}
+	else if (UPCGManagedISKMComponent* ISKMResource = Cast<UPCGManagedISKMComponent>(ManagedResource))
+	{
+		const FPCGSoftSkinnedMeshComponentDescriptor& Descriptor = InstanceList.GetDescriptor<FPCGSkinnedMeshDescriptorWrapper>();
+		UInstancedSkinnedMeshComponent* ISKMC = ISKMResource->GetComponent();
+		check(ISKMC);
+
+		// Resolve the transform provider for this instance list (one provider per component). When absent, instances spawn in ref pose.
+		int32 ProviderSequenceCount = 0;
+		if (!Descriptor.TransformProvider.IsNull())
+		{
+			UTransformProviderData* TransformProvider = Descriptor.TransformProvider.LoadSynchronous();
+			if (TransformProvider)
+			{
+				ProviderSequenceCount = static_cast<int32>(TransformProvider->GetUniqueAnimationCount(Descriptor.SkinnedAsset.Get()));
+				ISKMC->SetTransformProvider(TransformProvider);
+			}
+			else
+			{
+				PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("TransformProviderLoadFailed", "Failed to load transform provider '{0}'; instances on this component will not animate."), FText::FromString(Descriptor.TransformProvider.ToString())));
+			}
+		}
+
+		const int32 PreExistingInstanceCount = ISKMC->GetInstanceCount();
+
+		check((ISKMC->GetNumCustomDataFloats() == 0 && PreExistingInstanceCount == 0) || ISKMC->GetNumCustomDataFloats() == NumCustomDataFloats);
+		ISKMC->SetNumCustomDataFloats(NumCustomDataFloats);
+
+		// TODO: Remove allocs/copies
+		TArray<int32> AnimationIndices;
+		AnimationIndices.Reserve(NewInstanceCount);
+
+		for (int32 InstanceIndex = 0; InstanceIndex < NewInstanceCount; ++InstanceIndex)
+		{
+			// The animation index is the sequence index into the provider. INDEX_NONE means no explicit selection (renders as sequence 0).
+			// Any explicit index wraps into the available sequence range, so artists can drive it with a random or computed
+			// attribute without needing to know the provider's sequence count up front.
+			int32 AnimationIndex = InstanceList.AnimationIndices.IsValidIndex(InstanceIndex) ? InstanceList.AnimationIndices[InstanceIndex] : INDEX_NONE;
+			if (AnimationIndex != INDEX_NONE && ProviderSequenceCount > 0)
+			{
+				AnimationIndex = AnimationIndex % ProviderSequenceCount;
+			}
+			AnimationIndices.Emplace(AnimationIndex);
+		}
+
+		// Populate the instances
+		TArray<FPrimitiveInstanceId> NewIds = ISKMC->AddInstances(InstanceList.Instances, AnimationIndices, /*bShouldReturnIndices=*/true, /*bWorldSpace=*/true);
+
+		// Copy new CustomData into the ABMC PerInstanceSMCustomData
+		if (NumCustomDataFloats > 0)
+		{
+			for (int32 NewIndex = 0; NewIndex < NewInstanceCount; ++NewIndex)
+			{
+				ISKMC->SetCustomData(NewIds[NewIndex], MakeArrayView(&PackedCustomData.CustomData[NewIndex * NumCustomDataFloats], NumCustomDataFloats));
+			}
+		}
+
+		ISKMC->UpdateBounds();
+		ISKMC->OptimizeInstanceData();
+	}
+	else
+	{
+		checkNoEntry();
+	}
+}
+
+UClass* FPCGMeshSpawnerElementBase::GetManagedResourceClass(const UPCGMeshSpawnerSettingsBase* Settings) const
+{
+	const UScriptStruct* DescriptorStruct = Settings->GetMeshDescriptorWrapperStruct();
+	if (DescriptorStruct && DescriptorStruct->IsChildOf(FPCGStaticMeshDescriptorWrapper::StaticStruct()))
+	{
+		return UPCGManagedISMComponent::StaticClass();
+	}
+	else if (DescriptorStruct && DescriptorStruct->IsChildOf(FPCGSkinnedMeshDescriptorWrapper::StaticStruct()))
+	{
+		return UPCGManagedISKMComponent::StaticClass();
+	}
+
+	checkNoEntry();
+	return nullptr;
+}
+
 void FPCGMeshSpawnerElementBase::PrepareResourceReuse(FPCGMeshSpawnerContextBase* Context) const
 {
 	const UPCGMeshSpawnerSettingsBase* Settings = Context->GetInputSettings<UPCGMeshSpawnerSettingsBase>();
 	check(Settings);
 	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(Context->ExecutionSource.Get());
-	UClass* ResourceClass = GetManagedResourceClass();
+	UClass* ResourceClass = GetManagedResourceClass(Settings);
 
 	// Check if we can reuse existing resources on an "all-or-nothing" basis
 	bool& bSkippedDueToReuse = Context->bSkippedDueToReuse;
@@ -177,7 +839,7 @@ FPCGCrc FPCGMeshSpawnerElementBase::PrepareInputResourceReuse(FPCGMeshSpawnerCon
 	const UPCGMeshSpawnerSettingsBase* Settings = Context->GetInputSettings<UPCGMeshSpawnerSettingsBase>();
 	check(Settings);
 	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(Context->ExecutionSource.Get());
-	UClass* ResourceClass = GetManagedResourceClass();
+	UClass* ResourceClass = GetManagedResourceClass(Settings);
 
 	bool& bSkippedDueToReuse = Context->bSkippedDueToReuse;
 

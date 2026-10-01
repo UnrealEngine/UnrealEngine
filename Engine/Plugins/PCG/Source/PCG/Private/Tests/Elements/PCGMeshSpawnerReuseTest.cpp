@@ -18,7 +18,9 @@
 #include "Elements/PCGMeshSpawnerSettingsBase.h"
 #include "Elements/PCGSkinnedMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawner.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "MeshSelectors/PCGMeshSelectorPrimitiveDataStruct.h"
 #include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
 #include "Metadata/PCGAttributePropertySelector.h"
@@ -30,12 +32,15 @@
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SceneComponent.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
+#include "Math/Box.h"
 #include "Math/Transform.h"
 #include "Math/Vector.h"
 #include "Misc/AutomationTest.h"
@@ -57,6 +62,7 @@ namespace PCGMeshSpawnerReuseTest
 		TArray<bool> InputReuse;
 		TArray<FPCGCrc> InputCrcs;
 		int32 NumTouchedResources = 0;
+		TArray<FBox> OutputBounds;
 	};
 
 	UPCGBasePointData* CreatePoints(const TArray<FVector>& Positions)
@@ -64,6 +70,7 @@ namespace PCGMeshSpawnerReuseTest
 		UPCGBasePointData* Points = PCGTestsCommon::CreateEmptyBasePointData();
 		Points->SetNumPoints(Positions.Num());
 		Points->SetDensity(1.0f);
+		Points->Metadata->CreateAttribute<int32>("SequenceIndex", 7, false, false);
 		TPCGValueRange<FTransform> Transforms = Points->GetTransformValueRange();
 		TPCGValueRange<int32> Seeds = Points->GetSeedValueRange();
 		for (int32 Index = 0; Index < Positions.Num(); ++Index)
@@ -122,6 +129,7 @@ namespace PCGMeshSpawnerReuseTest
 		// Yield between phases so the prepared reuse flags can be inspected before Execute consumes the lists.
 		Context->AsyncState.EndTime = 0.0;
 		bool bCapturedReuse = false;
+		bool bAnimationIndicesValid = true;
 		for (int32 Step = 0; Step < 256; ++Step)
 		{
 			if (!bCapturedReuse && Context->CurrentPhase == EPCGExecutionPhase::Execute)
@@ -131,6 +139,17 @@ namespace PCGMeshSpawnerReuseTest
 				{
 					OutResult.InputReuse.Add(Input.bSkippedDueToReuse);
 					OutResult.InputCrcs.Add(Input.DataCrc);
+					if (TestData.Settings->IsA<UPCGSkinnedMeshSpawnerSettings>() && !Input.bSkippedDueToReuse)
+					{
+						for (const FPCGMeshInstanceList& Instances : Input.MeshInstances)
+						{
+							bAnimationIndicesValid &= Test.TestEqual(TEXT("Animation selection survives preparation yields"), Instances.AnimationIndices.Num(), Instances.Instances.Num());
+							for (int32 AnimationIndex : Instances.AnimationIndices)
+							{
+								bAnimationIndicesValid &= Test.TestEqual(TEXT("Sequence attribute reaches selected instances"), AnimationIndex, 7);
+							}
+						}
+					}
 				}
 				bCapturedReuse = true;
 			}
@@ -138,8 +157,22 @@ namespace PCGMeshSpawnerReuseTest
 			if (Element->Execute(Context.Get()))
 			{
 				OutResult.NumTouchedResources = SpawnerContext->TouchedResources.Num();
+				for (const FPCGTaggedData& Output : Context->OutputData.TaggedData)
+				{
+					const UPCGBasePointData* Points = Cast<UPCGBasePointData>(Output.Data);
+					if (!Test.TestNotNull(TEXT("Spawner output is point data"), Points))
+					{
+						return false;
+					}
+					const TConstPCGValueRange<FVector> BoundsMin = Points->GetConstBoundsMinValueRange();
+					const TConstPCGValueRange<FVector> BoundsMax = Points->GetConstBoundsMaxValueRange();
+					for (int32 Index = 0; Index < Points->GetNumPoints(); ++Index)
+					{
+						OutResult.OutputBounds.Emplace(BoundsMin[Index], BoundsMax[Index]);
+					}
+				}
 				FPCGManagedResourceContainerHelper(TestData.TestPCGComponent).CleanupUnusedManagedResources();
-				return Test.TestTrue(TEXT("Spawner reached the execution phase"), bCapturedReuse);
+				return Test.TestTrue(TEXT("Spawner reached the execution phase"), bCapturedReuse) && bAnimationIndicesValid;
 			}
 		}
 
@@ -166,22 +199,36 @@ namespace PCGMeshSpawnerReuseTest
 				return false;
 			}
 
+			bPassed &= Test.TestTrue(TEXT("Spawned component inherits actor mobility"), Component->Mobility == EComponentMobility::Movable);
 			if (UInstancedStaticMeshComponent* StaticComponent = Cast<UInstancedStaticMeshComponent>(Component))
 			{
+				bPassed &= Test.TestEqual(TEXT("Static custom data stride"), StaticComponent->NumCustomDataFloats, 1);
 				for (int32 Index = 0; Index < StaticComponent->GetInstanceCount(); ++Index)
 				{
 					FTransform Transform;
 					bPassed &= Test.TestTrue(TEXT("Read static instance transform"), StaticComponent->GetInstanceTransform(Index, Transform, /*bWorldSpace=*/true));
+					if (Test.TestTrue(TEXT("Static custom data is allocated"), StaticComponent->PerInstanceSMCustomData.IsValidIndex(Index)))
+					{
+						bPassed &= Test.TestEqual(TEXT("Static instance receives packed attribute"), StaticComponent->PerInstanceSMCustomData[Index], 7.0f);
+					}
+					else
+					{
+						bPassed = false;
+					}
 					Transforms.Add(Transform);
 				}
 			}
 			else
 			{
 				UInstancedSkinnedMeshComponent* SkinnedComponent = CastChecked<UInstancedSkinnedMeshComponent>(Component);
+				bPassed &= Test.TestEqual(TEXT("Skinned custom data stride"), SkinnedComponent->GetNumCustomDataFloats(), 1);
 				for (int32 Index = 0; Index < SkinnedComponent->GetInstanceCount(); ++Index)
 				{
 					FTransform Transform;
 					bPassed &= Test.TestTrue(TEXT("Read skinned instance transform"), SkinnedComponent->GetInstanceTransform(SkinnedComponent->GetInstanceId(Index), Transform, /*bWorldSpace=*/true));
+					float CustomData = 0.0f;
+					bPassed &= Test.TestTrue(TEXT("Read skinned custom data"), SkinnedComponent->GetCustomData(SkinnedComponent->GetInstanceId(Index), MakeArrayView(&CustomData, 1)));
+					bPassed &= Test.TestEqual(TEXT("Skinned instance receives packed attribute"), CustomData, 7.0f);
 					Transforms.Add(Transform);
 				}
 			}
@@ -198,6 +245,16 @@ namespace PCGMeshSpawnerReuseTest
 		for (int32 Index = 0; Index < Transforms.Num(); ++Index)
 		{
 			bPassed &= Test.TestTrue(FString::Printf(TEXT("Instance %d has the expected transform"), Index), Transforms[Index].Equals(FTransform(ExpectedPositions[Index])));
+		}
+		return bPassed;
+	}
+
+	bool ValidateOutputBounds(FAutomationTestBase& Test, const FExecutionResult& Result, const FBox& ExpectedBounds, int32 ExpectedPointCount)
+	{
+		bool bPassed = Test.TestEqual(TEXT("Output point count"), Result.OutputBounds.Num(), ExpectedPointCount);
+		for (const FBox& Bounds : Result.OutputBounds)
+		{
+			bPassed &= Test.TestTrue(TEXT("Output point bounds match the spawned mesh"), Bounds.Min.Equals(ExpectedBounds.Min) && Bounds.Max.Equals(ExpectedBounds.Max));
 		}
 		return bPassed;
 	}
@@ -252,15 +309,22 @@ bool FPCGMeshSpawnerReuseTest::RunTest(const FString& Parameters)
 		FStaticMeshCompilingManager::Get().FinishCompilation({ CastChecked<UStaticMesh>(Mesh.Get()) });
 	}
 
+	const FBox ExpectedBounds = bSkinned
+		? CastChecked<USkeletalMesh>(Mesh.Get())->GetBounds().GetBox()
+		: CastChecked<UStaticMesh>(Mesh.Get())->GetBoundingBox();
+
 	PCGTestsCommon::FTestData TestData;
 	UPCGMeshSpawnerSettingsBase* Settings = bSkinned
 		? static_cast<UPCGMeshSpawnerSettingsBase*>(PCGTestsCommon::GenerateSettings<UPCGSkinnedMeshSpawnerSettings>(TestData))
 		: static_cast<UPCGMeshSpawnerSettingsBase*>(PCGTestsCommon::GenerateSettings<UPCGStaticMeshSpawnerSettings>(TestData));
 	Settings->SetExecuteOnGPU(false);
 	Settings->bSynchronousLoad = true;
-	Settings->bApplyMeshBoundsToPoints = false;
+	Settings->bApplyMeshBoundsToPoints = true;
 	Settings->bAllowMergeDifferentDataInSameInstancedComponents = bMergeInputs;
 	Settings->TargetActor = TestData.TestActor;
+	TestData.TestActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+	Settings->SetInstancePackerType(UPCGInstanceDataPackerByAttribute::StaticClass());
+	CastChecked<UPCGInstanceDataPackerByAttribute>(Settings->InstancePackerParameters)->AttributeSelectors.Add(FPCGAttributePropertyInputSelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>("SequenceIndex"));
 
 	const TArray<FVector> FirstPositions = { FVector(10.0, 0.0, 0.0), FVector(20.0, 0.0, 0.0) };
 	const TArray<FVector> SecondPositions = { FVector(110.0, 0.0, 0.0), FVector(120.0, 0.0, 0.0) };
@@ -311,6 +375,7 @@ bool FPCGMeshSpawnerReuseTest::RunTest(const FString& Parameters)
 		ExpectedPositions.Append(SecondPositions);
 	}
 	const int32 ExpectedComponents = bPrimitiveTable || bMergeInputs ? 1 : 2;
+	bPassed &= ValidateOutputBounds(*this, InitialResult, ExpectedBounds, ExpectedPositions.Num());
 	if (!ValidateInstances(*this, TestData, ExpectedPositions, ExpectedComponents) || !bPassed)
 	{
 		return false;
@@ -344,6 +409,7 @@ bool FPCGMeshSpawnerReuseTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	bPassed &= ValidateOutputBounds(*this, RegeneratedResult, ExpectedBounds, ExpectedPositions.Num());
 	const TArray<bool> ExpectedReuse = bPrimitiveTable ? TArray<bool>{ false } : TArray<bool>{ bUnchanged || !bMergeInputs, bUnchanged };
 	if (!ValidateReuse(*this, RegeneratedResult, bUnchanged, ExpectedReuse) || !ValidateInstances(*this, TestData, ExpectedPositions, ExpectedComponents))
 	{
