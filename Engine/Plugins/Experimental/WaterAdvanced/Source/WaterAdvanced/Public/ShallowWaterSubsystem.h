@@ -282,6 +282,11 @@ private:
 	TArray<PendingImpact> PendingImpacts;
 	bool bFlushPendingImpactsNextTick;
 
+	// Writes SimCenterToPublish and the sim active flag to the water MPC
+	void PublishSimCenterToMPC(bool bSimActive);
+
+	FVector2D SimCenterToPublish = FVector2D::ZeroVector;
+
 	TSet<TWeakObjectPtr<UWaterBodyComponent>> WaterBodyComponentsWithProperMIDParameters;
 	TArray<TWeakObjectPtr<AWaterBody>> PendingWaterBodiesToSetMIDOnInitialize;
 

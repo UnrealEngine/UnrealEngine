@@ -32,6 +32,8 @@ public:
 	FShallowWaterSimParameters ShallowWaterSimParameters;
 	UPROPERTY(Config, BlueprintReadOnly, EditAnywhere, Category="Shallow Water Simulation")
 	TSoftObjectPtr<UMaterialParameterCollection> WaterMPC;
+	/** Vector parameter in WaterMPC: XY = interactive sim center, A = 1 while the sim is simulating
+	 *  and 0 otherwise, so water materials can skip sampling the sim textures. Z is unused. */
 	UPROPERTY(Config, BlueprintReadOnly, EditAnywhere, Category="Shallow Water Simulation")
 	FName GridCenterMPCName = FName("SimLocation");
 	UPROPERTY(Config, BlueprintReadOnly, EditAnywhere, Category="Shallow Water Simulation")

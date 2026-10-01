@@ -231,6 +231,7 @@ void UShallowWaterSubsystem::Tick(float DeltaTime)
 	}
 	bFlushPendingImpactsNextTick = false;
 
+	bool bSimActive = false;
 	if (ShouldSimulateThisFrame())
 	{
 		UpdateGridMovement();
@@ -240,6 +241,12 @@ void UShallowWaterSubsystem::Tick(float DeltaTime)
 
 			bFlushPendingImpactsNextTick = true;
 		}
+		else
+		{
+			// Not flagged on the Activate() tick: Niagara's reset tick skips the simulation loop, so the sim
+			// textures still hold the previous session until the next tick
+			bSimActive = true;
+		}
 	}
 	else
 	{
@@ -248,6 +255,8 @@ void UShallowWaterSubsystem::Tick(float DeltaTime)
 			ShallowWaterNiagaraSimulation->Deactivate();
 		}
 	}
+
+	PublishSimCenterToMPC(bSimActive);
 
 	ClearTickCache();
 }
@@ -677,14 +686,20 @@ void UShallowWaterSubsystem::UpdateGridMovement()
 #endif
 
 	/*
-	 * Feed sim center to MPC
+	 * Feed sim center to MPC (published from Tick)
 	 */
+	SimCenterToPublish = FVector2D(PreviousProjectedLocation.X, PreviousProjectedLocation.Y);
+	PreviousProjectedLocation = ProjectedLocation;
+}
+
+void UShallowWaterSubsystem::PublishSimCenterToMPC(bool bSimActive)
+{
+	// Safe to call every tick: the MPC instance only updates its uniform buffer when the value changes
 	if (MPC != nullptr)
 	{
 		UKismetMaterialLibrary::SetVectorParameterValue(this, MPC, Settings->GridCenterMPCName,
-			FLinearColor(PreviousProjectedLocation.X, PreviousProjectedLocation.Y, 0.f, 0.f));
+			FLinearColor(SimCenterToPublish.X, SimCenterToPublish.Y, 0.f, bSimActive ? 1.f : 0.f));
 	}
-	PreviousProjectedLocation = ProjectedLocation;
 }
 
 void UShallowWaterSubsystem::RegisterImpact(FVector ImpactPosition, FVector ImpactVelocity, float ImpactRadius)

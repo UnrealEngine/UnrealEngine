@@ -499,11 +499,17 @@ float4 AdvectTexture_1Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	return lerp(Sample0, Sample1, VelocityBlendAlpha);
 }
 
-// Two-phase advection with angle + magnitude velocity bracketing. (was MF_TextureAdvection Custom_4)
-float4 AdvectTexture_2Phase_Bracketed(float3 WorldPosition, float2 Velocity, float Speed, float3 SimNormal,
+// Two-phase advection with angle + magnitude velocity bracketing, gated by a mask. (was MF_TextureAdvection Custom_4)
+//
+// Pixels with Mask <= 0 skip the bracketing math and all eight fetches and return MaskedOutValue.
+// Callers are expected to weight the result by the same mask, so MaskedOutValue only has to be
+// safe for whatever runs after the advection (normal unpack, normalize), not visually meaningful.
+// The branch is dynamic, so the saving is per wave: a wave only skips if every lane is masked out.
+float4 AdvectTexture_2Phase_Bracketed_Masked(float3 WorldPosition, float2 Velocity, float Speed, float3 SimNormal,
 	float BracketAngleDelta, float BracketMagnitudeDelta,
 	float PulseLength, float Time, float AdvectedTextureScale, float TheMipBias,
-	Texture2D<float4> Tex, SamplerState TexSampler, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
+	Texture2D<float4> Tex, SamplerState TexSampler, bool AlignAdvectedTextureToVelocity, float2 TextureAxis,
+	float Mask, float4 MaskedOutValue)
 {
 	const float2 UV = WorldPosition.xy;
 
@@ -523,53 +529,73 @@ float4 AdvectTexture_2Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	// includes the advection speed scale, which can be spatially varying
 	const float2 FullScaledVelocity = Velocity * Speed * SteepSpeedScale;
 
-	// bracket velocity based on angle
-	float2 VelocityDir0;
-	float2 VelocityDir1;
-	float VelocityBlendAlpha;
-	BracketAngle(FullScaledVelocity, BracketAngleDelta, VelocityDir0, VelocityDir1, VelocityBlendAlpha);
-
-	// bracket velocity based on magnitude
-	float VelocityMagnitude = length(FullScaledVelocity);
-	float VelocityMagnitude0;
-	float VelocityMagnitude1;
-	float VelocityMagnitudeBlendAlpha;
-	BracketValue(VelocityMagnitude, BracketMagnitudeDelta, VelocityMagnitude0, VelocityMagnitude1, VelocityMagnitudeBlendAlpha);
-
-	// all combinations of bracketed dir and magnitude, kept as separate pairs so a zero
-	// magnitude can't destroy the heading
-	float2 Dirs[4];
-	Dirs[0] = VelocityDir0;
-	Dirs[1] = VelocityDir0;
-	Dirs[2] = VelocityDir1;
-	Dirs[3] = VelocityDir1;
-
-	float Mags[4];
-	Mags[0] = VelocityMagnitude0;
-	Mags[1] = VelocityMagnitude1;
-	Mags[2] = VelocityMagnitude0;
-	Mags[3] = VelocityMagnitude1;
-
 	// two phase flow
 	float lerpV, t0, t1;
 	float2 CycleCount;
 	Compute2Phases(PulseLength, Time, lerpV, t0, t1, CycleCount);
 
-	// mip levels from the original (un-bracketed) velocity (see ComputeBracketedAdvectionMips)
+	// mip levels from the original (un-bracketed) velocity (see ComputeBracketedAdvectionMips).
+	// ddx/ddy are undefined inside divergent flow, so this has to stay above the mask branch.
 	const float3 MipLevels = ComputeBracketedAdvectionMips(UV, FullScaledVelocity, float3(t0, t1, 0), AdvectedTextureScale, TheMipBias, Tex);
 
-	// perform two phase advection for each of the bracketed velocities and interpolate
-	float4 TextureSamples[4];
-	for (int i = 0; i < 4; ++i)
+	float4 Result = MaskedOutValue;
+
+	BRANCH
+	if (Mask > 0.0)
 	{
-		TextureSamples[i] = AdvectionInterpolation2(UV, Dirs[i], Mags[i], t0, t1, lerpV, AdvectedTextureScale, MipLevels.xy, Tex, TexSampler, CycleCount, AlignAdvectedTextureToVelocity, TextureAxis);
+		// bracket velocity based on angle
+		float2 VelocityDir0;
+		float2 VelocityDir1;
+		float VelocityBlendAlpha;
+		BracketAngle(FullScaledVelocity, BracketAngleDelta, VelocityDir0, VelocityDir1, VelocityBlendAlpha);
+
+		// bracket velocity based on magnitude
+		float VelocityMagnitude = length(FullScaledVelocity);
+		float VelocityMagnitude0;
+		float VelocityMagnitude1;
+		float VelocityMagnitudeBlendAlpha;
+		BracketValue(VelocityMagnitude, BracketMagnitudeDelta, VelocityMagnitude0, VelocityMagnitude1, VelocityMagnitudeBlendAlpha);
+
+		// all combinations of bracketed dir and magnitude, kept as separate pairs so a zero
+		// magnitude can't destroy the heading
+		float2 Dirs[4];
+		Dirs[0] = VelocityDir0;
+		Dirs[1] = VelocityDir0;
+		Dirs[2] = VelocityDir1;
+		Dirs[3] = VelocityDir1;
+
+		float Mags[4];
+		Mags[0] = VelocityMagnitude0;
+		Mags[1] = VelocityMagnitude1;
+		Mags[2] = VelocityMagnitude0;
+		Mags[3] = VelocityMagnitude1;
+
+		// perform two phase advection for each of the bracketed velocities and interpolate
+		float4 TextureSamples[4];
+		for (int i = 0; i < 4; ++i)
+		{
+			TextureSamples[i] = AdvectionInterpolation2(UV, Dirs[i], Mags[i], t0, t1, lerpV, AdvectedTextureScale, MipLevels.xy, Tex, TexSampler, CycleCount, AlignAdvectedTextureToVelocity, TextureAxis);
+		}
+
+		// interpolate samples based on bracketing
+		float4 Sample0 = lerp(TextureSamples[0], TextureSamples[1], VelocityMagnitudeBlendAlpha);
+		float4 Sample1 = lerp(TextureSamples[2], TextureSamples[3], VelocityMagnitudeBlendAlpha);
+
+		Result = lerp(Sample0, Sample1, VelocityBlendAlpha);
 	}
 
-	// interpolate samples based on bracketing
-	float4 Sample0 = lerp(TextureSamples[0], TextureSamples[1], VelocityMagnitudeBlendAlpha);
-	float4 Sample1 = lerp(TextureSamples[2], TextureSamples[3], VelocityMagnitudeBlendAlpha);
+	return Result;
+}
 
-	return lerp(Sample0, Sample1, VelocityBlendAlpha);
+// Two-phase advection with angle + magnitude velocity bracketing, ungated. The constant mask folds the branch away.
+float4 AdvectTexture_2Phase_Bracketed(float3 WorldPosition, float2 Velocity, float Speed, float3 SimNormal,
+	float BracketAngleDelta, float BracketMagnitudeDelta,
+	float PulseLength, float Time, float AdvectedTextureScale, float TheMipBias,
+	Texture2D<float4> Tex, SamplerState TexSampler, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
+{
+	return AdvectTexture_2Phase_Bracketed_Masked(WorldPosition, Velocity, Speed, SimNormal, BracketAngleDelta, BracketMagnitudeDelta,
+		PulseLength, Time, AdvectedTextureScale, TheMipBias, Tex, TexSampler, AlignAdvectedTextureToVelocity, TextureAxis,
+		1.0, float4(0, 0, 0, 0));
 }
 
 // Three-phase advection with angle + magnitude velocity bracketing. (was MF_TextureAdvection Custom_0)
