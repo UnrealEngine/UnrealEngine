@@ -60,6 +60,114 @@ struct FMVVMViewEventBindingDescription
 	bool bEnabled = false;
 };
 
+USTRUCT(BlueprintType)
+struct FMVVMViewBindingSource
+{
+	GENERATED_BODY()
+
+	/* True when Path holds a literal default value rather than a bound property path. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bIsLiteralValue = false;
+	
+	/* Name of the conversion function input pin this source feeds. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString ArgumentName;
+
+	/*
+	The source property path (e.g. "ViewModel.Health"), or a literal default value
+	when the conversion input pin is not bound to a property path (see bIsLiteralValue).
+	*/
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString Path;
+};
+
+/* One direction of a binding's conversion (source -> destination, or destination -> source). */
+USTRUCT(BlueprintType)
+struct FMVVMViewBindingConversion
+{
+	GENERATED_BODY()
+
+	/*
+	Name of the conversion function for this direction. Empty when this direction has no
+	conversion function - the matching direct property path (SourcePath / DestinationPath) is
+	used instead, or the binding mode does not drive this direction. "<ERROR>" when a conversion
+	function is set but its function reference cannot be resolved.
+	*/
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString FunctionName;
+
+	/*
+	One entry per conversion input pin (so something like MakeVector(VM.X, VM.Y, VM.Z) would
+	have three entries). Split struct pins are not listed themselves; each of their sub-pins
+	gets its own entry instead (e.g. "InVector.X"). Empty when FunctionName is empty.
+	*/
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	TArray<FMVVMViewBindingSource> Sources;
+};
+
+/* Information about an existing MVVM View property binding. */
+USTRUCT(BlueprintType)
+struct FMVVMViewBindingDescription
+{
+	GENERATED_BODY()
+
+	/* Unique id of the binding; use with RemoveWidgetViewBinding / SetBindingMode / SetWidgetViewBindingEnabled. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FGuid BindingId;
+
+	/*
+	Canonical display name of the binding, of the form "Destination <- Source"
+	(or "<->" / "->" depending on the binding mode). Conversion bindings are rendered as
+	"Function(Arg1, Arg2, ...)". Not unique: bindings with the same endpoints share the same
+	display name. Use BindingId to identify a binding.
+	*/
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString DisplayName;
+
+	/*
+	The source property path the binding reads from (right-hand side, e.g. "ViewModel.Health").
+	Empty when a source-to-destination conversion function supplies the value instead - see
+	SourceToDestinationConversion.
+	*/
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString SourcePath;
+
+	/*
+	The destination property path the binding writes to (left-hand side, e.g. "MyWidget.Text").
+	Empty when a destination-to-source conversion function supplies the value instead - see
+	DestinationToSourceConversion.
+	*/
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString DestinationPath;
+
+	/*
+	Forward (source -> destination) conversion, applied for OneTimeToDestination,
+	OneWayToDestination and TwoWay bindings. FunctionName is empty when the source is a direct
+	property path (see SourcePath).
+	*/
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FMVVMViewBindingConversion SourceToDestinationConversion;
+
+	/*
+	Backward (destination -> source) conversion, applied for OneWayToSource and TwoWay bindings.
+	FunctionName is empty when the destination is a direct property path (see DestinationPath).
+	*/
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FMVVMViewBindingConversion DestinationToSourceConversion;
+
+	/* The binding mode (OneWayToDestination, TwoWay, OneWayToSource, etc.). */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	EMVVMBindingMode BindingType = EMVVMBindingMode::OneWayToDestination;
+
+	/* Whether the binding is enabled by default. The instance may enable it at runtime. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bEnabled = false;
+
+	/* Whether the binding is compiled (usable at runtime). If false it is editor-visible only. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bCompile = false;
+};
+
 /* Configuration of a WidgetBlueprint's MVVM View. */
 USTRUCT(BlueprintType)
 struct FMVVMViewConfig
@@ -170,13 +278,13 @@ public:
 	static void AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClass* ViewModelClass);
 
 	/*
-	List all view bindings on the WidgetBlueprint
+	List all view bindings on the WidgetBlueprint (including possible conversion functions).
 
 	@param WidgetBlueprint - WidgetBlueprint to use
-	@return All available view binding on the Blueprint
+	@return A description of every view binding on the Blueprint
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
-	static TArray<FMVVMBlueprintViewBinding> ListWidgetViewBindings(UWidgetBlueprint* WidgetBlueprint);
+	static TArray<FMVVMViewBindingDescription> ListWidgetViewBindings(UWidgetBlueprint* WidgetBlueprint);
 
 	/*
 	Removes View Binding on the WidgetBlueprint

@@ -370,22 +370,94 @@ void UMVVMToolset::AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClas
 	MVVMEditorSubsystem->AddViewModel(WidgetBlueprint, ViewModelClass);
 }
 
-TArray<FMVVMBlueprintViewBinding> UMVVMToolset::ListWidgetViewBindings(UWidgetBlueprint* WidgetBlueprint)
+namespace
+{
+	// Fills one direction of a binding's conversion (function name + input-pin sources).
+	// When bSourceToDestination is true this extracts the forward (source -> destination)
+	// conversion; otherwise the backward (destination -> source) conversion, covering TwoWay and
+	// OneWayToSource bindings. Returns true when a conversion function is present for that
+	// direction, in which case the matching direct property path (SourcePath / DestinationPath) is
+	// emptied and the real inputs live on the conversion function's argument pins. Mirrors the
+	// per-direction extraction in UE::MVVM::Private::GetBindingPathName so a multi-argument
+	// conversion is represented correctly.
+	bool PopulateBindingConversion(const UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintViewBinding& Binding, bool bSourceToDestination, FMVVMViewBindingConversion& OutConversion)
+	{
+		const UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.GetConversionFunction(bSourceToDestination);
+		if (!ConversionFunction)
+		{
+			return false;
+		}
+
+		// An unresolved function reference (e.g. a Node whose class is gone) has no name. Report it the
+		// same way GetBindingPathName does instead of the "None" string of an empty FName.
+		const FName FunctionName = ConversionFunction->GetConversionFunction().GetName();
+		OutConversion.FunctionName = FunctionName.IsNone() ? TEXT("<ERROR>") : FunctionName.ToString();
+		for (const FMVVMBlueprintPin& Pin : ConversionFunction->GetPins())
+		{
+			// A split struct pin carries no value of its own; its inputs are the sub-pins that follow it.
+			if (Pin.IsSplit())
+			{
+				continue;
+			}
+
+			FMVVMViewBindingSource& Source = OutConversion.Sources.Emplace_GetRef();
+			Source.ArgumentName = Pin.GetId().ToString();
+			if (Pin.UsedPathAsValue())
+			{
+				Source.Path = Pin.GetPath().ToString(WidgetBlueprint, false, false);
+			}
+			else
+			{
+				// Unbound pin: report its literal default value instead of a property path.
+				Source.Path = Pin.GetValueAsString(WidgetBlueprint->SkeletonGeneratedClass);
+				Source.bIsLiteralValue = true;
+			}
+		}
+		return true;
+	}
+}
+
+TArray<FMVVMViewBindingDescription> UMVVMToolset::ListWidgetViewBindings(UWidgetBlueprint* WidgetBlueprint)
 {
 	if (!IsValid(WidgetBlueprint))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to list view bindings. Invalid widget blueprint."));
-		return TArray<FMVVMBlueprintViewBinding>();
+		return TArray<FMVVMViewBindingDescription>();
 	}
 
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get View for widget '%s'."), *WidgetBlueprint->GetPathName()));
-		return TArray<FMVVMBlueprintViewBinding>();
+		return TArray<FMVVMViewBindingDescription>();
 	}
 
-	return TArray<FMVVMBlueprintViewBinding>(View->GetBindings());
+	TArray<FMVVMViewBindingDescription> Results;
+	for (const FMVVMBlueprintViewBinding& Binding : View->GetBindings())
+	{
+		FMVVMViewBindingDescription& Description = Results.Emplace_GetRef();
+		Description.BindingId = Binding.BindingId;
+		Description.DisplayName = Binding.GetDisplayNameString(WidgetBlueprint, true);
+		Description.BindingType = Binding.BindingType;
+		Description.bEnabled = Binding.bEnabled;
+		Description.bCompile = Binding.bCompile;
+
+		// Source (forward) endpoint: a source-to-destination conversion, or a direct property path.
+		if (!PopulateBindingConversion(WidgetBlueprint, Binding, /*bSourceToDestination*/true, Description.SourceToDestinationConversion)
+			&& Binding.SourcePath.IsValid())
+		{
+			Description.SourcePath = Binding.SourcePath.ToString(WidgetBlueprint, false, false);
+		}
+
+		// Destination (backward) endpoint: a destination-to-source conversion, or a direct property path.
+		if (!PopulateBindingConversion(WidgetBlueprint, Binding, /*bSourceToDestination*/false, Description.DestinationToSourceConversion)
+			&& Binding.DestinationPath.IsValid())
+		{
+			Description.DestinationPath = Binding.DestinationPath.ToString(WidgetBlueprint, false, false);
+		}
+	}
+
+	return Results;
 }
 
 void UMVVMToolset::RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingId)

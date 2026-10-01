@@ -217,7 +217,7 @@ void FMVVMTest_WorkingPath::Define()
 			return;
 		}
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("No bindings on fresh blueprint"), Bindings.Num(), 0);
 	});
 
@@ -278,7 +278,7 @@ void FMVVMTest_WorkingPath::Define()
 			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
 			NAME_None);
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("One binding exists after create"), Bindings.Num(), 1);
 	});
 
@@ -308,7 +308,7 @@ void FMVVMTest_WorkingPath::Define()
 			ViewModel2->SkeletonGeneratedClass, TEXT("Health"),
 			NAME_None);
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("One binding"), Bindings.Num(), 1);
 		if (Bindings.Num() > 0)
 		{
@@ -349,7 +349,7 @@ void FMVVMTest_WorkingPath::Define()
 
 		TestNotEqual(TEXT("Binding IDs are unique"), IdA, IdB);
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("Two bindings exist"), Bindings.Num(), 2);
 	});
 
@@ -387,7 +387,7 @@ void FMVVMTest_WorkingPath::Define()
 		});
 		TestTrue(TEXT("Remove raised no error"), Handler->GetException().IsEmpty());
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("Binding list is empty after remove"), Bindings.Num(), 0);
 	});
 
@@ -424,7 +424,7 @@ void FMVVMTest_WorkingPath::Define()
 
 		UMVVMToolset::RemoveWidgetViewBinding(WidgetBlueprint, IdA);
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("One binding remains"), Bindings.Num(), 1);
 		if (Bindings.Num() > 0)
 		{
@@ -466,7 +466,7 @@ void FMVVMTest_WorkingPath::Define()
 		});
 		TestTrue(TEXT("Set raised no error"), Handler->GetException().IsEmpty());
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("One binding exists"), Bindings.Num(), 1);
 		if (Bindings.Num() > 0)
 		{
@@ -507,7 +507,7 @@ void FMVVMTest_WorkingPath::Define()
 		});
 		TestTrue(TEXT("Set raised no error"), Handler->GetException().IsEmpty());
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("One binding exists"), Bindings.Num(), 1);
 		if (Bindings.Num() > 0)
 		{
@@ -549,7 +549,7 @@ void FMVVMTest_WorkingPath::Define()
 		});
 		TestTrue(TEXT("Re-enable raised no error"), Handler->GetException().IsEmpty());
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("One binding exists"), Bindings.Num(), 1);
 		if (Bindings.Num() > 0)
 		{
@@ -591,9 +591,9 @@ void FMVVMTest_WorkingPath::Define()
 
 		UMVVMToolset::SetWidgetViewBindingEnabled(WidgetBlueprint, IdA, /*bEnabled=*/false, /*bCompile=*/false);
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("Two bindings exist"), Bindings.Num(), 2);
-		for (const FMVVMBlueprintViewBinding& Binding : Bindings)
+		for (const FMVVMViewBindingDescription& Binding : Bindings)
 		{
 			if (Binding.BindingId == IdA)
 			{
@@ -632,7 +632,7 @@ void FMVVMTest_WorkingPath::Define()
 		});
 		TestTrue(TEXT("Set raised no error"), Handler->GetException().IsEmpty());
 
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
 		TestEqual(TEXT("One binding exists"), Bindings.Num(), 1);
 		if (Bindings.Num() > 0)
 		{
@@ -987,7 +987,7 @@ void FMVVMTest_Errors::Define()
 
 	It("ListWidgetViewBindings with null widget returns empty array", [this]()
 	{
-		TArray<FMVVMBlueprintViewBinding> Bindings = UMVVMToolset::ListWidgetViewBindings(nullptr);
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(nullptr);
 		TestEqual(TEXT("Empty on null widget"), Bindings.Num(), 0);
 	});
 
