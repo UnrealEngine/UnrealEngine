@@ -106,6 +106,25 @@ namespace MaterialReflection
 		return LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
 	}
 
+	/**
+	 * For unsupported texture types (currently anything besides UTexture2D, for example UTexture2DArray), we want to omit the
+	 * parameter from Verse entirely.  Declaring it causes SetMaterialParametersFromVerseMaterial to attempt to push the parameter
+	 * to the MID, which ends up writing a placeholder black texture.  As support gets added, this function can be updated with
+	 * newly supported types and the version bumped to take that into account.
+	 */
+	static uint32 kSupportedTextureTypeCheckVersion = 1;
+	 
+	static UObject* GetTextureValueIfUnsupported(const FMaterialParameterValue& ParameterValue)
+	{
+		if (ParameterValue.Type != EMaterialParameterType::Texture)
+		{
+			return nullptr;
+		}
+
+		UObject* Value = ParameterValue.AsTextureObject();
+		return (Value && !Value->IsA<UTexture2D>()) ? Value : nullptr;
+	}
+
 	/** One parameter that survived every cull, with its value already converted. */
 	struct FEmittedParameter
 	{
@@ -153,6 +172,7 @@ namespace MaterialReflection
 		// Merge the base reflection class config with this one
 		uint32 Hash = IPropertyReflection::InstancedReflection::GetReflectionConfigHash();
 		Hash = HashCombine(Hash, MaterialConfigBits);
+		Hash = HashCombine(Hash, kSupportedTextureTypeCheckVersion);
 		return Hash;
 	}
 
@@ -448,7 +468,9 @@ namespace MaterialReflection
 
 					bool bConverted = TryConvertParameterValue(Input, Conversion, Entry.Property, ParamInfo.Value.Value);
 
-					if (!bConverted && bAllowInheritedValueFallback)
+					UObject* UnsupportedTexture = GetTextureValueIfUnsupported(ParamInfo.Value.Value);
+
+					if (!bConverted && !UnsupportedTexture && bAllowInheritedValueFallback)
 					{
 						if (!bAncestorParamDataBuilt)
 						{
@@ -473,11 +495,17 @@ namespace MaterialReflection
 									bConverted = true;
 									break;
 								}
+
+								UnsupportedTexture = GetTextureValueIfUnsupported(Inherited->Value);
+								if (UnsupportedTexture)
+								{
+									break;
+								}
 							}
 						}
 
 						/** Nothing in the chain converts.  Declare the parameter as a placeholder. */
-						if (!bConverted && ParameterType == EMaterialParameterType::Texture)
+						if (!bConverted && !UnsupportedTexture && ParameterType == EMaterialParameterType::Texture)
 						{
 							if (UTexture2D* Placeholder = GetPlaceholderTexture())
 							{
@@ -489,6 +517,16 @@ namespace MaterialReflection
 
 					if (!bConverted)
 					{
+						// Report to the digest, since this is a known content limitation rather than an authoring error.
+						if (UnsupportedTexture && OptionalOutput)
+						{
+							OptionalOutput->DigestNotes.AppendFormat(
+								"\n%s<#> Parameter (%s) for (%s) is a %s, which the Verse `texture` type doesn't support, and is therefore skipped\n",
+								*Input.Indent,
+								*FULangConversionUtils::FNameToULangStr(ParamInfo.Key.Name),
+								*FULangConversionUtils::FStringToULangStr(Asset->GetName()),
+								*FULangConversionUtils::FStringToULangStr(UnsupportedTexture->GetClass()->GetName()));
+						}
 						continue;
 					}
 
