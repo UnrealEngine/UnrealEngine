@@ -515,6 +515,14 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 	// the other core level facilities. Exporting a class to text using ExportText has
 	// always produced an empty object, which is not meaningful. JsonObjectGraph::Stringify
 	// will provide identity for the UClass:
+	// Sparse class data is created lazily, the first time a child class (e.g. a Blueprint class) is constructed in
+	// this process, and Stringify only writes it when it exists. Create it up front so the hash does not depend on
+	// whether a child class happened to load before the first request for this class's hash.
+	if (NativeClass->GetSparseClassDataStruct())
+	{
+		const_cast<UClass*>(NativeClass)->GetOrCreateSparseClassData();
+	}
+
 	TArray<const UObject*, TInlineAllocator<2>> RootObjects;
 	if(NativeClass->HasAnyClassFlags(CLASS_Transient))
 	{
