@@ -3,7 +3,6 @@
 #pragma once
 
 // Core
-#include "Containers/Array.h"
 #include "Templates/Casts.h"
 
 // CoreUObject
@@ -31,7 +30,6 @@ public:
 	UE_API bool Register(UCharacterEditToolBase* InTool);
 
 	/** Finds a registered tool by name, or null if none is registered under that name. */
-	UFUNCTION(BlueprintPure, Category = "CharacterEdit")
 	UE_API UCharacterEditToolBase* Find(FName InName) const;
 
 	/** Finds a registered tool by name and casts it to ToolType, or null. */
@@ -42,12 +40,7 @@ public:
 	}
 
 	/** Returns true if a tool is registered under the given name. */
-	UFUNCTION(BlueprintPure, Category = "CharacterEdit")
 	UE_API bool Contains(FName InName) const;
-
-	/** Returns the names of all registered tools, sorted lexically. */
-	UFUNCTION(BlueprintPure, Category = "CharacterEdit")
-	UE_API TArray<FName> GetRegisteredToolNames() const;
 
 	/** Detaches every registered tool from its editing session (calls UCharacterEditToolBase::Shutdown on each). */
 	UE_API void ShutdownAll();

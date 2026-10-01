@@ -31,14 +31,6 @@ bool UCharacterEditToolRegistry::Contains(FName InName) const
 	return Tools.Contains(InName);
 }
 
-TArray<FName> UCharacterEditToolRegistry::GetRegisteredToolNames() const
-{
-	TArray<FName> Names;
-	Tools.GetKeys(Names);
-	Names.Sort(FNameLexicalLess());
-	return Names;
-}
-
 void UCharacterEditToolRegistry::ShutdownAll()
 {
 	for (const TPair<FName, TObjectPtr<UCharacterEditToolBase>>& ToolPair : Tools)
