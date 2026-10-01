@@ -832,5 +832,8 @@ FORTNITE_MAIN_VERSION(DeformableSKMClothingAssetModelArray, 272)
 // Skeleton render data can now include an optional wireframe index buffer in the editor
 FORTNITE_MAIN_VERSION(SkeletalMeshPolygonWireframe, 273)
 
+// Persist the world-space grid offset in PCG partition actor descriptors.
+FORTNITE_MAIN_VERSION(PCGPartitionActorDescGridOffset, 274)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

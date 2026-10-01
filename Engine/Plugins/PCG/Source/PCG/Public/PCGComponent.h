@@ -120,6 +120,7 @@ public:
 
 	//~Begin UActorComponent Interface
 	UE_API virtual void BeginPlay() override;
+	UE_API virtual void OnRegister() override;
 
 protected:
 	friend struct FPCGComponentInstanceData;
@@ -270,6 +271,10 @@ public:
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "!bIsComponentLocal", DisplayName = "Is Partitioned", DisplayPriority = 500))
 	bool bIsComponentPartitioned = false;
+
+	/** World-space grid translation for aligning partitioned generation with other grids, such as landscape components. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Settings, meta = (EditCondition = "bIsComponentPartitioned && !bIsComponentLocal", EditConditionHides))
+	FVector GridCellOffset = FVector::ZeroVector;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (EditCondition = "!bIsComponentLocal", EditConditionHides, DisplayPriority = 200))
 	EPCGComponentGenerationTrigger GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnLoad;
@@ -562,6 +567,10 @@ private:
 	TMap<FString, FPCGDataCollection> PerPinGeneratedOutput;
 
 	mutable FTransactionallySafeRWLock PerPinGeneratedOutputLock;
+
+#if WITH_EDITOR
+	bool bPendingGenerationGridChange = false;
+#endif // WITH_EDITOR
 
 	UPROPERTY(VisibleAnywhere, Transient, Category = Debug, meta = (EditCondition = false, EditConditionHides))
 	bool bIsComponentLocal = false;

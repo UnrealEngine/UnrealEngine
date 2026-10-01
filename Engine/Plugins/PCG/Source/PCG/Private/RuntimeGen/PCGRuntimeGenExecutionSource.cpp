@@ -9,6 +9,7 @@
 #include "PCGSubsystem.h"
 #include "Data/PCGVolumeData.h"
 #include "Graph/PCGGraphPerExecutionCache.h"
+#include "Grid/PCGGridDescriptor.h"
 #include "Utils/PCGGeneratedResourcesLogging.h"
 #include "Utils/PCGGraphExecutionLogging.h"
 
@@ -141,7 +142,7 @@ bool UPCGRuntimeGenExecutionSource::HasAuthority() const
 
 FTransform UPCGRuntimeGenExecutionSource::GetTransform() const
 {
-	return IsLocalSource() ? FTransform(FQuat::Identity, (FVector(GridCoords) + FVector(0.5)) * GetGenerationGridSize(), FVector::OneVector) : GetOriginalTransform();
+	return IsLocalSource() ? FTransform((FVector(GridCoords) + FVector(0.5)) * GetGenerationGridSize() + LocalGridDescriptor.GetGridOffset()) : GetOriginalTransform();
 }
 
 FTransform UPCGRuntimeGenExecutionSource::GetOriginalTransform() const
@@ -484,12 +485,10 @@ IPCGGraphExecutionSource* UPCGRuntimeGenExecutionSource::GetOriginalSource() con
 
 IPCGGraphExecutionSource* UPCGRuntimeGenExecutionSource::GetLocalSource(const FPCGGridDescriptor& InGridDescriptor, const FIntVector& InGridCoords) const
 {
-	const uint32 LocalGridSize = InGridDescriptor.GetGridSize();
-
 	// @todo_pcg: Could have a hashed lookup instead.
 	for (UPCGRuntimeGenExecutionSource* LocalSource : OriginalSource->LocalSources)
 	{
-		if (LocalSource && LocalSource->GetGenerationGridSize() == LocalGridSize && LocalSource->GridCoords == InGridCoords)
+		if (LocalSource && LocalSource->GridCoords == InGridCoords && LocalSource->LocalGridDescriptor == InGridDescriptor)
 		{
 			return LocalSource;
 		}
@@ -512,7 +511,7 @@ bool UPCGRuntimeGenExecutionSource::IsLocalSource() const
 bool UPCGRuntimeGenExecutionSource::Use2DGrid() const
 {
 	check(OwningSource);
-	return OwningSource->GetExecutionState().Use2DGrid();
+	return IsLocalSource() ? LocalGridDescriptor.Is2DGrid() : OwningSource->GetExecutionState().Use2DGrid();
 }
 
 
@@ -524,6 +523,19 @@ uint32 UPCGRuntimeGenExecutionSource::GetGenerationGridSize() const
 FIntVector UPCGRuntimeGenExecutionSource::GetGenerationGridCoords() const
 {
 	return GridCoords;
+}
+
+FPCGGridDescriptor UPCGRuntimeGenExecutionSource::GetGridDescriptor(uint32 InGridSize) const
+{
+	check(OwningSource);
+
+	if (IsLocalSource())
+	{
+		check(InGridSize == GridSize);
+		return LocalGridDescriptor;
+	}
+
+	return OwningSource->GetExecutionState().GetGridDescriptor(InGridSize);
 }
 
 bool UPCGRuntimeGenExecutionSource::IsManagedByRuntimeGenSystem() const
@@ -571,6 +583,7 @@ UPCGRuntimeGenExecutionSource* UPCGRuntimeGenExecutionSource::CreateLocalSource(
 	LocalSource->OriginalSource = this;
 	LocalSource->GridSize = InGridSize;
 	LocalSource->GridCoords = InGridCoords;
+	LocalSource->LocalGridDescriptor = GetGridDescriptor(InGridSize);
 
 	LocalSources.Add(LocalSource);
 

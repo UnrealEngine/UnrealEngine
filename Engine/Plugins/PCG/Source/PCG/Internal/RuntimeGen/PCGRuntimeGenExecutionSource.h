@@ -6,6 +6,7 @@
 #include "PCGManagedResourceContainer.h"
 #include "PCGRuntimeGenExecutionState.h"
 #include "ChangeTracking/PCGChangeTracker.h"
+#include "Grid/PCGGridDescriptor.h"
 
 #include "PCGRuntimeGenExecutionSource.generated.h"
 
@@ -91,6 +92,7 @@ public:
 	bool Use2DGrid() const;
 	uint32 GetGenerationGridSize() const;
 	FIntVector GetGenerationGridCoords() const;
+	FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const;
 	bool IsManagedByRuntimeGenSystem() const;
 	const UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const;
 	const FPCGRuntimeGenerationRadii& GetGenerationRadii() const;
@@ -128,6 +130,8 @@ private:
 	UPCGRuntimeGenExecutionSource* OriginalSource = nullptr;
 	uint32 GridSize = PCGHiGenGrid::UnboundedGridSize();
 	FIntVector GridCoords = FIntVector::ZeroValue;
+	// Local sources retain their creation grid until cleanup, even when the owner's grid settings change.
+	FPCGGridDescriptor LocalGridDescriptor;
 
 	UPROPERTY()
 	TSet<TObjectPtr<UPCGRuntimeGenExecutionSource>> LocalSources;

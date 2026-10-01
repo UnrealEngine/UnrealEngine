@@ -30,6 +30,7 @@
 
 #if WITH_EDITOR
 #include "Editor/IPCGEditorModule.h"
+#include "Grid/PCGPartitionActorDesc.h"
 
 #include "Editor.h"
 #include "PackageSourceControlHelper.h"
@@ -37,6 +38,8 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Subsystems/ActorEditorContextSubsystem.h"
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionHandle.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
@@ -1245,15 +1248,15 @@ FPCGTaskId UPCGSubsystem::ForAllOverlappingCells(UPCGComponent* InComponent, con
 		FPCGGridDescriptor Descriptor = InComponent->GetGridDescriptor(GridSize);
 		check(!Descriptor.IsRuntime());
 
-		// In case of 2D grid, we are clamping our bounds in Z to be within 0 and GridSize to create a 2D grid instead of 3D.
+		// Project 2D bounds onto the single translated Z cell.
 		FBox ModifiedInBounds = InBounds;
 		if (Descriptor.Is2DGrid())
 		{
 			FVector MinBounds = InBounds.Min;
 			FVector MaxBounds = InBounds.Max;
 
-			MinBounds.Z = 0;
-			MaxBounds.Z = GridSize;
+			MinBounds.Z = Descriptor.GetGridOffset().Z;
+			MaxBounds.Z = MinBounds.Z + GridSize;
 			ModifiedInBounds = FBox(MinBounds, MaxBounds);
 		}
 
@@ -1289,8 +1292,8 @@ FPCGTaskId UPCGSubsystem::ForAllOverlappingCells(UPCGComponent* InComponent, con
 			}
 		};
 
-		FIntVector MinCellCoords = UPCGActorHelpers::GetCellCoord(InBounds.Min, GridSize, Descriptor.Is2DGrid());
-		FIntVector MaxCellCoords = UPCGActorHelpers::GetCellCoord(InBounds.Max, GridSize, Descriptor.Is2DGrid());
+		FIntVector MinCellCoords = UPCGActorHelpers::GetCellCoord(InBounds.Min, Descriptor);
+		FIntVector MaxCellCoords = UPCGActorHelpers::GetCellCoord(InBounds.Max, Descriptor);
 
 		// Apply 'InFunc' to all cells in the provided bounds.
 		for (int32 Z = MinCellCoords.Z; Z <= MaxCellCoords.Z; ++Z)
@@ -1301,7 +1304,7 @@ FPCGTaskId UPCGSubsystem::ForAllOverlappingCells(UPCGComponent* InComponent, con
 				{
 					FIntVector CellCoords(X, Y, Z);
 
-					const FVector Min = FVector(CellCoords) * GridSize;
+					const FVector Min = FVector(CellCoords) * GridSize + Descriptor.GetGridOffset();
 					const FVector Max = Min + FVector(GridSize);
 					FBox CellBounds(Min, Max);
 
@@ -1471,6 +1474,17 @@ APCGPartitionActor* UPCGSubsystem::FindOrCreatePCGPartitionActor(const FPCGGridD
 	// Handle the case where the actor already exists, but is in the undo stack (was deleted) (copied from ActorPartitionSubsystem, we should probably merge back into it at some point) 
 	if (SpawnParams.NameMode == FActorSpawnParameters::ESpawnActorNameMode::Required_Fatal)
 	{
+		// Reuse a collected actor's GUID only when replacing the same actor package.
+		if (UWorldPartition* WorldPartition = World->GetWorldPartition())
+		{
+			const FGuid RecordedGuid = TrackingManager->PartitionActorRecords.FindRef({ GridDescriptor, GridCoords });
+			const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstance(RecordedGuid);
+			if (ActorDescInstance && ActorDescInstance->GetActorName() == SpawnParams.Name)
+			{
+				SpawnParams.OverrideActorGuid = RecordedGuid;
+			}
+		}
+
 		if (UObject* ExistingObject = StaticFindObject(nullptr, World->PersistentLevel, *SpawnParams.Name.ToString()))
 		{
 			AActor* ExistingActor = CastChecked<AActor>(ExistingObject);
@@ -1488,7 +1502,8 @@ APCGPartitionActor* UPCGSubsystem::FindOrCreatePCGPartitionActor(const FPCGGridD
 	}
 #endif
 
-	const FVector CellCenter(FVector(GridCoords.X + 0.5, GridCoords.Y + 0.5, GridCoords.Z + 0.5) * GridDescriptor.GetGridSize());
+	const FVector CellCenter = FVector(GridCoords.X + 0.5, GridCoords.Y + 0.5, GridCoords.Z + 0.5) * GridDescriptor.GetGridSize() + GridDescriptor.GetGridOffset();
+
 	APCGPartitionActor* NewActor = CastChecked<APCGPartitionActor>(World->SpawnActor(APCGPartitionActor::StaticClass(), &CellCenter, nullptr, SpawnParams));
 
 	if (GridDescriptor.IsRuntime())
@@ -1680,6 +1695,67 @@ void UPCGSubsystem::ClearPCGLink(IPCGGraphExecutionSource* InExecutionSource, co
 	else
 	{
 		VerifyAndDestroyNewActor();
+	}
+}
+
+void UPCGSubsystem::CleanupObsoletePartitionActors(UPCGComponent* Component, const FBox& PreviousBounds)
+{
+	UWorld* World = GetWorld();
+	UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
+
+	if (!WorldPartition || World->WorldType != EWorldType::Editor || !PreviousBounds.IsValid || Component->IsManagedByRuntimeGenSystem())
+	{
+		return;
+	}
+
+	PCGHiGenGrid::FSizeArray GridSizes;
+	bool bHasUnbounded = false;
+	PCGHelpers::GetGenerationGridSizes(Component->GetGraph(), GetPCGWorldActor(), GridSizes, bHasUnbounded);
+
+	TSet<FPCGGridDescriptor> CurrentGrids;
+
+	for (uint32 GridSize : GridSizes)
+	{
+		CurrentGrids.Add(Component->GetGridDescriptor(GridSize));
+	}
+
+	// Gather handles before loading: actor registration and deletion can change the descriptor collection.
+	TArray<FWorldPartitionHandle> Candidates;
+	FWorldPartitionHelpers::ForEachActorDescInstance<APCGPartitionActor>(WorldPartition,
+		[&Candidates, &CurrentGrids, &PreviousBounds](const FWorldPartitionActorDescInstance* ActorDescInstance)
+		{
+			const FPCGPartitionActorDesc* ActorDesc = static_cast<const FPCGPartitionActorDesc*>(ActorDescInstance->GetActorDesc());
+
+			const FPCGGridDescriptor GridDescriptor = ActorDesc->GetGridDescriptor(ActorDescInstance);
+			const FBox Bounds = ActorDescInstance->GetEditorBounds();
+			// A 2D grid covers the component at any height, despite its descriptor storing a single Z cell.
+			const bool bOverlaps = GridDescriptor.Is2DGrid() ? Bounds.IntersectXY(PreviousBounds) : Bounds.Intersect(PreviousBounds);
+
+			if (bOverlaps && !CurrentGrids.Contains(GridDescriptor))
+			{
+				Candidates.Emplace(ActorDescInstance->GetContainerInstance(), ActorDescInstance->GetGuid());
+			}
+
+			return true;
+		});
+
+	for (const FWorldPartitionHandle& Candidate : Candidates)
+	{
+		FWorldPartitionReference Reference = Candidate.ToReference();
+		APCGPartitionActor* Partition = Cast<APCGPartitionActor>(Reference.GetActor());
+
+		if (Partition && !Partition->IsRuntimeGenerated())
+		{
+			if (Partition->GetLocalComponent(Component))
+			{
+				Partition->RemoveGraphInstance(Component);
+			}
+
+			if (Partition->IsEmpty())
+			{
+				World->EditorDestroyActor(Partition, /*bShouldModifyLevel=*/true);
+			}
+		}
 	}
 }
 

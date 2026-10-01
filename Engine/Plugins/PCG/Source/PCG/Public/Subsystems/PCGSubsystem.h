@@ -349,6 +349,9 @@ public:
 	/** Immediately dirties the partition actors in the given bounds */
 	PCG_API void DirtyGraph(UPCGComponent* Component, const FBox& InBounds, EPCGComponentDirtyFlag DirtyFlag);
 
+	/** Loads obsolete grids within the previous generated bounds, removing this component and deleting partitions that become unused. */
+	void CleanupObsoletePartitionActors(UPCGComponent* Component, const FBox& PreviousBounds);
+
 	/** Delete serialized partition actors in the level. If 'bOnlyDeleteUnused' is true, only PAs with no graph instances will be deleted. */
 	PCG_API void DeleteSerializedPartitionActors(bool bOnlyDeleteUnused, bool bOnlyChildren = false);
 

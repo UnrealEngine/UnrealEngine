@@ -45,6 +45,10 @@ private:
 	UPROPERTY()
 	uint32 RuntimeHash = 0;
 
+	/** Translates the PCG generation grid in world space. Use to align grid cells with other world grids (e.g. a landscape offset from the origin). */
+	UPROPERTY()
+	FVector GridOffset = FVector::ZeroVector;
+
 public:
 	FPCGGridDescriptor& SetGridSize(uint32 InGridSize) { check(!Hash.IsSet()); GridSize = InGridSize; return *this; }
 	uint32 GetGridSize() const { return GridSize; }
@@ -56,8 +60,17 @@ public:
 
 	FPCGGridDescriptor& SetIsRuntime(bool bInIsRuntime) { check(!Hash.IsSet()); bIsRuntime = bInIsRuntime; return *this; }
 	bool IsRuntime() const { return bIsRuntime; }
+
+	/** Sets the world-space grid translation before this descriptor is hashed. */
+	FPCGGridDescriptor& SetGridOffset(const FVector& InGridOffset) { check(!Hash.IsSet()); GridOffset = InGridOffset; return *this; }
+
+	FVector GetGridOffset() const
+	{
+		return GridOffset;
+	}
 		
 	FPCGGridDescriptor& SetRuntimeHash(uint32 InRuntimeHash) { check(!Hash.IsSet()); RuntimeHash = InRuntimeHash; return *this; }
+
 #if WITH_EDITOR
 	uint32 GetRuntimeHash() const;
 

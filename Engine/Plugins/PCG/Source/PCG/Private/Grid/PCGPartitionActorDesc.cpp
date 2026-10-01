@@ -16,6 +16,19 @@ void FPCGPartitionActorDesc::Init(const AActor* InActor)
 
 	const APCGPartitionActor* PartitionActor = CastChecked<APCGPartitionActor>(InActor);
 	bUse2DGrid = PartitionActor->IsUsing2DGrid();
+	GridOffset = PartitionActor->GetGridDescriptor().GetGridOffset();
+
+	if (!bIsDefaultActorDesc)
+	{
+		// The base descriptor assumes a grid at the world origin. PCG cells can be translated.
+		const FIntVector GridCoords = PartitionActor->GetGridCoord();
+		GridIndexX = GridCoords.X;
+		GridIndexY = GridCoords.Y;
+		GridIndexZ = GridCoords.Z;
+
+		const FVector CellMin = FVector(GridCoords) * GridSize + GridOffset;
+		SetEditorBounds(FBox(CellMin, CellMin + FVector(GridSize)));
+	}
 }
 
 FPCGGridDescriptor FPCGPartitionActorDesc::GetGridDescriptor(const FWorldPartitionActorDescInstance* InActorDescInstance) const
@@ -24,6 +37,7 @@ FPCGGridDescriptor FPCGPartitionActorDesc::GetGridDescriptor(const FWorldPartiti
 	FPCGGridDescriptor GridDescriptor = FPCGGridDescriptor()
 		.SetGridSize(GridSize)
 		.SetIs2DGrid(bUse2DGrid)
+		.SetGridOffset(GridOffset)
 		.SetIsRuntime(false)
 		.SetHLODLayer(TSoftObjectPtr<UHLODLayer>(GetHLODLayer()));
 
@@ -42,6 +56,25 @@ FPCGGridDescriptor FPCGPartitionActorDesc::GetGridDescriptor(const FWorldPartiti
 FIntVector FPCGPartitionActorDesc::GetGridCoord() const
 {
 	return FIntVector(GridIndexX, GridIndexY, GridIndexZ);
+}
+
+bool FPCGPartitionActorDesc::Equals(const FWorldPartitionActorDesc* Other) const
+{
+	if (!FPartitionActorDesc::Equals(Other))
+	{
+		return false;
+	}
+
+	const FPCGPartitionActorDesc* OtherPCGDesc = static_cast<const FPCGPartitionActorDesc*>(Other);
+	return bUse2DGrid == OtherPCGDesc->bUse2DGrid && GridOffset == OtherPCGDesc->GridOffset;
+}
+
+void FPCGPartitionActorDesc::TransferWorldData(const FWorldPartitionActorDesc* From)
+{
+	FPartitionActorDesc::TransferWorldData(From);
+
+	const FPCGPartitionActorDesc* FromPCGDesc = static_cast<const FPCGPartitionActorDesc*>(From);
+	GridOffset = FromPCGDesc->GridOffset;
 }
 
 void FPCGPartitionActorDesc::Serialize(FArchive& Ar)
@@ -93,6 +126,11 @@ void FPCGPartitionActorDesc::Serialize(FArchive& Ar)
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::PCGGridDescriptor)
 		{
 			Ar << bUse2DGrid;
+		}
+
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::PCGPartitionActorDescGridOffset)
+		{
+			Ar << GridOffset;
 		}
 	}
 }

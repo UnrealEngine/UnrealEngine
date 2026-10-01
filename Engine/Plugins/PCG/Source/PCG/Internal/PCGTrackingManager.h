@@ -251,6 +251,10 @@ private:
 
 	// Set of existing PCG Partition Actors (for World Partition worlds)
 	TMap<FPCGGridCellDescriptor, FGuid> PartitionActorRecords;
+
+	// Saved descriptors outlive deleted actors, including after those actors are garbage collected.
+	TSet<FGuid> DeletedPartitionActors;
+
 	// Previously generated PCG Partition Actors to ignore (will prevent them from getting registered and mark them for deletion)
 	TSet<FGuid> InvalidPartitionActors;
 

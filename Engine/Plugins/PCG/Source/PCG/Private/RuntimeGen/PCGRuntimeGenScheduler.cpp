@@ -231,7 +231,7 @@ namespace PCGRuntimeGenSchedulerHelpers
 
 FPCGGridDescriptor FPCGRuntimeGenScheduler::FGridGenerationKey::GetGridDescriptor() const
 {
-	return FPCGGridDescriptor().SetGridSize(GetGridSize()).SetIsRuntime(true).SetIs2DGrid(Use2DGrid());
+	return FPCGGridDescriptor().SetGridSize(GetGridSize()).SetIsRuntime(true).SetIs2DGrid(Use2DGrid()).SetGridOffset(GridOffset);
 }
 
 // DEPRECATED 5.8
@@ -1022,7 +1022,8 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				{
 					const uint32 GridSize = GridSizes[GridIndex];
 
-					const FIntVector GenSourceGridPosition = UPCGActorHelpers::GetCellCoord(GenSourcePosition, GridSize, bIs2DGrid);
+					const FPCGGridDescriptor GridDescriptor = OriginalExecutionState.GetGridDescriptor(GridSize);
+					const FIntVector GenSourceGridPosition = UPCGActorHelpers::GetCellCoord(GenSourcePosition, GridDescriptor);
 					const double GenerationRadius = OriginalExecutionState.GetGenerationRadiusFromGrid(GridSize);
 					const int32 GridRadius = FMath::CeilToInt32(GenerationRadius / GridSize); // Radius discretized to # of grid cells.
 					const int32 VerticalGridRadius = bIs2DGrid ? 0 : GridRadius; // Flatten the vertical grid radius in the 2D case.
@@ -1052,7 +1053,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 									continue;
 								}
 
-								const FVector Center = FVector(GridCoords.X + 0.5, GridCoords.Y + 0.5, GridCoords.Z + 0.5) * GridSize;
+								const FVector Center = FVector(GridCoords.X + 0.5, GridCoords.Y + 0.5, GridCoords.Z + 0.5) * GridSize + GridDescriptor.GetGridOffset();
 								const FBox CellBounds(Center - HalfExtent, Center + HalfExtent);
 
 								// Overlap cell with the partitioned execution source.
@@ -1089,7 +1090,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 									{
 										// Check world loaded status using the pre-calculated largest parent grid that depends on world streaming.
 										const uint32 ParentGridSize = WorldStreamingQueryGridSizes[GridIndex];
-										const FVector ParentCenter = UPCGActorHelpers::GetCellCenter(Center, ParentGridSize, Key.GetGridDescriptor().Is2DGrid());
+										const FVector ParentCenter = UPCGActorHelpers::GetCellCenter(Center, OriginalExecutionState.GetGridDescriptor(ParentGridSize));
 
 										bStreamingComplete = IsWorldStreamingComplete(ParentCenter, ParentGridSize, PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved);
 
@@ -1979,6 +1980,12 @@ FPCGRuntimeGenScheduler::FGridGenerationKey::FGridGenerationKey(uint32 InGridSiz
 	, CachedLocalSource(InLocalSource)
 {
 	bUse2DGrid = InOriginalSource ? InOriginalSource->GetExecutionState().Use2DGrid() : true;
+	if (InOriginalSource && InGridSize != PCGHiGenGrid::UnboundedGridSize())
+	{
+		// A local source retains its original grid even after the owner changes grid settings.
+		const IPCGGraphExecutionState& GridExecutionState = InLocalSource ? InLocalSource->GetExecutionState() : InOriginalSource->GetExecutionState();
+		GridOffset = GridExecutionState.GetGridDescriptor(InGridSize).GetGridOffset();
+	}
 
 	if (InGridSize == PCGHiGenGrid::UnboundedGridSize())
 	{
@@ -2284,7 +2291,9 @@ void FPCGRuntimeGenScheduler::CleanupDelayedRefreshSources()
 			const FBox OriginalBounds = OriginalSource->GetExecutionState().GetBounds();
 			const FBox LocalBounds = LocalSource->GetExecutionState().GetBounds();
 
-			if (!OriginalBounds.Intersect(LocalBounds) || !OriginalSource->GetExecutionState().IsActive())
+			const FPCGGridDescriptor CurrentGridDescriptor = OriginalSource->GetExecutionState().GetGridDescriptor(GridDescriptor.GetGridSize());
+
+			if (GridDescriptor != CurrentGridDescriptor || !OriginalBounds.Intersect(LocalBounds) || !OriginalSource->GetExecutionState().IsActive())
 			{
 				CleanupSource(GenerationKey, LocalSource);
 			}
@@ -2441,14 +2450,11 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 	{
 		// Full cleanout path - cleanup existing execution sources and return actors to the pool.
 
-		auto RefreshLocalSource = [this, OriginalSource, bLoggingEnabled](IPCGGraphExecutionSource* LocalSource)
+		auto RefreshLocalSource = [this, bLoggingEnabled](const FGridGenerationKey& LocalSourceKey, IPCGGraphExecutionSource* LocalSource)
 		{
 			check(LocalSource);
 
 			IPCGGraphExecutionState& LocalExecutionState = LocalSource->GetExecutionState();
-
-			// Find the specific generation key for this execution source, if it exists, cleanup and generate.
-			FGridGenerationKey LocalSourceKey(LocalExecutionState.GetGenerationGridSize(), LocalExecutionState.GetGenerationGridCoords(), OriginalSource, LocalSource);
 
 			if (GeneratedSources.Find(LocalSourceKey))
 			{
@@ -2463,7 +2469,8 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 
 		if (ExecutionState.IsLocalSource())
 		{
-			RefreshLocalSource(InExecutionSource);
+			const FGridGenerationKey LocalSourceKey(ExecutionState.GetGenerationGridSize(), ExecutionState.GetGenerationGridCoords(), OriginalSource, InExecutionSource);
+			RefreshLocalSource(LocalSourceKey, InExecutionSource);
 		}
 		else
 		{
@@ -2501,7 +2508,7 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 
 					if (IPCGGraphExecutionSource* LocalSource = OriginalExecutionState.GetLocalSource(GridDescriptor, GridCoords))
 					{
-						RefreshLocalSource(LocalSource);
+						RefreshLocalSource(GenerationKey, LocalSource);
 					}
 					else
 					{
@@ -2575,7 +2582,7 @@ APCGPartitionActor* FPCGRuntimeGenScheduler::GetPartitionActorFromPool(const FPC
 	PartitionActor->SetActorLabel(ActorName.ToString());
 #endif
 
-	const FVector CellCenter(FVector(GridCoords.X + 0.5, GridCoords.Y + 0.5, GridCoords.Z + 0.5) * GridDescriptor.GetGridSize());
+	const FVector CellCenter = FVector(GridCoords.X + 0.5, GridCoords.Y + 0.5, GridCoords.Z + 0.5) * GridDescriptor.GetGridSize() + GridDescriptor.GetGridOffset();
 	if (!PartitionActor->Teleport(CellCenter))
 	{
 		UE_LOGF(LogPCG, Error, "[RUNTIMEGEN] Could not set the location of RuntimeGen partition actor '%ls'.", *PartitionActor->GetActorNameOrLabel());

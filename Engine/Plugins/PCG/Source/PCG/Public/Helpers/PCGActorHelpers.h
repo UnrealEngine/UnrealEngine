@@ -17,6 +17,8 @@
 
 #include "PCGActorHelpers.generated.h"
 
+struct FPCGGridDescriptor;
+
 class AActor;
 class APCGIsolatedActor;
 class IPCGGraphExecutionSource;
@@ -257,12 +259,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * Return the grid cell coordinates on the PCG partition grid given a position and the grid size.
 	 */
+	UE_DEPRECATED(6.0, "Use GetCellCoord with an FPCGGridDescriptor to include the grid offset.")
 	static PCG_API FIntVector GetCellCoord(FVector InPosition, uint32 InGridSize, bool bUse2DGrid);
+	
+	/** Returns cell coordinates using the descriptor's size, dimensionality and world-space offset. */
+	static PCG_API FIntVector GetCellCoord(const FVector& InPosition, const FPCGGridDescriptor& GridDescriptor);
 
 	/**
 	 * Return the center of the PCG partition grid cell given a position and the grid size.
 	 */
+	UE_DEPRECATED(6.0, "Use GetCellCenter with an FPCGGridDescriptor to include the grid offset.")
 	static PCG_API FVector GetCellCenter(const FVector& InPosition, uint32 InGridSize, bool bUse2DGrid);
+	
+	/** Returns the world-space cell center using the descriptor's size, dimensionality and offset. */
+	static PCG_API FVector GetCellCenter(const FVector& InPosition, const FPCGGridDescriptor& GridDescriptor);
 
 	/** Extract the tags and the actor reference of the given actor and hash it. Useful for CRC dependencies that depends on the tags or the instance of the actor.*/
 	static PCG_API int ComputeHashFromActorTagsAndReference(const AActor* InActor, const bool bIncludeTags, const bool bIncludeActorReference);

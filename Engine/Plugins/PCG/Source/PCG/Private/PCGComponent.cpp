@@ -110,6 +110,20 @@ UPCGComponent::UPCGComponent(const FObjectInitializer& InObjectInitializer)
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+void UPCGComponent::OnRegister()
+{
+	Super::OnRegister();
+
+#if WITH_EDITOR
+	// Editing the owning actor can cancel a grid refresh while re-registering its components.
+	// Retry only when automatic regeneration is enabled or deactivation requires cleanup; otherwise explicit generation handles the pending change.
+	if (bPendingGenerationGridChange && (bRegenerateInEditor || !bActivated) && GetWorld() && GetWorld()->WorldType == EWorldType::Editor)
+	{
+		Refresh(EPCGChangeType::GenerationGrid);
+	}
+#endif // WITH_EDITOR
+}
+
 bool UPCGComponent::CanPartition() const
 {
 	return Cast<APCGPartitionActor>(GetOwner()) == nullptr;
@@ -183,7 +197,8 @@ FPCGGridDescriptor UPCGComponent::GetGridDescriptorInternal(uint32 GridSize, boo
 	FPCGGridDescriptor PCGGridDescriptor = FPCGGridDescriptor()
 		.SetGridSize(GridSize)
 		.SetIs2DGrid(Use2DGrid())
-		.SetIsRuntime(IsManagedByRuntimeGenSystem());
+		.SetIsRuntime(IsManagedByRuntimeGenSystem())
+		.SetGridOffset(GridCellOffset);
 
 	// Avoid setting this for runtime components. They do not support being assigned a DataLayers and/or HLOD Layer
 	// They also do not need a RuntimeGridDescriptorHash which exists only because of DataLayers/HLODLayers
@@ -418,6 +433,17 @@ FPCGTaskId UPCGComponent::RequestGeneration(const IPCGGraphExecutionState::FGene
 FPCGTaskId UPCGComponent::ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies)
 {
 #if WITH_EDITOR
+	// Explicit generation bypasses OnRefresh when automatic regeneration is disabled.
+	if (bPendingGenerationGridChange && !IsManagedByRuntimeGenSystem() && GetWorld()->WorldType == EWorldType::Editor)
+	{
+		bPendingGenerationGridChange = false;
+
+		if (IsPartitioned())
+		{
+			GetSubsystem()->CleanupObsoletePartitionActors(this, LastGeneratedBounds);
+		}
+	}
+
 	LocalChangedBounds = FBox(EForceInit::ForceInit);
 #endif // WITH_EDITOR
 
@@ -1690,6 +1716,10 @@ void UPCGComponent::OnEditorPropertyChanged(const FPropertyChangedEvent& Propert
 			}
 		}
 	}
+	else if (MemberName == GET_MEMBER_NAME_CHECKED(UPCGComponent, GridCellOffset))
+	{
+		Refresh(EPCGChangeType::GenerationGrid);
+	}
 	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, InputType))
 	{
 		UpdateTracking();
@@ -1875,6 +1905,9 @@ EPCGRefreshRequestResult UPCGComponent::ProcessRefreshRequest(EPCGChangeType Cha
 		return EPCGRefreshRequestResult::Handled;
 	}
 
+	// Remember grid changes while refresh is disabled so the next refresh or explicit generation can retire obsolete partitions.
+	bPendingGenerationGridChange |= !!(ChangeType & EPCGChangeType::GenerationGrid);
+
 	// If the component is tagged as not to regenerate in the editor, only exceptional cases should trigger a refresh
 	// namely: the component is deactivated.
 	// Note that the component changing its IsPartitioned state is already covered in the PostEditChangeProperty
@@ -1952,8 +1985,16 @@ void UPCGComponent::OnRefresh(bool bForceRefresh)
 		CleanupLocalImmediate(/*bRemoveComponents=*/true);
 	}
 
+	const bool bGenerationGridChanged = bPendingGenerationGridChange;
+	bPendingGenerationGridChange = false;
+
 	if (Subsystem)
 	{
+		if (bGenerationGridChanged && IsPartitioned())
+		{
+			Subsystem->CleanupObsoletePartitionActors(this, LastGeneratedBounds);
+		}
+
 		Subsystem->RegisterOrUpdateExecutionSource(this, /*bDoActorMapping=*/ bWasGeneratedOrGenerating);
 	}
 

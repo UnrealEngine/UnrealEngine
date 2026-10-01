@@ -10,6 +10,7 @@
 #include "PCGModule.h"
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
+#include "Grid/PCGGridDescriptor.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -1082,9 +1083,9 @@ void SPCGEditorGraphDebugObjectTree::AddStackToTree(const FPCGStack& Stack, cons
 								continue;
 							}
 
-							const FVector SourcePosition = FVector(SourceGridCoords) * SourceGridSize;
+							const FVector SourcePosition = PCGSource->GetExecutionState().GetTransform().GetLocation();
 							const FIntVector ParentCoords = (CandidateGridSize != PCGHiGenGrid::UnboundedGridSize())
-								? UPCGActorHelpers::GetCellCoord(SourcePosition, CandidateGridSize, PCGSource->GetExecutionState().Use2DGrid())
+								? UPCGActorHelpers::GetCellCoord(SourcePosition, OriginalSource->GetExecutionState().GetGridDescriptor(CandidateGridSize))
 								: FIntVector::ZeroValue;
 
 							FSourceItemKey ParentKey{ TObjectKey<UObject>(OriginalActor), CandidateGridSize, ParentCoords };

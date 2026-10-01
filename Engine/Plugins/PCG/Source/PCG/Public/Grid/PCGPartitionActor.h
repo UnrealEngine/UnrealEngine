@@ -120,6 +120,12 @@ public:
 	/** Return true if this PA has any graph instances. */
 	bool HasGraphInstances() const { return LocalToOriginal.Num() > 0; }
 
+	/** Returns whether no graph instances or saved preview components remain on this partition. */
+	bool IsEmpty() const
+	{
+		return OriginalToLocal.IsEmpty() && LocalToOriginal.IsEmpty() && LoadedPreviewComponents.IsEmpty();
+	}
+
 	/** Changes transient state for the local component matching the given original component. Returns true if PA becomes empty */
 	UE_API bool ChangeTransientState(UPCGComponent* OriginalComponent, EPCGEditorDirtyMode EditingMode);
 
@@ -174,6 +180,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = WorldPartition)
 	bool bUse2DGrid;
+
+	UPROPERTY(VisibleAnywhere, Category = WorldPartition)
+	FVector PCGGridOffset = FVector::ZeroVector;
 
 	UPROPERTY()
 	uint32 RuntimeGridDescriptorHash = 0;

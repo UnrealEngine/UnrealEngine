@@ -65,6 +65,7 @@ public:
 	virtual bool Use2DGrid() const override;
 	virtual uint32 GetGenerationGridSize() const override;
 	virtual FIntVector GetGenerationGridCoords() const override;
+	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const override;
 	virtual bool IsManagedByRuntimeGenSystem() const override;
 	virtual const UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const override;
 	virtual const FPCGRuntimeGenerationRadii& GetGenerationRadii() const override;

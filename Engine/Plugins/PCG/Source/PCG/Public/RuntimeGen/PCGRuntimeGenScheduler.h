@@ -137,6 +137,7 @@ protected:
 		{
 			return GridSize == Other.GridSize
 				&& GridCoords == Other.GridCoords
+				&& GridOffset == Other.GridOffset
 				&& bUse2DGrid == Other.bUse2DGrid
 				&& OriginalSource == Other.OriginalSource;
 		}
@@ -170,6 +171,7 @@ protected:
 		bool bUse2DGrid = false;
 		uint32 GridSize = 0;
 		FIntVector GridCoords = FIntVector(0);
+		FVector GridOffset = FVector::ZeroVector;
 		TObjectKey<UObject> OriginalSource;
 
 		// Optional/opportunistic cached local execution source if one has been created.
@@ -179,7 +181,7 @@ protected:
 
 		friend uint32 GetTypeHash(const FGridGenerationKey& In)
 		{
-			return HashCombine(GetTypeHash(In.GridCoords), GetTypeHash(In.GridSize), GetTypeHash(In.bUse2DGrid), GetTypeHash(In.OriginalSource));
+			return HashCombine(GetTypeHash(In.GridCoords), GetTypeHash(In.GridSize), GetTypeHash(In.bUse2DGrid), GetTypeHash(In.OriginalSource), GetTypeHash(In.GridOffset));
 		}
 
 		// Deprecated section

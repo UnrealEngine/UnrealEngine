@@ -3,6 +3,13 @@
 #include "RuntimeGen/PCGRuntimeGenExecutionState.h"
 
 #include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
+#include "Grid/PCGGridDescriptor.h"
+
+FPCGGridDescriptor FPCGRuntimeGenExecutionState::GetGridDescriptor(uint32 InGridSize) const
+{
+	check(Source);
+	return Source->GetGridDescriptor(InGridSize);
+}
 
 UPCGData* FPCGRuntimeGenExecutionState::GetSelfData() const
 {

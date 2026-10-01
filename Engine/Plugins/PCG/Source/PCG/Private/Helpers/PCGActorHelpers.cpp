@@ -2,6 +2,8 @@
 
 #include "Helpers/PCGActorHelpers.h"
 
+#include "Grid/PCGGridDescriptor.h"
+
 #include "PCGComponent.h"
 #include "PCGIsolatedActor.h"
 #include "PCGManagedResource.h"
@@ -891,24 +893,38 @@ UPackage* UPCGActorHelpers::CreatePreviewPackage(ULevel* InLevel, const FString&
 }
 #endif // WITH_EDITOR
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FIntVector UPCGActorHelpers::GetCellCoord(FVector InPosition, uint32 InGridSize, bool bUse2DGrid)
 {
-	check(InGridSize > 0);
+	return GetCellCoord(InPosition, FPCGGridDescriptor().SetGridSize(InGridSize).SetIs2DGrid(bUse2DGrid));
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	FVector Temp = InPosition / InGridSize;
+FIntVector UPCGActorHelpers::GetCellCoord(const FVector& InPosition, const FPCGGridDescriptor& GridDescriptor)
+{
+	check(GridDescriptor.GetGridSize() > 0);
+
+	FVector Temp = (InPosition - GridDescriptor.GetGridOffset()) / GridDescriptor.GetGridSize();
 
 	// In case of 2D grid, Z coordinate is always 0
 	return FIntVector(
 		FMath::FloorToInt(Temp.X),
 		FMath::FloorToInt(Temp.Y),
-		bUse2DGrid ? 0 : FMath::FloorToInt(Temp.Z)
+		GridDescriptor.Is2DGrid() ? 0 : FMath::FloorToInt(Temp.Z)
 	);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FVector UPCGActorHelpers::GetCellCenter(const FVector& InPosition, uint32 InGridSize, bool bUse2DGrid)
 {
-	const FIntVector GridCoords = GetCellCoord(InPosition, InGridSize, bUse2DGrid);
-	return FVector(GridCoords.X + 0.5, GridCoords.Y + 0.5, GridCoords.Z + 0.5) * InGridSize;
+	return GetCellCenter(InPosition, FPCGGridDescriptor().SetGridSize(InGridSize).SetIs2DGrid(bUse2DGrid));
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+FVector UPCGActorHelpers::GetCellCenter(const FVector& InPosition, const FPCGGridDescriptor& GridDescriptor)
+{
+	const FIntVector GridCoords = GetCellCoord(InPosition, GridDescriptor);
+	return FVector(GridCoords.X + 0.5, GridCoords.Y + 0.5, GridCoords.Z + 0.5) * GridDescriptor.GetGridSize() + GridDescriptor.GetGridOffset();
 }
 
 int UPCGActorHelpers::ComputeHashFromActorTagsAndReference(const AActor* InActor, const bool bIncludeTags, const bool bIncludeActorReference)

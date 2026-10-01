@@ -32,6 +32,7 @@
 #include "UObject/PackageReload.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionHandle.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #endif
 
@@ -607,10 +608,18 @@ void FPCGTrackingManager::RegisterPartitionActor(APCGPartitionActor* InActor)
 	} // Invalidate actor if there is a duplicate for the same grid information
 	else if (FGuid* FoundGuid = PartitionActorRecords.Find({ PartitionActorDescriptor, InActor->GetGridCoord()}); FoundGuid && *FoundGuid != InActor->GetActorGuid())
 	{
-		InActor->SetInvalidForPCG();
-		UE_LOGF(LogPCG, Warning, "[RegisterPartitionActor] Duplicate PCG Partition Actor '%ls' (%ls). Please delete actor to remove warning.", *InActor->GetName(), *InActor->GetPackage()->GetName());
-		return;
+		if (DoesPartitionActorRecordExist(PartitionActorDescriptor, InActor->GetGridCoord()))
+		{
+			InActor->SetInvalidForPCG();
+			UE_LOGF(LogPCG, Warning, "[RegisterPartitionActor] Duplicate PCG Partition Actor '%ls' (%ls). Please delete actor to remove warning.", *InActor->GetName(), *InActor->GetPackage()->GetName());
+			return;
+		}
+
+		// A differently named replacement owns a new GUID; the deleted actor keeps its GUID until its package is saved.
+		*FoundGuid = InActor->GetActorGuid();
 	}
+
+	DeletedPartitionActors.Remove(InActor->GetActorGuid());
 #endif
 	const FIntVector GridCoord = InActor->GetGridCoord();
 
@@ -702,6 +711,14 @@ void FPCGTrackingManager::UnregisterPartitionActor(APCGPartitionActor* Actor)
 
 	const FIntVector GridCoord = Actor->GetGridCoord();
 	const FPCGGridDescriptor GridDescriptor = Actor->GetGridDescriptor();
+
+#if WITH_EDITOR
+	if (Actor->IsActorBeingDestroyed() && !GridDescriptor.IsRuntime() && PartitionActorRecords.Contains({ GridDescriptor, GridCoord }))
+	{
+		DeletedPartitionActors.Add(Actor->GetActorGuid());
+	}
+#endif
+
 	if (!ensure(GridDescriptor.GetGridSize() > 0))
 	{
 		return;
@@ -750,8 +767,8 @@ void FPCGTrackingManager::ForAllIntersectingPartitionActors(const FBox& InBounds
 			return;
 		}
 
-		const FIntVector MinCellCoords = UPCGActorHelpers::GetCellCoord(InBounds.Min, GridDescriptor.GetGridSize(), GridDescriptor.Is2DGrid());
-		const FIntVector MaxCellCoords = UPCGActorHelpers::GetCellCoord(InBounds.Max, GridDescriptor.GetGridSize(), GridDescriptor.Is2DGrid());
+		const FIntVector MinCellCoords = UPCGActorHelpers::GetCellCoord(InBounds.Min, GridDescriptor);
+		const FIntVector MaxCellCoords = UPCGActorHelpers::GetCellCoord(InBounds.Max, GridDescriptor);
 
 		for (int32 z = MinCellCoords.Z; z <= MaxCellCoords.Z; z++)
 		{
@@ -835,6 +852,11 @@ void FPCGTrackingManager::UpdateMappingPCGComponentPartitionActor(UPCGComponent*
 
 		auto UpdateMapping = [this, InComponent, &Bounds, WorldActor, &GridDescriptors, bChangeGraphInstances]()
 		{
+#if WITH_EDITOR
+			// Dirty-actor reference replacement can unload a partition and re-enter PCG. Wait until the mapping locks are released.
+			FWorldPartitionLoadingContext::FDeferred LoadingContext;
+#endif
+
 			TSet<TObjectPtr<APCGPartitionActor>> RemovedActors;
 
 			{
@@ -876,12 +898,27 @@ void FPCGTrackingManager::UpdateMappingPCGComponentPartitionActor(UPCGComponent*
 			// Those need to be manually cleaned up
 			if (bChangeGraphInstances)
 			{
+#if WITH_EDITOR
+				UWorld* World = GetWorld();
+				const bool bIsEditorWorld = World->WorldType == EWorldType::Editor;
+#endif // WITH_EDITOR
+
 				// No need to be locked to do this.
 				for (APCGPartitionActor* RemovedActor : RemovedActors)
 				{
 					if (RemovedActor)
 					{
-						RemovedActor->RemoveGraphInstance(InComponent);
+						const bool bCanDeleteActor = RemovedActor->RemoveGraphInstance(InComponent);
+
+#if WITH_EDITOR
+						// Only retire obsolete grids; moving component bounds should not discard reusable partitions.
+						// HasGraphInstances also accounts for originals that are unloaded, while bCanDeleteActor protects retained preview data.
+						if (bCanDeleteActor && !RemovedActor->HasGraphInstances() && !GridDescriptors.Contains(RemovedActor->GetGridDescriptor())
+							&& !RemovedActor->IsRuntimeGenerated() && bIsEditorWorld)
+						{
+							World->EditorDestroyActor(RemovedActor, /*bShouldModifyLevel=*/true);
+						}
+#endif // WITH_EDITOR
 					}
 				}
 			}
@@ -1003,9 +1040,25 @@ APCGPartitionActor* FPCGTrackingManager::GetPartitionActor(const FPCGGridDescrip
 #if WITH_EDITOR
 bool FPCGTrackingManager::DoesPartitionActorRecordExist(const FPCGGridDescriptor& GridDescriptor, const FIntVector& GridCoords) const
 {
-	// In Editor this will not be empty (including -game)
-	if (PartitionActorRecords.Contains({ GridDescriptor, GridCoords }))
+	// A deleted actor's descriptor remains until its external package is saved. It must not prevent recreating that cell during undo/redo.
+	if (const FGuid* ActorGuid = PartitionActorRecords.Find({ GridDescriptor, GridCoords }))
 	{
+		if (DeletedPartitionActors.Contains(*ActorGuid))
+		{
+			return false;
+		}
+
+		if (UWorldPartition* WorldPartition = GetWorld()->GetWorldPartition())
+		{
+			if (const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstance(*ActorGuid))
+			{
+				if (const AActor* Actor = ActorDescInstance->GetActor(/*bEvenIfPendingKill=*/true); Actor && Actor->IsActorBeingDestroyed())
+				{
+					return false;
+				}
+			}
+		}
+
 		return true;
 	}
 	
@@ -1351,6 +1404,8 @@ void FPCGTrackingManager::OnActorDescInstanceRemoved(FWorldPartitionActorDescIns
 		{
 			PartitionActorRecords.Remove(PartitionActorRecord);
 		}
+
+		DeletedPartitionActors.Remove(InActorDescInstance->GetGuid());
 	}
 }
 

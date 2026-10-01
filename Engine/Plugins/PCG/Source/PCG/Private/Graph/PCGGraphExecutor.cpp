@@ -3167,7 +3167,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleDebugWithTaskCallback(UPCGComponent* InCom
 		// Schedule the output capture hooks
 		FPCGTaskId CaptureTaskId = ScheduleGeneric([this, TaskCompleteCallback, CompiledTask]
 		{
-			// If the task was dynamically culled it produced no output — skip the callback.
+			// If the task was dynamically culled it produced no output - skip the callback.
 			{
 				PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 				const FOutputDataInfo* OutputDataInfo = TaskOutputs.Find(CompiledTask.NodeId);
@@ -3621,7 +3621,7 @@ namespace PCGGraphExecutor
 				const FPCGGridDescriptor GridDescriptor = OriginalSource->GetExecutionState().GetGridDescriptor(InFromGrid);
 
 				// Get grid coords using the parent grid (InFromGrid).
-				const FIntVector CellCoords = UPCGActorHelpers::GetCellCoord(ExecutionState.GetTransform().GetLocation(), GridDescriptor.GetGridSize(), GridDescriptor.Is2DGrid());
+				const FIntVector CellCoords = UPCGActorHelpers::GetCellCoord(ExecutionState.GetTransform().GetLocation(), GridDescriptor);
 
 				ExecSourceWithData = ExecutionState.GetLocalSource(GridDescriptor, CellCoords);
 			}

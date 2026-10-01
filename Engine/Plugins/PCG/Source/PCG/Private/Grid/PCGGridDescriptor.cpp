@@ -32,7 +32,7 @@ namespace PCGGridDescriptor
 bool FPCGGridDescriptor::operator==(const FPCGGridDescriptor& Other) const
 {
 	// We can always compare RuntimeHash (it will be 0 in non game worlds)
-	if (GridSize == Other.GridSize && bIs2DGrid == Other.bIs2DGrid && bIsRuntime == Other.bIsRuntime && RuntimeHash == Other.RuntimeHash)
+	if (GridSize == Other.GridSize && bIs2DGrid == Other.bIs2DGrid && bIsRuntime == Other.bIsRuntime && RuntimeHash == Other.RuntimeHash && GridOffset == Other.GridOffset)
 	{
 #if WITH_EDITORONLY_DATA
 		return DataLayerAssets == Other.DataLayerAssets && HLODLayer == Other.HLODLayer;
@@ -50,7 +50,7 @@ uint32 FPCGGridDescriptor::ComputeHash() const
 	FArchiveCrc32 Ar(RuntimeHash);
 	FPCGGridDescriptor* NonConstThis = const_cast<FPCGGridDescriptor*>(this);
 
-	Ar << NonConstThis->GridSize << NonConstThis->bIs2DGrid << NonConstThis->bIsRuntime;
+	Ar << NonConstThis->GridSize << NonConstThis->bIs2DGrid << NonConstThis->bIsRuntime << NonConstThis->GridOffset;
 
 #if WITH_EDITORONLY_DATA	
 	// Hashing of Editor only properties
@@ -148,6 +148,11 @@ FString FPCGGridDescriptor::GetPartitionActorName(const FIntVector& GridCoords) 
 		}
 	}
 #endif
+
+	if (!GridOffset.IsZero())
+	{
+		ActorNameBuilder += FString::Printf(TEXT("_O%X"), GetTypeHash(GetGridOffset()));
+	}
 
 	return ActorNameBuilder.ToString();
 }

@@ -332,8 +332,8 @@ FBox APCGPartitionActor::GetFixedBounds() const
 
 FIntVector APCGPartitionActor::GetGridCoord() const
 {
-	const FVector Center = GetActorLocation();
-	return UPCGActorHelpers::GetCellCoord(Center, PCGGridSize, bUse2DGrid);
+	const FPCGGridDescriptor Descriptor = FPCGGridDescriptor().SetGridSize(PCGGridSize).SetIs2DGrid(bUse2DGrid).SetGridOffset(PCGGridOffset);
+	return UPCGActorHelpers::GetCellCoord(GetActorLocation(), Descriptor);
 }
 
 FPCGGridDescriptor APCGPartitionActor::GetGridDescriptor() const
@@ -341,7 +341,8 @@ FPCGGridDescriptor APCGPartitionActor::GetGridDescriptor() const
 	FPCGGridDescriptor GridDescriptor = FPCGGridDescriptor()
 		.SetGridSize(GetPCGGridSize())
 		.SetIs2DGrid(bUse2DGrid)
-		.SetIsRuntime(IsRuntimeGenerated());
+		.SetIsRuntime(IsRuntimeGenerated())
+		.SetGridOffset(PCGGridOffset);
 
 	// Runtime generated Partition Actors should never have any Data Layer Assets / HLOD Layer assigned as they are spawned at runtime
 	// but skip this code anyways.
@@ -752,6 +753,7 @@ void APCGPartitionActor::PostCreation(const FPCGGridDescriptor& GridDescriptor)
 {
 	PCGGridSize = GridDescriptor.GetGridSize();
 	bUse2DGrid = GridDescriptor.Is2DGrid();
+	PCGGridOffset = GridDescriptor.GetGridOffset();
 
 #if WITH_EDITOR
 	if (!GetWorld()->IsGameWorld() && !GridDescriptor.IsRuntime())
