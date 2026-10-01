@@ -3445,6 +3445,12 @@ FSharedBuffer FTextureSource::TryDecompressData() const
 	}	
 }
 
+static inline TCHAR NibToHexT(int nib)
+{
+	int ret = ( nib >= 10 ) ? ( TEXT('A')+nib-10 ) : ( TEXT('0')+nib );
+	return (TCHAR)ret;
+}
+
 void FTextureSource::ExportCustomProperties(FOutputDevice& Out, uint32 Indent)
 {
 #if WITH_EDITOR
@@ -3459,10 +3465,36 @@ void FTextureSource::ExportCustomProperties(FOutputDevice& Out, uint32 Indent)
 	Out.Logf(TEXT("%sCustomProperties TextureSourceData "), FCString::Spc(Indent));
 
 	Out.Logf(TEXT("PayloadSize=%llu "), PayloadSize);
-	TArrayView<uint8> Buffer((uint8*)Payload.GetData(), PayloadSize);
-	for (uint8 Element : Buffer)
+
+	// beware puts PayloadSize*3 into a TCHAR string (actually PayloadSize*6 bytes)
+	//	this can be larger than 2 GB (32 bit limit)
+	
+	//These are ignored:
+	ELogVerbosity::Type LogVerbosity = ELogVerbosity::Log;
+	FName LogCategory;
+
+	TCHAR Scratch[4096];
+
+	const uint8 * PayloadPtr = (const uint8*)Payload.GetData();
+	const uint8 * PayloadEnd = PayloadPtr + PayloadSize;
+
+	while( PayloadPtr < PayloadEnd )
 	{
-		Out.Logf(TEXT("%x "), Element);
+		uint64 PayloadRemaining = PayloadEnd - PayloadPtr;
+		uint64 NumFitInScratch = ((sizeof(Scratch)/sizeof(Scratch[0])) - 1)/3;
+		uint64 CurLen = FMath::Min<uint64>( PayloadRemaining, NumFitInScratch );
+		
+		TCHAR * ScratchPtr = Scratch;
+		for(uint64 i=0;i<CurLen;i++)
+		{
+			uint8 b = *PayloadPtr++;
+			*ScratchPtr++ = NibToHexT( b>>4 );
+			*ScratchPtr++ = NibToHexT( b&0xF );
+			*ScratchPtr++ = TEXT(' ');
+		}
+		*ScratchPtr++ = 0;
+		
+		Out.Serialize(Scratch,LogVerbosity,LogCategory);
 	}
 }
 

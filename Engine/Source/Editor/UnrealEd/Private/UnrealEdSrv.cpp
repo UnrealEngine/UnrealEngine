@@ -1613,6 +1613,7 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 
 		// Since different copy paths for folders/actors/components can end up overwriting each other depending on what is enabled if we directly 
 		// modify the clipboard, we create a temporary buffer instead to append to
+		// @fixme : beware: FString has a 2 GB limit and just crashes if exceeded; large copies in editor can exceed that
 		FString CopyBuffer;
 		if (UTypedElementCommonActions* CommonActions = GetLevelEditorCommonActions())
 		{

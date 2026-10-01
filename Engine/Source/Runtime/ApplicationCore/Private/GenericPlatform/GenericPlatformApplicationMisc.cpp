@@ -34,7 +34,7 @@ namespace UE::ApplicationCore::Private
 		ECVF_Default
 		);
 
-	static FString GInProcessClipboardBuffer;
+	static FString GInProcessClipboardBuffer;  // <- 2 GB limit
 	static FCriticalSection GInProcessClipboardBufferMutex;
 }
 

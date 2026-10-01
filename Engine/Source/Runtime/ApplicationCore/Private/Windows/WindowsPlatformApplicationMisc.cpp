@@ -432,7 +432,7 @@ void FWindowsPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 	{
 		verify(EmptyClipboard());
 		HGLOBAL GlobalMem;
-		int32 StrLen = FCString::Strlen(Str);
+		int32 StrLen = FCString::Strlen(Str); // warning: int32 size
 		GlobalMem = GlobalAlloc( GMEM_MOVEABLE, sizeof(TCHAR)*(StrLen+1) );
 		check(GlobalMem);
 		TCHAR* Data = (TCHAR*) GlobalLock( GlobalMem );

@@ -16,6 +16,10 @@ namespace ELogVerbosity
 
 /**
  * An output device which writes to an FString.
+ *
+ * FStringOutputDevice *is* an FString
+ *  FString is 32-bit so this has a 2 GB size limit and just crashes if you exceed it
+ *  Safer code uses FArray64OutputDevice and then convert to FString at the end if it fits.
  */
 class FStringOutputDevice : public FString, public FOutputDevice
 {

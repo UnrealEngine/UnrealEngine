@@ -84,6 +84,7 @@
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Misc/Array64OutputDevice.h"
 
 #define LOCTEXT_NAMESPACE "UnrealEd.EditorActor"
 
@@ -428,19 +429,32 @@ void UUnrealEdEngine::CopyActors(const TArray<AActor*>& InActorsToCopy, UWorld* 
 	OnFilterCopiedActors().Broadcast(ActorsToCopy);
 
 	// Export the actors.
-	FStringOutputDevice Ar;
+	FArray64OutputDevice Ar;
 	const FSelectedActorExportObjectInnerContext Context(ActorsToCopy);
 	const bool bExportSucceeded = UExporter::ExportToOutputDevice(&Context, InWorld, NULL, Ar, TEXT("copy"), 0, PPF_DeepCompareInstances | PPF_ExportsNotFullyQualified);
 
 	if (bExportSucceeded)
 	{
-		if (DestinationData)
+		// Ar.Data is a string with null terminator
+		if ( Ar.Data.Num() <= (1ULL<<31) )
 		{
-			*DestinationData = MoveTemp(Ar);
+			// FString and Clipboard both have a dangerously unchecked 32 bit size limit
+			//	and may just crash if given strings that are too long
+
+			const TCHAR * CharPtr = &(Ar.Data[0]);
+
+			if (DestinationData)
+			{
+				*DestinationData = FString(CharPtr);
+			}
+			else
+			{
+				FPlatformApplicationMisc::ClipboardCopy(CharPtr);
+			}
 		}
 		else
-		{
-			FPlatformApplicationMisc::ClipboardCopy(*Ar);
+		{		
+			FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "CopySelectedActorsExceeds32bit", "Cannot copy selected actors; exceeds 32 bit string size limit."));
 		}
 	}
 }
@@ -741,6 +755,9 @@ public:
 			return;
 		}
 
+		// Duplicate writes all actors as text into a String then reads them back from text
+		//	just like a copy-paste through the clipboard
+		//   FString has a 32-bit size limit
 		FString ScratchData;
 
 		// Copy actors from src level
@@ -750,6 +767,12 @@ public:
 			SrcLevel->OwningWorld->SetCurrentLevel(SrcLevel);
 			GUnrealEd->CopyActors(Actors, SrcLevel->OwningWorld, &ScratchData);
 			SrcLevel->OwningWorld->SetCurrentLevel(CurrentSrcLevel);
+		}
+
+		if ( ScratchData.IsEmpty() )
+		{
+			// Copy failed
+			return;
 		}
 
 		// Paste to the dest level
