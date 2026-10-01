@@ -408,10 +408,10 @@ namespace UE::UAF
 				if (!bIsBakedAdditive)
 				{
 					const TArray<FTransform>& AuthoredOnRefSkeleton = RetargetTransforms;
-					if(AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex) && TargetSkeleton && TargetSkeleton->GetReferenceSkeleton().IsValidIndex(TargetSkeletonBoneIndex))
+					if (AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
 					{
 						const FVector SourceSkelTrans = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation();
-						const FVector TargetSkelTrans = TargetSkeleton->GetReferenceSkeleton().GetRefBonePose()[TargetSkeletonBoneIndex].GetTranslation();
+						const FVector TargetSkelTrans = ReferencePose.GetRefPoseTranslation(LODBoneIndex);
 
 						// If translations are identical, we don't need to do any retargeting
 						if (!SourceSkelTrans.Equals(TargetSkelTrans, BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION))
@@ -553,22 +553,19 @@ namespace UE::UAF
 		if (NumBonesToOrientAndScaleRetarget > 0)
 		{
 			const TArray<FTransform>& AuthoredOnRefSkeleton = SourceReferencePoseTransforms;
-			const bool bValidSkeletonRemapping = SourceToTargetRemapping.IsValid();
-			const TArray<FTransform>* TargetSkeletonRefPose = bValidSkeletonRemapping ? &SourceToTargetRemapping.GetTargetSkeleton()->GetReferenceSkeleton().GetRefBonePose() : nullptr;
-			
+
 			for (const BoneTrackPair& BonePair : OrientAndScaleRetargetingPairs)
 			{
 				const int32 LODBoneIndex(BonePair.AtomIndex);
 				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
-				const int32 TargetSkeletonBoneIndex = SourceToTargetRemapping.IsValid() ? SourceToTargetRemapping.GetTargetSkeletonBoneIndex(SourceSkeletonBoneIndex) : SourceSkeletonBoneIndex;
-				
-				const bool bValidTargetSkeletonIndex = bValidSkeletonRemapping ? TargetSkeletonRefPose->IsValidIndex(TargetSkeletonBoneIndex) : (LODBoneIndex <TargetReferencePose.GetNumBonesForLOD(0) && LODBoneIndex >= 0);
-				if(AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex) && bValidTargetSkeletonIndex)
-				{
-					const FVector SourceSkelTrans = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation(); 
 
-					// Use Skeleton ref pose in case of valid remapping, otherwise use incoming reference pose (populated with either a SkeletalMesh or Skeleton ref-skeleton)
-					const FVector TargetSkelTrans = bValidSkeletonRemapping ? (*TargetSkeletonRefPose)[TargetSkeletonBoneIndex].GetTranslation() : TargetReferencePose.GetRefPoseTranslation(LODBoneIndex);
+				const bool bValidTargetPoseIndex = LODBoneIndex >= 0 && LODBoneIndex < OutPose.GetNumBones();
+				if (AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex) && bValidTargetPoseIndex)
+				{
+					const FVector SourceSkelTrans = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation();
+
+					// Use the incoming reference pose (populated with either a SkeletalMesh or Skeleton ref-skeleton).
+					const FVector TargetSkelTrans = TargetReferencePose.GetRefPoseTranslation(LODBoneIndex);
 			
 					// If translations are identical, we don't need to do any retargeting
 					if (!SourceSkelTrans.Equals(TargetSkelTrans, BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION))
@@ -723,8 +720,6 @@ namespace UE::UAF
 		if (NumBonesToOrientAndScaleRetarget > 0)
 		{
 			const TArray<FTransform>& AuthoredOnRefSkeleton = SourceReferencePoseTransforms;
-			const bool bValidSkeletonRemapping = SourceToTargetRemapping.IsValid();
-			const TArray<FTransform>* TargetSkeletonRefPose = bValidSkeletonRemapping ? &SourceToTargetRemapping.GetTargetSkeleton()->GetReferenceSkeleton().GetRefBonePose() : nullptr;
 
 			for (const BoneTrackPair& BonePair : OrientAndScaleRetargetingPairs)
 			{
@@ -733,17 +728,13 @@ namespace UE::UAF
 				const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet.GetIndex(BoneBindingIndex);
 
 				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
-				const int32 TargetSkeletonBoneIndex = bValidSkeletonRemapping ? SourceToTargetRemapping.GetTargetSkeletonBoneIndex(SourceSkeletonBoneIndex) : SourceSkeletonBoneIndex;
 
-				const bool bValidTargetSkeletonIndex = bValidSkeletonRemapping ? TargetSkeletonRefPose->IsValidIndex(TargetSkeletonBoneIndex) : TargetReferenceBoneSet.IsValidIndex(TargetReferenceBoneSetIndex);
-				if (AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex) && bValidTargetSkeletonIndex)
+				if (AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex) && TargetReferenceBoneSet.IsValidIndex(TargetReferenceBoneSetIndex))
 				{
 					const FVector SourceSkelTrans = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation();
 
-					// Use Skeleton ref pose in case of valid remapping, otherwise use incoming reference pose (populated with either a SkeletalMesh or Skeleton ref-skeleton)
-					const FVector TargetSkelTrans = bValidSkeletonRemapping ?
-						(*TargetSkeletonRefPose)[TargetSkeletonBoneIndex].GetTranslation() :
-						TargetReferenceBoneTransformsRaw[TargetReferenceBoneSetIndex.GetInt()].GetTranslation();
+					// Use the incoming reference pose (populated with either a SkeletalMesh or Skeleton ref-skeleton).
+					const FVector TargetSkelTrans = TargetReferenceBoneTransformsRaw[TargetReferenceBoneSetIndex.GetInt()].GetTranslation();
 
 					// If translations are identical, we don't need to do any retargeting
 					if (!SourceSkelTrans.Equals(TargetSkelTrans, BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION))
