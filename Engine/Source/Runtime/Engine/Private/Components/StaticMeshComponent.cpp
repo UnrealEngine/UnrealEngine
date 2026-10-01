@@ -3,6 +3,7 @@
 #include "Components/StaticMeshComponent.h"
 
 #include "BodySetupEnums.h"
+#include "CoreGlobals.h"
 #include "Modules/ModuleManager.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "MaterialShared.h"
@@ -3757,6 +3758,15 @@ FStaticMeshComponentLODInfo::FStaticMeshComponentLODInfo(UStaticMeshComponent* I
 bool FStaticMeshComponentLODInfo::CreateMapBuildDataId(int32 LodIndex)
 {
 	bool bReturnVal = false;
+
+	// An id minted while cooking links to no lighting data and makes the cooked bytes depend on whether this call
+	// happened, so a cook keeps the ids it loaded, as UStaticMeshComponent::PreSave already does for its own saves.
+	// Every LOD is covered: a higher LOD derives its id from LOD 0's, which would otherwise turn a skipped LOD 0 into
+	// a fixed non-zero id for the LODs after it.
+	if (!OriginalMapBuildDataId.IsValid() && IsRunningCookCommandlet())
+	{
+		return false;
+	}
 
 	if (!OriginalMapBuildDataId.IsValid())
 	{
