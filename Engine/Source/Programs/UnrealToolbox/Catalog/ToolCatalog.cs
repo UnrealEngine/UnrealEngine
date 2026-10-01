@@ -420,7 +420,7 @@ namespace UnrealToolbox
 				{
 					foreach (Item item in _items.Values)
 					{
-						if (item._mainThreadState.Current?.Config.RunCommand?.WorkspaceTool == true && !updatedItems.Contains(item))
+						if (item._mainThreadState.Current?.Config.RunCommand?.GetWorkspaceTemplate() != null && !updatedItems.Contains(item))
 						{
 							updatedItems.Add(item);
 						}

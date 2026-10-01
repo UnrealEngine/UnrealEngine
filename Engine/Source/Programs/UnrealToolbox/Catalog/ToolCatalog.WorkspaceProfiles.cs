@@ -135,19 +135,15 @@ namespace UnrealToolbox
 				return Array.Empty<ToolLaunchProfile>();
 			}
 
-			IReadOnlyList<ToolLaunchProfile> profiles;
-			if (current.Config.RunCommand.WorkspaceTool)
+			IReadOnlyList<ToolLaunchProfile> workspaceProfiles = Array.Empty<ToolLaunchProfile>();
+			if (current.Config.RunCommand.GetWorkspaceTemplate() != null
+				&& _mainThreadWorkspaceProfiles.TryGetValue(item.Id, out IReadOnlyList<ToolLaunchProfile>? generatedProfiles)
+				&& generatedProfiles.All(profile => profile.Id.DeploymentId == current.Id))
 			{
-				profiles = _mainThreadWorkspaceProfiles.TryGetValue(item.Id, out IReadOnlyList<ToolLaunchProfile>? workspaceProfiles)
-					&& workspaceProfiles.All(profile => profile.Id.DeploymentId == current.Id)
-					? workspaceProfiles
-					: Array.Empty<ToolLaunchProfile>();
-			}
-			else
-			{
-				profiles = CreateToolDefinedProfiles(current);
+				workspaceProfiles = generatedProfiles;
 			}
 
+			IReadOnlyList<ToolLaunchProfile> profiles = CreateToolDefinedProfiles(current, workspaceProfiles);
 			_mainThreadProfileCache[item.Id] = profiles;
 			return profiles;
 		}
@@ -175,32 +171,32 @@ namespace UnrealToolbox
 				contextsById[context.Id] = context;
 			}
 
-			List<(ToolId Id, CurrentToolDeploymentInfo Current)> workspaceTools = new List<(ToolId, CurrentToolDeploymentInfo)>();
+			List<(ToolId Id, CurrentToolDeploymentInfo Current, ToolCommand Template)> workspaceTools = new List<(ToolId, CurrentToolDeploymentInfo, ToolCommand)>();
 			lock (_workerThreadLockObject)
 			{
 				foreach (Item item in _items.Values)
 				{
 					CurrentToolDeploymentInfo? current = item._state.Current;
-					if (current?.Dir != null && current.Config.RunCommand?.WorkspaceTool == true)
+					if (current?.Dir != null && current.Config.RunCommand?.GetWorkspaceTemplate() is ToolCommand template)
 					{
-						workspaceTools.Add((item.Id, current));
+						workspaceTools.Add((item.Id, current, template));
 					}
 				}
 			}
 
-			foreach ((ToolId id, CurrentToolDeploymentInfo current) in workspaceTools)
+			foreach ((ToolId id, CurrentToolDeploymentInfo current, ToolCommand template) in workspaceTools)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 				deploymentIds[id] = current.Id;
 				List<ProjectContext> applicableContexts = new List<ProjectContext>(locallyValidContexts.Count);
 				foreach (ProjectContext context in locallyValidContexts)
 				{
-					if (!WorkspaceProfileGenerator.HasResolvableContextProperties(current.Config.RunCommand!, context, out bool templateRequiresAuthoritativeRefresh))
+					if (!WorkspaceProfileGenerator.HasResolvableContextProperties(template, context, out bool templateRequiresAuthoritativeRefresh))
 					{
 						requiresAuthoritativeRefresh |= templateRequiresAuthoritativeRefresh;
 						continue;
 					}
-					if (!ReferencedContextPathsExist(current.Config.RunCommand!, context))
+					if (!ReferencedContextPathsExist(template, context))
 					{
 						requiresAuthoritativeRefresh = true;
 						continue;
@@ -209,7 +205,7 @@ namespace UnrealToolbox
 				}
 
 				List<ToolLaunchProfile> locallyValidProfiles = new List<ToolLaunchProfile>();
-				foreach (ToolLaunchProfile profile in GenerateWorkspaceProfiles(current, applicableContexts))
+				foreach (ToolLaunchProfile profile in GenerateWorkspaceProfiles(current, template, applicableContexts))
 				{
 					ProjectContextId? contextId = profile.Id.ProjectContextId;
 					if (contextId == null || !contextsById.ContainsKey(contextId))
@@ -217,7 +213,7 @@ namespace UnrealToolbox
 						continue;
 					}
 
-					if (IsLocallyLaunchableWorkspaceProfile(current, profile.Command, out bool profileRequiresAuthoritativeRefresh))
+					if (IsLocallyLaunchableWorkspaceProfile(current, template, profile.Command, out bool profileRequiresAuthoritativeRefresh))
 					{
 						locallyValidProfiles.Add(profile);
 					}
@@ -228,14 +224,13 @@ namespace UnrealToolbox
 			return new WorkspaceProfileSnapshotResult(profiles, deploymentIds, requiresAuthoritativeRefresh);
 		}
 
-		static bool IsLocallyLaunchableWorkspaceProfile(CurrentToolDeploymentInfo current, ToolCommand command, out bool requiresAuthoritativeRefresh)
+		static bool IsLocallyLaunchableWorkspaceProfile(CurrentToolDeploymentInfo current, ToolCommand template, ToolCommand command, out bool requiresAuthoritativeRefresh)
 		{
 			requiresAuthoritativeRefresh = false;
 			if (current.Dir == null)
 			{
 				return false;
 			}
-			ToolCommand template = current.Config.RunCommand!;
 
 			if (String.IsNullOrEmpty(command.FileName))
 			{
@@ -372,9 +367,9 @@ namespace UnrealToolbox
 		static bool ArgumentsEqual(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
 			=> left == null ? right == null : right != null && left.SequenceEqual(right, StringComparer.Ordinal);
 
-		IReadOnlyList<ToolLaunchProfile> GenerateWorkspaceProfiles(CurrentToolDeploymentInfo current, IReadOnlyList<ProjectContext> contexts)
+		IReadOnlyList<ToolLaunchProfile> GenerateWorkspaceProfiles(CurrentToolDeploymentInfo current, ToolCommand template, IReadOnlyList<ProjectContext> contexts)
 		{
-			return _profileGenerator!.GenerateProfiles(current.Config.RunCommand!, contexts)
+			return _profileGenerator!.GenerateProfiles(template, contexts)
 				.Select(profile => new ToolLaunchProfile
 				{
 					Id = new ToolLaunchProfileId
@@ -388,13 +383,19 @@ namespace UnrealToolbox
 				.ToList();
 		}
 
-		static IReadOnlyList<ToolLaunchProfile> CreateToolDefinedProfiles(CurrentToolDeploymentInfo current)
+		static IReadOnlyList<ToolLaunchProfile> CreateToolDefinedProfiles(CurrentToolDeploymentInfo current, IReadOnlyList<ToolLaunchProfile> workspaceProfiles)
 		{
 			IReadOnlyList<ToolCommand> commands = current.Config.RunCommand!.GetProfiles();
-			List<ToolLaunchProfile> profiles = new List<ToolLaunchProfile>(commands.Count);
+			List<ToolLaunchProfile> profiles = new List<ToolLaunchProfile>(commands.Count + workspaceProfiles.Count);
 			for (int index = 0; index < commands.Count; index++)
 			{
 				ToolCommand command = commands[index];
+				// The workspace template expands in place to one profile per detected workspace
+				if (command.WorkspaceTool)
+				{
+					profiles.AddRange(workspaceProfiles);
+					continue;
+				}
 				profiles.Add(new ToolLaunchProfile
 				{
 					Id = new ToolLaunchProfileId
@@ -637,7 +638,7 @@ namespace UnrealToolbox
 		{
 			lock (_workerThreadLockObject)
 			{
-				return _items.Values.Any(item => item._state.Current?.Config.RunCommand?.WorkspaceTool == true);
+				return _items.Values.Any(item => item._state.Current?.Config.RunCommand?.GetWorkspaceTemplate() != null);
 			}
 		}
 
@@ -648,7 +649,7 @@ namespace UnrealToolbox
 				foreach (Item item in _items.Values)
 				{
 					CurrentToolDeploymentInfo? current = item._state.Current;
-					if (current?.Config.RunCommand?.WorkspaceTool != true)
+					if (current?.Config.RunCommand?.GetWorkspaceTemplate() == null)
 					{
 						continue;
 					}

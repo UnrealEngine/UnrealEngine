@@ -22,6 +22,8 @@ namespace UnrealToolbox
 	/// </remarks>
 	public class ToolCommandOrArrayConverter : JsonConverter<ToolCommand?>
 	{
+		const string MultipleWorkspaceProfilesError = "A runCommand profile array can include at most one workspaceTool entry.";
+
 		/// <inheritdoc/>
 		public override ToolCommand? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
@@ -62,9 +64,9 @@ namespace UnrealToolbox
 					return profiles[0];
 				}
 
-				if (profiles.Any(profile => profile.WorkspaceTool || profile.RequiredProjectPaths != null))
+				if (profiles.Count(profile => profile.WorkspaceTool) > 1)
 				{
-					throw new JsonException("Workspace generation properties are only supported when runCommand contains one command.");
+					throw new JsonException(MultipleWorkspaceProfilesError);
 				}
 
 				// Multiple profiles - wrap in parent ToolCommand with Children
@@ -117,9 +119,13 @@ namespace UnrealToolbox
 				{
 					throw new JsonException("Launch profile array entries must be objects.");
 				}
-				if (value.Children.Any(profile => profile.WorkspaceTool || profile.RequiredProjectPaths != null))
+				if (value.Children.Count(profile => profile.WorkspaceTool) > 1)
 				{
-					throw new JsonException("Workspace generation properties are only supported when runCommand contains one command.");
+					throw new JsonException(MultipleWorkspaceProfilesError);
+				}
+				if (value.Children.Any(profile => profile.RequiredProjectPaths != null && !profile.WorkspaceTool))
+				{
+					throw new JsonException("requiredProjectPaths requires workspaceTool to be true.");
 				}
 				if (value.Children.Any(profile => profile.Children != null))
 				{

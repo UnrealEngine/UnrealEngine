@@ -88,7 +88,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void SchemaScopesWorkspaceGenerationToOneRunCommand()
+		public void SchemaAllowsAtMostOneWorkspaceTemplateInRunCommand()
 		{
 			using MemoryStream stream = new MemoryStream();
 			ToolManifestSchema.Write(stream);
@@ -105,7 +105,14 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("#/$defs/workspaceToolCommand", runCommandOptions[1].GetProperty("items").GetProperty("$ref").GetString());
 			Assert.Equal("array", runCommandOptions[2].GetProperty("type").GetString());
 			Assert.Equal(2, runCommandOptions[2].GetProperty("minItems").GetInt32());
-			Assert.Equal("#/$defs/launchProfile", runCommandOptions[2].GetProperty("items").GetProperty("$ref").GetString());
+			// Only the entry that sets workspaceTool gets the template definition, so plain entries never advertise placeholder expansion
+			JsonElement profileItems = runCommandOptions[2].GetProperty("items");
+			AssertWorkspaceTemplateCondition(profileItems.GetProperty("if"));
+			Assert.Equal("#/$defs/workspaceToolCommand", profileItems.GetProperty("then").GetProperty("$ref").GetString());
+			Assert.Equal("#/$defs/launchProfile", profileItems.GetProperty("else").GetProperty("$ref").GetString());
+			AssertWorkspaceTemplateCondition(runCommandOptions[2].GetProperty("contains"));
+			Assert.Equal(0, runCommandOptions[2].GetProperty("minContains").GetInt32());
+			Assert.Equal(1, runCommandOptions[2].GetProperty("maxContains").GetInt32());
 
 			JsonElement commandDefinition = document.RootElement.GetProperty("$defs").GetProperty("toolCommand");
 			JsonElement commandProperties = commandDefinition.GetProperty("properties");
@@ -142,6 +149,7 @@ namespace UnrealToolbox.Tests
 
 			JsonElement profileProperties = document.RootElement.GetProperty("$defs").GetProperty("launchProfile").GetProperty("properties");
 			Assert.DoesNotContain("WorkspaceTool", profileProperties.GetProperty("name").GetProperty("description").GetString());
+			Assert.DoesNotContain("project-context properties", profileProperties.GetProperty("arguments").GetProperty("description").GetString());
 			Assert.Contains("not supported", profileProperties.GetProperty("fileName").GetProperty("description").GetString());
 			Assert.False(profileProperties.TryGetProperty("workspaceTool", out _));
 			Assert.False(profileProperties.TryGetProperty("requiredProjectPaths", out _));
@@ -150,6 +158,12 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("#/$defs/toolCommand", manifestProperties.GetProperty("installCommand").GetProperty("$ref").GetString());
 			Assert.Equal("#/$defs/toolCommand", manifestProperties.GetProperty("updateCommand").GetProperty("$ref").GetString());
 			Assert.Equal("#/$defs/toolCommand", manifestProperties.GetProperty("uninstallCommand").GetProperty("$ref").GetString());
+		}
+
+		static void AssertWorkspaceTemplateCondition(JsonElement condition)
+		{
+			Assert.True(condition.GetProperty("properties").GetProperty("workspaceTool").GetProperty("const").GetBoolean());
+			Assert.Contains(condition.GetProperty("required").EnumerateArray(), item => item.GetString() == "workspaceTool");
 		}
 
 		[Fact]
@@ -824,8 +838,9 @@ namespace UnrealToolbox.Tests
 			Assert.Throws<JsonException>(() => JsonSerializer.SerializeToUtf8Bytes(config, ToolManifestJson.SerializerOptions));
 		}
 
+		// A tool such as Build Storage Tool needs a plain launch for users without a workspace, plus one launch per workspace
 		[Fact]
-		public void JsonRejectsWorkspaceToolInsideMultipleProfileArray()
+		public void JsonLoadsOneWorkspaceTemplateAlongsidePlainProfiles()
 		{
 			const string Json = """
 				{
@@ -835,7 +850,7 @@ namespace UnrealToolbox.Tests
 				      "fileName": "LauncherTool.exe"
 				    },
 				    {
-				      "name": "Workspace",
+				      "name": "$(DisplayName)",
 				      "workspaceTool": true,
 				      "fileName": "LauncherTool.exe",
 				      "arguments": ["$(ProjectFile)"]
@@ -844,11 +859,70 @@ namespace UnrealToolbox.Tests
 				}
 				""";
 
-			Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ToolConfig>(Json, ToolManifestJson.DeserializerOptions));
+			ToolConfig config = JsonSerializer.Deserialize<ToolConfig>(Json, ToolManifestJson.DeserializerOptions)!;
+
+			Assert.False(config.RunCommand!.WorkspaceTool);
+			Assert.Collection(
+				config.RunCommand.Children!,
+				profile => Assert.False(profile.WorkspaceTool),
+				profile => Assert.True(profile.WorkspaceTool));
+			Assert.Same(config.RunCommand.Children![1], config.RunCommand.GetWorkspaceTemplate());
+			Assert.True(ToolManifestValidator.Validate(config, packageDir: null).IsValid);
 		}
 
 		[Fact]
-		public void JsonRejectsWorkspaceToolInsideMultipleProfileArrayDuringWrite()
+		public void JsonRoundTripsOneWorkspaceTemplateAlongsidePlainProfiles()
+		{
+			ToolConfig source = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					Children = new List<ToolCommand>
+					{
+						new ToolCommand { Name = "Default", FileName = "LauncherTool.exe" },
+						new ToolCommand { Name = "$(DisplayName)", FileName = "LauncherTool.exe", Arguments = new List<string> { "$(ProjectFile)" }, WorkspaceTool = true, RequiredProjectPaths = new List<string> { "Build/LauncherTool" } }
+					}
+				}
+			};
+
+			byte[] json = JsonSerializer.SerializeToUtf8Bytes(source, ToolManifestJson.SerializerOptions);
+			ToolConfig result = JsonSerializer.Deserialize<ToolConfig>(json, ToolManifestJson.DeserializerOptions)!;
+
+			Assert.Collection(
+				result.RunCommand!.Children!,
+				profile =>
+				{
+					Assert.Equal("Default", profile.Name);
+					Assert.False(profile.WorkspaceTool);
+				},
+				profile =>
+				{
+					Assert.True(profile.WorkspaceTool);
+					Assert.Equal(new[] { "$(ProjectFile)" }, profile.Arguments);
+					Assert.Equal(new[] { "Build/LauncherTool" }, profile.RequiredProjectPaths);
+				});
+		}
+
+		// Two templates would make it ambiguous which one generates the workspace launches
+		[Fact]
+		public void JsonRejectsTwoWorkspaceTemplatesInProfileArray()
+		{
+			const string Json = """
+				{
+				  "runCommand": [
+				    { "name": "Default", "fileName": "LauncherTool.exe" },
+				    { "name": "First", "workspaceTool": true, "fileName": "LauncherTool.exe" },
+				    { "name": "Second", "workspaceTool": true, "fileName": "LauncherTool.exe" }
+				  ]
+				}
+				""";
+
+			JsonException exception = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ToolConfig>(Json, ToolManifestJson.DeserializerOptions));
+			Assert.Contains("at most one workspaceTool entry", exception.Message);
+		}
+
+		[Fact]
+		public void JsonRejectsTwoWorkspaceTemplatesInProfileArrayDuringWrite()
 		{
 			ToolConfig config = new ToolConfig
 			{
@@ -856,13 +930,83 @@ namespace UnrealToolbox.Tests
 				{
 					Children = new List<ToolCommand>
 					{
-						new ToolCommand { Name = "Default", FileName = "LauncherTool.exe" },
-						new ToolCommand { Name = "Workspace", FileName = "LauncherTool.exe", WorkspaceTool = true }
+						new ToolCommand { Name = "First", FileName = "LauncherTool.exe", WorkspaceTool = true },
+						new ToolCommand { Name = "Second", FileName = "LauncherTool.exe", WorkspaceTool = true }
+					}
+				}
+			};
+
+			JsonException exception = Assert.Throws<JsonException>(() => JsonSerializer.SerializeToUtf8Bytes(config, ToolManifestJson.SerializerOptions));
+			Assert.Contains("at most one workspaceTool entry", exception.Message);
+		}
+
+		[Fact]
+		public void ValidatorRejectsTwoWorkspaceTemplatesAndChecksTemplatePathsInsideProfileArray()
+		{
+			ToolConfig config = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					Children = new List<ToolCommand>
+					{
+						new ToolCommand { Name = "First", FileName = "LauncherTool.exe", WorkspaceTool = true, RequiredProjectPaths = new List<string> { "../outside" } },
+						new ToolCommand { Name = "Second", FileName = "LauncherTool.exe", WorkspaceTool = true }
+					}
+				}
+			};
+
+			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir: null);
+
+			Assert.False(result.IsValid);
+			Assert.Contains(result.Issues, issue => issue.Severity == ToolManifestValidationSeverity.Error && issue.Path == "runCommand" && issue.Message.Contains("at most one workspaceTool entry", StringComparison.Ordinal));
+			Assert.Contains(result.Issues, issue => issue.Severity == ToolManifestValidationSeverity.Error && issue.Path == "runCommand[0].requiredProjectPaths[0]");
+		}
+
+		// The array itself is not a launch, so it can never be the workspace template or carry its required paths
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public void ValidatorRejectsWorkspaceFieldsOnProfileArrayItself(bool workspaceTool, bool requiredProjectPaths)
+		{
+			ToolCommand container = new ToolCommand
+			{
+				FileName = String.Empty,
+				WorkspaceTool = workspaceTool,
+				RequiredProjectPaths = requiredProjectPaths ? new List<string> { "Build/LauncherTool" } : null,
+				Children = new List<ToolCommand>
+				{
+					new ToolCommand { Name = "Default", FileName = "LauncherTool.exe" },
+					new ToolCommand { Name = "Workspace", FileName = "LauncherTool.exe", WorkspaceTool = true }
+				}
+			};
+
+			ToolManifestValidationResult result = ToolManifestValidator.Validate(new ToolConfig { RunCommand = container }, packageDir: null);
+
+			Assert.False(result.IsValid);
+			Assert.Contains(result.Issues, issue => issue.Severity == ToolManifestValidationSeverity.Error && issue.Path == "runCommand");
+			Assert.Same(container.Children[1], container.GetWorkspaceTemplate());
+		}
+
+		// Required paths only gate generated workspace launches, so writing them on a plain entry must fail rather than drop them
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void JsonRejectsRequiredProjectPathsOnPlainProfileInsideProfileArrayDuringWrite(bool empty)
+		{
+			ToolConfig config = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					Children = new List<ToolCommand>
+					{
+						new ToolCommand { Name = "Workspace", FileName = "LauncherTool.exe", WorkspaceTool = true },
+						new ToolCommand { Name = "Default", FileName = "LauncherTool.exe", RequiredProjectPaths = empty ? new List<string>() : new List<string> { "Build/LauncherTool" } }
 					}
 				}
 			};
 
 			Assert.Throws<JsonException>(() => JsonSerializer.SerializeToUtf8Bytes(config, ToolManifestJson.SerializerOptions));
+			Assert.False(ToolManifestValidator.Validate(config, packageDir: null).IsValid);
 		}
 
 		[Theory]
@@ -910,7 +1054,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void JsonRejectsRequiredProjectPathsInsideMultipleProfileArray()
+		public void JsonLoadsRequiredProjectPathsOnWorkspaceTemplateInsideProfileArray()
 		{
 			const string Json = """
 				{
@@ -925,6 +1069,24 @@ namespace UnrealToolbox.Tests
 				      "name": "Default",
 				      "fileName": "LauncherTool.exe"
 				    }
+				  ]
+				}
+				""";
+
+			ToolConfig config = JsonSerializer.Deserialize<ToolConfig>(Json, ToolManifestJson.DeserializerOptions)!;
+
+			Assert.Equal(new[] { "Build/LauncherTool" }, config.RunCommand!.GetWorkspaceTemplate()!.RequiredProjectPaths);
+		}
+
+		// Required paths only gate generated workspace launches, so a plain launch must not carry them
+		[Fact]
+		public void JsonRejectsRequiredProjectPathsOnPlainProfileInsideProfileArray()
+		{
+			const string Json = """
+				{
+				  "runCommand": [
+				    { "name": "Workspace", "workspaceTool": true, "fileName": "LauncherTool.exe" },
+				    { "name": "Default", "fileName": "LauncherTool.exe", "requiredProjectPaths": ["Build/LauncherTool"] }
 				  ]
 				}
 				""";

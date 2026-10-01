@@ -760,7 +760,7 @@ namespace UnrealToolbox
 				CompleteSentryToolOperation(operation, operationResult);
 				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), operationResult, usesCustomManagedRoot);
 
-				if (operationResult.Success && item._state.Current?.Config.RunCommand?.WorkspaceTool == true)
+				if (operationResult.Success && item._state.Current?.Config.RunCommand?.GetWorkspaceTemplate() != null)
 				{
 					StartProjectContextPreparation(startRefresh: false);
 				}

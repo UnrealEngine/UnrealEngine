@@ -351,6 +351,12 @@ namespace UnrealToolbox
 		}
 
 		/// <summary>
+		/// Gets the command that generates workspace profiles: this command, or the one profile that sets WorkspaceTool. A container is never the template.
+		/// </summary>
+		public ToolCommand? GetWorkspaceTemplate()
+			=> Children != null ? Children.FirstOrDefault(profile => profile.WorkspaceTool) : WorkspaceTool ? this : null;
+
+		/// <summary>
 		/// Launches the command as a fire-and-forget process. The given directory is used unless the command defines a working directory.
 		/// </summary>
 		public void Launch(string workingDir)

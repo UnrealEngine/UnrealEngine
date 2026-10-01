@@ -46,7 +46,7 @@
       "$ref": "#/$defs/toolCommand"
     },
     "runCommand": {
-      "description": "Command or launch profiles to run when launching the tool.",
+      "description": "Command or launch profiles to run when launching the tool. A profile array can include one workspaceTool template alongside plain profiles.",
       "oneOf": [
         {
           "$ref": "#/$defs/workspaceToolCommand"
@@ -63,8 +63,35 @@
           "type": "array",
           "minItems": 2,
           "items": {
-            "$ref": "#/$defs/launchProfile"
-          }
+            "if": {
+              "required": [
+                "workspaceTool"
+              ],
+              "properties": {
+                "workspaceTool": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/workspaceToolCommand"
+            },
+            "else": {
+              "$ref": "#/$defs/launchProfile"
+            }
+          },
+          "contains": {
+            "required": [
+              "workspaceTool"
+            ],
+            "properties": {
+              "workspaceTool": {
+                "const": true
+              }
+            }
+          },
+          "minContains": 0,
+          "maxContains": 1
         }
       ]
     },

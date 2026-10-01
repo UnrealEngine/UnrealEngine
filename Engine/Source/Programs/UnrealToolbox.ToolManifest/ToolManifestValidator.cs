@@ -163,6 +163,23 @@ namespace UnrealToolbox
 
 		static void ValidateRunCommand(ToolCommand? command, string basePath, ToolManifestValidationResult result)
 		{
+			if (command?.Children != null)
+			{
+				if (command.WorkspaceTool || command.RequiredProjectPaths != null)
+				{
+					result.AddError(basePath, "A runCommand profile array cannot itself set workspaceTool or requiredProjectPaths. Set them on one entry.");
+				}
+				if (command.Children.Count(child => child?.WorkspaceTool == true) > 1)
+				{
+					result.AddError(basePath, "A runCommand profile array can include at most one workspaceTool entry.");
+				}
+				for (int index = 0; index < command.Children.Count; index++)
+				{
+					ValidateRunCommand(command.Children[index], $"{basePath}[{index}]", result);
+				}
+				return;
+			}
+
 			if (command?.RequiredProjectPaths == null)
 			{
 				return;

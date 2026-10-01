@@ -8889,6 +8889,44 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task MarketplacePublicationReplaysCachedProfilesForMixedWorkspaceTool()
+		{
+			ToolId toolId = new ToolId("mixed-tool");
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			ProjectContext refreshedContext = MakeProjectContext("provider", "refreshed", "Refreshed Profile");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeStaleSnapshot(cachedContext),
+				MakeSnapshot(refreshedContext));
+			BlockingMarketplace marketplace = new BlockingMarketplace(() => { }, () => { });
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService, marketplace);
+			FieldInfo preparationTaskField = typeof(ToolCatalog).GetField("_projectContextPreparationTask", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+			try
+			{
+				catalog.Start();
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
+				await marketplace.Started.WaitAsync(TimeSpan.FromSeconds(30));
+				marketplace.Complete(MakeTool(toolId, "Mixed Tool", current: MakeMixedWorkspaceCurrent()));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
+
+				catalog.UpdateMainThread();
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				Assert.Collection(
+					item.GetProfiles(),
+					profile => Assert.Equal("Default", profile.Name),
+					profile => Assert.Equal(cachedContext.Id, profile.Id.ProjectContextId),
+					profile => Assert.Equal("Safe Mode", profile.Name));
+				Assert.Null(preparationTaskField.GetValue(catalog));
+			}
+			finally
+			{
+				marketplace.Complete();
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
 		public async Task FreshAuthoritativeEmptyCacheStillWarmsPerforceCache()
 		{
 			ToolId toolId = new ToolId("workspace-tool");
@@ -9712,6 +9750,307 @@ namespace UnrealToolbox.Tests
 			Assert.False(item.CanRun);
 		}
 
+		// The workspace template expands where it is declared, and plain launches keep their manifest position as identity
+		[Fact]
+		public async Task PlainProfilesKeepTheirPlaceAroundGeneratedWorkspaceProfiles()
+		{
+			ToolId toolId = new ToolId("mixed-tool");
+			ProjectContext firstContext = MakeProjectContext("provider", "workspace-a", "Sample A");
+			ProjectContext secondContext = MakeProjectContext("provider", "workspace-b", "Sample B");
+			await using ToolCatalog catalog = CreateCatalogWithContexts(
+				new SequenceProjectContextService(MakeSnapshot(firstContext, secondContext)),
+				new ImmediateMarketplace(MakeTool(toolId, "Mixed Tool", current: MakeMixedWorkspaceCurrent())));
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
+			IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+
+			await WaitForProfilesAsync(catalog, item, 4);
+
+			IReadOnlyList<ToolLaunchProfile> profiles = item.GetProfiles();
+			Assert.Equal("Default", profiles[0].Name);
+			Assert.Equal(0, profiles[0].Id.ToolDefinedIndex);
+			Assert.Null(profiles[0].Id.ProjectContextId);
+			Assert.Equal(
+				new[] { firstContext.Id, secondContext.Id }.OrderBy(id => id.WorkspaceId.WorkspaceKey),
+				new[] { profiles[1].Id.ProjectContextId!, profiles[2].Id.ProjectContextId! }.OrderBy(id => id.WorkspaceId.WorkspaceKey));
+			Assert.All(profiles.Skip(1).Take(2), profile => Assert.Null(profile.Id.ToolDefinedIndex));
+			Assert.Equal(new[] { firstContext.ProjectFile }, profiles.Single(profile => profile.Id.ProjectContextId == firstContext.Id).Command.Arguments);
+			Assert.Equal("Safe Mode", profiles[3].Name);
+			Assert.Equal(2, profiles[3].Id.ToolDefinedIndex);
+			Assert.Equal(new[] { "-safe" }, profiles[3].Command.Arguments);
+			Assert.False(item.CanRun);
+		}
+
+		// Users without a detected workspace, such as QA who only download builds, still need a way to start the tool
+		[Fact]
+		public async Task PlainProfileStaysLaunchableWithoutAnyWorkspace()
+		{
+			ToolId toolId = new ToolId("mixed-tool");
+			ToolConfig config = new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					Children = new List<ToolCommand>
+					{
+						new ToolCommand { Name = "Default", FileName = "Plain.exe" },
+						new ToolCommand { WorkspaceTool = true, Name = "$(DisplayName)", FileName = "LauncherTool.exe", Arguments = new List<string> { "$(ProjectFile)" } }
+					}
+				}
+			};
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			SequenceProjectContextService contexts = new SequenceProjectContextService(MakeSnapshot(context), ProjectContextSnapshot.Empty);
+			await using ToolCatalog catalog = CreateCatalogWithContexts(contexts,
+				new ImmediateMarketplace(MakeTool(toolId, "Mixed Tool", current: MakeCurrent(config: config))));
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
+			await contexts.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(30));
+			IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+			// Generation must first publish the workspace launch, so the drop back to one entry proves the empty snapshot was applied
+			await WaitForProfilesAsync(catalog, item, 2);
+
+			MethodInfo refresh = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			await ((Task)refresh.Invoke(catalog, new object[] { CancellationToken.None })!).WaitAsync(TimeSpan.FromSeconds(30));
+			await WaitForProfilesAsync(catalog, item, 1);
+
+			ToolLaunchProfile profile = Assert.Single(item.GetProfiles());
+			Assert.Equal("Default", profile.Name);
+			Assert.Equal(0, profile.Id.ToolDefinedIndex);
+			Assert.True(item.CanRun);
+			using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, catalog);
+			Assert.True(viewModel.ShowRun);
+		}
+
+		[Fact]
+		public async Task SavedPlainProfileSelectionSurvivesWorkspaceProfileChanges()
+		{
+			ToolId toolId = new ToolId("mixed-tool");
+			ProjectContext firstContext = MakeProjectContext("provider", "workspace-a", "Sample A");
+			ProjectContext secondContext = MakeProjectContext("provider", "workspace-b", "Sample B");
+			SequenceProjectContextService contexts = new SequenceProjectContextService(MakeSnapshot(firstContext), MakeSnapshot(firstContext, secondContext));
+			FileReference settingsFile = FileReference.Combine(_tempRoot, "SelectedProfiles.json");
+			await using ToolCatalog catalog = CreateCatalogWithContexts(contexts, new ToolLaunchSettingsService(settingsFile),
+				new ImmediateMarketplace(MakeTool(toolId, "Mixed Tool", current: MakeMixedWorkspaceCurrent())));
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
+			await contexts.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(30));
+			IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+			await WaitForProfilesAsync(catalog, item, 3);
+			ToolLaunchProfile safeMode = item.GetProfiles().Single(profile => profile.Name == "Safe Mode");
+			item.SelectProfile(safeMode.Id);
+			Assert.True(item.CanRun);
+
+			MethodInfo refresh = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			await ((Task)refresh.Invoke(catalog, new object[] { CancellationToken.None })!).WaitAsync(TimeSpan.FromSeconds(30));
+			await WaitForProfilesAsync(catalog, item, 4);
+
+			Assert.Equal(safeMode.Id, item.SelectedProfile?.Id);
+			Assert.True(item.CanRun);
+			Assert.Equal(safeMode.Id, new ToolLaunchSettingsService(settingsFile).GetSelectedProfile(toolId)?.Resolve(item.GetProfiles())?.Id);
+		}
+
+		// Startup shows cached workspace launches before the marketplace refresh finishes, including for a mixed manifest read from disk
+		[Fact]
+		public async Task CachedWorkspaceProfilesAppearAlongsidePlainProfilesBeforeMarketplaceRefreshCompletes()
+		{
+			ToolId toolId = new ToolId("mixed-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000030"));
+			DirectoryReference toolDir = WriteInstalledState(toolId, deploymentId);
+			DirectoryReference.CreateDirectory(toolDir);
+			FileReference.WriteAllText(FileReference.Combine(toolDir, "Toolbox.json"), MixedWorkspaceManifest);
+			ProjectContext cachedContext = MakeProjectContext("provider", "cached", "Cached Profile");
+			ProjectContext refreshedContext = MakeProjectContext("provider", "refreshed", "Refreshed Profile");
+			CachedBlockingProjectContextService contextService = new CachedBlockingProjectContextService(
+				MakeSnapshot(cachedContext),
+				MakeSnapshot(refreshedContext));
+			BlockingMarketplace marketplace = new BlockingMarketplace(() => { }, () => { });
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService, marketplace);
+
+			try
+			{
+				catalog.Start();
+				await marketplace.Started.WaitAsync(TimeSpan.FromSeconds(30));
+
+				Assert.False(catalog.InitialRefreshCompletedTask.IsCompleted);
+				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
+				await WaitForProfilesAsync(catalog, item, 2);
+				Assert.Collection(
+					item.GetProfiles(),
+					profile => Assert.Equal("Default", profile.Name),
+					profile => Assert.Equal(cachedContext.Id, profile.Id.ProjectContextId));
+			}
+			finally
+			{
+				marketplace.Complete();
+				contextService.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public async Task InstallingMixedWorkspaceToolGeneratesWorkspaceProfilesFromFreshCachedContexts()
+		{
+			ToolId toolId = new ToolId("mixed-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			MarketplaceToolDeployment deployment = MakeMixedWorkspaceMarketplaceDeployment("000000000000000000000003");
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService, new ImmediateMarketplace(MakeTool(toolId, "Mixed Tool", latest: deployment)));
+
+			try
+			{
+				catalog.Start();
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
+				Assert.Equal(1, contextService.RefreshCount);
+
+				IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(x => x.Id == toolId);
+				IToolProfileCatalogItem profileItem = Assert.IsAssignableFrom<IToolProfileCatalogItem>(item);
+				TaskCompletionSource installed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				item.OnItemChanged += () =>
+				{
+					if (item.Current != null && item.Pending == null && profileItem.GetProfiles().Count == 2)
+					{
+						installed.TrySetResult();
+					}
+				};
+				item.Install();
+				await installed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				Assert.Equal(1, contextService.RefreshCount);
+				Assert.Collection(
+					profileItem.GetProfiles(),
+					profile => Assert.Equal("Default", profile.Name),
+					profile => Assert.Equal(context.Id, profile.Id.ProjectContextId));
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		// Users who picked a workspace launch keep it when the tool's next version adds a plain launch
+		[Fact]
+		public async Task UpdatingWorkspaceToolToMixedManifestKeepsSavedWorkspaceChoice()
+		{
+			ToolId toolId = new ToolId("workspace-tool");
+			ProjectContext firstContext = MakeProjectContext("provider", "workspace-a", "Sample A");
+			ProjectContext secondContext = MakeProjectContext("provider", "workspace-b", "Sample B");
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(firstContext, secondContext));
+			FileReference settingsFile = FileReference.Combine(_tempRoot, "SelectedProfiles.json");
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService, new ToolLaunchSettingsService(settingsFile));
+			// This test invokes deployments directly, so automatic marketplace updates would duplicate them.
+			catalog.AutoUpdate = false;
+			MarketplaceToolDeployment workspaceDeployment = MakeWorkspaceMarketplaceDeployment("000000000000000000000003");
+			MarketplaceToolDeployment mixedDeployment = MakeMixedWorkspaceMarketplaceDeployment("000000000000000000000004");
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", latest: workspaceDeployment));
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				IToolProfileCatalogItem profileItem = Assert.IsAssignableFrom<IToolProfileCatalogItem>(item);
+				await RunMarketplaceUpdateAsync(catalog, item, workspaceDeployment);
+				await WaitForProfilesAsync(catalog, profileItem, 2);
+				ToolLaunchProfile chosen = profileItem.GetProfiles().Single(profile => profile.Id.ProjectContextId == secondContext.Id);
+				profileItem.SelectProfile(chosen.Id);
+
+				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", latest: mixedDeployment));
+				await RunMarketplaceUpdateAsync(catalog, item, mixedDeployment);
+				await WaitForProfilesAsync(catalog, profileItem, 3);
+
+				Assert.All(profileItem.GetProfiles(), profile => Assert.Equal(mixedDeployment.Id, profile.Id.DeploymentId));
+				Assert.Equal("Default", profileItem.GetProfiles()[0].Name);
+				Assert.Equal(secondContext.Id, profileItem.SelectedProfile?.Id.ProjectContextId);
+				Assert.Equal(mixedDeployment.Id, profileItem.SelectedProfile?.Id.DeploymentId);
+				Assert.True(profileItem.CanRun);
+			}
+			finally
+			{
+				await catalog.DisposeAsync();
+			}
+		}
+
+		// Until workspace launches are generated for the installed version, the plain launch is the only entry and starts directly
+		[Fact]
+		public async Task MixedToolOffersItsPlainLaunchWhileWorkspaceLaunchesAreGenerated()
+		{
+			ToolId toolId = new ToolId("mixed-tool");
+			ProjectContext context = MakeProjectContext("provider", "workspace-a", "Sample A");
+			SequenceProjectContextService contextService = new SequenceProjectContextService(MakeFreshSnapshot(context));
+			BlockingWorkspaceProfileGenerator profileGenerator = new BlockingWorkspaceProfileGenerator();
+			ToolCatalog catalog = CreateCatalogWithContexts(contextService, NullToolLaunchSettingsService.Instance, profileGenerator);
+			catalog.AutoUpdate = false;
+			MarketplaceToolDeployment deployment = MakeMixedWorkspaceMarketplaceDeployment("000000000000000000000003");
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Mixed Tool", latest: deployment));
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				IToolProfileCatalogItem profileItem = Assert.IsAssignableFrom<IToolProfileCatalogItem>(item);
+				await RunMarketplaceUpdateAsync(catalog, item, deployment, waitForPreparation: false);
+				await profileGenerator.Started.WaitAsync(TimeSpan.FromSeconds(30));
+				catalog.UpdateMainThread();
+
+				ToolLaunchProfile plain = Assert.Single(profileItem.GetProfiles());
+				Assert.Equal("Default", plain.Name);
+				Assert.True(profileItem.CanRun);
+
+				profileGenerator.Release();
+				await WaitForProfilesAsync(catalog, profileItem, 2);
+				Assert.Equal(context.Id, profileItem.GetProfiles()[1].Id.ProjectContextId);
+				Assert.False(profileItem.CanRun);
+			}
+			finally
+			{
+				profileGenerator.Release();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		static async Task RunMarketplaceUpdateAsync(ToolCatalog catalog, IToolCatalogItem item, MarketplaceToolDeployment deployment, bool waitForPreparation = true)
+		{
+			MethodInfo updateMethod = typeof(ToolCatalog).GetMethod("UpdateMarketplaceDeploymentAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			Task update = (Task)updateMethod.Invoke(catalog, new object[]
+			{
+				item,
+				deployment,
+				new ToolDeploymentInfo(deployment.Id, deployment.Version),
+				null!,
+				false,
+				null!,
+				CancellationToken.None
+			})!;
+			await update.WaitAsync(TimeSpan.FromSeconds(30));
+			if (waitForPreparation && typeof(ToolCatalog).GetField("_projectContextPreparationTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(catalog) is Task preparation)
+			{
+				await preparation.WaitAsync(TimeSpan.FromSeconds(30));
+			}
+			catalog.UpdateMainThread();
+		}
+
+		static MarketplaceToolDeployment MakeMixedWorkspaceMarketplaceDeployment(string deploymentId)
+			=> new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse(deploymentId)), "1.0")
+			{
+				ExtractAsync = (directory, _) =>
+				{
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), MixedWorkspaceManifest);
+					return Task.CompletedTask;
+				},
+			};
+
+		const string MixedWorkspaceManifest = """
+			{
+			  "runCommand": [
+			    {
+			      "name": "Default",
+			      "fileName": "Plain.exe"
+			    },
+			    {
+			      "workspaceTool": true,
+			      "name": "$(DisplayName)",
+			      "fileName": "LauncherTool.exe",
+			      "arguments": ["$(ProjectFile)"]
+			    }
+			  ]
+			}
+			""";
+
 		[Fact]
 		public async Task ContextRefreshReplacesProfilesAndRejectsStaleProfileIdentity()
 		{
@@ -9817,6 +10156,22 @@ namespace UnrealToolbox.Tests
 					Name = "$(DisplayName)",
 					FileName = "LauncherTool.exe",
 					Arguments = new List<string> { "$(ProjectFile)" }
+				}
+			});
+		}
+
+		CurrentToolDeploymentInfo MakeMixedWorkspaceCurrent()
+		{
+			return MakeCurrent(config: new ToolConfig
+			{
+				RunCommand = new ToolCommand
+				{
+					Children = new List<ToolCommand>
+					{
+						new ToolCommand { Name = "Default", FileName = "Plain.exe" },
+						new ToolCommand { WorkspaceTool = true, Name = "$(DisplayName)", FileName = "LauncherTool.exe", Arguments = new List<string> { "$(ProjectFile)" } },
+						new ToolCommand { Name = "Safe Mode", FileName = "Plain.exe", Arguments = new List<string> { "-safe" } }
+					}
 				}
 			});
 		}

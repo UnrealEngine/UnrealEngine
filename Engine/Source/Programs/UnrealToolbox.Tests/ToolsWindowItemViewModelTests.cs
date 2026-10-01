@@ -1267,6 +1267,50 @@ namespace UnrealToolbox.Tests
 			AssertProfileLoadingText("Cached profiles, refreshing workspaces...", vm.ProfileLoadingText);
 		}
 
+		// A workspace template inside a profile array still marks the tool as waiting on workspace discovery
+		[AvaloniaFact]
+		public void MixedWorkspaceToolShowsRefreshStatusWhilePlainProfileIsAvailable()
+		{
+			FakeCatalog catalog = new FakeCatalog
+			{
+				IsLoadingWorkspaceProfiles = true,
+				WorkspaceProfileLoadingStartedAt = DateTimeOffset.UtcNow,
+			};
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent(new ToolConfig
+				{
+					RunCommand = new ToolCommand
+					{
+						Children = new List<ToolCommand>
+						{
+							new ToolCommand { Name = "Default", FileName = "Tool.exe" },
+							new ToolCommand { Name = "$(DisplayName)", FileName = "Tool.exe", WorkspaceTool = true },
+						},
+					},
+				}),
+				Profiles = new[]
+				{
+					new ToolLaunchProfile
+					{
+						Id = new ToolLaunchProfileId
+						{
+							DeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
+							ToolDefinedIndex = 0,
+						},
+						Name = "Default",
+						Command = new ToolCommand { Name = "Default", FileName = "Tool.exe" },
+					},
+				},
+			};
+
+			using ToolsWindowItemViewModel vm = CreateVm(item, catalog);
+
+			Assert.True(vm.ShowProfileLoading);
+			Assert.True(vm.IsProfileRefreshing);
+			Assert.False(vm.ShowWorkspaceSettings);
+		}
+
 		[AvaloniaFact]
 		public void StaleCachedWorkspaceProfilesRemainVisibleAfterRefreshFailure()
 		{

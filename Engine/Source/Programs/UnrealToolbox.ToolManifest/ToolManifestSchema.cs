@@ -203,7 +203,7 @@ namespace UnrealToolbox
 		static void WriteRunCommandProperty(Utf8JsonWriter writer)
 		{
 			writer.WriteStartObject("runCommand");
-			writer.WriteString("description", "Command or launch profiles to run when launching the tool.");
+			writer.WriteString("description", "Command or launch profiles to run when launching the tool. A profile array can include one workspaceTool template alongside plain profiles.");
 			writer.WriteStartArray("oneOf");
 			writer.WriteStartObject();
 			writer.WriteString("$ref", "#/$defs/workspaceToolCommand");
@@ -219,11 +219,37 @@ namespace UnrealToolbox
 			writer.WriteStartObject();
 			writer.WriteString("type", "array");
 			writer.WriteNumber("minItems", 2);
+			// Plain launch profiles may sit alongside at most one workspace template, and only the template gets workspace fields
 			writer.WriteStartObject("items");
+			writer.WritePropertyName("if");
+			WriteWorkspaceTemplateCondition(writer);
+			writer.WriteStartObject("then");
+			writer.WriteString("$ref", "#/$defs/workspaceToolCommand");
+			writer.WriteEndObject();
+			writer.WriteStartObject("else");
 			writer.WriteString("$ref", "#/$defs/launchProfile");
 			writer.WriteEndObject();
 			writer.WriteEndObject();
+			writer.WritePropertyName("contains");
+			WriteWorkspaceTemplateCondition(writer);
+			writer.WriteNumber("minContains", 0);
+			writer.WriteNumber("maxContains", 1);
+			writer.WriteEndObject();
 			writer.WriteEndArray();
+			writer.WriteEndObject();
+		}
+
+		static void WriteWorkspaceTemplateCondition(Utf8JsonWriter writer)
+		{
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("workspaceTool");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("workspaceTool");
+			writer.WriteBoolean("const", true);
+			writer.WriteEndObject();
+			writer.WriteEndObject();
 			writer.WriteEndObject();
 		}
 

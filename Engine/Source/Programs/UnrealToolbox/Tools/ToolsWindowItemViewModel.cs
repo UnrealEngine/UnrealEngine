@@ -759,7 +759,7 @@ namespace UnrealToolbox
 			}
 
 			bool isWorkspaceTool = _item.Source?.Kind != ToolSourceKind.UnrealGameSync
-				&& _item.Current?.Config.RunCommand?.WorkspaceTool == true;
+				&& _item.Current?.Config.RunCommand?.GetWorkspaceTemplate() != null;
 			bool isRefreshing = isWorkspaceTool && _workspaceProfileLoading?.IsLoadingWorkspaceProfiles == true;
 			bool showStale = isWorkspaceTool
 				&& ProfileCount > 0

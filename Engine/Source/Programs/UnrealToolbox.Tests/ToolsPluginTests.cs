@@ -320,6 +320,33 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(0, directLaunchCalls);
 		}
 
+		// A mixed tool lists plain and workspace launches in order, and each entry starts exactly its own launch
+		[AvaloniaFact]
+		public void PopulateContextMenuListsMixedPlainAndWorkspaceProfilesInOrder()
+		{
+			ToolLaunchProfile plain = CreateProfile(0);
+			ToolLaunchProfile workspace = CreateProfile(1, workspace: true);
+			ToolLaunchProfile safeMode = CreateProfile(2);
+			FakeProfileCatalogItem tool = new FakeProfileCatalogItem
+			{
+				Name = "Mixed Tool",
+				Profiles = new[] { plain, workspace, safeMode },
+			};
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(tool), NullLogger<ToolsPlugin>.Instance, (_, _) => { });
+			NativeMenu menu = new NativeMenu();
+
+			plugin.PopulateContextMenu(menu);
+
+			NativeMenuItem toolMenu = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+			Assert.NotNull(toolMenu.Menu);
+			NativeMenuItem[] entries = toolMenu.Menu.Items.Cast<NativeMenuItem>().ToArray();
+			Assert.Equal(new[] { "Profile 1", "Workspace 2", "Profile 3" }, entries.Select(entry => entry.Header));
+			Assert.IsAssignableFrom<IRelayCommand>(entries[1].Command).Execute(null);
+			Assert.Equal(workspace.Id, tool.LaunchedProfileId);
+			Assert.IsAssignableFrom<IRelayCommand>(entries[2].Command).Execute(null);
+			Assert.Equal(safeMode.Id, tool.LaunchedProfileId);
+		}
+
 		[AvaloniaFact]
 		public void PopulateContextMenuPreservesCustomActionsAlongsideProfiles()
 		{
