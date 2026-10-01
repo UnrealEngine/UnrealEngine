@@ -908,7 +908,6 @@ struct MIR::Internal::FModuleAnalyzer
 			.ParameterInfo            = { Name, Association, LayerIndex },
 			.TextureIndex             = TextureReferenceIndex,
 			.SamplerSource            = SSM_FromTextureAsset,
-			.VirtualTextureLayerIndex = UINT8_MAX,
 			.bResolvedHalfPrecision   = IsLDRSamplerType(InSamplerType) && !IsHDRTexture(TextureObject),
 		};
 
@@ -1072,7 +1071,6 @@ struct MIR::Internal::FModuleAnalyzer
 		FMaterialTextureCollectionParameterInfo Info;
 		Info.ParameterInfo = FMemoryImageMaterialParameterInfo(FName(TextureCollectionUniform->ParameterName), TextureCollectionUniform->Association, TextureCollectionUniform->LayerIndex);
 		Info.TextureCollectionIndex = TextureCollectionIndex;
-		Info.bIsVirtualCollection = false;
 	#if WITH_EDITORONLY_DATA
 		Info.ShaderFrequencyMask = static_cast<EShaderFrequencyMask>(0);
 	#endif

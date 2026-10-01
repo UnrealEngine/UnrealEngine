@@ -408,11 +408,13 @@ int32 GetTextureReferenceIndex(const MIR::FModule& Module, const MIR::FValue* Va
 
 MIR::FValueRef EmitTextureUniform(MIR::FEmitter& Em, FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
 {
-	if (Texture && Texture->GetMaterialType() == MCT_TextureVirtual)
+	check(Texture);
+	const EMaterialValueType MaterialType = Texture->GetMaterialType();
+	if (MaterialType == MCT_TextureVirtual)
 	{
 		return VirtualTexture::EmitTextureUniform(Em, Name, Texture, SamplerType);
 	}
-	return Em.TextureUniform(Name, Texture, SamplerType);
+	return Em.TextureUniform(Name, Texture, MIR::FType::FromMaterialValueType(MaterialType), SamplerType);
 }
 
 static EMaterialSamplerType DemoteRegularTextureSamplerType(EMaterialSamplerType SamplerType)

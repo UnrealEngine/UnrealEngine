@@ -1578,17 +1578,6 @@ static FValueRef EmitTextureUniformPrototype(FEmitter& Em, FName Name, UObject* 
 	return EmitPrototype(Em, Proto);
 }
 
-FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
-{
-	check(Texture);
-	const EMaterialValueType MaterialType = Texture->GetMaterialType();
-	if (MaterialType == MCT_TextureVirtual)
-	{
-		return Error(TEXT("Virtual textures must be emitted by the virtual texture frontend module."));
-	}
-	return TextureUniform(Name, Texture, FType::FromMaterialValueType(MaterialType), SamplerType);
-}
-
 FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, FType Type, EMaterialSamplerType SamplerType)
 {
 	check(Texture);

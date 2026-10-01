@@ -738,8 +738,7 @@ public:
 	// The uniform will be declared onto the MaterialCompilationOutput UniformExpressionSet as a numeric parameter.
 	[[nodiscard]] UE_API FValueRef NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant);
 
-	// Emits a texture uniform value for a UTexture.
-	[[nodiscard]] UE_API FValueRef TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
+	// Emits a texture uniform value of the given texture type for a UTexture.
 	[[nodiscard]] UE_API FValueRef TextureUniform(FName Name, UTexture* Texture, FType Type, EMaterialSamplerType SamplerType);
 
 	// Overload for sparse volume textures.

@@ -589,7 +589,7 @@ public:
 	LAYOUT_FIELD(FHashedMaterialParameterInfo, ParameterInfo);
 	LAYOUT_FIELD_INITIALIZED(int32, TextureIndex, INDEX_NONE);
 	LAYOUT_FIELD(TEnumAsByte<ESamplerSourceMode>, SamplerSource);
-	LAYOUT_FIELD_INITIALIZED(uint8, VirtualTextureLayerIndex, 0u);
+	LAYOUT_FIELD_INITIALIZED(uint8, VirtualTextureLayerIndex, UINT8_MAX);
 	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 	LAYOUT_FIELD_EDITORONLY(bool, bResolvedHalfPrecision);	// Resolved mediump-vs-full decision for this binding's declared element type (Texture2D<min16float4> when true), read by GetLDRTextureType()
 };
@@ -613,7 +613,7 @@ public:
 
 	LAYOUT_FIELD(FHashedMaterialParameterInfo, ParameterInfo);
 	LAYOUT_FIELD(int32, TextureCollectionIndex);
-	LAYOUT_FIELD(bool, bIsVirtualCollection);
+	LAYOUT_FIELD_INITIALIZED(bool, bIsVirtualCollection, false);
 	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
