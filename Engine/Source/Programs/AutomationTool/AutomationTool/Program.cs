@@ -330,6 +330,7 @@ namespace AutomationToolDriver
 				{"-AllowStdOutLogVerbosity", ""},
 				{"-NoAutoSDK", ""},
 				{"-CompileOnly", "Run without a command to compile all out-of-date script modules."},
+				{"-CleanScriptModules", "Delete the build output and intermediate files of every script module and of the projects they reference, so that they are rebuilt from scratch. Without a command, it only cleans."},
 				{"-Compile", "Force all script modules to be compiled"},
 				{"-NoCompile", "Do not attempt to compile any script modules - attempts to run with whatever is up to date" },
 				{"-IgnoreBuildRecords", "Ignore build records (Intermediate/ScriptModule/ProjectName.json) files when determining if script modules are up to date" },
@@ -373,7 +374,8 @@ namespace AutomationToolDriver
 				AutomationToolCommandLine.CommandsToExecute.Count > 0 ||
 				AutomationToolCommandLine.IsSetGlobal("-Help") ||
 				AutomationToolCommandLine.IsSetGlobal("-List") ||
-				AutomationToolCommandLine.IsSetGlobal("-CompileOnly");
+				AutomationToolCommandLine.IsSetGlobal("-CompileOnly") ||
+				AutomationToolCommandLine.IsSetGlobal("-CleanScriptModules");
 			if (AutomationToolCommandLine.CommandsToExecute.Count > 0)
 			{
 				Logger.LogDebug("Found {NumScripts} scripts to execute:", AutomationToolCommandLine.CommandsToExecute.Count);
@@ -547,6 +549,35 @@ namespace AutomationToolDriver
 			List<CommandInfo> Commands = AutomationToolCommandLine.IsSetGlobal("-List")
 				? null
 				: AutomationToolCommandLine.CommandsToExecute;
+
+			if (AutomationToolCommandLine.IsSetGlobal("-CleanScriptModules"))
+			{
+				// On its own this only cleans. Anything else asked for rebuilds as usual, since the outputs it would
+				// have found up to date are gone, which rules out -NoCompile.
+				bool bOnlyClean = AutomationToolCommandLine.CommandsToExecute.Count == 0 &&
+					!AutomationToolCommandLine.IsSetGlobal("-CompileOnly") &&
+					!AutomationToolCommandLine.IsSetGlobal("-List") &&
+					!AutomationToolCommandLine.IsSetGlobal("-Help");
+				if (bNoCompile && !bOnlyClean)
+				{
+					Logger.LogError("-CleanScriptModules with -NoCompile can only be run on its own, since nothing would rebuild the script modules it deletes");
+					return ExitCode.Error_Arguments;
+				}
+
+				// The running application's directory holds the host's own copies of the assemblies script modules
+				// reference, so nothing may delete it.
+				DirectoryReference HostDirectory = new FileReference(Assembly.GetEntryAssembly()!.GetOriginalLocation()).Directory;
+				if (!CompileScriptModule.CleanScriptModules(Rules.RulesFileType.AutomationModule, ScriptsForProject, AdditionalScriptDirs, AutomationProjects, [HostDirectory], Logger))
+				{
+					return ExitCode.Error_Unknown;
+				}
+
+				if (bOnlyClean)
+				{
+					return ExitCode.Success;
+				}
+			}
+
 			bool bBuildSuccess;
 			HashSet<FileReference> ScriptModuleAssemblyPaths = CompileScriptModule.InitializeScriptModules(
 					Rules.RulesFileType.AutomationModule,

@@ -33,6 +33,7 @@
     <Project Path="../Shared/EpicGames.Horde.Tests/EpicGames.Horde.Tests.csproj" />
     <Project Path="../Shared/EpicGames.IoHash.Tests/EpicGames.IoHash.Tests.csproj" />
     <Project Path="../Shared/EpicGames.LogMatchers.Tests/EpicGames.LogMatchers.Tests.csproj" />
+    <Project Path="../Shared/EpicGames.MsBuild.Tests/EpicGames.MsBuild.Tests.csproj" />
     <Project Path="../Shared/EpicGames.OpenTelemetry.Exporters.Tests/EpicGames.OpenTelemetry.Exporters.Tests.csproj" />
     <Project Path="../Shared/EpicGames.Serialization.Tests/EpicGames.Serialization.Tests.csproj" />
     <Project Path="../Shared/EpicGames.SourceGenerators.Tests/EpicGames.SourceGenerators.Tests.csproj" />

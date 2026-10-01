@@ -103,6 +103,7 @@ namespace EpicGames.Core
 							{
 								// The assembly no longer exists on disk, so remove it from our cache.
 								s_assemblyLocationCache.Remove(assemblyName);
+								s_assemblyWriteTimes.Remove(assemblyName);
 							}
 						}
 					}

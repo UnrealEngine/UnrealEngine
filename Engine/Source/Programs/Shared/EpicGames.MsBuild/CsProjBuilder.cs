@@ -84,27 +84,7 @@ namespace EpicGames.MsBuild
 			IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties, ILogger logger)
 		{
 			Stopwatch stopwatch = Stopwatch.StartNew();
-			FileReference csharpTargetsFile = FileReference.Combine(hook.EngineDirectory, "Source", "Programs", "Shared", "UnrealEngine.CSharp.targets");
-			Dictionary<string, string> globalProperties = new()
-			{
-				{ "EngineDir", hook.EngineDirectory.FullName },
-				{ "EnginePath", hook.EngineDirectory.FullName },
-				{ "EpicGamesMsBuild", "true" },
-				{ "CustomAfterMicrosoftCommonProps", csharpTargetsFile.FullName },
-				{ "UnrealEngineCSharpTargetsImported", "true" },
-				{ "NoWarn", "$(NoWarn);MSB3026;NETSDK1206".Replace(";", "%3B", StringComparison.Ordinal) },
-				{ "EpicGamesIncludeGauntletPlugins", "false" }, // The Gauntlet plugin-script globs walk the entire Plugins tree during evaluation (8-12s, see Gauntlet.Automation.csproj) and match no files; obsolete as of UE 5.8
-#if DEBUG
-				{ "Configuration", "Debug" },
-#else
-				{ "Configuration", "Development" },
-#endif
-			};
-
-			foreach (KeyValuePair<string, IEnumerable<string>> customProperty in customGlobalProperties)
-			{
-				globalProperties.Add(customProperty.Key, String.Join("%3B", customProperty.Value));
-			}
+			Dictionary<string, string> globalProperties = CreateGlobalProperties(hook, customGlobalProperties);
 
 			ConcurrentDictionary<FileReference, CsProjBuildRecordEntry> buildRecords = new(hook.ValidBuildRecords);
 
@@ -149,46 +129,9 @@ namespace EpicGames.MsBuild
 				{
 					string projectPath = Path.GetFullPath(foundProject.FullName);
 
-					Project project;
-					// Microsoft.Build.Evaluation.Project doesn't give a lot of useful information if this fails,
-					// so make sure to print our own diagnostic info if something goes wrong
-					try
+					Project? project = LoadProject(projectPath, globalProperties, projectCollection, logger);
+					if (project == null)
 					{
-						project = new Project(projectPath, globalProperties, toolsVersion: null, projectCollection: projectCollection);
-
-						HashSet<string> targetFrameworks = [.. (project.GetProperty("TargetFrameworks")?.EvaluatedValue ?? String.Empty)
-							.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
-						if (targetFrameworks.Count > 0)
-						{
-							Dictionary<string, string> innerProps = project.GlobalProperties.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
-#if NET10_0_OR_GREATER
-							if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net10.0"))
-							{
-								innerProps["TargetFramework"] = "net10.0";
-							}
-#endif
-#if NET9_0_OR_GREATER
-							if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net9.0"))
-							{
-								innerProps["TargetFramework"] = "net9.0";
-							}
-#endif
-#if NET8_0_OR_GREATER
-							if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net8.0"))
-							{
-								innerProps["TargetFramework"] = "net8.0";
-							}
-#endif
-							if (!innerProps.ContainsKey("TargetFramework"))
-							{
-								innerProps["TargetFramework"] = targetFrameworks.Order().Last();
-							}
-							project = new Project(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection);
-						}
-					}
-					catch (Microsoft.Build.Exceptions.InvalidProjectFileException iPFEx)
-					{
-						logger.LogWarning(iPFEx, "Could not load project file {ProjectPath}: {Message}", projectPath, iPFEx.BaseMessage);
 						return;
 					}
 
@@ -675,6 +618,103 @@ namespace EpicGames.MsBuild
 			return dotnetProcess.ExitCode == 0;
 		}
 
+		/// <summary>
+		/// Creates the global properties every project is evaluated and built with
+		/// </summary>
+		/// <param name="hook">Interface to fetch data about the building environment</param>
+		/// <param name="customGlobalProperties">Additional MSBuild global properties. Each value is joined into a semicolon-delimited property value.</param>
+		internal static Dictionary<string, string> CreateGlobalProperties(
+			CsProjBuildHook hook,
+			IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties)
+		{
+			FileReference csharpTargetsFile = FileReference.Combine(hook.EngineDirectory, "Source", "Programs", "Shared", "UnrealEngine.CSharp.targets");
+			Dictionary<string, string> globalProperties = new()
+			{
+				{ "EngineDir", hook.EngineDirectory.FullName },
+				{ "EnginePath", hook.EngineDirectory.FullName },
+				{ "EpicGamesMsBuild", "true" },
+				{ "CustomAfterMicrosoftCommonProps", csharpTargetsFile.FullName },
+				{ "UnrealEngineCSharpTargetsImported", "true" },
+				{ "NoWarn", "$(NoWarn);MSB3026;NETSDK1206".Replace(";", "%3B", StringComparison.Ordinal) },
+				// The Gauntlet plugin-script globs walk the entire Plugins tree during evaluation
+				// (8-12s, see Gauntlet.Automation.csproj) and match no files; obsolete as of UE 5.8
+				{ "EpicGamesIncludeGauntletPlugins", "false" }, 
+#if DEBUG
+				{ "Configuration", "Debug" },
+#else
+				{ "Configuration", "Development" },
+#endif
+			};
+
+			foreach (KeyValuePair<string, IEnumerable<string>> customProperty in customGlobalProperties)
+			{
+				globalProperties.Add(customProperty.Key, String.Join("%3B", customProperty.Value));
+			}
+			return globalProperties;
+		}
+
+		/// <summary>
+		/// Evaluates a project, choosing the same target framework for a multi-targeted project that the build does
+		/// </summary>
+		/// <param name="projectPath">Full path to the project</param>
+		/// <param name="globalProperties">Global properties, from <see cref="CreateGlobalProperties"/></param>
+		/// <param name="projectCollection">Collection to evaluate the project in</param>
+		/// <param name="logger">Destination logger</param>
+		/// <returns>The evaluated project, or null if it could not be loaded, which has been logged</returns>
+		internal static Project? LoadProject(
+			string projectPath,
+			Dictionary<string, string> globalProperties,
+			ProjectCollection projectCollection,
+			ILogger logger)
+		{
+			// Microsoft.Build.Evaluation.Project doesn't give a lot of useful information if this fails,
+			// so make sure to print our own diagnostic info if something goes wrong
+			try
+			{
+				Project project = new(projectPath, globalProperties, toolsVersion: null, projectCollection: projectCollection);
+
+				HashSet<string> targetFrameworks = [.. (project.GetProperty("TargetFrameworks")?.EvaluatedValue ?? String.Empty)
+					.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
+				if (targetFrameworks.Count > 0)
+				{
+					Dictionary<string, string> innerProps = project.GlobalProperties.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+					if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net10.0"))
+					{
+						innerProps["TargetFramework"] = "net10.0";
+					}
+					if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net9.0"))
+					{
+						innerProps["TargetFramework"] = "net9.0";
+					}
+					if (!innerProps.ContainsKey("TargetFramework") && targetFrameworks.Contains("net8.0"))
+					{
+						innerProps["TargetFramework"] = "net8.0";
+					}
+					if (!innerProps.ContainsKey("TargetFramework"))
+					{
+						innerProps["TargetFramework"] = targetFrameworks.Order().Last();
+					}
+					project = new Project(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection);
+				}
+				return project;
+			}
+			catch (Microsoft.Build.Exceptions.InvalidProjectFileException iPFEx)
+			{
+				logger.LogWarning(iPFEx, "Could not load project file {ProjectPath}: {Message}", projectPath, iPFEx.BaseMessage);
+				return null;
+			}
+		}
+
+		/// <summary>
+		/// Gets the name of the global mutex held while building, so that no two processes build or clean the same
+		/// engine's projects at once
+		/// </summary>
+		/// <param name="hook">Interface to fetch data about the building environment</param>
+		internal static string GetBuildMutexName(CsProjBuildHook hook)
+		{
+			return $"Global\\CsProj_{Sha1Hash.Compute(Encoding.Default.GetBytes(hook.EngineDirectory.FullName))}";
+		}
+
 		private static async Task<bool> RunDotnetBuildAsync(IEnumerable<FileReference> projects, Dictionary<string, string> globalProperties, CsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
 		{
 			if (!projects.Any())
@@ -683,7 +723,7 @@ namespace EpicGames.MsBuild
 			}
 
 			// Acquire a mutex to prevent running builds from different processes concurrently
-			Task<IDisposable> mutexTask = SingleInstanceMutex.AcquireAsync($"Global\\CsProj_{Sha1Hash.Compute(Encoding.Default.GetBytes(hook.EngineDirectory.FullName))}", cancellationToken);
+			Task<IDisposable> mutexTask = SingleInstanceMutex.AcquireAsync(GetBuildMutexName(hook), cancellationToken);
 
 			Task delayTask = Task.Delay(TimeSpan.FromSeconds(1.0), cancellationToken);
 			if (Task.WhenAny(mutexTask, delayTask) == delayTask)

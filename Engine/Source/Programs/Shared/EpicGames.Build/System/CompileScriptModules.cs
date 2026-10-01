@@ -171,32 +171,8 @@ namespace UnrealBuildBase
 			string? ScriptsForProjectFileName, List<string>? AdditionalScriptsFolders, List<string>? AutomationProjectIncludeFilter, bool bForceCompile, bool bNoCompile, bool bUseBuildRecords,
 			out bool bBuildSuccess, ILogger Logger)
 		{
-			Stopwatch Timer = Stopwatch.StartNew();
-			List<DirectoryReference> GameDirectories = GetGameDirectories(ScriptsForProjectFileName, Logger);
-			List<DirectoryReference> AdditionalDirectories = GetAdditionalDirectories(AdditionalScriptsFolders);
-			List<DirectoryReference> GameBuildDirectories = GetAdditionalBuildDirectories(GameDirectories);
-
-			// List of directories used to locate Intermediate/ScriptModules dirs for writing build records
-			List<DirectoryReference> BaseDirectories =
-			[
-				Unreal.EngineDirectory,
-				.. GameDirectories,
-				.. AdditionalDirectories,
-			];
-			BaseDirectories = [.. BaseDirectories.Distinct()];
-			Logger.LogDebug("Find {Count} directories time: {TimeSeconds:0.00} s", BaseDirectories.Count, Timer.Elapsed.TotalSeconds);
-
-			Timer.Restart();
-			HashSet<FileReference> FoundProjects =
-				[.. Rules.FindAllRulesSourceFiles(RulesFileType,
-				// Project scripts require source engine builds
-				GameFolders: Unreal.IsEngineInstalled() ? GameDirectories : [],
-				ForeignPlugins: null, AdditionalSearchPaths: [.. AdditionalDirectories, .. GameBuildDirectories])];
-			if (AutomationProjectIncludeFilter != null && AutomationProjectIncludeFilter.Count > 0)
-			{
-				FoundProjects = [.. FoundProjects.Where(x => (AutomationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase)))];
-			}
-			Logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", FoundProjects.Count, Timer.Elapsed.TotalSeconds);
+			HashSet<FileReference> FoundProjects = FindScriptModuleProjects(RulesFileType, ScriptsForProjectFileName, AdditionalScriptsFolders, AutomationProjectIncludeFilter,
+				out List<DirectoryReference> BaseDirectories, Logger);
 
 			BuildFlags BuildFlags = BuildFlags.None;
 			if (bForceCompile)
@@ -268,6 +244,81 @@ namespace UnrealBuildBase
 			}
 
 			return GetTargetPaths(BuildResults);
+		}
+
+		/// <summary>
+		/// Deletes the build output and intermediate files of the script modules that <see cref="InitializeScriptModules"/>
+		/// would build, and of every project they reference.
+		/// </summary>
+		/// <param name="RulesFileType">Type of script modules to clean</param>
+		/// <param name="ScriptsForProjectFileName"></param>
+		/// <param name="AdditionalScriptsFolders"></param>
+		/// <param name="AutomationProjectIncludeFilter"></param>
+		/// <param name="ProtectedDirectories">Directories that cannot be deleted (including their ancestors)</param>
+		/// <param name="Logger">Logger for output</param>
+		/// <returns>True if every project was evaluated and everything to be deleted was actually deleted</returns>
+		public static bool CleanScriptModules(
+			Rules.RulesFileType RulesFileType,
+			string? ScriptsForProjectFileName,
+			List<string>? AdditionalScriptsFolders,
+			List<string>? AutomationProjectIncludeFilter,
+			IEnumerable<DirectoryReference> ProtectedDirectories,
+			ILogger Logger)
+		{
+			if (Unreal.IsEngineInstalled())
+			{
+				Logger.LogError("Script modules cannot be cleaned in an installed engine, whose own script modules are precompiled and cannot be rebuilt");
+				return false;
+			}
+
+			HashSet<FileReference> FoundProjects = FindScriptModuleProjects(
+				RulesFileType,
+				ScriptsForProjectFileName,
+				AdditionalScriptsFolders,
+				AutomationProjectIncludeFilter,
+				out _,
+				Logger);
+
+			// A build record left behind is harmless, since a record whose target has been deleted is invalid, and
+			// the next build deletes it.
+			Logger.LogInformation("Cleaning {Count} script modules and the projects they reference...", FoundProjects.Count);
+			return Clean(FoundProjects, new Hook(Logger, RulesFileType), ProtectedDirectories, Logger);
+		}
+
+		/// <summary>
+		/// Finds the script module projects to build, and the base directories whose Intermediate folders hold their build
+		/// records
+		/// </summary>
+		static HashSet<FileReference> FindScriptModuleProjects(Rules.RulesFileType RulesFileType, string? ScriptsForProjectFileName, List<string>? AdditionalScriptsFolders,
+			List<string>? AutomationProjectIncludeFilter, out List<DirectoryReference> BaseDirectories, ILogger Logger)
+		{
+			Stopwatch Timer = Stopwatch.StartNew();
+			List<DirectoryReference> GameDirectories = GetGameDirectories(ScriptsForProjectFileName, Logger);
+			List<DirectoryReference> AdditionalDirectories = GetAdditionalDirectories(AdditionalScriptsFolders);
+			List<DirectoryReference> GameBuildDirectories = GetAdditionalBuildDirectories(GameDirectories);
+
+			// List of directories used to locate Intermediate/ScriptModules dirs for writing build records
+			BaseDirectories =
+			[
+				Unreal.EngineDirectory,
+				.. GameDirectories,
+				.. AdditionalDirectories,
+			];
+			BaseDirectories = [.. BaseDirectories.Distinct()];
+			Logger.LogDebug("Find {Count} directories time: {TimeSeconds:0.00} s", BaseDirectories.Count, Timer.Elapsed.TotalSeconds);
+
+			Timer.Restart();
+			HashSet<FileReference> FoundProjects =
+				[.. Rules.FindAllRulesSourceFiles(RulesFileType,
+				// Project scripts require source engine builds
+				GameFolders: Unreal.IsEngineInstalled() ? GameDirectories : [],
+				ForeignPlugins: null, AdditionalSearchPaths: [.. AdditionalDirectories, .. GameBuildDirectories])];
+			if (AutomationProjectIncludeFilter != null && AutomationProjectIncludeFilter.Count > 0)
+			{
+				FoundProjects = [.. FoundProjects.Where(x => (AutomationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase)))];
+			}
+			Logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", FoundProjects.Count, Timer.Elapsed.TotalSeconds);
+			return FoundProjects;
 		}
 
 		/// <summary>
@@ -427,6 +478,21 @@ namespace UnrealBuildBase
 			IReadOnlyDictionary<string, IEnumerable<string>>? CustomGlobalProperties, ILogger Logger)
 		{
 			return CsProjBuilder.Build(FoundProjects, bForceCompile, out bBuildSuccess, Hook, BaseDirectories, CustomGlobalProperties ?? ImmutableDictionary<string, IEnumerable<string>>.Empty, Logger);
+		}
+
+		/// <summary>
+		/// This method exists purely to prevent EpicGames.MsBuild from being loaded until the absolute last moment.
+		/// If it is placed in the caller directly, then when the caller is invoked, the assembly will be loaded resulting
+		/// in the possible Microsoft.Build.Framework load issue later on is this method isn't invoked.
+		/// </summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static bool Clean(
+			HashSet<FileReference> FoundProjects,
+			CsProjBuildHook Hook,
+			IEnumerable<DirectoryReference> ProtectedDirectories,
+			ILogger Logger)
+		{
+			return CsProjCleaner.Clean(FoundProjects, Hook, ImmutableDictionary<string, IEnumerable<string>>.Empty, ProtectedDirectories, Logger);
 		}
 
 		/// <summary>
