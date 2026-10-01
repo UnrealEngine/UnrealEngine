@@ -193,22 +193,6 @@ struct FD3D12PayloadBaseFixLayout
 	virtual ~FD3D12PayloadBaseFixLayout() = default;
 };
 
-struct FD3D12PresentArgs
-{
-	//Sync event -> Present called
-	FGraphEventRef	PresentEvent;
-
-	// In params
-	FD3D12Viewport*	DrawingViewport = nullptr;
-	uint64 FrameCounter = 0;
-	bool bLockToVsync = false;
-
-	inline bool IsValid() const
-	{
-		return DrawingViewport != nullptr;
-	}
-};
-
 // A single unit of work (specific to a single GPU node and queue type) to be processed by the submission thread.
 struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 {
@@ -286,8 +270,6 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 
 	FD3D12BatchedPayloadObjects BatchedObjects;
 
-	FD3D12PresentArgs PresentArgs;
-
 #if WITH_RHI_BREADCRUMBS
 	FRHIBreadcrumbRange BreadcrumbRange {};
 	TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators {};
@@ -325,7 +307,6 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 		return RequiresQueueFenceSignal()
 			|| ManualFencesToSignal.Num() > 0
 			|| SubmissionEvent != nullptr
-			|| PresentArgs.IsValid()
 			|| EndFrameEvent.IsSet();
 	}
 

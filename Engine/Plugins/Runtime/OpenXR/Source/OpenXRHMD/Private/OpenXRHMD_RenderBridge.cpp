@@ -20,39 +20,12 @@ bool FOpenXRRenderBridge::Present(FRHIViewport* Viewport, IRHICommandContext& RH
 	return bNeedsNativePresent;
 }
 
-bool FOpenXRRenderBridge::PresentOnSubmissionThread(int32& InOutSyncInterval)
-{
-	bool bNeedsNativePresent = true;
-
-	if (OpenXRHMD)
-	{
-		HMDOnFinishRendering_SubmissionThread();
-		bNeedsNativePresent = !OpenXRHMD->IsStandaloneStereoOnlyDevice();
-	}
-
-	InOutSyncInterval = 0; // VSync off
-
-	return bNeedsNativePresent;
-}
-
 void FOpenXRRenderBridge::HMDOnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 {
 	if (OpenXRHMD)
 	{
 		check(IsInRenderingThread() || IsInRHIThread());
 		OpenXRHMD->OnFinishRendering(&RHICmdContext);
-	}
-}
-
-void FOpenXRRenderBridge::HMDOnFinishRendering_SubmissionThread()
-{
-	if (OpenXRHMD)
-	{
-		check(!IsInRenderingThread() && !IsInRHIThread());
-		check(OpenXRHMD->RuntimeRequiresRHIContext() == false);
-		
-		IRHICommandContext* RHIContext = nullptr;
-		OpenXRHMD->OnFinishRendering(RHIContext);
 	}
 }
 

@@ -378,9 +378,6 @@ public:
 		}
 	}
 
-	// Set the Present Params in the context for the Submission Thread to call the native Present
-	void SetPresent(FD3D12PresentArgs& PresentArgs);
-
 	// Flushes any pending commands in this context to the GPU.
 	void FlushCommands(ED3D12FlushFlags FlushFlags = ED3D12FlushFlags::None);
 

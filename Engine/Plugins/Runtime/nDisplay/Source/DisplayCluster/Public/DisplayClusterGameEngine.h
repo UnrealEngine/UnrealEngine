@@ -86,9 +86,6 @@ private:
 	 */
 	void PendingLevelUpdate(FWorldContext& Context, float DeltaSeconds);
 
-	/** Sets up CVars */
-	void ModifyCVars();
-
 private:
 
 	FDisplayClusterConfigurationDiagnostics Diagnostics;

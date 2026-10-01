@@ -45,23 +45,6 @@ public:
 	 */
 	void ConditionalResetSwapChain(bool bIgnoreFocus);
 
-	/** Schedule Present from the RHI Thread to the Submission Thread
-	* Returns true if Present was correctly setup.
-	*/
-	bool SchedulePresent(class FD3D12CommandContextBase* BaseContext, const FRHIPresentArgsWithStats& InPresentArgs);
-	
-	/** Presents the swap chain on the Submission Thread
-	*/
-	void PresentOnSubmissionThread(FD3D12PresentArgs& PresentArgs);
-
-	/** Wait for the last Present to be called from the Submission Thread
-	*/
-	void WaitForLastPresent() const;
-
-	/** Signal that the Presents on the device has been completed and the backbuffer index has been update
-	*/
-	FGraphEventRef			PresentEvent;
-
 	/** Presents the swap chain.
 	 * Returns true if Present was done by Engine.
 	 */
@@ -84,15 +67,10 @@ public:
 #endif
 	}
 
-	FD3D12Texture* GetBackBuffer_RHIThread(bool bWaitForLastPresent = true) const;
+	FD3D12Texture* GetBackBuffer_RHIThread() const;
 
-	FD3D12Texture* GetSDRBackBuffer_RHIThread(bool bWaitForLastPresent = true) const
+	FD3D12Texture* GetSDRBackBuffer_RHIThread() const
 	{
-		if (bWaitForLastPresent)
-		{
-			WaitForLastPresent();
-		}
-
 #if D3D12RHI_USE_SDR_BACKBUFFER
 		if (PixelFormat != SDRPixelFormat)
 		{
@@ -167,11 +145,6 @@ private:
 #if D3D12RHI_USE_DUMMY_BACKBUFFER
 	FD3D12Texture* CreateDummyBackBufferTextures(FD3D12Adapter* InAdapter, EPixelFormat InPixelFormat, uint32 InSizeX, uint32 InSizeY);
 #endif
-
-	/**
-	 * Presents the swap chain checking the return result.
-	 */
-	void PresentChecked(int32 SyncInterval);
 
 	/**
 	 * Presents the backbuffer to the viewport window.

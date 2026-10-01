@@ -4588,13 +4588,6 @@ public:
 	// Present.  Must match value previously returned by NeedsNativePresent for this frame.
 	virtual bool Present(FRHIViewport* Viewport, IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) { check(false); return true; };
 
-	// Called from Submission thread to perform custom present.
-	// @param InOutSyncInterval - in out param, indicates if vsync is on (>0) or off (==0).
-	// @return	true if native Present should be also be performed; false otherwise. If it returns
-	// true, then InOutSyncInterval could be modified to switch between VSync/NoVSync for the normal 
-	// Present.  Must match value previously returned by NeedsNativePresent for this frame.
-	virtual bool PresentOnSubmissionThread(int32& InOutSyncInterval) { check(false); return true; };
-
 	// Called after native Present has been called
 	virtual void PostPresent() {};
 

@@ -38,7 +38,6 @@ protected:
 	}
 
 	virtual bool Present(FRHIViewport* RHIViewport, IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) override;
-	virtual bool PresentOnSubmissionThread(int32& InOutSyncInterval) override;
 	virtual void PostPresent() override;
 	virtual void OnBackBufferResize() override;
 

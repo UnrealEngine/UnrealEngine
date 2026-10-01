@@ -64,12 +64,6 @@ bool FDisplayClusterPresentationBase::Present(FRHIViewport* ViewportRHI, IRHICom
 	return bNeedPresent;
 }
 
-bool FDisplayClusterPresentationBase::PresentOnSubmissionThread(int32& InOutSyncInterval)
-{
-	checkNoEntry(); // @todo not currently supported - fix this
-	return true;
-}
-
 void FDisplayClusterPresentationBase::PostPresent()
 {
 	// Notify native frame presentation has been done
