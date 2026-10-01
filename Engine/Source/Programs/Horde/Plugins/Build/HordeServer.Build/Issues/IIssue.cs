@@ -79,6 +79,16 @@ namespace HordeServer.Issues
 		public DateTime? NominatedAt { get; }
 
 		/// <summary>
+		/// User assigned as the triage owner (investigator)
+		/// </summary>
+		public UserId? TriageOwnerId { get; }
+
+		/// <summary>
+		/// Time at which the triage owner was assigned
+		/// </summary>
+		public DateTime? TriageAssignedAt { get; }
+
+		/// <summary>
 		/// Time at which the issue was acknowledged
 		/// </summary>
 		public DateTime? AcknowledgedAt { get; }

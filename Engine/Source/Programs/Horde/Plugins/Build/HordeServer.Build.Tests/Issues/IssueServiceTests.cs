@@ -17,6 +17,7 @@ using EpicGames.Horde.Storage;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using EpicGames.Perforce;
+using HordeServer.Auditing;
 using HordeServer.Issues;
 using HordeServer.Jobs;
 using HordeServer.Logs;
@@ -4108,6 +4109,26 @@ namespace HordeServer.Tests.Issues
 				int change = suspect.CommitId.GetPerforceChange();
 				Assert.IsTrue(uniqueCommits.Add(change), $"No duplicate suspects should exist for CL {change}");
 			}
+		}
+
+		[TestMethod]
+		public async Task TriageOwnerChangesAreAuditLoggedAsync()
+		{
+			IIssue issue = await IssueCollection.AddIssueAsync("Triage owner audit test");
+
+			Assert.IsTrue(await IssueService.UpdateIssueAsync(issue.Id, triageOwnerId: BobId, initiatedById: JerryId));
+			Assert.IsTrue(await IssueService.UpdateIssueAsync(issue.Id, triageOwnerId: UserId.Empty, initiatedById: JerryId));
+
+			IAuditLogChannel<int> auditLog = IssueCollection.GetLogger(issue.Id);
+			await auditLog.FlushAsync();
+			List<string> messages = new List<string>();
+			await foreach (IAuditLogMessage message in auditLog.FindAsync())
+			{
+				messages.Add(message.Data);
+			}
+
+			Assert.IsTrue(messages.Any(x => x.Contains("Triage owner is Bob", StringComparison.Ordinal) && x.Contains(BobId.ToString(), StringComparison.Ordinal)), "Assigning a triage owner should be audit logged");
+			Assert.IsTrue(messages.Any(x => x.Contains("Triage owner was cleared", StringComparison.Ordinal)), "Clearing the triage owner should be audit logged");
 		}
 	}
 }

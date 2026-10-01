@@ -86,6 +86,12 @@ namespace HordeServer.Issues
 			public DateTime? NominatedAt { get; set; }
 
 			[BsonIgnoreIfNull]
+			public UserId? TriageOwnerId { get; set; }
+
+			[BsonIgnoreIfNull]
+			public DateTime? TriageAssignedAt { get; set; }
+
+			[BsonIgnoreIfNull]
 			public DateTime? AcknowledgedAt { get; set; }
 
 			[BsonIgnoreIfNull]
@@ -1029,6 +1035,18 @@ namespace HordeServer.Issues
 				}
 			}
 
+			if (newIssue.TriageOwnerId != oldIssue.TriageOwnerId)
+			{
+				if (newIssue.TriageOwnerId == null)
+				{
+					issueLogger.LogInformation("Triage owner was cleared");
+				}
+				else
+				{
+					issueLogger.LogInformation("Triage owner is {UserName} ({UserId})", await GetUserNameAsync(newIssue.TriageOwnerId, cancellationToken), newIssue.TriageOwnerId);
+				}
+			}
+
 			if (newIssue.RootCauseCategory != oldIssue.RootCauseCategory)
 			{
 				issueLogger.LogInformation("Changed root cause category to \"{Category}\"", newIssue.RootCauseCategory);
@@ -1469,6 +1487,19 @@ namespace HordeServer.Issues
 					{
 						updates.Add(Builders<IssueDocument>.Update.Unset(x => x.AcknowledgedAt!));
 					}
+				}
+			}
+			if (options.TriageOwnerId != null)
+			{
+				if (options.TriageOwnerId.Value == UserId.Empty)
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.TriageOwnerId!));
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.TriageAssignedAt!));
+				}
+				else
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.TriageOwnerId!, options.TriageOwnerId.Value));
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.TriageAssignedAt, DateTime.UtcNow));
 				}
 			}
 			if (options.FixCommitId != null)

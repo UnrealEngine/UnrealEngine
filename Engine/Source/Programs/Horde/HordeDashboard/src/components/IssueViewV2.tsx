@@ -1606,6 +1606,15 @@ const IssueSummaryPanel: React.FC = () => {
       })
    }
 
+   if (issue.triageOwnerInfo) {
+      items.push({
+         title: "Triage Owner",
+         text: issue.triageAssignedAt
+            ? `${issue.triageOwnerInfo.name} on ${getShortNiceTime(issue.triageAssignedAt, true, true)}`
+            : issue.triageOwnerInfo.name
+      })
+   }
+
    const jiraIssue = details.jiraIssue;
 
    let jiraAssignee = jiraIssue?.assigneeDisplayName ?? "";
@@ -2049,6 +2058,7 @@ const IssueCommandBar: React.FC<{ openModify?: boolean, onModifyClose?: () => vo
    const [quarantineShown, setQuarantineShown] = useState(false);
    const [forceCloseShown, setForceCloseShown] = useState(false);
    const [testFixShown, setTestFixShown] = useState(false);
+   const [triageOwnerShown, setTriageOwnerShown] = useState(false);
 
    const issue = details.issue!;
 
@@ -2149,6 +2159,38 @@ const IssueCommandBar: React.FC<{ openModify?: boolean, onModifyClose?: () => vo
          iconProps: { iconName: issue.resolvedAt ? "Endorsed" : "Pulse" },
          subMenuProps: {
             items: statusList
+         }
+      }
+   ];
+
+   // build up triage owner list
+   const triageOwnerText = issue.triageOwnerInfo?.name ? `Triage: ${issue.triageOwnerInfo.name}` : "Triage Owner";
+   const triageOwnerList: IContextualMenuItem[] = [{
+      key: 'triage_assign',
+      iconProps: { iconName: "UserFollowed" },
+      text: issue.triageOwnerInfo ? 'Change Triage Owner' : "Assign Triage Owner",
+      onClick: () => { setTriageOwnerShown(true); }
+   }];
+   if (issue.triageOwnerInfo) {
+      triageOwnerList.push({
+         key: 'triage_clear',
+         iconProps: { iconName: "UserRemove" },
+         text: 'Clear Triage Owner',
+         onClick: () => {
+            backend.updateIssue(issue.id, { triageOwnerId: "" })
+               .then(() => details.refresh(issue.id))
+               .catch(reason => console.error(reason));
+         }
+      });
+   }
+
+   const triageOwnerItems: ICommandBarItemProps[] = [
+      {
+         key: 'triage_owner_items',
+         text: triageOwnerText,
+         iconProps: { iconName: "Search" },
+         subMenuProps: {
+            items: triageOwnerList
          }
       }
    ];
@@ -2280,6 +2322,7 @@ const IssueCommandBar: React.FC<{ openModify?: boolean, onModifyClose?: () => vo
       {quarantineShown && <IssueQuarantineModal onClose={() => { setQuarantineShown(false) }} />}
       {forceCloseShown && <IssueForceCloseModal onClose={() => { setForceCloseShown(false) }} />}
       {testFixShown && <TestFixModal onClose={() => { setTestFixShown(false) }} />}
+      {triageOwnerShown && <AssignTriageOwnerModal onClose={() => { setTriageOwnerShown(false) }} />}
       <Stack horizontal>
          <Stack>
             <Stack styles={{ root: { paddingBottom: 0, paddingRight: 32 } }}>
@@ -2306,6 +2349,12 @@ const IssueCommandBar: React.FC<{ openModify?: boolean, onModifyClose?: () => vo
                            <CommandBar styles={{ root: { height: 32, padding: 0, backgroundColor: "unset" } }}
                               className={customClasses.actionBar}
                               items={statusItems}
+                              onReduceData={() => undefined} />
+                        </Stack>
+                        <Stack>
+                           <CommandBar styles={{ root: { height: 32, padding: 0, backgroundColor: "unset" } }}
+                              className={customClasses.actionBar}
+                              items={triageOwnerItems}
                               onReduceData={() => undefined} />
                         </Stack>
                         {!!externalList.length && <Stack>
@@ -2544,6 +2593,104 @@ const AssignToOtherModal: React.FC<{ defaultUser?: GetUserResponse, onClose: () 
                   setState({ ...state, reopen: !!newValue});
                }} />
          </Stack>}
+
+         <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 24, paddingLeft: 8, paddingBottom: 8 } }}>
+            <Stack grow />
+            <PrimaryButton text="Assign" disabled={state.submitting ?? false} onClick={() => { onAssign(); }} />
+            <DefaultButton text="Cancel" disabled={false} onClick={() => { close(); }} />
+         </Stack>
+      </Stack>
+   </Modal>;
+
+};
+
+const AssignTriageOwnerModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+
+   const [state, setState] = useState<{ error?: string, submitting?: boolean, userId?: string }>({});
+
+   const { hordeClasses } = getHordeStyling();
+
+   const issue = details.issue!;
+   const issueId = issue.id;
+
+   const headerText = `Assign Triage Owner for Issue ${issueId}`;
+
+   const close = () => {
+      onClose();
+   };
+
+   const onAssign = async () => {
+
+      state.submitting = true;
+      setState({ ...state });
+
+      const userId = state.userId;
+
+      if (!userId) {
+         state.submitting = false;
+         state.error = `Please select a user`;
+         setState({ ...state });
+         return;
+      }
+
+      if (userId === issue.triageOwnerInfo?.id) {
+         state.submitting = false;
+         state.error = `Already assigned to this user`;
+         setState({ ...state });
+         return;
+      }
+
+      const request: UpdateIssueRequest = {
+         triageOwnerId: userId
+      };
+
+      try {
+
+         await backend.updateIssue(issueId, request);
+         state.submitting = false;
+         state.error = "";
+         setState({ ...state });
+         details.refresh(issueId);
+         close();
+
+      } catch (reason) {
+
+         state.submitting = false;
+         state.error = reason as string;
+         setState({ ...state });
+      }
+
+   };
+
+   const height = state.error ? 235 : 195;
+
+   return <Modal isOpen={true} className={hordeClasses.modal} styles={{ main: { padding: 8, width: 540, height: height, minHeight: height } }} onDismiss={() => { close() }}>
+
+      <Stack horizontal styles={{ root: { padding: 8 } }}>
+         <Stack.Item grow={2}>
+            <Text variant="mediumPlus">{headerText}</Text>
+         </Stack.Item>
+         <Stack.Item grow={0}>
+            <IconButton
+               iconProps={{ iconName: 'Cancel' }}
+               ariaLabel="Close popup modal"
+               onClick={() => { close(); }}
+            />
+         </Stack.Item>
+      </Stack>
+      {!!state.error && <MessageBar
+         messageBarType={MessageBarType.error}
+         isMultiline={false}> {state.error} </MessageBar>}
+
+      <Stack styles={{ root: { padding: 8 } }}>
+         <Stack grow>
+            <Stack tokens={{ childrenGap: 4 }}>
+               <Label>Assign Triage Owner To:</Label>
+               <UserSelect handleSelection={(id => {
+                  setState({ ...state, userId: id })
+               })} defaultUser={issue.triageOwnerInfo} noResultsFoundText="No users found" />
+            </Stack>
+         </Stack>
 
          <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 24, paddingLeft: 8, paddingBottom: 8 } }}>
             <Stack grow />

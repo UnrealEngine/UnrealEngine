@@ -523,6 +523,8 @@ namespace HordeServer.Issues
 			response.OwnerInfo = details.Owner?.ToThinApiResponse();
 			response.NominatedBy = details.NominatedBy?.Login;
 			response.NominatedByInfo = details.NominatedBy?.ToThinApiResponse();
+			response.TriageOwnerInfo = details.TriageOwner?.ToThinApiResponse();
+			response.TriageAssignedAt = issue.TriageAssignedAt;
 			response.AcknowledgedAt = issue.AcknowledgedAt;
 			response.FixCommitId = issue.FixCommitId;
 			response.FixSystemic = issue.FixSystemic;
@@ -842,6 +844,12 @@ namespace HordeServer.Issues
 				newNominatedById = User.GetUserId();
 			}
 
+			UserId? newTriageOwnerId = null;
+			if (request.TriageOwnerId != null)
+			{
+				newTriageOwnerId = request.TriageOwnerId.Length == 0 ? UserId.Empty : UserId.Parse(request.TriageOwnerId);
+			}
+
 			UserId? newDeclinedById = null;
 			if (request.Declined ?? false)
 			{
@@ -878,7 +886,7 @@ namespace HordeServer.Issues
 				removeSpans = request.RemoveSpans.ConvertAll(x => ObjectId.Parse(x));
 			}
 
-			if (!await _issueService.UpdateIssueAsync(issueId, request.Summary, request.Description, request.Promoted, newOwnerId, newNominatedById, request.Acknowledged, newDeclinedById, request.FixCommitId, request.FixSystemic, request.RootCommitId, newRootCauseOwnerId, request.RootCauseCategory, request.RootCauseSummary, request.DuplicateIssueId, newResolvedById, addSpans, removeSpans, request.ExternalIssueKey, newQuarantinedById, newForceClosedById, initiatedById: User.GetUserId()))
+			if (!await _issueService.UpdateIssueAsync(issueId, request.Summary, request.Description, request.Promoted, newOwnerId, newNominatedById, newTriageOwnerId, request.Acknowledged, newDeclinedById, request.FixCommitId, request.FixSystemic, request.RootCommitId, newRootCauseOwnerId, request.RootCauseCategory, request.RootCauseSummary, request.DuplicateIssueId, newResolvedById, addSpans, removeSpans, request.ExternalIssueKey, newQuarantinedById, newForceClosedById, initiatedById: User.GetUserId()))
 			{
 				return NotFound();
 			}

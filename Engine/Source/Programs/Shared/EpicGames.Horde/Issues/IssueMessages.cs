@@ -364,6 +364,16 @@ namespace EpicGames.Horde.Issues
 		public GetThinUserInfoResponse? NominatedByInfo { get; set; }
 
 		/// <summary>
+		/// Triage owner (investigator) of the issue
+		/// </summary>
+		public GetThinUserInfoResponse? TriageOwnerInfo { get; set; }
+
+		/// <summary>
+		/// Time at which the triage owner was assigned
+		/// </summary>
+		public DateTime? TriageAssignedAt { get; set; }
+
+		/// <summary>
 		/// Time that the issue was acknowledged
 		/// </summary>
 		public DateTime? AcknowledgedAt { get; set; }
@@ -765,6 +775,11 @@ namespace EpicGames.Horde.Issues
 		/// User id that nominated the new owner
 		/// </summary>
 		public string? NominatedById { get; set; }
+
+		/// <summary>
+		/// User id of the triage owner (investigator), can be cleared by passing empty string
+		/// </summary>
+		public string? TriageOwnerId { get; set; }
 
 		/// <summary>
 		/// Whether the issue has been acknowledged

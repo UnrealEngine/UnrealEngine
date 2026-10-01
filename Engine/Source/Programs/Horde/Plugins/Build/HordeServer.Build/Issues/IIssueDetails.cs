@@ -26,6 +26,11 @@ namespace HordeServer.Issues
 		IUser? NominatedBy { get; }
 
 		/// <summary>
+		/// The triage owner (investigator) of the issue
+		/// </summary>
+		IUser? TriageOwner { get; }
+
+		/// <summary>
 		/// The user that resolved the issue
 		/// </summary>
 		IUser? ResolvedBy { get; }

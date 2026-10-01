@@ -3491,6 +3491,12 @@ export type GetIssueResponse = {
 	/** Use that nominated the current owner */
 	nominatedByInfo: GetThinUserInfoResponse;
 
+	/** Triage owner (investigator) of the issue */
+	triageOwnerInfo?: GetThinUserInfoResponse;
+
+	/** Time at which the triage owner was assigned */
+	triageAssignedAt?: Date | string;
+
 	/**Time that the issue was acknowledged */
 	acknowledgedAt?: Date | string;
 
@@ -3562,6 +3568,9 @@ export type UpdateIssueRequest = {
 
 	/**User than nominates the new owner */
 	nominatedById?: string | null;
+
+	/**User id of the triage owner (investigator), can be cleared by passing empty string */
+	triageOwnerId?: string;
 
 	/**Whether the issue has been acknowledged */
 	acknowledged?: boolean;

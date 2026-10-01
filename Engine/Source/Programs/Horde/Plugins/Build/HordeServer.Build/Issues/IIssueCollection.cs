@@ -258,6 +258,7 @@ namespace HordeServer.Issues
 	/// <param name="Promoted">New promoted state of the issue</param>
 	/// <param name="OwnerId">New owner of the issue</param>
 	/// <param name="NominatedById">Person that nominated the new owner</param>
+	/// <param name="TriageOwnerId">User assigned as the triage owner (investigator)</param>
 	/// <param name="Acknowledged">Whether the issue has been acknowledged</param>
 	/// <param name="DeclinedById">Name of a user that has declined the issue</param>
 	/// <param name="FixCommitId">Fix changelist for the issue. Pass a default value to clear the fix changelist.</param>
@@ -284,6 +285,7 @@ namespace HordeServer.Issues
 		bool? Promoted = null,
 		UserId? OwnerId = null,
 		UserId? NominatedById = null,
+		UserId? TriageOwnerId = null,
 		bool? Acknowledged = null,
 		UserId? DeclinedById = null,
 		CommitId? FixCommitId = null,
