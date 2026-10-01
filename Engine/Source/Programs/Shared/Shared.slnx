@@ -21,6 +21,7 @@
     <Project Path="EpicGames.Core.Tests/EpicGames.Core.Tests.csproj" />
     <Project Path="EpicGames.Horde.Tests/EpicGames.Horde.Tests.csproj" />
     <Project Path="EpicGames.IoHash.Tests/EpicGames.IoHash.Tests.csproj" />
+    <Project Path="EpicGames.IoStore.Tests/EpicGames.IoStore.Tests.csproj" />
     <Project Path="EpicGames.LogMatchers.Tests/EpicGames.LogMatchers.Tests.csproj" />
     <Project Path="EpicGames.MsBuild.Tests/EpicGames.MsBuild.Tests.csproj" />
     <Project Path="EpicGames.OpenTelemetry.Exporters.Tests/EpicGames.OpenTelemetry.Exporters.Tests.csproj" />
