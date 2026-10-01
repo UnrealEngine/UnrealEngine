@@ -968,6 +968,11 @@ void FSequencer::Close()
 		if (LevelVC != nullptr)
 		{
 			LevelVC->ViewModifiers.RemoveAll(this);
+
+			if (IsLevelEditorSequencer() && LevelVC->AllowsCinematicControl())
+			{
+				LevelVC->SetForcedAudioRealtime(false);
+			}
 		}
 	}
 
@@ -4856,11 +4861,20 @@ void FSequencer::SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatu
 		SequencerState = ESS_Paused;
 	}
 	
+	// Keep level editor audio audible while playing or scrubbing, even if the level editor is muted
+	const bool bForceLevelEditorAudio = IsLevelEditorSequencer()
+		&& (InPlaybackStatus == EMovieScenePlayerStatus::Playing || InPlaybackStatus == EMovieScenePlayerStatus::Scrubbing);
+
 	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
 	{
 		if (LevelVC && LevelVC->AllowsCinematicControl())
 		{
 			LevelVC->SetSequencerState(SequencerState);
+
+			if (IsLevelEditorSequencer())
+			{
+				LevelVC->SetForcedAudioRealtime(bForceLevelEditorAudio);
+			}
 		}
 	}
 

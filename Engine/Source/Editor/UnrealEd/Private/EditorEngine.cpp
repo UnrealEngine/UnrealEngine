@@ -1837,8 +1837,8 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// Look for realtime flags.
 	bool IsRealtime = false;
 
-	// True if a viewport has realtime audio	// If any realtime audio is enabled in the editor
-	bool bAudioIsRealtime = GetDefault<ULevelEditorMiscSettings>()->bEnableRealTimeAudio;
+	// False while the level editor is muted, unless the audio focus viewport forces audio on (Sequencer playback)
+	bool bIsLevelEditorAudioEnabled = GetDefault<ULevelEditorMiscSettings>()->bEnableRealTimeAudio;
 
 	// By default we tick the editor world.  
 	// When in PIE if we are in immersive we do not tick the editor world unless there is a visible editor viewport.
@@ -1919,10 +1919,10 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// tell viewportclient it has audio focus
 	if (AudioFocusViewportClient)
 	{
-		// override realtime setting if viewport chooses (i.e. for cinematic preview)
+		// Sequencer forces audio on while playing or scrubbing so its tracks, anim notifies and FX are heard while muted
 		if (AudioFocusViewportClient->IsForcedRealtimeAudio())
 		{
-			bAudioIsRealtime = true;
+			bIsLevelEditorAudioEnabled = true;
 		}
 	}
 
@@ -1960,7 +1960,9 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		if (!PlayWorld)
 		{
 			// Adjust the global volume multiplier if the window has focus and there is no pie world or no viewport overriding audio.
-			FApp::SetVolumeMultiplier( GetDefault<ULevelEditorMiscSettings>()->EditorVolumeLevel );
+			// Mute (bEnableRealTimeAudio off, the default) only pauses non-UI sounds, and UGameplayStatics spawns editor-world sounds as UI sounds.
+			// Preview sounds ignore this multiplier, so asset auditioning is unaffected.
+			FApp::SetVolumeMultiplier( bIsLevelEditorAudioEnabled ? GetDefault<ULevelEditorMiscSettings>()->EditorVolumeLevel : 0.0f );
 		}
 		else
 		{
@@ -2529,7 +2531,7 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		}
 
 		// Update audio device.
-		AudioDeviceManager->UpdateActiveAudioDevices((!PlayWorld && bAudioIsRealtime) || (PlayWorld && !PlayWorld->IsPaused()));
+		AudioDeviceManager->UpdateActiveAudioDevices((!PlayWorld && bIsLevelEditorAudioEnabled) || (PlayWorld && !PlayWorld->IsPaused()));
 		if (bEndPlayMapThisFrame)
 		{
 			// Shutdown all audio devices if we've requested end playmap now to avoid issues with GC running
