@@ -35,10 +35,16 @@ FEntityEditorStyle::FEntityEditorStyle(FPrivateToken) : FSlateStyleSet("EntityEd
 	// Set the component class icon
 	const FName ComponentClassIconName("ClassIcon." + verse::component::StaticClass()->GetName());
 
+	// Set the entity and component class icons for the native base classes
+	const FName BaseEntityClassIconName("ClassIcon." + UBaseEntity::StaticClass()->GetName());
+	const FName BaseComponentClassIconName("ClassIcon." + UBaseComponent::StaticClass()->GetName());
+
 	Set(EntityClassIconName, new IMAGE_BRUSH_SVG("Entity", CoreStyleConstants::Icon16x16));
 	Set(EntityProxyClassIconName, new IMAGE_BRUSH_SVG("Entity", CoreStyleConstants::Icon16x16));
 	Set(PrefabClassIconName, new IMAGE_BRUSH_SVG("Entity", CoreStyleConstants::Icon16x16));
 	Set(ComponentClassIconName, new IMAGE_BRUSH_SVG("Component", CoreStyleConstants::Icon16x16));
+	Set(BaseEntityClassIconName, new IMAGE_BRUSH_SVG("Entity", CoreStyleConstants::Icon16x16));
+	Set(BaseComponentClassIconName, new IMAGE_BRUSH_SVG("Component", CoreStyleConstants::Icon16x16));
 
 	// Set the thumbnail for prefabs
 	const FName PrefabClassThumbnailName("ClassThumbnail.EntityPrefab");
