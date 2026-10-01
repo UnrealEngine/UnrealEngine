@@ -22,10 +22,19 @@
 #include "Misc/ScopeRWLock.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/TopLevelAssetPath.h"
 
 namespace UE::TargetDomain
 {
+
+/** True if CoreRedirects declares the class removed, either outright or for its instances only. */
+static bool IsClassKnownMissing(const FTopLevelAssetPath& ClassPath)
+{
+	const FCoreRedirectObjectName ClassName(ClassPath);
+	return FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class, ClassName)
+		|| FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, ClassName);
+}
 
 bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
 {
@@ -135,6 +144,22 @@ bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
 			}
 			if (!DataToRead->bTargetIterativeEnabled)
 			{
+				// A deleted native class still gets a digest here: GetRecursive creates a placeholder entry for
+				// any imported class it cannot resolve (bNative=true, ClosestNative=UObject), and that placeholder
+				// has bTargetIterativeEnabled=false, so a removed class lands on this denial rather than the
+				// !ExistingData path above. When CoreRedirects declares the class removed (outright or for its
+				// instances only) and it no longer resolves to a loaded class, it is gone from code and cannot
+				// change the cooked output - the loader drops imports of an outright-removed class and strips the
+				// instance exports of an instance-only-removed one - so the package stays deterministic without a
+				// resave and incremental cooking should remain enabled for it. The FindObject guard keeps this
+				// narrow: a class that still exists in code (e.g. a live class with an InstanceOnly redirect) is
+				// not skipped and falls through to the denial below, so a behavioural change to it still forces a
+				// full recook.
+				if (ClassPath.IsValid() && IsClassKnownMissing(ClassPath) && FindObject<UStruct>(ClassPath) == nullptr)
+				{
+					continue;
+				}
+
 				UE_LOGF(LogEditorDomain, Verbose,
 					"NonIterative Package %ls due to bTargetIterativeEnabled=false on class %ls%ls",
 					*PackageName.ToString(), *ClassToRead->ToString(),
