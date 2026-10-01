@@ -4,11 +4,10 @@
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
 #include "PCGManagedResourceContainer.h"
-#include "PCGNode.h"
-#include "PCGParamData.h"
 #include "PCGSubgraph.h"
 #include "Elements/PCGActorSelector.h"
 #include "Tests/PCGComponentBaseTestLeaf.h"
+#include "Tests/PCGComponentTestCommon.h"
 #include "Tests/PCGTestsCommon.h"
 
 #include "GameFramework/Actor.h"
@@ -26,6 +25,8 @@
  */
 namespace PCGComponentBaseEditorTest
 {
+	using namespace PCGComponentTestCommon;
+
 	/** Keeps a regeneration executing after its soft cleanup until the test cancels or releases it. */
 	class FControlledInputElement : public FPCGInputForwardingElement
 	{
@@ -51,88 +52,18 @@ namespace PCGComponentBaseEditorTest
 		}
 	};
 
-	/** One leaf on one actor, optionally executable; torn down with the case. */
-	struct FHarness
+	/** The test leaf, executable on demand on a graph producing one point data. */
+	struct FHarness : public FPCGComponentBaseTestLeafHarness
 	{
-		FHarness()
-		{
-			Actor = NewObject<AActor>();
-			Leaf = NewObject<UPCGComponentBaseTestLeaf>(Actor);
-		}
-
-		~FHarness()
-		{
-			if (Subsystem)
-			{
-				Subsystem->Shutdown();
-			}
-		}
-
-		/** Gives the leaf a graph producing one point data, then an executor. */
 		void MakeExecutable()
 		{
-			UPCGGraph* Graph = NewObject<UPCGGraph>();
-			UPCGNode* Node = PCGTestsCommon::AddCreatePointsNode(Graph, { FTransform::Identity });
-			Graph->AddEdge(Node, PCGPinConstants::DefaultOutputLabel, Graph->GetOutputNode(), PCGPinConstants::DefaultOutputLabel);
-
 			// The assignment is a graph change the component reacts to; it must find nothing to refresh with and leave no stale flag behind.
-			Leaf->GetGraphInstance()->SetGraph(Graph);
+			Leaf->GetGraphInstance()->SetGraph(MakePointsGraph({ FTransform::Identity }));
 			Leaf->bDirtyGenerated = false;
 
-			Subsystem = NewObject<UPCGComponentBaseTestSubsystem>();
-			Subsystem->Initialize();
-			Leaf->ExecutionSubsystem = Subsystem;
+			AttachExecutor();
 		}
-
-		FPCGTaskId Generate(bool bForce = false)
-		{
-			IPCGGraphExecutionState::FGenerateParams Params;
-			Params.bEvenIfAlreadyGenerated = bForce;
-			return Leaf->GetExecutionState().Generate(Params);
-		}
-
-		FPCGTaskId Cleanup(bool bImmediate = false)
-		{
-			IPCGGraphExecutionState::FCleanupParams Params;
-			Params.bImmediate = bImmediate;
-			return Leaf->GetExecutionState().Cleanup(Params);
-		}
-
-		AActor* Actor = nullptr;
-		UPCGComponentBaseTestLeaf* Leaf = nullptr;
-		UPCGComponentBaseTestSubsystem* Subsystem = nullptr;
 	};
-
-	/** One output item owned by DataOuter, as the executor hands it to the component. */
-	FPCGTaggedData MakeOutputData(UObject* DataOuter)
-	{
-		FPCGTaggedData TaggedData;
-		TaggedData.Data = NewObject<UPCGParamData>(DataOuter);
-		TaggedData.Pin = PCGPinConstants::DefaultOutputLabel;
-		return TaggedData;
-	}
-
-	int32 CountManagedResources(const UPCGComponentBase* InComponent)
-	{
-		int32 Count = 0;
-		InComponent->ForEachConstManagedResource([&Count](const UPCGManagedResource*) { ++Count; });
-		return Count;
-	}
-
-	template <typename T>
-	T* FindManagedResource(UPCGComponentBase* InComponent)
-	{
-		T* Found = nullptr;
-		InComponent->ForEachManagedResource([&Found](UPCGManagedResource* Resource)
-		{
-			if (!Found)
-			{
-				Found = Cast<T>(Resource);
-			}
-		});
-
-		return Found;
-	}
 
 	FPCGSelectionKeyToSettingsMap MakeKeysToSettings(const FPCGSelectionKey& InKey, bool bIsCulled)
 	{
@@ -142,21 +73,7 @@ namespace PCGComponentBaseEditorTest
 	}
 }
 
-class FPCGComponentBaseEditorTest : public FPCGTestBaseClass
-{
-public:
-	using FPCGTestBaseClass::FPCGTestBaseClass;
-
-	/** The mechanics under test must stay quiet; a case expecting a warning registers it. */
-	virtual bool ElevateLogWarningsToErrors() override { return true; }
-
-protected:
-	bool TestGenerationStatuses(const TCHAR* What, const PCGComponentBaseEditorTest::FHarness& Harness, std::initializer_list<EPCGGenerationStatus> InExpected)
-	{
-		const TArray<EPCGGenerationStatus> Expected(InExpected);
-		return TestTrue(What, Harness.Subsystem->GenerationStatuses == Expected);
-	}
-};
+using FPCGComponentBaseEditorTest = PCGComponentTestCommon::FComponentAutomationTest;
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGComponentBaseUndoTest, FPCGComponentBaseEditorTest, "Plugins.PCG.ComponentBase.Undo", PCGTestsCommon::TestFlags)
 
@@ -565,7 +482,7 @@ bool FPCGComponentBaseDirtyTest::RunTest(const FString& Parameters)
 	UTEST_TRUE("Stale content accepts a plain request", Harness.Generate() != InvalidPCGTaskId);
 	Harness.Subsystem->TickUntilIdle();
 	UTEST_FALSE("Regenerated content is not stale", Leaf->bDirtyGenerated);
-	TestGenerationStatuses(TEXT("Two generations completed"), Harness, { EPCGGenerationStatus::Completed, EPCGGenerationStatus::Completed });
+	TestGenerationStatuses(TEXT("Two generations completed"), Harness.Subsystem->GenerationStatuses, { EPCGGenerationStatus::Completed, EPCGGenerationStatus::Completed });
 
 	// Nothing is stale once the content is gone.
 	Leaf->DirtyGenerated();
@@ -609,14 +526,14 @@ bool FPCGComponentBaseRefreshTest::RunTest(const FString& Parameters)
 		Harness.Leaf->Refresh();
 		Harness.Subsystem->TickUntilIdle();
 		UTEST_EQUAL("Refresh of fresh content ran", Harness.Leaf->NumRefreshes, 1);
-		TestGenerationStatuses(TEXT("Fresh content did not regenerate"), Harness, { EPCGGenerationStatus::Completed });
+		TestGenerationStatuses(TEXT("Fresh content did not regenerate"), Harness.Subsystem->GenerationStatuses, { EPCGGenerationStatus::Completed });
 
 		Harness.Leaf->DirtyGenerated();
 		Harness.Leaf->Refresh();
 		Harness.Subsystem->TickUntilIdle();
 		UTEST_EQUAL("Refresh of stale content ran", Harness.Leaf->NumRefreshes, 2);
 		UTEST_FALSE("Regenerated content is not stale", Harness.Leaf->bDirtyGenerated);
-		TestGenerationStatuses(TEXT("Stale content regenerated"), Harness, { EPCGGenerationStatus::Completed, EPCGGenerationStatus::Completed });
+		TestGenerationStatuses(TEXT("Stale content regenerated"), Harness.Subsystem->GenerationStatuses, { EPCGGenerationStatus::Completed, EPCGGenerationStatus::Completed });
 	}
 
 	// A generation that started executing is cancelled and restarted.
@@ -634,7 +551,7 @@ bool FPCGComponentBaseRefreshTest::RunTest(const FString& Parameters)
 
 		Harness.Subsystem->TickUntilIdle();
 		UTEST_TRUE("Regenerated", Harness.Leaf->GetExecutionState().IsGenerated());
-		TestGenerationStatuses(TEXT("Aborted then completed"), Harness, { EPCGGenerationStatus::Aborted, EPCGGenerationStatus::Completed });
+		TestGenerationStatuses(TEXT("Aborted then completed"), Harness.Subsystem->GenerationStatuses, { EPCGGenerationStatus::Aborted, EPCGGenerationStatus::Completed });
 	}
 
 	// A clean component must restart a forced regeneration cancelled by a refresh that did not dirty it.
@@ -675,7 +592,7 @@ bool FPCGComponentBaseRefreshTest::RunTest(const FString& Parameters)
 
 		InputElement->bHoldExecution = false;
 		Harness.Subsystem->TickUntilIdle();
-		TestGenerationStatuses(TEXT("Completed, cancelled, then restarted"), Harness,
+		TestGenerationStatuses(TEXT("Completed, cancelled, then restarted"), Harness.Subsystem->GenerationStatuses,
 			{ EPCGGenerationStatus::Completed, EPCGGenerationStatus::Aborted, EPCGGenerationStatus::Completed });
 		UTEST_TRUE("Restart retained output", !Harness.Leaf->GetGeneratedGraphOutput().TaggedData.IsEmpty());
 		UTEST_FALSE("Restarted content is clean", Harness.Leaf->bDirtyGenerated);
@@ -696,7 +613,7 @@ bool FPCGComponentBaseRefreshTest::RunTest(const FString& Parameters)
 		Harness.Subsystem->TickUntilIdle();
 		UTEST_EQUAL("Refresh ran", Harness.Leaf->NumRefreshes, 1);
 		UTEST_FALSE("Never generated stays ungenerated", Harness.Leaf->GetExecutionState().IsGenerated());
-		TestGenerationStatuses(TEXT("Aborted only"), Harness, { EPCGGenerationStatus::Aborted });
+		TestGenerationStatuses(TEXT("Aborted only"), Harness.Subsystem->GenerationStatuses, { EPCGGenerationStatus::Aborted });
 	}
 
 	// A non structural change lets a generation that has not started run.
@@ -711,7 +628,7 @@ bool FPCGComponentBaseRefreshTest::RunTest(const FString& Parameters)
 
 		Harness.Subsystem->TickUntilIdle();
 		UTEST_EQUAL("Refresh ran", Harness.Leaf->NumRefreshes, 1);
-		TestGenerationStatuses(TEXT("Generated once"), Harness, { EPCGGenerationStatus::Completed });
+		TestGenerationStatuses(TEXT("Generated once"), Harness.Subsystem->GenerationStatuses, { EPCGGenerationStatus::Completed });
 	}
 
 	// Rejected and handled requests must not reach shared scheduling.

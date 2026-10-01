@@ -50,54 +50,26 @@
 #include "PCGManagedResource.h"
 #include "PCGManagedResourceContainer.h"
 #include "PCGNode.h"
-#include "PCGParamData.h"
 #include "PCGTestsCommon.h"
 #include "Helpers/PCGHelpers.h"
 #include "Tests/PCGComponentBaseTestLeaf.h"
+#include "Tests/PCGComponentTestCommon.h"
 
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
 #include "UObject/Package.h"
 
-class FPCGComponentBaseTest : public PCGTests::FPCGBaseTestWithBasicContext
+using namespace PCGComponentTestCommon;
+
+class FPCGComponentBaseTest : public PCGTests::FPCGBaseTestWithBasicContext, public FPCGComponentBaseTestLeafHarness
 {
 public:
 	inline static const FString GeneratedTag = TEXT("Generated");
 
-	FPCGComponentBaseTest()
-	{
-		Actor = NewObject<AActor>();
-		Leaf = NewObject<UPCGComponentBaseTestLeaf>(Actor);
-	}
-
-	virtual ~FPCGComponentBaseTest() override
-	{
-		if (Subsystem)
-		{
-			Subsystem->Shutdown();
-		}
-	}
-
-	// ------------------------------------------------------------------
-	// Factories
-	// ------------------------------------------------------------------
-
-	/** One output item as the executor hands it to the component. Transient outer unless DataOuter is given. */
-	FPCGTaggedData MakeOutputData(bool bIsUsedMultipleTimes = false, UObject* DataOuter = nullptr)
-	{
-		FPCGTaggedData TaggedData;
-		TaggedData.Data = DataOuter ? NewObject<UPCGParamData>(DataOuter) : NewObject<UPCGParamData>();
-		TaggedData.Pin = PCGPinConstants::DefaultOutputLabel;
-		TaggedData.bIsUsedMultipleTimes = bIsUsedMultipleTimes;
-		return TaggedData;
-	}
-
 	/** Gives the leaf an executor and a graph whose single node outputs one attribute set tagged GeneratedTag. */
 	void MakeExecutable()
 	{
-		Subsystem = NewObject<UPCGComponentBaseTestSubsystem>();
-		Subsystem->Initialize();
-		Leaf->ExecutionSubsystem = Subsystem;
+		AttachExecutor();
 
 		UPCGGraph* Graph = NewObject<UPCGGraph>();
 		PCGTests::UPCGTestExecutionSettings* Settings = nullptr;
@@ -107,57 +79,6 @@ public:
 		Graph->AddEdge(Node, PCGPinConstants::DefaultOutputLabel, Graph->GetOutputNode(), PCGPinConstants::DefaultOutputLabel);
 
 		Leaf->GetGraphInstance()->SetGraph(Graph);
-	}
-
-	// ------------------------------------------------------------------
-	// Requests, as any caller of the execution source would issue them
-	// ------------------------------------------------------------------
-
-	FPCGTaskId Generate(bool bForce = false)
-	{
-		IPCGGraphExecutionState::FGenerateParams Params;
-		Params.bEvenIfAlreadyGenerated = bForce;
-		return Leaf->GetExecutionState().Generate(Params);
-	}
-
-	FPCGTaskId Cleanup(bool bImmediate = false)
-	{
-		IPCGGraphExecutionState::FCleanupParams Params;
-		Params.bImmediate = bImmediate;
-		return Leaf->GetExecutionState().Cleanup(Params);
-	}
-
-	// ------------------------------------------------------------------
-	// Readback
-	// ------------------------------------------------------------------
-
-	static int32 CountManagedResources(const UPCGComponentBase* InComponent)
-	{
-		int32 Count = 0;
-		InComponent->ForEachConstManagedResource([&Count](const UPCGManagedResource*) { ++Count; });
-		return Count;
-	}
-
-	template <typename T>
-	static T* FindManagedResource(UPCGComponentBase* InComponent)
-	{
-		T* Found = nullptr;
-		InComponent->ForEachManagedResource([&Found](UPCGManagedResource* Resource)
-		{
-			if (!Found)
-			{
-				Found = Cast<T>(Resource);
-			}
-		});
-
-		return Found;
-	}
-
-	/** The single retained output, null when there is none or more than one. */
-	const UPCGData* GetRetainedOutput() const
-	{
-		const FPCGDataCollection& Output = Leaf->GetGeneratedGraphOutput();
-		return Output.TaggedData.Num() == 1 ? Output.TaggedData[0].Data.Get() : nullptr;
 	}
 
 	void ExpectGenerationStatuses(std::initializer_list<EPCGGenerationStatus> InExpected) const
@@ -171,17 +92,6 @@ public:
 			CHECK(Subsystem->GenerationStatuses[Index++] == Expected);
 		}
 	}
-
-	static void ExpectNoErrorsOrWarnings(const PCGTests::FPCGTestsLogOutputDevice& LogCapture)
-	{
-		CHECK_FALSE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
-		CHECK_FALSE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Warning));
-	}
-
-protected:
-	AActor* Actor = nullptr;
-	UPCGComponentBaseTestLeaf* Leaf = nullptr;
-	UPCGComponentBaseTestSubsystem* Subsystem = nullptr;
 };
 
 TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::ManagedResources", "[PCG][ComponentBase][Resources]")
@@ -273,7 +183,7 @@ TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::RetainedOutput::Dup
 
 	DYNAMIC_SECTION("Data " << Reason)
 	{
-		FPCGTaggedData TaggedData = MakeOutputData(bIsUsedMultipleTimes, bOwnedByActor ? Actor : nullptr);
+		FPCGTaggedData TaggedData = MakeOutputData(bOwnedByActor ? Actor : nullptr, bIsUsedMultipleTimes);
 		const UPCGData* Data = TaggedData.Data;
 		const UObject* OriginalOuter = Data->GetOuter();
 
@@ -378,7 +288,7 @@ TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::Regenera
 
 	REQUIRE(Generate() != InvalidPCGTaskId);
 	Subsystem->TickUntilIdle();
-	const UPCGData* FirstOutput = GetRetainedOutput();
+	const UPCGData* FirstOutput = GetRetainedOutput(Leaf);
 	REQUIRE(FirstOutput != nullptr);
 
 	// Already generated: only a forced request goes through.
@@ -400,7 +310,7 @@ TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::Regenera
 	ExpectGenerationStatuses({ EPCGGenerationStatus::Completed, EPCGGenerationStatus::Completed });
 
 	// The retained output was replaced and the previous one released to the transient package.
-	const UPCGData* SecondOutput = GetRetainedOutput();
+	const UPCGData* SecondOutput = GetRetainedOutput(Leaf);
 	REQUIRE(SecondOutput != nullptr);
 	CHECK(SecondOutput != FirstOutput);
 	CHECK(SecondOutput->GetOuter() == Leaf);
@@ -435,7 +345,7 @@ TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::CancelAn
 	Subsystem->TickUntilIdle();
 
 	CHECK(Leaf->GetExecutionState().IsGenerated());
-	CHECK(GetRetainedOutput() != nullptr);
+	CHECK(GetRetainedOutput(Leaf) != nullptr);
 	ExpectGenerationStatuses({ EPCGGenerationStatus::Aborted, EPCGGenerationStatus::Completed });
 
 	ExpectNoErrorsOrWarnings(LogCapture);
@@ -452,7 +362,7 @@ TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::Cleanup"
 
 	REQUIRE(Generate() != InvalidPCGTaskId);
 	Subsystem->TickUntilIdle();
-	const UPCGData* Output = GetRetainedOutput();
+	const UPCGData* Output = GetRetainedOutput(Leaf);
 	REQUIRE(Output != nullptr);
 
 	SECTION("Scheduled")
@@ -510,7 +420,7 @@ TEST_CASE_METHOD(FPCGComponentBaseTest, "PCG::ComponentBase::Execution::Chaining
 		Subsystem->TickUntilIdle();
 
 		CHECK(Leaf->GetExecutionState().IsGenerated());
-		CHECK(GetRetainedOutput() != nullptr);
+		CHECK(GetRetainedOutput(Leaf) != nullptr);
 		ExpectGenerationStatuses({ EPCGGenerationStatus::Completed, EPCGGenerationStatus::Completed });
 	}
 

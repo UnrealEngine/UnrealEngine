@@ -7,6 +7,9 @@
 #include "PCGSettings.h"
 #include "Elements/PCGActorSelector.h"
 #include "Subsystems/IPCGBaseSubsystem.h"
+#include "Tests/PCGComponentTestCommon.h"
+
+#include "GameFramework/Actor.h"
 
 #include "PCGComponentBaseTestLeaf.generated.h"
 
@@ -168,4 +171,44 @@ protected:
 
 private:
 	FPCGComponentBaseTestLeafExecutionState ExecutionState;
+};
+
+/** The test leaf on a world-less actor, executable through the subsystem double once one is attached. */
+struct FPCGComponentBaseTestLeafHarness
+{
+	FPCGComponentBaseTestLeafHarness()
+		: Actor(NewObject<AActor>())
+		, Leaf(NewObject<UPCGComponentBaseTestLeaf>(Actor))
+	{
+	}
+
+	~FPCGComponentBaseTestLeafHarness()
+	{
+		if (Subsystem)
+		{
+			Subsystem->Shutdown();
+		}
+	}
+
+	/** Gives the leaf its executor. The graph is the caller's. */
+	void AttachExecutor()
+	{
+		Subsystem = NewObject<UPCGComponentBaseTestSubsystem>();
+		Subsystem->Initialize();
+		Leaf->ExecutionSubsystem = Subsystem;
+	}
+
+	FPCGTaskId Generate(bool bForce = false) const
+	{
+		return PCGComponentTestCommon::Generate(Leaf, bForce);
+	}
+
+	FPCGTaskId Cleanup(bool bImmediate = false) const
+	{
+		return PCGComponentTestCommon::Cleanup(Leaf, /*bReleaseManagedResources=*/true, bImmediate);
+	}
+
+	AActor* Actor = nullptr;
+	UPCGComponentBaseTestLeaf* Leaf = nullptr;
+	UPCGComponentBaseTestSubsystem* Subsystem = nullptr;
 };

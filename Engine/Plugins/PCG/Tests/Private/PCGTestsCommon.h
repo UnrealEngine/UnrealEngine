@@ -153,7 +153,13 @@ private:
 	TArray<FMessage> Messages;
 	mutable FCriticalSection MessagesLock;
 };
-	
+
+inline void ExpectNoErrorsOrWarnings(const FPCGTestsLogOutputDevice& LogCapture)
+{
+	CHECK_FALSE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+	CHECK_FALSE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Warning));
+}
+
 /** Base templated class to execute a PCG element.*/
 template<typename PCGSettingsType>
 class FPCGSingleElementBaseTest: public PCGTests::FPCGBaseTestWithContext
