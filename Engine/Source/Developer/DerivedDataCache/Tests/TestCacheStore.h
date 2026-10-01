@@ -4,11 +4,31 @@
 
 #if WITH_LOW_LEVEL_TESTS
 
+#include "Containers/Array.h"
+#include "Containers/SharedString.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataCachePolicy.h"
 #include "DerivedDataCacheStore.h"
+#include "DerivedDataValue.h"
 #include "Misc/EnumClassFlags.h"
+#include "Serialization/CompactBinary.h"
 
 namespace UE::DerivedData
 {
+
+struct FTestCacheStoreRequest
+{
+	FCacheRequestIndex Index;
+	ECacheStoreOp Op = ECacheStoreOp::Construct;
+	ECacheStoreRequestType Type = ECacheStoreRequestType::None;
+	FSharedString Name;
+	FCacheKey Key;
+	FCacheRecordPolicy Policy;
+	FCbObject Meta;
+	TArray<FValueWithId> Values;
+	TArray<FCacheChunk> Chunks;
+	bool bCanceled = false;
+};
 
 class ITestCacheStore : public ICacheStore
 {
@@ -26,11 +46,8 @@ public:
 	virtual void AddContent(const FCompressedBuffer& Content) = 0;
 	virtual FCompressedBuffer FindContent(const FIoHash& RawHash, uint64 RawSize) const = 0;
 
-	virtual TConstArrayView<FCachePutRequest> GetPutRequests() const = 0;
-	virtual TConstArrayView<FCacheGetRequest> GetGetRequests() const = 0;
-	virtual TConstArrayView<FCachePutValueRequest> GetPutValueRequests() const = 0;
-	virtual TConstArrayView<FCacheGetValueRequest> GetGetValueRequests() const = 0;
-	virtual TConstArrayView<FCacheGetChunkRequest> GetGetChunkRequests() const = 0;
+	virtual TConstArrayView<FTestCacheStoreRequest> GetStartedRequests() const = 0;
+	virtual TConstArrayView<FCacheKey> GetWaitStartedRequests() const = 0;
 
 	virtual void ExecuteAsync() = 0;
 };

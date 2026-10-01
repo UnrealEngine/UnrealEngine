@@ -3,6 +3,7 @@
 #if WITH_LOW_LEVEL_TESTS
 
 #include "Algo/AllOf.h"
+#include "Algo/Count.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataRequestOwner.h"
@@ -164,7 +165,10 @@ TEST_CASE("DerivedData::Cache::Hierarchy::MemoryCacheServesGetThroughHierarchy",
 		GetOwner.Wait();
 		CHECK(bGotValue);
 		CHECK(GotValue.GetRawHash() == Value.GetRawHash());
-		CHECK(Store0->GetGetValueRequests().Num() == 0);
+		CHECK(!Store0->GetStartedRequests().ContainsByPredicate([](const FTestCacheStoreRequest& Request)
+		{
+			return Request.Op == ECacheStoreOp::Query;
+		}));
 	}
 
 	Store0->ExecuteAsync();
@@ -182,7 +186,10 @@ TEST_CASE("DerivedData::Cache::Hierarchy::MemoryCacheServesGetThroughHierarchy",
 		Store0->ExecuteAsync();
 		GetOwner.Wait();
 		CHECK(bGotValue);
-		CHECK(Store0->GetGetValueRequests().Num() == 1);
+		CHECK(Algo::CountIf(Store0->GetStartedRequests(), [](const FTestCacheStoreRequest& Request)
+		{
+			return Request.Op == ECacheStoreOp::Query;
+		}) == 1);
 	}
 }
 

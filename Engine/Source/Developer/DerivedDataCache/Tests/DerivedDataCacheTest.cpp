@@ -76,6 +76,62 @@ static constexpr FCacheToTest GCachesToTest[] =
 	return Cache;
 }
 
+/**
+ * Returns the requests that the store received with an op that matches the predicate and that access
+ * the type of data, or data of any type for None.
+ */
+template <typename PredicateType>
+[[nodiscard]] static TArray<FTestCacheStoreRequest> GetRequests(
+	const ITestCacheStore& Store,
+	const ECacheStoreRequestType Type,
+	PredicateType&& Predicate)
+{
+	TArray<FTestCacheStoreRequest> Requests;
+	for (const FTestCacheStoreRequest& Request : Store.GetStartedRequests())
+	{
+		if (Predicate(Request.Op) && (Type == ECacheStoreRequestType::None || Type == Request.Type))
+		{
+			Requests.Add(Request);
+		}
+	}
+	return Requests;
+}
+
+/**
+ * Returns the query-class requests that the store received, which are the requests that FCache started
+ * with Query, Recover, or RecoverOrQuery, and the gets from the hierarchy.
+ */
+[[nodiscard]] static TArray<FTestCacheStoreRequest> GetQueryRequests(
+	const ITestCacheStore& Store,
+	const ECacheStoreRequestType Type = ECacheStoreRequestType::None)
+{
+	return GetRequests(Store, Type, [](ECacheStoreOp Op) { return IsQueryOp(Op); });
+}
+
+/**
+ * Returns the store-class requests that the store received, which are the requests that FCache started
+ * with Store or Replicate, and the puts from the hierarchy.
+ */
+[[nodiscard]] static TArray<FTestCacheStoreRequest> GetStoreRequests(
+	const ITestCacheStore& Store,
+	const ECacheStoreRequestType Type = ECacheStoreRequestType::None)
+{
+	return GetRequests(Store, Type, [](ECacheStoreOp Op) { return IsStoreOp(Op); });
+}
+
+/**
+ * Returns the requests that asked the store whether it holds an entry without writing to it, which are
+ * the Replicate visits that FCache starts on a store that does not store them, and the gets from the
+ * hierarchy. Only meaningful for a read-only store that is only probed, because this also returns any
+ * other Replicate visit or query that the store received.
+ */
+[[nodiscard]] static TArray<FTestCacheStoreRequest> GetProbeRequests(
+	const ITestCacheStore& Store,
+	const ECacheStoreRequestType Type = ECacheStoreRequestType::None)
+{
+	return GetRequests(Store, Type, [](ECacheStoreOp Op) { return Op == ECacheStoreOp::Replicate || Op == ECacheStoreOp::Query; });
+}
+
 /** Suppresses the verbose verify log output so the verify tests are not coupled to exact log strings. */
 [[nodiscard]] static FWarnFilterScope FilterVerifyLogs()
 {
@@ -128,11 +184,11 @@ TEST_CASE("DerivedData::Cache::PartialRecordPropagation", "[DerivedData]")
 		CHECK(Store0->GetTotalRequestCount() == 1);
 		CHECK(Store1->GetTotalRequestCount() == 0);
 		CHECK(Store2->GetTotalRequestCount() == 0);
-		REQUIRE(Store0->GetGetRequests().Num() == 1);
-		const FCacheGetRequest& Request0 = Store0->GetGetRequests()[0];
-		CHECK(Request0.Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
-		CHECK(Request0.Policy.GetValuePolicy(Id0) == ECachePolicy::Local);
-		CHECK(Request0.Policy.GetValuePolicies().Num() == 1);
+		const TArray<FTestCacheStoreRequest> Requests0 = GetQueryRequests(*Store0);
+		REQUIRE(Requests0.Num() == 1);
+		CHECK(Requests0[0].Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
+		CHECK(Requests0[0].Policy.GetValuePolicy(Id0) == ECachePolicy::Local);
+		CHECK(Requests0[0].Policy.GetValuePolicies().Num() == 1);
 
 		Store0->ExecuteAsync();
 
@@ -140,11 +196,11 @@ TEST_CASE("DerivedData::Cache::PartialRecordPropagation", "[DerivedData]")
 		CHECK(Store0->GetTotalRequestCount() == 1);
 		CHECK(Store1->GetTotalRequestCount() == 1);
 		CHECK(Store2->GetTotalRequestCount() == 0);
-		REQUIRE(Store1->GetGetRequests().Num() == 1);
-		const FCacheGetRequest& Request1 = Store1->GetGetRequests()[0];
-		CHECK(Request1.Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
-		CHECK(Request1.Policy.GetValuePolicy(Id0) == ECachePolicy::None);
-		CHECK(Request1.Policy.GetValuePolicies().Num() == 1);
+		const TArray<FTestCacheStoreRequest> Requests1 = GetQueryRequests(*Store1);
+		REQUIRE(Requests1.Num() == 1);
+		CHECK(Requests1[0].Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
+		CHECK(Requests1[0].Policy.GetValuePolicy(Id0) == ECachePolicy::None);
+		CHECK(Requests1[0].Policy.GetValuePolicies().Num() == 1);
 
 		Store1->ExecuteAsync();
 
@@ -152,25 +208,25 @@ TEST_CASE("DerivedData::Cache::PartialRecordPropagation", "[DerivedData]")
 		CHECK(Store0->GetTotalRequestCount() == 1);
 		CHECK(Store1->GetTotalRequestCount() == 1);
 		CHECK(Store2->GetTotalRequestCount() == 1);
-		REQUIRE(Store2->GetGetRequests().Num() == 1);
-		const FCacheGetRequest& Request2 = Store2->GetGetRequests()[0];
-		CHECK(Request2.Policy.GetRecordPolicy() == ECachePolicy::Default);
-		CHECK(Request2.Policy.GetValuePolicy(Id0) == ECachePolicy::None);
-		CHECK(Request2.Policy.GetValuePolicy(Id1) == ECachePolicy::None);
-		CHECK(Request2.Policy.GetValuePolicies().Num() == 2);
+		const TArray<FTestCacheStoreRequest> Requests2 = GetQueryRequests(*Store2);
+		REQUIRE(Requests2.Num() == 1);
+		CHECK(Requests2[0].Policy.GetRecordPolicy() == ECachePolicy::Default);
+		CHECK(Requests2[0].Policy.GetValuePolicy(Id0) == ECachePolicy::None);
+		CHECK(Requests2[0].Policy.GetValuePolicy(Id1) == ECachePolicy::None);
+		CHECK(Requests2[0].Policy.GetValuePolicies().Num() == 2);
 
 		Store2->ExecuteAsync();
 
 		// Check that the complete record is put to Store0. The query flags are masked off because the
 		// caches differ in whether propagation keeps them.
 		CHECK(Store0->GetTotalRequestCount() == 2);
-		REQUIRE(Store0->GetPutRequests().Num() == 1);
-		const FCachePutRequest& PutRequest0 = Store0->GetPutRequests()[0];
-		CHECK((PutRequest0.Policy.GetRecordPolicy() & ~ECachePolicy::Query) == ECachePolicy::Store);
-		CHECK((PutRequest0.Policy.GetValuePolicy(Id0) & ~ECachePolicy::Query) == ECachePolicy::StoreLocal);
-		CHECK(PutRequest0.Policy.GetValuePolicies().Num() == 1);
-		CHECK(PutRequest0.Record.GetValues().Num() == 3);
-		CHECK(Algo::AllOf(PutRequest0.Record.GetValues(), &FValue::HasData));
+		const TArray<FTestCacheStoreRequest> Puts0 = GetStoreRequests(*Store0);
+		REQUIRE(Puts0.Num() == 1);
+		CHECK((Puts0[0].Policy.GetRecordPolicy() & ~ECachePolicy::Query) == ECachePolicy::Store);
+		CHECK((Puts0[0].Policy.GetValuePolicy(Id0) & ~ECachePolicy::Query) == ECachePolicy::StoreLocal);
+		CHECK(Puts0[0].Policy.GetValuePolicies().Num() == 1);
+		CHECK(Puts0[0].Values.Num() == 3);
+		CHECK(Algo::AllOf(Puts0[0].Values, &FValue::HasData));
 
 		CHECK(!Store0->FindContent(Value1.GetRawHash(), Value1.GetRawSize()));
 		CHECK(!Store0->FindContent(Value2.GetRawHash(), Value2.GetRawSize()));
@@ -180,13 +236,13 @@ TEST_CASE("DerivedData::Cache::PartialRecordPropagation", "[DerivedData]")
 
 		// Check that the complete record is put to Store1.
 		CHECK(Store1->GetTotalRequestCount() == 2);
-		REQUIRE(Store1->GetPutRequests().Num() == 1);
-		const FCachePutRequest& PutRequest1 = Store1->GetPutRequests()[0];
-		CHECK((PutRequest1.Policy.GetRecordPolicy() & ~ECachePolicy::Query) == ECachePolicy::Store);
-		CHECK((PutRequest1.Policy.GetValuePolicy(Id0) & ~ECachePolicy::Query) == ECachePolicy::StoreLocal);
-		CHECK(PutRequest1.Policy.GetValuePolicies().Num() == 1);
-		CHECK(PutRequest1.Record.GetValues().Num() == 3);
-		CHECK(Algo::AllOf(PutRequest1.Record.GetValues(), &FValue::HasData));
+		const TArray<FTestCacheStoreRequest> Puts1 = GetStoreRequests(*Store1);
+		REQUIRE(Puts1.Num() == 1);
+		CHECK((Puts1[0].Policy.GetRecordPolicy() & ~ECachePolicy::Query) == ECachePolicy::Store);
+		CHECK((Puts1[0].Policy.GetValuePolicy(Id0) & ~ECachePolicy::Query) == ECachePolicy::StoreLocal);
+		CHECK(Puts1[0].Policy.GetValuePolicies().Num() == 1);
+		CHECK(Puts1[0].Values.Num() == 3);
+		CHECK(Algo::AllOf(Puts1[0].Values, &FValue::HasData));
 
 		CHECK(!Store1->FindContent(Value2.GetRawHash(), Value2.GetRawSize()));
 		Store1->ExecuteAsync();
@@ -229,25 +285,25 @@ TEST_CASE("DerivedData::Cache::PartialRecordPropagation", "[DerivedData]")
 		CHECK(Store0->GetTotalRequestCount() == 1);
 		CHECK(Store1->GetTotalRequestCount() == 1);
 		CHECK(Store2->GetTotalRequestCount() == 0);
-		REQUIRE(Store1->GetGetRequests().Num() == 1);
-		const FCacheGetRequest& Request1 = Store1->GetGetRequests()[0];
-		CHECK(Request1.Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
-		CHECK(Request1.Policy.GetValuePolicy(Id0) == ECachePolicy::None);
-		CHECK(Request1.Policy.GetValuePolicy(Id2) == ECachePolicy::None);
-		CHECK(Request1.Policy.GetValuePolicies().Num() == 2);
+		const TArray<FTestCacheStoreRequest> Requests1 = GetQueryRequests(*Store1);
+		REQUIRE(Requests1.Num() == 1);
+		CHECK(Requests1[0].Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
+		CHECK(Requests1[0].Policy.GetValuePolicy(Id0) == ECachePolicy::None);
+		CHECK(Requests1[0].Policy.GetValuePolicy(Id2) == ECachePolicy::None);
+		CHECK(Requests1[0].Policy.GetValuePolicies().Num() == 2);
 		Store1->ExecuteAsync();
 
 		// Check that only Value0 is requested from Store1.
 		CHECK(Store0->GetTotalRequestCount() == 1);
 		CHECK(Store1->GetTotalRequestCount() == 2);
 		CHECK(Store2->GetTotalRequestCount() == 0);
-		REQUIRE(Store1->GetGetRequests().Num() == 2);
-		const FCacheGetRequest& Request1Repeat = Store1->GetGetRequests()[1];
-		CHECK(Request1Repeat.Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
-		CHECK(Request1Repeat.Policy.GetValuePolicy(Id0) == ECachePolicy::Local);
-		CHECK(Request1Repeat.Policy.GetValuePolicy(Id1) == ECachePolicy::None);
-		CHECK(Request1Repeat.Policy.GetValuePolicy(Id2) == ECachePolicy::None);
-		CHECK(Request1Repeat.Policy.GetValuePolicies().Num() == 3);
+		const TArray<FTestCacheStoreRequest> Requests1Repeat = GetQueryRequests(*Store1);
+		REQUIRE(Requests1Repeat.Num() == 2);
+		CHECK(Requests1Repeat[1].Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
+		CHECK(Requests1Repeat[1].Policy.GetValuePolicy(Id0) == ECachePolicy::Local);
+		CHECK(Requests1Repeat[1].Policy.GetValuePolicy(Id1) == ECachePolicy::None);
+		CHECK(Requests1Repeat[1].Policy.GetValuePolicy(Id2) == ECachePolicy::None);
+		CHECK(Requests1Repeat[1].Policy.GetValuePolicies().Num() == 3);
 		Store1->ExecuteAsync();
 
 		// Execute stores to Store0 and Store2.
@@ -258,10 +314,12 @@ TEST_CASE("DerivedData::Cache::PartialRecordPropagation", "[DerivedData]")
 		Owner.Wait();
 
 		// Check that the complete record was put to Store0 and Store2.
-		REQUIRE(Store0->GetPutRequests().Num() == 1);
-		REQUIRE(Store2->GetPutRequests().Num() == 1);
-		CHECK(Algo::AllOf(Store0->GetPutRequests()[0].Record.GetValues(), &FValue::HasData));
-		CHECK(Algo::AllOf(Store2->GetPutRequests()[0].Record.GetValues(), &FValue::HasData));
+		const TArray<FTestCacheStoreRequest> Puts0 = GetStoreRequests(*Store0);
+		const TArray<FTestCacheStoreRequest> Puts2 = GetStoreRequests(*Store2);
+		REQUIRE(Puts0.Num() == 1);
+		REQUIRE(Puts2.Num() == 1);
+		CHECK(Algo::AllOf(Puts0[0].Values, &FValue::HasData));
+		CHECK(Algo::AllOf(Puts2[0].Values, &FValue::HasData));
 
 		// Check that the stores are not accessed again.
 		CHECK(Store0->GetTotalRequestCount() == 2);
@@ -297,12 +355,12 @@ TEST_CASE("DerivedData::Cache::PartialRecordPropagation", "[DerivedData]")
 		CHECK(Store0->GetTotalRequestCount() == 1);
 		CHECK(Store1->GetTotalRequestCount() == 1);
 		CHECK(Store2->GetTotalRequestCount() == 0);
-		REQUIRE(Store1->GetGetRequests().Num() == 1);
-		const FCacheGetRequest& Request1 = Store1->GetGetRequests()[0];
-		CHECK(Request1.Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
-		CHECK(Request1.Policy.GetValuePolicy(Id0) == ECachePolicy::Local);
-		CHECK(Request1.Policy.GetValuePolicy(Id2) == ECachePolicy::None);
-		CHECK(Request1.Policy.GetValuePolicies().Num() == 2);
+		const TArray<FTestCacheStoreRequest> Requests1 = GetQueryRequests(*Store1);
+		REQUIRE(Requests1.Num() == 1);
+		CHECK(Requests1[0].Policy.GetRecordPolicy() == (ECachePolicy::Default | ECachePolicy::PartialRecord));
+		CHECK(Requests1[0].Policy.GetValuePolicy(Id0) == ECachePolicy::Local);
+		CHECK(Requests1[0].Policy.GetValuePolicy(Id2) == ECachePolicy::None);
+		CHECK(Requests1[0].Policy.GetValuePolicies().Num() == 2);
 		Store1->ExecuteAsync();
 
 		// Execute stores to Store0 and Store2.
@@ -313,10 +371,12 @@ TEST_CASE("DerivedData::Cache::PartialRecordPropagation", "[DerivedData]")
 		Owner.Wait();
 
 		// Check that the complete record was put to Store0 and Store2.
-		REQUIRE(Store0->GetPutRequests().Num() == 1);
-		REQUIRE(Store2->GetPutRequests().Num() == 1);
-		CHECK(Algo::AllOf(Store0->GetPutRequests()[0].Record.GetValues(), &FValue::HasData));
-		CHECK(Algo::AllOf(Store2->GetPutRequests()[0].Record.GetValues(), &FValue::HasData));
+		const TArray<FTestCacheStoreRequest> Puts0 = GetStoreRequests(*Store0);
+		const TArray<FTestCacheStoreRequest> Puts2 = GetStoreRequests(*Store2);
+		REQUIRE(Puts0.Num() == 1);
+		REQUIRE(Puts2.Num() == 1);
+		CHECK(Algo::AllOf(Puts0[0].Values, &FValue::HasData));
+		CHECK(Algo::AllOf(Puts2[0].Values, &FValue::HasData));
 
 		// Check that the stores are not accessed again.
 		CHECK(Store0->GetTotalRequestCount() == 2);
@@ -361,8 +421,8 @@ TEST_CASE("DerivedData::Cache::StopPutStore", "[DerivedData]")
 		// Store0 has StopPutStore, so the put must not propagate to Store1.
 		CHECK(Store0->GetTotalRequestCount() == 1);
 		CHECK(Store1->GetTotalRequestCount() == 0);
-		REQUIRE(Store0->GetPutRequests().Num() == 1);
-		CHECK(Store1->GetPutRequests().Num() == 0);
+		REQUIRE(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 1);
+		CHECK(GetStoreRequests(*Store1, ECacheStoreRequestType::Record).Num() == 0);
 	}
 
 	SECTION("Put on a writable store without StopPutStore propagates to later stores")
@@ -390,8 +450,8 @@ TEST_CASE("DerivedData::Cache::StopPutStore", "[DerivedData]")
 
 		CHECK(Store0->GetTotalRequestCount() == 1);
 		CHECK(Store1->GetTotalRequestCount() == 1);
-		REQUIRE(Store0->GetPutRequests().Num() == 1);
-		REQUIRE(Store1->GetPutRequests().Num() == 1);
+		REQUIRE(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 1);
+		REQUIRE(GetStoreRequests(*Store1, ECacheStoreRequestType::Record).Num() == 1);
 	}
 
 	SECTION("Put probes a read-only StopPutStore store and does not write past a hit")
@@ -411,17 +471,17 @@ TEST_CASE("DerivedData::Cache::StopPutStore", "[DerivedData]")
 			CHECK(Response.Status == EStatus::Ok);
 		});
 
-		// The put first issues an existence get to the read-only store and does not write to it.
-		CHECK(ReadOnly->GetGetRequests().Num() == 1);
-		CHECK(ReadOnly->GetPutRequests().Num() == 0);
+		// The put first asks the read-only store whether it holds the record, and does not write to it.
+		CHECK(GetProbeRequests(*ReadOnly, ECacheStoreRequestType::Record).Num() == 1);
+		CHECK(ReadOnly->GetTotalRequestCount() == 1);
 		CHECK(Writable->GetTotalRequestCount() == 0);
 
 		ReadOnly->ExecuteAsync();
 		Owner.Wait();
 
 		// The record was already present in the read-only store, so the put must not reach the writable store.
-		CHECK(ReadOnly->GetGetRequests().Num() == 1);
-		CHECK(ReadOnly->GetPutRequests().Num() == 0);
+		CHECK(GetProbeRequests(*ReadOnly, ECacheStoreRequestType::Record).Num() == 1);
+		CHECK(ReadOnly->GetTotalRequestCount() == 1);
 		CHECK(Writable->GetTotalRequestCount() == 0);
 	}
 
@@ -442,7 +502,7 @@ TEST_CASE("DerivedData::Cache::StopPutStore", "[DerivedData]")
 			CHECK(Response.Status == EStatus::Ok);
 		});
 
-		CHECK(ReadOnly->GetGetRequests().Num() == 1);
+		CHECK(GetProbeRequests(*ReadOnly, ECacheStoreRequestType::Record).Num() == 1);
 		CHECK(Writable->GetTotalRequestCount() == 0);
 
 		ReadOnly->ExecuteAsync(); // Miss on the read-only store; the put descends to the writable store.
@@ -450,9 +510,9 @@ TEST_CASE("DerivedData::Cache::StopPutStore", "[DerivedData]")
 		Owner.Wait();
 
 		// The record was not present in the read-only store, so the put must reach the writable store.
-		CHECK(ReadOnly->GetGetRequests().Num() == 1);
-		CHECK(ReadOnly->GetPutRequests().Num() == 0);
-		REQUIRE(Writable->GetPutRequests().Num() == 1);
+		CHECK(GetProbeRequests(*ReadOnly, ECacheStoreRequestType::Record).Num() == 1);
+		CHECK(ReadOnly->GetTotalRequestCount() == 1);
+		REQUIRE(GetStoreRequests(*Writable, ECacheStoreRequestType::Record).Num() == 1);
 	}
 
 	SECTION("PutValue probes a read-only StopPutStore store and does not write past a hit")
@@ -470,15 +530,15 @@ TEST_CASE("DerivedData::Cache::StopPutStore", "[DerivedData]")
 			CHECK(Response.Status == EStatus::Ok);
 		});
 
-		CHECK(ReadOnly->GetGetValueRequests().Num() == 1);
+		CHECK(GetProbeRequests(*ReadOnly, ECacheStoreRequestType::Value).Num() == 1);
 		CHECK(Writable->GetTotalRequestCount() == 0);
 
 		ReadOnly->ExecuteAsync();
 		Owner.Wait();
 
 		// The value was already present in the read-only store, so the put must not reach the writable store.
-		CHECK(ReadOnly->GetGetValueRequests().Num() == 1);
-		CHECK(ReadOnly->GetPutValueRequests().Num() == 0);
+		CHECK(GetProbeRequests(*ReadOnly, ECacheStoreRequestType::Value).Num() == 1);
+		CHECK(ReadOnly->GetTotalRequestCount() == 1);
 		CHECK(Writable->GetTotalRequestCount() == 0);
 	}
 }
@@ -521,8 +581,8 @@ TEST_CASE("DerivedData::Cache::StopGetStore", "[DerivedData]")
 		Owner.Wait();
 
 		// The record is back-filled to the earlier store but not forwarded past the StopGetStore store.
-		REQUIRE(Store0->GetPutRequests().Num() == 1);
-		CHECK(Store1->GetGetRequests().Num() == 1);
+		REQUIRE(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 1);
+		CHECK(GetQueryRequests(*Store1, ECacheStoreRequestType::Record).Num() == 1);
 		CHECK(Store2->GetTotalRequestCount() == 0);
 	}
 
@@ -549,10 +609,10 @@ TEST_CASE("DerivedData::Cache::StopGetStore", "[DerivedData]")
 		Store2->ExecuteAsync(); // Flush the forward put to the later store.
 		Owner.Wait();
 
-		REQUIRE(Store0->GetPutRequests().Num() == 1);
-		CHECK(Store1->GetGetRequests().Num() == 1);
-		CHECK(Store2->GetGetRequests().Num() == 0);
-		REQUIRE(Store2->GetPutRequests().Num() == 1);
+		REQUIRE(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 1);
+		CHECK(GetQueryRequests(*Store1, ECacheStoreRequestType::Record).Num() == 1);
+		CHECK(GetQueryRequests(*Store2, ECacheStoreRequestType::Record).Num() == 0);
+		REQUIRE(GetStoreRequests(*Store2, ECacheStoreRequestType::Record).Num() == 1);
 	}
 
 	SECTION("A value get hit on a StopGetStore store is back-filled but not forwarded")
@@ -577,8 +637,8 @@ TEST_CASE("DerivedData::Cache::StopGetStore", "[DerivedData]")
 		Owner.Wait();
 
 		// The value is back-filled to the earlier store but not forwarded past the StopGetStore store.
-		REQUIRE(Store0->GetPutValueRequests().Num() == 1);
-		CHECK(Store1->GetGetValueRequests().Num() == 1);
+		REQUIRE(GetStoreRequests(*Store0, ECacheStoreRequestType::Value).Num() == 1);
+		CHECK(GetQueryRequests(*Store1, ECacheStoreRequestType::Value).Num() == 1);
 		CHECK(Store2->GetTotalRequestCount() == 0);
 	}
 
@@ -605,10 +665,10 @@ TEST_CASE("DerivedData::Cache::StopGetStore", "[DerivedData]")
 		Store2->ExecuteAsync(); // Flush the forward put to the later store.
 		Owner.Wait();
 
-		REQUIRE(Store0->GetPutValueRequests().Num() == 1);
-		CHECK(Store1->GetGetValueRequests().Num() == 1);
-		CHECK(Store2->GetGetValueRequests().Num() == 0);
-		REQUIRE(Store2->GetPutValueRequests().Num() == 1);
+		REQUIRE(GetStoreRequests(*Store0, ECacheStoreRequestType::Value).Num() == 1);
+		CHECK(GetQueryRequests(*Store1, ECacheStoreRequestType::Value).Num() == 1);
+		CHECK(GetQueryRequests(*Store2, ECacheStoreRequestType::Value).Num() == 0);
+		REQUIRE(GetStoreRequests(*Store2, ECacheStoreRequestType::Value).Num() == 1);
 	}
 }
 
@@ -668,10 +728,10 @@ TEST_CASE("DerivedData::Cache::GetMissQueriesAllStores", "[DerivedData]")
 
 	// A miss in every store queries each store once, in order, and completes with an error.
 	CHECK(Status == EStatus::Error);
-	CHECK(Store0->GetGetValueRequests().Num() == 1);
-	CHECK(Store1->GetGetValueRequests().Num() == 1);
-	CHECK(Store0->GetPutValueRequests().Num() == 0);
-	CHECK(Store1->GetPutValueRequests().Num() == 0);
+	CHECK(GetQueryRequests(*Store0, ECacheStoreRequestType::Value).Num() == 1);
+	CHECK(GetQueryRequests(*Store1, ECacheStoreRequestType::Value).Num() == 1);
+	CHECK(GetStoreRequests(*Store0, ECacheStoreRequestType::Value).Num() == 0);
+	CHECK(GetStoreRequests(*Store1, ECacheStoreRequestType::Value).Num() == 0);
 }
 
 TEST_CASE("DerivedData::Cache::QueryStoreFlags", "[DerivedData]")
@@ -701,8 +761,8 @@ TEST_CASE("DerivedData::Cache::QueryStoreFlags", "[DerivedData]")
 		Owner.Wait();
 
 		CHECK(Status == EStatus::Error);
-		CHECK(WriteOnly->GetGetRequests().Num() == 0);
-		CHECK(Readable->GetGetRequests().Num() == 1);
+		CHECK(GetQueryRequests(*WriteOnly, ECacheStoreRequestType::Record).Num() == 0);
+		CHECK(GetQueryRequests(*Readable, ECacheStoreRequestType::Record).Num() == 1);
 	}
 
 	SECTION("Put skips a read-only store")
@@ -724,7 +784,7 @@ TEST_CASE("DerivedData::Cache::QueryStoreFlags", "[DerivedData]")
 		Owner.Wait();
 
 		CHECK(ReadOnly->GetTotalRequestCount() == 0);
-		REQUIRE(Writable->GetPutRequests().Num() == 1);
+		REQUIRE(GetStoreRequests(*Writable, ECacheStoreRequestType::Record).Num() == 1);
 	}
 }
 
@@ -803,36 +863,36 @@ TEST_CASE("DerivedData::Cache::LocalRemoteFlags", "[DerivedData]")
 	{
 		PutRecord(ECachePolicy::Local);
 
-		CHECK(Local->GetPutRequests().Num() == 1);
+		CHECK(GetStoreRequests(*Local, ECacheStoreRequestType::Record).Num() == 1);
 		CHECK(Remote->GetTotalRequestCount() == 0);
 		CHECK_FALSE(Local->FindRecord(Key).IsEmpty());
 		CHECK(Remote->FindRecord(Key).IsEmpty());
 
 		CHECK(GetRecordStatus(ECachePolicy::Local) == EStatus::Ok);
 		CHECK(GetRecordStatus(ECachePolicy::Remote) == EStatus::Error);
-		CHECK(Remote->GetGetRequests().Num() == 1);
+		CHECK(GetQueryRequests(*Remote, ECacheStoreRequestType::Record).Num() == 1);
 	}
 
 	SECTION("A record put restricted to Remote is stored to and read from the remote store only")
 	{
 		PutRecord(ECachePolicy::Remote);
 
-		CHECK(Remote->GetPutRequests().Num() == 1);
+		CHECK(GetStoreRequests(*Remote, ECacheStoreRequestType::Record).Num() == 1);
 		CHECK(Local->GetTotalRequestCount() == 0);
 		CHECK_FALSE(Remote->FindRecord(Key).IsEmpty());
 		CHECK(Local->FindRecord(Key).IsEmpty());
 
 		CHECK(GetRecordStatus(ECachePolicy::Remote) == EStatus::Ok);
 		CHECK(GetRecordStatus(ECachePolicy::Local) == EStatus::Error);
-		CHECK(Local->GetGetRequests().Num() == 1);
+		CHECK(GetQueryRequests(*Local, ECacheStoreRequestType::Record).Num() == 1);
 	}
 
 	SECTION("A record put with the default policy is stored to both")
 	{
 		PutRecord(ECachePolicy::Default);
 
-		CHECK(Local->GetPutRequests().Num() == 1);
-		CHECK(Remote->GetPutRequests().Num() == 1);
+		CHECK(GetStoreRequests(*Local, ECacheStoreRequestType::Record).Num() == 1);
+		CHECK(GetStoreRequests(*Remote, ECacheStoreRequestType::Record).Num() == 1);
 		CHECK_FALSE(Local->FindRecord(Key).IsEmpty());
 		CHECK_FALSE(Remote->FindRecord(Key).IsEmpty());
 
@@ -844,36 +904,36 @@ TEST_CASE("DerivedData::Cache::LocalRemoteFlags", "[DerivedData]")
 	{
 		PutValueWithPolicy(ECachePolicy::Local);
 
-		CHECK(Local->GetPutValueRequests().Num() == 1);
+		CHECK(GetStoreRequests(*Local, ECacheStoreRequestType::Value).Num() == 1);
 		CHECK(Remote->GetTotalRequestCount() == 0);
 		CHECK(Local->FindValue(Key).HasData());
 		CHECK_FALSE(Remote->FindValue(Key).HasData());
 
 		CHECK(GetValueStatus(ECachePolicy::Local) == EStatus::Ok);
 		CHECK(GetValueStatus(ECachePolicy::Remote) == EStatus::Error);
-		CHECK(Remote->GetGetValueRequests().Num() == 1);
+		CHECK(GetQueryRequests(*Remote, ECacheStoreRequestType::Value).Num() == 1);
 	}
 
 	SECTION("A value put restricted to Remote is stored to and read from the remote store only")
 	{
 		PutValueWithPolicy(ECachePolicy::Remote);
 
-		CHECK(Remote->GetPutValueRequests().Num() == 1);
+		CHECK(GetStoreRequests(*Remote, ECacheStoreRequestType::Value).Num() == 1);
 		CHECK(Local->GetTotalRequestCount() == 0);
 		CHECK(Remote->FindValue(Key).HasData());
 		CHECK_FALSE(Local->FindValue(Key).HasData());
 
 		CHECK(GetValueStatus(ECachePolicy::Remote) == EStatus::Ok);
 		CHECK(GetValueStatus(ECachePolicy::Local) == EStatus::Error);
-		CHECK(Local->GetGetValueRequests().Num() == 1);
+		CHECK(GetQueryRequests(*Local, ECacheStoreRequestType::Value).Num() == 1);
 	}
 
 	SECTION("A value put with the default policy is stored to both")
 	{
 		PutValueWithPolicy(ECachePolicy::Default);
 
-		CHECK(Local->GetPutValueRequests().Num() == 1);
-		CHECK(Remote->GetPutValueRequests().Num() == 1);
+		CHECK(GetStoreRequests(*Local, ECacheStoreRequestType::Value).Num() == 1);
+		CHECK(GetStoreRequests(*Remote, ECacheStoreRequestType::Value).Num() == 1);
 		CHECK(Local->FindValue(Key).HasData());
 		CHECK(Remote->FindValue(Key).HasData());
 
@@ -1245,13 +1305,15 @@ TEST_CASE("DerivedData::Cache::RecoverValueData", "[DerivedData]")
 
 	// The partial record from Store0 is requested with PartialRecord so that the value it is missing can
 	// be recovered instead of discarding everything that it did hold.
-	REQUIRE(Store0->GetGetRequests().Num() == 1);
-	CHECK(EnumHasAnyFlags(Store0->GetGetRequests()[0].Policy.GetRecordPolicy(), ECachePolicy::PartialRecord));
+	const TArray<FTestCacheStoreRequest> Queries0 = GetQueryRequests(*Store0, ECacheStoreRequestType::Record);
+	REQUIRE(Queries0.Num() == 1);
+	CHECK(EnumHasAnyFlags(Queries0[0].Policy.GetRecordPolicy(), ECachePolicy::PartialRecord));
 
 	// Store1 is visited once, for the missing value alone: the value that Store0 supplied is dropped
 	// from the policy rather than being transferred a second time.
-	REQUIRE(Store1->GetGetRequests().Num() == 1);
-	const FCacheRecordPolicy& Store1Policy = Store1->GetGetRequests()[0].Policy;
+	const TArray<FTestCacheStoreRequest> Queries1 = GetQueryRequests(*Store1, ECacheStoreRequestType::Record);
+	REQUIRE(Queries1.Num() == 1);
+	const FCacheRecordPolicy& Store1Policy = Queries1[0].Policy;
 	CHECK(Store1Policy.GetValuePolicy(Id0) == ECachePolicy::None);
 	CHECK(EnumHasAnyFlags(Store1Policy.GetValuePolicy(Id1), ECachePolicy::Query));
 	CHECK(!EnumHasAnyFlags(Store1Policy.GetValuePolicy(Id1), ECachePolicy::SkipData));
@@ -1644,7 +1706,7 @@ TEST_CASE("DerivedData::Cache::Replay::RecordsSimulatedVerifyMiss", "[DerivedDat
 	CHECK(Recorded.GetRequests[0].Policy.GetRecordPolicy() == ECachePolicy::Default);
 	REQUIRE(Recorded.GetResponses.Num() == 1);
 	CHECK(Recorded.GetResponses[0].Status == EStatus::Error);
-	CHECK(Store0->GetGetRequests().Num() == 0);
+	CHECK(GetQueryRequests(*Store0, ECacheStoreRequestType::Record).Num() == 0);
 
 	Cache->StopReplay();
 }
@@ -1688,8 +1750,8 @@ TEST_CASE("DerivedData::Cache::Replay::RecordsVerifiedPutConflict", "[DerivedDat
 	Store0->ExecuteAsync();
 	Owner.Wait();
 
-	CHECK(Store0->GetGetRequests().Num() == 2);
-	CHECK(Store0->GetPutRequests().Num() == 0);
+	CHECK(GetQueryRequests(*Store0, ECacheStoreRequestType::Record).Num() == 2);
+	CHECK(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 0);
 
 	// The caller receives the existing record that stays in the cache.
 	CHECK(Status == EStatus::Ok);
@@ -1740,17 +1802,17 @@ TEST_CASE("DerivedData::Cache::Verify::HitNoForward", "[DerivedData]")
 		});
 
 	// Verify should have issued exactly one meta Get to Store0 (no Put yet).
-	REQUIRE(Store0->GetGetRequests().Num() == 1);
-	CHECK(Store0->GetPutRequests().Num() == 0);
-	CHECK(EnumHasAllFlags(Store0->GetGetRequests()[0].Policy.GetRecordPolicy(), ECachePolicy::SkipData));
+	REQUIRE(GetQueryRequests(*Store0, ECacheStoreRequestType::Record).Num() == 1);
+	CHECK(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 0);
+	CHECK(EnumHasAllFlags(GetQueryRequests(*Store0, ECacheStoreRequestType::Record)[0].Policy.GetRecordPolicy(), ECachePolicy::SkipData));
 	CHECK_FALSE(bCompleted);
 
 	Store0->ExecuteAsync();
 	Owner.Wait();
 
 	// Matching meta -> no data Get, no Put, and OnComplete fires with Ok.
-	CHECK(Store0->GetGetRequests().Num() == 1);
-	CHECK(Store0->GetPutRequests().Num() == 0);
+	CHECK(GetQueryRequests(*Store0, ECacheStoreRequestType::Record).Num() == 1);
+	CHECK(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 0);
 	CHECK(bCompleted);
 	CHECK(CompletedStatus == EStatus::Ok);
 
@@ -1800,14 +1862,14 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchNoFix", "[DerivedData]")
 		});
 
 	// First a meta-only Get; data must be fetched after the mismatch is detected.
-	REQUIRE(Store0->GetGetRequests().Num() == 1);
-	CHECK(EnumHasAllFlags(Store0->GetGetRequests()[0].Policy.GetRecordPolicy(), ECachePolicy::SkipData));
+	REQUIRE(GetQueryRequests(*Store0, ECacheStoreRequestType::Record).Num() == 1);
+	CHECK(EnumHasAllFlags(GetQueryRequests(*Store0, ECacheStoreRequestType::Record)[0].Policy.GetRecordPolicy(), ECachePolicy::SkipData));
 
 	Store0->ExecuteAsync();
 
 	// After the meta Get completes with a mismatching hash, verify requests the full data.
-	REQUIRE(Store0->GetGetRequests().Num() == 2);
-	CHECK_FALSE(EnumHasAllFlags(Store0->GetGetRequests()[1].Policy.GetRecordPolicy(), ECachePolicy::SkipData));
+	REQUIRE(GetQueryRequests(*Store0, ECacheStoreRequestType::Record).Num() == 2);
+	CHECK_FALSE(EnumHasAllFlags(GetQueryRequests(*Store0, ECacheStoreRequestType::Record)[1].Policy.GetRecordPolicy(), ECachePolicy::SkipData));
 
 	{
 		CHECK_LOG_SCOPE(LogDerivedDataCache, Error, "Verify: Value ce8f15881282a4001982e3a7 has hash f03bf86f79d121cbfd774dec4a65912e99f5f17c in the newly generated data and hash c610e85212d0697cb161d4ba431ba603f273feee in the cache for Test/5c8f09cfd74330a20726faee4f2173ced180e3f5 from 'VerifyMismatch'.");
@@ -1817,7 +1879,7 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchNoFix", "[DerivedData]")
 	Owner.Wait();
 
 	// Without OverwriteIfDiffers, no Put is forwarded and the response carries the existing record.
-	CHECK(Store0->GetPutRequests().Num() == 0);
+	CHECK(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 0);
 	CHECK(bCompleted);
 	CHECK(CompletedStatus == EStatus::Ok);
 	CHECK(ResponseValueHash == ValueOld.GetRawHash());
@@ -1864,9 +1926,9 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchWithFix", "[DerivedData]")
 	}
 
 	// After the full data Get reveals the difference, verify forwards an overwriting Put.
-	CHECK(Store0->GetGetRequests().Num() == 2);
-	REQUIRE(Store0->GetPutRequests().Num() == 1);
-	const FCachePutRequest& ForwardedPut = Store0->GetPutRequests()[0];
+	CHECK(GetQueryRequests(*Store0, ECacheStoreRequestType::Record).Num() == 2);
+	REQUIRE(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 1);
+	const FTestCacheStoreRequest ForwardedPut = GetStoreRequests(*Store0, ECacheStoreRequestType::Record)[0];
 	CHECK_FALSE(EnumHasAnyFlags(ForwardedPut.Policy.GetRecordPolicy(), ECachePolicy::Query));
 
 	Store0->ExecuteAsync();
@@ -1931,9 +1993,9 @@ TEST_CASE("DerivedData::Cache::Verify::PutOfTestedKeySkipsVerification", "[Deriv
 		});
 		Owner.Wait();
 
-		CHECK(Store0->GetGetRequests().Num() == 2);
-		REQUIRE(Store0->GetPutRequests().Num() == 1);
-		CHECK_FALSE(EnumHasAnyFlags(Store0->GetPutRequests()[0].Policy.GetRecordPolicy(), ECachePolicy::Query));
+		CHECK(GetQueryRequests(*Store0, ECacheStoreRequestType::Record).Num() == 2);
+		REQUIRE(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 1);
+		CHECK_FALSE(EnumHasAnyFlags(GetStoreRequests(*Store0, ECacheStoreRequestType::Record)[0].Policy.GetRecordPolicy(), ECachePolicy::Query));
 		const TConstArrayView<FValueWithId> StoredValues = Store0->FindRecord(Key);
 		REQUIRE(StoredValues.Num() == 1);
 		CHECK(StoredValues[0].GetRawHash() == ValueNew.GetRawHash());
@@ -1950,8 +2012,8 @@ TEST_CASE("DerivedData::Cache::Verify::PutOfTestedKeySkipsVerification", "[Deriv
 			CHECK(Response.Status == EStatus::Ok);
 		});
 		Owner.Wait();
-		CHECK(Store0->GetGetRequests().Num() == 2);
-		CHECK(Store0->GetPutRequests().Num() == 2);
+		CHECK(GetQueryRequests(*Store0, ECacheStoreRequestType::Record).Num() == 2);
+		CHECK(GetStoreRequests(*Store0, ECacheStoreRequestType::Record).Num() == 2);
 	}
 }
 
