@@ -18,6 +18,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "ICommonInputModule.h"
 #include "CommonInputSettings.h"
@@ -630,6 +631,9 @@ void UCommonButtonBase::UnbindInputMethodChangedDelegate()
 
 void UCommonButtonBase::OnInputMethodChanged(ECommonInputType CurrentInputType)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UCommonButtonBase::OnInputMethodChanged);
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(GetClass()->GetFName());
+
 	UpdateInputActionWidget();
 	UpdateHoldData(CurrentInputType);
 	HoldReset();

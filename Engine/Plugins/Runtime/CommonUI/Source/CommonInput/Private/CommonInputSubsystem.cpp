@@ -18,6 +18,7 @@
 #include "GenericPlatform/GenericApplication.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/PlatformStackWalk.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Widgets/SViewport.h"
 #include "CommonInputSettings.h"
 #include "ICommonInputModule.h"
@@ -350,6 +351,8 @@ ECommonInputType UCommonInputSubsystem::GetDefaultInputType() const
 
 void UCommonInputSubsystem::BroadcastInputMethodChanged()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UCommonInputSubsystem::BroadcastInputMethodChanged);
+
 	if (UWorld* World = GetWorld())
 	{
 		if (!World->bIsTearingDown)

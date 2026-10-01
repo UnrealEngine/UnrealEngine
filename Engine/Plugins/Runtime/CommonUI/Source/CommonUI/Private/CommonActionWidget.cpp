@@ -13,6 +13,7 @@
 #include "InputAction.h"
 #include "InputTriggers.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Styling/StyleDefaults.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
@@ -344,6 +345,8 @@ void UCommonActionWidget::UpdateBindingHandleInternal(FUIActionBindingHandle Bin
 
 void UCommonActionWidget::UpdateActionWidget()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UCommonActionWidget::UpdateActionWidget);
+
 	if (GetWorld())
 	{
 		const UCommonInputSubsystem* CommonInputSubsystem = GetInputSubsystem();
