@@ -102,6 +102,9 @@ class UPhysicsAssetEditorSkeletalMeshComponent : public UDebugSkelMeshComponent
 	/** Debug drawing */
 	void DebugDraw(const FSceneView* View, FPrimitiveDrawInterface* PDI);
 
+	/** Override bone color to highlight hovered bones */
+	virtual FLinearColor GetBoneColor(int32 BoneIndex) const override;
+
 	/** Accessors/helper methods */
 	FTransform GetPrimitiveTransform(const FTransform& BoneTM, const int32 BodyIndex, const EAggCollisionShape::Type PrimType, const int32 PrimIndex, const float Scale) const;
 	FColor GetPrimitiveColor(const int32 BodyIndex, const EAggCollisionShape::Type PrimitiveType, const int32 PrimitiveIndex) const;

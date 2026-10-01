@@ -22,6 +22,14 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSkeletonTreeSelectionChangedMulticast, c
 // Called when an item is selected/deselected
 typedef FOnSkeletonTreeSelectionChangedMulticast::FDelegate FOnSkeletonTreeSelectionChanged;
 
+// Called when the hovered item changes
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnSkeletonTreeHoverChangedMulticast, TWeakPtr<ISkeletonTreeItem> /* HoveredItem */);
+typedef FOnSkeletonTreeHoverChangedMulticast::FDelegate FOnSkeletonTreeHoverChanged;
+
+// Called after the tree has been rebuilt
+DECLARE_MULTICAST_DELEGATE(FOnSkeletonTreeRefreshedMulticast);
+typedef FOnSkeletonTreeRefreshedMulticast::FDelegate FOnSkeletonTreeRefreshed;
+
 // Called when a bone is selected - DEPRECATED, please use FOnSkeletonTreeSelectionChangedMulticast
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnObjectSelectedMulticast, UObject* /* InObject */);
 
@@ -53,6 +61,7 @@ struct FSkeletonTreeArgs
 		, bAllowSkeletonOperations(true)
 		, bHideBonesByDefault(false)
 		, bAllowInvisibleItemSelection(false)
+		, bEnableTreeRowHoverHighlight(false)
 	{}
 
 	/** Delegate called by the tree when a socket is selected */
@@ -96,6 +105,9 @@ struct FSkeletonTreeArgs
 
 	/** Wether children can remain selected while their parent is collapsed in the tree */
 	bool bAllowInvisibleItemSelection;
+
+	/** Whether to enable visual hover highlighting in tree rows (yellow background, black text) */
+	bool bEnableTreeRowHoverHighlight;
 };
 
 /** Interface used to deal with skeleton editing UI */
@@ -172,4 +184,28 @@ public:
 
 	/** Function to reset the transforms of selected bones */
 	virtual void ResetBoneTransforms(const bool bSelectedOnly) = 0;
+
+	/** Get the item currently being hovered */
+	virtual TSharedPtr<ISkeletonTreeItem> GetHoveredItem() const { return nullptr; }
+
+	/** Set the hovered item */
+	virtual void SetHoveredItem(TSharedPtr<ISkeletonTreeItem> InItem) {}
+
+	/** Registers a delegate to be called when the hovered item has changed */
+	virtual FDelegateHandle RegisterOnHoverChanged(const FOnSkeletonTreeHoverChanged& Delegate) { return FDelegateHandle(); }
+
+	/** Unregisters a delegate to be called when the hovered item has changed */
+	virtual void UnregisterOnHoverChanged(FDelegateHandle DelegateHandle) {}
+
+	/** Registers a delegate to be called when the tree is rebuilt (CreateFromSkeleton completes) */
+	virtual FDelegateHandle RegisterOnTreeRefreshed(const FOnSkeletonTreeRefreshed& Delegate) { return FDelegateHandle(); }
+
+	/** Unregisters a delegate to be called when the tree is rebuilt */
+	virtual void UnregisterOnTreeRefreshed(FDelegateHandle DelegateHandle) {}
+
+	/** Iterate over all items in the tree (flat traversal). */
+	virtual void ForEachItem(TFunctionRef<void(const TSharedRef<ISkeletonTreeItem>&)> Visitor) const {}
+
+	/** Check if tree row hover highlighting (yellow background, black text) is enabled */
+	virtual bool IsHighlightRowOnHoverEnabled() const { return false; }
 };

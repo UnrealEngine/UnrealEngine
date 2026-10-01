@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkeletonTreePhysicsBodyItem.h"
+#include "ISkeletonTree.h"
 #include "Styling/AppStyle.h"
 #include "PhysicsAssetRenderUtils.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -77,6 +78,11 @@ const FSlateBrush* FSkeletonTreePhysicsBodyItem::GetBrush() const
 
 FSlateColor FSkeletonTreePhysicsBodyItem::GetTextColor() const
 {
+	if (IsHovered() && GetSkeletonTree()->IsHighlightRowOnHoverEnabled())
+	{
+		return FSlateColor(FLinearColor::Black);
+	}
+
 	FLinearColor Color(1.0f, 1.0f, 1.0f);
 
 	const bool bInCurrentProfile = BodySetup->GetCurrentPhysicalAnimationProfileName() == NAME_None || BodySetup->FindPhysicalAnimationProfile(BodySetup->GetCurrentPhysicalAnimationProfileName()) != nullptr;

@@ -389,7 +389,7 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent, public IAnimPrevi
 	bool bTrackAttachedInstanceLOD;
 	
 	/** Palettized semi randomized colors for multi-color bone display */
-	UNREALED_API FLinearColor GetBoneColor(int32 BoneIndex) const;
+	UNREALED_API virtual FLinearColor GetBoneColor(int32 BoneIndex) const;
 
 	// Helper method that sets the forced lod
 	UNREALED_API void SetDebugForcedLOD(int32 InNewForcedLOD);

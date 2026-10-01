@@ -27,6 +27,7 @@ struct FSkelMeshRenderSection;
 
 DECLARE_DELEGATE_OneParam(FOnBoneSizeSet, float);
 DECLARE_DELEGATE_RetVal(float, FOnGetBoneSize)
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnCheckHoveredHitProxy, HHitProxy*);
 
 /////////////////////////////////////////////////////////////////////////
 // FAnimationViewportClient
@@ -58,6 +59,7 @@ public:
 	UE_API virtual bool InputAxis(const FInputKeyEventArgs& EventArgs) override;
 	UE_API virtual void ReceivedFocus(FViewport* InViewport) override;
 	UE_API virtual void LostFocus(FViewport* InViewport) override;
+	UE_API virtual void CheckHoveredHitProxy(HHitProxy* HoveredHitProxy) override;
 	UE_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;
 
 	// Sets what bones are drawn by DrawMeshBones and ShowBoneNames
@@ -348,6 +350,7 @@ public:
 	/** allow client code to store/serialize bone size if desired */
 	FOnBoneSizeSet OnSetBoneSize;
 	FOnGetBoneSize OnGetBoneSize;
+	FOnCheckHoveredHitProxy OnCheckHoveredHitProxy;
 
 	/** Set per-bone color overrides. Bone selection colors will still be applied on top of these colors. */
 	UE_API void SetBoneColorOverrides(TArray<FLinearColor> InColors);

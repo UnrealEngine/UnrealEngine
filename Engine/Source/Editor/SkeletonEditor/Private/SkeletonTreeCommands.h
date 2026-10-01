@@ -63,6 +63,9 @@ public:
 	/** Show bone numbers */
 	TSharedPtr< FUICommandInfo > ShowBoneIndex;
 
+	/** Highlight elements on hover */
+	TSharedPtr< FUICommandInfo > HighlightOnHover;
+
 	/** Add a socket to the skeleton */
 	TSharedPtr< FUICommandInfo > AddSocket;
 

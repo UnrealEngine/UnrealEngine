@@ -1846,6 +1846,13 @@ void FAnimationViewportClient::LostFocus(FViewport* InViewport)
 	FEditorViewportClient::LostFocus(InViewport);
 }
 
+void FAnimationViewportClient::CheckHoveredHitProxy(HHitProxy* HoveredHitProxy)
+{
+	FEditorViewportClient::CheckHoveredHitProxy(HoveredHitProxy);
+
+	OnCheckHoveredHitProxy.Broadcast(HoveredHitProxy);
+}
+
 void FAnimationViewportClient::SetLocalAxesMode(ELocalAxesMode::Type AxesMode)
 {
 	ConfigOption->SetDefaultLocalAxesSelection( AxesMode );

@@ -211,6 +211,11 @@ FPhysicsAssetEditorSelectedElement MakeBodySelection(TObjectPtr<UPhysicsAsset> P
 	return Selection;
 }
 
+FPhysicsAssetEditorSelectedElement MakeBodySelection(const int32 InBodyIndex)
+{
+	return FPhysicsAssetEditorSelectedElement(FPhysicsAssetEditorSelectedElement::Body, InBodyIndex, EAggCollisionShape::Unknown, INDEX_NONE);
+}
+
 TArray<FPhysicsAssetEditorSelectedElement> MakeBodySelection(TObjectPtr<UPhysicsAsset> InPhysicsAsset, const TArray<int32> InBodyIndexCollection)
 {
 	TArray<FPhysicsAssetEditorSelectedElement> SelectedElements;
@@ -263,6 +268,11 @@ TArray<FPhysicsAssetEditorSelectedElement> MakeSelectionAllPrimitivesInBody(TObj
 FPhysicsAssetEditorSelectedElement MakeCoMSelection(const int32 InCoMIndex)
 {
 	return FPhysicsAssetEditorSelectedElement(FPhysicsAssetEditorSelectedElement::CenterOfMass, InCoMIndex);
+}
+
+FPhysicsAssetEditorSelectedElement MakeBoneSelection(const int32 InBoneIndex)
+{
+	return FPhysicsAssetEditorSelectedElement(FPhysicsAssetEditorSelectedElement::Bone, InBoneIndex);
 }
 
 FPhysicsAssetEditorSelectedElement MakeConstraintSelection(const int32 InConstraintIndex)

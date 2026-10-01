@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkeletonTreePhysicsConstraintItem.h"
+#include "ISkeletonTree.h"
 #include "Styling/AppStyle.h"
 #include "PhysicsAssetRenderUtils.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
@@ -53,6 +54,11 @@ const FSlateBrush* FSkeletonTreePhysicsConstraintItem::GetBrush() const
 
 FSlateColor FSkeletonTreePhysicsConstraintItem::GetTextColor() const
 {
+	if (IsHovered() && GetSkeletonTree()->IsHighlightRowOnHoverEnabled())
+	{
+		return FSlateColor(FLinearColor::Black);
+	}
+
 	const FLinearColor Color(1.0f, 1.0f, 1.0f);
 	const bool bInCurrentProfile = Constraint->GetCurrentConstraintProfileName() == NAME_None || Constraint->ContainsConstraintProfile(Constraint->GetCurrentConstraintProfileName());
 	if(bInCurrentProfile)

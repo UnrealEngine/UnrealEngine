@@ -95,6 +95,31 @@ public:
 		OnSelectionChangedMulticast.Remove(DelegateHandle);
 	}
 
+	virtual FDelegateHandle RegisterOnHoverChanged(const FOnSkeletonTreeHoverChanged& Delegate) override
+	{
+		return OnHoverChangedMulticast.Add(Delegate);
+	}
+
+	virtual void UnregisterOnHoverChanged(FDelegateHandle DelegateHandle) override
+	{
+		OnHoverChangedMulticast.Remove(DelegateHandle);
+	}
+
+	virtual FDelegateHandle RegisterOnTreeRefreshed(const FOnSkeletonTreeRefreshed& Delegate) override
+	{
+		return OnTreeRefreshedMulticast.Add(Delegate);
+	}
+
+	virtual void UnregisterOnTreeRefreshed(FDelegateHandle DelegateHandle) override
+	{
+		OnTreeRefreshedMulticast.Remove(DelegateHandle);
+	}
+
+	virtual TSharedPtr<ISkeletonTreeItem> GetHoveredItem() const override { return HoveredItem.Pin(); }
+	virtual void SetHoveredItem(TSharedPtr<ISkeletonTreeItem> InItem) override;
+	virtual void ForEachItem(TFunctionRef<void(const TSharedRef<ISkeletonTreeItem>&)> Visitor) const override;
+	virtual bool IsHighlightRowOnHoverEnabled() const override;
+	
 	virtual UBlendProfile* GetSelectedBlendProfile() override;
 	virtual void AttachAssets(const TSharedRef<ISkeletonTreeItem>& TargetItem, const TArray<FAssetData>& AssetData) override;
 	virtual TSharedPtr<SWidget> GetSearchWidget() const override { return NameFilterBox; }
@@ -433,6 +458,18 @@ private:
 	/** Delegate for when an item is selected */
 	FOnSkeletonTreeSelectionChangedMulticast OnSelectionChangedMulticast;
 
+	/** Delegate for when the hovered item changes */
+	FOnSkeletonTreeHoverChangedMulticast OnHoverChangedMulticast;
+
+	/** Delegate for when the tree is rebuilt */
+	FOnSkeletonTreeRefreshedMulticast OnTreeRefreshedMulticast;
+
+	/** The currently hovered tree item (from mouse over row or externally set) */
+	TWeakPtr<ISkeletonTreeItem> HoveredItem;
+
+	/** Prevents re-entrant SetHoveredItem calls from clearing the hovered state. */
+	bool bSettingHoveredItem = false;
+
 	/** Selection recursion guard flag */
 	bool bSelecting;
 
@@ -462,6 +499,9 @@ private:
 
 	/** Wether children can remain selected while their parent is collapsed in the tree */
 	bool bAllowInvisibleItemSelection = false;
+
+	/** Whether to enable visual hover highlighting in tree rows (yellow background, black text) */
+	bool bEnableTreeRowHoverHighlight = false;
 
 	/** Extenders for menus */
 	TSharedPtr<FExtender> Extenders;

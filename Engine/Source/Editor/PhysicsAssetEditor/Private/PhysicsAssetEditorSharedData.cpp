@@ -2054,6 +2054,88 @@ void FPhysicsAssetEditorSharedData::AutoNameAllPrimitives(int32 BodyIndex, EAggC
 	}
 }
 
+const TOptional<FPhysicsAssetEditorSharedData::FSelection>& FPhysicsAssetEditorSharedData::GetHoveredElement() const
+{
+	return HoveredElement;
+}
+
+void FPhysicsAssetEditorSharedData::SetHoveredElement(FSelection NewHover)
+{
+	if (!HoveredElement.IsSet() || !(HoveredElement.GetValue() == NewHover))
+	{
+		HoveredElement = NewHover;
+		HoverChangedEvent.Broadcast();
+	}
+}
+
+void FPhysicsAssetEditorSharedData::SetHoveredBody(int32 BodyIndex)
+{
+	SetHoveredElement(MakeBodySelection(BodyIndex));
+}
+
+void FPhysicsAssetEditorSharedData::SetHoveredBone(int32 BoneIndex)
+{
+	SetHoveredElement(MakeBoneSelection(BoneIndex));
+}
+
+void FPhysicsAssetEditorSharedData::SetHoveredConstraint(int32 ConstraintIndex)
+{
+	SetHoveredElement(MakeConstraintSelection(ConstraintIndex));
+}
+
+void FPhysicsAssetEditorSharedData::SetHoveredShape(int32 BodyIndex, EAggCollisionShape::Type PrimType, int32 PrimIndex)
+{
+	SetHoveredElement(MakePrimitiveSelection(BodyIndex, PrimType, PrimIndex));
+}
+
+bool FPhysicsAssetEditorSharedData::IsBoneHovered(int32 BoneIndex) const
+{
+	if (!HoveredElement.IsSet())
+	{
+		return false;
+	}
+	const FSelection& Hover = HoveredElement.GetValue();
+	return Hover.GetIndex() == BoneIndex && Hover.HasType(FSelection::Bone);
+}
+
+void FPhysicsAssetEditorSharedData::ClearHovered()
+{
+	if (HoveredElement.IsSet())
+	{
+		HoveredElement.Reset();
+		HoverChangedEvent.Broadcast();
+	}
+}
+
+bool FPhysicsAssetEditorSharedData::IsPrimitiveHovered(int32 BodyIndex, EAggCollisionShape::Type PrimType, int32 PrimIndex) const
+{
+	if (!HoveredElement.IsSet() || HoveredElement.GetValue().GetElementType() != FPhysicsAssetEditorSelectedElement::Primitive)
+	{
+		return false;
+	}
+	return IsReferencingPrimitive(HoveredElement.GetValue(), BodyIndex, PrimType, PrimIndex);
+}
+
+bool FPhysicsAssetEditorSharedData::IsBodyHovered(int32 BodyIndex) const
+{
+	if (!HoveredElement.IsSet())
+	{
+		return false;
+	}
+	const FSelection& Hover = HoveredElement.GetValue();
+	return Hover.HasType(FSelection::Body | FSelection::Primitive) && Hover.GetIndex() == BodyIndex;
+}
+
+bool FPhysicsAssetEditorSharedData::IsConstraintHovered(int32 ConstraintIndex) const
+{
+	if (!HoveredElement.IsSet())
+	{
+		return false;
+	}
+	const FSelection& Hover = HoveredElement.GetValue();
+	return Hover.HasType(FSelection::Constraint) && Hover.GetIndex() == ConstraintIndex;
+}
+
 void FPhysicsAssetEditorSharedData::AutoNamePrimitive(int32 BodyIndex, EAggCollisionShape::Type PrimitiveType, int32 PrimitiveIndex)
 {
 	if (!PhysicsAsset || !PhysicsAsset->SkeletalBodySetups.IsValidIndex(BodyIndex))
@@ -3240,6 +3322,7 @@ void FPhysicsAssetEditorSharedData::DeleteBody(int32 DelBodyIndex, bool bRefresh
 	FPhysicsAssetUtils::DestroyBody(PhysicsAsset, DelBodyIndex);
 
 	// Select nothing.
+	ClearHovered();
 	ClearSelectedBody();
 	ClearSelectedConstraints();
 	BroadcastHierarchyChanged();
@@ -3384,6 +3467,7 @@ void FPhysicsAssetEditorSharedData::DeleteCurrentPrim()
 		}
 	}
 
+	ClearHovered();
 	ClearSelectedBody(); // Will call UpdateViewport
 	RefreshPhysicsAssetChange(PhysicsAsset);
 
@@ -3474,6 +3558,7 @@ void FPhysicsAssetEditorSharedData::DeleteCurrentConstraint()
 		FPhysicsAssetUtils::DestroyConstraint(PhysicsAsset, Indices[i]);
 	}
 	
+	ClearHovered();
 	ClearSelectedConstraints();
 
 	BroadcastHierarchyChanged();

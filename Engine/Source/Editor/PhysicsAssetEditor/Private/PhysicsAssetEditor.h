@@ -146,6 +146,15 @@ public:
 
 	void HandleSelectionChanged(const TArrayView<TSharedPtr<ISkeletonTreeItem>>& InSelectedItems, ESelectInfo::Type InSelectInfo);
 
+	/** Handle hover changes from the skeleton tree (receives TWeakPtr; pin before use) */
+	void HandleTreeHoverChanged(TWeakPtr<ISkeletonTreeItem> InHoveredItem);
+
+	/** Handle hover changes from the viewport (SharedData) */
+	void HandleViewportHoverChanged();
+
+	/** Handle tree rebuild and rebuild lookup maps */
+	void HandleTreeRefreshed();
+
 	void HandleCreateNewConstraint(int32 BodyIndex0, int32 BodyIndex1);
 
 	TSharedPtr<ISkeletonTree> GetSkeletonTree() const { return SkeletonTree.ToSharedRef(); }
@@ -400,6 +409,9 @@ private:
 	bool IsShowBodiesChecked() const;
 	bool IsShowConstraintsChecked() const;
 
+	/** Find all non-hidden tree items that correspond to a selected element (some items can appear multiple times in the tree). */
+	TArray<TSharedPtr<ISkeletonTreeItem>> FindSkeletonTreeItems(const FPhysicsAssetEditorSelectedElement& Element) const;
+
 	/** Customize the filter label */
 	void HandleGetFilterLabel(TArray<FText>& InOutItems) const;
 
@@ -430,6 +442,9 @@ private:
 
 	/** True if in OnTreeSelectionChanged()... protects against infinite recursion */
 	bool bSelecting;
+
+	/** Guard to prevent circular hover callbacks between viewport and tree */
+	bool bHandlingHover = false;
 
 	/** True while RecreatePhysicsState() is executing - suppresses unnecessary
 	 *  details panel rebuilds from the hierarchy broadcast side-effect */
@@ -464,6 +479,56 @@ private:
 
 	/** To unregister reimport handler */
 	FDelegateHandle OnAssetReimportDelegateHandle;
+
+	/** To unregister tree refresh handler */
+	FDelegateHandle OnTreeRefreshedDelegateHandle;
+
+	/** To unregister tree hover changed handler */
+	FDelegateHandle OnHoverChangedDelegateHandle;
+
+	/** 
+	 * struct FTreeItemMap
+	 *
+	 *  O(1) lookup maps: tree item by body/constraint/bone/shape key.
+	 *  Rebuilt whenever the skeleton tree refreshes. Used by hover resolution
+	 *  and any code that needs to map a physics element back to its tree item. 
+	 */
+	struct FTreeItemMap
+	{
+		/** Key for O(1) shape lookup in hover maps */
+		struct FShapeKey
+		{
+			int32 BodyIndex = INDEX_NONE;
+			EAggCollisionShape::Type ShapeType = EAggCollisionShape::Unknown;
+			int32 ShapeIndex = INDEX_NONE;
+
+			friend bool operator==(const FShapeKey& Lhs, const FShapeKey& Rhs)
+			{
+				return Lhs.BodyIndex == Rhs.BodyIndex && Lhs.ShapeType == Rhs.ShapeType && Lhs.ShapeIndex == Rhs.ShapeIndex;
+			}
+
+			friend uint32 GetTypeHash(const FShapeKey& Key)
+			{
+				return HashCombine(HashCombine(::GetTypeHash(Key.BodyIndex), ::GetTypeHash((int32)Key.ShapeType)), ::GetTypeHash(Key.ShapeIndex));
+			}
+		};
+
+		/** Rebuild the element-to-tree-item lookup maps from the current skeleton tree. */
+		void Rebuild(TSharedPtr<ISkeletonTree> InSkeletonTree);
+
+		TSharedPtr<ISkeletonTreeItem> FindBodyItem(const int32 BodyIndex) const { return BodyIndexToTreeItem.FindRef(BodyIndex).Pin(); }
+		TArray<TSharedPtr<ISkeletonTreeItem>> FindConstraintItems(const int32 ConstraintIndex) const;
+		TSharedPtr<ISkeletonTreeItem> FindBoneItem(const FName BoneName) const { return BoneNameToTreeItem.FindRef(BoneName).Pin(); }
+		TSharedPtr<ISkeletonTreeItem> FindShapeItem(const FShapeKey ShapeKey) const { return ShapeKeyToTreeItem.FindRef(ShapeKey).Pin(); }
+
+	private:
+		TMap<int32, TWeakPtr<ISkeletonTreeItem>> BodyIndexToTreeItem;
+		TMultiMap<int32, TWeakPtr<ISkeletonTreeItem>> ConstraintIndexToTreeItem; // A single constraint can appear multiple times in the tree view.
+		TMap<FName, TWeakPtr<ISkeletonTreeItem>> BoneNameToTreeItem;
+		TMap<FShapeKey, TWeakPtr<ISkeletonTreeItem>> ShapeKeyToTreeItem;
+	};
+
+	FTreeItemMap TreeItemMap;
 
 	void FixPhysicsState();
 	void ImpToggleSimulation();

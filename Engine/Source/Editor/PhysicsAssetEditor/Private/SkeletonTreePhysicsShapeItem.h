@@ -38,6 +38,9 @@ public:
 	/** Get the index of the shape in the physics assets aggregate geom */
 	int32 GetShapeIndex() const { return ShapeIndex; }
 
+	/** Get the text color for this item (changes when hovered) */
+	FSlateColor GetTextColor() const;
+
 private:
 	/** Get the text to display for this item */
 	FText GetNameAsText() const;

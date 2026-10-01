@@ -174,6 +174,45 @@ namespace PhysicsAssetEditor
 			}
 		}
 	}
+
+	void SetSharedDataHoveredElement(TSharedPtr<FPhysicsAssetEditorSharedData> SharedData, TSharedPtr<ISkeletonTreeItem> HoveredTreeItem)
+	{
+		if (SharedData.IsValid())
+		{
+			if (HoveredTreeItem.IsValid())
+			{
+				if (HoveredTreeItem->IsOfType<FSkeletonTreePhysicsBodyItem>())
+				{
+					TSharedPtr<FSkeletonTreePhysicsBodyItem> BodyItem = StaticCastSharedPtr<FSkeletonTreePhysicsBodyItem>(HoveredTreeItem);
+					SharedData->SetHoveredBody(BodyItem->GetBodySetupIndex());
+					return;
+				}
+				else if (HoveredTreeItem->IsOfType<FSkeletonTreePhysicsShapeItem>())
+				{
+					TSharedPtr<FSkeletonTreePhysicsShapeItem> ShapeItem = StaticCastSharedPtr<FSkeletonTreePhysicsShapeItem>(HoveredTreeItem);
+					SharedData->SetHoveredShape(ShapeItem->GetBodySetupIndex(), ShapeItem->GetShapeType(), ShapeItem->GetShapeIndex());
+					return;
+				}
+				else if (HoveredTreeItem->IsOfType<FSkeletonTreePhysicsConstraintItem>())
+				{
+					TSharedPtr<FSkeletonTreePhysicsConstraintItem> ConstraintItem = StaticCastSharedPtr<FSkeletonTreePhysicsConstraintItem>(HoveredTreeItem);
+					SharedData->SetHoveredConstraint(ConstraintItem->GetConstraintIndex());
+					return;
+				}
+				else if (UBoneProxy* BoneProxy = Cast<UBoneProxy>(HoveredTreeItem->GetObject()))
+				{
+					int32 BoneIndex = SharedData->EditorSkelComp->GetBoneIndex(BoneProxy->BoneName);
+					if (BoneIndex != INDEX_NONE)
+					{
+						SharedData->SetHoveredBone(BoneIndex);
+						return;
+					}
+				}
+			}
+
+			SharedData->ClearHovered();
+		}
+	}
 }
 
 void FPhysicsAssetEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -195,6 +234,11 @@ FPhysicsAssetEditor::~FPhysicsAssetEditor()
 
 	GEditor->UnregisterForUndo(this);
 	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetReimport.Remove(OnAssetReimportDelegateHandle);
+	if (SkeletonTree.IsValid())
+	{
+		SkeletonTree->UnregisterOnTreeRefreshed(OnTreeRefreshedDelegateHandle);
+		SkeletonTree->UnregisterOnHoverChanged(OnHoverChangedDelegateHandle);
+	}
 	if (PersonaToolkit.IsValid())
 	{
 		constexpr bool bSetPreviewMeshInAsset = false;
@@ -250,6 +294,7 @@ void FPhysicsAssetEditor::InitPhysicsAssetEditor(const EToolkitMode::Type Mode, 
 	SharedData->SelectionChangedEvent.AddRaw(this, &FPhysicsAssetEditor::HandleViewportSelectionChanged);
 	SharedData->HierarchyChangedEvent.AddRaw(this, &FPhysicsAssetEditor::RefreshHierarchyTree);
 	SharedData->PreviewChangedEvent.AddRaw(this, &FPhysicsAssetEditor::RefreshPreviewViewport);
+	SharedData->HoverChangedEvent.AddRaw(this, &FPhysicsAssetEditor::HandleViewportHoverChanged);
 	SharedData->PhysicsAsset = ObjectToEdit;
 
 	SharedData->CachePreviewMesh();
@@ -274,6 +319,7 @@ void FPhysicsAssetEditor::InitPhysicsAssetEditor(const EToolkitMode::Type Mode, 
 	SkeletonTreeArgs.bAllowMeshOperations = false;
 	SkeletonTreeArgs.bAllowSkeletonOperations = false;
 	SkeletonTreeArgs.bHideBonesByDefault = true;
+	SkeletonTreeArgs.bEnableTreeRowHoverHighlight = true;
 	SkeletonTreeArgs.OnGetFilterText = FOnGetFilterText::CreateSP(this, &FPhysicsAssetEditor::HandleGetFilterLabel);
 	SkeletonTreeArgs.Extenders = MakeShared<FExtender>();
 	SkeletonTreeArgs.Extenders->AddMenuExtension("FilterOptions", EExtensionHook::After, GetToolkitCommands(), FMenuExtensionDelegate::CreateSP(this, &FPhysicsAssetEditor::HandleExtendFilterMenu));
@@ -289,7 +335,12 @@ void FPhysicsAssetEditor::InitPhysicsAssetEditor(const EToolkitMode::Type Mode, 
 
 	SkeletonTree = SkeletonEditorModule.CreateSkeletonTree(PersonaToolkit->GetSkeleton(), SkeletonTreeArgs);
 
+	// Register with tree refresh and hover changed delegates.
+	OnTreeRefreshedDelegateHandle = SkeletonTree->RegisterOnTreeRefreshed(FOnSkeletonTreeRefreshed::CreateSP(this, &FPhysicsAssetEditor::HandleTreeRefreshed));
+	OnHoverChangedDelegateHandle = SkeletonTree->RegisterOnHoverChanged(FOnSkeletonTreeHoverChanged::CreateSP(this, &FPhysicsAssetEditor::HandleTreeHoverChanged));
+
 	bSelecting = false;
+	bHandlingHover = false;
 
 	GEditor->RegisterForUndo(this);
 
@@ -342,6 +393,8 @@ void FPhysicsAssetEditor::InitPhysicsAssetEditor(const EToolkitMode::Type Mode, 
 	static_cast<FPhysicsAssetEditorEditMode*>(GetEditorModeManager().GetActiveMode(FPhysicsAssetEditorEditMode::ModeName))->SetSharedData(SharedThis(this), *SharedData.Get());
 
 	IPhysicsAssetEditorModule* PhysicsAssetEditorModule = &FModuleManager::LoadModuleChecked<IPhysicsAssetEditorModule>( "PhysicsAssetEditor" );
+
+	TreeItemMap.Rebuild(SkeletonTree);
 	ExtendMenu();
 	ExtendToolbar();
 	ExtendViewportMenus();
@@ -399,13 +452,11 @@ void FPhysicsAssetEditor::HandleViewportSelectionChanged(const TArray<FPhysicsAs
 		}
 		else
 		{
-
 			// let's store all the selection in sets so that when we go through the list of items in the list 
 			// ( which can be long ) we only do O(1) lookup for each of them 
 			TSet<UObject*> Objects;
 			TSet<USkeletalBodySetup*> Bodies;
 			TSet<UPhysicsConstraintTemplate*> Constraints;
-			TSet<PhysicsAssetEditor::FShapeData> Shapes;
 			
 			for (const FPhysicsAssetEditorSelectedElement& SelectedElement : InSelectedElements)
 			{
@@ -413,14 +464,12 @@ void FPhysicsAssetEditor::HandleViewportSelectionChanged(const TArray<FPhysicsAs
 				{
 					USkeletalBodySetup* const SelectedBodySetup = SharedData->PhysicsAsset->SkeletalBodySetups[SelectedElement.GetIndex()];
 					Bodies.Add(SelectedBodySetup);
-					Shapes.Add(PhysicsAssetEditor::FShapeData(SelectedElement.GetIndex(), SelectedElement.GetPrimitiveIndex(), SelectedElement.GetPrimitiveType()));
 					Objects.Add(SelectedBodySetup);
 				}
 				else if (SelectedElement.HasType(FPhysicsAssetEditorSelectedElement::Constraint))
 				{
 					UPhysicsConstraintTemplate* const SelectedConstraint = SharedData->PhysicsAsset->ConstraintSetup[SelectedElement.GetIndex()];
 					Constraints.Add(SelectedConstraint);
-					Shapes.Add(PhysicsAssetEditor::FShapeData(SelectedElement.GetIndex(), SelectedElement.GetPrimitiveIndex(), SelectedElement.GetPrimitiveType()));
 					Objects.Add(SelectedConstraint);
 				}
 				else if (SelectedElement.HasType(FPhysicsAssetEditorSelectedElement::CenterOfMass))
@@ -437,35 +486,23 @@ void FPhysicsAssetEditor::HandleViewportSelectionChanged(const TArray<FPhysicsAs
 
 			if (SkeletonTree.IsValid())
 			{
-				SkeletonTree->SelectItemsBy([this, &Objects, &Constraints, &Bodies, &Shapes](const TSharedRef<ISkeletonTreeItem>& InItem, bool& bInOutExpand)
+				// Build a set of tree items to select using O(1) map lookups
+				// instead of scanning every item with type-checks and casts.
+				TSet<ISkeletonTreeItem*> ItemsToSelect;
+				for (const FPhysicsAssetEditorSelectedElement& SelectedElement : InSelectedElements)
 				{
-					if (InItem->IsOfType<FSkeletonTreePhysicsBodyItem>())
+					for (TSharedPtr<ISkeletonTreeItem> TreeItem : FindSkeletonTreeItems(SelectedElement))
 					{
-						const USkeletalBodySetup* BodySetup = Cast<USkeletalBodySetup>(InItem->GetObject());
-						if (Bodies.Contains(BodySetup))
-						{
-							bInOutExpand = true;
-							return true;
-						}
+						ItemsToSelect.Add(TreeItem.Get());
 					}
-					else if (InItem->IsOfType<FSkeletonTreePhysicsShapeItem>())
+				}
+
+				SkeletonTree->SelectItemsBy([&ItemsToSelect](const TSharedRef<ISkeletonTreeItem>& InItem, bool& bInOutExpand)
+				{
+					if (ItemsToSelect.Contains(&InItem.Get()))
 					{
-						TSharedRef<FSkeletonTreePhysicsShapeItem> ShapeItem = StaticCastSharedRef<FSkeletonTreePhysicsShapeItem>(InItem);
-						PhysicsAssetEditor::FShapeData ShapeData(ShapeItem->GetBodySetupIndex(), ShapeItem->GetShapeIndex(), ShapeItem->GetShapeType());
-						if (Shapes.Contains(ShapeData))
-						{
-							bInOutExpand = true;
-							return true;
-						}
-					}
-					else if (InItem->IsOfType<FSkeletonTreePhysicsConstraintItem>())
-					{
-						const UPhysicsConstraintTemplate* Constraint = Cast<UPhysicsConstraintTemplate>(InItem->GetObject());
-						if (Constraints.Contains(Constraint))
-						{
-							bInOutExpand = true;
-							return true;
-						}
+						bInOutExpand = true;
+						return true;
 					}
 					return false;
 				},
@@ -480,12 +517,108 @@ void FPhysicsAssetEditor::HandleViewportSelectionChanged(const TArray<FPhysicsAs
 	}
 }
 
+void FPhysicsAssetEditor::HandleViewportHoverChanged()
+{
+	if (!bHandlingHover)
+	{
+		TGuardValue<bool> RecursionGuard(bHandlingHover, true);
+
+		if (SkeletonTree.IsValid())
+		{
+			TSharedPtr<ISkeletonTreeItem> HoveredTreeItem;
+
+			if (SharedData->GetHoveredElement().IsSet())
+			{
+				TArray<TSharedPtr<ISkeletonTreeItem>> TreeItems = FindSkeletonTreeItems(SharedData->GetHoveredElement().GetValue());
+
+				if(!TreeItems.IsEmpty())
+				{
+					HoveredTreeItem = TreeItems[0];
+				}				
+			}
+
+			SkeletonTree->SetHoveredItem(HoveredTreeItem);
+		}
+	}
+}
+
 void FPhysicsAssetEditor::RefreshHierarchyTree()
 {
 	if(SkeletonTree.IsValid())
 	{
 		SkeletonTree->Refresh();
 	}
+}
+
+void FPhysicsAssetEditor::FTreeItemMap::Rebuild(TSharedPtr<ISkeletonTree> InSkeletonTree)
+{
+	BodyIndexToTreeItem.Reset();
+	ConstraintIndexToTreeItem.Reset();
+	BoneNameToTreeItem.Reset();
+	ShapeKeyToTreeItem.Reset();
+
+	if (!InSkeletonTree.IsValid())
+	{
+		return;
+	}
+
+	InSkeletonTree->ForEachItem([this](const TSharedRef<ISkeletonTreeItem>& Item)
+	{
+		if (Item->IsOfType<FSkeletonTreePhysicsBodyItem>())
+		{
+			TSharedRef<FSkeletonTreePhysicsBodyItem> BodyItem = StaticCastSharedRef<FSkeletonTreePhysicsBodyItem>(Item);
+			const int32 BodyIdx = BodyItem->GetBodySetupIndex();
+			if (!BodyIndexToTreeItem.Contains(BodyIdx))
+			{
+				BodyIndexToTreeItem.Add(BodyIdx, Item);
+			}
+		}
+		else if (Item->IsOfType<FSkeletonTreePhysicsShapeItem>())
+		{
+			TSharedRef<FSkeletonTreePhysicsShapeItem> ShapeItem = StaticCastSharedRef<FSkeletonTreePhysicsShapeItem>(Item);
+			FShapeKey Key;
+			Key.BodyIndex = ShapeItem->GetBodySetupIndex();
+			Key.ShapeType = ShapeItem->GetShapeType();
+			Key.ShapeIndex = ShapeItem->GetShapeIndex();
+			if (!ShapeKeyToTreeItem.Contains(Key))
+			{
+				ShapeKeyToTreeItem.Add(Key, Item);
+			}
+		}
+		else if (Item->IsOfType<FSkeletonTreePhysicsConstraintItem>())
+		{
+			// There can be multiple tree items representing a single contraint.
+			TSharedRef<FSkeletonTreePhysicsConstraintItem> ConstraintItem = StaticCastSharedRef<FSkeletonTreePhysicsConstraintItem>(Item);
+			const int32 ConstraintIdx = ConstraintItem->GetConstraintIndex();
+			ConstraintIndexToTreeItem.Add(ConstraintIdx, Item);	
+		}
+		else if (UBoneProxy* BoneProxy = Cast<UBoneProxy>(Item->GetObject()))
+		{
+			if (!BoneNameToTreeItem.Contains(BoneProxy->BoneName))
+			{
+				BoneNameToTreeItem.Add(BoneProxy->BoneName, Item);
+			}
+		}
+	});
+}
+
+TArray<TSharedPtr<ISkeletonTreeItem>> FPhysicsAssetEditor::FTreeItemMap::FindConstraintItems(const int32 ConstraintIndex) const 
+{ 
+	TArray<TSharedPtr<ISkeletonTreeItem>> Result;
+
+	TArray<TWeakPtr<ISkeletonTreeItem>> FoundConstraintItems;
+	ConstraintIndexToTreeItem.MultiFind(ConstraintIndex, FoundConstraintItems);
+	Result.Reserve(FoundConstraintItems.Num());
+
+	for (const TWeakPtr<ISkeletonTreeItem>& ConstraintItem : FoundConstraintItems)
+	{
+		if (TSharedPtr<ISkeletonTreeItem> PinnedConstraintItem = ConstraintItem.Pin())
+		{
+			Result.Add(PinnedConstraintItem);
+		}
+	}
+
+	return Result;
 }
 
 void FPhysicsAssetEditor::RefreshPreviewViewport()
@@ -2726,6 +2859,7 @@ void FPhysicsAssetEditor::OnChangeDefaultMesh(USkeletalMesh* OldPreviewMesh, USk
 
 		RefreshHierarchyTree();
 
+		SharedData->ClearHovered();
 		SharedData->EditorSkelComp->SetDisablePostProcessBlueprint(true);
 	}
 }
@@ -3055,6 +3189,8 @@ void FPhysicsAssetEditor::OnRepeatLastSimulation()
 void FPhysicsAssetEditor::OnToggleSimulation(bool bInSelected)
 {
 	SelectedSimulation = bInSelected;
+
+	SharedData->ClearHovered();
 
 	// this stores current physics types before simulate
 	// and recovers to the previous physics types
@@ -4493,31 +4629,30 @@ void FPhysicsAssetEditor::HandleGraphObjectsSelected(const TArrayView<UObject*>&
 		SelectedObjects.Append(MakeConstraintSelection(SelectedConstraintIndices));
 		SharedData->ModifySelected(SelectedObjects, true);
 
-		SkeletonTree->SelectItemsBy([&SelectedBodySetups, &SelectedConstraintTemplates](const TSharedRef<ISkeletonTreeItem>& InItem, bool& bInOutExpand)
+		// Build a set of tree items to select using O(1) map lookups.
+		TSet<ISkeletonTreeItem*> ItemsToSelect;
+		for (int32 BodyIndex : SelectedBodyIndices)
 		{
-			if(InItem->IsOfType<FSkeletonTreePhysicsBodyItem>())
+			if (TSharedPtr<ISkeletonTreeItem> Found = TreeItemMap.FindBodyItem(BodyIndex))
 			{
-				for (USkeletalBodySetup* SelectedBodySetup : SelectedBodySetups)
-				{
-					if (SelectedBodySetup == Cast<USkeletalBodySetup>(InItem->GetObject()))
-					{
-						bInOutExpand = true;
-						return true;
-					}
-				}
+				ItemsToSelect.Add(Found.Get());
 			}
-			else if(InItem->IsOfType<FSkeletonTreePhysicsConstraintItem>())
+		}
+		for (int32 ConstraintIndex : SelectedConstraintIndices)
+		{
+			for(TSharedPtr<ISkeletonTreeItem> Found : TreeItemMap.FindConstraintItems(ConstraintIndex))
 			{
-				for (UPhysicsConstraintTemplate* SelectedConstraintTemplate : SelectedConstraintTemplates)
-				{
-					if (SelectedConstraintTemplate == Cast<UPhysicsConstraintTemplate>(InItem->GetObject()))
-					{
-						bInOutExpand = true;
-						return true;
-					}
-				}
+				ItemsToSelect.Add(Found.Get());
 			}
+		}
 
+		SkeletonTree->SelectItemsBy([&ItemsToSelect](const TSharedRef<ISkeletonTreeItem>& InItem, bool& bInOutExpand)
+		{
+			if (ItemsToSelect.Contains(&InItem.Get()))
+			{
+				bInOutExpand = true;
+				return true;
+			}
 			bInOutExpand = false;
 			return false;
 		});
@@ -4607,6 +4742,35 @@ void FPhysicsAssetEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISk
 			}
 		}
 	}
+}
+
+void FPhysicsAssetEditor::HandleTreeHoverChanged(TWeakPtr<ISkeletonTreeItem> InHoveredItem)
+{
+	if (!bHandlingHover && SharedData && !SharedData->bRunningSimulation)
+	{
+		TGuardValue<bool> RecursionGuard(bHandlingHover, true);
+		PhysicsAssetEditor::SetSharedDataHoveredElement(SharedData, InHoveredItem.Pin());
+		RefreshPreviewViewport();
+	}
+}
+
+void FPhysicsAssetEditor::HandleTreeRefreshed()
+{
+	// Tree rebuild destroys all items referenced by our lookup maps.
+	// The tree may have restored hover to an equivalent item after rebuild.
+	// Try to sync SharedData with the tree's restored hover state.
+	TGuardValue<bool> RecursionGuard(bHandlingHover, true);
+
+	// Rebuild the map first so we can look up items
+	TreeItemMap.Rebuild(SkeletonTree);
+
+	if (SharedData && !SharedData->bRunningSimulation)
+	{
+		TSharedPtr<ISkeletonTreeItem> RestoredHoverItem = SkeletonTree.IsValid() ? SkeletonTree->GetHoveredItem() : nullptr;
+		PhysicsAssetEditor::SetSharedDataHoveredElement(SharedData, RestoredHoverItem);
+	}
+
+	RefreshPreviewViewport();
 }
 
 void FPhysicsAssetEditor::HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene)
@@ -4812,6 +4976,49 @@ bool FPhysicsAssetEditor::IsShowBodiesChecked() const
 bool FPhysicsAssetEditor::IsShowConstraintsChecked() const
 {
 	return SkeletonTreeBuilder->bShowConstraints;
+}
+
+TArray<TSharedPtr<ISkeletonTreeItem>> FPhysicsAssetEditor::FindSkeletonTreeItems(const FPhysicsAssetEditorSelectedElement& Element) const
+{
+	TArray<TSharedPtr<ISkeletonTreeItem>> TreeItems;
+
+	auto CollectValidItem = [&TreeItems](TSharedPtr<ISkeletonTreeItem> InItem)
+		{
+			if (InItem.IsValid() && InItem->GetFilterResult() != ESkeletonTreeFilterResult::Hidden)
+			{
+				TreeItems.Add(InItem);
+			}
+		};
+
+	if (Element.HasType(FPhysicsAssetEditorSelectedElement::Primitive) && SkeletonTreeBuilder->bShowPrimitives)
+	{
+		FTreeItemMap::FShapeKey Key;
+		Key.BodyIndex = Element.GetIndex();
+		Key.ShapeType = Element.GetPrimitiveType();
+		Key.ShapeIndex = Element.GetPrimitiveIndex();
+		CollectValidItem(TreeItemMap.FindShapeItem(Key));
+	}
+
+	if (TreeItems.IsEmpty() && Element.HasType(FPhysicsAssetEditorSelectedElement::Body | FPhysicsAssetEditorSelectedElement::Primitive) && SkeletonTreeBuilder->bShowBodies)
+	{
+		CollectValidItem(TreeItemMap.FindBodyItem(Element.GetIndex()));
+	}
+
+	if (Element.HasType(FPhysicsAssetEditorSelectedElement::Constraint) && SkeletonTreeBuilder->bShowConstraints)
+	{
+		for(TSharedPtr<ISkeletonTreeItem> Item : TreeItemMap.FindConstraintItems(Element.GetIndex()))
+		{
+			CollectValidItem(Item);
+		}
+	}
+
+	if (Element.HasType(FPhysicsAssetEditorSelectedElement::Bone))
+	{
+		const FName BoneName = SharedData->EditorSkelComp->GetBoneName(Element.GetIndex());
+		CollectValidItem(TreeItemMap.FindBoneItem(BoneName));
+	}
+
+	return TreeItems;
 }
 
 ECheckBoxState FPhysicsAssetEditor::GetShowConstraintsOnParentBodiesChecked() const

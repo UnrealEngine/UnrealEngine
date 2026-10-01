@@ -121,6 +121,12 @@ public:
 
 	/** Get whether this item begins expanded or not */
 	virtual bool IsInitiallyExpanded() const = 0;
+
+	/** Called when this item's hover state changes */
+	virtual void SetHoveredState(bool bInIsHovered) {}
+
+	/** Returns true if this item is a hovered item */
+	virtual bool IsHovered() const { return false; }
 };
 
 /**

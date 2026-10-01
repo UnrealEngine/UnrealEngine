@@ -40,7 +40,7 @@ struct FPhysicsAssetRenderSettings
 public:
 
 	UE_API FPhysicsAssetRenderSettings();
-	UE_API void InitPhysicsAssetRenderSettings(class UMaterialInterface* InBoneUnselectedMaterial, class UMaterialInterface* InBoneNoCollisionMaterial);
+	UE_API void InitPhysicsAssetRenderSettings(UMaterialInterface* InBoneUnselectedMaterial, UMaterialInterface* InBoneNoCollisionMaterial, UMaterialInterface* InBoneTransparentMaterial = nullptr);
 
 	/** Accessors/helper methods */
 	UE_API bool IsBodyHidden(const int32 BodyIndex) const;
@@ -110,6 +110,9 @@ public:
 	bool bHideBodyMass;
 
 	UPROPERTY()
+	bool bSolidRenderingForSelectedOnly;
+
+	UPROPERTY()
 	bool bRenderOnlySelectedConstraints;
 
 	UPROPERTY()
@@ -155,6 +158,9 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<class UMaterialInterface> BoneNoCollisionMaterial;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInterface> BoneTransparentMaterial;
 
 	UPROPERTY()
 	TArray<int32> HiddenBodies;
@@ -204,6 +210,9 @@ private:
 
 	UPROPERTY(transient)
 	TObjectPtr<class UMaterialInterface> BoneNoCollisionMaterial;
+	
+	UPROPERTY(transient)
+	TObjectPtr<class UMaterialInterface> BoneTransparentMaterial;
 
 	IPhysicsAssetRenderInterface* PhysicsAssetRenderInterface;
 };
@@ -223,6 +232,7 @@ namespace PhysicsAssetRender
 	using CreateCoMHitProxyFn = TFunctionRef< HHitProxy* (const int32 InBodyIndex) >;
 	using COMAccessorFunctionFn = TFunctionRef< TPair< bool, FVector >(const int32) >;
 	using IsSelectedFn = TFunction< bool(const uint32) >;
+	using IsHiddenFn = TFunction< bool(const uint32) >;
 
 	/** Debug draw Physics Asset bodies and constraints using the default callbacks */
 	PERSONA_API void DebugDraw(class USkeletalMeshComponent* const SkeletalMeshComponent, class UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI);
@@ -230,16 +240,28 @@ namespace PhysicsAssetRender
 	/** Debug draw Physics Asset bodies using the supplied custom callbacks */
 	PERSONA_API void DebugDrawBodies(class USkeletalMeshComponent* const SkeletalMeshComponent, class UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, GetPrimitiveRef< FColor > GetPrimitiveColor, GetPrimitiveRef< class UMaterialInterface* > GetPrimitiveMaterial, GetPrimitiveTransformRef GetPrimitiveTransform, CreateBodyHitProxyFn CreateHitProxy);
 
+	/** Debug draw Physics Asset bodies using the supplied custom callbacks (including custom definitions of which bodies are selected and/or hidden (which replaces the default check on IsHidden in render settings)) */
+	PERSONA_API void DebugDrawBodies(class USkeletalMeshComponent* const SkeletalMeshComponent, class UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, GetPrimitiveRef< FColor > GetPrimitiveColor, GetPrimitiveRef< class UMaterialInterface* > GetPrimitiveMaterial, GetPrimitiveTransformRef GetPrimitiveTransform, IsSelectedFn IsSelected, IsHiddenFn IsHidden, CreateBodyHitProxyFn CreateHitProxy);
+
 	/** Debug draw the Center of Masses for all bodies in the supplied Skeletal Mesh */
 	PERSONA_API void DebugDrawCenterOfMass(USkeletalMeshComponent* const SkeletalMeshComponent, class UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, TFunctionRef< FVector(const uint32) > GetCoMPosition, TFunctionRef< bool(const uint32) > IsSelected, TFunctionRef< bool(const uint32) > IsHidden, CreateCoMHitProxyFn CreateHitProxy);
 
 	/** Debug draw Physics Asset constraints using the supplied custom callbacks */
 	PERSONA_API void DebugDrawConstraints(class USkeletalMeshComponent* const SkeletalMeshComponent, class UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, IsSelectedFn IsSelected, const bool bRunningSimulation, CreateConstraintHitProxyFn CreateHitProxy);
 	
+	/** Debug draw Physics Body Highlight */
+	PERSONA_API void DebugDrawBodyHighlight(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, const int32 BodyIndex, const FColor Color, const EAggCollisionShape::Type PrimitiveType, const int32 PrimitiveIndex, IsSelectedFn IsSelected, IsHiddenFn IsHidden, CreateBodyHitProxyFn CreateHitProxy);
+
+	/** Debug draw Physics Constraint Highlight */
+	PERSONA_API void DebugDrawConstraintHighlight(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, const int32 ConstraintIndex, const FColor Color, CreateConstraintHitProxyFn CreateHitProxy);
+
 	/** Default callbacks used by DebugDraw */
 	PERSONA_API FTransform GetPrimitiveTransform(const UPhysicsAsset* PhysicsAsset, const FTransform& BoneTM, const int32 BodyIndex, const EAggCollisionShape::Type PrimType, const int32 PrimIndex, const float Scale);
 	PERSONA_API FColor GetPrimitiveColor(const int32 BodyIndex, const EAggCollisionShape::Type PrimitiveType, const int32 PrimitiveIndex, const FPhysicsAssetRenderSettings& Settings);
 	PERSONA_API class UMaterialInterface* GetPrimitiveMaterial(const int32 BodyIndex, const EAggCollisionShape::Type PrimitiveType, const int32 PrimitiveIndex, const FPhysicsAssetRenderSettings& Settings);
+
+	/** Common functions used by DebugDraw */
+	PERSONA_API FTransform GetComponentSpacePrimitiveTransform(const FTransform& BoneTM, const FTransform& PrimitiveTM, const float Scale);
 }
 
 class FPhysicsAssetRenderInterface : public IPhysicsAssetRenderInterface

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkeletonTreePhysicsShapeItem.h"
+#include "ISkeletonTree.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Images/SImage.h"
 #include "Styling/AppStyle.h"
@@ -69,12 +70,12 @@ void FSkeletonTreePhysicsShapeItem::GenerateWidgetForNameColumn( TSharedPtr< SHo
 	.Padding(FMargin(0.0f, 1.0f))
 	[
 		SNew( SImage )
-		.ColorAndOpacity(FSlateColor::UseForeground())
+		.ColorAndOpacity(this, &FSkeletonTreePhysicsShapeItem::GetTextColor)
 		.Image(ShapeBrush)
 	];
 
 	TSharedRef<SInlineEditableTextBlock> InlineWidget = SNew(SInlineEditableTextBlock)
-						.ColorAndOpacity(FSlateColor::UseForeground())
+						.ColorAndOpacity(this, &FSkeletonTreePhysicsShapeItem::GetTextColor)
 						.Text(this, &FSkeletonTreePhysicsShapeItem::GetNameAsText)
 						.ToolTipText(this, &FSkeletonTreePhysicsShapeItem::GetNameAsText)
 						.HighlightText(FilterText)
@@ -90,6 +91,15 @@ void FSkeletonTreePhysicsShapeItem::GenerateWidgetForNameColumn( TSharedPtr< SHo
 	[
 		InlineWidget
 	];
+}
+
+FSlateColor FSkeletonTreePhysicsShapeItem::GetTextColor() const
+{
+	if (IsHovered() && GetSkeletonTree()->IsHighlightRowOnHoverEnabled())
+	{
+		return FSlateColor(FLinearColor::Black);
+	}
+	return FSlateColor::UseForeground();
 }
 
 TSharedRef< SWidget > FSkeletonTreePhysicsShapeItem::GenerateWidgetForDataColumn(const FName& DataColumnName, FIsSelected InIsSelected)

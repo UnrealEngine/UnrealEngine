@@ -10,6 +10,8 @@
 #include "Misc/AssertionMacros.h"
 #include "Preferences/PersonaOptions.h"
 #include "SlotBase.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/StyleColors.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
@@ -135,10 +137,49 @@ bool SSkeletonTreeRow::IsItemExpanded() const
 void SSkeletonTreeRow::ToggleExpansion()
 {
 	SMultiColumnTableRow<TSharedPtr<ISkeletonTreeItem>>::ToggleExpansion();
-	
+
 	if (Item.Pin()->HasInlineEditor())
 	{
 		Item.Pin()->ToggleInlineEditorExpansion();
 		OwnerTablePtr.Pin()->Private_SetItemExpansion(Item.Pin(), Item.Pin()->IsInlineEditorExpanded());
 	}
+}
+
+void SSkeletonTreeRow::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SMultiColumnTableRow<TSharedPtr<ISkeletonTreeItem>>::OnMouseEnter(MyGeometry, MouseEvent);
+	if (TSharedPtr<ISkeletonTreeItem> ItemPtr = Item.Pin())
+	{
+		ItemPtr->GetSkeletonTree()->SetHoveredItem(ItemPtr);
+	}
+}
+
+void SSkeletonTreeRow::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SMultiColumnTableRow<TSharedPtr<ISkeletonTreeItem>>::OnMouseLeave(MouseEvent);
+	if (TSharedPtr<ISkeletonTreeItem> ItemPtr = Item.Pin())
+	{
+		if (ItemPtr->GetSkeletonTree()->GetHoveredItem() == ItemPtr)
+		{
+			// Clear the hovered item if it is this rows item. Otherwise it may have already been set by some other means.
+			ItemPtr->GetSkeletonTree()->SetHoveredItem(nullptr);
+		}
+	}
+}
+
+int32 SSkeletonTreeRow::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	LayerId = SMultiColumnTableRow<TSharedPtr<ISkeletonTreeItem>>::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+	if (TSharedPtr<ISkeletonTreeItem> ItemPtr = Item.Pin())
+	{
+		if (ItemPtr->IsHovered() && ItemPtr->GetSkeletonTree()->IsHighlightRowOnHoverEnabled())
+		{
+			// Add hover highlight on top of existing elements.
+			const FLinearColor HoverColor = FStyleColors::AccentYellow.GetSpecifiedColor().CopyWithNewOpacity(0.35f);
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId++, AllottedGeometry.ToPaintGeometry(), FAppStyle::GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, HoverColor);
+		}
+	}
+
+	return LayerId;
 }

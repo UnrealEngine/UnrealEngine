@@ -65,7 +65,6 @@ TSharedRef< SWidget > FSkeletonTreePhysicsItem::GenerateWidgetForDataColumn(cons
 	return SNullWidget::NullWidget;
 }
 
-
 FPhysicsAssetRenderSettings* FSkeletonTreePhysicsItem::GetRenderSettings() const
 {
 	return UPhysicsAssetRenderUtilities::GetSettings(PhysicsAssetPathNameHash);

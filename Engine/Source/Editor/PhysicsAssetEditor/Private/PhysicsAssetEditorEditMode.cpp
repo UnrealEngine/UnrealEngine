@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsAssetEditorEditMode.h"
+
+#include "AnimationEditorViewportClient.h"
 #include "PhysicsAssetEditorSkeletalMeshComponent.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
@@ -73,6 +75,8 @@ void FPhysicsAssetEditorEditMode::Exit()
 	{
 		Context->OnBuildViewportInteractions().RemoveAll(this);
 	}
+
+	UnregisterHoverDelegate();
 
 	IPersonaEditMode::Exit();
 }
@@ -1007,6 +1011,55 @@ bool FPhysicsAssetEditorEditMode::HandleClick(FEditorViewportClient* InViewportC
 	return bHandled;
 }
 
+void FPhysicsAssetEditorEditMode::OnCheckHoveredHitProxy(HHitProxy* HitProxy)
+{
+	if(SharedData)
+	{
+		if (!SharedData->bRunningSimulation)
+		{
+			if (HitProxy && HitProxy->IsA(HPhysicsAssetEditorEdBoneProxy::StaticGetType()))
+			{
+				HPhysicsAssetEditorEdBoneProxy* BoneProxy = static_cast<HPhysicsAssetEditorEdBoneProxy*>(HitProxy);
+				SharedData->SetHoveredShape(BoneProxy->BodyIndex, BoneProxy->PrimType, BoneProxy->PrimIndex);
+				return;
+			}
+			else if (HitProxy && HitProxy->IsA(HPhysicsAssetEditorEdConstraintProxy::StaticGetType()))
+			{
+				HPhysicsAssetEditorEdConstraintProxy* ConstraintProxy = static_cast<HPhysicsAssetEditorEdConstraintProxy*>(HitProxy);
+				SharedData->SetHoveredConstraint(ConstraintProxy->ConstraintIndex);
+				return;
+			}
+			else if (HitProxy && HitProxy->IsA(HPersonaBoneHitProxy::StaticGetType()))
+			{
+				HPersonaBoneHitProxy* BoneHitProxy = static_cast<HPersonaBoneHitProxy*>(HitProxy);
+				SharedData->SetHoveredBone(BoneHitProxy->BoneIndex);
+				return;
+			}
+		}
+	
+		SharedData->ClearHovered();
+	}
+}
+
+bool FPhysicsAssetEditorEditMode::MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y)
+{
+	RegisterHoverDelegate(ViewportClient);
+
+	return IPersonaEditMode::MouseEnter(ViewportClient, Viewport, x, y);
+}
+
+bool FPhysicsAssetEditorEditMode::MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport)
+{	
+	if(SharedData)
+	{
+		SharedData->ClearHovered();
+	}
+
+	UnregisterHoverDelegate();
+
+	return IPersonaEditMode::MouseLeave(ViewportClient, Viewport);
+}
+
 bool FPhysicsAssetEditorEditMode::ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport)
 {
 	ViewportClient->RegisterPrioritizedInputChord(FPrioritizedInputChord(1, InputChordName_EditConstraintChildTransform, EModifierKey::Shift | EModifierKey::Alt));
@@ -1289,6 +1342,33 @@ void FPhysicsAssetEditorEditMode::HitNothing(FEditorViewportClient* InViewportCl
 
 	InViewportClient->Invalidate();
 	PhysicsAssetEditorPtr.Pin()->RefreshHierarchyTree();
+}
+
+void FPhysicsAssetEditorEditMode::RegisterHoverDelegate(FEditorViewportClient* ViewportClient)
+{
+	UnregisterHoverDelegate();
+
+	if (ViewportClient)
+	{
+		check(!ViewportHoverDelegateHandle.IsValid());
+		FAnimationViewportClient* const AnimationViewportClient = static_cast<FAnimationViewportClient*>(ViewportClient); // Blindly static casting the viewport is the only option and a common pattern.
+		ViewportHoverDelegateHandle = AnimationViewportClient->OnCheckHoveredHitProxy.AddSP(StaticCastSharedRef<FPhysicsAssetEditorEditMode>(AsShared()), &FPhysicsAssetEditorEditMode::OnCheckHoveredHitProxy);
+		ViewportHoverRegisteredClient = AnimationViewportClient->AsWeak();
+	}
+}
+
+void FPhysicsAssetEditorEditMode::UnregisterHoverDelegate()
+{
+	// Note: Can't clear Hovered element here as SharedData my already be invalid.
+
+	if (ViewportHoverRegisteredClient.IsValid() && ViewportHoverDelegateHandle.IsValid())
+	{
+		ViewportHoverRegisteredClient.Pin()->OnCheckHoveredHitProxy.Remove(ViewportHoverDelegateHandle);
+	}
+
+	// Reset these even if we failed to remove the delegate to handle the case where the viewport client no longer exists.
+	ViewportHoverDelegateHandle.Reset();
+	ViewportHoverRegisteredClient.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

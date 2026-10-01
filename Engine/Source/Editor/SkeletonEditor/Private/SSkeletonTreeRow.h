@@ -70,6 +70,15 @@ public:
 	/** Toggle the expansion of the item associated with this row */
 	virtual void ToggleExpansion() override;
 
+	/** Override OnMouseEnter to notify the tree of hover changes */
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+	/** Override OnMouseLeave to notify the tree of hover changes */
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+
+	/** Draw hover highlight on top of row content */
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
 protected:
 
 	/** Handler for starting a drag/drop action */

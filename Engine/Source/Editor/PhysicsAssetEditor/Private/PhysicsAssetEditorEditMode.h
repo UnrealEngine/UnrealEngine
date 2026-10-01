@@ -50,11 +50,15 @@ public:
 	virtual bool GetCustomInputCoordinateSystem(FMatrix& InMatrix, void* InData) override;
 	virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click) override;
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override { return true; }
+	virtual bool MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y) override;
+	virtual bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	virtual bool ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
 	virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
 	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 	virtual void Enter() override;
 	virtual void Exit() override;
+
+	void OnCheckHoveredHitProxy(HHitProxy* HitProxy);
 
 	// Start IGizmoEdModeInterface overrides
 	virtual bool BeginTransform(const FGizmoState& InState) override;
@@ -99,6 +103,9 @@ private:
 	bool HandleBeginTransform();
 	bool HandleEndTransform(FEditorViewportClient* InViewportClient) const;
 
+	void RegisterHoverDelegate(FEditorViewportClient* ViewportClient);
+	void UnregisterHoverDelegate();
+
 private:
 	/** Shared data */
 	FPhysicsAssetEditorSharedData* SharedData;
@@ -133,4 +140,7 @@ private:
 	float DragY;
 
 	TWeakPtr<FPhysicsAssetEditor> PhysicsAssetEditorPtr;
+
+	FDelegateHandle ViewportHoverDelegateHandle;
+	TWeakPtr<class FAnimationViewportClient> ViewportHoverRegisteredClient; // The viewport client with which the hover delegate is registered.
 };

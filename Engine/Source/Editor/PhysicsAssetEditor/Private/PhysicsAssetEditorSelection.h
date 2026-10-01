@@ -26,6 +26,7 @@ struct FPhysicsAssetEditorSelectedElement
 	static constexpr Type CenterOfMass = UnderlyingType(EPhysicsAssetEditorSelection::CenterOfMass);
 	static constexpr Type Constraint   = UnderlyingType(EPhysicsAssetEditorSelection::Constraint);
 	static constexpr Type Primitive    = UnderlyingType(EPhysicsAssetEditorSelection::Primitive);
+	static constexpr Type Bone         = UnderlyingType(EPhysicsAssetEditorSelection::Bone);
 	static constexpr Type All          = UnderlyingType(EPhysicsAssetEditorSelection::All);
 
 	FPhysicsAssetEditorSelectedElement() = default;
@@ -58,9 +59,11 @@ bool operator==(const FPhysicsAssetEditorSelectedElement& Lhs, const FPhysicsAss
 bool IsReferencingPrimitive(const FPhysicsAssetEditorSelectedElement& InSelection, const int32 InBodyIndex, const EAggCollisionShape::Type InPrimitiveType, const int32 InPrimitiveIndex);
 
 FPhysicsAssetEditorSelectedElement MakeBodySelection(TObjectPtr<UPhysicsAsset> InPhysicsAsset, const int32 InBodyIndex);
+FPhysicsAssetEditorSelectedElement MakeBodySelection(const int32 InBodyIndex);
 TArray<FPhysicsAssetEditorSelectedElement> MakeBodySelection(TObjectPtr<UPhysicsAsset> InPhysicsAsset, const TArray<int32> InBodyIndexCollection);
 
 FPhysicsAssetEditorSelectedElement MakeCoMSelection(const int32 InCoMIndex);
+FPhysicsAssetEditorSelectedElement MakeBoneSelection(const int32 InBoneIndex);
 
 FPhysicsAssetEditorSelectedElement MakeConstraintSelection(const int32 InConstraintIndex);
 TArray<FPhysicsAssetEditorSelectedElement> MakeConstraintSelection(const TArray<int32>& Indices);

@@ -211,6 +211,7 @@ void SSkeletonTree::Construct(const FArguments& InArgs, const TSharedRef<FEditab
 	bAllowSkeletonOperations = InSkeletonTreeArgs.bAllowSkeletonOperations;
 	bShowDebugVisualizationOptions = InSkeletonTreeArgs.bShowDebugVisualizationOptions;
 	bAllowInvisibleItemSelection = InSkeletonTreeArgs.bAllowInvisibleItemSelection;
+	bEnableTreeRowHoverHighlight = InSkeletonTreeArgs.bEnableTreeRowHoverHighlight;
 	Extenders = InSkeletonTreeArgs.Extenders;
 	OnGetFilterText = InSkeletonTreeArgs.OnGetFilterText;
 	Builder = InSkeletonTreeArgs.Builder;
@@ -394,7 +395,13 @@ void SSkeletonTree::BindCommands()
 		FExecuteAction::CreateLambda([this]() { GetMutableDefault<UPersonaOptions>()->bShowBoneIndexes = !GetDefault<UPersonaOptions>()->bShowBoneIndexes; }),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateLambda([]() { return GetDefault<UPersonaOptions>()->bShowBoneIndexes; }));
-	
+
+	CommandList.MapAction(
+		MenuActions.HighlightOnHover,
+		FExecuteAction::CreateLambda([]() { GetMutableDefault<UPersonaOptions>()->bHighlightOnHover = !GetDefault<UPersonaOptions>()->bHighlightOnHover; }),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([]() { return GetDefault<UPersonaOptions>()->bHighlightOnHover; }));
+
 	// Bone Filter commands
 	CommandList.BeginGroup(TEXT("BoneFilterGroup"));
 
@@ -667,6 +674,60 @@ struct FScopedSavedSelection
 	TArray<FSavedSelection> SavedSelections;
 };
 
+/** Helper struct to preserve hover state across tree rebuilds */
+struct FScopedSavedHover
+{
+	FScopedSavedHover(TSharedPtr<SSkeletonTree> InSkeletonTree)
+	: SkeletonTree(InSkeletonTree)
+	{
+		if (SkeletonTree.IsValid())
+		{
+			TSharedPtr<ISkeletonTreeItem> HoveredItemPtr = SkeletonTree->GetHoveredItem();
+			if (HoveredItemPtr.IsValid())
+			{
+				SavedHover.ItemName = HoveredItemPtr->GetRowItemName();
+				SavedHover.ItemType = HoveredItemPtr->GetTypeName();
+				SavedHover.ItemObject = HoveredItemPtr->GetObject();
+				bHadHover = true;
+			}
+		}
+	}
+
+	~FScopedSavedHover()
+	{
+		if (bHadHover && SkeletonTree.IsValid())
+		{
+			TSharedPtr<ISkeletonTreeItem> FoundItem;
+			SkeletonTree->ForEachItem([this, &FoundItem](const TSharedRef<ISkeletonTreeItem>& Item)
+			{
+				if (!FoundItem.IsValid() && Item->GetFilterResult() != ESkeletonTreeFilterResult::Hidden)
+				{
+					if (Item->GetRowItemName() == SavedHover.ItemName &&
+						Item->GetTypeName() == SavedHover.ItemType &&
+						Item->GetObject() == SavedHover.ItemObject)
+					{
+						FoundItem = Item;
+					}
+				}
+			});
+
+			// An Invalid Ptr here is ok, it means the previously hovered item was invalid or no longer exists.
+			SkeletonTree->SetHoveredItem(FoundItem);
+		}
+	}
+
+	struct FSavedHover
+	{
+		FName ItemName;
+		FName ItemType;
+		UObject* ItemObject = nullptr;
+	};
+
+	TSharedPtr<SSkeletonTree> SkeletonTree;
+	FSavedHover SavedHover;
+	bool bHadHover = false;
+};
+
 void SSkeletonTree::CreateTreeColumns()
 {
 	TArray<FName> HiddenColumnsList;
@@ -765,21 +826,27 @@ void SSkeletonTree::CreateTreeColumns()
 }
 
 void SSkeletonTree::CreateFromSkeleton()
-{	
+{
 	SkeletonTreeView->StoreSparseItemInfos();
 
-	// save selected items
-	FScopedSavedSelection ScopedSelection(SharedThis(this));
+	{
+		// save selected items and hover state
+		FScopedSavedSelection ScopedSelection(SharedThis(this));
+		FScopedSavedHover ScopedHover(SharedThis(this));
 
-	Items.Empty();
-	LinearItems.Empty();
-	FilteredItems.Empty();
+		Items.Empty();
+		LinearItems.Empty();
+		FilteredItems.Empty();
 
-	FSkeletonTreeBuilderOutput Output(Items, LinearItems);
-	Builder->Build(Output);
-	ApplyFilter();
-	
-	SkeletonTreeView->RestoreSparseItemInfos(LinearItems);
+		FSkeletonTreeBuilderOutput Output(Items, LinearItems);
+		Builder->Build(Output);
+		ApplyFilter();
+
+		SkeletonTreeView->RestoreSparseItemInfos(LinearItems);
+	}
+
+	// Broadcast tree refreshed after selection and hover have been restored so consumers can rebuild their lookup maps
+	OnTreeRefreshedMulticast.Broadcast();
 }
 
 void SSkeletonTree::ApplyFilter()
@@ -1915,6 +1982,64 @@ void SSkeletonTree::RefreshFilter()
 	ApplyFilter();
 }
 
+void SSkeletonTree::SetHoveredItem(TSharedPtr<ISkeletonTreeItem> InItem)
+{
+	if (bSettingHoveredItem)
+	{
+		return;
+	}
+	TGuardValue<bool> RecursionGuard(bSettingHoveredItem, true);
+
+	if (HoveredItem.Pin() != InItem)
+	{
+		TSharedPtr<ISkeletonTreeItem> OldHoveredItem = HoveredItem.Pin();
+		HoveredItem = InItem;
+
+		// Notify items of hover state change (allows items to cache hover state for performance)
+		if (OldHoveredItem.IsValid())
+		{
+			OldHoveredItem->SetHoveredState(false);
+		}
+		if (InItem.IsValid())
+		{
+			InItem->SetHoveredState(true);
+		}
+
+		// Invalidate the specific row widgets whose hover state changed (invalidating a parent does not propagate to descendants).
+		auto InvalidateRowForItem = [this](const TSharedPtr<ISkeletonTreeItem>& Item)
+		{
+			if (Item.IsValid() && SkeletonTreeView.IsValid())
+			{
+				TSharedPtr<ITableRow> Row = SkeletonTreeView->WidgetFromItem(Item);
+				if (Row.IsValid())
+				{
+					Row->AsWidget()->Invalidate(EInvalidateWidgetReason::Paint);
+				}
+			}
+		};
+		InvalidateRowForItem(OldHoveredItem);
+		InvalidateRowForItem(InItem);
+	
+		OnHoverChangedMulticast.Broadcast(TWeakPtr<ISkeletonTreeItem>(InItem));
+	}	
+}
+
+void SSkeletonTree::ForEachItem(TFunctionRef<void(const TSharedRef<ISkeletonTreeItem>&)> Visitor) const
+{
+	for (const TSharedPtr<ISkeletonTreeItem>& Item : LinearItems)
+	{
+		if (Item.IsValid())
+		{
+			Visitor(Item.ToSharedRef());
+		}
+	}
+}
+
+bool SSkeletonTree::IsHighlightRowOnHoverEnabled() const
+{
+	return bEnableTreeRowHoverHighlight && GetDefault<UPersonaOptions>()->bHighlightOnHover;
+}
+
 void SSkeletonTree::SetSkeletalMesh(USkeletalMesh* NewSkeletalMesh)
 {
 	if (GetPreviewScene().IsValid())
@@ -2147,6 +2272,19 @@ void SSkeletonTree::RegisterFilterMenu()
 		OptionsSection.AddMenuEntry(Actions.HideParentsWhenFiltering);
 		OptionsSection.AddMenuEntry(Actions.ShowDebugVisualization);
 		OptionsSection.AddMenuEntry(Actions.ShowBoneIndex);
+
+		// Highlight on hover option should only be visble if it is enabled for this Skeleton Tree instance.
+		OptionsSection.AddDynamicEntry("HighlightOnHover", FNewToolMenuSectionDelegate::CreateLambda([Actions](FToolMenuSection& InSection)
+		{
+			USkeletonTreeMenuContext* Context = InSection.FindContext<USkeletonTreeMenuContext>();
+			if (Context && Context->SkeletonTree.IsValid())
+			{
+				if (Context->SkeletonTree.Pin()->bEnableTreeRowHoverHighlight)
+				{
+					InSection.AddMenuEntry(Actions.HighlightOnHover);
+				}
+			}
+		}));
 	}
 
 	{

@@ -1,18 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsAssetEditorSkeletalMeshComponent.h"
+
 #include "MaterialDomain.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/Material.h"
 #include "Preferences/PhysicsAssetEditorOptions.h"
+#include "Preferences/PersonaOptions.h"
 #include "SceneManagement.h"
 #include "PhysicsAssetEditorSelection.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PhysicsAssetEditorSharedData.h"
 #include "PhysicsAssetEditorHitProxies.h"
 #include "PhysicsAssetEditorSkeletalMeshComponent.h"
+#include "Styling/StyleColors.h"
 #include "PhysicsAssetEditorAnimInstance.h"
 #include "PhysicsAssetRenderUtils.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
@@ -99,6 +102,15 @@ TObjectPtr<UAnimPreviewInstance> UPhysicsAssetEditorSkeletalMeshComponent::Creat
 	return NewObject<UPhysicsAssetEditorAnimInstance>(this, TEXT("PhatAnimScriptInstance"));
 }
 
+FLinearColor UPhysicsAssetEditorSkeletalMeshComponent::GetBoneColor(int32 BoneIndex) const
+{
+	if (SharedData && GetDefault<UPersonaOptions>()->bHighlightOnHover && !SharedData->bRunningSimulation && SharedData->IsBoneHovered(BoneIndex))
+	{
+		return FStyleColors::AccentYellow.GetSpecifiedColor();
+	}
+	return UDebugSkelMeshComponent::GetBoneColor(BoneIndex);
+}
+
 void UPhysicsAssetEditorSkeletalMeshComponent::DebugDraw(const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
 	check(SharedData);
@@ -150,6 +162,7 @@ void UPhysicsAssetEditorSkeletalMeshComponent::DebugDraw(const FSceneView* View,
 		RenderSettings->bHideKinematicBodies = SharedData->EditorOptions->bHideKinematicBodies;
 		RenderSettings->bHideSimulatedBodies = SharedData->EditorOptions->bHideSimulatedBodies;
 		RenderSettings->bHideBodyMass = SharedData->EditorOptions->bHideBodyMass;
+		RenderSettings->bSolidRenderingForSelectedOnly = SharedData->EditorOptions->bSolidRenderingForSelectedOnly;
 		RenderSettings->bRenderOnlySelectedConstraints = SharedData->EditorOptions->bRenderOnlySelectedConstraints;
 		RenderSettings->bShowConstraintsAsPoints = SharedData->EditorOptions->bShowConstraintsAsPoints;
 		RenderSettings->bDrawViolatedLimits = SharedData->EditorOptions->bDrawViolatedLimits;
@@ -177,9 +190,30 @@ void UPhysicsAssetEditorSkeletalMeshComponent::DebugDraw(const FSceneView* View,
 					return new HPhysicsAssetEditorEdBoneProxy(BodyIndex, PrimitiveType, PrimitiveIndex);
 				};
 
-			PhysicsAssetRender::DebugDrawBodies(this, PhysicsAsset, PDI, ColorFn, MaterialFn, TransformFn, HitProxyFn);
+			auto IsHiddenFn = [RenderSettings](const uint32 BodyIndex)
+				{
+					return RenderSettings->IsBodyHidden(BodyIndex);
+				};
+
+			auto IsSelectedFn = [this](const uint32 BodyIndex)
+				{
+					return this->SharedData->IsBodySelected(BodyIndex);
+				};
+
+			PhysicsAssetRender::DebugDrawBodies(this, PhysicsAsset, PDI, ColorFn, MaterialFn, TransformFn, IsSelectedFn, IsHiddenFn, HitProxyFn);
+
+			// Draw wireframe outline for hovered body/primitive.
+			if (GetDefault<UPersonaOptions>()->bHighlightOnHover && SharedData->GetHoveredElement().IsSet() && !SharedData->bRunningSimulation)
+			{
+				const FPhysicsAssetEditorSharedData::FSelection& Hover = SharedData->GetHoveredElement().GetValue();
+
+				if ((Hover.HasType(FPhysicsAssetEditorSelectedElement::Body) || Hover.HasType(FPhysicsAssetEditorSelectedElement::Primitive)) && !RenderSettings->IsBodyHidden(Hover.GetIndex()))
+				{
+					PhysicsAssetRender::DebugDrawBodyHighlight(this, PhysicsAsset, PDI, Hover.GetIndex(), FStyleColors::AccentYellow.GetSpecifiedColor().ToFColor(true), Hover.GetPrimitiveType(), Hover.GetPrimitiveIndex(), IsSelectedFn, IsHiddenFn, HitProxyFn);
+				}
+			}
 		}
-		
+
 		{
 			auto COMPositionFn = [this](const int32 BodyIndex) 
 				{ 
@@ -217,6 +251,17 @@ void UPhysicsAssetEditorSkeletalMeshComponent::DebugDraw(const FSceneView* View,
 				};
 
 			PhysicsAssetRender::DebugDrawConstraints(this, PhysicsAsset, PDI, IsConstraintSelectedFn, SharedData->bRunningSimulation, HitProxyFn);
+
+			// Draw wireframe outline for hovered constraint.
+			if (GetDefault<UPersonaOptions>()->bHighlightOnHover && SharedData->GetHoveredElement().IsSet() && !SharedData->bRunningSimulation)
+			{
+				const FPhysicsAssetEditorSharedData::FSelection& Hover = SharedData->GetHoveredElement().GetValue();
+
+				if (Hover.HasType(FPhysicsAssetEditorSelectedElement::Constraint) && !RenderSettings->IsConstraintHidden(Hover.GetIndex()))
+				{
+					PhysicsAssetRender::DebugDrawConstraintHighlight(this, PhysicsAsset, PDI, Hover.GetIndex(), FStyleColors::AccentYellow.GetSpecifiedColor().ToFColor(true), HitProxyFn);
+				}
+			}
 		}
 	}
 }
@@ -250,13 +295,10 @@ bool ConstraintInSelected(int32 Index, const TArray<FPhysicsAssetEditorSharedDat
 FTransform UPhysicsAssetEditorSkeletalMeshComponent::GetPrimitiveTransform(const FTransform& BoneTM, const int32 BodyIndex, const EAggCollisionShape::Type PrimType, const int32 PrimIndex, const float Scale) const
 {
 	UBodySetup* SharedBodySetup = SharedData->PhysicsAsset->SkeletalBodySetups[BodyIndex];
-	FVector Scale3D(Scale);
 
 	if (const FKShapeElem* const Prim = SharedBodySetup->AggGeom.GetElement(PrimType, PrimIndex))
 	{
-		FTransform PrimTM = Prim->GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
+		return PhysicsAssetRender::GetComponentSpacePrimitiveTransform(BoneTM, Prim->GetTransform(), Scale);
 	}
 
 	// Ideally we would never reach here. However, it can happen momentarily in the UI as shapes are regenerated

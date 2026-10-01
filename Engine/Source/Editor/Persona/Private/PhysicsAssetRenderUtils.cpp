@@ -2,6 +2,7 @@
 
 #include "PhysicsAssetRenderUtils.h"
 #include "AssetRegistry/AssetData.h"
+#include "Engine/Engine.h"
 #include "Features/IModularFeatures.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -31,29 +32,53 @@ constexpr float ConstraintArrowScale = 60.0f;
 ////////////////////////////////////////
 // Utility Functions 
 
-FTransform GetConstraintMatrix(const USkeletalMeshComponent* const SkeletalMeshComponent, const UPhysicsConstraintTemplate* const ConstraintSetup, const EConstraintFrame::Type Frame, const int32 BoneIndex)
+namespace
 {
-	if (!ConstraintSetup || !SkeletalMeshComponent)
+	FTransform GetConstraintMatrix(const USkeletalMeshComponent* const SkeletalMeshComponent, const UPhysicsConstraintTemplate* const ConstraintSetup, const EConstraintFrame::Type Frame, const int32 BoneIndex)
 	{
-		return FTransform::Identity;
+		if (!ConstraintSetup || !SkeletalMeshComponent)
+		{
+			return FTransform::Identity;
+		}
+
+		FTransform LFrame = ConstraintSetup->DefaultInstance.GetRefFrame(Frame);
+		FTransform BoneTM = SkeletalMeshComponent->GetBoneTransform(BoneIndex);
+
+		return LFrame * BoneTM;
 	}
 
-	FTransform LFrame = ConstraintSetup->DefaultInstance.GetRefFrame(Frame);
-	FTransform BoneTM = SkeletalMeshComponent->GetBoneTransform(BoneIndex);
+	void DrawWireStar(FPrimitiveDrawInterface* PDI, const FTransform& Transform, float Size, const FLinearColor& Color, uint8 DepthPriority, const float Thickness)
+	{
+		const FVector Position = Transform.GetLocation();
+		const FVector XAxis = Transform.GetUnitAxis(EAxis::X);
+		const FVector YAxis = Transform.GetUnitAxis(EAxis::Y);
+		const FVector ZAxis = Transform.GetUnitAxis(EAxis::Z);
 
-	return LFrame * BoneTM;
-}
+		PDI->DrawLine(Position + Size * XAxis, Position - Size * XAxis, Color, DepthPriority, Thickness);
+		PDI->DrawLine(Position + Size * YAxis, Position - Size * YAxis, Color, DepthPriority, Thickness);
+		PDI->DrawLine(Position + Size * ZAxis, Position - Size * ZAxis, Color, DepthPriority, Thickness);
+	}
 
-void DrawWireStar(FPrimitiveDrawInterface* PDI, const FTransform& Transform, float Size, const FLinearColor& Color, uint8 DepthPriority, const float Thickness)
-{
-	const FVector Position = Transform.GetLocation();
-	const FVector XAxis = Transform.GetUnitAxis(EAxis::X);
-	const FVector YAxis = Transform.GetUnitAxis(EAxis::Y);
-	const FVector ZAxis = Transform.GetUnitAxis(EAxis::Z);
+	template<typename AggregateGeomType, typename OperatorType> void ForEachAggregateGeometryShape(AggregateGeomType& AggGeom, OperatorType&& Operator)
+	{
+		auto ForEachElement = [&Operator](EAggCollisionShape::Type ShapeType, auto& ShapeCollection)
+			{
+				for (int32 Index = 0, Count = ShapeCollection.Num(); Index < Count; ++Index)
+				{
+					Operator(ShapeType, ShapeCollection[Index], Index);
+				}
+			};
 
-	PDI->DrawLine(Position + Size * XAxis, Position - Size * XAxis, Color, DepthPriority, Thickness);
-	PDI->DrawLine(Position + Size * YAxis, Position - Size * YAxis, Color, DepthPriority, Thickness);
-	PDI->DrawLine(Position + Size * ZAxis, Position - Size * ZAxis, Color, DepthPriority, Thickness);
+		ForEachElement(EAggCollisionShape::Sphere, AggGeom.SphereElems);
+		ForEachElement(EAggCollisionShape::Box, AggGeom.BoxElems);
+		ForEachElement(EAggCollisionShape::Sphyl, AggGeom.SphylElems);
+		ForEachElement(EAggCollisionShape::Convex, AggGeom.ConvexElems);
+		ForEachElement(EAggCollisionShape::TaperedCapsule, AggGeom.TaperedCapsuleElems);
+		ForEachElement(EAggCollisionShape::LevelSet, AggGeom.LevelSetElems);
+		ForEachElement(EAggCollisionShape::SkinnedLevelSet, AggGeom.SkinnedLevelSetElems);
+		ForEachElement(EAggCollisionShape::MLLevelSet, AggGeom.MLLevelSetElems);
+		ForEachElement(EAggCollisionShape::SkinnedTriangleMesh, AggGeom.SkinnedTriangleMeshElems);
+	}
 }
 
 ////////////////////////////////////////
@@ -70,6 +95,7 @@ FPhysicsAssetRenderSettings::FPhysicsAssetRenderSettings()
 	, bHideKinematicBodies(false)
 	, bHideSimulatedBodies(false)
 	, bHideBodyMass(false)
+	, bSolidRenderingForSelectedOnly(false)
 	, bRenderOnlySelectedConstraints(false)
 	, bShowCOM_DEPRECATED(false)
 	, bShowConstraintsAsPoints(false)
@@ -85,15 +111,18 @@ FPhysicsAssetRenderSettings::FPhysicsAssetRenderSettings()
 	, InfluenceLineLength(2.0f)
 	, BoneUnselectedMaterial(nullptr)
 	, BoneNoCollisionMaterial(nullptr)
+	, BoneTransparentMaterial(nullptr)
 {}
 
-void FPhysicsAssetRenderSettings::InitPhysicsAssetRenderSettings(UMaterialInterface* InBoneUnselectedMaterial, UMaterialInterface* InBoneNoCollisionMaterial)
+void FPhysicsAssetRenderSettings::InitPhysicsAssetRenderSettings(UMaterialInterface* InBoneUnselectedMaterial, UMaterialInterface* InBoneNoCollisionMaterial, UMaterialInterface* InBoneTransparentMaterial)
 {
 	BoneUnselectedMaterial = InBoneUnselectedMaterial;
 	check(BoneUnselectedMaterial);
 
 	BoneNoCollisionMaterial = InBoneNoCollisionMaterial;
 	check(BoneNoCollisionMaterial);
+
+	BoneTransparentMaterial = InBoneTransparentMaterial; // This can be null.
 }
 
 bool FPhysicsAssetRenderSettings::IsBodyHidden(const int32 BodyIndex) const
@@ -285,6 +314,7 @@ void FPhysicsAssetRenderSettings::ResetEditorViewportOptions()
 	bHideKinematicBodies = DefaultObject.bHideKinematicBodies;
 	bHideSimulatedBodies = DefaultObject.bHideSimulatedBodies;
 	bHideBodyMass = DefaultObject.bHideBodyMass;
+	bSolidRenderingForSelectedOnly = DefaultObject.bSolidRenderingForSelectedOnly;
 	bRenderOnlySelectedConstraints = DefaultObject.bRenderOnlySelectedConstraints;
 	bShowConstraintsAsPoints = DefaultObject.bShowConstraintsAsPoints;
 	bDrawViolatedLimits = DefaultObject.bDrawViolatedLimits;
@@ -316,12 +346,12 @@ namespace PhysicsAssetRender
 	struct DrawElement
 	{
 		DrawElement(
-			FTransform        InTM,
-			HHitProxy* InHitProxy,
-			float             InScale,
-			const FSceneView* InView,
-			const FKShapeElem* InShapeElem,
-			const FName& InBoneName
+			FTransform			InTM,
+			HHitProxy*			InHitProxy,
+			float				InScale,
+			const FSceneView*	InView,
+			const FKShapeElem*	InShapeElem,
+			const FName&		InBoneName
 		)
 			: TM(InTM), HitProxy(InHitProxy), Scale(InScale), ShapeElem(InShapeElem)
 #ifdef UE_BUILD_DEBUG
@@ -346,37 +376,87 @@ namespace PhysicsAssetRender
 #endif
 	};
 	
-	template< typename TElementContainer > void CollectDrawElements(TArray<DrawElement>& DrawElements, const EAggCollisionShape::Type PrimitiveType, const TElementContainer& ElementContainer, const FTransform& BoneTM, const float Scale, const uint32 BodyIndex, const FPhysicsAssetRenderSettings* const RenderSettings, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, GetPrimitiveRef< FColor > GetPrimitiveColor, GetPrimitiveRef< UMaterialInterface* > GetPrimitiveMaterial, GetPrimitiveTransformRef GetPrimitiveTransform, CreateBodyHitProxyFn CreateHitProxy)
+	template< typename TShapeElement > void CollectDrawElements(TArray<DrawElement>& DrawElements, const EAggCollisionShape::Type PrimitiveType, const TShapeElement& ShapeElement, const int32 ShapeIndex, const FTransform& BoneTM, const float Scale, const uint32 BodyIndex, const FPhysicsAssetRenderSettings* const RenderSettings, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, GetPrimitiveRef< FColor > GetPrimitiveColor, GetPrimitiveRef< UMaterialInterface* > GetPrimitiveMaterial, GetPrimitiveTransformRef GetPrimitiveTransform, CreateBodyHitProxyFn CreateHitProxy)
 	{
 		if (PhysicsAsset && RenderSettings && PDI && PhysicsAsset->SkeletalBodySetups.IsValidIndex(BodyIndex))
 		{
-			for (int32 ElementIndex = 0; ElementIndex < ElementContainer.Num(); ++ElementIndex)
+			const FName			BoneName = PhysicsAsset->SkeletalBodySetups[BodyIndex]->BoneName;	
+			UMaterialInterface* Material = nullptr;
+			FColor              Color	 = FColor(ForceInitToZero);
+
+			if (RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::Solid || RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::SolidWireframe)
 			{
-				const FName BoneName = PhysicsAsset->SkeletalBodySetups[BodyIndex]->BoneName;
-
-				DrawElement DE(
-					GetPrimitiveTransform(PhysicsAsset, BoneTM, BodyIndex, PrimitiveType, ElementIndex, Scale),
-					CreateHitProxy(BodyIndex, PrimitiveType, ElementIndex),
-					Scale, PDI->View, &ElementContainer[ElementIndex], BoneName
-				);
-
-				if (RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::Solid || RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::SolidWireframe)
-				{
-					DE.Material = GetPrimitiveMaterial(BodyIndex, PrimitiveType, ElementIndex, *RenderSettings);
-				}
-				if (RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::SolidWireframe || RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::Wireframe)
-				{
-					DE.Color = GetPrimitiveColor(BodyIndex, PrimitiveType, ElementIndex, *RenderSettings);
-				}
-				if (DE.Material || DE.Color.A)
-				{
-					DrawElements.Add(DE);
-				}
+				Material = GetPrimitiveMaterial(BodyIndex, PrimitiveType, ShapeIndex, *RenderSettings);
 			}
+			if (RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::SolidWireframe || RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::Wireframe)
+			{
+				Color = GetPrimitiveColor(BodyIndex, PrimitiveType, ShapeIndex, *RenderSettings);
+			}
+
+			if (Material || Color.A)
+			{				
+				DrawElement DE(
+					GetPrimitiveTransform(PhysicsAsset, BoneTM, BodyIndex, PrimitiveType, ShapeIndex, Scale),
+					CreateHitProxy(BodyIndex, PrimitiveType, ShapeIndex),
+					Scale, PDI->View, &ShapeElement, BoneName);	
+				DE.Material = Material;
+				DE.Color = Color;
+				
+				DrawElements.Add(DE);
+			}			
 		}
 	}
 
+	bool ShouldDebugDrawBody(const int32 BodyIndex, const FPhysicsAssetRenderSettings* const RenderSettings, UPhysicsAsset* const PhysicsAsset, IsSelectedFn IsSelected, IsHiddenFn IsHidden)
+	{
+		if (!RenderSettings || !PhysicsAsset || !PhysicsAsset->SkeletalBodySetups.IsValidIndex(BodyIndex))
+		{
+			return false;
+		}
+
+		TObjectPtr<USkeletalBodySetup> BodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex];
+
+		if (!ensure(BodySetup))
+		{
+			return false;
+		}
+		if ((BodySetup->PhysicsType == EPhysicsType::PhysType_Kinematic && RenderSettings->bHideKinematicBodies)
+			|| (BodySetup->PhysicsType == EPhysicsType::PhysType_Simulated && RenderSettings->bHideSimulatedBodies))
+		{
+			return false;
+		}
+		if (IsHidden && IsHidden(BodyIndex))
+		{
+			return false;
+		}
+		if (RenderSettings->bSolidRenderingForSelectedOnly && (RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::Solid) && IsSelected && !IsSelected(BodyIndex))
+		{
+			// Don't render or crate hit proxies for invisible bodies.
+			return false;
+		}
+
+		return true;
+	}
+
 	void DebugDrawBodies(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, GetPrimitiveRef< FColor > GetPrimitiveColor, GetPrimitiveRef< UMaterialInterface* > GetPrimitiveMaterial, GetPrimitiveTransformRef GetPrimitiveTransform, CreateBodyHitProxyFn CreateHitProxy)
+	{
+		if (!PhysicsAsset)
+		{
+			return;
+		}
+
+		if (const FPhysicsAssetRenderSettings* const RenderSettings = UPhysicsAssetRenderUtilities::GetSettings(PhysicsAsset))
+		{
+			auto IsHidden = [RenderSettings](const int32 BodyIndex) 
+			{ 
+				return RenderSettings->IsBodyHidden(BodyIndex); 
+			};
+
+			DebugDrawBodies(SkeletalMeshComponent, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, IsSelectedFn(), IsHidden, CreateHitProxy);
+		}
+	}
+
+	void DebugDrawBodies(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, GetPrimitiveRef< FColor > GetPrimitiveColor, GetPrimitiveRef< UMaterialInterface* > GetPrimitiveMaterial, GetPrimitiveTransformRef GetPrimitiveTransform, IsSelectedFn IsSelected, IsHiddenFn IsHidden, CreateBodyHitProxyFn CreateHitProxy)
 	{
 		if (!SkeletalMeshComponent || !PhysicsAsset || !PhysicsAsset->PreviewSkeletalMesh.IsLoaded())
 		{
@@ -386,77 +466,73 @@ namespace PhysicsAssetRender
 
 		const FPhysicsAssetRenderSettings* const RenderSettings = UPhysicsAssetRenderUtilities::GetSettings(PhysicsAsset);
 
-		if (!RenderSettings)
+		if (!RenderSettings || RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::None)
 		{
 			return;
 		}
 
+		const bool bIsSelectedStateAvailable = (IsSelected != nullptr);
+		const bool bIsHiddenStateAvailable = (IsHidden != nullptr);
+		const bool bRenderSelectedOnly = RenderSettings->bSolidRenderingForSelectedOnly && (RenderSettings->CollisionViewMode == EPhysicsAssetEditorCollisionViewMode::Solid);
+
 		// Draw bodies
+		TArray<DrawElement> DrawElements;
+
 		for (int32 i = 0; i < PhysicsAsset->SkeletalBodySetups.Num(); ++i)
 		{
-			if (!ensure(PhysicsAsset->SkeletalBodySetups[i]))
+			if (ShouldDebugDrawBody(i, RenderSettings, PhysicsAsset, IsSelected, IsHidden))
 			{
-				continue;
-			}
-			if ((PhysicsAsset->SkeletalBodySetups[i]->PhysicsType == EPhysicsType::PhysType_Kinematic &&
-				RenderSettings->bHideKinematicBodies) ||
-				(PhysicsAsset->SkeletalBodySetups[i]->PhysicsType == EPhysicsType::PhysType_Simulated &&
-					RenderSettings->bHideSimulatedBodies)
-				)
-			{
-				continue;
-			}
-			if (RenderSettings->IsBodyHidden(i))
-			{
-				continue;
-			}
+				const int32 BoneIndex = SkeletalMeshComponent->GetBoneIndex(PhysicsAsset->SkeletalBodySetups[i]->BoneName);
 
-			const int32 BoneIndex = SkeletalMeshComponent->GetBoneIndex(PhysicsAsset->SkeletalBodySetups[i]->BoneName);
-
-			// If we found a bone for it, draw the collision.
-			// The logic is as follows; always render in the ViewMode requested when not in hit mode - but if we are in hit mode and the right editing mode, render as solid
-			if (BoneIndex != INDEX_NONE)
-			{
-				FTransform BoneTM = SkeletalMeshComponent->GetBoneTransform(BoneIndex);
-				const float Scale = static_cast<float>(BoneTM.GetScale3D().GetAbsMax());
-				BoneTM.RemoveScaling();
-
-				FKAggregateGeom* const AggGeom = &PhysicsAsset->SkeletalBodySetups[i]->AggGeom;
-
-				TArray<DrawElement> DrawElements;
-
-				CollectDrawElements(DrawElements, EAggCollisionShape::Sphere, AggGeom->SphereElems, BoneTM, Scale, i, RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy);
-				CollectDrawElements(DrawElements, EAggCollisionShape::Box, AggGeom->BoxElems, BoneTM, Scale, i, RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy);
-				CollectDrawElements(DrawElements, EAggCollisionShape::Sphyl, AggGeom->SphylElems, BoneTM, Scale, i, RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy);
-				CollectDrawElements(DrawElements, EAggCollisionShape::Convex, AggGeom->ConvexElems, BoneTM, Scale, i, RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy);
-				CollectDrawElements(DrawElements, EAggCollisionShape::TaperedCapsule, AggGeom->TaperedCapsuleElems, BoneTM, Scale, i, RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy);
-				CollectDrawElements(DrawElements, EAggCollisionShape::LevelSet, AggGeom->LevelSetElems, BoneTM, Scale, i, RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy);
-				CollectDrawElements(DrawElements, EAggCollisionShape::SkinnedLevelSet, AggGeom->SkinnedLevelSetElems, BoneTM, Scale, i, RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy);
-				CollectDrawElements(DrawElements, EAggCollisionShape::MLLevelSet, AggGeom->MLLevelSetElems, BoneTM, Scale, i, RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy);
-				CollectDrawElements(DrawElements, EAggCollisionShape::SkinnedTriangleMesh, AggGeom->SkinnedTriangleMeshElems, BoneTM, Scale, i, RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy);
-
-				// Sort elements
-				DrawElements.Sort([](const DrawElement& DE1, const DrawElement& DE2) {
-					return DE1.SortingMetric > DE2.SortingMetric;
-					});
-
-				// Render sorted elements.
-				for (const DrawElement& DE : DrawElements)
+				// If we found a bone for it, draw the collision.
+				// The logic is as follows; always render in the ViewMode requested when not in hit mode - but if we are in hit mode and the right editing mode, render as solid
+				if (BoneIndex != INDEX_NONE)
 				{
-					PDI->SetHitProxy(DE.HitProxy);
-					if (DE.Material)
-					{
-						DE.ShapeElem->DrawElemSolid(PDI, DE.TM, DE.Scale, DE.Material->GetRenderProxy());
-					}
-					if (DE.Color.A)
-					{
-						DE.ShapeElem->DrawElemWire(PDI, DE.TM, DE.Scale, DE.Color);
-					}
+					FTransform BoneTM = SkeletalMeshComponent->GetBoneTransform(BoneIndex);
+					const float Scale = static_cast<float>(BoneTM.GetScale3D().GetAbsMax());
+					BoneTM.RemoveScaling();
+
+					auto CollectDrawElementsWrapper = [&DrawElements, &BoneTM, Scale, i, &RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy](const EAggCollisionShape::Type ShapeType, auto& ShapeElement, const uint32 ShapeIndex)
+					{ 
+						CollectDrawElements(DrawElements, ShapeType, ShapeElement, ShapeIndex, BoneTM, Scale, i, RenderSettings, PhysicsAsset, PDI, GetPrimitiveColor, GetPrimitiveMaterial, GetPrimitiveTransform, CreateHitProxy); 
+					};
+
+					ForEachAggregateGeometryShape(PhysicsAsset->SkeletalBodySetups[i]->AggGeom, CollectDrawElementsWrapper);
 				}
-	
-				PDI->SetHitProxy(NULL);
 			}
 		}
+
+		// Sort elements
+		DrawElements.Sort([](const DrawElement& DE1, const DrawElement& DE2) 
+		{
+			return DE1.SortingMetric > DE2.SortingMetric;
+		});
+
+		// Render sorted elements.
+		for (const DrawElement& DE : DrawElements)
+		{
+			PDI->SetHitProxy(DE.HitProxy);
+		
+			const UMaterialInterface* Material = DE.Material;
+
+			if (!Material && DE.HitProxy)
+			{
+				// Always render a solid shape if the hit proxy (and the transparent material) is valid so that there is something to hit.
+				Material = RenderSettings->BoneTransparentMaterial;
+			}
+
+			if (Material)
+			{
+				DE.ShapeElem->DrawElemSolid(PDI, DE.TM, DE.Scale, Material->GetRenderProxy());
+			}
+
+			if (DE.Color.A)
+			{
+				DE.ShapeElem->DrawElemWire(PDI, DE.TM, DE.Scale, DE.Color);
+			}
+		}
+	
+		PDI->SetHitProxy(NULL);		
 	}
 
 	void DebugDrawCenterOfMass(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, TFunctionRef< FVector(const uint32) > GetCoMPosition, TFunctionRef< bool(const uint32) > IsSelected, TFunctionRef< bool(const uint32) > IsHidden, CreateCoMHitProxyFn CreateHitProxy)
@@ -505,7 +581,7 @@ namespace PhysicsAssetRender
 		}
 	}
 
-	void DebugDrawConstraints(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, TFunction< bool(const uint32) > IsSelected, const bool bRunningSimulation, CreateConstraintHitProxyFn CreateHitProxy)
+	void DebugDrawConstraints(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, IsSelectedFn IsSelected, const bool bRunningSimulation, CreateConstraintHitProxyFn CreateHitProxy)
 	{
 		check(SkeletalMeshComponent);
 		check(PhysicsAsset);
@@ -553,7 +629,6 @@ namespace PhysicsAssetRender
 							Con2Frame.RemoveScaling();
 
 							ConstraintSetup->DefaultInstance.DrawConstraint(PDI, RenderSettings->ConstraintDrawSize, DrawScale, bDrawLimits, bDrawSelected, Con1Frame, Con2Frame, RenderSettings->bShowConstraintsAsPoints, RenderSettings->bDrawViolatedLimits);
-
 						}
 					}
 
@@ -563,41 +638,87 @@ namespace PhysicsAssetRender
 		}
 	}
 
+	void DebugDrawBodyHighlight(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, const int32 BodyIndex, const FColor Color, const EAggCollisionShape::Type PrimitiveType, const int32 PrimitiveIndex, IsSelectedFn IsSelected, IsHiddenFn IsHidden, CreateBodyHitProxyFn CreateHitProxy)
+	{
+		if (SkeletalMeshComponent && PhysicsAsset)
+		{		
+			const FPhysicsAssetRenderSettings* const RenderSettings = UPhysicsAssetRenderUtilities::GetSettings(PhysicsAsset);
+
+			if (RenderSettings && (RenderSettings->CollisionViewMode != EPhysicsAssetEditorCollisionViewMode::None) && ShouldDebugDrawBody(BodyIndex, RenderSettings, PhysicsAsset, IsSelected, IsHidden))
+			{
+				const int32 BoneIndex = SkeletalMeshComponent->GetBoneIndex(PhysicsAsset->SkeletalBodySetups[BodyIndex]->BoneName);
+				if (BoneIndex != INDEX_NONE)
+				{
+					FTransform BoneTM = SkeletalMeshComponent->GetBoneTransform(BoneIndex);
+					const float Scale = static_cast<float>(BoneTM.GetScale3D().GetAbsMax());
+					BoneTM.SetScale3D(FVector::OneVector);
+
+					const FKAggregateGeom& AggGeom = PhysicsAsset->SkeletalBodySetups[BodyIndex]->AggGeom;
+
+					auto DrawHoveredWireframe = [PDI, BoneTM, &Color, Scale, BodyIndex, CreateHitProxy](EAggCollisionShape::Type Type, auto& Shape, const int32 Index)
+						{
+							PDI->SetHitProxy(CreateHitProxy(BodyIndex, Type, Index));
+							Shape.DrawElemWire(PDI, GetComponentSpacePrimitiveTransform(BoneTM, Shape.GetTransform(), Scale), Scale, Color);
+							PDI->SetHitProxy(nullptr);
+						};
+
+					// If hovering a specific primitive, only outline that one. Otherwise outline all primities in the body.
+					if (PrimitiveType != EAggCollisionShape::Unknown)
+					{
+						if (const FKShapeElem* const Element = AggGeom.GetElement(PrimitiveType, PrimitiveIndex))
+						{
+							DrawHoveredWireframe(PrimitiveType, *Element, PrimitiveIndex);
+						}
+					}
+					else
+					{
+						ForEachAggregateGeometryShape(AggGeom, DrawHoveredWireframe);
+					}
+				}
+			}
+		}
+	}
+
+	void DebugDrawConstraintHighlight(USkeletalMeshComponent* const SkeletalMeshComponent, UPhysicsAsset* const PhysicsAsset, FPrimitiveDrawInterface* PDI, const int32 ConstraintIndex, const FColor Color, CreateConstraintHitProxyFn CreateHitProxy)
+	{
+		// Draw constraint hover overlay (yellow wireframe circle in screen space at constraint frame position).				
+		if (SkeletalMeshComponent && PhysicsAsset && PhysicsAsset->ConstraintSetup.IsValidIndex(ConstraintIndex))
+		{
+			if (const UPhysicsConstraintTemplate* const ConstraintSetup = PhysicsAsset->ConstraintSetup[ConstraintIndex])
+			{
+				const int32 BoneIndex = SkeletalMeshComponent->GetBoneIndex(ConstraintSetup->DefaultInstance.ConstraintBone2);
+				if (BoneIndex != INDEX_NONE)
+				{
+					FTransform ConstraintTM = ConstraintSetup->DefaultInstance.GetRefFrame(EConstraintFrame::Frame2) * SkeletalMeshComponent->GetBoneTransform(BoneIndex);
+					ConstraintTM.RemoveScaling();
+
+					static const float Radius = 5.0f;
+					static const int32 NumSides = 24;
+					const FVector Pos = ConstraintTM.GetLocation();
+
+					if (PDI->View)
+					{
+						 const FMatrix& ViewToWorld = PDI->View->ViewMatrices.GetViewToWorld();
+						 PDI->SetHitProxy(CreateHitProxy(ConstraintIndex));
+						 DrawCircle(PDI, Pos, ViewToWorld.GetUnitAxis(EAxis::X), ViewToWorld.GetUnitAxis(EAxis::Y), Color, Radius, NumSides, SDPG_Foreground);
+						 PDI->SetHitProxy(nullptr);
+					}
+				}
+			}
+		}
+	}
+
 	FTransform GetPrimitiveTransform(const UPhysicsAsset* PhysicsAsset, const FTransform& BoneTM, const int32 BodyIndex, const EAggCollisionShape::Type PrimType, const int32 PrimIndex, const float Scale)
 	{
-		UBodySetup* SharedBodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex];
-		FVector Scale3D(Scale);
-
-		FTransform PrimTM = FTransform::Identity;
-
-		if (PrimType == EAggCollisionShape::Sphere)
+		if (UBodySetup* SharedBodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex])
 		{
-			PrimTM = SharedBodySetup->AggGeom.SphereElems[PrimIndex].GetTransform();
-		}
-		else if (PrimType == EAggCollisionShape::Box)
-		{
-			PrimTM = SharedBodySetup->AggGeom.BoxElems[PrimIndex].GetTransform();
-		}
-		else if (PrimType == EAggCollisionShape::Sphyl)
-		{
-			PrimTM = SharedBodySetup->AggGeom.SphylElems[PrimIndex].GetTransform();
-		}
-		else if (PrimType == EAggCollisionShape::Convex)
-		{
-			PrimTM = SharedBodySetup->AggGeom.ConvexElems[PrimIndex].GetTransform();
-		}
-		else if (PrimType == EAggCollisionShape::TaperedCapsule)
-		{
-			PrimTM = SharedBodySetup->AggGeom.TaperedCapsuleElems[PrimIndex].GetTransform();
-		}
-		else
-		{
-			// Should never reach here
-			check(0);
+			if (FKShapeElem* const Shape = SharedBodySetup->AggGeom.GetElement(PrimType, PrimIndex))
+			{
+				return GetComponentSpacePrimitiveTransform(BoneTM, Shape->GetTransform(), Scale);
+			}
 		}
 
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
+		return BoneTM;
 	}
 
 	FColor GetPrimitiveColor(const int32 BodyIndex, const EAggCollisionShape::Type PrimitiveType, const int32 PrimitiveIndex, const FPhysicsAssetRenderSettings& Settings)
@@ -608,6 +729,14 @@ namespace PhysicsAssetRender
 	UMaterialInterface* GetPrimitiveMaterial(const int32 BodyIndex, const EAggCollisionShape::Type PrimitiveType, const int32 PrimitiveIndex, const FPhysicsAssetRenderSettings& Settings)
 	{
 		return (PrimitiveType == EAggCollisionShape::TaperedCapsule) ? Settings.BoneNoCollisionMaterial : Settings.BoneUnselectedMaterial;
+	}
+
+	FTransform GetComponentSpacePrimitiveTransform(const FTransform& BoneTM, const FTransform& PrimitiveTM, const float Scale)
+	{
+		FVector Scale3D(Scale);
+		FTransform PrimTM = PrimitiveTM;
+		PrimTM.ScaleTranslation(Scale3D);
+		return PrimTM * BoneTM;
 	}
 }
 
@@ -704,6 +833,7 @@ void UPhysicsAssetRenderUtilities::InitialiseImpl()
 
 	BoneUnselectedMaterial = LoadObject<UMaterialInterface>(NULL, TEXT("/Engine/EditorMaterials/PhAT_UnselectedMaterial.PhAT_UnselectedMaterial"), NULL, LOAD_None, NULL);
 	BoneNoCollisionMaterial = LoadObject<UMaterialInterface>(NULL, TEXT("/Engine/EditorMaterials/PhAT_NoCollisionMaterial.PhAT_NoCollisionMaterial"), NULL, LOAD_None, NULL);
+	BoneTransparentMaterial = LoadObject<UMaterialInterface>(NULL, TEXT("/Engine/EditorMaterials/PhAT_TransparentMaterial.PhAT_TransparentMaterial"), NULL, LOAD_None, NULL);
 }
 
 FPhysicsAssetRenderSettings* UPhysicsAssetRenderUtilities::GetSettingsImpl(const uint32 InPhysicsAssetPathNameHash)
@@ -713,7 +843,7 @@ FPhysicsAssetRenderSettings* UPhysicsAssetRenderUtilities::GetSettingsImpl(const
 	if (!Settings)
 	{
 		FPhysicsAssetRenderSettings& NewSettings = IdToSettingsMap.Add(InPhysicsAssetPathNameHash, FPhysicsAssetRenderSettings());
-		NewSettings.InitPhysicsAssetRenderSettings(BoneUnselectedMaterial, BoneNoCollisionMaterial);
+		NewSettings.InitPhysicsAssetRenderSettings(BoneUnselectedMaterial, BoneNoCollisionMaterial, BoneTransparentMaterial);
 		Settings = &NewSettings;
 	}
 

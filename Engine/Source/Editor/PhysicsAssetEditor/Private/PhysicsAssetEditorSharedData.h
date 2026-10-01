@@ -441,6 +441,43 @@ public:
 	DECLARE_EVENT(FPhysicsAssetEditorSharedData, FPreviewChanged);
 	FPreviewChanged PreviewChangedEvent;
 
+	/** Callback for handling changes to the hovered element */
+	DECLARE_EVENT(FPhysicsAssetEditorSharedData, FHoverChanged);
+	FHoverChanged HoverChangedEvent;
+
+	/** Get the hovered selected element. */
+	const TOptional<FSelection>& GetHoveredElement() const;
+
+	/** Set the hovered selected element. Only fires HoverChangedEvent if the value actually changes. */
+	void SetHoveredElement(FSelection NewHover);
+
+	/** Set the hovered body. Only fires HoverChangedEvent if the value actually changes. */
+	void SetHoveredBody(int32 BodyIndex);
+
+	/** Set the hovered bone. Only fires HoverChangedEvent if the value actually changes. */
+	void SetHoveredBone(int32 BoneIndex);
+
+	/** Set the hovered constraint. Only fires HoverChangedEvent if the value actually changes. */
+	void SetHoveredConstraint(int32 ConstraintIndex);
+
+	/** Set the hovered Shape/primitive. Only fires HoverChangedEvent if the value actually changes. */
+	void SetHoveredShape(int32 BodyIndex, EAggCollisionShape::Type PrimType, int32 PrimIndex);
+	
+	/** Clear the hover state. Only fires HoverChangedEvent if there was a hovered element. */
+	void ClearHovered();
+
+	/** Query whether a specific primitive is hovered (exact body+type+index match) */
+	bool IsPrimitiveHovered(int32 BodyIndex, EAggCollisionShape::Type PrimType, int32 PrimIndex) const;
+
+	/** Query whether any primitive in the given body is hovered */
+	bool IsBodyHovered(int32 BodyIndex) const;
+
+	/** Query whether the given constraint is hovered */
+	bool IsConstraintHovered(int32 ConstraintIndex) const;
+
+	/** Query whether the given bone is hovered */
+	bool IsBoneHovered(int32 BoneIndex) const;
+
 	/** The PhysicsAsset asset being inspected */
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 
@@ -528,6 +565,11 @@ public:
 	FVector LastClickHitPos;
 	FVector LastClickHitNormal;
 	bool bLastClickHit;
+
+private:
+	/** Hover state - the element currently under the mouse cursor (viewport or tree) */
+	TOptional<FSelection> HoveredElement;
+
 };
 
 EAggCollisionShape::Type ConvertPhysicsAssetGeomTypeToAggCollisionShapeType(EPhysAssetFitGeomType PhysicsAssetGeomType);

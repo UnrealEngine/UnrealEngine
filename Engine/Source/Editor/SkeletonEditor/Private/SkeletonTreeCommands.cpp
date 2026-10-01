@@ -21,7 +21,8 @@ void FSkeletonTreeCommands::RegisterCommands()
 	UI_COMMAND( FilteringFlattensHierarchy, "Filtering Flattens Hierarchy", "Whether to keep the hierarchy or flatten it when searching for tree items", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND( HideParentsWhenFiltering, "Hide Parents When Filtering", "Whether to show parent items grayed out, or hide them entirely when filtering", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND( ShowBoneIndex, "Show Bone Index", "Show the index of the bone as stored in the reference skeleton", EUserInterfaceActionType::ToggleButton, FInputChord());
-	
+	UI_COMMAND( HighlightOnHover, "Highlight On Hover", "Highlight elements in the viewport when hovering over them", EUserInterfaceActionType::ToggleButton, FInputChord());
+
 	UI_COMMAND( CopyBoneReferences, "Copy Bone References", "Copy the bone references of selected bones, so they can be pasted on an array of bone references.\nExample: When copying bone_1 and bone_2, the clipboard will hold ((BoneName=\"bone_1\"),(BoneName=\"bone_2\")).", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( ResetBoneTransforms, "Reset Bone Transforms", "Reset the transforms of the selected bones", EUserInterfaceActionType::Button, FInputChord(EKeys::I, EModifierKey::Control) );
 	UI_COMMAND( ResetAllBonesTransforms, "Reset All Bones Transforms", "Reset the transforms of all the bones", EUserInterfaceActionType::Button, FInputChord(EKeys::I, EModifierKey::Control | EModifierKey::Shift) );

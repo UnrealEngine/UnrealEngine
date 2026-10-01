@@ -205,6 +205,10 @@ class UPersonaOptions : public UObject
 	UPROPERTY(EditAnywhere, config, Category = "Skeleton Tree")
 	bool bShowBoneIndexes = false;
 
+	/** Whether to highlight matching elements in the viewport and in the skeleton tree when the mouse hovers over either */
+	UPROPERTY(EditAnywhere, config, Category = "Skeleton Tree")
+	bool bHighlightOnHover = true;
+
 	/** Whether to focus and expand an item's tree recursively based on selection */
 	UPROPERTY(EditAnywhere, config, Category = "Skeleton Tree")
 	bool bExpandTreeOnSelection;

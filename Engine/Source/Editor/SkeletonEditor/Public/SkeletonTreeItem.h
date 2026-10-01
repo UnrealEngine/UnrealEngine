@@ -65,6 +65,8 @@ public:
 	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) { return FReply::Unhandled(); }
 	virtual UObject* GetObject() const override { return nullptr; }
 	virtual bool IsInitiallyExpanded() const override { return true; }
+	virtual void SetHoveredState(bool bInIsHovered) override { bIsHovered = bInIsHovered; }
+	virtual bool IsHovered() const override { return bIsHovered; }
 
 protected:
 	/** The parent of this item */
@@ -81,6 +83,9 @@ protected:
 
 	/** The current filter result */
 	ESkeletonTreeFilterResult FilterResult;
+
+	/** True if this item is the owning SkeeltonTree's Hovered Item */
+	bool bIsHovered = false;
 };
 
 #undef UE_API
