@@ -42,7 +42,7 @@ void FDiscoveredTester::UpdateConnectionState()
 			ConnectionState = EDiscoveredTesterConnectionState::Lost;
 		}
 	}
-	else if (ConnectionState == EDiscoveredTesterConnectionState::Lost)
+	else //if (ConnectionState == EDiscoveredTesterConnectionState::Lost)
 	{
 		if ((FPlatformTime::Seconds() - LastUnreliableKeepAliveMessageTime <= GetDefault<UMessageBusTesterSettings>()->TimeoutInterval)
 			|| (FPlatformTime::Seconds() - LastReliableKeepAliveMessageTime <= GetDefault<UMessageBusTesterSettings>()->TimeoutInterval))
