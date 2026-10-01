@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SDoodleEditorCanvas.h"
+#include "Algo/AnyOf.h"
 #include "Containers/Array.h"
 #include "Color/DoodleEditorColor.h"
 #include "Color/SDoodleEditorColorBar.h"
@@ -13,8 +14,10 @@
 #include "DoodleSceneProvider.h"
 #include "DoodleSceneProviderRegistry.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/Commands/InputChord.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Input/Events.h"
 #include "SDoodleSlateCanvas.h"
 #include "ScopedTransaction.h"
 #include "Tools/DoodleSlateToolSettings.h"
@@ -25,6 +28,33 @@
 
 namespace UE::Doodle
 {
+namespace Private
+{
+namespace
+{
+
+// Determines whether the key event triggers one of the editor commands the canvas lets through, while it consumes every other key
+bool IsPassThroughCommandKey(const FKeyEvent& InKeyEvent)
+{
+	const FGenericCommands& GenericCommands = FGenericCommands::Get();
+
+	const TSharedPtr<FUICommandInfo> PassThroughCommands[] =
+	{
+		GenericCommands.Undo,
+		GenericCommands.Redo,
+	};
+
+	const FInputChord Chord(InKeyEvent.GetKey(), InKeyEvent.IsShiftDown(), InKeyEvent.IsControlDown(), InKeyEvent.IsAltDown(), InKeyEvent.IsCommandDown());
+
+	return Algo::AnyOf(PassThroughCommands,
+		[&Chord](const TSharedPtr<FUICommandInfo>& InCommand)
+		{
+			return InCommand->HasActiveChord(Chord);
+		});
+}
+
+} // Anonymous namespace
+} // Private
 
 SEditorCanvas::SEditorCanvas()
 	: CommandList(MakeShared<FUICommandList>())
@@ -188,9 +218,9 @@ TSharedPtr<SSlateCanvas> SEditorCanvas::GetDrawCanvas() const
 	return DrawCanvas;
 }
 
-FReply SEditorCanvas::GetMouseDefaultReply() const
+FReply SEditorCanvas::GetDefaultReply() const
 {
-	// Consume mouse inputs while the canvas is active
+	// Consume inputs while the canvas is active
 	return FReply::Handled();
 }
 
@@ -199,43 +229,86 @@ bool SEditorCanvas::SupportsKeyboardFocus() const
 	return true;
 }
 
+FReply SEditorCanvas::OnKeyChar(const FGeometry& InGeometry, const FCharacterEvent& InCharacterEvent)
+{
+	return GetDefaultReply();
+}
+
 FReply SEditorCanvas::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (CommandList->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
 	}
-	return FReply::Unhandled();
+
+	return Private::IsPassThroughCommandKey(InKeyEvent)
+		? FReply::Unhandled()
+		: GetDefaultReply();
+}
+
+FReply SEditorCanvas::OnAnalogValueChanged(const FGeometry& InGeometry, const FAnalogInputEvent& InAnalogInputEvent)
+{
+	return GetDefaultReply();
 }
 
 FReply SEditorCanvas::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	return GetMouseDefaultReply();
+	return GetDefaultReply();
 }
 
 FReply SEditorCanvas::OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	return GetMouseDefaultReply();
+	return GetDefaultReply();
 }
 
 FReply SEditorCanvas::OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	return GetMouseDefaultReply();
+	return GetDefaultReply();
 }
 
 FReply SEditorCanvas::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	return GetMouseDefaultReply();
+	return GetDefaultReply();
 }
 
 FReply SEditorCanvas::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	return GetMouseDefaultReply();
+	return GetDefaultReply();
 }
 
 FReply SEditorCanvas::OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent)
 {
-	return GetMouseDefaultReply();
+	return GetDefaultReply();
+}
+
+FReply SEditorCanvas::OnTouchStarted(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+{
+	return GetDefaultReply();
+}
+
+FReply SEditorCanvas::OnTouchMoved(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+{
+	return GetDefaultReply();
+}
+
+FReply SEditorCanvas::OnTouchEnded(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+{
+	return GetDefaultReply();
+}
+
+FReply SEditorCanvas::OnTouchForceChanged(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+{
+	return GetDefaultReply();
+}
+
+FReply SEditorCanvas::OnTouchFirstMove(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent)
+{
+	return GetDefaultReply();
+}
+
+FReply SEditorCanvas::OnMotionDetected(const FGeometry& InGeometry, const FMotionEvent& InMotionEvent)
+{
+	return GetDefaultReply();
 }
 
 FString SEditorCanvas::GetReferencerName() const
