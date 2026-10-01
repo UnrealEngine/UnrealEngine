@@ -85,7 +85,7 @@ enum class EAnimDatabaseTransformMode : uint8
 //--------------------------------------------------
 
 /** Class containing all the UAnimDatabase Editor window viewport settings */
-UCLASS()
+UCLASS(BlueprintType)
 class UAnimDatabaseViewportSettings : public UObject
 {
 	GENERATED_BODY()
@@ -307,7 +307,7 @@ enum class EAnimDatabaseFunctionQueryRanges : uint8
  * This class is used for displaying the query window in the UAnimDatabase UI.
  * The query window is implemented as a details customization of this class.
  */
-UCLASS()
+UCLASS(BlueprintType)
 class UAnimDatabaseQuery : public UObject
 {
 	GENERATED_BODY()
