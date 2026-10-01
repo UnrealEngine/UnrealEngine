@@ -325,11 +325,17 @@ template<class T, class Runtime, typename CustomBinding = CustomBind<T>>
 struct TScopedStructBinding : FBothStructId, CustomBinding
 {
 	using Ids = typename Runtime::Ids;
-	using Typename = TCustomTypename<CustomBinding>::Type;
+	using Typename = TTypename<T>;
 	static constexpr uint32 N = sizeof(CustomBinding::MemberIds) / sizeof(CustomBinding::MemberIds[0]);
 	static constexpr bool bFastLoad = requires(FMemcpyLoadPlan& O) { CustomBinding::Plan(O); };
+	static constexpr bool bAlternateId = requires { CustomBinding::GetAlternateId(); };
 
-	explicit TScopedStructBinding(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>())
+	// Alternate internal typename used for std::variant-style main binding
+	explicit TScopedStructBinding() requires (bAlternateId)
+	: TScopedStructBinding(CustomBinding::GetAlternateId())
+	{}
+
+	explicit TScopedStructBinding(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>()) requires (!bAlternateId)
 	: TScopedStructBinding(IndexStructBothId<Ids, Typename>(DeclName))
 	{}
 
@@ -580,8 +586,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 		FBothStructId Both;  
 		if constexpr (TExternallyBound<Type, Runtime>::value)
 		{
-			using Typename = typename TCustomTypename<CustomBinding>::Type;
-			Both = IndexStructBothId<Ids, Typename>();
+			Both = IndexStructBothId<Ids, TTypename<Type>>();
 			check(Runtime::GetCustoms().FindStruct(Both.BindId) != nullptr);
 		}
 		else

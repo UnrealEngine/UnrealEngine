@@ -27,6 +27,7 @@ struct FTextBinding;
 struct FTextFormatBinding;
 struct FTextIdBinding;
 struct FTextKeyBinding;
+class FTextKindIds;
 
 template<> struct TCustomBind<FText> { using Type = FTextBinding; };
 
@@ -131,7 +132,7 @@ struct FFormatArgumentValueBinding : ICustomBinding
 	const FDualStructId TextBindId;
 
 	FFormatArgumentValueBinding(TPropertySpecifier<NumMembers>& Spec)
-	: TextBindId(GetStructDualId<Ids, FText>())
+	: TextBindId(GUE.Structs.Text)
 	{
 		Spec.Members[M::Int]	= Specify<int64>();
 		Spec.Members[M::UInt]	= Specify<uint64>();
@@ -185,21 +186,24 @@ struct FFormatArgumentValueBinding : ICustomBinding
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
-// Per-kind bindings. Each binds over the live FText, reads its history through FTextPersistence on
-// save, and reconstructs through FTextPersistence factories on load. Each declares its own name so it
-// registers under a distinct id; the top-level FTextBinding dispatches to it by kind.
 
-// Shared base for every per-kind FText payload binding below (all ETextPersistenceKind values).
+// FTextBinding saves one dynamic struct member with alternate struct names per kind
+//
+// Base for all per-kind bindings below 
 struct FTextBindingBase : ICustomBinding
 {
 	static bool Diff(const FText& A, const FText& B, const FBindContext&);
+	static FDualStructId KindToStruct(ETextPersistenceKind Kind);
 };
 
-// FText payload for ETextPersistenceKind::CultureInvariant (empty and culture-invariant text).
-struct FTextInvariantBinding : FTextBindingBase
+template<ETextPersistenceKind Kind>
+struct TTextBindingBase : FTextBindingBase
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextInvariant"; };
+	static FDualStructId GetAlternateId() { return KindToStruct(Kind); }
+};
 
+struct FTextInvariantBinding : TTextBindingBase<ETextPersistenceKind::CultureInvariant>
+{
 	UE_CUSTOM_BIND_MEMBERS(FText, String);
 	const TMemberSerializer<FString> StringSerializer;
 
@@ -224,11 +228,8 @@ struct FTextInvariantBinding : FTextBindingBase
 	}
 };
 
-// FText payload for ETextPersistenceKind::Localized.
-struct FTextLocalizedBinding : FTextBindingBase
+struct FTextLocalizedBinding : TTextBindingBase<ETextPersistenceKind::Localized>
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextLocalized"; };
-
 #if WITH_EDITORONLY_DATA
 	UE_CUSTOM_BIND_MEMBERS(FText, TextId, Source, Flags, DevNotes);
 #else
@@ -285,10 +286,8 @@ struct FTextLocalizedBinding : FTextBindingBase
 	}
 };
 
-// FText payload for ETextPersistenceKind::StringTableEntry.
-struct FTextStringTableBinding : FTextBindingBase
+struct FTextStringTableBinding : TTextBindingBase<ETextPersistenceKind::StringTableEntry>
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextStringTable"; };
 	UE_CUSTOM_BIND_MEMBERS(FText, TableId, Key);
 
 	const TMemberSerializer<FName> TableIdSerializer;
@@ -322,10 +321,8 @@ struct FTextStringTableBinding : FTextBindingBase
 	}
 };
 
-// FText payload for ETextPersistenceKind::NamedFormat and ArgumentFormat (both persist as named pairs).
-struct FTextNamedFormatBinding : FTextBindingBase
+struct FTextNamedFormatBinding : TTextBindingBase<ETextPersistenceKind::NamedFormat>
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextNamedFormat"; };
 	UE_CUSTOM_BIND_MEMBERS(FText, Pattern, Arguments);
 
 	using FTextArgumentPair = TPair<FString, FFormatArgumentValue>;
@@ -373,10 +370,8 @@ struct FTextNamedFormatBinding : FTextBindingBase
 	}
 };
 
-// FText payload for ETextPersistenceKind::OrderedFormat.
-struct FTextOrderedFormatBinding : FTextBindingBase
+struct FTextOrderedFormatBinding : TTextBindingBase<ETextPersistenceKind::OrderedFormat>
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextOrderedFormat"; };
 	UE_CUSTOM_BIND_MEMBERS(FText, Pattern, Arguments);
 
 	const TMemberSerializer<FTextFormat> PatternSerializer;
@@ -407,9 +402,9 @@ struct FTextOrderedFormatBinding : FTextBindingBase
 	}
 };
 
-// Shared base for the ETextPersistenceKind::AsNumber and AsPercent payloads.
-template <typename DerivedBinding>
-struct TTextNumericBinding : FTextBindingBase
+// Binding for ETextPersistenceKind::AsNumber and AsPercent
+template <ETextPersistenceKind Kind>
+struct TTextNumericBinding : TTextBindingBase<Kind>
 {
 	static constexpr EMemberPresence Occupancy = EMemberPresence::AllowSparse;
 	UE_CUSTOM_BIND_MEMBERS(FText, SourceValue, CultureName, Options);
@@ -452,38 +447,26 @@ struct TTextNumericBinding : FTextBindingBase
 		{
 			OptionsSerializer.LoadMember(LoadedOptions, Members);
 		}
-		Dst = static_cast<const DerivedBinding*>(this)->Construct(Value, bHasOptions ? &LoadedOptions : nullptr, LoadedCultureName);
+		Dst = Construct(Value, bHasOptions ? &LoadedOptions : nullptr, LoadedCultureName);
 	}
-};
 
-// FText payload for ETextPersistenceKind::AsNumber.
-struct FTextAsNumberBinding : TTextNumericBinding<FTextAsNumberBinding>
-{
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextAsNumber"; };
-	using TTextNumericBinding<FTextAsNumberBinding>::TTextNumericBinding;
-
-	FText Construct(const FFormatArgumentValue& Value, const FNumberFormattingOptions* NumericOptions, const FString& NumericCultureName) const
+	static FText Construct(const FFormatArgumentValue& Value, const FNumberFormattingOptions* Options, const FString& Culture)
+	requires (Kind == ETextPersistenceKind::AsNumber)
 	{
-		return FTextPersistence::ConstructAsNumber(Value, NumericOptions, NumericCultureName);
+		return FTextPersistence::ConstructAsNumber(Value, Options, Culture);
 	}
-};
 
-// FText payload for ETextPersistenceKind::AsPercent.
-struct FTextAsPercentBinding : TTextNumericBinding<FTextAsPercentBinding>
-{
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextAsPercent"; };
-	using TTextNumericBinding<FTextAsPercentBinding>::TTextNumericBinding;
-
-	FText Construct(const FFormatArgumentValue& Value, const FNumberFormattingOptions* NumericOptions, const FString& NumericCultureName) const
+	static FText Construct(const FFormatArgumentValue& Value, const FNumberFormattingOptions* Options, const FString& Culture)
+	requires (Kind == ETextPersistenceKind::AsPercent)
 	{
-		return FTextPersistence::ConstructAsPercent(Value, NumericOptions, NumericCultureName);
+		return FTextPersistence::ConstructAsPercent(Value, Options, Culture);
 	}
 };
+using FTextAsNumberBinding = TTextNumericBinding<ETextPersistenceKind::AsNumber>;
+using FTextAsPercentBinding = TTextNumericBinding<ETextPersistenceKind::AsPercent>;
 
-// FText payload for ETextPersistenceKind::AsCurrency.
-struct FTextAsCurrencyBinding : FTextBindingBase
+struct FTextAsCurrencyBinding : TTextBindingBase<ETextPersistenceKind::AsCurrency>
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextAsCurrency"; };
 	static constexpr EMemberPresence Occupancy = EMemberPresence::AllowSparse;
 	UE_CUSTOM_BIND_MEMBERS(FText, SourceValue, CultureName, CurrencyCode, Options);
 
@@ -533,10 +516,8 @@ struct FTextAsCurrencyBinding : FTextBindingBase
 	}
 };
 
-// FText payload for ETextPersistenceKind::AsDate.
-struct FTextAsDateBinding : FTextBindingBase
+struct FTextAsDateBinding : TTextBindingBase<ETextPersistenceKind::AsDate>
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextAsDate"; };
 	UE_CUSTOM_BIND_MEMBERS(FText, DateTimeTicks, DateStyle, TimeZone, CultureName);
 
 	const TMemberSerializer<FString> StringSerializer;
@@ -571,10 +552,8 @@ struct FTextAsDateBinding : FTextBindingBase
 	}
 };
 
-// FText payload for ETextPersistenceKind::AsTime.
-struct FTextAsTimeBinding : FTextBindingBase
+struct FTextAsTimeBinding : TTextBindingBase<ETextPersistenceKind::AsTime>
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextAsTime"; };
 	UE_CUSTOM_BIND_MEMBERS(FText, DateTimeTicks, TimeStyle, TimeZone, CultureName);
 
 	const TMemberSerializer<FString> StringSerializer;
@@ -609,10 +588,8 @@ struct FTextAsTimeBinding : FTextBindingBase
 	}
 };
 
-// FText payload for ETextPersistenceKind::AsDateTime.
-struct FTextAsDateTimeBinding : FTextBindingBase
+struct FTextAsDateTimeBinding : TTextBindingBase<ETextPersistenceKind::AsDateTime>
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextAsDateTime"; };
 	static constexpr EMemberPresence Occupancy = EMemberPresence::AllowSparse;
 	UE_CUSTOM_BIND_MEMBERS(FText, DateTimeTicks, DateStyle, TimeStyle, TimeZone, CultureName, CustomPattern);
 
@@ -662,10 +639,8 @@ struct FTextAsDateTimeBinding : FTextBindingBase
 	}
 };
 
-// FText payload for ETextPersistenceKind::Transform.
-struct FTextTransformBinding : FTextBindingBase
+struct FTextTransformBinding : TTextBindingBase<ETextPersistenceKind::Transform>
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "TextTransform"; };
 	UE_CUSTOM_BIND_MEMBERS(FText, SourceText, TransformType);
 	
 	const TMemberSerializer<FText> SourceTextSerializer;
@@ -699,7 +674,7 @@ struct FTextTransformBinding : FTextBindingBase
 struct FTextBinding : FTextBindingBase
 {
 	UE_CUSTOM_BIND_MEMBERS(FText, Payload);
-	FBindId PayloadIds[(int32)ETextPersistenceKind::Count] = {};
+	const FTextKindIds&	KindIds;
 
 	FTextBinding(TPropertySpecifier<NumMembers>& Spec);
 

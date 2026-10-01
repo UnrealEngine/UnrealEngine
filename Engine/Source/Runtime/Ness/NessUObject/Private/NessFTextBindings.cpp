@@ -10,6 +10,52 @@
 namespace UE::Ness
 {
 
+// Ids for per-kind bindings
+class FTextKindIds
+{
+	TStaticArray<FStructId, (int32)ETextPersistenceKind::Count> Ids;
+
+	static FStructId IndexUObjectStruct(FAnsiStringView Name)
+	{
+		FTypenameId Typename(FRuntimeIds::IndexTypename(Name));
+		return FRuntimeIds::IndexStruct({GUE.Scopes.CoreUObject, Typename});
+	}
+
+	FTextKindIds()
+	{
+		Ids[(int32)ETextPersistenceKind::CultureInvariant]	= IndexUObjectStruct("TextInvariant");
+		Ids[(int32)ETextPersistenceKind::Localized]			= IndexUObjectStruct("TextLocalized");
+		Ids[(int32)ETextPersistenceKind::StringTableEntry]	= IndexUObjectStruct("TextStringTable");
+		Ids[(int32)ETextPersistenceKind::NamedFormat]		= IndexUObjectStruct("TextNamedFormat");
+		Ids[(int32)ETextPersistenceKind::OrderedFormat]		= IndexUObjectStruct("TextOrderedFormat");
+		Ids[(int32)ETextPersistenceKind::ArgumentFormat]	= Ids[(int32)ETextPersistenceKind::NamedFormat];
+		Ids[(int32)ETextPersistenceKind::AsNumber]			= IndexUObjectStruct("TextAsNumber");
+		Ids[(int32)ETextPersistenceKind::AsPercent]			= IndexUObjectStruct("TextAsPercent");
+		Ids[(int32)ETextPersistenceKind::AsCurrency]		= IndexUObjectStruct("TextAsCurrency");
+		Ids[(int32)ETextPersistenceKind::AsDate]			= IndexUObjectStruct("TextAsDate");
+		Ids[(int32)ETextPersistenceKind::AsTime]			= IndexUObjectStruct("TextAsTime");
+		Ids[(int32)ETextPersistenceKind::AsDateTime]		= IndexUObjectStruct("TextAsDateTime");
+		Ids[(int32)ETextPersistenceKind::Transform]			= IndexUObjectStruct("TextTransform");
+		
+		for (int32 Idx = 0; Idx < Ids.Num(); ++Idx)
+		{
+			checkf(Ids[Idx] != FStructId{}, TEXT("Missing struct typename for ETextPersistenceKind %d"), Idx);
+		}
+	}
+
+public:
+	static const FTextKindIds& Get()
+	{
+		static FTextKindIds Cache;
+		return Cache;
+	}
+
+	FDualStructId operator[](ETextPersistenceKind Kind) const
+	{
+		return FDualStructId(Ids[(int32)Kind]);
+	}
+};
+
 void FTextKeyBinding::SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const
 {
 	const FString Str = static_cast<const FTextKey*>(Range)->ToString();
@@ -33,31 +79,20 @@ bool FTextBindingBase::Diff(const FText& A, const FText& B, const FBindContext&)
 	return !FTextProperty::Identical_Implementation(A, B, 0);
 }
 
+FDualStructId FTextBindingBase::KindToStruct(ETextPersistenceKind Kind)
+{
+	return FTextKindIds::Get()[Kind];
+}
+
 FTextBinding::FTextBinding(TPropertySpecifier<NumMembers>& Spec)
+: KindIds(FTextKindIds::Get())
 {
 	Spec.Members[M::Payload] = SpecDynamicStruct;
-
-	PayloadIds[(int32)ETextPersistenceKind::CultureInvariant]	= IndexStructDualId<Ids, FTextInvariantBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::Localized]			= IndexStructDualId<Ids, FTextLocalizedBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::StringTableEntry]	= IndexStructDualId<Ids, FTextStringTableBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::NamedFormat]		= IndexStructDualId<Ids, FTextNamedFormatBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::OrderedFormat]		= IndexStructDualId<Ids, FTextOrderedFormatBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::ArgumentFormat]		= IndexStructDualId<Ids, FTextNamedFormatBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::AsNumber]			= IndexStructDualId<Ids, FTextAsNumberBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::AsPercent]			= IndexStructDualId<Ids, FTextAsPercentBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::AsCurrency]			= IndexStructDualId<Ids, FTextAsCurrencyBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::AsDate]				= IndexStructDualId<Ids, FTextAsDateBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::AsTime]				= IndexStructDualId<Ids, FTextAsTimeBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::AsDateTime]			= IndexStructDualId<Ids, FTextAsDateTimeBinding::FCustomTypename>();
-	PayloadIds[(int32)ETextPersistenceKind::Transform]			= IndexStructDualId<Ids, FTextTransformBinding::FCustomTypename>();
 }
 
 void FTextBinding::Save(FMemberBuilder& Dst, const FText& Src, const FText* Default, const FSaveContext& Ctx) const
 {
-	const ETextPersistenceKind Kind = FTextPersistence::GetKind(Src);
-	const FBindId PayloadId = PayloadIds[(int32)Kind];
-	checkf(!(PayloadId == FBindId{}), TEXT("FTextBinding: no payload binding registered for kind %d"), (int32)Kind);
-
+	FBindId PayloadId = KindIds[FTextPersistence::GetKind(Src)];
 	Dst.AddStruct(MemberIds[M::Payload], PayloadId, SaveStruct(&Src, PayloadId, Ctx));
 }
 
@@ -68,15 +103,8 @@ void FTextBinding::Load(FText& Dst, FStructLoadView Src, ECustomLoadMethod Metho
 		::new (&Dst) FText();
 	}
 
-	FMemberLoader Members(Src);
-	if (!Members.HasMore())
-	{
-		Dst = FText::GetEmpty();
-		return;
-	}
-
 	// The payload's own schema id selects the per-kind binding, which reconstructs the FText in place.
-	LoadStruct(&Dst, Members.GrabStruct());
+	LoadSoleStruct(&Dst, Src);
 }
 
 } // namespace UE::Ness

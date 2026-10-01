@@ -150,21 +150,4 @@ struct TTypename<T> : FStaticArrayTypename
 	using Parameters = typename StaticArrayParameters<T>::Type;
 };
 
-//////////////////////////////////////////////////////////////////////////
-
-template<class CustomBinding>
-concept WithCustomTypename = requires { typename CustomBinding::FCustomTypename; };
-
-template<class CustomBinding>
-struct TCustomTypename
-{
-	using Type = TTypename<typename CustomBinding::Type>;
-};
-
-template<WithCustomTypename CustomBinding>
-struct TCustomTypename<CustomBinding>
-{
-	using Type = CustomBinding::FCustomTypename;
-};
-
 } // namespace UE::Ness

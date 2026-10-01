@@ -53,7 +53,6 @@ struct FInstancedStructContainerItem
 
 struct FInstancedStructContainerItemBinding : ICustomBinding
 {
-	struct FCustomTypename { inline static constexpr std::string_view DeclName = "InstancedStructContainerItem"; };
 	static constexpr EMemberPresence Occupancy = EMemberPresence::AllowSparse;
 
 	using Type = FInstancedStructContainerItem;
@@ -68,5 +67,6 @@ struct FInstancedStructContainerItemBinding : ICustomBinding
 
 template<> struct TCustomBind<FInstancedStruct> { using Type = FInstancedStructBinding; };
 template<> struct TCustomBind<FInstancedStructContainer> { using Type = FInstancedStructContainerBinding; };
+template<> struct TTypename<FInstancedStructContainerItem> { inline static constexpr std::string_view DeclName = "InstancedStructContainerItem"; };
 
 } // namespace UE::Ness
