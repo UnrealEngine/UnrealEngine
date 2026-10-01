@@ -61,6 +61,53 @@ namespace AudioModulationInsights
 		return NAME_None;
 	}
 
+	// Type of live destination a modulator value is applied to
+	// Mirrors EModulationDestinationOwnerType: Engine/Source/Runtime/Engine/Classes/Sound/SoundModulationDestination.h
+	enum class EModulationDestinationTraceType : uint8
+	{
+		MixerSource,			// Volume/Pitch/Lowpass/Highpass destinations on an active source
+		Submix,					// Volume/DryLevel/WetLevel destinations on a submix
+		VirtualLoop,			// Destinations on a virtualized sound
+		SourceEffect,			// Modulated source effect parameters
+		MetaSoundNode,			// Modulation nodes inside a MetaSound graph
+		BlueprintDestination,	// Blueprint-facing modulation watcher objects
+
+		COUNT
+	};
+
+	static inline FText GetModulationDestinationTypeName(const EModulationDestinationTraceType InDestinationTraceType)
+	{
+		switch (InDestinationTraceType)
+		{
+			case EModulationDestinationTraceType::MixerSource:			return LOCTEXT("AudioModulation_DestinationTypeMixerSource", "Source");
+			case EModulationDestinationTraceType::Submix:				return LOCTEXT("AudioModulation_DestinationTypeSubmix", "Submix");
+			case EModulationDestinationTraceType::VirtualLoop:			return LOCTEXT("AudioModulation_DestinationTypeVirtualLoop", "Virtual Loop");
+			case EModulationDestinationTraceType::SourceEffect:		return LOCTEXT("AudioModulation_DestinationTypeSourceEffect", "Source Effect");
+			case EModulationDestinationTraceType::MetaSoundNode:		return LOCTEXT("AudioModulation_DestinationTypeMetaSoundNode", "MetaSound Node");
+			case EModulationDestinationTraceType::BlueprintDestination:	return LOCTEXT("AudioModulation_DestinationTypeBlueprintDestination", "Blueprint Destination");
+			case EModulationDestinationTraceType::COUNT:				break;
+		}
+
+		return FText::GetEmpty();
+	}
+
+	// Icon brush names resolved against the "AudioInsights" style set
+	static inline FName GetModulationDestinationTypeIconName(const EModulationDestinationTraceType InDestinationTraceType)
+	{
+		switch (InDestinationTraceType)
+		{
+			case EModulationDestinationTraceType::MixerSource:			return FName("AudioInsights.Icon.SoundDashboard.SoundWave");
+			case EModulationDestinationTraceType::MetaSoundNode:		return FName("AudioInsights.Icon.SoundDashboard.MetaSound");
+			case EModulationDestinationTraceType::VirtualLoop:			return FName("AudioInsights.Icon.SoundDashboard.Pin");
+			case EModulationDestinationTraceType::Submix:				return FName("AudioInsights.Icon.Modulation.Parameter");
+			case EModulationDestinationTraceType::SourceEffect:		return FName("AudioInsights.Icon.Modulation.Parameter");
+			case EModulationDestinationTraceType::BlueprintDestination:	return FName("AudioInsights.Icon.Modulation.Parameter");
+			case EModulationDestinationTraceType::COUNT:				break;
+		}
+
+		return NAME_None;
+	}
+
 	// Column names used across multiple view factories
 	namespace ModulatorColumnNames
 	{
@@ -89,6 +136,19 @@ namespace AudioModulationInsights
 	}
 
 	static const FModulatorId InvalidModulatorId = -1;
+
+	// Info about a modulator the watched modulator contributes to (directly or transitively), keyed by modulator id
+	struct FReachableModulatorInfo
+	{
+		EModulatorTraceType ModulatorType = EModulatorTraceType::COUNT;
+		FString DisplayName;
+
+		// Note: Equality exists solely to enable TMap::OrderIndependentCompareEqual change detection
+		bool operator==(const FReachableModulatorInfo& InOther) const
+		{
+			return (ModulatorType == InOther.ModulatorType) && (DisplayName == InOther.DisplayName);
+		}
+	};
 
 } // namespace AudioModulationInsights
 
