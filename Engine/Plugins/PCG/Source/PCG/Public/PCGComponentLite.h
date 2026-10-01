@@ -13,7 +13,7 @@
  * the implicit inputs, generation triggers and runtime generation: the graph receives no implicit input data, and partitioned execution
  * is not supported yet.
  */
-UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (BlueprintSpawnableComponent, PrioritizeCategories = "PCG"))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (DisplayName="PCG (Lite)", BlueprintSpawnableComponent, PrioritizeCategories = "PCG"))
 class UPCGComponentLite : public UPCGComponentBase
 {
 	GENERATED_BODY()
