@@ -140,8 +140,8 @@ void SDeviceBrowser::Construct(const FArguments& InArgs, const TSharedRef<FDevic
 			]
 	];
 
-	DeviceServiceManager->OnServiceAdded().AddLambda([this](const TSharedRef<ITargetDeviceService, ESPMode::ThreadSafe>& AddedService) { NeedsServiceListRefresh = true; });
-	DeviceServiceManager->OnServiceRemoved().AddLambda([this](const TSharedRef<ITargetDeviceService, ESPMode::ThreadSafe>& RemovedService) { NeedsServiceListRefresh = true; });
+	DeviceServiceManager->OnServiceAdded().AddSPLambda(this, [this](const TSharedRef<ITargetDeviceService, ESPMode::ThreadSafe>& AddedService) { NeedsServiceListRefresh = true; });
+	DeviceServiceManager->OnServiceRemoved().AddSPLambda(this, [this](const TSharedRef<ITargetDeviceService, ESPMode::ThreadSafe>& RemovedService) { NeedsServiceListRefresh = true; });
 	
 	Filter->OnFilterChanged().AddLambda([this]() { ReloadDeviceServiceList(false); });
 }
