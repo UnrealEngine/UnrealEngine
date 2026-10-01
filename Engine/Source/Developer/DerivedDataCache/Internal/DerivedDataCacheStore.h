@@ -349,8 +349,9 @@ public:
 	 *
 	 * @param StoreIndex   Index of the store that is releasing ownership.
 	 * @param RequestIndex   Index of the request that is being released.
+	 * @param Status   Status of the operation as processed by the store.
 	 */
-	UE_API virtual void Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex) /*= 0*/;
+	UE_API virtual void Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, EStatus Status) /*= 0*/;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -476,10 +477,6 @@ public:
 	 */
 	UE_API void SetChunkData(int32 ChunkIndex, FSharedBuffer&& RawData); // Access: d
 
-	/** Status of the most recent visit to a store. Set by the store before it transfers ownership back. */
-	UE_API EStatus GetStatus() const;      // Access: wd
-	UE_API void SetStatus(EStatus Status); // Access: wd
-
 protected:
 	FSharedString Name;
 	FCacheKey Key;
@@ -489,7 +486,6 @@ protected:
 	TArray<FCacheChunk> Chunks;
 	ECacheStoreOp Op = ECacheStoreOp::Construct;
 	ECacheStoreRequestType Type = ECacheStoreRequestType::None;
-	EStatus Status = EStatus::Error;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

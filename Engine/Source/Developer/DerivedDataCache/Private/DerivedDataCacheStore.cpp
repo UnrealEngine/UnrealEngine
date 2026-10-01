@@ -65,7 +65,7 @@ bool ICacheStoreOwner::TryRecoverValueData(FCacheStoreIndex StoreIndex, FCacheRe
 	UE_LOGFMT(LogDerivedDataCache, Fatal, "TryRecoverValueData() is not implemented on this owner.");
 }
 
-void ICacheStoreOwner::Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex)
+void ICacheStoreOwner::Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, EStatus Status)
 {
 	UE_LOGFMT(LogDerivedDataCache, Fatal, "Complete() is not implemented on this owner.");
 }
@@ -188,20 +188,6 @@ void FCacheRequest::SetChunkData(const int32 ChunkIndex, FSharedBuffer&& RawData
 		"the chunk covers in its value for chunk request for {Key}/{Id} from '{Name}'.",
 		RawData.GetSize(), RawSize, Key, Chunk.Id, Name);
 	Chunk.RawData = MoveTemp(RawData);
-}
-
-EStatus FCacheRequest::GetStatus() const
-{
-	UE_CLOGFMT(!CanWriteRequest(Op) && !CanWriteRequestData(Op), LogDerivedDataCache, Fatal,
-		"Request is not in a state that allows getting the status for request for {Key} from '{Name}'.", Key, Name);
-	return Status;
-}
-
-void FCacheRequest::SetStatus(const EStatus InStatus)
-{
-	UE_CLOGFMT(!CanWriteRequest(Op) && !CanWriteRequestData(Op), LogDerivedDataCache, Fatal,
-		"Request is not in a state that allows setting the status for request for {Key} from '{Name}'.", Key, Name);
-	Status = InStatus;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -105,9 +105,9 @@ public:
 		return OuterOwner.TryRecoverValueData(StoreIndex, RequestIndex);
 	}
 
-	void Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex) override
+	void Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, EStatus Status) override
 	{
-		OuterOwner.Complete(StoreIndex, RequestIndex);
+		OuterOwner.Complete(StoreIndex, RequestIndex, Status);
 	}
 
 	void PostOwnerWaitForIdle() override
