@@ -668,6 +668,12 @@ void FReplicationStateOperations::ApplyStruct(FNetSerializationContext& Context,
 
 bool FReplicationInstanceOperations::PollAndCopyPropertyData(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits ExcludeTraits, EReplicationFragmentPollFlags PollOptions)
 {
+	FReplicationStatePollContext PollContext{.PollFlags = PollOptions};
+	return PollAndCopyPropertyData(InstanceProtocol, ExcludeTraits, PollContext);
+}
+
+bool FReplicationInstanceOperations::PollAndCopyPropertyData(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits ExcludeTraits, FReplicationStatePollContext& PollContext)
+{
 	bool bIsStateDirty = false;
 
 	// @TODO Cache traits to avoid touching fragments
@@ -678,7 +684,7 @@ bool FReplicationInstanceOperations::PollAndCopyPropertyData(const FReplicationI
 		const EReplicationFragmentTraits MaskedFragmentTraits = InstanceProtocol->FragmentData[StateIt].Traits & (EReplicationFragmentTraits::NeedsPoll | ExcludeTraits);
 		if (MaskedFragmentTraits == EReplicationFragmentTraits::NeedsPoll)
 		{
-			bIsStateDirty |= InstanceProtocol->Fragments[StateIt]->PollReplicatedState(PollOptions);
+			bIsStateDirty |= InstanceProtocol->Fragments[StateIt]->PollReplicatedState(PollContext);
 		}
 	}
 
@@ -692,6 +698,15 @@ bool FReplicationInstanceOperations::PollAndCopyPropertyData(const FReplicationI
 
 bool FReplicationInstanceOperations::PollAndCopyObjectReferences(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits RequiredTraits, EReplicationFragmentPollFlags PollOptions)
 {
+	FReplicationStatePollContext PollContext{.PollFlags = PollOptions};
+	return PollAndCopyObjectReferences(InstanceProtocol, RequiredTraits, PollContext);
+}
+
+bool FReplicationInstanceOperations::PollAndCopyObjectReferences(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits RequiredTraits, FReplicationStatePollContext& PollContext)
+{
+	const EReplicationFragmentPollFlags PollFlags = PollContext.PollFlags;
+	PollContext.PollFlags |= EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC;
+
 	bool bIsStateDirty = false;
 	const EReplicationFragmentTraits ExpectedTraits = EReplicationFragmentTraits::HasObjectReference | RequiredTraits;
 
@@ -701,9 +716,11 @@ bool FReplicationInstanceOperations::PollAndCopyObjectReferences(const FReplicat
 		const EReplicationFragmentTraits MaskedFragmentTraits = InstanceProtocol->FragmentData[StateIt].Traits & ExpectedTraits;
 		if (MaskedFragmentTraits == ExpectedTraits)
 		{			
-			bIsStateDirty |= InstanceProtocol->Fragments[StateIt]->PollReplicatedState(PollOptions | EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC);
+			bIsStateDirty |= InstanceProtocol->Fragments[StateIt]->PollReplicatedState(PollContext);
 		}
 	}
+
+	PollContext.PollFlags = PollFlags;
 
 	return bIsStateDirty;
 }

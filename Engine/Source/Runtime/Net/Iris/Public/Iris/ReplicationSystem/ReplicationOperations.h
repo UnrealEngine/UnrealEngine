@@ -139,11 +139,19 @@ struct FReplicationInstanceOperations
 	/** Update all registered Fragments that updates dirtiness by polling, except for those with any of the ExcludeTraits. Returns true if a polled state is dirty. */
 	static IRISCORE_API bool PollAndCopyPropertyData(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits ExcludeTraits, EReplicationFragmentPollFlags PollOptions = EReplicationFragmentPollFlags::PollAllState);
 
+	/** Update all registered Fragments that updates dirtiness by polling, except for those with any of the ExcludeTraits. Returns true if a polled state is dirty. */
+	static IRISCORE_API bool PollAndCopyPropertyData(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits ExcludeTraits, FReplicationStatePollContext& PollContext);
+
 	/** Update all registered Fragments that updates dirtiness by polling.  Returns true if a polled state is dirty. */
+	UE_DEPRECATED(6.0, "Use the PollAndCopyPropertyData overload taking a FReplicationStatePollContext.")
 	static IRISCORE_API bool PollAndCopyPropertyData(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentPollFlags PollOptions = EReplicationFragmentPollFlags::PollAllState);
 
 	/** Update object references in fragments that has object references and additional required traits. Returns true if a polled state is dirty. */
+	UE_DEPRECATED(6.0, "Use the PollAndCopyObjectReferences overload taking a FReplicationStatePollContext.")
 	static IRISCORE_API bool PollAndCopyObjectReferences(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits RequiredTraits, EReplicationFragmentPollFlags PollOptions = EReplicationFragmentPollFlags::None);
+
+	/** Update object references in fragments that has object references and additional required traits. Returns true if a polled state is dirty. */
+	static IRISCORE_API bool PollAndCopyObjectReferences(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits RequiredTraits, FReplicationStatePollContext& PollContext);
 
 	/**
 	 * Quantize the state for a replicated object with a given InstanceProtocol using the ReplicationProtocol. 

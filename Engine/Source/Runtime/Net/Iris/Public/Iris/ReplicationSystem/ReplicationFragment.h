@@ -167,6 +167,12 @@ enum class EReplicationFragmentPollFlags : uint32
 };
 ENUM_CLASS_FLAGS(EReplicationFragmentPollFlags);
 
+/** Parameters passed to FReplicationFragment::PollReplicatedState. */
+struct FReplicationStatePollContext
+{
+	EReplicationFragmentPollFlags PollFlags = EReplicationFragmentPollFlags::PollAllState;
+};
+
 /** 
 * ReplicationFragment
 * Binds one or more ReplicationState(s) to the owner and is the key piece to defining the state that makes up a NetObject
@@ -205,6 +211,14 @@ public:
 	 * Optional Poll method required for backwards compatibility mode which will be invoked for all Fragment with the EReplicationFragmentTraits::NeedsPoll trait set.
 	 * @return True if the state is dirty, false if not.
 	 */
+	virtual bool PollReplicatedState(FReplicationStatePollContext& Context)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return PollReplicatedState(Context.PollFlags);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(6.0, "Override PollReplicatedState(FReplicationStatePollContext&) instead.")
 	virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollOption = EReplicationFragmentPollFlags::PollAllState) { return false; }
 
 	/**

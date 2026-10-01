@@ -152,12 +152,12 @@ void FPropertyReplicationFragment::ApplyReplicatedState(FReplicationStateApplyCo
 	ReceivedState.PushPropertyReplicationState(Owner, static_cast<void*>(Owner));
 }
 
-bool FPropertyReplicationFragment::PollReplicatedState(EReplicationFragmentPollFlags PollOption)
+bool FPropertyReplicationFragment::PollReplicatedState(FReplicationStatePollContext& Context)
 {
 	bool bIsDirty = false;
-	const bool bEnableVerboseProfiling = EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::EnableVerboseProfiling);
+	const bool bEnableVerboseProfiling = EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::EnableVerboseProfiling);
 
-	if (EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState))
+	if (EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollAllState))
 	{
 		IRIS_PROFILER_SCOPE_CONDITIONAL(PropertyReplicationFragment_PollAllState, bEnableVerboseProfiling);
 
@@ -166,9 +166,9 @@ bool FPropertyReplicationFragment::PollReplicatedState(EReplicationFragmentPollF
 		const void* ExternalSourceState = static_cast<void*>(Owner);
 		return SrcReplicationState->PollPropertyReplicationState(ExternalSourceState);
 	}
-	else if (EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollDirtyState))
+	else if (EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollDirtyState))
 	{
-		const bool bForceRefreshObjectReferences = EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC) && ReplicationStateDescriptor->HasObjectReference();
+		const bool bForceRefreshObjectReferences = EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC) && ReplicationStateDescriptor->HasObjectReference();
 
 		// We can skip, fully push based states if they are not dirty and we are not refreshing object references
 		if (!EnumHasAnyFlags(ReplicationStateDescriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness) || bForceRefreshObjectReferences || SrcReplicationState->IsDirtyForPolling())
@@ -180,7 +180,7 @@ bool FPropertyReplicationFragment::PollReplicatedState(EReplicationFragmentPollF
 			bIsDirty = SrcReplicationState->PollPushBasedPropertyReplicationState(ExternalSourceState, Params);
 		}
 	}
-	else if (EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC))
+	else if (EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC))
 	{
 		IRIS_PROFILER_SCOPE_CONDITIONAL(PropertyReplicationFragment_PollObjectReferences, bEnableVerboseProfiling);
 
@@ -189,6 +189,12 @@ bool FPropertyReplicationFragment::PollReplicatedState(EReplicationFragmentPollF
 	}
 
 	return bIsDirty;
+}
+
+bool FPropertyReplicationFragment::PollReplicatedState(EReplicationFragmentPollFlags PollFlags)
+{
+	FReplicationStatePollContext Context{.PollFlags = PollFlags};
+	return PollReplicatedState(Context);
 }
 
 void FPropertyReplicationFragment::ReplicatedStateToString(FStringBuilderBase& StringBuilder, FReplicationStateApplyContext& Context, EReplicationStateToStringFlags Flags) const

@@ -68,7 +68,7 @@ public:
 		SuperT::ApplyReplicatedStateForExtraProperties(Context);
 	}
 
-	virtual bool PollReplicatedState(UE::Net::EReplicationFragmentPollFlags PollOption) override
+	virtual bool PollReplicatedState(UE::Net::FReplicationStatePollContext& Context) override
 	{
 		// Lookup source data, we need the actual FastArraySerializer and the Array it is wrapping
 		FTestFastArrayReplicationState_FastArrayWithExtraProperty* SrcArraySerializer = this->GetFastArraySerializerFromOwner();
@@ -83,7 +83,7 @@ public:
 		}
 		DstArraySerializer->ExtraInt = SrcArraySerializer->ExtraInt;
 
-		return SuperT::PollReplicatedState(PollOption);
+		return SuperT::PollReplicatedState(Context);
 	}
 };
 

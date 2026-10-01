@@ -40,7 +40,9 @@ protected:
 	// FReplicationFragment
 	virtual void ApplyReplicatedState(FReplicationStateApplyContext& Context) const override;
 	virtual void CallRepNotifies(FReplicationStateApplyContext& Context) override;
-	virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollOption) override;
+	virtual bool PollReplicatedState(FReplicationStatePollContext& Context) override;
+	UE_DEPRECATED_OVERRIDE(6.0, "Override PollReplicatedState(FReplicationStatePollContext&) instead.")
+	virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollFlags) override final;
 	virtual void ReplicatedStateToString(FStringBuilderBase& StringBuilder, FReplicationStateApplyContext& Context, EReplicationStateToStringFlags Flags) const override;
 
 protected:
@@ -90,7 +92,9 @@ protected:
 	// FReplicationFragment implementation
 	virtual void ApplyReplicatedState(FReplicationStateApplyContext& Context) const override;
 	virtual void CallRepNotifies(FReplicationStateApplyContext& Context) override;
-	virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollOption) override;
+	virtual bool PollReplicatedState(FReplicationStatePollContext& Context) override;
+	UE_DEPRECATED_OVERRIDE(6.0, "Override PollReplicatedState(FReplicationStatePollContext&) instead.")
+	virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollFlags) override final;
 	virtual void ReplicatedStateToString(FStringBuilderBase& StringBuilder, FReplicationStateApplyContext& Context, EReplicationStateToStringFlags Flags) const override;
 
 protected:
@@ -164,18 +168,18 @@ FastArrayType* TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::
 }
 
 template <typename FastArrayItemType, typename FastArrayType>
-bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::PollReplicatedState(EReplicationFragmentPollFlags PollOption)
+bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::PollReplicatedState(FReplicationStatePollContext& Context)
 {
 	// If the ForceObjectReferences flag is set we cannot early out and must always refresh cached data
-	if (EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC))
+	if (EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC))
 	{
 		constexpr bool bForceFullCompare = true;
 		return PollAllState(bForceFullCompare);
 	}
 
 	// We can early out if we are pushbased and not dirty for polling
-	const bool bPoll = EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState) ||
-		(EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || IsDirtyForPolling()));
+	const bool bPoll = EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollAllState) ||
+		(EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || IsDirtyForPolling()));
 
 	if (bPoll)
 	{
@@ -186,6 +190,13 @@ bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::PollReplic
 	{
 		return IsDirty();
 	}
+}
+
+template <typename FastArrayItemType, typename FastArrayType>
+bool TFastArrayReplicationFragment<FastArrayItemType, FastArrayType>::PollReplicatedState(EReplicationFragmentPollFlags PollFlags)
+{
+	FReplicationStatePollContext Context{.PollFlags = PollFlags};
+	return PollReplicatedState(Context);
 }
 
 template <typename FastArrayItemType, typename FastArrayType>
@@ -407,10 +418,10 @@ void TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, Polli
 }
 
 template <typename FastArrayItemType, typename FastArrayType, typename PollingPolicyType>
-bool TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, PollingPolicyType>::PollReplicatedState(EReplicationFragmentPollFlags PollOption)
+bool TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, PollingPolicyType>::PollReplicatedState(FReplicationStatePollContext& Context)
 {
 	// We ignore object references polling. Since the source state will have references cleaned up they will be valid once any affected item is dirtied.
-	if (EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState | EReplicationFragmentPollFlags::PollDirtyState))
+	if (EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollAllState | EReplicationFragmentPollFlags::PollDirtyState))
 	{
 		if (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || IsDirty())
 		{
@@ -419,6 +430,13 @@ bool TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, Polli
 	}
 
 	return IsDirty();
+}
+
+template <typename FastArrayItemType, typename FastArrayType, typename PollingPolicyType>
+bool TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, PollingPolicyType>::PollReplicatedState(EReplicationFragmentPollFlags PollFlags)
+{
+	FReplicationStatePollContext Context{.PollFlags = PollFlags};
+	return PollReplicatedState(Context);
 }
 
 template <typename FastArrayItemType, typename FastArrayType, typename PollingPolicyType>

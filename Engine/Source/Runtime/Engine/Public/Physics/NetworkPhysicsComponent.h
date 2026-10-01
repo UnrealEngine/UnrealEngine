@@ -59,7 +59,9 @@ namespace UE::Net
 
 	protected:
 		// Set replicated property as dirty if needed
-		virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollOption) override;
+		virtual bool PollReplicatedState(FReplicationStatePollContext& Context) override;
+		UE_DEPRECATED_OVERRIDE(6.0, "Override PollReplicatedState(FReplicationStatePollContext&) instead.")
+		virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollFlags) override final;
 		// On receive, assign Owner to the target struct and then call Dequantize
 		virtual void ApplyReplicatedState(FReplicationStateApplyContext& Context) const override;
 		// Manually call OnRep_ functions

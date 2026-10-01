@@ -47,7 +47,9 @@ protected:
 	
 	virtual void CallRepNotifies(FReplicationStateApplyContext& Context) override;
 	
-	virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollOption) override;
+	virtual bool PollReplicatedState(FReplicationStatePollContext& Context) override;
+	UE_DEPRECATED_OVERRIDE(6.0, "Override PollReplicatedState(FReplicationStatePollContext&) instead.")
+	virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollFlags) override final;
 
 	virtual void ReplicatedStateToString(FStringBuilderBase& StringBuilder, FReplicationStateApplyContext& Context, EReplicationStateToStringFlags Flags) const override;
 

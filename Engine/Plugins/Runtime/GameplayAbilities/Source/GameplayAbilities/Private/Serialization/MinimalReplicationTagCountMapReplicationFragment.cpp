@@ -94,11 +94,11 @@ void FMinimalReplicationTagCountMapReplicationFragment::ApplyReplicatedState(FRe
 	MimicMinimalReplicationTagCountMapReceiveLogic(ApplyContext);
 }
 
-bool FMinimalReplicationTagCountMapReplicationFragment::PollReplicatedState(EReplicationFragmentPollFlags PollOption)
+bool FMinimalReplicationTagCountMapReplicationFragment::PollReplicatedState(FReplicationStatePollContext& Context)
 {
 	// We can early out if we are pushbased and not dirty for polling
-	const bool bPoll = EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState) ||
-	(EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || SrcReplicationState->IsDirtyForPolling()));
+	const bool bPoll = EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollAllState) ||
+	(EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || SrcReplicationState->IsDirtyForPolling()));
 
 	if (bPoll)
 	{
@@ -116,6 +116,12 @@ bool FMinimalReplicationTagCountMapReplicationFragment::PollReplicatedState(ERep
 	}
 
 	return SrcReplicationState->IsDirty(0);
+}
+
+bool FMinimalReplicationTagCountMapReplicationFragment::PollReplicatedState(EReplicationFragmentPollFlags PollFlags)
+{
+	FReplicationStatePollContext Context{.PollFlags = PollFlags};
+	return PollReplicatedState(Context);
 }
 
 void FMinimalReplicationTagCountMapReplicationFragment::CollectOwner(FReplicationStateOwnerCollector* Owners) const

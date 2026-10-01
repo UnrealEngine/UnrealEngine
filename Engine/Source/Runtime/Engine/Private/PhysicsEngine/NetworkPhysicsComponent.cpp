@@ -106,7 +106,7 @@ namespace UE::Net
 		Serializer->Dequantize(*ApplyContext.NetSerializationContext, DequantizeArgs);
 	}
 
-	bool FNetworkPhysicsRewindDataProxyReplicationFragment::PollReplicatedState(EReplicationFragmentPollFlags PollOption)
+	bool FNetworkPhysicsRewindDataProxyReplicationFragment::PollReplicatedState(FReplicationStatePollContext& Context)
 	{
 		if (!SrcReplicationState)
 		{ 
@@ -114,8 +114,8 @@ namespace UE::Net
 		}
 
 		// We can early out if we are pushbased and not dirty for polling
-		const bool bPoll = EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState) ||
-			(EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || SrcReplicationState->IsDirtyForPolling()));
+		const bool bPoll = EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollAllState) ||
+			(EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || SrcReplicationState->IsDirtyForPolling()));
 
 		if (bPoll)
 		{
@@ -123,6 +123,12 @@ namespace UE::Net
 		}
 
 		return SrcReplicationState->IsDirty(0);
+	}
+
+	bool FNetworkPhysicsRewindDataProxyReplicationFragment::PollReplicatedState(EReplicationFragmentPollFlags PollFlags)
+	{
+		FReplicationStatePollContext Context{.PollFlags = PollFlags};
+		return PollReplicatedState(Context);
 	}
 
 	void FNetworkPhysicsRewindDataProxyReplicationFragment::CallRepNotifies(FReplicationStateApplyContext& Context)

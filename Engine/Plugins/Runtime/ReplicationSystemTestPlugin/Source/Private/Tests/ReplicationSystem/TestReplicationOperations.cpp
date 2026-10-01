@@ -111,7 +111,8 @@ UE_NET_TEST_FIXTURE(FTestReplicationOperationsFixture, CanPollAndCopyPropertyDat
 	TestObject->DynamicStateComponents[DynamicStateComponentIndex]->IntStaticArray[5] = 43;
 
 	// Poll data to update property replication state
-	FReplicationInstanceOperations::PollAndCopyPropertyData(ReplicationBridge->GetReplicationInstanceProtocol(TestObject->NetRefHandle));
+	FReplicationStatePollContext PollContext;
+	FReplicationInstanceOperations::PollAndCopyPropertyData(ReplicationBridge->GetReplicationInstanceProtocol(TestObject->NetRefHandle), EReplicationFragmentTraits::None, PollContext);
 
 	// Verify values after poll
 	VerifyAs<int32>(1, State, 0);
@@ -159,7 +160,8 @@ UE_NET_TEST_FIXTURE(FTestReplicationOperationsFixture, CanQuantizeAndDequantize)
 	TestObject->DynamicStateComponents[DynamicStateComponentCount - 1]->IntStaticArray[4] = 127;
 
 	// Poll data to update property replication state
-	FReplicationInstanceOperations::PollAndCopyPropertyData(ReplicationBridge->GetReplicationInstanceProtocol(TestObject->NetRefHandle));
+	FReplicationStatePollContext PollContext;
+	FReplicationInstanceOperations::PollAndCopyPropertyData(ReplicationBridge->GetReplicationInstanceProtocol(TestObject->NetRefHandle), EReplicationFragmentTraits::None, PollContext);
 
 	// Quantize to buffer
 	const uint32 BufferSize = 1024;
@@ -254,7 +256,8 @@ UE_NET_TEST_FIXTURE(FTestReplicationOperationsFixture, CanSerializeAndDeserializ
 	TestObject->DynamicStateComponents[DynamicStateComponentCount - 1]->IntStaticArray[4] = 127;
 
 	// Poll data to update property replication state
-	FReplicationInstanceOperations::PollAndCopyPropertyData(ReplicationBridge->GetReplicationInstanceProtocol(TestObject->NetRefHandle));
+	FReplicationStatePollContext PollContext;
+	FReplicationInstanceOperations::PollAndCopyPropertyData(ReplicationBridge->GetReplicationInstanceProtocol(TestObject->NetRefHandle), EReplicationFragmentTraits::None, PollContext);
 
 	// Quantize to buffer
 	const uint32 BufferSize = 1024;
@@ -414,7 +417,8 @@ UE_NET_TEST_FIXTURE(FTestReplicationOperationsFixture, InitPropertyIsNotUpdatedW
 	TestObject->Components[0]->IntB ^= 1;
 
 	// Poll data to update property replication state
-	FReplicationInstanceOperations::PollAndCopyPropertyData(ReplicationBridge->GetReplicationInstanceProtocol(TestObject->NetRefHandle));
+	FReplicationStatePollContext PollContext;
+	FReplicationInstanceOperations::PollAndCopyPropertyData(ReplicationBridge->GetReplicationInstanceProtocol(TestObject->NetRefHandle), EReplicationFragmentTraits::None, PollContext);
 
 	// Quantize to buffer
 	uint8* AlignedBuffer = (uint8*)(GetTempAllocator()).Alloc(Protocol->InternalTotalSize, Protocol->InternalTotalAlignment);
@@ -766,6 +770,57 @@ UE_NET_TEST_FIXTURE(FTestReplicationOperationsOnConnectionFilterStateFixture, St
 	}
 
 	UE_NET_ASSERT_EQ(LifetimeConditionalsStateCount, Components.ConnectionFilteredComponentCount);
+
+	ReplicationBridge->EndReplication(TestObject);
+}
+
+class FTestDeprecatedPollReplicationFragment : public FReplicationFragment
+{
+public:
+	FTestDeprecatedPollReplicationFragment() : FReplicationFragment(EReplicationFragmentTraits::NeedsPoll) {}
+
+	virtual void ApplyReplicatedState(FReplicationStateApplyContext& Context) const override {}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollOption) override
+	{
+		PolledFlags = PollOption;
+		return true;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	EReplicationFragmentPollFlags PolledFlags = EReplicationFragmentPollFlags::None;
+};
+
+UE_NET_TEST(TestReplicationFragment, PollReplicatedStateWithContextCallsDeprecatedOverride)
+{
+	FTestDeprecatedPollReplicationFragment Fragment;
+	FReplicationFragment& BaseFragment = Fragment;
+
+	FReplicationStatePollContext PollContext{.PollFlags = EReplicationFragmentPollFlags::PollDirtyState};
+	const bool bIsDirty = BaseFragment.PollReplicatedState(PollContext);
+
+	UE_NET_ASSERT_TRUE(bIsDirty);
+	UE_NET_ASSERT_TRUE(Fragment.PolledFlags == EReplicationFragmentPollFlags::PollDirtyState);
+}
+
+UE_NET_TEST_FIXTURE(FTestReplicationOperationsFixture, DeprecatedPollReplicatedStateIsForwardedToContextOverload)
+{
+	UTestReplicatedIrisObject* TestObject = CreateObject();
+	ReplicationBridge->BeginReplication(TestObject);
+
+	FReplicationFragment* Fragment = TestObject->ReplicationFragments[0];
+	UE_NET_ASSERT_TRUE(EnumHasAnyFlags(Fragment->GetTraits(), EReplicationFragmentTraits::HasPropertyReplicationState));
+	const FPropertyReplicationState& State = *static_cast<const FPropertyReplicationFragment*>(Fragment)->GetPropertyReplicationState();
+
+	TestObject->IntA = 1;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bIsDirty = Fragment->PollReplicatedState(EReplicationFragmentPollFlags::PollAllState);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	UE_NET_ASSERT_TRUE(bIsDirty);
+	VerifyAs<int32>(1, State, 0);
 
 	ReplicationBridge->EndReplication(TestObject);
 }
