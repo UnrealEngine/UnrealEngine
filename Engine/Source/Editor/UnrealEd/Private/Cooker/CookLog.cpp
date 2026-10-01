@@ -121,7 +121,6 @@ public:
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category,
 		const double Time) override;
 	virtual void SerializeRecord(const FLogRecord& Record) override;
-	virtual void Flush() override;
 	virtual bool CanBeUsedOnAnyThread() const override;
 	virtual bool CanBeUsedOnMultipleThreads() const override;
 
@@ -293,11 +292,6 @@ void FLogHandler::SerializeRecord(const UE::FLogRecord& Record)
 	FReplicatedLogData SerializedData;
 	Marshal(SerializedData, Record);
 	ReportActiveLog<UTF8CHAR>(MoveTemp(SerializedData), Record.GetFormat(), Record.GetVerbosity());
-}
-
-void FLogHandler::Flush()
-{
-	PruneReplay();
 }
 
 bool FLogHandler::CanBeUsedOnAnyThread() const
