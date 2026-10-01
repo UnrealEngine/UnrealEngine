@@ -20,6 +20,7 @@
 #include "CoreGlobals.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -59,6 +60,29 @@ namespace
 	// Lock used to synchronize the fail debug calls.
 	// Using FWordMutex because it is zero-initialized and has no destructor.
 	UE::FWordMutex FailDebugMutex;
+
+	// Guarded by FailDebugMutex.
+	uint32 ErrorHistWriteCount = 0;
+
+	// Identifies the contents of the error buffers, so a writer can tell later whether another thread has changed them.
+	// The lengths usually catch crash handlers, which write both buffers without taking FailDebugMutex.
+	struct FErrorHistState
+	{
+		uint32 WriteCount = 0;
+		int32 Length = 0;
+		int32 DescriptionLength = 0;
+
+		bool operator==(const FErrorHistState&) const = default;
+	};
+
+	// Requires FailDebugMutex.
+	FErrorHistState GetErrorHistState()
+	{
+		return { ErrorHistWriteCount, FCString::Strlen(GErrorHist), FCString::Strlen(GErrorExceptionDescription) };
+	}
+
+	// State of the error buffers when the last FErrorHistWriter on this thread released FailDebugMutex.
+	thread_local FErrorHistState ThreadLastErrorHistWrite;
 
 	struct FTempCommandLineScope
 	{
@@ -105,6 +129,7 @@ namespace
 		* Calls StaticFailDebugV to populate GErrorHist (without callstack)
 		* Prints the script callstack (if any)
 		* Logs the callstack and attempts to submit an error report
+		* Clears GErrorHist and GErrorExceptionDescription on return. If it sent no report, it first checks that no other failure wrote to them
 	* ReportEnsureFailed returns true only if a debugger is attached and breaking is enabled,
 	  and the macro then executes PLATFORM_BREAK()
 	* Execution continues as normal (on some platforms this can take ~30 secs to perform)
@@ -219,11 +244,13 @@ public:
 	inline FErrorHistWriter()
 	{
 		FailDebugMutex.Lock();
+		++ErrorHistWriteCount;
 	}
 
 	inline ~FErrorHistWriter()
 	{
 		TerminateWith(TEXT(""));
+		ThreadLastErrorHistWrite = GetErrorHistState();
 		FailDebugMutex.Unlock();
 	}
 
@@ -552,9 +579,26 @@ void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line
 
 	// Should we spin here?
 	FPlatformAtomics::InterlockedIncrement(&ActiveEnsureCount);
+	ON_SCOPE_EXIT
+	{
+		FPlatformAtomics::InterlockedDecrement(&ActiveEnsureCount);
+	};
 
 	va_list DescriptionArgs{};
 	StaticFailDebugV(TEXT("Ensure condition failed: "), Expr, File, Line, /*bIsEnsure*/ true, ProgramCounter, Msg, (const TCHAR*)nullptr, DescriptionArgs);
+	FErrorHistState EnsureErrorHistState = ThreadLastErrorHistWrite;
+
+	// Clear the ensure message on every exit path, otherwise a later crash logs it as the crash reason.
+	// Leave both buffers alone if another thread has written its own error since, so that error is still logged.
+	ON_SCOPE_EXIT
+	{
+		UE::TUniqueLock Lock(FailDebugMutex);
+		if (GetErrorHistState() == EnsureErrorHistState)
+		{
+			GErrorHist[0] = TEXT('\0');
+			GErrorExceptionDescription[0] = TEXT('\0');
+		}
+	};
 
 	// Is there a debugger attached?  If not we'll submit an error report.
 	if (FPlatformMisc::IsDebuggerPresent() && !GAlwaysReportCrash)
@@ -727,9 +771,6 @@ void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line
 #endif
 		}
 	}
-
-
-	FPlatformAtomics::InterlockedDecrement(&ActiveEnsureCount);
 }
 
 AUTORTFM_OPEN
