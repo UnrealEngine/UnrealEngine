@@ -25,6 +25,11 @@ inline constexpr FNullOpt NullOpt{0};
 
 namespace UE::Core::Private
 {
+#if DO_CHECK
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnUnsetOptionalEmplace();
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnUnsetOptionalGetValue();
+#endif
+
 	// Empty structure to replace bIsSet for intrusive optional types 
 	struct FEmpty {};
 
@@ -112,7 +117,7 @@ public:
 		else
 		{
 			// Ensure that a user doesn't emplace an unset state into the optional
-			checkf(IsSet(), TEXT("TOptional::TOptional(EInPlace, ...) - optionals should not be unset by emplacement"));
+			UE_CHECK_EX_NORETURN(IsSet(), UE::Core::Private::OnUnsetOptionalEmplace());
 		}
 	}
 	
@@ -305,7 +310,7 @@ public:
 		else
 		{
 			// Ensure that a user doesn't emplace an unset state into the optional
-			checkf(IsSet(), TEXT("TOptional::Emplace(...) - optionals should not be unset by an emplacement"));
+			UE_CHECK_EX_NORETURN(IsSet(), UE::Core::Private::OnUnsetOptionalEmplace());
 		}
 
 		return *Result;
@@ -438,7 +443,7 @@ public:
 	/** @return The optional value; undefined when IsSet() returns false. */
 	[[nodiscard]] constexpr OptionalType& GetValue() &
 	{
-		checkf(IsSet(), TEXT("It is an error to call GetValue() on an unset TOptional. Please either check IsSet() or use Get(DefaultValue) instead."));
+		UE_CHECK_EX_NORETURN(IsSet(), UE::Core::Private::OnUnsetOptionalGetValue());
 		return this->TypedValue;
 	}
 	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& GetValue() const&

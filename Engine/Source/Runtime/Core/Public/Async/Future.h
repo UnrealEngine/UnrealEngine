@@ -14,6 +14,17 @@
 #include "Misc/ScopeLock.h"
 #include <type_traits>
 
+#if DO_CHECK
+namespace UE::Core::Private
+{
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnFutureResultAlreadySet();
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidFutureState();
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnBrokenPromise();
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnFutureAlreadyRetrieved();
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidPromiseState();
+}
+#endif
+
 template<typename ResultType> class TFuture;
 template<typename ResultType> class TSharedFuture;
 template<typename ResultType> class TPromise;
@@ -189,7 +200,7 @@ public:
 	template<typename... ArgTypes>
 	void EmplaceResult(ArgTypes&&... Args)
 	{
-		check(!IsComplete());
+		UE_CHECK_EX_NORETURN(!IsComplete(), UE::Core::Private::OnFutureResultAlreadySet());
 		Result.EmplaceUnchecked(Forward<ArgTypes>(Args)...);
 		MarkComplete();
 	}
@@ -325,7 +336,7 @@ protected:
 		// if you hit this assertion then your future has an invalid state.
 		// this happens if you have an uninitialized future or if you moved
 		// it to another instance.
-		check(State.IsValid());
+		UE_CHECK_EX_NORETURN(State.IsValid(), UE::Core::Private::OnInvalidFutureState());
 
 		return State;
 	}
@@ -562,7 +573,7 @@ public:
 		{
 			// if you hit this assertion then your promise never had its result
 			// value set. broken promises are considered programming errors.
-			check(State->IsComplete());
+			UE_CHECK_EX_NORETURN(State->IsComplete(), UE::Core::Private::OnBrokenPromise());
 		}
 	}
 
@@ -573,7 +584,7 @@ public:
 	 */
 	TFuture<ResultType> GetFuture()
 	{
-		check(!bFutureRetrieved);
+		UE_CHECK_EX_NORETURN(!bFutureRetrieved, UE::Core::Private::OnFutureAlreadyRetrieved());
 		bFutureRetrieved = true;
 
 		return TFuture<ResultType>(this->GetState());
@@ -627,7 +638,7 @@ protected:
 	{
 		// if you hit this assertion then your promise has an invalid state.
 		// this happens if you move the promise to another instance.
-		check(State.IsValid());
+		UE_CHECK_EX_NORETURN(State.IsValid(), UE::Core::Private::OnInvalidPromiseState());
 
 		return State;
 	}
@@ -648,7 +659,7 @@ template<typename ResultType>
 template<typename Func>
 auto TFutureBase<ResultType>::Then(Func Continuation) //-> TFuture<decltype(Continuation(MoveTemp(TFuture<ResultType>())))>
 {
-	check(IsValid());
+	UE_CHECK_EX_NORETURN(IsValid(), UE::Core::Private::OnInvalidFutureState());
 	using ReturnValue = decltype(Continuation(MoveTemp(TFuture<ResultType>())));
 
 	TPromise<ReturnValue> Promise;

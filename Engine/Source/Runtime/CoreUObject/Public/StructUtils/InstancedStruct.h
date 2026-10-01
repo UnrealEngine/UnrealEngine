@@ -206,9 +206,7 @@ public:
 	{
 		uint8* Memory = GetMutableMemory();
 		const UScriptStruct* Struct = GetScriptStruct();
-		check(Memory != nullptr);
-		check(Struct != nullptr);
-		check(Struct->IsChildOf(TBaseStructure<T>::Get()));
+		UE_CHECK_EX_NORETURN(Memory != nullptr && Struct != nullptr && Struct->IsChildOf(TBaseStructure<T>::Get()), UE::StructUtils::Private::OnInvalidStructRef(Struct, Memory, TBaseStructure<T>::Get()));
 		return *((T*)Memory);
 	}
 

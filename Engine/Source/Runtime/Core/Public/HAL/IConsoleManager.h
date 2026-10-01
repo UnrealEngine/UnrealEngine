@@ -1326,8 +1326,7 @@ struct IConsoleManager
 	{
 		if (!Singleton)
 		{
-			SetupSingleton();
-			check(Singleton != nullptr);
+			SetupSingleton(); // Checks that Singleton is set before returning.
 		}
 		return *Singleton;
 	}

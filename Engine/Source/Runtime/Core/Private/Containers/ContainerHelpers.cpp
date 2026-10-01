@@ -117,4 +117,10 @@ void UE::Core::CompactHashTable::Private::OnLookupEntryNotFound(const TCHAR* Con
 	FDebug::AssertFailed("false", __FILE__, __LINE__, PLATFORM_RETURN_ADDRESS(), TEXT("Failed to find lookup entry from set from: %s."), Context);
 }
 
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+void UE::Core::CompactHashTable::Private::OnInvalidTypeSize()
+{
+	FDebug::AssertFailed("!\"Enclosing block should never be called\"", __FILE__, __LINE__, PLATFORM_RETURN_ADDRESS(), TEXT("Invalid compact hash table index type size."));
+}
+
 #endif // DO_CHECK

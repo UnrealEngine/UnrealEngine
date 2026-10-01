@@ -26,12 +26,13 @@
 	case 1: { UE_COMPACTHASHTABLE_EXECUTEBYTYPE(uint8); } break; \
 	case 2: { UE_COMPACTHASHTABLE_EXECUTEBYTYPE(uint16); } break; \
 	case 4: { UE_COMPACTHASHTABLE_EXECUTEBYTYPE(uint32); } break; \
-	default: checkNoEntry(); }
+	default: UE_CHECK_EX_NORETURN(false, UE::Core::CompactHashTable::Private::OnInvalidTypeSize()); }
 
 namespace UE::Core::CompactHashTable::Private
 {
 #if DO_CHECK
 	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnLookupEntryNotFound(const TCHAR* Context);
+	[[noreturn]] CORE_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidTypeSize();
 #endif
 
 	// The reference to the given index in chain of a given hash key and return a pointer to it

@@ -267,3 +267,20 @@ bool UE::StructUtils::SetPropertyValueFromDouble(TNotNull<const FProperty*> InPr
 	}
 	return false;
 }
+
+#if DO_CHECK
+UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+void UE::StructUtils::Private::OnInvalidStructRef(const UScriptStruct* ScriptStruct, const void* StructMemory, const UScriptStruct* ExpectedStruct)
+{
+	if (StructMemory == nullptr)
+	{
+		FDebug::AssertFailed("StructMemory != nullptr", __FILE__, __LINE__, PLATFORM_RETURN_ADDRESS(), TEXT("Attempting to get a reference to a struct with null memory."));
+	}
+	if (ScriptStruct == nullptr)
+	{
+		FDebug::AssertFailed("ScriptStruct != nullptr", __FILE__, __LINE__, PLATFORM_RETURN_ADDRESS(), TEXT("Attempting to get a reference to a struct with a null script struct."));
+	}
+	FDebug::AssertFailed("ScriptStruct->IsChildOf(ExpectedStruct)", __FILE__, __LINE__, PLATFORM_RETURN_ADDRESS(), TEXT("Incompatible struct types: Cannot cast '%s' to '%s'"),
+		*ScriptStruct->GetPathName(), *ExpectedStruct->GetPathName());
+}
+#endif // DO_CHECK

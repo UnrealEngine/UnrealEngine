@@ -17,6 +17,13 @@ struct FConstStructView;
 struct FSharedStruct;
 struct FConstSharedStruct;
 
+#if DO_CHECK
+namespace UE::StructUtils::Private
+{
+	[[noreturn]] COREUOBJECT_API UE_COLD UE_MINSIZE UE_DEBUG_SECTION void OnInvalidStructRef(const UScriptStruct* ScriptStruct, const void* StructMemory, const UScriptStruct* ExpectedStruct);
+}
+#endif
+
 namespace UE::StructUtils
 {
 	template <typename T>
@@ -43,12 +50,8 @@ namespace UE::StructUtils
 	template<typename T>
 	T& GetStructRef(const UScriptStruct* ScriptStruct, void* StructMemory)
 	{
-		check(StructMemory != nullptr);
-		check(ScriptStruct != nullptr);
-		checkf(ScriptStruct == TBaseStructure<T>::Get() || ScriptStruct->IsChildOf(TBaseStructure<T>::Get()),
-			TEXT("Incompatible struct types: Cannot cast '%s' to '%s'"),
-			*ScriptStruct->GetPathName(),
-			*TBaseStructure<T>::Get()->GetPathName());
+		UE_CHECK_EX_NORETURN(StructMemory != nullptr && ScriptStruct != nullptr && (ScriptStruct == TBaseStructure<T>::Get() || ScriptStruct->IsChildOf(TBaseStructure<T>::Get())),
+			UE::StructUtils::Private::OnInvalidStructRef(ScriptStruct, StructMemory, TBaseStructure<T>::Get()));
 		return *((T*)StructMemory);
 	}
 
