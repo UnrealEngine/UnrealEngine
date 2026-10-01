@@ -173,15 +173,15 @@ static FAutoConsoleVariableRef CVarMetalForceMetal3(
 	TEXT("1: Force Metal 3 API (useful for debugging)\n"),
 	ECVF_ReadOnly);
 
-static int32 GMetalEnableMetal4 = 0;
+static int32 GMetalEnableMetal4 = PLATFORM_MAC;
 static FAutoConsoleVariableRef CVarMetalEnableMetal4(
 	TEXT("rhi.Metal.EnableMetal4"),
 	GMetalEnableMetal4,
 	TEXT("Enable the Metal 4 RHI.\n")
-	TEXT("0: Disable (default) \n")
-	TEXT("1: Enable Metal 4 API \n"),
+	TEXT("0: Disable\n")
+	TEXT("1: Enable Metal 4 API (default on Mac)\n"),
 	ECVF_ReadOnly);
-
+  
 MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType)
 {
 	switch (PrimitiveType)
@@ -203,16 +203,28 @@ FMetal4ArgumentTablePool::FMetal4ArgumentTablePool(FMetalDevice& InDevice) :
 									Device(InDevice)
 {
 	ArgumentTableDesc = NS::TransferPtr(MTL4::ArgumentTableDescriptor::alloc()->init());
-	ArgumentTableDesc->setMaxBufferBindCount(31);
-	ArgumentTableDesc->setMaxTextureBindCount(32);
-	ArgumentTableDesc->setMaxSamplerStateBindCount(16);
 
-	// Zero all slots when Metal creates the table — guarantees a defined starting
-	// state for the first user. Pool reuse is handled by FreeArgumentTable below.
-	ArgumentTableDesc->setInitializeBindings(true);
+#if METAL_USE_METAL_SHADER_CONVERTER
+	if (IsMetalBindlessEnabled())
+	{
+		// IR only binds its fixed buffer slots; textures/samplers are reached through the descriptor heaps.
+		ArgumentTableDesc->setMaxBufferBindCount(kIRVertexBufferBindPoint + 1);
+		ArgumentTableDesc->setMaxTextureBindCount(0);
+		ArgumentTableDesc->setMaxSamplerStateBindCount(0);
+		
+		ArgumentTableDesc->setInitializeBindings(false);
+	}
+	else
+#endif
+	{
+		ArgumentTableDesc->setMaxBufferBindCount(ML_MaxBuffers);
+		ArgumentTableDesc->setMaxTextureBindCount(ML_MaxTextures);
+		ArgumentTableDesc->setMaxSamplerStateBindCount(ML_MaxSamplers);
+		
+		ArgumentTableDesc->setInitializeBindings(true);
+	}
 
-	// TODO: Do we need this
-	ArgumentTableDesc->setSupportAttributeStrides(true);
+	ArgumentTableDesc->setSupportAttributeStrides(false);
 }
 
 FMetal4ArgumentTablePool::~FMetal4ArgumentTablePool()
@@ -348,11 +360,6 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice)
 	Device->retain();
 		
 	EnumerateFeatureSupport();
-	
-	if(IsMetal4Device())
-	{
-		ArgumentTablePool = new FMetal4ArgumentTablePool(*this);
-	}
 	for(uint32_t Idx = 0; Idx < (uint32_t)EMetalQueueType::Count; ++Idx)
 	{
 		if (IsMetal4Device())
@@ -456,6 +463,12 @@ FMetalDevice::~FMetalDevice()
 
 void FMetalDevice::PostInit()
 {
+	// Created here rather than the ctor so the table sizing sees the resolved bindless config.
+	if (IsMetal4Device())
+	{
+		ArgumentTablePool = new FMetal4ArgumentTablePool(*this);
+	}
+
 	Heap.Init(GetCommandQueue(EMetalQueueType::Direct));
 
 #if METAL_RHI_RAYTRACING
@@ -467,10 +480,12 @@ void FMetalDevice::PostInit()
 #endif
 	
 	CounterSampler = new FMetalCounterSampler(this, 4096);
+#if WITH_RHI_BREADCRUMBS
 	if (bIsMetal4Device)
 	{
 		TimestampPool = new FMetal4TimestampPool(*this);
 	}
+#endif
 }
 
 void FMetalDevice::EnumerateFeatureSupport()
@@ -572,7 +587,14 @@ void FMetalDevice::EnumerateFeatureSupport()
 		UE_LOGF(LogMetal, Display, "Metal 4 disabled, using Metal 3");
 		bIsMetal4Device = false;
 	}
-	
+
+	// Ray tracing is Metal 4 only
+	if (!bIsMetal4Device && (Features & EMetalFeaturesRayTracing))
+	{
+		UE_LOGF(LogMetal, Display, "Ray tracing disabled: requires Metal 4");
+		Features &= ~uint64(EMetalFeaturesRayTracing);
+	}
+
 	if (IsMetal4Device())
 	{
 		Compiler = MakeUnique<FMetal4Compiler>(*this);
