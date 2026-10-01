@@ -4729,8 +4729,9 @@ bool UEditorEngine::Exec_Obj( const TCHAR* Str, FOutputDevice& Ar )
 		FString TempFname;
 		if( FParse::Value( Str, TEXT( "FILE=" ), TempFname ) && ParseObject<UPackage>( Str, TEXT( "Package=" ), Pkg, NULL ) )
 		{
-			// Allow commandlets proceed without testing if we need to check out on assumption that they know what they are doing.
-			if ( Pkg == nullptr || ( !IsRunningCommandlet() && ( GUnrealEd == nullptr || !GUnrealEd->CanSavePackage(Pkg ) ) ) )
+			// Allow commandlets proceed without testing if we need to check out on assumption that they know what they are doing
+			// (treat no GUnrealEd the same as a Commandlet)
+			if ( Pkg == nullptr || ( !IsRunningCommandlet() && GUnrealEd != nullptr && !GUnrealEd->CanSavePackage(Pkg ) ) )
 			{
 				return false;
 			}
