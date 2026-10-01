@@ -1467,6 +1467,28 @@ void CSemanticProgram::PopulateCoreAPI()
     _FloatLessOp           = AddBinaryOp(_floatType, _IntrinsicSymbols._OpNameLess, true);
     _FloatLessEqualOp      = AddBinaryOp(_floatType, _IntrinsicSymbols._OpNameLessEqual, true);
 
+    // (X:float).ToBits()<converges>:int and (Bits:int).BitsToFloat()<converges><decides>:float
+    // An extension method's parameters are its receiver and the call's argument tuple, here empty.
+    {
+        const CSymbol ArgsName = _Symbols->AddChecked("Args");
+        _FloatToBits = CreateIntrinsicFunction(
+            _Symbols->AddChecked(_IntrinsicSymbols.MakeExtensionFieldOpName(_Symbols->AddChecked("ToBits"))),
+            /*Params*/ {{_Symbols->AddChecked("X"), _floatType}, {ArgsName, &_EmptyTupleType}},
+            /*ReturnType*/ *_intType,
+            ConvergesEffectSet);
+        _FloatToBits->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
+        _IntBitsToFloat = CreateIntrinsicFunction(
+            _Symbols->AddChecked(_IntrinsicSymbols.MakeExtensionFieldOpName(_Symbols->AddChecked("BitsToFloat"))),
+            /*Params*/ {{_Symbols->AddChecked("Bits"), _intType}, {ArgsName, &_EmptyTupleType}},
+            /*ReturnType*/ *_floatType,
+            ConvergesDecidesEffectSet);
+        _IntBitsToFloat->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
+
+        constexpr uint64_t FloatBitsAvailableVersion = 4400;
+        AddAvailableAttribute(*this, _FloatToBits,    _IntrinsicSymbols._MinUploadedAtFNVersion, FloatBitsAvailableVersion);
+        AddAvailableAttribute(*this, _IntBitsToFloat, _IntrinsicSymbols._MinUploadedAtFNVersion, FloatBitsAvailableVersion);
+    }
+
     _LogicQueryOp          = AddUnaryOp(&_logicType, _IntrinsicSymbols._OpNameQuery, true);
 
     //

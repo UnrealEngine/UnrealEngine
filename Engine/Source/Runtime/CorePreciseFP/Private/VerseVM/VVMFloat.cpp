@@ -14,6 +14,17 @@ VFloat VFloat::Purify() const
 	return IsNaN() ? NaN() : *this;
 }
 
+uint64 VFloat::ToCanonicalBits() const
+{
+	return (IsNaN() ? NaN() : NormalizeSignedZero()).ReinterpretAsUInt64();
+}
+
+VFloat VFloat::FromBitsCanonical(uint64 Bits)
+{
+	const VFloat Float = BitCast<VFloat>(Bits);
+	return Float.IsNaN() ? NaN() : Float.NormalizeSignedZero();
+}
+
 VFloat operator-(VFloat Operand)
 {
 	return VFloat(-Operand.Value);

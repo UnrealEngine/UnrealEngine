@@ -516,6 +516,29 @@ inline uint32 VInt::AsUint32() const
 	return static_cast<uint32>(AsInt64());
 }
 
+inline bool VInt::IsUint64() const
+{
+	if (IsInt32())
+	{
+		return AsInt32() >= 0;
+	}
+	if (VHeapInt* HeapInt = DynamicCast<VHeapInt>())
+	{
+		return HeapInt->IsUint64();
+	}
+	return false;
+}
+
+inline uint64 VInt::AsUint64() const
+{
+	checkSlow(IsUint64());
+	if (IsInt32())
+	{
+		return static_cast<uint64>(AsInt32());
+	}
+	return StaticCast<VHeapInt>().AsUint64();
+}
+
 AUTORTFM_OPEN inline uint32 GetTypeHash(VInt Int)
 {
 	if (Int.IsInt32())

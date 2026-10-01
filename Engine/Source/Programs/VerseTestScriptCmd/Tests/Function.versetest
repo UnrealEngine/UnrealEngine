@@ -177,10 +177,10 @@ assert_semantic_error(3502){ C<native> := class { var f<native>():int } }
 
 # Test capturing a reference to a native function, and calling the reference.
 assert:
-    f := TestUtils.BitcastFloatToInt
-    f(0.0) = 0
-    f(1.0) = 0x3ff0000000000000
-    f(2.0) = 0x4000000000000000
+    f := TestUtils.GetAndSetNativeStatic
+    Old := f(1)
+    f(2) = 1
+    f(Old) = 2
 
 # Test taking a reference to a inner module coroutine, an instance coroutine, and a outer module coroutine.
 C6 := class:

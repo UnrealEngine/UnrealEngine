@@ -61,6 +61,8 @@ SolarisIntrinsicMappings::FSemanticFunctionMap SolarisIntrinsicMappings::MakeSem
 		{ Program._FloatAbs             , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Float   , Abs)            },
 		{ Program._IntMultiplyFloatOp   , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Float   , MultiplyIntFloat) },
 		{ Program._FloatMultiplyIntOp   , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Float   , MultiplyFloatInt) },
+		{ Program._FloatToBits          , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Float   , FloatToBits)    },
+		{ Program._IntBitsToFloat       , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Float   , BitsToFloat)    },
 		{ Program._LogicQueryOp         , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Bool    , Query)          },
 		{ Program._OptionQueryOp        , GET_FUNCTION_BY_NAME(USolarisMathLibrary_Option  , Query)          },
 		{ Program._WeakMapOp            , GET_FUNCTION_BY_NAME(USolarisWeakMapLibrary      , Type)           },

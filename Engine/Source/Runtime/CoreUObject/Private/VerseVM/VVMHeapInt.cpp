@@ -296,6 +296,28 @@ int64 VHeapInt::AsInt64() const
 	return int64(GetDigit(0)) | (int64(GetDigit(1)) << 32);
 }
 
+bool VHeapInt::IsUint64() const
+{
+	static_assert(sizeof(Digit) == 4);
+	return !GetSign() && GetLength() <= 2;
+}
+
+uint64 VHeapInt::AsUint64() const
+{
+	static_assert(sizeof(Digit) == 4);
+	checkSlow(IsUint64());
+
+	switch (GetLength())
+	{
+		case 0:
+			return 0;
+		case 1:
+			return uint64(GetDigit(0));
+		default:
+			return uint64(GetDigit(0)) | (uint64(GetDigit(1)) << 32);
+	}
+}
+
 // This function implements the IEEE round-ties-to-even rounding mode
 VFloat VHeapInt::ConvertToFloat() const
 {
@@ -480,6 +502,11 @@ VHeapInt* VHeapInt::CreateFromImpl(FAllocationContext Context,
 	BigInt->SetSign(Sign);
 
 	return BigInt;
+}
+
+VHeapInt* VHeapInt::CreateFromUint64(FAllocationContext Context, uint64 Value)
+{
+	return CreateFromImpl(Context, Value, false);
 }
 
 VHeapInt* VHeapInt::CreateFrom(FAllocationContext Context, int64 Value)

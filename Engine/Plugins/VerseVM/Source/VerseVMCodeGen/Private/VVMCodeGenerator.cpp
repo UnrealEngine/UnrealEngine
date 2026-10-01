@@ -409,6 +409,24 @@ AUTORTFM_DISABLE static CCodeResult EmitBitShiftRight(
 	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::BitShiftRight, /*bCalleeYields*/ false);
 }
 
+AUTORTFM_DISABLE static CCodeResult EmitFloatToBits(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::FloatToBits, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitIntBitsToFloat(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::IntBitsToFloat, /*bCalleeYields*/ false);
+}
+
 AUTORTFM_DISABLE static CCodeResult EmitConcatenateMaps(
 	FOpEmitter& Emitter,
 	const FLocation& Location,
@@ -1939,6 +1957,8 @@ public:
 				{         Config.InProgram._FloatLessOp,   &EmitBinaryOp<FOpLt>},
 				{    Config.InProgram._FloatLessEqualOp,  &EmitBinaryOp<FOpLte>},
 				{            Config.InProgram._FloatAbs,               &EmitAbs},
+				{         Config.InProgram._FloatToBits,       &EmitFloatToBits},
+				{      Config.InProgram._IntBitsToFloat,    &EmitIntBitsToFloat},
 				{  Config.InProgram._IntMultiplyFloatOp,  &EmitBinaryOp<FOpMul>},
 				{  Config.InProgram._FloatMultiplyIntOp,  &EmitBinaryOp<FOpMul>},
 				{        Config.InProgram._LogicQueryOp, &EmitUnaryOp<FOpQuery>},

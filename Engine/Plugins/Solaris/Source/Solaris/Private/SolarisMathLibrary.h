@@ -129,6 +129,13 @@ public:
 
 	UFUNCTION(CustomThunk) static /*TOptional<double>*/void CheckConstrainedFloat(double Min, double Max, double Value);
 	DECLARE_FUNCTION(execCheckConstrainedFloat);
+
+	// Extension methods `X.ToBits()` and `Bits.BitsToFloat[]`: each is passed its receiver followed by the
+	// call's empty argument tuple, which the thunk steps over, so only the receiver is declared.
+	UFUNCTION(CustomThunk) static /*int64*/void FloatToBits(double X);
+	UFUNCTION(CustomThunk) static /*TOptional<double>*/void BitsToFloat(int64 Bits);
+	DECLARE_FUNCTION(execFloatToBits);
+	DECLARE_FUNCTION(execBitsToFloat);
 };
 
 

@@ -18,15 +18,6 @@
 
 namespace verse {
 
-int64 TestUtils::BitcastFloatToInt(double F)
-{
-    int64 Result;
-    static_assert(sizeof(Result) == sizeof(F), "Expected sizeof(int64) == sizeof(double)");
-
-    memcpy(&Result, &F, sizeof(Result));
-    return Result;
-}
-
 TOptional<EVerseTrue> TestUtils::CauseAutoRTFMLanguageAbort()
 {
     // Call a cstdio function that has no closed implementation.

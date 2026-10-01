@@ -557,6 +557,9 @@ public:
     CFunction* _FloatLessOp{nullptr};
     CFunction* _FloatLessEqualOp{nullptr};
 
+    CFunction* _FloatToBits{nullptr};
+    CFunction* _IntBitsToFloat{nullptr};
+
     CFunction* _ArrayAddOp{nullptr};
     CFunction* _ArrayAddAssignOp{nullptr};
     CFunction* _ArrayLength{nullptr};

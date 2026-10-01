@@ -20,6 +20,7 @@
 #include "UObject/VerseStringProperty.h"
 #include "uLang/Common/Misc/Arithmetic.h"
 #include "VerseInteropTypes.h"
+#include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMRuntimeError.h"
 
 
@@ -297,6 +298,31 @@ DEFINE_FUNCTION(USolarisMathLibrary_Float::execCheckConstrainedFloat)
 	P_FINISH;
 	int64_t ValueRank = uLang::CMath::FloatRanking(Value);
 	*static_cast<TOptional<double>*>(RESULT_PARAM) = (Min <= ValueRank && ValueRank <= Max) ? Value : TOptional<double>();
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Float::execFloatToBits)
+{
+	PARAM_PASSED_BY_VAL_INITED(X, FDoubleProperty, double);
+	Stack.StepCompiledIn<FStructProperty>(nullptr); // Empty argument tuple
+	P_FINISH;
+	const uint64 Bits = ::Verse::VFloat(X).ToCanonicalBits();
+	if (Bits > static_cast<uint64>(INT64_MAX))
+	{
+		RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_IntegerOverflow, "the encoding of a negative float exceeds the range of a 64-bit integer");
+		*(int64*)RESULT_PARAM = 0;
+		return;
+	}
+	*(int64*)RESULT_PARAM = static_cast<int64>(Bits);
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Float::execBitsToFloat)
+{
+	PARAM_PASSED_BY_VAL_INITED(Bits, FInt64Property, int64);
+	Stack.StepCompiledIn<FStructProperty>(nullptr); // Empty argument tuple
+	P_FINISH;
+	*static_cast<TOptional<double>*>(RESULT_PARAM) = Bits >= 0
+		? TOptional<double>(::Verse::VFloat::FromBitsCanonical(static_cast<uint64>(Bits)).AsDouble())
+		: TOptional<double>();
 }
 
 DEFINE_FUNCTION(USolarisMathLibrary_String::execMakeLiteral)

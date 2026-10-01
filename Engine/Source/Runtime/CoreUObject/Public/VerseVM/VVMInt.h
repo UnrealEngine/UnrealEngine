@@ -45,6 +45,12 @@ struct AUTORTFM_DISABLE VInt : VValue
 					 : VHeapInt::FromInt64(Context, Int64))
 	{
 	}
+	static VInt FromUint64(FAllocationContext Context, uint64 Uint64)
+	{
+		return Uint64 <= static_cast<uint64>(INT64_MAX)
+				 ? VInt(Context, static_cast<int64>(Uint64))
+				 : VInt(VHeapInt::FromUint64(Context, Uint64));
+	}
 	VInt(VHeapInt& N)
 		: VValue(N.IsInt32()
 					 ? VValue::FromInt32(N.AsInt32())
@@ -77,6 +83,9 @@ struct AUTORTFM_DISABLE VInt : VValue
 
 	AUTORTFM_ENABLE bool IsUint32() const;
 	AUTORTFM_ENABLE uint32 AsUint32() const;
+
+	AUTORTFM_ENABLE bool IsUint64() const;
+	AUTORTFM_ENABLE uint64 AsUint64() const;
 
 	AUTORTFM_ENABLE VFloat ConvertToFloat() const;
 

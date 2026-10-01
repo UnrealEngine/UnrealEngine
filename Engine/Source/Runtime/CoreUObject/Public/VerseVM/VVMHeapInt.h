@@ -64,11 +64,19 @@ struct AUTORTFM_DISABLE VHeapInt final : VHeapValue
 		return *CreateFrom(Context, Int64);
 	}
 
+	FORCENOINLINE static VHeapInt& FromUint64(FAllocationContext Context, uint64 Uint64)
+	{
+		return *CreateFromUint64(Context, Uint64);
+	}
+
 	AUTORTFM_ENABLE COREUOBJECT_API bool IsInt32() const;
 	AUTORTFM_ENABLE COREUOBJECT_API int32 AsInt32() const;
 
 	AUTORTFM_ENABLE COREUOBJECT_API bool IsInt64() const;
 	AUTORTFM_ENABLE COREUOBJECT_API int64 AsInt64() const;
+
+	AUTORTFM_ENABLE COREUOBJECT_API bool IsUint64() const;
+	AUTORTFM_ENABLE COREUOBJECT_API uint64 AsUint64() const;
 
 	AUTORTFM_ENABLE COREUOBJECT_API VFloat ConvertToFloat() const;
 
@@ -160,6 +168,7 @@ private:
 	}
 
 	COREUOBJECT_API static VHeapInt* CreateFrom(FAllocationContext, int64 Value);
+	COREUOBJECT_API static VHeapInt* CreateFromUint64(FAllocationContext, uint64 Value);
 	static VHeapInt* CreateWithDigits(FAllocationContext, bool Sign, TArrayView<Digit> Digits);
 
 	void SetSign(bool NewSign) { Sign = NewSign; }

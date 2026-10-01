@@ -81,12 +81,12 @@ namespace verse
 
 		double ArcTan(double X, double Y)
 		{
-			return FMath::Atan2(X, Y);
+			return FMath::Atan2(uLang::CMath::Extensionalize(X), uLang::CMath::Extensionalize(Y));
 		}
 
 		double Pow(double X, double Exponent)
 		{
-			return FMath::Pow(X, Exponent);
+			return FMath::Pow(uLang::CMath::Extensionalize(X), Exponent);
 		}
 
 		TOptional<int64> Quotient(int64 X, int64 Y)

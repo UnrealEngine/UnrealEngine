@@ -53,6 +53,11 @@ struct VFloat
 		return BitCast<uint64>(Value);
 	}
 
+	// Converts to and from the IEEE-754 binary64 encoding, canonicalizing so that floats that compare
+	// equal have one encoding: both zeroes encode as +0, and every NaN as NaN().
+	COREPRECISEFP_API uint64 ToCanonicalBits() const;
+	COREPRECISEFP_API static VFloat FromBitsCanonical(uint64 Bits);
+
 	// Purify a potentially impure float (as defined by VValue).
 	COREPRECISEFP_API VFloat Purify() const;
 

@@ -87,6 +87,12 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 	BitShiftRight.Set(Context, MakeFunction(Context, 2, &BitShiftRightImpl, "(/Verse.org/Verse:)BitShiftRight"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)BitShiftRight:)Native"), *BitShiftRight);
 
+	FloatToBits.Set(Context, MakeFunction(Context, 2, &FloatToBitsImpl, "(/Verse.org/Verse:)ToBits"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToBits:)Native"), *FloatToBits);
+
+	IntBitsToFloat.Set(Context, MakeFunction(Context, 2, &IntBitsToFloatImpl, "(/Verse.org/Verse:)BitsToFloat"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)BitsToFloat:)Native"), *IntBitsToFloat);
+
 	ConcatenateMaps.Set(Context, MakeFunction(Context, 2, &ConcatenateMapsImpl, "(/Verse.org/Verse:)ConcatenateMaps"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ConcatenateMaps:)Native"), *ConcatenateMaps);
 
@@ -206,6 +212,24 @@ FNativeCallResult VIntrinsics::BitShiftRightImpl(FRunningContext Context, VValue
 	V_RETURN(VValue(VInt::BitShiftRight(Context, VInt(Arguments[0]), Count)));
 }
 
+// Extension methods: Arguments[0] is the receiver, and Arguments[1] the call's empty argument tuple.
+
+FNativeCallResult VIntrinsics::FloatToBitsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	V_RETURN(VValue(VInt::FromUint64(Context, Arguments[0].AsFloat().ToCanonicalBits())));
+}
+
+FNativeCallResult VIntrinsics::IntBitsToFloatImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	VInt Bits(Arguments[0]);
+	V_FAIL_UNLESS(Bits.IsUint64());
+	V_RETURN(VValue(VFloat::FromBitsCanonical(Bits.AsUint64())));
+}
+
 FNativeCallResult VIntrinsics::ConcatenateMapsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
 {
 	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
@@ -310,6 +334,8 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(BitNot, TEXT("BitNot"));
 	Visitor.Visit(BitShiftLeft, TEXT("BitShiftLeft"));
 	Visitor.Visit(BitShiftRight, TEXT("BitShiftRight"));
+	Visitor.Visit(FloatToBits, TEXT("FloatToBits"));
+	Visitor.Visit(IntBitsToFloat, TEXT("IntBitsToFloat"));
 	Visitor.Visit(ConcatenateMaps, TEXT("ConcatenateMaps"));
 	Visitor.Visit(WeakMapType, TEXT("WeakMapType"));
 	Visitor.Visit(FitsInPlayerMap, TEXT("FitsInPlayerMap"));

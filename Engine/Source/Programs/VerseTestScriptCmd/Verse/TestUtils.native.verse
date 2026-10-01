@@ -13,9 +13,6 @@ TestUtils<public> := module:
     # Gets the old value of a native static, and replaces it with `i`.
     GetAndSetNativeStatic<native><public>(i:int)<transacts>:int
 
-    # Returns the bits of the given float as an integer.
-    BitcastFloatToInt<native><public>(f:float):int
-
     # Cause an AutoRTFM AbortedByLanguage failure, or a no-op if AutoRTFM is disabled.
     # This behaves as a Verse runtime error.
     CauseAutoRTFMLanguageAbort<native><public>()<transacts><decides>:void
