@@ -869,6 +869,7 @@ public:
 	// Used by FEmitter::Output when an expression's explicit Half/Full markup needs to land on a pass through result
 	// (FValueRef::bPassthrough) without ORing into the shared FValue's PrecisionFlags and affecting unrelated uses.
 	// MarkupFlags is stored in the hashed region of the value so calls with different markup stay separate.
+	// Non-primitive values (textures) are not wrapped. The markup is added to their underlying value and Value is returned as is.
 	[[nodiscard]] UE_API FValueRef PrecisionCast(FValueRef Value, MIR::EPrecisionFlags MarkupFlags);
 
 	// Swizzles the given argument by given mask.

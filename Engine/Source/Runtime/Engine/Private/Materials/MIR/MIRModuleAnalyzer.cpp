@@ -593,7 +593,7 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 	{
 		// Texture read instructions only inherit precision from their texture object operand.  Other inputs
 		// (especially TexCoord) should not propagate their precision.
-		const MIR::EPrecisionFlags TexFlags = TextureRead->TextureUniform->PrecisionFlags;
+		const MIR::EPrecisionFlags TexFlags = TextureRead->TextureUniform->GetUnderlyingValue()->PrecisionFlags;
 		bAnyOperandFull = EnumHasAnyFlags(TexFlags, MIR::EPrecisionFlags::FullRequested);
 		bAnyOperandHalf = EnumHasAnyFlags(TexFlags, MIR::EPrecisionFlags::HalfRequested);
 	}
@@ -1088,7 +1088,7 @@ struct MIR::Internal::FModuleAnalyzer
 		FName SourceParameterName;
 		EMaterialParameterAssociation SourceAssociation = EMaterialParameterAssociation::GlobalParameter;
 		int32 SourceLayerIndex = INDEX_NONE;
-		if (MIR::FTextureUniform* TextureUniform = Parameter->SourceParameter->As<MIR::FTextureUniform>())
+		if (MIR::FTextureUniform const* TextureUniform = Parameter->SourceParameter->GetTextureUniform())
 		{
 			SourceParameterName = FName{ TextureUniform->Name };
 			SourceAssociation = TextureUniform->Association;
@@ -1924,7 +1924,7 @@ struct MIR::Internal::FModuleAnalyzer
 				return false;
 			}
 
-			const MIR::FTextureUniform* Uniform = Read->TextureUniform ? Read->TextureUniform->As<MIR::FTextureUniform>() : nullptr;
+			MIR::FTextureUniform const* Uniform = Read->TextureUniform ? Read->TextureUniform->GetTextureUniform() : nullptr;
 			if (!Uniform || Uniform->Analysis_UniformIndex < 0)
 			{
 				return false;

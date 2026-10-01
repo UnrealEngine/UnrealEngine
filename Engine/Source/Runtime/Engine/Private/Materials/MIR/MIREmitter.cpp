@@ -1060,9 +1060,15 @@ FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 			{
 				Value = PrecisionCast(Value, PrecisionMarkup);
 			}
-			else
+			else if (Value->Type.IsPrimitive())
 			{
 				Value->PrecisionFlags |= PrecisionMarkup;
+			}
+			else
+			{
+				// If this node outputs a texture wrapped in an FSideEffect, put the markup on the texture inside the wrapper.
+				// Texture reads take their precision from that inner texture, not from the wrapper.
+				Value->GetUnderlyingValue()->PrecisionFlags |= PrecisionMarkup;
 			}
 		}
 
@@ -4456,6 +4462,14 @@ FValueRef FEmitter::PrecisionCast(FValueRef Value, MIR::EPrecisionFlags MarkupFl
 {
 	if (Value.IsNullOrPoison())
 	{
+		return Value;
+	}
+
+	// Only primitives can be wrapped. A texture-like value (a texture through an FSideEffect, or a VT source extern) must stay
+	// recognizable to its consumers. So put the markup on the underlying value instead, as already happens for a plain texture uniform.
+	if (!Value->Type.IsPrimitive())
+	{
+		Value->GetUnderlyingValue()->PrecisionFlags |= MarkupFlags;
 		return Value;
 	}
 

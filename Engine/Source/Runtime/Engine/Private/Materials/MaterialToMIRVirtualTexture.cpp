@@ -968,7 +968,7 @@ struct FVirtualTextureSampleExtern
 	void Analyze(MIR::FExternAnalysisContext& Context)
 	{
 		// Shared sources can accumulate precision requests until graph construction finishes.
-		const MIR::EPrecisionFlags TexturePrecision = Context.GetArgument(0)->PrecisionFlags;
+		const MIR::EPrecisionFlags TexturePrecision = Context.GetArgument(0)->GetUnderlyingValue()->PrecisionFlags;
 		if (EnumHasAnyFlags(TexturePrecision, MIR::EPrecisionFlags::FullRequested))
 		{
 			OutputPrecision = MIR::EExternOutputPrecision::Full;
