@@ -1564,6 +1564,12 @@ inline static void DispatchLogRecord(const FLogRecord& Record)
 	}
 	(OutputDevice ? OutputDevice : GLog)->SerializeRecord(Record);
 
+	// Handle `Log <Category> Break`
+	if (const FLogCategoryBase* Category = Record.GetCategory(); Category && !(Record.GetVerbosity() & ELogVerbosity::SetColor))
+	{
+		Category->PostTrigger(Record.GetVerbosity());
+	}
+
 #if CSV_PROFILER_STATS
 	// Only update the CSV stat if we're not crashing, otherwise things can get messy
 	if (LIKELY(!FPlatformMallocCrash::IsActive()))

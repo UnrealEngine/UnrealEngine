@@ -49,7 +49,7 @@ struct FLogCategoryBase
 	}
 
 	/** Called just after a logging statement being allow to print. Checks a few things and maybe breaks into the debugger. */
-	UE_API void PostTrigger(ELogVerbosity::Type VerbosityLevel);
+	UE_API void PostTrigger(ELogVerbosity::Type VerbosityLevel) const;
 
 	inline const FLogCategoryName& GetCategoryName() const { return CategoryName; }
 
@@ -76,8 +76,8 @@ private:
 
 	/** Holds the current suppression state */
 	ELogVerbosity::Type Verbosity;
-	/** Holds the break flag */
-	bool DebugBreakOnLog;
+	/** Holds the break flag. Mutable because the break toggles itself off when triggered. */
+	mutable bool DebugBreakOnLog;
 	/** Holds default suppression */
 	uint8 DefaultVerbosity;
 	/** Holds compile time suppression */

@@ -75,7 +75,7 @@ void FLogCategoryBase::ResetFromDefault()
 }
 
 
-void FLogCategoryBase::PostTrigger(ELogVerbosity::Type VerbosityLevel)
+void FLogCategoryBase::PostTrigger(ELogVerbosity::Type VerbosityLevel) const
 {
 	checkSlow(!(Verbosity & ELogVerbosity::BreakOnLog)); // this bit is factored out of this variable, always
 	check(VerbosityLevel <= CompileTimeVerbosity); // we should have never gotten here, the compile-time version should ALWAYS be checked first
