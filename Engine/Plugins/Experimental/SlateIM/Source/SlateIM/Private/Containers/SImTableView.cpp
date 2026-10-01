@@ -681,23 +681,24 @@ void SImTableView::CaptureScrollAnchor()
 			return;
 		}
 
+		// A row's children start with its cells, so the index must count row siblings only to match what RestoreScrollAnchor walks
 		int32 ChildIndex = INDEX_NONE;
-		TSharedPtr<FSlateIMTableRow> ParentRow;
-		if (Parent->IsA<FSlateIMTableBody>())
+		int32 RowIndex = 0;
+		SlateIM::Private::ForEachChildRow(*Parent, [&Row, &ChildIndex, &RowIndex](const TSharedRef<FSlateIMTableRow>& Sibling)
 		{
-			ChildIndex = StaticCastSharedPtr<FSlateIMTableBody>(Parent)->GetTableRows().IndexOfByKey(Row.ToSharedRef());
-		}
-		else
+			if (Sibling == Row)
+			{
+				ChildIndex = RowIndex;
+				return false;
+			}
+			++RowIndex;
+			return true;
+		});
+
+		TSharedPtr<FSlateIMTableRow> ParentRow;
+		if (!Parent->IsA<FSlateIMTableBody>())
 		{
 			ParentRow = StaticCastSharedPtr<FSlateIMTableRow>(Parent);
-			for (int32 Index = 0; Index < ParentRow->GetNumChildren(); ++Index)
-			{
-				if (ParentRow->GetChild(Index).GetChild<FSlateIMTableRow>() == Row)
-				{
-					ChildIndex = Index;
-					break;
-				}
-			}
 		}
 
 		ScrollAnchorPath.Add({ Row->GetRowId(), ChildIndex });
