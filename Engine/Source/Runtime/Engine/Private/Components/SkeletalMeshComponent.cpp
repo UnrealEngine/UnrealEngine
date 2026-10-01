@@ -90,6 +90,11 @@ static TAutoConsoleVariable<int32> CVarHiPriSkinnedMeshesTicks(
 	1,
 	TEXT("If > 0, then schedule the skinned component ticks in a tick group before other ticks."));
 
+static TAutoConsoleVariable<bool> CVarEndPhysicsTickWaitsForAnimation(
+	TEXT("tick.EndPhysicsTickWaitsForAnimation"),
+	true,
+	TEXT("If true, a skeletal mesh's end-physics tick waits for its animation tick so physics blends into this frame's pose. Only affects animation that ticks after TG_StartPhysics. Applies when the end-physics tick is registered."));
+
 static bool bCVarUninitializeInstanceOnNewSingleNodeInstance = true;
 static FAutoConsoleVariableRef CVarUninitializeSingleNodeInstanceOnNewInstance(
 	TEXT("a.UninitializeSingleNodeInstanceOnNewInstance"),
@@ -782,6 +787,12 @@ void USkeletalMeshComponent::RegisterEndPhysicsTick(bool bRegister)
 				if (World != nullptr)
 				{
 					EndPhysicsTickFunction.AddPrerequisite(World, World->EndPhysicsTickFunction);
+				}
+
+				// Blending physics into the pose needs this frame's animation
+				if (CVarEndPhysicsTickWaitsForAnimation.GetValueOnGameThread())
+				{
+					EndPhysicsTickFunction.AddPrerequisite(this, PrimaryComponentTick);
 				}
 			}
 		}
