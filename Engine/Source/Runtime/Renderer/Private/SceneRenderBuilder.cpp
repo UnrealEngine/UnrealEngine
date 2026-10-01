@@ -840,6 +840,11 @@ void FSceneRenderProcessor::Execute()
 				RHI_BREADCRUMB_EVENT_CONDITIONAL(RHICmdList, RenderNode.Name.IsEmpty(), "SceneRender");
 
 				FSceneRenderer& Renderer = *RenderNode.Renderer;
+
+				// Bounds every SceneData task of this render, including resource updates ahead of the scene update; closed before Cleanup releases the renderer's data.
+				TOptional<SceneData::FSyncScope> SceneDataSyncScope;
+				SceneDataSyncScope.Emplace(SceneData::FDependencyManager::GetGlobal());
+
 				FDeferredUpdateResource::UpdateResources(RHICmdList);
 
 				if (!RenderNode.Name.IsEmpty())
@@ -904,6 +909,8 @@ void FSceneRenderProcessor::Execute()
 				}
 
 				GraphBuilder.Execute();
+
+				SceneDataSyncScope.Reset();
 
 				Cleanup(RHICmdList, &Renderer);
 			});

@@ -44,8 +44,8 @@ public:
 	TDataArrayDirect<FInstanceDataAllocation> InstanceDataAllocations;
 		
 	// The data arrays are registered with the manager such that they can share the ID mapping & dirty state tracking.
-	explicit FScenePrimitiveDataEngine(SceneData::FDependencyManager& InDependencyManager)
-		: FScenePrimitiveData(InDependencyManager)
+	explicit FScenePrimitiveDataEngine(SceneData::FLifetimeDomain& InLifetimeDomain)
+		: FScenePrimitiveData(InLifetimeDomain)
 		, InstanceDataAllocations(*this)
 	{
 	}

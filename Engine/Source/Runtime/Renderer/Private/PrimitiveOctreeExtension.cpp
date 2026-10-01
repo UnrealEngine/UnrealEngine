@@ -70,7 +70,7 @@ void FPrimitiveOctreeSemantics::SetElementId(FOctree& Octree, const FPrimitiveSc
 
 FPrimitiveOctreeExtension::FPrimitiveOctreeExtension(FScene& InScene)
 	: ISceneExtension(InScene)
-	, Octree(InScene.PrimitiveData.GetDependencyManager(), FVector::ZeroVector, UE_OLD_HALF_WORLD_MAX)
+	, Octree(InScene.PrimitiveData.GetLifetimeDomain(), FVector::ZeroVector, UE_OLD_HALF_WORLD_MAX)
 	, ElementIds(InScene.PrimitiveData)
 {
 }

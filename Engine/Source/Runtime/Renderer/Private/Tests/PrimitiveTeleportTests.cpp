@@ -161,9 +161,13 @@ bool FPrimitiveTeleportLifecycleTest::RunTest(const FString& Parameters)
 		ENQUEUE_RENDER_COMMAND(PrimitiveTeleportProcessScene)(
 			[Scene, ComponentId, &Result](FRHICommandListImmediate& RHICmdList)
 			{
-				FRDGBuilder GraphBuilder(RHICmdList);
-				Scene->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
-				GraphBuilder.Execute();
+				// The reads below are unsynchronized root accesses, so the update's tasks must be waited (scope closed) first.
+				{
+					FRDGBuilder GraphBuilder(RHICmdList);
+					SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
+					Scene->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
+					GraphBuilder.Execute();
+				}
 				if (const FPrimitiveSceneInfo* SceneInfo = Scene->GetPrimitiveSceneInfo(ComponentId))
 				{
 					Result.bHasPrimitive = true;

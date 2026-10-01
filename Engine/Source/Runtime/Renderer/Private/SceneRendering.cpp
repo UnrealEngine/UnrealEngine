@@ -5708,6 +5708,8 @@ public:
 
 		if (EnumHasAllFlags(BeginScenePrimitiveRenderingFlags, EBeginScenePrimitiveRenderingFlags::UpdateScenePrimitives))
 		{
+			// Lexical, not a member: sync scopes close in LIFO order on the global manager, and this object's lifetime is the caller's.
+			SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
 			Scene.UpdateAllPrimitiveSceneInfos(GraphBuilder);
 		}
 		

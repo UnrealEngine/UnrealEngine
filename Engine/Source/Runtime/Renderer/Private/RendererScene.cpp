@@ -228,20 +228,20 @@ TGlobalResource< FGlobalDitherUniformBuffer > GDitherFadedInUniformBuffer;
 static TSet<uint32> FSceneViewState_ActiveViewKeys;
 
 /**
- * Scene-owned SceneData state behind FScene's pimpl: the scene's synchronization domain (one
- * FDependencyManager shared by every data manager in the scene) and the primitive data manager.
- * Kept out of ScenePrivate.h so the SceneData internals don't leak into it.
+ * Scene-owned SceneData state behind FScene's pimpl: the scene's lifetime domain (every data array and TResource
+ * living as long as the scene registers here) and the primitive data manager. Kept out of ScenePrivate.h so the
+ * SceneData internals don't leak into it.
  */
 class FSceneDataImpl
 {
 public:
 	FSceneDataImpl()
-		: PrimitiveData(DependencyManager)
+		: LifetimeDomain(SceneData::FDependencyManager::GetGlobal())
+		, PrimitiveData(LifetimeDomain)
 	{
 	}
 
-
-	SceneData::FDependencyManager DependencyManager;
+	SceneData::FLifetimeDomain LifetimeDomain;
 	FScenePrimitiveDataRenderer PrimitiveData;
 };
 
@@ -901,8 +901,8 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 	// Make sure we initialize the SceneRenderExtensions last, when the rest of the scene is initialized
 	SceneExtensions.Init(*this);
 
-	// All SceneData managers, arrays and TResources are constructed by now; allocation is closed from here on.
-	SceneDataImpl->DependencyManager.FinalizeRegistration();
+	// Every data array and TResource, including the extensions', is registered by now; anything registering later asserts.
+	SceneDataImpl->LifetimeDomain.FinalizeRegistration();
 }
 
 FScene::~FScene()
@@ -3965,6 +3965,8 @@ void FScene::Release()
 			// Scope required so that the GraphBuilder is destructed before this Scene
 			{
 				FRDGBuilder GraphBuilder(RHICmdList, FRDGEventName(TEXT("UpdateAllPrimitiveSceneInfos")));
+				// Declared after the builder so its wait for the update's tasks runs before the builder's allocations go away.
+				SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
 				Scene->Update(GraphBuilder, UpdateParameters);
 				GraphBuilder.Execute();
 			}
@@ -4638,10 +4640,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	// Wait for all outstanding RHI command lists so we can safely modify proxies.
 	GraphBuilder.RHICmdList.ImmediateFlush(EImmediateFlushType::WaitForOutstandingTasksOnly);
 
-	GraphBuilder.AddPostExecuteCallback([this]()
-	{
-		SceneDataImpl->DependencyManager.FrameEnd();
-	});
 	ON_SCOPE_EXIT
 	{
 		// End the update stage: this discards all copy-on-write data and resets dirty tracking.

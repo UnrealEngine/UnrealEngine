@@ -10,9 +10,11 @@
 #include "SceneRenderingAllocator.h"
 #include "RenderUtils.h"
 #include "Async/InheritedContext.h"
+#include "Async/Mutex.h"
 #include "Misc/GeneratedTypeName.h"
 #include "Misc/SourceLocation.h"
 
+#include <atomic>
 #include <tuple>
 
 #define SCENE_DATA_DEBUG_ACCESS_RACES_DYNAMIC 0
@@ -32,6 +34,7 @@ namespace SceneData
 {
 
 class FDependencyManager;
+class FLifetimeDomain;
 class FBaseDataManager;
 class FBaseAccessContext;
 
@@ -157,8 +160,13 @@ public:
 	FTaskAccessRights* AccessRights = nullptr;
 	uint32 ContextId = 1u;
 
+	/** True for FDataManagerAccessContext, which the data managers downcast to for the processing stage. */
+	SCENE_DATA_FORCEINLINE bool IsDataManagerContext() const { return bIsDataManagerContext; }
+
 protected:
 	friend FDependencyManager;
+
+	bool bIsDataManagerContext = false;
 };
 
 enum class EAccessContextValidationMode
@@ -170,16 +178,23 @@ enum class EAccessContextValidationMode
 };
 
 /**
- * Access context specialization for data managers: adds the processing stage.
+ * Access context specialization for one data manager: adds that manager's processing stage as of task launch.
+ * FBaseDataManager::GetProcessingStage checks that a context handed to it belongs to that manager.
  */
 class FDataManagerAccessContext : public FBaseAccessContext
 {
 public:
-	using FBaseAccessContext::FBaseAccessContext;
+	FDataManagerAccessContext(FDependencyManager& InDependencyManager, FTaskAccessRights& InAccessRights, const FBaseDataManager& InManager, EProcessingStage InProcessingStage)
+		: FBaseAccessContext(InDependencyManager, InAccessRights)
+		, Manager(InManager)
+		, ProcessingStage(InProcessingStage)
+	{
+		// Note: this ad hoc RTTI will be removed in a follow up CL
+		bIsDataManagerContext = true;
+	}
 
-	inline EProcessingStage GetProcessingStage(const FBaseDataManager& Manager, EAccessContextValidationMode AccessContextValidationMode) const;
-
-	EProcessingStage ProcessingStage = EProcessingStage::MAX;
+	const FBaseDataManager& Manager;
+	const EProcessingStage ProcessingStage;
 };
 
 template <typename AllocatorType = FDefaultAllocator>
@@ -912,7 +927,8 @@ public:
 	FBaseDataArray(FBaseDataManager& InManager, const TCHAR* InDataTypeName);
 	UE_NONCOPYABLE(FBaseDataArray);
 
-	virtual ~FBaseDataArray() {}
+	/** Returns the resource ID to the lifetime domain; render thread, outside any sync scope (see FDependencyManager::FreeResourceId). */
+	virtual ~FBaseDataArray();
 
 	virtual void UpdateAllocations(int32 Num, const FChunkBitMask& DeletedMask, const FChunkBitMask& AddedMask) = 0;
 
@@ -925,8 +941,8 @@ public:
 
 	const TCHAR* GetDataTypeName() const { return DataTypeName; }
 
-	/** Dependency-tracking resource ID, in the owning dependency manager's ID space. Defined after FBaseDataManager. */
-	int32 GetResourceId() const;
+	/** Dependency-tracking resource ID, in the owning dependency manager's ID space. */
+	int32 GetResourceId() const { return ResourceId; }
 
 	FBaseDataManager& GetManager() const { return Manager; }
 
@@ -937,6 +953,7 @@ protected:
 
 	FBaseDataManager& Manager;
 	int32 RegistrationId = INDEX_NONE;
+	int32 ResourceId = INDEX_NONE;
 	const TCHAR* DataTypeName = TEXT("");
 
 #if SCENE_DATA_DEBUG_ACCESS_RACES_DYNAMIC
@@ -1061,11 +1078,14 @@ class FBaseDataManager
 {
 public:
 	class FBaseDirtyState;
-	explicit FBaseDataManager(FDependencyManager& InDependencyManager);
+	explicit FBaseDataManager(FLifetimeDomain& InLifetimeDomain)
+		: LifetimeDomain(InLifetimeDomain)
+	{
+	}
 	FBaseDataManager(const FBaseDataManager&) = delete;
 	FBaseDataManager(FBaseDataManager&& Other) = delete;
 	void operator=(FBaseDataManager&& Other) = delete;
-	virtual ~FBaseDataManager();
+	virtual ~FBaseDataManager() = default;
 
 	int32 AllocateInternal(int32 TypeId, FBaseDirtyState& DirtyState)
 	{
@@ -1312,7 +1332,6 @@ public:
 
 	int32 RegisterDataArray(FBaseDataArray* Array)
 	{
-		check(BaseResourceIdOffset == INDEX_NONE);
 		int32 RegistrationId = DataArrays.Num();
 		DataArrays.Emplace(Array);
 		return RegistrationId;
@@ -1350,65 +1369,52 @@ public:
 		return Total;
 	}
 
-	int32 GetNumResources() const { return DataArrays.Num(); }
+	TConstArrayView<FBaseDataArray*> GetDataArrays() const { return DataArrays; }
+
+	FLifetimeDomain& GetLifetimeDomain() const { return LifetimeDomain; }
+
+	FDependencyManager& GetDependencyManager() const;
+
+	FBaseAccessContext& GetRootAccessContext() const;
+
+	/** Concrete manager type name for validation messages, set by TDataManager. */
+	const TCHAR* GetDebugTypeName() const { return DebugTypeName; }
 
 	/**
-	 * Base offset of this manager's contiguous resource-ID block, allocated once by
-	 * FDependencyManager::FinalizeRegistration. ResourceId = GetBaseResourceIdOffset() + RegistrationId.
+	 * The processing stage governing an access through the given context: the launch-time stage for a task context,
+	 * the live stage for root (render thread) access.
 	 */
-	int32 GetBaseResourceIdOffset() const;
+	EProcessingStage GetProcessingStage(const FBaseAccessContext& AccessContext, EAccessContextValidationMode AccessContextValidationMode) const
+	{
+		if (AccessContext.IsRoot())
+		{
+			// Off-RT call to root context (only path that leads to this function), suppress checks to allow legacy tasks to access data unsafely.
+			if (AccessContextValidationMode == EAccessContextValidationMode::AllowInvalidRootAccess && !IsInRenderingThread())
+			{
+				return EProcessingStage::None;
+			}
 
-	FDependencyManager& GetDependencyManager() const { return DependencyManager; }
-
-	FDataManagerAccessContext& GetRootAccessContext();
+			check(IsInRenderingThread());
+			return CurrentProcessingStage;
+		}
+		// Task contexts for a data manager are FDataManagerAccessContext created for that manager (Detail::PrepareChildAccessContexts);
+		// an explicit-context view API call can hand over the wrong one, which these checks catch.
+		checkf(AccessContext.IsDataManagerContext(), TEXT("Accessing %s through a task context that is not a data-manager context (e.g. the base context TResources use)."), DebugTypeName);
+		const FDataManagerAccessContext& ManagerContext = static_cast<const FDataManagerAccessContext&>(AccessContext);
+		checkf(&ManagerContext.Manager == this, TEXT("Accessing %s through the task context of another data manager (%s)."), DebugTypeName, ManagerContext.Manager.DebugTypeName);
+		return ManagerContext.ProcessingStage;
+	}
 
 protected:
-	friend class FDependencyManager;
-
 	/** Transitions CurrentProcessingStage. */
 	void SetProcessingStage(EProcessingStage NewStage);
 
-	void AllocateResourceIdBlock();
-
-	FDependencyManager& DependencyManager;
+	FLifetimeDomain& LifetimeDomain;
 	FIdAllocator IdAllocator;
 	TArray<FBaseDataArray*> DataArrays;
 	bool bLocked = true;
-	int32 BaseResourceIdOffset = INDEX_NONE;
-
-#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
-	/** Concrete manager type name for validation messages, set by TDataManager. */
 	const TCHAR* DebugTypeName = TEXT("");
-#endif
 };
-
-inline FBaseDataArray::FBaseDataArray(FBaseDataManager& InManager, const TCHAR* InDataTypeName)
-	: Manager(InManager)
-	, RegistrationId(InManager.RegisterDataArray(this))
-	, DataTypeName(InDataTypeName)
-{
-}
-
-inline int32 FBaseDataArray::GetResourceId() const
-{
-	return Manager.GetBaseResourceIdOffset() + RegistrationId;
-}
-
-inline EProcessingStage FDataManagerAccessContext::GetProcessingStage(const FBaseDataManager& Manager, EAccessContextValidationMode AccessContextValidationMode) const
-{
-	if (IsRoot())
-	{
-		// Off-RT call to root context (only path that leads to this function), suppress checks to allow legacy tasks to access data unsafely.
-		if (AccessContextValidationMode == EAccessContextValidationMode::AllowInvalidRootAccess && !IsInRenderingThread())
-		{
-			return EProcessingStage::None;
-		}
-
-		check(IsInRenderingThread());
-		return Manager.CurrentProcessingStage;
-	}
-	return ProcessingStage;
-}
 
 template <typename ManagerType>
 struct TBaseDataArray : public FBaseDataArray
@@ -1481,7 +1487,7 @@ public:
 	 */
 	void EnableCopyOnWrite()
 	{
-		checkf(!DataManager.GetDependencyManager().IsRegistrationFinalized(), TEXT("EnableCopyOnWrite must be called before FinalizeRegistration, e.g. from ISceneExtension::InitExtension."));
+		checkf(!DataManager.GetLifetimeDomain().IsRegistrationFinalized(), TEXT("EnableCopyOnWrite must be called before the lifetime domain's FinalizeRegistration, e.g. from ISceneExtension::InitExtension."));
 		bEnableCopyOnWrite = true;
 	}
 
@@ -1568,7 +1574,7 @@ public:
 	explicit TDataArrayWriteView(ArrayType& InArray, FAccessContext& InAccessContext, EWriteViewFlags InFlags = EWriteViewFlags::None)
 		: FBaseAccessContext::FWriteScope(InAccessContext, InArray.GetResourceId())
 		, Array(InArray)
-		, ProcessingStage(InAccessContext.GetProcessingStage(InArray.DataManager, EAccessContextValidationMode::RequireValidContext))
+		, ProcessingStage(InArray.DataManager.GetProcessingStage(InAccessContext, EAccessContextValidationMode::RequireValidContext))
 		, DebugIdCached(SceneData::GetEffectiveDebugId())
 		, bParallelAccess(EnumHasAnyFlags(InFlags, EWriteViewFlags::ParallelAccess))
 	{
@@ -1699,7 +1705,7 @@ public:
 	SCENE_DATA_FORCEINLINE explicit TDataArrayReadView(const ArrayType& InArray, FAccessContext& InAccessContext)
 		: FBaseAccessContext::FReadScope(InAccessContext, InArray.GetResourceId())
 		, Array(&InArray)
-		, ProcessingStage(InAccessContext.GetProcessingStage(InArray.DataManager, EAccessContextValidationMode::AllowInvalidRootAccess))
+		, ProcessingStage(InArray.DataManager.GetProcessingStage(InAccessContext, EAccessContextValidationMode::AllowInvalidRootAccess))
 		, DebugIdCached(SceneData::GetEffectiveDebugId())
 	{
 		// Unhealed parallel-write state here means a ParallelAccess write view is still open (workers may
@@ -2234,12 +2240,12 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 	 */
 	SCENE_DATA_FORCEINLINE const DataType& GetPreviousValue(FId Id) const
 	{
-		FDataManagerAccessContext& AccessContext = DataManager.ResolveAccessContext();
+		FBaseAccessContext& AccessContext = DataManager.ResolveAccessContext();
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		FBaseAccessContext::FReadScope Scope(AccessContext, this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
 #endif
 		check(bEnableCopyOnWrite);
-		return GetPrevReadReferenceInternal(Id, AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext));
+		return GetPrevReadReferenceInternal(Id, DataManager.GetProcessingStage(AccessContext, EAccessContextValidationMode::RequireValidContext));
 	}
 
 	/**
@@ -2296,12 +2302,12 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 	SCENE_DATA_FORCEINLINE DataType& GetWriteReference(FId Id)
 	{
 		checkf(!IsParallelAccess(), TEXT("Writing %s from a parallel body outside a view - only access through a view created with EWriteViewFlags::ParallelAccess is allowed there."), this->GetDataTypeName());
-		FDataManagerAccessContext& AccessContext = DataManager.ResolveAccessContext();
+		FBaseAccessContext& AccessContext = DataManager.ResolveAccessContext();
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		FBaseAccessContext::FWriteScope Scope(AccessContext, this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
 #endif
 		// Context stage: CoW is active through this path during the (launch-time) update window, same as through write views.
-		return GetWriteReferenceInternal</*bParallelAccess*/ false>(Id, AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext));
+		return GetWriteReferenceInternal</*bParallelAccess*/ false>(Id, DataManager.GetProcessingStage(AccessContext, EAccessContextValidationMode::RequireValidContext));
 	}
 
 	/**
@@ -2652,7 +2658,7 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		FBaseAccessContext::FWriteScope Scope(AccessContext, this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
 #endif
-		SetInternal(Id, bValue, AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext), /*bInParallelAccess*/ false);
+		SetInternal(Id, bValue, DataManager.GetProcessingStage(AccessContext, EAccessContextValidationMode::RequireValidContext), /*bInParallelAccess*/ false);
 	}
 
 	/** Assignable element handle handed out by write views - a bit array cannot return bool&. */
@@ -2952,6 +2958,8 @@ private:
 };
 
 
+class FSyncScope;
+
 class FDependencyManager
 {
 public:
@@ -2984,18 +2992,15 @@ public:
 	};
 
 	FDependencyManager() = default;
-	~FDependencyManager() { Flush(); }
+	RENDERCORE_API ~FDependencyManager();
 
 	FDependencyManager(const FDependencyManager&) = delete;
 	void operator=(const FDependencyManager&) = delete;
 
 	/**
+	 * Asserts that nothing is in flight or registered.
 	 */
-	RENDERCORE_API void Flush();
-
-	/** 
-	 */
-	RENDERCORE_API void FrameEnd();
+	RENDERCORE_API void CheckIdle() const;
 
 	RENDERCORE_API bool WaitForResoureRead(int32 ResourceId);
 	RENDERCORE_API bool WaitForResoureWrite(int32 ResourceId);
@@ -3019,23 +3024,27 @@ public:
 		bool bIsRunningAsync);
 
 	int32 GetNextTaskId() const { return Tasks.Num(); }
-	void AddTask(const UE::Tasks::FTask& Task) { Tasks.Emplace(Task); }
+
+	bool IsInSyncScope() const { return CurrentSyncScope != nullptr; }
+
+	/** The process-wide synchronization domain every lifetime domain attaches to. */
+	RENDERCORE_API static FDependencyManager& GetGlobal();
 
 	/**
-	 * Reserves a contiguous block of resource IDs in this dependency manager's ID space.
-	 * Data managers reserve one block covering all their arrays; standalone TResources reserve single IDs.
+	 * Reserves the lowest free resource ID, from any thread. The tracking arrays catch up on the render thread when
+	 * tasks are next scheduled, which is also the earliest the scheduler can learn of the resource.
+	 * The names are kept for validation messages.
 	 */
-	int32 AllocateResourceIds(int32 Count)
-	{
-		check(!bResourceIdsFinalized);
-		const int32 BaseId = NumResourceIds;
-		NumResourceIds += Count;
-		ResourceHeadState.PadToNumDefaulted(NumResourceIds);
-#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
-		ResourceDebugInfos.SetNum(NumResourceIds);
-#endif
-		return BaseId;
-	}
+	RENDERCORE_API int32 AllocateResourceId(const TCHAR* OwnerTypeName, const TCHAR* DataTypeName, int32 SlotInOwner);
+
+	/** 
+	 * Releases an ID for reuse. 
+	 * Allowed from render thread with no sync scope open, so no tracked task or recorded event can refer to it. 
+	 */
+	RENDERCORE_API void FreeResourceId(int32 ResourceId);
+
+	/** High-water mark of the ID space, the size of the access-rights masks of newly launched tasks. */
+	int32 GetNumResourceIds() const { return NumResourceIds.load(std::memory_order_relaxed); }
 
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 	/** Per-resource naming for validation messages, filled at resource-ID allocation time. */
@@ -3047,50 +3056,16 @@ public:
 		int32 SlotInOwner = INDEX_NONE;
 	};
 
-	void SetResourceDebugInfo(int32 ResourceId, const TCHAR* OwnerTypeName, const TCHAR* DataTypeName, int32 SlotInOwner)
-	{
-		ResourceDebugInfos[ResourceId] = FResourceDebugInfo{ OwnerTypeName, DataTypeName, SlotInOwner };
-	}
-
 	RENDERCORE_API FString GetResourceDebugString(int32 ResourceId) const;
 	RENDERCORE_API FString BuildAccessViolationMessage(int32 ResourceId, bool bWriteAccess, const FTaskAccessRights& AccessRights) const;
 #endif
 
 	/**
-	 * Allocates the resource-ID block of every attached manager and closes the domain for further
-	 * allocation. Call once when all managers, data arrays and TResources have been constructed
-	 * (end of scene construction); anything registering later asserts.
+	 * Records a the task handle for a tracked task, for which the ID is allocated by calling GetNextTaskId in PrepareChildAccessContexts.
+	 * These must always line up 1:1. Not intended for general use, all common use cases should go via the SceneData::Add*Task API.
+	 * Outside a scope the task has run inline and the tracking state is reset instead of recorded.
 	 */
-	void FinalizeRegistration()
-	{
-		check(!bResourceIdsFinalized);
-		for (FBaseDataManager* Manager : AttachedManagers)
-		{
-			Manager->AllocateResourceIdBlock();
-		}
-		bResourceIdsFinalized = true;
-	}
-
-	int32 GetNumResourceIds() const { return NumResourceIds; }
-
-	/** True once the domain is closed for registration; setup-time declarations must happen before this. */
-	bool IsRegistrationFinalized() const { return bResourceIdsFinalized; }
-
-	/** Called by data managers when they attach to this dependency manager (shared sync domain). */
-	void OnManagerAttached(FBaseDataManager& Manager)
-	{
-		check(!bResourceIdsFinalized);
-		AttachedManagers.Add(&Manager);
-	}
-
-	/** Called from the data manager destructor. */
-	void OnManagerDetached(FBaseDataManager& Manager)
-	{
-		AttachedManagers.RemoveSingleSwap(&Manager);
-	}
-
-	/** */
-	RENDERCORE_API void OnTaskLaunched(const UE::Tasks::FTask& Task);
+	RENDERCORE_API void OnTaskLaunched(int32 TaskId, const UE::Tasks::FTask& Task);
 
 	/** Test-only override: launch processing tasks asynchronously even without a threaded renderer (BlankProgram). */
 	RENDERCORE_API static bool bForceParallelTasks;
@@ -3099,10 +3074,11 @@ public:
 	FSceneRenderingBulkObjectAllocator ChildContextStorage;
 
 	/** Root context for this synchronization domain (untracked accesses resolve to this outside tasks). */
-	FDataManagerAccessContext RootContext{*this};
+	FBaseAccessContext RootContext{*this};
 
 private:
 	friend class FBaseAccessContext;
+	friend class FSyncScope;
 
 	void WaitAndClear(const FResourceEvent& Event);
 	void ResetTrackingState();
@@ -3113,11 +3089,13 @@ private:
 	TArray<FResourceDebugInfo> ResourceDebugInfos;
 #endif
 	TArray<UE::Tasks::FTask> Tasks;
-	TArray<FBaseDataManager*> AttachedManagers;
 	uint32                   CurrentContextId = 1u;
-	int32                    ActiveTaskCount = 0;
-	int32                    NumResourceIds = 0;
-	bool                     bResourceIdsFinalized = false;
+
+	/** Guards AllocatedResourceIds and ResourceDebugInfos, the only state touched off the render thread. */
+	mutable UE::FMutex       ResourceIdLock;
+	TBitArray<>              AllocatedResourceIds;
+	std::atomic<int32>       NumResourceIds{ 0 };
+	FSyncScope*              CurrentSyncScope = nullptr;
 	/**
 	 * Suppress checks caused by accessing the root context via non-RT, this allows arbitrary tasks to unsafely access the data for legacy purposes.
 	 * TODO: Remove this when things are converted.
@@ -3128,43 +3106,98 @@ private:
 };
 
 /**
- * Out-of-line pieces of FBaseDataManager that need the complete FDependencyManager.
+ * Bounds what the tasks launched inside it may reference (the graph builder, the scene renderer, arena-owned access contexts).
+ * Closing the scope waits for every task launched while it was the innermost open scope. 
+ * Without an open scope the launch helpers run tasks inline, so nothing asynchronous exists outside one; closing the outermost scope resets the dependency manager's tracking state.
+ * Render thread only. 
+ * Scopes nest.
  */
-inline FBaseDataManager::FBaseDataManager(FDependencyManager& InDependencyManager)
-	: DependencyManager(InDependencyManager)
+class FSyncScope
 {
-	DependencyManager.OnManagerAttached(*this);
-}
+public:
+	RENDERCORE_API explicit FSyncScope(FDependencyManager& InDependencyManager);
+	RENDERCORE_API ~FSyncScope();
+	UE_NONCOPYABLE(FSyncScope);
 
-inline FBaseDataManager::~FBaseDataManager()
-{
-	DependencyManager.OnManagerDetached(*this);
-}
+private:
+	friend class FDependencyManager;
 
-inline int32 FBaseDataManager::GetBaseResourceIdOffset() const
-{
-	check(BaseResourceIdOffset != INDEX_NONE);
-	return BaseResourceIdOffset;
-}
+	FDependencyManager& DependencyManager;
+	FSyncScope* Outer = nullptr;
+	/** Tasks launched in the scope are the manager's task list from here on. The outermost scope waits the whole list regardless. */
+	int32 FirstTaskIndex = 0;
+};
 
-inline void FBaseDataManager::AllocateResourceIdBlock()
+/**
+ * The resources sharing lifetime (e.g., those in a Scene) register here.
+ * This allows common state to be tracked for all resources in the various managers in a Scene.
+ */
+class FLifetimeDomain
 {
-	check(BaseResourceIdOffset == INDEX_NONE);
-	BaseResourceIdOffset = DependencyManager.AllocateResourceIds(DataArrays.Num());
-#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
-	for (int32 Index = 0; Index < DataArrays.Num(); ++Index)
+public:
+	explicit FLifetimeDomain(FDependencyManager& InDependencyManager)
+		: DependencyManager(InDependencyManager)
 	{
-		if (const FBaseDataArray* DataArray = DataArrays[Index])
-		{
-			DependencyManager.SetResourceDebugInfo(BaseResourceIdOffset + Index, DebugTypeName, DataArray->DataTypeName, Index);
-		}
 	}
+
+	~FLifetimeDomain()
+	{
+#if DO_CHECK
+		checkf(ResourceIds.IsEmpty(), TEXT("%d SceneData resources outlive their lifetime domain."), ResourceIds.Num());
 #endif
+	}
+
+	UE_NONCOPYABLE(FLifetimeDomain);
+
+	/** Allocates the resource's ID; the registrant owns it and returns it through UnregisterResource. */
+	int32 RegisterResource(const TCHAR* OwnerTypeName, const TCHAR* DataTypeName, int32 SlotInOwner)
+	{
+		checkf(!bRegistrationFinalized, TEXT("Registering a SceneData resource after the lifetime domain's FinalizeRegistration; all resources must be registered during setup."));
+		const int32 ResourceId = DependencyManager.AllocateResourceId(OwnerTypeName, DataTypeName, SlotInOwner);
+#if DO_CHECK
+		ResourceIds.Add(ResourceId);
+#endif
+		return ResourceId;
+	}
+
+	/** Releases the resource's ID; render thread, outside any sync scope (see FDependencyManager::FreeResourceId). */
+	void UnregisterResource(int32 ResourceId)
+	{
+#if DO_CHECK
+		checkf(ResourceIds.RemoveSingleSwap(ResourceId, EAllowShrinking::No) == 1, TEXT("Resource %d was not registered with this lifetime domain."), ResourceId);
+#endif
+		DependencyManager.FreeResourceId(ResourceId);
+	}
+
+	void FinalizeRegistration()
+	{
+		check(!bRegistrationFinalized);
+		bRegistrationFinalized = true;
+	}
+
+	bool IsRegistrationFinalized() const { return bRegistrationFinalized; }
+
+	FDependencyManager& GetDependencyManager() const { return DependencyManager; }
+	FBaseAccessContext& GetRootAccessContext() const { return DependencyManager.RootContext; }
+
+private:
+	FDependencyManager& DependencyManager;
+#if DO_CHECK
+	TArray<int32> ResourceIds;
+#endif
+	bool bRegistrationFinalized = false;
+};
+
+/**
+ */
+inline FDependencyManager& FBaseDataManager::GetDependencyManager() const
+{
+	return LifetimeDomain.GetDependencyManager();
 }
 
-inline FDataManagerAccessContext& FBaseDataManager::GetRootAccessContext()
+inline FBaseAccessContext& FBaseDataManager::GetRootAccessContext() const
 {
-	return DependencyManager.RootContext;
+	return LifetimeDomain.GetRootAccessContext();
 }
 
 inline void FBaseDataManager::SetProcessingStage(EProcessingStage NewStage)
@@ -3172,33 +3205,45 @@ inline void FBaseDataManager::SetProcessingStage(EProcessingStage NewStage)
 	CurrentProcessingStage = NewStage;
 }
 
+inline FBaseDataArray::FBaseDataArray(FBaseDataManager& InManager, const TCHAR* InDataTypeName)
+	: Manager(InManager)
+	, RegistrationId(InManager.RegisterDataArray(this))
+	, ResourceId(InManager.GetLifetimeDomain().RegisterResource(InManager.GetDebugTypeName(), InDataTypeName, RegistrationId))
+	, DataTypeName(InDataTypeName)
+{
+}
+
+inline FBaseDataArray::~FBaseDataArray()
+{
+	Manager.GetLifetimeDomain().UnregisterResource(ResourceId);
+}
+
 /**
- * Declares an arbitrary piece of data a tracked resource in a dependency manager's synchronization
- * domain. Reads and writes go through RAII views that are thin reference wrappers with the same
- * validation and root-context sync semantics as the data-array views. 
+ * Declares an arbitrary piece of data a tracked resource, registered with a lifetime domain. 
+ * Reads and writes go through RAII views that are thin reference wrappers with the same validation and root-context sync semantics as the data-array views.
  */
 template <typename DataType>
 class TResource
 {
 public:
-	explicit TResource(FDependencyManager& InDependencyManager)
-		: DependencyManager(InDependencyManager)
-		, ResourceId(InDependencyManager.AllocateResourceIds(1))
+	explicit TResource(FLifetimeDomain& InLifetimeDomain)
+		: LifetimeDomain(InLifetimeDomain)
+		, ResourceId(InLifetimeDomain.RegisterResource(TEXT("TResource"), GetGeneratedTypeName<DataType>(), INDEX_NONE))
 	{
-#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
-		DependencyManager.SetResourceDebugInfo(ResourceId, TEXT("TResource"), GetGeneratedTypeName<DataType>(), INDEX_NONE);
-#endif
 	}
 
 	template <typename... ArgTypes>
-	explicit TResource(FDependencyManager& InDependencyManager, ArgTypes&&... Args)
+	explicit TResource(FLifetimeDomain& InLifetimeDomain, ArgTypes&&... Args)
 		: Data(Forward<ArgTypes>(Args)...)
-		, DependencyManager(InDependencyManager)
-		, ResourceId(InDependencyManager.AllocateResourceIds(1))
+		, LifetimeDomain(InLifetimeDomain)
+		, ResourceId(InLifetimeDomain.RegisterResource(TEXT("TResource"), GetGeneratedTypeName<DataType>(), INDEX_NONE))
 	{
-#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
-		DependencyManager.SetResourceDebugInfo(ResourceId, TEXT("TResource"), GetGeneratedTypeName<DataType>(), INDEX_NONE);
-#endif
+	}
+
+	/** Returns the resource ID to the domain; render thread, outside any sync scope (see FDependencyManager::FreeResourceId). */
+	~TResource()
+	{
+		LifetimeDomain.UnregisterResource(ResourceId);
 	}
 
 	UE_NONCOPYABLE(TResource);
@@ -3207,7 +3252,7 @@ public:
 	{
 	public:
 		SCENE_DATA_FORCEINLINE explicit FReadView(const TResource& InResource, FBaseAccessContext& InAccessContext)
-			: FBaseAccessContext::FReadScope(InAccessContext, InResource.ResourceId)
+			: FBaseAccessContext::FReadScope(InAccessContext, InResource.GetResourceId())
 			, Resource(InResource)
 		{
 		}
@@ -3224,7 +3269,7 @@ public:
 	{
 	public:
 		SCENE_DATA_FORCEINLINE explicit FWriteView(TResource& InResource, FBaseAccessContext& InAccessContext)
-			: FBaseAccessContext::FWriteScope(InAccessContext, InResource.ResourceId)
+			: FBaseAccessContext::FWriteScope(InAccessContext, InResource.GetResourceId())
 			, Resource(InResource)
 		{
 		}
@@ -3258,7 +3303,7 @@ public:
 	}
 
 	int32 GetResourceId() const { return ResourceId; }
-	FDependencyManager& GetDependencyManager() const { return DependencyManager; }
+	FDependencyManager& GetDependencyManager() const { return LifetimeDomain.GetDependencyManager(); }
 
 private:
 	SCENE_DATA_FORCEINLINE FBaseAccessContext& ResolveAccessContext() const
@@ -3270,11 +3315,11 @@ private:
 				return *AccessContext;
 			}
 		}
-		return DependencyManager.RootContext;
+		return LifetimeDomain.GetRootAccessContext();
 	}
 
 	DataType Data;
-	FDependencyManager& DependencyManager;
+	FLifetimeDomain& LifetimeDomain;
 	int32 ResourceId = INDEX_NONE;
 };
 
@@ -3310,7 +3355,7 @@ public:
 	template <typename DataType>
 	using TWriteViewDirect = decltype(DeclVal<TDataArrayDirect<DataType>>().GetWriteView());
 
-	using FAccessContext = FDataManagerAccessContext;
+	using FAccessContext = FBaseAccessContext;
 	using FParameters    = SceneData::FParameters;
 
 	/** Stable slot index shared by FParameters::ManagerSlots and FExternalAccessContextContainer::Entries. */
@@ -3326,20 +3371,24 @@ public:
 
 	/**
 	 * The access context for this manager: inside a task, the per-manager child context (slot keyed by
-	 * this manager's type — carrying the launch-time processing stage); otherwise the domain root.
-	 * The typed slot only ever holds contexts created by FParameters::CreateTypedContext, so the
-	 * downcast is safe.
+	 * this manager's type, carrying the launch-time processing stage); otherwise the domain root.
 	 */
-	SCENE_DATA_FORCEINLINE FDataManagerAccessContext& ResolveAccessContext() const
+	SCENE_DATA_FORCEINLINE FBaseAccessContext& ResolveAccessContext() const
 	{
 		if (const FExternalAccessContextContainer* Contexts = GetExternalAccessContextsRef())
 		{
 			if (FBaseAccessContext* AccessContext = Contexts->Get<TDataManager>())
 			{
-				return static_cast<FDataManagerAccessContext&>(*AccessContext);
+				return *AccessContext;
 			}
 		}
-		return DependencyManager.RootContext;
+		return GetRootAccessContext();
+	}
+
+	/** The processing stage governing access from the calling context, see GetProcessingStage. */
+	EProcessingStage ResolveProcessingStage() const
+	{
+		return GetProcessingStage(ResolveAccessContext(), EAccessContextValidationMode::RequireValidContext);
 	}
 
 	int32 IdToIndex(FId Id) const
@@ -3348,13 +3397,11 @@ public:
 		return FDataTraits::IdToIndex(Id);
 	}
 
-	explicit TDataManager(FDependencyManager& InDependencyManager)
-		: FBaseDataManager(InDependencyManager)
+	explicit TDataManager(FLifetimeDomain& InLifetimeDomain)
+		: FBaseDataManager(InLifetimeDomain)
 		, DirtyState(this)
 	{
-#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		DebugTypeName = GetGeneratedTypeName<TDataManager>();
-#endif
 	}
 
 	~TDataManager() = default;
@@ -3455,7 +3502,7 @@ public:
 		FFilter& Dirty(const TBaseDataArray<FDataManager>& Array)
 		{
 			// Only valid in the update stage (launch-time stage for async task bodies)
-			check(Array.DataManager.ResolveAccessContext().GetProcessingStage(Array.DataManager, EAccessContextValidationMode::RequireValidContext) == EProcessingStage::Update);
+			check(Array.DataManager.ResolveProcessingStage() == EProcessingStage::Update);
 
 			const auto& DirtyMasks = Array.DataManager.DirtyState.DirtyMasks;
 			if (!DirtyMasks.IsEmpty() && !DirtyMasks[Array.GetRegistrationId()].IsEmpty())
@@ -3607,18 +3654,18 @@ public:
 
 			if (Filter.IsIncludeAdded() && !SceneData.DirtyState.AddedMask.IsEmpty())
 			{
-				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData, EAccessContextValidationMode::RequireValidContext) == EProcessingStage::Update);
+				check(SceneData.ResolveProcessingStage() == EProcessingStage::Update);
 				AddTrackedToAny(SceneData.DirtyState.AddedMask);
 			}
 			if (Filter.IsIncludeDeleted() && !SceneData.DirtyState.DeletedMask.IsEmpty())
 			{
-				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData, EAccessContextValidationMode::RequireValidContext) == EProcessingStage::PreUpdate);
+				check(SceneData.ResolveProcessingStage() == EProcessingStage::PreUpdate);
 				AddTrackedToAny(SceneData.DirtyState.DeletedMask);
 			}
 			check(!(Filter.IsOnlyDeleted() && Filter.IsIncludeDeleted()));
 			if (Filter.IsOnlyDeleted())
 			{
-				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData, EAccessContextValidationMode::RequireValidContext) == EProcessingStage::PreUpdate);
+				check(SceneData.ResolveProcessingStage() == EProcessingStage::PreUpdate);
 				if (SceneData.DirtyState.DeletedMask.IsEmpty())
 				{
 					// An empty AND term empties the whole set; it must not silently drop out and widen it.
@@ -3947,31 +3994,29 @@ public:
 		return *this;
 	}
 
-	/** Declares read access to EVERY resource in the manager. This makes the task an implicit dependent of all writers; prefer declaring the specific arrays the task reads. */
+	/** Declares read access to EVERY data array in the manager. This makes the task an implicit dependent of all writers; prefer declaring the specific arrays the task reads. */
 	template <typename ManagerType>
 	requires std::is_base_of_v<FBaseDataManager, ManagerType>
 	FParameters& ReadAll(ManagerType& DataManager, EAccessFlags Flags = EAccessFlags::Default)
 	{
 		CheckSameDomain(DataManager.GetDependencyManager());
-		const int32 BaseResourceIdOffset = DataManager.GetBaseResourceIdOffset();
-		for (int32 Index = 0; Index < DataManager.GetNumResources(); ++Index)
+		for (const FBaseDataArray* DataArray : DataManager.GetDataArrays())
 		{
-			ReadDependencies.Emplace(BaseResourceIdOffset + Index, Flags);
+			ReadDependencies.Emplace(DataArray->GetResourceId(), Flags);
 		}
 		AddManager<ManagerType>(DataManager);
 		return *this;
 	}
 
-	/** Declares write access to EVERY resource in the manager - a full barrier against all other access. Intended for manager-lifecycle work (e.g. EndUpdate); prefer declaring the specific arrays the task writes. */
+	/** Declares write access to EVERY data array in the manager - a full barrier against all other access to them. Intended for manager-lifecycle work (e.g. EndUpdate); prefer declaring the specific arrays the task writes. */
 	template <typename ManagerType>
 	requires std::is_base_of_v<FBaseDataManager, ManagerType>
 	FParameters& WriteAll(ManagerType& DataManager, EAccessFlags Flags = EAccessFlags::Default)
 	{
 		CheckSameDomain(DataManager.GetDependencyManager());
-		const int32 BaseResourceIdOffset = DataManager.GetBaseResourceIdOffset();
-		for (int32 Index = 0; Index < DataManager.GetNumResources(); ++Index)
+		for (const FBaseDataArray* DataArray : DataManager.GetDataArrays())
 		{
-			WriteDependencies.Emplace(BaseResourceIdOffset + Index, Flags);
+			WriteDependencies.Emplace(DataArray->GetResourceId(), Flags);
 		}
 		AddManager<ManagerType>(DataManager);
 		return *this;
@@ -4023,11 +4068,26 @@ private:
 
 namespace Detail
 {
+	/**
+	 * Asynchronous tasks are bounded by the enclosing FSyncScope, so without one the task runs inline instead: nothing
+	 * can then be pending outside a scope in any build. Wanting async without a scope is a missing scope; reported once.
+	 */
+	inline bool ShouldRunAsync(const FDependencyManager& DependencyManager, bool bWantsAsync, const TCHAR* TaskDebugName)
+	{
+		if (!bWantsAsync)
+		{
+			return false;
+		}
+		const bool bInScope = DependencyManager.IsInSyncScope();
+		ensureMsgf(bInScope, TEXT("SceneData: task '%s' launched outside an FSyncScope runs inline; open a scope around the render-thread work that launches it."), TaskDebugName ? TaskDebugName : TEXT("<unnamed>"));
+		return bInScope;
+	}
+
 	/** */
-	inline FBaseAccessContext* PrepareChildAccessContexts(FParameters& Params, bool bIsRunningAsync, TArray<UE::Tasks::FTask>& Prerequisites, FExternalAccessContextContainer& Contexts, const TCHAR* TaskDebugName)
+	inline FBaseAccessContext* PrepareChildAccessContexts(FParameters& Params, bool bIsRunningAsync, TArray<UE::Tasks::FTask>& Prerequisites, FExternalAccessContextContainer& Contexts, const TCHAR* TaskDebugName, int32& OutTaskId)
 	{
 		FDependencyManager& Dep = Params.DependencyManager;
-		const int32 TaskId = Dep.GetNextTaskId();
+		OutTaskId = Dep.GetNextTaskId();
 
 		FTaskAccessRights* AccessRights = Dep.ChildContextStorage.Create<FTaskAccessRights>(Dep.GetNumResourceIds());
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
@@ -4037,15 +4097,13 @@ namespace Detail
 #endif
 		FBaseAccessContext* BaseContext = Dep.ChildContextStorage.Create<FBaseAccessContext>(Dep, *AccessRights);
 		Contexts.SetBase(BaseContext);
-		Dep.ProcessDependencies(*BaseContext, Prerequisites, TaskId, Params.ReadDependencies, Params.WriteDependencies, bIsRunningAsync);
+		Dep.ProcessDependencies(*BaseContext, Prerequisites, OutTaskId, Params.ReadDependencies, Params.WriteDependencies, bIsRunningAsync);
 
 		for (uint32 TypeIndex = 0; TypeIndex < (uint32)FExternalAccessContextContainer::MaxManagerTypes; ++TypeIndex)
 		{
 			if (FBaseDataManager* Manager = Params.ManagerSlots[TypeIndex])
 			{
-				FDataManagerAccessContext* ManagerContext = Dep.ChildContextStorage.Create<FDataManagerAccessContext>(Dep, *AccessRights);
-				ManagerContext->ProcessingStage = Manager->CurrentProcessingStage;
-				Contexts.Set(TypeIndex, ManagerContext);
+				Contexts.Set(TypeIndex, Dep.ChildContextStorage.Create<FDataManagerAccessContext>(Dep, *AccessRights, *Manager, Manager->CurrentProcessingStage));
 			}
 		}
 
@@ -4083,11 +4141,11 @@ namespace Detail
 	 * Creates the child access contexts a task body needs and returns the handle its wrapper must enter, so that
 	 * the task sees the declared read/write rights. Prerequisites may be extended with the accesses waited on.
 	 */
-	inline FTaskAccessHandle PrepareTaskAccess(FParameters& Params, bool bIsRunningAsync, TArray<UE::Tasks::FTask>& Prerequisites, const TCHAR* DebugName)
+	inline FTaskAccessHandle PrepareTaskAccess(FParameters& Params, bool bIsRunningAsync, TArray<UE::Tasks::FTask>& Prerequisites, const TCHAR* DebugName, int32& OutTaskId)
 	{
 		// The container lives in the handle (and thus in the task lambda that captures it). Only the access contexts it points to are arena-owned.
 		FTaskAccessHandle Handle;
-		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, bIsRunningAsync, Prerequisites, Handle.Contexts, DebugName);
+		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, bIsRunningAsync, Prerequisites, Handle.Contexts, DebugName, OutTaskId);
 		Handle.DebugId = (uint16)(BaseContext->GetContextId() & 0xFFFFu);
 		return Handle;
 	}
@@ -4098,8 +4156,9 @@ namespace Detail
 		using FResult = std::invoke_result_t<TaskLambdaType>;
 
 		TArray<UE::Tasks::FTask> Prerequisites = MoveTemp(OptArgs.Prerequisites);
-		const bool bIsRunningAsync = (ShouldUseParallelRendererTasks() || FDependencyManager::bForceParallelTasks) && OptArgs.bCondition;
-		const FTaskAccessHandle AccessHandle = PrepareTaskAccess(Params, bIsRunningAsync, Prerequisites, OptArgs.DebugName);
+		const bool bIsRunningAsync = ShouldRunAsync(Params.DependencyManager, (ShouldUseParallelRendererTasks() || FDependencyManager::bForceParallelTasks) && OptArgs.bCondition, OptArgs.DebugName);
+		int32 TaskId = INDEX_NONE;
+		const FTaskAccessHandle AccessHandle = PrepareTaskAccess(Params, bIsRunningAsync, Prerequisites, OptArgs.DebugName, TaskId);
 
 		// Unlike the RDG setup tasks, this one is launched directly and so has to tag itself.
 		auto Wrapper = [InnerLambda = MoveTemp(TaskLambda), AccessHandle]() mutable -> FResult
@@ -4110,7 +4169,7 @@ namespace Detail
 		};
 
 		auto Task = LaunchOrRun(MoveTemp(Wrapper), bIsRunningAsync, MoveTemp(Prerequisites), OptArgs);
-		Params.DependencyManager.OnTaskLaunched(Task);
+		Params.DependencyManager.OnTaskLaunched(TaskId, Task);
 		return Task;
 	}
 
@@ -4118,7 +4177,9 @@ namespace Detail
 	inline UE::Tasks::FTask AddSetupTaskImpl(FRDGBuilder& GraphBuilder, FOptionalTaskArgs&& OptArgs, TaskLambdaType&& TaskLambda, FParameters& Params)
 	{
 		TArray<UE::Tasks::FTask> Prerequisites = MoveTemp(OptArgs.Prerequisites);
-		const FTaskAccessHandle AccessHandle = PrepareTaskAccess(Params, OptArgs.bCondition, Prerequisites, OptArgs.DebugName);
+		const bool bIsRunningAsync = ShouldRunAsync(Params.DependencyManager, OptArgs.bCondition, OptArgs.DebugName);
+		int32 TaskId = INDEX_NONE;
+		const FTaskAccessHandle AccessHandle = PrepareTaskAccess(Params, bIsRunningAsync, Prerequisites, OptArgs.DebugName, TaskId);
 
 		auto Wrapper = [InnerLambda = MoveTemp(TaskLambda), AccessHandle]() mutable
 		{
@@ -4126,8 +4187,8 @@ namespace Detail
 			InnerLambda();
 		};
 
-		UE::Tasks::FTask Task = GraphBuilder.AddSetupTask(MoveTemp(Wrapper), OptArgs.Pipe, MoveTemp(Prerequisites), OptArgs.Priority, OptArgs.bCondition);
-		Params.DependencyManager.OnTaskLaunched(Task);
+		UE::Tasks::FTask Task = GraphBuilder.AddSetupTask(MoveTemp(Wrapper), OptArgs.Pipe, MoveTemp(Prerequisites), OptArgs.Priority, bIsRunningAsync);
+		Params.DependencyManager.OnTaskLaunched(TaskId, Task);
 		return Task;
 	}
 
@@ -4135,7 +4196,9 @@ namespace Detail
 	inline UE::Tasks::FTask AddCommandListSetupTaskImpl(FRDGBuilder& GraphBuilder, FOptionalTaskArgs&& OptArgs, TaskLambdaType&& TaskLambda, FParameters& Params)
 	{
 		TArray<UE::Tasks::FTask> Prerequisites = MoveTemp(OptArgs.Prerequisites);
-		const FTaskAccessHandle AccessHandle = PrepareTaskAccess(Params, OptArgs.bCondition, Prerequisites, OptArgs.DebugName);
+		const bool bIsRunningAsync = ShouldRunAsync(Params.DependencyManager, OptArgs.bCondition, OptArgs.DebugName);
+		int32 TaskId = INDEX_NONE;
+		const FTaskAccessHandle AccessHandle = PrepareTaskAccess(Params, bIsRunningAsync, Prerequisites, OptArgs.DebugName, TaskId);
 
 		// RDG hands the body an FRHICommandList&, which also binds a body declared to take the base type.
 		auto Wrapper = [InnerLambda = MoveTemp(TaskLambda), AccessHandle](FRHICommandList& RHICmdList) mutable
@@ -4144,8 +4207,8 @@ namespace Detail
 			InnerLambda(RHICmdList);
 		};
 
-		UE::Tasks::FTask Task = GraphBuilder.AddCommandListSetupTask(MoveTemp(Wrapper), OptArgs.Pipe, MoveTemp(Prerequisites), OptArgs.Priority, OptArgs.bCondition);
-		Params.DependencyManager.OnTaskLaunched(Task);
+		UE::Tasks::FTask Task = GraphBuilder.AddCommandListSetupTask(MoveTemp(Wrapper), OptArgs.Pipe, MoveTemp(Prerequisites), OptArgs.Priority, bIsRunningAsync);
+		Params.DependencyManager.OnTaskLaunched(TaskId, Task);
 		return Task;
 	}
 }
@@ -4155,16 +4218,24 @@ namespace Detail
  * task graph). Extends Prerequisites with the pending accesses the tasks must be ordered after; the caller must
  * launch the task(s) gated on them. The returned handle grants the declared rights to any task body that enters
  * it via FTaskAccessScope (and can be propagated to nested tasks with CaptureTaskAccess).
- * AccessCompleteEvent marks the end of all access under the handle: later writers (and the frame-end flush)
- * wait on it, so it must complete only after every task using the handle has finished.
+ * AccessCompleteEvent marks the end of all access under the handle: later writers (and the enclosing FSyncScope)
+ * wait on it, so it must complete only after every task using the handle has finished. 
+ * Must be called inside a Sync Scope.
  */
 inline FTaskAccessHandle DeclareExternalTaskAccess(FParameters& Params, bool bIsRunningAsync, TArray<UE::Tasks::FTask>& Prerequisites, const UE::Tasks::FTask& AccessCompleteEvent, const TCHAR* DebugName)
 {
-	FTaskAccessHandle AccessHandle = Detail::PrepareTaskAccess(Params, bIsRunningAsync, Prerequisites, DebugName);
-	Params.DependencyManager.OnTaskLaunched(AccessCompleteEvent);
+	// The caller launches the task, so it cannot be forced inline like the wrappers' tasks; it must be inside a scope.
+	checkf(Params.DependencyManager.IsInSyncScope(), TEXT("SceneData: DeclareExternalTaskAccess('%s') outside an FSyncScope; the externally launched tasks would not be waited."), DebugName ? DebugName : TEXT("<unnamed>"));
+	int32 TaskId = INDEX_NONE;
+	FTaskAccessHandle AccessHandle = Detail::PrepareTaskAccess(Params, bIsRunningAsync, Prerequisites, DebugName, TaskId);
+	Params.DependencyManager.OnTaskLaunched(TaskId, AccessCompleteEvent);
 	return AccessHandle;
 }
 
+/**
+ * Launches the body as a tracked task ordered by the declared accesses.
+ * Async tasks must be launched inside a FSyncScope.
+ */
 template <typename TaskLambdaType>
 inline auto AddProcessingTask(FParameters& Params, FOptionalTaskArgs&& OptArgs, TaskLambdaType&& TaskLambda)
 {
@@ -4202,6 +4273,10 @@ inline UE::Tasks::FTask AddCommandListSetupTask(FRDGBuilder& GraphBuilder, FPara
 	return AddCommandListSetupTask(GraphBuilder, Params, FOptionalTaskArgs{}, MoveTemp(TaskLambda));
 }
 
+/** 
+ * Synchronizes the render thread with every pending task touching the declared resources.
+ * Safe to use in contexts that may be called outside sync scopes.
+ */
 inline void Wait(FParameters& Params)
 {
 	Detail::AddProcessingTaskImpl({ .bCondition = false }, [](){}, Params);
@@ -4231,7 +4306,7 @@ SCENE_DATA_FORCEINLINE void ForEachIdInChunk(int32 ChunkIndex, uint64 ChunkMask,
 template <typename InDataTraitsType>
 inline FParameters TDataManager<InDataTraitsType>::MakeParameters(UE::FSourceLocation DeclarationSite)
 {
-	return FParameters(DependencyManager, MoveTemp(DeclarationSite));
+	return FParameters(GetDependencyManager(), MoveTemp(DeclarationSite));
 }
 
 template <typename InDataTraitsType>

@@ -15,6 +15,7 @@
 #include "RenderCounters.h"
 #include "RenderingThread.h"
 #include "RendererInterface.h"
+#include "SceneData.h"
 #include "VirtualTexturing.h"
 
 void UpdateShaderDevelopmentMode();
@@ -40,6 +41,8 @@ public:
 	virtual void ShutdownModule() override
 	{
 		ShutdownRenderGraph();
+		// Every scene (and with it every lifetime domain) is gone by now, so nothing may be tracked or registered.
+		SceneData::FDependencyManager::GetGlobal().CheckIdle();
 	}
 };
 

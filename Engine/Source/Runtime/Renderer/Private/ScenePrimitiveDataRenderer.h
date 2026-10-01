@@ -99,7 +99,7 @@ public:
 	TDataArraySparse<FPrimitiveInstanceData> InstanceData;
 
 	// The data arrays are registered with the manager such that they can share the ID mapping & dirty state tracking.
-	explicit FScenePrimitiveDataRenderer(SceneData::FDependencyManager& InDependencyManager);
+	explicit FScenePrimitiveDataRenderer(SceneData::FLifetimeDomain& InLifetimeDomain);
 };
 
 /**

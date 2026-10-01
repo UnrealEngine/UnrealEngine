@@ -4,6 +4,7 @@
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/IConsoleManager.h"
+#include "Async/UniqueLock.h"
 #include <atomic>
 
 namespace SceneData
@@ -209,6 +210,7 @@ void FBaseAccessContext::BeginWriteAccess(int32 ResourceId, ESyncMode SyncMode)
 
 FString FDependencyManager::GetResourceDebugString(int32 ResourceId) const
 {
+	UE::TUniqueLock Lock(ResourceIdLock);
 	if (!ResourceDebugInfos.IsValidIndex(ResourceId))
 	{
 		return FString::Printf(TEXT("<unknown> [resource %d]"), ResourceId);
@@ -325,16 +327,79 @@ uint32 FExternalAccessContextContainer::AllocateManagerTypeIndex(const TCHAR* Ma
 	return Index;
 }
 
-void FDependencyManager::Flush()
-{ 
-	check(IsInRenderingThread());
-	UE::Tasks::Wait(Tasks);
-	ResetTrackingState();
+FDependencyManager& FDependencyManager::GetGlobal()
+{
+	static FDependencyManager GlobalDependencyManager;
+	return GlobalDependencyManager;
 }
 
-void FDependencyManager::FrameEnd()
+FSyncScope::FSyncScope(FDependencyManager& InDependencyManager)
+	: DependencyManager(InDependencyManager)
+	, Outer(InDependencyManager.CurrentSyncScope)
+	, FirstTaskIndex(InDependencyManager.Tasks.Num())
 {
-	Flush();
+	check(IsInRenderingThread());
+	DependencyManager.CurrentSyncScope = this;
+}
+
+FSyncScope::~FSyncScope()
+{
+	check(IsInRenderingThread());
+	check(DependencyManager.CurrentSyncScope == this);
+	// The outermost close resets the tracking state, whose precondition is that every task in the list is complete;
+	// waiting from 0 rather than FirstTaskIndex enforces that even for a launch that slipped past the scope check.
+	const int32 WaitFromIndex = Outer != nullptr ? FirstTaskIndex : 0;
+	if (WaitFromIndex < DependencyManager.Tasks.Num())
+	{
+		UE::Tasks::Wait(MakeArrayView(DependencyManager.Tasks).RightChop(WaitFromIndex));
+	}
+	DependencyManager.CurrentSyncScope = Outer;
+	if (Outer == nullptr)
+	{
+		DependencyManager.ResetTrackingState();
+	}
+}
+
+FDependencyManager::~FDependencyManager()
+{
+	CheckIdle();
+}
+
+void FDependencyManager::CheckIdle() const
+{
+	checkf(CurrentSyncScope == nullptr, TEXT("SceneData: a sync scope is still open."));
+	checkf(Tasks.IsEmpty() && ResourceEvents.IsEmpty(), TEXT("SceneData: %d tasks and %d events still tracked."), Tasks.Num(), ResourceEvents.Num());
+	checkf(AllocatedResourceIds.Find(true) == INDEX_NONE, TEXT("SceneData: %d resource IDs still allocated; a lifetime domain outlived shutdown."), AllocatedResourceIds.CountSetBits());
+}
+
+int32 FDependencyManager::AllocateResourceId(const TCHAR* OwnerTypeName, const TCHAR* DataTypeName, int32 SlotInOwner)
+{
+	UE::TUniqueLock Lock(ResourceIdLock);
+	int32 ResourceId = AllocatedResourceIds.FindAndSetFirstZeroBit();
+	if (ResourceId == INDEX_NONE)
+	{
+		ResourceId = AllocatedResourceIds.Add(true);
+		NumResourceIds.store(AllocatedResourceIds.Num(), std::memory_order_relaxed);
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		ResourceDebugInfos.SetNum(AllocatedResourceIds.Num());
+#endif
+	}
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+	ResourceDebugInfos[ResourceId] = FResourceDebugInfo{ OwnerTypeName, DataTypeName, SlotInOwner };
+#endif
+	return ResourceId;
+}
+
+void FDependencyManager::FreeResourceId(int32 ResourceId)
+{
+	check(IsInRenderingThread());
+	checkf(CurrentSyncScope == nullptr, TEXT("Releasing a SceneData resource ID inside an FSyncScope; tasks launched in the scope could still refer to it."));
+	UE::TUniqueLock Lock(ResourceIdLock);
+	check(AllocatedResourceIds[ResourceId]);
+	AllocatedResourceIds[ResourceId] = false;
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+	ResourceDebugInfos[ResourceId] = FResourceDebugInfo{};
+#endif
 }
 
 void FDependencyManager::WaitAndClear(const FResourceEvent& Event)
@@ -345,26 +410,22 @@ void FDependencyManager::WaitAndClear(const FResourceEvent& Event)
 	{
 		Task.Wait();
 		Task = UE::Tasks::FTask();
-		ActiveTaskCount -= 1;
 	}
 }
 
 void FDependencyManager::ResetTrackingState()
 {
 	check(IsInRenderingThread());
-	// check(ActiveContextCount == 0);
-
-	// Pre-condition: Flush() has already Wait()'d the Tasks array, so no live tasks hold pointers
-	// into ChildContextStorage. Safe to destruct everything allocated this frame.
+	// Only the outermost scope close resets, after waiting every task in Tasks, so no live task holds pointers into ChildContextStorage.
+	check(CurrentSyncScope == nullptr);
 	ChildContextStorage.BulkDelete();
 
 	ResourceEvents.Reset();
 	// Resource IDs are stable across frames; re-establish defaulted head state for all allocated IDs.
 	ResourceHeadState.Reset();
-	ResourceHeadState.SetNum(NumResourceIds);
+	ResourceHeadState.SetNum(GetNumResourceIds());
 	Tasks.Reset();
 	CurrentContextId = 1u;
-	ActiveTaskCount = 0;
 }
 
 bool FDependencyManager::bSuppressRootContextValidation = true;
@@ -382,6 +443,7 @@ bool FDependencyManager::WaitForResoureRead(int32 ResourceId)
 
 	check(IsInRenderingThread());
 
+	// Allocated since the head state last caught up (ProcessDependencies / ResetTrackingState): no events yet, nothing to wait for.
 	if (!ResourceHeadState.IsValidIndex(ResourceId))
 	{
 		return false;
@@ -410,12 +472,6 @@ bool FDependencyManager::WaitForResoureRead(int32 ResourceId)
 		State.WaitState = EWaitState::None;
 	}
 
-	check(ActiveTaskCount >= 0);
-	// No more outstanding tasks, reset the tracking state to early out all testing logic
-	if (ActiveTaskCount == 0)
-	{
-		ResetTrackingState();
-	}
 	return bNeedToWait;
 }
 
@@ -424,6 +480,7 @@ bool FDependencyManager::WaitForResoureRead(int32 ResourceId)
 
 bool FDependencyManager::IsWaitRequiredForRead(int32 ResourceId) const
 {
+	// Allocated since the head state last caught up (ProcessDependencies / ResetTrackingState): no events yet, nothing to wait for.
 	if (!ResourceHeadState.IsValidIndex(ResourceId))
 	{
 		return false;
@@ -440,6 +497,7 @@ bool FDependencyManager::IsWaitRequiredForRead(int32 ResourceId) const
 
 bool FDependencyManager::IsWaitRequiredForWrite(int32 ResourceId) const
 {
+	// Allocated since the head state last caught up (ProcessDependencies / ResetTrackingState): no events yet, nothing to wait for.
 	if (!ResourceHeadState.IsValidIndex(ResourceId))
 	{
 		return false;
@@ -481,6 +539,7 @@ bool FDependencyManager::WaitForResoureWrite(int32 ResourceId)
 		return false;
 	}
 
+	// Allocated since the head state last caught up (ProcessDependencies / ResetTrackingState): no events yet, nothing to wait for.
 	if (!ResourceHeadState.IsValidIndex(ResourceId))
 	{
 		return false;
@@ -517,12 +576,6 @@ bool FDependencyManager::WaitForResoureWrite(int32 ResourceId)
 	// Waited for all the events for this resource.
 	State.WaitState = EWaitState::None;
 
-	check(ActiveTaskCount >= 0);
-	// No more outstanding tasks, reset the tracking state to early out all testing logic
-	if (ActiveTaskCount == 0)
-	{
-		ResetTrackingState();
-	}
 	return true;
 }
 
@@ -536,6 +589,8 @@ void FDependencyManager::ProcessDependencies(
 {
 	check(IsInRenderingThread());
 
+	// Resources registered since the last reset (scene construction is off the render thread) get their head state here.
+	ResourceHeadState.PadToNumDefaulted(GetNumResourceIds());
 	ResourceEvents.Reserve(ResourceEvents.Num() + ReadDeps.Num() + WriteDeps.Num());
 
 	auto AddPrereq = [&](UE::Tasks::FTask Task, int32 ResourceId, EAccessFlags Flags)
@@ -627,11 +682,20 @@ void FDependencyManager::ProcessDependencies(
 	}
 }
 
-void FDependencyManager::OnTaskLaunched(const UE::Tasks::FTask& Task)
+void FDependencyManager::OnTaskLaunched(int32 TaskId, const UE::Tasks::FTask& Task)
 {
 	check(IsInRenderingThread());
-	Tasks.Emplace(Task);
-	ActiveTaskCount += 1;
+	check(TaskId == Tasks.Num());
+	const bool bIsPending = Task.IsValid() && !Task.IsCompleted();
+
+	if (CurrentSyncScope == nullptr)
+	{
+		check(!bIsPending);
+		ResetTrackingState();
+		return;
+	}
+	// Completed tasks keep their slot so task ids stay aligned with the recorded events.
+	Tasks.Emplace(bIsPending ? Task : UE::Tasks::FTask());
 }
 
 } // namespace SceneData

@@ -5,8 +5,8 @@
 #include "LightingAttachmentGroupSceneExtension.h"
 #include "ScenePrivate.h"
 
-FScenePrimitiveDataRenderer::FScenePrimitiveDataRenderer(SceneData::FDependencyManager& InDependencyManager)
-	: FScenePrimitiveDataEngine(InDependencyManager)
+FScenePrimitiveDataRenderer::FScenePrimitiveDataRenderer(SceneData::FLifetimeDomain& InLifetimeDomain)
+	: FScenePrimitiveDataEngine(InLifetimeDomain)
 	, GPUSceneDirty(*this, TEXT("GPUSceneDirty"))
 	, PendingAddStaticMeshes(*this, TEXT("PendingAddStaticMeshes"))
 	, PendingAddToScene(*this, TEXT("PendingAddToScene"))

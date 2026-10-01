@@ -3,6 +3,7 @@
 #include "SceneInterface.h"
 #include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
+#include "SceneData.h"
 #include "SceneTypes.h"
 #include "SceneUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -41,6 +42,8 @@ FSceneInterface::FSceneInterface(EShaderPlatform InShaderPlatform)
 void FSceneInterface::UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList)
 {
 	FRDGBuilder GraphBuilder(RHICmdList, FRDGEventName(TEXT("UpdateAllPrimitiveSceneInfos")));
+	// Declared after the builder so its wait for the update's tasks runs before the builder's allocations go away.
+	SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
 	UpdateAllPrimitiveSceneInfos(GraphBuilder);
 	GraphBuilder.Execute();
 }
