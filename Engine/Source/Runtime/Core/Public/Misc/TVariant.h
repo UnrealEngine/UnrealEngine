@@ -5,6 +5,7 @@
 #include "Concepts/DistinctTypes.h"
 #include "Concepts/EqualityComparable.h"
 #include "Concepts/GetTypeHashable.h"
+#include "Concepts/LessThanComparable.h"
 #include "Misc/UEOps.h"
 #include "Templates/Models.h"
 #include "Templates/Requires.h"
@@ -42,6 +43,12 @@ struct FEmptyVariantState
 	[[nodiscard]] bool UEOpEquals(const FEmptyVariantState&) const
 	{
 		return true;
+	}
+
+	/** Always returns false. */
+	[[nodiscard]] bool UEOpLessThan(const FEmptyVariantState&) const
+	{
+		return false;
 	}
 };
 
@@ -245,6 +252,17 @@ public:
 		}
 
 		return UE::Core::Private::TEqualityOperatorLookup<T, Ts...>::Equals(TypeIndex, &UE::Core::Private::CastToStorage(*this).Storage, &UE::Core::Private::CastToStorage(Other).Storage);
+	}
+
+	/** Compares both variants' indices first and if equal invokes the "less than" comparison operator on their values. */
+	[[nodiscard]] bool UEOpLessThan(const TVariant& Other) const
+		requires (TModels_V<CLessThanComparable, T> && (TModels_V<CLessThanComparable, Ts> && ...))
+	{
+		if (TypeIndex != Other.TypeIndex)
+		{
+			return TypeIndex < Other.TypeIndex;
+		}
+		return UE::Core::Private::TLessThanOperatorLookup<T, Ts...>::LessThan(TypeIndex, &UE::Core::Private::CastToStorage(*this).Storage, &UE::Core::Private::CastToStorage(Other).Storage);
 	}
 
 	/** Returns a hash of the variant. */

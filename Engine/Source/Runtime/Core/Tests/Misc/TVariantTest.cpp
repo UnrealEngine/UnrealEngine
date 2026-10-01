@@ -4,6 +4,7 @@
 
 #include "Concepts/EqualityComparable.h"
 #include "Concepts/GetTypeHashable.h"
+#include "Concepts/LessThanComparable.h"
 #include "Containers/Set.h"
 #include "CoreTypes.h"
 #include "Math/UnrealMath.h"
@@ -470,6 +471,128 @@ TEST_CASE_NAMED(FTVariantEqualityNestedTest, "System::Core::Misc::TVariant::Equa
 	CHECK(Twenty != Thirty);
 	CHECK(Twenty != TwentyFloat);
 	CHECK(Twenty != String);
+
+}
+
+
+// Only defines the "less than" operator.
+struct FVariantTestOnlyLessThan
+{
+	int Value = 0;
+
+	bool operator<(const FVariantTestOnlyLessThan& Other) const
+	{
+		return Value < Other.Value;
+	}
+};
+
+// A TVariant is "less than" comparable if and only if every type in its parameter pack is
+static_assert( TModels_V<CLessThanComparable, FVariantTestOnlyLessThan>);
+static_assert(!TModels_V<CLessThanComparable, FVariantTestNotComparable>);
+static_assert( TModels_V<CLessThanComparable, TVariant<int, float, FString>>);
+static_assert( TModels_V<CLessThanComparable, TVariant<FVariantTestOnlyLessThan>>);
+static_assert( TModels_V<CLessThanComparable, TVariant<TVariant<int, float>, FString>>);
+static_assert(!TModels_V<CLessThanComparable, TVariant<FVariantTestNotComparable>>);
+static_assert(!TModels_V<CLessThanComparable, TVariant<int, FVariantTestNotComparable>>);
+static_assert(!TModels_V<CLessThanComparable, TVariant<TVariant<FVariantTestNotComparable>, int>>);
+static_assert( TModels_V<CLessThanComparable, TVariant<FEmptyVariantState>>);
+
+TEST_CASE_NAMED(FTVariantLessThanTest, "System::Core::Misc::TVariant::LessThan", "[ApplicationContextMask][EngineFilter]")
+{
+	// TVariants holding the same type compare their values
+	using FVariant = TVariant<FEmptyVariantState, int, float, FString>;
+
+	// Equal values held by distinct variants
+	{
+		FVariant One{ TInPlaceType<int>(), 20 };
+		FVariant Two{ TInPlaceType<int>(), 20 };
+
+		CHECK_FALSE(One < Two);
+		CHECK_FALSE(Two < One);
+	}
+
+	// Different values of the same type
+	{
+		FVariant One{ TInPlaceType<int>(), 10 };
+		FVariant Two{ TInPlaceType<int>(), 20 };
+
+		CHECK(One < Two);
+		CHECK_FALSE(Two < One);
+	}
+
+	// Comparison dispatches on the stored type, not on the first type in the parameter pack
+	{
+		FVariant Foo{ TInPlaceType<FString>(), TEXT("Foo") };
+		FVariant AlsoFoo{ TInPlaceType<FString>(), TEXT("Foo") };
+		FVariant Bar{ TInPlaceType<FString>(), TEXT("Bar") };
+
+		CHECK(Bar < Foo);
+		CHECK_FALSE(Foo < AlsoFoo);
+	}
+
+	// Variants holding different types depend on the index first and their value second
+	{
+		FVariant Int{ TInPlaceType<int>(), 10 };
+		FVariant Float{ TInPlaceType<float>(), 0.0f };
+
+		CHECK(Int < Float);
+		CHECK_FALSE(Float < Int);
+	}
+
+	// Comparing a variant with itself
+	{
+		FVariant Var{ TInPlaceType<FString>(), TEXT("Foo") };
+
+		CHECK_FALSE(Var < Var);
+	}
+
+	// Comparison of FEmptyVariantState
+	{
+		FVariant One{ TInPlaceType<FEmptyVariantState>() };
+		FVariant Two{ TInPlaceType<FEmptyVariantState>() };
+
+		CHECK_FALSE(One < Two);
+	}
+}
+
+TEST_CASE_NAMED(FTVariantLessThanConstTest, "System::Core::Misc::TVariant::LessThanConst", "[ApplicationContextMask][EngineFilter]")
+{
+	// TVariants can be compared regardless of the constness of either side
+	using FVariant = TVariant<int, FString>;
+
+	const FVariant ConstTen{ TInPlaceType<int>(), 10 };
+	const FVariant ConstAlsoTen{ TInPlaceType<int>(), 10 };
+	const FVariant ConstTwenty{ TInPlaceType<int>(), 20 };
+	FVariant MutableTen{ TInPlaceType<int>(), 10 };
+	FVariant MutableAlsoTen{ TInPlaceType<int>(), 10 };
+	FVariant MutableTwenty{ TInPlaceType<int>(), 20 };
+
+	CHECK_FALSE(ConstTen < ConstAlsoTen);
+	CHECK(ConstTen < ConstTwenty);
+	
+	CHECK_FALSE(ConstTen < MutableAlsoTen);
+	CHECK(ConstTen < MutableTwenty);
+	
+	CHECK_FALSE(MutableTen < MutableAlsoTen);
+	CHECK(MutableTen < MutableTwenty);
+}
+
+TEST_CASE_NAMED(FTVariantLessThanNestedTest, "System::Core::Misc::TVariant::LessThanNested", "[ApplicationContextMask][EngineFilter]")
+{
+	// A TVariant of TVariants compares the inner variants
+	using FInner = TVariant<int, float>;
+	using FOuter = TVariant<FInner, FString>;
+
+	FOuter Twenty{ TInPlaceType<FInner>(), FInner{ TInPlaceType<int>(), 20 } };
+	FOuter AlsoTwenty{ TInPlaceType<FInner>(), FInner{ TInPlaceType<int>(), 20 } };
+	FOuter Thirty{ TInPlaceType<FInner>(), FInner{ TInPlaceType<int>(), 30 } };
+	FOuter TwentyFloat{ TInPlaceType<FInner>(), FInner{ TInPlaceType<float>(), 20.0f } };
+	FOuter String{ TInPlaceType<FString>(), TEXT("Foo") };
+
+	CHECK_FALSE(Twenty < AlsoTwenty);
+	CHECK(Twenty < Thirty);
+	CHECK(Twenty < TwentyFloat);
+	CHECK(Twenty < String);
 
 }
 

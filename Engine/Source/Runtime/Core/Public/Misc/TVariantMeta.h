@@ -273,6 +273,30 @@ namespace Private
 		}
 	};
 
+	/** A utility for comparing two objects of a given type with the "less than" operator */
+	template <typename T>
+	struct TLessThanOperatorCaller
+	{
+		/** Compare two objects of type T at the given addresses with the "less than" operator */
+		static bool LessThan(const void* Lhs, const void* Rhs)
+		{
+			return (*static_cast<const T*>(Lhs) < *static_cast<const T*>(Rhs)) ? true : false;
+		}
+	};
+
+	/** A utility for comparing two objects of a given type based on an index into a template parameter pack. */
+	template <typename... Ts>
+	struct TLessThanOperatorLookup
+	{
+		/** Compare two objects of the type at the index in the template parameter pack */
+		static bool LessThan(SIZE_T TypeIndex, const void* Lhs, const void* Rhs)
+		{
+			static constexpr bool(*LessThanOperators[])(const void*, const void*) = { &TLessThanOperatorCaller<Ts>::LessThan... };
+			UE_CHECK_EX_NORETURN(TypeIndex < UE_ARRAY_COUNT(LessThanOperators), OnInvalidVariantTypeIndex(TypeIndex));
+			return LessThanOperators[TypeIndex](Lhs, Rhs);
+		}
+	};
+
 	/** A utility for getting the hash of an object of a given type */
 	template <typename T>
 	struct TGetTypeHashCaller
