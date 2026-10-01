@@ -158,4 +158,26 @@ public static class HordeRoutes
 
 		return new Uri(hordeUrl, $"log/{logId}");
 	}
+
+	/// <summary>
+	/// Returns a <see cref="System.Uri"/> for a file inside a Horde artifact,
+	/// served so that a browser renders it (for example an HTML report).
+	///
+	/// The path is relative to the artifact root, uses '/' as separator, and is
+	/// escaped, so characters such as '#' or '?' stay part of a file name. It must
+	/// not contain '.' or '..' segments.
+	///
+	/// Example: https://horde.example.com/api/v2/artifacts/6ab6c35b5b2ae8ad991eeb01/browse/report.html
+	/// </summary>
+	/// <exception cref="ArgumentException">
+	/// Thrown when artifactId or path are empty or just whitespace.
+	/// </exception>
+	public static Uri ArtifactFilePath(Uri hordeUrl, string artifactId, string path)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(artifactId);
+		ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+		string escapedPath = Uri.EscapeDataString(path.TrimStart('/')).Replace("%2F", "/", StringComparison.Ordinal);
+		return new Uri(hordeUrl, $"api/v2/artifacts/{artifactId}/browse/{escapedPath}");
+	}
 }
