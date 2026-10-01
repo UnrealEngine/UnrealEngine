@@ -236,7 +236,7 @@ struct FPropertyBinding : ICustomBinding
 	const FEnumId PropertyFlagsId;
 	const FEnumId LifetimeConditionId;
 #if WITH_METADATA
-	const TMemberSerializer<TMap<FName, FString>> MetaDataMapSerializer;
+	const TMapRangeSerializer<FName, FString> MetaDataMapSerializer;
 #endif
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;

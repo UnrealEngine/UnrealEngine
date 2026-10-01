@@ -112,10 +112,6 @@ struct TSetPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 		}
 	}
 
-	inline void RestoreOverrides(const FScriptSet& Set, FRangeLoadView Items, FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
-	{
-	}
-
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
 	{
 #if UE_USE_COMPACT_SET_AS_DEFAULT

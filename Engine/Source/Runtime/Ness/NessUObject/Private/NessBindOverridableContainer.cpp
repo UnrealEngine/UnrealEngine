@@ -409,7 +409,7 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 
 		if (!bLoadExternalized)
 		{
-			LoadSetDelta(*this, Array, Src, Overrides);
+			LoadSetOverrides(*this, Array, Src, Overrides);
 		}
 		else
 		{

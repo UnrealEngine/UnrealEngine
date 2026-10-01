@@ -8,9 +8,7 @@
 #include "Algo/Compare.h"
 #include "Hash/xxhash.h"
 #include "Math/PreciseFP.h"
-#include "UObject/OverriddenPropertySet.h"
-
-class FProperty;
+#include "UObject/UnrealType.h"
 
 // Temp hacks. Long-term either add FProperty getters for ctor/dtor/hash function pointers
 // and delegate APIs for non-intrusive serialization or integrate UE::Ness into Core/CoreUObject.
@@ -668,6 +666,7 @@ FTypedRange SaveSome(SubSetIteratorType& It, const SerializerType& Serializer, c
 	return Range.Finalize(Serializer.MakeMemberSchema());
 }
 
+// Semantics should match TBaseDeltaBinding::SaveDelta
 template<typename BindingType, typename ScriptType>
 void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptType& Src, const ScriptType* Default, const FSaveContext& Ctx)
 {
@@ -677,10 +676,8 @@ void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptT
 	}
 	else if (Default->IsEmpty())
 	{
-		if (!Src.IsEmpty())
-		{
-			Dst.AddRange(GUE.Members.Insert, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
-		}
+		checkf(!Src.IsEmpty(), TEXT("SaveSetDelta call with default implies a diff, but both were empty"));
+		Dst.AddRange(GUE.Members.Insert, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
 	}
 	else if (Src.IsEmpty())
 	{
@@ -707,45 +704,8 @@ void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptT
 		{
 			Dst.AddRange(GUE.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
 		}
-	}
-}
-
-template<typename BindingType, typename ScriptType>
-void SaveSetOverrides(const BindingType& Binding, FMemberBuilder& Dst, const ScriptType& Src, const ScriptType* Default, const FSaveContext& Ctx,
-					  const FOverriddenPropertySet* Overrides)
-{
-	if (Overrides && Default)
-	{
-		TBitArray<> RemoveIds(false, Default->GetMaxIndex());
-		TBitArray<> InsertIds(false, Src.GetMaxIndex());
-		TBitArray<> ModifyIds(false, Src.GetMaxIndex());
-		bool bIsFullyReplaced = false;
-
-		Binding.SaveOverrides(Dst, Src, *Default, *Overrides, RemoveIds, InsertIds, ModifyIds, bIsFullyReplaced);
-
-		if (bIsFullyReplaced)
-		{
-			Dst.AddRange(GUE.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
-		}
-		else
-		{
-			if (typename BindingType::SubSetIterator Removed{ Binding.Layout, *Default, RemoveIds })
-			{
-				Dst.AddRange(GUE.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
-			}
-			if (typename BindingType::SubSetIterator Inserted{ Binding.Layout, Src, InsertIds })
-			{
-				Dst.AddRange(GUE.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
-			}
-			if (typename BindingType::SubSetIterator Modified{ Binding.Layout, Src, ModifyIds })
-			{
-				Dst.AddRange(GUE.Members.Modify, SaveSome(Modified, Binding.GetItemRange(), Ctx));
-			}
-		}
-	}
-	else
-	{
-		SaveSetDelta(Binding, Dst, Src, Default, Ctx);
+		
+		checkf(!Dst.IsEmpty(), TEXT("SaveSetDelta call with default implies a diff, but found nothing to remove or insert"));
 	}
 }
 
@@ -763,39 +723,34 @@ void InsertSetItems(const BindingType& Binding, ScriptType& Dst, FRangeLoadView 
 	}
 }
 
+// Semantics should match TBaseDeltaBinding::LoadDelta
 template<typename BindingType, typename ScriptType>
-void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView Src, FOverriddenPropertySet* Overrides = nullptr)
+void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView Src)
 {
 	FMemberLoader Members(Src);
-
-	while (Members.HasMore())
+	FOptionalMemberId Name = Members.PeekName();
+	if (Name == GUE.Members.Assign)
 	{
-		FOptionalMemberId Name = Members.PeekName();
-		FRangeLoadView Range = Members.GrabRange();
-		if (Name == GUE.Members.Assign)
+		Binding.DestroyAll(Dst);
+		Dst.Empty(Dst.Max(), Binding.Layout);
+		Binding.AssignEmpty(Dst, Members.GrabRange());
+	}
+	else if (Name == GUE.Members.Insert)
+	{
+		InsertSetItems(Binding, Dst, Members.GrabRange());
+	}
+	else if (Name == GUE.Members.Remove)
+	{
+		Binding.Remove(Dst, Members.GrabRange());
+
+		if (Members.HasMore())
 		{
-			Binding.DestroyAll(Dst);
-			Dst.Empty(Dst.Max(), Binding.Layout);
-			Binding.AssignEmpty(Dst, Range);
-			Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Replace);
-			checkSlow(!Members.HasMore());
-		}
-		else if (Name == GUE.Members.Insert)
-		{
-			InsertSetItems(Binding, Dst, Range);
-			Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Add);
-		}
-		else if (Name == GUE.Members.Remove)
-		{
-			Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Remove);
-			Binding.Remove(Dst, Range);
-		}
-		else
-		{
-			checkSlow(Name == GUE.Members.Modify);
-			Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Modified);
+			check(Members.PeekNameUnchecked() == GUE.Members.Insert);
+			InsertSetItems(Binding, Dst, Members.GrabRange());
 		}
 	}
+
+	check(!Members.HasMore());
 }
 
 template<typename BindingType, typename ScriptType>

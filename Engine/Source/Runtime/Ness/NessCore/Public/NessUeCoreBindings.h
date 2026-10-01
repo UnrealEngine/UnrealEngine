@@ -414,7 +414,7 @@ struct TSetBinding : IItemRangeBinding
 	using ItemType = T;
 	using SetType = TSet<T, KeyFuncs, SetAllocator>;
 	using IItemRangeBinding::IItemRangeBinding;
-	inline static constexpr std::string_view BindName = TTypename<SetType>::RangeBindName;
+	inline static constexpr std::string_view BindName = TTypename<SetType>::BindName;
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
@@ -593,7 +593,7 @@ struct TMapBinding : public TSetBinding<TPair<K, V>, KeyFuncs, SetAllocator>
 	using MapType = TMap<K, V, SetAllocator, KeyFuncs>;
 	using Super = TSetBinding<TPair<K, V>, KeyFuncs, SetAllocator>;
 	using Super::Super;
-	inline static constexpr std::string_view BindName = TTypename<MapType>::RangeBindName;
+	inline static constexpr std::string_view BindName = TTypename<MapType>::BindName;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -718,14 +718,15 @@ struct FLinearColorBinding : ICustomBinding
 
 struct FBaseDeltaBinding
 {
-	enum class EOp { Del, Add };
-	FMemberId MemberIds[2];
-	FMemberId DelId() const { return MemberIds[(uint32)EOp::Del]; }
-	FMemberId AddId() const { return MemberIds[(uint32)EOp::Add]; }
-	
-	template<class Ids>	
+	enum class EOp { Assign, Remove, Insert };
+	FMemberId MemberIds[3];
+	FMemberId AssignId() const { return MemberIds[(uint32)EOp::Assign]; }
+	FMemberId RemoveId() const { return MemberIds[(uint32)EOp::Remove]; }
+	FMemberId InsertId() const { return MemberIds[(uint32)EOp::Insert]; }
+
+	template<class Ids>
 	FBaseDeltaBinding(TInit<Ids>)
-	: MemberIds{Ids::IndexMember("Del"), Ids::IndexMember("Add")}
+	: MemberIds{Ids::IndexMember("Assign"), Ids::IndexMember("Remove"), Ids::IndexMember("Insert")}
 	{}
 
 	template<class Ids>	
@@ -746,10 +747,10 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 	
 	const TMemberSerializer<ElemType> Elems;
 
-	template<class Ids>	
+	template<class Ids>
 	TBaseDeltaBinding(TCustomInit<Ids>& Init)
 	: FBaseDeltaBinding(FBaseDeltaBinding::Cache<Ids>())
-	, Elems(Init, bIsSet ? MakeArrayView(MemberIds) : MakeArrayView({AddId()}))
+	, Elems(Init, bIsSet ? MakeArrayView(MemberIds) : MakeArrayView({AssignId(), InsertId()}))
 	{}
 
 	template<typename KeyOrElemType>
@@ -765,48 +766,54 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 		}
 	}
 
-	// Todo: Reimplement with Assign/Remove/Insert like SaveSetDelta in NessUObjectBindings.cpp
 	inline void SaveDelta(FMemberBuilder& Dst, const SetType& Src, const SetType* Default, const FSaveContext& Ctx, const TMemberSerializer<KeyType>& Keys) const
 	{
-		if (Src.IsEmpty())
+		if (!Default)
 		{
-			if (Default && !Default->IsEmpty())
-			{
-				Dst.AddRange(DelId(), SaveAll<KeyType>(*Default, Keys, Ctx));
-			}
+			Dst.AddRange(AssignId(), SaveAll<ElemType>(Src, Elems, Ctx));
 		}
-		else if (Default && !Default->IsEmpty())
+		else if (Default->IsEmpty())
 		{
-			TBitArray<> DelSubset(false, Default->GetMaxIndex());
+			checkf(!Src.IsEmpty(), TEXT("SaveDelta call with default implies a diff, but both were empty"));
+			Dst.AddRange(InsertId(), SaveAll<ElemType>(Src, Elems, Ctx));
+		}
+		else if (Src.IsEmpty())
+		{
+			Dst.AddRange(RemoveId(), SaveAll<KeyType>(*Default, Keys, Ctx));
+		}
+		else // Neither are empty
+		{
+			TBitArray<> RemoveSubset(false, Default->GetMaxIndex());
 			for (auto It = Default->CreateConstIterator(); It; ++It)
 			{
-				DelSubset[It.GetId().AsInteger()] = !Src.Contains(Get<KeyType>(*It));
+				RemoveSubset[It.GetId().AsInteger()] = !Src.Contains(Get<KeyType>(*It));
 			}
-			if (DelSubset.Find(true) != INDEX_NONE)
+			if (RemoveSubset.Find(true) != INDEX_NONE)
 			{
-				Dst.AddRange(DelId(), SaveSome<KeyType>(*Default, DelSubset, Keys, Ctx));
+				Dst.AddRange(RemoveId(), SaveSome<KeyType>(*Default, RemoveSubset, Keys, Ctx));
 			}
 
-			TBitArray<> AddSubset(false, Src.GetMaxIndex());
+			TBitArray<> InsertSubset(false, Src.GetMaxIndex());
 			for (auto It = Src.CreateConstIterator(); It; ++It)
 			{
-				AddSubset[It.GetId().AsInteger()] = !ContainsValue(*Default, *It);
+				InsertSubset[It.GetId().AsInteger()] = !ContainsValue(*Default, *It);
 			}
-			if (AddSubset.Find(true) != INDEX_NONE)
+			if (InsertSubset.Find(true) != INDEX_NONE)
 			{
-				Dst.AddRange(AddId(), SaveSome<ElemType>(Src, AddSubset, Elems, Ctx));
+				Dst.AddRange(InsertId(), SaveSome<ElemType>(Src, InsertSubset, Elems, Ctx));
 			}
-		}
-		else
-		{
-			Dst.AddRange(AddId(), SaveAll<ElemType>(Src, Elems, Ctx));
+			
+			checkf(!Dst.IsEmpty(), TEXT("SaveDelta call with default implies a diff, but found nothing to remove or insert"));
 		}
 	}
 
 	template<typename ItemType>
 	FTypedRange SaveAll(const SetType& Set, const TMemberSerializer<ItemType>& Schema, const FSaveContext& Ctx) const
 	{
-		check(!Set.IsEmpty());
+		if (Set.IsEmpty())
+		{
+			return { Schema.MakeMemberRangeSchema(MaxSize), nullptr };
+		}
 
 		TRangeSaver<ItemType> Items(Ctx, static_cast<uint64>(Set.Num()), Schema);
 		for (const ElemType& Elem : Set)
@@ -839,19 +846,36 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 		{
 			::new (&Dst) SetType;
 		}
-				
-		while (Members.HasMore())
-		{
-			if (Members.PeekNameUnchecked() == AddId())
-			{
-				ApplyItems<EOp::Add, ElemType>(Dst, Members.GrabRange(), Elems);
-				check(!Members.HasMore());
-				break;
-			}
 
-			check(Members.PeekNameUnchecked() == DelId());
-			ApplyItems<EOp::Del, KeyType>(Dst, Members.GrabRange(), Keys);
+		FOptionalMemberId Name = Members.PeekName();
+		if (Name == AssignId())
+		{
+			if (Method != ECustomLoadMethod::Construct)
+			{
+				Dst.Reset();
+			}
+			FRangeLoadView Items = Members.GrabRange();
+			if (!Items.IsEmpty())
+			{
+				ApplyItems<EOp::Insert, ElemType>(Dst, Items, Elems);
+			}
 		}
+		else if (Name == InsertId())
+		{
+			ApplyItems<EOp::Insert, ElemType>(Dst, Members.GrabRange(), Elems);
+		}
+		else
+		{
+			check(Name == RemoveId());
+			ApplyItems<EOp::Remove, KeyType>(Dst, Members.GrabRange(), Keys);
+			if (Members.HasMore())
+			{
+				check(Members.PeekNameUnchecked() == InsertId());
+				ApplyItems<EOp::Insert, ElemType>(Dst, Members.GrabRange(), Elems);
+			}
+		}
+
+		check(!Members.HasMore());
 	}
 
 	template<EOp Op, typename T>
@@ -859,7 +883,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 	{
 		check(!Items.IsEmpty());
  
-		if constexpr (Op == EOp::Add && !LeafType<T>)
+		if constexpr (Op == EOp::Insert && !LeafType<T>)
 		{
 			Out.Reserve(static_cast<int32>(Items.Num()));
 		}
@@ -879,7 +903,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 	}
 
 	template<EOp Op, typename T>
-	void ApplyLeaves(SetType& Out, FLeafRangeLoadView Items) const requires (Op == EOp::Add && !std::is_same_v<T, bool>)
+	void ApplyLeaves(SetType& Out, FLeafRangeLoadView Items) const requires (Op == EOp::Insert && !std::is_same_v<T, bool>)
 	{
 		Out.Append(MakeArrayView(Items.As<T>()));
 	}
@@ -933,7 +957,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 	template<EOp Op, typename T>
 	void ApplyItem(SetType& Out, T&& Item) const
 	{
-		if constexpr (Op == EOp::Add)
+		if constexpr (Op == EOp::Insert)
 		{
 			Out.Add(MoveTemp(Item));
 		}
@@ -980,19 +1004,12 @@ struct TSetDeltaBinding : TBaseDeltaBinding<TSet<T, KeyFuncs, SetAllocator>, T>
 {
 	using SetType = TSet<T, KeyFuncs, SetAllocator>;
 	using Super = TBaseDeltaBinding<SetType, T>;
-
-	struct FCustomTypename
-	{
-		inline static constexpr std::string_view DeclName = "SetDelta";
-		inline static constexpr std::string_view BindName = Concat<DeclName, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
-		inline static constexpr std::string_view Namespace;
-		using Parameters = std::tuple<T>;
-	};
 		
-	template<class Ids>	
-	TSetDeltaBinding(TCustomSpecifier<Ids, 2>& Spec)
+	template<class Ids>
+	TSetDeltaBinding(TCustomSpecifier<Ids, 3>& Spec)
 	: Super(Spec)
 	{
+		// Assign, Remove and Insert elements
 		Spec.FillMembers(FMemberSpec(Super::MaxSize, Super::Elems.SpecMember()));
 	}
 
@@ -1012,24 +1029,18 @@ struct TMapDeltaBinding : TBaseDeltaBinding<TMap<K, V, SetAllocator, KeyFuncs>, 
 {
 	using MapType = TMap<K, V, SetAllocator, KeyFuncs>;
 	using Super = TBaseDeltaBinding<MapType, K>;
-
-	struct FCustomTypename
-	{
-		inline static constexpr std::string_view DeclName = "MapDelta";
-		inline static constexpr std::string_view BindName = Concat<DeclName, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
-		inline static constexpr std::string_view Namespace;
-		using Parameters = std::tuple<K, V>;
-	};
 	
 	const TMemberSerializer<K> Keys;
-	
-	template<class Ids>	
-	TMapDeltaBinding(TCustomSpecifier<Ids, 2>& Spec)
+
+	template<class Ids>
+	TMapDeltaBinding(TCustomSpecifier<Ids, 3>& Spec)
 	: Super(Spec)
-	, Keys(Spec, {FBaseDeltaBinding::DelId()})
+	, Keys(Spec, {FBaseDeltaBinding::RemoveId()})
 	{
-		Spec.Members[0] = FMemberSpec(Super::MaxSize, Keys.SpecMember());
-		Spec.Members[1] = FMemberSpec(Super::MaxSize, Super::Elems.SpecMember());
+		// Assign and Insert pairs, Remove keys
+		Spec.Members[(uint32)FBaseDeltaBinding::EOp::Assign] = FMemberSpec(Super::MaxSize, Super::Elems.SpecMember());
+		Spec.Members[(uint32)FBaseDeltaBinding::EOp::Remove] = FMemberSpec(Super::MaxSize, Keys.SpecMember());
+		Spec.Members[(uint32)FBaseDeltaBinding::EOp::Insert] = FMemberSpec(Super::MaxSize, Super::Elems.SpecMember());
 	}
 		
 	inline void Save(FMemberBuilder& Dst, const MapType& Src, const MapType* Default, const FSaveContext& Ctx) const
@@ -1226,13 +1237,17 @@ struct TShortTypename<TInlineSetAllocator<N>> : TShortTypename<TInlineAllocator<
 template <typename T, typename KeyFuncs, typename SetAllocator>
 struct TTypename<TSet<T, KeyFuncs, SetAllocator>>
 {
-	inline static constexpr std::string_view RangeBindName = Concat<UeSetName, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
+	inline static constexpr std::string_view DeclName = UeSetName;
+	inline static constexpr std::string_view BindName = Concat<UeSetName, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
+	using Parameters = std::tuple<T>;
 };
 
 template <typename K, typename V, typename SetAllocator, typename KeyFuncs>
 struct TTypename<TMap<K, V, SetAllocator, KeyFuncs>>
 {
-	inline static constexpr std::string_view RangeBindName = Concat<UeMapName, ShortTypename<SetAllocator>, ShortTypename<KeyFuncs>>;
+	inline static constexpr std::string_view DeclName = UeMapName;
+	inline static constexpr std::string_view BindName = Concat<UeMapName, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
+	using Parameters = std::tuple<K, V>;
 };
 
 template<>
@@ -1256,28 +1271,22 @@ struct TRangeBind<TUniquePtr<T>>
 };
 
 template <typename T, typename KeyFuncs, typename SetAllocator>
-struct TRangeBind<TSet<T, KeyFuncs, SetAllocator>>
-{
-	using Type = TSetBinding<T, KeyFuncs, SetAllocator>;
-};
-
-template <typename T, typename KeyFuncs, typename SetAllocator>
-struct TCustomDeltaBind<TSet<T, KeyFuncs, SetAllocator>>
+struct TCustomBind<TSet<T, KeyFuncs, SetAllocator>>
 {
 	using Type = TSetDeltaBinding<T, KeyFuncs, SetAllocator>;
 };
 
 template <typename K, typename V, typename SetAllocator, typename KeyFuncs>
-struct TRangeBind<TMap<K, V, SetAllocator, KeyFuncs>>
-{
-	using Type = TMapBinding<K, V, SetAllocator, KeyFuncs>;
-};
-
-template <typename K, typename V, typename SetAllocator, typename KeyFuncs>
-struct TCustomDeltaBind<TMap<K, V, SetAllocator, KeyFuncs>>
+struct TCustomBind<TMap<K, V, SetAllocator, KeyFuncs>>
 {
 	using Type = TMapDeltaBinding<K, V, SetAllocator, KeyFuncs>;
 };
+
+template <typename T, typename F = DefaultKeyFuncs<T>, typename A = FDefaultSetAllocator>
+using TSetRangeSerializer = TRangeSerializer<TSet<T,F,A>, TSetBinding<T,F,A>>;
+
+template <typename K, typename V, typename A = FDefaultSetAllocator, typename F = TDefaultMapHashableKeyFuncs<K,V,false>>
+using TMapRangeSerializer = TRangeSerializer<TMap<K,V,A,F>, TMapBinding<K,V,A,F>>;
 
 template<typename T>
 struct TRangeBind<TOptional<T>>

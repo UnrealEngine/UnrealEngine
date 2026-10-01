@@ -6,6 +6,7 @@
 #include "NessRestoreOverridableInternal.h"
 #include "NessSaveOverridableInternal.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
+#include "UObject/OverriddenPropertySet.h"
 
 class FArrayProperty;
 
@@ -124,6 +125,93 @@ inline FOverriddenPropertyNode* RestoreOverriddenOperation(FOverriddenPropertySe
 	}
 
 	return OverriddenNode;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+template<typename BindingType, typename ScriptType>
+void SaveSetOverrides(const BindingType& Binding, FMemberBuilder& Dst, const ScriptType& Src, const ScriptType* Default, const FSaveContext& Ctx,
+					  const FOverriddenPropertySet* Overrides)
+{
+	if (Overrides && Default)
+	{
+		TBitArray<> RemoveIds(false, Default->GetMaxIndex());
+		TBitArray<> InsertIds(false, Src.GetMaxIndex());
+		TBitArray<> ModifyIds(false, Src.GetMaxIndex());
+		bool bIsFullyReplaced = false;
+
+		Binding.SaveOverrides(Dst, Src, *Default, *Overrides, RemoveIds, InsertIds, ModifyIds, bIsFullyReplaced);
+
+		if (bIsFullyReplaced)
+		{
+			Dst.AddRange(GUE.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+		}
+		else
+		{
+			if (typename BindingType::SubSetIterator Removed{ Binding.Layout, *Default, RemoveIds })
+			{
+				Dst.AddRange(GUE.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
+			}
+			if (typename BindingType::SubSetIterator Inserted{ Binding.Layout, Src, InsertIds })
+			{
+				Dst.AddRange(GUE.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
+			}
+			if (typename BindingType::SubSetIterator Modified{ Binding.Layout, Src, ModifyIds })
+			{
+				Dst.AddRange(GUE.Members.Modify, SaveSome(Modified, Binding.GetItemRange(), Ctx));
+			}
+			checkf(!Dst.IsEmpty(), TEXT("SaveSetOverrides called, but found nothing to save"));
+		}
+	}
+	else
+	{
+		SaveSetDelta(Binding, Dst, Src, Default, Ctx);
+	}
+}
+
+template<typename BindingType, typename ScriptType>
+void AssignSetOverrides(const BindingType& Binding, ScriptType& Dst, FRangeLoadView Range, FOverriddenPropertySet* Overrides)
+{
+	Binding.DestroyAll(Dst);
+	Dst.Empty(Dst.Max(), Binding.Layout);
+	Binding.AssignEmpty(Dst, Range);
+	Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Replace);
+}
+
+template<typename BindingType, typename ScriptType>
+void LoadDeltaOverrides(const BindingType& Binding, ScriptType& Dst, FOptionalMemberId Name, FRangeLoadView Range, FOverriddenPropertySet* Overrides)
+{
+	if (Name == GUE.Members.Insert)
+	{
+		InsertSetItems(Binding, Dst, Range);
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Add);
+	}
+	else if (Name == GUE.Members.Remove)
+	{
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Remove);
+		Binding.Remove(Dst, Range);
+	}
+	else
+	{
+		check(Name == GUE.Members.Modify);	
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Modified);
+	}
+}
+
+template<typename BindingType, typename ScriptType>
+void LoadSetOverrides(const BindingType& Binding, ScriptType& Dst, FStructLoadView Src, FOverriddenPropertySet* Overrides)
+{
+	FMemberLoader Members(Src);
+	if (Members.PeekName() == GUE.Members.Assign)
+	{
+		AssignSetOverrides(Binding, Dst, Members.GrabRange(), Overrides);
+		check(!Members.HasMore());
+	}
+	else do
+	{
+		LoadDeltaOverrides(Binding, Dst, Members.PeekNameUnchecked(), Members.GrabRange(), Overrides);
+	}
+	while (Members.HasMore());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -325,7 +413,7 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
 	{
 		check(Method == ECustomLoadMethod::Assign);
-		LoadSetDelta(*this, *static_cast<FScriptMap*>(Dst), Src, GetRestoreOverrides());
+		LoadSetOverrides(*this, *static_cast<FScriptMap*>(Dst), Src, GetRestoreOverrides());
 	}
 };
 

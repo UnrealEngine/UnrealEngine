@@ -175,10 +175,6 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 		return false;
 	}
 
-	inline void RestoreOverrides(const FScriptMap& Map, FRangeLoadView Src, FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
-	{
-	}
-
 #if UE_USE_COMPACT_SET_AS_DEFAULT
 	inline void RemoveKey(FScriptMap& Map, const void* Key) const
 	{
