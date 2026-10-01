@@ -2136,6 +2136,12 @@ void UInstancedStaticMeshComponent::ApplyComponentInstanceData(FInstancedStaticM
 		bIsInstanceDataApplyCompleted = true;	
 	};
 
+	// The cache key does not cover the instances. The bounds cached while the construction script registered this
+	// component describe the instances it was constructed with, from its template; the instances it holds now are the
+	// ones the instance data cache reapplied before this call (or the archetype's, below), and those can differ from
+	// the template's. This holds whether or not the mesh matches, so it comes before the early return.
+	InvalidateCachedBounds();
+
 	if (GetStaticMesh() != InstancedMeshData->StaticMesh)
 	{
 		return;
@@ -2148,9 +2154,6 @@ void UInstancedStaticMeshComponent::ApplyComponentInstanceData(FInstancedStaticM
 	if (ShouldInheritPerInstanceData(Archetype))
 	{
 		ApplyInheritedPerInstanceData(Archetype);
-		// The cache key does not cover the instances, and the bounds cached before the construction script ran were
-		// computed from the instances this just replaced.
-		InvalidateCachedBounds();
 	}
 
 	// Check for any instance having moved as that would invalidate static lighting
