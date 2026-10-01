@@ -253,21 +253,6 @@ TAutoConsoleVariable<int32> CVarPathTracingVisualizeMaxCount(
 );
 
 
-TAutoConsoleVariable<bool> CVarPathTracingVisualizeIndirectGuiding(
-	TEXT("r.PathTracing.Visualize.IndirectGuiding"),
-	false,
-	TEXT("Should indirect rays use path guiding to improve quality?"),
-	ECVF_RenderThreadSafe
-);
-
-TAutoConsoleVariable<int32> CVarPathTracingVisualizeIndirectGuidingHashSize(
-	TEXT("r.PathTracing.Visualize.IndirectGuiding.HashSize"),
-	1024 * 1024,
-	TEXT("Size of the hash grid to use for storing path guiding information (automatically rounded up to nearest power of 2)"),
-	ECVF_RenderThreadSafe
-);
-
-
 TAutoConsoleVariable<int32> CVarPathTracingCompactionDepth(
 	TEXT("r.PathTracing.CompactionDepth"),
 	6,
@@ -312,6 +297,14 @@ TAutoConsoleVariable<int32> CVarPathTracingMaxBounces(
 	TEXT("Sets the maximum number of path tracing bounces (default = -1 (driven by postprocesing volume))"),
 	ECVF_RenderThreadSafe
 );
+
+TAutoConsoleVariable<bool> CVarPathTracingUseLightIndiretScale(
+	TEXT("r.PathTracing.UseLightIndirectScale"),
+	true,
+	TEXT("Should the indirect scale parameter on lights be used? When false, all lights are reset to indirect scale of 1.0."),
+	ECVF_RenderThreadSafe
+);
+
 
 TAutoConsoleVariable<int32> CVarPathTracingSamplesPerPixel(
 	TEXT("r.PathTracing.SamplesPerPixel"),
@@ -3530,6 +3523,7 @@ void SetLightParameters(
 	const FViewInfo& View,
 	const bool UseMISCompensation,
 	const bool bUseAtmosphere,
+	const bool bUseIndirectScale,
 	// output args
 	FPathTracingSkylight* SkylightParameters,
 	FPathTracingLightGrid* LightGridParameters,
@@ -3564,7 +3558,7 @@ void SetLightParameters(
 		DestLight.Flags |= Scene->SkyLight->bCastShadows ? PATHTRACER_FLAG_CAST_SHADOW_MASK : 0;
 		DestLight.Flags |= Scene->SkyLight->bCastVolumetricShadow ? PATHTRACER_FLAG_CAST_VOL_SHADOW_MASK : 0;
 		DestLight.DiffuseSpecularScale = PackRG16(1.f, 1.f);
-		DestLight.IndirectLightingScale = Scene->SkyLight->IndirectLightingIntensity;
+		DestLight.IndirectLightingScale = bUseIndirectScale ? Scene->SkyLight->IndirectLightingIntensity : 1.0f;
 		DestLight.VolumetricScatteringIntensity = Scene->SkyLight->VolumetricScatteringIntensity;
 		DestLight.IESAtlasIndex = INDEX_NONE;
 		DestLight.MissShaderIndex = 0;
@@ -3650,7 +3644,7 @@ void SetLightParameters(
 			DestLight.Tangent = LightParameters.Tangent;
 			DestLight.Shaping = FVector2f(0.0f, 0.0f);
 			DestLight.DiffuseSpecularScale = PackRG16(LightParameters.DiffuseScale, LightParameters.SpecularScale);
-			DestLight.IndirectLightingScale = Light.LightSceneInfo->Proxy->GetIndirectLightingScale();
+			DestLight.IndirectLightingScale = bUseIndirectScale ? Light.LightSceneInfo->Proxy->GetIndirectLightingScale() : 1.0f;
 			DestLight.Attenuation = LightParameters.InvRadius;
 			DestLight.FalloffExponent = 0;
 			DestLight.VolumetricScatteringIntensity = Light.LightSceneInfo->Proxy->GetVolumetricScatteringIntensity();
@@ -3715,7 +3709,7 @@ void SetLightParameters(
 		DestLight.Tangent = LightParameters.Tangent;
 		DestLight.Shaping = FVector2f(0.0f, 0.0f);
 		DestLight.DiffuseSpecularScale = PackRG16(LightParameters.DiffuseScale, LightParameters.SpecularScale);
-		DestLight.IndirectLightingScale = Light.LightSceneInfo->Proxy->GetIndirectLightingScale();
+		DestLight.IndirectLightingScale = bUseIndirectScale ? Light.LightSceneInfo->Proxy->GetIndirectLightingScale() : 1.0f;
 		DestLight.Attenuation = LightParameters.InvRadius;
 		DestLight.FalloffExponent = 0;
 		DestLight.VolumetricScatteringIntensity = Light.LightSceneInfo->Proxy->GetVolumetricScatteringIntensity();
@@ -4111,6 +4105,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		return;
 	}
 
+	const bool bUseIndirectScale = CVarPathTracingUseLightIndiretScale.GetValueOnRenderThread();
+
 	if (int DebugMode = GetPathTracingVisualizationMode(); DebugMode >= 0)
 	{
 		const int32 DispatchResX = View.ViewRect.Size().X;
@@ -4214,12 +4210,15 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					PrepareCustomCameraData(View, &PassParameters->CameraProjectionType, &PassParameters->CameraProjectionHalfFOV);
 
 					{
+						const bool bUseMISCompensation = true;
+						const bool bUSeAtmosphere = false;
 						SetLightParameters(
 							GraphBuilder,
 							Scene,
 							View,
-							true,
-							false,
+							bUseMISCompensation,
+							bUSeAtmosphere,
+							bUseIndirectScale,
 							&PassParameters->SkylightParameters,
 							&PassParameters->LightGridParameters,
 							&PassParameters->SceneVisibleLightCount,
@@ -4355,6 +4354,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	{
 		Config.LightShowFlags |= CVarPathTracingSubstrateUseSimplifiedMaterial.GetValueOnRenderThread() ? 1 << 14 : 0;
 	}
+	Config.LightShowFlags |= bUseIndirectScale ? 1 << 15 : 0;
 
 	PreparePathTracingData(Scene, View, Config.PathTracingData);
 
@@ -4991,6 +4991,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 									View,
 									Config.UseMISCompensation,
 									(Config.PathTracingData.VolumeFlags & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE) != 0,
+									bUseIndirectScale,
 									&PassParameters->SkylightParameters,
 									&PassParameters->LightGridParameters,
 									&PassParameters->SceneVisibleLightCount,
