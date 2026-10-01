@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Commands/ASDToolCommands.h"
+#include "Publish/PSDBUpload.h"
 
+#include "Commands/ASDToolCommands.h"
 #include "ASDPSDBManifest.h"
 #include "Async/ParallelFor.h"
 #include "HAL/FileManager.h"
 #include "HAL/ThreadSafeCounter.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "S3/S3Client.h"
 #include "Setup/ASDPublishPlan.h"
@@ -17,18 +16,8 @@
 namespace ASDTool
 {
 
-// ================================================================================================
-// uploadpsdbs -- upload the compiled PSDB set and its manifest to S3.
-//
-// Uses the shared S3Client module (SigV4 over cURL) rather than shelling out to the AWS CLI, so
-// the S3 details stay inside the tool instead of the build graph.
-//
-// Usage: ASDTool uploadpsdbs -InputDir=<dir> -Bucket=<bucket> -UploadPath=<prefix>
-//          -Region=<region> -CredentialsFile=<file> -CredentialsProfile=<name>
-//          [-PublishPlan=<file>]          default: <InputDir>/publish_plan.json
-//          [-ExistingManifest=<baseline-file>]   required for Update/Replace plans
-//          [-MaxConcurrentUploads=<n>]   default: 16
-// ================================================================================================
+// Uploads the compiled PSDB set and its manifest to S3 through the shared S3Client module (SigV4
+// over cURL) rather than the AWS CLI, so the S3 details stay inside the tool instead of the graph.
 
 // S3 rejects a single PUT above 5 GiB and this tool does not implement multipart upload, but the
 // stored artifact is buffered in a 32-bit TArray first, so MAX_int32 is the binding limit. PSDBs
@@ -36,139 +25,11 @@ namespace ASDTool
 // requires a 64-bit upload buffer and the matching S3 client work; both are out of scope here.
 static constexpr uint64 MaxSingleUploadSize = uint64(MAX_int32);
 
-// Matches the IAS uploader's default concurrency (FUploadSettings::MaxConcurrentUploads).
-static constexpr int32 DefaultMaxConcurrentUploads = 16;
-
-//--------------------------------------------------------------------------------------------------
-// Command-line arguments
-//--------------------------------------------------------------------------------------------------
-
-struct FUploadPSDBsArgs
-{
-	FString InputDir;
-	FString Bucket;
-	FString UploadPath;
-	FString Region;
-	FString CredentialsFile;
-	FString CredentialsProfile;
-	FString ExistingManifest;
-	FString PublishPlanPath;
-	int32   MaxConcurrentUploads = DefaultMaxConcurrentUploads;
-};
-
-// One file to upload: where it is on disk, and the S3 object key it lands under.
-struct FUploadItem
-{
-	FString LocalPath;
-	FString ObjectKey;
-};
-
-// Payloads are final-manifest entries absent from the baseline; the final manifest is published last.
-struct FUploadPlan
-{
-	TArray<FUploadItem> PSDBs;
-	FUploadItem         Manifest;
-	bool                bNothingToPublish = false;  // NoOp plan
-	bool                bHasBaseline = false;       // Publish conditionally on the verified baseline ETag
-};
-
-static void PrintUploadUsage()
-{
-	UE_LOGF(LogASDTool, Display, "uploadpsdbs: upload manifest.json and PSDB files to S3");
-	UE_LOGF(LogASDTool, Display, "");
-	UE_LOGF(LogASDTool, Display, "Required:");
-	UE_LOGF(LogASDTool, Display, "    -InputDir=<directory>       Directory containing manifest.json and PSDB files");
-	UE_LOGF(LogASDTool, Display, "    -Bucket=<bucket>            S3 bucket name");
-	UE_LOGF(LogASDTool, Display, "    -UploadPath=<prefix>        S3 object prefix");
-	UE_LOGF(LogASDTool, Display, "    -Region=<region>            AWS region");
-	UE_LOGF(LogASDTool, Display, "    -CredentialsFile=<file>     AWS credentials file");
-	UE_LOGF(LogASDTool, Display, "    -CredentialsProfile=<name>  AWS credentials profile");
-	UE_LOGF(LogASDTool, Display, "");
-	UE_LOGF(LogASDTool, Display, "Optional:");
-	UE_LOGF(LogASDTool, Display, "    -PublishPlan=<file>          Setup's publish plan (default: <InputDir>/publish_plan.json)");
-	UE_LOGF(LogASDTool, Display, "    -ExistingManifest=<file>     Local baseline manifest; required for Update and Replace plans");
-	UE_LOGF(LogASDTool, Display, "    -MaxConcurrentUploads=<n>    Simultaneous uploads (default: %d)", DefaultMaxConcurrentUploads);
-}
-
-static bool ParseArgs(FUploadPSDBsArgs& OutArgs)
-{
-	const TCHAR* CmdLine = FCommandLine::Get();
-
-	FParse::Value(CmdLine, TEXT("-InputDir="),             OutArgs.InputDir);
-	FParse::Value(CmdLine, TEXT("-Bucket="),               OutArgs.Bucket);
-	FParse::Value(CmdLine, TEXT("-UploadPath="),           OutArgs.UploadPath);
-	FParse::Value(CmdLine, TEXT("-Region="),               OutArgs.Region);
-	FParse::Value(CmdLine, TEXT("-CredentialsFile="),      OutArgs.CredentialsFile);
-	FParse::Value(CmdLine, TEXT("-CredentialsProfile="),   OutArgs.CredentialsProfile);
-	FParse::Value(CmdLine, TEXT("-ExistingManifest="),     OutArgs.ExistingManifest);
-	FParse::Value(CmdLine, TEXT("-PublishPlan="),          OutArgs.PublishPlanPath);
-	FParse::Value(CmdLine, TEXT("-MaxConcurrentUploads="), OutArgs.MaxConcurrentUploads);
-	if (FParse::Param(CmdLine, TEXT("Update")))
-	{
-		UE_LOGF(LogASDTool, Warning, "uploadpsdbs: -Update is ignored; the publish action comes from the publish plan");
-	}
-
-	auto MissingArg = [](const TCHAR* Name) -> bool
-	{
-		PrintUploadUsage();
-		UE_LOGF(LogASDTool, Error, "uploadpsdbs: %ls is required", Name);
-		return false;
-	};
-
-	if (OutArgs.InputDir.IsEmpty())
-	{
-		return MissingArg(TEXT("-InputDir"));
-	}
-	if (OutArgs.Bucket.IsEmpty())
-	{
-		return MissingArg(TEXT("-Bucket"));
-	}
-	if (OutArgs.UploadPath.IsEmpty())
-	{
-		return MissingArg(TEXT("-UploadPath"));
-	}
-	if (OutArgs.Region.IsEmpty())
-	{
-		return MissingArg(TEXT("-Region"));
-	}
-	if (OutArgs.CredentialsFile.IsEmpty())
-	{
-		return MissingArg(TEXT("-CredentialsFile"));
-	}
-	if (OutArgs.CredentialsProfile.IsEmpty())
-	{
-		return MissingArg(TEXT("-CredentialsProfile"));
-	}
-	// Normalize so relative paths can be derived by prefix removal, and so the prefix never
-	// contributes an empty key segment.
-	FPaths::NormalizeDirectoryName(OutArgs.InputDir);
-	if (!OutArgs.ExistingManifest.IsEmpty())
-	{
-		OutArgs.ExistingManifest = FPaths::ConvertRelativePathToFull(OutArgs.ExistingManifest);
-	}
-	if (OutArgs.PublishPlanPath.IsEmpty())
-	{
-		OutArgs.PublishPlanPath = OutArgs.InputDir / ASDPublishPlanFileName;
-	}
-	OutArgs.UploadPath.RemoveFromStart(TEXT("/"));
-	OutArgs.UploadPath.RemoveFromEnd(TEXT("/"));
-
-	if (OutArgs.UploadPath.IsEmpty())
-	{
-		UE_LOGF(LogASDTool, Error, "uploadpsdbs: -UploadPath must name a prefix, not the bucket root");
-		return false;
-	}
-
-	OutArgs.MaxConcurrentUploads = FMath::Clamp(OutArgs.MaxConcurrentUploads, 1, 64);
-
-	return true;
-}
-
 //--------------------------------------------------------------------------------------------------
 // Upload planning: publish only manifest-listed artifacts, never unlisted outputs or compile scratch.
 //--------------------------------------------------------------------------------------------------
 
-static bool MakeUploadItem(const FUploadPSDBsArgs& Args, const FString& FilePath, FUploadItem& OutItem)
+static bool MakeUploadItem(const FPSDBUploadConfig& Args, const FString& FilePath, FPSDBUploadItem& OutItem)
 {
 	const int64 FileSize = IFileManager::Get().FileSize(*FilePath);
 	if (FileSize < 0)
@@ -220,7 +81,7 @@ static bool LoadManifestFile(
 }
 
 // ArtifactId covers the stored bytes, including compression when enabled.
-static bool VerifyArtifactIdentity(const FUploadItem& Item, const ASDCore::FASDPSDBManifestEntry& Entry)
+static bool VerifyArtifactIdentity(const FPSDBUploadItem& Item, const ASDCore::FASDPSDBManifestEntry& Entry)
 {
 	FIoHash ArtifactId;
 	int64 ArtifactSize = 0;
@@ -239,8 +100,7 @@ static bool VerifyArtifactIdentity(const FUploadItem& Item, const ASDCore::FASDP
 	return true;
 }
 
-// Missing outputs withhold a group; duplicate or unplanned outputs fail the publish.
-static bool SelectCompleteGroups(
+bool SelectCompleteGroups(
 	const FASDPublishPlan& PublishPlan,
 	const ASDCore::FASDPSDBManifest& Delta,
 	ASDCore::FASDPSDBManifest& OutCompleteDelta,
@@ -310,8 +170,11 @@ static bool SelectCompleteGroups(
 
 // The publish plan decides the action. The final manifest is built from the complete groups and
 // written beside the delta; only final entries absent from the baseline are uploaded.
-static bool BuildUploadPlan(const FUploadPSDBsArgs& Args, FUploadPlan& OutPlan, TArray<uint8>& OutBaselineData)
+bool BuildPSDBUploadPlan(const FPSDBUploadConfig& Args, FPSDBUploadPlan& OutPlan, TArray<uint8>& OutBaselineData)
 {
+	OutPlan = FPSDBUploadPlan();
+	OutBaselineData.Reset();
+
 	const FString ManifestPath = Args.InputDir / TEXT("manifest.json");
 	ASDCore::FASDPSDBManifest Delta;
 	TArray<uint8> DeltaData;
@@ -416,7 +279,7 @@ static bool BuildUploadPlan(const FUploadPSDBsArgs& Args, FUploadPlan& OutPlan, 
 		{
 			continue;
 		}
-		FUploadItem& Item = OutPlan.PSDBs.AddDefaulted_GetRef();
+		FPSDBUploadItem& Item = OutPlan.PSDBs.AddDefaulted_GetRef();
 		if (!MakeUploadItem(Args, Args.InputDir / Entry.Path, Item) || !VerifyArtifactIdentity(Item, Entry))
 		{
 			return false;
@@ -429,7 +292,7 @@ static bool BuildUploadPlan(const FUploadPSDBsArgs& Args, FUploadPlan& OutPlan, 
 // Upload
 //--------------------------------------------------------------------------------------------------
 
-static bool LoadCredentials(const FUploadPSDBsArgs& Args, UE::FS3ClientCredentials& OutCredentials)
+static bool LoadCredentials(const FPSDBUploadConfig& Args, UE::FS3ClientCredentials& OutCredentials)
 {
 	// FS3CredentialsProfileStore::FromFile ignores its error output and returns an empty store for
 	// an unreadable file, so check the file separately to keep the two failures distinguishable.
@@ -452,7 +315,7 @@ static bool LoadCredentials(const FUploadPSDBsArgs& Args, UE::FS3ClientCredentia
 	return true;
 }
 
-static bool UploadItem(UE::FS3Client& Client, const FString& Bucket, const FUploadItem& Item)
+static bool UploadItem(UE::FS3Client& Client, const FString& Bucket, const FPSDBUploadItem& Item)
 {
 	TArray<uint8> Data;
 	if (!FFileHelper::LoadFileToArray(Data, *Item.LocalPath))
@@ -497,7 +360,7 @@ static bool UploadItem(UE::FS3Client& Client, const FString& Bucket, const FUplo
 }
 
 // Shares one client across a fixed set of workers, the same shape the IAS uploader uses.
-static bool UploadItems(UE::FS3Client& Client, const FUploadPSDBsArgs& Args, const TArray<FUploadItem>& Items)
+static bool UploadItems(UE::FS3Client& Client, const FPSDBUploadConfig& Args, const TArray<FPSDBUploadItem>& Items)
 {
 	const int32 NumWorkers = FMath::Min(Args.MaxConcurrentUploads, Items.Num());
 
@@ -527,7 +390,7 @@ static bool UploadItems(UE::FS3Client& Client, const FUploadPSDBsArgs& Args, con
 // Verify baseline bytes against the origin and return their ETag for the conditional manifest PUT.
 static bool VerifyRemoteBaseline(
 	UE::FS3Client& Client,
-	const FUploadPSDBsArgs& Args,
+	const FPSDBUploadConfig& Args,
 	const FString& ManifestKey,
 	const TArray<uint8>& LocalBaselineData,
 	FString& OutETag)
@@ -568,7 +431,7 @@ static bool VerifyRemoteBaseline(
 
 // Create only if absent, or replace only the verified baseline ETag.
 // After an ambiguous PUT failure, matching origin bytes also establish success.
-static bool PublishManifest(UE::FS3Client& Client, const FString& Bucket, const FUploadItem& Manifest, const FString& BaselineETag)
+static bool PublishManifest(UE::FS3Client& Client, const FString& Bucket, const FPSDBUploadItem& Manifest, const FString& BaselineETag)
 {
 	TArray<uint8> Data;
 	if (!FFileHelper::LoadFileToArray(Data, *Manifest.LocalPath))
@@ -615,7 +478,7 @@ static bool PublishManifest(UE::FS3Client& Client, const FString& Bucket, const 
 	return false;
 }
 
-int32 UploadPSDBs()
+int32 RunPSDBUpload(const FPSDBUploadConfig& Args)
 {
 	// Load the SSL module here, on the game thread. FSslModule::Get() asserts IsInGameThread() only
 	// while the module is still unloaded, because it lazily calls FModuleManager::LoadModuleChecked.
@@ -623,9 +486,9 @@ int32 UploadPSDBs()
 	// thing that would touch the module, so without this warm-up that load lands on a worker thread.
 	FSslModule::Get();
 
-	FUploadPSDBsArgs Args;
-	if (!ParseArgs(Args))
+	if (Args.MaxConcurrentUploads < 1 || Args.MaxConcurrentUploads > 64)
 	{
+		UE_LOGF(LogASDTool, Error, "uploadpsdbs: MaxConcurrentUploads must be between 1 and 64 (got %d)", Args.MaxConcurrentUploads);
 		return 1;
 	}
 
@@ -635,9 +498,9 @@ int32 UploadPSDBs()
 		return 1;
 	}
 
-	FUploadPlan Plan;
+	FPSDBUploadPlan Plan;
 	TArray<uint8> BaselineData;
-	if (!BuildUploadPlan(Args, Plan, BaselineData))
+	if (!BuildPSDBUploadPlan(Args, Plan, BaselineData))
 	{
 		return 1;
 	}

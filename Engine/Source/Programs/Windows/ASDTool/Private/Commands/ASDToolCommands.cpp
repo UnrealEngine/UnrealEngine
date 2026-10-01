@@ -3,6 +3,8 @@
 #include "Commands/ASDToolCommands.h"
 
 #include "Compile/CompilePipeline.h"  
+#include "Publish/PSDBUpload.h"
+#include "Setup/ASDPublishPlan.h"
 #include "Setup/CompileJobBuilder.h"  
 
 #include "ASDPSDBDownload.h"
@@ -348,6 +350,118 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 
 	const int32 Result = RunCompilePSDBPipeline(JobList, Config);
 	return (Result == 0) ? 0 : 1;
+}
+
+// ================================================================================================
+// uploadpsdbs -- upload the compiled PSDB set and its manifest to S3.
+//
+// Usage: ASDTool uploadpsdbs -InputDir=<dir> -Bucket=<bucket> -UploadPath=<prefix>
+//          -Region=<region> -CredentialsFile=<file> -CredentialsProfile=<name>
+//          [-PublishPlan=<file>]          default: <InputDir>/publish_plan.json
+//          [-ExistingManifest=<baseline-file>]   required for Update/Replace plans
+//          [-MaxConcurrentUploads=<n>]   default: 16
+// ================================================================================================
+
+static void PrintUploadUsage()
+{
+	UE_LOGF(LogASDTool, Display, "uploadpsdbs: upload manifest.json and PSDB files to S3");
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "Required:");
+	UE_LOGF(LogASDTool, Display, "    -InputDir=<directory>       Directory containing manifest.json and PSDB files");
+	UE_LOGF(LogASDTool, Display, "    -Bucket=<bucket>            S3 bucket name");
+	UE_LOGF(LogASDTool, Display, "    -UploadPath=<prefix>        S3 object prefix");
+	UE_LOGF(LogASDTool, Display, "    -Region=<region>            AWS region");
+	UE_LOGF(LogASDTool, Display, "    -CredentialsFile=<file>     AWS credentials file");
+	UE_LOGF(LogASDTool, Display, "    -CredentialsProfile=<name>  AWS credentials profile");
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "Optional:");
+	UE_LOGF(LogASDTool, Display, "    -PublishPlan=<file>          Setup's publish plan (default: <InputDir>/publish_plan.json)");
+	UE_LOGF(LogASDTool, Display, "    -ExistingManifest=<file>     Local baseline manifest; required for Update and Replace plans");
+	UE_LOGF(LogASDTool, Display, "    -MaxConcurrentUploads=<n>    Simultaneous uploads (default: %d)", DefaultMaxConcurrentUploads);
+}
+
+static bool ParseUploadConfig(FPSDBUploadConfig& OutConfig)
+{
+	const TCHAR* CmdLine = FCommandLine::Get();
+
+	FParse::Value(CmdLine, TEXT("-InputDir="),             OutConfig.InputDir);
+	FParse::Value(CmdLine, TEXT("-Bucket="),               OutConfig.Bucket);
+	FParse::Value(CmdLine, TEXT("-UploadPath="),           OutConfig.UploadPath);
+	FParse::Value(CmdLine, TEXT("-Region="),               OutConfig.Region);
+	FParse::Value(CmdLine, TEXT("-CredentialsFile="),      OutConfig.CredentialsFile);
+	FParse::Value(CmdLine, TEXT("-CredentialsProfile="),   OutConfig.CredentialsProfile);
+	FParse::Value(CmdLine, TEXT("-ExistingManifest="),     OutConfig.ExistingManifest);
+	FParse::Value(CmdLine, TEXT("-PublishPlan="),          OutConfig.PublishPlanPath);
+	FParse::Value(CmdLine, TEXT("-MaxConcurrentUploads="), OutConfig.MaxConcurrentUploads);
+	if (FParse::Param(CmdLine, TEXT("Update")))
+	{
+		UE_LOGF(LogASDTool, Warning, "uploadpsdbs: -Update is ignored; the publish action comes from the publish plan");
+	}
+
+	auto MissingArg = [](const TCHAR* Name) -> bool
+	{
+		PrintUploadUsage();
+		UE_LOGF(LogASDTool, Error, "uploadpsdbs: %ls is required", Name);
+		return false;
+	};
+
+	if (OutConfig.InputDir.IsEmpty())
+	{
+		return MissingArg(TEXT("-InputDir"));
+	}
+	if (OutConfig.Bucket.IsEmpty())
+	{
+		return MissingArg(TEXT("-Bucket"));
+	}
+	if (OutConfig.UploadPath.IsEmpty())
+	{
+		return MissingArg(TEXT("-UploadPath"));
+	}
+	if (OutConfig.Region.IsEmpty())
+	{
+		return MissingArg(TEXT("-Region"));
+	}
+	if (OutConfig.CredentialsFile.IsEmpty())
+	{
+		return MissingArg(TEXT("-CredentialsFile"));
+	}
+	if (OutConfig.CredentialsProfile.IsEmpty())
+	{
+		return MissingArg(TEXT("-CredentialsProfile"));
+	}
+	// Normalize so relative paths can be derived by prefix removal, and so the prefix never
+	// contributes an empty key segment.
+	FPaths::NormalizeDirectoryName(OutConfig.InputDir);
+	if (!OutConfig.ExistingManifest.IsEmpty())
+	{
+		OutConfig.ExistingManifest = FPaths::ConvertRelativePathToFull(OutConfig.ExistingManifest);
+	}
+	if (OutConfig.PublishPlanPath.IsEmpty())
+	{
+		OutConfig.PublishPlanPath = OutConfig.InputDir / ASDPublishPlanFileName;
+	}
+	OutConfig.UploadPath.RemoveFromStart(TEXT("/"));
+	OutConfig.UploadPath.RemoveFromEnd(TEXT("/"));
+
+	if (OutConfig.UploadPath.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "uploadpsdbs: -UploadPath must name a prefix, not the bucket root");
+		return false;
+	}
+
+	OutConfig.MaxConcurrentUploads = FMath::Clamp(OutConfig.MaxConcurrentUploads, 1, 64);
+
+	return true;
+}
+
+int32 UploadPSDBs()
+{
+	FPSDBUploadConfig Config;
+	if (!ParseUploadConfig(Config))
+	{
+		return 1;
+	}
+	return RunPSDBUpload(Config);
 }
 
 } // namespace ASDTool

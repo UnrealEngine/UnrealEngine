@@ -6,6 +6,7 @@
 #include <atomic>
 #include "Commands/ASDToolCommands.h"
 
+#include "Publish/PSDBPublication.h"
 #include "Setup/ASDCompileJobList.h"
 #include "Setup/CompileInputs.h"
 #include "DDCCacheKey.h"
@@ -99,9 +100,12 @@ const TCHAR* DispatchModeToString(EDispatchMode Mode)
 {
 	switch (Mode)
 	{
-	case EDispatchMode::Local: return TEXT("Local");
-	case EDispatchMode::UBA:   return TEXT("UBA");
-	default:                   return TEXT("Unknown");
+	case EDispatchMode::Local:
+		return TEXT("Local");
+	case EDispatchMode::UBA:
+		return TEXT("UBA");
+	default:
+		return TEXT("Unknown");
 	}
 }
 
@@ -201,7 +205,6 @@ struct FJobState
 	int64   PSDBSize    = 0;
 	FIoHash ArtifactId;
 	int64   ArtifactSize = 0;
-	FString PublishedPath;         // Staged PSDBData/<PublishFolderId>/<Name> location; empty until staged.
 	int32  NumCompiled  = 0;
 	FCompileReport Report;
 	bool   bValidateCompileReport = true;
@@ -393,7 +396,7 @@ static void ComputeCacheKeysParallel(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeCacheKeysParallel);
 	OutKeys.SetNum(SODBEntries.Num());
-	ParallelFor(SODBEntries.Num(), [&](int32 i)
+	ParallelFor(SODBEntries.Num(), [&SODBEntries, &GlobalInputHash, &OutKeys](int32 i)
 	{
 		OutKeys[i] = ComposePSODecCacheKey(GlobalInputHash, SODBEntries[i]);
 	});
@@ -455,7 +458,10 @@ static void KickExistenceCheck(FJobState& S, UE::Tasks::FTaskEvent ExistsDone)
 	const int32 NumKeys = Requests.Num();
 	Async(EAsyncExecution::Thread, [Owner = MoveTemp(Owner), ExistsDone, ExistsTimeoutSec, NumKeys]() mutable
 	{
-		ON_SCOPE_EXIT { ExistsDone.Trigger(); };
+		ON_SCOPE_EXIT
+		{
+			ExistsDone.Trigger();
+		};
 		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_ExistsWait);
 		const double Deadline = FPlatformTime::Seconds() + ExistsTimeoutSec;
 		while (!Owner->Poll() && FPlatformTime::Seconds() < Deadline)
@@ -664,7 +670,10 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan
 	constexpr double FetchTimeoutSec = 5.0 * 60.0;
 	Async(EAsyncExecution::Thread, [Owner = MoveTemp(Owner), FetchDone, FetchTimeoutSec]() mutable
 	{
-		ON_SCOPE_EXIT { FetchDone.Trigger(); };
+		ON_SCOPE_EXIT
+		{
+			FetchDone.Trigger();
+		};
 		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_FetchWait);
 		// Poll() returns true once all requests have completed and their callbacks have run,
 		// so State->Decoded is fully populated when we return from here on the Poll() path.
@@ -683,7 +692,10 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan
 		}
 	});
 
-	return Launch(UE_SOURCE_LOCATION, [State]() mutable { return MoveTemp(State->Decoded); }, FetchDone);
+	return Launch(UE_SOURCE_LOCATION, [State]() mutable
+	{
+		return MoveTemp(State->Decoded);
+	}, FetchDone);
 }
 
 // ================================================================================================
@@ -969,25 +981,10 @@ static void MergeAndSerializeJob(
 	}
 
 	S.Report = MoveTemp(CompileResult.Report);
-	S.NumTransientFailed = 0;
-	S.NumDeterministicOmitted = 0;
-	// Exe emits no per-PSO outcomes; its exact-membership check already makes omissions fatal.
-	for (const FCompileOutcomeRecord& Outcome : S.Report.Outcomes)
-	{
-		if (Outcome.Outcome == ECompileOutcome::Succeeded || Outcome.Outcome == ECompileOutcome::SkippedUnsupported)
-		{
-			continue;
-		}
-		if (Outcome.Outcome == ECompileOutcome::CompilerFailure && IsTransientCompileHResult(Outcome.HResult))
-		{
-			++S.NumTransientFailed;
-		}
-		else
-		{
-			// MalformedInput is deterministic even if its HRESULT happens to be transient.
-			++S.NumDeterministicOmitted;
-		}
-	}
+	FPSDBJobCounts Counts;
+	CountFailureOutcomes(S.Report.Outcomes, Counts);
+	S.NumTransientFailed = Counts.NumTransientFailed;
+	S.NumDeterministicOmitted = Counts.NumDeterministicOmitted;
 	if (S.Report.bFatal && !WriteCompileReport(Job.OutputPath + TEXT(".report.json"), S.Report))
 	{
 		UE_LOGF(LogASDTool, Error, "Failed to persist fatal merge report: %ls", *Job.OutputPath);
@@ -1018,14 +1015,14 @@ static void MergeAndSerializeJob(
 	TArray<FPSDBEntry> AllEntries = MoveTemp(CachedEntries);
 	AllEntries.Append(MoveTemp(CompiledEntries));
 
-	// Unsupported skips are counted here, not in NumDeterministicOmitted. DDC hits that fail to fetch or decode have no outcome record, so retain the written-count safety net.
-	const int32 NumExpectedWritten = S.Plan.NumTotalPSOs - S.Report.NumSkippedUnsupported - S.NumDeterministicOmitted;
-	const int32 NumDdcShortfall = FMath::Max(0, S.Plan.NumHits - S.NumDecoded);
-	const bool bDeterministicEmpty = AllEntries.IsEmpty()
-		&& !S.Report.bFatal
-		&& S.NumTransientFailed == 0
-		&& NumDdcShortfall == 0
-		&& NumExpectedWritten == 0;
+	Counts.NumTotalPSOs = S.Plan.NumTotalPSOs;
+	Counts.NumSkippedUnsupported = S.Report.NumSkippedUnsupported;
+	Counts.NumCacheHits = S.Plan.NumHits;
+	Counts.NumCacheDecoded = S.NumDecoded;
+	Counts.bFatal = S.Report.bFatal;
+	const int32 NumExpectedWritten = Counts.GetExpectedWritten();
+	const int32 NumDdcShortfall = Counts.GetCacheShortfall();
+	const bool bDeterministicEmpty = IsDeterministicEmptyResult(Counts, AllEntries.Num());
 
 	if (S.Report.bFatal)
 	{
@@ -1033,7 +1030,7 @@ static void MergeAndSerializeJob(
 	}
 	else if (AllEntries.IsEmpty() && !bDeterministicEmpty)
 	{
-		S.bPartial = S.NumTransientFailed > 0 || NumDdcShortfall > 0 || NumExpectedWritten > 0;
+		S.bPartial = IsPartialResult(Counts, 0);
 		UE_LOGF(LogASDTool, Error, "  No complete PSDB entries to write for: %ls", *Job.OutputPath);
 		if (S.bPartial)
 		{
@@ -1062,7 +1059,7 @@ static void MergeAndSerializeJob(
 			{
 				UE_LOGF(LogASDTool, Error, "  Failed to hash serialized PSDB: %ls", *Job.OutputPath);
 			}
-			if (S.NumTransientFailed > 0 || NumDdcShortfall > 0 || S.NumWritten < NumExpectedWritten)
+			if (IsPartialResult(Counts, S.NumWritten))
 			{
 				S.bPartial = true;
 				const int32 NumUnaccounted = FMath::Max(0, NumExpectedWritten - S.NumWritten);
@@ -1227,7 +1224,10 @@ static bool PlanAndDispatchJob(
 		}
 
 		S.CompileTimed = Launch(UE_SOURCE_LOCATION,
-			[&S] { S.CompileSeconds = FPlatformTime::Seconds() - S.SubmitTime; },
+			[&S]
+			{
+				S.CompileSeconds = FPlatformTime::Seconds() - S.SubmitTime;
+			},
 			Prerequisites(S.CompileTask));
 	}, Prerequisites(ExistsDone));
 
@@ -1257,19 +1257,28 @@ static void ScheduleJobFinalization(
 
 	const double FetchStart = FPlatformTime::Seconds();
 	FTask FetchTimed = Launch(UE_SOURCE_LOCATION,
-		[&S, FetchStart] { S.FetchSeconds = FPlatformTime::Seconds() - FetchStart; },
+		[&S, FetchStart]
+		{
+			S.FetchSeconds = FPlatformTime::Seconds() - FetchStart;
+		},
 		Prerequisites(S.FetchTask));
 
 	if (Config.bSerialMergeAndCompression)
 	{
 		S.MergeTask = MergePipe.Launch(UE_SOURCE_LOCATION,
-			[&S, &PutOwner, &PutLock] { MergeAndSerializeJob(S, PutOwner, PutLock); },
+			[&S, &PutOwner, &PutLock]
+			{
+				MergeAndSerializeJob(S, PutOwner, PutLock);
+			},
 			Prerequisites(FetchTimed, S.CompileTimed));
 	}
 	else
 	{
 		S.MergeTask = Launch(UE_SOURCE_LOCATION,
-			[&S, &PutOwner, &PutLock] { MergeAndSerializeJob(S, PutOwner, PutLock); },
+			[&S, &PutOwner, &PutLock]
+			{
+				MergeAndSerializeJob(S, PutOwner, PutLock);
+			},
 			Prerequisites(FetchTimed, S.CompileTimed));
 	}
 
@@ -1372,54 +1381,6 @@ static void ScheduleJobFinalization(
 static bool IsJobPublishable(const FJobState& S)
 {
 	return S.bPlanOk && !S.Report.bFatal && S.bSerializeOk && S.bCompressOk && S.bWriteOk && S.bIdentityOk && !S.bPartial;
-}
-
-static FString MakeJobGroupKey(const FASDCompileJobItem& Job)
-{
-	return Job.AdapterFamily + TEXT("|") + LexToString(Job.ABI);
-}
-
-// A (family, ABI) group publishes only when every job in it is publishable, so the manifest never
-// replaces a baseline group with an incomplete set. Returns false when one group carries different
-// CompileInputsIds, which means the job list broke the setup invariant.
-static bool CollectPublishableGroups(const TArray<TUniquePtr<FJobState>>& States, TSet<FString>& OutGroups)
-{
-	TMap<FString, FIoHash> GroupInputs;
-	TSet<FString> BlockedGroups;
-	for (const TUniquePtr<FJobState>& State : States)
-	{
-		const FASDCompileJobItem& Job = *State->Job;
-		const FString GroupKey = MakeJobGroupKey(Job);
-		if (const FIoHash* ExistingInputsId = GroupInputs.Find(GroupKey))
-		{
-			if (*ExistingInputsId != Job.CompileInputsId)
-			{
-				UE_LOGF(LogASDTool, Error, "Group %ls has mixed CompileInputsIds (%ls vs %ls) at %ls",
-					*GroupKey, *LexToString(*ExistingInputsId), *LexToString(Job.CompileInputsId), *Job.OutputPath);
-				return false;
-			}
-		}
-		else
-		{
-			GroupInputs.Add(GroupKey, Job.CompileInputsId);
-		}
-		if (!IsJobPublishable(*State))
-		{
-			BlockedGroups.Add(GroupKey);
-		}
-	}
-
-	OutGroups.Reset();
-	for (const TPair<FString, FIoHash>& Pair : GroupInputs)
-	{
-		if (BlockedGroups.Contains(Pair.Key))
-		{
-			UE_LOGF(LogASDTool, Warning, "Group %ls is incomplete; withholding all of its outputs from the manifest.", *Pair.Key);
-			continue;
-		}
-		OutGroups.Add(Pair.Key);
-	}
-	return true;
 }
 
 static void LogRunSummary(
@@ -1539,7 +1500,7 @@ static void LogRunSummary(
 }
 
 // ================================================================================================
-// Job-list validation (before any job is submitted) and empty.psdb production (after all tasks join).
+// Job-list validation (before any job is submitted).
 // ================================================================================================
 
 /** Reject job lists whose outputs would clobber each other: a shared PSDB path, or (with empty PSDB
@@ -1612,276 +1573,9 @@ static bool ValidateCompileJobPaths(const FASDCompileJobList& JobList, bool bWri
 	return true;
 }
 
-/** Write one content-free empty.psdb per (AdapterFamily, ABI) pair, reusing a publishable job's
- *  metadata so the empty database shares its identity. Never compressed, so PSDBId/PSDBSize serve
- *  as both artifact and installed identity. Entries carry absolute paths; the caller makes them
- *  manifest-relative. Returns the number of pairs that failed. */
-// A group whose empty.psdb cannot be written is removed from InOutPublishableGroups so the
-// manifest never publishes a group without its seed.
-static int32 WriteEmptyPSDBs(
-	const TArray<TUniquePtr<FJobState>>& States,
-	TSet<FString>& InOutPublishableGroups,
-	TArray<ASDCore::FASDPSDBManifestEntry>& OutEntries)
-{
-	int32 NumFailed = 0;
-	TSet<FString> SeenPairs;
-	for (const TUniquePtr<FJobState>& State : States)
-	{
-		const FJobState& S = *State;
-		const FString GroupKey = MakeJobGroupKey(*S.Job);
-		if (!InOutPublishableGroups.Contains(GroupKey))
-		{
-			continue;
-		}
-
-		bool bAlreadySeen = false;
-		SeenPairs.Add(GroupKey, &bAlreadySeen);
-		if (bAlreadySeen)
-		{
-			continue;
-		}
-
-		const FString Path = FPaths::GetPath(S.Job->OutputPath) / TEXT("empty.psdb");
-		FIoHash PSDBId;
-		int64   PSDBSize = 0;
-		if (!WritePSDBEntries(Path, EPSDBBackend::Sql, S.Metadata, TConstArrayView<FPSDBEntry>()) ||
-			!ASDCore::HashFileContents(Path, PSDBId, PSDBSize))
-		{
-			UE_LOGF(LogASDTool, Error, "  Failed to write or hash empty PSDB: %ls", *Path);
-			++NumFailed;
-			InOutPublishableGroups.Remove(GroupKey);
-			continue;
-		}
-
-		UE_LOGF(LogASDTool, Display, "  Wrote empty PSDB: %ls (%lld bytes)",
-			*Path, static_cast<long long>(PSDBSize));
-
-		ASDCore::FASDPSDBManifestEntry& Entry = OutEntries.AddDefaulted_GetRef();
-		Entry.AdapterFamily = S.Job->AdapterFamily;
-		Entry.ABI          = S.Job->ABI;
-		Entry.Path         = Path;
-		Entry.ArtifactSize = PSDBSize;
-		Entry.ArtifactId   = PSDBId;
-		Entry.PSDBSize     = PSDBSize;
-		Entry.PSDBId       = PSDBId;
-		Entry.CompileInputsId = S.Job->CompileInputsId;
-		Entry.CompilerVersion = S.Job->CompilerVersion;
-	}
-	return NumFailed;
-}
-
-static FString MakeStagingPathKey(const FString& Path)
-{
-	FString Key = FPaths::ConvertRelativePathToFull(Path);
-	FPaths::NormalizeDirectoryName(Key);
-	return Key.ToLower();
-}
-
-// Moves every publishable output to its immutable PSDBData/<PublishFolderId>/<Name> location next
-// to the manifest. All destinations are checked before the first move because moves cannot be
-// rolled back. Identical artifacts from an earlier attempt are reused; differing content fails.
-// Moved-from family/ABI directories are removed once empty, without leaving the output root.
-static bool StagePublishedOutputs(
-	const FCompilePSDBPipelineConfig& Config,
-	TArray<TUniquePtr<FJobState>>& States,
-	const TSet<FString>& PublishableGroups,
-	TArray<ASDCore::FASDPSDBManifestEntry>& EmptyEntries)
-{
-	struct FStagedMove
-	{
-		FString Source;
-		FString Destination;
-		FString* PathToUpdate = nullptr;
-		FIoHash ArtifactId;
-		int64 ArtifactSize = 0;
-		bool bReuseDestination = false;
-	};
-
-	const FString PublishRoot = FPaths::GetPath(Config.ManifestPath);
-	TArray<FStagedMove> Moves;
-	for (TUniquePtr<FJobState>& State : States)
-	{
-		FJobState& S = *State;
-		if (!PublishableGroups.Contains(MakeJobGroupKey(*S.Job)))
-		{
-			continue;
-		}
-		FStagedMove& Move = Moves.AddDefaulted_GetRef();
-		Move.Source = S.Job->OutputPath;
-		Move.Destination = PublishRoot / MakePublishedPSDBPath(
-			S.Job->CompileInputsId, S.ArtifactId, FPaths::GetCleanFilename(S.Job->OutputPath));
-		Move.PathToUpdate = &S.PublishedPath;
-		Move.ArtifactId = S.ArtifactId;
-		Move.ArtifactSize = S.ArtifactSize;
-	}
-	for (ASDCore::FASDPSDBManifestEntry& Entry : EmptyEntries)
-	{
-		FStagedMove& Move = Moves.AddDefaulted_GetRef();
-		Move.Source = Entry.Path;
-		Move.Destination = PublishRoot / MakePublishedPSDBPath(
-			Entry.CompileInputsId, Entry.ArtifactId, FPaths::GetCleanFilename(Entry.Path));
-		Move.PathToUpdate = &Entry.Path;
-		Move.ArtifactId = Entry.ArtifactId;
-		Move.ArtifactSize = Entry.ArtifactSize;
-	}
-
-	TSet<FString> Destinations;
-	for (FStagedMove& Move : Moves)
-	{
-		bool bDuplicate = false;
-		Destinations.Add(MakeStagingPathKey(Move.Destination), &bDuplicate);
-		if (bDuplicate)
-		{
-			UE_LOGF(LogASDTool, Error, "Staged PSDB destination already taken: %ls (from %ls)", *Move.Destination, *Move.Source);
-			return false;
-		}
-		if (!FPaths::FileExists(Move.Source))
-		{
-			UE_LOGF(LogASDTool, Error, "PSDB output to stage is missing: %ls", *Move.Source);
-			return false;
-		}
-		if (FPaths::FileExists(Move.Destination))
-		{
-			FIoHash SourceHash;
-			FIoHash DestinationHash;
-			int64 SourceSize = 0;
-			int64 DestinationSize = 0;
-			if (!ASDCore::HashFileContents(Move.Source, SourceHash, SourceSize)
-				|| !ASDCore::HashFileContents(Move.Destination, DestinationHash, DestinationSize)
-				|| SourceHash != Move.ArtifactId || SourceSize != Move.ArtifactSize
-				|| DestinationHash != Move.ArtifactId || DestinationSize != Move.ArtifactSize)
-			{
-				UE_LOGF(LogASDTool, Error, "Existing staged PSDB does not match the expected artifact: %ls (from %ls)", *Move.Destination, *Move.Source);
-				return false;
-			}
-			Move.bReuseDestination = true;
-		}
-	}
-
-	TSet<FString> SourceDirectories;
-	for (FStagedMove& Move : Moves)
-	{
-		if (Move.bReuseDestination)
-		{
-			if (MakeStagingPathKey(Move.Source) != MakeStagingPathKey(Move.Destination)
-				&& !IFileManager::Get().Delete(*Move.Source, /*RequireExists=*/true))
-			{
-				UE_LOGF(LogASDTool, Error, "Failed to remove redundant PSDB source: %ls", *Move.Source);
-				return false;
-			}
-		}
-		else if (!IFileManager::Get().Move(*Move.Destination, *Move.Source, /*Replace=*/false))
-		{
-			UE_LOGF(LogASDTool, Error, "Failed to stage PSDB %ls -> %ls", *Move.Source, *Move.Destination);
-			return false;
-		}
-		*Move.PathToUpdate = Move.Destination;
-		SourceDirectories.Add(FPaths::GetPath(Move.Source));
-	}
-
-	const FString OutputRoot = FPaths::ConvertRelativePathToFull(Config.OutputDir.IsEmpty() ? PublishRoot : Config.OutputDir);
-	const FString OutputRootKey = MakeStagingPathKey(OutputRoot);
-	for (const FString& SourceDirectory : SourceDirectories)
-	{
-		// Non-tree deletes fail on non-empty directories, which keeps failed outputs and reports.
-		FString Directory = FPaths::ConvertRelativePathToFull(SourceDirectory);
-		while (MakeStagingPathKey(Directory) != OutputRootKey && FPaths::IsUnderDirectory(Directory, OutputRoot)
-			&& IFileManager::Get().DeleteDirectory(*Directory, /*RequireExists=*/false, /*Tree=*/false))
-		{
-			Directory = FPaths::GetPath(Directory);
-		}
-	}
-
-	UE_LOGF(LogASDTool, Display, "Staged %d PSDB file(s) under %ls", Moves.Num(), *(PublishRoot / TEXT("PSDBData")));
-	return true;
-}
-
 // ================================================================================================
 // Public API -- Host-side PSDB compilation pipeline.
 // ================================================================================================
-
-static bool MakeManifestPathRelative(FString& Path, const FString& ManifestPath)
-{
-	if (!FPaths::MakePathRelativeTo(Path, *ManifestPath))
-	{
-		UE_LOGF(LogASDTool, Error, "Could not make PSDB path '%ls' relative to manifest '%ls'", *Path, *ManifestPath);
-		return false;
-	}
-	Path.ReplaceInline(TEXT("\\"), TEXT("/"));
-	return true;
-}
-
-static bool WritePipelineManifest(
-	const FASDCompileJobList& JobList,
-	const FCompilePSDBPipelineConfig& Config,
-	const TArray<TUniquePtr<FJobState>>& States,
-	const TSet<FString>& PublishableGroups,
-	TArray<ASDCore::FASDPSDBManifestEntry>& EmptyEntries)
-{
-	ASDCore::FASDPSDBManifest Manifest;
-	Manifest.SourceBuild = Config.SourceBuild;
-	Manifest.Identity = JobList.AppDesc;
-	bool bManifestSODBIdSet = false;
-	for (const TUniquePtr<FJobState>& State : States)
-	{
-		const FJobState& S = *State;
-		if (!PublishableGroups.Contains(MakeJobGroupKey(*S.Job)))
-		{
-			continue;
-		}
-		if (S.SODBId.IsZero())
-		{
-			UE_LOGF(LogASDTool, Error, "PSDB manifest entry has no valid SODB ID: %ls", *S.Job->OutputPath);
-			return false;
-		}
-		ASDCore::FASDPSDBManifestEntry& Entry = Manifest.Files.AddDefaulted_GetRef();
-		Entry.AdapterFamily = S.Job->AdapterFamily;
-		Entry.ABI = S.Job->ABI;
-		// The base is the manifest FILE path: MakePathRelativeTo strips its last component.
-		Entry.Path = S.PublishedPath;
-		if (!MakeManifestPathRelative(Entry.Path, Config.ManifestPath))
-		{
-			return false;
-		}
-		Entry.ArtifactSize = S.ArtifactSize;
-		Entry.ArtifactId = S.ArtifactId;
-		Entry.PSDBSize = S.PSDBSize;
-		Entry.PSDBId = S.PSDBId;
-		Entry.CompileInputsId = S.Job->CompileInputsId;
-		Entry.CompilerVersion = S.Job->CompilerVersion;
-		if (!bManifestSODBIdSet)
-		{
-			Manifest.SODBId = S.SODBId;
-			bManifestSODBIdSet = true;
-		}
-		else if (Manifest.SODBId != S.SODBId)
-		{
-			UE_LOGF(LogASDTool, Error, "PSDB manifest contains multiple source SODB IDs");
-			return false;
-		}
-	}
-	for (ASDCore::FASDPSDBManifestEntry& EmptyEntry : EmptyEntries)
-	{
-		if (!MakeManifestPathRelative(EmptyEntry.Path, Config.ManifestPath))
-		{
-			return false;
-		}
-		Manifest.Files.Add(MoveTemp(EmptyEntry));
-	}
-	if (Manifest.Files.IsEmpty() || !bManifestSODBIdSet)
-	{
-		UE_LOGF(LogASDTool, Error, "No PSDBs available to publish; not writing manifest: %ls", *Config.ManifestPath);
-		return false;
-	}
-	FString Error;
-	if (!ASDCore::WriteASDPSDBManifest(Config.ManifestPath, Manifest, Error))
-	{
-		UE_LOGF(LogASDTool, Error, "Failed to write PSDB manifest: %ls", *Error);
-		return false;
-	}
-	UE_LOGF(LogASDTool, Display, "Wrote PSDB manifest with %d file(s): %ls", Manifest.Files.Num(), *Config.ManifestPath);
-	return true;
-}
 
 static void CleanupHostTemps(
 	TMap<FString, FSharedSODBSplit>& SharedSplits,
@@ -2012,10 +1706,15 @@ static UE::Tasks::FTaskEvent ScheduleCompileJobs(
 					S.Complete.Trigger();
 					return;
 				}
-				AddNested(Launch(UE_SOURCE_LOCATION, [&S, Finalize] { Finalize(S); }, S.ExistsTask));
+				AddNested(Launch(UE_SOURCE_LOCATION, [&S, Finalize]
+				{
+					Finalize(S);
+				}, S.ExistsTask));
 			}, Previous);
 			JobsComplete.AddPrerequisites(PlanTask);
-			Previous = Launch(UE_SOURCE_LOCATION, [] {}, Prerequisites(PlanTask, S.Complete));
+			Previous = Launch(UE_SOURCE_LOCATION, []
+			{
+			}, Prerequisites(PlanTask, S.Complete));
 		}
 		JobsComplete.AddPrerequisites(Previous);
 	}
@@ -2198,47 +1897,46 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	PutOwner.Wait();
 	const double PutWaitSeconds = FPlatformTime::Seconds() - PutWaitStart;
 	int32 NumEmptyPSDBFailures = 0;
-	TArray<ASDCore::FASDPSDBManifestEntry> EmptyEntries;
-
-	const bool bProfileMismatch = HasProfileVersionMismatch();
-	int32 NumManifestFailures = bProfileMismatch ? 1 : 0;
-	if (bProfileMismatch)
+	int32 NumManifestFailures = 0;
+	if (HasProfileVersionMismatch())
 	{
+		// A run that cannot publish must not leave a fresh empty.psdb behind.
 		UE_LOGF(LogASDTool, Error,
 			"Application profile version mismatch detected during compilation; not publishing the PSDB manifest.");
-	}
-
-	TSet<FString> PublishableGroups;
-	const bool bGroupsOk = CollectPublishableGroups(States, PublishableGroups);
-	const bool bNoPublishable = bGroupsOk && !States.IsEmpty() && PublishableGroups.IsEmpty();
-	if (!bGroupsOk)
-	{
 		NumManifestFailures = 1;
 	}
-	else if (bNoPublishable)
+	else
 	{
-		NumManifestFailures = 1;
-		UE_LOGF(LogASDTool, Error, "No (family, ABI) group is publishable; skipping empty-PSDB and manifest writes.");
-	}
-
-	// A run that cannot publish must not leave a fresh empty.psdb behind.
-	bool bCanPublish = !bProfileMismatch && bGroupsOk && !bNoPublishable;
-	if (bCanPublish && Config.bWriteEmptyPSDB)
-	{
-		NumEmptyPSDBFailures = WriteEmptyPSDBs(States, PublishableGroups, EmptyEntries);
-		if (PublishableGroups.IsEmpty())
+		TArray<FPSDBPublishJob> PublishJobs;
+		PublishJobs.Reserve(States.Num());
+		for (const TUniquePtr<FJobState>& State : States)
 		{
-			UE_LOGF(LogASDTool, Error, "No (family, ABI) group remains publishable after empty-PSDB generation.");
-			NumManifestFailures = 1;
-			bCanPublish = false;
+			const FJobState& S = *State;
+			FPSDBPublishJob& PublishJob = PublishJobs.AddDefaulted_GetRef();
+			PublishJob.AdapterFamily = S.Job->AdapterFamily;
+			PublishJob.ABI = S.Job->ABI;
+			PublishJob.CompileInputsId = S.Job->CompileInputsId;
+			PublishJob.CompilerVersion = S.Job->CompilerVersion;
+			PublishJob.OutputPath = S.Job->OutputPath;
+			PublishJob.Metadata = S.Metadata;
+			PublishJob.SODBId = S.SODBId;
+			PublishJob.PSDBId = S.PSDBId;
+			PublishJob.PSDBSize = S.PSDBSize;
+			PublishJob.ArtifactId = S.ArtifactId;
+			PublishJob.ArtifactSize = S.ArtifactSize;
+			PublishJob.bPublishable = IsJobPublishable(S);
 		}
-	}
 
-	if (bCanPublish && !JobList.Jobs.IsEmpty() && !Config.ManifestPath.IsEmpty())
-	{
-		const bool bManifestOk = StagePublishedOutputs(Config, States, PublishableGroups, EmptyEntries)
-			&& WritePipelineManifest(JobList, Config, States, PublishableGroups, EmptyEntries);
-		NumManifestFailures = bManifestOk ? 0 : 1;
+		FPSDBPublishConfig PublishConfig;
+		PublishConfig.ManifestPath = Config.ManifestPath;
+		PublishConfig.OutputDir = Config.OutputDir;
+		PublishConfig.SourceBuild = Config.SourceBuild;
+		PublishConfig.Identity = JobList.AppDesc;
+		PublishConfig.bWriteEmptyPSDB = Config.bWriteEmptyPSDB;
+
+		const FPSDBPublishResult PublishResult = PublishCompletedJobs(PublishJobs, PublishConfig);
+		NumEmptyPSDBFailures = PublishResult.NumEmptyPSDBFailures;
+		NumManifestFailures = PublishResult.bSucceeded ? 0 : 1;
 	}
 
 	CleanupHostTemps(SharedSplits, States);
