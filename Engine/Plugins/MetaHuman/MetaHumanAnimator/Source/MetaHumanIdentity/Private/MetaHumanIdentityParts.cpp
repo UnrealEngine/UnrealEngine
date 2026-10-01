@@ -2489,7 +2489,34 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 											{ CombineFrameNameAndCameraViewName(GetFrameNameForConforming(ContourDataFramesFrontFirst[0], 0), DepthSuffix), FloatData }
 										};
 
-										if (!OutConformer.SetDepthInputData(ActiveFrameWithData, DepthMaps))
+										float DepthThreshold;
+										if (InPose->bAutoDepthThreshold)
+										{
+											const bool bIsIPhone = FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::iPhone11OrEarlier ||
+												FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::iPhone12 ||
+												FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::iPhone13 ||
+												FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::iPhone14OrLater ||
+												FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::OtheriOSDevice;
+
+											if (bIsIPhone)
+											{
+												DepthThreshold = 80; // Historic value for iphone captured data, was previously hardwired into titan
+												
+												UE_LOGF(LogMetaHumanIdentity, Display, "iPhone captured data detected");
+											}
+											else
+											{
+												DepthThreshold = MAX_FLT; // Dont apply any depth thresholding
+
+												UE_LOGF(LogMetaHumanIdentity, Display, "Non-iPhone captured data detected");
+											}
+										}
+										else
+										{
+											DepthThreshold = InPose->DepthThreshold;
+										}
+
+										if (!OutConformer.SetDepthInputData(ActiveFrameWithData, DepthMaps, DepthThreshold))
 										{
 											return false;
 										}

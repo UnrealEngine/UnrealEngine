@@ -42,12 +42,13 @@ namespace UE
                 * Set the depth input data for one frame.
                 * @param[in] InLandmarksDataPerCamera  The distorted landmarks for each camera.
                 * @param[in] InDepthMaps Depthmap data per (depthmap) camera.
+                * @param[in] InDepthThreshold ignore depth greater than this distance.
                 * @returns True if setting the data was successful.
                 *
                 * @warning Fails if scan data was set before.
                 */
             UE_API bool SetDepthInputData(const TMap<FString, const FFrameTrackingContourData*>& InLandmarksDataPerCamera,
-                const TMap<FString, const float*>& InDepthMaps);
+                const TMap<FString, const float*>& InDepthMaps, float InDepthThreshold);
 
             /**
             * Set the scan input data.

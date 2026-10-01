@@ -88,12 +88,13 @@ public:
      * Set the depth input data for one frame.
      * @param[in] InLandmarksDataPerCamera  The distorted landmarks for each camera.
      * @param[in] InDepthMaps Depthmap data per (depthmap) camera.
-     * @returns True if setting the data was successful.
+	 * @param[in] InDepthThreshold Depth values greater than the threshold will be ignored
+	 * @returns True if setting the data was successful.
      *
      * @warning Fails if scan data was set before.
      */
     bool SetDepthInputData(const std::map<std::string, const std::map<std::string, FaceTrackingLandmarkData>>& InLandmarksDataPerCamera,
-                           const std::map<std::string, const float*>& InDepthMaps);
+                           const std::map<std::string, const float*>& InDepthMaps, float InDepthThreshold);
 
     /**
      * Set the scan input data.

@@ -47,7 +47,7 @@ namespace Wrappers
 	}
 
 	bool FMetaHumanConformer::SetDepthInputData(const TMap<FString, const FFrameTrackingContourData*>& InLandmarksDataPerCamera,
-		const TMap<FString, const float*>& InDepthMaps)
+		const TMap<FString, const float*>& InDepthMaps, float InDepthThreshold)
 	{
 		const FScopeLock ScopeLock(&AccessMutex);
 		std::map<std::string, const unsigned char*> ImageDataMap;
@@ -97,7 +97,7 @@ namespace Wrappers
 			LandmarkMap.emplace(std::make_pair(TCHAR_TO_ANSI(*LandmarksForCamera.Key), LandmarkMapForCamera));
 		}
 
-		return Impl->CreationAPI.SetDepthInputData(LandmarkMap, DepthMapDataMap);
+		return Impl->CreationAPI.SetDepthInputData(LandmarkMap, DepthMapDataMap, InDepthThreshold);
 	}
 
 	bool FMetaHumanConformer::SetScanInputData(const TSortedMap<FString, const FFrameTrackingContourData*>& InLandmarks2DData,
@@ -234,18 +234,38 @@ namespace Wrappers
 
 		// Only execute the next steps if the previous one didn't fail
 		// note that when autoMode is true, the number of iterations is chosen by the API and the value passed in does not matter
-		bool bResult = Impl->CreationAPI.FitRigid(OutVerticesFace.GetData(), OutStackedToScanTransforms.GetData(), OutStackedToScanScales.GetData(), 10, /*autoMode=*/true);
+		bool bResult = true;
 		EIdentityErrorCode Result = EIdentityErrorCode::None;
 
 		if (bResult)
 		{
+			bResult = Impl->CreationAPI.FitRigid(OutVerticesFace.GetData(), OutStackedToScanTransforms.GetData(), OutStackedToScanScales.GetData(), 10, /*autoMode=*/true);
+
+			if (!bResult)
+			{
+				Result = EIdentityErrorCode::SolveFailed;
+			}
+		}
+
+		if (bResult)
+		{
 			bResult = Impl->CreationAPI.FitNonRigid(OutVerticesFace.GetData(), OutStackedToScanTransforms.GetData(), OutStackedToScanScales.GetData(), 10, /*autoMode=*/true);
+
+			if (!bResult)
+			{
+				Result = EIdentityErrorCode::SolveFailed;
+			}
 		}
 
 		Impl->CreationAPI.SetAutoMultiViewLandmarkMasking(true);
 		if (bResult)
 		{
 			bResult = Impl->CreationAPI.FitNonRigid(OutVerticesFace.GetData(), OutStackedToScanTransforms.GetData(), OutStackedToScanScales.GetData(), NumNonRigidFitIterations, /*autoMode=*/false);
+
+			if (!bResult)
+			{
+				Result = EIdentityErrorCode::SolveFailed;
+			}
 		}
 
 
@@ -291,7 +311,7 @@ namespace Wrappers
 				bResult = Impl->CreationAPI.FitPerVertex(OutVerticesFace.GetData(), OutStackedToScanTransforms.GetData(), OutStackedToScanScales.GetData(), 15, TCHAR_TO_ANSI(*InDebuggingDataFolder));
 			}
 
-			if (!bResult)
+			if (!bResult && Result == EIdentityErrorCode::None)
 			{
 				Result = EIdentityErrorCode::FitEyesFailed;
 			}
@@ -307,7 +327,7 @@ namespace Wrappers
 			OutVerticesLeftEye = {};
 			OutVerticesRightEye = {};
 
-			if (!bResult)
+			if (!bResult && Result == EIdentityErrorCode::None)
 			{
 				Result = EIdentityErrorCode::SolveFailed;
 			}
