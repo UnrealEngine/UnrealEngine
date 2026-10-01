@@ -182,7 +182,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(MegaLightsVisualizeHardwareRayTracing)
 		}
 		#endif
 
-		float3 OutputColor = VisualizeTonemap(EvaluateSkyRadiance(Ray.Direction));
+		float3 OutputColor = VisualizeTonemap(EvaluateSkyRadiance(Ray.Direction) * View.PreExposure);
 
 		if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SHADOW_CASTERS)
 		{

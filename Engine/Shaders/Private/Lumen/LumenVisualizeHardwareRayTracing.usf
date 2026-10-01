@@ -657,6 +657,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 			OutputScreenCoord,
 			ViewportUV,
 			Ray.Direction,
+			Result.bIsHit,
 			TraceResult.Lighting);
 
 		RWRadiance[OutputScreenCoord] = TraceResult.Lighting;

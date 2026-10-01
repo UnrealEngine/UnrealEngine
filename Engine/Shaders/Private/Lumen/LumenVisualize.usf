@@ -166,6 +166,7 @@ void VisualizeQuadsCS(
 		OutputScreenCoord,
 		ViewportUV,
 		CameraVector,
+		bHit,
 		FinalColor.xyz);
 
 	RWSceneColor[OutputScreenCoord] = FinalColor;
