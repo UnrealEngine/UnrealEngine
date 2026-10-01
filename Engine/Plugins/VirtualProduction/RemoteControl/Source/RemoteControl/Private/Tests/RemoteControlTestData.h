@@ -105,3 +105,43 @@ public:
 	UPROPERTY()
 	TMap<FString, FColor> StringColorMap;
 };
+
+/**
+ * Properties are EditDefaultsOnly so instance access is only granted through a setter,
+ * and have a native Getter so read access doesn't mask the write access result.
+ */
+UCLASS()
+class URemoteControlSetterTestObject : public UObject
+{
+public:
+	GENERATED_BODY()
+
+	int32 GetMetadataOnlySetterValue() const { return MetadataOnlySetterValue; }
+
+	int32 GetMetadataAndConventionSetterValue() const { return MetadataAndConventionSetterValue; }
+
+	int32 GetConventionSetterValue() const { return ConventionSetterValue; }
+
+	/** Only reachable through the BlueprintSetter metadata, which doesn't exist in packaged builds. */
+	UFUNCTION(BlueprintSetter)
+	void ApplyMetadataOnlySetterValue(int32 NewValue) { MetadataOnlySetterValue = NewValue; }
+
+	UFUNCTION(BlueprintSetter)
+	void ApplyMetadataAndConventionSetterValue(int32 NewValue) { MetadataAndConventionSetterValue = NewValue; }
+
+	/** Found by name in packaged builds, where ApplyMetadataAndConventionSetterValue is not. */
+	UFUNCTION()
+	void SetMetadataAndConventionSetterValue(int32 NewValue) { MetadataAndConventionSetterValue = NewValue; }
+
+	UFUNCTION()
+	void SetConventionSetterValue(int32 NewValue) { ConventionSetterValue = NewValue; }
+
+	UPROPERTY(EditDefaultsOnly, Getter, BlueprintSetter = ApplyMetadataOnlySetterValue, Category = "RC")
+	int32 MetadataOnlySetterValue = 0;
+
+	UPROPERTY(EditDefaultsOnly, Getter, BlueprintSetter = ApplyMetadataAndConventionSetterValue, Category = "RC")
+	int32 MetadataAndConventionSetterValue = 0;
+
+	UPROPERTY(EditDefaultsOnly, Getter, Category = "RC")
+	int32 ConventionSetterValue = 0;
+};

@@ -464,10 +464,12 @@ namespace RemoteControlPropertyUtilities
 		return NAME_None;	
 	}
 
-	static UFunction* FindSetterFunctionInternal(const FProperty* Property, UClass* OwnerClass)
+	static UFunction* FindSetterFunctionInternal(const FProperty* Property, UClass* OwnerClass, bool bInEmulatePackaged)
 	{
+		TMap<TWeakFieldPtr<const FProperty>, TWeakObjectPtr<UFunction>>& SetterCache = bInEmulatePackaged ? CachedEmulatedPackagedSetterFunctions : CachedSetterFunctions;
+
 		// Check if the property setter is already cached.
-		const TWeakObjectPtr<UFunction> SetterPtr = CachedSetterFunctions.FindRef(Property);
+		const TWeakObjectPtr<UFunction> SetterPtr = SetterCache.FindRef(Property);
 		if (SetterPtr.IsValid())
 		{
 			return SetterPtr.Get();
@@ -494,20 +496,23 @@ namespace RemoteControlPropertyUtilities
 			}
 		}
 #if WITH_EDITOR
-		if(SetterName.IsEmpty())
+		if (!bInEmulatePackaged)
 		{
-			SetterName = Property->GetMetaData(*NAME_BlueprintSetter.ToString());
-		}
-		
-		if (!SetterName.IsEmpty())
-		{
-			SetterFunction = OwnerClass->FindFunctionByName(*SetterName);
-		}
-		else
-		{
-			if (CommonPropertiesToFunctions.Contains(Property->GetFName()))
+			if(SetterName.IsEmpty())
 			{
-				SetterFunction = OwnerClass->FindFunctionByName(*CommonPropertiesToFunctions[Property->GetFName()].ToString());
+				SetterName = Property->GetMetaData(*NAME_BlueprintSetter.ToString());
+			}
+
+			if (!SetterName.IsEmpty())
+			{
+				SetterFunction = OwnerClass->FindFunctionByName(*SetterName);
+			}
+			else
+			{
+				if (CommonPropertiesToFunctions.Contains(Property->GetFName()))
+				{
+					SetterFunction = OwnerClass->FindFunctionByName(*CommonPropertiesToFunctions[Property->GetFName()].ToString());
+				}
 			}
 		}
 #endif
@@ -539,7 +544,7 @@ namespace RemoteControlPropertyUtilities
 
 		if (SetterFunction && FindSetterArgument(SetterFunction, Property))
 		{
-			CachedSetterFunctions.Add(Property, SetterFunction);
+			SetterCache.Add(Property, SetterFunction);
 		}
 		else
 		{
@@ -550,7 +555,7 @@ namespace RemoteControlPropertyUtilities
 		return SetterFunction;
 	}
 
-	static UFunction* FindSetterFunction(const FProperty* Property, UClass* OwnerClass)
+	static UFunction* FindSetterFunction(const FProperty* Property, UClass* OwnerClass, bool bInEmulatePackaged)
 	{
 		// UStruct properties cannot have setters.
 		if (!ensure(Property) || !Property->GetOwnerClass())
@@ -561,12 +566,12 @@ namespace RemoteControlPropertyUtilities
 		UFunction* SetterFunction = nullptr;
 		if (OwnerClass && OwnerClass != Property->GetOwnerClass())
 		{
-			SetterFunction = FindSetterFunctionInternal(Property, OwnerClass);
+			SetterFunction = FindSetterFunctionInternal(Property, OwnerClass, bInEmulatePackaged);
 		}
 		
 		if (!SetterFunction)
 		{
-			SetterFunction = FindSetterFunctionInternal(Property, Property->GetOwnerClass());
+			SetterFunction = FindSetterFunctionInternal(Property, Property->GetOwnerClass(), bInEmulatePackaged);
 		}
 		
 		return SetterFunction;

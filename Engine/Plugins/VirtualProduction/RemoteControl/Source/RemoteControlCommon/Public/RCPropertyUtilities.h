@@ -14,6 +14,8 @@
 namespace RemoteControlPropertyUtilities
 {
 	static TMap<TWeakFieldPtr<const FProperty>, TWeakObjectPtr<UFunction>> CachedSetterFunctions;
+	/** Kept apart from CachedSetterFunctions since emulated packaged lookups can resolve to a different setter. */
+	static TMap<TWeakFieldPtr<const FProperty>, TWeakObjectPtr<UFunction>> CachedEmulatedPackagedSetterFunctions;
 	static const FName NAME_BlueprintGetter(TEXT("BlueprintGetter"));
 	static const FName NAME_BlueprintSetter(TEXT("BlueprintSetter"));
 
@@ -162,9 +164,13 @@ namespace RemoteControlPropertyUtilities
 	/** LightComponent derived components use a lot of property setters, without specifying BlueprintSetter, so handle here.  */
 	static FName FindLightSetterFunctionInternal(const FProperty* Property, UClass* OwnerClass);
 
-	static UFunction* FindSetterFunctionInternal(const FProperty* Property, UClass* OwnerClass);
-	
-	static UFunction* FindSetterFunction(const FProperty* Property, UClass* OwnerClass = nullptr);
+	static UFunction* FindSetterFunctionInternal(const FProperty* Property, UClass* OwnerClass, bool bInEmulatePackaged = false);
+
+	/**
+	 * Finds the setter function to use for the given property.
+	 * @param bInEmulatePackaged In editor, only find the setter a packaged build would find.
+	 */
+	static UFunction* FindSetterFunction(const FProperty* Property, UClass* OwnerClass = nullptr, bool bInEmulatePackaged = false);
 }
 
 #include "RCPropertyUtilities.inl"

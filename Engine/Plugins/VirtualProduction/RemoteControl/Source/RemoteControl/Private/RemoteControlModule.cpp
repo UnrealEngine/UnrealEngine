@@ -141,120 +141,6 @@ namespace RemoteControlUtil
 	}
 #endif
 
-	// Todo: Temporary fork of RemoteControlPropertyUtilities::FindSetterFunctionInternal for hotfix. Merge in main.
-	static UFunction* FindSetterFunctionInternal_TMP(const FProperty* Property, UClass* OwnerClass)
-	{
-		using namespace RemoteControlPropertyUtilities;
-
-		// Check if the property setter is already cached.
-		const TWeakObjectPtr<UFunction> SetterPtr = CachedSetterFunctions.FindRef(Property);
-		if (SetterPtr.IsValid())
-		{
-			return SetterPtr.Get();
-		}
-
-		static const FName RelativeLocationPropertyName = USceneComponent::GetRelativeLocationPropertyName();
-		static const FName RelativeRotationPropertyName = USceneComponent::GetRelativeRotationPropertyName();
-		static const FName RelativeScalePropertyName = USceneComponent::GetRelativeScale3DPropertyName();
-
-		static TMap<FName, FName> CommonPropertiesToFunctions = { 
-			{ RelativeLocationPropertyName, "K2_SetRelativeLocation"},
-			{ RelativeRotationPropertyName, "K2_SetRelativeRotation" },
-			{ RelativeScalePropertyName, "SetRelativeScale3D" }
-		};
-
-		FString SetterName;
-		UFunction* SetterFunction = nullptr;
-		if(OwnerClass->IsChildOf<ULightComponent>())
-		{
-			const FName FoundSetterName = FindLightSetterFunctionInternal(Property, OwnerClass);
-			if(!FoundSetterName.IsNone())
-			{
-				SetterName = FoundSetterName.ToString();				
-			}
-		}
-#if WITH_EDITOR
-		if (!IsEmulatePackaged()) // -- Added for hotfix
-		{
-			if(SetterName.IsEmpty())
-			{
-				SetterName = Property->GetMetaData(*NAME_BlueprintSetter.ToString());
-			}
-			if (!SetterName.IsEmpty())
-			{
-				SetterFunction = OwnerClass->FindFunctionByName(*SetterName);
-			}
-			else
-			{
-				if (CommonPropertiesToFunctions.Contains(Property->GetFName()))
-				{
-					SetterFunction = OwnerClass->FindFunctionByName(*CommonPropertiesToFunctions[Property->GetFName()].ToString());
-				}
-			}
-		}
-#endif
-
-		if(!SetterFunction)
-		{
-			FString PropertyName = Property->GetName();
-			if (Property->IsA<FBoolProperty>())
-			{
-				PropertyName.RemoveFromStart("b", ESearchCase::CaseSensitive);
-			}
-
-			static const TArray<FString> SetterPrefixes = {
-				FString("Set"),
-				FString("K2_Set"),
-				FString("BP_Set")
-			};
-
-			for (const FString& Prefix : SetterPrefixes)
-			{
-				const FName SetterFunctionName = FName(Prefix + PropertyName);
-				SetterFunction = OwnerClass->FindFunctionByName(SetterFunctionName);
-				if (SetterFunction)
-				{
-					break;
-				}
-			}
-		}
-
-		if (SetterFunction && FindSetterArgument(SetterFunction, Property))
-		{
-			CachedSetterFunctions.Add(Property, SetterFunction);
-		}
-		else
-		{
-			// Arguments are not compatible so don't use this setter.
-			SetterFunction = nullptr;
-		}
-
-		return SetterFunction;
-	}
-
-	// Todo: temporary fork of RemoteControlPropertyUtilities::FindSetterFunction for hotfix. Merge in main.
-	static UFunction* FindSetterFunction_TMP(const FProperty* Property, UClass* OwnerClass)
-	{
-		// UStruct properties cannot have setters.
-		if (!ensure(Property) || !Property->GetOwnerClass())
-		{
-			return nullptr;
-		}
-
-		UFunction* SetterFunction = nullptr;
-		if (OwnerClass && OwnerClass != Property->GetOwnerClass())
-		{
-			SetterFunction = FindSetterFunctionInternal_TMP(Property, OwnerClass);
-		}
-		
-		if (!SetterFunction)
-		{
-			SetterFunction = FindSetterFunctionInternal_TMP(Property, Property->GetOwnerClass());
-		}
-		
-		return SetterFunction;
-	}
-
 	bool PropertyModificationShouldUseSetter(const UObject* Object, FProperty* Property)
 	{
 		if (!Property || !Object)
@@ -262,7 +148,12 @@ namespace RemoteControlUtil
 			return false;
 		}
 
-		return Property->HasSetter() || !!FindSetterFunction_TMP(Property, Object->GetClass());
+#if WITH_EDITOR
+		const bool bEmulatePackaged = IsEmulatePackaged();
+#else
+		constexpr bool bEmulatePackaged = false;
+#endif
+		return Property->HasSetter() || !!RemoteControlPropertyUtilities::FindSetterFunction(Property, Object->GetClass(), bEmulatePackaged);
 	}
 
 	bool IsPropertyAllowed(const FProperty* InProperty, ERCAccess InAccessType, const UObject* InObject, bool bObjectInGamePackage, FString* OutError)
@@ -2445,7 +2336,7 @@ bool FRemoteControlModule::PropertySupportsRawModificationWithoutEditor(FPropert
 #if WITH_EDITOR
 	TGuardValue EmulatePackagedGuard(RemoteControlUtil::GEmulatePackagedAccess, bInGameOrPackage);
 #endif
-	return Property && (RemoteControlUtil::IsPropertyAllowed(Property, ERCAccess::WRITE_ACCESS, nullptr, bInGameOrPackage, nullptr) || !!RemoteControlPropertyUtilities::FindSetterFunction(Property, OwnerClass));
+	return Property && (RemoteControlUtil::IsPropertyAllowed(Property, ERCAccess::WRITE_ACCESS, nullptr, bInGameOrPackage, nullptr) || !!RemoteControlPropertyUtilities::FindSetterFunction(Property, OwnerClass, bInGameOrPackage));
 }
 
 bool FRemoteControlModule::PropertySupportsRawModification(FProperty* InProperty, const UObject* InObject, const bool bInWithEditor, FString* OutError) const
