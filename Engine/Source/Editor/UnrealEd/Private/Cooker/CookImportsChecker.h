@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/StringFwd.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/ThreadSingleton.h"
@@ -127,6 +128,10 @@ struct FEDLCookChecker
 	 * per-platform reporting functions on the returned instance.
 	 */
 	static FEDLCookChecker AccumulateAndClear();
+
+	/** Get a list of every package that will be reported as referenced by hard or soft import but uncooked. */
+	TSet<FName> GetReferencedUncookedPackages(UCookOnTheFlyServer& COTFS,
+		const ITargetPlatform* InTargetPlatform) const;
 	/**
 	 * Report ImportPackageName -> MissingPackageName pairs for every Importer package that was cooked but has
 	 * SoftObjectPaths to target packages that were omitted from the cook.

@@ -1023,9 +1023,6 @@ public:
 	/** Is the local CookOnTheFlyServer ONLY cooking a DLC plugin, ignoring all references outside the plugin path? */
 	UNREALED_API bool IsCookingDLCPluginOnly() const;
 
-	/** Return whether EDLCookInfo verification has NOT been rendered useless by settings such as CookFilter. */
-	UNREALED_API bool ShouldVerifyEDLCookInfo() const;
-
 protected:
 	// FExec interface used in the editor
 	UNREALED_API virtual bool Exec_Editor(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
@@ -1072,10 +1069,22 @@ private:
 	void GenerateInitialRequests(FBeginCookContext& BeginContext);
 	/** If cooking DLC, initialize cooked PackageDatas for all of the packages cooked by the base release. */
 	void RecordDLCPackagesFromBaseGame(FBeginCookContext& BeginContext);
+	/**
+	 * If cooking DLC that skipped load of basegame packages for performance, selectively load the basegame package
+	 * list and report which of the PossiblePackages exist in the basegame.
+	 */
+	void SelectivelyRecordDLCPackagesFromBaseGame(const TSet<FName>& PossiblePackages,
+		const ITargetPlatform* TargetPlatform);
+
 	void RegisterCookByTheBookDelegates();
 	void UnregisterCookByTheBookDelegates();
-	/** Start the collection of EDL diagnostics for the cook, if applicable. */
-	void BeginCookEDLCookInfo(FBeginCookContext& BeginContext);
+	/** Return whether Content is Missing from Cook warnings (and related validation) should be collected and logged. */
+	bool IsCookImportsCheckerEnabled() const;
+	/** Start the collection of Content is Missing from Cook diagnostics for the cook, if applicable. */
+	void BeginCookCookImportsChecker(FBeginCookContext& BeginContext);
+	/** If enabled, verify the CookImports for the given platform, and (even if not enabled) write its artifacts. */
+	void FinalizeCookImportsChecker(const ITargetPlatform* TargetPlatform, ICookedPackageWriter& CookWriter,
+		FEDLCookChecker& EDLCookChecker);
 
 	/** Collect all the files which need to be cooked for a cook by the book session */
 	void CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FName, UE::Cook::FInstigator>& Instigators,
@@ -1726,6 +1735,7 @@ private:
 	double LoadBusyWarnTimeSeconds = MAX_flt;
 	/** Tracking for the ticking of tickable cook objects */
 	double LastCookableObjectTickTime = 0.;
+	bool bCookImportsCheckerEnabled = true;
 
 	/**
 	 * Number of packages requested in CookByTheBook, set to 0 in other modes. Used to inform heuristics such as

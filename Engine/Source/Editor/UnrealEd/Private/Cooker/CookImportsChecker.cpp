@@ -741,6 +741,29 @@ FEDLCookChecker FEDLCookChecker::AccumulateAndClear()
 	return Accumulator;
 }
 
+namespace
+{
+
+bool IsAvailableAtRuntimeFromAnotherCook(UE::Cook::EWhereCooked WhereCooked)
+{
+	using namespace UE::Cook;
+	static_assert((int32)EWhereCooked::Count == 3, "Need to update this function for the new value");
+	switch (WhereCooked)
+	{
+	case EWhereCooked::ThisSession:
+		return false;
+	case EWhereCooked::BaseGame:
+		return true;
+	case EWhereCooked::ExtraReleaseVersionAssets:
+		return true;
+	default:
+		checkNoEntry();
+		return false;
+	}
+}
+
+} // anonymous namespace
+
 bool FEDLCookChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlyServer& COTFS, FName PackageName) const
 {
 	using namespace UE::Cook;
@@ -751,7 +774,66 @@ bool FEDLCookChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlySe
 		return true;
 	}
 
+	const FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+	const FPackagePlatformData* PackagePlatformData =
+		PackageData ? PackageData->FindPlatformData(TargetPlatform) : nullptr;
+	if (PackagePlatformData && IsAvailableAtRuntimeFromAnotherCook(PackagePlatformData->GetWhereCooked()))
+	{
+		// The node is in a package that was cooked in the base game; this is another source of packages with
+		// unknown exports. We know the package will be available at runtime, and we make the assumption that
+		// the export within it was cooked and will be available at runtime.
+		return true;
+	}
 	return false;
+}
+
+TSet<FName> FEDLCookChecker::GetReferencedUncookedPackages(UCookOnTheFlyServer& COTFS,
+	const ITargetPlatform* InTargetPlatform) const
+{
+	using namespace UE::Cook;
+
+	LLM_SCOPE_BYTAG(EDLCookChecker);
+
+	TSet<FName> Result;
+	if (!bIsActive || InTargetPlatform != TargetPlatform)
+	{
+		return Result;
+	}
+
+	for (const FEDLNodeData& NodeData : Nodes)
+	{
+		if (NodeData.bIsExport)
+		{
+			// The node was cooked; references to it are valid
+			continue;
+		}
+
+		// If nothing is importing the node then we do not have a reference to an uncooked package.
+		if (NodeData.ImportingPackagesSorted.IsEmpty())
+		{
+			continue;
+		}
+
+		const FEDLNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
+		FName TargetPackageName = NodeDataOfExportPackage->Name;
+		if (IsPackageAvailableAtRuntimeFromAnotherCook(COTFS, TargetPackageName))
+		{
+			// The node is in a package that was cooked elsewhere, e.g. in the base game. We know the package will be
+			// available at runtime, and we make the assumption that the export within it will be as well.
+			continue;
+		}
+
+		if (NodeDataOfExportPackage->bIsExport)
+		{
+			// The package was cooked and only the object inside it is missing. Do not report this as an uncooked
+			// package.
+			continue;
+		}
+
+		Result.Add(TargetPackageName);
+	}
+
+	return Result;
 }
 
 TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(UCookOnTheFlyServer& COTFS,

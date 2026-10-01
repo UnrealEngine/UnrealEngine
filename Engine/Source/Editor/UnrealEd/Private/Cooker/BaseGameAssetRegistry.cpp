@@ -664,6 +664,19 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 	if (IsCookingDLCPluginOnly())
 	{
 		UE_LOGF(LogCook, Log, "Performing plugin only cook for: %ls", *GetMountedAssetPathForDLC());
+
+		if (IsCookImportsCheckerEnabled())
+		{
+			// Asynchronously load the BaseGameAssetRegistry(s), we may need them during CookByTheBookFinished.
+			for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
+			{
+				FCookSavePackageContext& Context = FindOrCreateSaveContext(TargetPlatform);
+				if (Context.BaseGameAssetRegistry)
+				{
+					Context.BaseGameAssetRegistry->LoadStateAsync();
+				}
+			}
+		}
 		return;
 	}
 
@@ -773,6 +786,39 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 			}
 		}
 	}
+}
+
+void UCookOnTheFlyServer::SelectivelyRecordDLCPackagesFromBaseGame(const TSet<FName>& PossiblePackages,
+	const ITargetPlatform* TargetPlatform)
+{
+	using namespace UE::Cook;
+
+	// We currently only support use with IsCookingDLCPluginOnly, and we only need a subset of the loading
+	// functionality from RecordDLCPackagesFromBaseGame.
+	check(IsCookingDLCPluginOnly());
+
+	// PackageDataFromBaseGameNum statistic: Don't need to write, this statistic is not relevant to this path.
+	// UAssetManager::Get().ModifyDLCBasePackages: Not needed, it is used only if we wanted to recook those packages.
+	// ExtraReleaseVersionAssets: Not needed, if we need this we can change RecordDLCPackagesFromBaseGame to allow it.
+
+	FCookSavePackageContext& Context = FindOrCreateSaveContext(TargetPlatform);
+	TRefCountPtr<FBaseGameAssetRegistry> BaseGameAssetRegistry = Context.BaseGameAssetRegistry;
+	if (!BaseGameAssetRegistry)
+	{
+		return;
+	}
+
+	// We assume they are available at runtime if the basegame reported them
+	const bool bVerifyPackagesExist = false;
+	// An uncooked package should not be reported as available at runtime
+	const bool bSkipUncookedPackages = true;
+
+	BaseGameAssetRegistry->ClearPackageDatas();
+	BaseGameAssetRegistry->LoadPackageDatas(*this, bVerifyPackagesExist, bSkipUncookedPackages, &PossiblePackages);
+
+	int32 UnusedNumForStatusReporting = 0;
+	PackageDatas->AddExistingPackageDatasForPlatform(BaseGameAssetRegistry->GetPackageDatas(), TargetPlatform,
+		false /* bFirstAddExistingPackageDatas */, UnusedNumForStatusReporting);
 }
 
 // allow for a command line to start async preloading a Development AssetRegistry if requested
