@@ -72,9 +72,6 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMover_OnTransitionTriggered, const 
 // Fired after a frame has been finalized. This may be a resimulation or not. No changes to state are possible. Guaranteed to be on the game thread.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnPostFinalize, const FMoverSyncState&, SyncState, const FMoverAuxStateContext&, AuxState);
 
-// Fired after proposed movement has been generated (i.e. after movement modes and layered moves have generated movement and mixed together).
-DECLARE_DYNAMIC_DELEGATE_ThreeParams(FMover_ProcessGeneratedMovement, const FMoverTickStartData&, StartState, const FMoverTimeStep&, TimeStep, FProposedMove&, OutProposedMove);
-
 // Fired when a new event has been received from the simulation. This is a C++ only dispatch of the generic event. To dispatch the event to BP, prefer exposing the concrete event
 // via a dedicated dynamic delegate (like OnMovementModeChanged).
 DECLARE_MULTICAST_DELEGATE_OneParam(FMover_OnPostSimEventReceived, const FMoverSimulationEventData&);
@@ -157,19 +154,6 @@ public:
 	// This happens after the event had been processed at the mover component level, which may
 	// have caused a dedicated delegate, e.g. OnMovementModeChanged, to fire prior to this broadcast.
 	FMover_OnPostSimEventReceived OnPostSimEventReceived;
-
-	/**
-	 * Broadcast after proposed movement has been generated. After movement modes and layered moves have generated movement and mixed together.
-	 * This allows for final modifications to proposed movement before it's executed.
-	 */
-	FMover_ProcessGeneratedMovement ProcessGeneratedMovement;
-	
-	// Binds event for processing movement after it has been generated. Allows for final modifications to proposed movement before it's executed.
-	UFUNCTION(BlueprintCallable, Category = Mover)
-	MOVER_API void BindProcessGeneratedMovement(FMover_ProcessGeneratedMovement ProcessGeneratedMovementEvent);
-	// Clears current bound event for processing movement after it has been generated.
-	UFUNCTION(BlueprintCallable, Category = Mover)
-	MOVER_API void UnbindProcessGeneratedMovement();
 	
 	// Callbacks
 	UFUNCTION()

@@ -774,9 +774,6 @@ namespace UE::ChaosMover
 					}
 					CurrentLayeredMoves.ResetResidualVelocity();
 
-					// We need to replace this with some async equivalent (calling back to FSimulation? an optional FinalMoveProcessor object, a bit like the optional MoveMixer?)
-					// SyncTickParams->MoverComponent->ProcessGeneratedMovement.ExecuteIfBound(SubstepStartData, SubTimeStep, OUT CombinedMove);
-
 					// Execute the combined proposed move
 					{
 						WorkingSimTickParams.SimContext = SimContext;

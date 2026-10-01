@@ -334,16 +334,6 @@ void UMoverComponent::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-void UMoverComponent::BindProcessGeneratedMovement(FMover_ProcessGeneratedMovement ProcessGeneratedMovementEvent)
-{
-	ProcessGeneratedMovement = ProcessGeneratedMovementEvent;
-}
-
-void UMoverComponent::UnbindProcessGeneratedMovement()
-{
-	ProcessGeneratedMovement.Clear();
-}
-
 void UMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd)
 {
 	Cmd->InputCollection.Empty();

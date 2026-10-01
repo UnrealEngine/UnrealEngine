@@ -432,11 +432,6 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 			}
 			CurrentLayeredMoves.ResetResidualVelocity();
 
-			if (MoverComp)
-			{
-				MoverComp->ProcessGeneratedMovement.ExecuteIfBound(WorkingSubstepStartData, SubTimeStep, OUT CombinedMove);
-			}
-			
 			// Execute the combined proposed move
 			{
 				WorkingSimTickParams.SimContext = SimContext;
