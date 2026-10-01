@@ -1164,6 +1164,7 @@ namespace EpicGames.UHT.Types
 				// Associate the two
 				_nativeInterfaceClass = nativeInterface;
 				nativeInterface._interfaceClass = this;
+				nativeInterface.Outer = Outer;
 				if (IsVerseField)
 				{
 					nativeInterface.VerseName = nativeInterface.SourceName;
@@ -2359,10 +2360,12 @@ namespace EpicGames.UHT.Types
 
 			base.CollectReferences(collector);
 
-			// Add myself as declarations and cross module references
-			collector.AddDeclaration(this);
-			collector.AddObjectReference(this, UhtSingletonType.Unregistered);
-			collector.AddObjectReference(this, UhtSingletonType.Registered);
+			// For anything excluding native interfaces, add myself as a declaration and a reference
+			if (ClassType != UhtClassType.NativeInterface)
+			{
+				collector.AddDeclaration(this);
+				collector.AddObjectReference(this, UhtSingletonType.Registered);
+			}
 
 			// Add the super class
 			if (SuperClass != null)
