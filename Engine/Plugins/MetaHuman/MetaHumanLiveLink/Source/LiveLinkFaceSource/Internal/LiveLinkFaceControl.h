@@ -3,6 +3,8 @@
 #pragma once
 #include "LiveLinkTypes.h"
 #include "HAL/Runnable.h"
+#include "Interfaces/IPv4/IPv4Address.h"
+#include "Misc/Optional.h"
 
 namespace UE::CaptureManager
 {
@@ -43,7 +45,7 @@ public:
 	DECLARE_DELEGATE_RetVal_OneParam(const FRemoteSubject, FOnSelectRemoteSubject, const FRemoteSubjects&);
 	DECLARE_DELEGATE_OneParam(FOnStreamingStarted, const FRemoteSubject&);
 	
-	FLiveLinkFaceControl(FGuid InSourceGuid, FString InControlHost, uint16 InControlPort, uint16 InStreamPort, FOnSelectRemoteSubject InOnSelectRemoteSubject, FOnStreamingStarted InOnStreamingStarted);
+	FLiveLinkFaceControl(FGuid InSourceGuid, FString InControlHost, uint16 InControlPort, uint16 InStreamPort, FOnSelectRemoteSubject InOnSelectRemoteSubject, FOnStreamingStarted InOnStreamingStarted, TOptional<FIPv4Address> InLocalAddress = NullOpt);
 	~FLiveLinkFaceControl();
 
 	void Start();
@@ -77,6 +79,8 @@ private:
 	const FString Host;
 
 	const uint16 Port;
+
+	const TOptional<FIPv4Address> LocalAddress;
 	
 	const FGuid SourceGuid;
 

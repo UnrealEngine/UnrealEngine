@@ -11,13 +11,14 @@ DEFINE_LOG_CATEGORY(LogLiveLinkFaceControl);
 
 #define LOCTEXT_NAMESPACE "LiveLinkFaceControl"
 
-FLiveLinkFaceControl::FLiveLinkFaceControl(FGuid InSourceGuid, FString InControlHost, const uint16 InControlPort, const uint16 InStreamPort, FOnSelectRemoteSubject InOnSelectRemoteSubject, FOnStreamingStarted InOnStreamingStarted)
+FLiveLinkFaceControl::FLiveLinkFaceControl(FGuid InSourceGuid, FString InControlHost, const uint16 InControlPort, const uint16 InStreamPort, FOnSelectRemoteSubject InOnSelectRemoteSubject, FOnStreamingStarted InOnStreamingStarted, TOptional<FIPv4Address> InLocalAddress)
 	: bIsConnected(false)
 	, bStopping(false)
 	, ControlMessenger(MakeUnique<FControlMessenger>())
 	, ServerName(LOCTEXT("UnknownServerName", "Unknown"))
 	, Host(MoveTemp(InControlHost))
 	, Port(InControlPort)
+	, LocalAddress(InLocalAddress)
 	, SourceGuid(MoveTemp(InSourceGuid))
 	, StreamPort(InStreamPort)
 	, SelectRemoteSubjectDelegate(MoveTemp(InOnSelectRemoteSubject))
@@ -130,11 +131,11 @@ bool FLiveLinkFaceControl::Connect()
 {
 	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Starting Control Messenger")
 
-	TProtocolResult StartResult = ControlMessenger->Start(Host, Port);
+	TProtocolResult StartResult = ControlMessenger->Start(Host, Port, LocalAddress);
 	
 	if (StartResult.HasError())
 	{
-		UE_LOGF(LogLiveLinkFaceControl, Verbose, "Error starting control messenger %ls", *StartResult.StealError().GetMessage())
+		UE_LOGF(LogLiveLinkFaceControl, Warning, "Error starting control messenger %ls", *StartResult.StealError().GetMessage());
 		return false;
 	}
 

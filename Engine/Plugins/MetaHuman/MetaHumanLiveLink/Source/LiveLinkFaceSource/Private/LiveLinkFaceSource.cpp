@@ -114,46 +114,60 @@ void FLiveLinkFaceSource::InitializeSettings(ULiveLinkSourceSettings* InSettings
 	Connect(LiveLinkFaceSourceSettings);
 }
 
-void FLiveLinkFaceSource::Connect(const ULiveLinkFaceSourceSettings* InSettings)
+bool FLiveLinkFaceSource::Connect(const ULiveLinkFaceSourceSettings* InSettings)
 {
+	TOptional<FIPv4Address> LocalAddress;
+	FText LocalAddressError;
+	if (!ULiveLinkFaceSourceSettings::ValidateLocalAddress(InSettings->GetLocalAddress(), LocalAddress, LocalAddressError))
+	{
+		UE_LOGF(LogLiveLinkFaceSource, Error, "Local Address is invalid: %ls", *LocalAddressError.ToString());
+		return false;
+	}
+
+	if (!UdpSocket.IsValid())
+	{
+		UE_LOGF(LogLiveLinkFaceSource, Error, "The UDP receiver socket is invalid");
+		return false;
+	}
+
+	const FString& Host = InSettings->GetAddress();
+	const uint16 Port = InSettings->GetPort();
+
+	TOptional<FString> IpAddress = UE::CaptureManager::ResolveHostname(Host);
+	if (!IpAddress.IsSet())
+	{
+		UE_LOGF(LogLiveLinkFaceSource, Display, "Couldn't resolve IP Address for Host %ls", *Host);
+		return false;
+	}
+
+	// Only alter the current session after the new settings have passed validation.
 	// Remove all subjects in case we are switching to a different server.
 	for (FLiveLinkSubjectKey LiveLinkSubjectKey : GetSubjects())
 	{
 		LiveLinkClient->RemoveSubject_AnyThread(LiveLinkSubjectKey);
 	}
-
 	RemoteSubject.Reset();
-	
-	const FString& Host = InSettings->GetAddress();
-	const uint16 Port = InSettings->GetPort();
-
-	TOptional<FString> IpAddressOpt = UE::CaptureManager::ResolveHostname(Host);
-	if (!IpAddressOpt.IsSet())
-	{
-		UE_LOGF(LogLiveLinkFaceSource, Display, "Couldn't resolve Ip Address for Host %ls", *Host);
-		return;
-	}
-
-	const FString IpAddress = IpAddressOpt.GetValue();
 	
 	CustomSubjectName = InSettings->GetSubjectName();
 	
-	UE_LOGF(LogLiveLinkFaceSource, Display, "Connecting to Host %ls Port: %d", *Host, Port);
+	UE_LOGF(LogLiveLinkFaceSource, Display, "Connecting to %ls:%d (Host '%ls')", *IpAddress.GetValue(), Port, *Host);
 
 	FLiveLinkFaceControl::FOnSelectRemoteSubject OnSelectRemoteSubjectDelegate = FLiveLinkFaceControl::FOnSelectRemoteSubject::CreateSP(this, &FLiveLinkFaceSource::OnSelectRemoteSubject);
 	FLiveLinkFaceControl::FOnStreamingStarted OnStreamingStartedDelegate = FLiveLinkFaceControl::FOnStreamingStarted::CreateSP(this, &FLiveLinkFaceSource::OnStreamingStarted);
 	
 	Control = MakeUnique<FLiveLinkFaceControl>(
 		SourceGuid,
-		IpAddress,
+		IpAddress.GetValue(),
 		Port,
 		UdpSocket->GetPortNo(),
 		MoveTemp(OnSelectRemoteSubjectDelegate),
-		MoveTemp(OnStreamingStartedDelegate));
+		MoveTemp(OnStreamingStartedDelegate),
+		LocalAddress);
 
 	Control->Start();
 
 	Status = Connecting;
+	return true;
 }
 
 void FLiveLinkFaceSource::Stop()

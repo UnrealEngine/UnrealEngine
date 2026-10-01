@@ -39,7 +39,8 @@ public:
 
 	// ~ILiveLinkSource Interface
 
-	void Connect(const ULiveLinkFaceSourceSettings* InSettings);
+	/** Validate settings and start the asynchronous connection. Returns false if setup is rejected. */
+	bool Connect(const ULiveLinkFaceSourceSettings* InSettings);
 	
 	void Stop();
 
