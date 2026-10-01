@@ -3635,7 +3635,8 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		for (int32 i = 0; i < Views.Num(); i++)
 		{
 			Views[i].ViewRect -= TopLeftShift;
-			Views[i].UpperBoundViewRect -= TopLeftShift;
+			// HZB consumers map viewport UV to HZB UV without an offset, so the HZB rect must start at ViewRect.Min. With letterboxing, ViewRect.Min and UpperBoundViewRect.Min scale with different resolution fractions.
+			Views[i].UpperBoundViewRect = FIntRect(Views[i].ViewRect.Min, Views[i].ViewRect.Min + Views[i].UpperBoundViewRect.Size());
 		}
 	}
 
