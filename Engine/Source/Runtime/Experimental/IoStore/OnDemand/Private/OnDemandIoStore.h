@@ -155,7 +155,6 @@ struct FOnDemandContainer
 	FName									CompressionFormat;
 	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
 	EOnDemandContainerFlags 				Flags = EOnDemandContainerFlags::None;
-	/** Install cache CAS that chunks resolved from this container are installed into, unless the chunk type requires the MMap CAS. */
 	EOnDemandInstallCasType					InstallCasType = EOnDemandInstallCasType::General;
 };
 
