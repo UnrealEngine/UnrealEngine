@@ -127,6 +127,11 @@ FOutlinerLabelHeaderConstructor::FOutlinerLabelHeaderConstructor()
 {
 }
 
+FOutlinerLabelHeaderConstructor::FOutlinerLabelHeaderConstructor(const UScriptStruct* InTypeInfo)
+	: FSimpleWidgetConstructor(InTypeInfo)
+{
+}
+
 TSharedPtr<SWidget> FOutlinerLabelHeaderConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)

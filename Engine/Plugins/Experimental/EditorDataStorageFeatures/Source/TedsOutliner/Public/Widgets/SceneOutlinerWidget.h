@@ -90,6 +90,8 @@ public:
 	TEDSOUTLINER_API virtual void GetSceneOutlinerInitializationOptions(FSceneOutlinerInitializationOptions& InitOptions);
 	/** Binds the delegate fired by the mode's BindCommands so custom UI Commands can be mapped or existing commands overridden with custom behavior */
 	TEDSOUTLINER_API virtual void GetOnBindCommands(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
+	/** Sets the cell/header/label widget purposes used by this Teds Outliner. By default the FTedsOutlinerParams defaults are kept */
+	TEDSOUTLINER_API virtual void GetWidgetPurposes(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Gets the query description that will be used to populate rows in this Teds Outliner */
 	TEDSOUTLINER_API virtual UE::Editor::DataStorage::FQueryDescription GetQueryDescription() const;
 	/** Gets the columns to display in this Teds Outliner and any additional metadata */

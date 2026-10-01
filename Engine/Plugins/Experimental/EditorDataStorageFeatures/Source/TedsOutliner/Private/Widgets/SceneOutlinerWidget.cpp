@@ -210,6 +210,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	GetShowOptionsFilters(DataStorage, ShowOptionsFilters);
 
 	FTedsOutlinerParams Params(nullptr);
+	GetWidgetPurposes(Params);
 	Params.QueryDescription = GetQueryDescription();
 	Params.ColumnDescription = GetColumnDescription();
 
@@ -426,6 +427,10 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnBindCommands(UE::Editor::Outliner
 					PinnedOutliner->FrameSelectedItems();
 				}));
 		});
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetWidgetPurposes(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
 }
 
 UE::Editor::DataStorage::FQueryDescription FTedsSceneOutlinerWidgetConstructor::GetQueryDescription() const

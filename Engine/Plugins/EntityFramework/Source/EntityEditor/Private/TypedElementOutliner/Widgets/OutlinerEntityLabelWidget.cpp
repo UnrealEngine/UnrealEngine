@@ -1,0 +1,92 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "OutlinerEntityLabelWidget.h"
+
+#include "Columns/EntityIdentificationColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "EntityNameHelpers.h"
+#include "Sorting/NaturalSortKey.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerEntityLabelWidget)
+
+#define LOCTEXT_NAMESPACE "OutlinerEntityLabelWidget"
+
+namespace UE::Editor::DataStorage
+{
+	// If the Row is an Entity, strip the Guid from the label before returning
+	// If the Row is not an Entity, return the Label without modifying it
+	static FString GetGuidStrippedLabel(const ICoreProvider& Storage, const RowHandle& Row, const FTypedElementLabelColumn* LabelColumn)
+	{
+		if (LabelColumn)
+		{
+			if (const TableHandle Table = Storage.FindTable(Row); Storage.TableHasColumns<FEntityTag>(Table))
+			{
+				FName LabelFName = FName(*LabelColumn->Label);
+				UE::EntityNameHelpers::FUniversallyUniqueObjectNameResult Result;
+				if (UE::EntityNameHelpers::IsUniversallyUniqueObjectName(LabelFName, &Result))
+				{
+					return Result.PlainName.Left(Result.SuffixIndex);
+				}
+			}
+			return LabelColumn->Label;
+		}
+		return FString();
+	}
+
+	FText FOutlinerEntityLabelWidgetSorter::GetShortName() const
+	{
+		return LOCTEXT("OutlinerEntityLabelWidgetSorter", "Teds Scene Outliner Label Sorter");
+	}
+
+	FName FOutlinerEntityLabelWidgetSorter::GetIdentifier() const
+	{
+		return "EntityEditor.SceneOutlinerLabel";
+	}
+
+	void FOutlinerEntityLabelWidgetSorter::OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
+		const FTypedElementLabelColumn* Column, FOutlinerLabelSortScratch& OutScratch) const
+	{
+		if (Column != nullptr)
+		{
+			OutScratch.SortKey = BuildNaturalSortKey(GetGuidStrippedLabel(Storage, Row, Column));
+			OutScratch.Priority = GetTypeInfoPriorityForRow(Storage, Row);
+		}
+	}
+
+	int32 FOutlinerEntityLabelWidgetSorter::GetTypeInfoPriorityForRow(const ICoreProvider& Storage, RowHandle Row) const
+	{
+		// The base buckets are world (0), level (1), folder (2) and everything else (3).
+		// Entity Components stay in the last base bucket and entities get the one after it so they sort after their sibling components.
+		const TableHandle Table = Storage.FindTable(Row);
+		if (Storage.TableHasColumns<FEntityComponentTag>(Table))
+		{
+			return 3;
+		}
+
+		if (Storage.TableHasColumns<FEntityTag>(Table))
+		{
+			return 4;
+		}
+
+		return FOutlinerLabelWidgetSorter::GetTypeInfoPriorityForRow(Storage, Row);
+	}
+}
+
+FOutlinerEntityLabelHeaderConstructor::FOutlinerEntityLabelHeaderConstructor()
+	: Super(StaticStruct())
+{
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FOutlinerEntityLabelHeaderConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSorterInterface>>(
+		{
+			MakeShared<FOutlinerEntityLabelWidgetSorter>()
+		});
+}
+
+#undef LOCTEXT_NAMESPACE

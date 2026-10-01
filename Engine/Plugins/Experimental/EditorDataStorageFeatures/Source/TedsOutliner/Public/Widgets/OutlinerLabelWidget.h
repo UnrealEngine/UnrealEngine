@@ -48,7 +48,7 @@ namespace UE::Editor::DataStorage
 		TEDSOUTLINER_API virtual FPrefixInfo OnCalculatePrefix(const ICoreProvider& Storage, RowHandle Row,
 			const FOutlinerLabelSortScratch& Scratch, uint32 ByteIndex) const override;
 
-		TEDSOUTLINER_API int32 GetTypeInfoPriorityForRow(const ICoreProvider& Storage, RowHandle Row) const;
+		TEDSOUTLINER_API virtual int32 GetTypeInfoPriorityForRow(const ICoreProvider& Storage, RowHandle Row) const;
 	};
 }
 
@@ -74,6 +74,7 @@ struct FOutlinerLabelHeaderConstructor : public FSimpleWidgetConstructor
 
 public:
 	TEDSOUTLINER_API FOutlinerLabelHeaderConstructor();
+	TEDSOUTLINER_API explicit FOutlinerLabelHeaderConstructor(const UScriptStruct* InTypeInfo);
 	~FOutlinerLabelHeaderConstructor() override = default;
 
 	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(

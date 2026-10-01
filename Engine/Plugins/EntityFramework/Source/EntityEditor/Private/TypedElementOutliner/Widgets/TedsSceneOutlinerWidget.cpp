@@ -4,7 +4,6 @@
 
 #include "Columns/EntityIdentificationColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
-#include "Columns/SlateHeaderColumns.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
 #include "DataStorage/Features.h"
 #include "Entity.h"
@@ -12,7 +11,7 @@
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Framework/TypedElementRegistry.h"
-#include "Sorting/NaturalSortKey.h"
+#include "OutlinerEntityLabelWidget.h"
 #include "TedsActorTableNames.h"
 #include "ILevelEditor.h"
 #include "IVerseAccessSpecifierProvider.h"
@@ -30,55 +29,13 @@
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "TypedElementOutliner/TedsHybridOutlinerHelpers.h"
 #include "TypedElementOutliner/ActorCompatibility/TEDSActorOutlinerMode.h"
-#include "EntityNameHelpers.h"
 
 #define LOCTEXT_NAMESPACE "TedsEntityEditorSceneOutlinerWidget"
 
-namespace UE::Editor::DataStorage
-{
-	// If the Row is an Entity, strip the Guid from the label before returning
-	// If the Row is not an Entity, return the Label without modifying it
-	static FString GetGuidStrippedLabel(const ICoreProvider& Storage, const RowHandle& Row, const FTypedElementLabelColumn* LabelColumn)
-	{
-		if (LabelColumn)
-		{
-			if (const TableHandle Table = Storage.FindTable(Row); Storage.TableHasColumns<FEntityTag>(Table))
-			{
-				FName LabelFName = FName(*LabelColumn->Label);
-				UE::EntityNameHelpers::FUniversallyUniqueObjectNameResult Result;
-				if (UE::EntityNameHelpers::IsUniversallyUniqueObjectName(LabelFName, &Result))
-				{
-					return Result.PlainName.Left(Result.SuffixIndex);
-				}
-			}
-			return LabelColumn->Label;
-		}
-		return FString();
-	}
-	
-	FText FEntityEditorTedsSceneOutlinerLabelWidgetSorter::GetShortName() const
-	{
-		return LOCTEXT("FEntityEditorTedsSceneOutlinerLabelWidgetSorter", "Teds Scene Outliner Label Sorter");
-	}
-
-	FName FEntityEditorTedsSceneOutlinerLabelWidgetSorter::GetIdentifier() const
-	{
-		return "EntityEditor.SceneOutlinerLabel";
-	}
-
-	void FEntityEditorTedsSceneOutlinerLabelWidgetSorter::OnCacheScratch(const ICoreProvider& Storage, RowHandle Row,
-		const FTypedElementLabelColumn* Column, FOutlinerLabelSortScratch& OutScratch) const
-	{
-		if (Column != nullptr)
-		{
-			OutScratch.SortKey = BuildNaturalSortKey(GetGuidStrippedLabel(Storage, Row, Column));
-			OutScratch.Priority = GetTypeInfoPriorityForRow(Storage, Row);
-		}
-	}
-}
-
 namespace UE::EntityEditor::Private
 {
+	static const FName SceneGraphOutlinerPurposeNamespace = "SceneGraphOutliner";
+
 	UE::Editor::DataStorage::RowHandle LookupOutlinerRow(const UE::Editor::DataStorage::ICoreProvider* Storage, const FName OutlinerId)
 	{
 		using namespace UE::Editor::DataStorage;
@@ -108,6 +65,18 @@ void UEntityEditorSceneOutlinerWidgetFactory::RegisterWidgetPurposes(UE::Editor:
 
 	DataStorageUi.RegisterWidgetPurpose(HybridOutlinerPurpose);
 	DataStorageUi.RegisterWidgetPurpose(TedsSGOutlinerPurpose);
+
+	DataStorageUi.RegisterWidgetPurpose(
+		IUiProvider::FPurposeInfo(UE::EntityEditor::Private::SceneGraphOutlinerPurposeNamespace, "Cell", NAME_None,
+			IUiProvider::EPurposeType::UniqueByNameAndColumn,
+			LOCTEXT("SceneGraphOutlinerCellPurpose", "Widgets for cells in any Scene Graph outliner for specific columns or column combinations."),
+			IUiProvider::FPurposeInfo("SceneOutliner", "Cell", NAME_None).GeneratePurposeID()));
+
+	DataStorageUi.RegisterWidgetPurpose(
+		IUiProvider::FPurposeInfo(UE::EntityEditor::Private::SceneGraphOutlinerPurposeNamespace, "Header", NAME_None,
+			IUiProvider::EPurposeType::UniqueByNameAndColumn,
+			LOCTEXT("SceneGraphOutlinerHeaderPurpose", "Widgets for headers in any Scene Graph outliner for specific columns or column combinations."),
+			IUiProvider::FPurposeInfo("SceneOutliner", "Header", NAME_None).GeneratePurposeID()));
 }
 
 void UEntityEditorSceneOutlinerWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
@@ -121,8 +90,8 @@ void UEntityEditorSceneOutlinerWidgetFactory::RegisterWidgetConstructors(UE::Edi
 	DataStorageUi.RegisterWidgetFactory<FEntityEditorTedsSceneOutlinerWidgetConstructor>(DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo(
 		"LevelEditor", "SceneOutliner", "TedsSGOutliner").GeneratePurposeID()));
 
-	DataStorageUi.RegisterWidgetFactory<FEntityEditorTedsSceneOutlinerLabelHeaderConstructor>(DataStorageUi.FindPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo(
-		"SceneOutliner", "Header", NAME_None).GeneratePurposeID()),
+	DataStorageUi.RegisterWidgetFactory<FOutlinerEntityLabelHeaderConstructor>(DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo(
+		UE::EntityEditor::Private::SceneGraphOutlinerPurposeNamespace, "Header", NAME_None).GeneratePurposeID()),
 		TColumn<FTypedElementLabelColumn>());
 }
 
@@ -216,6 +185,17 @@ TSharedPtr<SWidget> FEntityEditorHybridSceneOutlinerWidgetConstructor::CreateWid
 
 FEntityEditorTedsSceneOutlinerWidgetConstructor::FEntityEditorTedsSceneOutlinerWidgetConstructor()
 {}
+
+void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetWidgetPurposes(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	using namespace UE::Editor::DataStorage;
+	using UE::EntityEditor::Private::SceneGraphOutlinerPurposeNamespace;
+
+	Super::GetWidgetPurposes(OutlinerParams);
+
+	OutlinerParams.CellWidgetPurpose = IUiProvider::FPurposeInfo(SceneGraphOutlinerPurposeNamespace, "Cell", NAME_None).GeneratePurposeID();
+	OutlinerParams.HeaderWidgetPurpose = IUiProvider::FPurposeInfo(SceneGraphOutlinerPurposeNamespace, "Header", NAME_None).GeneratePurposeID();
+}
 
 UE::Editor::DataStorage::FQueryDescription FEntityEditorTedsSceneOutlinerWidgetConstructor::GetQueryDescription() const
 {
@@ -438,36 +418,6 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE
 			BaseSet(Row, bIsExpanded);
 		}
 	};
-}
-
-FEntityEditorTedsSceneOutlinerLabelHeaderConstructor::FEntityEditorTedsSceneOutlinerLabelHeaderConstructor()
-	: FSimpleWidgetConstructor(StaticStruct())
-{
-}
-
-TSharedPtr<SWidget> FEntityEditorTedsSceneOutlinerLabelHeaderConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
-	const UE::Editor::DataStorage::FMetaDataView& Arguments)
-{
-	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
-		{
-			.ColumnSizeMode = EColumnSizeMode::Fill,
-			.Width = 5.0f
-		});
-	return SNew(STextBlock)
-		.Text(LOCTEXT("EntityEditorSceneOutlinerLabelHeaderText", "Item Label"));
-}
-
-TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FEntityEditorTedsSceneOutlinerLabelHeaderConstructor::ConstructColumnSorters(
-	UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
-	const UE::Editor::DataStorage::FMetaDataView& Arguments)
-{
-	using namespace UE::Editor::DataStorage;
-	return TArray<TSharedPtr<const FColumnSorterInterface>>(
-		{
-			MakeShared<FEntityEditorTedsSceneOutlinerLabelWidgetSorter>()
-		});
 }
 
 #undef LOCTEXT_NAMESPACE
