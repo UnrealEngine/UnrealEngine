@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkinningSceneExtension.h"
+#include "Skinning/SkinningCacheUtils.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
 #include "ViewDefinitions.h"
 #include "ScenePrivate.h"
@@ -842,7 +843,7 @@ FSkinningRayTracingView FSkinningSceneExtension::GetRayTracingView(const FSkelet
 #if RHI_RAYTRACING
 	if (SkinningCache)
 	{
-		return SkinningCache->GetView(MeshObject->SkinningSceneExtensionPrivateData.CachedPrimitiveIndex, MeshObject);
+		return SkinningCache->GetRayTracingView(MeshObject->SkinningSceneExtensionPrivateData.CachedPrimitiveIndex, MeshObject);
 	}
 #endif
 	return {};
@@ -1385,6 +1386,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				}
 
 				const bool bUploadRequested             = LODIndex != INDEX_NONE ? HeaderData.Proxy->SetLOD(LODIndex) : false;
+				HeaderData.LODIndex                     = LODIndex != INDEX_NONE ? uint8(LODIndex) : HeaderData.LODIndex;
 				const bool bUniqueAnimationCountChanged = HeaderData.UniqueAnimationCount != HeaderData.Proxy->GetUniqueAnimationCount();
 
 				if (bUploadRequested || bUniqueAnimationCountChanged)
@@ -1438,9 +1440,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 						// Instanced proxies on the GPU-instance-LOD path have their component tick disabled, so they
 						// never receive LOD update events from the skeletal mesh updater - the proxy LOD would otherwise
 						// freeze at its first-update value. Pull the current LOD straight off the mesh object instead.
-						// GetLOD() is render-thread-derived under bUseGpuLodSelection, and Proxy->SetLOD() no-ops when the
-						// LOD is unchanged (and is allocation-free under unified bone maps), so this only does work on an
-						// actual LOD transition. On first update this also seeds a valid LOD so GetLOD() readers don't assert.
+						// GetLOD() is render-thread-derived under bUseGpuLodSelection, and Proxy->SetLOD() returns false when the
+						// LOD is unchanged, so this only does work on an actual LOD transition. On first update this also seeds a valid LOD so GetLOD() readers don't assert.
 						UpdateLambda(HeaderData, PrimitiveIndex, HeaderData.MeshObject->GetLOD(), bFlipTransformSlots);
 					}
 				}
@@ -2096,6 +2097,31 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FNaniteSkinningUpdateChunkCullCS, "/Engine/Private/Nanite/NaniteSkinningUpdateViewData.usf", "NaniteSkinningUpdateChunkCullCS", SF_Compute);
 
+#if RHI_RAYTRACING
+void FSkinningSceneExtension::FRenderer::PreRender(FRDGBuilder& GraphBuilder)
+{
+	FSkinningCache* Cache = SceneData->SkinningCache.Get();
+
+	// Thumbnails and views out of focus do not drive LODs, as for skeletal meshes.
+	if (!Cache || ViewFamily.bThumbnailRendering || !ViewFamily.GetIsInFocus())
+	{
+		return;
+	}
+
+	TArray<UE::SkinningCache::FViewSnapshot, TInlineAllocator<4>> Snapshots;
+
+	for (const FViewInfo& View : GetSceneRenderer().Views)
+	{
+		UE::SkinningCache::FViewSnapshot& Snapshot = Snapshots.AddDefaulted_GetRef();
+		Snapshot.ViewOrigin = View.ViewMatrices.GetViewOrigin();
+		Snapshot.ViewToClip = View.ViewMatrices.GetViewToClip();
+		Snapshot.bRayTraced = View.IsRayTracingAllowedForView();
+		Snapshot.bSelectsLOD = ViewFamily.EngineShowFlags.LOD;
+	}
+
+	Cache->AddViewSnapshots(Snapshots);
+}
+#endif
 
 void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager)
 {
@@ -2238,6 +2264,42 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 		{
 			return FPrimitiveInstanceData::GetDataBuffers(PrimitiveData.InstanceData, FPersistentPrimitiveIndex{ PrimitiveIndex });
 		});
+
+		// Overlaps the rest of the scene update until PerformSkinningSceneUpdate.
+		// LOD events were applied to HeaderData.LODIndex in PostMeshUpdate (AllocBufferSpaceTask waits on it). Batched primitives have no
+		// raster LOD floor: their per-frame path only flips transform slots, so their LOD is not kept current.
+		const int32 NumLODSelectionRanges = Cache->BeginSceneUpdate(GraphBuilder.RHICmdList, [this](int32 PrimitiveIndex)
+		{
+			const FHeaderData& Data = SceneData->HeaderDatas[PrimitiveIndex];
+			return Data.bIsBatched ? 0 : int32(Data.LODIndex);
+		});
+
+		auto& PrimitiveData = SceneData->Scene.PrimitiveData;
+		auto Params = PrimitiveData.MakeParameters()
+			.Read(PrimitiveData.InstanceData);
+
+		TArray<UE::Tasks::FTask, TInlineAllocator<32>> RangeTasks;
+
+		for (int32 RangeIndex = 0; RangeIndex < NumLODSelectionRanges; ++RangeIndex)
+		{
+			RangeTasks.Add(::SceneData::AddSetupTask(GraphBuilder, Params,
+				{
+					.Priority = UE::Tasks::ETaskPriority::Normal,
+					.bCondition = bEnableAsync
+				},
+				[Cache, &PrimitiveData, RangeIndex]
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::SelectRayTracingLODs);
+					const auto InstanceDatas = PrimitiveData.InstanceData.GetReadView();
+
+					Cache->SelectRayTracingLODs(RangeIndex, [&InstanceDatas](int32 PrimitiveIndex)
+					{
+						return FPrimitiveInstanceData::GetDataBuffers(InstanceDatas, FPersistentPrimitiveIndex{ PrimitiveIndex });
+					});
+				}));
+		}
+
+		SetTaskHandle(SelectRayTracingLODsTask, UE::Tasks::Launch(UE_SOURCE_LOCATION, [] {}, RangeTasks, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::Inline));
 	}
 #endif
 
@@ -2385,6 +2447,8 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 #if RHI_RAYTRACING
 	if (FSkinningCache* Cache = SceneData->SkinningCache.Get())
 	{
+		// SetTaskHandle stores the join in this updater's TaskHandles as well as in SceneData's.
+		TaskHandles[SelectRayTracingLODsTask].Wait();
 		Cache->UpdateForScene(GraphBuilder.RHICmdList);
 	}
 #endif

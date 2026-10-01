@@ -16,210 +16,182 @@ class FInstanceSceneDataBuffers;
 class FRDGBuilder;
 class FSkeletalMeshObject;
 
-struct FSkinningCacheSlotRef
-{
-	int32 EntryIndex = INDEX_NONE;
-	uint32 Slot = 0;
-
-	bool operator==(const FSkinningCacheSlotRef& Other) const
-	{
-		return EntryIndex == Other.EntryIndex && Slot == Other.Slot;
-	}
-};
-
-using FSkinningCacheSlotRefArray = TArray<FSkinningCacheSlotRef, SceneRenderingAllocator>;
-
-/** One ray tracing entry's slots for the selection functions; null bits = removed entry. */
-struct FSkinningCacheRayTracingEntrySlots
-{
-	const TBitArray<>* ActiveBits = nullptr;
-	const TBitArray<>* BuiltBits = nullptr;
-	uint32 NumTrianglesPerSlot = 0;
-
-	/** Only filled in for refit selection. */
-	bool bGatheredThisFrame = false;
-};
-
-struct FSkinningCacheRayTracingInitialBuilds
-{
-	TArray<FSkinningCacheSlotRef> Slots;
-
-	int32 NextCursor = 0;
-};
-
-/** One skin dispatch: Slots[FirstSlot, FirstSlot + NumSlots) of one entry in one page. */
-struct FSkinningCacheSkinDispatch
-{
-	int32 EntryIndex = INDEX_NONE;
-	int32 PageIndex = INDEX_NONE;
-	int32 FirstSlot = 0;
-	int32 NumSlots = 0;
-};
-
 namespace UE::SkinningCache
 {
-	inline uint64 PackSlotRef(const FSkinningCacheSlotRef& Ref)
-	{
-		return (uint64(uint32(Ref.EntryIndex)) << 32) | Ref.Slot;
-	}
-
-	inline FSkinningCacheSlotRef UnpackSlotRef(uint64 UserData)
-	{
-		return { int32(uint32(UserData >> 32)), uint32(UserData) };
-	}
-
-	/** Unbuilt active slots from Cursor within TriangleCap (0 = unlimited), at least one; round robin across entries when capped. */
-	void SelectRayTracingInitialBuilds(TConstArrayView<FSkinningCacheRayTracingEntrySlots> EntrySlots, int32 Cursor, uint64 TriangleCap, FSkinningCacheRayTracingInitialBuilds& Out);
-
-	/** Built slots of entries gathered this frame and not yet updated this frame; returns how many were already updated. */
-	int32 SelectRayTracingRefitCandidates(TConstArrayView<FSkinningCacheRayTracingEntrySlots> EntrySlots, TFunctionRef<bool(const FSkinningCacheSlotRef&)> IsUpdatedThisFrame, FSkinningCacheSlotRefArray& Out);
-
-	/** Groups exactly Builds and GrantedRefits into one dispatch per entry and page. */
-	void MakeSkinDispatches(TConstArrayView<FSkinningCacheSlotRef> Builds, TConstArrayView<FSkinningCacheSlotRef> GrantedRefits, TFunctionRef<int32(const FSkinningCacheSlotRef&)> GetPageIndex, FSkinningCacheSlotRefArray& OutSlots, TArray<FSkinningCacheSkinDispatch, SceneRenderingAllocator>& OutDispatches);
+	struct FSlotRef;
+	struct FBuildSelectionInput;
+	struct FSkinDispatch;
+	struct FViewSnapshot;
+	struct FRayTracingCandidate;
+	class FRayTracingInitialBuilds;
 }
-
-/** Ray tracing initial builds from their selection in the scene update until an update pass builds them; at most one selection per frame. */
-class FSkinningCacheRayTracingPendingBuilds
-{
-public:
-	/** Frame: GFrameCounterRenderThread. */
-	void Select(TConstArrayView<FSkinningCacheRayTracingEntrySlots> EntrySlots, uint64 TriangleCap, uint64 Frame)
-	{
-		if (Frame == LastCommitFrame)
-		{
-			Clear();
-			return;
-		}
-
-		UE::SkinningCache::SelectRayTracingInitialBuilds(EntrySlots, Cursor, TriangleCap, Pending);
-	}
-
-	TConstArrayView<FSkinningCacheSlotRef> GetSlots() const
-	{
-		return Pending.Slots;
-	}
-
-	int32 GetCursor() const
-	{
-		return Cursor;
-	}
-
-	void Commit(uint64 Frame)
-	{
-		// Nothing built: the round robin keeps its place.
-		if (!Pending.Slots.IsEmpty())
-		{
-			LastCommitFrame = Frame;
-			Cursor = Pending.NextCursor;
-		}
-
-		Clear();
-	}
-
-	/** For an entry that is removed (FirstSlot 0) or shrinks. */
-	void RemoveSlots(int32 EntryIndex, uint32 FirstSlot)
-	{
-		Pending.Slots.RemoveAll([EntryIndex, FirstSlot](const FSkinningCacheSlotRef& Ref)
-		{
-			return Ref.EntryIndex == EntryIndex && Ref.Slot >= FirstSlot;
-		});
-	}
-
-private:
-	void Clear()
-	{
-		Pending.Slots.Reset();
-	}
-
-	FSkinningCacheRayTracingInitialBuilds Pending;
-	int32 Cursor = 0;
-	uint64 LastCommitFrame = MAX_uint64;
-};
 
 #if RHI_RAYTRACING
 
-struct FSkinningCacheRayTracingEntryTable;
+namespace UE::SkinningCache::Private
+{
+	struct FRayTracingLODTable;
+	struct FSlotLODState;
+	struct FSlotSet;
+}
 
 /**
- * Skinning cache of instanced skinned meshes, owned by the skinning scene extension. Today it has one consumer, ray tracing: it
- * skins the coarsest LOD once per active animation slot into FSkinningCacheVertex blocks and keeps one BLAS per slot, shared by the
- * slot's instances. UpdateForScene decides; AddDispatchPasses skins what the dynamic geometry manager builds, at most once per slot
- * per frame.
+ * Skins each admitted animation slot of instanced skinned meshes at its ray tracing LOD into FSkinningCacheVertex blocks, with one
+ * BLAS per slot shared by the slot's instances. Slots compete for one scene-wide memory budget; the others trace the static fallback.
  *
- * Ray tracing slot states: Active (owns a page block and a BLAS), Pending (unbuilt, selected for this frame's builds, never
- * skipped), Built (BuiltBits; refit when gathered), Exposed (ExposedSlots[Slot].Geometry, gathered instead of the static fallback)
- * == Built || Pending.
+ * Primitives with the same batch key share a slot set and its slots. A slot set creates a LOD table for each LOD that was resident while
+ * it existed (unsupported LODs have none) and keeps it for its lifetime; a slot is active in its admitted LOD's table, and also in its
+ * traced LOD's table until the admitted LOD is built.
+ *
+ * Slot states per table: Active (owns a block and a BLAS), Pending (unbuilt, selected for this frame's builds, never skipped),
+ * Built (refit when gathered), Traced == Built || Pending.
  */
 class FSkinningCache final : public IRayTracingExternalGeometryUpdater
 {
 public:
+	using FViewSnapshot = UE::SkinningCache::FViewSnapshot;
+
 	FSkinningCache();
 	virtual ~FSkinningCache();
 
-	/**
-	 * [Scene update] Registers the primitive, re-creates its entry when the mesh changes, or resizes it when only the slot count
-	 * changes (existing slots are kept). NumSlots of zero unregisters it. Primitives passing the same BatchKey share one entry.
-	 * bReportsActiveSlots: slots follow SetRequestedActiveSlots; otherwise every slot is active.
-	 */
-	void UpdatePrimitive(FRDGBuilder& GraphBuilder, int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject, uint32 NumSlots, const FSkinningAssetBatchKey* BatchKey, bool bReportsActiveSlots);
+	// Registration (scene update, render thread)
 
-	/** [Scene update] Unregisters the primitive. */
+	/**
+	 * Registers, re-creates or unregisters the primitive. A mesh object, batch key or active slot mode change re-creates its slot set;
+	 * a slot count change only resizes it; NumSlots 0 unregisters it. Without bReportsActiveSlots every slot counts as animated.
+	 */
+	void UpdatePrimitive(
+		FRDGBuilder& GraphBuilder,
+		int32 PrimitiveIndex,
+		const FSkeletalMeshObject* MeshObject,
+		uint32 NumSlots,
+		const FSkinningAssetBatchKey* BatchKey,
+		bool bReportsActiveSlots);
+
+	/** Unregisters the primitive; its slot set and LOD tables go when its last primitive does. */
 	void RemovePrimitive(FRDGBuilder& GraphBuilder, int32 PrimitiveIndex);
 
-	/** [Scene update] Retries primitives whose render resources were not yet initialized when they were registered. */
+	/** Retries registrations whose mesh resources were not initialized yet. */
 	void UpdatePendingPrimitives(FRHICommandListBase& RHICmdList);
 
-	/** [Scene update] Flags a registered primitive whose instance data changed, so its instances are regrouped by slot. */
+	/** The primitive's instances changed; UpdateInstanceGroups regroups them by slot. */
 	void MarkInstancesDirty(int32 PrimitiveIndex);
 
-	/** [Scene update] Regroups the instances of newly registered and dirty primitives by transform slot. */
+	/** Groups the instances of primitives marked dirty (or resized) by slot. */
 	void UpdateInstanceGroups(TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData);
 
-	/** [Scene update] Sets the requested slots of the primitive's entry; one bit per slot. */
+	/** The slots the primitive's transform provider animates this frame, for primitives registered with bReportsActiveSlots. */
 	void SetRequestedActiveSlots(int32 PrimitiveIndex, const FSkinningActiveSlotBits& Requested);
 
-	/** [Scene update] Applies active slot changes and selects pending builds; no GPU work. */
+	// Per scene update, in call order
+
+	/** Records a render's views (PreRender); scene updates use all views of the previous frame's renders for LODs and priorities. */
+	void AddViewSnapshots(TConstArrayView<FViewSnapshot> Views);
+
+	/**
+	 * Starts a scene update and returns the number of LOD selection ranges. GetRasterLOD returns a primitive's LOD from the skeletal
+	 * mesh updater; a slot set's slots never trace finer than the finest one among its primitives.
+	 */
+	int32 BeginSceneUpdate(FRHICommandListBase& RHICmdList, TFunctionRef<int32(int32 PrimitiveIndex)> GetRasterLOD);
+
+	/**
+	 * Computes the range's slot priorities and LOD radii from the instance bounds. Ranges may run concurrently between BeginSceneUpdate
+	 * and UpdateForScene; each only writes its own slots.
+	 */
+	void SelectRayTracingLODs(int32 RangeIndex, TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData);
+
+	/** Admits slots within the budget, applies slot changes, releases storage and selects this frame's initial builds. */
 	void UpdateForScene(FRHICommandListBase& RHICmdList);
 
-	// IRayTracingExternalGeometryUpdater
-	virtual void GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits) override;
-	virtual void AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUniformBuffer,
-		TConstArrayView<FRayTracingExternalUpdateRequest> Builds,
-		TConstArrayView<FRayTracingExternalUpdateRequest> GrantedRefits, TArray<FRDGBufferRef, SceneRenderingAllocator>& OutBuildInputs) override;
+	// Consumption (render)
 
-	/** [Ray tracing gather] Also records the primitive's gather frame. */
-	FSkinningRayTracingView GetView(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject) const;
+	/** The primitive's traced slots and instance grouping for its ray tracing instances. Also records the primitive's gather frame. */
+	FSkinningRayTracingView GetRayTracingView(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject) const;
+
+	/** IRayTracingExternalGeometryUpdater: this frame's initial builds, and refit candidates of slots gathered this frame. */
+	virtual void GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits) override;
+
+	/** IRayTracingExternalGeometryUpdater: skins the builds and granted refits into their blocks before the BLAS updates. */
+	virtual void AddDispatchPasses(
+		FRDGBuilder& GraphBuilder,
+		ERDGPassFlags ComputePassFlags,
+		const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUniformBuffer,
+		TConstArrayView<FRayTracingExternalUpdateRequest> Builds,
+		TConstArrayView<FRayTracingExternalUpdateRequest> GrantedRefits,
+		TArray<FRDGBufferRef, SceneRenderingAllocator>& OutBuildInputs) override;
 
 private:
+	using FSlotRef = UE::SkinningCache::FSlotRef;
+	using FSlotRefArray = TArray<FSlotRef, SceneRenderingAllocator>;
+	using FBuildSelectionInput = UE::SkinningCache::FBuildSelectionInput;
+	using FSkinDispatch = UE::SkinningCache::FSkinDispatch;
+	using FRayTracingCandidate = UE::SkinningCache::FRayTracingCandidate;
+	using FRayTracingInitialBuilds = UE::SkinningCache::FRayTracingInitialBuilds;
+	using FRayTracingLODTable = UE::SkinningCache::Private::FRayTracingLODTable;
+	using FSlotLODState = UE::SkinningCache::Private::FSlotLODState;
+	using FSlotSet = UE::SkinningCache::Private::FSlotSet;
+
 	struct FPrimitive
 	{
 		const FSkeletalMeshObject* MeshObject = nullptr;
-		int32 EntryIndex = INDEX_NONE;
 
-		// Instance indices sorted by slot; SlotOffsets has NumSlots + 2 entries, the last group holding out of range slots.
+		// Sorted by slot; SlotOffsets has NumSlots + 2 offsets (one group per slot, the last group holding out of range slots).
 		TArray<uint32> InstanceIndices;
 		TArray<uint32> SlotOffsets;
+		TArray<uint32> StaticPoseInstanceIndices;
 
-		// Instances of unbuilt and out of range slots, rebuilt when built slots or grouping change.
-		TArray<uint32> FallbackInstanceIndices;
+		int32 SlotSetIndex = INDEX_NONE;
+		uint32 RegisteredFrame = 0;
 	};
 
 	struct FPendingPrimitive
 	{
 		const FSkeletalMeshObject* MeshObject = nullptr;
-		uint32 NumSlots = 0;
 		TOptional<FSkinningAssetBatchKey> BatchKey;
+		uint32 NumSlots = 0;
 		bool bReportsActiveSlots = false;
 	};
 
-	// A skin dispatch with the resources it binds, captured when the pass is added.
 	struct FBoundSkinDispatch
 	{
-		const FSkinningCacheRayTracingEntryTable* Entry = nullptr;
+		const FRayTracingLODTable* LODTable = nullptr;
 		TRefCountPtr<FRHIUnorderedAccessView> OutputUAV;
 		uint32 PrimitiveIndex = 0;
 		uint32 SlotListOffset = 0;
 		uint32 NumSlots = 0;
+	};
+
+	struct FRayTracingLODSelectionRange
+	{
+		int32 SlotSetIndex = INDEX_NONE;
+		uint32 FirstSlot = 0;
+		uint32 EndSlot = 0;
+	};
+
+	struct FRayTracingCandidateSlot
+	{
+		int32 SlotSetIndex = INDEX_NONE;
+		uint32 Slot = 0;
+	};
+
+	struct FReportedStats
+	{
+		uint64 PageBytes = 0;
+		uint64 BLASBytes = 0;
+		uint64 AdmittedBytes = 0;
+		int64 ActiveSlots = 0;
+		int64 BuiltSlots = 0;
+		int64 AdmittedSlots = 0;
+		int64 OverBudgetSlots = 0;
+		int64 FallbackInstances = 0;
+		int64 PriorityViews = 0;
+		int64 AdmittedSlotsByLOD[8] = {};
+	};
+
+	struct FRemovedLODTable
+	{
+		TUniquePtr<FRayTracingLODTable> LODTable;
+		uint32 RemovedFrame = 0;
 	};
 
 	enum class ECreateResult : uint8
@@ -230,53 +202,67 @@ private:
 	};
 
 	ECreateResult AddPrimitive(FRHICommandListBase& RHICmdList, int32 PrimitiveIndex, const FSkeletalMeshObject& MeshObject, uint32 NumSlots, const FSkinningAssetBatchKey* BatchKey, bool bReportsActiveSlots);
-	TUniquePtr<FSkinningCacheRayTracingEntryTable> CreateEntry(FRHICommandListBase& RHICmdList, const FSkeletalMeshObject& MeshObject, ECreateResult& OutResult) const;
-	void RemoveEntry(int32 EntryIndex);
-	void ReleaseRemovedEntries(uint32 FrameNumber);
-	void ResizeEntry(int32 EntryIndex, uint32 NumSlots);
-	void ApplyRequestedSlots(FRHICommandListBase& RHICmdList, int32 EntryIndex);
-	void UpdatePendingBuilds();
-	void GetEntrySlots(bool bWithGatherState, TArray<FSkinningCacheRayTracingEntrySlots, SceneRenderingAllocator>& OutEntrySlots) const;
-	void ResetSlot(FSkinningCacheRayTracingEntryTable& Entry, uint32 Slot);
+	void AddPrimitiveRecord(int32 PrimitiveIndex, const FSkeletalMeshObject& MeshObject, int32 SlotSetIndex);
+	FPrimitive* FindPrimitive(int32 PrimitiveIndex);
+	const FPrimitive* FindPrimitive(int32 PrimitiveIndex) const;
+	FPrimitive& GetPrimitive(int32 PrimitiveIndex);
+	const FPrimitive& GetPrimitive(int32 PrimitiveIndex) const;
+	TUniquePtr<FRayTracingLODTable> CreateLODTable(FRHICommandListBase& RHICmdList, const FSkeletalMeshObject& MeshObject, int32 LODIndex, ECreateResult& OutResult) const;
+	int32 AddLODTable(TUniquePtr<FRayTracingLODTable> LODTable, int32 SlotSetIndex, uint32 NumSlots);
+	void EnsureLODTables(FRHICommandListBase& RHICmdList, int32 SlotSetIndex);
+	void RemoveSlotSet(int32 SlotSetIndex);
+	void RemoveLODTable(int32 LODTableIndex);
+	void ResizeSlotSet(int32 SlotSetIndex, uint32 NumSlots);
+	void ResizeLODTable(int32 LODTableIndex, uint32 NumSlots);
+
+	void GetBuildSelectionInputs(bool bWithGatherState, TArray<FBuildSelectionInput, SceneRenderingAllocator>& OutInputs) const;
+	void ResetSlot(FRayTracingLODTable& LODTable, uint32 Slot);
 	void UpdateFallbackInstances(FPrimitive& Primitive) const;
-	void MarkExposureChanged(FSkinningCacheRayTracingEntryTable& Entry);
-	void AddPrimitiveRecord(int32 PrimitiveIndex, const FSkeletalMeshObject& MeshObject, int32 EntryIndex);
+	void ReportStats(const FReportedStats& Stats);
 
 #if !UE_BUILD_SHIPPING
 	void Audit() const;
 #endif
 
-	struct FRemovedEntry
-	{
-		TUniquePtr<FSkinningCacheRayTracingEntryTable> Entry;
-		uint32 RemovedFrame = 0;
-	};
+	FSkinningCachePagedStorage VertexPages;
+	TSparseArray<TUniquePtr<FSlotSet>> SlotSets;
+	TSparseArray<TUniquePtr<FRayTracingLODTable>> LODTables;
+	TMap<FSkinningAssetBatchKey, int32> SlotSetIndices;
 
-	FSkinningCachePagedStorage RayTracingStorage;
-	TSparseArray<TUniquePtr<FSkinningCacheRayTracingEntryTable>> Entries;
+	// Views and passes of the removal frame can still reference these LOD tables' BLASes and blocks.
+	TArray<FRemovedLODTable> RemovedLODTables;
 
-	// Views and passes of the removal frame can still reference these entries' BLASes and blocks.
-	TArray<FRemovedEntry> RemovedEntries;
-	TMap<int32, FPrimitive> Primitives;
-
-	mutable TArray<uint32> LastGatheredFrames;
-	TMap<FSkinningAssetBatchKey, int32> BatchEntries;
+	// Registered primitives; PrimitiveHandles maps a persistent primitive index to its element (INDEX_NONE when not registered).
+	TSparseArray<FPrimitive> Primitives;
+	TArray<int32> PrimitiveHandles;
 	TMap<int32, FPendingPrimitive> PendingPrimitives;
+	mutable TArray<uint32> LastGatheredFrames;
+
 	TSet<int32> DirtyInstancePrimitives;
 	TSet<int32> DirtyFallbackPrimitives;
+	TSet<int32> DirtyRequestSlotSets;
+	TSet<int32> DirtyTracedSlotSets;
 
-	// Entries whose active slots differ from the requested ones; kept until they match (allocation failures retry).
-	TSet<int32> PendingSlotChangeEntries;
+	// Kept until the active slots match the requested ones, so allocation failures retry.
+	TSet<int32> PendingSlotChangeLODTables;
 
-	FSkinningCacheRayTracingPendingBuilds PendingBuilds;
+	TUniquePtr<FRayTracingInitialBuilds> InitialBuilds;
 
-	// For the skipped refits statistic.
-	uint32 NumRefitRequests = 0;
-	uint32 LastReleaseFrame = MAX_uint32;
+	TArray<FViewSnapshot> PendingViewSnapshots;
+	uint64 PendingViewSnapshotsFrame = MAX_uint64;
+	TArray<FViewSnapshot> ViewSnapshots;
+	uint64 ViewSnapshotsFrame = MAX_uint64;
+	TArray<FRayTracingLODSelectionRange> LODSelectionRanges;
+
+	FReportedStats CurrentStats;
+	FReportedStats ReportedStats;
 
 	uint64 TotalSlots = 0;
 	uint64 TotalBuiltSlots = 0;
 	uint64 TotalGeometryBytes = 0;
+	float LODRadiusScale = 1.0f;
+	uint32 NumRefitRequests = 0;
+	uint32 LastReleaseFrame = MAX_uint32;
 	bool bReportedAllocationFailure = false;
 };
 

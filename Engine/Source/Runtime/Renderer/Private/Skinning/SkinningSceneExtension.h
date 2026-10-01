@@ -96,6 +96,10 @@ public:
 
 		virtual void UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager) override;
 
+#if RHI_RAYTRACING
+		virtual void PreRender(FRDGBuilder& GraphBuilder) override;
+#endif
+
 		virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Buffer) override;
 
 	private:
@@ -138,6 +142,7 @@ private:
 		UploadHeaderDataTask,
 		UploadHierarchyDataTask,
 		UploadTransformDataTask,
+		SelectRayTracingLODsTask,
 
 		NumTasks
 	};
@@ -167,6 +172,7 @@ private:
 		uint16 MaxObjectSpaceCount               = 0;
 		EDirtyBoneTransforms DirtyBoneTransforms = EDirtyBoneTransforms::All;
 		uint8  MaxInfluenceCount                 = 0;
+		uint8  LODIndex                          = 0;
 		uint8  bVertexFactoryDirty               = false; // Separate byte due to write by task
 		uint8  bHasScale : 1                     = false;
 		uint8  bIsBatched : 1                    = false;

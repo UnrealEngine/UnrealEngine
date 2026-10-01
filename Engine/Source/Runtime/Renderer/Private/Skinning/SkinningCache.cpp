@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Skinning/SkinningCache.h"
+#include "Skinning/SkinningCacheUtils.h"
 
 #include "Algo/Sort.h"
+#include "Algo/StableSort.h"
+#include "SceneManagement.h"
 
 #if RHI_RAYTRACING
 #include "Algo/AnyOf.h"
+#include "Algo/Count.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalShader.h"
 #include "InstanceDataSceneProxy.h"
@@ -25,136 +29,6 @@
 #include "SkinningDefinitions.h"
 #endif
 
-namespace UE::SkinningCache
-{
-	void SelectRayTracingInitialBuilds(TConstArrayView<FSkinningCacheRayTracingEntrySlots> EntrySlots, int32 Cursor, uint64 TriangleCap, FSkinningCacheRayTracingInitialBuilds& Out)
-	{
-		Out.Slots.Reset();
-		uint64 NumTriangles = 0;
-		Out.NextCursor = (Cursor >= 0 && Cursor < EntrySlots.Num()) ? Cursor : 0;
-
-		const uint64 Cap = TriangleCap > 0 ? TriangleCap : MAX_uint64;
-		const int32 FirstEntry = Out.NextCursor;
-		int32 LastServedEntry = INDEX_NONE;
-		bool bCapReached = false;
-
-		for (int32 Visited = 0; Visited < EntrySlots.Num() && !bCapReached; ++Visited)
-		{
-			const int32 EntryIndex = (FirstEntry + Visited) % EntrySlots.Num();
-			const FSkinningCacheRayTracingEntrySlots& Entry = EntrySlots[EntryIndex];
-
-			if (!Entry.ActiveBits)
-			{
-				continue;
-			}
-
-			// Bits past the slot count are zero.
-			const uint64 NumTrianglesPerSlot = FMath::Max(Entry.NumTrianglesPerSlot, 1u);
-			const int32 NumWords = FBitSet::CalculateNumWords(Entry.ActiveBits->Num());
-
-			for (int32 WordIndex = 0; WordIndex < NumWords && !bCapReached; ++WordIndex)
-			{
-				uint32 Unbuilt = Entry.ActiveBits->GetData()[WordIndex] & ~Entry.BuiltBits->GetData()[WordIndex];
-
-				while (Unbuilt != 0)
-				{
-					// The first slot always fits.
-					if (!Out.Slots.IsEmpty() && NumTriangles + NumTrianglesPerSlot > Cap)
-					{
-						bCapReached = true;
-						break;
-					}
-
-					Out.Slots.Add({ EntryIndex, uint32(WordIndex) * NumBitsPerDWORD + FMath::CountTrailingZeros(Unbuilt) });
-					NumTriangles += NumTrianglesPerSlot;
-					Unbuilt &= Unbuilt - 1;
-					LastServedEntry = EntryIndex;
-				}
-			}
-		}
-
-		if (bCapReached)
-		{
-			Out.NextCursor = (LastServedEntry + 1) % EntrySlots.Num();
-		}
-	}
-
-	int32 SelectRayTracingRefitCandidates(TConstArrayView<FSkinningCacheRayTracingEntrySlots> EntrySlots, TFunctionRef<bool(const FSkinningCacheSlotRef&)> IsUpdatedThisFrame, FSkinningCacheSlotRefArray& Out)
-	{
-		Out.Reset();
-		int32 NumUpdated = 0;
-
-		for (int32 EntryIndex = 0; EntryIndex < EntrySlots.Num(); ++EntryIndex)
-		{
-			const FSkinningCacheRayTracingEntrySlots& Entry = EntrySlots[EntryIndex];
-
-			if (!Entry.BuiltBits || !Entry.bGatheredThisFrame)
-			{
-				continue;
-			}
-
-			for (TConstSetBitIterator<> It(*Entry.BuiltBits); It; ++It)
-			{
-				const FSkinningCacheSlotRef Ref{ EntryIndex, uint32(It.GetIndex()) };
-
-				if (IsUpdatedThisFrame(Ref))
-				{
-					++NumUpdated;
-				}
-				else
-				{
-					Out.Add(Ref);
-				}
-			}
-		}
-
-		return NumUpdated;
-	}
-
-	void MakeSkinDispatches(TConstArrayView<FSkinningCacheSlotRef> Builds, TConstArrayView<FSkinningCacheSlotRef> GrantedRefits, TFunctionRef<int32(const FSkinningCacheSlotRef&)> GetPageIndex, FSkinningCacheSlotRefArray& OutSlots, TArray<FSkinningCacheSkinDispatch, SceneRenderingAllocator>& OutDispatches)
-	{
-		struct FKeyedSlot
-		{
-			FSkinningCacheSlotRef Ref;
-			int32 PageIndex;
-		};
-
-		TArray<FKeyedSlot, SceneRenderingAllocator> Keyed;
-		Keyed.Reserve(Builds.Num() + GrantedRefits.Num());
-
-		for (TConstArrayView<FSkinningCacheSlotRef> Slots : { Builds, GrantedRefits })
-		{
-			for (const FSkinningCacheSlotRef& Ref : Slots)
-			{
-				Keyed.Add({ Ref, GetPageIndex(Ref) });
-			}
-		}
-
-		Algo::Sort(Keyed, [](const FKeyedSlot& A, const FKeyedSlot& B)
-		{
-			if (A.Ref.EntryIndex != B.Ref.EntryIndex)
-			{
-				return A.Ref.EntryIndex < B.Ref.EntryIndex;
-			}
-			return A.PageIndex != B.PageIndex ? A.PageIndex < B.PageIndex : A.Ref.Slot < B.Ref.Slot;
-		});
-
-		OutSlots.Reset(Keyed.Num());
-		OutDispatches.Reset();
-
-		for (const FKeyedSlot& Slot : Keyed)
-		{
-			if (OutDispatches.IsEmpty() || OutDispatches.Last().EntryIndex != Slot.Ref.EntryIndex || OutDispatches.Last().PageIndex != Slot.PageIndex)
-			{
-				OutDispatches.Add({ Slot.Ref.EntryIndex, Slot.PageIndex, OutSlots.Num(), 0 });
-			}
-
-			OutSlots.Add(Slot.Ref);
-			++OutDispatches.Last().NumSlots;
-		}
-	}
-}
-
 #if RHI_RAYTRACING
 
 DECLARE_GPU_STAT(SkinningCache);
@@ -162,13 +36,27 @@ DECLARE_GPU_STAT(SkinningCache);
 DECLARE_STATS_GROUP(TEXT("SkinningCache"), STATGROUP_SkinningCache, STATCAT_Advanced);
 DECLARE_MEMORY_STAT(TEXT("Ray Tracing Page Memory"), STAT_SkinningCache_PageMemory, STATGROUP_SkinningCache);
 DECLARE_MEMORY_STAT(TEXT("BLAS Memory"), STAT_SkinningCache_BLASMemory, STATGROUP_SkinningCache);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Active Slots"), STAT_SkinningCache_ActiveSlots, STATGROUP_SkinningCache);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Built Slots"), STAT_SkinningCache_BuiltSlots, STATGROUP_SkinningCache);
+// Accumulators: each scene's cache reports its changes, so the stats total all scenes instead of the last scene updated.
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Active Slots"), STAT_SkinningCache_ActiveSlots, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Built Slots"), STAT_SkinningCache_BuiltSlots, STATGROUP_SkinningCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Initial Build Triangles"), STAT_SkinningCache_InitialBuildTriangles, STATGROUP_SkinningCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Refit Candidates"), STAT_SkinningCache_RefitCandidates, STATGROUP_SkinningCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Refits Granted"), STAT_SkinningCache_RefitsGranted, STATGROUP_SkinningCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Refits Skipped"), STAT_SkinningCache_RefitsSkipped, STATGROUP_SkinningCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Duplicate Updates Skipped"), STAT_SkinningCache_DuplicateUpdatesSkipped, STATGROUP_SkinningCache);
+DECLARE_MEMORY_STAT(TEXT("Ray Tracing Admitted Memory"), STAT_SkinningCache_AdmittedMemory, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Admitted Slots"), STAT_SkinningCache_AdmittedSlots, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Over Budget Slots"), STAT_SkinningCache_OverBudgetSlots, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Fallback Instances"), STAT_SkinningCache_FallbackInstances, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Priority Views"), STAT_SkinningCache_PriorityViews, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Admitted Slots LOD 0"), STAT_SkinningCache_AdmittedSlotsLOD0, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Admitted Slots LOD 1"), STAT_SkinningCache_AdmittedSlotsLOD1, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Admitted Slots LOD 2"), STAT_SkinningCache_AdmittedSlotsLOD2, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Admitted Slots LOD 3"), STAT_SkinningCache_AdmittedSlotsLOD3, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Admitted Slots LOD 4"), STAT_SkinningCache_AdmittedSlotsLOD4, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Admitted Slots LOD 5"), STAT_SkinningCache_AdmittedSlotsLOD5, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Admitted Slots LOD 6"), STAT_SkinningCache_AdmittedSlotsLOD6, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing Admitted Slots LOD 7"), STAT_SkinningCache_AdmittedSlotsLOD7, STATGROUP_SkinningCache);
 
 CSV_DEFINE_CATEGORY(SkinningCache, true);
 
@@ -177,8 +65,24 @@ static FAutoConsoleVariableRef CVarSkinningCacheRayTracingMaxInitialBuildTriangl
 	TEXT("r.Skinning.Cache.RayTracing.MaxInitialBuildTrianglesPerFrame"),
 	GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame,
 	TEXT("Maximum number of triangles of newly active instanced skinned mesh ray tracing cache slots skinned and built per frame, so mass\n")
-	TEXT("activations spread over frames (slots waiting for their first build use static ray tracing geometry). Entries are served round-robin;\n")
+	TEXT("activations spread over frames (slots waiting for their first build use static ray tracing geometry). Highest ray tracing priority first;\n")
 	TEXT("at least one slot is built per frame while any is waiting. Refits share the dynamic geometry budget instead. 0 = unlimited."),
+	ECVF_RenderThreadSafe);
+
+static float GSkinningCacheRayTracingResidentPriorityMargin = 0.0f;
+static FAutoConsoleVariableRef CVarSkinningCacheRayTracingResidentPriorityMargin(
+	TEXT("r.Skinning.Cache.RayTracing.ResidentPriorityMargin"),
+	GSkinningCacheRayTracingResidentPriorityMargin,
+	TEXT("Priority bonus of admitted slots against newcomers; priority is screen size squared, so 0.25 keeps a slot up to ~12% farther away than a newcomer.\n")
+	TEXT("Trades closest-first admission for fewer BLAS builds while the camera moves. 0 = strictly closest first."),
+	ECVF_RenderThreadSafe);
+
+static int32 GSkinningCacheRayTracingBudgetMB = 256;
+static FAutoConsoleVariableRef CVarSkinningCacheRayTracingBudgetMB(
+	TEXT("r.Skinning.Cache.RayTracing.BudgetMB"),
+	GSkinningCacheRayTracingBudgetMB,
+	TEXT("Scene-wide memory budget of the instanced skinned mesh ray tracing cache: vertex blocks and BLASes of admitted slots. Slots compete by\n")
+	TEXT("screen size in ray traced views, coarsest LOD first, then finer LODs with the remaining budget; the rest trace static geometry. 0 = unlimited."),
 	ECVF_RenderThreadSafe);
 
 static int32 GSkinningCacheRayTracingPageSizeMB = 16;
@@ -205,6 +109,258 @@ static FAutoConsoleVariableRef CVarSkinningCacheAudit(
 	TEXT("Validates the ray tracing cache's slot, block, BLAS and view bookkeeping after every scene update and logs inconsistencies as errors."),
 	ECVF_RenderThreadSafe);
 #endif
+
+namespace UE::SkinningCache::Private
+{
+	constexpr uint32 RelevanceFrames = 60;
+
+	static uint64 GetRayTracingBudgetBytes()
+	{
+		return uint64(FMath::Max(GSkinningCacheRayTracingBudgetMB, 0)) * 1024u * 1024u;
+	}
+
+	static float GetResidentPriorityMargin()
+	{
+		return FMath::Max(GSkinningCacheRayTracingResidentPriorityMargin, 0.0f);
+	}
+
+	static float GetSkeletalMeshLODRadiusScale()
+	{
+		static const TConsoleVariableData<float>* CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.SkeletalMeshLODRadiusScale"));
+		return CVar ? CVar->GetValueOnRenderThread() : 1.0f;
+	}
+
+	// A variable reference, so it has no render thread copy.
+	static int32 GetSkeletalMeshLODBias()
+	{
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMeshLODBias"));
+		return CVar ? CVar->GetInt() : 0;
+	}
+
+	static int32 GetRayTracingSkeletalMeshLODBias()
+	{
+		static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.SkeletalMeshes.LODBias"));
+		return CVar ? CVar->GetValueOnRenderThread() : 0;
+	}
+
+	/** Built by the dynamic geometry manager; bypasses its build requests and residency eviction. */
+	class FSkinnedRayTracingGeometry final : public FRayTracingGeometry
+	{
+	public:
+		virtual void InitResource(FRHICommandListBase& RHICmdList) override
+		{
+			FRenderResource::InitResource(RHICmdList);
+		}
+
+		virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+		{
+			CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+		}
+	};
+
+	static int32 GetCoarsestLOD(const FSkeletalMeshRenderData& RenderData)
+	{
+		for (int32 LODIndex = RenderData.LODRenderData.Num() - 1; LODIndex >= 0; --LODIndex)
+		{
+			if (RenderData.LODRenderData[LODIndex].GetNumVertices() > 0)
+			{
+				return LODIndex;
+			}
+		}
+
+		return INDEX_NONE;
+	}
+
+	/** A BLAS is created over one block and never rebound. */
+	class FRayTracingGeometryPool
+	{
+	public:
+		~FRayTracingGeometryPool()
+		{
+			for (TUniquePtr<FSkinnedRayTracingGeometry>& Geometry : Geometries)
+			{
+				Geometry->ReleaseResource();
+			}
+		}
+
+		int32 Create(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Template, FRHIBuffer* VertexBuffer, uint32 VertexBufferOffset, int32 LODIndex, uint32 Slot)
+		{
+			FRayTracingGeometryInitializer Initializer = Template;
+
+			for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
+			{
+				Segment.VertexBuffer = VertexBuffer;
+				Segment.VertexBufferOffset = VertexBufferOffset;
+			}
+
+			static const FName DebugName(TEXT("SkinningCache"));
+			Initializer.DebugName = FDebugName(DebugName, int32(Slot));
+
+			TUniquePtr<FSkinnedRayTracingGeometry> Geometry = MakeUnique<FSkinnedRayTracingGeometry>();
+			Geometry->LODIndex = int8(LODIndex);
+			Geometry->SetInitializer(MoveTemp(Initializer));
+			Geometry->InitResource(RHICmdList);
+
+			if (!Geometry->GetRHI())
+			{
+				Geometry->ReleaseResource();
+				return INDEX_NONE;
+			}
+
+			Bytes += Geometry->GetSizeInfo().ResultSize;
+			return Geometries.Add(MoveTemp(Geometry));
+		}
+
+		uint64 Release(int32 Index)
+		{
+			const uint64 ResultSize = Geometries[Index]->GetSizeInfo().ResultSize;
+			Bytes -= ResultSize;
+			Geometries[Index]->ReleaseResource();
+			Geometries.RemoveAt(Index);
+			return ResultSize;
+		}
+
+		FSkinnedRayTracingGeometry& Get(int32 Index) const
+		{
+			return *Geometries[Index];
+		}
+
+		bool IsValidIndex(int32 Index) const
+		{
+			return Geometries.IsValidIndex(Index);
+		}
+
+		int32 Num() const
+		{
+			return Geometries.Num();
+		}
+
+		uint64 GetBytes() const
+		{
+			return Bytes;
+		}
+
+	private:
+		TSparseArray<TUniquePtr<FSkinnedRayTracingGeometry>> Geometries;
+		uint64 Bytes = 0;
+	};
+
+	struct FRayTracingLODTable
+	{
+		explicit FRayTracingLODTable(uint32 BlockSize)
+			: SlotTable(BlockSize)
+		{
+		}
+
+		// Segments without vertex buffers; each BLAS points them at its block once, at creation.
+		FRayTracingGeometryInitializer GeometryTemplate;
+
+		// Block payloads index Geometries.
+		FSkinningCacheSlotTable SlotTable;
+		UE::SkinningCache::Private::FRayTracingGeometryPool Geometries;
+
+		// Traced = built or pending.
+		TBitArray<> BuiltBits;
+		TArray<FSkinningRayTracingSlot> SlotGeometry;
+		TArray<FRDGPooledBuffer*> PageBuffers;
+
+		FShaderResourceViewRHIRef SourcePositions;
+		FShaderResourceViewRHIRef SourceTangents;
+		FShaderResourceViewRHIRef WeightLookup;
+		FShaderResourceViewRHIRef Weights;
+		TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> UniformBuffer;
+
+		uint64 BytesPerSlot = 0;
+
+		int32 SlotSetIndex = INDEX_NONE;
+		int32 LODIndex = INDEX_NONE;
+		uint32 NumVertices = 0;
+		uint32 NumTrianglesPerSlot = 0;
+		uint32 WeightStride = 0;
+		uint32 MaxInfluences = 0;
+		uint32 WeightIndexSize = 0;
+		uint32 WeightSize = 0;
+		bool bVariableInfluences = false;
+	};
+
+	struct FSlotLODState
+	{
+		float ScreenRadiusSquared = 0.0f;
+
+		// The slot's LOD before the ray tracing rule (after bias and clamps). It is the hysteresis reference, as skeletal meshes use their
+		// rendered LOD: with a bias or clamp the band shifts the same way it does for skeletal meshes.
+		int8 RasterLOD = INDEX_NONE;
+
+		// INDEX_NONE = static fallback.
+		int8 AdmittedLOD = INDEX_NONE;
+		int8 TracedLOD = INDEX_NONE;
+	};
+
+	struct FSlotSet
+	{
+		// Never empty; the first primitive provides the skinning header and the mesh object.
+		TArray<int32, TInlineAllocator<1>> Primitives;
+		TOptional<FSkinningAssetBatchKey> BatchKey;
+		const FSkeletalMeshObject* MeshObject = nullptr;
+
+		// Per LOD; INDEX_NONE and 0 when the LOD has no table.
+		TArray<int32, TInlineAllocator<8>> LODTableByLOD;
+		TArray<uint64, TInlineAllocator<8>> CostByLOD;
+		TArray<float, TInlineAllocator<8>> ScreenSizes;
+		TArray<float, TInlineAllocator<8>> Hysteresis;
+
+		// Per slot. Priorities is separate because initial build selection reads it contiguously.
+		TBitArray<> ProviderActiveSlots;
+		TArray<float> Priorities;
+		TArray<FSlotLODState> SlotLODs;
+		TArray<FSkinningRayTracingSlot> TracedSlots;
+
+		TArray<FRDGPooledBuffer*> PageBuffers;
+
+		uint32 NumSlots = 0;
+
+		// Its table exists for the slot set's lifetime.
+		int32 CoarsestLOD = INDEX_NONE;
+		int32 LODTablesFirstResidentLOD = INDEX_NONE;
+		int32 TracedMinLOD = INDEX_NONE;
+
+		// Finest raster LOD among the primitives; slots never trace finer.
+		int32 RasterLODFloor = 0;
+
+		bool bReportsActiveSlots = false;
+		bool bRecentlyGathered = false;
+		bool bRetryEntries = false;
+
+		// Highest MeshObject->GetMinLOD() among the primitives, refreshed every scene update.
+		int32 PrimitivesMinLOD = 0;
+
+		// At least every primitive's component minimum (PrimitivesMinLOD: the slots are shared) and the first resident LOD, and never a LOD
+		// that is about to stream out (PendingFirstLODIdx above CurrentFirstLODIdx).
+		int32 GetMinLOD() const
+		{
+			const int32 PendingFirstLOD = MeshObject->GetSkeletalMeshRenderData().PendingFirstLODIdx;
+			return FMath::Clamp(FMath::Max3(PrimitivesMinLOD, GetFirstResidentLOD(), PendingFirstLOD), 0, CoarsestLOD);
+		}
+
+		int32 GetFirstResidentLOD() const
+		{
+			return FMath::Clamp(int32(MeshObject->GetSkeletalMeshRenderData().CurrentFirstLODIdx), 0, CoarsestLOD);
+		}
+
+		void SetNumSlots(uint32 InNumSlots)
+		{
+			NumSlots = InNumSlots;
+			ProviderActiveSlots.SetNum(int32(InNumSlots), !bReportsActiveSlots);
+			Priorities.SetNumZeroed(int32(InNumSlots));
+			SlotLODs.SetNum(int32(InNumSlots));
+			TracedSlots.SetNum(int32(InNumSlots));
+		}
+	};
+}
+
+#endif // RHI_RAYTRACING
+
+#if RHI_RAYTRACING
 
 class FSkinningCacheSkinCS : public FGlobalShader
 {
@@ -253,181 +409,78 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSkinningCacheSkinPassParameters, )
 	RDG_BUFFER_ACCESS_ARRAY(Outputs)
 END_SHADER_PARAMETER_STRUCT()
 
-namespace UE::SkinningCache::Private
-{
-	/** Built by the dynamic geometry manager; bypasses its build requests and residency eviction. */
-	class FSkinnedRayTracingGeometry final : public FRayTracingGeometry
-	{
-	public:
-		virtual void InitResource(FRHICommandListBase& RHICmdList) override
-		{
-			FRenderResource::InitResource(RHICmdList);
-		}
-
-		virtual void InitRHI(FRHICommandListBase& RHICmdList) override
-		{
-			CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
-		}
-	};
-
-	static int32 GetCoarsestLOD(const FSkeletalMeshRenderData& RenderData)
-	{
-		for (int32 LODIndex = RenderData.LODRenderData.Num() - 1; LODIndex >= 0; --LODIndex)
-		{
-			if (RenderData.LODRenderData[LODIndex].GetNumVertices() > 0)
-			{
-				return LODIndex;
-			}
-		}
-
-		return INDEX_NONE;
-	}
-
-	/** BLASes addressed by the payload index stored with each block. A BLAS is created over one block and never rebound. */
-	class FRayTracingGeometryPool
-	{
-	public:
-		~FRayTracingGeometryPool()
-		{
-			for (TUniquePtr<FSkinnedRayTracingGeometry>& Geometry : Geometries)
-			{
-				Geometry->ReleaseResource();
-			}
-		}
-
-		/** Returns the new BLAS's index, or INDEX_NONE if it could not be created. */
-		int32 Create(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Template, FRHIBuffer* VertexBuffer, uint32 VertexBufferOffset, int32 LODIndex, uint32 Slot)
-		{
-			FRayTracingGeometryInitializer Initializer = Template;
-
-			for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
-			{
-				Segment.VertexBuffer = VertexBuffer;
-				Segment.VertexBufferOffset = VertexBufferOffset;
-			}
-
-			static const FName DebugName(TEXT("SkinningCache"));
-			Initializer.DebugName = FDebugName(DebugName, int32(Slot));
-
-			TUniquePtr<FSkinnedRayTracingGeometry> Geometry = MakeUnique<FSkinnedRayTracingGeometry>();
-			Geometry->LODIndex = int8(LODIndex);
-			Geometry->SetInitializer(MoveTemp(Initializer));
-			Geometry->InitResource(RHICmdList);
-
-			if (!Geometry->GetRHI())
-			{
-				Geometry->ReleaseResource();
-				return INDEX_NONE;
-			}
-
-			Bytes += Geometry->GetSizeInfo().ResultSize;
-			return Geometries.Add(MoveTemp(Geometry));
-		}
-
-		/** Returns the released BLAS's bytes. */
-		uint64 Release(int32 Index)
-		{
-			const uint64 ResultSize = Geometries[Index]->GetSizeInfo().ResultSize;
-			Bytes -= ResultSize;
-			Geometries[Index]->ReleaseResource();
-			Geometries.RemoveAt(Index);
-			return ResultSize;
-		}
-
-		FSkinnedRayTracingGeometry& Get(int32 Index) const
-		{
-			return *Geometries[Index];
-		}
-
-		bool IsValidIndex(int32 Index) const
-		{
-			return Geometries.IsValidIndex(Index);
-		}
-
-		int32 Num() const
-		{
-			return Geometries.Num();
-		}
-
-		uint64 GetBytes() const
-		{
-			return Bytes;
-		}
-
-	private:
-		TSparseArray<TUniquePtr<FSkinnedRayTracingGeometry>> Geometries;
-		uint64 Bytes = 0;
-	};
-}
-
-struct FSkinningCacheRayTracingEntryTable
-{
-	using FSkinnedRayTracingGeometry = UE::SkinningCache::Private::FSkinnedRayTracingGeometry;
-
-	explicit FSkinningCacheRayTracingEntryTable(uint32 BlockSize)
-		: SlotTable(BlockSize)
-	{
-	}
-
-	// Primitives sharing the entry. Never empty; the first one provides the skinning header.
-	TArray<int32, TInlineAllocator<1>> Primitives;
-	TOptional<FSkinningAssetBatchKey> BatchKey;
-
-	int32 LODIndex = INDEX_NONE;
-	uint32 NumVertices = 0;
-	uint32 NumTrianglesPerSlot = 0;
-	bool bReportsActiveSlots = false;
-
-	FShaderResourceViewRHIRef SourcePositions;
-	FShaderResourceViewRHIRef SourceTangents;
-	FShaderResourceViewRHIRef WeightLookup;
-	FShaderResourceViewRHIRef Weights;
-	uint32 WeightStride = 0;
-	uint32 MaxInfluences = 0;
-	uint32 WeightIndexSize = 0;
-	uint32 WeightSize = 0;
-	bool bVariableInfluences = false;
-
-	TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> UniformBuffer;
-
-	// Segments without vertex buffers; each BLAS points them at its block once, at creation.
-	FRayTracingGeometryInitializer GeometryTemplate;
-
-	// Blocks and their BLAS payloads (indices into Geometries), active and retired.
-	FSkinningCacheSlotTable SlotTable;
-	UE::SkinningCache::Private::FRayTracingGeometryPool Geometries;
-
-	// Exposed (ExposedSlots) = built or pending.
-	TBitArray<> BuiltBits;
-	TArray<FSkinningRayTracingSlot> ExposedSlots;
-
-	// Buffers of the pages holding the active slots' blocks, for the view.
-	TArray<FRDGPooledBuffer*> PageBuffers;
-};
-
 FSkinningCache::FSkinningCache()
-	: RayTracingStorage(
+	: VertexPages(
 		TEXT("SkinningCache.RayTracingPage"),
 		uint32(FMath::Clamp(GSkinningCacheRayTracingPageSizeMB, 1, 512)) * 1024u * 1024u,
 		uint32(FMath::Max(GSkinningCacheRayTracingPageIdleFrames, 0)))
+	, InitialBuilds(MakeUnique<FRayTracingInitialBuilds>())
 {
 }
 
-FSkinningCache::~FSkinningCache() = default;
+FSkinningCache::~FSkinningCache()
+{
+	ReportStats(FReportedStats());
+}
+
+#define SKINNING_CACHE_REPORT_DWORD(Stat, Field) \
+	if (Stats.Field > ReportedStats.Field) \
+	{ \
+		INC_DWORD_STAT_BY(Stat, uint32(Stats.Field - ReportedStats.Field)); \
+	} \
+	else if (Stats.Field < ReportedStats.Field) \
+	{ \
+		DEC_DWORD_STAT_BY(Stat, uint32(ReportedStats.Field - Stats.Field)); \
+	}
+
+#define SKINNING_CACHE_REPORT_MEMORY(Stat, Field) \
+	if (Stats.Field > ReportedStats.Field) \
+	{ \
+		INC_MEMORY_STAT_BY(Stat, Stats.Field - ReportedStats.Field); \
+	} \
+	else if (Stats.Field < ReportedStats.Field) \
+	{ \
+		DEC_MEMORY_STAT_BY(Stat, ReportedStats.Field - Stats.Field); \
+	}
+
+void FSkinningCache::ReportStats(const FReportedStats& Stats)
+{
+	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCache_PageMemory, PageBytes);
+	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCache_BLASMemory, BLASBytes);
+	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCache_AdmittedMemory, AdmittedBytes);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_ActiveSlots, ActiveSlots);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_BuiltSlots, BuiltSlots);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_AdmittedSlots, AdmittedSlots);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_OverBudgetSlots, OverBudgetSlots);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_FallbackInstances, FallbackInstances);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_PriorityViews, PriorityViews);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_AdmittedSlotsLOD0, AdmittedSlotsByLOD[0]);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_AdmittedSlotsLOD1, AdmittedSlotsByLOD[1]);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_AdmittedSlotsLOD2, AdmittedSlotsByLOD[2]);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_AdmittedSlotsLOD3, AdmittedSlotsByLOD[3]);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_AdmittedSlotsLOD4, AdmittedSlotsByLOD[4]);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_AdmittedSlotsLOD5, AdmittedSlotsByLOD[5]);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_AdmittedSlotsLOD6, AdmittedSlotsByLOD[6]);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCache_AdmittedSlotsLOD7, AdmittedSlotsByLOD[7]);
+	ReportedStats = Stats;
+}
+
+#undef SKINNING_CACHE_REPORT_DWORD
+#undef SKINNING_CACHE_REPORT_MEMORY
 
 void FSkinningCache::UpdatePrimitive(FRDGBuilder& GraphBuilder, int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject, uint32 NumSlots, const FSkinningAssetBatchKey* BatchKey, bool bReportsActiveSlots)
 {
-	if (const FPrimitive* Primitive = Primitives.Find(PrimitiveIndex))
+	if (const FPrimitive* Primitive = FindPrimitive(PrimitiveIndex))
 	{
-		const FSkinningCacheRayTracingEntryTable& Entry = *Entries[Primitive->EntryIndex];
-		const bool bSameBatch = BatchKey ? (Entry.BatchKey.IsSet() && Entry.BatchKey.GetValue() == *BatchKey) : !Entry.BatchKey.IsSet();
+		const FSlotSet& SlotSet = *SlotSets[Primitive->SlotSetIndex];
+		const bool bSameBatch = BatchKey ? (SlotSet.BatchKey.IsSet() && SlotSet.BatchKey.GetValue() == *BatchKey) : !SlotSet.BatchKey.IsSet();
 
-		if (NumSlots > 0 && Primitive->MeshObject == MeshObject && bSameBatch && Entry.bReportsActiveSlots == bReportsActiveSlots)
+		if (NumSlots > 0 && Primitive->MeshObject == MeshObject && bSameBatch && SlotSet.bReportsActiveSlots == bReportsActiveSlots)
 		{
 			// Capacity only: existing slots keep their blocks, BLASes and built state.
-			if (Entry.SlotTable.GetNumSlots() != NumSlots)
+			if (SlotSet.NumSlots != NumSlots)
 			{
-				ResizeEntry(Primitive->EntryIndex, NumSlots);
+				ResizeSlotSet(Primitive->SlotSetIndex, NumSlots);
 			}
 			return;
 		}
@@ -442,7 +495,9 @@ void FSkinningCache::UpdatePrimitive(FRDGBuilder& GraphBuilder, int32 PrimitiveI
 
 	if (AddPrimitive(GraphBuilder.RHICmdList, PrimitiveIndex, *MeshObject, NumSlots, BatchKey, bReportsActiveSlots) == ECreateResult::NotReady)
 	{
-		FPendingPrimitive& Pending = PendingPrimitives.Add(PrimitiveIndex, { MeshObject, NumSlots });
+		FPendingPrimitive& Pending = PendingPrimitives.Add(PrimitiveIndex);
+		Pending.MeshObject = MeshObject;
+		Pending.NumSlots = NumSlots;
 		Pending.bReportsActiveSlots = bReportsActiveSlots;
 
 		if (BatchKey)
@@ -458,23 +513,69 @@ void FSkinningCache::RemovePrimitive(FRDGBuilder& GraphBuilder, int32 PrimitiveI
 	DirtyInstancePrimitives.Remove(PrimitiveIndex);
 	DirtyFallbackPrimitives.Remove(PrimitiveIndex);
 
-	FPrimitive Primitive;
-
-	if (Primitives.RemoveAndCopyValue(PrimitiveIndex, Primitive))
+	if (const FPrimitive* Primitive = FindPrimitive(PrimitiveIndex))
 	{
-		FSkinningCacheRayTracingEntryTable& Entry = *Entries[Primitive.EntryIndex];
-		Entry.Primitives.RemoveSingleSwap(PrimitiveIndex);
+		const int32 SlotSetIndex = Primitive->SlotSetIndex;
+		Primitives.RemoveAt(PrimitiveHandles[PrimitiveIndex]);
+		PrimitiveHandles[PrimitiveIndex] = INDEX_NONE;
 
-		if (Entry.Primitives.IsEmpty())
+		FSlotSet& SlotSet = *SlotSets[SlotSetIndex];
+		SlotSet.Primitives.RemoveSingleSwap(PrimitiveIndex);
+
+		if (SlotSet.Primitives.IsEmpty())
 		{
-			RemoveEntry(Primitive.EntryIndex);
+			RemoveSlotSet(SlotSetIndex);
+		}
+		else
+		{
+			// Every primitive of a batch key renders the same asset; the removed one's mesh object goes away with it.
+			SlotSet.MeshObject = GetPrimitive(SlotSet.Primitives[0]).MeshObject;
 		}
 	}
 }
 
-void FSkinningCache::AddPrimitiveRecord(int32 PrimitiveIndex, const FSkeletalMeshObject& MeshObject, int32 EntryIndex)
+FSkinningCache::FPrimitive* FSkinningCache::FindPrimitive(int32 PrimitiveIndex)
 {
-	Primitives.Add(PrimitiveIndex, { &MeshObject, EntryIndex });
+	const int32 Handle = PrimitiveHandles.IsValidIndex(PrimitiveIndex) ? PrimitiveHandles[PrimitiveIndex] : INDEX_NONE;
+	return Handle != INDEX_NONE ? &Primitives[Handle] : nullptr;
+}
+
+const FSkinningCache::FPrimitive* FSkinningCache::FindPrimitive(int32 PrimitiveIndex) const
+{
+	return const_cast<FSkinningCache*>(this)->FindPrimitive(PrimitiveIndex);
+}
+
+FSkinningCache::FPrimitive& FSkinningCache::GetPrimitive(int32 PrimitiveIndex)
+{
+	FPrimitive* Primitive = FindPrimitive(PrimitiveIndex);
+	check(Primitive);
+	return *Primitive;
+}
+
+const FSkinningCache::FPrimitive& FSkinningCache::GetPrimitive(int32 PrimitiveIndex) const
+{
+	return const_cast<FSkinningCache*>(this)->GetPrimitive(PrimitiveIndex);
+}
+
+void FSkinningCache::AddPrimitiveRecord(int32 PrimitiveIndex, const FSkeletalMeshObject& MeshObject, int32 SlotSetIndex)
+{
+	if (const int32 OldNum = PrimitiveHandles.Num(); PrimitiveIndex >= OldNum)
+	{
+		// One growth (with TArray's slack) for all missing indices.
+		PrimitiveHandles.AddUninitialized(PrimitiveIndex + 1 - OldNum);
+
+		for (int32 Index = OldNum; Index <= PrimitiveIndex; ++Index)
+		{
+			PrimitiveHandles[Index] = INDEX_NONE;
+		}
+	}
+
+	check(PrimitiveHandles[PrimitiveIndex] == INDEX_NONE);
+	PrimitiveHandles[PrimitiveIndex] = Primitives.Emplace();
+	FPrimitive& Primitive = Primitives[PrimitiveHandles[PrimitiveIndex]];
+	Primitive.MeshObject = &MeshObject;
+	Primitive.SlotSetIndex = SlotSetIndex;
+	Primitive.RegisteredFrame = uint32(GFrameCounterRenderThread);
 	DirtyInstancePrimitives.Add(PrimitiveIndex);
 
 	if (PrimitiveIndex >= LastGatheredFrames.Num())
@@ -501,248 +602,378 @@ void FSkinningCache::UpdatePendingPrimitives(FRHICommandListBase& RHICmdList)
 
 FSkinningCache::ECreateResult FSkinningCache::AddPrimitive(FRHICommandListBase& RHICmdList, int32 PrimitiveIndex, const FSkeletalMeshObject& MeshObject, uint32 NumSlots, const FSkinningAssetBatchKey* BatchKey, bool bReportsActiveSlots)
 {
-	if (const int32* BatchEntryIndex = BatchKey ? BatchEntries.Find(*BatchKey) : nullptr)
+	using namespace UE::SkinningCache::Private;
+
+	if (const int32* ExistingSlotSetIndex = BatchKey ? SlotSetIndices.Find(*BatchKey) : nullptr)
 	{
-		FSkinningCacheRayTracingEntryTable& Entry = *Entries[*BatchEntryIndex];
+		FSlotSet& SlotSet = *SlotSets[*ExistingSlotSetIndex];
 
-		if (Entry.bReportsActiveSlots == bReportsActiveSlots)
+		if (SlotSet.bReportsActiveSlots == bReportsActiveSlots)
 		{
-			Entry.Primitives.Add(PrimitiveIndex);
-			AddPrimitiveRecord(PrimitiveIndex, MeshObject, *BatchEntryIndex);
+			SlotSet.Primitives.Add(PrimitiveIndex);
+			AddPrimitiveRecord(PrimitiveIndex, MeshObject, *ExistingSlotSetIndex);
 
-			if (Entry.SlotTable.GetNumSlots() != NumSlots)
+			if (SlotSet.NumSlots != NumSlots)
 			{
-				ResizeEntry(*BatchEntryIndex, NumSlots);
+				ResizeSlotSet(*ExistingSlotSetIndex, NumSlots);
 			}
 			return ECreateResult::Created;
 		}
 	}
 
+	const FSkeletalMeshRenderData& RenderData = MeshObject.GetSkeletalMeshRenderData();
+	const int32 CoarsestLOD = GetCoarsestLOD(RenderData);
 	ECreateResult Result = ECreateResult::Unsupported;
-	TUniquePtr<FSkinningCacheRayTracingEntryTable> NewEntry = CreateEntry(RHICmdList, MeshObject, Result);
+	TUniquePtr<FRayTracingLODTable> CoarsestLODTable = CreateLODTable(RHICmdList, MeshObject, CoarsestLOD, Result);
 
-	if (!NewEntry)
+	if (!CoarsestLODTable)
 	{
 		return Result;
 	}
 
-	NewEntry->Primitives.Add(PrimitiveIndex);
-	NewEntry->bReportsActiveSlots = bReportsActiveSlots;
+	TUniquePtr<FSlotSet> NewSlotSet = MakeUnique<FSlotSet>();
+	FSlotSet& SlotSet = *NewSlotSet;
+	SlotSet.Primitives.Add(PrimitiveIndex);
+	SlotSet.MeshObject = &MeshObject;
+	SlotSet.bReportsActiveSlots = bReportsActiveSlots;
+	SlotSet.CoarsestLOD = CoarsestLOD;
+	SlotSet.PrimitivesMinLOD = MeshObject.GetMinLOD();
 
 	if (BatchKey)
 	{
-		NewEntry->BatchKey = *BatchKey;
+		SlotSet.BatchKey = *BatchKey;
 	}
 
-	const int32 EntryIndex = Entries.Add(MoveTemp(NewEntry));
-	AddPrimitiveRecord(PrimitiveIndex, MeshObject, EntryIndex);
+	for (int32 LODIndex = 0; LODIndex <= CoarsestLOD; ++LODIndex)
+	{
+		SlotSet.LODTableByLOD.Add(INDEX_NONE);
+		SlotSet.CostByLOD.Add(0);
+		SlotSet.ScreenSizes.Add(MeshObject.LODInfo.IsValidIndex(LODIndex) ? MeshObject.LODInfo[LODIndex].ScreenSize.GetValue() : 0.0f);
+		SlotSet.Hysteresis.Add(MeshObject.LODInfo.IsValidIndex(LODIndex) ? MeshObject.LODInfo[LODIndex].LODHysteresis : 0.0f);
+	}
+
+	SlotSet.CostByLOD[CoarsestLOD] = CoarsestLODTable->BytesPerSlot;
+
+	const int32 SlotSetIndex = SlotSets.Add(MoveTemp(NewSlotSet));
+	SlotSet.LODTableByLOD[CoarsestLOD] = AddLODTable(MoveTemp(CoarsestLODTable), SlotSetIndex, 0);
+	AddPrimitiveRecord(PrimitiveIndex, MeshObject, SlotSetIndex);
 
 	if (BatchKey)
 	{
-		BatchEntries.Add(*BatchKey, EntryIndex);
+		SlotSetIndices.Add(*BatchKey, SlotSetIndex);
 	}
 
-	ResizeEntry(EntryIndex, NumSlots);
+	ResizeSlotSet(SlotSetIndex, NumSlots);
+	EnsureLODTables(RHICmdList, SlotSetIndex);
 
 	return ECreateResult::Created;
 }
 
-void FSkinningCache::RemoveEntry(int32 EntryIndex)
+int32 FSkinningCache::AddLODTable(TUniquePtr<FRayTracingLODTable> LODTable, int32 SlotSetIndex, uint32 NumSlots)
 {
-	using namespace UE::SkinningCache::Private;
+	LODTable->SlotSetIndex = SlotSetIndex;
+	const int32 LODTableIndex = LODTables.Add(MoveTemp(LODTable));
 
-	FSkinningCacheRayTracingEntryTable& Entry = *Entries[EntryIndex];
+	ResizeLODTable(LODTableIndex, NumSlots);
+	return LODTableIndex;
+}
+
+void FSkinningCache::RemoveSlotSet(int32 SlotSetIndex)
+{
+	FSlotSet& SlotSet = *SlotSets[SlotSetIndex];
+
+	for (int32 LODTableIndex : SlotSet.LODTableByLOD)
+	{
+		if (LODTableIndex != INDEX_NONE)
+		{
+			RemoveLODTable(LODTableIndex);
+		}
+	}
+
+	if (SlotSet.BatchKey.IsSet())
+	{
+		const int32* KeySlotSetIndex = SlotSetIndices.Find(SlotSet.BatchKey.GetValue());
+
+		if (KeySlotSetIndex && *KeySlotSetIndex == SlotSetIndex)
+		{
+			SlotSetIndices.Remove(SlotSet.BatchKey.GetValue());
+		}
+	}
+
+	DirtyRequestSlotSets.Remove(SlotSetIndex);
+	DirtyTracedSlotSets.Remove(SlotSetIndex);
+	SlotSets.RemoveAt(SlotSetIndex);
+}
+
+void FSkinningCache::RemoveLODTable(int32 LODTableIndex)
+{
+	FRayTracingLODTable& LODTable = *LODTables[LODTableIndex];
 	const uint32 FrameNumber = GFrameNumberRenderThread;
 
-	// Retire every slot; the entry has no primitives left, so nothing is regrouped.
-	Entry.SlotTable.SetNumSlots(0, FrameNumber, [this, &Entry](uint32 Slot)
+	// The slot set has no primitives left, so nothing is regrouped.
+	LODTable.SlotTable.SetNumSlots(0, FrameNumber, [this, &LODTable](uint32 Slot)
 	{
-		TotalBuiltSlots -= Entry.BuiltBits[Slot] ? 1 : 0;
+		TotalBuiltSlots -= LODTable.BuiltBits[Slot] ? 1 : 0;
 	});
 
-	TotalSlots -= Entry.ExposedSlots.Num();
-	PendingSlotChangeEntries.Remove(EntryIndex);
-	PendingBuilds.RemoveSlots(EntryIndex, 0);
-
-	if (Entry.BatchKey.IsSet())
-	{
-		const int32* BatchEntryIndex = BatchEntries.Find(Entry.BatchKey.GetValue());
-
-		if (BatchEntryIndex && *BatchEntryIndex == EntryIndex)
-		{
-			BatchEntries.Remove(Entry.BatchKey.GetValue());
-		}
-	}
+	TotalSlots -= LODTable.SlotGeometry.Num();
+	PendingSlotChangeLODTables.Remove(LODTableIndex);
+	InitialBuilds->RemoveSlots(LODTableIndex, 0);
 
 	// Keep the BLASes and blocks until the frame advances; views or passes added this frame may reference them.
-	RemovedEntries.Add({ MoveTemp(Entries[EntryIndex]), FrameNumber });
-	Entries.RemoveAt(EntryIndex);
+	RemovedLODTables.Add({ MoveTemp(LODTables[LODTableIndex]), FrameNumber });
+	LODTables.RemoveAt(LODTableIndex);
 }
 
-void FSkinningCache::ReleaseRemovedEntries(uint32 FrameNumber)
+void FSkinningCache::ResizeSlotSet(int32 SlotSetIndex, uint32 NumSlots)
 {
-	for (int32 Index = RemovedEntries.Num() - 1; Index >= 0; --Index)
-	{
-		FRemovedEntry& Removed = RemovedEntries[Index];
+	FSlotSet& SlotSet = *SlotSets[SlotSetIndex];
+	SlotSet.SetNumSlots(NumSlots);
 
-		if (Removed.RemovedFrame == FrameNumber)
+	for (int32 LODTableIndex : SlotSet.LODTableByLOD)
+	{
+		if (LODTableIndex != INDEX_NONE)
 		{
-			continue;
+			ResizeLODTable(LODTableIndex, NumSlots);
 		}
-
-		FSkinningCacheRayTracingEntryTable& Entry = *Removed.Entry;
-		Entry.SlotTable.ReleaseRetired(RayTracingStorage, FrameNumber, 0, true, [this, &Entry](int32 Payload)
-		{
-			TotalGeometryBytes -= Entry.Geometries.Release(Payload);
-		});
-
-		RemovedEntries.RemoveAtSwap(Index, EAllowShrinking::No);
-	}
-}
-
-void FSkinningCache::ResizeEntry(int32 EntryIndex, uint32 NumSlots)
-{
-	using namespace UE::SkinningCache::Private;
-
-	FSkinningCacheRayTracingEntryTable& Entry = *Entries[EntryIndex];
-	const uint32 OldNumSlots = Entry.SlotTable.GetNumSlots();
-	bool bBuiltSlotsChanged = false;
-
-	Entry.SlotTable.SetNumSlots(NumSlots, GFrameNumberRenderThread, [this, &Entry, &bBuiltSlotsChanged](uint32 Slot)
-	{
-		bBuiltSlotsChanged |= Entry.ExposedSlots[Slot].Geometry != nullptr;
-		ResetSlot(Entry, Slot);
-	});
-
-	Entry.BuiltBits.SetNum(int32(NumSlots), false);
-	Entry.ExposedSlots.SetNum(NumSlots);
-	PendingBuilds.RemoveSlots(EntryIndex, NumSlots);
-	TotalSlots = TotalSlots - OldNumSlots + NumSlots;
-
-	Entry.PageBuffers.Reset();
-	for (const FSkinningCacheSlotTable::FPageUse& PageUse : Entry.SlotTable.GetPageUses())
-	{
-		Entry.PageBuffers.Add(RayTracingStorage.GetPooledBuffer(PageUse.PageIndex));
 	}
 
-	if (!Entry.bReportsActiveSlots)
-	{
-		Entry.SlotTable.SetAllRequested();
-	}
-
-	if (Entry.SlotTable.HasPendingSlotChanges())
-	{
-		PendingSlotChangeEntries.Add(EntryIndex);
-	}
-
-	// Grouping depends on the slot count; regrouping also refreshes the fallback instances.
-	for (int32 PrimitiveIndex : Entry.Primitives)
+	// Regrouping also refreshes the fallback instances.
+	for (int32 PrimitiveIndex : SlotSet.Primitives)
 	{
 		DirtyInstancePrimitives.Add(PrimitiveIndex);
 	}
 
+	DirtyRequestSlotSets.Add(SlotSetIndex);
+	DirtyTracedSlotSets.Add(SlotSetIndex);
+}
+
+void FSkinningCache::ResizeLODTable(int32 LODTableIndex, uint32 NumSlots)
+{
+	FRayTracingLODTable& LODTable = *LODTables[LODTableIndex];
+	const uint32 OldNumSlots = LODTable.SlotTable.GetNumSlots();
+	bool bBuiltSlotsChanged = false;
+
+	LODTable.SlotTable.SetNumSlots(NumSlots, GFrameNumberRenderThread, [this, &LODTable, &bBuiltSlotsChanged](uint32 Slot)
+	{
+		bBuiltSlotsChanged |= LODTable.SlotGeometry[Slot].Geometry != nullptr;
+		ResetSlot(LODTable, Slot);
+	});
+
+	LODTable.BuiltBits.SetNum(int32(NumSlots), false);
+	LODTable.SlotGeometry.SetNum(NumSlots);
+	InitialBuilds->RemoveSlots(LODTableIndex, NumSlots);
+	TotalSlots = TotalSlots - OldNumSlots + NumSlots;
+
+	LODTable.PageBuffers.Reset();
+	for (const FSkinningCacheSlotTable::FPageUse& PageUse : LODTable.SlotTable.GetPageUses())
+	{
+		LODTable.PageBuffers.Add(VertexPages.GetPooledBuffer(PageUse.PageIndex));
+	}
+
+	if (LODTable.SlotTable.HasPendingSlotChanges())
+	{
+		PendingSlotChangeLODTables.Add(LODTableIndex);
+	}
+
 	if (bBuiltSlotsChanged)
 	{
-		MarkExposureChanged(Entry);
+		DirtyTracedSlotSets.Add(LODTable.SlotSetIndex);
 	}
 }
 
 void FSkinningCache::SetRequestedActiveSlots(int32 PrimitiveIndex, const FSkinningActiveSlotBits& Requested)
 {
-	const FPrimitive* Primitive = Primitives.Find(PrimitiveIndex);
+	const FPrimitive* Primitive = FindPrimitive(PrimitiveIndex);
 
 	if (!Primitive)
 	{
 		return;
 	}
 
-	FSkinningCacheRayTracingEntryTable& Entry = *Entries[Primitive->EntryIndex];
+	FSlotSet& SlotSet = *SlotSets[Primitive->SlotSetIndex];
 
-	if (Entry.bReportsActiveSlots)
+	if (SlotSet.bReportsActiveSlots)
 	{
-		Entry.SlotTable.SetRequested(Requested);
-
-		if (Entry.SlotTable.HasPendingSlotChanges())
-		{
-			PendingSlotChangeEntries.Add(Primitive->EntryIndex);
-		}
+		SlotSet.ProviderActiveSlots.SetRange(0, SlotSet.ProviderActiveSlots.Num(), false);
+		SlotSet.ProviderActiveSlots.SetRangeFromRange(0, FMath::Min(Requested.Num(), SlotSet.ProviderActiveSlots.Num()), Requested.GetData());
 	}
 }
 
-void FSkinningCache::ApplyRequestedSlots(FRHICommandListBase& RHICmdList, int32 EntryIndex)
+void FSkinningCache::AddViewSnapshots(TConstArrayView<FViewSnapshot> Views)
+{
+	// Only the latest frame's renders are kept, so frames without a scene update don't accumulate views.
+	const uint64 FrameCounter = GFrameCounterRenderThread;
+	if (PendingViewSnapshotsFrame != FrameCounter)
+	{
+		PendingViewSnapshots.Reset();
+		PendingViewSnapshotsFrame = FrameCounter;
+	}
+
+	PendingViewSnapshots.Append(Views);
+}
+
+int32 FSkinningCache::BeginSceneUpdate(FRHICommandListBase& RHICmdList, TFunctionRef<int32(int32 PrimitiveIndex)> GetRasterLOD)
 {
 	using namespace UE::SkinningCache::Private;
 
-	FSkinningCacheRayTracingEntryTable& Entry = *Entries[EntryIndex];
-	bool bBuiltSlotsChanged = false;
-	int32 NumActivated = 0;
-	int32 NumDeactivated = 0;
-
-	const auto CreateGeometry = [this, &RHICmdList, &Entry](uint32 Slot, const FSkinningCacheBlock& Block) -> int32
+	// Once per frame, so every scene update of a frame uses the views of all of the previous frame's renders. Frames without a render
+	// keep the last views.
+	const uint64 FrameCounter = GFrameCounterRenderThread;
+	if (!PendingViewSnapshots.IsEmpty() && ViewSnapshotsFrame != FrameCounter)
 	{
-		const uint64 BytesBefore = Entry.Geometries.GetBytes();
-		const int32 Payload = Entry.Geometries.Create(RHICmdList, Entry.GeometryTemplate, RayTracingStorage.GetBuffer(Block.PageIndex), Block.Offset, Entry.LODIndex, Slot);
-		TotalGeometryBytes += Entry.Geometries.GetBytes() - BytesBefore;
-		return Payload;
-	};
+		ViewSnapshots = MoveTemp(PendingViewSnapshots);
+		PendingViewSnapshots.Reset();
+		ViewSnapshotsFrame = FrameCounter;
+	}
 
-	Entry.SlotTable.ApplyRequested(RHICmdList, RayTracingStorage, GFrameNumberRenderThread, CreateGeometry,
-		[&NumActivated](uint32 Slot, bool bReusedPayload)
-		{
-			// Activated slots start unbuilt: a reused BLAS still holds its previous slot's vertices.
-			++NumActivated;
-		},
-		[this, &Entry, &bBuiltSlotsChanged, &NumDeactivated](uint32 Slot)
-		{
-			++NumDeactivated;
-			bBuiltSlotsChanged |= Entry.ExposedSlots[Slot].Geometry != nullptr;
-			ResetSlot(Entry, Slot);
-		});
+	LODRadiusScale = GetSkeletalMeshLODRadiusScale();
+	LODSelectionRanges.Reset();
+	const uint32 FrameNumber = uint32(GFrameCounterRenderThread);
 
-	if (NumActivated > 0 || NumDeactivated > 0)
+	for (TSparseArray<TUniquePtr<FSlotSet>>::TIterator It(SlotSets); It; ++It)
 	{
-		Entry.PageBuffers.Reset();
-		for (const FSkinningCacheSlotTable::FPageUse& PageUse : Entry.SlotTable.GetPageUses())
+		FSlotSet& SlotSet = **It;
+
+		FMemory::Memzero(SlotSet.Priorities.GetData(), SlotSet.Priorities.Num() * sizeof(float));
+		for (FSlotLODState& SlotLOD : SlotSet.SlotLODs)
 		{
-			Entry.PageBuffers.Add(RayTracingStorage.GetPooledBuffer(PageUse.PageIndex));
+			SlotLOD.ScreenRadiusSquared = 0.0f;
+		}
+
+		// Registration counts as a gather; otherwise new primitives trace the static pose until their first gather.
+		SlotSet.bRecentlyGathered = false;
+		SlotSet.RasterLODFloor = SlotSet.CoarsestLOD;
+		SlotSet.PrimitivesMinLOD = 0;
+		uint32 NumInstances = 0;
+
+		for (int32 PrimitiveIndex : SlotSet.Primitives)
+		{
+			const FPrimitive& Primitive = GetPrimitive(PrimitiveIndex);
+			const uint32 LastGathered = FMath::Max(LastGatheredFrames[PrimitiveIndex], Primitive.RegisteredFrame);
+			SlotSet.bRecentlyGathered |= LastGathered != 0 && FrameNumber - LastGathered <= RelevanceFrames;
+			SlotSet.RasterLODFloor = FMath::Min(SlotSet.RasterLODFloor, FMath::Max(GetRasterLOD(PrimitiveIndex), 0));
+			SlotSet.PrimitivesMinLOD = FMath::Max(SlotSet.PrimitivesMinLOD, Primitive.MeshObject->GetMinLOD());
+			NumInstances += Primitive.SlotOffsets.Num() == int32(SlotSet.NumSlots) + 2 ? Primitive.SlotOffsets[SlotSet.NumSlots] : 0u;
+		}
+
+		// After PrimitivesMinLOD, which the tables and the traced LOD floor depend on.
+		EnsureLODTables(RHICmdList, It.GetIndex());
+
+		if (ViewSnapshots.IsEmpty() || !SlotSet.bRecentlyGathered || SlotSet.NumSlots == 0)
+		{
+			continue;
+		}
+
+		// Ranges split a slot set's slots, not its primitives, so ranges of primitives sharing slots never write the same slot.
+		constexpr uint32 InstancesPerRange = 512;
+		const uint32 NumRanges = FMath::Clamp(FMath::DivideAndRoundUp(NumInstances, InstancesPerRange), 1u, SlotSet.NumSlots);
+		const uint32 SlotsPerRange = FMath::DivideAndRoundUp(SlotSet.NumSlots, NumRanges);
+
+		for (uint32 FirstSlot = 0; FirstSlot < SlotSet.NumSlots; FirstSlot += SlotsPerRange)
+		{
+			LODSelectionRanges.Add({ It.GetIndex(), FirstSlot, FMath::Min(FirstSlot + SlotsPerRange, SlotSet.NumSlots) });
 		}
 	}
 
-	if (Entry.SlotTable.HasPendingSlotChanges() && !bReportedAllocationFailure)
-	{
-		bReportedAllocationFailure = true;
-		UE_LOGF(LogRenderer, Warning, "Skinning cache: failed to allocate %u bytes of vertex storage or a BLAS; affected slots use static ray tracing geometry and are retried with a backoff of up to %u frames.", Entry.SlotTable.GetBlockSize(), FSkinningCacheSlotTable::MaxActivationBackoff);
-	}
+	return LODSelectionRanges.Num();
+}
 
-	if (bBuiltSlotsChanged)
+void FSkinningCache::SelectRayTracingLODs(int32 RangeIndex, TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData)
+{
+	using namespace UE::SkinningCache;
+
+	const FRayTracingLODSelectionRange& Range = LODSelectionRanges[RangeIndex];
+	FSlotSet& SlotSet = *SlotSets[Range.SlotSetIndex];
+
+	for (int32 PrimitiveIndex : SlotSet.Primitives)
 	{
-		MarkExposureChanged(Entry);
+		const FPrimitive& Primitive = GetPrimitive(PrimitiveIndex);
+		const FInstanceSceneDataBuffers* InstanceData = GetInstanceData(PrimitiveIndex);
+
+		if (!InstanceData || Primitive.SlotOffsets.Num() != int32(SlotSet.NumSlots) + 2)
+		{
+			continue;
+		}
+
+		for (uint32 Slot = Range.FirstSlot; Slot < Range.EndSlot; ++Slot)
+		{
+			float& Priority = SlotSet.Priorities[Slot];
+			float& ScreenRadiusSquared = SlotSet.SlotLODs[Slot].ScreenRadiusSquared;
+
+			for (uint32 Offset = Primitive.SlotOffsets[Slot]; Offset < Primitive.SlotOffsets[Slot + 1]; ++Offset)
+			{
+				const FBoxSphereBounds Bounds = InstanceData->GetInstanceWorldBounds(int32(Primitive.InstanceIndices[Offset]));
+				const FScreenRadii Radii = ComputeScreenRadii(Bounds.Origin, float(Bounds.SphereRadius), ViewSnapshots, LODRadiusScale);
+				ScreenRadiusSquared = FMath::Max(ScreenRadiusSquared, Radii.LOD);
+				Priority = FMath::Max(Priority, Radii.RayTracing);
+			}
+		}
 	}
 }
 
-void FSkinningCache::ResetSlot(FSkinningCacheRayTracingEntryTable& Entry, uint32 Slot)
+void FSkinningCache::EnsureLODTables(FRHICommandListBase& RHICmdList, int32 SlotSetIndex)
+{
+	using namespace UE::SkinningCache::Private;
+
+	FSlotSet& SlotSet = *SlotSets[SlotSetIndex];
+	const int32 FirstResidentLOD = SlotSet.GetFirstResidentLOD();
+
+	// A moved admission floor (a LOD about to stream out) drops traced LODs below it.
+	if (const int32 MinLOD = SlotSet.GetMinLOD(); MinLOD != SlotSet.TracedMinLOD)
+	{
+		SlotSet.TracedMinLOD = MinLOD;
+		DirtyTracedSlotSets.Add(SlotSetIndex);
+	}
+
+	if (FirstResidentLOD == SlotSet.LODTablesFirstResidentLOD && !SlotSet.bRetryEntries)
+	{
+		return;
+	}
+
+	SlotSet.LODTablesFirstResidentLOD = FirstResidentLOD;
+	SlotSet.bRetryEntries = false;
+	DirtyTracedSlotSets.Add(SlotSetIndex);
+
+	// Tables stay once created: LOD selection clamps to the first resident LOD, so streamed out LODs lose their slots, and
+	// the tables keep the source buffers they were created with.
+	for (int32 LODIndex = FirstResidentLOD; LODIndex < SlotSet.CoarsestLOD; ++LODIndex)
+	{
+		if (SlotSet.LODTableByLOD[LODIndex] != INDEX_NONE)
+		{
+			continue;
+		}
+
+		ECreateResult Result = ECreateResult::Unsupported;
+		TUniquePtr<FRayTracingLODTable> LODTable = CreateLODTable(RHICmdList, *SlotSet.MeshObject, LODIndex, Result);
+
+		if (LODTable)
+		{
+			SlotSet.CostByLOD[LODIndex] = LODTable->BytesPerSlot;
+			SlotSet.LODTableByLOD[LODIndex] = AddLODTable(MoveTemp(LODTable), SlotSetIndex, SlotSet.NumSlots);
+		}
+		else
+		{
+			SlotSet.bRetryEntries |= Result == ECreateResult::NotReady;
+		}
+	}
+}
+
+void FSkinningCache::ResetSlot(FRayTracingLODTable& LODTable, uint32 Slot)
 {
 	// Pending slots are exposed before they are built.
-	Entry.ExposedSlots[Slot].Geometry = nullptr;
+	LODTable.SlotGeometry[Slot].Geometry = nullptr;
 
-	if (Entry.BuiltBits[Slot])
+	if (LODTable.BuiltBits[Slot])
 	{
-		Entry.BuiltBits[Slot] = false;
+		LODTable.BuiltBits[Slot] = false;
 		--TotalBuiltSlots;
-	}
-}
-
-void FSkinningCache::MarkExposureChanged(FSkinningCacheRayTracingEntryTable& Entry)
-{
-	for (int32 PrimitiveIndex : Entry.Primitives)
-	{
-		DirtyFallbackPrimitives.Add(PrimitiveIndex);
 	}
 }
 
 void FSkinningCache::MarkInstancesDirty(int32 PrimitiveIndex)
 {
-	if (Primitives.Contains(PrimitiveIndex))
+	if (FindPrimitive(PrimitiveIndex) != nullptr)
 	{
 		DirtyInstancePrimitives.Add(PrimitiveIndex);
 	}
@@ -752,11 +983,11 @@ void FSkinningCache::UpdateInstanceGroups(TFunctionRef<const FInstanceSceneDataB
 {
 	for (int32 PrimitiveIndex : DirtyInstancePrimitives)
 	{
-		FPrimitive& Primitive = Primitives.FindChecked(PrimitiveIndex);
+		FPrimitive& Primitive = GetPrimitive(PrimitiveIndex);
 		const FInstanceSceneDataBuffers* InstanceData = GetInstanceData(PrimitiveIndex);
 		const int32 NumInstances = InstanceData ? InstanceData->GetNumInstances() : 0;
 		const TArray<uint32>* SkinningData = InstanceData ? &InstanceData->GetReadView().InstanceSkinningData : nullptr;
-		const uint32 NumSlots = Entries[Primitive.EntryIndex]->SlotTable.GetNumSlots();
+		const uint32 NumSlots = SlotSets[Primitive.SlotSetIndex]->NumSlots;
 
 		// Instances without skinning data read zero from GPUScene, i.e. slot 0.
 		const auto GetGroup = [SkinningData, NumSlots](int32 InstanceIndex)
@@ -794,9 +1025,9 @@ void FSkinningCache::UpdateInstanceGroups(TFunctionRef<const FInstanceSceneDataB
 
 void FSkinningCache::UpdateFallbackInstances(FPrimitive& Primitive) const
 {
-	const FSkinningCacheRayTracingEntryTable& Entry = *Entries[Primitive.EntryIndex];
-	const int32 NumSlots = Entry.ExposedSlots.Num();
-	Primitive.FallbackInstanceIndices.Reset();
+	const FSlotSet& SlotSet = *SlotSets[Primitive.SlotSetIndex];
+	const int32 NumSlots = SlotSet.TracedSlots.Num();
+	Primitive.StaticPoseInstanceIndices.Reset();
 
 	if (Primitive.SlotOffsets.Num() != NumSlots + 2)
 	{
@@ -808,10 +1039,9 @@ void FSkinningCache::UpdateFallbackInstances(FPrimitive& Primitive) const
 		const uint32 First = Primitive.SlotOffsets[Slot];
 		const uint32 End = Primitive.SlotOffsets[Slot + 1];
 
-		// The last group holds out of range slots, which never have geometry.
-		if (First != End && (Slot == NumSlots || !Entry.ExposedSlots[Slot].Geometry))
+		if (First != End && (Slot == NumSlots || !SlotSet.TracedSlots[Slot].Geometry))
 		{
-			Primitive.FallbackInstanceIndices.Append(MakeArrayView(Primitive.InstanceIndices).Slice(First, End - First));
+			Primitive.StaticPoseInstanceIndices.Append(MakeArrayView(Primitive.InstanceIndices).Slice(First, End - First));
 		}
 	}
 }
@@ -823,55 +1053,396 @@ void FSkinningCache::UpdateForScene(FRHICommandListBase& RHICmdList)
 
 	const uint32 FrameNumber = GFrameNumberRenderThread;
 
-	// Active slot changes, including retries of earlier allocation failures.
-	for (auto It = PendingSlotChangeEntries.CreateIterator(); It; ++It)
-	{
-		ApplyRequestedSlots(RHICmdList, *It);
+	// Each phase only touches what the previous ones dirtied. Traced slots moving to their target re-dirty the requests, so an
+	// old LOD is released on the next scene update.
 
-		if (!Entries[*It]->SlotTable.HasPendingSlotChanges())
+	// Targets: every relevant slot competes for the budget, closest first; each slot gets a target LOD or the static fallback.
+	{
+		const uint64 BudgetBytes = GetRayTracingBudgetBytes();
+
+		TArray<FRayTracingCandidate, SceneRenderingAllocator> Candidates;
+		TArray<FRayTracingCandidateSlot, SceneRenderingAllocator> CandidateSlots;
+		{
+			const int32 GlobalLODBias = GetRayTracingSkeletalMeshLODBias();
+			const int32 SkeletalMeshLODBias = GetSkeletalMeshLODBias();
+
+			for (TSparseArray<TUniquePtr<FSlotSet>>::TIterator It(SlotSets); It; ++It)
+			{
+				FSlotSet& SlotSet = **It;
+
+				if (!SlotSet.bRecentlyGathered)
+				{
+					continue;
+				}
+
+				const int32 NumLODs = SlotSet.CoarsestLOD + 1;
+				const int32 MinLOD = SlotSet.GetMinLOD();
+
+				for (TConstSetBitIterator<> BitIt(SlotSet.ProviderActiveSlots); BitIt; ++BitIt)
+				{
+					const int32 Slot = BitIt.GetIndex();
+					FSlotLODState& SlotLOD = SlotSet.SlotLODs[Slot];
+					const int32 ScreenSizeLOD = SelectScreenSizeLOD(SlotLOD.ScreenRadiusSquared, SlotSet.ScreenSizes, SlotSet.Hysteresis, SlotLOD.RasterLOD);
+					const int32 RasterLOD = FMath::Clamp(FMath::Max(ScreenSizeLOD + SkeletalMeshLODBias, SlotSet.RasterLODFloor), MinLOD, SlotSet.CoarsestLOD);
+					SlotLOD.RasterLOD = int8(RasterLOD);
+
+					// LODs without a table cost 0.
+					int32 DesiredLOD = SelectRayTracingLOD(RasterLOD, GlobalLODBias, SlotSet.MeshObject->RayTracingMinLOD, MinLOD, NumLODs);
+
+					while (DesiredLOD < SlotSet.CoarsestLOD && SlotSet.CostByLOD[DesiredLOD] == 0)
+					{
+						++DesiredLOD;
+					}
+
+					FRayTracingCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+					Candidate.Priority = SlotSet.Priorities[Slot];
+					Candidate.DesiredLOD = DesiredLOD;
+					Candidate.CoarsestLOD = SlotSet.CoarsestLOD;
+					Candidate.ResidentLOD = SlotLOD.AdmittedLOD;
+					Candidate.CostByLOD = SlotSet.CostByLOD;
+					CandidateSlots.Add({ It.GetIndex(), uint32(Slot) });
+				}
+			}
+		}
+
+		TArray<int32, SceneRenderingAllocator> AdmittedLODs;
+		AdmittedLODs.SetNumUninitialized(Candidates.Num());
+		const uint64 AdmittedBytes = UE::SkinningCache::AdmitRayTracingSlots(Candidates, BudgetBytes, GetResidentPriorityMargin(), AdmittedLODs);
+
+		{
+			TArray<int8, SceneRenderingAllocator> NewAdmittedLODs;
+			int32 CandidateIndex = 0;
+
+			// Candidates are in slot set order.
+			for (TSparseArray<TUniquePtr<FSlotSet>>::TIterator It(SlotSets); It; ++It)
+			{
+				FSlotSet& SlotSet = **It;
+				NewAdmittedLODs.Init(INDEX_NONE, int32(SlotSet.NumSlots));
+
+				for (; CandidateIndex < CandidateSlots.Num() && CandidateSlots[CandidateIndex].SlotSetIndex == It.GetIndex(); ++CandidateIndex)
+				{
+					NewAdmittedLODs[CandidateSlots[CandidateIndex].Slot] = int8(AdmittedLODs[CandidateIndex]);
+				}
+
+				bool bChanged = false;
+
+				for (int32 Slot = 0; Slot < int32(SlotSet.NumSlots); ++Slot)
+				{
+					int8& AdmittedLOD = SlotSet.SlotLODs[Slot].AdmittedLOD;
+
+					if (AdmittedLOD != NewAdmittedLODs[Slot])
+					{
+						AdmittedLOD = NewAdmittedLODs[Slot];
+						bChanged = true;
+					}
+				}
+
+				if (bChanged)
+				{
+					DirtyRequestSlotSets.Add(It.GetIndex());
+				}
+			}
+		}
+
+		const int32 NumAdmitted = int32(Algo::CountIf(AdmittedLODs, [](int32 LOD) { return LOD != INDEX_NONE; }));
+		const int32 NumOverBudget = Candidates.Num() - NumAdmitted;
+		CurrentStats.AdmittedBytes = AdmittedBytes;
+		CurrentStats.AdmittedSlots = NumAdmitted;
+		CurrentStats.OverBudgetSlots = NumOverBudget;
+		FMemory::Memzero(CurrentStats.AdmittedSlotsByLOD);
+
+		for (int32 LOD : AdmittedLODs)
+		{
+			if (LOD != INDEX_NONE && LOD < UE_ARRAY_COUNT(CurrentStats.AdmittedSlotsByLOD))
+			{
+				++CurrentStats.AdmittedSlotsByLOD[LOD];
+			}
+		}
+
+		CSV_CUSTOM_STAT(SkinningCache, AdmittedMB, static_cast<float>(double(AdmittedBytes) / (1024.0 * 1024.0)), ECsvCustomStatOp::Accumulate);
+		CSV_CUSTOM_STAT(SkinningCache, AdmittedSlots, NumAdmitted, ECsvCustomStatOp::Accumulate);
+		CSV_CUSTOM_STAT(SkinningCache, OverBudgetSlots, NumOverBudget, ECsvCustomStatOp::Accumulate);
+	}
+
+	// Table slot requests: each LOD table keeps its target slots, and a slot's traced LOD until the target has geometry.
+	{
+		for (int32 SlotSetIndex : DirtyRequestSlotSets)
+		{
+			FSlotSet& SlotSet = *SlotSets[SlotSetIndex];
+			const int32 MinLOD = SlotSet.GetMinLOD();
+			TArray<TBitArray<>, TInlineAllocator<8>> Requested;
+			Requested.SetNum(SlotSet.LODTableByLOD.Num());
+
+			for (int32 LODIndex = 0; LODIndex < SlotSet.LODTableByLOD.Num(); ++LODIndex)
+			{
+				if (SlotSet.LODTableByLOD[LODIndex] != INDEX_NONE)
+				{
+					Requested[LODIndex].Init(false, int32(SlotSet.NumSlots));
+				}
+			}
+
+			// Targets only name LODs with a table.
+			for (int32 Slot = 0; Slot < int32(SlotSet.NumSlots); ++Slot)
+			{
+				const FSlotLODState& SlotLOD = SlotSet.SlotLODs[Slot];
+
+				if (SlotLOD.AdmittedLOD == INDEX_NONE)
+				{
+					continue;
+				}
+
+				Requested[SlotLOD.AdmittedLOD][Slot] = true;
+
+				// LOD handoff: the traced LOD stays active until the admitted LOD is built (the traced phase moves it only then), unless it
+				// fell below the admission floor (streamed out or about to).
+				if (SlotLOD.TracedLOD != INDEX_NONE && SlotLOD.TracedLOD != SlotLOD.AdmittedLOD && SlotLOD.TracedLOD >= MinLOD)
+				{
+					Requested[SlotLOD.TracedLOD][Slot] = true;
+				}
+			}
+
+			for (int32 LODIndex = 0; LODIndex < SlotSet.LODTableByLOD.Num(); ++LODIndex)
+			{
+				const int32 LODTableIndex = SlotSet.LODTableByLOD[LODIndex];
+
+				if (LODTableIndex != INDEX_NONE)
+				{
+					FRayTracingLODTable& LODTable = *LODTables[LODTableIndex];
+					LODTable.SlotTable.SetRequested(Requested[LODIndex]);
+
+					if (LODTable.SlotTable.HasPendingSlotChanges())
+					{
+						PendingSlotChangeLODTables.Add(LODTableIndex);
+					}
+				}
+			}
+		}
+		DirtyRequestSlotSets.Reset();
+	}
+
+	// Slot changes: requested slots get a vertex block and a BLAS, the others retire them; failed activations retry later.
+	for (auto It = PendingSlotChangeLODTables.CreateIterator(); It; ++It)
+	{
+		const int32 LODTableIndex = *It;
+		FRayTracingLODTable& LODTable = *LODTables[LODTableIndex];
+		bool bBuiltSlotsChanged = false;
+		int32 NumActivated = 0;
+		int32 NumDeactivated = 0;
+
+		const auto CreateGeometry = [this, &RHICmdList, &LODTable](uint32 Slot, const FSkinningCacheBlock& Block) -> int32
+		{
+			const uint64 BytesBefore = LODTable.Geometries.GetBytes();
+			const int32 Payload = LODTable.Geometries.Create(RHICmdList, LODTable.GeometryTemplate, VertexPages.GetBuffer(Block.PageIndex), Block.Offset, LODTable.LODIndex, Slot);
+			TotalGeometryBytes += LODTable.Geometries.GetBytes() - BytesBefore;
+			return Payload;
+		};
+
+		LODTable.SlotTable.ApplyRequested(RHICmdList, VertexPages, GFrameNumberRenderThread, CreateGeometry,
+			[&NumActivated](uint32 Slot, bool bReusedPayload)
+			{
+				// Activated slots start unbuilt: a reused BLAS still holds its previous slot's vertices.
+				++NumActivated;
+			},
+			[this, &LODTable, &bBuiltSlotsChanged, &NumDeactivated](uint32 Slot)
+			{
+				++NumDeactivated;
+				bBuiltSlotsChanged |= LODTable.SlotGeometry[Slot].Geometry != nullptr;
+				ResetSlot(LODTable, Slot);
+			});
+
+		if (NumActivated > 0 || NumDeactivated > 0)
+		{
+			LODTable.PageBuffers.Reset();
+			for (const FSkinningCacheSlotTable::FPageUse& PageUse : LODTable.SlotTable.GetPageUses())
+			{
+				LODTable.PageBuffers.Add(VertexPages.GetPooledBuffer(PageUse.PageIndex));
+			}
+
+			DirtyTracedSlotSets.Add(LODTable.SlotSetIndex);
+		}
+
+		if (LODTable.SlotTable.HasPendingSlotChanges() && !bReportedAllocationFailure)
+		{
+			bReportedAllocationFailure = true;
+			UE_LOGF(LogRenderer, Warning, "Skinning cache: failed to allocate %u bytes of vertex storage or a BLAS; affected slots use static ray tracing geometry and are retried with a backoff of up to %u frames.", LODTable.SlotTable.GetBlockSize(), FSkinningCacheSlotTable::MaxActivationBackoff);
+		}
+
+		if (bBuiltSlotsChanged)
+		{
+			DirtyTracedSlotSets.Add(LODTable.SlotSetIndex);
+		}
+
+		if (!LODTable.SlotTable.HasPendingSlotChanges())
 		{
 			It.RemoveCurrent();
 		}
 	}
 
+	// Storage release: removed tables, idle retired block/BLAS pairs (all of them over the budget), then empty pages.
 	if (LastReleaseFrame != FrameNumber)
 	{
 		LastReleaseFrame = FrameNumber;
-		ReleaseRemovedEntries(FrameNumber);
-		const uint32 IdleFrames = uint32(FMath::Max(GSkinningCacheRayTracingPageIdleFrames, 0));
 
-		for (TUniquePtr<FSkinningCacheRayTracingEntryTable>& EntryPtr : Entries)
+		for (int32 Index = RemovedLODTables.Num() - 1; Index >= 0; --Index)
 		{
-			FSkinningCacheRayTracingEntryTable& Entry = *EntryPtr;
-			Entry.SlotTable.ReleaseRetired(RayTracingStorage, FrameNumber, IdleFrames, false, [this, &Entry](int32 Payload)
+			if (RemovedLODTables[Index].RemovedFrame != FrameNumber)
 			{
-				TotalGeometryBytes -= Entry.Geometries.Release(Payload);
+				FRayTracingLODTable& LODTable = *RemovedLODTables[Index].LODTable;
+				LODTable.SlotTable.ReleaseRetired(VertexPages, FrameNumber, 0, true, [this, &LODTable](int32 Payload)
+				{
+					TotalGeometryBytes -= LODTable.Geometries.Release(Payload);
+				});
+				RemovedLODTables.RemoveAtSwap(Index, EAllowShrinking::No);
+			}
+		}
+
+		// Retired pairs are only kept for reuse. This checks real memory (including LOD handoffs and retired pairs), not admitted bytes:
+		// over the budget they all go (pairs retired this frame may still be referenced).
+		const uint64 BudgetBytes = GetRayTracingBudgetBytes();
+		const bool bOverBudget = BudgetBytes > 0 && VertexPages.GetAllocator().GetUsedBytes() + TotalGeometryBytes > BudgetBytes;
+		const uint32 IdleFrames = bOverBudget ? 0u : uint32(FMath::Max(GSkinningCacheRayTracingPageIdleFrames, 0));
+
+		for (TUniquePtr<FRayTracingLODTable>& LODTablePtr : LODTables)
+		{
+			FRayTracingLODTable& LODTable = *LODTablePtr;
+			LODTable.SlotTable.ReleaseRetired(VertexPages, FrameNumber, IdleFrames, false, [this, &LODTable](int32 Payload)
+			{
+				TotalGeometryBytes -= LODTable.Geometries.Release(Payload);
 			});
 		}
 
 		// After the pairs, whose blocks keep their pages in use.
-		RayTracingStorage.Tick();
+		VertexPages.Tick();
 	}
 
-	UpdatePendingBuilds();
+	// Initial builds: unbuilt slots in priority order under the triangle cap, exposed now and built by this render's update pass.
+	{
+		// Unbuilt: RemoveSlots dropped slots that went away.
+		for (const FSlotRef& Ref : InitialBuilds->GetSlots())
+		{
+			FRayTracingLODTable& LODTable = *LODTables[Ref.LODTableIndex];
+			checkSlow(!LODTable.BuiltBits[Ref.Slot]);
+			LODTable.SlotGeometry[Ref.Slot].Geometry = nullptr;
+			DirtyTracedSlotSets.Add(LODTable.SlotSetIndex);
+		}
 
+		TArray<FBuildSelectionInput, SceneRenderingAllocator> Inputs;
+		GetBuildSelectionInputs(false, Inputs);
+		InitialBuilds->Select(Inputs, uint64(FMath::Max(GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame, 0)), GFrameCounterRenderThread);
+
+		// The render's update pass builds them before its TLAS.
+		for (const FSlotRef& Ref : InitialBuilds->GetSlots())
+		{
+			FRayTracingLODTable& LODTable = *LODTables[Ref.LODTableIndex];
+			LODTable.SlotGeometry[Ref.Slot].Geometry = &LODTable.Geometries.Get(LODTable.SlotTable.GetSlot(Ref.Slot).Payload);
+			DirtyTracedSlotSets.Add(LODTable.SlotSetIndex);
+		}
+	}
+
+	// Traced slots: each slot shows its target once it has geometry, else keeps its traced LOD; publishes what views return.
+	{
+		for (int32 SlotSetIndex : DirtyTracedSlotSets)
+		{
+			FSlotSet& SlotSet = *SlotSets[SlotSetIndex];
+			const int32 MinLOD = SlotSet.GetMinLOD();
+			bool bTracedChanged = false;
+
+			const auto GetSlotGeometry = [this, &SlotSet](int32 LODIndex, int32 Slot) -> const FRayTracingGeometry*
+			{
+				return LODIndex != INDEX_NONE ? LODTables[SlotSet.LODTableByLOD[LODIndex]]->SlotGeometry[Slot].Geometry : nullptr;
+			};
+
+			const auto IsSlotBuilt = [this, &SlotSet](int32 LODIndex, int32 Slot)
+			{
+				return LODIndex != INDEX_NONE && LODTables[SlotSet.LODTableByLOD[LODIndex]]->BuiltBits[Slot];
+			};
+
+			for (int32 Slot = 0; Slot < int32(SlotSet.NumSlots); ++Slot)
+			{
+				FSlotLODState& SlotLOD = SlotSet.SlotLODs[Slot];
+				int32 TracedLOD = SlotLOD.TracedLOD;
+
+				// An older LOD keeps tracing until the admitted LOD is built: a pending build is only committed by a render, and an
+				// uncommitted one is dropped on the next scene update. LODs below the admission floor (streamed out or about to) are not kept.
+				const bool bOlderLODUsable = TracedLOD != INDEX_NONE && TracedLOD != SlotLOD.AdmittedLOD && TracedLOD >= MinLOD && GetSlotGeometry(TracedLOD, Slot);
+
+				if (GetSlotGeometry(SlotLOD.AdmittedLOD, Slot) && (IsSlotBuilt(SlotLOD.AdmittedLOD, Slot) || !bOlderLODUsable))
+				{
+					TracedLOD = SlotLOD.AdmittedLOD;
+				}
+				else if (!bOlderLODUsable)
+				{
+					TracedLOD = INDEX_NONE;
+				}
+
+				bTracedChanged |= TracedLOD != SlotLOD.TracedLOD;
+				SlotLOD.TracedLOD = int8(TracedLOD);
+
+				FSkinningRayTracingSlot& Traced = SlotSet.TracedSlots[Slot];
+				Traced = FSkinningRayTracingSlot();
+
+				if (TracedLOD != INDEX_NONE)
+				{
+					const FRayTracingLODTable& LODTable = *LODTables[SlotSet.LODTableByLOD[TracedLOD]];
+					Traced.Geometry = LODTable.SlotGeometry[Slot].Geometry;
+					Traced.VertexFactoryUniformBuffer = LODTable.UniformBuffer.GetReference();
+					Traced.LODIndex = TracedLOD;
+				}
+			}
+
+			SlotSet.PageBuffers.Reset();
+			for (int32 LODTableIndex : SlotSet.LODTableByLOD)
+			{
+				if (LODTableIndex != INDEX_NONE)
+				{
+					for (FRDGPooledBuffer* PageBuffer : LODTables[LODTableIndex]->PageBuffers)
+					{
+						SlotSet.PageBuffers.AddUnique(PageBuffer);
+					}
+				}
+			}
+
+			for (int32 PrimitiveIndex : SlotSet.Primitives)
+			{
+				DirtyFallbackPrimitives.Add(PrimitiveIndex);
+			}
+
+			// A target exposed in place of the traced LOD releases the traced LOD's request.
+			if (bTracedChanged)
+			{
+				DirtyRequestSlotSets.Add(SlotSetIndex);
+			}
+		}
+		DirtyTracedSlotSets.Reset();
+	}
+
+	// Fallback instances and stats.
 	for (int32 PrimitiveIndex : DirtyFallbackPrimitives)
 	{
-		UpdateFallbackInstances(Primitives.FindChecked(PrimitiveIndex));
+		UpdateFallbackInstances(GetPrimitive(PrimitiveIndex));
 	}
 	DirtyFallbackPrimitives.Reset();
 
 	uint64 TotalActiveSlots = 0;
-	for (const TUniquePtr<FSkinningCacheRayTracingEntryTable>& Entry : Entries)
+	for (const TUniquePtr<FRayTracingLODTable>& LODTable : LODTables)
 	{
-		TotalActiveSlots += Entry->SlotTable.GetNumActiveSlots();
+		TotalActiveSlots += LODTable->SlotTable.GetNumActiveSlots();
 	}
 
-	const uint64 PageBytes = RayTracingStorage.GetAllocator().GetPageBytes();
-	SET_MEMORY_STAT(STAT_SkinningCache_PageMemory, PageBytes);
-	SET_MEMORY_STAT(STAT_SkinningCache_BLASMemory, TotalGeometryBytes);
-	SET_DWORD_STAT(STAT_SkinningCache_ActiveSlots, uint32(TotalActiveSlots));
-	SET_DWORD_STAT(STAT_SkinningCache_BuiltSlots, uint32(TotalBuiltSlots));
+	const uint64 PageBytes = VertexPages.GetAllocator().GetPageBytes();
+	CurrentStats.PageBytes = PageBytes;
+	CurrentStats.BLASBytes = TotalGeometryBytes;
+	CurrentStats.ActiveSlots = int64(TotalActiveSlots);
+	CurrentStats.BuiltSlots = int64(TotalBuiltSlots);
+	CurrentStats.FallbackInstances = 0;
+	CurrentStats.PriorityViews = Algo::CountIf(ViewSnapshots, [](const FViewSnapshot& View) { return View.bRayTraced; });
+
+	for (const FPrimitive& Primitive : Primitives)
+	{
+		CurrentStats.FallbackInstances += Primitive.StaticPoseInstanceIndices.Num();
+	}
+
+	ReportStats(CurrentStats);
 
 #if !UE_BUILD_SHIPPING
 	if (GSkinningCacheAudit)
@@ -881,50 +1452,26 @@ void FSkinningCache::UpdateForScene(FRHICommandListBase& RHICmdList)
 #endif
 }
 
-void FSkinningCache::GetEntrySlots(bool bWithGatherState, TArray<FSkinningCacheRayTracingEntrySlots, SceneRenderingAllocator>& OutEntrySlots) const
+void FSkinningCache::GetBuildSelectionInputs(bool bWithGatherState, TArray<FBuildSelectionInput, SceneRenderingAllocator>& OutInputs) const
 {
 	// LastUpdatedFrame's clock.
 	const uint32 FrameNumber = uint32(GFrameCounterRenderThread);
-	OutEntrySlots.SetNum(Entries.GetMaxIndex());
+	OutInputs.SetNum(LODTables.GetMaxIndex());
 
-	for (TSparseArray<TUniquePtr<FSkinningCacheRayTracingEntryTable>>::TConstIterator It(Entries); It; ++It)
+	for (TSparseArray<TUniquePtr<FRayTracingLODTable>>::TConstIterator It(LODTables); It; ++It)
 	{
-		const FSkinningCacheRayTracingEntryTable& Entry = **It;
-		FSkinningCacheRayTracingEntrySlots& Slots = OutEntrySlots[It.GetIndex()];
-		Slots.ActiveBits = &Entry.SlotTable.GetActiveBits();
-		Slots.BuiltBits = &Entry.BuiltBits;
-		Slots.NumTrianglesPerSlot = Entry.NumTrianglesPerSlot;
+		const FRayTracingLODTable& LODTable = **It;
+		const FSlotSet& SlotSet = *SlotSets[LODTable.SlotSetIndex];
+		FBuildSelectionInput& Slots = OutInputs[It.GetIndex()];
+		Slots.ActiveBits = &LODTable.SlotTable.GetActiveBits();
+		Slots.BuiltBits = &LODTable.BuiltBits;
+		Slots.NumTrianglesPerSlot = LODTable.NumTrianglesPerSlot;
+		Slots.SlotPriorities = &SlotSet.Priorities;
 
-		Slots.bGatheredThisFrame = bWithGatherState && Algo::AnyOf(Entry.Primitives, [this, FrameNumber](int32 PrimitiveIndex)
+		Slots.bGatheredThisFrame = bWithGatherState && Algo::AnyOf(SlotSet.Primitives, [this, FrameNumber](int32 PrimitiveIndex)
 		{
 			return LastGatheredFrames[PrimitiveIndex] == FrameNumber;
 		});
-	}
-}
-
-void FSkinningCache::UpdatePendingBuilds()
-{
-	using namespace UE::SkinningCache;
-
-	// Unbuilt: RemoveSlots dropped slots that went away.
-	for (const FSkinningCacheSlotRef& Ref : PendingBuilds.GetSlots())
-	{
-		FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
-		checkSlow(!Entry.BuiltBits[Ref.Slot]);
-		Entry.ExposedSlots[Ref.Slot].Geometry = nullptr;
-		MarkExposureChanged(Entry);
-	}
-
-	TArray<FSkinningCacheRayTracingEntrySlots, SceneRenderingAllocator> EntrySlots;
-	GetEntrySlots(false, EntrySlots);
-	PendingBuilds.Select(EntrySlots, uint64(FMath::Max(GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame, 0)), GFrameCounterRenderThread);
-
-	// The render's update pass builds them before its TLAS.
-	for (const FSkinningCacheSlotRef& Ref : PendingBuilds.GetSlots())
-	{
-		FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
-		Entry.ExposedSlots[Ref.Slot].Geometry = &Entry.Geometries.Get(Entry.SlotTable.GetSlot(Ref.Slot).Payload);
-		MarkExposureChanged(Entry);
 	}
 }
 
@@ -934,39 +1481,39 @@ void FSkinningCache::GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBu
 
 	NumRefitRequests = 0;
 
-	if (Entries.IsEmpty())
+	if (LODTables.IsEmpty())
 	{
 		return;
 	}
 
-	TArray<FSkinningCacheRayTracingEntrySlots, SceneRenderingAllocator> EntrySlots;
-	GetEntrySlots(true, EntrySlots);
+	TArray<FBuildSelectionInput, SceneRenderingAllocator> Inputs;
+	GetBuildSelectionInputs(true, Inputs);
 
 	// Earlier renders of the frame already updated these.
-	FSkinningCacheSlotRefArray Refits;
-	const int32 NumDuplicates = SelectRayTracingRefitCandidates(EntrySlots, [this](const FSkinningCacheSlotRef& Ref)
+	FSlotRefArray Refits;
+	const int32 NumDuplicates = SelectRayTracingRefitCandidates(Inputs, [this](const FSlotRef& Ref)
 	{
-		const FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
-		return Entry.Geometries.Get(Entry.SlotTable.GetSlot(Ref.Slot).Payload).LastUpdatedFrame == GFrameCounterRenderThread;
+		const FRayTracingLODTable& LODTable = *LODTables[Ref.LODTableIndex];
+		return LODTable.Geometries.Get(LODTable.SlotTable.GetSlot(Ref.Slot).Payload).LastUpdatedFrame == GFrameCounterRenderThread;
 	}, Refits);
 
-	const auto AddRequests = [this](TConstArrayView<FSkinningCacheSlotRef> Slots, TArray<FRayTracingExternalUpdateRequest>& OutRequests)
+	const auto AddRequests = [this](TConstArrayView<FSlotRef> Slots, TArray<FRayTracingExternalUpdateRequest>& OutRequests)
 	{
 		OutRequests.Reserve(OutRequests.Num() + Slots.Num());
 
-		for (const FSkinningCacheSlotRef& Ref : Slots)
+		for (const FSlotRef& Ref : Slots)
 		{
-			FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
+			FRayTracingLODTable& LODTable = *LODTables[Ref.LODTableIndex];
 
 			// A slot shared across the scene has no view distance.
 			FRayTracingExternalUpdateRequest& Request = OutRequests.AddDefaulted_GetRef();
-			Request.Geometry = &Entry.Geometries.Get(Entry.SlotTable.GetSlot(Ref.Slot).Payload);
+			Request.Geometry = &LODTable.Geometries.Get(LODTable.SlotTable.GetSlot(Ref.Slot).Payload);
 			Request.Priority = 0.5f;
 			Request.UserData = PackSlotRef(Ref);
 		}
 	};
 
-	AddRequests(PendingBuilds.GetSlots(), OutBuilds);
+	AddRequests(InitialBuilds->GetSlots(), OutBuilds);
 	AddRequests(Refits, OutRefits);
 	NumRefitRequests = uint32(Refits.Num());
 
@@ -983,10 +1530,10 @@ void FSkinningCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDGPassFlags 
 	using namespace UE::SkinningCache;
 	using namespace UE::SkinningCache::Private;
 
-	const TConstArrayView<FSkinningCacheSlotRef> Builds = PendingBuilds.GetSlots();
+	const TConstArrayView<FSlotRef> Builds = InitialBuilds->GetSlots();
 	checkf(BuildRequests.Num() == Builds.Num(), TEXT("The dynamic geometry manager builds every requested initial build."));
 
-	FSkinningCacheSlotRefArray Refits;
+	FSlotRefArray Refits;
 	Refits.Reserve(GrantedRefitRequests.Num());
 
 	for (const FRayTracingExternalUpdateRequest& Request : GrantedRefitRequests)
@@ -999,12 +1546,12 @@ void FSkinningCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDGPassFlags 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, SkinningCache, "SkinningCache");
 
-		FSkinningCacheSlotRefArray Slots;
-		TArray<FSkinningCacheSkinDispatch, SceneRenderingAllocator> SkinDispatches;
-		MakeSkinDispatches(Builds, Refits, [this](const FSkinningCacheSlotRef& Ref)
+		FSlotRefArray Slots;
+		TArray<FSkinDispatch, SceneRenderingAllocator> SkinDispatches;
+		MakeSkinDispatches(Builds, Refits, [this](const FSlotRef& Ref)
 		{
-			const FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
-			return Entry.SlotTable.GetSlot(Ref.Slot).Block.PageIndex;
+			const FRayTracingLODTable& LODTable = *LODTables[Ref.LODTableIndex];
+			return LODTable.SlotTable.GetSlot(Ref.Slot).Block.PageIndex;
 		}, Slots, SkinDispatches);
 
 		TArray<FBoundSkinDispatch, FRDGArrayAllocator>& Dispatches = *GraphBuilder.AllocObject<TArray<FBoundSkinDispatch, FRDGArrayAllocator>>();
@@ -1015,25 +1562,25 @@ void FSkinningCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDGPassFlags 
 		Dispatches.Reserve(SkinDispatches.Num());
 		SlotList.Reserve(Slots.Num() * 2);
 
-		for (const FSkinningCacheSkinDispatch& SkinDispatch : SkinDispatches)
+		for (const FSkinDispatch& SkinDispatch : SkinDispatches)
 		{
-			const FSkinningCacheRayTracingEntryTable& Entry = *Entries[SkinDispatch.EntryIndex];
+			const FRayTracingLODTable& LODTable = *LODTables[SkinDispatch.LODTableIndex];
 			FRDGBufferRef& PageBuffer = RegisteredPages.FindOrAdd(SkinDispatch.PageIndex);
 
 			if (!PageBuffer)
 			{
-				PageBuffer = GraphBuilder.RegisterExternalBuffer(RayTracingStorage.GetPooledBuffer(SkinDispatch.PageIndex));
+				PageBuffer = GraphBuilder.RegisterExternalBuffer(VertexPages.GetPooledBuffer(SkinDispatch.PageIndex));
 				SkinPassParameters->Outputs.Emplace(PageBuffer, ERHIAccess::UAVCompute);
 				OutBuildInputs.Add(PageBuffer);
 			}
 
-			// The entry's primitive list can change before the pass executes, so capture the header owner now.
-			Dispatches.Add({ &Entry, RayTracingStorage.GetUAV(SkinDispatch.PageIndex), uint32(Entry.Primitives[0]), uint32(SkinDispatch.FirstSlot), uint32(SkinDispatch.NumSlots) });
+			// The slot set's primitive list can change before the pass executes, so capture the header owner now.
+			Dispatches.Add({ &LODTable, VertexPages.GetUAV(SkinDispatch.PageIndex), uint32(SlotSets[LODTable.SlotSetIndex]->Primitives[0]), uint32(SkinDispatch.FirstSlot), uint32(SkinDispatch.NumSlots) });
 
-			for (const FSkinningCacheSlotRef& Ref : MakeArrayView(Slots).Slice(SkinDispatch.FirstSlot, SkinDispatch.NumSlots))
+			for (const FSlotRef& Ref : MakeArrayView(Slots).Slice(SkinDispatch.FirstSlot, SkinDispatch.NumSlots))
 			{
 				SlotList.Add(Ref.Slot);
-				SlotList.Add(Entry.SlotTable.GetSlot(Ref.Slot).Block.Offset / sizeof(uint32));
+				SlotList.Add(LODTable.SlotTable.GetSlot(Ref.Slot).Block.Offset / sizeof(uint32));
 			}
 		}
 
@@ -1056,21 +1603,21 @@ void FSkinningCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDGPassFlags 
 
 			for (const FBoundSkinDispatch& Dispatch : Dispatches)
 			{
-				const FSkinningCacheRayTracingEntryTable& Entry = *Dispatch.Entry;
-				Parameters.SourcePositions = Entry.SourcePositions;
-				Parameters.SourceTangents = Entry.SourceTangents;
-				Parameters.Weights = Entry.Weights;
-				Parameters.WeightLookup = Entry.WeightLookup;
+				const FRayTracingLODTable& LODTable = *Dispatch.LODTable;
+				Parameters.SourcePositions = LODTable.SourcePositions;
+				Parameters.SourceTangents = LODTable.SourceTangents;
+				Parameters.Weights = LODTable.Weights;
+				Parameters.WeightLookup = LODTable.WeightLookup;
 				Parameters.OutVertices = Dispatch.OutputUAV;
 				Parameters.PrimitiveIndex = Dispatch.PrimitiveIndex;
-				Parameters.NumVertices = Entry.NumVertices;
-				Parameters.WeightStride = Entry.WeightStride;
-				Parameters.MaxInfluences = Entry.MaxInfluences;
-				Parameters.WeightIndexSize = Entry.WeightIndexSize;
-				Parameters.WeightSize = Entry.WeightSize;
-				Parameters.bVariableInfluences = Entry.bVariableInfluences ? 1u : 0u;
+				Parameters.NumVertices = LODTable.NumVertices;
+				Parameters.WeightStride = LODTable.WeightStride;
+				Parameters.MaxInfluences = LODTable.MaxInfluences;
+				Parameters.WeightIndexSize = LODTable.WeightIndexSize;
+				Parameters.WeightSize = LODTable.WeightSize;
+				Parameters.bVariableInfluences = LODTable.bVariableInfluences ? 1u : 0u;
 
-				const uint32 NumVertexGroups = FMath::DivideAndRoundUp(Entry.NumVertices, FSkinningCacheSkinCS::ThreadGroupSize);
+				const uint32 NumVertexGroups = FMath::DivideAndRoundUp(LODTable.NumVertices, FSkinningCacheSkinCS::ThreadGroupSize);
 				const uint32 MaxSlotsPerDispatch = uint32(GRHIMaxDispatchThreadGroupsPerDimension.Y);
 
 				for (uint32 FirstSlot = 0; FirstSlot < Dispatch.NumSlots; FirstSlot += MaxSlotsPerDispatch)
@@ -1082,20 +1629,22 @@ void FSkinningCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDGPassFlags 
 				}
 			}
 		});
-
 	}
 
 	uint64 NumInitialBuildTriangles = 0;
-	for (const FSkinningCacheSlotRef& Ref : Builds)
+	for (const FSlotRef& Ref : Builds)
 	{
-		FSkinningCacheRayTracingEntryTable& Entry = *Entries[Ref.EntryIndex];
-		NumInitialBuildTriangles += Entry.NumTrianglesPerSlot;
-		check(Entry.ExposedSlots[Ref.Slot].Geometry == &Entry.Geometries.Get(Entry.SlotTable.GetSlot(Ref.Slot).Payload));
-		Entry.BuiltBits[Ref.Slot] = true;
+		FRayTracingLODTable& LODTable = *LODTables[Ref.LODTableIndex];
+		NumInitialBuildTriangles += LODTable.NumTrianglesPerSlot;
+		check(LODTable.SlotGeometry[Ref.Slot].Geometry == &LODTable.Geometries.Get(LODTable.SlotTable.GetSlot(Ref.Slot).Payload));
+		LODTable.BuiltBits[Ref.Slot] = true;
 		++TotalBuiltSlots;
+
+		// A built admitted LOD replaces the older traced LOD on the next scene update.
+		DirtyTracedSlotSets.Add(LODTable.SlotSetIndex);
 	}
 
-	PendingBuilds.Commit(GFrameCounterRenderThread);
+	InitialBuilds->Commit(GFrameCounterRenderThread);
 
 	const int32 NumSkipped = int32(NumRefitRequests) - Refits.Num();
 	INC_DWORD_STAT_BY(STAT_SkinningCache_InitialBuildTriangles, NumInitialBuildTriangles);
@@ -1104,22 +1653,20 @@ void FSkinningCache::AddDispatchPasses(FRDGBuilder& GraphBuilder, ERDGPassFlags 
 	CSV_CUSTOM_STAT(SkinningCache, InitialBuildTriangles, int32(NumInitialBuildTriangles), ECsvCustomStatOp::Accumulate);
 	CSV_CUSTOM_STAT(SkinningCache, RefitsGranted, Refits.Num(), ECsvCustomStatOp::Accumulate);
 	CSV_CUSTOM_STAT(SkinningCache, RefitsSkipped, NumSkipped, ECsvCustomStatOp::Accumulate);
-
 }
 
-FSkinningRayTracingView FSkinningCache::GetView(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject) const
+FSkinningRayTracingView FSkinningCache::GetRayTracingView(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject) const
 {
-	const FPrimitive* Primitive = Primitives.Find(PrimitiveIndex);
+	const FPrimitive* Primitive = FindPrimitive(PrimitiveIndex);
 
 	if (!Primitive || Primitive->MeshObject != MeshObject)
 	{
 		return {};
 	}
 
-	const FSkinningCacheRayTracingEntryTable& Entry = *Entries[Primitive->EntryIndex];
+	const FSlotSet& SlotSet = *SlotSets[Primitive->SlotSetIndex];
 
-	// Not grouped for the current slot count yet.
-	if (Primitive->SlotOffsets.Num() != Entry.ExposedSlots.Num() + 2)
+	if (Primitive->SlotOffsets.Num() != SlotSet.TracedSlots.Num() + 2)
 	{
 		return {};
 	}
@@ -1127,27 +1674,25 @@ FSkinningRayTracingView FSkinningCache::GetView(int32 PrimitiveIndex, const FSke
 	LastGatheredFrames[PrimitiveIndex] = uint32(GFrameCounterRenderThread);
 
 	FSkinningRayTracingView View;
-	View.Slots = Entry.ExposedSlots;
+	View.Slots = SlotSet.TracedSlots;
 	View.InstanceIndices = Primitive->InstanceIndices;
 	View.SlotOffsets = Primitive->SlotOffsets;
-	View.FallbackInstanceIndices = Primitive->FallbackInstanceIndices;
-	View.VertexBuffers = Entry.PageBuffers;
-	View.VertexFactoryUniformBuffer = Entry.UniformBuffer.GetReference();
-	View.LODIndex = Entry.LODIndex;
+	View.StaticPoseInstanceIndices = Primitive->StaticPoseInstanceIndices;
+	View.VertexBuffers = SlotSet.PageBuffers;
+	View.StaticPoseLODIndex = SlotSet.CoarsestLOD;
 	return View;
 }
 
-TUniquePtr<FSkinningCacheRayTracingEntryTable> FSkinningCache::CreateEntry(FRHICommandListBase& RHICmdList, const FSkeletalMeshObject& MeshObject, ECreateResult& OutResult) const
+TUniquePtr<FSkinningCache::FRayTracingLODTable> FSkinningCache::CreateLODTable(FRHICommandListBase& RHICmdList, const FSkeletalMeshObject& MeshObject, int32 LODIndex, ECreateResult& OutResult) const
 {
 	using namespace UE::SkinningCache::Private;
 
 	OutResult = ECreateResult::Unsupported;
 
 	const FSkeletalMeshRenderData& RenderData = MeshObject.GetSkeletalMeshRenderData();
-	const int32 LODIndex = GetCoarsestLOD(RenderData);
 
 	// Transforms are laid out by the unified bone map, which is the only layout valid for a LOD other than the rendered one.
-	if (LODIndex == INDEX_NONE || !RenderData.HasUnifiedBoneMap())
+	if (!RenderData.LODRenderData.IsValidIndex(LODIndex) || RenderData.LODRenderData[LODIndex].GetNumVertices() == 0 || !RenderData.HasUnifiedBoneMap())
 	{
 		return nullptr;
 	}
@@ -1176,27 +1721,27 @@ TUniquePtr<FSkinningCacheRayTracingEntryTable> FSkinningCache::CreateEntry(FRHIC
 	}
 
 	const uint32 NumVertices = LODData.GetNumVertices();
-	TUniquePtr<FSkinningCacheRayTracingEntryTable> Entry = MakeUnique<FSkinningCacheRayTracingEntryTable>(Align(NumVertices * uint32(sizeof(FSkinningCacheVertex)), FSkinningCacheBlockAllocator::Alignment));
-	Entry->LODIndex = LODIndex;
-	Entry->NumVertices = NumVertices;
-	Entry->SourcePositions = SourcePositions;
-	Entry->SourceTangents = SourceTangents;
-	Entry->bVariableInfluences = bVariableInfluences;
-	Entry->WeightStride = LODData.SkinWeightVertexBuffer.GetConstantInfluencesVertexStride();
-	Entry->MaxInfluences = LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences();
-	Entry->WeightIndexSize = LODData.SkinWeightVertexBuffer.GetBoneIndexByteSize();
-	Entry->WeightSize = LODData.SkinWeightVertexBuffer.GetBoneWeightByteSize();
+	TUniquePtr<FRayTracingLODTable> LODTable = MakeUnique<FRayTracingLODTable>(Align(NumVertices * uint32(sizeof(FSkinningCacheVertex)), FSkinningCacheBlockAllocator::Alignment));
+	LODTable->LODIndex = LODIndex;
+	LODTable->NumVertices = NumVertices;
+	LODTable->SourcePositions = SourcePositions;
+	LODTable->SourceTangents = SourceTangents;
+	LODTable->bVariableInfluences = bVariableInfluences;
+	LODTable->WeightStride = LODData.SkinWeightVertexBuffer.GetConstantInfluencesVertexStride();
+	LODTable->MaxInfluences = LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences();
+	LODTable->WeightIndexSize = LODData.SkinWeightVertexBuffer.GetBoneIndexByteSize();
+	LODTable->WeightSize = LODData.SkinWeightVertexBuffer.GetBoneWeightByteSize();
 
 	// A byte view lets one shader path decode both constant and variable influence layouts.
-	Entry->Weights = RHICmdList.CreateShaderResourceView(
+	LODTable->Weights = RHICmdList.CreateShaderResourceView(
 		WeightData->VertexBufferRHI,
 		FRHIViewDesc::CreateBufferSRV()
 			.SetType(FRHIViewDesc::EBufferType::Typed)
 			.SetFormat(PF_R8_UINT));
 
-	Entry->WeightLookup = WeightLookup ? WeightLookup : Entry->Weights.GetReference();
+	LODTable->WeightLookup = WeightLookup ? WeightLookup : LODTable->Weights.GetReference();
 
-	FRayTracingGeometryInitializer& Initializer = Entry->GeometryTemplate;
+	FRayTracingGeometryInitializer& Initializer = LODTable->GeometryTemplate;
 	Initializer.IndexBuffer = IndexBuffer->IndexBufferRHI;
 	Initializer.IndexBufferStride = LODData.MultiSizeIndexContainer.GetDataTypeSize();
 	Initializer.GeometryType = RTGT_Triangles;
@@ -1222,15 +1767,24 @@ TUniquePtr<FSkinningCacheRayTracingEntryTable> FSkinningCache::CreateEntry(FRHIC
 		return nullptr;
 	}
 
-	Entry->NumTrianglesPerSlot = Initializer.TotalPrimitiveCount;
+	LODTable->NumTrianglesPerSlot = Initializer.TotalPrimitiveCount;
+
+	// The size query needs vertex buffers; the source positions have the same count and format as the skinned ones.
+	FRayTracingGeometryInitializer SizeInitializer = Initializer;
+	for (FRayTracingGeometrySegment& Segment : SizeInitializer.Segments)
+	{
+		Segment.VertexBuffer = LODData.StaticVertexBuffers.PositionVertexBuffer.VertexBufferRHI;
+		Segment.VertexBufferStride = sizeof(FVector3f);
+	}
+	LODTable->BytesPerSlot = LODTable->SlotTable.GetBlockSize() + RHICalcRayTracingGeometrySize(SizeInitializer).ResultSize;
 
 	FLocalVertexFactoryUniformShaderParameters UniformParameters;
 	GetLocalVFUniformShaderParameters(UniformParameters, &LocalVertexFactory, 0, nullptr, 0, 0);
 	UniformParameters.Flags |= static_cast<uint32>(ELocalVertexFactoryFlags::TangentsInHitGroupVertexBuffer);
-	Entry->UniformBuffer = TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
+	LODTable->UniformBuffer = TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
 
 	OutResult = ECreateResult::Created;
-	return Entry;
+	return LODTable;
 }
 
 #if !UE_BUILD_SHIPPING
@@ -1240,25 +1794,25 @@ void FSkinningCache::Audit() const
 	using namespace UE::SkinningCache::Private;
 
 	TArray<FString> Errors;
-	RayTracingStorage.GetAllocator().Validate(Errors);
+	VertexPages.GetAllocator().Validate(Errors);
 
-	// Exposed = built + pending initial builds, which must be active and unbuilt.
+	// Traced = built + pending initial builds, which must be active and unbuilt.
 	TSet<uint64> PendingSlots;
-	for (const FSkinningCacheSlotRef& Ref : PendingBuilds.GetSlots())
+	for (const FSlotRef& Ref : InitialBuilds->GetSlots())
 	{
-		const FSkinningCacheRayTracingEntryTable* Entry = Entries.IsValidIndex(Ref.EntryIndex) ? Entries[Ref.EntryIndex].Get() : nullptr;
+		const FRayTracingLODTable* LODTable = LODTables.IsValidIndex(Ref.LODTableIndex) ? LODTables[Ref.LODTableIndex].Get() : nullptr;
 
-		if (!Entry || Ref.Slot >= Entry->SlotTable.GetNumSlots() || !Entry->SlotTable.IsActive(Ref.Slot) || Entry->BuiltBits[Ref.Slot])
+		if (!LODTable || Ref.Slot >= LODTable->SlotTable.GetNumSlots() || !LODTable->SlotTable.IsActive(Ref.Slot) || LODTable->BuiltBits[Ref.Slot])
 		{
-			Errors.Add(FString::Printf(TEXT("pending initial build (entry %d, slot %u) is not an active unbuilt slot"), Ref.EntryIndex, Ref.Slot));
+			Errors.Add(FString::Printf(TEXT("pending initial build (LOD table %d, slot %u) is not an active unbuilt slot"), Ref.LODTableIndex, Ref.Slot));
 		}
 
 		bool bAlreadyPending = false;
-		PendingSlots.Add((uint64(uint32(Ref.EntryIndex)) << 32) | Ref.Slot, &bAlreadyPending);
+		PendingSlots.Add((uint64(uint32(Ref.LODTableIndex)) << 32) | Ref.Slot, &bAlreadyPending);
 
 		if (bAlreadyPending)
 		{
-			Errors.Add(FString::Printf(TEXT("pending initial build (entry %d, slot %u) is listed twice"), Ref.EntryIndex, Ref.Slot));
+			Errors.Add(FString::Printf(TEXT("pending initial build (LOD table %d, slot %u) is listed twice"), Ref.LODTableIndex, Ref.Slot));
 		}
 	}
 
@@ -1267,14 +1821,14 @@ void FSkinningCache::Audit() const
 	uint64 NumSlots = 0;
 	uint64 GeometryBytes = 0;
 
-	for (TSparseArray<TUniquePtr<FSkinningCacheRayTracingEntryTable>>::TConstIterator It(Entries); It; ++It)
+	for (TSparseArray<TUniquePtr<FRayTracingLODTable>>::TConstIterator It(LODTables); It; ++It)
 	{
-		const FSkinningCacheRayTracingEntryTable& Entry = **It;
-		const int32 EntryIndex = It.GetIndex();
-		const FSkinningCacheSlotTable& SlotTable = Entry.SlotTable;
-		const auto AddError = [&Errors, EntryIndex](const FString& Message)
+		const FRayTracingLODTable& LODTable = **It;
+		const int32 LODTableIndex = It.GetIndex();
+		const FSkinningCacheSlotTable& SlotTable = LODTable.SlotTable;
+		const auto AddError = [&Errors, LODTableIndex](const FString& Message)
 		{
-			Errors.Add(FString::Printf(TEXT("entry %d: %s"), EntryIndex, *Message));
+			Errors.Add(FString::Printf(TEXT("LOD table %d: %s"), LODTableIndex, *Message));
 		};
 
 		TArray<FString> TableErrors;
@@ -1286,23 +1840,23 @@ void FSkinningCache::Audit() const
 			}
 		}
 
-		if (Entry.ExposedSlots.Num() != int32(SlotTable.GetNumSlots()) || Entry.BuiltBits.Num() != int32(SlotTable.GetNumSlots()))
+		if (LODTable.SlotGeometry.Num() != int32(SlotTable.GetNumSlots()) || LODTable.BuiltBits.Num() != int32(SlotTable.GetNumSlots()))
 		{
-			AddError(FString::Printf(TEXT("view slots %d / built bits %d for %u slots"), Entry.ExposedSlots.Num(), Entry.BuiltBits.Num(), SlotTable.GetNumSlots()));
+			AddError(FString::Printf(TEXT("view slots %d / built bits %d for %u slots"), LODTable.SlotGeometry.Num(), LODTable.BuiltBits.Num(), SlotTable.GetNumSlots()));
 			continue;
 		}
 
 		const auto CheckGeometry = [&](int32 Payload, const FSkinningCacheBlock& Block, const TCHAR* What)
 		{
-			if (!Entry.Geometries.IsValidIndex(Payload))
+			if (!LODTable.Geometries.IsValidIndex(Payload))
 			{
 				AddError(FString::Printf(TEXT("%s has no BLAS (payload %d)"), What, Payload));
 				return;
 			}
 
-			for (const FRayTracingGeometrySegment& Segment : Entry.Geometries.Get(Payload).GetInitializer().Segments)
+			for (const FRayTracingGeometrySegment& Segment : LODTable.Geometries.Get(Payload).GetInitializer().Segments)
 			{
-				if (Segment.VertexBuffer != RayTracingStorage.GetBuffer(Block.PageIndex) || Segment.VertexBufferOffset != Block.Offset)
+				if (Segment.VertexBuffer != VertexPages.GetBuffer(Block.PageIndex) || Segment.VertexBufferOffset != Block.Offset)
 				{
 					AddError(FString::Printf(TEXT("%s BLAS does not point at its block (page %d, offset %u vs %u)"), What, Block.PageIndex, Segment.VertexBufferOffset, Block.Offset));
 					break;
@@ -1313,8 +1867,8 @@ void FSkinningCache::Audit() const
 		for (uint32 Slot = 0; Slot < SlotTable.GetNumSlots(); ++Slot)
 		{
 			const bool bActive = SlotTable.IsActive(Slot);
-			const bool bBuilt = Entry.BuiltBits[Slot];
-			const FRayTracingGeometry* ViewGeometry = Entry.ExposedSlots[Slot].Geometry;
+			const bool bBuilt = LODTable.BuiltBits[Slot];
+			const FRayTracingGeometry* ViewGeometry = LODTable.SlotGeometry[Slot].Geometry;
 
 			if (bBuilt && !bActive)
 			{
@@ -1327,8 +1881,8 @@ void FSkinningCache::Audit() const
 				CheckGeometry(SlotData.Payload, SlotData.Block, *FString::Printf(TEXT("slot %u"), Slot));
 				UsedBytes += SlotData.Block.Size;
 
-				const bool bPending = PendingSlots.Contains((uint64(uint32(EntryIndex)) << 32) | Slot);
-				const FRayTracingGeometry* Expected = (bBuilt || bPending) && Entry.Geometries.IsValidIndex(SlotData.Payload) ? &Entry.Geometries.Get(SlotData.Payload) : nullptr;
+				const bool bPending = PendingSlots.Contains((uint64(uint32(LODTableIndex)) << 32) | Slot);
+				const FRayTracingGeometry* Expected = (bBuilt || bPending) && LODTable.Geometries.IsValidIndex(SlotData.Payload) ? &LODTable.Geometries.Get(SlotData.Payload) : nullptr;
 				if (ViewGeometry != Expected)
 				{
 					AddError(FString::Printf(TEXT("slot %u view geometry does not match its exposure (built %d, pending %d)"), Slot, bBuilt ? 1 : 0, bPending ? 1 : 0));
@@ -1348,62 +1902,115 @@ void FSkinningCache::Audit() const
 			UsedBytes += Pair.Block.Size;
 		}
 
-		if (Entry.Geometries.Num() != int32(SlotTable.GetNumActiveSlots()) + SlotTable.GetRetiredPairs().Num())
+		if (LODTable.Geometries.Num() != int32(SlotTable.GetNumActiveSlots()) + SlotTable.GetRetiredPairs().Num())
 		{
-			AddError(FString::Printf(TEXT("%d BLASes for %u active slots and %d retired pairs"), Entry.Geometries.Num(), SlotTable.GetNumActiveSlots(), SlotTable.GetRetiredPairs().Num()));
+			AddError(FString::Printf(TEXT("%d BLASes for %u active slots and %d retired pairs"), LODTable.Geometries.Num(), SlotTable.GetNumActiveSlots(), SlotTable.GetRetiredPairs().Num()));
 		}
 
-		if (Entry.PageBuffers.Num() != SlotTable.GetPageUses().Num())
+		if (LODTable.PageBuffers.Num() != SlotTable.GetPageUses().Num())
 		{
-			AddError(FString::Printf(TEXT("%d page buffers for %d pages in use"), Entry.PageBuffers.Num(), SlotTable.GetPageUses().Num()));
+			AddError(FString::Printf(TEXT("%d page buffers for %d pages in use"), LODTable.PageBuffers.Num(), SlotTable.GetPageUses().Num()));
 		}
 
-		// Fallback instances: exactly those of unbuilt and out of range slots.
-		for (int32 PrimitiveIndex : Entry.Primitives)
+		if (!SlotSets.IsValidIndex(LODTable.SlotSetIndex) || !SlotSets[LODTable.SlotSetIndex]->LODTableByLOD.IsValidIndex(LODTable.LODIndex) || SlotSets[LODTable.SlotSetIndex]->LODTableByLOD[LODTable.LODIndex] != LODTableIndex)
 		{
-			const FPrimitive& Primitive = Primitives.FindChecked(PrimitiveIndex);
+			AddError(FString::Printf(TEXT("not registered with its slot set %d at LOD %d"), LODTable.SlotSetIndex, LODTable.LODIndex));
+		}
 
-			if (DirtyInstancePrimitives.Contains(PrimitiveIndex) || Primitive.SlotOffsets.Num() != Entry.ExposedSlots.Num() + 2)
+		NumSlots += SlotTable.GetNumSlots();
+		GeometryBytes += LODTable.Geometries.GetBytes();
+	}
+
+	for (TSparseArray<TUniquePtr<FSlotSet>>::TConstIterator It(SlotSets); It; ++It)
+	{
+		const FSlotSet& SlotSet = **It;
+		const int32 SlotSetIndex = It.GetIndex();
+		const auto AddError = [&Errors, SlotSetIndex](const FString& Message)
+		{
+			Errors.Add(FString::Printf(TEXT("slot set %d: %s"), SlotSetIndex, *Message));
+		};
+
+		if (SlotSet.TracedSlots.Num() != int32(SlotSet.NumSlots) || SlotSet.SlotLODs.Num() != int32(SlotSet.NumSlots) || SlotSet.LODTableByLOD[SlotSet.CoarsestLOD] == INDEX_NONE)
+		{
+			AddError(FString::Printf(TEXT("%d traced slots / %d LOD states for %u slots, coarsest LOD table %d"), SlotSet.TracedSlots.Num(), SlotSet.SlotLODs.Num(), SlotSet.NumSlots, SlotSet.LODTableByLOD[SlotSet.CoarsestLOD]));
+			continue;
+		}
+
+		for (int32 Slot = 0; Slot < int32(SlotSet.NumSlots); ++Slot)
+		{
+			const int32 AdmittedLOD = SlotSet.SlotLODs[Slot].AdmittedLOD;
+			const int32 TracedLOD = SlotSet.SlotLODs[Slot].TracedLOD;
+			const FRayTracingGeometry* Expected = TracedLOD != INDEX_NONE ? LODTables[SlotSet.LODTableByLOD[TracedLOD]]->SlotGeometry[Slot].Geometry : nullptr;
+
+			if (!DirtyTracedSlotSets.Contains(SlotSetIndex) && SlotSet.TracedSlots[Slot].Geometry != Expected)
+			{
+				AddError(FString::Printf(TEXT("slot %d exposes geometry that is not its shown LOD %d's"), Slot, TracedLOD));
+			}
+
+			if (AdmittedLOD != INDEX_NONE && !SlotSet.ProviderActiveSlots[Slot])
+			{
+				AddError(FString::Printf(TEXT("slot %d is admitted but not animated"), Slot));
+			}
+
+			for (int32 LODIndex = 0; LODIndex <= SlotSet.CoarsestLOD; ++LODIndex)
+			{
+				const int32 LODTableIndex = SlotSet.LODTableByLOD[LODIndex];
+				const bool bAllowed = LODIndex == AdmittedLOD || (LODIndex == TracedLOD && AdmittedLOD != INDEX_NONE);
+
+				if (LODTableIndex != INDEX_NONE && !bAllowed && LODTables[LODTableIndex]->SlotTable.IsActive(uint32(Slot)) && !PendingSlotChangeLODTables.Contains(LODTableIndex) && !DirtyRequestSlotSets.Contains(SlotSetIndex))
+				{
+					AddError(FString::Printf(TEXT("slot %d is active at LOD %d (target %d, shown %d)"), Slot, LODIndex, AdmittedLOD, TracedLOD));
+				}
+			}
+		}
+
+		for (int32 PrimitiveIndex : SlotSet.Primitives)
+		{
+			const FPrimitive& Primitive = GetPrimitive(PrimitiveIndex);
+
+			if (Primitive.SlotSetIndex != SlotSetIndex)
+			{
+				AddError(FString::Printf(TEXT("primitive %d points at slot set %d"), PrimitiveIndex, Primitive.SlotSetIndex));
+			}
+
+			if (DirtyInstancePrimitives.Contains(PrimitiveIndex) || Primitive.SlotOffsets.Num() != SlotSet.TracedSlots.Num() + 2)
 			{
 				continue;
 			}
 
-			uint32 NumExpected = Primitive.SlotOffsets.Last() - Primitive.SlotOffsets[Entry.ExposedSlots.Num()];
-			for (int32 Slot = 0; Slot < Entry.ExposedSlots.Num(); ++Slot)
+			uint32 NumExpected = Primitive.SlotOffsets.Last() - Primitive.SlotOffsets[SlotSet.TracedSlots.Num()];
+			for (int32 Slot = 0; Slot < SlotSet.TracedSlots.Num(); ++Slot)
 			{
-				NumExpected += Entry.ExposedSlots[Slot].Geometry ? 0u : Primitive.SlotOffsets[Slot + 1] - Primitive.SlotOffsets[Slot];
+				NumExpected += SlotSet.TracedSlots[Slot].Geometry ? 0u : Primitive.SlotOffsets[Slot + 1] - Primitive.SlotOffsets[Slot];
 			}
 
-			if (uint32(Primitive.FallbackInstanceIndices.Num()) != NumExpected)
+			if (uint32(Primitive.StaticPoseInstanceIndices.Num()) != NumExpected)
 			{
-				AddError(FString::Printf(TEXT("primitive %d has %d fallback instances, expected %u"), PrimitiveIndex, Primitive.FallbackInstanceIndices.Num(), NumExpected));
+				AddError(FString::Printf(TEXT("primitive %d has %d fallback instances, expected %u"), PrimitiveIndex, Primitive.StaticPoseInstanceIndices.Num(), NumExpected));
 			}
 		}
-
-		NumSlots += SlotTable.GetNumSlots();
-		GeometryBytes += Entry.Geometries.GetBytes();
 	}
 
-	for (const FRemovedEntry& Removed : RemovedEntries)
+	for (const FRemovedLODTable& Removed : RemovedLODTables)
 	{
-		const FSkinningCacheRayTracingEntryTable& Entry = *Removed.Entry;
+		const FRayTracingLODTable& LODTable = *Removed.LODTable;
 
-		if (Entry.SlotTable.GetNumSlots() != 0 || Entry.Geometries.Num() != Entry.SlotTable.GetRetiredPairs().Num())
+		if (LODTable.SlotTable.GetNumSlots() != 0 || LODTable.Geometries.Num() != LODTable.SlotTable.GetRetiredPairs().Num())
 		{
-			Errors.Add(FString::Printf(TEXT("removed entry has %u slots, %d BLASes and %d retired pairs"), Entry.SlotTable.GetNumSlots(), Entry.Geometries.Num(), Entry.SlotTable.GetRetiredPairs().Num()));
+			Errors.Add(FString::Printf(TEXT("removed LOD table has %u slots, %d BLASes and %d retired pairs"), LODTable.SlotTable.GetNumSlots(), LODTable.Geometries.Num(), LODTable.SlotTable.GetRetiredPairs().Num()));
 		}
 
-		for (const FSkinningCacheSlotTable::FRetiredPair& Pair : Entry.SlotTable.GetRetiredPairs())
+		for (const FSkinningCacheSlotTable::FRetiredPair& Pair : LODTable.SlotTable.GetRetiredPairs())
 		{
 			UsedBytes += Pair.Block.Size;
 		}
 
-		GeometryBytes += Entry.Geometries.GetBytes();
+		GeometryBytes += LODTable.Geometries.GetBytes();
 	}
 
-	if (UsedBytes != RayTracingStorage.GetAllocator().GetUsedBytes())
+	if (UsedBytes != VertexPages.GetAllocator().GetUsedBytes())
 	{
-		Errors.Add(FString::Printf(TEXT("slot and retired blocks use %llu bytes, allocator reports %llu"), UsedBytes, RayTracingStorage.GetAllocator().GetUsedBytes()));
+		Errors.Add(FString::Printf(TEXT("slot and retired blocks use %llu bytes, allocator reports %llu"), UsedBytes, VertexPages.GetAllocator().GetUsedBytes()));
 	}
 
 	if (NumBuiltSlots != TotalBuiltSlots || NumSlots != TotalSlots || GeometryBytes != TotalGeometryBytes)

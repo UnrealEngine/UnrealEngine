@@ -28,6 +28,10 @@ ENGINE_API bool IsSkinningRayTracingCacheEnabled();
 struct FSkinningRayTracingSlot
 {
 	const FRayTracingGeometry* Geometry = nullptr;
+
+	/** Binds the tangents from the hit group vertex buffer. */
+	FRHIUniformBuffer* VertexFactoryUniformBuffer = nullptr;
+	int32 LODIndex = INDEX_NONE;
 };
 
 /** Ray tracing cache state of a primitive. Views renderer-owned data; valid until the next scene update. */
@@ -44,19 +48,16 @@ struct FSkinningRayTracingView
 	TConstArrayView<uint32> SlotOffsets;
 
 	/** Instances of slots without geometry and of slots out of range, which use the static fallback. */
-	TConstArrayView<uint32> FallbackInstanceIndices;
+	TConstArrayView<uint32> StaticPoseInstanceIndices;
 
 	/** Buffers holding the skinned vertices (positions and tangents) read by hit shaders; each must be registered with the ray tracing instance collector. */
 	TConstArrayView<FRDGPooledBuffer*> VertexBuffers;
 
-	/** Local vertex factory uniform buffer override shared by all slots; binds tangents from the hit group vertex buffer. */
-	FRHIUniformBuffer* VertexFactoryUniformBuffer = nullptr;
-
-	int32 LODIndex = INDEX_NONE;
+	int32 StaticPoseLODIndex = INDEX_NONE;
 
 	bool IsValid() const
 	{
-		return LODIndex != INDEX_NONE;
+		return StaticPoseLODIndex != INDEX_NONE;
 	}
 };
 

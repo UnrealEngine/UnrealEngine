@@ -117,12 +117,13 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 	const ISkinningSceneExtension* SkinningExtension = GetScene().GetSkinningSceneExtension();
 	const FSkinningRayTracingView CacheView = SkinningExtension ? SkinningExtension->GetRayTracingView(MeshObject) : FSkinningRayTracingView();
 	const int32 FirstResidentLOD = FMath::Max<int32>(MinLODLevel, RenderData->CurrentFirstLODIdx);
-	const int32 LODIndex = CacheView.IsValid() ? CacheView.LODIndex : FMath::Max(MeshObject->GetRayTracingLOD(), FirstResidentLOD);
+	const int32 LODIndex = CacheView.IsValid() ? CacheView.StaticPoseLODIndex : FMath::Max(MeshObject->GetRayTracingLOD(), FirstResidentLOD);
 
 	TArray<FMeshBatch>& MeshBatches = Collector.AllocateMeshBatchArray();
 	GetRayTracingMeshBatches(LODIndex, false, MeshBatches);
 
-	if (MeshBatches.IsEmpty())
+	// Cached slots trace their own LODs, which can have ray tracing sections when the static pose LOD has none.
+	if (MeshBatches.IsEmpty() && !CacheView.IsValid())
 	{
 		return;
 	}
@@ -149,9 +150,9 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 
 	const int32 NumSlots = CacheView.Slots.Num();
 
-	// All slots share one set of batches: the cache's vertex factory uniform buffer reads the skinned tangents from each
-	// slot's hit group vertex buffer. The static fallback keeps the unmodified batches.
-	TArray<FMeshBatch>* SlotMeshBatches = nullptr;
+	// Slots of one LOD share batches; the fallback keeps the unmodified ones.
+	TArray<TArray<FMeshBatch>*, TInlineAllocator<8>> SlotMeshBatchesByLOD;
+	SlotMeshBatchesByLOD.SetNumZeroed(RenderData->LODRenderData.Num());
 
 	for (int32 Slot = 0; Slot < NumSlots; ++Slot)
 	{
@@ -162,30 +163,46 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 			continue;
 		}
 
-		// Instances of slots without geometry are in FallbackInstanceIndices.
-		const FRayTracingGeometry* SlotGeometry = CacheView.Slots[Slot].Geometry;
+		// Instances of slots without geometry are in StaticPoseInstanceIndices.
+		const FSkinningRayTracingSlot& CacheSlot = CacheView.Slots[Slot];
 
-		if (!SlotGeometry)
+		if (!CacheSlot.Geometry || !SlotMeshBatchesByLOD.IsValidIndex(CacheSlot.LODIndex))
 		{
 			continue;
 		}
 
+		TArray<FMeshBatch>*& SlotMeshBatches = SlotMeshBatchesByLOD[CacheSlot.LODIndex];
+
 		if (!SlotMeshBatches)
 		{
 			SlotMeshBatches = &Collector.AllocateMeshBatchArray();
-			*SlotMeshBatches = MeshBatches;
+
+			if (CacheSlot.LODIndex == LODIndex)
+			{
+				*SlotMeshBatches = MeshBatches;
+			}
+			else
+			{
+				GetRayTracingMeshBatches(CacheSlot.LODIndex, false, *SlotMeshBatches);
+			}
 
 			for (FMeshBatch& MeshBatch : *SlotMeshBatches)
 			{
 				for (FMeshBatchElement& Element : MeshBatch.Elements)
 				{
-					Element.VertexFactoryUserData = CacheView.VertexFactoryUniformBuffer;
+					Element.VertexFactoryUserData = CacheSlot.VertexFactoryUniformBuffer;
 				}
 			}
 		}
 
+		// No ray tracing sections at this LOD: its instances trace nothing, as they render nothing in ray tracing at this LOD.
+		if (SlotMeshBatches->IsEmpty())
+		{
+			continue;
+		}
+
 		FRayTracingInstance RayTracingInstance;
-		RayTracingInstance.Geometry = SlotGeometry;
+		RayTracingInstance.Geometry = CacheSlot.Geometry;
 		// Batches bind to segments through FMeshBatch::SegmentIndex (not their array position), so sections skipped by
 		// GetRayTracingMeshBatches do not shift the others; this matches the static ray tracing path.
 		RayTracingInstance.MaterialsView = *SlotMeshBatches;
@@ -200,7 +217,7 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 		// Keeps the fallback referenced so reference based residency streams it back in.
 		Collector.AddReferencedGeometry(StaticGeometry.GetGeometryHandle());
 	}
-	else if (StaticGeometry.IsValid() && !StaticGeometry.HasPendingBuildRequest())
+	else if (StaticGeometry.IsValid() && !StaticGeometry.HasPendingBuildRequest() && !MeshBatches.IsEmpty())
 	{
 		FRayTracingInstance RayTracingInstance;
 		RayTracingInstance.Geometry = &StaticGeometry;
@@ -208,7 +225,7 @@ void FInstancedSkinnedMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingI
 
 		if (CacheView.IsValid())
 		{
-			RayTracingInstance.PrimitiveInstanceIndicesView = CacheView.FallbackInstanceIndices;
+			RayTracingInstance.PrimitiveInstanceIndicesView = CacheView.StaticPoseInstanceIndices;
 		}
 		else
 		{
