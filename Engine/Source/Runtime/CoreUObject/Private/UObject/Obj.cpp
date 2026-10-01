@@ -19,6 +19,7 @@
 #include "Misc/App.h"
 #include "Misc/ITransactionObjectAnnotation.h"
 #include "Misc/DataValidation.h"
+#include "Misc/OutputDeviceNull.h"
 #include "Ness/NessUObjectHooksInternal.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/ObjectMacros.h"
@@ -3088,12 +3089,13 @@ public:
 		void* TempElement = FMemory::Malloc(SetProperty->ElementProp->GetSize(),
 			SetProperty->ElementProp->GetMinAlignment());
 		SetProperty->ElementProp->InitializeValue(TempElement);
-
+		
 		for (const FString& ListString : List)
 		{
 			// Try to import the config value as an entire set first
+			FOutputDeviceNull NullOut;
 			const TCHAR* SetImportResult =
-				SetProperty->ImportText_Direct(*ListString, TempSet, ActiveObject, PortFlags);
+				SetProperty->ImportText_Direct(*ListString, TempSet, ActiveObject, PortFlags, &NullOut);
 
 			if (SetImportResult && SetImportResult != *ListString)
 			{
