@@ -247,6 +247,8 @@ public class BlobService : IBlobService
 
 	public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, bool supportsRedirectUri = false, bool allowOndemandReplication = true, BucketId? bucketHint = null, bool bypassCache = false, CancellationToken cancellationToken = default)
 	{
+		// Capture before awaiting storage: the HTTP context can be cleared if the request ends first.
+		RequestDisposalCollection? requestResources = _httpContextAccessor.HttpContext?.Features.Get<RequestDisposalCollection>();
 		// when bypassing cache we only use the last layer in the storage hierarchy
 		if (bypassCache)
 		{
@@ -257,7 +259,10 @@ public class BlobService : IBlobService
 		{
 			BlobContents contents = await GetObjectFromStoresAsync(ns, blob, storageLayers, supportsRedirectUri, cancellationToken);
 			// Also release downloads when a controller returns early without consuming its stream.
-			_httpContextAccessor.HttpContext?.Response.RegisterForDisposeAsync(contents);
+			if (requestResources != null)
+			{
+				await requestResources.AddAsync(contents);
+			}
 			return contents;
 		}
 		catch (BlobNotFoundException)

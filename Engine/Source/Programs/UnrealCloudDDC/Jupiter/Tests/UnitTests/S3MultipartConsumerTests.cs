@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -14,10 +15,14 @@ using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -109,19 +114,27 @@ public class S3MultipartConsumerTests
 		TaskCompletionSource completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		using IHost host = new HostBuilder().ConfigureWebHost(web => web.UseTestServer()
 			.ConfigureServices(services => services.AddLogging())
-			.Configure(app => app.Run(async context =>
+			.Configure(app =>
 			{
-				accessor.HttpContext = context;
-				// Completion callbacks run in reverse registration order, after download cleanup.
-				context.Response.OnCompleted(() => { completed.SetResult(); return Task.CompletedTask; });
-				BlobContents contents = await service.GetObjectAsync(s_namespace, s_blob);
-				if (discard)
+				app.Use((context, next) =>
 				{
-					context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
-					return;
-				}
-				await Results.Stream(contents.Stream, "application/octet-stream", enableRangeProcessing: true).ExecuteAsync(context);
-			}))).Build();
+					// Register before cleanup so this runs after it, in reverse registration order.
+					context.Response.OnCompleted(() => { completed.SetResult(); return Task.CompletedTask; });
+					return next(context);
+				});
+				app.UseMiddleware<RequestDisposalMiddleware>();
+				app.Run(async context =>
+				{
+					accessor.HttpContext = context;
+					BlobContents contents = await service.GetObjectAsync(s_namespace, s_blob);
+					if (discard)
+					{
+						context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
+						return;
+					}
+					await Results.Stream(contents.Stream, "application/octet-stream", enableRangeProcessing: true).ExecuteAsync(context);
+				});
+			})).Build();
 		await host.StartAsync();
 		using HttpClient client = host.GetTestClient();
 		using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, "/download");
@@ -136,6 +149,136 @@ public class S3MultipartConsumerTests
 		Assert.AreEqual(0, fixture.Pool.Outstanding);
 		Assert.AreEqual(3, fixture.Pool.Returns);
 		await host.StopAsync();
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ParallelBlobReadsUseOneCleanupCallbackOnKestrelAsync(bool failRequest)
+	{
+		using DownloadFixture fixture = new DownloadFixture();
+		HttpContextAccessor accessor = new HttpContextAccessor();
+		BlobService service = CreateService(fixture, accessor);
+		int disposed = 0;
+		Mock<IBlobStore> source = new Mock<IBlobStore>();
+		source.Setup(value => value.GetObjectAsync(s_namespace, s_blob, It.IsAny<LastAccessTrackingFlags>(), false, It.IsAny<CancellationToken>()))
+			.Returns(async () =>
+			{
+				await Task.Yield();
+				return new BlobContents(new CountingStream(() => Interlocked.Increment(ref disposed)), 0);
+			});
+		service.BlobStore = new[] { source.Object };
+		Mock<ILogger> logger = new Mock<ILogger>();
+		logger.Setup(value => value.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+		Mock<ILoggerProvider> provider = new Mock<ILoggerProvider>();
+		provider.Setup(value => value.CreateLogger(It.IsAny<string>())).Returns(logger.Object);
+		TaskCompletionSource completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		const int ReadsPerRequest = 256;
+		using IHost host = new HostBuilder().ConfigureWebHost(web => web
+			.UseKestrel(options => options.Listen(IPAddress.Loopback, 0))
+			.ConfigureLogging(logging => logging.ClearProviders().AddProvider(provider.Object))
+			.ConfigureServices(services => services.AddSingleton<IHttpContextAccessor>(accessor))
+			.Configure(app =>
+			{
+				app.Use((context, next) =>
+				{
+					TaskCompletionSource requestCompleted = completed;
+					context.Response.OnCompleted(() => { requestCompleted.SetResult(); return Task.CompletedTask; });
+					IHttpResponseFeature response = context.Features.Get<IHttpResponseFeature>()!;
+					context.Features.Set<IHttpResponseFeature>(new CountingResponseFeature(response));
+					return next(context);
+				});
+				app.UseMiddleware<RequestDisposalMiddleware>();
+				app.Run(async context =>
+				{
+					CountingResponseFeature response = (CountingResponseFeature)context.Features.Get<IHttpResponseFeature>()!;
+					Assert.AreEqual(1, response.CompletionRegistrations);
+					await Parallel.ForEachAsync(Enumerable.Range(0, ReadsPerRequest), new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (index, token) =>
+					{
+						BlobContents contents = await service.GetObjectAsync(s_namespace, s_blob, cancellationToken: token);
+						Assert.IsTrue(contents.Stream.CanRead);
+						if (index % 2 == 0)
+						{
+							await contents.DisposeAsync();
+						}
+					});
+					Assert.AreEqual(1, response.CompletionRegistrations, "Parallel blob reads must not register response callbacks.");
+					if (failRequest)
+					{
+						throw new InvalidOperationException("Request failed after parallel downloads.");
+					}
+					context.Response.StatusCode = StatusCodes.Status204NoContent;
+				});
+			})).Build();
+		await host.StartAsync();
+		IServer server = host.Services.GetRequiredService<IServer>();
+		string address = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+		using HttpClient client = new HttpClient();
+		for (int request = 1; request <= 10; request++)
+		{
+			completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using HttpResponseMessage response = await client.GetAsync(new Uri(address));
+			Assert.AreEqual(failRequest ? HttpStatusCode.InternalServerError : HttpStatusCode.NoContent, response.StatusCode);
+			await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.AreEqual(request * ReadsPerRequest, Volatile.Read(ref disposed), "Each download must be disposed exactly once.");
+		}
+		await host.StopAsync();
+		logger.Verify(value => value.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), failRequest ? Times.Exactly(10) : Times.Never());
+		logger.Verify(value => value.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.Is<Exception?>(exception => exception is InvalidOperationException), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), failRequest ? Times.Exactly(10) : Times.Never());
+	}
+
+	[TestMethod]
+	public async Task BlobReadFinishingAfterRequestCleanupIsStillDisposedAsync()
+	{
+		using DownloadFixture fixture = new DownloadFixture();
+		HttpContextAccessor accessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+		RequestDisposalCollection resources = new RequestDisposalCollection();
+		accessor.HttpContext.Features.Set(resources);
+		BlobService service = CreateService(fixture, accessor);
+		TaskCompletionSource<BlobContents> download = new TaskCompletionSource<BlobContents>(TaskCreationOptions.RunContinuationsAsynchronously);
+		Mock<IBlobStore> source = new Mock<IBlobStore>();
+		source.Setup(value => value.GetObjectAsync(s_namespace, s_blob, It.IsAny<LastAccessTrackingFlags>(), false, It.IsAny<CancellationToken>()))
+			.Returns(download.Task);
+		service.BlobStore = new[] { source.Object };
+		Task<BlobContents> pending = service.GetObjectAsync(s_namespace, s_blob);
+		await resources.DisposeAsync();
+		accessor.HttpContext = null;
+		int disposed = 0;
+		await using BlobContents lateContents = new BlobContents(new CountingStream(() => disposed++), 0);
+		download.SetResult(lateContents);
+		await using BlobContents contents = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.AreEqual(1, disposed);
+	}
+
+	private sealed class CountingStream(Action onDispose) : MemoryStream
+	{
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				onDispose();
+			}
+			base.Dispose(disposing);
+		}
+	}
+
+	private sealed class CountingResponseFeature(IHttpResponseFeature inner) : IHttpResponseFeature
+	{
+		private int _completionRegistrations;
+		public int CompletionRegistrations => Volatile.Read(ref _completionRegistrations);
+		public int StatusCode { get => inner.StatusCode; set => inner.StatusCode = value; }
+		public string? ReasonPhrase { get => inner.ReasonPhrase; set => inner.ReasonPhrase = value; }
+		public IHeaderDictionary Headers { get => inner.Headers; set => inner.Headers = value; }
+#pragma warning disable CS0618 // Forward the legacy interface property; response bodies use IHttpResponseBodyFeature.
+		public Stream Body { get => inner.Body; set => inner.Body = value; }
+#pragma warning restore CS0618
+		public bool HasStarted => inner.HasStarted;
+		public void OnStarting(Func<object, Task> callback, object state) => inner.OnStarting(callback, state);
+		public void OnCompleted(Func<object, Task> callback, object state)
+		{
+			Interlocked.Increment(ref _completionRegistrations);
+			inner.OnCompleted(callback, state);
+		}
 	}
 
 	private static BlobService CreateService(DownloadFixture fixture, IHttpContextAccessor accessor, IBlobStore? cache = null)

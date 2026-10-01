@@ -27,6 +27,8 @@ using Jupiter.Implementation.Objects;
 using Jupiter.Implementation.Replication;
 using Jupiter.Implementation.TransactionLog;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -46,6 +48,11 @@ namespace Jupiter
 		protected override void OnAddAuthorization(AuthorizationOptions authorizationOptions, List<string> defaultSchemes)
 		{
 
+		}
+
+		protected override void OnConfigureAppEarly(IApplicationBuilder app, IWebHostEnvironment env)
+		{
+			app.UseMiddleware<RequestDisposalMiddleware>();
 		}
 
 		protected override void OnAddService(IServiceCollection services)
