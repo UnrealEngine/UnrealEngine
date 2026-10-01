@@ -800,6 +800,11 @@ namespace UnrealBuildTool
 			{
 				AddDefinition(Arguments, "USING_INSTRUMENTATION=1");
 
+				// clang-cl defaults to /volatile:ms on x64, which makes volatile accesses acquire/release and hides races
+				// that are real on every other platform (where volatile has ISO semantics). Use ISO semantics so the
+				// race detector catches them.
+				Arguments.Add("/volatile:iso");
+
 				// EpicClang-cl provides instrumentation via -fepictsan.
 				if (Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang)
 				{
