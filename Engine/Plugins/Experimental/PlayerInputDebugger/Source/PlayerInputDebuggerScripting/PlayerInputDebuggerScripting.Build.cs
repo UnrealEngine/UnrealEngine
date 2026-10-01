@@ -28,6 +28,7 @@ public class PlayerInputDebuggerScripting : ModuleRules
 				"JsonUtilities",
 				"PlayerInputDebuggerReplay",
 				"PlayerInputDebuggerUI",
+				"SlateCore",
 				"UnrealEd",
 			});
 	}

@@ -49,11 +49,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Connection")
 	static UE_API void AddStaticEndpoint(const FString& Endpoint);
 
-	/** Returns false if the instance has not been discovered. The session reaches Connected on a later tick. */
+	/** Returns false (see GetLastError) if the instance has not been discovered or a newer connection request superseded this one. The session reaches Connected on a later tick. */
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Connection")
 	static UE_API bool ConnectToInstance(const FGuid& InstanceId);
 
-	/** Connects to this editor process's own capture service. Returns false if it has not been discovered yet. */
+	/** Connects to this editor process's own capture service. Returns false (see GetLastError) if it has not been discovered yet or a newer connection request superseded this one. */
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Connection")
 	static UE_API bool ConnectToLocalInstance();
 
@@ -80,7 +80,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Connection")
 	static UE_API FString GetSessionStatusText();
 
-	/** Returns false when there is no session. */
+	/** Returns false when there is no session (see GetLastError). */
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Connection")
 	static UE_API bool GetConnectedInstance(FPlayerInputDebuggerInstanceInfo& OutInstance);
 
@@ -127,7 +127,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Snapshots")
 	static UE_API int32 GetCapabilityFlags();
 
-	// Commands run on the connected instance. Return false when there is no session.
+	// Commands run on the connected instance. Return false when there is no session (see GetLastError).
 
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Commands")
 	static UE_API bool ExecuteConsoleCommand(const FString& Command);
@@ -208,9 +208,121 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Event Log")
 	static UE_API FPlayerInputDebuggerCommandResult SaveEventRecordsToJsonFile(const FString& FilePath, const TArray<FInputDebugEventRecord>& Records);
 
-	/** Reads a file written by SaveEventRecordsToJsonFile. Returns false (and logs why) if the file is missing or malformed. */
+	/** Reads a file written by SaveEventRecordsToJsonFile. Returns false (and logs why, see GetLastError) if the file is missing or malformed. */
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Event Log")
 	static UE_API bool LoadEventRecordsFromJsonFile(const FString& FilePath, TArray<FInputDebugEventRecord>& OutRecords);
+
+	/**
+	 * Records in the event log that match Filter, oldest first, without copying
+	 * the whole log. Pass the result's EndSequence as the next MinSequence to
+	 * search only records that arrived since. EndSequence moves past every
+	 * record searched, so matches that MaxCount left out (TotalMatchCount -
+	 * Records.Num()) are not returned by the next poll.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Event Log")
+	static UE_API FPlayerInputDebuggerEventQueryResult FilterEventLog(const FPlayerInputDebuggerEventFilter& Filter);
+
+	/** FilterEventLog over records from elsewhere, e.g. LoadEventRecordsFromJsonFile. Sequences are indices into Records. */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Event Log")
+	static UE_API FPlayerInputDebuggerEventQueryResult FilterEventRecords(const TArray<FInputDebugEventRecord>& Records, const FPlayerInputDebuggerEventFilter& Filter);
+
+	/**
+	 * Compact JSON object for a record: only the fields its source fills, enums
+	 * by name (Type is the Slate event, focus event, navigation direction or
+	 * cursor, depending on Source), and focus / navigation / cursor details split
+	 * into fields. Meant for reading, not for LoadEventRecordsFromJsonFile.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Event Log")
+	static UE_API FString EventRecordToJson(const FInputDebugEventRecord& Record);
+
+	/** JSON array of EventRecordToJson objects. */
+	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Event Log")
+	static UE_API FString EventRecordsToJson(const TArray<FInputDebugEventRecord>& Records);
+
+	// Analysis. Records carry no correlation ID yet, so these join records by key
+	// and frame and are a best guess; chains report why a join may be wrong.
+
+	/** Upper bound of PlayerFrameSlack; larger values are clamped. */
+	static constexpr int32 MaxPlayerFrameSlack = 60;
+
+	/**
+	 * One routing chain per frame in which Key produced a Slate press (key or
+	 * mouse button down, including presses handled in a preview handler), oldest
+	 * first. Releases in that frame are included as steps but do not affect the
+	 * verdict. Touch records carry no key and are never traced. Records do not
+	 * mark OS key repeats, so a held key yields a chain per repeat (flagged when
+	 * they share action rows).
+	 *
+	 * Player records within FrameNumber..FrameNumber + PlayerFrameSlack
+	 * (0..MaxPlayerFrameSlack, i.e. 60) are attributed to the key when EnhancedInput maps
+	 * their action to it; rows from other player controllers than
+	 * EnhancedInput's are skipped. With no mappings in EnhancedInput, every
+	 * Player record in that window is attributed and the chain is flagged
+	 * ambiguous; with mappings that do not include Key, unattributed rows are
+	 * flagged. Legacy action / axis bindings never match a mapping. The
+	 * snapshot is current state, so mappings changed since the records were
+	 * captured can misattribute.
+	 *
+	 * Presses handled by SViewport, SGameLayerManager or SPIEViewport count as
+	 * reaching the game. Only handled presses record their widget, so an unbound
+	 * key that reached the viewport is indistinguishable from one that reached
+	 * nothing (see EPlayerInputDebuggerRoutingVerdict::Unhandled).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Analysis")
+	static UE_API TArray<FPlayerInputDebuggerRoutingChain> TraceKeyRouting(const TArray<FInputDebugEventRecord>& Records, const FKey& Key, const FPlayerInputDebuggerEnhancedInputSnapshot& EnhancedInput, UPARAM(meta = (ClampMin = "0", ClampMax = "60")) int32 PlayerFrameSlack = 1);
+
+	/** TraceKeyRouting over the event log with the connected instance's Enhanced Input snapshot (none when disconnected). */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Analysis")
+	static UE_API TArray<FPlayerInputDebuggerRoutingChain> TraceKeyRoutingInEventLog(const FKey& Key, UPARAM(meta = (ClampMin = "0", ClampMax = "60")) int32 PlayerFrameSlack = 1);
+
+	/**
+	 * Enhanced Input mappings for TraceKeyRouting and SummarizeEventRecords when
+	 * the records did not come with a live snapshot, e.g. LoadEventRecordsFromJsonFile.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Analysis")
+	static UE_API FPlayerInputDebuggerEnhancedInputSnapshot MakeEnhancedInputSnapshot(const TArray<FPlayerInputDebuggerActionMapping>& Mappings, int32 PlayerControllerId = -1);
+
+	/** JSON array of chains, with steps as EventRecordToJson objects plus their Sequence. */
+	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Analysis")
+	static UE_API FString RoutingChainsToJson(const TArray<FPlayerInputDebuggerRoutingChain>& Chains);
+
+	/**
+	 * Counts by source, action, handling widget, pre-processor and input
+	 * component, plus the routing verdicts of every pressed key (TraceKeyRouting
+	 * with the same EnhancedInput and PlayerFrameSlack). A first read of a log
+	 * before searching it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Analysis")
+	static UE_API FPlayerInputDebuggerEventSummary SummarizeEventRecords(const TArray<FInputDebugEventRecord>& Records, const FPlayerInputDebuggerEnhancedInputSnapshot& EnhancedInput, UPARAM(meta = (ClampMin = "0", ClampMax = "60")) int32 PlayerFrameSlack = 1);
+
+	/** SummarizeEventRecords over the event log with the connected instance's Enhanced Input snapshot (none when disconnected). */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Analysis")
+	static UE_API FPlayerInputDebuggerEventSummary SummarizeEventLog(UPARAM(meta = (ClampMin = "0", ClampMax = "60")) int32 PlayerFrameSlack = 1);
+
+	/** Unlike the struct, Actions and Keys are objects keyed by action / key name, and each key maps verdict names to counts. */
+	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Analysis")
+	static UE_API FString EventSummaryToJson(const FPlayerInputDebuggerEventSummary& Summary);
+
+	// Diagnostics
+
+	/**
+	 * Why the most recent failing call in this library failed, e.g. "Not
+	 * connected to an instance.". Calls that can fail clear it when they
+	 * succeed. Game thread only.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Player Input Debugger|Diagnostics")
+	static UE_API FString GetLastError();
+
+	/**
+	 * One JSON document with everything a bug report or an agent needs about the
+	 * connected instance: instance info, session state, player controllers, the
+	 * global / Enhanced Input / device snapshots, replay state, event log
+	 * settings, the newest IncludeRecentEvents records (compact, as
+	 * EventRecordToJson) and GetLastError. Works without a session, reporting
+	 * what is known.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Diagnostics")
+	static UE_API FString GetDebugReportJson(UPARAM(meta = (ClampMin = "0")) int32 IncludeRecentEvents = 50);
 
 	// Input replay on the connected instance. Results arrive via GetReplayStatus / GetLastReplayResult.
 
@@ -289,7 +401,7 @@ public:
 	/**
 	 * Reads a recording. Bare names that do not exist as given are looked up in
 	 * GetInputRecordingDirectory(); paths with a separator are used as given.
-	 * Returns false (and logs why) if
+	 * Returns false (see GetLastError) if
 	 * the file cannot be read or has no valid header; malformed event lines are
 	 * skipped and counted in SkippedLineCount.
 	 */
@@ -304,11 +416,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Replay Files")
 	static UE_API FPlayerInputDebuggerCommandResult SaveInputReplayFile(const FString& FilePath, const FPlayerInputReplayFile& File);
 
-	/** Parses one event line of a recording or of the replay event feed ("[REC] "/"[PLAY] " prefixes are accepted). */
+	/** Parses one event line of a recording or of the replay event feed ("[REC] "/"[PLAY] " prefixes are accepted). Returns false (see GetLastError) if it is not one. */
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Replay Files")
 	static UE_API bool ParseInputReplayLine(const FString& Line, FPlayerInputReplayEvent& OutEvent);
 
-	/** Recomputes Description and JsonLine, e.g. after editing an event's fields. Returns false if Type or TimeSeconds is invalid. */
+	/** Recomputes Description and JsonLine, e.g. after editing an event's fields. Returns false (see GetLastError) if Type or TimeSeconds is invalid. */
 	UFUNCTION(BlueprintCallable, Category = "Player Input Debugger|Replay Files")
 	static UE_API bool RefreshInputReplayEventText(const FPlayerInputReplayEvent& Event, FPlayerInputReplayEvent& OutEvent);
 };
