@@ -1420,6 +1420,7 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 					TUniquePtr<UE::IoStore::FOnDemandMountArgs> MountArgs = MakeUnique<UE::IoStore::FOnDemandMountArgs>();
 					MountArgs->MountId = Request->BundleName.ToString();
 					MountArgs->FilePath = ContentPath;
+					MountArgs->Options = ResultInfo.OnDemandMountOptions;
 
 					if (EnumHasAnyFlags(ResultInfo.MountOptions.MountFlags, FPakMountOptions::EMountFlags::WithSoftReferences))
 					{

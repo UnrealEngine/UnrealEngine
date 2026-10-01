@@ -2,6 +2,7 @@
 
 #include "OnDemandConfig.h"
 
+#include "Algo/Find.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IO/IoStatus.h"
@@ -449,6 +450,7 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 	const TCHAR* ConfigPrefixByType[EOnDemandInstallCasType::Count];
 	ConfigPrefixByType[EOnDemandInstallCasType::General] = TEXT("FileCache");
 	ConfigPrefixByType[EOnDemandInstallCasType::MMap] = TEXT("MMapCache");
+	ConfigPrefixByType[EOnDemandInstallCasType::GfpCache] = TEXT("GfpCache");
 	
 	auto TryParseCasConfig = [&ConfigPrefixByType, CommandLine](FOnDemandInstallCasConfig& OutConfig, EOnDemandInstallCasType CasType)
 	{
@@ -594,6 +596,35 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 			CasConfig.EagerDefragBlockCount = 2; // Default for mmap because long lived mmap handles can prevent the usual lazy purge/defrag
 
 			TryParseCasConfig(CasConfig, CasConfig.Type);
+		}
+	}
+
+	// Conditionally make the GFP CAS, used for chunks resolved from containers mounted with EOnDemandMountOptions::GfpCache
+	bool bUseGfpCache = false;
+	GConfig->GetBool(TEXT("OnDemandInstall"), TEXT("GfpCache.Enabled"), bUseGfpCache, GEngineIni);
+	if (bUseGfpCache)
+	{
+		FOnDemandInstallCasConfig& CasConfig = OutConfig.CasConfig.Emplace_GetRef();
+		CasConfig.Type = EOnDemandInstallCasType::GfpCache;
+		CasConfig.CasSubdirectory = TEXT("gfp");
+
+		TryParseCasConfig(CasConfig, CasConfig.Type);
+	}
+
+	FString DefaultInstallCache;
+	if (FParse::Value(CommandLine, TEXT("-Iad.DefaultInstallCache="), DefaultInstallCache) ||
+		GConfig->GetString(TEXT("OnDemandInstall"), TEXT("DefaultInstallCache"), DefaultInstallCache, GEngineIni))
+	{
+		EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+		LexFromString(CasType, *DefaultInstallCache);
+		const bool bIsMountCasType = CasType == EOnDemandInstallCasType::General || CasType == EOnDemandInstallCasType::GfpCache;
+		if (bIsMountCasType && Algo::FindBy(OutConfig.CasConfig, CasType, &FOnDemandInstallCasConfig::Type) != nullptr)
+		{
+			OutConfig.DefaultMountCasType = CasType;
+		}
+		else
+		{
+			UE_LOGF(LogIoStoreOnDemand, Warning, "Ignoring DefaultInstallCache '%ls', expected an enabled General or GfpCache install cache", *DefaultInstallCache);
 		}
 	}
 

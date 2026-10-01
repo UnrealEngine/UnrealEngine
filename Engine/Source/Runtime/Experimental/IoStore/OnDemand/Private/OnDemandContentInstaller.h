@@ -265,7 +265,8 @@ private:
 										EIoErrorCode InErrorCode, 
 										uint32 HttpStatusCode, 
 										FIoBuffer&& Chunk);
-	void							OnProcessDownloadedChunkNotifyRequest(const FChunkHttpRequestHandle& HttpRequest, const FResult& ChunkDownloadResult, bool bChunkCancelled);
+	void							OnProcessDownloadedChunkNotifyRequest(const FChunkHttpRequestHandle& HttpRequest, EOnDemandInstallCasType CasType, const FResult& ChunkDownloadResult, bool bChunkCancelled);
+	EOnDemandInstallCasType			GetCasType(EIoChunkType ChunkType, const FOnDemandContainer& Container) const;
 	void							TryCancelHttpRequestsForInstallRequest(FRequest::FInstall& InstallRequest, int32& OutNumCancelled);
 	void							NotifyInstallProgress(FRequest& Request);
 	FRequest*						AllocRequest();

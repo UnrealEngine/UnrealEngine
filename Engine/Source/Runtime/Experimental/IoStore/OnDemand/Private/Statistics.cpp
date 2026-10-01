@@ -6,6 +6,7 @@
 #include "Async/UniqueLock.h"
 #include "Algo/MaxElement.h"
 #include "AnalyticsEventAttribute.h"
+#include "Containers/StaticArray.h"
 #include "Containers/StringView.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/IConsoleManager.h"
@@ -16,6 +17,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Optional.h"
 #include "Logging/StructuredLog.h"
 #include "OnDemandHttpIoDispatcher.h"
 #include "Templates/Requires.h"
@@ -385,6 +387,12 @@ public:
 		}
 	}
 
+	void Reset()
+	{
+		IntTotals.Reset();
+		RealTotals.Reset();
+	}
+
 private:
 
 	TMap<uint64, int64> IntTotals;
@@ -394,6 +402,10 @@ private:
 
 // delta tracking for per-frame csv tracking
 static FDeltaTracking GCsvDeltaTracking;
+
+// Per-frame csv delta tracking for the install cache counters, kept apart from GCsvDeltaTracking so it can be cleared
+// when a forked server child resets those counters without disturbing the deltas of any other counter
+static FDeltaTracking GCsvInstallCacheDeltaTracking;
 
 /**
 * Builds a delta-tracking key that is unique per logical counter.
@@ -408,6 +420,8 @@ static FDeltaTracking GCsvDeltaTracking;
 #define CSV_TRACK_COUNTER_DELTA(Counter) GCsvDeltaTracking.Get(UE_DELTA_KEY(0), Counter.Get())
 #define CSV_TRACK_DELTA(Value) GCsvDeltaTracking.Get(UE_DELTA_KEY(0), Value)
 #define CSV_TRACK_COUNTER_DELTA_INT(Counter) int32(CSV_TRACK_COUNTER_DELTA(Counter))
+#define CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA(Counter) GCsvInstallCacheDeltaTracking.Get(UE_DELTA_KEY(0), Counter.Get())
+#define CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA_INT(Counter) int32(CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA(Counter))
 
 
 class FRollingTimeAverage
@@ -933,50 +947,17 @@ struct FInstallCacheAnalytics
 		*this = FInstallCacheAnalytics{ .CasType = LocalCasType };
 	}
 
-	static FInstallCacheAnalytics& Get(EOnDemandInstallCasType CasType, bool bTryGet = false)
+	static TStaticArray<TOptional<FInstallCacheAnalytics>, EOnDemandInstallCasType::Count> ByCasType;
+
+	// Returns null for a CAS type that is not configured or not valid, see FOnDemandInstallCacheStats::OnCasConfigured
+	static FInstallCacheAnalytics* Get(EOnDemandInstallCasType CasType)
 	{
-		check(CasType != EOnDemandInstallCasType::None);
-
-		// Please update this function if you hit this static assert
-		static_assert(EOnDemandInstallCasType::Count == 2);
-
-		if constexpr(FPlatformProperties::SupportsMemoryMappedFiles())
-		{
-			if (CasType == EOnDemandInstallCasType::MMap)
-			{
-				// Lazy init so we don't send analytics if we don't use MMap cache.
-				// Even if the platform supports mmap, mmap cache may not be enabled.
-				static TOptional<FInstallCacheAnalytics> MMapCacheAnalytics;
-				if (MMapCacheAnalytics.IsSet())
-				{
-					return *MMapCacheAnalytics;
-				}
-
-				if (!bTryGet)
-				{
-					MMapCacheAnalytics.Emplace().CasType = EOnDemandInstallCasType::MMap;
-					return *MMapCacheAnalytics;
-				}
-			}
-		}
-		
-		static FInstallCacheAnalytics InstallCacheAnalytics{ .CasType = EOnDemandInstallCasType::General };
-		return InstallCacheAnalytics;
-	}
-
-	static FInstallCacheAnalytics* TryGet(EOnDemandInstallCasType CasType)
-	{
-		FInstallCacheAnalytics& Result = Get(CasType, true);
-		if (Result.CasType == CasType)
-		{
-			return &Result;
-		}
-
-		return nullptr;
+		return CasType < EOnDemandInstallCasType::Count ? ByCasType[CasType].GetPtrOrNull() : nullptr;
 	}
 };
 FMutex FInstallCacheAnalytics::Mutex;
 FInstallCacheAnalytics::FShared FInstallCacheAnalytics::Shared;
+TStaticArray<TOptional<FInstallCacheAnalytics>, EOnDemandInstallCasType::Count> FInstallCacheAnalytics::ByCasType;
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FInstallCacheCounters
@@ -1043,6 +1024,20 @@ struct FInstallCacheCounters
 	using FCounterAtomicChunkAgeBucketTracker = TOnDemandChunkAgeBucketTracker<FCounterAtomicChunkAgeBucket>;
 	FCounterAtomicChunkAgeBucketTracker RemovedChunkCreationTicks;
 
+	void Reset()
+	{
+		for (FCounterAtomicInt* Counter : { &MaxCacheSize, &CacheSize, &FlushedBytes, &FlushCount, &InMemoryBytes, &InMemoryCount, &ReadBytes,
+			&ReadCount, &PurgeCount, &DefragCount, &EvictedBytes, &ReadErrorCount, &ReadDecodeErrorCount })
+		{
+			Counter->Set(0);
+		}
+
+		for (FCounterAtomicChunkAgeBucket& Bucket : RemovedChunkCreationTicks.Buckets)
+		{
+			Bucket.SetCount(0);
+		}
+	}
+
 	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
 
 	// Stats not associated with a particular CAS
@@ -1053,27 +1048,16 @@ struct FInstallCacheCounters
 
 	static FShared Shared;
 
-	static FInstallCacheCounters& Get(EOnDemandInstallCasType CasType)
+	static TStaticArray<TOptional<FInstallCacheCounters>, EOnDemandInstallCasType::Count> ByCasType;
+
+	// Returns null for a CAS type that is not configured or not valid, see FOnDemandInstallCacheStats::OnCasConfigured
+	static FInstallCacheCounters* Get(EOnDemandInstallCasType CasType)
 	{
-		check(CasType != EOnDemandInstallCasType::None);
-
-		// Please update this function if you hit this static assert
-		static_assert(EOnDemandInstallCasType::Count == 2);
-
-		if constexpr (FPlatformProperties::SupportsMemoryMappedFiles())
-		{
-			if (CasType == EOnDemandInstallCasType::MMap)
-			{
-				static FInstallCacheCounters MMapCacheCounters{ EOnDemandInstallCasType::MMap };
-				return MMapCacheCounters;
-			}
-		}
-
-		static FInstallCacheCounters InstallCacheCounters{ EOnDemandInstallCasType::General };
-		return InstallCacheCounters;
+		return CasType < EOnDemandInstallCasType::Count ? ByCasType[CasType].GetPtrOrNull() : nullptr;
 	}
 };
 FInstallCacheCounters::FShared FInstallCacheCounters::Shared;
+TStaticArray<TOptional<FInstallCacheCounters>, EOnDemandInstallCasType::Count> FInstallCacheCounters::ByCasType;
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1157,22 +1141,22 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 		constexpr uint8 RequestType = (uint8)EHttpRequestType::Installed;
 		#define DEFINE_CUSTOM_CAS_STATS_FOR_CSV(InCasType) \
 			{ \
-				FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(EOnDemandInstallCasType::InCasType); \
+				FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(EOnDemandInstallCasType::InCasType); \
 				const int64 RequestedCount = GTotalResolveCount[RequestType].Get(); \
 				const double InstallCacheCompletionRatio = RequestedCount != 0 ? (double)GTotalCompleteCount[RequestType].Get() / (double)GTotalResolveCount[RequestType].Get() : 0.0; \
-				if (InstallCacheCounters.CasType == EOnDemandInstallCasType::InCasType) /* If a CAS type is not enabled, if will fall back to EOnDemandInstallCasType::General*/ \
+				if (InstallCacheCounters) \
 				{ \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCachePurgeCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.PurgeCount), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDefragCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.DefragCount), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.FlushCount), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteBytes, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.FlushedBytes), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDecodeErrorCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.ReadDecodeErrorCount), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadBytes, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.ReadBytes), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.ReadCount), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheEvictedKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(InstallCacheCounters.EvictedBytes)), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCachePurgeCount, CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA_INT(InstallCacheCounters->PurgeCount), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDefragCount, CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA_INT(InstallCacheCounters->DefragCount), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteCount, CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA_INT(InstallCacheCounters->FlushCount), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteBytes, CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA_INT(InstallCacheCounters->FlushedBytes), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDecodeErrorCount, CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA_INT(InstallCacheCounters->ReadDecodeErrorCount), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadBytes, CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA_INT(InstallCacheCounters->ReadBytes), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadCount, CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA_INT(InstallCacheCounters->ReadCount), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheEvictedKB, BytesToKB(CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA(InstallCacheCounters->EvictedBytes)), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheCompletionRatio, InstallCacheCompletionRatio, ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheInMemoryBytes, (int32)InstallCacheCounters.InMemoryBytes.Get(), ECsvCustomStatOp::Set) \
-					for (const FInstallCacheCounters::FCounterAtomicChunkAgeBucketTracker::FAgeBucket& Bucket : InstallCacheCounters.RemovedChunkCreationTicks.Buckets) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheInMemoryBytes, (int32)InstallCacheCounters->InMemoryBytes.Get(), ECsvCustomStatOp::Set) \
+					for (const FInstallCacheCounters::FCounterAtomicChunkAgeBucketTracker::FAgeBucket& Bucket : InstallCacheCounters->RemovedChunkCreationTicks.Buckets) \
 					{ \
 						Bucket.UpdateCsv(); \
 					} \
@@ -1360,12 +1344,11 @@ void FOnDemandIoBackendStats::PrintPeriodicLogging()
 
 		for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 		{
-			FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-			if (InstallCacheCounters.CasType == CasType) // If a CAS type is not enabled, if will fall back to EOnDemandInstallCasType::General
+			if (const FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(CasType))
 			{
-				const int64 WriteCount = InstallCacheCounters.FlushCount.Get();
-				const int64 WriteBytes = InstallCacheCounters.FlushedBytes.Get();
-				const int64 EvictionBytes = InstallCacheCounters.EvictedBytes.Get();
+				const int64 WriteCount = InstallCacheCounters->FlushCount.Get();
+				const int64 WriteBytes = InstallCacheCounters->FlushedBytes.Get();
+				const int64 EvictionBytes = InstallCacheCounters->EvictedBytes.Get();
 				UE_LOGF(LogIoStoreOnDemand, Log, "%ls InstallCache: WriteCount=%lld, WriteBytes=%.2lf MiB, EvictedBytes=%.2lf MiB",
 					LexToString(CasType), WriteCount, double(WriteBytes) / 1024.0 / 1024.0, double(EvictionBytes) / 1024.0 / 1024.0);
 			}
@@ -1795,25 +1778,24 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 
 	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 	{
-		FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-		if (InstallCacheCounters.CasType != CasType)
+		const FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+		if (InstallCacheCounters == nullptr)
 		{
-			// If a CAS type is not enabled, it will fall back to EOnDemandInstallCasType::General
 			continue;
 		}
 
 		FInstallCacheAnalytics Analytics{ .CasType = CasType };
 		{
 			TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
-			if (const FInstallCacheAnalytics* CurrentAnalytics = FInstallCacheAnalytics::TryGet(CasType))
+			if (const FInstallCacheAnalytics* CurrentAnalytics = FInstallCacheAnalytics::Get(CasType))
 			{
 				Analytics = *CurrentAnalytics;
 			}
 		}
 
 		const TCHAR* CasTypeStr = LexToString(CasType);
-		const int64 MaxCacheSize = InstallCacheCounters.MaxCacheSize.Get();
-		const int64 CacheSize = InstallCacheCounters.CacheSize.Get();
+		const int64 MaxCacheSize = InstallCacheCounters->MaxCacheSize.Get();
+		const int64 CacheSize = InstallCacheCounters->CacheSize.Get();
 
 		// Both detail levels open with the same usage summary, then diverge
 		TStringBuilder<256> UsageSb;
@@ -1830,18 +1812,18 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 		if (bExtendedInstallCache == false)
 		{
 			// Condensed: fold the write, read and eviction totals into the usage line
-			UsageSb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
-			UsageSb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
-			UsageSb << TEXT(" | Read: ") << FText::AsMemory(InstallCacheCounters.ReadBytes.Get()).ToString();
-			UsageSb << TEXT(" | Evicted: ") << FText::AsMemory(InstallCacheCounters.EvictedBytes.Get()).ToString();
+			UsageSb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters->FlushedBytes.Get()).ToString();
+			UsageSb << TEXT(" (") << InstallCacheCounters->FlushCount.Get() << TEXT(")");
+			UsageSb << TEXT(" | Read: ") << FText::AsMemory(InstallCacheCounters->ReadBytes.Get()).ToString();
+			UsageSb << TEXT(" | Evicted: ") << FText::AsMemory(InstallCacheCounters->EvictedBytes.Get()).ToString();
 			AddInfo(FString(UsageSb.ToView()));
 		}
 		else
 		{
 			// Usage
 			{
-				UsageSb << TEXT(" | Pending: ") << FText::AsMemory(InstallCacheCounters.InMemoryBytes.Get()).ToString();
-				UsageSb << TEXT(" (") << InstallCacheCounters.InMemoryCount.Get() << TEXT(")");
+				UsageSb << TEXT(" | Pending: ") << FText::AsMemory(InstallCacheCounters->InMemoryBytes.Get()).ToString();
+				UsageSb << TEXT(" (") << InstallCacheCounters->InMemoryCount.Get() << TEXT(")");
 				AddInfo(FString(UsageSb.ToView()));
 			}
 
@@ -1849,11 +1831,11 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 			{
 				TStringBuilder<256> Sb;
 				Sb << CasTypeStr;
-				Sb << TEXT(" Install Cache Writes: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
-				Sb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
-				Sb << TEXT(" | Evicted: ") << FText::AsMemory(InstallCacheCounters.EvictedBytes.Get()).ToString();
-				Sb << TEXT(" | Purge: ") << InstallCacheCounters.PurgeCount.Get();
-				Sb << TEXT(" | Defrag: ") << InstallCacheCounters.DefragCount.Get();
+				Sb << TEXT(" Install Cache Writes: ") << FText::AsMemory(InstallCacheCounters->FlushedBytes.Get()).ToString();
+				Sb << TEXT(" (") << InstallCacheCounters->FlushCount.Get() << TEXT(")");
+				Sb << TEXT(" | Evicted: ") << FText::AsMemory(InstallCacheCounters->EvictedBytes.Get()).ToString();
+				Sb << TEXT(" | Purge: ") << InstallCacheCounters->PurgeCount.Get();
+				Sb << TEXT(" | Defrag: ") << InstallCacheCounters->DefragCount.Get();
 				AddInfo(FString(Sb.ToView()));
 			}
 
@@ -1861,8 +1843,8 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 			{
 				TStringBuilder<256> Sb;
 				Sb << CasTypeStr;
-				Sb << TEXT(" Install Cache Reads: ") << FText::AsMemory(InstallCacheCounters.ReadBytes.Get()).ToString();
-				Sb << TEXT(" (") << InstallCacheCounters.ReadCount.Get() << TEXT(")");
+				Sb << TEXT(" Install Cache Reads: ") << FText::AsMemory(InstallCacheCounters->ReadBytes.Get()).ToString();
+				Sb << TEXT(" (") << InstallCacheCounters->ReadCount.Get() << TEXT(")");
 				AddInfo(FString(Sb.ToView()));
 			}
 
@@ -1911,7 +1893,7 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 				TStringBuilder<384> Sb;
 				Sb << CasTypeStr;
 				Sb << TEXT(" Install Cache Evicted Chunk Ages:");
-				for (const FInstallCacheCounters::FCounterAtomicChunkAgeBucketTracker::FAgeBucket& Bucket : InstallCacheCounters.RemovedChunkCreationTicks.Buckets)
+				for (const FInstallCacheCounters::FCounterAtomicChunkAgeBucketTracker::FAgeBucket& Bucket : InstallCacheCounters->RemovedChunkCreationTicks.Buckets)
 				{
 					Sb << TEXT(" ") << ChunkAgeLabel(Bucket.Max) << TEXT(":") << Bucket.GetCount();
 				}
@@ -1921,8 +1903,8 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 
 		// Errors, shown at both detail levels
 		{
-			const int64 ReadErrorCount = InstallCacheCounters.ReadErrorCount.Get();
-			const int64 ReadDecodeErrorCount = InstallCacheCounters.ReadDecodeErrorCount.Get();
+			const int64 ReadErrorCount = InstallCacheCounters->ReadErrorCount.Get();
+			const int64 ReadDecodeErrorCount = InstallCacheCounters->ReadDecodeErrorCount.Get();
 			const uint64 ReportedErrorCount =
 				Analytics.FlushErrorCount +
 				Analytics.DefragFlushErrorCount +
@@ -2630,7 +2612,7 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 
 		for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 		{
-			FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::TryGet(CasType);
+			FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
 			if (InstallCacheAnalytics)
 			{
 				CurrentInstallCacheAnalytics.Add(*InstallCacheAnalytics);
@@ -2810,49 +2792,99 @@ void FOnDemandInstallCacheStats::OnStartupError(const FResult& Result)
 	SendImmediateAnalytic(MoveTemp(Event));
 }
 
+void FOnDemandInstallCacheStats::OnInstallCacheInitialize()
+{
+	// A forked child process initializes a new install cache, which resets the stats inherited from the parent
+	FInstallCacheCounters::Shared.ResolveErrorCount.Set(0);
+
+	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+	FInstallCacheAnalytics::Shared = FInstallCacheAnalytics::FShared();
+}
+
+void FOnDemandInstallCacheStats::OnCasConfigured(EOnDemandInstallCasType CasType)
+{
+	check(CasType < EOnDemandInstallCasType::Count);
+
+	// A forked child process configures its CAS types again, which resets the stats inherited from the parent. They are
+	// reset in place rather than emplaced again, as the parent's install cache can still report stats in the child.
+	TOptional<FInstallCacheCounters>& InstallCacheCounters = FInstallCacheCounters::ByCasType[CasType];
+	if (InstallCacheCounters.IsSet())
+	{
+		InstallCacheCounters->Reset();
+		GCsvInstallCacheDeltaTracking.Reset();
+	}
+	else
+	{
+		InstallCacheCounters.Emplace(CasType);
+	}
+
+	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+	TOptional<FInstallCacheAnalytics>& InstallCacheAnalytics = FInstallCacheAnalytics::ByCasType[CasType];
+	if (InstallCacheAnalytics.IsSet())
+	{
+		InstallCacheAnalytics->Reset();
+	}
+	else
+	{
+		InstallCacheAnalytics.Emplace().CasType = CasType;
+	}
+}
+
 void FOnDemandInstallCacheStats::OnPutChunk(EOnDemandInstallCasType CasType, uint64 ByteCount)
 {
-	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-	InstallCacheCounters.InMemoryBytes.Add(ByteCount);
-	InstallCacheCounters.InMemoryCount.Increment();
+	FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+	if (InstallCacheCounters == nullptr)
+	{
+		return;
+	}
+	InstallCacheCounters->InMemoryBytes.Add(ByteCount);
+	InstallCacheCounters->InMemoryCount.Increment();
 }
 
 void FOnDemandInstallCacheStats::OnFlush(EOnDemandInstallCasType CasType, const FResult& Result, int64 ByteCount, bool bFromDefrag)
 {
-	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-	InstallCacheCounters.InMemoryBytes.Set(0);
-	InstallCacheCounters.InMemoryCount.Set(0);
+	FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+	if (InstallCacheCounters == nullptr)
+	{
+		return;
+	}
+	InstallCacheCounters->InMemoryBytes.Set(0);
+	InstallCacheCounters->InMemoryCount.Set(0);
 
 	if (Result.HasError() && UE::Core::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
 
-	InstallCacheCounters.FlushedBytes.Add(ByteCount);
-	InstallCacheCounters.FlushCount.Increment();
+	InstallCacheCounters->FlushedBytes.Add(ByteCount);
+	InstallCacheCounters->FlushCount.Increment();
 
 	GWriteRate.SubmitWrite(ByteCount);
 
 	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
-	FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+	FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+	if (InstallCacheAnalytics == nullptr)
+	{
+		return;
+	}
 
 	if (bFromDefrag)
 	{
 		if (Result.HasError())
 		{
-			InstallCacheAnalytics.DefragFlushErrorCount++;
+			InstallCacheAnalytics->DefragFlushErrorCount++;
 		}
-		InstallCacheAnalytics.DefragFlushCount++;
-		InstallCacheAnalytics.DefragFlushedBytes += ByteCount;
+		InstallCacheAnalytics->DefragFlushCount++;
+		InstallCacheAnalytics->DefragFlushedBytes += ByteCount;
 	}
 	else
 	{
 		if (Result.HasError())
 		{
-			InstallCacheAnalytics.FlushErrorCount++;
+			InstallCacheAnalytics->FlushErrorCount++;
 		}
-		InstallCacheAnalytics.FlushCount++;
-		InstallCacheAnalytics.FlushedBytes += ByteCount;
+		InstallCacheAnalytics->FlushCount++;
+		InstallCacheAnalytics->FlushedBytes += ByteCount;
 	}
 }
 
@@ -2864,13 +2896,17 @@ void FOnDemandInstallCacheStats::OnJournalCommit(EOnDemandInstallCasType CasType
 	}
 
 	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
-	FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+	FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+	if (InstallCacheAnalytics == nullptr)
+	{
+		return;
+	}
 
 	if (Result.HasError())
 	{
-		InstallCacheAnalytics.JournalCommitErrorCount++;
+		InstallCacheAnalytics->JournalCommitErrorCount++;
 	}
-	InstallCacheAnalytics.JournalCommitCount++;
+	InstallCacheAnalytics->JournalCommitCount++;
 }
 
 void FOnDemandInstallCacheStats::OnCasVerification(EOnDemandInstallCasType CasType, const FResult& Result, int32 RemovedChunkCount, uint64 BlockBytesOverBudget)
@@ -2883,8 +2919,12 @@ void FOnDemandInstallCacheStats::OnCasVerification(EOnDemandInstallCasType CasTy
 	SendImmediateAnalytic(MoveTemp(Event));
 
 	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
-	FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
-	InstallCacheAnalytics.VerificationRemovedBlockCount += RemovedChunkCount;
+	FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+	if (InstallCacheAnalytics == nullptr)
+	{
+		return;
+	}
+	InstallCacheAnalytics->VerificationRemovedBlockCount += RemovedChunkCount;
 }
 
 void FOnDemandInstallCacheStats::OnPurge(
@@ -2900,18 +2940,26 @@ void FOnDemandInstallCacheStats::OnPurge(
 		return;
 	}
 
-	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-	InstallCacheCounters.PurgeCount.Increment();
+	FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+	if (InstallCacheCounters == nullptr)
+	{
+		return;
+	}
+	InstallCacheCounters->PurgeCount.Increment();
 
 	{
 		UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
-		FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+		FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+		if (InstallCacheAnalytics == nullptr)
+		{
+			return;
+		}
 		if (Result.HasError())
 		{
-			InstallCacheAnalytics.PurgeErrorCount++;
+			InstallCacheAnalytics->PurgeErrorCount++;
 		}
-		InstallCacheAnalytics.PurgeCount++;
-		InstallCacheAnalytics.PurgedBytes += PurgedBytes;
+		InstallCacheAnalytics->PurgeCount++;
+		InstallCacheAnalytics->PurgedBytes += PurgedBytes;
 	}
 
 	const int32 LineNo = TryGetLineNo(Result);
@@ -2937,8 +2985,12 @@ void FOnDemandInstallCacheStats::OnDefrag(
 		return;
 	}
 
-	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-	InstallCacheCounters.DefragCount.Increment();
+	FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+	if (InstallCacheCounters == nullptr)
+	{
+		return;
+	}
+	InstallCacheCounters->DefragCount.Increment();
 
 	const double TotalFragmentionRatio = TotalCachedBytes > 0
 		? double(TotalFragmentedBytes) / double(TotalCachedBytes)
@@ -2950,15 +3002,19 @@ void FOnDemandInstallCacheStats::OnDefrag(
 
 	{
 		UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
-		FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+		FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+		if (InstallCacheAnalytics == nullptr)
+		{
+			return;
+		}
 		if (Result.HasError())
 		{
-			InstallCacheAnalytics.DefragErrorCount++;
+			InstallCacheAnalytics->DefragErrorCount++;
 		}
-		InstallCacheAnalytics.DefragCount++;
+		InstallCacheAnalytics->DefragCount++;
 
-		InstallCacheAnalytics.TotalFragmentionRatio += TotalFragmentionRatio;
-		InstallCacheAnalytics.DefraggedBlockFragmentionRatio += BlocksToDefragFragmentionRatio;
+		InstallCacheAnalytics->TotalFragmentionRatio += TotalFragmentionRatio;
+		InstallCacheAnalytics->DefraggedBlockFragmentionRatio += BlocksToDefragFragmentionRatio;
 	}
 
 	const int32 LineNo = TryGetLineNo(Result);
@@ -2983,15 +3039,23 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(
 	uint64 TotalEvictedChunkSize,
 	bool bFromDefrag)
 {
-	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-	InstallCacheCounters.EvictedBytes.Add(TotalEvictedChunkSize);
-	InstallCacheCounters.RemovedChunkCreationTicks += RemovedChunkCreationTicks;
+	FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+	if (InstallCacheCounters == nullptr)
+	{
+		return;
+	}
+	InstallCacheCounters->EvictedBytes.Add(TotalEvictedChunkSize);
+	InstallCacheCounters->RemovedChunkCreationTicks += RemovedChunkCreationTicks;
 
 	{
 		UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
-		FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
-		InstallCacheAnalytics.EvictedBytes += TotalEvictedChunkSize;
-		InstallCacheAnalytics.RemovedChunkCreationTicks += RemovedChunkCreationTicks;
+		FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+		if (InstallCacheAnalytics == nullptr)
+		{
+			return;
+		}
+		InstallCacheAnalytics->EvictedBytes += TotalEvictedChunkSize;
+		InstallCacheAnalytics->RemovedChunkCreationTicks += RemovedChunkCreationTicks;
 	}
 
 	const FDateTime Now = FDateTime::UtcNow();
@@ -3032,18 +3096,26 @@ void FOnDemandInstallCacheStats::OnCacheUsage(
 	uint64 ReferencedSize,
 	uint64 FragmentedSize)
 {
-	FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-	InstallCacheCounters.MaxCacheSize.Set(MaxCacheSize);
-	InstallCacheCounters.CacheSize.Set(CacheSize);
+	FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+	if (InstallCacheCounters == nullptr)
+	{
+		return;
+	}
+	InstallCacheCounters->MaxCacheSize.Set(MaxCacheSize);
+	InstallCacheCounters->CacheSize.Set(CacheSize);
 
 	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
-	FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+	FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+	if (InstallCacheAnalytics == nullptr)
+	{
+		return;
+	}
 
-	InstallCacheAnalytics.MaxCacheSize				= MaxCacheSize; 
-	InstallCacheAnalytics.MaxCacheUsageSize			= FMath::Max(InstallCacheAnalytics.MaxCacheUsageSize, CacheSize);
-	InstallCacheAnalytics.MaxReferencedBlockSize	= FMath::Max(InstallCacheAnalytics.MaxReferencedBlockSize, ReferencedBlockSize);
-	InstallCacheAnalytics.MaxReferencedSize			= FMath::Max(InstallCacheAnalytics.MaxReferencedSize, ReferencedSize);
-	InstallCacheAnalytics.MaxFragmentedSize			= FMath::Max(InstallCacheAnalytics.MaxFragmentedSize, FragmentedSize);
+	InstallCacheAnalytics->MaxCacheSize				= MaxCacheSize; 
+	InstallCacheAnalytics->MaxCacheUsageSize			= FMath::Max(InstallCacheAnalytics->MaxCacheUsageSize, CacheSize);
+	InstallCacheAnalytics->MaxReferencedBlockSize	= FMath::Max(InstallCacheAnalytics->MaxReferencedBlockSize, ReferencedBlockSize);
+	InstallCacheAnalytics->MaxReferencedSize			= FMath::Max(InstallCacheAnalytics->MaxReferencedSize, ReferencedSize);
+	InstallCacheAnalytics->MaxFragmentedSize			= FMath::Max(InstallCacheAnalytics->MaxFragmentedSize, FragmentedSize);
 }
 
 void FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType CasType, EIoErrorCode ErrorCode, uint64 EncodedSize)
@@ -3059,21 +3131,25 @@ void FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType CasType
 	}
 	else
 	{
-		FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);		
+		FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+		if (InstallCacheCounters == nullptr)
+		{
+			return;
+		}
 		
 		if (ErrorCode != EIoErrorCode::Ok)
 		{
-			InstallCacheCounters.ReadErrorCount.Increment();
+			InstallCacheCounters->ReadErrorCount.Increment();
 			if (ErrorCode == EIoErrorCode::CompressionError)
 			{
-				InstallCacheCounters.ReadDecodeErrorCount.Increment();
+				InstallCacheCounters->ReadDecodeErrorCount.Increment();
 			}
 		}
 		else
 		{
-			InstallCacheCounters.ReadBytes.Add(EncodedSize);
+			InstallCacheCounters->ReadBytes.Add(EncodedSize);
 		}
-		InstallCacheCounters.ReadCount.Increment();
+		InstallCacheCounters->ReadCount.Increment();
 	}
 
 	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
@@ -3087,13 +3163,17 @@ void FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType CasType
 	}
 	else
 	{
-		FInstallCacheAnalytics& InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+		FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+		if (InstallCacheAnalytics == nullptr)
+		{
+			return;
+		}
 
 		if (ErrorCode != EIoErrorCode::Ok)
 		{
-			++InstallCacheAnalytics.ReadErrorCount;
+			++InstallCacheAnalytics->ReadErrorCount;
 		}
-		++InstallCacheAnalytics.ReadCount;
+		++InstallCacheAnalytics->ReadCount;
 	}
 }
 
@@ -3102,6 +3182,8 @@ void FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType CasType
 #undef CSV_TRACK_COUNTER_DELTA_INT
 #undef CSV_TRACK_DELTA
 #undef CSV_TRACK_COUNTER_DELTA
+#undef CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA_INT
+#undef CSV_TRACK_INSTALL_CACHE_COUNTER_DELTA
 #undef UE_DELTA_KEY
 
 #endif // IAS_WITH_STATISTICS

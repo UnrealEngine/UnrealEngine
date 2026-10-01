@@ -9,6 +9,7 @@
 #include "Containers/AnsiString.h"
 #include "Containers/BitArray.h"
 #include "Containers/SortedSet.h"
+#include "Containers/StaticBitArray.h"
 #include "DiskCacheGovernor.h"
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoBuffer.h"
@@ -154,6 +155,8 @@ struct FOnDemandContainer
 	FName									CompressionFormat;
 	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
 	EOnDemandContainerFlags 				Flags = EOnDemandContainerFlags::None;
+	/** Install cache CAS that chunks resolved from this container are installed into, unless the chunk type requires the MMap CAS. */
+	EOnDemandInstallCasType					InstallCasType = EOnDemandInstallCasType::General;
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -757,6 +760,7 @@ private:
 	friend class FOnDemandContentInstaller;
 
 	const FSharedInstallCache&			GetInstallCacheForWrite() const;
+	bool								IsCasConfigured(EOnDemandInstallCasType CasType) const { return ConfiguredCasTypes[CasType]; }
 
 	FIoStatus							GetContainersForInstall(
 											FStringView MountId, 
@@ -782,6 +786,7 @@ private:
 											TConstArrayView<FIoContainerId> Existing,
 											TArray<FSharedOnDemandContainer>& Out);
 	static FIoStatus					SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs);
+	EOnDemandInstallCasType				GetMountCasType(EOnDemandMountOptions Options) const;
 
 #if !UE_BUILD_SHIPPING
 	TUniquePtr<FOnDemandDebugCommands>		DebugCommands;
@@ -790,6 +795,10 @@ private:
 	TUniquePtr<FOnDemandContentInstaller>	Installer;
 	/** Set once the install cache is known to be unavailable for the rest of the session. */
 	bool									bInstallCacheDisabled = false;
+	/** Install cache CAS types that are configured, indexed by EOnDemandInstallCasType. Containers are only mapped to a configured CAS. */
+	TStaticBitArray<EOnDemandInstallCasType::Count> ConfiguredCasTypes;
+	/** CAS for containers mounted without EOnDemandMountOptions::GeneralCache or EOnDemandMountOptions::GfpCache. */
+	EOnDemandInstallCasType				DefaultMountCasType = EOnDemandInstallCasType::General;
 	
 #if UE_SERVER
 	FSharedInstallCache						InstallCaches[2];

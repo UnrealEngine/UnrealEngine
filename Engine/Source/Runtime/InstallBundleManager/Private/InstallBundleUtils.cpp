@@ -6,6 +6,7 @@
 // SelectBundleSubset() calls through IInstallBundleManager, which InstallBundleUtils.h only forward-declares.
 #include "InstallBundleManagerInterface.h"
 #include "InstallBundleManagerPrivate.h"
+#include "IO/IoStoreOnDemand.h"
 #include "Misc/App.h"
 
 #include "HAL/PlatformApplicationMisc.h"
@@ -177,6 +178,26 @@ namespace InstallBundleUtil
 			{
 				OutMountOptions.bWithSoftReferences = false;
 				InstallBundleConfig->GetBool(*SectionName, TEXT("bMountSoftReferences"), OutMountOptions.bWithSoftReferences);
+
+				OutMountOptions.OnDemandMountOptions = UE::IoStore::EOnDemandMountOptions::None;
+				FString OnDemandInstallCache;
+				if (InstallBundleConfig->GetString(*SectionName, TEXT("OnDemandInstallCache"), OnDemandInstallCache))
+				{
+					UE::IoStore::EOnDemandInstallCasType CasType = UE::IoStore::EOnDemandInstallCasType::None;
+					LexFromString(CasType, *OnDemandInstallCache);
+					if (CasType == UE::IoStore::EOnDemandInstallCasType::General)
+					{
+						OutMountOptions.OnDemandMountOptions = UE::IoStore::EOnDemandMountOptions::GeneralCache;
+					}
+					else if (CasType == UE::IoStore::EOnDemandInstallCasType::GfpCache)
+					{
+						OutMountOptions.OnDemandMountOptions = UE::IoStore::EOnDemandMountOptions::GfpCache;
+					}
+					else
+					{
+						UE_LOGF(LogInstallBundleManager, Warning, "Ignoring OnDemandInstallCache '%ls' in %ls, expected General or GfpCache", *OnDemandInstallCache, *SectionName);
+					}
+				}
 				return true;
 			}
 		}

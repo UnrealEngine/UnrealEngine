@@ -52,6 +52,8 @@ namespace InstallBundleUtil
 	struct FConfigMountOptions
 	{
 		bool bWithSoftReferences = false; 
+		// IoStore on demand mount options from the bundle definition, e.g. the install cache from OnDemandInstallCache
+		UE::IoStore::EOnDemandMountOptions OnDemandMountOptions{};
 	};
 
 	INSTALLBUNDLEMANAGER_API bool GetMountOptionsFromConfig(const FStringView BundleName, FConfigMountOptions& OutMountOptions);

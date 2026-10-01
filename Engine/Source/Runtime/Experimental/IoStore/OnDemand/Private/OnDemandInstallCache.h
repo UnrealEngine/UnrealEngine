@@ -59,10 +59,10 @@ public:
 		FInstallCacheHandle& Handle,
 		FOnDemandChunkInfoList& Chunks,
 		TFunctionRef<void(int32, bool)> OnChunkFound) = 0;
-	virtual FResult								PutChunk(EIoChunkType ChunkType, FIoBuffer&& Chunk, const FCasAddr& CasAddr) = 0;
-	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EIoChunkType ChunkType) = 0;
-	virtual FInstallCachePurgeHandle			BeginPurge(EIoChunkType ChunkType) = 0;
-	virtual void								AddToPurge(FInstallCachePurgeHandle& Handle, EIoChunkType ChunkType, uint64 Size) = 0;
+	virtual FResult								PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& CasAddr) = 0;
+	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EOnDemandInstallCasType CasType) = 0;
+	virtual FInstallCachePurgeHandle			BeginPurge(EOnDemandInstallCasType CasType) = 0;
+	virtual void								AddToPurge(FInstallCachePurgeHandle& Handle, EOnDemandInstallCasType CasType, uint64 Size) = 0;
 	virtual FResult								Purge(const FInstallCachePurgeHandle& Handle) = 0;
 	virtual FResult								PurgeAllUnreferenced(EOnDemandInstallCasType CasType, bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) = 0;
@@ -90,6 +90,8 @@ struct FOnDemandInstallCasConfig
 struct FOnDemandInstallCacheConfig
 {
 	TArray<FOnDemandInstallCasConfig> CasConfig;
+	// CAS used for containers mounted without EOnDemandMountOptions::GeneralCache or EOnDemandMountOptions::GfpCache.
+	EOnDemandInstallCasType DefaultMountCasType = EOnDemandInstallCasType::General;
 
 	FString IndexedCacheStorageName;
 	uint64	JournalMaxSize	= 2ull << 20;

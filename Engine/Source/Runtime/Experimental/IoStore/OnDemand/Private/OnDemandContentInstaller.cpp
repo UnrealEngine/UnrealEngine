@@ -171,6 +171,23 @@ namespace UE::IoStore
 			InstallerShutdownTimeoutSeconds,
 			TEXT("Maximum time in seconds to wait for outstanding request(s) to complete when the content installer is shutting down.")
 			);
+
+		static TAutoConsoleVariable<bool> CVar_MMapShadersEnabled(
+			TEXT("iostore.MMapShadersEnabled"),
+			false,
+			TEXT("Whether shader code and shader libraries should be stored in the memory mapped CAS backend."),
+			ECVF_SaveForNextBoot
+		);
+
+		static bool MemoryMappedShadersEnabled()
+		{
+#if USE_MMAPPED_SHADERARCHIVE
+			static bool bMmapShadersEnabled = CVar_MMapShadersEnabled.GetValueOnAnyThread();
+			return bMmapShadersEnabled;
+#else
+			return false;
+#endif
+		}
 	}
 
 namespace Private
@@ -1748,6 +1765,22 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 	CompleteVerifyRequest(Request); 
 }
 
+EOnDemandInstallCasType FOnDemandContentInstaller::GetCasType(EIoChunkType ChunkType, const FOnDemandContainer& Container) const
+{
+	// Note: EIoChunkType::ShaderCodeLibrary is intentionally kept out of the MMap CAS, as it is accessed via regular Read requests.
+	if (ChunkType == EIoChunkType::MemoryMappedBulkData ||
+		(CVars::MemoryMappedShadersEnabled() && ChunkType == EIoChunkType::ShaderCode))
+	{
+		if (IoStore.IsCasConfigured(EOnDemandInstallCasType::MMap))
+		{
+			return EOnDemandInstallCasType::MMap;
+		}
+	}
+
+	// Only set to a configured CAS at mount time
+	return Container.InstallCasType;
+}
+
 void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	const FOnDemandChunkHash& ChunkHash, uint32 RequestId, EIoErrorCode InErrorCode, uint32 HttpStatusCode, FIoBuffer&& Chunk)
 {
@@ -1768,12 +1801,27 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	check(bFoundRequest);
 	FChunkDownloadRequest& ChunkRequest = It.Value();
 
-	// cache the disk size before we start cleaning up
+	// Cache before we start cleaning up. The requests waiting on this download can have resolved the chunk from containers
+	// mapped to different CAS types, and the order they joined in depends on timing, so pick the lowest CAS type of any
+	// waiter to keep the choice consistent.
 	uint64 RemovedDiskSize = 0;
-	if (const FChunkHttpRequestHandle* FirstChunkRequestHandle = ChunkRequest.ChunkRequestHttpHandles.PeekHead(); ensure(FirstChunkRequestHandle))
+	EIoChunkType ChunkType = EIoChunkType::Invalid;
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+	for (const FChunkHttpRequestHandle& ChunkRequestHandle : ChunkRequest.ChunkRequestHttpHandles)
 	{
-		const FOnDemandChunkInfoList& SizeContainer = FirstChunkRequestHandle->OwnerRequest->AsInstall().ResolvedChunks[FirstChunkRequestHandle->ContainerIndex];
-		RemovedDiskSize = SizeContainer.DiskSize(FirstChunkRequestHandle->EntryIndex);
+		const FOnDemandChunkInfoList& Container = ChunkRequestHandle.OwnerRequest->AsInstall().ResolvedChunks[ChunkRequestHandle.ContainerIndex];
+		const EIoChunkType WaiterChunkType = Container.Id(ChunkRequestHandle.EntryIndex).GetChunkType();
+		const EOnDemandInstallCasType WaiterCasType = GetCasType(WaiterChunkType, *Container.SharedContainer);
+		if (WaiterCasType < CasType)
+		{
+			CasType = WaiterCasType;
+			ChunkType = WaiterChunkType;
+			RemovedDiskSize = Container.DiskSize(ChunkRequestHandle.EntryIndex);
+		}
+	}
+	if (!ensure(CasType != EOnDemandInstallCasType::None))
+	{
+		CasType = EOnDemandInstallCasType::General;
 	}
 
 	FResult Result = MakeValue();
@@ -1808,27 +1856,18 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		{
 			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsSuccess);
 
-			// Peek the first request waiting on the chunk to determine chunk type
-			EIoChunkType ChunkType = EIoChunkType::Invalid;
-			{
-				const FChunkHttpRequestHandle& HttpRequest = *ChunkRequest.ChunkRequestHttpHandles.PeekHead();
-				const FRequest& Request = *HttpRequest.OwnerRequest;
-				const FRequest::FInstall& InstallRequest = Request.AsInstall();
-				const FOnDemandChunkInfoList& Container = InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex];
-				const FIoChunkId& ChunkId = Container.Id(HttpRequest.EntryIndex);
-				ChunkType = ChunkId.GetChunkType();
-			}
+			const FSharedInstallCache& InstallCache = IoStore.GetInstallCacheForWrite();
 
 			using namespace UE::IoStore::OnDemand;
 
-			FResult PutResult = IoStore.GetInstallCacheForWrite()->PutChunk(ChunkType, MoveTemp(Chunk), ChunkHash);
+			FResult PutResult = InstallCache->PutChunk(CasType, MoveTemp(Chunk), ChunkHash);
 			if (PutResult.HasError() && PutResult.GetError() != InstallerCacheFullError)
 			{
 				Result = MoveTemp(PutResult);
 			}
 			else if (PutResult.HasError() && PutResult.GetError() == InstallerCacheFullError)
 			{
-				FInstallCachePurgeHandle PurgeHandle = IoStore.GetInstallCacheForWrite()->BeginPurge(ChunkType);
+				FInstallCachePurgeHandle PurgeHandle = InstallCache->BeginPurge(CasType);
 				for (const TPair<FOnDemandChunkHash, FChunkDownloadRequest>& Kv : PendingChunkDownloads)
 				{
 					const FChunkDownloadRequest& PendingChunkRequest = Kv.Value;
@@ -1837,8 +1876,18 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 						continue;
 					}
 
+					if (&ChunkRequest == &PendingChunkRequest)
+					{
+						// Make sure CasType is always consistent for the chunk being processed.
+						InstallCache->AddToPurge(PurgeHandle, CasType, RemovedDiskSize);
+						continue;
+					}
+
 					// Only need to check the first request waiting on the chunk.
 					// The size can come from any container with the chunk.
+					// It's possible this selects the wrong CAS type if the waiters on that pending chunk resolved it from containers mapped to different CAS types.
+					// Examples - A concurrent mount request, the same content under different chunk IDs, or an earlier container that was pending an encryption key.
+					// In any case, the worst that happens is that we may purge slightly less.
 					const FChunkHttpRequestHandle* ChunkHttpRequestHandle = PendingChunkRequest.ChunkRequestHttpHandles.PeekHead();
 					if (!ensure(ChunkHttpRequestHandle))
 					{
@@ -1849,18 +1898,19 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 					const FRequest::FInstall& InstallRequest = Request.AsInstall();
 					const FOnDemandChunkInfoList& Container = InstallRequest.ResolvedChunks[ChunkHttpRequestHandle->ContainerIndex];
 					const FIoChunkId& ChunkId = Container.Id(ChunkHttpRequestHandle->EntryIndex);
-					IoStore.GetInstallCacheForWrite()->AddToPurge(PurgeHandle, ChunkId.GetChunkType(), Container.DiskSize(ChunkHttpRequestHandle->EntryIndex));
+					const EOnDemandInstallCasType PendingCasType = GetCasType(ChunkId.GetChunkType(), *Container.SharedContainer);
+					InstallCache->AddToPurge(PurgeHandle, PendingCasType, Container.DiskSize(ChunkHttpRequestHandle->EntryIndex));
 				}
 
-				Result = IoStore.GetInstallCacheForWrite()->Purge(PurgeHandle);
+				Result = InstallCache->Purge(PurgeHandle);
 				if (Result.HasValue())
 				{
-					PutResult = IoStore.GetInstallCacheForWrite()->PutChunk(ChunkType, MoveTemp(Chunk), ChunkHash);
+					PutResult = InstallCache->PutChunk(CasType, MoveTemp(Chunk), ChunkHash);
 					if (PutResult.HasError())
 					{
 						if (PutResult.GetError() == InstallerCacheFullError)
 						{
-							UE_LOGF(LogIoStoreOnDemand, Error, "Insuffucient cache space after purge, this should never happen. ChunkType: %ls", *LexToString(ChunkType));
+							UE_LOGF(LogIoStoreOnDemand, Error, "Insufficient cache space after purge, this should never happen. ChunkType: %ls", *LexToString(ChunkType));
 							ensure(false);
 						}
 
@@ -1899,7 +1949,7 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 
 	while (FChunkHttpRequestHandle* ChunkHttpRequestHandle = ChunkRequest.ChunkRequestHttpHandles.PopHead())
 	{
-		OnProcessDownloadedChunkNotifyRequest(*ChunkHttpRequestHandle, Result, ChunkRequest.bChunkCanceled);
+		OnProcessDownloadedChunkNotifyRequest(*ChunkHttpRequestHandle, CasType, Result, ChunkRequest.bChunkCanceled);
 	}
 
 	// Delete from pending downloads
@@ -1910,7 +1960,7 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 }
 
 void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
-	const FChunkHttpRequestHandle& HttpRequest, const FResult& ChunkDownloadResult, bool bChunkCancelled)
+	const FChunkHttpRequestHandle& HttpRequest, EOnDemandInstallCasType CasType, const FResult& ChunkDownloadResult, bool bChunkCancelled)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest);
 
@@ -1983,7 +2033,7 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 			TEXT("OK"));
 	}
 
-	IoStore.GetInstallCacheForWrite()->PostPutChunk(*InstallRequest.CacheHandle, ChunkId.GetChunkType());
+	IoStore.GetInstallCacheForWrite()->PostPutChunk(*InstallRequest.CacheHandle, CasType);
 	const bool bCompleted = ++InstallRequest.DownloadedChunkCount >= InstallRequest.HttpRequestHandles.Num();
 	if (bCompleted)
 	{

@@ -392,6 +392,7 @@ INSTALLBUNDLEMANAGER_API const TCHAR* LexToString(EInstallBundleSourceUpdateBund
 namespace UE::IoStore
 {
 	struct FOnDemandMountArgs;
+	enum class EOnDemandMountOptions : uint8;
 }
 
 struct FInstallBundleSourceUpdateContentResultInfo
@@ -414,6 +415,9 @@ struct FInstallBundleSourceUpdateContentResultInfo
 	UE_DEPRECATED(5.6, "All shader libs are now packaged and avialable via UFS")
 	TSet<FString> NonUFSShaderLibPaths;
 	TArray<TUniquePtr<UE::IoStore::FOnDemandMountArgs>> OnDemandMountArgs;
+	// Added to the OnDemandMountArgs the install bundle manager creates for the ContentPaths when OnDemandMountArgs is empty,
+	// e.g. to select the install cache CAS
+	UE::IoStore::EOnDemandMountOptions OnDemandMountOptions{};
 	FPakMountOptions MountOptions;
 	int32 PakOrder = INDEX_NONE;
 	FString ProjectName;

@@ -152,23 +152,6 @@ namespace CVars
 		return Values;
 	}
 
-	static TAutoConsoleVariable<bool> CVar_MMapShadersEnabled(
-		TEXT("iostore.MMapShadersEnabled"),
-		false,
-		TEXT("Whether shader code and shader libraries should be stored in the memory mapped CAS backend."),
-		ECVF_SaveForNextBoot
-	);
-
-	static bool MemoryMappedShadersEnabled()
-	{
-#if USE_MMAPPED_SHADERARCHIVE
-		static bool bMmapShadersEnabled = CVar_MMapShadersEnabled.GetValueOnAnyThread();
-		return bMmapShadersEnabled;
-#else
-		return false;
-#endif
-	}
-
 	static TAutoConsoleVariable<bool> CVar_UseCreationTimeForDefrag(
 		TEXT("iostore.UseCreationTimeForDefrag"),
 		true,
@@ -276,6 +259,7 @@ public:
 	FSharedMappedFileHandleProxy(EOnDemandInstallCasType InCasType, FSharedMappedFileHandleRef&& InSharedMappedFileHandle)
 		: IMappedFileHandle(InSharedMappedFileHandle->GetFileSize())
 		, SharedMappedFileHandle(MoveTemp(InSharedMappedFileHandle))
+		, CasType(InCasType)
 	{}
 
 	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) override
@@ -413,6 +397,8 @@ struct FCasJournal
 		FixSwitchBuild,
 		AddMetadata,
 		AddDedicatedBlock,
+		// Entries may use EOnDemandInstallCasType::GfpCache. Older builds must reject the journal rather than index by it.
+		AddGfpCacheType,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -992,6 +978,8 @@ struct FCasSnapshot
 		AddCasType,
 		AddMetadata,
 		RemoveLastAccessTime,
+		// CAS states may use EOnDemandInstallCasType::GfpCache. Older builds must reject the snapshot rather than index by it.
+		AddGfpCacheType,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -1072,6 +1060,10 @@ struct FCasSnapshot
 				{
 					Ar << Val;
 					InCasState.CasType = static_cast<EOnDemandInstallCasType>(Val);
+					if (InCasState.CasType >= EOnDemandInstallCasType::Count)
+					{
+						Ar.SetError();
+					}
 				}
 				else
 				{
@@ -1325,9 +1317,16 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 
 	FResult ReplayResult = FCasJournal::Replay(
 		JournalFile,
-		[&CasLookupByType, &CasMetadataLookupByType, &BlockMapByType, &CurrentBlockIdByType](const FCasJournal::FEntry& JournalEntry) -> FResult
+		[&JournalFile, &CasLookupByType, &CasMetadataLookupByType, &BlockMapByType, &CurrentBlockIdByType](const FCasJournal::FEntry& JournalEntry) -> FResult
 		{
 			EOnDemandInstallCasType		CasType = JournalEntry.CasType();
+			if (CasType >= EOnDemandInstallCasType::Count)
+			{
+				using namespace UE::IoStore::OnDemand;
+				return MakeJournalError(ECasErrorCode::ReplayJournalFailed, EIoErrorCode::FileCorrupt,
+					FString::Printf(TEXT("Invalid CAS type %u in journal '%s'"), uint32(CasType), *JournalFile));
+			}
+
 			FCas::FLookup&				CasLookup = CasLookupByType[CasType].GetValueOrEmplace();
 			FCas::FMetadataLookup&		CasMetadataLookup = CasMetadataLookupByType[CasType].GetValueOrEmplace();
 			TMap<FCasBlockId, FBlock>&	BlockMap = BlockMapByType[CasType].GetValueOrEmplace();
@@ -1519,6 +1518,11 @@ TResult<FCasSnapshot> FCasSnapshot::Load(const FString& SnapshotFile, int64* Out
 	else
 	{
 		*Ar << Snapshot.CasState;
+	}
+
+	if (Ar->IsError())
+	{
+		return MakeSnapshotError<FCasSnapshot>(ECasErrorCode::LoadSnapshotFailed, EIoErrorCode::FileCorrupt, FString::Printf(TEXT("Failed to read CAS states in snapshot '%s'"), *SnapshotFile));
 	}
 
 	FFooter Footer;
@@ -2974,10 +2978,10 @@ public:
 													FInstallCacheHandle& Handle,
 													FOnDemandChunkInfoList& Chunks,
 													TFunctionRef<void(int32, bool)> OnChunkFound) override;
-	virtual FResult								PutChunk(EIoChunkType ChunkType, FIoBuffer&& Chunk, const FCasAddr& ChunkHash) override;
-	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EIoChunkType ChunkType) override;
-	virtual FInstallCachePurgeHandle			BeginPurge(EIoChunkType ChunkType) override;
-	virtual void								AddToPurge(FInstallCachePurgeHandle& Handle, EIoChunkType ChunkType, uint64 Size) override;
+	virtual FResult								PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkHash) override;
+	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EOnDemandInstallCasType CasType) override;
+	virtual FInstallCachePurgeHandle			BeginPurge(EOnDemandInstallCasType CasType) override;
+	virtual void								AddToPurge(FInstallCachePurgeHandle& Handle, EOnDemandInstallCasType CasType, uint64 Size) override;
 	virtual FResult								Purge(const FInstallCachePurgeHandle& Handle) override;
 	virtual FResult								PurgeAllUnreferenced(EOnDemandInstallCasType CasType, bool bDefrag, const uint64* BytesToPurge = nullptr) override;
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) override;
@@ -3021,7 +3025,6 @@ private:
 	FString										GetSnapshotFilename() const { return CacheDirectory / TEXT("cas.snp"); }
 	FCacheState*								GetCacheState(EOnDemandInstallCasType CacheType);
 	const FCacheState*							GetCacheState(EOnDemandInstallCasType CacheType) const;
-	EOnDemandInstallCasType						GetCasType(EIoChunkType ChunkType) const;
 	FResult										PurgeInternal(EOnDemandInstallCasType CasType, uint64 BytesToInstall, bool* bOutDidDefrag = nullptr);
 	FResult										EagerDefragInternal(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses);
 	FResult										PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr, int64 ChunkCreationTime);
@@ -3060,6 +3063,8 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 
 	FResult InitResult = MakeValue();
 
+	FOnDemandInstallCacheStats::OnInstallCacheInitialize();
+
 	CacheStates.Empty(Config.CasConfig.Num());
 	for (const FOnDemandInstallCasConfig& CasConfig : Config.CasConfig)
 	{
@@ -3069,6 +3074,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		}
 
 		FCacheState& CacheState = CacheStates.Emplace_GetRef(CasConfig.Type);
+		FOnDemandInstallCacheStats::OnCasConfigured(CasConfig.Type);
 
 		CacheState.MaxCacheSize = CasConfig.DiskQuota;
 
@@ -4026,20 +4032,6 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 	return true;
 }
 
-EOnDemandInstallCasType FOnDemandInstallCache::GetCasType(EIoChunkType ChunkType) const
-{
-	// Note: EIoChunkType::ShaderCodeLibrary is intentionally kept in the general CAS, as it is access via regular Read request.
-	if (ChunkType == EIoChunkType::MemoryMappedBulkData ||
-		(CVars::MemoryMappedShadersEnabled() && ChunkType == EIoChunkType::ShaderCode))
-	{
-		if (GetCacheState(EOnDemandInstallCasType::MMap) != nullptr)
-		{
-			return EOnDemandInstallCasType::MMap;
-		}
-	}
-	return EOnDemandInstallCasType::General;
-}
-
 TUniquePtr<FInstallCacheHandle> FOnDemandInstallCache::BeginInstall()
 {
 	return MakeUnique<FInstallCacheHandleImpl>();
@@ -4124,16 +4116,14 @@ void FOnDemandInstallCache::PinCachedChunks(
 	}
 }
 
-FResult FOnDemandInstallCache::PutChunk(EIoChunkType ChunkType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
+FResult FOnDemandInstallCache::PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
 {
-	const EOnDemandInstallCasType CasType = GetCasType(ChunkType);
 	return PutChunkInternal(CasType, MoveTemp(Chunk), ChunkAddr, 0);
 }
 
-void FOnDemandInstallCache::PostPutChunk(FInstallCacheHandle& InHandle, EIoChunkType ChunkType)
+void FOnDemandInstallCache::PostPutChunk(FInstallCacheHandle& InHandle, EOnDemandInstallCasType CasType)
 {
 	FInstallCacheHandleImpl* Handle = static_cast<FInstallCacheHandleImpl*>(&InHandle);
-	const EOnDemandInstallCasType CasType = GetCasType(ChunkType);
 	Handle->bUsed[CasType] = true;
 }
 
@@ -4167,17 +4157,15 @@ FResult FOnDemandInstallCache::PutChunkInternal(EOnDemandInstallCasType CasType,
 	return MakeValue();
 }
 
-FInstallCachePurgeHandle FOnDemandInstallCache::BeginPurge(EIoChunkType ChunkType)
+FInstallCachePurgeHandle FOnDemandInstallCache::BeginPurge(EOnDemandInstallCasType CasType)
 {
-	const EOnDemandInstallCasType CasType = GetCasType(ChunkType);
 	FInstallCachePurgeHandle Handle;
 	Handle.CasType = CasType;
 	return Handle;
 }
 
-void FOnDemandInstallCache::AddToPurge(FInstallCachePurgeHandle& Handle, EIoChunkType ChunkType, uint64 Size)
+void FOnDemandInstallCache::AddToPurge(FInstallCachePurgeHandle& Handle, EOnDemandInstallCasType CasType, uint64 Size)
 {
-	const EOnDemandInstallCasType CasType = GetCasType(ChunkType);
 	if (CasType == Handle.CasType)
 	{
 		Handle.BytesToPurge += Size;
@@ -7228,6 +7216,95 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		}
 	}
 
+	SECTION("CreateFromJournalWithAllCasTypes")
+	{
+		// Arrange
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
+		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
+		const int64 Now = FDateTime::UtcNow().GetTicks();
+
+		FResult Result = FCasJournal::Create(JournalFile);
+		CHECK(Result.HasValue());
+
+		for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
+		{
+			const uint32 CasIndex = uint32(CasType);
+			FCasJournal::FTransaction Tx = FCasJournal::Begin(CasType, JournalFile);
+			Tx.BlockCreated(FCasBlockId(CasIndex + 1), Now + CasIndex);
+			for (uint32 Idx = 1; Idx <= 4; ++Idx)
+			{
+				Tx.ChunkLocation(FCasLocation
+				{
+					.BlockId		= FCasBlockId(CasIndex + 1),
+					.BlockOffset	= Idx * 256
+				},
+				CreateCasTestAddr(uint64(CasIndex) << 32 | Idx),
+				FCasMetadata{});
+			}
+			Result = FCasJournal::Commit(MoveTemp(Tx));
+			CHECK(Result.HasValue());
+		}
+
+		// Act
+		TResult<FCasSnapshot> FromJournalResult = FCasSnapshot::FromJournal(JournalFile, FCasSnapshot());
+		REQUIRE(FromJournalResult.HasValue());
+		TResult<int64> SaveResult = FCasSnapshot::Save(FromJournalResult.GetValue(), SnapshotFile);
+		CHECK(SaveResult.HasValue());
+		const FCasSnapshot Snapshot = FCasSnapshot::Load(SnapshotFile).StealValue();
+
+		// Assert
+		REQUIRE(Snapshot.CasState.Num() == EOnDemandInstallCasType::Count);
+		for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
+		{
+			const uint32 CasIndex = uint32(CasType);
+			const FCasSnapshot::FCasState* CasState = Algo::FindBy(Snapshot.CasState, CasType, &FCasSnapshot::FCasState::CasType);
+			REQUIRE(CasState != nullptr);
+			CHECK(CasState->CurrentBlockId == FCasBlockId(CasIndex + 1));
+			REQUIRE(CasState->Blocks.Num() == 1);
+			CHECK(CasState->Blocks[0].CreationTime == Now + CasIndex);
+			REQUIRE(CasState->ChunkLocations.Num() == 4);
+			for (const FCasSnapshot::FChunkLocation& ChunkLocation : CasState->ChunkLocations)
+			{
+				CHECK(ChunkLocation.Get<1>().BlockId == FCasBlockId(CasIndex + 1));
+			}
+		}
+	}
+
+	SECTION("InvalidCasTypeInJournalIsRejected")
+	{
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
+
+		FResult Result = FCasJournal::Create(JournalFile);
+		CHECK(Result.HasValue());
+
+		FCasJournal::FTransaction Tx = FCasJournal::Begin(static_cast<EOnDemandInstallCasType>(EOnDemandInstallCasType::Count), JournalFile);
+		Tx.BlockCreated(FCasBlockId(1), FDateTime::UtcNow().GetTicks());
+		Result = FCasJournal::Commit(MoveTemp(Tx));
+		CHECK(Result.HasValue());
+
+		TResult<FCasSnapshot> FromJournalResult = FCasSnapshot::FromJournal(JournalFile, FCasSnapshot());
+		CHECK(FromJournalResult.HasError());
+	}
+
+	SECTION("InvalidCasTypeInSnapshotIsRejected")
+	{
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
+
+		FCasSnapshot InvalidSnapshot;
+		FCasSnapshot::FCasState& InvalidCasState = InvalidSnapshot.CasState.Emplace_GetRef();
+		InvalidCasState.CasType = EOnDemandInstallCasType::None;
+		InvalidCasState.CurrentBlockId = FCasBlockId(1);
+
+		TResult<int64> SaveResult = FCasSnapshot::Save(InvalidSnapshot, SnapshotFile);
+		CHECK(SaveResult.HasValue());
+
+		TResult<FCasSnapshot> LoadResult = FCasSnapshot::Load(SnapshotFile);
+		CHECK(LoadResult.HasError());
+	}
+
 	SECTION("CreateFromJournalWithMetadata")
 	{
 		// Arrange — write chunks to two blocks where every other chunk has valid metadata,
@@ -7516,6 +7593,18 @@ TEST_CASE("IoStore::OnDemand::InstallCache::CasBlockSizeConfig", "[IoStoreOnDema
 	SECTION("DefaultsAreAccepted")
 	{
 		CHECK(Cas.Configure(FOnDemandInstallCasConfig{}).HasValue());
+	}
+
+	SECTION("GfpCacheBlockSizesAreAccepted")
+	{
+		FCas GfpCas(EOnDemandInstallCasType::GfpCache);
+		FOnDemandInstallCasConfig Config;
+		Config.Type = EOnDemandInstallCasType::GfpCache;
+		Config.MinBlockSize = 32ull << 20;
+		Config.MaxBlockSize = 64ull << 20;
+		REQUIRE(GfpCas.Configure(Config).HasValue());
+		CHECK(GfpCas.GetMinBlockSize() == Config.MinBlockSize);
+		CHECK(GfpCas.GetMaxBlockSize() == Config.MaxBlockSize);
 	}
 
 	SECTION("SupportedRangeBoundsAreAccepted")

@@ -272,8 +272,8 @@ static void LogMounted(FSharedOnDemandContainer Container)
 
 	TStringBuilder<128> Sb;
 	Sb << Container->Flags;
-	UE_LOGF(LogIoStoreOnDemand, Log, "Mounting container '%ls', Entries=%d, Flags='%ls', HostGroup='%ls', TocSize=%.2lf KiB, Storage='%ls'",
-		*Container->Name(), Container->ChunkEntries.Num(), Sb.ToString(), *Container->HostGroupName.ToString(),
+	UE_LOGF(LogIoStoreOnDemand, Log, "Mounting container '%ls', Entries=%d, Flags='%ls', InstallCas='%ls', HostGroup='%ls', TocSize=%.2lf KiB, Storage='%ls'",
+		*Container->Name(), Container->ChunkEntries.Num(), Sb.ToString(), LexToString(Container->InstallCasType), *Container->HostGroupName.ToString(),
 		double(Container->Storage.GetView().GetSize()) / 1024.0,
 		Container->Storage.StorageType() == FOnDemandTocStorageType::MemoryMapped ? TEXT("MemoryMapped") : TEXT("Memory"));
 }
@@ -408,6 +408,19 @@ FIoStatus FOnDemandIoStore::Initialize()
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache, reason '%ls'", *InstallCacheStatus.ToString());
 		}
+	}
+
+	if (bInstallCacheDisabled == false)
+	{
+		const FOnDemandInstallCacheConfig& Config = InstallCacheConfig.ValueOrDie();
+		for (const FOnDemandInstallCasConfig& CasConfig : Config.CasConfig)
+		{
+			if (CasConfig.Type != EOnDemandInstallCasType::None)
+			{
+				ConfiguredCasTypes[CasConfig.Type] = true;
+			}
+		}
+		DefaultMountCasType = Config.DefaultMountCasType;
 	}
 
 	Installer = MakeUnique<FOnDemandContentInstaller>(*this);
@@ -1313,13 +1326,13 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(const FOnDemandInstallCacheCo
 				}
 
 				const FOnDemandChunkHash ChunkAddr = FOnDemandChunkHash::HashBuffer(Chunk.GetView());
-				FResult PutResult = InstallCache->PutChunk(EIoChunkType::ExportBundleData, MoveTemp(Chunk), ChunkAddr);
+				FResult PutResult = InstallCache->PutChunk(EOnDemandInstallCasType::General, MoveTemp(Chunk), ChunkAddr);
 				if (PutResult.HasError())
 				{
 					Result = MoveTemp(PutResult);
 				}
 
-				InstallCache->PostPutChunk(*CacheHandle, EIoChunkType::ExportBundleData);
+				InstallCache->PostPutChunk(*CacheHandle, EOnDemandInstallCasType::General);
 
 				Seed++;
 				FillSize -= ChunkSize;
@@ -1527,6 +1540,12 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences);
 		}
 
+		const EOnDemandInstallCasType MountCasType = GetMountCasType(Args.Options);
+		if (ConfiguredCasTypes[MountCasType])
+		{
+			Container->InstallCasType = MountCasType;
+		}
+
 		if (const FIoStatus Status = SetupHostGroup(Container, Args); !Status.IsOk())
 		{
 			if (Status.GetErrorCode() == EIoErrorCode::PendingHostGroup)
@@ -1580,6 +1599,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 
 	{
 		UE::TUniqueLock Lock(ContainerMutex);
+		// Any new mounts must be added to the end of the list. Existing mounts my already hold refcounts, so the new container shouldn't shadow them.
 		Containers.Append(MoveTemp(RequestedContainers));
 	}
 
@@ -1791,6 +1811,22 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 	}
 
 	return FIoStatus::Ok;
+}
+
+EOnDemandInstallCasType FOnDemandIoStore::GetMountCasType(EOnDemandMountOptions Options) const
+{
+	ensureMsgf(!EnumHasAllFlags(Options, EOnDemandMountOptions::GeneralCache | EOnDemandMountOptions::GfpCache),
+		TEXT("Only one of EOnDemandMountOptions::GeneralCache and EOnDemandMountOptions::GfpCache should be specified"));
+
+	if (EnumHasAnyFlags(Options, EOnDemandMountOptions::GeneralCache))
+	{
+		return EOnDemandInstallCasType::General;
+	}
+	else if (EnumHasAnyFlags(Options, EOnDemandMountOptions::GfpCache))
+	{
+		return EOnDemandInstallCasType::GfpCache;
+	}
+	return DefaultMountCasType;
 }
 
 FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs)

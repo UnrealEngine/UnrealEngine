@@ -762,6 +762,7 @@ void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleC
 	{
 		ResultInfo.MountOptions.MountFlags |= FPakMountOptions::EMountFlags::WithSoftReferences;
 	}
+	ResultInfo.OnDemandMountOptions = OnDemandMountOptions.OnDemandMountOptions;
 	
 	ResultInfo.ProjectName = FApp::GetProjectName();
 	Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));

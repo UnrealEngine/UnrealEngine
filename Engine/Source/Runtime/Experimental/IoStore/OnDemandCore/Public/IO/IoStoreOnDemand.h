@@ -161,7 +161,11 @@ enum class EOnDemandMountOptions : uint8
 	/** Trigger callback on game thread. */
 	CallbackOnGameThread	= 1 << 2,
 	/** Make soft references available */
-	WithSoftReferences		= 1 << 3
+	WithSoftReferences		= 1 << 3,
+	/** Install chunks resolved from the mounted container(s) into the General CAS. Overrides the configured default CAS. */
+	GeneralCache			= 1 << 4,
+	/** Install chunks resolved from the mounted container(s) into the GfpCache CAS, if it is enabled. Overrides the configured default CAS. */
+	GfpCache				= 1 << 5,
 };
 ENUM_CLASS_FLAGS(EOnDemandMountOptions);
 
@@ -223,7 +227,8 @@ using FOnDemandMountCompleted = TUniqueFunction<void(FOnDemandMountResult)>;
 
 #define ON_DEMAND_INSTALL_CAS_TYPE_LIST(XCASTYPE) \
 	XCASTYPE(General) \
-	XCASTYPE(MMap)
+	XCASTYPE(MMap) \
+	XCASTYPE(GfpCache)
 
 #define ON_DEMAND_INSTALL_DECLARE_CAS_TYPE(CasType) CasType,
 

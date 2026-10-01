@@ -444,6 +444,7 @@ void FInstallBundleSourcePlatformDLC::RequestUpdateContent(FRequestUpdateContent
 		{
 			ResultInfo.MountOptions.MountFlags |= FPakMountOptions::EMountFlags::WithSoftReferences;
 		}
+		ResultInfo.OnDemandMountOptions = ConfigMountOptions.OnDemandMountOptions;
 
 		Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 	}
@@ -672,6 +673,7 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 					{
 						ResultInfo.MountOptions.MountFlags |= FPakMountOptions::EMountFlags::WithSoftReferences;
 					}
+					ResultInfo.OnDemandMountOptions = ConfigMountOptions.OnDemandMountOptions;
 
 					Request->CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 					Request->bInProgress = false;

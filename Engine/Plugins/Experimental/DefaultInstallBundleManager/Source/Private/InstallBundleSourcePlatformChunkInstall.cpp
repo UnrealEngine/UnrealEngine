@@ -550,6 +550,7 @@ void FInstallBundleSourcePlatformChunkInstall::RequestUpdateContent(FRequestUpda
 		{
 			ResultInfo.MountOptions.MountFlags |= FPakMountOptions::EMountFlags::WithSoftReferences;
 		}
+		ResultInfo.OnDemandMountOptions = ConfigMountOptions.OnDemandMountOptions;
 
 		Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 	}
@@ -731,6 +732,7 @@ void FInstallBundleSourcePlatformChunkInstall::OnNamedChunkInstall( const FNamed
 			{
 				ResultInfo.MountOptions.MountFlags |= FPakMountOptions::EMountFlags::WithSoftReferences;
 			}
+			ResultInfo.OnDemandMountOptions = ConfigMountOptions.OnDemandMountOptions;
 
 			Request->CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 		}

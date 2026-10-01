@@ -288,6 +288,10 @@ public:
 	using FChunkAgeBucketTracker = TOnDemandChunkAgeBucketTracker<FChunkAgeBucket>;
 
 	static void OnStartupError(const FResult& Result) IAS_STATISTICS_IMPL()
+	/** Called at startup before the install cache CAS types are configured. Resets stats not associated with a particular CAS. */
+	static void OnInstallCacheInitialize() IAS_STATISTICS_IMPL()
+	/** Called at startup for each configured CAS. Stats are only recorded for configured CAS types. */
+	static void OnCasConfigured(EOnDemandInstallCasType CasType) IAS_STATISTICS_IMPL()
 	static void OnPutChunk(EOnDemandInstallCasType CasType, uint64 ChunkSize) IAS_STATISTICS_IMPL()
 	static void OnFlush(EOnDemandInstallCasType CasType, const FResult& Result, int64 ByteCount, bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnJournalCommit(EOnDemandInstallCasType CasType, const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
