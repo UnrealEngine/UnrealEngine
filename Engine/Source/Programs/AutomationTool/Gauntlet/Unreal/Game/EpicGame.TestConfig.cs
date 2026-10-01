@@ -287,10 +287,19 @@ namespace EpicGame
 					Log.Info(string.Format("Split-tunnel VPN detected (tunnel IP {0}); omitting -multihomehttp so curl routes HTTP per-destination (-multihome stays on the local IP).", CgnatTunnelAddress));
 				}
 
+				bool LocalE2E = Globals.Params.ParseParam("UseE2E");
+
+				if (LocalE2E)
+				{
+					Log.Info("Local E2E pipeline in use (-UseE2E); omitting -multihomehttp so curl can reach the loopback content/data services (-multihome stays on the local IP).");
+				}
+
+				bool OmitMultihomeHttp = SplitTunnel || LocalE2E;
+
 				// Do we need to add the -multihome argument to bind to specific IP?
 				if (ConfigRole.RoleType.IsServer() && !RemoteServer && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedServerIP)))
 				{
-					AppConfig.CommandLine += SplitTunnel
+					AppConfig.CommandLine += OmitMultihomeHttp
 						? string.Format(" -multihome={0}", ServerIP)
 						: string.Format(" -multihome={0} -multihomehttp={0}", ServerIP);
 				}
@@ -300,7 +309,7 @@ namespace EpicGame
 				{
 					if (ConfigRole.Platform == UnrealTargetPlatform.Win64 || ConfigRole.Platform == UnrealTargetPlatform.Mac)
 					{
-						AppConfig.CommandLine += SplitTunnel
+						AppConfig.CommandLine += OmitMultihomeHttp
 							? string.Format(" -multihome={0}", ClientIP)
 							: string.Format(" -multihome={0} -multihomehttp={0}", ClientIP);
 					}
