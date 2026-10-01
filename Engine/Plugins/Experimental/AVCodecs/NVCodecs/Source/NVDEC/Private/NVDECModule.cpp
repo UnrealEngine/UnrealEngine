@@ -129,6 +129,12 @@ public:
 					return FAPI::Get<FNVDEC>().IsValid() && NewDevice->HasContext<FVideoContextCUDA>() && bSupportsCodec;
 				});
 	}
+
+	virtual void ShutdownModule() override
+	{
+		// Otherwise the static FAPI map destroys FNVDEC after GLog and possibly after this module is unloaded.
+		FAPI::Shutdown<FNVDEC>();
+	}
 };
 
 IMPLEMENT_MODULE(FNVDECModule, NVDEC);

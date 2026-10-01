@@ -69,15 +69,16 @@ void* FGenericPlatformProcess::GetDllExport( void* DllHandle, const TCHAR* ProcN
 	return NULL;
 }
 
+// Import-table hooking is Windows-only, so other platforms always land here; not worth a warning.
 int32 FGenericPlatformProcess::HookDllAllocators(void* DllHandle, FName Tag, FPlatformMemoryHooks& State)
 {
-	UE_LOGF(LogHAL, Warning, "FPlatformProcess::HookDllAllocators not implemented on this platform");
+	UE_LOGF(LogHAL, Log, "FPlatformProcess::HookDllAllocators not implemented on this platform");
 	return 0;
 }
 
 int32 FGenericPlatformProcess::UnhookDllAllocators(void* DllHandle, FPlatformMemoryHooks& State)
 {
-	UE_LOGF(LogHAL, Warning, "FPlatformProcess::UnhookDllAllocators not implemented on this platform");
+	UE_LOGF(LogHAL, Log, "FPlatformProcess::UnhookDllAllocators not implemented on this platform");
 	return 0;
 }
 

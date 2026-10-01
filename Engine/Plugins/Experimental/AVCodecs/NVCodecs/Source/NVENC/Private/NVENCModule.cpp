@@ -303,6 +303,12 @@ public:
 		}
 #endif // AVCODECS_USE_D3D
 	}
+
+	virtual void ShutdownModule() override
+	{
+		// Otherwise the static FAPI map destroys FNVENC after GLog and possibly after this module is unloaded.
+		FAPI::Shutdown<FNVENC>();
+	}
 };
 
 IMPLEMENT_MODULE(FNVENCModule, NVENC);
