@@ -13,42 +13,9 @@
 #include "UObject/PropertyStateTracking.h"
 #endif
 
-namespace UE::CoreUObject::Private
+namespace UE::CoreUObject
 {
-	template <typename OldIntType>
-	void ConvertIntValueToEnumProperty(OldIntType OldValue, FEnumProperty* EnumProp, FNumericProperty* UnderlyingProp, UEnum* Enum, void* Obj)
-	{
-		using LargeIntType = std::conditional_t<TIsSigned<OldIntType>::Value, int64, uint64>;
-
-		LargeIntType NewValue = OldValue;
-		if (!UnderlyingProp->CanHoldValue(NewValue) || !Enum->IsValidEnumValueOrBitfield(NewValue))
-		{
-			NewValue = Enum->HasAnyEnumFlags(EEnumFlags::Flags) ? 0 : Enum->GetMaxEnumValue();
-
-			UE_LOGF(
-				LogClass,
-				Warning,
-				"Failed to find valid enum value '%ls' for enum type '%ls' when converting property '%ls' during property loading - setting to '%ls'",
-				*LexToString(OldValue),
-				*Enum->GetName(),
-				*EnumProp->GetName(),
-				*Enum->GetNameByValue(NewValue).ToString()
-			);
-		}
-
-		UnderlyingProp->SetIntPropertyValue(Obj, NewValue);
-	}
-
-	template <typename OldIntType>
-	void ConvertIntToEnumProperty(FStructuredArchive::FSlot Slot, FEnumProperty* EnumProp, FNumericProperty* UnderlyingProp, UEnum* Enum, void* Obj)
-	{
-		OldIntType OldValue;
-		Slot << OldValue;
-
-		ConvertIntValueToEnumProperty(OldValue, EnumProp, UnderlyingProp, Enum, Obj);
-	}
-
-	const TCHAR* ImportEnumFromBuffer(UEnum* Enum, const FProperty* PropertyToSet, const FNumericProperty* UnderlyingProp, const TCHAR* PropertyClassName, const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, FOutputDevice* ErrorText)
+	const TCHAR* ParseEnumValueFromBuffer(UEnum* Enum, const TCHAR* PropertyClassName, const TCHAR* Buffer, int64& OutEnumValue, FOutputDevice* ErrorText)
 	{
 		if (!Buffer)
 		{
@@ -107,12 +74,61 @@ namespace UE::CoreUObject::Private
 				SerializedObject = LoadContext->SerializedObject;
 			}
 			const bool bIsNativeOrLoaded = (!Enum->HasAnyFlags(RF_WasLoaded) || Enum->HasAnyFlags(RF_LoadCompleted));
-			ErrorText->Logf(ELogVerbosity::Warning, TEXT("%s: In asset '%s', there is an enum property of type '%s' with an invalid value of '%s' - %s"), 
+			ErrorText->Logf(ELogVerbosity::Warning, TEXT("%s: In asset '%s', there is an enum property of type '%s' with an invalid value of '%s' - %s"),
 				PropertyClassName,
-				*GetPathNameSafe(SerializedObject ? SerializedObject : FUObjectThreadContext::Get().ConstructedObject), 
-				*Enum->GetName(), 
+				*GetPathNameSafe(SerializedObject ? SerializedObject : FUObjectThreadContext::Get().ConstructedObject),
+				*Enum->GetName(),
 				*Temp,
 				bIsNativeOrLoaded ? TEXT("loaded") : TEXT("not loaded"));
+			return nullptr;
+		}
+
+		OutEnumValue = EnumValue;
+		return Buffer;
+	}
+}
+
+namespace UE::CoreUObject::Private
+{
+	template <typename OldIntType>
+	void ConvertIntValueToEnumProperty(OldIntType OldValue, FEnumProperty* EnumProp, FNumericProperty* UnderlyingProp, UEnum* Enum, void* Obj)
+	{
+		using LargeIntType = std::conditional_t<TIsSigned<OldIntType>::Value, int64, uint64>;
+
+		LargeIntType NewValue = OldValue;
+		if (!UnderlyingProp->CanHoldValue(NewValue) || !Enum->IsValidEnumValueOrBitfield(NewValue))
+		{
+			NewValue = Enum->HasAnyEnumFlags(EEnumFlags::Flags) ? 0 : Enum->GetMaxEnumValue();
+
+			UE_LOGF(
+				LogClass,
+				Warning,
+				"Failed to find valid enum value '%ls' for enum type '%ls' when converting property '%ls' during property loading - setting to '%ls'",
+				*LexToString(OldValue),
+				*Enum->GetName(),
+				*EnumProp->GetName(),
+				*Enum->GetNameByValue(NewValue).ToString()
+			);
+		}
+
+		UnderlyingProp->SetIntPropertyValue(Obj, NewValue);
+	}
+
+	template <typename OldIntType>
+	void ConvertIntToEnumProperty(FStructuredArchive::FSlot Slot, FEnumProperty* EnumProp, FNumericProperty* UnderlyingProp, UEnum* Enum, void* Obj)
+	{
+		OldIntType OldValue;
+		Slot << OldValue;
+
+		ConvertIntValueToEnumProperty(OldValue, EnumProp, UnderlyingProp, Enum, Obj);
+	}
+
+	const TCHAR* ImportEnumFromBuffer(UEnum* Enum, const FProperty* PropertyToSet, const FNumericProperty* UnderlyingProp, const TCHAR* PropertyClassName, const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, FOutputDevice* ErrorText)
+	{
+		int64 EnumValue = 0;
+		Buffer = ParseEnumValueFromBuffer(Enum, PropertyClassName, Buffer, EnumValue, ErrorText);
+		if (!Buffer)
+		{
 			return nullptr;
 		}
 

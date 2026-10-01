@@ -452,7 +452,7 @@ TEST_CASE("FBindableEnum.NoBindingReturnsValue", "[UAF][unit][MustPass]")
 TEST_CASE("FBindableEnum.VariableBindingResolvesValue", "[UAF][unit][MustPass]")
 {
 	auto [Owner, Ref] = MakeOwnerAndRef("EnumVar");
-	REQUIRE(Owner.SetVariable(Ref, (uint8)EUAFTestEnum::ValueB) == EPropertyBagResult::Success);
+	REQUIRE(Owner.SetVariable(Ref, EUAFTestEnum::ValueB) == EPropertyBagResult::Success);
 
 	FBindableEnum Field;
 	Field.SetConstantValue((int32)EUAFTestEnum::ValueA);
@@ -483,7 +483,7 @@ TEST_CASE("FBindableEnum.VariableBinding_SmallEnum_DoesNotOverread", "[UAF][unit
 	// Verify the resolved value only reads the 1-byte source and zero-fills the rest,
 	// rather than reading 4 bytes from a 1-byte property (which would overread).
 	auto [Owner, Ref] = MakeOwnerAndRef("EnumVar");
-	REQUIRE(Owner.SetVariable(Ref, (uint8)EUAFTestEnum::ValueC) == EPropertyBagResult::Success);
+	REQUIRE(Owner.SetVariable(Ref, EUAFTestEnum::ValueC) == EPropertyBagResult::Success);
 
 	// Pre-fill ConstantValue with a sentinel that would be visible if upper bytes leak through
 	FBindableEnum Field;

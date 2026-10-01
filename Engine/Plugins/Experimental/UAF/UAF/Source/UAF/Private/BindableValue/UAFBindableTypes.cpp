@@ -2,6 +2,9 @@
 
 #include "BindableValue/UAFBindableTypes.h"
 
+#include "Misc/AsciiSet.h"
+#include "Misc/NotNull.h"
+#include "Misc/OutputDeviceNull.h"
 #include "UAFAssetInstance.h"
 #include "Misc/Parse.h"
 #include "Param/ParamType.h"
@@ -1129,6 +1132,98 @@ static void AdvancePastStructText(const TCHAR*& Buffer)
 	Buffer += UE::UAF::Private::GetStructTextLength(Buffer);
 }
 
+static constexpr FAsciiSet WhitespaceCharacters(" \t\r\n\v\f");
+
+// Returns true if Buffer holds a plain value that was saved before the property became a bindable.
+// For example a float saved as "0.2" that is now loaded into an FBindableFloat.
+// Bindable text is always "(Field=...)" where Field is one of the bindable's own properties.
+// Anything else is a plain value.
+static bool IsPlainValueText(TNotNull<const UScriptStruct*> BindableStruct, const TCHAR* Buffer)
+{
+	Buffer = FAsciiSet::Skip(Buffer, WhitespaceCharacters);
+	if (*Buffer == TCHAR('\0') || *Buffer == TCHAR(')') || *Buffer == TCHAR(','))
+	{
+		return false;
+	}
+
+	// Text without brackets, like "0.2" or "ValueC", can only be a plain value.
+	if (*Buffer != TCHAR('('))
+	{
+		return true;
+	}
+
+	// Text in brackets is a plain struct value if its first field is not one of the bindable's properties.
+	// A plain struct whose first field has the same name as a bindable property, such as ConstantValue, is read as bindable text.
+	const TCHAR* FieldNameStart = FAsciiSet::Skip(Buffer + 1, WhitespaceCharacters);
+	TStringBuilder<64> FieldNameText;
+	const TCHAR* FieldNameEnd = FPropertyHelpers::ReadToken(FieldNameStart, FieldNameText);
+	if (FieldNameEnd == nullptr || FieldNameEnd == FieldNameStart || FieldNameText.ToView() == BindingPropertyName)
+	{
+		return false;
+	}
+
+	const FName FieldName(FieldNameText.ToView(), FNAME_Find);
+	return FieldName.IsNone() || BindableStruct->FindPropertyByName(FieldName) == nullptr;
+}
+
+// Imports a plain value straight into the bindable's ConstantValue property.
+// Returns the text after the value, or nullptr on failure.
+static const TCHAR* ImportPlainValueText(FBindableValueBase& Bindable, TNotNull<const FProperty*> ConstantValueProperty,
+	const TCHAR* Buffer, UObject* Parent, int32 PortFlags, TNotNull<FOutputDevice*> ErrorText)
+{
+	return ConstantValueProperty->ImportText_InContainer(Buffer, &Bindable, Parent, PortFlags, ErrorText);
+}
+
+// ImportPlainValueText overload for FBindableEnum.
+// The old value is an enum entry name, which the int32 ConstantValue property cannot import.
+// The text has no enum type name, so EnumClass must already be set, for example by the owner's initializer.
+static const TCHAR* ImportPlainValueText(FBindableEnum& Bindable, TNotNull<const FProperty*>,
+	const TCHAR* Buffer, UObject*, int32, TNotNull<FOutputDevice*> ErrorText)
+{
+	UEnum* EnumClass = Bindable.GetEnumClass();
+	if (EnumClass == nullptr)
+	{
+		TStringBuilder<64> Token;
+		FPropertyHelpers::ReadToken(FAsciiSet::Skip(Buffer, WhitespaceCharacters), Token, /*bDottedNames=*/true);
+		ErrorText->Logf(ELogVerbosity::Warning, TEXT("ImportText (FBindableEnum): No EnumClass to resolve plain value '%s'"), *Token);
+		return nullptr;
+	}
+
+	int64 EnumValue = 0;
+	const TCHAR* Result = UE::CoreUObject::ParseEnumValueFromBuffer(EnumClass, TEXT("FBindableEnum"), Buffer, EnumValue, ErrorText);
+	if (Result != nullptr)
+	{
+		Bindable.SetConstantValue(static_cast<int32>(EnumValue));
+	}
+	return Result;
+}
+
+// ImportPlainValueText overload for FBindableStruct.
+// An old struct value has no type name, which the FInstancedStruct ConstantValue property needs, so it is imported as StructClass.
+// Unlike SerializeFromMismatchedTag, this cannot detect that the struct type has changed, so StructClass must already be the saved type.
+// Structs with a native ImportTextItem, such as FGuid, read their own text even when it has no brackets.
+static const TCHAR* ImportPlainValueText(FBindableStruct& Bindable, TNotNull<const FProperty*>,
+	const TCHAR* Buffer, UObject* Parent, int32 PortFlags, TNotNull<FOutputDevice*> ErrorText)
+{
+	Buffer = FAsciiSet::Skip(Buffer, WhitespaceCharacters);
+
+	UScriptStruct* StructClass = Bindable.GetStructClass();
+	if (StructClass == nullptr)
+	{
+		ErrorText->Logf(ELogVerbosity::Warning, TEXT("ImportText (FBindableStruct): No StructClass to resolve plain value"));
+		return nullptr;
+	}
+
+	FInstancedStruct Value;
+	Value.InitializeAs(StructClass);
+	const TCHAR* Result = StructClass->ImportText(Buffer, Value.GetMutableMemory(), Parent, PortFlags, ErrorText, StructClass->GetName());
+	if (Result != nullptr)
+	{
+		Bindable.SetConstantValue(MoveTemp(Value));
+	}
+	return Result;
+}
+
 bool FBindableValueBase::ImportBindingText(const TCHAR*& Buffer, TUniquePtr<FUAFPropertyBinding>& OutBinding, int32 PortFlags)
 {
 	// Only THIS struct's own top-level __Binding counts: the Buffer may continue with sibling properties of a parent
@@ -1209,6 +1304,19 @@ bool FBindableValueBase::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags,
 	bool StructType::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, \
 		UObject* Parent, FOutputDevice* ErrorText) \
 	{ \
+		if (IsPlainValueText(StructType::StaticStruct(), Buffer)) \
+		{ \
+			static const FProperty* ConstantValueProperty = StructType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(StructType, ConstantValue)); \
+			FOutputDeviceNull NullErrorText; \
+			const TCHAR* Result = ImportPlainValueText(*this, ConstantValueProperty, Buffer, Parent, PortFlags, ErrorText ? ErrorText : &NullErrorText); \
+			if (Result == nullptr) \
+			{ \
+				return false; \
+			} \
+			Binding.Reset(); \
+			Buffer = Result; \
+			return true; \
+		} \
 		ImportBindingText(Buffer, Binding, PortFlags); \
 		FString CleanText = RemoveBindingFromText(Buffer); \
 		const TCHAR* CleanPtr = *CleanText; \
