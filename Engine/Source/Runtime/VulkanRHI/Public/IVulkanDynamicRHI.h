@@ -32,6 +32,21 @@ struct FVulkanRHIExternalImageDeleteCallbackInfo
 };
 
 
+// Core Vulkan feature and property structures handed to FVulkanRHIExternalDeviceExtensionBase::CoreCallback().
+// A pointer is null when the instance API version is below the structure's Vulkan version.
+struct FVulkanRHICoreFeaturesAndProperties
+{
+	const VkPhysicalDeviceVulkan11Features* Features11 = nullptr;
+	const VkPhysicalDeviceVulkan12Features* Features12 = nullptr;
+	const VkPhysicalDeviceVulkan13Features* Features13 = nullptr;
+	const VkPhysicalDeviceVulkan14Features* Features14 = nullptr;
+
+	const VkPhysicalDeviceVulkan11Properties* Properties11 = nullptr;
+	const VkPhysicalDeviceVulkan12Properties* Properties12 = nullptr;
+	const VkPhysicalDeviceVulkan13Properties* Properties13 = nullptr;
+	const VkPhysicalDeviceVulkan14Properties* Properties14 = nullptr;
+};
+
 // Base class used for external code (such as plugins) to enable extensions in the Vulkan RHI. The lifetime is managed through the use of TSharedRef.
 // Basic usage:  Using this as a base class, pass in the ExtensionName and overload GetFeaturesStruct() to return the extension specific features struct.
 // IMPORTANT:    Make sure the feature struct has its sType correctly set and pNext to NULL.
@@ -54,10 +69,16 @@ struct FVulkanRHIExternalImageDeleteCallbackInfo
 // - FeaturesCallback() / PropertiesCallback() are called after those property structures are filled.  
 // - If inspection of the features and/or properties reveals the extension should not be loaded, the callbacks should return false.
 // - If the extension is already handled by the engine or loaded by another plugin, DuplicateCallback() will be called.
+// - If the extension was promoted to core Vulkan, pass the promoting version as InPromotedVersion (eg VK_API_VERSION_1_3).  When the instance runs at
+//   that version or above with r.Vulkan.UseCoreStructs enabled, the extension is used as core: it is not added to the device, the extension structures
+//   are neither queried nor passed to device creation, and CoreCallback() replaces FeaturesCallback() / PropertiesCallback().
 class FVulkanRHIExternalDeviceExtensionBase : public TSharedFromThis<FVulkanRHIExternalDeviceExtensionBase>
 {
 public:
-	FVulkanRHIExternalDeviceExtensionBase(const ANSICHAR* InExtensionName) : ExtensionName(InExtensionName) {}
+	FVulkanRHIExternalDeviceExtensionBase(const ANSICHAR* InExtensionName, uint32 InPromotedVersion = UINT32_MAX)
+		: ExtensionName(InExtensionName)
+		, PromotedVersion(InPromotedVersion)
+	{}
 	virtual ~FVulkanRHIExternalDeviceExtensionBase() {}
 
 	// Returns a pointer to the extension's feature structure
@@ -75,8 +96,15 @@ public:
 	// Callback if the extension is found to be a duplicate (already loaded by the engine or other plugin).
 	virtual void DuplicateCallback() {}
 
+	// Callback when the extension is used as core Vulkan instead of being enabled as an extension (see PromotedVersion).
+	// NOTE: Extension entry points must then be loaded under their core names.
+	virtual void CoreCallback(const FVulkanRHICoreFeaturesAndProperties& CoreFeaturesAndProperties) {}
+
 	// Name of the extension to be loaded
 	const FAnsiString ExtensionName;
+
+	// Vulkan version that promoted the extension to core (eg VK_API_VERSION_1_3), or UINT32_MAX if it was never promoted
+	const uint32 PromotedVersion;
 };
 
 enum class EVulkanRHIRunOnQueueType

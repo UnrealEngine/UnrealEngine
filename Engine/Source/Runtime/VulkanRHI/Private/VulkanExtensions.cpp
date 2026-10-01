@@ -3346,7 +3346,7 @@ class FVulkanExternalDeviceExtensionWrapper : public FVulkanDeviceExtension
 {
 public: 
 	FVulkanExternalDeviceExtensionWrapper(FVulkanDevice* InDevice, TSharedRef<FVulkanRHIExternalDeviceExtensionBase> InExternalDeviceExtensionBase)
-		: FVulkanDeviceExtension(InDevice, *InExternalDeviceExtensionBase->ExtensionName, VULKAN_EXTENSION_ENABLED)
+		: FVulkanDeviceExtension(InDevice, *InExternalDeviceExtensionBase->ExtensionName, VULKAN_EXTENSION_ENABLED, InExternalDeviceExtensionBase->PromotedVersion)
 		, ExternalDeviceExtensionBase(InExternalDeviceExtensionBase)
 	{
 	}
@@ -3395,6 +3395,33 @@ public:
 			FeaturesStruct->pNext = (VkBaseOutStructure*)DeviceCreateInfo.pNext;
 			DeviceCreateInfo.pNext = FeaturesStruct;
 		}
+	}
+
+	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		// The core structures are only present up to the instance API version
+		const uint32 ApiVersion = GVulkanRHI->GetApiVersion();
+
+		FVulkanRHICoreFeaturesAndProperties CoreFeaturesAndProperties;
+		if (ApiVersion >= VK_API_VERSION_1_2)
+		{
+			CoreFeaturesAndProperties.Features11 = &PhysicalDeviceFeatures.GetCore11();
+			CoreFeaturesAndProperties.Features12 = &PhysicalDeviceFeatures.GetCore12();
+			CoreFeaturesAndProperties.Properties11 = &PhysicalDeviceProperties.GetCore11();
+			CoreFeaturesAndProperties.Properties12 = &PhysicalDeviceProperties.GetCore12();
+		}
+		if (ApiVersion >= VK_API_VERSION_1_3)
+		{
+			CoreFeaturesAndProperties.Features13 = &PhysicalDeviceFeatures.GetCore13();
+			CoreFeaturesAndProperties.Properties13 = &PhysicalDeviceProperties.GetCore13();
+		}
+		if (ApiVersion >= VK_API_VERSION_1_4)
+		{
+			CoreFeaturesAndProperties.Features14 = &PhysicalDeviceFeatures.GetCore14();
+			CoreFeaturesAndProperties.Properties14 = &PhysicalDeviceProperties.GetCore14();
+		}
+
+		ExternalDeviceExtensionBase->CoreCallback(CoreFeaturesAndProperties);
 	}
 
 private:
