@@ -186,17 +186,19 @@ public:
 	/**
 	 * Returns a unique identifier for the object itself.
 	 *
-	 * When the payload is backed by a package on disk, the returned value is the persisted
-	 * BulkDataId deterministically salted with the owning package's name, so that duplicates of a
-	 * package (e.g. branch copies made in revision control, which duplicate the persisted id)
-	 * still get unique identifiers. Instances without a package backing (memory-only payloads,
-	 * or payloads that have been virtualized) return the persisted BulkDataId unchanged.
+	 * When the bulkdata belongs to a package and that association is currently captured, the returned
+	 * value is the persisted BulkDataId deterministically salted with the owning package's name, so
+	 * that duplicates of a package (e.g. branch copies made in revision control, which duplicate the
+	 * persisted id) still get unique identifiers. This applies whether the payload itself is stored in
+	 * the package file or has been virtualized. When the association is not captured the persisted
+	 * BulkDataId is returned unchanged: this covers memory-only instances (never saved to a package)
+	 * and loads that could not lazy-load, which do not retain a package path (see PackagePath).
 	 *
 	 * The value is a pure function of the persisted id and the package association, so it is
-	 * stable across sessions, but it changes whenever that association changes: the first save
-	 * of a new asset, a save into a differently named package, or virtualization of the payload
-	 * (which drops the package backing). Do not persist it as a long-lived reference; the
-	 * BulkDataRegistry re-keys its entry at each of these transitions.
+	 * stable across sessions and across virtualization, but it changes when the association
+	 * changes: the first save of a new asset, or a save into a differently named package. Do not
+	 * persist it as a long-lived reference; the BulkDataRegistry re-keys its entry at each of
+	 * these transitions.
 	 */
 	COREUOBJECT_API FGuid GetIdentifier() const;
 
@@ -575,15 +577,23 @@ private:
 	/** Length of the payload in bytes */
 	int64 PayloadSize = 0;
 
-	//---- The remaining members are used when the payload is not virtualized.
-	
+	//---- AttachedAr and OffsetInFile are used when the payload is not virtualized.
+
 	/** The archive representing the file on disk containing the payload (if there is one), we keep the pointer so that the bulkdata object can be detached if needed. */
 	FArchive* AttachedAr = nullptr;
 
 	/** Offset of the payload in the file that contains it (INDEX_NONE if the payload does not come from a file)*/
 	int64 OffsetInFile = INDEX_NONE;
 
-	/** PackagePath containing the payload (this will be empty if the payload does not come from PackageResourceManager)*/
+	/**
+	 * The package the bulkdata belongs to. For non-virtualized payloads this is also where the payload
+	 * bytes are loaded from, so it is only retained when the payload can be lazy-loaded; it is empty for
+	 * memory-only payloads and for loads that read the payload immediately instead of lazy-loading. For
+	 * virtualized payloads it records the package association only (the package-name-salted identifier
+	 * depends on it) and the bytes are accessed through the virtualization system. Because the identifier
+	 * salt is keyed off this field, it is empty in the immediate-load case above and GetIdentifier() then
+	 * returns the unsalted persisted id.
+	 */
 	FPackagePath PackagePath;
 
 	/** A 32bit bitfield of flags */

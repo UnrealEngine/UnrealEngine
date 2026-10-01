@@ -1175,9 +1175,43 @@ void FEditorBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAllowRegiste
 				}
 			}
 			
-			if (IsStoredInPackageTrailer(UpdatedFlags) && IsDataVirtualized(UpdatedFlags))
+			if (IsDataVirtualized(UpdatedFlags))
 			{
-				LinkerSave->PackageTrailerBuilder->AddVirtualizedPayload(PayloadContentId, PayloadSize);
+				if (IsStoredInPackageTrailer(UpdatedFlags))
+				{
+					LinkerSave->PackageTrailerBuilder->AddVirtualizedPayload(PayloadContentId, PayloadSize);
+				}
+
+				// No payload is written for an already-virtualized bulkdata, so none of the payload
+				// serialization paths register a post-save callback. Register one here to handle
+				// resalting the bulkdata id if the package is saved into a different package name. This
+				// covers both the package-trailer and the legacy (no trailer builder) serialization
+				// paths; without it, a save-as on the legacy path would leave PackagePath - and so the
+				// salted identifier - keyed to the old package name.
+				if (LinkerSave != nullptr && !LinkerSave->GetFilename().IsEmpty())
+				{
+					auto OnSavePackage = [this, Owner](const FPackagePath& InPackagePath, FObjectPostSaveContext ObjectSaveContext)
+					{
+						if (!ObjectSaveContext.IsUpdatingLoadedPath())
+						{
+							return;
+						}
+
+						UE::TUniqueLock _(this->Mutex);
+
+						if (this->PackagePath.GetPackageName() != InPackagePath.GetPackageName())
+						{
+							this->Unregister();
+						}
+
+						this->PackagePath = InPackagePath;
+
+						// Update our information in the registry
+						UpdateRegistrationData(Owner, TEXT("Serialize/VirtualizedPayload"), false /* bAllowUpdateId */);
+					};
+
+					LinkerSave->PostSaveCallbacks.Add(MoveTemp(OnSavePackage));
+				}
 			}
 
 			/** Beyond this point UpdatedFlags will be modified to avoid serializing some flags */
@@ -1253,7 +1287,15 @@ void FEditorBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAllowRegiste
 			checkf(!(IsDataVirtualized() && IsReferencingByPackagePath()), TEXT("Payload cannot be both virtualized and a reference"));
 			checkf(!IsDataVirtualized() || OffsetInFile == INDEX_NONE, TEXT("Virtualized payloads should have an invalid offset"));
 			
-			if (!IsDataVirtualized())
+			if (IsDataVirtualized())
+			{
+				// Virtualized payloads have no local file to attach to, but the package association is
+				// still captured: GetIdentifier() salts with the owning package name and the
+				// BulkDataRegistry serializes it into its shared cache values. Without this, duplicated
+				// ids across package copies fall back to registration-order-dependent collision handling.
+				PackagePath = FindPackagePath(Owner, Ar);
+			}
+			else
 			{
 				// If we can lazy load then find the PackagePath, otherwise we will want to serialize immediately.
 				FArchive* CacheableArchive = Ar.GetCacheableArchive();
@@ -1365,6 +1407,14 @@ bool FEditorBulkData::CanSaveForRegistry() const
 FCompressedBuffer FEditorBulkData::LoadFromDisk() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FEditorBulkData::LoadFromDisk);
+
+	if (IsDataVirtualized())
+	{
+		// A virtualized payload's PackagePath records its package association for identity purposes;
+		// the package file does not contain the payload bytes. Callers must route through PullData.
+		UE_LOGF(LogSerialization, Error, "Cannot load a virtualized payload from disk!");
+		return FCompressedBuffer();
+	}
 
 	if (PackagePath.IsEmpty())
 	{
@@ -1669,22 +1719,15 @@ void FEditorBulkData::PushData(const FPackagePath& InPackagePath)
 		// TODO: We could make the storage type a config option?
 		if (VirtualizationSystem.PushData(PayloadContentId, PayloadToPush, InPackagePath.GetPackageName(), UE::Virtualization::EStorageType::Cache))
 		{
-			// Emptying PackagePath below changes the package-name-salted identifier, so unregister
-			// under the old identifier and let UpdateRegistrationData re-register under the new one;
-			// the lock keeps the transition atomic for concurrent GetIdentifier() readers.
 			UE::TUniqueLock _(Mutex);
-			if (!PackagePath.IsEmpty())
-			{
-				Unregister();
-			}
 
 			EnumAddFlags(Flags, EFlags::IsVirtualized);
 			EnumRemoveFlags(Flags, EFlags::ReferencesLegacyFile | EFlags::ReferencesWorkspaceDomain | EFlags::LegacyFileIsCompressed);
 			check(!EnumHasAnyFlags(Flags, EFlags::LegacyKeyWasGuidDerived)); // Removed by UpdateKeyIfNeeded
 
-			// Clear members associated with non-virtualized data and release the in-memory
-			// buffer.
-			PackagePath.Empty();
+			// PackagePath is deliberately kept: virtualized payloads retain their package association
+			// for the package-name-salted identifier, matching what a reload of the saved package
+			// produces, so the identifier is stable across virtualization.
 			OffsetInFile = INDEX_NONE;
 
 			// Update our information in the registry
@@ -1748,7 +1791,7 @@ bool FEditorBulkData::CanUnloadData() const
 
 bool FEditorBulkData::CanLoadDataFromDisk() const
 {
-	return !PackagePath.IsEmpty() && !EnumHasAnyFlags(Flags, EFlags::WasDetached);
+	return !IsDataVirtualized() && !PackagePath.IsEmpty() && !EnumHasAnyFlags(Flags, EFlags::WasDetached);
 }
 
 bool FEditorBulkData::IsMemoryOnlyPayload() const
@@ -1856,8 +1899,8 @@ FGuid FEditorBulkData::GetIdentifier() const
 	// Salt the identifier with the owning package name so that duplicates of a package (e.g. branch
 	// copies made in revision control, which duplicate the persisted BulkDataId) still get unique,
 	// registration-order-independent identifiers. See CreatePackageNameSaltedGuid for details.
-	// Instances without a PackagePath (memory-only payloads, virtualized payloads, or loads that
-	// could not lazy-load) return the persisted id unchanged.
+	// Instances without a PackagePath (memory-only payloads, or loads that could not lazy-load)
+	// return the persisted id unchanged.
 	if (BulkDataId.IsValid() && !PackagePath.IsEmpty())
 	{
 		return CreatePackageNameSaltedGuid(BulkDataId, PackagePath);
@@ -2009,10 +2052,20 @@ void FEditorBulkData::SerializeToPackageTrailer(FLinkerSave& LinkerSave, FCompre
 					else
 					{
 						// If the payload offset we are given is INDEX_NONE it means that the payload was discarded as there was an identical
-						// virtualized entry and the virtualized version takes priority. Since we know that the payload is in the 
+						// virtualized entry and the virtualized version takes priority. Since we know that the payload is in the
 						// virtualization system at this point we can set the virtualization flag allowing us to unload any existing payload
 						// in memory to help reduce bloat.
 						EnumAddFlags(this->Flags, EFlags::IsVirtualized);
+
+						// Virtualized payloads keep their package association for the package-name-salted
+						// identifier, matching what a reload of the saved package produces. Re-key the
+						// registry entry if the owning package changed.
+						if (this->PackagePath.GetPackageName() != InPackagePath.GetPackageName())
+						{
+							this->Unregister();
+						}
+
+						this->PackagePath = InPackagePath;
 					}
 				}
 
@@ -2456,7 +2509,11 @@ FEditorBulkData::EFlags FEditorBulkData::BuildFlagsForSerialization(FArchive& Ar
 		// that the package has saved.
 
 		bool bIsReferencingByPackagePath = IsReferencingByPackagePath(UpdatedFlags);
-		bool bCanKeepFileDataByReference = bIsReferencingByPackagePath || !PackagePath.IsEmpty();
+		// A virtualized payload's PackagePath records its package association for identity purposes
+		// only; the package file does not contain the payload bytes, so it can never be kept by
+		// file reference.
+		bool bCanKeepFileDataByReference = bIsReferencingByPackagePath ||
+			(!PackagePath.IsEmpty() && !EnumHasAnyFlags(UpdatedFlags, EFlags::IsVirtualized));
 		if (bKeepFileDataByReference && bCanKeepFileDataByReference)
 		{
 			if (!bIsReferencingByPackagePath)

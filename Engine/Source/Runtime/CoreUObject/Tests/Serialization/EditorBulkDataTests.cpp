@@ -10,6 +10,7 @@
 #include "Async/ParallelFor.h"
 #include "Compression/OodleDataCompression.h"
 #include "Memory/SharedBuffer.h"
+#include "Misc/PackagePath.h"
 #include "Serialization/BulkDataRegistry.h"
 #include "Serialization/EditorBulkData.h"
 #include "Serialization/EditorBulkDataReader.h"
@@ -630,12 +631,11 @@ TEST_CASE("CoreUObject::Serialization::FEditorBulkData::PackageSaltedIdentifiers
 
 	// Builds the byte stream in the format written by SerializeForRegistry and loads a bulkdata
 	// from it, mirroring how the BulkDataRegistry loads its cached copies.
-	auto CreateRegistryBulkData = [&PayloadId](const FGuid& BulkDataId, const FString& InPackageName)
+	auto CreateRegistryBulkData = [&PayloadId](const FGuid& BulkDataId, const FString& InPackageName, uint32 Flags = 0)
 	{
 		TArray<uint8> Bytes;
 		{
 			FMemoryWriter WriterAr(Bytes);
-			uint32 Flags = 0;
 			FGuid Id = BulkDataId;
 			FIoHash ContentId = PayloadId;
 			int64 PayloadSize = 32;
@@ -699,6 +699,19 @@ TEST_CASE("CoreUObject::Serialization::FEditorBulkData::PackageSaltedIdentifiers
 		FEditorBulkData BulkData1 = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"));
 		FEditorBulkData BulkData2 = CreateRegistryBulkData(PersistedId, TEXT("/test/bulkdatasalt/pkga"));
 		CHECK_EQUAL(BulkData1.GetIdentifier(), BulkData2.GetIdentifier());
+	}
+
+	// Through the registry serialization path, a virtualized torn-off copy salts its identifier
+	// identically to a local one: SerializeForRegistry restores PackagePath from the stored package
+	// name regardless of the IsVirtualized flag, and GetIdentifier does not branch on virtualization.
+	// This guards the registry/identifier invariant only; it does not exercise the live Serialize or
+	// PushData paths, which keep PackagePath for virtualized payloads through separate code.
+	{
+		const uint32 VirtualizedFlag = 1 << 0; // FEditorBulkData::EFlags::IsVirtualized
+		FEditorBulkData LocalBulkData = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"));
+		FEditorBulkData VirtualizedBulkData = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"), VirtualizedFlag);
+		CHECK_EQUAL(VirtualizedBulkData.GetIdentifier(), LocalBulkData.GetIdentifier());
+		CHECK_NOT_EQUAL(VirtualizedBulkData.GetIdentifier(), PersistedId);
 	}
 
 	// Copies preserve the identifier (the registry stores torn-off copies of registered bulkdatas)
