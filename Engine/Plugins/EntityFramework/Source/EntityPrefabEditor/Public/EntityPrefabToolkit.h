@@ -45,6 +45,7 @@ namespace verse
 namespace EntityPrefabToolkitLocals
 {
 	class FPrefabEditorWorldNode;
+	class FVerseAccessNode;
 }
 
 /*
@@ -330,6 +331,7 @@ private:
 	bool bNeedsRefresh = true;
 	bool bSelectionDirty = true;
 	bool bRebuildFilters = false;
+	bool bVerseAccessNeedsRefresh = false;
 
 	/**
 	 * Selection is stored in TEDS as the source of truth. To get updated selection, use QuerySelectedEntities()
@@ -349,6 +351,7 @@ private:
 	FDelegateHandle OnActorDestroyedHandle;
 
 	TSharedPtr<EntityPrefabToolkitLocals::FPrefabEditorWorldNode> PrefabEditorWorldNode;
+	TSharedPtr<EntityPrefabToolkitLocals::FVerseAccessNode> VerseAccessNode;
 
 	// Cached counts for the prefab editor, gets recalculated on ModelChanged
 	int32 OutlinerTotalItemCount, OutlinerEntityCount, OutlinerPrefabCount;
