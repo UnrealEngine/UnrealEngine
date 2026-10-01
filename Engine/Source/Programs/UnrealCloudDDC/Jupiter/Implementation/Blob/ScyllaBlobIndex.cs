@@ -204,7 +204,8 @@ public class ScyllaBlobIndex : IBlobIndex
 
 			try
 			{
-				entry = await _mapper.SingleOrDefaultAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ? AND region = ?", ns.ToString(), blobIdentifier.HashData, region);
+				// Only row presence is needed; explicit CQL also avoids per-call SELECT generation.
+				entry = await _mapper.SingleOrDefaultAsync<ScyllaBlobIndexEntry>("SELECT region FROM blob_index_v2 WHERE namespace = ? AND blob_id = ? AND region = ?", ns.ToString(), blobIdentifier.HashData, region);
 			}
 			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{

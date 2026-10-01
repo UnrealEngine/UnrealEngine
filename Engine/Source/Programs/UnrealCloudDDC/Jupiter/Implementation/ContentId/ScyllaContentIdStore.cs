@@ -55,6 +55,8 @@ namespace Jupiter.Implementation
 			{
 				using TelemetrySpan contentIdFetchScope = _tracer.BuildScyllaSpan("ScyllaContentIdStore.FetchContentId").SetAttribute("resource.name", contentId.ToString());
 
+				// Keep the SELECT explicit so the mapper does not regenerate it for each lookup.
+				const string ResolveContentIdQuery = "SELECT chunks, content_id, content_weight FROM content_id WHERE content_id = ? ORDER BY content_weight ASC";
 				const string ConsistentProfile = "local_consistent";
 				const string DefaultProfile = "default";
 				string executionProfile = _settings.CurrentValue.UseConsistentContentIdResolve ? ConsistentProfile : DefaultProfile;
@@ -66,7 +68,7 @@ namespace Jupiter.Implementation
 						if (_scyllaSessionManager.IsScylla)
 						{
 							// lower content_weight means its a better candidate to resolve to
-							foreach (ScyllaContentId? resolvedContentId in await _mapper.FetchAsync<ScyllaContentId>(Cql.New("WHERE content_id = ? ORDER BY content_weight ASC", new ScyllaBlobIdentifier(contentId)).WithExecutionProfile(executionProfile)))
+							foreach (ScyllaContentId? resolvedContentId in await _mapper.FetchAsync<ScyllaContentId>(Cql.New(ResolveContentIdQuery, new ScyllaBlobIdentifier(contentId)).WithExecutionProfile(executionProfile)))
 							{
 								if (resolvedContentId == null)
 								{
@@ -90,7 +92,7 @@ namespace Jupiter.Implementation
 						else
 						{
 							// lower content_weight means its a better candidate to resolve to
-							foreach (CassandraContentId? resolvedContentId in await _mapper.FetchAsync<CassandraContentId>(Cql.New("WHERE content_id = ? ORDER BY content_weight ASC", contentId.HashData).WithExecutionProfile(executionProfile)))
+							foreach (CassandraContentId? resolvedContentId in await _mapper.FetchAsync<CassandraContentId>(Cql.New(ResolveContentIdQuery, contentId.HashData).WithExecutionProfile(executionProfile)))
 							{
 								if (resolvedContentId == null)
 								{
