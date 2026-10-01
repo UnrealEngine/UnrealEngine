@@ -44,6 +44,7 @@ struct FCookSavePackageContext
 	 * but need to keep them referenced.
 	 */
 	TArray<TSharedRef<IPlugin>> EnabledPluginRefPtrs;
+	TRefCountPtr<FBaseGameAssetRegistry> BaseGameAssetRegistry;
 };
 
 } // namespace UE::Cook

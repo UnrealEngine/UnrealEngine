@@ -1170,26 +1170,6 @@ private:
 	/** Print some stats when finishing or cancelling CookByTheBook */
 	void PrintFinishStats();
 
-	/**
-	 * Get all the packages which are listed in asset registry passed in.  
-	 *
-	 * @param AssetRegistryPath path of the assetregistry.bin file to read
-	 * @param bVerifyPackagesExist whether to verify the packages exist on disk.
-	 * @param bSkipUncookedPackages whether to skip over packages that are in the AR but were not cooked/saved
-	 * @param OutPackageDatas out list of packagename/filenames for packages contained in the asset registry file
-	 * @return true if successfully read false otherwise
-	 */
-	bool TryGetAllPackageFilenamesFromAssetRegistryFile(const FString& AssetRegistryPath, bool bVerifyPackagesExist,
-		 bool bSkipUncookedPackages, TArray<UE::Cook::FConstructPackageData>& OutPackageDatas) const;
-	/**
-	 * Try the various files for the basegame AssetRegistry for the given platform and return all the packages in the
-	 * one found.
-	 */
-	bool TryGetAllPackageFilenamesFromBaseGameAssetRegistry(const FString& InPlatformName,
-		const FString& BasedOnReleaseVersion, bool bVerifyPackagesExist, bool bSkipUncookedPackages,
-		TArray<UE::Cook::FConstructPackageData>& OutPackageDatas, TArray<FString>& OutAttemptedNames,
-		FString& OutOriginalSandboxRegistryFilename) const;
-
 	/** Build a map of the package dependencies used by each Map Package. */
 	TMap<FName, TSet<FName>> BuildMapDependencyGraph(const ITargetPlatform* TargetPlatform);
 
@@ -1563,6 +1543,7 @@ private:
 	const ICookedPackageWriter* FindPackageWriter(const ITargetPlatform* TargetPlatform) const;
 	void FindOrCreateSaveContexts(TConstArrayView<const ITargetPlatform*> TargetPlatforms);
 	UE::Cook::FCookSavePackageContext& FindOrCreateSaveContext(const ITargetPlatform* TargetPlatform);
+	UE::Cook::FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform);
 	const UE::Cook::FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform) const;
 	/** Allocate a new FCookSavePackageContext and ICookedPackageWriter for the given platform. */
 	UE::Cook::FCookSavePackageContext* CreateSaveContext(const ITargetPlatform* TargetPlatform);

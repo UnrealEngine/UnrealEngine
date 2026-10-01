@@ -28,13 +28,10 @@
 #include "PlatformInfo.h"
 #include "UObject/ObjectMacros.h"
 
-static FEventRef GPreloadAREvent(EEventMode::ManualReset);
-static FEventRef GPreloadARInfoEvent(EEventMode::ManualReset);
-static FAssetRegistryState GPreloadedARState;
-static FString GPreloadedARPath;
-
 namespace UE::Cook
 {
+
+static TRefCountPtr<FBaseGameAssetRegistry> GPreloadedBaseGameAssetRegistry;
 
 const FString& GetAssetRegistryFilename()
 {
@@ -42,55 +39,238 @@ const FString& GetAssetRegistryFilename()
 	return AssetRegistryFilename;
 }
 
+void FBaseGameAssetRegistry::ClearGlobalPreloads()
+{
+	GPreloadedBaseGameAssetRegistry.SafeRelease();
 }
 
-bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const FString& AssetRegistryPath,
-	bool bVerifyPackagesExist, bool bSkipUncookedPackages,
-	TArray<UE::Cook::FConstructPackageData>& OutPackageDatas) const
+FBaseGameAssetRegistry::~FBaseGameAssetRegistry()
 {
-	using namespace UE::Cook;
+	DestroyEvent();
+}
 
-	UE_SCOPED_COOKTIMER(GetAllPackageFilenamesFromAssetRegistry);
-	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*AssetRegistryPath));
-	if (!Reader)
+void FBaseGameAssetRegistry::DestroyEvent()
+{
+	if (LoadEvent)
 	{
-		return false;
+		LoadEvent->Wait();
+		FPlatformProcess::ReturnSynchEventToPool(LoadEvent);
+		LoadEvent = nullptr;
+	}
+}
+
+void FBaseGameAssetRegistry::SetFileName(FStringView InFileName)
+{
+	FileName = InFileName;
+}
+
+const FString& FBaseGameAssetRegistry::GetFileName() const
+{
+	return FileName;
+}
+
+void FBaseGameAssetRegistry::SetPreloaded()
+{
+	bPreloaded = true;
+}
+
+void FBaseGameAssetRegistry::WaitStateAsync()
+{
+	double Start = FPlatformTime::Seconds();
+	if (LoadEvent)
+	{
+		LoadEvent->Wait();
+		DestroyEvent();
 	}
 
-	// is there a matching preloaded AR?
-	GPreloadARInfoEvent->Wait();
-
-	bool bHadPreloadedAR = false;
-	FAssetRegistryState* LocalState = nullptr;
-	TOptional<FAssetRegistryState> NonPreloadedState;
-	if (AssetRegistryPath == GPreloadedARPath)
+	if (bPreloaded && !bPreloadReviewed)
 	{
-		// make sure the Serialize call is done
-		double Start = FPlatformTime::Seconds();
-		GPreloadAREvent->Wait();
+		bPreloadReviewed = true;
 		double TimeWaiting = FPlatformTime::Seconds() - Start;
 		UE_LOGF(LogCook, Display, "Blocked %.4f ms waiting for AR to finish loading", TimeWaiting * 1000.0);
 
-		// if something went wrong, the num assets may be zero, in which case we do the normal load 
-		bHadPreloadedAR = GPreloadedARState.GetNumAssets() > 0;
-		LocalState = &GPreloadedARState;
+		// if something went wrong, the num assets may be zero, in which case we try the load one more time now.
+		const FAssetRegistryState* LocalState = GetStateInnerNoWait();
+		if (!LocalState || LocalState->GetNumAssets() == 0)
+		{
+			UE_LOGF(LogCook, Warning, "Preloading of the PreloadDevAR failed, trying again...");
+
+			Start = FPlatformTime::Seconds();
+			ClearStateInnerNoWait();
+			LoadStateSyncInnerNoWait();
+			TimeWaiting = FPlatformTime::Seconds() - Start;
+			UE_LOGF(LogCook, Display, "Spent %.4f ms for second load attempt", TimeWaiting * 1000.0);
+		}
 	}
-	else
+}
+
+void FBaseGameAssetRegistry::LoadStateAsync()
+{
+	if (FileName.IsEmpty())
 	{
-		NonPreloadedState.Emplace();
-		LocalState = &NonPreloadedState.GetValue();
+		return;
 	}
 
-	// if we didn't preload an AR, then we need to do a blocking load now
-	if (!bHadPreloadedAR)
 	{
-		LocalState->Serialize(*Reader.Get(), FAssetRegistrySerializationOptions());
+		UE::TUniqueLock ScopeLock(Lock);
+		if (State || bLoadFailed)
+		{
+			return;
+		}
+		if (bLoadStarted)
+		{
+			return;
+		}
+		bLoadStarted = true;
+	}
+	if (!LoadEvent)
+	{
+		LoadEvent = FPlatformProcess::GetSynchEventFromPool(true /* IsManualReset */);
+	}
+	LoadEvent->Reset();
+
+	Async(EAsyncExecution::Thread, [this, LocalFileName=FileName]()
+		{
+			UE_SCOPED_COOKTIMER(GetAllPackageFilenamesFromAssetRegistry);
+			TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*LocalFileName));
+			if (!Reader)
+			{
+				if (IFileManager::Get().FileExists(*LocalFileName))
+				{
+					UE_LOGF(LogCook, Error,
+						"Loading basegame AssetRegistry from %ls failed; the file exists but is not readable.",
+						*LocalFileName);
+				}
+				// else fail silently; in the preload case we log later, and for non-preload we already
+				// checked the file earlier so this is an edge case we don't need to handle.
+
+				{
+					UE::TUniqueLock ScopeLock(Lock);
+					State.Reset();
+					bLoadFailed = true;
+					bLoadStarted = false;
+				}
+
+				check(LoadEvent);
+				LoadEvent->Trigger();
+				return;
+			}
+
+			TUniquePtr<FAssetRegistryState> LocalState = MakeUnique<FAssetRegistryState>();
+			LocalState->Serialize(*Reader.Get(), FAssetRegistrySerializationOptions());
+
+			{
+				UE::TUniqueLock ScopeLock(Lock);
+				State = MoveTemp(LocalState);
+				bLoadFailed = false;
+				bLoadStarted = false;
+			}
+			check(LoadEvent);
+			LoadEvent->Trigger();
+		});
+}
+
+void FBaseGameAssetRegistry::LoadStateSync()
+{
+	WaitStateAsync();
+	LoadStateSyncInnerNoWait();
+}
+
+void FBaseGameAssetRegistry::LoadStateSyncInnerNoWait()
+{
+	if (FileName.IsEmpty())
+	{
+		return;
 	}
 
-	OutPackageDatas.Reset();
+	{
+		UE::TUniqueLock ScopeLock(Lock);
+		if (State || bLoadFailed)
+		{
+			return;
+		}
+		check(!bLoadStarted);
+	}
+
+	UE_SCOPED_COOKTIMER(GetAllPackageFilenamesFromAssetRegistry);
+	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*FileName));
+	if (!Reader)
+	{
+		UE_LOGF(LogCook, Error,
+			"Loading basegame AssetRegistry from %ls failed; the file exists but is not readable.",
+			*FileName);
+		{
+			UE::TUniqueLock ScopeLock(Lock);
+			State.Reset();
+			bLoadFailed = true;
+		}
+		return;
+	}
+
+	TUniquePtr<FAssetRegistryState> LocalState = MakeUnique<FAssetRegistryState>();
+	LocalState->Serialize(*Reader.Get(), FAssetRegistrySerializationOptions());
+
+	{
+		UE::TUniqueLock ScopeLock(Lock);
+		State = MoveTemp(LocalState);
+		bLoadFailed = false;
+	}
+}
+
+const FAssetRegistryState* FBaseGameAssetRegistry::GetState()
+{
+	WaitStateAsync();
+	return GetStateInnerNoWait();
+}
+
+const FAssetRegistryState* FBaseGameAssetRegistry::GetStateInnerNoWait()
+{
+	{
+		UE::TUniqueLock ScopeLock(Lock);
+		check(!bLoadStarted);
+		// Since !bLoadStarted, we know that no asyncthread is trying to access State, so we our caller
+		// can access it outside the lock.
+		return State.Get();
+	}
+}
+
+void FBaseGameAssetRegistry::ClearState()
+{
+	WaitStateAsync();
+	ClearStateInnerNoWait();
+}
+
+void FBaseGameAssetRegistry::ClearStateInnerNoWait()
+{
+	{
+		UE::TUniqueLock ScopeLock(Lock);
+		check(!bLoadStarted);
+		State.Reset();
+		bLoadFailed = false;
+	}
+}
+
+void FBaseGameAssetRegistry::LoadPackageDatas(UCookOnTheFlyServer& COTFS, bool bVerifyPackagesExist,
+	bool bSkipUncookedPackages, const TSet<FName>* RequestedPackages)
+{
+	if (bPackageDatasLoadAttempted)
+	{
+		return;
+	}
+	bPackageDatasLoadAttempted = true;
+
+	LoadStateSync();
+	const FAssetRegistryState* LocalState = GetState();
+	if (!LocalState)
+	{
+		return;
+	}
+	UE_SCOPED_COOKTIMER(GetAllPackageFilenamesFromAssetRegistry);
+
+	PackageDatas.Reset();
 	const int32 NumAssets = LocalState->GetNumAssets();
 
-	auto TryAddPackageFromAssetData = [this, &AssetRegistryPath, bVerifyPackagesExist, bSkipUncookedPackages]
+	auto TryAddPackageFromAssetData = [this, &COTFS, bVerifyPackagesExist, bSkipUncookedPackages]
 	(const FAssetData& RegistryData, FConstructPackageData& OutData)
 		{
 			// bSkipUncookedPackages: callers may want to reevaluate (try cooking again) uncooked packages
@@ -102,7 +282,8 @@ bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const F
 			}
 
 			FName PackageName = RegistryData.PackageName;
-			if (FPackageName::GetPackageMountPoint(PackageName.ToString()).IsNone())
+			TStringBuilder<256> PackageNameStr(InPlace, PackageName);
+			if (FPackageName::GetPackageMountPoint(PackageNameStr).IsNone())
 			{
 				// Skip any packages that are not currently mounted; if we tried to find their FileNames below
 				// we would get log spam
@@ -111,7 +292,7 @@ bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const F
 
 			// For any PackageNames that already have PackageDatas, use their already-recorded FileName to finish
 			// populating the ConstructData.
-			FPackageData* ExistingPackageData = PackageDatas->FindPackageDataByPackageName(PackageName);
+			FPackageData* ExistingPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
 			if (ExistingPackageData)
 			{
 				OutData.PackageName = ExistingPackageData->GetPackageName(); // Might differ in capitalization
@@ -132,13 +313,13 @@ bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const F
 			bool bGeneratedPackage = !!(RegistryData.PackageFlags & PKG_CookGenerated);
 			if (bVerifyPackagesExist && !bGeneratedPackage)
 			{
-				UE_LOGF(LogCook, Warning, "Could not resolve package %ls from %ls", *PackageName.ToString(), *AssetRegistryPath);
+				UE_LOGF(LogCook, Warning, "Could not resolve package %ls from %ls", *PackageName.ToString(), *FileName);
 				return false;
 			}
 			// Do not report generated packages (eg WorldPartition cells) when creating a patch release.
 			// Doing so results in including those packages in the cook, which is a problem for patches.
 			// But reporting generated packages is required when cooking a DLC; we need to know not to cook them.
-			else if (!bGeneratedPackage || IsCookingDLC())
+			else if (!bGeneratedPackage || COTFS.IsCookingDLC())
 			{
 				const bool bContainsMap = !!(RegistryData.PackageFlags & PKG_ContainsMap);
 				PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName, false /* bRequireExists */,
@@ -160,6 +341,29 @@ bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const F
 			}
 		};
 
+	if (RequestedPackages && RequestedPackages->Num() < NumAssets / 2)
+	{
+		// Enumerate all packages in RequestedPackages, ask the LocalState for each one, if it exists
+		// consider whether to keep it.
+		PackageDatas.Reserve(RequestedPackages->Num());
+		for (FName PackageName : *RequestedPackages)
+		{
+			LocalState->EnumerateAssetsByPackageName(PackageName,
+				[this, &TryAddPackageFromAssetData](const FAssetData* RegistryDataPtr)
+				{
+					FConstructPackageData* OutData = &PackageDatas.Emplace_GetRef();
+					if (!TryAddPackageFromAssetData(*RegistryDataPtr, *OutData))
+					{
+						PackageDatas.Pop(EAllowShrinking::No);
+					}
+
+					// Stop iterating after the first asset in the package; we only consider the package data and do
+					// not make any per-asset decisions.
+					return false;
+				});
+		}
+	}
+	else
 	{
 		// Enumerate in parallel all assets from the LocalState and consider whether to keep each one.
 
@@ -172,6 +376,7 @@ bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const F
 			TSet<FName> Names;
 		} UniquePackageNames[UNIQUEPACKAGENAMES_BUCKETS];
 
+
 		TArray<const FAssetData*> StateAssets;
 		StateAssets.Reserve(NumAssets);
 		LocalState->EnumerateAllAssets([&StateAssets](const FAssetData& AssetData)
@@ -183,10 +388,11 @@ bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const F
 		// the number of assets. We check for duplicates in a critical section inside the parallel for and skip the duplicate
 		// work. We remove the entries for the skipped duplicates after the parallel for.
 		// We are iterating over assets instead of packages because it is faster in the parallelfor to do the flat iteration over assets.
-		OutPackageDatas.SetNum(NumAssets);
+		PackageDatas.SetNum(NumAssets);
 		// populate PackageNames in the output array
 		ParallelFor(NumAssets,
-			[&](int32 Index)
+			[this, &TryAddPackageFromAssetData, &StateAssets, &UniquePackageNames, RequestedPackages]
+			(int32 Index)
 			{
 				const FAssetData& RegistryData = *StateAssets[Index];
 
@@ -196,7 +402,7 @@ bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const F
 				bool bPackageAlreadyTested;
 				{
 					FWriteScopeLock ScopeLock(Bucket.Lock);
-					Bucket.Names.FindOrAddByHash(NameHash, RegistryData.PackageName, &bPackageAlreadyTested);
+					Bucket.Names.FindOrAddByHash(NameHash, PackageName, &bPackageAlreadyTested);
 				}
 				if (bPackageAlreadyTested)
 				{
@@ -205,22 +411,34 @@ bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromAssetRegistryFile(const F
 					// only consider the package data and do not make any per-asset decisions.
 					return;
 				}
+				if (RequestedPackages && !RequestedPackages->Contains(PackageName))
+				{
+					return;
+				}
 
-				OutPackageDatas[Index].PackageName = PackageName;
-				TryAddPackageFromAssetData(RegistryData, OutPackageDatas[Index]);
+				TryAddPackageFromAssetData(RegistryData, PackageDatas[Index]);
 			}
 		);
 
-		OutPackageDatas.RemoveAllSwap([](FConstructPackageData& PackageData)
+		PackageDatas.RemoveAllSwap([](FConstructPackageData& PackageData)
 			{
 				return PackageData.NormalizedFileName.IsNone();
 			}, EAllowShrinking::No);
 	}
-	return true;
+
+	UE_LOGF(LogCook, Log, "Loaded assetregistry: %ls", *FileName);
 }
 
-namespace UE::Cook
+void FBaseGameAssetRegistry::ClearPackageDatas()
 {
+	PackageDatas.Empty();
+	bPackageDatasLoadAttempted = false;
+}
+
+const TArray<UE::Cook::FConstructPackageData>& FBaseGameAssetRegistry::GetPackageDatas() const
+{
+	return PackageDatas;
+}
 
 FString FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(const FString& ReleaseVersion,
 	const FString& PlatformName)
@@ -253,38 +471,35 @@ FString FBaseGameAssetRegistry::GetReleaseVersionAssetRegistryPath(const FString
 	return (*ReleasesRoot) / ReleaseVersion / PlatformName;
 }
 
-} // namespace UE::Cook
-
-bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromBaseGameAssetRegistry(const FString& InPlatformName,
-	const FString& BasedOnReleaseVersion, bool bVerifyPackagesExist, bool bSkipUncookedPackages,
-	TArray<UE::Cook::FConstructPackageData>& OutPackageDatas, TArray<FString>& OutAttemptedNames,
-	FString& OutOriginalSandboxRegistryFilename) const
+bool FBaseGameAssetRegistry::TryGetBaseGameAssetRegistryFilename(UCookOnTheFlyServer& COTFS,
+	const FString& InPlatformName, FString& OutFileName, TArray<FString>& OutAttemptedNames)
 {
-	using namespace UE::Cook;
-
 	OutAttemptedNames.Reset();
 
-	FString& FileName = OutOriginalSandboxRegistryFilename;
-	FileName =
-		FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName)
+	const FString& BasedOnReleaseVersion = COTFS.CookByTheBookOptions->BasedOnReleaseVersion;
+	if (BasedOnReleaseVersion.IsEmpty())
+	{
+		return false;
+	}
+
+	FString FileName =
+		GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName)
 		/ TEXT("Metadata")
 		/ GetDevelopmentAssetRegistryFilename();
 	OutAttemptedNames.Add(FileName);
-	bool bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(FileName,
-		bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
-	if (bSucceeded)
+	if (IFileManager::Get().FileExists(*FileName))
 	{
+		OutFileName = FileName;
 		return true;
 	}
 
 	FileName =
-		FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName)
+		GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, InPlatformName)
 		/ GetAssetRegistryFilename();
 	OutAttemptedNames.Add(FileName);
-	bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(FileName,
-		bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
-	if (bSucceeded)
+	if (IFileManager::Get().FileExists(*FileName))
 	{
+		OutFileName = FileName;
 		return true;
 	}
 
@@ -294,13 +509,12 @@ bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromBaseGameAssetRegistry(con
 		for (const PlatformInfo::FTargetPlatformInfo* PlatformFlavor : PlatformInfo->Flavors)
 		{
 			FileName =
-				FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, PlatformFlavor->Name.ToString())
+				GetBasedOnReleaseVersionAssetRegistryPath(BasedOnReleaseVersion, PlatformFlavor->Name.ToString())
 				/ GetAssetRegistryFilename();
 			OutAttemptedNames.Add(FileName);
-			bSucceeded = TryGetAllPackageFilenamesFromAssetRegistryFile(FileName,
-				bVerifyPackagesExist, bSkipUncookedPackages, OutPackageDatas);
-			if (bSucceeded)
+			if (IFileManager::Get().FileExists(*FileName))
 			{
+				OutFileName = MoveTemp(FileName);
 				return true;
 			}
 		}
@@ -308,6 +522,8 @@ bool UCookOnTheFlyServer::TryGetAllPackageFilenamesFromBaseGameAssetRegistry(con
 
 	return false;
 }
+
+} // namespace UE::Cook
 
 void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& BeginContext)
 {
@@ -319,121 +535,208 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 		return;
 	}
 
-	// If we're only cooking the DLC plugin we don't need Development Asset Registry.
+	FString DevelopmentAssetRegistryPlatformOverride;
+	const bool bUsingDevRegistryOverride = FParse::Value(FCommandLine::Get(), TEXT("DevelopmentAssetRegistryPlatformOverride="),
+		DevelopmentAssetRegistryPlatformOverride);
+	TRefCountPtr<FBaseGameAssetRegistry> SharedRegistry;
+	if (bUsingDevRegistryOverride)
+	{
+		// DevelopmentAssetRegistryPlatformOverride is a narrower use case; it requires BasedOnReleaseVersion.
+		check(!CookByTheBookOptions->BasedOnReleaseVersion.IsEmpty());
+
+		FString FileName;
+		TArray<FString> AttemptedNames;
+		if (!FBaseGameAssetRegistry::TryGetBaseGameAssetRegistryFilename(*this,
+			DevelopmentAssetRegistryPlatformOverride, FileName, AttemptedNames))
+		{
+			bool bFatal = !IsCookingDLCPluginOnly();
+
+			FString DiagnosticMessage = FString::Printf(
+				TEXT("Failed to find DevelopmentAssetRegistry. Attempted the following names:\n%s"),
+				*FString::Join(AttemptedNames, TEXT("\n")));
+			FString ExampleFile = FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(
+				CookByTheBookOptions->BasedOnReleaseVersion, DevelopmentAssetRegistryPlatformOverride)
+				/ TEXT("Metadata") / GetAssetRegistryFilename();
+			FString FailureMessage = FString::Printf(
+				TEXT("Could not find based-on AssetRegistry file %s for DevelopmentAssetRegistryPlatformOverride %s. ")
+				TEXT("When cooking DLC, if DevelopmentAssetRegistryPlatformOverride is specified %s is expected to exist under Release/<override>.%s"),
+				*ExampleFile, *DevelopmentAssetRegistryPlatformOverride, *GetAssetRegistryFilename(),
+				bFatal ? TEXT(" Terminating the cook.") : TEXT(""));
+			if (bFatal)
+			{
+				UE_LOGF(LogCook, Warning, "%ls", *DiagnosticMessage);
+				UE_LOGF(LogCook, Fatal, "%ls", *FailureMessage);
+			}
+			else
+			{
+				UE_LOGF(LogCook, Display, "%ls", *DiagnosticMessage);
+				UE_LOGF(LogCook, Display, "%ls", *FailureMessage);
+			}
+		}
+		else
+		{
+			// If we preloaded the AR, point to that existing global, otherwise make a new one.
+			if (GPreloadedBaseGameAssetRegistry && FileName == GPreloadedBaseGameAssetRegistry->GetFileName())
+			{
+				SharedRegistry = GPreloadedBaseGameAssetRegistry;
+			}
+			else
+			{
+				if (GPreloadedBaseGameAssetRegistry)
+				{
+					UE_LOGF(LogCook, Warning,
+						"We Preloaded the baseGame AssetRegistry, but did not use it because the filenames did not match: %ls != %ls.",
+						*FileName, *GPreloadedBaseGameAssetRegistry->GetFileName());
+				}
+				SharedRegistry = MakeRefCount<FBaseGameAssetRegistry>();
+				SharedRegistry->SetFileName(FileName);
+			}
+
+			for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
+			{
+				FCookSavePackageContext& Context = FindOrCreateSaveContext(TargetPlatform);
+				Context.BaseGameAssetRegistry = SharedRegistry;
+			}
+		}
+	}
+	else
+	{
+		if (GPreloadedBaseGameAssetRegistry)
+		{
+			UE_LOGF(LogCook, Error,
+				"We Preloaded the baseGame AssetRegistry, but did not use it because DevelopmentAssetRegistryPlatformOverride is not set during StartCookByTheBook.");
+		}
+
+		for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
+		{
+			FString PlatformName = TargetPlatform->PlatformName();
+
+			FString FileName;
+			TArray<FString> AttemptedNames;
+			if (!FBaseGameAssetRegistry::TryGetBaseGameAssetRegistryFilename(*this,
+				PlatformName, FileName, AttemptedNames))
+			{
+				// AllowUncookedAssetReferences governs references to uncooked assets; it does not permit cooking without
+				// the base manifest, which would silently recook the entire base game into the DLC.
+				const bool bAllowMissingBaseGameAssetRegistry =
+					FParse::Param(FCommandLine::Get(), TEXT("AllowMissingBaseGameAssetRegistry"));
+				bool bFatal = !IsCookingDLCPluginOnly() && !bAllowMissingBaseGameAssetRegistry;
+
+				FString DiagnosticMessage = FString::Printf(
+					TEXT("Failed to find DevelopmentAssetRegistry for platform %s. Attempted the following names:\n%s"),
+					*PlatformName, *FString::Join(AttemptedNames, TEXT("\n")));
+				FString ExampleFile = FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(
+					CookByTheBookOptions->BasedOnReleaseVersion, PlatformName)
+					/ TEXT("Metadata") / GetDevelopmentAssetRegistryFilename();
+				FString FailureMessage = FString::Printf(
+					TEXT("Could not find based-on AssetRegistry file %s for platform %s (all attempted paths are in the warning above). ")
+					TEXT("When cooking DLC, %s is expected to exist under Release/<platform>/Metadata for each platform being cooked. ")
+					TEXT("(Use DevelopmentAssetRegistryPlatformOverride=<PlatformName> to specify an override platform that all platforms should use, ")
+					TEXT("or pass -AllowMissingBaseGameAssetRegistry to cook everything reachable instead).%s"),
+					*ExampleFile, *PlatformName, GetDevelopmentAssetRegistryFilename(),
+					bFatal ? TEXT(" Terminating the cook.") : TEXT(""));
+
+				if (bFatal)
+				{
+					UE_LOGF(LogCook, Warning, "%ls", *DiagnosticMessage);
+					UE_LOGF(LogCook, Fatal, "%ls", *FailureMessage);
+				}
+				else
+				{
+					UE_LOGF(LogCook, Display, "%ls", *DiagnosticMessage);
+					if (!bAllowMissingBaseGameAssetRegistry)
+					{
+						UE_LOGF(LogCook, Display, "%ls", *FailureMessage);
+					}
+				}
+			}
+			else
+			{
+				FCookSavePackageContext& Context = FindOrCreateSaveContext(TargetPlatform);
+				Context.BaseGameAssetRegistry = MakeRefCount<FBaseGameAssetRegistry>();
+				Context.BaseGameAssetRegistry->SetFileName(FileName);
+			}
+		}
+	}
+
+	// If we're only cooking the DLC plugin we don't need to read basegame packages and mark them cooked.
 	// All references outside the plugin are never explored or cooked due to FRequestCluster::IsRequestCookable.
 	if (IsCookingDLCPluginOnly())
 	{
-		FString DLCPath = GetMountedAssetPathForDLC();
-		UE_LOGF(LogCook, Log, "Performing plugin only cook for: %ls", *DLCPath);
+		UE_LOGF(LogCook, Log, "Performing plugin only cook for: %ls", *GetMountedAssetPathForDLC());
 		return;
 	}
 
 	const ECookByTheBookOptions& CookOptions = CookByTheBookOptions->StartupOptions;
-	const FString& BasedOnReleaseVersion = CookByTheBookOptions->BasedOnReleaseVersion;
+	bool bVerifyPackagesExist = !IsCookingAgainstFixedBase();
+	// If we are cooking a standard DLC, do not try to recook packages that the basegame tried and failed to cook (e.g.
+	// because they only have editor-only data). But if we have changed the rules for editoronly, or otherwise want
+	// to retry, then do try to recook those. In that case, set bSkipUncookedPackages=true so that we do not mark
+	// those uncooked packages as already cook-attempted.
+	bool bSkipUncookedPackages = !!(CookOptions & ECookByTheBookOptions::DlcReevaluateUncookedAssets);
 
-	// If we're cooking against a fixed base, we don't need to verify the packages exist on disk, we simply want to use the Release Data 
-	const bool bVerifyPackagesExist = !IsCookingAgainstFixedBase();
-	const bool bReevaluateUncookedPackages = !!(CookOptions & ECookByTheBookOptions::DlcReevaluateUncookedAssets);
-
-	// if we are cooking dlc we must be based on a release version cook
-	check(!BasedOnReleaseVersion.IsEmpty());
-
-	auto ReadDevelopmentAssetRegistry = [this, &BasedOnReleaseVersion, bVerifyPackagesExist, bReevaluateUncookedPackages]
-	(TArray<FConstructPackageData>& OutPackageList, const FString& InPlatformName)
-		{
-			TArray<FString> AttemptedNames;
-			FString OriginalSandboxRegistryFilename;
-			bool bSucceeded = TryGetAllPackageFilenamesFromBaseGameAssetRegistry(InPlatformName,
-				BasedOnReleaseVersion, bVerifyPackagesExist, bReevaluateUncookedPackages, OutPackageList,
-				AttemptedNames, OriginalSandboxRegistryFilename);
-			if (bSucceeded)
-			{
-				UE_LOGF(LogCook, Log, "Loaded assetregistry: %ls", *OriginalSandboxRegistryFilename);
-			}
-			else
-			{
-				UE_LOGF(LogCook, Warning, "Failed to load DevelopmentAssetRegistry for platform %ls. Attempted the following names:\n%ls",
-					*InPlatformName, *FString::Join(AttemptedNames, TEXT("\n")));
-			}
-			return bSucceeded;
-		};
-
-	TArray<FConstructPackageData> OverridePackageList;
-	FString DevelopmentAssetRegistryPlatformOverride;
-	const bool bUsingDevRegistryOverride = FParse::Value(FCommandLine::Get(), TEXT("DevelopmentAssetRegistryPlatformOverride="), DevelopmentAssetRegistryPlatformOverride);
-	if (bUsingDevRegistryOverride)
-	{
-		// Read the contents of the asset registry for the overriden platform. We'll use this for all requested platforms so we can just keep one copy of it here
-		bool bReadSucceeded = ReadDevelopmentAssetRegistry(OverridePackageList, *DevelopmentAssetRegistryPlatformOverride);
-		if (!bReadSucceeded || OverridePackageList.Num() == 0)
-		{
-			FString ExampleFile = FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(
-				CookByTheBookOptions->BasedOnReleaseVersion, DevelopmentAssetRegistryPlatformOverride)
-				/ TEXT("Metadata") / GetAssetRegistryFilename();
-			UE_LOGF(LogCook, Fatal,
-				"%ls based-on AssetRegistry file %ls for DevelopmentAssetRegistryPlatformOverride %ls. "
-				"When cooking DLC, if DevelopmentAssetRegistryPlatformOverride is specified %ls is expected to exist under Release/<override> and contain some valid data. Terminating the cook.",
-				!bReadSucceeded ? TEXT("Could not find") : TEXT("Empty"),
-				*ExampleFile, *DevelopmentAssetRegistryPlatformOverride, *GetAssetRegistryFilename());
-		}
-	}
-
-	bool bFirstAddExistingPackageDatas = true;
+	bool bFirstPlatformForStatusReporting = true;
 	for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
 	{
-		TArray<FConstructPackageData> PackageList;
-		FString PlatformNameString = TargetPlatform->PlatformName();
-		FName PlatformName(*PlatformNameString);
-
-		if (!bUsingDevRegistryOverride)
+		FCookSavePackageContext& Context = FindOrCreateSaveContext(TargetPlatform);
+		TRefCountPtr<FBaseGameAssetRegistry> BaseGameAssetRegistry = Context.BaseGameAssetRegistry;
+		if (BaseGameAssetRegistry)
 		{
-			bool bReadSucceeded = ReadDevelopmentAssetRegistry(PackageList, PlatformNameString);
-			// AllowUncookedAssetReferences governs references to uncooked assets; it does not permit cooking without
-			// the base manifest, which would silently recook the entire base game into the DLC.
-			const bool bAllowMissingBaseGameAssetRegistry =
-				FParse::Param(FCommandLine::Get(), TEXT("AllowMissingBaseGameAssetRegistry"));
-			if (!bReadSucceeded && !bAllowMissingBaseGameAssetRegistry)
+			BaseGameAssetRegistry->LoadPackageDatas(*this, bVerifyPackagesExist,
+				bSkipUncookedPackages, nullptr /* RequestedPackages */);
+			if (bUsingDevRegistryOverride && BaseGameAssetRegistry->GetPackageDatas().IsEmpty())
 			{
-				FString ExampleFile = FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(
-					CookByTheBookOptions->BasedOnReleaseVersion, PlatformNameString)
-					/ TEXT("Metadata") / GetDevelopmentAssetRegistryFilename();
 				UE_LOGF(LogCook, Fatal,
-					"Could not find based-on AssetRegistry file %ls for platform %ls (all attempted paths are in the warning above). "
-					"When cooking DLC, %ls is expected to exist under Release/<platform>/Metadata for each platform being cooked. (Use DevelopmentAssetRegistryPlatformOverride=<PlatformName> to specify an override platform that all platforms should use, or pass -AllowMissingBaseGameAssetRegistry to cook everything reachable instead). Terminating the cook.",
-					*ExampleFile, *PlatformNameString, GetDevelopmentAssetRegistryFilename());
+					"Empty based-on AssetRegistry file %ls for DevelopmentAssetRegistryPlatformOverride %ls. "
+					"When cooking DLC, if DevelopmentAssetRegistryPlatformOverride is specified it is expected to contain valid data. Terminating the cook.",
+					*BaseGameAssetRegistry->GetFileName(), *DevelopmentAssetRegistryPlatformOverride);
 			}
-		}
 
-		int32 UnusedBaseGameNumForOtherPlatforms = 0;
-		int32& NumForStatusReporting = bFirstAddExistingPackageDatas ? this->PackageDataFromBaseGameNum : UnusedBaseGameNumForOtherPlatforms;
-		TArray<FConstructPackageData>& ActivePackageList = OverridePackageList.Num() > 0 ? OverridePackageList : PackageList;
-		if (ActivePackageList.Num() > 0)
-		{
-			PackageDatas->AddExistingPackageDatasForPlatform(ActivePackageList, TargetPlatform,
-				bFirstAddExistingPackageDatas, NumForStatusReporting);
-		}
-
-		{
-			// allow game or plugins to modify if certain packages from the base game should be recooked.
-			TArray<FName> PlatformBasedPackages;
-			PlatformBasedPackages.Reset(ActivePackageList.Num());
-			for (UE::Cook::FConstructPackageData& PackageData : ActivePackageList)
+			int32 UnusedBaseGameNumForOtherPlatforms = 0;
+			int32& NumForStatusReporting = bFirstPlatformForStatusReporting
+				? this->PackageDataFromBaseGameNum : UnusedBaseGameNumForOtherPlatforms;
+			if (!BaseGameAssetRegistry->GetPackageDatas().IsEmpty())
 			{
-				PlatformBasedPackages.Add(PackageData.NormalizedFileName);
+				PackageDatas->AddExistingPackageDatasForPlatform(BaseGameAssetRegistry->GetPackageDatas(), TargetPlatform,
+					bFirstPlatformForStatusReporting, NumForStatusReporting);
 			}
-
-			TSet<FName> PackagesToClearCookResults;
-			UAssetManager::Get().ModifyDLCBasePackages(TargetPlatform, PlatformBasedPackages, PackagesToClearCookResults);
-			if (PackagesToClearCookResults.Num())
 			{
-				PackageDatas->ClearCookResultsForPackages(PackagesToClearCookResults, TargetPlatform, NumForStatusReporting);
+				// allow game or plugins to modify if certain packages from the base game should be recooked.
+				TArray<FName> PlatformBasedPackages;
+				PlatformBasedPackages.Reset(BaseGameAssetRegistry->GetPackageDatas().Num());
+				for (const FConstructPackageData& PackageData : BaseGameAssetRegistry->GetPackageDatas())
+				{
+					PlatformBasedPackages.Add(PackageData.NormalizedFileName);
+				}
+
+				TSet<FName> PackagesToClearCookResults;
+				UAssetManager::Get().ModifyDLCBasePackages(TargetPlatform, PlatformBasedPackages, PackagesToClearCookResults);
+				if (PackagesToClearCookResults.Num())
+				{
+					PackageDatas->ClearCookResultsForPackages(PackagesToClearCookResults, TargetPlatform, NumForStatusReporting);
+				}
 			}
 		}
-		bFirstAddExistingPackageDatas = false;
+
+		// We no longer need to carry the memory for the LoadedPackages or AssetRegistryState
+		if (BaseGameAssetRegistry != SharedRegistry)
+		{
+			BaseGameAssetRegistry->ClearPackageDatas();
+			BaseGameAssetRegistry->ClearState();
+		}
+
+		bFirstPlatformForStatusReporting = false;
+	}
+	if (SharedRegistry)
+	{
+		SharedRegistry->ClearPackageDatas();
+		SharedRegistry->ClearState();
 	}
 
+
 	FString ExtraReleaseVersionAssetsFile;
-	const bool bUsingExtraReleaseVersionAssets = FParse::Value(FCommandLine::Get(), TEXT("ExtraReleaseVersionAssets="), ExtraReleaseVersionAssetsFile);
+	const bool bUsingExtraReleaseVersionAssets = FParse::Value(FCommandLine::Get(),
+		TEXT("ExtraReleaseVersionAssets="), ExtraReleaseVersionAssetsFile);
 	if (bUsingExtraReleaseVersionAssets)
 	{
 		// read AssetPaths out of the file and add them as already-cooked PackageDatas
@@ -443,7 +746,8 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 		FString FullPathFromRootDir = FPaths::ConvertRelativePathToFull(FPaths::RootDir(), ExtraReleaseVersionAssetsFile);
 		if (!FFileHelper::LoadFileToStringArray(OutAssetPaths, *FullPathFromBaseDir))
 		{
-			ensureMsgf(FFileHelper::LoadFileToStringArray(OutAssetPaths, *FullPathFromRootDir), TEXT("Failed to load from %s or %s"), *FullPathFromBaseDir, *FullPathFromRootDir);
+			ensureMsgf(FFileHelper::LoadFileToStringArray(OutAssetPaths, *FullPathFromRootDir),
+				TEXT("Failed to load from %s or %s"), *FullPathFromBaseDir, *FullPathFromRootDir);
 		}
 
 		for (const FString& AssetPath : OutAssetPaths)
@@ -479,42 +783,22 @@ static FDelayedAutoRegisterHelper GPreloadARHelper(EDelayedRegisterRunPhase::Ear
 		// if we don't want to preload, then do nothing here
 		if (!FParse::Param(FCommandLine::Get(), TEXT("PreloadDevAR")))
 		{
-			GPreloadAREvent->Trigger();
-			GPreloadARInfoEvent->Trigger();
 			return;
 		}
 
-		// kick off a thread to preload the DevelopmentAssetRegistry
-		Async(EAsyncExecution::Thread, []()
-			{
-				FString BasedOnReleaseVersion;
-				FString DevelopmentAssetRegistryPlatformOverride;
-				// some manual commandline processing - we don't have the cooker params set properly yet - but this is not a generic solution, it is opt-in
-				if (FParse::Value(FCommandLine::Get(), TEXT("BasedOnReleaseVersion="), BasedOnReleaseVersion) &&
-					FParse::Value(FCommandLine::Get(), TEXT("DevelopmentAssetRegistryPlatformOverride="), DevelopmentAssetRegistryPlatformOverride))
-				{
-					// get the AR file path and see if it exists
-					GPreloadedARPath = FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(
-						BasedOnReleaseVersion, DevelopmentAssetRegistryPlatformOverride)
-						/ TEXT("Metadata")
-						/ GetDevelopmentAssetRegistryFilename();
-
-					// now that the info has been set, we can allow the other side of this code to check the ARPath
-					GPreloadARInfoEvent->Trigger();
-
-					TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*GPreloadedARPath));
-					if (Reader)
-					{
-						GPreloadedARState.Serialize(*Reader.Get(), FAssetRegistrySerializationOptions());
-					}
-				}
-				else
-				{
-					GPreloadARInfoEvent->Trigger();
-				}
-
-				GPreloadAREvent->Trigger();
-			}
-		);
-	}
-);
+		FString BasedOnReleaseVersion;
+		FString DevelopmentAssetRegistryPlatformOverride;
+		// some manual commandline processing - we don't have the cooker params set properly yet - but this is not a generic solution, it is opt-in
+		if (!FParse::Value(FCommandLine::Get(), TEXT("BasedOnReleaseVersion="), BasedOnReleaseVersion) ||
+			!FParse::Value(FCommandLine::Get(), TEXT("DevelopmentAssetRegistryPlatformOverride="), DevelopmentAssetRegistryPlatformOverride))
+		{
+			return;
+		}
+		GPreloadedBaseGameAssetRegistry = MakeRefCount<FBaseGameAssetRegistry>();
+		GPreloadedBaseGameAssetRegistry->SetFileName(FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(
+			BasedOnReleaseVersion, DevelopmentAssetRegistryPlatformOverride)
+			/ TEXT("Metadata")
+			/ GetDevelopmentAssetRegistryFilename());
+		GPreloadedBaseGameAssetRegistry->SetPreloaded();
+		GPreloadedBaseGameAssetRegistry->LoadStateAsync();
+	});

@@ -499,6 +499,8 @@ UCookOnTheFlyServer::~UCookOnTheFlyServer()
 
 	// PackageDatas uses *this from its destructor; destruct it before we destruct anything it can depend on.
 	PackageDatas.Reset();
+
+	UE::Cook::FBaseGameAssetRegistry::ClearGlobalPreloads();
 }
 
 // This tick only happens in the editor.  The cook commandlet directly calls tick on the side.
@@ -10180,6 +10182,8 @@ bool UCookOnTheFlyServer::IsForceNoFilterAssetsFromAssetRegistry()
 
 void UCookOnTheFlyServer::ShutdownCookSession()
 {
+	using namespace UE::Cook;
+
 	ODSCClientData.Reset();
 
 	FEDLCookChecker::Shutdown();
@@ -10218,6 +10222,15 @@ void UCookOnTheFlyServer::ShutdownCookSession()
 		CookAsCookWorkerFinished();
 		// CookAsCookWorkerFinished is responsible for calling BroadcastCookFinished.
 	}
+
+	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
+	{
+		if (FCookSavePackageContext* Context = FindSaveContext(TargetPlatform))
+		{
+			Context->BaseGameAssetRegistry.SafeRelease();
+		}
+	}
+	FBaseGameAssetRegistry::ClearGlobalPreloads();
 
 	CookByTheBookOptions->ClearSessionData();
 	PlatformManager->ClearSessionPlatforms(*this);
@@ -12502,20 +12515,26 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 		for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
 		{
 			// if we are based of a cook and we are creating a new one we need to make sure that at least all the old packages are cooked as well as the new ones
-			FString OriginalAssetRegistryPath =
-				UE::Cook::FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(
-					BasedOnReleaseVersion, TargetPlatform->PlatformName()) / UE::Cook::GetAssetRegistryFilename();
-
-			TArray<UE::Cook::FConstructPackageData> BasedOnReleaseDatas;
-			bool bFoundAssetRegistry = TryGetAllPackageFilenamesFromAssetRegistryFile(OriginalAssetRegistryPath,
-				true, false, BasedOnReleaseDatas);
-			ensureMsgf(bFoundAssetRegistry, TEXT("Unable to find AssetRegistry results from cook of previous version. Expected to find file %s.\n")
+			UE::Cook::FBaseGameAssetRegistry BaseGameRegistry;
+			BaseGameRegistry.SetFileName(UE::Cook::FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(
+				BasedOnReleaseVersion, TargetPlatform->PlatformName()) / UE::Cook::GetAssetRegistryFilename());
+			if (!IFileManager::Get().FileExists(*BaseGameRegistry.GetFileName()))
+			{
+				ensureMsgf(false, TEXT("Unable to find AssetRegistry results from cook of previous version. Expected to find file %s.\n")
 				TEXT("This prevents us from running validation that all files cooked in the previous release are also added to the current release."),
-				*OriginalAssetRegistryPath);
+					*BaseGameRegistry.GetFileName());
+			}
+			else
+			{
+				const bool bVerifyPackagesExist = true;
+				const bool bSkipUncookedPackages = false;
+				BaseGameRegistry.LoadPackageDatas(*this, bVerifyPackagesExist, bSkipUncookedPackages,
+					nullptr /* RequestedPackages */);
+			}
 
 			TArray<const ITargetPlatform*, TInlineAllocator<1>> RequestPlatforms;
 			RequestPlatforms.Add(TargetPlatform);
-			for (const UE::Cook::FConstructPackageData& PackageData : BasedOnReleaseDatas)
+			for (const UE::Cook::FConstructPackageData& PackageData : BaseGameRegistry.GetPackageDatas())
 			{
 				WorkerRequests->AddStartCookByTheBookRequest(
 					UE::Cook::FFilePlatformRequest(PackageData.NormalizedFileName,
@@ -12987,7 +13006,12 @@ UE::Cook::FCookSavePackageContext& UCookOnTheFlyServer::FindOrCreateSaveContext(
 
 const UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::FindSaveContext(const ITargetPlatform* TargetPlatform) const
 {
-	for (const UE::Cook::FCookSavePackageContext* Context : SavePackageContexts)
+	return const_cast<UCookOnTheFlyServer*>(this)->FindSaveContext(TargetPlatform);
+}
+
+UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::FindSaveContext(const ITargetPlatform* TargetPlatform)
+{
+	for (UE::Cook::FCookSavePackageContext* Context : SavePackageContexts)
 	{
 		if (Context->SaveContext.TargetPlatform == TargetPlatform)
 		{
