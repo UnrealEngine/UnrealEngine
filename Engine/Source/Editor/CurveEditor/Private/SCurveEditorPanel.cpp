@@ -326,7 +326,11 @@ void SCurveEditorPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEdi
 
 
 	KeyDetailsView = SNew(SCurveKeyDetailPanel, CurveEditor.ToSharedRef())
-		.IsEnabled(this, &SCurveEditorPanel::IsInlineEditPanelEditable);
+		.IsEnabled(this, &SCurveEditorPanel::IsInlineEditPanelEditable)
+		.KeyDataSerialNumber(this, &SCurveEditorPanel::GetKeyDataSerialNumber);
+
+	// When a curve changes, update KeyDataSerialNumber, so KeyDetailsView can show the current values of the selected keys
+	CurveViewsContainer->OnCurveHasChangedExternally().AddSP(this, &SCurveEditorPanel::MarkKeyDataChanged);
 
 	UpdateEditBox();
 
@@ -765,6 +769,15 @@ void SCurveEditorPanel::UpdateTime()
 	if (CurveEditor->GetSettings()->GetSnapTimeToSelection())
 	{
 		CurveEditor->SnapToSelectedKey();
+	}
+}
+
+void SCurveEditorPanel::MarkKeyDataChanged(const FCurveModelID& InCurveModelID)
+{
+	const bool bHoldsSelectedKey = CurveEditor.IsValid() && CurveEditor->Selection.FindForCurve(InCurveModelID);
+	if (bHoldsSelectedKey)
+	{
+		++KeyDataSerialNumber;
 	}
 }
 
@@ -1669,4 +1682,4 @@ void SCurveEditorPanel::OnColumnFillCoefficientChanged(float FillCoefficient, in
 	ColumnFillCoefficients[ColumnIndex] = FillCoefficient;
 }
 
-#undef LOCTEXT_NAMESPACE
+#undef LOCTEXT_NAMESPACE // "SCurveEditorPanel"

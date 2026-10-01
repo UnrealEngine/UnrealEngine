@@ -11,6 +11,7 @@
 
 class FCurveEditor;
 // Forward Declare
+class FText;
 class IPropertyRowGenerator;
 class SWidget;
 
@@ -22,6 +23,8 @@ class SCurveKeyDetailPanel : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SCurveKeyDetailPanel)
 	{}
+		/** Changes whenever a curve that holds a selected key changes. */
+		SLATE_ATTRIBUTE(uint32, KeyDataSerialNumber)
 
 	SLATE_END_ARGS()
 
@@ -30,13 +33,17 @@ public:
 
 private:
 	UE_API void PropertyRowsRefreshed();
-	UE_API void ConstructChildLayout(TSharedPtr<SWidget> TimeWidget, TSharedPtr<SWidget> ValueWidget);
+	UE_API void ConstructChildLayout(
+		const TSharedRef<SWidget>& TimeWidget,
+		const TSharedRef<SWidget>& ValueWidget);
 
 private:
 	TSharedPtr<IPropertyRowGenerator> PropertyRowGenerator;
 
-	TSharedPtr<SWidget> TempTimeWidget;
-	TSharedPtr<SWidget> TempValueWidget;
+	/** The curve editor that displays this widget */
+	TWeakPtr<FCurveEditor> WeakCurveEditor;
+
+	TAttribute<uint32> KeyDataSerialNumber;
 };
 
 #undef UE_API

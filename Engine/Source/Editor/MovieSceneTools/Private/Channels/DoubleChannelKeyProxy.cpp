@@ -40,3 +40,11 @@ void UDoubleChannelKeyProxy::UpdateValuesFromRawData()
 		Value.Value = -Value.Value;
 	}
 }
+
+FKeyValueScalarAccessor UDoubleChannelKeyProxy::GetKeyValueAccessor()
+{
+	FKeyValueScalarAccessor Accessor;
+	Accessor.Get = [this]() { return Value.Value; };
+	Accessor.Set = [this](double InValue) { Value.Value = InValue; };
+	return Accessor;
+}
