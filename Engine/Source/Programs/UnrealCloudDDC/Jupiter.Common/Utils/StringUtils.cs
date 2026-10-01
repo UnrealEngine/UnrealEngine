@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Text;
 
 namespace Jupiter
 {
@@ -14,26 +13,12 @@ namespace Jupiter
 
 		public static string FormatAsHexString(byte[] data)
 		{
-			StringBuilder sb = new StringBuilder(data.Length * 2);
-			foreach (byte b in data)
-			{
-				string hex = b.ToString("X2");
-				sb.Append(hex);
-			}
-
-			return sb.ToString();
+			return Convert.ToHexString(data);
 		}
 
 		public static string FormatAsHexLowerString(Span<byte> data)
 		{
-			StringBuilder sb = new StringBuilder(data.Length * 2);
-			foreach (byte b in data)
-			{
-				string hex = b.ToString("x2");
-				sb.Append(hex);
-			}
-
-			return sb.ToString();
+			return Convert.ToHexStringLower(data);
 		}
 
 		public static byte[] ToHashFromHexString(string hex)

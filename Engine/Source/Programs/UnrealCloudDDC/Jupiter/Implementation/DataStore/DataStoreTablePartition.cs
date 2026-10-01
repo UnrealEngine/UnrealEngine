@@ -118,7 +118,9 @@ public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>
 
 	public override string ToString()
 	{
-		return StringUtils.FormatAsHexString(ToByteArray());
+		Span<byte> bytes = stackalloc byte[Length];
+		CopyTo(bytes);
+		return Convert.ToHexString(bytes);
 	}
 
 	public static bool operator ==(DataStorePartitionKey left, DataStorePartitionKey right)
