@@ -42,6 +42,11 @@ void UMassNetClientSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		NetworkSub->RegisterProvider(this);
 	}
+
+	// FWorldDelegates::OnWorldPreActorTick is shared with the whole engine, so subscribe for this
+	// subsystem's lifetime. The handler early-outs on an empty retry queue.
+	WorldPreActorTickHandle = FWorldDelegates::OnWorldPreActorTick.AddUObject(
+		this, &UMassNetClientSubsystem::OnWorldPreActorTick);
 }
 
 #if WITH_HOT_RELOAD || WITH_LIVE_CODING
@@ -60,6 +65,13 @@ void UMassNetClientSubsystem::OnReloadComplete(EReloadCompleteReason /*Reason*/)
 
 void UMassNetClientSubsystem::Deinitialize()
 {
+	bDeinitialized = true;
+	FWorldDelegates::OnWorldPreActorTick.Remove(WorldPreActorTickHandle);
+	WorldPreActorTickHandle.Reset();
+	PendingClientProxies.Empty();
+	PendingProxiesScratch.Empty();
+	PendingTemplateWaits.Empty();
+
 	UE_LOGF(LogMassIrisReplication, Log
 		, "[ClientSubsystem] Deinitialize: ClientProxies=%d, Profiles=%d, NetIDBindings=%d"
 		, ClientProxies.Num(), ProfileRegistry.Num(), NetIDToEntity.Num());
@@ -574,28 +586,6 @@ bool UMassNetClientSubsystem::ApplyProxyStateToEntity(
 	}
 
 	return true;
-}
-
-void UMassNetClientSubsystem::RegisterClientProxy(UMassNetGenericProxy* Proxy)
-{
-	if (Proxy && !ClientProxies.Contains(Proxy))
-	{
-		ClientProxies.Add(Proxy);
-		UE_LOGF(LogMassIrisReplication, Log
-			, "[ClientSubsystem] RegisterClientProxy: Proxy=%ls, TotalClientProxies=%d"
-			, *GetNameSafe(Proxy), ClientProxies.Num());
-	}
-}
-
-void UMassNetClientSubsystem::UnregisterClientProxy(UMassNetGenericProxy* Proxy)
-{
-	const int32 Removed = ClientProxies.RemoveSingle(Proxy);
-	if (Removed > 0)
-	{
-		UE_LOGF(LogMassIrisReplication, Log
-			, "[ClientSubsystem] UnregisterClientProxy: Proxy=%ls, TotalClientProxies=%d"
-			, *GetNameSafe(Proxy), ClientProxies.Num());
-	}
 }
 
 void UMassNetClientSubsystem::TickClientProxies()

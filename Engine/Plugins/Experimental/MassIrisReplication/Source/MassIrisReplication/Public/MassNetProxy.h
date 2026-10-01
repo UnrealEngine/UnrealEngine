@@ -93,6 +93,10 @@ public:
 	/** Client-side Mass entity handle. Only valid on clients. */
 	FMassEntityHandle ClientEntityHandle;
 
+	/** True from registration with UMassNetClientSubsystem until the client entity exists or the proxy
+	 *  unregisters. Lets a retry pass skip proxies that left the queue while it was running. */
+	bool bClientCreationPending = false;
+
 	/** The auto-generated profile describing the staging buffer layout. */
 	TSharedPtr<const FMassNetReplicationProfile> Profile;
 

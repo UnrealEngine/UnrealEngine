@@ -4,14 +4,10 @@
 #include "MassNetProxy.h"
 #include "MassNetServerSubsystem.h"
 #include "MassNetClientSubsystem.h"
-#include "MassEntityTemplate.h"
-#include "MassSpawnerSubsystem.h"
 #include "MassEntitySubsystem.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
-#include "Mass/Element.h"
 #include "MassLODFragments.h"
-#include "MassNetSimulationTagRegistry.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectGridFilter.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
@@ -22,41 +18,6 @@
 #include "Engine/NetDriver.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassNetObjectFactory)
-
-namespace UE::MassNetSimTagCache
-{
-	// The simulation-tag set stripped from every client entity is process-wide
-	// (FMassNetSimulationTagRegistry::Get()) and identical across every factory instance and
-	// connection. Rebuilding the FMassArchetypeCompositionDescriptor inside PostInstantiation -
-	// which Iris invokes per-object with no batching - is O(connections*entities) on a join storm.
-	// Cache the descriptor at file scope and rebuild only when the registry's tag set changes.
-	//
-	// We gate the rebuild on the registry's change-generation counter, NOT on the tag COUNT: an
-	// Unregister(A)+Register(B) pair leaves Num() unchanged but changes the SET, so a count-based
-	// gate would hand back a stale descriptor that strips the wrong tags. The generation counter
-	// bumps on every successful mutation, catching equal-cardinality set swaps. Build order is
-	// irrelevant - RemoveCompositionFromEntity is set-based, not order-sensitive.
-	static FMassArchetypeCompositionDescriptor GCachedSimTags;
-	static uint32 GCachedTagGeneration = MAX_uint32;
-
-	// Returns the descriptor of simulation tags to strip, rebuilding it only when the registry's
-	// generation has changed since the last call. Single-threaded use: PostInstantiation runs on
-	// the game thread alongside registry mutations.
-	static const FMassArchetypeCompositionDescriptor& GetSimTagsToStrip(
-		const TConstArrayView<const UScriptStruct*>& RegisteredTags, const uint32 RegistryGeneration)
-	{
-		if (RegistryGeneration != GCachedTagGeneration)
-		{
-			GCachedSimTags = FMassArchetypeCompositionDescriptor();
-			for (const UScriptStruct* TagType : RegisteredTags)
-			{
-				GCachedSimTags.GetElementsBitSet().Add(TagType);
-			}
-			GCachedTagGeneration = RegistryGeneration;
-		}
-		return GCachedSimTags;
-	}
-}
 
 namespace UE::Net
 {
@@ -219,10 +180,8 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndFi
 
 			if (bAbortPack)
 			{
-				// The blob was pre-sized to the full InitialOnlySize; an aborted pack has only
-				// partial data and the rest is zero-padding. Empty it so the client's exact-size
-				// guard in PostInstantiation rejects the whole apply rather than writing a
-				// half-packed (and zero-tailed) blob over the entity's initial-only fields.
+				// An aborted pack is partly zero-padding. Emptying it makes the client's exact-size check in
+				// UMassNetClientSubsystem::CreateClientEntities skip the initial-only apply.
 				Header->InitialFieldBlob.Reset();
 			}
 		}
@@ -595,7 +554,7 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 
 	Proxy->InitForSchema(Profile, MassHeader->TemplateId);
 
-	// Store template GUID on the proxy for template-based spawning in PostInstantiation.
+	// UMassNetClientSubsystem::CreateClientEntities resolves the entity template from these.
 	Proxy->TemplateConfigGuid = MassHeader->TemplateConfigGuid;
 	Proxy->TemplateFlavorHash = MassHeader->TemplateFlavorHash;
 	Proxy->EntityNetID = MassHeader->EntityNetID;
@@ -615,236 +574,9 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 
 void UMassNetObjectFactory::PostInstantiation(const FPostInstantiationContext& Context)
 {
-	UMassNetGenericProxy* Proxy = Cast<UMassNetGenericProxy>(Context.Instance);
-	if (!Proxy || !ClientSubsystem)
+	if (UMassNetGenericProxy* Proxy = Cast<UMassNetGenericProxy>(Context.Instance); Proxy && ClientSubsystem)
 	{
-		return;
-	}
-
-	if (!Proxy->Profile.IsValid())
-	{
-		UE_LOGF(LogMassIrisReplication, Warning
-			, "UMassNetObjectFactory::PostInstantiation: "
-				 "Profile is not valid for TemplateId=%u - cannot spawn client entity."
-			, Proxy->TemplateId);
-		return;
-	}
-
-	// Try template-based spawning first. This gives the full entity composition
-	// (all fragments, shared fragments, chunk fragments, tags) from the entity
-	// template that was built from the same MassEntityConfig on both server and client.
-	// This is critical for client-side processors like the ISM renderer to work.
-	bool bSpawnedFromTemplate = false;
-	if (Proxy->TemplateConfigGuid.IsValid())
-	{
-		UWorld* World = ClientSubsystem->GetWorld();
-		UMassSpawnerSubsystem* SpawnerSub = World ? World->GetSubsystem<UMassSpawnerSubsystem>() : nullptr;
-		if (SpawnerSub)
-		{
-			// Reconstruct the FMassEntityTemplateID from the raw GUID + FlavorHash
-			// that were serialized in the creation header.
-			const FMassEntityTemplateID BaseID = FMassEntityTemplateIDFactory::Make(Proxy->TemplateConfigGuid);
-			// TemplateFlavorHash is uint32 but MakeFlavor takes int32. A high-bit hash looks like
-			// it goes negative through this cast, but the round-trip is value-preserving: the server
-			// produced the flavor by casting the same uint32 to int32 identically, so the bit pattern
-			// is preserved end-to-end and the same FMassEntityTemplateID is reconstructed.
-			const FMassEntityTemplateID TemplateID = (Proxy->TemplateFlavorHash != 0)
-				? FMassEntityTemplateIDFactory::MakeFlavor(BaseID, static_cast<int32>(Proxy->TemplateFlavorHash))
-				: BaseID;
-
-			if (TemplateID.IsValid())
-			{
-				// Verify the template is registered on this client before attempting to spawn.
-				// Templates are registered from the same config assets during level load on both
-				// server and client, so they should be available. If not, fall back to profile-based spawning.
-				const FMassEntityTemplate* EntityTemplate = SpawnerSub->GetMassEntityTemplate(TemplateID);
-				if (EntityTemplate && EntityTemplate->IsValid())
-				{
-					TArray<FMassEntityHandle> SpawnedEntities;
-					// Spawning from inside the Iris factory callback is safe for the same reason
-					// spawning from a processor is: SpawnEntities returns an FEntityCreationContext
-					// that DEFERS fragment-observer (Add) notifications until it is released. While
-					// CreationContext is held below, no observer runs against the half-built entity.
-					TSharedPtr<FMassEntityManager::FEntityCreationContext> CreationContext =
-						SpawnerSub->SpawnEntities(*EntityTemplate, 1, SpawnedEntities);
-
-					if (SpawnedEntities.Num() > 0)
-					{
-						Proxy->ClientEntityHandle = SpawnedEntities[0];
-						bSpawnedFromTemplate = true;
-
-						// Remove simulation tags from client entities to prevent client-side processors
-						// from overwriting replicated state. The set of tags lives in a process-wide
-						// FMassNetSimulationTagRegistry - the MassIrisReplication core registers
-						// FMassCodeDrivenMovementTag itself, downstream gameplay modules add their own
-						// (StateTree-driven AI, animation, abilities) from their StartupModule.
-						{
-							const FMassNetSimulationTagRegistry& SimTagRegistry = FMassNetSimulationTagRegistry::Get();
-							const TConstArrayView<const UScriptStruct*> RegisteredTags = SimTagRegistry.GetTags();
-
-							if (RegisteredTags.Num() > 0)
-							{
-								UMassEntitySubsystem* MassSub = World->GetSubsystem<UMassEntitySubsystem>();
-								if (MassSub && MassSub->GetEntityManager().IsEntityValid(Proxy->ClientEntityHandle))
-								{
-									FMassEntityManager& EM = MassSub->GetMutableEntityManager();
-									// The descriptor is built once per registry-tag-set change and cached at
-									// file scope (see UE::MassNetSimTagCache) - not rebuilt per entity/connection.
-									const FMassArchetypeCompositionDescriptor& SimTags = UE::MassNetSimTagCache::GetSimTagsToStrip(RegisteredTags, SimTagRegistry.GetGeneration());
-									// The strip runs while CreationContext (declared above, still in scope here)
-									// is OPEN, so the spawned entity is observed in its FINAL, sim-tags-stripped
-									// composition - the deferred Add-observer notification fires once for that
-									// final composition. No add-then-remove observer pair fires for the stripped
-									// tags, which is the intended outcome: client entities must not run sim
-									// processors, and any add observer for those tags would do server-only setup.
-									EM.RemoveCompositionFromEntity(Proxy->ClientEntityHandle, SimTags);
-								}
-							}
-						}
-
-						UE_LOGF(LogMassIrisReplication, Log
-							, "UMassNetObjectFactory::PostInstantiation: "
-								 "Spawned client entity FROM TEMPLATE Index=%d Serial=%d "
-								 "TemplateId=%u SchemaId=0x%08X TemplateGuid=%ls"
-							, Proxy->ClientEntityHandle.Index, Proxy->ClientEntityHandle.SerialNumber
-							, Proxy->TemplateId, Proxy->Profile->SchemaId
-							, *Proxy->TemplateConfigGuid.ToString());
-					}
-					else
-					{
-						UE_LOGF(LogMassIrisReplication, Warning
-							, "UMassNetObjectFactory::PostInstantiation: "
-								 "SpawnEntities returned 0 entities for TemplateGuid=%ls"
-							, *Proxy->TemplateConfigGuid.ToString());
-					}
-				}
-				else
-				{
-					UE_LOGF(LogMassIrisReplication, Warning
-						, "UMassNetObjectFactory::PostInstantiation: "
-							 "Template not found in registry for TemplateGuid=%ls "
-							 "- falling back to profile-based spawning."
-						, *Proxy->TemplateConfigGuid.ToString());
-				}
-			}
-		}
-		else
-		{
-			UE_LOGF(LogMassIrisReplication, Log
-				, "UMassNetObjectFactory::PostInstantiation: "
-					 "UMassSpawnerSubsystem not available - falling back to profile-based spawning.");
-		}
-	}
-
-	// Fallback: spawn from the replication profile (replicated fragment types only).
-	// This creates an entity with only the replicated fragments - no shared fragments,
-	// chunk fragments, or tags. Client-side processors that depend on the full template
-	// composition (e.g., ISM renderer) will not work with this entity.
-	if (!bSpawnedFromTemplate)
-	{
-		Proxy->ClientEntityHandle = ClientSubsystem->SpawnClientEntity(*Proxy->Profile);
-
-		if (Proxy->ClientEntityHandle.IsValid())
-		{
-			UE_LOGF(LogMassIrisReplication, Log
-				, "UMassNetObjectFactory::PostInstantiation: "
-					 "Spawned client entity FROM PROFILE (fallback) Index=%d Serial=%d "
-					 "TemplateId=%u SchemaId=0x%08X"
-				, Proxy->ClientEntityHandle.Index, Proxy->ClientEntityHandle.SerialNumber
-				, Proxy->TemplateId, Proxy->Profile->SchemaId);
-		}
-	}
-
-	if (Proxy->ClientEntityHandle.IsValid())
-	{
-		// Apply the initial-only (ReplicateOnce) fields once, from the creation header. Header data is
-		// already deserialized (unlike the per-frame ReplicatedStateBuffer), so this is safe here.
-		//
-		// The size-equality check gates the apply, NOT a blob-non-empty test. An aborted/truncated
-		// server pack ships an EMPTY blob (see CreateAndFillHeader's bAbortPack reset) while the
-		// client profile still expects InitialOnlySize > 0; gating on Num() > 0 would silently skip
-		// that case with no diagnostic. Checking size-equality first logs both directions and only
-		// then admits the apply.
-		//
-		// NOTE: when the server packs a blob for an entity that was invalid at pack time, the blob is
-		// all zeros (SetNumZeroed, no live data copied). Those zeros are applied over whatever the
-		// template spawn wrote into the initial-only fields - so a ReplicateOnce property on a
-		// fragment with a meaningful non-zero default lands at zero on the client in that edge case.
-		// Anyone adding a ReplicateOnce field to such a fragment should be aware the wire value wins.
-		if (Proxy->Profile.IsValid())
-		{
-			if (Proxy->InitialFieldBlob.Num() != static_cast<int32>(Proxy->Profile->InitialOnlySize))
-			{
-				// Covers both a truncated/aborted server pack (short or empty blob vs nonzero expected)
-				// and any other size disagreement. Applying a partial blob would leave initial-only
-				// fields half-written, so reject the whole apply. The per-property bounds check below
-				// stays as defense in depth.
-				UE_LOGF(LogMassIrisReplication, Warning
-					, "[Factory] PostInstantiation: initial-blob size mismatch - blob %d bytes, profile expects %u. "
-						 "Skipping initial-only apply for TemplateId=%u SchemaId=0x%08X."
-					, Proxy->InitialFieldBlob.Num(), Proxy->Profile->InitialOnlySize
-					, Proxy->TemplateId, Proxy->Profile->SchemaId);
-			}
-			else if (Proxy->Profile->InitialOnlySize > 0)
-			{
-				UWorld* World = ClientSubsystem->GetWorld();
-				UMassEntitySubsystem* MassSub = World ? World->GetSubsystem<UMassEntitySubsystem>() : nullptr;
-				if (MassSub && MassSub->GetEntityManager().IsEntityValid(Proxy->ClientEntityHandle))
-				{
-					FMassEntityManager& EM = MassSub->GetMutableEntityManager();
-					const FMassEntityView EntityView(EM, Proxy->ClientEntityHandle);
-					const uint8* BlobData = Proxy->InitialFieldBlob.GetData();
-					const int32 BlobNum = Proxy->InitialFieldBlob.Num();
-					uint32 BlobOffset = 0;
-					bool bAbortApply = false;
-					for (const FMassNetFragmentFieldDesc& FragDesc : Proxy->Profile->Fragments)
-					{
-						if (bAbortApply)
-						{
-							break;   // outer-loop abort, mirrors the server pack guard
-						}
-						uint8* FragmentData = EntityView.GetFragmentDataStruct(FragDesc.FragmentType).GetMemory();
-						for (const FProperty* Prop : FragDesc.InitialOnlyProperties)
-						{
-							const uint32 Size = static_cast<uint32>(Prop->GetSize());
-							if (BlobOffset + Size > static_cast<uint32>(BlobNum))
-							{
-								UE_LOGF(LogMassIrisReplication, Warning
-									, "[Factory] PostInstantiation: initial-blob overrun at %u (size %u, blob %d). Aborting apply."
-									, BlobOffset, Size, BlobNum);
-								bAbortApply = true;
-								break;
-							}
-							if (FragmentData)
-							{
-								void* Dst = Prop->ContainerPtrToValuePtr<void>(FragmentData);
-								FMemory::Memcpy(Dst, BlobData + BlobOffset, Size);
-							}
-							BlobOffset += Size;
-						}
-					}
-				}
-			}
-		}
-
-		// Do NOT apply state here - Iris has not yet deserialized ReplicatedStateBuffer.
-		// PostInstantiation fires BEFORE Iris applies the initial state.
-		// The first real state will be applied by TickClientProxies on the next frame.
 		ClientSubsystem->RegisterClientProxy(Proxy);
-
-		// Actor-rep concerns (MassReplicationSubsystem registration + FMassNetworkIDFragment
-		// NetID write for MassAgentComponent binding) live in the
-		// MassIrisRepresentationReplication companion plugin. If that plugin isn't loaded,
-		// the delegate has no subscribers and replication of fragments still works - actor
-		// binding is simply absent.
-		ClientSubsystem->OnClientProxyAttached.Broadcast(Proxy);
-	}
-	else
-	{
-		UE_LOGF(LogMassIrisReplication, Warning
-			, "UMassNetObjectFactory::PostInstantiation: "
-				 "Failed to spawn client entity for TemplateId=%u SchemaId=0x%08X"
-			, Proxy->TemplateId, Proxy->Profile->SchemaId);
 	}
 }
 
@@ -871,19 +603,18 @@ void UMassNetObjectFactory::DetachedFromReplication(
 		, Proxy->ClientEntityHandle.IsValid() ? "VALID" : "NONE"
 		, Proxy->EntityNetID.IsValid() ? Proxy->EntityNetID.GetValue() : 0);
 
-	// Clean up MassReplicationSubsystem registration BEFORE destroying entity. The companion
-	// plugin's handler calls ResetEntityIfValid which prevents the check(!EntityInfo->Entity
-	// .IsSet()) crash on re-relevancy. Broadcast must happen before ClientSubsystem may go away.
+	// Detach broadcasts while the entity still exists, so the companion plugin's handler releases its
+	// NetID binding while UMassNetClientSubsystem::UnbindNetID's staleness gate still matches it.
 	if (ClientSubsystem)
 	{
-		ClientSubsystem->OnClientProxyDetached.Broadcast(Proxy);
-	}
-
-	// Destroy the client-side Mass entity if one was spawned.
-	if (Proxy->ClientEntityHandle.IsValid() && ClientSubsystem)
-	{
-		ClientSubsystem->DestroyClientEntity(Proxy->ClientEntityHandle);
+		// Unregister first so a still-pending proxy leaves the retry queue before any NetID unbind
+		// runs. Detach subscribers therefore see a subsystem this proxy has already left.
 		ClientSubsystem->UnregisterClientProxy(Proxy);
+		if (Proxy->ClientEntityHandle.IsValid())
+		{
+			ClientSubsystem->OnClientProxyDetached.Broadcast(Proxy);
+			ClientSubsystem->DestroyClientEntity(Proxy->ClientEntityHandle);
+		}
 	}
 
 	// Client-side proxies created in InstantiateReplicatedObjectFromHeader

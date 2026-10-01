@@ -10,21 +10,22 @@
 #include "Mass/EntityHandle.h"
 #include "Delegates/Delegate.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "MassNetworkEntityProvider.h"
 #include "MassCommonTypes.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Misc/Guid.h"
 #include "MassNetClientSubsystem.generated.h"
 
 #define UE_API MASSIRISREPLICATION_API
 
 class UMassNetGenericProxy;
+class UMassSpawnerSubsystem;
+struct FMassEntityManager;
 
 /**
- * Extension delegates for the actor-rep companion plugin.
- *
- * OnClientProxyAttached broadcasts BEFORE Iris applies the initial ReplicatedStateBuffer
- * (subscribers must not read replicated fragment data via the proxy on first attach) and
- * BEFORE Mass deferred-command flushes from any composition changes the factory queued
- * during PostInstantiation.
+ * Extension delegates for the actor-rep companion plugin. OnClientProxyAttached broadcasts as soon as
+ * the client entity exists; UMassNetClientApplyProcessor fills its replicated fragment data later that frame.
  */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMassNetClientProxyAttached, UMassNetGenericProxy*);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMassNetClientProxyDetached, UMassNetGenericProxy*);
@@ -124,7 +125,10 @@ public:
 	 *  subsystem, no data yet, size mismatch, buffer overrun). Callers should clear the proxy's
 	 *  dirty flag only on a true result so a failed apply retries next frame. */
 	UE_API bool ApplyProxyStateToEntity(const UMassNetGenericProxy& Proxy, FMassEntityHandle Entity);
+	/** Retain the proxy and create its entity, deferring until a named template is available. */
 	UE_API void RegisterClientProxy(UMassNetGenericProxy* Proxy);
+	/** Stop tracking the proxy and cancel pending creation. Disposal of an already-attached entity
+	 *  stays with the caller. */
 	UE_API void UnregisterClientProxy(UMassNetGenericProxy* Proxy);
 
 	/** Apply state from all registered client proxies to their entities. Called by UMassNetClientApplyProcessor. */
@@ -146,6 +150,51 @@ public:
 	FOnMassNetClientProxyDetached OnClientProxyDetached;
 
 private:
+	/** World-scoped lookups resolved once per creation pass and shared by every proxy in it. */
+	struct FClientEntityCreationPass
+	{
+		UWorld* World = nullptr;
+		FMassEntityManager* EntityManager = nullptr;
+		UMassSpawnerSubsystem* SpawnerSubsystem = nullptr;
+	};
+
+	/** Fills OutPass when this world can create client entities right now. */
+	bool TryBeginCreationPass(FClientEntityCreationPass& OutPass);
+
+	/** Creates an entity for every proxy whose template is registered and requeues the rest. Proxies
+	 *  whose creation can never succeed in this world are dropped. */
+	void CreateClientEntities(TConstArrayView<TWeakObjectPtr<UMassNetGenericProxy>> Proxies
+		, const FClientEntityCreationPass& Pass);
+
+	/** Warns once per template whose proxies stay queued past the configured threshold. */
+	void ReportSlowPendingCreation(float DeltaSeconds);
+
+	void OnWorldPreActorTick(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+	FDelegateHandle WorldPreActorTickHandle;
+
+	/** ClientProxies owns these objects; this list only tracks creation retries. */
+	TArray<TWeakObjectPtr<UMassNetGenericProxy>> PendingClientProxies;
+
+	/** Swapped with PendingClientProxies for the duration of a retry pass, so a pass reaching the
+	 *  queue's high-water mark allocates nothing on later frames. */
+	TArray<TWeakObjectPtr<UMassNetGenericProxy>> PendingProxiesScratch;
+
+	/** A template that queued proxies are waiting on. Dropped once none of its proxies are queued. */
+	struct FPendingTemplateWait
+	{
+		FGuid TemplateConfigGuid;
+		uint32 TemplateFlavorHash = 0;
+		/** How long this template has had queued proxies without a break, in seconds. */
+		float WaitSeconds = 0.f;
+		int32 NumQueuedProxies = 0;
+		bool bReported = false;
+	};
+	TArray<FPendingTemplateWait> PendingTemplateWaits;
+
+	/** Set by Deinitialize. A late Iris PostInstantiation is dropped once it is true, since the
+	 *  subsystem will never run another creation pass. */
+	bool bDeinitialized = false;
+
 #if WITH_HOT_RELOAD || WITH_LIVE_CODING
 	UE_API void OnReloadComplete(EReloadCompleteReason Reason);
 	FDelegateHandle ReloadCompleteHandle;
