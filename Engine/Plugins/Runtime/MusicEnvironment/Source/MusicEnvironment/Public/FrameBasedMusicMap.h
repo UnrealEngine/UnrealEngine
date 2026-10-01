@@ -130,20 +130,28 @@ struct FFrameBasedTempoPoint
 			return 0;
 		}
 
-		return FMath::RoundToInt32(static_cast<double>(OnTick) +
-								static_cast<double>(Ms - OnMs) * 1000.0 / 
-								static_cast<double>(MicrosecondsPerQuarterNote) *
-								static_cast<double>(MusicalTime::TicksPerQuarterNote));
+		return FMath::RoundToInt32(OnTick + (Ms - OnMs) * 1000.0 / MicrosecondsPerQuarterNote * MusicalTime::TicksPerQuarterNote);
 	}
 
 	int32 SecondsToTick(double Second) const
 	{
-		return MsToTick(static_cast<float>(Second * 1000.0));
+		if (Second == 0.0)
+		{
+			return 0;
+		}
+
+		return FMath::RoundToInt32(OnTick + (Second * 1000.0 - OnMs) * 1000.0 / MicrosecondsPerQuarterNote * MusicalTime::TicksPerQuarterNote);
 	}
 
 	double TickToSeconds(int32 Tick) const
 	{
-		return static_cast<double>(TickToMs(Tick))/1000.0;
+		if (Tick == 0)
+		{
+			return 0.0;
+		}
+
+		const double MsPerTick = MicrosecondsPerQuarterNote / (MusicalTime::TicksPerQuarterNote * 1000.0);
+		return (OnMs + (Tick - OnTick) * MsPerTick) / 1000.0;
 	}
 
 	float TickToMs(int32 Tick) const
@@ -297,12 +305,12 @@ struct FFrameBasedTimeSignaturePoint
 		}
 		
 		for (int32 Idx = 0; Idx < A.Num(); ++Idx)
-	    {
-	        if (A[Idx].IsNearlyEqual(B[Idx]))
-	        {
-        		return false;
-	        }
-	    }
+		{
+			if (!A[Idx].IsNearlyEqual(B[Idx]))
+			{
+				return false;
+			}
+		}
 
 		return true;
 	}

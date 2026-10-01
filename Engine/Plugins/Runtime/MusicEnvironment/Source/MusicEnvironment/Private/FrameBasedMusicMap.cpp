@@ -455,7 +455,7 @@ FFrameTime UFrameBasedMusicMap::RemapFrameTime(FFrameTime SourceFrameTime, const
 		return SourceFrameTime;
 	}
 	
-	float Seconds = OldMap->FrameResolution.AsSeconds(SourceFrameTime);
+	double Seconds = OldMap->FrameResolution.AsSeconds(SourceFrameTime);
 	const FFrameBasedTempoPoint* TempoPoint = OldMap->GetTempoPointForSeconds(Seconds);
 	int32 Tick = TempoPoint->SecondsToTick(Seconds);
 
@@ -913,7 +913,7 @@ FMusicalTime UFrameBasedMusicMap::GetMusicalTime(const FFrameTime& FrameTime) co
 	const FFrameBasedTempoPoint* TempoAtFrame = GetTempoPointForFrameTime(FrameTime);
 
 	double Seconds = FrameResolution.AsSeconds(FrameTime);
-	float Tick = TempoAtFrame->SecondsToTick(Seconds);
+	int32 Tick = TempoAtFrame->SecondsToTick(Seconds);
 	return TimeSignatureAtFrame->TickToMusicalTime(Tick);
 }
 
