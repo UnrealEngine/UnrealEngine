@@ -1076,7 +1076,7 @@ void ARecastNavMesh::ValidateTileStateGrid(FOutputDevice& Out) const
 
 UPrimitiveComponent* ARecastNavMesh::ConstructRenderingComponent() 
 {
-	return NewObject<UNavMeshRenderingComponent>(this, TEXT("NavRenderingComp"), RF_Transient);
+	return NewObject<UNavMeshRenderingComponent>(this, TEXT("NavMeshRenderingComponent"), RF_Transient);
 }
 
 void ARecastNavMesh::UpdateNavMeshDrawing()
