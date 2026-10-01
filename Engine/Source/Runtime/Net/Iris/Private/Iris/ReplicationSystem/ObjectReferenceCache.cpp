@@ -2141,8 +2141,19 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 #endif
 
 		UReplicationSystem* ReplicationSystem = Context.GetInternalContext()->ReplicationSystem;
-		FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
-		const EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = NetRefHandleManager.GetIrisAsyncLoadingPriority(ObjectIndex);
+		FReplicationSystemInternal* ReplicationSystemInternal = ReplicationSystem->GetReplicationSystemInternal();
+		FNetRefHandleManager& NetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
+
+		bool bIsOwnedByTargetConnection = false;
+		if (ObjectIndex != InvalidInternalNetRefIndex)
+		{
+			const uint32 LocalConnectionId = Context.GetLocalConnectionId();
+			const uint32 OwningConnectionId = ReplicationSystemInternal->GetFiltering().GetOwningConnection(ObjectIndex);
+
+			bIsOwnedByTargetConnection = (LocalConnectionId != UE::Net::InvalidConnectionId) && (OwningConnectionId == LocalConnectionId);
+		}
+
+		const EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = NetRefHandleManager.GetIrisAsyncLoadingPriority(ObjectIndex, bIsOwnedByTargetConnection);
 
 		// Only write the loading priority before the first reference
 		bool bHasWrittenPriority = false;

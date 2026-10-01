@@ -115,9 +115,9 @@ struct FObjectReplicationBridgeAsyncLoadingClassConfig
 	UPROPERTY()
 	FName ClassName;
 
-	/** The async loading priority to use for assets reference by instances of a class */
+	/** The async loading priorities to use for instances of this class, with an override for the connection that owns them. */
 	UPROPERTY()
-	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
+	FClassAsyncLoadingPriorities Priorities;
 };
 
 USTRUCT()

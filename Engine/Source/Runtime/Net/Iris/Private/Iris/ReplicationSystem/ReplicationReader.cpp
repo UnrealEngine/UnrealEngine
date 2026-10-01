@@ -152,6 +152,16 @@ static const FName NetError_FailedToFindAttachmentQueue("Failed to find attachme
 static const FName WorkName_EnqueueOOBAttachmentBatches("FReplicationReader::EnqueueOOBAttachmentBatchesByOwner");
 static const FName RegionName_DispatchStateDataRPCs("FReplicationReader::DispatchStateData RPCs");
 
+/** Returns the more urgent of two priorities. Invalid means "not set yet", so it ranks as low as Default. */
+static EIrisAsyncLoadingPriority GetHighestAsyncLoadPriority(EIrisAsyncLoadingPriority A, EIrisAsyncLoadingPriority B)
+{
+	const uint8 DefaultValue = static_cast<uint8>(EIrisAsyncLoadingPriority::Default);
+	const uint8 AValue = (A == EIrisAsyncLoadingPriority::Invalid) ? DefaultValue : static_cast<uint8>(A);
+	const uint8 BValue = (B == EIrisAsyncLoadingPriority::Invalid) ? DefaultValue : static_cast<uint8>(B);
+
+	return static_cast<EIrisAsyncLoadingPriority>(AValue > BValue ? AValue : BValue);
+}
+
 //------------------------------------------------------------------------
 
 class FResolveAndCollectUnresolvedAndResolvedReferenceCollector
@@ -696,10 +706,8 @@ FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FN
 			MustBeMappedReferences.AddUnique(PreviousRef);
 		}
 
-		if (PendingBatch->IrisAsyncLoadingPriority != EIrisAsyncLoadingPriority::Invalid)
-		{
-			OwnerAsyncLoadingPriority = PendingBatch->IrisAsyncLoadingPriority;
-		}
+		// Keep the most urgent priority seen for this batch
+		OwnerAsyncLoadingPriority = GetHighestAsyncLoadPriority(OwnerAsyncLoadingPriority, PendingBatch->IrisAsyncLoadingPriority);
 	}
 
 	// Resolve
@@ -1242,7 +1250,8 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		UE_LOGF(LogIris, Verbose, "FReplicationReader::ReadObjectBatch Handle %ls will be defered as it has %d unresolved references and/or %d dependent parents not yet created.", 
 			*IncompleteHandle.ToString(), PendingBatchData->PendingMustBeMappedReferences.Num(), PendingBatchData->CreationDependentParents.Num());
 
-		PendingBatchData->IrisAsyncLoadingPriority = IrisAsyncLoadingPriority != EIrisAsyncLoadingPriority::Invalid ? IrisAsyncLoadingPriority : EIrisAsyncLoadingPriority::Default;
+		const EIrisAsyncLoadingPriority ReceivedAsyncLoadingPriority = IrisAsyncLoadingPriority != EIrisAsyncLoadingPriority::Invalid ? IrisAsyncLoadingPriority : EIrisAsyncLoadingPriority::Default;
+		PendingBatchData->IrisAsyncLoadingPriority = GetHighestAsyncLoadPriority(PendingBatchData->IrisAsyncLoadingPriority, ReceivedAsyncLoadingPriority);
 
 		UE_NET_TRACE_OBJECT_SCOPE(IncompleteHandle, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 		UE_NET_TRACE_SCOPE(QueuedBatch, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);

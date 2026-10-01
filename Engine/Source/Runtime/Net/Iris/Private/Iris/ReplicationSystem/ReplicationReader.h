@@ -99,6 +99,13 @@ public:
 		return PendingBatchData ? PendingBatchData->QueuedDataChunks.Num() : 0;
 	}
 
+	// Get the async loading priority of the pending batch owned by BatchOwnerHandle, or Invalid if there is no pending batch for it
+	EIrisAsyncLoadingPriority GetPendingBatchAsyncLoadingPriority(FNetRefHandle BatchOwnerHandle) const
+	{
+		const FPendingBatchData* PendingBatchData = PendingBatchHolder.Find(BatchOwnerHandle);
+		return PendingBatchData ? PendingBatchData->IrisAsyncLoadingPriority : EIrisAsyncLoadingPriority::Invalid;
+	}
+
 	/**
 	 * Consumes the internal blockage analytics and merges it into the OutAnalytics param.
 	 * @param OutAnalytics		Analytics are merged into this and the internal accumulator is reset.

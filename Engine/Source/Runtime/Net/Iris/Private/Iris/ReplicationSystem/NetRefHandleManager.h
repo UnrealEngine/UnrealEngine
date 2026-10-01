@@ -136,6 +136,9 @@ public:
 		/** The async loading priority for references collected from this object */
 		EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
 
+		/** When set, the connection that owns this object uses the VeryHigh async loading priority instead of IrisAsyncLoadingPriority */
+		uint8 bOwnerUsesVeryHighAsyncLoadingPriority : 1 = 0;
+
 		/** Stores the detach reason while the object is stopping replication */
 		EInternalDetachReason InternalDetachReason = EInternalDetachReason::Normal;
 
@@ -243,7 +246,7 @@ public:
 	inline uint8* GetReplicatedObjectStateBufferNoCheck(FInternalNetRefIndex InternalObjectIndex) { return ReplicatedObjectStateBuffers[InternalObjectIndex]; }
 	inline const TNetChunkedArray<uint8*>& GetReplicatedObjectStateBuffers() const { return ReplicatedObjectStateBuffers; }
 
-	inline EIrisAsyncLoadingPriority GetIrisAsyncLoadingPriority(FInternalNetRefIndex InternalIndex) const;
+	inline EIrisAsyncLoadingPriority GetIrisAsyncLoadingPriority(FInternalNetRefIndex InternalIndex, bool bIsOwnedByTargetConnection) const;
 
 	/** Returns true if the handle has been assigned an internal index and it's replicated object has been bound to local storage data. */
 	inline bool IsNetRefHandleAssigned(FNetRefHandle Handle) const;
@@ -706,17 +709,21 @@ FNetRefHandle FNetRefHandleManager::GetCompleteNetRefHandle(FNetRefHandle Incomp
 	}
 }
 
-EIrisAsyncLoadingPriority FNetRefHandleManager::GetIrisAsyncLoadingPriority(FInternalNetRefIndex InternalIndex) const
+EIrisAsyncLoadingPriority FNetRefHandleManager::GetIrisAsyncLoadingPriority(FInternalNetRefIndex InternalIndex, bool bIsOwnedByTargetConnection) const
 {
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(InternalIndex);
-	
+
 	// If it's a subobject, take the priority of the RootObject
-	if (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
+	const FNetRefHandleManager::FReplicatedObjectData& RootObjectData = (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
+		? GetReplicatedObjectDataNoCheck(ObjectData.SubObjectRootIndex)
+		: ObjectData;
+
+	if (bIsOwnedByTargetConnection && RootObjectData.bOwnerUsesVeryHighAsyncLoadingPriority)
 	{
-		return GetReplicatedObjectDataNoCheck(ObjectData.SubObjectRootIndex).IrisAsyncLoadingPriority;
+		return EIrisAsyncLoadingPriority::VeryHigh;
 	}
 
-	return ObjectData.IrisAsyncLoadingPriority;
+	return RootObjectData.IrisAsyncLoadingPriority;
 }
 
 bool FNetRefHandleManager::IsNetRefHandleAssigned(FNetRefHandle Handle) const

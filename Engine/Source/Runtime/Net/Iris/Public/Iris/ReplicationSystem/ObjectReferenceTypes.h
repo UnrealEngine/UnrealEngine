@@ -24,6 +24,20 @@ enum class EIrisAsyncLoadingPriority : uint8
 	Invalid,
 };
 
+USTRUCT()
+struct FClassAsyncLoadingPriorities
+{
+	GENERATED_BODY()
+
+	/** The async loading priority to use for assets referenced by instances of a class */
+	UPROPERTY()
+	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
+
+	/** When true, use the VeryHigh async loading priority instead when the connection being replicated to owns the instance */
+	UPROPERTY()
+	bool bOwnerUsesVeryHighAsyncLoadingPriority = false;
+};
+
 static uint32 GetIrisAsyncLoadingPriorityBits()
 {
 	return UE::Net::GetBitsNeeded(EIrisAsyncLoadingPriority::Max);

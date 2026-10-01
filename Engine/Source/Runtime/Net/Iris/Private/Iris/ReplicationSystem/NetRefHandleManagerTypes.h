@@ -18,6 +18,7 @@ struct FCreateNetObjectParams
 {
 	FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;
 	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
+	bool bOwnerUsesVeryHighAsyncLoadingPriority = false;
 	const UE::Net::FReplicationProtocol* ReplicationProtocol = nullptr;
 };
 

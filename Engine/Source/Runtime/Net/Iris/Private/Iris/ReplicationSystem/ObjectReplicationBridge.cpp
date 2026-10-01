@@ -798,10 +798,13 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 
 	IRIS_PROFILER_PROTOCOL_NAME(ReplicationProtocol->DebugName->Name);
 
+	const FClassAsyncLoadingPriorities AsyncLoadingPriorities = GetClassIrisAsyncLoadingPriority(Instance->GetClass());
+
 	const FCreateNetObjectParams CreateNetObjectParams
 	{
 		.NetFactoryId = NetFactoryId,
-		.IrisAsyncLoadingPriority = GetClassIrisAsyncLoadingPriority(Instance->GetClass()),
+		.IrisAsyncLoadingPriority = AsyncLoadingPriorities.IrisAsyncLoadingPriority,
+		.bOwnerUsesVeryHighAsyncLoadingPriority = AsyncLoadingPriorities.bOwnerUsesVeryHighAsyncLoadingPriority,
 		.ReplicationProtocol = ReplicationProtocol,
 	};
 
@@ -2762,21 +2765,19 @@ bool UObjectReplicationBridge::FindOrCachePollFrequency(const UClass* Class, flo
 	return false;
 }
 
-EIrisAsyncLoadingPriority UObjectReplicationBridge::GetClassIrisAsyncLoadingPriority(const UClass* Class)
+FClassAsyncLoadingPriorities UObjectReplicationBridge::GetClassIrisAsyncLoadingPriority(const UClass* Class)
 {
-	const FName ClassName = GetConfigClassPathName(Class);
-	
 	//$IRIS TODO: Add a passive cache of classes we looked up here
 	for (const UClass* ClassToFind = Class; ClassToFind != nullptr; ClassToFind = ClassToFind->GetSuperClass())
 	{
 		const FName ClassToFindName = GetConfigClassPathName(ClassToFind);
-		if (const EIrisAsyncLoadingPriority* AsyncLoadingPriority = ClassesIrisAsyncLoadingPriority.Find(ClassToFindName))
+		if (const FClassAsyncLoadingPriorities* AsyncLoadingPriorities = ClassesIrisAsyncLoadingPriority.Find(ClassToFindName))
 		{
-			return *AsyncLoadingPriority;
+			return *AsyncLoadingPriorities;
 		}
 	}
 
-	return EIrisAsyncLoadingPriority::Default;
+	return FClassAsyncLoadingPriorities();
 }
 
 FName UObjectReplicationBridge::GetConfigClassPathName(const UClass* Class)
@@ -3219,7 +3220,7 @@ void UObjectReplicationBridge::LoadConfig()
 	{
 		for (const FObjectReplicationBridgeAsyncLoadingClassConfig& AsyncLoadingConfig : BridgeConfig->GetAsyncLoadingClassConfigs())
 		{
-			ClassesIrisAsyncLoadingPriority.Add(AsyncLoadingConfig.ClassName, AsyncLoadingConfig.IrisAsyncLoadingPriority);
+			ClassesIrisAsyncLoadingPriority.Add(AsyncLoadingConfig.ClassName, AsyncLoadingConfig.Priorities);
 		}
 	}
 }

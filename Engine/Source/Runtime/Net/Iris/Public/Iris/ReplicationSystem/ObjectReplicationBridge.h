@@ -447,8 +447,11 @@ protected:
 	 */
 	IRISCORE_API bool GetClassPollFrequency(const UClass* Class, float& OutPollPeriod) const;
 
-	/** Find the configured async loading priority for a given class.  Will return EIrisAsyncLoadingPriority::Default if no class config exist */
-	IRISCORE_API EIrisAsyncLoadingPriority GetClassIrisAsyncLoadingPriority(const UClass* Class);
+	/**
+	 * Find the async loading priorities from the most derived class with a config entry
+	 * Returns default if no class config exists
+	 */
+	IRISCORE_API FClassAsyncLoadingPriorities GetClassIrisAsyncLoadingPriority(const UClass* Class);
 
 	/** Returns true if the class is considered critical and we force a disconnection if a protocol mismatch prevents instances of this class from replicating. */
 	IRISCORE_API bool IsClassCritical(const UClass* Class);
@@ -689,8 +692,8 @@ private:
 	// Classes that may force a disconnection when a protocol mismatch is detected.
 	TMap<FName, bool> ClassesFlaggedCritical;
 
-	// Classes that have an async loading priority
-	TMap<FName, EIrisAsyncLoadingPriority> ClassesIrisAsyncLoadingPriority;
+	// Classes that have async loading priorities configured
+	TMap<FName, FClassAsyncLoadingPriorities> ClassesIrisAsyncLoadingPriority;
 
 	// Type stats
 	TMap<FName, FName> ClassesWithTypeStats;
@@ -798,6 +801,17 @@ struct FAsyncLoadingSimulator
 	{
 		check(Bridge);
 		return Bridge->DebugObjectsForcedToStall.Contains(Handle);
+	}
+
+	static void SetClassAsyncLoadingPriority(UObjectReplicationBridge* Bridge, FName ClassPathName, EIrisAsyncLoadingPriority Priority, bool bOwnerUsesVeryHighAsyncLoadingPriority)
+	{
+		check(Bridge);
+		if (ClassPathName.IsNone())
+		{
+			return;
+		}
+
+		Bridge->ClassesIrisAsyncLoadingPriority.Add(ClassPathName, FClassAsyncLoadingPriorities{Priority, bOwnerUsesVeryHighAsyncLoadingPriority});
 	}
 
 	static FReplicationBridgeCreateNetRefHandleResult CreateNetRefHandleFromRemote(UObjectReplicationBridge* Bridge, FNetRefHandle RootObjectNetHandle, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context)

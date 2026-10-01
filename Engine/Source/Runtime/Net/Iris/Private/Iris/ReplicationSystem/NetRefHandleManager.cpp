@@ -331,6 +331,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 	Data.bShouldPropagateChangedStates = 1U;
 	Data.NetFactoryId = Params.NetFactoryId;
 	Data.IrisAsyncLoadingPriority = Params.IrisAsyncLoadingPriority;
+	Data.bOwnerUsesVeryHighAsyncLoadingPriority = Params.bOwnerUsesVeryHighAsyncLoadingPriority;
 
 	ObjectsWithPreUpdate.ClearBit(InternalIndex);
 	ObjectsWithFullPushBasedDirtiness.ClearBit(InternalIndex);
