@@ -5,6 +5,7 @@
 #include "AudioInsightsTraceModule.h"
 #include "AudioInsightsTraceProviderBase.h"
 #include "AudioModulationContributorsDashboardViewFactory.h"
+#include "AudioModulationDestinationsDashboardViewFactory.h"
 #include "AudioModulationInsightsCommands.h"
 #include "AudioModulationInsightsSettings.h"
 #include "AudioModulationInsightsStyle.h"
@@ -23,6 +24,64 @@
 
 namespace AudioModulationInsights
 {
+	namespace ModulationDashboardPrivate
+	{
+		// Builds the set of modulators the seed contributes to, following value-flow edges only (Generator/ControlBusMix -> ControlBus -> ParameterPatch).
+		// Never traverses bus -> mix; that edge would wrongly reach sibling buses.
+		TMap<FModulatorId, FReachableModulatorInfo> BuildReachableModulatorMap(const FAudioModulationTraceProvider& InProvider, const FAudioModulationDashboardEntry& InSeedEntry)
+		{
+			TMap<FModulatorId, FReachableModulatorInfo> ReachableModulators;
+			ReachableModulators.Add(InSeedEntry.ModulatorId, { InSeedEntry.ModulatorType, InSeedEntry.DisplayName });
+
+			const FAudioModulationTraceProvider::FDeviceData* const DeviceData = InProvider.FindFilteredDeviceData();
+			if (DeviceData == nullptr)
+			{
+				return ReachableModulators;
+			}
+
+			TMap<FModulatorId, TArray<const FAudioModulationDashboardEntry*>> ContributorToTargets;
+
+			// Iterate the existing device entries, building a map of contributor id -> entries it contributes to (excluding ControlBusMix targets)
+			for (const auto& [ModulatorId, Entry] : *DeviceData)
+			{
+				if (!Entry.IsValid() || Entry->ModulatorType == EModulatorTraceType::ControlBusMix)
+				{
+					continue;
+				}
+
+				for (const FModulatorId ContributorId : Entry->ContributingModulatorIds)
+				{
+					// Note: A modulator can list the same contributor id more than once, so avoid duplicate edges
+					ContributorToTargets.FindOrAdd(ContributorId).AddUnique(Entry.Get());
+				}
+			}
+
+			// Starting from the seed, traverse downs it's contributors to build the final list of reachable modulators
+			TArray<FModulatorId> PendingModulatorIds;
+			PendingModulatorIds.Add(InSeedEntry.ModulatorId);
+
+			for (int32 PendingIndex = 0; PendingIndex < PendingModulatorIds.Num(); ++PendingIndex)
+			{
+				const TArray<const FAudioModulationDashboardEntry*>* const Targets = ContributorToTargets.Find(PendingModulatorIds[PendingIndex]);
+				if (Targets == nullptr)
+				{
+					continue;
+				}
+
+				for (const FAudioModulationDashboardEntry* const Target : *Targets)
+				{
+					if (!ReachableModulators.Contains(Target->ModulatorId))
+					{
+						ReachableModulators.Add(Target->ModulatorId, { Target->ModulatorType, Target->DisplayName });
+						PendingModulatorIds.Add(Target->ModulatorId);
+					}
+				}
+			}
+
+			return ReachableModulators;
+		}
+	} // namespace ModulationDashboardPrivate
+
 	FAudioModulationDashboardViewFactory::FAudioModulationDashboardViewFactory()
 	{
 		IAudioInsightsModule& InsightsModule = IAudioInsightsModule::GetChecked();
@@ -30,6 +89,9 @@ namespace AudioModulationInsights
 
 		ContributorsDashboard = MakeShared<FAudioModulationContributorsDashboardViewFactory>();
 		ensure(ContributorsDashboard.IsValid());
+
+		DestinationsDashboard = MakeShared<FAudioModulationDestinationsDashboardViewFactory>();
+		ensure(DestinationsDashboard.IsValid());
 
 		AudioModulationProvider = MakeShared<FAudioModulationTraceProvider>();
 		ensure(AudioModulationProvider.IsValid());
@@ -92,6 +154,11 @@ namespace AudioModulationInsights
 				{
 					ContributorsDashboard->ResetEntries();
 				}
+
+				if (DestinationsDashboard.IsValid())
+				{
+					DestinationsDashboard->ResetEntries();
+				}
 			}
 		}
 	}
@@ -114,6 +181,12 @@ namespace AudioModulationInsights
 		{
 			ResetSelectedModulatorId();
 			ContributorsDashboard->ResetEntries();
+
+			if (DestinationsDashboard.IsValid())
+			{
+				DestinationsDashboard->ResetEntries();
+			}
+
 			return;
 		}
 		
@@ -169,6 +242,14 @@ namespace AudioModulationInsights
 		}
 
 		ContributorsDashboard->UpdateEntries(ContributingEntries);
+
+		if (DestinationsDashboard.IsValid())
+		{
+			DestinationsDashboard->SetWatchedModulatorEntry(
+				SelectedAudioModulationEntry,
+				ModulationDashboardPrivate::BuildReachableModulatorMap(*AudioModulationProvider, *SelectedAudioModulationEntry)
+			);
+		}
 	}
 
 	void FAudioModulationDashboardViewFactory::FilterByModulatorName()
@@ -227,6 +308,7 @@ namespace AudioModulationInsights
 	{
 		TSharedRef<SWidget> TableDashboardWidget = UE::Audio::Insights::FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs);
 		TSharedRef<SWidget> ContributorsDashboardWidget = ContributorsDashboard->MakeWidget(OwnerTab, SpawnTabArgs);
+		TSharedRef<SWidget> DestinationsDashboardWidget = DestinationsDashboard->MakeWidget(OwnerTab, SpawnTabArgs);
 
 		if (FilteredEntriesListView.IsValid())
 		{
@@ -320,7 +402,21 @@ namespace AudioModulationInsights
 						})
 						+ SVerticalBox::Slot()
 						[
-							ContributorsDashboardWidget
+							// Contributors and destinations dashboards
+							SNew(SSplitter)
+							.Orientation(Orient_Vertical)
+
+							+ SSplitter::Slot()
+							.Value(0.5f)
+							[
+								ContributorsDashboardWidget
+							]
+
+							+ SSplitter::Slot()
+							.Value(0.5f)
+							[
+								DestinationsDashboardWidget
+							]
 						]
 					]
 			];
@@ -503,6 +599,16 @@ namespace AudioModulationInsights
 					LOCTEXT("AudioModulation_Settings_ContributorsVisibleColumns", "Contributors Visible Columns"),
 					LOCTEXT("AudioModulation_Settings_ContributorsVisibleColumnsTooltip", "Show/hide columns in the Contributors table"),
 					FNewMenuDelegate::CreateSP(ContributorsDashboard.ToSharedRef(), &FAudioModulationContributorsDashboardViewFactory::BuildVisibleColumnsMenuContent)
+				);
+			}
+
+			// Destinations visible columns
+			if (DestinationsDashboard.IsValid())
+			{
+				MenuBuilder.AddSubMenu(
+					LOCTEXT("AudioModulation_Settings_DestinationsVisibleColumns", "Destinations Visible Columns"),
+					LOCTEXT("AudioModulation_Settings_DestinationsVisibleColumnsTooltip", "Show/hide columns in the Destinations table"),
+					FNewMenuDelegate::CreateSP(DestinationsDashboard.ToSharedRef(), &FAudioModulationDestinationsDashboardViewFactory::BuildVisibleColumnsMenuContent)
 				);
 			}
 		}
@@ -812,6 +918,11 @@ namespace AudioModulationInsights
 		{
 			ContributorsDashboard->RefreshFilteredEntriesListView();
 		}
+
+		if (DestinationsDashboard.IsValid())
+		{
+			DestinationsDashboard->RefreshFilteredEntriesListView();
+		}
 	}
 
 #if WITH_EDITOR
@@ -823,6 +934,12 @@ namespace AudioModulationInsights
 		if (ContributorsDashboard.IsValid())
 		{
 			ContributorsDashboard->SyncVisibleColumnsFromSettings();
+		}
+
+		if (DestinationsDashboard.IsValid())
+		{
+			DestinationsDashboard->SyncSearchFieldsFromSettings();
+			DestinationsDashboard->SyncVisibleColumnsFromSettings();
 		}
 	}
 #endif // WITH_EDITOR

@@ -11,6 +11,7 @@
 namespace AudioModulationInsights
 {
 	class FAudioModulationContributorsDashboardViewFactory;
+	class FAudioModulationDestinationsDashboardViewFactory;
 	class FAudioModulationTraceProvider;
 
 	class FAudioModulationDashboardViewFactory final : public UE::Audio::Insights::FTraceObjectTableDashboardViewFactory
@@ -61,6 +62,7 @@ namespace AudioModulationInsights
 		TArray<TSharedPtr<UE::Audio::Insights::IDashboardDataViewEntry>> ContributingEntries;
 		
 		TSharedPtr<FAudioModulationContributorsDashboardViewFactory> ContributorsDashboard;
+		TSharedPtr<FAudioModulationDestinationsDashboardViewFactory> DestinationsDashboard;
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<FComboBoxSelectionItem> ComboBoxSelectedModulatorTypes;
 		TSharedPtr<FAudioModulationTraceProvider> AudioModulationProvider;

@@ -10,6 +10,19 @@
 
 #include "AudioModulationInsightsSettings.generated.h"
 
+// Field-toggle state for the Destinations search box
+USTRUCT()
+struct FAudioModulationDestinationSearchFields
+{
+	GENERATED_BODY()
+
+	UPROPERTY(config)
+	bool bAsset = true;
+
+	UPROPERTY(config)
+	bool bDestination = true;
+};
+
 // Controls which columns are visible in the modulator tables
 USTRUCT()
 struct FAudioModulationVisibleColumns : public FVisibleColumnsSettings
@@ -33,6 +46,33 @@ struct FAudioModulationVisibleColumns : public FVisibleColumnsSettings
 
 	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
 	bool bAsset = true;
+
+	virtual const FProperty* FindProperty(const FName& PropertyName) const override
+	{
+		return StaticStruct()->FindPropertyByName(PropertyName);
+	}
+};
+
+// Controls which columns are visible in the Destinations table
+USTRUCT()
+struct FAudioModulationDestinationVisibleColumns : public FVisibleColumnsSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
+	bool bModulationDestinationAsset = true;
+
+	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
+	bool bModulationDestinationType = true;
+
+	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
+	bool bModulationDestination = true;
+
+	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
+	bool bModulationDestinationValue = true;
+
+	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
+	bool bModulationDestinationReference = true;
 
 	virtual const FProperty* FindProperty(const FName& PropertyName) const override
 	{
@@ -67,6 +107,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard", meta = (DisplayName = "Volume Display Mode"))
 	EAudioAmplitudeDisplayMode VolumeDisplayMode = EAudioAmplitudeDisplayMode::Decibels;
 
+	// Which fields the Destinations search box filters against
+	UPROPERTY(config)
+	FAudioModulationDestinationSearchFields DestinationsSearchFields;
+
 	// Which columns are visible in the main Modulation table
 	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
 	FAudioModulationVisibleColumns ModulatorsVisibleColumns;
@@ -74,4 +118,8 @@ public:
 	// Which columns are visible in the Contributors table
 	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
 	FAudioModulationVisibleColumns ContributorsVisibleColumns;
+
+	// Which columns are visible in the Destinations table
+	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
+	FAudioModulationDestinationVisibleColumns DestinationsVisibleColumns;
 };
