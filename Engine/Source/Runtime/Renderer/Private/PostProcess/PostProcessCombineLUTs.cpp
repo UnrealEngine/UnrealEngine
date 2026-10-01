@@ -371,7 +371,6 @@ uint32 GenerateFinalLookTransformTable(
 
 struct FCachedLUTSettings
 {
-	uint32 UniqueID = 0;
 	EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
 	ETonemappingMethod TonemappingMethod{};
 	FCombineLUTParameters Parameters;
@@ -389,7 +388,6 @@ struct FCachedLUTSettings
 		// when color grading is disabled and Settings is FPostProcessSettings::GetDefault().
 		UPDATE_CACHE_SETTINGS(TonemappingMethod, GetTonemappingMethod(View.FinalPostProcessSettings), bHasChanged);
 		GetCombineLUTParameters(GraphBuilder, View, Settings, bColorGradingEnabled, Textures, Weights, BlendCount, bHasChanged);
-		UPDATE_CACHE_SETTINGS(UniqueID, GetSceneViewState(View) ? GetSceneViewState(View)->GetViewKey() : 0, bHasChanged);
 		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
 		UPDATE_CACHE_SETTINGS(bUseFloatOutput, bInUseFloatOutput, bHasChanged);
 		static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
@@ -622,7 +620,6 @@ IMPLEMENT_GLOBAL_SHADER(FLUTInnerCS, "/Engine/Private/PostProcessCombineLUTsInne
 
 struct FCachedInnerLUTSettings
 {
-	uint32 UniqueID = 0;
 	EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
 	FInnerLUTParameters Parameters;
 	FWorkingColorSpaceShaderParameters WorkingColorSpaceShaderParameters;
@@ -637,7 +634,6 @@ struct FCachedInnerLUTSettings
 	{
 		bool bHasChanged = false;
 		GetInnerLUTParameters(GraphBuilder, View, bHasChanged);
-		UPDATE_CACHE_SETTINGS(UniqueID, GetSceneViewState(View) ? GetSceneViewState(View)->GetViewKey() : 0, bHasChanged);
 		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
 		UPDATE_CACHE_SETTINGS(bUseCompute, View.bUseComputePasses, bHasChanged);
 		static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
@@ -727,7 +723,7 @@ struct FCachedInnerLUTSettings
 	}
 };
 
-// Both LUT settings caches for one view; see FSceneViewState::GetCombineLUTSettingsCache.
+// Both LUT settings caches for the LUT textures of one view state; see FSceneViewState::GetCombineLUTSettingsCache.
 struct FCombineLUTSettingsCache
 {
 	FCombineLUTSettingsCache()
@@ -966,14 +962,17 @@ uint32 GenerateFinalLookTransformTable(
 
 FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
-	// Views without persistent state compare against a transient cache. The short-circuit below excludes them
-	// through its persistent-LUT null terms, not through the cache comparison.
+	// The LUT textures belong to the eye adaptation view state, which every view sharing its exposure also uses, so the
+	// bake settings are cached there too: a bake by any of those views is then seen by all of them, and views that agree
+	// on every input reuse the bake. Views without that state compare against a transient cache. The short-circuit below
+	// excludes them through its persistent-LUT null terms, not through the cache comparison.
+	FSceneViewState* LUTViewState = View.GetEyeAdaptationViewState();
 	TOptional<FCombineLUTSettingsCache> LocalSettingsCache;
-	if (!View.ViewState)
+	if (!LUTViewState)
 	{
 		LocalSettingsCache.Emplace();
 	}
-	FCombineLUTSettingsCache& SettingsCache = View.ViewState ? *View.ViewState->GetCombineLUTSettingsCache() : *LocalSettingsCache;
+	FCombineLUTSettingsCache& SettingsCache = LUTViewState ? *LUTViewState->GetCombineLUTSettingsCache() : *LocalSettingsCache;
 	FCachedLUTSettings& CachedLUTSettings = SettingsCache.LUT;
 	FCachedInnerLUTSettings& CachedInnerLUTSettings = SettingsCache.InnerLUT;
 

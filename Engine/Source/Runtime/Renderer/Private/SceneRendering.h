@@ -1671,6 +1671,9 @@ public:
 	 */
 	void UpdateMotionBlurTimeScale();
 
+	/** The view state that owns this view's exposure and tonemapping LUT resources, shared by all views that share its exposure. */
+	FSceneViewState* GetEyeAdaptationViewState() const;
+
 	/** Tells whether the eye adaptation buffer exists, without allocating it. */
 	bool HasValidEyeAdaptationBuffer() const;
 
@@ -1805,8 +1808,6 @@ private:
 	ESamplerFilter TerrainWeightmapTextureGroupSamplerFilter;
 	int32 WorldTextureGroupMaxAnisotropy;
 	bool bIsValidTextureGroupSamplerFilters;
-
-	FSceneViewState* GetEyeAdaptationViewState() const;
 
 	/** Initialization that is common to the constructors. */
 	void Init();
