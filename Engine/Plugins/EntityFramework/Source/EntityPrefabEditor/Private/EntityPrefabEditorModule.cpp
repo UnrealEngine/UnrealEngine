@@ -16,6 +16,7 @@
 #include "IAssetTools.h"
 #include "ISettingsModule.h"
 #include "EntityPrefabEditorSettings.h"
+#include "EntityPrefabVersePathRow.h"
 #include "IVerseAccessSpecifierProvider.h"
 
 #include "Containers/VersePath.h"
@@ -85,82 +86,6 @@ namespace UE::EntityPrefabEditorModule::Local
 			}
 		}
 	}));
-
-	// Mirrors the legacy path, where the generated code's access specifiers were derived from the
-	// package's flags.
-	UE::Editor::DataStorage::FVersePathClassRowParams MakeDerivedParamsForPrefab(const UEntityPrefab& Prefab)
-	{
-		using namespace UE::Editor::DataStorage;
-
-		FVersePathClassRowParams Params;
-		Params.ConstructorAccess = EVerseAccessLevel::Public;
-
-		const UPackage* Package = Prefab.GetOutermost();
-		const EAssetAccessSpecifier AccessSpecifier = Package
-			? Package->GetAssetAccessSpecifier()
-			: EAssetAccessSpecifier::Public;
-		switch (AccessSpecifier)
-		{
-		case EAssetAccessSpecifier::EpicInternal:
-			Params.ReadAccess = EVerseAccessLevel::EpicInternal;
-			break;
-
-		case EAssetAccessSpecifier::Private:
-			{
-				Params.ReadAccess = EVerseAccessLevel::Scoped;
-
-				// The grant path is the class's own enclosing module, i.e. CreateVersePathClassRow's
-				// NormalizedPath with its last segment stripped; ApplyAccessGrants resolves this to the
-				// same row that EnsureAncestorChain wires up as the class row's VersePathChildOf parent.
-				const UClass* Class = Prefab.GeneratedClass.Get();
-				const UE::Core::FVersePath ClassVersePath = Class ? Class->GetVersePath() : UE::Core::FVersePath();
-				if (ClassVersePath.IsValid())
-				{
-					const FString NormalizedClassPath = NormalizeVersePathForLookup(ClassVersePath.ToString());
-					const int32 SeparatorIndex = FindLastVersePathSeparator(NormalizedClassPath);
-					if (SeparatorIndex != INDEX_NONE)
-					{
-						Params.ReadGrantPaths.Add(NormalizedClassPath.Left(SeparatorIndex));
-					}
-				}
-			}
-			break;
-
-		case EAssetAccessSpecifier::Public:
-		default:
-			Params.ReadAccess = EVerseAccessLevel::Public;
-			break;
-		}
-		return Params;
-	}
-
-	UE::Editor::DataStorage::FVersePathClassRowParams MakeParamsForPrefab(const UEntityPrefab& Prefab)
-	{
-		using namespace UE::Editor::DataStorage;
-
-		const FVerseAccessSpecifier& ReadAccess = Prefab.GetReadAccess();
-		const FVerseAccessSpecifier& ConstructAccess = Prefab.GetConstructAccess();
-		const TOptional<EVerseAccessLevel> ReadLevel = ReadAccess.GetAccess();
-		const TOptional<EVerseAccessLevel> ConstructLevel = ConstructAccess.GetAccess();
-		if (!ReadLevel.IsSet() && !ConstructLevel.IsSet())
-		{
-			return MakeDerivedParamsForPrefab(Prefab);
-		}
-
-		FVersePathClassRowParams Params;
-		Params.bAuthored = true;
-		Params.ReadAccess = ReadLevel.Get(Params.ReadAccess);
-		Params.ConstructorAccess = ConstructLevel.Get(Params.ConstructorAccess);
-		if (Params.ReadAccess == EVerseAccessLevel::Scoped)
-		{
-			Params.ReadGrantPaths = TArray<FString>(ReadAccess.GetAccessScopes());
-		}
-		if (Params.ConstructorAccess == EVerseAccessLevel::Scoped)
-		{
-			Params.ConstructGrantPaths = TArray<FString>(ConstructAccess.GetAccessScopes());
-		}
-		return Params;
-	}
 }
 
 void FEntityPrefabEditorModule::StartupModule()
@@ -253,7 +178,7 @@ void FEntityPrefabEditorModule::OnInMemoryAssetCreated(UObject* Object)
 		return;
 	}
 
-	const FVersePathClassRowParams Params = UE::EntityPrefabEditorModule::Local::MakeParamsForPrefab(*Prefab);
+	const FVersePathClassRowParams Params = UE::EntityPrefabEditor::MakeParamsForPrefab(*Prefab);
 	CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params);
 }
 
@@ -281,7 +206,7 @@ void FEntityPrefabEditorModule::OnAssetRenamed(const FAssetData& AssetData, cons
 	const FString OldVersePath = OldClassVersePath.IsValid()
 		? NormalizeVersePathForLookup(OldClassVersePath.ToString())
 		: FString();
-	const FVersePathClassRowParams Params = UE::EntityPrefabEditorModule::Local::MakeParamsForPrefab(*Prefab);
+	const FVersePathClassRowParams Params = UE::EntityPrefabEditor::MakeParamsForPrefab(*Prefab);
 
 	const RowHandle OldRow = OldVersePath.IsEmpty()
 		? InvalidRowHandle
@@ -358,7 +283,7 @@ void FEntityPrefabEditorModule::OnObjectPropertyChanged(UObject* Object, FProper
 			return;
 		}
 
-		const FVersePathClassRowParams Params = UE::EntityPrefabEditorModule::Local::MakeParamsForPrefab(*ChangedPrefab);
+		const FVersePathClassRowParams Params = UE::EntityPrefabEditor::MakeParamsForPrefab(*ChangedPrefab);
 		CreateVersePathClassRow(*Storage, *ChangedPrefab->GeneratedClass.Get(), Params);
 		return;
 	}

@@ -106,6 +106,7 @@
 #include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityPrefab.h"
+#include "EntityPrefabVersePathRow.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "MassEntitySubsystem.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -2981,20 +2982,27 @@ UE::Editor::DataStorage::RowHandle FEntityPrefabToolkit::GetVerseRowForOpenedPre
 		return InvalidRowHandle;
 	}
 
-	const UClass* GeneratedClass = GetPrefabGeneratedClass();
-	if (GeneratedClass == nullptr)
+	RowHandle Row = InvalidRowHandle;
+	const UEntityPrefab* Prefab = Cast<UEntityPrefab>(GetEditingObject());
+	if (Prefab != nullptr && IsEditingEnabled())
 	{
-		return InvalidRowHandle;
+		// If the project loaded with a failed Verse compile and a prefab that was never cooked it possible there is no row for it.
+		// To ensure access specifiers are still editable, create the row if it is missing.  The incorrect access specifier could be the reason for the failure in the first place.
+		// Normal happy path will find the existing one.
+		Row = UE::EntityPrefabEditor::FindOrCreateVersePathRow(*DataStorage, *Prefab);
+	}
+	else if (const UClass* GeneratedClass = GetPrefabGeneratedClass())
+	{
+		// View-only prefabs (cooked, or in a cooked-for-editor package) can't have their access edited, and their rows come
+		// from cooked VPR payloads, so only look the row up.
+		const UE::Core::FVersePath VersePath = GeneratedClass->GetVersePath();
+		if (VersePath.IsValid())
+		{
+			const FString NormalizedPath = NormalizeVersePathForLookup(VersePath.ToString());
+			Row = DataStorage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(FStringView(NormalizedPath)));
+		}
 	}
 
-	const UE::Core::FVersePath VersePath = GeneratedClass->GetVersePath();
-	if (!VersePath.IsValid())
-	{
-		return InvalidRowHandle;
-	}
-
-	const FString PathString = VersePath.ToString();
-	const RowHandle Row = DataStorage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(FStringView(PathString)));
 	if (!DataStorage->IsRowAvailable(Row) || !IsVerseClassOrInterfaceRow(*DataStorage, Row))
 	{
 		return InvalidRowHandle;
