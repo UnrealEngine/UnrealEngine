@@ -27,8 +27,8 @@ inline void ValidateUniformBlockBind(const FRHIShaderResourceView& SRV, uint64 V
 	checkf(IsAligned(ViewBase, OffsetAlignment), TEXT("Uniform block view base %llu is not aligned to %llu."), ViewBase, OffsetAlignment);
 	checkf(IsAligned(DynamicOffset, OffsetAlignment), TEXT("Uniform block dynamic offset %u is not aligned to %llu."), DynamicOffset, OffsetAlignment);
 	checkf(uint64(DynamicOffset) + PLATFORM_MAX_UNIFORM_BUFFER_RANGE <= ViewSize
-		, TEXT("Uniform block view is %llu bytes, too small to bind %u bytes at dynamic offset %u. A uniform block view must leave a full PLATFORM_MAX_UNIFORM_BUFFER_RANGE addressable past the highest offset it is bound at.")
-		, ViewSize, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, DynamicOffset);
+		, TEXT("Uniform block view for '%s' is %llu bytes, too small to bind %u bytes at dynamic offset %u. A uniform block view must leave a full PLATFORM_MAX_UNIFORM_BUFFER_RANGE addressable past the highest offset it is bound at.")
+		, *Buffer->GetName().ToString(), ViewSize, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, DynamicOffset);
 #endif
 }
 

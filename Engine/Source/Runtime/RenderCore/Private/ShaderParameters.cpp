@@ -333,7 +333,7 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 			FTempParameterStringBuilder GlobalParameterName;
 			GenerateGlobalMemberName(GlobalParameterName, Member);
 			Decl.ResourceDecls.Appendf(TEXT("UB_RDG_UNIFORM_BLOCK(%s, %s_%s);\n"), Member.GetShaderType(), *UniformBufferName, *GlobalParameterName);
-			AddRemapping(Member, GlobalParameterName, EShaderParameterType::LooseData);
+			AddRemapping(Member, GlobalParameterName, EShaderParameterType::SRV);
 		}
 		else if (IsShaderParameterTypeForUniformBufferLayout(Member.GetBaseType()))
 		{
