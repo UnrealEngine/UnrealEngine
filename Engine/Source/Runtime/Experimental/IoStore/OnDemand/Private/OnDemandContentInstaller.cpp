@@ -794,7 +794,8 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 
 	new(Request) FRequest(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
 	FRequest::FInstall& InstallData = Request->AsInstall();
-	InstallData.Request->IoStore = IoStore.AsWeak();
+	FSharedInternalInstallRequest SharedData = InstallData.Request;
+	SharedData->IoStore = IoStore.AsWeak();
 
 	if (IoStore.IsInstallCacheEnabled() == false)
 	{
@@ -804,7 +805,7 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 			TEXT("CompleteIoStoreOnDemandInstallRequestWithoutCache"),
 			[this, Request] { CompleteInstallRequestWithoutCache(*Request); });
 
-		return InstallData.Request;
+		return SharedData;
 	}
 
 	InstallData.CacheHandle = IoStore.GetInstallCacheForWrite()->BeginInstall();
@@ -815,7 +816,7 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 		TEXT("ProcessIoStoreOnDemandInstallRequest"),
 		[this, Request] { ProcessInstallRequest(*Request); });
 
-	return InstallData.Request;
+	return SharedData;
 }
 
 template<typename ResultType, typename CompletedType, typename... ArgTypes>
