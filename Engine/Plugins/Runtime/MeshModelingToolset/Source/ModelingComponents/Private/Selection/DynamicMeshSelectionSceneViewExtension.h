@@ -19,6 +19,7 @@ public:
 
 	void SetVisible(bool bInVisible);
 	void SetStyle(const FGeometrySelectionVisualizerStyle& InStyle);
+	void SetShowBackFaces(bool bInShowBackFaces);
 	void SetLocalToWorld(const FTransform& InLocalToWorld);
 	void SetSelectable(
 		const FDynamicMeshSelectables::FSelectionMode& InMode, FDynamicMeshSelectableModeData::FRenderDataPtr InModeRenderData);
@@ -39,6 +40,7 @@ private:
 	{
 		bool bVisible = false;
 		FGeometrySelectionVisualizerStyle Style;
+		bool bShowBackFaces = true;
 		FTransform LocalToWorld = FTransform::Identity;
 
 		FDynamicMeshSelectables::FSelectionMode Mode;

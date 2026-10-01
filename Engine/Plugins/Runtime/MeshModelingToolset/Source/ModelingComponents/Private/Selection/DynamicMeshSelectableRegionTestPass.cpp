@@ -60,6 +60,12 @@ END_SHADER_PARAMETER_STRUCT()
 	return RegionParameters;
 }
 
+[[nodiscard]] static FRDGBufferSRVRef CreateFrontFacingMaskSRV(FRDGBuilder& InOutGraphBuilder, FRDGBufferRef InFrontFacingMask)
+{
+	return InOutGraphBuilder.CreateSRV(
+		InFrontFacingMask != nullptr ? InFrontFacingMask : GSystemTextures.GetDefaultStructuredBuffer(InOutGraphBuilder, sizeof(uint32)));
+}
+
 [[nodiscard]] static FIntRect MakeRegionTestScissorRect(const FIntRect& InRegionBounds, const FIntPoint& InTargetSize)
 {
 	return FIntRect(InRegionBounds.Min.ComponentMax(FIntPoint::ZeroValue), InRegionBounds.Max.ComponentMin(InTargetSize));
@@ -211,8 +217,10 @@ void AddDynamicMeshSelectableVertexRegionTestPass(
 	Parameters->NumPoints = NumPoints;
 	Parameters->NumSelectables = (uint32)InRegionTestInputs.NumSelectables;
 	Parameters->bIncludeOccluded = InRegionTestInputs.bIncludeOccluded ? 1u : 0u;
+	Parameters->bUseFrontFacingPointMask = InVisibilityBuffer.FrontFacingPointMask != nullptr ? 1u : 0u;
 
 	Parameters->VertexPositionPerPoint = InOutGraphBuilder.CreateSRV(InVisibilityBuffer.VertexPositionPerPoint, PF_R32_FLOAT);
+	Parameters->FrontFacingPointMask = CreateFrontFacingMaskSRV(InOutGraphBuilder, InVisibilityBuffer.FrontFacingPointMask);
 
 	Parameters->VisibilityTriangleIndex = InVisibilityBuffer.TriangleIndex;
 
@@ -270,9 +278,11 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 	PassParameters->PS.NumSelectables = (uint32)InRegionTestInputs.NumSelectables;
 	PassParameters->PS.bSelectableIndexIsLineIndex = bInSelectableIndexIsLineIndex ? 1u : 0u;
 	PassParameters->PS.bIncludeOccluded = InRegionTestInputs.bIncludeOccluded ? 1u : 0u;
+	PassParameters->PS.bUseFrontFacingLineMask = InVisibilityBuffer.FrontFacingLineMask != nullptr ? 1u : 0u;
 	PassParameters->PS.SelectableEdgePerLine = InOutGraphBuilder.CreateSRV(
 		bInSelectableIndexIsLineIndex ? GSystemTextures.GetDefaultBuffer(InOutGraphBuilder, sizeof(uint32)) : InSelectableEdgePerLine,
 		PF_R32_UINT);
+	PassParameters->PS.FrontFacingLineMask = CreateFrontFacingMaskSRV(InOutGraphBuilder, InVisibilityBuffer.FrontFacingLineMask);
 	PassParameters->PS.VisibilityTriangleIndex = InVisibilityBuffer.TriangleIndex;
 	PassParameters->PS.OutSelectableInRegionMask = InOutGraphBuilder.CreateUAV(OutSelectableInRegionMask);
 
@@ -344,9 +354,11 @@ void AddDynamicMeshSelectableFaceRegionTestPass(
 	PassParameters->PS.NumSelectables = (uint32)InRegionTestInputs.NumSelectables;
 	PassParameters->PS.bSelectableFaceIndexIsTriangleIndex = bInSelectableFaceIndexIsTriangleIndex ? 1u : 0u;
 	PassParameters->PS.bIncludeOccluded = InRegionTestInputs.bIncludeOccluded ? 1u : 0u;
+	PassParameters->PS.bUseFrontFacingFaceMask = InVisibilityBuffer.FrontFacingFaceMask != nullptr ? 1u : 0u;
 	PassParameters->PS.SelectableFacePerTriangle = InOutGraphBuilder.CreateSRV(
 		bInSelectableFaceIndexIsTriangleIndex ? GSystemTextures.GetDefaultBuffer(InOutGraphBuilder, sizeof(uint32)) : InSelectableFacePerTriangle,
 		PF_R32_UINT);
+	PassParameters->PS.FrontFacingFaceMask = CreateFrontFacingMaskSRV(InOutGraphBuilder, InVisibilityBuffer.FrontFacingFaceMask);
 	PassParameters->PS.VisibilityTriangleIndex = InVisibilityBuffer.TriangleIndex;
 	PassParameters->PS.OutSelectableInRegionMask = InOutGraphBuilder.CreateUAV(OutSelectableInRegionMask);
 

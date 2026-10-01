@@ -132,10 +132,14 @@ void FDynamicMeshSelectionVisibilityBufferCache::Store_RenderThread(
 	Cached.VertexPositionsPerTriangleCorner = InOutGraphBuilder.ConvertToExternalBuffer(InVisibilityBuffer.VertexPositionsPerTriangleCorner);
 	Cached.VertexPositionPerPoint = ConvertToExternalBufferOrNull(InOutGraphBuilder, InVisibilityBuffer.VertexPositionPerPoint);
 	Cached.VertexPositionPairPerLine = ConvertToExternalBufferOrNull(InOutGraphBuilder, InVisibilityBuffer.VertexPositionPairPerLine);
+	Cached.FrontFacingPointMask = ConvertToExternalBufferOrNull(InOutGraphBuilder, InVisibilityBuffer.FrontFacingPointMask);
+	Cached.FrontFacingLineMask = ConvertToExternalBufferOrNull(InOutGraphBuilder, InVisibilityBuffer.FrontFacingLineMask);
+	Cached.FrontFacingFaceMask = ConvertToExternalBufferOrNull(InOutGraphBuilder, InVisibilityBuffer.FrontFacingFaceMask);
 	Cached.LocalToClip = InVisibilityBuffer.LocalToClip;
 	Cached.LocalViewOrigin = InVisibilityBuffer.LocalViewOrigin;
 	Cached.LocalViewDirection = InVisibilityBuffer.LocalViewDirection;
 	Cached.bPerspective = InVisibilityBuffer.bPerspective;
+	Cached.bShowBackFaces = InVisibilityBuffer.bShowBackFaces;
 	Cached.PixelSpace = InVisibilityBuffer.PixelSpace;
 }
 
@@ -156,10 +160,14 @@ FDynamicMeshSelectionVisibilityBuffer FDynamicMeshSelectionVisibilityBufferCache
 	Result.VertexPositionsPerTriangleCorner = InOutGraphBuilder.RegisterExternalBuffer(Cached->VertexPositionsPerTriangleCorner);
 	Result.VertexPositionPerPoint = RegisterExternalBufferOrNull(InOutGraphBuilder, Cached->VertexPositionPerPoint);
 	Result.VertexPositionPairPerLine = RegisterExternalBufferOrNull(InOutGraphBuilder, Cached->VertexPositionPairPerLine);
+	Result.FrontFacingPointMask = RegisterExternalBufferOrNull(InOutGraphBuilder, Cached->FrontFacingPointMask);
+	Result.FrontFacingLineMask = RegisterExternalBufferOrNull(InOutGraphBuilder, Cached->FrontFacingLineMask);
+	Result.FrontFacingFaceMask = RegisterExternalBufferOrNull(InOutGraphBuilder, Cached->FrontFacingFaceMask);
 	Result.LocalToClip = Cached->LocalToClip;
 	Result.LocalViewOrigin = Cached->LocalViewOrigin;
 	Result.LocalViewDirection = Cached->LocalViewDirection;
 	Result.bPerspective = Cached->bPerspective;
+	Result.bShowBackFaces = Cached->bShowBackFaces;
 	Result.PixelSpace = Cached->PixelSpace;
 	return Result;
 }

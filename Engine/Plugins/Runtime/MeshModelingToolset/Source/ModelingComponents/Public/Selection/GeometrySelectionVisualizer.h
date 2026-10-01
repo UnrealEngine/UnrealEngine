@@ -61,5 +61,7 @@ public:
 
 	virtual void SetStyle(const UE::Geometry::FGeometrySelectionVisualizerStyle& Style) = 0;
 
+	virtual void SetShowBackFaces(bool bShowBackFaces) { }
+
 	virtual void Render(IToolsContextRenderAPI* RenderAPI) { }
 };

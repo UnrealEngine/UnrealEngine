@@ -61,11 +61,16 @@ private:
 		TRefCountPtr<FRDGPooledBuffer> VertexPositionPerPoint;
 		TRefCountPtr<FRDGPooledBuffer> VertexPositionPairPerLine;
 
+		TRefCountPtr<FRDGPooledBuffer> FrontFacingPointMask;
+		TRefCountPtr<FRDGPooledBuffer> FrontFacingLineMask;
+		TRefCountPtr<FRDGPooledBuffer> FrontFacingFaceMask;
+
 		FMatrix44f LocalToClip = FMatrix44f::Identity;
 
 		FVector3f LocalViewOrigin = FVector3f::ZeroVector;
 		FVector3f LocalViewDirection = FVector3f::ForwardVector;
 		bool bPerspective = true;
+		bool bShowBackFaces = true;
 
 		FDynamicMeshSelectionPixelSpace PixelSpace;
 	};

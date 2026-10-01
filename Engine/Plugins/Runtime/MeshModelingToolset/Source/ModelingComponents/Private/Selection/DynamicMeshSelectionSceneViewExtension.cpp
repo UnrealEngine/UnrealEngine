@@ -70,6 +70,12 @@ void FDynamicMeshSelectionSceneViewExtension::SetStyle(const FGeometrySelectionV
 	bDisplayDirty = true;
 }
 
+void FDynamicMeshSelectionSceneViewExtension::SetShowBackFaces(bool bInShowBackFaces)
+{
+	DisplayState.bShowBackFaces = bInShowBackFaces;
+	bDisplayDirty = true;
+}
+
 void FDynamicMeshSelectionSceneViewExtension::SetLocalToWorld(const FTransform& InLocalToWorld)
 {
 	DisplayState.LocalToWorld = InLocalToWorld;
@@ -192,6 +198,7 @@ void FDynamicMeshSelectionSceneViewExtension::Render_RenderThread(
 	VisibilityInputs.LocalViewDirection =
 		FVector3f(LocalToWorld.InverseTransformVector(InView.GetViewDirection()).GetSafeNormal());
 	VisibilityInputs.bPerspective = InView.IsPerspectiveProjection();
+	VisibilityInputs.bShowBackFaces = DisplayState_RenderThread.bShowBackFaces;
 	VisibilityInputs.PixelSpace = PixelSpace;
 
 	const FDynamicMeshSelectableModeData::FRenderData& ModeRenderData = *DisplayState_RenderThread.ModeRenderData;
@@ -212,6 +219,11 @@ void FDynamicMeshSelectionSceneViewExtension::Render_RenderThread(
 
 	VisibilityBuffer.VertexPositionPerPoint = VisibilityPositions.VertexPositionPerPoint;
 	VisibilityBuffer.VertexPositionPairPerLine = VisibilityPositions.VertexPositionPairPerLine;
+
+	if (ModeRenderData.AddFrontFacingPassesFunc)
+	{
+		ModeRenderData.AddFrontFacingPassesFunc(InOutGraphBuilder, VisibilityBuffer);
+	}
 
 	if (DisplayState_RenderThread.VisibilityBufferCache.IsValid())
 	{

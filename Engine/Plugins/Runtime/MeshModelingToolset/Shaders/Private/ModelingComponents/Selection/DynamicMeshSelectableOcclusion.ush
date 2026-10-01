@@ -19,6 +19,19 @@ float3 LoadTrianglePosition(uint InTriangleCorner)
 	return float3(Occlusion_VertexPositionsPerTriangleCorner[Offset], Occlusion_VertexPositionsPerTriangleCorner[Offset + 1u], Occlusion_VertexPositionsPerTriangleCorner[Offset + 2u]);
 }
 
+bool IsTriangleFrontFacing(float3 InA, float3 InB, float3 InC)
+{
+	const float3 ToView = Occlusion_bPerspective != 0u ? Occlusion_LocalViewOrigin - InA : -Occlusion_LocalViewDirection;
+	return dot(cross(InC - InA, InB - InA), ToView) > 0.0f;
+}
+
+bool IsTriangleFrontFacing(uint InTriangleIndex)
+{
+	const uint TriangleCorner = InTriangleIndex * 3u;
+	return IsTriangleFrontFacing(
+		LoadTrianglePosition(TriangleCorner), LoadTrianglePosition(TriangleCorner + 1u), LoadTrianglePosition(TriangleCorner + 2u));
+}
+
 bool TryProjectToViewPixelPosition(float3 InPosition, out float2 OutPixelPosition)
 {
 	const float4 Clip = mul(float4(InPosition, 1.0f), Occlusion_LocalToClip);

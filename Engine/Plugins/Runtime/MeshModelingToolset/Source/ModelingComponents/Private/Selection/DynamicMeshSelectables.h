@@ -92,6 +92,8 @@ struct FDynamicMeshSelectableModeData
 
 		TFunction<FDynamicMeshSelectableVisibilityPositions(FRDGBuilder&)> DeriveVisibilityPositionsFunc;
 
+		TFunction<void(FRDGBuilder&, FDynamicMeshSelectionVisibilityBuffer&)> AddFrontFacingPassesFunc;
+
 		TFunction<void(
 			FRDGBuilder&, const FDynamicMeshSelectableRegionTestInputs&,
 			const FDynamicMeshSelectionVisibilityBuffer&, FRDGBufferRef)> AddSelectableRegionTestPassesFunc;
@@ -243,22 +245,28 @@ private:
 			TRefCountPtr<FRDGPooledBuffer> VertexIDPerSelectableVertex;
 			FDynamicMeshSelectableDerivedBufferPtr VertexPositionsPerSelectableVertex;
 
+			uint32 NumSelectableEdges = 0;
 			TRefCountPtr<FRDGPooledBuffer> VertexIDPairPerSelectableEdge;
 			FDynamicMeshSelectableDerivedBufferPtr VertexPositionsPerSelectableEdge;
 
 			TRefCountPtr<FRDGPooledBuffer> VertexIDPerSelectablePolygroupCorner;
 			FDynamicMeshSelectableDerivedBufferPtr VertexPositionsPerSelectablePolygroupCorner;
 
+			uint32 NumPolygroupEdgeSegments = 0;
 			TRefCountPtr<FRDGPooledBuffer> VertexIDPairPerPolygroupEdgeSegment;
 			FDynamicMeshSelectableDerivedBufferPtr VertexPositionsPerPolygroupEdgeSegment;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectableVertexPairPerSelectableEdge;
 			TRefCountPtr<FRDGPooledBuffer> SelectableFacePairPerSelectableEdge;
+			TRefCountPtr<FRDGPooledBuffer> SelectableVertexPerTriangleCorner;
+			TRefCountPtr<FRDGPooledBuffer> SelectableEdgePerTriangleEdge;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupCornerPairPerPolygroupEdgeSegment;
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupEdgePerSegment;
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupFacePerTriangle;
 			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupFacePairPerPolygroupEdgeSegment;
+			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupCornerPerTriangleCorner;
+			TRefCountPtr<FRDGPooledBuffer> PolygroupEdgeSegmentPerTriangleEdge;
 		};
 
 		using FRenderDataRef = TSharedRef<FRenderData, ESPMode::ThreadSafe>;

@@ -330,6 +330,11 @@ void UGeometrySelectionManager::SetHitBackFaces(const bool bInHitBackFaces)
 		TargetQueryConfig.bHitBackFaces = bHitBackFaces;
 		Target->SelectionEditor->UpdateQueryConfig(TargetQueryConfig, Target->SelectionEditor->GetIsTopologyIDFilteringEnabled());
 	}
+
+	if (IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface())
+	{
+		Visualizer->SetShowBackFaces(bHitBackFaces);
+	}
 }
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
@@ -1706,6 +1711,7 @@ void UGeometrySelectionManager::CreateVisualizerForTarget()
 
 	ActiveVisualizerTarget = ActiveTargetReferences[0];
 	Visualizer->SetStyle(CachedVisualizerStyle);
+	Visualizer->SetShowBackFaces(bHitBackFaces);
 	Visualizer->MarkDirty(EGeometrySelectionVisualizerDirtyFlags::All);
 }
 

@@ -314,6 +314,11 @@ void AddDynamicMeshSelectableLineOverlayPass(
 		bUseSelectablesPerLine ? InSelectablesPerLine : GSystemTextures.GetDefaultBuffer(InOutGraphBuilder, sizeof(uint32)), PF_R32_UINT);
 	DeriveParameters->VertexIDPairPerLine = InOutGraphBuilder.CreateSRV(InVertexIDPairPerLine, PF_R32_UINT);
 
+	FRDGBufferRef FrontFacingLineMask = InOverlayInputs.VisibilityBuffer.FrontFacingLineMask;
+	DeriveParameters->bUseFrontFacingLineMask = FrontFacingLineMask != nullptr ? 1u : 0u;
+	DeriveParameters->FrontFacingLineMask = InOutGraphBuilder.CreateSRV(
+		FrontFacingLineMask != nullptr ? FrontFacingLineMask : GSystemTextures.GetDefaultStructuredBuffer(InOutGraphBuilder, sizeof(uint32)));
+
 	if (InOverlayInputs.SoftWeights.IsValid())
 	{
 		DeriveParameters->MaxVertexID = (uint32)InOverlayInputs.SoftWeights->GetMaxVertexID();
@@ -423,6 +428,8 @@ void AddDynamicMeshSelectableTriangleOverlayPass(
 
 	PassParameters->PS.Common = Common;
 	PassParameters->PS.bSelectableFaceIndexIsTriangleIndex = bInSelectableFaceIndexIsTriangleIndex ? 1u : 0u;
+	PassParameters->PS.FrontFaceSign = GetDynamicMeshSelectionFrontFaceSign(InOverlayInputs.LocalToWorld.ToMatrixWithScale());
+	PassParameters->PS.bShowBackFaces = InOverlayInputs.VisibilityBuffer.bShowBackFaces ? 1u : 0u;
 	PassParameters->PS.SelectableFacePerTriangle = InOutGraphBuilder.CreateSRV(
 		bInSelectableFaceIndexIsTriangleIndex
 			? GSystemTextures.GetDefaultBuffer(InOutGraphBuilder, sizeof(uint32))
