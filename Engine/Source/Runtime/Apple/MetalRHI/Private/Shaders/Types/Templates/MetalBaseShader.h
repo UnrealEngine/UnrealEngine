@@ -141,8 +141,7 @@ public:
 		FWriteScopeLock WriteLock(FunctionsLock);
 		for (const auto& Entry : Functions)
 		{
-			FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, Entry.Key);
-			GetMetalCompiledShaderCache().Remove(Key);
+			GetMetalCompiledShaderCache().Remove(GetCompiledShaderKey(Entry.Key));
 		}
 		Library.reset();
 		Functions.Empty();
@@ -192,6 +191,14 @@ public:
 
 protected:
 	bool bIsExtendedBytecode = 0;
+
+	// Ray tracing entry points in one .usf share a DXIL library, so length/CRC alone collide.
+	uint32 FunctionNameHash = 0;
+
+	FMetalCompiledShaderKey GetCompiledShaderKey(uint32 SpecConstHash) const
+	{
+		return FMetalCompiledShaderKey(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, HashCombine(SpecConstHash, FunctionNameHash));
+	}
 
 	FMetalDevice& Device;
 	MTLFunctionPtr GetCompiledFunction(bool const bAsync = false, const int32 FunctionIndex = -1, bool bCompileToBinary = false, const FSpecializationContainerType& SpecConstants = {});
@@ -317,7 +324,9 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 
 	bool bNeedsCompiling = false;
 
-	FMetalCompiledShaderKey Key(Header.SourceLen, Header.SourceCRC, bIsExtendedBytecode, LibrarySeed);
+	FunctionNameHash = GetTypeHash(GetFunctionName());
+
+	const FMetalCompiledShaderKey Key = GetCompiledShaderKey(0);
 
 	FCachedCompiledShader CachedShader = GetMetalCompiledShaderCache().Find(Key);
 	if (CachedShader.Function)
@@ -574,7 +583,7 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 		return *Cached;
 	}
 
-	const FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, SpecConstHash);
+	const FMetalCompiledShaderKey Key = GetCompiledShaderKey(SpecConstHash);
 
 	if (MTLFunctionPtr GlobalCached = GetMetalCompiledShaderCache().Find(Key).Function)
 	{
