@@ -2,14 +2,29 @@
 
 #include "MediaSourceRenderer.h"
 
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "GameTime.h"
 #include "MediaPlayer.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
 #include "MediaTextureTracker.h"
 #include "Providers/ThumbnailTileVisibilityProvider.h"
+#include "RenderingThread.h"
+#include "RHIShaderPlatform.h"
+#include "TextureResource.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MediaSourceRenderer)
+
+namespace UE::MediaPlayerEditor::Private
+{
+	// Deliberately above ThumbnailTools::DefaultThumbnailSize: the asset view scales its pool
+	// entries by display height (SAssetView.cpp) and reaches ~570 px on an 8K monitor. Whatever
+	// the provider does not read is upscaled, so undersizing caps real detail for every source.
+	constexpr int32 ThumbnailCaptureSizePx = 1024;
+}
 
 UMediaTexture* UMediaSourceRenderer::Open(UMediaSource* InMediaSource)
 {
@@ -32,6 +47,10 @@ UMediaTexture* UMediaSourceRenderer::Open(UMediaSource* InMediaSource)
 		{
 			MediaTexture = NewObject<UMediaTexture>(GetTransientPackage());
 			MediaTexture->NewStyleOutput = true;
+			// CaptureThumbnail downsamples 4-16x; without a mip chain each thumbnail pixel is a single
+			// bilinear tap and aliases. Only single-mip samples generate mips (TMV keeps its own), and
+			// the resource is released right after the capture.
+			MediaTexture->EnableGenMips = true;
 		}
 		MediaTexture->CurrentAspectRatio = 0.0f;
 		MediaTexture->SetMediaPlayer(MediaPlayer.Get());
@@ -78,14 +97,29 @@ void UMediaSourceRenderer::Tick(float DeltaTime)
 		// The aspect ratio will change when we have something.
 		if (MediaTexture->CurrentAspectRatio != 0.0f)
 		{
-			// Send this event so the content browser can update our thumbnail.
+			bool bCaptured = false;
 			if (MediaSource != nullptr)
 			{
+				// MediaTexture's output is full resolution; the source keeps a thumbnail-sized copy instead.
+				bCaptured = CaptureThumbnail();
+				if (bCaptured)
+				{
+					MediaSource->SetThumbnail(ThumbnailTarget);
+				}
+
+				// Send this event so the content browser can update our thumbnail.
 				FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 				FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(MediaSource,
 					EmptyPropertyChangedEvent);
 			}
 			Close();
+
+			if (bCaptured)
+			{
+				// Queued after the copy, so the frame has been read by the time the resource goes.
+				// Open() recreates it.
+				MediaTexture->ReleaseResource();
+			}
 		}
 		else
 		{
@@ -212,6 +246,70 @@ void UMediaSourceRenderer::Close()
 	WatchdogTimeRemaining = 0.0f;
 }
 
+bool UMediaSourceRenderer::CaptureThumbnail()
+{
+	using UE::MediaPlayerEditor::Private::ThumbnailCaptureSizePx;
+
+	FTextureResource* SourceResource = MediaTexture->GetResource();
+	const float AspectRatio = MediaTexture->CurrentAspectRatio;
+	if ((SourceResource == nullptr) || (AspectRatio <= 0.0f))
+	{
+		return false;
+	}
+
+	// The long edge is capped at the capture size and at the source's own size, so small sources
+	// are not upscaled. Sized from the player rather than GetWidth()/GetHeight(): those follow the
+	// render thread and can still describe the placeholder clear target at this point.
+	const FIntPoint SourceDim = MediaPlayer->GetVideoTrackDimensions(INDEX_NONE, INDEX_NONE);
+	const int32 SourceLongEdge = SourceDim.GetMax();
+	const int32 LongEdge = (SourceLongEdge > 0) ? FMath::Min(ThumbnailCaptureSizePx, SourceLongEdge) : ThumbnailCaptureSizePx;
+	int32 Width = LongEdge;
+	int32 Height = LongEdge;
+	if (AspectRatio >= 1.0f)
+	{
+		Height = FMath::Max(1, FMath::RoundToInt32(LongEdge / AspectRatio));
+	}
+	else
+	{
+		Width = FMath::Max(1, FMath::RoundToInt32(LongEdge * AspectRatio));
+	}
+
+	const bool bNewTarget = (ThumbnailTarget == nullptr);
+	if (bNewTarget)
+	{
+		ThumbnailTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage());
+		// The content browser draws this at 100-600 px; mips give it filtered samples instead of
+		// single bilinear taps. A bilinear sampler makes each generated level a 2x2 box filter.
+		ThumbnailTarget->bAutoGenerateMips = true;
+		ThumbnailTarget->MipsSamplerFilter = TF_Bilinear;
+	}
+	if (bNewTarget || (ThumbnailTarget->SizeX != Width) || (ThumbnailTarget->SizeY != Height))
+	{
+		// Linear float keeps HDR values through the copy; a thumbnail needs no alpha.
+		ThumbnailTarget->InitCustomFormat(Width, Height, PF_FloatR11G11B10, /*bInForceLinearGamma=*/true);
+	}
+
+	FTextureRenderTargetResource* TargetResource = ThumbnailTarget->GameThread_GetRenderTargetResource();
+
+	// Apply the target's pending clear first; left deferred, it would run on first use and wipe the copy.
+	ENQUEUE_RENDER_COMMAND(MediaSourceRendererFlushThumbnailTarget)(
+		[TargetResource](FRHICommandListImmediate& RHICmdList)
+		{
+			TargetResource->FlushDeferredResourceUpdate(RHICmdList);
+		});
+
+	FCanvas Canvas(TargetResource, nullptr, FGameTime::GetTimeSinceAppStart(), GMaxRHIShaderPlatform);
+	FCanvasTileItem Tile(FVector2D::ZeroVector, SourceResource, FVector2D(Width, Height), FLinearColor::White);
+	Tile.BlendMode = SE_BLEND_Opaque;
+	Canvas.DrawItem(Tile);
+	Canvas.Flush_GameThread();
+
+	// Builds the mip chain from the copy, without clearing it.
+	ThumbnailTarget->UpdateResourceImmediate(/*bClearRenderTarget=*/false);
+
+	return true;
+}
+
 void UMediaSourceRenderer::RegisterTileVisibilityProvider()
 {
 	if ((MediaTexture == nullptr) || TextureTrackerObject.IsValid())
@@ -219,10 +317,7 @@ void UMediaSourceRenderer::RegisterTileVisibilityProvider()
 		return;
 	}
 
-	// Deliberately above ThumbnailTools::DefaultThumbnailSize: the asset view scales its pool
-	// entries by display height (SAssetView.cpp) and reaches ~570 px on an 8K monitor. Whatever
-	// the provider does not read is upscaled, so undersizing caps real detail for every source.
-	static constexpr int32 ThumbnailCaptureSizePx = 1024;
+	using UE::MediaPlayerEditor::Private::ThumbnailCaptureSizePx;
 	TileVisibilityProvider = MakeShared<UE::MediaPlayerEditor::FThumbnailTileVisibilityProvider, ESPMode::ThreadSafe>(
 		FIntPoint(ThumbnailCaptureSizePx, ThumbnailCaptureSizePx));
 

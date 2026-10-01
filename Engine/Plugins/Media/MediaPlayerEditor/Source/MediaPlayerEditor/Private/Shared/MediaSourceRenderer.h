@@ -12,6 +12,7 @@
 class UMediaPlayer;
 class UMediaSource;
 class UMediaTexture;
+class UTextureRenderTarget2D;
 struct FMediaTextureTrackerObject;
 
 namespace UE::MediaPlayerEditor { class FThumbnailTileVisibilityProvider; }
@@ -38,9 +39,16 @@ public:
 private:
 	/**
 	 * Cleans everything up.
-	 * The media textue will remain so it can be used/reused.
+	 * The media texture object remains so it can be reused.
 	 */
 	void Close();
+
+	/**
+	 * Copies the frame MediaTexture currently shows into ThumbnailTarget, a thumbnail-sized
+	 * texture the media source can keep instead of MediaTexture, whose output matches the
+	 * source's full resolution. Returns false if there is nothing to copy.
+	 */
+	bool CaptureThumbnail();
 
 	/**
 	 * Publishes a capture-sized tile-visibility request for MediaTexture via FMediaTextureTracker.
@@ -63,6 +71,10 @@ private:
 	/** Holds the media texture we are using. */
 	UPROPERTY(Transient)
 	TObjectPtr<UMediaTexture> MediaTexture = nullptr;
+
+	/** Thumbnail-sized copy of the rendered frame, handed to the media source as its thumbnail. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> ThumbnailTarget = nullptr;
 
 	/** Tile-visibility provider handed to tiled/mipped readers. Null while unregistered. */
 	TSharedPtr<UE::MediaPlayerEditor::FThumbnailTileVisibilityProvider, ESPMode::ThreadSafe> TileVisibilityProvider;
