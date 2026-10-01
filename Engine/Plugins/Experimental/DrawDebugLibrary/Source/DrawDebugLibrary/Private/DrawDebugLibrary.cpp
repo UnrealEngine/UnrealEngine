@@ -3028,8 +3028,9 @@ void UDrawDebugLibrary::DrawDebugSwingLimit(
 
 	for (int32 PointIdx = 0; PointIdx <= Num; PointIdx++)
 	{
+		float Angle = Num <= 0 ? 0.0f : UE_TWO_PI * (float)(PointIdx % Num) / (float)Num;
 		float AngleSin, AngleCos;
-		FMath::SinCos(&AngleSin, &AngleCos, UE_TWO_PI * (float)(PointIdx % Num) / (float)Num);
+		FMath::SinCos(&AngleSin, &AngleCos, Angle);
 
 		const float EllipseX = AngleLimit0 * AngleCos;
 		const float EllipseY = AngleLimit1 * AngleSin;
