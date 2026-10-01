@@ -6,6 +6,7 @@
 #include "Containers/Ticker.h" // ExecuteOnGameThread
 #include "Editor/IPCGEditorModule.h"
 #include "GameFramework/Actor.h"
+#include "Modifiers/MeshPartitionPCGVertexModifier.h"
 #include "PCGContext.h"
 #include "PCGGraph.h"
 #include "PCGSubgraph.h" // FPCGInputForwardingElement
@@ -40,15 +41,15 @@ FString FPCGModifierExecutionState::GetDebugName() const
 
 UPCGGraph* FPCGModifierExecutionState::GetGraph() const
 {
-	check(Source);
-	UPCGGraphInterface* GraphInterface = Source->GraphInterface.Get();
-	return GraphInterface ? GraphInterface->GetMutablePCGGraph() : nullptr;
+	UPCGGraphInstance* GraphInstance = GetGraphInstance();
+	return GraphInstance ? GraphInstance->GetMutablePCGGraph() : nullptr;
 }
 
 UPCGGraphInstance* FPCGModifierExecutionState::GetGraphInstance() const
 {
 	check(Source);
-	return Cast<UPCGGraphInstance>(Source->GraphInterface.Get());
+	UPCGVertexModifier* Modifier = Cast<UPCGVertexModifier>(Source->GetOuter());
+	return Modifier ? Modifier->GetPCGGraphInstance() : nullptr;
 }
 
 void FPCGModifierExecutionState::Cancel()
@@ -141,11 +142,6 @@ FPCGGraphExecutionInspection& FPCGModifierExecutionState::GetInspection()
 UPCGModifierExecutionSource::UPCGModifierExecutionSource()
 {
 	State = MakeUnique<FPCGModifierExecutionState>(this);
-}
-
-void UPCGModifierExecutionSource::SetGraphInterface(UPCGGraphInterface* InGraphInterface)
-{
-	GraphInterface = InGraphInterface;
 }
 
 void UPCGModifierExecutionSource::BeginDestroy()

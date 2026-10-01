@@ -9,7 +9,6 @@
 #include "Delegates/Delegate.h"
 #include "Templates/Function.h"
 #include "UObject/Object.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 
 #include <atomic>
 
@@ -17,7 +16,6 @@
 
 class UPCGGraph;
 class UPCGGraphInstance;
-class UPCGGraphInterface;
 
 namespace UE::MeshPartition
 {
@@ -106,8 +104,6 @@ public:
 	virtual const IPCGGraphExecutionState& GetExecutionState() const override { return *State; }
 	//~ End IPCGGraphExecutionSource
 
-	void SetGraphInterface(UPCGGraphInterface* InGraphInterface);
-
 	/**
 	 * Schedules an execution of the graph on the PCG engine subsystem. Must be called on the game thread.
 	 * Returns false if the execution could not be started, in which case OnExecutionDone has already been called.
@@ -129,8 +125,6 @@ private:
 
 	void FinishExecution(int32 InExecutionId, EPCGGenerationStatus InStatus, const FPCGDataCollection* InOutput, bool bNotifySubsystem = true);
 	void FinishAllExecutions(EPCGGenerationStatus InStatus, bool bNotifySubsystem = true);
-
-	TWeakObjectPtr<UPCGGraphInterface> GraphInterface;
 
 	/** In-flight executions, only accessed on the game thread. */
 	TMap<int32, FExecution> Executions;

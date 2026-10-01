@@ -77,7 +77,7 @@ private:
 	int32 Seed = 42;
 
 	/** Execution source used for all executions of the graph. */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, Instanced)
 	TObjectPtr<UPCGModifierExecutionSource> ExecutionSource;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (GetOptions = "GetMegaMeshDefinitionChannels"))

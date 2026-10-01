@@ -320,9 +320,6 @@ UPCGVertexModifier::UPCGVertexModifier()
 	ExecutionSource = CreateDefaultSubobject<UPCGModifierExecutionSource>(TEXT("PCGExecutionSource"), /*bTransient=*/true);
 	if (ExecutionSource)
 	{
-		// Not a UPROPERTY on the source, so it isn't overwritten from the archetype's subobject during initialization.
-		ExecutionSource->SetGraphInterface(GraphInstance);
-
 		// Selecting the source for inspection in the PCG editor requests a regeneration, which requires rebuilding the modifier.
 		ExecutionSource->OnRegenerateRequested.BindWeakLambda(this, [this]()
 		{
