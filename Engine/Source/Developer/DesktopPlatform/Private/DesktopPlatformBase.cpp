@@ -734,6 +734,15 @@ FProcHandle FDesktopPlatformBase::InvokeUnrealBuildToolAsync(const FString& InCm
 		}
 	}
 
+#if PLATFORM_WINDOWS
+	// When UBT must not be built anyway, ask Build.bat to skip BuildUBT.bat, whose up-to-date check costs several seconds even
+	// when nothing changed. Build.bat only recognizes the flag as its first argument.
+	if (bSkipBuild && ExecutableFileName.EndsWith(TEXT("/Build.bat")))
+	{
+		CmdLineParams = TEXT("-SkipBuildUBT ") + CmdLineParams;
+	}
+#endif // PLATFORM_WINDOWS
+
 #if PLATFORM_LINUX
 	CmdLineParams += (" -progress");
 #endif // PLATFORM_LINUX

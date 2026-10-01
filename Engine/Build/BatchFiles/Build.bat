@@ -52,6 +52,18 @@ call "%~dp0GetDotnetPath.bat"
 if errorlevel 1 goto Error_NoDotnetSDK
 REM ## Skip msbuild detection if using dotnet as this is done for us by dotnet-cli
 
+rem ## Callers that must not build UBT anyway can pass -SkipBuildUBT as the first argument to skip BuildUBT.bat, whose
+rem ## up-to-date check costs several seconds even when nothing changed. It is removed before the arguments reach UBT.
+rem ## A missing UBT is still built. The arguments are copied without surrounding quotes and inspected only through delayed
+rem ## expansion, so that quoted values containing characters like & keep the protection of their own quotes.
+set UBTArgs=%*
+set SkipBuildUBT=0
+if /I "!UBTArgs:~0,14!" == "-SkipBuildUBT " (
+	set SkipBuildUBT=1
+	set "UBTArgs=!UBTArgs:~14!"
+)
+if %SkipBuildUBT% == 1 if exist %UBTPath% goto NoProjectFile
+
 rem ## Compile UBT if the project file exists
 :ReadyToBuildUBT
 set ProjectFile="Programs\UnrealBuildTool\UnrealBuildTool.csproj"
@@ -75,8 +87,8 @@ if exist "%~dp0\BuildUBT.bat" (
 rem ## Run UBT
 :ReadyToBuild
 if not exist %UBTPath% goto Error_UBTMissing
-echo Running UnrealBuildTool: dotnet %UBTPath% %*
-dotnet %UBTPath% %*
+echo Running UnrealBuildTool: dotnet %UBTPath% !UBTArgs!
+dotnet %UBTPath% !UBTArgs!
 set ExitCode=!ERRORLEVEL!
 EXIT /B !ExitCode!
 
