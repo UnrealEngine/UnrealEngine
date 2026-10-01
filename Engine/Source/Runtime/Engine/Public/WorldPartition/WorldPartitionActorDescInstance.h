@@ -132,7 +132,7 @@ public:
 	ENGINE_API const FString& GetDisplayClassNameString() const;
 
 protected:
-	virtual FBox GetLocalEditorBounds(bool bInForceComputeOnChildContainerInstance = false) const;
+	ENGINE_API virtual FBox GetLocalEditorBounds(bool bInForceComputeOnChildContainerInstance = false) const;
 
 	ENGINE_API bool StartAsyncLoad();
 	ENGINE_API void FlushAsyncLoad() const;
