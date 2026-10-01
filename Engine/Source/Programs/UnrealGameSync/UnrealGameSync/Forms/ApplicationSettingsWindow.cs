@@ -92,7 +92,7 @@ namespace UnrealGameSync
 
 			public override string ToString()
 			{
-				return ToolboxBlocker?.Id == Definition.Id ? $"{Definition.Description} (install from Unreal Toolbox)" : Definition.Description;
+				return Definition.Description;
 			}
 		}
 
