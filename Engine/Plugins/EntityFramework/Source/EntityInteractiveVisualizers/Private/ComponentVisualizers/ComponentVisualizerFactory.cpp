@@ -2,6 +2,7 @@
 
 #include "ComponentVisualizers/ComponentVisualizerFactory.h"
 
+#include "Columns/EntityIdentificationColumns.h"
 #include "Component.h"
 #include "ComponentVisualizerProviderRegistry.h"
 #include "DataStorage/Features.h"
@@ -87,6 +88,25 @@ namespace ComponentVisualizerFactoryLocals
 			});
 		return bAncestorSelected;
 	}
+
+	// UVisualizerTool matches visualizers to its world via FTypedElementWorldColumn.
+	// Compatibility rows may already carry it; if missing and the component has a world, add it.
+	// Returns false when the row ends up without one.
+	bool AddWorldColumnIfMissing(IQueryContext& Context, RowHandle Row, const verse::component& Component)
+	{
+		if (Context.HasColumn<FTypedElementWorldColumn>(Row))
+		{
+			return true;
+		}
+
+		if (UWorld* const World = Component.GetWorld())
+		{
+			Context.AddColumn(Row, FTypedElementWorldColumn{ .World = World });
+			return true;
+		}
+
+		return false;
+	}
 }
 
 } // namespace UE::InteractiveVisualizers::Entity
@@ -103,6 +123,17 @@ void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::D
 	{
 		return;
 	}
+
+	// On component creation: flag the row dirty.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Mark component visualizer dirty on creation"),
+			FObserver::OnAdd<FEntityComponentTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle ComponentRow)
+			{
+				Context.AddColumns<FEntityComponentVisualizerReconcileTag>(ComponentRow);
+			})
+		.Compile());
 
 	// On selection: flag the implied component rows dirty.
 	DataStorage.RegisterQuery(
@@ -138,24 +169,31 @@ void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::D
 				const ICompatibilityProvider* const Compatibility =
 					GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 				verse::component* const Component = Cast<verse::component>(ObjectColumn.Object.Get());
+				const FComponentVisualizerProviderRegistry& Registry = FComponentVisualizerProviderRegistry::Get();
+
+				// Column adds are deferred, HasColumn does not see them.
+				bool bWorldColumnEnsured = false;
+				if (Component != nullptr && !Context.HasColumn<FITFPersistentVisualizerColumn>(Row))
+				{
+					// Skipped without a world: the tool never draws such rows, and adding the column would stop later retries.
+					TSharedPtr<UE::InteractiveVisualizers::IVisualizer> PersistentVisualizer = Registry.MakePersistentVisualizer(Row, *Component);
+					if (PersistentVisualizer && AddWorldColumnIfMissing(Context, Row, *Component))
+					{
+						bWorldColumnEnsured = true;
+						Context.AddColumn(Row, FITFPersistentVisualizerColumn{ .Visualizer = PersistentVisualizer });
+					}
+				}
 
 				const bool bDesired = Component != nullptr && Compatibility != nullptr
 					&& IsComponentImpliedBySelection(Context, *Compatibility, *Component, Row);
 				const bool bHasVisualizer = Context.HasColumn<FITFVisualizerColumn>(Row);
-
 				if (bDesired && !bHasVisualizer)
 				{
-					if (TSharedPtr<UE::InteractiveVisualizers::IVisualizer> Visualizer =
-						FComponentVisualizerProviderRegistry::Get().MakeVisualizer(Row, *Component))
+					if (TSharedPtr<UE::InteractiveVisualizers::IVisualizer> Visualizer = Registry.MakeVisualizer(Row, *Component))
 					{
-						// UVisualizerTool matches visualizers to its world via FTypedElementWorldColumn.
-						// Compatibility rows may already carry it; if missing and the component has a world, add it.
-						if (!Context.HasColumn<FTypedElementWorldColumn>(Row))
+						if (!bWorldColumnEnsured)
 						{
-							if (UWorld* const World = Component->GetWorld())
-							{
-								Context.AddColumn(Row, FTypedElementWorldColumn{ .World = World });
-							}
+							AddWorldColumnIfMissing(Context, Row, *Component);
 						}
 
 						Context.AddColumn(Row, FITFVisualizerColumn{ .Visualizer = Visualizer });
@@ -166,7 +204,16 @@ void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::D
 					Context.RemoveColumns<FITFVisualizerColumn>(Row);
 				}
 
-				// Reconciled - drop the dirty marker so this row is skipped until the next selection change.
+				if (bDesired)
+				{
+					Context.AddColumns<FEntityComponentVisualizerSelectedTag>(Row);
+				}
+				else
+				{
+					Context.RemoveColumns<FEntityComponentVisualizerSelectedTag>(Row);
+				}
+
+				// Reconciled - drop the dirty marker so this row is skipped until it is marked dirty again.
 				Context.RemoveColumns<FEntityComponentVisualizerReconcileTag>(Row);
 			})
 		.Where()

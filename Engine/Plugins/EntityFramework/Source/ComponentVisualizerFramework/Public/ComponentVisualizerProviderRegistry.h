@@ -50,6 +50,10 @@ public:
 	COMPONENTVISUALIZERFRAMEWORK_API TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakeVisualizer(
 		UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const;
 
+	/** Returns the first non-null persistent visualizer any provider builds for Component, or null. */
+	COMPONENTVISUALIZERFRAMEWORK_API TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakePersistentVisualizer(
+		UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const;
+
 private:
 	struct FEntry
 	{

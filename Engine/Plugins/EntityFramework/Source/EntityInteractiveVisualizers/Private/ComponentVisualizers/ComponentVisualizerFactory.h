@@ -11,8 +11,8 @@
 
 /**
  * Transient marker placed on a component's TEDS row when a change may affect its visualizer. The
- * reconcile processor drains it and recomputes the FITFVisualizerColumn.
- * Mutating the visualizer column only in a later phase avoids the add/remove race.
+ * reconcile processor drains it and recomputes the FITFVisualizerColumn, FITFPersistentVisualizerColumn and
+ * FEntityComponentVisualizerSelectedTag. Mutating the visualizer columns only in a later phase avoids the add/remove race.
  */
 USTRUCT()
 struct FEntityComponentVisualizerReconcileTag final : public FEditorDataStorageTag
@@ -20,9 +20,16 @@ struct FEntityComponentVisualizerReconcileTag final : public FEditorDataStorageT
 	GENERATED_BODY()
 };
 
+/** Placed by the reconcile processor on component rows implied by the selection. */
+USTRUCT()
+struct FEntityComponentVisualizerSelectedTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 /**
  * Component-agnostic TEDS factory driving dedicated visualizers.
- * Handle attaching FITFVisualizerColumn to row on selection changes.
+ * Manage FITFPersistentVisualizerColumn and FITFVisualizerColumn
  */
 UCLASS(Transient)
 class UEntityComponentVisualizerDataStorageFactory : public UEditorDataStorageFactory

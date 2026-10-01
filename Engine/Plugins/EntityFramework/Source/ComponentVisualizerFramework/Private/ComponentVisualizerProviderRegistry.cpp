@@ -48,4 +48,18 @@ TSharedPtr<UE::InteractiveVisualizers::IVisualizer> FComponentVisualizerProvider
 	return nullptr;
 }
 
+TSharedPtr<UE::InteractiveVisualizers::IVisualizer> FComponentVisualizerProviderRegistry::MakePersistentVisualizer(
+	UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const
+{
+	for (const FEntry& Entry : Providers)
+	{
+		if (TSharedPtr<UE::InteractiveVisualizers::IVisualizer> Visualizer = Entry.Provider->MakePersistentVisualizer(Row, Component))
+		{
+			return Visualizer;
+		}
+	}
+
+	return nullptr;
+}
+
 } // namespace UE::InteractiveVisualizers::Entity

@@ -25,10 +25,12 @@ namespace UnrealBuildTool.Rules
 			new string[]
 			{
 				"Engine",
+				"EntityEditor",
 				"RenderCore",
 				"InteractiveToolsFramework",
 				"InteractiveVisualizers",
 				"TypedElementFramework",
+				"UnrealEd",
 				"Component",
 				"Verse",
 				"VerseAssets",

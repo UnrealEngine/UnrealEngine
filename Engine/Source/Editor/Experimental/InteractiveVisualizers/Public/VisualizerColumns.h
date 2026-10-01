@@ -15,3 +15,13 @@ struct FITFVisualizerColumn final : public FEditorDataStorageColumn
 
 	TSharedPtr<UE::InteractiveVisualizers::IVisualizer> Visualizer = nullptr;
 };
+
+/** Column containing an ITF Visualizer that persists regardless of selection. Its selector only receives hover. */
+USTRUCT(meta = (DisplayName = "ITF Persistent Visualizer"))
+struct FITFPersistentVisualizerColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TSharedPtr<UE::InteractiveVisualizers::IVisualizer> Visualizer = nullptr;
+};
+

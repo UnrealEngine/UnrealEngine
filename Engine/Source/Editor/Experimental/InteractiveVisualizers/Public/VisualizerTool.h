@@ -68,6 +68,9 @@ private:
 	/** Re-tests which selector is under the cursor and drives the hover enter/exit transitions. */
 	void UpdateSelectorHover(const FInputDeviceRay& DevicePos);
 
+	/** Drops hover and tooltip ownership only if it points at the destroyed visualizer's selector. */
+	void ForgetDestroyedSelector(IVisualizer* DestroyedVisualizer);
+
 	/** Selector owning the closest drag hit for a ray, or null when nothing is under it. */
 	ISelector* FindSelectorDragHit(const FInputDeviceRay& Ray, FInputRayHit& OutHit) const;
 
@@ -200,15 +203,19 @@ private:
 	FDelegateHandle OnEditorDataStorageFeaturesEnabledHandle;
 	UE::Editor::DataStorage::QueryHandle ROVisualizerQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle RWVisualizerQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle ROPersistentVisualizerQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle CreateVisualizerObserverQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle DestroyVisualizerObserverQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle DestroyPersistentVisualizerObserverQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 
 	/** TEDS Helpers: */
 
 	// These execute a TEDS query and invoke the provided callback for all
 	// Visualizers/Selectors/Transformers associated with the same UWorld as this tool.
+	// Only ForEachVisualizer and ForEachPersistentSelector visit FITFPersistentVisualizerColumn.
 	void ForEachVisualizer(TFunction<void(const IVisualizer* Visualizer)> Callback) const;
 	void ForEachSelector(TFunction<void(ISelector* Selector)> Callback) const;
+	void ForEachPersistentSelector(TFunction<void(ISelector* Selector)> Callback) const;
 	void ForEachSelectorWithVisualizer(TFunction<void(ISelector* Selector, const IVisualizer* Visualizer)> Callback) const;
 	void ForEachTransformer(TFunction<void(ITransformer* Transformer, const UE::Geometry::FFrame3d& Frame)> Callback) const;
 

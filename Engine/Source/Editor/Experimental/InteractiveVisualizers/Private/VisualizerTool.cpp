@@ -26,6 +26,7 @@
 #include "InteractiveToolManager.h"
 #include "Overlay/SAnchoredToolTipOverlay.h"
 #include "PrimitiveDrawingUtils.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "PrimitiveDrawInterface.h"
 #include "SceneView.h"
 #include "ToolTargetManager.h"
@@ -181,6 +182,12 @@ void UVisualizerTool::Setup()
 			.Compile()
 		);
 
+		ROPersistentVisualizerQuery = DataStorage->RegisterQuery(
+			Select()
+			.ReadOnly<FITFPersistentVisualizerColumn, FTypedElementWorldColumn>()
+			.Compile()
+		);
+
 		CreateVisualizerObserverQuery = DataStorage->RegisterQuery(
 			Select(TEXT("Update gizmo on selector creation"),
 				FObserver::OnAdd<FITFVisualizerColumn>(),
@@ -196,13 +203,24 @@ void UVisualizerTool::Setup()
 		DestroyVisualizerObserverQuery = DataStorage->RegisterQuery(
 			Select(TEXT("Update gizmo on selector destruction"),
 				FObserver::OnRemove<FITFVisualizerColumn>(),
-				[WeakThis = TWeakObjectPtr<UVisualizerTool>(this)](IQueryContext&, RowHandle)
+				[WeakThis = TWeakObjectPtr<UVisualizerTool>(this)](IQueryContext&, RowHandle, const FITFVisualizerColumn& VisualizerColumn)
 				{
 					if (UVisualizerTool* ResolvedThis = WeakThis.Get())
 					{
 						ResolvedThis->bTransformGizmoDirty = true;
-						ResolvedThis->HoverOwner = nullptr;
-						ResolvedThis->ToolTipOwner = nullptr;
+						ResolvedThis->ForgetDestroyedSelector(VisualizerColumn.Visualizer.Get());
+					}
+				})
+			.Compile());
+
+		DestroyPersistentVisualizerObserverQuery = DataStorage->RegisterQuery(
+			Select(TEXT("Clear hover on persistent visualizer destruction"),
+				FObserver::OnRemove<FITFPersistentVisualizerColumn>(),
+				[WeakThis = TWeakObjectPtr<UVisualizerTool>(this)](IQueryContext&, RowHandle, const FITFPersistentVisualizerColumn& VisualizerColumn)
+				{
+					if (UVisualizerTool* ResolvedThis = WeakThis.Get())
+					{
+						ResolvedThis->ForgetDestroyedSelector(VisualizerColumn.Visualizer.Get());
 					}
 				})
 			.Compile());
@@ -317,6 +335,8 @@ void UVisualizerTool::Shutdown(EToolShutdownType ShutdownType)
 	{
 		DataStorage->UnregisterQuery(ROVisualizerQuery);
 		DataStorage->UnregisterQuery(RWVisualizerQuery);
+		DataStorage->UnregisterQuery(ROPersistentVisualizerQuery);
+		DataStorage->UnregisterQuery(DestroyPersistentVisualizerObserverQuery);
 		DataStorage->UnregisterQuery(CreateVisualizerObserverQuery);
 		DataStorage->UnregisterQuery(DestroyVisualizerObserverQuery);
 	}
@@ -380,6 +400,8 @@ UVisualizerViewportOverlayContext* UVisualizerTool::GetViewportOverlayContext() 
 
 void UVisualizerTool::Render(IToolsContextRenderAPI* RenderAPI)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VisualizerTool::Render);
+
 	Super::Render(RenderAPI);
 
 	// Pass render API to all registered visualizers
@@ -429,6 +451,8 @@ void UVisualizerTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 void UVisualizerTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VisualizerTool::DrawHUD);
+
 	Super::DrawHUD(Canvas, RenderAPI);
 
 	// Pass render API to all registered visualizers
@@ -440,6 +464,8 @@ void UVisualizerTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI
 
 void UVisualizerTool::OnTick(float DeltaTime)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VisualizerTool::OnTick);
+
 	if (bTransformGizmoDirty && Transformers.Num() == 0)
 	{
 		UpdateGizmo(/* bSilent = */ true);
@@ -729,14 +755,35 @@ void UVisualizerTool::OnClicked(const FInputDeviceRay& InClickPos)
 	GetToolManager()->PostInvalidation();
 }
 
+void UVisualizerTool::ForgetDestroyedSelector(IVisualizer* DestroyedVisualizer)
+{
+	const ISelector* DestroyedSelector = DestroyedVisualizer ? DestroyedVisualizer->GetSelector() : nullptr;
+	if (DestroyedSelector == nullptr)
+	{
+		return;
+	}
+
+	if (HoverOwner == DestroyedSelector)
+	{
+		HoverOwner = nullptr;
+	}
+
+	if (ToolTipOwner == DestroyedSelector)
+	{
+		ToolTipOwner = nullptr;
+	}
+}
+
 void UVisualizerTool::UpdateSelectorHover(const FInputDeviceRay& DevicePos)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VisualizerTool::UpdateSelectorHover);
+
 	const IToolsContextQueriesAPI* QueriesAPI = GetToolManager()->GetContextQueriesAPI();
 
 	ISelector* BestSelector = nullptr;
 	double BestDepth = TNumericLimits<double>::Max();
 
-	ForEachSelector([&BestSelector, &BestDepth, &DevicePos, QueriesAPI](ISelector* Selector)
+	const auto TestHover = [&BestSelector, &BestDepth, &DevicePos, QueriesAPI](ISelector* Selector)
 	{
 		const FInputRayHit Hit = Selector->HoverHitTest(DevicePos, QueriesAPI);
 		if (Hit.bHit && Hit.HitDepth < BestDepth)
@@ -744,7 +791,15 @@ void UVisualizerTool::UpdateSelectorHover(const FInputDeviceRay& DevicePos)
 			BestDepth = Hit.HitDepth;
 			BestSelector = Selector;
 		}
-	});
+	};
+
+	ForEachSelector(TestHover);
+
+	// Handles of selected targets take precedence over persistent visualizers in front of them.
+	if (BestSelector == nullptr)
+	{
+		ForEachPersistentSelector(TestHover);
+	}
 
 	if (HoverOwner != BestSelector)
 	{
@@ -1403,10 +1458,40 @@ void UVisualizerTool::EndTransform(UTransformProxy*)
 	UpdateGizmo(/* bSilent = */ true);
 }
 
+namespace UE::InteractiveVisualizers::VisualizerToolLocals
+{
+	template <typename VisualizerColumnType>
+	void ForEachVisualizerInColumn(
+		UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::QueryHandle Query,
+		const UWorld* World,
+		const TFunction<void(const IVisualizer* Visualizer)>& Callback)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		DataStorage.RunQuery(Query, CreateDirectQueryCallbackBinding([&Callback, World](
+			const IDirectQueryContext& QueryContext,
+			const VisualizerColumnType* VisualizerColumns,
+			const FTypedElementWorldColumn* WorldColumns
+		)
+		{
+			for (uint32 RowIdx = 0; RowIdx < QueryContext.GetRowCount(); ++RowIdx)
+			{
+				if (WorldColumns[RowIdx].World.Get() == World &&
+					VisualizerColumns[RowIdx].Visualizer)
+				{
+					Callback(VisualizerColumns[RowIdx].Visualizer.Get());
+				}
+			}
+		}));
+	}
+}
+
 void UVisualizerTool::ForEachVisualizer(TFunction<void(const IVisualizer* Visualizer)> Callback) const
 {
 	using namespace UE::Editor::DataStorage;
-	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::InteractiveVisualizers::VisualizerToolLocals;
 
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	if (!DataStorage || !Callback)
@@ -1414,21 +1499,9 @@ void UVisualizerTool::ForEachVisualizer(TFunction<void(const IVisualizer* Visual
 		return;
 	}
 
-	DataStorage->RunQuery(ROVisualizerQuery, CreateDirectQueryCallbackBinding([&Callback, World = ToolWorld.Get()](
-		const IDirectQueryContext& QueryContext,
-		const FITFVisualizerColumn* VisualizerColumns,
-		const FTypedElementWorldColumn* WorldColumns
-	)
-	{
-		for (uint32 RowIdx = 0; RowIdx < QueryContext.GetRowCount(); ++RowIdx)
-		{
-			if (WorldColumns[RowIdx].World.Get() == World &&
-				VisualizerColumns[RowIdx].Visualizer)
-			{
-				Callback(VisualizerColumns[RowIdx].Visualizer.Get());
-			}
-		}
-	}));
+	const UWorld* World = ToolWorld.Get();
+	ForEachVisualizerInColumn<FITFPersistentVisualizerColumn>(*DataStorage, ROPersistentVisualizerQuery, World, Callback);
+	ForEachVisualizerInColumn<FITFVisualizerColumn>(*DataStorage, ROVisualizerQuery, World, Callback);
 }
 
 void UVisualizerTool::ForEachSelector(TFunction<void(ISelector* Selector)> Callback) const
@@ -1445,6 +1518,37 @@ void UVisualizerTool::ForEachSelector(TFunction<void(ISelector* Selector)> Callb
 	DataStorage->RunQuery(RWVisualizerQuery, CreateDirectQueryCallbackBinding([&Callback, World = ToolWorld.Get()](
 		const IDirectQueryContext& QueryContext,
 		const FITFVisualizerColumn* VisualizerColumns,
+		const FTypedElementWorldColumn* WorldColumns
+	)
+	{
+		for (uint32 RowIdx = 0; RowIdx < QueryContext.GetRowCount(); ++RowIdx)
+		{
+			if (WorldColumns[RowIdx].World.Get() == World &&
+				VisualizerColumns[RowIdx].Visualizer)
+			{
+				if (ISelector* Selector = VisualizerColumns[RowIdx].Visualizer->GetSelector())
+				{
+					Callback(Selector);
+				}
+			}
+		}
+	}));
+}
+
+void UVisualizerTool::ForEachPersistentSelector(TFunction<void(ISelector* Selector)> Callback) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage || !Callback)
+	{
+		return;
+	}
+
+	DataStorage->RunQuery(ROPersistentVisualizerQuery, CreateDirectQueryCallbackBinding([&Callback, World = ToolWorld.Get()](
+		const IDirectQueryContext& QueryContext,
+		const FITFPersistentVisualizerColumn* VisualizerColumns,
 		const FTypedElementWorldColumn* WorldColumns
 	)
 	{
