@@ -758,6 +758,10 @@ public:
 	DECLARE_EVENT_OneParam(FSlateApplication, FOnRegularWindowMovedOrResized, TSharedRef<SWindow>);
 	FOnRegularWindowMovedOrResized& OnRegularWindowMovedOrResized() { return OnRegularWindowMovedOrResizedEvent; }
 
+	/** Gets a delegate that is invoked when a windows dpi scale changes or when a widget window may have changed and DPI scale info needs to be checked */
+	DECLARE_EVENT_OneParam(FSlateApplication, FOnWindowDPIScaleChanged, TSharedRef<SWindow>);
+	FOnWindowDPIScaleChanged& OnWindowDPIScaleChanged() { return OnWindowDPIScaleChangedEvent; }
+
 #if WITH_EDITOR
 	/**
 	* Gets a delegate that is invoked before the input key get process by slate widgets bubble system.
@@ -772,10 +776,6 @@ public:
 	*/
 	DECLARE_EVENT_OneParam(FSlateApplication, FOnApplicationMousePreInputButtonDownListener, const FPointerEvent&);
 	FOnApplicationMousePreInputButtonDownListener& OnApplicationMousePreInputButtonDownListener() { return OnApplicationMousePreInputButtonDownListenerEvent; }
-
-	/** Gets a delegate that is invoked in the editor when a windows dpi scale changes or when a widget window may have changed and DPI scale info needs to be checked */
-	DECLARE_EVENT_OneParam(FSlateApplication, FOnWindowDPIScaleChanged, TSharedRef<SWindow>);
-	FOnWindowDPIScaleChanged& OnWindowDPIScaleChanged() { return OnWindowDPIScaleChangedEvent; }
 
 	/** Event used to signal that a DPI change is about to happen */
 	FOnWindowDPIScaleChanged& OnSystemSignalsDPIChanged() { return OnSignalSystemDPIChangedEvent; }
@@ -2417,6 +2417,11 @@ private:
 	 */
 	FOnRegularWindowMovedOrResized OnRegularWindowMovedOrResizedEvent;
 
+	/**
+	 * Called when a window dpi scale is changed
+	 */
+	FOnWindowDPIScaleChanged OnWindowDPIScaleChangedEvent;
+
 #if WITH_EDITOR
 	/**
 	 * Delegate that is invoked before the input key get process by slate widgets bubble system.
@@ -2434,10 +2439,5 @@ private:
 	* Called before the dpi scale of a particular window is about to changed
 	*/
 	FOnWindowDPIScaleChanged OnSignalSystemDPIChangedEvent;
-
-	/**
-	 * Called when an editor window dpi scale is changed
-	 */
-	FOnWindowDPIScaleChanged OnWindowDPIScaleChangedEvent;
 #endif // WITH_EDITOR
 };

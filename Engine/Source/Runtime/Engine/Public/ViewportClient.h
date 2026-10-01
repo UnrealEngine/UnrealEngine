@@ -402,7 +402,7 @@ public:
 
 	ENGINE_API virtual ~FCommonViewportClient() override;
 
-	/** Tells this viewport to update editor dpi scale when needed */
+	/** Requests a DPI scale refresh on the next access. */
 	ENGINE_API void RequestUpdateDPIScale();
 
 	/** @return the current resolution fraction to be used for scene rendering in this client. */

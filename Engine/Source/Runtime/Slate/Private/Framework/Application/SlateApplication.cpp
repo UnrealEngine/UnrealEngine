@@ -7381,14 +7381,12 @@ void FSlateApplication::SignalSystemDPIChanged(const TSharedRef<FGenericWindow>&
 
 void FSlateApplication::HandleDPIScaleChanged(const TSharedRef<FGenericWindow>& PlatformWindow)
 {
-#if WITH_EDITOR
 	TSharedPtr< SWindow > SlateWindow = FSlateWindowHelper::FindWindowByPlatformWindow(SlateWindows, PlatformWindow);
 
 	if (SlateWindow.IsValid() && SlateWindow->IsRegularWindow())
 	{
 		OnWindowDPIScaleChangedEvent.Broadcast(SlateWindow.ToSharedRef());
 	}
-#endif
 }
 
 void FSlateApplication::OnRegularWindowMovedOrResized(const TSharedRef<FGenericWindow>& PlatformWindow)

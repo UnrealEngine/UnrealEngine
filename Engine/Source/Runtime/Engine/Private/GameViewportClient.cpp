@@ -372,12 +372,7 @@ UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitial
 		if (FSlateApplication::IsInitialized())
 		{
 			FSlateApplication::Get().OnRegularWindowMovedOrResized().AddUObject(this, &UGameViewportClient::HandleRegularWindowMovedOrResized);
-#if WITH_EDITOR
-			if (GIsEditor)
-			{
-				FSlateApplication::Get().OnWindowDPIScaleChanged().AddUObject(this, &UGameViewportClient::HandleWindowDPIScaleChanged);
-			}
-#endif
+			FSlateApplication::Get().OnWindowDPIScaleChanged().AddUObject(this, &UGameViewportClient::HandleWindowDPIScaleChanged);
 		}
 
 		AudioDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddLambda([this](const Audio::FDeviceId InDeviceId)
@@ -430,12 +425,7 @@ UGameViewportClient::~UGameViewportClient()
 	if (FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().OnRegularWindowMovedOrResized().RemoveAll(this);
-#if WITH_EDITOR
-		if (GIsEditor)
-		{
-			FSlateApplication::Get().OnWindowDPIScaleChanged().RemoveAll(this);
-		}
-#endif
+		FSlateApplication::Get().OnWindowDPIScaleChanged().RemoveAll(this);
 	}
 
 	if (StatHitchesData)
@@ -4709,12 +4699,10 @@ void UGameViewportClient::HandleRegularWindowMovedOrResized(TSharedRef<SWindow> 
 
 void UGameViewportClient::HandleWindowDPIScaleChanged(TSharedRef<SWindow> InWindow)
 {
-#if WITH_EDITOR
 	if (InWindow == GetWindow())
 	{
 		RequestUpdateDPIScale();
 	}
-#endif
 }
 
 void UGameViewportClient::SetViewMode(EViewModeIndex ViewMode, FOutputDevice* Output)
