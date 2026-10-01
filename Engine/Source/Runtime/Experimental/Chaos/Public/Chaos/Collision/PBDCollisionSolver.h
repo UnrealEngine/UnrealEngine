@@ -24,6 +24,7 @@ namespace Chaos
 		extern float Chaos_PBDCollisionSolver_Velocity_StaticFrictionStiffness;
 		extern bool bChaos_PBDCollisionSolver_Use1DFriction;
 		extern bool bChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals;
+		extern bool bChaos_PBDCollisionSolver_SplitImpulse_RetractPushOut;
 	}
 
 	namespace Private
@@ -107,6 +108,15 @@ namespace Chaos
 
 			// Verify that all FFlags data can be initialized to zero (even unused bits)
 			static_assert(sizeof(FFlags) == sizeof(FFlags::Bits), "FPBDCollisionSolverManifoldPoint::FFlags has exceeded capacity. Change to uint16 or uint32.");
+
+			// The net pushout that carried momentum. The velocity and friction phases and the solver results treat
+			// pushout as an impulse (pushout / Dt), which holds only for a correction that also changed the velocity. A
+			// split impulse correction is momentumless: it moves the body without adding velocity, so a split impulse
+			// point's accumulated pushout (kept in NetPushOutNormal) is excluded here.
+			FSolverReal GetNetPushOutNormalWithMomentum() const
+			{
+				return static_cast<FSolverReal>(1 - static_cast<int32>(Flags.bSplitImpulse)) * NetPushOutNormal;
+			}
 		};
 
 		/**
@@ -635,7 +645,7 @@ namespace Chaos
 			FSolverReal PushOutNormal = FSolverReal(0);
 
 
-			const bool  bSplitImpulse = ManifoldPoint.Flags.bSplitImpulse;
+			const bool bSplitImpulse = ManifoldPoint.Flags.bSplitImpulse;
 
 			CalculatePositionCorrectionNormal(
 				Stiffness,
@@ -644,8 +654,13 @@ namespace Chaos
 				ManifoldPoint.NetPushOutNormal,
 				PushOutNormal);						// Out
 
-
-			ManifoldPoint.NetPushOutNormal += bSplitImpulse ? 0.0f : PushOutNormal;
+			// A split impulse point accumulates its pushout only when retraction is enabled; otherwise its total stays
+			// zero and each correction is clamped on its own.
+			const bool bAccumulatePushOut = !bSplitImpulse || CVars::bChaos_PBDCollisionSolver_SplitImpulse_RetractPushOut;
+			if (bAccumulatePushOut)
+			{
+				ManifoldPoint.NetPushOutNormal += PushOutNormal;
+			}
 
 			// Update the particle state based on the pushout
 			if (IsDynamic(0))
@@ -728,7 +743,7 @@ namespace Chaos
 				const FSolverReal TotalImpulseNormal
 					= ManifoldPoint.NetImpulseNormal
 					+ (ManifoldPoint.NetSoftPushOutNormal
-					+  ManifoldPoint.NetPushOutNormal) / Dt;
+					+  ManifoldPoint.GetNetPushOutNormalWithMomentum()) / Dt;
 
 				// Clamp the total tangential impulse including positional contribution to the friction cone
 				const FSolverReal MinMaxFrictionImpulse = State.MinMaxFrictionPushout / Dt;
@@ -1031,7 +1046,7 @@ namespace Chaos
 			const FPBDCollisionSolverManifoldPoint& ManifoldPoint) const
 		{
 			// We ensure positive separating velocity for close contacts even if they didn't receive a pushout
-			return (ManifoldPoint.NetPushOutNormal > FSolverReal(0)) || (ManifoldPoint.NetSoftPushOutNormal > FSolverReal(0)) || (ManifoldPoint.ContactDeltaNormal < State.SoftPhi);
+			return (ManifoldPoint.GetNetPushOutNormalWithMomentum() > FSolverReal(0)) || (ManifoldPoint.NetSoftPushOutNormal > FSolverReal(0)) || (ManifoldPoint.ContactDeltaNormal < State.SoftPhi);
 		}
 
 		FORCEINLINE_DEBUGGABLE void FPBDCollisionSolver::InitManifoldPoint(
@@ -1159,7 +1174,7 @@ namespace Chaos
 					}
 
 					const FSolverReal TotalPushOutNormal
-						= SolverManifoldPoint.NetPushOutNormal
+						= SolverManifoldPoint.GetNetPushOutNormalWithMomentum()
 						+ SolverManifoldPoint.NetSoftPushOutNormal;
 
 					const FSolverReal FrictionMaxPushOut = FMath::Max(State.MinMaxFrictionPushout, TotalPushOutNormal);
@@ -1203,6 +1218,8 @@ namespace Chaos
 				// Shift the contact to the hard shell under the soft layer
 				const FSolverReal HardContactErrorNormal = SolverManifoldPoint.ContactDeltaNormal + ContactCorrectionNormal - State.SoftPhi;
 
+				// Note: A point with accumulated pushout (NetPushOutNormal > 0) is revisited even when it no longer penetrates (HardContactErrorNormal >= 0),
+				// so that it can retract pushout that other points of the manifold have made unnecessary.
 				const bool bProcessManifoldPoint = (HardContactErrorNormal < FSolverReal(0)) || (SolverManifoldPoint.NetPushOutNormal > FSolverReal(UE_SMALL_NUMBER));
 				if (bProcessManifoldPoint)
 				{
@@ -1250,7 +1267,7 @@ namespace Chaos
 				// - we skipped the position solve, but not the velocity solve
 				// - we are in split impulse mode and have an overlap
 				const bool bShouldSolveNormalVelocity = 
-					(SolverManifoldPoint.NetPushOutNormal > FSolverReal(0)) 
+					(SolverManifoldPoint.GetNetPushOutNormalWithMomentum() > FSolverReal(0)) 
 					|| !!SolverManifoldPoint.Flags.bDisablePositionSolve
 					|| ((SolverManifoldPoint.Flags.bSplitImpulse) && (SolverManifoldPoint.ContactDeltaNormal < 0.0f));
 
@@ -1267,7 +1284,7 @@ namespace Chaos
 
 				if (bShouldSolveNormalVelocity || bShouldSolveTangentVelocity)
 				{
-					const FSolverReal MinImpulseNormal = FMath::Min(FSolverReal(0), -(SolverManifoldPoint.NetPushOutNormal + SolverManifoldPoint.NetSoftPushOutNormal) / Dt);
+					const FSolverReal MinImpulseNormal = FMath::Min(FSolverReal(0), -(SolverManifoldPoint.GetNetPushOutNormalWithMomentum() + SolverManifoldPoint.NetSoftPushOutNormal) / Dt);
 
 					// @todo(chaos): clean this up - friction and no-friction versions should share solve-normal code
 					if (bShouldSolveTangentVelocity)
@@ -1331,7 +1348,7 @@ namespace Chaos
 
 				// Same activation rule as the friction branch of SolveVelocity
 				const bool bShouldSolveNormalVelocity =
-					(SolverManifoldPoint.NetPushOutNormal > FSolverReal(0))
+					(SolverManifoldPoint.GetNetPushOutNormalWithMomentum() > FSolverReal(0))
 					|| !!SolverManifoldPoint.Flags.bDisablePositionSolve
 					|| ((SolverManifoldPoint.Flags.bSplitImpulse) && (SolverManifoldPoint.ContactDeltaNormal < 0.0f));
 				const bool bShouldSolveTangentVelocity =
@@ -1343,7 +1360,7 @@ namespace Chaos
 					continue;
 				}
 
-				const FSolverReal MinImpulseNormal = FMath::Min(FSolverReal(0), -(SolverManifoldPoint.NetPushOutNormal + SolverManifoldPoint.NetSoftPushOutNormal) / Dt);
+				const FSolverReal MinImpulseNormal = FMath::Min(FSolverReal(0), -(SolverManifoldPoint.GetNetPushOutNormalWithMomentum() + SolverManifoldPoint.NetSoftPushOutNormal) / Dt);
 				FSolverReal ContactVelocityDeltaNormal, ContactVelocityDeltaTangentU, ContactVelocityDeltaTangentV;
 				CalculateContactVelocityError(SolverManifoldPoint, DynamicFriction, Dt, ContactVelocityDeltaNormal, ContactVelocityDeltaTangentU, ContactVelocityDeltaTangentV);
 				ContactVelocityDeltaTangentV *= TangentVScale;

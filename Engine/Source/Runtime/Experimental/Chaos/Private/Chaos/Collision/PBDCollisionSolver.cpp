@@ -60,6 +60,13 @@ namespace Chaos
 		// Two-pass velocity iteration: every constraint solves its normal rows, then every constraint solves friction (default: normal + friction per contact point)
 		bool bChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals = false;
 		FAutoConsoleVariableRef CVarChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals(TEXT("p.Chaos.PBDCollisionSolver.Velocity.FrictionAfterNormals"), bChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals, TEXT("Solve every constraint's normal rows before any friction rows in each velocity iteration."));
+
+		// Split impulse position solve: accumulate each manifold point's pushout so that a later iteration can take back
+		// an over-correction once the other points of the manifold have resolved that point's penetration. The manifold
+		// then converges to the smallest correction that satisfies every point instead of keeping the sum of the
+		// per-point corrections made in the order the points were visited.
+		bool bChaos_PBDCollisionSolver_SplitImpulse_RetractPushOut = false;
+		FAutoConsoleVariableRef CVarChaos_PBDCollisionSolver_SplitImpulse_RetractPushOut(TEXT("p.Chaos.PBDCollisionSolver.SplitImpulse.RetractPushOut"), bChaos_PBDCollisionSolver_SplitImpulse_RetractPushOut, TEXT("Split impulse mode: track each manifold point's accumulated pushout and let later iterations retract an over-correction after other points have resolved the penetration. Default false."));
 	}
 	using namespace CVars;
 
@@ -88,7 +95,7 @@ namespace Chaos
 					RelativeContactPosition1 += SolverManifoldPoint.RelativeContactPoints[1];
 					WorldContactVelocityTargetNormal += SolverManifoldPoint.ContactTargetVelocityNormal;
 					WorldContactNormal = SolverManifoldPoint.ContactNormal;	// Take last value - should all be similar
-					NetPushOutNormal += SolverManifoldPoint.NetPushOutNormal;
+					NetPushOutNormal += SolverManifoldPoint.GetNetPushOutNormalWithMomentum();
 					++NumActiveManifoldPoints;
 				}
 			}

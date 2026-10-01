@@ -498,7 +498,7 @@ namespace Chaos
 					const Private::FPBDCollisionSolverManifoldPoint& SolverManifoldPoint = Solver.GetManifoldPoint(SolverManifoldPointIndex);
 
 					NetPushOut =
-						SolverManifoldPoint.NetPushOutNormal * SolverManifoldPoint.ContactNormal +
+						SolverManifoldPoint.GetNetPushOutNormalWithMomentum() * SolverManifoldPoint.ContactNormal +
 						SolverManifoldPoint.NetPushOutTangentU * SolverManifoldPoint.ContactTangentU +
 						SolverManifoldPoint.NetPushOutTangentV * SolverManifoldPoint.ContactTangentV;
 

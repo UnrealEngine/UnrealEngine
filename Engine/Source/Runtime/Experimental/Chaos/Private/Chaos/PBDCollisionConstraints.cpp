@@ -42,7 +42,7 @@ namespace Chaos
 	FAutoConsoleVariableRef CVarConstraintBPBVHDepth(TEXT("p.ConstraintBPBVHDepth"), ConstraintBPBVHDepth, TEXT("The maximum depth for constraint bvh"));
 
 	int32 BPTreeOfGrids = 1;
-	FAutoConsoleVariableRef CVarBPTreeOfGrids(TEXT("p.BPTreeOfGrids"), BPTreeOfGrids, TEXT("Whether to use a seperate tree of grids for bp"));
+	FAutoConsoleVariableRef CVarBPTreeOfGrids(TEXT("p.BPTreeOfGrids"), BPTreeOfGrids, TEXT("Whether to use a separate tree of grids for bp"));
 
 	FRealSingle CollisionFrictionOverride = -1.0f;
 	FAutoConsoleVariableRef CVarCollisionFrictionOverride(TEXT("p.CollisionFriction"), CollisionFrictionOverride, TEXT("Collision friction for all contacts if >= 0"));
@@ -210,7 +210,7 @@ namespace Chaos
 
 				if (Phase == FABTestingCollisionContainerSolver::ESolverPhase::PostApplyPositionConstraints)
 				{
-					if (ManifoldPointSolverA.NetPushOutNormal != ManifoldPointSolverB.SimdNetPushOutNormal.GetValue(LaneIndexB))
+					if (ManifoldPointSolverA.GetNetPushOutNormalWithMomentum() != ManifoldPointSolverB.SimdNetPushOutNormal.GetValue(LaneIndexB))
 					{
 						UE_LOGF(LogChaos, Warning, "NetPushOutNormal mismatch");
 						bIsError = true;
