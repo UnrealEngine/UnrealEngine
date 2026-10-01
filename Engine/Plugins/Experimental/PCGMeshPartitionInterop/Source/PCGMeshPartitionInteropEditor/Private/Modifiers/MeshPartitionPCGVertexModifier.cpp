@@ -20,6 +20,8 @@
 #include "PCGData.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
+#include "PCGNode.h"
+#include "PCGParamData.h"
 #include "PrimitiveDrawingUtils.h"
 #include "TransformTypes.h"
 #include "UObject/ObjectSaveContext.h"
@@ -73,6 +75,24 @@ namespace MegaMeshPCGVertexModifierLocals
 
 	// Precomputed vertex normals are exchanged with the graph as a world space FVector attribute with this name.
 	const FName NormalAttributeName = TEXT("Normal");
+
+	// The modifier world transform is provided to graphs whose input node has a custom pin with this label, as an attribute set
+	//  with a single FTransform attribute.
+	const FName ModifierTransformPinLabel = TEXT("ModifierWorldTransform");
+	const FName ModifierTransformAttributeName = TEXT("ModifierWorldTransform");
+
+	// Objects created on a background thread are flagged Async, which must be cleared so that they can be garbage collected.
+	void ClearAsyncFlags(const UObject* Object)
+	{
+		if (ensure(Object->HasAnyInternalFlags(EInternalObjectFlags::Async)))
+		{
+			Object->ClearInternalFlags(EInternalObjectFlags::Async);
+			ForEachObjectWithOuter(Object, [](UObject* SubObject)
+			{
+				SubObject->ClearInternalFlags(EInternalObjectFlags::Async);
+			}, EGetObjectsFlags::IncludeNestedObjects);
+		}
+	}
 
 	/**
 	 * Builds a point transform whose up axis is the given normal. Matches the orthonormalization used by the Mesh Partition Query
@@ -254,6 +274,8 @@ namespace MegaMeshPCGVertexModifierLocals
 		TArray<MeshPartition::FChannelName> WeightChannelNames;
 		TArray<int32> UVChannelIndices;
 		bool bPrecomputeVertexNormals = false;
+		// Whether the graph input node has the ModifierTransformPinLabel pin.
+		bool bProvideModifierTransform = false;
 		FTransform ComponentToWorld;
 		// Only dereferenced on the game thread.
 		TWeakObjectPtr<UPCGModifierExecutionSource> ExecutionSource;
@@ -269,7 +291,7 @@ namespace MegaMeshPCGVertexModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("5c1f8e3a-92d4-4b7e-a6f0-3e8b21d7c946"));
+			static FGuid VersionKey(TEXT("19bc8641-633c-473c-99b8-007f6e876fe9"));
 			return VersionKey;
 		}
 
@@ -365,6 +387,8 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> UPCGVertexModifier::Creat
 	Op->UVChannelIndices = GetUsedUVChannelIndices();
 	Op->bPrecomputeVertexNormals = bPrecomputeVertexNormals;
 	Op->ComponentToWorld = GetComponentToWorld();
+	const UPCGNode* InputNode = GraphInstance->GetGraph()->GetInputNode();
+	Op->bProvideModifierTransform = InputNode && InputNode->GetOutputPin(ModifierTransformPinLabel);
 	Op->ExecutionSource = ExecutionSource;
 	Op->Seed = Seed;
 	Op->WorldBounds = GetWorldBounds();
@@ -412,7 +436,16 @@ void MegaMeshPCGVertexModifierLocals::FBackgroundOp::ApplyModifications(MeshPart
 	// PCG input data
 	// Note: we're creating a uobject on a background thread. We have to be careful here: need to
 	//  make sure that GC is not running, and will need to clear the Async flag off of the object
-	//  at the end so that it is garbage collectible.
+	//  at the end so that it is garbage collectible. Everything created this way is added to InputData, which is cleaned up on exit.
+	FPCGDataCollection InputData;
+	ON_SCOPE_EXIT
+	{
+		for (const FPCGTaggedData& InputTaggedData : InputData.TaggedData)
+		{
+			ClearAsyncFlags(InputTaggedData.Data.Get());
+		}
+	};
+
 	UPCGBasePointData* PointData = nullptr;
 	if (UClass* ClassToInstantiate = FPCGContext::GetDefaultPointDataClass().Get())
 	{
@@ -424,17 +457,9 @@ void MegaMeshPCGVertexModifierLocals::FBackgroundOp::ApplyModifications(MeshPart
 		ensure(false);
 		return;
 	}
-	ON_SCOPE_EXIT
-	{ 
-		if (ensure(PointData->HasAnyInternalFlags(EInternalObjectFlags::Async)))
-		{
-			PointData->ClearInternalFlags(EInternalObjectFlags::Async);
-			ForEachObjectWithOuter(PointData, [&PointData](UObject* SubObject)
-			{
-				SubObject->ClearInternalFlags(EInternalObjectFlags::Async);
-			}, EGetObjectsFlags::IncludeNestedObjects);
-		}
-	};
+	FPCGTaggedData& PointTaggedData = InputData.TaggedData.Emplace_GetRef();
+	PointTaggedData.Data = PointData;
+	PointTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
 	// All the information will be gathered for all the points and updated on our PCG
 	//  inputs all at once.
@@ -586,10 +611,24 @@ void MegaMeshPCGVertexModifierLocals::FBackgroundOp::ApplyModifications(MeshPart
 		ensure(Accessor && Keys && Accessor->SetRange<FVector>(PointWorldNormals, 0, *Keys));
 	}
 	
-	FPCGDataCollection InputData;
-	FPCGTaggedData& TaggedData = InputData.TaggedData.Emplace_GetRef();
-	TaggedData.Data = PointData;
-	TaggedData.Pin = PCGPinConstants::DefaultInputLabel;
+	// Provide the modifier transform on its own input pin, if the graph has one. Created the same way as the point data above.
+	if (bProvideModifierTransform)
+	{
+		UPCGParamData* ModifierTransformData = nullptr;
+		{
+			FGCScopeGuard GCScopeGuard;
+			ModifierTransformData = NewObject<UPCGParamData>(GetTransientPackage());
+		}
+
+		UPCGMetadata* ParamMetadata = ModifierTransformData->MutableMetadata();
+		ParamMetadata->CreateAttribute<FTransform>(ModifierTransformAttributeName, ComponentToWorld,
+			/*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+		ParamMetadata->AddEntry();
+
+		FPCGTaggedData& TransformTaggedData = InputData.TaggedData.Emplace_GetRef();
+		TransformTaggedData.Data = ModifierTransformData;
+		TransformTaggedData.Pin = ModifierTransformPinLabel;
+	}
 
 	FPCGDataCollection OutputData;
 
