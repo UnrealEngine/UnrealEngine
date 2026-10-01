@@ -375,13 +375,12 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		TraceResult.Lighting += GetSkylightLeakingForReflections(Ray.Direction, TraceResult.GeometryWorldNormal, TraceResult.OpaqueHitDistance);
 		TraceResult.Lighting *= View.PreExposure;
 
-		float MaxLighting = max3(TraceResult.Lighting.x, TraceResult.Lighting.y, TraceResult.Lighting.z);
-
 		if (bNeedsFog && SampleHeightFog > 0)
 		{
 			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, Ray.Direction, TraceResult.OpaqueHitDistance, Result.bIsHit);
 		}
 
+		float MaxLighting = max3(TraceResult.Lighting.x, TraceResult.Lighting.y, TraceResult.Lighting.z);
 		if (MaxLighting > MaxRayIntensity)
 		{
 			TraceResult.Lighting *= MaxRayIntensity / MaxLighting;
