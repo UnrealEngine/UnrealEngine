@@ -240,7 +240,9 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveScopedAccess(
 					}) != InvalidRowHandle;
 
 			case EVerseAccessLevel::Internal:
+			case EVerseAccessLevel::Scoped:
 				{
+					// Scoped is Internal plus its grants, matching uLang CScope::CanAccess.
 					RowHandle ContextModule = FindEnclosingModule(Storage, ScopeVersePathRow);
 					RowHandle TargetModule = FindEnclosingModule(Storage, SubjectRow);
 
@@ -252,16 +254,11 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveScopedAccess(
 					{
 						return true;
 					}
-					return false;
-				}
+					if (Level == EVerseAccessLevel::Internal)
+					{
+						return false;
+					}
 
-			case EVerseAccessLevel::Scoped:
-				{
-					// Scoped access is strictly the explicit grants list. Unlike Internal, the
-					// enclosing module does not get implicit access; a field declared
-					// `<scoped{X}>` in module Y means only X (and modules nested inside X) can
-					// read it, not Y itself.
-					RowHandle ContextModule = FindEnclosingModule(Storage, ScopeVersePathRow);
 					const RelationTypeHandle GrantsRelation = SelectGrantsRelation(Verb);
 					TArray<RowHandle> SubjectAncestors;
 					SubjectAncestors.Add(SubjectRow);
@@ -699,6 +696,9 @@ UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessPro
 	switch (FieldVerseAccessLevel)
 	{
 	case EVerseAccessLevel::Internal:
+	// TODO: Field rows don't support scoped grants yet
+	// Scoped resolves as its Internal half but future change will need to resolve the grants that scope provides
+	case EVerseAccessLevel::Scoped:
 		{
 			const RowHandle ContextModule = FindEnclosingModule(Storage, ScopeVersePathRow);
 			const RowHandle DeclaringModule = FindEnclosingModule(Storage, DeclaringClassVersePathRow);

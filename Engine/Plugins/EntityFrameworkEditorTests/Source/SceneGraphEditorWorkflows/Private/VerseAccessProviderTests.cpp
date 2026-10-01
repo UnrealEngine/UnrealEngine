@@ -1238,6 +1238,32 @@ namespace FVerseAccessProviderTests
 			ExpectRead(TEXT("Internal field denies sibling module"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
 		});
 
+		It("ResolvesScopedFieldAsInternalFromRegisteredDeclaringOwner", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("RegisteredScoped"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Scoped);
+
+			// ValueType shares Base's module but is not the declaring class, so the declaring-class early-out can't hide the result.
+			ExpectRead(TEXT("Scoped field allows another class in the declaring module"), ValueType.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Scoped field allows child module"), ModuleAChildRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Scoped field denies sibling module"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+		});
+
 		It("ResolvesComponentFieldWithRestrictedOwnerAndNoValue", [this]()
 		{
 			if (!RequireReady())
@@ -2362,6 +2388,104 @@ namespace FVerseAccessProviderTests
 			ExpectReadNoVisibleType(TEXT("Editing scope preserves public VPR class read"), DerivedScopeVerseRow, ValueType.VerseRow, EAccessResult::Full);
 			ExpectConstructNoVisibleType(TEXT("Editing scope permits construction from the declaring module"), BaseScopeVerseRow, ValueType.VerseRow, EAccessResult::Full);
 			ExpectConstructNoVisibleType(TEXT("Editing scope denies construction from a sibling module"), DerivedScopeVerseRow, ValueType.VerseRow, EAccessResult::Hidden);
+		});
+
+		It("ScopedVprMemberAllowsDeclaringModuleAndGrantees", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RelationTypeHandle GrantsRead = Storage->FindRelationType(VersePathGrantsReadAccessRelationName);
+			if (!TestTrue(TEXT("Read grant relation type exists."), GrantsRead != InvalidRelationTypeHandle))
+			{
+				return;
+			}
+			const RowHandle ModuleCRow = AddModuleRow(MakeSyntheticPath(TEXT("module_c")), DomainRow);
+
+			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/ScopedMember"), ValueType.VerseRow);
+			if (FVersePathReadAccessColumn* ReadAccess = Storage->GetColumn<FVersePathReadAccessColumn>(MemberRow))
+			{
+				ReadAccess->ReadAccess = EVerseAccessLevel::Scoped;
+			}
+			else
+			{
+				Storage->AddColumn(MemberRow, FVersePathReadAccessColumn{ .ReadAccess = EVerseAccessLevel::Scoped });
+			}
+			Storage->CreateRelation(GrantsRead, MemberRow, ModuleBRow);
+
+			ExpectReadNoVisibleType(TEXT("Scoped member allows declaring module"), Base.VerseRow, MemberRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("Scoped member allows child of declaring module"), ModuleAChildRow, MemberRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("Scoped member allows granted module"), Derived.VerseRow, MemberRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("Scoped member denies ungranted module"), ModuleCRow, MemberRow, EAccessResult::Hidden);
+		});
+
+		It("ScopedVprMemberWithNoGrantsActsAsInternal", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/UngrantedScopedMember"), ValueType.VerseRow);
+			if (FVersePathReadAccessColumn* ReadAccess = Storage->GetColumn<FVersePathReadAccessColumn>(MemberRow))
+			{
+				ReadAccess->ReadAccess = EVerseAccessLevel::Scoped;
+			}
+			else
+			{
+				Storage->AddColumn(MemberRow, FVersePathReadAccessColumn{ .ReadAccess = EVerseAccessLevel::Scoped });
+			}
+
+			ExpectReadNoVisibleType(TEXT("Ungranted scoped member allows declaring module"), Base.VerseRow, MemberRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("Ungranted scoped member denies sibling module"), Derived.VerseRow, MemberRow, EAccessResult::Hidden);
+		});
+
+		It("ScopedVprClassConstructionAllowsDeclaringModule", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RelationTypeHandle GrantsConstruct = Storage->FindRelationType(VersePathGrantsConstructionAccessRelationName);
+			if (!TestTrue(TEXT("Construction grant relation type exists."), GrantsConstruct != InvalidRelationTypeHandle))
+			{
+				return;
+			}
+			const RowHandle ModuleCRow = AddModuleRow(MakeSyntheticPath(TEXT("module_c")), DomainRow);
+
+			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Public, EVerseAccessLevel::Scoped);
+			Storage->CreateRelation(GrantsConstruct, ValueType.VerseRow, ModuleCRow);
+
+			ExpectConstructNoVisibleType(TEXT("Scoped construction allows declaring module"), Base.VerseRow, ValueType.VerseRow, EAccessResult::Full);
+			ExpectConstructNoVisibleType(TEXT("Scoped construction allows granted module"), ModuleCRow, ValueType.VerseRow, EAccessResult::Full);
+			ExpectConstructNoVisibleType(TEXT("Scoped construction denies ungranted sibling"), Derived.VerseRow, ValueType.VerseRow, EAccessResult::Hidden);
 		});
 	}
 }
