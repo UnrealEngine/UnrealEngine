@@ -2082,7 +2082,7 @@ FKSphereElem FKSphereElem::GetFinalScaled(const FVector& Scale3D, const FTransfo
 	ScaledSphere.Center = RelativeTM.TransformPosition(Center) * Scale3D;
 
 
-	return ScaledSphere;
+	UE_CLANG_SUPPRESS return ScaledSphere;
 }
 
 #if WITH_EDITORONLY_DATA

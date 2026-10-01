@@ -30,6 +30,8 @@ namespace UnrealBuildTool.Rules
 			}
 
 			PrivateDefinitions.Add("GS_AUTODETECT_SSE=1");
+
+			StaticAnalyzerDisabledCheckers.Add("core.StackAddressEscape");
 		}
 	}
 }

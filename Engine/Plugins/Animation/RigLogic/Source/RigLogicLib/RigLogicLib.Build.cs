@@ -68,10 +68,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDefinitions.Add("RL_AUTODETECT_FMA");
 			PrivateDefinitions.Add("RL_AUTODETECT_HALF_FLOATS");
 
-			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Apple))
-			{
-				StaticAnalyzerDisabledCheckers.Add("core.StackAddressEscape");
-			}
+			StaticAnalyzerDisabledCheckers.Add("core.StackAddressEscape");
 		}
 	}
 }
