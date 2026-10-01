@@ -527,7 +527,7 @@ TConstArrayView<FRangeBinding> GetRangeBindings() requires (N > 0)
 
 	if constexpr (N == 1)
 	{
-		static FOnce Static(ToAnsiView(RangeBinding::BindName));
+		alignas(alignof(RangeBinding)) static FOnce Static(ToAnsiView(RangeBinding::BindName));
 		return MakeArrayView(&Static.Binding, N);
 	}
 	else
@@ -548,7 +548,7 @@ TConstArrayView<FRangeBinding> GetRangeBindings() requires (N > 0)
 		static_assert(std::is_trivially_destructible_v<FRangeBinding>);
 		static_assert(offsetof(FNestedOnce, Binding) + sizeof(FRangeBinding) == offsetof(FNestedOnce, NestedBindings));	
 
-		static FNestedOnce Static;
+		alignas(alignof(RangeBinding)) static FNestedOnce Static;
 		return MakeArrayView(&Static.Binding, N);
 	}
 }
