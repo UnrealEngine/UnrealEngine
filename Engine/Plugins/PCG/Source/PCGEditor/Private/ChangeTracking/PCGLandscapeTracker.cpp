@@ -17,6 +17,7 @@
 #include "LandscapeSubsystem.h"
 #include "LevelEditor.h"
 #include "Engine/World.h"
+#include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 
 const FLazyName FPCGLandscapeTracker::Name = TEXT("LandscapeTracker");
