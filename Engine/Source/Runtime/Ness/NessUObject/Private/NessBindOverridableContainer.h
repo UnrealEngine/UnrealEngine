@@ -202,14 +202,16 @@ template<typename BindingType, typename ScriptType>
 void LoadSetOverrides(const BindingType& Binding, ScriptType& Dst, FStructLoadView Src, FOverriddenPropertySet* Overrides)
 {
 	FMemberLoader Members(Src);
-	if (Members.PeekName() == GUE.Members.Assign)
+	check(Members.HasMore());
+	if (Members.PeekNameUnchecked() == GUE.Members.Assign)
 	{
 		AssignSetOverrides(Binding, Dst, Members.GrabRange(), Overrides);
 		check(!Members.HasMore());
 	}
 	else do
 	{
-		LoadDeltaOverrides(Binding, Dst, Members.PeekNameUnchecked(), Members.GrabRange(), Overrides);
+		FMemberId Name = Members.PeekNameUnchecked();
+		LoadDeltaOverrides(Binding, Dst, Name, Members.GrabRange(), Overrides);
 	}
 	while (Members.HasMore());
 }
