@@ -1767,6 +1767,11 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 
 EOnDemandInstallCasType FOnDemandContentInstaller::GetCasType(EIoChunkType ChunkType, const FOnDemandContainer& Container) const
 {
+	if (Container.HasAnyFlags(EOnDemandContainerFlags::Encrypted))
+	{
+		return Container.InstallCasType;
+	}
+
 	// Note: EIoChunkType::ShaderCodeLibrary is intentionally kept out of the MMap CAS, as it is accessed via regular Read requests.
 	if (ChunkType == EIoChunkType::MemoryMappedBulkData ||
 		(CVars::MemoryMappedShadersEnabled() && ChunkType == EIoChunkType::ShaderCode))

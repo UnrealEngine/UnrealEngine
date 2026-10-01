@@ -3510,6 +3510,11 @@ TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId&
 		return FIoStatus(EIoErrorCode::NotFound);
 	}
 
+	if (ChunkInfo.IsEncrypted())
+	{
+		return FIoStatus(EIoErrorCode::InvalidCode, TEXT("Encrypted chunks cannot be memory mapped"));
+	}
+
 	const uint64 RequestSize = FMath::Min<uint64>(
 		Options.GetSize(),
 		ChunkInfo.RawSize() - Options.GetOffset());
