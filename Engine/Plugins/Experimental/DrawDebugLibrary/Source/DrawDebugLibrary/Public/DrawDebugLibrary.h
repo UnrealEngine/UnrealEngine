@@ -1308,6 +1308,37 @@ public: // Poses / Skeletons
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "ChildLocation, ParentLocation, ParentRotation"))
 	static UE_API void DrawDebugBoneLink(const FDebugDrawer& Drawer, const FVector& ChildLocation, const FVector& ParentLocation, const FRotator& ParentRotation, const FLinearColor Color = FLinearColor(0.0f, 0.0f, 0.025f, 1.0f), const bool bDepthTest = true, const float Radius = 5.0f);
 
+	/** Debug Draw a swing limit of a joint. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))
+	static UE_API void DrawDebugSwingLimit(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const float AngleLimit0 = 45.0f,
+		const float AngleLimit1 = 45.0f,
+		const float OffsetAngle0 = 0.0f,
+		const float OffsetAngle1 = 0.0f,
+		const float LimitOrientation = 0.0f,
+		const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(),
+		const bool bDepthTest = true,
+		const float Length = 20.0f,
+		const int32 Segments = 48,
+		const int32 SpokeNum = 8);
+
+	/** Debug Draw a twist limit of a joint. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle, Settings"))
+	static UE_API void DrawDebugTwistLimit(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const float MinAngle = -45.0f,
+		const float MaxAngle = 45.0f,
+		const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(),
+		const bool bDepthTest = true,
+		const float Radius = 10.0f,
+		const int32 Segments = 17,
+		const FDrawDebugArrowSettings& Settings = FDrawDebugArrowSettings());
+
 	/** Draws a skeleton from a skinned mesh component */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Settings"))
 	static UE_API void DrawDebugSkeletonFromSkinnedMeshComponent(

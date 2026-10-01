@@ -763,9 +763,19 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 
 	if (PDI && IsInGameThread())
 	{
-		for (int32 Idx = 0; Idx < Num; Idx++)
+		if (bDepthTest)
 		{
-			PDI->DrawPoint(Locations[Idx], Color, Thickness, bDepthTest ? SDPG_World : SDPG_Foreground);
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				PDI->DrawTranslucentLine(Locations[Idx], Locations[Idx], Color, SDPG_World, FMath::Max(Thickness, 0.0f), 0.0f, Thickness <= 0.0f);
+			}
+		}
+		else
+		{
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				PDI->DrawTranslucentLine(Locations[Idx], Locations[Idx], Color, Thickness == 0.0f ? SDPG_Foreground : SDPG_World, Thickness, Thickness == 0.0f ? 1.0f : UE_MAX_FLT);
+			}
 		}
 	}
 
@@ -2984,6 +2994,109 @@ void UDrawDebugLibrary::DrawDebugBoneLink(const FDebugDrawer& Drawer, const FVec
 
 		DrawDebugSquareBasePyramid(Drawer, HalfWayLocation, LocalRotation.Rotator(), LineStyle, bDepthTest, Length, Radius);
 	}
+}
+
+void UDrawDebugLibrary::DrawDebugSwingLimit(
+	const FDebugDrawer& Drawer,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const float AngleLimit0,
+	const float AngleLimit1,
+	const float OffsetAngle0,
+	const float OffsetAngle1,
+	const float LimitOrientation,
+	const FDrawDebugLineStyle& LineStyle,
+	const bool bDepthTest,
+	const float Length,
+	const int32 Segments,
+	const int32 SpokeNum)
+{
+	const int32 Num = FMath::Max(Segments, 3);
+	const int32 Spokes = FMath::Clamp(SpokeNum, 0, Num);
+	const FQuat Frame = Rotation.Quaternion();
+
+	float OrientationSin, OrientationCos;
+	FMath::SinCos(&OrientationSin, &OrientationCos, FMath::DegreesToRadians(LimitOrientation));
+
+	TArray<TPair<FVector, FVector>, TInlineAllocator<48 + 8>> LineSegments;
+	LineSegments.Reserve(Num + Spokes);
+
+	// Boundary segments. Each boundary point is the direction of the local X axis after being swung by the swing at the given angle around
+	// the ellipse. Segment i starts at boundary point i, and the last segment ends back at the first point.
+
+	FVector PrevPoint = FVector::ZeroVector;
+
+	for (int32 PointIdx = 0; PointIdx <= Num; PointIdx++)
+	{
+		float AngleSin, AngleCos;
+		FMath::SinCos(&AngleSin, &AngleCos, UE_TWO_PI * (float)(PointIdx % Num) / (float)Num);
+
+		const float EllipseX = AngleLimit0 * AngleCos;
+		const float EllipseY = AngleLimit1 * AngleSin;
+
+		const FVector RotationVector(
+			0.0f,
+			FMath::DegreesToRadians(OffsetAngle0 + OrientationCos * EllipseX - OrientationSin * EllipseY),
+			FMath::DegreesToRadians(OffsetAngle1 + OrientationSin * EllipseX + OrientationCos * EllipseY));
+
+		const FVector Point = Location + Frame.RotateVector(FQuat::MakeFromRotationVector(RotationVector).RotateVector(FVector::ForwardVector)) * Length;
+
+		if (PointIdx > 0)
+		{
+			LineSegments.Add({ PrevPoint, Point });
+		}
+
+		PrevPoint = Point;
+	}
+
+	// Spokes from the location to evenly spaced points on the boundary, taken from the start of the boundary segments
+
+	for (int32 SpokeIdx = 0; SpokeIdx < Spokes; SpokeIdx++)
+	{
+		LineSegments.Add({ Location, LineSegments[(SpokeIdx * Num) / Spokes].Key });
+	}
+
+	DrawDebugLinesPairsArrayView(Drawer, LineSegments, LineStyle, bDepthTest);
+}
+
+void UDrawDebugLibrary::DrawDebugTwistLimit(
+	const FDebugDrawer& Drawer,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const float MinAngle,
+	const float MaxAngle,
+	const FDrawDebugLineStyle& LineStyle,
+	const bool bDepthTest,
+	const float Radius,
+	const int32 Segments,
+	const FDrawDebugArrowSettings& Settings)
+{
+	float MinSin, MinCos;
+	FMath::SinCos(&MinSin, &MinCos, FMath::DegreesToRadians(MinAngle));
+
+	// The arc is drawn in its local XY plane starting from its local X axis, so we rotate it to lie in the local YZ plane of the limit, starting
+	// at the minimum angle. The local Z axis of the arc becomes the local X axis (twist axis) of the limit.
+
+	const FVector ArcX(0.0f, MinCos, MinSin);
+	const FVector ArcY(0.0f, -MinSin, MinCos);
+	const FVector ArcZ(1.0f, 0.0f, 0.0f);
+	const FQuat Frame = Rotation.Quaternion();
+	const FQuat ArcFrame = Frame * FQuat(FMatrix(ArcX, ArcY, ArcZ, FVector::ZeroVector));
+
+	DrawDebugArcArrow(Drawer, Location, ArcFrame.Rotator(), MaxAngle - MinAngle, LineStyle, bDepthTest, Radius, Segments, Settings);
+
+	// Lines from the location to each end of the arc
+
+	float MaxSin, MaxCos;
+	FMath::SinCos(&MaxSin, &MaxCos, FMath::DegreesToRadians(MaxAngle));
+
+	const TPair<FVector, FVector> EndSegments[] =
+	{
+		{ Location, Location + Frame.RotateVector(FVector(0.0f, MinCos, MinSin)) * Radius },
+		{ Location, Location + Frame.RotateVector(FVector(0.0f, MaxCos, MaxSin)) * Radius },
+	};
+
+	DrawDebugLinesPairsArrayView(Drawer, EndSegments, LineStyle, bDepthTest);
 }
 
 void UDrawDebugLibrary::DrawDebugSkeletonFromSkinnedMeshComponent(

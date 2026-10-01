@@ -424,6 +424,16 @@ FRigUnit_DrawDebugBoneLink_Execute()
 	UDrawDebugLibrary::DrawDebugBoneLink(Drawer, ChildLocation, ParentLocation, ParentRotation, Color, bDepthTest, Radius);
 }
 
+FRigUnit_DrawDebugSwingLimit_Execute()
+{
+	UDrawDebugLibrary::DrawDebugSwingLimit(Drawer, Location, Rotation, AngleLimit0, AngleLimit1, OffsetAngle0, OffsetAngle1, LimitOrientation, LineStyle, bDepthTest, Length, Segments, SpokeNum);
+}
+
+FRigUnit_DrawDebugTwistLimit_Execute()
+{
+	UDrawDebugLibrary::DrawDebugTwistLimit(Drawer, Location, Rotation, MinAngle, MaxAngle, LineStyle, bDepthTest, Radius, Segments, Settings);
+}
+
 FRigUnit_DrawDebugSkeletonFromSkinnedMeshComponent_Execute()
 {
 	UDrawDebugLibrary::DrawDebugSkeletonFromSkinnedMeshComponent(Drawer, SkinnedMeshComponent.Get(), Color, bDepthTest, Settings);

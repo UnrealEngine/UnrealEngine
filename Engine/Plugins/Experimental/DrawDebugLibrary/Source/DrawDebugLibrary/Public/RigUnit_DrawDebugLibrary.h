@@ -2941,6 +2941,118 @@ struct FRigUnit_DrawDebugBoneLink : public FRigUnit_DrawDebugLibraryBase
 	float Radius = 5.0f;
 };
 
+// Debug Draw a swing limit of a join
+USTRUCT(meta = (DisplayName = "Draw Debug Swing Limit"))
+struct FRigUnit_DrawDebugSwingLimit : public FRigUnit_DrawDebugLibraryBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// Debug Drawer
+	UPROPERTY(meta = (Input))
+	FDebugDrawer Drawer;
+
+	// Draw Location
+	UPROPERTY(meta = (Input))
+	FVector Location = FVector::ZeroVector;
+
+	// Draw Rotation
+	UPROPERTY(meta = (Input))
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	// Angle limit (radius of the ellipse) along the first axis of the ellipse
+	UPROPERTY(meta = (Input, ForceUnits = "deg"))
+	float AngleLimit0 = 45.0f;
+
+	// Angle limit (radius of the ellipse) along the second axis of the ellipse
+	UPROPERTY(meta = (Input, ForceUnits = "deg"))
+	float AngleLimit1 = 45.0f;
+
+	// Offset angle of the center of the ellipse along the local Y axis
+	UPROPERTY(meta = (Input, ForceUnits = "deg"))
+	float OffsetAngle0 = 0.0f;
+
+	// Offset angle of the center of the ellipse along the local Z axis
+	UPROPERTY(meta = (Input, ForceUnits = "deg"))
+	float OffsetAngle1 = 0.0f;
+
+	// Orientation of the ellipse, from the local Y axis toward the local Z axis
+	UPROPERTY(meta = (Input, ForceUnits = "deg"))
+	float LimitOrientation = 0.0f;
+
+	// Line Style
+	UPROPERTY(meta = (Input))
+	FDrawDebugLineStyle LineStyle;
+
+	// If to use depth testing while drawing
+	UPROPERTY(meta = (Input))
+	bool bDepthTest = true;
+
+	// Length of the drawn limit
+	UPROPERTY(meta = (Input, ForceUnits = "cm"))
+	float Length = 20.0f;
+
+	// Number of segments in the boundary of the limit
+	UPROPERTY(meta = (Input))
+	int32 Segments = 48;
+
+	// Number of spokes drawn from the location to the boundary of the limit
+	UPROPERTY(meta = (Input))
+	int32 SpokeNum = 8;
+};
+
+// Debug Draw a twist limit of a joint
+USTRUCT(meta = (DisplayName = "Draw Debug Twist Limit"))
+struct FRigUnit_DrawDebugTwistLimit : public FRigUnit_DrawDebugLibraryBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// Debug Drawer
+	UPROPERTY(meta = (Input))
+	FDebugDrawer Drawer;
+
+	// Draw Location
+	UPROPERTY(meta = (Input))
+	FVector Location = FVector::ZeroVector;
+
+	// Draw Rotation
+	UPROPERTY(meta = (Input))
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	// Minimum twist angle
+	UPROPERTY(meta = (Input, ForceUnits = "deg"))
+	float MinAngle = -45.0f;
+
+	// Maximum twist angle
+	UPROPERTY(meta = (Input, ForceUnits = "deg"))
+	float MaxAngle = 45.0f;
+
+	// Line Style
+	UPROPERTY(meta = (Input))
+	FDrawDebugLineStyle LineStyle;
+
+	// If to use depth testing while drawing
+	UPROPERTY(meta = (Input))
+	bool bDepthTest = true;
+
+	// Radius of the arc
+	UPROPERTY(meta = (Input, ForceUnits = "cm"))
+	float Radius = 10.0f;
+
+	// Number of segments in the arc
+	UPROPERTY(meta = (Input))
+	int32 Segments = 17;
+
+	// Arrow Settings
+	UPROPERTY(meta = (Input))
+	FDrawDebugArrowSettings Settings;
+};
+
 // Draws a skeleton from a skinned mesh component
 USTRUCT(meta = (DisplayName = "Draw Debug Skeleton from Skinned Mesh Component"))
 struct FRigUnit_DrawDebugSkeletonFromSkinnedMeshComponent : public FRigUnit_DrawDebugLibraryBase
