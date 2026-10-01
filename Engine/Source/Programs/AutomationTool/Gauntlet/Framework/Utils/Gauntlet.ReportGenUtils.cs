@@ -108,7 +108,7 @@ namespace Gauntlet
 			return NewProcess.ExitCode;
 		}
 
-		public static Process RunPythonScriptAsync(string ScriptPath, string Args, bool bRedirectStdOut = false)
+		public static Process RunPythonScriptAsync(string ScriptPath, string Args, bool bRedirectStdOut = false, bool bRedirectStdIn = false)
 		{
 			// Lazy init the python executable
 			if (PythonExecutable == null)
@@ -124,7 +124,7 @@ namespace Gauntlet
 					PythonExecutable = "python.exe";
 				}
 			}
-			return RunCommandlineToolAsync(PythonExecutable, ScriptPath + " " + Args, bRedirectStdOut);
+			return RunCommandlineToolAsync(PythonExecutable, ScriptPath + " " + Args, bRedirectStdOut, bRedirectStdIn);
 		}
 
 		public static int RunCommandlineTool(string ToolPath, string Args)
@@ -138,7 +138,7 @@ namespace Gauntlet
 			return ToolProcess.ExitCode;
 		}
 
-		public static Process RunCommandlineToolAsync(string ToolPath, string Args, bool bRedirectStdOut = false)
+		public static Process RunCommandlineToolAsync(string ToolPath, string Args, bool bRedirectStdOut = false, bool bRedirectStdIn = false)
 		{
 			Process ToolProcess = new Process();
 			if (ToolPath.EndsWith(".dll"))
@@ -157,6 +157,7 @@ namespace Gauntlet
 			}
 
 			ToolProcess.StartInfo.RedirectStandardOutput = bRedirectStdOut;
+			ToolProcess.StartInfo.RedirectStandardInput = bRedirectStdIn;
 			ToolProcess.StartInfo.UseShellExecute = false;
 
 			Log.Info("Running " + ToolProcess.StartInfo.FileName + " with args:\n" + ToolProcess.StartInfo.Arguments);
