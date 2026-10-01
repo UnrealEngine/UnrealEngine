@@ -23,4 +23,5 @@ class ICommonBoundActionButtonInterface
 
 public:
 	virtual void SetRepresentedAction(FUIActionBindingHandle InBindingHandle) = 0;
+	virtual FUIActionBindingHandle GetRepresentedAction() const = 0;
 };

@@ -19,6 +19,7 @@ class UCommonBoundActionButton : public UCommonButtonBase, public ICommonBoundAc
 public:
 	//~ Begin ICommonBoundActionButtonInterface
 	UE_API virtual void SetRepresentedAction(FUIActionBindingHandle InBindingHandle) override;
+	virtual FUIActionBindingHandle GetRepresentedAction() const override { return BindingHandle; }
 	//~ End ICommonBoundActionButtonInterface
 	
 protected:

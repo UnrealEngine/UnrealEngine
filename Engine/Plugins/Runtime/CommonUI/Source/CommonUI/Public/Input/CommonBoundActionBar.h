@@ -40,8 +40,12 @@ protected:
 	virtual void ActionBarUpdateEndImpl() {}
 	
 	UE_API virtual UUserWidget* CreateActionButton(const FUIActionBindingHandle& BindingHandle);
+	UE_API virtual void DisplayBindings(TConstArrayView<FUIActionBindingHandle> Bindings);
 
-	TSubclassOf<UCommonButtonBase> GetActionButtonClass() { return ActionButtonClass; }
+	UE_API void SyncActionButtons(TConstArrayView<FUIActionBindingHandle> Bindings, const TArray<UUserWidget*>& Entries,
+		TFunctionRef<UUserWidget*(const FUIActionBindingHandle&)> CreateButton, TFunctionRef<void(UUserWidget*)> RemoveButton);
+
+	TSubclassOf<UCommonButtonBase> GetActionButtonClass() const { return ActionButtonClass; }
 
 #if WITH_EDITOR
 	UE_API void ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const override;

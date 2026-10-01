@@ -150,7 +150,8 @@ void UCommonBoundActionBar::HandleDeferredDisplayUpdate()
 	
 	bIsRefreshQueued = false;
 
-	ResetInternal();
+	// Gathered across all players first, then displayed in one pass so existing buttons can be reused in place
+	TArray<FUIActionBindingHandle> Bindings;
 
 	const UGameInstance* GameInstance = GetGameInstance();
 	check(GameInstance);
@@ -314,19 +315,13 @@ void UCommonBoundActionBar::HandleDeferredDisplayUpdate()
 					});
 
 
-					for (FUIActionBindingHandle BindingHandle : FilteredBindings)
-					{
-						ICommonBoundActionButtonInterface* ActionButton = Cast<ICommonBoundActionButtonInterface>(CreateActionButton(BindingHandle));
-						if (ensure(ActionButton))
-						{
-							ActionButton->SetRepresentedAction(BindingHandle);
-							NativeOnActionButtonCreated(ActionButton, BindingHandle);
-						}
-					}
+					Bindings.Append(FilteredBindings);
 				}
 			}
 		}
 	}
+
+	DisplayBindings(Bindings);
 
 	OnActionBarUpdated.Broadcast();
 	ActionBarUpdateEnd();
@@ -335,6 +330,43 @@ void UCommonBoundActionBar::HandleDeferredDisplayUpdate()
 UUserWidget* UCommonBoundActionBar::CreateActionButton(const FUIActionBindingHandle& BindingHandle)
 {
 	return CreateEntryInternal(ActionButtonClass);
+}
+
+void UCommonBoundActionBar::DisplayBindings(TConstArrayView<FUIActionBindingHandle> Bindings)
+{
+	SyncActionButtons(Bindings, GetAllEntries(),
+		[this](const FUIActionBindingHandle& BindingHandle) { return CreateActionButton(BindingHandle); },
+		[this](UUserWidget* ActionButton) { RemoveEntryInternal(ActionButton); });
+}
+
+void UCommonBoundActionBar::SyncActionButtons(TConstArrayView<FUIActionBindingHandle> Bindings, const TArray<UUserWidget*>& Entries,
+	TFunctionRef<UUserWidget*(const FUIActionBindingHandle&)> CreateButton, TFunctionRef<void(UUserWidget*)> RemoveButton)
+{
+	// Entries is the live array - creating a button appends to it and removing one pops from it, which both loops rely on
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		const FUIActionBindingHandle& BindingHandle = Bindings[BindingIndex];
+
+		const bool bIsExistingEntry = Entries.IsValidIndex(BindingIndex);
+		UUserWidget* ButtonWidget = bIsExistingEntry ? Entries[BindingIndex] : CreateButton(BindingHandle);
+		ICommonBoundActionButtonInterface* ActionButton = Cast<ICommonBoundActionButtonInterface>(ButtonWidget);
+		if (ensure(ActionButton))
+		{
+			// Leave an existing button that already shows this action untouched, so hover and press state survive the update.
+			// New buttons are always set up - one recycled from the pool keeps its old action, which may be this same one.
+			if (!bIsExistingEntry || ActionButton->GetRepresentedAction() != BindingHandle)
+			{
+				ActionButton->SetRepresentedAction(BindingHandle);
+				NativeOnActionButtonCreated(ActionButton, BindingHandle);
+			}
+		}
+	}
+
+	// Return any leftover buttons. Trimming from the end keeps the reused buttons in their slots.
+	for (int32 NumToRemove = Entries.Num() - Bindings.Num(); NumToRemove > 0 && Entries.Num() > 0; --NumToRemove)
+	{
+		RemoveButton(Entries.Last());
+	}
 }
 
 void UCommonBoundActionBar::HandlePlayerAdded(int32 PlayerIdx)
