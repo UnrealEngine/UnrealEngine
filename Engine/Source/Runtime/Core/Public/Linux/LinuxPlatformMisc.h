@@ -16,7 +16,7 @@ struct FLinuxPlatformMisc : public FUnixPlatformMisc
 {
 	static CORE_API void PlatformInit();
 	static CORE_API void PlatformTearDown();
-
+	static CORE_API bool HasSeparateChannelForDebugOutput();
 	static CORE_API bool AllowInputThread();
 
 	/**

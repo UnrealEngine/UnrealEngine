@@ -33,6 +33,11 @@ void FLinuxPlatformMisc::PlatformTearDown()
 	FUnixPlatformMisc::PlatformTearDown();
 }
 
+bool FLinuxPlatformMisc::HasSeparateChannelForDebugOutput()
+{
+	return false;
+}
+
 bool FLinuxPlatformMisc::AllowInputThread()
 {
 	// Allow Linux to utilize multi-threaded input if requested.

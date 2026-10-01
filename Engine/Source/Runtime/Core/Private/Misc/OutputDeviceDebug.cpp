@@ -27,6 +27,13 @@ void FOutputDeviceDebug::Serialize(const TCHAR* Data, ELogVerbosity::Type Verbos
 
 	ConditionalTickAsync(Time >= 0.0 ? Time : FPlatformTime::Seconds() - GStartTime);
 
+#if PLATFORM_UNIX
+	if (!bDebuggerPresent.load(std::memory_order_relaxed))
+	{
+		return;
+	}
+#endif
+
 	if (bSerializeAsJson.load(std::memory_order_relaxed))
 	{
 		TVariant<TCbWriter<1024>, TStringBuilder<512>> WriterMemory;
@@ -72,6 +79,13 @@ void FOutputDeviceDebug::SerializeRecord(const UE::FLogRecord& Record)
 	}
 
 	ConditionalTickAsync(FPlatformTime::Seconds() - GStartTime);
+
+#if PLATFORM_UNIX
+	if (!bDebuggerPresent.load(std::memory_order_relaxed))
+	{
+		return;
+	}
+#endif
 
 	if (bSerializeAsJson.load(std::memory_order_relaxed))
 	{
@@ -146,4 +160,8 @@ FORCEINLINE void FOutputDeviceDebug::ConditionalTickAsync(double Time)
 void FOutputDeviceDebug::TickAsync()
 {
 	bSerializeAsJson = FPlatformMisc::IsLowLevelOutputDebugStringStructured();
+#if PLATFORM_UNIX
+	// Approximate behavior of OutputDebugString on Windows
+	bDebuggerPresent = FPlatformMisc::IsDebuggerPresent();
+#endif
 }

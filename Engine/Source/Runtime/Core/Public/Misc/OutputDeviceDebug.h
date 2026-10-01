@@ -42,4 +42,7 @@ private:
 
 	std::atomic<double> LastTickTime = 0.0;
 	std::atomic<bool> bSerializeAsJson = false;
+#if PLATFORM_UNIX
+	std::atomic<bool> bDebuggerPresent = false;
+#endif
 };
