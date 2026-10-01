@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "UObject/ObjectPtr.h"
 #include "UObject/StrongObjectPtr.h"
 
 #define UE_API ASYNCFUNCTIONRESULT_API
@@ -17,7 +16,12 @@ namespace UE::AsyncFunctionResult
 {
 
 /**
- * Redirects the editor's undo buffer at GEditor->Trans for as long as this object lives.
+ * Redirects the editor's undo buffer at GEditor->Trans for as long as this object lives, and
+ * opens a transaction on it, since a bare Modify() reaches a buffer only through GUndo.
+ *
+ * Nothing is installed over another override, or over a transaction open on the editor's own
+ * buffer: GUndo names one transaction, so beginning a second would take it from the first and
+ * never give it back.
  *
  * Game thread only.
  */
@@ -25,16 +29,20 @@ class FTransactionBufferOverride
 {
 public:
 	/**
-	 * Point GEditor->Trans at InOverrideBuffer, saving what was there.
+	 * Point GEditor->Trans at InOverrideBuffer, saving what was there, and begin a transaction
+	 * on it. Installs nothing when an override is already installed or the editor's buffer has
+	 * a transaction open; IsActive() reports whether it took.
 	 *
 	 * @param InOverrideBuffer Buffer to install. Null leaves the editor's buffer alone.
 	 */
 	UE_API explicit FTransactionBufferOverride(UTransactor* InOverrideBuffer);
 
 	/**
-	 * Puts the saved buffer back, if this instance installed one and still owns the redirect.
-	 * Destroy nested overrides in reverse order of construction; one destroyed while an
-	 * override installed after it is still live logs and leaves the editor's buffer alone.
+	 * Ends the transaction and puts the saved buffer back, if this instance installed one and
+	 * still owns the redirect. Levels the work left open are ended too, so the span's records
+	 * are kept and GUndo never outlives the span. Logs and abandons both when something else
+	 * has taken the redirect since, since End() would then finalize a transaction this
+	 * instance does not own.
 	 */
 	UE_API ~FTransactionBufferOverride();
 
@@ -48,14 +56,21 @@ private:
 	/**
 	 * What GEditor->Trans pointed at before this instance installed its redirect.
 	 *
-	 * Held strongly because the redirect leaves the editor with no reference to it. The
-	 * reference is per-instance and released with this object, so nested overrides each keep
-	 * their own saved buffer alive and no destruction order can strand or double-release it.
+	 * Held strongly because the redirect leaves the editor with no reference to it.
 	 */
 	TStrongObjectPtr<UTransactor> SavedGlobalBuffer;
 
-	/** What this instance installed. Null when the install did not take. */
-	TObjectPtr<UTransactor> InstalledBuffer;
+	/**
+	 * What this instance installed.
+	 *
+	 * Held strongly for the same reason as the saved buffer: while the redirect is displaced
+	 * the editor no longer references it, and this instance's transaction is still on it. The
+	 * hold ends with this object, so on the displaced path - an error, since only code
+	 * assigning GEditor->Trans directly can cause it - that transaction is abandoned with
+	 * GUndo still naming it, and a collection of the buffer afterwards leaves GUndo
+	 * dangling. Null when the install did not take.
+	 */
+	TStrongObjectPtr<UTransactor> InstalledBuffer;
 };
 
 } // namespace UE::AsyncFunctionResult

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Misc/Optional.h"
@@ -11,9 +12,8 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-
-#include "ToolsetRegistry/TransactionBufferOverride.h"
 
 #include "AIAssistantAgentUndoRecords.h"
 
@@ -30,11 +30,13 @@ class FAgentCreatedObjectTracker;
 /**
  * Per-conversation undo for agent tool calls.
  *
- * Owns the capture side (an agent transaction buffer temporarily overriding
- * GEditor->Trans plus a created-object tracker, together a "capture window")
- * and the undo side (per-conversation queues of committed windows built on
- * reinstancing-safe records). Agent edits never enter the editor's own undo
- * queue, and rollback never goes through UEditorEngine::UndoTransaction - no
+ * Owns the capture side (a transaction buffer and created-object tracker per
+ * tool call, kept apart so overlapping calls do not mix) and the undo side
+ * (per-conversation queues of committed calls built on
+ * reinstancing-safe records). Agent edits captured by a span stay out of the
+ * editor's own undo queue - a span that cannot install, because the editor
+ * already had a transaction open, leaves that call's edits in it instead - and
+ * rollback never goes through UEditorEngine::UndoTransaction - no
  * engine transaction record is ever applied, and no global undo broadcast
  * reaches open asset editors. Blueprint reinstancing remaps every live record
  * store the same way the engine fixes up its own transaction buffer.
@@ -54,49 +56,91 @@ public:
 	FAgentUndoManager& operator=(const FAgentUndoManager&) = delete;
 
 	/**
-	 * Open a capture window for one tool call. Flushes pending Blueprint
-	 * compilation so compile-on-load reinstances land outside the window,
-	 * then overrides the global transaction buffer with the isolated agent
-	 * buffer and starts capturing.
+	 * Start capturing one tool call's edits, giving it its own buffer, record
+	 * store and created-object tracker. Flushes pending Blueprint compilation
+	 * so compile-on-load reinstances land outside the call.
 	 *
-	 * @param ConversationId Conversation the window's entry belongs to.
+	 * Calls overlap: a backgrounded tool keeps capturing while later calls run.
+	 * The buffer is handed out by GetCaptureBuffer and installed at
+	 * GEditor->Trans by whoever runs the call's code, for the spans of
+	 * game-thread time it runs in. A call's edits are its own for as long as
+	 * its own buffer is the installed one; work it does inside another call's
+	 * span belongs to that call, since spans do not nest.
+	 *
+	 * @param ToolCallId Identifies the call for the rest of its lifecycle. Must
+	 *        be non-empty and not already capturing.
+	 * @param ConversationId Conversation the call's entry belongs to.
 	 * @param ToolCallName Tool name, for entry metadata and logging.
-	 * @return Success, or an error describing why capture cannot start (a
-	 *         window is already open, a user transaction is active, ...).
+	 * @return Success, or an error describing why capture cannot start. Another
+	 *         call's transaction is not a conflict.
 	 */
-	TValueOrError<void, FString> OpenCaptureWindow(
-		const FString& ConversationId, const FString& ToolCallName);
+	TValueOrError<void, FString> BeginToolCall(
+		const FString& ToolCallId,
+		const FString& ConversationId,
+		const FString& ToolCallName);
 
 	/**
-	 * Commit the open window: flush created-object tracking, restore the
-	 * global buffer, and queue the window as an undo entry for its
-	 * conversation (windows that captured nothing queue nothing). No-op if no
-	 * window is open.
-	 */
-	void CommitCaptureWindow();
-
-	/**
-	 * Abort the open window: restore the global buffer, then roll back every
-	 * change captured in the window through the record store's validated
-	 * restore. Nothing is queued. No-op if no window is open.
+	 * Finish a call and keep its work, queueing it as an undo entry for its
+	 * conversation (calls that captured nothing queue nothing).
 	 *
+	 * @param ToolCallId Call to finish. No-op if it is not capturing.
+	 */
+	void FinalizeToolCall(const FString& ToolCallId);
+
+	/**
+	 * Finish a call and roll its work back through the record store's validated
+	 * restore. Nothing is queued.
+	 *
+	 * @param ToolCallId Call to roll back. No-op if it is not capturing.
 	 * @return One report per record, in restore order.
 	 */
-	TArray<FAgentRecordRestoreReport> AbortCaptureWindow();
+	TArray<FAgentRecordRestoreReport> AbortToolCall(const FString& ToolCallId);
 
 	/**
-	 * Close and discard the open window without restoring anything and without
-	 * queueing an entry (a tool-call scope destroyed without Complete or
-	 * Abort). The window's changes stay applied, so queued entries are blocked
-	 * from restoring over them first. No-op if no window is open.
+	 * Finish a call without restoring anything and without queueing an entry (a
+	 * tool-call scope destroyed without Complete or Abort). Its changes stay
+	 * applied, so queued entries are blocked from restoring over them first.
+	 *
+	 * @param ToolCallId Call to discard. No-op if it is not capturing.
 	 */
-	void DiscardCaptureWindow();
+	void DiscardToolCall(const FString& ToolCallId);
 
-	/** @return true while a capture window is open. */
-	bool IsCaptureWindowOpen() const;
+	/**
+	 * @param ToolCallId Call to test.
+	 * @return true while that call is capturing.
+	 */
+	bool IsToolCallOpen(const FString& ToolCallId) const;
 
-	/** @return The capture buffer, or null when no window is open. */
-	TWeakObjectPtr<UTransactor> GetCaptureBuffer() const;
+	/**
+	 * The buffer a call's edits are captured into, for whoever installs it
+	 * around the spans that call runs in.
+	 *
+	 * @param ToolCallId Call whose buffer is wanted.
+	 * @return The call's buffer, or null when it is not capturing.
+	 */
+	TWeakObjectPtr<UTransactor> GetCaptureBuffer(const FString& ToolCallId) const;
+
+	/**
+	 * Whether any call is capturing, in any conversation. Work a tool causes
+	 * outside its own spans is still the agent's - the save
+	 * PrepareSuccessfulToolCompletion runs between a call's last span and its
+	 * Complete, for one - so package attribution asks this rather than which
+	 * buffer is installed. It is as wide as the longest open call, which a
+	 * backgrounded call makes wider than a user edit at the same moment.
+	 *
+	 * @return true while at least one call is capturing.
+	 */
+	bool IsAnyToolCallOpen() const;
+
+	/**
+	 * Whether one conversation has a call capturing. A decision about that
+	 * conversation's work has to wait for its own calls, not for every other
+	 * conversation's.
+	 *
+	 * @param ConversationId Conversation to test.
+	 * @return true while at least one of its calls is capturing.
+	 */
+	bool IsConversationCapturing(const FString& ConversationId) const;
 
 	/**
 	 * Undo the newest committed entry for a conversation. A record that
@@ -179,37 +223,56 @@ private:
 		TSharedPtr<FAgentUndoRecordStore> Records;
 	};
 
-	/** State that only exists while a capture window is open. */
-	struct FOpenWindow
+	/** State that only exists while one tool call is capturing. */
+	struct FToolCallCapture
 	{
 		FString ConversationId;
 		FString ToolCallName;
 
-		/** Registered name of this window's buffer. */
-		FName BufferName;
+		/**
+		 * This call's buffer. Private to the call, so an overlapping call's
+		 * edits stay out of it, and rooted here for as long as the call holds
+		 * it.
+		 */
+		TStrongObjectPtr<UAIAssistantAgentTransBuffer> Buffer;
 
-		/** This window's buffer. */
-		TObjectPtr<UAIAssistantAgentTransBuffer> Buffer;
-
+		/**
+		 * Records for the whole call rather than per span: an object touched in
+		 * several of a call's spans keeps the state it had before the first.
+		 */
 		TSharedPtr<FAgentUndoRecordStore> Store;
+
 		TUniquePtr<FAgentCreatedObjectTracker> Tracker;
-		TOptional<UE::ToolsetRegistry::FTransactionBufferOverride> CaptureOverride;
 	};
 
 	/**
-	 * Close the open window's capture machinery (tracker flush, transaction
-	 * end, global-buffer restore) and hand back its record store.
+	 * Close a call's capture machinery (tracker flush, store unwiring) and hand
+	 * back its record store, or null if it was not capturing.
 	 */
-	TSharedPtr<FAgentUndoRecordStore> CloseCaptureWindow();
+	TSharedPtr<FAgentUndoRecordStore> CloseToolCall(const FString& ToolCallId);
 
 	/**
-	 * Objects held after this entry: the entries still queued past it, which
-	 * being oldest-first were committed later, plus the open window if there is
-	 * one. Each holds the state a restore of this entry would overwrite.
+	 * Whether a transaction is open on a buffer that is not one of ours. A
+	 * capturing call's own transaction is no reason to refuse a new call.
+	 */
+	bool IsEditorsOwnTransactionActive() const;
+
+	/**
+	 * Objects a restore of this entry could overwrite state for: those recorded
+	 * by the entries still queued past it, plus every call still capturing.
 	 *
-	 * Flushes the open window's created-object tracker into its store, so that
-	 * what the window has built so far counts as held rather than waiting for
-	 * the window to close.
+	 * KNOWN GAP: entries are queued in the order calls finish, which with
+	 * overlapping calls is not the order they captured, and this walks queue
+	 * position. An entry queued before this one can hold the newer capture of
+	 * an object, and restoring this entry overwrites it. AbortToolCall has the
+	 * same gap and blocks nothing at all, so a failed call can roll an object
+	 * back over a newer capture. Both need a per-record capture sequence to
+	 * close - blocking without one is wrong whenever the other call captured
+	 * the object first, which rejects a rollback that should have run.
+	 *
+	 * Flushes each capturing call's created-object tracker into its store, so
+	 * what those calls have built so far counts as held rather than waiting for
+	 * them to close.
 	 *
 	 * @param EntryIndex Index of the entry about to be restored.
 	 * @return Objects held later; empty when nothing outranks this entry.
@@ -228,8 +291,8 @@ private:
 	void HandleMapOpened(const FString& Filename, bool bAsTemplate);
 	void HandlePackageReloaded(EPackageReloadPhase Phase, FPackageReloadedEvent* Event);
 
-	/** Open capture window, if any. */
-	TUniquePtr<FOpenWindow> OpenWindow;
+	/** Calls still capturing, keyed by tool call id. */
+	TMap<FString, TUniquePtr<FToolCallCapture>> ToolCallCaptures;
 
 	/** Committed entries, oldest first, across all conversations. */
 	TArray<TUniquePtr<FAgentUndoEntry>> Entries;

@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AIAssistantAgentCaptureTransaction.h"
 
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
@@ -51,7 +53,8 @@ void FAgentCaptureTransaction::StoreUndo(UObject* Object, TUniquePtr<FChange> Un
 static constexpr EObjectFlags AgentIgnoredObjectFlags =
 	RF_Transient | RF_WasLoaded | RF_ClassDefaultObject | RF_ArchetypeObject;
 
-FAgentCreatedObjectTracker::FAgentCreatedObjectTracker()
+FAgentCreatedObjectTracker::FAgentCreatedObjectTracker(const UTransactor* InOwningBuffer)
+	: OwningBuffer(InOwningBuffer)
 {
 	check(IsInGameThread());
 	GUObjectArray.AddUObjectCreateListener(this);
@@ -67,6 +70,14 @@ void FAgentCreatedObjectTracker::NotifyUObjectCreated(const UObjectBase* Object,
 {
 	// Off-thread creation is async loading, never an agent world edit.
 	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	// Calls overlap, so every open call's tracker sees this. The creation belongs
+	// to whichever one has its buffer installed. A tracker with no buffer claims
+	// nothing, which a bare inequality would not give when both sides are null.
+	if (!OwningBuffer || !GEditor || GEditor->Trans != OwningBuffer)
 	{
 		return;
 	}

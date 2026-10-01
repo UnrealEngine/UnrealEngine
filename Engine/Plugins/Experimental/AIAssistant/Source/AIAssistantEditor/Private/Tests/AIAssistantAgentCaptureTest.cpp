@@ -9,6 +9,8 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "AIAssistantAgentCaptureTransaction.h"
+#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
+
 #include "AIAssistantAgentTransBuffer.h"
 #include "AIAssistantAgentUndoRecords.h"
 #include "AIAssistantTransactionBufferManager.h"
@@ -26,6 +28,10 @@ namespace UE::AIAssistant
 		TSharedPtr<FAgentUndoRecordStore> Store;
 		TStrongObjectPtr<UAIAssistantAgentUndoTestObject> Object;
 		UAIAssistantAgentTransBuffer* Buffer = nullptr;
+
+		// A buffer for the tracker specs, which have to install one: a tracker
+		// claims a creation only while its own buffer is the editor's.
+		TStrongObjectPtr<UAIAssistantAgentTransBuffer> TrackerBuffer;
 
 		static constexpr const TCHAR* BufferName = TEXT("AgentCaptureSpecBuffer");
 
@@ -68,6 +74,7 @@ namespace UE::AIAssistant
 				(void)FTransactionBufferManager::DestroyTransactionBuffer(BufferName);
 				Buffer = nullptr;
 			}
+			TrackerBuffer.Reset();
 			Store.Reset();
 			Object.Reset();
 		});
@@ -219,7 +226,10 @@ namespace UE::AIAssistant
 		{
 			It(TEXT("tracks transactional objects created while active"), [this]
 			{
-				FAgentCreatedObjectTracker Tracker;
+				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
+					TrackerBuffer.Get());
+				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
 				UAIAssistantAgentUndoTestObject* Created =
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
@@ -233,7 +243,10 @@ namespace UE::AIAssistant
 
 			It(TEXT("ignores objects without RF_Transactional"), [this]
 			{
-				FAgentCreatedObjectTracker Tracker;
+				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
+					TrackerBuffer.Get());
+				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
 				(void)NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage());
 				Tracker.FlushTo(*Store);
 
@@ -242,7 +255,10 @@ namespace UE::AIAssistant
 
 			It(TEXT("ignores transient objects"), [this]
 			{
-				FAgentCreatedObjectTracker Tracker;
+				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
+					TrackerBuffer.Get());
+				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
 				(void)NewObject<UAIAssistantAgentUndoTestObject>(
 					GetTransientPackage(), NAME_None, RF_Transactional | RF_Transient);
 				Tracker.FlushTo(*Store);
@@ -252,7 +268,10 @@ namespace UE::AIAssistant
 
 			It(TEXT("ignores objects that died before the flush"), [this]
 			{
-				FAgentCreatedObjectTracker Tracker;
+				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
+					TrackerBuffer.Get());
+				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
 				UAIAssistantAgentUndoTestObject* Created =
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
@@ -264,7 +283,10 @@ namespace UE::AIAssistant
 
 			It(TEXT("transfers tracking from a replaced instance to its replacement"), [this]
 			{
-				FAgentCreatedObjectTracker Tracker;
+				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
+					TrackerBuffer.Get());
+				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
 				UAIAssistantAgentUndoTestObject* Old =
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
@@ -290,7 +312,10 @@ namespace UE::AIAssistant
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
 
-				FAgentCreatedObjectTracker Tracker;
+				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
+					TrackerBuffer.Get());
+				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
 				UAIAssistantAgentUndoTestObject* Replacement =
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);

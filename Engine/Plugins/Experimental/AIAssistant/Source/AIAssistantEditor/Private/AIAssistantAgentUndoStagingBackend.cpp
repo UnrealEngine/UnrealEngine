@@ -64,11 +64,11 @@ public:
 	FScope(
 		TWeakPtr<FAgentUndoStagingBackend> InBackend,
 		TUniquePtr<IToolCallScope> InInnerScope,
-		bool bInWindowOpen,
+		FString InCapturingToolCallId,
 		TWeakObjectPtr<UTransactor> InCaptureBuffer)
 		: Backend(MoveTemp(InBackend))
 		, InnerScope(MoveTemp(InInnerScope))
-		, bWindowOpen(bInWindowOpen)
+		, CapturingToolCallId(MoveTemp(InCapturingToolCallId))
 		, CaptureBuffer(MoveTemp(InCaptureBuffer))
 	{
 	}
@@ -77,31 +77,24 @@ public:
 	{
 		// Destroyed without Complete or Abort: discard the window without
 		// restoring, matching the interface contract.
-		if (bWindowOpen)
+		if (!CapturingToolCallId.IsEmpty())
 		{
 			if (TSharedPtr<FAgentUndoStagingBackend> PinnedBackend = Backend.Pin())
 			{
-				PinnedBackend->GetUndoManager().DiscardCaptureWindow();
+				PinnedBackend->GetUndoManager().DiscardToolCall(CapturingToolCallId);
 			}
 		}
 	}
 
-	// TODO: Complete, Abort and the destructor act on whichever window the manager
-	// has open, not this scope's, so a DropAll followed by another tool call means
-	// the wrong window is committed or discarded. Per-tool-call windows key by id
-	// and close it.
 	virtual void Complete() override
 	{
-		if (bWindowOpen)
+		if (!CapturingToolCallId.IsEmpty())
 		{
 			if (TSharedPtr<FAgentUndoStagingBackend> PinnedBackend = Backend.Pin())
 			{
-				PinnedBackend->GetUndoManager().CommitCaptureWindow();
+				PinnedBackend->GetUndoManager().FinalizeToolCall(CapturingToolCallId);
 			}
-			bWindowOpen = false;
-			// Dropped here rather than left to the manager marking the buffer
-			// garbage: a close that cannot unregister the buffer leaves it alive,
-			// and this call is over either way.
+			CapturingToolCallId.Reset();
 			CaptureBuffer.Reset();
 		}
 		if (InnerScope)
@@ -112,12 +105,12 @@ public:
 
 	virtual void Abort() override
 	{
-		if (bWindowOpen)
+		if (!CapturingToolCallId.IsEmpty())
 		{
 			if (TSharedPtr<FAgentUndoStagingBackend> PinnedBackend = Backend.Pin())
 			{
 				const TArray<FAgentRecordRestoreReport> Reports =
-					PinnedBackend->GetUndoManager().AbortCaptureWindow();
+					PinnedBackend->GetUndoManager().AbortToolCall(CapturingToolCallId);
 				if (!Reports.IsEmpty())
 				{
 					UE_LOGF(LogAIAssistant, Log,
@@ -125,7 +118,7 @@ public:
 						AgentUndoStagingBackend::CountRolledBack(Reports), Reports.Num());
 				}
 			}
-			bWindowOpen = false;
+			CapturingToolCallId.Reset();
 			CaptureBuffer.Reset();
 		}
 		if (InnerScope)
@@ -142,7 +135,9 @@ public:
 private:
 	TWeakPtr<FAgentUndoStagingBackend> Backend;
 	TUniquePtr<IToolCallScope> InnerScope;
-	bool bWindowOpen = false;
+
+	/** This call's id while it is capturing; empty once it is not. */
+	FString CapturingToolCallId;
 
 	/** Buffer this call's edits are captured into; dropped when the call ends. */
 	TWeakObjectPtr<UTransactor> CaptureBuffer;
@@ -191,21 +186,30 @@ TValueOrError<TUniquePtr<IToolCallScope>, FString> FAgentUndoStagingBackend::Beg
 	const TOptional<FString>& ToolCallId,
 	const FString& ConversationId)
 {
-	bool bWindowOpen = false;
+	// Calls are keyed by id, so one is needed even when the caller has none of
+	// its own; a serial is enough, since nothing outside this object reads it.
+	// Ids must be unique for the session: a scope closes its capture by id, so
+	// a reused one would close whichever call holds it at that moment.
+	static uint64 NextUnnamedToolCallSerial = 0;
+	const FString CaptureId = ToolCallId.IsSet() && !ToolCallId.GetValue().IsEmpty()
+		? ToolCallId.GetValue()
+		: FString::Printf(TEXT("unnamed-%llu"), ++NextUnnamedToolCallSerial);
+
+	FString CapturingToolCallId;
 	{
-		TValueOrError<void, FString> WindowResult =
-			UndoManager->OpenCaptureWindow(ConversationId, ToolCallName);
-		if (WindowResult.HasError())
+		TValueOrError<void, FString> CaptureResult =
+			UndoManager->BeginToolCall(CaptureId, ConversationId, ToolCallName);
+		if (CaptureResult.HasError())
 		{
 			// The undo queue must never block a tool; run without rollback.
 			UE_LOGF(LogAIAssistant, Warning,
 				"Agent undo: capture unavailable for tool call '%ls' (%ls); "
 				"the call runs without rollback support",
-				*ToolCallName, *WindowResult.GetError());
+				*ToolCallName, *CaptureResult.GetError());
 		}
 		else
 		{
-			bWindowOpen = true;
+			CapturingToolCallId = CaptureId;
 		}
 	}
 
@@ -217,30 +221,46 @@ TValueOrError<TUniquePtr<IToolCallScope>, FString> FAgentUndoStagingBackend::Beg
 		if (InnerResult.HasError())
 		{
 			// The tool will not run; nothing was captured yet.
-			if (bWindowOpen)
+			if (!CapturingToolCallId.IsEmpty())
 			{
-				UndoManager->DiscardCaptureWindow();
+				UndoManager->DiscardToolCall(CapturingToolCallId);
 			}
 			return MakeError(InnerResult.StealError());
 		}
 		InnerScope = InnerResult.StealValue();
 	}
 
-	// Read now, while this call's window is the open one. Asking later would
-	// answer for whatever window is open then, which need not be this call's.
 	TWeakObjectPtr<UTransactor> CaptureBuffer;
-	if (bWindowOpen)
+	if (!CapturingToolCallId.IsEmpty())
 	{
-		CaptureBuffer = UndoManager->GetCaptureBuffer();
+		CaptureBuffer = UndoManager->GetCaptureBuffer(CapturingToolCallId);
 	}
 
 	return MakeValue(TUniquePtr<IToolCallScope>(MakeUnique<FScope>(
-		AsWeak(), MoveTemp(InnerScope), bWindowOpen, MoveTemp(CaptureBuffer))));
+		AsWeak(), MoveTemp(InnerScope), MoveTemp(CapturingToolCallId),
+		MoveTemp(CaptureBuffer))));
 }
 
 void FAgentUndoStagingBackend::OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options)
 {
 	const FString& ConversationId = Options.ConversationId.Id;
+	if (UndoManager->IsConversationCapturing(ConversationId))
+	{
+		// Deciding now would drop or roll back entries while one of this
+		// conversation's tools is still editing, and a reject would restore over
+		// edits that call has not finished making. Refused whole rather than in
+		// part, so the wrapped backend does not act on a decision this layer
+		// did not.
+		UE_LOGF(LogAIAssistant, Warning,
+			"Agent undo: ignoring the pending-file decision for conversation '%ls'; "
+			"one of its tool calls is still running",
+			*ConversationId);
+		// Not queued for later: the decision is refused, so the rows stay
+		// pending and the user decides again once the call finishes. Re-emitted
+		// so the list the user is looking at matches what is still held.
+		EmitPendingFileList(ConversationId);
+		return;
+	}
 	const TSet<FString> DecidedPackageNames = UndoManager->GetTouchedPackageNames(ConversationId);
 	for (auto It = PackagesCreatedByAgent.CreateIterator(); It; ++It)
 	{
@@ -384,7 +404,7 @@ void FAgentUndoStagingBackend::HandlePackagePreSave(
 	// treated as an agent edit.
 	if (!Package
 		|| Context.IsProceduralSave()
-		|| !UndoManager->IsCaptureWindowOpen()
+		|| !UndoManager->IsAnyToolCallOpen()
 		|| !Package->HasAnyPackageFlags(PKG_NewlyCreated))
 	{
 		return;

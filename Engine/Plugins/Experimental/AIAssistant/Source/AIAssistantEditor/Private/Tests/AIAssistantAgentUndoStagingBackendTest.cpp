@@ -13,9 +13,10 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
+
 #include "AIAssistantAgentUndoManager.h"
 #include "AIAssistantAgentUndoStagingBackend.h"
-#include "AIAssistantTransactionBufferManager.h"
 #include "Tests/AIAssistantAgentUndoTestObjects.h"
 #include "Tests/AIAssistantTestFlags.h"
 
@@ -152,16 +153,26 @@ namespace UE::AIAssistant
 		static constexpr const TCHAR* PackageName = TEXT("/Temp/AgentUndoBackendSpec");
 
 		// Begin a tool call, asserting success.
-		TUniquePtr<IToolCallScope> BeginToolCall()
+		TUniquePtr<IToolCallScope> BeginToolCall(const FString& ToolCallId = TEXT("call-1"))
 		{
 			TValueOrError<TUniquePtr<IToolCallScope>, FString> Result =
 				Backend->BeginToolCall(
-					TEXT("test-tool"), TOptional<FString>(), ConversationId);
+					TEXT("test-tool"), TOptional<FString>(ToolCallId), ConversationId);
 			if (!TestTrue(TEXT("BeginToolCallSucceeded"), Result.HasValue()))
 			{
 				return nullptr;
 			}
 			return Result.StealValue();
+		}
+
+		// Install a call's buffer for the length of one edit, as the code running
+		// a tool call's span does. The scope names the buffer; it does not
+		// install it.
+		void EditInSpan(const IToolCallScope& Scope, TFunctionRef<void()> Edit)
+		{
+			const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
+				Scope.GetCaptureBuffer().Get());
+			Edit();
 		}
 
 		// Route the backend's pending-file-list updates into ReceivedUpdates.
@@ -183,8 +194,11 @@ namespace UE::AIAssistant
 			{
 				return false;
 			}
-			PackagedObject->Modify();
-			PackagedObject->IntValue = 42;
+			EditInSpan(*Scope, [this]
+			{
+				PackagedObject->Modify();
+				PackagedObject->IntValue = 42;
+			});
 			Scope->Complete();
 			return true;
 		}
@@ -234,8 +248,11 @@ namespace UE::AIAssistant
 		{
 			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
 			if (!Scope) return;
-			Object->Modify();
-			Object->IntValue = 42;
+			EditInSpan(*Scope, [this]
+			{
+				Object->Modify();
+				Object->IntValue = 42;
+			});
 
 			Scope->Complete();
 
@@ -251,8 +268,11 @@ namespace UE::AIAssistant
 		{
 			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
 			if (!Scope) return;
-			Object->Modify();
-			Object->IntValue = 42;
+			EditInSpan(*Scope, [this]
+			{
+				Object->Modify();
+				Object->IntValue = 42;
+			});
 
 			Scope->Abort();
 
@@ -268,8 +288,11 @@ namespace UE::AIAssistant
 		{
 			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
 			if (!Scope) return;
-			Object->Modify();
-			Object->IntValue = 42;
+			EditInSpan(*Scope, [this]
+			{
+				Object->Modify();
+				Object->IntValue = 42;
+			});
 
 			Scope.Reset();
 
@@ -278,49 +301,51 @@ namespace UE::AIAssistant
 				TEXT("NothingQueued"),
 				Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
 			(void)TestFalse(
-				TEXT("WindowClosed"), Backend->GetUndoManager().IsCaptureWindowOpen());
+				TEXT("WindowClosed"), Backend->GetUndoManager().IsToolCallOpen(TEXT("call-1")));
 		});
 
-		It(TEXT("propagates inner Begin errors and discards the window"), [this]
+		It(TEXT("propagates inner Begin errors and discards the capture"), [this]
 		{
 			Inner->bFailBegin = true;
 
 			TValueOrError<TUniquePtr<IToolCallScope>, FString> Result =
 				Backend->BeginToolCall(
-					TEXT("test-tool"), TOptional<FString>(), ConversationId);
+					TEXT("test-tool"), TOptional<FString>(TEXT("call-1")), ConversationId);
 
 			(void)TestTrue(TEXT("BeginFailed"), Result.HasError());
 			(void)TestFalse(
-				TEXT("WindowClosed"), Backend->GetUndoManager().IsCaptureWindowOpen());
+				TEXT("CaptureClosed"), Backend->GetUndoManager().IsToolCallOpen(TEXT("call-1")));
 			(void)TestTrue(
-				TEXT("NoOverrideLeaked"), GEditor && GEditor->Trans == OriginalTransBuffer);
+				TEXT("EditorBufferUntouched"), GEditor && GEditor->Trans == OriginalTransBuffer);
 		});
 
-		It(TEXT("runs a second tool call without rollback while a window is already open"), [this]
+		It(TEXT("gives a tool call that overlaps another its own capture"), [this]
 		{
-			TUniquePtr<IToolCallScope> FirstScope = BeginToolCall();
+			TUniquePtr<IToolCallScope> FirstScope = BeginToolCall(TEXT("call-1"));
 			if (!FirstScope) return;
+			TUniquePtr<IToolCallScope> SecondScope = BeginToolCall(TEXT("call-2"));
+			if (!SecondScope) return;
 
-			AddExpectedMessage(
-				TEXT("capture unavailable"),
-				ELogVerbosity::Warning,
-				EAutomationExpectedMessageFlags::Contains);
-			TValueOrError<TUniquePtr<IToolCallScope>, FString> SecondResult =
-				Backend->BeginToolCall(
-					TEXT("second-tool"), TOptional<FString>(), ConversationId);
-			if (!TestTrue(TEXT("SecondBeginSucceeded"), SecondResult.HasValue())) return;
-			TUniquePtr<IToolCallScope> SecondScope = SecondResult.StealValue();
-
-			Object->Modify();
-			Object->IntValue = 42;
+			(void)TestTrue(
+				TEXT("FirstCapturing"),
+				Backend->GetUndoManager().IsToolCallOpen(TEXT("call-1")));
+			(void)TestTrue(
+				TEXT("SecondCapturing"),
+				Backend->GetUndoManager().IsToolCallOpen(TEXT("call-2")));
+			(void)TestNotEqual(
+				TEXT("SeparateBuffers"),
+				FirstScope->GetCaptureBuffer().Get(),
+				SecondScope->GetCaptureBuffer().Get());
 
 			SecondScope->Abort();
 
 			(void)TestEqual(TEXT("InnerAbort"), Inner->AbortCount, 1);
-			(void)TestEqual(TEXT("ChangeNotRolledBack"), Object->IntValue, 42);
 			(void)TestTrue(
-				TEXT("FirstWindowStillOpen"),
-				Backend->GetUndoManager().IsCaptureWindowOpen());
+				TEXT("FirstStillCapturing"),
+				Backend->GetUndoManager().IsToolCallOpen(TEXT("call-1")));
+			(void)TestFalse(
+				TEXT("SecondClosed"),
+				Backend->GetUndoManager().IsToolCallOpen(TEXT("call-2")));
 		});
 
 		It(TEXT("does not emit pending-file updates while being destroyed"), [this]
@@ -340,8 +365,11 @@ namespace UE::AIAssistant
 
 			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
 			if (!Scope) return;
-			Object->Modify();
-			Object->IntValue = 42;
+			EditInSpan(*Scope, [this]
+			{
+				Object->Modify();
+				Object->IntValue = 42;
+			});
 
 			Scope->Abort();
 
@@ -352,8 +380,11 @@ namespace UE::AIAssistant
 		{
 			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
 			if (!Scope) return;
-			Object->Modify();
-			Object->IntValue = 42;
+			EditInSpan(*Scope, [this]
+			{
+				Object->Modify();
+				Object->IntValue = 42;
+			});
 			Scope->Complete();
 
 			Backend->Reset();
@@ -388,7 +419,7 @@ namespace UE::AIAssistant
 				TestEqual(
 					TEXT("IsTheManagersBuffer"),
 					Scope->GetCaptureBuffer().Get(),
-					Backend->GetUndoManager().GetCaptureBuffer().Get());
+					Backend->GetUndoManager().GetCaptureBuffer(TEXT("call-1")).Get());
 
 				Scope->Complete();
 			});
@@ -526,10 +557,11 @@ namespace UE::AIAssistant
 				TestEqual(TEXT("Status"), Created->Status, EPendingFileStatus::Added);
 			});
 
-			It(TEXT("records a package the agent saved inside a capture window"), [this]
+			It(TEXT("records a package the agent saved while a call is capturing"), [this]
 			{
 				// The hook itself, not the bare record call underneath it, so the
-				// capture-window and newly-created early-outs are covered too.
+				// capturing and newly-created early-outs are covered too. Saved
+				// outside any span, as the save before a call completes is.
 				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
 				if (!Scope)
 				{
@@ -553,7 +585,7 @@ namespace UE::AIAssistant
 				Package->ClearPackageFlags(PKG_NewlyCreated);
 			});
 
-			It(TEXT("ignores a save raised outside a capture window"), [this]
+			It(TEXT("ignores a save raised with no call capturing"), [this]
 			{
 				Package->MarkAsNewlyCreated();
 
@@ -627,8 +659,11 @@ namespace UE::AIAssistant
 				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
 				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
 				if (!Scope) return;
-				Object->Modify();
-				Object->IntValue = 42;
+				EditInSpan(*Scope, [this]
+				{
+					Object->Modify();
+					Object->IntValue = 42;
+				});
 				Scope->Complete();
 
 				(void)TestEqual(
@@ -645,6 +680,55 @@ namespace UE::AIAssistant
 
 		Describe(TEXT("pending file decisions"), [this]
 		{
+			It(TEXT("ignores a decision while the conversation has a call running"), [this]
+			{
+				AddExpectedMessage(
+					TEXT("one of its tool calls is still running"),
+					ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains);
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+				TUniquePtr<IToolCallScope> Running = BeginToolCall(TEXT("call-2"));
+				if (!Running) return;
+
+				FOnPendingFileDecisionOptions Options;
+				Options.ConversationId = MakeConversationId(ConversationId);
+				Options.bAccepted = true;
+				Backend->OnPendingFileDecision(Options);
+
+				(void)TestEqual(
+					TEXT("EntryKept"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 1);
+				(void)TestEqual(
+					TEXT("InnerNotTold"), Inner->PendingFileDecisionCount, 0);
+
+				Running->Complete();
+			});
+
+			It(TEXT("decides when only another conversation has a call running"), [this]
+			{
+				// A background tool in one conversation must not freeze another
+				// conversation's accept or reject.
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+				TValueOrError<TUniquePtr<IToolCallScope>, FString> Other =
+					Backend->BeginToolCall(
+						TEXT("other-tool"), TOptional<FString>(TEXT("call-2")),
+						TEXT("conv-other"));
+				if (!TestTrue(TEXT("OtherBegan"), Other.HasValue())) return;
+				TUniquePtr<IToolCallScope> OtherScope = Other.StealValue();
+
+				FOnPendingFileDecisionOptions Options;
+				Options.ConversationId = MakeConversationId(ConversationId);
+				Options.bAccepted = true;
+				Backend->OnPendingFileDecision(Options);
+
+				(void)TestEqual(
+					TEXT("EntryDropped"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+				(void)TestEqual(
+					TEXT("InnerTold"), Inner->PendingFileDecisionCount, 1);
+
+				OtherScope->Complete();
+			});
+
 			It(TEXT("reject with no inner backend undoes the conversation's entries"), [this]
 			{
 				Backend = MakeShared<FAgentUndoStagingBackend>(nullptr);

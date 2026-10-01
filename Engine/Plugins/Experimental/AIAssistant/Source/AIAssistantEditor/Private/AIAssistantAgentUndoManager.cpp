@@ -14,14 +14,11 @@
 #include "AIAssistantAgentCaptureTransaction.h"
 #include "AIAssistantAgentTransBuffer.h"
 #include "AIAssistantLog.h"
-#include "AIAssistantTransactionBufferManager.h"
 
 namespace UE::AIAssistant
 {
 	namespace AgentUndoManager
 	{
-		static constexpr const TCHAR* BufferNamePrefix = TEXT("AIAssistantAgentUndo");
-		static constexpr const TCHAR* TransactionContext = TEXT("AIAssistantAgentUndo");
 		static constexpr int32 DefaultMaxQueuedMb = 64;
 
 		static SIZE_T GetConfiguredMaxQueuedBytes()
@@ -69,85 +66,74 @@ namespace UE::AIAssistant
 		// itself be mid-destruction.
 		OnEntriesChanged = nullptr;
 
-		// DropAll closes any open window, which is what owns and unregisters
-		// that window's buffer, so nothing is left registered behind us.
 		DropAll(TEXT("agent undo manager shutting down"));
 	}
 
-	TValueOrError<void, FString> FAgentUndoManager::OpenCaptureWindow(
-		const FString& ConversationId, const FString& ToolCallName)
+	TValueOrError<void, FString> FAgentUndoManager::BeginToolCall(
+		const FString& ToolCallId,
+		const FString& ConversationId,
+		const FString& ToolCallName)
 	{
 		check(IsInGameThread());
 
-		if (OpenWindow)
+		if (ToolCallId.IsEmpty())
+		{
+			return MakeError(FString(TEXT("A tool call id is required to capture")));
+		}
+		if (ToolCallCaptures.Contains(ToolCallId))
 		{
 			return MakeError(FString::Printf(
-				TEXT("A capture window is already open for tool call '%s'"),
-				*OpenWindow->ToolCallName));
+				TEXT("Tool call '%s' is already capturing"), *ToolCallId));
 		}
 		if (GIsTransacting)
 		{
 			return MakeError(FString(
 				TEXT("Cannot capture while an undo or redo is being applied")));
 		}
-		if (GEditor && GEditor->Trans && GEditor->Trans->IsActive())
+		if (IsEditorsOwnTransactionActive())
 		{
 			return MakeError(FString(
 				TEXT("Cannot capture while another transaction is active")));
 		}
 
 		// Stale assets resolved by the tool would otherwise compile-on-load and
-		// reinstance inside the window; drain that work first.
+		// reinstance inside this call; drain that work first. Whichever buffer
+		// is installed now takes the drained work, so a call beginning inside
+		// another call's span drains into that call.
 		FBlueprintCompilationManager::FlushCompilationQueueAndReinstance();
 
-		OpenWindow = MakeUnique<FOpenWindow>();
+		TUniquePtr<FToolCallCapture> Capture = MakeUnique<FToolCallCapture>();
+		Capture->ConversationId = ConversationId;
+		Capture->ToolCallName = ToolCallName;
 
-		// One buffer per window, registered under a name no other window uses.
-		// The registration is its only GC root, so it is created here and torn
-		// down when the window closes - which is what lets a handle to it name
-		// one window rather than whichever window happens to be open.
-		static int32 NextBufferSerial = 0;
-		OpenWindow->BufferName =
-			FName(AgentUndoManager::BufferNamePrefix, ++NextBufferSerial);
-		OpenWindow->Buffer = NewObject<UAIAssistantAgentTransBuffer>();
-		if (!FTransactionBufferManager::RegisterTransactionBuffer(
-			OpenWindow->BufferName, OpenWindow->Buffer))
-		{
-			OpenWindow.Reset();
-			return MakeError(FString(
-				TEXT("Failed to register the agent transaction buffer")));
-		}
+		// One buffer per call, so a creation can be attributed by which buffer
+		// is installed and one call's edits cannot land in another's store. Its
+		// engine-side records exist only to make Modify() fire; the rollback
+		// records live in the store below.
+		Capture->Buffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+		Capture->Store = MakeShared<FAgentUndoRecordStore>();
 
-		OpenWindow->CaptureOverride.Emplace(OpenWindow->Buffer);
-		if (!OpenWindow->CaptureOverride->IsActive())
-		{
-			(void)FTransactionBufferManager::DestroyTransactionBuffer(OpenWindow->BufferName);
-			OpenWindow.Reset();
-			return MakeError(FString(
-				TEXT("Failed to override the global transaction buffer")));
-		}
+		// Wired before any span installs the buffer, so the first span's
+		// transaction begins with the store already in place.
+		Capture->Buffer->SetRecordStore(Capture->Store);
+		Capture->Tracker = MakeUnique<FAgentCreatedObjectTracker>(Capture->Buffer.Get());
 
-		OpenWindow->ConversationId = ConversationId;
-		OpenWindow->ToolCallName = ToolCallName;
-		OpenWindow->Store = MakeShared<FAgentUndoRecordStore>();
-		OpenWindow->Buffer->SetRecordStore(OpenWindow->Store);
-		OpenWindow->Buffer->Begin(
-			AgentUndoManager::TransactionContext, FText::FromString(ToolCallName));
-		OpenWindow->Tracker = MakeUnique<FAgentCreatedObjectTracker>();
+		ToolCallCaptures.Add(ToolCallId, MoveTemp(Capture));
 		return MakeValue();
 	}
 
-	void FAgentUndoManager::CommitCaptureWindow()
+	void FAgentUndoManager::FinalizeToolCall(const FString& ToolCallId)
 	{
 		check(IsInGameThread());
-		if (!OpenWindow)
+		const TUniquePtr<FToolCallCapture>* Capture = ToolCallCaptures.Find(ToolCallId);
+		if (!Capture)
 		{
 			return;
 		}
 
-		const FString ConversationId = OpenWindow->ConversationId;
-		const FString ToolCallName = OpenWindow->ToolCallName;
-		TSharedPtr<FAgentUndoRecordStore> Store = CloseCaptureWindow();
+		const FString ConversationId = (*Capture)->ConversationId;
+		const FString ToolCallName = (*Capture)->ToolCallName;
+		TSharedPtr<FAgentUndoRecordStore> Store = CloseToolCall(ToolCallId);
 		if (!Store || Store->IsEmpty())
 		{
 			return;
@@ -161,15 +147,10 @@ namespace UE::AIAssistant
 		NotifyEntriesChanged({ConversationId});
 	}
 
-	TArray<FAgentRecordRestoreReport> FAgentUndoManager::AbortCaptureWindow()
+	TArray<FAgentRecordRestoreReport> FAgentUndoManager::AbortToolCall(const FString& ToolCallId)
 	{
 		check(IsInGameThread());
-		if (!OpenWindow)
-		{
-			return {};
-		}
-
-		TSharedPtr<FAgentUndoRecordStore> Store = CloseCaptureWindow();
+		TSharedPtr<FAgentUndoRecordStore> Store = CloseToolCall(ToolCallId);
 		if (!Store)
 		{
 			return {};
@@ -177,21 +158,22 @@ namespace UE::AIAssistant
 		return Store->RestoreAll();
 	}
 
-	void FAgentUndoManager::DiscardCaptureWindow()
+	void FAgentUndoManager::DiscardToolCall(const FString& ToolCallId)
 	{
 		check(IsInGameThread());
-		if (!OpenWindow)
+		const TUniquePtr<FToolCallCapture>* Capture = ToolCallCaptures.Find(ToolCallId);
+		if (!Capture)
 		{
 			return;
 		}
 		UE_LOGF(LogAIAssistant, Verbose,
-			"Agent undo: discarding the capture window for tool call '%ls'",
-			*OpenWindow->ToolCallName);
-		TSharedPtr<FAgentUndoRecordStore> Store = CloseCaptureWindow();
-		// Discarding keeps the window's changes for good, the same bargain
+			"Agent undo: discarding the capture for tool call '%ls'",
+			*(*Capture)->ToolCallName);
+		TSharedPtr<FAgentUndoRecordStore> Store = CloseToolCall(ToolCallId);
+		// Discarding keeps the call's changes for good, the same bargain
 		// DropConversation makes, so the entries must be told before the store
-		// goes. This window captured after every one of them, so none may
-		// restore over it.
+		// goes. Every entry is blocked from the objects this call held, which
+		// with overlapping calls blocks more than strictly captured later.
 		if (Store)
 		{
 			TSet<const UObject*> Kept;
@@ -203,16 +185,56 @@ namespace UE::AIAssistant
 		}
 	}
 
-	bool FAgentUndoManager::IsCaptureWindowOpen() const
+	bool FAgentUndoManager::IsToolCallOpen(const FString& ToolCallId) const
 	{
 		check(IsInGameThread());
-		return OpenWindow.IsValid();
+		return ToolCallCaptures.Contains(ToolCallId);
 	}
 
-	TWeakObjectPtr<UTransactor> FAgentUndoManager::GetCaptureBuffer() const
+	TWeakObjectPtr<UTransactor> FAgentUndoManager::GetCaptureBuffer(
+		const FString& ToolCallId) const
 	{
 		check(IsInGameThread());
-		return OpenWindow ? OpenWindow->Buffer : nullptr;
+		const TUniquePtr<FToolCallCapture>* Capture = ToolCallCaptures.Find(ToolCallId);
+		return Capture ? (*Capture)->Buffer.Get() : nullptr;
+	}
+
+	bool FAgentUndoManager::IsAnyToolCallOpen() const
+	{
+		check(IsInGameThread());
+		return !ToolCallCaptures.IsEmpty();
+	}
+
+	bool FAgentUndoManager::IsConversationCapturing(const FString& ConversationId) const
+	{
+		check(IsInGameThread());
+		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
+		{
+			if (Pair.Value->ConversationId == ConversationId)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool FAgentUndoManager::IsEditorsOwnTransactionActive() const
+	{
+		if (!GEditor || !GEditor->Trans || !GEditor->Trans->IsActive())
+		{
+			return false;
+		}
+
+		// A span of another call has its buffer installed, and that call's
+		// transaction is no reason to refuse this one.
+		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
+		{
+			if (GEditor->Trans == Pair.Value->Buffer.Get())
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	TOptional<TArray<FAgentRecordRestoreReport>> FAgentUndoManager::UndoLastEntry(
@@ -331,15 +353,17 @@ namespace UE::AIAssistant
 	void FAgentUndoManager::DropAll(const FString& Reason)
 	{
 		check(IsInGameThread());
-		if (OpenWindow)
+		TArray<FString> CapturingIds;
+		ToolCallCaptures.GetKeys(CapturingIds);
+		for (const FString& CapturingId : CapturingIds)
 		{
 			UE_LOGF(LogAIAssistant, Warning,
-				"Agent undo: discarding the open capture window for tool call '%ls' (%ls); "
+				"Agent undo: discarding the capture for tool call '%ls' (%ls); "
 				"its changes can no longer be rolled back",
-				*OpenWindow->ToolCallName, *Reason);
+				*ToolCallCaptures[CapturingId]->ToolCallName, *Reason);
 			// Never restore into a world that is changing underneath us; just
 			// close the capture machinery and discard the records.
-			(void)CloseCaptureWindow();
+			(void)CloseToolCall(CapturingId);
 		}
 		if (!Entries.IsEmpty())
 		{
@@ -356,65 +380,50 @@ namespace UE::AIAssistant
 		}
 	}
 
-	TSharedPtr<FAgentUndoRecordStore> FAgentUndoManager::CloseCaptureWindow()
+	TSharedPtr<FAgentUndoRecordStore> FAgentUndoManager::CloseToolCall(const FString& ToolCallId)
 	{
-		if (!OpenWindow)
+		TUniquePtr<FToolCallCapture>* Found = ToolCallCaptures.Find(ToolCallId);
+		if (!Found)
 		{
 			return nullptr;
 		}
+		TUniquePtr<FToolCallCapture> Capture = MoveTemp(*Found);
+		ToolCallCaptures.Remove(ToolCallId);
 
-		TUniquePtr<FOpenWindow> Window = MoveTemp(OpenWindow);
-		OpenWindow.Reset();
-
-		if (Window->Tracker && Window->Store)
+		if (Capture->Tracker && Capture->Store)
 		{
-			Window->Tracker->FlushTo(*Window->Store);
+			Capture->Tracker->FlushTo(*Capture->Store);
 		}
-		Window->Tracker.Reset();
+		Capture->Tracker.Reset();
 
-		if (Window->Buffer)
+		// Unwired rather than ended: the transaction belongs to whichever span
+		// installed the buffer, and a span still running would otherwise go on
+		// recording into a call that has finished.
+		if (UAIAssistantAgentTransBuffer* Buffer = Capture->Buffer.Get())
 		{
-			Window->Buffer->End();
-			Window->Buffer->SetRecordStore({});
-		}
-
-		// Released before the buffer is destroyed: FTransactionBufferManager
-		// refuses to unregister a buffer that is still installed as the override.
-		Window->CaptureOverride.Reset();
-
-		if (Window->Buffer)
-		{
-			if (Window->Buffer->IsActive())
+			Buffer->SetRecordStore({});
+			if (GEditor && GEditor->Trans == Buffer)
 			{
-				// A tool left a transaction open. Cancelled here, while GUndo is
-				// still this window's: left open, whatever ends it later would
-				// clear whichever window's GUndo is live by then, and that window
-				// would capture nothing from the Modify() calls that followed.
-				UE_LOGF(LogAIAssistant, Warning,
-					"Agent undo: tool call '%ls' left a transaction open on buffer '%ls'; "
-					"cancelling it so the next window keeps its own",
-					*Window->ToolCallName, *Window->BufferName.ToString());
-				Window->Buffer->Cancel();
-			}
-
-			if (FTransactionBufferManager::DestroyTransactionBuffer(Window->BufferName))
-			{
-				Window->Buffer->MarkAsGarbage();
+				// A span still has it installed, so its override ends the
+				// transaction and drops the last reference. Until a collection
+				// takes it, handles copied into tool call contexts still
+				// resolve, and a later span can reinstall it and record into no
+				// store.
+				Capture->Buffer.Reset();
 			}
 			else
 			{
-				// Only reachable when the redirect could not be restored, since
-				// the buffer is no longer active. Its registration roots it for
-				// the session, capturing into nothing. A scope that took a handle
-				// still holds one if this close came from DropAll, which does not
-				// go through the scope; only Complete and Abort drop it.
-				UE_LOGF(LogAIAssistant, Warning,
-					"Agent undo: buffer '%ls' could not be unregistered, so it keeps its "
-					"registration for the session",
-					*Window->BufferName.ToString());
+				// Handles handed out by GetCaptureBuffer were copied into tool
+				// call contexts, so a released buffer stops resolving here
+				// rather than lingering until a collection. Any transaction
+				// left on it is left too: Cancel acts on GUndo, and nothing
+				// here can prove GUndo is this buffer's rather than whoever
+				// displaced it.
+				Capture->Buffer.Reset();
+				Buffer->MarkAsGarbage();
 			}
 		}
-		return MoveTemp(Window->Store);
+		return MoveTemp(Capture->Store);
 	}
 
 	// TODO: a record blocked by this set is never restored, so the edit being
@@ -427,19 +436,24 @@ namespace UE::AIAssistant
 		{
 			Entries[Index]->Records->AppendRecordedObjects(Objects);
 		}
-		// An open window outranks every queued entry - only one is ever open, and
-		// it started after all of them - so its captures supersede this one too.
-		if (OpenWindow && OpenWindow->Store)
+		// A capturing call may still be editing objects this entry holds, so
+		// what it has taken so far supersedes this one.
+		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
 		{
-			// What it has created so far waits in the tracker until the window
+			const TUniquePtr<FToolCallCapture>& Capture = Pair.Value;
+			if (!Capture->Store)
+			{
+				continue;
+			}
+			// What a call has created so far waits in its tracker until it
 			// closes, and that is held every bit as much as what it captured.
 			// Flushing now is what closing would do, and the tracker empties
 			// itself, so the flush at close still sees only what came later.
-			if (OpenWindow->Tracker)
+			if (Capture->Tracker)
 			{
-				OpenWindow->Tracker->FlushTo(*OpenWindow->Store);
+				Capture->Tracker->FlushTo(*Capture->Store);
 			}
-			OpenWindow->Store->AppendRecordedObjects(Objects);
+			Capture->Store->AppendRecordedObjects(Objects);
 		}
 		return Objects;
 	}
@@ -496,15 +510,16 @@ namespace UE::AIAssistant
 		}
 
 		int32 NumRemapped = 0;
-		if (OpenWindow)
+		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
 		{
-			if (OpenWindow->Store)
+			const TUniquePtr<FToolCallCapture>& Capture = Pair.Value;
+			if (Capture->Store)
 			{
-				NumRemapped += OpenWindow->Store->RemapReinstancedObjects(OldToNewInstances);
+				NumRemapped += Capture->Store->RemapReinstancedObjects(OldToNewInstances);
 			}
-			if (OpenWindow->Tracker)
+			if (Capture->Tracker)
 			{
-				OpenWindow->Tracker->HandleObjectsReinstanced(OldToNewInstances);
+				Capture->Tracker->HandleObjectsReinstanced(OldToNewInstances);
 			}
 		}
 		for (const TUniquePtr<FAgentUndoEntry>& Entry : Entries)

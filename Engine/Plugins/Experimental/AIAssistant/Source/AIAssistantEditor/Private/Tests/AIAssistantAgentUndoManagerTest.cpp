@@ -18,8 +18,9 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
+
 #include "AIAssistantAgentUndoManager.h"
-#include "AIAssistantTransactionBufferManager.h"
 #include "Tests/AIAssistantAgentUndoTestObjects.h"
 #include "Tests/AIAssistantTestFlags.h"
 
@@ -87,16 +88,37 @@ namespace UE::AIAssistant
 			(void)TestEqual(TEXT("IntArrayNum"), Object->IntArray.Num(), 2);
 		}
 
-		// Open a window, modify the test object, and commit an entry.
+		// The id a conversation's call captures under. Calls in these specs never
+		// overlap within a conversation, so one id per conversation is enough.
+		static FString CallIdFor(const FString& ConversationId)
+		{
+			return ConversationId + TEXT("-call");
+		}
+
+		// Install a call's buffer for the length of one edit, as the code running
+		// a tool call's span does. The manager hands the buffer out; it does not
+		// install it.
+		void EditInSpan(const FString& CallId, TFunctionRef<void()> Edit)
+		{
+			const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
+				Manager->GetCaptureBuffer(CallId).Get());
+			Edit();
+		}
+
+		// Begin a call, modify the test object in a span, and finalize an entry.
 		bool CommitOneMutation(const FString& ConversationId)
 		{
-			if (!Manager->OpenCaptureWindow(ConversationId, TEXT("test-tool")).HasValue())
+			const FString CallId = CallIdFor(ConversationId);
+			if (!Manager->BeginToolCall(CallId, ConversationId, TEXT("test-tool")).HasValue())
 			{
 				return false;
 			}
-			Object->Modify();
-			MutateState();
-			Manager->CommitCaptureWindow();
+			EditInSpan(CallId, [this]
+			{
+				Object->Modify();
+				MutateState();
+			});
+			Manager->FinalizeToolCall(CallId);
 			return true;
 		}
 
@@ -104,13 +126,17 @@ namespace UE::AIAssistant
 		// conversations can leave states a later assertion can tell apart.
 		bool CommitIntValueChange(const FString& ConversationId, int32 NewValue)
 		{
-			if (!Manager->OpenCaptureWindow(ConversationId, TEXT("test-tool")).HasValue())
+			const FString CallId = CallIdFor(ConversationId);
+			if (!Manager->BeginToolCall(CallId, ConversationId, TEXT("test-tool")).HasValue())
 			{
 				return false;
 			}
-			Object->Modify();
-			Object->IntValue = NewValue;
-			Manager->CommitCaptureWindow();
+			EditInSpan(CallId, [this, NewValue]
+			{
+				Object->Modify();
+				Object->IntValue = NewValue;
+			});
+			Manager->FinalizeToolCall(CallId);
 			return true;
 		}
 
@@ -143,18 +169,21 @@ namespace UE::AIAssistant
 			It(TEXT("rolls back modifications made in the window when aborted"), [this]
 			{
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				Object->Modify();
-				MutateState();
+				EditInSpan(TEXT("conv-1-call"), [this]
+				{
+					Object->Modify();
+					MutateState();
+				});
 
-				TArray<FAgentRecordRestoreReport> Reports = Manager->AbortCaptureWindow();
+				TArray<FAgentRecordRestoreReport> Reports = Manager->AbortToolCall(TEXT("conv-1-call"));
 
 				(void)TestEqual(TEXT("ReportCount"), Reports.Num(), 1);
 				ExpectInitialState();
-				(void)TestFalse(TEXT("WindowClosed"), Manager->IsCaptureWindowOpen());
+				(void)TestFalse(TEXT("WindowClosed"), Manager->IsToolCallOpen(TEXT("conv-1-call")));
 				(void)TestEqual(
 					TEXT("NothingQueued"), Manager->GetEntryCount(TEXT("conv-1")), 0);
 			});
@@ -162,17 +191,73 @@ namespace UE::AIAssistant
 			It(TEXT("destroys objects created in the window when aborted"), [this]
 			{
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				UAIAssistantAgentUndoTestObject* Created =
+				UAIAssistantAgentUndoTestObject* Created = nullptr;
+				EditInSpan(TEXT("conv-1-call"), [&Created]
+				{
+					Created = NewObject<UAIAssistantAgentUndoTestObject>(
+						GetTransientPackage(), NAME_None, RF_Transactional);
+				});
+
+				(void)Manager->AbortToolCall(TEXT("conv-1-call"));
+
+				(void)TestFalse(TEXT("CreatedDestroyed"), IsValid(Created));
+			});
+
+			It(TEXT("keeps an object created between its own spans when aborted"), [this]
+			{
+				// Only work done with the call's buffer installed is the call's.
+				// A creation between spans belongs to whoever was editing then,
+				// so rollback must leave it alone.
+				if (!TestTrue(TEXT("Opened"),
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				EditInSpan(TEXT("conv-1-call"), [this]
+				{
+					Object->Modify();
+					MutateState();
+				});
+				UAIAssistantAgentUndoTestObject* BetweenSpans =
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
 
-				(void)Manager->AbortCaptureWindow();
+				(void)Manager->AbortToolCall(TEXT("conv-1-call"));
 
-				(void)TestFalse(TEXT("CreatedDestroyed"), IsValid(Created));
+				(void)TestTrue(TEXT("BetweenSpansKept"), IsValid(BetweenSpans));
+				ExpectInitialState();
+			});
+
+			It(TEXT("keeps an object another call created when aborted"), [this]
+			{
+				// Every open call's tracker sees every creation, so the one whose
+				// buffer is installed has to be the only one that claims it.
+				if (!TestTrue(TEXT("Opened1"),
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("Opened2"),
+					Manager->BeginToolCall(TEXT("conv-2-call"), TEXT("conv-2"), TEXT("other-tool")).HasValue()))
+				{
+					return;
+				}
+				UAIAssistantAgentUndoTestObject* SecondCallsObject = nullptr;
+				EditInSpan(TEXT("conv-2-call"), [&SecondCallsObject]
+				{
+					SecondCallsObject = NewObject<UAIAssistantAgentUndoTestObject>(
+						GetTransientPackage(), NAME_None, RF_Transactional);
+				});
+
+				(void)Manager->AbortToolCall(TEXT("conv-1-call"));
+
+				(void)TestTrue(
+					TEXT("OtherCallsObjectKept"), IsValid(SecondCallsObject));
+				Manager->DiscardToolCall(TEXT("conv-2-call"));
 			});
 
 			It(TEXT("queues an entry and keeps the modifications when committed"), [this]
@@ -188,57 +273,43 @@ namespace UE::AIAssistant
 			It(TEXT("queues nothing when a window with no modifications is committed"), [this]
 			{
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				Manager->CommitCaptureWindow();
+				Manager->FinalizeToolCall(TEXT("conv-1-call"));
 				(void)TestEqual(TEXT("EntryCount"), Manager->GetEntryCount(TEXT("conv-1")), 0);
 			});
 
-			It(TEXT("refuses to open a second window"), [this]
+			It(TEXT("refuses to capture twice under one tool call id"), [this]
 			{
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
 				(void)TestTrue(
 					TEXT("SecondOpenFails"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("other-tool")).HasError());
-				(void)Manager->AbortCaptureWindow();
-			});
-
-			It(TEXT("overrides the editor's transaction buffer while a window is open"),
-				[this]
-			{
-				// Capture works by swapping the isolated agent buffer in for the editor's
-				// own, which is what keeps agent edits out of the editor's undo queue.
-				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
-				{
-					return;
-				}
-				(void)TestTrue(
-					TEXT("OverrideActive"), GEditor && GEditor->Trans != OriginalTransBuffer);
-				(void)Manager->AbortCaptureWindow();
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("other-tool")).HasError());
+				(void)Manager->AbortToolCall(TEXT("conv-1-call"));
 			});
 
 			It(TEXT("discards the open window without rolling back or queueing anything"), [this]
 			{
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				Object->Modify();
-				MutateState();
+				EditInSpan(TEXT("conv-1-call"), [this]
+				{
+					Object->Modify();
+					MutateState();
+				});
 
-				Manager->DiscardCaptureWindow();
+				Manager->DiscardToolCall(TEXT("conv-1-call"));
 
-				(void)TestFalse(TEXT("WindowClosed"), Manager->IsCaptureWindowOpen());
-				(void)TestTrue(
-					TEXT("OverrideRestored"), GEditor && GEditor->Trans == OriginalTransBuffer);
+				(void)TestFalse(TEXT("WindowClosed"), Manager->IsToolCallOpen(TEXT("conv-1-call")));
 				ExpectMutatedState();
 				(void)TestEqual(
 					TEXT("NothingQueued"), Manager->GetEntryCount(TEXT("conv-1")), 0);
@@ -247,38 +318,45 @@ namespace UE::AIAssistant
 
 		Describe(TEXT("GetCaptureBuffer"), [this]
 		{
-			It(TEXT("returns the buffer while a window is open"), [this]
+			It(TEXT("names a buffer the editor is not using while the call captures"), [this]
 			{
-				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				// Handed out, not installed: whoever runs the call's spans is
+				// what puts it at GEditor->Trans.
+				if (!TestTrue(TEXT("Began"),
+					Manager->BeginToolCall(
+						TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
 
-				TestTrue(TEXT("BufferReturned"), Manager->GetCaptureBuffer().IsValid());
-				TestEqual(
-					TEXT("IsTheInstalledBuffer"),
-					Manager->GetCaptureBuffer().Get(),
+				TestTrue(
+					TEXT("BufferReturned"),
+					Manager->GetCaptureBuffer(TEXT("conv-1-call")).IsValid());
+				TestNotEqual(
+					TEXT("NotInstalledByTheManager"),
+					Manager->GetCaptureBuffer(TEXT("conv-1-call")).Get(),
 					GEditor ? ToRawPtr(GEditor->Trans) : nullptr);
 
-				Manager->DiscardCaptureWindow();
+				Manager->DiscardToolCall(TEXT("conv-1-call"));
 			});
 
-			It(TEXT("returns null when no window is open"), [this]
+			It(TEXT("names nothing for a call that is not capturing"), [this]
 			{
-				// There is no buffer between windows: one is made when a window
-				// opens and released when it closes.
-				TestFalse(TEXT("NoBuffer"), Manager->GetCaptureBuffer().IsValid());
+				TestFalse(
+					TEXT("NoBuffer"),
+					Manager->GetCaptureBuffer(TEXT("conv-1-call")).IsValid());
 			});
 
-			It(TEXT("returns null again once the window is committed"), [this]
+			It(TEXT("names nothing once the call is finalized"), [this]
 			{
 				if (!TestTrue(TEXT("Committed"), CommitOneMutation(TEXT("conv-1"))))
 				{
 					return;
 				}
 
-				TestFalse(TEXT("NoBuffer"), Manager->GetCaptureBuffer().IsValid());
+				TestFalse(
+					TEXT("NoBuffer"),
+					Manager->GetCaptureBuffer(TEXT("conv-1-call")).IsValid());
 			});
 
 			It(TEXT("kills the handle taken during a window when that window closes"), [this]
@@ -288,18 +366,18 @@ namespace UE::AIAssistant
 				// would land in a buffer wired to no store, or worse to the next
 				// window's.
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
 				const TWeakObjectPtr<UTransactor> HandleFromFirstWindow =
-					Manager->GetCaptureBuffer();
+					Manager->GetCaptureBuffer(TEXT("conv-1-call"));
 				if (!TestTrue(TEXT("HandleTaken"), HandleFromFirstWindow.IsValid()))
 				{
 					return;
 				}
 
-				Manager->DiscardCaptureWindow();
+				Manager->DiscardToolCall(TEXT("conv-1-call"));
 
 				TestFalse(TEXT("HandleDead"), HandleFromFirstWindow.IsValid());
 			});
@@ -310,24 +388,24 @@ namespace UE::AIAssistant
 				// would let a call that outlived its window record into the next
 				// window's store, under another conversation and tool call.
 				if (!TestTrue(TEXT("OpenedFirst"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				const TWeakObjectPtr<UTransactor> FirstBuffer = Manager->GetCaptureBuffer();
-				Manager->DiscardCaptureWindow();
+				const TWeakObjectPtr<UTransactor> FirstBuffer = Manager->GetCaptureBuffer(TEXT("conv-1-call"));
+				Manager->DiscardToolCall(TEXT("conv-1-call"));
 
 				if (!TestTrue(TEXT("OpenedSecond"),
-					Manager->OpenCaptureWindow(TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-2-call"), TEXT("conv-2"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				const TWeakObjectPtr<UTransactor> SecondBuffer = Manager->GetCaptureBuffer();
+				const TWeakObjectPtr<UTransactor> SecondBuffer = Manager->GetCaptureBuffer(TEXT("conv-2-call"));
 
 				TestTrue(TEXT("SecondBufferLive"), SecondBuffer.IsValid());
 				TestFalse(TEXT("FirstBufferDead"), FirstBuffer.IsValid());
 
-				Manager->DiscardCaptureWindow();
+				Manager->DiscardToolCall(TEXT("conv-2-call"));
 			});
 		});
 
@@ -459,12 +537,15 @@ namespace UE::AIAssistant
 				// so a reject arriving mid-call must not restore over it.
 				if (!TestTrue(TEXT("Committed"), CommitOneMutation(TEXT("conv-1")))) return;
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-2-call"), TEXT("conv-2"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				Object->Modify();
-				Object->IntValue = 4242;
+				EditInSpan(TEXT("conv-2-call"), [this]
+				{
+					Object->Modify();
+					Object->IntValue = 4242;
+				});
 
 				TArray<FAgentRecordRestoreReport> Reports =
 					Manager->UndoAllEntries(TEXT("conv-1"));
@@ -476,7 +557,7 @@ namespace UE::AIAssistant
 						Reports[0].Outcome, EAgentRecordRestoreOutcome::SkippedSuperseded);
 				}
 				TestEqual(TEXT("InFlightEditKept"), Object->IntValue, 4242);
-				(void)Manager->AbortCaptureWindow();
+				(void)Manager->AbortToolCall(TEXT("conv-2-call"));
 			});
 
 			It(TEXT("skips a created record the open window has built inside"), [this]
@@ -486,23 +567,29 @@ namespace UE::AIAssistant
 				// the component the window just added to it, leaving the window
 				// a record it can never account for.
 				if (!TestTrue(TEXT("Opened1"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				UAIAssistantAgentUndoTestObject* CreatedOuter =
-					NewObject<UAIAssistantAgentUndoTestObject>(
+				UAIAssistantAgentUndoTestObject* CreatedOuter = nullptr;
+				EditInSpan(TEXT("conv-1-call"), [&CreatedOuter]
+				{
+					CreatedOuter = NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
-				Manager->CommitCaptureWindow();
+				});
+				Manager->FinalizeToolCall(TEXT("conv-1-call"));
 
 				if (!TestTrue(TEXT("Opened2"),
-					Manager->OpenCaptureWindow(TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-2-call"), TEXT("conv-2"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				UAIAssistantAgentUndoTestObject* WindowInner =
-					NewObject<UAIAssistantAgentUndoTestObject>(
+				UAIAssistantAgentUndoTestObject* WindowInner = nullptr;
+				EditInSpan(TEXT("conv-2-call"), [&WindowInner, CreatedOuter]
+				{
+					WindowInner = NewObject<UAIAssistantAgentUndoTestObject>(
 						CreatedOuter, NAME_None, RF_Transactional);
+				});
 
 				TArray<FAgentRecordRestoreReport> Reports =
 					Manager->UndoAllEntries(TEXT("conv-1"));
@@ -515,7 +602,7 @@ namespace UE::AIAssistant
 				}
 				TestTrue(TEXT("CreatedOuterAlive"), IsValid(CreatedOuter));
 				TestTrue(TEXT("WindowInnerAlive"), IsValid(WindowInner));
-				(void)Manager->DiscardCaptureWindow();
+				(void)Manager->DiscardToolCall(TEXT("conv-2-call"));
 			});
 
 			It(TEXT("undoes every committed entry for a conversation and empties its queue"),
@@ -616,20 +703,21 @@ namespace UE::AIAssistant
 			It(TEXT("discards an open window when a drop trigger fires"), [this]
 			{
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				Object->Modify();
-				MutateState();
+				EditInSpan(TEXT("conv-1-call"), [this]
+				{
+					Object->Modify();
+					MutateState();
+				});
 
 				FAgentUndoManagerTestAccessor::MapChange(*Manager);
 
 				// The window is gone and its changes stay applied (never restore
 				// into a world that is changing underneath us).
-				(void)TestFalse(TEXT("WindowClosed"), Manager->IsCaptureWindowOpen());
-				(void)TestTrue(
-					TEXT("OverrideRestored"), GEditor && GEditor->Trans == OriginalTransBuffer);
+				(void)TestFalse(TEXT("WindowClosed"), Manager->IsToolCallOpen(TEXT("conv-1-call")));
 				ExpectMutatedState();
 			});
 
@@ -684,13 +772,16 @@ namespace UE::AIAssistant
 					return;
 				}
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-2-call"), TEXT("conv-2"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				Object->Modify();
-				Object->IntValue = 4242;
-				Manager->DiscardCaptureWindow();
+				EditInSpan(TEXT("conv-2-call"), [this]
+				{
+					Object->Modify();
+					Object->IntValue = 4242;
+				});
+				Manager->DiscardToolCall(TEXT("conv-2-call"));
 
 				TArray<FAgentRecordRestoreReport> Reports =
 					Manager->UndoAllEntries(TEXT("conv-1"));
@@ -769,13 +860,16 @@ namespace UE::AIAssistant
 						Package, NAME_None, RF_Transactional));
 
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				PackagedObject->Modify();
-				PackagedObject->IntValue = 42;
-				Manager->CommitCaptureWindow();
+				EditInSpan(TEXT("conv-1-call"), [&PackagedObject]
+				{
+					PackagedObject->Modify();
+					PackagedObject->IntValue = 42;
+				});
+				Manager->FinalizeToolCall(TEXT("conv-1-call"));
 
 				const TSet<FString> Packages = Manager->GetTouchedPackageNames(TEXT("conv-1"));
 				(void)TestTrue(TEXT("ContainsPackage"),
@@ -795,12 +889,15 @@ namespace UE::AIAssistant
 				Replacement->SetFlags(RF_Transactional);
 
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
 				{
 					return;
 				}
-				Object->Modify();
-				MutateState();
+				EditInSpan(TEXT("conv-1-call"), [this]
+				{
+					Object->Modify();
+					MutateState();
+				});
 
 				// Simulate the reinstancer replacing Object: state moves to the
 				// replacement, then the old-to-new map is broadcast.
@@ -811,7 +908,7 @@ namespace UE::AIAssistant
 				OldToNew.Add(Object.Get(), Replacement.Get());
 				FAgentUndoManagerTestAccessor::ObjectsReinstanced(*Manager, OldToNew);
 
-				(void)Manager->AbortCaptureWindow();
+				(void)Manager->AbortToolCall(TEXT("conv-1-call"));
 
 				(void)TestEqual(TEXT("ReplacementIntValue"), Replacement->IntValue, 1);
 				(void)TestEqual(
@@ -849,24 +946,31 @@ namespace UE::AIAssistant
 				Component->SetRelativeLocation(OriginalLocation);
 
 				if (!TestTrue(TEXT("Opened"),
-					Manager->OpenCaptureWindow(TEXT("conv-bp"), TEXT("bp-tool")).HasValue()))
+					Manager->BeginToolCall(TEXT("conv-bp-call"), TEXT("conv-bp"), TEXT("bp-tool")).HasValue()))
 				{
 					return;
 				}
 
-				Component->Modify();
-				Component->SetRelativeLocation(FVector(123.0, 45.0, 6.0));
+				EditInSpan(TEXT("conv-bp-call"), [Component]
+				{
+					Component->Modify();
+					Component->SetRelativeLocation(FVector(123.0, 45.0, 6.0));
+				});
 
-				// Change the class layout and recompile: this reinstances the
-				// actor while the capture window is open.
-				FEdGraphPinType BoolPinType;
-				BoolPinType.PinCategory = TEXT("bool");
-				(void)FBlueprintEditorUtils::AddMemberVariable(
-					Blueprint, TEXT("AgentUndoSpecVar"), BoolPinType);
-				FKismetEditorUtilities::CompileBlueprint(Blueprint);
+				// Change the class layout and recompile inside the span, so the
+				// reinstance happens with the call's buffer installed and its
+				// transaction open, as a tool-triggered compile does.
+				EditInSpan(TEXT("conv-bp-call"), [Blueprint]
+				{
+					FEdGraphPinType BoolPinType;
+					BoolPinType.PinCategory = TEXT("bool");
+					(void)FBlueprintEditorUtils::AddMemberVariable(
+						Blueprint, TEXT("AgentUndoSpecVar"), BoolPinType);
+					FKismetEditorUtilities::CompileBlueprint(Blueprint);
+				});
 
 				// The line that crashed the old design.
-				TArray<FAgentRecordRestoreReport> Reports = Manager->AbortCaptureWindow();
+				TArray<FAgentRecordRestoreReport> Reports = Manager->AbortToolCall(TEXT("conv-bp-call"));
 
 				(void)TestTrue(TEXT("RollbackRan"), Reports.Num() > 0);
 

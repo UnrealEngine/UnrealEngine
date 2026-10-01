@@ -74,20 +74,32 @@ private:
 };
 
 /**
- * Tracks transactional objects created while the tracker is alive so a
- * rollback can destroy them (a created object has no pre-state to restore).
+ * Tracks transactional objects created while this tracker's buffer is the
+ * editor's, so a rollback can destroy them (a created object has no pre-state
+ * to restore).
  *
+ * Several trackers listen at once and every one sees every creation, so the
+ * installed buffer is what decides whose creation it is: a tracker whose buffer
+ * is not installed records nothing, and a rollback leaves those objects alone.
  * Registration is scoped to the tracker's lifetime. Loaded objects, transient
  * objects, and objects created off the game thread are ignored - they are not
- * agent world edits. When a Blueprint reinstance replaces instances during the
- * window, HandleObjectsReinstanced keeps tracking consistent: a replacement
- * counts as created only if the instance it replaced was created during the
- * window.
+ * agent world edits. When a Blueprint reinstance replaces instances,
+ * HandleObjectsReinstanced keeps tracking consistent: a replacement counts as
+ * created only if the instance it replaced was tracked.
  */
 class FAgentCreatedObjectTracker final : public FUObjectArray::FUObjectCreateListener
 {
 public:
-	FAgentCreatedObjectTracker();
+	/**
+	 * Track objects created while a given buffer is the editor's.
+	 *
+	 * @param InOwningBuffer Buffer whose installs this tracker claims creations
+	 *        for. Several calls can be capturing at once and every tracker sees
+	 *        every creation, so which buffer is installed is what tells them
+	 *        apart. Null claims none.
+	 */
+	explicit FAgentCreatedObjectTracker(const UTransactor* InOwningBuffer);
+
 	virtual ~FAgentCreatedObjectTracker() override;
 
 	FAgentCreatedObjectTracker(const FAgentCreatedObjectTracker&) = delete;
@@ -121,7 +133,10 @@ private:
 	/** Stop listening for object creation. */
 	void Unregister();
 
-	/** Objects created while this tracker was registered. */
+	/** Buffer whose installs this tracker claims creations for. */
+	const UTransactor* OwningBuffer = nullptr;
+
+	/** Objects created while this tracker's buffer was installed. */
 	TSet<FWeakObjectPtr> CreatedObjects;
 
 	/** Whether the create listener is currently registered. */
