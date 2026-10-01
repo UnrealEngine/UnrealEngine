@@ -4,6 +4,7 @@
 
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "DynamicRHI.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GameTime.h"
 #include "MediaPlayer.h"
@@ -12,6 +13,7 @@
 #include "MediaTextureTracker.h"
 #include "Providers/ThumbnailTileVisibilityProvider.h"
 #include "RenderingThread.h"
+#include "RHICommandList.h"
 #include "RHIShaderPlatform.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
@@ -49,8 +51,23 @@ UMediaTexture* UMediaSourceRenderer::Open(UMediaSource* InMediaSource)
 			MediaTexture->NewStyleOutput = true;
 			// CaptureThumbnail downsamples 4-16x; without a mip chain each thumbnail pixel is a single
 			// bilinear tap and aliases. Only single-mip samples generate mips (TMV keeps its own), and
-			// the resource is released right after the capture.
+			// the resource is released after the capture.
 			MediaTexture->EnableGenMips = true;
+		}
+		else if (ThumbnailCopyFence.IsValid())
+		{
+			// UpdateResource() releases the resource the last thumbnail copy may still be reading. Render
+			// commands run in order, so the render thread waits for the copy before that release.
+			ENQUEUE_RENDER_COMMAND(MediaSourceRendererWaitForThumbnailCopy)(
+				[Fence = MoveTemp(ThumbnailCopyFence)](FRHICommandListImmediate& RHICmdList)
+				{
+					if (!Fence->Poll())
+					{
+						// Submits the fence write, so the wait cannot block on work that never reaches the GPU.
+						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+						Fence->Wait(RHICmdList, FRHIGPUMask::All());
+					}
+				});
 		}
 		MediaTexture->CurrentAspectRatio = 0.0f;
 		MediaTexture->SetMediaPlayer(MediaPlayer.Get());
@@ -86,6 +103,13 @@ UMediaTexture* UMediaSourceRenderer::Open(UMediaSource* InMediaSource)
 
 void UMediaSourceRenderer::Tick(float DeltaTime)
 {
+	if (ThumbnailCopyFence.IsValid() && ThumbnailCopyFence->Poll())
+	{
+		ThumbnailCopyFence.SafeRelease();
+		// Open() recreates it.
+		MediaTexture->ReleaseResource();
+	}
+
 	if (MediaPlayer != nullptr)
 	{
 		// Keep the delta time in check. We typically create a thumbnail after having selected a new source
@@ -116,9 +140,13 @@ void UMediaSourceRenderer::Tick(float DeltaTime)
 
 			if (bCaptured)
 			{
-				// Queued after the copy, so the frame has been read by the time the resource goes.
-				// Open() recreates it.
-				MediaTexture->ReleaseResource();
+				// The copy is only recorded at this point. Tick() releases the resource once the GPU is past it.
+				ThumbnailCopyFence = RHICreateGPUFence("MediaSourceRendererThumbnailCopy");
+				ENQUEUE_RENDER_COMMAND(MediaSourceRendererWriteThumbnailCopyFence)(
+					[Fence = ThumbnailCopyFence](FRHICommandListImmediate& RHICmdList)
+					{
+						RHICmdList.WriteGPUFence(Fence);
+					});
 			}
 		}
 		else

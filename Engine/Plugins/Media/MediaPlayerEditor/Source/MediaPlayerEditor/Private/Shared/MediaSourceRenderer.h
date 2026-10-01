@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MediaSourceRendererInterface.h"
+#include "RHIResources.h"
 #include "TickableEditorObject.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
@@ -81,6 +82,13 @@ private:
 
 	/** Tracker entry binding TileVisibilityProvider to MediaTexture. Null while unregistered. */
 	TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe> TextureTrackerObject;
+
+	/**
+	 * Written after the thumbnail copy. MediaTexture's resource is released once it signals: the
+	 * copy reads that resource's samples and output on the GPU, and releasing the resource can free
+	 * them before the GPU is done. Null when no release is pending.
+	 */
+	FGPUFenceRHIRef ThumbnailCopyFence;
 
 	enum class EState
 	{
