@@ -49,6 +49,7 @@ FBackgroundHttpNotificationObject::FBackgroundHttpNotificationObject(const FBack
 	: Config(InConfig)
 	, bIsInBackground(false)
 	, NumFailedDownloads(0)
+	, bPostedByPlatform(false)
 	, PlatformNotificationService(nullptr)
 	, OnApp_EnteringForegroundHandle()
 	, OnApp_EnteringBackgroundHandle()
@@ -110,6 +111,13 @@ FBackgroundHttpNotificationObject::~FBackgroundHttpNotificationObject()
 		}
 	}
 
+	if (bPostedByPlatform.load(std::memory_order_relaxed))
+	{
+		// The platform owns this notification, so a later object for the same downloads must stay silent too
+		ConsumePendingMarker();
+		return;
+	}
+
 	if (nullptr != PlatformNotificationService)
 	{
 		if (!Config.bNotifyOnlyOnFullSuccess || (NumFailedDownloads == 0))
@@ -135,6 +143,11 @@ void FBackgroundHttpNotificationObject::NotifyOfDownloadResult(bool bWasSuccess)
 	{
 		FPlatformAtomics::InterlockedIncrement(&NumFailedDownloads);
 	}
+}
+
+void FBackgroundHttpNotificationObject::SetPostedByPlatform()
+{
+	bPostedByPlatform.store(true, std::memory_order_relaxed);
 }
 
 bool FBackgroundHttpNotificationObject::ConsumePendingMarker() const

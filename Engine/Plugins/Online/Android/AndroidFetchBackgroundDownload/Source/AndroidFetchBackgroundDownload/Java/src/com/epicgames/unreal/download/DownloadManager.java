@@ -36,6 +36,7 @@ import androidx.work.WorkerParameters;
 import com.epicgames.unreal.CellularReceiver;
 import com.epicgames.unreal.GameActivity;
 import com.epicgames.unreal.GameApplication;
+import com.epicgames.unreal.LocalNotificationReceiver;
 import com.epicgames.unreal.Logger;
 import com.epicgames.unreal.download.datastructs.DownloadDescription;
 import com.epicgames.unreal.download.datastructs.DownloadNotificationDescription;
@@ -80,6 +81,17 @@ public class DownloadManager
 
 	final static String WorkName = "BackgroundHttpDownload";
 	final static int InitialBackoffDelayInSeconds = 10;
+
+	// Stored in BackgroundPreferences so a worker restarted after the process was killed can still post it
+	final static String CompleteNotificationPendingKey = "CompleteNotificationPending";
+	final static String CompleteNotificationTitleKey = "CompleteNotificationTitle";
+	final static String CompleteNotificationBodyKey = "CompleteNotificationBody";
+	final static String CompleteNotificationActionKey = "CompleteNotificationAction";
+	final static String CompleteNotificationActivationEventKey = "CompleteNotificationActivationEvent";
+	final static String CompleteNotificationIDKey = "CompleteNotificationID";
+	final static String CompleteNotificationOnlyOnFullSuccessKey = "CompleteNotificationOnlyOnFullSuccess";
+	final static String CompleteNotificationOnlyInBackgroundKey = "CompleteNotificationOnlyInBackground";
+	final static String CompleteNotificationAnyFailedKey = "CompleteNotificationAnyFailed";
 
 	static SharedPreferences BackgroundPreferences;
 	
@@ -419,6 +431,11 @@ public class DownloadManager
 				}
 			}
 
+			if (didAllSucceed)
+			{
+				PostCompleteNotificationIfPending();
+			}
+
 			if (Worker != null)
 			{
 				Worker.AllComplete(didAllSucceed ? ListenableWorker.Result.success() : ListenableWorker.Result.retry());
@@ -430,9 +447,50 @@ public class DownloadManager
 		}
 
 		@MainThread
+		void PostCompleteNotificationIfPending()
+		{
+			SharedPreferences backgroundPreferences = GetBackgroundPreferences(Context);
+			if (!backgroundPreferences.getBoolean(CompleteNotificationPendingKey, false))
+			{
+				return;
+			}
+
+			backgroundPreferences.edit().putBoolean(CompleteNotificationPendingKey, false).commit();
+
+			if (backgroundPreferences.getBoolean(CompleteNotificationAnyFailedKey, false) && backgroundPreferences.getBoolean(CompleteNotificationOnlyOnFullSuccessKey, false))
+			{
+				return;
+			}
+
+			final boolean bIsAppVisible = IsInForeground() && !GameActivity.IsActivityPaused();
+			if (bIsAppVisible && backgroundPreferences.getBoolean(CompleteNotificationOnlyInBackgroundKey, true))
+			{
+				return;
+			}
+
+			int notificationID = backgroundPreferences.getInt(CompleteNotificationIDKey, -1);
+			if (notificationID == -1)
+			{
+				notificationID = GameActivity.LocalNotificationGetID(Context);
+			}
+
+			Log.debug("Posting download complete notification");
+
+			Intent notificationIntent = new Intent(Context, LocalNotificationReceiver.class)
+				.putExtra(LocalNotificationReceiver.KEY_LOCAL_NOTIFICATION_ID, notificationID)
+				.putExtra(LocalNotificationReceiver.KEY_LOCAL_NOTIFICATION_TITLE, backgroundPreferences.getString(CompleteNotificationTitleKey, ""))
+				.putExtra(LocalNotificationReceiver.KEY_LOCAL_NOTIFICATION_BODY, backgroundPreferences.getString(CompleteNotificationBodyKey, ""))
+				.putExtra(LocalNotificationReceiver.KEY_LOCAL_NOTIFICATION_ACTION, backgroundPreferences.getString(CompleteNotificationActionKey, ""))
+				.putExtra(LocalNotificationReceiver.KEY_LOCAL_NOTIFICATION_ACTION_EVENT, backgroundPreferences.getString(CompleteNotificationActivationEventKey, ""));
+			new LocalNotificationReceiver().onReceive(Context, notificationIntent);
+		}
+
+		@MainThread
 		public void CancelAll()
 		{
 			assert Task == this;
+
+			GetBackgroundPreferences(Context).edit().putBoolean(CompleteNotificationPendingKey, false).commit();
 
 			Stop();
 
@@ -504,6 +562,11 @@ public class DownloadManager
 			}
 		}
 
+		void MarkDownloadFailed()
+		{
+			GetBackgroundPreferences(Context).edit().putBoolean(CompleteNotificationAnyFailedKey, true).commit();
+		}
+
 		@MainThread
 		@Override
 		public void run()
@@ -558,6 +621,11 @@ public class DownloadManager
 				DownloadDescription downloadDescription = DownloadDescriptions.remove(DestinationLocation);
 				if (downloadDescription != null)
 				{
+					if (!bDidSucceed)
+					{
+						MarkDownloadFailed();
+					}
+
 					if (Removed(downloadDescription))
 					{
 						Handler.post(this);
@@ -1149,6 +1217,7 @@ public class DownloadManager
 			}
 
 			SharedPreferences.Editor editor = BackgroundPreferences.edit();
+			editor.putBoolean(CompleteNotificationPendingKey, false);
 			for (Map.Entry<String, ?> entry : params.entrySet())
 			{
 				if (entry.getValue() instanceof String value && !value.equals(BackgroundPreferences.getString(entry.getKey(), "")))
@@ -1190,6 +1259,46 @@ public class DownloadManager
 	public static void SetMaxConcurrentDownloads(int maxConcurrentDownloads)
 	{
 		BackgroundPreferences.edit().putInt(DownloadWorkerParameterKeys.DOWNLOAD_MAX_CONCURRENT_REQUESTS_KEY, maxConcurrentDownloads).apply();
+	}
+
+	@Keep
+	public static void SetCompleteNotification(@NonNull String title, @NonNull String body, @NonNull String action, @NonNull String activationEvent, int notificationID, boolean bNotifyOnlyOnFullSuccess, boolean bOnlySendNotificationInBackground)
+	{
+		Handler.post(() ->
+		{
+			// Native has already handed ownership over, so never drop this even if Initialize hasn't cached the preferences yet
+			final SharedPreferences backgroundPreferences = GetBackgroundPreferences(GameApplication.getAppContext());
+			final boolean bWasPending = backgroundPreferences.getBoolean(CompleteNotificationPendingKey, false);
+
+			// Called for every request sharing the same notification, so skip the disk write when nothing changed
+			if (bWasPending
+				&& title.equals(backgroundPreferences.getString(CompleteNotificationTitleKey, null))
+				&& body.equals(backgroundPreferences.getString(CompleteNotificationBodyKey, null))
+				&& action.equals(backgroundPreferences.getString(CompleteNotificationActionKey, null))
+				&& activationEvent.equals(backgroundPreferences.getString(CompleteNotificationActivationEventKey, null))
+				&& notificationID == backgroundPreferences.getInt(CompleteNotificationIDKey, -1)
+				&& bNotifyOnlyOnFullSuccess == backgroundPreferences.getBoolean(CompleteNotificationOnlyOnFullSuccessKey, false)
+				&& bOnlySendNotificationInBackground == backgroundPreferences.getBoolean(CompleteNotificationOnlyInBackgroundKey, true))
+			{
+				return;
+			}
+
+			SharedPreferences.Editor editor = backgroundPreferences.edit();
+			if (!bWasPending)
+			{
+				editor.putBoolean(CompleteNotificationAnyFailedKey, false);
+			}
+			editor
+				.putBoolean(CompleteNotificationPendingKey, true)
+				.putString(CompleteNotificationTitleKey, title)
+				.putString(CompleteNotificationBodyKey, body)
+				.putString(CompleteNotificationActionKey, action)
+				.putString(CompleteNotificationActivationEventKey, activationEvent)
+				.putInt(CompleteNotificationIDKey, notificationID)
+				.putBoolean(CompleteNotificationOnlyOnFullSuccessKey, bNotifyOnlyOnFullSuccess)
+				.putBoolean(CompleteNotificationOnlyInBackgroundKey, bOnlySendNotificationInBackground)
+				.commit();
+		});
 	}
 
 	@Keep

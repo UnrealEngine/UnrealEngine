@@ -9,6 +9,8 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
+#include <atomic>
+
 // Persisted value, read and written through FPlatformMisc stored values, shared by every notification object created for
 // the same downloads so they post at most once, see FBackgroundHttpNotificationConfig::PendingMarker
 struct FBackgroundHttpNotificationPendingMarker
@@ -49,6 +51,14 @@ public:
 
 	BACKGROUNDHTTP_API void NotifyOfDownloadResult(bool bWasSuccess);
 
+	const FBackgroundHttpNotificationConfig& GetConfig() const
+	{
+		return Config;
+	}
+
+	// Called by platform implementations that post the notification themselves, so this object must not schedule its own when destroyed.
+	BACKGROUNDHTTP_API void SetPostedByPlatform();
+
 	static BACKGROUNDHTTP_API void MarkNotificationPending(const FBackgroundHttpNotificationPendingMarker& Marker);
 
 private:
@@ -62,6 +72,7 @@ private:
 
 	volatile bool bIsInBackground;
 	volatile int32 NumFailedDownloads;
+	std::atomic<bool> bPostedByPlatform;
 
 	class ILocalNotificationService* PlatformNotificationService;
 

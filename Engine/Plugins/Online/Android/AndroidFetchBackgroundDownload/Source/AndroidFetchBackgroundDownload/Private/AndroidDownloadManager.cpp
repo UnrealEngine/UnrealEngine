@@ -6,6 +6,7 @@
 #include "Misc/CoreDelegates.h"
 
 #include "BackgroundHttpModule.h"
+#include "BackgroundHttpNotificationObject.h"
 #include "PlatformBackgroundHttp.h"
 
 #include "Android/AndroidPlatform.h"
@@ -17,6 +18,7 @@
 
 #include "BuildSettings.h"
 #include "Async/Async.h"
+#include "Async/UniqueLock.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 
@@ -48,6 +50,7 @@ namespace UE::Jni::Download
 		inline static TMember<FDownloadManager, void (Java::Lang::FString* DestinationLocation)> Resume;
 		inline static TMember<FDownloadManager, void (Java::Lang::FString* DestinationLocation)> Cancel;
 		inline static TMember<FDownloadManager, Java::Lang::FString* ()> GetActiveDestinations;
+		inline static TMember<FDownloadManager, void (Java::Lang::FString* Title, Java::Lang::FString* Body, Java::Lang::FString* Action, Java::Lang::FString* ActivationEvent, jint NotificationID, jboolean bNotifyOnlyOnFullSuccess, jboolean bOnlySendNotificationInBackground)> SetCompleteNotification;
 
 		static void JNICALL OnStart(JNIEnv* env, Java::Lang::TClass<FDownloadManager>* clazz, Java::Lang::FString* DestinationLocation, Java::Lang::FString* DebugString, jlong StartTimeUTC)
 		{
@@ -90,7 +93,8 @@ namespace UE::Jni::Download
 			UE_JNI_MEMBER(Pause),
 			UE_JNI_MEMBER(Resume),
 			UE_JNI_MEMBER(Cancel),
-			UE_JNI_MEMBER(GetActiveDestinations)
+			UE_JNI_MEMBER(GetActiveDestinations),
+			UE_JNI_MEMBER(SetCompleteNotification)
 		};
 
 		static constexpr FNativeMethod NativeMethods[]
@@ -383,7 +387,13 @@ namespace UE::Online::Download::Android
 		TSharedPtr<FRequest> Request = SharedThis(&_Request);
 		
 		UE_LOGF(LogBackgroundHttpRequest, Verbose, "Processing Request - RequestID:%ls", *Request->RequestID);
-		
+
+		FBackgroundHttpNotificationObjectPtr CompleteNotification;
+		{
+			UE::TUniqueLock Lock(Request->DownloadCompleteMutex);
+			CompleteNotification = Request->DownloadCompleteNotificationObject;
+		}
+
 		if (!ensure(!Request->URLList.IsEmpty()))
 		{
 			Request->CompleteWithExistingResponseData(FPlatformBackgroundHttp::ConstructBackgroundResponse(EHttpResponseCodes::Unknown, {}));
@@ -432,7 +442,16 @@ namespace UE::Online::Download::Android
 		Request->Parent = StaticCastWeakPtr<FDownloadManager>(AsWeak());
 		
 		static constexpr int DefaultIndividualURLRetryCount = 3;
-		
+
+		// The Java download worker posts the notification instead
+		if (CompleteNotification.IsValid())
+		{
+			CompleteNotification->SetPostedByPlatform();
+
+			const FBackgroundHttpNotificationConfig& Config = CompleteNotification->GetConfig();
+			Jni::Download::FDownloadManager::SetCompleteNotification(Jni::Class<Jni::Download::FDownloadManager>, *Jni::Env.Marshal(Config.Title.ToString()), *Jni::Env.Marshal(Config.Body.ToString()), *Jni::Env.Marshal(Config.Action.ToString()), *Jni::Env.Marshal(Config.ActivationString), Config.IdOverride, Config.bNotifyOnlyOnFullSuccess, Config.bOnlySendNotificationInBackground);
+		}
+
 		Jni::Download::FDownloadManager::Enqueue(Jni::Class<Jni::Download::FDownloadManager>, *Jni::Download::DataStructs::FDownloadDescription::New(Jni::Class<Jni::Download::DataStructs::FDownloadDescription>, *Jni::Env.Marshal(Request->RequestID), *Jni::Env.Marshal(Request->DestinationLocation), Request->NumberOfTotalRetries, DefaultIndividualURLRetryCount, Request->GetPriorityAsAndroidPriority(), 0, *Jni::Env.Marshal(Request->GetURLList()), Request->bIsPaused, Request->GetExpectedResultSize()));
 	}
 
