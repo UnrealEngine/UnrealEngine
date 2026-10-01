@@ -621,6 +621,39 @@ void FNetworkModularVehicleStateNetTokenData::Init(const Chaos::FModuleNetDataAr
 	}
 }
 
+FNetworkModularVehicleStates& FNetworkModularVehicleStates::operator=(const FNetworkModularVehicleStates& Other)
+{
+	if (this == &Other)
+	{
+		return *this;
+	}
+
+	FNetworkPhysicsData::operator=(Other);
+
+	if (ModuleData.Num() != Other.ModuleData.Num())
+	{
+		ModuleData = Other.ModuleData;
+		return *this;
+	}
+
+	for (int32 Index = 0; Index < ModuleData.Num(); ++Index)
+	{
+		TSharedPtr<Chaos::FModuleNetData>& Data = ModuleData[Index];
+		const TSharedPtr<Chaos::FModuleNetData>& OtherData = Other.ModuleData[Index];
+		if (OtherData && Data != OtherData && Data && Data->GetSimType() == OtherData->GetSimType()
+			&& Data->SimArrayIndex == OtherData->SimArrayIndex && Chaos::FModuleNetData::CanReuse(Data))
+		{
+			Data->CopyFrom(*OtherData);
+		}
+		else
+		{
+			Data = OtherData;
+		}
+	}
+
+	return *this;
+}
+
 bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	if (ChaosModularVehicleCVars::bEnableStateReducedBandwidth && bIsUsingDeltaSerialization)
@@ -882,6 +915,21 @@ void FNetworkModularVehicleStates::InterpolateData(const FNetworkPhysicsData& Mi
 		// if these don't match then something has gone terribly wrong
 		check(ModuleData[I]->GetSimType() == MinState.ModuleData[I]->GetSimType());
 		check(ModuleData[I]->GetSimType() == MaxState.ModuleData[I]->GetSimType());
+
+		// For a type that supports reuse, a shared entry can be the object of another history frame. Lerp must not write the
+		// interpolated values into it. Other types have no CopyFrom, so they keep the older behaviour.
+		if (ModuleData[I]->SupportsReuse() && !Chaos::FModuleNetData::CanReuse(ModuleData[I]))
+		{
+			const uint32 ModuleTypeHash = Chaos::FModuleFactoryRegister::GetModuleHash(ModuleData[I]->GetSimType());
+			TSharedPtr<Chaos::FModuleNetData> Copy = Chaos::FModuleFactoryRegister::Get().GenerateNetData(ModuleTypeHash, ModuleData[I]->SimArrayIndex);
+			if (!Copy)
+			{
+				UE_LOGF(LogModularVehicleSim, Error, "InterpolateData failed for module net data %ls: the type supports reuse but has no registered factory, so it cannot be copied. Frame %d uses the older frame's value for this module instead of an interpolated value. Register the type with TSimFactoryAutoRegister.", *ModuleData[I]->GetSimType().ToString(), LocalFrame);
+				continue;
+			}
+			Copy->CopyFrom(*ModuleData[I]);
+			ModuleData[I] = Copy;
+		}
 
 		ModuleData[I]->Lerp(LerpFactor, *MinState.ModuleData[I].Get(), *MaxState.ModuleData[I].Get());
 	}

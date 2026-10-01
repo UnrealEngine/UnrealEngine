@@ -134,6 +134,14 @@ struct FNetworkModularVehicleStates : public FNetworkPhysicsData
 {
 	GENERATED_BODY()
 
+	FNetworkModularVehicleStates() = default;
+	FNetworkModularVehicleStates(const FNetworkModularVehicleStates& Other) = default;
+	FNetworkModularVehicleStates(FNetworkModularVehicleStates&& Other) = default;
+	FNetworkModularVehicleStates& operator=(FNetworkModularVehicleStates&& Other) = default;
+
+	/** Copy each module entry into the object that this state owns alone if the entry supports reuse, else share the object of Other. */
+	UE_API FNetworkModularVehicleStates& operator=(const FNetworkModularVehicleStates& Other);
+
 	inline static FName StashServerFrameKey = FName("ServerFrame");
 	Chaos::FModuleNetDataArray ModuleData;
 	/**  Apply the data onto the network physics component */

@@ -27,7 +27,7 @@ bool bModularVehicle_NetworkData_Enable = true;
 FAutoConsoleVariableRef CVarModularVehicleNetworkDataEnable(TEXT("p.ModularVehicle.NetworkData.Enable"), bModularVehicle_NetworkData_Enable, TEXT("Enable/Disable additional module network data."));
 
 bool bModularVehicle_DisableAllSimulationAfterDestruction_Enable = false;
-FAutoConsoleVariableRef CVarModularVehicleDisableAllSimulationAfterDestruction(TEXT("p.ModularVehicle.DisableAllSimulationAfterDestruction.Enable"), bModularVehicle_DisableAllSimulationAfterDestruction_Enable, TEXT("Enable/Disable whole vehicle simulation after destruction has occured."));
+FAutoConsoleVariableRef CVarModularVehicleDisableAllSimulationAfterDestruction(TEXT("p.ModularVehicle.DisableAllSimulationAfterDestruction.Enable"), bModularVehicle_DisableAllSimulationAfterDestruction_Enable, TEXT("Enable/Disable whole vehicle simulation after destruction has occurred."));
 
 namespace Chaos
 {
@@ -576,18 +576,59 @@ void FSimModuleTree::GenerateReplicationStructure(Chaos::FModuleNetDataArray& Ne
 
 	const TArray<FSimModuleNode>& Tree = SimulationModuleTree;
 	NetData.Reset(Tree.Num());
+	NetStateModuleTypes.Reset(Tree.Num());
+	NetStateEntries.Reset(Tree.Num());
 	for (int Index = 0; Index < Tree.Num(); Index++)
 	{
-		if (ISimulationModuleBase* SimModule = Tree[Index].SimModule)
+		ISimulationModuleBase* SimModule = Tree[Index].SimModule;
+		NetStateModuleTypes.Add(SimModule ? SimModule->GetSimType() : NAME_None);
+		if (SimModule)
 		{
 			TSharedPtr<FModuleNetData>&& Data = SimModule->GenerateNetData(Index);
 			// not all modules will have net replication data - nullptr is a valid response
 			if (Data)
 			{
+				NetStateEntries.Add({ Data->GetSimType(), Index });
 				NetData.Emplace(Data);
 			}
 		}
 	}
+}
+
+bool FSimModuleTree::ReuseNetState(Chaos::FModuleNetDataArray& ModuleDatas)
+{
+	if (NetStateModuleTypes.Num() != SimulationModuleTree.Num() || ModuleDatas.Num() != NetStateEntries.Num())
+	{
+		return false;
+	}
+
+	for (int32 NodeIndex = 0; NodeIndex < SimulationModuleTree.Num(); ++NodeIndex)
+	{
+		const ISimulationModuleBase* SimModule = SimulationModuleTree[NodeIndex].SimModule;
+		if ((SimModule ? SimModule->GetSimType() : NAME_None) != NetStateModuleTypes[NodeIndex])
+		{
+			return false;
+		}
+	}
+
+	for (int32 EntryIndex = 0; EntryIndex < ModuleDatas.Num(); ++EntryIndex)
+	{
+		TSharedPtr<FModuleNetData>& Data = ModuleDatas[EntryIndex];
+		const FNetStateEntry& Entry = NetStateEntries[EntryIndex];
+		if (Data && Data->GetSimType() == Entry.NetDataType && Data->SimArrayIndex == Entry.SimArrayIndex && FModuleNetData::CanReuse(Data))
+		{
+			continue;
+		}
+
+		// The state history can share this object, so FillNetState must not write into it.
+		Data = SimulationModuleTree[Entry.SimArrayIndex].SimModule->GenerateNetData(Entry.SimArrayIndex);
+		if (!Data)
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 void FSimModuleTree::SetNetState(Chaos::FModuleNetDataArray& ModuleDatas)
@@ -599,7 +640,8 @@ void FSimModuleTree::SetNetState(Chaos::FModuleNetDataArray& ModuleDatas)
 		return;
 	}
 
-	//Always Regenerate Replication Structure to use unique data per ReplicationStructure
+	// FillNetState writes into every entry, so no entry can share its object with the state history.
+	if (!ReuseNetState(ModuleDatas))
 	{
 		GenerateReplicationStructure(ModuleDatas);
 	}

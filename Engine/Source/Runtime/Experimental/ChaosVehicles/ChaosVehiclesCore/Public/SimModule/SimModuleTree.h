@@ -251,6 +251,25 @@ namespace Chaos
 		UE_API void UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle, bool bWake);
 		UE_API void UpdateVehicleState(Chaos::FPBDRigidParticleHandle* RootParticle);
 
+		/**
+		 * Replace each entry that cannot be reused with a new object. Return false if ModuleDatas does not match the
+		 * structure that GenerateReplicationStructure gives for the current tree.
+		 */
+		UE_API bool ReuseNetState(Chaos::FModuleNetDataArray& ModuleDatas);
+
+		struct FNetStateEntry
+		{
+			FName NetDataType;
+			int32 SimArrayIndex;
+		};
+
+		/**
+		 * The module type at each node and the resulting network data entries, from the last GenerateReplicationStructure.
+		 * GenerateNetData returns the same type for the same module type, so equal module types give equal entries.
+		 */
+		TArray<FName> NetStateModuleTypes;
+		TArray<FNetStateEntry> NetStateEntries;
+
 		TArray<FSimModuleNode> SimulationModuleTree;
 		TArray<int> FreeList;
 

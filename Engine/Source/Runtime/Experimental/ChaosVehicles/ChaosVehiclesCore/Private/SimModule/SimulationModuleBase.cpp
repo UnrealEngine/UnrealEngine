@@ -5,11 +5,33 @@
 #include "SimModule/SimModuleTree.h"
 #include "SimModule/DeferredForcesModular.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
+#include "HAL/IConsoleManager.h"
+
+#include <atomic>
 
 DEFINE_LOG_CATEGORY(LogSimulationModule);
 
+bool bModularVehicle_NetworkData_Reuse = true;
+FAutoConsoleVariableRef CVarModularVehicleNetworkDataReuse(
+	TEXT("p.ModularVehicle.NetworkData.Reuse"),
+	bModularVehicle_NetworkData_Reuse,
+	TEXT("Reuse module network data that the state history owns alone, instead of allocating it on every recorded step. Applies only to types whose SupportsReuse() returns true."));
+
 namespace Chaos
 {
+
+bool FModuleNetData::CanReuse(const TSharedPtr<FModuleNetData>& Data)
+{
+	if (!bModularVehicle_NetworkData_Reuse || !Data.IsValid() || !Data->SupportsReuse() || !Data.IsUnique())
+	{
+		return false;
+	}
+
+	// IsUnique reads the reference count with relaxed ordering. The fence orders the writes of the caller after the
+	// reads of the thread that released the last other reference.
+	std::atomic_thread_fence(std::memory_order_acquire);
+	return true;
+}
 
 void ISimulationModuleBase::AddLocalForceAtPosition(const FVector& Force, const FVector& Position, bool bAllowSubstepping, bool bIsLocalForce, bool bLevelSlope, const FColor& DebugColorIn)
 {

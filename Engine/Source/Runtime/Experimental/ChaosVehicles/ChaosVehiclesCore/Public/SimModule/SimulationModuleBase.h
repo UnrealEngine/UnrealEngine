@@ -584,6 +584,24 @@ namespace Chaos
 		/** Returns false if this module diverged enough to resim. Requires np2.Resim.CompareStateToTriggerRewind, or the equivalent per-actor override. */
 		virtual bool CompareData(const FModuleNetData& PredictedData) const { return true; }
 
+		/**
+		 * Return true if CopyFrom copies every member and FillNetState writes every member. The state history then reuses
+		 * objects that it owns alone, instead of allocating new objects on every recorded step.
+		 */
+		virtual bool SupportsReuse() const { return false; }
+
+		/**
+		 * Copy the members of Source, which has the same type and SimArrayIndex. Called only if SupportsReuse() returns true.
+		 * A type that returns true from SupportsReuse() must override this, even with an empty body when it has no members.
+		 */
+		virtual void CopyFrom(const FModuleNetData& Source)
+		{
+			checkNoEntry();
+		}
+
+		/** Return true if Data supports reuse and holds the only reference to its object, so the caller can write into the object. */
+		UE_API static bool CanReuse(const TSharedPtr<FModuleNetData>& Data);
+
 		int SimArrayIndex = -1;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
