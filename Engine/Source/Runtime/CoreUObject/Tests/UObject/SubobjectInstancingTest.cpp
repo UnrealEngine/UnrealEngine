@@ -3,6 +3,7 @@
 #if WITH_TESTS
 
 #include "SubobjectInstancingTest.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/UnversionedPropertySerializationInternal.h"
@@ -343,6 +344,15 @@ namespace SubobjectInstancingTest::Private
 		NonNullableTransientInnerObjectProperty->SetObjectPropertyValue_InContainer(TestCDO, NonNullableTransientInnerDefaultSubobject);
 
 		return TestClass;
+	}
+
+	static UPackage* NewTestPackage()
+	{
+		static int32 TestPackageIndex = 0;
+		FString NewPackageName = FString::Printf(TEXT("/Temp/SubobjectInstancingTest_Package%d"), ++TestPackageIndex);
+
+		UPackage* TestPackage = NewObject<UPackage>(nullptr, *NewPackageName, RF_Transient);
+		return TestPackage;
 	}
 
 	void RunSubobjectInstancingTests_Base(UClass* InstancingTestClass)
@@ -2898,6 +2908,12 @@ namespace SubobjectInstancingTest::Private
 		}
 	}
 
+	static UObject* NewTestSubobjectArchetype(const TCHAR* Name)
+	{
+		UClass* TestClass = NewTestClass<UClass>(USubobjectInstancingTestObject::StaticClass());
+		return NewObject<USubobjectInstancingTestObject>(TestClass->GetDefaultObject(), Name, RF_Public | RF_ArchetypeObject);
+	}
+
 	void RunSubobjectInstancingTests_Other(UClass* InstancingTestClass)
 	{
 		SECTION("StaticDuplicateObject() instancing")
@@ -3093,6 +3109,18 @@ namespace SubobjectInstancingTest::Private
 			CHECK(OuterObject->InnerObject != ClassDefaultSubobject);
 			CHECK(OuterObject->InnerObject->IsInOuter(OuterObject));
 		}
+	}
+
+	void RunSubobjectInstancingTests_Validation(UClass* InstancingTestClass)
+	{
+		// Set console variables required for testing (in case they are switched off by default via config).
+		static IConsoleVariable* CVar_EnableDiscardOfRebasedInstancedSubobjects = IConsoleManager::Get().FindConsoleVariable(TEXT("s.EnableDiscardOfRebasedInstancedSubobjects"));
+		REQUIRE(CVar_EnableDiscardOfRebasedInstancedSubobjects != nullptr);
+		TGuardConsoleVariable<bool> CVar_EnableDiscardOfRebasedInstancedSubobjects_Scoped(CVar_EnableDiscardOfRebasedInstancedSubobjects, true);
+
+		static IConsoleVariable* CVar_EnableDuplicateOfForeignDefaultSubobjects = IConsoleManager::Get().FindConsoleVariable(TEXT("s.EnableDuplicateOfForeignDefaultSubobjects"));
+		REQUIRE(CVar_EnableDuplicateOfForeignDefaultSubobjects != nullptr);
+		TGuardConsoleVariable<bool> CVar_EnableDuplicateOfForeignDefaultSubobjects_Scoped(CVar_EnableDuplicateOfForeignDefaultSubobjects, true);
 
 		// Simulates loading an object that was saved before the default subobject that its archetype holds for an instanced property
 		// changed type: classic delta serialization leaves the loaded instance containing, and referencing, a subobject of the old
@@ -3285,6 +3313,689 @@ namespace SubobjectInstancingTest::Private
 			}
 
 			CHECK(ControlObject->TransientInnerObjectFromType == ControlSubobject);
+		}
+
+		// An instanced property whose owner's archetype holds no default basis for it has nothing to instance from but the foreign
+		// template, and normal instancing would leave the reference in place. That is a genuine alias on any owner type, so the
+		// template is expected to be duplicated into the owner's graph.
+		SECTION("Instanced reference to a subobject archetype owned by another package with no default basis")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("InstancedForeignTemplate"));
+
+			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
+			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
+
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			UObject* NewValue = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::CausesInstancing);
+			REQUIRE(NewValue != nullptr);
+			CHECK(NewValue != ForeignTemplate);
+			CHECK(NewValue->GetOuter() == OwnerObject);
+			CHECK(NewValue->GetClass() == ForeignTemplate->GetClass());
+		}
+
+		// Companion to the case above, where the owner's archetype does hold a default basis for the property (e.g. - a stale reference
+		// that survived a change to the owner's class). Instancing constructs the value from that basis and discards the current value
+		// on its own, so the fixup has to stay out of the way: the result is an instance of the basis, not a copy of the foreign template.
+		SECTION("Instanced reference to a subobject archetype owned by another package with a default basis on the owner's archetype")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* OwnerArchetype = OwnerObject->GetArchetype();
+			REQUIRE(OwnerArchetype != nullptr);
+
+			const FName SlotName = MakeUniqueObjectName(OwnerArchetype, USubobjectInstancingTestObject::StaticClass(), TEXT("InstancedBasisSlot"));
+			USubobjectInstancingTestObject* SubObjectTemplate = NewObject<USubobjectInstancingTestObject>(OwnerArchetype, SlotName, RF_Public | RF_ArchetypeObject);
+			ON_SCOPE_EXIT
+			{
+				SubObjectTemplate->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+			};
+
+			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestObject::StaticClass());
+			REQUIRE(TemplateClass != nullptr);
+			UObject* ForeignTemplate = NewObject<USubobjectInstancingTestObject>(TemplateClass->GetDefaultObject(), SlotName, RF_Public | RF_ArchetypeObject);
+
+			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
+			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			UObject* NewValue = InstanceGraph.InstancePropertyValue(SubObjectTemplate, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::CausesInstancing);
+			REQUIRE(NewValue != nullptr);
+			CHECK(NewValue != ForeignTemplate);
+			CHECK(NewValue->IsIn(OwnerObject));
+			CHECK(NewValue->GetFName() == SlotName);
+			CHECK(NewValue->GetArchetype() == SubObjectTemplate);
+		}
+
+		// Same as the instanced case with no default basis, but for a value whose class is DefaultToInstanced. The class makes the value
+		// instanced even though the property does not, so it is expected to be duplicated on any owner type as well.
+		SECTION("DefaultToInstanced reference to a subobject archetype owned by another package with no default basis")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+
+			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestObject::StaticClass());
+			REQUIRE(TemplateClass != nullptr);
+			UObject* ForeignTemplate = NewObject<USubobjectInstancingDefaultToInstancedTestObject>(TemplateClass->GetDefaultObject(), TEXT("DefaultToInstancedForeignTemplate"), RF_Public | RF_ArchetypeObject);
+
+			REQUIRE(ForeignTemplate->GetClass()->HasAnyClassFlags(CLASS_DefaultToInstanced));
+			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
+			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
+
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			UObject* NewValue = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+			REQUIRE(NewValue != nullptr);
+			CHECK(NewValue != ForeignTemplate);
+			CHECK(NewValue->GetOuter() == OwnerObject);
+			CHECK(NewValue->GetClass() == ForeignTemplate->GetClass());
+		}
+
+		// Same as the instanced case with a default basis, but for a DefaultToInstanced value: instancing resolves it to the basis
+		// on its own, so the fixup has to stay out of the way.
+		SECTION("DefaultToInstanced reference to a subobject archetype owned by another package with a default basis on the owner's archetype")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* OwnerArchetype = OwnerObject->GetArchetype();
+			REQUIRE(OwnerArchetype != nullptr);
+
+			const FName SlotName = MakeUniqueObjectName(OwnerArchetype, USubobjectInstancingDefaultToInstancedTestObject::StaticClass(), TEXT("DefaultToInstancedBasisSlot"));
+			USubobjectInstancingDefaultToInstancedTestObject* SubObjectTemplate = NewObject<USubobjectInstancingDefaultToInstancedTestObject>(OwnerArchetype, SlotName, RF_Public | RF_ArchetypeObject);
+			ON_SCOPE_EXIT
+			{
+				SubObjectTemplate->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+			};
+
+			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestObject::StaticClass());
+			REQUIRE(TemplateClass != nullptr);
+			UObject* ForeignTemplate = NewObject<USubobjectInstancingDefaultToInstancedTestObject>(TemplateClass->GetDefaultObject(), SlotName, RF_Public | RF_ArchetypeObject);
+
+			REQUIRE(ForeignTemplate->GetClass()->HasAnyClassFlags(CLASS_DefaultToInstanced));
+			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
+			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			UObject* NewValue = InstanceGraph.InstancePropertyValue(SubObjectTemplate, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+			REQUIRE(NewValue != nullptr);
+			CHECK(NewValue != ForeignTemplate);
+			CHECK(NewValue->IsIn(OwnerObject));
+			CHECK(NewValue->GetFName() == SlotName);
+			CHECK(NewValue->GetArchetype() == SubObjectTemplate);
+		}
+
+		// A reference to a subobject archetype rooted in an unrelated object graph cannot serve as the owner's default basis for
+		// the property. On owner types that use dynamic subobject instancing, object values are expected to be unique to the owner,
+		// so instancing duplicates the referenced template into the owner's graph rather than leave every owner sharing one object
+		// at runtime. On all other owner types, a non-instanced object property is a plain reference by design, and the value is
+		// expected to be left as-is. The remaining uninstanced cases below follow the same split.
+		SECTION("Uninstanced reference to a subobject archetype owned by another package")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("ForeignTemplate"));
+
+			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
+			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
+
+			// On dynamic owners, duplicating the reference warns that the fixup ran. That is the behavior under test here, so keep
+			// the warning out of the log, where anything scraping test output would otherwise read it as a failure.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			UObject* NewValue = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+			REQUIRE(NewValue != nullptr);
+
+			if (InstancingTestClass->ShouldUseDynamicSubobjectInstancing())
+			{
+				// The owner ends up with its own copy of the same type, rather than continuing to alias the foreign template.
+				CHECK(NewValue != ForeignTemplate);
+				CHECK(NewValue->GetOuter() == OwnerObject);
+				CHECK(NewValue->GetClass() == ForeignTemplate->GetClass());
+			}
+			else
+			{
+				CHECK(NewValue == ForeignTemplate);
+			}
+		}
+
+		// A template living in the owner's own package is assumed to be part of the same authored graph - a prefab referencing its
+		// own sub-templates, for example - rather than a foreign alias. Those should be left alone.
+		SECTION("Uninstanced reference to a subobject archetype owned by the same package")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("SamePackageTemplate"));
+
+			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
+			REQUIRE(ForeignTemplate->GetPackage() == OwnerObject->GetPackage());
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			CHECK(InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None) == ForeignTemplate);
+		}
+
+		// A template that already lives under the owner is by definition not foreign to it, so there is nothing to duplicate.
+		// Note that several of the predicate's gates independently reject this shape - the containment exemption, the
+		// free-standing template check, and the same-package check all catch it - so this covers the outcome rather than
+		// pinning down which gate produced it.
+		SECTION("Uninstanced reference to a subobject already owned by the instancing owner")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+
+			// RF_ArchetypeObject alone does not make a template: IsTemplateForSubobjects() walks the outer chain for
+			// RF_ClassDefaultObject/RF_DefaultSubObject/RF_InheritableComponentTemplate, and a plain instance outer carries
+			// none of them. RF_DefaultSubObject keeps the value from being rejected on the template check before any of the
+			// gates that actually concern an owned value are reached.
+			UObject* OwnedValue = NewObject<USubobjectInstancingTestObject>(OwnerObject, TEXT("OwnedValue"), RF_Public | RF_ArchetypeObject | RF_DefaultSubObject);
+			REQUIRE(OwnedValue->IsTemplateForSubobjects());
+			REQUIRE(OwnedValue->IsIn(OwnerObject));
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			CHECK(InstanceGraph.InstancePropertyValue(nullptr, OwnedValue, OwnerObject, EInstancePropertyValueFlags::None) == OwnedValue);
+		}
+
+		// Only archetypes are in scope. A reference to a live instance is an ordinary cross-object reference, not a shared template,
+		// so duplicating it would change meaning rather than preserve it.
+		SECTION("Uninstanced reference to a non-template value")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* InstanceValue = NewObject<USubobjectInstancingTestObject>(GetTransientPackage(), TEXT("NonTemplateValue"), RF_Public);
+
+			REQUIRE(!InstanceValue->IsTemplateForSubobjects());
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			CHECK(InstanceGraph.InstancePropertyValue(nullptr, InstanceValue, OwnerObject, EInstancePropertyValueFlags::None) == InstanceValue);
+		}
+
+		// The fixup repairs what is already on disk, so it is confined to the load path. Construction and duplication build their
+		// references deliberately and must not be rewritten underneath the caller.
+		SECTION("Uninstanced reference to a subobject archetype outside of a loading scope")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("NotLoadingTemplate"));
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+
+			CHECK(InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None) == ForeignTemplate);
+		}
+
+		// DoNotCreateNewInstance is the caller stating that no new objects may be constructed on this path, which the fixup has to
+		// honor even though the reference does qualify as foreign.
+		SECTION("Uninstanced reference to a subobject archetype with instancing suppressed")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("SuppressedTemplate"));
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			CHECK(InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::DoNotCreateNewInstance) == ForeignTemplate);
+		}
+
+		// Several properties on the same owner can reference one foreign template. On dynamic owners, a reference to a foreign
+		// template is not a shared reference, since it is not allowed to be one, so each reference is repaired with its own copy.
+		// On other owner types, both are left referencing the template.
+		SECTION("Repeated uninstanced references to the same subobject archetype")
+		{
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("SharedTemplate"));
+
+			// On dynamic owners, both calls warn that the fixup ran, so keep those out of the log for the same reason as above.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			UObject* FirstValue = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+			UObject* SecondValue = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+
+			REQUIRE(FirstValue != nullptr);
+			REQUIRE(SecondValue != nullptr);
+
+			if (InstancingTestClass->ShouldUseDynamicSubobjectInstancing())
+			{
+				CHECK(FirstValue != ForeignTemplate);
+				CHECK(SecondValue != ForeignTemplate);
+				CHECK(FirstValue != SecondValue);
+				CHECK(FirstValue->IsIn(OwnerObject));
+				CHECK(SecondValue->IsIn(OwnerObject));
+			}
+			else
+			{
+				CHECK(FirstValue == ForeignTemplate);
+				CHECK(SecondValue == ForeignTemplate);
+			}
+		}
+
+		// Example use case - a transient property is not serialized, so at load time it still holds the initialized value,
+		// which is a reference to a (foreign) archetype owned by a CDO. This reference is valid, however, and should be
+		// instanced normally, because it is reachable from the owner's archetype chain, which is a condition for bypass.
+		SECTION("Uninstanced reference to a class default subobject reachable from the owner's archetype chain")
+		{
+			// The values below are hung off the class defaults, so this uses a class of its own rather than the pass's class, whose
+			// defaults are shared by every section of this test case. It still has to opt into dynamic subobject instancing, since
+			// the class default data case in InstancePropertyValue() only runs for those owners.
+			UClass* LocalClass = FSubobjectInstancingTestUtils::CreateDynamicallyInstancedTestClass(USubobjectInstancingTestOuterObject::StaticClass());
+			REQUIRE(LocalClass != nullptr);
+			REQUIRE(LocalClass->ShouldUseDynamicSubobjectInstancing());
+
+			UObject* LocalClassDefaults = LocalClass->GetDefaultObject();
+			REQUIRE(LocalClassDefaults != nullptr);
+
+			UObject* DefaultBasis = NewObject<USubobjectInstancingTestObject>(LocalClassDefaults, TEXT("DefaultBasis"), RF_Public | RF_ArchetypeObject);
+			UObject* TransientDefault = NewObject<USubobjectInstancingTestObject>(LocalClassDefaults, TEXT("TransientDefault"), RF_Public | RF_ArchetypeObject);
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), LocalClass, NAME_None, RF_Public);
+
+			// Both values hang off the class defaults, which is also what the owner's archetype resolves to - that is the
+			// shape the class default data case in InstancePropertyValue() keys on.
+			REQUIRE(TransientDefault->IsTemplateForSubobjects());
+			REQUIRE(TransientDefault->GetOuter() == LocalClassDefaults);
+			REQUIRE(DefaultBasis->GetOuter() == LocalClassDefaults);
+			REQUIRE(OwnerObject->GetArchetype() == LocalClassDefaults);
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			UObject* NewValue = InstanceGraph.InstancePropertyValue(DefaultBasis, TransientDefault, OwnerObject, EInstancePropertyValueFlags::None);
+
+			REQUIRE(NewValue != nullptr);
+
+			// Normal instancing constructs this value from the default basis, so it resolves to that basis as its archetype. Had the
+			// fixup run instead, its copy of the current value would have taken a unique name and resolved to the class CDO.
+			CHECK(NewValue->GetArchetype() == DefaultBasis);
+
+			// Leaving the fixup out of the way is only half of it - the value still has to end up instanced rather than
+			// aliasing the archetype the class default data pointed at.
+			CHECK(NewValue != TransientDefault);
+			CHECK(NewValue->IsIn(OwnerObject));
+		}
+
+		// On dynamic owners, the duplicate has to end up with the same flags an instanced subobject would have been constructed with:
+		// the owner's propagated flags are set on it, and a transient template stays transient so that duplicating it cannot produce
+		// something that gets saved. Flags the owner does not propagate are not carried over from the template. On other owner
+		// types, there is no duplicate, and the template is left as-is.
+		SECTION("Uninstanced reference duplicated into an owner is flagged like an instanced subobject")
+		{
+			// On dynamic owners, both cases below duplicate, and duplicating warns. Keep those out of the log for the same reason as above.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestObject::StaticClass());
+			REQUIRE(TemplateClass != nullptr);
+
+			// An RF_Transient owner has to impose transience on the duplicate even though the template is not transient.
+			{
+				USubobjectInstancingTestOuterObject* TransientOwner = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public | RF_Transient);
+				UObject* PersistentTemplate = NewObject<USubobjectInstancingTestObject>(TemplateClass->GetDefaultObject(), TEXT("PersistentTemplate"), RF_Public | RF_ArchetypeObject);
+				REQUIRE(!PersistentTemplate->HasAnyFlags(RF_Transient));
+
+				FObjectInstancingGraph InstanceGraph;
+				InstanceGraph.SetDestinationRoot(TransientOwner);
+				InstanceGraph.SetLoadingObject(true);
+
+				UObject* NewValue = InstanceGraph.InstancePropertyValue(nullptr, PersistentTemplate, TransientOwner, EInstancePropertyValueFlags::None);
+				REQUIRE(NewValue != nullptr);
+
+				if (InstancingTestClass->ShouldUseDynamicSubobjectInstancing())
+				{
+					REQUIRE(NewValue != PersistentTemplate);
+
+					CHECK(NewValue->HasAnyFlags(RF_Transient));
+					CHECK(NewValue->HasAnyFlags(RF_Public));
+				}
+				else
+				{
+					CHECK(NewValue == PersistentTemplate);
+				}
+			}
+
+			// A transient template must not lose its transience by being duplicated under an owner that is saved.
+			{
+				USubobjectInstancingTestOuterObject* PersistentOwner = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+				UObject* TransientTemplate = NewObject<USubobjectInstancingTestObject>(TemplateClass->GetDefaultObject(), TEXT("TransientTemplate"), RF_Public | RF_ArchetypeObject | RF_Transient);
+				REQUIRE(!PersistentOwner->HasAnyFlags(RF_Transient));
+
+				FObjectInstancingGraph InstanceGraph;
+				InstanceGraph.SetDestinationRoot(PersistentOwner);
+				InstanceGraph.SetLoadingObject(true);
+
+				UObject* NewValue = InstanceGraph.InstancePropertyValue(nullptr, TransientTemplate, PersistentOwner, EInstancePropertyValueFlags::None);
+				REQUIRE(NewValue != nullptr);
+
+				if (InstancingTestClass->ShouldUseDynamicSubobjectInstancing())
+				{
+					REQUIRE(NewValue != TransientTemplate);
+
+					CHECK(NewValue->HasAnyFlags(RF_Transient));
+
+					// The owner is not an archetype, so it does not propagate RF_ArchetypeObject and the template's copy of it
+					// must not leak through: the duplicate is an instance under the owner, not a template in its own right.
+					CHECK(!NewValue->HasAnyFlags(RF_ArchetypeObject));
+				}
+				else
+				{
+					CHECK(NewValue == TransientTemplate);
+				}
+			}
+		}
+
+		// On dynamic owners, duplicating a template copies everything under it. A second property referencing one of those nested
+		// templates is repaired with its own copy rather than resolving into the parent's duplicate. Neither reference was allowed to
+		// be shared in the first place, so no identity is lost, and both copies carry the nested template's data. On other owner
+		// types, both references are left as-is.
+		SECTION("Uninstanced reference to a nested subobject of an already-duplicated template")
+		{
+			// On dynamic owners, both calls duplicate, and duplicating warns. Keep those out of the log for the same reason as above.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+
+			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestDirectlyNestedObject::StaticClass());
+			REQUIRE(TemplateClass != nullptr);
+			USubobjectInstancingTestDirectlyNestedObject* ForeignTemplate = NewObject<USubobjectInstancingTestDirectlyNestedObject>(TemplateClass->GetDefaultObject(), TEXT("NestingTemplate"), RF_Public | RF_ArchetypeObject);
+			USubobjectInstancingTestObject* NestedTemplate = NewObject<USubobjectInstancingTestObject>(ForeignTemplate, TEXT("NestedTemplate"), RF_Public | RF_ArchetypeObject);
+
+			// Duplication is serialization based, so the nested object is only carried across if something actually
+			// references it. Hanging it off the outer alone is not enough.
+			ForeignTemplate->InnerObject = NestedTemplate;
+
+			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
+			REQUIRE(NestedTemplate->IsTemplateForSubobjects());
+			REQUIRE(NestedTemplate->IsIn(ForeignTemplate));
+			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			// On dynamic owners, the root template duplicates, and StaticDuplicateObject copies everything under it, so the
+			// duplicate carries its own nested copy.
+			UObject* DuplicatedRoot = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+			REQUIRE(DuplicatedRoot != nullptr);
+
+			if (InstancingTestClass->ShouldUseDynamicSubobjectInstancing())
+			{
+				REQUIRE(DuplicatedRoot != ForeignTemplate);
+
+				UObject* NestedCopy = StaticFindObjectFast(UObject::StaticClass(), DuplicatedRoot, TEXT("NestedTemplate"));
+				REQUIRE(NestedCopy != nullptr);
+				REQUIRE(NestedCopy != NestedTemplate);
+
+				// A second property referencing the nested template gets its own copy, directly under the owner.
+				UObject* NestedValue = InstanceGraph.InstancePropertyValue(nullptr, NestedTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+				REQUIRE(NestedValue != nullptr);
+				CHECK(NestedValue != NestedTemplate);
+				CHECK(NestedValue != NestedCopy);
+				CHECK(NestedValue->GetOuter() == OwnerObject);
+			}
+			else
+			{
+				CHECK(DuplicatedRoot == ForeignTemplate);
+
+				UObject* NestedValue = InstanceGraph.InstancePropertyValue(nullptr, NestedTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+				CHECK(NestedValue == NestedTemplate);
+			}
+		}
+
+		// Companion to the case above, for a foreign template whose name collides with a basis on the owner's archetype. On dynamic
+		// owners, the duplicate takes a unique name, which leaves the basis and its slot alone. That matters because a property that
+		// was never overridden still refers to the basis directly and has to instance from it, rather than adopt our copy of an
+		// unrelated template that merely shares its name. On other owner types, the foreign reference is left as-is, and the basis
+		// is expected to instance normally either way.
+		SECTION("Duplicate leaves the basis slot alone")
+		{
+			// Duplicating warns on dynamic owners. Keep that out of the log as above.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* OwnerArchetype = OwnerObject->GetArchetype();
+			REQUIRE(OwnerArchetype != nullptr);
+
+			// The basis lives under the owner's archetype and shares a name with the foreign value, so the duplicate has a slot
+			// it could collide with. It carries a same-named child too, so the keying of nested copies is observable. The shared
+			// name is generated rather than fixed: the archetype is the class CDO, which outlives this section.
+			const FName SlotName = MakeUniqueObjectName(OwnerArchetype, USubobjectInstancingTestDirectlyNestedObject::StaticClass(), TEXT("SlotName"));
+			USubobjectInstancingTestDirectlyNestedObject* SubObjectTemplate = NewObject<USubobjectInstancingTestDirectlyNestedObject>(OwnerArchetype, SlotName, RF_Public | RF_ArchetypeObject);
+			USubobjectInstancingTestObject* BasisNested = NewObject<USubobjectInstancingTestObject>(SubObjectTemplate, TEXT("NestedTemplate"), RF_Public | RF_ArchetypeObject);
+			SubObjectTemplate->InnerObject = BasisNested;
+
+			// Clean the basis off the archetype so it does not persist through remaining tests - that archetype is a CDO shared
+			// by every section of this test case.
+			ON_SCOPE_EXIT
+			{
+				SubObjectTemplate->InnerObject = nullptr;
+				SubObjectTemplate->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+			};
+
+			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestDirectlyNestedObject::StaticClass());
+			REQUIRE(TemplateClass != nullptr);
+			USubobjectInstancingTestDirectlyNestedObject* ForeignTemplate = NewObject<USubobjectInstancingTestDirectlyNestedObject>(TemplateClass->GetDefaultObject(), SlotName, RF_Public | RF_ArchetypeObject);
+			USubobjectInstancingTestObject* ForeignNested = NewObject<USubobjectInstancingTestObject>(ForeignTemplate, TEXT("NestedTemplate"), RF_Public | RF_ArchetypeObject);
+			ForeignTemplate->InnerObject = ForeignNested;
+
+			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
+			REQUIRE(ForeignTemplate->GetFName() == SubObjectTemplate->GetFName());
+			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			UObject* DuplicatedRoot = InstanceGraph.InstancePropertyValue(SubObjectTemplate, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+			REQUIRE(DuplicatedRoot != nullptr);
+
+			const bool bExpectDuplicate = InstancingTestClass->ShouldUseDynamicSubobjectInstancing();
+			if (bExpectDuplicate)
+			{
+				REQUIRE(DuplicatedRoot != ForeignTemplate);
+
+				// The duplicate does not take the basis name, so it does not resolve to the basis as its archetype.
+				CHECK(DuplicatedRoot->GetFName() != SlotName);
+				CHECK(DuplicatedRoot->GetArchetype() != SubObjectTemplate);
+
+				// It carries its own copy of the foreign template's child, not the basis's.
+				UObject* NestedCopy = StaticFindObjectFast(UObject::StaticClass(), DuplicatedRoot, TEXT("NestedTemplate"));
+				REQUIRE(NestedCopy != nullptr);
+				CHECK(NestedCopy != ForeignNested);
+				CHECK(NestedCopy != BasisNested);
+			}
+			else
+			{
+				CHECK(DuplicatedRoot == ForeignTemplate);
+			}
+
+			// A property that was never overridden still holds the basis, so it has to instance from that basis rather than resolve
+			// to the duplicate. Paired with the section below, this also shows the outcome does not depend on instancing order.
+			UObject* BasisValue = InstanceGraph.InstancePropertyValue(SubObjectTemplate, SubObjectTemplate, OwnerObject, EInstancePropertyValueFlags::CausesInstancing);
+			REQUIRE(BasisValue != nullptr);
+			CHECK(BasisValue != DuplicatedRoot);
+			CHECK(BasisValue->GetFName() == SlotName);
+			CHECK(BasisValue->GetArchetype() == SubObjectTemplate);
+
+			UObject* SecondRoot = InstanceGraph.InstancePropertyValue(SubObjectTemplate, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+			REQUIRE(SecondRoot != nullptr);
+			if (bExpectDuplicate)
+			{
+				// A second reference to the same foreign template gets its own copy, which also stays clear of the basis name.
+				CHECK(SecondRoot != DuplicatedRoot);
+				CHECK(SecondRoot->GetFName() != SlotName);
+			}
+			else
+			{
+				CHECK(SecondRoot == ForeignTemplate);
+			}
+			CHECK(StaticFindObjectFast(UObject::StaticClass(), OwnerObject, SlotName) == BasisValue);
+		}
+
+		// The reverse order of the case above: the basis is instanced for the owner before the foreign reference is resolved. The
+		// outcome has to be the same either way - on dynamic owners the duplicate takes a unique name, on other owner types the
+		// foreign reference is left as-is, and in both cases the basis instance is left alone.
+		SECTION("Duplicate does not take the basis name from an instance already made from it")
+		{
+			// Duplicating warns on dynamic owners. Keep that out of the log as above.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+			USubobjectInstancingTestOuterObject* OwnerObject = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			UObject* OwnerArchetype = OwnerObject->GetArchetype();
+			REQUIRE(OwnerArchetype != nullptr);
+
+			// As above, the shared name is generated because the archetype is a class CDO that outlives this section.
+			const FName SlotName = MakeUniqueObjectName(OwnerArchetype, USubobjectInstancingTestDirectlyNestedObject::StaticClass(), TEXT("BasisFirstSlot"));
+			USubobjectInstancingTestDirectlyNestedObject* SubObjectTemplate = NewObject<USubobjectInstancingTestDirectlyNestedObject>(OwnerArchetype, SlotName, RF_Public | RF_ArchetypeObject);
+			ON_SCOPE_EXIT
+			{
+				SubObjectTemplate->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+			};
+
+			UClass* TemplateClass = NewTestClass<UClass>(USubobjectInstancingTestDirectlyNestedObject::StaticClass());
+			REQUIRE(TemplateClass != nullptr);
+			USubobjectInstancingTestDirectlyNestedObject* ForeignTemplate = NewObject<USubobjectInstancingTestDirectlyNestedObject>(TemplateClass->GetDefaultObject(), SlotName, RF_Public | RF_ArchetypeObject);
+			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
+			REQUIRE(ForeignTemplate->GetPackage() != OwnerObject->GetPackage());
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerObject);
+			InstanceGraph.SetLoadingObject(true);
+
+			// The property that was never overridden is instanced first, so the basis name is taken by a real instance of it.
+			UObject* BasisValue = InstanceGraph.InstancePropertyValue(SubObjectTemplate, SubObjectTemplate, OwnerObject, EInstancePropertyValueFlags::CausesInstancing);
+			REQUIRE(BasisValue != nullptr);
+			REQUIRE(BasisValue->GetFName() == SlotName);
+			REQUIRE(BasisValue->GetArchetype() == SubObjectTemplate);
+
+			// The foreign reference is then resolved - duplicated under a unique name on dynamic owners, or left as-is otherwise -
+			// leaving the basis instance in place.
+			UObject* DuplicatedRoot = InstanceGraph.InstancePropertyValue(SubObjectTemplate, ForeignTemplate, OwnerObject, EInstancePropertyValueFlags::None);
+			REQUIRE(DuplicatedRoot != nullptr);
+			if (InstancingTestClass->ShouldUseDynamicSubobjectInstancing())
+			{
+				REQUIRE(DuplicatedRoot != ForeignTemplate);
+				CHECK(DuplicatedRoot != BasisValue);
+				CHECK(DuplicatedRoot->GetFName() != SlotName);
+				CHECK(DuplicatedRoot->IsIn(OwnerObject));
+			}
+			else
+			{
+				CHECK(DuplicatedRoot == ForeignTemplate);
+			}
+
+			// The instance made from the basis still holds its name and archetype.
+			CHECK(BasisValue->GetFName() == SlotName);
+			CHECK(BasisValue->GetArchetype() == SubObjectTemplate);
+			CHECK(StaticFindObjectFast(UObject::StaticClass(), OwnerObject, SlotName) == BasisValue);
+		}
+
+		// One graph can instance more than one owner. On dynamic owners, each has to end up with its own copy under its own scope;
+		// handing the second owner the first owner's subobject would be exactly the cross-owner alias this fixup exists to remove.
+		// On other owner types, both are left sharing the template by reference, which is the legacy behavior.
+		SECTION("Foreign template referenced by two owners sharing one graph")
+		{
+			// Duplicating warns on dynamic owners. Keep that out of the log as above.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+			UPackage* OwnerPackage = NewTestPackage();
+			USubobjectInstancingTestOuterObject* OwnerA = NewObject<USubobjectInstancingTestOuterObject>(OwnerPackage, InstancingTestClass, NAME_None, RF_Public);
+			USubobjectInstancingTestOuterObject* OwnerB = NewObject<USubobjectInstancingTestOuterObject>(OwnerPackage, InstancingTestClass, NAME_None, RF_Public);
+
+			UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("SharedForeignTemplate"));
+			REQUIRE(ForeignTemplate->IsTemplateForSubobjects());
+			REQUIRE(ForeignTemplate->GetPackage() != OwnerA->GetPackage());
+
+			FObjectInstancingGraph InstanceGraph;
+			InstanceGraph.SetDestinationRoot(OwnerA);
+			InstanceGraph.SetLoadingObject(true);
+
+			UObject* CopyA = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerA, EInstancePropertyValueFlags::None);
+			UObject* CopyB = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerB, EInstancePropertyValueFlags::None);
+			REQUIRE(CopyA != nullptr);
+			REQUIRE(CopyB != nullptr);
+
+			if (InstancingTestClass->ShouldUseDynamicSubobjectInstancing())
+			{
+				CHECK(CopyA != ForeignTemplate);
+				CHECK(CopyA->IsIn(OwnerA));
+				CHECK(CopyB != CopyA);
+				CHECK(CopyB->IsIn(OwnerB));
+			}
+			else
+			{
+				CHECK(CopyA == ForeignTemplate);
+				CHECK(CopyB == ForeignTemplate);
+			}
+		}
+
+		// AllowSelfReference marks properties that may legitimately point back at their own owner, and the predicate does not
+		// inspect the flag at all. A value that is the owner is still left alone - several of the gates independently reject
+		// that shape, so this covers the outcome rather than pinning which one. Worth knowing that the containment exemption
+		// is not among them: IsIn() walks the outer chain, and an object is not in itself. On dynamic owners, a foreign template
+		// on such a property is still duplicated - the flag says the value may be self, not that the value must stay shared. On
+		// other owner types, it is left as-is, like any other uninstanced reference.
+		SECTION("Uninstanced reference on a property that allows self references")
+		{
+			// Duplicating warns on dynamic owners. Keep that out of the log as above.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+			// The owner has to be a template to test the self-referencing case, where it equates to the value being instanced.
+			USubobjectInstancingTestOuterObject* OwnerOuter = NewObject<USubobjectInstancingTestOuterObject>(NewTestPackage(), InstancingTestClass, NAME_None, RF_Public);
+			USubobjectInstancingTestOuterObject* OwnerTemplate = NewObject<USubobjectInstancingTestOuterObject>(OwnerOuter, InstancingTestClass, TEXT("OwnerTemplate"), RF_Public | RF_ArchetypeObject | RF_DefaultSubObject);
+			REQUIRE(OwnerTemplate->IsTemplateForSubobjects());
+
+			// A value that is the owner itself must come back untouched.
+			{
+				FObjectInstancingGraph InstanceGraph;
+				InstanceGraph.SetDestinationRoot(OwnerTemplate);
+				InstanceGraph.SetLoadingObject(true);
+
+				UObject* SelfValue = InstanceGraph.InstancePropertyValue(nullptr, OwnerTemplate, OwnerTemplate, EInstancePropertyValueFlags::AllowSelfReference);
+				CHECK(SelfValue == OwnerTemplate);
+			}
+
+			// A foreign template on the same kind of property is still repaired on dynamic owners: the flag does not exempt it.
+			{
+				UObject* ForeignTemplate = NewTestSubobjectArchetype(TEXT("SelfRefForeignTemplate"));
+				REQUIRE(ForeignTemplate->GetPackage() != OwnerTemplate->GetPackage());
+
+				FObjectInstancingGraph InstanceGraph;
+				InstanceGraph.SetDestinationRoot(OwnerTemplate);
+				InstanceGraph.SetLoadingObject(true);
+
+				UObject* NewValue = InstanceGraph.InstancePropertyValue(nullptr, ForeignTemplate, OwnerTemplate, EInstancePropertyValueFlags::AllowSelfReference);
+				REQUIRE(NewValue != nullptr);
+				if (InstancingTestClass->ShouldUseDynamicSubobjectInstancing())
+				{
+					CHECK(NewValue != ForeignTemplate);
+					CHECK(NewValue->IsIn(OwnerTemplate));
+				}
+				else
+				{
+					CHECK(NewValue == ForeignTemplate);
+				}
+			}
 		}
 	}
 
@@ -3482,8 +4193,9 @@ namespace SubobjectInstancingTest::Private
 		RunSubobjectInstancingTests_Deferred(InstancingTestClass);
 		RunSubobjectInstancingTests_SelfReferencing(InstancingTestClass);
 		RunSubobjectInstancingTests_NonNullable(InstancingTestClass);
-		RunSubobjectInstancingTests_Other(InstancingTestClass);
 		RunSubobjectInstancingTests_ImportExport(InstancingTestClass);
+		RunSubobjectInstancingTests_Validation(InstancingTestClass);
+		RunSubobjectInstancingTests_Other(InstancingTestClass);
 	}
 }
 

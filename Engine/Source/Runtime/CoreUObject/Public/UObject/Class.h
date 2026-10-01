@@ -5352,6 +5352,29 @@ private:
 	bool ShouldDiscardCurrentValue(UObject* SubObjectTemplate, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner, EInstancePropertyValueFlags Flags) const;
 
 	/**
+	 * Determines if the current value of a property references a subobject template from an unrelated object graph that instancing will not
+	 * replace on its own, in which case the referenced object should be duplicated into the owner's scope rather than left as a shared reference.
+	 *
+	 * @param	SubObjectTemplate	the archetype to find the corresponding instance for (can be NULL)
+	 * @param	CurrentValue		the reference currently assigned as the value for the property being instanced
+	 * @param	Owner				the object that owns the property currently being instanced
+	 * @param	Flags				reinstancing flags - see EInstancePropertyValueFlags
+	 *
+	 * @return	true if the current value should be replaced with a unique copy of the object it references (and if it is safe)
+	 */
+	bool ShouldDuplicateCurrentValue(UObject* SubObjectTemplate, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner, EInstancePropertyValueFlags Flags) const;
+
+	/**
+	 * Duplicates the current value into the owner's scope as a unique subobject. The copy is not registered with the instancing graph.
+	 * 
+	 * @param	CurrentValue		the reference currently assigned as the value for the property being instanced
+	 * @param	Owner				the object that owns the property currently being instanced
+	 * 
+	 * @return	A reference to a unique copy of CurrentValue constructed with Owner as its outer scope
+	 */
+	UObject* DuplicateCurrentValue(TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner);
+
+	/**
 	 * The root of the object tree that is the source used for instancing components;
 	 * - when placing an instance of an actor class, this would be the actor class default object
 	 * - when placing an instance of an archetype, this would be the archetype

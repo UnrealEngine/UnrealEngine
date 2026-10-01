@@ -14,6 +14,8 @@
 #include "UObject/Stack.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyBagRepository.h"
+#include "UObject/UObjectHash.h"
+#include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseHangDetection.h"
 
 #if WITH_EDITORONLY_DATA
@@ -155,6 +157,12 @@ static TAutoConsoleVariable<bool> CVarEnableDiscardOfRebasedInstancedSubobjects(
 	TEXT("s.EnableDiscardOfRebasedInstancedSubobjects"),
 	true,
 	TEXT("Enable/disable discarding a serialized subobject whose default object basis on the owner's archetype has changed type.")
+);
+
+static TAutoConsoleVariable<bool> CVarEnableDuplicateOfForeignDefaultSubobjects(
+	TEXT("s.EnableDuplicateOfForeignDefaultSubobjects"),
+	true,
+	TEXT("Enable/disable duplicating a serialized reference to a default subobject archetype owned by an unrelated object graph.")
 );
 
 /*-----------------------------------------------------------------------------
@@ -477,7 +485,42 @@ UObject* FObjectInstancingGraph::InstancePropertyValue(UObject* SubObjectTemplat
 	// reason we do this check first so that we have the right context for the current value below.
 	if (ShouldDiscardCurrentValue(SubObjectTemplate, CurrentValue, Owner, Flags))
 	{
+		UE_LOGF(LogUObjectGlobals, Warning,
+			"Discarding the serialized subobject %ls because its archetype no longer resolves to its current default subobject basis %ls.\n"
+			"The object will be replaced with a new instance of type %ls on load - any data that was serialized with the discarded object will be lost.\n"
+			"Resaving %ls will remove this warning and permanently discard the serialized subobject, along with any overridden values it may have saved.",
+			*CurrentValue->GetFullName(),
+			*SubObjectTemplate->GetFullName(),
+			*SubObjectTemplate->GetClass()->GetName(),
+			*CurrentValue->GetOutermost()->GetPathName());
+
 		CurrentValue = SubObjectTemplate;
+	}
+	else
+	{
+		// A serialized value might reference a subobject template that belongs to an unrelated object graph (e.g. - a value that was copied between
+		// objects without being instanced, or serialized before a change to the owner's class). Templates that cause instancing are generally treated
+		// as immutable, so an owner left referencing one ends up sharing it with every other object that does, which can lead to undefined behavior
+		// at runtime, since the property was expected to hold its own copy of the template.
+		//
+		// If instancing would not otherwise replace the value with a unique instance of the owner archetype's basis, we duplicate the referenced
+		// template into the object graph to simulate instancing, to ensure that the owner ends up referencing its own unique copy of the template.
+		//
+		// As with the discard case, note that when dynamic instancing is enabled, we rely on the current value to determine whether or not instancing
+		// should occur. We check it first here, ahead of that analysis, because a foreign template reference would neither cause instancing nor be
+		// resolved through the owner's archetype, and would otherwise fall through those checks and fail to be instanced, leaving the value as-is.
+		if (ShouldDuplicateCurrentValue(SubObjectTemplate, CurrentValue, Owner, Flags))
+		{
+			UE_LOGF(LogUObjectGlobals, Warning,
+				"Duplicating %ls because this object cannot be referenced from %ls.\n"
+				"Resaving %ls will remove this warning and make the fixup permanent.",
+				*CurrentValue->GetPathName(),
+				*Owner->GetPathName(),
+				*Owner->GetPackage()->GetPathName());
+
+			UObject* DuplicateValue = DuplicateCurrentValue(CurrentValue, Owner);
+			return DuplicateValue;
+		}
 	}
 
 	if (CurrentValue->GetClass()->HasAnyClassFlags(CLASS_DefaultToInstanced))
@@ -787,14 +830,186 @@ bool FObjectInstancingGraph::ShouldDiscardCurrentValue(UObject* SubObjectTemplat
 		return false;
 	}
 
-	UE_LOGF(LogUObjectGlobals, Warning,
-		"Discarding the serialized subobject %ls because its archetype no longer resolves to its current default subobject basis %ls.\n"
-		"The object will be replaced with a new instance of type %ls on load - any data that was serialized with the discarded object will be lost.\n"
-		"Resaving %ls will remove this warning and permanently discard the serialized subobject, along with any overridden values it may have saved.",
-		*CurrentValue->GetFullName(),
-		*SubObjectTemplate->GetFullName(),
-		*SubObjectTemplate->GetClass()->GetName(),
-		*CurrentValue->GetOutermost()->GetPathName());
+	return true;
+}
+
+bool FObjectInstancingGraph::ShouldDuplicateCurrentValue(UObject* SubObjectTemplate, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner, EInstancePropertyValueFlags Flags) const
+{
+	if (!CVarEnableDuplicateOfForeignDefaultSubobjects.GetValueOnAnyThread())
+	{
+		return false;
+	}
+
+	// Restrict to loading paths where instancing is enabled.
+	if (!IsLoadingObject() || !IsSubobjectInstancingEnabled())
+	{
+		return false;
+	}
+
+	// Restrict to instancing paths where a new object may be constructed for the current value.
+	const bool bDoNotCreateNewInstances = !!(Flags & EInstancePropertyValueFlags::DoNotCreateNewInstance);
+	const bool bIsInstancingTemplatesOnly = !!(InstancingOptions & EObjectInstancingGraphOptions::InstanceTemplatesOnly);
+	if (bDoNotCreateNewInstances || bIsInstancingTemplatesOnly)
+	{
+		return false;
+	}
+
+	// Defer to normal instancing for cases that always replace the current value - only handle cases where it might leave the reference as-is.
+	const bool bIsExplicitlyInstanced = !!(Flags & EInstancePropertyValueFlags::CausesInstancing);
+	if (bIsExplicitlyInstanced
+		|| CurrentValue->GetClass()->HasAnyClassFlags(CLASS_DefaultToInstanced))
+	{
+		// Explicitly instanced properties and DefaultToInstanced types are resolved by GetInstancedSubobject() against the default basis that
+		// the owner's archetype holds for the property. As long as that basis exists within the source graph, it will resolve to a unique instance,
+		// and the current value is always discarded, regardless of the value that was serialized. So there is no need to duplicate the reference here.
+		if (SubObjectTemplate && SubObjectTemplate->IsIn(SourceRoot))
+		{
+			return false;
+		}
+	}
+	else if (!Owner->GetClass()->ShouldUseDynamicSubobjectInstancing())
+	{
+		// Non-explicitly instanced values are only handled for owner types that use "dynamic" instancing. Otherwise, a non-instanced value will
+		// always preserve the current value as a reference, even to a foreign template, to maintain backwards-compatibility with legacy BPs, etc.
+		return false;
+	}
+
+	// Restrict to subobject /archetypes/ (templates) at any level. Direct references to /instanced/ subobjects are otherwise allowed between owners.
+	if (!CurrentValue->IsTemplateForSubobjects())
+	{
+		return false;
+	}
+
+	// Allow references within the owner's scope. For example, the owner might be a prefab or an archetype within a prefab, which can reference its own graph.
+	if (CurrentValue->IsIn(Owner) || Owner->IsIn(CurrentValue))
+	{
+		return false;
+	}
+
+	// Find the outermost archetype or CDO that this value's own template lineage is rooted in.
+	UObject* TemplateRoot = nullptr;
+	for (UObject* Iter = CurrentValue; Iter && !Iter->IsA<UPackage>(); Iter = Iter->GetOuter())
+	{
+		if (Iter->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			TemplateRoot = Iter;
+		}
+	}
+
+	// A free-standing template with nothing above it (e.g. an inherited component template override) has no foreign root to speak of.
+	if (!TemplateRoot || TemplateRoot == CurrentValue)
+	{
+		return false;
+	}
+
+	// Assume same-package references are part of the same authored graph rather than a foreign alias.
+	if (TemplateRoot->GetPackage() == Owner->GetPackage())
+	{
+		return false;
+	}
+
+	// Verse modules are currently an exception - module classes are not instanced, and references to subobject templates are shared read-only state.
+	// @todo - Make this more of a generic attribute to decouple from the UVerseClass dependency. Could be part of a future copy-on-write abstraction?
+	if (const UVerseClass* VerseClass = Cast<UVerseClass>(TemplateRoot->GetClass()))
+	{
+		if (VerseClass->IsVerseModule())
+		{
+			return false;
+		}
+	}
+
+	// Allow references that resolve through the owner's own archetype chain back to this template's root.
+	UObject* OwnerArchetype = Owner->GetArchetype();
+	while (OwnerArchetype)
+	{
+		if (OwnerArchetype == TemplateRoot || OwnerArchetype->IsIn(TemplateRoot))
+		{
+			return false;
+		}
+
+		UObject* NextArchetype = OwnerArchetype->GetArchetype();
+		if (NextArchetype == OwnerArchetype)
+		{
+			break;
+		}
+
+		OwnerArchetype = NextArchetype;
+	}
+
+	// Duplicating the value constructs and serializes objects. It's expected that this code path should only be reachable on
+	// the game thread, or for an owner that is still in the construction phase during an async load - or it's not thread safe.
+	if (!(IsInGameThread() || (IsInAsyncLoadingThread() && Owner->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1))))
+	{
+		ensureMsgf(false, TEXT("Unable to duplicate invalid reference to: %ls, from owner: %ls (not thread safe)"), *CurrentValue->GetPathName(), *Owner->GetPathName());
+		return false;
+	}
+
+	// If the reference graph is not fully loaded, that could duplicate non-loaded state, and saving will make that permanent.
+	// @todo - In practice this has not been observed, so for now, ensure() to catch existing cases, and do not allow duplication.
+	bool bNeedsLoad = CurrentValue->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
+	if (!bNeedsLoad)
+	{
+		TArray<UObject*> CurrentSubObjects;
+		GetObjectsWithOuter(CurrentValue, CurrentSubObjects);
+		for (UObject* SubObject : CurrentSubObjects)
+		{
+			if (SubObject->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects))
+			{
+				bNeedsLoad = true;
+				break;
+			}
+		}
+	}
+
+	if (bNeedsLoad)
+	{
+		ensureMsgf(false, TEXT("Unable to duplicate invalid reference to: %ls (still pending load), from owner: %ls"), *CurrentValue->GetPathName(), *Owner->GetPathName());
+		return false;
+	}
 
 	return true;
+}
+
+UObject* FObjectInstancingGraph::DuplicateCurrentValue(TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner)
+{
+	FName NewName = CurrentValue->GetFName();
+
+	// Names are checked against the archetype that the duplicate will actually resolve against, as well as the source the graph
+	// instances this owner from if it differs, since normal instancing would later construct its subobjects using those same names.
+	UObject* OwnerArchetype = Owner->GetArchetype();
+	UObject* OwnerSource = DestinationToSourceMap.FindRef(Owner);
+	auto IsNameInUse = [Owner, OwnerArchetype, OwnerSource](FName InName)
+	{
+		return FindObjectFast<UObject>(Owner, InName) != nullptr
+			|| (OwnerArchetype && FindObjectFast<UObject>(OwnerArchetype, InName) != nullptr)
+			|| (OwnerSource && OwnerSource != OwnerArchetype && FindObjectFast<UObject>(OwnerSource, InName) != nullptr);
+	};
+
+	// Find a unique name if anything already holds this one, either at the owner's scope or as a default basis on its archetype.
+	// The duplicate is not an instance of that basis, so it must not claim the name that the owner would resolve that basis by.
+	const UClass* NewClass = CurrentValue->GetClass();
+	while (IsNameInUse(NewName))
+	{
+		NewName = MakeUniqueObjectName(Owner, NewClass, NewName);
+	}
+
+	// Keep flags consistent with how the instancing path would apply them.
+	FObjectDuplicationParameters DuplicationParams = InitStaticDuplicateObjectParams(CurrentValue, Owner, NewName);
+	DuplicationParams.FlagMask = (EObjectFlags)(RF_Transient | RF_TextExportTransient);
+	DuplicationParams.ApplyFlags = Owner->GetMaskedFlags(RF_PropagateToSubObjects);
+
+	// Duplicate the referenced object into the current owner's scope as a unique subobject with the same data. Since it never
+	// takes the name of a default basis, the archetype for the new instance will always resolve to the CDO for the source type.
+	UObject* DuplicatedValue = StaticDuplicateObjectEx(DuplicationParams);
+	check(DuplicatedValue);
+
+	// With the CDO as its archetype, there is no meaningful default for the duplicate's state to be recorded against. Override
+	// everything on it so that the value is serialized self-contained, rather than relying on defaults it will not resolve to.
+	FOverridableManager::Get().OverrideAllObjectProperties(DuplicatedValue);
+
+	// This is now a unique value and it no longer needs to be instanced for this owner. The duplicate is intentionally not
+	// registered with the instancing graph, since its archetype cannot be mapped to the source object. This means that other
+	// properties that reference the same source object will be replaced with their own reference to another unique copy of it,
+	// because the source object itself is not allowed to be referenced as a shared value.
+	return DuplicatedValue;
 }
