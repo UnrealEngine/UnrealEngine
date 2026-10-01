@@ -14,6 +14,7 @@ export void ApplyPreSimulationTransforms(uniform FVector4f ParticlesPandInvM[],
 										const uniform FVector3f AnimationPositions[],
 										const uniform uint32 ParticleGroupIds[],
 										const uniform FTransform3f PreSimulationTransforms[],
+										const uniform FVector3f ReferenceVelocities[],  // NULL to skip
 										const uniform FVector3f &DeltaLocalSpaceLocation,
 										const uniform float DeltaTime,
 										const uniform int32 Offset,
@@ -24,6 +25,12 @@ export void ApplyPreSimulationTransforms(uniform FVector4f ParticlesPandInvM[],
 		const varying uint32 ParticleGroupId = ParticleGroupIds[i];
 		#pragma ignore warning(perf)
 		const varying FTransform3f GroupSpaceTransform = PreSimulationTransforms[ParticleGroupId];
+		varying FVector3f ReferenceVelocity = FloatZeroVector;
+		if (ReferenceVelocities)
+		{
+			#pragma ignore warning(perf)
+			ReferenceVelocity = ReferenceVelocities[ParticleGroupId];
+		}
 
 		const uniform int32 Index = extract(i, 0);
 
@@ -33,8 +40,8 @@ export void ApplyPreSimulationTransforms(uniform FVector4f ParticlesPandInvM[],
 		VectorStore(&ParticlesPandInvM[Index], SetVector4(PX, InvM[i]));
 		VectorStore(&ParticlesX[Index], PX);
 
-		const varying FVector3f ParticleV = VectorLoad(&ParticlesV[Index]);
-		const varying FVector3f V = TransformVector(GroupSpaceTransform, ParticleV);
+		const varying FVector3f ParticleV = VectorLoad(&ParticlesV[Index]) - ReferenceVelocity;
+		const varying FVector3f V = TransformVector(GroupSpaceTransform, ParticleV) + ReferenceVelocity;
 		VectorStore(&ParticlesV[Index], V);
 
 		const varying FVector3f OldAnimationPosition = VectorLoad(&OldAnimationPositions[Index]);
@@ -57,6 +64,7 @@ export void ApplyPreSimulationTransform(uniform FVector4f ParticlesPandInvM[],
 										const uniform float InvM[],
 										const uniform FVector3f AnimationPositions[],
 										const uniform FTransform3f& GroupSpaceTransform,
+										const uniform FVector3f &ReferenceVelocity,
 										const uniform FVector3f &DeltaLocalSpaceLocation,
 										const uniform float DeltaTime,
 										const uniform int32 NumParticles)
@@ -71,8 +79,8 @@ export void ApplyPreSimulationTransform(uniform FVector4f ParticlesPandInvM[],
 		VectorStore(&ParticlesPandInvM[Index], SetVector4(PX, InvM[i]));
 		VectorStore(&ParticlesX[Index], PX);
 
-		const varying FVector3f ParticleV = VectorLoad(&ParticlesV[Index]);
-		const varying FVector3f V = TransformVector(GroupSpaceTransform, ParticleV);
+		const varying FVector3f ParticleV = VectorLoad(&ParticlesV[Index]) - ReferenceVelocity;
+		const varying FVector3f V = TransformVector(GroupSpaceTransform, ParticleV) + ReferenceVelocity;
 		VectorStore(&ParticlesV[Index], V);
 
 		const varying FVector3f OldAnimationPosition = VectorLoad(&OldAnimationPositions[Index]);
@@ -119,6 +127,7 @@ export void ApplyPreSimulationTransformAndClampVelocity(uniform FVector4f Partic
 										const uniform float InvM[],
 										const uniform FVector3f AnimationPositions[],
 										const uniform FTransform3f& GroupSpaceTransform,
+										const uniform FVector3f &ReferenceVelocity,
 										const uniform FVector3f &DeltaLocalSpaceLocation,
 										const uniform float DeltaTime,
 										const uniform int32 NumParticles,
@@ -134,8 +143,8 @@ export void ApplyPreSimulationTransformAndClampVelocity(uniform FVector4f Partic
 		VectorStore(&ParticlesPandInvM[Index], SetVector4(PX, InvM[i]));
 		VectorStore(&ParticlesX[Index], PX);
 
-		const varying FVector3f ParticleV = VectorLoad(&ParticlesV[Index]);
-		varying FVector3f V = TransformVector(GroupSpaceTransform, ParticleV);
+		const varying FVector3f ParticleV = VectorLoad(&ParticlesV[Index]) - ReferenceVelocity;
+		varying FVector3f V = TransformVector(GroupSpaceTransform, ParticleV) + ReferenceVelocity;
 
 		const varying FVector3f OldAnimationPosition = VectorLoad(&OldAnimationPositions[Index]);
 		const varying FVector3f AP = TransformPosition(GroupSpaceTransform, OldAnimationPosition) - DeltaLocalSpaceLocation;
@@ -167,6 +176,7 @@ export void ApplyPreSimulationTransformsAndClampVelocity(uniform FVector4f Parti
 										const uniform FVector3f AnimationPositions[],
 										const uniform uint32 ParticleGroupIds[],
 										const uniform FTransform3f PreSimulationTransforms[],
+										const uniform FVector3f ReferenceVelocities[],  // NULL to skip
 										const uniform FVector3f &DeltaLocalSpaceLocation,
 										const uniform float DeltaTime,
 										const uniform int32 Offset,
@@ -178,6 +188,12 @@ export void ApplyPreSimulationTransformsAndClampVelocity(uniform FVector4f Parti
 		const varying uint32 ParticleGroupId = ParticleGroupIds[i];
 		#pragma ignore warning(perf)
 		const varying FTransform3f GroupSpaceTransform = PreSimulationTransforms[ParticleGroupId];
+		varying FVector3f ReferenceVelocity = FloatZeroVector;
+		if (ReferenceVelocities)
+		{
+			#pragma ignore warning(perf)
+			ReferenceVelocity = ReferenceVelocities[ParticleGroupId];
+		}
 
 		const uniform int32 Index = extract(i, 0);
 
@@ -187,8 +203,8 @@ export void ApplyPreSimulationTransformsAndClampVelocity(uniform FVector4f Parti
 		VectorStore(&ParticlesPandInvM[Index], SetVector4(PX, InvM[i]));
 		VectorStore(&ParticlesX[Index], PX);
 
-		const varying FVector3f ParticleV = VectorLoad(&ParticlesV[Index]);
-		varying FVector3f V = TransformVector(GroupSpaceTransform, ParticleV);
+		const varying FVector3f ParticleV = VectorLoad(&ParticlesV[Index]) - ReferenceVelocity;
+		varying FVector3f V = TransformVector(GroupSpaceTransform, ParticleV) + ReferenceVelocity;
 
 		const varying FVector3f OldAnimationPosition = VectorLoad(&OldAnimationPositions[Index]);
 		const varying FVector3f AP = TransformPosition(GroupSpaceTransform, OldAnimationPosition) - DeltaLocalSpaceLocation;
