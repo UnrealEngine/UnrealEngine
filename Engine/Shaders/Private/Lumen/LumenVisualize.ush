@@ -20,23 +20,29 @@ void LumenVisualizationFinalize(
 	uint2 OutputScreenCoord,
 	float2 ViewportUV,
 	float3 CameraVector,
+	bool bRayHit,
 	inout float3 FinalColor)
 {
 #if ENABLE_VISUALIZE_MODE
 	const int2 DebugScreenCoord = View.CursorPosition.x >= 0 ? View.CursorPosition : View.BufferSizeAndInvSize.xy / 2;
 	FShaderPrintContext DebugContext = InitShaderPrintContext(all(OutputScreenCoord == DebugScreenCoord), float2(0.6, 0.1));
-	if (DebugContext.bIsActive && VisualizeMode == VISUALIZE_MODE_ALBEDO)
+	if (DebugContext.bIsActive && VisualizeMode == VISUALIZE_MODE_ALBEDO && bRayHit)
 	{
 		Print(DebugContext, TEXT("LinearDiffuseColor: "));
 		Print(DebugContext, FinalColor);
 	}
 
-	if (VisualizeMode == VISUALIZE_MODE_ALBEDO)
+	if (!bRayHit)
+	{
+		// On ray miss we sample sky and have to tonemap it
+		FinalColor = VisualizeTonemap(FinalColor);
+	}
+	else if (VisualizeMode == VISUALIZE_MODE_ALBEDO)
 	{
 		FinalColor = LinearToSrgbBranchless(FinalColor);
 	}
 	else if (VisualizeMode == VISUALIZE_MODE_NORMALS
-			|| VisualizeMode == VISUALIZE_MODE_GEOMETRY_NORMALS)
+		|| VisualizeMode == VISUALIZE_MODE_GEOMETRY_NORMALS)
 	{
 		// Don't apply SRGB or tonemapping to material attribute visualizations
 	}
@@ -69,7 +75,7 @@ void LumenVisualizationFinalize(
 		// Add sky as a background
 		if (Material.DeviceZ == 0.0)
 		{
-			FinalColor.rgb = VisualizeTonemap(EvaluateSkyRadiance(CameraVector));
+			FinalColor.rgb = VisualizeTonemap(EvaluateSkyRadiance(CameraVector) * View.PreExposure);
 		}
 	}
 #endif

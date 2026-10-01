@@ -59,7 +59,7 @@ void MegaLightsVisualizeCS(
 		if (Material.DeviceZ == 0.0)
 		{
 			// Sky
-			OutputColor = VisualizeTonemap(EvaluateSkyRadiance(CameraVector));
+			OutputColor = VisualizeTonemap(EvaluateSkyRadiance(CameraVector) * View.PreExposure);
 		}
 		else
 		{
