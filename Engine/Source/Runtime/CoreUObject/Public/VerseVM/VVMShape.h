@@ -16,6 +16,7 @@ namespace Verse
 struct FAccessContext;
 struct VUniqueString;
 struct VEmergentType;
+struct VFunction;
 
 template <Verse::VCppClassInfo* ClassInfo>
 struct TGlobalTrivialEmergentTypePtr;
@@ -79,6 +80,7 @@ struct AUTORTFM_DISABLE VShape : VCell
 
 		AUTORTFM_ENABLE bool IsProperty() const { return Type == EFieldType::FProperty || Type == EFieldType::FPropertyVar || Type == EFieldType::FVerseProperty; }
 		bool IsAccessor() const;
+		VFunction* TryAsMethod() const;
 		bool IsMethod() const;
 
 	private:

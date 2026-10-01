@@ -84,11 +84,6 @@ void VFunction::SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Vis
 	V_DIE_UNLESS(Procedure.Get().IsCellOfType<VProcedure>() || Procedure.Get().IsCellOfType<VNativeProcedure>());
 }
 
-bool VFunction::HasSelf() const
-{
-	return !Self.Get().IsUninitialized();
-}
-
 bool VFunction::HasProcedure() const
 {
 	return this != GlobalProgram->GetIntrinsics().MissingProcedure.Get();

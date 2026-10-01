@@ -388,8 +388,8 @@ AUTORTFM_DISABLE V_FORCEINLINE static VFrame& MakeFrameForCallee(
 
 	check(FRegisterIndex::PARAMETER_START + Procedure.NumPositionalParameters + Procedure.NumNamedParameters <= Procedure.NumRegisters);
 
-	Frame.Registers[FRegisterIndex::SELF].Set(Context, Self);
-	Frame.Registers[FRegisterIndex::SCOPE].Set(Context, Scope ? VValue(*Scope) : VValue(GlobalFalse()));
+	V_INLINE_UNLESS_DEBUG_BUILD Frame.Registers[FRegisterIndex::SELF].Set(Context, Self);
+	V_INLINE_UNLESS_DEBUG_BUILD Frame.Registers[FRegisterIndex::SCOPE].Set(Context, Scope ? VValue(*Scope) : VValue(GlobalFalse()));
 
 	return Frame;
 }
@@ -3449,6 +3449,7 @@ class AUTORTFM_DISABLE FInterpreter
 			std::is_same_v<OpType, FOpLoadFieldICOffset> ||
 			std::is_same_v<OpType, FOpLoadFieldICConstant> ||
 			std::is_same_v<OpType, FOpLoadFieldICFunction> ||
+			std::is_same_v<OpType, FOpLoadFieldForCallICFunction> ||
 			std::is_same_v<OpType, FOpLoadFieldICAccessor>)
 		// clang-format on
 		{
@@ -3473,6 +3474,10 @@ class AUTORTFM_DISABLE FInterpreter
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICFunction>)
 					{
 						Result = BitCast<VFunction*>(Op.ICPayload)->Bind(Context, Cell.StaticCast<VObject>());
+					}
+					if constexpr (std::is_same_v<OpType, FOpLoadFieldForCallICFunction>)
+					{
+						Result = *BitCast<VFunction*>(Op.ICPayload);
 					}
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICAccessor>)
 					{
@@ -3532,6 +3537,30 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 
 			FLoadFieldCacheCase CacheCase;
+			// clang-format off
+			if constexpr (
+				std::is_same_v<OpType, FOpLoadFieldForCall> ||
+				std::is_same_v<OpType, FOpLoadFieldForCallICFunction> ||
+				std::is_same_v<OpType, FLoadFieldForCallSuspensionCaptures> ||
+				std::is_same_v<OpType, FLoadFieldForCallICFunctionSuspensionCaptures>)
+			// clang-format on
+			{
+				if (VFunction* Function = Field.TryAsMethod())
+				{
+					if constexpr (std::is_same_v<OpType, FOpLoadFieldForCall>)
+					{
+						VVM_PROFILE_OP_IC_MISS(EInterpreterICMiss::FirstFill);
+
+						Op.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
+						Op.ICPayload = BitCast<uint64>(Function);
+						StoreStoreFence();
+						Op.Opcode = EOpcode::LoadFieldForCallICFunction;
+					}
+					DEF(Op.Dest, *Function);
+					return {FOpResult::Return};
+				}
+			}
+
 			FOpResult FieldResult = Object->LoadField(Context, *EmergentType, &Field, Self, &CacheCase);
 			if (!FieldResult.IsReturn())
 			{
@@ -3587,12 +3616,13 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else if (UObject* NativeObject = ObjectOperand.ExtractUObject())
 		{
+			// TODO(SOL-9782): Prefabs always declare their superclass as `entity`, which can be wrong.
+			// To compensate, use GetShapeForLoadField to use a superclass shape if necessary.
+			VShape& Shape{UVerseClass::GetShapeForLoadField(Context, NativeObject->GetClass())};
+			int32 FieldIndex{Shape.GetFieldIndex(FieldName)};
+
 			if (Wrapper)
 			{
-				// TODO(SOL-9782): Prefabs always declare their superclass as `entity`, which can be wrong.
-				// To compensate, use GetShapeForLoadField to use a superclass shape if necessary.
-				VShape& Shape = UVerseClass::GetShapeForLoadField(Context, NativeObject->GetClass());
-				int32 FieldIndex = Shape.GetFieldIndex(FieldName);
 				if (VValue Placeholder = Wrapper->LoadField(Context, FieldIndex))
 				{
 					DEF(Op.Dest, Placeholder);
@@ -3600,7 +3630,23 @@ class AUTORTFM_DISABLE FInterpreter
 				}
 			}
 
-			FOpResult FieldResult = UVerseClass::LoadField(Context, NativeObject, FieldName, Self);
+			const VShape::VEntry& Field{Shape.GetField(FieldIndex)};
+			// clang-format off
+			if constexpr (
+				std::is_same_v<OpType, FOpLoadFieldForCall> ||
+				std::is_same_v<OpType, FOpLoadFieldForCallICFunction> ||
+				std::is_same_v<OpType, FLoadFieldForCallSuspensionCaptures> ||
+				std::is_same_v<OpType, FLoadFieldForCallICFunctionSuspensionCaptures>)
+			// clang-format on
+			{
+				if (VFunction* Function = Field.TryAsMethod())
+				{
+					DEF(Op.Dest, *Function);
+					return {FOpResult::Return};
+				}
+			}
+
+			FOpResult FieldResult = UVerseClass::LoadField(Context, NativeObject, &Field, Self);
 			if (FieldResult.IsReturn())
 			{
 				DEF(Op.Dest, FieldResult.Value);
@@ -5410,6 +5456,8 @@ class AUTORTFM_DISABLE FInterpreter
 	OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl)
 	OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl)
 	OP_WITH_IMPL(LoadFieldICAccessor, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldForCall, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldForCallICFunction, LoadFieldImpl)
 	OP(LoadFieldFromSuper)
 
 	OP(NewScope)
@@ -5923,8 +5971,16 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 	END_OP_CASE(Call)
 
-	BEGIN_OP_CASE(CallWithSelf)
+	template <bool bPrintTrace>
+	V_PRESERVE_NONE V_NOSTACKPROT FORCENOINLINE
+		FOpResult::EKind
+		CallWithSelfSlowDispatcher(uint32 HasOutermostPCBounds)
 	{
+		VVM_PROFILE_EAGER_CALL_WITH_SELF(false);
+
+		FOpCallWithSelf& Op{*static_cast<FOpCallWithSelf*>(State.PC)};
+		FOp* NextPC{BitCast<FOp*>(&Op + 1)};
+
 		VValue Callee = GetOperand(Op.Callee);
 		REQUIRE_CONCRETE(Callee);
 
@@ -5973,6 +6029,54 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			V_DIE("Unsupported callee operand type: %ls passed to `CallWithSelf`!", *Callee.AsCell().GetEmergentType()->Type->DebugName());
 		}
+
+		NEXT_OP(false, false);
+	}
+
+	BEGIN_OP_CASE(CallWithSelf)
+	{
+		VValue Self{GetOperandIfConcrete(Op.Self)};
+		if (UNLIKELY(!Self))
+		{
+			[[clang::musttail]] return CallWithSelfSlowDispatcher<bPrintTrace>(HasOutermostPCBounds);
+		}
+
+		VValue Callee{GetOperandIfConcrete(Op.Callee)};
+		if (UNLIKELY(!Callee))
+		{
+			[[clang::musttail]] return CallWithSelfSlowDispatcher<bPrintTrace>(HasOutermostPCBounds);
+		}
+
+		VFunction* Function{Callee.DynamicCast<VFunction>()};
+		if (UNLIKELY(!Function))
+		{
+			[[clang::musttail]] return CallWithSelfSlowDispatcher<bPrintTrace>(HasOutermostPCBounds);
+		}
+		V_DIE_IF(Function->HasSelf());
+
+		VProcedure* Procedure{Function->Procedure.Get().DynamicCast<VProcedure>()};
+		if (UNLIKELY(!Procedure))
+		{
+			[[clang::musttail]] return CallWithSelfSlowDispatcher<bPrintTrace>(HasOutermostPCBounds);
+		}
+
+		if (UNLIKELY(Op.Arguments.Num != Procedure->NumPositionalParameters || Procedure->NumNamedParameters != 0))
+		{
+			[[clang::musttail]] return CallWithSelfSlowDispatcher<bPrintTrace>(HasOutermostPCBounds);
+		}
+
+		VVM_PROFILE_EAGER_CALL_WITH_SELF(true);
+		VVM_PROFILE_VERSE_CALL();
+
+		TArrayView<FValueOperand> Arguments{GetOperands(Op.Arguments)};
+
+		VFrame& NewFrame{MakeFrameForCallee(
+			Context, NextPC, State.Frame, MakeOperandReturnSlot(Op.Dest), *Procedure, Self,
+			Function->ParentScope.Get(),
+			[this, Arguments](uint32 ArgumentIndex) V_LAMBDA_FORCEINLINE {
+				return GetOperand(Arguments[ArgumentIndex]);
+			})};
+		UPDATE_EXECUTION_STATE(Procedure->GetOpsBegin(), &NewFrame);
 	}
 	END_OP_CASE(CallWithSelf) // CallWithSelf
 
@@ -6194,6 +6298,8 @@ class AUTORTFM_DISABLE FInterpreter
 				OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl)
 				OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl)
 				OP_WITH_IMPL(LoadFieldICAccessor, LoadFieldImpl)
+				OP_WITH_IMPL(LoadFieldForCall, LoadFieldImpl)
+				OP_WITH_IMPL(LoadFieldForCallICFunction, LoadFieldImpl)
 				OP(LoadFieldFromSuper)
 
 				OP(NewScope)

@@ -7,6 +7,7 @@
 #include "UObject/VerseValueProperty.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMAccessor.h"
+#include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMShape.h"
 #include "VerseVM/VVMUniqueString.h"
@@ -39,17 +40,19 @@ inline bool VShape::VEntry::IsAccessor() const
 	return Type == EFieldType::Constant && Value.Get().IsCellOfType<VAccessor>();
 }
 
-inline bool VShape::VEntry::IsMethod() const
+inline VFunction* VShape::VEntry::TryAsMethod() const
 {
 	if (Type == EFieldType::Constant)
 	{
-		VValue EntryValue = Value.Follow();
-		if (VFunction* EntryFunction = EntryValue.DynamicCast<VFunction>())
-		{
-			return !EntryFunction->HasSelf();
-		}
+		VFunction* Function{Value.Follow().DynamicCast<VFunction>()};
+		return Function && !Function->HasSelf() ? Function : nullptr;
 	}
-	return false;
+	return nullptr;
+}
+
+inline bool VShape::VEntry::IsMethod() const
+{
+	return TryAsMethod() != nullptr;
 }
 
 inline VShape::VEntry::VEntry()

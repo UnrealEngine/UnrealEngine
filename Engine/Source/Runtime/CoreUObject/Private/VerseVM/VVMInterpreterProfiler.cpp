@@ -35,6 +35,7 @@ constexpr EOpcode ICOpcodes[]{
 	EOpcode::LoadFieldICOffset,
 	EOpcode::LoadFieldICConstant,
 	EOpcode::LoadFieldICFunction,
+	EOpcode::LoadFieldForCallICFunction,
 	EOpcode::LoadFieldICAccessor,
 	EOpcode::CreateFieldICValueObjectConstant,
 	EOpcode::CreateFieldICValueObjectField,
@@ -439,6 +440,7 @@ struct AUTORTFM_DISABLE FInterpreterProfilerReporter
 		AppendProcedureSamples(Builder, Report.Procedures, Report.TotalSamples);
 		AppendInstructionSamples(Builder, Report.Sites, Report.TotalSamples);
 		AppendNativeSamples(Builder, Report.Natives, Report.TotalSamples);
+		AppendEagerCallWithSelfPaths(Builder);
 		AppendICOpcodeActivity(Builder);
 		if (TotalICMisses() != 0)
 		{
@@ -602,6 +604,28 @@ struct AUTORTFM_DISABLE FInterpreterProfilerReporter
 				{UTF8TEXT("native procedure"),  ETableAlignment::Left}
         },
 			TableRows);
+	}
+
+	void AppendEagerCallWithSelfPaths(FUtf8StringBuilderBase& Builder)
+	{
+		const uint64 TotalCount{Profiler.EagerCallWithSelfFastCount + Profiler.EagerCallWithSelfSlowCount};
+		TArray<TArray<FUtf8String>> Rows;
+		Rows.Add({UTF8TEXT("fast"),
+			FormatCount(Profiler.EagerCallWithSelfFastCount),
+			FormatPercentage(Profiler.EagerCallWithSelfFastCount, TotalCount, 2)});
+		Rows.Add({UTF8TEXT("slow"),
+			FormatCount(Profiler.EagerCallWithSelfSlowCount),
+			FormatPercentage(Profiler.EagerCallWithSelfSlowCount, TotalCount, 2)});
+
+		AppendSection(
+			Builder,
+			UTF8TEXT("Eager CallWithSelf paths"),
+			{
+				{      UTF8TEXT("path"),  ETableAlignment::Left},
+				{UTF8TEXT("dispatches"), ETableAlignment::Right},
+				{     UTF8TEXT("share"), ETableAlignment::Right}
+        },
+			Rows);
 	}
 
 	void AppendICOpcodeActivity(FUtf8StringBuilderBase& Builder)

@@ -43,7 +43,8 @@ void VProcedure::ConductCensusImpl()
 					  || std::is_same_v<OpType, FOpLoadFieldICConstant>
 					  || std::is_same_v<OpType, FOpLoadFieldICFunction>
 					  || std::is_same_v<OpType, FOpLoadFieldICNativeFunction>
-					  || std::is_same_v<OpType, FOpLoadFieldICAccessor>)
+					  || std::is_same_v<OpType, FOpLoadFieldICAccessor>
+					  || std::is_same_v<OpType, FOpLoadFieldForCallICFunction>)
 		{
 			LoadLoadFence();
 			VEmergentType* EmergentType = FHeap::EmergentTypeOffsetToPtr(Op.EmergentTypeOffset);
@@ -53,7 +54,9 @@ void VProcedure::ConductCensusImpl()
 			// we handshake after we run census and before we run destructors, this is guaranteed.
 			if (!FHeap::IsMarked(EmergentType))
 			{
-				Op.Opcode = EOpcode::LoadField;
+				Op.Opcode = std::is_same_v<OpType, FOpLoadFieldForCallICFunction>
+							  ? EOpcode::LoadFieldForCall
+							  : EOpcode::LoadField;
 			}
 		}
 		else if constexpr (std::is_same_v<OpType, FOpNewObjectICClass>)
@@ -233,9 +236,12 @@ TArray<uint8> VProcedure::SanitizeOpCodes()
 					  || std::is_same_v<OpType, FOpLoadFieldICConstant>
 					  || std::is_same_v<OpType, FOpLoadFieldICFunction>
 					  || std::is_same_v<OpType, FOpLoadFieldICNativeFunction>
-					  || std::is_same_v<OpType, FOpLoadFieldICAccessor>)
+					  || std::is_same_v<OpType, FOpLoadFieldICAccessor>
+					  || std::is_same_v<OpType, FOpLoadFieldForCallICFunction>)
 		{
-			SavedOp->Opcode = EOpcode::LoadField;
+			SavedOp->Opcode = std::is_same_v<OpType, FOpLoadFieldForCallICFunction>
+								? EOpcode::LoadFieldForCall
+								: EOpcode::LoadField;
 			// This isn't strictly needed, but it adds an extra bit of sanity.
 			SavedOp->EmergentTypeOffset = 0;
 			SavedOp->ICPayload = 0;

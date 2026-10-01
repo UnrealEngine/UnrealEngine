@@ -143,6 +143,18 @@ public:
 		++VerseCalls;
 	}
 
+	void RecordEagerCallWithSelf(bool bFastPath)
+	{
+		if (bFastPath)
+		{
+			++EagerCallWithSelfFastCount;
+		}
+		else
+		{
+			++EagerCallWithSelfSlowCount;
+		}
+	}
+
 	void RecordICMiss(VProcedure& Procedure, EOpcode Opcode, uint32 BytecodeOffset, EInterpreterICMiss Category)
 	{
 		++OpcodeICMissCounts[static_cast<uint32>(Opcode)];
@@ -192,6 +204,8 @@ private:
 	uint64 SuspensionDispatches{};
 	uint64 VerseCalls{};
 	uint64 NativeCalls{};
+	uint64 EagerCallWithSelfFastCount{};
+	uint64 EagerCallWithSelfSlowCount{};
 	uint64 OpcodeDispatchCounts[OpcodeCount]{};
 	uint64 OpcodeICMissCounts[OpcodeCount]{};
 	uint64 OpcodeTransitionCounts[OpcodeCount * OpcodeCount]{};
@@ -238,6 +252,8 @@ struct AUTORTFM_DISABLE FInterpreterProfileEntryScope final
 #define VVM_PROFILE_SUSPENSION_DISPATCH(Procedure, Opcode, BytecodeOffset) \
 	Verse::GInterpreterProfiler.RecordDispatch(Procedure, Opcode, BytecodeOffset, true)
 #define VVM_PROFILE_VERSE_CALL() Verse::GInterpreterProfiler.RecordVerseCall()
+#define VVM_PROFILE_EAGER_CALL_WITH_SELF(bFastPath) \
+	Verse::GInterpreterProfiler.RecordEagerCallWithSelf(bFastPath)
 #define VVM_PROFILE_NATIVE_CALL(NativeProcedure) \
 	Verse::GInterpreterProfiler.RecordNativeCall(NativeProcedure)
 #define VVM_PROFILE_ENTRY_SCOPE() \
@@ -251,6 +267,7 @@ struct AUTORTFM_DISABLE FInterpreterProfileEntryScope final
 #define VVM_PROFILE_DISPATCH(...)
 #define VVM_PROFILE_SUSPENSION_DISPATCH(...)
 #define VVM_PROFILE_VERSE_CALL()
+#define VVM_PROFILE_EAGER_CALL_WITH_SELF(...)
 #define VVM_PROFILE_NATIVE_CALL(...)
 #define VVM_PROFILE_ENTRY_SCOPE()
 #define VVM_PROFILE_IC_MISS(...)

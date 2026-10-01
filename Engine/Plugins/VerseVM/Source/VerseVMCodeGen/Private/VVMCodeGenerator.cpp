@@ -975,7 +975,7 @@ public:
 #endif
 			case uLang::EAstNodeType::Identifier_Self: // CExprSelf - Access to the instance the current function is being invoked
 													   // on.
-				return CompileSelf(static_cast<const uLang::CExprSelf&>(IrNode));
+				return CompileSelf(GetLocation(IrNode));
 #if 0
 			case EAstNodeType::Identifier_BuiltInMacro: // CExprIdentifierBuiltInMacro - An intrinsic macro: option{},
 														// logic{}, array{}, etc.
@@ -1865,7 +1865,7 @@ public:
 		return CCodeResult(GlobalFalse());
 	}
 
-	CCodeResult CompileIdentifierFunction(const uLang::CExprIdentifierFunction& IrNode)
+	CCodeResult CompileIdentifierFunction(const uLang::CExprIdentifierFunction& IrNode, FValueOperand* OutMethodSelf = nullptr)
 	{
 		const uLang::CFunction& Function = IrNode._Function;
 		const uLang::CScope& DefinitionScope = Function._EnclosingScope;
@@ -1880,6 +1880,15 @@ public:
 			{
 				// NOTE: (yiliang.siew) This will be changed in the future so that `LoadField`/`CallWithSelf` will just work without making any extra `VFunction` allocation.
 				Emitter.LoadFieldFromSuper(Location, Config.Context, Result, CaptureScopeValue, AsValueOperand(Object), FieldName);
+			}
+			else if (OutMethodSelf != nullptr)
+			{
+				if (!IrNode.Context().Get())
+				{
+					Object = CompileSelf(Location);
+				}
+				*OutMethodSelf = AsValueOperand(Object);
+				Emitter.LoadFieldForCall(Location, Config.Context, Result, *OutMethodSelf, FieldName);
 			}
 			else
 			{
@@ -1907,11 +1916,10 @@ public:
 		return SymbolToResult.Lookup(&IrNode._Function);
 	}
 
-	CCodeResult CompileSelf(const uLang::CExprSelf& IrNode)
+	CCodeResult CompileSelf(FLocation Location)
 	{
 		if (bIsCurrentlyCompilingConstructorBody)
 		{
-			FLocation Location = GetLocation(IrNode);
 			FRegisterIndex UnwrappedSelf = Emitter.AllocateRegister(Location);
 			Emitter.UnwrapNativeConstructorWrapper(Location, UnwrappedSelf, Emitter.Self());
 			return UnwrappedSelf;
@@ -2243,7 +2251,15 @@ public:
 			return *Result;
 		}
 
-		CCodeResult Callee = CompileExpression(*Invocation.GetCallee());
+		FValueOperand MethodSelf;
+		CCodeResult Callee{[this, &Invocation, &MethodSelf]() -> CCodeResult {
+			uLang::CExpressionBase* CalleeExpression{Invocation.GetCallee()};
+			if (const uLang::CExprIdentifierFunction* Identifier = uLang::AsNullable<uLang::CExprIdentifierFunction>(CalleeExpression))
+			{
+				return CompileIdentifierFunction(*Identifier, &MethodSelf);
+			}
+			return CompileExpression(*CalleeExpression);
+		}()};
 
 		// We don't have a way to distinguish making a tuple vs taking a single param
 		// if we can invoke a function like F(10) where F is defined as F(X:tuple(int))
@@ -2258,14 +2274,31 @@ public:
 
 		FLocation Location = GetLocation(Invocation);
 		FRegisterIndex Result = Emitter.AllocateRegister(Location);
-		Emitter.Call(
-			Location,
-			Result,
-			AsValueOperand(Callee),
-			MoveTemp(UnnamedArguments),
-			MoveTemp(NamedArguments),
-			MoveTemp(NamedArgumentsValues),
-			Invocation.GetResolvedCalleeType()->GetEffects()[uLang::EEffect::suspends]);
+		const bool bCalleeYields{Invocation.GetResolvedCalleeType()->GetEffects()[uLang::EEffect::suspends]};
+
+		if (MethodSelf)
+		{
+			Emitter.CallWithSelf(
+				Location,
+				Result,
+				AsValueOperand(Callee),
+				MethodSelf,
+				MoveTemp(UnnamedArguments),
+				MoveTemp(NamedArguments),
+				MoveTemp(NamedArgumentsValues),
+				bCalleeYields);
+		}
+		else
+		{
+			Emitter.Call(
+				Location,
+				Result,
+				AsValueOperand(Callee),
+				MoveTemp(UnnamedArguments),
+				MoveTemp(NamedArguments),
+				MoveTemp(NamedArgumentsValues),
+				bCalleeYields);
+		}
 
 		return CCodeResult(Result);
 	}
@@ -3173,7 +3206,7 @@ public:
 			GlobalInitializers);
 		CodeGenerator.CompileParameters(Function);
 		CodeGenerator.CompileFunctionBody(Function);
-		CompileClosure(Location, Result, CodeGenerator.MakeProcedure(), Emitter.Self(), Function);
+		CompileClosure(Location, Result, CodeGenerator.MakeProcedure(), CompileSelf(Location), Function);
 		return Result;
 	}
 

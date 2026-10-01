@@ -30,6 +30,12 @@ public:
 #define V_FORCEINLINE __forceinline
 #endif // UE_BUILD_DEBUG
 
+#if PLATFORM_COMPILER_CLANG
+#define V_LAMBDA_FORCEINLINE __attribute__((always_inline))
+#else
+#define V_LAMBDA_FORCEINLINE
+#endif
+
 #if !PLATFORM_COMPILER_CLANG
 #define V_INLINE_UNLESS_DEBUG_BUILD
 #elif UE_BUILD_DEBUG

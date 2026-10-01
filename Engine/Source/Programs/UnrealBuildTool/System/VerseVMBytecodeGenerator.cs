@@ -1250,6 +1250,18 @@ namespace UnrealBuildTool
 					.Suspends();
 			}
 
+			string[] LoadFieldForCallOps = ["LoadFieldForCall", "LoadFieldForCallICFunction"];
+			foreach (string Op in LoadFieldForCallOps)
+			{
+				Inst(Op)
+					.Arg("Dest", Role.UnifyDef)
+					.Arg("Object", Role.Use)
+					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+					.Const("EmergentTypeOffset", "uint32", "0")
+					.Const("ICPayload", "uint64", "0")
+					.Suspends();
+			}
+
 			Inst("LoadFieldFromSuper")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Scope", Role.Use)
