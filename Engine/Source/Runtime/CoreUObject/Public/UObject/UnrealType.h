@@ -159,12 +159,21 @@ enum class EPropertyPointerType
 	Container = 1, /** Property access through its owner container */
 };
 
+namespace UE::CoreUObject
+{
+	// Parses enum text, such as "ValueC" or "A | B" for a flags enum, into a value of Enum.
+	// Non-flag enums also accept the value as a number.
+	// Returns the text after the value, or logs a warning to ErrorText and returns nullptr if the text is not a value of Enum.
+	UE_INTERNAL UE_API const TCHAR* ParseEnumValueFromBuffer(UEnum* Enum, const TCHAR* PropertyClassName, const TCHAR* Buffer, int64& OutEnumValue, FOutputDevice* ErrorText);
+}
+
 namespace UE::CoreUObject::Private
 {
 	// Defined in EnumProperty.cpp and used by both FEnumProperty and FByteProperty.
-	// They don't have an API macro because they're not intended to be called outside of CoreUObject.
+	// ImportEnumFromBuffer does not have an API macro because it not intended to be called outside of CoreUObject.
 	const TCHAR* ImportEnumFromBuffer(UEnum* Enum, const FProperty* PropertyToSet, const FNumericProperty* UnderlyingProp, const TCHAR* PropertyClassName, const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, FOutputDevice* ErrorText);
 
+	// ExportEnumToBuffer does not have an API macro because it not intended to be called outside of CoreUObject.
 	void ExportEnumToBuffer(const UEnum* Enum, const FProperty* Prop, const FNumericProperty* NumericProp, FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope);
 
 	// Can be used to load a softptr during serialization for converting from soft to hard ptrs.
