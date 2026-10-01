@@ -52,7 +52,8 @@ public:
 		FNode* New = new FNode;
 		::new ((void*)&New->Value) T(Forward<ArgTypes>(Args)...);
 
-		while (!Head.compare_exchange_weak(Prev, New, std::memory_order_release) && Prev != nullptr) // linearisation point
+		// a failed CAS reloads Prev, which may have just been constructed by another producer: acquire it so our write to Prev->Next below is ordered after its construction
+		while (!Head.compare_exchange_weak(Prev, New, std::memory_order_release, std::memory_order_acquire) && Prev != nullptr) // linearisation point
 		{
 		}
 
