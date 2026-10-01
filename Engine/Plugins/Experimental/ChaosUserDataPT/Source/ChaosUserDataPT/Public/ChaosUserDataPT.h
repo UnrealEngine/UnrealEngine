@@ -39,6 +39,9 @@ namespace Chaos
 	/** See p.Chaos.UserDataPT.SkipNullPayloadOnAdd. */
 	extern CHAOSUSERDATAPT_API bool bSkipNullPayloadOnAdd;
 
+	/** See p.Chaos.UserDataPT.SkipInputsDuringResim. */
+	extern CHAOSUSERDATAPT_API bool bSkipInputsDuringResim;
+
 	template <typename TUserData>
 	struct TUserDataManagerPTInput;
 
@@ -231,6 +234,13 @@ namespace Chaos
 					// same frame, untrack the add/update
 					Input->UserDataToAddPrivate.Remove(Handle.UniqueIdx());
 
+					// A removal-only input still needs its own identifier, or the
+					// physics thread treats it as already processed
+					if (Input->IdentifierPrivate == std::numeric_limits<uint32>::max())
+					{
+						Input->IdentifierPrivate = InputIdentifier_GT++;
+					}
+
 					// Remove GT data cache if configured
 					if (Config.bGetData_GT)
 					{
@@ -393,6 +403,14 @@ PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		virtual void OnPreSimulate_Internal() override
 		{
+			// A resim replays inputs from the push data history. They were applied when first
+			// consumed and their payloads were moved out then, so replaying them would store
+			// nulls and repeat old removals over the current data.
+			if (bSkipInputsDuringResim && this->GetSolver() != nullptr && this->GetSolver()->IsResimming())
+			{
+				return;
+			}
+
 			if (const TInput* Input = this->GetConsumerInput_Internal())
 			{
 				// Only proceed if the input has not yet been processed.

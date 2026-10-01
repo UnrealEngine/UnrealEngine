@@ -12,6 +12,12 @@ namespace Chaos
 		TEXT("p.Chaos.UserDataPT.SkipNullPayloadOnAdd"),
 		bSkipNullPayloadOnAdd,
 		TEXT("Skip null or invalid user data instead of storing it over the existing entry."));
+
+	CHAOSUSERDATAPT_API bool bSkipInputsDuringResim = true;
+	static FAutoConsoleVariableRef CVarSkipInputsDuringResim(
+		TEXT("p.Chaos.UserDataPT.SkipInputsDuringResim"),
+		bSkipInputsDuringResim,
+		TEXT("Do not apply user data inputs replayed by a resimulation. They were applied when first consumed, and their payloads have been moved out."));
 }
 
 void FChaosUserDataPTModule::StartupModule()
