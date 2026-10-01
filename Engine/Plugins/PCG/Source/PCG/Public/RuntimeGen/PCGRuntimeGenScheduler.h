@@ -5,9 +5,11 @@
 #include "PCGCommon.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "Grid/PCGGridDescriptor.h"
-#include "RuntimeGen/PCGRuntimeGenChangeDetection.h"
 #include "RuntimeGen/PCGRuntimeGenContext.h"
 
+#include "Templates/UniquePtr.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "UObject/WeakObjectPtr.h"
 
 #include "PCGRuntimeGenScheduler.generated.h"
@@ -33,6 +35,7 @@ class UWorldPartitionSubsystem;
 enum class ELevelStreamingState : uint8;
 enum class ELevelStreamingTargetState : uint8;
 enum class EPCGGraphParameterEvent;
+namespace PCGRuntimeGenChangeDetection { struct FDetector; }
 namespace PCGRuntimeGenSchedulerHelpers { struct FStatsOverlay; }
 
 namespace PCGRuntimeGenSchedulerHelpers
@@ -414,7 +417,7 @@ private:
 	bool bNonSpatialCellFinishedStreaming = false;
 
 	/** Used to detect when world state (generation sources, cvars etc) have changed enough to warrant rescanning generation cells. */
-	PCGRuntimeGenChangeDetection::FDetector ChangeDetector;
+	TUniquePtr<PCGRuntimeGenChangeDetection::FDetector> ChangeDetector;
 
 	/** Triggers scanning components for cleanup. If change detection is enabled, cleanup scans are only performed when needed rather than every frame. */
 	bool bCleanupScanRequired = false;

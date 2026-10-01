@@ -16,6 +16,7 @@
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "RuntimeGen/PCGGenSourceManager.h"
+#include "RuntimeGen/PCGRuntimeGenChangeDetection.h"
 #include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 #include "RuntimeGen/GenSources/PCGGenSourceBase.h"
 #include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
@@ -265,6 +266,7 @@ void FPCGRuntimeGenScheduler::FGridGenerationKey::SetCachedLocalComponent(IPCGGr
 }
 
 FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingManager* InTrackingManager)
+	: ChangeDetector(MakeUnique<PCGRuntimeGenChangeDetection::FDetector>())
 {
 	check(InWorld && InTrackingManager);
 
@@ -374,7 +376,7 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDel
 			bRuntimeGenerationWasEnabledLastFrame = false;
 
 			SourcesToGenerate.Reset();
-			ChangeDetector.FlushCachedState();
+			ChangeDetector->FlushCachedState();
 
 			CleanupDelayedRefreshSources();
 			TickCleanup(/*InGenSources=*/{}, InPCGWorldActor, /*InEndTime=*/TNumericLimits<double>::Max());
@@ -448,9 +450,9 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDel
 		Inputs.AllNonPartitionedExecutionSources = TrackingManager->GetAllRegisteredNonPartitionedExecutionSources();
 		Inputs.GeneratedSources = &GeneratedSources;
 
-		ChangeDetector.PreTick();
+		ChangeDetector->PreTick();
 		TickQueueSourcesForGeneration(Inputs, SourcesToGenerate);
-		ChangeDetector.PostTick();
+		ChangeDetector->PostTick();
 	}
 
 	// 2. Schedule cleanup on execution sources that become out of range.
@@ -499,7 +501,7 @@ void FPCGRuntimeGenScheduler::ResumeGeneration()
 
 	if (--GenerationPauseCount == 0)
 	{
-		ChangeDetector.FlushCachedState();
+		ChangeDetector->FlushCachedState();
 		bContextDirty = true;
 		TimeToNextTick = 0.0;
 	}
@@ -925,7 +927,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 					GridSizes.IsEmpty() ? PCGHiGenGrid::UnboundedGridSize() : GridSizes.Last(),
 				};
 
-				if (bDoChangeDetection && !ChangeDetector.IsCellScanRequired(ChangeDetectionInputs))
+				if (bDoChangeDetection && !ChangeDetector->IsCellScanRequired(ChangeDetectionInputs))
 				{
 					continue;
 				}
@@ -982,7 +984,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				{
 					if (bDoChangeDetection)
 					{
-						ChangeDetector.OnCellsScanned(ChangeDetectionInputs);
+						ChangeDetector->OnCellsScanned(ChangeDetectionInputs);
 					}
 
 					continue;
@@ -1122,7 +1124,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				// that we can keep track of these specifically rather than requiring a full rescan.
 				if (bDoChangeDetection && !bAnyCellGenerationBlockedByStreaming)
 				{
-					ChangeDetector.OnCellsScanned(ChangeDetectionInputs);
+					ChangeDetector->OnCellsScanned(ChangeDetectionInputs);
 				}
 			}
 		}
@@ -1826,7 +1828,7 @@ void FPCGRuntimeGenScheduler::TickCVars(const APCGWorldActor* InPCGWorldActor)
 	if (bTreatEditorViewportAsGenSource != bTreatEditorViewportAsGenSourcePreviousFrame && Context.World && Context.World->IsEditorWorld())
 	{
 		UE_LOGF(LogPCG, Verbose, "Flushed change detection status after bTreatEditorViewportAsGenerationSource value change.");
-		ChangeDetector.FlushCachedState();
+		ChangeDetector->FlushCachedState();
 	}
 
 	bTreatEditorViewportAsGenSourcePreviousFrame = bTreatEditorViewportAsGenSource;
@@ -2360,7 +2362,7 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 	}
 
 	// Trigger a rescan of generation cells for this execution source.
-	ChangeDetector.FlushCachedState(OriginalSource);
+	ChangeDetector->FlushCachedState(OriginalSource);
 	bGenerationScanPending = true;
 
 	TimeToNextTick = 0.0;
