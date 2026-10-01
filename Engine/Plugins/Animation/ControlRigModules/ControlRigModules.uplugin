@@ -41,12 +41,5 @@
 			"Enabled": true
 		}
 	],
-	"Modules" :
-	[
-		{
-			"Name" : "ControlRigModules",
-			"Type" : "Runtime",
-			"LoadingPhase" : "PreDefault"
-		}
-	]
+	"NoCode": true
 }
