@@ -130,6 +130,12 @@ public:
 		return ReportManager.GetEnabledTestsNum();
 	}
 
+	virtual void GetTestRunProgress(int32& OutCompleted, int32& OutTotal) const override
+	{
+		OutCompleted = NumTestRunsCompleted;
+		OutTotal = NumTestRunsTotal;
+	}
+
 	virtual void GetEnabledTestNames(TArray<FString>& OutEnabledTestNames) const override
 	{
 		ReportManager.GetEnabledTestNames(OutEnabledTestNames);
@@ -289,6 +295,9 @@ protected:
 	* @param TestResult All of the messages of note generated during the test case.
 	*/
 	void CollectTestResults(TSharedPtr<IAutomationReport> Report, const FAutomationTestResults& Results);
+
+	/** Sets a report's results for the current pass, counting the run as completed the first time it reaches a final state. */
+	void SetTestResults(const TSharedPtr<IAutomationReport>& Report, const int32 ClusterIndex, const FAutomationTestResults& Results);
 
 	/**
 	 * Checks the child result.
@@ -530,6 +539,12 @@ private:
 
 	/** The current test pass we are on. */
 	int32 CurrentTestPass = 0;
+
+	/** Test runs (test x cluster x pass) that reached a final state in the current execution. */
+	int32 NumTestRunsCompleted = 0;
+
+	/** Test runs (test x cluster x pass) scheduled for the current execution. */
+	int32 NumTestRunsTotal = 0;
 
 	/** If we should send result to analytics */
 	bool bSendAnalytics = false;

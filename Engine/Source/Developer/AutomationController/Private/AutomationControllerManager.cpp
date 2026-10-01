@@ -340,6 +340,11 @@ void FAutomationControllerManager::RequestTests()
 	}
 }
 
+static bool IsFinishedAutomationState(const EAutomationState State)
+{
+	return State == EAutomationState::Success || State == EAutomationState::Fail || State == EAutomationState::Skipped;
+}
+
 void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 {
 	ExecutionCount++;
@@ -402,6 +407,24 @@ void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 		{
 			// Get the html index written down as soon as possible so once results are updated, they can be reviewed.
 			GenerateTestPassHtmlIndex();
+		}
+	}
+
+	// Runs restored by a resumed test pass already have a final state and won't be executed, so count them as completed
+	NumTestRunsCompleted = 0;
+	NumTestRunsTotal = 0;
+	for (const IAutomationReportPtr& TestReport : ReportManager.GetEnabledTestReports())
+	{
+		for (int32 ClusterIndex = 0; ClusterIndex < DeviceClusterManager.GetNumClusters(); ++ClusterIndex)
+		{
+			if (TestReport->IsSupported(ClusterIndex))
+			{
+				for (int32 PassIndex = 0; PassIndex < NumTestPasses; ++PassIndex)
+				{
+					++NumTestRunsTotal;
+					NumTestRunsCompleted += IsFinishedAutomationState(TestReport->GetState(ClusterIndex, PassIndex)) ? 1 : 0;
+				}
+			}
 		}
 	}
 
@@ -704,6 +727,17 @@ void FAutomationControllerManager::ReportTestResults()
 	for ( int32 i = 0; i < JsonTestPassResults.Tests.Num(); i++ )
 	{
 		UE_LOGF(LogAutomationController, Log, "%ls: %ls", *JsonTestPassResults.Tests[i].TestDisplayName, *AutomationStateToString(JsonTestPassResults.Tests[i].State));
+	}
+}
+
+void FAutomationControllerManager::SetTestResults(const TSharedPtr<IAutomationReport>& Report, const int32 ClusterIndex, const FAutomationTestResults& Results)
+{
+	// Multi-participant tests and late timeouts can report the same run more than once
+	const bool bWasFinished = IsFinishedAutomationState(Report->GetState(ClusterIndex, CurrentTestPass));
+	Report->SetResults(ClusterIndex, CurrentTestPass, Results);
+	if (!bWasFinished && IsFinishedAutomationState(Results.State))
+	{
+		++NumTestRunsCompleted;
 	}
 }
 
@@ -1028,7 +1062,7 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 				TestResults.State = EAutomationState::Skipped;
 				TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Warning, FString::Printf(TEXT("Skipped because the test needed %d devices to participate, Only had %d available."), CurrentTest->GetNumParticipantsRequired(), AvailableDevices)));
 
-				CurrentTest->SetResults(ClusterIndex, CurrentTestPass, TestResults);
+				SetTestResults(CurrentTest, ClusterIndex, TestResults);
 				CollectTestResults(CurrentTest, TestResults);
 				DeviceClusterManager.ResetAllDevicesRunningTest(ClusterIndex, CurrentTest);
 			}
@@ -1426,7 +1460,7 @@ void FAutomationControllerManager::UpdateTests()
 					TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Device: %s"), *DeviceName)));
 
 					// Set the results
-					Report->SetResults(ClusterIndex, CurrentTestPass, TestResults);
+					SetTestResults(Report, ClusterIndex, TestResults);
 					bTestResultsAvailable = true;
 
 					const FAutomationTestResults& FinalResults = Report->GetResults(ClusterIndex, CurrentTestPass);
@@ -1991,7 +2025,7 @@ void FAutomationControllerManager::HandleRunTestsReplyMessage(const FAutomationW
 			: DeviceClusterManager.GetTest(ClusterIndex, DeviceIndex);
 		if (Report.IsValid())
 		{
-			Report->SetResults(ClusterIndex, CurrentTestPass, TestResults);
+			SetTestResults(Report, ClusterIndex, TestResults);
 
 			const FAutomationTestResults& FinalResults = Report->GetResults(ClusterIndex, CurrentTestPass);
 

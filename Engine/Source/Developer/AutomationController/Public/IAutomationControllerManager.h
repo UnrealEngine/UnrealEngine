@@ -313,6 +313,9 @@ public:
 	 */
 	virtual int32 GetEnabledTestsNum() const = 0;
 
+	/** Gets how many test runs (test x cluster x pass) of the current execution have finished, and how many there are in total. */
+	virtual void GetTestRunProgress(int32& OutCompleted, int32& OutTotal) const = 0;
+
 	/**
 	 * Gets the names of all the enabled tests.
 	 *

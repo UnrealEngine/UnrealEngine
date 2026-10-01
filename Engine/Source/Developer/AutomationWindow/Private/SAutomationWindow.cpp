@@ -906,10 +906,10 @@ TSharedRef< SWidget > SAutomationWindow::MakeAutomationWindowToolBar( const TSha
 						SNew( SOverlay )
 						+SOverlay::Slot()
 						.Padding(0)
-						.VAlign( VAlign_Center )
+						.VAlign( VAlign_Top )
 						.HAlign( HAlign_Center )
 						[
-							SNew( SImage ) 
+							SNew( SImage )
 							.Image( this, &SAutomationWindow::GetRunAutomationIcon )
 						]
 						+SOverlay::Slot()
@@ -2114,6 +2114,16 @@ TSharedRef<ITableRow> SAutomationWindow::OnGenerateWidgetForLog(TSharedPtr<FAuto
 FText SAutomationWindow::OnGetNumEnabledTestsString() const
 {
 	int32 NumPasses = AutomationController->GetNumPasses();
+
+	// While running, show progress as "completed/total"
+	if (AutomationControllerState == EAutomationControllerModuleState::Running)
+	{
+		int32 NumCompleted = 0;
+		int32 NumTotal = 0;
+		AutomationController->GetTestRunProgress(NumCompleted, NumTotal);
+		return FText::Format(LOCTEXT("NumCompletedTestsFmt", "{0}/{1}"), FText::AsNumber(NumCompleted), FText::AsNumber(NumTotal));
+	}
+
 	if( NumPasses > 1 )
 	{
 		return FText::Format(LOCTEXT("NumEnabledTestsFmt", "{0} x{1}"), FText::AsNumber(AutomationController->GetEnabledTestsNum()), FText::AsNumber(NumPasses));
