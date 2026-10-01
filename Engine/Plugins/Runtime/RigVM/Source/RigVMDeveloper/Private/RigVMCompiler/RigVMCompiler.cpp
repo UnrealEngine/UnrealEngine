@@ -20,7 +20,6 @@
 #include "RigVMFunctions/Execution/RigVMFunction_BreakLoop.h" // FRigVMFunction_BreakFromLoop — used for Break node detection in TraverseCallExtern
 #include "RigVMFunctions/Execution/RigVMFunction_ContinueLoop.h" // FRigVMFunction_ContinueLoop — used for Continue node detection in TraverseCallExtern
 #include "Algo/Sort.h"
-#include "Misc/ScopeExit.h"
 #include "String/Join.h"
 #include "RigVMCompiler/RigVMCodeConverter.h"
 #include "RigVMDeveloperTypeUtils.h"
@@ -1213,27 +1212,6 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 	TMap<FString, FCompiledFunctionData> CurrentCompiledFunctions;
 
-	// CompileFunction compiles a function's own contained graph through a nested Compile, which inherits the root
-	// package that decides whose function store the cook may write to. Any other Compile entered while a function is
-	// being compiled - a load-triggered recompile of another asset - is a root compile of its own: it must neither
-	// inherit that package nor see that function as the one being compiled.
-	const bool bIsNestedFunctionCompile = CurrentlyCompilingFunctionNode != nullptr && InGraphs.Num() == 1 && InGraphs[0] == CurrentlyCompilingFunctionNode->GetContainedGraph();
-	const bool bIsRootCompile = !bIsNestedFunctionCompile;
-	TGuardValue<const UPackage*> RootCompilePackageGuard(RootCompilePackage, bIsRootCompile ? InGraphs[0]->GetPackage() : RootCompilePackage);
-	TGuardValue<const URigVMLibraryNode*> CompilingFunctionNodeGuard(CurrentlyCompilingFunctionNode, bIsRootCompile ? nullptr : CurrentlyCompilingFunctionNode);
-
-	// The compile-owned function data, and the compiled-function records pointing into it, live until the outermost
-	// compile returns: a root compile entered from inside another compile must not free what that compile still uses.
-	++CompileDepth;
-	ON_SCOPE_EXIT
-	{
-		if (--CompileDepth == 0)
-		{
-			CompiledFunctions.Reset();
-			CookOwnedFunctionData.Reset();
-		}
-	};
-
 #if WITH_EDITOR
 	// During cooking, compile all public functions
 	if (IsRunningCookCommandlet() || Settings.bCompileAllPublicFunctionsToCallables)
@@ -1319,34 +1297,20 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 						// about those functions can be recompiled in any run, so persisted data is a single
 						// deterministic source for them anyway.
 						FRigVMFunctionCompilationData PersistedCompilationData;
-						FRigVMGraphFunctionData* CompileTarget = FunctionData;
 						if (IsRunningCookCommandlet())
 						{
 							PersistedCompilationData = FunctionData->CompilationData;
 
 							// Only discard the persisted data once there is something to recompile from. The
 							// recompile below resolves the same - by then loaded - library node again.
-							if (const URigVMLibraryNode* DefiningLibraryNode = FunctionData->Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true))
+							if (FunctionData->Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true))
 							{
-								// A function defined in another package is compiled into a copy owned by this
-								// compile, which starts out empty. Compiling it into the defining package's function
-								// store, as the editor does, would leave that library holding whichever referencing
-								// rig compiled the function last on this cook worker - each with its own variable
-								// remapping - and that is what the library's own cook would then serialize.
-								if (RootCompilePackage && DefiningLibraryNode->GetPackage() != RootCompilePackage)
-								{
-									CookOwnedFunctionData.Add(new FRigVMGraphFunctionData(FunctionData->Header));
-									CompileTarget = &CookOwnedFunctionData.Last();
-								}
-								else
-								{
-									FunctionData->ClearCompilationData();
-								}
+								FunctionData->ClearCompilationData();
 							}
 						}
 
 						// Clear compilation data if compiled with outdated dependency data
-						if (CompileTarget->CompilationData.IsValid())
+						if (FunctionData->CompilationData.IsValid())
 						{
 							for (const TPair<FRigVMGraphFunctionIdentifier, uint32>& Pair : FunctionData->Header.Dependencies)
 							{
@@ -1360,13 +1324,13 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 								}
 								if (bDirty)
 								{
-									CompileTarget->ClearCompilationData();
+									FunctionData->ClearCompilationData();
 									break;
 								}
 							}
 						}
 						
-						if (const FRigVMFunctionCompilationData* CompilationData = &CompileTarget->CompilationData)
+						if (const FRigVMFunctionCompilationData* CompilationData = &FunctionData->CompilationData)
 						{
 							bool bSuccessfullCompilation = false;
 							if (!CompilationData->IsValid() || CompilationData->RequiresRecompilation())
@@ -1424,7 +1388,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 										FunctionVariables = InExternalVariables;
 									}
 
-									bSuccessfullCompilation = CompileFunction(WorkData.Settings, LibraryNode, FunctionController, FunctionVariables, &CompileTarget->CompilationData, OutVMContext);
+									bSuccessfullCompilation = CompileFunction(WorkData.Settings, LibraryNode, FunctionController, FunctionVariables, &FunctionData->CompilationData, OutVMContext);
 								}
 								else
 								{
@@ -1448,7 +1412,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							// to replace it, so the alternative is failing the cook on content that ships today.
 							if (!bSuccessfullCompilation && !CompilationData->IsValid() && PersistedCompilationData.IsValid())
 							{
-								CompileTarget->CompilationData = PersistedCompilationData;
+								FunctionData->CompilationData = PersistedCompilationData;
 
 								UE_LOGF(LogRigVM, Display,
 									"Could not recompile rig function '%ls' referenced by '%ls' during cook - using its persisted compilation data instead.",
@@ -1458,7 +1422,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 							if (bSuccessfullCompilation || CompilationData->IsValid())
 							{
-								CompileTarget->PatchSharedArgumentOperandsIfRequired();
+								FunctionData->PatchSharedArgumentOperandsIfRequired();
 								CurrentCompiledFunctions.Add(FunctionHash, {ReferenceNode, CompilationData, ReferenceNode->GetReferencedFunctionHeader()});
 							}
 							else
@@ -2304,23 +2268,6 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	WorkData.AST = InAST;
 	if (!WorkData.AST.IsValid())
 	{
-		// Function references resolve to the compilation data this compile produced for them - during a cook that is
-		// compile-owned storage - rather than to whatever the defining store happens to hold at this moment.
-		TMap<FString, const FRigVMFunctionCompilationData*> CompiledFunctionDataByHash;
-		for (const TPair<FString, FCompiledFunctionData>& Pair : CurrentCompiledFunctions)
-		{
-			CompiledFunctionDataByHash.Add(Pair.Key, Pair.Value.CompilationData);
-		}
-		Settings.ASTSettings.ResolveFunctionCompilationData = [CompiledFunctionDataByHash](const URigVMFunctionReferenceNode* InReferenceNode) -> const FRigVMFunctionCompilationData*
-		{
-			if (const FRigVMFunctionCompilationData* const* Found = CompiledFunctionDataByHash.Find(InReferenceNode->GetReferencedFunctionHeader().GetHash()))
-			{
-				return *Found;
-			}
-			const FRigVMGraphFunctionData* FunctionData = InReferenceNode->GetReferencedFunctionData();
-			return FunctionData ? &FunctionData->CompilationData : nullptr;
-		};
-
 		WorkData.OverrideReportDelegate(bEncounteredASTError, bSurpressedASTError);
 		WorkData.AST = MakeShared<FRigVMParserAST>(InGraphs, InController, Settings.ASTSettings, InExternalVariables);
 		WorkData.RemoveOverrideReportDelegate();
@@ -3083,22 +3030,7 @@ bool URigVMCompiler::CompileFunction(const FRigVMCompileSettings& InSettings, co
 		{
 			if (FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
 			{
-				const FRigVMGraphFunctionIdentifier Identifier = InLibraryNode->GetFunctionIdentifier();
-				FRigVMGraphFunctionData* Data = Store->FindFunction(Identifier);
-
-				// During a cook, Compile gives a function referenced from another package compile-owned storage so that
-				// the referencing rig's variable remapping does not end up in the defining library's store and cooked
-				// bytes; a compile whose target is not the store's own entry therefore leaves the store untouched.
-				if (Data && OutFunctionCompilationData != &Data->CompilationData)
-				{
-					return bSuccess;
-				}
-
-				// The dependency hashes only drive the editor's persisted-data-is-current check. The cook recompiles every
-				// referenced function anyway, and the value read here is whatever state the dependency's store happens to be in
-				// at this moment (persisted, recompiled, or mid-compile), which follows load order, so refreshing them during a
-				// cook would only write order-dependent bytes into the library.
-				if (Data && !IsRunningCookCommandlet())
+				if (FRigVMGraphFunctionData* Data = Store->FindFunction(InLibraryNode->GetFunctionIdentifier()))
 				{
 					for(TPair<FRigVMGraphFunctionIdentifier, uint32>& Pair : Data->Header.Dependencies)
 					{
@@ -3112,7 +3044,7 @@ bool URigVMCompiler::CompileFunction(const FRigVMCompileSettings& InSettings, co
 					}
 				}
 		
-				Store->UpdateFunctionCompilationData(Identifier, *OutFunctionCompilationData);
+				Store->UpdateFunctionCompilationData(InLibraryNode->GetFunctionIdentifier(), *OutFunctionCompilationData);
 			}
 		}
 	}

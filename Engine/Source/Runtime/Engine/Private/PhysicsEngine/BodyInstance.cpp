@@ -4669,21 +4669,6 @@ bool FBodyInstance::ValidateTransform(const FTransform &Transform, const FString
 		&& ValidateTransformNaN(Transform, DebugName, Setup->BoneName);
 }
 
-/**
- * Pushes the body's configured max angular velocity to the physics actor without touching the FBodyInstance.
- * SetMaxAngularVelocityInRadians also writes the value back into MaxAngularVelocity after a degrees->radians->degrees
- * conversion that loses a float ULP, so routing initialization through it changed the serialized property every time
- * a body was created and made saves of the same package differ from each other.
- */
-static void ApplyMaxAngularVelocityToPhysicsActor(const FBodyInstance& BodyInstance)
-{
-	const float MaxAngularVelocityInRadians = BodyInstance.GetMaxAngularVelocityInRadians();
-	FPhysicsCommand::ExecuteWrite(BodyInstance.GetPhysicsActor(), [MaxAngularVelocityInRadians](const FPhysicsActorHandle& Actor)
-	{
-		FPhysicsInterface::SetMaxAngularVelocity_AssumesLocked(Actor, MaxAngularVelocityInRadians);
-	});
-}
-
 void FBodyInstance::InitDynamicProperties_AssumesLocked()
 {
 	UBodySetup* ResolvedSetup = GetBodySetup();
@@ -4709,7 +4694,7 @@ void FBodyInstance::InitDynamicProperties_AssumesLocked()
 		{
 			UpdateMassProperties();
 			UpdateDampingProperties();
-			ApplyMaxAngularVelocityToPhysicsActor(*this);
+			SetMaxAngularVelocityInRadians(GetMaxAngularVelocityInRadians(), false, false);
 			UpdateMaxDepenetrationVelocity();
 			UpdateOneWayInteraction();
 		}

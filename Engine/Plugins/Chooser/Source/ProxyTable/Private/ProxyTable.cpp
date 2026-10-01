@@ -79,9 +79,6 @@ static void BuildRuntimeDataRecursive(UProxyTable* RootTable, UProxyTable* Table
 
 	if (Table != RootTable)
 	{
-		// Inherited entries are copied as they are, so the parent's own PostLoad must already have converted its
-		// deprecated struct output bindings; load order alone does not guarantee that it has run yet.
-		Table->ConditionalPostLoad();
 		OutDependencies.Add(Table);
 	}
 	

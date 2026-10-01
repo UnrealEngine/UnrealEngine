@@ -2163,8 +2163,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/**
-	 * Creates a Guid for the texture based on the current texture values. Default version returns a new unique Guid,
-	 * except while cooking, where it derives the Guid from the object's full name so cooked output is repeatable.
+	 * Creates a Guid for the texture based on the current texture values. Default version returns a new unique Guid.
 	 * Some subclasses override this to calculate it from a hash.
 	 */
 	ENGINE_API virtual FGuid BuildLightingGuid();

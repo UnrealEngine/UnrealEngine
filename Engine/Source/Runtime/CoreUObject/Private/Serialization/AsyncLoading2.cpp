@@ -5317,7 +5317,7 @@ public:
 	}
 
 private:
-	bool TryGetExistingLoadedPackagePath(FPackageId InPackageIdToLoad, FName InPackageNameToLoad, FPackagePath& InOutPackagePathToLoad, EPackageExtension& OutPackageExtension, EPackageLoader& OutPackageLoader, FPackageStoreEntry& OutZenStoreEntry)
+	bool TryGetExistingLoadedPackagePath(FPackageId InPackageIdToLoad, FName InPackageNameToLoad, EPackageExtension& OutPackageExtension, EPackageLoader& OutPackageLoader, FPackageStoreEntry& OutZenStoreEntry)
 	{
 		// Lookup if we have the package in the importstore already to avoid expensive calls in TryGetPackagePathFromFileSystem
 		if (FReadLockedPackageRef PackageRef = GlobalImportStore.FindPackageRef(InPackageIdToLoad))
@@ -5337,29 +5337,13 @@ private:
 					// @todo: get the name? it's not used really 
 					PackageStore.GetPackageStoreEntry(InPackageIdToLoad, InPackageNameToLoad, OutZenStoreEntry);
 				}
-#if WITH_EDITORONLY_DATA
-				else if (OutPackageLoader == EPackageLoader::LinkerLoad && FPackageId::FromName(InPackageNameToLoad) == InPackageIdToLoad)
-				{
-					// A loose package loaded again takes the capitalization of its file on disk, as its first load did,
-					// rather than the spelling of this request. The package store remembers that answer per package id,
-					// so this reads memory unless the package existed before anything loaded it. The name is not read off
-					// the UPackage: it may not match the disk and this thread is not ordered against a rename of it.
-					FPackageStoreEntry LinkerLoadEntry;
-					if (PackageStore.GetPackageStoreEntry(InPackageIdToLoad, InPackageNameToLoad, LinkerLoadEntry) == EPackageStoreEntryStatus::Ok
-						&& LinkerLoadEntry.LoaderType == EPackageLoader::LinkerLoad
-						&& LinkerLoadEntry.LinkerLoadCaseCorrectedPackageName.GetDisplayIndex() != InPackageNameToLoad.GetDisplayIndex())
-					{
-						FPackagePath::TryFromPackageName(LinkerLoadEntry.LinkerLoadCaseCorrectedPackageName, InOutPackagePathToLoad);
-					}
-				}
-#endif
 				return true;
 			}
 		}
 		return false;
 	}
 
-	EPackageStoreEntryStatus TryGetPackageInfoFromPackageStore(FPackageId& InOutPackageIdToLoad, FName& InOutPackageNameToLoad, FName& InOutUPackageName, FPackagePath& InOutPackagePathToLoad, FPackageStoreEntry& OutPackageStoreEntry)
+	EPackageStoreEntryStatus TryGetPackageInfoFromPackageStore(FPackageId& InOutPackageIdToLoad, FName& InOutPackageNameToLoad, FName& InOutUPackageName, FPackageStoreEntry& OutPackageStoreEntry)
 	{
 		EPackageStoreEntryStatus PackageStatus = PackageStore.GetPackageStoreEntry(InOutPackageIdToLoad, InOutPackageNameToLoad, OutPackageStoreEntry);
 
@@ -5462,23 +5446,11 @@ private:
 			if (OutPackageStoreEntry.LoaderType == EPackageLoader::LinkerLoad)
 			{
 				// in case we are loading loose, update the casing to match the name on disk
-				const FName CaseCorrectedPackageName = OutPackageStoreEntry.LinkerLoadCaseCorrectedPackageName;
 				if (InOutUPackageName == InOutPackageNameToLoad)
 				{
-					InOutUPackageName = CaseCorrectedPackageName;
+					InOutUPackageName = OutPackageStoreEntry.LinkerLoadCaseCorrectedPackageName;
 				}
-				// The linker takes its package path from here and editor data records that path's spelling, so the
-				// path follows the corrected name too. Unlike the name, which is a free copy, the path costs a rebuild
-				// (name to string, mount point lookup), so it is rebuilt only when the same name is spelled differently;
-				// most requests already carry the on-disk spelling. A caller retrying with the id of another in-flight
-				// package passes a different name, and that path is left alone. The caller sets the header extension
-				// afterwards.
-				if (InOutPackageNameToLoad == CaseCorrectedPackageName
-					&& InOutPackageNameToLoad.GetDisplayIndex() != CaseCorrectedPackageName.GetDisplayIndex())
-				{
-					FPackagePath::TryFromPackageName(CaseCorrectedPackageName, InOutPackagePathToLoad);
-				}
-				InOutPackageNameToLoad = CaseCorrectedPackageName;
+				InOutPackageNameToLoad = OutPackageStoreEntry.LinkerLoadCaseCorrectedPackageName;
 			}
 #endif
 			if (OutPackageStoreEntry.LoaderType == EPackageLoader::LinkerLoad)
@@ -6394,14 +6366,14 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 
 			FPackagePath::TryFromPackageName(PackageNameToLoad, Request.PackagePath);
 			EPackageExtension Extension;
-			if (!PackageNameToLoad.IsNone() && TryGetExistingLoadedPackagePath(PackageIdToLoad, PackageNameToLoad, Request.PackagePath, Extension, PackageLoader, PackageEntry))
+			if (!PackageNameToLoad.IsNone() && TryGetExistingLoadedPackagePath(PackageIdToLoad, PackageNameToLoad, Extension, PackageLoader, PackageEntry))
 			{
 				Request.PackagePath.SetHeaderExtension(Extension);
 				PackageStatus = EPackageStoreEntryStatus::Ok;
 			}
 			else
 			{
-				PackageStatus = TryGetPackageInfoFromPackageStore(PackageIdToLoad, PackageNameToLoad, UPackageName, Request.PackagePath, PackageEntry);
+				PackageStatus = TryGetPackageInfoFromPackageStore(PackageIdToLoad, PackageNameToLoad, UPackageName, PackageEntry);
 
 				// try again after looking for an matching active load request
 				if (PackageStatus == EPackageStoreEntryStatus::Missing)
@@ -6413,7 +6385,7 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 					{
 						PackageIdToLoad = Package->Desc.PackageIdToLoad;
 						PackageNameToLoad = Request.PackagePath.GetPackageFName();
-						PackageStatus = TryGetPackageInfoFromPackageStore(PackageIdToLoad, PackageNameToLoad, UPackageName, Request.PackagePath, PackageEntry);
+						PackageStatus = TryGetPackageInfoFromPackageStore(PackageIdToLoad, PackageNameToLoad, UPackageName, PackageEntry);
 					}
 				}
 
@@ -7373,13 +7345,13 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		FPackagePath::TryFromPackageName(ImportedPackageNameToLoad, ImportedPackagePath);
 		PackageLoader = LinkerLoadState.IsSet() ? EPackageLoader::LinkerLoad : PackageLoader;
 
-		if (!ImportedPackageNameToLoad.IsNone() && AsyncLoadingThread.TryGetExistingLoadedPackagePath(ImportedPackageId, ImportedPackageNameToLoad, ImportedPackagePath, ImportedPackageExtension, ImportedPackageLoader, ImportedPackageEntry))
+		if (!ImportedPackageNameToLoad.IsNone() && AsyncLoadingThread.TryGetExistingLoadedPackagePath(ImportedPackageId, ImportedPackageNameToLoad, ImportedPackageExtension, ImportedPackageLoader, ImportedPackageEntry))
 		{
 			ImportedPackageStatus = EPackageStoreEntryStatus::Ok;
 		}
 		else
 		{
-			ImportedPackageStatus = AsyncLoadingThread.TryGetPackageInfoFromPackageStore(ImportedPackageIdToLoad, ImportedPackageNameToLoad, ImportedPackageUPackageName, ImportedPackagePath, ImportedPackageEntry);
+			ImportedPackageStatus = AsyncLoadingThread.TryGetPackageInfoFromPackageStore(ImportedPackageIdToLoad, ImportedPackageNameToLoad, ImportedPackageUPackageName, ImportedPackageEntry);
 			if (ImportedPackageStatus != EPackageStoreEntryStatus::Missing)
 			{
 				ImportedPackageExtension = ImportedPackageEntry.PackageExtension;

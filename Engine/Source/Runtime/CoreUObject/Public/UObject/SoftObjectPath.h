@@ -797,8 +797,6 @@ struct FSoftObjectPathFixupArchive : public FArchiveUObject
 		return *this;
 	}
 
-	COREUOBJECT_API virtual FArchive& operator<<(FSoftObjectPtr& Value) override;
-
 	virtual FArchive& operator<<(FObjectPtr& Value) override
 	{
 		//do nothing to avoid resolving

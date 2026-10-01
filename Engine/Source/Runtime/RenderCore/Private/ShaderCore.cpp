@@ -18,7 +18,6 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Math/BigInt.h"
 #include "Misc/CommandLine.h"
-#include "Misc/ConfigAccessTracking.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Compression.h"
 #include "Misc/CoreMisc.h"
@@ -866,10 +865,6 @@ bool UE::ShaderCompiler::ShouldCompileWithBindlessEnabled(EShaderPlatform Shader
 
 bool ShouldGenerateShaderSymbols(FName ShaderFormat)
 {
-	// Symbol generation settings do not influence cooked output, so keep them out of the cook's per-package
-	// config-access tracking; they are read lazily during shader compilation under an arbitrary package's
-	// tracking scope, which would record them as non-deterministic package build dependencies.
-	UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTrackingScope;
 	static const FShaderSymbolSettingHelper Symbols(TEXT("r.Shaders.Symbols"));
 	static const FShaderSymbolSettingHelper GenerateSymbols(TEXT("r.Shaders.GenerateSymbols"), true);
 	return Symbols.IsEnabled(ShaderFormat) || GenerateSymbols.IsEnabled(ShaderFormat);
@@ -877,14 +872,12 @@ bool ShouldGenerateShaderSymbols(FName ShaderFormat)
 
 bool ShouldGenerateShaderSymbolsInfo(FName ShaderFormat)
 {
-	UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTrackingScope;
 	static const FShaderSymbolSettingHelper SymbolsInfo(TEXT("r.Shaders.SymbolsInfo"));
 	return SymbolsInfo.IsEnabled(ShaderFormat);
 }
 
 bool ShouldWriteShaderSymbols(FName ShaderFormat)
 {
-	UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTrackingScope;
 	static const FShaderSymbolSettingHelper Symbols(TEXT("r.Shaders.Symbols"));
 	static const FShaderSymbolSettingHelper WriteSymbols(TEXT("r.Shaders.WriteSymbols"), true);
 	return Symbols.IsEnabled(ShaderFormat) || WriteSymbols.IsEnabled(ShaderFormat);
@@ -892,7 +885,6 @@ bool ShouldWriteShaderSymbols(FName ShaderFormat)
 
 bool ShouldAllowUniqueShaderSymbols(FName ShaderFormat)
 {
-	UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTrackingScope;
 	static const FShaderSymbolSettingHelper AllowUniqueSymbols(TEXT("r.Shaders.AllowUniqueSymbols"));
 	return AllowUniqueSymbols.IsEnabled(ShaderFormat);
 }

@@ -5,7 +5,6 @@ Level.cpp: Level-related functions
 =============================================================================*/
 
 #include "Engine/Level.h"
-#include "CoreGlobals.h"
 #include "Engine/LevelStreamingGCHelper.h"
 #include "EngineLogs.h"
 #include "Algo/Copy.h"
@@ -683,8 +682,6 @@ void ULevel::PostInitProperties()
 	}
 }
 
-static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Level);
-
 void ULevel::Serialize( FArchive& Ar )
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("ULevel::Serialize"), STAT_Level_Serialize, STATGROUP_LoadTime);
@@ -721,7 +718,7 @@ void ULevel::Serialize( FArchive& Ar )
 	else if (Ar.IsPersistent() && (Ar.IsSaving() || Ar.IsObjectReferenceCollector()))
 	{
 		UPackage* LevelPackage = GetOutermost();
-		TArray<TObjectPtr<AActor>> EmbeddedActors;
+		TArray<AActor*> EmbeddedActors;
 		EmbeddedActors.Reserve(Actors.Num());
 
 		Algo::CopyIf(Actors, EmbeddedActors, [&](AActor* Actor)
@@ -776,15 +773,6 @@ void ULevel::Serialize( FArchive& Ar )
 #endif
 			return true;
 		});
-
-		// Registering the level's components sorts the actors by attachment depth, and a construction script that runs
-		// afterwards appends the child actors it recreates unsorted, so the order the cook finds here depends on
-		// whether a registration happened since the last construction script ran. The same sort gives every save of
-		// a cooked level the one order the sort would settle on, which is also the order the runtime registers in.
-		if (Ar.IsCooking())
-		{
-			SortActorsHierarchy(EmbeddedActors, this);
-		}
 
 		Ar << EmbeddedActors;
 
@@ -1839,21 +1827,7 @@ static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Leve
 	{
 		const int32 DepthA = A ? DepthMap.FindRef(A) : MAX_int32;
 		const int32 DepthB = B ? DepthMap.FindRef(B) : MAX_int32;
-		if (DepthA != DepthB || !A || !B)
-		{
-			return DepthA < DepthB;
-		}
-
-		// Actors that are not child actors keep their order and come first; child actors follow in name order. The
-		// order construction scripts recreate child actors in depends on which of them a load deferred until static
-		// meshes had compiled, so a cook that kept it would save a different order from one process to the next.
-		const bool bChildActorA = A->IsChildActor();
-		const bool bChildActorB = B->IsChildActor();
-		if (bChildActorA != bChildActorB)
-		{
-			return !bChildActorA;
-		}
-		return bChildActorA && A->GetFName().Compare(B->GetFName()) < 0;
+		return DepthA < DepthB;
 	};
 
 	const double StableSortStartTime = FPlatformTime::Seconds();
@@ -4588,13 +4562,6 @@ void ULevel::ForEachActorFolder(TFunctionRef<bool(UActorFolder*)> Operation, boo
 
 bool ULevel::ShouldCreateNewExternalActors() const
 {
-	// A new external actor gets a name that encodes the machine and the process, and a package of its own. The cook never
-	// saves either, and an actor it spawns would otherwise change name with every cook process.
-	if (IsRunningCookCommandlet())
-	{
-		return false;
-	}
-
 	return IsUsingExternalActors() && !GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor);
 }
 

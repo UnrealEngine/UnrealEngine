@@ -15,7 +15,6 @@
 #include "ChaosStats.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Components/BoxComponent.h"
-#include "CoreGlobals.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/Engine.h"
 #include "Engine/InstancedStaticMesh.h"
@@ -665,7 +664,6 @@ UGeometryCollectionComponent::UGeometryCollectionComponent(const FObjectInitiali
 	, bEnableBoneSelection(false)
 	, IsObjectDynamic(false)
 	, IsObjectLoading(true)
-	, bRestTransformsNeedVersionFixup(false)
 	, ViewLevel(-1)
 	, NavmeshInvalidationTimeSliceIndex(0)
 	, ComponentSpaceTransforms(this)
@@ -3836,13 +3834,13 @@ void UGeometryCollectionComponent::ResetDynamicCollection()
 	}
 
 	const int32 NumRestCollectionTransforms = RestCollection ? RestCollection->GetGeometryCollection()->Transform.Num() : 0;
-	if (CanClearStaleRestTransforms() && RestTransforms.Num() != NumRestCollectionTransforms)
+	if (RestTransforms.Num() != NumRestCollectionTransforms)
 	{
 		RestTransforms.Reset();
 	}
 
 	// if Reset transform have been overridden uses them to initialize the dynamic collection transforms
-	if (HasMatchingRestTransformCount())
+	if (RestTransforms.Num() > 0)
 	{
 		SetInitialTransforms(RestTransforms);
 	}
@@ -6151,33 +6149,6 @@ static void CheckForNaNs(const TArray<FTransform>& Transforms)
 }
 #endif
 
-bool UGeometryCollectionComponent::CanClearStaleRestTransforms() const
-{
-	// Clearing a stale override rewrites serialized data. The cooker registers components on only some of the paths
-	// that lead to a save, so cooked bytes would depend on whether registration ran first; the cooker never clears,
-	// every reader ignores a mismatched override, and the game clears it when the component registers.
-	if (IsRunningCookCommandlet())
-	{
-		return false;
-	}
-	// A rest collection that is still loading reports zero transforms, which would look like a mismatch. Skip the
-	// clear for now; ResetDynamicCollection repeats the count check at the next registration, once it has loaded.
-	return !RestCollection || !RestCollection->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad);
-}
-
-bool UGeometryCollectionComponent::HasMatchingRestTransformCount() const
-{
-	if (RestTransforms.Num() == 0)
-	{
-		return false;
-	}
-	if (!RestCollection || !RestCollection->GetGeometryCollection())
-	{
-		return true;
-	}
-	return RestTransforms.Num() == RestCollection->GetGeometryCollection()->Transform.Num();
-}
-
 FTransform3f UGeometryCollectionComponent::GetCurrentTransform(int32 Index) const
 {
 	if (DynamicCollection)
@@ -6185,7 +6156,8 @@ FTransform3f UGeometryCollectionComponent::GetCurrentTransform(int32 Index) cons
 		return DynamicCollection->GetTransform(Index);
 	}
 
-	if (HasMatchingRestTransformCount())
+	const bool bRestTransformsOverriden = (RestTransforms.Num() > 0);
+	if (bRestTransformsOverriden)
 	{
 		return FTransform3f(RestTransforms[Index]);
 	}
@@ -6200,7 +6172,8 @@ void UGeometryCollectionComponent::ComputeCurrentGlobalsMatrices(TArray<FTransfo
 	}
 	else
 	{
-		if (HasMatchingRestTransformCount())
+		const bool bRestTransformsOverriden = (RestTransforms.Num() > 0);
+		if (bRestTransformsOverriden)
 		{
 			GeometryCollectionAlgo::GlobalMatrices(TManagedArray<FTransform>(RestTransforms), GetParentArrayRest(), OutTransforms);
 		}
@@ -7418,62 +7391,42 @@ void UGeometryCollectionComponent::Serialize(FArchive& Ar)
 	// Fix rest transforms
 	// Prior to this change, it is possible for the RestTransforms to be set with the original rest collection transforms or have outdated rest transforms
 	// this is a waste of memory and performance cost with serialization at runtime since FTransform can not be bulk serialized
-	// so if they are no longer matching the rest collection let's clear them. The rest collection may not have been
-	// serialized yet at this point, so the comparison itself runs from PostLoad once it has.
-	if (Ar.IsLoading() && RestTransforms.Num() > 0 && Ar.CustomVer(FFortniteValkyrieBranchObjectVersion::GUID) < FFortniteValkyrieBranchObjectVersion::FixRestTransformsInGeometryCollectionComponent)
+	// so if they are no longer matching the rest collection let's clear them 
+	if (Ar.IsLoading() && RestTransforms.Num() > 0)
 	{
-		bRestTransformsNeedVersionFixup = true;
-	}
-#endif
-}
-
-#if WITH_EDITOR
-void UGeometryCollectionComponent::ClearOutdatedRestTransforms()
-{
-	if (RestCollection)
-	{
-		// The rest collection's transforms are only complete once it has been post-loaded itself; loading it ahead
-		// of this component is not guaranteed. ConditionalPostLoad has no const form.
-		const_cast<UGeometryCollection*>(RestCollection.Get())->ConditionalPostLoad();
-	}
-
-	bool bNeedToRestRestTransform = false;
-	bool bIsRestCollectionValid = (RestCollection && RestCollection->GetGeometryCollection());
-	if (!bIsRestCollectionValid || RestTransforms.Num() != RestCollection->GetGeometryCollection()->Transform.Num())
-	{
-		bNeedToRestRestTransform = true;
-	}
-	else
-	{
-		const TArray<FTransform3f>& RestCollectionTransforms = RestCollection->GetGeometryCollection()->Transform.GetConstArray();
-		for (int32 Index = 0; Index < RestTransforms.Num(); Index++)
+		if (Ar.CustomVer(FFortniteValkyrieBranchObjectVersion::GUID) < FFortniteValkyrieBranchObjectVersion::FixRestTransformsInGeometryCollectionComponent)
 		{
-			// Do a float comparison otherwise, changing from float to double could cause transforms to be different
-			if (!FTransform3f(RestTransforms[Index]).Equals(RestCollectionTransforms[Index]))
+			bool bNeedToRestRestTransform = false;
+			bool bIsRestCollectionValid = (RestCollection && RestCollection->GetGeometryCollection());
+			if (!bIsRestCollectionValid || RestTransforms.Num() != RestCollection->GetGeometryCollection()->Transform.Num())
 			{
 				bNeedToRestRestTransform = true;
-				break;
+			}
+			else
+			{
+				const TArray<FTransform3f>& RestCollectionTransforms = RestCollection->GetGeometryCollection()->Transform.GetConstArray();
+				for (int32 Index = 0; Index < RestTransforms.Num(); Index++)
+				{
+					// Do a float comparison otherwise, changing from float to double coulld cause transforms to be different
+					if (!FTransform3f(RestTransforms[Index]).Equals(RestCollectionTransforms[Index]))
+					{
+						bNeedToRestRestTransform = true;
+						break;
+					}
+				}
+			}
+			if (bNeedToRestRestTransform)
+			{
+				RestTransforms.Reset();
 			}
 		}
 	}
-	if (bNeedToRestRestTransform)
-	{
-		RestTransforms.Reset();
-	}
-}
 #endif
+}
 
 void UGeometryCollectionComponent::PostLoad()
 {
 	Super::PostLoad();
-
-#if WITH_EDITOR
-	if (bRestTransformsNeedVersionFixup)
-	{
-		bRestTransformsNeedVersionFixup = false;
-		ClearOutdatedRestTransforms();
-	}
-#endif
 
 	// If there is a rest collection and no custom renderer then precache PSOs required to render the mesh
 	if (RestCollection && !IsCustomRendererAvailable())
