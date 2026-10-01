@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
+#include "Internationalization/LocChunkRegistry.h"
 #include "Internationalization/ILocalizedTextSource.h"
 #include "Internationalization/LocalizedTextSourceTypes.h"
 
@@ -17,35 +18,20 @@ public:
 	//~ ILocalizedTextSource interface
 	virtual bool GetNativeCultureName(const ELocalizedTextSourceCategory InCategory, FString& OutNativeCultureName) override;
 	virtual void GetLocalizedCultureNames(const ELocalizationLoadFlags InLoadFlags, TSet<FString>& OutLocalizedCultureNames) override;
-	virtual void LoadLocalizedResources(const ELocalizationLoadFlags InLoadFlags, TArrayView<const FString> InPrioritizedCultures, FTextLocalizationResource& InOutNativeResource, FTextLocalizationResource& InOutLocalizedResource) override;
+	virtual void LoadLocalizedResources(const ELocalizationLoadFlags InLoadFlags, TConstArrayView<FString> InPrioritizedCultures, FTextLocalizationResource& InOutNativeResource, FTextLocalizationResource& InOutLocalizedResource) override;
 
 	/**
 	 * Load the localized resources from the LocRes files for the given cultures at the given paths into the given maps (ELocalizationLoadFlags controls which resources should be loaded).
+	 *
+	 * @param OutLoadedLocalizationPaths The subset of InPrioritizedLocalizationPaths and InGameNativePaths that actually yields LocRes data, so that a caller can know what was loaded rather than having to predict it.
 	 */
-	void LoadLocalizedResourcesFromPaths(TArrayView<const FString> InPrioritizedNativePaths, TArrayView<const FString> InPrioritizedLocalizationPaths, TArrayView<const FString> InGameNativePaths, const ELocalizationLoadFlags InLoadFlags, TArrayView<const FString> InPrioritizedCultures, FTextLocalizationResource& InOutNativeResource, FTextLocalizationResource& InOutLocalizedResource) const;
+	void LoadLocalizedResourcesFromPaths(TConstArrayView<FString> InPrioritizedNativePaths, TConstArrayView<FString> InPrioritizedLocalizationPaths, TConstArrayView<FString> InGameNativePaths, const ELocalizationLoadFlags InLoadFlags, TConstArrayView<FString> InPrioritizedCultures, FTextLocalizationResource& InOutNativeResource, FTextLocalizationResource& InOutLocalizedResource, TArray<FString>* OutLoadedLocalizationPaths = nullptr) const;
 
-	/**
-	 * Register that a chunk has been loaded that may contain chunked LocRes data.
-	 */
-	void RegisterChunkId(const int32 InChunkId)
+	FLocChunkRegistry& GetLocChunkRegistry()
 	{
-		ChunkIds.AddUnique(InChunkId);
+		return ChunkRegistry;
 	}
-
-	/**
-	 * Check whether the given chunk ID has been registered as containing chunked LocRes data.
-	 */
-	bool HasRegisteredChunkId(const int32 InChunkId)
-	{
-		return ChunkIds.Contains(InChunkId);
-	}
-
-	/**
-	 * Get the list of localization targets that were chunked during cooking.
-	 */
-	static TArray<FString> GetChunkedLocalizationTargets();
 
 private:
-	/** Array of chunks that have been loaded that may contain chunked LocRes data */
-	TArray<int32> ChunkIds;
+	FLocChunkRegistry ChunkRegistry;
 };

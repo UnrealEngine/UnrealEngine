@@ -3,6 +3,7 @@
 #include "Internationalization/TextLocalizationManager.h"
 #include "Internationalization/TextLocalizationResource.h"
 #include "Internationalization/ILocalizedTextSource.h"
+#include "Internationalization/LocChunkRegistry.h"
 #include "Internationalization/LocalizationResourceTextSource.h"
 #include "Internationalization/PolyglotTextSource.h"
 #include "Internationalization/StringTableRegistry.h"
@@ -1303,14 +1304,34 @@ void FTextLocalizationManager::HandleLocalizationTargetsMounted(TArrayView<const
 			}
 
 			FTextLocalizationMetaDataResource LocMetaResource;
+			bool bIsLocMetaLoaded = false;
 			{
 				const FString LocMetaFilename = FPaths::GetBaseFilename(LocalizationTargetPath) + TEXT(".locmeta");
-				LocMetaResource.LoadFromFile(LocalizationTargetPath / LocMetaFilename);
+				bIsLocMetaLoaded = LocMetaResource.LoadFromFile(LocalizationTargetPath / LocMetaFilename);
 			}
 
 			// We don't allow dynamically loaded UGC localization data to replace any existing data
 			const ELocalizationLoadFlags FinalLocLoadFlags = LocLoadFlags | (LocMetaResource.bIsUGC ? ELocalizationLoadFlags::SkipExisting : ELocalizationLoadFlags::None);
-			FTextLocalizationManager::Get().LoadLocalizationTargetsForPrioritizedCultures_Sync(AvailableTextSources, MakeArrayView(&LocalizationTargetPath, 1), PrioritizedCultureNames, FinalLocLoadFlags);
+
+			if (!bIsLocMetaLoaded || LocMetaResource.RelativeChunks.IsEmpty())
+			{
+				FTextLocalizationManager::Get().LoadLocalizationTargetsForPrioritizedCultures_Sync(AvailableTextSources, MakeArrayView(&LocalizationTargetPath, 1), PrioritizedCultureNames, FinalLocLoadFlags);
+				continue;
+			}
+
+			TArray<FString> LocalizationTargetPathsToLoad = { LocalizationTargetPath };
+
+			// Register the chunks this target declares from the loaded LocMeta and pick up all of those that have already been mounted - a pak can arrive ahead of the plugin
+			// that owns it, and those chunks would otherwise not load until the next full refresh.
+			FLocChunkRegistry& ChunkRegistry = FTextLocalizationManager::Get().LocResTextSource->GetLocChunkRegistry();
+			ChunkRegistry.RegisterChunkedTarget(LocalizationTargetPath, LocMetaResource.RelativeChunks, MoveTemp(LocMetaResource.CompiledCultures), &LocalizationTargetPathsToLoad);
+
+			TArray<FString> LoadedLocalizationPaths;
+			FTextLocalizationManager::Get().LoadLocalizationTargetsForPrioritizedCultures_Sync(AvailableTextSources, LocalizationTargetPathsToLoad, PrioritizedCultureNames, FinalLocLoadFlags, &LoadedLocalizationPaths);
+
+			// Only the chunked targets should be registered
+			LoadedLocalizationPaths.Remove(LocalizationTargetPath);
+			ChunkRegistry.MarkChunkedTargetsLoaded(LocalizationTargetPath, LoadedLocalizationPaths);
 		}
 		if (Notification)
 		{
@@ -1356,6 +1377,9 @@ void FTextLocalizationManager::HandleLocalizationTargetsUnmounted(TArrayView<con
 		// Discard the data for each localization target that was unmounted, and mark the target as no longer mounted so that we no longer track its text IDs
 		for (const FString& LocalizationTargetPath : LocalizationTargetPaths)
 		{
+			// Drop this target's chunk declarations; otherwise an "already loaded" state would outlive the unmount and suppress the reload, silently losing that plugin's chunked text for the rest of the session.
+			TLM.LocResTextSource->GetLocChunkRegistry().UnregisterChunkedTarget(LocalizationTargetPath);
+
 			FDisplayStringsForLocalizationTarget& DisplayStringsForLocalizationTarget = TLM.DisplayStringsByLocalizationTargetId.FindOrAdd(LocalizationTargetPath);
 			if (DisplayStringsForLocalizationTarget.bIsMounted)
 			{
@@ -1503,7 +1527,7 @@ void FTextLocalizationManager::LoadLocalizationResourcesForPrioritizedCultures_A
 	});
 }
 
-void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Sync(TArrayView<const TSharedPtr<ILocalizedTextSource>> AvailableTextSources, TArrayView<const FString> LocalizationTargetPaths, TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags)
+void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Sync(TArrayView<const TSharedPtr<ILocalizedTextSource>> AvailableTextSources, TArrayView<const FString> LocalizationTargetPaths, TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags, TArray<FString>* OutLoadedLocalizationPaths)
 {
 	LLM_SCOPE(ELLMTag::Localization);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures);
@@ -1522,7 +1546,7 @@ void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Syn
 	}
 	{
 		LLM_SCOPE_BYNAME(TEXT("Localization/DisplayStrings"));
-		LocResTextSource->LoadLocalizedResourcesFromPaths(LocalizationTargetPaths, LocalizationTargetPaths, TArrayView<FString>(), LocLoadFlags, PrioritizedCultureNames, TextLocalizationResource, TextLocalizationResource);
+		LocResTextSource->LoadLocalizedResourcesFromPaths(LocalizationTargetPaths, LocalizationTargetPaths, TArrayView<FString>(), LocLoadFlags, PrioritizedCultureNames, TextLocalizationResource, TextLocalizationResource, OutLoadedLocalizationPaths);
 	}
 
 	// Allow any higher priority text sources to override the additional text loaded (eg, to allow polyglot hot-fixes to take priority)
@@ -1594,17 +1618,15 @@ void FTextLocalizationManager::LoadChunkedLocalizationResources_Sync(TArrayView<
 
 	UE_LOGF(LogTextLocalizationManager, Verbose, "Request to load localization data for chunk %d (from PAK '%ls')", ChunkId, *PakFilename);
 
-	// Skip this request if we've already loaded the data for this chunk via the request for a previous PAK sub-file load notification
-	if (LocResTextSource->HasRegisteredChunkId(ChunkId))
-	{
-		UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as this chunk has already been processed", ChunkId, *PakFilename);
-		return;
-	}
+	// Deliberately no early-out on "this chunk ID was already processed": several containers report the same chunk
+	// index (a chunk's optional/ondemand/iad variants all do) and each may carry different localization targets, so
+	// duplicate work is prevented per (target, chunk) instead.
+	FLocChunkRegistry& ChunkRegistry = LocResTextSource->GetLocChunkRegistry();
 
 	// Nothing to do?
 	if (!FTextLocalizationManager::IsDisplayStringSupportEnabled())
 	{
-		LocResTextSource->RegisterChunkId(ChunkId);
+		ChunkRegistry.RegisterMountedChunk(ChunkId);
 
 		UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as display strings are disabled", ChunkId, *PakFilename);
 		return;
@@ -1614,75 +1636,48 @@ void FTextLocalizationManager::LoadChunkedLocalizationResources_Sync(TArrayView<
 	if (!IsInitialized())
 	{
 		// Track this so that full resource refreshes (eg, changing culture) work as expected
-		LocResTextSource->RegisterChunkId(ChunkId);
+		ChunkRegistry.RegisterMountedChunk(ChunkId);
 
 		UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as the localization manager isn't ready", ChunkId, *PakFilename);
 		return;
 	}
 
-	TArray<FString> GameLocalizationPaths;
-	GameLocalizationPaths += FPaths::GetGameLocalizationPaths();
-
-	// Note: We only allow game localization targets to be chunked, and the layout is assumed to follow our standard pattern (as used by the localization dashboard and FLocTextHelper)
-	TArray<FString> ChunkedLocalizationTargets = FLocalizationResourceTextSource::GetChunkedLocalizationTargets();
-	ChunkedLocalizationTargets.RemoveAll([&GameLocalizationPaths](const FString& LocalizationTarget)
-	{
-		return !GameLocalizationPaths.Contains(FPaths::ProjectContentDir() / TEXT("Localization") / LocalizationTarget);
-	});
-
-	// Check to see whether all the required localization data is now available
-	// This may not be the case if this PAK was split into multiple sub-files, and the localization data was split between them
-	TArray<FString> PrioritizedLocalizationPaths;
-	for (const FString& LocalizationTarget : ChunkedLocalizationTargets)
-	{
-		const FString ChunkedLocalizationTargetName = TextLocalizationResourceUtil::GetLocalizationTargetNameForChunkId(LocalizationTarget, ChunkId);
-
-		FString ChunkedLocalizationTargetPath = FPaths::ProjectContentDir() / TEXT("Localization") / ChunkedLocalizationTargetName;
-		if (!IFileManager::Get().DirectoryExists(*ChunkedLocalizationTargetPath))
-		{
-			UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as the localization directory for '%ls' was not yet available", ChunkId, *PakFilename, *ChunkedLocalizationTargetName);
-			return;
-		}
-
-		FTextLocalizationMetaDataResource LocMetaResource;
-		{
-			const FString LocMetaFilename = ChunkedLocalizationTargetPath / FString::Printf(TEXT("%s.locmeta"), *ChunkedLocalizationTargetName);
-			if (!IFileManager::Get().FileExists(*LocMetaFilename))
-			{
-				UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as the LocMeta file for '%ls' was not yet available", ChunkId, *PakFilename, *ChunkedLocalizationTargetName);
-				return;
-			}
-			if (!LocMetaResource.LoadFromFile(LocMetaFilename))
-			{
-				UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as the LocMeta file for '%ls' failed to load", ChunkId, *PakFilename, *ChunkedLocalizationTargetName);
-				return;
-			}
-		}
-
-		for (const FString& CompiledCulture : LocMetaResource.CompiledCultures)
-		{
-			const FString LocResFilename = ChunkedLocalizationTargetPath / CompiledCulture / FString::Printf(TEXT("%s.locres"), *ChunkedLocalizationTargetName);
-			if (!IFileManager::Get().FileExists(*LocResFilename))
-			{
-				UE_LOGF(LogTextLocalizationManager, Verbose, "Skipped loading localization data for chunk %d (from PAK '%ls') as the '%ls' LocRes file for '%ls' was not yet available", ChunkId, *PakFilename, *CompiledCulture, *ChunkedLocalizationTargetName);
-				return;
-			}
-		}
-
-		PrioritizedLocalizationPaths.Add(MoveTemp(ChunkedLocalizationTargetPath));
-	}
-
-	// Track this so that full resource refreshes (eg, changing culture) work as expected
-	LocResTextSource->RegisterChunkId(ChunkId);
+	// Which targets a chunk carries is declared in each target's primary LocMeta, so resolving it is a registry
+	// lookup rather than a filesystem probe. Record that the chunk arrived before anything else, so that a full
+	// refresh re-sweeps it and a target declaring it later can be loaded straight away.
+	ChunkRegistry.RegisterMountedChunk(ChunkId);
 
 	if (!EnumHasAnyFlags(InitializedFlags.load(), ETextLocalizationManagerInitializedFlags::Game))
 	{
-		// If we've not yet initialized game localization then don't bother patching, as the full initialization path will load the data for this chunk
+		// Game localization hasn't initialized yet, so don't patch: the full initialization path will load this
+		// chunk's data. Nothing is marked loaded, so that sweep still finds it.
+		return;
+	}
+
+	// Most of a build's chunks carry no localization data, and each chunk ID is reported by several containers, so
+	// answer that from the registry before touching the filesystem
+	if (!ChunkRegistry.HasChunkTargets(ChunkId))
+	{
+		UE_LOGF(LogTextLocalizationManager, Verbose, "No localization targets declare data in chunk %d (from PAK '%ls')", ChunkId, *PakFilename);
+		return;
+	}
+
+	TArray<FString> ChunkTargetPathsToLoad;
+	ChunkRegistry.GetChunkTargetPathsToLoad(ChunkId, ChunkTargetPathsToLoad);
+
+	if (ChunkTargetPathsToLoad.IsEmpty())
+	{
+		UE_LOGF(LogTextLocalizationManager, Verbose, "No new chunked localization data for chunk %d (from PAK '%ls')", ChunkId, *PakFilename);
 		return;
 	}
 
 	const TArray<FString> PrioritizedCultureNames = FInternationalization::Get().GetPrioritizedCultureNames(FInternationalization::Get().GetCurrentLanguage()->GetName());
-	LoadLocalizationTargetsForPrioritizedCultures_Sync(AvailableTextSources, PrioritizedLocalizationPaths, PrioritizedCultureNames, ELocalizationLoadFlags::Native | ELocalizationLoadFlags::Game);
+
+	// Register only the targets that actually yielded data. Completion is tracked per (chunk, target) because only one of a chunk's containers holds a given target's data and their mount order is undefined -
+	// so a container that arrives without it leaves that target unloaded for a sibling to complete, while a target that is genuinely absent never suppresses the rest of the chunk.
+	TArray<FString> LoadedChunkTargetPaths;
+	LoadLocalizationTargetsForPrioritizedCultures_Sync(AvailableTextSources, ChunkTargetPathsToLoad, PrioritizedCultureNames, ELocalizationLoadFlags::Native | ELocalizationLoadFlags::Game, &LoadedChunkTargetPaths);
+	ChunkRegistry.MarkChunkedTargetsLoaded(ChunkId, LoadedChunkTargetPaths);
 }
 
 void FTextLocalizationManager::LoadChunkedLocalizationResources_Async(const int32 ChunkId, const FString& PakFilename)

@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "HAL/Platform.h"
-#include "Templates/SharedPointer.h"
+#include "LocalizationTargetTypes.h"
+#include "Internationalization/TextLocalizationResource.h"
 
 enum class EGenerateLocResFlags : uint8;
 
@@ -18,10 +18,18 @@ class FName;
 class FLocalizationChunkDataGenerator
 {
 public:
-	LOCALIZATION_API FLocalizationChunkDataGenerator(const int32 InCatchAllChunkId, TArray<FString> InLocalizationTargetsToChunk, TArray<FString> InAllCulturesToCook);
+	LOCALIZATION_API FLocalizationChunkDataGenerator(const int32 InCatchAllChunkId, TArray<FChunkedLocalizationTarget> InLocalizationTargetsToChunk, TArray<FString> InAllCulturesToCook);
 
-	/** Produce the chunked LocRes/LocMeta files for a single chunk into the given staging localization roots. */
-	LOCALIZATION_API void GenerateChunkData(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const FString& InLocalizationContentRoot, const FString& InLocalizationMetadataRoot, TArray<FString>& OutChunkFilenames);
+	/** Produce the chunked LocRes/LocMeta files for a single chunk. Primary LocMeta output is postponed until FinalizeGeneratedChunks is called. */
+	LOCALIZATION_API void GenerateChunkData(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, TArray<FString>& OutChunkFilenames);
+
+	/**
+	 * Write each loc target's primary LocMeta, additionally specifying secondary chunks loc data was split across.
+	 * Should be called only after all chunks have been generated: a target's primary LocMeta is constructed while processing its primary chunk - before we can identify which other chunks hold text for it.
+	 *
+	 * @return False if a split target's primary LocMeta is missing or failed to save.
+	 */
+	LOCALIZATION_API bool FinalizeGeneratedChunks();
 
 private:
 	/** Update CachedLocalizationTargetData if needed */
@@ -31,13 +39,19 @@ private:
 	int32 CatchAllChunkId;
 
 	/** List of localization targets that should be chunked */
-	TArray<FString> LocalizationTargetsToChunk;
+	TArray<FChunkedLocalizationTarget> LocalizationTargetsToChunk;
 
 	/** Complete list of cultures to cook data for, including inferred parent cultures */
 	TArray<FString> AllCulturesToCook;
 
 	struct FCachedLocalizationTargetData
 	{
+		FChunkedLocalizationTarget LocalizationTarget;
+		/** Destination of this target's primary LocMeta, and the resource itself, required by FinalizeGeneratedChunks */
+		FString PrimaryLocMetaPath;
+		FTextLocalizationMetaDataResource PrimaryLocMeta;
+		/** Chunks other than the primary one that hold text for this target; written to the primary LocMeta's RelativeChunks */
+		TArray<int32> RelativeChunks;
 		TSharedPtr<FLocTextHelper> LocTextHelper;
 		EGenerateLocResFlags GenerateLocResFlags = {};
 	};

@@ -8,6 +8,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/Optional.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Templates/UniquePtr.h"
@@ -127,6 +128,15 @@ bool FTextLocalizationMetaDataResource::LoadFromArchive(FArchive& Archive, const
 		bIsUGC = false;
 	}
 
+	if (VersionNumber >= FTextLocalizationResourceVersion::ELocMetaVersion::AddedChunks)
+	{
+		Archive << RelativeChunks;
+	}
+	else
+	{
+		RelativeChunks.Reset();
+	}
+
 	return true;
 }
 
@@ -165,6 +175,9 @@ bool FTextLocalizationMetaDataResource::SaveToArchive(FArchive& Archive, const F
 
 		// Added by version: AddedIsUGC
 		Archive << bIsUGC;
+
+		// Added by version: AddedChunks
+		Archive << RelativeChunks;
 	}
 
 	return true;
@@ -786,6 +799,15 @@ FString TextLocalizationResourceUtil::GetLocalizationTargetNameForChunkId(const 
 	return InChunkId == INDEX_NONE || InChunkId == 0
 		? InLocalizationTargetName
 		: FString::Printf(TEXT("%s_locchunk%d"), *InLocalizationTargetName, InChunkId);
+}
+
+void TextLocalizationResourceUtil::GetLocalizationTargetNameForChunkId(FStringBuilderBase& OutLocalizationTargetName, FStringView InLocalizationTargetName, const int32 InChunkId)
+{
+	OutLocalizationTargetName << InLocalizationTargetName;
+	if (InChunkId != INDEX_NONE && InChunkId != 0)
+	{
+		OutLocalizationTargetName << TEXT("_locchunk") << InChunkId;
+	}
 }
 
 #undef PRELOAD_LOCMETA_FILES

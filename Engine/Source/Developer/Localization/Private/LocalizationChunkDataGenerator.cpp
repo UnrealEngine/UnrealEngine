@@ -2,11 +2,8 @@
 
 #include "LocalizationChunkDataGenerator.h"
 
-#include "Containers/Map.h"
 #include "Interfaces/IPluginManager.h"
-#include "Internationalization/InternationalizationManifest.h"
 #include "Internationalization/Text.h"
-#include "Internationalization/TextLocalizationResource.h"
 #include "LocTextHelper.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -23,7 +20,7 @@ class FArchiveEntry;
 
 DEFINE_LOG_CATEGORY_STATIC(LogLocalizationChunkDataGenerator, Log, All);
 
-FLocalizationChunkDataGenerator::FLocalizationChunkDataGenerator(const int32 InCatchAllChunkId, TArray<FString> InLocalizationTargetsToChunk, TArray<FString> InAllCulturesToCook)
+FLocalizationChunkDataGenerator::FLocalizationChunkDataGenerator(const int32 InCatchAllChunkId, TArray<FChunkedLocalizationTarget> InLocalizationTargetsToChunk, TArray<FString> InAllCulturesToCook)
 	: CatchAllChunkId(InCatchAllChunkId)
 	, LocalizationTargetsToChunk(MoveTemp(InLocalizationTargetsToChunk))
 	, AllCulturesToCook(MoveTemp(InAllCulturesToCook))
@@ -62,7 +59,7 @@ FLocalizationChunkDataGenerator::FLocalizationChunkDataGenerator(const int32 InC
 	}
 }
 
-void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const FString& LocalizationContentRoot, const FString& LocalizationMetadataRoot, TArray<FString>& OutChunkFilenames)
+void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, TArray<FString>& OutChunkFilenames)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLocalizationChunkDataGenerator::GenerateChunkData);
 
@@ -86,7 +83,7 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 		return;
 	}
 
-	for (const FCachedLocalizationTargetData& CachedLocalizationTargetDataEntry : CachedLocalizationTargetData)
+	for (FCachedLocalizationTargetData& CachedLocalizationTargetDataEntry : CachedLocalizationTargetData)
 	{
 		const TSharedPtr<FLocTextHelper>& SourceLocTextHelper = CachedLocalizationTargetDataEntry.LocTextHelper;
 
@@ -96,11 +93,13 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 			continue;
 		}
 
-		// Prepare to produce the localization target for this chunk
+		// Prepare to produce the localization target for this chunk.
+		const FChunkedLocalizationTarget& Target = CachedLocalizationTargetDataEntry.LocalizationTarget;
 		const TArray<FString> AvailableCulturesToCook = SourceLocTextHelper->GetAllCultures();
 		const FString ChunkTargetName = TextLocalizationResourceUtil::GetLocalizationTargetNameForChunkId(SourceLocTextHelper->GetTargetName(), InChunkId);
-		const FString ChunkTargetContentRoot = LocalizationContentRoot / ChunkTargetName;
-		const FString ChunkTargetMetadataRoot = LocalizationMetadataRoot / ChunkTargetName;
+		// Destination roots come from the target's descriptor so plugin-owned targets could be written beside their plugin.
+		const FString ChunkTargetContentRoot = Target.ContentDestRoot / ChunkTargetName;
+		const FString ChunkTargetMetadataRoot = Target.MetadataDestRoot / ChunkTargetName;
 
 		// Produce a filtered set of data that can be used to produce the LocRes for each chunk
 		bool bChunkHasText = false;
@@ -157,24 +156,9 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 			return true; // continue enumeration
 		}, false);
 
-		// We can skip empty non-primary chunks
+		// We can skip empty non-primary chunks entirely: chunks that hold data for a target are declared in the target's primary LocMeta
 		if (!bIsPrimaryChunk && !bChunkHasText)
 		{
-			// We still need to write a dummy LocMeta file, so that FTextLocalizationManager::OnPakFileMounted validates that this chunked target has no data
-			// Without the dummy file it would early out and prevent any other chunked targets (that might have data for this chunk) from being loaded too!
-			{
-				const FString ChunkLocMetaFilename = ChunkTargetContentRoot / FString::Printf(TEXT("%s.locmeta"), *ChunkTargetName);
-
-				FTextLocalizationMetaDataResource ChunkDummyLocMeta;
-				if (ChunkDummyLocMeta.SaveToFile(ChunkLocMetaFilename))
-				{
-					OutChunkFilenames.Add(ChunkLocMetaFilename);
-				}
-				else
-				{
-					UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to generate dummy meta-data for localization target '%ls' when chunking localization data.", *ChunkTargetName);
-				}
-			}
 			continue;
 		}
 
@@ -185,18 +169,42 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 		// Sort the manifest to ensure the LocRes output is deterministic, as this was populated via a ParallelFor
 		ChunkLocTextHelper.SortManifest();
 
-		// Produce the LocMeta file for the chunk target
+		// Produce the LocMeta file for the chunked target
 		{
-			const FString ChunkLocMetaFilename = ChunkTargetContentRoot / FString::Printf(TEXT("%s.locmeta"), *ChunkTargetName);
-			
+			FString ChunkLocMetaFilename = ChunkTargetContentRoot / FString::Printf(TEXT("%s.locmeta"), *ChunkTargetName);
+
 			FTextLocalizationMetaDataResource ChunkLocMeta;
-			if (FTextLocalizationResourceGenerator::GenerateLocMeta(ChunkLocTextHelper, FString::Printf(TEXT("%s.locres"), *ChunkTargetName), ChunkLocMeta) && ChunkLocMeta.SaveToFile(ChunkLocMetaFilename))
+			if (!FTextLocalizationResourceGenerator::GenerateLocMeta(ChunkLocTextHelper, FString::Printf(TEXT("%s.locres"), *ChunkTargetName), ChunkLocMeta))
 			{
-				OutChunkFilenames.Add(ChunkLocMetaFilename);
+				UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to generate meta-data for localization target '%ls' when chunking localization data.", *ChunkTargetName);
 			}
 			else
 			{
-				UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to generate meta-data for localization target '%ls' when chunking localization data.", *ChunkTargetName);
+				ChunkLocMeta.CompiledCultures.RemoveAll([this](const FString& CompiledCulture)
+				{
+					return !AllCulturesToCook.Contains(CompiledCulture);
+				});
+
+				if (bIsPrimaryChunk)
+				{
+					// Primary LocMeta declares every chunk this target is split across, which is known only when all chunks are generated, so cache it for FinalizeGeneratedChunks to write
+					CachedLocalizationTargetDataEntry.PrimaryLocMetaPath = ChunkLocMetaFilename;
+					CachedLocalizationTargetDataEntry.PrimaryLocMeta = MoveTemp(ChunkLocMeta);
+					OutChunkFilenames.Add(MoveTemp(ChunkLocMetaFilename));
+				}
+				else
+				{
+					CachedLocalizationTargetDataEntry.RelativeChunks.AddUnique(InChunkId);
+
+					if (ChunkLocMeta.SaveToFile(ChunkLocMetaFilename))
+					{
+						OutChunkFilenames.Add(MoveTemp(ChunkLocMetaFilename));
+					}
+					else
+					{
+						UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to write meta-data for localization target '%ls' when chunking localization data.", *ChunkTargetName);
+					}
+				}
 			}
 		}
 
@@ -209,13 +217,13 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 				continue;
 			}
 
-			const FString ChunkLocResFilename = ChunkTargetContentRoot / CultureToCook / FString::Printf(TEXT("%s.locres"), *ChunkTargetName);
+			FString ChunkLocResFilename = ChunkTargetContentRoot / CultureToCook / FString::Printf(TEXT("%s.locres"), *ChunkTargetName);
 
 			FTextLocalizationResource ChunkLocRes;
 			TMap<FName, TSharedRef<FTextLocalizationResource>> UnusedPerPlatformLocRes;
 			if (FTextLocalizationResourceGenerator::GenerateLocRes(ChunkLocTextHelper, CultureToCook, CachedLocalizationTargetDataEntry.GenerateLocResFlags, ChunkLocResFilename, ChunkLocRes, UnusedPerPlatformLocRes) && ChunkLocRes.SaveToFile(ChunkLocResFilename))
 			{
-				OutChunkFilenames.Add(ChunkLocResFilename);
+				OutChunkFilenames.Add(MoveTemp(ChunkLocResFilename));
 			}
 			else
 			{
@@ -223,6 +231,47 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 			}
 		}
 	}
+}
+
+bool FLocalizationChunkDataGenerator::FinalizeGeneratedChunks()
+{
+	bool bAllTargetsSucceed = true;
+
+	for (FCachedLocalizationTargetData& CachedLocalizationTargetDataEntry : CachedLocalizationTargetData)
+	{
+		const FString& LocalizationTarget = CachedLocalizationTargetDataEntry.LocalizationTarget.TargetName;
+
+		if (CachedLocalizationTargetDataEntry.PrimaryLocMetaPath.IsEmpty())
+		{
+			if (!CachedLocalizationTargetDataEntry.RelativeChunks.IsEmpty())
+			{
+				// Chunked locres exists for a target whose primary LocMeta was never produced, so there is no way those chunks could be loaded by FTextLocalizationManager
+				UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Localization target '%ls' was split across %d chunk(s) but produced no primary locmeta.", *LocalizationTarget, CachedLocalizationTargetDataEntry.RelativeChunks.Num());
+				bAllTargetsSucceed = false;
+			}
+			continue;
+		}
+
+		// Sorted for deterministic output, as chunk IDs arrive in the caller's iteration order
+		CachedLocalizationTargetDataEntry.RelativeChunks.Sort();
+		CachedLocalizationTargetDataEntry.PrimaryLocMeta.RelativeChunks = CachedLocalizationTargetDataEntry.RelativeChunks;
+
+		if (CachedLocalizationTargetDataEntry.PrimaryLocMeta.SaveToFile(CachedLocalizationTargetDataEntry.PrimaryLocMetaPath))
+		{
+			UE_LOGF(LogLocalizationChunkDataGenerator, Display, "Localization target '%ls' is split across %d chunk(s).", *LocalizationTarget, CachedLocalizationTargetDataEntry.RelativeChunks.Num());
+		}
+		else
+		{
+			UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to write meta-data for localization target '%ls' when chunking localization data.", *LocalizationTarget);
+			bAllTargetsSucceed = false;
+		}
+
+		// Clear so a second call neither rewrites the file nor reports the missing-primary error above
+		CachedLocalizationTargetDataEntry.PrimaryLocMetaPath.Reset();
+		CachedLocalizationTargetDataEntry.RelativeChunks.Reset();
+	}
+
+	return bAllTargetsSucceed;
 }
 
 void FLocalizationChunkDataGenerator::ConditionalCacheLocalizationTargetData()
@@ -285,17 +334,19 @@ void FLocalizationChunkDataGenerator::ConditionalCacheLocalizationTargetData()
 		};
 
 	CachedLocalizationTargetData.Reset(LocalizationTargetsToChunk.Num());
-	for (const FString& LocalizationTarget : LocalizationTargetsToChunk)
+	for (const FChunkedLocalizationTarget& Target : LocalizationTargetsToChunk)
 	{
+		const FString& LocalizationTarget = Target.TargetName;
+
 		FCachedLocalizationTargetData& CachedLocalizationTargetDataEntry = CachedLocalizationTargetData.AddDefaulted_GetRef();
+		CachedLocalizationTargetDataEntry.LocalizationTarget = Target;
 		CachedLocalizationTargetDataEntry.GenerateLocResFlags = DoesTargetAllowStaleTranslations(LocalizationTarget) ? EGenerateLocResFlags::AllowStaleTranslations : EGenerateLocResFlags::None;
 
-		// Does this target exist?
-		// Note: We only allow game localization targets to be chunked, and the layout is assumed to follow our standard pattern (as used by the localization dashboard and FLocTextHelper)
-		const FString SourceRootPath = FPaths::ProjectContentDir() / TEXT("Localization") / LocalizationTarget;
+		// Check if this target exist. The source root is supplied by the caller, so the target doesn't need to be located under the project (e.g., a plugin-owned target reads from its own 'Content/Localization').
+		const FString& SourceRootPath = Target.SourceRoot;
 		if (!FPaths::DirectoryExists(SourceRootPath))
 		{
-			UE_LOGF(LogLocalizationChunkDataGenerator, Warning, "Failed to find localization target for '%ls' when chunking localization data. Is it a valid project localization target? - %ls", *LocalizationTarget, *SourceRootPath);
+			UE_LOGF(LogLocalizationChunkDataGenerator, Warning, "Failed to find localization target for '%ls' when chunking localization data. Is its source root correct? - %ls", *LocalizationTarget, *SourceRootPath);
 			continue;
 		}
 

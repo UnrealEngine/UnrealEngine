@@ -2,6 +2,7 @@
 
 #include "Internationalization/LocalizationResourceTextSource.h"
 
+#include "Containers/BitArray.h"
 #include "CoreTypes.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/TextLocalizationResource.h"
@@ -47,36 +48,25 @@ void FLocalizationResourceTextSource::GetLocalizedCultureNames(const ELocalizati
 	OutLocalizedCultureNames.Append(MoveTemp(LocalizedCultureNames));
 }
 
-void FLocalizationResourceTextSource::LoadLocalizedResources(const ELocalizationLoadFlags InLoadFlags, TArrayView<const FString> InPrioritizedCultures, FTextLocalizationResource& InOutNativeResource, FTextLocalizationResource& InOutLocalizedResource)
+void FLocalizationResourceTextSource::LoadLocalizedResources(const ELocalizationLoadFlags InLoadFlags, TConstArrayView<FString> InPrioritizedCultures, FTextLocalizationResource& InOutNativeResource, FTextLocalizationResource& InOutLocalizedResource)
 {
-	auto AppendChunkedLocalizationPaths = [this](TArray<FString>& OutLocalizationPaths)
-	{
-		if (ChunkIds.Num() > 0)
-		{
-			// Filter the list of chunked targets against the list of targets we're actually loading data for
-			TArray<FString> ChunkedLocalizationTargets = GetChunkedLocalizationTargets();
-			ChunkedLocalizationTargets.RemoveAll([&OutLocalizationPaths](const FString& LocalizationTarget)
-			{
-				// Note: We only allow game localization targets to be chunked, and the layout is assumed to follow our standard pattern (as used by the localization dashboard and FLocTextHelper)
-				return !OutLocalizationPaths.Contains(FPaths::ProjectContentDir() / TEXT("Localization") / LocalizationTarget);
-			});
+	// Kept so that, after the load, the registry can be told which of these actually yielded data
+	TArray<FString> MountedChunkedTargetPaths;
 
-			for (const FString& LocalizationTarget : ChunkedLocalizationTargets)
-			{
-				for (const int32 ChunkId : ChunkIds)
-				{
-					// Note: We only allow game localization targets to be chunked, and the layout is assumed to follow our standard pattern (as used by the localization dashboard and FLocTextHelper)
-					const FString LocalizationTargetForChunk = TextLocalizationResourceUtil::GetLocalizationTargetNameForChunkId(LocalizationTarget, ChunkId);
-					OutLocalizationPaths.Add(FPaths::ProjectContentDir() / TEXT("Localization") / LocalizationTargetForChunk);
-				}
-			}
-		}
-	};
-
-	auto GetGameLocalizationPaths = [&AppendChunkedLocalizationPaths]()
+	auto GetGameLocalizationPaths = [this, &MountedChunkedTargetPaths]()
 	{
 		TArray<FString> LocalizationPaths = FPaths::GetGameLocalizationPaths();
-		AppendChunkedLocalizationPaths(LocalizationPaths);
+
+		// Project targets declare their chunks in their own primary LocMeta, same as plugin targets do, but nothing
+		// else has cause to open a project target's LocMeta - so read them here, before deciding which per-chunk
+		// paths to sweep. Plugin targets are registered from the LocMeta their mount already reads.
+		ChunkRegistry.RegisterTargetsFromPaths(LocalizationPaths);
+
+		// Re-sweep every per-chunk target that both LocMeta declared and a mounted chunk delivered. These are not
+		// assumed to be located under the project path, so a plugin-owned localization target works as well.
+		ChunkRegistry.GetMountedChunkTargetPaths(MountedChunkedTargetPaths);
+		LocalizationPaths.Append(MountedChunkedTargetPaths);
+
 		return LocalizationPaths;
 	};
 
@@ -148,7 +138,20 @@ void FLocalizationResourceTextSource::LoadLocalizedResources(const ELocalization
 		}
 	}
 
-	LoadLocalizedResourcesFromPaths(PrioritizedNativePaths, PrioritizedLocalizationPaths, GameNativePaths, InLoadFlags, InPrioritizedCultures, InOutNativeResource, InOutLocalizedResource);
+	// Only request the loaded-path output when chunked targets are mounted
+	const bool bHasMountedChunkedTargets = !MountedChunkedTargetPaths.IsEmpty();
+	TArray<FString> LoadedLocalizationPaths;
+	LoadLocalizedResourcesFromPaths(PrioritizedNativePaths, PrioritizedLocalizationPaths, GameNativePaths, InLoadFlags, InPrioritizedCultures, InOutNativeResource, InOutLocalizedResource, bHasMountedChunkedTargets ? &LoadedLocalizationPaths : nullptr);
+
+	if (bHasMountedChunkedTargets)
+	{
+		// Update loaded chunks registry so the container that later reports an already-swept chunk wouldn't reload that target and mark dirty every FText.
+		LoadedLocalizationPaths.RemoveAll([&MountedChunkedTargetPaths](const FString& LoadedLocalizationPath)
+		{
+			return !MountedChunkedTargetPaths.Contains(LoadedLocalizationPath);
+		});
+		ChunkRegistry.MarkChunkedTargetsLoaded(LoadedLocalizationPaths);
+	}
 }
 
 UE_TRACE_EVENT_BEGIN(Cpu, LoadLocalizationResourcesForCulture, NoSync)
@@ -156,7 +159,7 @@ UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Culture)
 UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Filename)
 UE_TRACE_EVENT_END()
 
-void FLocalizationResourceTextSource::LoadLocalizedResourcesFromPaths(TArrayView<const FString> InPrioritizedNativePaths, TArrayView<const FString> InPrioritizedLocalizationPaths, TArrayView<const FString> InGameNativePaths, const ELocalizationLoadFlags InLoadFlags, TArrayView<const FString> InPrioritizedCultures, FTextLocalizationResource& InOutNativeResource, FTextLocalizationResource& InOutLocalizedResource) const
+void FLocalizationResourceTextSource::LoadLocalizedResourcesFromPaths(TConstArrayView<FString> InPrioritizedNativePaths, TConstArrayView<FString> InPrioritizedLocalizationPaths, TConstArrayView<FString> InGameNativePaths, const ELocalizationLoadFlags InLoadFlags, TConstArrayView<FString> InPrioritizedCultures, FTextLocalizationResource& InOutNativeResource, FTextLocalizationResource& InOutLocalizedResource, TArray<FString>* OutLoadedLocalizationPaths) const
 {
 	SCOPED_BOOT_TIMING("LoadLocalizedResourcesFromPaths");
 
@@ -165,15 +168,17 @@ void FLocalizationResourceTextSource::LoadLocalizedResourcesFromPaths(TArrayView
 
 	static const FString PlatformLocalizationFolderName = FPaths::GetPlatformLocalizationFolderName();
 	static const FString PlatformName = ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName());
-	auto LoadLocalizationResourcesForCulture = [](FTextLocalizationResource& InOutLocRes, const FString& InLocalizationPath, const FString& InCulture, const FString& InLocResFilename, const int32 InLocResPriority)
+	auto LoadLocalizationResourcesForCulture = [](FTextLocalizationResource& InOutLocRes, const FString& InLocalizationPath, const FString& InCulture, const FString& InLocResFilename, const int32 InLocResPriority) -> bool
 	{
+		bool bLocResLoaded = false;
+
 		const TArray<FString>& DisabledLocalizationTargets = TextLocalizationResourceUtil::GetDisabledLocalizationTargets();
 		if (DisabledLocalizationTargets.Num() > 0)
 		{
 			const FString LocalizationTargetName = FPaths::GetBaseFilename(InLocResFilename);
 			if (DisabledLocalizationTargets.Contains(LocalizationTargetName))
 			{
-				return;
+				return false;
 			}
 		}
 
@@ -184,7 +189,7 @@ void FLocalizationResourceTextSource::LoadLocalizedResourcesFromPaths(TArrayView
 				<< LoadLocalizationResourcesForCulture.Culture(*InCulture)
 				<< LoadLocalizationResourcesForCulture.Filename(*PlatformAgnosticLocResFilename);
 #endif // CPUPROFILERTRACE_ENABLED
-			InOutLocRes.LoadFromFile(PlatformAgnosticLocResFilename, InLocResPriority);
+			bLocResLoaded |= InOutLocRes.LoadFromFile(PlatformAgnosticLocResFilename, InLocResPriority);
 		}
 
 		const FString PlatformSpecificLocResFilename = InLocalizationPath / PlatformLocalizationFolderName / PlatformName / InCulture / InLocResFilename;
@@ -195,8 +200,10 @@ void FLocalizationResourceTextSource::LoadLocalizedResourcesFromPaths(TArrayView
 				<< LoadLocalizationResourcesForCulture.Culture(*InCulture)
 				<< LoadLocalizationResourcesForCulture.Filename(*PlatformSpecificLocResFilename);
 #endif // CPUPROFILERTRACE_ENABLED
-			InOutLocRes.LoadFromFile(PlatformSpecificLocResFilename, InLocResPriority);
+			bLocResLoaded |= InOutLocRes.LoadFromFile(PlatformSpecificLocResFilename, InLocResPriority);
 		}
+
+		return bLocResLoaded;
 	};
 
 	// Load the native texts first to ensure we always apply translations to a consistent base
@@ -237,7 +244,10 @@ void FLocalizationResourceTextSource::LoadLocalizedResourcesFromPaths(TArrayView
 				}
 
 				const FString LocResFilename = FPaths::GetBaseFilename(LocalizationPath) + TEXT(".locres");
-				LoadLocalizationResourcesForCulture(InOutLocalizedResource, LocalizationPath, NativeGameCulture, LocResFilename, NativeResourcePriority);
+				if (LoadLocalizationResourcesForCulture(InOutLocalizedResource, LocalizationPath, NativeGameCulture, LocResFilename, NativeResourcePriority) && OutLoadedLocalizationPaths)
+				{
+					OutLoadedLocalizationPaths->Add(LocalizationPath);
+				}
 			}
 		}
 	}
@@ -245,36 +255,37 @@ void FLocalizationResourceTextSource::LoadLocalizedResourcesFromPaths(TArrayView
 	// Read culture localization resources.
 	if (InPrioritizedLocalizationPaths.Num() > 0)
 	{
+		TBitArray<> LoadedLocalizationPathFlags;
+		if (OutLoadedLocalizationPaths)
+		{
+			LoadedLocalizationPathFlags.Init(false, InPrioritizedLocalizationPaths.Num());
+		}
+
 		for (int32 CultureIndex = 0; CultureIndex < InPrioritizedCultures.Num(); ++CultureIndex)
 		{
 			const FString& PrioritizedCultureName = InPrioritizedCultures[CultureIndex];
-			for (const FString& LocalizationPath : InPrioritizedLocalizationPaths)
+			for (int32 PathIndex = 0; PathIndex < InPrioritizedLocalizationPaths.Num(); ++PathIndex)
 			{
+				const FString& LocalizationPath = InPrioritizedLocalizationPaths[PathIndex];
 				if (!IFileManager::Get().DirectoryExists(*LocalizationPath))
 				{
 					continue;
 				}
 
 				const FString LocResFilename = FPaths::GetBaseFilename(LocalizationPath) + TEXT(".locres");
-				LoadLocalizationResourcesForCulture(InOutLocalizedResource, LocalizationPath, PrioritizedCultureName, LocResFilename, BaseResourcePriority + CultureIndex);
+				if (LoadLocalizationResourcesForCulture(InOutLocalizedResource, LocalizationPath, PrioritizedCultureName, LocResFilename, BaseResourcePriority + CultureIndex) && OutLoadedLocalizationPaths)
+				{
+					LoadedLocalizationPathFlags[PathIndex] = true;
+				}
+			}
+		}
+
+		if (OutLoadedLocalizationPaths)
+		{
+			for (TConstSetBitIterator<> It(LoadedLocalizationPathFlags); It; ++It)
+			{
+				OutLoadedLocalizationPaths->Add(InPrioritizedLocalizationPaths[It.GetIndex()]);
 			}
 		}
 	}
-}
-
-TArray<FString> FLocalizationResourceTextSource::GetChunkedLocalizationTargets()
-{
-	TArray<FString> ChunkedLocalizationTargets;
-	GConfig->GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("LocalizationTargetsToChunk"), ChunkedLocalizationTargets, GGameIni);
-
-	const TArray<FString>& DisabledLocalizationTargets = TextLocalizationResourceUtil::GetDisabledLocalizationTargets();
-	if (DisabledLocalizationTargets.Num() > 0)
-	{
-		ChunkedLocalizationTargets.RemoveAll([&DisabledLocalizationTargets](const FString& LocalizationTarget)
-		{
-			return DisabledLocalizationTargets.Contains(LocalizationTarget);
-		});
-	}
-	
-	return ChunkedLocalizationTargets;
 }

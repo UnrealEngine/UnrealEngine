@@ -58,6 +58,24 @@ struct FLocalizationGatherPathRootUtil
 	static UE_API FText GetResolvedPathRootDisplayName(const ELocalizationGatherPathRoot InPathRoot, const bool bIsEngineTarget);
 };
 
+struct FChunkedLocalizationTarget
+{
+	/** Name of the localization target */
+	FString TargetName;
+
+	/** Directory holding the target's manifest and per-culture archives */
+	FString SourceRoot;
+
+	/** Root under which <Target>_locchunkN/<culture>/<Target>_locchunkN.locres is written */
+	FString ContentDestRoot;
+
+	/** Root under which the debug manifest/archive copies are written */
+	FString MetadataDestRoot;
+
+	/** Make a descriptor for a target under the project's own Content/Localization directory */
+	static UE_API FChunkedLocalizationTarget MakeProjectTarget(FString InTargetName, FString InContentDestRoot, FString InMetadataDestRoot);
+};
+
 USTRUCT()
 struct FGatherTextSearchDirectory
 {

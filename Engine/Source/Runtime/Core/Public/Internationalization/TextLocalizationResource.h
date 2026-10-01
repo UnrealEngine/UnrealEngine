@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/SortedMap.h"
+#include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Internationalization/LocalizedTextSourceTypes.h"
@@ -34,6 +35,9 @@ public:
 
 	/** Name of all cultures with compiled LocRes files for the localization target (@note may be empty for older LocMeta files). */
 	TArray<FString> CompiledCultures;
+
+	/** Chunk IDs that this localization target's data is split across. Defined only for primary LocMeta and never includes the chunk that primary data lives in. */
+	TArray<int32> RelativeChunks;
 
 	/** True if this LocMeta was generated from UGC localization data (@see UserGeneratedContentLocalization) */
 	bool bIsUGC = false;
@@ -182,6 +186,7 @@ CORE_API const TArray<FString>& GetDisabledLocalizationTargets();
  * Get the name that the given localization target should have for the given chunk ID.
  */
 CORE_API FString GetLocalizationTargetNameForChunkId(const FString& InLocalizationTargetName, const int32 InChunkId);
+CORE_API void GetLocalizationTargetNameForChunkId(FStringBuilderBase& OutLocalizationTargetName, FStringView InLocalizationTargetName, const int32 InChunkId);
 
 /**
  * Derive the target path ID from the given text key.

@@ -30,6 +30,8 @@ struct FTextLocalizationResourceVersion
 		AddedCompiledCultures,
 		/** Added bIsUGC flag */
 		AddedIsUGC,
+		/** Added the list of chunk IDs that this localization target is additionally split across */
+		AddedChunks,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1

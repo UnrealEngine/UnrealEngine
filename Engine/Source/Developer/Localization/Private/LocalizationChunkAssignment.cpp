@@ -2,6 +2,7 @@
 
 #include "LocalizationChunkAssignment.h"
 
+#include "Algo/Transform.h"
 #include "Containers/Set.h"
 #include "HAL/PlatformMisc.h"
 #include "Internationalization/Internationalization.h"
@@ -95,7 +96,15 @@ int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const FString& P
 	const FString LocalizationContentRoot  = FPaths::Combine(CookOutputDir, ProjectName, TEXT("Content"),  TEXT("Localization"));
 	const FString LocalizationMetadataRoot = FPaths::Combine(CookOutputDir, ProjectName, TEXT("Metadata"), TEXT("Localization"));
 
-	FLocalizationChunkDataGenerator Generator(CatchAllChunkId, MoveTemp(LocalizationTargetsToChunk), MoveTemp(AllCulturesToCook));
+	// Only project targets are chunked for the moment; plugin-owned targets will be added later
+	TArray<FChunkedLocalizationTarget> Targets;
+	Targets.Reserve(LocalizationTargetsToChunk.Num());
+	Algo::Transform(LocalizationTargetsToChunk, Targets, [&LocalizationContentRoot, &LocalizationMetadataRoot](const FString& TargetName)
+	{
+		return FChunkedLocalizationTarget::MakeProjectTarget(TargetName, LocalizationContentRoot, LocalizationMetadataRoot);
+	});
+
+	FLocalizationChunkDataGenerator Generator(CatchAllChunkId, MoveTemp(Targets), MoveTemp(AllCulturesToCook));
 	// Containers sharing a chunk id (pakchunkN alongside its optional/ondemand/named variants) are merged first,
 	// so a later container cannot stomp the LocRes an earlier one generated for that id.
 	TMap<int32, TArray<FName>> ChunkIntegerToPackages;
@@ -117,11 +126,22 @@ int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const FString& P
 		const int32 ChunkId = Entry.Key;
 		const TSet<FName> PackageSet(Entry.Value);
 		TArray<FString> OutFiles;
-		Generator.GenerateChunkData(ChunkId, PackageSet, LocalizationContentRoot, LocalizationMetadataRoot, OutFiles);
+		Generator.GenerateChunkData(ChunkId, PackageSet, OutFiles);
 	}
+
+	// Every chunk has been generated, so each target's primary LocMeta can now declare the chunks it was split across
+	const bool bAllTargetsSucceed = Generator.FinalizeGeneratedChunks();
 
 	UE_LOGF(LogLocalizationChunking, Display, "GenerateLocalizationByChunk complete: %d container(s) resolved to %d chunk id(s); %d container(s) skipped",
 		ChunkPackages.Num() - UnresolvedContainers, ChunkIntegerToPackages.Num(), UnresolvedContainers);
+
+	if (!bAllTargetsSucceed)
+	{
+		// Chunked localization data that isn't listed in any primary locmeta can never be found at runtime
+		UE_LOGF(LogLocalizationChunking, Error, "GenerateLocalizationByChunk failed: one or more localization targets could not declare the chunks they were split across.");
+		return 1;
+	}
+
 	// Do not fail the execution if there were any unresolved chunks
 	return 0;
 }

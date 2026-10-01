@@ -69,6 +69,16 @@ FText FLocalizationGatherPathRootUtil::GetResolvedPathRootDisplayName(const ELoc
 	return FText();
 }
 
+FChunkedLocalizationTarget FChunkedLocalizationTarget::MakeProjectTarget(FString InTargetName, FString InContentDestRoot, FString InMetadataDestRoot)
+{
+	FChunkedLocalizationTarget Target;
+	Target.SourceRoot = FPaths::ProjectContentDir() / TEXT("Localization") / InTargetName;
+	Target.TargetName = MoveTemp(InTargetName);
+	Target.ContentDestRoot = MoveTemp(InContentDestRoot);
+	Target.MetadataDestRoot = MoveTemp(InMetadataDestRoot);
+	return Target;
+}
+
 bool FGatherTextSearchDirectory::Validate(const bool bIsEngineTarget, FText& OutError) const
 {
 	if (bIsEngineTarget && PathRoot == ELocalizationGatherPathRoot::Project)
