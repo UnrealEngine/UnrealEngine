@@ -145,8 +145,9 @@ public:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.9, "No longer part of the IGeometrySelector API; the UGeometrySelectionManager does not call this. Selection display is Selector-owned (see CreateVisualizer and the UpdateVisualizer* methods).")
 	UE_API virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) override;
-	
-	UE_DEPRECATED(5.9, "No longer used; selection display is Selector-defined (see IGeometrySelector::CreateVisualizer and the UpdateVisualizer* methods).")
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	UE_DEPRECATED_OVERRIDE(5.9, "No longer used; selection display is Selector-defined (see IGeometrySelector::CreateVisualizer and the UpdateVisualizer* methods).")
 	UE_API virtual void AccumulateElementsFromPredicate(
 		FGeometrySelectionElements& Elements,
 		bool bTransformToWorld,
@@ -154,7 +155,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bool bUseGroupTopology,
 		TFunctionRef<bool(UE::Geometry::EGeometryElementType, UE::Geometry::FGeoSelectionID)> Predicate
 	) override;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 	//
