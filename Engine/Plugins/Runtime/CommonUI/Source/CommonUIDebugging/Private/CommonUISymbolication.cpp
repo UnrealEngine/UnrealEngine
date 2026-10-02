@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "CommonUISymbolication.h"
-#include "CommonUIToolsetTypes.h"
+#include "CommonUIDebuggingTypes.h"
 #include "HAL/PlatformStackWalk.h"
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 

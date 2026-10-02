@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 #include "CoreMinimal.h"
-#include "CommonUIToolsetTypes.h"
+#include "CommonUIDebuggingTypes.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
@@ -15,11 +15,6 @@ struct FSlateIcon;
 /**
  * Editor tab: live view of the CommonUI event logger with logging controls, filters and a
  * per-event detail panel.
- *
- * Reads the event logger singleton in-process rather than going through UCommonUIToolset, so the same
- * buffer backs both this window and the AI tools; either can start, stop or clear and the other
- * follows. Callstacks are symbolicated only for the selected event, matching the tools' behavior of
- * paying that cost per-inspection instead of per-event.
  */
 class SCommonUIEventLogWindow : public SCompoundWidget
 {
@@ -85,13 +80,13 @@ private:
 	double BaseTimeSeconds = 0.0;
 	TArray<FName> HiddenColumnsCfg;
 
-	/** Indexed by (int32)ECommonUIToolsetEventType; initialized in Construct. */
+	/** Indexed by (int32)ECommonUIDebuggingEventType; initialized in Construct. */
 	TBitArray<> EnabledTypes;
 	FString SearchLower;
 	/** Player whose rows are shown; an invalid id means all of them. */
 	FCommonUIPlayerId FilterPlayerId;
 
-	int32 PendingBufferSize = CommonUIToolsetTypes::DefaultEventBufferSize;
+	int32 PendingBufferSize = CommonUIDebuggingTypes::DefaultEventBufferSize;
 	bool bCaptureCallstacks = true;
 
 	FCommonUIEvent SelectedEvent;

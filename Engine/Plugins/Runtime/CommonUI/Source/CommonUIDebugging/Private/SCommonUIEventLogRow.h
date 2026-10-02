@@ -2,7 +2,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "CommonUIQuery.h"
-#include "CommonUIToolsetTypes.h"
+#include "CommonUIDebuggingTypes.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -12,21 +12,21 @@
 
 namespace CommonUIEventLogRowHelper
 {
-	static FLinearColor EventTypeColor(ECommonUIToolsetEventType Type)
+	static FLinearColor EventTypeColor(ECommonUIDebuggingEventType Type)
 	{
 		switch (Type)
 		{
-		case ECommonUIToolsetEventType::Activated:              return FLinearColor(0.30f, 0.85f, 0.30f);
-		case ECommonUIToolsetEventType::Deactivated:            return FLinearColor(0.90f, 0.35f, 0.30f);
-		case ECommonUIToolsetEventType::WidgetRebuilt:          return FLinearColor(0.85f, 0.75f, 0.25f);
-		case ECommonUIToolsetEventType::InputModeChanged:       return FLinearColor(0.35f, 0.60f, 1.00f);
-		case ECommonUIToolsetEventType::InputConfigChanged:     return FLinearColor(0.45f, 0.70f, 1.00f);
-		case ECommonUIToolsetEventType::InputMethodChanged:     return FLinearColor(0.90f, 0.55f, 0.15f);
-		case ECommonUIToolsetEventType::DisplayedWidgetChanged: return FLinearColor(0.55f, 0.85f, 0.55f);
-		case ECommonUIToolsetEventType::TransitioningChanged:   return FLinearColor(0.60f, 0.60f, 0.60f);
+		case ECommonUIDebuggingEventType::Activated:              return FLinearColor(0.30f, 0.85f, 0.30f);
+		case ECommonUIDebuggingEventType::Deactivated:            return FLinearColor(0.90f, 0.35f, 0.30f);
+		case ECommonUIDebuggingEventType::WidgetRebuilt:          return FLinearColor(0.85f, 0.75f, 0.25f);
+		case ECommonUIDebuggingEventType::InputModeChanged:       return FLinearColor(0.35f, 0.60f, 1.00f);
+		case ECommonUIDebuggingEventType::InputConfigChanged:     return FLinearColor(0.45f, 0.70f, 1.00f);
+		case ECommonUIDebuggingEventType::InputMethodChanged:     return FLinearColor(0.90f, 0.55f, 0.15f);
+		case ECommonUIDebuggingEventType::DisplayedWidgetChanged: return FLinearColor(0.55f, 0.85f, 0.55f);
+		case ECommonUIDebuggingEventType::TransitioningChanged:   return FLinearColor(0.60f, 0.60f, 0.60f);
 			// The magenta the tree graph and the runtime overlay already use for focus, so focus reads as
-			// one colour across all three tools.
-		case ECommonUIToolsetEventType::FocusRedirected:        return FLinearColor(1.00f, 0.37f, 0.85f);
+			// one color across all three tools.
+		case ECommonUIDebuggingEventType::FocusRedirected:        return FLinearColor(1.00f, 0.37f, 0.85f);
 		default:                                                return FLinearColor(0.75f, 0.75f, 0.75f);
 		}
 	}
@@ -53,7 +53,7 @@ namespace CommonUIEventLogRowHelper
 
 	static FString FormatEntryLine(const FCommonUIEvent& Entry)
 	{
-		FString Line = FString::Printf(TEXT("seq %lld  %s"), Entry.Seq, CommonUIToolsetTypes::EventTypeName(Entry.EventType));
+		FString Line = FString::Printf(TEXT("seq %lld  %s"), Entry.Seq, CommonUIDebuggingTypes::EventTypeName(Entry.EventType));
 		if (!Entry.WidgetName.IsEmpty())
 		{
 			Line += FString::Printf(TEXT("  %s"), *Entry.WidgetName);
@@ -133,7 +133,7 @@ public:
 			return SNew(SBox).Padding(FMargin(4.0f, 1.0f))
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString(CommonUIToolsetTypes::EventTypeName(Row.EventType)))
+					.Text(FText::FromString(CommonUIDebuggingTypes::EventTypeName(Row.EventType)))
 					.ColorAndOpacity(FSlateColor(Color))
 				];
 		}

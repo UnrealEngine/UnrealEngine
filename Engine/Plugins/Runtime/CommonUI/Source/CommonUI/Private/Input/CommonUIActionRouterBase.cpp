@@ -1666,6 +1666,120 @@ TArray<UCommonUIActionRouterBase::FDebugActionDomainRootInfo> UCommonUIActionRou
 
 	return Result;
 }
+
+namespace CommonUIActionRouterDebug
+{
+	static void FillBindings(const FActivatableTreeNode& Node, UCommonUIActionRouterBase::FDebugTreeNodeInfo& OutInfo)
+	{
+		const TArray<FUIActionBindingHandle>& Handles = Node.GetActionBindings();
+		OutInfo.NumActionBindings = Handles.Num();
+		OutInfo.ActionBindings.Reserve(Handles.Num());
+		for (const FUIActionBindingHandle& Handle : Handles)
+		{
+			if (TSharedPtr<const FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle))
+			{
+				UCommonUIActionRouterBase::FDebugTreeBindingInfo& Info = OutInfo.ActionBindings.AddDefaulted_GetRef();
+				Info.ActionName = Binding->ActionName;
+				Info.OwnerWidgetName = Binding->BoundWidget.IsValid() ? Binding->BoundWidget->GetName() : FString();
+				Info.InputMode = Binding->InputMode;
+				Info.bDisplayInActionBar = Binding->bDisplayInActionBar;
+				Info.UserIndex = Binding->UserIndex;
+			}
+		}
+	}
+
+	/** Appends Root and every descendant pre-order and returns Root's index. */
+	static int32 AppendSubtree(const FActivatableTreeNodeRef& Root, UCommonUIActionRouterBase::FDebugActivatableTreeInfo& OutInfo)
+	{
+		// Explicit stack: an activatable tree nests as deeply as the widget tree it mirrors.
+		struct FFrame
+		{
+			FActivatableTreeNodeRef Node;
+			int32 Parent;
+			int32 Depth;
+		};
+		TArray<FFrame> Pending;
+		Pending.Push({ Root, INDEX_NONE, 0 });
+
+		const int32 RootIndex = OutInfo.Nodes.Num();
+		while (Pending.Num() > 0)
+		{
+			const FFrame Frame = Pending.Pop();
+			const int32 Index = OutInfo.Nodes.Num();
+
+			UCommonUIActionRouterBase::FDebugTreeNodeInfo& Info = OutInfo.Nodes.AddDefaulted_GetRef();
+			Info.Parent = Frame.Parent;
+			Info.Depth = Frame.Depth;
+			Info.bIsReceivingInput = Frame.Node->IsReceivingInput();
+			if (const UCommonActivatableWidget* Widget = Frame.Node->GetWidget())
+			{
+				Info.WidgetName = Widget->GetName();
+				Info.ClassName = Widget->GetClass()->GetName();
+				Info.bIsActivated = Widget->IsActivated();
+				Info.bSupportsActivationFocus = Widget->SupportsActivationFocus();
+				if (const TSharedPtr<SWidget> CachedWidget = Widget->GetCachedWidget())
+				{
+					Info.PaintLayer = CachedWidget->GetPersistentState().LayerId;
+				}
+			}
+			else
+			{
+				Info.bIsInvalid = true;
+			}
+			FillBindings(*Frame.Node, Info);
+
+			// Pushed in reverse so the first child is appended first and siblings keep their order.
+			const TArray<FActivatableTreeNodeRef>& Children = Frame.Node->GetChildren();
+			for (int32 ChildIndex = Children.Num() - 1; ChildIndex >= 0; --ChildIndex)
+			{
+				Pending.Push({ Children[ChildIndex], Index, Frame.Depth + 1 });
+			}
+		}
+
+		return RootIndex;
+	}
+}
+
+UCommonUIActionRouterBase::FDebugActivatableTreeInfo UCommonUIActionRouterBase::GetActivatableTreeDebugInfo() const
+{
+	using namespace CommonUIActionRouterDebug;
+
+	FDebugActivatableTreeInfo Result;
+
+	// Active root first, then the remaining roots, then the action domains: the order
+	// BuildActivatableTreeDebugString prints, so a tool reading either sees the same tree.
+	if (ActiveRootNode)
+	{
+		const int32 NodeIndex = AppendSubtree(ActiveRootNode.ToSharedRef(), Result);
+		FDebugTreeRootInfo& Root = Result.Roots.AddDefaulted_GetRef();
+		Root.NodeIndex = NodeIndex;
+		Root.bIsActiveRoot = true;
+	}
+
+	for (const FActivatableTreeRootRef& RootNode : RootNodes)
+	{
+		if (RootNode != ActiveRootNode)
+		{
+			Result.Roots.AddDefaulted_GetRef().NodeIndex = AppendSubtree(RootNode, Result);
+		}
+	}
+
+	const FActivatableTreeRootPtr ActiveDomainRoot = FindActiveActionDomainRootNode();
+	for (const TPair<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList>& Pair : ActionDomainRootNodes)
+	{
+		const FString DomainName = GetNameSafe(Pair.Key);
+		for (const FActivatableTreeRootRef& RootNode : Pair.Value.GetRootList())
+		{
+			const int32 NodeIndex = AppendSubtree(RootNode, Result);
+			FDebugTreeRootInfo& Root = Result.Roots.AddDefaulted_GetRef();
+			Root.NodeIndex = NodeIndex;
+			Root.DomainName = DomainName;
+			Root.bIsActiveRoot = (ActiveDomainRoot == RootNode);
+		}
+	}
+
+	return Result;
+}
 #endif // !UE_BUILD_SHIPPING
 
 void UCommonUIActionRouterBase::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos)

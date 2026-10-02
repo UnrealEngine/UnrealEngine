@@ -244,12 +244,62 @@ public:
 		TArray<FDebugChildNodeInfo> Children;
 	};
 
+	/** One action binding on a node of the activatable tree. */
+	struct FDebugTreeBindingInfo
+	{
+		FName ActionName;
+		FString OwnerWidgetName;
+		ECommonInputMode InputMode = ECommonInputMode::All;
+		bool bDisplayInActionBar = false;
+		int32 UserIndex = INDEX_NONE;
+	};
+
+	/**
+	 * One node of an activatable tree. Parent indexes FDebugActivatableTreeInfo::Nodes rather than
+	 * nesting, which keeps the struct non-recursive and the whole tree one flat copy.
+	 */
+	struct FDebugTreeNodeInfo
+	{
+		FString WidgetName;
+		FString ClassName;
+		int32 PaintLayer = INDEX_NONE;
+		bool bIsActivated = false;
+		bool bSupportsActivationFocus = false;
+		bool bIsReceivingInput = false;
+		bool bIsInvalid = false;
+		int32 NumActionBindings = 0;
+		int32 Parent = INDEX_NONE;
+		int32 Depth = 0;
+		TArray<FDebugTreeBindingInfo> ActionBindings;
+	};
+
+	struct FDebugTreeRootInfo
+	{
+		/** Index into FDebugActivatableTreeInfo::Nodes. */
+		int32 NodeIndex = INDEX_NONE;
+		/** Empty for a root outside every action domain. */
+		FString DomainName;
+		bool bIsActiveRoot = false;
+	};
+
+	/**
+	 * Every root of a player's activatable tree with every descendant, pre-order, the active root first
+	 * and the action-domain roots last. The structured form of BuildActivatableTreeDebugString: a tool
+	 * that needs the tree should read this rather than parse that string, whose shape is not a contract.
+	 */
+	struct FDebugActivatableTreeInfo
+	{
+		TArray<FDebugTreeNodeInfo> Nodes;
+		TArray<FDebugTreeRootInfo> Roots;
+	};
+
 	UE_API TArray<FDebugRootNodeInfo> GetRootNodesDebugInfo() const;
 	const TOptional<FUIInputConfig>& GetActiveInputConfigDebug() const { return ActiveInputConfig; }
 	bool IsActivatableTreeEnabled() const { return bIsActivatableTreeEnabled; }
 	const TArray<FKey>& GetHeldKeysDebug() const { return HeldKeys; }
 	UE_API FString GetActionDomainTableNameDebug() const;
 	UE_API TArray<FDebugActionDomainRootInfo> GetActionDomainRootNodesDebugInfo() const;
+	UE_API FDebugActivatableTreeInfo GetActivatableTreeDebugInfo() const;
 #endif // !UE_BUILD_SHIPPING
 
 	// Builds the activatable tree as a text dump and returns it.

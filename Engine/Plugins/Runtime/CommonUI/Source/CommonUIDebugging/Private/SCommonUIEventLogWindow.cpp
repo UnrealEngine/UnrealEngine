@@ -60,7 +60,7 @@ namespace CommonUIEventLogPrivate
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 		{
 			IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(
-				TEXT("CommonUIToolset"), LOCTEXT("DetailsCategory", "Details"));
+				TEXT("CommonUIDebugging"), LOCTEXT("DetailsCategory", "Details"));
 
 			TArray<TSharedRef<IPropertyHandle>> Properties;
 			Category.GetDefaultProperties(Properties);
@@ -126,7 +126,7 @@ void SCommonUIEventLogWindow::Construct(const FArguments& InArgs)
 {
 	// Every event type on by default: unlike a focus log, the activation stream is the thing being
 	// studied, so hiding any of it up front would misrepresent what the event logger captured.
-	EnabledTypes.Init(true, (int32)ECommonUIToolsetEventType::FocusRedirected + 1);
+	EnabledTypes.Init(true, (int32)ECommonUIDebuggingEventType::FocusRedirected + 1);
 
 	LoadColumnConfig();
 
@@ -504,9 +504,9 @@ TSharedRef<SWidget> SCommonUIEventLogWindow::MakeFilterMenu()
 {
 	FMenuBuilder Menu(/*bShouldCloseWindowAfterMenuSelection*/ false, nullptr);
 	Menu.BeginSection(NAME_None, LOCTEXT("EventTypesHdr", "Event types"));
-	for (int32 TypeIndex = 0; TypeIndex <= (int32)ECommonUIToolsetEventType::FocusRedirected; ++TypeIndex)
+	for (int32 TypeIndex = 0; TypeIndex <= (int32)ECommonUIDebuggingEventType::FocusRedirected; ++TypeIndex)
 	{
-		const FString Label = CommonUIToolsetTypes::EventTypeName((ECommonUIToolsetEventType)TypeIndex);
+		const FString Label = CommonUIDebuggingTypes::EventTypeName((ECommonUIDebuggingEventType)TypeIndex);
 		Menu.AddMenuEntry(
 			FText::FromString(Label), FText::GetEmpty(), FSlateIcon(),
 			FUIAction(
@@ -620,7 +620,7 @@ TSharedRef<SWidget> SCommonUIEventLogWindow::MakeOptionsMenu()
 	Menu.AddWidget(
 		SNew(SBox).Padding(4.0f).MinDesiredWidth(120.0f)
 		[
-			SNew(SSpinBox<int32>).MinValue(64).MaxValue(CommonUIToolsetTypes::MaxEventBufferSize).Value(PendingBufferSize)
+			SNew(SSpinBox<int32>).MinValue(64).MaxValue(CommonUIDebuggingTypes::MaxEventBufferSize).Value(PendingBufferSize)
 			.OnValueChanged_Lambda([this](int32 NewValue){ PendingBufferSize = NewValue; })
 		],
 		LOCTEXT("BufSize", "Buffer size"));

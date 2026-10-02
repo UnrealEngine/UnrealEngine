@@ -185,7 +185,7 @@ int32 FCommonUIEventLogger::FindFirstIndexAfterSeq(int64 AfterSeq) const
 	return Low;
 }
 
-FCommonUIEvent FCommonUIEventLogger::BeginEvent(ECommonUIToolsetEventType Type, const ULocalPlayer* LocalPlayer)
+FCommonUIEvent FCommonUIEventLogger::BeginEvent(ECommonUIDebuggingEventType Type, const ULocalPlayer* LocalPlayer)
 {
 	// Everything here goes through the player rather than its session index. Events arrive from delegates
 	// that can fire while a player is being removed, when the flattened session array is mid-shuffle, and
@@ -223,7 +223,7 @@ void FCommonUIEventLogger::HandleAnyActivationChanged(UCommonActivatableWidget& 
 	}
 
 	FCommonUIEvent Event = BeginEvent(
-		bIsActivated ? ECommonUIToolsetEventType::Activated : ECommonUIToolsetEventType::Deactivated,
+		bIsActivated ? ECommonUIDebuggingEventType::Activated : ECommonUIDebuggingEventType::Deactivated,
 		Widget.GetOwningLocalPlayer());
 	Event.WidgetName = Widget.GetName();
 	Event.WidgetClass = Widget.GetClass()->GetName();
@@ -254,7 +254,7 @@ void FCommonUIEventLogger::HandleWidgetRebuilding(UCommonActivatableWidget& Widg
 		return;
 	}
 
-	FCommonUIEvent Event = BeginEvent(ECommonUIToolsetEventType::WidgetRebuilt, Widget.GetOwningLocalPlayer());
+	FCommonUIEvent Event = BeginEvent(ECommonUIDebuggingEventType::WidgetRebuilt, Widget.GetOwningLocalPlayer());
 	Event.WidgetName = Widget.GetName();
 	Event.WidgetClass = Widget.GetClass()->GetName();
 	AddEvent(MoveTemp(Event));
@@ -267,7 +267,7 @@ void FCommonUIEventLogger::HandleInputModeChanged(ECommonInputMode NewMode, TWea
 		return;
 	}
 
-	FCommonUIEvent Event = BeginEvent(ECommonUIToolsetEventType::InputModeChanged, LocalPlayer.Get());
+	FCommonUIEvent Event = BeginEvent(ECommonUIDebuggingEventType::InputModeChanged, LocalPlayer.Get());
 	Event.Payload = CommonUIQuery::InputModeToString(NewMode);
 	AddEvent(MoveTemp(Event));
 }
@@ -279,7 +279,7 @@ void FCommonUIEventLogger::HandleInputConfigChanged(const FUIInputConfig NewConf
 		return;
 	}
 
-	FCommonUIEvent Event = BeginEvent(ECommonUIToolsetEventType::InputConfigChanged, LocalPlayer.Get());
+	FCommonUIEvent Event = BeginEvent(ECommonUIDebuggingEventType::InputConfigChanged, LocalPlayer.Get());
 	Event.Payload = NewConfig.ToString();
 	AddEvent(MoveTemp(Event));
 }
@@ -291,7 +291,7 @@ void FCommonUIEventLogger::HandleInputMethodChanged(ECommonInputType NewInputTyp
 		return;
 	}
 
-	FCommonUIEvent Event = BeginEvent(ECommonUIToolsetEventType::InputMethodChanged, LocalPlayer.Get());
+	FCommonUIEvent Event = BeginEvent(ECommonUIDebuggingEventType::InputMethodChanged, LocalPlayer.Get());
 	Event.Payload = CommonUIQuery::InputTypeToString(NewInputType);
 	AddEvent(MoveTemp(Event));
 }
@@ -304,7 +304,7 @@ void FCommonUIEventLogger::HandleDisplayedWidgetChanged(UCommonActivatableWidget
 	}
 
 	const UCommonActivatableWidgetContainerBase* ContainerPtr = Container.Get();
-	FCommonUIEvent Event = BeginEvent(ECommonUIToolsetEventType::DisplayedWidgetChanged,
+	FCommonUIEvent Event = BeginEvent(ECommonUIDebuggingEventType::DisplayedWidgetChanged,
 		ContainerPtr ? ContainerPtr->GetOwningLocalPlayer() : nullptr);
 	if (ContainerPtr)
 	{
@@ -324,7 +324,7 @@ void FCommonUIEventLogger::HandleTransitioningChanged(UCommonActivatableWidgetCo
 		return;
 	}
 
-	FCommonUIEvent Event = BeginEvent(ECommonUIToolsetEventType::TransitioningChanged,
+	FCommonUIEvent Event = BeginEvent(ECommonUIDebuggingEventType::TransitioningChanged,
 		Container ? Container->GetOwningLocalPlayer() : nullptr);
 	if (Container)
 	{
@@ -342,7 +342,7 @@ void FCommonUIEventLogger::HandleFocusRedirected(const FCommonUIFocusRedirect& R
 		return;
 	}
 
-	FCommonUIEvent Event = BeginEvent(ECommonUIToolsetEventType::FocusRedirected, Redirect.LocalPlayer.Get());
+	FCommonUIEvent Event = BeginEvent(ECommonUIDebuggingEventType::FocusRedirected, Redirect.LocalPlayer.Get());
 	Event.WidgetName = Redirect.LeafmostWidgetName;
 	Event.WidgetClass = Redirect.LeafmostWidgetClass;
 

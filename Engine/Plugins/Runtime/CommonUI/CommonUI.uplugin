@@ -27,6 +27,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "CommonUIDebugging",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name" : "CommonInput",
 			"Type" : "Runtime",
 			"LoadingPhase" : "Default"		

@@ -5,6 +5,8 @@
 #include "Layout/SlateRect.h"
 #include "UObject/WeakObjectPtr.h"
 
+#define UE_API COMMONUIDEBUGGING_API
+
 class SCommonUIDebugOverlay;
 class SWidget;
 class UCommonActivatableWidget;
@@ -39,6 +41,10 @@ struct FCommonUIOverlayEntry
 	/** Fallback for targets with no UMG widget, such as raw Slate focus. */
 	TWeakPtr<SWidget> SlateWidget;
 	ECommonUIOverlayState State = ECommonUIOverlayState::Deactivated;
+	/** Slate layer the widget last painted at; INDEX_NONE for focus entries and unpainted widgets. */
+	int32 PaintLayer = INDEX_NONE;
+	/** False for activatables that opt out of focus routing, which the label and its color call out. */
+	bool bSupportsActivationFocus = true;
 	FString Label;
 };
 
@@ -47,6 +53,8 @@ struct FCommonUIClassificationWidget
 {
 	UCommonActivatableWidget* Widget = nullptr;
 	bool bIsInActiveRoot = false;
+	/** Same value the router ranks roots by, so the overlay stacks outlines the way CommonUI does. */
+	int32 PaintLayer = INDEX_NONE;
 };
 
 /**
@@ -59,6 +67,8 @@ struct FCommonUIClassificationInput
 {
 	int32 LocalPlayerIndex = INDEX_NONE;
 	bool bIncludeInactive = false;
+	/** Drops every activatable except the leafmost; focus entries are kept since they describe it. */
+	bool bLeafmostOnly = false;
 	/** Appends a [P<n>] suffix to every label; only useful when split-screen makes the player ambiguous. */
 	bool bLabelPlayerIndex = false;
 	/** Object name of the active root widget, from GetRootNodesDebugInfo; empty when there is no active root. */
@@ -73,7 +83,9 @@ struct FCommonUIClassificationInput
  * Turn one player's activation/focus state into the entries to outline.
  *
  * Pure: no world, router or Slate access, so the state-precedence rules are unit-testable without
- * a window. Entries are appended, so callers can accumulate across local players.
+ * a window. Entries are appended, so callers can accumulate across local players. The activatable
+ * entries this call appends are ordered by ascending PaintLayer, so painting them in order stacks
+ * the outlines the way the widgets themselves are stacked.
  */
 void ClassifyOverlayEntries(const FCommonUIClassificationInput& Input, TArray<FCommonUIOverlayEntry>& OutEntries);
 
@@ -99,6 +111,10 @@ struct FCommonUIVisualizerConfig
 {
 	bool bIncludeInactive = false;
 	bool bShowLabels = true;
+	/** Hide every activatable outline but the leafmost one, for screens where the full tree is noise. */
+	bool bLeafmostOnly = false;
+	/** The colour key and per-player input mode lines in the top-left corner. */
+	bool bShowLegend = true;
 };
 
 /** A standing request to overlay a PIE window, held until that window is switched off again. */
@@ -157,7 +173,7 @@ struct FCommonUIOverlayInstance
 class FCommonUITreeVisualizer
 {
 public:
-	static FCommonUITreeVisualizer& Get();
+	static UE_API FCommonUITreeVisualizer& Get();
 
 	/**
 	 * Overlay one PIE window, or every client in the session when TargetWorld is null.
@@ -166,13 +182,13 @@ public:
 	 * InConfig to it. Fails with OutError if there is no PIE session, if TargetWorld is not part of
 	 * it, or if no targeted window has a game viewport to host the overlay.
 	 */
-	bool Enable(UWorld* TargetWorld, const FCommonUIVisualizerConfig& InConfig, FString& OutError);
+	UE_API bool Enable(UWorld* TargetWorld, const FCommonUIVisualizerConfig& InConfig, FString& OutError);
 
 	/** Switches off one window's overlay, or every one when TargetWorld is null. Safe when already off. */
-	void Disable(UWorld* TargetWorld = nullptr);
+	UE_API void Disable(UWorld* TargetWorld = nullptr);
 
 	/** Whether TargetWorld's window is covered, or whether any window is when TargetWorld is null. */
-	bool IsEnabled(const UWorld* TargetWorld = nullptr) const;
+	UE_API bool IsEnabled(const UWorld* TargetWorld = nullptr) const;
 
 private:
 	bool Refresh(float DeltaTime);
@@ -211,3 +227,5 @@ private:
 	FTSTicker::FDelegateHandle RefreshTickerHandle;
 	FDelegateHandle EndPIEHandle;
 };
+
+#undef UE_API

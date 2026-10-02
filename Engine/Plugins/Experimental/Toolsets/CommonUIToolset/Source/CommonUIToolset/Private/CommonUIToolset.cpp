@@ -25,7 +25,7 @@ namespace CommonUIToolsetPrivate
 		{
 			return false;
 		}
-		if (!EventTypeFilter.IsEmpty() && !FString(CommonUIToolsetTypes::EventTypeName(Event.EventType)).Equals(EventTypeFilter, ESearchCase::IgnoreCase))
+		if (!EventTypeFilter.IsEmpty() && !FString(CommonUIDebuggingTypes::EventTypeName(Event.EventType)).Equals(EventTypeFilter, ESearchCase::IgnoreCase))
 		{
 			return false;
 		}
@@ -75,11 +75,11 @@ namespace CommonUIToolsetPrivate
 			return true;
 		}
 
-		ECommonUIToolsetEventType UnusedType;
-		if (!CommonUIToolsetTypes::ParseEventType(OutTrimmedFilter, UnusedType))
+		ECommonUIDebuggingEventType UnusedType;
+		if (!CommonUIDebuggingTypes::ParseEventType(OutTrimmedFilter, UnusedType))
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Unknown EventTypeFilter '%s'. Valid values: %s."), *OutTrimmedFilter, *CommonUIToolsetTypes::AllEventTypeNames()));
+				TEXT("Unknown EventTypeFilter '%s'. Valid values: %s."), *OutTrimmedFilter, *CommonUIDebuggingTypes::AllEventTypeNames()));
 			return false;
 		}
 		return true;
@@ -177,10 +177,10 @@ void UCommonUIToolset::StartEventLogging(bool bCaptureCallstacks, int32 BufferSi
 		return;
 	}
 
-	if (BufferSize > CommonUIToolsetTypes::MaxEventBufferSize)
+	if (BufferSize > CommonUIDebuggingTypes::MaxEventBufferSize)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("BufferSize can be at most %d, got %d."), CommonUIToolsetTypes::MaxEventBufferSize, BufferSize));
+			TEXT("BufferSize can be at most %d, got %d."), CommonUIDebuggingTypes::MaxEventBufferSize, BufferSize));
 		return;
 	}
 
@@ -404,7 +404,7 @@ void UCommonUIToolset::RemoveInputTypeLock(const FString& Reason, int32 LocalPla
 	UE_LOGF(LogCommonUIToolset, Log, "Removed input type lock '%ls' for player %d", *Reason, LocalPlayerIndex);
 }
 
-void UCommonUIToolset::SetTreeVisualization(bool bEnabled, bool bIncludeInactive, bool bShowLabels)
+void UCommonUIToolset::SetTreeVisualization(bool bEnabled, bool bIncludeInactive, bool bShowLabels, bool bLeafmostOnly, bool bShowLegend)
 {
 	FCommonUITreeVisualizer& Visualizer = FCommonUITreeVisualizer::Get();
 	if (!bEnabled)
@@ -416,6 +416,8 @@ void UCommonUIToolset::SetTreeVisualization(bool bEnabled, bool bIncludeInactive
 	FCommonUIVisualizerConfig Config;
 	Config.bIncludeInactive = bIncludeInactive;
 	Config.bShowLabels = bShowLabels;
+	Config.bLeafmostOnly = bLeafmostOnly;
+	Config.bShowLegend = bShowLegend;
 
 	FString Error;
 	// No instance of its own to mean, so the whole session: every client window gets an overlay.

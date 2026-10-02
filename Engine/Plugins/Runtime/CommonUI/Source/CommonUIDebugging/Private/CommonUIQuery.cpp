@@ -529,6 +529,43 @@ namespace CommonUIQuery
 				Child.ActionBindingNames = ChildInfo.ActionBindingNames;
 			}
 		}
+
+		const UCommonUIActionRouterBase::FDebugActivatableTreeInfo TreeInfo = Router->GetActivatableTreeDebugInfo();
+		Snapshot.TreeNodes.Reserve(TreeInfo.Nodes.Num());
+		for (const UCommonUIActionRouterBase::FDebugTreeNodeInfo& NodeInfo : TreeInfo.Nodes)
+		{
+			FCommonUITreeNodeInfo& Node = Snapshot.TreeNodes.AddDefaulted_GetRef();
+			Node.WidgetName = NodeInfo.WidgetName;
+			Node.ClassName = NodeInfo.ClassName;
+			Node.PaintLayer = NodeInfo.PaintLayer;
+			Node.bIsActivated = NodeInfo.bIsActivated;
+			Node.bSupportsActivationFocus = NodeInfo.bSupportsActivationFocus;
+			Node.bIsReceivingInput = NodeInfo.bIsReceivingInput;
+			Node.bIsInvalid = NodeInfo.bIsInvalid;
+			Node.NumActionBindings = NodeInfo.NumActionBindings;
+			Node.ParentIndex = NodeInfo.Parent;
+			Node.Depth = NodeInfo.Depth;
+
+			Node.Bindings.Reserve(NodeInfo.ActionBindings.Num());
+			for (const UCommonUIActionRouterBase::FDebugTreeBindingInfo& BindingInfo : NodeInfo.ActionBindings)
+			{
+				FCommonUITreeBindingInfo& Binding = Node.Bindings.AddDefaulted_GetRef();
+				Binding.ActionName = BindingInfo.ActionName.ToString();
+				Binding.OwnerWidgetName = BindingInfo.OwnerWidgetName;
+				Binding.InputMode = InputModeToString(BindingInfo.InputMode);
+				Binding.bDisplayInActionBar = BindingInfo.bDisplayInActionBar;
+				Binding.UserIndex = BindingInfo.UserIndex;
+			}
+		}
+
+		Snapshot.TreeRoots.Reserve(TreeInfo.Roots.Num());
+		for (const UCommonUIActionRouterBase::FDebugTreeRootInfo& RootInfo : TreeInfo.Roots)
+		{
+			FCommonUITreeRootInfo& Root = Snapshot.TreeRoots.AddDefaulted_GetRef();
+			Root.NodeIndex = RootInfo.NodeIndex;
+			Root.DomainName = RootInfo.DomainName;
+			Root.bIsActiveRoot = RootInfo.bIsActiveRoot;
+		}
 #else
 		OutError = TEXT("The CommonUI action router debug API is compiled out in Shipping; tree structure is unavailable.");
 #endif // !UE_BUILD_SHIPPING

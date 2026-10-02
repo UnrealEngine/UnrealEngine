@@ -2,6 +2,8 @@
 #pragma once
 #include "CoreMinimal.h"
 
+#define UE_API COMMONUIDEBUGGING_API
+
 struct FCommonUIEvent;
 
 namespace CommonUISymbolication
@@ -9,5 +11,7 @@ namespace CommonUISymbolication
 	// Resolve E.CallstackAddrs (raw return addresses) into E.Callstack (function names).
 	// No-op if there are no addresses or Callstack is already populated. Leading frames
 	// that belong to the event logger/capture machinery are trimmed for readable output.
-	void SymbolicateInPlace(FCommonUIEvent& E);
+	UE_API void SymbolicateInPlace(FCommonUIEvent& E);
 }
+
+#undef UE_API

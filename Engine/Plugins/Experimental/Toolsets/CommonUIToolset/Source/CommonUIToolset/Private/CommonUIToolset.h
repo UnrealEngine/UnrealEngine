@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Logging/LogMacros.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
-#include "CommonUIToolsetTypes.h"
+#include "CommonUIDebuggingTypes.h"
 #include "CommonUIToolset.generated.h"
 
 COMMONUITOOLSET_API DECLARE_LOG_CATEGORY_EXTERN(LogCommonUIToolset, Log, All);
@@ -147,10 +147,13 @@ public:
 	static void RemoveInputTypeLock(const FString& Reason = TEXT("CommonUIToolset"), int32 LocalPlayerIndex = 0);
 
 	/** Toggle an in-viewport overlay that outlines activatable widgets, color-coded by
-	 *  activation/focus state: green thick = leafmost active node, green thin = activated in the
-	 *  active-root chain, yellow = activated outside the active root, dim grey = deactivated
-	 *  (only with bIncludeInactive), cyan = the leafmost widget's desired focus target,
-	 *  orange = the widget actually holding Slate focus, white outline = active root boundary.
+	 *  activation/focus state: green bold with a black halo = leafmost active node, green dashed =
+	 *  activated in the active-root chain, yellow dashed = activated outside the active root, dim
+	 *  grey = deactivated (only with bIncludeInactive), cyan = the leafmost widget's desired focus
+	 *  target, orange = the widget actually holding Slate focus, white dashed = active root boundary.
+	 *  Outlines are stacked by Slate paint layer, so the widget CommonUI treats as topmost is drawn
+	 *  on top. Each activatable's label ends in [ActivationFocus] or [NoActivationFocus]; labels of
+	 *  widgets that opt out of activation focus are drawn in magenta.
 	 *  A legend with the active input mode and type is drawn top-left. The overlay is
 	 *  hit-test-invisible, so it does not perturb the input being debugged; it is PIE-only and
 	 *  auto-disables on PIE end. A multi-client session gets one overlay per client window, each
@@ -158,9 +161,12 @@ public:
 	 *  @param bEnabled Turn the overlay on or off. Enabling raises a script error when there is no
 	 *         PIE session or the session has no game viewport; disabling never raises.
 	 *  @param bIncludeInactive Also outline deactivated activatable widgets (dim grey).
-	 *  @param bShowLabels Draw widget names and state labels next to each outline. */
+	 *  @param bShowLabels Draw widget names and state labels next to each outline.
+	 *  @param bLeafmostOnly Hide every activatable outline except the leafmost active node. Focus
+	 *         outlines are still drawn. Overrides bIncludeInactive.
+	 *  @param bShowLegend Draw the colour key and per-player input mode lines in the top-left corner. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "CommonUIToolset|Visualization")
-	static void SetTreeVisualization(bool bEnabled, bool bIncludeInactive = false, bool bShowLabels = true);
+	static void SetTreeVisualization(bool bEnabled, bool bIncludeInactive = false, bool bShowLabels = true, bool bLeafmostOnly = false, bool bShowLegend = true);
 
 	//~ Begin UToolsetDefinition Interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;

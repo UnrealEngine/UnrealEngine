@@ -3,11 +3,13 @@
 #include "CoreMinimal.h"
 #include "CommonInputModeTypes.h"
 #include "CommonInputTypeEnum.h"
-#include "CommonUIToolsetTypes.h"
+#include "CommonUIDebuggingTypes.h"
 #include "Containers/RingBuffer.h"
 #include "Containers/Ticker.h"
 #include "Input/UIActionBindingHandle.h"
 #include "UObject/WeakObjectPtr.h"
+
+#define UE_API COMMONUIDEBUGGING_API
 
 class ULocalPlayer;
 class UCommonActivatableWidget;
@@ -19,7 +21,7 @@ struct FCommonUIFocusRedirect;
 struct FCommonUIEventLoggerConfig
 {
 	bool bCaptureCallstacks = false;
-	int32 BufferSize = CommonUIToolsetTypes::DefaultEventBufferSize;
+	int32 BufferSize = CommonUIDebuggingTypes::DefaultEventBufferSize;
 };
 
 /**
@@ -33,15 +35,15 @@ struct FCommonUIEventLoggerConfig
 class FCommonUIEventLogger
 {
 public:
-	static FCommonUIEventLogger& Get();
+	static UE_API FCommonUIEventLogger& Get();
 
-	void Start(const FCommonUIEventLoggerConfig& InConfig);
+	UE_API void Start(const FCommonUIEventLoggerConfig& InConfig);
 
 	/** Safe to call when not logging; the buffer is kept so events remain queryable after Stop. */
-	void Stop();
+	UE_API void Stop();
 
 	bool IsLogging() const { return bLogging; }
-	void Clear();
+	UE_API void Clear();
 
 	/**
 	 * The sequence number the next event will take.
@@ -63,9 +65,9 @@ public:
 	 */
 	int64 GetEpoch() const { return Epoch; }
 
-	FCommonUIEventLoggerStatus GetStatus() const;
-	void GetEventsNewestFirst(TArray<FCommonUIEvent>& Out) const;
-	void GetEventsOldestFirst(TArray<FCommonUIEvent>& Out) const;
+	UE_API FCommonUIEventLoggerStatus GetStatus() const;
+	UE_API void GetEventsNewestFirst(TArray<FCommonUIEvent>& Out) const;
+	UE_API void GetEventsOldestFirst(TArray<FCommonUIEvent>& Out) const;
 
 	/**
 	 * Retained events with Seq > AfterSeq, oldest first.
@@ -106,7 +108,7 @@ private:
 	void HandlePostPIEStarted(bool bIsSimulating);
 	void HandleEndPIE(bool bIsSimulating);
 
-	FCommonUIEvent BeginEvent(ECommonUIToolsetEventType Type, const ULocalPlayer* LocalPlayer);
+	FCommonUIEvent BeginEvent(ECommonUIDebuggingEventType Type, const ULocalPlayer* LocalPlayer);
 	void AddEvent(FCommonUIEvent&& Event);
 
 	int32 FindFirstIndexAfterSeq(int64 AfterSeq) const;
@@ -146,3 +148,5 @@ private:
 	TMap<TWeakObjectPtr<UCommonInputSubsystem>, FInputSubsystemSubscription> InputSubsystemSubscriptions;
 	TMap<TWeakObjectPtr<UCommonActivatableWidgetContainerBase>, FContainerSubscription> ContainerSubscriptions;
 };
+
+#undef UE_API

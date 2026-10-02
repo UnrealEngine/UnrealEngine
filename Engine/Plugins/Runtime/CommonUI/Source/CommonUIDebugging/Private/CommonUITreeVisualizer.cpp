@@ -4,6 +4,7 @@
 #include "CommonInputSubsystem.h"
 #include "CommonUIQuery.h"
 #include "Components/Widget.h"
+#include "Containers/ArrayView.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -44,6 +45,22 @@ namespace CommonUITreeVisualizerPrivate
 	static constexpr float LabelPaddingY = 1.0f;
 	static const FLinearColor LabelBackgroundColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.75f);
 
+	/**
+	 * Label text for activatables that opt out of activation focus. Deliberately unlike every outline
+	 * color, so it reads as a property of the widget rather than as yet another state.
+	 */
+	static const FLinearColor NoActivationFocusLabelColor = FLinearColor(1.0f, 0.4f, 1.0f);
+
+	/**
+	 * The leafmost outline is drawn over a dark band on both sides. Its green alone vanishes against
+	 * green UI, and against the thin green of the other activated outlines it surrounds.
+	 */
+	static constexpr float LeafmostHaloThickness = 3.0f;
+	static const FLinearColor HaloColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.9f);
+
+	/** Short enough that a dashed outline still reads as a rectangle around a small widget. */
+	static constexpr float DashLengthPx = 6.0f;
+
 	static constexpr float LegendMargin = 8.0f;
 
 	static FLinearColor GetStateColor(ECommonUIOverlayState State)
@@ -61,18 +78,55 @@ namespace CommonUITreeVisualizerPrivate
 		}
 	}
 
-	/** Thicker outlines for the states the debugger is usually looking for. */
+	/**
+	 * Thicker outlines for the states the debugger is usually looking for. The leafmost is the one
+	 * answer the overlay exists to give, so it is thickest by a clear margin.
+	 */
 	static float GetStateThickness(ECommonUIOverlayState State)
 	{
 		switch (State)
 		{
 		case ECommonUIOverlayState::Leafmost:
+			return 10.0f;
 		case ECommonUIOverlayState::DesiredFocusTarget:
 		case ECommonUIOverlayState::SlateFocus:
 			return 3.0f;
+		case ECommonUIOverlayState::Activated:
+		case ECommonUIOverlayState::ActivatedOutsideActiveRoot:
+		case ECommonUIOverlayState::ActiveRootBoundary:
+			return 2.0f;
 		default:
 			return 1.0f;
 		}
+	}
+
+	/** Activated nodes other than the leafmost are dashed, so the one solid green ring is the leafmost. */
+	static bool IsDashedOutline(ECommonUIOverlayState State)
+	{
+		switch (State)
+		{
+		case ECommonUIOverlayState::Activated:
+		case ECommonUIOverlayState::ActivatedOutsideActiveRoot:
+		case ECommonUIOverlayState::ActiveRootBoundary:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	static float GetStateHaloThickness(ECommonUIOverlayState State)
+	{
+		return State == ECommonUIOverlayState::Leafmost ? LeafmostHaloThickness : 0.0f;
+	}
+
+	static FLinearColor GetLabelColor(const FCommonUIOverlayEntry& Entry)
+	{
+		// Focus entries are not activatables, so the question does not apply to them.
+		const bool bIsActivatable = Entry.State != ECommonUIOverlayState::DesiredFocusTarget
+			&& Entry.State != ECommonUIOverlayState::SlateFocus;
+		return bIsActivatable && !Entry.bSupportsActivationFocus
+			? NoActivationFocusLabelColor
+			: GetStateColor(Entry.State);
 	}
 
 	/** Deactivated outlines are context, not findings, so their labels never displace a real one. */
@@ -81,16 +135,41 @@ namespace CommonUITreeVisualizerPrivate
 		return State == ECommonUIOverlayState::Deactivated;
 	}
 
-	static void BuildLegend(TArray<FString>& OutLines)
+	static void BuildLegend(const FCommonUIVisualizerConfig& Config, TArray<FString>& OutLines)
 	{
 		OutLines.Add(TEXT("CommonUI activation overlay"));
-		OutLines.Add(TEXT("green thick = leafmost active node"));
-		OutLines.Add(TEXT("green thin = activated in active root"));
-		OutLines.Add(TEXT("yellow = activated outside active root"));
-		OutLines.Add(TEXT("grey = deactivated"));
+		OutLines.Add(TEXT("green bold + black halo = leafmost active node"));
+		if (Config.bLeafmostOnly)
+		{
+			OutLines.Add(TEXT("(other activatables hidden: leafmost only)"));
+		}
+		else
+		{
+			OutLines.Add(TEXT("green dashed = activated in active root"));
+			OutLines.Add(TEXT("yellow dashed = activated outside active root"));
+			if (Config.bIncludeInactive)
+			{
+				OutLines.Add(TEXT("grey = deactivated"));
+			}
+			OutLines.Add(TEXT("white dashed = active root boundary"));
+		}
 		OutLines.Add(TEXT("cyan = desired focus target"));
 		OutLines.Add(TEXT("orange = actual Slate focus"));
-		OutLines.Add(TEXT("white = active root boundary"));
+		if (Config.bShowLabels)
+		{
+			OutLines.Add(TEXT("magenta label = no activation focus"));
+		}
+	}
+
+	/** Mirrors FActivatableTreeNode::GetLastPaintLayer, which is not reachable from outside the router. */
+	static int32 ResolvePaintLayer(const UCommonActivatableWidget& Widget)
+	{
+		const TSharedPtr<SWidget> CachedSlate = Widget.GetCachedWidget();
+		if (!CachedSlate.IsValid() || !CachedSlate->GetVisibility().IsVisible())
+		{
+			return INDEX_NONE;
+		}
+		return CachedSlate->GetPersistentState().LayerId;
 	}
 }
 
@@ -115,9 +194,16 @@ void ClassifyOverlayEntries(const FCommonUIClassificationInput& Input, TArray<FC
 		? FString::Printf(TEXT(" [P%d]"), Input.LocalPlayerIndex)
 		: FString();
 
+	const int32 FirstActivatableIndex = OutEntries.Num();
 	for (const FCommonUIClassificationWidget& Candidate : Input.Widgets)
 	{
 		if (!Candidate.Widget)
+		{
+			continue;
+		}
+
+		const bool bIsLeafmost = Candidate.Widget == Input.Leafmost;
+		if (Input.bLeafmostOnly && !bIsLeafmost)
 		{
 			continue;
 		}
@@ -129,7 +215,7 @@ void ClassifyOverlayEntries(const FCommonUIClassificationInput& Input, TArray<FC
 		}
 
 		ECommonUIOverlayState State = ECommonUIOverlayState::Deactivated;
-		if (Candidate.Widget == Input.Leafmost)
+		if (bIsLeafmost)
 		{
 			State = ECommonUIOverlayState::Leafmost;
 		}
@@ -147,12 +233,23 @@ void ClassifyOverlayEntries(const FCommonUIClassificationInput& Input, TArray<FC
 		FCommonUIOverlayEntry& Entry = OutEntries.AddDefaulted_GetRef();
 		Entry.UMGWidget = Candidate.Widget;
 		Entry.State = State;
-		Entry.Label = FString::Printf(TEXT("%s (%s) %s%s"),
+		Entry.PaintLayer = Candidate.PaintLayer;
+		Entry.bSupportsActivationFocus = Candidate.Widget->SupportsActivationFocus();
+		Entry.Label = FString::Printf(TEXT("%s (%s) %s [%s]%s"),
 			*Candidate.Widget->GetName(),
 			*Candidate.Widget->GetClass()->GetName(),
 			LexToString(State),
+			Entry.bSupportsActivationFocus ? TEXT("ActivationFocus") : TEXT("NoActivationFocus"),
 			*PlayerSuffix);
 	}
+
+	// Ascending, so the widget CommonUI treats as topmost is also outlined last and therefore on
+	// top. Stable so that widgets the router has not painted (INDEX_NONE) keep their gathered order.
+	TArrayView<FCommonUIOverlayEntry> ActivatableEntries(OutEntries.GetData() + FirstActivatableIndex, OutEntries.Num() - FirstActivatableIndex);
+	ActivatableEntries.StableSort([](const FCommonUIOverlayEntry& A, const FCommonUIOverlayEntry& B)
+		{
+			return A.PaintLayer < B.PaintLayer;
+		});
 
 	if (Input.DesiredFocusTarget)
 	{
@@ -318,17 +415,51 @@ private:
 
 			const FLinearColor Color = GetStateColor(Entry.State);
 			const float Thickness = GetStateThickness(Entry.State);
+			const float HaloThickness = GetStateHaloThickness(Entry.State);
 
-			// A box brush border renders the outline in one element; MakeLines would need four.
-			for (float Inset = 0.0f; Inset < Thickness; Inset += 1.0f)
+			if (IsDashedOutline(Entry.State))
 			{
-				FSlateDrawElement::MakeBox(
+				// Inset by half the stroke so the dashes sit inside the widget's rect like the box rings do.
+				const FVector2f Inset(Thickness * 0.5f, Thickness * 0.5f);
+				const FVector2f Min = LocalTopLeft + Inset;
+				const FVector2f Max = LocalTopLeft + LocalSize - Inset;
+				FSlateDrawElement::MakeDashedLines(
 					OutDrawElements,
 					++CurrentLayer,
-					AllottedGeometry.ToPaintGeometry(LocalSize - FVector2f(Inset * 2.0f, Inset * 2.0f), FSlateLayoutTransform(LocalTopLeft + FVector2f(Inset, Inset))),
-					BorderBrush,
+					AllottedGeometry.ToPaintGeometry(),
+					{ Min, FVector2f(Max.X, Min.Y), Max, FVector2f(Min.X, Max.Y), Min },
 					ESlateDrawEffect::None,
-					Color);
+					Color,
+					Thickness,
+					DashLengthPx);
+			}
+			else
+			{
+				// A box brush border renders one ring per element; MakeLines would need four. Rings are
+				// walked from the outside in, so the halo lands on both sides of the colored band.
+				const auto DrawRing = [&OutDrawElements, &CurrentLayer, &AllottedGeometry, &LocalSize, &LocalTopLeft, BorderBrush](float Inset, const FLinearColor& RingColor)
+					{
+						FSlateDrawElement::MakeBox(
+							OutDrawElements,
+							++CurrentLayer,
+							AllottedGeometry.ToPaintGeometry(LocalSize - FVector2f(Inset * 2.0f, Inset * 2.0f), FSlateLayoutTransform(LocalTopLeft + FVector2f(Inset, Inset))),
+							BorderBrush,
+							ESlateDrawEffect::None,
+							RingColor);
+					};
+
+				for (float Inset = -HaloThickness; Inset < 0.0f; Inset += 1.0f)
+				{
+					DrawRing(Inset, HaloColor);
+				}
+				for (float Inset = 0.0f; Inset < Thickness; Inset += 1.0f)
+				{
+					DrawRing(Inset, Color);
+				}
+				for (float Inset = Thickness; Inset < Thickness + HaloThickness; Inset += 1.0f)
+				{
+					DrawRing(Inset, HaloColor);
+				}
 			}
 
 			if (Data->bShowLabels)
@@ -342,10 +473,17 @@ private:
 		}
 
 		// Stable sort so that when labels do compete, the states the debugger came looking for get the
-		// readable positions and the ambient deactivated ones absorb the displacement.
+		// readable positions and the ambient deactivated ones absorb the displacement. Within a
+		// priority, the topmost widget's label is placed first: it is the one the user is looking at.
 		PendingLabels.StableSort([](const FPendingLabel& A, const FPendingLabel& B)
 			{
-				return !IsLowPriorityLabel(A.Entry->State) && IsLowPriorityLabel(B.Entry->State);
+				const bool bALowPriority = IsLowPriorityLabel(A.Entry->State);
+				const bool bBLowPriority = IsLowPriorityLabel(B.Entry->State);
+				if (bALowPriority != bBLowPriority)
+				{
+					return !bALowPriority;
+				}
+				return A.Entry->PaintLayer > B.Entry->PaintLayer;
 			});
 
 		// The legend occupies the top-left corner unconditionally, so seeding it as occupied keeps
@@ -387,7 +525,7 @@ private:
 				Pending.Entry->Label,
 				LabelFont,
 				ESlateDrawEffect::None,
-				GetStateColor(Pending.Entry->State));
+				GetLabelColor(*Pending.Entry));
 		}
 
 		float LegendY = LegendMargin;
@@ -708,7 +846,10 @@ bool FCommonUITreeVisualizer::Refresh(float DeltaTime)
 
 		TArray<FCommonUIOverlayEntry> Entries;
 		TArray<FString> LegendLines;
-		CommonUITreeVisualizerPrivate::BuildLegend(LegendLines);
+		if (OverlayConfig.bShowLegend)
+		{
+			CommonUITreeVisualizerPrivate::BuildLegend(OverlayConfig, LegendLines);
+		}
 
 		for (int32 PlayerIndex : OverlayPlayerIndices)
 		{
@@ -721,6 +862,7 @@ bool FCommonUITreeVisualizer::Refresh(float DeltaTime)
 			FCommonUIClassificationInput Input;
 			Input.LocalPlayerIndex = PlayerIndex;
 			Input.bIncludeInactive = OverlayConfig.bIncludeInactive;
+			Input.bLeafmostOnly = OverlayConfig.bLeafmostOnly;
 			Input.bLabelPlayerIndex = OverlayPlayerIndices.Num() > 1;
 			Input.Leafmost = Router->GetLeafmostActivatableWidget();
 			Input.FocusedSlateWidget = CommonUIQuery::FindFocusedSlateWidget(PlayerIndex);
@@ -748,14 +890,18 @@ bool FCommonUITreeVisualizer::Refresh(float DeltaTime)
 				FCommonUIClassificationWidget& Candidate = Input.Widgets.AddDefaulted_GetRef();
 				Candidate.Widget = Widget;
 				Candidate.bIsInActiveRoot = Router->IsWidgetInActiveRoot(Widget);
+				Candidate.PaintLayer = CommonUITreeVisualizerPrivate::ResolvePaintLayer(*Widget);
 			}
 
 			ClassifyOverlayEntries(Input, Entries);
 
-			LegendLines.Add(FString::Printf(TEXT("P%d: mode=%s device=%s"),
-				PlayerIndex,
-				*CommonUIQuery::InputModeToString(Router->GetActiveInputMode()),
-				*CommonUIQuery::InputTypeToString(Router->GetInputSubsystem().GetCurrentInputType())));
+			if (OverlayConfig.bShowLegend)
+			{
+				LegendLines.Add(FString::Printf(TEXT("P%d: mode=%s device=%s"),
+					PlayerIndex,
+					*CommonUIQuery::InputModeToString(Router->GetActiveInputMode()),
+					*CommonUIQuery::InputTypeToString(Router->GetInputSubsystem().GetCurrentInputType())));
+			}
 		}
 
 		FCommonUIOverlayData& OverlayData = *Overlays[OverlayIndex].Data;

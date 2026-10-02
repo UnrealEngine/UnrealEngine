@@ -1,10 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
-#include "CoreMinimal.h"
-#include "Modules/ModuleManager.h"
-
-class FSpawnTabArgs;
-class SDockTab;
+#include "Modules/ModuleInterface.h"
 
 class FCommonUIToolsetModule : public IModuleInterface
 {
@@ -14,9 +10,6 @@ public:
 private:
 	void OnAllModuleLoadingPhasesComplete();
 	void OnPreExit();
-	TSharedRef<SDockTab> SpawnEventLogTab(const FSpawnTabArgs& Args);
-	void RegisterTab();
-	void UnregisterTab();
 
 	void RegisterToolset();
 	void UnregisterToolset();
