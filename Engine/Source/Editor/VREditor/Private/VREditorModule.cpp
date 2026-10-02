@@ -4,6 +4,7 @@
 #include "Modules/ModuleManager.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "IHeadMountedDisplay.h"
 #include "ISettingsCategory.h"
 #include "ISettingsContainer.h"
@@ -17,6 +18,7 @@
 #include "VREditorStyle.h"
 #include "VREditorMode.h"
 #include "VRModeSettings.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "HeadMountedDisplayTypes.h"
@@ -71,10 +73,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static void ToggleForceVRMode();
 
 	/** Return a multicast delegate which is executed when VR mode starts. */
-	virtual FOnVREditingModeEnter& OnVREditingModeEnter() override { return ModeManager->OnVREditingModeEnter(); }
+	virtual FOnVREditingModeEnter& OnVREditingModeEnter() override { return ModeManager ? ModeManager->OnVREditingModeEnter() : DisabledOnVREditingModeEnter; }
 
 	/** Return a multicast delegate which is executed when VR mode stops. */
-	virtual FOnVREditingModeExit& OnVREditingModeExit() override { return ModeManager->OnVREditingModeExit(); }
+	virtual FOnVREditingModeExit& OnVREditingModeExit() override { return ModeManager ? ModeManager->OnVREditingModeExit() : DisabledOnVREditingModeExit; }
 
 private:
 	void ExtendToolbarMenu();
@@ -86,6 +88,10 @@ private:
 
 	/** Handles turning VR Editor mode on and off */
 	TUniquePtr<FVREditorModeManager> ModeManager;
+
+	/** Returned in place of the ModeManager delegates when the module is disabled, so listeners can still bind; never broadcast. */
+	FOnVREditingModeEnter DisabledOnVREditingModeEnter;
+	FOnVREditingModeExit DisabledOnVREditingModeExit;
 
 	FDelegateHandle DeferredInitDelegate;
 
@@ -143,6 +149,19 @@ void FVREditorModule::StartupModule()
 {
 	LLM_SCOPE_BYNAME(TEXT("VREditor"));
 
+	if (IsRunningCommandlet() || !FSlateApplication::IsInitialized())
+	{
+		// Not used when running commandlets or when no UI
+		return;
+	}
+
+	bool bIsEnabled = true;
+	GConfig->GetBool(TEXT("VREditor"), TEXT("bIsEnabled"), bIsEnabled, GEditorIni);
+	if (!bIsEnabled)
+	{
+		return;
+	}
+
 	SetVREditorProvider(&GVREditorProviderInstance);
 
 	RadialMenuExtender = MakeShareable(new FExtender());
@@ -194,22 +213,25 @@ void FVREditorModule::PostLoadCallback()
 
 bool FVREditorModule::IsVREditorEnabled() const
 {
-	return ModeManager->IsVREditorActive();
+	return ModeManager && ModeManager->IsVREditorActive();
 }
 
 bool FVREditorModule::IsVREditorAvailable() const
 {
-	return ModeManager->IsVREditorAvailable();
+	return ModeManager && ModeManager->IsVREditorAvailable();
 }
 
 bool FVREditorModule::IsVREditorButtonActive() const
 {
-	return ModeManager->IsVREditorButtonActive();
+	return ModeManager && ModeManager->IsVREditorButtonActive();
 }
 
 void FVREditorModule::EnableVREditor( const bool bEnable, const bool bForceWithoutHMD )
 {
-	ModeManager->EnableVREditor( bEnable, bForceWithoutHMD );
+	if (ModeManager)
+	{
+		ModeManager->EnableVREditor( bEnable, bForceWithoutHMD );
+	}
 }
 
 bool FVREditorModule::IsVREditorModeActive()
@@ -220,7 +242,7 @@ bool FVREditorModule::IsVREditorModeActive()
 
 UVREditorModeBase* FVREditorModule::GetVRModeBase()
 {
-	return ModeManager->GetCurrentVREditorMode();
+	return ModeManager ? ModeManager->GetCurrentVREditorMode() : nullptr;
 }
 
 

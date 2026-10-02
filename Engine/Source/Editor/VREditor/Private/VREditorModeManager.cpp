@@ -54,8 +54,8 @@ FVREditorModeManager::~FVREditorModeManager()
 		if (IAssetRegistry* AssetRegistry = AssetRegistryModule->TryGet())
 		{
 			AssetRegistry->OnFilesLoaded().RemoveAll(this);
-			AssetRegistry->OnAssetAdded().RemoveAll(this);
-			AssetRegistry->OnAssetRemoved().RemoveAll(this);
+			AssetRegistry->OnAssetsAdded().RemoveAll(this);
+			AssetRegistry->OnAssetsRemoved().RemoveAll(this);
 		}
 	}
 
