@@ -150,31 +150,31 @@ public:
 		FOnCacheGetChunkComplete&& OnComplete) = 0;
 
 	/**
-	 * Start async processing of the requests.
+	 * Start async processing of the request.
 	 *
-	 * Call ICacheStoreOwner::TryStart() for every request and process only the requests that return true.
+	 * Call ICacheStoreOwner::TryStart() for the request and process it only if that returns true.
 	 * See ICacheStoreOwner::TryStart() for the requirements around processing a request.
 	 */
-	UE_API virtual void Start(TConstArrayView<FCacheRequestIndex> Requests) /*= 0*/;
+	UE_API virtual void Start(FCacheRequestIndex Request) /*= 0*/;
 
 	/**
-	 * Cancel async processing of the requests.
+	 * Cancel async processing of the request.
 	 *
-	 * Caller guarantees that requests have returned true from ICacheStoreOwner::TryStart() before calling Cancel().
-	 * Must not return until this store has completed processing of the requests as described by TryStart().
+	 * Caller guarantees that the request has returned true from ICacheStoreOwner::TryStart() before calling Cancel().
+	 * Must not return until this store has completed processing of the request as described by TryStart().
 	 * Might be called on a started request that this store has already completed.
 	 * See ICacheStoreOwner::TryStart() for the requirements around processing a request.
 	 */
-	UE_API virtual void Cancel(TConstArrayView<FCacheRequestIndex> Requests) /*= 0*/;
+	UE_API virtual void Cancel(FCacheRequestIndex Request) /*= 0*/;
 
 	/**
-	 * Wait on completion of the requests.
+	 * Wait on completion of the request.
 	 *
-	 * May include requests that were never started. Wait() must start these through ICacheStoreOwner::TryStart().
-	 * Must not return until this store has completed processing of the requests as described by TryStart().
+	 * The request may not have been started. Wait() must start it through ICacheStoreOwner::TryStart().
+	 * Must not return until this store has completed processing of the request as described by TryStart().
 	 * See ICacheStoreOwner::TryStart() for the requirements around processing a request.
 	 */
-	UE_API virtual void Wait(TConstArrayView<FCacheRequestIndex> Requests) /*= 0*/;
+	UE_API virtual void Wait(FCacheRequestIndex Request) /*= 0*/;
 
 	/**
 	 * Called by the owner after its WaitForIdle() has completed in-flight requests.

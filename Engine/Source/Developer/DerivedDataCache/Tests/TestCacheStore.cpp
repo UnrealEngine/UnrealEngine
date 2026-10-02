@@ -70,9 +70,9 @@ private:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	void Start(TConstArrayView<FCacheRequestIndex> Requests) final;
-	void Cancel(TConstArrayView<FCacheRequestIndex> Requests) final;
-	void Wait(TConstArrayView<FCacheRequestIndex> Requests) final;
+	void Start(FCacheRequestIndex Index) final;
+	void Cancel(FCacheRequestIndex Index) final;
+	void Wait(FCacheRequestIndex Index) final;
 
 	ICacheStoreOwner& GetOwner() const final { return StoreOwner; }
 	FCacheStoreIndex GetIndex() const final { return StoreIndex; }
@@ -686,51 +686,39 @@ void FTestCacheStore::ExecuteAsync()
 	}
 }
 
-void FTestCacheStore::Start(const TConstArrayView<FCacheRequestIndex> Requests)
+void FTestCacheStore::Start(const FCacheRequestIndex Index)
 {
 	const bool bQueue = EnumHasAnyFlags(TestFlags, ETestCacheStoreFlags::Async) && !EnumHasAnyFlags(TestFlags, ETestCacheStoreFlags::Wait);
-	for (const FCacheRequestIndex Index : Requests)
-	{
-		if (TryStartRequest(Index) && !bQueue)
-		{
-			ExecuteQueuedRequest(Index);
-		}
-	}
-}
-
-void FTestCacheStore::Cancel(const TConstArrayView<FCacheRequestIndex> Requests)
-{
-	for (const FCacheRequestIndex Index : Requests)
-	{
-		const int32 QueueIndex = RequestQueue.IndexOfByPredicate([Index](const FQueuedRequest& Other) { return Other.Index.Index == Index.Index; });
-		if (QueueIndex == INDEX_NONE)
-		{
-			continue;
-		}
-
-		StartedRequests[RequestQueue[QueueIndex].StartedIndex].bCanceled = true;
-		RequestQueue.RemoveAt(QueueIndex);
-		++CanceledRequestCount;
-
-		StoreOwner.Complete(StoreIndex, Index, EStatus::Canceled);
-	}
-}
-
-void FTestCacheStore::Wait(const TConstArrayView<FCacheRequestIndex> Requests)
-{
-	for (const FCacheRequestIndex Index : Requests)
-	{
-		if (!RequestQueue.ContainsByPredicate([Index](const FQueuedRequest& Other) { return Other.Index.Index == Index.Index; }) &&
-			TryStartRequest(Index))
-		{
-			WaitStartedRequests.Add(StoreOwner.GetRequest(Index).GetKey());
-		}
-	}
-
-	for (const FCacheRequestIndex Index : Requests)
+	if (TryStartRequest(Index) && !bQueue)
 	{
 		ExecuteQueuedRequest(Index);
 	}
+}
+
+void FTestCacheStore::Cancel(const FCacheRequestIndex Index)
+{
+	const int32 QueueIndex = RequestQueue.IndexOfByPredicate([Index](const FQueuedRequest& Other) { return Other.Index.Index == Index.Index; });
+	if (QueueIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	StartedRequests[RequestQueue[QueueIndex].StartedIndex].bCanceled = true;
+	RequestQueue.RemoveAt(QueueIndex);
+	++CanceledRequestCount;
+
+	StoreOwner.Complete(StoreIndex, Index, EStatus::Canceled);
+}
+
+void FTestCacheStore::Wait(const FCacheRequestIndex Index)
+{
+	if (!RequestQueue.ContainsByPredicate([Index](const FQueuedRequest& Other) { return Other.Index.Index == Index.Index; }) &&
+		TryStartRequest(Index))
+	{
+		WaitStartedRequests.Add(StoreOwner.GetRequest(Index).GetKey());
+	}
+
+	ExecuteQueuedRequest(Index);
 }
 
 bool FTestCacheStore::TryStartRequest(const FCacheRequestIndex Index)

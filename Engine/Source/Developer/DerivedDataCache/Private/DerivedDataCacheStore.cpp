@@ -36,15 +36,15 @@ static const FValueWithId* FindValueWithId(const TConstArrayView<FValueWithId> V
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void ICacheStore::Start(const TConstArrayView<FCacheRequestIndex> Requests)
+void ICacheStore::Start(const FCacheRequestIndex Request)
 {
 }
 
-void ICacheStore::Cancel(const TConstArrayView<FCacheRequestIndex> Requests)
+void ICacheStore::Cancel(const FCacheRequestIndex Request)
 {
 }
 
-void ICacheStore::Wait(const TConstArrayView<FCacheRequestIndex> Requests)
+void ICacheStore::Wait(const FCacheRequestIndex Request)
 {
 }
 
