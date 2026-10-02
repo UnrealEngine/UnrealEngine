@@ -2,8 +2,12 @@
 
 #include "SVerseSubclassPicker.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "ClassViewerModule.h"
+#include "Components/AssetComponentHelpers.h"
 #include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "EntityTypeRegistry.h"
+#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "VerseSubclassPicker"
 
@@ -45,6 +49,33 @@ void SVerseSubclassPicker::Construct(const FArguments& InArgs, FVerseClassTypeRe
 	// The nested picker gates its entries on the scope we were opened in
 	const RowHandle ScopeRow = GetWidgetScopeRow(*this);
 
+	// Asset conversion actions (e.g. wrapping sound waves into a MetaSound preset) are listed ahead of the existing subclasses,
+	// with a convertible Content Browser selection getting its own entry ahead of the generic pick-assets entries.
+	TArray<FVerseClassComboEntryPtr> AdditionalEntries;
+	if (InArgs._AllowAssetConversion)
+	{
+		// The conversion adds a subclass of the parent class, so it is only offered when the caller's filter allows the parent class itself
+		// (e.g. the Add Component filter rejects it once every selected entity owns one).
+		const TSharedPtr<IClassViewerFilterWithReason> ClassViewerFilter = InArgs._ClassViewerFilter.Get();
+		const TSharedRef<FClassViewerFilterFuncs> FilterFuncs = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer").CreateFilterFuncs();
+
+		if (!ClassViewerFilter.IsValid() || ClassViewerFilter->IsClassAllowedWithReason(FClassViewerInitializationOptions(), ParentClass, FilterFuncs, /*OutOptionalFailureReason*/nullptr))
+		{
+			UClass* const MutableParentClass = const_cast<UClass*>(ParentClass);
+
+			const TArray<FAssetData> SelectedConvertibleAssets = FAssetComponentHelpers::GetConvertibleAssetsFromContentBrowserSelection(ParentClass);
+			if (!SelectedConvertibleAssets.IsEmpty())
+			{
+				AdditionalEntries.Add(FVerseClassComboEntry::MakeConvertSelectedAssetsEntry(MutableParentClass, SelectedConvertibleAssets));
+			}
+
+			for (const UClass* ConvertibleAssetClass : FAssetComponentHelpers::GetConvertibleAssetClassesForAssetComponentBaseClass(ParentClass))
+			{
+				AdditionalEntries.Add(FVerseClassComboEntry::MakeConvertAssetsEntry(MutableParentClass, ConvertibleAssetClass));
+			}
+		}
+	}
+
 	FText ParentClassName = FText::FromString(ParentClass->GetName());
 	ChildSlot
 	[
@@ -57,6 +88,7 @@ void SVerseSubclassPicker::Construct(const FArguments& InArgs, FVerseClassTypeRe
 		.ClassListEmptyMessage(InArgs._ClassListEmptyMessage)
 		.OnVerseClassSelected(this, &SVerseSubclassPicker::PickerClassSelected)
 		.AllowNewClass(false)
+		.AdditionalEntries(MoveTemp(AdditionalEntries))
 		.SearchBoxDecorator() [InArgs._SearchBoxDecorator.Widget]
 	];
 
@@ -70,7 +102,7 @@ TSharedPtr<SWidget> SVerseSubclassPicker::GetWidgetToFocusInMenu() const
 
 void SVerseSubclassPicker::PickerClassSelected(UClass* SelectedClass, EVerseClassCreateAction::Type ClassCreateAction, UObject* AssetOverride)
 {
-	OnSubclassSelectedDelegate.ExecuteIfBound(SelectedClass);
+	OnSubclassSelectedDelegate.ExecuteIfBound(SelectedClass, ClassCreateAction);
 }
 
 #undef LOCTEXT_NAMESPACE

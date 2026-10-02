@@ -16,10 +16,14 @@ class  UClass;
 class SVerseSubclassPicker : public SCompoundWidget
 {
 public:
-	DECLARE_DELEGATE_OneParam(FOnSubclassSelected, UClass* /* SelectedSubclass */);
+	DECLARE_DELEGATE_TwoParams(FOnSubclassSelected, UClass* /* SelectedSubclass */, EVerseClassCreateAction::Type /* CreateAction */);
 
 public:
-	SLATE_BEGIN_ARGS(SVerseSubclassPicker) { }
+	SLATE_BEGIN_ARGS(SVerseSubclassPicker)
+		: _AllowAssetConversion(false)
+		{ }
+		// When true and the parent class is an asset component base class, the list offers creating the backing asset from convertible assets (see IAssetComponentEditorUtilities::GetConvertibleAssetClasses).
+		SLATE_ARGUMENT(bool, AllowAssetConversion)
 		/** A message to display when there are no classes to display. */
 		SLATE_ATTRIBUTE(FText, ClassListEmptyMessage)
 		/** A filter that can be used to perform additional filtering on the subclass list. */

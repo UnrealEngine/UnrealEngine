@@ -432,7 +432,7 @@ void SVerseAssetComponentCombo::OnReplaceComponent()
 	}
 }
 
-void SVerseAssetComponentCombo::OnComponentClassSelected(UClass* SelectedComponentClass)
+void SVerseAssetComponentCombo::OnComponentClassSelected(UClass* SelectedComponentClass, EVerseClassCreateAction::Type InCreateAction)
 {
 	verse::component* TargetComponent = TargetComponentWeak.Get();
 	if (TargetComponent != nullptr && OnNewAssetComponentTypeSelected.IsBound())
@@ -561,7 +561,7 @@ TSharedRef<SWidget> SVerseAssetComponentComboSimple::ConstructSubclassSelectorMe
 	return VerseSubclassPicker;
 }
 
-void SVerseAssetComponentComboSimple::OnComponentClassSelected(UClass* SelectedComponentClass)
+void SVerseAssetComponentComboSimple::OnComponentClassSelected(UClass* SelectedComponentClass, EVerseClassCreateAction::Type InCreateAction)
 {
 	if (OnNewAssetComponentTypeSelected.IsBound() && SelectedComponentClass->IsChildOf<verse::component>())
 	{

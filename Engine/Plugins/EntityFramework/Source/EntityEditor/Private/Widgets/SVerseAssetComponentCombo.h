@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "SVerseClassCombo.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -59,7 +60,7 @@ private:
 	void OnBrowseToAsset();
 	void OnOpenAsset();
 	void OnReplaceComponent();
-	void OnComponentClassSelected(UClass* SelectedComponentClass);
+	void OnComponentClassSelected(UClass* SelectedComponentClass, EVerseClassCreateAction::Type InCreateAction);
 
 private:
 	TWeakObjectPtr<verse::component> TargetComponentWeak;
@@ -110,8 +111,8 @@ private:
 	TSharedRef<SComboButton> ConstructSwapComponentButton();
 	
 	TSharedRef<SWidget> ConstructSubclassSelectorMenu();
-	
-	void OnComponentClassSelected(UClass* SelectedComponentClass);
+
+	void OnComponentClassSelected(UClass* SelectedComponentClass, EVerseClassCreateAction::Type InCreateAction);
 
 private:
 	TWeakObjectPtr<UClass> TargetAssetClassWeak;

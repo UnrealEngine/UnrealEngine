@@ -2,6 +2,7 @@
 
 #include "SVerseClassCombo.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "DataStorage/Features.h"
@@ -99,6 +100,38 @@ TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeLoadedAssetEntry(co
 {
 	
 	return MakeShared<FVerseClassComboEntry>(InHeadingText, InVerseClass, InIncludedInFilter, EVerseClassCreateAction::SpawnExistingClass, InCustomizationArgs);
+}
+
+TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeConvertAssetsEntry(TNotNull<UClass*> InAssetComponentBaseClass, TNotNull<const UClass*> InConvertibleAssetClass)
+{
+	FVerseEntryCustomizationArgs CustomizationArgs;
+	CustomizationArgs.VerseClassNameOverride = FText::Format(LOCTEXT("ConvertAssetsEntryLabel", "Create From {0}..."), InConvertibleAssetClass->GetDisplayNameText()).ToString();
+
+	constexpr bool bIncludedInFilter = false;
+
+	const TSharedPtr<FVerseClassComboEntry> Entry = MakeShared<FVerseClassComboEntry>(FString(), InAssetComponentBaseClass, bIncludedInFilter, EVerseClassCreateAction::ConvertAssets, CustomizationArgs);
+	Entry->IconClass = InConvertibleAssetClass;
+
+	return Entry;
+}
+
+TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeConvertSelectedAssetsEntry(TNotNull<UClass*> InAssetComponentBaseClass, TConstArrayView<FAssetData> InSelectedAssets)
+{
+	check(!InSelectedAssets.IsEmpty());
+
+	FVerseEntryCustomizationArgs CustomizationArgs;
+	const FText FirstAssetName = FText::FromName(InSelectedAssets[0].AssetName);
+
+	CustomizationArgs.VerseClassNameOverride = InSelectedAssets.Num() > 1
+		? FText::Format(LOCTEXT("ConvertSelectedAssetsEntryLabelMultiple", "Create From Selected: '{0}' (+{1})"), FirstAssetName, InSelectedAssets.Num() - 1).ToString()
+		: FText::Format(LOCTEXT("ConvertSelectedAssetsEntryLabel", "Create From Selected: '{0}'"), FirstAssetName).ToString();
+
+	constexpr bool bIncludedInFilter = false;
+
+	const TSharedPtr<FVerseClassComboEntry> Entry = MakeShared<FVerseClassComboEntry>(FString(), InAssetComponentBaseClass, bIncludedInFilter, EVerseClassCreateAction::ConvertSelectedAssets, CustomizationArgs);
+	Entry->IconClass = InSelectedAssets[0].GetClass();
+
+	return Entry;
 }
 
 TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeUnloadedAssetEntry(
@@ -249,6 +282,8 @@ void SVerseClassPicker::Construct(const FArguments& InArgs)
 	UserSpecifiedClassFilter = InArgs._ClassViewerFilter;
 	Name = InArgs._InName.Get();
 	bAllowNewClass = InArgs._AllowNewClass;
+	bAllowAssetConversion = InArgs._AllowAssetConversion;
+	AdditionalEntries = InArgs._AdditionalEntries;
 	ShouldSelectSubclassesPredicate = InArgs._ShouldSelectSubclassesPredicate;
 
 	ClassListEmptyMessage = InArgs._ClassListEmptyMessage;
@@ -382,7 +417,11 @@ void SVerseClassPicker::GenerateFilteredVerseClassList(const FString& InSearchTe
 
 	// Make a wrapped copy of the VerseClassList
 	// The VerseClassList is shared and we want to add additional info specific to our UI
-	FilteredVerseClassList.Reset(VerseClassList->Num());
+	FilteredVerseClassList.Reset(VerseClassList->Num() + AdditionalEntries.Num());
+	for (const FVerseClassComboEntryPtr& AdditionalEntry : AdditionalEntries)
+	{
+		FilteredVerseClassList.Add(MakeShared<FVerseClassComboEntryWrapper>(AdditionalEntry));
+	}
 	for (FVerseClassComboEntryPtr& Entry : *VerseClassList)
 	{
 		FilteredVerseClassList.Add(MakeShared<FVerseClassComboEntryWrapper>(Entry));
@@ -477,6 +516,18 @@ void SVerseClassPicker::GenerateFilteredVerseClassList(const FString& InSearchTe
 	{
 		FilteredVerseClassList.RemoveAll([this](const FVerseClassComboEntryWrapperPtr& CurrentEntry)
 			{ return CurrentEntry->WrappedEntry->GetVerseClassCreateAction() == EVerseClassCreateAction::CreateNewVerseClass; });
+	}
+
+	// Asset conversion entries are actions rather than classes, so they are likewise dropped while searching.
+	if (!InSearchText.IsEmpty())
+	{
+		FilteredVerseClassList.RemoveAll(
+			[](const FVerseClassComboEntryWrapperPtr& CurrentEntry)
+			{
+				const EVerseClassCreateAction::Type CreateAction = CurrentEntry->WrappedEntry->GetVerseClassCreateAction();
+				return CreateAction == EVerseClassCreateAction::ConvertAssets || CreateAction == EVerseClassCreateAction::ConvertSelectedAssets;
+			}
+		);
 	}
 
 	// Remove entries which will be handled by sub-class pickers when not searching.
@@ -581,6 +632,7 @@ void SVerseClassPicker::ShowSubclassSelector(TNotNull<const UClass*> ParentClass
 	CustomSubclassSelectorContainer->SetContent(
 		SAssignNew(SubclassPicker, SVerseSubclassPicker, *ClassTypeRegistry, ParentClass)
 		.AddMetaData(MakeWidgetScopeMetaData(GetWidgetScopeRow(*this)))
+		.AllowAssetConversion(bAllowAssetConversion)
 		.ClassListEmptyMessage(SubclassListEmptyMessage)
 		.ClassViewerFilter(UserSpecifiedClassFilter.Get())
 		.OnSubclassSelected(this, &SVerseClassPicker::SubclassSelected)
@@ -875,6 +927,16 @@ TSharedRef<SToolTip> SVerseClassPicker::GetVerseClassToolTip(FVerseClassComboEnt
 		return SNew(SToolTip)
 			.Text(FText::Format(LOCTEXT("NewVerseClassToolTip", "Write a new Verse {0} class in Visual Studio Code and add it to this entity."), Name));
 	}
+	else if (WrappedEntry->GetVerseClassCreateAction() == EVerseClassCreateAction::ConvertAssets)
+	{
+		return SNew(SToolTip)
+			.Text(FText::Format(LOCTEXT("ConvertAssetsToolTip", "Pick {0} assets to convert into an asset handled by this component and add it to the selected entities."), WrappedEntry->GetIconClass()->GetDisplayNameText()));
+	}
+	else if (WrappedEntry->GetVerseClassCreateAction() == EVerseClassCreateAction::ConvertSelectedAssets)
+	{
+		return SNew(SToolTip)
+			.Text(LOCTEXT("ConvertSelectedAssetsToolTip", "Converts the assets selected in the Content Browser into an asset handled by this component and adds it to the selected entities."));
+	}
 
 	// Handle components which have a currently loaded class
 	if (const UClass* VerseClass = WrappedEntry->GetVerseClass())
@@ -913,11 +975,11 @@ EVisibility SVerseClassPicker::GetSubclassSelectorContainerVisibility() const
 	return bIsSelectingSubclass ? EVisibility::Visible : EVisibility::Hidden;
 }
 
-void SVerseClassPicker::SubclassSelected(UClass* SelectedSubclass)
+void SVerseClassPicker::SubclassSelected(UClass* SelectedSubclass, EVerseClassCreateAction::Type InCreateAction)
 {
 	if (SelectedSubclass != nullptr)
 	{
-		OnVerseClassSelected.Execute(SelectedSubclass, EVerseClassCreateAction::SpawnExistingClass, nullptr);
+		OnVerseClassSelected.Execute(SelectedSubclass, InCreateAction, nullptr);
 	}
 	HideSubclassSelector();
 }
@@ -948,6 +1010,7 @@ void SVerseClassCombo::Construct(const FArguments& InArgs)
 			.AddMetaData(MakeWidgetScopeMetaData(ScopeRow))
 			.InName(InArgs._InName)
 			.InClassTypeRegistry(InArgs._InClassTypeRegistry)
+			.AllowAssetConversion(InArgs._AllowAssetConversion)
 			.ShouldSelectSubclassesPredicate(InArgs._ShouldSelectSubclassesPredicate)
 			.ClassListEmptyMessage(InArgs._ClassListEmptyMessage)
 			.SubclassListEmptyMessage(InArgs._SubclassListEmptyMessage)

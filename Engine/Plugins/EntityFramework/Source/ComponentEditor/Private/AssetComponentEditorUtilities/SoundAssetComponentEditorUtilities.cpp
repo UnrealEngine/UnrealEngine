@@ -26,6 +26,7 @@
 namespace SoundAssetComponentEditorUtilitiesPrivate
 {
 	using FOnConverted = TFunction<void(const FAssetData&)>;
+	using FOnPresetBaseChosen = TFunction<void(const TSoftObjectPtr<UMetaSoundSource>&)>;
 
 	// Turns a preset base's asset name into a friendly menu label: the configured asset name prefix is stripped and the rest is spaced into words (e.g. "MSS_PlayRandom_Oneshot" -> "Play Random Oneshot").
 	FText MakePresetBaseLabel(const FAssetData& InPresetBase)
@@ -36,19 +37,14 @@ namespace SoundAssetComponentEditorUtilitiesPrivate
 		return FText::FromString(FName::NameToDisplayString(Name, /*bIsBool*/false));
 	}
 
-	// Creates the preset once the menu has fully closed, so the save dialog does not open under a live menu.
-	FUIAction MakePresetBaseAction(const TSharedRef<TArray<FAssetData>>& InAssets, const TSharedRef<FOnConverted>& InOnConverted, const FAssetData& InPresetBase)
+	// Runs the continuation once the menu has fully closed, so follow-up dialogs do not open under a live menu.
+	FUIAction MakePresetBaseAction(const TSharedRef<FOnPresetBaseChosen>& InOnPresetBaseChosen, const FAssetData& InPresetBase)
 	{
-		return FUIAction(FExecuteAction::CreateLambda([InAssets, InOnConverted, PresetBase = TSoftObjectPtr<UMetaSoundSource>(InPresetBase.ToSoftObjectPath())]()
+		return FUIAction(FExecuteAction::CreateLambda([InOnPresetBaseChosen, PresetBase = TSoftObjectPtr<UMetaSoundSource>(InPresetBase.ToSoftObjectPath())]()
 		{
-			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([InAssets, InOnConverted, PresetBase](float) -> bool
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([InOnPresetBaseChosen, PresetBase](float) -> bool
 			{
-				const TOptional<FAssetData> PresetAssetData = UE::SoundWavePresetUtils::CreateMetaSoundPresetFromSoundWaves(*InAssets, PresetBase);
-
-				if (PresetAssetData.IsSet())
-				{
-					(*InOnConverted)(*PresetAssetData);
-				}
+				(*InOnPresetBaseChosen)(PresetBase);
 
 				return false;
 			}));
@@ -56,7 +52,7 @@ namespace SoundAssetComponentEditorUtilitiesPrivate
 	}
 
 	// One menu section per configured folder listing its preset base MetaSound Sources in name order; a disabled entry when no folder has any.
-	void AddPresetBaseSections(FMenuBuilder& InMenuBuilder, const TSharedRef<TArray<FAssetData>>& InAssets, const TSharedRef<FOnConverted>& InOnConverted)
+	void AddPresetBaseSections(FMenuBuilder& InMenuBuilder, const TSharedRef<FOnPresetBaseChosen>& InOnPresetBaseChosen)
 	{
 		bool bAnyPresetBaseAdded = false;
 
@@ -90,9 +86,9 @@ namespace SoundAssetComponentEditorUtilitiesPrivate
 			{
 				InMenuBuilder.AddMenuEntry(
 					MakePresetBaseLabel(PresetBase),
-					FText::Format(LOCTEXT("PresetBaseEntryToolTip", "Creates a MetaSound preset of '{0}' playing the dropped sound waves and adds it as a sound_component."), FText::FromString(PresetBase.GetObjectPathString())),
+					FText::Format(LOCTEXT("PresetBaseEntryToolTip", "Creates a MetaSound preset of '{0}' playing the chosen sound waves and adds it as a sound_component."), FText::FromString(PresetBase.GetObjectPathString())),
 					FSlateIcon(),
-					MakePresetBaseAction(InAssets, InOnConverted, PresetBase));
+					MakePresetBaseAction(InOnPresetBaseChosen, PresetBase));
 			}
 
 			InMenuBuilder.EndSection();
@@ -110,27 +106,38 @@ namespace SoundAssetComponentEditorUtilitiesPrivate
 		}
 	}
 
-	void OpenPresetBaseMenu(TArray<FAssetData> InAssets, FOnConverted InOnConverted)
+	void OpenPresetBaseMenu(FOnPresetBaseChosen InOnPresetBaseChosen)
 	{
 		FSlateApplication& SlateApplication = FSlateApplication::Get();
 
-		const TSharedPtr<SWindow> ParentWindow = SlateApplication.GetActiveTopLevelWindow();
+		// The active top level window can still be the just-dismissed Add Component popup, so only a visible regular window is accepted as parent.
+		const TSharedPtr<SWindow> ParentWindow = SlateApplication.FindBestParentWindowForDialogs(nullptr);
 		if (!ParentWindow.IsValid())
 		{
-			// The drop was already accepted, so the user gets told why no menu appeared.
-			UE::SceneGraphEditorUIUtil::ShowFailureNotification(LOCTEXT("NoWindowForPresetBaseMenu", "The sound preset menu could not be opened. Drop the sound waves again."));
+			// The flow that requested the menu was already accepted, so the user gets told why no menu appeared.
+			UE::SceneGraphEditorUIUtil::ShowFailureNotification(LOCTEXT("NoWindowForPresetBaseMenu", "The sound preset menu could not be opened. Try again."));
 
 			return;
 		}
 
-		// The dropped assets and callback are shared by every menu entry's action instead of copied into each one.
-		const TSharedRef<TArray<FAssetData>> SharedAssets = MakeShared<TArray<FAssetData>>(MoveTemp(InAssets));
-		const TSharedRef<FOnConverted> SharedOnConverted  = MakeShared<FOnConverted>(MoveTemp(InOnConverted));
+		// The continuation is shared by every menu entry's action instead of copied into each one.
+		const TSharedRef<FOnPresetBaseChosen> SharedOnPresetBaseChosen = MakeShared<FOnPresetBaseChosen>(MoveTemp(InOnPresetBaseChosen));
 
 		FMenuBuilder MenuBuilder(true /*bInShouldCloseWindowAfterMenuSelection*/, nullptr /*InCommandList*/);
-		AddPresetBaseSections(MenuBuilder, SharedAssets, SharedOnConverted);
+		AddPresetBaseSections(MenuBuilder, SharedOnPresetBaseChosen);
 
 		SlateApplication.PushMenu(ParentWindow.ToSharedRef(), FWidgetPath(), MenuBuilder.MakeWidget(), SlateApplication.GetCursorPos(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+	}
+
+	// Wraps the chosen sound waves into a preset of the chosen base and reports the created asset.
+	void CreatePresetAndNotify(TConstArrayView<FAssetData> InAssets, const TSoftObjectPtr<UMetaSoundSource>& InPresetBase, const FString& InDefaultPackagePath, const FOnConverted& InOnConverted)
+	{
+		const TOptional<FAssetData> PresetAssetData = UE::SoundWavePresetUtils::CreateMetaSoundPresetFromSoundWaves(InAssets, InPresetBase, InDefaultPackagePath);
+
+		if (PresetAssetData.IsSet())
+		{
+			InOnConverted(*PresetAssetData);
+		}
 	}
 }
 
@@ -149,17 +156,45 @@ bool FSoundAssetComponentEditorUtilities::CanConvertDroppedAssets(TConstArrayVie
 	return !InAssets.IsEmpty() && Algo::AllOf(InAssets, [&SoundWaveClassPath](const FAssetData& InAsset) { return InAsset.AssetClassPath == SoundWaveClassPath; });
 }
 
-void FSoundAssetComponentEditorUtilities::ConvertDroppedAssets(TConstArrayView<FAssetData> InAssets, TFunction<void(const FAssetData&)> InOnConverted) const
+void FSoundAssetComponentEditorUtilities::ConvertDroppedAssets(TConstArrayView<FAssetData> InAssets, const FString& InDefaultPackagePath, TFunction<void(const FAssetData&)> InOnConverted) const
 {
 	using namespace SoundAssetComponentEditorUtilitiesPrivate;
 
-	// Deferred a tick so the preset base menu opens once the drag and drop operation has fully ended.
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Assets = TArray<FAssetData>(InAssets), OnConverted = MoveTemp(InOnConverted)](float) mutable -> bool
+	// Deferred a tick so the preset base menu opens once the invoking drag and drop operation or menu has fully closed.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Assets = TArray<FAssetData>(InAssets), DefaultPackagePath = InDefaultPackagePath, OnConverted = MoveTemp(InOnConverted)](float) mutable -> bool
 	{
-		OpenPresetBaseMenu(MoveTemp(Assets), MoveTemp(OnConverted));
+		OpenPresetBaseMenu([Assets = MoveTemp(Assets), DefaultPackagePath = MoveTemp(DefaultPackagePath), OnConverted = MoveTemp(OnConverted)](const TSoftObjectPtr<UMetaSoundSource>& InPresetBase)
+		{
+			CreatePresetAndNotify(Assets, InPresetBase, DefaultPackagePath, OnConverted);
+		});
 
 		return false;
 	}));
+}
+
+void FSoundAssetComponentEditorUtilities::ConvertPickedAssets(TFunction<TArray<FAssetData>()> InPickAssets, const FString& InDefaultPackagePath, TFunction<void(const FAssetData&)> InOnConverted) const
+{
+	using namespace SoundAssetComponentEditorUtilitiesPrivate;
+
+	// The preset base is chosen before the waves so the menu opens at the click that started the flow; deferred a tick so the invoking menu has fully closed.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([PickAssets = MoveTemp(InPickAssets), DefaultPackagePath = InDefaultPackagePath, OnConverted = MoveTemp(InOnConverted)](float) mutable -> bool
+	{
+		OpenPresetBaseMenu([PickAssets = MoveTemp(PickAssets), DefaultPackagePath = MoveTemp(DefaultPackagePath), OnConverted = MoveTemp(OnConverted)](const TSoftObjectPtr<UMetaSoundSource>& InPresetBase)
+		{
+			const TArray<FAssetData> Assets = PickAssets();
+			if (!Assets.IsEmpty())
+			{
+				CreatePresetAndNotify(Assets, InPresetBase, DefaultPackagePath, OnConverted);
+			}
+		});
+
+		return false;
+	}));
+}
+
+TArray<UClass*> FSoundAssetComponentEditorUtilities::GetConvertibleAssetClasses() const
+{
+	return { USoundWave::StaticClass() };
 }
 
 #undef LOCTEXT_NAMESPACE

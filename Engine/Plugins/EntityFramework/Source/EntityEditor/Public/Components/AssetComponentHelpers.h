@@ -35,14 +35,27 @@ public:
 	/* Returns true if the utility supports child asset classes */
 	virtual bool SupportsAssetChildClasses() const = 0;
 
-	/** Returns true if the dropped assets can be converted into an asset handled by this component type (e.g. sound waves wrapped into a MetaSound preset). */
+	/** Returns true if the dropped or Content Browser selected assets can be converted into an asset handled by this component type (e.g. sound waves wrapped into a MetaSound preset). */
 	virtual bool CanConvertDroppedAssets(TConstArrayView<FAssetData> InAssets) const = 0;
 
 	/**
 	 * Converts dropped assets accepted by CanConvertDroppedAssets into an asset handled by this component type, possibly prompting the user,
-	 * and invokes InOnConverted with the resulting asset. InOnConverted is not invoked when the user cancels or the conversion fails.
+	 * and invokes InOnConverted with the resulting asset. InDefaultPackagePath is the folder the converted asset is created in unless the user picks another;
+	 * when empty, the implementation picks a default (typically the first source asset's folder).
+	 * InOnConverted is not invoked when the user cancels or the conversion fails.
 	 */
-	virtual void ConvertDroppedAssets(TConstArrayView<FAssetData> InAssets, TFunction<void(const FAssetData&)> InOnConverted) const = 0;
+	virtual void ConvertDroppedAssets(TConstArrayView<FAssetData> InAssets, const FString& InDefaultPackagePath, TFunction<void(const FAssetData&)> InOnConverted) const = 0;
+
+	/**
+	 * Prompts for conversion options (e.g. the preset base menu) at the invoking click, then converts the assets supplied by InPickAssets into an asset
+	 * handled by this component type and invokes InOnConverted with the result. InPickAssets may prompt in turn (e.g. a modal asset picker) and returns
+	 * assets accepted by CanConvertDroppedAssets, or an empty array to cancel. InDefaultPackagePath is used as in ConvertDroppedAssets.
+	 * InOnConverted is not invoked when the user cancels or the conversion fails.
+	 */
+	virtual void ConvertPickedAssets(TFunction<TArray<FAssetData>()> InPickAssets, const FString& InDefaultPackagePath, TFunction<void(const FAssetData&)> InOnConverted) const = 0;
+
+	/** Returns the asset classes ConvertDroppedAssets and ConvertPickedAssets accept as conversion sources, or an empty array when the component type supports no conversion. */
+	virtual TArray<UClass*> GetConvertibleAssetClasses() const = 0;
 
 	virtual ~IAssetComponentEditorUtilities() { }
 };
@@ -55,7 +68,9 @@ public:
 	virtual FName GetAssetPropertyName() const override { return NAME_None; }
 	virtual bool SupportsAssetChildClasses() const override { return false; }
 	virtual bool CanConvertDroppedAssets(TConstArrayView<FAssetData> InAssets) const override { return false; }
-	virtual void ConvertDroppedAssets(TConstArrayView<FAssetData> InAssets, TFunction<void(const FAssetData&)> InOnConverted) const override { }
+	virtual void ConvertDroppedAssets(TConstArrayView<FAssetData> InAssets, const FString& InDefaultPackagePath, TFunction<void(const FAssetData&)> InOnConverted) const override { }
+	virtual void ConvertPickedAssets(TFunction<TArray<FAssetData>()> InPickAssets, const FString& InDefaultPackagePath, TFunction<void(const FAssetData&)> InOnConverted) const override { }
+	virtual TArray<UClass*> GetConvertibleAssetClasses() const override { return {}; }
 };
 
 /** Defines utility methods for working with asset components and asset component classes */
@@ -112,17 +127,31 @@ public:
 	ENTITYEDITOR_API static TSubclassOf<verse::component> FindAssetComponentChildClassForAssetPath(const FTopLevelAssetPath& InAssetPath);
 
 	/**
-	 * Returns the asset component base class whose editor utilities can convert the supplied dropped assets into an asset they handle, otherwise returns nullptr.
+	 * Returns the asset component base class whose editor utilities can convert the supplied assets into an asset they handle, otherwise returns nullptr.
 	 * Assets an asset component already handles directly are never treated as convertible.
 	 */
 	ENTITYEDITOR_API static TSubclassOf<verse::component> FindAssetComponentBaseClassForConvertibleAssets(TConstArrayView<FAssetData> InAssets);
 
+	/** Returns the asset classes accepted as conversion sources by the editor utilities of the given asset component base class (see IAssetComponentEditorUtilities::GetConvertibleAssetClasses). */
+	ENTITYEDITOR_API static TArray<UClass*> GetConvertibleAssetClassesForAssetComponentBaseClass(TNotNull<const UClass*> InAssetComponentBaseClass);
+
+	/** Returns the Content Browser selection filtered to assets the given asset component base class's editor utilities can convert, or an empty array when none qualify. */
+	ENTITYEDITOR_API static TArray<FAssetData> GetConvertibleAssetsFromContentBrowserSelection(TNotNull<const UClass*> InAssetComponentBaseClass);
+
 	/**
-	 * Converts the supplied dropped assets through the editor utilities of the given asset component base class (see IAssetComponentEditorUtilities::ConvertDroppedAssets),
+	 * Converts the supplied dropped or Content Browser selected assets through the editor utilities of the given asset component base class (see IAssetComponentEditorUtilities::ConvertDroppedAssets),
 	 * then invokes InOnConverted with the converted asset and its generated component class once that class is listed. The conversion may rebuild Verse and reinstance
-	 * entities, so callers must re-resolve any entity captured at drop time. InOnConverted is not invoked when the user cancels, the conversion fails or no class is generated.
+	 * entities, so callers must re-resolve any entity captured before the call. InOnConverted is not invoked when the user cancels, the conversion fails or no class is generated.
 	 */
-	ENTITYEDITOR_API static void ConvertDroppedAssets(const TSubclassOf<verse::component> InAssetComponentBaseClass, TConstArrayView<FAssetData> InAssets, TFunction<void(const FAssetData& InConvertedAsset, TSubclassOf<verse::component> InAssetComponentClass)> InOnConverted);
+	ENTITYEDITOR_API static void ConvertDroppedAssets(const TSubclassOf<verse::component> InAssetComponentBaseClass, TConstArrayView<FAssetData> InAssets, const FString& InDefaultPackagePath, TFunction<void(const FAssetData& InConvertedAsset, TSubclassOf<verse::component> InAssetComponentClass)> InOnConverted);
+
+	/**
+	 * Prompts for conversion options through the editor utilities of the given asset component base class, then converts the assets supplied by InPickAssets
+	 * (see IAssetComponentEditorUtilities::ConvertPickedAssets) and invokes InOnConverted with the converted asset and its generated component class once that
+	 * class is listed. The conversion may rebuild Verse and reinstance entities, so callers must re-resolve any entity captured before the conversion.
+	 * InOnConverted is not invoked when the user cancels, the conversion fails or no class is generated.
+	 */
+	ENTITYEDITOR_API static void ConvertPickedAssets(const TSubclassOf<verse::component> InAssetComponentBaseClass, TFunction<TArray<FAssetData>()> InPickAssets, const FString& InDefaultPackagePath, TFunction<void(const FAssetData& InConvertedAsset, TSubclassOf<verse::component> InAssetComponentClass)> InOnConverted);
 
 private:
 	struct FAssetComponentData
@@ -145,6 +174,9 @@ private:
 	const FAssetComponentData* GetDataForAssetClass(TNotNull<const UClass*> AssetComponentBaseClass) const;
 	const FAssetComponentData* GetDataForAssetClassPath(const FTopLevelAssetPath& AssetComponentBaseClassPath) const;
 	FAssetComponentData* GetMutableDataForAssetClassPath(const FTopLevelAssetPath& AssetComponentBaseClassPath);
+
+	/** Wraps a converted-asset callback so it resolves the generated component class first, waiting for the class list rebuild when needed. */
+	static TFunction<void(const FAssetData&)> MakeClassResolvingOnConverted(const TSubclassOf<verse::component> InAssetComponentBaseClass, TFunction<void(const FAssetData& InConvertedAsset, TSubclassOf<verse::component> InAssetComponentClass)> InOnConverted);
 
 	TSubclassOf<verse::component> GetAssetComponentChildClassForAssetPathFromCache(const FTopLevelAssetPath& InAssetPath) const;
 

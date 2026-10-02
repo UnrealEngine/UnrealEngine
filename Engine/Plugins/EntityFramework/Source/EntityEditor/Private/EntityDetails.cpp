@@ -5,18 +5,24 @@
 #include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
 #include "CardLayoutCvar.h"
 #include "ClassViewerModule.h"
+#include "ContentBrowserModule.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Editor/EditorEngine.h" // FAssetReferenceFilterContext
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Engine/Level.h"
 #include "EntityTypedElementSupport.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
+#include "IContentBrowserSingleton.h"
 #include "ILevelEditor.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
+#include "IVerseAccessSpecifierProvider.h"
 #include "IVerseTagHolder.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -43,6 +49,7 @@
 #include "TagRegistrationHandler.h"
 #include "TransformEntityComponent.h"
 #include "SubobjectEditorExtensionContext.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "VerseTagClipboard.h"
 #include "VerseVM/VVMNames.h"
@@ -92,6 +99,7 @@
 #include "Widgets/SVerseAssetComponentCombo.h"
 #include "SDropTarget.h"
 #include "Algo/AllOf.h"
+#include "Algo/Transform.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "Framework/Application/SlateApplication.h"
@@ -1336,6 +1344,11 @@ namespace UE::EntityDetails
 			{
 				PinnedEditor->UpdateTree();
 			}
+
+			FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+
+			LevelEditor.BroadcastComponentsEdited();
+			LevelEditor.BroadcastRedrawViewports(false);
 		}
 		else
 		{
@@ -1345,10 +1358,117 @@ namespace UE::EntityDetails
 		return bHandled;
 	}
 
+	// Returns false if the asset is an illegal reference for any of the entities, reporting the filter's reason through OutOptionalFailureReason.
+	static bool PassesAssetReferenceFilter(TConstArrayView<verse::entity*> InEntities, const FAssetData& InAssetData, FText* OutOptionalFailureReason = nullptr)
+	{
+		for (verse::entity* Entity : InEntities)
+		{
+			const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*>(Entity));
+
+			if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(InAssetData, OutOptionalFailureReason))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// Returns false if the editing scope of any of the entities can't construct the class, reporting why through OutOptionalFailureReason.
+	static bool CanConstructClassInEntityScopes(TConstArrayView<verse::entity*> InEntities, const UE::Editor::DataStorage::RowHandle InEditingScopeRow, const UClass* InClass, FText* OutOptionalFailureReason = nullptr)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		ICoreProvider* const Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (Storage == nullptr)
+		{
+			return true;
+		}
+
+		for (verse::entity* Entity : InEntities)
+		{
+			const RowHandle EntityRow = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Entity));
+			const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InEditingScopeRow, EntityRow);
+
+			if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, ScopeVerseRow, InClass, EAccessResult::Full))
+			{
+				if (OutOptionalFailureReason != nullptr)
+				{
+					const FString ScopeVersePath = UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(*Storage, InEditingScopeRow, EntityRow);
+					*OutOptionalFailureReason = FText::Format(LOCTEXT("ConvertedClassNoConstructAccess", "{0} can't be constructed within the current Verse access path '{1}'."),
+						UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(InClass), FText::FromString(ScopeVersePath));
+				}
+
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// Returns the folder of the asset being edited: the entity's map, or the prefab when the entity lives in the prefab editor's transient preview world.
+	// Returns an empty string when that asset has no content folder yet (unsaved map, transient entity).
+	static FString GetEditedAssetFolder(TNotNull<const verse::entity*> InEntity)
+	{
+		// Level entities can be saved in external actor packages, so the level's package is used to name the map.
+		const ULevel* const Level = InEntity->GetLevel();
+		const UPackage* const LevelPackage = Level != nullptr ? Level->GetPackage() : nullptr;
+		const UPackage* const EditedPackage = (LevelPackage != nullptr && LevelPackage != GetTransientPackage()) ? LevelPackage : InEntity->GetPackage();
+		if (EditedPackage == GetTransientPackage() || FPackageName::IsTempPackage(EditedPackage->GetName()))
+		{
+			return FString();
+		}
+
+		return FPackageName::GetLongPackagePath(EditedPackage->GetName());
+	}
+
+	// Adds the converted asset's generated component class to the entities, or notifies that the asset was created but could not be added.
+	static void AddConvertedAssetComponentOrNotify(TConstArrayView<verse::entity*> InEntities, const UE::Editor::DataStorage::RowHandle InEditingScopeRow, const TSubclassOf<verse::component> InAssetComponentBaseClass, const FAssetData& InConvertedAsset, const TSubclassOf<verse::component> InAssetComponentClass, const TWeakPtr<SSubobjectEditor>& InEditor)
+	{
+		const FText ComponentName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(InAssetComponentBaseClass);
+
+		// The generated class only exists once the conversion has finished, so its construct access can't be checked any earlier.
+		FText ConstructFailureReason;
+		if (!InEntities.IsEmpty() && !CanConstructClassInEntityScopes(InEntities, InEditingScopeRow, InAssetComponentClass.Get(), &ConstructFailureReason))
+		{
+			UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentNoConstructAccess", "'{0}' was created but could not be added as a {1}: {2}"), FText::FromName(InConvertedAsset.AssetName), ComponentName, ConstructFailureReason));
+
+			return;
+		}
+
+		// The reference filter runs on the converted asset, since that is the asset the new component ends up referencing.
+		if (InEntities.IsEmpty() || !PassesAssetReferenceFilter(InEntities, InConvertedAsset) || !AddOrReplaceAssetComponent(InEntities, InAssetComponentBaseClass, InAssetComponentClass, InEditor))
+		{
+			UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentNotAdded", "'{0}' was created but could not be added as a {1} to the selected entities."), FText::FromName(InConvertedAsset.AssetName), ComponentName));
+		}
+	}
+
+	// Opens a modal picker for assets the base class's editor utilities can convert (see IAssetComponentEditorUtilities::GetConvertibleAssetClasses).
+	static TArray<FAssetData> PickConvertibleAssets(const TSubclassOf<verse::component> InAssetComponentBaseClass)
+	{
+		TArray<FTopLevelAssetPath> ConvertibleClassPaths;
+		Algo::Transform(FAssetComponentHelpers::GetConvertibleAssetClassesForAssetComponentBaseClass(InAssetComponentBaseClass), ConvertibleClassPaths, [](const UClass* InConvertibleAssetClass) { return InConvertibleAssetClass->GetClassPathName(); });
+
+		if (ConvertibleClassPaths.IsEmpty())
+		{
+			return {};
+		}
+
+		FOpenAssetDialogConfig PickerConfig;
+		PickerConfig.DialogTitleOverride = FText::Format(LOCTEXT("PickConvertibleAssetsTitleFormat", "Pick assets to create a {0} from"), UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(InAssetComponentBaseClass));
+		PickerConfig.AssetClassNames = MoveTemp(ConvertibleClassPaths);
+		PickerConfig.bAllowMultipleSelection = true;
+
+		return FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get().CreateModalOpenAssetDialog(PickerConfig);
+	}
+
 	TSharedRef<SWidget> FEntityDetailsSCSEditorUICustomization::ConstructTreeViewOverlay(TWeakPtr<SSubobjectEditor> Editor) const
 	{
 		// Track this editor so TEDS observer changes can refresh it
 		TrackedEditors.AddUnique(Editor);
+
+		// The current scope is only set while widgets are built, so the drop handler captures the one this overlay was built in.
+		const UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
 
 		// Helper that returns true if the Editor is showing an entity/entities. Optionally outputs the targeted entities.
 		auto RepresentsEntity = [Editor](TArray<verse::entity*, TInlineAllocator<1>>* EntitiesOut = nullptr) -> bool
@@ -1380,20 +1500,6 @@ namespace UE::EntityDetails
 					{
 						EntitiesOut->Add(Entity);
 					}
-				}
-			}
-			return true;
-		};
-		
-		// Blocks the drop if the asset is an illegal reference for any selected entity
-		auto PassesAssetReferenceFilter = [](TConstArrayView<verse::entity*> Entities, const FAssetData& AssetData, FText& OutFailureReason) -> bool
-		{
-			for (verse::entity* Entity : Entities)
-			{
-				TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*>(Entity));
-				if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData, &OutFailureReason))
-				{
-					return false;
 				}
 			}
 			return true;
@@ -1430,7 +1536,7 @@ namespace UE::EntityDetails
 				}
 				return false;
 			})
-			.OnDragEnter_Lambda([RepresentsEntity, PassesAssetReferenceFilter](const FDragDropEvent& InDragEvent)
+			.OnDragEnter_Lambda([RepresentsEntity](const FDragDropEvent& InDragEvent)
 			{
 				TArray<verse::entity*, TInlineAllocator<1>> Entities;
 				if (RepresentsEntity(&Entities) && ensure(!Entities.IsEmpty()))
@@ -1462,7 +1568,7 @@ namespace UE::EntityDetails
 					}
 
 					FText ReferenceFilterFailureReason;
-					if (!PassesAssetReferenceFilter(Entities, AssetData, ReferenceFilterFailureReason))
+					if (!PassesAssetReferenceFilter(Entities, AssetData, &ReferenceFilterFailureReason))
 					{
 						AssetDragOperation->SetToolTip(ReferenceFilterFailureReason, FAppStyle::Get().GetBrush("Icons.ErrorWithColor"));
 						return;
@@ -1540,7 +1646,7 @@ namespace UE::EntityDetails
 					}
 				}
 			})
-			.OnDropped_Lambda([RepresentsEntity, Editor, PassesAssetReferenceFilter](const FGeometry& Geometry, const FDragDropEvent& InDropEvent)->FReply
+			.OnDropped_Lambda([RepresentsEntity, Editor, EditingScopeRow](const FGeometry& Geometry, const FDragDropEvent& InDropEvent)->FReply
 			{
 				TArray<verse::entity*, TInlineAllocator<1>> Entities;
 				if (RepresentsEntity(&Entities) && ensure(!Entities.IsEmpty()))
@@ -1554,17 +1660,13 @@ namespace UE::EntityDetails
 					const TArray<FAssetData>& Assets = AssetDragOperation->GetAssets();
 					if (const TSubclassOf<verse::component> ConvertibleBaseClass = FAssetComponentHelpers::FindAssetComponentBaseClassForConvertibleAssets(Assets))
 					{
-						FAssetComponentHelpers::ConvertDroppedAssets(ConvertibleBaseClass, Assets, [RepresentsEntity, PassesAssetReferenceFilter, ConvertibleBaseClass, Editor](const FAssetData& InConvertedAsset, const TSubclassOf<verse::component> InAssetComponentClass)
+						FAssetComponentHelpers::ConvertDroppedAssets(ConvertibleBaseClass, Assets, GetEditedAssetFolder(TNotNull<const verse::entity*>(Entities[0])), [RepresentsEntity, ConvertibleBaseClass, Editor, EditingScopeRow](const FAssetData& InConvertedAsset, const TSubclassOf<verse::component> InAssetComponentClass)
 						{
 							// The conversion may have reinstanced the entities, so they are resolved from the panel again rather than captured at drop time.
-							// The reference filter runs on the created preset, since that is the asset the new component ends up referencing.
 							TArray<verse::entity*, TInlineAllocator<1>> LiveEntities;
-							FText ReferenceFilterFailureReason;
-							if (!RepresentsEntity(&LiveEntities) || !PassesAssetReferenceFilter(LiveEntities, InConvertedAsset, ReferenceFilterFailureReason) || !AddOrReplaceAssetComponent(LiveEntities, ConvertibleBaseClass, InAssetComponentClass, Editor))
-							{
-								const FText ComponentName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(ConvertibleBaseClass);
-								UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentNotAdded", "'{0}' was created but could not be added as a {1} to the selected entities."), FText::FromName(InConvertedAsset.AssetName), ComponentName));
-							}
+							RepresentsEntity(&LiveEntities);
+
+							AddConvertedAssetComponentOrNotify(LiveEntities, EditingScopeRow, ConvertibleBaseClass, InConvertedAsset, InAssetComponentClass, Editor);
 						});
 
 						return FReply::Handled();
@@ -1582,7 +1684,7 @@ namespace UE::EntityDetails
 					}
 
 					FText ReferenceFilterFailureReason;
-					if (!PassesAssetReferenceFilter(Entities, AssetData, ReferenceFilterFailureReason))
+					if (!PassesAssetReferenceFilter(Entities, AssetData, &ReferenceFilterFailureReason))
 					{
 						return FReply::Unhandled();
 					}
@@ -1942,8 +2044,106 @@ namespace UE::EntityDetails
 			return TSharedPtr<SWidget>();
 		};
 
-		auto EntityComponentClassSelectedLambda = [GetSelectedEntity, ForSelectedEntities, ExtensionContext](UClass* EntityComponentClass, EVerseClassCreateAction::Type ComponentCreateAction, UObject* /*AssetOverride*/) -> void
+		auto EntityComponentClassSelectedLambda = [GetSelectedEntity, ForSelectedEntities, ExtensionContext](UClass* EntityComponentClass, EVerseClassCreateAction::Type ComponentCreateAction, UObject* /*AssetOverride*/, const UE::Editor::DataStorage::RowHandle InEditingScopeRow) -> void
 		{
+			// The conversion flows add the generated component class asynchronously in their callback, so they do not fall through to the synchronous add below.
+			if (ComponentCreateAction == EVerseClassCreateAction::ConvertAssets || ComponentCreateAction == EVerseClassCreateAction::ConvertSelectedAssets)
+			{
+				const TSubclassOf<verse::component> AssetComponentBaseClass(EntityComponentClass);
+
+				// Like the regular add path below, entities outside a level or already owning a component of the base class are skipped.
+				const auto GatherReceivingEntities = [ForSelectedEntities, AssetComponentBaseClass]() -> TArray<verse::entity*>
+				{
+					TArray<verse::entity*> ReceivingEntities;
+					ForSelectedEntities([&ReceivingEntities, &AssetComponentBaseClass](TNotNull<verse::entity*> Entity) -> bool
+					{
+						if (ALevelEntity::GetLevelEntityActor(Entity) != nullptr && Entity->GetComponentByType(AssetComponentBaseClass) == nullptr)
+						{
+							ReceivingEntities.Add(Entity);
+						}
+
+						return true;
+					});
+
+					return ReceivingEntities;
+				};
+
+				// Nothing is created when no selected entity could receive the component.
+				const TArray<verse::entity*> InitialReceivingEntities = GatherReceivingEntities();
+				if (InitialReceivingEntities.IsEmpty())
+				{
+					UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("NoEntityCanReceiveConvertedComponent", "None of the selected entities can receive a {0}."), UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(AssetComponentBaseClass)));
+
+					return;
+				}
+
+				const FString DefaultPackagePath = GetEditedAssetFolder(TNotNull<const verse::entity*>(InitialReceivingEntities[0]));
+
+				const auto AddConvertedComponent = [GatherReceivingEntities, ExtensionContext, AssetComponentBaseClass, InEditingScopeRow](const FAssetData& InConvertedAsset, const TSubclassOf<verse::component> InAssetComponentClass)
+				{
+					TWeakPtr<SSubobjectEditor> Editor;
+					if (const USubobjectEditorExtensionContext* SCSEditorExtensionContext = Cast<USubobjectEditorExtensionContext>(ExtensionContext.Get()))
+					{
+						Editor = SCSEditorExtensionContext->GetSubobjectEditor();
+					}
+
+					// The conversion may have reinstanced the entities, so they are resolved from the current selection rather than captured up front.
+					AddConvertedAssetComponentOrNotify(GatherReceivingEntities(), InEditingScopeRow, AssetComponentBaseClass, InConvertedAsset, InAssetComponentClass, Editor);
+				};
+
+				// The created asset references the source assets, so they are checked against the receiving entities' reference filters before anything is created.
+				const auto PassesSourceAssetReferenceFilter = [GatherReceivingEntities](TConstArrayView<FAssetData> InSourceAssets) -> bool
+				{
+					const TArray<verse::entity*> ReceivingEntities = GatherReceivingEntities();
+
+					for (const FAssetData& SourceAsset : InSourceAssets)
+					{
+						FText FailureReason;
+						if (!PassesAssetReferenceFilter(ReceivingEntities, SourceAsset, &FailureReason))
+						{
+							UE::SceneGraphEditorUIUtil::ShowFailureNotification(!FailureReason.IsEmpty() ? FailureReason : FText::Format(LOCTEXT("SourceAssetNotReferenceable", "'{0}' can't be referenced by the selected entities."), FText::FromName(SourceAsset.AssetName)));
+
+							return false;
+						}
+					}
+
+					return true;
+				};
+
+				if (ComponentCreateAction == EVerseClassCreateAction::ConvertSelectedAssets)
+				{
+					// The Content Browser selection can't change while the menu is open, so the entry's assets are re-queried rather than stored in the entry.
+					const TArray<FAssetData> SelectedAssets = FAssetComponentHelpers::GetConvertibleAssetsFromContentBrowserSelection(AssetComponentBaseClass);
+					if (!SelectedAssets.IsEmpty() && PassesSourceAssetReferenceFilter(SelectedAssets))
+					{
+						FAssetComponentHelpers::ConvertDroppedAssets(AssetComponentBaseClass, SelectedAssets, DefaultPackagePath, AddConvertedComponent);
+					}
+
+					return;
+				}
+
+				// The preset base menu opens first at the invoking click; the wave picker dialog runs once a base is chosen. Empty results cancel the flow.
+				const auto PickAssets = [AssetComponentBaseClass, PassesSourceAssetReferenceFilter]() -> TArray<FAssetData>
+				{
+					TArray<FAssetData> PickedAssets = PickConvertibleAssets(AssetComponentBaseClass);
+					if (!PickedAssets.IsEmpty() && FAssetComponentHelpers::FindAssetComponentBaseClassForConvertibleAssets(PickedAssets) != AssetComponentBaseClass)
+					{
+						UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("PickedAssetsNotConvertible", "The selected assets can't be converted into an asset for a {0}."), UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(AssetComponentBaseClass)));
+						PickedAssets.Reset();
+					}
+					else if (!PickedAssets.IsEmpty() && !PassesSourceAssetReferenceFilter(PickedAssets))
+					{
+						PickedAssets.Reset();
+					}
+
+					return PickedAssets;
+				};
+
+				FAssetComponentHelpers::ConvertPickedAssets(AssetComponentBaseClass, PickAssets, DefaultPackagePath, AddConvertedComponent);
+
+				return;
+			}
+
 			if (ComponentCreateAction == EVerseClassCreateAction::CreateNewVerseClass)
 			{
 				// Determine which content directory the entity's class belongs to
@@ -2134,6 +2334,9 @@ namespace UE::EntityDetails
 				IsSubobjectEditorEditingAllowed
 			]()->TSharedRef<SVerseClassCombo>
 		{
+			// The current scope is only set while the button is built, so it is captured for the selection handler and the combo's scope metadata.
+			const UE::Editor::DataStorage::RowHandle ScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
+
 			if (UE::Editor::SceneGraph::IsCardlayoutEnabled())
 			{
 				auto GetAddClassFilter = [ ExtensionContext ]() -> TSharedPtr<IClassViewerFilterWithReason>
@@ -2154,11 +2357,12 @@ namespace UE::EntityDetails
 					SNew(SVerseClassCombo)
 						.InName(LOCTEXT("AddEntityComponent", "Component"))
 						.InClassTypeRegistry(&FEntityComponentTypeRegistry::Get())
+						.AllowAssetConversion(true)
 						.ClassViewerFilter_Lambda([GetAddClassFilter]() { return GetAddClassFilter(); })
 						.ShouldSelectSubclassesPredicate(FClassPickerClassPredicate::CreateLambda(ShouldSelectSubclassesPredicate))
 						.Visibility_Lambda([GetSelectedEntity, IsSubobjectEditorEditingAllowed]() {return (GetSelectedEntity() && IsSubobjectEditorEditingAllowed()) ? EVisibility::Visible : EVisibility::Collapsed; })
 						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("Entity.AddEntityComponent")))
-						.OnVerseClassSelected(FVerseClassSelected::CreateLambda(EntityComponentClassSelectedLambda))
+						.OnVerseClassSelected(FVerseClassSelected::CreateLambda(EntityComponentClassSelectedLambda, ScopeRow))
 						.ToolTipText(LOCTEXT("AddComponent_Tooltip", "Add a new component to this entity."))
 						.ClassListEmptyMessage(LOCTEXT("VerseClassListEmpty", "There are no component classes available. Build verse to populate the component list."))
 						.SubclassListEmptyMessage(LOCTEXT("VerseSubclassListEmpty", "There are no subclasses available for the selected component class.  For asset components you may need to add the content to your project folder, or you may need to add a verse class to your project and build verse."))
@@ -2166,7 +2370,7 @@ namespace UE::EntityDetails
 			}
 			else
 			{
-				
+
 				using namespace UE::Editor::DataStorage;
 
 				auto GetAddClassFilter = [ ExtensionContext ]() -> TSharedPtr<IClassViewerFilterWithReason>
@@ -2175,18 +2379,17 @@ namespace UE::EntityDetails
 					return MakeShared<FEntitiesOwnedComponentClassFilter>(Context);
 				};
 
-				const RowHandle ScopeRow = Scope::GetCurrentScope();
-
 				return
 					SNew(SVerseClassCombo)
 						.AddMetaData(MakeWidgetScopeMetaData(ScopeRow))
 						.InName(LOCTEXT("AddEntityComponent", "Component"))
 						.InClassTypeRegistry(&FEntityComponentTypeRegistry::Get())
+						.AllowAssetConversion(true)
 						.ClassViewerFilter_Lambda([GetAddClassFilter]() { return GetAddClassFilter(); })
 						.ShouldSelectSubclassesPredicate(FClassPickerClassPredicate::CreateLambda(ShouldSelectSubclassesPredicate))
 						.Visibility_Lambda([CountSelectedEntities, IsSubobjectEditorEditingAllowed]() { return (CountSelectedEntities() > 0 && IsSubobjectEditorEditingAllowed()) ? EVisibility::Visible : EVisibility::Collapsed; })
 						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("Entity.AddEntityComponent")))
-						.OnVerseClassSelected(FVerseClassSelected::CreateLambda(EntityComponentClassSelectedLambda))
+						.OnVerseClassSelected(FVerseClassSelected::CreateLambda(EntityComponentClassSelectedLambda, ScopeRow))
 						.ToolTipText(LOCTEXT("AddComponent_Tooltip", "Add a new component to this entity."))
 						.ClassListEmptyMessage(LOCTEXT("VerseClassListEmpty", "There are no component classes available. Build verse to populate the component list."))
 						.SubclassListEmptyMessage(LOCTEXT("VerseSubclassListEmpty", "There are no subclasses available for the selected component class.  For asset components you may need to add the content to your project folder, or you may need to add a verse class to your project and build verse."))

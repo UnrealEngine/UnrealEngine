@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistry/AssetIdentifier.h"
+#include "Containers/ArrayView.h"
 #include "Delegates/DelegateCombinations.h"
 #include "SPositiveActionButton.h"
 #include "Templates/SubclassOf.h"
@@ -19,6 +20,7 @@ class IClassViewerFilterWithReason;
 class SBox;
 class SToolTip;
 
+struct FAssetData;
 struct FVerseClassTypeRegistry;
 
 typedef TSharedPtr<class FVerseClassComboEntry> FVerseClassComboEntryPtr;
@@ -34,6 +36,10 @@ namespace EVerseClassCreateAction
 		CreateNewVerseClass,
 		/** Spawn a new instance of the specified Verse class and then add it to the tree */
 		SpawnExistingClass,
+		/** Pick assets to convert into an asset handled by the selected asset component base class, then add the generated component class */
+		ConvertAssets,
+		/** Convert the assets currently selected in the Content Browser into an asset handled by the selected asset component base class, then add the generated component class */
+		ConvertSelectedAssets,
 	};
 }
 
@@ -76,6 +82,10 @@ public:
 	static TSharedPtr<FVerseClassComboEntry> MakeNewVerseClassComboEntry(const FString& InHeadingText, TNotNull<UClass*> InVerseClass, const FVerseEntryCustomizationArgs& InCustomizationArgs);
 	// Creates an combo item that is able to be interacted with
 	static TSharedPtr<FVerseClassComboEntry> MakeLoadedAssetEntry(const FString& InHeadingText, TNotNull<UClass*> InVerseClass, bool InIncludedInFilter, const FVerseEntryCustomizationArgs& InCustomizationArgs);
+	// Creates a combo item that converts picked assets of the supplied class into an asset handled by the supplied asset component base class
+	static TSharedPtr<FVerseClassComboEntry> MakeConvertAssetsEntry(TNotNull<UClass*> InAssetComponentBaseClass, TNotNull<const UClass*> InConvertibleAssetClass);
+	// Creates a combo item that converts the supplied Content Browser selection into an asset handled by the supplied asset component base class
+	static TSharedPtr<FVerseClassComboEntry> MakeConvertSelectedAssetsEntry(TNotNull<UClass*> InAssetComponentBaseClass, TConstArrayView<FAssetData> InSelectedAssets);
 	// Creates a combo item that is a placeholder for an unloaded asset
 	static TSharedPtr<FVerseClassComboEntry> MakeUnloadedAssetEntry(
 		const FString& InHeadingText, const FString& InVerseClassName, FAssetIdentifier InAssetIdentifier,
@@ -181,7 +191,7 @@ private:
 	FSoftObjectPath VerseClassPath;
 	FString HeadingText;
 	bool bIncludedInFilter = false;
-	EVerseClassCreateAction::Type VerseClassCreateAction;
+	EVerseClassCreateAction::Type VerseClassCreateAction = EVerseClassCreateAction::SpawnExistingClass;
 	FVerseEntryCustomizationArgs CustomizationArgs;
 };
 
@@ -206,11 +216,16 @@ public:
 	SLATE_BEGIN_ARGS(SVerseClassPicker)
 		: _SearchHint(NSLOCTEXT("VerseClassPicker", "SearchBoxHint", "Search Classes"))
 		, _AllowNewClass(true)
+		, _AllowAssetConversion(false)
 		{}
 		SLATE_ATTRIBUTE(FText, InName)
 		SLATE_ATTRIBUTE(FVerseClassTypeRegistry*, InClassTypeRegistry)
 		SLATE_ATTRIBUTE(FText, SearchHint)
 		SLATE_ARGUMENT(bool, AllowNewClass)
+		// When true, subclass pickers opened from this picker offer creating the backing asset from convertible assets (see IAssetComponentEditorUtilities::GetConvertibleAssetClasses).
+		SLATE_ARGUMENT(bool, AllowAssetConversion)
+		// Picker-specific entries listed ahead of the registry classes (e.g. asset conversion actions).
+		SLATE_ARGUMENT(TArray<FVerseClassComboEntryPtr>, AdditionalEntries)
 		SLATE_EVENT(FClassPickerClassPredicate, ShouldSelectSubclassesPredicate)
 
 		/** A message to display when there are no classes to display. */
@@ -282,7 +297,7 @@ private:
 
 	EVisibility GetSubclassSelectorContainerVisibility() const;
 
-	void SubclassSelected(UClass* SelectedSubclass);
+	void SubclassSelected(UClass* SelectedSubclass, EVerseClassCreateAction::Type InCreateAction);
 
 	FReply SubclassPickerBackButtonClicked();
 
@@ -314,6 +329,11 @@ private:
 
 	bool bAllowNewClass = true;
 
+	bool bAllowAssetConversion = false;
+
+	// Picker-specific entries listed ahead of the registry classes.
+	TArray<FVerseClassComboEntryPtr> AdditionalEntries;
+
 	FClassPickerClassPredicate ShouldSelectSubclassesPredicate;
 
 	/** The IClassViewerFilter provided which will test if a class name should be included in the dropdown */
@@ -337,10 +357,15 @@ struct TWidgetTypeTraits<SVerseClassCombo>
 class SVerseClassCombo : public SPositiveActionButton
 {
 public:
-	SLATE_BEGIN_ARGS(SVerseClassCombo) {}
+	SLATE_BEGIN_ARGS(SVerseClassCombo)
+		: _AllowAssetConversion(false)
+		{}
 		SLATE_ATTRIBUTE(FText, InName)
 		SLATE_ATTRIBUTE(FVerseClassTypeRegistry*, InClassTypeRegistry)
 		SLATE_EVENT(FClassPickerClassPredicate, ShouldSelectSubclassesPredicate)
+
+		// When true, subclass pickers opened from this combo offer creating the backing asset from convertible assets (see IAssetComponentEditorUtilities::GetConvertibleAssetClasses).
+		SLATE_ARGUMENT(bool, AllowAssetConversion)
 
 		/* The IClassViewerFilter* provided which will test if a class name should be included in the dropdown */
 		SLATE_ATTRIBUTE(TSharedPtr<IClassViewerFilterWithReason>, ClassViewerFilter)

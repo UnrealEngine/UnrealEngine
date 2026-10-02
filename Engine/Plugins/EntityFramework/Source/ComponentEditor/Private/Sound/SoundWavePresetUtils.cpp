@@ -106,7 +106,7 @@ namespace SoundWavePresetUtilsPrivate
 
 namespace UE::SoundWavePresetUtils
 {
-	TOptional<FAssetData> CreateMetaSoundPresetFromSoundWaves(TConstArrayView<FAssetData> InSoundWaveAssets, const TSoftObjectPtr<UMetaSoundSource>& InPresetBase)
+	TOptional<FAssetData> CreateMetaSoundPresetFromSoundWaves(TConstArrayView<FAssetData> InSoundWaveAssets, const TSoftObjectPtr<UMetaSoundSource>& InPresetBase, const FString& InDefaultPackagePath)
 	{
 		using namespace SoundWavePresetUtilsPrivate;
 
@@ -119,7 +119,7 @@ namespace UE::SoundWavePresetUtils
 		static bool bCreationInProgress = false;
 		if (bCreationInProgress)
 		{
-			UE::SceneGraphEditorUIUtil::ShowFailureNotification(LOCTEXT("CreationAlreadyInProgress", "A MetaSound preset is already being created from dropped sound waves. Finish that creation first."));
+			UE::SceneGraphEditorUIUtil::ShowFailureNotification(LOCTEXT("CreationAlreadyInProgress", "A MetaSound preset is already being created from sound waves. Finish that creation first."));
 
 			return {};
 		}
@@ -134,8 +134,9 @@ namespace UE::SoundWavePresetUtils
 
 		UMetaSoundEditorSubsystem& MetaSoundEditorSubsystem = UMetaSoundEditorSubsystem::GetChecked();
 
-		// The preset is named after the first dropped wave, pre-sanitized into a valid Verse identifier; the user can still rename it in the dialog.
-		const FString BasePackageName = FPackageName::GetLongPackagePath(InSoundWaveAssets[0].PackageName.ToString()) / UE::Core::MakeValidVerseIdentifier(GetDefault<USoundComponentEditorSettings>()->PresetAssetNamePrefix + InSoundWaveAssets[0].AssetName.ToString());
+		// The preset is named after the first wave, pre-sanitized into a valid Verse identifier; the user can still rename it in the dialog.
+		const FString PackagePath = !InDefaultPackagePath.IsEmpty() ? InDefaultPackagePath : FPackageName::GetLongPackagePath(InSoundWaveAssets[0].PackageName.ToString());
+		const FString BasePackageName = PackagePath / UE::Core::MakeValidVerseIdentifier(GetDefault<USoundComponentEditorSettings>()->PresetAssetNamePrefix + InSoundWaveAssets[0].AssetName.ToString());
 
 		UMetaSoundSource* const Preset = MetaSoundEditorSubsystem.CreateSourcePresetAssetWithDialog(BasePackageName, *PresetBase);
 		if (Preset == nullptr)
@@ -151,11 +152,11 @@ namespace UE::SoundWavePresetUtils
 
 		if (SoundWaves.IsEmpty())
 		{
-			ShowPresetNotification(FText::Format(LOCTEXT("SoundWavesNotLoaded", "None of the dropped sound waves could be loaded, so '{0}' was created without them assigned."), PresetName), SNotificationItem::CS_Fail, Preset);
+			ShowPresetNotification(FText::Format(LOCTEXT("SoundWavesNotLoaded", "None of the sound waves could be loaded, so '{0}' was created without them assigned."), PresetName), SNotificationItem::CS_Fail, Preset);
 		}
 		else if (!MetaSoundEditorSubsystem.SetWaveAssetInputDefault(*Preset, SoundWaves))
 		{
-			ShowPresetNotification(FText::Format(LOCTEXT("NoWaveInput", "The dropped sound waves could not be assigned to a WaveAsset input of preset base '{0}', so '{1}' was created without them."), FText::FromString(PresetBase->GetName()), PresetName), SNotificationItem::CS_Fail, Preset);
+			ShowPresetNotification(FText::Format(LOCTEXT("NoWaveInput", "The sound waves could not be assigned to a WaveAsset input of preset base '{0}', so '{1}' was created without them."), FText::FromString(PresetBase->GetName()), PresetName), SNotificationItem::CS_Fail, Preset);
 		}
 
 		if (!SavePreset(*Preset))

@@ -7,8 +7,10 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Component.h"
+#include "ContentBrowserModule.h"
 #include "EntityEditorModule.h"
 #include "EntityTypeRegistry.h"
+#include "IContentBrowserSingleton.h"
 #include "Modules/ModuleManager.h"
 #include "SceneGraphEditorUIUtil.h"
 #include "SceneGraphEditorUtil.h"
@@ -213,7 +215,41 @@ TSubclassOf<verse::component> FAssetComponentHelpers::FindAssetComponentBaseClas
 	return AssetComponentData != nullptr ? AssetComponentData->GetAssetComponentBaseClass() : nullptr;
 }
 
-void FAssetComponentHelpers::ConvertDroppedAssets(const TSubclassOf<verse::component> InAssetComponentBaseClass, TConstArrayView<FAssetData> InAssets, TFunction<void(const FAssetData& InConvertedAsset, TSubclassOf<verse::component> InAssetComponentClass)> InOnConverted)
+TArray<UClass*> FAssetComponentHelpers::GetConvertibleAssetClassesForAssetComponentBaseClass(TNotNull<const UClass*> InAssetComponentBaseClass)
+{
+	const FAssetComponentData* const AssetComponentData = GetInstance().GetDataForAssetComponentBaseClassPath(InAssetComponentBaseClass->GetClassPathName());
+
+	return AssetComponentData != nullptr ? AssetComponentData->EditorUtilities->GetConvertibleAssetClasses() : TArray<UClass*>();
+}
+
+TArray<FAssetData> FAssetComponentHelpers::GetConvertibleAssetsFromContentBrowserSelection(TNotNull<const UClass*> InAssetComponentBaseClass)
+{
+	const TArray<UClass*> ConvertibleAssetClasses = GetConvertibleAssetClassesForAssetComponentBaseClass(InAssetComponentBaseClass);
+	if (ConvertibleAssetClasses.IsEmpty())
+	{
+		return {};
+	}
+
+	TArray<FAssetData> SelectedAssets;
+	FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get().GetSelectedAssets(SelectedAssets);
+
+	// Assets an asset component handles directly are added as components without conversion, so they don't count as conversion sources.
+	SelectedAssets.RemoveAll([&ConvertibleAssetClasses](const FAssetData& InAsset)
+	{
+		const bool bConvertibleClass = Algo::AnyOf(ConvertibleAssetClasses, [&InAsset](const UClass* InConvertibleClass) { return InAsset.AssetClassPath == InConvertibleClass->GetClassPathName(); });
+
+		return !bConvertibleClass || IsAssetComponentAssetClassPath(InAsset.AssetClassPath);
+	});
+
+	if (SelectedAssets.IsEmpty() || FindAssetComponentBaseClassForConvertibleAssets(SelectedAssets).Get() != InAssetComponentBaseClass)
+	{
+		return {};
+	}
+
+	return SelectedAssets;
+}
+
+void FAssetComponentHelpers::ConvertDroppedAssets(const TSubclassOf<verse::component> InAssetComponentBaseClass, TConstArrayView<FAssetData> InAssets, const FString& InDefaultPackagePath, TFunction<void(const FAssetData& InConvertedAsset, TSubclassOf<verse::component> InAssetComponentClass)> InOnConverted)
 {
 	const FAssetComponentData* const AssetComponentData = GetInstance().GetDataForAssetComponentBaseClass(InAssetComponentBaseClass);
 	if (AssetComponentData == nullptr)
@@ -221,7 +257,23 @@ void FAssetComponentHelpers::ConvertDroppedAssets(const TSubclassOf<verse::compo
 		return;
 	}
 
-	AssetComponentData->EditorUtilities->ConvertDroppedAssets(InAssets, [InAssetComponentBaseClass, OnConverted = MoveTemp(InOnConverted)](const FAssetData& InConvertedAsset)
+	AssetComponentData->EditorUtilities->ConvertDroppedAssets(InAssets, InDefaultPackagePath, MakeClassResolvingOnConverted(InAssetComponentBaseClass, MoveTemp(InOnConverted)));
+}
+
+void FAssetComponentHelpers::ConvertPickedAssets(const TSubclassOf<verse::component> InAssetComponentBaseClass, TFunction<TArray<FAssetData>()> InPickAssets, const FString& InDefaultPackagePath, TFunction<void(const FAssetData& InConvertedAsset, TSubclassOf<verse::component> InAssetComponentClass)> InOnConverted)
+{
+	const FAssetComponentData* const AssetComponentData = GetInstance().GetDataForAssetComponentBaseClass(InAssetComponentBaseClass);
+	if (AssetComponentData == nullptr)
+	{
+		return;
+	}
+
+	AssetComponentData->EditorUtilities->ConvertPickedAssets(MoveTemp(InPickAssets), InDefaultPackagePath, MakeClassResolvingOnConverted(InAssetComponentBaseClass, MoveTemp(InOnConverted)));
+}
+
+TFunction<void(const FAssetData&)> FAssetComponentHelpers::MakeClassResolvingOnConverted(const TSubclassOf<verse::component> InAssetComponentBaseClass, TFunction<void(const FAssetData& InConvertedAsset, TSubclassOf<verse::component> InAssetComponentClass)> InOnConverted)
+{
+	return [InAssetComponentBaseClass, OnConverted = MoveTemp(InOnConverted)](const FAssetData& InConvertedAsset)
 	{
 		const TSubclassOf<verse::component> AssetComponentClass = FindAssetComponentChildClassForAssetData(InConvertedAsset);
 		if (AssetComponentClass.Get() != nullptr)
@@ -247,14 +299,14 @@ void FAssetComponentHelpers::ConvertDroppedAssets(const TSubclassOf<verse::compo
 			if (RefreshedAssetComponentClass.Get() == nullptr)
 			{
 				const FText ComponentName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(AssetComponentBaseClass);
-				UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentClassMissing", "No {1} class was generated for '{0}'. Build Verse Code and drop the asset again."), FText::FromName(ConvertedAsset.AssetName), ComponentName));
+				UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentClassMissing", "No {1} class was generated for '{0}'. Build Verse Code, then add '{0}' as a {1}."), FText::FromName(ConvertedAsset.AssetName), ComponentName));
 			}
 			else
 			{
 				OnConvertedCopy(ConvertedAsset, RefreshedAssetComponentClass);
 			}
 		});
-	});
+	};
 }
 
 TSubclassOf<verse::component> FAssetComponentHelpers::GetAssetComponentChildClassForAssetPathFromCache(const FTopLevelAssetPath& InAssetPath) const
