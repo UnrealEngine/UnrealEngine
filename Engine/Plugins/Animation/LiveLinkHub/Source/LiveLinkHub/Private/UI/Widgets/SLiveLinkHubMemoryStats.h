@@ -6,9 +6,11 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "HAL/FileManager.h"
 #include "LiveLinkHubLog.h"
 #include "Misc/Paths.h"
 #include "Settings/LiveLinkHubSettings.h"
+#include "Trace/Trace.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
@@ -211,25 +213,34 @@ private:
 
 		bCreatingTrace = true;
 
-		if (CurrentNotification)
-		{
-			CurrentNotification->SetText(LOCTEXT("CreatedTrace", "Created trace snapshot..."));
-			CurrentNotification->SetCompletionState(SNotificationItem::CS_Success);
-			CurrentNotification->ExpireAndFadeout();
-		}
-
 		const FString TraceFileName = FDateTime::Now().ToString(TEXT("LiveLinkHubMemoryLeak - %Y%m%d_%H%M%S.utrace"));
-		LastTracePath = FPaths::Combine(FPaths::ProfilingDir(), TraceFileName);
+		LastTracePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProfilingDir(), TraceFileName));
 
-		if (!UE::Trace::WriteSnapshotTo(*LastTracePath))
+		// The trace writer does not create parent directories, so ensure the profiling directory exists first.
+		const FString TraceDirectory = FPaths::GetPath(LastTracePath);
+		bool bSuccess = false;
+		if (!IFileManager::Get().MakeDirectory(*TraceDirectory, true))
 		{
-			UE_LOGF(LogLiveLinkHub, Warning, "Failed writing trace snapshot file.");
+			UE_LOGF(LogLiveLinkHub, Warning, "Failed creating trace snapshot directory %ls", *TraceDirectory);
+		}
+		else if (!UE::Trace::WriteSnapshotTo(*LastTracePath))
+		{
+			UE_LOGF(LogLiveLinkHub, Warning, "Failed writing trace snapshot file to %ls", *LastTracePath);
 		}
 		else
 		{
+			bSuccess = true;
 			UE_LOGF(LogLiveLinkHub, Display, "Wrote trace snapshot file to %ls", *LastTracePath);
 		}
 
+		if (CurrentNotification)
+		{
+			CurrentNotification->SetText(bSuccess
+				? FText::Format(LOCTEXT("TraceSnapshotSaved", "Trace snapshot saved to:\n{0}"), FText::FromString(LastTracePath))
+				: LOCTEXT("TraceSnapshotFailed", "Failed to save trace snapshot."));
+			CurrentNotification->SetCompletionState(bSuccess ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
+			CurrentNotification->ExpireAndFadeout();
+		}
 
 		bCreatingTrace = false;
 	}
