@@ -301,7 +301,7 @@ struct TSetPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 FSetBindings::~FSetBindings() = default;
 
 template<EPropertyKind ItemKind>
-FRefCountedCustomBinding* FSetBindings::BindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both)
+FRefCountedCustomBinding* FSetBindings::BindNew(FSetProperty* Property, FMemberBinding Elem, FSplitStructId Both)
 {
 	TSetPropertyBinding<ItemKind>* New = new TSetPropertyBinding<ItemKind>(Property, Elem);
 	GUE.Customs.BindStruct(Both.BindId, *New, New->DeclareCustom(Both.DeclId), {});
@@ -309,7 +309,7 @@ FRefCountedCustomBinding* FSetBindings::BindNew(FSetProperty* Property, FMemberB
 	return New;
 }
 
-FRefCountedCustomBinding* FSetBindings::DeltaBindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both)
+FRefCountedCustomBinding* FSetBindings::DeltaBindNew(FSetProperty* Property, FMemberBinding Elem, FSplitStructId Both)
 {
 	switch (GetPropertyKind(Elem))
 	{
@@ -331,7 +331,7 @@ FBindId FSetBindings::Bind(FSetProperty* Property, FMemberBinding Elem)
 	check(Elem.Offset == 0);
 
 	// Index custom delta binding struct name
-	FBothType Param = Elem.IndexParameterName(GUE.Names);
+	FSplitType Param = Elem.IndexParameterName(GUE.Names);
 	FType BindType = FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.BindType, 1))) };
 	FBindId BindId = GUE.Names.IndexBindId(BindType);
 

@@ -1317,7 +1317,7 @@ struct FClassDefaultInstanceBinding final : ICustomBinding
 
 FPropertyBagContainerTypesBinding::FPropertyBagContainerTypesBinding(TPropertySpecifier<1>& Spec)
 : ContainerTypeEnumId(GUE.Names.IndexEnum({ GUE.Scopes.CoreUObject, GUE.Names.MakeTypename("EPropertyBagContainerType") }))
-, MemberIds{FRuntimeIds::IndexMember("Types")}
+, MemberIds{FUEIds::IndexMember("Types")}
 {
 	Spec.Members[0] = DefaultRangeOf(Specify<EPropertyBagContainerType>(ContainerTypeEnumId));
 }

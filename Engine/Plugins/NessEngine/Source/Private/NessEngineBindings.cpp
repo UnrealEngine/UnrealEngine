@@ -161,7 +161,7 @@ struct FTexture2DCook : ICustomBinding
 struct FMovieSceneFrameRangeBinding : ICustomBinding
 {
 	using Type = FMovieSceneFrameRange;
-	using Ids = FRuntimeIds;
+	using Ids = FUEIds;
 
 	const FMemberId MemberIds[1];
 	const FDualStructId ValueId;
@@ -194,7 +194,7 @@ struct FMovieSceneFrameRangeBinding : ICustomBinding
 struct FGameplayEffectVersionBinding : ICustomBinding
 {
 	using Type = FGameplayEffectVersion;
-	using Ids = FRuntimeIds;
+	using Ids = FUEIds;
 
 	const FEnumId GameplayEffectVersionId;
 	const FMemberId MemberIds[1];
@@ -309,7 +309,7 @@ void CustomBindEngineTypes(EBindMode Mode)
 
 	if (Mode == EBindMode::Runtime)
 	{
-		new TScopedUClassBinding<UTexture2D, FDeltaRuntime, FTexture2DCook>();
+		new TScopedUClassBinding<UTexture2D, FDefaultRuntime, FTexture2DCook>();
 	}
 }
 

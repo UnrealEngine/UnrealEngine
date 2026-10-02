@@ -43,7 +43,7 @@ static FScopeId GetAnimationScope()
 struct FAnimationAttributeIdentifierBinding : ICustomBinding
 {
 	using Type = FAnimationAttributeIdentifier;
-	using Ids = FRuntimeIds;
+	using Ids = FUEIds;
 
 	const FMemberId MemberIds[4];
 	
@@ -87,7 +87,7 @@ struct FAnimationAttributeIdentifierBinding : ICustomBinding
 struct FAttributeCurveBinding : ICustomBinding
 {
 	using Type = FAttributeCurve;
-	using Ids = FRuntimeIds;
+	using Ids = FUEIds;
 
 	const FDualStructId AttributeKeyId;
 	const FMemberId MemberIds[3];

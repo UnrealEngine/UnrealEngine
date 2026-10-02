@@ -31,13 +31,13 @@ inline bool Track(bool bDiff, FDiffContext& Ctx, FMemberBindType Type, FMemberId
 
 // TMemberSerializer helper
 template<typename T>
-struct TStructSerializer : FBothStructId
+struct TStructSerializer : FSplitStructId
 {
 	static constexpr EMemberKind Kind = EMemberKind::Struct;
 
 	template<class Ids>
-	TStructSerializer(TCustomInit<Ids>& Init, TConstArrayView<FMemberId> Names, FBothStructId Both = GetStructBothId<Ids, T>())
-	: FBothStructId(Both)
+	TStructSerializer(TCustomInit<Ids>& Init, TConstArrayView<FMemberId> Names, FSplitStructId Both = GetStructSplitId<Ids, T>())
+	: FSplitStructId(Both)
 	{
 		Init.RegisterInnerStruct(Both, Names);
 	}
@@ -146,7 +146,7 @@ public:
 
 		if constexpr (!LeafType<InnermostType>)
 		{			
-			FBothStructId Both = {InnermostId.Get().AsStructBindId(), GetStructDeclId<Ids, InnermostType>() };
+			FSplitStructId Both = {InnermostId.Get().AsStructBindId(), GetStructDeclId<Ids, InnermostType>() };
 			InnermostSpecId = FInnerId(Both.DeclId);
 			Init.RegisterInnerStruct(Both, Names);
 		}

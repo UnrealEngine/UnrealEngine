@@ -10,7 +10,7 @@ namespace UE::Ness::StateTree
 struct FStateTreeInstanceDataBinding : ICustomBinding
 {
 	using Type = FStateTreeInstanceData;
-	using Ids = FRuntimeIds;
+	using Ids = FUEIds;
 
 	const FDualStructId StorageId;
 	const FMemberId MemberIds[1];

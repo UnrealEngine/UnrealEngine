@@ -26,17 +26,11 @@ using RangeBind = typename TRangeBind<T>::Type;
 template<typename T>
 struct TCustomBind { using Type = void; };
 
-template<typename T, class Runtime>
-struct TExternallyBound : std::false_type {};
-
-template<class T>
-struct TCustomDeltaBind { using Type = void; };
-
 template<typename T>
 using CustomBind = typename TCustomBind<T>::Type;
 
-template<typename T>
-using CustomDeltaBind = typename TCustomDeltaBind<T>::Type;
+template<typename T, class Runtime>
+struct TExternallyBound : std::false_type {};
 
 template<typename T>
 struct TOccupancyOf
@@ -125,9 +119,9 @@ FType IndexStructName()
 }
 
 template<class Ids, class Typename>
-FBothStructId IndexStructBothId(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>())
+FSplitStructId IndexStructSplitId(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>())
 {	
-	FBothStructId Out;
+	FSplitStructId Out;
 	Out.DeclId = FDeclId(Ids::IndexStruct(DeclName));
 	Out.BindId = UpCast(Out.DeclId);
 
@@ -164,9 +158,9 @@ FBindId GetStructBindId()
 
 // Cached by function static
 template<class Ids, typename Struct>
-FBothStructId GetStructBothId()
+FSplitStructId GetStructSplitId()
 {
-	static FBothStructId Id = IndexStructBothId<Ids, TTypename<Struct>>();
+	static FSplitStructId Id = IndexStructSplitId<Ids, TTypename<Struct>>();
 	return Id;
 }
 
@@ -268,7 +262,7 @@ struct FCustomInit
 	InnerStructArray				LoweredInners;
 
 	// Only needed for inner structs that might get type-erased/lowered
-	void RegisterInnerStruct(FBothStructId InnerId, TConstArrayView<FMemberId> Names)
+	void RegisterInnerStruct(FSplitStructId InnerId, TConstArrayView<FMemberId> Names)
 	{
 		if (InnerId.IsLowered())
 		{
@@ -322,7 +316,7 @@ struct TDependent
 
 // Scoped custom binding for native type
 template<class T, class Runtime, typename CustomBinding = CustomBind<T>>
-struct TScopedStructBinding : FBothStructId, CustomBinding
+struct TScopedStructBinding : FSplitStructId, CustomBinding
 {
 	using Ids = typename Runtime::Ids;
 	using Typename = TTypename<T>;
@@ -336,19 +330,19 @@ struct TScopedStructBinding : FBothStructId, CustomBinding
 	{}
 
 	explicit TScopedStructBinding(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>()) requires (!bAlternateId)
-	: TScopedStructBinding(IndexStructBothId<Ids, Typename>(DeclName))
+	: TScopedStructBinding(IndexStructSplitId<Ids, Typename>(DeclName))
 	{}
 
 	explicit TScopedStructBinding(FDualStructId Dual)
-	: TScopedStructBinding(FBothStructId{Dual, Dual})
+	: TScopedStructBinding(FSplitStructId{Dual, Dual})
 	{}
 
-	explicit TScopedStructBinding(FBothStructId Both)
+	explicit TScopedStructBinding(FSplitStructId Both)
 	: TScopedStructBinding(Both, TCustomSpecifier<Ids, N>())
 	{}
 
-	TScopedStructBinding(FBothStructId Both, TCustomSpecifier<Ids, N>&& Init)
-	: FBothStructId(Both)
+	TScopedStructBinding(FSplitStructId Both, TCustomSpecifier<Ids, N>&& Init)
+	: FSplitStructId(Both)
 	, CustomBinding(/* out */ Init)
 	{
 		checkf(N > 0 && CustomBinding::MemberIds[N - 1] != FMemberId{},
@@ -402,17 +396,17 @@ struct TScopedStructBinding : FBothStructId, CustomBinding
 
 // Specialization for schemabound structs
 template<class T, class Runtime>
-struct TScopedStructBinding<T, Runtime, void> : FBothStructId
+struct TScopedStructBinding<T, Runtime, void> : FSplitStructId
 {
 	using Ids = typename Runtime::Ids;
 	using Typename = TTypename<T>;
 
 	explicit TScopedStructBinding(FDualStructId Dual)
-	: TScopedStructBinding(FBothStructId{Dual, Dual})
+	: TScopedStructBinding(FSplitStructId{Dual, Dual})
 	{}
 
-	TScopedStructBinding(FBothStructId Both = IndexStructBothId<Ids, Typename>() )
-	: FBothStructId(Both)
+	TScopedStructBinding(FSplitStructId Both = IndexStructSplitId<Ids, Typename>() )
+	: FSplitStructId(Both)
 	{
 		if constexpr (StaticArray<T>)
 		{
@@ -441,7 +435,7 @@ struct TScopedEnumDeclaration
 };
 
 template<class Struct, typename CustomBinding, class Runtime>
-FBothStructId BindCustomStructOnce()
+FSplitStructId BindCustomStructOnce()
 {
 	static TScopedStructBinding<Struct, Runtime, CustomBinding> Instance;
 	return Instance;
@@ -452,7 +446,7 @@ FBothStructId BindCustomStructOnce()
 inline constexpr FMemberBindType DefaultStructBindType = FMemberBindType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0});
 inline constexpr FMemberBindType SuperStructBindType = FMemberBindType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 1});
 
-inline FMemberBindType BindInnerStruct(FOptionalInnerId& OutBindId, FMemberSpec& OutSpec, FBothStructId Both)
+inline FMemberBindType BindInnerStruct(FOptionalInnerId& OutBindId, FMemberSpec& OutSpec, FSplitStructId Both)
 {
 	OutBindId = FInnerId(Both.BindId);
 	OutSpec = FMemberSpec(Both.DeclId);
@@ -469,7 +463,7 @@ inline FMemberBindType BindInnerLeaf(FOptionalInnerId& OutId, FMemberSpec& OutSp
 template<typename Struct, class Ids>
 FMemberBindType BindInnermostType(FOptionalInnerId& OutBindId, FMemberSpec& OutSpec)
 {
-	return BindInnerStruct(OutBindId, OutSpec, GetStructBothId<Ids, Struct>());
+	return BindInnerStruct(OutBindId, OutSpec, GetStructSplitId<Ids, Struct>());
 }
 
 template<Arithmetic Type, class Ids>
@@ -583,10 +577,10 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 	FMemberBinding Out(Offset);
 	if constexpr (!std::is_void_v<CustomBinding>)
 	{
-		FBothStructId Both;  
+		FSplitStructId Both;  
 		if constexpr (TExternallyBound<Type, Runtime>::value)
 		{
-			Both = IndexStructBothId<Ids, TTypename<Type>>();
+			Both = IndexStructSplitId<Ids, TTypename<Type>>();
 			check(Runtime::GetCustoms().FindStruct(Both.BindId) != nullptr);
 		}
 		else
@@ -613,7 +607,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 		}
 		else
 		{
-			FBothStructId Both = GetStructBothId<typename Runtime::Ids, Type>();
+			FSplitStructId Both = GetStructSplitId<typename Runtime::Ids, Type>();
 			Out.InnermostType = BindInnerStruct(Out.InnermostId, OutSpec, Both);
 		}
 	}
@@ -646,7 +640,7 @@ FEnumId DeclareNativeEnum(FEnumDeclarations& Out, ELeafWidth Width)
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<class Ctti, class Runtime>
-void BindNativeStruct(FSchemaBindings& Out, FBothStructId Both, EMemberPresence Occupancy)
+void BindNativeStruct(FSchemaBindings& Out, FSplitStructId Both, EMemberPresence Occupancy)
 {
 	using Ids = Runtime::Ids;
 	using SuperType = typename Ctti::Super;
@@ -681,7 +675,7 @@ void BindNativeStruct(FSchemaBindings& Out, FBothStructId Both, EMemberPresence 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<StaticArray Array, class Runtime>
-void BindNativeArray(FSchemaBindings& Out, FBothStructId Both)
+void BindNativeArray(FSchemaBindings& Out, FSplitStructId Both)
 {
 	using T = typename TStaticArrayTrait<Array>::ElementType;
 	static constexpr uint64 N = TStaticArrayTrait<Array>::Extent;

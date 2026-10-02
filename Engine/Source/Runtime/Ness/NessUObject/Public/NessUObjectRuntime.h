@@ -304,7 +304,7 @@ FScopeId GetUEModule(Typename)
 	return NoId;
 }
 
-struct FRuntimeIds
+struct FUEIds
 {
 	static FNameId				IndexName(FAnsiStringView Name)						{ return GUE.Names.MakeName(FName(Name)); }
 	static FMemberId			IndexMember(FAnsiStringView Name)					{ return GUE.Names.NameMember(FName(Name)); }
@@ -325,20 +325,13 @@ struct FRuntimeIds
 
 struct FDefaultRuntime
 {
-	using Ids = FRuntimeIds;
+	using Ids = FUEIds;
 	template<class T> using CustomBindings = TCustomBind<T>;
 
 	static FEnumDeclarations&	GetEnums()			{ return GUE.Enums; }
 	static FSchemaBindings&		GetSchemas()		{ return GUE.Schemas; }
 	static FCustomBindings&		GetCustoms()		{ return GUE.Customs; }
 	static IDefaultStructs*		GetDefaults()		{ return nullptr; }
-};
-
-struct FDeltaRuntime : FDefaultRuntime
-{
-	template<class T> using CustomBindings = TCustomDeltaBind<T>;
-
-	static IDefaultStructs*		GetDefaults()		{ return &GUE.Defaults; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -348,7 +341,7 @@ static constexpr ESizeType DefaultRangeMax = RangeSizeOf(FDefaultAllocator::Size
 inline FMemberSpec DefaultRangeOf(FMemberSpec Item) { return FMemberSpec(DefaultRangeMax, Item); }
 
 template<uint32 N>
-using TPropertySpecifier = TCustomSpecifier<FRuntimeIds, N>;
+using TPropertySpecifier = TCustomSpecifier<FUEIds, N>;
 
 // Default runtime scope to declare a ctti reflected native enum
 template<typename Enum, EEnumMode Mode>
@@ -392,7 +385,7 @@ struct TUEnumAsByteBinding : ICustomBinding
 
 	TUEnumAsByteBinding(TPropertySpecifier<1>& Spec)
 	: MemberIds{GUE.Members.Value}
-	, EnumId(GetEnumId<FRuntimeIds, E>())
+	, EnumId(GetEnumId<FUEIds, E>())
 	{
 		static_assert(sizeof(Type) == 1);
 		Spec.Members[0] = FMemberSpec(ELeafType::Enum, ELeafWidth::B8, EnumId);

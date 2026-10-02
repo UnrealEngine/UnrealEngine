@@ -13,7 +13,7 @@ namespace
 {
 
 template<EPropertyKind KeyKind, EPropertyKind ValueKind>
-FRefCountedItemRangeBinding* New3(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+FRefCountedItemRangeBinding* New3(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
 {
 	if (BothMap == nullptr) // Freezable maps aren't delta serialized
 	{
@@ -39,7 +39,7 @@ FRefCountedItemRangeBinding* New3(FMapProperty* Property, FMapMemberBindings Mem
 }
 
 template<EPropertyKind KeyKind>
-FRefCountedItemRangeBinding* New2(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+FRefCountedItemRangeBinding* New2(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
 {
 	switch (GetPropertyKind(Members.Value))
 	{
@@ -58,7 +58,7 @@ FRefCountedItemRangeBinding* New2(FMapProperty* Property, FMapMemberBindings Mem
 
 } // anonymous namespace
 
-FRefCountedItemRangeBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+FRefCountedItemRangeBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
 {
 	switch (GetPropertyKind(Members.Key))
 	{
@@ -101,12 +101,12 @@ FBindId BindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FMapProperty*
 	const FConcreteTypenameId MapTypename = bOverridable ? GUE.Typenames.OverridableMap : GUE.Typenames.Map;
 
 	// Index custom delta binding struct name
-	FBothStructId BothMap;
+	FSplitStructId BothMap;
 	TArray<FInnerStruct, TInlineAllocator<4>> Inners;
 	if (Members.Key.RangeBindings.Num() + Members.Value.RangeBindings.Num() > 0)
 	{
-		FBothType BothKey = Members.Key.IndexParameterName(GUE.Names);
-		FBothType BothValue = Members.Value.IndexParameterName(GUE.Names);
+		FSplitType BothKey = Members.Key.IndexParameterName(GUE.Names);
+		FSplitType BothValue = Members.Value.IndexParameterName(GUE.Names);
 		checkf(BothKey.IsLowered() || BothValue.IsLowered(), TEXT("Key or Value is range-bound and should be type-erased / lowered"));
 		FType BindParams[2] = {BothKey.BindType, BothValue.BindType};
 		FType DeclParams[2] = {BothKey.DeclType, BothValue.DeclType};
@@ -193,8 +193,8 @@ FBindId FPairBindings::BindImpl(FMemberBinding Key, FMemberBinding Value)
 
 	// Index names, can be optimized by checking if KeyParam / BindParam IsLowered()
 	// or better checking if either one of them is a range
-	FBothType KeyParam = Key.IndexParameterName(GUE.Names);
-	FBothType ValueParam = Value.IndexParameterName(GUE.Names);
+	FSplitType KeyParam = Key.IndexParameterName(GUE.Names);
+	FSplitType ValueParam = Value.IndexParameterName(GUE.Names);
 	FType BindParams[2] = { KeyParam.BindType, ValueParam.BindType };
 	FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, BindParams)) };
 	FBindId BindId = GUE.Names.IndexBindId(BindType);

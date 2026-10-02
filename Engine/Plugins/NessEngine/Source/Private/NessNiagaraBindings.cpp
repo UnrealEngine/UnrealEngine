@@ -32,7 +32,7 @@ namespace UE::Ness::Niagara
 struct FNiagaraTypeDefinitionBinding : ICustomBinding
 {
 	using Type = FNiagaraTypeDefinition;
-	using Ids = FRuntimeIds;
+	using Ids = FUEIds;
 	using FUnderlyingType = FNiagaraTypeDefinition::FUnderlyingType;
 	using FTypeFlags = FNiagaraTypeDefinition::FTypeFlags;
 
@@ -81,7 +81,7 @@ struct FNiagaraTypeDefinitionBinding : ICustomBinding
 // Custom bind FNiagaraTypeDefinitionHandle to Save and Load as a FNiagaraTypeDefinition
 struct FNiagaraTypeDefinitionHandleBinding : ICustomBinding
 {
-	using Ids = FRuntimeIds;
+	using Ids = FUEIds;
 	using Type = FNiagaraTypeDefinitionHandle;
 	const FDualStructId NiagaraTypeDefinitionId;
 	const FMemberId MemberIds[1];

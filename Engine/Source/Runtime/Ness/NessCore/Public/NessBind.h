@@ -220,7 +220,7 @@ UE_API FStructMemberBinding GetInnerStruct(FRangeMemberBinding In); // @pre In.I
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FBothStructId
+struct FSplitStructId
 {
 	FBindId					BindId;
 	FDeclId					DeclId;
@@ -559,7 +559,7 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FBothType
+struct FSplitType
 {
 	FType		BindType;
 	FType		DeclType;
@@ -582,7 +582,7 @@ struct FMemberBinding
 	TConstArrayView<FRangeBinding>	RangeBindings;		// Non-empty -> Range
 
 	// @pre InnermostId isn't type-erased / lowered
-	UE_API FBothType				IndexParameterName(FIdIndexerBase& Ids) const;
+	UE_API FSplitType				IndexParameterName(FIdIndexerBase& Ids) const;
 };
 
 class FSchemaBindings

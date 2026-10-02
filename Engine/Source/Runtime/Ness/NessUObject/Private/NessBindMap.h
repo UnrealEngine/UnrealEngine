@@ -340,7 +340,7 @@ struct FRefCountedMapBinding
 };
 
 // Constructs the per-key/value-shape range or custom binding for a map property.
-FRefCountedItemRangeBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FBothStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
+FRefCountedItemRangeBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
 
 // Finds or creates the custom delta binding for a map property in Cache.
 // Overridable maps use a distinct typename, an extra Modify member and no zeroed defaults.

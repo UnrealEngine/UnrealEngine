@@ -12,7 +12,7 @@ namespace UE::Ness
 {
 
 enum class EPropertyKind : uint8;
-struct FBothStructId;
+struct FSplitStructId;
 struct FMemberBinding;
 struct FRefCountedCustomBinding;
 
@@ -22,9 +22,9 @@ class FSetBindings
 	TMap<FBindId, TUniquePtr<FRefCountedCustomBinding>>	Bindings;
 
 	template<EPropertyKind ItemKind>
-	FRefCountedCustomBinding* BindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both);
+	FRefCountedCustomBinding* BindNew(FSetProperty* Property, FMemberBinding Elem, FSplitStructId Both);
 
-	FRefCountedCustomBinding* DeltaBindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both);
+	FRefCountedCustomBinding* DeltaBindNew(FSetProperty* Property, FMemberBinding Elem, FSplitStructId Both);
 
 public:
 	~FSetBindings();

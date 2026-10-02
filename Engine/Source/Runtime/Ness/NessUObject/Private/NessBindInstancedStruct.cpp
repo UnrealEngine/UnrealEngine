@@ -126,7 +126,7 @@ bool FInstancedStructContainerItemBinding::Diff(const FInstancedStructContainerI
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FInstancedStructContainerBinding::FInstancedStructContainerBinding(TPropertySpecifier<2>& Spec)
-	: IItemRangeBinding(FRuntimeIds::IndexTypename(ToAnsiView(RangeBindName)))
+	: IItemRangeBinding(FUEIds::IndexTypename(ToAnsiView(RangeBindName)))
 	, MemberIds{ GUE.Members.Type, GUE.Members.Items }
 	, TypeSerializer(Spec, FDualStructId(GUE.Structs.InstancedStructTypeHandle))
 {

@@ -512,7 +512,7 @@ FBindId FOverridableArrayBindings::Bind(FArrayProperty* Property, FMemberBinding
 
 	check(Info.IsTrivial());
 
-	FBothType Param = InnerBinding.IndexParameterName(GUE.Names);
+	FSplitType Param = InnerBinding.IndexParameterName(GUE.Names);
 	FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.BindType, 1))) };
 	FBindId BindId = GUE.Names.IndexBindId(BindType);
 

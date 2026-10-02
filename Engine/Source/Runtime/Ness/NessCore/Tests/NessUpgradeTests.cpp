@@ -73,13 +73,6 @@ struct FDefaultRuntime
 	static FCustomBindings&			GetCustoms()		{ return GCustoms; }
 };
 
-struct FDeltaRuntime : FDefaultRuntime
-{
-	template<class T> using CustomBindings = TCustomDeltaBind<T>;
-
-	static FCustomBindings&			GetCustoms()		{ return GDeltaCustoms; }
-};
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FUnboundDeclarations : IDeclarations

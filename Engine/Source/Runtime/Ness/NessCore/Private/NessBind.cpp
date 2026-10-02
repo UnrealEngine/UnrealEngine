@@ -421,7 +421,7 @@ inline FType IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOptional
 	return Ids.MakeLeafParameter(Leaf);
 }
 
-FBothType FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
+FSplitType FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
 {
 	FType BindType = IndexInnermost(Ids, InnermostType, InnermostId);
 	FType DeclType = BindType;

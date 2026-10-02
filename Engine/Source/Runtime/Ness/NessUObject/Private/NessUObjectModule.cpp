@@ -405,7 +405,7 @@ struct FNessBindingScope
 	TScopedStructBinding<FPropertyBagContainerTypes, FDefaultRuntime> PropertyBagContainerTypes{GUE.Structs.PropertyBagContainerTypes};
 	TScopedStructBinding<FPropertyBagMeta, FDefaultRuntime> PropertyBagMeta{GUE.Structs.PropertyBagMeta};
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
-	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast{FBothStructId{GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate}};
+	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast{FSplitStructId{GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate}};
 
 	// FText: a top-level binding at GUE.Structs.Text saving one dynamic-struct payload, dispatched to one of the per-kind bindings below.
 	TScopedEnumDeclaration<ERoundingMode, EEnumMode::Flat, FDefaultRuntime> RoundingMode;

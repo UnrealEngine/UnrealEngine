@@ -39,7 +39,6 @@ static FDebugIds					GDebug(GNames);
 static FEnumDeclarations			GEnums(GDebug);
 static FSchemaBindings				GSchemas(GDebug);
 static FCustomBindingsBottom		GCustoms(GDebug);
-static FCustomBindingsOverlay		GDeltaCustoms(GCustoms);
 
 struct FRuntimeIds
 {
@@ -68,15 +67,6 @@ struct FDefaultRuntime
 	static FEnumDeclarations&		GetEnums()			{ return GEnums; }
 	static FSchemaBindings&			GetSchemas()		{ return GSchemas; }
 	static FCustomBindings&			GetCustoms()		{ return GCustoms; }
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-struct FDeltaRuntime : FDefaultRuntime
-{
-	template<class T> using CustomBindings = TCustomDeltaBind<T>;
-
-	static FCustomBindings&			GetCustoms()		{ return GDeltaCustoms; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -158,14 +148,14 @@ FBatchSaver::FBatchSaver(const FCustomBindings& Underlay)
 template<class T>
 void FBatchSaver::Save(T&& Object) 
 {
-	FBothStructId Id = IndexStructBothId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
+	FSplitStructId Id = IndexStructSplitId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
 	SavedObjects.Emplace(Id.DeclId, SaveStruct(&Object, Id.BindId, {{GSchemas, Customs}, Scratch}));
 }
 
 template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
-	FBothStructId Id = IndexStructBothId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
+	FSplitStructId Id = IndexStructSplitId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
 	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, FBaseline(&Default), Id.BindId, {{GSchemas, Customs}, Scratch}))
 	{
 		SavedObjects.Emplace(Id.DeclId, MoveTemp(Delta));
@@ -1308,7 +1298,7 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::UE::Ness::Core", 
 	SECTION("TSetDelta")
 	{
 		TScopedDefaultStructBinding<FInt> Int;
-		TScopedStructBinding<FSets, FDeltaRuntime> Sets;
+		TScopedDefaultStructBinding<FSets> Sets;
 		Run([](FBatchSaver& Batch)
 			{
 				Batch.Save(FSets{});
@@ -1330,7 +1320,7 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::UE::Ness::Core", 
 				CHECK(Same<ECompare::Content>(Batch.Load(Default), FSets{})); // Wipe
 				CHECK(Same<ECompare::Content>(Batch.Load(Default), FSets{{'a'}, {{0,1,2}}, {{2}}, {}})); // Mixed changes
 			},
-			GDeltaCustoms);
+			GCustoms);
 	}
 
 	SECTION("TMapDelta")
@@ -1342,7 +1332,7 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::UE::Ness::Core", 
 		TScopedDefaultStructBinding<TPair<int, TArray<char>>> IntStringPair;
 		TScopedDefaultStructBinding<TPair<FInt, FNDC>> IntNDCPair;
 		TScopedDefaultStructBinding<TPair<FString, FString>> StrStrPair;
-		TScopedStructBinding<FMaps, FDeltaRuntime> Maps;
+		TScopedDefaultStructBinding<FMaps> Maps;
 
 		Run([](FBatchSaver& Batch)
 			{
@@ -1362,7 +1352,7 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::UE::Ness::Core", 
 				CHECK(Same<ECompare::Content>(Batch.Load<FMaps>(), FMaps{})); // Wipe defaults
 				CHECK(Same<ECompare::Content>(Batch.Load(Default), Changes));
 			},
-			GDeltaCustoms);
+			GCustoms);
 	}
 
 	SECTION("Transform")
