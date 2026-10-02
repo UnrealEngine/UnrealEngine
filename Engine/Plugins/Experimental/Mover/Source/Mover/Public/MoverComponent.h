@@ -66,9 +66,6 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMover_OnGameplayTagAdded, const 
 // bIsExternalTag is true if the tag was removed via RemoveGameplayTag rather than from within the simulation.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMover_OnGameplayTagRemoved, const FGameplayTag&, Tag, const FMoverEventContext&, EventContext, bool, bIsExternalTag);
 
-// Fired after a transition has been triggered.
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMover_OnTransitionTriggered, const UBaseMovementModeTransition*, ModeTransition);
-
 // Fired after a frame has been finalized. This may be a resimulation or not. No changes to state are possible. Guaranteed to be on the game thread.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnPostFinalize, const FMoverSyncState&, SyncState, const FMoverAuxStateContext&, AuxState);
 
@@ -141,10 +138,6 @@ public:
 	// Broadcast when a gameplay tag is no longer active, whether driven by the simulation internally or removed externally via RemoveGameplayTag. Fired on the game thread.
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnGameplayTagRemoved OnGameplayTagRemoved;
-
-	// Broadcast when a Transition has been triggered.
-	UPROPERTY(BlueprintAssignable, Category = Mover)
-	FMover_OnTransitionTriggered OnMovementTransitionTriggered;
 
 	// Broadcast after each finalized simulation frame, after the state is finalized. (Game thread only)
 	UPROPERTY(BlueprintAssignable, Category = Mover)
