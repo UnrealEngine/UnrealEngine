@@ -121,6 +121,9 @@ namespace Chaos
 		static float ScreenTextScale = 1.f;
 		static FAutoConsoleVariableRef CVarClothVizScreenTextScale(TEXT("p.ChaosClothVisualization.ScreenTextScale"), ScreenTextScale, TEXT("Font scale of the visualization texts drawn at a fixed position on the screen (default: 1)."));
 
+		static float GravityScale = 1.f;
+		static FAutoConsoleVariableRef CVarClothVizGravityScale(TEXT("p.ChaosClothVisualization.GravityScale"), GravityScale, TEXT("Length scale of the debug drawn gravity vector (default: 1)."));
+
 		static const TCHAR* const ShowChaosClothName = TEXT("ChaosCloth");
 		static TCustomShowFlag<> ShowChaosCloth(ShowChaosClothName, true /*DefaultEnabled*/, SFG_Developer, LOCTEXT("ShowChaosCloth", "Chaos Cloth"));  // Viewport toggle for the visualization screen texts
 
@@ -1580,7 +1583,8 @@ namespace Chaos
 		}
 
 		// Draw gravity
-		constexpr FReal GravityVectorLengthMultiplier = 0.01; // Make the vector smaller
+		constexpr FReal DefaultGravityVectorLengthMultiplier = 0.01;  // Make the vector smaller
+		const FReal GravityVectorLengthMultiplier = DefaultGravityVectorLengthMultiplier * Private::GravityScale;
 		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
 		{
 			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
