@@ -1515,7 +1515,8 @@ void FWindowsMessageInputDevice::SendPlatformInputEvents()
 {
 	// PLATFORM-channel raw-input upkeep. The pump (FGenericPlatformInputPump::PollAllDevices) scopes this
 	// call to the Platform channel, so with the input thread on, the raw mouse events emitted here route to
-	// the platform consumer and reach Slate from ProcessPlatformInputEvents (FSlateApplication::TickPlatform).
+	// the platform consumer and reach Slate from the ProcessPlatformInputEvents drain that follows the poll in
+	// FSlateApplication::PollGameDeviceState, ahead of FinishedInputThisFrame and the world tick.
 	// Refresh the worker-thread-vs-game-thread raw input registration if the CVar changed, then drain
 	// whatever raw mouse input the worker thread has accumulated.
 	if (WindowsApplication.IsUsingHighPrecisionMouseMode() &&
