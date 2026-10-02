@@ -7170,6 +7170,24 @@ void UMaterialExpressionSetMaterialAttributes::PostEditChangeProperty(FPropertyC
 	Super::PostEditChangeProperty( PropertyChangedEvent );
 }
 
+void UMaterialExpressionSetMaterialAttributes::PostLoad()
+{
+	Super::PostLoad();
+
+	// Repair serialized attributes: assets can be saved with the input pins out of sync with the attribute list, and consumers index Inputs[PinIndex + 1]
+	if (Inputs.Num() != AttributeSetTypes.Num() + 1)
+	{
+		UE_LOGF(LogMaterial, Warning, "%ls: input pins (%d) did not match the attribute list (%d) and were rebuilt; check connections to this node.", *GetPathName(), Inputs.Num(), AttributeSetTypes.Num());
+		Inputs.SetNum(AttributeSetTypes.Num() + 1);
+	}
+
+	// Make sure all inputs have up to date display names
+	for (int32 i = 1; i < Inputs.Num(); ++i)
+	{
+		Inputs[i].InputName = FName(*FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeSetTypes[i - 1], Material).ToString());
+	}
+}
+
 int32 UMaterialExpressionSetMaterialAttributes::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	// Use the new base color as preview if specified

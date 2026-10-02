@@ -29,6 +29,7 @@ class UMaterialExpressionSetMaterialAttributes : public UMaterialExpression
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostLoad() override;
 #endif
 	//~ End UObject Interface
 
