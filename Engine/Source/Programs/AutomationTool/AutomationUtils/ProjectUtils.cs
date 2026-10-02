@@ -457,7 +457,24 @@ namespace AutomationTool
 					Logger.LogDebug("  {Filename}", Filename);
 				}
 
-				CompileAndLoadTargetsAssembly(Properties, TargetsDllFilename, TargetScripts);
+				// Check if the scripts require compilation
+				bool DoNotCompile = false;
+
+				if (!CommandUtils.IsBuildMachine && !CheckIfScriptAssemblyIsOutOfDate(TargetsDllFilename, TargetScripts))
+				{
+					Logger.LogDebug("Targets DLL {Filename} is up to date.", TargetsDllFilename);
+					DoNotCompile = true;
+				}
+				if (!DoNotCompile && CommandUtils.FileExists_NoExceptions(TargetsDllFilename.FullName))
+				{
+					if (!CommandUtils.DeleteFile_NoExceptions(TargetsDllFilename.FullName, true))
+					{
+						DoNotCompile = true;
+						Logger.LogDebug("Could not delete {TargetsDllFilename} assuming it is up to date and reusable for a recursive UAT call.", TargetsDllFilename);
+					}
+				}
+
+				CompileAndLoadTargetsAssembly(Properties, TargetsDllFilename, DoNotCompile, TargetScripts);
 			}
 		}
 
@@ -466,8 +483,9 @@ namespace AutomationTool
 		/// </summary>
 		/// <param name="Properties"></param>
 		/// <param name="TargetsDllFilename"></param>
+		/// <param name="DoNotCompile"></param>
 		/// <param name="TargetScripts"></param>
-		private static void CompileAndLoadTargetsAssembly(ProjectProperties Properties, FileReference TargetsDllFilename, List<FileReference> TargetScripts)
+		private static void CompileAndLoadTargetsAssembly(ProjectProperties Properties, FileReference TargetsDllFilename, bool DoNotCompile, List<FileReference> TargetScripts)
 		{
 			Properties.TargetScripts = new List<FileReference>(TargetScripts);
 
@@ -478,7 +496,7 @@ namespace AutomationTool
 						typeof(UnrealBuildTool.PlatformExports).Assembly.Location
 					};
 			List<string> PreprocessorDefinitions = RulesAssembly.GetPreprocessorDefinitions();
-			Assembly TargetsDLL = DynamicCompilation.CompileAndLoadAssembly(TargetsDllFilename, new HashSet<FileReference>(TargetScripts), Log.Logger, ReferencedAssemblies, PreprocessorDefinitions);
+			Assembly TargetsDLL = DynamicCompilation.CompileAndLoadAssembly(TargetsDllFilename, new HashSet<FileReference>(TargetScripts), Log.Logger, ReferencedAssemblies, PreprocessorDefinitions, DoNotCompile);
 			Type[] AllCompiledTypes = TargetsDLL.GetTypes();
 			foreach (Type TargetType in AllCompiledTypes)
 			{
@@ -508,6 +526,35 @@ namespace AutomationTool
 					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// Checks if any of the script files in newer than the generated assembly.
+		/// </summary>
+		/// <param name="TargetsDllFilename"></param>
+		/// <param name="TargetScripts"></param>
+		/// <returns>True if the generated assembly is out of date.</returns>
+		private static bool CheckIfScriptAssemblyIsOutOfDate(FileReference TargetsDllFilename, List<FileReference> TargetScripts)
+		{
+			bool bOutOfDate = false;
+			FileInfo AssemblyInfo = new FileInfo(TargetsDllFilename.FullName);
+			if (AssemblyInfo.Exists)
+			{
+				foreach (FileReference ScriptFilename in TargetScripts)
+				{
+					FileInfo ScriptInfo = new FileInfo(ScriptFilename.FullName);
+					if (ScriptInfo.Exists && ScriptInfo.LastWriteTimeUtc > AssemblyInfo.LastWriteTimeUtc)
+					{
+						bOutOfDate = true;
+						break;
+					}
+				}
+			}
+			else
+			{
+				bOutOfDate = true;
+			}
+			return bOutOfDate;
 		}
 
 		/// <summary>
