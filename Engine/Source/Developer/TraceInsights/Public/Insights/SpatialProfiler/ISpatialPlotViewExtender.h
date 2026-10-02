@@ -78,6 +78,9 @@ struct UE_EXPERIMENTAL(5.8, "ISpatialPlotViewExtender API is experimental and su
 {
 	FLinearColor Color;
 	FText Label;
+
+	/** When set, the swatch renders as a gradient from Color to GradientEndColor. */
+	TOptional<FLinearColor> GradientEndColor;
 };
 
 struct UE_EXPERIMENTAL(5.8, "ISpatialPlotViewExtender API is experimental and subject to change.") FSpatialPlotLegend

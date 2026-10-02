@@ -1008,7 +1008,18 @@ int32 SSpatialPlotView::PaintLegends(const FGeometry& AllottedGeometry, const FS
 			{
 				// Color swatch
 				const float SwatchY = CursorY + (LineHeight - SwatchSize) * 0.5f;
-				FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2D(SwatchSize, SwatchSize), FSlateLayoutTransform(FVector2D(BoxX + Padding, SwatchY))), WhiteBrush, ESlateDrawEffect::None, Entry.Color);
+				if (Entry.GradientEndColor.IsSet())
+				{
+					TArray<FSlateGradientStop> SwatchStops{
+						FSlateGradientStop(FVector2D(0.0f, 0.0f), Entry.Color),
+						FSlateGradientStop(FVector2D(SwatchSize, 0.0f), Entry.GradientEndColor.GetValue())
+					};
+					FSlateDrawElement::MakeGradient(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2D(SwatchSize, SwatchSize), FSlateLayoutTransform(FVector2D(BoxX + Padding, SwatchY))), MoveTemp(SwatchStops), Orient_Vertical, ESlateDrawEffect::None);
+				}
+				else
+				{
+					FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2D(SwatchSize, SwatchSize), FSlateLayoutTransform(FVector2D(BoxX + Padding, SwatchY))), WhiteBrush, ESlateDrawEffect::None, Entry.Color);
+				}
 
 				// Label
 				const FLinearColor LabelColor(0.9f, 0.9f, 0.9f, 1.0f);
