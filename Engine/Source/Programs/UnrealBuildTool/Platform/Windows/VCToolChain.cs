@@ -2022,6 +2022,16 @@ namespace UnrealBuildTool
 					}
 					string ProfileRuntimeLib = $"clang_rt.profile{ProfileArchSuffix}.lib";
 					LinkEnvironment.Libraries.Add(FileReference.Combine(ProfileRuntimeDir, ProfileRuntimeLib));
+
+					// Export the LLVM profile entry points so the exe can flush each DLL's profile.
+					if (LinkEnvironment.bIsBuildingDLL)
+					{
+						Arguments.Add("/EXPORT:__llvm_profile_write_file");
+						Arguments.Add("/EXPORT:__llvm_profile_set_filename");
+						Arguments.Add("/EXPORT:__llvm_profile_reset_counters");
+						Arguments.Add("/EXPORT:__llvm_profile_begin_counters");
+						Arguments.Add("/EXPORT:__llvm_profile_end_counters");
+					}
 				}
 			}
 		}
