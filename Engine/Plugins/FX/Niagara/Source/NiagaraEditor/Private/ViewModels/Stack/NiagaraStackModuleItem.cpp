@@ -997,7 +997,7 @@ void UNiagaraStackModuleItem::RefreshIssues(TArray<FStackIssue>& NewIssues)
 		return;
 	}
 
-	FNiagaraStackGraphUtilities::CheckForDeprecatedScriptVersion(FunctionCallNode, GetStackEditorDataKey(), GetUpgradeVersionFix(), NewIssues);
+	const int32 UpgradeVersionIssueIndex = FNiagaraStackGraphUtilities::CheckForDeprecatedScriptVersion(FunctionCallNode, GetStackEditorDataKey(), GetUpgradeVersionFix(), NewIssues);
 
 	FVersionedNiagaraScriptData* ScriptData = FunctionCallNode->GetScriptData();
 	if (ScriptData != nullptr)
@@ -1007,64 +1007,79 @@ void UNiagaraStackModuleItem::RefreshIssues(TArray<FStackIssue>& NewIssues)
 			FText ModuleScriptDeprecationShort = LOCTEXT("ModuleScriptDeprecationShort", "Deprecated module");
 			if (CanMoveAndDelete())
 			{
-				FFormatNamedArguments Args;
-				Args.Add(TEXT("ScriptName"), FText::FromString(FunctionCallNode->GetFunctionName()));
-
+				TArray<FStackIssueFix> DeprecationFixes;
 				if (ScriptData->DeprecationRecommendation != nullptr)
 				{
-					Args.Add(TEXT("Recommendation"), FText::FromString(ScriptData->DeprecationRecommendation->GetPathName()));
-				}
-
-				if (ScriptData->DeprecationMessage.IsEmptyOrWhitespace() == false)
-				{
-					Args.Add(TEXT("Message"), ScriptData->DeprecationMessage);
-				}
-
-				FText FormatString = LOCTEXT("ModuleScriptDeprecationUnknownLong", "The script asset for the assigned module {ScriptName} has been deprecated.");
-
-				if (ScriptData->DeprecationRecommendation != nullptr &&
-					ScriptData->DeprecationMessage.IsEmptyOrWhitespace() == false)
-				{
-					FormatString = LOCTEXT("ModuleScriptDeprecationMessageAndRecommendationLong", "The script asset for the assigned module {ScriptName} has been deprecated. Reason:\n{Message}.\nSuggested replacement: {Recommendation}");
-				}
-				else if (ScriptData->DeprecationRecommendation != nullptr)
-				{
-					FormatString = LOCTEXT("ModuleScriptDeprecationLong", "The script asset for the assigned module {ScriptName} has been deprecated. Suggested replacement: {Recommendation}");
-				}
-				else if (ScriptData->DeprecationMessage.IsEmptyOrWhitespace() == false)
-				{
-					FormatString = LOCTEXT("ModuleScriptDeprecationMessageLong", "The script asset for the assigned module {ScriptName} has been deprecated. Reason:\n{Message}");
-				}
-
-				FText LongMessage = FText::Format(FormatString, Args);
-
-				int32 AddIdx = NewIssues.Add(FStackIssue(
-					EStackIssueSeverity::Warning,
-					ModuleScriptDeprecationShort,
-					LongMessage,
-					GetStackEditorDataKey(),
-					false,
-					{
+					DeprecationFixes.Add(
 						FStackIssueFix(
-							LOCTEXT("SelectNewModuleScriptFix", "Select a new module script"),
-							FStackIssueFixDelegate::CreateLambda([this]() { this->bIsModuleScriptReassignmentPending = true; })),
-						FStackIssueFix(
-							LOCTEXT("DeleteFix", "Delete this module"),
-							FStackIssueFixDelegate::CreateLambda([this]() { this->Delete(); }))
-					}));
-
-				if (ScriptData->DeprecationRecommendation != nullptr)
-				{
-					NewIssues[AddIdx].InsertFix(0,
-						FStackIssueFix(
-						LOCTEXT("SelectNewModuleScriptFixUseRecommended", "Use recommended replacement and keep a disabled backup"),
-						FStackIssueFixDelegate::CreateLambda([this]() 
-						{
-								if (DeprecationDelegate.IsBound())
+							LOCTEXT("SelectNewModuleScriptFixUseRecommended", "Use recommended replacement and keep a disabled backup"),
+							FStackIssueFixDelegate::CreateLambda(
+								[this]()
 								{
-									DeprecationDelegate.Execute(this);
+									if (DeprecationDelegate.IsBound())
+									{
+										DeprecationDelegate.Execute(this);
+									}
 								}
-						})));
+							)
+						)
+					);
+				}
+				DeprecationFixes.Add(
+					FStackIssueFix(
+						LOCTEXT("SelectNewModuleScriptFix", "Select a new module script"),
+						FStackIssueFixDelegate::CreateLambda([this]() { this->bIsModuleScriptReassignmentPending = true; })
+					)
+				);
+				DeprecationFixes.Add(
+					FStackIssueFix(
+						LOCTEXT("DeleteFix", "Delete this module"),
+						FStackIssueFixDelegate::CreateLambda([this]() { this->Delete(); })
+					)
+				);
+
+				// Fold into the upgrade issue rather than raising a second warning; rebuilt as non-dismissible so the deprecation can't be hidden.
+				if (UpgradeVersionIssueIndex != INDEX_NONE)
+				{
+					const FStackIssue& UpgradeVersionIssue = NewIssues[UpgradeVersionIssueIndex];
+					TArray<FStackIssueFix> MergedFixes = UpgradeVersionIssue.GetFixes();
+					MergedFixes.Append(DeprecationFixes);
+					FText MergedLongDescription = FText::Format(LOCTEXT("ModuleScriptDeprecationWithUpgradeLong", "The script asset for the assigned module {0} has been deprecated.\n\n{1}"), FText::FromString(FunctionCallNode->GetFunctionName()), UpgradeVersionIssue.GetLongDescription());
+					NewIssues[UpgradeVersionIssueIndex] = FStackIssue(EStackIssueSeverity::Warning, UpgradeVersionIssue.GetShortDescription(), MergedLongDescription, GetStackEditorDataKey(), false, MergedFixes);
+				}
+				else
+				{
+					FFormatNamedArguments Args;
+					Args.Add(TEXT("ScriptName"), FText::FromString(FunctionCallNode->GetFunctionName()));
+
+					if (ScriptData->DeprecationRecommendation != nullptr)
+					{
+						Args.Add(TEXT("Recommendation"), FText::FromString(ScriptData->DeprecationRecommendation->GetPathName()));
+					}
+
+					if (ScriptData->DeprecationMessage.IsEmptyOrWhitespace() == false)
+					{
+						Args.Add(TEXT("Message"), ScriptData->DeprecationMessage);
+					}
+
+					FText FormatString = LOCTEXT("ModuleScriptDeprecationUnknownLong", "The script asset for the assigned module {ScriptName} has been deprecated.");
+
+					if (ScriptData->DeprecationRecommendation != nullptr &&
+						ScriptData->DeprecationMessage.IsEmptyOrWhitespace() == false)
+					{
+						FormatString = LOCTEXT("ModuleScriptDeprecationMessageAndRecommendationLong", "The script asset for the assigned module {ScriptName} has been deprecated. Reason:\n{Message}.\nSuggested replacement: {Recommendation}");
+					}
+					else if (ScriptData->DeprecationRecommendation != nullptr)
+					{
+						FormatString = LOCTEXT("ModuleScriptDeprecationLong", "The script asset for the assigned module {ScriptName} has been deprecated. Suggested replacement: {Recommendation}");
+					}
+					else if (ScriptData->DeprecationMessage.IsEmptyOrWhitespace() == false)
+					{
+						FormatString = LOCTEXT("ModuleScriptDeprecationMessageLong", "The script asset for the assigned module {ScriptName} has been deprecated. Reason:\n{Message}");
+					}
+
+					FText LongMessage = FText::Format(FormatString, Args);
+					NewIssues.Add(FStackIssue(EStackIssueSeverity::Warning, ModuleScriptDeprecationShort, LongMessage, GetStackEditorDataKey(), false, DeprecationFixes));
 				}
 			}
 			else

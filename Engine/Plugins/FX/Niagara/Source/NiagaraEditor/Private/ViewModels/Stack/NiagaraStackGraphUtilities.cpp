@@ -644,8 +644,10 @@ FText GetChangelistText(FNiagaraVersionedObject* VersionedObject, const FNiagara
 	return Result;
 }
 
-void FNiagaraStackGraphUtilities::CheckForDeprecatedScriptVersion(UNiagaraNodeFunctionCall* InputFunctionCallNode, const FString& StackEditorDataKey, UNiagaraStackEntry::FStackIssueFixDelegate VersionUpgradeFix, TArray<UNiagaraStackEntry::FStackIssue>& OutIssues)
+int32 FNiagaraStackGraphUtilities::CheckForDeprecatedScriptVersion(UNiagaraNodeFunctionCall* InputFunctionCallNode, const FString& StackEditorDataKey, UNiagaraStackEntry::FStackIssueFixDelegate VersionUpgradeFix, TArray<UNiagaraStackEntry::FStackIssue>& OutIssues)
 {
+	int32 UpgradeVersionIssueIndex = INDEX_NONE;
+
 	// Generate an issue if the script version is out of date
 	if (InputFunctionCallNode->FunctionScript && InputFunctionCallNode->FunctionScript->IsVersioningEnabled() && VersionUpgradeFix.IsBound())
 	{
@@ -660,6 +662,10 @@ void FNiagaraStackGraphUtilities::CheckForDeprecatedScriptVersion(UNiagaraNodeFu
 			
 			FText ChangelistDescriptions = GetChangelistText(InputFunctionCallNode->FunctionScript, ReferencedVersion, ExposedVersion);
 			FText DeprecationDescription = ScriptData->bDeprecated && !ScriptData->DeprecationMessage.IsEmpty() ? FText::Format(LOCTEXT("DeprecatedScriptVersionMessage", "\n\nDeprecation message:\n{0}"), ScriptData->DeprecationMessage) : FText();
+			if (ScriptData->bDeprecated && ScriptData->DeprecationRecommendation != nullptr)
+			{
+				DeprecationDescription = FText::Format(LOCTEXT("DeprecatedScriptVersionRecommendation", "{0}\n\nSuggested replacement: {1}"), DeprecationDescription, FText::FromString(ScriptData->DeprecationRecommendation->GetPathName()));
+			}
 			FText LongDescription = FText::Format(LOCTEXT("DeprecatedVersionFormat", "This script has a newer version available.\nYou can upgrade now, but major version upgrades can sometimes come with breaking changes! So check that everything is still working as expected afterwards.{0}{1}"),
 				DeprecationDescription,
 				ChangelistDescriptions.IsEmpty() ? FText() : FText::Format(LOCTEXT("DeprecatedVersionFormatChanges", "\n\nVersion change description:\n{0}"), ChangelistDescriptions));
@@ -671,7 +677,7 @@ void FNiagaraStackGraphUtilities::CheckForDeprecatedScriptVersion(UNiagaraNodeFu
                 StackEditorDataKey,
                 true,
                 Fixes);
-			OutIssues.Add(UpgradeVersion);
+			UpgradeVersionIssueIndex = OutIssues.Add(UpgradeVersion);
 		}
 	}
 
@@ -709,6 +715,8 @@ void FNiagaraStackGraphUtilities::CheckForDeprecatedScriptVersion(UNiagaraNodeFu
                     true);
 		OutIssues.Add(PythonLog);
 	}
+
+	return UpgradeVersionIssueIndex;
 }
 
 void FNiagaraStackGraphUtilities::CheckForDeprecatedEmitterVersion(TSharedPtr<FNiagaraEmitterViewModel> ViewModel, const FString& StackEditorDataKey, UNiagaraStackEntry::FStackIssueFixDelegate VersionUpgradeFix, TArray<UNiagaraStackEntry::FStackIssue>& OutIssues)
