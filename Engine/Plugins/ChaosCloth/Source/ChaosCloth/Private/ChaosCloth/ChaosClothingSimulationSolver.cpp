@@ -86,10 +86,6 @@ FAutoConsoleVariableRef CVarClothSolverDisableTimeDependentNumIterations(TEXT("p
 FAutoConsoleVariableRef CVarClothSolverUseVelocityScale(TEXT("p.ChaosCloth.Solver.UseVelocityScale"), bClothSolverUseVelocityScale, TEXT("Use the velocity scale to compensate for clamping to MaxPhysicsDelta, in order to avoid miscalculating velocities during hitches."));
 FAutoConsoleVariableRef CVarClothSolverMaxVelocity(TEXT("p.ChaosCloth.Solver.MaxVelocity"), ClothSolverMaxVelocity, TEXT("Maximum relative velocity of the cloth particles relatively to their animated positions equivalent. 0 to disable."));
 
-// The applied reference bone velocity is the body's travel, not cloth motion, so the pre-simulation rotation must leave it alone
-static bool bClothSolverRemoveFakeCentripetalAcceleration = true;
-FAutoConsoleVariableRef CVarClothSolverRemoveFakeCentripetalAcceleration(TEXT("p.ChaosCloth.Solver.RemoveFakeCentripetalAcceleration"), bClothSolverRemoveFakeCentripetalAcceleration, TEXT("Do not rotate the applied reference bone velocity with the cloth in the pre-simulation transform. Removes the fake centripetal acceleration on the cloth when the reference bone rotates while the body travels straight, e.g. yawing on a zipline."));
-
 // Temporary hack to return to previous broken acceleration clamping behavior.
 static bool bClothSolverBrokenAccelerationClampingToZero = false;
 FAutoConsoleVariableRef CVarClothSolverBrokenAccelerationClampingHack(TEXT("p.ChaosCloth.Solver.BrokenAccelerationClampingHack"), bClothSolverBrokenAccelerationClampingToZero, TEXT("Return to previous broken behavior where acceleration clamping would clamp to zero velocity. This cvar will be removed."));
@@ -1739,7 +1735,6 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 				// Update particles
 				const TSet<int32>& ActiveSoftBodies = Evolution->GetGroupActiveSoftBodies(GroupId);
 				const Softs::FSolverRigidTransform3& GroupSpaceTransform = PreSimulationTransforms[GroupId];
-				const Softs::FSolverVec3 ReferenceVelocity = bClothSolverRemoveFakeCentripetalAcceleration ? AppliedReferenceSpaceVelocities[GroupId] : Softs::FSolverVec3(0.f);
 				for (const int32 SoftBodyId : ActiveSoftBodies)
 				{
 					Softs::FSolverParticlesRange& Particles = Evolution->GetSoftBodyParticles(SoftBodyId);
@@ -1757,7 +1752,6 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 								Particles.GetInvM().GetData(),
 								(const ispc::FVector3f*)Particles.GetConstArrayView(AnimationPositions).GetData(),
 								(const ispc::FTransform3f&)GroupSpaceTransform,
-								(const ispc::FVector3f&)ReferenceVelocity,
 								(const ispc::FVector3f&)DeltaLocalSpaceLocation,
 								DeltaTime,
 								Particles.GetRangeSize());
@@ -1773,7 +1767,6 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 								Particles.GetInvM().GetData(),
 								(const ispc::FVector3f*)Particles.GetConstArrayView(AnimationPositions).GetData(),
 								(const ispc::FTransform3f&)GroupSpaceTransform,
-								(const ispc::FVector3f&)ReferenceVelocity,
 								(ispc::FVector3f&)DeltaLocalSpaceLocation,
 								DeltaTime,
 								Particles.GetRangeSize(),
@@ -1788,12 +1781,12 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 						TConstArrayView<Softs::FSolverVec3> AnimationPositionsView = Particles.GetConstArrayView(AnimationPositions);
 
 						PhysicsParallelFor(Particles.GetRangeSize(),
-							[this, &GroupSpaceTransform, &ReferenceVelocity, &OldAnimationPositionsView, &AnimationVelocitiesView, &AnimationPositionsView, &DeltaLocalSpaceLocation, &Particles, MaxVelocitySquared](int32 Index)
+							[this, &GroupSpaceTransform, &OldAnimationPositionsView, &AnimationVelocitiesView, &AnimationPositionsView, &DeltaLocalSpaceLocation, &Particles, MaxVelocitySquared](int32 Index)
 							{
 
 								// Update initial state for particles
 								Particles.P(Index) = Particles.X(Index) = GroupSpaceTransform.TransformPositionNoScale(Particles.X(Index)) - DeltaLocalSpaceLocation;
-								Particles.V(Index) = GroupSpaceTransform.TransformVector(Particles.V(Index) - ReferenceVelocity) + ReferenceVelocity;
+								Particles.V(Index) = GroupSpaceTransform.TransformVector(Particles.V(Index));
 
 								// Copy InvM over to PAndInvM
 								Particles.PAndInvM(Index).InvM = Particles.InvM(Index);
@@ -1841,10 +1834,9 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 	{
 		const TPBDActiveView<Softs::FSolverParticles>& ParticlesActiveView = PBDEvolution->ParticlesActiveView();
 		const TArray<uint32>& ParticleGroupIds = PBDEvolution->ParticleGroupIds();
-		const Softs::FSolverVec3* const ReferenceVelocities = bClothSolverRemoveFakeCentripetalAcceleration ? AppliedReferenceSpaceVelocities.GetData() : nullptr;
 
 		ParticlesActiveView.RangeFor(
-			[this, &ParticleGroupIds, &DeltaLocalSpaceLocation, ReferenceVelocities, MaxVelocitySquared](Softs::FSolverParticles& Particles, int32 Offset, int32 Range)
+			[this, &ParticleGroupIds, &DeltaLocalSpaceLocation, MaxVelocitySquared](Softs::FSolverParticles& Particles, int32 Offset, int32 Range)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulationSolver_ParticlePreSimulationTransforms);
 			SCOPE_CYCLE_COUNTER(STAT_ChaosClothParticlePreSimulationTransforms);
@@ -1866,7 +1858,6 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 						(const ispc::FVector3f*)AnimationPositions.GetData(),
 						ParticleGroupIds.GetData(),
 						(ispc::FTransform3f*)PreSimulationTransforms.GetData(),
-						(const ispc::FVector3f*)ReferenceVelocities,
 						(ispc::FVector3f&)DeltaLocalSpaceLocation,
 						DeltaTime,
 						Offset,
@@ -1884,7 +1875,6 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 						(const ispc::FVector3f*)AnimationPositions.GetData(),
 						ParticleGroupIds.GetData(),
 						(ispc::FTransform3f*)PreSimulationTransforms.GetData(),
-						(const ispc::FVector3f*)ReferenceVelocities,
 						(ispc::FVector3f&)DeltaLocalSpaceLocation,
 						DeltaTime,
 						Offset,
@@ -1896,15 +1886,14 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 #endif
 			{
 				PhysicsParallelFor(RangeSize,
-					[this, &ParticleGroupIds, &DeltaLocalSpaceLocation, &Particles, Offset, ReferenceVelocities, MaxVelocitySquared](int32 i)
+					[this, &ParticleGroupIds, &DeltaLocalSpaceLocation, &Particles, Offset, MaxVelocitySquared](int32 i)
 				{
 					const int32 Index = Offset + i;
 					const Softs::FSolverRigidTransform3& GroupSpaceTransform = PreSimulationTransforms[ParticleGroupIds[Index]];
-					const Softs::FSolverVec3 ReferenceVelocity = ReferenceVelocities ? ReferenceVelocities[ParticleGroupIds[Index]] : Softs::FSolverVec3(0.f);
 
 					// Update initial state for particles
 					Particles.P(Index) = Particles.X(Index) = GroupSpaceTransform.TransformPositionNoScale(Particles.X(Index)) - DeltaLocalSpaceLocation;
-					Particles.V(Index) = GroupSpaceTransform.TransformVector(Particles.V(Index) - ReferenceVelocity) + ReferenceVelocity;
+					Particles.V(Index) = GroupSpaceTransform.TransformVector(Particles.V(Index));
 
 					// Copy InvM over to PAndInvM
 					Particles.PAndInvM(Index).InvM = Particles.InvM(Index);
