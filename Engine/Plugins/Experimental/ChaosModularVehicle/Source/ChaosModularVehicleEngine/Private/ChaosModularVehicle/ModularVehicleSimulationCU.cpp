@@ -37,6 +37,9 @@ FAutoConsoleVariableRef CVarChaosModularVehiclesRaycastsEnabled(TEXT("p.ModularV
 bool bModularVehicle_ResimRaycastCache_Enabled = false;
 FAutoConsoleVariableRef CVarModularVehicleResimRaycastCache(TEXT("p.ModularVehicle.ResimRaycastCache.Enabled"), bModularVehicle_ResimRaycastCache_Enabled, TEXT("Enable/Disable caching suspension raycasts for replay during network resimulation. When disabled, full raycasts are performed during resim frames."));
 
+bool bModularVehicle_ResimRaycastCache_ExactReplay = true;
+FAutoConsoleVariableRef CVarModularVehicleResimRaycastCacheExactReplay(TEXT("p.ModularVehicle.ResimRaycastCache.ExactReplay"), bModularVehicle_ResimRaycastCache_ExactReplay, TEXT("When a resim frame traces from the same endpoints as the cached frame, reuse the cached spring offset instead of the ray-plane intersection."));
+
 bool bModularVehicle_IgnoreQueryOnlyShapesForSuspension = true;
 FAutoConsoleVariableRef CVarModularVehicleIgnoreQueryOnlyShapesForSuspension(TEXT("p.ModularVehicle.IgnoreQueryOnlyShapesForSuspension"), bModularVehicle_IgnoreQueryOnlyShapesForSuspension, TEXT("Whether to ignore QueryOnly shapes for suspension raycasts."));
 
@@ -371,27 +374,40 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 					FVector TraceEnd = OutTrace.End;
 					FVector TraceDir = (TraceEnd - TraceStart).GetSafeNormal();
 
-					// Ray-plane intersection: find where the new trace hits the cached ground plane
-					float Denom = FVector::DotProduct(TraceDir, Cache.GroundHitNormal);
-					if (FMath::Abs(Denom) > SMALL_NUMBER)
+					if (bModularVehicle_ResimRaycastCache_ExactReplay && TraceStart == Cache.TraceStart && TraceEnd == Cache.TraceEnd)
 					{
-						float NewDistance = FVector::DotProduct(Cache.GroundHitPosition - TraceStart, Cache.GroundHitNormal) / Denom;
-						if (NewDistance >= 0.f && NewDistance <= (TraceEnd - TraceStart).Size())
+						// Same trace as the live frame, so a live trace would return exactly the cached hit. The plane
+						// intersection rounds differently, which moves the resim off the result of the live frame.
+						Offset = Cache.SpringOffset;
+						GroundHitPoint = Cache.GroundHitPosition;
+						bInContact = true;
+					}
+					else
+					{
+						// Ray-plane intersection: find where the new trace hits the cached ground plane
+						float Denom = FVector::DotProduct(TraceDir, Cache.GroundHitNormal);
+						if (FMath::Abs(Denom) > SMALL_NUMBER)
 						{
-							Offset = NewDistance - Cache.WheelRadius;
-							bInContact = true;
+							float NewDistance = FVector::DotProduct(Cache.GroundHitPosition - TraceStart, Cache.GroundHitNormal) / Denom;
+							if (NewDistance >= 0.f && NewDistance <= (TraceEnd - TraceStart).Size())
+							{
+								Offset = NewDistance - Cache.WheelRadius;
+								bInContact = true;
+								GroundHitPoint = TraceStart + TraceDir * NewDistance;
+							}
+						}
+					}
 
-							// Reconstruct HitPoint the same way the normal path does
-							FVector NewWorldHitPos = TraceStart + TraceDir * NewDistance;
-							GroundHitPoint = NewWorldHitPos;
-							if (InputData.PhysicsInputs.TraceType == ETraceType::Spherecast)
-							{
-								HitPoint = NewWorldHitPos;
-							}
-							else
-							{
-								HitPoint = NewWorldHitPos + Up * Cache.WheelRadius;
-							}
+					// Reconstruct HitPoint the same way the normal path does
+					if (bInContact)
+					{
+						if (InputData.PhysicsInputs.TraceType == ETraceType::Spherecast)
+						{
+							HitPoint = GroundHitPoint;
+						}
+						else
+						{
+							HitPoint = GroundHitPoint + Up * Cache.WheelRadius;
 						}
 					}
 				}
@@ -838,6 +854,9 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 						Cache.bHasGroundInteraction = bHasGroundInteraction;
 						Cache.GroundParticle = GroundInteractionParticle;
 						Cache.HitProxy = bHasActualHit && HitResult.Actor ? HitResult.Actor->PhysicsProxy() : nullptr;
+						Cache.TraceStart = TraceStart;
+						Cache.TraceEnd = TraceEnd;
+						Cache.SpringOffset = Offset;
 
 						if (bHasActualHit && Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
 						{

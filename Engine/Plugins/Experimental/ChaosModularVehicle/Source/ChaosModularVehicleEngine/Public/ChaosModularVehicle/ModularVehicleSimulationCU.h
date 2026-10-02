@@ -62,6 +62,12 @@ struct FCachedSuspensionRaycast
 	Chaos::FPBDRigidParticleHandle* GroundParticle = nullptr;
 	/** The hit object the live path gave FSuspensionTargetPoint. */
 	IPhysicsProxyBase* HitProxy = nullptr;
+
+	/** Trace endpoints of the live frame and the spring offset its trace gave. A resim frame with bit-identical
+	 *  endpoints replays this offset, because the plane intersection rounds differently from the trace. */
+	FVector TraceStart = FVector::ZeroVector;
+	FVector TraceEnd = FVector::ZeroVector;
+	float SpringOffset = 0.f;
 };
 
 class FModularVehicleSimulation;
