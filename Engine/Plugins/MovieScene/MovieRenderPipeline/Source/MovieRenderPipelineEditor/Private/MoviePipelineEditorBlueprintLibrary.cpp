@@ -29,6 +29,7 @@
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "MoviePipelineBasicConfig.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -484,6 +485,40 @@ bool UMoviePipelineEditorBlueprintLibrary::SaveBasicConfigAsGraphConfig(UMoviePi
 	InJob->SetGraphPreset(SavedGraph);
 
 	return true;
+}
+
+UMovieGraphConfig* UMoviePipelineEditorBlueprintLibrary::SaveBasicConfigAsGraphConfigToAsset(UMoviePipelineExecutorJob* InJob, const FString& InAssetPath, const bool bInSwitchJobToGraph, const bool bInOverwriteExisting)
+{
+	if (!InJob)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SaveBasicConfigAsGraphConfigToAsset: InJob is null."));
+		return nullptr;
+	}
+
+	UMoviePipelineBasicConfig* BasicConfig = InJob->IsUsingBasicConfiguration() ? InJob->GetBasicConfig() : nullptr;
+	if (!BasicConfig)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SaveBasicConfigAsGraphConfigToAsset: Job '%s' is not using Basic configuration mode."), *InJob->JobName));
+		return nullptr;
+	}
+
+	UMovieGraphConfig* SavedGraph = nullptr;
+	FText ErrorReason;
+	if (!UE::MovieRenderPipelineEditor::Private::SaveBasicConfigAsGraphConfigToAsset(BasicConfig, InAssetPath, bInOverwriteExisting, SavedGraph, ErrorReason))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SaveBasicConfigAsGraphConfigToAsset: %s"), *ErrorReason.ToString()));
+		return nullptr;
+	}
+
+	if (bInSwitchJobToGraph)
+	{
+		FScopedTransaction Transaction(LOCTEXT("SaveBasicAsGraph_Transaction", "Save Basic Config as Graph Config"));
+		InJob->Modify();
+		InJob->SetGraphPreset(SavedGraph);
+	}
+
+	return SavedGraph;
 }
 
 #undef LOCTEXT_NAMESPACE // "MoviePipelineEditorBlueprintLibrary"

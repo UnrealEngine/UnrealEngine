@@ -95,6 +95,19 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API bool SaveBasicConfigAsGraphConfig(UMoviePipelineExecutorJob* InJob);
+
+	/**
+	 * Generates a UMovieGraphConfig from the job's Basic config and saves it to the given asset path without showing any UI.
+	 * Raises a script error if the job is not in Basic mode, the path is invalid or occupied, or the save fails.
+	 *
+	 * @param InJob                 The job to convert. Must be using Basic configuration mode.
+	 * @param InAssetPath           Destination long package name (e.g. /Game/Cinematics/MyGraph) or matching top-level object path (e.g. /Game/Cinematics/MyGraph.MyGraph).
+	 * @param bInSwitchJobToGraph   If true, switch the job to Graph configuration mode using the saved asset.
+	 * @param bInOverwriteExisting  If true, replace an existing Movie Render Graph config at that path; assets of any other type are never replaced. Otherwise any existing asset there is an error.
+	 * @return The saved graph asset, or nullptr if an error was raised.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API UMovieGraphConfig* SaveBasicConfigAsGraphConfigToAsset(UMoviePipelineExecutorJob* InJob, const FString& InAssetPath, const bool bInSwitchJobToGraph = true, const bool bInOverwriteExisting = false);
 };
 
 #undef UE_API
