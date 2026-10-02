@@ -9,6 +9,9 @@
 #include "Mass/EntityUtils.h"
 #include "Mass/EntityManager.h"
 #include "Mass/DebuggerBreakpoints.h"
+
+#include <type_traits>
+
 #include "Commands.generated.h"
 
 #define UE_API MASSCORE_API
@@ -735,8 +738,8 @@ protected:
 template<typename... TTypes>
 struct FMassCommandAddElements : public FMassBatchedEntityCommand
 {
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassSharedFragment>::Value && ...), "Shared fragments cannot be added via FMassCommandAddElements - they require a value.");
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassConstSharedFragment>::Value && ...), "Const shared fragments cannot be added via FMassCommandAddElements - they require a value.");
+	static_assert((!std::is_base_of_v<FMassSharedFragment, UE::Mass::Clean<TTypes>> && ...), "Shared fragments cannot be added via FMassCommandAddElements - they require a value.");
+	static_assert((!std::is_base_of_v<FMassConstSharedFragment, UE::Mass::Clean<TTypes>> && ...), "Const shared fragments cannot be added via FMassCommandAddElements - they require a value.");
 
 	using Super = FMassBatchedEntityCommand;
 
@@ -984,11 +987,11 @@ namespace UE::Mass
 template<typename... TTypes>
 struct FMassCommandAddElementsWithSharedFragments : public FMassBatchedCommand
 {
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassSharedFragment>::Value && ...),
+	static_assert((!std::is_base_of_v<FMassSharedFragment, UE::Mass::Clean<TTypes>> && ...),
 		"Shared fragments cannot be passed as TTypes -- provide them via FMassArchetypeSharedFragmentValues instead.");
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassConstSharedFragment>::Value && ...),
+	static_assert((!std::is_base_of_v<FMassConstSharedFragment, UE::Mass::Clean<TTypes>> && ...),
 		"Const shared fragments cannot be passed as TTypes -- provide them via FMassArchetypeSharedFragmentValues instead.");
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassChunkFragment>::Value && ...),
+	static_assert((!std::is_base_of_v<FMassChunkFragment, UE::Mass::Clean<TTypes>> && ...),
 		"Chunk fragments cannot be passed to FMassCommandAddElementsWithSharedFragments.");
 
 	using Super = FMassBatchedCommand;
@@ -1141,14 +1144,14 @@ private:
 template<typename TSharedFragmentValues, typename... TTypes>
 struct FMassCommandAddFragmentInstancesWithSharedFragments : public FMassBatchedCommand
 {
-	static_assert(((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassFragment>::Value
-		|| TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassTag>::Value) && ...),
+	static_assert(((std::is_base_of_v<FMassFragment, UE::Mass::Clean<TTypes>>
+		|| std::is_base_of_v<FMassTag, UE::Mass::Clean<TTypes>>) && ...),
 		"All types passed to FMassCommandAddFragmentInstancesWithSharedFragments must derive from FMassFragment or FMassTag.");
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassSharedFragment>::Value && ...),
+	static_assert((!std::is_base_of_v<FMassSharedFragment, UE::Mass::Clean<TTypes>> && ...),
 		"Shared fragments cannot be passed as TTypes -- provide them via FMassArchetypeSharedFragmentValues instead.");
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassConstSharedFragment>::Value && ...),
+	static_assert((!std::is_base_of_v<FMassConstSharedFragment, UE::Mass::Clean<TTypes>> && ...),
 		"Const shared fragments cannot be passed as TTypes -- provide them via FMassArchetypeSharedFragmentValues instead.");
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassChunkFragment>::Value && ...),
+	static_assert((!std::is_base_of_v<FMassChunkFragment, UE::Mass::Clean<TTypes>> && ...),
 		"Chunk fragments cannot be passed to FMassCommandAddFragmentInstancesWithSharedFragments.");
 
 	using Super = FMassBatchedCommand;
@@ -1298,7 +1301,7 @@ private:
 		{
 			SparseTypes.Add(FClean::StaticStruct());
 		}
-		else if constexpr (TIsDerivedFrom<FClean, FMassTag>::Value)
+		else if constexpr (std::is_base_of_v<FMassTag, FClean>)
 		{
 			TagsAffected.Add(FClean::StaticStruct());
 		}
@@ -1386,7 +1389,7 @@ using FMassCommandRemoveTags = FMassCommandRemoveElements<TTypes...>;
 template<EMassCommandCheckTime CheckTime, typename TOld, typename TNew>
 struct FMassCommandSwapTagsInternal : public FMassCommandChangeTags
 {
-	static_assert(TIsDerivedFrom<UE::Mass::Clean<TOld>, FMassTag>::Value && TIsDerivedFrom<UE::Mass::Clean<TNew>, FMassTag>::Value, "Both types passed to FMassCommandSwapTags must derive from FMassTag.");
+	static_assert(std::is_base_of_v<FMassTag, UE::Mass::Clean<TOld>> && std::is_base_of_v<FMassTag, UE::Mass::Clean<TNew>>, "Both types passed to FMassCommandSwapTags must derive from FMassTag.");
 
 	using Super = FMassCommandChangeTags;
 	FMassCommandSwapTagsInternal()
@@ -1451,14 +1454,14 @@ using FMassCommandSwapTags = FMassCommandSwapTagsInternal<EMassCommandCheckTime:
 template<typename... TOthers>
 struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
 {
-	static_assert(((TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassFragment>::Value
-		|| TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassTag>::Value) && ...),
+	static_assert(((std::is_base_of_v<FMassFragment, UE::Mass::Clean<TOthers>>
+		|| std::is_base_of_v<FMassTag, UE::Mass::Clean<TOthers>>) && ...),
 		"All types passed to FMassCommandAddFragmentInstances must derive from FMassFragment or FMassTag.");
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassSharedFragment>::Value && ...),
+	static_assert((!std::is_base_of_v<FMassSharedFragment, UE::Mass::Clean<TOthers>> && ...),
 		"Shared fragments cannot be passed to FMassCommandAddFragmentInstances -- use FMassCommandAddFragmentInstancesWithSharedFragments instead.");
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassConstSharedFragment>::Value && ...),
+	static_assert((!std::is_base_of_v<FMassConstSharedFragment, UE::Mass::Clean<TOthers>> && ...),
 		"Const shared fragments cannot be passed to FMassCommandAddFragmentInstances -- use FMassCommandAddFragmentInstancesWithSharedFragments instead.");
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassChunkFragment>::Value && ...),
+	static_assert((!std::is_base_of_v<FMassChunkFragment, UE::Mass::Clean<TOthers>> && ...),
 		"Chunk fragments cannot be passed to FMassCommandAddFragmentInstances.");
 
 	// Note: sparse fragments and sparse tags are intentionally allowed in TOthers.
@@ -1549,7 +1552,7 @@ private:
 		{
 			SparseTypes.Add(FClean::StaticStruct());
 		}
-		else if constexpr (TIsDerivedFrom<FClean, FMassTag>::Value)
+		else if constexpr (std::is_base_of_v<FMassTag, FClean>)
 		{
 			TagsAffected.Add(FClean::StaticStruct());
 		}
@@ -1587,7 +1590,7 @@ struct FMassCommandAddSparseFragmentInstances : public FMassBatchedEntityCommand
 {
 	static_assert(UE::Mass::CSparse<TSparseFragment>,
 		"FMassCommandAddSparseFragmentInstances requires a sparse element type (derive from FMassSparseFragment). Sparse tags are rejected by the assertion below.");
-	static_assert(!TIsDerivedFrom<UE::Mass::Clean<TSparseFragment>, FMassSparseTag>::Value,
+	static_assert(!std::is_base_of_v<FMassSparseTag, UE::Mass::Clean<TSparseFragment>>,
 		"Sparse tags carry no payload. Use FMassCommandAddElements<TSparseTag> instead.");
 	static_assert(UE::Mass::CFragment<TSparseFragment>,
 		"Sparse fragment type must satisfy CFragment (trivially copyable, or opt-in via TMassFragmentTraits).");
@@ -2032,7 +2035,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 template<EMassCommandCheckTime CheckTime, typename... TTypes>
 struct UE_DEPRECATED(5.8, "Use FMassCommandAddElements instead -- supports any mix of element types in a single operation.") FMassCommandAddFragmentsInternal : public FMassBatchedEntityCommand
 {
-	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassFragment>::Value && ...), "All types passed to FMassCommandAddFragments must derive from FMassFragment.");
+	static_assert((std::is_base_of_v<FMassFragment, UE::Mass::Clean<TTypes>> && ...), "All types passed to FMassCommandAddFragments must derive from FMassFragment.");
 	static_assert((!UE::Mass::CSparse<UE::Mass::Clean<TTypes>> && ...), "Sparse elements cannot be used with FMassCommandAddFragments. Use FMassCommandAddElements instead.");
 
 	using Super = FMassBatchedEntityCommand;
@@ -2063,7 +2066,7 @@ protected:
 template<EMassCommandCheckTime CheckTime, typename... TTypes>
 struct UE_DEPRECATED(5.8, "Use FMassCommandRemoveElements instead -- supports any mix of element types and performs a single entity move.") FMassCommandRemoveFragmentsInternal : public FMassBatchedEntityCommand
 {
-	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassFragment>::Value && ...), "All types passed to FMassCommandRemoveFragments must derive from FMassFragment.");
+	static_assert((std::is_base_of_v<FMassFragment, UE::Mass::Clean<TTypes>> && ...), "All types passed to FMassCommandRemoveFragments must derive from FMassFragment.");
 
 	using Super = FMassBatchedEntityCommand;
 	FMassCommandRemoveFragmentsInternal()
@@ -2093,7 +2096,7 @@ protected:
 template<EMassCommandCheckTime CheckTime, typename... TTypes>
 struct UE_DEPRECATED(5.8, "Use FMassCommandAddElements instead -- supports any mix of element types in a single operation.") FMassCommandAddTagsInternal : public FMassCommandChangeTags
 {
-	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassTag>::Value && ...), "All types passed to FMassCommandAddTags must derive from FMassTag.");
+	static_assert((std::is_base_of_v<FMassTag, UE::Mass::Clean<TTypes>> && ...), "All types passed to FMassCommandAddTags must derive from FMassTag.");
 	static_assert((!UE::Mass::CSparse<UE::Mass::Clean<TTypes>> && ...), "Sparse elements cannot be used with FMassCommandAddTags. Use FMassCommandAddElements instead.");
 
 	using Super = FMassCommandChangeTags;
@@ -2109,7 +2112,7 @@ struct UE_DEPRECATED(5.8, "Use FMassCommandAddElements instead -- supports any m
 template<EMassCommandCheckTime CheckTime, typename... TTypes>
 struct UE_DEPRECATED(5.8, "Use FMassCommandRemoveElements instead -- supports any mix of element types and performs a single entity move.") FMassCommandRemoveTagsInternal : public FMassCommandChangeTags
 {
-	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassTag>::Value && ...), "All types passed to FMassCommandRemoveTags must derive from FMassTag.");
+	static_assert((std::is_base_of_v<FMassTag, UE::Mass::Clean<TTypes>> && ...), "All types passed to FMassCommandRemoveTags must derive from FMassTag.");
 
 	using Super = FMassCommandChangeTags;
 	FMassCommandRemoveTagsInternal()

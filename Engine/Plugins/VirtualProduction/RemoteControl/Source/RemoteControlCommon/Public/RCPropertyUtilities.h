@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "CoreMinimal.h"
 #include "RCTypeTraits.h"
 #include "Serialization/BufferArchive.h"
 #include "UObject/WeakFieldPtr.h"
+
+#include <type_traits>
 
 #if WITH_EDITOR
 #include "PropertyHandle.h"
@@ -55,7 +58,7 @@ namespace RemoteControlPropertyUtilities
 		template <typename PropertyType>
 		PropertyType* GetProperty() const
 		{
-			static_assert(TIsDerivedFrom<PropertyType, FProperty>::Value, "PropertyType must derive from FProperty");
+			static_assert(std::is_base_of_v<FProperty, PropertyType>, "PropertyType must derive from FProperty");
 
 			return CastField<PropertyType>(GetProperty());
 		} 
@@ -115,27 +118,13 @@ namespace RemoteControlPropertyUtilities
 	template <>
 	FString* FRCPropertyVariant::GetPropertyValue<FString>(const FProperty* InContainer, int32 InIdx) const;
 	
-	/** Reads the raw data from InSrc and deserializes to OutDst. */
-	template <typename PropertyType>
-	typename TEnableIf<
-		(
-			TIsDerivedFrom<PropertyType, FProperty>::Value &&
-			!std::is_same_v<PropertyType, FProperty> &&
-			!std::is_same_v<PropertyType, FNumericProperty>
-		) ||
-		std::is_same_v<PropertyType, FEnumProperty>, bool>::Type
-	Deserialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst);
+	/** Reads the raw data from InSrc and deserializes to OutDst. FProperty and FNumericProperty cast and forward to the concrete property type. */
+	template <UE::CDerivedFrom<FProperty> PropertyType>
+	bool Deserialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst);
 	
-	/** Reads the property value from InSrc and serializes to OutDst. */
-	template <typename PropertyType>
-	typename TEnableIf<
-		(
-			TIsDerivedFrom<PropertyType, FProperty>::Value &&
-			!std::is_same_v<PropertyType, FProperty> &&
-			!std::is_same_v<PropertyType, FNumericProperty>
-		) ||
-		std::is_same_v<PropertyType, FEnumProperty>, bool>::Type
-	Serialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst);
+	/** Reads the property value from InSrc and serializes to OutDst. FProperty and FNumericProperty cast and forward to the concrete property type. */
+	template <UE::CDerivedFrom<FProperty> PropertyType>
+	bool Serialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst);
 
 	/** Specialization for FBoolProperty. */
 	template <>
@@ -144,20 +133,6 @@ namespace RemoteControlPropertyUtilities
 	/** Specialization for FStructProperty. */
 	template <>
 	bool Deserialize<FStructProperty>(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst);
-
-	/** Specialization for FProperty casts and forwards to specializations. */
-	template <typename PropertyType>
-	typename TEnableIf<
-			std::is_same_v<PropertyType, FProperty> ||
-			std::is_same_v<PropertyType, FNumericProperty>, bool>::Type
-	Deserialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst);
-	
-	/** Specialization for FProperty casts and forwards to specializations. */
-	template <typename PropertyType>
-	typename TEnableIf<
-		std::is_same_v<PropertyType, FProperty> ||
-		std::is_same_v<PropertyType, FNumericProperty>, bool>::Type
-	Serialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst);
 
 	static FProperty* FindSetterArgument(UFunction* SetterFunction, const FProperty* PropertyToModify);
 

@@ -16,6 +16,8 @@
 #include "WebRemoteControlUtils.h"
 #include "WebSocketMessageHandler.h"
 
+#include <type_traits>
+
 namespace RemotePayloadSerializer
 {
 	/**
@@ -300,7 +302,7 @@ namespace WebRemoteControlInternalUtils
 	template <typename RequestType>
 	[[nodiscard]] bool DeserializeRequest(const FHttpServerRequest& InRequest, const FHttpResultCallback* InCompleteCallback, RequestType& OutDeserializedRequest)
 	{
-		static_assert(TIsDerivedFrom<RequestType, FRCRequest>::IsDerived, "Argument OutDeserializedRequest must derive from FRCRequest");
+		static_assert(std::is_base_of_v<FRCRequest, RequestType>, "Argument OutDeserializedRequest must derive from FRCRequest");
 		
 		if (IsWrappedRequest(InRequest))
 		{
@@ -364,7 +366,7 @@ namespace WebRemoteControlInternalUtils
 	template <typename SerializerBackendType = FRCJsonStructSerializerBackend>
 	void SerializeStructOnScope(const FStructOnScope& Struct, FMemoryWriter& Writer)
 	{
-		static_assert(TIsDerivedFrom<SerializerBackendType, IStructSerializerBackend>::IsDerived, "SerializerBackendType must inherit from IStructSerializerBackend.");
+		static_assert(std::is_base_of_v<IStructSerializerBackend, SerializerBackendType>, "SerializerBackendType must inherit from IStructSerializerBackend.");
 		SerializerBackendType SerializerBackend(Writer);
 		FStructSerializer::Serialize(Struct.GetStructMemory(), *(UScriptStruct*)Struct.GetStruct(), SerializerBackend, FStructSerializerPolicies());
 	}

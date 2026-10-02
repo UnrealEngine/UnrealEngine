@@ -3,6 +3,7 @@
 #include "StateTreeEditorModeToolkit.h"
 
 #include "ClassViewerModule.h"
+#include "Concepts/DerivedFrom.h"
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
 #include "StateCentricView/StateCentricViewSettings.h"
@@ -558,7 +559,7 @@ void FStateTreeEditorModeToolkit::OnStateTreeChanged()
 
 namespace UE::StateTree::Editor
 {
-template <typename ClassType, typename = typename TEnableIf<TIsDerivedFrom<ClassType, UStateTreeNodeBlueprintBase>::Value>::Type>
+template <UE::CDerivedFrom<UStateTreeNodeBlueprintBase> ClassType>
 class FEditorNodeClassFilter : public IClassViewerFilter
 {
 public:

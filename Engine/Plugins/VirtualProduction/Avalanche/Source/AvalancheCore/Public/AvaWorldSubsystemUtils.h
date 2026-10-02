@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Engine/World.h"
 #include "Misc/AssertionMacros.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Templates/UnrealTypeTraits.h"
+
+#include <type_traits>
 
 /**
  * Class to add some boilerplate functionality to world subsystems. Supports UObject and
@@ -33,11 +36,11 @@ struct CAvaWorldProvider
 
 struct FAvaWorldSubsystemUtils
 {
-	template<typename InWorldSubsystemType, typename InWorldContextType
-		UE_REQUIRES(TIsDerivedFrom<InWorldSubsystemType, UWorldSubsystem>::Value && TModels_V<CAvaWorldProvider, InWorldContextType>)>
+	template<UE::CDerivedFrom<UWorldSubsystem> InWorldSubsystemType, typename InWorldContextType>
+		requires (TModels_V<CAvaWorldProvider, InWorldContextType>)
 	static InWorldSubsystemType* GetWorldSubsystem(const InWorldContextType* InWorldContext, bool bInGenerateErrors = false)
 	{
-		if constexpr (TIsDerivedFrom<InWorldContextType, UObject>::Value)
+		if constexpr (std::is_base_of_v<UObject, InWorldContextType>)
 		{
 			if (!IsValid(InWorldContext))
 			{
@@ -99,7 +102,7 @@ struct TAvaWorldSubsystemInterface
 		UE_REQUIRES(TModels_V<CAvaWorldProvider, InWorldContextType>)>
 	static bool SupportsWorldType(InWorldContextType* InWorldContext)
 	{
-		if constexpr (TIsDerivedFrom<InWorldContextType, UObject>::Value)
+		if constexpr (std::is_base_of_v<UObject, InWorldContextType>)
 		{
 			if (!IsValid(InWorldContext))
 			{

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IAvaOutlinerItemProxyFactory.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Factories/AvaOutlinerItemProxyDefaultFactory.h"
@@ -16,8 +17,7 @@
 class FAvaOutlinerItemProxyRegistry
 {
 public:
-	template<typename InItemProxyFactoryType
-		, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyFactoryType, IAvaOutlinerItemProxyFactory>::IsDerived>::Type
+	template<UE::CDerivedFrom<IAvaOutlinerItemProxyFactory> InItemProxyFactoryType
 		, typename... InArgTypes>
 	void RegisterItemProxyFactory(InArgTypes&&... InArgs)
 	{
@@ -27,9 +27,8 @@ public:
 	}
 
 	/** Registers an Item Proxy Type with the Default Factory */
-	template<typename InItemProxyType
+	template<UE::CDerivedFrom<FAvaOutlinerItemProxy> InItemProxyType
 		, uint32 InItemProxyPriority = 0
-		, typename InType = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FAvaOutlinerItemProxy>::IsDerived>::Type
 		, typename... InArgTypes>
 	void RegisterItemProxyWithDefaultFactory()
 	{
@@ -37,7 +36,7 @@ public:
 	}
 
 	/** Unregisters the given Item Type from having an Item Proxy Factory */
-	template<typename InItemProxyType, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FAvaOutlinerItemProxy>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FAvaOutlinerItemProxy> InItemProxyType>
 	void UnregisterItemProxyFactory()
 	{
 		ItemProxyFactories.Remove(TAvaType<InItemProxyType>::GetTypeId().ToName());
@@ -65,7 +64,7 @@ public:
 	}
 
 	/** Gets the Item Proxy Factory if it was registered with the Item Proxy Type Name. Returns nullptr if not found */
-	template<typename InItemProxyType, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FAvaOutlinerItemProxy>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FAvaOutlinerItemProxy> InItemProxyType>
 	IAvaOutlinerItemProxyFactory* GetItemProxyFactory() const
 	{
 		return GetItemProxyFactory(TAvaType<InItemProxyType>::GetTypeId().ToName());

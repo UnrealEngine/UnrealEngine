@@ -13,6 +13,8 @@
 
 #include "Algo/Transform.h"
 
+#include <type_traits>
+
 #include "PCGObjectPropertyOverride.generated.h"
 
 class IPCGAttributeAccessor;
@@ -196,7 +198,7 @@ struct FPCGObjectOverrides
 		bPropagateEditChangeEvent = InParams.bInPropagateEditChangeEvent;
 
 		const UStruct* ClassObject = nullptr;
-		if constexpr (TIsDerivedFrom<T, UObject>::Value)
+		if constexpr (std::is_base_of_v<UObject, T>)
 		{
 			ClassObject = InParams.TemplateObject->GetClass();
 			CachedOutputObject = bPropagateEditChangeEvent ? InParams.TemplateObject : nullptr;
@@ -277,7 +279,7 @@ struct FPCGObjectOverrides
 		if (IsValid())
 		{
 			OutputKey = FPCGAttributeAccessorKeysSingleObjectPtr<T>(InTemplateObject);
-			if constexpr (TIsDerivedFrom<T, UObject>::Value)
+			if constexpr (std::is_base_of_v<UObject, T>)
 			{
 				CachedOutputObject = bPropagateEditChangeEvent ? InTemplateObject : nullptr;
 			}

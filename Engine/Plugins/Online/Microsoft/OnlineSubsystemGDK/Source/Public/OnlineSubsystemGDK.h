@@ -10,6 +10,7 @@
 #include "HAL/RunnableThread.h"
 #include "GDKRuntimeModule.h"
 #include "GDKThreadCheck.h"
+#include <type_traits>
 #include <XGame.h>
 #include <XSystem.h>
 #include <XNetworking.h>
@@ -177,7 +178,7 @@ PACKAGE_SCOPE:
 	inline void CreateAndDispatchAsyncTaskParallel(TArguments&&... Arguments)
 	{
 		// Ensure our passed-in type is derived from FOnlineAsyncTask
-		static_assert(TIsDerivedFrom<TOnlineAsyncTask, FOnlineAsyncTask>::IsDerived, "Argument TOnlineAsyncTask must derive from FOnlineAsyncTask");
+		static_assert(std::is_base_of_v<FOnlineAsyncTask, TOnlineAsyncTask>, "Argument TOnlineAsyncTask must derive from FOnlineAsyncTask");
 
 		check(OnlineAsyncTaskThreadRunnable.IsValid());
 
@@ -190,7 +191,7 @@ PACKAGE_SCOPE:
 	inline void CreateAndDispatchAsyncTaskSerial(TArguments&&... Arguments)
 	{
 		// Ensure our passed-in type is derived from FOnlineAsyncTask
-		static_assert(TIsDerivedFrom<TOnlineAsyncTask, FOnlineAsyncTask>::IsDerived, "Argument TOnlineAsyncTask must derive from FOnlineAsyncTask");
+		static_assert(std::is_base_of_v<FOnlineAsyncTask, TOnlineAsyncTask>, "Argument TOnlineAsyncTask must derive from FOnlineAsyncTask");
 
 		check(OnlineAsyncTaskThreadRunnable.IsValid());
 
@@ -203,7 +204,7 @@ PACKAGE_SCOPE:
 	inline void CreateAndDispatchAsyncEvent(TArguments&&... Arguments)
 	{
 		// Ensure our passed-in type is derived from FOnlineAsyncEvent
-		static_assert(TIsDerivedFrom<TOnlineAsyncEvent, FOnlineAsyncEvent<FOnlineSubsystemGDK>>::IsDerived, "Argument TOnlineAsyncEvent must derive from FOnlineAsyncEvent");
+		static_assert(std::is_base_of_v<FOnlineAsyncEvent<FOnlineSubsystemGDK>, TOnlineAsyncEvent>, "Argument TOnlineAsyncEvent must derive from FOnlineAsyncEvent");
 
 		check(OnlineAsyncTaskThreadRunnable.IsValid());
 

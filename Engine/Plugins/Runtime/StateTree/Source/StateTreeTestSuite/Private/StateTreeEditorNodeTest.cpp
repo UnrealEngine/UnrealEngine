@@ -8,6 +8,8 @@
 #include "StateTreeCompilerLog.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
 
+#include <type_traits>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditorNodeTest)
 
 #define LOCTEXT_NAMESPACE "StateTreeEditorNodeTest"
@@ -19,7 +21,7 @@ namespace UE::StateTree::Tests
 template<typename T>
 T* GetInstanceDataAs(FStateTreeDataView DataView)
 {
-	if constexpr (TIsDerivedFrom<T, UObject>::Value)
+	if constexpr (std::is_base_of_v<UObject, T>)
 	{
 		if (DataView.GetStruct() && DataView.GetStruct()->IsChildOf(T::StaticClass()))
 		{

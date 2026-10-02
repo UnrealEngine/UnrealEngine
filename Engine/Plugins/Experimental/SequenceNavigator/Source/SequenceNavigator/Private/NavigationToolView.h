@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MovieScene.h"
+#include "Concepts/DerivedFrom.h"
 #include "Filters/NavigationToolFilterBar.h"
 #include "INavigationToolView.h"
 #include "NavigationToolDefines.h"
@@ -259,14 +260,14 @@ public:
 	ECheckBoxState GetToggleHideItemTypesState(const FName InItemTypeName) const;
 	
 	/** Hides the given Outliner Item Type from showing in this Outliner View (e.g. Hide Components is used) */
-	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, INavigationToolItem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<INavigationToolItem> InItemType>
 	void HideItemType()
 	{
 		SetItemTypeHidden(InItemType::GetTypeTable().GetTypeName(), true);
 	}
 	
 	/** Shows the given Outliner Item Type if it was hidden in this Outliner View (e.g. Showing Components again) */
-	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, INavigationToolItem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<INavigationToolItem> InItemType>
 	void ExposeItemType()
 	{
 		SetItemTypeHidden(InItemType::GetTypeTable().GetTypeName(), false);
@@ -276,7 +277,7 @@ public:
 	bool IsItemTypeHidden(const FName InItemTypeName) const;
 	bool IsItemTypeHidden(const FNavigationToolViewModelPtr& InItem) const;
 	
-	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, INavigationToolItem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<INavigationToolItem> InItemType>
 	bool IsItemTypeHidden() const
 	{
 		return IsItemTypeHidden(InItemType::GetStaticTypeName());

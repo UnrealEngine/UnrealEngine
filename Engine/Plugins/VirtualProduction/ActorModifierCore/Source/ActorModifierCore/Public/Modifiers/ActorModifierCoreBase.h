@@ -4,6 +4,7 @@
 
 #include "Async/Future.h"
 #include "Components/ActorComponent.h"
+#include "Concepts/DerivedFrom.h"
 #include "CoreTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -144,7 +145,7 @@ public:
 	ACTORMODIFIERCORE_API bool IsModifierProfiling() const;
 
 	/** Helper to lookup components type, by default will loop through this actor components, stops when false is returned */
-	template<typename InComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<InComponentClass, UActorComponent>::Value>::Type>
+	template<UE::CDerivedFrom<UActorComponent> InComponentClass = UActorComponent>
 	bool ForEachComponent(TFunctionRef<bool(InComponentClass*)> InFunction, EActorModifierCoreComponentType InComponentType = EActorModifierCoreComponentType::Owned, EActorModifierCoreLookup InActorLookup = EActorModifierCoreLookup::Self, TOptional<const AActor*> InOptionalActor = TOptional<const AActor*>()) const
 	{
 		if (!InOptionalActor.IsSet())
@@ -190,7 +191,7 @@ public:
 	}
 
 	/** Helper to lookup actors, by default will loop through this actor direct children, stops when false is returned */
-	template<typename InActorClass = AActor, typename = typename TEnableIf<TIsDerivedFrom<InActorClass, AActor>::Value>::Type>
+	template<UE::CDerivedFrom<AActor> InActorClass = AActor>
 	bool ForEachActor(TFunctionRef<bool(InActorClass*)> InFunction, EActorModifierCoreLookup InActorLookup = EActorModifierCoreLookup::DirectChildren, TOptional<const AActor*> InOptionalActor = TOptional<const AActor*>()) const
 	{
 		if (!InOptionalActor.IsSet())
@@ -282,7 +283,7 @@ protected:
 	ACTORMODIFIERCORE_API void Fail(const FText& InFailReason);
 
 	/** Get shared object of that specific class or create one if none was found, casted version */
-	template<typename InSharedClass = UActorModifierCoreSharedObject, typename = typename TEnableIf<TIsDerivedFrom<InSharedClass, UActorModifierCoreSharedObject>::Value>::Type>
+	template<UE::CDerivedFrom<UActorModifierCoreSharedObject> InSharedClass = UActorModifierCoreSharedObject>
 	InSharedClass* GetShared(bool bInCreateIfNone = false) const
 	{
 		UClass* SharedClass = InSharedClass::StaticClass();
@@ -293,7 +294,7 @@ protected:
 	ACTORMODIFIERCORE_API UActorModifierCoreSharedObject* GetShared(TSubclassOf<UActorModifierCoreSharedObject> InClass, bool bInCreateIfNone = false) const;
 
 	/** Adds an extension of a specific type to this modifier with its arguments or gets it if it already exists */
-	template<typename InExtensionClass, typename = typename TEnableIf<TIsDerivedFrom<InExtensionClass, FActorModifierCoreExtension>::IsDerived>::Type, typename... InArgTypes>
+	template<UE::CDerivedFrom<FActorModifierCoreExtension> InExtensionClass, typename... InArgTypes>
 	InExtensionClass* AddExtension(InArgTypes&& ... InArgs)
 	{
 		const FName ExtensionType = GetGeneratedTypeName<InExtensionClass>();
@@ -315,7 +316,7 @@ protected:
 	}
 
 	/** Executes the function for that extension if it exists, returns true if execution was successful */
-	template<typename InExtensionClass, typename = typename TEnableIf<TIsDerivedFrom<InExtensionClass, FActorModifierCoreExtension>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FActorModifierCoreExtension> InExtensionClass>
 	bool ProcessExtension(TFunctionRef<void(InExtensionClass*)> InFunction)
 	{
 		const FName ExtensionType = GetGeneratedTypeName<InExtensionClass>();
@@ -334,7 +335,7 @@ protected:
 	}
 
 	/** Gets an extension with this type, casted version */
-	template<typename InExtensionClass, typename = typename TEnableIf<TIsDerivedFrom<InExtensionClass, FActorModifierCoreExtension>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FActorModifierCoreExtension> InExtensionClass>
 	InExtensionClass* GetExtension() const
 	{
 		const FName ExtensionType = GetGeneratedTypeName<InExtensionClass>();

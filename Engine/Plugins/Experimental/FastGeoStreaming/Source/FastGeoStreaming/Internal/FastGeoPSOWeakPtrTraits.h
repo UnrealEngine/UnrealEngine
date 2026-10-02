@@ -2,14 +2,15 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "PSOPrecacheComponent.h"
 #include "FastGeoWeakElement.h"
 
 #if UE_WITH_PSO_PRECACHING
 
 // Specialization: if T : FFastGeoComponent -> use FWeakFastGeoComponent
-template<typename T>
-struct TPSOWeakPtrTraits<T, typename TEnableIf<TIsDerivedFrom<T, FFastGeoComponent>::Value>::Type>
+template<UE::CDerivedFrom<FFastGeoComponent> T>
+struct TPSOWeakPtrTraits<T>
 {
 	using WeakType = FWeakFastGeoComponent;
 

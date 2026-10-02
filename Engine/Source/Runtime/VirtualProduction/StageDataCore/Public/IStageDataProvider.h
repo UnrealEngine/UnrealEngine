@@ -9,6 +9,8 @@
 #include "Misc/App.h"
 #include "StageMessages.h"
 
+#include <type_traits>
+
 namespace UE::StageProviderUtils
 {
 	static const FQualifiedFrameTime InvalidTime = FQualifiedFrameTime(FFrameTime(FFrameNumber(-1)), FFrameRate(-1, -1));
@@ -77,7 +79,7 @@ private:
 		{
 			IStageDataProvider* StageDataProvider = &IModularFeatures::Get().GetModularFeature<IStageDataProvider>(IStageDataProvider::ModularFeatureName);
 
-			static_assert(TIsDerivedFrom<MessageType, FStageProviderEventMessage>::IsDerived || TIsDerivedFrom<MessageType, FStageProviderPeriodicMessage>::IsDerived, "MessageType must be a FStageProviderEventMessage or FStageProviderPeriodicMessage derived UStruct.");
+			static_assert(std::is_base_of_v<FStageProviderEventMessage, MessageType> || std::is_base_of_v<FStageProviderPeriodicMessage, MessageType>, "MessageType must be a FStageProviderEventMessage or FStageProviderPeriodicMessage derived UStruct.");
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			// Timestamp the outgoing message.

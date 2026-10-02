@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "HAL/Platform.h"
 #include "Misc/TextFilterUtils.h"
 #include "Templates/SharedPointer.h"
@@ -45,9 +46,8 @@ public:
  	 * @return The new rundown filter factory
  	 */
 	template <
-		typename InRundownFilterExpressionFactoryType,
+		UE::CDerivedFrom<IAvaRundownFilterExpressionFactory> InRundownFilterExpressionFactoryType,
 		typename... InArgsType
-		UE_REQUIRES(TIsDerivedFrom<InRundownFilterExpressionFactoryType, IAvaRundownFilterExpressionFactory>::Value)
 	>
 	static TSharedRef<InRundownFilterExpressionFactoryType> MakeInstance(InArgsType&&... InArgs)
 	{

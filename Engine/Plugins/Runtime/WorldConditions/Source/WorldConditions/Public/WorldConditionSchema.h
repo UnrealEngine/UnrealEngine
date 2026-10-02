@@ -3,6 +3,9 @@
 #pragma once
 
 #include "WorldConditionTypes.h"
+
+#include <type_traits>
+
 #include "WorldConditionSchema.generated.h"
 
 #define UE_API WORLDCONDITIONS_API
@@ -75,15 +78,24 @@ public:
 	UE_API int32 GetContextDataIndexByName(const FName DataName, const UStruct* Struct) const;
 
 	/**
-	 * Resolves the index of the context data reference to an object data, based on the name in the reference and the types from the template. 
+	 * Resolves the index of the context data reference to an object or Struct context data, based on the name in the reference and the types from the template.
 	 * Usage example : Schema.ResolveContextDataRef<AActor, FVector>(SourceWorldConditionContextDataRef)
 	 * @param Ref Reference to resolve.
 	 * @return True if the reference was resolved.
 	 */
 	template <typename Head, typename NextHead, typename... Tail>
-	typename TEnableIf<TIsDerivedFrom<Head, UObject>::IsDerived, bool>::Type ResolveContextDataRef(FWorldConditionContextDataRef& Ref) const
+	bool ResolveContextDataRef(FWorldConditionContextDataRef& Ref) const
 	{
-		const int32 Index = GetContextDataIndexByName(Ref.Name, Head::StaticClass());
+		const UStruct* Struct = nullptr;
+		if constexpr (std::is_base_of_v<UObject, Head>)
+		{
+			Struct = Head::StaticClass();
+		}
+		else
+		{
+			Struct = TBaseStructure<Head>::Get();
+		}
+		const int32 Index = GetContextDataIndexByName(Ref.Name, Struct);
 		if (Index == INDEX_NONE)
 		{
 			return ResolveContextDataRef<NextHead, Tail...>(Ref);
@@ -94,58 +106,30 @@ public:
 	}
 
 	/**
-	 * Resolves the index of the context data reference to an object data, based on the name in the reference and the type from the template. 
+	 * Resolves the index of the context data reference to an object or Struct context data, based on the name in the reference and the type from the template.
 	 * Usage example : Schema.ResolveContextDataRef<AActor>(SourceActorWorldConditionContextDataRef)
 	 * @param Ref Reference to resolve.
 	 * @return True if the reference was resolved.
 	 */
 	template <typename Head>
-	typename TEnableIf<TIsDerivedFrom<Head, UObject>::IsDerived, bool>::Type ResolveContextDataRef(FWorldConditionContextDataRef& Ref) const
+	bool ResolveContextDataRef(FWorldConditionContextDataRef& Ref) const
 	{
-		const int32 Index = GetContextDataIndexByName(Ref.Name, Head::StaticClass());
+		const UStruct* Struct = nullptr;
+		if constexpr (std::is_base_of_v<UObject, Head>)
+		{
+			Struct = Head::StaticClass();
+		}
+		else
+		{
+			Struct = TBaseStructure<Head>::Get();
+		}
+		const int32 Index = GetContextDataIndexByName(Ref.Name, Struct);
 		if (Index == INDEX_NONE)
 		{
 			Ref.Index = FWorldConditionContextDataRef::InvalidIndex;
 			return false;
 		}
 
-		Ref.Index = IntCastChecked<uint8>(Index);
-		return true;
-	}
-
-	/**
-	 * Resolves the index of the context data reference to a Struct context data, based on the name in the reference and the types from the template. 
-	 * Usage example : Schema.ResolveContextDataRef<AActor, FVector>(SourceWorldConditionContextDataRef)
-	 * @param Ref Reference to resolve.
-	 * @return True if the reference was resolved.
-	 */
-	template <typename Head, typename NextHead, typename... Tail>
-	typename TEnableIf<!TIsDerivedFrom<Head, UObject>::IsDerived, bool>::Type ResolveContextDataRef(FWorldConditionContextDataRef& Ref) const
-	{
-		const int32 Index = GetContextDataIndexByName(Ref.Name, TBaseStructure<Head>::Get());
-		if (Index == INDEX_NONE)
-		{
-			return ResolveContextDataRef<NextHead, Tail...>(Ref);
-		}
-		Ref.Index = IntCastChecked<uint8>(Index);
-		return true;
-	}
-
-	/**
-	 * Resolves the index of the context data reference to a Struct context data, based on the name in the reference and the type from the template. 
-	 * Usage example : Schema.ResolveContextDataRef<AActor>(SourceActorWorldConditionContextDataRef)
-	 * @param Ref Reference to resolve.
-	 * @return True if the reference was resolved.
-	 */
-	template <typename Head>
-	typename TEnableIf<!TIsDerivedFrom<Head, UObject>::IsDerived, bool>::Type ResolveContextDataRef(FWorldConditionContextDataRef& Ref) const
-	{
-		const int32 Index = GetContextDataIndexByName(Ref.Name, TBaseStructure<Head>::Get());
-		if (Index == INDEX_NONE)
-		{
-			Ref.Index = FWorldConditionContextDataRef::InvalidIndex;
-			return false;
-		}
 		Ref.Index = IntCastChecked<uint8>(Index);
 		return true;
 	}

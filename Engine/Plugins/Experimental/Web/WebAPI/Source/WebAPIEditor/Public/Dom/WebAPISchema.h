@@ -8,6 +8,8 @@
 #include "UObject/Interface.h"
 #include "UObject/Object.h"
 
+#include <type_traits>
+
 #include "WebAPISchema.generated.h"
 
 class UWebAPIModel;
@@ -361,7 +363,7 @@ public:
 template <typename ModelType>
 ModelType* UWebAPISchema::AddModel(const TObjectPtr<UWebAPITypeInfo>& InTypeInfo)
 {
-	static_assert(TIsDerivedFrom<ModelType, UWebAPIModelBase>::Value, "Type is not derived from UWebAPIModelBase.");
+	static_assert(std::is_base_of_v<UWebAPIModelBase, ModelType>, "Type is not derived from UWebAPIModelBase.");
 	
 	check(InTypeInfo);
 	

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AdvancedRenamerExecuteSection.h"
+#include "Concepts/DerivedFrom.h"
 #include "Templates/SharedPointerFwd.h"
 
 class IAdvancedRenamer;
@@ -22,9 +23,8 @@ public:
 	 * @return The newly created AdvancedRenamer section
 	 */
 	template <
-		typename InAdvancedRenamerSectionFactory,
+		UE::CDerivedFrom<IAdvancedRenamerSection> InAdvancedRenamerSectionFactory,
 		typename... InArgsType
-		UE_REQUIRES(TIsDerivedFrom<InAdvancedRenamerSectionFactory, IAdvancedRenamerSection>::Value)
 	>
 	static TSharedRef<InAdvancedRenamerSectionFactory> MakeInstance(InArgsType&&... InArgs)
 	{

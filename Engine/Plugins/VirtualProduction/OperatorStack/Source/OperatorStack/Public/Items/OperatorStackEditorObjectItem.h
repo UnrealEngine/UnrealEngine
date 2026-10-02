@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "OperatorStackEditorItem.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -13,9 +14,7 @@
 /** Object version of item */
 struct FOperatorStackEditorObjectItem : FOperatorStackEditorItem
 {
-	template<
-		typename InValueType
-		UE_REQUIRES(TIsDerivedFrom<InValueType, UObject>::Value)>
+	template<UE::CDerivedFrom<UObject> InValueType>
 	explicit FOperatorStackEditorObjectItem(InValueType* InItem)
 		: FOperatorStackEditorItem(
 			FOperatorStackEditorItemType(InItem ? InItem->GetClass() : nullptr, EOperatorStackEditorItemType::Object)

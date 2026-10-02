@@ -13,6 +13,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "PropertyPairsMap.h"
 #include "Components/ChildActorComponent.h"
+#include "Concepts/DerivedFrom.h"
 #include "RenderCommandFence.h"
 #include "Net/Core/Misc/NetSubObjectRegistry.h"
 #include "Engine/ReplicatedState.h"
@@ -4255,7 +4256,7 @@ public:
 	* Templated version of GetActorClassDefaultComponents()
 	* @see GetActorClassDefaultComponents
 	*/
-	template <typename TComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, UActorComponent>::IsDerived>::Type>
+	template <UE::CDerivedFrom<UActorComponent> TComponentClass = UActorComponent>
 	static void GetActorClassDefaultComponents(const TSubclassOf<AActor>& InActorClass, TArray<const TComponentClass*>& OutComponents)
 	{
 		ForEachComponentOfActorClassDefault(InActorClass, TComponentClass::StaticClass(), [&](const UActorComponent* TemplateComponent)
@@ -4269,7 +4270,7 @@ public:
 	* Templated version of GetActorClassDefaultComponent()
 	* @see GetActorClassDefaultComponent
 	*/
-	template <typename TComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, UActorComponent>::IsDerived>::Type>
+	template <UE::CDerivedFrom<UActorComponent> TComponentClass = UActorComponent>
 	static const TComponentClass* GetActorClassDefaultComponent(const TSubclassOf<AActor>& InActorClass)
 	{
 		return Cast<TComponentClass>(GetActorClassDefaultComponent(InActorClass, TComponentClass::StaticClass()));
@@ -4279,7 +4280,7 @@ public:
 	* Templated version of GetActorClassDefaultComponentByName()
 	* @see GetActorClassDefaultComponentByName
 	*/
-	template <typename TComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, UActorComponent>::IsDerived>::Type>
+	template <UE::CDerivedFrom<UActorComponent> TComponentClass = UActorComponent>
 	static const TComponentClass* GetActorClassDefaultComponentByName(const TSubclassOf<AActor>& InActorClass, FName InComponentName)
 	{
 		return Cast<TComponentClass>(GetActorClassDefaultComponentByName(InActorClass, TComponentClass::StaticClass(), InComponentName));
@@ -4289,7 +4290,7 @@ public:
 	* Templated version of ForEachComponentOfActorClassDefault()
 	* @see ForEachComponentOfActorClassDefault
 	*/
-	template <typename TComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, UActorComponent>::IsDerived>::Type>
+	template <UE::CDerivedFrom<UActorComponent> TComponentClass = UActorComponent>
 	static void ForEachComponentOfActorClassDefault(const TSubclassOf<AActor>& InActorClass, TFunctionRef<bool(const TComponentClass*)> InFunc)
 	{
 		ForEachComponentOfActorClassDefault(InActorClass, TComponentClass::StaticClass(), [&](const UActorComponent* TemplateComponent)

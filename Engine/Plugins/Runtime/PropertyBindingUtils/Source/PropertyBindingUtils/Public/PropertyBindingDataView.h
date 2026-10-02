@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "StructUtils/StructView.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
@@ -62,8 +63,8 @@ struct FPropertyBindingDataView
 	/**
 	 * UObject getters (reference & pointer, const & mutable)
 	 */
-	template <typename T>
-    typename TEnableIf<TIsDerivedFrom<T, UObject>::IsDerived, const T&>::Type Get() const
+	template <UE::CDerivedFrom<UObject> T>
+    const T& Get() const
 	{
 		check(Memory != nullptr);
 		check(Struct != nullptr);
@@ -71,8 +72,8 @@ struct FPropertyBindingDataView
 		return *((T*)Memory);
 	}
 
-	template <typename T>
-	typename TEnableIf<TIsDerivedFrom<T, UObject>::IsDerived, T&>::Type GetMutable() const
+	template <UE::CDerivedFrom<UObject> T>
+	T& GetMutable() const
 	{
 		check(Memory != nullptr);
 		check(Struct != nullptr);
@@ -80,8 +81,8 @@ struct FPropertyBindingDataView
 		return *((T*)Memory);
 	}
 
-	template <typename T>
-	typename TEnableIf<TIsDerivedFrom<T, UObject>::IsDerived, const T*>::Type GetPtr() const
+	template <UE::CDerivedFrom<UObject> T>
+	const T* GetPtr() const
 	{
 		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
 		check(!Memory || (Memory && Struct));
@@ -89,8 +90,8 @@ struct FPropertyBindingDataView
 		return ((T*)Memory);
 	}
 
-	template <typename T>
-    typename TEnableIf<TIsDerivedFrom<T, UObject>::IsDerived, T*>::Type GetMutablePtr() const
+	template <UE::CDerivedFrom<UObject> T>
+    T* GetMutablePtr() const
 	{
 		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
 		check(!Memory || (Memory && Struct));
@@ -102,7 +103,8 @@ struct FPropertyBindingDataView
 	 * Struct getters (reference & pointer, const & mutable)
 	 */
 	template <typename T>
-	typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived && !TIsIInterface<T>::Value, const T&>::Type Get() const
+		requires (!UE::CDerivedFrom<T, UObject> && !TIsIInterface<T>::Value)
+	const T& Get() const
 	{
 		check(Memory != nullptr);
 		check(Struct != nullptr);
@@ -111,7 +113,8 @@ struct FPropertyBindingDataView
 	}
 
 	template <typename T>
-    typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived && !TIsIInterface<T>::Value, T&>::Type GetMutable() const
+		requires (!UE::CDerivedFrom<T, UObject> && !TIsIInterface<T>::Value)
+    T& GetMutable() const
 	{
 		check(Memory != nullptr);
 		check(Struct != nullptr);
@@ -120,7 +123,8 @@ struct FPropertyBindingDataView
 	}
 
 	template <typename T>
-    typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived && !TIsIInterface<T>::Value, const T*>::Type GetPtr() const
+		requires (!UE::CDerivedFrom<T, UObject> && !TIsIInterface<T>::Value)
+    const T* GetPtr() const
 	{
 		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
 		check(!Memory || (Memory && Struct));
@@ -129,7 +133,8 @@ struct FPropertyBindingDataView
 	}
 
 	template <typename T>
-    typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived && !TIsIInterface<T>::Value, T*>::Type GetMutablePtr() const
+		requires (!UE::CDerivedFrom<T, UObject> && !TIsIInterface<T>::Value)
+    T* GetMutablePtr() const
 	{
 		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
 		check(!Memory || (Memory && Struct));

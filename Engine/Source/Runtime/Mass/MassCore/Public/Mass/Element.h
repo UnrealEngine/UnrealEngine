@@ -225,7 +225,7 @@ namespace UE::Mass
 		template<typename T> \
 		static const FElementBitSetBase& GetTypeBitSet() \
 		{ \
-			static_assert(TIsDerivedFrom<std::remove_reference_t<T>, BaseType>::Value, \
+			static_assert(std::is_base_of_v<BaseType, std::remove_reference_t<T>>, \
 				"Type does not match the expected element type for this bitset."); \
 			return FElementBitSetBase::GetTypeBitSet<T>(); \
 		} \

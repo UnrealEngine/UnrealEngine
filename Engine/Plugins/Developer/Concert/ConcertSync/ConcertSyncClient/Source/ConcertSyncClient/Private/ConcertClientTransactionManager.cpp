@@ -25,6 +25,8 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 
+#include <type_traits>
+
 #if WITH_EDITOR
 	#include "Editor.h"
 	#include "UnrealEdGlobals.h"
@@ -216,7 +218,7 @@ void FConcertClientTransactionManager::ProcessPending()
 template <typename EventType>
 void FConcertClientTransactionManager::HandleTransactionEvent(const FConcertSessionContext& InEventContext, const EventType& InEvent)
 {
-	static_assert(TIsDerivedFrom<EventType, FConcertTransactionEventBase>::IsDerived, "HandleTransactionEvent can only be used with types deriving from FConcertTransactionEventBase");
+	static_assert(std::is_base_of_v<FConcertTransactionEventBase, EventType>, "HandleTransactionEvent can only be used with types deriving from FConcertTransactionEventBase");
 
 	FPendingTransactionToProcessContext TransactionContext;
 	TransactionContext.bIsRequired = EnumHasAnyFlags(InEventContext.MessageFlags, EConcertMessageFlags::ReliableOrdered);

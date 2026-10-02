@@ -3,7 +3,10 @@
 #pragma once
 
 #include "CommonPoolableWidgetInterface.h"
+#include "Concepts/DerivedFrom.h"
 #include "Slate/SObjectWidget.h"
+
+#include <type_traits>
 
 class ITableRow;
 class STableViewBase;
@@ -13,7 +16,7 @@ class STableViewBase;
 template <class WidgetType>
 class TWidgetFactory : public FGCObject
 {
-	static_assert(TIsDerivedFrom<WidgetType, UUserWidget>::IsDerived, "Can only use TWidgetFactory with types deriving from UUserWidget");
+	static_assert(std::is_base_of_v<UUserWidget, WidgetType>, "Can only use TWidgetFactory with types deriving from UUserWidget");
 private:
 	inline UGameInstance* OwningObjectAsGameInstance() const { return Cast<UGameInstance>(OuterGetter()); }
 	inline UWorld* OwningObjectAsWorld() const { return Cast<UWorld>(OuterGetter()); }
@@ -237,8 +240,7 @@ public:
 		return TEXT("TWidgetFactory");
 	}
 
-	template <class DerivedWidgetType = SObjectWidget,
-	          class                   = typename TEnableIf<TIsDerivedFrom<DerivedWidgetType, SObjectWidget>::IsDerived, DerivedWidgetType>::Type>
+	template <UE::CDerivedFrom<SObjectWidget> DerivedWidgetType = SObjectWidget>
 	TSharedRef<DerivedWidgetType> TakeAndCacheWidget(WidgetType* Key, ConstructMethodType ConstructMethod)
 	{
 		TSharedPtr<SWidget>& Cache = CachedSlateWidgets.FindOrAdd(Key);
@@ -251,8 +253,7 @@ public:
 	}
 
 	/** Convenience function for SObjectTableRows takes and caches the widget, then creates the object row around it */
-	template <class DerivedWidgetType = SObjectWidget,
-	          class                   = typename TEnableIf<TIsDerivedFrom<DerivedWidgetType, ITableRow>::IsDerived, DerivedWidgetType>::Type>
+	template <UE::CDerivedFrom<ITableRow> DerivedWidgetType = SObjectWidget>
 	TSharedRef<DerivedWidgetType> TakeAndCacheRow(WidgetType* Key, const TSharedRef<STableViewBase>& DestinationTable)
 	{
 		TSharedPtr<SWidget>& Cache = CachedSlateWidgets.FindOrAdd(Key);

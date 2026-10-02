@@ -5,6 +5,8 @@
 #include "StructUtils/StructTypeBitSet.h"
 #include "Templates/UnrealTypeTraits.h"
 
+#include <type_traits>
+
 /**
  * Traits configuring finer details of TTypeBitSetBuilder behavior.
  * Provides a way to enforce compile-time checks and validations.
@@ -17,7 +19,7 @@ struct TTypeBitSetTraits final
 	 * Ensures that the tested type is derived from the base type.
 	 */
 	template <typename TTestedType>
-	static constexpr bool IsValidType = TIsDerivedFrom<TTestedType, TBaseType>::IsDerived;
+	static constexpr bool IsValidType = std::is_base_of_v<TBaseType, TTestedType>;
 };
 
 /**

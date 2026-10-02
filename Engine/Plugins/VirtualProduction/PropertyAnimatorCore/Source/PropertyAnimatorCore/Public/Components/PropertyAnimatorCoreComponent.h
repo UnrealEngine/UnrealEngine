@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Concepts/DerivedFrom.h"
 #include "Animators/PropertyAnimatorCoreBase.h"
 #include "PropertyAnimatorCoreComponent.generated.h"
 
@@ -89,7 +90,7 @@ protected:
 	//~ End UObject
 
 	/** Adds a new controller and returns it casted */
-	template<typename InAnimatorClass = UPropertyAnimatorCoreBase, typename = typename TEnableIf<TIsDerivedFrom<InAnimatorClass, UPropertyAnimatorCoreBase>::Value>::Type>
+	template<UE::CDerivedFrom<UPropertyAnimatorCoreBase> InAnimatorClass = UPropertyAnimatorCoreBase>
 	InAnimatorClass* AddAnimator()
 	{
 		const UClass* AnimatorClass = InAnimatorClass::StaticClass();

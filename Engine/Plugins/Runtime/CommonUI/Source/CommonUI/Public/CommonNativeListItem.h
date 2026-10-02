@@ -4,6 +4,8 @@
 
 #include "Templates/SharedPointer.h"
 
+#include <type_traits>
+
 /** 
  * Base item class for any UMG ListViews based on native, non-UObject items.
  *
@@ -18,14 +20,14 @@ public:
 	template <typename ListItemT>
 	bool IsDerivedFrom() const
 	{
-		static_assert(TIsDerivedFrom<ListItemT, FCommonNativeListItem>::IsDerived, "FCommonNativeListItem::AsTypedItem<T> only supports FCommonNativeListItem types");
+		static_assert(std::is_base_of_v<FCommonNativeListItem, ListItemT>, "FCommonNativeListItem::AsTypedItem<T> only supports FCommonNativeListItem types");
 		return IsDerivedInternal(ListItemT::StaticItemType());
 	}
 
 	template <typename ListItemT>
 	TSharedPtr<ListItemT> AsTypedItem()
 	{
-		static_assert(TIsDerivedFrom<ListItemT, FCommonNativeListItem>::IsDerived, "FCommonNativeListItem::AsTypedItem<T> only supports FCommonNativeListItem types");
+		static_assert(std::is_base_of_v<FCommonNativeListItem, ListItemT>, "FCommonNativeListItem::AsTypedItem<T> only supports FCommonNativeListItem types");
 
 		if (IsDerivedFrom<ListItemT>())
 		{

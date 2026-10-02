@@ -22,6 +22,9 @@
 
 #include "MassSystem.h"
 #include "Mass/TypeManager.h"
+
+#include <type_traits>
+
 #include "SmartObjectSubsystem.generated.h"
 
 struct FSmartObjectRequest;
@@ -674,7 +677,7 @@ public:
 	template <typename DefinitionType>
 	const DefinitionType* MarkSlotAsOccupied(const FSmartObjectClaimHandle& ClaimHandle)
 	{
-		static_assert(TIsDerivedFrom<DefinitionType, USmartObjectBehaviorDefinition>::IsDerived, "DefinitionType must derive from USmartObjectBehaviorDefinition");
+		static_assert(std::is_base_of_v<USmartObjectBehaviorDefinition, DefinitionType>, "DefinitionType must derive from USmartObjectBehaviorDefinition");
 		return Cast<const DefinitionType>(MarkSlotAsOccupied(ClaimHandle, DefinitionType::StaticClass()));
 	}
 
@@ -705,7 +708,7 @@ public:
 	template <typename DefinitionType>
 	const DefinitionType* GetBehaviorDefinition(const FSmartObjectClaimHandle& ClaimHandle)
 	{
-		static_assert(TIsDerivedFrom<DefinitionType, USmartObjectBehaviorDefinition>::IsDerived, "DefinitionType must derive from USmartObjectBehaviorDefinition");
+		static_assert(std::is_base_of_v<USmartObjectBehaviorDefinition, DefinitionType>, "DefinitionType must derive from USmartObjectBehaviorDefinition");
 		return Cast<const DefinitionType>(GetBehaviorDefinition(ClaimHandle, DefinitionType::StaticClass()));
 	}
 
@@ -729,7 +732,7 @@ public:
 	template <typename DefinitionType>
 	const DefinitionType* GetBehaviorDefinition(const FSmartObjectRequestResult& RequestResult)
 	{
-		static_assert(TIsDerivedFrom<DefinitionType, USmartObjectBehaviorDefinition>::IsDerived, "DefinitionType must derive from USmartObjectBehaviorDefinition");
+		static_assert(std::is_base_of_v<USmartObjectBehaviorDefinition, DefinitionType>, "DefinitionType must derive from USmartObjectBehaviorDefinition");
 		return Cast<const DefinitionType>(GetBehaviorDefinitionByRequestResult(RequestResult, DefinitionType::StaticClass()));
 	}
 

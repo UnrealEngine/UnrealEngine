@@ -141,7 +141,7 @@ bool FEditorConfig::TryGetStruct(FStringView Key, T& OutValue, EPropertyFilter F
 template <typename T>
 bool FEditorConfig::TryGetUObject(FStringView Key, T& OutValue, EPropertyFilter Filter) const
 {
-	static_assert(TIsDerivedFrom<T, UObject>::Value, "Type is not derived from UObject.");
+	static_assert(std::is_base_of_v<UObject, T>, "Type is not derived from UObject.");
 
 	if (!IsValid())
 	{
@@ -175,7 +175,7 @@ bool FEditorConfig::TryGetRootStruct(T& OutValue, EPropertyFilter Filter) const
 template <typename T>
 bool FEditorConfig::TryGetRootUObject(T& OutValue, EPropertyFilter Filter) const
 {
-	static_assert(TIsDerivedFrom<T, UObject>::Value, "Type is not derived from UObject.");
+	static_assert(std::is_base_of_v<UObject, T>, "Type is not derived from UObject.");
 
 	return TryGetRootUObject(T::StaticClass(), &OutValue, Filter);
 }
@@ -183,7 +183,7 @@ bool FEditorConfig::TryGetRootUObject(T& OutValue, EPropertyFilter Filter) const
 template <typename T>
 bool FEditorConfig::TryGetRootUObject(T* OutValue, EPropertyFilter Filter) const
 {
-	static_assert(TIsDerivedFrom<T, UObject>::Value, "Type is not derived from UObject.");
+	static_assert(std::is_base_of_v<UObject, T>, "Type is not derived from UObject.");
 	checkf(OutValue != nullptr, TEXT("Output value was null."));
 
 	return TryGetRootUObject(T::StaticClass(), OutValue, Filter);
@@ -206,7 +206,7 @@ void FEditorConfig::SetStruct(FStringView Key, const T& InValue, EPropertyFilter
 template <typename T>
 void FEditorConfig::SetUObject(FStringView Key, const T& InValue, EPropertyFilter Filter)
 {
-	static_assert(TIsDerivedFrom<T, UObject>::Value, "Type is not derived from UObject.");
+	static_assert(std::is_base_of_v<UObject, T>, "Type is not derived from UObject.");
 
 	if (!IsValid())
 	{
@@ -230,14 +230,14 @@ void FEditorConfig::SetRootUObject(const T& InValue, EPropertyFilter Filter)
 {
 	if constexpr (std::is_pointer_v<T>)
 	{
-		static_assert(TIsDerivedFrom<std::remove_pointer_t<T>, UObject>::Value, "Type is not derived from UObject.");
+		static_assert(std::is_base_of_v<UObject, std::remove_pointer_t<T>>, "Type is not derived from UObject.");
 		checkf(InValue != nullptr, TEXT("Object value was null."));
 
 		SetRootUObject(std::remove_pointer_t<T>::StaticClass(), InValue, Filter);
 	}
 	else
 	{
-		static_assert(TIsDerivedFrom<std::remove_pointer_t<T>, UObject>::Value, "Type is not derived from UObject.");
+		static_assert(std::is_base_of_v<UObject, std::remove_pointer_t<T>>, "Type is not derived from UObject.");
 
 		SetRootUObject(T::StaticClass(), &InValue, Filter);
 	}

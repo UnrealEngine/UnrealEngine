@@ -4,6 +4,7 @@
 
 #include "AttributeArrayContainer.h"
 #include "Concepts/Array.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -33,6 +34,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+
+#include <type_traits>
 
 struct FElementID;
 
@@ -938,7 +941,7 @@ template <typename T>
 struct TMeshAttributesRefTypeBase
 {
 	using AttributeType = T;
-	using RealAttributeType = std::conditional_t<TIsDerivedFrom<AttributeType, FElementID>::Value, int32, AttributeType>;
+	using RealAttributeType = std::conditional_t<std::is_base_of_v<FElementID, AttributeType>, int32, AttributeType>;
 };
 
 template <typename T>
@@ -1062,14 +1065,14 @@ public:
 	{}
 
 	/** Access elements from attribute channel 0 */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	AttributeType& operator[](const ElementIDType ElementID) const
 	{
 		return static_cast<ArrayType*>(ArrayPtr)->GetArrayForChannel(0).GetElementBase(ElementID.GetValue())[0];
 	}
 
 	/** Get the element with the given ID and channel */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	AttributeType Get(const ElementIDType ElementID, const int32 Channel = 0) const
 	{
 		return static_cast<ArrayType*>(ArrayPtr)->GetArrayForChannel(Channel).GetElementBase(ElementID.GetValue())[0];
@@ -1132,14 +1135,14 @@ public:
 	uint32 GetExtent() const { return 1; }
 
 	/** Set the element with the given ID and index 0 to the provided value */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	void Set(const ElementIDType ElementID, const AttributeType& Value) const
 	{
 		static_cast<ArrayType*>(ArrayPtr)->GetArrayForChannel(0).GetElementBase(ElementID.GetValue())[0] = Value;
 	}
 
 	/** Set the element with the given ID and channel to the provided value */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	void Set(const ElementIDType ElementID, const int32 Channel, const AttributeType& Value) const
 	{
 		static_cast<ArrayType*>(ArrayPtr)->GetArrayForChannel(Channel).GetElementBase(ElementID.GetValue())[0] = Value;
@@ -1272,7 +1275,7 @@ public:
 
 
 	/** Access elements from attribute channel 0 */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	TArrayView<AttributeType> operator[](const ElementIDType ElementID) const
 	{
 		if (Extent > 0)
@@ -1287,7 +1290,7 @@ public:
 	}
 
 	/** Get the element with the given ID and channel */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	TArrayView<AttributeType> Get(const ElementIDType ElementID, const int32 Channel = 0) const
 	{
 		if (Extent > 0)
@@ -1384,7 +1387,7 @@ public:
 	uint32 GetExtent() const { return Extent; }
 
 	/** Set the element with the given ID and index 0 to the provided value */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	void Set(const ElementIDType ElementID, TArrayView<const AttributeType> Value) const
 	{
 		TArrayView<AttributeType> Elements = Get(ElementID);
@@ -1396,7 +1399,7 @@ public:
 	}
 
 	/** Set the element with the given ID and channel to the provided value */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	void Set(const ElementIDType ElementID, const int32 Channel, TArrayView<const AttributeType> Value) const
 	{
 		TArrayView<AttributeType> Elements = Get(ElementID, Channel);
@@ -1543,14 +1546,14 @@ public:
 
 
 	/** Access elements from attribute channel 0 */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	TArrayAttribute<AttributeType> operator[](const ElementIDType ElementID) const
 	{
 		return TArrayAttribute<AttributeType>(static_cast<ArrayType*>(ArrayPtr)->GetArrayForChannel(0), ElementID.GetValue());
 	}
 
 	/** Get the element with the given ID and channel */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	TArrayAttribute<AttributeType> Get(const ElementIDType ElementID, const int32 Channel = 0) const
 	{
 		return TArrayAttribute<AttributeType>(static_cast<ArrayType*>(ArrayPtr)->GetArrayForChannel(Channel), ElementID.GetValue());
@@ -1604,14 +1607,14 @@ public:
 	EMeshAttributeFlags GetFlags() const { return ArrayPtr->GetFlags(); }
 
 	/** Set the element with the given ID and index 0 to the provided value */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	void Set(const ElementIDType ElementID, TArrayAttribute<const AttributeType> Value) const
 	{
 		static_cast<ArrayType*>(ArrayPtr)->GetArrayForChannel(0).Set(ElementID.GetValue(), Value.ToArrayView());
 	}
 
 	/** Set the element with the given ID and channel to the provided value */
-	template <typename T = ElementIDType, typename TEnableIf<TIsDerivedFrom<T, FElementID>::Value, int>::Type = 0>
+	template <UE::CDerivedFrom<FElementID> T = ElementIDType>
 	void Set(const ElementIDType ElementID, const int32 Channel, TArrayAttribute<const AttributeType> Value) const
 	{
 		static_cast<ArrayType*>(ArrayPtr)->GetArrayForChannel(Channel).Set(ElementID.GetValue(), Value.ToArrayView());

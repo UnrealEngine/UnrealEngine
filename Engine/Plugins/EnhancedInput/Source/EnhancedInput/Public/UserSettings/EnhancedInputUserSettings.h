@@ -9,6 +9,8 @@
 #include "Misc/EnumRange.h"
 #include "UObject/Object.h"
 
+#include <type_traits>
+
 #include "EnhancedInputUserSettings.generated.h"
 
 #define UE_API ENHANCEDINPUT_API
@@ -738,7 +740,7 @@ public:
 	template<class T> UE_DEPRECATED(5.6, "Use GetActiveKeyProfileAs instead.")
 	inline T* GetCurrentKeyProfileAs() const
 	{
-		static_assert(TIsDerivedFrom<T, UEnhancedPlayerMappableKeyProfile>::IsDerived, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
+		static_assert(std::is_base_of_v<UEnhancedPlayerMappableKeyProfile, T>, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
 		return Cast<T>(GetActiveKeyProfile());
 	}
 
@@ -746,7 +748,7 @@ public:
 	template<class T>
 	inline T* GetActiveKeyProfileAs() const
 	{
-		static_assert(TIsDerivedFrom<T, UEnhancedPlayerMappableKeyProfile>::IsDerived, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
+		static_assert(std::is_base_of_v<UEnhancedPlayerMappableKeyProfile, T>, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
 		return Cast<T>(GetActiveKeyProfile());
 	}
 
@@ -784,7 +786,7 @@ public:
 	UE_DEPRECATED(5.6, "Use the version which takes an FString instead.")
 	inline T* GetKeyProfileWithIdentifierAs(const FGameplayTag& ProfileId) const
 	{
-		static_assert(TIsDerivedFrom<T, UEnhancedPlayerMappableKeyProfile>::IsDerived, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
+		static_assert(std::is_base_of_v<UEnhancedPlayerMappableKeyProfile, T>, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
 		return Cast<T>(GetKeyProfileWithId(ProfileId.ToString()));
 	}
 
@@ -792,7 +794,7 @@ public:
 	template<class T>
 	inline T* GetKeyProfileWithIdAs(const FString& ProfileId) const
 	{
-		static_assert(TIsDerivedFrom<T, UEnhancedPlayerMappableKeyProfile>::IsDerived, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
+		static_assert(std::is_base_of_v<UEnhancedPlayerMappableKeyProfile, T>, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
 		return Cast<T>(GetKeyProfileWithId(ProfileId));
 	}
 

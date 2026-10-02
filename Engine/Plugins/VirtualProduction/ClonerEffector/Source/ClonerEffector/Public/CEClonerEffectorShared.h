@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/SceneComponent.h"
+#include "Concepts/DerivedFrom.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "CEClonerEffectorShared.generated.h"
@@ -505,8 +506,7 @@ namespace UE::ClonerEffector
 		/** Create a specific asset in a package */
 		UObject* CreateAssetPackage(TSubclassOf<UObject> InAssetClass, const FString& InAssetPath);
 
-		template<typename InClass
-			UE_REQUIRES(TIsDerivedFrom<InClass, UObject>::Value)>
+		template<UE::CDerivedFrom<UObject> InClass>
 		InClass* CreateAssetPackage(const FString& InAssetPath)
 		{
 			return Cast<InClass>(CreateAssetPackage(InClass::StaticClass(), InAssetPath));

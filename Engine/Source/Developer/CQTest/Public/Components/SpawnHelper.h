@@ -6,6 +6,8 @@
 #include "GameFramework/Actor.h"
 #include "UObject/GCObject.h"
 
+#include <type_traits>
+
 #define UE_API CQTEST_API
 
 /**
@@ -60,8 +62,8 @@ struct FSpawnHelper
 	template <typename ObjectType>
 	ObjectType& SpawnObject()
 	{
-		static_assert(!TIsDerivedFrom<ObjectType, AActor>::IsDerived, "Use SpawnActor to spawn AActors.");
-		static_assert(TIsDerivedFrom<ObjectType, UObject>::IsDerived, "Objects must derive from UObject.");
+		static_assert(!std::is_base_of_v<AActor, ObjectType>, "Use SpawnActor to spawn AActors.");
+		static_assert(std::is_base_of_v<UObject, ObjectType>, "Objects must derive from UObject.");
 		ObjectType* const Object = NewObject<ObjectType>();
 		check(Object != nullptr);
 		SpawnedObjects.Add(Object);
@@ -101,7 +103,7 @@ private:
 	template <typename ActorType>
 	ActorType& SpawnActorAtInWorld(UWorld& World, const FVector& Location, const FRotator& Rotation, const FActorSpawnParameters& SpawnParameters = FActorSpawnParameters(), UClass* Class = nullptr)
 	{
-		static_assert(TIsDerivedFrom<ActorType, AActor>::IsDerived, "Provided type does not derive from AActor");
+		static_assert(std::is_base_of_v<AActor, ActorType>, "Provided type does not derive from AActor");
 
 		ActorType* const Actor = Class ? World.SpawnActor<ActorType>(Class, Location, Rotation, SpawnParameters) : World.SpawnActor<ActorType>(Location, Rotation, SpawnParameters);
 

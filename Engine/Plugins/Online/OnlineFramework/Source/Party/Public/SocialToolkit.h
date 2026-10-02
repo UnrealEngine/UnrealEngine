@@ -11,6 +11,9 @@
 #include "PartyModule.h"
 #include "Templates/SubclassOf.h"
 #include "User/SocialUser.h"
+
+#include <type_traits>
+
 #include "SocialToolkit.generated.h"
 
 #define UE_API PARTY_API
@@ -58,7 +61,7 @@ public:
 	template <typename ToolkitT = USocialToolkit>
 	static ToolkitT* GetToolkitForPlayer(const ULocalPlayer* LocalPlayer)
 	{
-		static_assert(TIsDerivedFrom<ToolkitT, USocialToolkit>::IsDerived, "GetToolkitForPlayer only supports getting USocialToolkit type objects");
+		static_assert(std::is_base_of_v<USocialToolkit, ToolkitT>, "GetToolkitForPlayer only supports getting USocialToolkit type objects");
 		return Cast<ToolkitT>(GetToolkitForPlayerInternal(LocalPlayer));
 	}
 

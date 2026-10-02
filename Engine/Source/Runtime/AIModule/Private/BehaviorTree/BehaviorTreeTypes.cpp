@@ -2,6 +2,7 @@
 
 #include "BehaviorTree/BehaviorTreeTypes.h"
 #include "BehaviorTree/BehaviorTree.h"
+#include "Concepts/DerivedFrom.h"
 #include "GameFramework/Actor.h"
 #include "BehaviorTree/BTDecorator.h"
 #include "BehaviorTree/BTService.h"
@@ -597,8 +598,8 @@ void FBlackboardKeySelector::InitSelection(const UBlackboardData& BlackboardAsse
 
 namespace UE::BlackboardKeySelector
 {
-	template <typename T>
-	TNotNull<T*> CreateFilter(const FName PropertyName) requires TIsDerivedFrom<T, UBlackboardKeyType>::IsDerived
+	template <UE::CDerivedFrom<UBlackboardKeyType> T>
+	TNotNull<T*> CreateFilter(const FName PropertyName)
 	{
 		return static_cast<T*>(NewObject<T>(
 			GetTransientPackage()

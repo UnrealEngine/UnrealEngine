@@ -16,6 +16,9 @@
 #include "UObject/UObjectGlobals.h"
 #include "StructUtils/InstancedStruct.h"
 #include "DataHierarchyCommonTypes.h"
+
+#include <type_traits>
+
 #include "DataHierarchyViewModelBase.generated.h"
 
 #define UE_API DATAHIERARCHYEDITOR_API
@@ -263,7 +266,7 @@ void UHierarchyElement::StableSortChildren(const PREDICATE_CLASS& Predicate, boo
 template <typename T>
 bool UHierarchyElement::HasMetaDataOfType()
 {
-	static_assert(TIsDerivedFrom<T, FDataHierarchyElementMetaData>::IsDerived, "T must be derived from FDataHierarchyElementMetaData");
+	static_assert(std::is_base_of_v<FDataHierarchyElementMetaData, T>, "T must be derived from FDataHierarchyElementMetaData");
 
 	return MetaData.Contains(T::StaticStruct());
 }
@@ -271,7 +274,7 @@ bool UHierarchyElement::HasMetaDataOfType()
 template <typename T>
 const T* UHierarchyElement::FindMetaDataOfType() const
 {
-	static_assert(TIsDerivedFrom<T, FDataHierarchyElementMetaData>::IsDerived, "T must be derived from FDataHierarchyElementMetaData");
+	static_assert(std::is_base_of_v<FDataHierarchyElementMetaData, T>, "T must be derived from FDataHierarchyElementMetaData");
 	
 	if(MetaData.Contains(T::StaticStruct()))
 	{
@@ -284,7 +287,7 @@ const T* UHierarchyElement::FindMetaDataOfType() const
 template <typename T>
 T* UHierarchyElement::FindMetaDataOfType()
 {
-	static_assert(TIsDerivedFrom<T, FDataHierarchyElementMetaData>::IsDerived, "T must be derived from FDataHierarchyElementMetaData");
+	static_assert(std::is_base_of_v<FDataHierarchyElementMetaData, T>, "T must be derived from FDataHierarchyElementMetaData");
 	
 	if(MetaData.Contains(T::StaticStruct()))
 	{
@@ -297,7 +300,7 @@ T* UHierarchyElement::FindMetaDataOfType()
 template <typename T>
 T UHierarchyElement::FindMetaDataOfTypeOrDefault() const
 {
-	static_assert(TIsDerivedFrom<T, FDataHierarchyElementMetaData>::IsDerived, "T must be derived from FDataHierarchyElementMetaData");
+	static_assert(std::is_base_of_v<FDataHierarchyElementMetaData, T>, "T must be derived from FDataHierarchyElementMetaData");
 	static_assert(TIsConstructible<T>::Value, "T must be default constructible");
 	
 	if(MetaData.Contains(T::StaticStruct()))
@@ -311,7 +314,7 @@ T UHierarchyElement::FindMetaDataOfTypeOrDefault() const
 template <typename T>
 T* UHierarchyElement::FindOrAddMetaDataOfType()
 {
-	static_assert(TIsDerivedFrom<T, FDataHierarchyElementMetaData>::IsDerived, "T must be derived from FDataHierarchyElementMetaData");
+	static_assert(std::is_base_of_v<FDataHierarchyElementMetaData, T>, "T must be derived from FDataHierarchyElementMetaData");
 	
 	if(MetaData.Contains(T::StaticStruct()))
 	{
@@ -324,7 +327,7 @@ T* UHierarchyElement::FindOrAddMetaDataOfType()
 template <typename T>
 bool UHierarchyElement::DeleteMetaDataOfType()
 {
-	static_assert(TIsDerivedFrom<T, FDataHierarchyElementMetaData>::IsDerived, "T must be derived from FDataHierarchyElementMetaData");
+	static_assert(std::is_base_of_v<FDataHierarchyElementMetaData, T>, "T must be derived from FDataHierarchyElementMetaData");
 
 	if(MetaData.Contains(T::StaticStruct()))
 	{

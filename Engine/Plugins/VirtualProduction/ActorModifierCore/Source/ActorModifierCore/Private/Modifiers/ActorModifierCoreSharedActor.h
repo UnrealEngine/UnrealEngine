@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "GameFramework/Actor.h"
 #include "Modifiers/ActorModifierCoreSharedObject.h"
 #include "ActorModifierCoreSharedActor.generated.h"
@@ -26,7 +27,7 @@ protected:
 	AActorModifierCoreSharedActor();
 
 	/** Queries a shared object or create one of a specific class if none */
-	template<typename InSharedClass = UActorModifierCoreSharedObject, typename = typename TEnableIf<TIsDerivedFrom<InSharedClass, UActorModifierCoreSharedObject>::Value>::Type>
+	template<UE::CDerivedFrom<UActorModifierCoreSharedObject> InSharedClass = UActorModifierCoreSharedObject>
 	InSharedClass* FindOrAddShared()
 	{
 		UClass* SharedClass = InSharedClass::StaticClass();
@@ -34,7 +35,7 @@ protected:
 	}
 
 	/** Queries a shared object of a specific class */
-	template<typename InSharedClass = UActorModifierCoreSharedObject, typename = typename TEnableIf<TIsDerivedFrom<InSharedClass, UActorModifierCoreSharedObject>::Value>::Type>
+	template<UE::CDerivedFrom<UActorModifierCoreSharedObject> InSharedClass = UActorModifierCoreSharedObject>
 	InSharedClass* FindShared() const
 	{
 		UClass* SharedClass = InSharedClass::StaticClass();

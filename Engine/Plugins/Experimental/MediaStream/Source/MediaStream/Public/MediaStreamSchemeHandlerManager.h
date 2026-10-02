@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Map.h"
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
@@ -53,8 +54,7 @@ public:
 	 * @param InArgs The handle class constructor parameters.
 	 * @return True if the handler was registered.
 	 */
-	template<typename InHandlerClass, typename... InArgsType
-		UE_REQUIRES(TIsDerivedFrom<InHandlerClass, IMediaStreamSchemeHandler>::Value)>
+	template<UE::CDerivedFrom<IMediaStreamSchemeHandler> InHandlerClass, typename... InArgsType>
 	bool RegisterSchemeHandler(FName InScheme, InArgsType&&... InArgs)
 	{
 		return RegisterSchemeHandler(InScheme, MakeShared<InHandlerClass>(Forward<InArgsType>(InArgs)...));
@@ -67,8 +67,7 @@ public:
 	 * @param InArgs The handle class constructor parameters.
 	 * @return True if the handler was registered.
 	 */
-	template<typename InHandlerClass, typename... InArgsType
-		UE_REQUIRES(TIsDerivedFrom<InHandlerClass, IMediaStreamSchemeHandler>::Value)>
+	template<UE::CDerivedFrom<IMediaStreamSchemeHandler> InHandlerClass, typename... InArgsType>
 	bool RegisterSchemeHandler(InArgsType&&... InArgs)
 	{
 		return RegisterSchemeHandler(InHandlerClass::Scheme, MakeShared<InHandlerClass>(Forward<InArgsType>(InArgs)...));
@@ -86,8 +85,7 @@ public:
 	 * @tparam InHandlerClass The handler class to register.
 	 * @return The removed Scheme handler, if found.
 	 */
-	template<typename InHandlerClass
-		UE_REQUIRES(TIsDerivedFrom<InHandlerClass, IMediaStreamSchemeHandler>::Value)>
+	template<UE::CDerivedFrom<IMediaStreamSchemeHandler> InHandlerClass>
 	TSharedPtr<IMediaStreamSchemeHandler> UnregisterSchemeHandler()
 	{
 		return UnregisterSchemeHandler(InHandlerClass::Scheme);

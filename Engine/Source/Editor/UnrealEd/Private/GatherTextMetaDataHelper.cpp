@@ -11,6 +11,8 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 
+#include <type_traits>
+
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextMetaDataHelper, Log, All);
 
 namespace UE::GatherTextMetaDataHelper::Private
@@ -473,7 +475,7 @@ bool FGatherTextMetaDataHelper::ShouldGatherFromField(const FieldType* Field, co
 		}
 
 		UObject* FieldOuter = nullptr;
-		if constexpr (TIsDerivedFrom<FieldType, FField>::IsDerived)
+		if constexpr (std::is_base_of_v<FField, FieldType>)
 		{
 			FieldOuter = Field->GetOwnerUObject();
 		}
@@ -551,7 +553,7 @@ bool FGatherTextMetaDataHelper::HasAuthoredDisplayName(const FieldType* Field) c
 	}
 
 	// Enums signal user-facing intent via UMETA(DisplayName="...") definition at least for one of the values
-	if constexpr (!TIsDerivedFrom<FieldType, FField>::IsDerived)
+	if constexpr (!std::is_base_of_v<FField, FieldType>)
 	{
 		if (const UEnum* Enum = Cast<UEnum>(Field))
 		{
@@ -573,7 +575,7 @@ bool FGatherTextMetaDataHelper::HasUserFacingMetaData(const FieldType* Field) co
 {
 	using namespace UE::GatherTextMetaDataHelper::Private;
 
-	if constexpr (TIsDerivedFrom<FieldType, FField>::IsDerived)
+	if constexpr (std::is_base_of_v<FField, FieldType>)
 	{
 		// FProperty: visible to the details panel or Blueprint (directly, or as a parameter of a BP-visible function).
 		if (const FProperty* Property = CastField<const FProperty>(Field))

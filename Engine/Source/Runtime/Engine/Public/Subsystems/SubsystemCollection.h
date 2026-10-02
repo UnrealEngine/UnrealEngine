@@ -6,6 +6,8 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/GCObject.h"
 
+#include <type_traits>
+
 class USubsystem;
 
 struct FSubsystemCollectionInitialization;
@@ -185,7 +187,7 @@ public:
 	template <typename TSubsystemClass>
 	TSubsystemClass* GetSubsystem(const TSubclassOf<TSubsystemClass>& SubsystemClass) const
 	{
-		static_assert(TIsDerivedFrom<TSubsystemClass, TBaseType>::IsDerived, "TSubsystemClass must be derived from TBaseType");
+		static_assert(std::is_base_of_v<TBaseType, TSubsystemClass>, "TSubsystemClass must be derived from TBaseType");
 
 		// A static cast is safe here because we know SubsystemClass derives from TSubsystemClass if it is not null
 		return static_cast<TSubsystemClass*>(GetSubsystemInternal(SubsystemClass));
@@ -238,7 +240,7 @@ public:
 	template <typename TSubsystemClass>
 	TSubsystemClass* GetSubsystem(const TSubclassOf<TSubsystemClass>& SubsystemClass) const
 	{
-		static_assert(TIsDerivedFrom<TSubsystemClass, TBaseType>::IsDerived, "TSubsystemClass must be derived from TBaseType");
+		static_assert(std::is_base_of_v<TBaseType, TSubsystemClass>, "TSubsystemClass must be derived from TBaseType");
 
 		// A static cast is safe here because we know SubsystemClass derives from TSubsystemClass if it is not null
 		return static_cast<TSubsystemClass*>(GetSubsystemInternal(SubsystemClass));

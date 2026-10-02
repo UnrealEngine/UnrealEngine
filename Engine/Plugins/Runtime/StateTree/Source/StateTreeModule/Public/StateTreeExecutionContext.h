@@ -13,6 +13,8 @@
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Templates/IsInvocable.h"
 
+#include <type_traits>
+
 #define UE_API STATETREEMODULE_API
 
 struct FGameplayTag;
@@ -767,7 +769,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template <typename T>
 	typename T::FInstanceDataType& GetInstanceData(const T& Node) const
 	{
-		static_assert(TIsDerivedFrom<T, FStateTreeNodeBase>::IsDerived, "Expecting Node to derive from FStateTreeNodeBase.");
+		static_assert(std::is_base_of_v<FStateTreeNodeBase, T>, "Expecting Node to derive from FStateTreeNodeBase.");
 		check(CurrentNodeDataHandle == Node.InstanceDataHandle);
 		return CurrentNodeInstanceData.template GetMutable<typename T::FInstanceDataType>();
 	}
@@ -792,7 +794,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template <typename T>
 	typename T::FExecutionRuntimeDataType& GetExecutionRuntimeData(const T& Node) const
 	{
-		static_assert(TIsDerivedFrom<T, FStateTreeNodeBase>::IsDerived, "Expecting Node to derive from FStateTreeNodeBase.");
+		static_assert(std::is_base_of_v<FStateTreeNodeBase, T>, "Expecting Node to derive from FStateTreeNodeBase.");
 		check(CurrentNodeDataHandle == Node.InstanceDataHandle && Node.InstanceDataHandle.IsValid());
 		return GetExecutionRuntimeDataView().template GetMutable<typename T::FExecutionRuntimeDataType>();
 	}
@@ -801,7 +803,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template <typename T>
 	TStateTreeInstanceDataStructRef<typename T::FInstanceDataType> GetInstanceDataStructRef(const T& Node) const
 	{
-		static_assert(TIsDerivedFrom<T, FStateTreeNodeBase>::IsDerived, "Expecting Node to derive from FStateTreeNodeBase.");
+		static_assert(std::is_base_of_v<FStateTreeNodeBase, T>, "Expecting Node to derive from FStateTreeNodeBase.");
 		check(CurrentlyProcessedFrame);
 		return TStateTreeInstanceDataStructRef<typename T::FInstanceDataType>(InstanceData, *CurrentlyProcessedFrame, Node.InstanceDataHandle);
 	}

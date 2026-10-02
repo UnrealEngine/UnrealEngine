@@ -6,9 +6,12 @@
 #include "RCTypeUtilities.h"
 #include "Components/LightComponent.h"
 #include "Components/SceneComponent.h"
+#include "Concepts/DerivedFrom.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/WeakFieldPtr.h"
+
+#include <type_traits>
 
 #if WITH_EDITOR
 #include "PropertyEditorModule.h"
@@ -205,101 +208,107 @@ namespace RemoteControlPropertyUtilities
 	}
 
 	/** Reads the raw data from InSrc and deserializes to OutDst. */
-	template <typename PropertyType>
-	typename TEnableIf<
-		(
-			TIsDerivedFrom<PropertyType, FProperty>::Value &&
-			!std::is_same_v<PropertyType, FProperty> &&
-			!std::is_same_v<PropertyType, FNumericProperty>
-		) ||
-		std::is_same_v<PropertyType, FEnumProperty>, bool>::Type
-	Deserialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst)
+	template <UE::CDerivedFrom<FProperty> PropertyType>
+	bool Deserialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst)
 	{
-		using ValueType = typename TRemoteControlPropertyTypeTraits<PropertyType>::ValueType;
-		
-		TArray<uint8>* SrcPropertyContainer = InSrc.GetPropertyContainer();
-		checkf(SrcPropertyContainer != nullptr, TEXT("Deserialize requires Src to have a backing container."));
-
-		OutDst.Init(InSrc.Size()); // initializes only if necessary
-		
-		ValueType* DstCurrentValue = OutDst.GetPropertyValue<ValueType>();
-		InSrc.GetProperty()->InitializeValue(DstCurrentValue);
-
-		const int32 SrcSize = InSrc.Size();
-
-		// The stored data size doesn't match, so cast
-		if(OutDst.GetProperty()->GetElementSize() != SrcSize)
+		if constexpr (std::is_same_v<PropertyType, FProperty> || std::is_same_v<PropertyType, FNumericProperty>)
 		{
-			if(const FNumericProperty* DstProperty = OutDst.GetProperty<FNumericProperty>())
+			const FProperty* Property = OutDst.GetProperty();
+			FOREACH_CAST_PROPERTY(Property, Deserialize<CastPropertyType>(InSrc, OutDst))
+
+			return true;
+		}
+		else
+		{
+			using ValueType = typename TRemoteControlPropertyTypeTraits<PropertyType>::ValueType;
+		
+			TArray<uint8>* SrcPropertyContainer = InSrc.GetPropertyContainer();
+			checkf(SrcPropertyContainer != nullptr, TEXT("Deserialize requires Src to have a backing container."));
+
+			OutDst.Init(InSrc.Size()); // initializes only if necessary
+		
+			ValueType* DstCurrentValue = OutDst.GetPropertyValue<ValueType>();
+			InSrc.GetProperty()->InitializeValue(DstCurrentValue);
+
+			const int32 SrcSize = InSrc.Size();
+
+			// The stored data size doesn't match, so cast
+			if(OutDst.GetProperty()->GetElementSize() != SrcSize)
 			{
-				// @note this only works for integers
-				if(DstProperty->IsInteger())
+				if(const FNumericProperty* DstProperty = OutDst.GetProperty<FNumericProperty>())
 				{
-					if(SrcSize == 1)
+					// @note this only works for integers
+					if(DstProperty->IsInteger())
 					{
-						uint8* SrcValue = InSrc.GetPropertyValue<uint8>();
-						if(SrcValue)
+						if(SrcSize == 1)
 						{
-							DstProperty->SetIntPropertyValue(DstCurrentValue, static_cast<uint64>(*SrcValue));
-							return true;
+							uint8* SrcValue = InSrc.GetPropertyValue<uint8>();
+							if(SrcValue)
+							{
+								DstProperty->SetIntPropertyValue(DstCurrentValue, static_cast<uint64>(*SrcValue));
+								return true;
+							}
 						}
-					}
-					else if(SrcSize == 2)
-					{
-						uint16* SrcValue = InSrc.GetPropertyValue<uint16>();
-						if(SrcValue)
+						else if(SrcSize == 2)
 						{
-							DstProperty->SetIntPropertyValue(DstCurrentValue, static_cast<uint64>(*SrcValue));
-							return true;
+							uint16* SrcValue = InSrc.GetPropertyValue<uint16>();
+							if(SrcValue)
+							{
+								DstProperty->SetIntPropertyValue(DstCurrentValue, static_cast<uint64>(*SrcValue));
+								return true;
+							}
 						}
-					}
-					else if(SrcSize == 4)
-					{
-						uint32* SrcValue = InSrc.GetPropertyValue<uint32>();
-						if(SrcValue)
+						else if(SrcSize == 4)
 						{
-							DstProperty->SetIntPropertyValue(DstCurrentValue, static_cast<uint64>(*SrcValue));
-							return true;
+							uint32* SrcValue = InSrc.GetPropertyValue<uint32>();
+							if(SrcValue)
+							{
+								DstProperty->SetIntPropertyValue(DstCurrentValue, static_cast<uint64>(*SrcValue));
+								return true;
+							}
 						}
 					}
 				}
 			}
+
+			FMemoryReader Reader(*SrcPropertyContainer);
+			InSrc.GetProperty()->SerializeItem(FStructuredArchiveFromArchive(Reader).GetSlot(), DstCurrentValue, nullptr);
+
+			return true;
 		}
-
-		FMemoryReader Reader(*SrcPropertyContainer);
-		InSrc.GetProperty()->SerializeItem(FStructuredArchiveFromArchive(Reader).GetSlot(), DstCurrentValue, nullptr);
-
- 		return true;
 	}
 	
 	/** Reads the property value from InSrc and serializes to OutDst. */
-	template <typename PropertyType>
-	typename TEnableIf<
-		(
-			TIsDerivedFrom<PropertyType, FProperty>::Value &&
-			!std::is_same_v<PropertyType, FProperty> &&
-			!std::is_same_v<PropertyType, FNumericProperty>
-		) ||
-		std::is_same_v<PropertyType, FEnumProperty>, bool>::Type
-	Serialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst)
+	template <UE::CDerivedFrom<FProperty> PropertyType>
+	bool Serialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst)
 	{
-		using ValueType = typename TRemoteControlPropertyTypeTraits<PropertyType>::ValueType;
+		if constexpr (std::is_same_v<PropertyType, FProperty> || std::is_same_v<PropertyType, FNumericProperty>)
+		{
+			const FProperty* Property = InSrc.GetProperty();
+			FOREACH_CAST_PROPERTY(Property, Serialize<CastPropertyType>(InSrc, OutDst))
 
-		ValueType* SrcValue = InSrc.GetPropertyValue<ValueType>();
+			return true;
+		}
+		else
+		{
+			using ValueType = typename TRemoteControlPropertyTypeTraits<PropertyType>::ValueType;
 
-		TArray<uint8>* DstPropertyContainer = OutDst.GetPropertyContainer();
-		checkf(DstPropertyContainer != nullptr, TEXT("Serialize requires Dst to have a backing container."));
+			ValueType* SrcValue = InSrc.GetPropertyValue<ValueType>();
 
-		DstPropertyContainer->Empty();
-		OutDst.Init(InSrc.GetProperty()->GetSize()); // initializes only if necessary
-		InSrc.GetProperty()->InitializeValue(DstPropertyContainer->GetData());
+			TArray<uint8>* DstPropertyContainer = OutDst.GetPropertyContainer();
+			checkf(DstPropertyContainer != nullptr, TEXT("Serialize requires Dst to have a backing container."));
+
+			DstPropertyContainer->Empty();
+			OutDst.Init(InSrc.GetProperty()->GetSize()); // initializes only if necessary
+			InSrc.GetProperty()->InitializeValue(DstPropertyContainer->GetData());
 		
-		FMemoryWriter Writer(*DstPropertyContainer);
-		OutDst.GetProperty()->SerializeItem(FStructuredArchiveFromArchive(Writer).GetSlot(), SrcValue, nullptr);
+			FMemoryWriter Writer(*DstPropertyContainer);
+			OutDst.GetProperty()->SerializeItem(FStructuredArchiveFromArchive(Writer).GetSlot(), SrcValue, nullptr);
 
-		OutDst.InferNum(&InSrc);
+			OutDst.InferNum(&InSrc);
 
-		return true;
+			return true;
+		}
 	}
 
 	/** Specialization for FBoolProperty. */
@@ -333,32 +342,6 @@ namespace RemoteControlPropertyUtilities
 		
 		FMemoryReader Reader(*SrcPropertyContainer);
 		InSrc.GetProperty()->SerializeItem(FStructuredArchiveFromArchive(Reader).GetSlot(), DstCurrentValue, nullptr);
-
-		return true;
-	}
-
-	/** Specialization for FProperty casts and forwards to specializations. */
-	template <typename PropertyType>
-	typename TEnableIf<
-		std::is_same_v<PropertyType, FProperty> ||
-		std::is_same_v<PropertyType, FNumericProperty>, bool>::Type
-	Deserialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst)
-	{
-		const FProperty* Property = OutDst.GetProperty();
-		FOREACH_CAST_PROPERTY(Property, Deserialize<CastPropertyType>(InSrc, OutDst))
-
-		return true;
-	}
-
-	/** Specialization for FProperty casts and forwards to specializations. */
-	template <typename PropertyType>
-	typename TEnableIf<
-		std::is_same_v<PropertyType, FProperty> ||
-		std::is_same_v<PropertyType, FNumericProperty>, bool>::Type
-	Serialize(const FRCPropertyVariant& InSrc, FRCPropertyVariant& OutDst)
-	{
-		const FProperty* Property = InSrc.GetProperty();
-		FOREACH_CAST_PROPERTY(Property, Serialize<CastPropertyType>(InSrc, OutDst))
 
 		return true;
 	}

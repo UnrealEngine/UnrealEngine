@@ -3,6 +3,7 @@
 #pragma once
 
 #include "INavigationToolItemProxyFactory.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Factories/NavigationToolItemProxyDefaultFactory.h"
@@ -19,8 +20,7 @@ namespace UE::SequenceNavigator
 class FNavigationToolItemProxyRegistry
 {
 public:
-	template<typename InItemProxyFactoryType
-		, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyFactoryType, INavigationToolItemProxyFactory>::IsDerived>::Type
+	template<UE::CDerivedFrom<INavigationToolItemProxyFactory> InItemProxyFactoryType
 		, typename... InArgTypes>
 	void RegisterItemProxyFactory(InArgTypes&&... InArgs)
 	{
@@ -30,9 +30,8 @@ public:
 	}
 
 	/** Registers an Item Proxy Type with the Default Factory */
-	template<typename InItemProxyType
+	template<UE::CDerivedFrom<FNavigationToolItemProxy> InItemProxyType
 		, uint32 InItemProxyPriority = 0
-		, typename InType = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FNavigationToolItemProxy>::IsDerived>::Type
 		, typename... InArgTypes>
 	void RegisterItemProxyWithDefaultFactory()
 	{
@@ -40,7 +39,7 @@ public:
 	}
 
 	/** Unregisters the given Item Type from having an Item Proxy Factory */
-	template<typename InItemProxyType, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FNavigationToolItemProxy>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FNavigationToolItemProxy> InItemProxyType>
 	void UnregisterItemProxyFactory()
 	{
 		ItemProxyFactories.Remove(Sequencer::TAutoRegisterViewModelTypeID<InItemProxyType>::GetTypeTable().GetTypeName());
@@ -68,7 +67,7 @@ public:
 	}
 
 	/** Gets the Item Proxy Factory if it was registered with the Item Proxy Type Name. Returns nullptr if not found */
-	template<typename InItemProxyType, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FNavigationToolItemProxy>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FNavigationToolItemProxy> InItemProxyType>
 	INavigationToolItemProxyFactory* GetItemProxyFactory() const
 	{
 		return GetItemProxyFactory(InItemProxyType::ID.GetTypeTable()->GetTypeName());

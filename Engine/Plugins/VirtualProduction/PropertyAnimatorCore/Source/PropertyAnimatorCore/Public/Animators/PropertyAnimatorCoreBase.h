@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Presets/PropertyAnimatorCorePresetable.h"
 #include "Properties/PropertyAnimatorCoreContext.h"
 #include "Properties/PropertyAnimatorCoreData.h"
@@ -180,16 +181,14 @@ public:
 	}
 
 	/** Get the casted context for the linked property */
-	template<typename InContextClass
-		UE_REQUIRES(TIsDerivedFrom<InContextClass, UPropertyAnimatorCoreContext>::Value)>
+	template<UE::CDerivedFrom<UPropertyAnimatorCoreContext> InContextClass>
 	InContextClass* GetLinkedPropertyContext(const FPropertyAnimatorCoreData& InProperty) const
 	{
 		return Cast<InContextClass>(GetLinkedPropertyContext(InProperty));
 	}
 
 	/** Use this to process each linked properties and resolve it, even virtual ones */
-	template<typename InContextClass
-		UE_REQUIRES(TIsDerivedFrom<InContextClass, UPropertyAnimatorCoreContext>::Value)>
+	template<UE::CDerivedFrom<UPropertyAnimatorCoreContext> InContextClass>
 	bool ForEachLinkedProperty(TFunctionRef<bool(InContextClass*, const FPropertyAnimatorCoreData&)> InFunction, bool bInResolve = true) const
 	{
 		for (const TObjectPtr<UPropertyAnimatorCoreContext>& LinkedProperty : LinkedProperties)

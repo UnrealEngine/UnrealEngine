@@ -21,6 +21,8 @@
 #include "StereoRenderUtils.h"
 #include "ShaderParameterMacros.h"
 
+#include <type_traits>
+
 #define MAX_PHYSICS_FIELD_TARGETS 32
 
 class FSceneView;
@@ -2681,7 +2683,7 @@ public:
 
 	template<typename TExtensionData> const TExtensionData* GetExtentionData() const
 	{
-		static_assert(TIsDerivedFrom<TExtensionData, ISceneViewFamilyExtentionData>::Value, "TExtensionData is not derived from ISceneViewFamilyExtentionData.");
+		static_assert(std::is_base_of_v<ISceneViewFamilyExtentionData, TExtensionData>, "TExtensionData is not derived from ISceneViewFamilyExtentionData.");
 
 		for (const TSharedRef<class ISceneViewFamilyExtentionData, ESPMode::ThreadSafe>& ViewExtensionData : ViewExtentionDatas)
 		{

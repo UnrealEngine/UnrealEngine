@@ -25,6 +25,8 @@
 #include "Blueprint/WidgetNavigation.h"
 #include "Widgets/WidgetPixelSnapping.h"
 
+#include <type_traits>
+
 #include "Widget.generated.h"
 
 #ifndef UE_HAS_WIDGET_GENERATED_BY_CLASS
@@ -844,7 +846,7 @@ public:
 	template <class WidgetType = SObjectWidget>
 	TSharedRef<WidgetType> TakeDerivedWidget(ConstructMethodType ConstructMethod)
 	{
-		static_assert(TIsDerivedFrom<WidgetType, SObjectWidget>::IsDerived, "TakeDerivedWidget can only be used to create SObjectWidget instances");
+		static_assert(std::is_base_of_v<SObjectWidget, WidgetType>, "TakeDerivedWidget can only be used to create SObjectWidget instances");
 		return StaticCastSharedRef<WidgetType>(TakeWidget_Private(ConstructMethod));
 	}
 	

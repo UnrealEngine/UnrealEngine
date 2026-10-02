@@ -22,6 +22,9 @@
 #include "Containers/Ticker.h"
 #include "DynamicRenderScaling.h"
 #include "Misc/StatusLog.h"
+
+#include <type_traits>
+
 #include "Engine.generated.h"
 
 #define WITH_DYNAMIC_RESOLUTION (!UE_SERVER)
@@ -3881,7 +3884,7 @@ public:
 	template <typename TSubsystemClass>
 	void ForEachEngineSubsystem(TFunctionRef<void(TSubsystemClass*)> Operation) const
 	{
-		static_assert(TIsDerivedFrom<TSubsystemClass, UEngineSubsystem>::IsDerived, "TSubsystemClass must be derived from UEngineSubsystem");
+		static_assert(std::is_base_of_v<UEngineSubsystem, TSubsystemClass>, "TSubsystemClass must be derived from UEngineSubsystem");
 		return EngineSubsystemCollection.ForEachSubsystem([Operation=MoveTemp(Operation)](UEngineSubsystem* Subsystem){
 			Operation(CastChecked<TSubsystemClass>(Subsystem));
 		}, TSubsystemClass::StaticClass());

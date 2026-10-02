@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "LightComponentId.h"
 #include "Mass/EntityElementTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
@@ -51,22 +52,22 @@ struct FMassLightRenderStateFragment : public FMassFragment
 	 */
 	FLightComponentId LightComponentId;
 
-	template<typename T = FMassLocalLightRenderStateHelper>
-	const T& GetRenderStateHelper() const requires TIsDerivedFrom<T, FMassLocalLightRenderStateHelper>::Value
+	template<UE::CDerivedFrom<FMassLocalLightRenderStateHelper> T = FMassLocalLightRenderStateHelper>
+	const T& GetRenderStateHelper() const
 	{
 		checkf(RenderStateHelper, TEXT("Expecting the ptr to be set"));
 		return static_cast<const T&>(*RenderStateHelper);
 	}
 
-	template<typename T = FMassLocalLightRenderStateHelper>
-	T& GetRenderStateHelper() requires TIsDerivedFrom<T, FMassLocalLightRenderStateHelper>::Value
+	template<UE::CDerivedFrom<FMassLocalLightRenderStateHelper> T = FMassLocalLightRenderStateHelper>
+	T& GetRenderStateHelper()
 	{
 		checkf(RenderStateHelper, TEXT("Expecting the ptr to be set"));
 		return static_cast<T&>(*RenderStateHelper);
 	}
 
-	template<typename T, typename... TArgs>
-	T* CreateRenderStateHelper(TArgs&&... InArgs) requires TIsDerivedFrom<T, FMassLocalLightRenderStateHelper>::Value
+	template<UE::CDerivedFrom<FMassLocalLightRenderStateHelper> T, typename... TArgs>
+	T* CreateRenderStateHelper(TArgs&&... InArgs)
 	{
 		checkf(!RenderStateHelper, TEXT("Render state helper already exists"));
 		TSharedPtr<T> CreatedRenderState = MakeShared<T>(Forward<TArgs>(InArgs)...);

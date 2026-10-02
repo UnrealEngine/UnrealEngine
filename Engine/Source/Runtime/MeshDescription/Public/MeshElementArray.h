@@ -4,6 +4,8 @@
 
 #include "MeshTypes.h"
 
+#include <type_traits>
+
 /**
  * This defines the container used to hold mesh elements.
  * Its important properties are that it acts as an associative container (i.e. an element can be obtained from
@@ -92,7 +94,7 @@ protected:
 template <typename ElementType, typename ElementIDType>
 class TMeshElementArray final : public TMeshElementArrayBase<ElementType>
 {
-	static_assert( TIsDerivedFrom<ElementIDType, FElementID>::IsDerived, "ElementIDType must be derived from FElementID" );
+	static_assert( std::is_base_of_v<FElementID, ElementIDType>, "ElementIDType must be derived from FElementID" );
 
 	using TMeshElementArrayBase<ElementType>::Container;
 

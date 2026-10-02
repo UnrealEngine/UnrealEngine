@@ -6,6 +6,7 @@
 #include "CEClonerEffectorShared.h"
 #include "CEMeshBuilder.h"
 #include "CEPropertyChangeDispatcher.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Ticker.h"
 #include "Layouts/CEClonerLayoutBase.h"
 #include "NiagaraComponent.h"
@@ -136,9 +137,7 @@ public:
 		return ActiveLayout;
 	}
 
-	template<
-		typename InLayoutClass
-		UE_REQUIRES(TIsDerivedFrom<InLayoutClass, UCEClonerLayoutBase>::Value)>
+	template<UE::CDerivedFrom<UCEClonerLayoutBase> InLayoutClass>
 	bool IsActiveLayout() const
 	{
 		if (const UCEClonerLayoutBase* CurrentLayout = GetActiveLayout())
@@ -149,9 +148,7 @@ public:
 		return false;
 	}
 
-	template<
-		typename InLayoutClass
-		UE_REQUIRES(TIsDerivedFrom<InLayoutClass, UCEClonerLayoutBase>::Value)>
+	template<UE::CDerivedFrom<UCEClonerLayoutBase> InLayoutClass>
 	InLayoutClass* GetActiveLayout() const
 	{
 		return Cast<InLayoutClass>(GetActiveLayout());
@@ -225,7 +222,7 @@ public:
 	/** Forces a refresh of the meshes used */
 	void RefreshClonerMeshes();
 
-	template<typename InExtensionClass UE_REQUIRES(std::is_base_of_v<UCEClonerExtensionBase, InExtensionClass>)>
+	template<UE::CDerivedFrom<UCEClonerExtensionBase> InExtensionClass>
 	InExtensionClass* GetExtension() const
 	{
 		return Cast<InExtensionClass>(GetExtension(InExtensionClass::StaticClass()));
@@ -400,9 +397,7 @@ private:
 	void OnTreeItemAttached(AActor* InActor, FCEClonerAttachmentItem& InItem);
 	void OnTreeItemDetached(AActor* InActor, FCEClonerAttachmentItem& InItem);
 
-	template<
-		typename InLayoutClass
-		UE_REQUIRES(TIsDerivedFrom<InLayoutClass, UCEClonerLayoutBase>::Value)>
+	template<UE::CDerivedFrom<UCEClonerLayoutBase> InLayoutClass>
 	InLayoutClass* FindOrAddLayout()
 	{
 		return Cast<InLayoutClass>(FindOrAddLayout(InLayoutClass::StaticClass()));
@@ -414,9 +409,7 @@ private:
 	/** Find or add a layout by its name */
 	UCEClonerLayoutBase* FindOrAddLayout(FName InLayoutName);
 
-	template<
-		typename InExtensionClass
-		UE_REQUIRES(TIsDerivedFrom<InExtensionClass, UCEClonerExtensionBase>::Value)>
+	template<UE::CDerivedFrom<UCEClonerExtensionBase> InExtensionClass>
 	InExtensionClass* FindOrAddExtension()
 	{
 		return Cast<InExtensionClass>(FindOrAddExtension(InExtensionClass::StaticClass()));

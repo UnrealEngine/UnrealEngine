@@ -2,6 +2,7 @@
 
 #include "StateTreeViewModel.h"
 
+#include "Concepts/DerivedFrom.h"
 #include "StateCentricView/StateCentricViewSettings.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
@@ -23,6 +24,8 @@
 #include "Styling/SlateBrush.h"
 #include "Misc/NotNull.h"
 #include "Misc/StringOutputDevice.h"
+
+#include <type_traits>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeViewModel)
 
@@ -2668,7 +2671,7 @@ void FStateTreeViewModel::BindToDebuggerDelegates()
 void FStateTreeViewModel::PasteNodesToState(TNotNull<UStateTreeEditorData*> InEditorData, TNotNull<UStateTreeState*> InState, UE::StateTreeEditor::FClipboardEditorData& InProcessedClipboard)
 {
 	auto AppendFunc = [&InProcessedClipboard]<typename T>(TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath & InPropertyPath)
-		requires TIsDerivedFrom<T, FStateTreeNodeBase>::IsDerived || std::is_same_v<T, FStateTreeTransition>
+		requires UE::CDerivedFrom<T, FStateTreeNodeBase> || std::is_same_v<T, FStateTreeTransition>
 	{
 		if constexpr (std::is_same_v<T, FStateTreeTransition>)
 		{

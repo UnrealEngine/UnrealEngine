@@ -341,7 +341,7 @@ public:
 		{
 			return CreateNode<FStateGraphNodeFunction>(NodeName, FStateGraphNodeFunctionStart::CreateSP(Object, Function, Forward<ArgsTypes>(Args)...));
 		}
-		else if constexpr (TIsDerivedFrom<ObjectType, UObject>::IsDerived)
+		else if constexpr (std::is_base_of_v<UObject, ObjectType>)
 		{
 			return CreateNode<FStateGraphNodeFunction>(NodeName, FStateGraphNodeFunctionStart::CreateUObject(Object, Function, Forward<ArgsTypes>(Args)...));
 		}
@@ -360,7 +360,7 @@ public:
 		{
 			return CreateNode<FStateGraphNodeFunction>(NodeName, FStateGraphNodeFunctionStart::CreateSPLambda(Object, Function, Forward<ArgsTypes>(Args)...));
 		}
-		else if constexpr (TIsDerivedFrom<ObjectType, UObject>::IsDerived)
+		else if constexpr (std::is_base_of_v<UObject, ObjectType>)
 		{
 			return CreateNode<FStateGraphNodeFunction>(NodeName, FStateGraphNodeFunctionStart::CreateWeakLambda(Object, Function, Forward<ArgsTypes>(Args)...));
 		}

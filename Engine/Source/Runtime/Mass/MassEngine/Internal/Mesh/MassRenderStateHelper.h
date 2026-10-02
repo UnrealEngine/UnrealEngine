@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Mass/EntityElementTypes.h"
 #include "Mass/EntityHandle.h"
 #include "Mass/ExternalSubsystemTraits.h"
@@ -47,24 +48,24 @@ struct FMassRenderStateFragment : public FMassFragment
 	 */
 	UE_API TSharedPtr<FMassRenderStateHelper> ReleaseRenderStateHelper();
 
-	template<typename T = FMassRenderStateHelper>
-	const T& GetRenderStateHelper() const requires TIsDerivedFrom<T, FMassRenderStateHelper>::Value
+	template<UE::CDerivedFrom<FMassRenderStateHelper> T = FMassRenderStateHelper>
+	const T& GetRenderStateHelper() const
 	{
 		checkf(RenderStateHelper, TEXT("Expecting the ptr to be set"));
 		// @Todo find a better way of doing this unsafe cast, Instanced struct are not possible du to atomics member variables
 		return static_cast<T&>(*RenderStateHelper);
 	}
 
-	template<typename T = FMassRenderStateHelper>
-	T& GetRenderStateHelper() requires TIsDerivedFrom<T, FMassRenderStateHelper>::Value
+	template<UE::CDerivedFrom<FMassRenderStateHelper> T = FMassRenderStateHelper>
+	T& GetRenderStateHelper()
 	{
 		checkf(RenderStateHelper, TEXT("Expecting the ptr to be set"));
 		// @Todo find a better way of doing this unsafe cast, Instanced struct are not possible du to atomics member variables
 		return static_cast<T&>(*RenderStateHelper);
 	}
 
-	template<typename T, typename... TArgs>
-	T* CreateRenderStateHelper(TArgs&&... InArgs) requires TIsDerivedFrom<T, FMassRenderStateHelper>::Value
+	template<UE::CDerivedFrom<FMassRenderStateHelper> T, typename... TArgs>
+	T* CreateRenderStateHelper(TArgs&&... InArgs)
 	{
 		checkf(!RenderStateHelper, TEXT("Render State Helper already exist"));
 		TSharedPtr<T> CreatedRenderState = MakeShared<T>(Forward<TArgs>(InArgs)...);

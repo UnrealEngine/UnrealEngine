@@ -15,6 +15,8 @@
 #include "V3/WebAPIOpenAPIConverter.h"
 #include "WebAPIDefinition.h"
 
+#include <type_traits>
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FWebAPIOpenAPI3Spec,
@@ -177,8 +179,8 @@ BEGIN_DEFINE_SPEC(FWebAPIOpenAPI3Spec,
 	template <class InputModelType, class OutputModelType>
 	TObjectPtr<OutputModelType> FindNamedModel(const TArray<TObjectPtr<InputModelType>>& InModels, const FString& InName) const
 	{
-		static_assert(TIsDerivedFrom<InputModelType, UWebAPIModelBase>::Value, "InputModelType is not derived from UWebAPIModelBase.");
-		static_assert(TIsDerivedFrom<OutputModelType, InputModelType>::Value, "OutputModelType is not derived from InputModelType.");
+		static_assert(std::is_base_of_v<UWebAPIModelBase, InputModelType>, "InputModelType is not derived from UWebAPIModelBase.");
+		static_assert(std::is_base_of_v<InputModelType, OutputModelType>, "OutputModelType is not derived from InputModelType.");
 	
 		const TObjectPtr<InputModelType>* FoundModel = InModels.FindByPredicate([InName](const TObjectPtr<InputModelType> InModelBase)
 		{
@@ -214,7 +216,7 @@ BEGIN_DEFINE_SPEC(FWebAPIOpenAPI3Spec,
 	template <class OutputModelType>
 	TObjectPtr<OutputModelType> FindNamedModel(const TArray<TObjectPtr<OutputModelType>>& InModels, const FString& InName) const
 	{
-		static_assert(TIsDerivedFrom<OutputModelType, UWebAPIModelBase>::Value, "OutputModelType is not derived from UWebAPIModelBase.");
+		static_assert(std::is_base_of_v<UWebAPIModelBase, OutputModelType>, "OutputModelType is not derived from UWebAPIModelBase.");
 
 		const TObjectPtr<OutputModelType>* FoundModel = InModels.FindByPredicate([InName](const TObjectPtr<OutputModelType> InModelBase)
 		{

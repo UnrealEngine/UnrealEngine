@@ -957,7 +957,7 @@ namespace UE::Editor::DataStorage::Queries
 		template<typename ContextType> void RegisterDependencies(FQueryDescription& Query)
 		{
 			using BaseType = std::remove_reference_t<ContextType>;
-			if constexpr (TIsDerivedFrom<BaseType, FQueryContextForwarder>::Value)
+			if constexpr (std::is_base_of_v<FQueryContextForwarder, BaseType>)
 			{
 				BaseType::Register(Query);
 			}
@@ -1202,7 +1202,7 @@ namespace UE::Editor::DataStorage::Queries
 		void PrepareForQueryBinding(Select& Target, FQueryDescription& Query, FName Name,
 			const CallbackType& Type, Function Callback)
 		{
-			static_assert(TIsDerivedFrom<CallbackType, FQueryCallbackType>::Value, "The callback type provided isn't one of the available "
+			static_assert(std::is_base_of_v<FQueryCallbackType, CallbackType>, "The callback type provided isn't one of the available "
 				"classes derived from FQueryCallbackType.");
 			static_assert(IsValidSelectFunctionSignature<IQueryContext, Function>(),
 				R"(The function provided to the Query Builder's Select call wasn't invocable or doesn't contain a supported combination of arguments.

@@ -5,6 +5,7 @@
 UE_DEPRECATED_HEADER(5.9, "MassEntityConcepts.h is deprecated. The element concepts have moved to MassCore's MassCoreConcepts.h. "
 	"Do NOT use UE::Mass::CSubsystem - use UE::Mass::CSystem from MassCore's MassSystem.h instead, and declare FMassSystem "
 	"wrappers for your subsystems with UE_DECLARE_MASS_SUBSYSTEM_WRAPPER + UE_DEFINE_MASS_SUBSYSTEM_WRAPPER.")
+#include "Concepts/DerivedFrom.h"
 #include "MassCoreConcepts.h"
 #include "Subsystems/Subsystem.h"
 
@@ -16,5 +17,5 @@ namespace UE::Mass
 	 * The language doesn't allow deprecation attributes on concepts, so the warning comes from including this header.
 	 */
 	template<typename T>
-	concept CSubsystem = TIsDerivedFrom<Clean<T>, USubsystem>::Value;
+	concept CSubsystem = UE::CDerivedFrom<Clean<T>, USubsystem>;
 } // namespace UE::Mass

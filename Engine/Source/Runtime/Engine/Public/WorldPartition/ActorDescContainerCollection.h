@@ -92,7 +92,7 @@ public:
 	template<bool bConst, class ActorType>
 	class TBaseIterator
 	{
-		static_assert(TIsDerivedFrom<ActorType, AActor>::IsDerived, "Type is not derived from AActor.");
+		static_assert(std::is_base_of_v<AActor, ActorType>, "Type is not derived from AActor.");
 
 	protected:
 		typedef UActorDescContainer ContainerType;

@@ -12,6 +12,8 @@
 #include "UObject/Object.h"
 #include "UObject/UnrealType.h"
 
+#include <type_traits>
+
 /** Abstract base parent item */
 struct FOperatorStackEditorItem
 {
@@ -28,7 +30,7 @@ struct FOperatorStackEditorItem
 	bool IsA() const
 	{
 		// For cases like IsA<UScriptStruct>()
-		if constexpr (TIsDerivedFrom<InValueType, UStruct>::Value)
+		if constexpr (std::is_base_of_v<UStruct, InValueType>)
 		{
 			if (const UStruct* ValueStruct = ItemType.Get<UStruct>())
 			{
@@ -37,7 +39,7 @@ struct FOperatorStackEditorItem
 		}
 
 		// Check if its a UObject derived class
-		if constexpr (TIsDerivedFrom<InValueType, UObject>::Value)
+		if constexpr (std::is_base_of_v<UObject, InValueType>)
 		{
 			const UStruct* ValueStruct = InValueType::StaticClass();
 			return ItemType.IsChildOf<UStruct>(ValueStruct);
@@ -55,7 +57,7 @@ struct FOperatorStackEditorItem
 			return ItemType.IsChildOf<UStruct>(ValueStruct);
 		}
 		// Check if its a FProperty derived class
-		else if constexpr (TIsDerivedFrom<InValueType, FProperty>::Value)
+		else if constexpr (std::is_base_of_v<FProperty, InValueType>)
 		{
 			const FFieldClass* ValueClass = InValueType::StaticClass();
 			return ItemType.IsChildOf<FFieldClass>(ValueClass);
@@ -80,7 +82,7 @@ struct FOperatorStackEditorItem
 			return nullptr;
 		}
 
-		if constexpr (TIsDerivedFrom<InValueType, UObject>::Value)
+		if constexpr (std::is_base_of_v<UObject, InValueType>)
 		{
 			if (ItemType.GetTypeEnum() == EOperatorStackEditorItemType::Object)
 			{

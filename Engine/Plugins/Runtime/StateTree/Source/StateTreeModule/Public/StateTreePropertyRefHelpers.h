@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "Concepts/DerivedFrom.h"
 #include "UObject/Field.h"
 #include "UObject/StrProperty.h"
 #include "UObject/TextProperty.h"
@@ -211,7 +212,8 @@ namespace UE::StateTree::PropertyRefHelpers
 	bool STATETREEMODULE_API IsPropertyCompatibleWithClass(const FProperty& Property, const class UClass& Class);
 
 	template<class T>
-	struct Validator<T, typename TEnableIf<TIsDerivedFrom<std::remove_pointer_t<T>, UObject>::IsDerived>::Type>
+		requires (UE::CDerivedFrom<std::remove_pointer_t<T>, UObject>)
+	struct Validator<T>
 	{
 		static bool IsValid(const FProperty& Property)
 		{		

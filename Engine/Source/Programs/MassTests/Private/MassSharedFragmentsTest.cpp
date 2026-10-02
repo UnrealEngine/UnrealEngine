@@ -10,6 +10,8 @@
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 
+#include <type_traits>
+
 
 UE_DISABLE_OPTIMIZATION_SHIP
 
@@ -51,7 +53,7 @@ struct FMassLLTSharedFragmentFixture : FMassLLTEntityFixture
 	template<typename TSharedStruct, typename TSharedFragment>
 	FConstStructView GetSharedFragmentView(const FMassEntityHandle EntityHandle)
 	{
-		if constexpr (TIsDerivedFrom<TSharedStruct, FSharedStruct>::IsDerived)
+		if constexpr (std::is_base_of_v<FSharedStruct, TSharedStruct>)
 		{
 			return EntityManager->GetSharedFragmentDataStruct(EntityHandle, TSharedFragment::StaticStruct());
 		}

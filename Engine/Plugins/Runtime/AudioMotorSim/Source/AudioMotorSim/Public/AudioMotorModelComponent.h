@@ -6,6 +6,8 @@
 #include "AudioMotorSimTypes.h"
 #include "StructUtils/InstancedStruct.h"
 
+#include <type_traits>
+
 #include "AudioMotorModelComponent.generated.h"
 
 #define UE_API AUDIOMOTORSIM_API
@@ -83,7 +85,7 @@ public:
 	template<typename T>
 	TObjectPtr<T> GetMotorSimOfType()
 	{
-		static_assert(TIsDerivedFrom<T, IAudioMotorSim>::Value, "Type must be derived from IAudioMotorSim");
+		static_assert(std::is_base_of_v<IAudioMotorSim, T>, "Type must be derived from IAudioMotorSim");
 		
 		for(auto SimIt = SimComponents.CreateIterator(); SimIt; ++SimIt)
 		{

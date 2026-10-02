@@ -4,12 +4,14 @@
 
 #include "EdGraph/EdGraph.h"
 
+#include <type_traits>
+
 namespace DataprepSchemaActionUtils
 {
 	template<class GraphNodeClass>
 	GraphNodeClass* SpawnEdGraphNode(UEdGraph& ParentGraph, const FVector2D& Location)
 	{
-		static_assert(TIsDerivedFrom< GraphNodeClass, UEdGraphNode >::IsDerived, "The node class must derive from UEdGraphNode");
+		static_assert(std::is_base_of_v<UEdGraphNode, GraphNodeClass>, "The node class must derive from UEdGraphNode");
 
 		GraphNodeClass* NewNode = NewObject< GraphNodeClass >(&ParentGraph, GraphNodeClass::StaticClass(), NAME_None, RF_Transactional);
 		check(NewNode != nullptr);

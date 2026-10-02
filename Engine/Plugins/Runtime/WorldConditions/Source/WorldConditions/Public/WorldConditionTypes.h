@@ -3,6 +3,9 @@
 #pragma once
 
 #include "StructUtils/StructView.h"
+
+#include <type_traits>
+
 #include "WorldConditionTypes.generated.h"
 
 WORLDCONDITIONS_API DECLARE_LOG_CATEGORY_EXTERN(LogWorldCondition, Warning, All);
@@ -245,47 +248,39 @@ struct FWorldConditionDataView
 		return Memory != nullptr && Struct != nullptr;
 	}
 
-	/** @return Pointer to object stored in the view. */
+	/** @return Pointer to object or struct stored in the view. */
 	template <typename T>
-	typename TEnableIf<TIsDerivedFrom<T, UObject>::IsDerived, T*>::Type GetPtr() const
+	T* GetPtr() const
 	{
 		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
 		check(!Memory || (Memory && Struct));
-		check(!Struct || Struct->IsChildOf(T::StaticClass()));
-		return ((T*)Memory);
-	}
-
-	/** @return Pointer to struct stored in the view. */
-	template <typename T>
-    typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived, T*>::Type GetPtr() const
-	{
-		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
-		check(!Memory || (Memory && Struct));
-		check(!Struct || Struct->IsChildOf(TBaseStructure<T>::Get()));
-		return ((T*)Memory);
-	}
-
-	/** @return Pointer to object stored in the view if the type matches correctly, else returns nullptr. */
-	template <typename T>
-	typename TEnableIf<TIsDerivedFrom<T, UObject>::IsDerived, T*>::Type TryGetPtr() const
-	{
-		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
-		check(!Memory || (Memory && Struct));
-		if (Struct && Struct->IsChildOf(T::StaticClass()))
+		if constexpr (std::is_base_of_v<UObject, T>)
 		{
-			return ((T*)Memory);
+			check(!Struct || Struct->IsChildOf(T::StaticClass()));
 		}
-
-		return nullptr;
+		else
+		{
+			check(!Struct || Struct->IsChildOf(TBaseStructure<T>::Get()));
+		}
+		return ((T*)Memory);
 	}
 
-	/** @return Pointer to struct stored in the view if the type matches correctly, else returns nullptr. */
+	/** @return Pointer to object or struct stored in the view if the type matches correctly, else returns nullptr. */
 	template <typename T>
-	typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived, T*>::Type TryGetPtr() const
+	T* TryGetPtr() const
 	{
 		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
 		check(!Memory || (Memory && Struct));
-		if (Struct && Struct->IsChildOf(TBaseStructure<T>::Get()))
+		const UStruct* ExpectedStruct = nullptr;
+		if constexpr (std::is_base_of_v<UObject, T>)
+		{
+			ExpectedStruct = T::StaticClass();
+		}
+		else
+		{
+			ExpectedStruct = TBaseStructure<T>::Get();
+		}
+		if (Struct && Struct->IsChildOf(ExpectedStruct))
 		{
 			return ((T*)Memory);
 		}

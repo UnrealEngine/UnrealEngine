@@ -8,6 +8,8 @@
 #include "CodeGen/WebAPICodeGeneratorSettings.h"
 #include "UObject/Object.h"
 
+#include <type_traits>
+
 #include "WebAPIDefinition.generated.h"
 
 struct FWebAPICodeGeneratorSettings;
@@ -36,7 +38,7 @@ public:
 	template <typename DataCacheType>
 	DataCacheType* AddOrGetImportedDataCache(FName InKey)
 	{
-		static_assert(TIsDerivedFrom<DataCacheType, UObject>::IsDerived, "DataCacheType should derive from UObject");
+		static_assert(std::is_base_of_v<UObject, DataCacheType>, "DataCacheType should derive from UObject");
 		return Cast<DataCacheType>(AddOrGetImportedDataCache(InKey, DataCacheType::StaticClass()));		
 	}
 

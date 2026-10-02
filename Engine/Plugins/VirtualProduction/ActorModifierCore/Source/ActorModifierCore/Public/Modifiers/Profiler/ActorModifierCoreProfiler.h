@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "StructUtils/PropertyBag.h"
 
 class FStructOnScope;
@@ -54,7 +55,7 @@ public:
 		return ModifierWeak.Get();
 	}
 
-	template <typename InModifierClass, typename = typename TEnableIf<TIsDerivedFrom<InModifierClass, UActorModifierCoreBase>::IsDerived>::Type>
+	template <UE::CDerivedFrom<UActorModifierCoreBase> InModifierClass>
 	InModifierClass* GetModifier() const
 	{
 		return Cast<InModifierClass>(GetModifier());

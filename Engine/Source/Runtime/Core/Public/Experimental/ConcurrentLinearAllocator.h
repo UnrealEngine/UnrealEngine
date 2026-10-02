@@ -597,14 +597,14 @@ class TConcurrentLinearObject
 public:
 	inline static void* operator new(size_t Size)
 	{
-		static_assert(TIsDerivedFrom<ObjectType, TConcurrentLinearObject<ObjectType, BlockAllocationTag>>::Value, "TConcurrentLinearObject must be base of it's ObjectType (see CRTP)");
+		static_assert(std::is_base_of_v<TConcurrentLinearObject<ObjectType, BlockAllocationTag>, ObjectType>, "TConcurrentLinearObject must be base of it's ObjectType (see CRTP)");
 		static_assert(alignof(ObjectType) <= BlockAllocationTag::Allocator::MaxAlignment);
 		return TConcurrentLinearAllocator<BlockAllocationTag>::template Malloc<alignof(ObjectType)>(Size);
 	}
 
 	inline static void* operator new(size_t Size, void* Object)
 	{
-		static_assert(TIsDerivedFrom<ObjectType, TConcurrentLinearObject<ObjectType, BlockAllocationTag>>::Value, "TConcurrentLinearObject must be base of it's ObjectType (see CRTP)");
+		static_assert(std::is_base_of_v<TConcurrentLinearObject<ObjectType, BlockAllocationTag>, ObjectType>, "TConcurrentLinearObject must be base of it's ObjectType (see CRTP)");
 		return Object;
 	}
 

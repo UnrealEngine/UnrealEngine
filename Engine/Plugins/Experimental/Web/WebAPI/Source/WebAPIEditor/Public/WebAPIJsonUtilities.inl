@@ -7,6 +7,8 @@
 #include "UObject/Class.h"
 #include "UObject/ReflectedTypeAccessors.h"
 
+#include <type_traits>
+
 namespace UE::Json
 {
 	// Numeric

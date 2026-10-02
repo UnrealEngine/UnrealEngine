@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "UObject/Object.h"
@@ -42,7 +43,7 @@ struct FAvaSceneItem
 	 * GetWorld() is not the same as GetTypedOuter<UWorld>() for streamed actors
 	 * E.g. the appropriate way to pass in the outer for a streamed level would be AcquaintedActor->GetTypedOuter<UWorld>()
 	 */
-	template<typename InObjectType = UObject, typename = typename TEnableIf<TIsDerivedFrom<InObjectType, UObject>::Value>::Type>
+	template<UE::CDerivedFrom<UObject> InObjectType = UObject>
 	InObjectType* Resolve(UObject* InOuter) const
 	{
 		// Don't resolve object if it isn't an Object Path

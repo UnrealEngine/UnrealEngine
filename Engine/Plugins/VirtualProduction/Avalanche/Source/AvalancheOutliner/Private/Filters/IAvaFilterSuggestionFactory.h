@@ -4,6 +4,7 @@
 
 #include "AvaOutlinerDefines.h"
 #include "AvaType.h"
+#include "Concepts/DerivedFrom.h"
 
 struct FAssetSearchBoxSuggestion;
 
@@ -77,8 +78,7 @@ public:
 	  * @param InArgs Additional Args for constructor of the AvaFilterSuggestionFactory class if needed
 	  * @return The new suggestion factory
 	  */
-	template<typename InSuggestionFactoryType, typename... InArgsType
-		, typename = typename TEnableIf<TIsDerivedFrom<InSuggestionFactoryType, IAvaFilterSuggestionFactory>::IsDerived>::Type>
+	template<UE::CDerivedFrom<IAvaFilterSuggestionFactory> InSuggestionFactoryType, typename... InArgsType>
 	static TSharedRef<InSuggestionFactoryType> MakeInstance(InArgsType&&... InArgs)
 	{
 		return MakeShared<InSuggestionFactoryType>(Forward<InArgsType>(InArgs)...);

@@ -7,6 +7,7 @@
 #include "ClothConfig_Legacy.h"
 #include "ClothLODData_Legacy.h"
 #include "ClothingSimulationInteractor.h"
+#include "Concepts/DerivedFrom.h"
 #include "Algo/AnyOf.h"
 #include "ClothingAsset.generated.h"
 
@@ -280,7 +281,7 @@ public:
 #endif // WITH_EDITOR
 
 	/** Return a const cloth config pointer of the desired cloth config type, or nullptr if there isn't any suitable. */
-	template<typename ClothConfigType, typename = typename TEnableIf<TIsDerivedFrom<ClothConfigType, UClothConfigBase>::IsDerived>::Type>
+	template<UE::CDerivedFrom<UClothConfigBase> ClothConfigType>
 	const ClothConfigType* GetClothConfig() const
 	{
 		auto const* const ClothConfig = ClothConfigs.Find(ClothConfigType::StaticClass()->GetFName());
@@ -288,7 +289,7 @@ public:
 	}
 
 	/** Return a cloth config pointer of the desired cloth config type, or nullptr if there isn't any suitable. */
-	template<typename ClothConfigType, typename = typename TEnableIf<TIsDerivedFrom<ClothConfigType, UClothConfigBase>::IsDerived>::Type>
+	template<UE::CDerivedFrom<UClothConfigBase> ClothConfigType>
 	ClothConfigType* GetClothConfig()
 	{
 		auto const* const ClothConfig = ClothConfigs.Find(ClothConfigType::StaticClass()->GetFName());
@@ -372,7 +373,7 @@ public:
 private:
 
 	// Add or replace a new cloth config of the specified type.
-	template<typename ClothConfigType, typename = typename TEnableIf<TIsDerivedFrom<ClothConfigType, UClothConfigBase>::IsDerived>::Type>
+	template<UE::CDerivedFrom<UClothConfigBase> ClothConfigType>
 	void SetClothConfig(ClothConfigType* ClothConfig)
 	{
 		check(ClothConfig);

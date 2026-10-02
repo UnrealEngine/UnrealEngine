@@ -12,6 +12,8 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
 
+#include <type_traits>
+
 namespace RemoteControlTypeTraits
 {
 	namespace Concepts
@@ -29,7 +31,7 @@ namespace RemoteControlTypeTraits
 		struct CPropertyValuePair
 		{
 			template <typename PropertyType, typename ValueType>
-			auto Requires() -> decltype(TIsDerivedFrom<PropertyType, TProperty<ValueType, PropertyType>>::Value);
+			auto Requires() -> decltype(std::is_base_of_v<TProperty<ValueType, PropertyType>, PropertyType>);
 		};
 
 		/** Concept to check if PropertyType has a TCppType */

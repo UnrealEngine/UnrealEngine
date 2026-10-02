@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Builders/GLTFLogBuilder.h"
+#include "Concepts/DerivedFrom.h"
 #include "Tasks/GLTFDelayedTask.h"
 
 #define UE_API GLTFEXPORTER_API
@@ -13,13 +14,13 @@ public:
 
 	UE_API FGLTFTaskBuilder(const FString& FileName, const UGLTFExportOptions* ExportOptions = nullptr);
 
-	template <typename TaskType, typename... TaskArgTypes, typename = typename TEnableIf<TIsDerivedFrom<TaskType, FGLTFDelayedTask>::Value>::Type>
+	template <UE::CDerivedFrom<FGLTFDelayedTask> TaskType, typename... TaskArgTypes>
 	bool ScheduleSlowTask(TaskArgTypes&&... Args)
 	{
 		return ScheduleSlowTask(MakeUnique<TaskType>(Forward<TaskArgTypes>(Args)...));
 	}
 
-	template <typename TaskType, typename = typename TEnableIf<TIsDerivedFrom<TaskType, FGLTFDelayedTask>::Value>::Type>
+	template <UE::CDerivedFrom<FGLTFDelayedTask> TaskType>
 	bool ScheduleSlowTask(TUniquePtr<TaskType> Task)
 	{
 		return ScheduleSlowTask(TUniquePtr<FGLTFDelayedTask>(Task.Release()));

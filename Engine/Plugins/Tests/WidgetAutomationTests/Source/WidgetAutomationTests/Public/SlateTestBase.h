@@ -10,6 +10,8 @@
 #include "Widgets/InvalidateWidgetReason.h"
 #include "Widgets/SWindow.h"
 
+#include <type_traits>
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 class SWidget;
@@ -23,7 +25,7 @@ class SWidgetMock;
 template <class T>
 class FSlateTestBase
 {
-	static_assert(TIsDerivedFrom<T, SWidget>::IsDerived, "The template class of the test must be a subclass of SWidget.");
+	static_assert(std::is_base_of_v<SWidget, T>, "The template class of the test must be a subclass of SWidget.");
 
 public:
 

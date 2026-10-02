@@ -2,11 +2,11 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "Items/NavigationToolItem.h"
 #include "MVVM/ViewModels/ViewModel.h"
 #include "NavigationToolDefines.h"
-#include "Templates/EnableIf.h"
 
 #define UE_API SEQUENCENAVIGATOR_API
 
@@ -51,7 +51,7 @@ protected:
 		Continue,
 		Break,
 	};
-	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, INavigationToolItem>::Value>::Type>
+	template<UE::CDerivedFrom<INavigationToolItem> InItemType>
 	void ForEachItem(const TFunctionRef<EIterationResult(InItemType&)>& InFunc) const
 	{
 		using namespace Sequencer;
@@ -86,3 +86,7 @@ protected:
 } // namespace UE::SequenceNavigator
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#endif

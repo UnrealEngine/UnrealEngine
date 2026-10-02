@@ -117,7 +117,7 @@ private:
 
 #if UE_WITH_PSO_PRECACHING
 
-template<typename T, typename Enable = void>
+template<typename T>
 struct TPSOWeakPtrTraits
 {
 	using WeakType = TWeakObjectPtr<T>;

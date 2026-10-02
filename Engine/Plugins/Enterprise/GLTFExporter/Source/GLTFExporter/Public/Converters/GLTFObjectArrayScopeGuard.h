@@ -2,10 +2,11 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "CoreMinimal.h"
 #include "UObject/GCObject.h"
 
-template <typename ObjectType = UObject, typename = typename TEnableIf<TIsDerivedFrom<ObjectType, UObject>::Value>::Type>
+template <UE::CDerivedFrom<UObject> ObjectType = UObject>
 class FGLTFObjectArrayScopeGuard : public FGCObject, public TArray<TObjectPtr<ObjectType>>
 {
 public:

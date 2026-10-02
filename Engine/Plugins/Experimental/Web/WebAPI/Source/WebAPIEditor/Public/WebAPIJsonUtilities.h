@@ -8,6 +8,8 @@
 #include "Dom/JsonValue.h"
 #include "Misc/TVariant.h"
 
+#include <type_traits>
+
 namespace UE::Json
 {
 	// @note: Concepts are an easier way (than type traits) of checking if a call or specialization is valid

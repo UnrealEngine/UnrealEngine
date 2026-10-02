@@ -9,6 +9,8 @@
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 
+#include <type_traits>
+
 #define UE_API MATERIALEDITOR_API
 
 class IAssetReferenceFilter;
@@ -69,7 +71,7 @@ public:
 	template<typename MaterialExpressionClass>
 	static MaterialExpressionClass* CreateNewMaterialExpression(const UEdGraph* Graph, const UE::Slate::FDeprecateVector2DParameter& NodePos, bool bAutoSelect, bool bAutoAssignResource = false)
 	{
-		static_assert(TIsDerivedFrom<MaterialExpressionClass, UMaterialExpression>::Value, "MaterialExpressionClass needs to inherit from UMaterialExpression");
+		static_assert(std::is_base_of_v<UMaterialExpression, MaterialExpressionClass>, "MaterialExpressionClass needs to inherit from UMaterialExpression");
 		return CastChecked<MaterialExpressionClass>(CreateNewMaterialExpression(Graph, MaterialExpressionClass::StaticClass(), NodePos, bAutoSelect, bAutoAssignResource), ECastCheckedType::NullAllowed);
 	}
 	

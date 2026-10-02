@@ -7,6 +7,8 @@
 #include "Dom/WebAPITypeRegistry.h"
 #include "V2/WebAPISwaggerProvider.h"
 
+#include <type_traits>
+
 #define LOCTEXT_NAMESPACE "WebAPISwaggerConverter"
 
 namespace UE::WebAPI::Swagger
@@ -18,7 +20,7 @@ namespace UE::WebAPI::Swagger
 														const FString& InDefinitionName,
 														UWebAPIProperty* OutProperty)
 	{
-		static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V2::FSchemaBase>::Value, "Type is not derived from OpenAPI::V2::FSchemaBase.");
+		static_assert(std::is_base_of_v<OpenAPI::V2::FSchemaBase, SchemaType>, "Type is not derived from OpenAPI::V2::FSchemaBase.");
 
 		FString DefinitionName = !InDefinitionName.IsEmpty()
 								? InDefinitionName
@@ -105,7 +107,7 @@ namespace UE::WebAPI::Swagger
 		template <typename SchemaType>
 		TObjectPtr<UWebAPIProperty> FWebAPISwaggerSchemaConverter::ConvertProperty(const TSharedPtr<SchemaType>& InSrcSchema, const TObjectPtr<UWebAPIModel>& InModel, const FWebAPINameVariant& InPropertyName, const FString& InDefinitionName)
 		{
-			static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V2::FSchemaBase>::Value, "Type is not derived from OpenAPI::V2::FSchemaBase.");
+			static_assert(std::is_base_of_v<OpenAPI::V2::FSchemaBase, SchemaType>, "Type is not derived from OpenAPI::V2::FSchemaBase.");
 
 			const FWebAPINameVariant SrcPropertyName = InPropertyName;
 			FString SrcPropertyDefinitionName = ProviderSettings.MakeNestedPropertyTypeName(*InModel->Name.ToString(true), SrcPropertyName);
@@ -129,7 +131,7 @@ namespace UE::WebAPI::Swagger
 		template <typename SchemaType>
 		bool FWebAPISwaggerSchemaConverter::PatchModel(const TSharedPtr<SchemaType>& InSrcSchema, const FWebAPITypeNameVariant& InModelTypeName, UWebAPIModel* OutModel)
 		{
-			static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V2::FSchemaBase>::Value, "Type is not derived from OpenAPI::V2::FSchemaBase.");
+			static_assert(std::is_base_of_v<OpenAPI::V2::FSchemaBase, SchemaType>, "Type is not derived from OpenAPI::V2::FSchemaBase.");
 
 			FWebAPITypeNameVariant ModelTypeName;
 			if(InModelTypeName.IsValid())

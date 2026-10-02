@@ -44,6 +44,8 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/NameTypes.h"
 
+#include <type_traits>
+
 // Forward Declarations
 class FNetAnalyticsAggregator;
 class IAnalyticsProvider;
@@ -215,7 +217,7 @@ template<class TDataStruct> struct TThreadedNetAnalyticsData : public FThreadedN
 	GENERATE_MEMBER_FUNCTION_CHECK(CommitAnalytics, void,, TDataStruct&);
 
 	static_assert(THasMemberFunction_CommitAnalytics<TDataStruct>::Value, "TDataStruct must implement void CommitAnalytics(TDataStruct&)");
-	static_assert(TIsDerivedFrom<TDataStruct, FLocalNetAnalyticsStruct>::IsDerived, "TDataStruct must be derived from FLocalNetAnalyticsStruct");
+	static_assert(std::is_base_of_v<FLocalNetAnalyticsStruct, TDataStruct>, "TDataStruct must be derived from FLocalNetAnalyticsStruct");
 
 
 	/**

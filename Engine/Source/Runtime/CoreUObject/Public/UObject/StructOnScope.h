@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Templates/Casts.h"
@@ -148,7 +149,8 @@ public:
 	TStructOnScope(TStructOnScope&& InOther) = default;
 	TStructOnScope& operator=(TStructOnScope&& InOther) = default;
 
-	template<typename U, typename = typename TEnableIf<TIsDerivedFrom<std::remove_reference_t<U>, T>::IsDerived, void>::Type>
+	template<typename U>
+		requires (UE::CDerivedFrom<std::remove_reference_t<U>, T>)
 	explicit TStructOnScope(U&& InStruct)
 		: FStructOnScope(TBaseStructure<std::remove_reference_t<U>>::Get())
 	{
@@ -158,7 +160,8 @@ public:
 		}
 	}
 
-	template<typename U, typename = typename TEnableIf<TIsDerivedFrom<std::remove_reference_t<U>, T>::IsDerived, void>::Type>
+	template<typename U>
+		requires (UE::CDerivedFrom<std::remove_reference_t<U>, T>)
 	TStructOnScope& operator=(U&& InStruct)
 	{
 		Initialize(TBaseStructure<std::remove_reference_t<U>>::Get());
@@ -173,9 +176,8 @@ public:
 	 * Initialize the TStructOnScope as a struct of type U which needs to derive from T
 	 * @params InArgs The arguments to pass to the constructor of type U
 	 */
-	template<typename U
-		, typename = typename TEnableIf<TIsDerivedFrom<std::remove_reference_t<U>, T>::IsDerived, void>::Type
-		, typename... TArgs>
+	template<typename U, typename... TArgs>
+		requires (UE::CDerivedFrom<std::remove_reference_t<U>, T>)
 	void InitializeAs(TArgs&&... InArgs)
 	{
 		Destroy();

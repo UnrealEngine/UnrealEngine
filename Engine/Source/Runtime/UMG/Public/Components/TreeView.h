@@ -4,6 +4,9 @@
 
 #include "ListView.h"
 #include "Widgets/Views/STreeView.h"
+
+#include <type_traits>
+
 #include "TreeView.generated.h"
 
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnGetItemChildrenDynamic, UObject*, Item, TArray<UObject*>&, Children);
@@ -42,7 +45,7 @@ public:
 	template <typename ObjectT>
 	void SetOnGetItemChildren(ObjectT* InUserObject, typename TSlateDelegates<UObject*>::FOnGetChildren::TMethodPtr<ObjectT> InMethodPtr)
 	{
-		static_assert(TIsDerivedFrom<ObjectT, UObject>::IsDerived, "Only UObject ptrs can be passed directly when binding to SetOnGetItemChildren. Pass a shared ref for non-UObject binders.");
+		static_assert(std::is_base_of_v<UObject, ObjectT>, "Only UObject ptrs can be passed directly when binding to SetOnGetItemChildren. Pass a shared ref for non-UObject binders.");
 		OnGetItemChildren = TSlateDelegates<UObject*>::FOnGetChildren::CreateUObject(InUserObject, InMethodPtr);
 	}
 	template <typename ObjectT>

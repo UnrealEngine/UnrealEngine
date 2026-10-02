@@ -6,6 +6,8 @@
 #include "EditorSubsystem.h"
 #include "TickableEditorObject.h"
 
+#include <type_traits>
+
 #include "EditorConfigSubsystem.generated.h"
 
 #define UE_API EDITORCONFIG_API
@@ -127,7 +129,7 @@ private:
 template <typename TObject>
 bool UEditorConfigSubsystem::LoadConfigObject(TObject* Object, FEditorConfig::EPropertyFilter Filter)
 {
-	static_assert(TIsDerivedFrom<TObject, UObject>::Value, "Type is not derived from UObject.");
+	static_assert(std::is_base_of_v<UObject, TObject>, "Type is not derived from UObject.");
 	check(Object != nullptr);
 	
 	const UClass* Class = TObject::StaticClass();
@@ -137,7 +139,7 @@ bool UEditorConfigSubsystem::LoadConfigObject(TObject* Object, FEditorConfig::EP
 template <typename TObject>
 bool UEditorConfigSubsystem::SaveConfigObject(const TObject* Object, FEditorConfig::EPropertyFilter Filter)
 {
-	static_assert(TIsDerivedFrom<TObject, UObject>::Value, "Type is not derived from UObject.");
+	static_assert(std::is_base_of_v<UObject, TObject>, "Type is not derived from UObject.");
 	check(Object != nullptr);
 
 	const UClass* Class = TObject::StaticClass();

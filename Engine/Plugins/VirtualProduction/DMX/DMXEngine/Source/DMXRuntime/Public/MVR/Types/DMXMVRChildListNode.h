@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "CoreMinimal.h"
 
 #include "DMXMVRChildListNode.generated.h"
@@ -36,7 +37,7 @@ public:
 	TObjectPtr<UDMXMVRParametricObjectNodeBase>* FindParametricObjectNodeByUUID(const FGuid& UUID);
 
 	/** Creates a Parametric Object Node as a Child in the Child List Node */
-	template<typename ParametricObjectNodeClass, typename TEnableIf<TIsDerivedFrom<ParametricObjectNodeClass, UDMXMVRParametricObjectNodeBase>::Value, bool>::Type = true>
+	template<UE::CDerivedFrom<UDMXMVRParametricObjectNodeBase> ParametricObjectNodeClass>
 	ParametricObjectNodeClass* CreateParametricObject()
 	{
 		ParametricObjectNodeClass* NewParametricObject = NewObject<ParametricObjectNodeClass>(this);

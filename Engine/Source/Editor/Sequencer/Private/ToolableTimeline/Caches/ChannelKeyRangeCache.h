@@ -11,6 +11,8 @@
 #include "Templates/Function.h"
 #include "ToolableTimeline/ToolableTimelineUtils.h"
 
+#include <type_traits>
+
 namespace UE::Sequencer::ToolableTimeline
 {
 
@@ -43,7 +45,7 @@ struct FChannelCacheSectionMinMax
 template <typename TKeyCacheType>
 struct FChannelKeyRangeCache
 {
-	static_assert(TIsDerivedFrom<TKeyCacheType, FChannelKeyCache>::IsDerived, "TKeyCacheType must derive from FChannelKeyCache");
+	static_assert(std::is_base_of_v<FChannelKeyCache, TKeyCacheType>, "TKeyCacheType must derive from FChannelKeyCache");
 
 	explicit FChannelKeyRangeCache() = delete;
 

@@ -8,6 +8,8 @@
 #include "IConcertMessageHandler.h"
 #include "IConcertMessages.h"
 
+#include <type_traits>
+
 struct FConcertMessageContext;
 
 /**
@@ -124,7 +126,7 @@ public:
 	template<typename RequestType, typename ResponseType>
 	TFuture<ResponseType> SendRequest(const RequestType& Request, const FGuid& Endpoint) 	// TODO: Allow moving
 	{
-		static_assert(TIsDerivedFrom<RequestType, FConcertRequestData>::IsDerived, "Sent RequestType need to be a UStruct deriving of FConcertRequestData.");
+		static_assert(std::is_base_of_v<FConcertRequestData, RequestType>, "Sent RequestType need to be a UStruct deriving of FConcertRequestData.");
 		typedef TConcertRequest<RequestType, ResponseType> ConcertRequestType;
 		TSharedRef<ConcertRequestType> RequestRef = MakeShared<ConcertRequestType>(Request);
 
@@ -142,7 +144,7 @@ public:
 	template<typename EventType>
 	void SendEvent(const EventType& Event, const FGuid& Endpoint, EConcertMessageFlags Flags = EConcertMessageFlags::None, TMap<FName, FString> Annotations = TMap<FName, FString>())
 	{
-		static_assert(TIsDerivedFrom<EventType, FConcertEventData>::IsDerived, "Sent EventType need to be a UStruct deriving of FConcertEventData.");
+		static_assert(std::is_base_of_v<FConcertEventData, EventType>, "Sent EventType need to be a UStruct deriving of FConcertEventData.");
 		typedef TConcertEvent<EventType> ConcertEventType;
 		TSharedRef<ConcertEventType> EventRef = MakeShared<ConcertEventType>(Event);
 
@@ -157,7 +159,7 @@ public:
 	template<typename EventType>
 	void PublishEvent(const EventType& Event) // TODO: Allow moving
 	{
-		static_assert(TIsDerivedFrom<EventType, FConcertEventData>::IsDerived, "Sent EventType need to be a UStruct deriving of FConcertEventData.");
+		static_assert(std::is_base_of_v<FConcertEventData, EventType>, "Sent EventType need to be a UStruct deriving of FConcertEventData.");
 		typedef TConcertEvent<EventType> ConcertEventType;
 		TSharedRef<ConcertEventType> EventRef = MakeShared<ConcertEventType>(Event);
 
@@ -171,7 +173,7 @@ public:
 	template<typename RequestType, typename ResponseType>
 	void RegisterRequestHandler(typename TConcertFunctionRequestHandler<ResponseType>::FFuncType Func)
 	{
-		static_assert(TIsDerivedFrom<RequestType, FConcertRequestData>::IsDerived, "RequestType need to be a UStruct deriving of FConcertRequestData.");
+		static_assert(std::is_base_of_v<FConcertRequestData, RequestType>, "RequestType need to be a UStruct deriving of FConcertRequestData.");
 		InternalAddRequestHandler(RequestType::StaticStruct()->GetStructPathName(), MakeShared<TConcertFunctionRequestHandler<ResponseType>>(MoveTemp(Func)));
 	}
 
@@ -183,7 +185,7 @@ public:
 	template<typename RequestType, typename ResponseType, typename HandlerType>
 	void RegisterRequestHandler(HandlerType* Handler, typename TConcertRawRequestHandler<ResponseType, HandlerType>::FFuncType Func)
 	{
-		static_assert(TIsDerivedFrom<RequestType, FConcertRequestData>::IsDerived, "RequestType need to be a UStruct deriving of FConcertRequestData.");
+		static_assert(std::is_base_of_v<FConcertRequestData, RequestType>, "RequestType need to be a UStruct deriving of FConcertRequestData.");
 		InternalAddRequestHandler(RequestType::StaticStruct()->GetStructPathName(), MakeShared<TConcertRawRequestHandler<ResponseType, HandlerType>>(Handler, Func));
 	}
 
@@ -193,7 +195,7 @@ public:
 	template<typename RequestType>
 	void UnregisterRequestHandler()
 	{
-		static_assert(TIsDerivedFrom<RequestType, FConcertRequestData>::IsDerived, "RequestType need to be a UStruct deriving of FConcertRequestData.");
+		static_assert(std::is_base_of_v<FConcertRequestData, RequestType>, "RequestType need to be a UStruct deriving of FConcertRequestData.");
 		InternalRemoveRequestHandler(RequestType::StaticStruct()->GetStructPathName());
 	}
 
@@ -204,7 +206,7 @@ public:
 	template<typename EventType>
 	void RegisterEventHandler(typename TConcertFunctionEventHandler::FFuncType Func)
 	{
-		static_assert(TIsDerivedFrom<EventType, FConcertEventData>::IsDerived, "EventType need to be a UStruct deriving of FConcertEventData.");
+		static_assert(std::is_base_of_v<FConcertEventData, EventType>, "EventType need to be a UStruct deriving of FConcertEventData.");
 		InternalAddEventHandler(EventType::StaticStruct()->GetStructPathName(), MakeShared<TConcertFunctionEventHandler>(MoveTemp(Func)));
 	}
 
@@ -216,7 +218,7 @@ public:
 	template<typename EventType, typename HandlerType>
 	void RegisterEventHandler(HandlerType* Handler, typename TConcertRawEventHandler<HandlerType>::FFuncType Func)
 	{
-		static_assert(TIsDerivedFrom<EventType, FConcertEventData>::IsDerived, "EventType need to be a UStruct deriving of FConcertEventData.");
+		static_assert(std::is_base_of_v<FConcertEventData, EventType>, "EventType need to be a UStruct deriving of FConcertEventData.");
 		InternalAddEventHandler(EventType::StaticStruct()->GetStructPathName(), MakeShared<TConcertRawEventHandler<HandlerType>>(Handler, Func));
 	}
 
@@ -226,7 +228,7 @@ public:
 	template<typename EventType>
 	void UnregisterEventHandler()
 	{
-		static_assert(TIsDerivedFrom<EventType, FConcertEventData>::IsDerived, "EventType need to be a UStruct deriving of FConcertEventData.");
+		static_assert(std::is_base_of_v<FConcertEventData, EventType>, "EventType need to be a UStruct deriving of FConcertEventData.");
 		InternalRemoveEventHandler(EventType::StaticStruct()->GetStructPathName());
 	}
 
@@ -238,7 +240,7 @@ public:
 	template<typename EventType, typename HandlerType>
 	void SubscribeEventHandler(HandlerType* Handler, typename TConcertRawEventHandler<HandlerType>::FFuncType Func)
 	{
-		static_assert(TIsDerivedFrom<EventType, FConcertEventData>::IsDerived, "EventType need to be a UStruct deriving of FConcertEventData.");
+		static_assert(std::is_base_of_v<FConcertEventData, EventType>, "EventType need to be a UStruct deriving of FConcertEventData.");
 		InternalAddEventHandler(EventType::StaticStruct()->GetStructPathName(), MakeShared<TConcertRawEventHandler<HandlerType>>(Handler, Func));
 		InternalSubscribeToEvent(EventType::StaticStruct()->GetStructPathName());
 	}
@@ -251,7 +253,7 @@ public:
 	template<typename EventType>
 	void UnsubscribeEventHandler()
 	{
-		static_assert(TIsDerivedFrom<EventType, FConcertEventData>::IsDerived, "EventType need to be a UStruct deriving of FConcertEventData.");
+		static_assert(std::is_base_of_v<FConcertEventData, EventType>, "EventType need to be a UStruct deriving of FConcertEventData.");
 
 		// Names can be invalid if unregistering during shutdown
 		const FTopLevelAssetPath EventName = EventType::StaticStruct()->GetStructPathName();

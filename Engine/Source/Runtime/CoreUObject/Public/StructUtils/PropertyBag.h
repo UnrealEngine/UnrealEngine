@@ -9,6 +9,8 @@
 #include "UObject/ScriptMacros.h"
 #include "UObject/ObjectMacros.h"
 
+#include <type_traits>
+
 #include "PropertyBag.generated.h"
 
 #define UE_API COREUOBJECT_API
@@ -714,7 +716,7 @@ struct FInstancedPropertyBag
 	template <typename T>
 	TValueOrError<T*, EPropertyBagResult> GetValueObject(const FName Name) const
 	{
-		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+		static_assert(std::is_base_of_v<UObject, T>, "Should only call this with object types");
 		
 		TValueOrError<UObject*, EPropertyBagResult> Result = GetValueObject(Name, T::StaticClass());
 		if (!Result.IsValid())
@@ -798,7 +800,7 @@ public:
 	template <typename T>
 	TValueOrError<T*, EPropertyBagResult> GetValueObject(const FPropertyBagPropertyDesc& Desc) const
 	{
-		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+		static_assert(std::is_base_of_v<UObject, T>, "Should only call this with object types");
 
 		TValueOrError<UObject*, EPropertyBagResult> Result = GetValueObject(Desc, T::StaticClass());
 		if (!Result.IsValid())
@@ -871,7 +873,7 @@ public:
 	template <typename T>
 	EPropertyBagResult SetValueObject(const FName Name, T* InValue)
 	{
-		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+		static_assert(std::is_base_of_v<UObject, T>, "Should only call this with object types");
 		return SetValueObject(Name, (UObject*)InValue);
 	}
 
@@ -921,7 +923,7 @@ public:
 	template <typename T>
 	EPropertyBagResult SetValueObject(const FPropertyBagPropertyDesc& Desc, T* InValue)
 	{
-		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+		static_assert(std::is_base_of_v<UObject, T>, "Should only call this with object types");
 		return SetValueObject(Desc, (UObject*)InValue);
 	}
 
@@ -1146,7 +1148,7 @@ public:
 	template <typename T>
 	TValueOrError<T*, EPropertyBagResult> GetValueObject(const int32 Index) const
 	{
-		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+		static_assert(std::is_base_of_v<UObject, T>, "Should only call this with object types");
 		
 		TValueOrError<UObject*, EPropertyBagResult> Result = GetValueObject(Index, T::StaticClass());
 		if (!Result.IsValid())
@@ -1227,7 +1229,7 @@ public:
 	template <typename T>
 	EPropertyBagResult SetValueObject(const int32 Index, T* InValue)
 	{
-		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+		static_assert(std::is_base_of_v<UObject, T>, "Should only call this with object types");
 		return SetValueObject(Index, static_cast<UObject*>(InValue));
 	}
 };
@@ -1306,7 +1308,7 @@ public:
 	template <typename T>
 	EPropertyBagResult AddValueObject(T* InValue)
 	{
-		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+		static_assert(std::is_base_of_v<UObject, T>, "Should only call this with object types");
 		return AddValueObject(static_cast<UObject*>(InValue));
 	}
 

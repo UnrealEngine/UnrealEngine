@@ -2,11 +2,11 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
-#include "Templates/EnableIf.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
@@ -238,7 +238,7 @@ protected:
 	 * @param StateNames	The (usually configurable) array of state names defining the state instances to be created
 	 * @param OutStates		The array of state instances to be initialized based on StateNames
 	 */
-	template<typename U, typename = typename TEnableIf<TIsDerivedFrom<U, FStateStruct>::IsDerived, void>::Type>
+	template<UE::CDerivedFrom<FStateStruct> U>
 	void RegisterStateConfig(const TArray<FString>& StateNames, TArray<TStructOnScope<U>>& OutStates)
 	{
 		RegisterStateConfig(StateNames, reinterpret_cast<TArray<TStructOnScope<FStateStruct>>&>(OutStates));
@@ -323,4 +323,8 @@ public:
 	UPROPERTY(config)
 	bool bEnabled;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#endif
 

@@ -7,6 +7,8 @@
 #include "Async/ParallelFor.h"
 #include "UObject/ObjectMacros.h"
 
+#include <type_traits>
+
 class UDataprepFetcher;
 class UDataprepFilter;
 
@@ -80,8 +82,8 @@ namespace DataprepSelectionSystemUtils
 	template< class FilterClass, class FetcherClass, class FetchedDataType>
 	TArray<UObject*> FilterObjects(const FilterClass& Filter, const FetcherClass& Fetcher, const TArrayView<UObject* const>& Objects)
 	{
-		static_assert( TIsDerivedFrom< FilterClass, UDataprepFilter >::IsDerived, "This implementation wasn't tested for a filter that isn't a child of DataprepFilter" );
-		static_assert( TIsDerivedFrom< FetcherClass, UDataprepFetcher >::IsDerived, "This implementation wasn't tested for a fetcher that isn't a child of DataprepFetcher" );
+		static_assert( std::is_base_of_v<UDataprepFilter, FilterClass>, "This implementation wasn't tested for a filter that isn't a child of DataprepFilter" );
+		static_assert( std::is_base_of_v<UDataprepFetcher, FetcherClass>, "This implementation wasn't tested for a fetcher that isn't a child of DataprepFetcher" );
 
 		TArray<bool> FilterResultPerObject;
 		FilterResultPerObject.AddZeroed( Objects.Num() );
@@ -146,8 +148,8 @@ namespace DataprepSelectionSystemUtils
 	template< class FilterClass, class FetcherClass, class FetchedDataType>
 	void FilterAndGatherInfo(const FilterClass& Filter, const FetcherClass& Fetcher, const TArrayView<UObject*>& InObjects, const TArrayView<FDataprepSelectionInfo>& OutFilterResults)
 	{
-		static_assert( TIsDerivedFrom< FilterClass, UDataprepFilter >::IsDerived, "This implementation wasn't tested for a filter that isn't a child of DataprepFilter" );
-		static_assert( TIsDerivedFrom< FetcherClass, UDataprepFetcher >::IsDerived, "This implementation wasn't tested for a fetcher that isn't a child of DataprepFetcher" );
+		static_assert( std::is_base_of_v<UDataprepFilter, FilterClass>, "This implementation wasn't tested for a filter that isn't a child of DataprepFilter" );
+		static_assert( std::is_base_of_v<UDataprepFetcher, FetcherClass>, "This implementation wasn't tested for a fetcher that isn't a child of DataprepFetcher" );
 
 		check( InObjects.Num() == OutFilterResults.Num() );
 
@@ -182,8 +184,8 @@ namespace DataprepSelectionSystemUtils
 	template< class FilterClass, class FetcherClass, class FetchedDataType>
 	void FilterAndStoreInArrayView(const FilterClass& Filter, const FetcherClass& Fetcher, const TArrayView<UObject*>& InObjects, const TArrayView<bool>& OutFilterResults)
 	{
-		static_assert( TIsDerivedFrom< FilterClass, UDataprepFilter >::IsDerived, "This implementation wasn't tested for a filter that isn't a child of DataprepFilter" );
-		static_assert( TIsDerivedFrom< FetcherClass, UDataprepFetcher >::IsDerived, "This implementation wasn't tested for a fetcher that isn't a child of DataprepFetcher" );
+		static_assert( std::is_base_of_v<UDataprepFilter, FilterClass>, "This implementation wasn't tested for a filter that isn't a child of DataprepFilter" );
+		static_assert( std::is_base_of_v<UDataprepFetcher, FetcherClass>, "This implementation wasn't tested for a fetcher that isn't a child of DataprepFetcher" );
 
 		check( InObjects.Num() == OutFilterResults.Num() );
 

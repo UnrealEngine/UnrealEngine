@@ -3,6 +3,7 @@
 
 #include "Chaos/Evolution/SolverBody.h"
 #include "Chaos/Particles.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/ArrayView.h"
 
 namespace Chaos::Softs
@@ -41,7 +42,7 @@ inline uint32 GetTypeHash(const FParticleRangeIndex& Index)
 	return HashCombine(Index.RangeId, Index.ParticleIndex);
 }
 
-template<typename ParticlesType, typename = typename TEnableIf<TIsDerivedFrom<ParticlesType, TParticles<FSolverReal, 3>>::IsDerived>::Type>
+template<UE::CDerivedFrom<TParticles<FSolverReal, 3>> ParticlesType>
 class TParticlesRange
 {
 public:

@@ -3,9 +3,9 @@
 #pragma once
 
 #include "AvaOutlinerDefines.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "Item/IAvaOutlinerItem.h"
-#include "Templates/EnableIf.h"
 #include "Templates/SharedPointer.h"
 
 class FAvaOutlinerItemDragDropOp;
@@ -43,7 +43,7 @@ protected:
 		Continue,
 		Break,
 	};
-	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, IAvaOutlinerItem>::Value>::Type>
+	template<UE::CDerivedFrom<IAvaOutlinerItem> InItemType>
 	void ForEachItem(const TFunctionRef<EIterationResult(InItemType&)>& InFunc) const
 	{
 		for (const FAvaOutlinerItemPtr& Item : Items)
@@ -68,3 +68,7 @@ protected:
 
 	EAvaOutlinerDragDropActionType ActionType = EAvaOutlinerDragDropActionType::Move;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#endif

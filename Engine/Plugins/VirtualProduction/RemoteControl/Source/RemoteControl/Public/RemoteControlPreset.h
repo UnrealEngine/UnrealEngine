@@ -11,6 +11,8 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/SoftObjectPtr.h"
 
+#include <type_traits>
+
 #include "RemoteControlPreset.generated.h"
 
 class AActor;
@@ -441,7 +443,7 @@ public:
 	template <typename ExposableEntityType = FRemoteControlEntity>
 	TArray<TWeakPtr<const ExposableEntityType>> GetExposedEntities() const
 	{
-		static_assert(TIsDerivedFrom<ExposableEntityType, FRemoteControlEntity>::Value, "ExposableEntityType must derive from FRemoteControlEntity.");
+		static_assert(std::is_base_of_v<FRemoteControlEntity, ExposableEntityType>, "ExposableEntityType must derive from FRemoteControlEntity.");
 		TArray<TWeakPtr<const ExposableEntityType>> ReturnedEntities;
 		TArray<TSharedPtr<const FRemoteControlEntity>> Entities = GetEntities(ExposableEntityType::StaticStruct());
 		Algo::Transform(Entities, ReturnedEntities,
@@ -458,7 +460,7 @@ public:
 	template <typename ExposableEntityType = FRemoteControlEntity>
 	TArray<TWeakPtr<ExposableEntityType>> GetExposedEntities()
 	{
-		static_assert(TIsDerivedFrom<ExposableEntityType, FRemoteControlEntity>::Value, "ExposableEntityType must derive from FRemoteControlEntity.");
+		static_assert(std::is_base_of_v<FRemoteControlEntity, ExposableEntityType>, "ExposableEntityType must derive from FRemoteControlEntity.");
 
 		TArray<TWeakPtr<ExposableEntityType>> ReturnedEntities;
 		TArray<TSharedPtr<FRemoteControlEntity>> Entities = GetEntities(ExposableEntityType::StaticStruct());
@@ -486,7 +488,7 @@ public:
 	template <typename ExposableEntityType = FRemoteControlEntity>
 	TWeakPtr<const ExposableEntityType> GetExposedEntity(const FGuid& ExposedEntityId) const
 	{
-		static_assert(TIsDerivedFrom<ExposableEntityType, FRemoteControlEntity>::Value, "ExposableEntityType must derive from FRemoteControlEntity.");
+		static_assert(std::is_base_of_v<FRemoteControlEntity, ExposableEntityType>, "ExposableEntityType must derive from FRemoteControlEntity.");
 		return StaticCastSharedPtr<const ExposableEntityType>(FindEntityById(ExposedEntityId, ExposableEntityType::StaticStruct()));
 	}
 
@@ -498,7 +500,7 @@ public:
 	template <typename ExposableEntityType = FRemoteControlEntity>
 	TWeakPtr<ExposableEntityType> GetExposedEntity(const FGuid& ExposedEntityId)
 	{
-		static_assert(TIsDerivedFrom<ExposableEntityType, FRemoteControlEntity>::Value, "ExposableEntityType must derive from FRemoteControlEntity.");
+		static_assert(std::is_base_of_v<FRemoteControlEntity, ExposableEntityType>, "ExposableEntityType must derive from FRemoteControlEntity.");
 		return StaticCastSharedPtr<ExposableEntityType>(FindEntityById(ExposedEntityId, ExposableEntityType::StaticStruct()));
 	}
 

@@ -6,6 +6,7 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphAnnotationTypes.h"
 #include "Async/TransactionallySafeMutex.h"
+#include "Concepts/DerivedFrom.h"
 #include "Misc/MTAccessDetector.h"
 #include "Misc/SpinLock.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -85,8 +86,8 @@ public:
 	UE_API void UnregisterAnnotationComponent(UZoneGraphAnnotationComponent& Component);
 
 	/** Sends an event to the Annotations. */
-	template <typename T>
-	typename TEnableIf<TIsDerivedFrom<T, FZoneGraphAnnotationEventBase>::IsDerived, void>::Type SendEvent(const T& InRequest)
+	template <UE::CDerivedFrom<FZoneGraphAnnotationEventBase> T>
+	void SendEvent(const T& InRequest)
 	{
 		FConstStructView Event = FConstStructView::Make(InRequest);
 

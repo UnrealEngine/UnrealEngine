@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Mass/EntityElementTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
 
@@ -14,23 +15,23 @@ namespace UE::Mass
 	using Clean = std::remove_reference_t<T>;
 
 	template<typename T>
-	concept CFragment = TIsDerivedFrom<Clean<T>, FMassFragment>::Value &&
+	concept CFragment = UE::CDerivedFrom<Clean<T>, FMassFragment> &&
 		(
 			std::is_trivially_copyable_v<Clean<T>> ||
 			static_cast<bool>(TMassFragmentTraits<Clean<T>>::AuthorAcceptsItsNotTriviallyCopyable)
 		);
 
 	template<typename T>
-	concept CTag = TIsDerivedFrom<Clean<T>, FMassTag>::Value;
+	concept CTag = UE::CDerivedFrom<Clean<T>, FMassTag>;
 
 	template<typename T>
-	concept CChunkFragment = TIsDerivedFrom<Clean<T>, FMassChunkFragment>::Value;
+	concept CChunkFragment = UE::CDerivedFrom<Clean<T>, FMassChunkFragment>;
 
 	template<typename T>
-	concept CSharedFragment = TIsDerivedFrom<Clean<T>, FMassSharedFragment>::Value;
+	concept CSharedFragment = UE::CDerivedFrom<Clean<T>, FMassSharedFragment>;
 
 	template<typename T>
-	concept CConstSharedFragment = TIsDerivedFrom<Clean<T>, FMassConstSharedFragment>::Value;
+	concept CConstSharedFragment = UE::CDerivedFrom<Clean<T>, FMassConstSharedFragment>;
 
 	template<typename T>
 	concept CNonTag = CFragment<T> || CChunkFragment<T> || CSharedFragment<T> || CConstSharedFragment<T>;
@@ -39,7 +40,7 @@ namespace UE::Mass
 	concept CElement = CNonTag<T> || CTag<T>;
 
 	template<typename T>
-	concept CSparse = TIsDerivedFrom<Clean<T>, FMassSparseFragment>::Value || TIsDerivedFrom<Clean<T>, FMassSparseTag>::Value;
+	concept CSparse = UE::CDerivedFrom<Clean<T>, FMassSparseFragment> || UE::CDerivedFrom<Clean<T>, FMassSparseTag>;
 
 	namespace Private
 	{
@@ -70,7 +71,7 @@ namespace UE::Mass
 // The first failing assert gives the user a clear, specific error message rather than the full
 // concept failure wall. Place this macro where static_assert(UE::Mass::CFragment<T>, ...) was used.
 #define MASS_STATIC_CHECK_FRAGMENT(T) \
-	static_assert(TIsDerivedFrom<UE::Mass::Clean<T>, FMassFragment>::Value, \
+	static_assert(std::is_base_of_v<FMassFragment, UE::Mass::Clean<T>>, \
 		"Type must inherit from FMassFragment or one of its child-types."); \
 	static_assert(std::is_trivially_copyable_v<UE::Mass::Clean<T>> \
 		|| static_cast<bool>(TMassFragmentTraits<UE::Mass::Clean<T>>::AuthorAcceptsItsNotTriviallyCopyable), \

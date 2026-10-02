@@ -23,6 +23,8 @@
 #include "UObject/StructOnScope.h"
 #include "UObject/UObjectGlobals.h"
 
+#include <type_traits>
+
 #include "EscalationStates.generated.h"
 
 class UObject;
@@ -619,7 +621,7 @@ class TEscalationManager final : public FEscalationManager
 {
 	static_assert(TIsEnum<CountersEnum>::Value, "CountersEnum must be an enum");
 	static_assert(TIsEnum<CounterCategoriesEnum>::Value, "CounterCategoriesEnum must be an enum");
-	static_assert(TIsDerivedFrom<EscalationStateType, FEscalationState>::Value, "EscalationStateType must be a subclass of FEscalationState");
+	static_assert(std::is_base_of_v<FEscalationState, EscalationStateType>, "EscalationStateType must be a subclass of FEscalationState");
 
 
 	struct CHasEnumPreallocNum

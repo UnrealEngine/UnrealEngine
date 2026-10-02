@@ -6,6 +6,8 @@
 #include "WidgetMockNonTemplate.h"
 #include "Widgets/SWidget.h"
 
+#include <type_traits>
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::SlateWidgetAutomationTest
@@ -14,7 +16,7 @@ namespace UE::SlateWidgetAutomationTest
 template<class T>
 class SWidgetMock : public T, public FWidgetMockNonTemplate
 {
-	static_assert(TIsDerivedFrom<T, SWidget>::IsDerived, "The mock widget must be a subclass of SWidget.");
+	static_assert(std::is_base_of_v<SWidget, T>, "The mock widget must be a subclass of SWidget.");
 public:
 
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override

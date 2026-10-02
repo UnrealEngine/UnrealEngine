@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/SceneComponent.h"
+#include "Concepts/DerivedFrom.h"
 #include "Text3DTypes.h"
 #include "Containers/AdderRef.h"
 #include "Text3DComponent.generated.h"
@@ -301,7 +302,7 @@ public:
 		return TokenExtension;
 	}
 	
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DTokenExtensionBase>::Value)>
+	template <UE::CDerivedFrom<UText3DTokenExtensionBase> T>
 	T* GetCastedTokenExtension() const
 	{
 		return Cast<T>(TokenExtension);
@@ -315,7 +316,7 @@ public:
 		return StyleExtension;
 	}
 	
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DStyleExtensionBase>::Value)>
+	template <UE::CDerivedFrom<UText3DStyleExtensionBase> T>
 	T* GetCastedStyleExtension() const
 	{
 		return Cast<T>(StyleExtension);
@@ -329,7 +330,7 @@ public:
 		return LayoutExtension;
 	}
 
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DLayoutExtensionBase>::Value)>
+	template <UE::CDerivedFrom<UText3DLayoutExtensionBase> T>
 	T* GetCastedLayoutExtension() const
 	{
 		return Cast<T>(LayoutExtension);
@@ -343,7 +344,7 @@ public:
 		return MaterialExtension;
 	}
 
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DMaterialExtensionBase>::Value)>
+	template <UE::CDerivedFrom<UText3DMaterialExtensionBase> T>
 	T* GetCastedMaterialExtension() const
 	{
 		return Cast<T>(MaterialExtension);
@@ -357,7 +358,7 @@ public:
 		return GeometryExtension;
 	}
 
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DGeometryExtensionBase>::Value)>
+	template <UE::CDerivedFrom<UText3DGeometryExtensionBase> T>
 	T* GetCastedGeometryExtension() const
 	{
 		return Cast<T>(GeometryExtension);
@@ -371,7 +372,7 @@ public:
 		return RenderingExtension;
 	}
 	
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DRenderingExtensionBase>::Value)>
+	template <UE::CDerivedFrom<UText3DRenderingExtensionBase> T>
 	T* GetCastedRenderingExtension() const
 	{
 		return Cast<T>(RenderingExtension);
@@ -390,7 +391,7 @@ public:
 		return CharacterExtension;
 	}
 	
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DCharacterExtensionBase>::Value)>
+	template <UE::CDerivedFrom<UText3DCharacterExtensionBase> T>
 	T* GetCastedCharacterExtension() const
 	{
 		return Cast<T>(CharacterExtension);
@@ -400,7 +401,7 @@ public:
 
 	TEXT3D_API UText3DCharacterBase* GetCharacter(uint16 InCharacterIndex) const;
 
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DCharacterBase>::Value)>
+	template <UE::CDerivedFrom<UText3DCharacterBase> T>
 	T* GetCastedCharacter(uint16 InCharacterIndex) const
 	{
 		return Cast<T>(GetCharacter(InCharacterIndex));
@@ -408,7 +409,7 @@ public:
 
 	TEXT3D_API void ForEachCharacter(const TFunctionRef<void(UText3DCharacterBase*, uint16, uint16)>& InFunctor) const;
 
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UText3DCharacterBase>::Value)>
+	template <UE::CDerivedFrom<UText3DCharacterBase> T>
 	void ForEachCastedCharacter(const TFunctionRef<void(T*, uint16, uint16)>& InFunctor) const
 	{
 		ForEachCharacter([&InFunctor](UText3DCharacterBase* InCharacter, uint16 InCharacterIndex, uint16 InCharacterCount)

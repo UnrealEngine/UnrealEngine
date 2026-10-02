@@ -17,6 +17,8 @@
 #include "Iris/ReplicationState/PropertyReplicationState.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
 
+#include <type_traits>
+
 #include "NetworkPhysicsComponent.generated.h"
 
 #ifndef DEBUG_NETWORK_PHYSICS_DELTASERIALIZATION
@@ -2378,7 +2380,7 @@ public:
 	template<typename TActionType>
 	void EnqueueImmediateAction_External(TActionType& Action, const UObject* SourceObject, const bool bReliable = false)
 	{
-		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueImmediateAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		static_assert(std::is_base_of_v<FNetworkPhysicsActionPayload, TActionType>, "EnqueueImmediateAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
 		EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceObject, bReliable);
 	}
 
@@ -2389,7 +2391,7 @@ public:
 	template<typename TActionType>
 	void EnqueueImmediateAction_External(TActionType& Action, const uint32 SourceId, const bool bReliable = false)
 	{
-		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueImmediateAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		static_assert(std::is_base_of_v<FNetworkPhysicsActionPayload, TActionType>, "EnqueueImmediateAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
 		EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId, bReliable);
 	}
 
@@ -2410,7 +2412,7 @@ public:
 	template<typename TActionType>
 	void EnqueueScheduledAction_External(TActionType& Action, const UObject* SourceObject, const float DelaySeconds, const bool bReliable = false)
 	{
-		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		static_assert(std::is_base_of_v<FNetworkPhysicsActionPayload, TActionType>, "EnqueueScheduledAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
 		EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceObject, DelaySeconds, bReliable);
 	}
 
@@ -2421,7 +2423,7 @@ public:
 	template<typename TActionType>
 	void EnqueueScheduledAction_External(TActionType& Action, const uint32 SourceId, const float DelaySeconds, const bool bReliable = false)
 	{
-		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		static_assert(std::is_base_of_v<FNetworkPhysicsActionPayload, TActionType>, "EnqueueScheduledAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
 		EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId, DelaySeconds, bReliable);
 	}
 
@@ -2442,7 +2444,7 @@ public:
 	template<typename TActionType>
 	void EnqueueScheduledActionAtFrame_External(TActionType& Action, const UObject* SourceObject, const int32 LocalFrame, const bool bReliable = false)
 	{
-		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledActionAtFrame_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		static_assert(std::is_base_of_v<FNetworkPhysicsActionPayload, TActionType>, "EnqueueScheduledActionAtFrame_External - Action needs to derive from FNetworkPhysicsActionPayload");
 		EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceObject, LocalFrame, bReliable);
 	}
 
@@ -2453,7 +2455,7 @@ public:
 	template<typename TActionType>
 	void EnqueueScheduledActionAtFrame_External(TActionType& Action, const uint32 SourceId, const int32 LocalFrame, const bool bReliable = false)
 	{
-		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledActionAtFrame_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		static_assert(std::is_base_of_v<FNetworkPhysicsActionPayload, TActionType>, "EnqueueScheduledActionAtFrame_External - Action needs to derive from FNetworkPhysicsActionPayload");
 		EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId, LocalFrame, bReliable);
 	}
 
@@ -3118,7 +3120,7 @@ public:
 	template<typename TActionType>
 	void EnqueueImmediateAction_Internal(TActionType& Action, const uint32 SourceId, const bool bReliable = false)
 	{
-		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueImmediateAction_Internal - Action needs to derive from FNetworkPhysicsActionPayload");
+		static_assert(std::is_base_of_v<FNetworkPhysicsActionPayload, TActionType>, "EnqueueImmediateAction_Internal - Action needs to derive from FNetworkPhysicsActionPayload");
 		EnqueueImmediateActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId, bReliable);
 	}
 
@@ -3135,7 +3137,7 @@ public:
 	template<typename TActionType>
 	void EnqueueScheduledAction_Internal(TActionType& Action, const uint32 SourceId, const float DelaySeconds, const bool bReliable = false)
 	{
-		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledAction_Internal - Action needs to derive from FNetworkPhysicsActionPayload");
+		static_assert(std::is_base_of_v<FNetworkPhysicsActionPayload, TActionType>, "EnqueueScheduledAction_Internal - Action needs to derive from FNetworkPhysicsActionPayload");
 		EnqueueScheduledActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId, DelaySeconds, bReliable);
 	}
 
@@ -3152,7 +3154,7 @@ public:
 	template<typename TActionType>
 	void EnqueueScheduledActionAtFrame_Internal(TActionType& Action, const uint32 SourceId, const int32 LocalFrame, const bool bReliable = false)
 	{
-		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledActionAtFrame_Internal - Action needs to derive from FNetworkPhysicsActionPayload");
+		static_assert(std::is_base_of_v<FNetworkPhysicsActionPayload, TActionType>, "EnqueueScheduledActionAtFrame_Internal - Action needs to derive from FNetworkPhysicsActionPayload");
 		EnqueueScheduledActionInstanceAtFrame_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId, LocalFrame, bReliable);
 	}
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Mass/SystemAccess.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/Requirements.h"
@@ -12,6 +13,8 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameInstance.h"
+
+#include <type_traits>
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -38,25 +41,25 @@ struct FMassSubsystemAccess : UE::Mass::FSystemAccess
 	//-----------------------------------------------------------------------------
 	// Statically-typed subsystems
 	//-----------------------------------------------------------------------------
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<USubsystem> T>
 	T* GetMutableSubsystem()
 	{
 		return GetMutableSystem<T>();
 	}
 
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<USubsystem> T>
 	T& GetMutableSubsystemChecked()
 	{
 		return GetMutableSystemChecked<T>();
 	}
 
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<USubsystem> T>
 	const T* GetSubsystem()
 	{
 		return GetSystem<T>();
 	}
 
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<USubsystem> T>
 	const T& GetSubsystemChecked()
 	{
 		return GetSystemChecked<T>();
@@ -65,25 +68,25 @@ struct FMassSubsystemAccess : UE::Mass::FSystemAccess
 	//-----------------------------------------------------------------------------
 	// UClass-provided subsystems
 	//-----------------------------------------------------------------------------
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<USubsystem> T>
 	T* GetMutableSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
 		return GetMutableSystem<T>(SubsystemClass.Get());
 	}
 
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<USubsystem> T>
 	T& GetMutableSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass)
 	{
 		return GetMutableSystemChecked<T>(SubsystemClass.Get());
 	}
 
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<USubsystem> T>
 	const T* GetSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
 		return GetSystem<T>(SubsystemClass.Get());
 	}
 
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<USubsystem> T>
 	const T& GetSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass)
 	{
 		return GetSystemChecked<T>(SubsystemClass.Get());
@@ -123,28 +126,28 @@ struct FMassSubsystemAccess : UE::Mass::FSystemAccess
 	UE_DEPRECATED_FORGAME(5.9, "The Mass subsystem access path no longer consults DoesRequireWorld; specializations have no effect.")
 	static constexpr bool DoesRequireWorld()
 	{
-		constexpr bool bIsWorldSubsystem = TIsDerivedFrom<T, UWorldSubsystem>::IsDerived;
-		constexpr bool bIsGameInstanceSubsystem = TIsDerivedFrom<T, UGameInstanceSubsystem>::IsDerived;
-		constexpr bool bIsLocalPlayerSubsystem = TIsDerivedFrom<T, ULocalPlayerSubsystem>::IsDerived;
+		constexpr bool bIsWorldSubsystem = std::is_base_of_v<UWorldSubsystem, T>;
+		constexpr bool bIsGameInstanceSubsystem = std::is_base_of_v<UGameInstanceSubsystem, T>;
+		constexpr bool bIsLocalPlayerSubsystem = std::is_base_of_v<ULocalPlayerSubsystem, T>;
 
 		return (bIsWorldSubsystem || bIsGameInstanceSubsystem || bIsLocalPlayerSubsystem);
 	}
 
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<USubsystem> T>
 	UE_DEPRECATED_FORGAME(5.9, "The Mass subsystem access path no longer consults FetchSubsystemInstance<T>; specializations have no effect."
 		" Bind UE::Mass::ResolveSystemInstanceHook-level behavior instead.")
 	static T* FetchSubsystemInstance(UWorld* World)
 	{
 		check(World);
-		if constexpr (TIsDerivedFrom<T, UWorldSubsystem>::IsDerived)
+		if constexpr (std::is_base_of_v<UWorldSubsystem, T>)
 		{
 			return UWorld::GetSubsystem<T>(World);
 		}
-		else if constexpr (TIsDerivedFrom<T, UGameInstanceSubsystem>::IsDerived)
+		else if constexpr (std::is_base_of_v<UGameInstanceSubsystem, T>)
 		{
 			return UGameInstance::GetSubsystem<T>(World->GetGameInstance());
 		}
-		else if constexpr (TIsDerivedFrom<T, ULocalPlayerSubsystem>::IsDerived)
+		else if constexpr (std::is_base_of_v<ULocalPlayerSubsystem, T>)
 		{
 			// note that this default implementation will work only for the first player in a local-coop game
 			return ULocalPlayer::GetSubsystem<T>(World->GetFirstLocalPlayerFromController());
@@ -155,17 +158,17 @@ struct FMassSubsystemAccess : UE::Mass::FSystemAccess
 		}
 	}
 
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<USubsystem> T>
 	UE_DEPRECATED_FORGAME(5.9, "The Mass subsystem access path no longer consults FetchSubsystemInstance<T>; specializations have no effect."
 		" Bind UE::Mass::ResolveSystemInstanceHook-level behavior instead.")
 	static T* FetchSubsystemInstance()
 	{
-		if constexpr (TIsDerivedFrom<T, UEngineSubsystem>::IsDerived)
+		if constexpr (std::is_base_of_v<UEngineSubsystem, T>)
 		{
 			return GEngine->GetEngineSubsystem<T>();
 		}
 #if WITH_EDITOR
-		else if constexpr (TIsDerivedFrom<T, UEditorSubsystem>::IsDerived)
+		else if constexpr (std::is_base_of_v<UEditorSubsystem, T>)
 		{
 			return GEditor->GetEditorSubsystem<T>();
 		}

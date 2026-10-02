@@ -4,6 +4,9 @@
 
 #include "SmartObjectTypes.h"
 #include "SmartObjectDefinition.h"
+
+#include <type_traits>
+
 #include "SmartObjectRuntime.generated.h"
 
 #define UE_API SMARTOBJECTSMODULE_API
@@ -573,7 +576,7 @@ public:
 	template<typename T>
 	const T& GetStateData() const
 	{
-		static_assert(TIsDerivedFrom<T, FSmartObjectSlotStateData>::IsDerived,
+		static_assert(std::is_base_of_v<FSmartObjectSlotStateData, T>,
 			"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
 
 		checkf(IsValid(), TEXT("StateData can only be accessed through a valid SlotView"));
@@ -598,7 +601,7 @@ public:
 	template<typename T>
 	const T* GetStateDataPtr() const
 	{
-		static_assert(TIsDerivedFrom<T, FSmartObjectSlotStateData>::IsDerived,
+		static_assert(std::is_base_of_v<FSmartObjectSlotStateData, T>,
 			"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
 
 		checkf(IsValid(), TEXT("StateData can only be accessed through a valid SlotView"));
@@ -749,7 +752,7 @@ struct FSmartObjectSlotView : public FConstSmartObjectSlotView
 	template<typename T>
 	T& GetMutableStateData() const
 	{
-		static_assert(TIsDerivedFrom<T, FSmartObjectSlotStateData>::IsDerived,
+		static_assert(std::is_base_of_v<FSmartObjectSlotStateData, T>,
 			"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
 
 		checkf(Slot, TEXT("StateData can only be accessed through a valid SlotView"));
@@ -774,7 +777,7 @@ struct FSmartObjectSlotView : public FConstSmartObjectSlotView
 	template<typename T>
 	T* GetMutableStateDataPtr() const
 	{
-		static_assert(TIsDerivedFrom<T, FSmartObjectSlotStateData>::IsDerived,
+		static_assert(std::is_base_of_v<FSmartObjectSlotStateData, T>,
 			"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
 
 		checkf(Slot, TEXT("StateData can only be accessed through a valid SlotView"));

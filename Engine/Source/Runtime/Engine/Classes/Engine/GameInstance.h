@@ -15,6 +15,8 @@
 #include "GameFramework/OnlineReplStructs.h"
 #include "ReplayTypes.h"
 
+#include <type_traits>
+
 #include "GameInstance.generated.h"
 
 class AGameModeBase;
@@ -471,7 +473,7 @@ public:
 	template <typename TSubsystemClass>
 	void ForEachSubsystem(TFunctionRef<void(TSubsystemClass*)> Operation) const
 	{
-		static_assert(TIsDerivedFrom<TSubsystemClass, UGameInstanceSubsystem>::IsDerived, "TSubsystemClass must be derived from UGameInstanceSubsystem");
+		static_assert(std::is_base_of_v<UGameInstanceSubsystem, TSubsystemClass>, "TSubsystemClass must be derived from UGameInstanceSubsystem");
 		return SubsystemCollection.ForEachSubsystem([Operation=MoveTemp(Operation)](UGameInstanceSubsystem* Subsystem){
 			Operation(CastChecked<TSubsystemClass>(Subsystem));
 		}, TSubsystemClass::StaticClass());

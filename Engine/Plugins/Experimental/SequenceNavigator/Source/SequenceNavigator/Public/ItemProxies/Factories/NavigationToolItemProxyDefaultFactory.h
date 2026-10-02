@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "ItemProxies/INavigationToolItemProxyFactory.h"
 #include "Items/NavigationToolItemProxy.h"
 
@@ -12,8 +13,7 @@ namespace UE::SequenceNavigator
  * Default Template Item Proxy Factory classes to create the Item Proxy without having to write it out for all classes 
  * that don't need special behavior or custom constructors
  */
-template<typename InItemProxyType, uint32 InItemProxyPriority = 0
-	, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FNavigationToolItemProxy>::IsDerived>::Type>
+template<UE::CDerivedFrom<FNavigationToolItemProxy> InItemProxyType, uint32 InItemProxyPriority = 0>
 class TNavigationToolItemProxyDefaultFactoryBase : public INavigationToolItemProxyFactory
 {
 public:
@@ -32,8 +32,7 @@ protected:
 	}
 };
 
-template<typename InItemProxyType, uint32 InItemProxyPriority = 0
-	, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FNavigationToolItemProxy>::IsDerived>::Type>
+template<UE::CDerivedFrom<FNavigationToolItemProxy> InItemProxyType, uint32 InItemProxyPriority = 0>
 class TNavigationToolItemProxyDefaultFactory : public TNavigationToolItemProxyDefaultFactoryBase<InItemProxyType, InItemProxyPriority>
 {
 public:

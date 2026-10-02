@@ -9,6 +9,9 @@
 #include "Subsystems/EngineSubsystem.h"
 #include "ConstraintsManager.h"
 #include "Engine/World.h"
+
+#include <type_traits>
+
 #include "ConstraintSubsystem.generated.h"
 
 class UTickableConstraint;
@@ -87,7 +90,7 @@ public:
 	template<typename ConstraintType>
 	void RegisterConfig()
 	{
-		static_assert(TIsDerivedFrom<ConstraintType, UTickableConstraint>::Value,
+		static_assert(std::is_base_of_v<UTickableConstraint, ConstraintType>,
 		"The template class ConstraintType must be a subclass of UTickableConstraint.");
 
 		if (UConstraintSubsystem* SubSystem = Get())

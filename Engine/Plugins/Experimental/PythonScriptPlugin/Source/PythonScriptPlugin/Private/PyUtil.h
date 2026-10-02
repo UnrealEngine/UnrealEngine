@@ -111,7 +111,7 @@ namespace PyUtil
 	template <typename TPropType>
 	class TPropOnScope
 	{
-		static_assert(TIsDerivedFrom<TPropType, FProperty>::IsDerived, "TPropType must be a FProperty-based type!");
+		static_assert(std::is_base_of_v<FProperty, TPropType>, "TPropType must be a FProperty-based type!");
 
 	public:
 		static TPropOnScope OwnedReference(TPropType* InProp)

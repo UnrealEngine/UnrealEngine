@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Item/AvaOutlinerItemProxy.h"
 #include "ItemProxies/IAvaOutlinerItemProxyFactory.h"
 
@@ -9,8 +10,7 @@
  * Default Template Item Proxy Factory classes to create the Item Proxy without having to write it out for all classes 
  * that don't need special behavior or custom constructors
  */
-template<typename InItemProxyType, uint32 InItemProxyPriority = 0
-	, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FAvaOutlinerItemProxy>::IsDerived>::Type>
+template<UE::CDerivedFrom<FAvaOutlinerItemProxy> InItemProxyType, uint32 InItemProxyPriority = 0>
 class TAvaOutlinerItemProxyDefaultFactoryBase : public IAvaOutlinerItemProxyFactory
 {
 public:
@@ -29,8 +29,7 @@ protected:
 	}
 };
 
-template<typename InItemProxyType, uint32 InItemProxyPriority = 0
-	, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FAvaOutlinerItemProxy>::IsDerived>::Type>
+template<UE::CDerivedFrom<FAvaOutlinerItemProxy> InItemProxyType, uint32 InItemProxyPriority = 0>
 class TAvaOutlinerItemProxyDefaultFactory : public TAvaOutlinerItemProxyDefaultFactoryBase<InItemProxyType, InItemProxyPriority>
 {
 public:

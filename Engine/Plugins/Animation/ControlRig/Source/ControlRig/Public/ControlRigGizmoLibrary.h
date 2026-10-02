@@ -7,6 +7,8 @@
 #include "UObject/ScriptMacros.h"
 #include "Engine/StaticMesh.h"
 
+#include <type_traits>
+
 #include "ControlRigGizmoLibrary.generated.h"
 
 class AControlRigShapeActor;
@@ -140,10 +142,10 @@ public:
 	template<typename ProxyType, typename ComponentType>
 	void RegisterProvider(FCreateFunction&& CreateFunction, FUpdateFunction&& UpdateFunction)
 	{
-		static_assert(TIsDerivedFrom<ProxyType, UObject>::Value,
+		static_assert(std::is_base_of_v<UObject, ProxyType>,
 			"The template class ProxyType must be a subclass of UObject.");
 		
-		static_assert(TIsDerivedFrom<ComponentType, UPrimitiveComponent>::Value,
+		static_assert(std::is_base_of_v<UPrimitiveComponent, ComponentType>,
 			"The template class ComponentType must be a subclass of UPrimitiveComponent.");
 		
 		ShapeProxyToComponent.Emplace(ProxyType::StaticClass(), ComponentType::StaticClass());

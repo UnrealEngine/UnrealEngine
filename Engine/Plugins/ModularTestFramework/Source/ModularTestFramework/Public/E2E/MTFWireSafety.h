@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "CoreMinimal.h"
 #include "Templates/Decay.h"
-#include "Templates/EnableIf.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/ObjectPtr.h"
@@ -26,15 +26,15 @@ namespace UE::MTF
 	template <typename T>
 	struct TIsMTFWireSafeDecayed;
 
-	template <typename T, typename = void>
+	template <typename T>
 	struct TIsMTFWireSafe
 	{
 		static constexpr bool Value = true;
 	};
 
 	// Raw UObject-derived pointers: pointer identity doesn't cross process boundaries.
-	template <typename T>
-	struct TIsMTFWireSafe<T*, typename TEnableIf<TIsDerivedFrom<T, UObject>::Value>::Type>
+	template <UE::CDerivedFrom<UObject> T>
+	struct TIsMTFWireSafe<T*>
 	{
 		static constexpr bool Value = false;
 	};
@@ -209,3 +209,7 @@ namespace UE::MTF
 		"boundaries. Use FActorHandle for actor refs, FSoftObjectPath / FSoftClassPath " \
 		"for asset refs, TSubclassOf<T> for class refs, or wrap in a USTRUCT with " \
 		"wire-safe members.");
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#endif

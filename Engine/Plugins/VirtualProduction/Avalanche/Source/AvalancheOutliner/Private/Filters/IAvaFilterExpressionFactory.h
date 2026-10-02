@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "UObject/NameTypes.h"
 #include "Templates/SharedPointer.h"
 
@@ -42,8 +43,7 @@ public:
  	 * @param InArgs Additional Args for constructor of the AvaFilterExpressionFactory class if needed
  	 * @return The new filter factory
  	 */
-	template<typename InFilterExpressionFactoryType, typename... InArgsType
-			, typename = typename TEnableIf<TIsDerivedFrom<InFilterExpressionFactoryType, IAvaFilterExpressionFactory>::IsDerived>::Type>
+	template<UE::CDerivedFrom<IAvaFilterExpressionFactory> InFilterExpressionFactoryType, typename... InArgsType>
 	static TSharedRef<InFilterExpressionFactoryType> MakeInstance(InArgsType&&... InArgs)
 	{
 		return MakeShared<InFilterExpressionFactoryType>(Forward<InArgsType>(InArgs)...);

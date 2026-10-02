@@ -13,6 +13,8 @@
 #include "Interfaces/OnlinePartyInterface.h"
 #include "Templates/SharedPointer.h"
 
+#include <type_traits>
+
 namespace UE::Party
 {
 	PARTY_API bool IsRepDataAsyncLoadingEnabled();
@@ -29,7 +31,7 @@ class FPartyDataReplicatorHelper
 template <typename RepDataT, class OwningObjectT>
 class TPartyDataReplicator : public FGCObject
 {
-	static_assert(TIsDerivedFrom<RepDataT, FOnlinePartyRepDataBase>::IsDerived, "TPartyDataReplicator is only intended to function with FOnlinePartyRepDataBase types.");
+	static_assert(std::is_base_of_v<FOnlinePartyRepDataBase, RepDataT>, "TPartyDataReplicator is only intended to function with FOnlinePartyRepDataBase types.");
 	friend OwningObjectT;
 
 public:
@@ -58,7 +60,7 @@ public:
 	template <typename ChildRepDataT>
 	void EstablishRepDataInstance(ChildRepDataT& RepDataInstance)
 	{
-		static_assert(TIsDerivedFrom<ChildRepDataT, RepDataT>::IsDerived, "Incompatible RepData child struct type");
+		static_assert(std::is_base_of_v<RepDataT, ChildRepDataT>, "Incompatible RepData child struct type");
 
 		static_cast<FOnlinePartyRepDataBase*>(&RepDataInstance)->OnDataChanged.BindRaw(this, &TPartyDataReplicator::HandleRepDataChanged);
 

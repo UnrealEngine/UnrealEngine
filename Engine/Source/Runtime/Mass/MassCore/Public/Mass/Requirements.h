@@ -11,6 +11,8 @@
 #include "Mass/ArchetypeTypes.h"
 #include "Templates/SubclassOf.h"
 
+#include <type_traits>
+
 #define UE_API MASSCORE_API
 
 struct FMassDebugger;
@@ -41,7 +43,7 @@ struct FMassSubsystemRequirements
 	template<typename T>
 	FMassSubsystemRequirements& AddSystemRequirement(const EMassFragmentAccess AccessMode)
 	{
-		static_assert(TIsDerivedFrom<T, FMassSystem>::IsDerived, "T must derive from FMassSystem.");
+		static_assert(std::is_base_of_v<FMassSystem, T>, "T must derive from FMassSystem.");
 		check(AccessMode != EMassFragmentAccess::None && AccessMode != EMassFragmentAccess::MAX);
 
 		switch (AccessMode)
@@ -65,7 +67,7 @@ struct FMassSubsystemRequirements
 	template<typename T>
 	FMassSubsystemRequirements& AddSubsystemRequirement(const EMassFragmentAccess AccessMode)
 	{
-		static_assert(TIsDerivedFrom<T, USubsystem>::IsDerived
+		static_assert(std::is_base_of_v<USubsystem, T>
 			, "T must derive from USubsystem. For FMassSystem wrapper types use AddSystemRequirement instead.");
 		if constexpr (requires { typename TMassExternalSubsystemTraits<T>::FSystem; })
 		{

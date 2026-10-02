@@ -3,6 +3,7 @@
 
 #include "AssetDefinitionRegistry.h"
 #include "Algo/AnyOf.h"
+#include "Concepts/DerivedFrom.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
@@ -99,7 +100,7 @@ namespace Metasound::Editor
 		}
 	}
 
-	template<typename TAction UE_REQUIRES(TIsDerivedFrom<TAction, FMetasoundGraphSchemaAction_NewVariableNode>::Value)>
+	template<UE::CDerivedFrom<FMetasoundGraphSchemaAction_NewVariableNode> TAction>
 	TSharedPtr<TAction> MakeVariableAction(const FText& InCategory, int32 Grouping, const FText& InDisplayName, FGuid InVariableID, const FText& InToolTip)
 	{
 		TSharedPtr<TAction> NewAction = MakeShared<TAction>(

@@ -7,6 +7,7 @@
 #include "Action/RCFunctionAction.h"
 #include "Action/RCPropertyAction.h"
 #include "Commands/RemoteControlCommands.h"
+#include "Concepts/DerivedFrom.h"
 #include "Framework/Commands/UIAction.h"
 #include "RCActionModel.h"
 #include "RemoteControlPreset.h"
@@ -45,8 +46,7 @@ class FRCActionModel;
 * UI Widget for Actions List
 * Used as part of the RC Logic Actions Panel.
 */
-template <typename ActionType
-	UE_REQUIRES(TIsDerivedFrom<ActionType, FRCActionModel>::Value)>
+template <UE::CDerivedFrom<FRCActionModel> ActionType>
 class REMOTECONTROLUI_API SRCActionPanelList : public SRCLogicPanelListBase
 {
 public:

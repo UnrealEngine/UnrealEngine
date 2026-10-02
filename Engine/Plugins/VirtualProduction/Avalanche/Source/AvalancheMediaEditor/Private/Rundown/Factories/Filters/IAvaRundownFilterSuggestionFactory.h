@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "HAL/Platform.h"
 #include "Rundown/AvaRundownDefines.h"
 #include "Templates/SharedPointer.h"
@@ -45,9 +46,8 @@ public:
 	  * @return The new suggestion factory
 	  */
 	template <
-		typename InRundownSuggestionFactoryType,
+		UE::CDerivedFrom<IAvaRundownFilterSuggestionFactory> InRundownSuggestionFactoryType,
 		typename... InArgsType
-		UE_REQUIRES(TIsDerivedFrom<InRundownSuggestionFactoryType, IAvaRundownFilterSuggestionFactory>::Value)
 	>
 	static TSharedRef<InRundownSuggestionFactoryType> MakeInstance(InArgsType&&... InArgs)
 	{

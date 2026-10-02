@@ -14,6 +14,8 @@
 #include "Dom/WebAPITypeRegistry.h"
 #include "V2/WebAPISwaggerSchema.h"
 
+#include <type_traits>
+
 #define LOCTEXT_NAMESPACE "WebAPISwaggerConverter"
 
 #define SET_OPTIONAL(SrcProperty, DstProperty)			\
@@ -237,7 +239,7 @@ namespace UE::WebAPI::Swagger
 	template <typename SchemaType>
 	TObjectPtr<UWebAPITypeInfo> FWebAPISwaggerSchemaConverter::ResolveType(const TSharedPtr<SchemaType>& InSchema, const FString& InDefinitionName, FString InJsonType)
 	{
-		static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V2::FSchemaBase>::Value, "Type is not derived from OpenAPI::V2::FSchemaBase.");
+		static_assert(std::is_base_of_v<OpenAPI::V2::FSchemaBase, SchemaType>, "Type is not derived from OpenAPI::V2::FSchemaBase.");
 
 		const TObjectPtr<UWebAPIStaticTypeRegistry> StaticTypeRegistry = IWebAPIEditorModuleInterface::Get().GetStaticTypeRegistry();
 
@@ -418,7 +420,7 @@ namespace UE::WebAPI::Swagger
 	bool FWebAPISwaggerSchemaConverter::ConvertModelBase(const TSharedPtr<SchemaType>& InSchema,
 														ModelType* OutModel)
 	{
-		static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V2::FSchemaBase>::Value, "Type is not derived from OpenAPI::V2::FSchemaBase.");
+		static_assert(std::is_base_of_v<OpenAPI::V2::FSchemaBase, SchemaType>, "Type is not derived from OpenAPI::V2::FSchemaBase.");
 
 		OutModel->Description = InSchema->Description.Get(TEXT(""));
 
@@ -445,7 +447,7 @@ namespace UE::WebAPI::Swagger
 	template <typename SchemaType>
 	TObjectPtr<UWebAPIEnum> FWebAPISwaggerSchemaConverter::ConvertEnum(const TSharedPtr<SchemaType>& InSrcSchema, const FWebAPITypeNameVariant& InEnumTypeName) const
 	{
-		static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V2::FSchemaBase>::Value, "Type is not derived from OpenAPI::V2::FSchemaBase.");
+		static_assert(std::is_base_of_v<OpenAPI::V2::FSchemaBase, SchemaType>, "Type is not derived from OpenAPI::V2::FSchemaBase.");
 
 		FWebAPITypeNameVariant EnumTypeName;
 		if(InEnumTypeName.IsValid())

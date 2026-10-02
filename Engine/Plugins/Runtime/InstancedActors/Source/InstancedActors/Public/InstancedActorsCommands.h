@@ -55,7 +55,7 @@ struct FMassCommandAddFragmentInstancesAndResaveIAPersistence : public FMassComm
 
 	void Add(FMassEntityHandle Entity, std::remove_reference_t<TManagerType>& ManagerToResave, TOthers... InFragments)
 	{
-		static_assert(TIsDerivedFrom<std::remove_reference_t<TManagerType>, AInstancedActorsManager>::IsDerived, "TManagerType must be an AInstancedActorsManager");
+		static_assert(std::is_base_of_v<AInstancedActorsManager, std::remove_reference_t<TManagerType>>, "TManagerType must be an AInstancedActorsManager");
 
 		Super::Add(Entity, InFragments...);
 		ManagersToResave.Add(&ManagerToResave);

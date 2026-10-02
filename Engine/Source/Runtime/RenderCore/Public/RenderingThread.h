@@ -27,6 +27,8 @@
 #include "Async/Mutex.h"
 #include "Tasks/Pipe.h"
 
+#include <type_traits>
+
 #define UE_API RENDERCORE_API
 
 namespace UE { namespace Trace { class FChannel; } }
@@ -1206,7 +1208,7 @@ template <typename StructType>
 class TRenderThreadStruct
 {
 public:
-	static_assert(TIsDerivedFrom<StructType, FRenderThreadStructBase>::IsDerived, "StructType must be derived from FRenderThreadStructBase.");
+	static_assert(std::is_base_of_v<FRenderThreadStructBase, StructType>, "StructType must be derived from FRenderThreadStructBase.");
 
 	template <typename... TArgs>
 	TRenderThreadStruct(TArgs&&... Args)

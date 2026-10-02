@@ -20,6 +20,9 @@
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "MovieSceneTrack.h"
 #include "MovieSceneBoneMatchChannel.h"
+
+#include <type_traits>
+
 #include "MovieSceneAnimationMixerTrack.generated.h"
 
 namespace UE::MovieScene::AnimMixerBakeEvaluation { struct FBakeSequenceRef; }
@@ -411,7 +414,7 @@ private:
 template<typename TransitionClass>
 TransitionClass* UMovieSceneAnimationMixerTrack::CreateTransitionSection(UMovieSceneSection* FromSection, UMovieSceneSection* ToSection)
 {
-	static_assert(TIsDerivedFrom<TransitionClass, UMovieSceneAnimTransitionSectionBase>::Value,
+	static_assert(std::is_base_of_v<UMovieSceneAnimTransitionSectionBase, TransitionClass>,
 		"TransitionClass must derive from UMovieSceneAnimTransitionSectionBase");
 
 	if (!FromSection || !ToSection)

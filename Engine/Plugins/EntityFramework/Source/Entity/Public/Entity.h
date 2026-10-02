@@ -20,6 +20,8 @@
 #include "SceneGraph.entity.gen.h"
 #include "SceneGraph.scene_event.gen.h"
 
+#include <type_traits>
+
 #include "Entity.generated.h"
 
 ENTITY_API DECLARE_LOG_CATEGORY_EXTERN(LogEntity, Log, All);
@@ -331,7 +333,7 @@ public:
 	ENTITY_API entity* CreateEntityNative(const TSubclassOf<entity> EntityType, FName Name = NAME_None);
 	template<typename T = entity> T* CreateEntityNative(FName Name = NAME_None)
 	{
-		static_assert(TIsDerivedFrom<T, entity>::IsDerived, "Given class doesn't represent a valid entity type. Make sure to inherit from entity or one of its child-types.");
+		static_assert(std::is_base_of_v<entity, T>, "Given class doesn't represent a valid entity type. Make sure to inherit from entity or one of its child-types.");
 		return CastChecked<T>(CreateEntityNative(TSubclassOf<entity>(T::StaticClass()), Name), ECastCheckedType::NullAllowed);
 	}
 
@@ -387,7 +389,7 @@ public:
 	ENTITY_API component* CreateComponentNative(TSubclassOf<component> ComponentType);
 	template<typename T> T* CreateComponentNative()
 	{
-		static_assert(TIsDerivedFrom<T, component>::IsDerived, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
+		static_assert(std::is_base_of_v<component, T>, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
 		return CastChecked<T>(CreateComponentNative(TSubclassOf<component>(T::StaticClass())), ECastCheckedType::NullAllowed);
 	}
 
@@ -407,7 +409,7 @@ public:
 	 */
 	template<typename T> T* GetComponentByType() const
 	{
-		static_assert(TIsDerivedFrom<T, component>::IsDerived, "Given class doesn't represent a valid component type. "
+		static_assert(std::is_base_of_v<component, T>, "Given class doesn't represent a valid component type. "
 														 "Make sure to inherit from 'component' or one of its child-types.");
 		// GetComponentByClass will never return an incompatible class
 		return static_cast<T*>(GetComponentByClass(T::StaticClass()));
@@ -451,7 +453,7 @@ public:
 	ENTITY_API component* GetOrCreateComponentByType(TSubclassOf<component> Type);
 	template<typename T> T* GetOrCreateComponentByType()
 	{
-		static_assert(TIsDerivedFrom<T, component>::IsDerived, "Given class doesn't represent a valid component type. "
+		static_assert(std::is_base_of_v<component, T>, "Given class doesn't represent a valid component type. "
 														 "Make sure to inherit from component or one of its child-types.");
 		return CastChecked<T>(GetOrCreateComponentByType(TSubclassOf<component>(T::StaticClass())), ECastCheckedType::NullAllowed);
 	}
@@ -478,7 +480,7 @@ public:
 	 */
 	template<typename T> bool HasComponentOfType() const
 	{
-		static_assert(TIsDerivedFrom<T, component>::IsDerived, "Given class doesn't represent a valid component type. "
+		static_assert(std::is_base_of_v<component, T>, "Given class doesn't represent a valid component type. "
 														 "Make sure to inherit from component or one of its child-types.");
 		return GetComponentByType(TSubclassOf<component>(T::StaticClass())) != nullptr;
 	}
@@ -489,7 +491,7 @@ public:
 	 */
 	template<typename T> bool RemoveComponentOfType()
 	{
-		static_assert(TIsDerivedFrom<T, component>::IsDerived, "Given class doesn't represent a valid component type. "
+		static_assert(std::is_base_of_v<component, T>, "Given class doesn't represent a valid component type. "
 														 "Make sure to inherit from component or one of its child-types.");
 		if (T* Component = GetComponentByType<T>())
 		{
@@ -756,7 +758,7 @@ protected:
 	ENTITY_API bool RemoveComponentInternal(const TSubclassOf<component> ComponentType);
 	template<typename T> bool RemoveComponentInternal()
 	{
-		static_assert(TIsDerivedFrom<T, component>::IsDerived, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
+		static_assert(std::is_base_of_v<component, T>, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
 		return RemoveComponentInternal(TSubclassOf<component>(T::StaticClass()));
 	}
 
@@ -1121,7 +1123,7 @@ namespace UE::SceneGraphAPI
 	template<typename T>
 	TNotNull<T*> CreateEntity(TNotNull<verse::entity*> Entity)
 	{
-		static_assert(TIsDerivedFrom<T, verse::entity>::IsDerived, "Given class doesn't represent a valid entity type. Make sure to inherit from entity or one of its child-types.");
+		static_assert(std::is_base_of_v<verse::entity, T>, "Given class doesn't represent a valid entity type. Make sure to inherit from entity or one of its child-types.");
 
 		// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
 		return CastChecked<T>(CreateEntity(Entity, T::StaticClass()));
@@ -1166,7 +1168,7 @@ namespace UE::SceneGraphAPI
 	template<typename T>
 	T* ConstructComponent(TNotNull<verse::entity*> Entity)
 	{
-		static_assert(TIsDerivedFrom<T, verse::component>::IsDerived, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
+		static_assert(std::is_base_of_v<verse::component, T>, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
 
 		// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
 		return CastChecked<T>(ConstructComponent(Entity, T::StaticClass()), ECastCheckedType::NullAllowed);
@@ -1182,7 +1184,7 @@ namespace UE::SceneGraphAPI
 	template<typename T>
 	T* ConstructComponent(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::component>& ComponentType)
 	{
-		static_assert(TIsDerivedFrom<T, verse::component>::IsDerived, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
+		static_assert(std::is_base_of_v<verse::component, T>, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
 
 		// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
 		return CastChecked<T>(ConstructComponent(Entity, ComponentType), ECastCheckedType::NullAllowed);
@@ -1209,7 +1211,7 @@ namespace UE::SceneGraphAPI
 	template<typename T>
 	T* CreateComponent(TNotNull<verse::entity*> Entity)
 	{
-		static_assert(TIsDerivedFrom<T, verse::component>::IsDerived, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
+		static_assert(std::is_base_of_v<verse::component, T>, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
 
 		// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
 		return CastChecked<T>(CreateComponent(Entity, T::StaticClass()), ECastCheckedType::NullAllowed);
@@ -1227,7 +1229,7 @@ namespace UE::SceneGraphAPI
 	template<typename T>
 	T* CreateComponent(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::component>& ComponentType)
 	{
-		static_assert(TIsDerivedFrom<T, verse::component>::IsDerived, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
+		static_assert(std::is_base_of_v<verse::component, T>, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
 
 		// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
 		return CastChecked<T>(CreateComponent(Entity, ComponentType), ECastCheckedType::NullAllowed);
@@ -1264,7 +1266,7 @@ namespace UE::SceneGraphAPI
 	template<typename T>
 	T* GetOrCreateComponentByType(TNotNull<verse::entity*> Entity)
 	{
-		static_assert(TIsDerivedFrom<T, verse::component>::IsDerived, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
+		static_assert(std::is_base_of_v<verse::component, T>, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
 
 		// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
 		return CastChecked<T>(GetOrCreateComponentByType(Entity, T::StaticClass()), ECastCheckedType::NullAllowed);
@@ -1289,7 +1291,7 @@ namespace UE::SceneGraphAPI
 	template<typename T>
 	T* GetOrCreateTransientComponentByType(TNotNull<verse::entity*> Entity)
 	{
-		static_assert(TIsDerivedFrom<T, verse::component>::IsDerived, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
+		static_assert(std::is_base_of_v<verse::component, T>, "Given class doesn't represent a valid component type. Make sure to inherit from component or one of its child-types.");
 
 		// Not using Entity.<ThisMethod>(...) because we must reuse the notification built-in this utility class
 		return CastChecked<T>(GetOrCreateTransientComponentByType(Entity, T::StaticClass()), ECastCheckedType::NullAllowed);

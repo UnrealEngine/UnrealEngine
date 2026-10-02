@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Delegates/Delegate.h"
 #include "Entity.h"
 #include "Misc/AssertionMacros.h"
@@ -33,7 +34,7 @@ namespace verse
 	UE_DEPRECATED(5.8, "Use IForwardsSelectionToTypedElement for forwarding selection from bridge actors")
 	void UnregisterSetSelectedCorrespondingActorCallback(FName ComponentClassName) { ensure(false); }
 
-	template <typename TComponentClass, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, verse::component>::Value>::Type>
+	template <UE::CDerivedFrom<verse::component> TComponentClass>
 	UE_DEPRECATED(5.8, "Use IForwardsSelectionToTypedElement for forwarding selection from bridge actors")
 	void RegisterCorrespondingActorCallbackForComponentType(
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -43,11 +44,11 @@ namespace verse
 		ensure(false); 
 	}
 
-	template <typename TComponentClass, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, verse::component>::Value>::Type>
+	template <UE::CDerivedFrom<verse::component> TComponentClass>
 	UE_DEPRECATED(5.8, "Use IForwardsSelectionToTypedElement for forwarding selection from bridge actors")
 	void RegisterDefaultCorrespondingActorCallbackForComponentType() { ensure(false); }
 
-	template <typename TComponentClass, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, verse::component>::Value>::Type>
+	template <UE::CDerivedFrom<verse::component> TComponentClass>
 	UE_DEPRECATED(5.8, "Use IForwardsSelectionToTypedElement for forwarding selection from bridge actors")
 	void UnregisterSetSelectedCorrespondingActorCallback() { ensure(false); }
 

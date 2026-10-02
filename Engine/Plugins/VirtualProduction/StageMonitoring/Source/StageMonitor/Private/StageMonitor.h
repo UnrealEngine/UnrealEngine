@@ -8,6 +8,8 @@
 
 #include "StageMessages.h"
 
+#include <type_traits>
+
 class IStageMonitorSession;
 
 class FMessageEndpoint;
@@ -72,7 +74,7 @@ private:
 	bool SendMessage(EStageMessageFlags Flags, Args&&... args)
 	{
 #if ENABLE_STAGEMONITOR_LOGGING
-		static_assert(TIsDerivedFrom<MessageType, FStageMonitorBaseMessage>::IsDerived, "MessageType must be a FStageMonitorBaseMessage derived UStruct.");
+		static_assert(std::is_base_of_v<FStageMonitorBaseMessage, MessageType>, "MessageType must be a FStageMonitorBaseMessage derived UStruct.");
 		MessageType TempObj(Forward<Args>(args)...);
 		return SendMessageInternal(&TempObj, MessageType::StaticStruct(), Flags);
 #endif
@@ -84,7 +86,7 @@ private:
 	void PublishMessage(Args&&... args)
 	{
 #if ENABLE_STAGEMONITOR_LOGGING
-		static_assert(TIsDerivedFrom<MessageType, FStageMonitorBaseMessage>::IsDerived, "MessageType must be a FStageMonitorBaseMessage derived UStruct.");
+		static_assert(std::is_base_of_v<FStageMonitorBaseMessage, MessageType>, "MessageType must be a FStageMonitorBaseMessage derived UStruct.");
 		MessageType TempObj(Forward<Args>(args)...);
 		PublishMessageInternal(&TempObj, MessageType::StaticStruct());
 #endif

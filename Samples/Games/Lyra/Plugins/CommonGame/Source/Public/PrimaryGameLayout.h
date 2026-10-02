@@ -9,6 +9,8 @@
 #include "GameplayTagContainer.h"
 #include "Widgets/CommonActivatableWidgetContainer.h" // IWYU pragma: keep
 
+#include <type_traits>
+
 #include "PrimaryGameLayout.generated.h"
 
 #define UE_API COMMONGAME_API
@@ -61,7 +63,7 @@ public:
 	template <typename ActivatableWidgetT = UCommonActivatableWidget>
 	TSharedPtr<FStreamableHandle> PushWidgetToLayerStackAsync(FGameplayTag LayerName, bool bSuspendInputUntilComplete, TSoftClassPtr<UCommonActivatableWidget> ActivatableWidgetClass, TFunction<void(EAsyncWidgetLayerState, ActivatableWidgetT*)> StateFunc)
 	{
-		static_assert(TIsDerivedFrom<ActivatableWidgetT, UCommonActivatableWidget>::IsDerived, "Only CommonActivatableWidgets can be used here");
+		static_assert(std::is_base_of_v<UCommonActivatableWidget, ActivatableWidgetT>, "Only CommonActivatableWidgets can be used here");
 
 		static FName NAME_PushingWidgetToLayer("PushingWidgetToLayer");
 		const FName SuspendInputToken = bSuspendInputUntilComplete ? UCommonUIExtensions::SuspendInputForPlayer(GetOwningPlayer(), NAME_PushingWidgetToLayer) : NAME_None;
@@ -101,7 +103,7 @@ public:
 	template <typename ActivatableWidgetT = UCommonActivatableWidget>
 	ActivatableWidgetT* PushWidgetToLayerStack(FGameplayTag LayerName, UClass* ActivatableWidgetClass, TFunctionRef<void(ActivatableWidgetT&)> InitInstanceFunc)
 	{
-		static_assert(TIsDerivedFrom<ActivatableWidgetT, UCommonActivatableWidget>::IsDerived, "Only CommonActivatableWidgets can be used here");
+		static_assert(std::is_base_of_v<UCommonActivatableWidget, ActivatableWidgetT>, "Only CommonActivatableWidgets can be used here");
 
 		if (UCommonActivatableWidgetContainerBase* Layer = GetLayerWidget(LayerName))
 		{

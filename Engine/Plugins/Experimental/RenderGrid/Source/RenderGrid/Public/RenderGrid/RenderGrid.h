@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "RenderGrid/RenderGridPropsSource.h"
+
+#include <type_traits>
+
 #include "RenderGrid.generated.h"
 
 
@@ -631,7 +634,7 @@ public:
 	template<typename Type>
 	Type* GetPropsSource() const
 	{
-		static_assert(TIsDerivedFrom<Type, URenderGridPropsSourceBase>::IsDerived, "Type needs to derive from URenderGridPropsSourceBase.");
+		static_assert(std::is_base_of_v<URenderGridPropsSourceBase, Type>, "Type needs to derive from URenderGridPropsSourceBase.");
 		return Cast<Type>(GetPropsSource());
 	}
 

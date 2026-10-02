@@ -33,6 +33,8 @@
 #include "LandscapeNaniteComponent.h"
 #include "LandscapeProxy.h"
 
+#include <type_traits>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintMode)
 
 #define LOCTEXT_NAMESPACE "MeshPaintMode"
@@ -932,7 +934,7 @@ TArray<ComponentClass*> UMeshPaintMode::GetSelectedComponents() const
 			if (SelectedActor)
 			{
 				// Code inside branch is only useful and compiles when ULandscapeNaniteComponent is derived from ComponentClass.
-				if constexpr (TIsDerivedFrom<ULandscapeNaniteComponent, ComponentClass>::Value)
+				if constexpr (std::is_base_of_v<ComponentClass, ULandscapeNaniteComponent>)
 				{
 					// Selected landscape actors may contain many mesh components that we are not interested in (landscape grass, spline etc).
 					// To avoid performance/selection issues we assume that we only want to paint on the Nanite Landscape Components.

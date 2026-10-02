@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/BitArray.h"
 #include "Misc/StringOutputDevice.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
@@ -1658,7 +1659,8 @@ struct TStructTypeBitSet : TTypeBitSetBase<TStructTypeBitSet<TBaseStruct, TStruc
 	 * Kept beside the deduced overload below so containers, mutable views and braced lists still convert to the parameter: deduction never applies conversions.
 	 * @param InitList - The array view of FInstancedStruct.
 	 */
-	template<typename T = TBaseStruct, typename = typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived>::Type>
+	template<typename T = TBaseStruct>
+		requires (!UE::CDerivedFrom<T, UObject>)
 	explicit TStructTypeBitSet(TConstArrayView<FInstancedStruct> InitList)
 	{
 		AddStructInstances(InitList);
@@ -1669,9 +1671,9 @@ struct TStructTypeBitSet : TTypeBitSetBase<TStructTypeBitSet<TBaseStruct, TStruc
 	 * Initializes the bitset with an array view of struct instances or struct views: any element type exposing GetScriptStruct(), such as FStructView or FConstStructView.
 	 * @param InitList - The array view of struct instances or views.
 	 */
-	template<typename TStructType, typename T = TBaseStruct
-		, typename = typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived
-			&& std::is_convertible_v<decltype(std::declval<const TStructType&>().GetScriptStruct()), const UScriptStruct*>>::Type>
+	template<typename TStructType, typename T = TBaseStruct>
+		requires (!UE::CDerivedFrom<T, UObject>
+			&& std::is_convertible_v<decltype(std::declval<const TStructType&>().GetScriptStruct()), const UScriptStruct*>)
 	explicit TStructTypeBitSet(TConstArrayView<TStructType> InitList)
 	{
 		AddStructInstances(InitList);
@@ -1795,7 +1797,7 @@ public:
 	template<typename T>
 	static int32 GetTypeIndex()
 	{
-		static_assert(TIsDerivedFrom<T, TBaseStruct>::IsDerived, "Given struct type doesn't match the expected base struct type.");
+		static_assert(std::is_base_of_v<TBaseStruct, T>, "Given struct type doesn't match the expected base struct type.");
 		static const int32 TypeIndex = GetTypeIndex(UE::StructUtils::GetAsUStruct<T>());
 		return TypeIndex;
 	}
@@ -1808,7 +1810,7 @@ public:
 	template<typename T>
 	static const TStructTypeBitSet& GetTypeBitSet()
 	{
-		static_assert(TIsDerivedFrom<T, TBaseStruct>::IsDerived, "Given struct type doesn't match the expected base struct type.");
+		static_assert(std::is_base_of_v<TBaseStruct, T>, "Given struct type doesn't match the expected base struct type.");
 		static const TStructTypeBitSet TypeBitSet(GetTypeIndex<T>());
 		return TypeBitSet;
 	}
@@ -1830,7 +1832,7 @@ public:
 	template<typename T>
 	void Add()
 	{
-		static_assert(TIsDerivedFrom<T, TBaseStruct>::IsDerived, "Given struct type doesn't match the expected base struct type.");
+		static_assert(std::is_base_of_v<TBaseStruct, T>, "Given struct type doesn't match the expected base struct type.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
 		StructTypesBitArray.AddAtIndex(StructTypeIndex);
 	}
@@ -1842,7 +1844,7 @@ public:
 	template<typename T>
 	void Remove()
 	{
-		static_assert(TIsDerivedFrom<T, TBaseStruct>::IsDerived, "Given struct type doesn't match the expected base struct type.");
+		static_assert(std::is_base_of_v<TBaseStruct, T>, "Given struct type doesn't match the expected base struct type.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
 		StructTypesBitArray.RemoveAtIndex(StructTypeIndex);
 	}
@@ -1864,7 +1866,7 @@ public:
 	template<typename T>
 	bool Contains() const
 	{
-		static_assert(TIsDerivedFrom<T, TBaseStruct>::IsDerived, "Given struct type doesn't match the expected base struct type.");
+		static_assert(std::is_base_of_v<TBaseStruct, T>, "Given struct type doesn't match the expected base struct type.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
 		return StructTypesBitArray.Contains(StructTypeIndex);
 	}

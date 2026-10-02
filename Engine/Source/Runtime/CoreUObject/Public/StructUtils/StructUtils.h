@@ -6,6 +6,8 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/Class.h"
 
+#include <type_traits>
+
 class UPropertyBagHierarchyRoot;
 struct FInstancedPropertyBag;
 struct FPropertyBagPropertyDesc;
@@ -29,21 +31,21 @@ namespace UE::StructUtils
 	template <typename T>
 	void CheckStructType()
 	{
-		static_assert(!TIsDerivedFrom<T, FInstancedStruct>::IsDerived
-			&& !TIsDerivedFrom<T, FStructView>::IsDerived
-			&& !TIsDerivedFrom<T, FConstStructView>::IsDerived
-			&& !TIsDerivedFrom<T, FSharedStruct>::IsDerived
-			&& !TIsDerivedFrom<T, FConstSharedStruct>::IsDerived, "It does not make sense to create wrapper over these types.");
+		static_assert(!std::is_base_of_v<FInstancedStruct, T>
+			&& !std::is_base_of_v<FStructView, T>
+			&& !std::is_base_of_v<FConstStructView, T>
+			&& !std::is_base_of_v<FSharedStruct, T>
+			&& !std::is_base_of_v<FConstSharedStruct, T>, "It does not make sense to create wrapper over these types.");
 	}
 
 	template <typename T>
 	void CheckWrapperType()
 	{
-		static_assert(TIsDerivedFrom<T, FInstancedStruct>::IsDerived
-			|| TIsDerivedFrom<T, FStructView>::IsDerived
-			|| TIsDerivedFrom<T, FConstStructView>::IsDerived
-			|| TIsDerivedFrom<T, FSharedStruct>::IsDerived
-			|| TIsDerivedFrom<T, FConstSharedStruct>::IsDerived, "This function is meant to compare contents of wrapped structs.");
+		static_assert(std::is_base_of_v<FInstancedStruct, T>
+			|| std::is_base_of_v<FStructView, T>
+			|| std::is_base_of_v<FConstStructView, T>
+			|| std::is_base_of_v<FSharedStruct, T>
+			|| std::is_base_of_v<FConstSharedStruct, T>, "This function is meant to compare contents of wrapped structs.");
 	}
 
 	/** Returns reference to the struct, this assumes that all data is valid. */

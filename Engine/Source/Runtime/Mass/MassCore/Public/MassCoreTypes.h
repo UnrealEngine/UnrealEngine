@@ -295,7 +295,7 @@ namespace UE::Mass
 		void GetAsNonTagGenericMultiArray(TArray<FStructArrayView, AllocatorType>& A) /*const*/
 		{
 			Super::GetAsNonTagGenericMultiArray(A);
-			if constexpr (!TIsDerivedFrom<FType, FMassTag>::Value)
+			if constexpr (!std::is_base_of_v<FMassTag, FType>)
 			{
 				A.Add(FStructArrayView(FragmentInstances));
 			}
@@ -359,7 +359,7 @@ namespace UE::Mass
 		template<typename AllocatorType = FDefaultAllocator>
 		void GetAsNonTagGenericMultiArray(TArray<FStructArrayView, AllocatorType>& A) /*const*/
 		{
-			if constexpr (!TIsDerivedFrom<FType, FMassTag>::Value)
+			if constexpr (!std::is_base_of_v<FMassTag, FType>)
 			{
 				A.Add(FStructArrayView(FragmentInstances));
 			}

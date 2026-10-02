@@ -7,6 +7,8 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include <type_traits>
+
 #include "PCGToolData.generated.h"
 
 class AActor;
@@ -119,7 +121,7 @@ struct UE_DEPRECATED(6.0, "Replaced by the FPCGSourceDataContainer") FPCGInterac
 	template<typename T = FPCGInteractiveToolWorkingBaseData>
 	const T* GetTypedWorkingData(FName WorkingDataIdentifier = NAME_None) const
 	{
-		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingBaseData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingBaseData.");
+		static_assert(std::is_base_of_v<FPCGInteractiveToolWorkingBaseData, T>, "T needs to be derived from FPCGInteractiveToolWorkingBaseData.");
 
 		if (const TInstancedStruct<FPCGInteractiveToolWorkingBaseData>* Data = FindToolDataStruct(WorkingDataIdentifier))
 		{
@@ -135,7 +137,7 @@ struct UE_DEPRECATED(6.0, "Replaced by the FPCGSourceDataContainer") FPCGInterac
 	template<typename T = FPCGInteractiveToolWorkingBaseData>
 	T* GetMutableTypedWorkingData(FName WorkingDataIdentifier = NAME_None)
 	{
-		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingBaseData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingBaseData.");
+		static_assert(std::is_base_of_v<FPCGInteractiveToolWorkingBaseData, T>, "T needs to be derived from FPCGInteractiveToolWorkingBaseData.");
 
 		if (TInstancedStruct<FPCGInteractiveToolWorkingBaseData>* Data = FindMutableToolDataStruct(WorkingDataIdentifier))
 		{

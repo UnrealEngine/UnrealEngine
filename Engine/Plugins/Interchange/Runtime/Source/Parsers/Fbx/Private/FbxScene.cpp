@@ -27,6 +27,8 @@
 #include "InterchangeFbxSettings.h"
 #include "InterchangeHelper.h"
 
+#include <type_traits>
+
 #define LOCTEXT_NAMESPACE "InterchangeFbxScene"
 
 namespace UE
@@ -762,7 +764,7 @@ namespace UE
 			template<typename T>
 			T* FFbxScene::CreateUnrealSceneNodeInternal(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUID, const FString& ParentNodeUID)
 			{
-				static_assert(TIsDerivedFrom<T, UInterchangeTransformNode>::IsDerived, "T must derive from UInterchangeTransformNode");
+				static_assert(std::is_base_of_v<UInterchangeTransformNode, T>, "T must derive from UInterchangeTransformNode");
 
 				T* TransformNode = NewObject<T>(&NodeContainer, NAME_None);
 				if (!ensure(TransformNode))

@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "EngineLogs.h"
+
+#include <type_traits>
+
 #include "AnimNodeReference.generated.h"
 
 struct FAnimNode_Base;
@@ -73,7 +76,7 @@ public:
 	template<typename OtherContextType>
 	static OtherContextType ConvertToType(const FAnimNodeReference& InReference, EAnimNodeReferenceConversionResult& OutResult)
 	{
-		static_assert(TIsDerivedFrom<OtherContextType, FAnimNodeReference>::IsDerived, "Argument ContextType must derive from FAnimNodeReference");
+		static_assert(std::is_base_of_v<FAnimNodeReference, OtherContextType>, "Argument ContextType must derive from FAnimNodeReference");
 		
 		if(InReference.AnimNodeStruct && InReference.AnimNodeStruct->IsChildOf(OtherContextType::FInternalNodeType::StaticStruct()))
 		{

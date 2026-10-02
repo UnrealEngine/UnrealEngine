@@ -19,6 +19,8 @@
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 
+#include <type_traits>
+
 #define LOCTEXT_NAMESPACE "InterchangeFbxParser"
 
 namespace UE::Interchange::Private
@@ -35,7 +37,7 @@ namespace UE::Interchange::Private
 		template<typename T>
 		T* CreateTransformNode(FUfbxParser& Parser, UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeDisplayLabel, const FString& NodeUID, const FTransform& LocalTransform, const FString& ParentNodeUID)
 		{
-			static_assert(TIsDerivedFrom<T, UInterchangeTransformNode>::IsDerived, "T must derive from UInterchangeTransformNode");
+			static_assert(std::is_base_of_v<UInterchangeTransformNode, T>, "T must derive from UInterchangeTransformNode");
 
 			T* TransformNode = NewObject<T>(&NodeContainer, NAME_None);
 			if (!ensure(TransformNode))

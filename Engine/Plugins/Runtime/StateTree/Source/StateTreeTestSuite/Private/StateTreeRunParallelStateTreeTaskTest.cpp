@@ -8,7 +8,10 @@
 #include "StateTreeEditorData.h"
 #include "StateTreeCompiler.h"
 #include "Tasks/StateTreeRunParallelStateTreeTask.h"
+#include "Concepts/DerivedFrom.h"
 #include "Conditions/StateTreeCommonConditions.h"
+
+#include <type_traits>
 
 #define LOCTEXT_NAMESPACE "AITestSuite_StateTreeRunParallelTask"
 
@@ -499,16 +502,16 @@ struct FStateTreeTest_ParallelTreeSendEvents : FStateTreeTestBase
 		//  PT2Child1 On Event 2 -> PT2Child 2
 		//  PT2Child2 SendEvent 4 on Enter 
 		auto MakeSendEventOnEnterTask = []<typename T, typename... TArgs>(TNotNull<T*> StateOrTree, const FGameplayTag EventTag, TArgs&&... InArgs)->TStateTreeEditorNode<FTestTask_PrintValue>&
-			requires TIsDerivedFrom<T, UStateTreeState>::IsDerived || TIsDerivedFrom<T, UStateTreeEditorData>::IsDerived 
+			requires UE::CDerivedFrom<T, UStateTreeState> || UE::CDerivedFrom<T, UStateTreeEditorData>
 			{
 				TStateTreeEditorNode<FTestTask_PrintValue>* PrintValueTaskPtr = nullptr;
 				
-				if constexpr (TIsDerivedFrom<T, UStateTreeState>::IsDerived)
+				if constexpr (std::is_base_of_v<UStateTreeState, T>)
 				{
 					PrintValueTaskPtr = &StateOrTree->template AddTask<FTestTask_PrintValue>(InArgs...);
 					
 				}
-				else if constexpr (TIsDerivedFrom<T, UStateTreeEditorData>::IsDerived)
+				else if constexpr (std::is_base_of_v<UStateTreeEditorData, T>)
 				{
 					PrintValueTaskPtr = &StateOrTree->template AddGlobalTask<FTestTask_PrintValue>(InArgs...);
 

@@ -9,6 +9,9 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
+
+#include <type_traits>
+
 #include "MovieSceneDecorationContainer.generated.h"
 
 class UMovieScene;
@@ -26,7 +29,7 @@ UClass* GetDecorationClass()
 
 /** True when the decoration type is stored as a UObject rather than an instanced struct */
 template<typename DecorationType>
-inline constexpr bool IsObjectDecoration = TIsDerivedFrom<DecorationType, UObject>::Value || TIsIInterface<DecorationType>::Value;
+inline constexpr bool IsObjectDecoration = std::is_base_of_v<UObject, DecorationType> || TIsIInterface<DecorationType>::Value;
 
 } // namespace UE::MovieScene
 

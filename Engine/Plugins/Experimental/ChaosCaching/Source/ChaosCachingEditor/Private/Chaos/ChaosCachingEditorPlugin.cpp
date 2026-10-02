@@ -27,6 +27,8 @@
 #include "Selection.h"
 #include "TakeRecorderSources.h"
 
+#include <type_traits>
+
 IMPLEMENT_MODULE(IChaosCachingEditorPlugin, ChaosCachingEditor)
 
 #define LOCTEXT_NAMESPACE "CacheEditorPlugin"
@@ -414,7 +416,7 @@ bool IsCreateCacheManagerVisible()
 template<typename T>
 bool SelectionContains()
 {
-	static_assert(TIsDerivedFrom<T, AActor>::Value, "Must be an actor type to be a selected actor.");
+	static_assert(std::is_base_of_v<AActor, T>, "Must be an actor type to be a selected actor.");
 
 	USelection* SelectedActors = GEditor->GetSelectedActors();
 

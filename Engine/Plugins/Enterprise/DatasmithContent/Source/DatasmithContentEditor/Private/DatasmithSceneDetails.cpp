@@ -28,7 +28,7 @@ void FDatasmithSceneDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	check( DatasmithScene );
 
 	static_assert( std::is_same_v< std::remove_pointer_t<typename TRemoveObjectPointer<decltype( UDatasmithScene::AssetImportData )>::Type>, UDatasmithSceneImportData >, "Please update this details customization" );
-	static_assert( TIsDerivedFrom < UDatasmithSceneImportData, UAssetImportData >::IsDerived, "Please update this details customization" );
+	static_assert( std::is_base_of_v<UAssetImportData, UDatasmithSceneImportData>, "Please update this details customization" );
 
 	TSharedRef< IPropertyHandle > AssetImportDataPropertyHandle = DetailBuilder.GetProperty( GET_MEMBER_NAME_CHECKED( UDatasmithScene, AssetImportData ) );
 	TSharedPtr< IPropertyHandle > SourceDataHandle = AssetImportDataPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(UAssetImportData, SourceData));

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Mass/ExternalSubsystemTraits.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/ArrayView.h"
 #include "StructUtils/StructTypeBitSet.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -153,7 +154,7 @@ namespace UE::Mass
 	 * concept, which accepted any USubsystem type, wrapper or not.
 	 */
 	template<typename T>
-	concept CSystem = TIsDerivedFrom<std::remove_reference_t<T>, FMassSystem>::Value
+	concept CSystem = UE::CDerivedFrom<std::remove_reference_t<T>, FMassSystem>
 		|| requires { typename TMassExternalSubsystemTraits<std::remove_reference_t<T>>::FSystem; };
 } // namespace UE::Mass
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "UObject/WeakObjectPtr.h"
@@ -43,7 +44,7 @@ protected:
 	ACTORMODIFIERCORE_API ULevel* GetModifierLevel() const;
 
 	/** Get the casted modifier to which this extension is linked */
-	template <typename InModifierClass, typename = typename TEnableIf<TIsDerivedFrom<InModifierClass, UActorModifierCoreBase>::IsDerived>::Type>
+	template <UE::CDerivedFrom<UActorModifierCoreBase> InModifierClass>
 	InModifierClass* GetModifier() const
 	{
 		return Cast<InModifierClass>(GetModifier());

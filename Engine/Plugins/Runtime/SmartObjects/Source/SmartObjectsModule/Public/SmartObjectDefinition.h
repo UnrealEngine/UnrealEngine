@@ -13,6 +13,9 @@
 #include "PropertyBindingBindingCollection.h"
 #include "PropertyBindingBindingCollectionOwner.h"
 #include "SmartObjectBindingCollection.h"
+
+#include <type_traits>
+
 #include "SmartObjectDefinition.generated.h"
 
 #define UE_API SMARTOBJECTSMODULE_API
@@ -120,7 +123,7 @@ struct FSmartObjectSlotDefinition
 	template<typename T>
 	const T& GetDefinitionData() const
 	{
-		static_assert(TIsDerivedFrom<T, FSmartObjectDefinitionData>::IsDerived,
+		static_assert(std::is_base_of_v<FSmartObjectDefinitionData, T>,
 					"Given struct doesn't represent a valid definition data type. Make sure to inherit from FSmartObjectDefinitionData or one of its child-types.");
 
 		for (const FSmartObjectDefinitionDataProxy& DataProxy : DefinitionData)
@@ -142,7 +145,7 @@ struct FSmartObjectSlotDefinition
 	template<typename T>
 	const T* GetDefinitionDataPtr() const
 	{
-		static_assert(TIsDerivedFrom<T, FSmartObjectDefinitionData>::IsDerived,
+		static_assert(std::is_base_of_v<FSmartObjectDefinitionData, T>,
 					"Given struct doesn't represent a valid definition data type. Make sure to inherit from FSmartObjectDefinitionData or one of its child-types.");
 
 		for (const FSmartObjectDefinitionDataProxy& DataProxy : DefinitionData)
@@ -445,7 +448,7 @@ public:
 	template<typename T>
 	const T& GetDefinitionData() const
 	{
-		static_assert(TIsDerivedFrom<T, FSmartObjectDefinitionData>::IsDerived,
+		static_assert(std::is_base_of_v<FSmartObjectDefinitionData, T>,
 					"Given struct doesn't represent a valid definition data type. Make sure to inherit from FSmartObjectDefinitionData or one of its child-types.");
 
 		for (const FSmartObjectDefinitionDataProxy& DataProxy : DefinitionData)
@@ -468,7 +471,7 @@ public:
 	template<typename T>
 	const T* GetDefinitionDataPtr() const
 	{
-		static_assert(TIsDerivedFrom<T, FSmartObjectDefinitionData>::IsDerived,
+		static_assert(std::is_base_of_v<FSmartObjectDefinitionData, T>,
 					"Given struct doesn't represent a valid definition data type. Make sure to inherit from FSmartObjectDefinitionData or one of its child-types.");
 
 		for (const FSmartObjectDefinitionDataProxy& DataProxy : DefinitionData)

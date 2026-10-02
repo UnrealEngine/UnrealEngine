@@ -15,6 +15,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/UMGCoreStyle.h"
 
+#include <type_traits>
+
 #include "ListViewBase.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnListEntryGeneratedDynamic, UUserWidget*, Widget);
@@ -282,7 +284,7 @@ protected:
 		const TArray<ItemType>& ListItems,
 		const FListViewConstructArgs& Args = FListViewConstructArgs())
 	{
-		static_assert(TIsDerivedFrom<ListViewT<ItemType>, SListView<ItemType>>::IsDerived, "ConstructListView can only construct instances of SListView classes");
+		static_assert(std::is_base_of_v<SListView<ItemType>, ListViewT<ItemType>>, "ConstructListView can only construct instances of SListView classes");
 		TSharedRef<ListViewT<ItemType>> ListView = SNew(ListViewT<ItemType>)
 			.HandleGamepadEvents(true)
 			.ListItemsSource(&ListItems)
@@ -335,7 +337,7 @@ protected:
 		const TArray<ItemType>& ListItems,
 		const FTileViewConstructArgs& Args = FTileViewConstructArgs())
 	{
-		static_assert(TIsDerivedFrom<TileViewT<ItemType>, STileView<ItemType>>::IsDerived, "ConstructTileView can only construct instances of STileView classes");
+		static_assert(std::is_base_of_v<STileView<ItemType>, TileViewT<ItemType>>, "ConstructTileView can only construct instances of STileView classes");
 		TSharedRef<TileViewT<ItemType>> TileView = SNew(TileViewT<ItemType>)
 			.HandleGamepadEvents(true)
 			.ListItemsSource(&ListItems)
@@ -388,7 +390,7 @@ protected:
 		const TArray<ItemType>& ListItems,
 		const FTreeViewConstructArgs& Args = FTreeViewConstructArgs())
 	{
-		static_assert(TIsDerivedFrom<TreeViewT<ItemType>, STreeView<ItemType>>::IsDerived, "ConstructTreeView can only construct instances of STreeView classes");
+		static_assert(std::is_base_of_v<STreeView<ItemType>, TreeViewT<ItemType>>, "ConstructTreeView can only construct instances of STreeView classes");
 		TSharedRef<TreeViewT<ItemType>> TreeView = SNew(TreeViewT<ItemType>)
 			.HandleGamepadEvents(true)
 			.TreeItemsSource(&ListItems)
@@ -423,7 +425,7 @@ protected:
 	template <template<typename> class ObjectRowT = SObjectTableRow>
 	TSharedPtr<ObjectRowT<ItemType>> GetObjectRowFromItem(const ItemType& Item) const
 	{
-		static_assert(TIsDerivedFrom<ObjectRowT<ItemType>, SObjectTableRow<ItemType>>::IsDerived, "All UMG table rows must be or derive from SObjectTableRow.");
+		static_assert(std::is_base_of_v<SObjectTableRow<ItemType>, ObjectRowT<ItemType>>, "All UMG table rows must be or derive from SObjectTableRow.");
 
 		if (SListView<ItemType>* MyListView = GetMyListView())
 		{
@@ -780,7 +782,7 @@ protected:
 	template <typename WidgetEntryT = UUserWidget, typename ObjectTableRowT = SObjectTableRow<UObject*>>
 	WidgetEntryT& GenerateTypedEntry(TSubclassOf<WidgetEntryT> WidgetClass, const TSharedRef<STableViewBase>& OwnerTable)
 	{
-		static_assert(TIsDerivedFrom<ObjectTableRowT, ITableRow>::IsDerived && TIsDerivedFrom<ObjectTableRowT, SObjectWidget>::IsDerived,
+		static_assert(std::is_base_of_v<ITableRow, ObjectTableRowT> && std::is_base_of_v<SObjectWidget, ObjectTableRowT>,
 			"GenerateObjectTableRow can only be used to create SObjectWidget types that also inherit from ITableRow. See SObjectTableRow.");
 
 		WidgetEntryT* ListEntryWidget = EntryWidgetPool.GetOrCreateInstance<WidgetEntryT>(*WidgetClass,

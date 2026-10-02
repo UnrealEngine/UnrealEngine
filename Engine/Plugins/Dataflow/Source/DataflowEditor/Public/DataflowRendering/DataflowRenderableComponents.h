@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/UnrealNames.h"
@@ -26,7 +27,7 @@ namespace UE::Dataflow
 		* and add it to the list 
 		* returns  the newly added component so that it can be configured by the caller 
 		*/
-		template<typename T UE_REQUIRES(TIsDerivedFrom<T, UPrimitiveComponent>::Value)>
+		template<UE::CDerivedFrom<UPrimitiveComponent> T>
 		T* AddNewComponent(FName ComponentName = NAME_None, UObject* ComponentParent = nullptr)
 		{
 			UObject* ParentObject = ComponentParent ? ComponentParent : RootActor;
@@ -46,7 +47,7 @@ namespace UE::Dataflow
 			return NewComponent;
 		}
 
-		template<typename T UE_REQUIRES(TIsDerivedFrom<T, UObject>::Value)>
+		template<UE::CDerivedFrom<UObject> T>
 		T* MakeNewObject(FName ObjectName = NAME_None)
 		{
 			return NewObject<T>(RootActor);

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaOutlinerDefines.h"
+#include "Concepts/DerivedFrom.h"
 #include "IAvaOutlinerView.h"
 #include "Item/AvaOutlinerItemId.h"
 
@@ -318,14 +319,14 @@ public:
 	ECheckBoxState GetToggleHideItemTypesState(FName InItemTypeName) const;
 	
 	/** Hides the given Outliner Item Type from showing in this Outliner View (e.g. Hide Components is used) */
-	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, IAvaOutlinerItem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<IAvaOutlinerItem> InItemType>
 	void HideItemType()
 	{
 		SetItemTypeHidden(TAvaType<InItemType>::GetTypeId().ToName(), true);
 	}
 	
 	/** Shows the given Outliner Item Type if it was hidden in this Outliner View (e.g. Showing Components again) */
-	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, IAvaOutlinerItem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<IAvaOutlinerItem> InItemType>
 	void ExposeItemType()
 	{
 		SetItemTypeHidden(TAvaType<InItemType>::GetTypeId().ToName(), false);
@@ -335,7 +336,7 @@ public:
 	bool IsItemTypeHidden(FName InItemTypeName) const;
 	bool IsItemTypeHidden(const FAvaOutlinerItemPtr& InItem) const;
 	
-	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, IAvaOutlinerItem>::IsDerived>::Type>
+	template<UE::CDerivedFrom<IAvaOutlinerItem> InItemType>
 	bool IsItemTypeHidden() const
 	{
 		return IsItemTypeHidden(InItemType::GetStaticTypeName());

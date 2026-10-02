@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "EditorState/EditorState.h"
-#include "Templates/EnableIf.h"
 #include "UObject/GCObject.h"
 #include "EditorStateCollection.generated.h"
 
@@ -15,21 +15,21 @@ struct FEditorStateCollection
 {
 	GENERATED_BODY()
 
-	template <typename TEditorStateType>
-	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, bool>::Type HasState() const
+	template <UE::CDerivedFrom<UEditorState> TEditorStateType>
+	bool HasState() const
 	{
 		return GetState(TEditorStateType::StaticClass()) != nullptr;
 	}
 
-	template <typename TEditorStateType>
-	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, const TEditorStateType*>::Type GetState() const
+	template <UE::CDerivedFrom<UEditorState> TEditorStateType>
+	const TEditorStateType* GetState() const
 	{
 		const UEditorState* EditorState = GetState(TEditorStateType::StaticClass());
 		return EditorState ? CastChecked<TEditorStateType>(EditorState) : nullptr;
 	}
 
-	template <typename TEditorStateType>
-	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, const TEditorStateType&>::Type GetStateChecked() const
+	template <UE::CDerivedFrom<UEditorState> TEditorStateType>
+	const TEditorStateType& GetStateChecked() const
 	{
 		const UEditorState* EditorState = GetState(TEditorStateType::StaticClass());
 		return *CastChecked<TEditorStateType>(EditorState);
@@ -178,3 +178,7 @@ public:
 		return TEXT("FEditorStateCollection");
 	}
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#endif

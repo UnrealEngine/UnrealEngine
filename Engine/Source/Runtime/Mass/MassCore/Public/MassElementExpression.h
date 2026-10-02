@@ -3,7 +3,9 @@
 #pragma once
 
 #include <atomic>
+#include <type_traits>
 #include "Concepts/ConvertibleTo.h"
+#include "Concepts/DerivedFrom.h"
 #include "Concepts/SameAs.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -50,7 +52,7 @@ namespace UE::Mass
 
 	/** Satisfied when T derives from one of the listed Types. */
 	template<typename T, typename... Types>
-	concept CMassOneOf = (TIsDerivedFrom<T, Types>::Value || ...);
+	concept CMassOneOf = (UE::CDerivedFrom<T, Types> || ...);
 
 	/** Tag type for domains with no compile-time context. */
 	struct FMassNoCompileArguments {};
@@ -345,14 +347,14 @@ namespace UE::Mass
 			// definition across Clang versions (LLVM #58859 and the related #61763/#110231 family),
 			// silently dropping friendship; keeping the friend, forward declaration, and definition all
 			// unconstrained and identical avoids that entirely.
-			static_assert((TIsDerivedFrom<ValidElements, FElementBase>::Value && ...),
+			static_assert((std::is_base_of_v<FElementBase, ValidElements> && ...),
 				"TMassExpressionDomain::FCollector: all ValidElements must derive from FElementBase.");
 
 		public:
 			FCollector() = default;
 
 			// Inline: see class-level note on MSVC C3864.
-			template<typename T> requires TIsDerivedFrom<std::decay_t<T>, FElement>::Value
+			template<typename T> requires UE::CDerivedFrom<std::decay_t<T>, FElement>
 			FCollector(T&& InElement)
 			{
 				Elements.Add(FElement(Forward<T>(InElement)));
@@ -541,7 +543,7 @@ namespace UE::Mass
 				return Result;
 			}
 
-			template<typename T> requires TIsDerivedFrom<std::decay_t<T>, FElement>::Value
+			template<typename T> requires UE::CDerivedFrom<std::decay_t<T>, FElement>
 			friend FCollector operator&&(FCollector Lhs, T Rhs)
 			{
 				if (!Lhs.Elements.IsEmpty())
@@ -552,7 +554,7 @@ namespace UE::Mass
 				return Lhs;
 			}
 
-			template<typename T> requires TIsDerivedFrom<std::decay_t<T>, FElement>::Value
+			template<typename T> requires UE::CDerivedFrom<std::decay_t<T>, FElement>
 			friend FCollector operator||(FCollector Lhs, T Rhs)
 			{
 				if (Lhs.Elements.IsEmpty())

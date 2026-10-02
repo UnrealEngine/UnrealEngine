@@ -14,13 +14,15 @@
 #include "Misc/ScopedEvent.h"
 #include "Templates/UnrealTypeTraits.h"
 
+#include <type_traits>
+
 /**
  * The base class of the static RHI state classes.
  */
 template<typename TInitializerType, typename TRHIResourceType>
 class TStaticStateRHI
 {
-	static_assert(TIsDerivedFrom<TRHIResourceType, FRHIResource>::IsDerived, "Argument TRHIResourceType must derive from FRHIResource");
+	static_assert(std::is_base_of_v<FRHIResource, TRHIResourceType>, "Argument TRHIResourceType must derive from FRHIResource");
 
 public:
 	static TRHIResourceType* GetRHI()

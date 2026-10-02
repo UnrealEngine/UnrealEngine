@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "Containers/VersePathFwd.h"
@@ -914,7 +915,7 @@ inline FString GetNameSafe(const UObjectBaseUtility* Object)
  * @param Object object to retrieve the name for; null gives "None".
  * @return Name of the object.
  */
-template<class T UE_REQUIRES(TIsDerivedFrom<T, UObjectBase>::Value)>
+template<UE::CDerivedFrom<UObjectBase> T>
 inline FString GetNameSafe(const TObjectPtr<T>& ObjectPtr)
 {
 	if (ObjectPtr)

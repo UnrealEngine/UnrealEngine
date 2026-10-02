@@ -3,8 +3,8 @@
 
 #include "CoreMinimal.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Concepts/DerivedFrom.h"
 #include "Engine/EngineTypes.h"
-#include "Templates/EnableIf.h"
 #include "Templates/UnrealTypeTraits.h"
 
 class UInstancedStaticMeshComponent;
@@ -55,7 +55,7 @@ public:
 	 * Add an array of component to be batched
 	 * @param	InComponents		Components to be batched
 	 */
-	template<typename TComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, UActorComponent>::IsDerived>::Type>
+	template<UE::CDerivedFrom<UActorComponent> TComponentClass = UActorComponent>
 	void Append(const TArray<TComponentClass*>& InComponents)
 	{
 		for (const UActorComponent* InComponent : InComponents)
@@ -69,7 +69,7 @@ public:
 	 * @param	InComponents		Components to be batched
 	 * @param	InTransformFunc		Function that takes the world space transform of an instance and modifies it. Must return a world space transform.
 	 */
-	template<typename TComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, UActorComponent>::IsDerived>::Type>
+	template<UE::CDerivedFrom<UActorComponent> TComponentClass = UActorComponent>
 	void Append(const TArray<TComponentClass*>& InComponents, TFunctionRef<FTransform(const FTransform&)> InTransformFunc)
 	{
 		for (const UActorComponent* InComponent : InComponents)
@@ -83,7 +83,7 @@ public:
 	 * @param	InComponents		Components to be batched
 	 * @param	InFilterFunc		Function that can be used to filter out instances based on their world bounds.
 	 */
-	template<typename TComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, UActorComponent>::IsDerived>::Type>
+	template<UE::CDerivedFrom<UActorComponent> TComponentClass = UActorComponent>
 	void Append(const TArray<TComponentClass*>& InComponents, TFunctionRef<bool(const FBox&)> InFilterFunc)
 	{
 		for (const UActorComponent* InComponent : InComponents)
@@ -98,7 +98,7 @@ public:
 	 * @param	InFilterFunc		Function that can be used to filter out instances based on their world bounds.
 	 * @param	InTransformFunc		Function that takes the world space transform of an instance and modifies it. Must return a world space transform.
 	 */
-	template<typename TComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, UActorComponent>::IsDerived>::Type>
+	template<UE::CDerivedFrom<UActorComponent> TComponentClass = UActorComponent>
 	void Append(const TArray<TComponentClass*>& InComponents, TFunctionRef<FTransform(const FTransform&)> InTransformFunc, TFunctionRef<bool(const FBox&)> InFilterFunc)
 	{
 		for (const UActorComponent* InComponent : InComponents)
@@ -171,3 +171,7 @@ protected:
 	bool bBuildMappingInfo = false;
 	TArray<FComponentToInstancesMapping> ComponentsToInstancesMap;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#endif

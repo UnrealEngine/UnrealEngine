@@ -34,6 +34,9 @@
 #include "RHIShaderPlatform.h"
 // FActorLabelUtilities now lives in EditorFramework; forwarded here so existing consumers keep compiling.
 #include "Editor/ActorLabelUtilities.h"
+
+#include <type_traits>
+
 #include "EditorEngine.generated.h"
 
 #define UE_API UNREALED_API
@@ -3480,7 +3483,7 @@ public:
 	template <typename TSubsystemClass>
 	void ForEachEditorSubsystem(TFunctionRef<void(TSubsystemClass*)> Operation) const
 	{
-		static_assert(TIsDerivedFrom<TSubsystemClass, UEngineSubsystem>::IsDerived, "TSubsystemClass must be derived from UEditorSubsystem");
+		static_assert(std::is_base_of_v<UEngineSubsystem, TSubsystemClass>, "TSubsystemClass must be derived from UEditorSubsystem");
 		return EditorSubsystemCollection.ForEachSubsystem([Operation=MoveTemp(Operation)](UEditorSubsystem* Subsystem){
 			Operation(CastChecked<TSubsystemClass>(Subsystem));
 		}, TSubsystemClass::StaticClass());

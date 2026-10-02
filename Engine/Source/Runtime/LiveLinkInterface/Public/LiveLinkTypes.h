@@ -354,7 +354,7 @@ public:
 	template<typename DataType>
 	void InitializeWith(const DataType* InData)
 	{
-		static_assert(TIsDerivedFrom<std::remove_reference_t<DataType>, BaseType>::IsDerived, "'DataType' template parameter must be derived from 'BaseType' to InitializeWith.");
+		static_assert(std::is_base_of_v<BaseType, std::remove_reference_t<DataType>>, "'DataType' template parameter must be derived from 'BaseType' to InitializeWith.");
 		InitializeWith(DataType::StaticStruct(), InData);
 	}
 
@@ -485,7 +485,7 @@ protected:
 			}
 			else
 			{
-				static_assert(TIsDerivedFrom<std::remove_reference_t<Type>, BaseType>::IsDerived, "'Type' template parameter must be derived from 'BaseType' to Cast.");
+				static_assert(std::is_base_of_v<BaseType, std::remove_reference_t<Type>>, "'Type' template parameter must be derived from 'BaseType' to Cast.");
 				if (ScriptStruct && ScriptStruct->IsChildOf(Type::StaticStruct()))
 				{
 					return StaticCast<Type*>(BaseData);

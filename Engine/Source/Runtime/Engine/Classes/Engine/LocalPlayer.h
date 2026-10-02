@@ -20,6 +20,8 @@
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "Subsystems/SubsystemCollection.h"
 
+#include <type_traits>
+
 #include "LocalPlayer.generated.h"
 
 
@@ -430,7 +432,7 @@ public:
 	template <typename TSubsystemClass>
 	void ForEachSubsystem(TFunctionRef<void(TSubsystemClass*)> Operation) const
 	{
-		static_assert(TIsDerivedFrom<TSubsystemClass, ULocalPlayerSubsystem>::IsDerived, "TSubsystemClass must be derived from ULocalPlayerSubsystem");
+		static_assert(std::is_base_of_v<ULocalPlayerSubsystem, TSubsystemClass>, "TSubsystemClass must be derived from ULocalPlayerSubsystem");
 		return SubsystemCollection.ForEachSubsystem([Operation=MoveTemp(Operation)](ULocalPlayerSubsystem* Subsystem){
 			Operation(CastChecked<TSubsystemClass>(Subsystem));
 		}, TSubsystemClass::StaticClass());

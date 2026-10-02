@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "EditorModeManager.h"
 #include "Selection.h"
 #include "Templates/SharedPointer.h"
+
+#include <type_traits>
 
 class AActor;
 class FEditorModeTools;
@@ -25,9 +28,6 @@ enum class ENavigationToolSelectionSource
 
 class FNavigationToolEditorSelection
 {
-	template<typename InObjectType, typename InParentObjectType = UObject>
-	using TDerivesFromUObject = typename TEnableIf<TIsDerivedFrom<InObjectType, InParentObjectType>::Value>::Type;
-
 public:
 	FNavigationToolEditorSelection(FEditorModeTools& InModeTools, UObject* InChangedSelection = nullptr)
 		: ModeTools(InModeTools)
@@ -49,14 +49,14 @@ public:
 	UObject* GetChangedSelection() const { return ChangedSelectionWeak.Get(); }
 
 	/** Retrieves the USelection object closest to Object Type */
-	template<typename InObjectType = UObject, typename = TDerivesFromUObject<InObjectType>>
+	template<UE::CDerivedFrom<UObject> InObjectType = UObject>
 	USelection* GetSelection() const
 	{
-		if constexpr (TIsDerivedFrom<InObjectType, AActor>::Value)
+		if constexpr (std::is_base_of_v<AActor, InObjectType>)
 		{
 			return ModeTools.GetSelectedActors();
 		}
-		else if constexpr (TIsDerivedFrom<InObjectType, UActorComponent>::Value)
+		else if constexpr (std::is_base_of_v<UActorComponent, InObjectType>)
 		{
 			return ModeTools.GetSelectedComponents();
 		}
@@ -66,10 +66,9 @@ public:
 		}
 	}
 
-	template<typename InObjectType = UObject, ENavigationToolSelectionSource InSource = ENavigationToolSelectionSource::All
-		, typename InObjectReturnType = InObjectType
-		, typename = TDerivesFromUObject<InObjectType>
-		, typename = TDerivesFromUObject<InObjectType, InObjectReturnType>>
+	template<UE::CDerivedFrom<UObject> InObjectType = UObject, ENavigationToolSelectionSource InSource = ENavigationToolSelectionSource::All
+		, typename InObjectReturnType = InObjectType>
+		requires (UE::CDerivedFrom<InObjectType, InObjectReturnType>)
 	TArray<InObjectReturnType*> GetSelectedObjects() const
 	{
 		TArray<InObjectReturnType*> OutSelectedObjects;

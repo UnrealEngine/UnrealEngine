@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "DataStorage/CommonTypes.h"
 #include "DataStorage/Queries/Types.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
@@ -65,7 +66,7 @@ namespace UE::Editor::DataStorage::Queries
 		static bool CurrentTableHasColumns(
 			const FConstProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns);
 
-		template<typename EnvironmentContextType> requires (TIsDerivedFrom<EnvironmentContextType, IContextEnvironment>::Value)
+		template<UE::CDerivedFrom<IContextEnvironment> EnvironmentContextType>
 		static FTableInfoView GetInfoForCurrentTable(const EnvironmentContextType& Environment)
 		{
 			TableHandle CurrentTable = GetCurrentTable(Environment);

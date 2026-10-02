@@ -11,6 +11,8 @@
 #include "RHIDefinitions.h"
 #include "RHIPipeline.h"
 
+#include <type_traits>
+
 /** DEFINES */
 
 /** Whether render graph debugging is enabled. */
@@ -471,7 +473,7 @@ public:
 	template<typename DerivedType = ObjectType, class ...TArgs>
 	DerivedType* Allocate(FRDGAllocator& Allocator, TArgs&&... Args)
 	{
-		static_assert(TIsDerivedFrom<DerivedType, ObjectType>::Value, "You must specify a type that derives from ObjectType");
+		static_assert(std::is_base_of_v<ObjectType, DerivedType>, "You must specify a type that derives from ObjectType");
 		DerivedType* Object;
 		if (DestructPolicy == ERDGHandleRegistryDestructPolicy::Allocator)
 		{

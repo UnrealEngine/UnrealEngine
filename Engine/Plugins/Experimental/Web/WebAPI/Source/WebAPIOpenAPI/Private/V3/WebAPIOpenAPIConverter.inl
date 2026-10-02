@@ -7,6 +7,8 @@
 #include "IWebAPIEditorModule.h"
 #include "V3/WebAPIOpenAPIProvider.h"
 
+#include <type_traits>
+
 #define LOCTEXT_NAMESPACE "WebAPIOpenAPIConverter"
 
 namespace UE::WebAPI::OpenAPI
@@ -39,7 +41,7 @@ namespace UE::WebAPI::OpenAPI
 	template <typename SchemaType>
 	TObjectPtr<UWebAPITypeInfo> FWebAPIOpenAPISchemaConverter::ResolveType(const TSharedPtr<SchemaType>& InSchema, const FString& InDefinitionName, FString InJsonType)
 	{
-		static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V3::FSchemaObjectBase>::Value, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
+		static_assert(std::is_base_of_v<OpenAPI::V3::FSchemaObjectBase, SchemaType>, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
 
 		const TObjectPtr<UWebAPIStaticTypeRegistry> StaticTypeRegistry = IWebAPIEditorModuleInterface::Get().GetStaticTypeRegistry();
 
@@ -273,7 +275,7 @@ namespace UE::WebAPI::OpenAPI
 	bool FWebAPIOpenAPISchemaConverter::ConvertModelBase(const TSharedPtr<SchemaType>& InSchema,
 														ModelType* OutModel)
 	{
-		static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V3::FSchemaObjectBase>::Value, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
+		static_assert(std::is_base_of_v<OpenAPI::V3::FSchemaObjectBase, SchemaType>, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
 
 		return true;
 	}
@@ -281,7 +283,7 @@ namespace UE::WebAPI::OpenAPI
 	template <typename SchemaType>
 	TObjectPtr<UWebAPIEnum> FWebAPIOpenAPISchemaConverter::ConvertEnum(const TSharedPtr<SchemaType>& InSrcSchema, const FWebAPITypeNameVariant& InEnumTypeName) const
 	{
-		static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V3::FSchemaObjectBase>::Value, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
+		static_assert(std::is_base_of_v<OpenAPI::V3::FSchemaObjectBase, SchemaType>, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
 
 		FWebAPITypeNameVariant EnumTypeName;
 		if(InEnumTypeName.IsValid())
@@ -393,7 +395,7 @@ namespace UE::WebAPI::OpenAPI
 														const FString& InDefinitionName,
 														UWebAPIProperty* OutProperty)
 	{
-		static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V3::FSchemaObjectBase>::Value, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
+		static_assert(std::is_base_of_v<OpenAPI::V3::FSchemaObjectBase, SchemaType>, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
 
 		FString DefinitionName = !InDefinitionName.IsEmpty()
 								? InDefinitionName
@@ -487,7 +489,7 @@ namespace UE::WebAPI::OpenAPI
 	template <typename SchemaType>
 	TObjectPtr<UWebAPIProperty> FWebAPIOpenAPISchemaConverter::ConvertProperty(const TSharedPtr<SchemaType>& InSrcSchema, const TObjectPtr<UWebAPIModel>& InModel, const FWebAPINameVariant& InPropertyName, const FString& InDefinitionName)
 	{
-		static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V3::FSchemaObjectBase>::Value, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
+		static_assert(std::is_base_of_v<OpenAPI::V3::FSchemaObjectBase, SchemaType>, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
 
 		const FWebAPINameVariant SrcPropertyName = InPropertyName;
 		FString SrcPropertyDefinitionName = ProviderSettings.MakeNestedPropertyTypeName(*InModel->Name.ToString(true), SrcPropertyName);
@@ -511,7 +513,7 @@ namespace UE::WebAPI::OpenAPI
 	template <typename SchemaType>
 	bool FWebAPIOpenAPISchemaConverter::ConvertModel(const TSharedPtr<SchemaType>& InSrcSchema, const FWebAPITypeNameVariant& InModelTypeName, UWebAPIModel* OutModel)
 	{
-		static_assert(TIsDerivedFrom<SchemaType, OpenAPI::V3::FSchemaObjectBase>::Value, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
+		static_assert(std::is_base_of_v<OpenAPI::V3::FSchemaObjectBase, SchemaType>, "Type is not derived from OpenAPI::V3::FSchemaObjectBase.");
 
 		FWebAPITypeNameVariant ModelTypeName;
 		if(InModelTypeName.IsValid())

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Map.h"
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
@@ -116,8 +117,7 @@ public:
 	 * @param InArgs The handle class constructor parameters.
 	 * @return True if the handler was registered.
 	 */
-	template<typename InHandlerClass, typename... InArgsType
-		UE_REQUIRES(TIsDerivedFrom<InHandlerClass, IMediaStreamObjectHandler>::Value)>
+	template<UE::CDerivedFrom<IMediaStreamObjectHandler> InHandlerClass, typename... InArgsType>
 	bool RegisterObjectHandler(const UClass* InClass, InArgsType&&... InArgs)
 	{
 		return RegisterObjectHandler(InClass, MakeShared<InHandlerClass>(Forward<InArgsType>(InArgs)...));
@@ -131,10 +131,9 @@ public:
 	 * @param InArgs The handle class constructor parameters.
 	 * @return True if the handler was registered.
 	 */
-	template<typename InClassName, typename InHandlerClass, typename... InArgsType
-		UE_REQUIRES(TAnd<TModels<CStaticClassProvider, InClassName>,
-			TIsDerivedFrom<InHandlerClass, IMediaStreamObjectHandler>>::Value)>
-		bool RegisterObjectHandler(InArgsType&&... InArgs)
+	template<typename InClassName, UE::CDerivedFrom<IMediaStreamObjectHandler> InHandlerClass, typename... InArgsType>
+		requires (TModels_V<CStaticClassProvider, InClassName>)
+	bool RegisterObjectHandler(InArgsType&&... InArgs)
 	{
 		return RegisterObjectHandler(InClassName::StaticClass(), MakeShared<InHandlerClass>(Forward<InArgsType>(InArgs)...));
 	}
@@ -146,8 +145,7 @@ public:
 	 * @param InArgs The handle class constructor parameters.
 	 * @return True if the handler was registered.
 	 */
-	template<typename InHandlerClass, typename... InArgsType
-		UE_REQUIRES(TIsDerivedFrom<InHandlerClass, IMediaStreamObjectHandler>::Value)>
+	template<UE::CDerivedFrom<IMediaStreamObjectHandler> InHandlerClass, typename... InArgsType>
 	bool RegisterObjectHandler(InArgsType&&... InArgs)
 	{
 		return RegisterObjectHandler(InHandlerClass::GetClass(), MakeShared<InHandlerClass>(Forward<InArgsType>(InArgs)...));
@@ -177,8 +175,7 @@ public:
 	 * @tparam InHandlerClass Class of the handle which creates the media player.
 	 * @return The removed Object handler, if found.
 	 */
-	template<typename InHandlerClass
-		UE_REQUIRES(TIsDerivedFrom<InHandlerClass, IMediaStreamObjectHandler>::Value)>
+	template<UE::CDerivedFrom<IMediaStreamObjectHandler> InHandlerClass>
 	TSharedPtr<InHandlerClass> UnregisterObjectHandler()
 	{
 		return StaticCastSharedPtr<InHandlerClass>(UnregisterObjectHandler(InHandlerClass::GetClass()));

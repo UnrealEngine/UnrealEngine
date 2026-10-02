@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "MassCoreConcepts.h"
 #include "Mass/Requirements.h"
 #include "Misc/NotNull.h"
@@ -53,8 +54,8 @@ public:
 	MASSAIBEHAVIOR_API FStateTreeDependencyBuilder(TArray<FMassStateTreeDependency>& Dependencies);
 
 	/** Add a read only dependency. */
-	template<typename T>
-	FStateTreeDependencyBuilder& AddReadOnly() requires TIsDerivedFrom<T, UObject>::IsDerived
+	template<UE::CDerivedFrom<UObject> T>
+	FStateTreeDependencyBuilder& AddReadOnly()
 	{
 		Add(T::StaticClass(), EAccessType::ReadOnly);
 		return *this;
@@ -70,7 +71,7 @@ public:
 
 	/** Add a read only dependency from a handle. */
 	template<typename T>
-	FStateTreeDependencyBuilder& AddReadOnly(const T& /*Handle*/) requires TIsDerivedFrom<typename T::DataType, UObject>::IsDerived
+	FStateTreeDependencyBuilder& AddReadOnly(const T& /*Handle*/) requires UE::CDerivedFrom<typename T::DataType, UObject>
 	{
 		Add(T::DataType::StaticClass(), EAccessType::ReadOnly);
 		return *this;
@@ -85,8 +86,8 @@ public:
 	}
 
 	/** Add a read write dependency. */
-	template<typename T>
-	FStateTreeDependencyBuilder& AddReadWrite() requires TIsDerivedFrom<T, UObject>::IsDerived
+	template<UE::CDerivedFrom<UObject> T>
+	FStateTreeDependencyBuilder& AddReadWrite()
 	{
 		Add(T::StaticClass(), EAccessType::ReadWrite);
 		return *this;
@@ -102,7 +103,7 @@ public:
 
 	/** Add a read write dependency from a handle. */
 	template<typename T>
-	FStateTreeDependencyBuilder& AddReadWrite(const T& /*Handle*/) requires TIsDerivedFrom<typename T::DataType, UObject>::IsDerived
+	FStateTreeDependencyBuilder& AddReadWrite(const T& /*Handle*/) requires UE::CDerivedFrom<typename T::DataType, UObject>
 	{
 		Add(T::DataType::StaticClass(), EAccessType::ReadWrite);
 		return *this;

@@ -5,6 +5,7 @@
 #include "AvaTagHandle.h"
 #include "AvaTransitionContext.h"
 #include "AvaTransitionScene.h"
+#include "Concepts/DerivedFrom.h"
 #include "StateTreeInstanceData.h"
 #include "UObject/WeakInterfacePtr.h"
 
@@ -26,8 +27,7 @@ struct FAvaTransitionBehaviorInstance
 
 	AVALANCHETRANSITION_API bool IsEnabled() const;
 
-	template<typename InTransitionSceneType, typename... InArgTypes
-		UE_REQUIRES(TIsDerivedFrom<InTransitionSceneType, FAvaTransitionScene>::Value)>
+	template<UE::CDerivedFrom<FAvaTransitionScene> InTransitionSceneType, typename... InArgTypes>
 	FAvaTransitionBehaviorInstance& CreateScene(FAvaTransitionSceneOwner InTransitionSceneOwner, InArgTypes&&... InArgs)
 	{
 		checkf(InTransitionSceneOwner.IsValid(), TEXT("Scene Instance Owner must be valid/alive when Creating Scene"));

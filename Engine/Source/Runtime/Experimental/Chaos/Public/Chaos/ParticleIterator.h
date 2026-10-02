@@ -6,6 +6,8 @@
 #include "Chaos/Particles.h"
 #include "ChaosStats.h"
 
+#include <type_traits>
+
 DECLARE_CYCLE_STAT(TEXT("ParticlesSequentialFor"), STAT_ParticlesSequentialFor, STATGROUP_Chaos);
 DECLARE_CYCLE_STAT(TEXT("ParticlesParallelFor"), STAT_ParticlesParallelFor, STATGROUP_Chaos);
 DECLARE_CYCLE_STAT(TEXT("ParticleViewParallelForImp"), STAT_ParticleViewParallelForImp, STATGROUP_Chaos);
@@ -337,7 +339,7 @@ struct TSOAView
 	TSOAView(TArray<TDerivedHandle*>* Handles)
 		: SOA(nullptr)
 	{
-		static_assert(TIsDerivedFrom< TDerivedHandle, THandle >::IsDerived, "Trying to create a derived view on a base type");
+		static_assert(std::is_base_of_v<THandle, TDerivedHandle>, "Trying to create a derived view on a base type");
 
 		//This is safe because the view is strictly read only in terms of the pointers
 		//I.e. we will never be in a case where we create a new base type and assign it to a derived pointer

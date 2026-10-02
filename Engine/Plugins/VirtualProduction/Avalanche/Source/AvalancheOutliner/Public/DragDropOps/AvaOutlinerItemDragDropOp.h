@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaOutlinerDefines.h"
+#include "Concepts/DerivedFrom.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Handlers/AvaOutlinerItemDropHandler.h"
 
@@ -43,8 +44,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnItemDragDropOpInitialized, FAvaOutlinerItemDragDropOp&)
 	AVALANCHEOUTLINER_API static FOnItemDragDropOpInitialized& OnItemDragDropOpInitialized();
 
-	template<typename InDropHandlerType
-		, typename = typename TEnableIf<TIsDerivedFrom<InDropHandlerType, FAvaOutlinerItemDropHandler>::Value>::Type
+	template<UE::CDerivedFrom<FAvaOutlinerItemDropHandler> InDropHandlerType
 		, typename... InArgTypes>
 	void AddDropHandler(InArgTypes&&... InArgs)
 	{

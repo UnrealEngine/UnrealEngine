@@ -11,6 +11,7 @@
 // required for UE::Mass::Deprecation
 #include <type_traits>
 #include "Concepts/ConvertibleTo.h"
+#include "Concepts/DerivedFrom.h"
 
 #define UE_API MASSCORE_API
 
@@ -158,7 +159,7 @@ struct FMassCommandBuffer
 	}
 
 	template<typename TCommand, typename... ArgsType>
-	requires TIsDerivedFrom<UE::Mass::Clean<TCommand>, FMassBatchedCommand>::Value
+	requires UE::CDerivedFrom<UE::Mass::Clean<TCommand>, FMassBatchedCommand>
 		&& (UE::Mass::Command::TCommandTraits<TCommand>::RequiresUniqueHandling == true)
 	TCommand& PushUniqueCommand(ArgsType&&... Args)
 	{

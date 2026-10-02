@@ -4,6 +4,8 @@
 
 #include "Blueprint/WidgetTree.h"
 
+#include <type_traits>
+
 class UWidget;
 class UUserWidget;
 class UWidgetTree;
@@ -36,7 +38,7 @@ namespace CommonUIUtils
 	template <typename UserWidgetT = UUserWidget>
 	UserWidgetT* GetOwningUserWidget(const UWidget* Widget)
 	{
-		static_assert(TIsDerivedFrom<UserWidgetT, UUserWidget>::IsDerived, "CommonUIUtils::GetOwningUserWidgetTyped can only search for UUserWidget types");
+		static_assert(std::is_base_of_v<UUserWidget, UserWidgetT>, "CommonUIUtils::GetOwningUserWidgetTyped can only search for UUserWidget types");
 
 		UUserWidget* ParentWidget = nullptr;
 		const UWidget* CurrentWidget = Widget;

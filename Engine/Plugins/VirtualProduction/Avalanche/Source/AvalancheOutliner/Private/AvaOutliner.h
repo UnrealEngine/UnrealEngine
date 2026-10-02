@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaOutlinerDefines.h"
+#include "Concepts/DerivedFrom.h"
 #include "EditorUndoClient.h"
 #include "Engine/EngineTypes.h"
 #include "IAvaOutliner.h"
@@ -152,7 +153,7 @@ public:
 	 * This should only be used directly when planning to enqueue multiple actions.
 	 * @see FAvaOutliner::EnqueueItemActions
 	 */
-	template<typename InItemActionType, typename = typename TEnableIf<TIsDerivedFrom<InItemActionType, IAvaOutlinerAction>::IsDerived>::Type, typename ...InArgTypes>
+	template<UE::CDerivedFrom<IAvaOutlinerAction> InItemActionType, typename ...InArgTypes>
 	TSharedRef<InItemActionType> NewItemAction(InArgTypes&&... InArgs)
 	{
 		return MakeShared<InItemActionType>(Forward<InArgTypes>(InArgs)...);
@@ -163,7 +164,7 @@ public:
 	 * Ideal for when dealing with a single action.
 	 * For multiple actions use FAvaOutliner::EnqueueItemActions.
 	 */
-	template<typename InItemActionType, typename = typename TEnableIf<TIsDerivedFrom<InItemActionType, IAvaOutlinerAction>::IsDerived>::Type, typename ...InArgTypes>
+	template<UE::CDerivedFrom<IAvaOutlinerAction> InItemActionType, typename ...InArgTypes>
 	void EnqueueItemAction(InArgTypes&&... InArgs)
 	{
 		EnqueueItemActions({ NewItemAction<InItemActionType>(Forward<InArgTypes>(InArgs)...) });

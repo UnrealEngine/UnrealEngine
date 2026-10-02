@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
@@ -106,7 +107,7 @@ struct FActorModifierCoreMetadata
 	explicit FActorModifierCoreMetadata(const UActorModifierCoreBase* InModifier);
 
 	/** Set the profiler class used for this modifier instances */
-	template<typename InProfilerClass, typename = typename TEnableIf<TIsDerivedFrom<InProfilerClass, FActorModifierCoreProfiler>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FActorModifierCoreProfiler> InProfilerClass>
 	FActorModifierCoreMetadata& SetProfilerClass()
 	{
 		ProfilerFunction = [this](UActorModifierCoreBase* InModifier)->TSharedPtr<FActorModifierCoreProfiler>

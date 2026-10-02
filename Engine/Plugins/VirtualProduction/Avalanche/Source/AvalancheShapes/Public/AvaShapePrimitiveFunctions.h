@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "DynamicMeshes/AvaShapeRectangleDynMesh.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 
@@ -25,8 +26,7 @@ public:
 private:
 	static UAvaShapeDynamicMeshBase* SetMesh(AAvaShapeActor* InShapeActor, const TSubclassOf<UAvaShapeDynamicMeshBase>& InMeshClass, const FTransform& InTransform = FTransform::Identity);
 
-	template <typename InMeshType
-		UE_REQUIRES(TIsDerivedFrom<InMeshType, UAvaShapeDynamicMeshBase>::Value)>
+	template <UE::CDerivedFrom<UAvaShapeDynamicMeshBase> InMeshType>
 	static InMeshType* SetMesh(AAvaShapeActor* InShapeActor, const FTransform& InTransform = FTransform::Identity)
 	{
 		return Cast<InMeshType>(SetMesh(InShapeActor, InMeshType::StaticClass(), InTransform));

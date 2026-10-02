@@ -5,6 +5,7 @@
 #include "CEClonerEffectorShared.h"
 #include "CEPropertyChangeDispatcher.h"
 #include "Components/SceneComponent.h"
+#include "Concepts/DerivedFrom.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "CEEffectorComponent.generated.h"
 
@@ -137,9 +138,7 @@ public:
 	void OnClonerLinked(UCEClonerEffectorExtension* InClonerExtension);
 	void OnClonerUnlinked(UCEClonerEffectorExtension* InClonerExtension);
 
-	template<
-		typename InTypeClass
-		UE_REQUIRES(TIsDerivedFrom<InTypeClass, UCEEffectorTypeBase>::Value)>
+	template<UE::CDerivedFrom<UCEEffectorTypeBase> InTypeClass>
 	InTypeClass* GetActiveType() const
 	{
 		return Cast<InTypeClass>(GetActiveType());
@@ -151,9 +150,7 @@ public:
 		return ActiveType;
 	}
 
-	template<
-		typename InModeClass
-		UE_REQUIRES(TIsDerivedFrom<InModeClass, UCEEffectorModeBase>::Value)>
+	template<UE::CDerivedFrom<UCEEffectorModeBase> InModeClass>
 	InModeClass* GetActiveType() const
 	{
 		return Cast<InModeClass>(GetActiveMode());
@@ -176,7 +173,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Effector", meta=(DeterminesOutputType="InExtensionClass"))
 	UCEEffectorExtensionBase* GetExtension(TSubclassOf<UCEEffectorExtensionBase> InExtensionClass) const;
 
-	template<typename InExtensionClass UE_REQUIRES(std::is_base_of_v<UCEEffectorExtensionBase, InExtensionClass>)>
+	template<UE::CDerivedFrom<UCEEffectorExtensionBase> InExtensionClass>
 	InExtensionClass* GetExtension() const
 	{
 		return Cast<InExtensionClass>(GetExtension(InExtensionClass::StaticClass()));

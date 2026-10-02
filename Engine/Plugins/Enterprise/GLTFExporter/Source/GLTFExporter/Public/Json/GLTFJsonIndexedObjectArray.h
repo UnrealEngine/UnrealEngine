@@ -6,7 +6,9 @@
 #include "Json/GLTFJsonWriter.h"
 #include "Json/GLTFJsonIndexedObject.h"
 
-template <typename ElementType, typename = typename TEnableIf<TIsDerivedFrom<ElementType, IGLTFJsonIndexedObject>::Value>::Type>
+#include <type_traits>
+
+template <typename ElementType, typename = void>
 struct TGLTFJsonIndexedObjectArray : IGLTFJsonArray
 {
 	using ArrayType = TArray<TUniquePtr<ElementType>>;
@@ -59,6 +61,9 @@ struct TGLTFJsonIndexedObjectArray : IGLTFJsonArray
 
 	ElementType* Add()
 	{
+		// Checked here rather than as a template constraint because the element types befriend this array while still incomplete
+		static_assert(std::is_base_of_v<IGLTFJsonIndexedObject, ElementType>, "ElementType must derive from IGLTFJsonIndexedObject");
+
 		ElementType* Element = new ElementType(Array.Num());
 		Array.Add(TUniquePtr<ElementType>(Element));
 		return Element;

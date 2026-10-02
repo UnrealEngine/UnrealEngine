@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Misc/TVariant.h"
 
 class IMovieScenePlayer;
@@ -9,7 +10,7 @@ class IMovieScenePlayer;
 template<typename... InPlayerTypes>
 struct TAvaSequencePlayerVariant
 {
-	template<typename InPlayerType UE_REQUIRES(TIsDerivedFrom<InPlayerType, IMovieScenePlayer>::Value)>
+	template<UE::CDerivedFrom<IMovieScenePlayer> InPlayerType>
 	TAvaSequencePlayerVariant(InPlayerType* InPlayer)
 		: PlayerVariant(TInPlaceType<InPlayerType*>(), InPlayer)
 	{

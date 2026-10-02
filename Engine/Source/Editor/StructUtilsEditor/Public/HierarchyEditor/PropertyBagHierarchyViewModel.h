@@ -8,6 +8,9 @@
 #include "Math/UnitConversion.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/PropertyBag.h"
+
+#include <type_traits>
+
 #include "PropertyBagHierarchyViewModel.generated.h"
 
 struct FPropertyBagHierarchyPropertyViewModel;
@@ -138,7 +141,7 @@ public:
 	template<typename T>
 	bool ContainsPropertyMetaDataOfType()
 	{
-		static_assert(TIsDerivedFrom<T, FPropertyBagPropertyMetadata_Base>::IsDerived, "MetaData must be of type FPropertyBagPropertyMetadata_Base!");
+		static_assert(std::is_base_of_v<FPropertyBagPropertyMetadata_Base, T>, "MetaData must be of type FPropertyBagPropertyMetadata_Base!");
 		return ContainsPropertyMetaDataOfType(T::StaticStruct);
 	}
 	
@@ -149,7 +152,7 @@ public:
 	template<typename T>
 	const T* FindPropertyMetaDataOfType() const
 	{
-		static_assert(TIsDerivedFrom<T, FPropertyBagPropertyMetadata_Base>::IsDerived, "MetaData must be of type FPropertyBagPropertyMetadata_Base!");
+		static_assert(std::is_base_of_v<FPropertyBagPropertyMetadata_Base, T>, "MetaData must be of type FPropertyBagPropertyMetadata_Base!");
 		
 		if (const FInstancedStruct* Result = FindPropertyMetaDataOfType(T::StaticStruct()))
 		{
@@ -162,7 +165,7 @@ public:
 	template<typename T>
 	T* FindPropertyMetaDataOfTypeMutable()
 	{
-		static_assert(TIsDerivedFrom<T, FPropertyBagPropertyMetadata_Base>::IsDerived, "MetaData must be of type FPropertyBagPropertyMetadata_Base!");
+		static_assert(std::is_base_of_v<FPropertyBagPropertyMetadata_Base, T>, "MetaData must be of type FPropertyBagPropertyMetadata_Base!");
 		
 		if (FInstancedStruct* Result = FindPropertyMetaDataOfTypeMutable(T::StaticStruct()))
 		{

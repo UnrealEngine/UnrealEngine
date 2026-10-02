@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "EditorUndoClient.h"
 #include "ISequencerWidgetsModule.h"
 #include "Misc/Guid.h"
@@ -74,7 +75,7 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnChannelModelsChanged, const TSet<TWeakViewModelPtr<FChannelModel>>&)
 
-	template<typename TToolType, typename = TEnableIf<TIsDerivedFrom<TToolType, FToolableTimeline>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FToolableTimeline> TToolType>
 	static TSharedRef<TToolType> MakeInstance(const TWeakPtr<FSequencer>& InWeakSequencer
 		, const FTimeSliderArgs& InTimeSliderArgs
 		, const FTimeRangeArgs& InTimeRangeArgs)
@@ -107,7 +108,7 @@ public:
 	 *
 	 * @return A shared pointer to the found tool factory if available, or nullptr if no matching factory is found.
 	 */
-	template<typename TToolType, typename = TEnableIf<TIsDerivedFrom<TToolType, IToolableTimelineToolFactory>::IsDerived>::Type>
+	template<UE::CDerivedFrom<IToolableTimelineToolFactory> TToolType>
 	TSharedPtr<TToolType> FindToolFactory()
 	{
 		for (const TSharedRef<IToolableTimelineToolFactory>& Factory : ToolFactories)
@@ -126,7 +127,7 @@ public:
 	 * @tparam TToolType The type of the tool factory to search for. Must derive from IToolableTimelineToolFactory.
 	 * @return True if a valid tool factory of type `TToolType` exists; false otherwise.
 	 */
-	template<typename TToolType, typename = TEnableIf<TIsDerivedFrom<TToolType, IToolableTimelineToolFactory>::IsDerived>::Type>
+	template<UE::CDerivedFrom<IToolableTimelineToolFactory> TToolType>
 	bool HasToolFactory()
 	{
 		return FindToolFactory<TToolType>().IsValid();
@@ -144,7 +145,7 @@ public:
 	 * @return True if the tool factory was successfully added; false if a tool factory of the
 	 *         specified type already exists or the addition fails.
 	 */
-	template<typename TToolType, typename = TEnableIf<TIsDerivedFrom<TToolType, IToolableTimelineToolFactory>::IsDerived>::Type>
+	template<UE::CDerivedFrom<IToolableTimelineToolFactory> TToolType>
 	bool AddToolFactory()
 	{
 		if (!HasToolFactory<TToolType>())
@@ -173,7 +174,7 @@ public:
 	 * @tparam TToolType The type of the tool factory to remove. Must derive from IToolableTimelineToolFactory.
 	 * @return True if the tool factory was successfully removed; false otherwise.
 	 */
-	template<typename TToolType, typename = TEnableIf<TIsDerivedFrom<TToolType, IToolableTimelineToolFactory>::IsDerived>::Type>
+	template<UE::CDerivedFrom<IToolableTimelineToolFactory> TToolType>
 	bool RemoveToolFactory()
 	{
 		if (const TSharedPtr<IToolableTimelineToolFactory> Factory = FindToolFactory<TToolType>())

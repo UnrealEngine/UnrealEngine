@@ -14,6 +14,10 @@
 #include "PhysicsEngine/SphylElem.h"
 #include "PhysicsEngine/TaperedCapsuleElem.h"
 #include "Async/Mutex.h"
+#include "Concepts/DerivedFrom.h"
+
+#include <type_traits>
+
 #include "AggregateGeom.generated.h"
 
 class FMaterialRenderProxy;
@@ -147,8 +151,8 @@ struct FKAggregateGeom
 	}
 
 	// Add a typed element to the appropriate container
-	template <typename T>
-	void AddElement(const T& Elem) requires (TIsDerivedFrom<T, FKShapeElem>::Value || std::is_same_v<T, FKShapeElem>)
+	template <UE::CDerivedFrom<FKShapeElem> T>
+	void AddElement(const T& Elem)
 	{
 		VisitShapeAndContainer(Elem, [] <typename ElemType> (const ElemType& TypedElem, TArray<ElemType>& Container)
 		{

@@ -19,6 +19,7 @@
 #include "Components/NamedSlotInterface.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Widgets/Layout/Anchors.h"
 #include "Logging/MessageLog.h"
@@ -28,6 +29,9 @@
 #include "Animation/WidgetAnimationEvents.h"
 #include "Animation/WidgetAnimationHandle.h"
 #include "Animation/WidgetAnimationState.h"
+
+#include <type_traits>
+
 #include "UserWidget.generated.h"
 
 class Error;
@@ -1832,13 +1836,13 @@ DECLARE_CYCLE_STAT(TEXT("UserWidget Create"), STAT_CreateWidget, STATGROUP_Slate
 template <typename WidgetT = UUserWidget, typename OwnerType = UObject>
 WidgetT* CreateWidget(OwnerType OwningObject, TSubclassOf<UUserWidget> UserWidgetClass = WidgetT::StaticClass(), FName WidgetName = NAME_None)
 {
-	static_assert(TIsDerivedFrom<WidgetT, UUserWidget>::IsDerived, "CreateWidget can only be used to create UserWidget instances. If creating a UWidget, use WidgetTree::ConstructWidget.");
+	static_assert(std::is_base_of_v<UUserWidget, WidgetT>, "CreateWidget can only be used to create UserWidget instances. If creating a UWidget, use WidgetTree::ConstructWidget.");
 	
-	static_assert(TIsDerivedFrom<TPointedToType<OwnerType>, UWidget>::IsDerived
-		|| TIsDerivedFrom<TPointedToType<OwnerType>, UWidgetTree>::IsDerived
-		|| TIsDerivedFrom<TPointedToType<OwnerType>, APlayerController>::IsDerived
-		|| TIsDerivedFrom<TPointedToType<OwnerType>, UGameInstance>::IsDerived
-		|| TIsDerivedFrom<TPointedToType<OwnerType>, UWorld>::IsDerived, "The given OwningObject is not of a supported type for use with CreateWidget.");
+	static_assert(std::is_base_of_v<UWidget, TPointedToType<OwnerType>>
+		|| std::is_base_of_v<UWidgetTree, TPointedToType<OwnerType>>
+		|| std::is_base_of_v<APlayerController, TPointedToType<OwnerType>>
+		|| std::is_base_of_v<UGameInstance, TPointedToType<OwnerType>>
+		|| std::is_base_of_v<UWorld, TPointedToType<OwnerType>>, "The given OwningObject is not of a supported type for use with CreateWidget.");
 
 	SCOPE_CYCLE_COUNTER(STAT_CreateWidget);
 	FScopeCycleCounterUObject WidgetObjectCycleCounter(UserWidgetClass, GET_STATID(STAT_CreateWidget));

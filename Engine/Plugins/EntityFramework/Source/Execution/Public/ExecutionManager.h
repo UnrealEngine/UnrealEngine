@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "Containers/ChunkedArray.h"
 #include "Delegates/Delegate.h"
@@ -395,9 +396,9 @@ public:
 	 *
 	 * @return The connector that can be used to setup dependencies & unregister the update
 	 */
-	template <typename UserClass>
+	template <UE::CDerivedFrom<UObject> UserClass>
 	[[nodiscard]] FUpdateConnector RegisterObject(UserClass* Object,
-		typename TMemFunPtrType<false, typename TEnableIf<TIsDerivedFrom<UserClass, UObject>::IsDerived, UserClass>::Type, void(float)>::Type Function,
+		typename TMemFunPtrType<false, UserClass, void(float)>::Type Function,
 		const FUpdateDependencies& Dependencies, float Interval = 0.0f, uint8 MaxThreadWidth = 1)
 	{
 		return RegisterObjectFunction(Object, (TUObjectExecuteFn)Function, Dependencies, Interval, MaxThreadWidth);

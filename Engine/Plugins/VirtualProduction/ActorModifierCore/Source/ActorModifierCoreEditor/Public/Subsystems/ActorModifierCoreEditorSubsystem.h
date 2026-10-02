@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "EditorSubsystem.h"
 #include "Modifiers/ActorModifierCoreBase.h"
 #include "Modifiers/ActorModifierCoreDefs.h"
@@ -40,8 +41,7 @@ public:
 	ACTORMODIFIERCOREEDITOR_API bool FillModifierMenu(UToolMenu* InMenu, const FActorModifierCoreEditorMenuContext& InContext, const FActorModifierCoreEditorMenuOptions& InMenuOptions) const;
 
 	/** Register a profiler widget based on a modifier profiler class */
-	template<typename InProfilerClass, typename = typename TEnableIf<TIsDerivedFrom<InProfilerClass, FActorModifierCoreProfiler>::Value>::Type
-		, typename InWidgetClass, typename = typename TEnableIf<TIsDerivedFrom<InWidgetClass, SActorModifierCoreEditorProfiler>::Value>::Type>
+	template<UE::CDerivedFrom<FActorModifierCoreProfiler> InProfilerClass, UE::CDerivedFrom<SActorModifierCoreEditorProfiler> InWidgetClass>
 	void RegisterProfilerWidget()
 	{
 		const FName ProfilerType = GetGeneratedTypeName<InProfilerClass>();
@@ -52,7 +52,7 @@ public:
 	}
 
 	/** Unregister a modifier profiler widget */
-	template<typename InProfilerClass, typename = typename TEnableIf<TIsDerivedFrom<InProfilerClass, FActorModifierCoreProfiler>::Value>::Type>
+	template<UE::CDerivedFrom<FActorModifierCoreProfiler> InProfilerClass>
 	void UnregisterProfilerWidget()
 	{
 		const FName ProfilerType = GetGeneratedTypeName<InProfilerClass>();

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Handlers/NavigationToolItemDropHandler.h"
 
@@ -39,8 +40,7 @@ public:
 		return ActionType;
 	}
 
-	template<typename InDropHandlerType
-		, typename = typename TEnableIf<TIsDerivedFrom<InDropHandlerType, FNavigationToolItemDropHandler>::Value>::Type
+	template<UE::CDerivedFrom<FNavigationToolItemDropHandler> InDropHandlerType
 		, typename... InArgTypes>
 	void AddDropHandler(InArgTypes&&... InArgs)
 	{

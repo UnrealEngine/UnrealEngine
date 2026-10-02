@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Misc/NotNull.h"
 #include "Mass/EntityQuery.h"
 #include "Mass/ExecutionContext.h"
+
+#include <type_traits>
 
 #define UE_API MASSCORE_API
 
@@ -25,7 +28,7 @@ struct FQueryDefinitionBase
  */
 struct FQueryExecutor
 {
-	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, FQueryExecutor>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FQueryExecutor> T>
 	static TSharedPtr<T> CreateQuery(FMassEntityQuery& InQuery, UObject* InLogOwner = nullptr)
 	{
 		TSharedPtr<T> Query = MakeShared<T>();
@@ -701,7 +704,7 @@ struct FConstOptionalChunkFragmentAccess
 	const TFragment* Fragment = nullptr;
 };
 
-template<typename TSubsystem, typename = typename TEnableIf<TIsDerivedFrom<TSubsystem, USubsystem>::IsDerived>::Type>
+template<UE::CDerivedFrom<USubsystem> TSubsystem>
 struct FMutableSubsystemAccess
 {
 	template<typename... Ts>
@@ -750,7 +753,7 @@ struct FMutableSubsystemAccess
 	TSubsystem* Subsystem = nullptr;
 };
 
-template<typename TSubsystem, typename = typename TEnableIf<TIsDerivedFrom<TSubsystem, USubsystem>::IsDerived>::Type>
+template<UE::CDerivedFrom<USubsystem> TSubsystem>
 struct FConstSubsystemAccess
 {
 	template<typename... Ts>

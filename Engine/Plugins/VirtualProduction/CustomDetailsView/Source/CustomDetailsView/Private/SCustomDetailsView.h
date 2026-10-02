@@ -4,6 +4,7 @@
 
 #include "CustomDetailsViewArgs.h"
 #include "CustomDetailsViewFwd.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/ContainersFwd.h"
 #include "ICustomDetailsView.h"
 #include "Items/CustomDetailsViewCustomItem.h"
@@ -34,8 +35,7 @@ public:
 
 	void Construct(const FArguments& InArgs, const FCustomDetailsViewArgs& InCustomDetailsViewArgs);
 
-	template<typename InItemType, typename ...InArgTypes
-		, typename = typename TEnableIf<TIsDerivedFrom<InItemType, ICustomDetailsViewItem>::Value>::Type>
+	template<UE::CDerivedFrom<ICustomDetailsViewItem> InItemType, typename ...InArgTypes>
 	TSharedRef<InItemType> CreateItem(InArgTypes&&... InArgs)
 	{
 		TSharedRef<InItemType> Item = MakeShared<InItemType>(Forward<InArgTypes>(InArgs)...);

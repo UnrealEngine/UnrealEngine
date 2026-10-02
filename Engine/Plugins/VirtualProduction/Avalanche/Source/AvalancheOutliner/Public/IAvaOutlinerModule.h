@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaOutlinerDefines.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/ContainersFwd.h"
 #include "Delegates/Delegate.h"
 #include "Icon/AvaOutlinerIconCustomization.h"
@@ -54,8 +55,7 @@ public:
 	 * @param InArgs Additional constructor parameter for the customization class
 	 * @return The customization created
 	 */
-	template<typename InOutlinerItemClass, typename InIconCustomization, typename... InArgsType
-		UE_REQUIRES(TIsDerivedFrom<InOutlinerItemClass, FAvaOutlinerItem>::Value && TIsDerivedFrom<InIconCustomization, IAvaOutlinerIconCustomization>::Value)>
+	template<UE::CDerivedFrom<FAvaOutlinerItem> InOutlinerItemClass, UE::CDerivedFrom<IAvaOutlinerIconCustomization> InIconCustomization, typename... InArgsType>
 	InIconCustomization& RegisterOverriddenIcon(InArgsType&&... InArgs)
 	{
 		TSharedRef<InIconCustomization> OutlinerIconCustomization = MakeShared<InIconCustomization>(Forward<InArgsType>(InArgs)...);
@@ -68,8 +68,7 @@ public:
 	 * @tparam InOutlinerItemClass Outliner item class (ex. FAvaOutlinerItem)
 	 * @param InAdditionalKeyParameter The additional key parameter to found the customization (ex. ObjectClass FName for ObjectIcon customization)
 	 */
-	template<typename InOutlinerItemClass
-		UE_REQUIRES(TIsDerivedFrom<InOutlinerItemClass, FAvaOutlinerItem>::Value)>
+	template<UE::CDerivedFrom<FAvaOutlinerItem> InOutlinerItemClass>
 	void UnregisterOverriddenIcon(FName InAdditionalKeyParameter)
 	{
 		UnregisterOverriddenIcon_Internal(TAvaType<InOutlinerItemClass>::GetTypeId(), InAdditionalKeyParameter);

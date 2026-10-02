@@ -17,6 +17,8 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/TopLevelAssetPath.h"
 
+#include <type_traits>
+
 namespace UE::SemanticSearch
 {
 
@@ -177,14 +179,14 @@ private:
 template<typename FAssetProcessor>
 void FAssetProcessorManager::RegisterAssetProcessor()
 {
-	static_assert(TIsDerivedFrom<FAssetProcessor, IAssetProcessor>::Value, "Asset Processors must derive from IAssetProcessor");
+	static_assert(std::is_base_of_v<IAssetProcessor, FAssetProcessor>, "Asset Processors must derive from IAssetProcessor");
 	RegisterAssetProcessor(MakeShared<FAssetProcessor>());
 }
 
 template<typename FAssetProcessor>
 void FAssetProcessorManager::UnregisterAssetProcessor()
 {
-	static_assert(TIsDerivedFrom<FAssetProcessor, IAssetProcessor>::Value, "Asset Processors must derive from IAssetProcessor");
+	static_assert(std::is_base_of_v<IAssetProcessor, FAssetProcessor>, "Asset Processors must derive from IAssetProcessor");
 	FAssetProcessor AssetProcessor;
 	UnregisterAssetProcessor(AssetProcessor.GetSupportedClass());
 }

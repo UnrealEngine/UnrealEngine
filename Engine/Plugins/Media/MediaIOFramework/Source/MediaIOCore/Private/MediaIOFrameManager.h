@@ -14,6 +14,8 @@
 #include "ShaderParameterMacros.h"
 #include "UObject/ObjectPtr.h"
 
+#include <type_traits>
+
 namespace UE::MediaCaptureData
 {
 
@@ -155,7 +157,7 @@ namespace UE::MediaCaptureData
 		{
 			TSharedPtr<FrameType> NextAvailableFrame;
 			
-			static_assert(TIsDerivedFrom<FrameType, FFrame>::Value, "The frame type must derive from FFrame.");
+			static_assert(std::is_base_of_v<FFrame, FrameType>, "The frame type must derive from FFrame.");
 			TOptional<int32> NextAvailable = AvailableFrames.Dequeue();
 			if (NextAvailable.IsSet())
 			{
@@ -177,7 +179,7 @@ namespace UE::MediaCaptureData
 		template<typename FrameType>
 		TSharedPtr<FrameType> PeekNextPending()
 		{
-			static_assert(TIsDerivedFrom<FrameType, FFrame>::Value, "The frame type must derive from FFrame.");
+			static_assert(std::is_base_of_v<FFrame, FrameType>, "The frame type must derive from FFrame.");
 			if (const int32* NextPending = PendingFrames.Peek())
 			{
 				return StaticCastSharedPtr<FrameType>(Frames[*NextPending]);

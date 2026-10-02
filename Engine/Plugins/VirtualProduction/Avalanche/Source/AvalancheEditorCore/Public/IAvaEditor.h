@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaType.h"
+#include "Concepts/DerivedFrom.h"
 #include "Templates/SharedPointer.h"
 
 class AActor;
@@ -98,7 +99,7 @@ public:
 
 	virtual TArray<TSharedRef<IAvaEditorExtension>> GetExtensions() const = 0;
 
-	template<typename InExtensionType, typename = typename TEnableIf<TIsDerivedFrom<InExtensionType, IAvaEditorExtension>::Value>::Type>
+	template<UE::CDerivedFrom<IAvaEditorExtension> InExtensionType>
 	TSharedPtr<InExtensionType> FindExtension() const
 	{
 		if (TSharedPtr<IAvaEditorExtension> FoundExtension = this->FindExtensionImpl(TAvaType<InExtensionType>::GetTypeId()))
@@ -108,7 +109,7 @@ public:
 		return nullptr;
 	}
 
-	template<typename InTabSpawnerType, typename... InArgTypes, typename = typename TEnableIf<TIsDerivedFrom<InTabSpawnerType, IAvaTabSpawner>::Value>::Type>
+	template<UE::CDerivedFrom<IAvaTabSpawner> InTabSpawnerType, typename... InArgTypes>
 	void AddTabSpawner(InArgTypes&&... InArgs)
 	{
 		TSharedRef<IAvaTabSpawner> TabSpawner = MakeShared<InTabSpawnerType>(Forward<InArgTypes>(InArgs)...);

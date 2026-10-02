@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -11,7 +12,6 @@
 #include "Math/UnrealMathSSE.h"
 #include "MeshAttributeArray.h"
 #include "Misc/AssertionMacros.h"
-#include "Templates/EnableIf.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/NameTypes.h"
 
@@ -268,7 +268,7 @@ private:
 			return TArrayView<const int32>(Ptr, Count[Index]);
 		}
 
-		template <typename ElementIDType, typename TEnableIf<TIsDerivedFrom<ElementIDType, FElementID>::Value, int>::Type = 0>
+		template <UE::CDerivedFrom<FElementID> ElementIDType>
 		TArrayView<const ElementIDType> Get(int32 Index) const
 		{
 			// Build array view for the portion of the data array corresponding to this element
@@ -322,4 +322,8 @@ private:
 	/** True if the entire data needs to be rebuilt */
 	bool bEverythingStale = true;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#endif
 

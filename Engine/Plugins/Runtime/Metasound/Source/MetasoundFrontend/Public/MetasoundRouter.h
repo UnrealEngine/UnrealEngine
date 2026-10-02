@@ -936,78 +936,75 @@ namespace Metasound
 
 	// Coalesce both our standard copying Sender/Receivers and our audio-specific sender/receiver implementations into TSenderPtr and TReceiverPtr:
 
-	template<typename TDataType, typename USenderType = typename std::conditional<TIsDerivedFrom<TDataType, IAudioDataType>::Value, TAudioSender<TDataType>, TSender<TDataType>>::type>
+	template<typename TDataType, typename USenderType = typename std::conditional<std::is_base_of_v<IAudioDataType, TDataType>, TAudioSender<TDataType>, TSender<TDataType>>::type>
 	using TSenderPtr = TUniquePtr<USenderType>;
 
-	template<typename TDataType, typename UReceiverType = typename std::conditional<TIsDerivedFrom<TDataType, IAudioDataType>::Value, TAudioReceiver<TDataType>, TReceiver<TDataType>>::type>
+	template<typename TDataType, typename UReceiverType = typename std::conditional<std::is_base_of_v<IAudioDataType, TDataType>, TAudioReceiver<TDataType>, TReceiver<TDataType>>::type>
 	using TReceiverPtr = TUniquePtr<UReceiverType>;
 
-	// SFINAE for creating the correct data channel type for the given datatype:
+	// Creates the correct data channel type for the given datatype:
 
-	template<typename TDataType, typename TEnableIf<std::is_copy_constructible<TDataType>::value && !TIsDerivedFrom<TDataType, IAudioDataType>::Value, bool>::Type = true>
+	template<typename TDataType>
 	TSharedRef<IDataChannel, ESPMode::ThreadSafe> MakeDataChannel(const FOperatorSettings& InSettings)
 	{
-		return MakeShareable(new TCopyableDataChannel<TDataType>(InSettings));
-	}
-
-	template<typename TDataType, typename TEnableIf<TIsDerivedFrom<TDataType, IAudioDataType>::Value, bool>::Type = true>
-	TSharedRef<IDataChannel, ESPMode::ThreadSafe> MakeDataChannel(const FOperatorSettings& InSettings)
-	{
-		return MakeShareable(new TAudioDataChannel<TDataType>(InSettings));
-	}
-
-	template<typename TDataType, typename TEnableIf<!std::is_copy_constructible<TDataType>::value && !TIsDerivedFrom<TDataType, IAudioDataType>::Value, bool>::Type = true>
-	TSharedRef<IDataChannel, ESPMode::ThreadSafe> MakeDataChannel(const FOperatorSettings& InSettings)
-	{
-		return MakeShareable(new TNonOperationalDataChannel<TDataType>(InSettings));
+		if constexpr (std::is_base_of_v<IAudioDataType, TDataType>)
+		{
+			return MakeShareable(new TAudioDataChannel<TDataType>(InSettings));
+		}
+		else if constexpr (std::is_copy_constructible_v<TDataType>)
+		{
+			return MakeShareable(new TCopyableDataChannel<TDataType>(InSettings));
+		}
+		else
+		{
+			return MakeShareable(new TNonOperationalDataChannel<TDataType>(InSettings));
+		}
 	}
 
 	// Utility function for properly downcasting to the correct type based on whether TDataType is an audio stream:
 
-	// For Audio Senders:
-	template <typename TDataType, typename TEnableIf<TIsDerivedFrom<TDataType, IAudioDataType>::Value, bool>::Type = true>
+	template <typename TDataType>
 	TSenderPtr<TDataType> Downcast(TUniquePtr<ISender>&& InPtr)
 	{
-		checkf(InPtr->CheckType<TAudioSender<TDataType>>(), TEXT("Tried to downcast an ISender of type %s to a TSender of type %s!"), *(InPtr->GetDataType().ToString()), *(TAudioSender<TDataType>::GetDataTypeName().ToString()));
-		return TSenderPtr<TDataType>(static_cast<TAudioSender<TDataType>*>(InPtr.Release()));
+		if constexpr (std::is_base_of_v<IAudioDataType, TDataType>)
+		{
+			// For audio senders:
+			checkf(InPtr->CheckType<TAudioSender<TDataType>>(), TEXT("Tried to downcast an ISender of type %s to a TSender of type %s!"), *(InPtr->GetDataType().ToString()), *(TAudioSender<TDataType>::GetDataTypeName().ToString()));
+			return TSenderPtr<TDataType>(static_cast<TAudioSender<TDataType>*>(InPtr.Release()));
+		}
+		else if constexpr (std::is_copy_constructible_v<TDataType>)
+		{
+			// For generic senders for copyable types:
+			checkf(InPtr->CheckType<TSender<TDataType>>(), TEXT("Tried to downcast an ISender of type %s to a TSender of type %s!"), *(InPtr->GetDataType().ToString()), *(TSender<TDataType>::GetDataTypeName().ToString()));
+			return TSenderPtr<TDataType>(static_cast<TSender<TDataType>*>(InPtr.Release()));
+		}
+		else
+		{
+			// For invalid types (non-copyable AND not an audio type):
+			return nullptr;
+		}
 	}
 
-	// For generic senders for copyable types:
-	template <typename TDataType, typename TEnableIf<std::is_copy_constructible<TDataType>::value && !TIsDerivedFrom<TDataType, IAudioDataType>::Value, bool>::Type = true>
-	TSenderPtr<TDataType> Downcast(TUniquePtr<ISender>&& InPtr)
-	{
-		checkf(InPtr->CheckType<TSender<TDataType>>(), TEXT("Tried to downcast an ISender of type %s to a TSender of type %s!"), *(InPtr->GetDataType().ToString()), *(TSender<TDataType>::GetDataTypeName().ToString()));
-		return TSenderPtr<TDataType>(static_cast<TSender<TDataType>*>(InPtr.Release()));
-	}
-
-	// For invalid types (non-copyable AND not an audio type):
-	template <typename TDataType, typename TEnableIf<!std::is_copy_constructible<TDataType>::value && !TIsDerivedFrom<TDataType, IAudioDataType>::Value, bool>::Type = true>
-	TSenderPtr<TDataType> Downcast(TUniquePtr<ISender>&& InPtr)
-	{
-		return nullptr;
-	}
-
-	// For audio receivers:
-	template <typename TDataType, typename TEnableIf<TIsDerivedFrom<TDataType, IAudioDataType>::Value, bool>::Type = true>
+	template <typename TDataType>
 	TReceiverPtr<TDataType> Downcast(TUniquePtr<IReceiver>&& InPtr)
 	{
-		checkf(InPtr->CheckType<TAudioReceiver<TDataType>>(), TEXT("Tried to downcast an IReceiver of type %s to a TSender of type %s!"), *(InPtr->GetDataType().ToString()), *(TAudioReceiver<TDataType>::GetDataTypeName().ToString()));
-		return TReceiverPtr<TDataType>(static_cast<TAudioReceiver<TDataType>*>(InPtr.Release()));
-	}
-
-	// For generic receivers for copyable types:
-	template <typename TDataType, typename TEnableIf<std::is_copy_constructible<TDataType>::value && !TIsDerivedFrom<TDataType, IAudioDataType>::Value, bool>::Type = true>
-	TReceiverPtr<TDataType> Downcast(TUniquePtr<IReceiver>&& InPtr)
-	{
-		checkf(InPtr->CheckType<TReceiver<TDataType>>(), TEXT("Tried to downcast an IReceiver of type %s to a TSender of type %s!"), *(InPtr->GetDataType().ToString()), *(TReceiver<TDataType>::GetDataTypeName().ToString()));
-		return TReceiverPtr<TDataType>(static_cast<TReceiver<TDataType>*>(InPtr.Release()));
-	}
-
-	// For invalid types (non-copyable AND not an audio type):
-	template <typename TDataType, typename TEnableIf<!std::is_copy_constructible<TDataType>::value && !TIsDerivedFrom<TDataType, IAudioDataType>::Value, bool>::Type = true>
-	TReceiverPtr<TDataType> Downcast(TUniquePtr<IReceiver>&& InPtr)
-	{
-		return nullptr;
+		if constexpr (std::is_base_of_v<IAudioDataType, TDataType>)
+		{
+			// For audio receivers:
+			checkf(InPtr->CheckType<TAudioReceiver<TDataType>>(), TEXT("Tried to downcast an IReceiver of type %s to a TSender of type %s!"), *(InPtr->GetDataType().ToString()), *(TAudioReceiver<TDataType>::GetDataTypeName().ToString()));
+			return TReceiverPtr<TDataType>(static_cast<TAudioReceiver<TDataType>*>(InPtr.Release()));
+		}
+		else if constexpr (std::is_copy_constructible_v<TDataType>)
+		{
+			// For generic receivers for copyable types:
+			checkf(InPtr->CheckType<TReceiver<TDataType>>(), TEXT("Tried to downcast an IReceiver of type %s to a TSender of type %s!"), *(InPtr->GetDataType().ToString()), *(TReceiver<TDataType>::GetDataTypeName().ToString()));
+			return TReceiverPtr<TDataType>(static_cast<TReceiver<TDataType>*>(InPtr.Release()));
+		}
+		else
+		{
+			// For invalid types (non-copyable AND not an audio type):
+			return nullptr;
+		}
 	}
 
 	// Basic router that takes an FName address, 

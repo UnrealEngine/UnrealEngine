@@ -258,7 +258,7 @@ public:
 	/**
 	 * Returns true if auto detected FastArrayItemType is a valid FastArrayItemType
 	 */
-	static constexpr bool HasValidFastArrayItemType() { return TIsDerivedFrom<FastArrayItemType, FFastArraySerializerItem>::IsDerived; }
+	static constexpr bool HasValidFastArrayItemType() { return std::is_base_of_v<FFastArraySerializerItem, FastArrayItemType>; }
 };
 
 /** Custom INetDeltaBaseState used by Fast Array Serialization */

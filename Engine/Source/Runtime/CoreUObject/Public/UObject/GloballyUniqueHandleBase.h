@@ -9,6 +9,7 @@
 #include "UObject/RemoteObjectTypes.h"
 
 #include <atomic>
+#include <type_traits>
 
 #include "GloballyUniqueHandleBase.generated.h"
 
@@ -143,9 +144,12 @@ private:
  * factory silently produces an incomplete handle for types that carry extra state beyond the base.
  */
 #define UE_DECLARE_GLOBALLY_UNIQUE_HANDLE(HandleType)                                            \
-	static_assert(TIsDerivedFrom<HandleType, FGloballyUniqueHandleBase>::Value,                  \
-		#HandleType " must derive from FGloballyUniqueHandleBase");                              \
 	bool UEOpEquals(const HandleType& Other) const                                               \
-	{ return GetHandleValue() == Other.GetHandleValue() && GetGeneratedByServerId() == Other.GetGeneratedByServerId() && IsValid() == Other.IsValid(); } \
+	{                                                                                            \
+		/* Checked here rather than at class scope, where HandleType is still incomplete */      \
+		static_assert(std::is_base_of_v<FGloballyUniqueHandleBase, HandleType>,                  \
+			#HandleType " must derive from FGloballyUniqueHandleBase");                          \
+		return GetHandleValue() == Other.GetHandleValue() && GetGeneratedByServerId() == Other.GetGeneratedByServerId() && IsValid() == Other.IsValid(); \
+	}                                                                                            \
 	[[nodiscard]] friend uint32 GetTypeHash(const HandleType& H)                                 \
 	{ return HashCombine(::GetTypeHash(H.GetHandleValue()), H.GetGeneratedByServerId().GetTypeHash(), H.IsValid()); }   \

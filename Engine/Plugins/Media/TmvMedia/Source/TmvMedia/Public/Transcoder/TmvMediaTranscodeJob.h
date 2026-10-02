@@ -7,6 +7,8 @@
 #include "Transcoder/TmvMediaTranscodeStage.h"
 #include "UObject/SoftObjectPtr.h"
 
+#include <type_traits>
+
 #include "TmvMediaTranscodeJob.generated.h"
 
 #define UE_API TMVMEDIA_API
@@ -305,7 +307,7 @@ public:
 	template <typename TStageClass>
 	TStageClass* GetStage() const
 	{
-		static_assert(TIsDerivedFrom<TStageClass, UTmvMediaTranscodeStage>::IsDerived, "TSubsystemClass must be derived from TBaseType");
+		static_assert(std::is_base_of_v<UTmvMediaTranscodeStage, TStageClass>, "TSubsystemClass must be derived from TBaseType");
 		for (UTmvMediaTranscodeStage* Stage : Stages)
 		{
 			if (Stage->GetClass()->IsChildOf(TStageClass::StaticClass()))

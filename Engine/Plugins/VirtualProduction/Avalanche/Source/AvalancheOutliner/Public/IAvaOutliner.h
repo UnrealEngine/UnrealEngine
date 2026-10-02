@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaOutlinerDefines.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
@@ -57,7 +58,7 @@ public:
 	virtual TSharedPtr<IAvaOutlinerView> GetOutlinerView(int32 InOutlinerViewId) const = 0;
 
 	/** Instantiates a new Item and automatically registers it to the Outliner */
-	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, IAvaOutlinerItem>::IsDerived>::Type, typename ...InArgTypes>
+	template<UE::CDerivedFrom<IAvaOutlinerItem> InItemType, typename ...InArgTypes>
 	TSharedRef<InItemType> FindOrAdd(InArgTypes&&... InArgs)
 	{
 		TSharedRef<InItemType> Item = MakeShared<InItemType>(*this, Forward<InArgTypes>(InArgs)...);
@@ -78,7 +79,7 @@ public:
 	}
 
 	/** Tries to find the Item Proxy Factory for the given Item Proxy Type Name */
-	template<typename InItemProxyType, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FAvaOutlinerItemProxy>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FAvaOutlinerItemProxy> InItemProxyType>
 	IAvaOutlinerItemProxyFactory* GetItemProxyFactory() const
 	{
 		// First look for the Registry in Outliner
@@ -95,7 +96,7 @@ public:
 	 * then returns an existing item proxy created via the factory, or creates one if there's no existing item proxy
 	 * @returns the Item Proxy created by the Factory. Can be null if no factory was found or if the factory intentionally returns null
 	 */
-	template<typename InItemProxyType, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FAvaOutlinerItemProxy>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FAvaOutlinerItemProxy> InItemProxyType>
 	TSharedPtr<FAvaOutlinerItemProxy> GetOrCreateItemProxy(const FAvaOutlinerItemPtr& InParentItem)
 	{
 		if (!InParentItem.IsValid() || !InParentItem->IsAllowedInOutliner())

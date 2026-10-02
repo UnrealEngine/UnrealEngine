@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/GCObject.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/StaticArray.h"
 #include "MassCoreTypes.h"
 #include "Mass/ArchetypeTypes.h"
@@ -18,6 +19,8 @@
 #include "Mass/SparseElementsStorage.h"
 #include "Mass/CommandBufferPool.h"
 #include "Mass/FragmentAccessDetection.h"
+
+#include <type_traits>
 
 #if WITH_MASSENTITY_DEBUG
 #include "Misc/EnumClassFlags.h"
@@ -55,9 +58,9 @@ namespace UE::Mass
 	} // namespace ObserverManager
 
 	template<typename T>
-	concept CStructType = TIsDerivedFrom<Clean<T>, FInstancedStruct>::Value
-		|| TIsDerivedFrom<Clean<T>, FStructView>::Value
-		|| TIsDerivedFrom<Clean<T>, FConstStructView>::Value;
+	concept CStructType = UE::CDerivedFrom<Clean<T>, FInstancedStruct>
+		|| UE::CDerivedFrom<Clean<T>, FStructView>
+		|| UE::CDerivedFrom<Clean<T>, FConstStructView>;
 } // namespace UE::Mass
 
 // UE_DEPRECATED 5.8: REQUESTED_MASS_CONCURRENT_RESERVE and WITH_MASS_CONCURRENT_RESERVE are deprecated.

@@ -11,6 +11,7 @@
 #include "UObject/ObjectMacros.h"
 
 #include <atomic>
+#include <type_traits>
 #include "Async/Future.h"
 
 #include "Containers/MpscQueue.h"
@@ -121,7 +122,7 @@ private:
 	template<typename MessageType>
 	bool SendMessage(MessageType* Payload, EMessageBusTesterMessageFlags Flags)
 	{
-		static_assert(TIsDerivedFrom<MessageType, FTesterBaseMessage>::IsDerived, "MessageType must be a FTesterBaseMessage derived UStruct.");
+		static_assert(std::is_base_of_v<FTesterBaseMessage, MessageType>, "MessageType must be a FTesterBaseMessage derived UStruct.");
 
 		FScopeLock Lock(&DiscoveredTesterCriticalSection);
 
@@ -141,7 +142,7 @@ private:
 	template<typename MessageType>
 	bool SendMessage(MessageType* Payload, const TArray<FMessageAddress>& Addresses, EMessageBusTesterMessageFlags Flags)
 	{
-		static_assert(TIsDerivedFrom<MessageType, FTesterBaseMessage>::IsDerived, "MessageType must be a FTesterBaseMessage derived UStruct.");
+		static_assert(std::is_base_of_v<FTesterBaseMessage, MessageType>, "MessageType must be a FTesterBaseMessage derived UStruct.");
 		return SendMessageInternal(Payload, MessageType::StaticStruct(), Addresses, Flags);
 	}
 

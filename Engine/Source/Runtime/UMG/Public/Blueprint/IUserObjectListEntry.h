@@ -3,6 +3,9 @@
 #pragma once
 
 #include "IUserListEntry.h"
+
+#include <type_traits>
+
 #include "IUserObjectListEntry.generated.h"
 
 /**
@@ -24,7 +27,7 @@ public:
 	template <typename ItemObjectT = UObject>
 	ItemObjectT* GetListItem() const
 	{
-		static_assert(TIsDerivedFrom<ItemObjectT, UObject>::IsDerived, "Items represented by an ObjectListEntry are always expected to be UObjects.");
+		static_assert(std::is_base_of_v<UObject, ItemObjectT>, "Items represented by an ObjectListEntry are always expected to be UObjects.");
 		return Cast<ItemObjectT>(GetListItemObjectInternal());
 	}
 

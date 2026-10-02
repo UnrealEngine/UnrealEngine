@@ -12,6 +12,8 @@
 
 #include "E2E/MTFWireSafety.h"
 
+#include <type_traits>
+
 class UMTFServerOpHandler;
 class UMTFClientOpHandler;
 
@@ -143,12 +145,12 @@ namespace UE::MTF
 
 // Compile-time sanity checks shared across all MTF_DEFINE_*_OPERATION macros.
 #define MTF_OP_ASSERT_SERVER_BASE(ClassName, OpName) \
-	static_assert(TIsDerivedFrom<ClassName, UMTFServerOpHandler>::Value, \
+	static_assert(std::is_base_of_v<UMTFServerOpHandler, ClassName>, \
 		"MTF_DEFINE_SERVER_OPERATION for '" #OpName "': class '" #ClassName "' is not derived from " \
 		"UMTFServerOpHandler. Use MTF_DEFINE_CLIENT_OPERATION for client-side handlers.");
 
 #define MTF_OP_ASSERT_CLIENT_BASE(ClassName, OpName) \
-	static_assert(TIsDerivedFrom<ClassName, UMTFClientOpHandler>::Value, \
+	static_assert(std::is_base_of_v<UMTFClientOpHandler, ClassName>, \
 		"MTF_DEFINE_CLIENT_OPERATION for '" #OpName "': class '" #ClassName "' is not derived from " \
 		"UMTFClientOpHandler. Use MTF_DEFINE_SERVER_OPERATION for server-side handlers.");
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaMediaDefines.h"
+#include "Concepts/DerivedFrom.h"
 #include "Nodes/AvaPlaybackNodePlayer.h"
 #include "Nodes/AvaPlaybackNodeRoot.h"
 #include "Nodes/Events/Actions/AvaPlaybackAnimations.h"
@@ -300,7 +301,7 @@ public:
 	TSharedPtr<IAvaPlaybackGraphEditor> GetGraphEditor() const;
 #endif
 
-	template<typename InPlaybackNodeType, typename = typename TEnableIf<TIsDerivedFrom<InPlaybackNodeType, UAvaPlaybackNode>::IsDerived>::Type>
+	template<UE::CDerivedFrom<UAvaPlaybackNode> InPlaybackNodeType>
 	InPlaybackNodeType* ConstructPlaybackNode(TSubclassOf<InPlaybackNodeType> NodeClass = nullptr, bool bSelectNewNode = true)
 	{
 		//Ensure Class is Valid
@@ -468,7 +469,7 @@ public:
 	UAvaPlaybackGraph* FinishBuilding();
 
 	/** Helper function to construct a playback node. This will add the node in the playback's node list. */
-	template<typename InPlaybackNodeType, typename = typename TEnableIf<TIsDerivedFrom<InPlaybackNodeType, UAvaPlaybackNode>::IsDerived>::Type>
+	template<UE::CDerivedFrom<UAvaPlaybackNode> InPlaybackNodeType>
 		InPlaybackNodeType* ConstructPlaybackNode(TSubclassOf<InPlaybackNodeType> InNodeClass = nullptr, bool bInSelectNewNode = true)
 	{
 		if (Playback)

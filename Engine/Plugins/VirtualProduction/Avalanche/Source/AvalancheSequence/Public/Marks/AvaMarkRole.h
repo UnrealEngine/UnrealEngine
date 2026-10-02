@@ -4,6 +4,7 @@
 
 #include "AvaMark.h"
 #include "AvaMarkShared.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -11,7 +12,6 @@
 #include "IAvaSequencePlaybackContext.h"
 #include "Misc/FrameNumber.h"
 #include "MovieScene.h"
-#include "Templates/EnableIf.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTypeTraits.h"
 
@@ -101,7 +101,7 @@ private:
 class FAvaMarkRoleHandler
 {
 public:
-	template<typename InMarkRoleType, typename = typename TEnableIf<TIsDerivedFrom<InMarkRoleType, FAvaMarkRole>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FAvaMarkRole> InMarkRoleType>
 	void RegisterRole()
 	{
 		TSharedPtr<FAvaMarkRole> MarkRole = MakeShared<InMarkRoleType>();
@@ -191,3 +191,7 @@ private:
 
 	TSet<FAvaMarkInstance> MarkInstances;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#endif

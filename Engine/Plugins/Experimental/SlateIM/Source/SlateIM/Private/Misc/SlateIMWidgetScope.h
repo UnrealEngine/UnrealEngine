@@ -5,9 +5,11 @@
 #include "SlateIMManager.h"
 #include "SlateIMWidgetActivationMetadata.h"
 
+#include <type_traits>
+
 namespace SlateIM
 {
-	template<typename WidgetType, bool CanHaveMetadata = TIsDerivedFrom<WidgetType, SWidget>::Value>
+	template<typename WidgetType, bool CanHaveMetadata = std::is_base_of_v<SWidget, WidgetType>>
 	struct FWidgetScope
 	{
 		FWidgetScope(const FMargin DefaultPadding = Defaults::Padding,

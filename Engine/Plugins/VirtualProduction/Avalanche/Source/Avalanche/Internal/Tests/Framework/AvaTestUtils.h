@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Engine/World.h"
 #include "Math/Transform.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -21,8 +22,7 @@ public:
 	void Destroy();
 	UWorld* CreateWorld();
 
-	template <typename ActorType
-		UE_REQUIRES(TIsDerivedFrom<ActorType, AActor>::Value)>
+	template <UE::CDerivedFrom<AActor> ActorType>
 	ActorType* SpawnActor(const FTransform& InTransform = FTransform::Identity)
 	{
 		if (UWorld* World = WorldWeak.Get())

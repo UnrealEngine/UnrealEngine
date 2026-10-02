@@ -6,6 +6,9 @@
 #include "StateTreeSchema.h"
 #include "StateTreeExecutionTypes.h"
 #include "Templates/Casts.h"
+
+#include <type_traits>
+
 #include "StateTreeLinker.generated.h"
 
 #define UE_API STATETREEMODULE_API
@@ -43,33 +46,24 @@ struct FStateTreeLinker
 	}
 	
 	/**
-	 * Links reference to an external UObject.
-	 * @param Handle Reference to TStateTreeExternalDataHandle<> with UOBJECT type to link to.
+	 * Links reference to an external UObject, UStruct or IInterface.
+	 * @param Handle Reference to TStateTreeExternalDataHandle<> with UOBJECT, USTRUCT or IINTERFACE type to link to.
 	 */
 	template <typename T>
-	typename TEnableIf<TIsDerivedFrom<typename T::DataType, UObject>::IsDerived, void>::Type LinkExternalData(T& Handle)
+	void LinkExternalData(T& Handle)
 	{
-		LinkExternalData(Handle, T::DataType::StaticClass(), T::DataRequirement);
-	}
-
-	/**
-	 * Links reference to an external UStruct.
-	 * @param Handle Reference to TStateTreeExternalDataHandle<> with USTRUCT type to link to.
-	 */
-	template <typename T>
-	typename TEnableIf<!TIsDerivedFrom<typename T::DataType, UObject>::IsDerived && !TIsIInterface<typename T::DataType>::Value, void>::Type LinkExternalData(T& Handle)
-	{
-		LinkExternalData(Handle, T::DataType::StaticStruct(), T::DataRequirement);
-	}
-
-	/**
-	 * Links reference to an external IInterface.
-	 * @param Handle Reference to TStateTreeExternalDataHandle<> with IINTERFACE type to link to.
-	 */
-	template <typename T>
-	typename TEnableIf<TIsIInterface<typename T::DataType>::Value, void>::Type LinkExternalData(T& Handle)
-	{
-		LinkExternalData(Handle, T::DataType::UClassType::StaticClass(), T::DataRequirement);
+		if constexpr (std::is_base_of_v<UObject, typename T::DataType>)
+		{
+			LinkExternalData(Handle, T::DataType::StaticClass(), T::DataRequirement);
+		}
+		else if constexpr (TIsIInterface<typename T::DataType>::Value)
+		{
+			LinkExternalData(Handle, T::DataType::UClassType::StaticClass(), T::DataRequirement);
+		}
+		else
+		{
+			LinkExternalData(Handle, T::DataType::StaticStruct(), T::DataRequirement);
+		}
 	}
 
 	/**

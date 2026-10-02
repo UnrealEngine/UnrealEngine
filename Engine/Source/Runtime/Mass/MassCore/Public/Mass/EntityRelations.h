@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/StaticArray.h"
 #include "Mass/EntityElementTypes.h"
 #include "Mass/EntityHandle.h"
@@ -340,7 +341,7 @@ namespace UE::Mass
 	}
 
 	template<typename T>
-	concept CRelation = TIsDerivedFrom<std::remove_reference_t<T>, FMassRelation>::Value;
+	concept CRelation = UE::CDerivedFrom<std::remove_reference_t<T>, FMassRelation>;
 } // namespace UE::Mass
 
 #undef UE_API

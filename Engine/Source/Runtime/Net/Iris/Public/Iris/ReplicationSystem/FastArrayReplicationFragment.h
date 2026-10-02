@@ -14,6 +14,8 @@
 
 #include "Templates/UnrealTemplate.h"
 
+#include <type_traits>
+
 namespace UE::Net
 {
 
@@ -596,7 +598,7 @@ FReplicationFragment* CreateAndRegisterFragment(UObject* Owner, const FReplicati
 	using namespace UE::Net;
 	static_assert(TFastArrayTypeHelper<FastArrayType>::HasValidFastArrayItemType(), "Invalid FastArrayItemType detected. Make sure that FastArraySerializer has a single replicated property that is a dynamic array of the expected type");
 
-	if constexpr (TIsDerivedFrom<FastArrayType, FIrisFastArraySerializer>::IsDerived)
+	if constexpr (std::is_base_of_v<FIrisFastArraySerializer, FastArrayType>)
 	{
 		if (EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::IsNativeFastArrayReplicationState))
 		{

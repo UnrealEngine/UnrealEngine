@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowTypePolicy.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
+#include "Concepts/DerivedFrom.h"
 #include "Misc/TVariant.h"
 
 #include "ClothAssetAnyType.generated.h"
@@ -19,12 +20,12 @@ struct FChaosClothAssetOrArrayType
 
 	FChaosClothAssetOrArrayType() = default;
 
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UChaosClothAssetBase>::Value)>
+	template <UE::CDerivedFrom<UChaosClothAssetBase> T>
 	FChaosClothAssetOrArrayType(const TObjectPtr<T>& Asset)
 		: AssetOrArray(TInPlaceType<TObjectPtr<UChaosClothAssetBase>>(), Asset)
 	{}
 
-	template <typename T UE_REQUIRES(TIsDerivedFrom<T, UChaosClothAssetBase>::Value)>
+	template <UE::CDerivedFrom<UChaosClothAssetBase> T>
 	FChaosClothAssetOrArrayType(const TArray<TObjectPtr<T>>& Array)
 		: AssetOrArray(TInPlaceType<TArray<TObjectPtr<UChaosClothAssetBase>>>(), Array)
 	{}

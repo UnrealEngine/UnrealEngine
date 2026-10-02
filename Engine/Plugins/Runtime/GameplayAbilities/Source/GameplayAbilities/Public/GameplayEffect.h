@@ -22,6 +22,9 @@
 #include "UObject/ObjectKey.h"
 #include "VisualLogger/VisualLoggerDebugSnapshotInterface.h"
 #include "VisualLogger/VisualLoggerTypes.h"
+
+#include <type_traits>
+
 #include "GameplayEffect.generated.h"
 
 #define UE_API GAMEPLAYABILITIES_API
@@ -2488,7 +2491,7 @@ private:
 template<typename GEComponentClass>
 const GEComponentClass* UGameplayEffect::FindComponent() const
 {
-	static_assert(TIsDerivedFrom<GEComponentClass, UGameplayEffectComponent>::IsDerived, "GEComponentClass must be derived from UGameplayEffectComponent");
+	static_assert(std::is_base_of_v<UGameplayEffectComponent, GEComponentClass>, "GEComponentClass must be derived from UGameplayEffectComponent");
 
 	for (const TObjectPtr<UGameplayEffectComponent>& GEComponent : GEComponents)
 	{
@@ -2504,7 +2507,7 @@ const GEComponentClass* UGameplayEffect::FindComponent() const
 template<typename GEComponentClass>
 GEComponentClass& UGameplayEffect::AddComponent()
 {
-	static_assert( TIsDerivedFrom<GEComponentClass, UGameplayEffectComponent>::IsDerived, "GEComponentClass must be derived from UGameplayEffectComponent");
+	static_assert( std::is_base_of_v<UGameplayEffectComponent, GEComponentClass>, "GEComponentClass must be derived from UGameplayEffectComponent");
 
 	TObjectPtr<GEComponentClass> Instance = NewObject<GEComponentClass>(this, NAME_None, GetMaskedFlags(RF_PropagateToSubObjects) | RF_Transactional);
 	GEComponents.Add(Instance);
@@ -2516,7 +2519,7 @@ GEComponentClass& UGameplayEffect::AddComponent()
 template<typename GEComponentClass>
 GEComponentClass& UGameplayEffect::FindOrAddComponent()
 {
-	static_assert(TIsDerivedFrom<GEComponentClass, UGameplayEffectComponent>::IsDerived, "GEComponentClass must be derived from UGameplayEffectComponent");
+	static_assert(std::is_base_of_v<UGameplayEffectComponent, GEComponentClass>, "GEComponentClass must be derived from UGameplayEffectComponent");
 
 	for (const TObjectPtr<UGameplayEffectComponent>& GEComponent : GEComponents)
 	{

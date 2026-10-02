@@ -2,6 +2,7 @@
 
 #include "StateTreeEditorMode.h"
 
+#include "Concepts/DerivedFrom.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
 #include "FileHelpers.h"
@@ -25,6 +26,8 @@
 #include "StateTreeCompiler.h"
 #include "StateTreeEditingSubsystem.h"
 #include "Customizations/StateTreeBindingExtension.h"
+
+#include <type_traits>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditorMode)
 
@@ -677,10 +680,10 @@ void UStateTreeEditorMode::HandleModelBringBindingPathToFocus(const UStateTreeSt
 		FStateTreeDataView InValue,
 		const FPropertyBindingPath& InPropertyBindingPath,
 		FPropertyPath& OutHighlightPath) requires
-		(TIsDerivedFrom<NodeOwnerType, UStateTreeState>::Value 
-		|| TIsDerivedFrom<NodeOwnerType, UStateTreeEditorData>::Value 
-		|| TIsDerivedFrom<NodeOwnerType, FStateTreeTransition>::Value
-		|| TIsDerivedFrom<NodeOwnerType, FStateTreePropertyPathBinding>::Value)
+		(UE::CDerivedFrom<NodeOwnerType, UStateTreeState>
+		|| UE::CDerivedFrom<NodeOwnerType, UStateTreeEditorData>
+		|| UE::CDerivedFrom<NodeOwnerType, FStateTreeTransition>
+		|| UE::CDerivedFrom<NodeOwnerType, FStateTreePropertyPathBinding>)
 		{
 			const FGuid& StructID = InDesc.ID;
 
@@ -693,10 +696,10 @@ void UStateTreeEditorMode::HandleModelBringBindingPathToFocus(const UStateTreeSt
 			if (Index != INDEX_NONE)
 			{
 				// For Property Functions, we directly append the property function node instance to the bound property
-				if constexpr (!TIsDerivedFrom<NodeOwnerType, FStateTreePropertyPathBinding>::Value)
+				if constexpr (!std::is_base_of_v<FStateTreePropertyPathBinding, NodeOwnerType>)
 				{
 					FProperty* NodeProperty;
-					if constexpr (TIsDerivedFrom<NodeOwnerType, UObject>::Value)
+					if constexpr (std::is_base_of_v<UObject, NodeOwnerType>)
 					{
 						NodeProperty = NodeOwnerType::StaticClass()->FindPropertyByName(InNodePropertyName);
 					}

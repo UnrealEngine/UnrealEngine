@@ -32,6 +32,8 @@
 #include "PropertyCustomizationHelpers.h"
 #include "RenderUtils.h"
 
+#include <type_traits>
+
 class IDetailCategoryBuilder;
 class IDetailChildrenBuilder;
 class IDetailLayoutBuilder;
@@ -697,7 +699,7 @@ protected:
 
 	bool IsSkeletalMesh() const
 	{
-		return TIsDerivedFrom<TMeshType, USkeletalMesh>::Value;
+		return std::is_base_of_v<USkeletalMesh, TMeshType>;
 	}
 
 public:

@@ -4,6 +4,8 @@
 #include "SocialToolkit.h"
 #include "Misc/ConfigCacheIni.h"
 
+#include <type_traits>
+
 DECLARE_DELEGATE_TwoParams(FOnQueryCompleted, FName, const TSharedRef<class FSocialQueryBase>&);
 
 class FSocialQueryBase : public TSharedFromThis<FSocialQueryBase>
@@ -42,7 +44,7 @@ public:
 	template <typename OtherQueryT>
 	bool operator==(const TSharedRef<OtherQueryT>& OtherQuery) const
 	{
-		return TIsDerivedFrom<OtherQueryT, TSocialQuery>::IsDerived &&
+		return std::is_base_of_v<TSocialQuery, OtherQueryT> &&
 			OtherQuery->Subsystem == SubsystemType &&
 			OtherQuery->Toolkit == Toolkit;
 	}

@@ -3,7 +3,10 @@
 #pragma once
 
 #include "Concepts/BaseStructureProvider.h"
+#include "Concepts/DerivedFrom.h"
 #include "StructUtils/PropertyBag.h"
+
+#include <type_traits>
 
 class FPropertyBagMapRef : private FScriptMapHelper
 {
@@ -283,7 +286,7 @@ private:
 				return EPropertyBagResult::Success;
 			}
 		}
-		else if (TIsDerivedFrom<T, FSoftObjectPath>::Value && (InDesc.ValueType == EPropertyBagPropertyType::SoftObject || InDesc.ValueType == EPropertyBagPropertyType::SoftClass))
+		else if (std::is_base_of_v<FSoftObjectPath, T> && (InDesc.ValueType == EPropertyBagPropertyType::SoftObject || InDesc.ValueType == EPropertyBagPropertyType::SoftClass))
 		{
 			return EPropertyBagResult::Success;
 		}
@@ -291,7 +294,8 @@ private:
 		return EPropertyBagResult::TypeMismatch;
 	}
 
-	template <typename T, typename TEnableIf<TIsDerivedFrom<std::remove_pointer_t<T>, UObject>::Value>::Type* = nullptr>
+	template <typename T>
+		requires (UE::CDerivedFrom<std::remove_pointer_t<T>, UObject>)
 	static EPropertyBagResult CheckType(FPropertyBagPropertyDesc InDesc, const UObject* InValue)
 	{
 		if (!InDesc.ContainerTypes.IsEmpty())
@@ -344,7 +348,8 @@ private:
 		return EPropertyBagResult::TypeMismatch;
 	}
 
-	template <typename T, typename TEnableIf<TAnd<TNot<TIsEnumClass<T>>, TNot<TModels<CBaseStructureProvider, T>>, TNot<TIsDerivedFrom<std::remove_pointer_t<T>, UObject>>>::Value>::Type* = nullptr>
+	template <typename T>
+		requires (!TIsEnumClass<T>::Value && !TModels_V<CBaseStructureProvider, T> && !UE::CDerivedFrom<std::remove_pointer_t<T>, UObject>)
 	static EPropertyBagResult CheckType(FPropertyBagPropertyDesc InDesc, const T InValue)
 	{
 		if (!InDesc.ContainerTypes.IsEmpty())
@@ -379,7 +384,7 @@ private:
 	template <typename T, typename ReturnType>
 	static ReturnType Call(TFunction<ReturnType(const void*)>&& Func, const FPropertyBagPropertyDesc& InDesc, const T& InValue)
 	{
-		if constexpr (TIsDerivedFrom<T, FSoftObjectPath>::Value || TIsDerivedFrom<std::remove_pointer_t<T>, UObject>::Value)
+		if constexpr (std::is_base_of_v<FSoftObjectPath, T> || std::is_base_of_v<UObject, std::remove_pointer_t<T>>)
 		{
 			if (InDesc.ValueType == EPropertyBagPropertyType::SoftObject || InDesc.ValueType == EPropertyBagPropertyType::SoftClass)
 			{
@@ -393,7 +398,7 @@ private:
 	template <typename T>
 	static void Convert(const FPropertyBagPropertyDesc& InDesc, void* InValue, T& OutValue)
 	{
-		if constexpr (TIsDerivedFrom<std::remove_pointer_t<T>, UObject>::Value)
+		if constexpr (std::is_base_of_v<UObject, std::remove_pointer_t<T>>)
 		{
 			static_assert(std::is_pointer_v<T>);
 
@@ -406,14 +411,14 @@ private:
 				return;
 			}
 		}
-		else if constexpr (TIsDerivedFrom<T, FSoftObjectPath>::Value)
+		else if constexpr (std::is_base_of_v<FSoftObjectPath, T>)
 		{
 			if (InDesc.ValueType == EPropertyBagPropertyType::SoftObject || InDesc.ValueType == EPropertyBagPropertyType::SoftClass)
 			{
 				const FSoftObjectProperty* SoftObjectProperty = CastFieldChecked<FSoftObjectProperty>(InDesc.CachedProperty);
 				check(SoftObjectProperty->PropertyClass);
 
-				if constexpr (TIsDerivedFrom<T, FSoftClassPath>::Value)
+				if constexpr (std::is_base_of_v<FSoftClassPath, T>)
 				{
 					OutValue = FSoftClassPath(SoftObjectProperty->GetPropertyValue(InValue).ToSoftObjectPath().ToString());
 				}
@@ -432,8 +437,8 @@ private:
 	EPropertyBagResult AddPair(const FPropertyBagPropertyDesc& InKeyDesc, const KeyType& InKey, const FPropertyBagPropertyDesc& InValueDesc, const ValueType& InValue)
 	{
 		if constexpr (
-			(TIsDerivedFrom<KeyType, FSoftObjectPath>::Value || TIsDerivedFrom<std::remove_pointer_t<KeyType>, UObject>::Value) &&
-			(TIsDerivedFrom<ValueType, FSoftObjectPath>::Value || TIsDerivedFrom<std::remove_pointer_t<ValueType>, UObject>::Value)
+			(std::is_base_of_v<FSoftObjectPath, KeyType> || std::is_base_of_v<UObject, std::remove_pointer_t<KeyType>>) &&
+			(std::is_base_of_v<FSoftObjectPath, ValueType> || std::is_base_of_v<UObject, std::remove_pointer_t<ValueType>>)
 		)
 		{
 			if ((InKeyDesc.ValueType == EPropertyBagPropertyType::SoftObject || InKeyDesc.ValueType == EPropertyBagPropertyType::SoftClass) &&
@@ -442,14 +447,14 @@ private:
 				return AddPair(InKeyDesc, FSoftObjectPtr(InKey), InValueDesc, FSoftObjectPtr(InValue));
 			}
 		}
-		else if constexpr (TIsDerivedFrom<KeyType, FSoftObjectPath>::Value || TIsDerivedFrom<std::remove_pointer_t<KeyType>, UObject>::Value)
+		else if constexpr (std::is_base_of_v<FSoftObjectPath, KeyType> || std::is_base_of_v<UObject, std::remove_pointer_t<KeyType>>)
 		{
 			if (InKeyDesc.ValueType == EPropertyBagPropertyType::SoftObject || InKeyDesc.ValueType == EPropertyBagPropertyType::SoftClass)
 			{
 				return AddPair(InKeyDesc, FSoftObjectPtr(InKey), InValueDesc, InValue);
 			}
 		}
-		else if constexpr (TIsDerivedFrom<ValueType, FSoftObjectPath>::Value || TIsDerivedFrom<std::remove_pointer_t<ValueType>, UObject>::Value)
+		else if constexpr (std::is_base_of_v<FSoftObjectPath, ValueType> || std::is_base_of_v<UObject, std::remove_pointer_t<ValueType>>)
 		{
 			if (InValueDesc.ValueType == EPropertyBagPropertyType::SoftObject || InValueDesc.ValueType == EPropertyBagPropertyType::SoftClass)
 			{

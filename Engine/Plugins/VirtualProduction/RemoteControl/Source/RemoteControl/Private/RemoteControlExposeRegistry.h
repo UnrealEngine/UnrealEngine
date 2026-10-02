@@ -8,6 +8,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTypeTraits.h"
 
+#include <type_traits>
+
 #include "RemoteControlExposeRegistry.generated.h"
 
 class FArchive;
@@ -85,7 +87,7 @@ public:
 	template <typename EntityType = FRemoteControlEntity>
 	TArray<TSharedPtr<EntityType>> GetExposedEntities()
 	{
-		static_assert(TIsDerivedFrom<EntityType, FRemoteControlEntity>::Value, "EntityType must derive from FRemoteControlEntity.");
+		static_assert(std::is_base_of_v<FRemoteControlEntity, EntityType>, "EntityType must derive from FRemoteControlEntity.");
 		TArray<TSharedPtr<FRemoteControlEntity>> Entities = GetExposedEntities(EntityType::StaticStruct());
 		TArray<TSharedPtr<EntityType>> CastEntities;
 		CastEntities.Reserve(Entities.Num());
@@ -137,7 +139,7 @@ public:
 	template <typename EntityType>
 	TSharedPtr<EntityType> GetExposedEntity(const FGuid& ExposedEntityId)
 	{
-		static_assert(TIsDerivedFrom<EntityType, FRemoteControlEntity>::Value, "EntityType must derive from FRemoteControlEntity.");
+		static_assert(std::is_base_of_v<FRemoteControlEntity, EntityType>, "EntityType must derive from FRemoteControlEntity.");
 		UScriptStruct* EntityStruct = EntityType::StaticStruct();
 		return StaticCastSharedPtr<EntityType>(GetExposedEntity(ExposedEntityId, EntityStruct));
 	}

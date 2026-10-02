@@ -10,6 +10,8 @@
 #include "PoseSearch/PoseSearchMirrorDataCache.h"
 #include "PoseSearch/PoseSearchSchema.h"
 
+#include <type_traits>
+
 struct FAnimNotifyContext;
 class UAnimNotifyState_PoseSearchBase;
 class UPoseSearchDatabase;
@@ -182,7 +184,7 @@ private:
 template <class TAnimNotifyState>
 struct FPoseSearchTimedNotifies
 {
-	static_assert(TIsDerivedFrom<TAnimNotifyState, UAnimNotifyState_PoseSearchBase>::IsDerived, "The template class TAnimNotifyState must be a subclass of UAnimNotifyState_PoseSearchBase.");
+	static_assert(std::is_base_of_v<UAnimNotifyState_PoseSearchBase, TAnimNotifyState>, "The template class TAnimNotifyState must be a subclass of UAnimNotifyState_PoseSearchBase.");
 
 	struct FItem
 	{

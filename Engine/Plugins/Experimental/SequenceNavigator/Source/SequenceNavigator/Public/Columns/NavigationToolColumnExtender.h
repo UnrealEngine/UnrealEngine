@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "NavigationToolDefines.h"
 #include "Templates/UnrealTypeTraits.h"
 
@@ -26,15 +27,13 @@ class FNavigationToolColumn;
 class FNavigationToolColumnExtender
 {
 public:
-	template<typename InColumnType, ENavigationToolExtensionPosition InExtensionPosition, typename InRefColumnType
-		UE_REQUIRES(TIsDerivedFrom<InColumnType, FNavigationToolColumn>::Value && TIsDerivedFrom<InRefColumnType, FNavigationToolColumn>::Value)>
+	template<UE::CDerivedFrom<FNavigationToolColumn> InColumnType, ENavigationToolExtensionPosition InExtensionPosition, UE::CDerivedFrom<FNavigationToolColumn> InRefColumnType>
 	void AddColumn()
 	{
 		AddColumn(MakeShared<InColumnType>(), InExtensionPosition, InRefColumnType::GetStaticTypeName());
 	}
 
-	template<typename InColumnType
-		UE_REQUIRES(TIsDerivedFrom<InColumnType, FNavigationToolColumn>::Value)>
+	template<UE::CDerivedFrom<FNavigationToolColumn> InColumnType>
 	void AddColumn()
 	{
 		AddColumn(MakeShared<InColumnType>(), ENavigationToolExtensionPosition::Before, NAME_None);

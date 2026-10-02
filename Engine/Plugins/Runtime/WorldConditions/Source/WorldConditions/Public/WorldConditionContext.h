@@ -5,6 +5,8 @@
 #include "WorldConditionQuery.h"
 #include "WorldConditionSchema.h"
 
+#include <type_traits>
+
 #define UE_API WORLDCONDITIONS_API
 
 struct FWorldConditionBase;
@@ -104,59 +106,55 @@ struct FWorldConditionContextData
 		return false;
 	}
 	
-	/** Sets context data Struct at location specified by Ref. */
+	/** Sets context data Object or Struct at location specified by Ref. */
 	template <typename T>
-	typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived, bool>::Type SetContextData(const FWorldConditionContextDataRef& Ref, const T* Value)
+	bool SetContextData(const FWorldConditionContextDataRef& Ref, const T* Value)
 	{
 		check(Schema);
 		if (Ref.IsValid())
 		{
-			check(TBaseStructure<T>::Get()->IsChildOf(Schema->GetContextDataDescByRef(Ref)->Struct));
-			Views[Ref.GetIndex()] = FWorldConditionDataView(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(Value), Schema->GetContextDataTypeByRef(Ref));
+			if constexpr (std::is_base_of_v<UObject, T>)
+			{
+				check(Value == nullptr || Value->GetClass()->IsChildOf(Schema->GetContextDataDescByRef(Ref)->Struct));
+				Views[Ref.GetIndex()] = FWorldConditionDataView(Value, Schema->GetContextDataTypeByRef(Ref));
+			}
+			else
+			{
+				check(TBaseStructure<T>::Get()->IsChildOf(Schema->GetContextDataDescByRef(Ref)->Struct));
+				Views[Ref.GetIndex()] = FWorldConditionDataView(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(Value), Schema->GetContextDataTypeByRef(Ref));
+			}
 			return true;
 		}
 		return false;
 	}
 
-	/** Sets context data Object at location specified by Ref. */
+	/** Sets context data Object or Struct at location specified by Name. */
 	template <typename T>
-	typename TEnableIf<TIsDerivedFrom<T, UObject>::IsDerived, bool>::Type SetContextData(const FWorldConditionContextDataRef& Ref, const T* Object)
+	bool SetContextData(const FName Name, const T* Value)
 	{
 		check(Schema);
-		if (Ref.IsValid())
+		const UStruct* Struct = nullptr;
+		if constexpr (std::is_base_of_v<UObject, T>)
 		{
-			check(Object == nullptr || Object->GetClass()->IsChildOf(Schema->GetContextDataDescByRef(Ref)->Struct));
-			Views[Ref.GetIndex()] = FWorldConditionDataView(Object, Schema->GetContextDataTypeByRef(Ref));
-			return true;
+			Struct = T::StaticClass();
 		}
-		return false;
-	}
-
-	/** Sets context data Struct at location specified by Name. */
-	template <typename T>
-	typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived, bool>::Type SetContextData(const FName Name, const T* Value)
-	{
-		check(Schema);
-		const int32 Index = Schema->GetContextDataIndexByName(Name, TBaseStructure<T>::Get());
+		else
+		{
+			Struct = TBaseStructure<T>::Get();
+		}
+		const int32 Index = Schema->GetContextDataIndexByName(Name, Struct);
 		if (Index != INDEX_NONE)
 		{
-			check(TBaseStructure<T>::Get()->IsChildOf(Schema->GetContextDataDescByIndex(Index).Struct));
-			Views[Index] = FWorldConditionDataView(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(Value), Schema->GetContextDataTypeByIndex(Index));
-			return true;
-		}
-		return false;
-	}
-
-	/** Sets context data Object at location specified by Name. */
-	template <typename T>
-	typename TEnableIf<TIsDerivedFrom<T, UObject>::IsDerived, bool>::Type SetContextData(const FName Name, const T* Object)
-	{
-		check(Schema);
-		const int32 Index = Schema->GetContextDataIndexByName(Name, T::StaticClass());
-		if (Index != INDEX_NONE)
-		{
-			check(Object == nullptr || Object->GetClass()->IsChildOf(Schema->GetContextDataDescByIndex(Index).Struct));
-			Views[Index] = FWorldConditionDataView(Object, Schema->GetContextDataTypeByIndex(Index));
+			if constexpr (std::is_base_of_v<UObject, T>)
+			{
+				check(Value == nullptr || Value->GetClass()->IsChildOf(Schema->GetContextDataDescByIndex(Index).Struct));
+				Views[Index] = FWorldConditionDataView(Value, Schema->GetContextDataTypeByIndex(Index));
+			}
+			else
+			{
+				check(TBaseStructure<T>::Get()->IsChildOf(Schema->GetContextDataDescByIndex(Index).Struct));
+				Views[Index] = FWorldConditionDataView(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(Value), Schema->GetContextDataTypeByIndex(Index));
+			}
 			return true;
 		}
 		return false;
@@ -248,7 +246,7 @@ struct FWorldConditionContext
 	template <typename T>
 	typename T::FStateType& GetState(const T& Condition) const
 	{
-		static_assert(TIsDerivedFrom<T, FWorldConditionBase>::IsDerived, "Expecting Conditions to derive from FWorldConditionBase.");
+		static_assert(std::is_base_of_v<FWorldConditionBase, T>, "Expecting Conditions to derive from FWorldConditionBase.");
 		return QueryState.GetStateStruct(Condition).template Get<typename T::FStateType>();
 	}
 
@@ -256,7 +254,7 @@ struct FWorldConditionContext
 	template <typename T>
 	typename T::UStateType& GetState(const T& Condition) const
 	{
-		static_assert(TIsDerivedFrom<T, FWorldConditionBase>::IsDerived, "Expecting Conditions to derive from FWorldConditionBase.");
+		static_assert(std::is_base_of_v<FWorldConditionBase, T>, "Expecting Conditions to derive from FWorldConditionBase.");
 		return *CastChecked<typename T::UStateType>(QueryState.GetStateObject(Condition));
 	}
 

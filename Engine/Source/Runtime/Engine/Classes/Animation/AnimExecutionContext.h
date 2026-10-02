@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
+#include <type_traits>
+
 #include "AnimExecutionContext.generated.h"
 
 struct FAnimationBaseContext;
@@ -82,7 +85,7 @@ public:
 	template<typename OtherContextType>
 	static OtherContextType ConvertToType(const FAnimExecutionContext& InContext, EAnimExecutionContextConversionResult& OutResult)
 	{
-		static_assert(TIsDerivedFrom<OtherContextType, FAnimExecutionContext>::IsDerived, "Argument OtherContextType must derive from FAnimExecutionContext");
+		static_assert(std::is_base_of_v<FAnimExecutionContext, OtherContextType>, "Argument OtherContextType must derive from FAnimExecutionContext");
 		
 		if(TSharedPtr<FData> PinnedData = InContext.Data.Pin())
 		{

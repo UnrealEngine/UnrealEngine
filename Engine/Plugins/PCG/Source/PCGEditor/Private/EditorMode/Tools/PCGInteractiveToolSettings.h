@@ -12,6 +12,9 @@
 #include "PCGComponent.h"
 #include "TickableEditorObject.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
+
+#include <type_traits>
+
 #include "PCGInteractiveToolSettings.generated.h"
 
 namespace UE::PCG::EditorMode::Tool
@@ -133,7 +136,7 @@ public:
 	template<typename T = AActor>
 	T* GetTypedWorkingActor() const
 	{
-		static_assert(TIsDerivedFrom<T, AActor>::IsDerived, "T needs to be derived from AActor.");
+		static_assert(std::is_base_of_v<AActor, T>, "T needs to be derived from AActor.");
 		
 		return Cast<T>(EditActor.Get());
 	}

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Mass/EntityView.h"
 #include "Mass/ExecutionContext.h"
 #include "MassReplicationTypes.h"
@@ -217,8 +218,7 @@ namespace UE::Mass::Replication
 		 * Calls SetBubbleData on the client handler which performs dirty checking.
 		 * Note that the function is a no-op if TReplicationTraits<FReplicatedDataType>::bSkipEntityModification == true.
 		 */
-		template<typename TClientBubbleHandler>
-		requires TIsDerivedFrom<TClientBubbleHandler, IClientBubbleHandlerInterface>::Value
+		template<UE::CDerivedFrom<IClientBubbleHandlerInterface> TClientBubbleHandler>
 		void ModifyEntity(const FMassReplicatedAgentHandle Handle, const int32 EntityIndex, TClientBubbleHandler& ClientBubble)
 		{
 			if constexpr (!TraitsHaveSkipEntityModification<FReplicatedDataType>)
@@ -398,8 +398,7 @@ namespace UE::Mass::Replication
 				}, FragmentHandlers);
 		}
 
-		template<typename TClientBubbleHandler>
-		requires TIsDerivedFrom<TClientBubbleHandler, IClientBubbleHandlerInterface>::Value
+		template<UE::CDerivedFrom<IClientBubbleHandlerInterface> TClientBubbleHandler>
 		void ModifyEntity(const FMassReplicatedAgentHandle Handle, const int32 EntityIndex, TClientBubbleHandler& ClientBubble)
 		{
 			std::apply([Handle, EntityIndex, &ClientBubble](auto&... FragmentHandler)

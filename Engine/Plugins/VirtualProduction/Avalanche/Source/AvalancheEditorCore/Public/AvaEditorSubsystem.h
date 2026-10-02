@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaWorldSubsystemUtils.h"
+#include "Concepts/DerivedFrom.h"
 #include "IAvaEditor.h"
 #include "IAvaEditorExtension.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -18,8 +19,7 @@ class UAvaEditorSubsystem : public UWorldSubsystem, public TAvaWorldSubsystemInt
 public:
 	virtual ~UAvaEditorSubsystem() override = default;
 	
-	template<typename InExtensionType
-		UE_REQUIRES(TIsDerivedFrom<InExtensionType, IAvaEditorExtension>::Value)>
+	template<UE::CDerivedFrom<IAvaEditorExtension> InExtensionType>
 	TSharedPtr<InExtensionType> FindExtension() const
 	{
 		if (TSharedPtr<IAvaEditor> Editor = ActiveEditorWeak.Pin())

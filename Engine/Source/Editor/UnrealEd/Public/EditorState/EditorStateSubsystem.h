@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "EditorSubsystem.h"
 #include "EditorState/EditorState.h"
 #include "EditorState/EditorStateCollection.h"
@@ -24,15 +25,15 @@ public:
 	UNREALED_API virtual void Deinitialize() override;
 
 	/** Register an EditorState type so that it can be captured in the next CaptureEditorState() calls. */
-	template <typename TEditorStateType>
-	static typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, void>::Type RegisterEditorStateType()
+	template <UE::CDerivedFrom<UEditorState> TEditorStateType>
+	static void RegisterEditorStateType()
 	{
 		UEditorStateSubsystem::Get()->RegisterEditorStateType(TEditorStateType::StaticClass());
 	}
 
 	/** Unregister a previously registed EditorState type. */
-	template <typename TEditorStateType>
-	static typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, void>::Type UnregisterEditorStateType()
+	template <UE::CDerivedFrom<UEditorState> TEditorStateType>
+	static void UnregisterEditorStateType()
 	{
 		UEditorStateSubsystem::Get()->UnregisterEditorStateType(TEditorStateType::StaticClass());
 	}

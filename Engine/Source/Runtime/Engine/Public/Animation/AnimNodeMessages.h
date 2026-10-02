@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Templates/UnrealTypeTraits.h"
 
+#include <type_traits>
+
 struct FAnimationUpdateSharedContext;
 struct FAnimationBaseContext;
 struct FAnimNode_Base;
@@ -164,7 +166,7 @@ struct TScopedGraphMessage : FScopedGraphMessage
 	TScopedGraphMessage(const FAnimationBaseContext& InContext, TArgs&&... Args)
 		: FScopedGraphMessage(InContext)
 	{
-		static_assert(TIsDerivedFrom<TGraphMessageType, IGraphMessage>::IsDerived, "Argument TGraphMessageType must derive from IGraphMessage");
+		static_assert(std::is_base_of_v<IGraphMessage, TGraphMessageType>, "Argument TGraphMessageType must derive from IGraphMessage");
 		static_assert(!std::is_same_v<TGraphMessageType, IGraphMessage>, "Argument TGraphMessageType must not be IGraphMessage");
 
 		TSharedRef<TGraphMessageType> Message = MakeShared<TGraphMessageType>(Forward<TArgs>(Args)...);
@@ -186,7 +188,7 @@ struct TOptionalScopedGraphMessage : FScopedGraphMessage
 		: FScopedGraphMessage(InContext)
 		, bCondition(bInCondition)
 	{
-		static_assert(TIsDerivedFrom<TGraphMessageType, IGraphMessage>::IsDerived, "Argument TGraphMessageType must derive from IGraphMessage");
+		static_assert(std::is_base_of_v<IGraphMessage, TGraphMessageType>, "Argument TGraphMessageType must derive from IGraphMessage");
 		static_assert(!std::is_same_v<TGraphMessageType, IGraphMessage>, "Argument TGraphMessageType must not be IGraphMessage");
 
 		if(bInCondition)
@@ -244,7 +246,7 @@ public:
 	template<typename TGraphMessageType>
 	void ForEachMessage(TFunctionRef<EEnumerate(TGraphMessageType&)> InFunction) const
 	{
-		static_assert(TIsDerivedFrom<TGraphMessageType, IGraphMessage>::IsDerived, "Argument TGraphMessageType must derive from IGraphMessage");
+		static_assert(std::is_base_of_v<IGraphMessage, TGraphMessageType>, "Argument TGraphMessageType must derive from IGraphMessage");
 		static_assert(!std::is_same_v<TGraphMessageType, IGraphMessage>, "Argument TGraphMessageType must not be IGraphMessage");
 
 		ForEachMessage(TGraphMessageType::GetStaticTypeName(), [&InFunction](IGraphMessage& InMessage)
@@ -258,7 +260,7 @@ public:
 	template<typename TGraphMessageType>
 	void TopMessage(TFunctionRef<void(TGraphMessageType&)> InFunction) const
 	{
-		static_assert(TIsDerivedFrom<TGraphMessageType, IGraphMessage>::IsDerived, "Argument TGraphMessageType must derive from IGraphMessage");
+		static_assert(std::is_base_of_v<IGraphMessage, TGraphMessageType>, "Argument TGraphMessageType must derive from IGraphMessage");
 		static_assert(!std::is_same_v<TGraphMessageType, IGraphMessage>, "Argument TGraphMessageType must not be IGraphMessage");
 
 		TopMessage(TGraphMessageType::GetStaticTypeName(), [&InFunction](IGraphMessage& InMessage)
@@ -272,7 +274,7 @@ public:
 	template<typename TGraphMessageType>
 	void TopMessageWeakPtr(TFunctionRef<void(TWeakPtr<TGraphMessageType>&)> InFunction)
 	{
-		static_assert(TIsDerivedFrom<TGraphMessageType, IGraphMessage>::IsDerived, "Argument TGraphMessageType must derive from IGraphMessage");
+		static_assert(std::is_base_of_v<IGraphMessage, TGraphMessageType>, "Argument TGraphMessageType must derive from IGraphMessage");
 		static_assert(!std::is_same_v<TGraphMessageType, IGraphMessage>, "Argument TGraphMessageType must not be IGraphMessage");
 
 		TopMessageSharedPtr(TGraphMessageType::GetStaticTypeName(), [&InFunction](TSharedPtr<IGraphMessage>& InMessage)
@@ -287,7 +289,7 @@ public:
 	template<typename TGraphMessageType>
 	bool HasMessage() const
 	{
-		static_assert(TIsDerivedFrom<TGraphMessageType, IGraphMessage>::IsDerived, "Argument TGraphMessageType must derive from IGraphMessage");
+		static_assert(std::is_base_of_v<IGraphMessage, TGraphMessageType>, "Argument TGraphMessageType must derive from IGraphMessage");
 		static_assert(!std::is_same_v<TGraphMessageType, IGraphMessage>, "Argument TGraphMessageType must not be IGraphMessage");
 
 		return HasMessage(TGraphMessageType::GetStaticTypeName());

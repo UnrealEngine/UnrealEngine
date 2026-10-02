@@ -36,7 +36,7 @@
 
 /** Is type DerivedType inherited from BaseType. */
 template<typename DerivedType, typename BaseType>
-struct TIsDerivedFrom
+struct UE_DEPRECATED(6.0, "TIsDerivedFrom has been deprecated, please use std::is_base_of or the UE::CDerivedFrom concept instead.") TIsDerivedFrom
 {
 	// Different size types so we can compare their sizes later.
 	typedef char No[1];

@@ -4,6 +4,7 @@
 
 #include "UObject/Interface.h"
 #include "UObject/ObjectSaveContext.h"
+#include "Concepts/DerivedFrom.h"
 #include "EditorState/EditorStateCollection.h"
 #include "Engine/BookmarkBase.h"
 #include "WorldBookmark.generated.h"
@@ -88,14 +89,14 @@ class UWorldBookmark : public UBookmarkBase
 	/** Get the world associated with a bookmark's asset data. */
 	static FSoftObjectPath GetWorldFromAssetData(const FAssetData& InAssetData);
 
-	template <typename TEditorStateType>
-	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, bool>::Type HasEditorState() const
+	template <UE::CDerivedFrom<UEditorState> TEditorStateType>
+	bool HasEditorState() const
 	{
 		return EditorState.HasState<TEditorStateType>();
 	}
 
-	template <typename TEditorStateType>
-	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, const TEditorStateType*>::Type GetEditorState() const
+	template <UE::CDerivedFrom<UEditorState> TEditorStateType>
+	const TEditorStateType* GetEditorState() const
 	{
 		return EditorState.GetState<TEditorStateType>();
 	}

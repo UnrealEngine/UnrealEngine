@@ -16,6 +16,9 @@
 #include "Retargeter/RetargetOps/OffsetGoalsOp.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
 #include "Retargeter/RetargetOps/ScaleGoalsOp.h"
+
+#include <type_traits>
+
 #include "IKRetargetOpDetails.generated.h"
 
 #define UE_API IKRIGEDITOR_API
@@ -68,7 +71,7 @@ protected:
 	const FName SettingsMemberPropertyName,
 	const TArray<FName>& HiddenProps = {})
 	{
-		static_assert(TIsDerivedFrom<TWrapper, UIKRigStructWrapperBase>::IsDerived,"TWrapper must derive from UIKRigStructWrapperBase");
+		static_assert(std::is_base_of_v<UIKRigStructWrapperBase, TWrapper>,"TWrapper must derive from UIKRigStructWrapperBase");
 
 		UIKRetargeterController* Controller = AssetController;
 		

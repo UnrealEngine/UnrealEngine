@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "ControlFlowNode.h"
 #include "Misc/OptionalFwd.h"
 
@@ -247,8 +248,8 @@ private:
 		}
 	}
 
-	template<typename BindingObjectClassT, typename...ArgsT>
-	void QueueStep_Internal_DeduceBindingObject(const FString& InDebugName, typename TEnableIf<TIsDerivedFrom<BindingObjectClassT, UObject>::IsDerived, BindingObjectClassT*>::Type InBindingObject, ArgsT...Params)
+	template<UE::CDerivedFrom<UObject> BindingObjectClassT, typename...ArgsT>
+	void QueueStep_Internal_DeduceBindingObject(const FString& InDebugName, BindingObjectClassT* InBindingObject, ArgsT...Params)
 	{
 		QueueStep_Internal_UObject<BindingObjectClassT>(InDebugName, InBindingObject, Params...);
 	}

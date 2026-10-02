@@ -9,6 +9,8 @@
 #include "Misc/EnumClassFlags.h"
 #include "MovieSceneSequence.h"
 
+#include <type_traits>
+
 #define UE_API CONTROLRIGEDITOR_API
 
 class UEditorTransformGizmoContextObject;
@@ -57,7 +59,7 @@ public:
 	template<typename SequenceType>
 	void RegisterSequence()
 	{
-		static_assert(TIsDerivedFrom<SequenceType, UMovieSceneSequence>::Value,
+		static_assert(std::is_base_of_v<UMovieSceneSequence, SequenceType>,
 			"The template class SequenceType must be a subclass of UMovieSceneSequence.");
 	
 		UClass* SequenceClass = SequenceType::StaticClass();

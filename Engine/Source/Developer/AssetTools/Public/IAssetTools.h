@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetTypeCategories.h"
+#include "Concepts/DerivedFrom.h"
 #include "CoreMinimal.h"
 #include "Containers/VersePathFwd.h"
 #include "Engine/Blueprint.h"
@@ -479,7 +480,7 @@ public:
 	 *
 	 * You can return null for a factory if you need to skip a given SourceObject.
 	 */
-	template<typename SourceObjectType, typename = typename TEnableIf<TIsDerivedFrom<SourceObjectType, UObject>::Value>::Type>
+	template<UE::CDerivedFrom<UObject> SourceObjectType>
 	void CreateAssetsFrom(TConstArrayView<SourceObjectType*> SourceObjects, UClass* CreateAssetType, const FString& DefaultSuffix, TFunctionRef<UFactory*(SourceObjectType*)> FactoryConstructor, FName CallingContext = NAME_None)
 	{
 		CreateAssetsFrom(TConstArrayView<UObject*>(reinterpret_cast<UObject* const*>(SourceObjects.GetData()), SourceObjects.Num()), CreateAssetType, DefaultSuffix, [FactoryConstructor](UObject* SourceObject){ return FactoryConstructor(Cast<SourceObjectType>(SourceObject)); }, CallingContext);

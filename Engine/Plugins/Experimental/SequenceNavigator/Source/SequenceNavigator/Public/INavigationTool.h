@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
@@ -65,7 +66,7 @@ public:
 	virtual TSharedPtr<INavigationToolView> GetMostRecentToolView() const = 0;
 
 	/** Instantiates a new Item and automatically registers it to the Navigation Tool */
-	template<typename InItemType, typename = typename TEnableIf<TIsDerivedFrom<InItemType, INavigationToolItem>::IsDerived>::Type, typename ...InArgTypes>
+	template<UE::CDerivedFrom<INavigationToolItem> InItemType, typename ...InArgTypes>
 	FNavigationToolViewModelPtr FindOrAdd(const TSharedRef<FNavigationToolProvider>& InProvider, InArgTypes&&... InArgs)
 	{
 		const Sequencer::TViewModelPtr<InItemType> Item = MakeShared<InItemType>(*this, Forward<InArgTypes>(InArgs)...);
@@ -88,7 +89,7 @@ public:
 	}
 
 	/** Tries to find the Item Proxy Factory for the given Item Proxy Type Name */
-	template<typename InItemProxyType, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FNavigationToolItemProxy>::IsDerived>::Type>
+	template<UE::CDerivedFrom<FNavigationToolItemProxy> InItemProxyType>
 	INavigationToolItemProxyFactory* GetItemProxyFactory() const
 	{
 		// First look for the Registry in Navigation Tool
@@ -106,7 +107,7 @@ public:
 	 * then returns an existing item proxy created via the factory, or creates one if there's no existing item proxy
 	 * @returns the Item Proxy created by the Factory. Can be null if no factory was found or if the factory intentionally returns null
 	 */
-	template<typename InItemProxyType, typename = typename TEnableIf<TIsDerivedFrom<InItemProxyType, FNavigationToolItemProxy>::IsDerived>::Type, typename ...InArgTypes>
+	template<UE::CDerivedFrom<FNavigationToolItemProxy> InItemProxyType, typename ...InArgTypes>
 	TSharedPtr<FNavigationToolItemProxy> GetOrCreateItemProxy(const FNavigationToolViewModelPtr& InParentItem, InArgTypes&&... InArgs)
 	{
 		if (!InParentItem.IsValid() || !InParentItem->IsAllowedInTool())
@@ -222,7 +223,7 @@ public:
 	 * This should only be used directly when planning to enqueue multiple actions.
 	 * @see FNavigationTool::EnqueueItemActions
 	 */
-	template<typename InItemActionType, typename = typename TEnableIf<TIsDerivedFrom<InItemActionType, INavigationToolItemAction>::IsDerived>::Type, typename ...InArgTypes>
+	template<UE::CDerivedFrom<INavigationToolItemAction> InItemActionType, typename ...InArgTypes>
 	TSharedRef<InItemActionType> NewItemAction(InArgTypes&&... InArgs)
 	{
 		return MakeShared<InItemActionType>(Forward<InArgTypes>(InArgs)...);
@@ -233,7 +234,7 @@ public:
 	 * Ideal for when dealing with a single action.
 	 * For multiple actions use FNavigationTool::EnqueueItemActions.
 	 */
-	template<typename InItemActionType, typename = typename TEnableIf<TIsDerivedFrom<InItemActionType, INavigationToolItemAction>::IsDerived>::Type, typename ...InArgTypes>
+	template<UE::CDerivedFrom<INavigationToolItemAction> InItemActionType, typename ...InArgTypes>
 	void EnqueueItemAction(InArgTypes&&... InArgs)
 	{
 		EnqueueItemActions({ NewItemAction<InItemActionType>(Forward<InArgTypes>(InArgs)...) });

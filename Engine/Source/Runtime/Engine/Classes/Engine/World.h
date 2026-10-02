@@ -34,6 +34,9 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Engine/ScopedMovementUpdate.h"
 #include "PSOPrecacheFwd.h"
+
+#include <type_traits>
+
 #include "World.generated.h"
 
 #define UE_API ENGINE_API
@@ -4447,7 +4450,7 @@ public:
 	template <typename TSubsystemClass>
 	void ForEachSubsystem(TFunctionRef<void(TSubsystemClass*)> Operation) const
 	{
-		static_assert(TIsDerivedFrom<TSubsystemClass, UWorldSubsystem>::IsDerived, "TSubsystemClass must be derived from UWorldSubsystem");
+		static_assert(std::is_base_of_v<UWorldSubsystem, TSubsystemClass>, "TSubsystemClass must be derived from UWorldSubsystem");
 		return SubsystemCollection.ForEachSubsystem([Operation=MoveTemp(Operation)](UWorldSubsystem* Subsystem){
 			Operation(CastChecked<TSubsystemClass>(Subsystem));
 		}, TSubsystemClass::StaticClass());

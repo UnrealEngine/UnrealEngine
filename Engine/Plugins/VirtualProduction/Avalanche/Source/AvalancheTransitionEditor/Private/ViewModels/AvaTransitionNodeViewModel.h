@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaTransitionViewModel.h"
+#include "Concepts/DerivedFrom.h"
 #include "Extensions/IAvaTransitionGuidExtension.h"
 #include "Misc/Guid.h"
 #include "StateTreeEditorNode.h"
@@ -31,7 +32,7 @@ public:
 
 	const FInstancedStruct* GetNode() const;
 
-	template<typename T = FStateTreeNodeBase UE_REQUIRES(TIsDerivedFrom<T, FStateTreeNodeBase>::Value)>
+	template<UE::CDerivedFrom<FStateTreeNodeBase> T = FStateTreeNodeBase>
 	const T* GetTypedNode() const
 	{
 		if (const FInstancedStruct* Node = GetNode())

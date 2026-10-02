@@ -5,6 +5,8 @@
 #include "ConcertMessageContext.h"
 #include "MessageEndpoint.h"
 
+#include <type_traits>
+
 class IConcertLocalEndpoint;
 
 /** Types of Concert Messages */
@@ -147,7 +149,7 @@ protected:
 template<typename MessageBase, typename MessageType>
 class TConcertMessage : public MessageBase
 {
-	static_assert(TIsDerivedFrom<MessageType, FConcertMessageData>::IsDerived, "TConcertMessage can only be constructed from struct deriving from FConcertMessageData.");
+	static_assert(std::is_base_of_v<FConcertMessageData, MessageType>, "TConcertMessage can only be constructed from struct deriving from FConcertMessageData.");
 public:
 	TConcertMessage(const MessageType& Message)
 		: CreationDate(FDateTime::UtcNow())
@@ -264,7 +266,7 @@ protected:
 template<typename EventType>
 class TConcertEvent : public TConcertMessage<IConcertEvent, EventType>
 {
-	static_assert(TIsDerivedFrom<EventType, FConcertEventData>::IsDerived, "TConcertEvent EventType must derive from FConcertEventData.");
+	static_assert(std::is_base_of_v<FConcertEventData, EventType>, "TConcertEvent EventType must derive from FConcertEventData.");
 public:
 	TConcertEvent(const EventType& Event)
 		: TConcertMessage<IConcertEvent, EventType>(Event)
@@ -280,8 +282,8 @@ public:
 template<typename RequestType, typename ResponseType>
 class TConcertRequest : public TConcertMessage<IConcertRequest, RequestType>
 {
-	static_assert(TIsDerivedFrom<RequestType, FConcertRequestData>::IsDerived, "TConcertRequest RequestType must derive from FConcertRequestData.");
-	static_assert(TIsDerivedFrom<ResponseType, FConcertResponseData>::IsDerived, "TConcertRequest ResponseType must derive from FConcertResponseData.");
+	static_assert(std::is_base_of_v<FConcertRequestData, RequestType>, "TConcertRequest RequestType must derive from FConcertRequestData.");
+	static_assert(std::is_base_of_v<FConcertResponseData, ResponseType>, "TConcertRequest ResponseType must derive from FConcertResponseData.");
 public:
 	TConcertRequest(const RequestType& Request)
 		: TConcertMessage<IConcertRequest, RequestType>(Request)
@@ -352,7 +354,7 @@ private:
 template<typename ResponseType>
 class TConcertResponse : public TConcertMessage<IConcertResponse, ResponseType>
 {
-	static_assert(TIsDerivedFrom<ResponseType, FConcertResponseData>::IsDerived, "TConcertResponse ResponseType must derive from FConcertResponseData.");
+	static_assert(std::is_base_of_v<FConcertResponseData, ResponseType>, "TConcertResponse ResponseType must derive from FConcertResponseData.");
 public: 
 	TConcertResponse(const ResponseType& Response)
 		: TConcertMessage<IConcertResponse, ResponseType>(Response)

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/DerivedFrom.h"
 #include "Filters/IAvaFilterExpressionFactory.h"
 #include "Filters/IAvaFilterSuggestionFactory.h"
 #include "IAvaOutlinerModule.h"
@@ -34,8 +35,7 @@ public:
  	 * @tparam InArgsType Constructor args types if needed
  	 * @param InArgs Additional args passed to the constructor of the filter expression factory if needed
  	 */
-	template<typename InFilterExpressionFactoryType, typename... InArgsType
-			UE_REQUIRES(TIsDerivedFrom<InFilterExpressionFactoryType, IAvaFilterExpressionFactory>::Value)>
+	template<UE::CDerivedFrom<IAvaFilterExpressionFactory> InFilterExpressionFactoryType, typename... InArgsType>
 	void RegisterFilterExpressionFactory(InArgsType&&... InArgs)
 	{
 		RegisterFilterExpressionFactory_Internal(IAvaFilterExpressionFactory::MakeInstance<InFilterExpressionFactoryType>(Forward<InArgsType>(InArgs)...));
@@ -47,8 +47,7 @@ public:
   	 * @tparam InArgsType Constructor args types if needed
   	 * @param InArgs Additional args passed to the constructor of the filter suggestion factory if needed
   	 */
-	template<typename InSuggestionFactoryType, typename... InArgsType
-			UE_REQUIRES(TIsDerivedFrom<InSuggestionFactoryType, IAvaFilterSuggestionFactory>::Value)>
+	template<UE::CDerivedFrom<IAvaFilterSuggestionFactory> InSuggestionFactoryType, typename... InArgsType>
 	void RegisterFilterSuggestionFactory(InArgsType&&... InArgs)
 	{
 		RegisterFilterSuggestionFactory_Internal(IAvaFilterSuggestionFactory::MakeInstance<InSuggestionFactoryType>(Forward<InArgsType>(InArgs)...));

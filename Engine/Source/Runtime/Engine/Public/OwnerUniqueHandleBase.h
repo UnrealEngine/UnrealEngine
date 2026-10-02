@@ -13,6 +13,8 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 
+#include <type_traits>
+
 #include "OwnerUniqueHandleBase.generated.h"
 
 /**
@@ -102,7 +104,7 @@ protected:
 	template <typename TOwner>
 	void Init(TOwner* InOwner, uint32 TOwner::* CounterMember)
 	{
-		static_assert(TIsDerivedFrom<TOwner, UObject>::Value, "TOwner must derive from UObject");
+		static_assert(std::is_base_of_v<UObject, TOwner>, "TOwner must derive from UObject");
 		check(InOwner);
 		Owner = InOwner;
 
@@ -141,10 +143,13 @@ protected:
  * that takes the owner, reads the owner's counter, and writes Handle (via Init) and Owner.
  */
 #define UE_DECLARE_OWNER_UNIQUE_HANDLE(HandleType, OwnerType)                                    \
-	static_assert(TIsDerivedFrom<HandleType, FOwnerUniqueHandleBase>::Value,                     \
-		#HandleType " must derive from FOwnerUniqueHandleBase");                                 \
 	bool UEOpEquals(const HandleType& Other) const                                               \
-		{ return HandleValue == Other.HandleValue && Owner == Other.Owner; }                     \
+	{                                                                                            \
+		/* Checked here rather than at class scope, where HandleType is still incomplete */      \
+		static_assert(std::is_base_of_v<FOwnerUniqueHandleBase, HandleType>,                     \
+			#HandleType " must derive from FOwnerUniqueHandleBase");                             \
+		return HandleValue == Other.HandleValue && Owner == Other.Owner;                         \
+	}                                                                                            \
 	void Invalidate() { *this = HandleType{}; }                                                  \
 	/*                                                                                           \
 	 * GetOwner is a function template to delay the static_asserts.                              \
@@ -155,18 +160,18 @@ protected:
 	{                                                                                            \
 		static_assert(std::is_same_v<TDefaulted, OwnerType>,                                     \
 			"Do not explicitly specify the template argument to GetOwner");                      \
-		static_assert(TIsDerivedFrom<TDefaulted, UObject>::Value,                                \
+		static_assert(std::is_base_of_v<UObject, TDefaulted>,                                    \
 			#OwnerType " must derive from UObject");                                             \
-		static_assert(!TIsDerivedFrom<TDefaulted, USubsystem>::Value,                            \
+		static_assert(!std::is_base_of_v<USubsystem, TDefaulted>,                                \
 			#OwnerType " derives from USubsystem. Subsystems don't migrate between servers. "    \
 			"Use FGloballyUniqueHandleBase instead for subsystem-scoped handles.");              \
-		static_assert(!TIsDerivedFrom<TDefaulted, UGameInstance>::Value,                         \
+		static_assert(!std::is_base_of_v<UGameInstance, TDefaulted>,                             \
 			#OwnerType " derives from UGameInstance. GameInstances don't migrate. "              \
 			"Use FGloballyUniqueHandleBase.");                                                   \
-		static_assert(!TIsDerivedFrom<TDefaulted, UEngine>::Value,                               \
+		static_assert(!std::is_base_of_v<UEngine, TDefaulted>,                                   \
 			#OwnerType " derives from UEngine. UEngine is process-global. "                      \
 			"Use FGloballyUniqueHandleBase.");                                                   \
-		static_assert(!TIsDerivedFrom<TDefaulted, UWorld>::Value,                                \
+		static_assert(!std::is_base_of_v<UWorld, TDefaulted>,                                    \
 			#OwnerType " derives from UWorld. Worlds are per-process. "                          \
 			"Use FGloballyUniqueHandleBase.");                                                   \
 		ensureMsgf(!IsValid() || !Owner.IsExplicitlyNull(),                                      \
