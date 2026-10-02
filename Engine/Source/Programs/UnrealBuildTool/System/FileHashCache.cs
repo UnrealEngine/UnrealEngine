@@ -351,87 +351,81 @@ namespace UnrealBuildTool
 
 		private void InternalWriteFileIfChanged2(bool writtenBefore, Partition? partition, FileItem fileItem, UInt128 newHash, byte[] data, ILogger logger, bool alwaysUpdateTimestamp)
 		{
-			if (IsExistingFileUpToDate(partition, fileItem, newHash, data, alwaysUpdateTimestamp))
+			// Multiple targets can share an intermediate directory (e.g. engine SharedPCH files when generating project files)
+			// and write the same file concurrently. Serialize the compare-and-write per file so a reader hashing the existing
+			// file never collides with a writer (sharing violation), and later writers see the up-to-date file and early out.
+			lock (fileItem)
 			{
-				return;
-			}
-
-			// Same file is written with different content multiple times
-			if (writtenBefore)
-			{
-				logger.Log(_errorOnRewrite ? LogLevel.Error : LogLevel.Warning, "Re-writing a file that was previously written with different content: \"{File}\"", fileItem.Location);
-				_hasErrors = _errorOnRewrite;
-			}
-
-			if (!fileItem.Exists)
-			{
-				if (!fileItem.Directory.Exists)
+				if (IsExistingFileUpToDate(partition, fileItem, newHash, data, alwaysUpdateTimestamp))
 				{
-					DirectoryReference.CreateDirectory(fileItem.Directory.Location);
+					return;
 				}
-			}
-			else if (_backupModifiedFiles)
-			{
-				// Make a copy of old file
-				FileReference backupFile = new($"{fileItem.FullName}.old");
-				try
-				{
-					logger.LogDebug("Updating {File}: contents have changed. Saving previous version to {BackupFile}.", fileItem.Location, backupFile);
-					FileReference.Delete(backupFile);
-					FileReference.Move(fileItem.Location, backupFile);
-				}
-				catch (Exception ex)
-				{
-					logger.LogWarning("Unable to rename {FileItem} to {BackupFile}", fileItem, backupFile);
-					logger.LogDebug(ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(ex));
-				}
-			}
 
-			// When generating solutions there is a tiny chance that we will write the same file at the same time
-			// .. so let's just handle that with retry.
-			int retryIndex = 0;
-			bool isLocked = false;
-			while (true)
-			{
-				try
+				// Same file is written with different content multiple times
+				if (writtenBefore)
 				{
-					using FileStream file = new(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.Read);
-					file.Write(data);
-					if (isLocked)
+					logger.Log(_errorOnRewrite ? LogLevel.Error : LogLevel.Warning, "Re-writing a file that was previously written with different content: \"{File}\"", fileItem.Location);
+					_hasErrors = _errorOnRewrite;
+				}
+
+				if (!fileItem.Exists)
+				{
+					if (!fileItem.Directory.Exists)
 					{
-						Monitor.Exit(fileItem);
+						DirectoryReference.CreateDirectory(fileItem.Directory.Location);
 					}
-					break;
 				}
-				catch (Exception e)
+				else if (_backupModifiedFiles)
 				{
-					if (retryIndex == 20)
+					// Make a copy of old file
+					FileReference backupFile = new($"{fileItem.FullName}.old");
+					try
 					{
-						if (isLocked)
+						logger.LogDebug("Updating {File}: contents have changed. Saving previous version to {BackupFile}.", fileItem.Location, backupFile);
+						FileReference.Delete(backupFile);
+						FileReference.Move(fileItem.Location, backupFile);
+					}
+					catch (Exception ex)
+					{
+						logger.LogWarning("Unable to rename {FileItem} to {BackupFile}", fileItem, backupFile);
+						logger.LogDebug(ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(ex));
+					}
+				}
+
+				// Another process (IDE, another UBT instance) may still have the file open, so retry for a bit.
+				int retryIndex = 0;
+				while (true)
+				{
+					try
+					{
+						using FileStream file = new(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.Read);
+						file.Write(data);
+						break;
+					}
+					catch (Exception e)
+					{
+						if (retryIndex == 20)
 						{
-							Monitor.Exit(fileItem);
+							throw;
 						}
-						throw;
-					}
 
-					if (!isLocked)
-					{
-						logger.LogTrace("Get exception trying to write {Location} ({Message}). Will wait 100ms and try again", fileItem.Location, e.Message);
-						Monitor.Enter(fileItem);
-						isLocked = true;
+						if (retryIndex == 0)
+						{
+							logger.LogTrace("Get exception trying to write {Location} ({Message}). Will wait 100ms and try again", fileItem.Location, e.Message);
+						}
+						Thread.Sleep(100);
+						++retryIndex;
 					}
-					Thread.Sleep(100);
-					++retryIndex;
 				}
-			}
 
-			fileItem.ResetCachedInfo();
+				fileItem.ResetCachedInfo();
 
-			if (partition != null)
-			{
-				FileEntry fileEntry = new() { hash = newHash, lastWriteTimeUtc = fileItem.LastWriteTimeUtc.Ticks, written = true };
-				partition.Files.AddOrUpdate(fileItem, fileEntry, (k,v) => fileEntry);
-				partition.Modified = true;
+				if (partition != null)
+				{
+					FileEntry fileEntry = new() { hash = newHash, lastWriteTimeUtc = fileItem.LastWriteTimeUtc.Ticks, written = true };
+					partition.Files.AddOrUpdate(fileItem, fileEntry, (k,v) => fileEntry);
+					partition.Modified = true;
+				}
 			}
 		}
 
