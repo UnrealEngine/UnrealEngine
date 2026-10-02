@@ -4,6 +4,7 @@
 
 #include "Algo/Count.h"
 #include "Algo/Transform.h"
+#include "Containers/Set.h"
 #include "HAL/IConsoleManager.h"
 #include "MetasoundBuildError.h"
 #include "MetasoundBuilderInterface.h"
@@ -31,6 +32,13 @@ namespace Metasound
 		TEXT("au.metasound.VerboseBuildGraphTraceEvents"),
 		bVerboseTraceEvents,
 		TEXT("Enable additional trace scopes for operator building")
+	);
+
+	static bool bLogConsumerCounts = false;
+	FAutoConsoleVariableRef CVarLogConsumerCounts(
+		TEXT("au.metasound.LogConsumerCounts"),
+		bLogConsumerCounts,
+		TEXT("Log the downstream connection count of every operator output vertex as the graph is built.")
 	);
 
 	namespace OperatorBuilder
@@ -562,6 +570,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Create FOperatorInfos from Nodes
 		TSortedMap<FOperatorID, FGraphOperatorData::FOperatorInfo>& OperatorMap = InOutContext.GraphOperatorData.OperatorMap;
 
+		TSet<const void*> CountedConsumerObjects;
+
 		// Call operator factory for each node.
 		for (const INode* Node : InSortedNodes)
 		{
@@ -639,7 +649,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 
-
 			// Route outputs of operator to downstream operators' VertexData
 			{
 				METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_COND(Metasound::FOperatorBuilder::CreateOperators::RouteOutputs, bVerboseTraceEvents);
@@ -649,6 +658,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					if (const FAnyDataReference* Ref = OperatorInfo.VertexData.GetOutputs().FindDataReference(VertexName))
 					{
+						UE_CLOGF(bLogConsumerCounts, LogMetaSound, Display,
+							"ConsumerCount: %ls.%ls (%ls) feeds %d input(s)",
+							*Node->GetInstanceName().ToString(), *VertexName.ToString(),
+							*Ref->GetDataTypeName().ToString(), OutputRouting.Value.Num());
+
+						// Not gated on the recycle cvar - CanClaim refuses an unset count, killing every fast path.
+						const EDataReferenceAccessType AccessType = Ref->GetAccessType();
+						if ((AccessType == EDataReferenceAccessType::Read || AccessType == EDataReferenceAccessType::Write)
+							&& Ref->GetPredictedConsumers() != INDEX_NONE)
+						{
+							// Two vertices on one object means neither count is the whole story.
+							bool bAlreadyCounted = false;
+							CountedConsumerObjects.Add(Ref->GetRaw(), &bAlreadyCounted);
+
+							Ref->SetPredictedConsumers(bAlreadyCounted ? 0 : OutputRouting.Value.Num());
+						}
+
 						for (const FGraphOperatorData::FVertexDestination& Destination : OutputRouting.Value)
 						{
 							OperatorMap.FindChecked(Destination.OperatorID).VertexData.GetInputs().SetVertex(Destination.VertexName, *Ref);

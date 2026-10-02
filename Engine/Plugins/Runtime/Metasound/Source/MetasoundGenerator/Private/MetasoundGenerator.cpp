@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetasoundGenerator.h"
+#include "DSP/AudioBufferLifetime.h"
 
 #include "AudioParameter.h"
 #include "MetasoundDynamicOperatorTransactor.h"
@@ -25,6 +26,7 @@
 #include "AutoRTFM.h"
 #include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
 #include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
+#include "MetasoundAudioBufferLifetime.h"
 #include "DSP/MultiMono.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 
@@ -363,6 +365,15 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ParameterPackSendAddress = UMetasoundParameterPack::CreateSendAddressFromEnvironment(InInitParams.Environment);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ParameterPackReceiver = FDataTransmissionCenter::Get().RegisterNewReceiver<FMetasoundParameterStorageWrapper>(ParameterPackSendAddress, FReceiverInitParams{ OperatorSettings });
+
+		// Get a pooled table.
+		Audio::FAudioBufferTable* AcquiredTable = GetOrCreateBufferTable(InInitParams.OperatorSettings, AssetPath.GetAssetName());
+		
+		// Override the table on the init params.
+		InInitParams.OperatorSettings.SetAudioBufferTable(AcquiredTable);
+
+		// The builder uses the generator's own settings, not the init params'.
+		OperatorSettings.SetAudioBufferTable(AcquiredTable);
 	}
 
 	bool FMetasoundGenerator::RemoveGraphSetCallback(const FDelegateHandle& Handle)
@@ -403,6 +414,62 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		return false;
+	}
+
+	// The generator reads every graph output itself, so it counts as one more consumer than the builder
+	// saw. Paired with the -1 before an operator goes back to the cache: without that, each reuse ran
+	// SetGraph again and added another.
+	void FMetasoundGenerator::AdjustGraphOutputConsumers(int32 InDelta)
+	{
+		// Every table-capable graph output, not only the ones interleaved every block - side data the host
+		// may fetch counts too. Over-counting only costs a fast path; under-counting lets a row be
+		// claimed while the generator still reads it. Deduped on the object, like the builder does.
+		TSet<const void*> CountedObjects;
+
+		for (const VertexDataPrivate::FOutputBinding& Binding : VertexInterfaceData.GetOutputs())
+		{
+			const FAnyDataReference* OutputRef = Binding.GetDataReference();
+			if (nullptr == OutputRef)
+			{
+				continue;
+			}
+
+			bool bAlreadyCounted = false;
+			CountedObjects.Add(OutputRef->GetRaw(), &bAlreadyCounted);
+			if (bAlreadyCounted)
+			{
+				continue;
+			}
+
+			// Zero means unknown, so leave it alone.
+			const int32 PredictedConsumers = OutputRef->GetPredictedConsumers();
+			if (PredictedConsumers > 0)
+			{
+				OutputRef->SetPredictedConsumers(PredictedConsumers + InDelta);
+			}
+		}
+	}
+
+	Audio::FAudioBufferTable* FMetasoundGenerator::GetOrCreateBufferTable(const FOperatorSettings& InSettings, FName InOwner)
+	{
+		static constexpr int32 ProvisionalNumRows = 64;
+
+		if (BufferTable.IsValid())
+		{
+			return BufferTable.Get();
+		}
+
+		if (!ShouldAudioBuffersUseTable() && !IsExperimentalPluginEnabled())
+		{
+			return nullptr;
+		}
+
+		BufferTable = Audio::FAudioBufferTableRef::Acquire(ProvisionalNumRows, InSettings.GetNumFramesPerBlock(), InOwner);
+
+		UE_LOGF(LogMetaSound, Verbose, "BufferTable: acquired table %llu for '%ls', %d rows of %d frames",
+			static_cast<unsigned long long>(BufferTable->GetTableId()), *InOwner.ToString(), ProvisionalNumRows, InSettings.GetNumFramesPerBlock());
+
+		return BufferTable.Get();
 	}
 
 	void FMetasoundGenerator::SetGraph(TUniquePtr<MetasoundGeneratorPrivate::FMetasoundGeneratorData>&& InData, bool bTriggerGraph)
@@ -515,6 +582,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// The graph operator and graph audio output contain all the values needed
 		// by the sound generator.
+		// Usually a no-op - Init already made the table. Catches paths reaching SetGraph without Init.
+		GetOrCreateBufferTable(InData->OperatorSettings, AssetPath.GetAssetName());
+
 		RootExecuter.SetOperator(MoveTemp(InData->GraphOperator));
 
 
@@ -526,6 +596,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TEXT("MetaSound generator has %d expected channels but no audio output configured (GraphOutputAudio=%d, CatOutput=%s)"),
 			NumChannels, GraphOutputAudio.Num(), GraphCatOutput.IsSet() ? TEXT("set") : TEXT("unset"));
 
+		AdjustGraphOutputConsumers(1);
 
 		GraphAnalyzer = MoveTemp(InData->GraphAnalyzer);
 
@@ -752,7 +823,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Create a scoped timed section for the bulk of the processing...
 			{
 				MetasoundGeneratorPrivate::FBlockRenderScope RuntimelBlockRenderScope(RenderTimer.Get());
-				
+
+				if (BufferTable.IsValid())
+				{
+					BufferTable->RecycleAllRows();
+				}
+
 				LLM_SCOPE_BYTAG(Audio_MetaSound_Generator_Execute);
 				
 				ApplyPendingUpdatesToInputs();
@@ -1166,13 +1242,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// Release graph operator and input data to the cache
 				UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Caching operator %ls", *OperatorPoolID->ToString());
 
+				// Hand back the consumer SetGraph added. Outside the EnvironmentPtr guard below, so an
+				// operator cached without one still leaves its counts as the builder set them.
+				AdjustGraphOutputConsumers(-1);
+
 				// give the operator a chance to reduce its memory footprint before being cached
 				// in the future this should be a conanical phase of an operator's lifecycle (i.e. Reset, Execute, Hybernate)
 				if (EnvironmentPtr.IsValid())
 				{
 					if (IOperator::FResetFunction Reset = GraphOperator->GetResetFunction())
 					{
-						IOperator::FResetParams ResetParams {OperatorSettings, *EnvironmentPtr.Get()};
+						// No table on the way into the cache - this operator is about to outlive the graph
+						// that owns one.
+						FOperatorSettings HibernateSettings = OperatorSettings;
+						HibernateSettings.SetAudioBufferTable(nullptr);
+
+						IOperator::FResetParams ResetParams {HibernateSettings, *EnvironmentPtr.Get()};
 						Reset(GraphOperator.Get(), ResetParams);
 					}
 				}

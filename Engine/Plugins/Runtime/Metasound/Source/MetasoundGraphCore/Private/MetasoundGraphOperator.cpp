@@ -9,6 +9,7 @@
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundGraphAlgoPrivate.h"
 #include "MetasoundOperatorInterface.h"
+#include "MetasoundTrace.h"
 #include "Misc/ReverseIterate.h"
 
 namespace Metasound
@@ -79,14 +80,50 @@ namespace Metasound
 		}
 	}
 
+	namespace GraphOperatorPrivate
+	{
+		// Copies - the per-operator vertex data dies with the constructor's operator state.
+		static void GatherAudioTableHolders(const FInputVertexInterfaceData& InInputs, const FOutputVertexInterfaceData& InOutputs, TSet<const void*>& InOutSeenObjects, TArray<FAnyDataReference>& OutHolders)
+		{
+			auto GatherFrom = [&InOutSeenObjects, &OutHolders](const FAnyDataReference* InRef)
+			{
+				if (InRef == nullptr || !InRef->CanReceiveAudioBufferTable())
+				{
+					return;
+				}
+
+				bool bAlreadySeen = false;
+				InOutSeenObjects.Add(InRef->GetRaw(), &bAlreadySeen);
+				if (!bAlreadySeen)
+				{
+					OutHolders.Add(*InRef);
+				}
+			};
+
+			for (const VertexDataPrivate::FInputBinding& Binding : InInputs)
+			{
+				GatherFrom(Binding.GetDataReference());
+			}
+
+			for (const VertexDataPrivate::FOutputBinding& Binding : InOutputs)
+			{
+				GatherFrom(Binding.GetDataReference());
+			}
+		}
+	}
+
 	FGraphOperator::FGraphOperator(TUniquePtr<DirectedGraphAlgo::FStaticGraphOperatorData> InOperatorState)
 	{
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FGraphOperator::FGraphOperator)
+
 		using namespace DirectedGraphAlgo;
 
 		const int32 NumNodes = InOperatorState->NodeOrder.Num();
 		ExecuteStack.Reserve(NumNodes);
 		PostExecuteStack.Reserve(NumNodes);
 		ResetStack.Reserve(NumNodes);
+
+		TSet<const void*> SeenAudioObjects;
 
 		// Append operators in order.
 		for (const INode* Node: InOperatorState->NodeOrder)
@@ -100,6 +137,12 @@ namespace Metasound
 			FGraphOperatorData::FOperatorInfo* OperatorInfo = InOperatorState->OperatorMap.Find(OperatorID);
 			if (ensureMsgf(OperatorInfo, TEXT("Encountered possible corrupt operator data")))
 			{
+				GraphOperatorPrivate::GatherAudioTableHolders(
+					OperatorInfo->VertexData.GetInputs(),
+					OperatorInfo->VertexData.GetOutputs(),
+					SeenAudioObjects,
+					AudioTableHolders);
+
 				AppendOperator(MoveTemp(OperatorInfo->Operator));
 			}
 		}
@@ -110,6 +153,13 @@ namespace Metasound
 
 		// Copy over vertex data
 		SetVertexInterfaceData(MoveTemp(InOperatorState->VertexData));
+
+		// The graph's own vertices too - that is where a host-visible buffer lives.
+		GraphOperatorPrivate::GatherAudioTableHolders(VertexData.GetInputs(), VertexData.GetOutputs(), SeenAudioObjects, AudioTableHolders);
+		AudioTableHolders.Shrink();
+
+		UE_CLOGF(AudioTableHolders.IsEmpty(), LogMetaSound, Verbose,
+			"BufferTable: graph gathered no audio holders, so Reset will re-point nothing");
 	}
 
 	void FGraphOperator::AppendOperator(FOperatorPtr InOperator)
@@ -196,6 +246,12 @@ namespace Metasound
 
 	void FGraphOperator::Reset(const FGraphOperator::FResetParams& InParams)
 	{
+		// Before any node's Reset, so no node needs delivery code of its own.
+		for (const FAnyDataReference& Holder : AudioTableHolders)
+		{
+			Holder.DeliverAudioBufferTable(InParams.OperatorSettings.GetAudioBufferTable());
+		}
+
 		for (FResetEntry& Entry : ResetStack)
 		{
 			Entry.Reset(InParams);

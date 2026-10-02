@@ -50,6 +50,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return RootGraph->GetOutputNodeWithName(InName);
 	}
 
+	FGraphHandle FNodeTestGraphBuilder::GetRootGraph() const
+	{
+		return RootGraph;
+	}
+
 	FNodeHandle FNodeTestGraphBuilder::AddInput(
 		const FName& InputName,
 		const FName& TypeName,

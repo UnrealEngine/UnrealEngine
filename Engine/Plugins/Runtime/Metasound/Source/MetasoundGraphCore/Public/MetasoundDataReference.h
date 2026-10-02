@@ -21,6 +21,7 @@ namespace Audio
 {
 	// Forward declare
 	class IProxyData;
+	class FAudioBufferTable;
 }
 
 namespace Metasound
@@ -47,6 +48,22 @@ namespace Metasound
 	UE_API FName CreateElementTypeNameFromArrayTypeName(const FName InArrayTypeName);
 
 
+	// By shape, not base class - the CAT types live in the module above this one.
+	template <typename T>
+	concept CReceivesAudioBufferTable = requires(T& InHolder, Audio::FAudioBufferTable* InTable)
+	{
+		InHolder.SetAudioBufferTable(InTable);
+	};
+
+	// Only FAudioBuffer satisfies this today. No return-type constraint, because that needs the <concepts>
+	// library and not every target platform ships it.
+	template <typename T>
+	concept CTracksPredictedConsumers = requires(T& InHolder, int32 InNumConsumers)
+	{
+		InHolder.SetPredictedConsumers(InNumConsumers);
+		InHolder.GetPredictedConsumers();
+	};
+
 	/** A Data Reference Interface.
 	 *
 	 * A parameter references provides information and access to a shared object in the graph.
@@ -69,6 +86,14 @@ namespace Metasound
 
 		/** provides a raw pointer to the storage where the data actually resides. */
 		virtual void* GetRaw() const = 0;
+
+		// Buffer lifetime table delivery
+		virtual bool CanReceiveAudioBufferTable() const { return false; }
+		virtual void DeliverAudioBufferTable(Audio::FAudioBufferTable* InTable) const {}
+		
+		// Predicted consumers
+		virtual int32 GetPredictedConsumers() const { return INDEX_NONE; }
+		virtual void SetPredictedConsumers(int32 InNumConsumers) const {}
 	};
 
 	/** Return the ID of the data reference. */
@@ -328,6 +353,46 @@ namespace Metasound
 		virtual void* GetRaw() const override
 		{
 			return &ObjectReference.Get();
+		}
+
+		virtual bool CanReceiveAudioBufferTable() const override
+		{
+			return CReceivesAudioBufferTable<DataType>;
+		}
+
+		virtual void DeliverAudioBufferTable(Audio::FAudioBufferTable* InTable) const override
+		{
+			if constexpr (CReceivesAudioBufferTable<DataType>)
+			{
+				// This generic path has no opinion on CAT being experimental.
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				ObjectReference.Get().SetAudioBufferTable(InTable);
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			}
+		}
+
+		virtual int32 GetPredictedConsumers() const override
+		{
+			if constexpr (CTracksPredictedConsumers<DataType>)
+			{
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				return ObjectReference.Get().GetPredictedConsumers();
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			}
+			else
+			{
+				return INDEX_NONE;
+			}
+		}
+
+		virtual void SetPredictedConsumers(int32 InNumConsumers) const override
+		{
+			if constexpr (CTracksPredictedConsumers<DataType>)
+			{
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				ObjectReference.Get().SetPredictedConsumers(InNumConsumers);
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			}
 		}
 
 		template<typename QueryType>
@@ -994,6 +1059,30 @@ namespace Metasound
 		{
 			check(DataRefPtr.IsValid());
 			return DataRefPtr->Clone();
+		}
+
+		virtual bool CanReceiveAudioBufferTable() const override
+		{
+			check(DataRefPtr.IsValid());
+			return DataRefPtr->CanReceiveAudioBufferTable();
+		}
+
+		virtual void DeliverAudioBufferTable(Audio::FAudioBufferTable* InTable) const override
+		{
+			check(DataRefPtr.IsValid());
+			DataRefPtr->DeliverAudioBufferTable(InTable);
+		}
+
+		virtual int32 GetPredictedConsumers() const override
+		{
+			check(DataRefPtr.IsValid());
+			return DataRefPtr->GetPredictedConsumers();
+		}
+
+		virtual void SetPredictedConsumers(int32 InNumConsumers) const override
+		{
+			check(DataRefPtr.IsValid());
+			DataRefPtr->SetPredictedConsumers(InNumConsumers);
 		}
 
 		/** Return a raw pointer to the data. */

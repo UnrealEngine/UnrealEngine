@@ -11,6 +11,7 @@
 #include "MetasoundParameterPack.h"
 #include "MetasoundRouter.h"
 #include "MetasoundTrigger.h"
+#include "DSP/AudioBufferLifetime.h"
 #include "MetasoundRenderCost.h"
 #include "MetasoundVertex.h"
 #include "MetasoundVertexData.h"
@@ -164,7 +165,8 @@ namespace Metasound
 		using FOperatorUniquePtr = TUniquePtr<Metasound::IOperator>;
 		using FAudioBufferReadRef = Metasound::FAudioBufferReadRef;
 
-		const FOperatorSettings OperatorSettings;
+		// Not const: Init puts the buffer table on it.
+		FOperatorSettings OperatorSettings;
 
 		/** Create the generator with a graph operator and an output audio reference.
 		 *
@@ -272,6 +274,11 @@ namespace Metasound
 		
 		/** Return the number of audio channels. */
 		UE_API virtual int32 GetNumChannels() const override;
+
+		[[nodiscard]] const Audio::FAudioBufferTable* GetBufferTable() const
+		{
+			return BufferTable.Get();
+		}
 
 		//~ Begin FSoundGenerator
 		UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
@@ -425,6 +432,15 @@ namespace Metasound
 		double RenderTime = 0.0;
 		TUniquePtr<MetasoundGeneratorPrivate::FRenderTimer> RenderTimer;
 		
+	protected:
+		UE_API Audio::FAudioBufferTable* GetOrCreateBufferTable(const FOperatorSettings& InSettings, FName InOwner);
+
+		// Correct only while the +1 in SetGraph and the -1 before caching stay paired.
+		UE_API void AdjustGraphOutputConsumers(int32 InDelta);
+
+		Audio::FAudioBufferTableRef BufferTable;
+
+	private:
 		std::atomic<float> RelativeRenderCost { 1.f };
 	};
 

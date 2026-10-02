@@ -89,6 +89,9 @@ namespace Metasound
 			TArray<FResetEntry> ResetStack;
 			TArray<TUniquePtr<IOperator>> ActiveOperators;
 			FVertexInterfaceData VertexData;
+
+			// Anything that takes a table (AudioBuffer+CAT). Built at construction, delivered at Reset.
+			TArray<FAnyDataReference> AudioTableHolders;
 	};
 }
 

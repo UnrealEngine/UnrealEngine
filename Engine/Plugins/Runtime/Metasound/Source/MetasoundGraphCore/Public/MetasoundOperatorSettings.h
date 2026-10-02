@@ -8,6 +8,11 @@
 
 #define UE_API METASOUNDGRAPHCORE_API
 
+namespace Audio
+{
+	class FAudioBufferTable;
+}
+
 namespace Metasound
 {
 	using FSampleRate = int32;
@@ -88,6 +93,20 @@ namespace Metasound
 				return NumFramesPerBlock;
 			}
 
+			// Non-owning, and whoever sets it owns the lifetime. A pooled table (FAudioBufferTableRef::Acquire)
+			// is never freed, so the pointer stays valid even once the table has moved on to another graph -
+			// FAudioBuffer compares table ids to notice that. A directly constructed table is not pooled, so a
+			// caller setting one of those has to keep it alive longer than every buffer built from these settings.
+			inline Audio::FAudioBufferTable* GetAudioBufferTable() const
+			{
+				return AudioBufferTable;
+			}
+
+			inline void SetAudioBufferTable(Audio::FAudioBufferTable* InAudioBufferTable)
+			{
+				AudioBufferTable = InAudioBufferTable;
+			}
+
 			/** Convert to human readable string. */
 			UE_API FString ToString() const;
 
@@ -114,6 +133,9 @@ namespace Metasound
 			float ActualBlockRate = 1.f;
 
 			int32 NumFramesPerBlock = 0;
+
+			// Not part of this value's identity - the operator pool keys on sample rate and block size.
+			Audio::FAudioBufferTable* AudioBufferTable = nullptr;
 	};
 }
 

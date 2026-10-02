@@ -8,6 +8,8 @@
 #include "MetasoundVertexData.h"
 #include "Templates/UniquePtr.h"
 
+namespace Audio { class FAudioBufferTable; }
+
 namespace Metasound
 {
 	// Forward Declare
@@ -64,6 +66,13 @@ namespace Metasound
 
 			// Map with output vertex name as key, and OperatorID of output node as value.
 			TSortedVertexNameMap<FOperatorID> OutputVertexMap;
+
+			// Every vertex holding table-backed audio, deduplicated.
+			TArray<FAnyDataReference> AudioTableHolders;
+
+			// Set by every dynamic transform and cleared by DeliverAudioBufferTable when it regathers. The
+			// static graph does not use it - FGraphOperator keeps its own holder list.
+			bool bAudioTableHoldersDirty = true;
 		};
 
 		/** FStaticGraphOperatorData contains FGraphOperatorData plus a static ordering
@@ -77,5 +86,9 @@ namespace Metasound
 			// Order of node execution
 			TArray<const INode*> NodeOrder;
 		};
+
+		// Walks the graph audio holders, not every vertex. Rebuilt only after a transform changes
+		// membership.
+		void DeliverAudioBufferTable(FGraphOperatorData& InOutOperatorData, Audio::FAudioBufferTable* InTable);
 	}
 }

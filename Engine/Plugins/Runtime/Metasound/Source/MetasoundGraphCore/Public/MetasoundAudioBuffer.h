@@ -4,6 +4,8 @@
 
 #include "Containers/ArrayView.h"
 #include "DSP/AlignedBuffer.h"
+#include "DSP/AudioBufferLifetime.h"
+#include "MetasoundAudioBufferLifetime.h"
 #include "MetasoundGraphCoreModule.h"
 #include "MetasoundDataReferenceMacro.h"
 #include "MetasoundLog.h"
@@ -62,30 +64,36 @@ namespace Metasound
 			 */
 			FAudioBuffer(const FOperatorSettings& InSettings)
 				: NumSamples(InSettings.GetNumFramesPerBlock())
+				, DeliveredTable(ShouldAudioBuffersUseTable() ? InSettings.GetAudioBufferTable() : nullptr)
 			{
+				// Same check SetAudioBufferTable makes - a returned table issues no handles.
+				checkf(DeliveredTable == nullptr || DeliveredTable->IsActive(),
+					TEXT("Constructing against an audio buffer table that is not active."));
+
 				Buffer.AddZeroed(NumSamples);
 			}
 
 			FAudioBuffer() = default;
 
-			/** The read path. */
-			inline TArrayView<const float> GetView() const
-			{
-				CheckNumUnchanged();
-				return Buffer;
-			}
+			// FGraphOperator calls this at Reset. Construction goes through FOperatorSettings.
+			METASOUNDGRAPHCORE_API void SetAudioBufferTable(Audio::FAudioBufferTable* InAudioBufferTable);
+
+			// Deep copies the samples. Explicit because a memberwise copy would hand two buffers the same row.
+			METASOUNDGRAPHCORE_API FAudioBuffer(const FAudioBuffer& InOther);
+			METASOUNDGRAPHCORE_API FAudioBuffer& operator=(const FAudioBuffer& InOther);
+
+			METASOUNDGRAPHCORE_API TArrayView<const float> GetView() const;
 
 			/** The write path. Separate from GetView() so that intent, rather than the constness of the
 			 *  object, decides whether a caller is treated as a writer. */
-			inline TArrayView<float> GetOrCreateView()
-			{
-				CheckNumUnchanged();
-				return Buffer;
-			}
+			METASOUNDGRAPHCORE_API TArrayView<float> GetOrCreateView();
 
 			UE_METASOUND_DEPRECATED_ACCESSOR(UE_METASOUND_READ_ACCESSOR_MESSAGE)
 			inline const float* GetData() const
 			{
+				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
+				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
+				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
 				CheckNumUnchanged();
 				return Buffer.GetData();
 			}
@@ -93,6 +101,9 @@ namespace Metasound
 			UE_METASOUND_DEPRECATED_ACCESSOR(UE_METASOUND_WRITE_ACCESSOR_MESSAGE)
 			inline float* GetData()
 			{
+				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
+				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
+				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
 				CheckNumUnchanged();
 				return Buffer.GetData();
 			}
@@ -104,9 +115,39 @@ namespace Metasound
 				return NumSamples;
 			}
 
+			// What a node gates its fast path on.
+			[[nodiscard]] METASOUNDGRAPHCORE_API bool IsTableBacked() const;
+
+			inline void SetPredictedConsumers(int32 InPredictedConsumers)
+			{
+				PredictedConsumers = InPredictedConsumers;
+			}
+
+			[[nodiscard]] inline int32 GetPredictedConsumers() const
+			{
+				return PredictedConsumers;
+			}
+
+			METASOUNDGRAPHCORE_API static void Forward(const FAudioBuffer& InSource, FAudioBuffer& InOutDestination);
+
+			METASOUNDGRAPHCORE_API static void ForwardFrom(Audio::FAudioBufferTable& InTable, const Audio::FAudioBufferHandle& InSourceHandle, FAudioBuffer& InOutDestination);
+
+			METASOUNDGRAPHCORE_API static void ForwardTo(const FAudioBuffer& InSource, Audio::FAudioBufferTable& InTable, Audio::FAudioBufferHandle& InOutDestinationHandle);
+
+			METASOUNDGRAPHCORE_API static bool GatherHandlesForWrite(TArrayView<FAudioBuffer* const> InBuffers, Audio::FAudioBufferTable& InTable, Audio::TStackAudioBufferWriteHandles<>& OutHandles);
+
+			METASOUNDGRAPHCORE_API static void GatherHandlesForRead(TArrayView<const FAudioBuffer* const> InBuffers, Audio::TStackAudioBufferHandles<>& OutHandles);
+
+			[[nodiscard]] METASOUNDGRAPHCORE_API static bool CanClaim(const FAudioBuffer& InBuffer);
+
+			METASOUNDGRAPHCORE_API static void Claim(const FAudioBuffer& InSource, FAudioBuffer& InOutDestination);
+
 			UE_METASOUND_DEPRECATED_ACCESSOR(UE_METASOUND_READ_ACCESSOR_MESSAGE)
 			inline operator const Audio::FAlignedFloatBuffer& () const
 			{
+				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
+				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
+				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
 				CheckNumUnchanged();
 				return Buffer;
 			}
@@ -114,6 +155,9 @@ namespace Metasound
 			UE_METASOUND_DEPRECATED_ACCESSOR(UE_METASOUND_WRITE_ACCESSOR_MESSAGE)
 			inline operator Audio::FAlignedFloatBuffer& ()
 			{
+				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
+				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
+				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
 				CheckNumUnchanged();
 				return Buffer;
 			}
@@ -121,6 +165,9 @@ namespace Metasound
 			UE_METASOUND_DEPRECATED_ACCESSOR(UE_METASOUND_READ_ACCESSOR_MESSAGE)
 			inline operator TArrayView<const float> () const
 			{
+				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
+				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
+				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
 				CheckNumUnchanged();
 				return Buffer;
 			}
@@ -128,30 +175,39 @@ namespace Metasound
 			UE_METASOUND_DEPRECATED_ACCESSOR(UE_METASOUND_WRITE_ACCESSOR_MESSAGE)
 			inline operator TArrayView<float> ()
 			{
+				// Inline storage is emptied once a row is bound, so this answers null on a table-backed
+				// buffer while Num() still reports the block size. Use GetView/GetOrCreateView.
+				ensureMsgf(!Handle.IsBound(), TEXT("Legacy accessor on a table-backed MetaSound audio buffer."));
 				CheckNumUnchanged();
 				return Buffer;
 			}
 
-			inline void Zero()
-			{
-				if (Buffer.Num() > 0)
-				{
-					FMemory::Memset(Buffer.GetData(), 0, sizeof(float) * Buffer.Num());
-				}
-			}
+			// Releases the row rather than memsetting - declaring silence stops costing one. Invalidates any
+			// view previously returned by GetView/GetOrCreateView.
+			METASOUNDGRAPHCORE_API void Zero();
 
 		private:
+			// Non-const table from a const buffer: a read still goes through the table. Null once that
+			// table has gone back to the pool.
+			[[nodiscard]] Audio::FAudioBufferTable* GetLiveTable() const;
+
+			[[nodiscard]] Audio::FAudioBufferTable* BindToWritableTable();
 
 			inline void CheckNumUnchanged() const
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
-				UE_CLOGF(NumSamples != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
+				UE_CLOGF(!Handle.IsBound() && NumSamples != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
 #endif
 			}
 
 			Audio::FAlignedFloatBuffer Buffer;
+			Audio::FAudioBufferHandle Handle;
 
 			int32 NumSamples = 0;
+
+			int32 PredictedConsumers = 0;
+
+			Audio::FAudioBufferTable* DeliveredTable = nullptr;
 	};
 
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(FAudioBuffer, METASOUNDGRAPHCORE_API, FAudioBufferTypeInfo, FAudioBufferReadRef, FAudioBufferWriteRef);

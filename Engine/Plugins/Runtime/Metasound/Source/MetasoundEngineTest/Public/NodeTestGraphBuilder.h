@@ -178,6 +178,8 @@ namespace Metasound::Test
 		*/
 		UE_API Frontend::FNodeHandle AddAndConnectDataReferenceOutput(const Frontend::FNodeHandle& NodeToConnect, const FName& OutputName, const FName& TypeName, const FName& NodeName = NAME_None, bool bIsAudioOutput = true);
 
+		UE_API Frontend::FGraphHandle GetRootGraph() const;
+
 		/** 
 		* Call last to create a generator from the graph constructed using the other method. 
 		* 

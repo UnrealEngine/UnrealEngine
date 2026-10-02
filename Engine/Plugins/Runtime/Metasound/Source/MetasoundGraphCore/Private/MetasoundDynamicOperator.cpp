@@ -95,11 +95,17 @@ namespace Metasound
 		void FDynamicOperator::BindInputs(FInputVertexInterfaceData& InOutVertexData)
 		{
 			RebindGraphInputs(InOutVertexData, DynamicOperatorData);
+
+			// Rebinding swaps references without going through a transform, so the holder list is stale too.
+			DynamicOperatorData.bAudioTableHoldersDirty = true;
 		}
 
 		void FDynamicOperator::BindOutputs(FOutputVertexInterfaceData& InOutVertexData)
 		{
 			RebindGraphOutputs(InOutVertexData, DynamicOperatorData);
+
+			// Same as BindInputs - a rebind swaps references without a transform.
+			DynamicOperatorData.bAudioTableHoldersDirty = true;
 		}
 
 		IOperator::FResetFunction FDynamicOperator::GetResetFunction()
@@ -127,7 +133,9 @@ namespace Metasound
 				{
 					if (Transform->IsValid())
 					{
+						// Here rather than in each transform, so a new one cannot forget.
 						(*Transform)->Transform(DynamicOperatorData);
+						DynamicOperatorData.bAudioTableHoldersDirty = true;
 					}
 				}
 			}
@@ -151,6 +159,7 @@ namespace Metasound
 						if (Transform->IsValid())
 						{
 							EDynamicOperatorTransformQueueAction Result = (*Transform)->Transform(DynamicOperatorData);
+							DynamicOperatorData.bAudioTableHoldersDirty = true;
 							if (EDynamicOperatorTransformQueueAction::Fence == Result)
 							{
 								bExecuteFenceIsSet = true;
@@ -183,6 +192,7 @@ namespace Metasound
 					if (Transform.IsSet() && Transform->IsValid())
 					{
 						EDynamicOperatorTransformQueueAction Result = (*Transform)->Transform(DynamicOperatorData);
+						DynamicOperatorData.bAudioTableHoldersDirty = true;
 						if (EDynamicOperatorTransformQueueAction::Fence == Result)
 						{
 							bExecuteFenceIsSet = true;
@@ -232,6 +242,9 @@ namespace Metasound
 		void FDynamicOperator::Reset(const IOperator::FResetParams& InParams)
 		{
 			FlushEnqueuedTransforms();
+
+			DirectedGraphAlgo::DeliverAudioBufferTable(DynamicOperatorData, InParams.OperatorSettings.GetAudioBufferTable());
+
 			for (FResetEntry& Entry : DynamicOperatorData.ResetTable)
 			{
 				Entry.Reset(InParams);

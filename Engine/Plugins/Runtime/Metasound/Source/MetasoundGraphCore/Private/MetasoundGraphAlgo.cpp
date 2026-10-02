@@ -9,6 +9,7 @@
 #include "Containers/Set.h"
 #include "MetasoundLog.h"
 #include "MetasoundNodeInterface.h"
+#include "MetasoundTrace.h"
 #include "MetasoundVertexData.h"
 #include "Templates/Tuple.h"
 
@@ -487,6 +488,74 @@ namespace Metasound
 		FGraphOperatorData::FGraphOperatorData(const FOperatorSettings& InOperatorSettings)
 		: OperatorSettings(InOperatorSettings)
 		{
+		}
+
+		static void GatherAudioTableHolders(const FGraphOperatorData& InOperatorData, TArray<FAnyDataReference>& OutHolders)
+		{
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::DirectedGraphAlgo::GatherAudioTableHolders)
+
+			OutHolders.Reset();
+
+			// A producer's output and every consumer's input all name the same object.
+			TSet<const void*> SeenObjects;
+
+			auto GatherFrom = [&SeenObjects, &OutHolders](const FVertexInterfaceData& InVertexData)
+			{
+				auto GatherRef = [&SeenObjects, &OutHolders](const FAnyDataReference* InRef)
+				{
+					if (InRef == nullptr || !InRef->CanReceiveAudioBufferTable())
+					{
+						return;
+					}
+
+					bool bAlreadySeen = false;
+					SeenObjects.Add(InRef->GetRaw(), &bAlreadySeen);
+					if (!bAlreadySeen)
+					{
+						OutHolders.Add(*InRef);
+					}
+				};
+
+				for (const VertexDataPrivate::FInputBinding& Binding : InVertexData.GetInputs())
+				{
+					GatherRef(Binding.GetDataReference());
+				}
+
+				for (const VertexDataPrivate::FOutputBinding& Binding : InVertexData.GetOutputs())
+				{
+					GatherRef(Binding.GetDataReference());
+				}
+			};
+
+			for (const TPair<FOperatorID, FGraphOperatorData::FOperatorInfo>& Pair : InOperatorData.OperatorMap)
+			{
+				GatherFrom(Pair.Value.VertexData);
+			}
+
+			GatherFrom(InOperatorData.VertexData);
+			OutHolders.Shrink();
+		}
+
+		void DeliverAudioBufferTable(FGraphOperatorData& InOutOperatorData, Audio::FAudioBufferTable* InTable)
+		{
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::DirectedGraphAlgo::DeliverAudioBufferTable)
+
+			// A null table is delivered, not skipped - hibernation uses it to detach every buffer before
+			// the operator outlives the graph that owns one.
+			if (InOutOperatorData.bAudioTableHoldersDirty)
+			{
+				GatherAudioTableHolders(InOutOperatorData, InOutOperatorData.AudioTableHolders);
+				InOutOperatorData.bAudioTableHoldersDirty = false;
+			}
+
+			// The settings travel with the graph data and anything built later reads the table off them,
+			// so they have to move with the holders.
+			InOutOperatorData.OperatorSettings.SetAudioBufferTable(InTable);
+
+			for (const FAnyDataReference& Holder : InOutOperatorData.AudioTableHolders)
+			{
+				Holder.DeliverAudioBufferTable(InTable);
+			}
 		}
 	}
 }
