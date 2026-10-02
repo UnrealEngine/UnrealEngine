@@ -53,6 +53,7 @@ static TAutoConsoleVariable<bool> CVarUpdateMontageSectionIdToPlay(TEXT("Ability
 static TAutoConsoleVariable<bool> CVarReplicateMontageNextSectionId(TEXT("AbilitySystem.ReplicateMontageNextSectionId"), true, TEXT("Apply the replicated next section Id to montages when skipping position replication"));
 static TAutoConsoleVariable<bool> CVarEnsureAbilitiesEndGracefully(TEXT("AbilitySystem.EnsureAbilitiesEndGracefully"), true, TEXT("When shutting down (during ClearAllAbilities) we should check if all GameplayAbilities gracefully ended. This should be disabled if you have NonInstanced abilities that are designed for multiple concurrent executions."));
 static TAutoConsoleVariable<bool> CVarAllowSimulatedMontageRestart(TEXT("AbilitySystem.AllowSimulatedMontageRestart"), true, TEXT("Due to bad lag times, montages may time out on Simulated clients. This variable allows simulated montages to be restarted in such scenarios."));
+static TAutoConsoleVariable<bool> CVarFixCancelAbilitiesOnInstances(TEXT("AbilitySystem.Fix.CancelAbilitiesOnInstances"), true, TEXT("If true, CancelAbilities cancels spawned ability instances directly. Set to false to restore previous CancelAbilitySpec behavior."));
 
 /**
  * Mark the passed-in GA (and any SubObjects) as Garbage
@@ -1329,20 +1330,78 @@ void UAbilitySystemComponent::CancelAbilityHandle(const FGameplayAbilitySpecHand
 void UAbilitySystemComponent::CancelAbilities(const FGameplayTagContainer* WithTags, const FGameplayTagContainer* WithoutTags, UGameplayAbility* Ignore)
 {
 	ABILITYLIST_SCOPE_LOCK();
-	for (FGameplayAbilitySpec& Spec : ActivatableAbilities.Items)
+
+	if (CVarFixCancelAbilitiesOnInstances.GetValueOnGameThread())
 	{
-		if (!Spec.IsActive() || Spec.Ability == nullptr)
+		FGameplayAbilityActorInfo* ActorInfo = AbilityActorInfo.Get();
+		auto CancelAbilityIfNeeded = [ActorInfo, WithTags, WithoutTags, Ignore, this](UGameplayAbility* Ability, FGameplayAbilitySpec& Spec)
+			{
+				if (Ability == nullptr || Ability == Ignore)
+				{
+					return false;
+				}
+
+				const FGameplayTagContainer& AbilityTags = Ability->GetAssetTags();
+				if (WithTags && !AbilityTags.HasAny(*WithTags))
+				{
+					return false;
+				}
+
+				if (WithoutTags && AbilityTags.HasAny(*WithoutTags))
+				{
+					return false;
+				}
+
+				Ability->CancelAbility(Spec.Handle, ActorInfo, Ability->IsInstantiated() ? Ability->GetCurrentActivationInfoRef() : FGameplayAbilityActivationInfo(), !bDestroyActiveStateInitiated);
+				return true;
+			};
+
+		for (FGameplayAbilitySpec& Spec : ActivatableAbilities.Items)
 		{
-			continue;
+			if (!Spec.IsActive() || Spec.Ability == nullptr)
+			{
+				continue;
+			}
+
+			bool bDirtySpec = false;
+			if (Spec.Ability->GetInstancingPolicy() != EGameplayAbilityInstancingPolicy::NonInstanced)
+			{
+				// We need to cancel spawned instance, not the CDO
+				TArray<UGameplayAbility*> AbilitiesToCancel = Spec.GetAbilityInstances();
+				for (UGameplayAbility* InstanceAbility : AbilitiesToCancel)
+				{
+					bDirtySpec = CancelAbilityIfNeeded(InstanceAbility, Spec) || bDirtySpec;
+				}
+			}
+			else
+			{
+				// Try to cancel the non instanced, this may not necessarily work
+				bDirtySpec = CancelAbilityIfNeeded(Spec.Ability, Spec);
+			}
+
+			if (bDirtySpec)
+			{
+				MarkAbilitySpecDirty(Spec);
+			}
 		}
-
-		const FGameplayTagContainer& AbilityTags = Spec.Ability->GetAssetTags();
-		bool WithTagPass = (!WithTags || AbilityTags.HasAny(*WithTags));
-		bool WithoutTagPass = (!WithoutTags || !AbilityTags.HasAny(*WithoutTags));
-
-		if (WithTagPass && WithoutTagPass)
+	}
+	else
+	{
+		for (FGameplayAbilitySpec& Spec : ActivatableAbilities.Items)
 		{
-			CancelAbilitySpec(Spec, Ignore);
+			if (!Spec.IsActive() || Spec.Ability == nullptr)
+			{
+				continue;
+			}
+
+			const FGameplayTagContainer& AbilityTags = Spec.Ability->GetAssetTags();
+			bool WithTagPass = (!WithTags || AbilityTags.HasAny(*WithTags));
+			bool WithoutTagPass = (!WithoutTags || !AbilityTags.HasAny(*WithoutTags));
+
+			if (WithTagPass && WithoutTagPass)
+			{
+				CancelAbilitySpec(Spec, Ignore);
+			}
 		}
 	}
 }
