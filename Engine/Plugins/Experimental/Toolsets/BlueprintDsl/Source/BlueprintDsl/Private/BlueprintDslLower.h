@@ -1,0 +1,401 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "BlueprintDslOps.h"
+#include "GraphDsl/DslCommentHeader.h"
+#include "GraphDsl/DslForm.h"
+#include "GraphDsl/DslNames.h"
+#include "GraphDsl/GraphDslLowerKit.h"
+
+class UEdGraph;
+class UEdGraphNode;
+
+namespace UE::GraphDsl::BlueprintDsl
+{
+	enum class EBpAnchorKind : uint8; // BlueprintDslShared.h
+
+	/** Lower decoded forms into a Blueprint graph. The first failure stops mutation and rolls
+	 *  back the graph; comments in unsupported positions produce warnings. */
+	class FBlueprintDslLower
+	{
+	public:
+		struct FSetup
+		{
+			FBlueprintDslOps* Ops = nullptr;
+			UEdGraph* Graph = nullptr;
+			bool bWithDeleteNode = false;
+			bool bWithCommentBoxes = false;
+			bool bWithNotes = false;
+			bool bWithPurity = false;
+			bool bWithGrowPin = false;
+			bool bWithCreateDelegate = false;
+		};
+
+		explicit FBlueprintDslLower(const FSetup& InSetup);
+
+		// Forms must contain decoded symbols. Failure rolls back when snapshots are enabled.
+		bool LowerForms(const TArray<FDslForm>& Forms, const FString& EntryName, FGraphDslError& OutError);
+
+		/** (entry node, position) for each entry this lower touched, so the caller can
+		 *  restore positions after compiling. */
+		TArray<TPair<UEdGraphNode*, FIntPoint>> PlacedEntries;
+
+		// A scoped write needs whole-document lowering because it overlaps another entry.
+		bool bScopedEntryOverlap = false;
+
+		// Object paths of nodes with an authored :!pos (the layout pass leaves these in place).
+		TSet<FString> AuthoredPosPaths;
+
+		// Non-fatal metadata and dropped-comment warnings from a successful lower.
+		TArray<FString> Warnings;
+
+	private:
+		using FBindings = TMap<FDslName, FBlueprintDslPinRef>;
+
+		struct FLowerCtx
+		{
+			TArray<FBlueprintDslPinRef> PendingExec;
+			TOptional<FBlueprintDslPinRef> BreakPin;
+		};
+
+		struct FStmtItem
+		{
+			bool bHeader = false;
+			FDslCommentHeader Header;
+			FDslForm Stmt;
+			FString Note;
+		};
+
+		// A comment header whose box is still collecting the nodes created after it.
+		struct FOpenGroup
+		{
+			FDslCommentHeader Header;
+			TSet<FString> PrePaths;
+			TSet<UEdGraphNode*> PreOwned;
+		};
+
+		// State needed for rollback and stale-node cleanup.
+		struct FGraphSnapshot
+		{
+			TSet<FString> PreExistingPaths;
+			struct FStablePinRef
+			{
+				FString NodePath;
+				int32 IndexId = 0;
+				bool bIsInput = true;
+			};
+			struct FExecConnection
+			{
+				FString SrcNodePath;
+				FString SrcPinName;
+				TArray<FStablePinRef> Targets;
+			};
+			TArray<FExecConnection> Connections;
+			struct FAnchorPinValue
+			{
+				FString NodePath;
+				int32 IndexId = 0;
+				FString Value;
+			};
+			TArray<FAnchorPinValue> AnchorPinValues;
+			TSet<FString> PreExistingCommentPaths;
+		};
+
+		void Fail(FName ErrorCode, EGraphDslErrorKind Kind, const FString& Message, int32 Line = 0);
+		/** A Schema-kind Fail carrying the offending node's schema block (rendered from its
+		 *  live info via NodeSchemaText) so the model can correct the call. */
+		void FailSchema(FName ErrorCode, const FString& Message, const FBlueprintDslNodeInfo& Info, int32 Line = 0);
+		bool Failed() const { return bFailed; }
+		/** The per-statement wrap: '\n  in: <form>' once, and the statement's line stamped
+		 *  onto the failure when it has none. */
+		void WrapStmtContext(const FDslForm& Stmt);
+		void WrapEntryContext(const FString& Head, const FString& Name);
+
+		UEdGraphNode* OpCreateNode(const FString& TypeId, FIntPoint Position);
+		void OpConnect(const FBlueprintDslPinRef& OutPin, const FBlueprintDslPinRef& InPin);
+		void OpDisconnect(const FBlueprintDslPinRef& OutPin, const FBlueprintDslPinRef& InPin);
+		void OpSetPinValue(const FBlueprintDslPinRef& Pin, const FString& Value);
+		// True when the pin was retyped to hold Value, which reshapes the owning node.
+		bool OpRetypePinForValue(const FBlueprintDslPinRef& Pin, const FString& Value, const UScriptStruct* Struct = nullptr);
+		// True when a variable accessor's target pin is now visible, which reshapes the node.
+		bool OpExposeAccessorTarget(UEdGraphNode* Node);
+		// Re-check a node's pin defaults against the types its pins ended up with.
+		void OpRevalidateNodeDefaults(UEdGraphNode* Node);
+		FBlueprintDslNodeInfo OpNodeInfo(UEdGraphNode* Node);
+		TArray<UEdGraphNode*> OpGetNodes();
+		void OpDeleteNode(UEdGraphNode* Node);
+		bool OpSetPurity(UEdGraphNode* Node, bool bPure);
+
+		/** Parses positional or member-qualified bind targets. OutMembers is empty for a positional
+		 *  target; malformed targets record a failure and return false. */
+		bool ParseBindTargets(const FDslForm& Target, TArray<FString>& OutNames, TArray<FString>& OutMembers);
+
+		// Reshapes the node to show exactly the named members and returns its updated pin info.
+		FBlueprintDslNodeInfo ApplyBoundMembers(const FBlueprintDslNodeInfo& Info, const TArray<FString>& Members);
+
+		// Binds each local name to its named member output, independent of pin order.
+		void BindTargetsByMember(const FBlueprintDslNodeInfo& Info, const TArray<FString>& Names,
+			const TArray<FString>& Members, FBindings& Bindings);
+
+		// True when the node has that member; a change to its visibility reshapes the node.
+		bool OpSetOptionalPinShown(UEdGraphNode* Node, const FString& MemberName, bool bShown);
+		// Every member the node can show a pin for, in declaration order.
+		TArray<FString> OpOptionalPinNames(UEdGraphNode* Node);
+		bool OpGrowNodePin(UEdGraphNode* Node);
+		void OpAddSwitchPin(UEdGraphNode* Node);
+		// True when the node's cases were named; false means grow anonymous pins instead.
+		bool OpSetSwitchCaseNames(UEdGraphNode* Node, const TArray<FString>& CaseNames);
+		void OpSetNodeNote(UEdGraphNode* Node, const FString& Text);
+		void OpSetNodeNotePinned(UEdGraphNode* Node, bool bPinned);
+		UEdGraphNode* OpAddCommentBox(const FString& Text, const TArray<UEdGraphNode*>& Nodes);
+		void OpRemoveCommentBox(UEdGraphNode* Box);
+		TArray<UEdGraphNode*> OpListCommentBoxes();
+		void OpSetCommentColor(UEdGraphNode* Box, const FLinearColor& Color);
+		void OpSetCommentFontSize(UEdGraphNode* Box, int32 FontSize);
+		void OpSetCreateDelegateEvent(UEdGraphNode* Node, const FString& FunctionName);
+		TArray<UEdGraphNode*> OpNodesInCommentBox(UEdGraphNode* Box);
+
+		UEdGraphNode* Create(const FString& TypeId, EBpMemberOpKind MemberKind = EBpMemberOpKind::CallOrGet,
+			bool bExplicitTarget = false);
+		TOptional<FBlueprintDslPinRef> MakeLiteralPin(const FDslForm& Value, FLowerCtx& Ctx);
+		/** A literal that waits for the node's other wiring: a wildcard pin has no type until a
+		 *  connection gives it one, and splitting a by-ref pin would shift the indices of the
+		 *  pins after it. */
+		struct FDeferredLiteral
+		{
+			UEdGraphNode* Node = nullptr;
+			FString PinName;
+			FDslForm Value;
+		};
+		void DrainDeferredLiterals(bool bForce);
+
+		/** After wiring completes, revalidate defaults against final pin types and remove custom
+		 *  events the engine generated implicitly. Neither can be identified safely during creation. */
+		void ReconcileAfterLower();
+
+		// True for a Kismet custom-event node, judged by node class rather than type id.
+		bool IsCustomEventNode(UEdGraphNode* Node);
+
+		// Nodes explicitly created by this run, excluding engine-generated side effects.
+		TSet<TObjectPtr<UEdGraphNode>> RunCreatedNodes;
+
+		// Custom events present before the run; these are never this run's to remove.
+		TSet<TObjectPtr<UEdGraphNode>> PreexistingCustomEvents;
+
+		/** Nodes this run wrote a pin default on. Nodes, not pin references: a reference's index
+		 *  drifts exactly when a node reshapes, which is the case this exists to catch. */
+		TSet<TObjectPtr<UEdGraphNode>> RunValuedNodes;
+		static TOptional<FBlueprintDslPinRef> ExecOut(const FBlueprintDslNodeInfo& Info, const FString& Name);
+		/** Connect the pending exec sources to the node's exec input: its first one, or the one
+		 *  ':!via' names. A named input the node lacks fails. */
+		bool WireExec(const FBlueprintDslNodeInfo& Info, FLowerCtx& Ctx, const FString& ViaPin = FString());
+		TOptional<FBlueprintDslPinRef> GrowExecOut(UEdGraphNode* Node, FBlueprintDslNodeInfo& Info, const FString& PinName);
+
+
+		/**
+		 * Resolve an anchored head to a timeline or add-component node with the same
+		 * case-sensitive AnchorNodeName. Anchors must already exist. Timeline arrivals may
+		 * share one node, while each add-component statement claims a different node. The
+		 * first configured claim removes existing links but preserves links created earlier
+		 * in this lowering run.
+		 */
+		UEdGraphNode* ClaimAnchorNode(EBpAnchorKind Kind, const FString& AnchorName, const FString& TypeId);
+		void SeverAnchorLinks(UEdGraphNode* Node);
+		void WireWithPre(const FDslForm& Expr, const FBlueprintDslPinInfo& Pin, const TOptional<FBlueprintDslPinRef>& PreOut, FBindings& Bindings, FLowerCtx& Ctx);
+		void WireCondition(const FBlueprintDslNodeInfo& Info, const FDslForm& Cond, FBindings& Bindings, const TOptional<FBlueprintDslPinRef>& PreOut);
+
+
+		// Consumer pins are resolved by name because reshaping can change their indices.
+		struct FPendingStaleWire
+		{
+			UEdGraphNode* DstNode = nullptr;
+			FString DstPinName;
+			FString Qualifier;
+			FString Name;
+			FString OwnerEntryKey;
+			int32 Line = 0;
+		};
+		struct FStaleSource
+		{
+			UEdGraphNode* Node = nullptr;
+			FString PinName;
+			bool bAmbiguous = false;
+		};
+
+		// Register a local binding and retain it for later (stale ...) references.
+		void RegisterBinding(FBindings& Bindings, const FString& Name, const FBlueprintDslPinRef& Pin);
+		/** Validate a (stale ...) reference's shape and queue it against the destination pin.
+		 *  Owns the reference's dropped-comment warnings. */
+		void RecordStaleWire(const FDslForm& Form, const FBlueprintDslPinInfo& DstPin);
+		/** Resolve deferred cross-scope wires. A scoped write requests whole-document lowering
+		 *  when its target cannot be resolved locally. */
+		void ResolveStaleWires(bool bScopedWrite);
+
+
+		// A (goto ...) whose sources and target resolve after every statement has lowered.
+		struct FPendingGotoWire
+		{
+			struct FSrc
+			{
+				UEdGraphNode* Node = nullptr;
+				// Pin names survive reshaping; indices do not.
+				FString PinName;
+			};
+			TArray<FSrc> Sources;
+			FString Label;
+			// The ':!via' exec-input name on the target; empty selects its first exec input.
+			FString PinName;
+			int32 Line = 0;
+		};
+
+		// Record a ':!label' against the statement's node. Labels are unique within the graph.
+		void RegisterLabel(UEdGraphNode* Node, const FString& Name, int32 Line);
+		/** Strip the ':!label' and ':!via' pairs off a control statement into PendingStmtLabel and
+		 *  PendingStmtVia; the statement handler consumes them once its node exists. */
+		FDslForm StripStmtMeta(const FDslForm& Form);
+		// Registers the pending label against the node and returns the pending ':!via' pin.
+		FString ConsumeStmtMeta(UEdGraphNode* Node);
+		// Queue a (goto Label) statement; it drains the pending execution sources.
+		void ProcessGoto(const FDslForm& Form, FLowerCtx& Ctx);
+		// Wire queued gotos once every labeled statement's node exists.
+		void ResolveGotoWires();
+
+		/** Verify a declarative (params ...) section. Missing pins fail; metadata mismatches
+		 *  warn because parameters cannot yet be created or changed from text. */
+		void VerifyParamsSection(const FDslForm& ParamsForm, const FString& EntryHead,
+			const FString& EntryName, const TMap<FDslName, const FBlueprintDslPinInfo*>& DataPins);
+
+		UEdGraphNode* FindEntryNode(const FString& Name);
+		TSet<FString> ReachableNodePaths(UEdGraphNode* StartNode);
+		bool OtherEntryIn(const TSet<FString>& SubgraphPaths, UEdGraphNode* Target);
+		TSet<FString> OwnedBoxPaths(const TSet<FString>& NodePaths);
+		TArray<UEdGraphNode*> CommentBoxMembers(UEdGraphNode* Box);
+		UEdGraphNode* FindReturnNode();
+
+		// Only the outer statement receives StmtNote.
+		void WireArg(const FDslForm& Src, const FBlueprintDslPinInfo& Pin, FBindings& Bindings, FLowerCtx& Ctx);
+		// A value form on a by-ref struct pin: split the pin and write its members.
+		void WireByRefStruct(const FDslForm& Src, const FBlueprintDslPinInfo& Pin, FLowerCtx& Ctx);
+		// A literal on a by-ref pin: a MakeLiteral node supplies the wire K2 requires.
+		void WireByRefLiteral(const FDslForm& Src, const FBlueprintDslPinInfo& Pin, FLowerCtx& Ctx);
+		/** SelectedOutput names the one output a (.Name ...) selector will read; a cast whose impure
+		 *  form lacks it becomes pure before its exec pins would be wired. */
+		FBlueprintDslNodeInfo CreateCallNode(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const TArray<FString>* BindNames = nullptr, const FString* StmtNote = nullptr, EBpMemberOpKind MemberKind = EBpMemberOpKind::CallOrGet, const FString* SelectedOutput = nullptr);
+		TOptional<FBlueprintDslPinRef> EvalExpr(const FDslForm& Expr, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
+		TOptional<FBlueprintDslPinRef> EvalNodeCall(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
+		static void SplitMetaArgs(const FDslForm& Form, FDslForm& OutClean, TMap<FDslName, FDslForm>& OutMeta);
+		/** Takes the annotations wiring consumes off the call's metadata (:!via and the container
+		 *  terminal types), so they never reach ApplyMetaArgs. False on a malformed or repeated value. */
+		bool TakeWiringMeta(TMap<FDslName, FDslForm>& MetaArgs, const FString& TypeId, TOptional<FString>& OutVia,
+			TOptional<FString>& OutElementType, TOptional<FString>& OutValueType);
+		/** Types a wildcard terminal half from its operands when they are all literals of one
+		 *  kind, the type a literal spells. True when the node was retyped. */
+		bool RetypeFromLiterals(UEdGraphNode* Node, const TArray<const FDslForm*>& Forms, bool bValueHalf);
+		// bAllowEvent is true only for node calls that can create a delegate.
+		void ApplyMetaArgs(UEdGraphNode* Node, const TMap<FDslName, FDslForm>& MetaArgs, const FString& ContextTypeId, bool bAllowEvent);
+		void ApplyStmtNote(UEdGraphNode* Node, const FString* StmtNote);
+		TOptional<FBlueprintDslPinRef> EvalBinop(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
+		// The scalar category an operand brings to an operator; Unknown for a neutral int literal.
+		EBpPinCategory OperandCategory(const FDslForm& Arg, const FBlueprintDslPinRef& Source);
+		// The live pin a source reference names, or null when the node cannot be read.
+		const FBlueprintDslPinInfo* SourcePinInfo(const FBlueprintDslPinRef& Src, FBlueprintDslNodeInfo& OutInfo);
+		TOptional<FBlueprintDslPinRef> EvalComponentAccess(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
+		/** '(.Name expr)' outside the component table: select the named output pin of the
+		 *  operand's node. No node is created. */
+		TOptional<FBlueprintDslPinRef> EvalPinSelect(const FString& Attr, const FDslForm& Clean, const TMap<FDslName, FDslForm>& MetaArgs, FBindings& Bindings, FLowerCtx& Ctx);
+		TOptional<FBlueprintDslPinRef> EvalSelect(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
+		TOptional<FBlueprintDslPinRef> EvalNot(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
+		/** (delegate EntryName): the named entry's OutputDelegate pin. No node is created; the
+		 *  reference resolves through FindEntryNode (pass 1 created every written entry, and
+		 *  an entry kept from before the write is already live in the graph). */
+		TOptional<FBlueprintDslPinRef> EvalDelegateRef(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx);
+
+		void ExtractStmtNote(FStmtItem& Item);
+		/** Warn once per comment attached to Form. Used where a comment has no meaning
+		 *  (expression positions, top-level entry forms) so the author learns why it is
+		 *  missing from the next read. Reason completes "comment "; ..." <Reason>". */
+		void WarnDroppedComments(const FDslForm& Form, const TCHAR* Reason);
+		TArray<FStmtItem> PrepareStmtItems(const TArray<FDslForm>& Stmts);
+		/** Anchors a run has taken ownership of: a timeline once an arrival configures it, an
+		 *  add-component node once any statement claims it (each claims exactly one). */
+		TSet<UEdGraphNode*> OwnedAnchors();
+		// Boxes the nodes a run created since PrePaths plus the anchors it has owned since PreOwned.
+		void FinishCommentBox(const FString& Label, const TOptional<FLinearColor>& Color, int32 FontSize,
+			const TSet<FString>& PrePaths, const TSet<UEdGraphNode*>& PreOwned);
+		void ProcessStmts(const TArray<FDslForm>& Stmts, FBindings& Bindings, FLowerCtx& Ctx);
+		void ProcessBind(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
+		void ProcessReturn(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx);
+		void ProcessIf(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx);
+		void ProcessFor(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx);
+		void ProcessLoopBody(const TOptional<FBlueprintDslPinRef>& BodyOut, const TOptional<FBlueprintDslPinRef>& DoneOut,
+			const FString& VarName, const TOptional<FBlueprintDslPinRef>& VarPin,
+			const FString& IdxName, const TOptional<FBlueprintDslPinRef>& IdxPin, const FBlueprintDslNodeInfo& Info,
+			const TArray<FDslForm>& BodyStmts, FBindings& Bindings, bool bHasBreak, FLowerCtx& Ctx);
+		void ProcessForRange(const FString& VarName, const FDslForm& RangeForm, const TArray<FDslForm>& BodyStmts, FBindings& Bindings, FLowerCtx& Ctx);
+		void ProcessForEach(const FString& VarName, const FString& IdxName, const FDslForm& IterExpr, const TArray<FDslForm>& BodyStmts, FBindings& Bindings, FLowerCtx& Ctx);
+		void ProcessWhile(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx);
+		void ProcessSwitch(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx);
+
+		/** Lowers a then-less entry's body: leading (:`Pin` ...) sections wire the entry's
+		 *  exec outputs, and trailing statements join the sections' dangling ends. */
+		void ProcessSectionedEntryBody(const TArray<FDslForm>& BodyStmts,
+			const FBlueprintDslNodeInfo& EventInfo, FBindings& Bindings, FLowerCtx& Ctx);
+
+		void BuildSnapshot(FGraphSnapshot& OutSnapshot);
+		void RollbackSnapshot(const FGraphSnapshot& Snapshot);
+		void DeleteStale(const FGraphSnapshot& Snapshot, const TSet<FString>* RestrictPaths);
+		void DeleteStaleComments(const FGraphSnapshot& Snapshot, const TSet<FString>* RestrictBoxPaths);
+
+		FSetup Setup;
+		bool bFailed = false;
+		// Structured first failure; Diags also writes non-fatal messages to Warnings.
+		FGraphDslError FirstError;
+		FLowerDiagnostics Diags{ FirstError, Warnings };
+		TArray<TPair<UEdGraphNode*, FString>> DeferredCreateDelegate;
+		TArray<FDeferredLiteral> DeferredLiterals;
+		bool bDraining = false;
+		TSet<UEdGraphNode*> ClaimedAnchors;
+		TSet<UEdGraphNode*> SeveredAnchors;
+		// Shared by nested statement lists so a header inside a body can close an outer box.
+		TArray<FOpenGroup> OpenGroups;
+		/** Every connection OpConnect made this run ("src-path|src-idx|dst-path|dst-idx"):
+		 *  SeverAnchorLinks must not undo a sibling statement's fresh wiring. */
+		TSet<FString> RunMadeLinks;
+		TMap<FString, TMap<FDslName, FStaleSource>> StaleLedgers;
+		FString CurrentLedgerKey;
+		TArray<FPendingStaleWire> PendingStaleWires;
+		// Label name -> the labeled statement's node.
+		TMap<FDslName, UEdGraphNode*> Labels;
+		TArray<FPendingGotoWire> PendingGotoWires;
+		/** Labels some (goto ...) enters through a loop's Break input: the loop needs its
+		 *  break-capable node even when its own body never breaks. */
+		TSet<FDslName> LabelsEnteredViaBreak;
+		// Stripped control-statement ':!label' and ':!via' values awaiting the statement's node.
+		FString PendingStmtLabel;
+		FString PendingStmtVia;
+		int32 PendingStmtLabelLine = 0;
+	};
+
+	/**
+	 * Slice Form.Items[Start:] as a statement body, folding a trailing comment on the last
+	 * signature item (the entry name, a (params ...) section, a loop head, a case keyword)
+	 * into the first statement's leading comment lines. That way a signature-trailing
+	 * comment can still open the body's first comment-box header.
+	 */
+	TArray<FDslForm> SliceBody(const FDslForm& Form, int32 Start);
+
+	bool IsExecContForm(const FDslForm& Item);
+
+	// True if a (break) appears at any depth, without crossing a nested loop boundary.
+	bool ContainsBreak(const TArray<FDslForm>& Forms);
+
+	// The labels that (goto label :!via `Break`) forms anywhere in the document target.
+	void CollectBreakGotoLabels(const TArray<FDslForm>& Forms, TSet<FDslName>& OutLabels);
+
+	bool UsesSymbol(const TArray<FDslForm>& Forms, const TCHAR* Name);
+
+	// Expression heads handled by dialect-specific wiring instead of node creation.
+	bool IsSugarCallHead(const FString& Head);
+}

@@ -1,0 +1,111 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "GraphDsl/GraphDslErrorCodes.h"
+
+// Stable model-facing codes specific to Blueprint. Existing spellings are public API.
+namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
+{
+	// The core codes, so ErrorCodes:: in this dialect names both.
+	using namespace UE::GraphDsl::ErrorCodes;
+
+	// --- Asset and entry routing ---
+	inline constexpr FLazyName MacroLibraryUnsupported(TEXT("macro-library-unsupported"));
+	inline constexpr FLazyName EventDeleteNeedsScope(TEXT("event-delete-needs-scope"));
+	inline constexpr FLazyName EntrySharesNodes(TEXT("entry-shares-nodes"));
+	inline constexpr FLazyName FnGraphMissing(TEXT("fn-graph-missing"));
+	inline constexpr FLazyName NoEventGraph(TEXT("no-event-graph"));
+	inline constexpr FLazyName EntryCreateFailed(TEXT("entry-create-failed"));
+	inline constexpr FLazyName CompileErrors(TEXT("compile-errors"));
+
+	// --- Node calls and arguments ---
+	inline constexpr FLazyName ClassPathNeedsQuotes(TEXT("class-path-needs-quotes"));
+	inline constexpr FLazyName InvalidCallHead(TEXT("invalid-call-head"));
+	inline constexpr FLazyName KeywordMissingValue(TEXT("keyword-missing-value"));
+	inline constexpr FLazyName DuplicateKeyword(TEXT("duplicate-keyword"));
+	inline constexpr FLazyName PositionalAfterKeyword(TEXT("positional-after-keyword"));
+	inline constexpr FLazyName UnknownExecOutput(TEXT("unknown-exec-output"));
+	inline constexpr FLazyName UnknownArrivalPin(TEXT("unknown-arrival-pin"));
+	inline constexpr FLazyName NodeRefTakesKeywordsOnly(TEXT("node-ref-takes-keywords-only"));
+	inline constexpr FLazyName AnchorRestated(TEXT("anchor-restated"));
+	inline constexpr FLazyName TypeMetaNotApplicable(TEXT("type-meta-not-applicable"));
+	inline constexpr FLazyName WildcardPinValue(TEXT("wildcard-pin-value"));
+	inline constexpr FLazyName ValueFormMisplaced(TEXT("value-form-misplaced"));
+	inline constexpr FLazyName EmptyExpression(TEXT("empty-expression"));
+	inline constexpr FLazyName AddComponentExhausted(TEXT("add-component-exhausted"));
+
+	// --- Entry signatures ---
+	inline constexpr FLazyName EntryConfigInvalid(TEXT("entry-config-invalid"));
+	inline constexpr FLazyName EntrySectionRequired(TEXT("entry-section-required"));
+	inline constexpr FLazyName DuplicateEntryLabel(TEXT("duplicate-entry-label"));
+
+	// --- Statements and control flow ---
+	inline constexpr FLazyName StatementNotList(TEXT("statement-not-list"));
+	inline constexpr FLazyName UnreachableCode(TEXT("unreachable-code"));
+	inline constexpr FLazyName BreakOutsideLoop(TEXT("break-outside-loop"));
+	inline constexpr FLazyName ElseNotLast(TEXT("else-not-last"));
+	inline constexpr FLazyName MissingCondition(TEXT("missing-condition"));
+	inline constexpr FLazyName MalformedFor(TEXT("malformed-for"));
+	inline constexpr FLazyName MalformedRange(TEXT("malformed-range"));
+	inline constexpr FLazyName MalformedSwitch(TEXT("malformed-switch"));
+	inline constexpr FLazyName MalformedCase(TEXT("malformed-case"));
+	inline constexpr FLazyName BindNeedsNodeCall(TEXT("bind-needs-node-call"));
+	inline constexpr FLazyName BindNoOutput(TEXT("bind-no-output"));
+	inline constexpr FLazyName MultiBindCountMismatch(TEXT("multi-bind-count-mismatch"));
+	inline constexpr FLazyName ReturnCountMismatch(TEXT("return-count-mismatch"));
+	inline constexpr FLazyName SugarArity(TEXT("sugar-arity"));
+	inline constexpr FLazyName MalformedComponent(TEXT("malformed-component"));
+	inline constexpr FLazyName UnsupportedComponent(TEXT("unsupported-component"));
+	inline constexpr FLazyName MalformedDelegate(TEXT("malformed-delegate"));
+	inline constexpr FLazyName UnknownDelegateEvent(TEXT("unknown-delegate-event"));
+	inline constexpr FLazyName NoDelegateOutput(TEXT("no-delegate-output"));
+	inline constexpr FLazyName TrailingNoteInvalid(TEXT("trailing-note-invalid"));
+
+	// --- (goto ...) / :!label statement labels ---
+	inline constexpr FLazyName MalformedGoto(TEXT("malformed-goto"));
+	inline constexpr FLazyName GotoUnknownLabel(TEXT("goto-unknown-label"));
+	inline constexpr FLazyName GotoNoExecInput(TEXT("goto-no-exec-input"));
+	inline constexpr FLazyName DuplicateLabel(TEXT("duplicate-label"));
+
+	// --- Cross-scope (stale ...) references ---
+	inline constexpr FLazyName MalformedStaleRef(TEXT("malformed-stale-ref"));
+	inline constexpr FLazyName StaleRefMisplaced(TEXT("stale-ref-misplaced"));
+	inline constexpr FLazyName StaleUnknownBinding(TEXT("stale-unknown-binding"));
+	inline constexpr FLazyName StaleAmbiguousBinding(TEXT("stale-ambiguous-binding"));
+	inline constexpr FLazyName StaleEntryOutsideScope(TEXT("stale-entry-outside-scope"));
+	inline constexpr FLazyName StaleNotAParameter(TEXT("stale-not-a-parameter"));
+
+	// --- Read failures: no faithful DSL representation exists ---
+	inline constexpr FLazyName UnresolvedNodeType(TEXT("unresolved-node-type"));
+	inline constexpr FLazyName ExecReentry(TEXT("exec-reentry"));
+	inline constexpr FLazyName ExecArrivalUnspellable(TEXT("exec-arrival-unspellable"));
+	inline constexpr FLazyName TunnelEscape(TEXT("tunnel-escape"));
+	inline constexpr FLazyName MultiGateUnsupported(TEXT("multigate-unsupported"));
+	inline constexpr FLazyName CollapsedGraphUnreadable(TEXT("collapsed-graph-unreadable"));
+	inline constexpr FLazyName StaleUnbound(TEXT("stale-unbound"));
+	inline constexpr FLazyName BreakUnspellable(TEXT("break-unspellable"));
+	inline constexpr FLazyName MakeUnspellable(TEXT("make-unspellable"));
+	inline constexpr FLazyName SplitStructInvalid(TEXT("split-struct-invalid"));
+	inline constexpr FLazyName PinDefaultUnreadable(TEXT("pin-default-unreadable"));
+	inline constexpr FLazyName ComponentAttrCollision(TEXT("component-attr-collision"));
+
+	// --- Apply failures: an editor operation refused or failed ---
+	inline constexpr FLazyName NodeDeleteFailed(TEXT("node-delete-failed"));
+	inline constexpr FLazyName GraphDeleteFailed(TEXT("graph-delete-failed"));
+	inline constexpr FLazyName NoteSetFailed(TEXT("note-set-failed"));
+	inline constexpr FLazyName PuritySetFailed(TEXT("purity-set-failed"));
+	inline constexpr FLazyName SwitchCaseSetFailed(TEXT("switch-case-set-failed"));
+	inline constexpr FLazyName DelegateEventFailed(TEXT("delegate-event-failed"));
+
+	// --- Internal invariants: the graph or conversion bookkeeping is in an invalid state ---
+	inline constexpr FLazyName NodeInfoUnreadable(TEXT("node-info-unreadable"));
+	inline constexpr FLazyName KnotCycle(TEXT("knot-cycle"));
+	inline constexpr FLazyName TunnelCycle(TEXT("tunnel-cycle"));
+	inline constexpr FLazyName DataflowCycle(TEXT("dataflow-cycle"));
+	inline constexpr FLazyName PinIndexOutOfRange(TEXT("pin-index-out-of-range"));
+	inline constexpr FLazyName SplitPinModelMismatch(TEXT("split-pin-model-mismatch"));
+	inline constexpr FLazyName PaletteLookupFailed(TEXT("palette-lookup-failed"));
+	inline constexpr FLazyName ReshapeLostPin(TEXT("reshape-lost-pin"));
+	inline constexpr FLazyName SuppressedFailures(TEXT("suppressed-failures"));
+}
