@@ -11549,8 +11549,9 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 		CalculateReferencedPlugins(TargetPlatform, CookedPackageNames, CookInfo.ReferencedPlugins.Emplace());
 	}
 
-	ICookedPackageWriter& CookWriter = FindOrCreatePackageWriter(TargetPlatform);
-	if (!CookInfo.bWorkerOnSharedSandbox)
+	FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
+	ICookedPackageWriter& CookWriter = *SaveContext.PackageWriter;
+	if (!CookInfo.bWorkerOnSharedSandbox && !SaveContext.PackageWriterCapabilities.bReadOnly)
 	{
 		if (EDLCookChecker)
 		{
