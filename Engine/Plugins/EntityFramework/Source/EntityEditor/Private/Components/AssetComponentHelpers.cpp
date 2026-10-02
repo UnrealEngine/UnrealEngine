@@ -53,6 +53,18 @@ void FAssetComponentHelpers::UnregisterEditorUtilities(const FTopLevelAssetPath&
 		{ return AssetComponentData.AssetComponentBaseClassPath == InComponentClassPath; });
 }
 
+void FAssetComponentHelpers::UnregisterEditorUtilities(const FTopLevelAssetPath& InComponentClassPath, const FTopLevelAssetPath& InAssetClassPath)
+{
+	for (int32 Index = RegisteredAssetComponentData.Num() - 1; Index >= 0; --Index)
+	{
+		FAssetComponentData& AssetComponentData = RegisteredAssetComponentData[Index];
+		if (AssetComponentData.AssetComponentBaseClassPath == InComponentClassPath && AssetComponentData.AssetClassPaths.Remove(InAssetClassPath) > 0 && AssetComponentData.AssetClassPaths.IsEmpty())
+		{
+			RegisteredAssetComponentData.RemoveAt(Index);
+		}
+	}
+}
+
 bool FAssetComponentHelpers::IsAssetComponentBaseClass(TNotNull<const UClass*> InClass)
 {
 	return GetInstance().GetDataForAssetComponentBaseClassPath(InClass->GetClassPathName()) != nullptr;
@@ -144,18 +156,18 @@ TSubclassOf<verse::component> FAssetComponentHelpers::GetAssetComponentBaseClass
 	return AssetComponentData != nullptr ? AssetComponentData->GetAssetComponentBaseClass() : nullptr;
 }
 
-FTopLevelAssetPath FAssetComponentHelpers::GetAssetPathFromComponent(TNotNull<const verse::component*> InComponent)
+UClass* FAssetComponentHelpers::ResolveAssetComponentBaseClass(TNotNull<const verse::component*> InComponent)
 {
-	UClass* AssetComponentBaseClass = nullptr;
 	if (IsAssetComponentBaseClass(InComponent->GetClass()))
 	{
-		AssetComponentBaseClass = InComponent->GetClass();
+		return InComponent->GetClass();
 	}
-	else
-	{
-		AssetComponentBaseClass = GetAssetComponentBaseClass(InComponent);
-	}
+	return GetAssetComponentBaseClass(InComponent);
+}
 
+FTopLevelAssetPath FAssetComponentHelpers::GetAssetPathFromComponent(TNotNull<const verse::component*> InComponent)
+{
+	UClass* AssetComponentBaseClass = ResolveAssetComponentBaseClass(InComponent);
 	if (AssetComponentBaseClass == nullptr)
 	{
 		return FTopLevelAssetPath();
@@ -163,6 +175,18 @@ FTopLevelAssetPath FAssetComponentHelpers::GetAssetPathFromComponent(TNotNull<co
 
 	const FAssetComponentData* AssetComponentData = GetInstance().GetDataForAssetComponentBaseClass(AssetComponentBaseClass);
 	return AssetComponentData != nullptr ? AssetComponentData->EditorUtilities->GetAssetPathFromComponent(InComponent) : FTopLevelAssetPath();
+}
+
+UObject* FAssetComponentHelpers::GetAssetObjectFromComponent(TNotNull<const verse::component*> InComponent)
+{
+	UClass* AssetComponentBaseClass = ResolveAssetComponentBaseClass(InComponent);
+	if (AssetComponentBaseClass == nullptr)
+	{
+		return nullptr;
+	}
+
+	const FAssetComponentData* AssetComponentData = GetInstance().GetDataForAssetComponentBaseClass(AssetComponentBaseClass);
+	return AssetComponentData != nullptr ? AssetComponentData->EditorUtilities->GetAssetObjectFromComponent(InComponent) : nullptr;
 }
 
 TSubclassOf<verse::component> FAssetComponentHelpers::FindAssetComponentChildClassForAssetData(const FAssetData& InAssetData)

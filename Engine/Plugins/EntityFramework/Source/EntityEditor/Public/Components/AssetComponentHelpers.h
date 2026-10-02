@@ -10,6 +10,7 @@
 #include "VerseClassTypeRegistry.h"
 
 class UClass;
+class UObject;
 struct FAssetData;
 
 namespace verse
@@ -23,6 +24,9 @@ class IAssetComponentEditorUtilities
 public:
 	/** Gets the asset path from an asset component instance. */
 	virtual FTopLevelAssetPath GetAssetPathFromComponent(TNotNull<const verse::component*> InComponent) const = 0;
+
+	/** Gets the asset object referenced by an asset component instance, or nullptr when it cannot be resolved. */
+	virtual UObject* GetAssetObjectFromComponent(TNotNull<const verse::component*> InComponent) const = 0;
 
 	/** Gets the asset path from a derived asset component child class */
 	virtual FTopLevelAssetPath GetAssetPathFromComponentChildClass(const TSubclassOf<verse::component> InComponentClass) const = 0;
@@ -64,6 +68,7 @@ class FAssetComponentEditorUtilities : public IAssetComponentEditorUtilities
 {
 public:
 	ENTITYEDITOR_API virtual FTopLevelAssetPath GetAssetPathFromComponentChildClass(const TSubclassOf<verse::component> InComponentClass) const override;
+	virtual UObject* GetAssetObjectFromComponent(TNotNull<const verse::component*> InComponent) const override { return nullptr; }
 	virtual bool ShouldDisplayThumbnail() const override { return false; }
 	virtual FName GetAssetPropertyName() const override { return NAME_None; }
 	virtual bool SupportsAssetChildClasses() const override { return false; }
@@ -80,6 +85,9 @@ public:
 	ENTITYEDITOR_API void RegisterEditorUtilities(const TSubclassOf<verse::component> InComponentClass, TNotNull<const UClass*> InAssetClass, TSharedRef<IAssetComponentEditorUtilities> InEditorUtilities);
 
 	ENTITYEDITOR_API void UnregisterEditorUtilities(const FTopLevelAssetPath& InComponentClassPath);
+
+	/** Unregisters a single asset class from the supplied asset component base class, leaving the other asset classes registered by other modules untouched. */
+	ENTITYEDITOR_API void UnregisterEditorUtilities(const FTopLevelAssetPath& InComponentClassPath, const FTopLevelAssetPath& InAssetClassPath);
 
 	/** Returns true if the supplied class is a base class for asset components. */
 	ENTITYEDITOR_API static bool IsAssetComponentBaseClass(TNotNull<const UClass*> InClass);
@@ -120,11 +128,17 @@ public:
 	/** Returns the asset path for the asset represented by the supplied asset component instance. */
 	ENTITYEDITOR_API static FTopLevelAssetPath GetAssetPathFromComponent(TNotNull<const verse::component*> InComponent);
 
+	/** Returns the asset object represented by the supplied asset component instance. */
+	ENTITYEDITOR_API static UObject* GetAssetObjectFromComponent(TNotNull<const verse::component*> InComponent);
+
 	/** Checks the available asset component classes for a component that references the asset represented by the supplied asset data. */
 	ENTITYEDITOR_API static TSubclassOf<verse::component> FindAssetComponentChildClassForAssetData(const FAssetData& InAssetData);
 
 	/** Checks the available asset component classes for a component that references the asset represented by the supplied asset path. */
 	ENTITYEDITOR_API static TSubclassOf<verse::component> FindAssetComponentChildClassForAssetPath(const FTopLevelAssetPath& InAssetPath);
+
+	/** Returns the component's own class when it is a base asset component class, otherwise walks up to find one. */
+	ENTITYEDITOR_API static UClass* ResolveAssetComponentBaseClass(TNotNull<const verse::component*> InComponent);
 
 	/**
 	 * Returns the asset component base class whose editor utilities can convert the supplied assets into an asset they handle, otherwise returns nullptr.

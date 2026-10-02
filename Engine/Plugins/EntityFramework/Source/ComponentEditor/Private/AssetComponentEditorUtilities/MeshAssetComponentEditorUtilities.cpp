@@ -13,6 +13,12 @@ FTopLevelAssetPath FMeshAssetComponentEditorUtilities::GetAssetPathFromComponent
 		: FTopLevelAssetPath();
 }
 
+UObject* FMeshAssetComponentEditorUtilities::GetAssetObjectFromComponent(TNotNull<const verse::component*> InComponent) const
+{
+	const verse::mesh_component* MeshComponent = Cast<verse::mesh_component>(InComponent);
+	return MeshComponent != nullptr ? MeshComponent->GetUEAsset() : nullptr;
+}
+
 FName FMeshAssetComponentEditorUtilities::GetAssetPropertyName() const
 {
 	return "Mesh";

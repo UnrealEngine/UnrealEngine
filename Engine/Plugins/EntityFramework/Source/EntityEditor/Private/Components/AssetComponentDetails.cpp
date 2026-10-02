@@ -2,6 +2,7 @@
 
 #include "Components/AssetComponentDetails.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetThumbnail.h"
 #include "CardLayoutCvar.h"
@@ -48,6 +49,7 @@ public:
 		SLATE_ARGUMENT(FReplaceAssetComponentFunction, ReplaceComponentFunction)
 		SLATE_ARGUMENT(TSharedPtr<FAssetThumbnailPool>, ThumbnailPool)
 		SLATE_ARGUMENT(FTopLevelAssetPath, TopLevelAssetPath)
+		SLATE_ARGUMENT(TWeakObjectPtr<UObject>, AssetObject)
 		SLATE_ARGUMENT(TObjectPtr<UClass>, AssetComponentBaseClass)
 		SLATE_ARGUMENT(TObjectPtr<UClass>, AssetComponentClass)
 		SLATE_ARGUMENT(TObjectPtr<UClass>, AssetClass)
@@ -74,6 +76,7 @@ private:
 	TSharedPtr<FAssetThumbnail>	AssetThumbnail;
 	TSharedPtr<SBorder> AssetThumbnailBorder;
 	FTopLevelAssetPath AssetPath;
+	TWeakObjectPtr<UObject> AssetObject;
 	TObjectPtr<UClass> AssetComponentBaseClass;
 	TObjectPtr<UClass> AssetComponentClass;
 	TObjectPtr<UClass> AssetClass;
@@ -93,6 +96,7 @@ void SAssetComponentPreviewRow::Construct(const FArguments& InArgs)
 	PropertyUtilities = InArgs._PropertyUtilities;
 	ReplaceComponentFunction = InArgs._ReplaceComponentFunction;
 	AssetPath = InArgs._TopLevelAssetPath;
+	AssetObject = InArgs._AssetObject;
 	AssetComponentBaseClass = InArgs._AssetComponentBaseClass;
 	AssetComponentClass = InArgs._AssetComponentClass;
 	AssetClass = InArgs._AssetClass;
@@ -102,7 +106,22 @@ void SAssetComponentPreviewRow::Construct(const FArguments& InArgs)
 	constexpr uint32 ThumbnailHeight = 96;
 
 	TSharedPtr<SWidget> ThumbnailWidget = SNullWidget::NullWidget;
-	const FAssetData AssetData = AssetPath.IsValid() ? IAssetRegistry::Get()->GetAssetByObjectPath(FSoftObjectPath{ AssetPath }) : FAssetData();
+	const FAssetData AssetData = [this]()
+	{
+		if (AssetPath.IsValid())
+		{
+			const FAssetData RegistryAssetData = IAssetRegistry::Get()->GetAssetByObjectPath(FSoftObjectPath{ AssetPath });
+			if (RegistryAssetData.IsValid())
+			{
+				return RegistryAssetData;
+			}
+		}
+		if (const UObject* Object = AssetObject.Get())
+		{
+			return FAssetData(Object);
+		}
+		return FAssetData();
+	}();
 
 	TSharedPtr<FAssetThumbnailPool> ThumbnailPool = InArgs._ThumbnailPool;
 	if (ensureAlways(ThumbnailPool.IsValid()))
@@ -119,7 +138,7 @@ void SAssetComponentPreviewRow::Construct(const FArguments& InArgs)
 
 	constexpr bool bEnableSelectorDropdown = false;
 	constexpr bool bEnableUseSelectedButton = false;
-	constexpr bool bEnableShowInBrowserButton = true;
+	const bool bEnableShowInBrowserButton = AssetPath.IsValid();
 
 	// TODO See SPropertyEditorAsset::Construct for how to implement SAssetDropTarget
 	ChildSlot
@@ -259,13 +278,11 @@ void SAssetComponentPreviewRow::OnRequestBrowseToAsset() const
 
 void SAssetComponentPreviewRow::OnRequestOpenAsset() const
 {
-	TArray<FAssetData> AssetDataList;
-
 	const FAssetData AssetData = IAssetRegistry::Get()->GetAssetByObjectPath(FSoftObjectPath{ AssetPath });
-	UObject* AssetObject = AssetData.GetAsset();
-	if (IsValid(AssetObject))
+	UObject* ObjectToEdit = AssetData.IsValid() ? AssetData.GetAsset() : AssetObject.Get();
+	if (IsValid(ObjectToEdit))
 	{
-		GEditor->EditObject(AssetObject);
+		GEditor->EditObject(ObjectToEdit);
 	}
 }
 
@@ -311,6 +328,7 @@ void SAssetComponentPreviewRow::ReplaceComponentWithNewAssetClass(const UClass* 
 struct FAssetComponentCustomizationInfo
 {
 	FTopLevelAssetPath AssetPath;
+	UObject* AssetObject = nullptr;
 	UClass* AssetComponentBaseClass = UObject::StaticClass();
 	UClass* AssetComponentClass = UObject::StaticClass();
 	UClass* AssetClass = UObject::StaticClass();
@@ -318,7 +336,7 @@ struct FAssetComponentCustomizationInfo
 
 	bool Equals(const FAssetComponentCustomizationInfo& Other) const
 	{
-		return AssetPath == Other.AssetPath && AssetComponentClass == Other.AssetComponentClass && AssetPropertyName == Other.AssetPropertyName;
+		return AssetPath == Other.AssetPath && AssetObject == Other.AssetObject && AssetComponentClass == Other.AssetComponentClass && AssetPropertyName == Other.AssetPropertyName;
 	}
 
 	bool IsValid() const
@@ -345,10 +363,13 @@ static FAssetComponentCustomizationInfo GetCustomizationInfoForAssetObject(const
 		return {};
 	}
 
+	UClass* ComponentClass = ComponentBeingCustomized->GetClass();
+
 	FAssetComponentCustomizationInfo Result;
 	Result.AssetPath = FAssetComponentHelpers::GetAssetPathFromComponent(ComponentBeingCustomized);
-	Result.AssetComponentBaseClass = FAssetComponentHelpers::GetAssetComponentBaseClass(ComponentBeingCustomized);
-	Result.AssetComponentClass = ComponentBeingCustomized->GetClass();
+	Result.AssetObject = FAssetComponentHelpers::GetAssetObjectFromComponent(ComponentBeingCustomized);
+	Result.AssetComponentBaseClass = FAssetComponentHelpers::ResolveAssetComponentBaseClass(ComponentBeingCustomized);
+	Result.AssetComponentClass = ComponentClass;
 	Result.AssetClass = FAssetComponentHelpers::GetFirstAssetClassForAssetComponentBaseClass(Result.AssetComponentBaseClass);
 	Result.AssetPropertyName = FAssetComponentHelpers::GetAssetPropertyNameFromAssetComponentBaseClass(Result.AssetComponentBaseClass);
 
@@ -422,6 +443,7 @@ void FAssetComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout
 					.ReplaceComponentFunction(&FAssetComponentDetails::ReplaceComponent)
 					.ThumbnailPool(DetailLayoutBuilder.GetThumbnailPool())
 					.TopLevelAssetPath(SharedCustomizationInfo.AssetPath)
+					.AssetObject(SharedCustomizationInfo.AssetObject)
 					.AssetComponentBaseClass(SharedCustomizationInfo.AssetComponentBaseClass)
 					.AssetComponentClass(SharedCustomizationInfo.AssetComponentClass)
 					.AssetClass(SharedCustomizationInfo.AssetClass)
