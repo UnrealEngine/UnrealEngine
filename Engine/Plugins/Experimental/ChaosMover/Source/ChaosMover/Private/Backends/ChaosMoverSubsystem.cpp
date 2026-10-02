@@ -242,7 +242,7 @@ FMoverTimeStep UChaosMoverSubsystem::GetMoverTimeStep() const
 			{
 				TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0;
 
-				if (Solver->IsUsingAsyncResults())
+				if (Solver->IsUsingFixedDt())
 				{
 					const float AsyncDt = Solver->GetAsyncDeltaTime();
 					if (AsyncDt > UE_SMALL_NUMBER)

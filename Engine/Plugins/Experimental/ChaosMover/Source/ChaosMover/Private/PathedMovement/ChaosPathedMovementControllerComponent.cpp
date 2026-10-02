@@ -319,7 +319,7 @@ void UChaosPathedMovementControllerComponent::ExecuteOrScheduleChange(const FCha
 		}
 	};
 
-	if (Solver->IsUsingAsyncResults())
+	if (Solver->IsUsingFixedDt())
 	{
 		int32 ExecutionServerFrame = UE::NetworkPhysicsUtils::GetUpcomingServerFrame_External(GetWorld());
 		if (bIsScheduled)

@@ -35,7 +35,7 @@ UChaosMoverBackend::UChaosMoverBackend()
 
 	if (const Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
-		bIsUsingAsyncPhysics = Solver->IsUsingAsyncResults();
+		bIsUsingAsyncPhysics = Solver->IsUsingFixedDt();
 	}
 }
 
@@ -61,7 +61,7 @@ void UChaosMoverBackend::InitializeBackend()
 	{
 		if (const Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 		{
-			bIsUsingAsyncPhysics = Solver->IsUsingAsyncResults();
+			bIsUsingAsyncPhysics = Solver->IsUsingFixedDt();
 		}
 
 		UMoverComponent& Mover = GetMoverComponent();
@@ -550,7 +550,7 @@ double UChaosMoverBackend::GetCurrentSimTimeMs()
 	// Note: this is implicitly an _External function
 	if (const Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
-		return Solver->IsUsingAsyncResults() ? Solver->GetAsyncDeltaTime() * GetCurrentSimFrame() * 1000.0 : Solver->GetSolverTime() * 1000.0;
+		return Solver->IsUsingFixedDt() ? Solver->GetAsyncDeltaTime() * GetCurrentSimFrame() * 1000.0 : Solver->GetSolverTime() * 1000.0;
 	}
 	return 0.0;
 }
