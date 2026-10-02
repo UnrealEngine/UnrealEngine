@@ -245,7 +245,6 @@ namespace EpicGames.UHT.Parsers
 		{
 			value = null;
 
-#pragma warning disable CS0618 // Type or member is obsolete
 			switch (valueType)
 			{
 				case UhtSpecifierValueType.NotSet:
@@ -292,12 +291,6 @@ namespace EpicGames.UHT.Parsers
 					}
 
 				case UhtSpecifierValueType.StringList:
-					value = ReadValueList();
-					return true;
-
-#pragma warning disable CS0618 // Type or member is obsolete
-				case UhtSpecifierValueType.Legacy:
-#pragma warning restore CS0618 // Type or member is obsolete
 					value = ReadValueList();
 					return true;
 
@@ -349,7 +342,6 @@ namespace EpicGames.UHT.Parsers
 				default:
 					throw new UhtIceException("Unknown value type");
 			}
-#pragma warning restore CS0618 // Type or member is obsolete
 		}
 
 		private KeyValuePair<StringView, StringView> ReadKVP()
