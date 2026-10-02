@@ -492,9 +492,23 @@ FText SCustomLaunchLaunchPanel::GetProfileProjectName() const
 FText SCustomLaunchLaunchPanel::GetProfileConfigurationName() const
 {
 	ILauncherProfilePtr LauncherProfile = GetLauncherProfile();
-	if (LauncherProfile != nullptr && LauncherProfile->GetFirstBuildCookRun().IsValid())
+	if (LauncherProfile != nullptr)
 	{
-		return EBuildConfigurations::ToText(LauncherProfile->GetFirstBuildCookRun()->GetBuildConfiguration());
+		// the configuration shared by all enabled build cook runs, or "Multiple" if they differ
+		EBuildConfiguration Configuration = EBuildConfiguration::Unknown;
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : LauncherProfile->GetBuildCookRunCommands())
+		{
+			if (BuildCookRun->IsEnabled())
+			{
+				if (Configuration != EBuildConfiguration::Unknown && Configuration != BuildCookRun->GetBuildConfiguration())
+				{
+					return LOCTEXT("MultipleConfigurationLabel", "Multiple");
+				}
+				Configuration = BuildCookRun->GetBuildConfiguration();
+			}
+		}
+
+		return EBuildConfigurations::ToText(Configuration);
 	}
 
 	return FText::GetEmpty();

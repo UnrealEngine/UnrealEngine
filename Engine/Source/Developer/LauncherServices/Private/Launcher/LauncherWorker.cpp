@@ -414,11 +414,10 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 	bool bRun = (InBuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch && !Adjustments.bDisableRun);
 
 	// base UAT command arguments
-	static const FString ConfigStrings[] = { TEXT("Unknown"), TEXT("Debug"), TEXT("DebugGame"), TEXT("Development"), TEXT("Shipping"), TEXT("Test") };
 	FString UATCommand = FString::Printf(TEXT("BuildCookRun -project=\"%s\" -clientconfig=%s -serverconfig=%s"), // @todo: don't have to always add -clientconfig & -serverconfig
 		*FPaths::ConvertRelativePathToFull(InProfile->GetProjectPath()),
-		LexToString(InBuildCookRun->GetBuildConfiguration()),
-		LexToString(InBuildCookRun->GetBuildConfiguration()));
+		LexToString(InBuildCookRun->GetTargetBuildConfiguration(EBuildTargetType::Client)),
+		LexToString(InBuildCookRun->GetTargetBuildConfiguration(EBuildTargetType::Server)));
 
 	// we never want to build the editor when launching from the editor or running with an installed engine (which can't rebuild itself)
 	UATCommand += GIsEditor || FApp::IsEngineInstalled() ? TEXT(" -nocompileeditor") : TEXT("");
@@ -1633,9 +1632,37 @@ ILauncherProfileUATCommandPtr FLauncherWorker::MakeTemporaryUnifiedRunCommand(co
 	UnifiedRunCommand->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
 	UnifiedRunCommand->SetAdditionalUATCommandLine(TEXT(" -skipbuild -skipcook -skipstage -skipdeploy")); // @todo: check if any of these are implied by the items above
 
+	// the build configuration of each target type that an item names - the unified command's own default applies to target types nobody names
+	TMap<EBuildTargetType,EBuildConfiguration> BuildConfigurations;
+
 	bool bFirstItem = true;
 	for ( const ILauncherProfileBuildCookRunRef& BuildCookRun : BuildCookRuns)
 	{
+		// merge the configurations this item launches its targets with (including per-target overrides)
+		for (const FString& BuildTargetName : BuildCookRun->GetBuildTargets())
+		{
+			EBuildTargetType TargetType = GetBuildTargetType(BuildTargetName);
+			if (TargetType == EBuildTargetType::Unknown)
+			{
+				continue; // we don't know which target types it covers
+			}
+
+			if (TargetType == EBuildTargetType::Game)
+			{
+				TargetType = EBuildTargetType::Client; // -clientconfig covers game targets
+			}
+
+			const EBuildConfiguration Configuration = BuildCookRun->GetTargetBuildConfiguration(TargetType);
+			const EBuildConfiguration* ExistingConfiguration = BuildConfigurations.Find(TargetType);
+			if (ExistingConfiguration != nullptr && *ExistingConfiguration != Configuration)
+			{
+				// @todo: surface this better
+				UE_LOGF(LogLauncherProfile, Warning, "Cannot create unified build cook run because not all builds agree on the build configuration of %ls targets", LexToString(TargetType));
+				return nullptr;
+			}
+			BuildConfigurations.Add(TargetType, Configuration);
+		}
+
 		// unify platforms & targets
 		for (const FString& CookedPlatform : BuildCookRun->GetCookedPlatforms())
 		{
@@ -1718,6 +1745,11 @@ ILauncherProfileUATCommandPtr FLauncherWorker::MakeTemporaryUnifiedRunCommand(co
 
 
 		bFirstItem = false;
+	}
+
+	for (const TPair<EBuildTargetType,EBuildConfiguration>& BuildConfiguration : BuildConfigurations)
+	{
+		UnifiedRunCommand->SetTargetBuildConfiguration(BuildConfiguration.Value, BuildConfiguration.Key);
 	}
 
 	return UnifiedRunCommand;

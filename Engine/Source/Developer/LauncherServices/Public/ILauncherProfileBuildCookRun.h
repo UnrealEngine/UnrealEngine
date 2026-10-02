@@ -337,6 +337,16 @@ public:
 	virtual EBuildConfiguration GetBuildConfiguration( ) const = 0;
 
 	/**
+	 * Gets the build configuration to use for a build target type, for example so the client and server of a unified run can differ.
+	 * Falls back to GetBuildConfiguration() if no configuration has been set for the build target type.
+	 *
+	 * @param BuildTargetType The build target type.
+	 * @return The build configuration for the build target type.
+	 * @see SetTargetBuildConfiguration
+	 */
+	virtual EBuildConfiguration GetTargetBuildConfiguration( EBuildTargetType BuildTargetType ) const = 0;
+
+	/**
 	 * Checks whether the profile specifies a build target.
 	 *
 	 * @return true if the profile specifies a build target.
@@ -787,6 +797,17 @@ public:
 	 * @see GetBuildConfigurationName
 	 */
 	virtual void SetBuildConfiguration( EBuildConfiguration Configuration ) = 0;
+
+	/**
+	 * Sets the build configuration for a build target type. This overrides the configuration set by SetBuildConfiguration for that target type.
+	 * An unknown build target type sets the build configuration used by all target types without an override.
+	 * An unknown configuration clears the override for the build target type (and is ignored for an unknown build target type).
+	 *
+	 * @param Configuration The build configuration to set.
+	 * @param BuildTargetType The build target type.
+	 * @see GetTargetBuildConfiguration
+	 */
+	virtual void SetTargetBuildConfiguration( EBuildConfiguration Configuration, EBuildTargetType BuildTargetType ) = 0;
 
 	/**
 	 * Sets whether this profile specfies a build target.

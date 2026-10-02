@@ -227,6 +227,12 @@ public:
 		return BuildConfiguration;
 	}
 
+	virtual EBuildConfiguration GetTargetBuildConfiguration( EBuildTargetType BuildTargetType ) const override
+	{
+		const EBuildConfiguration* ConfigurationPtr = TargetBuildConfigurations.Find(BuildTargetType);
+		return ConfigurationPtr ? *ConfigurationPtr : BuildConfiguration;
+	}
+
 	virtual bool HasBuildTargetSpecified() const override
 	{
 		return BuildTargetSpecified;
@@ -484,6 +490,9 @@ public:
 					const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(TargetPlatformName);
 					const PlatformInfo::FTargetPlatformInfo& PlatformInfo = TargetPlatform->GetTargetPlatformInfo();
 
+					// the configuration this target will be built in, including any per-target override (game targets use the client configuration)
+					const EBuildConfiguration TargetConfiguration = GetTargetBuildConfiguration((PlatformInfo.PlatformType == EBuildTargetType::Game) ? EBuildTargetType::Client : PlatformInfo.PlatformType);
+
 					// Figure out which target we're building
 					FString ReceiptDir;
 					FString TargetName;
@@ -494,7 +503,7 @@ public:
 					else if (TryGetDefaultTargetName(FString(), PlatformInfo.PlatformType, TargetName))
 					{
 						FText Reason;
-						if (TargetPlatform->RequiresTempTarget(false, BuildConfiguration, false, Reason))
+						if (TargetPlatform->RequiresTempTarget(false, TargetConfiguration, false, Reason))
 						{
 							UE_LOGF(LogLauncherProfile, Log, "Project requires temp target (%ls)", *Reason.ToString());
 							ReceiptDir = FPaths::GetPath(FPaths::GetProjectFilePath());
@@ -514,7 +523,7 @@ public:
 
 					// Check if the existing target is valid
 					FString BuildPlatform = PlatformInfo.DataDrivenPlatformInfo->UBTPlatformString;
-					if (!HasPromotedTarget(*ReceiptDir, *TargetName, *BuildPlatform, BuildConfiguration, nullptr))
+					if (!HasPromotedTarget(*ReceiptDir, *TargetName, *BuildPlatform, TargetConfiguration, nullptr))
 					{
 						bBuild = true;
 						break;
@@ -795,6 +804,16 @@ public:
 			for (const TTuple<EBuildTargetType,FString>& Itr : AdditionalTargetCommandLineParameters)
 			{
 				Writer.WriteValue(LexToString(Itr.Key), Itr.Value);
+			}
+			Writer.WriteObjectEnd();
+		}
+
+		if (TargetBuildConfigurations.Num() > 0)
+		{
+			Writer.WriteObjectStart("TargetBuildConfigurations");
+			for (const TTuple<EBuildTargetType,EBuildConfiguration>& Itr : TargetBuildConfigurations)
+			{
+				Writer.WriteValue(LexToString(Itr.Key), (int32)Itr.Value);
 			}
 			Writer.WriteObjectEnd();
 		}
@@ -1145,6 +1164,26 @@ public:
 			bUsePreStagedBuild = Object.GetBoolField(TEXT("PreStaged"));
 		}
 
+		TargetBuildConfigurations.Reset();
+		if (ProfileVersion >= LAUNCHERSERVICES_ADDTARGETBUILDCONFIGURATIONS)
+		{
+			const TSharedPtr<FJsonObject>* TargetBuildConfigurationsObject;
+			if (Object.TryGetObjectField(TEXT("TargetBuildConfigurations"), TargetBuildConfigurationsObject))
+			{
+				for (const auto& KeyPairs : (*TargetBuildConfigurationsObject)->Values)
+				{
+					// only accept what SetTargetBuildConfiguration would store: a known target type and a valid build configuration
+					EBuildTargetType BuildTarget;
+					const int32 ConfigurationValue = (int32)KeyPairs.Value->AsNumber();
+					const bool bIsValidConfiguration = ConfigurationValue > (int32)EBuildConfiguration::Unknown && ConfigurationValue <= (int32)EBuildConfiguration::Test;
+					if (LexTryParseString(BuildTarget, *KeyPairs.Key) && BuildTarget != EBuildTargetType::Unknown && bIsValidConfiguration)
+					{
+						TargetBuildConfigurations.Add(BuildTarget, (EBuildConfiguration)ConfigurationValue);
+					}
+				}
+			}
+		}
+
 		// load the default launch role
 		TSharedPtr<FJsonObject> Role = Object.GetObjectField(TEXT("DefaultRole"));
 		DefaultLaunchRole->Load(*(Role.Get()));
@@ -1185,6 +1224,7 @@ public:
 		// I don't use FApp::GetBuildConfiguration() because i don't want the act of running in debug the first time to cause 
 		// profiles the user creates to be in debug. This will keep consistency.
 		BuildConfiguration = EBuildConfiguration::Development;
+		TargetBuildConfigurations.Reset();
 
 		FInternationalization& I18N = FInternationalization::Get();
 
@@ -1314,6 +1354,37 @@ public:
 		if (BuildConfiguration != Configuration)
 		{
 			BuildConfiguration = Configuration;
+
+			Validate();
+		}
+	}
+
+	virtual void SetTargetBuildConfiguration( EBuildConfiguration Configuration, EBuildTargetType BuildTargetType ) override
+	{
+		if (BuildTargetType == EBuildTargetType::Unknown)
+		{
+			// there is no override to clear for the default, so an unknown configuration is ignored rather than wiping it
+			if (Configuration != EBuildConfiguration::Unknown)
+			{
+				SetBuildConfiguration(Configuration);
+			}
+			return;
+		}
+
+		const EBuildConfiguration* CurrentConfigurationPtr = TargetBuildConfigurations.Find(BuildTargetType);
+		if (Configuration == EBuildConfiguration::Unknown)
+		{
+			// clear the override so the target type falls back to the build configuration
+			if (CurrentConfigurationPtr != nullptr)
+			{
+				TargetBuildConfigurations.Remove(BuildTargetType);
+
+				Validate();
+			}
+		}
+		else if (CurrentConfigurationPtr == nullptr || *CurrentConfigurationPtr != Configuration)
+		{
+			TargetBuildConfigurations.Add(BuildTargetType, Configuration);
 
 			Validate();
 		}
@@ -1951,6 +2022,9 @@ private:
 
 	// Holds the desired build configuration (only used if creating new builds).
 	EBuildConfiguration BuildConfiguration;
+
+	// Holds build configurations that override BuildConfiguration for specific build target types (e.g. different client and server configurations in a unified run).
+	TMap<EBuildTargetType,EBuildConfiguration> TargetBuildConfigurations;
 
 	// Holds a flag indicating whether the build target is specified by this profile.
 	bool BuildTargetSpecified;
