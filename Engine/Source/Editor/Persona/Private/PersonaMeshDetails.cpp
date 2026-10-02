@@ -3609,12 +3609,10 @@ void FPersonaMeshDetails::CustomizeLODSettingsCategories(IDetailLayoutBuilder& D
 		.EntryNames(this, &FPersonaMeshDetails::GetNoRefStreamingLODBiasOverrideNames)
 	];
 
-	TAttribute<bool> IsQualityLevelLodEnabled = TAttribute<bool>::CreateLambda([this]() { return FPersonaMeshDetails::IsQualityLevelMinLodEnable(); });
-	TAttribute<bool> IsPerPlatformMinLodEnabled = TAttribute<bool>::CreateLambda([this]() { return FPersonaMeshDetails::IsMinLodEnable(); });
-
 	TSharedPtr<IPropertyHandle> MinLODPropertyHandle = DetailLayout.GetProperty(USkeletalMesh::GetMinLodMemberName(), USkeletalMesh::StaticClass());
 	IDetailPropertyRow& MinLODRow = LODSettingsCategory.AddProperty(MinLODPropertyHandle);
-	MinLODRow.EditCondition(IsPerPlatformMinLodEnabled, nullptr);
+	MinLODRow.EditCondition(TAttribute<bool>::CreateLambda([this]() -> bool { return !IsQualityLevelMinLodEnabled() && IsLODInfoEditingEnabled(-1); }), nullptr);
+	MinLODRow.IsEnabled(TAttribute<bool>::CreateLambda([this]() -> bool { return !IsQualityLevelMinLodEnabled(); }));
 	DetailLayout.HideProperty(MinLODPropertyHandle);
 
 	TSharedRef<IPropertyHandle> LODInfoProperty = DetailLayout.GetProperty(FName("SourceModels"), USkeletalMesh::StaticClass());
@@ -3625,8 +3623,8 @@ void FPersonaMeshDetails::CustomizeLODSettingsCategories(IDetailLayoutBuilder& D
 
 	LODSettingsCategory.AddCustomRow(LOCTEXT("QualityLevelMinLOD", "Quality Level Min LOD"))
 		.RowTag("QualityLevelMinLOD")
-		.IsEnabled(IsQualityLevelLodEnabled)
-		.EditCondition(IsQualityLevelLodEnabled, nullptr)
+		.IsEnabled(TAttribute<bool>::CreateLambda([this]() -> bool { return IsQualityLevelMinLodEnabled() && IsLODInfoEditingEnabled(-1); }))
+		.EditCondition(TAttribute<bool>::CreateLambda([this]() -> bool { return IsQualityLevelMinLodEnabled(); }), nullptr)
 		.NameContent()
 		[
 			SNew(SHorizontalBox)
@@ -3764,14 +3762,9 @@ void FPersonaMeshDetails::OnLODSettingsSelected(const FAssetData& AssetData)
 	}
 }
 
-bool FPersonaMeshDetails::IsQualityLevelMinLodEnable() const
+bool FPersonaMeshDetails::IsQualityLevelMinLodEnabled() const
 {
 	return GEngine->UseSkeletalMeshMinLODPerQualityLevels;
-}
-
-bool FPersonaMeshDetails::IsMinLodEnable() const
-{
-	return !GEngine->UseSkeletalMeshMinLODPerQualityLevels;
 }
 
 bool FPersonaMeshDetails::IsLODInfoEditingEnabled(int32 LODIndex) const
@@ -4127,7 +4120,7 @@ TArray<FName> FPersonaMeshDetails::GetMinQualityLevelLodOverrideNames() const
 
 FReply FPersonaMeshDetails::ResetToDefault()
 {
-	if (FPersonaMeshDetails::IsQualityLevelMinLodEnable())
+	if (FPersonaMeshDetails::IsQualityLevelMinLodEnabled())
 	{
 		USkeletalMesh* SkelMesh = GetPersonaToolkit()->GetMesh();
 		check(SkelMesh);

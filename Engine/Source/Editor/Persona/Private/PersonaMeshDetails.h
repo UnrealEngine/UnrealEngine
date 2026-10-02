@@ -845,8 +845,7 @@ private:
 
 	/** LOD Info editing is enabled? LODIndex == -1, then it just verifies if the asset exists */
 	bool IsLODInfoEditingEnabled(int32 LODIndex) const;
-	bool IsMinLodEnable() const;
-	bool IsQualityLevelMinLodEnable() const;
+	bool IsQualityLevelMinLodEnabled() const;
 	void ModifyMeshLODSettings(int32 LODIndex);
 
 	TMap<int32, TSharedPtr<FSkeletalMeshBuildSettingsLayout>> BuildSettingsWidgetsPerLOD;
