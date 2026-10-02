@@ -830,8 +830,7 @@ void UMoverComponent::RequestStopMovement()
 
 void UMoverComponent::OnPreSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingData)
 {
-	// Temporarily disabled for standalone async support
-	//ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
+	ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
 
 	// Send mover info to the Chaos Visual Debugger (this will do nothing if CVD is not recording, or the mover info data channel not enabled)
 	UE::MoverUtils::FMoverCVDRuntimeTrace::TraceMoverData(this, &StartingData.InputCmd, &StartingData.SyncState);
@@ -844,8 +843,7 @@ void UMoverComponent::OnPreSimulate(const FMoverTimeStep& TimeStep, const FMover
 
 void UMoverComponent::OnPostSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
-	// Temporarily disabled for standalone async support
-	//ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
+	ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
 
 	if (OnPostMovement.IsBound())
 	{

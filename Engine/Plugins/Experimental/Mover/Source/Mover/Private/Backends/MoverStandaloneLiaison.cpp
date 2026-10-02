@@ -23,6 +23,13 @@ UMoverStandaloneLiaisonComponent::UMoverStandaloneLiaisonComponent(const FObject
 	ProduceInputTickFunction.bAllowTickBatching = true;
 	ProduceInputTickFunction.bRunOnAnyThread = bUseAsyncProduceInput;
 
+	// Enabled at registration, once bUseAsyncMovementSimulationTick has its final value
+	PreSimulateTickFunction.bCanEverTick = true;
+	PreSimulateTickFunction.bStartWithTickEnabled = false;
+	PreSimulateTickFunction.TickGroup = TG_PrePhysics;
+	PreSimulateTickFunction.bRunOnAnyThread = false;
+	PreSimulateTickFunction.bHighPriority = true;
+
 	SimulateMovementTickFunction.bCanEverTick = true;
 	SimulateMovementTickFunction.bStartWithTickEnabled = true;
 	SimulateMovementTickFunction.SetTickFunctionEnable(true);
@@ -146,6 +153,7 @@ void UMoverStandaloneLiaisonComponent::BeginPlay()
 			// Disable tick if we don't have mover for some reason..
 			SetComponentTickEnabled(false);
 			ProduceInputTickFunction.SetTickFunctionEnable(false);
+			PreSimulateTickFunction.SetTickFunctionEnable(false);
 			SimulateMovementTickFunction.SetTickFunctionEnable(false);
 			ApplyStateTickFunction.SetTickFunctionEnable(false);
 		}
@@ -178,6 +186,9 @@ FMoverTickFunctionRef UMoverStandaloneLiaisonComponent::FindTickFunction(EMoverT
 
 		case EMoverTickPhase::SimulateMovement:
 			FoundRef.TickFunction = &SimulateMovementTickFunction;
+			// When async simulation is enabled, OnPreSimulate runs in the pre-simulate tick, so anything ordered before the simulation must also
+			// come before it. While it's disabled, the tick graph ignores it as a prerequisite.
+			FoundRef.PrecedingTickFunction = &PreSimulateTickFunction;
 			break;
 
 		case EMoverTickPhase::ApplyState:
@@ -260,6 +271,11 @@ void UMoverStandaloneLiaisonComponent::SetUseAsyncMovementSimulationTick(bool bU
 {
 	bUseAsyncMovementSimulationTick = bUseAsyncMovementSim;
 	SimulateMovementTickFunction.bRunOnAnyThread = bUseAsyncMovementSimulationTick;
+
+	if (PreSimulateTickFunction.IsTickFunctionRegistered())
+	{
+		PreSimulateTickFunction.SetTickFunctionEnable(bUseAsyncMovementSimulationTick);
+	}
 }
 
 bool UMoverStandaloneLiaisonComponent::GetUseAsyncMovementSimulationTick() const
@@ -300,6 +316,17 @@ void UMoverStandaloneLiaisonComponent::RegisterComponentTickFunctions(bool bRegi
 				SimulateMovementTickFunction.Target = this;
 				SimulateMovementTickFunction.AddPrerequisite(this, this->ProduceInputTickFunction);
 
+				// Always registered so that switching async simulation on or off only needs an enable toggle. While disabled, the tick graph
+				// ignores it as a prerequisite and the simulation tick prepares itself.
+				PreSimulateTickFunction.bStartWithTickEnabled = bUseAsyncMovementSimulationTick;
+				if (SetupActorComponentTickFunction(&PreSimulateTickFunction))
+				{
+					PreSimulateTickFunction.Target = this;
+					PreSimulateTickFunction.SetTickFunctionEnable(bUseAsyncMovementSimulationTick);
+					PreSimulateTickFunction.AddPrerequisite(this, this->ProduceInputTickFunction);
+					SimulateMovementTickFunction.AddPrerequisite(this, this->PreSimulateTickFunction);
+				}
+
 				if (SetupActorComponentTickFunction(&ApplyStateTickFunction))
 				{
 					ApplyStateTickFunction.Target = this;
@@ -325,10 +352,16 @@ void UMoverStandaloneLiaisonComponent::RegisterComponentTickFunctions(bool bRegi
 			ProduceInputTickFunction.UnRegisterTickFunction();
 		}
 
+		if (PreSimulateTickFunction.IsTickFunctionRegistered())
+		{
+			PreSimulateTickFunction.UnRegisterTickFunction();
+		}
+
 		if (SimulateMovementTickFunction.IsTickFunctionRegistered())
 		{
 			SimulateMovementTickFunction.UnRegisterTickFunction();
 		}
+
 
 		if (ApplyStateTickFunction.IsTickFunctionRegistered())
 		{
@@ -399,6 +432,18 @@ void UMoverStandaloneLiaisonComponent::TickInputProduction(float DeltaSeconds)
 	}
 }
 
+void UMoverStandaloneLiaisonComponent::TickPreSimulate(float DeltaSeconds)
+{
+	if (!MoverComp || !Simulation)
+	{
+		return;
+	}
+
+	SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_PreSimulate, FColor::Cyan);
+	PrepareSimulationTick(DeltaSeconds);
+	PreparedSimulationFrame = GFrameCounter;
+}
+
 void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds)
 {
 	check(Simulation);
@@ -406,21 +451,42 @@ void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds
 
 	SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_MovementSimulation, FColor::Blue);
 
+	// The pre-simulate tick only runs while async simulation is enabled. Otherwise, prepare the tick here. Comparing frames rather than using a
+	// flag means a preparation is never reused by a later frame, even if this tick didn't run on the frame it was made for.
+	if (PreparedSimulationFrame != GFrameCounter)
+	{
+		PrepareSimulationTick(DeltaSeconds);
+	}
+
+	{
+		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_SimulationOnly, FColor::Blue);
+		Simulation->SimulationTick(WorkingTimeStep, WorkingStartData, OUT WorkingEndData);
+	}
+
+	// OnPostSimulate must run on the game thread, so when this tick is on a worker thread, ApplyState finishes it instead. Until then, the pending
+	// sync state still holds the previous results.
+	if (IsInGameThread())
+	{
+		FinishSimulationTick();
+	}
+	else
+	{
+		bHasPendingFinishSimulationTick = true;
+	}
+}
+
+void UMoverStandaloneLiaisonComponent::PrepareSimulationTick(float DeltaSeconds)
+{
 	if (!GetEnableProduceInput())
 	{
 		// If input production is turned off, we need to update current time ourselves
 		UpdateSimulationTime();
 	}
 
-	FMoverTimeStep TimeStep;
-	TimeStep.ServerFrame = CurrentSimFrame;
-	TimeStep.BaseSimTimeMs = CurrentSimTimeMs;
-	TimeStep.StepMs = DeltaSeconds * 1000.f;
-
-	FMoverSimContext SimContext;
-	SimContext.Simulation = Simulation;
-	SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
-	SimContext.SimulationOwner = MoverComp;
+	WorkingTimeStep = FMoverTimeStep();
+	WorkingTimeStep.ServerFrame = CurrentSimFrame;
+	WorkingTimeStep.BaseSimTimeMs = CurrentSimTimeMs;
+	WorkingTimeStep.StepMs = DeltaSeconds * 1000.f;
 
 	WorkingStartData.InputCmd = LastProducedInputCmd;
 
@@ -432,32 +498,41 @@ void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds
 		WorkingStartData.AuxState = CachedLastAuxState;
 	}
 
+	// This can only be off the game thread on the frame async simulation is switched on, before the pre-simulate tick has run. Skipping
+	// OnPreSimulate (and its paired OnPostSimulate) for that one tick is better than calling it off the game thread.
+	bHasCalledOnPreSimulate = IsInGameThread();
+	if (bHasCalledOnPreSimulate)
 	{
-		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_SimulationOnly, FColor::Blue);
-		MoverComp->OnPreSimulate(TimeStep, WorkingStartData);
-
-		Simulation->SimulationTick(TimeStep, WorkingStartData, OUT WorkingEndData);
-		
-		MoverComp->OnPostSimulate(TimeStep, WorkingStartData, WorkingEndData);
+		MoverComp->OnPreSimulate(WorkingTimeStep, WorkingStartData);
 	}
-
-	{
-		if (!CachedLastSyncState.HasSameContents(WorkingEndData.SyncState) ||
-			!WorkingEndData.MovementEndState.bEndedWithNoChanges)
-		{
-			FRWScopeLock Lock(StateDataLock, SLT_Write);
-			CachedLastSyncState = WorkingEndData.SyncState;
-			CachedLastAuxState = WorkingEndData.AuxState;
-			bIsCachedStateDirty = true;
-		}
-	}
-
 }
 
+void UMoverStandaloneLiaisonComponent::FinishSimulationTick()
+{
+	if (bHasCalledOnPreSimulate)
+	{
+		MoverComp->OnPostSimulate(WorkingTimeStep, WorkingStartData, WorkingEndData);
+	}
+
+	if (!CachedLastSyncState.HasSameContents(WorkingEndData.SyncState) ||
+		!WorkingEndData.MovementEndState.bEndedWithNoChanges)
+	{
+		FRWScopeLock Lock(StateDataLock, SLT_Write);
+		CachedLastSyncState = WorkingEndData.SyncState;
+		CachedLastAuxState = WorkingEndData.AuxState;
+		bIsCachedStateDirty = true;
+	}
+}
 
 
 void UMoverStandaloneLiaisonComponent::TickApplySimulationState(float DeltaSeconds)
 {
+	if (bHasPendingFinishSimulationTick)
+	{
+		bHasPendingFinishSimulationTick = false;
+		FinishSimulationTick();
+	}
+
 	TGuardValue<bool> InApplySimulationState(bIsInApplySimulationState, true);
 
 	{
@@ -524,6 +599,34 @@ FName FMoverStandaloneProduceInputTickFunction::DiagnosticContext(bool bDetailed
 	static const FName MoverStandaloneProduceInputTickFunctionFName(TEXT("MoverStandaloneProduceInputTickFunction"));
 	return MoverStandaloneProduceInputTickFunctionFName;
 }
+
+// FMoverStandalonePreSimulateTickFunction ---------------------
+
+void FMoverStandalonePreSimulateTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	UMoverStandaloneLiaisonComponent* TargetComp = Target.Get();
+	FActorComponentTickFunction::ExecuteTickHelper(TargetComp, /*bTickInEditor=*/ false, DeltaTime, TickType, [TargetComp](float DilatedTime)
+		{
+			TargetComp->TickPreSimulate(DilatedTime);
+		});
+}
+
+FString FMoverStandalonePreSimulateTickFunction::DiagnosticMessage()
+{
+	return Target->GetFullName() + TEXT("[UMoverStandaloneLiaisonComponent::PreSimulate]");
+}
+
+FName FMoverStandalonePreSimulateTickFunction::DiagnosticContext(bool bDetailed)
+{
+	if (bDetailed)
+	{
+		return FName(*FString::Printf(TEXT("MoverStandalonePreSimulateTickFunction/%s"), *GetFullNameSafe(Target.Get())));
+	}
+
+	static const FName MoverStandalonePreSimulateTickFunctionFName(TEXT("MoverStandalonePreSimulateTickFunction"));
+	return MoverStandalonePreSimulateTickFunctionFName;
+}
+
 
 // FMoverStandaloneSimulateMovementTickFunction ---------------------
 

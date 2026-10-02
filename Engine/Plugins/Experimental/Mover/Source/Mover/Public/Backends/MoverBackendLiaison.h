@@ -17,6 +17,10 @@ struct FMoverTickFunctionRef
 {
 	FTickFunction* TickFunction = nullptr;
 
+	// Optional tick function that runs before TickFunction as part of the same phase, such as the standalone backend's pre-simulate tick.
+	// The Earlier helpers below apply to it too, so anything ordered before this phase also runs before it.
+	FTickFunction* PrecedingTickFunction = nullptr;
+
 	// Must be the UObject that actually contains TickFunction. Which object it is differs per backend, so prefer the
 	// helpers below over wiring prerequisites up by hand.
 	TObjectPtr<UObject> Owner = nullptr;
@@ -44,12 +48,17 @@ struct FMoverTickFunctionRef
 		}
 	}
 
-	/** Makes our tick function run AFTER EarlierTickFunction. Does nothing if this ref is invalid. */
+	/** Makes our tick function, and PrecedingTickFunction if set, run AFTER EarlierTickFunction. Does nothing if this ref is invalid. */
 	void AddEarlierTickFunction(UObject* EarlierTickFunctionOwner, FTickFunction& EarlierTickFunction) const
 	{
 		if (IsValid() && EarlierTickFunctionOwner)
 		{
 			TickFunction->AddPrerequisite(EarlierTickFunctionOwner, EarlierTickFunction);
+
+			if (PrecedingTickFunction)
+			{
+				PrecedingTickFunction->AddPrerequisite(EarlierTickFunctionOwner, EarlierTickFunction);
+			}
 		}
 	}
 
@@ -59,6 +68,11 @@ struct FMoverTickFunctionRef
 		if (IsValid() && EarlierTickFunctionOwner)
 		{
 			TickFunction->RemovePrerequisite(EarlierTickFunctionOwner, EarlierTickFunction);
+
+			if (PrecedingTickFunction)
+			{
+				PrecedingTickFunction->RemovePrerequisite(EarlierTickFunctionOwner, EarlierTickFunction);
+			}
 		}
 	}
 };
@@ -126,5 +140,7 @@ public:
 #endif // WITH_EDITOR
 
 	// Find a ticking function by tick phase. Each backend implements this to expose its tick functions for dependency setup.
+	// Do not enable/disable the tick function manually: the backend manages that,
+	// and may rely on its tick functions being enabled together.
 	virtual FMoverTickFunctionRef FindTickFunction(EMoverTickPhase MoverTickPhase) { return FMoverTickFunctionRef(); }
 };

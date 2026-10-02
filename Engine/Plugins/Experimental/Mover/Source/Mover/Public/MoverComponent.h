@@ -676,6 +676,8 @@ public:	// Queries
 	bool IsBackendAsync() const { return BackendLiaisonComp && BackendLiaisonComp->IsAsync(); }
 
 	// Find a ticking function by Mover tick phase, queried from the backend liaison.
+	// It's fine to use the returned tick function to add tick dependencies, but don't enable or disable it manually: the backend manages that,
+	// and may rely on its tick functions being enabled together.
 	MOVER_API FMoverTickFunctionRef FindTickFunction(EMoverTickPhase MoverTickPhase) const;
 
 	// Get the gameplay tags currently active, combining simulation-reported tags and externally-added tags.
@@ -745,10 +747,10 @@ public:	// Queries
 public: 
 	// Functions that are driven by external systems as the movement simulation advances.
 	
-	// Called before each simulation tick. Broadcasts OnPreSimulationTick delegate.
+	// Called before a simulation tick, on the game thread. Broadcasts OnPreSimulationTick delegate. See also @OnPostSimulate
 	MOVER_API virtual void OnPreSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingData);
 	
-	// Called after each simulation tick. Broadcasts OnPostMovement and OnPostSimulationTick delegates.
+	// Called after a simulation tick that OnPreSimulate was called for, on the game thread. Broadcasts OnPostMovement and OnPostSimulationTick delegates.
 	MOVER_API virtual void OnPostSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingData, OUT FMoverTickEndData& EndingData);
 
 	// Called when a rollback occurs, with the simulation state that is being restored. NewBaseTimeStep represents the new time and frame we'll be resimulating next.
