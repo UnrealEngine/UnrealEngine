@@ -57,6 +57,7 @@
 #include "EdGraph/EdGraph.h"
 #include "Misc/MessageDialog.h"
 #include "Editor/IEditorActorEditorContextProvider.h"
+#include "Framework/Application/SlateApplication.h"
 #else
 #include "LevelInstance/LevelInstanceInterface.h"
 #endif
@@ -113,10 +114,16 @@ void ULevelInstanceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	
 	if (GIsEditor)
 	{
-		ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
-		EditorModule.OnExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnExitEditorMode);
-		EditorModule.OnTryExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnTryExitEditorMode);
-		
+		// The editor module drives level instance edit mode, which is UI. Loading it pulls in LevelEditor and
+		// MainFrame, which need a Slate application unless running a commandlet, so a host that runs editor
+		// code without Slate (UnrealConsole) skips it. The hooks below it are not UI and stay.
+		if (FSlateApplication::ShouldInitializeEditorUI())
+		{
+			ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
+			EditorModule.OnExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnExitEditorMode);
+			EditorModule.OnTryExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnTryExitEditorMode);
+		}
+
 		UE::Editor::Assets::OnAssetsPreDelete.AddUObject(this, &ULevelInstanceSubsystem::OnAssetsPreDelete);
 		UE::Editor::World::OnPreSave.AddUObject(this, &ULevelInstanceSubsystem::OnPreSaveWorldWithContext);
 		FWorldDelegates::OnPreWorldRename.AddUObject(this, &ULevelInstanceSubsystem::OnPreWorldRename);
@@ -2351,8 +2358,8 @@ bool ULevelInstanceSubsystem::CanEditLevelInstance(const ILevelInstanceInterface
 		ULevel::GetIsLevelPartitionedFromPackage(*WorldAssetPackage) &&
 		!ULevel::GetIsStreamingDisabledFromPackage(*WorldAssetPackage))
 		{
-			ILevelInstanceEditorModule& EditorModule = FModuleManager::GetModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
-			if (!EditorModule.IsEditInPlaceStreamingEnabled())
+			ILevelInstanceEditorModule* EditorModule = FModuleManager::GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor");
+			if (!EditorModule || !EditorModule->IsEditInPlaceStreamingEnabled())
 			{
 				if (OutReason)
 				{
@@ -2368,14 +2375,25 @@ bool ULevelInstanceSubsystem::CanEditLevelInstance(const ILevelInstanceInterface
 
 bool ULevelInstanceSubsystem::IsSubSelectionEnabled() const
 {
-	ILevelInstanceEditorModule& EditorModule = FModuleManager::GetModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
-	return EditorModule.IsSubSelectionEnabled();
+	ILevelInstanceEditorModule* EditorModule = FModuleManager::GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor");
+	return EditorModule && EditorModule->IsSubSelectionEnabled();
 }
 
 bool ULevelInstanceSubsystem::CanEditLevelInstancePropertyOverrides(const ILevelInstanceInterface* LevelInstance, FText* OutReason) const
 {
 	if (!CanEditLevelInstanceCommon(LevelInstance, OutReason))
 	{
+		return false;
+	}
+
+	// The override edit level hands its property override policy to the editor module, which Initialize skips loading on
+	// hosts without editor UI
+	if (!FModuleManager::Get().IsModuleLoaded("LevelInstanceEditor"))
+	{
+		if (OutReason)
+		{
+			*OutReason = LOCTEXT("LevelInstanceEditorModuleNotLoaded", "Property overrides can't be edited without the Level Instance editor");
+		}
 		return false;
 	}
 
@@ -2743,8 +2761,16 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 
 	if (GLevelInstanceShouldAutoUpdatePackedBlueprintsOnCommit && bChangesCommitted)
 	{
-		ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
-		EditorModule.UpdateAllPackedLevelActorsForWorldAsset(LevelInstance->GetWorldAsset());
+		// Same gate as Initialize: loading the editor module needs editor UI
+		if (FSlateApplication::ShouldInitializeEditorUI())
+		{
+			ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
+			EditorModule.UpdateAllPackedLevelActorsForWorldAsset(LevelInstance->GetWorldAsset());
+		}
+		else
+		{
+			UE_LOGF(LogLevelInstance, Warning, "Packed level actors for %ls were not updated on commit: the Level Instance editor is not available without editor UI", *LevelInstance->GetWorldAsset().ToString());
+		}
 	}
 
 	// Update pointer since BP Compilation might have invalidated LevelInstance

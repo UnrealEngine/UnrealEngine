@@ -635,6 +635,20 @@ static bool DeleteExistingMapPackages(const FString& ExistingPackageName)
  */
 static TMap<FName, FString> LevelFilenames;
 
+/**
+ * The main frame owns the editor window's title bar and recent-files list. Loading it pulls in UI that needs a
+ * Slate application unless running a commandlet, so a host that runs editor code without Slate (UnrealConsole),
+ * which has no window, gets nullptr.
+ */
+static IMainFrameModule* GetMainFrameModuleForUI()
+{
+	if (FSlateApplication::ShouldInitializeEditorUI())
+	{
+		return &FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+	}
+	return nullptr;
+}
+
 void FEditorFileUtils::RegisterLevelFilename(UObject* Object, const FString& NewLevelFilename)
 {
 	const FName PackageName(*Object->GetOutermost()->GetName());
@@ -654,8 +668,10 @@ void FEditorFileUtils::RegisterLevelFilename(UObject* Object, const FString& New
 	// Mirror the world's filename to UnrealEd's title bar.
 	if ( Object == GWorld )
 	{
-		IMainFrameModule& MainFrameModule = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-		MainFrameModule.SetLevelNameForWindowTitle(NewLevelFilename);
+		if (IMainFrameModule* MainFrameModule = GetMainFrameModuleForUI())
+		{
+			MainFrameModule->SetLevelNameForWindowTitle(NewLevelFilename);
+		}
 	}
 }
 
@@ -684,8 +700,10 @@ FString FEditorFileUtils::GetFilename(const FName& PackageName)
 		UWorld* World = GWorld;
 		if ( World && World->GetOutermost()->GetFName() == PackageName )
 		{
-			IMainFrameModule& MainFrameModule = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-			MainFrameModule.SetLevelNameForWindowTitle(*Result);
+			if (IMainFrameModule* MainFrameModule = GetMainFrameModuleForUI())
+			{
+				MainFrameModule->SetLevelNameForWindowTitle(*Result);
+			}
 		}
 	}
 
@@ -3361,8 +3379,8 @@ bool FEditorFileUtils::LoadMap(const FString& InFilename, bool LoadAsTemplate, b
 		//ensure the name wasn't mangled during load before adding to the Recent File list
 		if (World->GetOutermost()->GetName() == LongMapPackageName)
 		{
-			IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>( "MainFrame" );
-			FMainMRUFavoritesList* MRUFavoritesList = MainFrameModule.GetMRUFavoritesList();
+			IMainFrameModule* MainFrameModule = GetMainFrameModuleForUI();
+			FMainMRUFavoritesList* MRUFavoritesList = MainFrameModule ? MainFrameModule->GetMRUFavoritesList() : nullptr;
 			if(MRUFavoritesList)
 			{
 				MRUFavoritesList->AddMRUItem(LongMapPackageName);
@@ -3452,8 +3470,10 @@ void FEditorFileUtils::ResetLevelFilenames()
 	const FString EmptyFilename(TEXT(""));
 	LevelFilenames.Add( PackageName, EmptyFilename );
 
-	IMainFrameModule& MainFrameModule = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-	MainFrameModule.SetLevelNameForWindowTitle(EmptyFilename);
+	if (IMainFrameModule* MainFrameModule = GetMainFrameModuleForUI())
+	{
+		MainFrameModule->SetLevelNameForWindowTitle(EmptyFilename);
+	}
 }
 
 bool FEditorFileUtils::AutosaveMap(const FString& AbsoluteAutosaveDir, const int32 AutosaveIndex, const bool bForceIfNotInList, const TSet< TWeakObjectPtr<UPackage>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<UPackage>> >& DirtyPackagesForAutoSave)
