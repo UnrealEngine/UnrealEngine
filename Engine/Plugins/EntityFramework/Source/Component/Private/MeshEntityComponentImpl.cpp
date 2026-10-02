@@ -437,16 +437,33 @@ void FMeshEntityComponentImpl::BuildSceneDesc()
 
 void FMeshEntityComponentImpl::RecreateRenderState()
 {
-	if ((GetAsyncCompilationInterface() && GetAsyncCompilationInterface()->IsCompiling()) || (ProxyState == ProxyCreationState::Creating))
+	if (ProxyState == ProxyCreationState::Creating)
 	{
+		return;
+	}
+
+	// The end-of-frame update does not allow a dirty state, so a request that cannot build a proxy is dropped. If the
+	// asset is still compiling, PostStaticMeshCompilation or PostAssetCompilation rebuilds the render state once it is done.
+	if (GetAsyncCompilationInterface() && GetAsyncCompilationInterface()->IsCompiling())
+	{
+		bRenderStateDirty = false;
+		bRenderTransformDirty = false;
 		return;
 	}
 
 	DestroyRenderState();
 
-	if (ProxyState == ProxyCreationState::Pending && ShouldCreateRenderState())
+	if (ProxyState == ProxyCreationState::Pending)
 	{
-		CreateRenderState(nullptr);
+		if (ShouldCreateRenderState())
+		{
+			CreateRenderState(nullptr);
+		}
+		else
+		{
+			bRenderStateDirty = false;
+			bRenderTransformDirty = false;
+		}
 	}
 }
 
