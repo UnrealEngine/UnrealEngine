@@ -403,6 +403,22 @@ void SCurveEditorPanel::BindCommands()
 		{
 			CommandList->MapAction(FCurveEditorCommands::Get().InterpolationToggleWeighted, ToggleWeighted, CanToggleWeighted, IsCubicWeightCommon);
 		}
+		if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicBreak)
+		{
+			FExecuteAction ToggleLockBrokenTangentsAngle = FExecuteAction::CreateLambda([this]()
+			{
+				CurveEditor->SetBrokenTangentsAngleLocked(!CurveEditor->IsBrokenTangentsAngleLocked());
+			});
+			FIsActionChecked IsLockBrokenTangentsAngleChecked = FIsActionChecked::CreateLambda([this]()
+			{
+				return CurveEditor->IsBrokenTangentsAngleLocked();
+			});
+			FUIAction LockBrokenTangentsAngleAction(
+				ToggleLockBrokenTangentsAngle,
+				FCanExecuteAction(),
+				IsLockBrokenTangentsAngleChecked);
+			CommandList->MapAction(FCurveEditorCommands::Get().LockBrokenTangentsAngle, LockBrokenTangentsAngleAction);
+		}
 	}
 
 	const FCanExecuteAction CanExtrapolate = FCanExecuteAction::CreateLambda([this](){ return CanSetKeyInterpolation(); });
@@ -936,6 +952,16 @@ FSlateIcon SCurveEditorPanel::GetTangentModeIcon() const
 	case ETangentModeComboState::NoKeys: return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.InterpolationMixed");
 	default: checkNoEntry(); return FSlateIcon();
 	}
+}
+
+FSlateIcon SCurveEditorPanel::GetLockBrokenTangentsAngleIcon() const
+{
+	const bool bIsAngleLocked = CurveEditor->IsBrokenTangentsAngleLocked();
+	const FName IconStyleName = bIsAngleLocked ?
+		"GenericCurveEditor.LockBrokenTangentsAngle.Locked" :
+		"GenericCurveEditor.LockBrokenTangentsAngle.Unlocked";
+
+	return FSlateIcon(FAppStyle::Get().GetStyleSetName(), IconStyleName);
 }
 
 SCurveEditorPanel::ETangentModeComboState SCurveEditorPanel::DetermineTangentMode() const
@@ -1533,6 +1559,15 @@ void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedP
 			NAME_None, {}, {}, {}, NAME_None, {}, {}, {},
 			MakeResizeParams(TEXT("StraightenTangents"))
 			);
+		if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicBreak)
+		{
+			InToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().LockBrokenTangentsAngle,
+				NAME_None, {}, {},
+				TAttribute<FSlateIcon>::CreateSP(this, &SCurveEditorPanel::GetLockBrokenTangentsAngleIcon),
+				NAME_None, {}, {}, {},
+				MakeResizeParams(TEXT("LockBrokenTangentsAngle"))
+				);
+		}
 	}
 	InToolBarBuilder.EndSection();
 

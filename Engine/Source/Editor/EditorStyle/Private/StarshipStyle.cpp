@@ -7956,6 +7956,7 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("CurveEditor.AllowClipping.GridSnapping",						1.0f);
 		Set("CurveEditor.AllowClipping.TangentMenu",						1.0f);
 		Set("CurveEditor.AllowClipping.InterpolationToggleWeighted",		1.0f);
+		Set("CurveEditor.AllowClipping.LockBrokenTangentsAngle",			1.0f);
 		Set("CurveEditor.AllowClipping.FlattenTangents",					1.0f);
 		Set("CurveEditor.AllowClipping.StraightenTangents",					1.0f);
 		Set("CurveEditor.AllowClipping.CurvesMenu",							1.0f);
@@ -7977,6 +7978,7 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("CurveEditor.ClipPriority.GridSnapping",						42.0f);
 		Set("CurveEditor.ClipPriority.TangentMenu",							30.0f);
 		Set("CurveEditor.ClipPriority.InterpolationToggleWeighted",			21.0f);
+		Set("CurveEditor.ClipPriority.LockBrokenTangentsAngle",				21.5f);
 		Set("CurveEditor.ClipPriority.FlattenTangents",						22.0f);
 		Set("CurveEditor.ClipPriority.StraightenTangents",					23.0f);
 		Set("CurveEditor.ClipPriority.CurvesMenu",							10.0f);
@@ -8007,6 +8009,8 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("GenericCurveEditor.InterpolationCubicUser", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsCubicUser", Icon20x20));
 		Set("GenericCurveEditor.InterpolationCubicBreak", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsCubicBreak", Icon20x20));
 		Set("GenericCurveEditor.InterpolationToggleWeighted", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsWeighted", Icon20x20));
+		Set("GenericCurveEditor.LockBrokenTangentsAngle.Locked", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsCubicBreakLocked", Icon20x20));
+		Set("GenericCurveEditor.LockBrokenTangentsAngle.Unlocked", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsCubicBreakUnlocked", Icon20x20));
 		Set("GenericCurveEditor.InterpolationLinear", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsLinear", Icon20x20));
 		Set("GenericCurveEditor.InterpolationConstant", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsConstant", Icon20x20));
 		Set("GenericCurveEditor.InterpolationMixed", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/CurveEditorTangentMultiSelected_20", Icon20x20));

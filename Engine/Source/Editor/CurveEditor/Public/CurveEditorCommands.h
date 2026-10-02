@@ -54,6 +54,7 @@ public:
 	TSharedPtr<FUICommandInfo> InterpolationCubicUser;
 	TSharedPtr<FUICommandInfo> InterpolationCubicBreak;
 	TSharedPtr<FUICommandInfo> InterpolationToggleWeighted;
+	TSharedPtr<FUICommandInfo> LockBrokenTangentsAngle;
 
 
 	TSharedPtr<FUICommandInfo> FlattenTangents;

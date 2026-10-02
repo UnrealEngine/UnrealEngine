@@ -246,6 +246,9 @@ private:
 	};
 	UE_API ETangentModeComboState DetermineTangentMode() const;
 	
+	/** Returns the locked or the unlocked icon, following the broken tangent lock. */
+	UE_API FSlateIcon GetLockBrokenTangentsAngleIcon() const;
+
 private:
 
 	/**
