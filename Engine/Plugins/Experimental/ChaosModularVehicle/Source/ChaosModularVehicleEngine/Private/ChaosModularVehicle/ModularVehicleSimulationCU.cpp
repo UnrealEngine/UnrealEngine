@@ -211,7 +211,7 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 
 		UE::TReadScopeLock InputConfigLock(InputConfigurationLock);
 
-		FModuleInputContainer Container = InputData.PhysicsInputs.NetworkInputs.VehicleInputs.Container;
+		ControlInputsCopy = InputData.PhysicsInputs.NetworkInputs.VehicleInputs.Container;
 
 		if (ImplementsTestBuffer())
 		{
@@ -236,15 +236,15 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 
 				if (TestInputBuffer.IsValidIndex(InputFrame))
 				{
-					Container = TestInputBuffer[InputFrame];
+					ControlInputsCopy = TestInputBuffer[InputFrame];
 				}
 			}
 		}
 
-		FInputInterface InputInterface(InputNameMap, Container, InputQuantizationType);
+		FInputInterface InputInterface(InputNameMap, ControlInputsCopy, InputQuantizationType);
 
-		FModuleInputContainer StateInputContainer = InputData.PhysicsInputs.StateInputs.StateInputContainer;
-		FInputInterface StateInterface(StateNameMap, StateInputContainer, InputQuantizationType);
+		StateInputsCopy = InputData.PhysicsInputs.StateInputs.StateInputContainer;
+		FInputInterface StateInterface(StateNameMap, StateInputsCopy, InputQuantizationType);
 
 		SimInputData.ControlInputs = &InputInterface;
 		SimInputData.StateInputs = &StateInterface;

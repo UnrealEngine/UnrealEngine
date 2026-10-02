@@ -153,6 +153,9 @@ public:
 
 	TUniquePtr<Chaos::FSimModuleTree> SimModuleTree;	/* Simulation modules stored in tree structure */
 	Chaos::FAllInputs SimInputData;
+	FModuleInputContainer ControlInputsCopy;
+	FModuleInputContainer StateInputsCopy;
+
 	bool bUsingNetworkPhysicsPrediction;
 
 	/** Current control inputs that is being used on the PT */
