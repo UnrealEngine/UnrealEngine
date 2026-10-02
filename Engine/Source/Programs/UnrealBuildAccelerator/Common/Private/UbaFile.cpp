@@ -1277,7 +1277,7 @@ namespace uba
 	{
 #if PLATFORM_WINDOWS
 		FILETIME temp;
-		::GetSystemTimeAsFileTime(&temp); // Contains a 64-bit value representing the number of 100-nanosecond intervals since January 1, 1601 (UTC).
+		::GetSystemTimePreciseAsFileTime(&temp); // Contains a 64-bit value representing the number of 100-nanosecond intervals since January 1, 1601 (UTC). Precise, since Wine's GetSystemTimeAsFileTime lags file timestamps by up to a couple of ms
 		return u64(ToLargeInteger(temp.dwHighDateTime, temp.dwLowDateTime).QuadPart);
 #else
 		timeval tv;

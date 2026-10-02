@@ -1587,7 +1587,7 @@ namespace uba
 			TraverseDir(m_logger, sessionsDir,
 				[&](const DirectoryEntry& e)
 				{
-					u64 seconds = GetFileTimeAsSeconds(systemTimeAsFileTime - e.lastWritten);
+					u64 seconds = e.lastWritten < systemTimeAsFileTime ? GetFileTimeAsSeconds(systemTimeAsFileTime - e.lastWritten) : 0; // The session dir just created can be stamped after systemTimeAsFileTime (Wine lags the fs clock); an unguarded subtraction would wrap and delete it
 					if (seconds <= info.deleteSessionsOlderThanSeconds)
 						return;
 

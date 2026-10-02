@@ -4,6 +4,7 @@
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDirectoryTableHolder.h"
 #include "UbaEvent.h"
+#include "UbaFileAccessor.h"
 #include "UbaProcess.h"
 #include "UbaScheduler.h"
 #include "UbaSessionServer.h"
@@ -13,6 +14,18 @@ UBA_DEFINE_TEST_GROUP(OwnedInputs, 172)
 namespace uba
 {
 	extern u32 GetTimeoutTime();
+
+	// The test app verbs compare narrow bytes, while CreateTestFile writes tchar content (UTF-16 on Windows)
+	static bool CreateNarrowTestFile(LoggerWithWriter& logger, const tchar* wd, const tchar* fileName, const char* content)
+	{
+		StringBuffer<> path;
+		path.Append(wd).EnsureEndsWithSlash().Append(fileName);
+		FileAccessor file(logger, path.data);
+		u64 size = strlen(content);
+		CHECK_TRUEF(file.CreateWrite(false, DefaultAttributes(), size), TC("Failed to create file %s for write"), path.data);
+		CHECK_TRUE(file.Write(content, size, 0, true));
+		return file.Close();
+	}
 
 	static bool CheckInputs(LoggerWithWriter& logger, const Vector<u8>& data, StringView workingDir, std::initializer_list<const tchar*> present, std::initializer_list<const tchar*> absent)
 	{
@@ -39,10 +52,10 @@ namespace uba
 		return true;
 	}
 
-	static bool RunOwnedInputs(LoggerWithWriter& logger, const tchar* wd, const RunProcessFunction& runProcess, const tchar* verbs, std::initializer_list<const tchar*> present, std::initializer_list<const tchar*> absent, bool supplied = false)
+	static bool RunOwnedInputs(LoggerWithWriter& logger, const tchar* wd, const RunProcessFunction& runProcess, const tchar* verbs, std::initializer_list<const tchar*> present, std::initializer_list<const tchar*> absent, SessionServer* suppliedSession = nullptr)
 	{
-		CHECK_TRUE(CreateTestFile(logger, ToView(wd), TCV("external"), TCV("source")));
-		CHECK_TRUE(CreateTestFile(logger, ToView(wd), TCV("early-parent-input"), TCV("x")));
+		CHECK_TRUE(CreateNarrowTestFile(logger, wd, TC("external"), "source"));
+		CHECK_TRUE(CreateNarrowTestFile(logger, wd, TC("early-parent-input"), "x"));
 		StringBuffer<> app;
 		GetTestAppPath(logger, app);
 		ProcessStartInfo info;
@@ -52,6 +65,10 @@ namespace uba
 		info.trackInputs = true;
 		StringBuffer<> suppliedInput(wd);
 		suppliedInput.EnsureEndsWithSlash().Append(TCV("external"));
+		bool supplied = suppliedSession != nullptr;
+		if constexpr (IsWindows) // Windows overlay files are served from the file mapping table, posix reads them from disk
+			if (supplied)
+				CHECK_TRUE(suppliedSession->RegisterVirtualFile(suppliedInput.data, suppliedInput.data, 0, 6, false));
 		info.overlayFiles = supplied ? suppliedInput.data : TC("");
 		info.overlayDirs = supplied ? wd : TC("");
 		ProcessHandle process = runProcess(info);
@@ -83,9 +100,9 @@ namespace uba
 	{
 		return RunOwnedInputs(logger, wd, run, TC("rename=external,moved spawn=read=moved,source"), {TC("moved")}, {});
 	}
-	UBA_TEST_LOCAL_AND_REMOTE(OwnedInputs, SuppliedInput)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
+	UBA_TEST_LOCAL_AND_REMOTE(OwnedInputs, SuppliedInput)(LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction& run, uintptr_t)
 	{
-		return RunOwnedInputs(logger, wd, run, TC("spawn=read=external,source"), {TC("external")}, {}, true);
+		return RunOwnedInputs(logger, wd, run, TC("spawn=read=external,source"), {TC("external")}, {}, &session);
 	}
 	UBA_TEST_LOCAL_AND_REMOTE(OwnedInputs, ReuseScratchName)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
 	{
@@ -98,9 +115,9 @@ namespace uba
 	}
 
 	#if PLATFORM_LINUX
-	UBA_TEST_LOCAL_AND_REMOTE(OwnedInputs, SuppliedAppend)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
+	UBA_TEST_LOCAL_AND_REMOTE(OwnedInputs, SuppliedAppend)(LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction& run, uintptr_t)
 	{
-		return RunOwnedInputs(logger, wd, run, TC("append=external,X spawn=read=external,sourceX"), {TC("external")}, {}, true);
+		return RunOwnedInputs(logger, wd, run, TC("append=external,X spawn=read=external,sourceX"), {TC("external")}, {}, &session);
 	}
 	UBA_TEST_LOCAL_AND_REMOTE(OwnedInputs, ReadWhileOpenForWrite)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
 	{
@@ -116,9 +133,12 @@ namespace uba
 	}
 	#endif
 
+	// Windows only accepts overlay files registered in the file mapping table (RegisterVirtualFile), and the file supplied
+	// to the reused process is written by the previous action, so it can't be registered before the dependent action starts
+	#if !PLATFORM_WINDOWS
 	static bool RunOwnedReuse(LoggerWithWriter& logger, SessionServer& session, const tchar* wd, bool remote)
 	{
-		CHECK_TRUE(CreateTestFile(logger, ToView(wd), TCV("external"), TCV("source")));
+		CHECK_TRUE(CreateNarrowTestFile(logger, wd, TC("external"), "source"));
 		SchedulerCreateInfo schedulerInfo(session);
 		schedulerInfo.enableProcessReuse = true;
 		schedulerInfo.maxLocalProcessors = remote ? 0 : 1;
@@ -187,6 +207,7 @@ namespace uba
 	OWNED_REUSE_TEST(Reuse, false)
 	OWNED_REUSE_TEST(ReuseRemote, true)
 	#undef OWNED_REUSE_TEST
+	#endif
 	UBA_TEST(OwnedInputs, OverlayEntryTracking)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), true);

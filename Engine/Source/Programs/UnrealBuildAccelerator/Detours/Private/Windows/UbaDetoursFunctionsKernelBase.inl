@@ -158,16 +158,20 @@ BOOL Detoured_SetCurrentDirectoryW(LPCWSTR lpPathName)
 {
 	DETOURED_CALL(SetCurrentDirectoryW);
 
-	Shared_SetCurrentDirectory(lpPathName);
-
 	if (g_runningRemote)
 	{
+		Shared_SetCurrentDirectory(lpPathName);
 		DEBUG_LOG_DETOURED(L"SetCurrentDirectoryW", L"%ls -> true (%s)", lpPathName, g_virtualWorkingDir.data);
 		return true;
 	}
 
+	// Update the virtual working dir after the true call. Wine resolves relative paths through the detoured Rtl path functions,
+	// which use the virtual working dir, so updating it first would resolve the path against the new directory
 	DEBUG_LOG_TRUE(L"SetCurrentDirectoryW", L"%ls", lpPathName);
-	return True_SetCurrentDirectoryW(lpPathName);
+	BOOL res = True_SetCurrentDirectoryW(lpPathName);
+	if (res)
+		Shared_SetCurrentDirectory(lpPathName);
+	return res;
 }
 
 BOOL Detoured_DuplicateHandle(HANDLE hSourceProcessHandle, HANDLE hSourceHandle, HANDLE hTargetProcessHandle, LPHANDLE lpTargetHandle, DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwOptions)
@@ -897,7 +901,10 @@ DWORD Detoured_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWOR
 		if (success)
 		{
 			res = fixedName.count;
-			memcpy(lpszLongPath, fixedName.data, res * 2 + 2);
+			if (!lpszLongPath || cchBuffer <= res) // Too small buffer returns the required size including the terminator
+				res += 1;
+			else
+				memcpy(lpszLongPath, fixedName.data, res * 2 + 2);
 		}
 
 #if UBA_DEBUG_VALIDATE
