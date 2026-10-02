@@ -774,7 +774,7 @@ namespace uba
 	}
 
 	template<typename True_stat>
-	int Shared_stat(const char* funcName, const char* file, struct stat* attr, const True_stat& trueStat, bool followSymlink = true)
+	int Shared_stat(const char* funcName, const char* file, struct stat* attr, int& error, const True_stat& trueStat, bool followSymlink = true)
 	{
 		file = ResolveProcSelfFd(file);
 		StringBuffer<> fixedFile;
@@ -784,12 +784,12 @@ namespace uba
 			TimerScope ts(g_kernelStats.getFileInfo);
 			const char* kernelPath = fixPathOk ? fixedFile.data : file;
 			int res = trueStat(kernelPath, attr);
-			if (res < 0 && errno == EAGAIN) // tmpfs EAGAIN backoff: Java NIO turns this into a fatal exception
+			if (res < 0 && error == EAGAIN) // tmpfs EAGAIN backoff: Java NIO turns this into a fatal exception
 			{
 				struct timespec ts2;
 				ts2.tv_sec = 0;
 				long usec = 100;
-				for (int retries = 0; retries < 25 && res < 0 && errno == EAGAIN; ++retries)
+				for (int retries = 0; retries < 25 && res < 0 && error == EAGAIN; ++retries)
 				{
 					ts2.tv_nsec = usec * 1000;
 					nanosleep(&ts2, nullptr);
@@ -851,13 +851,13 @@ namespace uba
 				if (tempPath.IsEmpty())
 					tempPath.Append("."); // A leading ".." starts from the working directory.
 				struct stat tempAttr;
-				int tempRes = Shared_stat("stat(dotdot)", tempPath.data, &tempAttr, trueStat);
+				int tempRes = Shared_stat("stat(dotdot)", tempPath.data, &tempAttr, error, trueStat);
 				if (tempRes != 0)
 					return tempRes;
 			}
 		}
 
-		errno = fileAttr.lastError;
+		error = fileAttr.lastError;
 
 		if (res == 0) // This check is important.. dont write to attr unless success. (some programs rely on that)
 			memcpy(attr, &fileAttr.data, sizeof(fileAttr.data));
@@ -876,7 +876,7 @@ namespace uba
 					if (!fixedFile.Equals(h.fileObject->fileInfo->originalName))
 						continue;
 					struct stat fdAttr;
-					if (Real_fstat(errno, kv.first, &fdAttr) == 0)
+					if (Real_fstat(error, kv.first, &fdAttr) == 0)
 					{
 						memcpy(attr, &fdAttr, sizeof(*attr));
 						DEBUG_LOG_DETOURED(funcName, "%s overlay-size=InvalidValue, writer-fd %i size=%lld ino=%llu", file, kv.first, (long long)attr->st_size, (unsigned long long)attr->st_ino);
@@ -907,7 +907,7 @@ namespace uba
 		{
 			struct stat attr2;
 			int res2 = trueStat(file, &attr2);
-			UBA_ASSERTF(res == res2, "%s: return value differs for %s (cached %i vs actual %i) [fixed: %s]", funcName, file, res, res2, fixedFile.data, StrError(res2, errno));
+			UBA_ASSERTF(res == res2, "%s: return value differs for %s (cached %i vs actual %i) [fixed: %s]", funcName, file, res, res2, fixedFile.data, StrError(res2, error));
 			if (res == 0)
 			{
 				bool isDir = S_ISDIR(attr->st_mode);
@@ -918,12 +918,19 @@ namespace uba
 			}
 			else
 			{
-				UBA_ASSERTF(fileAttr.lastError == errno || ((fileAttr.lastError == ENOTDIR || fileAttr.lastError == ENOENT) && (errno == ENOTDIR || errno == ENOENT))
-					, "Detoured stat returned a different error. Returned %i (%s) but should return %i (%s)", fileAttr.lastError, strerror(fileAttr.lastError), errno, strerror(errno));
+				UBA_ASSERTF(fileAttr.lastError == error || ((fileAttr.lastError == ENOTDIR || fileAttr.lastError == ENOENT) && (error == ENOTDIR || error == ENOENT))
+					, "Detoured stat returned a different error. Returned %i (%s) but should return %i (%s)", fileAttr.lastError, strerror(fileAttr.lastError), error, strerror(error));
 			}
 		}
 #endif
 		return res;
+	}
+
+	// Libc callers retain errno; the Go bridge supplies its own error storage.
+	template<typename True_stat>
+	inline int Shared_stat(const char* funcName, const char* file, struct stat* attr, const True_stat& trueStat, bool followSymlink = true)
+	{
+		return Shared_stat(funcName, file, attr, errno, trueStat, followSymlink);
 	}
 
 	// Shared_rmdir — see header for the contract.

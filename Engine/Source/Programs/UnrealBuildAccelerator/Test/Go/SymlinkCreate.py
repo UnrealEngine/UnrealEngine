@@ -1,5 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Test preload Go symlink creation, lstat, readlink, and host output publication with Go and UbaCli.
+"""Test preload Go symlink creation, stat errors, readlink, and host output publication with Go and UbaCli.
 
 Builds an unstripped, dynamically linked Linux/amd64 probe.
 Go and Python are host-side test tools, with no added worker prerequisites.
@@ -67,7 +67,7 @@ def main():
         for name in ("new", "s88-empty-target", "s266-empty-target", "s88-null-target", "s266-null-target"):
             if os.path.lexists(work / name):
                 publication_errors.append(name)
-        passed = (proc.returncode == 0 and "PASS preload Go symlink creation: 296 checks" in log_path.read_text()
+        passed = (proc.returncode == 0 and "PASS preload Go symlink creation: 316 checks" in log_path.read_text()
                   and not publication_errors)
         results.append({"mode": mode, "command": command, "exit": proc.returncode,
                         "publication_errors": publication_errors, "passed": passed})
