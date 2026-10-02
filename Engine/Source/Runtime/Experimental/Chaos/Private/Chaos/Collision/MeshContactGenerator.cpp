@@ -29,6 +29,14 @@ namespace Chaos::CVars
 
 	bool bMeshContactGeneratorUseTwoPassLoopDefault = true;
 	FAutoConsoleVariableRef CVarMeshContactGeneratorUseTwoPassLoopDefault(TEXT("p.Chaos.MeshContactGenerator.UseTwoPassLoopDefault"), bMeshContactGeneratorUseTwoPassLoopDefault, TEXT("Should the contact mesh generator use a two pass optimization by default."));
+
+	// Edge and vertex contacts are resolved to a face normal even when they are already within the face threshold of
+	// their face: an edge contact on a shared edge that is concave or coplanar takes the normal of the triangle that
+	// generated it, and the existing boundary and wedge rules run for the other features. For the concave/coplanar case
+	// the sphere-side point is kept and the mesh-side point is re-projected along the new normal so the separation is
+	// unchanged. Convex edges inside their wedge are unaffected.
+	bool bMeshContactGeneratorConcaveEdgeNormalsUseFace = false;
+	FAutoConsoleVariableRef CVarChaosMeshContactGeneratorConcaveEdgeNormalsUseFace(TEXT("p.Chaos.MeshContactGenerator.ConcaveEdgeNormalsUseFace"), bMeshContactGeneratorConcaveEdgeNormalsUseFace, TEXT("Resolve every edge and vertex contact to a face normal: contacts on concave or coplanar shared edges take the generating face normal instead of the centre-to-edge normal, even when within the face threshold. Default false."));
 }
 
 namespace Chaos::Private
@@ -292,8 +300,12 @@ namespace Chaos::Private
 				continue;
 			}
 
-			// Fix edge normals that aren't already close to a face normal
-			if (!!Settings.bFixNormals && (ContactPointData.GetContactNormalDotTriangleNormal() < Settings.FaceNormalDotThreshold))
+			// Fix edge normals that aren't already close to a face normal.
+			// Note: With ConcaveEdgeNormalsUseFace every edge and vertex contact is considered,
+			// because a contact within the face threshold of its face but on a concave, coplanar or
+			// boundary feature must still end exactly on a face normal.
+			const bool bIsFeatureContactToResolve = CVars::bMeshContactGeneratorConcaveEdgeNormalsUseFace && (ContactPointData.IsEdge() || ContactPointData.IsVertex());
+			if (!!Settings.bFixNormals && ((ContactPointData.GetContactNormalDotTriangleNormal() < Settings.FaceNormalDotThreshold) || bIsFeatureContactToResolve))
 			{
 				FixContactNormal(ContactIndex);
 			}
@@ -326,6 +338,42 @@ namespace Chaos::Private
 				const FVec3& OtherTriangleNormal = OtherTriangle.GetNormal();
 
 				const FReal DotTriangleNormals = FVec3::DotProduct(OtherTriangleNormal, TriangleNormal);
+
+				if (CVars::bMeshContactGeneratorConcaveEdgeNormalsUseFace)
+				{
+					// A concave or coplanar edge: the contact takes the generating face's normal. The edge is taken in
+					// this triangle's winding order so that the in-plane edge normal points out of the triangle; the
+					// other face's normal pointing against it means the surface folds towards the normals (concave).
+					const FContactEdgeID EdgeID = ContactPointData.GetEdgeID();
+					int32 LocalEdgeStart = INDEX_NONE;
+					for (int32 LocalVertexIndex = 0; LocalVertexIndex < 3; ++LocalVertexIndex)
+					{
+						const int32 VertexIndex0 = Triangle.GetVertexIndex(LocalVertexIndex);
+						const int32 VertexIndex1 = Triangle.GetVertexIndex((LocalVertexIndex + 1) % 3);
+						if (((VertexIndex0 == EdgeID.VertexIDs[0]) && (VertexIndex1 == EdgeID.VertexIDs[1])) || ((VertexIndex0 == EdgeID.VertexIDs[1]) && (VertexIndex1 == EdgeID.VertexIDs[0])))
+						{
+							LocalEdgeStart = LocalVertexIndex;
+							break;
+						}
+					}
+					if (LocalEdgeStart != INDEX_NONE)
+					{
+						const FReal PlanarNormalEpsilon = FReal(1.e-6);
+						const bool bIsCoplanarEdge = FMath::IsNearlyEqual(DotTriangleNormals, FReal(1), PlanarNormalEpsilon);
+						const FVec3 EdgeDelta = Triangle.GetVertex((LocalEdgeStart + 1) % 3) - Triangle.GetVertex(LocalEdgeStart);
+						const FVec3 TriangleEdgeNormalVector = FVec3::CrossProduct(EdgeDelta, TriangleNormal);	// Not normalized
+						const bool bIsConcaveEdge = FVec3::DotProduct(OtherTriangleNormal, TriangleEdgeNormalVector) < FReal(0);
+						if (bIsCoplanarEdge || bIsConcaveEdge)
+						{
+							// Keep the first shape's contact point and re-project the mesh point along the face normal so
+							// that the separation is unchanged
+							ContactPoint.ShapeContactNormal = TriangleNormal;
+							ContactPoint.ShapeContactPoints[1] = ContactPoint.ShapeContactPoints[0] - ContactPoint.Phi * TriangleNormal;
+							return;
+						}
+					}
+				}
+
 				const FReal OtherContactDotNormal = FVec3::DotProduct(OtherTriangleNormal, ContactPoint.ShapeContactNormal);
 				const FReal MinContactDotTriangleNormal = FMath::Min(ContactDotNormal, OtherContactDotNormal);
 				if (MinContactDotTriangleNormal < DotTriangleNormals)

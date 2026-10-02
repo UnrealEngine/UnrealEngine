@@ -13,14 +13,17 @@
 #include "Chaos/Core.h"
 #include "Chaos/ImplicitObject.h"
 #include "Chaos/Rotation.h"
+#include "Chaos/Sphere.h"
 #include "Chaos/Collision/ContactPoint.h"
 #include "Chaos/Collision/PBDCollisionConstraint.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
 #include "Chaos/ImplicitObjectScaled.h"
+#include "Misc/ScopedCVar.h"
 #include "TestHarness.h"
 #include "ScopedCVar.h"
 
 #include <catch2/catch_test_spec.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/internal/catch_context.hpp>
 #include <catch2/interfaces/catch_interfaces_config.hpp>
 #include <sstream>
@@ -35,6 +38,14 @@ namespace Chaos
 			const FRigidTransform3& ConvexTransform,
 			const FImplicitObject& InMesh,
 			const FRigidTransform3& MeshTransform,
+			FPBDCollisionConstraint& Constraint);
+
+		void ConstructQuadraticConvexTriMeshOneShotManifold(
+			const FImplicitObject& Quadratic,
+			const FRigidTransform3& QuadraticTransform,
+			const FImplicitObject& TriangleMesh,
+			const FRigidTransform3& TriMeshTransform,
+			const FReal Dt,
 			FPBDCollisionConstraint& Constraint);
 	} // namespace Collisions
 } // namespace Chaos
@@ -170,5 +181,138 @@ namespace Chaos::Tests
 		// The deepest contact belongs to TriangleB (index 1 in [A,B], index 0 in [B,A]).
 		CHECK(DeepestAB.FaceIndex == 1);
 		CHECK(DeepestBA.FaceIndex == 0);
+	}
+
+	// Two triangles meeting along the Y axis (the crease) with their faces tilted by Rise over 200 cm. Positive Rise
+	// makes a valley (the surface folds towards its normals), negative Rise a ridge. A sphere whose centre has moved
+	// past the crease has, on the face it left, the crease as its closest point: an edge contact whose narrow-phase
+	// normal points from the crease to the centre.
+	namespace
+	{
+		struct FCreaseContact
+		{
+			FVec3f Normal = FVec3f(0);
+			FVec3f SpherePoint = FVec3f(0);
+			FVec3f MeshPoint = FVec3f(0);
+			FRealSingle Phi = 0;
+		};
+
+		static TArray<FCreaseContact> ComputeCreaseContacts(const FReal Rise, const FReal SphereX, const FReal SphereZ, const FReal SphereRadius)
+		{
+			FTriangleMeshImplicitObject::ParticlesType Particles(
+				{
+					{ 0.f, -200.f, 0.f },
+					{ 0.f,  200.f, 0.f },
+					{ -200.f, 0.f, float(Rise) },
+					{  200.f, 0.f, float(Rise) },
+				});
+			// Counter-clockwise seen from above so that the face normals point up, towards the sphere
+			TArray<TVec3<int32>> Indices = { { 0, 1, 2 }, { 1, 0, 3 } };
+			TArray<uint16> Materials;
+			Materials.SetNum(Indices.Num());
+			const TRefCountPtr<FTriangleMeshImplicitObject> TriangleMesh(new FTriangleMeshImplicitObject(MoveTemp(Particles), MoveTemp(Indices), MoveTemp(Materials)));
+
+			const FImplicitSphere3 Sphere(FVec3(0), SphereRadius);
+			const FRigidTransform3 SphereTransform(FVec3(SphereX, 0, SphereZ), FRotation3::FromIdentity());
+
+			FPBDCollisionConstraint Constraint;
+			Constraint.SetCullDistance(FReal(10));
+			Collisions::ConstructQuadraticConvexTriMeshOneShotManifold(Sphere, SphereTransform, *TriangleMesh, FRigidTransform3::Identity, FReal(1.0 / 60.0), Constraint);
+
+			TArray<FCreaseContact> Result;
+			for (int32 PointIndex = 0; PointIndex < Constraint.NumManifoldPoints(); ++PointIndex)
+			{
+				const FContactPointf& ContactPoint = Constraint.GetManifoldPoint(PointIndex).ContactPoint;
+				FCreaseContact& Contact = Result.AddDefaulted_GetRef();
+				Contact.Normal = ContactPoint.ShapeContactNormal;
+				Contact.SpherePoint = ContactPoint.ShapeContactPoints[0];
+				Contact.MeshPoint = ContactPoint.ShapeContactPoints[1];
+				Contact.Phi = ContactPoint.Phi;
+			}
+			return Result;
+		}
+
+		// The contact on the face the sphere has left (its normal tilts towards +x, the side the centre is on)
+		static const FCreaseContact* FindLeftFaceContact(const TArray<FCreaseContact>& Contacts)
+		{
+			for (const FCreaseContact& Contact : Contacts)
+			{
+				if (Contact.Normal.X > 0)
+				{
+					return &Contact;
+				}
+			}
+			return nullptr;
+		}
+	}
+
+	TEST_CASE("MeshContactGeneratorTests - Concave edge contacts within the face threshold take the face normal when enabled", "[Chaos][Collision][MeshContactGenerator][unit]")
+	{
+		const FReal SphereRadius = 50;
+		const FRealSingle Tolerance = FRealSingle(1.e-5);
+
+		// A nearly flat valley: faces 0.29 degrees off horizontal. The centre sits 0.5 cm past the crease, so on the left
+		// face the crease is the closest point and the centre-to-crease normal is 0.58 degrees off vertical: within the
+		// face threshold of the left face normal (0.29 degrees) and outside the two-normal wedge.
+		const FReal Rise = 1;
+		const FReal SphereX = 0.5;
+		const FReal SphereZ = 49;
+		const FRealSingle LeftFaceNormalX = FRealSingle(1.0 / FMath::Sqrt(1.0 + 200.0 * 200.0));
+		const FRealSingle RawNormalX = FRealSingle(SphereX / FMath::Sqrt(SphereX * SphereX + SphereZ * SphereZ));
+
+		SECTION("Disabled: the near-face centre-to-crease normal is kept")
+		{
+			FScopedCVar<bool> Scope(TEXT("p.Chaos.MeshContactGenerator.ConcaveEdgeNormalsUseFace"), false);
+			const TArray<FCreaseContact> Contacts = ComputeCreaseContacts(Rise, SphereX, SphereZ, SphereRadius);
+			REQUIRE(Contacts.Num() == 2);
+			const FCreaseContact* Left = FindLeftFaceContact(Contacts);
+			REQUIRE(Left != nullptr);
+			CHECK_THAT(Left->Normal.X, Catch::Matchers::WithinAbs(RawNormalX, Tolerance));
+		}
+
+		SECTION("Enabled: the contact takes the left face normal, keeps its sphere point and re-projects the mesh point")
+		{
+			FScopedCVar<bool> Scope(TEXT("p.Chaos.MeshContactGenerator.ConcaveEdgeNormalsUseFace"), true);
+			const TArray<FCreaseContact> Contacts = ComputeCreaseContacts(Rise, SphereX, SphereZ, SphereRadius);
+			REQUIRE(Contacts.Num() == 2);
+			const FCreaseContact* Left = FindLeftFaceContact(Contacts);
+			REQUIRE(Left != nullptr);
+			CHECK_THAT(Left->Normal.X, Catch::Matchers::WithinAbs(LeftFaceNormalX, Tolerance));
+
+			// The sphere point (sphere space) is the narrow-phase one: minus the radius along the centre-to-crease direction
+			const FRealSingle RawNormalZ = FRealSingle(SphereZ / FMath::Sqrt(SphereX * SphereX + SphereZ * SphereZ));
+			CHECK_THAT(Left->SpherePoint.X, Catch::Matchers::WithinAbs(-SphereRadius * RawNormalX, 1.e-3));
+			CHECK_THAT(Left->SpherePoint.Z, Catch::Matchers::WithinAbs(-SphereRadius * RawNormalZ, 1.e-3));
+			// The mesh point (mesh space, identity here) is the world sphere point re-projected along the new normal
+			const FVec3f WorldSpherePoint = FVec3f(float(SphereX), 0.f, float(SphereZ)) + Left->SpherePoint;
+			const FVec3f ExpectedMeshPoint = WorldSpherePoint - Left->Phi * Left->Normal;
+			CHECK_THAT(Left->MeshPoint.X, Catch::Matchers::WithinAbs(ExpectedMeshPoint.X, Tolerance));
+			CHECK_THAT(Left->MeshPoint.Z, Catch::Matchers::WithinAbs(ExpectedMeshPoint.Z, Tolerance));
+			// The separation is the crease distance minus the radius, unchanged by the re-projection
+			CHECK_THAT(Left->Phi, Catch::Matchers::WithinAbs(FMath::Sqrt(SphereX * SphereX + SphereZ * SphereZ) - SphereRadius, 1.e-3));
+		}
+
+		SECTION("Steep valley, centre well past the crease: the normal is outside the wedge and snaps to the face in both modes")
+		{
+			const FRealSingle SteepLeftNormalX = FRealSingle(100.0 / FMath::Sqrt(100.0 * 100.0 + 200.0 * 200.0));
+			for (const bool bEnabled : { false, true })
+			{
+				FScopedCVar<bool> Scope(TEXT("p.Chaos.MeshContactGenerator.ConcaveEdgeNormalsUseFace"), bEnabled);
+				const TArray<FCreaseContact> Contacts = ComputeCreaseContacts(100, 30, 45, SphereRadius);
+				REQUIRE(Contacts.Num() == 2);
+				const FCreaseContact* Left = FindLeftFaceContact(Contacts);
+				REQUIRE(Left != nullptr);
+				CHECK_THAT(Left->Normal.X, Catch::Matchers::WithinAbs(SteepLeftNormalX, Tolerance));
+			}
+		}
+
+		SECTION("Ridge (convex), enabled: one edge contact whose centre-to-crest normal is inside the wedge and kept")
+		{
+			FScopedCVar<bool> Scope(TEXT("p.Chaos.MeshContactGenerator.ConcaveEdgeNormalsUseFace"), true);
+			const TArray<FCreaseContact> Contacts = ComputeCreaseContacts(-100, 0, 49, SphereRadius);
+			REQUIRE(Contacts.Num() == 1);
+			CHECK_THAT(Contacts[0].Normal.X, Catch::Matchers::WithinAbs(0.0, Tolerance));
+			CHECK_THAT(Contacts[0].Normal.Z, Catch::Matchers::WithinAbs(1.0, Tolerance));
+		}
 	}
 } // namespace Chaos::Tests
