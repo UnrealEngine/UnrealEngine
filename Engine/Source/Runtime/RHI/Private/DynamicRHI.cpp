@@ -710,20 +710,27 @@ uint64 FDynamicRHI::RHIComputeStatePrecachePSOHash(const FGraphicsPipelineStateI
 	{
 		uint32 VertexDeclaration;
 		uint32 VertexShader;
-		uint32 VertexShaderSpecConsts;
 		uint32 PixelShader;
-		uint32 PixelShaderSpecConsts;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 		uint32 GeometryShader;
-		uint32 GeometryShaderSpecConsts;
-#endif // PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+#endif
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 		uint32 MeshShader;
-		uint32 MeshShaderSpecConsts;
-#endif // PLATFORM_SUPPORTS_MESH_SHADERS
+#endif
 		uint32 BlendState;
 		uint32 RasterizerState;
 		uint32 DepthStencilState;
+
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+		uint32 VertexShaderSpecConsts;
+		uint32 PixelShaderSpecConsts;
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+		uint32 GeometryShaderSpecConsts;
+#endif
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		uint32 MeshShaderSpecConsts;
+#endif
+#endif // PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 
 		uint32 DrawShadingRate : 8;
 		uint32 PrimitiveType : 8;
@@ -735,17 +742,24 @@ uint64 FDynamicRHI::RHIComputeStatePrecachePSOHash(const FGraphicsPipelineStateI
 
 	HashKey.VertexDeclaration = Initializer.BoundShaderState.VertexDeclarationRHI ? Initializer.BoundShaderState.VertexDeclarationRHI->GetPrecachePSOHash() : 0;
 	HashKey.VertexShader = Initializer.BoundShaderState.GetVertexShader() ? GetTypeHash(Initializer.BoundShaderState.GetVertexShader()->GetHash()) : 0;
-	HashKey.VertexShaderSpecConsts = Initializer.BoundShaderState.VertexShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.VertexShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.VertexShaderSpecializationConstants.Num()) : 0;
 	HashKey.PixelShader = Initializer.BoundShaderState.GetPixelShader() ? GetTypeHash(Initializer.BoundShaderState.GetPixelShader()->GetHash()) : 0;
-	HashKey.PixelShaderSpecConsts = Initializer.BoundShaderState.PixelShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.PixelShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.PixelShaderSpecializationConstants.Num()) : 0;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 	HashKey.GeometryShader = Initializer.BoundShaderState.GetGeometryShader() ? GetTypeHash(Initializer.BoundShaderState.GetGeometryShader()->GetHash()) : 0;
-	HashKey.GeometryShaderSpecConsts = Initializer.BoundShaderState.GeometryShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.GeometryShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.GeometryShaderSpecializationConstants.Num()) : 0;
 #endif
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 	HashKey.MeshShader = Initializer.BoundShaderState.GetMeshShader() ? GetTypeHash(Initializer.BoundShaderState.GetMeshShader()->GetHash()) : 0;
+#endif
+
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+	HashKey.VertexShaderSpecConsts = Initializer.BoundShaderState.VertexShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.VertexShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.VertexShaderSpecializationConstants.Num()) : 0;
+	HashKey.PixelShaderSpecConsts = Initializer.BoundShaderState.PixelShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.PixelShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.PixelShaderSpecializationConstants.Num()) : 0;
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+	HashKey.GeometryShaderSpecConsts = Initializer.BoundShaderState.GeometryShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.GeometryShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.GeometryShaderSpecializationConstants.Num()) : 0;
+#endif
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 	HashKey.MeshShaderSpecConsts = Initializer.BoundShaderState.MeshShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.MeshShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.MeshShaderSpecializationConstants.Num()) : 0;
 #endif
+#endif // PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 
 	FBlendStateInitializerRHI BlendStateInitializerRHI;
 	if (Initializer.BlendState && Initializer.BlendState->GetInitializer(BlendStateInitializerRHI))
@@ -876,6 +890,7 @@ bool FDynamicRHI::RHIMatchPrecachePSOInitializers(const FGraphicsPipelineStateIn
 		return false;
 	}
 
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 	// check the spec consts
 	if (LHS.BoundShaderState.VertexShaderSpecializationConstants != RHS.BoundShaderState.VertexShaderSpecializationConstants
 		|| LHS.BoundShaderState.PixelShaderSpecializationConstants != RHS.BoundShaderState.PixelShaderSpecializationConstants
@@ -890,6 +905,7 @@ bool FDynamicRHI::RHIMatchPrecachePSOInitializers(const FGraphicsPipelineStateIn
 	{
 		return false;
 	}
+#endif // PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 
 	// Full compare the of the vertex declaration
 	if (!MatchRHIState<FRHIVertexDeclaration, FVertexDeclarationElementList>(LHS.BoundShaderState.VertexDeclarationRHI, RHS.BoundShaderState.VertexDeclarationRHI))

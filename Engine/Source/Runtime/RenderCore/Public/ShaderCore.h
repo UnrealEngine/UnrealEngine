@@ -45,6 +45,9 @@
 #include "UObject/UnrealNames.h"
 #include "UniformBuffer.h"
 
+// Enabled when we need to either compile or load shader specialization constants.
+#define UE_SHADERS_WITH_SPECIALIZATION_CONSTANTS (WITH_EDITOR || PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS)
+
 class Error;
 class FMemoryImageWriter;
 class FMemoryUnfreezeContent;

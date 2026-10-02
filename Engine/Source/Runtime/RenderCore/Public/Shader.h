@@ -54,13 +54,9 @@
 
 #include <atomic>
 
-// For FShaderUniformBufferParameter
-
 #if WITH_EDITOR
 #include "UObject/DebugSerializationFlags.h"
 #endif
-
-#define UE_SHADERS_WITH_SPECIALIZATION_CONSTANTS (WITH_EDITOR || PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS)
 
 class ITargetPlatform;
 class FCbFieldView;
@@ -1038,23 +1034,45 @@ template<typename ShaderType, typename PointerTableType>
 class TShaderRefBase
 {
 public:
-	TShaderRefBase() : ShaderContent(nullptr), ShaderMap(nullptr) {}
-	TShaderRefBase(ShaderType* InShader, const FShaderMapBase& InShaderMap) : ShaderContent(InShader), ShaderMap(&InShaderMap) { checkSlow(InShader); }
-	TShaderRefBase(ShaderType* InShader, const FShaderMapBase& InShaderMap, const FSpecializationContainerType& InSpecConsts)
-		: ShaderContent(InShader), ShaderMap(&InShaderMap), SpecConsts(InSpecConsts) { checkSlow(InShader); }
+	TShaderRefBase() = default;
 	TShaderRefBase(const TShaderRefBase&) = default;
+	TShaderRefBase& operator=(const TShaderRefBase&) = default;
+
+	TShaderRefBase(ShaderType* InShader, const FShaderMapBase& InShaderMap)
+		: ShaderContent(InShader)
+		, ShaderMap(&InShaderMap)
+	{
+		checkSlow(InShader);
+	}
+
+	TShaderRefBase(ShaderType* InShader, const FShaderMapBase& InShaderMap, FSpecializationViewType InSpecConstants)
+		: ShaderContent(InShader)
+		, ShaderMap(&InShaderMap)
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+		, SpecConsts(InSpecConstants)
+#endif
+	{
+		checkSlow(InShader);
+	}
 
 	template<typename OtherShaderType, typename OtherPointerTableType>
-	TShaderRefBase(const TShaderRefBase<OtherShaderType, OtherPointerTableType>& Rhs) : ShaderContent(Rhs.GetShader()), ShaderMap(Rhs.GetShaderMap()), SpecConsts(Rhs.GetSpecializationConstants()) {}
-
-	TShaderRefBase& operator=(const TShaderRefBase&) = default;
+	TShaderRefBase(const TShaderRefBase<OtherShaderType, OtherPointerTableType>& Rhs)
+		: ShaderContent(Rhs.GetShader())
+		, ShaderMap(Rhs.GetShaderMap())
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+		, SpecConsts(Rhs.GetSpecializationConstants())
+#endif
+	{
+	}
 
 	template<typename OtherShaderType, typename OtherPointerTableType>
 	TShaderRefBase& operator=(const TShaderRefBase<OtherShaderType, OtherPointerTableType>& Rhs)
 	{
 		ShaderContent = Rhs.GetShader();
 		ShaderMap = Rhs.GetShaderMap();
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 		SpecConsts = Rhs.GetSpecializationConstants();
+#endif
 		return *this;
 	}
 
@@ -1215,25 +1233,35 @@ public:
 	}
 #endif // RHI_RAYTRACING
 
-	inline const FSpecializationContainerType& GetSpecializationConstants() const
+	FSpecializationViewType GetSpecializationConstants() const
 	{
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 		return SpecConsts;
+#else
+		return FSpecializationViewType{};
+#endif
 	}
 
-	inline void SetSpecializationConstants(FSpecializationContainerType& InSpecConsts)
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+	void SetSpecializationConstants(FSpecializationViewType InSpecConsts)
 	{
 		SpecConsts = InSpecConsts;
 	}
+#endif
 
 private:
-	TShaderRefBase(ShaderType* InShader, const FShaderMapBase* InShaderMap, const FSpecializationContainerType& InSpecConsts)
-		: ShaderContent(InShader), ShaderMap(InShaderMap), SpecConsts(InSpecConsts)
+	TShaderRefBase(ShaderType* InShader, const FShaderMapBase* InShaderMap, FSpecializationViewType InSpecConsts)
+		: ShaderContent(InShader)
+		, ShaderMap(InShaderMap)
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+		, SpecConsts(InSpecConsts)
+#endif
 	{
 		checkSlow((!InShader && !InShaderMap) || (InShader && InShaderMap));
 	}
 
-	ShaderType* ShaderContent;
-	const FShaderMapBase* ShaderMap;
+	ShaderType* ShaderContent = nullptr;
+	const FShaderMapBase* ShaderMap = nullptr;
 
 	template<typename ShaderType1>
 	friend inline bool operator==(const TShaderRefBase& Lhs, const TShaderRefBase<ShaderType1, PointerTableType>& Rhs)
@@ -1252,8 +1280,9 @@ private:
 		return !operator==(Lhs, Rhs);
 	}
 
-protected:
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 	FSpecializationContainerType SpecConsts;
+#endif
 };
 
 template<typename ShaderType>
@@ -1334,7 +1363,7 @@ public:
 	typedef EShaderPermutationPrecacheRequest (*ShouldPrecachePermutationType)(const FShaderPermutationParameters&);
 #if UE_SHADERS_WITH_SPECIALIZATION_CONSTANTS
 	typedef int32(*GetUnspecializedIdType)(const int32 PermutationId);
-	typedef FSpecializationContainerType (*GetSpecializationValuesType)(const int32 PermutationId);
+	typedef FSpecializationContainerType(*GetSpecializationValuesType)(const int32 PermutationId);
 #endif
 #if WITH_EDITOR
 	typedef ERayTracingPayloadType(*GetRayTracingPayloadTypeType)(const int32 PermutationId);
@@ -2731,8 +2760,8 @@ public:
 		const typename ShaderType::FPermutationDomain& PermutationVector)
 		: TShaderRef<ShaderType>(ShaderIndex->template GetShader<ShaderType>(PermutationVector.ToDimensionValueId())) // gcc3 needs the template quantifier so it knows the < is not a less-than
 	{
-#if UE_SHADERS_WITH_SPECIALIZATION_CONSTANTS
-		checkf(TShaderRef<ShaderType>::SpecConsts.Num() == ShaderType::FPermutationDomain::SpecializationCount, TEXT("Shader returned without specialization constant values."));
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+		checkf(this->GetSpecializationConstants().Num() == ShaderType::FPermutationDomain::SpecializationCount, TEXT("Shader returned without specialization constant values."));
 #endif
 	}
 };

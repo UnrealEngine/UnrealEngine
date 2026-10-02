@@ -69,12 +69,10 @@ static_assert(sizeof(void*) <= SHADER_PARAMETER_POINTER_ALIGNMENT, "The alignmen
 #define HAS_GPU_STATS ((STATS || CSV_PROFILER_STATS) && (!UE_BUILD_SHIPPING))
 #endif
 
-
-/**
- * The type used to pass the specialization values around
- */
-using FSpecializationContainerType = TArray<int32>;
-
+// Specialization Constant storage types.
+using FSpecializationKeyType = int32;
+using FSpecializationContainerType = TArray<FSpecializationKeyType>;
+using FSpecializationViewType      = TConstArrayView<FSpecializationKeyType>;
 
 /**
  * A type used only for printing a string for debugging/profiling.

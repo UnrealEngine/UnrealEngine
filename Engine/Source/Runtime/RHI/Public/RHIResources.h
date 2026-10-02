@@ -4749,8 +4749,6 @@ struct FBoundShaderStateInput
 	void SetMeshShader(FRHIMeshShader* InMeshShader) { MeshShaderRHI = InMeshShader; }
 	FRHIAmplificationShader* GetAmplificationShader() const { return AmplificationShaderRHI; }
 	void SetAmplificationShader(FRHIAmplificationShader* InAmplificationShader) { AmplificationShaderRHI = InAmplificationShader; }
-	FSpecializationContainerType MeshShaderSpecializationConstants;
-	FSpecializationContainerType AmplificationShaderSpecializationConstants;
 #else
 	constexpr FRHIMeshShader* GetMeshShader() const { return nullptr; }
 	void SetMeshShader(FRHIMeshShader*) {}
@@ -4761,7 +4759,6 @@ struct FBoundShaderStateInput
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 	FRHIGeometryShader* GetGeometryShader() const { return GeometryShaderRHI; }
 	void SetGeometryShader(FRHIGeometryShader* InGeometryShader) { GeometryShaderRHI = InGeometryShader; }
-	FSpecializationContainerType GeometryShaderSpecializationConstants;
 #else
 	constexpr FRHIGeometryShader* GetGeometryShader() const { return nullptr; }
 	void SetGeometryShader(FRHIGeometryShader*) {}
@@ -4778,8 +4775,6 @@ struct FBoundShaderStateInput
 	FRHIVertexDeclaration* VertexDeclarationRHI = nullptr;
 	FRHIVertexShader* VertexShaderRHI = nullptr;
 	FRHIPixelShader* PixelShaderRHI = nullptr;
-	FSpecializationContainerType VertexShaderSpecializationConstants;
-	FSpecializationContainerType PixelShaderSpecializationConstants;
 private:
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 	FRHIMeshShader* MeshShaderRHI = nullptr;
@@ -4791,6 +4786,19 @@ private:
 #if PLATFORM_SUPPORTS_WORKGRAPH_SHADERS
 	FRHIWorkGraphShader* WorkGraphMeshShaderRHI = nullptr;
 #endif
+
+public:
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+	FSpecializationContainerType VertexShaderSpecializationConstants;
+	FSpecializationContainerType PixelShaderSpecializationConstants;
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	FSpecializationContainerType MeshShaderSpecializationConstants;
+	FSpecializationContainerType AmplificationShaderSpecializationConstants;
+#endif
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+	FSpecializationContainerType GeometryShaderSpecializationConstants;
+#endif
+#endif // PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 };
 
 // Hints for some RHIs that support subpasses
@@ -5101,33 +5109,37 @@ public:
 		checkf(!InComputeShader || !InComputeShader->HasSpecializationConstants(), TEXT("Shader requires specialization constants to be passed in using FComputePipelineStateInitializer."));
 	}
 
-	FComputePipelineStateInitializer(
-		FRHIComputeShader* InComputeShader,
-		const FSpecializationContainerType& InSpecializationConstants)
+	FComputePipelineStateInitializer(FRHIComputeShader* InComputeShader, FSpecializationViewType InSpecializationConstants)
 		: ComputeShader(InComputeShader)
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 		, SpecializationConstants(InSpecializationConstants)
+#endif
 		, Flags(0)
 	{
 	}
 
-	FComputePipelineStateInitializer(
-		FRHIComputeShader* InComputeShader,
-		const FSpecializationContainerType& InSpecializationConstants,
-		uint8 InFlags)
+	FComputePipelineStateInitializer(FRHIComputeShader* InComputeShader, FSpecializationViewType InSpecializationConstants, uint8 InFlags)
 		: ComputeShader(InComputeShader)
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 		, SpecializationConstants(InSpecializationConstants)
+#endif
 		, Flags(InFlags)
 	{
 	}
 
 	bool operator==(const FComputePipelineStateInitializer& Other) const
 	{
-		return (ComputeShader == Other.ComputeShader) && 
-			(SpecializationConstants == Other.SpecializationConstants);
+		return (ComputeShader == Other.ComputeShader)
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+			&& (SpecializationConstants == Other.SpecializationConstants)
+#endif
+			;
 	}
 
 	FRHIComputeShader* ComputeShader;
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 	FSpecializationContainerType SpecializationConstants;
+#endif
 
 	// Note: these flags do NOT affect compilation of this PSO.
 	// The resulting object is invariant with respect to whatever is set here, they are

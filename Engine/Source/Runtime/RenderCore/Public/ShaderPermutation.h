@@ -14,8 +14,6 @@ inline constexpr bool bLogPermutations = false;
 
 struct FShaderCompilerEnvironment;
 
-
-
 // Flags that can specialize shader permutations compiled for specific platforms
 enum class EShaderPermutationFlags : uint32
 {
@@ -321,8 +319,10 @@ struct TShaderPermutationDomain
 	/** Returns if the permutation is a specialization (requries a specialization constant array to be set on the shader). */
 	bool IsSpecialization() const { return false; }
 
+#if UE_SHADERS_WITH_SPECIALIZATION_CONSTANTS
 	/** Generate a specialization constant array. */
 	void ToSpecializationConstantArray(FSpecializationContainerType& OutArray) const {}
+#endif
 
 	/** Converts domain permutation vector to domain's value id. */
 	static int32 ToDimensionValueId(const Type& PermutationVector)
@@ -390,7 +390,7 @@ public:
 		return PermutationVector.Tail.ModifyCompilationEnvironment(OutEnvironment);
 	}
 
-
+#if UE_SHADERS_WITH_SPECIALIZATION_CONSTANTS
 	template<typename TPermutationVector, typename TDimension>
 	static void ToSpecializationConstantArray(const TPermutationVector& PermutationVector, FSpecializationContainerType& OutArray)
 	{
@@ -401,6 +401,7 @@ public:
 
 		return PermutationVector.Tail.ToSpecializationConstantArray(OutArray);
 	}
+#endif
 
 	template<typename TPermutationVector, typename TDimensionToGet>
 	static const typename TDimensionToGet::Type& GetDimension(const TPermutationVector& PermutationVector)
@@ -427,12 +428,14 @@ public:
 		return PermutationVector.Tail.ModifyCompilationEnvironment(OutEnvironment);
 	}
 
+#if UE_SHADERS_WITH_SPECIALIZATION_CONSTANTS
 	template<typename TPermutationVector, typename TDimension>
 	static void ToSpecializationConstantArray(const TPermutationVector& PermutationVector, FSpecializationContainerType& OutArray)
 	{
 		PermutationVector.DimensionValue.ToSpecializationConstantArray(OutArray);
 		return PermutationVector.Tail.ToSpecializationConstantArray(OutArray);
 	}
+#endif
 
 	template<typename TPermutationVector, typename TDimensionToGet>
 	static const typename TDimensionToGet::Type& GetDimension(const TPermutationVector& PermutationVector)
@@ -531,11 +534,13 @@ struct TShaderPermutationDomain<TDimension, Ts...>
 		return ToDimensionValueId(*this) != ToDimensionUnspecializedId(*this);
 	}
 
+#if UE_SHADERS_WITH_SPECIALIZATION_CONSTANTS
 	/** Fill an array with all the specialization constant values. */
 	void ToSpecializationConstantArray(FSpecializationContainerType& OutArray) const
 	{
 		TShaderPermutationDomainSpetialization<TDimension::IsMultiDimensional>::template ToSpecializationConstantArray<Type, TDimension>(*this, OutArray);
 	}
+#endif
 
 	/** Converts domain permutation vector to domain's value id. */
 	static int32 ToDimensionValueId(const Type& PermutationVector)
