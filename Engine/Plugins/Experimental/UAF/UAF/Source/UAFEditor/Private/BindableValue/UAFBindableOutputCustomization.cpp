@@ -276,7 +276,7 @@ void FBindableOutputCustomization::GoToBinding() const
 	}
 	const FBindableOutputBase* Value = GetValue();
 	const FUAFOutputPropertyBinding* Binding = Value ? Value->GetBinding() : nullptr;
-	const UObject* Asset = Binding ? Binding->TargetVariable.GetObject() : nullptr;
+	const UObject* Asset = Binding ? Binding->TargetVariable.GetObject().Get() : nullptr;
 	if (Asset != nullptr)
 	{
 		if (TSharedPtr<Workspace::IWorkspaceEditor> Editor = FBindableCustomizationUtils::GetWorkspaceEditor(Asset, WeakWorkspaceEditor))
