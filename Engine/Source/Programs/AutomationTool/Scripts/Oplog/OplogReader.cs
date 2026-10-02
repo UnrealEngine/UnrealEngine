@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using AutomationUtils;
-using Dapper;
 using EpicGames.Core;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
@@ -334,7 +333,7 @@ namespace AutomationScripts.Oplog
 			Task.WhenAll(consumers).GetAwaiter().GetResult();
 
 			Log.Logger.LogInformation("Parsed {Count} package entries from oplog.", results.Count);
-			List<OplogEntry> returnResults = results.AsList();
+			List<OplogEntry> returnResults = [.. results];
 			returnResults.SortBy( entry => entry.GetKey() );
 			return returnResults;
 		}
