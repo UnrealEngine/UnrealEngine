@@ -26,6 +26,7 @@
 #include "LocalFogVolumeRendering.h"
 #include "DistortionRendering.h"
 #include "SceneViewState.h"
+#include "ShaderPlatformCachedIniValue.h"
 
 // Changing this causes a full shader recompile
 static TAutoConsoleVariable<int32> CVarMobileDisableVertexFog(
@@ -79,7 +80,7 @@ static TAutoConsoleVariable<int32> CVarMobileEnableCapsuleShadows(
 	0,
 	TEXT("0: Capsule shadows are disabled in the mobile renderer")
 	TEXT("1: Enables capsule shadowing on skinned components with bCastCapsuleDirectShadow or bCastCapsuleIndirectShadow enabled with the mobile renderer"),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_MobileShaderChange);
 
 static TAutoConsoleVariable<int32> CVarMobileEnableCapsuleDirectShadows(
 	TEXT("r.Mobile.EnableCapsuleDirectShadows"),
@@ -88,6 +89,12 @@ static TAutoConsoleVariable<int32> CVarMobileEnableCapsuleDirectShadows(
 	TEXT("1: Enables capsule direct shadowing on skinned components with bCastCapsuleDirectShadow enabled with the mobile renderer"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMobileContactShadowsPerObjectCasting(
+	TEXT("r.Mobile.ContactShadows.PerObjectCasting"),
+	0,
+	TEXT("0: Every primitive casts contact shadows with mobile deferred shading, bCastContactShadow is ignored (default)\n")
+	TEXT("1: Respect per-primitive bCastContactShadow with mobile deferred shading. Adds some additional overhead into opaque material pixel shaders"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_MobileShaderChange);
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FMobileBasePassUniformParameters, "MobileBasePass", SceneTextures);
 
@@ -204,6 +211,12 @@ bool ShouldCacheShaderForColorTransmittanceFallback(const FMaterialShaderPermuta
 	return SupportsTranslucentColorTransmittanceFallback(Parameters.Platform, TranslucentColorTransmittanceFallback);
 }
 
+static bool MobileUsesGBufferPerObjectData(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<bool> MobileContactShadowsPerObjectCastingIniValue(TEXT("r.Mobile.ContactShadows.PerObjectCasting"));
+	return MobileContactShadowsPerObjectCastingIniValue.Get(Platform) || IsMobileCapsuleShadowsEnabled(Platform);
+}
+
 // shared defines for mobile base pass VS and PS
 void MobileBasePassModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
@@ -225,6 +238,7 @@ void MobileBasePassModifyCompilationEnvironment(const FMaterialShaderPermutation
 	if (bDeferredShadingEnabled)
 	{
 		OutEnvironment.SetDefine(TEXT("ENABLE_SHADINGMODEL_SUPPORT_MOBILE_DEFERRED"), MobileUsesGBufferCustomData(Parameters.Platform));
+		OutEnvironment.SetDefine(TEXT("MOBILE_GBUFFER_PER_OBJECT_DATA"), MobileUsesGBufferPerObjectData(Parameters.Platform));
 	}
 
 	const bool bMobileForceDepthRead = MobileUsesFullDepthPrepass(Parameters.Platform);

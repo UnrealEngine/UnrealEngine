@@ -76,6 +76,10 @@
 #define MOBILE_QL_DISABLE_MATERIAL_NORMAL 0
 #endif
 
+#ifndef MOBILE_GBUFFER_PER_OBJECT_DATA
+#define MOBILE_GBUFFER_PER_OBJECT_DATA 1
+#endif
+
 #define FULLY_ROUGH (MATERIAL_FULLY_ROUGH || MOBILE_QL_FORCE_FULLY_ROUGH)
 #define NONMETAL (MATERIAL_NONMETAL || MOBILE_QL_FORCE_NONMETAL)
 #define FORCE_VERTEX_NORMAL (MOBILE_QL_DISABLE_MATERIAL_NORMAL)
@@ -327,6 +331,16 @@ half4 GetMobileTranslucentPixelFog(FMaterialPixelParameters MaterialParameters, 
 }
 #endif // MOBILE_USE_TRANSLUCENT_PIXEL_FOG
 
+uint GetPerObjectGBufferPrimitiveFlags(FMaterialPixelParameters MaterialParameters)
+{
+#if MOBILE_GBUFFER_PER_OBJECT_DATA
+	return GetPrimitiveData(MaterialParameters).Flags;
+#else
+	// Primitive defaults, avoids reading primitive data
+	return PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW;
+#endif
+}
+
 PIXELSHADER_EARLYDEPTHSTENCIL
 void Main(
 	FVertexFactoryInterpolantsVSToPS Interpolants
@@ -486,8 +500,8 @@ void Main(
 	FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();
 #if !SUBSTRATE_OPTIMIZED_UNLIT
 	SubstratePixelHeader.IrradianceAO.MaterialAO = MaterialAO;
-	SubstratePixelHeader.SetCastContactShadow(GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW);
-	SubstratePixelHeader.SetDynamicIndirectShadowCasterRepresentation(GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAPSULE_REPRESENTATION);
+	SubstratePixelHeader.SetCastContactShadow(GetPerObjectGBufferPrimitiveFlags(MaterialParameters) & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW);
+	SubstratePixelHeader.SetDynamicIndirectShadowCasterRepresentation(GetPerObjectGBufferPrimitiveFlags(MaterialParameters) & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAPSULE_REPRESENTATION);
 #endif 
 #endif
 
@@ -902,7 +916,7 @@ void Main(
 		FLightAccumulator DirectLighting = (FLightAccumulator)0;
 		LightAccumulator_AddSplit(DirectLighting, DiffuseColor, 0.0f, DiffuseColor, 1.0f, false);
 	#if MOBILE_USE_GBUFFER
-		GBuffer.PerObjectGBufferData = GetPrimitive_PerObjectGBufferData(MaterialParameters.PrimitiveId);
+		GBuffer.PerObjectGBufferData = GetPrimitive_PerObjectGBufferData_FromFlags(GetPerObjectGBufferPrimitiveFlags(MaterialParameters));
 		GBuffer.IndirectIrradiance = IndirectIrradiance * Export.IndirectIrradianceScale;
 		MobileEncodeGBuffer(GBuffer, OutGBufferA, OutGBufferB, OutGBufferC, OutGBufferD);
 	#endif
@@ -1101,7 +1115,7 @@ void Main(
 
 #if MOBILE_USE_GBUFFER
 	GBuffer.IndirectIrradiance = IndirectIrradiance;
-	GBuffer.PerObjectGBufferData = GetPrimitive_PerObjectGBufferData(MaterialParameters.PrimitiveId);
+	GBuffer.PerObjectGBufferData = GetPrimitive_PerObjectGBufferData_FromFlags(GetPerObjectGBufferPrimitiveFlags(MaterialParameters));
 	MobileEncodeGBuffer(GBuffer, OutGBufferA, OutGBufferB, OutGBufferC, OutGBufferD);
 #endif
 
