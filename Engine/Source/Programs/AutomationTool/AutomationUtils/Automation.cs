@@ -141,12 +141,6 @@ namespace AutomationTool
 					Logger.LogInformation("Failed to initialize UBT");
 					return ExitCode.Error_Unknown;
 				}
-				
-				// Clean rules folders up
-				if (!CommandUtils.CmdEnv.IsChildInstance)
-				{
-					ProjectUtils.CleanupFolders();
-				}
 
 				// Compile scripts.
 				using (Tracer.StartActiveSpan("ScriptLoad"))
