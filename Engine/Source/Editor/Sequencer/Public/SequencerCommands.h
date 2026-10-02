@@ -314,14 +314,14 @@ public:
 	/** Toggle showing marked frames */
 	TSharedPtr< FUICommandInfo > ToggleShowMarkedFrames;
 
-	/** Adds a mark at the current play position. A mark already on that frame is selected and opened for edit instead. */
-	TSharedPtr< FUICommandInfo > AddMarkAtPlayPosition;
+	/** Adds a mark at the current play position, or deletes the only mark already on that frame */
+	TSharedPtr< FUICommandInfo > ToggleMarkAtPlayPosition;
 
-	/** Adds a mark at the current play position without opening the mark edit dialog. A mark already on that frame is selected instead. */
-	TSharedPtr< FUICommandInfo > AddMarkAtPlayPositionWithoutDialog;
+	/** Adds a mark at the current play position without opening the mark edit dialog, or deletes the only mark already on that frame */
+	TSharedPtr< FUICommandInfo > ToggleMarkAtPlayPositionWithoutDialog;
 
-	/** Adds a mark range starting at the current play position. A mark range already starting on that frame is selected and opened for edit instead. */
-	TSharedPtr< FUICommandInfo > AddMarkRangeAtPlayPosition;
+	/** Adds a mark range starting at the current play position, or deletes the only mark range already starting on that frame */
+	TSharedPtr< FUICommandInfo > ToggleMarkRangeAtPlayPosition;
 
 	/** Create a mark range that spans the selected keys, sections, marks, mark ranges, and tracks, or a mark when the selection is a single frame */
 	TSharedPtr< FUICommandInfo > AddMarkedFrameFromSelection;

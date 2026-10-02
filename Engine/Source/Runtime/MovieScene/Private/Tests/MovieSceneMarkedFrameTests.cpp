@@ -51,10 +51,6 @@ bool FMovieSceneMarkedFrameLookupTest::RunTest(const FString& InParameters)
 		, RangeMovieScene->FindMarkedFrameByFrameNumber(10), RangeIndex);
 	TestEqual(TEXT("Single-frame lookup does not return a range")
 		, RangeMovieScene->FindSingleMarkedFrame(10), INDEX_NONE);
-	TestEqual(TEXT("Range-start lookup finds a range by its start frame")
-		, RangeMovieScene->FindMarkedFrameRangeByStartFrame(10), RangeIndex);
-	TestEqual(TEXT("Range-start lookup misses a frame inside the range")
-		, RangeMovieScene->FindMarkedFrameRangeByStartFrame(11), INDEX_NONE);
 
 	UMovieScene* const SingleMovieScene = NewObject<UMovieScene>(GetTransientPackage());
 	const int32 SingleIndex = SingleMovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(10));
@@ -65,28 +61,13 @@ bool FMovieSceneMarkedFrameLookupTest::RunTest(const FString& InParameters)
 		, SingleMovieScene->FindSingleMarkedFrame(10), SingleIndex);
 	TestEqual(TEXT("Single-frame lookup misses a frame away from a single mark")
 		, SingleMovieScene->FindSingleMarkedFrame(11), INDEX_NONE);
-	TestEqual(TEXT("Range-start lookup does not return a single-frame mark")
-		, SingleMovieScene->FindMarkedFrameRangeByStartFrame(10), INDEX_NONE);
 
 	UMovieScene* const MixedMovieScene = NewObject<UMovieScene>(GetTransientPackage());
-	// The single mark is added first because each add re-sorts (equal starts tie-break by end frame
-	// ascending), which would move the range off its returned index
 	const int32 MixedSingleIndex = MixedMovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(10));
-	const int32 MixedRangeIndex = MixedMovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(10, 20));
+	MixedMovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(10, 20));
 
 	TestEqual(TEXT("Single-frame lookup finds the single mark when a range shares its start frame")
 		, MixedMovieScene->FindSingleMarkedFrame(10), MixedSingleIndex);
-	TestEqual(TEXT("Range-start lookup finds the range when a single mark shares its start frame")
-		, MixedMovieScene->FindMarkedFrameRangeByStartFrame(10), MixedRangeIndex);
-
-	UMovieScene* const TiedMovieScene = NewObject<UMovieScene>(GetTransientPackage());
-	// The longer range is added first so the assertion genuinely pins the equal-start tie-break. With
-	// insertion order matching the sort order, a lost end-frame tie-break would go undetected.
-	TiedMovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(10, 40));
-	const int32 ShortRangeIndex = TiedMovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(10, 20));
-
-	TestEqual(TEXT("Range-start lookup resolves ranges sharing a start frame to the shortest")
-		, TiedMovieScene->FindMarkedFrameRangeByStartFrame(10), ShortRangeIndex);
 
 	UMovieScene* const FirstRangeMovieScene = NewObject<UMovieScene>(GetTransientPackage());
 	const int32 LoneSingleIndex = FirstRangeMovieScene->AddMarkedFrame(FMovieSceneMarkedFrame(5));

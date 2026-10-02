@@ -691,8 +691,7 @@ static void AddEditMarkedFrameEntry(FToolMenuSection& InSection, const FName InE
 					{
 						const TSharedRef<FSequencer> SequencerRef = Sequencer.ToSharedRef();
 
-						// Open before selecting, so an already open dialog closes instead of retargeting to the selection.
-						// FSequencer::SelectAndEditMarkedFrame deliberately uses the opposite order to retarget.
+						// Open before selecting, so an already open dialog closes instead of retargeting to the selection
 						SMarkedFrameEdit::OpenDialog(SequencerRef, InMarkedFrameIndex);
 						FSequencerMarkedFrameHelper::SelectMarkedFrame(*SequencerRef, InMarkedFrameIndex);
 					}
@@ -1002,9 +1001,9 @@ void FSequencerMarkedFrameContextMenu::AddMarkedFrameRangesSection(UToolMenu* co
 			WeakSequencer, HitMarkRangeIndex);
 	}
 
-	AddAddDeleteMarksCommandEntry(Section, Sequencer.ToSharedRef(), SequencerCommands.AddMarkRangeAtPlayPosition,
-		LOCTEXT("AddMarkRangeAtPlayhead", "Add Mark Range at Playhead"),
-		LOCTEXT("AddMarkRangeAtPlayheadTooltip", "Create a new mark range starting at the current playhead position, or edit the one already starting there"),
+	AddAddDeleteMarksCommandEntry(Section, Sequencer.ToSharedRef(), SequencerCommands.ToggleMarkRangeAtPlayPosition,
+		LOCTEXT("ToggleMarkRangeAtPlayhead", "Toggle Mark Range at Playhead"),
+		LOCTEXT("ToggleMarkRangeAtPlayheadTooltip", "Create a new mark range starting at the current playhead position, or delete the only mark range already starting there"),
 		FName(TEXT("AddMarkRangeAtPlayhead")));
 
 	if (InArgs.GetToolRange)
@@ -1190,9 +1189,9 @@ void FSequencerMarkedFrameContextMenu::AddAddMarkAtPlayheadEntry(FToolMenuSectio
 		return;
 	}
 
-	AddAddDeleteMarksCommandEntry(InSection, Sequencer.ToSharedRef(), FSequencerCommands::Get().AddMarkAtPlayPosition,
-		LOCTEXT("AddMarkAtPlayhead", "Add Mark at Playhead"),
-		LOCTEXT("AddMarkAtPlayheadTooltip", "Create a mark at the current playhead position, or edit the one already sitting there"),
+	AddAddDeleteMarksCommandEntry(InSection, Sequencer.ToSharedRef(), FSequencerCommands::Get().ToggleMarkAtPlayPosition,
+		LOCTEXT("ToggleMarkAtPlayhead", "Toggle Mark at Playhead"),
+		LOCTEXT("ToggleMarkAtPlayheadTooltip", "Create a mark at the current playhead position, or delete the only mark already there"),
 		FName(TEXT("AddMark")));
 }
 

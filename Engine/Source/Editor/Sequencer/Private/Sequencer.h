@@ -402,10 +402,10 @@ public:
 
 protected:
 
-	/** Mark and mark range commands. Adding at the play position, creation from the selection bounds,
+	/** Mark and mark range commands. Toggling at the play position, creation from the selection bounds,
 	 * and applying the selected mark range to the view and selection ranges. */
-	void AddMarkAtPlayPosition(const bool bInOpenEditDialog);
-	void AddMarkRangeAtPlayPosition();
+	void ToggleMarkAtPlayPosition(const bool bInOpenEditDialog);
+	void ToggleMarkRangeAtPlayPosition();
 	bool CanAddMarkedFrameFromSelection() const;
 	void AddMarkedFrameFromSelection();
 	TOptional<TRange<FFrameNumber>> GetSelectionBoundsForMarkRange() const;
@@ -423,11 +423,6 @@ protected:
 	 * otherwise), or null. The marks lock is deliberately not checked. It never blocks adding or
 	 * deleting, only moving and editing. */
 	const UMovieScene* GetFocusedMovieSceneForMarkedFrames() const;
-
-	/** Select the marked frame, optionally opening the mark edit dialog on it. An already-selected
-	 * mark keeps the existing selection, including a multi-selection. Invalid indices and an
-	 * unavailable selection are ignored, and the dialog only opens in an interactive session. */
-	void SelectAndEditMarkedFrame(const int32 InMarkedFrameIndex, const bool bInOpenEditDialog);
 
 	/**
 	 * @param InFrameNumber The frame number in ticks
@@ -447,6 +442,10 @@ protected:
 	 *        rather than committing it straight away
 	 */
 	void AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFrame, const FText& InTransactionText, const bool bInOpenEditDialog = true);
+
+	/** Delete the mark or mark range at the index, naming the transaction after its kind. Callers are
+	 * expected to have checked the add and delete permission already. */
+	void DeleteMarkedFrameByIndex(const int32 InMarkedFrameIndex);
 
 	void DeleteMarkedFramesByType(const EMarkedFrameType InMarkedFrameType);
 
