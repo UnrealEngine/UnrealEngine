@@ -386,6 +386,9 @@ namespace verse::SoundReflection
 			"OnRep_StartCounter",
 			"OnRep_Sound",
 			"OnRep_Enabled",
+
+			// by-name predicted setter (typed facades are SetPredicts<Name>)
+			"SetPredicts",
 		};
 
 		return MetaSoundReservedWords;
@@ -593,6 +596,14 @@ namespace verse::SoundReflection
 				*IdentifierAccess
 			);
 
+			// exposed names, for detecting facade collisions below
+			TSet<FString> ExposedVerseNames;
+			ExposedVerseNames.Reserve(ExposedVariables.Num());
+			for (const FSoundVerseParameter& ExposedVariable : ExposedVariables)
+			{
+				ExposedVerseNames.Emplace(UTF8_TO_TCHAR(*ExposedVariable.VerseName));
+			}
+
 			// generate variable asset code
 			for (const FSoundVerseParameter& ExposedVariable : ExposedVariables)
 				{
@@ -602,12 +613,44 @@ namespace verse::SoundReflection
 						
 						ClassStringBuilder.AppendFormat("%s@replicated(\"RepNotify=___PropertyInterface_On_%s_Changed\")\n", *Input.Indent[1], *ExposedVariable.VerseName);
 						ClassStringBuilder.AppendFormat("%svar %s%s:%s = %s\n\n",
-							*Input.Indent[1],		
+							*Input.Indent[1],
 							*ExposedVariable.VerseName,
 							*ExposedVariable.VerseAccessSpecifier,
 							*ExposedVariable.VerseType,
 							*ExposedVariable.VerseValue
 						);
+
+						// Typed predicted-setter facade over by-name SetPredicts. Scalar, internal only.
+						if (Input.bProjectRequiresInternalAPI
+							&& (ExposedVariable.VerseType == "float"
+								|| ExposedVariable.VerseType == "int"
+								|| ExposedVariable.VerseType == "logic"))
+						{
+							// Guard against a sibling variable named like this facade's method
+							// (SetPredicts<Name>) or its parameter (New<Name>); either would make the
+							// digest fail to compile. Skip the facade; by-name SetPredicts still works.
+							const FString FacadeMethod = FString::Printf(TEXT("SetPredicts%s"), UTF8_TO_TCHAR(*ExposedVariable.VerseName));
+							const FString FacadeParam = FString::Printf(TEXT("New%s"), UTF8_TO_TCHAR(*ExposedVariable.VerseName));
+
+							if (ExposedVerseNames.Contains(FacadeMethod) || ExposedVerseNames.Contains(FacadeParam))
+							{
+								ClassStringBuilder.AppendFormat("%s# SetPredicts%s facade omitted: name collides with another exposed variable\n\n",
+									*Input.Indent[1],
+									*ExposedVariable.VerseName
+								);
+							}
+							else
+							{
+								ClassStringBuilder.AppendFormat("%sSetPredicts%s<epic_internal>(New%s:%s)<predicts><transacts>:void = SetPredicts(\"%s\", New%s)\n\n",
+									*Input.Indent[1],
+									*ExposedVariable.VerseName,
+									*ExposedVariable.VerseName,
+									*ExposedVariable.VerseType,
+									*ExposedVariable.VerseName,
+									*ExposedVariable.VerseName
+								);
+							}
+						}
 					}
 					else // bIsTrigger == true
 					{

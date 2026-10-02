@@ -112,6 +112,11 @@ namespace verse
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSoundComponentStop, sound_component*);
 		FOnSoundComponentStop& OnStop() { return StopEvent; }
 
+		// Client-predicted by-name MetaSound parameter setters behind the SetPredicts extension functions; prefer the generated SetPredicts<PropertyName>.
+		COMPONENT_API void SetPredicts(verse::string const& PropertyName, double NewValue);
+		COMPONENT_API void SetPredicts(verse::string const& PropertyName, int64 NewValue);
+		COMPONENT_API void SetPredicts(verse::string const& PropertyName, bool NewValue);
+
 	protected:
 		COMPONENT_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
@@ -181,6 +186,13 @@ namespace verse
 
 		void UpdatePropertyOnPresentation(const FProperty& InProperty);
 
+		// Shared body for the by-name SetPredicts overloads.
+		template <typename FPropertyType>
+		void SetScalarPredicts(verse::string const& PropertyName, typename FPropertyType::TCppType NewValue);
+
+		// Close one client prediction window: push the now-authoritative value to the presentation, drop the entry.
+		void ReconcilePredictedParam(FName PropertyName);
+
 		void FireTrigger(FName InTriggerName, uint64 InNumTimesToTrigger);
 
 		TPtr<bool> AutoPlay;
@@ -243,6 +255,14 @@ namespace verse
 
 		TPtr<int64> StartCounter;
 		FPredictedBool bPlaying{MakeWeakObjectPtr(this), [this] { OnPlayStop(); }};
+
+		// Open client prediction windows for the by-name SetPredicts setters, keyed by UE property name.
+		struct FPredictedParam
+		{
+			FVersePredictsTimer Timer;
+			verse::string VerseName;
+		};
+		TMap<FName, FPredictedParam> ActivePredicts;
 
 		FOnStartCounterChanged StartCounterChangedEvent;
 		FOnSoundChanged SoundChangedEvent;

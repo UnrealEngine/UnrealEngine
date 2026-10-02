@@ -4,6 +4,7 @@
 
 #include "Audio/MassEngineActiveSoundFragments.h"
 #include "AudioDevice.h"
+#include "Component.gen.h"
 #include "Components/AudioComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
@@ -673,10 +674,15 @@ namespace verse
 
 		if (const FProperty* PropertyChanged = GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName))))
 		{
+			// Under an open client prediction window: block the replicated echo; the window reconciles on expiry.
+			if (ActivePredicts.Contains(PropertyChanged->GetFName()))
+			{
+				return;
+			}
+
 			// todo: check for PropertyChanged->GetPropertyFlags() & CPF_Net?
 			MARK_PROPERTY_DIRTY(this, PropertyChanged);
 			UpdatePropertyOnPresentation(*PropertyChanged);
-
 			VariableChangedEvent.Broadcast(this, PropertyName);
 		}
 	}
@@ -880,5 +886,115 @@ namespace verse
 			// A stopped component follows the entity too, so a later start is already in the right place.
 			SyncAudioComponentTransform();
 		}
+	}
+
+	template <typename FPropertyType>
+	void sound_component::SetScalarPredicts(verse::string const& PropertyName, typename FPropertyType::TCppType NewValue)
+	{
+		const FPropertyType* TypedProperty = CastField<const FPropertyType>(GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName))));
+		if (!ensureMsgf(TypedProperty != nullptr, TEXT("SetPredicts: property [%s] on [%s] is missing or not of the expected type; call ignored. Prefer the generated SetPredicts<PropertyName> functions, which catch this at compile time."), *FString(PropertyName), *GetName()))
+		{
+			return;
+		}
+
+		// Only exposed MetaSound inputs, which carry the property-interface RepNotify, may be set by name.
+		const FString VerseRepNotify = Verse::Names::UEFuncToVerseName(TypedProperty->RepNotifyFunc.ToString());
+		const int32 EndOfPath = VerseRepNotify.Find(TEXT(")"));
+		const bool bIsExposedParameter = EndOfPath != INDEX_NONE && VerseRepNotify.RightChop(EndOfPath + 1).StartsWith(TEXT("___PropertyInterface_On_"));
+		if (!ensureMsgf(bIsExposedParameter, TEXT("SetPredicts: property [%s] on [%s] is not an exposed MetaSound input; only generated parameters can be set by name. Call ignored."), *FString(PropertyName), *GetName()))
+		{
+			return;
+		}
+
+		using TCppType = typename FPropertyType::TCppType;
+
+		const TCppType OldValue = TypedProperty->GetPropertyValue_InContainer(this);
+
+		// Skip unchanged writes; avoids stomping the client prediction.
+		if (OldValue == NewValue)
+		{
+			return;
+		}
+
+		TypedProperty->SetPropertyValue_InContainer(this, NewValue);
+
+		// Same as a Verse property write.
+		MARK_PROPERTY_DIRTY(this, TypedProperty);
+		UpdatePropertyOnPresentation(*TypedProperty);
+		VariableChangedEvent.Broadcast(this, PropertyName);
+
+		// Client prediction window: block replicated echoes while open, reconcile the authoritative value once on expiry.
+		if (VersePredicts().IsClientObject(this))
+		{
+			const FName PropertyFName = TypedProperty->GetFName();
+			FPredictedParam& Param = ActivePredicts.FindOrAdd(PropertyFName);
+			VersePredicts().ClientCancelTimer(Param.Timer);
+			Param.VerseName = PropertyName;
+			Param.Timer = VersePredicts().ClientStartConfirmationTimer(
+				MakeWeakObjectPtr(this),
+				[this, PropertyFName]
+				{
+					ReconcilePredictedParam(PropertyFName);
+				});
+		}
+	}
+
+	void sound_component::ReconcilePredictedParam(FName PropertyName)
+	{
+		FPredictedParam Param;
+		if (!ActivePredicts.RemoveAndCopyValue(PropertyName, Param))
+		{
+			return;
+		}
+
+		// Window closed: push whatever the property now holds (server value if it arrived, else the prediction).
+		if (const FProperty* PropertyChanged = GetClass()->FindPropertyByName(PropertyName))
+		{
+			UpdatePropertyOnPresentation(*PropertyChanged);
+			VariableChangedEvent.Broadcast(this, Param.VerseName);
+		}
+	}
+
+	void sound_component::SetPredicts(verse::string const& PropertyName, double NewValue)
+	{
+		SetScalarPredicts<FDoubleProperty>(PropertyName, NewValue);
+	}
+
+	void sound_component::SetPredicts(verse::string const& PropertyName, int64 NewValue)
+	{
+		// Reject metasound trigger counters (leading "___"); they are epoch counters, not scalars.
+		if (const FProperty* Property = GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName))))
+		{
+			bool bWasUnmangled = false;
+			const FString UnmangledName = Verse::Names::Private::UnmangleCasedName(Property->GetFName(), &bWasUnmangled);
+			if (bWasUnmangled && UnmangledName.StartsWith(TEXT("___")))
+			{
+				ensureMsgf(false, TEXT("SetPredicts: property [%s] on [%s] is a metasound trigger; triggers cannot be set this way. Call ignored."), *FString(PropertyName), *GetName());
+				return;
+			}
+		}
+
+		SetScalarPredicts<FInt64Property>(PropertyName, NewValue);
+	}
+
+	void sound_component::SetPredicts(verse::string const& PropertyName, bool NewValue)
+	{
+		SetScalarPredicts<FBoolProperty>(PropertyName, NewValue);
+	}
+
+	// Verse extension-function forwarders (SoundComponentParameters.native.verse). float -> double, int -> int64, logic -> bool.
+	void SceneGraph::operator_U_2eSetPredicts_U(TNonNullPtr<sound_component> Component, verse::string const& PropertyName, double NewValue)
+	{
+		Component->SetPredicts(PropertyName, NewValue);
+	}
+
+	void SceneGraph::operator_U_2eSetPredicts_U(TNonNullPtr<sound_component> Component, verse::string const& PropertyName, int64 NewValue)
+	{
+		Component->SetPredicts(PropertyName, NewValue);
+	}
+
+	void SceneGraph::operator_U_2eSetPredicts_U(TNonNullPtr<sound_component> Component, verse::string const& PropertyName, bool NewValue)
+	{
+		Component->SetPredicts(PropertyName, NewValue);
 	}
 }
