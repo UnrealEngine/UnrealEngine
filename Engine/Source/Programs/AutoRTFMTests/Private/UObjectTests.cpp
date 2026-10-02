@@ -2,16 +2,19 @@
 
 #include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
+#include "AutoRTFMTestUtils.h"
 #include "ScopedGuard.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/MallocLeakDetection.h"
 #include "MyAutoRTFMTestObject.h"
 #include "MyAutoRTFMTestObjectWithSubObjects.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/GCObject.h"
 #include "UObject/ReachabilityAnalysis.h"
 #include "UObject/UObjectAnnotation.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/WeakObjectPtr.h"
 
 #include "Catch2Includes.h"
 
@@ -42,6 +45,167 @@ TEST_CASE("UObject.NewObject")
 
 		REQUIRE(nullptr == Object);
 	}
+}
+
+TEST_CASE("UObject.NewObjectRetryAroundClassConstructor")
+{
+	AUTORTFM_SCOPED_DISABLE_RETRY();
+	UClass* Class = UMyAutoRTFMTestObject::StaticClass();
+	Class->GetDefaultObject();
+
+	static bool bRetried = false;
+	static UClass::ClassConstructorType OriginalConstructor = nullptr;
+	AutoRTFM::TScopedGuard<bool> RetryScope(bRetried, false);
+	AutoRTFM::TScopedGuard<UClass::ClassConstructorType> OriginalScope(OriginalConstructor, Class->ClassConstructor);
+	struct AUTORTFM_ENABLE FRetryConstructor
+	{
+		static void Invoke(const FObjectInitializer& Initializer)
+		{
+			if (!bRetried)
+			{
+				AutoRTFM::OnRetry([] { bRetried = true; });
+				AutoRTFM::CascadingRetryTransaction();
+			}
+			OriginalConstructor(Initializer);
+		}
+	};
+	AutoRTFM::TScopedGuard<UClass::ClassConstructorType> ConstructorScope(Class->ClassConstructor, FRetryConstructor::Invoke);
+
+	UMyAutoRTFMTestObject* Constructed = nullptr;
+	AutoRTFM::Testing::Commit([&]
+	{
+		Constructed = NewObject<UMyAutoRTFMTestObject>();
+	});
+
+	REQUIRE(bRetried);
+	REQUIRE(Constructed != nullptr);
+	REQUIRE(Constructed->Value == 42);
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /* bPerformFullPurge */ true);
+}
+
+TEST_CASE("UObject.NewObjectOverwriteAroundClassConstructor")
+{
+	AUTORTFM_SCOPED_DISABLE_RETRY();
+	UClass* Class = UMyAutoRTFMTestObject::StaticClass();
+	Class->GetDefaultObject();
+
+	UMyAutoRTFMTestObject* Outer = NewObject<UMyAutoRTFMTestObject>();
+	const TCHAR* Name = TEXT("OverwriteTarget");
+	UMyAutoRTFMTestObject* Existing = NewObject<UMyAutoRTFMTestObject>(Outer, Name);
+	Existing->Value = 7;
+	const EInternalObjectFlags OriginalInternalFlags = Existing->GetInternalFlags();
+	const FWeakObjectPtr WeakExisting(Existing);
+	REQUIRE(Outer->Value == 55);
+	REQUIRE(FindObject<UMyAutoRTFMTestObject>(Outer, Name) == Existing);
+
+	enum class EAction { Abort, Retry, Forward };
+	static EAction Action = EAction::Forward;
+	static bool bRetried = false;
+	static UClass::ClassConstructorType OriginalConstructor = nullptr;
+	AutoRTFM::TScopedGuard<EAction> ActionScope(Action, EAction::Forward);
+	AutoRTFM::TScopedGuard<bool> RetryScope(bRetried, false);
+	AutoRTFM::TScopedGuard<UClass::ClassConstructorType> OriginalScope(OriginalConstructor, Class->ClassConstructor);
+	struct AUTORTFM_ENABLE FOverwriteConstructor
+	{
+		static void Invoke(const FObjectInitializer& Initializer)
+		{
+			if (Action == EAction::Abort)
+			{
+				AutoRTFM::AbortTransaction();
+			}
+			if (Action == EAction::Retry && !bRetried)
+			{
+				AutoRTFM::OnRetry([] { bRetried = true; });
+				AutoRTFM::CascadingRetryTransaction();
+			}
+			OriginalConstructor(Initializer);
+		}
+	};
+	AutoRTFM::TScopedGuard<UClass::ClassConstructorType> ConstructorScope(Class->ClassConstructor, FOverwriteConstructor::Invoke);
+
+	SECTION("Abort before constructor")
+	{
+		Action = EAction::Abort;
+		AutoRTFM::Testing::Abort([&]
+		{
+			NewObject<UMyAutoRTFMTestObject>(Outer, Name);
+		});
+
+		REQUIRE(Existing->Value == 7);
+		REQUIRE(Outer->Value == 55);
+		REQUIRE(WeakExisting.Get() == Existing);
+		REQUIRE(FindObject<UMyAutoRTFMTestObject>(Outer, Name) == Existing);
+		REQUIRE(Existing->GetInternalFlags() == OriginalInternalFlags);
+	}
+
+	SECTION("Retry before constructor, then reconstruct")
+	{
+		Action = EAction::Retry;
+		UMyAutoRTFMTestObject* Reconstructed = nullptr;
+		AutoRTFM::Testing::Commit([&]
+		{
+			Reconstructed = NewObject<UMyAutoRTFMTestObject>(Outer, Name);
+		});
+
+		REQUIRE(bRetried);
+		REQUIRE(Reconstructed == Existing);
+		REQUIRE(FindObject<UMyAutoRTFMTestObject>(Outer, Name) == Existing);
+		REQUIRE(!Existing->HasAnyInternalFlags(EInternalObjectFlags::PendingConstruction));
+		REQUIRE(WeakExisting.Get() == Existing);
+		REQUIRE(Existing->Value == 42);
+		REQUIRE(Outer->Value == 68);
+	}
+
+	SECTION("Abort after constructor")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(NewObject<UMyAutoRTFMTestObject>(Outer, Name) == Existing);
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Existing->Value == 7);
+		REQUIRE(Outer->Value == 55);
+		REQUIRE(WeakExisting.Get() == Existing);
+		REQUIRE(FindObject<UMyAutoRTFMTestObject>(Outer, Name) == Existing);
+		REQUIRE(Existing->GetInternalFlags() == OriginalInternalFlags);
+	}
+
+	SECTION("Abort overwrite of rooted object")
+	{
+		Existing->AddToRoot();
+		ON_SCOPE_EXIT { Existing->RemoveFromRoot(); };
+		const EInternalObjectFlags RootedFlags = Existing->GetInternalFlags();
+		AutoRTFM::Testing::Abort([&]
+		{
+			NewObject<UMyAutoRTFMTestObject>(Outer, Name);
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Existing->IsRooted());
+		REQUIRE(Existing->GetInternalFlags() == RootedFlags);
+		REQUIRE(Existing->Value == 7);
+		REQUIRE(WeakExisting.Get() == Existing);
+		REQUIRE(FindObject<UMyAutoRTFMTestObject>(Outer, Name) == Existing);
+	}
+
+	SECTION("Abort overwrite of garbage object")
+	{
+		Existing->MarkAsGarbage();
+		ON_SCOPE_EXIT { Existing->ClearGarbage(); };
+		const EInternalObjectFlags GarbageFlags = Existing->GetInternalFlags();
+		AutoRTFM::Testing::Abort([&]
+		{
+			NewObject<UMyAutoRTFMTestObject>(Outer, Name);
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Existing->GetInternalFlags() == GarbageFlags);
+		REQUIRE(Existing->HasAnyFlags(RF_MirroredGarbage));
+		REQUIRE(Existing->Value == 7);
+	}
+
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /* bPerformFullPurge */ true);
 }
 
 TEST_CASE("UObject.NewObjectWithOuter")

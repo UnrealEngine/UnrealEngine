@@ -412,10 +412,28 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	// Can't destroy a refcounted object
 	check(ObjectItem->GetRefCount() == 0 || GExitPurge);
 
-	// Clear root flags to remove this object's index from UE::GC::Private::GRoots array 
-	if ((ObjectItem->GetFlagsInternal() & (int32)EInternalObjectFlags_RootFlags) != 0)
+	const EInternalObjectFlags OriginalFlags = ObjectItem->GetFlags();
+
+	// We go into the open below to initialize `FlagsAndRefCount` to zero, so AutoRTFM does not undo that write.
+	// If reconstruction aborts, restoring the UObject's bytes does not restore its separate object-array flags.
+	// Restore those flags explicitly so the original object does not retain flags such as PendingConstruction.
+	// Root flags are restored by ThisThreadAtomicallyClearedFlag's abort handler, including GC root bookkeeping.
+	// AllocateUObjectIndex marks the reused slot reachable. Keep that conservative GC reachability rather than
+	// restoring an older reachability state.
+	// Register first so this runs after the later construction and flag handlers on abort.
+	UE_AUTORTFM_ONABORT(ObjectItem, OriginalFlags)
 	{
-		ObjectItem->ThisThreadAtomicallyClearedFlag(EInternalObjectFlags_RootFlags);
+		constexpr EInternalObjectFlags FlagsToRestore = EInternalObjectFlags_AllFlags & ~(EInternalObjectFlags_RootFlags | EInternalObjectFlags_ReachabilityFlags);
+		const EInternalObjectFlags CurrentFlags = ObjectItem->GetFlags();
+		ObjectItem->AtomicallySetFlag_ForGC((OriginalFlags & ~CurrentFlags) & FlagsToRestore);
+		ObjectItem->AtomicallyClearFlag_ForGC((CurrentFlags & ~OriginalFlags) & FlagsToRestore);
+	};
+
+	// Clear root flags to remove this object's index from UE::GC::Private::GRoots array.
+	// Only these flags may be restored by the helper on abort, not the entire root mask.
+	if (const EInternalObjectFlags RootFlags = OriginalFlags & EInternalObjectFlags_RootFlags; RootFlags != EInternalObjectFlags::None)
+	{
+		ObjectItem->ThisThreadAtomicallyClearedFlag(RootFlags);
 	}
 
 	// Due to atomic operations, these fields are only modified in the open.

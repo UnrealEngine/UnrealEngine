@@ -1162,7 +1162,12 @@ void UObject::BeginDestroy()
 			);
 	}
 
-	UE::CoreUObject::Private::BeginDestroyPartials(*GetClass(), this);
+	// Aborted construction rolled back partial initialization, even when the constructor completed.
+	// The UObject vtable persists in open memory, so GC can still dispatch here on the aborted object.
+	if (!HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
+	{
+		UE::CoreUObject::Private::BeginDestroyPartials(*GetClass(), this);
+	}
 
 	// Remove from linker's export table before unhashing the object.
 	SetLinker(nullptr, INDEX_NONE);
@@ -1191,7 +1196,8 @@ void UObject::FinishDestroy()
 	DestroyNonNativeProperties();
 
 	UClass* Class = GetClass();
-	if (Class->GetPropertiesStartOffset())
+	// Do not destruct partial members whose construction was rolled back by AutoRTFM.
+	if (Class->GetPropertiesStartOffset() && !HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
 	{
 		UE::CoreUObject::Private::DestructPartials(*Class, this);
 	}

@@ -1,0 +1,43 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AutoRTFMPartialTestPartials.h"
+#include "AutoRTFM.h"
+
+FAutoRTFMPartialTestState* FAutoRTFMTestPartial::State = nullptr;
+
+FAutoRTFMTestPartial::FAutoRTFMTestPartial()
+{
+	if (State == nullptr) // CDO construction is outside the measured lifetime.
+	{
+		return;
+	}
+
+	FAutoRTFMPartialTestState* const Counts = State;
+	Data = FString::ChrN(256, TEXT('P'));
+	if (Counts->bAbortInConstructor)
+	{
+		AutoRTFM::AbortTransaction();
+	}
+	if (Counts->bRetryInConstructor && !Counts->bRetried)
+	{
+		AutoRTFM::OnRetry([Counts] AUTORTFM_ENABLE { Counts->bRetried = true; });
+		AutoRTFM::CascadingRetryTransaction();
+	}
+	AutoRTFM::Open([Counts] { ++Counts->Completed; });
+}
+
+void FAutoRTFMTestPartial::BeginDestroy()
+{
+	if (State != nullptr)
+	{
+		AutoRTFM::Open([this] { ++State->BeginDestroys; });
+	}
+}
+
+FAutoRTFMTestPartial::~FAutoRTFMTestPartial()
+{
+	if (State != nullptr)
+	{
+		AutoRTFM::Open([this] { ++State->Destructors; });
+	}
+}
