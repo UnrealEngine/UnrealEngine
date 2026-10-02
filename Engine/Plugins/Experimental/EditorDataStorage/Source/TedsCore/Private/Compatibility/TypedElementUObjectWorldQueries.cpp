@@ -33,7 +33,8 @@ void UObjectWorldDataStorageFactory::RegisterAddWorldColumn(UE::Editor::DataStor
 				{
 					if (UWorld* World = ObjectInstance->GetWorld())
 					{
-						Context.AddColumn(Row, FTypedElementWorldColumn{ .World = World });
+						FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+						Context.ChangeColumns(Scope).AddData(FTypedElementWorldColumn{ .World = World }).Commit();
 					}
 				}
 			})
