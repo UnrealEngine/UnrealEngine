@@ -25,6 +25,13 @@
 			"ProgramAllowList": [ "PlayerInputDebugger" ]
 		},
 		{
+			"Name": "PlayerInputDebuggerAnalysis",
+			"Type": "RuntimeAndProgram",
+			"LoadingPhase": "PreDefault",
+			"TargetConfigurationDenyList": [ "Shipping" ],
+			"ProgramAllowList": [ "PlayerInputDebugger" ]
+		},
+		{
 			"Name": "PlayerInputDebuggerCapture",
 			"Type": "Runtime",
 			"LoadingPhase": "PostEngineInit",

@@ -17,6 +17,7 @@ public class PlayerInputDebuggerScripting : ModuleRules
 				"EditorSubsystem",
 				"Engine",
 				"InputCore",
+				"PlayerInputDebuggerAnalysis",
 				"PlayerInputDebuggerMessages",
 			});
 
