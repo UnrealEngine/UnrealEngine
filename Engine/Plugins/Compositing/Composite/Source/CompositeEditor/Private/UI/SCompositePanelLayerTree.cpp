@@ -1551,10 +1551,10 @@ void SCompositePanelLayerTree::BindCommands()
 
 void SCompositePanelLayerTree::FillCompositeActorTree(bool bPreserveSelection)
 {
+	const TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
 	TArray<TPair<ACompositeActor*, int32>> ItemsToReselect;
 	if (bPreserveSelection)
 	{
-		TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
 		for (const FCompositeActorTreeItemPtr& Item : SelectedItems)
 		{
 			if (Item->CompositeActor.IsValid())
@@ -1608,9 +1608,11 @@ void SCompositePanelLayerTree::FillCompositeActorTree(bool bPreserveSelection)
 	{
 		// Silence any selection changes while re-selecting, and track if the selection has changed (i.e. the originally selected items no longer exist)
 		// If the selection has changed at the end of re-selection, the selection changed delegate will be invoked manually
-		bool bSelectionChanged = false;
+		bool bSelectionChanged = SelectedItems.Num() != ItemsToReselect.Num();
 		{
 			TGuardValue<bool> SilenceSelectionChangesGuard(bSilenceSelectionChanges, true);
+			// Replace obsolete row identities now: an empty tree can be hidden before Slate ticks it again.
+			TreeView->ClearSelection();
 		
 			for (const TPair<ACompositeActor*, int32>& Pair : ItemsToReselect)
 			{
@@ -2447,14 +2449,14 @@ void SCompositePanelLayerTree::OnActorAddedToLevel(AActor* Actor)
 
 void SCompositePanelLayerTree::OnLevelActorListChanged()
 {
-	FillCompositeActorTree();
+	FillCompositeActorTree(true);
 }
 
 void SCompositePanelLayerTree::OnActorRemovedFromLevel(AActor* Actor)
 {
 	if (Actor->IsA<ACompositeActor>())
 	{
-		FillCompositeActorTree();
+		FillCompositeActorTree(true);
 		VerifyActiveCompositeActorPiloting();
 	}
 }
