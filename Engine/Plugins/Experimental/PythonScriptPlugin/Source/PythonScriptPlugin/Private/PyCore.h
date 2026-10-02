@@ -7,6 +7,7 @@
 #include "PyUtil.h"
 #include "PyWrapperBasic.h"
 #include "PyPtr.h"
+#include "PythonScriptTypes.h"
 #include "Containers/Ticker.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/UObjectIterator.h"
@@ -397,6 +398,18 @@ namespace PyCore
 {
 	void InitializeModule();
 	void ShutdownModule();
+
+	/** Advance Python's callback ticker on the game thread, outside any callback dispatch. */
+	void TickTickerCallbacks(float InDeltaTime);
+
+	/**
+	 * Release everything Python code belonging to the given content module registered through this module: run and drop its
+	 * teardown callbacks (newest first), and remove its tickers. Runs while the content module's modules are still importable.
+	 */
+	void TeardownPythonContentModule(const FPythonContentModuleInfo& InContentModule);
+
+	/** Run remaining content callbacks before interpreter subsystem cleanup, including registrations for never-loaded modules. */
+	void RunRemainingContentModuleTeardownCallbacks();
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FPythonLogCapture, EPythonLogOutputType, const TCHAR*);
 	FPythonLogCapture& GetPythonLogCapture();

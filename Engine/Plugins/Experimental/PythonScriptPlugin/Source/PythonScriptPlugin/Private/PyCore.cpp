@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PyCore.h"
+#include "IncludePython.h"
 #include "PyConversion.h"
 #include "PyGIL.h"
 #include "PyGenUtil.h"
+#include "PyPtr.h"
+#include "PyUtil.h"
 #include "PyReferenceCollector.h"
 #include "PyWrapperTypeRegistry.h"
 #include "IPythonScriptPlugin.h"
@@ -23,11 +26,14 @@
 #include "PyWrapperMath.h"
 
 #include "PythonScriptPlugin.h"
+#include "Containers/Ticker.h"
+#include "Delegates/IDelegateInstance.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/ObjectRedirector.h"
 #include "Misc/SlowTask.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/PackageName.h"
 #include "Misc/OutputDeviceRedirector.h"
 
@@ -36,58 +42,283 @@
 namespace PyCoreUtil
 {
 
-TArray<FTSTicker::FDelegateHandle> PythonTickerCallbackHandles;
+FTSTicker PythonCallbackTicker;
+
+struct FPythonContentModuleTickerCallback
+{
+	FString ContentModuleName;
+	FTSTicker::FDelegateHandle Handle;
+	FDelegateHandle CallbackId;
+	FPyAutoGILPtr Callable;
+};
+TArray<FPythonContentModuleTickerCallback> PythonTickerCallbacks;
+
+struct FPythonContentModuleTeardownCallback
+{
+	FString ContentModuleName;
+	FString AdditionalContentModuleName;
+	FDelegateHandle Handle;
+	FPyAutoGILPtr Callable;
+};
+TArray<FPythonContentModuleTeardownCallback> PythonContentModuleTeardownCallbacks;
+// Protected by the GIL, including batches detached for nested teardown dispatch.
+TArray<TArray<FPythonContentModuleTeardownCallback>*> PythonContentModuleTeardownBatches;
+
+/**
+ * Name of the Python Content Module the calling code belongs to, or empty if it belongs to none.
+ * The executing frame's file is authoritative; a start-up script importing a module from another content module must not
+ * claim that module's registrations. Globals and the active start-up content module only cover code with no real filename.
+ */
+FString GetCallingPythonContentModuleName()
+{
+	FPythonScriptPlugin* PythonPlugin = FPythonScriptPlugin::Get();
+	if (!PythonPlugin)
+	{
+		return FString();
+	}
+
+	if (PyFrameObject* PyFrame = PyEval_GetFrame())
+	{
+		FPyObjectPtr PyCode = FPyObjectPtr::StealReference(reinterpret_cast<PyObject*>(PyFrame_GetCode(PyFrame)));
+		const FString Filename = PyUtil::PyObjectToUEString(reinterpret_cast<PyCodeObject*>(PyCode.Get())->co_filename);
+		if (!Filename.IsEmpty() && !Filename.StartsWith(TEXT("<")))
+		{
+			const FPythonContentModuleInfo* ContentModule = PythonPlugin->FindContentModuleForFilename(Filename);
+			return ContentModule ? ContentModule->Name : FString();
+		}
+	}
+
+	if (PyObject* PyGlobals = PyEval_GetGlobals())
+	{
+		PyObject* PyFile = PyDict_GetItemString(PyGlobals, "__file__");
+		if (PyFile && PyUnicode_Check(PyFile))
+		{
+			if (const FPythonContentModuleInfo* ContentModule = PythonPlugin->FindContentModuleForFilename(PyUtil::PyObjectToUEString(PyFile)))
+			{
+				return ContentModule->Name;
+			}
+		}
+	}
+
+	if (const FPythonContentModuleInfo* ActiveContentModule = PythonPlugin->GetActiveContentModule())
+	{
+		return ActiveContentModule->Name;
+	}
+
+	return FString();
+}
+
+FDelegateHandle RegisterContentModuleTeardownCallback(const FString& InContentModuleName, const FString& InAdditionalContentModuleName, PyObject* InPyCallable)
+{
+	FPyScopedGIL GIL;
+	FPythonContentModuleTeardownCallback& Callback = PythonContentModuleTeardownCallbacks.AddDefaulted_GetRef();
+	Callback.ContentModuleName = InContentModuleName;
+	Callback.AdditionalContentModuleName = InAdditionalContentModuleName;
+	Callback.Handle = FDelegateHandle(FDelegateHandle::GenerateNewHandle);
+	Callback.Callable = FPyAutoGILPtr(FPyObjectPtr::NewReference(InPyCallable));
+	return Callback.Handle;
+}
+
+bool UnregisterContentModuleTeardownCallback(const FDelegateHandle& InHandle)
+{
+	FPyScopedGIL GIL;
+	const auto MatchesHandle = [&InHandle](const FPythonContentModuleTeardownCallback& Callback)
+	{
+		return Callback.Handle == InHandle && Callback.Callable.Get();
+	};
+	const int32 CallbackIndex = PythonContentModuleTeardownCallbacks.IndexOfByPredicate(MatchesHandle);
+	if (CallbackIndex != INDEX_NONE)
+	{
+		// Python finalizers may re-enter registration, so release the callable after the array is stable.
+		FPythonContentModuleTeardownCallback RemovedCallback = MoveTemp(PythonContentModuleTeardownCallbacks[CallbackIndex]);
+		PythonContentModuleTeardownCallbacks.RemoveAt(CallbackIndex);
+		return true;
+	}
+	for (TArray<FPythonContentModuleTeardownCallback>* Batch : PythonContentModuleTeardownBatches)
+	{
+		if (FPythonContentModuleTeardownCallback* Callback = Batch->FindByPredicate(MatchesHandle))
+		{
+			// Leave the batch indices intact; dispatch skips entries whose callable was moved out.
+			FPythonContentModuleTeardownCallback RemovedCallback = MoveTemp(*Callback);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/** Run and drop the teardown callbacks of the given content module, newest first. An empty content module name runs every remaining callback. */
+void RunContentModuleTeardownCallbacks(const FString& InContentModuleName)
+{
+	if (!Py_IsInitialized())
+	{
+		return;
+	}
+
+	{
+		FPyScopedGIL GIL;
+		TArray<FPythonContentModuleTeardownCallback> CallbacksToRun;
+		PythonContentModuleTeardownCallbacks.RemoveAll([&InContentModuleName, &CallbacksToRun](FPythonContentModuleTeardownCallback& Callback)
+		{
+			if (InContentModuleName.IsEmpty() || Callback.ContentModuleName == InContentModuleName || Callback.AdditionalContentModuleName == InContentModuleName)
+			{
+				CallbacksToRun.Add(MoveTemp(Callback));
+				return true;
+			}
+			return false;
+		});
+
+		PythonContentModuleTeardownBatches.Add(&CallbacksToRun);
+		ON_SCOPE_EXIT
+		{
+			PythonContentModuleTeardownBatches.Pop();
+		};
+		for (int32 CallbackIndex = CallbacksToRun.Num() - 1; CallbackIndex >= 0; --CallbackIndex)
+		{
+			FPythonContentModuleTeardownCallback Callback = MoveTemp(CallbacksToRun[CallbackIndex]);
+			if (Callback.Callable.Get())
+			{
+				FPyObjectPtr Result = FPyObjectPtr::StealReference(PyObject_CallObject(Callback.Callable.Get().GetPtr(), nullptr));
+				if (!Result)
+				{
+					PyUtil::LogPythonError();
+				}
+			}
+		}
+	}
+}
+
+void RemoveTickerCallback(const FDelegateHandle& InCallbackId)
+{
+	FPyScopedGIL GIL;
+	const int32 CallbackIndex = PythonTickerCallbacks.IndexOfByPredicate([&InCallbackId](const FPythonContentModuleTickerCallback& Callback)
+	{
+		return Callback.CallbackId == InCallbackId;
+	});
+
+	if (CallbackIndex != INDEX_NONE)
+	{
+		// Releasing a callable can run Python finalizers that modify the registry.
+		FPythonContentModuleTickerCallback RemovedCallback = MoveTemp(PythonTickerCallbacks[CallbackIndex]);
+		FTSTicker::RemoveTicker(RemovedCallback.Handle);
+		PythonTickerCallbacks.RemoveAtSwap(CallbackIndex);
+	}
+}
+
+void RemoveContentModuleTickerCallbacks(const FString& InContentModuleName)
+{
+	FPyScopedGIL GIL;
+	TArray<FPythonContentModuleTickerCallback> RemovedCallbacks;
+	PythonTickerCallbacks.RemoveAllSwap([&InContentModuleName, &RemovedCallbacks](FPythonContentModuleTickerCallback& Callback)
+	{
+		if (Callback.ContentModuleName == InContentModuleName)
+		{
+			FTSTicker::RemoveTicker(Callback.Handle);
+			RemovedCallbacks.Add(MoveTemp(Callback));
+			return true;
+		}
+		return false;
+	});
+}
 
 FPyTickerDelegateHandle* RegisterTickerCallback(const float InDelay, PyObject* InPyCallable)
 {
-	// We copy the PyCallable into the lambda to keep the Python object alive as long as the delegate is bound
-	FTSTicker::FDelegateHandle TickerDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("PythonTicker"), InDelay, [PyCallable = FPyAutoGILPtr(FPyObjectPtr::NewReference(InPyCallable))](const float InDeltaTime) mutable
 	{
-		if (!PyUtil::CanTickPython())
-		{
-			return true;
-		}
-
 		FPyScopedGIL GIL;
-
-		FPyObjectPtr PyArgs = FPyObjectPtr::StealReference(PyTuple_New(1));
-		PyTuple_SetItem(PyArgs, 0, PyConversion::Pythonize(InDeltaTime)); // SetItem steals the reference
-
-		bool bContinue = true;
-		FPyObjectPtr Result = FPyObjectPtr::StealReference(PyObject_CallObject(PyCallable.Get().GetPtr(), PyArgs));
-		if (Result)
+		FPythonScriptPlugin* PythonPlugin = FPythonScriptPlugin::Get();
+		if (PythonPlugin->IsPythonShuttingDown())
 		{
-			PyConversion::Nativize(Result, bContinue, PyConversion::ESetErrorState::No);
-		}
-		else
-		{
-			PyUtil::LogPythonError();
+			PyUtil::SetPythonError(PyExc_RuntimeError, TEXT("register_ticker_callback"), TEXT("Cannot register a ticker because Python is shutting down."));
+			return nullptr;
 		}
 
-		return bContinue;
-	});
+		const FString ContentModuleName = GetCallingPythonContentModuleName();
+		if (!ContentModuleName.IsEmpty() && PythonPlugin->IsPythonContentModuleUnloading(ContentModuleName))
+		{
+			PyUtil::SetPythonError(PyExc_RuntimeError, TEXT("register_ticker_callback"), *FString::Printf(TEXT("Cannot register a ticker for Python Content Module '%s' because it is unloading."), *ContentModuleName));
+			return nullptr;
+		}
 
-	if (TickerDelegateHandle.IsValid())
-	{
-		PythonTickerCallbackHandles.Add(TickerDelegateHandle);
+		// FTSTicker defers delegate destruction; the registry must release Python references during teardown.
+		const FDelegateHandle CallbackId(FDelegateHandle::GenerateNewHandle);
+		FTSTicker::FDelegateHandle TickerDelegateHandle = PythonCallbackTicker.AddTicker(TEXT("PythonTicker"), InDelay, [CallbackId](const float InDeltaTime)
+		{
+			if (!PyUtil::CanTickPython())
+			{
+				return true;
+			}
+
+			{
+				FPyScopedGIL GIL;
+
+				FPyObjectPtr PyCallable;
+				if (const FPythonContentModuleTickerCallback* Callback = PythonTickerCallbacks.FindByPredicate([&CallbackId](const FPythonContentModuleTickerCallback& InCallback)
+					{
+						return InCallback.CallbackId == CallbackId;
+					}))
+				{
+					// The invocation must survive unregistering itself or reallocating the registry.
+					PyCallable = Callback->Callable.Get();
+				}
+				else
+				{
+					return false;
+				}
+
+				FPyObjectPtr PyArgs = FPyObjectPtr::StealReference(PyTuple_New(1));
+				PyTuple_SetItem(PyArgs, 0, PyConversion::Pythonize(InDeltaTime)); // SetItem steals the reference
+
+				bool bContinue = true;
+				FPyObjectPtr Result = FPyObjectPtr::StealReference(PyObject_CallObject(PyCallable.GetPtr(), PyArgs));
+				if (Result)
+				{
+					PyConversion::Nativize(Result, bContinue, PyConversion::ESetErrorState::No);
+				}
+				else
+				{
+					PyUtil::LogPythonError();
+				}
+
+				if (!bContinue)
+				{
+					RemoveTickerCallback(CallbackId);
+				}
+				return bContinue;
+			}
+		});
+
+		if (TickerDelegateHandle.IsValid())
+		{
+			PythonTickerCallbacks.Add({ ContentModuleName, TickerDelegateHandle, CallbackId, FPyAutoGILPtr(FPyObjectPtr::NewReference(InPyCallable)) });
+		}
+
+		return FPyTickerDelegateHandle::CreateInstance(TickerDelegateHandle);
 	}
-
-	return FPyTickerDelegateHandle::CreateInstance(TickerDelegateHandle);
 }
 
 bool UnregisterTickerCallback(PyObject* InCallbackHandle)
 {
-	FPyTickerDelegateHandlePtr PyTickerDelegateHandle = FPyTickerDelegateHandlePtr::StealReference(FPyTickerDelegateHandle::CastPyObject(InCallbackHandle));
-	if (!PyTickerDelegateHandle)
 	{
-		return false;
-	}
+		FPyScopedGIL GIL;
+		FPyTickerDelegateHandlePtr PyTickerDelegateHandle = FPyTickerDelegateHandlePtr::StealReference(FPyTickerDelegateHandle::CastPyObject(InCallbackHandle));
+		if (!PyTickerDelegateHandle)
+		{
+			return false;
+		}
 
-	FTSTicker::FDelegateHandle& TickerDelegateHandle = PyTickerDelegateHandle->Value;
-	if (TickerDelegateHandle.IsValid())
-	{
-		PythonTickerCallbackHandles.Remove(TickerDelegateHandle);
-		FTSTicker::RemoveTicker(TickerDelegateHandle);
+		FTSTicker::FDelegateHandle& TickerDelegateHandle = PyTickerDelegateHandle->Value;
+		if (TickerDelegateHandle.IsValid())
+		{
+			const int32 CallbackIndex = PythonTickerCallbacks.IndexOfByPredicate([&TickerDelegateHandle](const FPythonContentModuleTickerCallback& Callback)
+			{
+				return Callback.Handle == TickerDelegateHandle;
+			});
+			if (CallbackIndex != INDEX_NONE)
+			{
+				const FDelegateHandle CallbackId = PythonTickerCallbacks[CallbackIndex].CallbackId;
+				RemoveTickerCallback(CallbackId);
+			}
+		}
 	}
 
 	return true;
@@ -95,15 +326,13 @@ bool UnregisterTickerCallback(PyObject* InCallbackHandle)
 
 void ClearTickerCallbacks()
 {
-	if (PythonTickerCallbackHandles.Num() > 0)
+	FPyScopedGIL GIL;
+	TArray<FPythonContentModuleTickerCallback> RemovedCallbacks = MoveTemp(PythonTickerCallbacks);
+	for (const FPythonContentModuleTickerCallback& Callback : RemovedCallbacks)
 	{
-		FTSTicker& CoreTicker = FTSTicker::GetCoreTicker();
-		for (const FTSTicker::FDelegateHandle& Handle : PythonTickerCallbackHandles)
-		{
-			CoreTicker.RemoveTicker(Handle);
-		}
-		PythonTickerCallbackHandles.Empty();
+		FTSTicker::RemoveTicker(Callback.Handle);
 	}
+	PythonCallbackTicker.Reset();
 }
 
 bool ConvertOptionalString(PyObject* InObj, FString& OutString, const TCHAR* InErrorCtxt, const TCHAR* InErrorMsg)
@@ -1742,6 +1971,10 @@ PyObject* GenerateClass(PyObject* InSelf, PyObject* InArgs)
 	// We only need to generate classes for types without meta-data, as any types with meta-data have already been generated
 	if (!FPyWrapperObjectMetaData::GetMetaData(PyType))
 	{
+		if (!PyUtil::IsTypeGenerationAllowed(PyType))
+		{
+			return nullptr;
+		}
 		UPythonGeneratedClass* GeneratedClass = UPythonGeneratedClass::GenerateClass(PyType);
 		if (!GeneratedClass)
 		{
@@ -1791,6 +2024,10 @@ PyObject* GenerateStruct(PyObject* InSelf, PyObject* InArgs)
 	// We only need to generate structs for types without meta-data, as any types with meta-data have already been generated
 	if (!FPyWrapperStructMetaData::GetMetaData(PyType))
 	{
+		if (!PyUtil::IsTypeGenerationAllowed(PyType))
+		{
+			return nullptr;
+		}
 		UPythonGeneratedStruct* GeneratedStruct = UPythonGeneratedStruct::GenerateStruct(PyType);
 		if (!GeneratedStruct)
 		{
@@ -1838,6 +2075,10 @@ PyObject* GenerateEnum(PyObject* InSelf, PyObject* InArgs)
 	// We only need to generate enums for types without meta-data, as any types with meta-data have already been generated
 	if (!FPyWrapperEnumMetaData::GetMetaData(PyType))
 	{
+		if (!PyUtil::IsTypeGenerationAllowed(PyType))
+		{
+			return nullptr;
+		}
 		UPythonGeneratedEnum* GeneratedEnum = UPythonGeneratedEnum::GenerateEnum(PyType);
 		if (!GeneratedEnum)
 		{
@@ -2131,16 +2372,63 @@ PyObject* DestroyPythonObjectHandle(PyObject* InSelf, PyObject* InArgs)
 	Py_RETURN_NONE;
 }
 
-PyObject* RegisterPythonShutdownCallback(PyObject* InSelf, PyObject* InArgs)
+PyObject* RegisterPythonShutdownCallback(PyObject* InSelf, PyObject* InArgs, PyObject* InKwds)
 {
 	PyObject* PyObj = nullptr;
-	if (!PyArg_ParseTuple(InArgs, "O:register_python_shutdown_callback", &PyObj))
+	PyObject* PyContentModuleObj = nullptr;
+	static const char* ArgsKwdList[] = { "callable", "content_module", nullptr };
+	if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, "O|O:register_python_shutdown_callback", (char**)ArgsKwdList, &PyObj, &PyContentModuleObj))
 	{
 		return nullptr;
 	}
 	check(PyObj);
 
-	FDelegateHandle PythonShutdownDelegateHandle = FPythonScriptPlugin::Get()->OnPythonShutdown().AddLambda([PyCallable = FPyAutoGILPtr(FPyObjectPtr::NewReference(PyObj))]() mutable
+	FString AdditionalContentModuleName;
+	if (PyContentModuleObj && PyContentModuleObj != Py_None)
+	{
+		if (!PyConversion::Nativize(PyContentModuleObj, AdditionalContentModuleName))
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("register_python_shutdown_callback"), *FString::Printf(TEXT("Failed to convert 'content module' (%s) to 'str'"), *PyUtil::GetFriendlyTypename(PyContentModuleObj)));
+			return nullptr;
+		}
+	}
+
+	FPythonScriptPlugin* PythonPlugin = FPythonScriptPlugin::Get();
+	if (PythonPlugin->IsPythonShuttingDown())
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, TEXT("register_python_shutdown_callback"), TEXT("Cannot register a shutdown callback because Python is shutting down."));
+		return nullptr;
+	}
+
+	const FString ContentModuleName = PyCoreUtil::GetCallingPythonContentModuleName();
+	if (AdditionalContentModuleName == ContentModuleName)
+	{
+		AdditionalContentModuleName.Reset();
+	}
+	const auto CanRegisterForContentModule = [PythonPlugin](const FString& ContentModuleName)
+	{
+		if (!ContentModuleName.IsEmpty() && !PyUtil::IsValidPythonContentModuleName(ContentModuleName))
+		{
+			PyUtil::SetPythonError(PyExc_ValueError, TEXT("register_python_shutdown_callback"), TEXT("Python Content Module names must omit leading/trailing slashes and use forward separators."));
+			return false;
+		}
+		if (!ContentModuleName.IsEmpty() && PythonPlugin->IsPythonContentModuleUnloading(ContentModuleName))
+		{
+			PyUtil::SetPythonError(PyExc_RuntimeError, TEXT("register_python_shutdown_callback"), *FString::Printf(TEXT("Cannot register a teardown callback for Python Content Module '%s' because it is unloading."), *ContentModuleName));
+			return false;
+		}
+		return true;
+	};
+	if (!CanRegisterForContentModule(ContentModuleName) || !CanRegisterForContentModule(AdditionalContentModuleName))
+	{
+		return nullptr;
+	}
+	if (!ContentModuleName.IsEmpty() || !AdditionalContentModuleName.IsEmpty())
+	{
+		return reinterpret_cast<PyObject*>(FPyDelegateHandle::CreateInstance(PyCoreUtil::RegisterContentModuleTeardownCallback(ContentModuleName, AdditionalContentModuleName, PyObj)));
+	}
+
+	FDelegateHandle PythonShutdownDelegateHandle = PythonPlugin->OnPythonShutdown().AddLambda([PyCallable = FPyAutoGILPtr(FPyObjectPtr::NewReference(PyObj))]() mutable
 	{
 		FPyObjectPtr Result = FPyObjectPtr::StealReference(PyObject_CallObject(PyCallable.Get().GetPtr(), nullptr));
 		if (!Result)
@@ -2168,11 +2456,33 @@ PyObject* UnregisterPythonShutdownCallback(PyObject* InSelf, PyObject* InArgs)
 		return nullptr;
 	}
 
-	if (PythonEventDelegateHandle->Value.IsValid())
+	if (PythonEventDelegateHandle->Value.IsValid() && !PyCoreUtil::UnregisterContentModuleTeardownCallback(PythonEventDelegateHandle->Value))
 	{
 		FPythonScriptPlugin::Get()->OnPythonShutdown().Remove(PythonEventDelegateHandle->Value);
 	}
 
+	Py_RETURN_NONE;
+}
+
+PyObject* GetPythonContentModuleForFile(PyObject* InSelf, PyObject* InArgs)
+{
+	PyObject* PyFileObj = nullptr;
+	if (!PyArg_ParseTuple(InArgs, "O:get_python_content_module_for_file", &PyFileObj))
+	{
+		return nullptr;
+	}
+
+	FString Filename;
+	if (!PyConversion::Nativize(PyFileObj, Filename))
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, TEXT("get_python_content_module_for_file"), *FString::Printf(TEXT("Failed to convert 'filename' (%s) to 'str'"), *PyUtil::GetFriendlyTypename(PyFileObj)));
+		return nullptr;
+	}
+
+	if (const FPythonContentModuleInfo* ContentModule = FPythonScriptPlugin::Get()->FindContentModuleForFilename(Filename))
+	{
+		return PyConversion::Pythonize(ContentModule->Name);
+	}
 	Py_RETURN_NONE;
 }
 
@@ -2200,6 +2510,13 @@ PyObject* RegisterTickerCallback(PyObject* InSelf, PyObject* InArgs, PyObject* I
 
 PyObject* UnregisterTickerCallback(PyObject* InSelf, PyObject* InArgs)
 {
+	// RemoveTicker waits for an executing callback, which may be waiting for this thread to release the GIL.
+	if (!IsInGameThread())
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, TEXT("unregister_ticker_callback"), TEXT("Ticker callbacks must be unregistered on the game thread."));
+		return nullptr;
+	}
+
 	PyObject* PyCallableObj = nullptr;
 	if (!PyArg_ParseTuple(InArgs, "O:unregister_ticker_callback", &PyCallableObj))
 	{
@@ -2247,8 +2564,9 @@ PyMethodDef PyCoreMethods[] = {
 	{ "get_type_from_struct", PyCFunctionCast(&GetTypeFromStruct), METH_VARARGS, "get_type_from_struct(struct: Struct) -> type -- get the best matching Python type for the given Unreal struct" },
 	{ "get_type_from_enum", PyCFunctionCast(&GetTypeFromEnum), METH_VARARGS, "get_type_from_enum(enum: Enum) -> type -- get the best matching Python type for the given Unreal enum" },
 	{ "get_type_from_property", PyCFunctionCast(&GetTypeFromProperty), METH_VARARGS, "get_type_from_property(owner: Union[Class, Struct, type], name: str) -> type -- get the Python type representing the named property's value type, including nested element/key/value types for container properties (Array, Set, Map) returned as a types.GenericAlias (e.g. list[T], set[T], dict[K, V])" },
-	{ "register_python_shutdown_callback", PyCFunctionCast(&RegisterPythonShutdownCallback), METH_VARARGS, "register_python_shutdown_callback(callable: Callable[[], None]) -> object -- register the given callable (with no input arguments) as a callback to execute immediately before Python shutdown"},
+	{ "register_python_shutdown_callback", PyCFunctionCast(&RegisterPythonShutdownCallback), METH_VARARGS | METH_KEYWORDS, "register_python_shutdown_callback(callable: Callable[[], None], content_module: Optional[str] = None) -> object -- invoke the callable once when either the registering code's Python Content Module or the optional additional content module unloads, before their resources are purged. Pass a module name such as 'MyPlugin', not the mount path '/MyPlugin'. None or an empty name preserves the registering module. Registrations without either module wait for interpreter shutdown. The registration is consumed before invocation and is not retried on exceptions. Raises ValueError for names with leading/trailing slashes and RuntimeError if either module is unloading or Python is shutting down" },
 	{ "unregister_python_shutdown_callback", PyCFunctionCast(&UnregisterPythonShutdownCallback), METH_VARARGS, "unregister_python_shutdown_callback(handle: object) -> None -- unregister the given handle from a previous call to register_python_shutdown_callback"},
+	{ "get_python_content_module_for_file", PyCFunctionCast(&GetPythonContentModuleForFile), METH_VARARGS, "get_python_content_module_for_file(filename: str) -> Optional[str] -- get the name of the Python Content Module whose directory contains the absolute filename (for example, a module's __file__), or None. The name has no leading/trailing mount slash. Pass it as content_module to register_python_shutdown_callback to add that module's lifetime" },
 	{ "NSLOCTEXT", PyCFunctionCast(&CreateLocalizedText), METH_VARARGS, "NSLOCTEXT(ns: str, key: str, source: str) -> Text -- create a localized Text from the given namespace, key, and source string" },
 	{ "LOCTABLE", PyCFunctionCast(&CreateLocalizedTextFromStringTable), METH_VARARGS, "LOCTABLE(id: Union[Name, str], key: str) -> Text -- get a localized Text from the given string table id and key" },
 	{ "is_editor", PyCFunctionCast(&IsEditor), METH_NOARGS, "is_editor() -> bool -- tells if the editor is running or not" },
@@ -2257,7 +2575,7 @@ PyMethodDef PyCoreMethods[] = {
 	{ "resolve_python_object_handle", PyCFunctionCast(&ResolvePythonObjectHandle), METH_VARARGS, "resolve_python_object_handle(handle: Optional[PythonObjectHandle]) -> Optional[Any] -- resolve a PythonObjectHandle to its PyObject, or None" },
 	{ "destroy_python_object_handle", PyCFunctionCast(&DestroyPythonObjectHandle), METH_VARARGS, "destroy_python_object_handle(handle: Optional[PythonObjectHandle]) -- destroy a PythonObjectHandle (clearing its PyObject reference)" },
 	{ "register_ticker_callback", PyCFunctionCast(&RegisterTickerCallback), METH_VARARGS | METH_KEYWORDS, "x.register_ticker_callback(callable: Union[Callable[[float], bool], DelegateBase], delay: float=0.0) -> object -- register the given callable (taking a single float and returning a bool where true will continue ticking) as a ticker callback in FTSTicker, to run at most every delay seconds. DO use this for general tick callbacks (rather than the Slate versions)" },
-	{ "unregister_ticker_callback", PyCFunctionCast(&UnregisterTickerCallback), METH_VARARGS, "x.unregister_ticker_callback(handle: object) -> None -- unregister the given handle from a previous call to register_ticker_callback" },
+	{ "unregister_ticker_callback", PyCFunctionCast(&UnregisterTickerCallback), METH_VARARGS, "x.unregister_ticker_callback(handle: object) -> None -- unregister the given handle from a previous call to register_ticker_callback. Must be called on the game thread; raises RuntimeError otherwise." },
 	{ nullptr, nullptr, 0, nullptr }
 };
 
@@ -2329,6 +2647,22 @@ void InitializeModule()
 	InitializePyWrapperMath(NativePythonModule);
 
 	FPyWrapperTypeRegistry::Get().RegisterNativePythonModule(MoveTemp(NativePythonModule));
+}
+
+void TeardownPythonContentModule(const FPythonContentModuleInfo& InContentModule)
+{
+	PyCoreUtil::RunContentModuleTeardownCallbacks(InContentModule.Name);
+	PyCoreUtil::RemoveContentModuleTickerCallbacks(InContentModule.Name);
+}
+
+void TickTickerCallbacks(float InDeltaTime)
+{
+	PyCoreUtil::PythonCallbackTicker.Tick(InDeltaTime);
+}
+
+void RunRemainingContentModuleTeardownCallbacks()
+{
+	PyCoreUtil::RunContentModuleTeardownCallbacks(FString());
 }
 
 void ShutdownModule()

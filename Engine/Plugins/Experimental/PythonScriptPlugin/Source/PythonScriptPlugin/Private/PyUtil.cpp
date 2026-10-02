@@ -7,6 +7,8 @@
 #include "PyConversion.h"
 #include "PyGIL.h"
 #include "PythonAdditionalPaths.h"
+#include "PythonScriptPlugin.h"
+#include "PythonScriptTypes.h"
 
 #include "PyWrapperObject.h"
 #include "PyWrapperStruct.h"
@@ -123,6 +125,35 @@ void EnsureScriptExceptionHandlerInstalled()
 
 namespace PyUtil
 {
+
+bool IsValidPythonContentModuleName(const FString& InName)
+{
+	return !InName.IsEmpty() && !InName.StartsWith(TEXT("/")) && !InName.EndsWith(TEXT("/")) && !InName.Contains(TEXT("\\"));
+}
+
+bool NormalizePythonPath(FString& InOutPath)
+{
+	FPaths::NormalizeFilename(InOutPath);
+	const bool bIsNetworkPath = InOutPath.StartsWith(TEXT("//"));
+	FPaths::RemoveDuplicateSlashes(InOutPath);
+	if (bIsNetworkPath)
+	{
+		InOutPath.InsertAt(0, TEXT('/'));
+	}
+	return FPaths::CollapseRelativeDirectories(InOutPath);
+}
+
+bool DoPythonContentModulePathsOverlap(FStringView InPathA, FStringView InPathB)
+{
+	return FPathViews::IsParentPathOf(InPathA, InPathB) || FPathViews::IsParentPathOf(InPathB, InPathA);
+}
+
+bool DoPythonContentModulesConflict(const FPythonContentModuleInfo& InContentModule, const FPythonContentModuleInfo& InOtherContentModule)
+{
+	return InOtherContentModule.Name.Equals(InContentModule.Name, ESearchCase::IgnoreCase)
+		|| DoPythonContentModulePathsOverlap(InOtherContentModule.PackageRoot, InContentModule.PackageRoot)
+		|| DoPythonContentModulePathsOverlap(InOtherContentModule.PythonPath, InContentModule.PythonPath);
+}
 
 const FName DefaultPythonPropertyName = "TransientPythonProperty";
 
@@ -1501,6 +1532,353 @@ TArray<FString> GetSystemPaths()
 	return Paths;
 }
 
+static TArray<FString> ModulePathsBeingPurged;
+static FPyObjectPtr BlockImportsCallable;
+static FPyObjectPtr PurgeModulesCallable;
+
+bool InitializeContentLifecycle()
+{
+	{
+		FPyScopedGIL GIL;
+		if (BlockImportsCallable && PurgeModulesCallable)
+		{
+			return true;
+		}
+
+		FPyObjectPtr Module = FPyObjectPtr::StealReference(PyImport_ImportModule("_unreal_content_lifecycle"));
+		if (!Module)
+		{
+			LogPythonError();
+			return false;
+		}
+
+		FPyObjectPtr BlockImports = FPyObjectPtr::StealReference(PyObject_GetAttrString(Module, "_ue_block_imports"));
+		if (!BlockImports)
+		{
+			LogPythonError();
+			return false;
+		}
+		FPyObjectPtr PurgeModules = FPyObjectPtr::StealReference(PyObject_GetAttrString(Module, "_ue_purge_modules"));
+		if (!PurgeModules)
+		{
+			LogPythonError();
+			return false;
+		}
+		if (!PyCallable_Check(BlockImports) || !PyCallable_Check(PurgeModules))
+		{
+			PyErr_SetString(PyExc_TypeError, "Python content lifecycle helpers must be callable");
+			LogPythonError();
+			return false;
+		}
+
+		// Strong function references also retain their globals if sys.modules loses the helper module.
+		BlockImportsCallable = MoveTemp(BlockImports);
+		PurgeModulesCallable = MoveTemp(PurgeModules);
+	}
+	return true;
+}
+
+void ShutdownContentLifecycle()
+{
+	FPyScopedGIL GIL;
+	BlockImportsCallable.Reset();
+	PurgeModulesCallable.Reset();
+}
+
+FScopedModuleImportBlocker::FScopedModuleImportBlocker(TConstArrayView<FString> InPaths)
+{
+	{
+		FPyScopedGIL GIL;
+		if (!BlockImportsCallable)
+		{
+			return;
+		}
+		FPyObjectPtr PythonPaths = FPyObjectPtr::StealReference(PyList_New(0));
+		if (!PythonPaths)
+		{
+			LogPythonError();
+			return;
+		}
+		for (const FString& Path : InPaths)
+		{
+			FPyObjectPtr PythonPath = FPyObjectPtr::StealReference(PyConversion::Pythonize(Path));
+			if (!PythonPath || PyList_Append(PythonPaths, PythonPath) != 0)
+			{
+				LogPythonError();
+				return;
+			}
+		}
+		Blocker = FPyObjectPtr::StealReference(PyObject_CallFunctionObjArgs(BlockImportsCallable.Get(), PythonPaths.Get(), nullptr));
+		if (!Blocker)
+		{
+			LogPythonError();
+			return;
+		}
+		Paths.Append(InPaths.GetData(), InPaths.Num());
+		ModulePathsBeingPurged.Append(Paths);
+	}
+}
+
+FScopedModuleImportBlocker::~FScopedModuleImportBlocker()
+{
+	{
+		FPyScopedGIL GIL;
+		if (Blocker)
+		{
+			FPyObjectPtr Result = FPyObjectPtr::StealReference(PyObject_CallMethod(Blocker, "close", nullptr));
+			if (!Result)
+			{
+				LogPythonError();
+			}
+			Blocker.Reset();
+			for (const FString& Path : Paths)
+			{
+				ModulePathsBeingPurged.RemoveSingle(Path);
+			}
+		}
+	}
+}
+
+bool IsTypeGenerationAllowed(PyTypeObject* InPyType)
+{
+	if (ModulePathsBeingPurged.IsEmpty())
+	{
+		return true;
+	}
+	const auto IsBlockedFilename = [](PyObject* Filename)
+	{
+		if (!Filename || !PyUnicode_Check(Filename))
+		{
+			return false;
+		}
+		const FString Path = PyObjectToUEString(Filename);
+		return ModulePathsBeingPurged.ContainsByPredicate([&Path](const FString& Root)
+		{
+			return FPaths::IsUnderDirectory(Path, Root);
+		});
+	};
+	const auto IsBlockedGlobals = [&IsBlockedFilename](PyObject* Globals)
+	{
+		if (IsBlockedFilename(PyDict_GetItemString(Globals, "__file__")))
+		{
+			return true;
+		}
+
+		PyObject* Spec = PyDict_GetItemString(Globals, "__spec__");
+		if (Spec && Spec != Py_None)
+		{
+			FPyObjectPtr Origin = FPyObjectPtr::StealReference(PyObject_GetAttrString(Spec, "origin"));
+			if (Origin)
+			{
+				return IsBlockedFilename(Origin);
+			}
+			PyErr_Clear();
+		}
+		return false;
+	};
+	bool bBlocked = false;
+	FPyObjectPtr ModuleName = FPyObjectPtr::StealReference(PyObject_GetAttrString(reinterpret_cast<PyObject*>(InPyType), "__module__"));
+	if (ModuleName)
+	{
+		PyObject* Module = PyDict_GetItem(PyImport_GetModuleDict(), ModuleName);
+		if (Module && PyModule_Check(Module))
+		{
+			bBlocked = IsBlockedGlobals(PyModule_GetDict(Module));
+		}
+	}
+	else
+	{
+		PyErr_Clear();
+	}
+	FPyObjectPtr Frame = FPyObjectPtr::StealReference(reinterpret_cast<PyObject*>(PyThreadState_GetFrame(PyThreadState_Get())));
+	while (Frame && !bBlocked)
+	{
+		PyFrameObject* PythonFrame = reinterpret_cast<PyFrameObject*>(Frame.Get());
+		FPyObjectPtr Code = FPyObjectPtr::StealReference(reinterpret_cast<PyObject*>(PyFrame_GetCode(PythonFrame)));
+		PyObject* Filename = reinterpret_cast<PyCodeObject*>(Code.Get())->co_filename;
+		bBlocked = IsBlockedFilename(Filename);
+		if (!bBlocked && PyObjectToUEString(Filename).StartsWith(TEXT("<")))
+		{
+			FPyObjectPtr Globals = FPyObjectPtr::StealReference(PyFrame_GetGlobals(PythonFrame));
+			bBlocked = IsBlockedGlobals(Globals);
+		}
+		Frame = FPyObjectPtr::StealReference(reinterpret_cast<PyObject*>(PyFrame_GetBack(PythonFrame)));
+	}
+	if (bBlocked)
+	{
+		SetPythonError(PyExc_RuntimeError, InPyType, TEXT("Cannot generate an Unreal type while its Python content module is unloading"));
+	}
+	return !bBlocked;
+}
+
+bool PurgeImportedModulesUnderPaths(
+	TConstArrayView<FString> InPaths,
+	TConstArrayView<PyObject*> InNamespacesToScrub,
+	TArray<FPurgedModulesUnderPath>& OutResults,
+	TConstArrayView<FPurgedModulesUnderPath> InPreviousResults)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(PyUtil::PurgeImportedModulesUnderPaths)
+
+	FScopedModuleImportBlocker ImportBlocker(InPaths);
+	if (!ImportBlocker.IsActive())
+	{
+		return false;
+	}
+
+	FPyObjectPtr PyPaths = FPyObjectPtr::StealReference(PyList_New(0));
+	if (!PyPaths)
+	{
+		LogPythonError();
+		return false;
+	}
+	for (const FString& Path : InPaths)
+	{
+		FPyObjectPtr PyPath;
+		if (!PyConversion::Pythonize(Path, PyPath.Get(), PyConversion::ESetErrorState::Yes))
+		{
+			LogPythonError();
+			return false;
+		}
+		if (PyList_Append(PyPaths, PyPath) != 0)
+		{
+			LogPythonError();
+			return false;
+		}
+	}
+
+	FPyObjectPtr PyNamespaces = FPyObjectPtr::StealReference(PyList_New(0));
+	if (!PyNamespaces)
+	{
+		LogPythonError();
+		return false;
+	}
+	for (PyObject* PyNamespace : InNamespacesToScrub)
+	{
+		if (PyNamespace && PyDict_Check(PyNamespace))
+		{
+			if (PyList_Append(PyNamespaces, PyNamespace) != 0)
+			{
+				LogPythonError();
+				return false;
+			}
+		}
+	}
+
+	check(InPreviousResults.IsEmpty() || InPreviousResults.Num() == InPaths.Num());
+	FPyObjectPtr PyPreviouslyPurged = FPyObjectPtr::StealReference(PyList_New(0));
+	if (!PyPreviouslyPurged)
+	{
+		LogPythonError();
+		return false;
+	}
+	for (const FPurgedModulesUnderPath& PreviousResult : InPreviousResults)
+	{
+		FPyObjectPtr PyNames = FPyObjectPtr::StealReference(PyList_New(0));
+		if (!PyNames)
+		{
+			LogPythonError();
+			return false;
+		}
+		for (const FString& Name : PreviousResult.PurgedModules)
+		{
+			FPyObjectPtr PyName;
+			if (!PyConversion::Pythonize(Name, PyName.Get(), PyConversion::ESetErrorState::Yes))
+			{
+				LogPythonError();
+				return false;
+			}
+			if (PyList_Append(PyNames, PyName) != 0)
+			{
+				LogPythonError();
+				return false;
+			}
+		}
+		if (PyList_Append(PyPreviouslyPurged, PyNames) != 0)
+		{
+			LogPythonError();
+			return false;
+		}
+	}
+	FPyObjectPtr PyResults = FPyObjectPtr::StealReference(PyObject_CallFunctionObjArgs(PurgeModulesCallable.Get(), PyPaths.Get(), PyNamespaces.Get(), PyPreviouslyPurged.Get(), nullptr));
+	if (!PyResults)
+	{
+		LogPythonError();
+		return false;
+	}
+
+	const auto InvalidResult = []()
+	{
+		PyErr_SetString(PyExc_TypeError, "Unexpected result from Python content module purge helper");
+		LogPythonError();
+		return false;
+	};
+	if (!PyList_Check(PyResults.Get()) || PyList_Size(PyResults.Get()) != InPaths.Num())
+	{
+		return InvalidResult();
+	}
+
+	const auto AppendStrings = [](PyObject* InPyList, TArray<FString>& OutStrings)
+	{
+		if (!PyList_Check(InPyList))
+		{
+			return false;
+		}
+		const Py_ssize_t PyListLen = PyList_Size(InPyList);
+		for (Py_ssize_t PyListIndex = 0; PyListIndex < PyListLen; ++PyListIndex)
+		{
+			PyObject* PyString = PyList_GetItem(InPyList, PyListIndex);
+			if (!PyUnicode_Check(PyString))
+			{
+				return false;
+			}
+			OutStrings.Add(PyObjectToUEString(PyString));
+		}
+		return true;
+	};
+	TArray<FPurgedModulesUnderPath> Results;
+	Results.SetNum(InPaths.Num());
+	for (int32 PathIndex = 0; PathIndex < InPaths.Num(); ++PathIndex)
+	{
+		PyObject* PyResult = PyList_GetItem(PyResults, PathIndex);
+		if (!PyTuple_Check(PyResult) || PyTuple_Size(PyResult) != 2)
+		{
+			return InvalidResult();
+		}
+		if (!AppendStrings(PyTuple_GetItem(PyResult, 0), Results[PathIndex].PurgedModules))
+		{
+			return InvalidResult();
+		}
+		PyObject* PyLeakedModules = PyTuple_GetItem(PyResult, 1);
+		if (!PyList_Check(PyLeakedModules))
+		{
+			return InvalidResult();
+		}
+		const Py_ssize_t LeakedModuleCount = PyList_Size(PyLeakedModules);
+		for (Py_ssize_t LeakedModuleIndex = 0; LeakedModuleIndex < LeakedModuleCount; ++LeakedModuleIndex)
+		{
+			PyObject* PyLeakedModule = PyList_GetItem(PyLeakedModules, LeakedModuleIndex);
+			if (!PyTuple_Check(PyLeakedModule) || PyTuple_Size(PyLeakedModule) != 3
+				|| !PyUnicode_Check(PyTuple_GetItem(PyLeakedModule, 0))
+				|| !PyUnicode_Check(PyTuple_GetItem(PyLeakedModule, 1))
+				|| !PyBool_Check(PyTuple_GetItem(PyLeakedModule, 2)))
+			{
+				return InvalidResult();
+			}
+			FLeakedPythonModule& LeakedModule = Results[PathIndex].LeakedModules.AddDefaulted_GetRef();
+			LeakedModule.Name = PyObjectToUEString(PyTuple_GetItem(PyLeakedModule, 0));
+			LeakedModule.ReferrerSummary = PyObjectToUEString(PyTuple_GetItem(PyLeakedModule, 1));
+			LeakedModule.bStillReferenced = PyTuple_GetItem(PyLeakedModule, 2) == Py_True;
+		}
+	}
+	if (PyErr_Occurred())
+	{
+		LogPythonError();
+		return false;
+	}
+	OutResults = MoveTemp(Results);
+	return true;
+}
+
 FString GetDocString(PyObject* InPyObj)
 {
 	FString DocString;
@@ -1655,10 +2033,9 @@ void GetGeneratedTypeOuterAndName(PyTypeObject* InPyType, UObject*& OutOuter, FS
 	}
 
 	// Normalize the found path for consistency (as the absolute path may vary)
+	FString TypePackageName;
 	if (!TypeFilename.IsEmpty())
 	{
-		FString TypePackageName;
-
 		FPaths::NormalizeFilename(TypeFilename);
 		if (!FPackageName::TryConvertFilenameToLongPackageName(TypeFilename, TypePackageName))
 		{
@@ -1676,29 +2053,39 @@ void GetGeneratedTypeOuterAndName(PyTypeObject* InPyType, UObject*& OutOuter, FS
 				}
 			}
 		}
-			
-		if (TypePackageName.IsEmpty())
-		{
-			// This filename is something we can't resolve into a stable package path
-			// Just hash it into the type name to try and keep things unique
-			TypeFilename.ToLowerInline(); // To produce a case-insensitive hash
-			OutName += TStringBuilder<12>().Appendf(TEXT("_0x%08X"), FCrc::StrCrc32(*TypeFilename));
-		}
-		else
-		{
-			// Remove any remaining extension and add the "_PY" suffix
-			TypePackageName = FPaths::ChangeExtension(TypePackageName, TEXT(""));
-			TypePackageName += TEXTVIEW("_PY");
+	}
 
-			// This filename resolved into a stable package path, so put the generated type in that package
-			UPackage* TypePackage = FindObject<UPackage>(nullptr, *TypePackageName);
-			if (!TypePackage)
-			{
-				TypePackage = NewObject<UPackage>(nullptr, *TypePackageName, RF_Public | RF_Transient);
-				TypePackage->SetPackageFlags(PKG_ContainsScript);
-			}
-			OutOuter = TypePackage;
+	if (TypePackageName.IsEmpty() && !TypeFilename.IsEmpty())
+	{
+		// Unmapped files still need distinct names when they share a content module's cleanup root.
+		TypeFilename.ToLowerInline();
+		OutName += TStringBuilder<12>().Appendf(TEXT("_0x%08X"), FCrc::StrCrc32(*TypeFilename));
+	}
+
+	if (TypePackageName.IsEmpty())
+	{
+		// A file that resolves to no mount (or no file at all) declared while a content module's start-up script runs still
+		// belongs to that content module, and is placed under it so that unloading the content module purges it
+		if (const FPythonContentModuleInfo* ActiveContentModule = FPythonScriptPlugin::Get()->GetActiveContentModule())
+		{
+			TypePackageName = ActiveContentModule->PackageRoot / TEXT("_UnresolvedTypes") / OutName;
 		}
+	}
+
+	if (!TypePackageName.IsEmpty())
+	{
+		// Remove any remaining extension and add the "_PY" suffix
+		TypePackageName = FPaths::ChangeExtension(TypePackageName, TEXT(""));
+		TypePackageName += TEXTVIEW("_PY");
+
+		// This filename resolved into a stable package path, so put the generated type in that package
+		UPackage* TypePackage = FindObject<UPackage>(nullptr, *TypePackageName);
+		if (!TypePackage)
+		{
+			TypePackage = NewObject<UPackage>(nullptr, *TypePackageName, RF_Public | RF_Transient);
+			TypePackage->SetPackageFlags(PKG_ContainsScript);
+		}
+		OutOuter = TypePackage;
 	}
 }
 

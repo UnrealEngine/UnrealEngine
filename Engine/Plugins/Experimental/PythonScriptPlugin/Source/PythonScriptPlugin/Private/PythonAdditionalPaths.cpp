@@ -3,17 +3,108 @@
 #include "PythonAdditionalPaths.h"
 
 #include "CoreGlobals.h"
+#include "Misc/CoreMisc.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 
 #include "PyGIL.h"
 #include "PyUtil.h"
+#include "PythonScriptPlugin.h"
+#include "PythonScriptTypes.h"
 
 FPythonAdditionalPaths& FPythonAdditionalPaths::Get()
 {
 	static FPythonAdditionalPaths Instance;
 	return Instance;
+}
+
+bool FPythonAdditionalPaths::IsScriptRemovalAllowed(const FAdditionalPath& AdditionalPath)
+{
+#if WITH_PYTHON
+	if (const FPythonScriptPlugin* PythonPlugin = FPythonScriptPlugin::Get())
+	{
+		if (const FPythonContentModuleInfo* ContentModule = PythonPlugin->FindContentModuleForPythonPath(AdditionalPath.AbsolutePath))
+		{
+			const FString Message = FString::Printf(TEXT("Cannot remove mount-managed Python path '%s' from a script. ContentModule '%s' must be unloaded by its native owner."), *AdditionalPath.AbsolutePath, *ContentModule->Name);
+			FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, *Message, TEXT(""));
+			return false;
+		}
+	}
+#endif // WITH_PYTHON
+	return true;
+}
+
+bool FPythonAdditionalPaths::CanRemoveAdditionalPathFromScript(const FString& Path, FName Owner) const
+{
+	check(IsInGameThread());
+#if WITH_PYTHON
+	if (const TArray<FAdditionalPathPtr>* Paths = AdditionalPathsByOwner.Find(Owner))
+	{
+		FString NormalizedPath = Path;
+		if (!PyUtil::NormalizePythonPath(NormalizedPath))
+		{
+			return false;
+		}
+		for (const FAdditionalPathPtr& AdditionalPath : *Paths)
+		{
+			if (AdditionalPath->AbsolutePath == NormalizedPath)
+			{
+				return IsScriptRemovalAllowed(*AdditionalPath);
+			}
+		}
+	}
+#endif // WITH_PYTHON
+	return true;
+}
+
+bool FPythonAdditionalPaths::CanRemoveAdditionalPathsFromScript(FName Owner) const
+{
+	check(IsInGameThread());
+	if (const TArray<FAdditionalPathPtr>* Paths = AdditionalPathsByOwner.Find(Owner))
+	{
+		for (const FAdditionalPathPtr& AdditionalPath : *Paths)
+		{
+			if (!IsScriptRemovalAllowed(*AdditionalPath))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void FPythonAdditionalPaths::GetAdditionalPathPackageRoots(FName Owner, TArray<FString>& OutPackageRoots) const
+{
+	check(IsInGameThread());
+	if (const TArray<FAdditionalPathPtr>* Paths = AdditionalPathsByOwner.Find(Owner))
+	{
+		for (const FAdditionalPathPtr& AdditionalPath : *Paths)
+		{
+			if (!AdditionalPath->MountPointRoot.IsEmpty())
+			{
+				OutPackageRoots.AddUnique(AdditionalPath->MountPointRoot / TEXT(""));
+			}
+		}
+	}
+}
+
+bool FPythonAdditionalPaths::HasAdditionalPathPackageRootOverlap(FStringView PackageRoot) const
+{
+	check(IsInGameThread());
+	for (const TPair<FName, TArray<FAdditionalPathPtr>>& OwnerPaths : AdditionalPathsByOwner)
+	{
+		for (const FAdditionalPathPtr& AdditionalPath : OwnerPaths.Value)
+		{
+			if (!AdditionalPath->MountPointRoot.IsEmpty()
+				&& (FPathViews::IsParentPathOf(PackageRoot, AdditionalPath->MountPointRoot)
+					|| FPathViews::IsParentPathOf(AdditionalPath->MountPointRoot, PackageRoot)))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 bool FPythonAdditionalPaths::AddAdditionalPath(const FString& Path, const FName Owner, const FString& MountPointRoot)
@@ -33,8 +124,10 @@ bool FPythonAdditionalPaths::AddAdditionalPath(const FString& Path, const FName 
 	}
 
 	FString NormalizedPath = Path;
-	FPaths::NormalizeFilename(NormalizedPath);
-	FPaths::CollapseRelativeDirectories(NormalizedPath);
+	if (!PyUtil::NormalizePythonPath(NormalizedPath))
+	{
+		return false;
+	}
 
 	bool bAddedPath = false;
 	{
@@ -53,6 +146,7 @@ bool FPythonAdditionalPaths::AddAdditionalPath(const FString& Path, const FName 
 			AdditionalPathsToMountPoints.FindOrAdd(AdditionalPath->AbsolutePath) = AdditionalPath;
 		}
 		AdditionalPathsByOwner.FindOrAdd(Owner).Add(MoveTemp(AdditionalPath));
+
 		return true;
 	}
 #endif	// WITH_PYTHON
@@ -60,35 +154,41 @@ bool FPythonAdditionalPaths::AddAdditionalPath(const FString& Path, const FName 
 	return false;
 }
 
-bool FPythonAdditionalPaths::RemoveAdditionalPath(const FString& Path, const FName Owner)
+bool FPythonAdditionalPaths::RemoveAdditionalPath(const FString& InPath, const FName Owner)
 {
 	check(IsInGameThread());
 
 #if WITH_PYTHON
-	if (FPaths::IsRelative(Path))
+	if (FPaths::IsRelative(InPath))
 	{
 		return false;
 	}
 
 	if (TArray<FAdditionalPathPtr>* AdditionalPathsForOwner = AdditionalPathsByOwner.Find(Owner))
 	{
-		FString NormalizedPath = Path;
-		FPaths::NormalizeFilename(NormalizedPath);
-		FPaths::CollapseRelativeDirectories(NormalizedPath);
+		FString Path = InPath;
+		if (!PyUtil::NormalizePythonPath(Path))
+		{
+			return false;
+		}
 
-		if (int32 AdditionalPathIndex = AdditionalPathsForOwner->IndexOfByPredicate([&NormalizedPath](const FAdditionalPathPtr& AdditionalPath) { return AdditionalPath->AbsolutePath == NormalizedPath; });
+		if (int32 AdditionalPathIndex = AdditionalPathsForOwner->IndexOfByPredicate([&Path](const FAdditionalPathPtr& AdditionalPath) { return AdditionalPath->AbsolutePath == Path; });
 			AdditionalPathIndex != INDEX_NONE)
 		{
-			{
-				FPyScopedGIL GIL;
-				PyUtil::RemoveSystemPath(NormalizedPath);
-			}
 			AdditionalPathsForOwner->RemoveAt(AdditionalPathIndex);
 			if (AdditionalPathsForOwner->IsEmpty())
 			{
 				AdditionalPathsByOwner.Remove(Owner);
 			}
-			AdditionalPathsToMountPoints.Remove(NormalizedPath);
+			AdditionalPathsToMountPoints.Remove(Path);
+			{
+				FPyScopedGIL GIL;
+				const FPythonScriptPlugin* PythonPlugin = FPythonScriptPlugin::Get();
+				if (!PythonPlugin || !PythonPlugin->FindContentModuleForPythonPath(Path))
+				{
+					PyUtil::RemoveSystemPath(Path);
+				}
+			}
 			return true;
 		}
 	}
@@ -102,25 +202,30 @@ bool FPythonAdditionalPaths::RemoveAdditionalPaths(const FName Owner)
 	check(IsInGameThread());
 
 #if WITH_PYTHON
-	if (const TArray<FAdditionalPathPtr>* AdditionalPathsForOwner = AdditionalPathsByOwner.Find(Owner))
+	TArray<FAdditionalPathPtr> RemovedPaths;
+	if (!AdditionalPathsByOwner.RemoveAndCopyValue(Owner, RemovedPaths))
 	{
+		return false;
+	}
+	for (const FAdditionalPathPtr& AdditionalPath : RemovedPaths)
+	{
+		AdditionalPathsToMountPoints.Remove(AdditionalPath->AbsolutePath);
+	}
+	{
+		FPyScopedGIL GIL;
+		const FPythonScriptPlugin* PythonPlugin = FPythonScriptPlugin::Get();
+		for (const FAdditionalPathPtr& AdditionalPath : RemovedPaths)
 		{
-			FPyScopedGIL GIL;
-			for (const FAdditionalPathPtr& AdditionalPath : *AdditionalPathsForOwner)
+			if (!PythonPlugin || !PythonPlugin->FindContentModuleForPythonPath(AdditionalPath->AbsolutePath))
 			{
 				PyUtil::RemoveSystemPath(AdditionalPath->AbsolutePath);
 			}
 		}
-		for (const FAdditionalPathPtr& AdditionalPath : *AdditionalPathsForOwner)
-		{
-			AdditionalPathsToMountPoints.Remove(AdditionalPath->AbsolutePath);
-		}
-		AdditionalPathsByOwner.Remove(Owner);
-		return true;
 	}
-#endif	// WITH_PYTHON
-
+	return true;
+#else	// WITH_PYTHON
 	return false;
+#endif	// WITH_PYTHON
 }
 
 void FPythonAdditionalPaths::GetAdditionalPaths(TArray<FString>& OutPaths) const
@@ -187,8 +292,10 @@ bool FPythonAdditionalPaths::TryConvertFilenameToAdditionalPathMountPointImpl(FS
 	}
 
 	FString NormalizedFilename = FString(Filename);
-	FPaths::NormalizeFilename(NormalizedFilename);
-	FPaths::CollapseRelativeDirectories(NormalizedFilename);
+	if (!PyUtil::NormalizePythonPath(NormalizedFilename))
+	{
+		return false;
+	}
 
 	// Do not strip the extension from paths with an empty pathname; if we do the caller can't tell the difference between /Path/.ext and /Path/
 	FStringView SearchName = NormalizedFilename;

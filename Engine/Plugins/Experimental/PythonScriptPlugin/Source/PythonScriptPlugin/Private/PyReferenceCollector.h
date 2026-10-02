@@ -5,11 +5,27 @@
 #include "UObject/GCObject.h"
 #include "UObject/ScriptDelegateFwd.h"
 #include "UObject/WeakObjectPtr.h"
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
 
 #if WITH_PYTHON
 
 struct FPyWrapperBase;
+
+/**
+ * What FPyReferenceCollector::FlagUnrealGeneratedTypesForPurge flagged, waiting for the garbage collection that
+ * CollectPurgedUnrealGeneratedTypes runs. Handed back to the caller rather than kept on the collector so that a purge
+ * nested inside another (an unload started from Python while one is under way) cannot see or clobber the outer one.
+ */
+struct FPyPendingTypePurge
+{
+	/** Whether anything at all was flagged; the collection is only worth its cost when this is set */
+	bool bHasObjectsToPurge = false;
+
+	/** The flagged objects other than class default objects; whichever survive the collection are reported and stripped of their Python resources */
+	TArray<FWeakObjectPtr> FlaggedObjects;
+};
 
 enum class EPyReferenceCollectorFlags : uint8
 {
@@ -48,6 +64,25 @@ public:
 	/** Purge any Python references to any Unreal types generated from or for Python for the given asset path (eg, "/MyModule/Python/") */
 	void PurgeUnrealGeneratedTypesForPath(FStringView AssetPath);
 
+	/**
+	 * Purge any Python references to any Unreal types generated from or for Python under any of the given asset paths (eg, "/MyModule/Python/").
+	 * One pass for all the paths: the reference replacement and the garbage collection, whose cost scales with the total object count rather than
+	 * with what is purged, are paid once rather than once per path. Equivalent to FlagUnrealGeneratedTypesForPurge then
+	 * CollectPurgedUnrealGeneratedTypes back to back.
+	 */
+	void PurgeUnrealGeneratedTypesForPaths(TConstArrayView<FString> AssetPaths);
+
+	/**
+	 * The first half of PurgeUnrealGeneratedTypesForPaths: flag the types under the given asset paths and sever their ties to Python in both
+	 * directions (the wrappers' pointers to them, and their own Python resources), without collecting. Lets the caller release more references
+	 * first (unloading the Python modules of the content modules being torn down, whose globals are what usually still holds a flagged object) and then
+	 * pay for one garbage collection with CollectPurgedUnrealGeneratedTypes.
+	 */
+	[[nodiscard]] FPyPendingTypePurge FlagUnrealGeneratedTypesForPurge(TConstArrayView<FString> AssetPaths);
+
+	/** The second half of PurgeUnrealGeneratedTypesForPaths: collect garbage if anything was flagged, then report whatever survived and release its Python resources */
+	void CollectPurgedUnrealGeneratedTypes(const FPyPendingTypePurge& PendingPurge);
+
 	/** Purge any Python references to any Unreal types generated from or for Python */
 	void PurgeUnrealGeneratedTypes();
 
@@ -76,8 +111,8 @@ private:
 	/** Utility function to ARO the given property instance */
 	static void AddReferencedObjectsFromPropertyInternal(FReferenceCollector& InCollector, const FProperty* InProp, void* InBaseAddr, const EPyReferenceCollectorFlags InFlags, bool& OutValueChanged);
 
-	/** Purge any Python references to any Unreal types generated from or for Python, that pass the given optional path filter (eg, "/MyModule/Python/") */
-	void PurgeUnrealGeneratedTypesInternal(FStringView PathFilter);
+	/** Flag for purge any Unreal types generated from or for Python that pass any of the given path filters (eg, "/MyModule/Python/"), and sever the references to them. No filters flags everything. */
+	FPyPendingTypePurge FlagUnrealGeneratedTypesForPurgeInternal(TConstArrayView<FString> PathFilters);
 
 	/** Set of Python wrapped instances to ARO */
 	TSet<FPyWrapperBase*> PythonWrappedInstances;

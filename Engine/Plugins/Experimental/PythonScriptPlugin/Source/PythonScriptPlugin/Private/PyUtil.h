@@ -6,6 +6,7 @@
 #include "PyPtr.h"
 #include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
+#include "Containers/StringView.h"
 #include "Logging/LogMacros.h"
 #include "Templates/Requires.h"
 #include "UObject/Field.h"
@@ -18,6 +19,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPython, Log, All);
 #if WITH_PYTHON
 
 struct FPropertyAccessChangeNotify;
+struct FPythonContentModuleInfo;
 
 /** Cast a function pointer to PyCFunction (via a void* to avoid a compiler warning) */
 #define PyCFunctionCast(FUNCPTR) (PyCFunction)(void*)(FUNCPTR)
@@ -40,6 +42,51 @@ extern bool GIsRunningUserScript;
 
 namespace PyUtil
 {
+	/** Compare normalized paths by whole components, case-insensitively. Equal paths also overlap. */
+	bool DoPythonContentModulePathsOverlap(FStringView InPathA, FStringView InPathB);
+
+	/** Normalize separators and relative components without losing a UNC prefix. False if relative components cannot collapse. */
+	bool NormalizePythonPath(FString& InOutPath);
+
+	/** Module names omit mount-root delimiters; package paths retain them. */
+	bool IsValidPythonContentModuleName(const FString& InName);
+
+	/** Names and normalized package/filesystem roots must be exclusive to a content module. */
+	bool DoPythonContentModulesConflict(const FPythonContentModuleInfo& InContentModule, const FPythonContentModuleInfo& InOtherContentModule);
+
+	/** Cache the shipped lifecycle helpers after Python script paths are set up, before content can unload. */
+	bool InitializeContentLifecycle();
+
+	/** Release cached helpers after content teardown and before finalizing Python. */
+	void ShutdownContentLifecycle();
+
+	/**
+	 * Blocks imports and new generated types from closing Python roots during object release.
+	 * Install after teardown callbacks and keep alive through Python and Unreal garbage collection.
+	 * Nested guards are supported; IsActive must be checked before releasing objects.
+	 */
+	class FScopedModuleImportBlocker
+	{
+	public:
+		explicit FScopedModuleImportBlocker(TConstArrayView<FString> InPaths);
+		~FScopedModuleImportBlocker();
+
+		FScopedModuleImportBlocker(const FScopedModuleImportBlocker&) = delete;
+		FScopedModuleImportBlocker& operator=(const FScopedModuleImportBlocker&) = delete;
+
+		bool IsActive() const
+		{
+			return Blocker.IsValid();
+		}
+
+	private:
+		TArray<FString> Paths;
+		FPyObjectPtr Blocker;
+	};
+
+	/** Reject new generated types originating in guarded roots, setting a Python exception on rejection. Requires the GIL. */
+	bool IsTypeGenerationAllowed(PyTypeObject* InPyType);
+
 	/** Types used by various APIs that change between versions */
 #if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 2
 	typedef PyObject FPySliceType;
@@ -588,6 +635,57 @@ namespace PyUtil
 	 * Get the current sys.path list.
 	 */
 	TArray<FString> GetSystemPaths();
+
+	/** A module that survived initial collection or was inserted into sys.modules during purge, even if cleanup later released it. */
+	struct FLeakedPythonModule
+	{
+		/** The module's sys.modules key; it may still be present if reinsertion exhausted the cleanup retry limit. */
+		FString Name;
+
+		/**
+		 * For an initial survivor, bounded descriptions of direct GC-visible Python referrers before automatic cleanup.
+		 * For a reinserted module, a status message reporting removal from sys.modules or exhaustion of the cleanup retry limit.
+		 * This is not an exhaustive native reference chain.
+		 */
+		FString ReferrerSummary;
+
+		/** Whether the module remains alive after cleanup, including replacements still in sys.modules at the retry limit. */
+		bool bStillReferenced = true;
+	};
+
+	/** The outcome of PurgeImportedModulesUnderPaths for one of the directories it was given. */
+	struct FPurgedModulesUnderPath
+	{
+		/** Names of the modules removed from sys.modules. */
+		TArray<FString> PurgedModules;
+
+		/** Initial collection survivors and reinserted modules, with diagnostics retained even when cleanup released them. */
+		TArray<FLeakedPythonModule> LeakedModules;
+	};
+
+	/**
+	 * Remove modules whose files, or all namespace-package search locations, live under the given directories.
+	 * Clear parent-package bindings, invalidate import caches, and collect Python garbage.
+	 * One pass for all the directories: a shared sys.modules walk and collection, and a module from one directory that
+	 * is only still referenced by a module from another is not reported as leaked. A module under two of the
+	 * directories is attributed to the deepest.
+	 * For leaked modules, remove direct bindings in __main__ script globals (including private copies) and the
+	 * supplied namespaces, then collect again. Keep the original leak diagnostics so callers can report script errors.
+	 * Modules inserted into sys.modules during purge are removed in bounded retries. Their diagnostics report cleanup
+	 * status instead of referrers, including replacements still present when the retry limit is reached.
+	 * Non-weakrefable import proxies are removed and scrubbed without making lifetime claims in LeakedModules.
+	 * References in other objects or native code are not forcibly removed.
+	 * @param InPaths				Absolute directories the modules were imported from.
+	 * @param InNamespacesToScrub	Dicts (eg, the console globals that start-up scripts import into) whose bindings to the removed modules are deleted too.
+	 * @param OutResults			One entry per element of InPaths, in the same order.
+	 * @param InPreviousResults    Optional results for the same paths, retaining name ownership across native garbage collection.
+	 * @return False if the purge could not complete. Modules already removed are not restored; OutResults is unchanged on failure.
+	 */
+	bool PurgeImportedModulesUnderPaths(
+		TConstArrayView<FString> InPaths,
+		TConstArrayView<PyObject*> InNamespacesToScrub,
+		TArray<FPurgedModulesUnderPath>& OutResults,
+		TConstArrayView<FPurgedModulesUnderPath> InPreviousResults = {});
 
 	/**
 	 * Get the doc string of the given object (if any).

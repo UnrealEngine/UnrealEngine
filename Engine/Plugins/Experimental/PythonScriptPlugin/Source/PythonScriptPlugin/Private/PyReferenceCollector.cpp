@@ -8,6 +8,12 @@
 #include "PyWrapperEnum.h"
 #include "PyWrapperDelegate.h"
 #include "PyGIL.h"
+#include "Algo/AnyOf.h"
+#include "Containers/Array.h"
+#include "Containers/Set.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/StringBuilder.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
@@ -88,44 +94,79 @@ void FPyReferenceCollector::PurgeUnrealObjectReferences(const TArrayView<const U
 
 void FPyReferenceCollector::PurgeUnrealGeneratedTypes()
 {
-	PurgeUnrealGeneratedTypesInternal(FStringView());
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPyReferenceCollector::PurgeUnrealGeneratedTypes)
+	CollectPurgedUnrealGeneratedTypes(FlagUnrealGeneratedTypesForPurgeInternal(TConstArrayView<FString>()));
 }
 
 void FPyReferenceCollector::PurgeUnrealGeneratedTypesForPath(FStringView AssetPath)
 {
-	checkf(!AssetPath.IsEmpty(), TEXT("PurgeUnrealGeneratedTypesForPath must be passed a valid asset path"));
-	checkf(AssetPath[AssetPath.Len() - 1] == TEXT('/'), TEXT("PurgeUnrealGeneratedTypesForPath must be passed an asset path that ends in /"));
-	PurgeUnrealGeneratedTypesInternal(AssetPath);
+	const FString AssetPathString(AssetPath);
+	PurgeUnrealGeneratedTypesForPaths(MakeArrayView(&AssetPathString, 1));
 }
 
-void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFilter)
+void FPyReferenceCollector::PurgeUnrealGeneratedTypesForPaths(TConstArrayView<FString> AssetPaths)
 {
-	auto DoesTypePassFilter = 
-		[PathFilter](const UObject* Type)
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPyReferenceCollector::PurgeUnrealGeneratedTypesForPaths)
+	CollectPurgedUnrealGeneratedTypes(FlagUnrealGeneratedTypesForPurge(AssetPaths));
+}
+
+FPyPendingTypePurge FPyReferenceCollector::FlagUnrealGeneratedTypesForPurge(TConstArrayView<FString> AssetPaths)
+{
+	checkf(!AssetPaths.IsEmpty(), TEXT("A path-filtered purge must be passed at least one asset path (PurgeUnrealGeneratedTypes purges everything)"));
+	for (const FString& AssetPath : AssetPaths)
+	{
+		checkf(!AssetPath.IsEmpty(), TEXT("A path-filtered purge must be passed valid asset paths"));
+		checkf(AssetPath[AssetPath.Len() - 1] == TEXT('/'), TEXT("A path-filtered purge must be passed asset paths that end in /"));
+	}
+	return FlagUnrealGeneratedTypesForPurgeInternal(AssetPaths);
+}
+
+FPyPendingTypePurge FPyReferenceCollector::FlagUnrealGeneratedTypesForPurgeInternal(TConstArrayView<FString> PathFilters)
+{
+#if CPUPROFILERTRACE_ENABLED
+	TStringBuilder<256> TraceScopeName;
+	if (PathFilters.Num() > 1)
+	{
+		TraceScopeName.Appendf(TEXT("FPyReferenceCollector::FlagUnrealGeneratedTypesForPurge(%d package roots)"), PathFilters.Num());
+	}
+	else
+	{
+		TraceScopeName.Appendf(TEXT("FPyReferenceCollector::FlagUnrealGeneratedTypesForPurge(%s)"), PathFilters.IsEmpty() ? TEXT("") : *PathFilters[0]);
+	}
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(TraceScopeName.ToString());
+#endif
+
+	auto DoesTypePassFilter =
+		[PathFilters](const UObject* Type)
 		{
-			if (PathFilter.IsEmpty())
+			if (PathFilters.IsEmpty())
 			{
 				return true;
 			}
 
 			FNameBuilder PackageName(Type->GetPackage()->GetFName());
-			return PackageName.ToView().StartsWith(PathFilter, ESearchCase::IgnoreCase);
+			const FStringView PackageNameView = PackageName.ToView();
+			return Algo::AnyOf(PathFilters, [PackageNameView](const FString& PathFilter) { return PackageNameView.StartsWith(PathFilter, ESearchCase::IgnoreCase); });
 		};
 
 	FPurgingReferenceCollector PurgingReferenceCollector;
-	TArray<FWeakObjectPtr> WeakReferencesToPurgedObjects;
+	FPyPendingTypePurge PendingPurge;
+	TArray<UObject*> ObjectsToUnload;
 
 	TMap<UObject*, UObjectRedirector*> ReverseRedirectorMapping;
-	ForEachObjectOfClass(UObjectRedirector::StaticClass(), [&ReverseRedirectorMapping](UObject* InObject)
 	{
-		UObjectRedirector* Redirector = CastChecked<UObjectRedirector>(InObject);
-		if (Redirector->DestinationObject)
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPyReferenceCollector::BuildReverseRedirectorMapping)
+		ForEachObjectOfClass(UObjectRedirector::StaticClass(), [&ReverseRedirectorMapping](UObject* InObject)
 		{
-			ReverseRedirectorMapping.Add(Redirector->DestinationObject, Redirector);
-		}
-	});
+			UObjectRedirector* Redirector = CastChecked<UObjectRedirector>(InObject);
+			if (Redirector->DestinationObject)
+			{
+				ReverseRedirectorMapping.Add(Redirector->DestinationObject, Redirector);
+			}
+		});
+	}
 
-	auto FlagObjectForPurge = [&PurgingReferenceCollector, &WeakReferencesToPurgedObjects, &ReverseRedirectorMapping](UObject* InObject, const bool bMarkPendingKill)
+	auto FlagObjectForPurge = [&PurgingReferenceCollector, &PendingPurge, &ObjectsToUnload, &ReverseRedirectorMapping](UObject* InObject, const bool bMarkPendingKill)
 	{
 		check(!InObject->HasAnyInternalFlags(EInternalObjectFlags::Native));
 
@@ -141,7 +182,7 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFi
 			{
 				InObject->MarkAsGarbage();
 			}
-			WeakReferencesToPurgedObjects.Add(InObject);
+			PendingPurge.FlaggedObjects.Add(InObject);
 		}
 
 		if (UObjectRedirector* Redirector = ReverseRedirectorMapping.FindRef(InObject))
@@ -152,6 +193,7 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFi
 		}
 
 		PurgingReferenceCollector.AddObjectToPurge(InObject);
+		ObjectsToUnload.Add(InObject);
 	};
 
 	// Clean-up Python generated class types and instances
@@ -159,29 +201,64 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFi
 #if WITH_EDITOR
 	TArray<UObject*> PythonObjectInstancesToReplaceWithNull;
 #endif	// WITH_EDITOR
+	TSet<const UClass*> PurgedClasses;
+	auto PurgeGeneratedClass = [&FlagObjectForPurge, &PythonObjectInstancesToReplaceWithNull, &PurgedClasses](UPythonGeneratedClass* InPythonGeneratedClass)
 	{
-		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), [&FlagObjectForPurge, &DoesTypePassFilter, &PythonObjectInstancesToReplaceWithNull](UObject* InObject)
+		PurgedClasses.Add(InPythonGeneratedClass);
+
+		// Generated classes are kept alive by the FPyWrapperTypeRegistry ARO, so unregister the type from FPyWrapperTypeRegistry
+		InPythonGeneratedClass->UnregisterGeneratedType();
+
+		FlagObjectForPurge(InPythonGeneratedClass, /*bMarkPendingKill*/false);
+		ForEachObjectOfClass(InPythonGeneratedClass,
+			[&FlagObjectForPurge, &PythonObjectInstancesToReplaceWithNull](UObject* InInnerObject)
+			{
+#if WITH_EDITOR
+				if (!InInnerObject->HasAnyFlags(RF_ClassDefaultObject))
+				{
+					PythonObjectInstancesToReplaceWithNull.Add(InInnerObject);
+				}
+#endif	// WITH_EDITOR
+				FlagObjectForPurge(InInnerObject, /*bMarkPendingKill*/true);
+			}, false, RF_NoFlags, EInternalObjectFlags::Native);
+	};
+	{
+		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), [&PurgeGeneratedClass, &DoesTypePassFilter](UObject* InObject)
 		{
 			UPythonGeneratedClass* PythonGeneratedClass = CastChecked<UPythonGeneratedClass>(InObject);
 			if (DoesTypePassFilter(PythonGeneratedClass))
 			{
-				// Generated classes are kept alive by the FPyWrapperTypeRegistry ARO, so unregister the type from FPyWrapperTypeRegistry
-				PythonGeneratedClass->UnregisterGeneratedType();
-
-				FlagObjectForPurge(InObject, /*bMarkPendingKill*/false);
-				ForEachObjectOfClass(PythonGeneratedClass, 
-					[&FlagObjectForPurge, &PythonObjectInstancesToReplaceWithNull](UObject* InInnerObject)
-					{
-#if WITH_EDITOR
-						if (!InInnerObject->HasAnyFlags(RF_ClassDefaultObject))
-						{
-							PythonObjectInstancesToReplaceWithNull.Add(InInnerObject);
-						}
-#endif	// WITH_EDITOR
-						FlagObjectForPurge(InInnerObject, /*bMarkPendingKill*/true);
-					}, false, RF_NoFlags, EInternalObjectFlags::Native);
+				PurgeGeneratedClass(PythonGeneratedClass);
 			}
 		}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
+	}
+
+	// Cross-content module subclasses cannot outlive their superclass. Walking every ancestor finds all descendants in one pass.
+	if (!PathFilters.IsEmpty() && !PurgedClasses.IsEmpty())
+	{
+		TArray<UPythonGeneratedClass*> DerivedClassesToPurge;
+		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), [&PurgedClasses, &DerivedClassesToPurge](UObject* InObject)
+		{
+			UPythonGeneratedClass* PythonGeneratedClass = CastChecked<UPythonGeneratedClass>(InObject);
+			if (PurgedClasses.Contains(PythonGeneratedClass))
+			{
+				return;
+			}
+			for (const UClass* SuperClass = PythonGeneratedClass->GetSuperClass(); SuperClass; SuperClass = SuperClass->GetSuperClass())
+			{
+				if (PurgedClasses.Contains(SuperClass))
+				{
+					UE_LOGF(LogPython, Warning, "Python generated class '%ls' derives from '%ls', which is being purged with its content module, so it is being purged too", *PythonGeneratedClass->GetPathName(), *SuperClass->GetPathName());
+					DerivedClassesToPurge.Add(PythonGeneratedClass);
+					return;
+				}
+			}
+		}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
+
+		for (UPythonGeneratedClass* DerivedClass : DerivedClassesToPurge)
+		{
+			PurgeGeneratedClass(DerivedClass);
+		}
 	}
 
 	// Clean-up Python generated struct types
@@ -218,7 +295,7 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFi
 
 	// Clean-up Python callable types and instances
 	// The callable types all derive directly from UPythonCallableForDelegate
-	if (PathFilter.IsEmpty()) // UPythonCallableForDelegate are all in the transient package, so can be skipped for a module path filter since they won't match anything, nor cause a GC leak
+	if (PathFilters.IsEmpty()) // UPythonCallableForDelegate are all in the transient package, so can be skipped for a module path filter since they won't match anything, nor cause a GC leak
 	{
 		TArray<UClass*> PythonCallableClasses;
 		GetDerivedClasses(UPythonCallableForDelegate::StaticClass(), PythonCallableClasses, true);
@@ -238,7 +315,7 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFi
 
 	// Clean-up Python object handles
 	// The handles are instances of UPythonObjectHandle
-	if (PathFilter.IsEmpty()) // UPythonObjectHandle are all in the transient package, so can be skipped for a module path filter since they won't match anything, nor cause a GC leak
+	if (PathFilters.IsEmpty()) // UPythonObjectHandle are all in the transient package, so can be skipped for a module path filter since they won't match anything, nor cause a GC leak
 	{
 		ForEachObjectOfClass(UPythonObjectHandle::StaticClass(), [&FlagObjectForPurge](UObject* InObject)
 		{
@@ -246,31 +323,63 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypesInternal(FStringView PathFi
 		}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
 	}
 
-	if (PurgingReferenceCollector.HasObjectToPurge())
+	PendingPurge.bHasObjectsToPurge = PurgingReferenceCollector.HasObjectToPurge();
+	if (PendingPurge.bHasObjectsToPurge)
 	{
+		// Registry listeners can refresh editor assets after editor subsystems have shut down.
+		if (!IsEngineExitRequested())
+		{
+			FCoreDelegates::CleanupUnloadingObjects.Broadcast(ObjectsToUnload);
+		}
+
 #if WITH_EDITOR
 		// Only do the reference cleaning when the editor is not shutting down to avoid wasting time.
 		if (!PythonObjectInstancesToReplaceWithNull.IsEmpty() && !IsEngineExitRequested())
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FPyReferenceCollector::ForceReplaceReferences)
 			ObjectTools::ForceReplaceReferences(nullptr, PythonObjectInstancesToReplaceWithNull);
 		}
 #endif	// WITH_EDITOR
+		// Python finalizers must not see wrappers pointing to garbage objects.
 		AddReferencedObjects(PurgingReferenceCollector);
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
-		for (const FWeakObjectPtr& WeakReferencesToPurgedObject : WeakReferencesToPurgedObjects)
+		// Release Python references before checking module lifetimes.
+		for (const FWeakObjectPtr& FlaggedObject : PendingPurge.FlaggedObjects)
 		{
-			if (UObject* FailedToPurgeObject = WeakReferencesToPurgedObject.Get())
+			if (IPythonResourceOwner* PythonResourceOwner = Cast<IPythonResourceOwner>(FlaggedObject.Get()))
 			{
-				if (IPythonResourceOwner* PythonResourceOwner = Cast<IPythonResourceOwner>(FailedToPurgeObject))
-				{
-					UE_LOGF(LogPython, Display, "Object '%ls' was externally referenced when shutting down Python. Forcibly releasing its Python resources!", *FailedToPurgeObject->GetPathName());
-					PythonResourceOwner->ReleasePythonResources();
-				}
-				else
-				{
-					UE_LOGF(LogPython, Warning, "Object '%ls' was externally referenced when shutting down Python and could not gracefully cleaned-up. This may lead to crashes!", *FailedToPurgeObject->GetPathName());
-				}
+				PythonResourceOwner->ReleasePythonResources();
+			}
+		}
+	}
+
+	return PendingPurge;
+}
+
+void FPyReferenceCollector::CollectPurgedUnrealGeneratedTypes(const FPyPendingTypePurge& PendingPurge)
+{
+	if (!PendingPurge.bHasObjectsToPurge)
+	{
+		return;
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPyReferenceCollector::CollectGarbage)
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+
+	for (const FWeakObjectPtr& FlaggedObject : PendingPurge.FlaggedObjects)
+	{
+		if (UObject* FailedToPurgeObject = FlaggedObject.Get())
+		{
+			if (IPythonResourceOwner* PythonResourceOwner = Cast<IPythonResourceOwner>(FailedToPurgeObject))
+			{
+				UE_LOGF(LogPython, Display, "Object '%ls' was externally referenced during Python resource cleanup and could not be destroyed. Its Python resources have been released.", *FailedToPurgeObject->GetPathName());
+				PythonResourceOwner->ReleasePythonResources();
+			}
+			else
+			{
+				UE_LOGF(LogPython, Warning, "Object '%ls' was externally referenced during Python resource cleanup and could not be cleaned up gracefully. This may lead to crashes!", *FailedToPurgeObject->GetPathName());
 			}
 		}
 	}
