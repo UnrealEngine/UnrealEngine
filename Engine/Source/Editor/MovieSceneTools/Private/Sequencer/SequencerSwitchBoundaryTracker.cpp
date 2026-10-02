@@ -23,8 +23,8 @@
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Sections/MovieSceneKeyExemptionsSection.h"
 
-// Shared by the constraint and space adapters (see GetSwitchBoundaryOccupiedLandingMode in the header). Default 2.
-static int32 GSwitchBoundaryOccupiedLandingMode = 2;
+// Shared by the constraint and space adapters (see GetSwitchBoundaryOccupiedLandingMode in the header). Default 3.
+static int32 GSwitchBoundaryOccupiedLandingMode = 3;
 static FAutoConsoleVariableRef CVarSwitchBoundaryOccupiedLandingMode(
 	TEXT("Sequencer.SwitchBoundary.OccupiedLandingMode"),
 	GSwitchBoundaryOccupiedLandingMode,
@@ -1020,10 +1020,9 @@ void FSequencerSwitchBoundaryTracker::DispatchSwitchKeyMoved(UMovieSceneSection*
 	TArray<FMovieSceneDoubleChannel*> DoubleChannels;
 	CurrentBoundary->Owner->GetCompanionChannels(*CurrentBoundary, FloatChannels, DoubleChannels);
 
-	// Frames this boundary's switch key currently sits on as authored content. Resolved once (same boundary for every
-	// event this call); a per-event FindOrAdd could rehash the map and dangle this reference.
+	// Per-boundary state key: the switch channel (identity only) so two constraints on one child stay separate.
 	const TTuple<const void*, FName, int32> IdKey(
-		static_cast<const void*>(CurrentBoundary->Owner), CurrentBoundary->ControlName, CurrentBoundary->ChildHash);
+		static_cast<const void*>(CurrentBoundary->SwitchChannel), CurrentBoundary->ControlName, CurrentBoundary->ChildHash);
 	TSet<FFrameNumber>& AuthoredFrames = AuthoredBoundaryFrames.FindOrAdd(FObjectKey(InSection)).FindOrAdd(IdKey);
 
 	// The switch's own pair values, carried across the drag so a transit over an authored frame does not make the next
