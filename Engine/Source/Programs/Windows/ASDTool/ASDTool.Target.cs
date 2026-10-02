@@ -17,6 +17,9 @@ public class ASDToolTarget : TargetRules
 		// Programs default bEnableTrace off. Without this, UE_TRACE_ENABLED=0 and
 		// -trace / -tracehost / Insights auto-connect are compiled out.
 		bEnableTrace = true;
+		// Drop the inbound trace control listener: every worker process would otherwise bind a
+		// TCP port and log "Control listening on port". -trace / -tracefile / -tracehost are unaffected.
+		GlobalDefinitions.Add("UE_TRACE_ALLOW_TCP_CONTROL=0");
 
 		bool bDebugOrDevelopment = Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.Development;
 		bBuildWithEditorOnlyData = Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop) && bDebugOrDevelopment;

@@ -219,7 +219,7 @@ static bool SpawnWorkers(
 			return Arg.Replace(TEXT("\""), TEXT("\\\""));
 		};
 		const FString WorkerArgs = FString::Printf(
-			TEXT("compileworker -traceautostart=0 -OutputPath=\"%s\" -SharedSODBName=\"%s\" -SharedSODBSize=%llu")
+			TEXT("compileworker -traceautostart=0 -notracethreading -OutputPath=\"%s\" -SharedSODBName=\"%s\" -SharedSODBSize=%llu")
 			TEXT(" -Plugin=\"%s\" -AdapterFamily=\"%s\" -ABI=%llu -Name=\"%s\" -ExeFilename=\"%s\" -AppVersion=%llu -Engine=\"%s\" -EngineVersion=%llu"),
 			*H.OutputPath, *SharedRegionName, (unsigned long long)SharedRegionSize,
 			*EscapeArg(Job.PluginDLL), *EscapeArg(Job.AdapterFamily), (unsigned long long)Job.ABI,

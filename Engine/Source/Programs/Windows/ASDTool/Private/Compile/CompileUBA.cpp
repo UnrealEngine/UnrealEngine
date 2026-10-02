@@ -105,7 +105,7 @@ static FString BuildCompileArgs(const FString& SODBPath, const FUbaBatch& Batch,
 	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& Common, bool bSubset)
 {
 	FString Args = FString::Printf(
-		TEXT("compileworker -traceautostart=0 -SODBPath=\"%s\" -OutputPath=\"%s\" -Plugin=\"%s\" -AdapterFamily=\"%s\" -ABI=%llu -Name=\"%s\" -ExeFilename=\"%s\" -AppVersion=%llu -Engine=\"%s\" -EngineVersion=%llu -RequestId=\"%s\" -BatchId=\"%s\""),
+		TEXT("compileworker -traceautostart=0 -notracethreading -SODBPath=\"%s\" -OutputPath=\"%s\" -Plugin=\"%s\" -AdapterFamily=\"%s\" -ABI=%llu -Name=\"%s\" -ExeFilename=\"%s\" -AppVersion=%llu -Engine=\"%s\" -EngineVersion=%llu -RequestId=\"%s\" -BatchId=\"%s\""),
 		*SODBPath, *Batch.OutputPath, *Job.PluginDLL, *Job.AdapterFamily, Job.ABI,
 		*Common.AppName, *Common.ExeFilename, Common.AppVersion, *Common.EngineName, Common.EngineVersion,
 		*Batch.RequestId, *Batch.BatchId);
