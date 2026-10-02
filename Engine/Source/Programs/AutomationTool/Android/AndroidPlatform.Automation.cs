@@ -2583,6 +2583,10 @@ public class AndroidPlatform : Platform
 	}
 	*/
 
+	// Devices where staging stopped the app before starting the file server. The server runs inside the app
+	// process, so deploy can keep using it instead of stopping the app again and paying for a server restart.
+	private static HashSet<string> DevicesStoppedForFileServer = new HashSet<string>();
+
 	private bool RetrieveDeployedManifestsAFS(ProjectParams Params, DeploymentContext SC, string DeviceName, out List<string> UFSManifests, out List<string> NonUFSManifests, string AFSToken)
 	{
 		UFSManifests = null;
@@ -2592,6 +2596,8 @@ public class AndroidPlatform : Platform
 		string ApkName = GetFinalApkName(Params, SC.StageExecutables[0], true, DeviceArchitecture);
 		string PackageName = GetPackageInfo(ApkName, SC, false);
 
+		DevicesStoppedForFileServer.Remove(DeviceName);
+
 		AndroidFileClient client = new AndroidFileClient(DeviceName);
 		if (!client.OpenConnection())
 		{
@@ -2600,12 +2606,18 @@ public class AndroidPlatform : Platform
 				Logger.LogInformation("Retrieve Manifests: Unable to start file server without package name, ignoring manifests");
 				return false;
 			}
+
+			// Deploy stops the running app anyway; do it before starting the server so the server survives until deploy
+			AndroidFileClient.OptimalADB adb = new AndroidFileClient.OptimalADB();
+			adb.Shell(DeviceName, "am force-stop " + PackageName);
+
 			Logger.LogInformation("Retrieve Manifests: Trying to start file server {PackageName}", PackageName);
 			if (!client.StartServer(PackageName, AFSToken))
 			{
 				Logger.LogInformation("Retrieve Manifests: Failed to start server, ignoring manifests");
 				return false;
 			}
+			DevicesStoppedForFileServer.Add(DeviceName);
 		}
 
 		// verify connection to the correct server
@@ -2825,12 +2837,18 @@ public class AndroidPlatform : Platform
 			AndroidFileClient client = new AndroidFileClient(DeviceName);
 			AndroidFileClient client2 = null;
 			string IPAddress = (ConnectionType == EConnectionType.NetworkOnly && bUseManualIPAddress) ? ManualIPAddress : "127.0.0.1";
-			if (!client.OpenConnection(IPAddress))
+			bool bAppStoppedForFileServer = false;
+			if (client.OpenConnection(IPAddress))
 			{
-				if (!client.StartServer(PackageName, AFSToken, IPAddress))
-				{
-				}
+				// if staging stopped the app and started this server, the app is not running anything else we need to stop
+				bAppStoppedForFileServer = DevicesStoppedForFileServer.Contains(DeviceName) && client.Query("^packagename") == PackageName;
 			}
+			else
+			{
+				// allowed to fail here; the connection is reopened after the install check below
+				client.StartServer(PackageName, AFSToken, IPAddress);
+			}
+			DevicesStoppedForFileServer.Remove(DeviceName);
 
 			// Try to get IP address from device if we connected
 			string DeviceIPAddress = client.Query("^ip");
@@ -2893,17 +2911,25 @@ public class AndroidPlatform : Platform
 							Logger.LogInformation("{Arg0} != {APKLastUpdateTime}", InstalledResult.Substring(5).Trim(), APKLastUpdateTime);
 						}
 
-						// Stop the previously running copy (uninstall/install did this before)
-						InstalledResult = adb.Shell(DeviceName, "am force-stop " + PackageName);
-						if (InstalledResult.Contains("Error"))
+						// Stop the previously running copy (uninstall/install did this before). Skip if staging already
+						// stopped it: the process now only hosts our file server, and stopping it would force a restart.
+						if (bAppStoppedForFileServer)
 						{
-							// force-stop not supported (Android < 3.0) so check if package is actually running
-							// Note: cannot use grep here since it may not be installed on device
-							InstalledResult = adb.Shell(DeviceName, "ps");
-							if (InstalledResult.Contains(PackageName))
+							Logger.LogInformation("App was stopped during staging; keeping the running file server");
+						}
+						else
+						{
+							InstalledResult = adb.Shell(DeviceName, "am force-stop " + PackageName);
+							if (InstalledResult.Contains("Error"))
 							{
-								// it is actually running so use the slow way to kill it (uninstall and reinstall)
-								bNeedAPKInstall = true;
+								// force-stop not supported (Android < 3.0) so check if package is actually running
+								// Note: cannot use grep here since it may not be installed on device
+								InstalledResult = adb.Shell(DeviceName, "ps");
+								if (InstalledResult.Contains(PackageName))
+								{
+									// it is actually running so use the slow way to kill it (uninstall and reinstall)
+									bNeedAPKInstall = true;
+								}
 							}
 						}
 					}
