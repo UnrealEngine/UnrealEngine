@@ -82,11 +82,8 @@ FSharedFusionVoicePoolPtr FFusionVoicePool::Create(const FFusionVoiceConfig& InC
 
 	NewVoicePool->SetHardVoiceLimit(InConfig.NumTotalVoices);
 	NewVoicePool->SetSoftVoiceLimit(InConfig.SoftVoiceLimit);
-	NewVoicePool->SetFormantVolumeCorrection(
-		InConfig.FormantDbCorrectionPerHalfStepDown, 
-		InConfig.FormantDbCorrectionPerHalfStepDown,
-		InConfig.FormantDbCorrectionMaxUp,
-		InConfig.FormantDbCorrectionMaxDown);
+	// Re-applied on every pool creation so factories registered after earlier pools still pick it up
+	ApplyFormantVolumeCorrection(::GetDefault<UFusionSamplerConfig>()->FormantVolumeCorrection);
 	NewVoicePool->SetIsMultithreading(true);
 	return NewVoicePool;
 }
@@ -248,11 +245,11 @@ void FFusionVoicePool::SetHardVoiceLimit(uint32 NewPolyphony)
 	}
 }
 
-void FFusionVoicePool::SetFormantVolumeCorrection(float DBPerHalfStepUp, float DBPerHalfStepDown, float DBMaxUp, float DBMaxDown)
+void FFusionVoicePool::ApplyFormantVolumeCorrection(const FFusionFormantVolumeCorrection& InCorrection)
 {
 	for (IStretcherAndPitchShifterFactory* Factory : IStretcherAndPitchShifterFactory::GetAllRegisteredFactories())
 	{
-		Factory->SetFormantVolumeCorrection(DBPerHalfStepUp, DBPerHalfStepDown, DBMaxUp, DBMaxDown);
+		Factory->SetFormantVolumeCorrection(InCorrection.DbCorrectionConstant, InCorrection.DbCorrectionPerHalfStepUp, InCorrection.DbCorrectionPerHalfStepDown, InCorrection.DbCorrectionMaxUp, InCorrection.DbCorrectionMaxDown);
 	}
 }
 

@@ -33,7 +33,7 @@ public:
 	 * Update the pitch shifters formant and volume correction settings for this factory
 	 * TODO: Need to rethink how we expose pitch shifter settings
 	 */
-	virtual void SetFormantVolumeCorrection(float DBPerHalfStepUp, float DBPerHalfStepDown, float DBMaxUp, float DBMaxDown) {};
+	virtual void SetFormantVolumeCorrection(float DBConstant, float DBPerHalfStepUp, float DBPerHalfStepDown, float DBMaxUp, float DBMaxDown) {};
 
 	/**
 	 * The factory has the ability to pool pitch shifters

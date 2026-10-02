@@ -19,3 +19,13 @@ FFusionVoiceConfig UFusionSamplerConfig::GetVoiceConfigForPoolName(FName PoolNam
 
 	return *FoundConfig;
 }
+
+#if WITH_EDITOR
+void UFusionSamplerConfig::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// Apply edits to the existing pitch shifters immediately rather than waiting for the next voice pool to be created
+	FFusionVoicePool::ApplyFormantVolumeCorrection(FormantVolumeCorrection);
+}
+#endif

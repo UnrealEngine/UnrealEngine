@@ -22,7 +22,15 @@ public:
 	UPROPERTY(config, EditDefaultsOnly, Category = "Voice Pools")
 	TMap<FName, FFusionVoiceConfig> VoicePoolConfigs;
 
+	/** Loudness compensation for formant-preserving pitch shifting. Shared by all voice pools. */
+	UPROPERTY(config, EditDefaultsOnly, Category = "Pitch Shifter")
+	FFusionFormantVolumeCorrection FormantVolumeCorrection;
+
 	UE_API FFusionVoiceConfig GetVoiceConfigForPoolName(FName PoolName) const;
+
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 };
 
 #undef UE_API

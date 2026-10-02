@@ -20,6 +20,34 @@ using FSharedFusionVoicePoolPtr = TSharedPtr<FFusionVoicePool, ESPMode::ThreadSa
 
 DECLARE_LOG_CATEGORY_EXTERN(LogFusionVoicePool, Log, All);
 
+// Gain makeup applied by formant-preserving pitch shifters to compensate for the loudness they lose when shifting.
+// Pitch shifter factories hold this as global state, so it is configured once for all voice pools.
+USTRUCT()
+struct FFusionFormantVolumeCorrection
+{
+	GENERATED_BODY()
+
+	// Gain (dB) applied whenever a voice is pitch shifted, regardless of the shift amount.
+	UPROPERTY(EditAnywhere, Category = "Pitch Shifter")
+	float DbCorrectionConstant = 0.0f;
+
+	// Gain (dB) applied per half step of upward pitch shift.
+	UPROPERTY(EditAnywhere, Category = "Pitch Shifter")
+	float DbCorrectionPerHalfStepUp = 0.0f;
+
+	// Gain (dB) applied per half step of downward pitch shift.
+	UPROPERTY(EditAnywhere, Category = "Pitch Shifter")
+	float DbCorrectionPerHalfStepDown = 0.0f;
+
+	// Limit (dB) on the accumulated per-half-step gain when shifting up. Must have the same sign as DbPerHalfStepUp.
+	UPROPERTY(EditAnywhere, Category = "Pitch Shifter")
+	float DbCorrectionMaxUp = 12.0f;
+
+	// Limit (dB) on the accumulated per-half-step gain when shifting down. Must have the same sign as DbPerHalfStepDown.
+	UPROPERTY(EditAnywhere, Category = "Pitch Shifter")
+	float DbCorrectionMaxDown = 12.0f;
+};
+
 USTRUCT()
 struct FFusionVoiceConfig
 {
@@ -30,18 +58,6 @@ struct FFusionVoiceConfig
 
 	UPROPERTY(EditAnywhere, Category = "Voice Pool")
 	uint32 SoftVoiceLimit = 24;
-
-	UPROPERTY(EditAnywhere, Category = "Pitch Shifter")
-	float  FormantDbCorrectionPerHalfStepUp = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Pitch Shifter")
-	float  FormantDbCorrectionPerHalfStepDown = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Pitch Shifter")
-	float  FormantDbCorrectionMaxUp = 12.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Pitch Shifter")
-	float  FormantDbCorrectionMaxDown = -12.0f;
 
 	FFusionVoiceConfig() {}
 
@@ -123,7 +139,11 @@ public:
 	 */
 	uint32 GetSoftVoiceLimit() const { return SoftVoiceLimit; }
 
-	UE_API void SetFormantVolumeCorrection(float dBperHalfStepUp, float dBperHalfStepDown, float dBMaxUp, float  dBMaxDown);
+	/**
+	 * Push formant volume correction settings to every registered pitch shifter factory.
+	 * The factories hold these as global state, so this affects all voice pools.
+	 */
+	static UE_API void ApplyFormantVolumeCorrection(const FFusionFormantVolumeCorrection& InCorrection);
 
 	uint32 GetPeakVoiceUsage() 
 	{ 
