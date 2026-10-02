@@ -96,16 +96,23 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	/**
 	 * Whether or not the scene capture should contribute diffuse irradiance. Requires an additional convolve step on the base cubemap.
 	 * Note that calculating diffuse irradiance requires capturing and/or uploading the specular cubemap, so enabling diffuse incurs some of the cost of the specular path even if specular is disabled.
+	 * Additionally, diffuse replaces the bottom mips of the specular cubemap, so enabling it may alter the appearance of rough specular reflections within the volume.
 	 * Requires r.ReflectionCapture.DiffuseFromCapture=1 at cook time. Currently unsupported when Lumen is active.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource != EAmbientLightingVolumeCaptureSource::None"))
 	bool bApplyDiffuse = true;
 
-	/** Cubemap to use for the scene capture if CaptureSource is set to SpecifiedCubemap. */
+	/**
+	 * Cubemap to use for the scene capture if CaptureSource is set to SpecifiedCubemap.
+	 * Multiple ALVs using the same Cubemap UTexture (with the same SourceCubemapAngle) can share a single cubemap array slot on the GPU.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::SpecifiedCubemap", EditConditionHides))
 	TObjectPtr<class UTextureCube> Cubemap;
 
-	/** Angle to rotate the source cubemap about the vertical axis when CaptureSource is set to SpecifiedCubemap. */
+	/**
+	 * Angle to rotate the source cubemap about the vertical axis when CaptureSource is set to SpecifiedCubemap.
+	 * Note that two ALVs with the same Cubemap but different SourceCubemapAngles cannot share a slot on the GPU.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::SpecifiedCubemap", EditConditionHides, UIMin = "0", UIMax = "360"))
 	float SourceCubemapAngle = 0.0f;
 

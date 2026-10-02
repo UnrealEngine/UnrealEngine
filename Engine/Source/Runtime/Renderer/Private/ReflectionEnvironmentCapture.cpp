@@ -720,8 +720,13 @@ static int32 FindOrAllocateBakedCubemapIndex(FScene* Scene, const UReflectionCap
 	return CubemapIndex;
 }
 
-static int32 FindOrAllocateRuntimeCubemapIndex(FScene* Scene, const UAmbientLightingVolumeComponent* Component)
+static int32 FindOrAllocateRuntimeCubemapIndex(FScene* Scene, const FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
+	// Component is only used as a key, and should not be dereferenced
+	const UAmbientLightingVolumeComponent* Component = VolumeProxy->ComponentGT;
+	const FXxHash64& SharedCubemapHash = VolumeProxy->SharedCubemapHash;
+	const bool bContributesDiffuse = VolumeProxy->bSceneCaptureContributesDiffuse;
+
 	int32 CubemapIndex = INDEX_NONE;
 	FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
 
@@ -732,16 +737,40 @@ static int32 FindOrAllocateRuntimeCubemapIndex(FScene* Scene, const UAmbientLigh
 	}
 	else
 	{
-		// Reuse a freed index if possible
-		CubemapIndex = ReflectionSceneData.CubemapArraySlotsUsed.FindAndSetFirstZeroBit();
-		if (CubemapIndex == INDEX_NONE)
+		FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlot = !SharedCubemapHash.IsZero()
+			? &ReflectionSceneData.SharedCubemapSlots.FindOrAdd(SharedCubemapHash)
+			: nullptr;
+
+		if (SharedSlot && SharedSlot->CubemapIndex != INDEX_NONE)
 		{
-			// If we didn't find a free index, allocate a new one from the CubemapArraySlotsUsed bitfield
-			CubemapIndex = ReflectionSceneData.CubemapArraySlotsUsed.Num();
-			ReflectionSceneData.CubemapArraySlotsUsed.Add(true);
+			// Find a shared index if one already exists
+			CubemapIndex = SharedSlot->CubemapIndex;
+		}
+		else
+		{
+			// Reuse a freed index if possible
+			CubemapIndex = ReflectionSceneData.CubemapArraySlotsUsed.FindAndSetFirstZeroBit();
+			if (CubemapIndex == INDEX_NONE)
+			{
+				// If we didn't find a free index, allocate a new one from the CubemapArraySlotsUsed bitfield
+				CubemapIndex = ReflectionSceneData.CubemapArraySlotsUsed.Num();
+				ReflectionSceneData.CubemapArraySlotsUsed.Add(true);
+			}
 		}
 
-		ReflectionSceneData.AllocatedAmbientLightingVolumeState.Add(Component, FCaptureComponentSceneState(CubemapIndex)); // TMap
+		FCaptureComponentSceneState NewState(CubemapIndex);
+		if (SharedSlot)
+		{
+			// Update shared slot information and add it to the new state
+			SharedSlot->CubemapIndex = CubemapIndex;
+			SharedSlot->Members.Add(Component);
+			SharedSlot->NumDiffuseMembers += bContributesDiffuse ? 1 : 0;
+
+			NewState.SharedCubemapHash = SharedCubemapHash;
+			NewState.bSharedCubemapDiffuseMember = bContributesDiffuse;
+		}
+
+		ReflectionSceneData.AllocatedAmbientLightingVolumeState.Add(Component, NewState);
 		ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
 
 		check(CubemapIndex < GetMaxNumReflectionCaptures(Scene->GetShaderPlatform()) - ReflectionSceneData.CubemapArray.GetNumReservedCubemaps());
@@ -1245,12 +1274,26 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 		FReflectionEnvironmentSceneExtension& Extension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
 		FReflectionEnvironmentSceneData& ReflectionSceneData = Extension.ReflectionSceneData;
 
-		const FCaptureComponentSceneState* State = ReflectionSceneData.FindShadingState(VolumeProxy);
+		FCaptureComponentSceneState* State = ReflectionSceneData.FindShadingState(VolumeProxy);
 		if (!ensure(State && State->CubemapIndex >= 0 && ReflectionSceneData.CubemapArray.IsValid()))
 		{
 			return;
 		}
 		const int32 CubemapIndex = State->CubemapIndex;
+
+		FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlot = !State->SharedCubemapHash.IsZero() ? ReflectionSceneData.SharedCubemapSlots.Find(State->SharedCubemapHash) : nullptr;
+		const bool bWantsDiffuse = PlatformSupportsDiffuseFromCapture(Scene.GetShaderPlatform()) && (SharedSlot ? SharedSlot->NumDiffuseMembers > 0 : VolumeProxy->bSceneCaptureContributesDiffuse);
+
+		// If this shares a slot that has already filled, and we either don't need diffuse or have already filled that as well, we can early out
+		if (SharedSlot && SharedSlot->bFilled && (SharedSlot->bFilledWithDiffuse || !bWantsDiffuse))
+		{
+			if (!State->bRenderedForShading)
+			{
+				State->bRenderedForShading = true;
+				ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+			}
+			return;
+		}
 
 		FRDGBuilder GraphBuilder(RHICmdList);
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(Scene.GetShaderPlatform());
@@ -1280,7 +1323,7 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 		FRDGTexture* FilteredCube = FilterReflectionEnvironment(GraphBuilder, ShaderMap, ScratchCube, nullptr);
 
 		// Matches logic in UpdateSceneCaptureContents
-		if (VolumeProxy->bSceneCaptureContributesDiffuse && PlatformSupportsDiffuseFromCapture(Scene.GetShaderPlatform()))
+		if (bWantsDiffuse)
 		{
 			static auto* CVarDiffuseReference = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.SceneCapture.DiffuseIrradianceReference"));
 
@@ -1300,14 +1343,36 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 
 		GraphBuilder.Execute();
 
-		// Re-find rather than reusing State: the shading state lives in a TMap whose storage can relocate if anything executed above allocates a capture.
-		if (FCaptureComponentSceneState* StateForShading = ReflectionSceneData.FindShadingState(VolumeProxy))
+		// Re-find rather than reusing State or SharedSlot: both live in TMaps whose storage can relocate if anything executed above allocates a capture.
+		const FCaptureComponentSceneState* StateAfterFill = ReflectionSceneData.FindShadingState(VolumeProxy);
+		FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlotAfterFill = (StateAfterFill && !StateAfterFill->SharedCubemapHash.IsZero())
+			? ReflectionSceneData.SharedCubemapSlots.Find(StateAfterFill->SharedCubemapHash)
+			: nullptr;
+
+		auto MarkRenderedForShading = [&ReflectionSceneData](const UAmbientLightingVolumeComponent* FilledComponent)
 		{
-			if (!StateForShading->bRenderedForShading)
+			FCaptureComponentSceneState* StateForShading = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(FilledComponent);
+			if (StateForShading && !StateForShading->bRenderedForShading)
 			{
 				StateForShading->bRenderedForShading = true;
 				ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
 			}
+		};
+
+		if (SharedSlotAfterFill)
+		{
+			SharedSlotAfterFill->bFilled = true;
+			SharedSlotAfterFill->bFilledWithDiffuse |= bWantsDiffuse;
+
+			// Mark all members sharing a slot as rendered for shading when the slot is filled.
+			for (const UAmbientLightingVolumeComponent* Member : SharedSlotAfterFill->Members)
+			{
+				MarkRenderedForShading(Member);
+			}
+		}
+		else
+		{
+			MarkRenderedForShading(VolumeProxy->ComponentGT);
 		}
 	});
 }
@@ -1907,9 +1972,9 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 			// regular slots (one per active capture) + a fixed reserved tail used as cross-fade source slots for
 			// manually-refreshed runtime captures.  The reserved count comes from the CVar, clamped to the hard cap.
 			const int32 DesiredNumReserved = FMath::Clamp(CVarReflectionCaptureRuntimeSmoothBlendSlots.GetValueOnGameThread(), 0, GMaxRuntimeReflectionCaptureSmoothBlendSlots);
-			// Baked captures dedupe by MapBuildDataId (captures sharing a build-data id share one slot); each active runtime
-			// ALV instead needs exactly one slot, so add the active-ALV count directly alongside the baked unique count.
-			int32 DesiredMaxCubemaps = NumUniqueReflectionCaptures(ReflectionSceneData.AllocatedReflectionCapturesGameThread) + ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Num() + DesiredNumReserved;
+			// Baked captures dedupe by MapBuildDataId (captures sharing a build-data id share one slot).
+			// Active ALVs need one slot each, except SpecifiedCubemap volumes, which dedupe by SharedCubemapHash.
+			int32 DesiredMaxCubemaps = NumUniqueReflectionCaptures(ReflectionSceneData.AllocatedReflectionCapturesGameThread) + ReflectionSceneData.GetNumAmbientLightingVolumeSlotsGameThread() + DesiredNumReserved;
 			int32 DesiredCaptureSize = UReflectionCaptureComponent::GetReflectionCaptureSize();
 			int32 ReflectionCaptureSize = DesiredCaptureSize;
 
@@ -1960,6 +2025,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 				}
 				
 				TArray<UAmbientLightingVolumeComponent::FRuntimeFadeEntry> RuntimeCaptures;
+				TArray<const FAmbientLightingVolumeSceneProxy*> RuntimeCaptureProxies;
 				for (TSet<UAmbientLightingVolumeComponent*>::TIterator It(ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread); It; ++It)
 				{
 					if (IsValid(*It) && (*It)->SceneProxy)
@@ -1967,12 +2033,13 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						if ((*It)->RuntimeLastRenderedFrame)
 						{
 							RuntimeCaptures.Add({ (*It)->RuntimeFade, *It });
+							RuntimeCaptureProxies.Add((*It)->SceneProxy);
 						}
 					}
 				}
 
 				ENQUEUE_RENDER_COMMAND(PruneReflectionCaptures)(
-					[this, ToKeep = MoveTemp(BakedCapturesToKeep), RuntimeCaptures = MoveTemp(RuntimeCaptures)](FRHICommandListImmediate& RHICmdList)
+					[this, ToKeep = MoveTemp(BakedCapturesToKeep), RuntimeCaptures = MoveTemp(RuntimeCaptures), RuntimeCaptureProxies = MoveTemp(RuntimeCaptureProxies)](FRHICommandListImmediate& RHICmdList)
 				{
 					TArray<int32> ReleasedIndices;
 					ReflectionSceneData.AllocatedReflectionCaptureState.Prune(ToKeep, ReleasedIndices);
@@ -1988,9 +2055,10 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 					// state entry.  It's necessary to mirror the component's game-thread fade state to the render thread
 					// here, as the state entry wouldn't have existed.  We still need the fade state sync above, as this
 					// code isn't reached in cases that don't trigger a capture (RuntimeCaptureToUpdate == null).
-					for (const UAmbientLightingVolumeComponent::FRuntimeFadeEntry& FadeEntry : RuntimeCaptures)
+					for (int32 RuntimeCaptureIndex = 0; RuntimeCaptureIndex < RuntimeCaptures.Num(); ++RuntimeCaptureIndex)
 					{
-						FindOrAllocateRuntimeCubemapIndex(&Scene, FadeEntry.Comp);
+						const UAmbientLightingVolumeComponent::FRuntimeFadeEntry& FadeEntry = RuntimeCaptures[RuntimeCaptureIndex];
+						FindOrAllocateRuntimeCubemapIndex(&Scene, RuntimeCaptureProxies[RuntimeCaptureIndex]);
 
 						if (FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(FadeEntry.Comp))
 						{
@@ -2098,6 +2166,11 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						for (TPair<const UAmbientLightingVolumeComponent*, FCaptureComponentSceneState>& Pair : ReflectionSceneData.AllocatedAmbientLightingVolumeState)
 						{
 							Pair.Value.bRenderedForShading = false;
+						}
+						for (TPair<FXxHash64, FReflectionEnvironmentSceneData::FSharedCubemapSlot>& Pair : ReflectionSceneData.SharedCubemapSlots)
+						{
+							Pair.Value.bFilled = false;
+							Pair.Value.bFilledWithDiffuse = false;
 						}
 						ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
 						ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT = 0;
@@ -2461,6 +2534,7 @@ void FReflectionEnvironmentSceneExtension::UpdateAllReflectionCaptures(const TCH
 			{
 				ReflectionSceneData.AllocatedReflectionCaptureState.Empty();
 				ReflectionSceneData.AllocatedAmbientLightingVolumeState.Empty();
+				ReflectionSceneData.SharedCubemapSlots.Empty();
 				ReflectionSceneData.CubemapArraySlotsUsed.Reset(); // Shared by both baked and runtime (ambient lighting volume) reflection captures
 			});
 

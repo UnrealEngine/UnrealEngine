@@ -122,7 +122,15 @@ FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLight
 		
 		const bool bUsingSourceCubemap = (FillMode == EReflectionCaptureFillMode::RuntimeCubemapCopy);
 		SourceCubemap = (bUsingSourceCubemap && InComponent->Cubemap) ? InComponent->Cubemap.Get() : nullptr;
-		SourceCubemapRotation = FMath::DegreesToRadians(InComponent->SourceCubemapAngle);
+		SourceCubemapRotation = FMath::DegreesToRadians(FRotator3f::ClampAxis(InComponent->SourceCubemapAngle));
+
+		if (SourceCubemap)
+		{
+			FXxHash64Builder Hasher;
+			Hasher.Update(&SourceCubemap, sizeof(SourceCubemap));
+			Hasher.Update(&SourceCubemapRotation, sizeof(SourceCubemapRotation));
+			SharedCubemapHash = Hasher.Finalize();
+		}
 	}
 	else
 	{

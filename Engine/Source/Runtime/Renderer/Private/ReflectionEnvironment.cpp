@@ -455,12 +455,43 @@ bool FReflectionEnvironmentSceneData::DoesAllocatedDataNeedUpdate(int32 DesiredM
 	return false;
 }
 
+int32 FReflectionEnvironmentSceneData::GetNumAmbientLightingVolumeSlotsGameThread() const
+{
+	check(IsInGameThread());
+
+	// SharedCubemapHash is immutable after proxy construction, so reading it through the game thread's proxy pointer is safe.
+	int32 NumSlots = 0;
+	TSet<FXxHash64> UniqueHashes;
+	for (const UAmbientLightingVolumeComponent* Volume : AllocatedAmbientLightingVolumesGameThread)
+	{
+		check(Volume);
+		check(Volume->SceneProxy);
+
+		const FXxHash64 Hash = Volume->SceneProxy->SharedCubemapHash;
+		if (Hash.IsZero())
+		{
+			++NumSlots;
+		}
+		else
+		{
+			bool bAlreadyCounted = false;
+			UniqueHashes.Add(Hash, &bAlreadyCounted);
+			NumSlots += bAlreadyCounted ? 0 : 1;
+		}
+	}
+
+	return NumSlots;
+}
+
 void FReflectionEnvironmentSceneData::ResizeCubemapArrayGPU(uint32 InMaxCubemaps, uint32 InNumReserved, int32 InCubemapSize)
 {
 	check(IsInRenderingThread());
 	check(InNumReserved <= InMaxCubemaps);
 
 	const int32 NewRegularEnd = (int32)InMaxCubemaps - (int32)InNumReserved;
+
+	// Slot indices are remapped below, so the uniform buffer's per-capture cubemap indices must be rebuilt.
+	AllocatedReflectionCaptureStateHasChanged = true;
 
 	// If the cubemap array isn't setup yet then no copying/reallocation is necessary. Just go through the old path
 	if (!CubemapArray.IsInitialized())
@@ -527,6 +558,15 @@ void FReflectionEnvironmentSceneData::ResizeCubemapArrayGPU(uint32 InMaxCubemaps
 	for (TPair<const UAmbientLightingVolumeComponent*, FCaptureComponentSceneState>& Pair : AllocatedAmbientLightingVolumeState)
 	{
 		RemapCubemapSlot(Pair.Value);
+	}
+
+	// Members were remapped above; keep the shared slot's copy of their index in step.
+	for (TPair<FXxHash64, FSharedCubemapSlot>& Pair : SharedCubemapSlots)
+	{
+		if (Pair.Value.CubemapIndex != INDEX_NONE)
+		{
+			Pair.Value.CubemapIndex = IndexRemapping[Pair.Value.CubemapIndex];
+		}
 	}
 
 	// Clear elements in the remapping array which are outside the range of the used components (these were allocated but not used)
@@ -625,6 +665,7 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 			CubemapArray.Reset();
 			AllocatedReflectionCaptureState.Empty();
 			AllocatedAmbientLightingVolumeState.Empty();
+			SharedCubemapSlots.Empty();
 			CubemapArraySlotsUsed.Empty();
 			SortedCaptures.Empty();
 			PreChangeSortOrder.Empty();

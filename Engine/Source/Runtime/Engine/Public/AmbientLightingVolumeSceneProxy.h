@@ -100,4 +100,7 @@ public:
 	/** Used for SpecifiedCubemap/RuntimeCubemapCopy mode only */
 	UTextureCube* SourceCubemap; // Can be null
 	float SourceCubemapRotation;
+
+	/** Hash of the inputs to the SpecifiedCubemap copy.  Volumes with equal hashes can share one cubemap array slot and one fill. Zero if ineligible for sharing. */
+	FXxHash64 SharedCubemapHash;
 };

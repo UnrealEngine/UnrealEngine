@@ -498,7 +498,22 @@ void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(FA
 		// Release the cubemap slot and shading state this volume owns, mirroring the baked ReleaseReflectionCubemap.
 		if (const FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(ComponentKey))
 		{
-			if (ReflectionSceneData.CubemapArraySlotsUsed.IsValidIndex(State->CubemapIndex))
+			bool bReleaseSlot = true;
+
+			// A shared slot is only released with its last member.  Diffuse already convolved into it is left in place.
+			if (FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlot = !State->SharedCubemapHash.IsZero() ? ReflectionSceneData.SharedCubemapSlots.Find(State->SharedCubemapHash) : nullptr)
+			{
+				SharedSlot->Members.RemoveSingleSwap(ComponentKey);
+				SharedSlot->NumDiffuseMembers -= State->bSharedCubemapDiffuseMember ? 1 : 0;
+
+				bReleaseSlot = SharedSlot->Members.IsEmpty();
+				if (bReleaseSlot)
+				{
+					ReflectionSceneData.SharedCubemapSlots.Remove(State->SharedCubemapHash);
+				}
+			}
+
+			if (bReleaseSlot && ReflectionSceneData.CubemapArraySlotsUsed.IsValidIndex(State->CubemapIndex))
 			{
 				ReflectionSceneData.CubemapArraySlotsUsed[State->CubemapIndex] = false;
 			}
@@ -897,8 +912,20 @@ void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const
 	const uint32 SubmittedCount = View.AmbientLightingVolumeViewData.GPUInstanceCount;
 	const int32 TotalCount = Scene->AmbientLightingVolumes.Num();
 
+	// Collect information on scene capture cubemap array slots used. ALVs with CaptureSource=SpecifiedCubemap can
+	// share a cubemap array slot if multiple reference the same source cubemap UTexture and have the same SourceCubemapAngle.
+	const FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
+	const int32 SharedSlotCount = ReflectionSceneData.SharedCubemapSlots.Num();
+	int32 SharedMemberCount = 0;
+	for (const TPair<FXxHash64, FReflectionEnvironmentSceneData::FSharedCubemapSlot>& Pair : ReflectionSceneData.SharedCubemapSlots)
+	{
+		SharedMemberCount += Pair.Value.Members.Num();
+	}
+	const int32 ArraySlotsUsed = ReflectionSceneData.CubemapArraySlotsUsed.CountSetBits();
+	const int32 ArraySlotsMax = ReflectionSceneData.CubemapArray.IsValid() ? ReflectionSceneData.CubemapArray.GetMaxRegularCubemaps() : 0;
+
 	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("AmbientLightingVolume.PriorityLegend"), View, Output,
-		[MinPriority, MaxPriority, SubmittedCount, TotalCount](FCanvas& Canvas)
+		[MinPriority, MaxPriority, SubmittedCount, TotalCount, SharedSlotCount, SharedMemberCount, ArraySlotsUsed, ArraySlotsMax](FCanvas& Canvas)
 		{
 			const FIntRect& OutputViewRect = Canvas.GetViewRect();
 
@@ -921,7 +948,7 @@ void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const
 			};
 
 			const int32 BorderWidth = 2;
-			const int32 OffsetFromViewBottom = 90;
+			const int32 OffsetFromViewBottom = 106;
 			const int32 LegendWidth = 400;
 			const int32 LegendHeight = 20;
 			const int32 NumSlices = 64;
@@ -972,6 +999,9 @@ void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const
 			// Info on how many volumes have been culled.
 			TextY += LineHeight;
 			DrawString(LegendPosX, TextY, FString::Printf(TEXT("Skylight Tint Volumes: %u / %d submitted (%d culled)"), SubmittedCount, TotalCount, TotalCount - SubmittedCount));
+
+			TextY += LineHeight;
+			DrawString(LegendPosX, TextY, FString::Printf(TEXT("Specified Cubemap Slots: %d (%d volumes) | Cubemap Array: %d / %d"), SharedSlotCount, SharedMemberCount, ArraySlotsUsed, ArraySlotsMax));
 		});
 #endif // UE_ENABLE_DEBUG_DRAWING
 }
