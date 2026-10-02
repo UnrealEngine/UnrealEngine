@@ -711,6 +711,7 @@ UE_IAX_COUNTER(HttpCancelCount, FCounterInt);
 UE_IAX_COUNTER(HttpPendingCount, FCounterAtomicInt);
 UE_IAX_MEMORY_COUNTER(HttpPendingBytes, FCounterAtomicInt);
 UE_IAX_COUNTER(HttpInflightCount, FCounterInt);
+UE_IAX_MEMORY_COUNTER(HttpInflightBytes, FCounterInt);
 UE_IAX_MEMORY_COUNTER(HttpDownloadedBytes, FCounterInt);
 UE_IAX_COUNTER(HttpDurationMs, FCounterInt);
 UE_IAX_COUNTER(HttpBandwidthMbps, FCounterFloat);
@@ -2414,10 +2415,11 @@ void FOnDemandIoBackendStats::OnHttpDecodeError(EHttpRequestType Type)
 	GHttpDecodeErrorCount[(uint8)Type].Increment();
 }
 
-void FOnDemandIoBackendStats::OnHttpStarted(EHttpRequestType Type)
+void FOnDemandIoBackendStats::OnHttpStarted(EHttpRequestType Type, uint64 RangeSize)
 {
 	++GHttpNumConcurrentRequests;
 	GHttpInflightCount[uint8(Type)].Increment();
+	GHttpInflightBytes[uint8(Type)].Add(RangeSize);
 }
 
 void FOnDemandIoBackendStats::OnHttpCompleted(
@@ -2427,13 +2429,15 @@ void FOnDemandIoBackendStats::OnHttpCompleted(
 	uint64 DurationMs,
 	uint32 RetryCount,
 	int8 CDNCacheStatus,
-	bool bCanceled)
+	bool bCanceled,
+	uint64 RangeSize)
 {
 	const uint8 Index	= (uint8)Type;
 	const bool bHttpOk	= (StatusCode >= 200 && StatusCode < 300) || (StatusCode == 304);
 
 	--GHttpNumConcurrentRequests;
 	GHttpInflightCount[Index].Decrement();
+	GHttpInflightBytes[Index].Subtract(RangeSize);
 
 	if (RetryCount > 0)
 	{

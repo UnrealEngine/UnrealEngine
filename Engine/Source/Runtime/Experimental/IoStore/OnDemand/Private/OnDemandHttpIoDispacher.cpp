@@ -713,6 +713,7 @@ struct FHttpRequest final
 	FIoBuffer						Buffer;
 	FIoRelativeUrl					RelativeUrl;
 	FHttpRequest*					Next = nullptr;
+	uint64							TotalRangeSize = 0;
 	FName							HostGroupName;
 	EIoErrorCode					CacheStatus = EIoErrorCode::Unknown;
 	FFlags							Flags;
@@ -825,8 +826,8 @@ public:
 	int32							GetInflightCount(EHttpRequestType RequestType) const	{ return InflightCountsByType[(int32)RequestType]; }
 	bool							IsIdle() const											{ return InflightCount == 0; }
 	bool							IsSaturated() const;
-	void							OnRequestStarted(const FHttpRequest& Request);
-	void							OnRequestCompleted(const FHttpRequest& Request);
+	void							OnRequestStarted(FHttpRequest& Request);
+	void							OnRequestCompleted(const FHttpRequest& Request, const FMultiEndpointHttpClientResponse& Response);
 
 	static FHttpRequestList			CreateBatch(
 										FHttpRequest& Request,
@@ -857,22 +858,33 @@ bool FHttpFlowController::IsSaturated() const
 	return InflightCount >= MaxInflightCount || (MaxInflightBytes > 0 && InflightBytes >= MaxInflightBytes);
 }
 
-void FHttpFlowController::OnRequestStarted(const FHttpRequest& Request)
+void FHttpFlowController::OnRequestStarted(FHttpRequest& Request)
 {
 	InflightCount++;
 	InflightCountsByType[(int32)Request.GetHttpRequestType()]++;
-	InflightBytes += GetTotalRangeSize(Request);
+	Request.TotalRangeSize = GetTotalRangeSize(Request);
+	InflightBytes += Request.TotalRangeSize;
+
+	FOnDemandIoBackendStats::Get()->OnHttpStarted(Request.GetHttpRequestType(), Request.TotalRangeSize);
 }
 
-void FHttpFlowController::OnRequestCompleted(const FHttpRequest& Request)
+void FHttpFlowController::OnRequestCompleted(const FHttpRequest& Request, const FMultiEndpointHttpClientResponse& Response)
 {
 	const EHttpRequestType RequestType	= Request.GetHttpRequestType();
-	const uint64 RangeSize				= GetTotalRangeSize(Request);
-
-	ensure(InflightCount > 0 && InflightCountsByType[(int32)RequestType] > 0 && InflightBytes >= RangeSize);
+	ensure(InflightCount > 0 && InflightCountsByType[(int32)RequestType] > 0 && InflightBytes >= Request.TotalRangeSize);
 	InflightCount--;
 	InflightCountsByType[(int32)RequestType]--;
-	InflightBytes -= RangeSize;
+	InflightBytes -= Request.TotalRangeSize;
+
+	FOnDemandIoBackendStats::Get()->OnHttpCompleted(
+		RequestType,
+		Response.StatusCode,
+		Response.Body.GetSize(),
+		Response.Sample.GetTotalMs(),
+		Response.RetryCount,
+		Response.CDNCacheStatus,
+		Response.IsCanceled(),
+		Request.TotalRangeSize);
 }
 
 uint64 FHttpFlowController::GetTotalRangeSize(const FHttpRequest& Request)
@@ -2710,14 +2722,13 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			NextHttpRequest				= nullptr;
 
 			ensure(!HttpRequest->Flags.HasAny(EHttpRequestFlags::HttpQueued | EHttpRequestFlags::CacheInflight));
-			FOnDemandIoBackendStats::Get()->OnHttpStarted(HttpRequest->GetHttpRequestType());
-
 			FIASHostGroup HostGroup = FHostGroupManager::Get().Find(HttpRequest->HostGroupName);
 			if (!HostGroup.IsConnected() || ShouldSimulateError(HttpRequest->GetHttpRequestType()))
 			{
 				// If the hostgroup is disconnected then we are canceling the request as we cannot process it. If the hostgroup is connected
 				// then we are simulating an error.
 				const bool bWasCanceled = !HostGroup.IsConnected();
+				FOnDemandIoBackendStats::Get()->OnHttpStarted(HttpRequest->GetHttpRequestType());
 				FOnDemandIoBackendStats::Get()->OnHttpCompleted(HttpRequest->GetHttpRequestType(), 0, 0, 0, 0, 0, bWasCanceled);
 				CompleteRequest(*HttpRequest, HttpRequest->Buffer, 0, false);
 
@@ -2769,15 +2780,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 				(FMultiEndpointHttpClientResponse&& HttpResponse) mutable
 				{
 					TRACE_REQUEST_COMPLETED(HttpRequest, HttpResponse, HostGroup);
-					FOnDemandIoBackendStats::Get()->OnHttpCompleted(
-						HttpRequest->GetHttpRequestType(),
-						HttpResponse.StatusCode,
-						HttpResponse.Body.GetSize(),
-						HttpResponse.Sample.GetTotalMs(),
-						HttpResponse.RetryCount,
-						HttpResponse.CDNCacheStatus,
-						HttpResponse.IsCanceled());
-					FlowController.OnRequestCompleted(*HttpRequest);
+					FlowController.OnRequestCompleted(*HttpRequest, HttpResponse);
 
 					CompleteCancellationToken(HttpRequest);
 					UpdateHostGroup(HostGroup, HttpResponse);

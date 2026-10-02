@@ -107,8 +107,8 @@ public:
 	// From HTTP I/O dispatcher
 	void OnHttpEnqueued(EHttpRequestType Type, uint64 RangeSize) IAS_STATISTICS_IMPL()
 	void OnHttpDequeued(EHttpRequestType Type, uint64 RangeSize, bool bWasCanceled) IAS_STATISTICS_IMPL()
-	void OnHttpStarted(EHttpRequestType Type) IAS_STATISTICS_IMPL()
-	void OnHttpCompleted(EHttpRequestType Type, uint32 StatusCode, uint64 BodySize, uint64 DurationMs, uint32 RetryCount, int8 CDNCacheStatus, bool bCanceled) IAS_STATISTICS_IMPL()
+	void OnHttpStarted(EHttpRequestType Type, uint64 RangeSize = 0) IAS_STATISTICS_IMPL()
+	void OnHttpCompleted(EHttpRequestType Type, uint32 StatusCode, uint64 BodySize, uint64 DurationMs, uint32 RetryCount, int8 CDNCacheStatus, bool bCanceled, uint64 RangeSize = 0) IAS_STATISTICS_IMPL()
 	void OnHttpDecodeError(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpOnRemovedPending(EHttpRequestType Type) IAS_STATISTICS_IMPL()
 	void OnHttpPaused(EHttpRequestType Type) IAS_STATISTICS_IMPL()
