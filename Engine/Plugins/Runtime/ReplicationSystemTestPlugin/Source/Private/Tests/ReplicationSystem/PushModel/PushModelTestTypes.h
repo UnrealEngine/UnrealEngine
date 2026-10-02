@@ -1,0 +1,155 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Tests/ReplicationSystem/ReplicatedTestObject.h"
+#include "PushModelTestTypes.generated.h"
+
+USTRUCT()
+struct FTestPushModelStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 IntValue = 0;
+
+	UPROPERTY()
+	TObjectPtr<UObject> ObjectRef = nullptr;
+};
+
+/**
+ * Fully push based object. Members are public so that tests can modify them without marking them dirty.
+ * Set* functions assign and mark dirty, Mark* functions only mark dirty.
+ */
+UCLASS()
+class UTestPushModelObject : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	void SetIntA(int32 Value);
+	void MarkIntADirty();
+
+	void SetIntB(int32 Value);
+	void MarkIntBDirty();
+
+	void SetFloatA(float Value);
+	void MarkFloatADirty();
+
+	void SetColorA(const FLinearColor& Value);
+
+	void SetStructA(const FTestPushModelStruct& Value);
+	void MarkStructADirty();
+
+	void SetIntArray(const TArray<int32>& Value);
+	void MarkIntArrayDirty();
+
+	void SetStaticArrayElement(int32 Index, int8 Value);
+	void MarkStaticArrayElementDirty(int32 Index);
+	void MarkStaticArrayDirty();
+
+	void SetRawObjectRef(UObject* Value);
+	void MarkRawObjectRefDirty();
+
+	void SetWeakObjectRef(UObject* Value);
+	void MarkWeakObjectRefDirty();
+
+	UPROPERTY(Transient, Replicated)
+	int32 IntA = 0;
+
+	UPROPERTY(Transient, Replicated)
+	int32 IntB = 0;
+
+	UPROPERTY(Transient, Replicated)
+	float FloatA = 0.0f;
+
+	UPROPERTY(Transient, Replicated)
+	FLinearColor ColorA = FLinearColor::Black;
+
+	UPROPERTY(Transient, Replicated)
+	FTestPushModelStruct StructA;
+
+	UPROPERTY(Transient, Replicated)
+	TArray<int32> IntArray;
+
+	UPROPERTY(Transient, Replicated)
+	int8 StaticArray[4];
+
+	UPROPERTY(Transient, Replicated)
+	TObjectPtr<UObject> RawObjectRef = nullptr;
+
+	UPROPERTY(Transient, Replicated)
+	TWeakObjectPtr<UObject> WeakObjectRef;
+
+	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;
+};
+
+/** Object with a single replication state mixing push based and non push based members. */
+UCLASS()
+class UTestPushModelMixedObject : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	void SetPushInt(int32 Value);
+	void MarkPushIntDirty();
+
+	void SetPushObjectRef(UObject* Value);
+	void MarkPushObjectRefDirty();
+
+	UPROPERTY(Transient, Replicated)
+	int32 PushInt = 0;
+
+	UPROPERTY(Transient, Replicated)
+	int32 NonPushInt = 0;
+
+	UPROPERTY(Transient, Replicated)
+	TObjectPtr<UObject> PushObjectRef = nullptr;
+
+	UPROPERTY(Transient, Replicated)
+	TObjectPtr<UObject> NonPushObjectRef = nullptr;
+
+	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;
+};
+
+/** Fully push based object with conditional members. */
+UCLASS()
+class UTestPushModelConditionalsObject : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	void SetNoneInt(int32 Value);
+	void SetOwnerOnlyInt(int32 Value);
+	void SetSkipOwnerInt(int32 Value);
+	void SetCustomInt(int32 Value);
+	void SetInitialOnlyInt(int32 Value);
+
+	void SetCustomIntConditionActive(bool bActive);
+
+	UPROPERTY(Transient, Replicated)
+	int32 NoneInt = 0;
+
+	UPROPERTY(Transient, Replicated)
+	int32 OwnerOnlyInt = 0;
+
+	UPROPERTY(Transient, Replicated)
+	int32 SkipOwnerInt = 0;
+
+	UPROPERTY(Transient, Replicated)
+	int32 CustomInt = 0;
+
+	UPROPERTY(Transient, Replicated)
+	int32 InitialOnlyInt = 0;
+
+	UPROPERTY(Transient, Replicated)
+	int32 InitialOrOwnerInt = 0;
+
+	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;
+};
