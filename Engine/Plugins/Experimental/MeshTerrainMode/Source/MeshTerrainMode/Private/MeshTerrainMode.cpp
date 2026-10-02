@@ -807,6 +807,8 @@ void UMeshTerrainMode::Enter()
 
 	auto SelectModifiersToolBuilder = NewObject<UE::MeshPartition::USelectModifiersToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginSelectModifiersTool, TEXT("BeginSelectModifiersTool"), SelectModifiersToolBuilder);
+	// Wider than the default so the target Mesh Partition's name stays readable next to the actor picker buttons.
+	ToolDetailsPanelWidths.Add(TEXT("BeginSelectModifiersTool"), 420.f);
 
 	auto TriangulateSplinesToolBuilder = NewObject<UTriangulateSplinesToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginTriangulateSplinesTool, TEXT("BeginTriangulateSplinesTool"), TriangulateSplinesToolBuilder);
@@ -1916,6 +1918,7 @@ void UMeshTerrainMode::Exit()
 
 	// The rules are lambdas bound to this mode's tools context; they are re-registered on the next Enter().
 	ToolCanExecuteRules.Empty();
+	ToolDetailsPanelWidths.Empty();
 
 	// Call base Exit method to ensure proper cleanup
 	UEdMode::Exit();
@@ -2889,6 +2892,13 @@ bool UMeshTerrainMode::DoesToolAcceptCurrentSelection(const FString& InToolIdent
 
 	// A tool registered without a rule of its own is governed by CanActivateTool alone, which the caller checks.
 	return !CanExecuteRule || (*CanExecuteRule)(ToolsContext->ToolManager, InToolSide);
+}
+
+TOptional<float> UMeshTerrainMode::GetToolDetailsPanelWidth(const FString& InToolIdentifier) const
+{
+	const float* const Width = ToolDetailsPanelWidths.Find(InToolIdentifier);
+
+	return Width ? TOptional<float>(*Width) : TOptional<float>();
 }
 
 void UMeshTerrainMode::OnEscapeKey()

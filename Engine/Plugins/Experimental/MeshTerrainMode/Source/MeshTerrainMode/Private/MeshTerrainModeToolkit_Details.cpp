@@ -117,7 +117,7 @@ void FMeshTerrainModeToolkit::MakeFullDetailsOverlayWidget()
 		.Visibility(EVisibility::SelfHitTestInvisible)
 		.Resizable(ToolWidgets::EResizeEdges::Right | ToolWidgets::EResizeEdges::Bottom)
 		.ResizeHandleThickness(6.f)
-		.MinimumBoxWidth(300.f)
+		.MinimumBoxWidth_Lambda([this]() { return TOptional<float>(DetailsPanelWidth); })
 		.MinimumBoxHeight(400.f)
 		.OnUserResized_Lambda([this]()
 			{
@@ -135,7 +135,7 @@ void FMeshTerrainModeToolkit::MakeFullDetailsOverlayWidget()
 			.VAlign(VAlign_Fill)
 			[
 				SNew(SBox)
-				.WidthOverride(300.f)
+				.WidthOverride_Lambda([this]() { return FOptionalSize(DetailsPanelWidth); })
 				.MaxDesiredHeight(400.f)
 				[
 					SNew(SVerticalBox)
@@ -260,7 +260,7 @@ void FMeshTerrainModeToolkit::MakeSectionedDetailsOverlayWidget()
 		.Visibility(EVisibility::SelfHitTestInvisible)
 		.Resizable(ToolWidgets::EResizeEdges::Right | ToolWidgets::EResizeEdges::Bottom)
 		.ResizeHandleThickness(6.f)
-		.MinimumBoxWidth(300.f)
+		.MinimumBoxWidth_Lambda([this]() { return TOptional<float>(DetailsPanelWidth); })
 		.MinimumBoxHeight(400.f)
 		.OnUserResized_Lambda([this]()
 			{
@@ -276,7 +276,8 @@ void FMeshTerrainModeToolkit::MakeSectionedDetailsOverlayWidget()
 			[
 				SNew(SBox)
 				// TODO : get exact max dimensions
-				.WidthOverride(250.f)
+				// 250 by default, widened by the active tool's extra panel width
+				.WidthOverride_Lambda([this]() { return FOptionalSize(250.f + DetailsPanelWidth - DefaultDetailsPanelWidth); })
 				.MaxDesiredHeight(300.f)
 				[
 					SNew(SScrollBox)

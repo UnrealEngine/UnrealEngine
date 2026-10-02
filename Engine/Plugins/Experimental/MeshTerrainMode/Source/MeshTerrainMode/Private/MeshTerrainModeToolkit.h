@@ -219,6 +219,9 @@ private:
 	void UpdateQuickSettingsOverlayWidget() const;
 	TSharedPtr<UE::ToolWidgets::SDraggableBoxOverlay> DetailsOverlayWidget;
 	bool bShowDetailsOverlayWidget = true;
+	static constexpr float DefaultDetailsPanelWidth = 300.f;
+	// Minimum width of the details overlay for the active tool; also clamps the user-saved width
+	float DetailsPanelWidth = DefaultDetailsPanelWidth;
 
 	void MakeGizmoNumericalUIOverlayWidget();
 	TSharedPtr<STransformGizmoNumericalUIOverlay> GizmoNumericalUIOverlayWidget;

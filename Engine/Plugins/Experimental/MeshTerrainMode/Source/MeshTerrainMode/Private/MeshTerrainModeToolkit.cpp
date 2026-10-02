@@ -1687,7 +1687,13 @@ void FMeshTerrainModeToolkit::OnToolStarted(UInteractiveToolManager* Manager, UI
 	{
 		GetToolkitHost()->AddViewportOverlayWidget(ToolShutdownViewportOverlayWidget.ToSharedRef());
 	}
-	
+
+	// set before any UpdateDetailsOverlayWidget() call so the saved overlay width is clamped to the tool's minimum
+	const UMeshTerrainMode* const MeshTerrainMode = Cast<UMeshTerrainMode>(GetScriptableEditorMode());
+	const FString ToolIdentifier = Manager->GetActiveToolName(EToolSide::Left);
+
+	DetailsPanelWidth = MeshTerrainMode ? MeshTerrainMode->GetToolDetailsPanelWidth(ToolIdentifier).Get(DefaultDetailsPanelWidth) : DefaultDetailsPanelWidth;
+
 	RebuildSectionedDetailsOverlayWidget();
 	RebuildQuickSettingsWidget(Tool);
 

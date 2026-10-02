@@ -116,6 +116,9 @@ public:
 	bool GetMeshElementSelectionSystemEnabled() const;
 	void NotifySelectionSystemEnabledStateModified();
 
+	/** @return The details panel width InToolIdentifier asked for at registration, or unset for the panel's default. */
+	TOptional<float> GetToolDetailsPanelWidth(const FString& InToolIdentifier) const;
+
 protected:
 	virtual void BindCommands() override;
 	virtual void CreateToolkit() override;
@@ -216,6 +219,9 @@ private:
 
 	/** True unless InToolIdentifier registered a CanExecute rule that rejects the current selection. */
 	bool DoesToolAcceptCurrentSelection(const FString& InToolIdentifier, const EToolSide InToolSide);
+
+	// Details panel widths for the tools whose properties don't fit the default width, keyed by tool identifier.
+	TMap<FString, float> ToolDetailsPanelWidths;
 
 	// Actors that the active tool was launched against, captured at OnToolPostBuild and cleared at OnToolEnded.
 	TSet<TWeakObjectPtr<AActor>> ActiveToolTargetActors;
