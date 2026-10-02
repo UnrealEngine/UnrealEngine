@@ -6,12 +6,15 @@
 #include "Dataflow/DataflowAssetEditUtils.h"
 #include "Dataflow/DataflowConnection.h"
 #include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowEditorCommands.h"
+#include "Dataflow/DataflowFunctionProperty.h"
 #include "Dataflow/DataflowGraph.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowObjectInterface.h"
 #include "Dataflow/DataflowTemplateRegistry.h"
 #include "Dataflow/DataflowVariableNodes.h"
 
@@ -24,6 +27,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphNode_Comment.h"
+#include "EditConditionEvaluator.h"
 #include "IAssetTools.h"
 #include "JsonObjectConverter.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -222,6 +226,27 @@ namespace DataflowAgentToolset
 	{
 		if (!EdNode) return nullptr;
 		return UDataflow::GetDataflowAssetFromEdGraph(EdNode->GetGraph());
+	}
+
+	/** Find a node function property by name, or collect the names of all the node functions when none matches */
+	static FStructProperty* FindFunctionProperty(const FDataflowNode& Node, const FName FunctionName, TArray<FString>& OutFunctionNames)
+	{
+		if (const UScriptStruct* const NodeStruct = Node.TypedScriptStruct())
+		{
+			for (TFieldIterator<FStructProperty> PropertyIterator(NodeStruct); PropertyIterator; ++PropertyIterator)
+			{
+				FStructProperty* const Property = *PropertyIterator;
+				if (Property->HasAnyPropertyFlags(CPF_Edit) && Property->Struct->IsChildOf(FDataflowFunctionProperty::StaticStruct()))  // Only the details panel buttons
+				{
+					if (Property->GetFName() == FunctionName)
+					{
+						return Property;
+					}
+					OutFunctionNames.Add(Property->GetName());
+				}
+			}
+		}
+		return nullptr;
 	}
 
 	/**
@@ -719,6 +744,83 @@ void UDataflowAgentToolset::RemoveNode(UDataflow* Graph, UDataflowEdNode* Node)
 
 	TArray<UEdGraphNode*> NodesToDelete = { Node };
 	UE::Dataflow::FEditAssetUtils::DeleteNodes(Graph, NodesToDelete);
+}
+
+void UDataflowAgentToolset::ExecuteNodeFunction(UDataflowEdNode* Node, const FString& FunctionName)
+{
+	if (!Node)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No EdNode provided"));
+		return;
+	}
+
+	const TSharedPtr<FDataflowNode> DataflowNode = Node->GetDataflowNode();
+	if (!DataflowNode.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: EdNode has no associated Dataflow node"));
+		return;
+	}
+
+	UDataflow* const Graph = DataflowAgentToolset::GetDataflowFromEdNode(Node);
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: EdNode does not belong to a Dataflow graph"));
+		return;
+	}
+
+	TArray<FString> ValidFunctionNames;
+	FStructProperty* const FunctionProperty = DataflowAgentToolset::FindFunctionProperty(*DataflowNode, FName(*FunctionName), ValidFunctionNames);
+	if (!FunctionProperty)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Error: Function '%s' not found on node '%s'. Valid functions: [%s]"),
+			*FunctionName, *DataflowNode->GetName().ToString(), *FString::Join(ValidFunctionNames, TEXT(", "))));
+		return;
+	}
+
+	// The details panel disables the button when it is read only or its edit condition fails
+	if (FunctionProperty->HasAnyPropertyFlags(CPF_EditConst) ||
+		!EditConditionEvaluator::IsPropertyEditable(FunctionProperty, DataflowNode->TypedScriptStruct(), DataflowNode.Get()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Error: Function '%s' is disabled on node '%s'"),
+			*FunctionName, *DataflowNode->GetName().ToString()));
+		return;
+	}
+
+	// An embedded graph's outer is its host asset, which holds the per-instance overrides
+	UObject* const GraphOuter = Graph->GetOuter();
+	UObject* const Owner = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(GraphOuter) ? GraphOuter : Graph;
+	TSharedPtr<UE::Dataflow::FEngineContext> Context = MakeShared<UE::Dataflow::FEngineContext>(Owner);
+
+	// A fresh context has no other listener, collect its errors to raise them
+	TArray<FString> Errors;
+	const FDelegateHandle OnContextLogHandle = Context->GetOnContextLogMulticast().AddLambda(
+		[&Errors](const UE::Dataflow::FContext::FLogMessage& Message)
+		{
+			if (Message.Severity == EMessageSeverity::Error)
+			{
+				Errors.Add(Message.Text.ToString());
+			}
+		});
+
+	// Notify through the same handler as the details panel
+	UE::Dataflow::FTimestamp LastNodeTimestamp = UE::Dataflow::FTimestamp::Invalid;
+	FDataflowEditorCommands::ExecuteFunctionProperty(*Node, *FunctionProperty, *Context,
+		[Graph, Node, FunctionProperty, &Context, &LastNodeTimestamp]()
+		{
+			FDataflowEditorCommands::OnPropertyValueChanged(Graph, Context, LastNodeTimestamp, FPropertyChangedEvent(FunctionProperty, EPropertyChangeType::ValueSet), TSet<TObjectPtr<UDataflowEdNode>>{ Node });
+		});
+
+	Context->GetOnContextLogMulticast().Remove(OnContextLogHandle);
+
+	Graph->RefreshEdNode(Node);
+	Graph->MarkPackageDirty();
+
+	if (!Errors.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Error: %s"), *FString::Join(Errors, TEXT("\n"))));
+	}
 }
 
 // ---------------------------------------------------------------------------

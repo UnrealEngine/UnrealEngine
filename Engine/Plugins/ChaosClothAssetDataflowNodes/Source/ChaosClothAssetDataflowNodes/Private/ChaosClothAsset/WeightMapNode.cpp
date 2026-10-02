@@ -39,6 +39,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 FChaosClothAssetWeightMapNode::FChaosClothAssetWeightMapNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowVertexAttributeEditableNode(InParam, InGuid)
+	, Import(FDataflowFunctionProperty::FDelegate::CreateRaw(this, &FChaosClothAssetWeightMapNode::OnImport))
 	, Transfer(FDataflowFunctionProperty::FDelegate::CreateRaw(this, &FChaosClothAssetWeightMapNode::OnTransfer))
 {
 	RegisterInputConnection(&Collection);
@@ -50,6 +51,41 @@ FChaosClothAssetWeightMapNode::FChaosClothAssetWeightMapNode(const UE::Dataflow:
 		.SetPinIsHidden(true);
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&OutputName.StringValue, (FString*)nullptr, GET_MEMBER_NAME_CHECKED(FChaosClothAssetConnectableOStringValue, StringValue));
+}
+
+void FChaosClothAssetWeightMapNode::OnImport(UE::Dataflow::FContext& Context)
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+	const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
+	FCollectionClothConstFacade ClothFacade(ClothCollection);
+	if (!ClothFacade.IsValid())
+	{
+		Context.Error(LOCTEXT("OnImportError_InvalidCollection", "The input Collection is not a valid cloth collection"), this);
+		return;
+	}
+
+	const FName InInputName = GetInputName(Context);
+	const bool bIsSimulationTarget = MeshTarget == EChaosClothAssetWeightMapMeshTarget::Simulation;
+	const TConstArrayView<float> InputWeights = bIsSimulationTarget ?
+		ClothFacade.GetWeightMap(InInputName) :
+		ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices);
+
+	if (!InputWeights.IsEmpty())
+	{
+		MapOverrideType = EChaosClothAssetWeightMapOverrideType::ReplaceAll;
+		StoreWeightsInSnapshot(&ClothFacade, TArray<float>(InputWeights), AddSnapshot(Context));
+	}
+	else
+	{
+		Context.Error(
+			FText::Format(LOCTEXT("OnImportError_NoMatchingWeightMap", "No matching weight map with the name \"{0}\" has been found to import."),
+				FText::FromName(InInputName)
+			),
+			this
+		);
+	}
 }
 
 void FChaosClothAssetWeightMapNode::OnTransfer(UE::Dataflow::FContext& Context)

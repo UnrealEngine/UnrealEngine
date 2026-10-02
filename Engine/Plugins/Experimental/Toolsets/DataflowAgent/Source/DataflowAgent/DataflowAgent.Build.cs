@@ -37,6 +37,7 @@ public class DataflowAgent : ModuleRules
 				"EditorSubsystem",
 				"GraphEditor",
 				"Kismet",
+				"PropertyEditor",
 			}
 		);
 	}

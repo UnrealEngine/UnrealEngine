@@ -71,6 +71,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Weight Map")
 	EChaosClothAssetWeightMapTransferType TransferType = EChaosClothAssetWeightMapTransferType::Use2DSimMesh;
 
+	/** Import (replace) the current weight map from the input Collection's weight map with the given Input Name (or Output Name if Input Name is empty). */
+	UPROPERTY(EditAnywhere, Category = "Weight Map", Meta = (ButtonImage = "Icons.Refresh"))
+	FDataflowFunctionProperty Import;
+
 	/** Transfer the weight map from the connected Transfer Collection containing a weight map with Input Name (or Output Name if Input Name is empty). */
 	UPROPERTY(EditAnywhere, Category = "Weight Map", Meta = (ButtonImage = "Icons.Convert"))
 	FDataflowFunctionProperty Transfer;
@@ -106,6 +110,7 @@ private:
 	virtual void GetExtraVertexMapping(UE::Dataflow::FContext& Context, FName SelectedViewMode, TArray<int32>& OutMappingToWeight, TArray<TArray<int32>>& OutMappingFromWeight) const override;
 	//~ End - FDataflowVertexAttributeEditableNode API
 
+	void OnImport(UE::Dataflow::FContext& Context);
 	void OnTransfer(UE::Dataflow::FContext& Context);
 
 	/** 

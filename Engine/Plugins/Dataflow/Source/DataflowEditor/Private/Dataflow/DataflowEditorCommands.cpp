@@ -7,13 +7,16 @@
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowEditorStyle.h"
 #include "Dataflow/DataflowEditorUtil.h"
+#include "Dataflow/DataflowFunctionProperty.h"
 #include "Dataflow/DataflowGraphEditor.h"
+#include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowOverrideNode.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "Dataflow/DataflowSCommentNode.h"
 #include "Dataflow/DataflowGraphSchemaAction.h"
+#include "Dataflow/DataflowToolNode.h"
 #include "Dataflow/DataflowToolRegistry.h"
 #include "Dataflow/DataflowAssetEditUtils.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
@@ -23,6 +26,7 @@
 #include "IDetailsView.h"
 #include "IStructureDetailsView.h"
 #include "IStructureDataProvider.h"
+#include "ScopedTransaction.h"
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ObjectReader.h"
 #include "Dataflow/DataflowGraph.h"
@@ -472,6 +476,32 @@ void FDataflowEditorCommands::OnCommentPropertyValueChanged(const FPropertyChang
 				SelectedComment->PostEditChangeProperty(NonConstEvent);
 			}
 		}
+	}
+}
+
+void FDataflowEditorCommands::ExecuteFunctionProperty(UDataflowEdNode& EdNode, const FStructProperty& FunctionProperty, UE::Dataflow::FContext& Context, TFunctionRef<void()> NotifyChanged)
+{
+	const TSharedPtr<FDataflowNode> DataflowNode = EdNode.GetDataflowNode();
+	const UScriptStruct* const NodeStruct = DataflowNode ? DataflowNode->TypedScriptStruct() : nullptr;
+	if (ensure(NodeStruct && NodeStruct->IsChildOf(FunctionProperty.GetOwnerStruct())))  // The function property must be a member of this node
+	{
+		const FScopedTransaction Transaction(FunctionProperty.GetDisplayNameText());
+		EdNode.Modify();
+
+		// Existing per-instance snapshot overrides live in the bound asset's Dataflow instance
+		if (const UE::Dataflow::FEngineContext* const EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
+		{
+			UObject* const BoundAsset = EngineContext->GetBoundAsset();
+			if (FDataflowToolNode::GetSnapshotOverrides(BoundAsset, DataflowNode->GetGuid()))
+			{
+				CastChecked<UObject>(UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(BoundAsset))->Modify();
+			}
+		}
+
+		// Invalidation is deferred to the end of the scope and uses its start timestamp, so the function's log messages are kept
+		UE::Dataflow::FDataflowNodePauseInvalidationScope PauseInvalidationScope(DataflowNode.Get());
+		FunctionProperty.ContainerPtrToValuePtr<FDataflowFunctionProperty>(DataflowNode.Get())->Execute(Context);
+		NotifyChanged();
 	}
 }
 

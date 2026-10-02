@@ -123,6 +123,16 @@ public:
 	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Nodes")
 	static void RemoveNode(UDataflow* Graph, UDataflowEdNode* Node);
 
+	/**
+	 * Runs a node function, as if its details panel button was pressed. Undoable.
+	 * On a standalone graph, the function cannot see the per-instance overrides of the assets using it.
+	 *
+	 * @param Node - The EdNode owning the function
+	 * @param FunctionName - Function property name (e.g., "Import"). An unknown name raises with the valid names, a disabled function raises.
+	 */
+	UFUNCTION(BlueprintCallable, meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Nodes")
+	static void ExecuteNodeFunction(UDataflowEdNode* Node, const FString& FunctionName);
+
 	// Connections -----------------------------------------------------------------------------------------------------
 
 	/**

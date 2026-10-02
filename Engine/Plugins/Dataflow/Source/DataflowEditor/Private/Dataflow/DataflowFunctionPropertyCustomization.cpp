@@ -2,6 +2,7 @@
 
 #include "Dataflow/DataflowFunctionPropertyCustomization.h"
 #include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowEditorCommands.h"
 #include "Dataflow/DataflowFunctionProperty.h"
 #include "Dataflow/DataflowGraphEditor.h"
 #include "Dataflow/DataflowNode.h"
@@ -46,7 +47,7 @@ namespace UE::Dataflow
 		 * The panel is fed the selected node's struct (FDataflowEditorCommands::OnSelectedNodesChanged), so the selection is the owner.
 		 * Only an unambiguous single selection is resolved; a multi-selection shows several structs at once and there is no one node to scope the click to.
 		 */
-		static FDataflowNode* GetOwningNode(const TSharedPtr<const SDataflowGraphEditor>& GraphEditor)
+		static UDataflowEdNode* GetOwningNode(const TSharedPtr<const SDataflowGraphEditor>& GraphEditor)
 		{
 			if (GraphEditor)
 			{
@@ -57,7 +58,7 @@ namespace UE::Dataflow
 					{
 						if (UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(SelectedObject))
 						{
-							return EdNode->GetDataflowNode().Get();
+							return EdNode;
 						}
 					}
 				}
@@ -128,17 +129,18 @@ namespace UE::Dataflow
 							// Retrieve context if any
 							const TSharedPtr<const SDataflowGraphEditor> DataflowGraphEditorPtr = DataflowGraphEditor.Pin();
 							const TSharedPtr<UE::Dataflow::FContext> Context = DataflowGraphEditorPtr ? DataflowGraphEditorPtr->GetDataflowContext() : TSharedPtr<UE::Dataflow::FContext>();
+							UE::Dataflow::FContext EmptyContext;
+							UE::Dataflow::FContext& ExecuteContext = Context.IsValid() ? *Context : EmptyContext;
 
+							if (UDataflowEdNode* const EdNode = Private::GetOwningNode(DataflowGraphEditorPtr))
 							{
-								// this scoped object, will invalidate the node if this has been requested by the function and will use the timestamp from the creation of the scope
-								// this allow log message to be properly recorded after the timestamp so they don't get discarded
-								UE::Dataflow::FDataflowNodePauseInvalidationScope PauseInvalidationScope(Private::GetOwningNode(DataflowGraphEditorPtr));
-
-								// Execute function
-								UE::Dataflow::FContext EmptyContext;
-								FunctionProperty->Execute(Context.IsValid() ? *Context : EmptyContext);
-
-								// Notify that something changed ( not that any invalidation resulting from this call will be deferred to when PauseInvalidationScope goes out of scope
+								// Execute function as one undoable change, the node invalidates once the notification has run
+								FDataflowEditorCommands::ExecuteFunctionProperty(*EdNode, *CastFieldChecked<FStructProperty>(ChildProperty->GetProperty()), ExecuteContext, [&ChildProperty] { ChildProperty->NotifyFinishedChangingProperties(); });
+							}
+							else
+							{
+								// No single owning node to scope the change to
+								FunctionProperty->Execute(ExecuteContext);
 								ChildProperty->NotifyFinishedChangingProperties();
 							}
 
