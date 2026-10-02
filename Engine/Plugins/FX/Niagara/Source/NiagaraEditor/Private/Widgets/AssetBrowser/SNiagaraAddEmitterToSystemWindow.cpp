@@ -21,10 +21,10 @@ FText FFrontendFilter_NiagaraEmitterInheritance::GetToolTipText() const
 {
 	if(bRequiredInheritanceState)
 	{
-		return LOCTEXT("NiagaraEmitterInheritanceFilterTooltip_Yes", "Only display emitters with Inheritance");
+		return LOCTEXT("NiagaraEmitterInheritanceFilterTooltip_Yes", "Only display emitters with Inheritance (Parent Emitters)");
 	}
 
-	return LOCTEXT("NiagaraEmitterInheritanceFilterTooltip_No", "Only display emitters without Inheritance");
+	return LOCTEXT("NiagaraEmitterInheritanceFilterTooltip_No", "Only display emitters without Inheritance (not Parent Emitters)");
 }
 
 bool FFrontendFilter_NiagaraEmitterInheritance::PassesFilter(const FContentBrowserItem& InItem) const
