@@ -5,7 +5,6 @@
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
 
-#include <atomic>
 #include <map>
 #include <thread>
 #include <vector>
@@ -954,23 +953,20 @@ TEST_CASE("OpenAPI.DeferredStartTransactionOverflow")
 TEST_CASE("OpenAPI.CheckRaceAgainstOtherThread")
 {
 	bool bHit = false;
-	std::atomic_uint Handshake = 0;
 	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
 		AutoRTFM::Open([&]
 		{
-			std::thread([&] AUTORTFM_ENABLE // SOL-8741
+			std::thread Worker([&] AUTORTFM_ENABLE // SOL-8741
 			{
 				// This should be a no-op in the spawnee thread.
 				AutoRTFM::RecordOpenWrite(&bHit);
 				bHit = true;
+			});
 
-				// Unblock the main thread.
-				Handshake += 1;
-			}).detach();
-
-			// Wait for the spawnee.
-			while (1 != Handshake) {}
+			// Wait for the worker's entire lifetime, including TLS teardown,
+			// before the transaction can abort or the test can return.
+			Worker.join();
 		});
 
 		AutoRTFM::AbortTransaction();

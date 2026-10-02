@@ -33,18 +33,24 @@ struct AUTORTFM_ENABLE FTransactionalTLS
 
 	~FTransactionalTLS()
 	{
-		++DestructorCount;
+		if (DestructionCount)
+		{
+			++*DestructionCount;
+		}
 	}
 
-	static int ConstructorCount;
-	static int DestructorCount;
+	// Construction counts are per-thread; unrelated test-runner threads may eagerly
+	// construct the namespace TLS object. The observer is attached by the worker
+	// after startup and points to storage that outlives its TLS teardown (join).
+	static thread_local int ConstructorCount;
+	static thread_local int* DestructionCount;
 	bool bWasClosedAtConstruction;
 	bool bWasTransactionalAtConstruction;
 	int Value;
 };
 
-template <typename Tag> int FTransactionalTLS<Tag>::ConstructorCount = 0;
-template <typename Tag> int FTransactionalTLS<Tag>::DestructorCount = 0;
+template <typename Tag> thread_local int FTransactionalTLS<Tag>::ConstructorCount = 0;
+template <typename Tag> thread_local int* FTransactionalTLS<Tag>::DestructionCount = nullptr;
 
 using FLocalTransactionalTLS = FTransactionalTLS<FLocalTLSTag>;
 using FNamespaceTransactionalTLS = FTransactionalTLS<FNamespaceTLSTag>;
@@ -63,14 +69,13 @@ thread_local FNamespaceTransactionalTLS GTransactionalTLS;
 TEST_CASE("Statics.TLS.InitializationIsOpenAndThreadLocal")
 {
 	// Use a fresh worker so this function-local TLS instance is first accessed
-	// from inside the abort lambda. Namespace TLS may be eagerly constructed as
-	// the worker starts, so its independent counters cannot disguise a local
-	// guard reentry.
-	const int ConstructorsBeforeLocalWorker = FLocalTransactionalTLS::ConstructorCount;
-	const int DestructorsBeforeLocalWorker = FLocalTransactionalTLS::DestructorCount;
+	// from inside the abort lambda. Observe teardown only after joining: TLS
+	// destructors run after the worker lambda returns.
+	int LocalDestructions = 0;
 	std::thread LocalWorker([&]
 	{
-		const int ConstructorsBeforeLocalAbort = FLocalTransactionalTLS::ConstructorCount;
+		FLocalTransactionalTLS::DestructionCount = &LocalDestructions;
+		REQUIRE(0 == FLocalTransactionalTLS::ConstructorCount);
 		AutoRTFM::Testing::Abort([]
 		{
 			FLocalTransactionalTLS& LocalTLS = GetLocalTransactionalTLS();
@@ -86,11 +91,10 @@ TEST_CASE("Statics.TLS.InitializationIsOpenAndThreadLocal")
 		// back, however.
 		FLocalTransactionalTLS& LocalTLS = GetLocalTransactionalTLS();
 		REQUIRE(7 == LocalTLS.Value);
-		REQUIRE(ConstructorsBeforeLocalAbort + 1 == FLocalTransactionalTLS::ConstructorCount);
+		REQUIRE(1 == FLocalTransactionalTLS::ConstructorCount);
 	});
 	LocalWorker.join();
-	REQUIRE(ConstructorsBeforeLocalWorker + 1 == FLocalTransactionalTLS::ConstructorCount);
-	REQUIRE(DestructorsBeforeLocalWorker + 1 == FLocalTransactionalTLS::DestructorCount);
+	REQUIRE(1 == LocalDestructions);
 
 	// Namespace TLS may be eagerly initialized by the platform before main, but
 	// accesses from a transaction must still roll back and remain thread-local.
@@ -99,23 +103,37 @@ TEST_CASE("Statics.TLS.InitializationIsOpenAndThreadLocal")
 		++GTransactionalTLS.Value;
 	});
 	REQUIRE(8 == GTransactionalTLS.Value);
+	REQUIRE(false == GTransactionalTLS.bWasClosedAtConstruction);
+	REQUIRE(false == GTransactionalTLS.bWasTransactionalAtConstruction);
+	REQUIRE(1 == FNamespaceTransactionalTLS::ConstructorCount);
 
-	// A second thread gets its own namespace instance and destroys it once when
-	// it exits. Join before reading the counters, so this intentionally needs no
-	// atomics.
-	const int ConstructorsBeforeWorker = FNamespaceTransactionalTLS::ConstructorCount;
-	const int DestructorsBeforeWorker = FNamespaceTransactionalTLS::DestructorCount;
-	std::thread Worker([]
+	// Windows may construct namespace TLS before the worker lambda even begins.
+	// Inspect its per-thread count after access instead of taking a global
+	// before/after snapshot, and attach an observer for its eventual destruction.
+	int NamespaceDestructions = 0;
+	std::thread Worker([&]
 	{
+		FNamespaceTransactionalTLS::DestructionCount = &NamespaceDestructions;
+		AutoRTFM::Testing::Abort([]
+		{
+			REQUIRE(7 == GTransactionalTLS.Value);
+			GTransactionalTLS.Value = 99;
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(7 == GTransactionalTLS.Value);
 		AutoRTFM::Testing::Commit([]
 		{
 			REQUIRE(7 == GTransactionalTLS.Value);
+			REQUIRE(false == GTransactionalTLS.bWasClosedAtConstruction);
+			REQUIRE(false == GTransactionalTLS.bWasTransactionalAtConstruction);
 			++GTransactionalTLS.Value;
 		});
+		REQUIRE(8 == GTransactionalTLS.Value);
+		REQUIRE(1 == FNamespaceTransactionalTLS::ConstructorCount);
 	});
 	Worker.join();
-	REQUIRE(ConstructorsBeforeWorker + 1 == FNamespaceTransactionalTLS::ConstructorCount);
-	REQUIRE(DestructorsBeforeWorker + 1 == FNamespaceTransactionalTLS::DestructorCount);
+	REQUIRE(1 == NamespaceDestructions);
+	REQUIRE(8 == GTransactionalTLS.Value);
 }
 
 TEST_CASE("Statics.Int")
