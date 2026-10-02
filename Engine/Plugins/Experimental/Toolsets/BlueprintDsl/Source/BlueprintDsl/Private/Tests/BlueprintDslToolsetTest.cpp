@@ -1,0 +1,507 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "BlueprintDslTestFixture.h"
+#include "BlueprintDslToolset.h"
+
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
+
+// Unity builds concatenate files; scoping keeps these using-directives out of later files.
+namespace BlueprintDslToolsetTestScope
+{
+
+using namespace BlueprintDslTest;
+
+namespace
+{
+	const TCHAR* const EventDsl = TEXT("(event DoThing\n\t(KismetSystemLibrary.PrintString \"hello\"))\n");
+	const TCHAR* const FullRebuild = TEXT("edit took the full-rebuild path");
+	const TCHAR* const LayoutSkipped = TEXT("auto-layout skipped");
+
+	// Named pure values with two consumers each, so the canonical text keeps their binds.
+	const TCHAR* const CalcDsl = TEXT(
+		"(event Calc\n"
+		"\t(bind pa (self.GetActorLocation))\n"
+		"\t(bind pb (self.GetActorLocation))\n"
+		"\t(bind sum (+ pa pb))\n"
+		"\t(self.SetActorLocation (+ sum pb))\n"
+		"\t(self.SetActorLocation (+ sum pa)))\n");
+	const TCHAR* const SwapDsl = TEXT(
+		"(event Swap\n"
+		"\t(bind pa (self.GetActorLocation))\n"
+		"\t(bind sum (+ pa pa))\n"
+		"\t(self.SetActorLocation sum)\n"
+		"\t(self.SetActorLocation sum))\n");
+	const TCHAR* const BoxedDsl = TEXT(
+		"(event Boxed\n"
+		"\t; Setup phase\n"
+		"\t(KismetSystemLibrary.PrintString \"setup\")\n"
+		"\t; Apply\n"
+		"\t(KismetSystemLibrary.PrintString \"done\"))\n");
+	const TCHAR* const TwoEventsDsl = TEXT(
+		"(event Stable\n"
+		"\t(KismetSystemLibrary.PrintString \"left alone\"))\n"
+		"\n"
+		"(event Edited\n"
+		"\t(KismetSystemLibrary.PrintString \"hello\"))\n");
+	const TCHAR* const ToolsetFirstSecondDsl = TEXT(
+		"(event First\n"
+		"\t(KismetSystemLibrary.PrintString \"alpha\"))\n"
+		"\n"
+		"(event Second\n"
+		"\t(KismetSystemLibrary.PrintString \"beta\"))\n");
+
+	bool HasWarning(const TArray<FString>& Warnings, const TCHAR* Piece, const TCHAR* AndPiece = nullptr)
+	{
+		return Warnings.ContainsByPredicate([Piece, AndPiece](const FString& Warning)
+		{
+			return Warning.Contains(Piece) && (!AndPiece || Warning.Contains(AndPiece));
+		});
+	}
+
+	// The trimmed canonical line containing Needle; binds occupy one line at any depth.
+	FString LineWith(const FString& Text, const TCHAR* Needle)
+	{
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines);
+		const FString* Found = Lines.FindByPredicate([Needle](const FString& Line) { return Line.Contains(Needle); });
+		return Found ? Found->TrimStartAndEnd() : FString();
+	}
+
+	// Bare tokens of a canonical line: "(bind _x (+ _a _b)))" -> bind, _x, +, _a, _b.
+	TArray<FString> Tokens(const FString& Line)
+	{
+		TArray<FString> Out;
+		Line.Replace(TEXT("("), TEXT(" ")).Replace(TEXT(")"), TEXT(" ")).ParseIntoArrayWS(Out);
+		return Out;
+	}
+
+	// A bind's text without the parentheses that close enclosing forms on its line.
+	FString BindText(const FString& Line)
+	{
+		int32 Depth = 0;
+		for (int32 Index = 0; Index < Line.Len(); ++Index)
+		{
+			Depth += Line[Index] == TEXT('(') ? 1 : Line[Index] == TEXT(')') ? -1 : 0;
+			if (Depth == 0)
+			{
+				return Line.Left(Index + 1);
+			}
+		}
+		return Line;
+	}
+}
+
+// Tool boundary coverage: sessions, revisions, model-facing errors, reference tools, and edits.
+BEGIN_DEFINE_SPEC(FBlueprintDslToolsetSpec, "GraphDsl.Blueprint.Toolset", BlueprintDslTest::SpecFlags)
+	FTempBlueprints Temp;
+	TUniquePtr<UE::ToolsetRegistry::FToolCallExceptionHandler> Errors;
+
+	UBlueprint* Make(const TCHAR* Name) { return Temp.Make(TEXT("GraphDslToolset"), Name); }
+
+	FGraphDslReadResult Read(UBlueprint* Blueprint, const FString& Scope = FString(), bool bPositions = false)
+	{
+		FGraphDslReadResult Result;
+		Errors->CaptureErrorsIn([&]() { Result = UBlueprintDslToolset::Read(Blueprint->GetPathName(), Scope, bPositions); });
+		return Result;
+	}
+
+	// Omitted payloads mean the submitted text is canonical, so the caller's copy stands in.
+	FGraphDslWriteResult Write(UBlueprint* Blueprint, const FString& Dsl, const FString& Scope = FString())
+	{
+		FGraphDslWriteResult Result;
+		Errors->CaptureErrorsIn([&]() { Result = UBlueprintDslToolset::Write(Blueprint->GetPathName(), Dsl, Scope); });
+		if (Result.bDslOmitted)
+		{
+			Result.Dsl = Dsl;
+		}
+		TestFalse(TEXT("the layout pass ran"), HasWarning(Result.Warnings, LayoutSkipped));
+		return Result;
+	}
+
+	FGraphDslWriteResult Edit(UBlueprint* Blueprint, const FString& Old, const FString& New, const FString& Revision, const FString& Scope = FString())
+	{
+		FGraphDslTextReplacement Replacement;
+		Replacement.OldString = Old;
+		Replacement.NewString = New;
+		FGraphDslWriteResult Result;
+		Errors->CaptureErrorsIn([&]() { Result = UBlueprintDslToolset::Edit(Blueprint->GetPathName(), { Replacement }, Revision, Scope); });
+		if (Result.bDslOmitted && Errors->GetException().IsEmpty())
+		{
+			Result.Dsl = Read(Blueprint, Scope).Dsl;
+		}
+		TestFalse(TEXT("the layout pass ran"), HasWarning(Result.Warnings, LayoutSkipped));
+		return Result;
+	}
+
+	/** Runs a call the toolset must refuse. Kind is the error's leading label, which the script
+	 *  exception also logs; Piece must appear in the message the model would see. */
+	void Refuses(const TCHAR* Kind, const TCHAR* Piece, TFunctionRef<void()> Call)
+	{
+		AddExpectedErrorPlain(Kind);
+		Call();
+		const FString Message = Errors->GetException();
+		TestTrue(FString::Printf(TEXT("refusal mentions '%s' (got: %s)"), Piece, *Message), Message.Contains(Piece));
+		Errors = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+	}
+
+	// An incremental edit on A must match a full write of the edited document on twin B.
+	FGraphDslWriteResult EditAndCompare(UBlueprint* A, UBlueprint* B, const FString& Base, const FString& Old, const FString& New,
+		TFunctionRef<void()> BeforeEdit = []() {})
+	{
+		const FGraphDslWriteResult WriteA = Write(A, Base);
+		const FGraphDslWriteResult WriteB = Write(B, Base);
+		TestEqualSensitive(TEXT("twins agree"), WriteA.Dsl, WriteB.Dsl);
+		int32 Count = 0;
+		for (int32 At = WriteA.Dsl.Find(Old); At != INDEX_NONE; At = WriteA.Dsl.Find(Old, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + 1))
+		{
+			++Count;
+		}
+		TestEqual(FString::Printf(TEXT("the edit anchor is unique in:\n%s"), *WriteA.Dsl), Count, 1);
+		BeforeEdit();
+		const FGraphDslWriteResult Edited = Edit(A, Old, New, WriteA.Revision);
+		const FGraphDslWriteResult WriteB2 = Write(B, WriteA.Dsl.Replace(*Old, *New));
+		TestEqualSensitive(TEXT("the edit matches the full write"), Edited.Dsl, WriteB2.Dsl);
+		return Edited;
+	}
+END_DEFINE_SPEC(FBlueprintDslToolsetSpec)
+
+void FBlueprintDslToolsetSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		Errors = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+	});
+
+	AfterEach([this]()
+	{
+		TestEqualSensitive(TEXT("no unexpected tool error"), Errors->GetException(), FString());
+		Errors.Reset();
+		Temp.Release();
+	});
+
+	Describe(TEXT("Sessions"), [this]()
+	{
+		It(TEXT("reads a fresh Blueprint with a revision"), [this]()
+		{
+			TestFalse(TEXT("revision"), Read(Make(TEXT("Fresh"))).Revision.IsEmpty());
+		});
+
+		// Position-aware reads add :!pos to exact binds; the shared pure value keeps its bind.
+		It(TEXT("carries :!pos only when positions are requested"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("Pos"));
+			const FGraphDslWriteResult Written = Write(Blueprint, TEXT(
+				"(event Positioned\n"
+				"\t(bind _returnvalue (KismetMathLibrary.MakeVector 1.0 2.0 3.0))\n"
+				"\t(KismetSystemLibrary.PrintString _returnvalue)\n"
+				"\t(KismetSystemLibrary.PrintString _returnvalue))\n"));
+			TestFalse(TEXT("write text"), Written.Dsl.Contains(TEXT(":!pos")));
+			TestFalse(TEXT("plain read"), Read(Blueprint).Dsl.Contains(TEXT(":!pos")));
+			TestTrue(TEXT("positioned read"), Read(Blueprint, FString(), true).Dsl.Contains(TEXT(":!pos [")));
+		});
+
+		It(TEXT("never leaks ids"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("Ids"));
+			TestFalse(TEXT("write"), Write(Blueprint, CalcDsl).Dsl.Contains(TEXT(":!id")));
+			TestFalse(TEXT("read"), Read(Blueprint).Dsl.Contains(TEXT(":!id")));
+		});
+
+		It(TEXT("applies an edit through the entry re-lower"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("Edit"));
+			Write(Blueprint, EventDsl);
+			const FGraphDslWriteResult Edited = Edit(Blueprint, TEXT("\"hello\""), TEXT("\"goodbye\""), Read(Blueprint).Revision);
+			TestTrue(TEXT("new text"), Edited.Dsl.Contains(TEXT("\"goodbye\"")));
+			TestFalse(TEXT("old text"), Edited.Dsl.Contains(TEXT("\"hello\"")));
+			TestEqualSensitive(TEXT("read matches"), Read(Blueprint).Dsl, Edited.Dsl);
+		});
+
+		It(TEXT("refuses a stale revision"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("Stale"));
+			Write(Blueprint, EventDsl);
+			Read(Blueprint);
+			Refuses(TEXT("Stale revision:"), TEXT("read it again"), [&]()
+			{
+				Edit(Blueprint, TEXT("\"hello\""), TEXT("\"nope\""), TEXT("bogus-revision"));
+			});
+		});
+
+		// A mid-build failure rolls back and surfaces as one public error.
+		It(TEXT("rolls a failed write back"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("Rollback"));
+			const FGraphDslWriteResult Baseline = Write(Blueprint, EventDsl);
+			Refuses(TEXT("Apply failed:"), TEXT("Could not create a node of type \"NoSuch|NodeType\""), [&]()
+			{
+				Write(Blueprint, TEXT("(event DoThing\n\t(KismetSystemLibrary.PrintString \"changed\")\n\t(NoSuch|NodeType \"boom\"))\n"));
+			});
+			TestEqualSensitive(TEXT("unchanged"), Read(Blueprint).Dsl, Baseline.Dsl);
+		});
+
+		// The pin probe creates and removes a template node without staling the session.
+		It(TEXT("keeps a session editable across a schema query"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("Probe"));
+			Write(Blueprint, TEXT("(event Probe\n\t(KismetSystemLibrary.PrintString \"a\"))\n"));
+			const FString Revision = Read(Blueprint).Revision;
+			UBlueprintDslToolset::Schema(Blueprint->GetPathName(), TEXT("KismetSystemLibrary.PrintString"));
+			TestTrue(TEXT("edited"), Edit(Blueprint, TEXT("\"a\""), TEXT("\"b\""), Revision).Dsl.Contains(TEXT("\"b\"")));
+		});
+	});
+
+	Describe(TEXT("Reference"), [this]()
+	{
+		It(TEXT("returns the common grammar followed by the Blueprint dialect"), [this]()
+		{
+			const FString Docs = UBlueprintDslToolset::Docs();
+			TestTrue(TEXT("common grammar"), Docs.Contains(TEXT("# Graph DSL: common grammar")));
+			TestTrue(TEXT("dialect"), Docs.Contains(TEXT("BLUEPRINT DIALECT")) && Docs.Contains(TEXT("(mod a b)")) && Docs.Contains(TEXT("MULTI-EXEC")));
+			TestTrue(TEXT("order"), Docs.Find(TEXT("common grammar")) < Docs.Find(TEXT("BLUEPRINT DIALECT")));
+		});
+
+		It(TEXT("renders a node type's pins as a schema form"), [this]()
+		{
+			const FString Schema = UBlueprintDslToolset::Schema(Make(TEXT("Schema"))->GetPathName(), TEXT("KismetSystemLibrary.PrintString"));
+			TestTrue(FString::Printf(TEXT("head (got: %s)"), *Schema), Schema.StartsWith(TEXT("(node `KismetSystemLibrary.PrintString`\n")));
+			TestTrue(TEXT("sections"), Schema.Contains(TEXT("(in ")) && Schema.Contains(TEXT("(out ")) && Schema.Contains(TEXT("(`InString`")));
+		});
+
+		It(TEXT("refuses a schema query for an unknown type"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("Schema"));
+			Refuses(TEXT("Bad arguments:"), TEXT("No|SuchNodeType"), [&]()
+			{
+				Errors->CaptureErrorsIn([&]() { UBlueprintDslToolset::Schema(Blueprint->GetPathName(), TEXT("No|SuchNodeType")); });
+			});
+		});
+	});
+
+	/** Each incremental edit must match a full write of the edited document byte for byte. Node
+	 *  paths and the full-rebuild warning identify which mutation path ran. */
+	Describe(TEXT("Edits"), [this]()
+	{
+		// Swapping one positional reference on the '+' bind reconnects; the node object survives.
+		It(TEXT("reconnects a positional operand without rebuilding"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			UBlueprint* B = Make(TEXT("B"));
+			const FString Line = BindText(LineWith(Write(A, CalcDsl).Dsl, TEXT("(+ ")));
+			const TArray<FString> Parts = Tokens(Line); // bind, name, +, first, second
+			TestEqual(TEXT("sum bind shape"), Parts.Num(), 5);
+			const FString New = Line.Replace(*(TEXT(" ") + Parts[4] + TEXT(")")), *(TEXT(" ") + Parts[3] + TEXT(")")));
+			TestNotEqual(TEXT("edit changes text"), New, Line);
+			TArray<FString> Before;
+			const FGraphDslWriteResult Edited = EditAndCompare(A, B, CalcDsl, Line, New, [&]() { Before = NodePaths(*A); });
+			TestFalse(TEXT("no escalation"), HasWarning(Edited.Warnings, FullRebuild));
+			TestEqual(TEXT("nodes survive"), NodePaths(*A), Before);
+		});
+
+		It(TEXT("applies :!pos to the bind's node without rebuilding"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			UBlueprint* B = Make(TEXT("B"));
+			const FString Line = BindText(LineWith(Write(A, CalcDsl).Dsl, TEXT("(+ ")));
+			const FString New = Line.LeftChop(2) + TEXT(" :!pos [1200 340]))");
+			TArray<FString> Before;
+			const FGraphDslWriteResult Edited = EditAndCompare(A, B, CalcDsl, Line, New, [&]() { Before = NodePaths(*A); });
+			TestFalse(TEXT("no escalation"), HasWarning(Edited.Warnings, FullRebuild));
+			TestEqual(TEXT("nodes survive"), NodePaths(*A), Before);
+			TestEqual(TEXT("one node moved"), Nodes(*A).FilterByPredicate([this](UEdGraphNode* Node) { return PosOf(Node) == FIntPoint(1200, 340); }).Num(), 1);
+		});
+
+		// A trailing ';' on a pure bind sets the note in place; both paths omit it from the text.
+		It(TEXT("adds a note without rebuilding and omits it from both texts"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			UBlueprint* B = Make(TEXT("B"));
+			const FString Line = BindText(LineWith(Write(A, CalcDsl).Dsl, TEXT("(+ ")));
+			TArray<FString> Before;
+			const FGraphDslWriteResult Edited = EditAndCompare(A, B, CalcDsl, Line, Line + TEXT(" ; check me"), [&]() { Before = NodePaths(*A); });
+			TestFalse(TEXT("no escalation"), HasWarning(Edited.Warnings, FullRebuild));
+			TestEqual(TEXT("nodes survive"), NodePaths(*A), Before);
+			TestEqual(TEXT("note set"), NotesReading(*A, TEXT("check me")), 1);
+		});
+
+		/** Replacing pa's node type and re-pointing sum's operands plans CreateNode, DeleteNode, and
+		 *  rewires. The new node has no wired inputs, so it takes a fresh band below everything
+		 *  (max Y + 400) at column 0, stepped down whole rows past any occupied spot. */
+		It(TEXT("deletes, creates, and rewires without rebuilding"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			UBlueprint* B = Make(TEXT("B"));
+			const FString Canonical = Write(A, SwapDsl).Dsl;
+			const FString PaLine = BindText(LineWith(Canonical, TEXT("(`self.GetActorLocation`")));
+			const FString SumLine = BindText(LineWith(Canonical, TEXT("(+ ")));
+			const FString PaName = Tokens(PaLine)[1];
+			const FString NewPa = FString::Printf(TEXT("(bind mv%s"), *PaLine.Mid(6 + PaName.Len())).Replace(TEXT("self.GetActorLocation"), TEXT("KismetMathLibrary.MakeVector"));
+			const FString NewSum = SumLine.Replace(*(TEXT(" ") + PaName + TEXT(" ")), TEXT(" mv ")).Replace(*(TEXT(" ") + PaName + TEXT(")")), TEXT(" mv)"));
+			const int32 Start = Canonical.Find(PaLine);
+			const int32 End = Canonical.Find(SumLine) + SumLine.Len();
+			const FString Old = Canonical.Mid(Start, End - Start);
+			const FString New = Old.Replace(*SumLine, *NewSum).Replace(*PaLine, *NewPa);
+			TArray<FString> Before;
+			const FGraphDslWriteResult Edited = EditAndCompare(A, B, SwapDsl, Old, New, [&]() { Before = NodePaths(*A); });
+			TestFalse(TEXT("no escalation"), HasWarning(Edited.Warnings, FullRebuild));
+			const TArray<FString> After = NodePaths(*A);
+			const TArray<FString> Deleted = Before.FilterByPredicate([&After](const FString& Path) { return !After.Contains(Path); });
+			const TArray<FString> Created = After.FilterByPredicate([&Before](const FString& Path) { return !Before.Contains(Path); });
+			TestEqual(TEXT("one deletion"), Deleted.Num(), 1);
+			if (!TestEqual(TEXT("one creation"), Created.Num(), 1))
+			{
+				return;
+			}
+			TArray<FIntPoint> Others;
+			UEdGraphNode* NewNode = nullptr;
+			for (UEdGraphNode* Node : Nodes(*A))
+			{
+				if (Node->GetPathName() == Created[0])
+				{
+					NewNode = Node;
+				}
+				else
+				{
+					Others.Add(PosOf(Node));
+				}
+			}
+			int32 ExpectedY = 0;
+			for (const FIntPoint& Other : Others)
+			{
+				ExpectedY = FMath::Max(ExpectedY, Other.Y);
+			}
+			ExpectedY += 400;
+			for (bool bStepped = true; bStepped;)
+			{
+				bStepped = Others.ContainsByPredicate([ExpectedY](const FIntPoint& Other)
+				{
+					return FMath::Abs(Other.X) < 175 && FMath::Abs(Other.Y - ExpectedY) < 250;
+				});
+				ExpectedY += bStepped ? 250 : 0;
+			}
+			TestEqual(TEXT("placed by the incremental rule"), NewNode ? PosOf(NewNode) : FIntPoint::NoneValue, FIntPoint(0, ExpectedY));
+		});
+
+		// Comment-header edits redraw boxes around existing nodes; statement paths survive.
+		It(TEXT("redraws a box for a header edit without rebuilding"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			UBlueprint* B = Make(TEXT("B"));
+			TArray<FString> Before;
+			const FGraphDslWriteResult Edited = EditAndCompare(A, B, BoxedDsl, TEXT("; Setup phase"), TEXT("; Prep phase"), [&]() { Before = NodePaths(*A); });
+			TestFalse(TEXT("reconciled"), HasWarning(Edited.Warnings, FullRebuild));
+			TestTrue(TEXT("new label"), Edited.Dsl.Contains(TEXT("; Prep phase")));
+			TestEqual(TEXT("statements survive"), NodePaths(*A), Before);
+			TArray<FString> Labels;
+			for (const UEdGraphNode_Comment* Box : Boxes(*A))
+			{
+				Labels.Add(Box->NodeComment);
+			}
+			Labels.Sort();
+			TestEqual(TEXT("live labels"), FString::Join(Labels, TEXT(", ")), TEXT("Apply, Prep phase"));
+		});
+
+		It(TEXT("applies a header retag's color and font without rebuilding"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			UBlueprint* B = Make(TEXT("B"));
+			TArray<FString> Before;
+			const FGraphDslWriteResult Edited = EditAndCompare(A, B, BoxedDsl, TEXT("; Apply"), TEXT(";[0.2 0.5 1 1 48] Apply"), [&]() { Before = NodePaths(*A); });
+			TestFalse(TEXT("reconciled"), HasWarning(Edited.Warnings, FullRebuild));
+			TestEqual(TEXT("statements survive"), NodePaths(*A), Before);
+			const TArray<UEdGraphNode_Comment*> Tagged = Boxes(*A).FilterByPredicate([](const UEdGraphNode_Comment* Box) { return Box->NodeComment == TEXT("Apply"); });
+			if (TestEqual(TEXT("one tagged box"), Tagged.Num(), 1))
+			{
+				TestEqual(TEXT("font"), Tagged[0]->FontSize, 48);
+				TestTrue(TEXT("color"), Tagged[0]->CommentColor.Equals(FLinearColor(0.2f, 0.5f, 1.0f, 1.0f), 0.001f));
+			}
+		});
+
+		// Reconciliation handles top-level runs only; a nested box rebuilds and must still match.
+		It(TEXT("rebuilds for a nested box header edit"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			UBlueprint* B = Make(TEXT("B"));
+			const FGraphDslWriteResult Edited = EditAndCompare(A, B, TEXT("(event Deep\n\t(if true\n\t\t; boxed\n\t\t(KismetSystemLibrary.PrintString \"inside\")))\n"), TEXT("; boxed"), TEXT("; crated"));
+			TestTrue(TEXT("rebuild path"), HasWarning(Edited.Warnings, FullRebuild));
+			TestTrue(TEXT("new label"), Edited.Dsl.Contains(TEXT("; crated")));
+		});
+
+		It(TEXT("rebuilds only the edited entry for a statement change"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			UBlueprint* B = Make(TEXT("B"));
+			FString StablePath;
+			const FGraphDslWriteResult Edited = EditAndCompare(A, B, TwoEventsDsl, TEXT("\"hello\""), TEXT("\"goodbye\""), [&]()
+			{
+				StablePath = GetPathNameSafe(PrintOf(*A, TEXT("left alone")));
+			});
+			TestFalse(TEXT("per-entry path"), HasWarning(Edited.Warnings, FullRebuild));
+			TestEqual(TEXT("untouched entry keeps its node"), GetPathNameSafe(PrintOf(*A, TEXT("left alone"))), StablePath);
+			TestNotNull(TEXT("edited statement"), PrintOf(*A, TEXT("goodbye")));
+		});
+
+		It(TEXT("takes the whole-document path for a new entry"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			UBlueprint* B = Make(TEXT("B"));
+			const FGraphDslWriteResult Edited = EditAndCompare(A, B, TwoEventsDsl, TEXT("(event `Stable`"),
+				TEXT("(event Added\n\t(KismetSystemLibrary.PrintString \"new\"))\n\n(event `Stable`"));
+			TestTrue(TEXT("whole-document path"), HasWarning(Edited.Warnings, FullRebuild));
+			TestTrue(TEXT("added"), Edited.Dsl.Contains(TEXT("Added")));
+		});
+
+		// An unsupported :default edit rebuilds the entry, warns, and keeps the graph's value.
+		It(TEXT("escalates a parameter default edit to a rebuild that warns"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("Fn"));
+			AddOwnFunction(*Blueprint, TEXT("DoubleIt"), TEXT("Test"), { { TEXT("Value"), IntType() } }, { { TEXT("ReturnValue"), IntType() } });
+			const FGraphDslWriteResult Written = Write(Blueprint, TEXT("(fn DoubleIt (params (Value))\n\t(return (* Value 2)))\n"), TEXT("DoubleIt"));
+			const FString Decl = TEXT("(Value :type Integer");
+			TestTrue(TEXT("declaration present"), Written.Dsl.Contains(Decl));
+			const FGraphDslWriteResult Edited = Edit(Blueprint, Decl, Decl + TEXT(" :default 7"), Written.Revision, TEXT("DoubleIt"));
+			TestTrue(TEXT("rebuild warned"), HasWarning(Edited.Warnings, FullRebuild));
+			TestTrue(TEXT("default warned"), HasWarning(Edited.Warnings, TEXT("declares :default 7"), TEXT("the graph wins")));
+			TestEqualSensitive(TEXT("text unchanged"), Edited.Dsl, Written.Dsl);
+		});
+
+		// Names resolve in text order, so a bind moved below its consumer rebuilds, fails, and rolls back.
+		It(TEXT("fails a bind moved below its consumer like a full write"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			const FGraphDslWriteResult Written = Write(A, SwapDsl);
+			const FString SumLine = BindText(LineWith(Written.Dsl, TEXT("(+ ")));
+			const FString Consumer = LineWith(Written.Dsl, TEXT("SetActorLocation"));
+			const int32 Start = Written.Dsl.Find(SumLine);
+			const int32 End = Written.Dsl.Find(Consumer, ESearchCase::CaseSensitive, ESearchDir::FromStart, Start) + Consumer.Len();
+			const FString Old = Written.Dsl.Mid(Start, End - Start);
+			Refuses(TEXT("Bad arguments:"), TEXT("Undefined variable"), [&]()
+			{
+				Edit(A, Old, Consumer + TEXT("\n") + SumLine, Written.Revision);
+			});
+			TestEqualSensitive(TEXT("rolled back"), Read(A).Dsl, Written.Dsl);
+		});
+
+		// A rebuilt entry lays out from its previous position; siblings and entry order stay put.
+		It(TEXT("keeps sibling geometry across an entry rebuild"), [this]()
+		{
+			UBlueprint* A = Make(TEXT("A"));
+			const FGraphDslWriteResult Written = Write(A, ToolsetFirstSecondDsl);
+			const FIntPoint FirstBefore = PosOf(EventOf(*A, TEXT("First")));
+			const FIntPoint SecondBefore = PosOf(EventOf(*A, TEXT("Second")));
+			const FIntPoint AlphaBefore = PosOf(PrintOf(*A, TEXT("alpha")));
+			const FGraphDslWriteResult Edited = Edit(A, TEXT("\"beta\""), TEXT("\"gamma\""), Written.Revision);
+			TestFalse(TEXT("per-entry path"), HasWarning(Edited.Warnings, FullRebuild));
+			TestEqual(TEXT("sibling entry"), PosOf(EventOf(*A, TEXT("First"))), FirstBefore);
+			TestEqual(TEXT("sibling statement"), PosOf(PrintOf(*A, TEXT("alpha"))), AlphaBefore);
+			TestEqual(TEXT("rebuilt entry anchor"), PosOf(EventOf(*A, TEXT("Second"))), SecondBefore);
+			const FString After = Read(A).Dsl;
+			TestTrue(TEXT("entry order"), After.Find(TEXT("First")) < After.Find(TEXT("Second")));
+		});
+	});
+}
+} // namespace BlueprintDslToolsetTestScope
+
+#endif // WITH_DEV_AUTOMATION_TESTS
