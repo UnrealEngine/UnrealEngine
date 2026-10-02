@@ -33,9 +33,6 @@ public:
 	/** Calls DoesSupportWorldType to check if this subsystem should be created */
 	ENGINE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
-	/** A module whose classes are registered has not necessarily started; wait for it, as engine subsystems do */
-	virtual bool ShouldRequireModuleLoadedForCreation() const override { return true; }
-
 	/** Called once all UWorldSubsystems have been initialized */
 	ENGINE_API virtual void PostInitialize();
 
