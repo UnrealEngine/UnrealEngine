@@ -49,7 +49,11 @@ typedef struct
 	int token;
 	int token_value;
 	int result;
+	int depth;	// current recursive-descent nesting depth, bounded by CE_MAX_RECURSION_DEPTH
 } ppcexp;  // preprocessor constant expression lexer
+
+// The evaluator is recursive descent, so bound the recursion depth to avoid overflowing the stack
+#define CE_MAX_RECURSION_DEPTH 100
 
 // Faster inline version of CRT isspace function
 static FORCE_INLINE unsigned isspace_inline(unsigned p)
@@ -363,7 +367,23 @@ static int ce_primary(ppcexp* c)
 }
 
 static int ce_cond(ppcexp* c);
+static int ce_unary_inner(ppcexp* c);
+
 static int ce_unary(ppcexp* c)
+{
+	int v;
+	if (c->depth >= CE_MAX_RECURSION_DEPTH)
+	{
+		c->result = CE_RESULT_syntax_error;
+		return 0;
+	}
+	++c->depth;
+	v = ce_unary_inner(c);
+	--c->depth;
+	return v;
+}
+
+static int ce_unary_inner(ppcexp* c)
 {
 	int v;
 	switch (c->token)
@@ -615,7 +635,23 @@ static int ce_logical_or(ppcexp* c)
 	return left;
 }
 
+static int ce_cond_inner(ppcexp* c);
+
 static int ce_cond(ppcexp* c)
+{
+	int v;
+	if (c->depth >= CE_MAX_RECURSION_DEPTH)
+	{
+		c->result = CE_RESULT_syntax_error;
+		return 0;
+	}
+	++c->depth;
+	v = ce_cond_inner(c);
+	--c->depth;
+	return v;
+}
+
+static int ce_cond_inner(ppcexp* c)
 {
 	int cond = ce_logical_or(c);
 	if (c->token != '?')

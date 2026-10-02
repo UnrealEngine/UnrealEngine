@@ -366,6 +366,80 @@ TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpressionFloatLiteralReporti
 	CHECK(HasDiagnosticContaining(Result, "Syntax error"));
 }
 
+TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpressionDeepNestingIsBounded", "[EditorContext][EngineFilter]")
+{
+	// The conditional-expression evaluator is recursive descent, so deeply nested input drove the recursion
+	// until the stack overflowed. It now caps its recursion depth and reports a syntax error instead. The
+	// expression is built at runtime so the nesting can far exceed the cap without an enormous literal, and
+	// completing the call without crashing is itself the regression check.
+	{
+		FAnsiString Expression;
+		const int32 Depth = 5000;
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Expression.AppendChar('(');
+		}
+		Expression.AppendChar('1');
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Expression.AppendChar(')');
+		}
+
+		int Result = CE_RESULT_ok;
+		evaluate_integer_constant_expression(const_cast<char*>(*Expression), &Result);
+		CHECK(Result == CE_RESULT_syntax_error);
+	}
+
+	// A modestly nested expression stays under the cap and still evaluates to the correct value.
+	{
+		FAnsiString Expression;
+		const int32 Depth = 20;
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Expression.AppendChar('(');
+		}
+		Expression.Append(ANSITEXTVIEW("2 + 3"));
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Expression.AppendChar(')');
+		}
+
+		int Result = CE_RESULT_syntax_error;
+		const int Value = evaluate_integer_constant_expression(const_cast<char*>(*Expression), &Result);
+		CHECK(Result == CE_RESULT_ok);
+		CHECK(Value == 5);
+	}
+
+	// The '?:' operator recurses through a different path than parentheses (ce_cond calls itself for each
+	// branch, not descending through the unary handler), so it needs the same depth bound. A deeply nested
+	// ternary must report a syntax error rather than overflowing the stack.
+	{
+		FAnsiString Expression;
+		const int32 Depth = 5000;
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Expression.Append(ANSITEXTVIEW("1?"));
+		}
+		Expression.AppendChar('1');
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Expression.Append(ANSITEXTVIEW(":0"));
+		}
+
+		int Result = CE_RESULT_ok;
+		evaluate_integer_constant_expression(const_cast<char*>(*Expression), &Result);
+		CHECK(Result == CE_RESULT_syntax_error);
+	}
+
+	// A modestly nested ternary stays under the cap and still evaluates to the correct value.
+	{
+		int Result = CE_RESULT_syntax_error;
+		const int Value = evaluate_integer_constant_expression(const_cast<char*>("1 ? 2 : 3 ? 4 : 5"), &Result);
+		CHECK(Result == CE_RESULT_ok);
+		CHECK(Value == 2);
+	}
+}
+
 // #if and #elif share one evaluator, so an expression problem must produce the same class of diagnostic from
 // either directive, naming the directive it came from. #elif used to collapse every failure into a generic
 // syntax error.
@@ -1565,6 +1639,56 @@ TEST_CASE("Shaders::ShaderPreprocessor::VariadicMacroExpansionWithEmptyVarArgs",
 		CHECK(NormalizedContains(Normalized, "f( 1 , g( 2 ))"));
 		CHECK(NormalizedContains(Normalized, "f( 3 , g( 4, 5 ))"));
 		CHECK(NormalizedContains(Normalized, "f( 6 , g( 7, 8, 9 ))"));
+	}
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::MacroArgumentDeepNestingIsBounded", "[EditorContext][EngineFilter]")
+{
+	// Expanding a macro argument recurses through the preprocessor, so nested macro invocations inside an
+	// argument recurse one level per nesting. A top-level invocation's argument is expanded in a mode the
+	// general depth counter does not track, so 'I(I(I(...)))' nested deeply enough overflowed the stack. It
+	// is now bounded by the macro nesting limit and diagnosed. The source is built at runtime so the nesting
+	// can exceed the limit without a huge literal, and completing without crashing is the regression check.
+	{
+		FAnsiString Src(ANSITEXTVIEW("#" "define I(x) x\n"));
+		const int32 Depth = 500;
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Src.Append(ANSITEXTVIEW("I("));
+		}
+		Src.AppendChar('z');
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Src.AppendChar(')');
+		}
+		Src.AppendChar('\n');
+
+		FShaderSource Source(FAnsiStringView(*Src, Src.Len()));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(HasDiagnosticContaining(Result, "nested more than"));
+	}
+
+	// A modest nesting depth stays under the limit and expands normally.
+	{
+		FAnsiString Src(ANSITEXTVIEW("#" "define J(x) x\n"));
+		const int32 Depth = 10;
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Src.Append(ANSITEXTVIEW("J("));
+		}
+		Src.Append(ANSITEXTVIEW("deep_ok"));
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Src.AppendChar(')');
+		}
+		Src.AppendChar('\n');
+
+		FShaderSource Source(FAnsiStringView(*Src, Src.Len()));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics == 0);
+		const FAnsiString Normalized = NormalizeWhitespace(Result);
+		INFO(*Normalized);
+		CHECK(NormalizedContains(Normalized, "deep_ok"));
 	}
 }
 

@@ -2161,7 +2161,7 @@ static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, con
 static void preprocess_string(parse_state* cs, int in_macro_expansion, const char* in_macro, struct macro_definition** final_function_macro)
 {
 	pp_context* c = cs->context;
-	ppbool counted = (in_macro_expansion != IN_MACRO_no && in_macro_expansion != IN_MACRO_include_guard_scan);
+	ppbool counted = (in_macro_expansion != IN_MACRO_include_guard_scan);
 
 	// the counter only rises on macro expansion, so a plain include chain sits at zero and never trips this
 	if (c->macro_expansion_level >= MAX_MACRO_NESTING)
@@ -3799,6 +3799,11 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			else if (arguments[an] != NULL)
 			{
 				struct macro_definition* ffm = 0;
+
+				// Expanding the argument recurses through preprocess_string, one level per nesting for a
+				// deeply nested invocation inside an argument (e.g. I(I(I(...)))). This inherits the caller's
+				// mode -- IN_MACRO_no at the top level -- which preprocess_string counts, so that recursion is
+				// bounded by MAX_MACRO_NESTING there rather than overflowing the stack.
 				acs.src = arguments[an];
 				acs.src_length = arrlen(arguments[an]);
 				acs.dest = tmp;
