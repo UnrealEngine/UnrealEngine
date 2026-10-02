@@ -11,6 +11,12 @@ namespace UE::ToolsetRegistry
 	{
 		Registry.OnCleanupUnloadingObjects(UnloadingObjects);
 	}
+
+	void FToolsetRegistryTestFactory::ReplaceReinstancedToolsetsForTesting(
+		FToolsetRegistry& Registry, const TMap<UClass*, UClass*>& ReinstancedClasses)
+	{
+		Registry.ReplaceReinstancedToolsets(ReinstancedClasses);
+	}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

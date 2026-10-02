@@ -20,6 +20,7 @@
 #define UE_API TOOLSETREGISTRY_API
 
 class FToolsetRegistryModule;
+class UClass;
 class UObject;
 
 namespace UE::ToolsetRegistry
@@ -178,6 +179,14 @@ namespace UE::ToolsetRegistry
 
 		// Retire the toolset who are behing unloaded
 		void OnCleanupUnloadingObjects(TArrayView<UObject*> UnloadingObjects);
+
+		// Live coding replaces a class whose reflected layout changed, leaving any toolset built
+		// on the old class permanently invalid. Rebuilds those from their replacement classes.
+		void OnReloadReinstancingComplete();
+
+		// Keyed old to new, as IReload reports them. Only toolsets that are registered and have
+		// gone invalid are rebuilt; a replaced class nobody registered stays unregistered.
+		void ReplaceReinstancedToolsets(const TMap<UClass*, UClass*>& ReinstancedClasses);
 
 		// Cleanup permission providers that were garbage collected without being unregistered.
 		// Returns whether any were dropped.

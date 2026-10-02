@@ -6,6 +6,7 @@
 #include "AutomationTestToolset.h"
 #include "AutomationTestToolsetTestBridge.h"
 #include "Editor.h"
+#include "Misc/ScopeExit.h"
 
 TEST_CLASS(AutomationTestToolsetTest, "AIAssistant.Toolsets.AutomationTestToolset")
 {
@@ -181,6 +182,33 @@ TEST_CLASS(AutomationTestToolsetTest, "AIAssistant.Toolsets.AutomationTestToolse
 
 		CompletionListener->CompleteTestRun();
 		ASSERT_THAT(IsTrue(CompletionListener->ChainedRunResult->bIsComplete));
+	}
+
+	// --- Reinstancing ---
+
+	TEST_METHOD(Reinstancing_ReplacementTakesOverRunInFlight)
+	{
+		// Stand-ins for the subsystem before and after a reload, so the live one is left alone.
+		UAutomationTestToolset* Superseded = NewObject<UAutomationTestToolset>();
+		UAutomationTestToolset* Replacement = NewObject<UAutomationTestToolset>();
+		ON_SCOPE_EXIT
+		{
+			UAutomationTestToolsetTestBridge::Unbind(Replacement);
+		};
+
+		CompletionListener.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		CompletionListener->Toolset = Superseded;
+		TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> InFlightRun(CompletionListener->SetPendingTestRun());
+
+		UAutomationTestToolsetTestBridge::Reinstance(Superseded, Replacement);
+
+		ASSERT_THAT(IsTrue(Replacement->GetAutomationController().IsValid()));
+		ASSERT_THAT(AreEqual(Toolset->ListTests(TEXT(""), TEXT(""), 0).Total, Replacement->ListTests(TEXT(""), TEXT(""), 0).Total));
+
+		CompletionListener->Toolset = Replacement;
+		ASSERT_THAT(IsFalse(InFlightRun->bIsComplete));
+		CompletionListener->CompleteTestRun();
+		ASSERT_THAT(IsTrue(InFlightRun->bIsComplete));
 	}
 
 };

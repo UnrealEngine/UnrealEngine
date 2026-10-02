@@ -7,6 +7,11 @@
 #include "Features/IModularFeatures.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/Class.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "ToolsetCore/ToolsetRegistrar.h"
 #include "ToolsetCore/ToolsetRegistration.h"
@@ -66,6 +71,15 @@ namespace UE::Toolset::Test
 		IToolsetRegistrar& Fake;
 		IModularFeature* Displaced = nullptr;
 	};
+
+	// Built at runtime so a test can rename it aside the way a reload does, which a native
+	// class would not survive.
+	UClass* MakeTransientProviderClass(FName Name)
+	{
+		UClass* Class = NewObject<UClass>(GetTransientPackage(), Name, RF_Transient);
+		Class->SetSuperStruct(UToolsetCoreTestProvider::StaticClass());
+		return Class;
+	}
 }
 
 BEGIN_DEFINE_SPEC(FToolsetRegistrationSpec, "AIAssistant.ToolsetCore.ToolsetRegistration",
@@ -149,6 +163,36 @@ void FToolsetRegistrationSpec::Define()
 			}
 
 			TestEqual(TEXT("UnregisteredOnce"), Fake.Unregistered.Num(), 1);
+		});
+
+		It(TEXT("unregisters the replacement once live coding supersedes the class."), [this]()
+		{
+			Test::FFakeRegistrar Fake;
+			Test::FScopedOnlyRegistrar OnlyFake(Fake);
+
+			const FName ClassName = MakeUniqueObjectName(
+				GetTransientPackage(), UClass::StaticClass(), TEXT("ToolsetRegistrationReloadTest"));
+			TStrongObjectPtr<UClass> Superseded(Test::MakeTransientProviderClass(ClassName));
+			TUniquePtr<FToolsetRegistration> Registration =
+				MakeUnique<FToolsetRegistration>(Superseded.Get());
+			TestTrue("Registered", Registration->IsRegistered());
+
+			// What a reload does to the old class before the owner next looks at it.
+			const FName SupersededName = MakeUniqueObjectName(
+				GetTransientPackage(), UClass::StaticClass(), TEXT("LIVECODING_ToolsetRegistrationReloadTest"));
+			Superseded->Rename(*SupersededName.ToString(), GetTransientPackage(),
+				REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			Superseded->ClassFlags |= CLASS_NewerVersionExists;
+			TStrongObjectPtr<UClass> Replacement(Test::MakeTransientProviderClass(ClassName));
+
+			Registration.Reset();
+
+			// The superseded class no longer carries the name it was registered under, so
+			// unregistering it would find nothing and strand the replacement's registration.
+			if (TestEqual(TEXT("UnregisteredOnce"), Fake.Unregistered.Num(), 1))
+			{
+				TestTrue("UnregisteredReplacement", Fake.Unregistered[0] == Replacement.Get());
+			}
 		});
 
 		It(TEXT("drops its claim when the registrar goes away."), [this]()

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AutomationTestToolset.h"
+#include "Engine/Engine.h"
 #include "UObject/Object.h"
 
 #include "AutomationTestToolsetTestBridge.generated.h"
@@ -54,6 +55,24 @@ public:
 	{
 		check(Toolset);
 		Toolset->CompleteTestRun();
+	}
+
+	// What a Live Coding reload does to the subsystem: copy its reflected state onto an object of
+	// the new class, then announce the replacement.
+	static void Reinstance(UAutomationTestToolset* Superseded, UAutomationTestToolset* Replacement)
+	{
+		check(Superseded);
+		check(Replacement);
+		UEngine::CopyPropertiesForUnrelatedObjects(Superseded, Replacement);
+		TMap<UObject*, UObject*> OldToNewInstanceMap;
+		OldToNewInstanceMap.Add(Superseded, Replacement);
+		UAutomationTestToolset::HandleObjectsReinstanced(OldToNewInstanceMap);
+	}
+
+	static void Unbind(UAutomationTestToolset* InToolset)
+	{
+		check(InToolset);
+		InToolset->UnbindFromAutomationController();
 	}
 
 	UPROPERTY()

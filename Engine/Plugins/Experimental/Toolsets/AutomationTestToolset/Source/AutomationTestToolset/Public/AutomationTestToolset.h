@@ -8,7 +8,7 @@
 #include "IAutomationControllerManager.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "AsyncFunctionResult/AsyncFunctionResultBool.h"
-#include "UObject/StrongObjectPtr.h"
+#include "UObject/ObjectPtr.h"
 
 #include "AutomationTestToolset.generated.h"
 
@@ -267,6 +267,17 @@ private:
 
 	bool OnTick(float DeltaTime);
 
+	/** Fetch the automation controller and bind its delegates and the tick to this instance. */
+	void BindToAutomationController();
+
+	AUTOMATIONTESTTOOLSET_API void UnbindFromAutomationController();
+
+	/** Live Coding reinstancing replaces this subsystem with a new object of the new class, copying
+	 *  its UPROPERTYs but calling neither Deinitialize on the old object nor Initialize on the new
+	 *  one. This rebinds the replacement. Static because the old object is already garbage when
+	 *  this broadcasts, so a delegate bound to it would not fire. */
+	static AUTOMATIONTESTTOOLSET_API void HandleObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
+
 	void HandleTestsAvailable(EAutomationControllerModuleState::Type State);
 
 	void HandleTestsRefreshed();
@@ -277,34 +288,47 @@ private:
 
 	IAutomationControllerManagerPtr AutomationController;
 
-	TStrongObjectPtr<UAsyncFunctionResultBool> PendingDiscoveryResult;
-
-	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> PendingRunResult;
-
-	TSet<FString> RunningTestNames;
-
 	FTSTicker::FDelegateHandle TickerHandle;
 
 	FDelegateHandle TestsAvailableHandle;
 
 	FDelegateHandle TestsRefreshedHandle;
 
-	float DiscoveryElapsedSeconds = 0.0f;
-
-	bool bToolsetRegistered = false;
-
 	bool bIsDeinitializing = false;
 
+	// Everything below is a UPROPERTY so that reinstancing copies it to the replacement object,
+	// letting a discovery or test run that is in flight across a Live Coding reload complete.
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAsyncFunctionResultBool> PendingDiscoveryResult;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UToolCallAsyncResultAutomationTestRun> PendingRunResult;
+
+	UPROPERTY(Transient)
+	TSet<FString> RunningTestNames;
+
+	UPROPERTY(Transient)
+	float DiscoveryElapsedSeconds = 0.0f;
+
+	UPROPERTY(Transient)
+	bool bToolsetRegistered = false;
+
+	UPROPERTY(Transient)
 	bool bControllerReady = false;
 
+	UPROPERTY(Transient)
 	bool bDiscoveryRequested = false;
 
+	UPROPERTY(Transient)
 	bool bWorkersRequested = false;
 
+	UPROPERTY(Transient)
 	bool bWaitingForResults = false;
 
 	/** RunTestsByFilter narrows the report tree via SetFilter; when set, the filter is reset to
 	 *  empty and visible tests re-enabled once the run completes, so subsequent ListTests and
 	 *  DiscoverTests calls see the full test set. */
+	UPROPERTY(Transient)
 	bool bRestoreFilterOnComplete = false;
 };

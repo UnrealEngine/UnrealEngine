@@ -3,6 +3,7 @@
 #include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Delegates/IDelegateInstance.h"
@@ -21,6 +22,8 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "Tests/FakeToolset.h"
+#include "Tests/FunctionLibraryToolsetTest.h"
+#include "Tests/InterfaceToolsetTest.h"
 #include "Tests/ToolsetRegistryTestFactory.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
@@ -169,6 +172,13 @@ namespace UE::ToolsetRegistry
 		const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass.Get());
 		TSharedRef<FFakeToolset> Toolset = MakeShared<FFakeToolset>(ToolsetName);
 		TSharedRef<FFakeToolset> Sibling = MakeShared<FFakeToolset>(TEXT("UnloadSibling"));
+
+		TStrongObjectPtr<UClass> ProviderClass(NewObject<UClass>());
+		ProviderClass->SetSuperStruct(UInterfaceOnlyToolset::StaticClass());
+		const FString ProviderName = FFunctionLibraryToolset::GetToolsetClassName(ProviderClass.Get());
+		TSharedRef<FFakeToolset> ProviderToolset = MakeShared<FFakeToolset>(ProviderName);
+		TestTrue(TEXT("Interface-only toolset registered"), Registry->RegisterToolset(ProviderToolset));
+
 		const FName OriginalPlugin("ValidityOriginalPlugin");
 		const FName ReplacementPlugin("ValidityReplacementPlugin");
 		TestTrue(TEXT("Toolset registered for original plugin"), Registry->RegisterToolsetForPlugin(OriginalPlugin, Toolset));
@@ -189,9 +199,10 @@ namespace UE::ToolsetRegistry
 		TestEqual(TEXT("Unrelated objects do not notify"), ChangeCount, 0);
 		TestTrue(TEXT("Unrelated objects preserve toolset"), Registry->Find(ToolsetName).IsValid());
 
-		TArray<UObject*> UnloadingObjects = { ToolsetClass.Get(), ToolsetClass.Get() };
+		TArray<UObject*> UnloadingObjects = { ToolsetClass.Get(), ToolsetClass.Get(), ProviderClass.Get() };
 		FToolsetRegistryTestFactory::CleanupUnloadingObjectsForTesting(*Registry, MakeArrayView(UnloadingObjects));
 		TestFalse(TEXT("Unloaded class removes its toolset"), Registry->Find(ToolsetName).IsValid());
+		TestFalse(TEXT("Unloaded interface-only class removes its toolset"), Registry->Find(ProviderName).IsValid());
 		TestTrue(TEXT("Unrelated sibling remains registered"), Registry->Find(TEXT("UnloadSibling")).IsValid());
 		TestEqual(TEXT("Cleanup broadcasts once despite duplicate objects"), ChangeCount, 1);
 		FToolsetRegistryTestFactory::CleanupUnloadingObjectsForTesting(*Registry, MakeArrayView(UnloadingObjects));
@@ -206,6 +217,78 @@ namespace UE::ToolsetRegistry
 			Registry->Find(ToolsetName).Get() == &Replacement.Get());
 		Registry->UnregisterToolsetsForPlugin(ReplacementPlugin);
 		TestFalse(TEXT("Replacement plugin owns the new handler"), Registry->Find(ToolsetName).IsValid());
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryReinstancedClassesTest,
+		"AIAssistant.ToolsetRegistry.Validity.ReinstancedClasses",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryReinstancedClassesTest::RunTest(const FString& UnusedParameters)
+	{
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+
+		// Each stands in for a toolset built on a class live coding has since replaced: registered
+		// under the replacement's name, and dead.
+		UClass* ReplacementClass = UFakeToolset::StaticClass();
+		const FString ReplacedName = FFunctionLibraryToolset::GetToolsetClassName(ReplacementClass);
+		TSharedRef<FInvalidatableToolset> Superseded = MakeShared<FInvalidatableToolset>(ReplacedName);
+		TestTrue(TEXT("Superseded toolset registered"), Registry->RegisterToolset(Superseded));
+		Superseded->bValid = false;
+
+		UClass* ToollessClass = UFakeToolsetWithNoTools::StaticClass();
+		const FString ToollessName = FFunctionLibraryToolset::GetToolsetClassName(ToollessClass);
+		TSharedRef<FInvalidatableToolset> SupersededToolless = MakeShared<FInvalidatableToolset>(ToollessName);
+		TestTrue(TEXT("Toolless toolset registered"), Registry->RegisterToolset(SupersededToolless));
+		SupersededToolless->bValid = false;
+
+		UClass* LiveClass = UFakeToolsetWithDefaultParams::StaticClass();
+		const FString LiveName = FFunctionLibraryToolset::GetToolsetClassName(LiveClass);
+		TSharedRef<FInvalidatableToolset> Live = MakeShared<FInvalidatableToolset>(LiveName);
+		TestTrue(TEXT("Live toolset registered"), Registry->RegisterToolset(Live));
+
+		UClass* UnregisteredClass = UFakeToolsetWithHiddenTools::StaticClass();
+		const FString UnregisteredName = FFunctionLibraryToolset::GetToolsetClassName(UnregisteredClass);
+
+		int32 ChangeCount = 0;
+		const FDelegateHandle ChangeHandle = Registry->OnToolsetRegistered().AddLambda([&ChangeCount]()
+		{
+			++ChangeCount;
+		});
+		ON_SCOPE_EXIT
+		{
+			Registry->OnToolsetRegistered().Remove(ChangeHandle);
+		};
+
+		// The registry only reads the new classes, so the old side just needs distinct keys.
+		TMap<UClass*, UClass*> ReinstancedClasses;
+		ReinstancedClasses.Add(UObject::StaticClass(), ReplacementClass);
+		ReinstancedClasses.Add(UClass::StaticClass(), ToollessClass);
+		ReinstancedClasses.Add(UPackage::StaticClass(), LiveClass);
+		ReinstancedClasses.Add(UBlueprint::StaticClass(), UnregisteredClass);
+		ReinstancedClasses.Add(UToolsetDefinition::StaticClass(), nullptr);
+
+		AddExpectedMessage(TEXT("invalid tool list"), ELogVerbosity::Warning,
+			EAutomationExpectedMessageFlags::Contains, 1);
+		AddExpectedMessage(TEXT("could not be rebuilt after its class was reinstanced"), ELogVerbosity::Warning,
+			EAutomationExpectedMessageFlags::Contains, 1);
+		FToolsetRegistryTestFactory::ReplaceReinstancedToolsetsForTesting(*Registry, ReinstancedClasses);
+
+		const TSharedPtr<FToolset> Rebuilt = Registry->Find(ReplacedName);
+		if (!TestTrue(TEXT("Superseded toolset is found again"), Rebuilt.IsValid())
+			|| !TestTrue(TEXT("Superseded toolset is rebuilt rather than revived"), Rebuilt.Get() != &Superseded.Get()))
+		{
+			return false;
+		}
+		// Nothing else here constructs a function library toolset, so the rebuild must be one.
+		const TArray<FString> RebuiltToolNames = StaticCastSharedPtr<FFunctionLibraryToolset>(Rebuilt)->GetToolNames();
+		TestTrue(TEXT("Rebuilt toolset binds the replacement's tools"), RebuiltToolNames.Contains(TEXT("SimpleTool")));
+
+		TestFalse(TEXT("Toolset with no tools stays unavailable"), Registry->Find(ToollessName).IsValid());
+		TestTrue(TEXT("Live toolset is left in place"), Registry->Find(LiveName).Get() == &Live.Get());
+		TestFalse(TEXT("Unregistered class is not registered by reinstancing"), Registry->Find(UnregisteredName).IsValid());
+		TestEqual(TEXT("Only the rebuilt toolset notifies"), ChangeCount, 1);
 		return true;
 	}
 }

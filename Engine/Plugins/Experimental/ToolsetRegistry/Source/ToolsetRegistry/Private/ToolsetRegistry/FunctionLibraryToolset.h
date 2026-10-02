@@ -5,6 +5,7 @@
 #include "Async/Future.h"
 #include "Containers/Map.h"
 #include "Dom/JsonObject.h"
+#include "Misc/NotNull.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/ValueOrError.h"
@@ -31,6 +32,12 @@ namespace UE::ToolsetRegistry
 	public:
 
 		UE_API explicit FFunctionLibraryToolset(FToolsetManifestEntry&& InEntry);
+
+		// Builds the toolset for a provider class: baked from its metadata in the editor, looked up
+		// in the plugin's cooked manifest otherwise. Returns null, having logged why, when the class
+		// is not a usable toolset or describes no tools.
+		[[nodiscard]] static UE_API TSharedPtr<FFunctionLibraryToolset> CreateForClass(
+			TNotNull<UClass*> InToolsetClass);
 
 		//~ Begin FToolset API
 		// Returns the name of the toolset

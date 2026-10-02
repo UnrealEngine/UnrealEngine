@@ -5,11 +5,13 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "Templates/SharedPointer.h"
 
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
+class UClass;
 class UObject;
 
 namespace UE::ToolsetRegistry
@@ -25,6 +27,10 @@ namespace UE::ToolsetRegistry
 		// Exercise cleanup on an isolated registry without unloading objects or notifying other registries.
 		static TOOLSETREGISTRY_API void CleanupUnloadingObjectsForTesting(
 			FToolsetRegistry& Registry, TArrayView<UObject*> UnloadingObjects);
+
+		// Exercise reinstancing recovery without a live coding session to supply the classes.
+		static TOOLSETREGISTRY_API void ReplaceReinstancedToolsetsForTesting(
+			FToolsetRegistry& Registry, const TMap<UClass*, UClass*>& ReinstancedClasses);
 	};
 }
 

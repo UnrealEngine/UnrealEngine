@@ -20,8 +20,10 @@
 #include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
+#include "UObject/Reload.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/ColorConverter.h"
 #include "ToolsetRegistry/EnumConverter.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
@@ -31,7 +33,6 @@
 #include "ToolsetRegistry/RotatorConverter.h"
 #include "ToolsetRegistry/RunOnMainThread.h"
 #include "ToolsetRegistry/SpatialConverter.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
@@ -157,11 +158,14 @@ namespace UE::ToolsetRegistry
 		OnGatherInstructionsDelegate.AddStatic(&FSpatialConverter::GatherInstructions);
 
 		FCoreDelegates::CleanupUnloadingObjects.AddRaw(this, &FToolsetRegistry::OnCleanupUnloadingObjects);
+		FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate.AddRaw(
+			this, &FToolsetRegistry::OnReloadReinstancingComplete);
 	}
 
 	FToolsetRegistry::~FToolsetRegistry()
 	{
 		FCoreDelegates::CleanupUnloadingObjects.RemoveAll(this);
+		FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate.RemoveAll(this);
 		for (const TWeakInterfacePtr<IToolsetPermissionProvider>& Provider : PermissionProviders)
 		{
 			UnbindPermissionProvider(Provider);
@@ -270,7 +274,8 @@ namespace UE::ToolsetRegistry
 		for (UObject* UnloadingObject : UnloadingObjects)
 		{
 			const UClass* ToolsetClass = Cast<UClass>(UnloadingObject);
-			if (ToolsetClass && ToolsetClass->IsChildOf(UToolsetDefinition::StaticClass()))
+			// Providers share no base, so the interface is the only thing every toolset class has.
+			if (ToolsetClass && ToolsetClass->ImplementsInterface(UToolsetProvider::StaticClass()))
 			{
 				FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass);
 				if (ToolsetHandlers.Find(ToolsetName))
@@ -299,6 +304,52 @@ namespace UE::ToolsetRegistry
 		}
 
 		OnToolsetRegistryChanged.Broadcast();
+	}
+
+	void FToolsetRegistry::OnReloadReinstancingComplete()
+	{
+		if (IReload* Reload = GetActiveReloadInterface())
+		{
+			ReplaceReinstancedToolsets(Reload->GetReinstancedClasses());
+		}
+	}
+
+	void FToolsetRegistry::ReplaceReinstancedToolsets(const TMap<UClass*, UClass*>& ReinstancedClasses)
+	{
+		for (const TPair<UClass*, UClass*>& OldAndNew : ReinstancedClasses)
+		{
+			// No new class means the layout was unchanged and the class was kept; only its default
+			// object was rebuilt, which the toolset rebinds to on its next call.
+			UClass* NewClass = OldAndNew.Value;
+			if (!NewClass)
+			{
+				continue;
+			}
+
+			// The old class is renamed out of the way, so the replacement carries the name the
+			// toolset was registered under.
+			const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(NewClass);
+			const TSharedPtr<FToolset>* ExistingToolsetHandler = ToolsetHandlers.Find(ToolsetName);
+			if (!ExistingToolsetHandler || (*ExistingToolsetHandler)->IsValid())
+			{
+				continue;
+			}
+
+			// Rebuilt rather than repointed: the tool bindings hold the old class's UFunctions, and
+			// the tools themselves may have changed.
+			TSharedPtr<FFunctionLibraryToolset> Replacement = FFunctionLibraryToolset::CreateForClass(NewClass);
+			if (Replacement && RegisterToolset(Replacement))
+			{
+				UE_LOGF(LogToolsetRegistry, Display,
+					"Re-registered Toolset %ls after its class was reinstanced", *ToolsetName);
+			}
+			else
+			{
+				UE_LOGF(LogToolsetRegistry, Warning,
+					"Toolset %ls could not be rebuilt after its class was reinstanced and stays "
+					"unavailable until it is registered again", *ToolsetName);
+			}
+		}
 	}
 
 	bool FToolsetRegistry::RegisterToolset(TSharedPtr<FToolset> ToolsetHandler)

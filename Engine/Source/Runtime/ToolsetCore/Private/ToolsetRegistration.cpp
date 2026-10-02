@@ -57,7 +57,11 @@ namespace UE::Toolset
 
 	UClass* FToolsetRegistration::ResolveProviderClass()
 	{
-		if (UClass* Class = ProviderClass.Get())
+		// Live coding keeps a replaced class alive until the next GC, renamed into the transient
+		// package, so the weak pointer outlives the class's identity; the path already names the
+		// replacement.
+		UClass* Class = ProviderClass.Get();
+		if (Class && !Class->HasAnyClassFlags(CLASS_NewerVersionExists))
 		{
 			return Class;
 		}

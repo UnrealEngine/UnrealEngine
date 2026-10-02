@@ -5,16 +5,52 @@
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
 #include "UObject/FieldIterator.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtrTemplates.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
+#include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
+
+namespace UE::ToolsetRegistry::Private
+{
+	// Registration only. Registering against an interface costs the compile-time check
+	// TSubclassOf<UToolsetDefinition> used to give, so the diagnostic has to name both halves
+	// for the failure to be actionable.
+	static bool IsToolsetClass(const UClass* InClass, const TCHAR* Verb)
+	{
+		if (!InClass->ImplementsInterface(UToolsetProvider::StaticClass()))
+		{
+			UE_LOGF(LogToolsetRegistry, Error,
+				"Cannot %ls '%ls': it does not implement IToolsetProvider. Derive from "
+				"UToolsetDefinition, or add IToolsetProvider to the class's base list.",
+				Verb, *InClass->GetPathName());
+			return false;
+		}
+
+		// A Blueprint can declare the interface without supplying the C++ half, which satisfies
+		// ImplementsInterface while leaving nothing for the registry to dispatch on.
+		if (Cast<IToolsetProvider>(InClass->GetDefaultObject()) == nullptr)
+		{
+			UE_LOGF(LogToolsetRegistry, Error,
+				"Cannot %ls '%ls': it declares IToolsetProvider in Blueprint only. Derive from "
+				"UToolsetDefinition, or from a C++ class that implements the interface.",
+				Verb, *InClass->GetPathName());
+			return false;
+		}
+
+		return true;
+	}
+}
 
 namespace UE::ToolsetRegistry
 {
@@ -37,6 +73,75 @@ namespace UE::ToolsetRegistry
 		ToolsetClass = ResolvedClass;
 		ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ResolvedClass);
 		GenerateToolCallObjects();
+	}
+
+	TSharedPtr<FFunctionLibraryToolset> FFunctionLibraryToolset::CreateForClass(
+		TNotNull<UClass*> InToolsetClass)
+	{
+		if (!Private::IsToolsetClass(InToolsetClass, TEXT("register")))
+		{
+			return nullptr;
+		}
+
+		const FString ToolsetName = GetToolsetClassName(InToolsetClass);
+		FToolsetManifestEntry Entry;
+
+#if WITH_METADATA
+		// When GIsEditor is false, python toolsets do not work.
+		// There is a current design decision (bug?) that meta data on renamed objects is orphaned when GIsEditor is false
+		// This means python toolsets do not work (meta data is lost). From what I can tell, this is intentional since it's not really a supported path (-game and very specific commandlets)
+		// As such, the easiest thing to do is just return here silently. Otherwise we get a ton of warning spam about missing meta data.
+		// The other option is to remove the GIsEditor check in Engine/Source/Runtime/CoreUObject/Private/UObject/MetaData.cpp : FMetaDataUtilities::FMoveMetadataHelperContext (but this seems risky)
+		static const FName PythonGeneratedClassName(TEXT("PythonGeneratedClass"));
+		if (!GIsEditor && InToolsetClass->GetClass()->GetFName() == PythonGeneratedClassName)
+		{
+			return nullptr;
+		}
+
+		Entry = BakeEntryForToolsetClass(InToolsetClass);
+#else
+		// Cooked non-editor: UFunction metadata is stripped, use the pre-baked manifest.
+		const FString PackageName = InToolsetClass->GetPackage()->GetName();
+		const FName PluginName = GetOwningPluginNameForClass(InToolsetClass);
+		if (PluginName.IsNone())
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Cannot register Toolset %ls: %ls is not owned by any /Script/ module in an enabled plugin",
+				*ToolsetName, *PackageName);
+			return nullptr;
+		}
+		const FString ManifestObjectPath = GetCookedManifestObjectPath(PluginName);
+		UToolsetRegistryManifest* Manifest = LoadObject<UToolsetRegistryManifest>(nullptr, *ManifestObjectPath);
+		if (!Manifest)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Cannot register Toolset %ls: no baked manifest at %ls",
+				*ToolsetName, *ManifestObjectPath);
+			return nullptr;
+		}
+		const FToolsetManifestEntry* EntryPtr = Manifest->Toolsets.Find(FName(*ToolsetName));
+		if (!EntryPtr)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Cannot register Toolset %ls: no entry in baked manifest at %ls "
+				"(is the toolset missing AIRuntimeCallable tools?)",
+				*ToolsetName, *ManifestObjectPath);
+			return nullptr;
+		}
+		// Copy: the manifest UAsset is shared and may be re-consulted (e.g. re-registration
+		// after unregister). Copies of FToolsetManifestEntry are cheap-ish and correct.
+		Entry = *EntryPtr;
+		FilterEntryToRuntimeCallable(Entry, ToolsetName);
+#endif
+
+		if (Entry.Tools.IsEmpty())
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Unable to register Toolset %ls: invalid tool list", *ToolsetName);
+			return nullptr;
+		}
+
+		return MakeShared<FFunctionLibraryToolset>(MoveTemp(Entry));
 	}
 
 	bool FFunctionLibraryToolset::IsValid() const

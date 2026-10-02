@@ -18,8 +18,22 @@
 #include "Misc/FilterCollection.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 static bool bEnableAutomationTestToolset = true;
+
+static FDelegateHandle ObjectsReinstancedHandle;
+
+// Takes the pending result out of its member and keeps it alive while it completes, since
+// completing it can run a callback that sets a new pending result.
+template <typename ResultType>
+static TStrongObjectPtr<ResultType> TakePending(TObjectPtr<ResultType>& Pending)
+{
+	TStrongObjectPtr<ResultType> Taken(Pending.Get());
+	Pending = nullptr;
+	return Taken;
+}
 
 static void OnEnableAutomationTestToolsetChanged(IConsoleVariable* Variable)
 {
@@ -46,13 +60,13 @@ void UAutomationTestToolset::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	bIsDeinitializing = false;
 
-	IAutomationControllerModule& ControllerModule = FModuleManager::LoadModuleChecked<IAutomationControllerModule>("AutomationController");
-	AutomationController = ControllerModule.GetAutomationController();
+	BindToAutomationController();
 
-	TestsAvailableHandle = AutomationController->OnTestsAvailable().AddUObject(this, &UAutomationTestToolset::HandleTestsAvailable);
-	TestsRefreshedHandle = AutomationController->OnTestsRefreshed().AddUObject(this, &UAutomationTestToolset::HandleTestsRefreshed);
-
-	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UAutomationTestToolset::OnTick));
+	if (!ObjectsReinstancedHandle.IsValid())
+	{
+		ObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddStatic(
+			&UAutomationTestToolset::HandleObjectsReinstanced);
+	}
 
 	SetToolsetEnabled(bEnableAutomationTestToolset);
 }
@@ -60,16 +74,12 @@ void UAutomationTestToolset::Initialize(FSubsystemCollectionBase& Collection)
 void UAutomationTestToolset::Deinitialize()
 {
 	bIsDeinitializing = true;
-	FTSTicker::RemoveTicker(TickerHandle);
+	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectsReinstancedHandle);
+	ObjectsReinstancedHandle.Reset();
+	UnbindFromAutomationController();
 
-	if (AutomationController.IsValid())
-	{
-		AutomationController->OnTestsAvailable().Remove(TestsAvailableHandle);
-		AutomationController->OnTestsRefreshed().Remove(TestsRefreshedHandle);
-	}
-
-	TStrongObjectPtr<UAsyncFunctionResultBool> DiscoveryResult = MoveTemp(PendingDiscoveryResult);
-	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> RunResult = MoveTemp(PendingRunResult);
+	TStrongObjectPtr<UAsyncFunctionResultBool> DiscoveryResult = TakePending(PendingDiscoveryResult);
+	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> RunResult = TakePending(PendingRunResult);
 	if (DiscoveryResult.IsValid() && !DiscoveryResult->bIsComplete)
 	{
 		DiscoveryResult->SetError(TEXT("Subsystem shutting down"));
@@ -98,6 +108,51 @@ void UAutomationTestToolset::SetToolsetEnabled(bool bEnabled)
 		UToolsetRegistry::UnregisterToolsetClass(UAutomationTestToolset::StaticClass());
 		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(
 			UAutomationTestToolset::StaticClass());
+	}
+}
+
+void UAutomationTestToolset::BindToAutomationController()
+{
+	IAutomationControllerModule& ControllerModule = FModuleManager::LoadModuleChecked<IAutomationControllerModule>("AutomationController");
+	AutomationController = ControllerModule.GetAutomationController();
+
+	TestsAvailableHandle = AutomationController->OnTestsAvailable().AddUObject(this, &UAutomationTestToolset::HandleTestsAvailable);
+	TestsRefreshedHandle = AutomationController->OnTestsRefreshed().AddUObject(this, &UAutomationTestToolset::HandleTestsRefreshed);
+
+	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UAutomationTestToolset::OnTick));
+}
+
+void UAutomationTestToolset::UnbindFromAutomationController()
+{
+	FTSTicker::RemoveTicker(TickerHandle);
+
+	if (AutomationController.IsValid())
+	{
+		AutomationController->OnTestsAvailable().Remove(TestsAvailableHandle);
+		AutomationController->OnTestsRefreshed().Remove(TestsRefreshedHandle);
+	}
+}
+
+void UAutomationTestToolset::HandleObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
+{
+	for (const TPair<UObject*, UObject*>& OldAndNew : OldToNewInstanceMap)
+	{
+		// Only the replacement is touched. The old object was built by the code from before the
+		// reload, so its native members need not be where this code expects them; whatever has to
+		// carry over is a UPROPERTY and has already been copied. Its own bindings are to a garbage
+		// object now and stop firing on their own.
+		UAutomationTestToolset* Replacement = Cast<UAutomationTestToolset>(OldAndNew.Value);
+		if (!Replacement || Replacement->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			continue;
+		}
+
+		Replacement->BindToAutomationController();
+		if (Replacement->bDiscoveryRequested)
+		{
+			// The session manager is not a UPROPERTY, so a discovery in flight starts over.
+			Replacement->RequestWorkerDiscovery();
+		}
 	}
 }
 
@@ -442,7 +497,7 @@ bool UAutomationTestToolset::StopTests()
 
 	AutomationController->StopTests();
 
-	if (PendingRunResult.IsValid() && !PendingRunResult->bIsComplete)
+	if (PendingRunResult && !PendingRunResult->bIsComplete)
 	{
 		PendingRunResult->SetError(TEXT("Tests stopped by user"));
 	}
@@ -465,7 +520,7 @@ void UAutomationTestToolset::RequestWorkerDiscovery()
 void UAutomationTestToolset::CompleteDiscovery(bool bSuccessful)
 {
 	bDiscoveryRequested = false;
-	TStrongObjectPtr<UAsyncFunctionResultBool> CompletedResult = MoveTemp(PendingDiscoveryResult);
+	TStrongObjectPtr<UAsyncFunctionResultBool> CompletedResult = TakePending(PendingDiscoveryResult);
 	if (CompletedResult.IsValid() && !CompletedResult->bIsComplete)
 	{
 		if (bSuccessful)
@@ -481,8 +536,8 @@ void UAutomationTestToolset::CompleteDiscovery(bool bSuccessful)
 
 void UAutomationTestToolset::SetPendingDiscoveryResult(UAsyncFunctionResultBool* InResult)
 {
-	TStrongObjectPtr<UAsyncFunctionResultBool> SupersededResult = MoveTemp(PendingDiscoveryResult);
-	PendingDiscoveryResult = TStrongObjectPtr<UAsyncFunctionResultBool>(InResult);
+	TStrongObjectPtr<UAsyncFunctionResultBool> SupersededResult = TakePending(PendingDiscoveryResult);
+	PendingDiscoveryResult = InResult;
 	if (SupersededResult.IsValid() && !SupersededResult->bIsComplete)
 	{
 		SupersededResult->SetError(TEXT("Superseded by new discovery request"));
@@ -491,8 +546,8 @@ void UAutomationTestToolset::SetPendingDiscoveryResult(UAsyncFunctionResultBool*
 
 void UAutomationTestToolset::SetPendingRunResult(UToolCallAsyncResultAutomationTestRun* InResult, const TArray<FString>& InTestNames)
 {
-	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> SupersededResult = MoveTemp(PendingRunResult);
-	PendingRunResult = TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun>(InResult);
+	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> SupersededResult = TakePending(PendingRunResult);
+	PendingRunResult = InResult;
 	RunningTestNames = TSet<FString>(InTestNames);
 	if (SupersededResult.IsValid() && !SupersededResult->bIsComplete)
 	{
@@ -591,7 +646,7 @@ void UAutomationTestToolset::CompleteTestRun()
 {
 	bWaitingForResults = false;
 
-	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> CompletedResult = MoveTemp(PendingRunResult);
+	TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> CompletedResult = TakePending(PendingRunResult);
 	FAutomationTestRunResults RunResults;
 	const bool bShouldCompleteResult = CompletedResult.IsValid() && !CompletedResult->bIsComplete;
 	if (bShouldCompleteResult)
