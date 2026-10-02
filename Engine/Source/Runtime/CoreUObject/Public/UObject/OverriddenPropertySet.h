@@ -565,8 +565,22 @@ private:
 		{
 		}
 
-		/** Turns the ID into a valid state for long-term storage, hashing, serialization, reinstantiation etc. */
-		UE_API void Compile();
+		/** Returns a compiled ID in a valid state for long-term storage, hashing, serialization, reinstantiation etc. */
+		template<typename InputType>
+		[[nodiscard]] static FVariantImpl Compile(InputType&& Input)
+		{
+			// Build the compiled value outside the destination, to prevent multi-threading (e.g. Reinstantiation) to access it before it is ready.
+			FVariantImpl Result(Forward<InputType>(Input));
+			if (const FPropertyIDUncompiled* Uncompiled = Result.Value.TryGet<FPropertyIDUncompiled>())
+			{
+				return FVariantImpl(TInPlaceType<FPropertyID>(), Uncompiled->Property);
+			}
+			if (const FObjectIDUncompiled* Uncompiled = Result.Value.TryGet<FObjectIDUncompiled>())
+			{
+				return FVariantImpl(TInPlaceType<FObjectID>(), Uncompiled->Object);
+			}
+			return Result;
+		}
 
 		/** Whether the ID is in a valid state for is long-term storage, hashing, serialization, reinstantiation etc.  */
 		bool IsCompiled() const
@@ -604,6 +618,14 @@ private:
 		}
 		FVariantImpl(FString FromString)
 			: Value(TInPlaceType<FString>(), MoveTemp(FromString))
+		{
+		}
+
+		template<typename U, typename... ArgTypes
+			UE_REQUIRES(std::is_constructible_v<U, ArgTypes...>)
+		>
+		explicit FVariantImpl(TInPlaceType<U>&&, ArgTypes&&... Args)
+			: Value(TInPlaceType<U>(), Forward<ArgTypes>(Args)...)
 		{
 		}
 		
@@ -680,7 +702,12 @@ private:
 	FOverriddenPropertyNodeID(FName Name);
 	FOverriddenPropertyNodeID(FString String);
 	FString GetMapKey() const;
-	
+
+	FOverriddenPropertyNodeID(FOverriddenPropertyPath InPath, TWeakObjectPtr<const UObject> InObject, FVariantImpl InNewImpl)
+		: Path(MoveTemp(InPath)), Object(MoveTemp(InObject)), NewImpl(MoveTemp(InNewImpl))
+	{
+	}
+
 	UPROPERTY()
 	FOverriddenPropertyPath Path;
 
@@ -721,14 +748,12 @@ struct FOverriddenPropertyNode
 	FOverriddenPropertyNode& operator=(FOverriddenPropertyNode&&) = default;
 
 	explicit FOverriddenPropertyNode(const FOverriddenPropertyNodeID& InNodeID)
-		: NodeID(InNodeID)
+		: NodeID(InNodeID.Path, InNodeID.Object, FOverriddenPropertyNodeID::FVariantImpl::Compile(InNodeID.NewImpl))
 	{
-		NodeID.NewImpl.Compile();
 	}
 	explicit FOverriddenPropertyNode(FOverriddenPropertyNodeID&& InNodeID)
-		: NodeID(MoveTemp(InNodeID))
+		: NodeID(MoveTemp(InNodeID.Path), MoveTemp(InNodeID.Object), FOverriddenPropertyNodeID::FVariantImpl::Compile(MoveTemp(InNodeID.NewImpl)))
 	{
-		NodeID.NewImpl.Compile();
 	}
 
 private:

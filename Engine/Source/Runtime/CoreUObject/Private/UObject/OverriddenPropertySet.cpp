@@ -636,22 +636,6 @@ void FOverriddenPropertyNodeID::FVariantImpl::FObjectID::HandleDeadObjectReferen
 	}
 }
 
-void FOverriddenPropertyNodeID::FVariantImpl::Compile()
-{
-	if (const FPropertyIDUncompiled* UncompiledPropertyID = Value.TryGet<FPropertyIDUncompiled>())
-	{
-		// Copy the pointer, as Emplace will overwrite it during construction.
-		TNotNull<const FProperty*> PropertyCopy = UncompiledPropertyID->Property;
-		Value.Emplace<FPropertyID>(PropertyCopy);
-	}
-	else if (const FObjectIDUncompiled* UncompiledObjectID = Value.TryGet<FObjectIDUncompiled>())
-	{
-		// Copy the pointer, as Emplace will overwrite it during construction.
-		TNotNull<const UObject*> ObjectCopy = UncompiledObjectID->Object;
-		Value.Emplace<FObjectID>(ObjectCopy);
-	}
-}
-
 bool FOverriddenPropertyNodeID::FVariantImpl::UEOpEquals(const FVariantImpl& Other) const
 {
 	if (const FPropertyIDUncompiled* Uncompiled = Value.TryGet<FPropertyIDUncompiled>())
