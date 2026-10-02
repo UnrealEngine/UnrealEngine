@@ -3351,12 +3351,12 @@ namespace EpicGames.UHT.Types
 		/// Given an object, append the hash (if applicable) to the builder
 		/// </summary>
 		/// <param name="builder">Output builder</param>
-		/// <param name="referingType">Type asking for an object hash</param>
+		/// <param name="referringType">Type asking for an object hash</param>
 		/// <param name="startingLength">Initial length of the builder prior to appending the hashes</param>
 		/// <param name="context">Context used to lookup the hashes</param>
 		/// <param name="obj">Object being appended</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendObjectHash(this StringBuilder builder, int startingLength, UhtType referingType, IUhtPropertyMemberContext context, UhtObject? obj)
+		public static StringBuilder AppendObjectHash(this StringBuilder builder, int startingLength, UhtType referringType, IUhtPropertyMemberContext context, UhtObject? obj)
 		{
 			if (obj == null)
 			{
@@ -3381,8 +3381,8 @@ namespace EpicGames.UHT.Types
 			IoHash hash = context.GetTypeHash(obj);
 			if (hash == IoHash.Zero)
 			{
-				string type = referingType is UhtProperty ? "property" : "object";
-				referingType.LogError($"The {type} \"{referingType.SourceName}\" references type \"{obj.SourceName}\" but the code generation hash is zero.  Check for circular dependencies or missing includes.");
+				string type = referringType is UhtProperty ? "property" : "object";
+				referringType.LogError($"The {type} \"{referringType.SourceName}\" references type \"{obj.SourceName}\" but the code generation hash is zero.  Check for circular dependencies or missing includes.");
 			}
 			builder.Append(context.GetTypeHash(obj));
 			return builder;
@@ -3392,13 +3392,13 @@ namespace EpicGames.UHT.Types
 		/// Given an object, append the hash (if applicable) to the builder
 		/// </summary>
 		/// <param name="builder">Output builder</param>
-		/// <param name="referingType">Type asking for an object hash</param>
+		/// <param name="referringType">Type asking for an object hash</param>
 		/// <param name="context">Context used to lookup the hashes</param>
 		/// <param name="obj">Object being appended</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendObjectHash(this StringBuilder builder, UhtType referingType, IUhtPropertyMemberContext context, UhtObject? obj)
+		public static StringBuilder AppendObjectHash(this StringBuilder builder, UhtType referringType, IUhtPropertyMemberContext context, UhtObject? obj)
 		{
-			return builder.AppendObjectHash(builder.Length, referingType, context, obj);
+			return builder.AppendObjectHash(builder.Length, referringType, context, obj);
 		}
 
 		/// <summary>

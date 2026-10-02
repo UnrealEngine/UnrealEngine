@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using System.Text;
 using EpicGames.Core;
@@ -10,6 +10,75 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
+	/// <summary>
+	/// Represents what parts of an export will be generated
+	/// </summary>
+	[Flags]
+	public enum UhtExportTypeMode
+	{
+		/// <summary>
+		/// Nothing will be generated
+		/// </summary>
+		None = 0,
+
+		/// <summary>
+		/// Any declarations that need to included in the header file
+		/// </summary>
+		Declarations = 0x1,
+
+		/// <summary>
+		/// Any definitions that need to be included in the cpp file
+		/// </summary>
+		Definitions = 0x2,
+
+		/// <summary>
+		/// Declarations and definitions are to be exported (used for anonymous types exported to the package file)
+		/// </summary>
+		All = Declarations | Definitions,
+	}
+
+	/// <summary>
+	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
+	/// the GC and stalls.
+	/// </summary>
+	public static class UhtExportTypeModeExtensions
+	{
+
+		/// <summary>
+		/// Test to see if any of the specified flags are set
+		/// </summary>
+		/// <param name="inFlags">Current flags</param>
+		/// <param name="testFlags">Flags to test for</param>
+		/// <returns>True if any of the flags are set</returns>
+		public static bool HasAnyFlags(this UhtExportTypeMode inFlags, UhtExportTypeMode testFlags)
+		{
+			return (inFlags & testFlags) != 0;
+		}
+
+		/// <summary>
+		/// Test to see if all of the specified flags are set
+		/// </summary>
+		/// <param name="inFlags">Current flags</param>
+		/// <param name="testFlags">Flags to test for</param>
+		/// <returns>True if all the flags are set</returns>
+		public static bool HasAllFlags(this UhtExportTypeMode inFlags, UhtExportTypeMode testFlags)
+		{
+			return (inFlags & testFlags) == testFlags;
+		}
+
+		/// <summary>
+		/// Test to see if a specific set of flags have a specific value.
+		/// </summary>
+		/// <param name="inFlags">Current flags</param>
+		/// <param name="testFlags">Flags to test for</param>
+		/// <param name="matchFlags">Expected value of the tested flags</param>
+		/// <returns>True if the given flags have a specific value.</returns>
+		public static bool HasExactFlags(this UhtExportTypeMode inFlags, UhtExportTypeMode testFlags, UhtExportTypeMode matchFlags)
+		{
+			return (inFlags & testFlags) == matchFlags;
+		}
+	}
+
 	class UhtPackageCodeGenerator(UhtObjectLinker linker)
 	{
 		public static string HeaderCopyright =
@@ -31,6 +100,80 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public UhtSession Session => Linker.Session;
 		public UhtTypeInfo TypeInfo => Linker.TypeInfo;
 		public UhtModule Module => Linker.Module;
+		public virtual UhtExportTypeMode ExportTypeMode => UhtExportTypeMode.None;
+
+
+		protected StringBuilder AppendExports(StringBuilder builder, UhtReferenceCollector references)
+		{
+			foreach (UhtField field in references.ExportTypes)
+			{
+				if (field is UhtEnum enumObj)
+				{
+					ExportEnum(builder, enumObj);
+				}
+				else if (field is UhtScriptStruct scriptStructObj)
+				{
+					ExportScriptStruct(builder, scriptStructObj);
+				}
+				else if (field is UhtPartial partialObj)
+				{
+					ExportPartial(builder, partialObj);
+				}
+				else if (field is UhtFunction functionObj)
+				{
+					ExportFunction(builder, functionObj);
+				}
+				else if (field is UhtClass classObj)
+				{
+					if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
+					{
+						ExportClass(builder, classObj);
+						if (classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
+						{
+							ExportVerseInterfaceProxy(builder, classObj);
+						}
+					}
+				}
+			}
+			return builder;
+		}
+
+		protected virtual void ExportEnum(StringBuilder builder, UhtEnum enumObj)
+		{
+			throw new NotImplementedException("The code generator doesn't support exporting enumerations");
+		}
+
+		protected virtual void ExportScriptStruct(StringBuilder builder, UhtScriptStruct scriptStructObj)
+		{
+			throw new NotImplementedException("The code generator doesn't support exporting script structs");
+		}
+
+		protected virtual void ExportPartial(StringBuilder builder, UhtPartial partialObj)
+		{
+			throw new NotImplementedException("The code generator doesn't support exporting partials");
+		}
+
+		protected virtual void ExportFunction(StringBuilder builder, UhtFunction functionObj)
+		{
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Definitions))
+			{
+				// The functions contained in the export types includes the delegates defined at the
+				// package level AND any delegates defined inside a struct.
+				using UhtCodeBlockComment blockComment = new(builder, functionObj);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, functionObj.DefineScope);
+				builder.AppendFunction(Linker, functionObj, ReadOnlyMemory<UhtDefineScopeNext<UhtFunction>>.Empty, false, false);
+			}
+		}
+
+		protected virtual void ExportClass(StringBuilder builder, UhtClass classObj)
+		{
+			throw new NotImplementedException("The code generator doesn't support exporting classes");
+		}
+
+		protected virtual void ExportVerseInterfaceProxy(StringBuilder builder, UhtClass classObj)
+		{
+			throw new NotImplementedException("The code generator doesn't support exporting Verse interface proxies");
+		}
 	}
 
 	/// <summary>

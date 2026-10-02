@@ -17,6 +17,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// <param name="linker">Linker object with information about code generation</param>
 	internal sealed class UhtPackageCodeGeneratorCppFile(UhtObjectLinker linker) : UhtPackageCodeGenerator(linker)
 	{
+		private IoHash _bodiesHash = new(UInt64.MaxValue, UInt64.MaxValue, UInt32.MaxValue);
+		public override UhtExportTypeMode ExportTypeMode => UhtExportTypeMode.All;
 
 		/// <summary>
 		/// For a given UE header file, generated the generated cpp file
@@ -34,7 +36,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Collect information from all of the headers
 				List<UhtField> singletons = [];
 				StringBuilder declarations = new();
-				IoHash bodiesHash = new(UInt64.MaxValue, UInt64.MaxValue, UInt32.MaxValue);
 
 				foreach (UhtHeaderFile headerFile in packageSortedHeaders)
 				{
@@ -44,7 +45,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						declarations.Append($"\t{obj.RegisteredExternalDecl}\r\n");
 					}
 					singletons.AddRange(headerFile.References.Singletons);
-					bodiesHash = IoHash.Combine(bodiesHash, headerInfo.BodyHash);
+					_bodiesHash = IoHash.Combine(_bodiesHash, headerInfo.BodyHash);
 				}
 
 				// Add in the anonymous references
@@ -203,24 +204,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					builder.AppendLinkingMacros(Session, Module.SortedReferencedModules);
 
-					foreach (UhtType type in Module.AnonymousReferences.ExportTypes)
-					{
-						if (type is UhtFunction function)
-						{
-							using UhtCodeBlockComment blockComment = new(builder, type);
-							using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, function.DefineScope);
-							builder.AppendFunction(Linker, function, ReadOnlyMemory<UhtDefineScopeNext<UhtFunction>>.Empty, false, false);
-							bodiesHash = IoHash.Combine(bodiesHash, TypeInfo.Objects[function.ObjectTypeIndex].Hash);
-						}
-						else
-						{
-							throw new UhtIceException("Attempt to export a type that isn't supported by anonymous type system");
-						}
-					}
+					AppendExports(builder, Module.AnonymousReferences);
 
 					foreach (UhtPackage package in Module.Packages)
 					{
-						AppendPackage(builder, package, singletons, bodiesHash, declarationsHash);
+						AppendPackage(builder, package, singletons, declarationsHash);
 					}
 
 					AppendModuleRegistration(builder, linkableObjectsOrdered, partials);
@@ -268,7 +256,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 		}
 
-		private StringBuilder AppendPackage(StringBuilder builder, UhtPackage package, List<UhtField> singletons, IoHash bodiesHash, IoHash declarationsHash)
+		protected override void ExportFunction(StringBuilder builder, UhtFunction functionObj)
+		{
+			base.ExportFunction(builder, functionObj);
+			_bodiesHash = IoHash.Combine(_bodiesHash, TypeInfo.Objects[functionObj.ObjectTypeIndex].Hash);
+		}
+
+		private StringBuilder AppendPackage(StringBuilder builder, UhtPackage package, List<UhtField> singletons, IoHash declarationsHash)
 		{
 			UhtUsedDefineScopes<UhtField> packageSingletons = new([.. singletons.Where(x => x.Package == package)]);
 			EPackageFlags flags = package.PackageFlags & (EPackageFlags.ClientOptional | EPackageFlags.ServerSideOnly | EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly);
@@ -286,7 +280,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					.Append("\t\t},\r\n")
 					.Append($"\t\t.Flags = EPackageFlags(PKG_CompiledIn | 0x{(uint)flags:X8}),\r\n")
 					.Append($"\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(package.MetaData, UhtNames.TypeId, 0, ",)\r\n")
-					.Append($"\t\t.BodiesHash = 0x{(uint)bodiesHash:X8},\r\n")
+					.Append($"\t\t.BodiesHash = 0x{(uint)_bodiesHash:X8},\r\n")
 					.Append($"\t\t.DeclarationsHash = 0x{(uint)declarationsHash:X8},\r\n")
 					.Append("});\r\n")
 					.Append("\r\n");
@@ -310,7 +304,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.AppendArrayPtrLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
 				builder.AppendArrayCountLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
 				builder.Append("\t\t\tPKG_CompiledIn | ").Append($"0x{(uint)flags:X8}").Append(",\r\n");
-				builder.Append("\t\t\t").Append($"0x{(uint)bodiesHash:X8}").Append(",\r\n");
+				builder.Append("\t\t\t").Append($"0x{(uint)_bodiesHash:X8}").Append(",\r\n");
 				builder.Append("\t\t\t").Append($"0x{(uint)declarationsHash:X8}").Append(",\r\n");
 				builder.Append("\t\t\t").AppendMetaDataParams(package, UhtNames.TypeId).Append("\r\n");
 				builder.Append("\t\t};\r\n");
@@ -322,7 +316,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Do not change the Z_CompiledInDeferPackage_UPackage_ without changing LC_SymbolPatterns
 				builder.Append($"static FRegisterCompiledInInfo Z_CompiledInDeferPackage_UPackage_{package.StrippedName}({package.RegisteredSingletonName}")
 					.Append($", TEXT(\"{package.SourceName}\"), Z_Registration_Info_UPackage_{package.StrippedName}, CONSTRUCT_RELOAD_VERSION_INFO(FPackageReloadVersionInfo, ")
-					.Append($"0x{(uint)bodiesHash:X8}, 0x{(uint)declarationsHash:X8}").Append("));\r\n");
+					.Append($"0x{(uint)_bodiesHash:X8}, 0x{(uint)declarationsHash:X8}").Append("));\r\n");
 			});
 			return builder;
 		}

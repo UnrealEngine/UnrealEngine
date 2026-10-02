@@ -21,6 +21,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public static string RigVMExecuteContextParamName = "ExecuteContext";
 		public static string RigVMExecuteContextDeclaration = "FRigVMExtendedExecuteContext& RigVMExecuteContext";
 		private readonly UhtPreprocessorDefineFactory _defineFactory = new(linker.HeaderFile.ExpensiveFileID);
+		public override UhtExportTypeMode ExportTypeMode => UhtExportTypeMode.Declarations;
 
 		/// <summary>
 		/// For a given UE header file, generated the generated H file
@@ -50,52 +51,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
 
 				builder.AppendHFileReferences(HeaderFile.References);
-
-				foreach (UhtField field in HeaderFile.References.ExportTypes)
-				{
-					if (field is UhtEnum enumObj)
-					{
-						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, field.DefineScope);
-						AppendEnum(builder, enumObj);
-					}
-					else if (field is UhtScriptStruct scriptStruct)
-					{
-						if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
-						{
-							using UhtCodeBlockComment blockComment = new(builder, field);
-							using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, scriptStruct.DefineScope);
-							AppendScriptStruct(builder, scriptStruct);
-						}
-					}
-					else if (field is UhtPartial partial)
-					{
-						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, partial.DefineScope);
-						Appendpartial(builder, partial);
-					}
-					else if (field is UhtFunction function)
-					{
-					}
-					else if (field is UhtClass classObj)
-					{
-						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
-						{
-							{
-								using UhtCodeBlockComment blockComment = new(builder, field);
-								using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
-								AppendClass(builder, classObj);
-							}
-
-							if (classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
-							{
-								using UhtCodeBlockComment blockComment = new(builder, field, "Verse Interface Proxy");
-								using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
-								AppendNativeInterfaceVerseProxy(builder, classObj);
-							}
-						}
-					}
-				}
+				AppendExports(builder, HeaderFile.References);
 
 				builder.Append("\r\n");
 				builder.Append("#undef CURRENT_FILE_ID\r\n");
@@ -117,6 +73,44 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			ref UhtTypeInfo.HeaderInfo headerInfo = ref TypeInfo.Headers[HeaderFile.HeaderFileTypeIndex];
 			List<string> includesToAdd = headerInfo.Headers.AddHFileIncludes(Module, HeaderFile.References.ExportTypes, []);
 			builder.AppendIncludes(includesToAdd, headerInfo.IncludePath);
+		}
+
+		protected override void ExportEnum(StringBuilder builder, UhtEnum enumObj)
+		{
+			using UhtCodeBlockComment blockComment = new(builder, enumObj);
+			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, enumObj.DefineScope);
+			AppendEnum(builder, enumObj);
+		}
+
+		protected override void ExportScriptStruct(StringBuilder builder, UhtScriptStruct scriptStructObj)
+		{
+			if (scriptStructObj.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
+			{
+				using UhtCodeBlockComment blockComment = new(builder, scriptStructObj);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, scriptStructObj.DefineScope);
+				AppendScriptStruct(builder, scriptStructObj);
+			}
+		}
+
+		protected override void ExportPartial(StringBuilder builder, UhtPartial partialObj)
+		{
+			using UhtCodeBlockComment blockComment = new(builder, partialObj);
+			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, partialObj.DefineScope);
+			Appendpartial(builder, partialObj);
+		}
+
+		protected override void ExportClass(StringBuilder builder, UhtClass classObj)
+		{
+			using UhtCodeBlockComment blockComment = new(builder, classObj);
+			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+			AppendClass(builder, classObj);
+		}
+
+		protected override void ExportVerseInterfaceProxy(StringBuilder builder, UhtClass classObj)
+		{
+			using UhtCodeBlockComment blockComment = new(builder, classObj, "Verse Interface Proxy");
+			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+			AppendNativeInterfaceVerseProxy(builder, classObj);
 		}
 
 		private static StringBuilder AppendRigVmStructInfoDefine(StringBuilder builder, UhtScriptStruct scriptStruct)

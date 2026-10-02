@@ -14,7 +14,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// <summary>
 	/// Collection of all registrations for a specific package
 	/// </summary>
-	internal sealed class UhtRegistrations
+	internal sealed class UhtPackageRegistrations
 	{
 		public List<UhtEnum> Enumerations { get; } = [];
 		public List<UhtScriptStruct> ScriptStructs { get; } = [];
@@ -23,12 +23,36 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public List<UhtPartial> Partials { get; } = [];
 	}
 
+	internal sealed class UhtRegistrations
+	{
+		private readonly Dictionary<UhtPackage, UhtPackageRegistrations> _packageRegistrations = [];
+
+		public UhtPackageRegistrations GetOrAdd(UhtField fieldObj)
+		{
+			UhtPackage package = fieldObj.Package;
+			if (_packageRegistrations.TryGetValue(package, out UhtPackageRegistrations? registrations))
+			{
+				return registrations;
+			}
+			registrations = new();
+			_packageRegistrations.Add(package, registrations);
+			return registrations;
+		}
+
+		public UhtPackageRegistrations? TryGet(UhtPackage package)
+		{
+			return _packageRegistrations.TryGetValue(package, out UhtPackageRegistrations? registrations) ? registrations : null;
+		}
+	}
+
 	/// <summary>
 	/// Construct an instance of this generator object
 	/// </summary>
 	/// <param name="linker">Linker object with information about code generation</param>
 	internal sealed class UhtHeaderCodeGeneratorCppFile(UhtObjectLinker linker) : UhtHeaderCodeGenerator(linker)
 	{
+		private readonly UhtRegistrations _registrations = new();
+		public override UhtExportTypeMode ExportTypeMode => UhtExportTypeMode.Definitions;
 
 		/// <summary>
 		/// For a given UE header file, generated the generated H file
@@ -61,15 +85,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					""");
 
 				// Generate the code for all the exported types
-				Dictionary<UhtPackage, UhtRegistrations> packageRegistrations = [];
-				foreach (UhtField field in HeaderFile.References.ExportTypes)
-				{
-					AppendExportedField(builder, field, packageRegistrations);
-				}
+				AppendExports(builder, HeaderFile.References);
 
 				foreach (UhtPackage package in Module.Packages)
 				{
-					AppendPackageRegistration(builder, package, packageRegistrations);
+					AppendPackageRegistration(builder, package);
 				}
 
 				builder.AppendLinkingMacrosUndef(Session, HeaderFile.References.SortedReferenceModules);
@@ -107,85 +127,75 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 		}
 
-		private void AppendExportedField(StringBuilder builder, UhtField field, Dictionary<UhtPackage, UhtRegistrations> packageRegistrations)
+		protected override void ExportEnum(StringBuilder builder, UhtEnum enumObj)
 		{
-			if (field is UhtEnum enumObj)
+			using UhtCodeBlockComment blockComment = new(builder, enumObj);
+			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, enumObj.DefineScope);
+			AppendEnum(builder, enumObj);
+			_registrations.GetOrAdd(enumObj).Enumerations.Add(enumObj);
+		}
+
+		protected override void ExportScriptStruct(StringBuilder builder, UhtScriptStruct scriptStructObj)
+		{
+			using UhtCodeBlockComment blockComment = new(builder, scriptStructObj);
+			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, scriptStructObj.DefineScope);
+			AppendScriptStruct(builder, scriptStructObj);
+			if (scriptStructObj.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
 			{
-				using UhtCodeBlockComment blockComment = new(builder, field);
-				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, enumObj.DefineScope);
-				AppendEnum(builder, enumObj);
-				GetRegistrations(packageRegistrations, field).Enumerations.Add(enumObj);
-			}
-			else if (field is UhtScriptStruct scriptStruct)
-			{
-				using UhtCodeBlockComment blockComment = new(builder, field);
-				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, scriptStruct.DefineScope);
-				AppendScriptStruct(builder, scriptStruct);
-				if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
+				_registrations.GetOrAdd(scriptStructObj).ScriptStructs.Add(scriptStructObj);
+				if (scriptStructObj.RigVMStructInfo != null && scriptStructObj.RigVMStructInfo.Methods.Count > 0)
 				{
-					GetRegistrations(packageRegistrations, field).ScriptStructs.Add(scriptStruct);
-					if (scriptStruct.RigVMStructInfo != null && scriptStruct.RigVMStructInfo.Methods.Count > 0)
-					{
-						GetRegistrations(packageRegistrations, field).RigVMStructs.Add(scriptStruct);
-					}
+					_registrations.GetOrAdd(scriptStructObj).RigVMStructs.Add(scriptStructObj);
 				}
-				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Source);
 			}
-			else if (field is UhtPartial partial)
+			Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStructObj, UhtCodeGeneratorInjectionLocation.Source);
+		}
+
+		protected override void ExportPartial(StringBuilder builder, UhtPartial partialObj)
+		{
+			using UhtCodeBlockComment blockComment = new(builder, partialObj);
+			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, partialObj.DefineScope);
+			AppendPartial(builder, partialObj);
+			_registrations.GetOrAdd(partialObj).Partials.Add(partialObj);
+		}
+
+		protected override void ExportClass(StringBuilder builder, UhtClass classObj)
+		{
+			// Collect the functions to be exported
+			List<UhtFunction> sortedFunctions = [.. classObj.Functions];
+			sortedFunctions.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
+			UhtUsedDefineScopes<UhtFunction> functions = new(sortedFunctions);
+			using UhtDefineScopeAutoNexts<UhtFunction> functionNexts = new(Session, functions.Instances);
+
+			// Output any functions
+			for (int index = 0; index < functions.Instances.Count; index++)
 			{
-				using UhtCodeBlockComment blockComment = new(builder, field);
-				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, partial.DefineScope);
-				AppendPartial(builder, partial);
-				GetRegistrations(packageRegistrations, field).Partials.Add(partial);
+				AppendClassFunction(builder, classObj, functions.Instances[index], functionNexts.GetNexts(index));
 			}
-			else if (field is UhtFunction function)
+
 			{
-				// The functions contained in the export types includes the delegates defined at the
-				// package level AND any delegates defined inside a struct.
-				using UhtCodeBlockComment blockComment = new(builder, field);
-				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, function.DefineScope);
-				builder.AppendFunction(Linker, function, ReadOnlyMemory<UhtDefineScopeNext<UhtFunction>>.Empty, false, false);
-			}
-			else if (field is UhtClass classObj)
-			{
-				if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
-				{
-					// Collect the functions to be exported
-					List<UhtFunction> sortedFunctions = [.. classObj.Functions];
-					sortedFunctions.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
-					UhtUsedDefineScopes<UhtFunction> functions = new(sortedFunctions);
-					using UhtDefineScopeAutoNexts<UhtFunction> functionNexts = new(Session, functions.Instances);
-
-					// Output any functions
-					for (int index = 0; index < functions.Instances.Count; index++)
-					{
-						AppendClassFunction(builder, classObj, functions.Instances[index], functionNexts.GetNexts(index));
-					}
-
-					{
-						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
-						AppendClass(builder, classObj, functions, functionNexts.GetNexts(-1));
-						Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Source);
-						GetRegistrations(packageRegistrations, field).Classes.Add(classObj);
-					}
-
-					if (classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
-					{
-						using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
-						using UhtCodeBlockComment blockComment = new(builder, field, "Verse Interface Proxy Functions");
-						foreach (UhtClass baseClass in classObj.UniqueVerseInterfaces)
-						{
-							AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.InterfaceClass);
-						}
-					}
-				}
+				using UhtCodeBlockComment blockComment = new(builder, classObj);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+				AppendClass(builder, classObj, functions, functionNexts.GetNexts(-1));
+				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Source);
+				_registrations.GetOrAdd(classObj).Classes.Add(classObj);
 			}
 		}
 
-		private void AppendPackageRegistration(StringBuilder builder, UhtPackage package, Dictionary<UhtPackage, UhtRegistrations> packageRegistrations)
+		protected override void ExportVerseInterfaceProxy(StringBuilder builder, UhtClass classObj)
 		{
-			if (!packageRegistrations.TryGetValue(package, out UhtRegistrations? registrations))
+			using UhtCodeBlockComment blockComment = new(builder, classObj, "Verse Interface Proxy Functions");
+			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+			foreach (UhtClass baseClass in classObj.UniqueVerseInterfaces)
+			{
+				AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.InterfaceClass);
+			}
+		}
+
+		private void AppendPackageRegistration(StringBuilder builder, UhtPackage package)
+		{
+			UhtPackageRegistrations? registrations = _registrations.TryGet(package);
+			if (registrations == null)
 			{
 				return;
 			}
@@ -2373,18 +2383,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.VerseScopeName = TEXT("{{fieldObj.VerseName}}"),
 					};
 				""");
-		}
-
-		private static UhtRegistrations GetRegistrations(Dictionary<UhtPackage, UhtRegistrations> packageRegistrations, UhtField fieldObj)
-		{
-			UhtPackage package = fieldObj.Package;
-			if (packageRegistrations.TryGetValue(package, out UhtRegistrations? registrations))
-			{
-				return registrations;
-			}
-			registrations = new();
-			packageRegistrations.Add(package, registrations);
-			return registrations;
 		}
 	}
 
