@@ -65,6 +65,26 @@ struct FPSOPrecacheComponentData
 	}
 
 #if UE_WITH_PSO_PRECACHING
+	// Game thread only. Not part of Reset().
+	// Defers a precache requested before the owner's own PostLoad, which precaches again with the final state. Returns true if deferred.
+	bool DeferPSOPrecache(bool bCanDefer)
+	{
+		bPSOPrecacheDeferred = bCanDefer && !bPSOPrecacheDeferralStopped;
+		return bPSOPrecacheDeferred;
+	}
+
+	// Ends the deferral. Called at the start of the owner's PostLoad and at registration.
+	void StopDeferringPSOPrecache()
+	{
+		bPSOPrecacheDeferralStopped = true;
+	}
+
+	// True if a deferred precache was not replaced by a later one.
+	bool NeedsDeferredPSOPrecache() const
+	{
+		return bPSOPrecacheDeferred;
+	}
+
 	const TArray<FMaterialPSOPrecacheRequestID>& GetMaterialPSOPrecacheRequestIDs() const
 	{
 		return MaterialPSOPrecacheRequestIDs;
@@ -104,7 +124,13 @@ private:
 	EPSOPrecachePriority PSOPrecacheRequestPriority : 3 = EPSOPrecachePriority::Medium;
 	static_assert((int)EPSOPrecachePriority::Highest < 1 << 3);
 
-	int32 LatestPSOPrecacheJobSet : 28 = 0;
+	int32 LatestPSOPrecacheJobSet : 26 = 0;
+
+	/** Set when the owner's PostLoad starts or the owner is registered. Calls are not deferred after that. */
+	uint32 bPSOPrecacheDeferralStopped : 1 = false;
+
+	/** A precache was deferred and has not run yet */
+	uint32 bPSOPrecacheDeferred : 1 = false;
 
 	/** Cached array of material PSO requests which can be used to boost the priority */
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;

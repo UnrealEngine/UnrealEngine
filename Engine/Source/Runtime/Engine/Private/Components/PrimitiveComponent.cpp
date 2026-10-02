@@ -105,6 +105,18 @@ typedef TArray<const FOverlapInfo*, TInlineAllocator<8>> TInlineOverlapPointerAr
 
 DEFINE_LOG_CATEGORY_STATIC(LogPrimitiveComponent, Log, All);
 
+#if UE_WITH_PSO_PRECACHING
+static bool GPSOPrecacheDeferUntilPostLoad = true;
+static FAutoConsoleVariableRef CVarPSOPrecacheDeferUntilPostLoad(
+	TEXT("r.PSOPrecache.DeferUntilPostLoad"),
+	GPSOPrecacheDeferUntilPostLoad,
+	TEXT("Defer PrecachePSOs calls on a loaded primitive component until its own PostLoad, which precaches with the final state.\n")
+	TEXT("A deferred call that PostLoad does not replace runs at registration."),
+	ECVF_Default);
+
+CSV_DEFINE_CATEGORY(PSOPrecacheDeferral, true);
+#endif
+
 static int32 AlwaysCreatePhysicsStateConversionHackCVar = 0;
 static FAutoConsoleVariableRef CVarAlwaysCreatePhysicsStateConversionHack(
 	TEXT("p.AlwaysCreatePhysicsStateConversionHack"),
@@ -671,6 +683,17 @@ void UPrimitiveComponent::SendRenderTransform_Concurrent()
 void UPrimitiveComponent::OnRegister()
 {
 	Super::OnRegister();
+
+#if UE_WITH_PSO_PRECACHING
+	// Not every primitive precaches again in its own PostLoad; some only precache from setters or later.
+	// Run a deferred precache that nothing replaced, so the render state is never created without a request.
+	PSOPrecacheComponentData.StopDeferringPSOPrecache();
+	if (PSOPrecacheComponentData.NeedsDeferredPSOPrecache())
+	{
+		CSV_CUSTOM_STAT(PSOPrecacheDeferral, RanOnRegister, 1, ECsvCustomStatOp::Accumulate);
+		PrecachePSOs();
+	}
+#endif
 	
 	if (bCanEverAffectNavigation)
 	{
@@ -1840,6 +1863,10 @@ void UPrimitiveComponent::PostInitProperties()
 
 void UPrimitiveComponent::PostLoad()
 {
+#if UE_WITH_PSO_PRECACHING
+	PSOPrecacheComponentData.StopDeferringPSOPrecache();
+#endif
+
 	Super::PostLoad();
 	
 	// as temporary fix for the bug TTP 299926
@@ -5460,6 +5487,12 @@ void UPrimitiveComponent::PrecachePSOs()
 	// it's not deleted via garbage collection when PSO precaching is still busy. TStrongObjectPtr can only
 	// be constructed on the GameThread
 	if (!FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled())
+	{
+		return;
+	}
+
+	// An owner's PostLoad can set materials on a loaded component before the component's own PostLoad precaches them.
+	if (PSOPrecacheComponentData.DeferPSOPrecache(GPSOPrecacheDeferUntilPostLoad && HasAnyFlags(RF_WasLoaded)))
 	{
 		return;
 	}
