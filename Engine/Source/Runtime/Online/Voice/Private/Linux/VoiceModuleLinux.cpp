@@ -24,6 +24,7 @@ IVoiceCapture* CreateVoiceCaptureObject(const FString& DeviceName, int32 SampleR
 
 #include "VoiceCodecOpus.h"
 #include "Voice.h"
+#include "Linux/LinuxPlatformApplicationMisc.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_audio.h>
@@ -321,6 +322,7 @@ bool InitVoiceCapture()
 	// AudioMixerSDL may interfere with this
 	if (!SDL_WasInit(SDL_INIT_AUDIO))
 	{
+		FLinuxPlatformApplicationMisc::ApplySDLAudioDriverHint();
 		GVoiceCaptureNeedsToShutdownSDLAudio = SDL_InitSubSystem(SDL_INIT_AUDIO);
 		return GVoiceCaptureNeedsToShutdownSDLAudio;
 	}

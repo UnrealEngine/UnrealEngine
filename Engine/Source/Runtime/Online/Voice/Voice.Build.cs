@@ -60,6 +60,7 @@ public class Voice : ModuleRules
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) && !bDontNeedCapture)
 		{
+			PrivateDependencyModuleNames.Add("ApplicationCore");
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL3");
 		}
 

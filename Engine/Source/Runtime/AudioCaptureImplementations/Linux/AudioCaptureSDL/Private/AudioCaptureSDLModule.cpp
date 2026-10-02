@@ -7,6 +7,8 @@
 #include "Modules/ModuleManager.h"
 
 #if WITH_AUDIOCAPTURE_SDL
+#include "Linux/LinuxPlatformApplicationMisc.h"
+
 THIRD_PARTY_INCLUDES_START
 #include <SDL3/SDL.h>
 THIRD_PARTY_INCLUDES_END
@@ -39,6 +41,7 @@ namespace Audio
 			const bool bAlreadyInited = SDL_WasInit(SDL_INIT_AUDIO) != 0;
 			if (!bAlreadyInited)
 			{
+				FLinuxPlatformApplicationMisc::ApplySDLAudioDriverHint();
 				bOwnsSDLAudioSubsystem = SDL_InitSubSystem(SDL_INIT_AUDIO);
 				if (!bOwnsSDLAudioSubsystem)
 				{

@@ -15,6 +15,7 @@ public class AudioCaptureSDL : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) && Target.Type != TargetType.Server)
 		{
+			PrivateDependencyModuleNames.Add("ApplicationCore");
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL3");
 			PublicDefinitions.Add("WITH_AUDIOCAPTURE_SDL=1");
 			PublicDefinitions.Add("WITH_AUDIOCAPTURE=1");

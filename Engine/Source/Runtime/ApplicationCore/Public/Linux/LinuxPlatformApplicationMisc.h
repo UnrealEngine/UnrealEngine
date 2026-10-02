@@ -9,6 +9,15 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	static APPLICATIONCORE_API void PreInit();
 	static APPLICATIONCORE_API void Init();
 	static APPLICATIONCORE_API bool InitSDL();
+
+	/**
+	 * Hints SDL to use its 'dummy' audio driver when this process has no use for a real audio device (-RenderOffScreen,
+	 * null RHI, or audio rendering disabled), unless the user picked a driver through SDL_AUDIO_DRIVER / SDL_AUDIODRIVER.
+	 * SDL selects its audio driver once, on the first SDL_InitSubSystem(SDL_INIT_AUDIO) in the process, so call this
+	 * before every SDL_InitSubSystem(SDL_INIT_AUDIO).
+	 */
+	static APPLICATIONCORE_API void ApplySDLAudioDriverHint();
+
 	static APPLICATIONCORE_API void TearDown();
 	static APPLICATIONCORE_API void LoadPreInitModules();
 	static APPLICATIONCORE_API void LoadStartupModules();
