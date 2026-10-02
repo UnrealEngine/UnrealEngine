@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 		{
 			PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+			bAllowUETypesInNamespaces = true;
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{

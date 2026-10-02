@@ -14,8 +14,15 @@
 #include "UAF/AnimTree/UAFAnimTreeGraphEditorUtils.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Kismet2/CompilerResultsLog.h"
+#include "Misc/OutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/StringOutputDevice.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescUpgrade.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodes/UAFApplyAdditiveNode.h"
@@ -25,7 +32,11 @@
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
 #include "UAF/AnimNodes/UAFWritePoseToCacheNode.h"
 #include "UAFAnimTreeTestUtils.h"
+#include "UAFAnimTreeValidationTestTypes.h"
 #include "UObject/Package.h"
+#include "UObject/StructOnScope.h"
+
+#include <atomic>
 
 namespace UE::UAF::AnimNode::Tests
 {
@@ -260,6 +271,1007 @@ namespace UE::UAF::AnimNode::Tests
 		TestTrue(FString::Printf(TEXT("The compiled tree matches the original (%s)"), *CompareError), bMatches);
 
 		TestFalse(TEXT("Compiling clears the graph's modified flag"), Tree.Graph->bModifiedSinceCompile);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_DescriptorValidation, "Animation.AnimNext.Editor.AnimTree.DescriptorValidation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_DescriptorValidation::RunTest(const FString& InParameters)
+	{
+		// Builds a one node graph whose descriptor reports what the test asks for
+		auto MakeTree = [](FTestAnimTree& Tree, bool bReportError, bool bReportWarning)
+		{
+			FUAFValidationTestNodeDesc Desc;
+			Desc.bReportError = bReportError;
+			Desc.bReportWarning = bReportWarning;
+
+			UUAFAnimTreeEdGraphNode* Node = AddNode(*Tree.Graph, Desc);
+			Link(*Node, Tree.Graph->FindOutputNode()->GetInputPin());
+			return Node;
+		};
+
+		// A descriptor that reports nothing leaves the compile alone, and the compiler still asks it
+		{
+			FTestAnimTree Tree;
+			MakeTree(Tree, /*bReportError*/ false, /*bReportWarning*/ false);
+
+			FUAFValidationTestNodeDesc::NumValidateCalls = 0;
+
+			FCompilerResultsLog Log;
+			Log.SetSilentMode(true);
+
+			TestTrue(TEXT("A silent descriptor compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestEqual(TEXT("A silent descriptor reports nothing"), Log.NumErrors + Log.NumWarnings, 0);
+			TestEqual(TEXT("The compiler validates the node exactly once"), FUAFValidationTestNodeDesc::NumValidateCalls, 1);
+		}
+
+		// An error from a descriptor has to fail the compile, which is what stops a Control Rig node
+		// running a rig of the wrong kind
+		{
+			FTestAnimTree Tree;
+			UUAFAnimTreeEdGraphNode* Node = MakeTree(Tree, /*bReportError*/ true, /*bReportWarning*/ false);
+
+			FCompilerResultsLog Log;
+			Log.SetSilentMode(true);
+
+			TestFalse(TEXT("A descriptor error fails the compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestEqual(TEXT("The error reaches the log"), Log.NumErrors, 1);
+			TestEqual(TEXT("The error badges the node that reported it"), Node->GetCompilerMessages().Num(), 1);
+		}
+
+		// An error fails the compile but does not stop it, so one compile reports the errors of every node
+		{
+			FTestAnimTree Tree;
+
+			FUAFValidationTestNodeDesc Desc;
+			Desc.bReportError = true;
+
+			UUAFAnimTreeEdGraphNode* Blend = AddNode(*Tree.Graph, FUAFTwoWayBlendDesc());
+			UUAFAnimTreeEdGraphNode* First = AddNode(*Tree.Graph, Desc);
+			UUAFAnimTreeEdGraphNode* Second = AddNode(*Tree.Graph, Desc);
+			Link(*First, Blend->GetInputPin(GET_MEMBER_NAME_CHECKED(FUAFTwoWayBlendDesc, InputA)));
+			Link(*Second, Blend->GetInputPin(GET_MEMBER_NAME_CHECKED(FUAFTwoWayBlendDesc, InputB)));
+			Link(*Blend, Tree.Graph->FindOutputNode()->GetInputPin());
+
+			FCompilerResultsLog Log;
+			Log.SetSilentMode(true);
+
+			TestFalse(TEXT("Two descriptor errors fail the compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestEqual(TEXT("One compile reports the error of each node"), Log.NumErrors, 2);
+			TestEqual(TEXT("The first node is badged"), First->GetCompilerMessages().Num(), 1);
+			TestEqual(TEXT("The second node is badged"), Second->GetCompilerMessages().Num(), 1);
+		}
+
+		// A warning leaves the graph usable
+		{
+			FTestAnimTree Tree;
+			MakeTree(Tree, /*bReportError*/ false, /*bReportWarning*/ true);
+
+			FCompilerResultsLog Log;
+			Log.SetSilentMode(true);
+
+			TestTrue(TEXT("A descriptor warning still compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestEqual(TEXT("The warning reaches the log"), Log.NumWarnings, 1);
+		}
+
+		// A modifier gets asked like any other descriptor, and each node is asked once. A modifier wraps
+		// another descriptor, and validating the modifier must not validate what it wraps as well
+		{
+			FTestAnimTree Tree;
+
+			UUAFAnimTreeEdGraphNode* Modifier = AddNode(*Tree.Graph, FUAFValidationTestModifierDesc());
+			UUAFAnimTreeEdGraphNode* Child = AddNode(*Tree.Graph, FUAFValidationTestNodeDesc());
+			Link(*Child, Modifier->GetInputPin(GET_MEMBER_NAME_CHECKED(FUAFModifierAnimNodeDesc, Input)));
+			Link(*Modifier, Tree.Graph->FindOutputNode()->GetInputPin());
+
+			FUAFValidationTestModifierDesc::NumValidateCalls = 0;
+			FUAFValidationTestNodeDesc::NumValidateCalls = 0;
+
+			FCompilerResultsLog Log;
+			Log.SetSilentMode(true);
+
+			TestTrue(TEXT("A modifier above a silent descriptor compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestEqual(TEXT("The compiler validates the modifier itself"), FUAFValidationTestModifierDesc::NumValidateCalls, 1);
+			TestEqual(TEXT("The compiler validates what it wraps once, as its own node"), FUAFValidationTestNodeDesc::NumValidateCalls, 1);
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_DescriptorUpgrade, "Animation.AnimNext.Editor.AnimTree.DescriptorUpgrade", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_DescriptorUpgrade::RunTest(const FString& InParameters)
+	{
+		// The authored half. A graph node keeps its children as pin links, and the pins outlive a change of
+		// descriptor type, so a linked pin with no matching entry is what the upgrade reads
+		{
+			FTestAnimTree Tree;
+
+			FUAFUpgradeTestNodeDesc Desc;
+			UUAFAnimTreeEdGraphNode* Node = AddNode(*Tree.Graph, Desc);
+			UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+
+			// The old descriptor declared this pin. Create it by hand, because the current one does not
+			Node->CreatePin(EGPD_Input, UUAFAnimTreeEdGraphSchema::MakePosePinType(), FUAFUpgradeTestNodeDesc::OldInputPinName);
+			Link(*Leaf, Node->FindPin(FUAFUpgradeTestNodeDesc::OldInputPinName, EGPD_Input));
+
+			Node->UpgradeNodeData();
+
+			TestTrue(TEXT("A linked pin with no entry upgrades the descriptor"),
+				Node->NodeData.GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+
+			UEdGraphPin* InputPin = Node->FindPin(FUAFUpgradeTestNodeDesc::OldInputPinName, EGPD_Input);
+			TestTrue(TEXT("The link survives the upgrade"), InputPin != nullptr && InputPin->LinkedTo.Num() == 1);
+
+			// The replacement declares an entry of that name, so the pin is accounted for again
+			const TConstArrayView<FUAFChildNodeEntry> Entries = GetChildNodeEntries(Node->NodeData.GetScriptStruct());
+			TestTrue(TEXT("The replacement declares the entry the pin needs"),
+				Entries.ContainsByPredicate([](const FUAFChildNodeEntry& Entry) { return Entry.Name == FUAFUpgradeTestNodeDesc::OldInputPinName; }));
+		}
+
+		// An unconnected pin is not a reason to upgrade. Converting anyway would change every correct node
+		{
+			FTestAnimTree Tree;
+
+			FUAFUpgradeTestNodeDesc Desc;
+			UUAFAnimTreeEdGraphNode* Node = AddNode(*Tree.Graph, Desc);
+			Node->CreatePin(EGPD_Input, UUAFAnimTreeEdGraphSchema::MakePosePinType(), FUAFUpgradeTestNodeDesc::OldInputPinName);
+
+			Node->UpgradeNodeData();
+
+			TestTrue(TEXT("An unlinked pin leaves the descriptor alone"),
+				Node->NodeData.GetScriptStruct() == FUAFUpgradeTestNodeDesc::StaticStruct());
+		}
+
+		// A stale link is not a connection either. ReconstructNode drops it, so an upgrade that counted it would
+		// convert the node and then lose the input that caused the conversion
+		{
+			FTestAnimTree Tree;
+
+			FUAFUpgradeTestNodeDesc Desc;
+			UUAFAnimTreeEdGraphNode* Node = AddNode(*Tree.Graph, Desc);
+			UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+
+			Node->CreatePin(EGPD_Input, UUAFAnimTreeEdGraphSchema::MakePosePinType(), FUAFUpgradeTestNodeDesc::OldInputPinName);
+			Link(*Leaf, Node->FindPin(FUAFUpgradeTestNodeDesc::OldInputPinName, EGPD_Input));
+
+			// Take the pin out of its node and keep the link. RemovePin would break the link as well
+			UEdGraphPin* StalePin = Leaf->GetOutputPin();
+			Leaf->Pins.Remove(StalePin);
+
+			Node->UpgradeNodeData();
+
+			const bool bKeptType = Node->NodeData.GetScriptStruct() == FUAFUpgradeTestNodeDesc::StaticStruct();
+			TestTrue(TEXT("A stale link leaves the descriptor alone"), bKeptType);
+
+			// An upgrade reconstructs the node. That drops the link on the node's side and destroys the pin that
+			// this side names, so clear this side too
+			if (!bKeptType)
+			{
+				StalePin->LinkedTo.Reset();
+			}
+
+			// Give the pin back to its node, so the node frees it. Without an upgrade, the link points both ways again
+			Leaf->Pins.Add(StalePin);
+
+			if (bKeptType)
+			{
+				UEdGraphPin* InputPin = Node->FindPin(FUAFUpgradeTestNodeDesc::OldInputPinName, EGPD_Input);
+				TestTrue(TEXT("The restored link points both ways"),
+					InputPin != nullptr && InputPin->LinkedTo.Contains(StalePin) && StalePin->LinkedTo.Contains(InputPin));
+			}
+		}
+
+		// The baked half. A baked tree keeps its children on the descriptors, so the walk reaches a
+		// descriptor nested below the root
+		{
+			// A descriptor that carries its old input reports it without being asked about any pin
+			FUAFUpgradeTestNodeDesc OldDesc;
+			OldDesc.bHasDeprecatedInput = true;
+
+			FUAFTwoWayBlendDesc Root;
+			Root.InputA = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUpgradeTestNodeDesc>(OldDesc), {});
+			Root.InputB = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc()), {});
+
+			TInstancedStruct<FUAFAnimNodeDesc> Tree = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTwoWayBlendDesc>(Root);
+
+			TestTrue(TEXT("The walk reports a change"), UpgradeDescTree(Tree));
+
+			// Reading the baked node also proves the rebuild ran: the walk upgrades the authored base, and
+			// the baked node is regenerated from it
+			TestTrue(TEXT("The nested descriptor was upgraded"),
+				Tree.Get<FUAFTwoWayBlendDesc>().InputA.Get().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+			TestTrue(TEXT("Its sibling was left alone"),
+				Tree.Get<FUAFTwoWayBlendDesc>().InputB.Get().GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct());
+
+			// Running twice must be safe: an asset loads many times between saves
+			TestFalse(TEXT("A second walk changes nothing"), UpgradeDescTree(Tree));
+		}
+
+		// A descriptor with nothing to convert leaves the tree untouched
+		{
+			TInstancedStruct<FUAFAnimNodeDesc> Tree = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUpgradeTestNodeDesc>(FUAFUpgradeTestNodeDesc());
+
+			TestFalse(TEXT("Nothing to convert reports no change"), UpgradeDescTree(Tree));
+			TestTrue(TEXT("The descriptor keeps its type"), Tree.GetScriptStruct() == FUAFUpgradeTestNodeDesc::StaticStruct());
+		}
+
+		// A descriptor below a modifier converts in place. The upgrade must not reach the modifier, or the walk
+		// replaces the modifier with what the descriptor below it asked for
+		{
+			FUAFUpgradeTestNodeDesc OldDesc;
+			OldDesc.bHasDeprecatedInput = true;
+
+			FUAFScalePlayRateNodeDesc Modifier;
+			Modifier.Input = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUpgradeTestNodeDesc>(OldDesc);
+
+			TInstancedStruct<FUAFAnimNodeDesc> Tree = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFScalePlayRateNodeDesc>(Modifier);
+
+			TestTrue(TEXT("The walk reports a change"), UpgradeDescTree(Tree));
+
+			// Read the type before reading the struct: Get asserts on the wrong type, and a replaced
+			// modifier would take the test down with it rather than report
+			const bool bKeptType = Tree.GetScriptStruct() == FUAFScalePlayRateNodeDesc::StaticStruct();
+			TestTrue(TEXT("The modifier keeps its own type"), bKeptType);
+
+			if (bKeptType)
+			{
+				TestTrue(TEXT("The descriptor the modifier wraps was upgraded"),
+					Tree.Get<FUAFScalePlayRateNodeDesc>().Input.GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+			}
+		}
+
+		// Every node converts itself from PostLoad, and UpgradeNodeData walks nothing: an authored graph is
+		// a flat set of nodes, so reaching all of them depends on the engine calling PostLoad on each one
+		// rather than on a walk from the root. Two siblings are what distinguishes the two
+		{
+			FTestAnimTree Tree;
+
+			UUAFAnimTreeEdGraphNode* Blend = AddNode(*Tree.Graph, FUAFTwoWayBlendDesc());
+			UUAFAnimTreeEdGraphNode* FirstOld = AddNode(*Tree.Graph, FUAFUpgradeTestNodeDesc());
+			UUAFAnimTreeEdGraphNode* SecondOld = AddNode(*Tree.Graph, FUAFUpgradeTestNodeDesc());
+			UUAFAnimTreeEdGraphNode* FirstLeaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+			UUAFAnimTreeEdGraphNode* SecondLeaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+
+			// The old descriptor declared this pin on both nodes. Create them by hand, because the current
+			// type does not
+			FirstOld->CreatePin(EGPD_Input, UUAFAnimTreeEdGraphSchema::MakePosePinType(), FUAFUpgradeTestNodeDesc::OldInputPinName);
+			SecondOld->CreatePin(EGPD_Input, UUAFAnimTreeEdGraphSchema::MakePosePinType(), FUAFUpgradeTestNodeDesc::OldInputPinName);
+			Link(*FirstLeaf, FirstOld->FindPin(FUAFUpgradeTestNodeDesc::OldInputPinName, EGPD_Input));
+			Link(*SecondLeaf, SecondOld->FindPin(FUAFUpgradeTestNodeDesc::OldInputPinName, EGPD_Input));
+
+			Link(*FirstOld, Blend->GetInputPin(GET_MEMBER_NAME_CHECKED(FUAFTwoWayBlendDesc, InputA)));
+			Link(*SecondOld, Blend->GetInputPin(GET_MEMBER_NAME_CHECKED(FUAFTwoWayBlendDesc, InputB)));
+			Link(*Blend, Tree.Graph->FindOutputNode()->GetInputPin());
+
+			// PostLoad rather than UpgradeNodeData: the call from the load path is what has no other coverage
+			for (UEdGraphNode* Node : Tree.Graph->Nodes)
+			{
+				Node->PostLoad();
+			}
+
+			TestTrue(TEXT("A node below the root upgrades from its own PostLoad"),
+				FirstOld->NodeData.GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+			TestTrue(TEXT("So does its sibling, which no walk from the root would reach twice"),
+				SecondOld->NodeData.GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+			TestTrue(TEXT("A node whose descriptor asks for no upgrade keeps its type"),
+				Blend->NodeData.GetScriptStruct() == FUAFTwoWayBlendDesc::StaticStruct());
+			TestTrue(TEXT("A leaf keeps its type"),
+				FirstLeaf->NodeData.GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct());
+		}
+
+		// FUAFAnimNodeDescEx converts from its own serialization, which is what reaches a descriptor stored outside an
+		// anim tree: a chooser result, a State Tree task, a layer, a system factory asset, a Run Anim Node pin default.
+		// Binary load goes through PostSerialize
+		{
+			FUAFUpgradeTestNodeDesc OldDesc;
+			OldDesc.bHasDeprecatedInput = true;
+
+			FUAFAnimNodeDescEx DescEx;
+			DescEx.SetBase(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUpgradeTestNodeDesc>(OldDesc));
+
+			TestTrue(TEXT("The stored descriptor starts out old"),
+				DescEx.GetBase().GetScriptStruct() == FUAFUpgradeTestNodeDesc::StaticStruct());
+
+			// An empty reader is enough: PostSerialize only asks the archive whether it is loading
+			TArray<uint8> Bytes;
+			FMemoryReader Reader(Bytes);
+			DescEx.PostSerialize(Reader);
+
+			TestTrue(TEXT("PostSerialize converts the stored descriptor"),
+				DescEx.GetBase().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+
+			// The baked node is what the runtime reads, so the rebuild has to see the replacement
+			TestTrue(TEXT("The baked node is rebuilt from the replacement"),
+				DescEx.Get().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+		}
+
+		// A RigVM graph keeps a pin default as text, so that path runs through ImportTextItem instead
+		{
+			FUAFUpgradeTestNodeDesc OldDesc;
+			OldDesc.bHasDeprecatedInput = true;
+
+			FUAFAnimNodeDescEx Source;
+			Source.SetBase(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUpgradeTestNodeDesc>(OldDesc));
+
+			FString Text;
+			FUAFAnimNodeDescEx::StaticStruct()->ExportText(Text, &Source, &Source, nullptr, PPF_None, nullptr);
+
+			FUAFAnimNodeDescEx Imported;
+			const TCHAR* Buffer = *Text;
+			FStringOutputDevice ImportErrors;
+			TestTrue(TEXT("The pin default text imports"), Imported.ImportTextItem(Buffer, PPF_None, nullptr, &ImportErrors));
+			TestTrue(TEXT("The pin default import consumes the whole text"), Buffer != nullptr && *Buffer == TCHAR('\0'));
+
+			TestTrue(TEXT("Text import converts the stored descriptor"),
+				Imported.GetBase().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+
+			// A conversion skips the Refresh at the end of ImportTextItem, so the baked node depends on the rebuild in
+			// the upgrade
+			TestTrue(TEXT("Text import rebuilds the baked node from the replacement"),
+				Imported.Get().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_UpgradeSlotType, "Animation.AnimNext.Editor.AnimTree.UpgradeSlotType", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_UpgradeSlotType::RunTest(const FString& InParameters)
+	{
+		// The declared type of the slot decides what an upgrade can store there. The base of a FUAFAnimNodeDescEx
+		// holds any descriptor, so a modifier stored there can upgrade to a non-modifier
+		{
+			FUAFAnimNodeDescEx DescEx;
+			DescEx.SetBase(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFModifierToLeafUpgradeTestDesc>(FUAFModifierToLeafUpgradeTestDesc()));
+
+			TestTrue(TEXT("A modifier base that upgrades to a non-modifier reports a change"), UpgradeDescEx(DescEx));
+			TestTrue(TEXT("The base holds the non-modifier"),
+				DescEx.GetBase().GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct());
+			TestTrue(TEXT("The baked node is rebuilt from the non-modifier"),
+				DescEx.Get().GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct());
+		}
+
+		// A modifier list holds modifiers only, so it keeps the modifier, and the ensure reports the upgrade
+		{
+			// An ensure fires once per session, so ignore its lines instead of requiring them. The walk is a template,
+			// and each instantiation has its own ensure, so the child entry block below can fire it again. One line
+			// names the file and one line gives the message. The other lines are the banner, the stack, and blank
+			// separators. These patterns cover the whole test
+			AddExpectedError(TEXT("UAFAnimNodeDescUpgrade.cpp"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedError(TEXT("upgraded to 'UAFSequencePlayerNodeDesc'"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedError(TEXT("^(LogOutputDevice:)?\\s*(Stack:)?\\s*$"), EAutomationExpectedErrorFlags::Contains, -1);
+
+			TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>> Modifiers;
+			Modifiers.Add(TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFModifierToLeafUpgradeTestDesc>());
+
+			TestFalse(TEXT("A modifier list refuses a non-modifier"), UpgradeModifierList(Modifiers));
+			TestTrue(TEXT("The modifier list keeps the modifier"),
+				Modifiers.Num() == 1 && Modifiers[0].GetScriptStruct() == FUAFModifierToLeafUpgradeTestDesc::StaticStruct());
+		}
+
+		// A child entry declared as TInstancedStruct<FUAFModifierAnimNodeDesc> holds modifiers only, the same as a
+		// modifier list. The ensure may already have fired in an earlier run, so only the result tells the check ran
+		{
+			FUAFModifierSlotTestNodeDesc Desc;
+			Desc.Modifier = TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFModifierToLeafUpgradeTestDesc>();
+
+			TInstancedStruct<FUAFAnimNodeDesc> Tree = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFModifierSlotTestNodeDesc>(Desc);
+
+			TestFalse(TEXT("A modifier child entry refuses a non-modifier"), UpgradeDescTree(Tree));
+			TestTrue(TEXT("The modifier child entry keeps the modifier"),
+				Tree.Get<FUAFModifierSlotTestNodeDesc>().Modifier.GetScriptStruct() == FUAFModifierToLeafUpgradeTestDesc::StaticStruct());
+		}
+
+		// The same child entry accepts a replacement that is a modifier, and stores it in place
+		{
+			FUAFModifierSlotTestNodeDesc Desc;
+			Desc.Modifier = TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFUpgradeTestModifierDesc>();
+
+			TInstancedStruct<FUAFAnimNodeDesc> Tree = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFModifierSlotTestNodeDesc>(Desc);
+
+			TestTrue(TEXT("A modifier child entry accepts a modifier"), UpgradeDescTree(Tree));
+			TestTrue(TEXT("The modifier child entry holds the replacement"),
+				Tree.Get<FUAFModifierSlotTestNodeDesc>().Modifier.GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+		}
+
+		return true;
+	}
+
+	/**
+	 * Counts the log lines that contain Pattern while it is in scope.
+	 *
+	 * An expected message can require a count of one or more, but not zero, so a test that must prove a warning
+	 * stays out of the log counts the lines itself.
+	 */
+	class FScopedLogLineCounter : public FOutputDevice
+	{
+	public:
+		explicit FScopedLogLineCounter(const TCHAR* InPattern)
+			: Pattern(InPattern)
+		{
+			GLog->AddOutputDevice(this);
+		}
+
+		virtual ~FScopedLogLineCounter() override
+		{
+			GLog->RemoveOutputDevice(this);
+		}
+
+		int32 GetCount() const
+		{
+			return Count.load();
+		}
+
+		virtual bool CanBeUsedOnAnyThread() const override
+		{
+			return true;
+		}
+
+		// The redirector calls a device that allows multiple threads directly on the logging thread, without
+		// buffering, so a line is counted before the log call returns
+		virtual bool CanBeUsedOnMultipleThreads() const override
+		{
+			return true;
+		}
+
+		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			if (FCString::Strstr(Message, Pattern) != nullptr)
+			{
+				Count++;
+			}
+		}
+
+	private:
+		const TCHAR* Pattern = nullptr;
+		std::atomic<int32> Count = 0;
+	};
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_UpgradeDroppedLink, "Animation.AnimNext.Editor.AnimTree.UpgradeDroppedLink", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_UpgradeDroppedLink::RunTest(const FString& InParameters)
+	{
+		// A node that upgrades to a descriptor with no input for a linked pin loses that link. The warning on the node
+		// goes away at the next compile, so the upgrade must also write the loss to the log
+		{
+			FTestAnimTree Tree;
+
+			UUAFAnimTreeEdGraphNode* Node = AddNode(*Tree.Graph, FUAFModifierToLeafUpgradeTestDesc());
+			UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+			Link(*Leaf, Node->GetInputPin(GET_MEMBER_NAME_CHECKED(FUAFModifierAnimNodeDesc, Input)));
+			Link(*Node, Tree.Graph->FindOutputNode()->GetInputPin());
+
+			AddExpectedMessagePlain(TEXT("dropped the connection on input 'Input'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+			// Also proves that the counter sees the warning, so a count of zero below means something
+			FScopedLogLineCounter DroppedLinkLines(TEXT("dropped the connection"));
+
+			Node->PostLoad();
+
+			TestTrue(TEXT("The node upgrades to a descriptor with no input"),
+				Node->NodeData.GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct());
+			TestTrue(TEXT("The link from the leaf is gone"), Leaf->GetOutputPin()->LinkedTo.IsEmpty());
+			TestEqual(TEXT("A dropped link logs one warning"), DroppedLinkLines.GetCount(), 1);
+		}
+
+		// ReconstructNode moves the link of a single renamed input to the single free input. That link is kept, so
+		// the upgrade logs nothing
+		{
+			FTestAnimTree Tree;
+
+			FUAFUpgradeTestNodeDesc OldDesc;
+			OldDesc.bHasDeprecatedInput = true;
+
+			UUAFAnimTreeEdGraphNode* Node = AddNode(*Tree.Graph, OldDesc);
+			UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+
+			// A pin name the replacement does not declare, so the link survives only through the rename
+			const FName RenamedPinName(TEXT("OldPose"));
+			Node->CreatePin(EGPD_Input, UUAFAnimTreeEdGraphSchema::MakePosePinType(), RenamedPinName);
+			Link(*Leaf, Node->FindPin(RenamedPinName, EGPD_Input));
+			Link(*Node, Tree.Graph->FindOutputNode()->GetInputPin());
+
+			FScopedLogLineCounter DroppedLinkLines(TEXT("dropped the connection"));
+
+			Node->PostLoad();
+
+			const UEdGraphPin* InputPin = Node->GetInputPin(GET_MEMBER_NAME_CHECKED(FUAFModifierAnimNodeDesc, Input));
+			TestTrue(TEXT("The node upgrades to a descriptor with one input"),
+				Node->NodeData.GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+			TestTrue(TEXT("The link moves to the new input"),
+				InputPin != nullptr && InputPin->LinkedTo.Contains(Leaf->GetOutputPin()));
+			TestEqual(TEXT("A kept link logs no warning"), DroppedLinkLines.GetCount(), 0);
+		}
+
+		// One output feeds two inputs of the node. The schema refuses that, but an old or pasted graph can hold it.
+		// The replacement keeps the input it still declares and drops the other, and the drop must still be logged
+		// although the output keeps a link to the node
+		{
+			FTestAnimTree Tree;
+
+			FUAFUpgradeTestNodeDesc OldDesc;
+			OldDesc.bHasDeprecatedInput = true;
+
+			UUAFAnimTreeEdGraphNode* Node = AddNode(*Tree.Graph, OldDesc);
+			UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+
+			// The replacement declares Input, so that link stays. It declares nothing for OldPose, and Input is no
+			// longer free when the reconstruct looks for a pin to move OldPose to
+			const FName KeptPinName = GET_MEMBER_NAME_CHECKED(FUAFModifierAnimNodeDesc, Input);
+			const FName DroppedPinName(TEXT("OldPose"));
+			Node->CreatePin(EGPD_Input, UUAFAnimTreeEdGraphSchema::MakePosePinType(), KeptPinName);
+			Node->CreatePin(EGPD_Input, UUAFAnimTreeEdGraphSchema::MakePosePinType(), DroppedPinName);
+			Link(*Leaf, Node->FindPin(KeptPinName, EGPD_Input));
+			Link(*Leaf, Node->FindPin(DroppedPinName, EGPD_Input));
+			Link(*Node, Tree.Graph->FindOutputNode()->GetInputPin());
+
+			AddExpectedMessagePlain(TEXT("dropped the connection on input 'OldPose'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+			FScopedLogLineCounter DroppedLinkLines(TEXT("dropped the connection"));
+
+			Node->PostLoad();
+
+			const UEdGraphPin* InputPin = Node->GetInputPin(KeptPinName);
+			TestTrue(TEXT("The input the replacement declares keeps its link"),
+				InputPin != nullptr && InputPin->LinkedTo.Contains(Leaf->GetOutputPin()));
+			TestEqual(TEXT("The output keeps one link to the node"), Leaf->GetOutputPin()->LinkedTo.Num(), 1);
+			TestEqual(TEXT("The dropped link of a shared output logs one warning"), DroppedLinkLines.GetCount(), 1);
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_ModifierUpgradeInPlace, "Animation.AnimNext.Editor.AnimTree.ModifierUpgradeInPlace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_ModifierUpgradeInPlace::RunTest(const FString& InParameters)
+	{
+		// The walk runs on every editor load and text import of every modifier list, and almost always finds nothing to
+		// convert. That case must not copy a modifier, or the subtree the modifier holds
+		{
+			TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>> Modifiers;
+			Modifiers.Add(TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFCopyCountTestModifierDesc>());
+
+			FUAFCopyCountTestModifierDesc::NumCopies = 0;
+
+			TestFalse(TEXT("A modifier list with nothing to convert reports no change"), UpgradeModifierList(Modifiers));
+			TestEqual(TEXT("A modifier list with nothing to convert copies no modifier"), FUAFCopyCountTestModifierDesc::NumCopies, 0);
+		}
+
+		// The same for the modifiers of a FUAFAnimNodeDescEx
+		{
+			FUAFAnimNodeDescEx DescEx = FUAFAnimNodeDescEx::Make(
+				TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc()),
+				{ TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFCopyCountTestModifierDesc>() });
+
+			FUAFCopyCountTestModifierDesc::NumCopies = 0;
+
+			TestFalse(TEXT("A FUAFAnimNodeDescEx with nothing to convert reports no change"), UpgradeDescEx(DescEx));
+			TestEqual(TEXT("A FUAFAnimNodeDescEx with nothing to convert copies no modifier"), FUAFCopyCountTestModifierDesc::NumCopies, 0);
+		}
+
+		// A modifier in the list of a FUAFAnimNodeDescEx converts where it is, and the baked node wraps the base in
+		// the replacement
+		{
+			FUAFAnimNodeDescEx DescEx = FUAFAnimNodeDescEx::Make(
+				TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc()),
+				{ TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFUpgradeTestModifierDesc>() });
+
+			TestTrue(TEXT("A listed modifier of a FUAFAnimNodeDescEx reports a change"), UpgradeDescEx(DescEx));
+			TestTrue(TEXT("The listed modifier of a FUAFAnimNodeDescEx was upgraded"),
+				DescEx.GetModifiers().Num() == 1 && DescEx.GetModifiers()[0].GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+
+			// Read the type before reading the struct: Get asserts on the wrong type
+			const bool bBakedIsReplacement = DescEx.Get().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct();
+			TestTrue(TEXT("The baked node is the replacement modifier"), bBakedIsReplacement);
+
+			if (bBakedIsReplacement)
+			{
+				TestTrue(TEXT("The replacement modifier wraps the base"),
+					DescEx.Get().Get<FUAFUpgradedTestNodeDesc>().Input.GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct());
+			}
+		}
+
+		// A load that converts bakes once. Every bake copies every modifier, so one SetBase gives the cost of one bake
+		{
+			FUAFAnimNodeDescEx DescEx = FUAFAnimNodeDescEx::Make(
+				TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc()),
+				{ TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFCopyCountTestModifierDesc>() });
+
+			FUAFUpgradeTestNodeDesc OldDesc;
+			OldDesc.bHasDeprecatedInput = true;
+
+			FUAFCopyCountTestModifierDesc::NumCopies = 0;
+			DescEx.SetBase(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUpgradeTestNodeDesc>(OldDesc));
+			const int32 NumCopiesPerBake = FUAFCopyCountTestModifierDesc::NumCopies;
+
+			// An empty reader is enough: PostSerialize only asks the archive whether it is loading
+			TArray<uint8> Bytes;
+			FMemoryReader Reader(Bytes);
+
+			FUAFCopyCountTestModifierDesc::NumCopies = 0;
+			DescEx.PostSerialize(Reader);
+
+			TestTrue(TEXT("A bake copies the modifier"), NumCopiesPerBake > 0);
+			TestTrue(TEXT("PostSerialize converts the stored descriptor"),
+				DescEx.GetBase().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+			TestEqual(TEXT("A load that converts bakes once"), FUAFCopyCountTestModifierDesc::NumCopies, NumCopiesPerBake);
+		}
+
+		// The walk works in the modifier itself, so a child that the modifier holds converts where it is
+		{
+			FUAFUpgradeTestNodeDesc OldDesc;
+			OldDesc.bHasDeprecatedInput = true;
+
+			FUAFScalePlayRateNodeDesc Modifier;
+			Modifier.Input = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUpgradeTestNodeDesc>(OldDesc);
+
+			TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>> Modifiers;
+			Modifiers.Add(TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFScalePlayRateNodeDesc>(Modifier));
+
+			TestTrue(TEXT("A child below a listed modifier reports a change"), UpgradeModifierList(Modifiers));
+
+			// Read the type before reading the struct: Get asserts on the wrong type
+			const bool bKeptType = Modifiers.Num() == 1 && Modifiers[0].GetScriptStruct() == FUAFScalePlayRateNodeDesc::StaticStruct();
+			TestTrue(TEXT("The listed modifier keeps its own type"), bKeptType);
+
+			if (bKeptType)
+			{
+				TestTrue(TEXT("The child below the listed modifier was upgraded"),
+					Modifiers[0].Get<FUAFScalePlayRateNodeDesc>().Input.GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+			}
+		}
+
+		return true;
+	}
+
+	/** A FUAFAnimNodeDescEx holding a descriptor that asks to be replaced. */
+	static FUAFAnimNodeDescEx MakeDescExAwaitingUpgrade()
+	{
+		FUAFUpgradeTestNodeDesc OldDesc;
+		OldDesc.bHasDeprecatedInput = true;
+
+		FUAFAnimNodeDescEx DescEx;
+		DescEx.SetBase(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUpgradeTestNodeDesc>(OldDesc));
+		return DescEx;
+	}
+
+	/** One container that stores a descriptor, named by path rather than by C++ type. */
+	struct FDescContainer
+	{
+		const TCHAR* StructPath = nullptr;
+		const TCHAR* PropertyName = nullptr;
+	};
+
+	/**
+	 * The FUAFAnimNodeDescEx property Container names, or null with a reason.
+	 *
+	 * Reflection rather than the C++ type on purpose. These structs live in modules this one does not link, and their
+	 * virtuals are not exported, so naming them in C++ would not link even with the dependency added. Reaching them by
+	 * path also means a new container costs one row here.
+	 */
+	static const FStructProperty* FindDescProperty(const FDescContainer& Container, UScriptStruct*& OutStruct, FString& OutError)
+	{
+		OutStruct = FindObject<UScriptStruct>(nullptr, Container.StructPath);
+		if (OutStruct == nullptr)
+		{
+			OutError = FString::Printf(TEXT("%s is not loaded, so this container is not covered"), Container.StructPath);
+			return nullptr;
+		}
+
+		const FStructProperty* DescProperty = CastField<FStructProperty>(OutStruct->FindPropertyByName(Container.PropertyName));
+		if (DescProperty == nullptr || DescProperty->Struct != FUAFAnimNodeDescEx::StaticStruct())
+		{
+			OutError = FString::Printf(TEXT("%s has no FUAFAnimNodeDescEx property named %s"), Container.StructPath, Container.PropertyName);
+			return nullptr;
+		}
+
+		return DescProperty;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_ContainerUpgrade, "Animation.AnimNext.Editor.AnimTree.ContainerUpgrade", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_ContainerUpgrade::RunTest(const FString& InParameters)
+	{
+		// Containers that store a descriptor without going through the anim tree graph. Each is converted by
+		// FUAFAnimNodeDescEx's own serialization or not at all
+		const FDescContainer Containers[] =
+		{
+			{ TEXT("/Script/UAFChooser.AnimNodeResult"), TEXT("NodeData") },
+			{ TEXT("/Script/UAFAnimNode.RigUnit_RunAnimNode_v2"), TEXT("AnimNode") },
+			{ TEXT("/Script/UAFAnimNode.RigUnit_RunAnimNode_v1"), TEXT("AnimNode") },
+			{ TEXT("/Script/UAFAnimNode.UAFSystemFactoryAsset_AnimNode"), TEXT("Node") },
+			{ TEXT("/Script/UAFAnimNode.UAFRunAnimNodeData"), TEXT("Node") },
+			{ TEXT("/Script/UAFStateTree.UAFAnimationTask"), TEXT("AnimNode") },
+			{ TEXT("/Script/UAFStateTree.AnimNextStateTreeGraphInstanceTask"), TEXT("NodeDesc") },
+			{ TEXT("/Script/UAFLayering.UAFDefaultLayerNodeDesc"), TEXT("Content") },
+			{ TEXT("/Script/UAFLayering.UAFLayerConfig"), TEXT("BaseNodeDesc") },
+			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFLayerAssetProvider"), TEXT("LayerAssetAnimNodeDesc") },
+			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFLayerContentProviderWithInput"), TEXT("CustomInputPose") },
+		};
+
+		// A saved asset reaches the descriptor through tagged property serialization, which a direct PostSerialize
+		// call cannot prove: the nested struct has to be visited for its hook to run at all
+		for (const FDescContainer& Container : Containers)
+		{
+			UScriptStruct* ContainerStruct = nullptr;
+			FString Error;
+			const FStructProperty* DescProperty = FindDescProperty(Container, ContainerStruct, Error);
+			if (DescProperty == nullptr)
+			{
+				AddError(Error);
+				continue;
+			}
+
+			FStructOnScope Saved(ContainerStruct);
+			*DescProperty->ContainerPtrToValuePtr<FUAFAnimNodeDescEx>(Saved.GetStructMemory()) = MakeDescExAwaitingUpgrade();
+
+			// A proxy that writes object references as path strings. A descriptor lives in a TInstancedStruct,
+			// which serializes its UScriptStruct pointer, and a plain memory archive refuses that
+			TArray<uint8> Bytes;
+			{
+				FMemoryWriter Writer(Bytes);
+				FObjectAndNameAsStringProxyArchive SaveProxy(Writer, /*bInLoadIfFindFails*/ false);
+				ContainerStruct->SerializeItem(SaveProxy, Saved.GetStructMemory(), nullptr);
+			}
+
+			FStructOnScope Loaded(ContainerStruct);
+			FMemoryReader Reader(Bytes);
+			FObjectAndNameAsStringProxyArchive LoadProxy(Reader, /*bInLoadIfFindFails*/ false);
+			ContainerStruct->SerializeItem(LoadProxy, Loaded.GetStructMemory(), nullptr);
+
+			const FUAFAnimNodeDescEx& LoadedDescEx = *DescProperty->ContainerPtrToValuePtr<FUAFAnimNodeDescEx>(Loaded.GetStructMemory());
+
+			TestTrue(FString::Printf(TEXT("Loading %s converts the descriptor it holds"), Container.StructPath),
+				LoadedDescEx.GetBase().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+			TestTrue(FString::Printf(TEXT("Loading %s rebuilds its baked node from the replacement"), Container.StructPath),
+				LoadedDescEx.Get().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+		}
+
+		// Layer providers that keep a list of modifiers outside any FUAFAnimNodeDescEx. Each converts that list from
+		// its own serialization
+		const FDescContainer ModifierLists[] =
+		{
+			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFCachedPoseProvider"), TEXT("ModifierNodes") },
+			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFExternalPoseProvider"), TEXT("ModifierNodes") },
+		};
+
+		using FModifierList = TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>;
+
+		for (const FDescContainer& Container : ModifierLists)
+		{
+			UScriptStruct* ContainerStruct = FindObject<UScriptStruct>(nullptr, Container.StructPath);
+			const FArrayProperty* ListProperty = ContainerStruct != nullptr ? CastField<FArrayProperty>(ContainerStruct->FindPropertyByName(Container.PropertyName)) : nullptr;
+			if (ListProperty == nullptr)
+			{
+				AddError(FString::Printf(TEXT("%s has no modifier list named %s, so this container is not covered"), Container.StructPath, Container.PropertyName));
+				continue;
+			}
+
+			auto IsListUpgraded = [ListProperty](const FStructOnScope& Scope)
+				{
+					const FModifierList& List = *ListProperty->ContainerPtrToValuePtr<FModifierList>(Scope.GetStructMemory());
+					return List.Num() == 1 && List[0].GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct();
+				};
+
+			FStructOnScope Saved(ContainerStruct);
+			ListProperty->ContainerPtrToValuePtr<FModifierList>(Saved.GetStructMemory())->Add(TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFUpgradeTestModifierDesc>());
+
+			TArray<uint8> Bytes;
+			{
+				FMemoryWriter Writer(Bytes);
+				FObjectAndNameAsStringProxyArchive SaveProxy(Writer, /*bInLoadIfFindFails*/ false);
+				ContainerStruct->SerializeItem(SaveProxy, Saved.GetStructMemory(), nullptr);
+			}
+
+			FStructOnScope Loaded(ContainerStruct);
+			FMemoryReader Reader(Bytes);
+			FObjectAndNameAsStringProxyArchive LoadProxy(Reader, /*bInLoadIfFindFails*/ false);
+			ContainerStruct->SerializeItem(LoadProxy, Loaded.GetStructMemory(), nullptr);
+
+			TestTrue(FString::Printf(TEXT("Loading %s converts its modifier list"), Container.StructPath), IsListUpgraded(Loaded));
+
+			// Text is the copy and paste path for a provider
+			FString Text;
+			ContainerStruct->ExportText(Text, Saved.GetStructMemory(), Saved.GetStructMemory(), nullptr, PPF_None, nullptr);
+
+			FStructOnScope Imported(ContainerStruct);
+			FStringOutputDevice ImportErrors;
+			ContainerStruct->ImportText(*Text, Imported.GetStructMemory(), nullptr, PPF_None, &ImportErrors, ContainerStruct->GetName());
+
+			TestTrue(FString::Printf(TEXT("%s imports without error"), Container.StructPath), ImportErrors.IsEmpty());
+			TestTrue(FString::Printf(TEXT("Importing %s converts its modifier list"), Container.StructPath), IsListUpgraded(Imported));
+		}
+
+		// Run Anim Node keeps its descriptor as a RigVM pin default, which a graph stores as text. Text is therefore
+		// the load path for that container, and it runs through ImportTextItem rather than PostSerialize
+		{
+			const FDescContainer RunAnimNode = { TEXT("/Script/UAFAnimNode.RigUnit_RunAnimNode_v2"), TEXT("AnimNode") };
+
+			UScriptStruct* ContainerStruct = nullptr;
+			FString Error;
+			const FStructProperty* DescProperty = FindDescProperty(RunAnimNode, ContainerStruct, Error);
+			if (DescProperty == nullptr)
+			{
+				AddError(Error);
+				return false;
+			}
+
+			FStructOnScope Source(ContainerStruct);
+			*DescProperty->ContainerPtrToValuePtr<FUAFAnimNodeDescEx>(Source.GetStructMemory()) = MakeDescExAwaitingUpgrade();
+
+			FString PinDefault;
+			ContainerStruct->ExportText(PinDefault, Source.GetStructMemory(), Source.GetStructMemory(), nullptr, PPF_None, nullptr);
+
+			FStructOnScope Imported(ContainerStruct);
+			FStringOutputDevice ImportErrors;
+			ContainerStruct->ImportText(*PinDefault, Imported.GetStructMemory(), nullptr, PPF_None, &ImportErrors, ContainerStruct->GetName());
+
+			const FUAFAnimNodeDescEx& ImportedDescEx = *DescProperty->ContainerPtrToValuePtr<FUAFAnimNodeDescEx>(Imported.GetStructMemory());
+
+			TestTrue(TEXT("The Run Anim Node pin default imports without error"), ImportErrors.IsEmpty());
+			TestTrue(TEXT("Importing a Run Anim Node pin default converts the descriptor it holds"),
+				ImportedDescEx.GetBase().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+			TestTrue(TEXT("Importing a Run Anim Node pin default rebuilds its baked node from the replacement"),
+				ImportedDescEx.Get().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct());
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_NestedUpgradeAskedOnce, "Animation.AnimNext.Editor.AnimTree.NestedUpgradeAskedOnce", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_NestedUpgradeAskedOnce::RunTest(const FString& InParameters)
+	{
+		// Every FUAFAnimNodeDescEx runs the upgrade from its own serialization, innermost first. A parent that walked
+		// into a nested FUAFAnimNodeDescEx again would ask its replacement too, so a replacement that is itself
+		// upgradable would convert a different number of times depending on its depth. The chained descriptor shows
+		// the difference: asked once it becomes a FUAFUpgradeTestNodeDesc, asked twice a FUAFUpgradedTestNodeDesc
+		FUAFTwoWayBlendDesc Root;
+		Root.InputA = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFChainedUpgradeTestNodeDesc>(FUAFChainedUpgradeTestNodeDesc()), {});
+		Root.InputB = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc()), {});
+
+		const FUAFAnimNodeDescEx Saved = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTwoWayBlendDesc>(Root), {});
+		UScriptStruct* DescExStruct = FUAFAnimNodeDescEx::StaticStruct();
+
+		// Read the type before reading the struct: Get asserts on the wrong type
+		auto GetNestedStruct = [](const FUAFAnimNodeDescEx& DescEx) -> const UScriptStruct*
+			{
+				if (DescEx.GetBase().GetScriptStruct() != FUAFTwoWayBlendDesc::StaticStruct())
+				{
+					return nullptr;
+				}
+
+				return DescEx.GetBase().Get<FUAFTwoWayBlendDesc>().InputA.GetBase().GetScriptStruct();
+			};
+
+		// Binary load, through tagged property serialization so the nested hook runs as it does for a saved asset
+		{
+			TArray<uint8> Bytes;
+			{
+				FMemoryWriter Writer(Bytes);
+				FObjectAndNameAsStringProxyArchive SaveProxy(Writer, /*bInLoadIfFindFails*/ false);
+				DescExStruct->SerializeItem(SaveProxy, const_cast<FUAFAnimNodeDescEx*>(&Saved), nullptr);
+			}
+
+			FUAFAnimNodeDescEx Loaded;
+			FMemoryReader Reader(Bytes);
+			FObjectAndNameAsStringProxyArchive LoadProxy(Reader, /*bInLoadIfFindFails*/ false);
+			DescExStruct->SerializeItem(LoadProxy, &Loaded, nullptr);
+
+			TestTrue(TEXT("A load upgrades a nested descriptor once"), GetNestedStruct(Loaded) == FUAFUpgradeTestNodeDesc::StaticStruct());
+		}
+
+		// Text import, the load path for a Run Anim Node pin default and for a paste
+		{
+			FString Text;
+			DescExStruct->ExportText(Text, &Saved, &Saved, nullptr, PPF_None, nullptr);
+
+			FUAFAnimNodeDescEx Imported;
+			FStringOutputDevice ImportErrors;
+			DescExStruct->ImportText(*Text, &Imported, nullptr, PPF_None, &ImportErrors, DescExStruct->GetName());
+
+			TestTrue(TEXT("The descriptor imports without error"), ImportErrors.IsEmpty());
+			TestTrue(TEXT("A text import upgrades a nested descriptor once"), GetNestedStruct(Imported) == FUAFUpgradeTestNodeDesc::StaticStruct());
+		}
+
+		return true;
+	}
+
+	/**
+	 * Saves a FUAFAnimNodeDescEx and loads it back through tagged property serialization, as a saved asset loads.
+	 * bWriteDeprecated also writes deprecated members, which a normal save skips, to stand in for old content.
+	 */
+	static FUAFAnimNodeDescEx LoadDescExCopy(const FUAFAnimNodeDescEx& Saved, bool bWriteDeprecated)
+	{
+		UScriptStruct* DescExStruct = FUAFAnimNodeDescEx::StaticStruct();
+
+		TArray<uint8> Bytes;
+		{
+			FMemoryWriter Writer(Bytes);
+			FObjectAndNameAsStringProxyArchive SaveProxy(Writer, /*bInLoadIfFindFails*/ false);
+			if (bWriteDeprecated)
+			{
+				Writer.SetPortFlags(PPF_UseDeprecatedProperties);
+				SaveProxy.SetPortFlags(PPF_UseDeprecatedProperties);
+			}
+
+			DescExStruct->SerializeItem(SaveProxy, const_cast<FUAFAnimNodeDescEx*>(&Saved), nullptr);
+		}
+
+		FUAFAnimNodeDescEx Loaded;
+		FMemoryReader Reader(Bytes);
+		FObjectAndNameAsStringProxyArchive LoadProxy(Reader, /*bInLoadIfFindFails*/ false);
+		DescExStruct->SerializeItem(LoadProxy, &Loaded, nullptr);
+
+		return Loaded;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_MovedChildUpgrade, "Animation.AnimNext.Editor.AnimTree.MovedChildUpgrade", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_MovedChildUpgrade::RunTest(const FString& InParameters)
+	{
+		// An upgrade can move a child between a FUAFAnimNodeDescEx entry and a TInstancedStruct entry. Each loaded
+		// descriptor must still be asked once: not skipped because it moved into a FUAFAnimNodeDescEx that nothing
+		// serialized, and not asked again because it moved out of one that already upgraded itself
+
+		// Out of a FUAFAnimNodeDescEx. Asked once, the chained child becomes a FUAFUpgradeTestNodeDesc
+		{
+			FUAFMoveOutOfDescExTestNodeDesc Old;
+			Old.Input = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFChainedUpgradeTestNodeDesc>(FUAFChainedUpgradeTestNodeDesc()), {});
+
+			const FUAFAnimNodeDescEx Loaded = LoadDescExCopy(
+				FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFMoveOutOfDescExTestNodeDesc>(Old), {}), /*bWriteDeprecated*/ false);
+
+			// Read the type before reading the struct: Get asserts on the wrong type
+			const bool bParentUpgraded = Loaded.GetBase().GetScriptStruct() == FUAFUpgradedTestNodeDesc::StaticStruct();
+			TestTrue(TEXT("The parent upgrades to a modifier"), bParentUpgraded);
+
+			if (bParentUpgraded)
+			{
+				TestTrue(TEXT("A child moved out of a FUAFAnimNodeDescEx is asked once"),
+					Loaded.GetBase().Get<FUAFUpgradedTestNodeDesc>().Input.GetScriptStruct() == FUAFUpgradeTestNodeDesc::StaticStruct());
+			}
+		}
+
+		// Into a FUAFAnimNodeDescEx. The old child upgrades to a FUAFUpgradedTestNodeDesc when it is asked
+		auto GetMovedChild = [](const FUAFAnimNodeDescEx& DescEx) -> const UScriptStruct*
+			{
+				if (DescEx.GetBase().GetScriptStruct() != FUAFTwoWayBlendDesc::StaticStruct())
+				{
+					return nullptr;
+				}
+
+				return DescEx.GetBase().Get<FUAFTwoWayBlendDesc>().InputA.GetBase().GetScriptStruct();
+			};
+
+		FUAFUpgradeTestNodeDesc OldChild;
+		OldChild.bHasDeprecatedInput = true;
+		const TInstancedStruct<FUAFAnimNodeDesc> Child = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUpgradeTestNodeDesc>(OldChild);
+
+		{
+			FUAFMoveIntoDescExTestNodeDesc Old;
+			Old.Child = Child;
+
+			const FUAFAnimNodeDescEx Loaded = LoadDescExCopy(
+				FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFMoveIntoDescExTestNodeDesc>(Old), {}), /*bWriteDeprecated*/ false);
+
+			TestTrue(TEXT("A child moved into a FUAFAnimNodeDescEx is asked"), GetMovedChild(Loaded) == FUAFUpgradedTestNodeDesc::StaticStruct());
+		}
+
+		// From a deprecated member, which is not a pin but still holds a child that old content saved
+		{
+			FUAFDeprecatedChildTestNodeDesc Old;
+			Old.Child_DEPRECATED = Child;
+
+			const FUAFAnimNodeDescEx Loaded = LoadDescExCopy(
+				FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFDeprecatedChildTestNodeDesc>(Old), {}), /*bWriteDeprecated*/ true);
+
+			TestTrue(TEXT("A child in a deprecated member is asked"), GetMovedChild(Loaded) == FUAFUpgradedTestNodeDesc::StaticStruct());
+		}
 
 		return true;
 	}

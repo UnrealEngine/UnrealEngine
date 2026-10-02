@@ -4,6 +4,7 @@
 #include "Layers/UAFExternalPoseProvider.h"
 
 #include "Layers/UAFLayer.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescUpgrade.h"
 #include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 #include "Widgets/SLayerMemberView.h"
 
@@ -41,5 +42,29 @@ TSharedRef<SWidget> FUAFExternalPoseProvider::CreateLayerContentWidget(UUAFLayer
 		.Member(GET_MEMBER_NAME_CHECKED(FUAFExternalPoseProvider, ExternalPose))
 		.ToolTip(LOCTEXT("ExternalPoseTooltip", "The variable this layer reads its pose from"));
 }
+
+#if WITH_EDITORONLY_DATA
+void FUAFExternalPoseProvider::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		UE::UAF::UpgradeModifierList(ModifierNodes);
+	}
+}
+
+bool FUAFExternalPoseProvider::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	// The default import with native overrides off, since this function is the native override
+	const TCHAR* Result = StaticStruct()->ImportText(Buffer, this, Parent, PortFlags, ErrorText, StaticStruct()->GetName(), /*bAllowNativeOverride*/ false);
+	if (Result == nullptr)
+	{
+		return false;
+	}
+
+	Buffer = Result;
+	UE::UAF::UpgradeModifierList(ModifierNodes);
+	return true;
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE //UAFExternalPoseProvider

@@ -2,6 +2,8 @@
 
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 
+#include "UAF/AnimNodeCore/UAFAnimNodeDescUpgrade.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFAnimNodeDescEx)
 
 namespace UE::UAF
@@ -74,7 +76,18 @@ namespace UE::UAF
 	{
 		if (Ar.IsLoading())
 		{
-			Refresh();
+			// Convert old content before the baked node is regenerated from these halves. A conversion rebuilds it
+			// already, so only rebuild here when nothing converted.
+			// This is where every container that stores a FUAFAnimNodeDescEx gets covered: an anim tree, a chooser
+			// result, a State Tree task, a layer, a system factory asset. A container that keeps a list of modifiers
+			// outside one calls UpgradeModifierList from its own serialization. No loaded container keeps a bare
+			// descriptor tree outside one, and none can convert it yet: UpgradeDescTree is for trees that did not
+			// come through serialization. Nothing records that an asset has been converted, so the walk runs on
+			// every load and is cheap when there is nothing to convert
+			if (!UpgradeDescEx(*this))
+			{
+				Refresh();
+			}
 		}
 	}
 
@@ -84,8 +97,22 @@ namespace UE::UAF
 		// We disable custom native overrides and call into the default impl.
 		const bool bAllowNativeOverride = false;
 		const TCHAR* Result = StaticStruct()->ImportText(Buffer, this, Parent, PortFlags, ErrorText, StaticStruct()->GetName(), bAllowNativeOverride);
+		bool bRebuilt = false;
+		if (Result != nullptr)
+		{
+			// The caller continues to parse from Buffer, so it must point past the text that this struct used
+			Buffer = Result;
 
-		Refresh();
+			// A RigVM graph keeps a pin default as text, so this is the load path for a Run Anim Node pin. Paste reaches
+			// here too, which is what converts a node copied out of an asset nobody has resaved.
+			// A conversion rebuilds the baked node itself
+			bRebuilt = UpgradeDescEx(*this);
+		}
+
+		if (!bRebuilt)
+		{
+			Refresh();
+		}
 
 		return Result != nullptr;
 	}

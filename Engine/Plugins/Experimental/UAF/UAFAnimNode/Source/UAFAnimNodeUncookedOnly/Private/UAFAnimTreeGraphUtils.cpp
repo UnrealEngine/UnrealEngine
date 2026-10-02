@@ -19,6 +19,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescValidationSink.h"
 #include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimTreeGraphUtils"
@@ -148,6 +149,31 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 			}
 		}
 
+		/** Routes what a descriptor reports about itself to the compile log and the node's badge. */
+		class FNodeValidationSink : public IUAFAnimNodeDescValidationSink
+		{
+		public:
+			FNodeValidationSink(FCompilerResultsLog& InLog, UEdGraphNode* InNode)
+				: Log(InLog)
+				, Node(InNode)
+			{
+			}
+
+			virtual void AddError(const FText& Message) override
+			{
+				ReportNodeIssue(Log, Node, EMessageSeverity::Error, Message.ToString());
+			}
+
+			virtual void AddWarning(const FText& Message) override
+			{
+				ReportNodeIssue(Log, Node, EMessageSeverity::Warning, Message.ToString());
+			}
+
+		private:
+			FCompilerResultsLog& Log;
+			UEdGraphNode* Node = nullptr;
+		};
+
 		struct FCompileContext
 		{
 			FCompilerResultsLog* Log = nullptr;
@@ -235,6 +261,13 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 
 				TInstancedStruct<FUAFAnimNodeDesc> Compiled = Node.NodeData;
 				uint8* CompiledMemory = Compiled.GetMutableMemory();
+
+				// A descriptor gets to reject its own settings. This is how a Control Rig node refuses a
+				// rig of the wrong kind, which nothing about the graph itself can judge
+				{
+					FNodeValidationSink Sink(*Context.Log, &Node);
+					Compiled.GetPtr()->Validate(Sink);
+				}
 
 				const TConstArrayView<FUAFChildNodeEntry> Entries = GetChildNodeEntries(Compiled.GetScriptStruct());
 				for (const FUAFChildNodeEntry& Entry : Entries)

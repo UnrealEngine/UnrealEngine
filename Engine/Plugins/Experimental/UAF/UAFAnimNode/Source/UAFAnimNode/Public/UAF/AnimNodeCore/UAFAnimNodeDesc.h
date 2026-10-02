@@ -6,6 +6,10 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescInterfaceId.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 
+#if WITH_EDITORONLY_DATA
+#include "StructUtils/InstancedStruct.h"
+#endif
+
 #include "UAFAnimNodeDesc.generated.h"
 
 #define UE_API UAFANIMNODE_API
@@ -13,6 +17,7 @@
 namespace UE::UAF
 {
 	struct FUAFAnimNodeDesc;
+	struct IUAFAnimNodeDescValidationSink;
 
 	/**
 	 * Descriptors that an interface query has yet to look at.
@@ -59,8 +64,59 @@ namespace UE::UAF
 		 *
 		 * The stack is last in, first out. A descriptor that wraps several descriptors adds them in reverse
 		 * order, so that they are queried in the order they are declared.
+		 *
+		 * Use an interface when a wrapper must forward the query to what it wraps. Use a virtual function on
+		 * this struct when only the descriptor itself can answer, as Upgrade and Validate do.
 		 */
 		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack);
+
+#if WITH_EDITORONLY_DATA
+		/**
+		 * The descriptor that replaces this one when old content loads, or an invalid struct to keep this one.
+		 *
+		 * A descriptor cannot change its own type, because the type lives in the TInstancedStruct that holds
+		 * it. So the descriptor names its replacement, and whoever owns that TInstancedStruct performs the
+		 * swap. UUAFAnimTreeEdGraphNode does that for an authored node, and the walks in UAFAnimNodeDescUpgrade.h
+		 * do it for a stored tree. A cook loads through the editor, so cooked data is already upgraded, and the
+		 * runtime never calls this.
+		 *
+		 * ConnectedInputNames lists pose inputs that the owner still holds and this descriptor no longer
+		 * declares. A graph node reads them from links on pins it kept across the type change, because
+		 * AllocateDefaultPins only runs on a reconstruct. A stored tree passes none: its children live in
+		 * the descriptor, where an implementation reads them for itself. They are already upgraded by then,
+		 * because the walk asks children before their parent.
+		 *
+		 * Can be called more than once for the same saved descriptor. A FUAFAnimNodeDescEx saves its baked node
+		 * as well as its authored halves, each copy converts itself when it loads, and only the result from the
+		 * authored halves is kept. So return the same result each time, and have no side effects such as a log
+		 * line or an ensure. A replacement is not asked again, so an implementation cannot rely on a chain of
+		 * upgrades.
+		 * Return an invalid struct when this descriptor holds nothing to convert, so that a resaved asset loads
+		 * without a change.
+		 *
+		 * A stored tree calls this during load, from the serialization of the struct that holds it: from
+		 * PostSerialize, or from ImportTextItem for text. In the editor that can be on the async loading
+		 * thread, and the objects this descriptor references may not have finished loading or run PostLoad.
+		 * So decide from this descriptor's own members only. Do not read a referenced asset, for example to
+		 * find out what kind of rig it holds, and do not touch state that the game thread owns.
+		 */
+		[[nodiscard]] virtual TInstancedStruct<FUAFAnimNodeDesc> Upgrade(TConstArrayView<FName> ConnectedInputNames) const;
+
+		/**
+		 * Reports everything wrong with this descriptor's own settings. Called once per compile for each enabled
+		 * node that the compile reaches from the output.
+		 *
+		 * Override this when a descriptor can hold a combination that only it can judge, such as a Control
+		 * Rig node holding a rig of the wrong kind. Pin connections, cycles and node types are the graph's
+		 * own business, and it checks those without asking the descriptor.
+		 *
+		 * A descriptor that reads an asset here must cope with an unloaded one, because a compile does not
+		 * load anything on its behalf.
+		 */
+		virtual void Validate(IUAFAnimNodeDescValidationSink& Sink) const
+		{
+		}
+#endif
 
 	private:
 		// Internal implementation of FindInterface call
@@ -96,6 +152,14 @@ namespace UE::UAF
 	{
 		return nullptr;
 	}
+
+#if WITH_EDITORONLY_DATA
+	// Defined outside the class, where TInstancedStruct<FUAFAnimNodeDesc> is a complete type
+	inline TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDesc::Upgrade(TConstArrayView<FName> ConnectedInputNames) const
+	{
+		return TInstancedStruct<FUAFAnimNodeDesc>();
+	}
+#endif
 
 	template<class InterfaceType>
 	inline InterfaceType* Cast(FUAFAnimNodeDesc* Desc)
