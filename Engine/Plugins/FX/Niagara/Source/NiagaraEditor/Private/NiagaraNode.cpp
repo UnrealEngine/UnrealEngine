@@ -490,30 +490,36 @@ void UNiagaraNode::AutowireNewNode(UEdGraphPin* FromPin)
 		const UEdGraphSchema_Niagara* Schema = CastChecked<UEdGraphSchema_Niagara>(GetSchema());
 		check(Schema);
 		
-		//ENiagaraCompoundType FromType = Schema->GetPinDataType(FromPin);
-
-		//Find first of this nodes pins with the right type and direction.
-		UEdGraphPin* FirstPinOfSameType = NULL;
+		// Prefer pins that connect directly over earlier pins that need a conversion node, and fall back to the next candidate if a connection fails.
+		TArray<UEdGraphPin*> CandidatePins;
+		TArray<UEdGraphPin*> ConversionCandidatePins;
 		EEdGraphPinDirection DesiredDirection = FromPin->Direction == EGPD_Output ? EGPD_Input : EGPD_Output;
 		for (UEdGraphPin* Pin : Pins)
 		{
-			//ENiagaraCompoundType ToType = Schema->GetPinDataType(Pin);
 			if (Pin->Direction == DesiredDirection)
 			{
 				const FPinConnectionResponse Response = Schema->CanCreateConnection(FromPin, Pin);
-				if (Response.Response != ECanCreateConnectionResponse::CONNECT_RESPONSE_DISALLOW) //-V1051
+				if (Response.Response == ECanCreateConnectionResponse::CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE)
 				{
-					FirstPinOfSameType = Pin;
-					break;
+					ConversionCandidatePins.Add(Pin);
 				}
-			}			
+				else if (Response.Response != ECanCreateConnectionResponse::CONNECT_RESPONSE_DISALLOW) //-V1051
+				{
+					CandidatePins.Add(Pin);
+				}
+			}
 		}
+		CandidatePins.Append(ConversionCandidatePins);
 
-		if (FirstPinOfSameType && GetSchema()->TryCreateConnection(FromPin, FirstPinOfSameType))
+		for (UEdGraphPin* CandidatePin : CandidatePins)
 		{
-			if (UEdGraphNode* FromPinNode = FromPin->GetOwningNodeUnchecked())
+			if (Schema->TryCreateConnection(FromPin, CandidatePin))
 			{
-				FromPinNode->NodeConnectionListChanged();
+				if (UEdGraphNode* FromPinNode = FromPin->GetOwningNodeUnchecked())
+				{
+					FromPinNode->NodeConnectionListChanged();
+				}
+				break;
 			}
 		}
 	}
