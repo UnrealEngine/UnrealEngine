@@ -50,6 +50,7 @@
 #include "AI/NavigationSystemBase.h"
 #include "AI/Navigation/NavigationRelevantData.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "UObject/LinkerLoad.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Engine/StaticMesh.h"
 #include "MaterialDomain.h"
@@ -2211,16 +2212,65 @@ bool UStaticMeshComponent::SupportsDitheredLODTransitions(EShaderPlatform Shader
 
 void UStaticMeshComponent::UpdateCollisionFromStaticMesh()
 {
-	// The collision will be updated once the static mesh finish building
-	if (GetStaticMesh() && GetStaticMesh()->IsCompiling())
+	UStaticMesh* Mesh = GetStaticMesh();
+#if WITH_EDITOR
+	// A Blueprint component template copies its collision from the mesh while the template itself loads (see Serialize),
+	// and the mesh and its body setup live in another package that has not necessarily been serialized yet: an object
+	// still carrying RF_NeedLoad holds its constructor defaults until its linker serializes it. Copying those made the
+	// template's collision, and the bytes of every instance delta-serialized against it, depend on whether the mesh
+	// happened to be resident already. Serialize the mesh now so the copy below reads the real values.
+	auto PreloadIfNeeded = [](UObject* Object)
 	{
-		return;
+		if (Object && Object->HasAnyFlags(RF_NeedLoad))
+		{
+			if (FLinkerLoad* Linker = Object->GetLinker())
+			{
+				Linker->Preload(Object);
+			}
+		}
+	};
+	PreloadIfNeeded(Mesh);
+#endif
+	if (Mesh && Mesh->IsCompiling())
+	{
+#if WITH_EDITOR
+		// Templates are the delta-serialization base of every instance of their Blueprint. A cook must therefore not
+		// leave a template's collision to be filled in whenever the build happens to finish, since that would make the
+		// saved bytes of the instances depend on build timing; it waits for this one mesh instead. Finishing a build
+		// runs the post-compilation work on the game thread, so like UStaticMesh::Serialize this only happens outside
+		// the async loading thread.
+		if (IsTemplate() && IsRunningCookCommandlet() && IsInGameThread() && !IsInAsyncLoadingThread())
+		{
+			FStaticMeshCompilingManager::Get().FinishCompilation({ Mesh });
+		}
+		else
+#endif
+		{
+			// The collision will be updated once the static mesh finish building
+			return;
+		}
 	}
 
 	if(bUseDefaultCollision && SupportsDefaultCollision())
 	{
 		if (UBodySetup* BodySetup = GetBodySetup())
 		{
+#if WITH_EDITOR
+			PreloadIfNeeded(BodySetup);
+			if (BodySetup->HasAnyFlags(RF_NeedLoad))
+			{
+				// The linker refused to serialize it now (a load cycle); its constructor defaults are never worth
+				// copying, so the template keeps the collision it was saved with.
+				return;
+			}
+			// The copy reads the body setup's response container, which is transient and rebuilt from the serialized
+			// array by UBodySetup::PostLoad, so a body setup that has not post-loaded gets the same fixup first. FixupData
+			// only derives state from the serialized properties, so PostLoad repeating it later changes nothing.
+			if (BodySetup->HasAnyFlags(RF_NeedPostLoad))
+			{
+				BodySetup->DefaultInstance.FixupData(BodySetup);
+			}
+#endif
 			BodyInstance.UseExternalCollisionProfile(BodySetup);	//static mesh component by default uses the same collision profile as its static mesh
 		}
 	}
