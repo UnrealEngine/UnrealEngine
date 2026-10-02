@@ -39,6 +39,12 @@ public:
 	 */
 	bool HasVideoSamplesWithCustomConverter() const;
 
+	/** Returns the receiver this player is using, or null while closed. Game thread only. */
+	TSharedPtr<FNDIStreamReceiver> GetReceiver() const
+	{
+		return Receiver;
+	}
+
 protected:
 	//~ Begin FMediaIOCorePlayerBase
 	virtual bool IsHardwareReady() const override;

@@ -64,26 +64,10 @@ public:
 	/**
 	 * This will send a metadata frame to the sender
 	 * The data is expected to be valid XML
+	 * @param InTimecode NDI timecode in 100 ns intervals, or NDIlib_send_timecode_synthesize to let the runtime pick one.
 	 * @return false if the receiver is not connected to a sender.
 	 */
-	bool SendMetadataFrame(const FString& InData);
-
-	/**
-	 * This will send a metadata frame to the sender
-	 * The data will be formatted as: <Element>ElementData</Element>
-	 * InElementData is XML escaped; InElement is used verbatim and must be a valid XML name.
-	 * @return false if the receiver is not connected to a sender.
-	 */
-	bool SendMetadataFrameAttr(const FString& InElement, const FString& InElementData);
-
-	/**
-	 * This will send a metadata frame to the sender
-	 * The data will be formatted as: <Element Key0="Value0" Key1="Value1" Keyn="Valuen"/>
-	 * Attribute values are XML escaped; InElement and the keys are used verbatim and must be valid
-	 * XML names.
-	 * @return false if the receiver is not connected to a sender.
-	 */
-	bool SendMetadataFrameAttrs(const FString& InElement, const TMap<FString,FString>& InAttributes);
+	bool SendMetadataFrame(const FString& InData, int64 InTimecode);
 
 	/**
 	 * Attempts to immediately stop receiving frames.

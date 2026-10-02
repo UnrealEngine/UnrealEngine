@@ -7,7 +7,6 @@
 #include "NDIMediaAPI.h"
 #include "NDIMediaLog.h"
 #include "NDIMediaModule.h"
-#include "Player/NDIMetadataFrame.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -318,7 +317,7 @@ void FNDIStreamReceiver::SetSyncTimecodeToSource(bool bInSyncTimecodeToSource)
 	bSyncTimecodeToSource = bInSyncTimecodeToSource;
 }
 
-bool FNDIStreamReceiver::SendMetadataFrame(const FString& Data)
+bool FNDIStreamReceiver::SendMetadataFrame(const FString& Data, int64 InTimecode)
 {
 	FScopeLock Lock(&MetadataSyncContext);
 
@@ -329,22 +328,12 @@ bool FNDIStreamReceiver::SendMetadataFrame(const FString& Data)
 		Metadata.p_data = const_cast<char*>(DataStr.c_str());
 		// The SDK defines the length as including the null terminator.
 		Metadata.length = DataStr.length() + 1;
-		Metadata.timecode = FDateTime::Now().GetTimeOfDay().GetTicks();
+		Metadata.timecode = InTimecode;
 
 		return NdiLib->Lib->recv_send_metadata(ReceiveInstance, &Metadata);
 	}
 
 	return false;
-}
-
-bool FNDIStreamReceiver::SendMetadataFrameAttr(const FString& InElement, const FString& InElementData)
-{
-	return SendMetadataFrame(UE::NDIMedia::Metadata::BuildElement(InElement, InElementData));
-}
-
-bool FNDIStreamReceiver::SendMetadataFrameAttrs(const FString& InElement, const TMap<FString,FString>& InAttributes)
-{
-	return SendMetadataFrame(UE::NDIMedia::Metadata::BuildElement(InElement, InAttributes));
 }
 
 void FNDIStreamReceiver::Shutdown()
