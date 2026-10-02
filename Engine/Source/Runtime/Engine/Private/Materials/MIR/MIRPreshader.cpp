@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MIR/MIRPreshader.h"
+
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Materials/MIR/MIRModule.h"
 
 #if WITH_EDITOR
@@ -534,7 +536,16 @@ struct FComponentAllocator
 	{
 		int32 Result = AllocatedFloat4s;
 		AllocatedFloat4s += NumOfFloat4s;
+
+		if (bSequentialPadded)
+		{
+			// Skip the float4 following the run just allocated, so no two occupied float4s end up adjacent.
+			++AllocatedFloat4s;
+		}
+
 		check(AllocatedFloat4s <= UINT16_MAX);
+
+		CurrentFloat4 = Result + NumOfFloat4s - 1;
 		return Result;
 	}
 
@@ -578,11 +589,28 @@ struct FComponentAllocator
 
 	int32 FirstAvailable(uint8 Mask)
 	{
-		return AvailableByMask[Mask].Find(true);
+		if (!bSequentialPadded)
+		{
+			return AvailableByMask[Mask].Find(true);
+		}
+
+		// Sequential allocation never reaches back to an earlier float4, which preserves allocation order in the slot layout.
+		// Only holes in the float4 allocated most recently are candidates.
+		if (CurrentFloat4 != INDEX_NONE && CurrentFloat4 < AvailableByMask[Mask].Num() && AvailableByMask[Mask][CurrentFloat4])
+		{
+			return CurrentFloat4;
+		}
+		return INDEX_NONE;
 	}
 
 	int32 NextAvailable(uint8 Mask, int32 Index)
 	{
+		if (bSequentialPadded)
+		{
+			// Sequential allocation only ever considers CurrentFloat4, which FirstAvailable has already returned.
+			return INDEX_NONE;
+		}
+
 		if (Index + 1 < AvailableByMask[Mask].Num())
 		{
 			return AvailableByMask[Mask].FindFrom(true, Index + 1);
@@ -828,6 +856,7 @@ struct FComponentAllocator
 		}
 		AvailableComponents.Empty();
 		AllocatedFloat4s = 0;
+		CurrentFloat4 = INDEX_NONE;
 	}
 
 	// Encodes available space in vectors by mask of which components are currently used.  The goal is to
@@ -841,6 +870,13 @@ struct FComponentAllocator
 
 	// Number of float4s allocated so far
 	int32 AllocatedFloat4s = 0;
+
+	// Float4 allocated most recently, or INDEX_NONE before the first allocation.
+	int32 CurrentFloat4 = INDEX_NONE;
+
+	// When false we pack each value into the lowest float4 with a large enough hole (smallest buffer).
+	// When true we append in allocation order, sharing only the most recent float4, and pad one float4 after each allocation (~2x buffer).
+	bool bSequentialPadded = false;
 
 	// Offset in words for allocations from this allocator's region.
 	int32 RemapOffset = 0;
@@ -880,6 +916,200 @@ static MIR::FPrimitive GetPrimitive(const FPreshaderEmitter* Preshader, const TA
 	{
 		return Primitive;
 	}
+}
+
+// Records, for each ValueInfos index, the order in which each stage's emitted shader body first references the value.
+// Rank zero means no body in that stage references it.
+struct FFirstUseRanks
+{
+	TArray<uint32> Rank[MIR::NumStages];
+};
+
+// Walks one entry point's linked instruction lists in the same order the HLSL emitter lowers them.
+// It assigns the next rank to each PreshaderOut value the first time the walk reaches it.
+struct FFirstUseWalker
+{
+	int32 EntryPointIndex;
+	MIR::EStage Stage;
+	TArray<uint32>& Rank;
+	uint32& Counter;
+	TSet<MIR::FValue const*> Visited;
+
+	void WalkBlock(MIR::FBlock const& Block)
+	{
+		for (MIR::FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->GetNext(EntryPointIndex))
+		{
+			// Preshader instructions aren't lowered as statements: PreshaderOut values are read from the uniform
+			// buffer at their reference sites, which is where they take their rank, and interior preshader values
+			// never appear in the body at all.  TrivialTailSwizzle values do get a GPU-side expansion.
+			if (Instr->HasFlags(MIR::EValueFlags::Preshader) && !Instr->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
+			{
+				continue;
+			}
+
+			// Branches nest blocks.  The emitter lowers the condition, then each arm's block and result value.
+			if (MIR::FBranch const* Branch = MIR::As<MIR::FBranch>(Instr))
+			{
+				Visited.Add(Instr);
+				WalkTree(Branch->ConditionArg);
+				WalkBlock(Branch->TrueBlock[EntryPointIndex]);
+				WalkTree(Branch->TrueArg);
+				WalkBlock(Branch->FalseBlock[EntryPointIndex]);
+				WalkTree(Branch->FalseArg);
+			}
+			else
+			{
+				WalkTree(Instr);
+			}
+		}
+	}
+
+	// Ranks every PreshaderOut value in the expression tree hanging off Root in the order the emitted text
+	// references them, walking operands depth first in declaration order.
+	void WalkTree(MIR::FValue const* Root)
+	{
+		TArray<MIR::FValue const*, TInlineAllocator<32>> Stack;
+		Stack.Push(Root);
+		while (!Stack.IsEmpty())
+		{
+			MIR::FValue const* Value = Stack.Pop();
+
+			bool bAlreadyVisited = false;
+			Visited.Add(Value, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				continue;
+			}
+
+			// A PreshaderOut value is where the emitter reads a uniform buffer slot.
+			// Its operands are evaluated by the CPU-side preshader and never appear in the body, so the walk stops here.
+			// Before fixup, Analysis_PreshaderOffset still holds the value's ValueInfos index.
+			if (Value->Analysis_PreshaderOffset && Value->HasFlags(MIR::EValueFlags::PreshaderOut))
+			{
+				uint32& ValueRank = Rank[Value->Analysis_PreshaderOffset];
+				if (!ValueRank)
+				{
+					ValueRank = ++Counter;
+				}
+				continue;
+			}
+
+			// Interior preshader values are consumed only by other preshader values, nothing GPU-side references them.
+			// TrivialTailSwizzle is the exception: it expands GPU-side, so walk through to its source.
+			if (Value->HasFlags(MIR::EValueFlags::Preshader) && !Value->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
+			{
+				continue;
+			}
+
+			// A trivial tail swizzle lowers to a swizzled read of its single underlying source, so that source's
+			// slot is what the emitted text references. Its components are interior preshader Subscripts that the
+			// generic descent would stop at, so resolve the source the same way ApplyTrivialTailSwizzle does:
+			// a Subscript component stands for its Arg, anything else for itself, constants swizzle in for free.
+			if (Value->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
+			{
+				if (MIR::FComposite const* Composite = Value->As<MIR::FComposite>())
+				{
+					for (MIR::FValue* Component : Composite->GetComponents())
+					{
+						if (Component && !Component->As<MIR::FConstant>())
+						{
+							MIR::FSubscript* ComponentAsSubscript = Component->As<MIR::FSubscript>();
+							Stack.Push(ComponentAsSubscript ? ComponentAsSubscript->Arg : Component);
+						}
+					}
+					continue;
+				}
+			}
+
+			// Push operands in reverse so they pop in declaration order, matching the emitted text left to right.
+			TConstArrayView<MIR::FValue*> Uses = Value->GetUsesInStage(Stage);
+			for (int32 UseIndex = Uses.Num() - 1; UseIndex >= 0; UseIndex--)
+			{
+				if (Uses[UseIndex])
+				{
+					Stack.Push(Uses[UseIndex]);
+				}
+			}
+		}
+	}
+};
+
+// Computes first reference ranks for every entry point in the module.
+// Entry points are walked in module order, which matches the order the emitter generates their bodies, and ranks accumulate per stage.
+static FFirstUseRanks ComputeFirstUseRanks(FPreshaderEmitter const* Preshader, MIR::FModule const* Module)
+{
+	const int32 NumValueInfos = Preshader->ValueInfos.Num();
+
+	FFirstUseRanks Ranks;
+	for (int32 StageIndex = 0; StageIndex < MIR::NumStages; StageIndex++)
+	{
+		Ranks.Rank[StageIndex].SetNumZeroed(NumValueInfos);
+	}
+
+	uint32 Counters[MIR::NumStages] = {};
+	for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); EntryPointIndex++)
+	{
+		MIR::FModule::FEntryPoint const& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
+		FFirstUseWalker Walker{ EntryPointIndex, EntryPoint.Stage, Ranks.Rank[EntryPoint.Stage], Counters[EntryPoint.Stage] };
+		Walker.WalkBlock(EntryPoint.RootBlock);
+	}
+
+	// The body often references a slot only through alias values (subscripts, trivial tail swizzles), and the walk
+	// recorded those references under the alias's own ValueInfos index. Allocation assigns slots to alias targets
+	// only, so fold each alias's rank into its final target: the earliest reference through any alias is when the
+	// target's slot is first consumed.
+	for (int32 PreshaderIndex = 1; PreshaderIndex < NumValueInfos; PreshaderIndex++)
+	{
+		MIR::FValue const* Target = Preshader->ValueInfos[PreshaderIndex].Alias;
+		if (!Target)
+		{
+			continue;
+		}
+
+		while (MIR::FValue const* NextTarget = Preshader->ValueInfos[Target->Analysis_PreshaderOffset].Alias)
+		{
+			Target = NextTarget;
+		}
+
+		const int32 TargetIndex = Target->Analysis_PreshaderOffset;
+		for (int32 StageIndex = 0; StageIndex < MIR::NumStages; StageIndex++)
+		{
+			const uint32 AliasRank = Ranks.Rank[StageIndex][PreshaderIndex];
+			uint32& TargetRank = Ranks.Rank[StageIndex][TargetIndex];
+			if (AliasRank && (!TargetRank || AliasRank < TargetRank))
+			{
+				TargetRank = AliasRank;
+			}
+		}
+	}
+	return Ranks;
+}
+
+// Builds the order in which AllocatePreshaderOutInto visits ValueInfos.
+static TArray<int32> MakeAllocationOrder(FFirstUseRanks const& Ranks, int32 NumValueInfos, TConstArrayView<MIR::EStage> StagePriority)
+{
+	TArray<int32> Order;
+	Order.Reserve(NumValueInfos - 1);
+	for (int32 PreshaderIndex = 1; PreshaderIndex < NumValueInfos; PreshaderIndex++)
+	{
+		Order.Add(PreshaderIndex);
+	}
+
+	Order.Sort([&Ranks, StagePriority](int32 IndexA, int32 IndexB)
+	{
+		for (MIR::EStage Stage : StagePriority)
+		{
+			// Rank zero (never referenced) sorts after every ranked value.
+			const uint32 KeyA = Ranks.Rank[Stage][IndexA] ? Ranks.Rank[Stage][IndexA] : MAX_uint32;
+			const uint32 KeyB = Ranks.Rank[Stage][IndexB] ? Ranks.Rank[Stage][IndexB] : MAX_uint32;
+			if (KeyA != KeyB)
+			{
+				return KeyA < KeyB;
+			}
+		}
+		return IndexA < IndexB;
+	});
+	return Order;
 }
 
 void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, FMaterialInsights* Insights)
@@ -944,6 +1174,22 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		}
 	}
 
+	TArray<int32> IndexOrder;
+	IndexOrder.Reserve(ValueInfos.Num() - 1);
+	for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
+	{
+		IndexOrder.Add(PreshaderIndex);
+	}
+
+	// Rank PreshaderOut values by where the emitted shader body first references them. 
+	// VS regions by the vertex body, and the others by the pixel body.
+	// Bools stay in unsorted IndexOrder since we only need to bit pack them into shared words.
+	const FFirstUseRanks FirstUseRanks = ComputeFirstUseRanks(this, Module);
+	const MIR::EStage VSStagePriority[] = { MIR::Stage_Vertex, MIR::Stage_Pixel, MIR::Stage_Compute };
+	const MIR::EStage PSStagePriority[] = { MIR::Stage_Pixel, MIR::Stage_Compute, MIR::Stage_Vertex };
+	const TArray<int32> VSOrder = MakeAllocationOrder(FirstUseRanks, ValueInfos.Num(), VSStagePriority);
+	const TArray<int32> PSOrder = MakeAllocationOrder(FirstUseRanks, ValueInfos.Num(), PSStagePriority);
+
 	// Mixed precision splits the PreshaderOut allocation into three contiguous regions:
 	//		Half-precision float4s for VS.
 	//		Full-precision float4s for VS and PS/CS
@@ -958,10 +1204,20 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 	FComponentAllocator TempAllocator;
 	FBoolBitAllocator   BoolAllocator;
 
-	// Traverses the ValueInfos array and allocates PreshaderOut values that meet the provided condition into the supplied region allocator.
-	auto AllocatePreshaderOutInto = [&](FComponentAllocator& RegionAllocator, bool (*ValueCondition)(const MIR::FValue* Value))
+	// Only the GPU-visible regions can be padded.
+	// Temporaries are allocated past the end of the uniform buffer and are never read by the shader.
+	const bool bSequentialPadded = FDataDrivenShaderPlatformInfo::GetPreferPaddedUniformBufferLayout(Module->GetShaderPlatform());
+	OutAllocatorHalfVS.bSequentialPadded = bSequentialPadded;
+	OutAllocatorFull.bSequentialPadded = bSequentialPadded;
+	OutAllocatorHalfPS.bSequentialPadded = bSequentialPadded;
+
+	// Offsets are stored as uint16, and bool bit offsets (component * 32 + bit) exhaust that range first.
+	bool bOffsetOverflow = false;
+
+	// Traverses ValueInfos in the given order and allocates PreshaderOut values that meet the provided condition into the supplied region allocator.
+	auto AllocatePreshaderOutInto = [&](FComponentAllocator& RegionAllocator, TConstArrayView<int32> Order, bool (*ValueCondition)(const MIR::FValue* Value))
 	{
-		for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
+		for (int32 PreshaderIndex : Order)
 		{
 			FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
 			MIR::FValue* Value = ValueInfo.Value;
@@ -982,7 +1238,11 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 					GlobalComponentOrBitOffset = RegionAllocator.BestComponentOffset(PrimitiveType) + RegionAllocator.RemapOffset;
 				}
 
-				check(GlobalComponentOrBitOffset < UINT16_MAX);
+				if (GlobalComponentOrBitOffset >= UINT16_MAX)
+				{
+					bOffsetOverflow = true;
+					continue;
+				}
 
 				Remap[PreshaderIndex] = (uint16)GlobalComponentOrBitOffset + 1;		// Add one!
 
@@ -1000,36 +1260,42 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 	if (UseMaterialVSUniformBuffer())
 	{
 		// VS-frequency half at the beginning of the buffer.
-		AllocatePreshaderOutInto(OutAllocatorHalfVS, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
+		AllocatePreshaderOutInto(OutAllocatorHalfVS, VSOrder, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
 
 		// VS-frequency full next.
 		OutAllocatorFull.RemapOffset = OutAllocatorHalfVS.AllocatedFloat4s * 4;
-		AllocatePreshaderOutInto(OutAllocatorFull, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
+		AllocatePreshaderOutInto(OutAllocatorFull, VSOrder, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
 
 		VSPreshaderFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s;
 
 		// PS/compute-frequency full follows VS full.  Do bools first to conserve address space, as bools use a
 		// bit index which can be much larger than a word index.
-		AllocatePreshaderOutInto(OutAllocatorFull, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && Value->Type.IsBoolScalar(); });
-		AllocatePreshaderOutInto(OutAllocatorFull, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolScalar(); });
+		AllocatePreshaderOutInto(OutAllocatorFull, IndexOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && Value->Type.IsBoolScalar(); });
+		AllocatePreshaderOutInto(OutAllocatorFull, PSOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolScalar(); });
 
 		// PS/compute-frequency half is last.
 		OutAllocatorHalfPS.RemapOffset = (OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s) * 4;
-		AllocatePreshaderOutInto(OutAllocatorHalfPS, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
+		AllocatePreshaderOutInto(OutAllocatorHalfPS, PSOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
 	}
 	else
 	{
 		// OutAllocatorHalfVS unused in this case -- all full precision go into Full.  Do bools first to conserve
 		// address space, as bools use a bit index which can be much larger than a word index.
-		AllocatePreshaderOutInto(OutAllocatorFull, [](const MIR::FValue* Value) { return !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && Value->Type.IsBoolScalar(); });
-		AllocatePreshaderOutInto(OutAllocatorFull, [](const MIR::FValue* Value) { return !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolScalar(); });
+		AllocatePreshaderOutInto(OutAllocatorFull, IndexOrder, [](const MIR::FValue* Value) { return !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && Value->Type.IsBoolScalar(); });
+		AllocatePreshaderOutInto(OutAllocatorFull, PSOrder, [](const MIR::FValue* Value) { return !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolScalar(); });
 
 		// Then all half precision.
 		OutAllocatorHalfPS.RemapOffset = OutAllocatorFull.AllocatedFloat4s * 4;
-		AllocatePreshaderOutInto(OutAllocatorHalfPS, [](const MIR::FValue* Value) { return Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
+		AllocatePreshaderOutInto(OutAllocatorHalfPS, PSOrder, [](const MIR::FValue* Value) { return Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
 	}
 
 	const uint32 TotalPreshaderFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s + OutAllocatorHalfPS.AllocatedFloat4s;
+	if (bOffsetOverflow || TotalPreshaderFloat4s * 4 > UINT16_MAX)
+	{
+		Module->AddError(nullptr, FString::Printf(TEXT("Too many preshader uniforms (%u float4s): offsets exceed the 16 bit preshader range, which bool parameters reach first."), TotalPreshaderFloat4s));
+		return;
+	}
+
 	Module->GetCompilationOutput().UniformExpressionSet.AllocateFromUniformBuffer(TotalPreshaderFloat4s);
 
 	// If there are no full precision float4s in the middle, then we can use a single array for all half elements.
@@ -1045,8 +1311,7 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		Module->GetCompilationOutput().UniformExpressionSet.SetUniformBufferHalfTail(OutAllocatorHalfPS.AllocatedFloat4s);
 	}
 
-	uint32 UniformBufferWords = TotalPreshaderFloat4s * 4;
-	check(UniformBufferWords <= UINT16_MAX);
+	const uint32 UniformBufferWords = TotalPreshaderFloat4s * 4;
 
 	// Then allocate space for all uniform parameters -- these are loaded in a batch before bytecode execution, so
 	// all need to start out in the temporary buffer, or in an OutputLocation already allocated as a PreshaderOut.

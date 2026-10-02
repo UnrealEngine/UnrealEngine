@@ -2128,25 +2128,6 @@ struct MIR::Internal::FModuleAnalyzer
 		// UniformExpressionSet
 		CompilationOutput.UniformExpressionSet.SetParameterCollections(Module->ParameterCollections);
 
-		// Create CompactUniformsVS so the MaterialVS uniform buffer struct gets declared in the shader.
-		// VS-frequency preshader outputs were allocated first in PreshaderFixup, so the compact VS buffer
-		// can reference the contiguous prefix of the PreshaderBuffer.
-		if (UseMaterialVSUniformBuffer())
-		{
-			FCompactUniformExpressionSet* CompactUniformsVS = CompilationOutput.UniformExpressionSet.CreateCompactUniformsVS();
-			check(CompactUniformsVS);
-			CompactUniformsVS->UniformPreshaderBufferSize = Preshader.VSPreshaderFloat4s;
-		}
-		else
-		{
-			CompilationOutput.UniformExpressionSet.EmptyCompactUniformsVS();
-		}
-
-		// Number of preshader outputs, counted by PreshaderFixup while allocating output buffer locations.  Unlike the
-		// op count, this can't be recomputed later, so it has to be carried in the compilation output.
-		check(Preshader.OutputCount <= (int32)MAX_uint16);
-		CompilationOutput.NumPreshaderOutputs = (uint16)Preshader.OutputCount;
-
 		// NumUsedUVScalars
 		const int32 NumInterpolatedTexCoords = 32 - static_cast<int32>(FMath::CountLeadingZeros(Module->Statistics.InterpolatedTexCoordsMask));
 		CompilationOutput.NumUsedUVScalars = NumInterpolatedTexCoords * Params.NumVertexInterpolatorSlotsPerPage;
@@ -2268,11 +2249,6 @@ struct MIR::Internal::FModuleAnalyzer
 		// With precision analysis done, update bIsHalf from each producing value's Analysis_Half flag,
 		// so the graph editor can color half-precision wires.
 		Params.MetadataBuilder->FinalizeConnectionInsightPrecision();
-
-		// After the entire tree has been analyzed, we can run fixup, which allocates output buffer offsets and fixes up
-		// parameter evaluations and preshader bytecode with those.
-		UE::Shader::FPreshaderData& PreshaderData = Module->GetCompilationOutput().UniformExpressionSet.GetPreshaderData();
-		Preshader.PreshaderFixup(PreshaderData, Module, Params.TargetInsights);
 
 		// If the material isn't preview and doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
 		if (Params.bIsMaterialGraphNodePreview)
@@ -2485,6 +2461,32 @@ struct MIR::Internal::FModuleAnalyzer
 		}
 	}
 
+	// Allocates preshader output buffer offsets and fixes up parameter evaluations and preshader bytecode with those.
+	// Runs after Step_LinkInstructions because GPU-visible slots are allocated in shader body first use order.
+	bool Step_FixupPreshader()
+	{
+		FMaterialCompilationOutput& CompilationOutput = Module->CompilationOutput;
+		Preshader.PreshaderFixup(CompilationOutput.UniformExpressionSet.GetPreshaderData(), Module, Params.TargetInsights);
+
+		// VS-frequency preshader outputs are allocated first, so the compact VS buffer is a prefix of the PreshaderBuffer.
+		if (UseMaterialVSUniformBuffer())
+		{
+			FCompactUniformExpressionSet* CompactUniformsVS = CompilationOutput.UniformExpressionSet.CreateCompactUniformsVS();
+			check(CompactUniformsVS);
+			CompactUniformsVS->UniformPreshaderBufferSize = Preshader.VSPreshaderFloat4s;
+		}
+		else
+		{
+			CompilationOutput.UniformExpressionSet.EmptyCompactUniformsVS();
+		}
+
+		// Counted by PreshaderFixup and not recomputable later, so it has to be carried in the compilation output.
+		check(Preshader.OutputCount <= (int32)MAX_uint16);
+		CompilationOutput.NumPreshaderOutputs = (uint16)Preshader.OutputCount;
+
+		return Module->IsValid();
+	}
+
 	// Populate all other non IR-graph artifacts such as the CompilationOutput and the EnvironmentDefines
 	// data structures.
 	//
@@ -2510,6 +2512,11 @@ struct MIR::Internal::FModuleAnalyzer
 		}
 
 		Step_LinkInstructions();
+
+		if (!Step_FixupPreshader())
+		{
+			return false;
+		}
 
 		Step_FinalizeArtifacts();
 

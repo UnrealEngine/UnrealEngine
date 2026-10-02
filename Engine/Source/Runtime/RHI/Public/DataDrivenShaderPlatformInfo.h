@@ -135,6 +135,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsDLSSShaders : 1;
 	uint32 bSupportsAdaptiveGBuffer : 1;
 	uint32 bSupportsSpecializationConstants : 1;
+	uint32 bPreferPaddedUniformBufferLayout : 1;
 
 	// NOTE: When adding fields, you must also add to ParseDataDrivenShaderInfo!
 	uint32 bContainsValidPlatformInfo : 1;
@@ -885,6 +886,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsSpecializationConstants;
+	}
+
+	static inline const bool GetPreferPaddedUniformBufferLayout(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bPreferPaddedUniformBufferLayout;
 	}
 
 	static inline const bool IsValid(const FStaticShaderPlatform Platform)
