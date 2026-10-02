@@ -3,10 +3,13 @@
 #include "Chaos/Box.h"
 #include "Chaos/Collision/CollisionConstraintAllocator.h"
 #include "Chaos/Collision/CollisionContext.h"
+#include "Chaos/Collision/CollisionFilter.h"
 #include "Chaos/Collision/CollisionVisitor.h"
 #include "Chaos/Collision/ContactPoint.h"
 #include "Chaos/Collision/PBDCollisionConstraint.h"
+#include "Chaos/ContactModification.h"
 #include "Chaos/Core.h"
+#include "Chaos/HeightField.h"
 #include "Chaos/ImplicitObjectScaled.h"
 #include "Chaos/MidPhaseModification.h"
 #include "Chaos/PBDCollisionConstraints.h"
@@ -15,6 +18,7 @@
 #include "Chaos/ShapeInstance.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Chaos/Sphere.h"
+#include "Chaos/TriangleMeshImplicitObject.h"
 #include "ChaosTestHarness.h"
 #include "ChaosTestScene.h"
 #include "Containers/Array.h"
@@ -38,6 +42,14 @@ namespace Chaos
 			const FRigidTransform3& SphereTransform,
 			const FImplicitBox3& Box,
 			const FRigidTransform3& BoxTransform,
+			const FReal Dt,
+			FPBDCollisionConstraint& Constraint);
+
+		void ConstructQuadraticConvexTriMeshOneShotManifold(
+			const FImplicitObject& Quadratic,
+			const FRigidTransform3& QuadraticTransform,
+			const FImplicitObject& TriangleMesh,
+			const FRigidTransform3& TriMeshTransform,
 			const FReal Dt,
 			FPBDCollisionConstraint& Constraint);
 	} // namespace Collisions
@@ -169,6 +181,155 @@ namespace Chaos::Tests
 			return Constraint.GetUseManifoldCache() ? Constraint.GetManifoldCacheRetentionThreshold() : 0.0f;
 		}
 
+		// A flat slab of triangles for sphere vs. triangle mesh tests. The top surface at Z = 0 is a QuadsPerSide x QuadsPerSide
+		// grid over [-HalfSpan, HalfSpan]^2 and the bottom is two triangles at Z = -Thickness (a zero-thickness bound would
+		// make the broadphase miss bodies above it). Top quad (QuadX, QuadY) is split along its diagonal into triangle
+		// 2 * (QuadY * QuadsPerSide + QuadX) (the half where X - X0 >= Y - Y0) and the next index. The mesh is wrapped
+		// in a scaled implicit, as the engine does for static mesh collision.
+		FImplicitObjectPtr MakeTrimeshSlab(const FReal HalfSpan, const FReal Thickness, const int32 QuadsPerSide, const FVec3& Scale)
+		{
+			const FReal QuadSize = 2.0 * HalfSpan / FReal(QuadsPerSide);
+			TArray<FVec3f> Positions;
+			Positions.Reserve((QuadsPerSide + 1) * (QuadsPerSide + 1) + 4);
+			for (int32 VertexY = 0; VertexY <= QuadsPerSide; ++VertexY)
+			{
+				for (int32 VertexX = 0; VertexX <= QuadsPerSide; ++VertexX)
+				{
+					Positions.Emplace(FRealSingle(-HalfSpan + FReal(VertexX) * QuadSize), FRealSingle(-HalfSpan + FReal(VertexY) * QuadSize), 0.0f);
+				}
+			}
+			const int32 BottomVertex0 = Positions.Num();
+			Positions.Emplace(FRealSingle(-HalfSpan), FRealSingle(-HalfSpan), FRealSingle(-Thickness));
+			Positions.Emplace(FRealSingle(HalfSpan), FRealSingle(-HalfSpan), FRealSingle(-Thickness));
+			Positions.Emplace(FRealSingle(HalfSpan), FRealSingle(HalfSpan), FRealSingle(-Thickness));
+			Positions.Emplace(FRealSingle(-HalfSpan), FRealSingle(HalfSpan), FRealSingle(-Thickness));
+
+			TArray<TVec3<int32>> Indices;
+			Indices.Reserve(2 * QuadsPerSide * QuadsPerSide + 2);
+			for (int32 QuadY = 0; QuadY < QuadsPerSide; ++QuadY)
+			{
+				for (int32 QuadX = 0; QuadX < QuadsPerSide; ++QuadX)
+				{
+					const int32 Vertex00 = QuadY * (QuadsPerSide + 1) + QuadX;
+					const int32 Vertex10 = Vertex00 + 1;
+					const int32 Vertex01 = Vertex00 + QuadsPerSide + 1;
+					const int32 Vertex11 = Vertex01 + 1;
+					Indices.Emplace(Vertex00, Vertex10, Vertex11);	// +Z normal
+					Indices.Emplace(Vertex00, Vertex11, Vertex01);	// +Z normal
+				}
+			}
+			Indices.Emplace(BottomVertex0, BottomVertex0 + 2, BottomVertex0 + 1);	// -Z normal
+			Indices.Emplace(BottomVertex0, BottomVertex0 + 3, BottomVertex0 + 2);
+
+			TArray<uint16> Materials;
+			Materials.Init(0, Indices.Num());
+
+			FTriangleMeshImplicitObject::ParticlesType Particles(MoveTemp(Positions));
+			TRefCountPtr<FTriangleMeshImplicitObject> TriangleMesh(new FTriangleMeshImplicitObject(MoveTemp(Particles), MoveTemp(Indices), MoveTemp(Materials)));
+			return MakeImplicitObjectPtr<TImplicitObjectScaled<FTriangleMeshImplicitObject>>(TriangleMesh, Scale);
+		}
+
+		// The index of the top triangle of a unit-scale MakeTrimeshSlab mesh under a point given in mesh space
+		int32 ExpectedTopTriangleIndex(const FReal HalfSpan, const int32 QuadsPerSide, const FVec3& MeshPoint)
+		{
+			const FReal QuadSize = 2.0 * HalfSpan / FReal(QuadsPerSide);
+			const int32 QuadX = FMath::Clamp(FMath::FloorToInt32((MeshPoint.X + HalfSpan) / QuadSize), 0, QuadsPerSide - 1);
+			const int32 QuadY = FMath::Clamp(FMath::FloorToInt32((MeshPoint.Y + HalfSpan) / QuadSize), 0, QuadsPerSide - 1);
+			const FReal LocalX = MeshPoint.X + HalfSpan - FReal(QuadX) * QuadSize;
+			const FReal LocalY = MeshPoint.Y + HalfSpan - FReal(QuadY) * QuadSize;
+			return 2 * (QuadY * QuadsPerSide + QuadX) + ((LocalX >= LocalY) ? 0 : 1);
+		}
+
+		// A dynamic sphere and a static triangle mesh slab with a sphere vs. triangle mesh collision constraint. Step()
+		// runs the real sphere vs. mesh narrow phase, so the candidates are the pruned output of the mesh contact generator.
+		class FManifoldCacheTriMeshTestScene
+		{
+		public:
+			static constexpr FReal HalfSpan = 200.0;
+			static constexpr FReal Thickness = 100.0;
+			static constexpr int32 QuadsPerSide = 2;
+
+			explicit FManifoldCacheTriMeshTestScene(const FReal SphereRadius)
+				: Particles(UniqueIndices)
+			{
+				SphereImplicit = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), SphereRadius);
+				MeshImplicit = MakeTrimeshSlab(HalfSpan, Thickness, QuadsPerSide, FVec3(1));
+				SphereHandle = Particles.CreateDynamicParticles(1)[0];
+				MeshHandle = Particles.CreateStaticParticles(1)[0];
+				SphereHandle->SetGeometry(SphereImplicit);
+				MeshHandle->SetGeometry(MeshImplicit);
+			}
+
+			FShapeInstance* GetSphereShape() { return SphereHandle->ShapeInstances()[0].Get(); }
+			FShapeInstance* GetMeshShape() { return MeshHandle->ShapeInstances()[0].Get(); }
+
+			// The expected triangle index under a world point when the mesh transform is the identity
+			int32 ExpectedTriangleIndex(const FVec3& WorldPoint) const { return ExpectedTopTriangleIndex(HalfSpan, QuadsPerSide, WorldPoint); }
+
+			// Create the constraint and try to enable manifold caching; bAllowSphereMesh sets
+			// "p.Chaos.Collision.ManifoldCache.SphereMesh" for the call
+			void MakeConstraint(const FReal CullDistance, const bool bAllowSphereMesh, const FRealSingle InRetentionScale = RetentionScale)
+			{
+				FScopedCVar<bool> SphereMeshScope(TEXT("p.Chaos.Collision.ManifoldCache.SphereMesh"), bAllowSphereMesh);
+				const bool bUseManifold = true;
+				Constraint = FPBDCollisionConstraint();
+				FPBDCollisionConstraint::Make(
+					SphereHandle, SphereImplicit, GetSphereShape(), nullptr, FRigidTransform3::Identity,
+					MeshHandle, MeshImplicit, GetMeshShape(), nullptr, FRigidTransform3::Identity,
+					CullDistance, bUseManifold, EContactShapesType::SphereTriMesh, Constraint);
+				Constraint.InitManifoldCache(InRetentionScale);
+			}
+
+			// One tick with the sphere vs. triangle mesh narrow phase running on the pair
+			void Step(const FRigidTransform3& SphereTransform, const FRigidTransform3& MeshTransform)
+			{
+				const FReal Dt = FReal(1.0 / 60.0);
+				Constraint.SetShapeWorldTransforms(SphereTransform, MeshTransform);
+				Constraint.ResetActiveManifoldContacts();
+				Collisions::ConstructQuadraticConvexTriMeshOneShotManifold(*SphereImplicit, SphereTransform, *MeshImplicit, MeshTransform, Dt, Constraint);
+				Constraint.UpdateManifoldCache();
+			}
+
+			// One tick where the narrow phase is skipped for the pair: cache maintenance still runs on the current transforms
+			void StepWithoutNarrowPhase(const FRigidTransform3& SphereTransform, const FRigidTransform3& MeshTransform)
+			{
+				Constraint.SetShapeWorldTransforms(SphereTransform, MeshTransform);
+				Constraint.UpdateManifoldCache();
+			}
+
+			FParticleUniqueIndicesMultithreaded UniqueIndices;
+			FPBDRigidsSOAs Particles;
+			FPBDRigidParticleHandle* SphereHandle = nullptr;
+			FGeometryParticleHandle* MeshHandle = nullptr;
+			FImplicitObjectPtr SphereImplicit;
+			FImplicitObjectPtr MeshImplicit;
+			FPBDCollisionConstraint Constraint;
+		};
+
+		// Registers a static triangle mesh floor (top surface at Z = 0) with the scene's solver. The harness Add* helpers
+		// compute mass properties, which a triangle mesh does not support, so the floor is built as a static particle.
+		// Its filter matches the harness bodies and the trace type admits the mesh to simple collision.
+		FSingleParticlePhysicsProxy* AddStaticTrimeshFloor(LowLevelTest::FChaosTestScene& Scene)
+		{
+			FSingleParticlePhysicsProxy* Floor = FSingleParticlePhysicsProxy::Create(FGeometryParticle::CreateParticle());
+			FRigidBodyHandle_External& FloorGT = Floor->GetGameThreadAPI();
+			FloorGT.SetGeometry(MakeTrimeshSlab(5000.0, 200.0, 1, FVec3(1)));
+			FloorGT.SetX(FVec3(0));
+
+			const EFilterFlags FilterFlags = EFilterFlags::SimpleCollision | EFilterFlags::ContactNotify | EFilterFlags::ModifyContacts;
+			const Filter::FShapeFilterData ShapeFilter = Filter::FShapeFilterBuilder::BuildBlockAll(FilterFlags);
+			for (int32 ShapeIndex = 0; ShapeIndex < FloorGT.ShapesArray().Num(); ++ShapeIndex)
+			{
+				FloorGT.SetShapeSimCollisionEnabled(ShapeIndex, true);
+				FloorGT.SetShapeQueryCollisionEnabled(ShapeIndex, true);
+				FloorGT.SetShapeFilterData(ShapeIndex, ShapeFilter);
+				FloorGT.SetShapeCollisionTraceType(ShapeIndex, EChaosCollisionTraceFlag::Chaos_CTF_UseComplexAsSimple);
+			}
+
+			Scene.GetSolver()->RegisterObject(Floor);
+			return Floor;
+		}
+
 		// Disables every midphase on the ticks where bDisableMidPhases is set, so collision detection skips a pair
 		// without either body moving
 		class FManifoldCacheMidPhaseDisableCallback final : public TSimCallbackObject<FSimCallbackNoInput, FSimCallbackNoOutput, ESimCallbackOptions::MidPhaseModification>
@@ -262,6 +423,52 @@ namespace Chaos::Tests
 		IConsoleVariable* EnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Collision.ManifoldCache.Enabled"));
 		REQUIRE(EnabledCVar != nullptr);
 		CHECK_FALSE(EnabledCVar->GetBool());
+
+		IConsoleVariable* SphereMeshCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Collision.ManifoldCache.SphereMesh"));
+		REQUIRE(SphereMeshCVar != nullptr);
+		CHECK_FALSE(SphereMeshCVar->GetBool());
+
+		IConsoleVariable* ConvexMeshCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Collision.ManifoldCache.ConvexMesh"));
+		REQUIRE(ConvexMeshCVar != nullptr);
+		CHECK_FALSE(ConvexMeshCVar->GetBool());
+	}
+
+	// Box (and convex) vs. triangle mesh pairs are admitted to the cache only with ConvexMesh; the sphere-only
+	// SphereMesh flag does not admit them.
+	TEST_CASE("ManifoldCache - Box vs triangle mesh pairs are admitted only with ConvexMesh", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FParticleUniqueIndicesMultithreaded UniqueIndices;
+		FPBDRigidsSOAs Particles(UniqueIndices);
+		FImplicitObjectPtr BoxImplicit = MakeImplicitObjectPtr<TBox<FReal, 3>>(FVec3(-50), FVec3(50));
+		FImplicitObjectPtr MeshImplicit = MakeTrimeshSlab(200.0, 100.0, 2, FVec3(1));
+		FPBDRigidParticleHandle* BoxHandle = Particles.CreateDynamicParticles(1)[0];
+		FGeometryParticleHandle* MeshHandle = Particles.CreateStaticParticles(1)[0];
+		BoxHandle->SetGeometry(BoxImplicit);
+		MeshHandle->SetGeometry(MeshImplicit);
+
+		const auto MakeBoxMeshConstraint = [&](const bool bAllowSphereMesh)
+		{
+			FScopedCVar<bool> SphereMeshScope(TEXT("p.Chaos.Collision.ManifoldCache.SphereMesh"), bAllowSphereMesh);
+			FPBDCollisionConstraint Constraint;
+			FPBDCollisionConstraint::Make(
+				BoxHandle, BoxImplicit, BoxHandle->ShapeInstances()[0].Get(), nullptr, FRigidTransform3::Identity,
+				MeshHandle, MeshImplicit, MeshHandle->ShapeInstances()[0].Get(), nullptr, FRigidTransform3::Identity,
+				FReal(5), true, EContactShapesType::BoxTriMesh, Constraint);
+			Constraint.InitManifoldCache(RetentionScale);
+			return Constraint.GetUseManifoldCache();
+		};
+
+		SECTION("Not admitted by default, nor by the sphere-mesh flag")
+		{
+			CHECK_FALSE(MakeBoxMeshConstraint(false));
+			CHECK_FALSE(MakeBoxMeshConstraint(true));
+		}
+
+		SECTION("Admitted with ConvexMesh")
+		{
+			FScopedCVar<bool> Scope(TEXT("p.Chaos.Collision.ManifoldCache.ConvexMesh"), true);
+			CHECK(MakeBoxMeshConstraint(false));
+		}
 	}
 
 	// A constraint without manifold caching behaves as a one shot manifold: a step with no detected
@@ -612,6 +819,50 @@ namespace Chaos::Tests
 		Scene.Constraint.DisableManifoldPoint(0);
 		Scene.StepWithoutNarrowPhase(FRigidTransform3(FVec3(0, 0, 156), FRotation3::FromIdentity()), BoxTransform);
 		CHECK(Scene.Constraint.NumManifoldPoints() == 0);
+	}
+
+	// A point added by a modification callback bypasses the merge path and carries no frozen normal. It belongs to
+	// the step it was added on: maintenance removes it and keeps only the detected points.
+	TEST_CASE("ManifoldCache - Points added by a modification callback are not retained", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+		Scene.MakeConstraint(1.0);
+
+		const FRigidTransform3 BoxTransform = FRigidTransform3::Identity;
+		const FRigidTransform3 SphereTouching(FVec3(0, 0, 149), FRotation3::FromIdentity());	// Phi = -1
+
+		Scene.Step(SphereTouching, BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		const FVec3f DetectedShapePoint0 = Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0];
+
+		// A modification callback adds a point after this tick's maintenance, outside the match radius of the
+		// detected point
+		FPBDCollisionConstraint* ConstraintPtr = &Scene.Constraint;
+		FCollisionContactModifier Modifier(MakeArrayView(&ConstraintPtr, 1), FReal(1.0 / 60.0));
+		FContactPairModifier PairModifier(&Scene.Constraint, Modifier);
+		const FVec3 WorldNormal(0, 0, 1);
+		const FVec3 WorldPos1(20, 0, 100);
+		const FVec3 WorldPos0 = WorldPos1 - 0.5 * WorldNormal;
+		const int32 AddedIndex = PairModifier.AddContact(WorldPos0, WorldPos1, WorldNormal);
+		REQUIRE(AddedIndex == 1);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 2);
+		CHECK_THAT(Scene.Constraint.GetManifoldPoints()[1].ContactPoint.Phi, Catch::Matchers::WithinAbs(-0.5, Tolerance));
+
+		// Next tick without new candidates: the detected point is retained and the added point is gone
+		Scene.StepWithoutNarrowPhase(SphereTouching, BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].Equals(DetectedShapePoint0, float(Tolerance)));
+		CHECK_THAT(Scene.Constraint.GetPhi(), Catch::Matchers::WithinAbs(-1.0, Tolerance));
+
+		// The same holds on a tick with the narrow phase running: the added point does not enter the merge
+		PairModifier.AddContact(WorldPos0, WorldPos1, WorldNormal);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 2);
+		Scene.Step(SphereTouching, BoxTransform);
+		REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+		CHECK(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].Equals(DetectedShapePoint0, float(Tolerance)));
+		CHECK_THAT(Scene.Constraint.GetPhi(), Catch::Matchers::WithinAbs(-1.0, Tolerance));
 	}
 
 	// A retained point re-enters AssignSavedManifoldPoints like a freshly detected point: maintenance drops the
@@ -1095,7 +1346,7 @@ namespace Chaos::Tests
 			CHECK_THAT(Scene.Constraint.GetManifoldCacheRetentionThreshold(), Catch::Matchers::WithinAbs(OverriddenRetentionScale * HalfAabbDiagonal(FVec3(2.0 * SphereRadius)), Tolerance));
 		}
 
-		// Unsupported pair types do not enable manifold caching. Box/box pairs are opt-in through
+		// Unsupported pair types do not enable manifold caching (sphere pairs, plus sphere vs. mesh pairs when allowed). Box/box pairs are opt-in through
 		// "p.Chaos.Collision.ManifoldCache.BoxBox" (see the box/box tests below) and stay out by default
 		SECTION("Unsupported pair type")
 		{

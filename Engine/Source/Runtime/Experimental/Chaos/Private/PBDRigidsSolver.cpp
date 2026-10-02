@@ -435,6 +435,14 @@ namespace Chaos
 		FRealSingle ChaosCollisionManifoldCacheRetentionScale = 0.02f;
 		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheRetentionScale(TEXT("p.Chaos.Collision.ManifoldCache.RetentionScale"), ChaosCollisionManifoldCacheRetentionScale, TEXT("Cached contact manifolds: unitless scale applied to a shape's size metric to derive the retention threshold when no per-shape override is set. Default 0.02."), OnCollisionConfigCVarChanged);
 
+		// Sphere vs. triangle mesh and sphere vs. heightfield pairs join cached manifold mode.
+		bool bChaosCollisionManifoldCacheSphereMesh = false;
+		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheSphereMesh(TEXT("p.Chaos.Collision.ManifoldCache.SphereMesh"), bChaosCollisionManifoldCacheSphereMesh, TEXT("Cached contact manifolds: also cache sphere vs. triangle mesh and sphere vs. heightfield pairs. Requires p.Chaos.Collision.ManifoldCache.Enabled. Default false."), OnCollisionConfigCVarChanged);
+
+		// Box and convex vs. triangle mesh and heightfield pairs join cached manifold mode.
+		bool bChaosCollisionManifoldCacheConvexMesh = false;
+		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheConvexMesh(TEXT("p.Chaos.Collision.ManifoldCache.ConvexMesh"), bChaosCollisionManifoldCacheConvexMesh, TEXT("Cached contact manifolds: also cache box and convex vs. triangle mesh and heightfield pairs. Requires p.Chaos.Collision.ManifoldCache.Enabled. Default false."), OnCollisionConfigCVarChanged);
+
 		// Box/box pairs join cached manifold mode. A box/box candidate is admitted only while it penetrates, and the pair's
 		// cache is released as soon as the two shapes' bounds stop overlapping (see FPBDCollisionConstraint::UpdateManifoldCache).
 		bool bChaosCollisionManifoldCacheBoxBox = false;

@@ -1014,7 +1014,7 @@ namespace Chaos
 			ManifoldPoint.Flags.Reset();
 			if (Flags.bUseManifoldCache)
 			{
-				// A zero normal marks the point as not yet frozen (see UpdateManifoldCache)
+				// A zero normal marks a point that did not come through the merge path; maintenance removes it (see UpdateManifoldCache)
 				ManifoldPointCacheNormals[ManifoldPointIndex] = FVec3f(0);
 			}
 		}

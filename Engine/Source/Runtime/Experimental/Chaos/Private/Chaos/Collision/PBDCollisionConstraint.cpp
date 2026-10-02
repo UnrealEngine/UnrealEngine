@@ -22,6 +22,8 @@ namespace Chaos
 	{
 		extern FRealSingle CCDEnableThresholdBoundsScale;
 		extern FRealSingle CCDAllowedDepthBoundsScale;
+		extern bool bChaosCollisionManifoldCacheSphereMesh;
+		extern bool bChaosCollisionManifoldCacheConvexMesh;
 		extern bool bChaosCollisionManifoldCacheBoxBox;
 	}
 
@@ -832,7 +834,6 @@ namespace Chaos
 			return;
 		}
 
-		// Sphere interactions, and box/box when enabled
 		switch (ShapesType)
 		{
 		case EContactShapesType::SphereSphere:
@@ -842,6 +843,22 @@ namespace Chaos
 			break;
 		case EContactShapesType::BoxBox:
 			if (!CVars::bChaosCollisionManifoldCacheBoxBox)
+			{
+				return;
+			}
+			break;
+		case EContactShapesType::SphereTriMesh:
+		case EContactShapesType::SphereHeightField:
+			if (!CVars::bChaosCollisionManifoldCacheSphereMesh)
+			{
+				return;
+			}
+			break;
+		case EContactShapesType::BoxTriMesh:
+		case EContactShapesType::BoxHeightField:
+		case EContactShapesType::ConvexTriMesh:
+		case EContactShapesType::ConvexHeightField:
+			if (!CVars::bChaosCollisionManifoldCacheConvexMesh)
 			{
 				return;
 			}
@@ -1088,11 +1105,12 @@ namespace Chaos
 		{
 			FManifoldPoint& ManifoldPoint = ManifoldPoints[PointIndex];
 
-			// Points injected outside the merge path (e.g., added by a modification callback) freeze
-			// their world-space normal the first time they are maintained
+			// A point injected outside the merge path (e.g., added by a modification callback) has no frozen
+			// normal. Such a point belongs to the step it was added on and is not retained.
 			if (GetManifoldPointCacheNormal(PointIndex).IsZero())
 			{
-				SetManifoldPointCacheNormal(PointIndex, FVec3f(ShapeWorldTransforms[1].TransformVectorNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactNormal))));
+				RemoveManifoldPointAt(PointIndex);
+				continue;
 			}
 
 			// Recompute the separation along the frozen world-space normal from the current shape
