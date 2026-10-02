@@ -111,6 +111,7 @@
 #include "PrimitiveSceneProxyDesc.h"
 #include "Tasks/Task.h"
 #include "AutoRTFM.h"
+#include "UObject/UObjectGlobals.h"
 
 #define SSAM_TEST_NAME "System.Engine.Streaming.SSAM"
 
@@ -675,9 +676,10 @@ namespace SSAMTests
 
 	// -----------------------------------------------------------------------
 	// End-to-end coverage of UPrimitiveComponent::BeginDestroy's SSAM recovery
-	// block. Spawns a registered component, fires ConditionalBeginDestroy with
-	// the handle still live, and verifies the streaming arrays drop the
-	// registration after ProcessSSAM. Exercises:
+	// block. Spawns a registered component, constructs a new object on top of it
+	// (same outer and name) so BeginDestroy runs immediately with the handle still
+	// live, and verifies the streaming arrays drop the registration after
+	// ProcessSSAM. Exercises:
 	//   1. AutoRTFM::Open captures the live handle (atomic Exchange)
 	//   2. AutoRTFM::Open evaluates IsStale (atomic Generation load)
 	//   3. ensureMsgf("missed Unregister") fires (silenced via AddExpectedError)
@@ -747,14 +749,14 @@ namespace SSAMTests
 		{
 			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				Comp->ConditionalBeginDestroy();
+				NewObject<USSAMTestComponent>(Comp->GetOuter(), Comp->GetFName());
 			});
 			TestTrue(TEXT("Transaction committed"),
 				Result == AutoRTFM::ETransactionResult::Committed);
 		}
 		else
 		{
-			Comp->ConditionalBeginDestroy();
+			NewObject<USSAMTestComponent>(Comp->GetOuter(), Comp->GetFName());
 		}
 
 		Env.ProcessSSAM();
