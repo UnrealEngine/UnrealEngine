@@ -328,46 +328,20 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 	const bool bCompPreviousTick = (SpaceAfter.SpaceType != EMovieSceneControlRigSpaceType::Parent);
 	CompensateAtBoundary(InBoundary, InNewFrame, bCompPreviousTick, InSequencer);
 
-	// Re-key each swept key's captured world into its now-active space (one evaluation per swept frame).
+	// Re-key each swept key's captured world into its now-active space, keying the full transform.
 	for (int32 Index = 0; Index < DeferredSweptFrames.Num(); ++Index)
 	{
-		const FFrameNumber Frame = DeferredSweptFrames[Index];
-		// Prune keys the full-transform re-key fabricates on channels that had none.
-		TArray<bool> FloatHadKey;
-		FloatHadKey.SetNum(FloatChannels.Num());
-		for (int32 C = 0; C < FloatChannels.Num(); ++C) { FloatHadKey[C] = FloatChannels[C] && FloatChannels[C]->GetData().GetTimes().Contains(Frame); }
-
-		KeyControlWorldInCurrentSpaceAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, Frame, DeferredSweptWorlds[Index]);
-
-		for (int32 C = 0; C < FloatChannels.Num(); ++C)
-		{
-			if (FloatHadKey[C] || !FloatChannels[C]) { continue; }
-			auto Data = FloatChannels[C]->GetData();
-			const TArrayView<const FFrameNumber> Times = Data.GetTimes();
-			for (int32 K = 0; K < Times.Num(); ++K) { if (Times[K] == Frame) { Data.RemoveKey(K); break; } }
-		}
+		KeyControlWorldInCurrentSpaceAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, DeferredSweptFrames[Index], DeferredSweptWorlds[Index]);
 	}
 
 	// Mode 3: re-key the boundary's own pair to the child's existing world on each sub-tick side (keeps world, offset changes).
 	if (Mode == 3)
 	{
-		auto RekeyBoundaryWorld = [Section, &InSequencer, &InBoundary, &FloatChannels, &DeferredSweptFrames](FFrameNumber Frame, const TOptional<FTransform>& World)
+		auto RekeyBoundaryWorld = [Section, &InSequencer, &InBoundary, &DeferredSweptFrames](FFrameNumber Frame, const TOptional<FTransform>& World)
 		{
 			// Skip a frame the deferred swept loop already re-keyed to the same world (backward drag lands the boundary on a swept key).
 			if (!World.IsSet() || DeferredSweptFrames.Contains(Frame)) { return; }
-			TArray<bool> FloatHadKey;
-			FloatHadKey.SetNum(FloatChannels.Num());
-			for (int32 C = 0; C < FloatChannels.Num(); ++C) { FloatHadKey[C] = FloatChannels[C] && FloatChannels[C]->GetData().GetTimes().Contains(Frame); }
-
 			KeyControlWorldInCurrentSpaceAtFrame(Section->GetControlRig(), InSequencer.Get(), InBoundary.ControlName, Frame, World.GetValue());
-
-			for (int32 C = 0; C < FloatChannels.Num(); ++C)
-			{
-				if (FloatHadKey[C] || !FloatChannels[C]) { continue; }
-				auto Data = FloatChannels[C]->GetData();
-				const TArrayView<const FFrameNumber> Times = Data.GetTimes();
-				for (int32 K = 0; K < Times.Num(); ++K) { if (Times[K] == Frame) { Data.RemoveKey(K); break; } }
-			}
 		};
 		RekeyBoundaryWorld(InNewFrame, BoundaryWorldNew);
 		RekeyBoundaryWorld(InNewFrame - 1, BoundaryWorldPrev);

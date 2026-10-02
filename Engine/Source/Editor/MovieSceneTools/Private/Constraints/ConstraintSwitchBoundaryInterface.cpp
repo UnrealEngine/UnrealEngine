@@ -425,10 +425,36 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 		const bool bCompPreviousTick = bActiveAfter;
 		TGuardValue<bool> AllowCompensate(FMovieSceneConstraintChannelHelper::bDoNotCompensate, false);
 		CompensateAtBoundary(InBoundary, InNewFrame, bCompPreviousTick, InSequencer);
+
+		// Detect a co-moving handoff: another constraint on this child has a switch key at the old or new frame.
+		bool bPartnerCoMoving = false;
+		{
+			TArray<FSwitchBoundaryChannel> AllBoundaries;
+			GetSwitchChannels(Section, AllBoundaries);
+			for (const FSwitchBoundaryChannel& Other : AllBoundaries)
+			{
+				if (Other.ChildHash != InBoundary.ChildHash || Other.SwitchChannel == InBoundary.SwitchChannel) { continue; }
+				FMovieSceneConstraintChannel* OtherActive = AsActiveChannel(Other);
+				if (!OtherActive) { continue; }
+				const TArrayView<const FFrameNumber> Times = OtherActive->GetData().GetTimes();
+				if (Times.Contains(InOldFrame) || Times.Contains(InNewFrame)) { bPartnerCoMoving = true; break; }
+			}
+		}
+
+		// Recompensate a stationary partner constraint at the drag-start boundary, like Compensate Key.
+		if (!bPartnerCoMoving)
+		{
+			for (const FFrameNumber PartnerFrame : { InDragStartFrame, InDragStartFrame - 1 })
+			{
+				if (PartnerFrame != InNewFrame && PartnerFrame != InNewFrame - 1)
+				{
+					CompensateAtBoundary(InBoundary, PartnerFrame, /*bCompPreviousTick*/ true, InSequencer);
+				}
+			}
+		}
 	}
 
-	// Re-express each captured swept world into the now-active constraint space, keying only channels that already had a
-	// key there (prune the rest).
+	// Re-express each captured swept world into the now-active constraint space, keying the full transform.
 	if (DeferredFrames.Num() > 0)
 	{
 		UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
@@ -436,30 +462,11 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 		UTransformableHandle* ChildHandle = Constraint ? Constraint->ChildTRSHandle.Get() : nullptr;
 		if (World && Constraint && ChildHandle)
 		{
-			auto RemoveKeyAtFrame = [](auto* Channel, FFrameNumber Frame)
-			{
-				if (!Channel)
-				{
-					return;
-				}
-				auto Data = Channel->GetData();
-				const TArrayView<const FFrameNumber> Times = Data.GetTimes();
-				for (int32 K = 0; K < Times.Num(); ++K)
-				{
-					if (Times[K] == Frame) { Data.RemoveKey(K); return; }
-				}
-			};
 			const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
 			const EMovieSceneTransformChannel ChannelsToKey = Constraint->GetChannelsToKey();
 			for (int32 FrameIndex = 0; FrameIndex < DeferredFrames.Num(); ++FrameIndex)
 			{
 				const FFrameNumber Frame = DeferredFrames[FrameIndex];
-				TArray<bool> FloatHadKey, DoubleHadKey;
-				FloatHadKey.SetNum(FloatChannels.Num());
-				DoubleHadKey.SetNum(DoubleChannels.Num());
-				for (int32 C = 0; C < FloatChannels.Num(); ++C) { FloatHadKey[C] = FloatChannels[C] && FloatChannels[C]->GetData().GetTimes().Contains(Frame); }
-				for (int32 C = 0; C < DoubleChannels.Num(); ++C) { DoubleHadKey[C] = DoubleChannels[C] && DoubleChannels[C]->GetData().GetTimes().Contains(Frame); }
-
 				FCompensationEvaluator Evaluator(Constraint);
 				Evaluator.ComputeLocalToKeepWorld(World, InSequencer, Frame, DeferredWorlds[FrameIndex]);
 				if (Evaluator.ChildLocals.Num() != 1)
@@ -472,9 +479,6 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 				TArray<FTransform> WriteLocals;
 				WriteLocals.Add(Evaluator.ChildLocals[0]);
 				ChildHandle->AddTransformKeys(WriteFrames, WriteLocals, ChannelsToKey, TickResolution, Section);
-
-				for (int32 C = 0; C < FloatChannels.Num(); ++C) { if (!FloatHadKey[C]) { RemoveKeyAtFrame(FloatChannels[C], Frame); } }
-				for (int32 C = 0; C < DoubleChannels.Num(); ++C) { if (!DoubleHadKey[C]) { RemoveKeyAtFrame(DoubleChannels[C], Frame); } }
 			}
 		}
 	}
@@ -487,13 +491,6 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 		UTransformableHandle* ChildHandle = Constraint ? Constraint->ChildTRSHandle.Get() : nullptr;
 		if (World && Constraint && ChildHandle)
 		{
-			auto RemoveKeyAtFrame = [](auto* Channel, FFrameNumber Frame)
-			{
-				if (!Channel) { return; }
-				auto Data = Channel->GetData();
-				const TArrayView<const FFrameNumber> Times = Data.GetTimes();
-				for (int32 K = 0; K < Times.Num(); ++K) { if (Times[K] == Frame) { Data.RemoveKey(K); return; } }
-			};
 			const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
 			const EMovieSceneTransformChannel ChannelsToKey = Constraint->GetChannelsToKey();
 			const FFrameNumber PairFrames[2] = { InNewFrame, InNewFrame - 1 };
@@ -504,11 +501,6 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 				const FFrameNumber Frame = PairFrames[B];
 				// Skip a frame the deferred swept loop already re-keyed to the same world (backward drag lands the boundary on a swept key).
 				if (DeferredFrames.Contains(Frame)) { continue; }
-				TArray<bool> FloatHadKey, DoubleHadKey;
-				FloatHadKey.SetNum(FloatChannels.Num());
-				DoubleHadKey.SetNum(DoubleChannels.Num());
-				for (int32 C = 0; C < FloatChannels.Num(); ++C) { FloatHadKey[C] = FloatChannels[C] && FloatChannels[C]->GetData().GetTimes().Contains(Frame); }
-				for (int32 C = 0; C < DoubleChannels.Num(); ++C) { DoubleHadKey[C] = DoubleChannels[C] && DoubleChannels[C]->GetData().GetTimes().Contains(Frame); }
 
 				FCompensationEvaluator Evaluator(Constraint);
 				Evaluator.ComputeLocalToKeepWorld(World, InSequencer, Frame, PairWorlds[B].GetValue());
@@ -517,9 +509,6 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 				TArray<FFrameNumber> WriteFrames; WriteFrames.Add(Frame);
 				TArray<FTransform> WriteLocals; WriteLocals.Add(Evaluator.ChildLocals[0]);
 				ChildHandle->AddTransformKeys(WriteFrames, WriteLocals, ChannelsToKey, TickResolution, Section);
-
-				for (int32 C = 0; C < FloatChannels.Num(); ++C) { if (!FloatHadKey[C]) { RemoveKeyAtFrame(FloatChannels[C], Frame); } }
-				for (int32 C = 0; C < DoubleChannels.Num(); ++C) { if (!DoubleHadKey[C]) { RemoveKeyAtFrame(DoubleChannels[C], Frame); } }
 			}
 		}
 	}
@@ -621,7 +610,7 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 		}
 	}
 
-	// Re-solve tangents on every channel we rewrote (deferred/boundary re-keys in modes 1/2/3, and the mode 2/3 hold key).
+	// Re-solve tangents on every channel we rewrote.
 	if (DeferredFrames.Num() > 0 || HoldMode == 2 || HoldMode == 3)
 	{
 		for (FMovieSceneFloatChannel* Channel : FloatChannels) { if (Channel) { Channel->AutoSetTangents(); } }
