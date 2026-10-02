@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosCloth/ChaosClothVisualization.h"
 #if CHAOS_DEBUG_DRAW
+#include "Algo/AnyOf.h"
 #include "ChaosCloth/ChaosClothingSimulationSolver.h"
 #include "ChaosCloth/ChaosClothingSimulationMesh.h"
 #include "ChaosCloth/ChaosClothingSimulationCloth.h"
@@ -13,6 +14,7 @@
 #include "Chaos/Convex.h"
 #include "Chaos/ExtrudedTaperedCapsule.h"
 #include "Chaos/Levelset.h"
+#include "Chaos/MLLevelset.h"
 #include "Chaos/Sphere.h"
 #include "Chaos/TaperedCapsule.h"
 #include "Chaos/TaperedCylinder.h"
@@ -38,16 +40,18 @@
 #include "Chaos/XPBDEmbeddedSpringConstraints.h"
 #include "Chaos/XPBDStretchBiasElementConstraints.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
-#include "DynamicMeshBuilder.h"
+#include "Debug/DebugDrawService.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/World.h"
 #include "Misc/LazySingleton.h"
+#include "CanvasItem.h"
+#include "DynamicMeshBuilder.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
-#include "Chaos/MLLevelset.h"
+#include "ShowFlags.h"
 #if WITH_EDITOR
-#include "CanvasItem.h"     //
-#include "Engine/Canvas.h"  // For draw text
-#include "Engine/Engine.h"  //
 #include "Materials/Material.h"
 #include "UObject/ICookInfo.h"
 #endif  // #if WITH_EDITOR
@@ -110,6 +114,15 @@ namespace Chaos
 
 		static int32 NumSphereSections = 12;
 		static FAutoConsoleVariableRef CVarClothVizNumSphereSections(TEXT("p.ChaosClothVisualization.NumSphereSections"), NumSphereSections, TEXT("Number of sections used to draw debug wireframe spheres in PIE/game."));
+
+		static bool bVelocityScaleScreenText = true;
+		static FAutoConsoleVariableRef CVarClothVizVelocityScaleScreenText(TEXT("p.ChaosClothVisualization.VelocityScaleScreenText"), bVelocityScaleScreenText, TEXT("Draw the velocity scale values right-aligned at the top of the viewport instead of next to the reference bone (default: true)."));
+
+		static float ScreenTextScale = 1.f;
+		static FAutoConsoleVariableRef CVarClothVizScreenTextScale(TEXT("p.ChaosClothVisualization.ScreenTextScale"), ScreenTextScale, TEXT("Font scale of the visualization texts drawn at a fixed position on the screen (default: 1)."));
+
+		static const TCHAR* const ShowChaosClothName = TEXT("ChaosCloth");
+		static TCustomShowFlag<> ShowChaosCloth(ShowChaosClothName, true /*DefaultEnabled*/, SFG_Developer, LOCTEXT("ShowChaosCloth", "Chaos Cloth"));  // Viewport toggle for the visualization screen texts
 
 		// copied from ClothEditorMode
 		FLinearColor PseudoRandomColor(int32 NumColorRotations)
@@ -201,6 +214,173 @@ namespace Chaos
 		}
 	}  // namespace Private
 
+	// Visualization texts drawn on the canvas of every viewport.
+	// Blocks stack right-aligned at the top of the screen, labels follow their world location.
+	class FClothVisualizationNoGC::FScreenTexts
+	{
+	public:
+		struct FColoredText
+		{
+			FString Text;
+			FLinearColor Color = FLinearColor::White;
+		};
+
+		static FScreenTexts& Get() { return TLazySingleton<FScreenTexts>::Get(); }
+		static void TearDown() { TLazySingleton<FScreenTexts>::TearDown(); }
+
+		// The owner is only used as a key, never dereferenced.
+		// Texts not set again on the next frame are dropped, unless a world is paused.
+		void SetBlock(const void* Owner, const FName Category, FString&& Header, TArray<FColoredText>&& Texts)
+		{
+			UE::TScopeLock ScopeLock(TextsLock);
+			Blocks.Add(FKey(Owner, Category), { MoveTemp(Header), MoveTemp(Texts), GFrameCounter });
+		}
+
+		void SetLabel(const void* Owner, const FName Category, const FVector& Location, FString&& Text, const FLinearColor& Color = FLinearColor::White)
+		{
+			UE::TScopeLock ScopeLock(TextsLock);
+			Labels.Add(FKey(Owner, Category), { Location, { MoveTemp(Text), Color }, GFrameCounter });
+		}
+
+	private:
+		friend class ::FLazySingleton;
+
+		using FKey = TPair<const void*, FName>;
+
+		struct FBlock
+		{
+			FString Header;
+			TArray<FColoredText> Texts;
+			uint64 FrameCounter;
+		};
+
+		struct FLabel
+		{
+			FVector Location;
+			FColoredText ColoredText;
+			uint64 FrameCounter;
+		};
+
+		FScreenTexts()
+			: DrawHandle(UDebugDrawService::Register(Private::ShowChaosClothName, FDebugDrawDelegate::CreateRaw(this, &FScreenTexts::Draw)))
+		{
+		}
+
+		~FScreenTexts()
+		{
+			UDebugDrawService::Unregister(DrawHandle);
+		}
+
+		void Draw(UCanvas* Canvas, APlayerController* /*PlayerController*/)
+		{
+			UE::TScopeLock ScopeLock(TextsLock);
+
+			// Keep the last texts while any world is paused, since every viewport shares them
+			const bool bIsAnyWorldPaused = GEngine && Algo::AnyOf(GEngine->GetWorldContexts(), [](const FWorldContext& WorldContext)
+				{
+					const UWorld* const World = WorldContext.World();
+					return World && World->IsPaused();
+				});
+			if (!bIsAnyWorldPaused)
+			{
+				auto RemoveStaleEntries = [](auto& Entries)
+					{
+						for (auto EntryIt = Entries.CreateIterator(); EntryIt; ++EntryIt)
+						{
+							if (EntryIt.Value().FrameCounter + 1 < GFrameCounter)
+							{
+								EntryIt.RemoveCurrent();
+							}
+						}
+					};
+				RemoveStaleEntries(Blocks);
+				RemoveStaleEntries(Labels);
+			}
+
+			if (Blocks.IsEmpty())
+			{
+				MaxUnscaledTextWidth = 0.f;
+			}
+
+			UFont* const Font = GEngine ? UEngine::GetMonospaceFont() : nullptr;
+			if (Canvas && Font && !Blocks.IsEmpty())
+			{
+				// Headers are right-aligned individually and don't widen the text column.
+				// The text width only grows while blocks are displayed. The column stays put when digit counts change.
+				// The width is kept unscaled to follow font scale changes.
+				constexpr float MinTextScale = 0.1f;
+				constexpr float MaxTextScale = 10.f;
+				const float TextScale = FMath::Clamp(Private::ScreenTextScale, MinTextScale, MaxTextScale);
+				float LineHeight = 0.f;
+				for (const TPair<FKey, FBlock>& Block : Blocks)
+				{
+					for (const FColoredText& ColoredText : Block.Value.Texts)
+					{
+						float TextWidth;
+						float TextHeight;
+						Canvas->TextSize(Font, ColoredText.Text, TextWidth, TextHeight);
+						MaxUnscaledTextWidth = FMath::Max(MaxUnscaledTextWidth, TextWidth);
+						LineHeight = FMath::Max(LineHeight, TextHeight * TextScale);
+					}
+				}
+
+				constexpr float RightMargin = 20.f;
+				const float RightX = Canvas->ClipX - RightMargin;
+				const float MaxTextWidth = MaxUnscaledTextWidth * TextScale;
+				float PositionY = 0.f;
+
+				FCanvasTextItem TextItem(FVector2D::ZeroVector, FText::GetEmpty(), Font, FLinearColor::White);
+				TextItem.Scale = FVector2D(TextScale);
+				TextItem.EnableShadow(FLinearColor::Black);
+				for (const TPair<FKey, FBlock>& Block : Blocks)
+				{
+					float HeaderWidth;
+					float HeaderHeight;
+					Canvas->TextSize(Font, Block.Value.Header, HeaderWidth, HeaderHeight, TextScale, TextScale);
+					TextItem.Text = FText::FromString(Block.Value.Header);
+					TextItem.SetColor(FLinearColor::White);
+					Canvas->DrawItem(TextItem, FVector2D(RightX - HeaderWidth, PositionY));
+					PositionY += LineHeight;
+
+					for (const FColoredText& ColoredText : Block.Value.Texts)
+					{
+						TextItem.Text = FText::FromString(ColoredText.Text);
+						TextItem.SetColor(ColoredText.Color);
+						Canvas->DrawItem(TextItem, FVector2D(RightX - MaxTextWidth, PositionY));
+						PositionY += LineHeight;
+					}
+					PositionY += LineHeight;  // Gap between blocks
+				}
+			}
+
+			// Labels keep a constant pixel offset from their projected location at any camera distance
+			if (Canvas && Canvas->SceneView && GEngine && !Labels.IsEmpty())
+			{
+				constexpr float LabelOffset = 10.f;
+				constexpr float LabelScale = 1.125f;  // Matches the in-world visualization texts drawn through the debug draw queue
+				FCanvasTextItem LabelItem(FVector2D::ZeroVector, FText::GetEmpty(), GEngine->GetSmallFont(), FLinearColor::White);
+				LabelItem.Scale = FVector2D(LabelScale);
+				LabelItem.EnableShadow(FLinearColor::Black);
+				for (const TPair<FKey, FLabel>& Label : Labels)
+				{
+					const FVector ScreenLocation = Canvas->Project(Label.Value.Location);
+					if (ScreenLocation.Z > 0.)  // Zero when behind the camera
+					{
+						LabelItem.Text = FText::FromString(Label.Value.ColoredText.Text);
+						LabelItem.SetColor(Label.Value.ColoredText.Color);
+						Canvas->DrawItem(LabelItem, FVector2D(ScreenLocation.X + LabelOffset, ScreenLocation.Y + LabelOffset));
+					}
+				}
+			}
+		}
+
+		FCriticalSection TextsLock;
+		TMap<FKey, FBlock> Blocks;
+		TMap<FKey, FLabel> Labels;
+		float MaxUnscaledTextWidth = 0.f;
+		FDelegateHandle DrawHandle;  // Must stay the last member. Draw can be called as soon as its initializer registers it
+	};
+
 	// Delay loading materials to their first point of use to avoid causing sync flush issues and slow loading when starting PIE
 	class FClothVisualizationNoGC::FMaterials
 #if WITH_EDITOR && CHAOS_DEBUG_DRAW
@@ -267,6 +447,12 @@ namespace Chaos
 	void FClothVisualizationNoGC::SetSolver(const ::Chaos::FClothingSimulationSolver* InSolver)
 	{
 		Solver = InSolver;
+	}
+
+	void FClothVisualizationNoGC::TearDown()
+	{
+		FScreenTexts::TearDown();
+		FMaterials::TearDown();
 	}
 
 	static FMatrix GetLocalSpaceToWorld(const ::Chaos::FClothingSimulationSolver& Solver)
@@ -3340,13 +3526,30 @@ namespace Chaos
 			DrawArrow(Context.PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + AppliedAngularVelocity, FLinearColor::Yellow);
 
 			// Text
-			const FText Label = FText::Format(FText::FromString("VelocityScale\nV: {0} ({1})\nX: {2} ({3})\nY: {4} ({5})\nZ: {6} ({7})\nA: {8} ({9})"),
-				FText::AsNumber(AppliedVelocity.Length()), FText::AsNumber(OriginalVelocity.Length()),
-				FText::AsNumber(XApplied), FText::AsNumber(XOrig),
-				FText::AsNumber(YApplied), FText::AsNumber(YOrig),
-				FText::AsNumber(ZApplied), FText::AsNumber(ZOrig),
-				FText::AsNumber(AppliedAngularVelocity.Length()), FText::AsNumber(OriginalAngularVelocity.Length()));
-			DrawText(nullptr, nullptr, ReferenceSpaceTransform.GetLocation() + FVec3(5.), Label, FLinearColor::White, 1.5f);
+			if (Private::bVelocityScaleScreenText)
+			{
+				check(Cloth->GetMesh());
+				static const FName VelocityScaleCategory(TEXT("VelocityScale"));
+				FScreenTexts& ScreenTexts = FScreenTexts::Get();
+				ScreenTexts.SetBlock(Cloth, VelocityScaleCategory,
+					FString::Printf(TEXT("VelocityScale %s"), *Cloth->GetMesh()->GetDebugName()), {
+					{ FString::Printf(TEXT("V: %9.3f (%.3f)"), AppliedVelocity.Length(), OriginalVelocity.Length()), FLinearColor::White },
+					{ FString::Printf(TEXT("X: %9.3f (%.3f)"), XApplied, XOrig), FLinearColor::Red },
+					{ FString::Printf(TEXT("Y: %9.3f (%.3f)"), YApplied, YOrig), FLinearColor::Green },
+					{ FString::Printf(TEXT("Z: %9.3f (%.3f)"), ZApplied, ZOrig), FLinearColor::Blue },
+					{ FString::Printf(TEXT("A: %9.3f (%.3f)"), AppliedAngularVelocity.Length(), OriginalAngularVelocity.Length()), FLinearColor::Yellow } });
+				ScreenTexts.SetLabel(Cloth, VelocityScaleCategory, FVector(ReferenceSpaceTransform.GetLocation()), Cloth->GetMesh()->GetReferenceBoneName().ToString());
+			}
+			else
+			{
+				const FText Label = FText::Format(FText::FromString("VelocityScale\nV: {0} ({1})\nX: {2} ({3})\nY: {4} ({5})\nZ: {6} ({7})\nA: {8} ({9})"),
+					FText::AsNumber(AppliedVelocity.Length()), FText::AsNumber(OriginalVelocity.Length()),
+					FText::AsNumber(XApplied), FText::AsNumber(XOrig),
+					FText::AsNumber(YApplied), FText::AsNumber(YOrig),
+					FText::AsNumber(ZApplied), FText::AsNumber(ZOrig),
+					FText::AsNumber(AppliedAngularVelocity.Length()), FText::AsNumber(OriginalAngularVelocity.Length()));
+				DrawText(nullptr, nullptr, ReferenceSpaceTransform.GetLocation() + FVec3(5.), Label, FLinearColor::White, 1.5f);
+			}
 		}
 	}
 

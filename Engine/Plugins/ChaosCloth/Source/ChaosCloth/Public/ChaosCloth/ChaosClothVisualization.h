@@ -57,6 +57,8 @@ namespace Chaos
 		// Editor & runtime functions
 		CHAOSCLOTH_API void SetSolver(const ::Chaos::FClothingSimulationSolver* InSolver);
 
+		static void TearDown();  // Releases the shared visualization resources before the module shuts down
+
 		CHAOSCLOTH_API void DrawParticleIndices(const FDrawTextsContext& Context = FDrawTextsContext()) const;
 		CHAOSCLOTH_API void DrawElementIndices(const FDrawTextsContext& Context = FDrawTextsContext()) const;
 		CHAOSCLOTH_API void DrawMaxDistanceValues(const FDrawTextsContext& Context = FDrawTextsContext()) const;
@@ -498,5 +500,6 @@ namespace Chaos
 #endif  // #if CHAOS_DEBUG_DRAW
 
 		class FMaterials;
+		class FScreenTexts;
 	};
 } // End namespace Chaos

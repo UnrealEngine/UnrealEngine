@@ -2,6 +2,7 @@
 
 #include "ChaosCloth/ChaosClothModule.h"
 #include "ChaosCloth/ChaosClothPrivate.h"
+#include "ChaosCloth/ChaosClothVisualization.h"
 #include "ChaosCloth/ChaosClothingSimulationFactory.h"
 #include "ChaosCloth/SkeletalMeshComponentCacheAdapter.h"
 #include "Features/IModularFeatures.h"
@@ -12,23 +13,27 @@
 
 class FChaosClothModule : public IChaosClothModuleInterface, public IClothingSimulationFactoryClassProvider
 {
-  public:
-    virtual void StartupModule() override
-    {
-        check(GConfig);
+public:
+	virtual void StartupModule() override
+	{
+		check(GConfig);
 		IModularFeatures::Get().RegisterModularFeature(IClothingSimulationFactoryClassProvider::FeatureName, this);
 
-    	SkeletalMeshAdapter = MakeUnique<Chaos::FSkeletalMeshCacheAdapter>();
-    	Chaos::RegisterAdapter(SkeletalMeshAdapter.Get());
-    }
+		SkeletalMeshAdapter = MakeUnique<Chaos::FSkeletalMeshCacheAdapter>();
+		Chaos::RegisterAdapter(SkeletalMeshAdapter.Get());
+	}
 
-    virtual void ShutdownModule() override
-    {
+	virtual void ShutdownModule() override
+	{
 		IModularFeatures::Get().UnregisterModularFeature(IClothingSimulationFactoryClassProvider::FeatureName, this);
 
-    	UnregisterAdapter(SkeletalMeshAdapter.Get());
-    	SkeletalMeshAdapter = nullptr;
-    }
+		UnregisterAdapter(SkeletalMeshAdapter.Get());
+		SkeletalMeshAdapter = nullptr;
+
+#if CHAOS_DEBUG_DRAW
+		Chaos::FClothVisualizationNoGC::TearDown();
+#endif
+	}
 
 	TSubclassOf<UClothingSimulationFactory> GetClothingSimulationFactoryClass() const override
 	{
