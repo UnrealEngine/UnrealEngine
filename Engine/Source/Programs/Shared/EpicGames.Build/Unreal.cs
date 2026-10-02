@@ -34,7 +34,7 @@ namespace UnrealBuildBase
 			// Programs that use this assembly must be located under "Engine/Binaries/DotNET" and so we look for that sequence of directories in that path of the executing assembly
 
 			// Use the EntryAssembly (the application path), rather than the ExecutingAssembly (the library path)
-			string assemblyLocation = Assembly.GetEntryAssembly()!.GetOriginalLocation();
+			string assemblyLocation = Assembly.GetEntryAssembly()!.Location;
 
 			DirectoryReference? foundRootDirectory = DirectoryReference.FindCorrectCase(DirectoryReference.FromString(assemblyLocation)!);
 
@@ -102,7 +102,7 @@ namespace UnrealBuildBase
 		private static FileReference FindUnrealBuildToolDll()
 		{
 			// Return the entry assembly location if it is UnrealBuildTool
-			FileReference? entryDll = FileReference.FromString(Assembly.GetEntryAssembly()?.GetOriginalLocation());
+			FileReference? entryDll = FileReference.FromString(Assembly.GetEntryAssembly()?.Location);
 			if (entryDll?.GetFileName().Equals("UnrealBuildTool.dll", StringComparison.OrdinalIgnoreCase) == true)
 			{
 				return FileReference.FindCorrectCase(entryDll);
@@ -544,7 +544,7 @@ namespace UnrealBuildBase
 					return null;
 				}
 
-				FileReference entryAssemblyFile = FileReference.FindCorrectCase(new FileReference(entryAssembly.GetOriginalLocation()));
+				FileReference entryAssemblyFile = FileReference.FindCorrectCase(new FileReference(entryAssembly.Location));
 				string applicationName = entryAssembly.GetName().Name ?? "UnrealApp";
 				string applicationTempEnv = $"{applicationName}_TMP";
 				// If the temp directory is already overridden from a parent process, do not override again

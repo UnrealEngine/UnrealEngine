@@ -495,7 +495,7 @@ namespace AutomationToolDriver
 				Unreal.OverrideTempDirectory(logger: Logger);
 
 				// Ensure we can resolve any external assemblies as necessary.
-				DirectoryReference AutomationToolLocation = new DirectoryReference(Path.GetDirectoryName(Assembly.GetEntryAssembly().GetOriginalLocation()));
+				DirectoryReference AutomationToolLocation = new DirectoryReference(Path.GetDirectoryName(Assembly.GetEntryAssembly().Location));
 				AssemblyUtils.InstallRecursiveAssemblyResolver(AutomationToolLocation.FullName);
 
 				// Log the operating environment. Since we usually compile to AnyCPU, we may be executed using different system paths under WOW64.
@@ -503,7 +503,7 @@ namespace AutomationToolDriver
 
 				// Log if we're running from the launcher
 				string ExecutingAssemblyLocation = Assembly.GetExecutingAssembly().Location;
-				if (string.Compare(ExecutingAssemblyLocation, Assembly.GetEntryAssembly().GetOriginalLocation(), StringComparison.OrdinalIgnoreCase) != 0)
+				if (string.Compare(ExecutingAssemblyLocation, Assembly.GetEntryAssembly().Location, StringComparison.OrdinalIgnoreCase) != 0)
 				{
 					Logger.LogDebug("Executed from AutomationToolLauncher ({Location})", ExecutingAssemblyLocation);
 				}
@@ -585,7 +585,7 @@ namespace AutomationToolDriver
 
 				// The running application's directory holds the host's own copies of the assemblies script modules
 				// reference, so nothing may delete it.
-				DirectoryReference HostDirectory = new FileReference(Assembly.GetEntryAssembly()!.GetOriginalLocation()).Directory;
+				DirectoryReference HostDirectory = new FileReference(Assembly.GetEntryAssembly()!.Location).Directory;
 				bool bCleaned = CompileScriptModule.CleanScriptModules(Rules.RulesFileType.AutomationModule, ScriptsForProject, AdditionalScriptDirs, AutomationProjects, [HostDirectory], Logger);
 				if (bOnlyClean)
 				{
@@ -644,7 +644,7 @@ namespace AutomationToolDriver
 						.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
 					PluginAssemblyGraph AssemblyGraph = PluginAssemblyGraph.Create(
 						ScriptModuleAssemblyPaths,
-						new FileReference(Assembly.GetEntryAssembly()!.GetOriginalLocation()),
+						new FileReference(Assembly.GetEntryAssembly()!.Location),
 						PlatformAssemblies.Select(x => new FileReference(x)));
 					bool bFoundConflicts = AssemblyGraph.LogFindings(Logger, asErrors: true);
 					Logger.LogInformation("");

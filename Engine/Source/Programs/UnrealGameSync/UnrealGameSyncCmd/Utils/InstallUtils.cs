@@ -24,7 +24,7 @@ namespace UnrealGameSyncCmd.Utils
 			}
 			else
 			{
-				installDir = new FileReference(Assembly.GetExecutingAssembly().GetOriginalLocation()).Directory;
+				installDir = new FileReference(Assembly.GetExecutingAssembly().Location).Directory;
 			}
 
 			if (OperatingSystem.IsWindows())
@@ -92,7 +92,7 @@ namespace UnrealGameSyncCmd.Utils
 
 		internal static void UpdateInstalledFiles(bool install, DirectoryReference installDir, ILogger logger)
 		{
-			FileReference assemblyFile = new FileReference(Assembly.GetExecutingAssembly().GetOriginalLocation());
+			FileReference assemblyFile = new FileReference(Assembly.GetExecutingAssembly().Location);
 			DirectoryReference sourceDir = assemblyFile.Directory;
 
 			DirectoryReference TempDir = DirectoryReference.Combine(installDir.ParentDirectory!, "~" + installDir.GetDirectoryName());

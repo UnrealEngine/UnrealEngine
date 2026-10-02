@@ -76,7 +76,7 @@ namespace AutomationTool
 		internal CommandEnvironment()
 		{
 			// Get the path to AutomationTool.dll
-			AutomationToolDll = Assembly.GetEntryAssembly().GetOriginalLocation();
+			AutomationToolDll = Assembly.GetEntryAssembly().Location;
 
 			if (!CommandUtils.FileExists(AutomationToolDll))
 			{

@@ -39,7 +39,7 @@ namespace UnrealBuildBase
 			{
 				bool allowMultipleInsances = (Environment.GetEnvironmentVariable("uebp_UATMutexNoWait") == "1");
 
-				FileReference entryAssemblyLocation = FileReference.FromString(Assembly.GetEntryAssembly()?.GetOriginalLocation())
+				FileReference entryAssemblyLocation = FileReference.FromString(Assembly.GetEntryAssembly()?.Location)
 					?? Unreal.DotnetPath;
 
 				string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(entryAssemblyLocation.GetFileNameWithoutExtension(), entryAssemblyLocation);

@@ -21,7 +21,7 @@ namespace Horde.Commands
 		{
 			const string EnvVarName = "PATH";
 
-			FileReference assemblyFile = new FileReference(Assembly.GetExecutingAssembly().GetOriginalLocation());
+			FileReference assemblyFile = new FileReference(Assembly.GetExecutingAssembly().Location);
 			DirectoryReference assemblyDir = assemblyFile.Directory;
 
 			string? pathVar = Environment.GetEnvironmentVariable(EnvVarName, EnvironmentVariableTarget.User);

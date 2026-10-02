@@ -17,20 +17,9 @@ namespace EpicGames.Core
 	public static class AssemblyUtils
 	{
 		/// <summary>
-		/// Gets the original location (path and filename) of an assembly.
-		/// This method is using Assembly.Location property to properly resolve original
-		/// assembly path in case shadow copying is enabled.
-		/// </summary>
-		/// <returns>Absolute path and filename to the assembly.</returns>
-		public static string GetOriginalLocation(this Assembly thisAssembly)
-		{
-			return new Uri(thisAssembly.Location).LocalPath;
-		}
-
-		/// <summary>
 		/// Version info of the executable which runs this code.
 		/// </summary>
-		public static FileVersionInfo ExecutableVersion => FileVersionInfo.GetVersionInfo(Assembly.GetEntryAssembly()!.GetOriginalLocation());
+		public static FileVersionInfo ExecutableVersion => FileVersionInfo.GetVersionInfo(Assembly.GetEntryAssembly()!.Location);
 
 		/// <summary>
 		/// Installs an assembly resolver, which will load *any* assembly which exists recursively within the supplied folder.

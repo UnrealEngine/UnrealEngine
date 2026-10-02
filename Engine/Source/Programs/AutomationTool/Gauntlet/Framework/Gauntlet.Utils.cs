@@ -107,7 +107,7 @@ namespace Gauntlet
 			{
 				if (String.IsNullOrEmpty(InnerUnrealRootDir))
 				{
-					InnerUnrealRootDir = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Assembly.GetEntryAssembly().GetOriginalLocation()), "..", "..", "..", ".."));
+					InnerUnrealRootDir = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Assembly.GetEntryAssembly().Location), "..", "..", "..", ".."));
 				}
 
 				return InnerUnrealRootDir;
