@@ -776,11 +776,11 @@ static bool GoHandleNewfstatat(int dirfd, const char* path, struct stat* buf, in
 	// Raw syscall in the lambda — on goroutine threads FS points at Go's M, __errno_location() corrupts Go runtime.
 	int capturedErr = 0;
 	*result = Shared_stat("newfstatat(go)", path, buf,
-		[&capturedErr](const char* realPath, struct stat* outBuf) -> int {
-			RawSyscallResult r = RawSyscallDirect(SYS_newfstatat, AT_FDCWD, (long)realPath, (long)outBuf, 0);
+		[&capturedErr, flags](const char* realPath, struct stat* outBuf) -> int {
+			RawSyscallResult r = RawSyscallDirect(SYS_newfstatat, AT_FDCWD, (long)realPath, (long)outBuf, flags);
 			if (r.r1 < 0 && r.r1 >= -4095) { capturedErr = (int)(-r.r1); return -1; }
 			return (int)r.r1;
-		});
+		}, (flags & AT_SYMLINK_NOFOLLOW) == 0);
 	*errOut = (*result < 0) ? capturedErr : 0;
 	return true;
 }
