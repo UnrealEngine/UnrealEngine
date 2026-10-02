@@ -50,4 +50,7 @@ IRISCORE_API bool InternalCompareMember(const FReplicationStateDescriptor* Descr
  */
 IRISCORE_API bool InternalCompareAndCopyArrayWithElementChangeMask(const FReplicationStateDescriptor* Descriptor, uint32 MemberIndex, const void* RESTRICT DstArray, const void* RESTRICT SrcArray, UE::Net::FNetBitArrayView& ChangeMask);
 
+/** Compare arrays the same way as InternalCompareAndCopyArrayWithElementChangeMask without modifying anything. Returns true if the arrays are identical. */
+IRISCORE_API bool InternalCompareArrayWithElementChangeMask(const FReplicationStateDescriptor* Descriptor, uint32 MemberIndex, const void* RESTRICT ArrayA, const void* RESTRICT ArrayB);
+
 }

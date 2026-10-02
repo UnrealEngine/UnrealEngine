@@ -5,6 +5,7 @@
 #include "Async/AsyncWork.h"
 #include "Async/TaskGraphInterfaces.h"
 
+#include "Iris/IrisConfigInternal.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -13,6 +14,8 @@
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/LegacyPushModel.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/Polling/PushModelValidation.h"
+#include "Iris/ReplicationSystem/ReplicationFragment.h"
 
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/Core/IrisCsv.h"
@@ -22,6 +25,7 @@
 #include "Net/Core/Trace/NetTrace.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/Optional.h"
 
 #include "Tasks/Task.h"
 
@@ -58,6 +62,15 @@ namespace CVars
 		GNumWordsPerChunk,
 		TEXT("Number of words in a row to interleave before queuing to the next task")
 	);
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+	static bool bValidatePushModel = false;
+	static FAutoConsoleVariableRef CVarValidatePushModel(
+		TEXT("net.Iris.Poll.ValidatePushModel"),
+		bValidatePushModel,
+		TEXT("When true push based members that are not marked dirty are compared with their last polled value. Modified members are reported once per member and then replicated. Expensive, for debugging only. Requires Iris push model.")
+	);
+#endif
 }
 
 	struct FReplicationPollTaskData
@@ -69,6 +82,7 @@ namespace CVars
 		uint32 BitsPerChunk = 0; // Number of bits are processed in a single chunk, should be at least 1 cache line to avoid false sharing
 		uint32 ChunkStride = 0; // When a Chunk has been processed, we move on by ChunkStride which skips over the bits processed by the other tasks
 		bool bUsePushModel = false; // Selects between PushModelPollObject and ForcePollObject
+		FPushModelValidationCollector PushModelValidationCollector; // Per task collector, reported when tasks are joined
 
 		FReplicationPollTaskData(const FNetBitArrayView& ObjectsConsideredForPollingIn)
 		: ObjectsConsideredForPolling(ObjectsConsideredForPollingIn)
@@ -106,11 +120,12 @@ namespace CVars
 			IRIS_PROFILER_SCOPE_CONDITIONAL(ForcePollAndCopy, !PollTaskData.bUsePushModel);
 
 			FNetStatsContext* ChildNetStatsContext = PollTaskData.NetTypeStats->AcquireChildNetStatsContext();
+			FPushModelValidationCollector* ValidationCollector = Poller->bValidatePushModel ? &PollTaskData.PushModelValidationCollector : nullptr;
 
 			//Set up the lambda to use for polling, selecting a different one for PushModel or ForcePoll
-			auto PushModelPoll = [this, ChildNetStatsContext](uint32 ObjectIndex)
+			auto PushModelPoll = [this, ChildNetStatsContext, ValidationCollector](uint32 ObjectIndex)
 				{
-					Poller->PushModelPollObject(ObjectIndex, ChildNetStatsContext, PollTaskData.PollStats);
+					Poller->PushModelPollObject(ObjectIndex, ChildNetStatsContext, PollTaskData.PollStats, ValidationCollector);
 				};
 			auto ForcePoll = [this, ChildNetStatsContext](uint32 ObjectIndex)
 				{
@@ -172,11 +187,14 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 	NetStatsContext = ReplicationSystemInternal->GetNetTypeStats().GetNetStatsContext();
 
 	const bool bIsIrisPushModelEnabled = IsIrisPushModelEnabled();
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+	bValidatePushModel = CVars::bValidatePushModel && bIsIrisPushModelEnabled;
+#endif
 	
 	FNetBitArray TempObjectsToPoll;
 	
-	// Prepare bitarray with objects to poll, filtering out all fully push based that we can skip.
-	const bool bUseFilteredObjectsConsideredForPolling = CVars::bFilterOutNonDirtyPushBasedObjects && bIsIrisPushModelEnabled;
+	// Prepare bitarray with objects to poll, filtering out all fully push based that we can skip. Push model validation needs to visit all objects.
+	const bool bUseFilteredObjectsConsideredForPolling = CVars::bFilterOutNonDirtyPushBasedObjects && bIsIrisPushModelEnabled && !bValidatePushModel;
 	if (bUseFilteredObjectsConsideredForPolling)
 	{
 		IRIS_PROFILER_SCOPE(FilterObjectsConsideredForPolling);
@@ -232,6 +250,9 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 			Data.CurrentTaskIndex = CurrentTaskIndex;
 			Data.BitsPerChunk = BitsPerChunk;
 			Data.ChunkStride = NumPollingTasks * BitsPerChunk;//How many bits should the task skip to get to the next Chunk it owns?
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+			Data.PushModelValidationCollector = FPushModelValidationCollector(ReplicationSystemInternal->GetPushModelValidationReportedMembers());
+#endif
 
 			{
 				IRIS_PROFILER_SCOPE(UObjectPoller_DispatchTask); 
@@ -286,6 +307,16 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 		{
 			PollStats.Accumulate(ThisTaskData.PollStats);
 		} 
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+		if (bValidatePushModel)
+		{
+			for (const FReplicationPollTaskData& ThisTaskData : TaskData)
+			{
+				ReportUnmarkedPushBasedMembers(*ReplicationSystemInternal, ThisTaskData.PushModelValidationCollector);
+			}
+		}
+#endif
 	}
 	else
 	{
@@ -294,10 +325,24 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 		{
 			IRIS_PROFILER_SCOPE(PollAndCopyPushBased);
 
-			ObjectsConsideredForPolling.ForAllSetBits([this](FInternalNetRefIndex Objectindex)
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+			FPushModelValidationCollector PushModelValidationCollector(ReplicationSystemInternal->GetPushModelValidationReportedMembers());
+			FPushModelValidationCollector* ValidationCollector = bValidatePushModel ? &PushModelValidationCollector : nullptr;
+#else
+			FPushModelValidationCollector* ValidationCollector = nullptr;
+#endif
+
+			ObjectsConsideredForPolling.ForAllSetBits([this, ValidationCollector](FInternalNetRefIndex Objectindex)
 			{
-				PushModelPollObject(Objectindex, NetStatsContext, PollStats);
+				PushModelPollObject(Objectindex, NetStatsContext, PollStats, ValidationCollector);
 			});
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+			if (ValidationCollector != nullptr)
+			{
+				ReportUnmarkedPushBasedMembers(*ReplicationSystemInternal, *ValidationCollector);
+			}
+#endif
 		}
 		else
 		{
@@ -379,7 +424,28 @@ void FObjectPoller::ForcePollObject(FInternalNetRefIndex ObjectIndex, FNetStatsC
 	}
 }
 
-void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetStatsContext* InNetStatsContext, FPreUpdateAndPollStats& InPollStats)
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+/** Validates and polls the fully push based fragments that were not polled. Returns true if a polled state is dirty. */
+static bool ValidateFullPushBasedFragments(const FReplicationInstanceProtocol* InstanceProtocol, FReplicationStatePushValidationContext& PushValidationContext)
+{
+	IRIS_PROFILER_SCOPE_VERBOSE(ValidateFullPushBasedFragments);
+
+	bool bIsStateDirty = false;
+	FReplicationStatePollContext PollContext{.PollFlags = EReplicationFragmentPollFlags::PollDirtyState, .PushValidationContext = &PushValidationContext};
+	const EReplicationFragmentTraits ExpectedTraits = EReplicationFragmentTraits::NeedsPoll | EReplicationFragmentTraits::HasFullPushBasedDirtiness;
+	for (uint32 StateIt = 0; StateIt < InstanceProtocol->FragmentCount; ++StateIt)
+	{
+		if (EnumHasAllFlags(InstanceProtocol->FragmentData[StateIt].Traits, ExpectedTraits))
+		{
+			bIsStateDirty |= InstanceProtocol->Fragments[StateIt]->PollReplicatedState(PollContext);
+		}
+	}
+
+	return bIsStateDirty;
+}
+#endif
+
+void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetStatsContext* InNetStatsContext, FPreUpdateAndPollStats& InPollStats, FPushModelValidationCollector* ValidationCollector)
 {
 	FNetRefHandleManager::FReplicatedObjectData& ObjectData = LocalNetRefHandleManager.GetReplicatedObjectDataNoCheck(ObjectIndex);
 	const FReplicationInstanceProtocol* InstanceProtocol = ObjectData.InstanceProtocol;
@@ -411,7 +477,21 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 	// Does the object need to poll all states once.
 	const bool bWantsFullPoll = ObjectData.bWantsFullPoll;
 	ObjectData.bWantsFullPoll = 0U;
-	
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+	// Objects that poll all state have nothing to validate.
+	const bool bPollsAllState = bWantsFullPoll || (bIsDirtyObject && !bUsePerPropertyDirtyTracking);
+	TOptional<FReplicationStatePushValidationContext> OptionalPushValidationContext;
+	if (ValidationCollector != nullptr && !bPollsAllState && EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness) && !EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance))
+	{
+		OptionalPushValidationContext.Emplace(*ValidationCollector, ObjectIndex);
+	}
+	FReplicationStatePushValidationContext* PushValidationContext = OptionalPushValidationContext.GetPtrOrNull();
+	bool bValidateFullPushBasedFragments = false;
+#else
+	FReplicationStatePushValidationContext* PushValidationContext = nullptr;
+#endif
+
 	// If the object is fully push model we only need to poll it if it's dirty, unless it's a new object or was garbage collected.
 	bool bPollFoundDirty = false;
 	if (EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness))
@@ -426,7 +506,7 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 			EReplicationFragmentPollFlags PollOptions = bUsePerPropertyDirtyTracking && !bWantsFullPoll ? EReplicationFragmentPollFlags::PollDirtyState : EReplicationFragmentPollFlags::PollAllState;
 			PollOptions |= CVars::bEnableVerbosePollProfiling ? EReplicationFragmentPollFlags::EnableVerboseProfiling : EReplicationFragmentPollFlags::None;
 			PollOptions |= bIsGCAffectedObject ? EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC : EReplicationFragmentPollFlags::None;
-			FReplicationStatePollContext PollContext{.PollFlags = PollOptions};
+			FReplicationStatePollContext PollContext{.PollFlags = PollOptions, .PushValidationContext = PushValidationContext};
 			bPollFoundDirty = FReplicationInstanceOperations::PollAndCopyPropertyData(InstanceProtocol, EReplicationFragmentTraits::None, PollContext);
 			++InPollStats.PolledObjectCount;
 
@@ -449,6 +529,10 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 		{
 			++InPollStats.SkippedObjectCount;
 		}
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+		bValidateFullPushBasedFragments = !(bIsDirtyObject || bWantsFullPoll);
+#endif
 
 		if (bPollFoundDirty)
 		{
@@ -485,9 +569,13 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 
 		// If the object is not new or dirty at this point we only need to poll non-fully push based fragments as we know that fully pushed based states have not been modified or have already had their 
 		const EReplicationFragmentTraits ExcludeTraits = (bIsDirtyObject || bWantsFullPoll || bIsMultiOwnerInstance) ? EReplicationFragmentTraits::None : EReplicationFragmentTraits::HasFullPushBasedDirtiness;
-		FReplicationStatePollContext PollContext{.PollFlags = PollOptions};
+		FReplicationStatePollContext PollContext{.PollFlags = PollOptions, .PushValidationContext = PushValidationContext};
 		bPollFoundDirty |= FReplicationInstanceOperations::PollAndCopyPropertyData(InstanceProtocol, ExcludeTraits, PollContext);
 		++InPollStats.PolledObjectCount;
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+		bValidateFullPushBasedFragments = ExcludeTraits != EReplicationFragmentTraits::None;
+#endif
 
 		if (bPollFoundDirty)
 		{
@@ -502,6 +590,26 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 			UE_NET_TRACE_POLL_OBJECT_IS_WASTE();
 		}
 	}
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+	if (PushValidationContext != nullptr)
+	{
+		const bool bValidationFoundDirty = bValidateFullPushBasedFragments && ValidateFullPushBasedFragments(InstanceProtocol, *PushValidationContext);
+
+		++InPollStats.PushModelValidatedObjectCount;
+		const bool bHasUnmarkedMembers = PushValidationContext->HasUnmarkedMembers();
+		if (bHasUnmarkedMembers)
+		{
+			++InPollStats.PushModelRepairedObjectCount;
+		}
+
+		if (bValidationFoundDirty || bHasUnmarkedMembers)
+		{
+			DirtyObjectsToQuantize.SetBit(ObjectIndex);
+			DirtyObjectsThisFrame.SetBit(ObjectIndex);
+		}
+	}
+#endif
 }
 
 } // end namespace UE::Net::Private

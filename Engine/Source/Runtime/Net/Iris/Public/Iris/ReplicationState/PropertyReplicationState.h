@@ -7,6 +7,7 @@
 
 namespace UE::Net
 {
+	class FReplicationStatePushValidationContext;
 	struct FReplicationStateDescriptor;
 }
 
@@ -91,6 +92,8 @@ public:
 	{
 		bool bEnableVerboseProfiling = false;
 		bool bForceRefreshObjectReferences = false;
+		/** When set, push based members that are not marked dirty are validated and polled. */
+		FReplicationStatePushValidationContext* PushValidationContext = nullptr;
 	};
 
 	/**
@@ -189,6 +192,7 @@ private:
 	void DestructStateInternal();
 	void InjectState(const FReplicationStateDescriptor* Descriptor, uint8* InStateBuffer);
 	void PollPropertyValue(uint32 Index, const void* SrcValue);
+	void ValidateAndPollUnmarkedMember(uint32 MemberIndex, const void* SrcValue, FReplicationStatePushValidationContext& Context);
 	void PushPropertyValue(uint32 Index, void* DstValue) const;
 
 	TRefCountPtr<const FReplicationStateDescriptor> ReplicationStateDescriptor;

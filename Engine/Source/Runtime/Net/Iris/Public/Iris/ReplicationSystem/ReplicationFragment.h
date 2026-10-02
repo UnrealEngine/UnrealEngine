@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 
 #include "Containers/Array.h"
+#include "Containers/ContainersFwd.h"
 #include "Containers/Map.h"
 
 #include "Misc/CoreMiscDefines.h"
@@ -20,6 +21,7 @@ namespace UE::Net
 	struct FReplicationStateDescriptor;
 	namespace Private
 	{
+		class FPushModelValidationCollector;
 		class FReplicationStateDescriptorRegistry;
 		struct FFragmentRegistrationContextPrivateAccessor;
 	}
@@ -167,10 +169,38 @@ enum class EReplicationFragmentPollFlags : uint32
 };
 ENUM_CLASS_FLAGS(EReplicationFragmentPollFlags);
 
+/** Collects push based members that were modified without being marked dirty, see FReplicationStatePollContext::PushValidationContext. */
+class FReplicationStatePushValidationContext
+{
+public:
+	FReplicationStatePushValidationContext(Private::FPushModelValidationCollector& InCollector, uint32 InObjectIndex)
+	: Collector(InCollector)
+	, ObjectIndex(InObjectIndex)
+	{
+	}
+
+	/** Returns false if the member has already been reported, in which case there is no need to capture its values. */
+	IRISCORE_API bool ShouldCaptureMemberValues(const FReplicationStateDescriptor* Descriptor, uint32 MemberIndex) const;
+
+	/** Report a push based member that was modified without being marked dirty. */
+	IRISCORE_API void ReportUnmarkedMember(const FReplicationStateDescriptor* Descriptor, uint32 MemberIndex, FString&& PrevValue, FString&& NewValue);
+
+	/** Returns true if any member has been reported through this context. */
+	bool HasUnmarkedMembers() const { return bHasUnmarkedMembers; }
+
+private:
+	Private::FPushModelValidationCollector& Collector;
+	uint32 ObjectIndex;
+	bool bHasUnmarkedMembers = false;
+};
+
 /** Parameters passed to FReplicationFragment::PollReplicatedState. */
 struct FReplicationStatePollContext
 {
 	EReplicationFragmentPollFlags PollFlags = EReplicationFragmentPollFlags::PollAllState;
+
+	/** When set, push based members that are not marked dirty are validated and polled, see net.Iris.Poll.ValidatePushModel. */
+	FReplicationStatePushValidationContext* PushValidationContext = nullptr;
 };
 
 /** 

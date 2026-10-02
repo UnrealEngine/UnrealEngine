@@ -7,12 +7,14 @@
 #include "Iris/ReplicationState/InternalPropertyReplicationState.h"
 #include "Iris/ReplicationState/InternalReplicationStateDescriptorUtils.h"
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
+#include "Iris/ReplicationSystem/ReplicationFragment.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Net/Core/GroupedRepNotify.h"
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "CoreTypes.h"
+#include "UObject/CoreNetTypes.h"
 #include "UObject/UnrealType.h"
 #include "UObject/PropertyPortFlags.h"
 #include "Containers/StringFwd.h"
@@ -321,6 +323,12 @@ bool FPropertyReplicationState::PollPushBasedPropertyReplicationState(const void
 		const FReplicationStateMemberPropertyDescriptor* MemberPropertyDescriptors = Descriptor->MemberPropertyDescriptors;
 		const uint32 MemberCount = Descriptor->MemberCount;
 		const FReplicationStateMemberTraitsDescriptor* MemberTraits = Descriptor->MemberTraitsDescriptors;
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+		// Modified init states are never replicated.
+		FReplicationStatePushValidationContext* PushValidationContext = IsInitState() ? nullptr : PollParameters.PushValidationContext;
+#endif
+
 		for (uint32 MemberIt = 0; MemberIt < MemberCount; ++MemberIt)
 		{
 			const bool bForcePoll = (PollParameters.bForceRefreshObjectReferences && EnumHasAnyFlags(MemberTraits[MemberIt].Traits, EReplicationStateMemberTraits::HasObjectReference)) || !EnumHasAnyFlags(MemberTraits[MemberIt].Traits, EReplicationStateMemberTraits::HasPushBasedDirtiness);
@@ -337,10 +345,88 @@ bool FPropertyReplicationState::PollPushBasedPropertyReplicationState(const void
 				// $TODO: make special version to avoid unnecessary overhead related to looking up same things for every single member.
 				PollPropertyValue(MemberIt, SrcBuffer + Property->GetOffset_ForGC() + Property->GetElementSize()*MemberPropertyDescriptor.ArrayIndex);
 			}
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+			else if (PushValidationContext != nullptr)
+			{
+				const FProperty* Property = MemberProperties[MemberIt];
+				ValidateAndPollUnmarkedMember(MemberIt, SrcBuffer + Property->GetOffset_ForGC() + Property->GetElementSize()*MemberPropertyDescriptors[MemberIt].ArrayIndex, *PushValidationContext);
+			}
+#endif
 		}		
 	}
 
 	return IsDirty();
+}
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+static void ExportPushModelValidationValue(const FProperty* Property, const void* Value, FString& OutValue)
+{
+	constexpr int32 MaxExportedArrayElementCount = 64;
+	constexpr int32 MaxExportedValueLength = 1024;
+
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		const FScriptArrayHelper ArrayHelper(ArrayProperty, Value);
+		if (ArrayHelper.Num() > MaxExportedArrayElementCount)
+		{
+			OutValue = FString::Printf(TEXT("<%d elements>"), ArrayHelper.Num());
+			return;
+		}
+	}
+
+	Property->ExportTextItem_Direct(OutValue, Value, nullptr, nullptr, PPF_SimpleObjectText | PPF_IncludeTransient | PPF_UseDeprecatedProperties | PPF_Delimited);
+	if (OutValue.Len() > MaxExportedValueLength)
+	{
+		OutValue.LeftInline(MaxExportedValueLength);
+		OutValue.Append(TEXT("..."));
+	}
+}
+#endif
+
+void FPropertyReplicationState::ValidateAndPollUnmarkedMember(uint32 MemberIndex, const void* SrcValue, FReplicationStatePushValidationContext& Context)
+{
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+	if (!IsCustomConditionEnabled(MemberIndex))
+	{
+		return;
+	}
+
+	const FReplicationStateDescriptor* Descriptor = ReplicationStateDescriptor;
+
+	// Members that are never replicated, such as AActor::NetCullDistanceSquared, are not expected to be marked dirty.
+	if (Descriptor->MemberLifetimeConditionDescriptors != nullptr && Descriptor->MemberLifetimeConditionDescriptors[MemberIndex].Condition == static_cast<int8>(COND_Never))
+	{
+		return;
+	}
+
+	const FProperty* Property = Descriptor->MemberProperties[MemberIndex];
+	const void* CachedValue = StateBuffer + Descriptor->MemberDescriptors[MemberIndex].ExternalMemberOffset;
+
+	// Must compare the same way as PollPropertyValue.
+	const bool bUseArrayElementChangeMask = IsUsingArrayPropertyNetSerializer(Descriptor->MemberSerializerDescriptors[MemberIndex]) && Descriptor->MemberChangeMaskDescriptors[MemberIndex].BitCount > 1U;
+	const bool bIsEqual = bUseArrayElementChangeMask ? Private::InternalCompareArrayWithElementChangeMask(Descriptor, MemberIndex, SrcValue, CachedValue) : Private::InternalCompareMember(Descriptor, MemberIndex, SrcValue, CachedValue);
+
+	// Bitwise equal POD values, such as a vector containing NaN, are not modified.
+	if (bIsEqual || (Property->HasAnyPropertyFlags(CPF_IsPlainOldData) && FMemory::Memcmp(SrcValue, CachedValue, Property->GetElementSize()) == 0))
+	{
+		return;
+	}
+
+	FString PrevValue;
+	FString NewValue;
+	// Cached object references are not kept alive and exporting them can resolve references.
+	if (!EnumHasAnyFlags(Descriptor->MemberTraitsDescriptors[MemberIndex].Traits, EReplicationStateMemberTraits::HasObjectReference) && Context.ShouldCaptureMemberValues(Descriptor, MemberIndex))
+	{
+		ExportPushModelValidationValue(Property, CachedValue, PrevValue);
+		ExportPushModelValidationValue(Property, SrcValue, NewValue);
+	}
+
+	PollPropertyValue(MemberIndex, SrcValue);
+	if (IsDirty(MemberIndex))
+	{
+		Context.ReportUnmarkedMember(Descriptor, MemberIndex, MoveTemp(PrevValue), MoveTemp(NewValue));
+	}
+#endif
 }
 
 bool FPropertyReplicationState::StoreCurrentPropertyReplicationStateForRepNotifies(const void* RESTRICT SrcStateData, const FPropertyReplicationState* NewStateToBeApplied)

@@ -170,13 +170,13 @@ bool FPropertyReplicationFragment::PollReplicatedState(FReplicationStatePollCont
 	{
 		const bool bForceRefreshObjectReferences = EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::ForceRefreshCachedObjectReferencesAfterGC) && ReplicationStateDescriptor->HasObjectReference();
 
-		// We can skip, fully push based states if they are not dirty and we are not refreshing object references
-		if (!EnumHasAnyFlags(ReplicationStateDescriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness) || bForceRefreshObjectReferences || SrcReplicationState->IsDirtyForPolling())
+		// We can skip, fully push based states if they are not dirty and we are not refreshing object references or validating push based members
+		if (!EnumHasAnyFlags(ReplicationStateDescriptor->Traits, EReplicationStateTraits::HasFullPushBasedDirtiness) || bForceRefreshObjectReferences || Context.PushValidationContext != nullptr || SrcReplicationState->IsDirtyForPolling())
 		{
 			IRIS_PROFILER_SCOPE_CONDITIONAL(PropertyReplicationFragment_PollDirtyState, bEnableVerboseProfiling);
 
 			const void* ExternalSourceState = static_cast<void*>(Owner);
-			const FPropertyReplicationState::FPollParameters Params = {.bEnableVerboseProfiling = bEnableVerboseProfiling, .bForceRefreshObjectReferences = bForceRefreshObjectReferences };
+			const FPropertyReplicationState::FPollParameters Params = {.bEnableVerboseProfiling = bEnableVerboseProfiling, .bForceRefreshObjectReferences = bForceRefreshObjectReferences, .PushValidationContext = Context.PushValidationContext };
 			bIsDirty = SrcReplicationState->PollPushBasedPropertyReplicationState(ExternalSourceState, Params);
 		}
 	}

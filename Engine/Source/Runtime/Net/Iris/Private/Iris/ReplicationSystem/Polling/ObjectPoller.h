@@ -20,6 +20,7 @@ namespace UE::Net
 		class FReplicationSystemInternal;
 		class FNetRefHandleManager;
 		class FNetStatsContext;
+		class FPushModelValidationCollector;
 	}
 }
 
@@ -40,6 +41,8 @@ public:
 		uint32 PolledObjectCount = 0;
 		uint32 SkippedObjectCount = 0;
 		uint32 PolledReferencesObjectCount = 0;
+		uint32 PushModelValidatedObjectCount = 0;
+		uint32 PushModelRepairedObjectCount = 0;
 
 		void Accumulate(const FPreUpdateAndPollStats& StatsToAdd)
 		{
@@ -47,6 +50,8 @@ public:
 			PolledObjectCount += StatsToAdd.PolledObjectCount;
 			SkippedObjectCount += StatsToAdd.SkippedObjectCount;
 			PolledReferencesObjectCount += StatsToAdd.PolledReferencesObjectCount;
+			PushModelValidatedObjectCount += StatsToAdd.PushModelValidatedObjectCount;
+			PushModelRepairedObjectCount += StatsToAdd.PushModelRepairedObjectCount;
 		}
 	};
 
@@ -73,8 +78,8 @@ private:
 	/** Polls an object in every circumstance */
 	void ForcePollObject(FInternalNetRefIndex ObjectIndex, FNetStatsContext* InNetStatsContext, FPreUpdateAndPollStats& InPollStats);
 
-	/** Polls an object only if it is required or considered dirty */
-	void PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetStatsContext* InNetStatsContext, FPreUpdateAndPollStats& InPollStats);
+	/** Polls an object only if it is required or considered dirty. Push based state is validated if ValidationCollector is set. */
+	void PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetStatsContext* InNetStatsContext, FPreUpdateAndPollStats& InPollStats, FPushModelValidationCollector* ValidationCollector);
 
 private:
 
@@ -94,6 +99,7 @@ private:
 	FPreUpdateAndPollStats PollStats;
 
 	bool bUsePerPropertyDirtyTracking = false;
+	bool bValidatePushModel = false;
 };
 
 } // end namespace UE::Net::Private

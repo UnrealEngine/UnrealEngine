@@ -2317,6 +2317,13 @@ void UObjectReplicationBridge::PollAndCopy(const UE::Net::FNetBitArrayView Objec
 	// Report stats
 	UE_NET_TRACE_FRAME_STATSCOUNTER(ReplicationSystem->GetId(), ReplicationSystem.PolledObjectCount, Stats.PolledObjectCount, ENetTraceVerbosity::Trace);
 	UE_NET_TRACE_FRAME_STATSCOUNTER(ReplicationSystem->GetId(), ReplicationSystem.PolledReferencesObjectCount, Stats.PolledReferencesObjectCount, ENetTraceVerbosity::Trace);
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+	if (Stats.PushModelValidatedObjectCount > 0U)
+	{
+		UE_NET_TRACE_FRAME_STATSCOUNTER(ReplicationSystem->GetId(), ReplicationSystem.PushModelValidatedObjectCount, Stats.PushModelValidatedObjectCount, ENetTraceVerbosity::Trace);
+		UE_NET_TRACE_FRAME_STATSCOUNTER(ReplicationSystem->GetId(), ReplicationSystem.PushModelRepairedObjectCount, Stats.PushModelRepairedObjectCount, ENetTraceVerbosity::Trace);
+	}
+#endif
 }
 
 void UObjectReplicationBridge::FinalizeDirtyObjects()

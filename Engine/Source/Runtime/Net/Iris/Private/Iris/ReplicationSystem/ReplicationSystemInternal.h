@@ -15,6 +15,7 @@
 #include "Iris/ReplicationSystem/Filtering/NetObjectGroups.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
+#include "Iris/ReplicationSystem/Polling/PushModelValidation.h"
 #include "Iris/ReplicationSystem/ReplicationConnections.h"
 #include "Iris/ReplicationSystem/Prioritization/ReplicationPrioritization.h"
 #include "Iris/ReplicationSystem/ReplicationProtocolManager.h"
@@ -206,6 +207,12 @@ public:
 	}
 #endif // UE_SUPPORT_PARALLEL_IRIS
 
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+	/** Members reported by push model validation. Must not be modified during parallel phases. */
+	FPushModelValidationReportedMembers& GetPushModelValidationReportedMembers() { return PushModelValidationReportedMembers; }
+	const FPushModelValidationReportedMembers& GetPushModelValidationReportedMembers() const { return PushModelValidationReportedMembers; }
+#endif
+
 void RemoveFromAllGroups(UE::Net::FInternalNetRefIndex ObjectInternalIndex);
 
 private:
@@ -239,6 +246,10 @@ private:
 	/** Mutex which protects access to TickReplicationStats during parallel phases*/
 	FTransactionallySafeRWLock TickReplicationStatsMutex;
 #endif // UE_SUPPORT_PARALLEL_IRIS
+
+#if UE_NET_IRIS_VALIDATE_PUSH_MODEL
+	FPushModelValidationReportedMembers PushModelValidationReportedMembers;
+#endif
 
 	/** When true this prevents any changes to the filter system. Enabled during times where adding filter options is unsupported. */
 	bool bBlockFilterChanges = false;

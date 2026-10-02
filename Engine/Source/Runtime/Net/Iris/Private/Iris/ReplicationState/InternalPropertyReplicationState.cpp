@@ -519,4 +519,27 @@ bool InternalCompareAndCopyArrayWithElementChangeMask(const FReplicationStateDes
 	return bArrayIsEqual;
 }
 
+bool InternalCompareArrayWithElementChangeMask(const FReplicationStateDescriptor* Descriptor, uint32 MemberIndex, const void* RESTRICT ArrayA, const void* RESTRICT ArrayB)
+{
+	const FArrayPropertyNetSerializerConfig* ArrayConfig = static_cast<const FArrayPropertyNetSerializerConfig*>(Descriptor->MemberSerializerDescriptors[MemberIndex].SerializerConfig);
+
+	FScriptArrayHelper ScriptArrayA(ArrayConfig->Property.Get(), ArrayA);
+	FScriptArrayHelper ScriptArrayB(ArrayConfig->Property.Get(), ArrayB);
+	if (ScriptArrayA.Num() != ScriptArrayB.Num())
+	{
+		return false;
+	}
+
+	const FReplicationStateDescriptor* ElementDescriptor = ArrayConfig->StateDescriptor;
+	for (int32 ElementIt = 0, ElementEndIt = ScriptArrayA.Num(); ElementIt < ElementEndIt; ++ElementIt)
+	{
+		if (!InternalCompareStructProperty(ElementDescriptor, ScriptArrayA.GetRawPtr(ElementIt), ScriptArrayB.GetRawPtr(ElementIt)))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 }
