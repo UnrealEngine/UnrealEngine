@@ -6,6 +6,7 @@
 #include "SGraphNodeKnot.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 
@@ -16,8 +17,11 @@
 
 void UCustomizableObjectNodeReroute::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("InputPin"));
-	CreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"));
+	UEdGraphPin* InputPin = CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("InputPin"));
+	UE::Mutable::Private::MakeFixupPinIdDeterministic(*InputPin);
+
+	UEdGraphPin* OutputPin = CreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"));
+	UE::Mutable::Private::MakeFixupPinIdDeterministic(*OutputPin);
 }
 
 
@@ -115,9 +119,11 @@ void UCustomizableObjectNodeReroute::BackwardsCompatibleFixup(int32 Customizable
 			// Extracted from UCustomizableObjectNodeReroute::AllocateDefaultPins
 			
 			UEdGraphPin* MyInputPin = CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("InputPin"));
+			UE::Mutable::Private::MakeFixupPinIdDeterministic(*MyInputPin);
 			MyInputPin->bDefaultValueIsIgnored = true;
 
-			CreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"));
+			UEdGraphPin* MyOutputPin = CreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"));
+			UE::Mutable::Private::MakeFixupPinIdDeterministic(*MyOutputPin);
 		}
 	}
 

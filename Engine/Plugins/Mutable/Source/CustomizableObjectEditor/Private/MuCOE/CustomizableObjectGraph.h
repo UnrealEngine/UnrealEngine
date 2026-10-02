@@ -8,7 +8,31 @@
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
+class UEdGraphPin;
 class UObject;
+
+namespace UE::Mutable::Private
+{
+	/** Marks the current thread as running Customizable Object graph backwards compatible fixups. See MakeFixupPinIdDeterministic. */
+	class FDeterministicFixupPinIdScope
+	{
+	public:
+		FDeterministicFixupPinIdScope();
+		~FDeterministicFixupPinIdScope();
+
+		FDeterministicFixupPinIdScope(const FDeterministicFixupPinIdScope&) = delete;
+		FDeterministicFixupPinIdScope& operator=(const FDeterministicFixupPinIdScope&) = delete;
+	};
+
+	/**
+	 * When a FDeterministicFixupPinIdScope is active on this thread, replaces the random id of NewPin with one derived from its
+	 * owning node, its name and direction, and the ids of the node's other pins.
+	 * PostBackwardsCompatibleFixup runs on every load (some nodes reconstruct there unconditionally), and version fixups run on
+	 * every load of an asset saved with an older version, so random ids make every save or cook of an unchanged asset differ.
+	 * Call it right after creating the pin, before anything stores the pin id (pin data, FEdGraphPinReference).
+	 */
+	void MakeFixupPinIdDeterministic(UEdGraphPin& NewPin);
+}
 
 UCLASS(MinimalAPI)
 class UCustomizableObjectGraph : public UEdGraph

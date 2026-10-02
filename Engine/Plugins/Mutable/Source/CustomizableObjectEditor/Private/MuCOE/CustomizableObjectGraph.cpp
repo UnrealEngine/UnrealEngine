@@ -7,10 +7,81 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "Hash/Blake3.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectGraph)
 
 class UObject;
+
+
+namespace UE::Mutable::Private
+{
+	static thread_local int32 DeterministicFixupPinIdScopeDepth = 0;
+
+
+	FDeterministicFixupPinIdScope::FDeterministicFixupPinIdScope()
+	{
+		++DeterministicFixupPinIdScopeDepth;
+	}
+
+
+	FDeterministicFixupPinIdScope::~FDeterministicFixupPinIdScope()
+	{
+		--DeterministicFixupPinIdScopeDepth;
+	}
+
+
+	void MakeFixupPinIdDeterministic(UEdGraphPin& NewPin)
+	{
+		if (DeterministicFixupPinIdScopeDepth == 0)
+		{
+			return;
+		}
+
+		const UEdGraphNode* OwningNode = NewPin.GetOwningNodeUnchecked();
+		if (!OwningNode)
+		{
+			return;
+		}
+
+		// Generate a new guid whenever the hashed input changes, so a new scheme can never reproduce ids minted by an old one.
+		static constexpr FGuid FixupPinIdVersion(0xE3FD2888U, 0xB2154B63U, 0x859CD544U, 0x7241538CU);
+
+		FBlake3 Hasher;
+		Hasher.Update(&FixupPinIdVersion, sizeof(FGuid));
+
+		const auto UpdateWithString = [&Hasher](const FString& Value)
+		{
+			const int32 Length = Value.Len();
+			Hasher.Update(&Length, sizeof(Length));
+			Hasher.Update(*Value, Length * sizeof(TCHAR));
+		};
+
+		// FName comparison ignores case, so hash the names case-folded.
+		UpdateWithString(OwningNode->GetName().ToLower());
+		Hasher.Update(&OwningNode->NodeGuid, sizeof(FGuid));
+
+		UpdateWithString(NewPin.PinName.ToString().ToLower());
+
+		const uint8 Direction = static_cast<uint8>(NewPin.Direction.GetValue());
+		Hasher.Update(&Direction, sizeof(Direction));
+
+		// The ids of the pins the node already has keep the result distinct from the old pins a reconstruct is about to replace,
+		// and from pins created earlier by the same fixup. A fixup that removes a pin and recreates it with an otherwise
+		// identical pin list gets the removed pin's id back, so stale references to it resolve to the replacement.
+		for (const UEdGraphPin* Pin : OwningNode->Pins)
+		{
+			if (Pin && Pin != &NewPin)
+			{
+				Hasher.Update(&Pin->PinId, sizeof(FGuid));
+			}
+		}
+
+		NewPin.PinId = FGuid::NewGuidFromHash(Hasher.Finalize());
+	}
+}
 
 
 UCustomizableObjectGraph::UCustomizableObjectGraph()
@@ -50,6 +121,8 @@ void UCustomizableObjectGraph::PostLoad()
 
 void UCustomizableObjectGraph::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
+	UE::Mutable::Private::FDeterministicFixupPinIdScope DeterministicPinIdScope;
+
 	TArray<TObjectPtr<UEdGraphNode>> NodesCopy = Nodes; // Copy to be able to remove nodes inside the BackwardsCompatibleFixup.
 	for (UEdGraphNode* Node : NodesCopy)
 	{
@@ -80,6 +153,8 @@ void UCustomizableObjectGraph::BackwardsCompatibleFixup(int32 CustomizableObject
 
 void UCustomizableObjectGraph::PostBackwardsCompatibleFixup()
 {
+	UE::Mutable::Private::FDeterministicFixupPinIdScope DeterministicPinIdScope;
+
 	// Do any additional work which require nodes to be valid (i.e., have executed BackwardsCompatibleFixup).
 	TArray<TObjectPtr<UEdGraphNode>> NodesCopy = Nodes; // Copy to be able to remove nodes inside the PostBackwardsCompatibleFixup.
 	for (UEdGraphNode* Node : NodesCopy)
