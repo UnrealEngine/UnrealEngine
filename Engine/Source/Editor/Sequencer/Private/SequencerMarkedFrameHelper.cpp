@@ -545,6 +545,25 @@ bool FSequencerMarkedFrameHelper::DoesMarkedFrameMatchType(const FMovieSceneMark
 		|| InMarkedFrame.IsRange() == (InMarkedFrameType == EMarkedFrameType::FrameRange);
 }
 
+TArray<int32> FSequencerMarkedFrameHelper::FindMarkedFrameIndicesAtStartFrame(const UMovieScene& InMovieScene
+	, const FFrameNumber InFrameNumber, const EMarkedFrameType InMarkedFrameType)
+{
+	TArray<int32> MarkedFrameIndices;
+
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = InMovieScene.GetMarkedFrames();
+	for (int32 Index = 0; Index < MarkedFrames.Num(); ++Index)
+	{
+		const FMovieSceneMarkedFrame& MarkedFrame = MarkedFrames[Index];
+		if (MarkedFrame.GetStartFrame() == InFrameNumber
+			&& DoesMarkedFrameMatchType(MarkedFrame, InMarkedFrameType))
+		{
+			MarkedFrameIndices.Add(Index);
+		}
+	}
+
+	return MarkedFrameIndices;
+}
+
 static FText GetDeleteMarkedFramesTransactionText(const EMarkedFrameType InMarkedFrameType, const bool bInSelectedOnly)
 {
 	if (bInSelectedOnly)

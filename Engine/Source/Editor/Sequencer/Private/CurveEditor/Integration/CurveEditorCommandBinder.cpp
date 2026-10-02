@@ -65,9 +65,9 @@ void FCurveCommandBinder::InitSequencerCommandBindings()
 	CurveEditorSharedBindings->MapAction(Commands.StepToPreviousKey, *SequencerCommandBindings->GetActionForCommand(Commands.StepToPreviousKey));
 	CurveEditorSharedBindings->MapAction(Commands.StepToNextMark, *SequencerCommandBindings->GetActionForCommand(Commands.StepToNextMark));
 	CurveEditorSharedBindings->MapAction(Commands.StepToPreviousMark, *SequencerCommandBindings->GetActionForCommand(Commands.StepToPreviousMark));
-	CurveEditorSharedBindings->MapAction(Commands.AddMarkAtPlayPosition, *SequencerCommandBindings->GetActionForCommand(Commands.AddMarkAtPlayPosition));
-	CurveEditorSharedBindings->MapAction(Commands.AddMarkAtPlayPositionWithoutDialog, *SequencerCommandBindings->GetActionForCommand(Commands.AddMarkAtPlayPositionWithoutDialog));
-	CurveEditorSharedBindings->MapAction(Commands.AddMarkRangeAtPlayPosition, *SequencerCommandBindings->GetActionForCommand(Commands.AddMarkRangeAtPlayPosition));
+	CurveEditorSharedBindings->MapAction(Commands.ToggleMarkAtPlayPosition, *SequencerCommandBindings->GetActionForCommand(Commands.ToggleMarkAtPlayPosition));
+	CurveEditorSharedBindings->MapAction(Commands.ToggleMarkAtPlayPositionWithoutDialog, *SequencerCommandBindings->GetActionForCommand(Commands.ToggleMarkAtPlayPositionWithoutDialog));
+	CurveEditorSharedBindings->MapAction(Commands.ToggleMarkRangeAtPlayPosition, *SequencerCommandBindings->GetActionForCommand(Commands.ToggleMarkRangeAtPlayPosition));
 	CurveEditorSharedBindings->MapAction(Commands.SetViewRangeFromMarkRange, *SequencerCommandBindings->GetActionForCommand(Commands.SetViewRangeFromMarkRange));
 	CurveEditorSharedBindings->MapAction(Commands.SetSelectionRangeFromMarkRange, *SequencerCommandBindings->GetActionForCommand(Commands.SetSelectionRangeFromMarkRange));
 	CurveEditorSharedBindings->MapAction(Commands.SelectAllKeysInMarkRange, *SequencerCommandBindings->GetActionForCommand(Commands.SelectAllKeysInMarkRange));

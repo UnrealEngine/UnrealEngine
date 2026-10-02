@@ -2211,15 +2211,6 @@ int32 UMovieScene::FindSingleMarkedFrame(const FFrameNumber InFrameNumber) const
 		});
 }
 
-int32 UMovieScene::FindMarkedFrameRangeByStartFrame(const FFrameNumber InFrameNumber) const
-{
-	return MarkedFrames.IndexOfByPredicate(
-		[InFrameNumber](const FMovieSceneMarkedFrame& InMarkedFrame)
-		{
-			return InMarkedFrame.IsRange() && InMarkedFrame.GetStartFrame() == InFrameNumber;
-		});
-}
-
 int32 UMovieScene::FindMarkedFrameRangeContainingFrame(const FFrameNumber InFrameNumber) const
 {
 	return MarkedFrames.IndexOfByPredicate(

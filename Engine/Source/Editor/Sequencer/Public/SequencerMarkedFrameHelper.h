@@ -140,6 +140,11 @@ public:
 	/** @return Whether the marked frame matches the type filter (all, single marks only, or mark ranges only) */
 	static UE_API bool DoesMarkedFrameMatchType(const FMovieSceneMarkedFrame& InMarkedFrame, const EMarkedFrameType InMarkedFrameType);
 
+	/** @return Indices of the marked frames matching the type filter whose start frame is the given frame,
+	 * in stored order. A mark range that only ends on that frame is not one of them, since it starts elsewhere. */
+	static TArray<int32> FindMarkedFrameIndicesAtStartFrame(const UMovieScene& InMovieScene
+		, const FFrameNumber InFrameNumber, const EMarkedFrameType InMarkedFrameType);
+
 	/** Deletes the marked frames matching the type filter, either all of them or only the selected ones,
 	 * inside one transaction. Shows an error notification when the marks are not editable. */
 	static UE_API void DeleteMarkedFramesByType(ISequencer& InSequencer

@@ -11233,34 +11233,21 @@ void FSequencer::ClearGlobalMarkedFrames()
 
 const UMovieScene* FSequencer::GetFocusedMovieSceneForMarkedFrames() const
 {
-	const UMovieSceneSequence* const FocusedMovieSequence = GetFocusedMovieSceneSequence();
-	const UMovieScene* const FocusedMovieScene = FocusedMovieSequence ? FocusedMovieSequence->GetMovieScene() : nullptr;
+	// The ISequencer overload gates on the Sequencer's own read-only state as well as the scene's,
+	// matching every other path that adds or deletes marks
+	if (!UE::Sequencer::FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(*this, /*bInShowError=*/true))
+	{
+		return nullptr;
+	}
 
-	// Scene-level permission only, matching the pre-change toggle commands. Sequencer-level read-only
-	// enforcement is a separate contract change tracked for a follow-up.
-	return UE::Sequencer::FSequencerMarkedFrameHelper::CanAddDeleteMarkedFrames(FocusedMovieScene, /*bInShowError=*/true)
-		? FocusedMovieScene : nullptr;
+	const UMovieSceneSequence* const FocusedMovieSequence = GetFocusedMovieSceneSequence();
+	return FocusedMovieSequence ? FocusedMovieSequence->GetMovieScene() : nullptr;
 }
 
-void FSequencer::SelectAndEditMarkedFrame(const int32 InMarkedFrameIndex, const bool bInOpenEditDialog)
+void FSequencer::ToggleMarkAtPlayPosition(const bool bInOpenEditDialog)
 {
 	using namespace UE::Sequencer;
 
-	if (!FSequencerMarkedFrameHelper::SelectMarkedFrame(*this, InMarkedFrameIndex))
-	{
-		return;
-	}
-
-	// Selecting before opening retargets an already open dialog. AddEditMarkedFrameEntry in the marked
-	// frame context menu deliberately uses the opposite order to close it instead.
-	if (bInOpenEditDialog)
-	{
-		SMarkedFrameEdit::OpenDialog(SharedThis(this), InMarkedFrameIndex);
-	}
-}
-
-void FSequencer::AddMarkAtPlayPosition(const bool bInOpenEditDialog)
-{
 	const UMovieScene* const FocusedMovieScene = GetFocusedMovieSceneForMarkedFrames();
 	if (!FocusedMovieScene)
 	{
@@ -11268,21 +11255,30 @@ void FSequencer::AddMarkAtPlayPosition(const bool bInOpenEditDialog)
 	}
 
 	const FFrameNumber TickFrameNumber = GetLocalTime().Time.FloorToFrame();
+	const TArray<int32> MarkIndices = FSequencerMarkedFrameHelper::FindMarkedFrameIndicesAtStartFrame(
+		*FocusedMovieScene, TickFrameNumber, EMarkedFrameType::SingleFrame);
 
-	// A single mark already at the play position becomes the target instead of a duplicate. A mark
-	// range starting there does not block the add, so a mark can sit on a range's start frame.
-	const int32 ExistingMarkIndex = FocusedMovieScene->FindSingleMarkedFrame(TickFrameNumber);
-	if (ExistingMarkIndex != INDEX_NONE)
+	// A single mark command only ever counts single marks, so a mark range starting on the play
+	// position neither blocks the add nor becomes the delete target. Two or more single marks there
+	// leave no way to tell which one the toggle means, so the command does nothing rather than guess.
+	if (MarkIndices.Num() > 1)
 	{
-		SelectAndEditMarkedFrame(ExistingMarkIndex, bInOpenEditDialog);
+		return;
+	}
+
+	if (MarkIndices.Num() == 1)
+	{
+		DeleteMarkedFrameByIndex(MarkIndices[0]);
 		return;
 	}
 
 	AddMarkedFrameInternal(FMovieSceneMarkedFrame(TickFrameNumber), LOCTEXT("AddMarkedFrameTransaction", "Add Mark"), bInOpenEditDialog);
 }
 
-void FSequencer::AddMarkRangeAtPlayPosition()
+void FSequencer::ToggleMarkRangeAtPlayPosition()
 {
+	using namespace UE::Sequencer;
+
 	const UMovieScene* const FocusedMovieScene = GetFocusedMovieSceneForMarkedFrames();
 	if (!FocusedMovieScene)
 	{
@@ -11290,17 +11286,47 @@ void FSequencer::AddMarkRangeAtPlayPosition()
 	}
 
 	const FFrameNumber StartFrame = GetLocalTime().Time.FloorToFrame();
+	const TArray<int32> MarkRangeIndices = FSequencerMarkedFrameHelper::FindMarkedFrameIndicesAtStartFrame(
+		*FocusedMovieScene, StartFrame, EMarkedFrameType::FrameRange);
 
-	// A mark range already starting at the play position becomes the target instead of a duplicate
-	const int32 ExistingMarkRangeIndex = FocusedMovieScene->FindMarkedFrameRangeByStartFrame(StartFrame);
-	if (ExistingMarkRangeIndex != INDEX_NONE)
+	// A mark range command only ever counts mark ranges, so a single mark on the play position
+	// neither blocks the add nor becomes the delete target. Two or more mark ranges starting there
+	// leave no way to tell which one the toggle means, so the command does nothing rather than guess.
+	if (MarkRangeIndices.Num() > 1)
 	{
-		SelectAndEditMarkedFrame(ExistingMarkRangeIndex, /*bInOpenEditDialog=*/true);
+		return;
+	}
+
+	if (MarkRangeIndices.Num() == 1)
+	{
+		DeleteMarkedFrameByIndex(MarkRangeIndices[0]);
 		return;
 	}
 
 	const FFrameNumber EndFrame = StartFrame + GetDefaultMarkedFrameRangeDuration();
 	AddMarkedFrameInternal(FMovieSceneMarkedFrame(StartFrame, EndFrame), LOCTEXT("AddMarkedFrameRangeTransaction", "Add Mark Range"));
+}
+
+void FSequencer::DeleteMarkedFrameByIndex(const int32 InMarkedFrameIndex)
+{
+	const UMovieSceneSequence* const FocusedMovieSequence = GetFocusedMovieSceneSequence();
+	UMovieScene* const FocusedMovieScene = FocusedMovieSequence ? FocusedMovieSequence->GetMovieScene() : nullptr;
+	if (!FocusedMovieScene)
+	{
+		return;
+	}
+
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = FocusedMovieScene->GetMarkedFrames();
+	if (!MarkedFrames.IsValidIndex(InMarkedFrameIndex))
+	{
+		return;
+	}
+
+	const FText TransactionText = MarkedFrames[InMarkedFrameIndex].IsRange()
+		? LOCTEXT("DeleteMarkRangeTransaction", "Delete Mark Range")
+		: LOCTEXT("DeleteMarkTransaction", "Delete Mark");
+	UE::Sequencer::FSequencerMarkedFrameHelper::DeleteMarkedFramesByIndices(*this
+		, *FocusedMovieScene, { InMarkedFrameIndex }, TransactionText);
 }
 
 bool FSequencer::CanAddMarkedFrameFromSelection() const
@@ -12452,16 +12478,16 @@ void FSequencer::BindCommands()
 		FIsActionChecked::CreateLambda([this] { return Settings->GetKeyGroupMode() == EKeyGroupMode::KeyAll; }));
 
 	SequencerCommandBindings->MapAction(
-		Commands.AddMarkAtPlayPosition,
-		FExecuteAction::CreateSP(this, &FSequencer::AddMarkAtPlayPosition, /*bInOpenEditDialog=*/true));
+		Commands.ToggleMarkAtPlayPosition,
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleMarkAtPlayPosition, /*bInOpenEditDialog=*/true));
 
 	SequencerCommandBindings->MapAction(
-		Commands.AddMarkAtPlayPositionWithoutDialog,
-		FExecuteAction::CreateSP(this, &FSequencer::AddMarkAtPlayPosition, /*bInOpenEditDialog=*/false));
+		Commands.ToggleMarkAtPlayPositionWithoutDialog,
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleMarkAtPlayPosition, /*bInOpenEditDialog=*/false));
 
 	SequencerCommandBindings->MapAction(
-		Commands.AddMarkRangeAtPlayPosition,
-		FExecuteAction::CreateSP(this, &FSequencer::AddMarkRangeAtPlayPosition));
+		Commands.ToggleMarkRangeAtPlayPosition,
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleMarkRangeAtPlayPosition));
 
 	SequencerCommandBindings->MapAction(
 		Commands.AddMarkedFrameFromSelection,

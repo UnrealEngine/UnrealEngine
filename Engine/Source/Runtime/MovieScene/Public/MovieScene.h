@@ -1214,14 +1214,6 @@ public:
 	UE_API int32 FindSingleMarkedFrame(const FFrameNumber InFrameNumber) const;
 
 	/*
-	 * Find a marked frame range that starts at the specified frame. Ranges sharing the start frame
-	 * resolve to the first stored, which under the maintained sort order is the shortest.
-	 *
-	 * @InFrameNumber The frame number the marked frame range must start on
-	 */
-	UE_API int32 FindMarkedFrameRangeByStartFrame(const FFrameNumber InFrameNumber) const;
-
-	/*
 	 * Find a marked frame range that contains the specified frame. Containment is half-open
 	 * [Start, End), so the end frame itself does not count, and single-frame marks (Start == End)
 	 * never contain any frame.
