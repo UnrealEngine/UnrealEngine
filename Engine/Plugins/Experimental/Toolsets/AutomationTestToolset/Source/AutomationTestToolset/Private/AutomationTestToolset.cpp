@@ -21,6 +21,10 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultBool.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomationTestToolset)
+
 static bool bEnableAutomationTestToolset = true;
 
 static FDelegateHandle ObjectsReinstancedHandle;
