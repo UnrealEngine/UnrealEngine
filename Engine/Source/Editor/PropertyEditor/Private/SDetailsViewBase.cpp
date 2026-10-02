@@ -779,7 +779,7 @@ void SDetailsViewBase::GetExpansionState(UStruct* BaseStruct, FStringPrefixTree&
 	TArray<FString> DetailPropertyExpansionStrings;
 	for (UStruct* Struct = BaseStruct; Struct && ((BaseStruct == Struct) || (Struct != AActor::StaticClass())); Struct = Struct->GetSuperStruct())
 	{
-		GConfig->GetSingleLineArray(*GetDetailPropertyExpansionSection(), *GetStructExpansionConfigKey(BaseStruct), DetailPropertyExpansionStrings, GEditorPerProjectIni);
+		GConfig->GetSingleLineArray(*GetDetailPropertyExpansionSection(), *GetStructExpansionConfigKey(Struct), DetailPropertyExpansionStrings, GEditorPerProjectIni);
 	}
 
 	OutPrefixTree.InsertAll(DetailPropertyExpansionStrings);
