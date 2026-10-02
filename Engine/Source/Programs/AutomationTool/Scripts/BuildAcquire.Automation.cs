@@ -122,26 +122,36 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 
 		Params.Validate();
 
+		// the banners let the Project Launcher track the progress of each action
 		if (DownloadBuild)
 		{
+			Logger.LogInformation("********** DOWNLOAD COMMAND STARTED **********");
 			DownloadBuilds(Params);
+			Logger.LogInformation("********** DOWNLOAD COMMAND COMPLETED **********");
 		}
 
 		if (DownloadSnapshot)
 		{
+			Logger.LogInformation("********** IMPORT SNAPSHOT COMMAND STARTED **********");
 			ImportSnapshot(Params);
+			Logger.LogInformation("********** IMPORT SNAPSHOT COMMAND COMPLETED **********");
 		}
 
-		if (SyncUGS && !DryRun)
+		if (SyncUGS)
 		{
-			if (!IsEditorRunning(Params))
+			Logger.LogInformation("********** UGS SYNC COMMAND STARTED **********");
+			if (!DryRun)
 			{
-				CommandUtils.Run(UGSExePath.ToString(), $"sync {Changelist}");
+				if (!IsEditorRunning(Params))
+				{
+					CommandUtils.Run(UGSExePath.ToString(), $"sync {Changelist}");
+				}
+				else
+				{
+					throw new AutomationException("The editor is running, cannot sync using UGS. Close the editor and try again");
+				}
 			}
-			else
-			{
-				throw new AutomationException("The editor is running, cannot sync using UGS. Close the editor and try again");
-			}
+			Logger.LogInformation("********** UGS SYNC COMMAND COMPLETED **********");
 		}
 	}
 

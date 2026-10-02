@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UgsSync/UgsSyncLaunchExtension.h"
+#include "ILauncherWorker.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Serialization/JsonTypes.h"
@@ -119,6 +120,21 @@ void FUGSSyncLaunchExtensionInstance::CustomizeUATCommandLine(FString& InOutComm
 	}
 
 	InOutCommandLine += CommandLine;
+}
+
+void FUGSSyncLaunchExtensionInstance::CustomizeUATCommandTasks(TArray<FCommandDesc>& InOutCommands, FString& InOutCommandStart)
+{
+	// BuildAcquire outputs these banners around the sync
+	FCommandDesc Desc;
+	Desc.Name = TEXT("UGS Sync Task");
+	Desc.Desc = FText::Format(LOCTEXT("UgsSyncTaskDesc", "Syncing to changelist {0}"), FText::AsNumber(SelectedChangelist != 0 ? SelectedChangelist : SyncedChangelist, &FNumberFormattingOptions::DefaultNoGrouping())).ToString();
+	Desc.EndText = TEXT("********** UGS SYNC COMMAND COMPLETED **********");
+	InOutCommands.Add(Desc);
+
+	if (InOutCommandStart.IsEmpty())
+	{
+		InOutCommandStart = TEXT("********** UGS SYNC COMMAND STARTED **********");
+	}
 }
 
 void FUGSSyncLaunchExtensionInstance::OnUATCommandAdded(ILauncherProfileUATCommandRef InUATCommand)

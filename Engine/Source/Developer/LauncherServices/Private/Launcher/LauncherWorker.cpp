@@ -393,8 +393,6 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 {
 	ILauncherProfileManagerRef LauncherProfileManager = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices").GetProfileManager();
 
-	CommandStart = TEXT("");
-
 	// early out if this will be a no-op
 	if (!InBuildCookRun->IsImportingZenSnapshot() &&
 		!InBuildCookRun->IsArchiving() &&
@@ -756,7 +754,10 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 		Desc.Desc = Command.ToString();
 		Desc.EndText = TEXT("********** BUILD COMMAND COMPLETED **********");
 		OutCommands.Add(Desc);
-		CommandStart = TEXT("********** BUILD COMMAND STARTED **********");
+		if (CommandStart.Len() == 0)
+		{
+			CommandStart = TEXT("********** BUILD COMMAND STARTED **********");
+		}
 		// @todo: server
 	}
 	
@@ -776,7 +777,10 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 		Desc.Desc = Command.ToString();
 		Desc.EndText = TEXT("********** SNAPSHOT IMPORT COMPLETED **********");
 		OutCommands.Add(Desc);
-		CommandStart = TEXT("********** SNAPSHOT IMPORT STARTED **********");
+		if (CommandStart.Len() == 0)
+		{
+			CommandStart = TEXT("********** SNAPSHOT IMPORT STARTED **********");
+		}
 	}
 
 	// cook
@@ -1211,7 +1215,8 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 		UATCommand += TEXT(" -run ");
 
 		FCommandDesc Desc;
-		FText Command = FText::Format(LOCTEXT("LauncherRunDesc", "Launching on {0}"), FText::FromString(DeviceNames.RightChop(1)));
+		// no device is picked when running locally (e.g. on Windows)
+		FText Command = DeviceNames.IsEmpty() ? LOCTEXT("LauncherRunLocalDesc", "Launching locally") : FText::Format(LOCTEXT("LauncherRunDesc", "Launching on {0}"), FText::FromString(DeviceNames.RightChop(1)));
 		Desc.Name = "Run Task";
 		Desc.Desc = Command.ToString();
 		Desc.EndText = TEXT("********** RUN COMMAND COMPLETED **********");

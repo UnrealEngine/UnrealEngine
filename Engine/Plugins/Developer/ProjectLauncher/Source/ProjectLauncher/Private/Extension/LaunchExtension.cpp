@@ -149,6 +149,12 @@ namespace ProjectLauncher
 				// allow for advanced command line customization
 				bool bKnownCommand = ExtensionInstance->CustomizeUATCommandLine( InPostProcessParameters.UATCommand, InPostProcessParameters.UATCommandLine );
 
+				// allow the extension to add tasks to the launch progress. only for commands it knows, as a command that nothing knows is skipped and its tasks would never complete
+				if (bKnownCommand)
+				{
+					ExtensionInstance->CustomizeUATCommandTasks( InPostProcessParameters.UATCommand, InPostProcessParameters.Commands, InPostProcessParameters.CommandStart );
+				}
+
 				// don't skip this command if something knows about it
 				InPostProcessParameters.bShouldBeSkipped &= !bKnownCommand;
 			}
@@ -827,6 +833,10 @@ namespace ProjectLauncher
 	bool FLaunchExtensionInstance::CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine )
 	{
 		return false;
+	}
+
+	void FLaunchExtensionInstance::CustomizeUATCommandTasks( const ILauncherProfileUATCommandRef& InUATCommand, TArray<FCommandDesc>& InOutCommands, FString& InOutCommandStart )
+	{
 	}
 
 	void FLaunchExtensionInstance::OnPropertyChanged() 

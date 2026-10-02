@@ -43,6 +43,14 @@ namespace ProjectLauncher
 		return false;
 	}
 
+	void FUATCommandLaunchExtensionInstanceBase::CustomizeUATCommandTasks( const ILauncherProfileUATCommandRef& InUATCommand, TArray<FCommandDesc>& InOutCommands, FString& InOutCommandStart )
+	{
+		if (InUATCommand == UATCommand)
+		{
+			CustomizeUATCommandTasks(InOutCommands, InOutCommandStart);
+		}
+	}
+
 
 	FLaunchProfileTreeNode& FUATCommandLaunchExtensionInstanceBase::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const
 	{

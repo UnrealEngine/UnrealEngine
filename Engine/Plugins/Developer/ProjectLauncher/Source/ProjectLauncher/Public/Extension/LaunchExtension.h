@@ -10,6 +10,8 @@
 
 #define UE_API PROJECTLAUNCHER_API
 
+struct FCommandDesc;
+
 namespace ProjectLauncher
 {
 	class FLaunchExtension;
@@ -92,6 +94,12 @@ namespace ProjectLauncher
 		 * Advanced hook to allow any advanced modification of the command line when a UAT command test is launched
 		 */
 		UE_API virtual bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine );
+
+		/**
+		 * Advanced hook to allow a UAT command to add the tasks shown in the launch progress for it. A task is complete when UAT outputs its end text.
+		 * InOutCommandStart is the UAT output that marks the start of the first command's work - only set it if it is empty, so the first command wins
+		 */
+		UE_API virtual void CustomizeUATCommandTasks( const ILauncherProfileUATCommandRef& InUATCommand, TArray<FCommandDesc>& InOutCommands, FString& InOutCommandStart );
 
 		/**
 		 * Notification callback when a property has been changed in our profile

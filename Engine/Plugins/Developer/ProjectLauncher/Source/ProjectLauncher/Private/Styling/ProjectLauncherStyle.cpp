@@ -101,6 +101,8 @@ void FProjectLauncherStyle::Initialize()
 	StyleSet->Set("Icons.Task.Archive", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/Common/SaveCurrent", Icon16x16));
 	StyleSet->Set("Icons.Task.Package", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/Common/ProjectPackage", Icon16x16));
 	StyleSet->Set("Icons.Task.TestAutomation", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Test", Icon16x16));
+	StyleSet->Set("Icons.Task.DownloadBuild", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-down", Icon16x16));
+	StyleSet->Set("Icons.Task.UGS", new CORE_IMAGE_BRUSH_SVG("Starship/Common/unreal-circle-thin", Icon16x16));
 
 
 	StyleSet->Set("Profile.NoPlatform", new CORE_IMAGE_BRUSH_SVG("Starship/Launcher/PaperAirplane", Icon24x24));
@@ -166,6 +168,14 @@ const FSlateBrush* FProjectLauncherStyle::GetBrushForTask(ILauncherTaskPtr Task)
 		else if (TaskName.Contains(TEXT("Snapshot")))
 		{
 			return GetBrush("Icons.Task.Zen");
+		}
+		else if (TaskName.Contains(TEXT("Download")))
+		{
+			return GetBrush("Icons.Task.DownloadBuild");
+		}
+		else if (TaskName.Contains(TEXT("UGS")))
+		{
+			return GetBrush("Icons.Task.UGS");
 		}
 		else if (TaskName.Contains(TEXT("Cook")))
 		{

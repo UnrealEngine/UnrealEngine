@@ -25,6 +25,7 @@
 #include "BuildSync/SBuildSyncBuildCombo.h"
 #include "Extension/BuildCookRunLaunchExtension.h"
 #include "UgsSync/UgsSyncLaunchExtension.h"
+#include "ILauncherWorker.h"
 
 #define LOCTEXT_NAMESPACE "FBuildSyncLaunchExtensionInstance"
 
@@ -978,9 +979,27 @@ void FBuildSyncLaunchExtensionInstance::OnValidateProfile()
 		GetProfile()->AddCustomWarning(TEXT("Validation_BuildSync_UnconfiguredBuildInfo"), BuildInfo->GetErrorText());
 	}
 
+	// no platforms would run BuildAcquire with an empty -buildplatform. this is checked even while refreshing, as changing the build type clears the platforms and then refreshes
+	if (CachedNamedArtifacts.IsEmpty())
+	{
+		GetProfile()->AddCustomError( TEXT("Validation_BuildSync_NoArtifacts"), LOCTEXT("Validation_BuildSync_NoArtifacts", "No build platforms selected"));
+	}
+
 	if (BuildInfo->IsRefreshing())
 	{
-		// fixme: disable the launch button but don't show error banner? it just seems distracting during the refresh for the banner to come in and out
+		// launching without a build would run BuildAcquire with no parameters. an existing selection is fine to launch with while the list refreshes, so the error
+		// only shows while there is nothing selected (e.g. still connecting), which avoids it coming and going on every refresh
+		if (!SelectedBuild.IsValid())
+		{
+			FText Reason = LOCTEXT("Validation_BuildSync_NotConnected", "Not connected to the build service");
+			switch (GetBuildServiceConnectionState())
+			{
+				case UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionInProgress: Reason = LOCTEXT("Validation_BuildSync_Connecting", "Connecting to the build service"); break;
+				case UE::Zen::Build::FBuildServiceInstance::EConnectionState::ConnectionSucceeded:  Reason = LOCTEXT("Validation_BuildSync_WaitingForBuilds", "Waiting for the list of builds"); break;
+				default: break;
+			}
+			GetProfile()->AddCustomError( TEXT("Validation_BuildSync_NoBuild"), Reason);
+		}
 	}
 	else
 	{
@@ -1001,10 +1020,6 @@ void FBuildSyncLaunchExtensionInstance::OnValidateProfile()
 			{
 				GetProfile()->AddCustomError( TEXT("Validation_BuildSync_NoBuild"), LOCTEXT("Validation_BuildSync_NoBuild", "No build selected"));
 			}
-		}
-		if (CachedNamedArtifacts.IsEmpty())
-		{
-			GetProfile()->AddCustomError( TEXT("Validation_BuildSync_NoArtifacts"), LOCTEXT("Validation_BuildSync_NoArtifacts", "No build platforms selected"));
 		}
 		if (!CachedNamedArtifacts.IsEmpty() && SelectedBuild.IsValid())
 		{
@@ -1071,6 +1086,38 @@ void FBuildSyncLaunchExtensionInstance::CustomizeUATCommandLine( FString& InOutC
 	}
 
 	InOutCommandLine += CommandLine;
+}
+
+void FBuildSyncLaunchExtensionInstance::CustomizeUATCommandTasks( TArray<FCommandDesc>& InOutCommands, FString& InOutCommandStart )
+{
+	if (!SelectedBuild.IsValid())
+	{
+		return; // CustomizeUATCommandLine adds nothing in this case either
+	}
+
+	// BuildAcquire outputs these banners around the action - an oplog build type imports a snapshot, anything else downloads builds
+	FCommandDesc Desc;
+	FString StartText;
+	if (GetBuildType() == TEXT("oplog"))
+	{
+		Desc.Name = TEXT("Import Snapshot Task");
+		Desc.Desc = LOCTEXT("ImportSnapshotTaskDesc", "Importing snapshot").ToString();
+		Desc.EndText = TEXT("********** IMPORT SNAPSHOT COMMAND COMPLETED **********");
+		StartText = TEXT("********** IMPORT SNAPSHOT COMMAND STARTED **********");
+	}
+	else
+	{
+		Desc.Name = TEXT("Download Task");
+		Desc.Desc = LOCTEXT("DownloadTaskDesc", "Downloading builds").ToString();
+		Desc.EndText = TEXT("********** DOWNLOAD COMMAND COMPLETED **********");
+		StartText = TEXT("********** DOWNLOAD COMMAND STARTED **********");
+	}
+	InOutCommands.Add(Desc);
+
+	if (InOutCommandStart.IsEmpty())
+	{
+		InOutCommandStart = StartText;
+	}
 }
 
 void FBuildSyncLaunchExtensionInstance::InternalInitialize()

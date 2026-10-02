@@ -24,10 +24,16 @@ namespace ProjectLauncher
 		 */
 		virtual void CustomizeUATCommandLine( FString& InOutCommandLine ) {}
 
+		/**
+		 * Advanced hook to allow this extension's UAT Command to add the tasks shown in the launch progress for it (see the FLaunchExtensionInstance version)
+		 */
+		virtual void CustomizeUATCommandTasks( TArray<FCommandDesc>& InOutCommands, FString& InOutCommandStart ) {}
+
 	protected:
 		const ILauncherProfileUATCommandRef UATCommand;
 
 		UE_API virtual bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine ) override;
+		UE_API virtual void CustomizeUATCommandTasks( const ILauncherProfileUATCommandRef& InUATCommand, TArray<FCommandDesc>& InOutCommands, FString& InOutCommandStart ) override;
 		UE_API virtual void OnCustomValidation() override;
 		UE_API virtual FLaunchProfileTreeNode& AddDefaultHeading(FLaunchProfileTreeData& ProfileTreeData) const override;
 		UE_API virtual const TCHAR* GetInternalName() const override;

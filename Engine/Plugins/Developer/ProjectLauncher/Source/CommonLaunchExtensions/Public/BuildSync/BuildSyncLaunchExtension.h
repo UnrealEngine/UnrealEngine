@@ -26,6 +26,7 @@ public:
 
 	virtual void CustomizeTree( ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData ) override;
 	virtual void CustomizeUATCommandLine( FString& InOutCommandLine ) override;
+	virtual void CustomizeUATCommandTasks( TArray<FCommandDesc>& InOutCommands, FString& InOutCommandStart ) override;
 
 	virtual void OnUATCommandAdded( ILauncherProfileUATCommandRef UATCommand ) override;
 	void OnOtherUATCommandAdded(const ILauncherProfileUATCommandRef& UATCommand);
