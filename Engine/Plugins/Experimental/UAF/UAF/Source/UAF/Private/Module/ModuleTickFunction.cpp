@@ -14,6 +14,7 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleEvents.h"
 #include "Module/SystemReference.h"
+#include "Variables/UAFOutputVariableContext.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "TraitCore/TraitEventList.h"
 
@@ -103,6 +104,10 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 		}
 	}
 
+	if (TSharedPtr<UE::UAF::FUAFOutputVariableContext> OutputContext = ModuleInstance->GetOutputVariableContext())
+	{
+		OutputContext->Publish();
+	}
 	ModuleInstance->QueueAfterTickGameThreadTasks();
 
 	if (!MainThreadActionEventList.IsEmpty())

@@ -18,6 +18,7 @@
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/AnimNextSoftVariableReference.h"
 #include "Variables/UAFInputVariableReference.h"
+#include "Variables/UAFOutputVariableReference.h"
 #include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "SGraphPinVariableReference"
@@ -85,8 +86,6 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 		UpdateCachedData();
 	});
 
-	// External input references (e.g. the component Get/Set Variable nodes) reach only
-	// Input-scope variables.
 	const UScriptStruct* PinStruct = GraphPinObj != nullptr ? Cast<UScriptStruct>(GraphPinObj->PinType.PinSubCategoryObject.Get()) : nullptr;
 	const bool bInputVariablesOnly = PinStruct != nullptr && PinStruct->IsChildOf(FUAFInputVariableReference::StaticStruct());
 	if (Node && GraphPinObj)
@@ -94,11 +93,14 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 		Args.SetExcludedScopesFromMetadata(Node->GetPinMetaData(GraphPinObj->GetFName(), "ExcludeScope"), bInputVariablesOnly);
 	}
 
-	if (bInputVariablesOnly)
+	const bool bOutputVariablesOnly = PinStruct != nullptr && PinStruct->IsChildOf(FUAFOutputVariableReference::StaticStruct());
+
+	if (bInputVariablesOnly || bOutputVariablesOnly)
 	{
-		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
+		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([bOutputVariablesOnly](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
 		{
-			OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Input;
+			OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared
+				| (bOutputVariablesOnly ? EAnimNextExportedVariableFlags::Output : EAnimNextExportedVariableFlags::Input);
 			OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
 		});
 	}

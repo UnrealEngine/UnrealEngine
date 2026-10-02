@@ -114,9 +114,9 @@ struct FUAFInputVariableContext : public FGCObject, public TSharedFromThis<FUAFI
 	[[nodiscard]] UAF_API TSharedPtr<FUAFInputVariableProviderHandle> RegisterVariables(const UUAFRigVMAsset* InProviderAsset);
 
 	// Sets an Input variable's pending value; evaluation sees it after the next flush.
-	// The reference must carry the provider asset, and types must match exactly with
-	// no conversions. A missing entry is created lazily and rooted for the context's
-	// lifetime if the compiled Input bag declares the variable.
+	// The reference must carry the provider asset. Compatible value types convert on
+	// write. A missing entry is created lazily and rooted for the context's lifetime
+	// if the compiled Input bag declares the variable.
 	UAF_API EPropertyBagResult SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
 
 	// Writes an Input variable's pending value in place via callback (copy-free for

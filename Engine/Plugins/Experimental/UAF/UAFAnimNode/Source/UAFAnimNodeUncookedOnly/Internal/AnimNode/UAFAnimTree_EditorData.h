@@ -55,6 +55,7 @@ protected:
 	UE_API virtual void InitializeAssetUserData() override;
 	UE_API virtual void ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const override;
 	UE_API virtual bool MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo) override;
+	UE_API virtual bool MutateOutputBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableOutputBase*)> InMutate, bool bSetupUndoRedo) override;
 
 private:
 	friend class UUAFAnimTreeAssetFactory;

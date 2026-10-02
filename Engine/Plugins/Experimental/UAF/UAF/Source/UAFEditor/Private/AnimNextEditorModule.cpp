@@ -102,6 +102,8 @@
 #include "Variables/UAFAssetDataPropertyCustomization.h"
 #include "UAF/Wizard/AssetWizard.h"
 #include "BindableValue/UAFBindableValueCustomization.h"
+#include "BindableValue/UAFBindableOutputCustomization.h"
+#include "BindableValue/UAFBindableOutputTypes.h"
 #include "UAF/AbstractSkeleton/LabelBindingCustomization.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "Editor.h"
@@ -189,6 +191,22 @@ static const FName GBindableTypeNames[] = {
 	"BindableObject",    "BindableContainer"
 };
 
+// Output wrappers exist for only some bindable types, so they are found by type rather than by name.
+static TArray<FName> GBindableOutputTypeNames;
+
+static TArray<FName> FindBindableOutputTypeNames()
+{
+	TArray<FName> Names;
+	for (TObjectIterator<UScriptStruct> It; It; ++It)
+	{
+		if (*It != FBindableOutputBase::StaticStruct() && It->IsChildOf(FBindableOutputBase::StaticStruct()))
+		{
+			Names.Add(It->GetFName());
+		}
+	}
+	return Names;
+}
+
 void FAnimNextEditorModule::StartupModule()
 {
 	FVariableOverrideCommands::Register();
@@ -230,6 +248,13 @@ void FAnimNextEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"AnimNextVariableReference",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FVariableReferencePropertyCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFOutputVariableReference",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+		{
+			return MakeShared<FVariableReferencePropertyCustomization>();
+		}));
 
 	// The Input-typed reference shares the variable picker; details-panel properties
 	// of this type get the same customization as the base reference
@@ -298,6 +323,16 @@ void FAnimNextEditorModule::StartupModule()
 			TypeName,
 			FOnGetPropertyTypeCustomizationInstance::CreateLambda(
 				[] { return MakeShared<UE::UAF::Editor::FBindableValueCustomization>(); }));
+	}
+
+	GBindableOutputTypeNames = FindBindableOutputTypeNames();
+	for (FName TypeName : GBindableOutputTypeNames)
+	{
+		PropertyModule.RegisterCustomPropertyTypeLayout(TypeName,
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+			{
+				return MakeShared<UE::UAF::Editor::FBindableOutputCustomization>();
+			}));
 	}
 
 	GraphPanelPinFactory = MakeShared<FAnimNextGraphPanelPinFactoryEditor>();
@@ -636,6 +671,13 @@ void FAnimNextEditorModule::StartupModule()
 					return MakeShared<UE::UAF::Editor::FBindableValueCustomization>(InWorkspaceEditor);
 				}));
 			}
+			for (const FName OutputTypeName : GBindableOutputTypeNames)
+			{
+				InDetailsView->RegisterInstancedCustomPropertyTypeLayout(OutputTypeName, FOnGetPropertyTypeCustomizationInstance::CreateLambda([InWorkspaceEditor]()
+				{
+					return MakeShared<UE::UAF::Editor::FBindableOutputCustomization>(InWorkspaceEditor);
+				}));
+			}
 		});
 
 	UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule& UolEditorModule = FModuleManager::LoadModuleChecked<UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule>("UniversalObjectLocatorEditor");
@@ -713,6 +755,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFInputVariableReference");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFOutputVariableReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextFunctionReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("NameProperty", ModuleEventPropertyTypeIdentifier);
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFSystemReference");
@@ -732,6 +775,11 @@ void FAnimNextEditorModule::ShutdownModule()
 		{
 			PropertyModule.UnregisterCustomPropertyTypeLayout(TypeName);
 		}
+		for (FName TypeName : GBindableOutputTypeNames)
+		{
+			PropertyModule.UnregisterCustomPropertyTypeLayout(TypeName);
+		}
+		GBindableOutputTypeNames.Reset();
 	}
 
 	UnregisterWorkspaceDocumentTypes();

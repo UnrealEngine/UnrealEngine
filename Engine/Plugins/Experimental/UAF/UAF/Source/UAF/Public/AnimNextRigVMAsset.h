@@ -37,6 +37,8 @@ namespace UE::UAF::Tests
 {
 	class FSystemReference_Creation;
 	struct FInputVariableContextTestFixture;
+	struct FOutputVariableContextTestFixture;
+	struct FOutputBindingTestFixture;
 	struct FInternalVariableRegistryTestFixture;
 	struct FRigVMComponentScriptEventsTestFixture;
 }
@@ -80,6 +82,8 @@ protected:
 	friend UE::UAF::UncookedOnly::FCompilationScope;
 	friend UE::UAF::Tests::FSystemReference_Creation;
 	friend UE::UAF::Tests::FInputVariableContextTestFixture;
+	friend UE::UAF::Tests::FOutputVariableContextTestFixture;
+	friend UE::UAF::Tests::FOutputBindingTestFixture;
 	friend UE::UAF::Tests::FInternalVariableRegistryTestFixture;
 	friend UE::UAF::Tests::FRigVMComponentScriptEventsTestFixture;
 	friend FUAFAssetInstance;
@@ -104,6 +108,16 @@ public:
 	const FInstancedPropertyBag& GetInputVariableDefaults() const { return InputVariableDefaults; }
 	const FInstancedPropertyBag& GetReferencedInputVariableDefaults() const { return ReferencedInputVariableDefaults; }
 
+	const FInstancedPropertyBag& GetOutputVariableDefaults() const
+	{
+		return OutputVariableDefaults;
+	}
+
+	const FInstancedPropertyBag& GetReferencedOutputVariableDefaults() const
+	{
+		return ReferencedOutputVariableDefaults;
+	}
+
 	// Get the declared scope of a variable compiled into this asset.
 	// Unknown names return Internal (assets compiled before scope data existed only
 	// contain cross-asset-visible and Local variables).
@@ -113,8 +127,8 @@ public:
 	// if absent. Shared by every container instantiated from this asset.
 	UE_API int32 GetVariableIndexByName(FName InVariableName) const;
 
-	// Find a variable's compiled property descriptor by name across both bags
-	// (Internal/Local and Input). Null if the variable is not compiled into this asset.
+	// Find a variable's compiled property descriptor by name across the Internal/Local, Input
+	// and Output bags. Null if the variable is not compiled into this asset.
 	UE_API const FPropertyBagPropertyDesc* FindVariableDescByName(FName InVariableName) const;
 
 	// Get the RigVM object we host
@@ -175,7 +189,16 @@ protected:
 	UPROPERTY()
 	FInstancedPropertyBag ReferencedInputVariableDefaults;
 
-	// Declared scope of every variable compiled into this asset (both bags), keyed by name
+	// Compiled defaults for Output-scope variables. Each running System instantiates
+	// them in its FUAFOutputVariableContext, shared by all consumers of this provider.
+	// They are excluded from VariableDefaults and cannot be overridden per instance.
+	UPROPERTY()
+	FInstancedPropertyBag OutputVariableDefaults;
+
+	UPROPERTY()
+	FInstancedPropertyBag ReferencedOutputVariableDefaults;
+
+	// Declared scope of every variable compiled into this asset (all bags), keyed by name
 	UPROPERTY()
 	TMap<FName, EUAFVariableScope> VariableScopes;
 

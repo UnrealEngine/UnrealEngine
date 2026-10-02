@@ -36,6 +36,9 @@ namespace UE::ChooserEditor
 
 		// Called after the menu has written a new binding.
 		TFunction<void()> BindingChanged;
+
+		// Whether the chooser reads or writes the parameter. Menu creators offer only bindings that suit it.
+		EChooserParameterAccess Access = EChooserParameterAccess::Read;
 	};
 
 	// Combo button which shows the implementation currently bound to a chooser parameter and

@@ -14,6 +14,7 @@ public class UAFTests : TestModuleRules
 			new string[] {
 				// Variable override types are UAF-private; tests build override collections by hand
 				Path.Combine(ModuleDirectory, "..", "Source", "UAF", "Private", "Variables"),
+				Path.Combine(GetModuleDirectory("UAF"), "Private"),
 			}
 		);
 		

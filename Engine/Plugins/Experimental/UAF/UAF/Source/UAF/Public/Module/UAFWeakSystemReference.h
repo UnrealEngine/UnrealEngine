@@ -14,6 +14,7 @@ class UUAFSystem;
 class UUAFAnimGraph;
 struct FAnimNextModuleInstance;
 struct FUAFInputVariableReference;
+struct FUAFOutputVariableReference;
 
 namespace UE::UAF
 {
@@ -97,6 +98,14 @@ struct FUAFWeakSystemReference
 	// @param	InFunction			Function that will be called if no errors occur
 	// @return see EPropertyBagResult
 	UE_API EPropertyBagResult ReadVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
+
+	// Reads a completed-evaluation Output snapshot. Ensures and returns PropertyNotFound if the System was destroyed.
+	// Returns PropertyNotFound before the System's first completed evaluation, or if the System does not use the provider.
+	// The callback must not retain the view.
+	UE_API EPropertyBagResult ReadVariable(
+		const FUAFOutputVariableReference& InVariable,
+		const FAnimNextParamType& InType,
+		TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
 
 	// Access the supplied system component for reading.
 	// Can be called on any thread.

@@ -3,6 +3,7 @@
 #include "Variables/UAFInputVariableContext.h"
 
 #include "Variables/UAFVariableTypeConversion.h"
+#include "Variables/UAFVariableBagUtils.h"
 
 #include "AnimNextRigVMAsset.h"
 #include "Async/SharedLock.h"
@@ -15,95 +16,15 @@ namespace UE::UAF
 namespace Private
 {
 
-// Strict-type value copy into a property bag slot. Conversions are not supported
-// here; external callers state the variable's exact type.
+// Copies a value into a property bag slot, converting compatible types like a read does.
 static EPropertyBagResult CopyValueToBagSlot(FInstancedPropertyBag& OutBag, int32 InVariableIndex, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
 	const UPropertyBag* PropertyBagStruct = OutBag.GetPropertyBagStruct();
 	check(PropertyBagStruct != nullptr);
 	const FPropertyBagPropertyDesc& Desc = PropertyBagStruct->GetPropertyDescs()[InVariableIndex];
 
-	if (FAnimNextParamType::FromPropertyBagPropertyDesc(Desc) != InType)
-	{
-		return EPropertyBagResult::TypeMismatch;
-	}
-
 	uint8* DestMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(OutBag.GetMutableValue().GetMemory());
-	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Desc.CachedProperty))
-	{
-		BoolProperty->SetPropertyValue(DestMemory, *reinterpret_cast<const bool*>(InNewValue.GetData()));
-	}
-	else
-	{
-		Desc.CachedProperty->CopyCompleteValue(DestMemory, InNewValue.GetData());
-	}
-	return EPropertyBagResult::Success;
-}
-
-// Strict-type value copy out of a property bag slot
-static EPropertyBagResult CopyValueFromBagSlot(const FInstancedPropertyBag& InBag, int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutValue, const FProperty* InDestProperty)
-{
-	const UPropertyBag* PropertyBagStruct = InBag.GetPropertyBagStruct();
-	check(PropertyBagStruct != nullptr);
-	const FPropertyBagPropertyDesc& Desc = PropertyBagStruct->GetPropertyDescs()[InVariableIndex];
-
-	const FAnimNextParamType StoredType = FAnimNextParamType::FromPropertyBagPropertyDesc(Desc);
-	if (StoredType != InType)
-	{
-		// Converting-read parity with container storage: readers of Internal variables get
-		// type conversion, so readers of Input variables must too
-		const uint8* MismatchedSrcMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InBag.GetValue().GetMemory());
-		return GetVariableFromMismatchedType(Desc.CachedProperty, StoredType, InType, MismatchedSrcMemory, OutValue.GetData(), InDestProperty);
-	}
-
-	const uint8* SrcMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InBag.GetValue().GetMemory());
-	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Desc.CachedProperty))
-	{
-		*reinterpret_cast<bool*>(OutValue.GetData()) = BoolProperty->GetPropertyValue(SrcMemory);
-	}
-	else
-	{
-		Desc.CachedProperty->CopyCompleteValue(OutValue.GetData(), SrcMemory);
-	}
-	return EPropertyBagResult::Success;
-}
-
-// Returns a view over a bag slot's value memory after a strict type check
-static EPropertyBagResult GetBagSlotView(const FInstancedPropertyBag& InBag, int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8>& OutView)
-{
-	const UPropertyBag* PropertyBagStruct = InBag.GetPropertyBagStruct();
-	check(PropertyBagStruct != nullptr);
-	const FPropertyBagPropertyDesc& Desc = PropertyBagStruct->GetPropertyDescs()[InVariableIndex];
-
-	if (FAnimNextParamType::FromPropertyBagPropertyDesc(Desc) != InType)
-	{
-		return EPropertyBagResult::TypeMismatch;
-	}
-
-	// The const_cast stays confined here; const callers wrap the view back to const
-	uint8* Memory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(const_cast<FInstancedPropertyBag&>(InBag).GetMutableValue().GetMemory());
-	OutView = TArrayView<uint8>(Memory, Desc.CachedProperty->GetElementSize());
-	return EPropertyBagResult::Success;
-}
-
-// Finds the property index for a variable name in the provider's compiled Input bag
-static int32 FindInputVariableIndex(const FInstancedPropertyBag& InBag, FName InName)
-{
-	const UPropertyBag* PropertyBagStruct = InBag.GetPropertyBagStruct();
-	if (PropertyBagStruct == nullptr)
-	{
-		return INDEX_NONE;
-	}
-
-	TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBagStruct->GetPropertyDescs();
-	for (int32 DescIndex = 0; DescIndex < Descs.Num(); ++DescIndex)
-	{
-		if (Descs[DescIndex].Name == InName)
-		{
-			return DescIndex;
-		}
-	}
-	return INDEX_NONE;
+	return CopyVariableToProperty(InType, InNewValue, Desc.CachedProperty, DestMemory);
 }
 
 } // namespace Private
@@ -322,7 +243,7 @@ EPropertyBagResult FUAFInputVariableContext::SetVariable(const FAnimNextVariable
 	{
 		// Create the entry lazily on first external write, but only when the variable
 		// exists in the provider's compiled Input bag
-		if (Private::FindInputVariableIndex(ProviderAsset->GetInputVariableDefaults(), InVariable.GetName()) == INDEX_NONE)
+		if (Private::FindVariableIndex(ProviderAsset->GetInputVariableDefaults(), InVariable.GetName()) == INDEX_NONE)
 		{
 			return EPropertyBagResult::PropertyNotFound;
 		}
@@ -358,7 +279,7 @@ EPropertyBagResult FUAFInputVariableContext::WriteVariable(const FAnimNextVariab
 	FEntryRecord* Record = Entries.Find(ProviderAsset);
 	if (Record == nullptr)
 	{
-		if (Private::FindInputVariableIndex(ProviderAsset->GetInputVariableDefaults(), InVariable.GetName()) == INDEX_NONE)
+		if (Private::FindVariableIndex(ProviderAsset->GetInputVariableDefaults(), InVariable.GetName()) == INDEX_NONE)
 		{
 			return EPropertyBagResult::PropertyNotFound;
 		}
@@ -424,7 +345,7 @@ EPropertyBagResult FUAFInputVariableContext::ReadVariable(const FAnimNextVariabl
 	else
 	{
 		const FInstancedPropertyBag& InputDefaults = ProviderAsset->GetInputVariableDefaults();
-		VariableIndex = Private::FindInputVariableIndex(InputDefaults, InVariable.GetName());
+		VariableIndex = Private::FindVariableIndex(InputDefaults, InVariable.GetName());
 		if (VariableIndex != INDEX_NONE)
 		{
 			SourceBag = &InputDefaults;
@@ -436,50 +357,7 @@ EPropertyBagResult FUAFInputVariableContext::ReadVariable(const FAnimNextVariabl
 		return EPropertyBagResult::PropertyNotFound;
 	}
 
-	TArrayView<uint8> View;
-	const EPropertyBagResult Result = Private::GetBagSlotView(*SourceBag, VariableIndex, InType, View);
-	if (Result == EPropertyBagResult::TypeMismatch)
-	{
-		// Internal-variable reads convert compatible types, so Input reads convert too.
-		// A stack temporary holds fixed-size value kinds without construction.
-		if (InType.GetContainerType() == FAnimNextParamType::EContainerType::None)
-		{
-			switch (InType.GetValueType())
-			{
-			case EPropertyBagPropertyType::Bool:
-			case EPropertyBagPropertyType::Byte:
-			case EPropertyBagPropertyType::Int32:
-			case EPropertyBagPropertyType::Int64:
-			case EPropertyBagPropertyType::Float:
-			case EPropertyBagPropertyType::Double:
-			case EPropertyBagPropertyType::Name:
-			case EPropertyBagPropertyType::Enum:
-			{
-				alignas(16) uint8 Converted[16] = { 0 };
-				check(InType.GetValueTypeSize() <= sizeof(Converted));
-				const FPropertyBagPropertyDesc& Desc = SourceBag->GetPropertyBagStruct()->GetPropertyDescs()[VariableIndex];
-				const uint8* SrcMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(SourceBag->GetValue().GetMemory());
-				const EPropertyBagResult ConvertResult = Private::GetVariableFromMismatchedType(Desc.CachedProperty, FAnimNextParamType::FromPropertyBagPropertyDesc(Desc), InType, SrcMemory, Converted);
-				if (ConvertResult != EPropertyBagResult::Success)
-				{
-					return ConvertResult;
-				}
-				InFunction(TConstArrayView<uint8>(Converted, InType.GetValueTypeSize()));
-				return EPropertyBagResult::Success;
-			}
-			default:
-				break;
-			}
-		}
-		return Result;
-	}
-	if (Result != EPropertyBagResult::Success)
-	{
-		return Result;
-	}
-
-	InFunction(TConstArrayView<uint8>(View.GetData(), View.Num()));
-	return EPropertyBagResult::Success;
+	return Private::ReadValueFromBagSlot(*SourceBag, VariableIndex, InType, InFunction);
 }
 
 EPropertyBagResult FUAFInputVariableContext::ReadLiveVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue, const FProperty* InDestProperty) const
@@ -504,7 +382,7 @@ EPropertyBagResult FUAFInputVariableContext::ReadLiveVariable(const FAnimNextVar
 	// No entry means nobody has written this provider's inputs: the value is the
 	// asset's compiled default
 	const FInstancedPropertyBag& InputDefaults = ProviderAsset->GetInputVariableDefaults();
-	const int32 VariableIndex = Private::FindInputVariableIndex(InputDefaults, InVariable.GetName());
+	const int32 VariableIndex = Private::FindVariableIndex(InputDefaults, InVariable.GetName());
 	if (VariableIndex == INDEX_NONE)
 	{
 		return EPropertyBagResult::PropertyNotFound;

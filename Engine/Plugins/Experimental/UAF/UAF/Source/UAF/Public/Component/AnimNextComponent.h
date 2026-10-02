@@ -11,6 +11,7 @@
 #include "Module/ModuleTaskContext.h"
 #include "Module/TaskRunLocation.h"
 #include "Variables/UAFInputVariableReference.h"
+#include "Variables/UAFOutputVariableReference.h"
 
 #include "AnimNextComponent.generated.h"
 
@@ -47,6 +48,8 @@ namespace UE::UAF::Editor
 namespace UE::UAF::Tests
 {
 	struct FUAFSystemTests;
+	struct FUAFComponentOutputAccessTests;
+	struct FUAFComponentVariableAccessTests;
 }
 
 // Description of a UAF component input
@@ -61,7 +64,7 @@ struct FUAFComponentInputDesc
 
 	// The input pose variable that this input maps to
 	UPROPERTY(EditAnywhere, Category="Input", meta = (AllowedType = "FUAFValueBundle"))
-	FAnimNextVariableReference Input;
+	FUAFInputVariableReference Input;
 };
 
 // The operation to perform when outputting values with respect to a skeletal mesh component
@@ -118,8 +121,13 @@ public:
 	// Gets an Input variable's value.
 	// @param    Variable The Input variable to get
 	// @param    Value    The return value of the variable
-	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Get Variable", CustomThunk, meta = (CustomStructureParam = Value, AutoCreateRefTerm = "Variable, Value", UnsafeDuringActorConstruction))
+	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Get Input Variable", CustomThunk, meta = (CustomStructureParam = Value, AutoCreateRefTerm = "Variable, Value", UnsafeDuringActorConstruction))
 	UAF_API void BlueprintGetVariableReference(const FUAFInputVariableReference& Variable, int32& Value);
+
+	// Reads the last completed evaluation, never live worker-thread Output storage.
+	// Returns false before the System's first completed evaluation, or if the System does not use the provider.
+	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Get Output Variable", CustomThunk, meta = (CustomStructureParam = Value, AutoCreateRefTerm = "Variable, Value", ReturnDisplayName = "Success", UnsafeDuringActorConstruction))
+	UAF_API bool BlueprintGetOutputVariableReference(const FUAFOutputVariableReference& Variable, int32& Value);
 
 	// Binds an actor component as the input source for an Input variable of FValueBundle type.
 	// @param    Variable The Input variable to bind
@@ -145,6 +153,20 @@ public:
 	bool GetVariable(const FUAFInputVariableReference& InVariable, ValueType& OutValue)
 	{
 		return GetVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), TArrayView<uint8>(reinterpret_cast<uint8*>(&OutValue), sizeof(ValueType))) == EPropertyBagResult::Success;
+	}
+
+	// Get an Output variable from the last completed evaluation.
+	// @param    InVariable         The Output variable to get
+	// @param    OutValue           The return value of the variable
+	// @return false before the System's first completed evaluation, or if the System does not use the provider.
+	template<typename ValueType>
+	bool GetOutputVariable(const FUAFOutputVariableReference& InVariable, ValueType& OutValue)
+	{
+		return ReadVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), [&OutValue](TConstArrayView<uint8> Memory)
+		{
+			check(Memory.Num() == sizeof(ValueType));
+			OutValue = *reinterpret_cast<const ValueType*>(Memory.GetData());
+		}) == EPropertyBagResult::Success;
 	}
 
 	// Accesses an Input variable for writing.
@@ -306,6 +328,7 @@ private:
 	DECLARE_FUNCTION(execBlueprintSetVariable);
 	DECLARE_FUNCTION(execBlueprintSetVariableReference);
 	DECLARE_FUNCTION(execBlueprintGetVariableReference);
+	DECLARE_FUNCTION(execBlueprintGetOutputVariableReference);
 
 	// Qualifies a name-only reference from the deprecated Set Variable node against the
 	// registered Input providers; fully-qualified references pass through unchanged
@@ -322,6 +345,7 @@ private:
 
 	// Accesses value of the specified variable for reading
 	UAF_API EPropertyBagResult ReadVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
+	UAF_API EPropertyBagResult ReadVariableInternal(const FUAFOutputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
 
 	// Determine what skeletal mesh component to write to
 	USkeletalMeshComponent* DetermineSkeletalMeshComponent() const;
@@ -348,6 +372,8 @@ private:
 	friend class UE::UAF::Editor::FAnimGraphViewportController;
 	friend class UE::UAF::Editor::SUAFGraphAssetPreview;
 	friend UE::UAF::Tests::FUAFSystemTests;
+	friend UE::UAF::Tests::FUAFComponentOutputAccessTests;
+	friend UE::UAF::Tests::FUAFComponentVariableAccessTests;
 
 	// The asset that this component will run
 #if WITH_EDITORONLY_DATA

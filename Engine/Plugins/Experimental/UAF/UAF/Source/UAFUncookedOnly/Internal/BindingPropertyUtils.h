@@ -20,6 +20,8 @@ class FProperty;
 struct FAnimNextFunctionReference;
 struct FAnimNextParamType;
 struct FBindableValueBase;
+struct FBindableOutputBase;
+struct FUAFOutputPropertyBinding;
 struct FRigVMGraphFunctionHeader;
 struct FUAFPropertyBinding;
 struct FInstancedStruct;
@@ -39,6 +41,9 @@ namespace UE::UAF::UncookedOnly
 		VariableIncompatible,
 		VariableNotVisibleCrossAsset,
 		SubPropertyNotFound,
+		VariableNotWritable,
+		MissingSharedVariableDependency,
+		CircularSharedVariableDependency,
 	};
 
 	// Context for a visited binding property
@@ -60,6 +65,7 @@ namespace UE::UAF::UncookedOnly
 		const FProperty* GetProperty() const { return Property; }
 
 		const FBindableValueBase* OwningBindable = nullptr;
+		const FBindableOutputBase* OwningOutput = nullptr;
 		const UScriptStruct* BindableType = nullptr;
 		const UObject* OwningObject = nullptr;
 
@@ -89,6 +95,7 @@ namespace UE::UAF::UncookedOnly
 
 		// The specific bindable instance a binding ref is held by.
 		const FBindableValueBase* OwningBindable = nullptr;
+		const FBindableOutputBase* OwningOutput = nullptr;
 
 		// How the reference is used (Read/Write), for export.
 		EAnimNextExportedVariableFlags Flags = {};
@@ -110,6 +117,10 @@ namespace UE::UAF::UncookedOnly
 
 		// Resolves InPropertyPath to the bindable it points at, or null if the path doesn't end at one.
 		static UAFUNCOOKEDONLY_API FBindableValueBase* ResolvePathToBindable(void* InContainerMemory, const UStruct* InContainerStruct, const FString& InPropertyPath);
+		static UAFUNCOOKEDONLY_API FBindableOutputBase* ResolvePathToOutputBindable(
+			void* InContainerMemory,
+			const UStruct* InContainerStruct,
+			const FString& InPropertyPath);
 
 		// Re-stamps every function reference (standalone or inside a binding) still holding a legacy variant Guid
 		// onto the function's identity Guid, including SkipBindingTraversal properties such as baked anim node
@@ -137,9 +148,25 @@ namespace UE::UAF::UncookedOnly
 			// Returns the underlying binding its value type variable type / sub-property leaf / function return)
 			static UE_API FAnimNextParamType GetBindingValueType(const FUAFPropertyBinding& InBinding);
 
+			// Returns the live editor type of an Output destination, including restricted struct paths.
+			static UE_API FAnimNextParamType GetBindingValueType(const FUAFOutputPropertyBinding& InBinding);
+
 			static UE_API FText ResultToText(EBindingValidationResult InResult);
+			static UE_API EBindingValidationResult ValidateOutputPropertyBinding(
+				const FUAFOutputPropertyBinding& InBinding,
+				const FAnimNextParamType& InValueType,
+				const UObject* InUsingAsset);
 
 		private:
+			static EBindingValidationResult ValidateVariableReference(
+				const FAnimNextVariableReference& InVariable,
+				const UObject* InUsingAsset,
+				FAnimNextParamType& OutVariableType);
+
+			// Reads and writes require the same explicit provider imports. References
+			// to this asset need none; non-UAF/unknown owning contexts defer this check.
+			static EBindingValidationResult ValidateVariableDependency(const FAnimNextVariableReference& InVariable, const UObject* InUsingAsset);
+
 			// Validates whether the function is valid to call from InUsingObject
 			static EBindingValidationResult ValidateFunctionAccessibility(const FAnimNextFunctionReference& InFunction, const FRigVMGraphFunctionHeader& InHeader, const UObject* InUsingAsset);
 		};

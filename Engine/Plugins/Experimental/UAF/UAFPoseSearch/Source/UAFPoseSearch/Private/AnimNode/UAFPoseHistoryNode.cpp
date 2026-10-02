@@ -320,11 +320,11 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 			PoseHistory->SetTrajectory(TransformTrajectory);
 		}
 
-		if (Data->PoseHistory.IsValid())
+		if (Data->PoseHistory.HasBinding())
 		{
 			FPoseHistoryReference Reference;
 			Reference.PoseHistory = PoseHistory;
-			Context.GetVariablesOwner()->SetVariable(Data->PoseHistory, Reference);
+			Data->PoseHistory.SetValue(Context.GetVariablesOwner(), Reference);
 		}
 	}
 

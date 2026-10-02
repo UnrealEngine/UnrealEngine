@@ -12,7 +12,7 @@ TConstArrayView<EUAFVariableScope> UUAFSharedVariables_EditorData::GetAllowedVar
 	// Derived asset types must not inherit Input capability; they opt in with their own override
 	if (GetClass() == UUAFSharedVariables_EditorData::StaticClass())
 	{
-		static const EUAFVariableScope AllScopes[] = { EUAFVariableScope::Input, EUAFVariableScope::Internal, EUAFVariableScope::Local };
+		static const EUAFVariableScope AllScopes[] = { EUAFVariableScope::Input, EUAFVariableScope::Output, EUAFVariableScope::Internal, EUAFVariableScope::Local };
 		return AllScopes;
 	}
 	return Super::GetAllowedVariableScopes();

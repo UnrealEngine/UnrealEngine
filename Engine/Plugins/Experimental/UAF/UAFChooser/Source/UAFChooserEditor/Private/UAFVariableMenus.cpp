@@ -17,6 +17,7 @@
 #include "ObjectChooserWidgetFactories.h"
 
 #include "ChooserParameters.h"
+#include "UAFChooserOutputParameters.h"
 #include "Features/IModularFeatures.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "UncookedOnlyUtils.h"
@@ -43,12 +44,13 @@ namespace UE::UAF::ChooserEditor
 			}
 		}
 	}
-	
+
 	// bRequireWritableScope filters out Input scope variables, for write only parameters.  UAF
 	// can not write Input scope storage, so such a binding would never resolve at runtime.
 	template <typename PropertyType>
 	void CreateUAFVariableMenus(const FString& TypeFilter, UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged, bool bRequireWritableScope = false)
 	{
+		constexpr bool bOutput = requires(PropertyType P) { P.Output; };
 		if (ContextClassOwner)
 		{
 			FString AlternateTypeFilter;
@@ -60,7 +62,7 @@ namespace UE::UAF::ChooserEditor
 					AlternateTypeFilter = "TObjectPtr<" + Trimmed + ">";
 				}
 			}
-				
+
 			TConstArrayView<FInstancedStruct> ContextData;
 			if (ContextClassOwner)
 			{
@@ -69,7 +71,7 @@ namespace UE::UAF::ChooserEditor
 
 
 			TArray<TObjectPtr<const UUAFRigVMAsset>> SharedVariablesList;
-			
+
 			for(int ContextIndex = 0; ContextIndex < ContextData.Num(); ContextIndex++)
 			{
 				const FInstancedStruct &ContextEntry = ContextData[ContextIndex];
@@ -81,8 +83,8 @@ namespace UE::UAF::ChooserEditor
 					}
 				}
 			}
-			
-			
+
+
 			for (const TObjectPtr<const UUAFRigVMAsset>& SharedVariables : SharedVariablesList)
 			{
 				if (SharedVariables)
@@ -92,11 +94,12 @@ namespace UE::UAF::ChooserEditor
 					const UStruct* InputStructConst = SharedVariables->GetInputVariableDefaults().GetPropertyBagStruct();
 					UStruct* InternalStruct = const_cast<UStruct*>(InternalStructConst);
 					UStruct* InputStruct = const_cast<UStruct*>(InputStructConst);
+					UStruct* OutputStruct = const_cast<UStruct*>(static_cast<const UStruct*>(SharedVariables->GetOutputVariableDefaults().GetPropertyBagStruct()));
 
 					// Show struct properties.
 					MenuBuilder.AddSubMenu(
 						SNew(STextBlock).Text(FText::FromName(SharedVariables->GetFName())),
-						FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TransactionObject, InternalStruct, InputStruct, Parameter, ContextClassOwner, SharedVariables, BindingChanged, bRequireWritableScope](FMenuBuilder& MenuBuilder)
+						FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TransactionObject, InternalStruct, InputStruct, OutputStruct, Parameter, ContextClassOwner, SharedVariables, BindingChanged, bRequireWritableScope](FMenuBuilder& MenuBuilder)
 							{
 								// Make first chain element representing the index in the context array.
 								TArray<TSharedPtr<FBindingChainElement>> BindingChain;
@@ -106,16 +109,29 @@ namespace UE::UAF::ChooserEditor
 								Args.bAllowPropertyBindings = true;
 
 
-								Args.bAllowUObjectFunctions = true;
+								Args.bAllowUObjectFunctions = !bOutput;
 								Args.bAllowOnlyThreadSafeFunctions = true;
 
 								auto CanBindProperty = [TypeFilter, AlternateTypeFilter, TransactionObject, SharedVariables, bRequireWritableScope](FProperty* Property, TConstArrayView<FBindingChainElement> InBindingChain)
 									{
-										if (InBindingChain.Num() > 2)
+										if (!bOutput && InBindingChain.Num() > 2)
 										{
 											// for now, we only support binding directly to UAF variables (eg not members of structs)
 											// so filter out anything with a deeper binding chain
 											return false;
+										}
+										if constexpr (bOutput)
+										{
+											for (int32 Index = 1; Index < InBindingChain.Num(); ++Index)
+											{
+												const FBindingChainElement& Element = InBindingChain[Index];
+												const FProperty* Field = Element.Field.IsUObject() ? nullptr : CastField<FProperty>(Element.Field.ToField());
+												if (Element.ArrayIndex != INDEX_NONE || !Field || Field->ArrayDim != 1
+													|| (Index + 1 < InBindingChain.Num() && !CastField<FStructProperty>(Field)))
+												{
+													return false;
+												}
+											}
 										}
 
 										// Chooser bindings read the variable from outside the owning asset, and Local-scope
@@ -124,7 +140,8 @@ namespace UE::UAF::ChooserEditor
 										{
 											if (const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(SharedVariables.Get()))
 											{
-												if (const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(Property->GetFName())))
+												const FName RootName = InBindingChain.Num() > 1 ? InBindingChain[1].Field.GetFName() : Property->GetFName();
+												if (const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(RootName)))
 												{
 													const EUAFVariableScope Scope = VariableInterface->GetVariableScope();
 													if (Scope == EUAFVariableScope::Local)
@@ -149,9 +166,14 @@ namespace UE::UAF::ChooserEditor
 											// special case for struct of any type
 											return CastField<FStructProperty>(Property) != nullptr;
 										}
-										if (TypeFilter == "object")
+										if (TypeFilter.Equals(TEXT("object"), ESearchCase::IgnoreCase))
 										{
 											// special case for objects references of any type
+											if (bRequireWritableScope)
+											{
+												// Object outputs write hard object pointers only.
+												return CastField<FObjectProperty>(Property) != nullptr && CastField<FClassProperty>(Property) == nullptr;
+											}
 											return CastField<FObjectPropertyBase>(Property) != nullptr;
 										}
 										if (TypeFilter == "double")
@@ -248,27 +270,56 @@ namespace UE::UAF::ChooserEditor
 								Args.OnAddBinding = FOnAddBinding::CreateLambda(
 									[Parameter, TransactionObject, ContextClassOwner, SharedVariables, BindingChanged](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
 									{
-										if (Parameter)
+										if (Parameter == nullptr)
 										{
-											const FScopedTransaction Transaction(NSLOCTEXT("ContextPropertyWidget", "Change Property Binding", "Change Property Binding"));
-											TransactionObject->Modify(true);
+											return;
+										}
 
-											if (!Parameter->GetPtr<PropertyType>())
+										FUAFOutputPropertyBinding OutputBinding;
+										if constexpr (bOutput)
+										{
+											if (InBindingChain.Num() < 2)
 											{
-												Parameter->InitializeAs(PropertyType::StaticStruct());
+												return;
 											}
+											TArray<FName> FieldPath;
+											for (int32 Index = 2; Index < InBindingChain.Num(); ++Index)
+											{
+												FieldPath.Add(InBindingChain[Index].Field.GetFName());
+											}
+											OutputBinding = FUAFOutputPropertyBinding::Make(FAnimNextVariableReference::FromName(InBindingChain[1].Field.GetFName(), SharedVariables), FieldPath);
+											// Reject before the transaction so a failed pick leaves the existing parameter alone.
+											decltype(PropertyType::Output) Scratch;
+											if (!FBindableOutputBase::SetResolvedBinding(decltype(PropertyType::Output)::StaticStruct(), Scratch, OutputBinding))
+											{
+												return;
+											}
+										}
 
-											PropertyType& Property = Parameter->GetMutable<PropertyType>();
+										const FScopedTransaction Transaction(NSLOCTEXT("ContextPropertyWidget", "Change Property Binding", "Change Property Binding"));
+										TransactionObject->Modify(true);
 
+										if (!Parameter->GetPtr<PropertyType>())
+										{
+											Parameter->InitializeAs(PropertyType::StaticStruct());
+										}
+
+										PropertyType& Property = Parameter->GetMutable<PropertyType>();
+										if constexpr (bOutput)
+										{
+											FBindableOutputBase::SetResolvedBinding(decltype(Property.Output)::StaticStruct(), Property.Output, OutputBinding);
+										}
+										else
+										{
 											Property.Variable = FAnimNextVariableReference::FromName(InBindingChain.Last().Field.GetFName(), SharedVariables);
-											TransactionObject->PostEditChange();
+										}
+										TransactionObject->PostEditChange();
 
-											// Columns whose row values are typed from the binding, such as the
-											// Output Struct column, re-type them from here.
-											if (BindingChanged)
-											{
-												BindingChanged();
-											}
+										// Columns whose row values are typed from the binding, such as the
+										// Output Struct column, re-type them from here.
+										if (BindingChanged)
+										{
+											BindingChanged();
 										}
 									});
 
@@ -283,7 +334,11 @@ namespace UE::UAF::ChooserEditor
 									PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, InternalStruct, BindingChain);
 									// MenuBuilder.EndSection();
 								}
-								if (InputStruct)
+								if (OutputStruct)
+								{
+									PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, OutputStruct, BindingChain);
+								}
+								if (InputStruct && !bOutput)
 								{
 									// MenuBuilder.BeginSection(NAME_None, LOCTEXT("InputVariablesSection", "Input"));
 									PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, InputStruct, BindingChain);
@@ -295,30 +350,65 @@ namespace UE::UAF::ChooserEditor
 			}
 		}
 	}
-	
-	void CreateUAFFloatPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+
+	void CreateUAFFloatPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged, UE::ChooserEditor::EChooserParameterAccess Access)
 	{
-		CreateUAFVariableMenus<FFloatAnimProperty>("double", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+		if (Access == UE::ChooserEditor::EChooserParameterAccess::Write)
+		{
+			CreateUAFVariableMenus<FUAFFloatOutputParameter>("double", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged), /* bRequireWritableScope */ true);
+		}
+		else
+		{
+			CreateUAFVariableMenus<FFloatAnimProperty>("double", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+		}
 	}
 
-	void CreateUAFNamePropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+	void CreateUAFNamePropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged, UE::ChooserEditor::EChooserParameterAccess Access)
 	{
-		CreateUAFVariableMenus<FNameAnimProperty>("FName", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+		if (Access == UE::ChooserEditor::EChooserParameterAccess::Write)
+		{
+			CreateUAFVariableMenus<FUAFNameOutputParameter>("FName", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged), /* bRequireWritableScope */ true);
+		}
+		else
+		{
+			CreateUAFVariableMenus<FNameAnimProperty>("FName", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+		}
 	}
 
-	void CreateUAFBoolPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+	void CreateUAFBoolPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged, UE::ChooserEditor::EChooserParameterAccess Access)
 	{
-		CreateUAFVariableMenus<FBoolAnimProperty>("bool", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+		if (Access == UE::ChooserEditor::EChooserParameterAccess::Write)
+		{
+			CreateUAFVariableMenus<FUAFBoolOutputParameter>("bool", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged), /* bRequireWritableScope */ true);
+		}
+		else
+		{
+			CreateUAFVariableMenus<FBoolAnimProperty>("bool", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+		}
 	}
 
-	void CreateUAFEnumPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+	void CreateUAFEnumPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged, UE::ChooserEditor::EChooserParameterAccess Access)
 	{
-		CreateUAFVariableMenus<FEnumAnimProperty>("enum", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+		if (Access == UE::ChooserEditor::EChooserParameterAccess::Write)
+		{
+			CreateUAFVariableMenus<FUAFEnumOutputParameter>("enum", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged), /* bRequireWritableScope */ true);
+		}
+		else
+		{
+			CreateUAFVariableMenus<FEnumAnimProperty>("enum", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+		}
 	}
 
-	void CreateUAFObjectPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+	void CreateUAFObjectPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged, UE::ChooserEditor::EChooserParameterAccess Access)
 	{
-		CreateUAFVariableMenus<FObjectAnimProperty>("Object", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+		if (Access == UE::ChooserEditor::EChooserParameterAccess::Write)
+		{
+			CreateUAFVariableMenus<FUAFObjectOutputParameter>("Object", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged), /* bRequireWritableScope */ true);
+		}
+		else
+		{
+			CreateUAFVariableMenus<FObjectAnimProperty>("Object", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, MoveTemp(BindingChanged));
+		}
 	}
 
 	void CreateUAFStructPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)

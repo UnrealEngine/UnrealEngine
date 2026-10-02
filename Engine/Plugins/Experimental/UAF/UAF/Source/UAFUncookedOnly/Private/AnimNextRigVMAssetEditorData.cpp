@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextRigVMAssetEditorData.h"
+#include "BindableValue/UAFBindableOutputTypes.h"
 #include "AnimNextEdGraph.h"
 #include "AnimNextEdGraphSchema.h"
 #include "AnimNextRigVMAsset.h"
@@ -502,6 +503,7 @@ void ReStampStaleFunctionReferencesInPin(URigVMController* InController, URigVMP
 	const bool bAtomicValue = ScriptStruct != nullptr && !InPin->IsArray()
 		&& (ScriptStruct == FAnimNextFunctionReference::StaticStruct()
 			|| ScriptStruct->IsChildOf(FBindableValueBase::StaticStruct())
+			|| ScriptStruct->IsChildOf(FBindableOutputBase::StaticStruct())
 			|| InPin->GetSubPins().IsEmpty());
 	if (!bAtomicValue)
 	{
@@ -1239,6 +1241,21 @@ void UUAFRigVMAssetEditorData::ForEachVariableReference(UE::UAF::UncookedOnly::F
 		}
 	}
 
+	ForEachBindingProperty<FUAFOutputPropertyBinding>([&InVisitor](const FUAFOutputPropertyBinding& Binding, const FUAFBindingSite& BindingSite)
+	{
+		if (Binding.TargetVariable.IsNone() || !BindingSite.GetOwningObject())
+		{
+			return;
+		}
+		FUAFVariableReferenceSite Site;
+		Site.Reference = Binding.TargetVariable;
+		Site.OwningObject = BindingSite.GetOwningObject();
+		Site.ReferencePath = BindingSite.PropertyPath;
+		Site.OwningOutput = BindingSite.OwningOutput;
+		Site.Flags = EAnimNextExportedVariableFlags::Write;
+		InVisitor(Site);
+	});
+
 	// Bindable-value bindings (pin-default structs, UPROPERTYs, etc.) hold the reference inside FUAFPropertyBinding.
 	ForEachBindingProperty<FUAFPropertyBinding>([&InVisitor](const FUAFPropertyBinding& InBinding, const FUAFBindingSite& InBindingSite)
 	{
@@ -1257,43 +1274,55 @@ void UUAFRigVMAssetEditorData::ForEachVariableReference(UE::UAF::UncookedOnly::F
 	});
 }
 
-bool UUAFRigVMAssetEditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo)
+template<typename TBindable>
+bool UUAFRigVMAssetEditorData::MutatePinBindableAtSite(
+	const UE::UAF::UncookedOnly::FUAFBindingSite& InSite,
+	TBindable* (*InResolve)(void*, const UStruct*, const FString&),
+	TFunctionRef<void(TBindable*)> InMutate,
+	bool bSetupUndoRedo)
 {
-	using namespace UE::UAF::UncookedOnly;
-
 	// A RigVM binding site is owned by the specific pin that hosts it
-	if (URigVMPin* Pin = Cast<URigVMPin>(const_cast<UObject*>(InSite.GetOwningObject())))
+	URigVMPin* Pin = Cast<URigVMPin>(const_cast<UObject*>(InSite.GetOwningObject()));
+	const UScriptStruct* PinStruct = Pin ? Cast<UScriptStruct>(Pin->GetCPPTypeObject()) : nullptr;
+	// Traits are deprecated; bindable write-back is supported only on regular struct pins.
+	if (PinStruct == nullptr || Pin->IsTraitPin())
 	{
-		// Traits are deprecated; bindable write-back is supported only on regular struct pins.
-		const UScriptStruct* PinStruct = Cast<UScriptStruct>(Pin->GetCPPTypeObject());
-		if (PinStruct != nullptr && !Pin->IsTraitPin())
-		{
-			// Re-import the pin default, let the caller mutate, then write the whole value back. A leaf sub-pin
-			// nested under an instanced struct does not recompose into the pin's stored default.
-			const FString DefaultValue = Pin->GetDefaultValue();
-			FInstancedStruct MutablePinStruct;
-			MutablePinStruct.InitializeAs(PinStruct);
-			PinStruct->ImportText(*DefaultValue, MutablePinStruct.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, nullptr, PinStruct->GetName());
-
-			if (FBindableValueBase* Bindable = BindingPropertyUtils::ResolvePathToBindable(MutablePinStruct.GetMutableMemory(), PinStruct, InSite.PropertyPath))
-			{
-				InMutate(Bindable);
-
-				URigVMNode* OwningNode = Pin->GetNode();
-				URigVMGraph* OwningGraph = OwningNode ? OwningNode->GetGraph() : nullptr;
-				if (URigVMController* Controller = OwningGraph ? GetController(OwningGraph) : nullptr)
-				{
-					FString ExportedNodeText;
-					PinStruct->ExportText(ExportedNodeText, MutablePinStruct.GetMemory(), nullptr, nullptr, PPF_SerializedAsImportText, nullptr);
-					Controller->SetPinDefaultValue(Pin->GetPinPath(), ExportedNodeText, /*bResizeArrays*/ true, bSetupUndoRedo);
-				}
-				return true;
-			}
-		}
+		return false;
 	}
 
-	// Not a RigVM-pin binding-site or the path didn't resolve to a valid bindable
-	return false;
+	// Re-import the pin default, let the caller mutate, then write the whole value back. A leaf sub-pin
+	// nested under an instanced struct does not recompose into the pin's stored default.
+	const FString DefaultValue = Pin->GetDefaultValue();
+	FInstancedStruct MutablePinStruct;
+	MutablePinStruct.InitializeAs(PinStruct);
+	PinStruct->ImportText(*DefaultValue, MutablePinStruct.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, nullptr, PinStruct->GetName());
+
+	TBindable* Bindable = InResolve(MutablePinStruct.GetMutableMemory(), PinStruct, InSite.PropertyPath);
+	if (Bindable == nullptr)
+	{
+		return false;
+	}
+	InMutate(Bindable);
+
+	URigVMNode* OwningNode = Pin->GetNode();
+	URigVMGraph* OwningGraph = OwningNode ? OwningNode->GetGraph() : nullptr;
+	if (URigVMController* Controller = OwningGraph ? GetController(OwningGraph) : nullptr)
+	{
+		FString ExportedNodeText;
+		PinStruct->ExportText(ExportedNodeText, MutablePinStruct.GetMemory(), nullptr, nullptr, PPF_SerializedAsImportText, nullptr);
+		Controller->SetPinDefaultValue(Pin->GetPinPath(), ExportedNodeText, /*bResizeArrays*/ true, bSetupUndoRedo);
+	}
+	return true;
+}
+
+bool UUAFRigVMAssetEditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo)
+{
+	return MutatePinBindableAtSite<FBindableValueBase>(InSite, &UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable, InMutate, bSetupUndoRedo);
+}
+
+bool UUAFRigVMAssetEditorData::MutateOutputBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableOutputBase*)> InMutate, bool bSetupUndoRedo)
+{
+	return MutatePinBindableAtSite<FBindableOutputBase>(InSite, &UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToOutputBindable, InMutate, bSetupUndoRedo);
 }
 
 void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompileContext& InContext) const
@@ -1318,6 +1347,17 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalidFallback", "{0} @@"), InMessageText);
 		}
 	};
+
+	ForEachBindingProperty<FUAFOutputPropertyBinding>([&ReportBindingDiagnostic, ThisAsset](const FUAFOutputPropertyBinding& Binding, const FUAFBindingSite& Site)
+	{
+		const FAnimNextParamType Type = FBindableOutputBase::GetBindableOutputType(Site.GetBindableType(), Site.OwningOutput);
+		const EBindingValidationResult Result = BindingPropertyUtils::Validation::ValidateOutputPropertyBinding(Binding, Type, ThisAsset);
+		if (Result != EBindingValidationResult::Valid)
+		{
+			const FText MessageText = FText::Format(LOCTEXT("InvalidOutputBinding", "Invalid write binding on {0}: {1}"), FText::FromString(Site.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(Result));
+			ReportBindingDiagnostic(Site, MessageText);
+		}
+	});
 
 	// Variable / sub-property bindings, and bindable-hosted function sources.
 	ForEachBindingProperty<FUAFPropertyBinding>([&ReportBindingDiagnostic, ThisAsset](const FUAFPropertyBinding& InBinding, const FUAFBindingSite& InSite)
@@ -4094,7 +4134,8 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateReferencedInputPropertyB
 
 		for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
 		{
-			const bool bOverlapsOwnInput = Asset->GetInputVariableDefaults().FindPropertyDescByName(Desc.Name) != nullptr;
+			const bool bOverlapsOwnInput = Asset->GetInputVariableDefaults().FindPropertyDescByName(Desc.Name) != nullptr
+				|| Asset->GetOutputVariableDefaults().FindPropertyDescByName(Desc.Name) != nullptr;
 			const bool bOverlapsEarlierProvider = PropertyDescriptions.ContainsByPredicate([&Desc](const FPropertyBagPropertyDesc& ExistingDesc)
 			{
 				return ExistingDesc.Name == Desc.Name;
@@ -4129,6 +4170,67 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateReferencedInputPropertyB
 	FInstancedPropertyBag ReferencedInputPropertyBag;
 	ReferencedInputPropertyBag.ReplaceAllPropertiesAndValues(PropertyDescriptions, PropertyDefaultValues);
 	return ReferencedInputPropertyBag;
+}
+
+FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateReferencedOutputPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const
+{
+	UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
+
+	TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
+	TArray<TConstArrayView<uint8>> PropertyDefaultValues;
+	// Required to keep default values from being freed
+	TArray<FInstancedPropertyBag> GeneratedPropertyBags;
+
+	// RigVM external variable names must be unique; the first provider to declare a name wins,
+	// matching the runtime resolution order. Overlaps report a compile error.
+	auto AddOutputPropertyBag = [Asset, &InCompileContext, &PropertyDescriptions, &PropertyDefaultValues](const FInstancedPropertyBag& InPropertyBag, const UUAFRigVMAsset* InProvider)
+	{
+		const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct();
+		if (PropertyBag == nullptr)
+		{
+			return;
+		}
+
+		for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
+		{
+			const bool bOverlapsOwnOutput = Asset->GetOutputVariableDefaults().FindPropertyDescByName(Desc.Name) != nullptr
+				|| Asset->CombinedPropertyBag.FindPropertyDescByName(Desc.Name) != nullptr
+				|| Asset->GetInputVariableDefaults().FindPropertyDescByName(Desc.Name) != nullptr
+				|| Asset->GetReferencedInputVariableDefaults().FindPropertyDescByName(Desc.Name) != nullptr;
+			const bool bOverlapsEarlierProvider = PropertyDescriptions.ContainsByPredicate([&Desc](const FPropertyBagPropertyDesc& ExistingDesc)
+			{
+				return ExistingDesc.Name == Desc.Name;
+			});
+			if (bOverlapsOwnOutput || bOverlapsEarlierProvider)
+			{
+				InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DuplicateOutputVariableEntries", "Output variable(s) with overlapping Name {0} found in {1}"), FText::FromName(Desc.Name), FText::FromString(InProvider->GetPathName()));
+				continue;
+			}
+
+			PropertyDescriptions.Add(Desc);
+			PropertyDefaultValues.Add(TConstArrayView<uint8>(InPropertyBag.GetValue().GetMemory() + Desc.CachedProperty->GetOffset_ForInternal(), Desc.CachedProperty->GetSize()));
+		}
+	};
+
+	for (const UUAFRigVMAsset* ReferencedAsset : Asset->GetReferencedVariableAssets())
+	{
+		if (ReferencedAsset == nullptr)
+		{
+			continue;
+		}
+
+		// The compiled Output bag can lag live declarations, so build from live editor data.
+		// The builder holds views into the context - keep it alive as a local.
+		const UUAFRigVMAssetEditorData* ReferencedEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(ReferencedAsset);
+		FAnimNextRigVMAssetCompileContext CompileContext = { ReferencedEditorData };
+		const FAnimNextGetVariableCompileContext VariableCompileContext = ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext);
+		const FInstancedPropertyBag& ReferencedOutputBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FVariableBagBuilder(ReferencedEditorData, VariableCompileContext).BuildOutputVariableDefaults());
+		AddOutputPropertyBag(ReferencedOutputBag, ReferencedAsset);
+	}
+
+	FInstancedPropertyBag ReferencedOutputPropertyBag;
+	ReferencedOutputPropertyBag.ReplaceAllPropertiesAndValues(PropertyDescriptions, PropertyDefaultValues);
+	return ReferencedOutputPropertyBag;
 }
 
 void UUAFRigVMAssetEditorData::UpgradeDataInterfaces()

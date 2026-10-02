@@ -9,6 +9,7 @@
 class UUAFSharedVariables;
 struct FUAFAssetInstance;
 struct FAnimNextVariableReference;
+struct FUAFInputVariableReference;
 struct FAnimNextFactoryParams;
 struct FUAFSystemFactoryParams;
 class UInjectionCallbackProxy;
@@ -39,6 +40,18 @@ public:
 		return AccessVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), [&InFunction](TArrayView<uint8> InArrayView)
 		{
 			InFunction(*reinterpret_cast<ValueType*>(InArrayView.GetData()));
+		});
+	}
+
+	// Scheduled host input feeds retain their direction even if a declaration is
+	// rescoped after the task was queued. Unlike AccessVariable, this never writes
+	// animation-owned storage.
+	template<typename ValueType>
+	bool AccessInputVariable(const FUAFInputVariableReference& InVariable, TFunctionRef<void(ValueType&)> InFunction) const
+	{
+		return AccessInputVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), [&InFunction](TArrayView<uint8> Data)
+		{
+			InFunction(*reinterpret_cast<ValueType*>(Data.GetData()));
 		});
 	}
 
@@ -82,6 +95,7 @@ protected:
 
 	// Access a variable's value.
 	UAF_API bool AccessVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>&)> InFunction) const;
+	UAF_API bool AccessInputVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;
 
 	// Set a variable's value.
 	UAF_API bool SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const;
@@ -93,5 +107,3 @@ protected:
 };
 
 }
-
- 

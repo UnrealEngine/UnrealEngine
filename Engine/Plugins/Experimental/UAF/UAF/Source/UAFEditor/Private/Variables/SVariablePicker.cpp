@@ -9,8 +9,6 @@
 #include "UncookedOnlyUtils.h"
 #include "UAFAssetRegistryDataVersion.h"
 #include "Param/ParamType.h"
-#include "Param/ParamUtils.h"
-#include "Param/ParamCompatibility.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Images/SImage.h"
@@ -19,6 +17,7 @@
 #include "Variables/AnimNextSoftVariableReference.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Settings/UAFEditorUserSettings.h"
+#include "StructUtils/InstancedStruct.h"
 
 #define LOCTEXT_NAMESPACE "SVariablePicker"
 
@@ -35,6 +34,7 @@ void SVariablePicker::Construct(const FArguments& InArgs)
 	const bool bAutoExpand = Args.CompatibleTypes.Num() > 0;
 	FieldIterator->bAllowStructExpansion = Args.bAllowStructExpansion || bAutoExpand;
 	FieldExpander.bAllowStructExpansion  = Args.bAllowStructExpansion || bAutoExpand;
+	FieldExpander.bIsOutputBinding = Args.bIsOutputBinding;
 
 	// Only request the post-slot when GUIDs are actually shown — no need for a trailing GUID widget otherwise.
 	const bool bShowBindingGuids = GetDefault<UUAFEditorUserSettings>()->bShowBindingGuids;
@@ -105,10 +105,13 @@ void SVariablePicker::RefreshEntries()
 	EAnimNextExportedVariableFlags FlagExclusionFilter = Args.FlagExclusionFilter;
 	Args.OnGetIncludeExcludeFilter.ExecuteIfBound(FlagInclusionFilter, FlagExclusionFilter);
 
-	// When the filter requires the Input flag, registry data cached before
-	// VariableDeclarationExportsIncludeScope never carries it. Unloaded stale assets stay
-	// hidden until resaved - loading every stale asset here is too slow.
-	const bool bRequiresScopeFlags = EnumHasAnyFlags(FlagInclusionFilter, EAnimNextExportedVariableFlags::Input) || Args.RequiresScopeFlags();
+	const bool bRequiresOutputFlags = EnumHasAnyFlags(FlagInclusionFilter, EAnimNextExportedVariableFlags::Output) || Args.RequiresOutputFlags();
+	const bool bRequiresScopeFlags = bRequiresOutputFlags
+		|| EnumHasAnyFlags(FlagInclusionFilter | FlagExclusionFilter, EAnimNextExportedVariableFlags::Input)
+		|| Args.RequiresScopeFlags();
+	const UncookedOnly::FUAFAssetRegistryDataVersion::Type RequiredScopeVersion = bRequiresOutputFlags
+		? UncookedOnly::FUAFAssetRegistryDataVersion::VariableDeclarationExportsIncludeOutput
+		: UncookedOnly::FUAFAssetRegistryDataVersion::VariableDeclarationExportsIncludeScope;
 
 	// Add variables exposed on assets
 	TMap<FAssetData, FAnimNextAssetRegistryExports> Exports;
@@ -116,10 +119,10 @@ void SVariablePicker::RefreshEntries()
 	{
 		for(TPair<FAssetData, FAnimNextAssetRegistryExports>& ExportPair : Exports)
 		{
-			if (bRequiresScopeFlags && UncookedOnly::FUtils::GetAssetRegistryDataVersion(ExportPair.Key) < UncookedOnly::FUAFAssetRegistryDataVersion::VariableDeclarationExportsIncludeScope)
+			if (bRequiresScopeFlags && UncookedOnly::FUtils::GetAssetRegistryDataVersion(ExportPair.Key) < RequiredScopeVersion)
 			{
 				FAnimNextAssetRegistryExports VersionedExports;
-				if (UncookedOnly::FUtils::GetAssetExportsAtVersion(ExportPair.Key, UncookedOnly::FUAFAssetRegistryDataVersion::VariableDeclarationExportsIncludeScope, /*bLoadIfStale=*/ false, VersionedExports))
+				if (UncookedOnly::FUtils::GetAssetExportsAtVersion(ExportPair.Key, RequiredScopeVersion, /*bLoadIfStale=*/ false, VersionedExports))
 				{
 					ExportPair.Value = MoveTemp(VersionedExports);
 				}
@@ -360,6 +363,10 @@ TArray<FFieldVariant> SVariablePicker::FFieldIterator::GetFields(const UStruct* 
 	for (TFieldIterator<FProperty> PropertyIt(Struct); PropertyIt; ++PropertyIt)
 	{
 		FProperty* Property = *PropertyIt;
+		if (Outer->Args.bIsOutputBinding && Property->ArrayDim != 1)
+		{
+			continue;
+		}
 		if(PassesFilterChecks(Property))
 		{
 			Result.Add(FFieldVariant(Property));
@@ -387,6 +394,10 @@ TOptional<const UClass*> SVariablePicker::FFieldExpander::CanExpandObject(const 
 
 bool SVariablePicker::FFieldExpander::CanExpandScriptStruct(const FStructProperty* StructProperty) const
 {
+	if (bIsOutputBinding && (StructProperty->ArrayDim != 1 || StructProperty->Struct == FInstancedStruct::StaticStruct()))
+	{
+		return false;
+	}
 	return bAllowStructExpansion;
 }
 
@@ -397,18 +408,7 @@ TOptional<const UStruct*> SVariablePicker::FFieldExpander::GetExpandedFunction(c
 
 bool SVariablePicker::IsDirectlyCompatible(const FAnimNextParamType& TestType) const
 {
-	if (Args.CompatibleTypes.IsEmpty())
-	{
-		return true;
-	}
-	for (const FAnimNextParamType& Compat : Args.CompatibleTypes)
-	{
-		if (FParamUtils::GetCompatibility(Compat, TestType).IsCompatibleWithDataLoss())
-		{
-			return true;
-		}
-	}
-	return false;
+	return Args.IsTypeCompatible(TestType);
 }
 
 bool SVariablePicker::IsPickableType(const FAnimNextParamType& TestType) const

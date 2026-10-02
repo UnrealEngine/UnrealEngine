@@ -74,12 +74,16 @@ int32 UUAFRigVMAsset::GetVariableIndexByName(FName InVariableName) const
 
 const FPropertyBagPropertyDesc* UUAFRigVMAsset::FindVariableDescByName(FName InVariableName) const
 {
-	// Input-scope variables compile into a separate bag.
+	// Input and Output variables compile into separate bags.
 	if (const FPropertyBagPropertyDesc* Desc = VariableDefaults.FindPropertyDescByName(InVariableName))
 	{
 		return Desc;
 	}
-	return InputVariableDefaults.FindPropertyDescByName(InVariableName);
+	if (const FPropertyBagPropertyDesc* Desc = InputVariableDefaults.FindPropertyDescByName(InVariableName))
+	{
+		return Desc;
+	}
+	return OutputVariableDefaults.FindPropertyDescByName(InVariableName);
 }
 
 void UUAFRigVMAsset::RebuildVariableNameIndex()
@@ -276,6 +280,8 @@ TArray<FRigVMExternalVariable> UUAFRigVMAsset::GetExternalVariablesImpl(bool bFa
 	// walks the same bag order, so the appends and their order are a contract.
 	AppendFromBag(InputVariableDefaults);
 	AppendFromBag(ReferencedInputVariableDefaults);
+	AppendFromBag(OutputVariableDefaults);
+	AppendFromBag(ReferencedOutputVariableDefaults);
 
 #if WITH_EDITOR
 	CachedExternalVariables = ExternalVariables;

@@ -24,6 +24,7 @@ namespace UE::ChooserEditor
 		const UStruct* ParameterBaseType = InArgs.ParameterBaseType;
 		TFunction<const IHasContextClass*()> GetContextOwner = InArgs.GetContextOwner;
 		TFunction<void()> BindingChanged = InArgs.BindingChanged;
+		const EChooserParameterAccess Access = InArgs.Access;
 
 		TFunction<FInstancedStruct*()> GetParameterSlot = InArgs.GetParameter;
 		if (!GetParameterSlot)
@@ -105,14 +106,14 @@ namespace UE::ChooserEditor
 
 			return bHasErrors ?  ErrorMessage : LOCTEXT("Select value to Bind", "Select value to Bind");
 		})
-		.OnGetMenuContent_Lambda([TransactionObject, ParameterBaseType, GetParameterSlot, GetContextOwner, BindingChanged]()
+		.OnGetMenuContent_Lambda([TransactionObject, ParameterBaseType, GetParameterSlot, GetContextOwner, BindingChanged, Access]()
 			{
 				FMenuBuilder MenuBuilder(true, MakeShared<FUICommandList>());
 
 				if (ParameterBaseType)
 				{
 					const IHasContextClass* ContextOwner = GetContextOwner ? GetContextOwner() : nullptr;
-					FObjectChooserWidgetFactories::CreateParametersMenu(ParameterBaseType, TransactionObject, ContextOwner, GetParameterSlot(), MenuBuilder, BindingChanged);
+					FObjectChooserWidgetFactories::CreateParametersMenu(ParameterBaseType, TransactionObject, ContextOwner, GetParameterSlot(), MenuBuilder, BindingChanged, Access);
 				}
 
 				return MenuBuilder.MakeWidget();
@@ -143,6 +144,8 @@ namespace UE::ChooserEditor
 			BindingArgs.Parameter = Column->GetInputValuePtr();
 			BindingArgs.GetContextOwner = [Chooser]() -> const IHasContextClass* { return Chooser->GetContextOwner(); };
 			BindingArgs.BindingChanged = [Column]() { Column->InputValueChanged(); };
+			// An output-only column writes its input value rather than reading it.
+			BindingArgs.Access = Column->HasOutputs() && !Column->HasFilters() ? EChooserParameterAccess::Write : EChooserParameterAccess::Read;
 
 			InputValueWidget = MakeParameterBindingWidget(BindingArgs);
 		}

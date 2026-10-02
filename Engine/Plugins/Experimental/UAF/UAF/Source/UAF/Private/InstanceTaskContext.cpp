@@ -3,6 +3,7 @@
 #include "InstanceTaskContext.h"
 
 #include "UAFAssetInstance.h"
+#include "Variables/UAFInputVariableReference.h"
 
 namespace UE::UAF
 {
@@ -40,6 +41,13 @@ bool FInstanceTaskContext::AccessVariableInternal(const FAnimNextVariableReferen
 	return false;
 }
 
+bool FInstanceTaskContext::AccessInputVariableInternal(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const
+{
+	const FAnimNextVariableReference Variable = Instance.Variables.ResolveNameOnlyInputVariable(InVariable);
+	return FUAFInstanceVariableData::IsInputDomainVariable(Variable)
+		&& Instance.Variables.WriteInputVariable(Variable, InType, InFunction) == EPropertyBagResult::Success;
+}
+
 bool FInstanceTaskContext::SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const
 {
 	// Requalify name-only and stale references before routing, see AccessVariableInternal
@@ -61,4 +69,3 @@ bool FInstanceTaskContext::AccessVariablesStructInternal(const UScriptStruct* In
 }
 
 };
- 

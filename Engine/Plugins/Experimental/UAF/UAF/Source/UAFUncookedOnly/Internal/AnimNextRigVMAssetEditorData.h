@@ -475,6 +475,15 @@ protected:
 
 	// Resolves the bindable at InSite, applying InMutate - returns true if handled.
 	UE_API virtual bool MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo);
+	UE_API virtual bool MutateOutputBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableOutputBase*)> InMutate, bool bSetupUndoRedo);
+
+	// Re-imports the pin default hosting InSite, mutates the bindable InResolve finds and writes the value back.
+	template<typename TBindable>
+	bool MutatePinBindableAtSite(
+		const UE::UAF::UncookedOnly::FUAFBindingSite& InSite,
+		TBindable* (*InResolve)(void*, const UStruct*, const FString&),
+		TFunctionRef<void(TBindable*)> InMutate,
+		bool bSetupUndoRedo);
 
 	// Compilation phase 2: Called before RigVM compilation to allow this asset to specify function headers that require generation, along with function generation metadata.
 	// While users may manually generate graphs using function headers, for convience we provide an autogeneration process for function headers requested here.
@@ -758,6 +767,7 @@ protected:
 	// Generates a property bag of every referenced provider's Input-scope declarations, built
 	// from live editor data. The first declaration of a name wins; overlaps report a compile error.
 	UE_API FInstancedPropertyBag GenerateReferencedInputPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const;
+	UE_API FInstancedPropertyBag GenerateReferencedOutputPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const;
 
 	// Serialization/post-load fixup for old data
 	void UpgradeDataInterfaces();

@@ -2,6 +2,9 @@
 
 #include "Variables/VariablePickerArgs.h"
 
+#include "Param/ParamCompatibility.h"
+#include "Param/ParamUtils.h"
+
 namespace UE::UAF::Editor
 {
 
@@ -31,21 +34,59 @@ void FVariablePickerArgs::SetExcludedScopesFromMetadata(const FString& InExclude
 		{
 			ExcludedScopes.AddUnique(EUAFVariableScope::Local);
 		}
+		else if (Token == TEXT("Output"))
+		{
+			ExcludedScopes.AddUnique(EUAFVariableScope::Output);
+		}
 	}
 }
 
 bool FVariablePickerArgs::IsScopeAllowed(EAnimNextExportedVariableFlags InFlags) const
 {
-	const EUAFVariableScope Scope = EnumHasAnyFlags(InFlags, EAnimNextExportedVariableFlags::Input)
-		? EUAFVariableScope::Input
-		: (EnumHasAnyFlags(InFlags, EAnimNextExportedVariableFlags::Public) ? EUAFVariableScope::Internal : EUAFVariableScope::Local);
+	EUAFVariableScope Scope = EUAFVariableScope::Local;
+	if (EnumHasAnyFlags(InFlags, EAnimNextExportedVariableFlags::Input))
+	{
+		Scope = EUAFVariableScope::Input;
+	}
+	else if (EnumHasAnyFlags(InFlags, EAnimNextExportedVariableFlags::Output))
+	{
+		Scope = EUAFVariableScope::Output;
+	}
+	else if (EnumHasAnyFlags(InFlags, EAnimNextExportedVariableFlags::Public))
+	{
+		Scope = EUAFVariableScope::Internal;
+	}
 	return !ExcludedScopes.Contains(Scope);
 }
 
 bool FVariablePickerArgs::RequiresScopeFlags() const
 {
-	// The Input flag is only needed when Input and Internal are filtered differently.
-	return ExcludedScopes.Contains(EUAFVariableScope::Input) != ExcludedScopes.Contains(EUAFVariableScope::Internal);
+	// The Input and Output flags are only needed when those scopes are filtered differently from Internal.
+	return ExcludedScopes.Contains(EUAFVariableScope::Input) != ExcludedScopes.Contains(EUAFVariableScope::Internal)
+		|| RequiresOutputFlags();
+}
+
+bool FVariablePickerArgs::RequiresOutputFlags() const
+{
+	return ExcludedScopes.Contains(EUAFVariableScope::Output) != ExcludedScopes.Contains(EUAFVariableScope::Internal);
+}
+
+bool FVariablePickerArgs::IsTypeCompatible(const FAnimNextParamType& InType) const
+{
+	if (CompatibleTypes.IsEmpty())
+	{
+		return true;
+	}
+	for (const FAnimNextParamType& Type : CompatibleTypes)
+	{
+		const FParamCompatibility Compatibility = bIsOutputBinding
+			? FParamUtils::GetCompatibility(InType, Type) : FParamUtils::GetCompatibility(Type, InType);
+		if (Compatibility.IsCompatibleWithDataLoss())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 }

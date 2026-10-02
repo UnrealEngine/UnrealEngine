@@ -3,10 +3,16 @@
 #pragma once
 
 #include "AnimNode/IUAFAnimNodePoseHistory.h"
-#include "CoreMinimal.h"
+#include "Animation/BoneReference.h"
+#include "BindableValue/UAFBindableOutputTypes.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "CoreTypes.h"
 #include "HistoryCollectorTraitData.h"
 #include "PoseSearch/PoseSearchHistory.h"
 #include "Templates/NonNullPointer.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "Variables/AnimNextVariableReference.h"
@@ -99,9 +105,9 @@ struct FUAFPoseHistoryNodeDesc : public FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 
-	// todo: this should be some sort of output binding when we build that system
-	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
-	FAnimNextVariableReference PoseHistory;
+	// This destination can remain Internal; an output binding does not imply Output scope.
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode, BindableStructType = "/Script/PoseSearch.PoseHistoryReference"))
+	FBindableOutputStruct PoseHistory = FBindableOutputStruct(FPoseHistoryReference::StaticStruct());
 
 	// todo: this should be some sort of input binding when we build that system
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))

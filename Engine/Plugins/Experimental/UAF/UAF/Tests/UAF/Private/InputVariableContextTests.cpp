@@ -132,9 +132,18 @@ TEST_CASE("InputVariableContext::WriteFlushRead", "[UAF][unit][MustPass]")
 	Context->FlushDirtyInputs();
 	CHECK(ReadLiveFloat(*Context, FloatRef) == 42.0f);
 
-	// Type mismatches are rejected without conversion
+	// Compatible types convert on write, incompatible ones are rejected and leave the value alone
 	const bool bBoolValue = false;
-	CHECK(Context->SetVariable(FloatRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&bBoolValue), sizeof(bool))) == EPropertyBagResult::TypeMismatch);
+	REQUIRE(Context->SetVariable(FloatRef, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&bBoolValue), sizeof(bool))) == EPropertyBagResult::Success);
+	REQUIRE(ReadFloat(*Context, FloatRef, ReadBack) == EPropertyBagResult::Success);
+	CHECK(ReadBack == 0.0f);
+
+	const float KeptValue = 7.0f;
+	REQUIRE(Context->SetVariable(FloatRef, FAnimNextParamType::GetType<float>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&KeptValue), sizeof(float))) == EPropertyBagResult::Success);
+	const FName NameValue(TEXT("NotANumber"));
+	CHECK(Context->SetVariable(FloatRef, FAnimNextParamType::GetType<FName>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&NameValue), sizeof(FName))) == EPropertyBagResult::TypeMismatch);
+	REQUIRE(ReadFloat(*Context, FloatRef, ReadBack) == EPropertyBagResult::Success);
+	CHECK(ReadBack == KeptValue);
 }
 
 TEST_CASE("InputVariableContext::LazyEntryCreationOnExternalWrite", "[UAF][unit][MustPass]")
