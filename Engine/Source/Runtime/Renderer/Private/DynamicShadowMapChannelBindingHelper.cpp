@@ -35,7 +35,8 @@ void FDynamicShadowMapChannelBindingHelper::UpdateAvailableChannels(const FScene
 	if (LightPriority != INDEX_NONE)
 	{
 		const FSphere LightBounds = LightInfo->Proxy->GetBoundingSphere();
-		for (const FLightSceneInfoCompact LightSceneInfoCompact : Scene.LightSceneData.LightSceneInfoCompact)
+		auto LightSceneInfosCompact = Scene.LightSceneData.LightSceneInfoCompact.GetReadView();
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 		{
 			FLightSceneInfo* OtherLightInfo = LightSceneInfoCompact.LightSceneInfo;
 			if (OtherLightInfo && (OtherLightInfo->Proxy->CastsDynamicShadow() || OtherLightInfo->Proxy->GetLightFunctionMaterial()) && OtherLightInfo != LightInfo)

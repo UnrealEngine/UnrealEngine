@@ -148,7 +148,8 @@ static FLightSceneInfos GetVisibleDeepShadowLights(const FScene* Scene, const FV
 {
 	// Collect all visible lights for the current view
 	FLightSceneInfos Out;
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 	{
 		const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 

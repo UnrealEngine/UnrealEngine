@@ -912,7 +912,8 @@ bool ShouldBuildVoxelGrids(const FScene* Scene)
 	// TODO: Build the light list once
 	if (ShouldHeterogeneousVolumesCastShadows())
 	{
-		for(const FLightSceneInfoCompact& LightCompactInfo : Scene->LightSceneData.LightSceneInfoCompact)		
+		auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+		for(const FLightSceneInfoCompact& LightCompactInfo : LightSceneInfosCompact)
 		{
 			if (LightCompactInfo.LightSceneInfo->Proxy->CastsVolumetricShadow())
 			{
@@ -1720,7 +1721,8 @@ namespace HeterogeneousVolumes
 	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> GatherLights(const FScene* Scene, const FViewInfo& View, const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface)
 	{
 		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-		for (const FLightSceneInfoCompact& LightCompactInfo : Scene->LightSceneData.LightSceneInfoCompact)
+		auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+		for (const FLightSceneInfoCompact& LightCompactInfo : LightSceneInfosCompact)
 		{
 			if (SupportsLightType(LightCompactInfo.LightType) &&
 				(LightCompactInfo.LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask) &&
@@ -1735,7 +1737,8 @@ namespace HeterogeneousVolumes
 	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> GatherShadowLights(const FScene* Scene, uint32 ViewLightingChannelMask)
 	{
 		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-		for (const FLightSceneInfoCompact& LightCompactInfo : Scene->LightSceneData.LightSceneInfoCompact)
+		auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+		for (const FLightSceneInfoCompact& LightCompactInfo : LightSceneInfosCompact)
 		{
 			// TODO: Use global bounds information..
 			//if (LightCompactInfo.AffectsPrimitive(...))

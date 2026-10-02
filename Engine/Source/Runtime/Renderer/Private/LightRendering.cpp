@@ -2956,7 +2956,7 @@ void FDeferredShadingSceneRenderer::RenderStationaryLightOverlap(
 		// Clear to discard base pass values in scene color since we didn't skip that, to have valid scene depths
 		AddClearRenderTargetPass(GraphBuilder, SceneTextures.Color.Target, FLinearColor::Black);
 
-		RenderLightArrayForOverlapViewmode(GraphBuilder, Scene, Views, SceneTextures, LightingChannelsTexture, Scene->LightSceneData.LightSceneInfoCompact);
+		RenderLightArrayForOverlapViewmode(GraphBuilder, Scene, Views, SceneTextures, LightingChannelsTexture, Scene->LightSceneData.LightSceneInfoCompact.GetReadView());
 
 		//Note: making use of FScene::InvisibleLights, which contains lights that haven't been added to the scene in the same way as visible lights
 		// So code called by RenderLightArrayForOverlapViewmode must be careful what it accesses

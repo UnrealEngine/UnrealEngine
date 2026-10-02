@@ -1747,7 +1747,8 @@ void FMegaLightsViewContext::SetupStageOne(
 
 			if (MegaLightsParameters.DebugLightId < 0)
 			{
-				for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
+				auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+				for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 				{
 					const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 

@@ -3692,9 +3692,10 @@ void FScene::GetRelevantLights_RenderThread( const FPrimitiveSceneProxy* Primiti
 				LocalShadowCastingLightOctree.FindElementsWithBoundsTest(Bounds.GetBox(), TestAddLight);
 			}
 			// Also loop through non-local (directional) shadow-casting lights
+			auto LightSceneInfosCompact = LightSceneData.LightSceneInfoCompact.GetReadView();
 			for (FLightSceneId LightID : DirectionalShadowCastingLightIDs)
 			{
-				TestAddLight(LightSceneData.LightSceneInfoCompact[LightID]);
+				TestAddLight(LightSceneInfosCompact[LightID]);
 			}
 		}
 	}
@@ -4064,7 +4065,8 @@ void FScene::DumpUnbuiltLightInteractions( FOutputDevice& Ar ) const
 	TSet<FString> PrimitivesWithUnbuiltInteractions;
 
 	// if want to print out all of the lights
-	for(const FLightSceneInfoCompact& LightCompactInfo : LightSceneData.LightSceneInfoCompact)
+	auto LightSceneInfosCompact = LightSceneData.LightSceneInfoCompact.GetReadView();
+	for(const FLightSceneInfoCompact& LightCompactInfo : LightSceneInfosCompact)
 	{
 		FLightSceneInfo* LightSceneInfo = LightCompactInfo.LightSceneInfo;
 

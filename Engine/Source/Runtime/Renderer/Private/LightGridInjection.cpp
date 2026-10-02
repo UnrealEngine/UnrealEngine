@@ -2477,7 +2477,8 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 
 	FRDGTextureRef SceneDepthTexture = SceneTextures.Depth.Target;
 
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 	{
 		const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
@@ -2517,7 +2518,7 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 
 		const bool bProjectingForForwardShading = true;
 
-		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 		{
 			const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 			FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];

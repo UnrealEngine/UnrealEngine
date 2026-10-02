@@ -1525,7 +1525,8 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 	TArray<FLightsToInject, TInlineAllocator<2>> LightsToInjectPerView;
 	LightsToInjectPerView.SetNum(Views.Num());
 
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 	{
 
 		// Nothing to do for black lights.

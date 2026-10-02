@@ -2890,7 +2890,8 @@ FRayTracingLightFunctionMap GatherLightFunctionLightsPathTracing(FScene* Scene, 
 {
 	checkf(EngineShowFlags.LightFunctions, TEXT("This function should not be called if light functions are disabled"));
 	FRayTracingLightFunctionMap RayTracingLightFunctionMap;
-	for (const FLightSceneInfoCompact& Light : Scene->LightSceneData.LightSceneInfoCompact)
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& Light : LightSceneInfosCompact)
 	{
 		FLightSceneInfo* LightSceneInfo = Light.LightSceneInfo;
 		auto MaterialProxy = LightSceneInfo->Proxy->GetLightFunctionMaterial();
@@ -3584,10 +3585,12 @@ void SetLightParameters(
 
 	const FRayTracingLightFunctionMap* RayTracingLightFunctionMap = GraphBuilder.Blackboard.Get<FRayTracingLightFunctionMap>();
 
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+
 	// Add directional lights next (all lights with infinite bounds should come first)
 	if (View.Family->EngineShowFlags.DirectionalLights)
 	{
-		for (const FLightSceneInfoCompact& Light : Scene->LightSceneData.LightSceneInfoCompact)
+		for (const FLightSceneInfoCompact& Light : LightSceneInfosCompact)
 		{
 			ELightComponentType LightComponentType = (ELightComponentType)Light.LightSceneInfo->Proxy->GetLightType();
 
@@ -3668,7 +3671,7 @@ void SetLightParameters(
 
 	int32 NextRectTextureIndex = 0;
 
-	for (const FLightSceneInfoCompact& Light : Scene->LightSceneData.LightSceneInfoCompact)
+	for (const FLightSceneInfoCompact& Light : LightSceneInfosCompact)
 	{
 		ELightComponentType LightComponentType = (ELightComponentType)Light.LightSceneInfo->Proxy->GetLightType();
 

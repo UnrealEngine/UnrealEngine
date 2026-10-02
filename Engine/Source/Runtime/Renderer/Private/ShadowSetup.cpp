@@ -5395,9 +5395,10 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 	const bool bHairStrands = HairStrands::HasHairInstanceInScene(*Scene);
 
 	// Initialize the views' ProjectedShadowVisibilityMaps and remove shadows without subjects.
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
 	for (FLightSceneId LightId : Scene->LightSceneData.GetIdView())
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = Scene->LightSceneData.LightSceneInfoCompact[LightId];
+		const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneInfosCompact[LightId];
 		FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightId];
 
 		// Allocate the light's projected shadow visibility and view relevance maps for this view.
@@ -7620,7 +7621,8 @@ void FSceneRenderer::FilterDynamicShadows(FDynamicShadowsTaskData& TaskData)
 	auto MarkUnsupportedOnePassShadow = [](FLightSceneId LightId) {};
 #endif
 
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)		
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 	{
 		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 		FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];

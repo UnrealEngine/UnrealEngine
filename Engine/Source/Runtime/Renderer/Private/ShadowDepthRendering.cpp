@@ -2313,7 +2313,8 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(CopyPersistentLightState);
 		// TODO: This could be very slow.
-		for (const FLightSceneInfoCompact& Light : Scene->LightSceneData.LightSceneInfoCompact)
+		auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+		for (const FLightSceneInfoCompact& Light : LightSceneInfosCompact)
 		{
 			Light.LightSceneInfo->PrevPersistentShadows = Light.LightSceneInfo->PersistentShadows;
 			Light.LightSceneInfo->PersistentShadows.Empty();

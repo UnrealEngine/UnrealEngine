@@ -54,7 +54,7 @@ void FShadowScene::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FL
 		auto Parameters = LightSceneData.MakeParameters()
 			.Read(LightSceneData.LightSceneInfoCompact);
 
-		SceneData::AddProcessingTask(Parameters,
+		ShadowScene.SceneChangeUpdateTask = SceneData::AddProcessingTask(Parameters,
 			// Need to wait in case the update is performed several times in a row for some reason. TODO: should be implicit
 			{.Prerequisites = {ShadowScene.SceneChangeUpdateTask} },
 			[this, &LightSceneData]()
@@ -256,6 +256,7 @@ void FShadowScene::DebugRender(TArrayView<FViewInfo> Views)
 	{
 		SceneChangeUpdateTask.Wait();
 
+		auto LightSceneInfosCompact = Scene.LightSceneData.LightSceneInfoCompact.GetReadView();
 		for (FViewInfo& View : Views)
 		{
 			FViewElementPDI DebugPDI(&View, nullptr, &View.DynamicPrimitiveCollector);
@@ -263,7 +264,7 @@ void FShadowScene::DebugRender(TArrayView<FViewInfo> Views)
 			for (FSceneLightBitArray::FIterator BitIt(ActiveLights); BitIt; ++BitIt)
 			{
 				FLightSceneId Id = BitIt.GetIndex();
-				const FLightSceneInfoCompact& LightSceneInfoCompact = Scene.LightSceneData.LightSceneInfoCompact[Id];
+				const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneInfosCompact[Id];
 				FLightSceneProxy* Proxy = LightSceneInfoCompact.LightSceneInfo->Proxy;
 				FLinearColor Color = FMath::Lerp(FLinearColor(FColor::Yellow), FLinearColor(FColor::Blue), GetLightMobilityFactor(Id));
 				switch (LightSceneInfoCompact.LightType)

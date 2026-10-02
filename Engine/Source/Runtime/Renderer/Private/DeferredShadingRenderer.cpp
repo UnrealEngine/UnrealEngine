@@ -4629,7 +4629,8 @@ void FDeferredShadingSceneRenderer::InitializeRayTracingFlags_RenderThread()
 	bool bRayTracing = false;
 
 	// We currently don't need a full list of RT lights, only whether there are any RT lights at all.
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 	{
 		if (GetLightOcclusionType(LightSceneInfoCompact, ViewFamily) == ELightOcclusionType::Raytraced)
 		{

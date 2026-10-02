@@ -4848,6 +4848,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 	DynamicMeshElements.ContextContainer.Init(SceneRenderer, GetNumDynamicMeshElementTasks());
 	DynamicMeshElements.ViewCommandsPerView.SetNum(Views.Num());
 
+	// TODO: Replace ReadAll with explicit reads of the light data arrays ComputeLightVisibility uses.
 	auto Parameters = Scene.LightSceneData.MakeParameters()
 		.ReadAll(Scene.LightSceneData);
 
