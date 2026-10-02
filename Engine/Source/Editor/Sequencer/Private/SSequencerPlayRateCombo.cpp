@@ -415,7 +415,12 @@ void SSequencerPlayRateCombo::PopulateClockSourceMenu(FMenuBuilder& MenuBuilder)
 								FToolUIActionChoice(FUIAction(
 									FExecuteAction::CreateSP(Combo.Get(), &SSequencerPlayRateCombo::SetClockSource, Value),
 									FCanExecuteAction::CreateLambda([Combo, IsFocusedOnRootSequence]{ return !Combo->GetIsSequenceReadOnly() && IsFocusedOnRootSequence; }),
-									FIsActionChecked::CreateLambda([=]{ return RootSequence->GetMovieScene()->GetClockSource() == Value; })
+									FIsActionChecked::CreateLambda([=]
+									{
+										const UMovieScene* MovieScene = RootSequence->GetMovieScene();
+										return MovieScene->GetClockSource() == Value
+											&& (!MovieScene->GetCustomClock() || MovieScene->GetCustomClockAs<UMovieSceneExternalClock>());
+									})
 								)),
 								EUserInterfaceActionType::RadioButton);
 							
