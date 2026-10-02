@@ -61,7 +61,7 @@ FPyWrapperName* FPyWrapperName::CastPyObject(PyObject* InPyObject, PyTypeObject*
 			FPyWrapperNamePtr NewName = FPyWrapperNamePtr::StealReference(FPyWrapperName::New(InType));
 			if (NewName)
 			{
-				if (FPyWrapperName::Init(NewName, InitValue) != 0)
+				if (FPyWrapperName::Init(NewName, InitValue) != 0) //-V547
 				{
 					return nullptr;
 				}

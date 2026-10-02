@@ -2771,7 +2771,8 @@ bool FPythonContentModuleLifecycleTestBase::RunSitePackagePermissionCase(PythonC
 		TestEqual(TEXT("Nested permission grant cannot announce unfinished site initialization"), Recorder.LoadedCount, 0);
 		TestEqual(TEXT("Startup script waits until all site packages finish"), EvalInt(*this, *Python, Fixture.StateEntry(TEXT("init_ran"))), 0);
 	};
-	if (!InstallNativeContentModuleTestCallback(CallbackName, Callback))
+	// The Python capsule needs the whole context so the trampoline can invoke its Callback member.
+	if (!InstallNativeContentModuleTestCallback(CallbackName, Callback)) //-V1051
 	{
 		AddError(TEXT("Could not install site-package permission callback"));
 		return false;

@@ -65,7 +65,7 @@ FPyWrapperFieldPath* FPyWrapperFieldPath::CastPyObject(PyObject* InPyObject, PyT
 			FPyWrapperFieldPathPtr NewFiedPath = FPyWrapperFieldPathPtr::StealReference(FPyWrapperFieldPath::New(InType));
 			if (NewFiedPath)
 			{
-				if (FPyWrapperFieldPath::Init(NewFiedPath, InitValue) != 0)
+				if (FPyWrapperFieldPath::Init(NewFiedPath, InitValue) != 0) //-V547
 				{
 					return nullptr;
 				}
@@ -84,7 +84,7 @@ FPyWrapperFieldPath* FPyWrapperFieldPath::CastPyObject(PyObject* InPyObject, PyT
 			{
 				FFieldPath InitValue;
 				InitValue.Generate(*InitPath);
-				if (FPyWrapperFieldPath::Init(NewFiedPath, InitValue) != 0)
+				if (FPyWrapperFieldPath::Init(NewFiedPath, InitValue) != 0) //-V547
 				{
 					return nullptr;
 				}
