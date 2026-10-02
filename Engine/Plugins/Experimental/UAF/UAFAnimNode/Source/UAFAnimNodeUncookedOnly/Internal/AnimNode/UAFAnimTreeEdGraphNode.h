@@ -71,6 +71,14 @@ public:
 	/** Clear all child node properties from this Node's AnimNodeDesc */
 	UE_API void SanitizeChildNodeEntries();
 
+	/**
+	 * Replaces the descriptor with the one old content should hold, when it asks to be replaced.
+	 *
+	 * Runs from PostLoad. A descriptor that lost a pose input reads the link this node still holds on the
+	 * pin that input used to create, because a pin outlives the entry that created it.
+	 */
+	UE_API void UpgradeNodeData();
+
 	/** Flags the graph as needing a rebake and lets the asset auto-recompile if that is enabled. */
 	UE_API void MarkGraphModifiedForCompile();
 

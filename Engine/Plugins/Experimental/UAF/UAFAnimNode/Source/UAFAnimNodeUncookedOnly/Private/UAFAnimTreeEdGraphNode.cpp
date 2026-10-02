@@ -17,6 +17,8 @@
 
 #define LOCTEXT_NAMESPACE "UAFAnimTreeEdGraphNode"
 
+DEFINE_LOG_CATEGORY_STATIC(LogUAFAnimTreeGraphNode, Log, All);
+
 namespace UE::UAF::UncookedOnly::AnimTreeGraph::Private
 {
 	static const FUAFChildNodeEntry* FindEntryForPin(const UScriptStruct* DescStruct, const UEdGraphPin& Pin)
@@ -30,6 +32,13 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph::Private
 		}
 
 		return nullptr;
+	}
+
+	// A link is live when its target pin exists and the node that owns the target still holds it
+	static bool IsLiveLink(const UEdGraphPin* OtherPin)
+	{
+		const UEdGraphNode* OtherPinNode = OtherPin ? OtherPin->GetOwningNodeUnchecked() : nullptr;
+		return OtherPinNode != nullptr && OtherPinNode->Pins.Contains(OtherPin);
 	}
 }
 
@@ -180,7 +189,122 @@ void UUAFAnimTreeEdGraphNode::PostLoad()
 {
 	Super::PostLoad();
 
+	// Must run before the sanitize below: that reads the descriptor's child entries, and an upgrade can
+	// change which entries there are
+	UpgradeNodeData();
+
 	SanitizeChildNodeEntries();
+}
+
+void UUAFAnimTreeEdGraphNode::UpgradeNodeData()
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UncookedOnly::AnimTreeGraph;
+
+	if (!NodeData.IsValid())
+	{
+		return;
+	}
+
+	// An authored node keeps its children as pin links rather than on the descriptor, and the pins survive
+	// a descriptor type change because AllocateDefaultPins only runs on a reconstruct. So a linked input
+	// pin with no matching child entry is a connection the new descriptor type no longer accounts for
+	const TConstArrayView<FUAFChildNodeEntry> Entries = GetChildNodeEntries(NodeData.GetScriptStruct());
+
+	TArray<FName> ConnectedInputNames;
+
+	// The inputs that each linked pin feeds, so a link that the reconstruct below drops can be logged. One output
+	// can feed more than one input of this node, so the check after the reconstruct counts links per pin
+	TMap<const UEdGraphPin*, TArray<FName>> InputLinks;
+
+	for (const UEdGraphPin* Pin : Pins)
+	{
+		if (Pin == nullptr || Pin->Direction != EGPD_Input)
+		{
+			continue;
+		}
+
+		bool bHasLiveLink = false;
+		for (const UEdGraphPin* LinkedPin : Pin->LinkedTo)
+		{
+			if (UE::UAF::UncookedOnly::AnimTreeGraph::Private::IsLiveLink(LinkedPin))
+			{
+				InputLinks.FindOrAdd(LinkedPin).Add(Pin->PinName);
+				bHasLiveLink = true;
+			}
+		}
+
+		if (!bHasLiveLink)
+		{
+			continue;
+		}
+
+		const bool bIsDeclared = Entries.ContainsByPredicate([Pin](const FUAFChildNodeEntry& Entry)
+			{
+				return Entry.Name == Pin->PinName;
+			});
+
+		if (!bIsDeclared)
+		{
+			ConnectedInputNames.Add(Pin->PinName);
+		}
+	}
+
+	TInstancedStruct<FUAFAnimNodeDesc> Upgraded = NodeData.GetPtr()->Upgrade(ConnectedInputNames);
+	if (!Upgraded.IsValid())
+	{
+		return;
+	}
+
+	const FString OldDescName = NodeData.GetScriptStruct()->GetName();
+
+	Modify();
+	NodeData = MoveTemp(Upgraded);
+
+	// Pins follow the descriptor only on a reconstruct, and the replacement can declare a different set of
+	// entries. Reconstruct matches what it keeps by name, so a link on a pin the replacement still declares
+	// survives, and an entry the replacement adds gets the pin it needs
+	ReconstructNode();
+
+	// ReconstructNode puts a warning on the node for a link it drops, but the next compile clears that warning.
+	// This runs from PostLoad, before anyone looks at the graph, so the log is the only record that lasts
+	for (const TPair<const UEdGraphPin*, TArray<FName>>& InputLink : InputLinks)
+	{
+		TArray<FName, TInlineAllocator<2>> KeptInputNames;
+		for (const UEdGraphPin* Pin : Pins)
+		{
+			if (Pin != nullptr && Pin->Direction == EGPD_Input && Pin->LinkedTo.Contains(InputLink.Key))
+			{
+				KeptInputNames.Add(Pin->PinName);
+			}
+		}
+
+		// A kept link can move to a pin with a different name, so the count decides how many were dropped, and
+		// the names only choose which ones to report
+		int32 NumDropped = InputLink.Value.Num() - KeptInputNames.Num();
+		for (const FName& OldInputName : InputLink.Value)
+		{
+			if (NumDropped <= 0)
+			{
+				break;
+			}
+
+			if (!KeptInputNames.Contains(OldInputName))
+			{
+				UE_LOGF(LogUAFAnimTreeGraphNode, Warning, "Upgrading '%ls' to '%ls' in '%ls' dropped the connection on input '%ls'. Reconnect it and save the asset.",
+					*OldDescName, *NodeData.GetScriptStruct()->GetName(), *GetPathName(), *OldInputName.ToString());
+				NumDropped--;
+			}
+		}
+	}
+
+	// The baked NodeDesc on the asset was compiled from the descriptor this node used to hold, so it no
+	// longer matches the graph. Set the flag rather than call MarkModifiedForCompile: that can recompile
+	// straight away, and a compile during PostLoad would read nodes the loader has not reached yet
+	if (UUAFAnimTreeEdGraph* Graph = GetAnimTreeGraph())
+	{
+		Graph->bModifiedSinceCompile = true;
+	}
 }
 
 void UUAFAnimTreeEdGraphNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -231,9 +355,7 @@ void UUAFAnimTreeEdGraphNode::ReconstructNode()
 	{
 		for (int32 LinkIndex = Pin->LinkedTo.Num() - 1; LinkIndex >= 0; --LinkIndex)
 		{
-			const UEdGraphPin* OtherPin = Pin->LinkedTo[LinkIndex];
-			const UEdGraphNode* OtherPinNode = OtherPin ? OtherPin->GetOwningNodeUnchecked() : nullptr;
-			if (OtherPin == nullptr || OtherPinNode == nullptr || !OtherPinNode->Pins.Contains(OtherPin))
+			if (!UE::UAF::UncookedOnly::AnimTreeGraph::Private::IsLiveLink(Pin->LinkedTo[LinkIndex]))
 			{
 				Pin->LinkedTo.RemoveAt(LinkIndex);
 			}

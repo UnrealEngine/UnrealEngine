@@ -8,6 +8,7 @@
 #include "RigVMCore/RigVMRegistry.h"
 #include "UAF/UAFAssetData.h"
 
+#include "UAF/AnimNodeCore/UAFAnimNodeDescChildEntries.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
@@ -28,6 +29,13 @@ public:
 
 	virtual void StartupModule() override
 	{
+#if WITH_EDITORONLY_DATA
+		// Build the child entry cache here, on the game thread. A descriptor reaches it from the async
+		// loading thread when it converts old content, and creating it there would register its reload and
+		// garbage collection delegates off the game thread
+		InitChildNodeEntries();
+#endif
+
 		static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
 		{
 			{ UUAFAnimTree::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class }

@@ -21,6 +21,12 @@ public:
 	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) override;
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
 
+#if WITH_EDITORONLY_DATA
+	// No FUAFAnimNodeDescEx holds ModifierNodes, so the provider converts old modifiers itself when it loads or imports
+	void PostSerialize(const FArchive& Ar);
+	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
+#endif
+
 private:
 	// The name of the cached pose to use 
 	UPROPERTY(EditAnywhere, Category = "Layer|Content")
@@ -30,4 +36,16 @@ private:
 	// Modifiers are applied in the order they are added (first wraps the cached pose)
 	UPROPERTY(EditAnywhere, Category = "Data", meta = (ExcludeBaseStruct))
 	TArray<TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>> ModifierNodes;
+};
+
+template<>
+struct TStructOpsTypeTraits<FUAFCachedPoseProvider> : public TStructOpsTypeTraitsBase2<FUAFCachedPoseProvider>
+{
+#if WITH_EDITORONLY_DATA
+	enum
+	{
+		WithPostSerialize = true,
+		WithImportTextItem = true,
+	};
+#endif
 };
