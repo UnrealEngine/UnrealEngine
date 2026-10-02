@@ -47,16 +47,21 @@ IMPLEMENT_SCENE_EXTENSION(FShadowScene);
 
 void FShadowScene::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
 {
+	auto& LightSceneData = ShadowScene.Scene.LightSceneData;
 	// Don't sync if there is no work to do.
 	if (!LightSceneChangeSet.RemovedLightIds.IsEmpty())
 	{
-		// Need to wait in case the update is performed several times in a row for some reason.
-		ShadowScene.SceneChangeUpdateTask.Wait();
+		auto Parameters = LightSceneData.MakeParameters()
+			.Read(LightSceneData.LightSceneInfoCompact);
 
-		// TODO: maybe make async?
+		SceneData::AddProcessingTask(Parameters,
+			// Need to wait in case the update is performed several times in a row for some reason. TODO: should be implicit
+			{.Prerequisites = {ShadowScene.SceneChangeUpdateTask} },
+			[this, &LightSceneData]()
 		{
+			auto LightSceneInfosCompact = LightSceneData.LightSceneInfoCompact.GetReadView();
 			// Oust all removed Ids.
-			for (FLightSceneId Id : LightSceneChangeSet.RemovedLightIds)
+			for (FLightSceneId Id : LightSceneData.GetIdView(LightSceneData.MakeFilter().OnlyDeleted()))
 			{
 				ShadowScene.ActiveLights[Id] = false;
 				if (ShadowScene.LightsCommonData.IsValidIndex(Id))
@@ -64,7 +69,7 @@ void FShadowScene::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FL
 					ShadowScene.LightsCommonData.RemoveAt(Id);
 				}
 
-				if (ShadowScene.Scene.Lights[Id].LightType == LightType_Directional)
+				if (LightSceneInfosCompact[Id].LightType == LightType_Directional)
 				{
 					int32 DirLightIndex = ShadowScene.DirectionalLights.IndexOfByPredicate([Id](const FDirectionalLightData& DirectionalLightData) { return DirectionalLightData.LightId == Id; });
 					if (DirLightIndex != INDEX_NONE)
@@ -73,7 +78,7 @@ void FShadowScene::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FL
 					}
 				}
 			}
-		}
+		});
 	}
 }
 
@@ -84,19 +89,27 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 
 	int32 WorkSize = LightSceneChangeSet.SceneLightInfoUpdates.NumCommands();
 
+	auto& LightSceneData =  ShadowScene.Scene.LightSceneData;
+
 	// Don't sync, or kick off a new job if there is no work to do.
 	if (WorkSize > 0)
 	{
 		// Need to wait in case the update is performed several times in a row for some reason.
 		ShadowScene.SceneChangeUpdateTask.Wait();
-		ShadowScene.SceneChangeUpdateTask = GraphBuilder.AddSetupTask([this, LightSceneChangeSet]
+
+		auto Parameters = LightSceneData.MakeParameters()
+			.Read(LightSceneData.LightSceneInfoCompact);
+
+		ShadowScene.SceneChangeUpdateTask = SceneData::AddProcessingTask(Parameters, { .bCondition = WorkSize > kMinWorkSizeForAsync },
+		[this, &LightSceneData, LightSceneChangeSet]
 		{
 			// Track active lights (those that are or were moving, and thus need updating)
 			ShadowScene.ActiveLights.SetNum(FMath::Max(LightSceneChangeSet.PreUpdateMaxIndex, LightSceneChangeSet.PostUpdateMaxIndex), false);
+			auto SceneLightSceneInfoCompact = LightSceneData.LightSceneInfoCompact.GetReadView();
 
 			auto UpdateLight = [&](FLightSceneId Id)
 			{
-				const FLightSceneInfoCompact& LightSceneInfoCompact = ShadowScene.Scene.Lights[Id];
+				const FLightSceneInfoCompact& LightSceneInfoCompact = SceneLightSceneInfoCompact[Id];
 				FLightCommonData& LightCommonData = ShadowScene.GetOrAddLightCommon(Id);
 
 				// Mark as not rendered
@@ -117,7 +130,7 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 
 			for (FLightSceneId LightId : LightSceneChangeSet.AddedLightIds)
 			{ 
-				if (ShadowScene.Scene.Lights[LightId].LightType == LightType_Directional)
+				if (SceneLightSceneInfoCompact[LightId].LightType == LightType_Directional)
 				{
 					check(ShadowScene.DirectionalLights.FindByPredicate([LightId](const FDirectionalLightData& DirectionalLightData) { return DirectionalLightData.LightId == LightId; }) == nullptr);
 					ShadowScene.DirectionalLights.Emplace(FDirectionalLightData{LightId});
@@ -129,8 +142,7 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 			{ 
 				UpdateLight(Item.SceneInfo->Id);
 			}
-
-		}, WorkSize > kMinWorkSizeForAsync);
+		});
 	}
 }
 
@@ -251,7 +263,7 @@ void FShadowScene::DebugRender(TArrayView<FViewInfo> Views)
 			for (FSceneLightBitArray::FIterator BitIt(ActiveLights); BitIt; ++BitIt)
 			{
 				FLightSceneId Id = BitIt.GetIndex();
-				const FLightSceneInfoCompact& LightSceneInfoCompact = Scene.Lights[Id];
+				const FLightSceneInfoCompact& LightSceneInfoCompact = Scene.LightSceneData.LightSceneInfoCompact[Id];
 				FLightSceneProxy* Proxy = LightSceneInfoCompact.LightSceneInfo->Proxy;
 				FLinearColor Color = FMath::Lerp(FLinearColor(FColor::Yellow), FLinearColor(FColor::Blue), GetLightMobilityFactor(Id));
 				switch (LightSceneInfoCompact.LightType)

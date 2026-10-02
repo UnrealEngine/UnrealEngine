@@ -258,7 +258,7 @@ namespace EyeAdaptation
 		// This warning only makes scene if scene is lit, has Lumen and it's the main view
 		if (Scene
 			&& Scene->GetWorld()->WorldType != EWorldType::EditorPreview
-			&& Scene->Lights.Num() > 0
+			&& Scene->LightSceneData.Num() > 0
 			&& View.ViewState
 			&& IsPreExposureRelevant(View)
 			&& !View.bIsPlanarReflection

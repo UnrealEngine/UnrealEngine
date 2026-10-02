@@ -2361,7 +2361,10 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 
 		FRDGUploadData<FLightViewData> LightViewData(GraphBuilder, FMath::Max(1, MaxLightId));
 
-		GraphBuilder.AddSetupTask([this, &View, &SortedLightSet, LightViewData, LightShaderParameterFlags, Exposure, bIncludeOffscreenLights]
+		auto Parameters = Scene->LightSceneData.MakeParameters()
+			.Read(Scene->LightSceneData.LightSceneInfoCompact);
+		SceneData::AddSetupTask(GraphBuilder, Parameters, { .Prerequisites = { PrerequisiteTask} },
+			[this, &View, &SortedLightSet, LightViewData, LightShaderParameterFlags, Exposure, bIncludeOffscreenLights]
 			{
 				SCOPED_NAMED_EVENT(PrepareLightViewData, FColor::Green);
 
@@ -2390,7 +2393,7 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 						continue;
 					}
 
-					if (!ensureMsgf(Scene->Lights.IsValidIndex(LightSceneId), TEXT("Visible light is missing from GPU Scene.")))
+					if (!ensureMsgf(Scene->LightSceneData.IsValidIndex(LightSceneId), TEXT("Visible light is missing from GPU Scene.")))
 					{
 						continue;
 					}
@@ -2441,7 +2444,7 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 						CurrentLightViewData.IESAtlasIndex = INDEX_NONE;
 					}
 				}
-			}, PrerequisiteTask);
+			});
 
 		FRDGBufferRef LightViewDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LightViewData"), LightViewData);
 
@@ -2474,7 +2477,7 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 
 	FRDGTextureRef SceneDepthTexture = SceneTextures.Depth.Target;
 
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
 	{
 		const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
@@ -2514,7 +2517,7 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 
 		const bool bProjectingForForwardShading = true;
 
-		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
 		{
 			const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 			FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];

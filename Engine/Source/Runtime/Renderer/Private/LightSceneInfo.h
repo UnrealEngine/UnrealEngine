@@ -238,7 +238,7 @@ public:
 
 	ELightComponentType Type;
 
-	/** If bVisible == true, this is the index of the primitive in Scene->Lights. */
+	/** If bVisible == true, this is the index of the primitive in Scene->LightSceneData.LightSceneInfoCompact. */
 	FLightSceneId Id;
 
 	/** The identifier for the light in Scene->LocalShadowCastingLightOctree. */

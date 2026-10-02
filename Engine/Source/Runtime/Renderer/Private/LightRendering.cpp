@@ -1597,9 +1597,9 @@ void FSceneRenderer::UpdateLightFunctionAtlasTaskFunction()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateLightFunctionAtlas);
 	SCOPED_NAMED_EVENT_TEXT("UpdateLightFunctionAtlas", FColor::Yellow);
 
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 	{
-
 		LightFunctionAtlas.UpdateRegisterLightSceneInfo(LightSceneInfoCompact.LightSceneInfo);
 	}
 
@@ -1619,7 +1619,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLights = OutSortedLights.SortedLights;
 
 	// NOTE: we allocate space also for simple lights such that they can be referenced in the same sorted range
-	SortedLights.Empty(Scene->Lights.Num() + SimpleLights.InstanceData.Num());
+	SortedLights.Empty(Scene->LightSceneData.LightSceneInfoCompact.Num() + SimpleLights.InstanceData.Num());
 
 	bool bAnyViewbUsesLightingChannels = false;
 
@@ -1641,16 +1641,17 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	}
 
 	TArray<FSortedLightSceneInfo, SceneRenderingAllocator> OffscreenSortedLights;
-	OffscreenSortedLights.Empty(bIncludeOffscreenLights ? Scene->Lights.Num() : 0);
+	OffscreenSortedLights.Empty(bIncludeOffscreenLights ? Scene->LightSceneData.LightSceneInfoCompact.Num() : 0);
 
 #if ENABLE_DEBUG_DISCARD_PROP
-	int32 Total = Scene->Lights.Num() + SimpleLights.InstanceData.Num();
+	int32 Total = Scene->LightSceneData.LightSceneInfoCompact.Num() + SimpleLights.InstanceData.Num();
 	int32 NumToKeep = int32(float(Total) * (1.0f - GDebugLightDiscardProp));
 	const float DebugDiscardStride = float(NumToKeep) / float(Total);
 	float DebugDiscardCounter = 0.0f;
 #endif // ENABLE_DEBUG_DISCARD_PROP
 	// Build a list of visible lights.
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 	{
 		const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
@@ -2909,13 +2910,14 @@ void FDeferredShadingSceneRenderer::RenderLights(
 	GraphBuilder.FlushSetupQueue();
 }
 
+template <typename ContainerType>
 static void RenderLightArrayForOverlapViewmode(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
 	const TArray<FViewInfo>& Views,
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture,
-	const FSceneLightInfoArray& LightArray)
+	const ContainerType& LightArray)
 {
 	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightArray)
 	{
@@ -2954,7 +2956,7 @@ void FDeferredShadingSceneRenderer::RenderStationaryLightOverlap(
 		// Clear to discard base pass values in scene color since we didn't skip that, to have valid scene depths
 		AddClearRenderTargetPass(GraphBuilder, SceneTextures.Color.Target, FLinearColor::Black);
 
-		RenderLightArrayForOverlapViewmode(GraphBuilder, Scene, Views, SceneTextures, LightingChannelsTexture, Scene->Lights);
+		RenderLightArrayForOverlapViewmode(GraphBuilder, Scene, Views, SceneTextures, LightingChannelsTexture, Scene->LightSceneData.LightSceneInfoCompact);
 
 		//Note: making use of FScene::InvisibleLights, which contains lights that haven't been added to the scene in the same way as visible lights
 		// So code called by RenderLightArrayForOverlapViewmode must be careful what it accesses

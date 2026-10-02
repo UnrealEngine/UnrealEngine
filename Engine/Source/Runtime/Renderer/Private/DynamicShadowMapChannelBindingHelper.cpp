@@ -4,6 +4,7 @@
 #include "LightSceneInfo.h"
 #include "LightSceneProxy.h"
 #include "PrimitiveDrawingUtils.h"
+#include "ScenePrivate.h"
 
 void FDynamicShadowMapChannelBindingHelper::DisableChannel(int32 ChannelIndex)
 {
@@ -28,13 +29,13 @@ void FDynamicShadowMapChannelBindingHelper::DisableAllOtherChannels(int32 Enable
 }
 
 // Update channel usage based on the current enabled channels. Channels with light of MaxPriority or more will be disabled.
-void FDynamicShadowMapChannelBindingHelper::UpdateAvailableChannels(const FSceneLightInfoArray& Lights, FLightSceneInfo* LightInfo)
+void FDynamicShadowMapChannelBindingHelper::UpdateAvailableChannels(const FScene& Scene, FLightSceneInfo* LightInfo)
 {
 	const int32 LightPriority = LightInfo ? GetPriority(LightInfo) : INDEX_NONE;
 	if (LightPriority != INDEX_NONE)
 	{
 		const FSphere LightBounds = LightInfo->Proxy->GetBoundingSphere();
-		for (const FLightSceneInfoCompact LightSceneInfoCompact : Lights)
+		for (const FLightSceneInfoCompact LightSceneInfoCompact : Scene.LightSceneData.LightSceneInfoCompact)
 		{
 			FLightSceneInfo* OtherLightInfo = LightSceneInfoCompact.LightSceneInfo;
 			if (OtherLightInfo && (OtherLightInfo->Proxy->CastsDynamicShadow() || OtherLightInfo->Proxy->GetLightFunctionMaterial()) && OtherLightInfo != LightInfo)

@@ -2083,11 +2083,14 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 
 	TaskData = Allocator.Create<FLumenDirectLightingTaskData>();
 
-	TArray<UE::Tasks::FTask, TInlineAllocator<2>> Prerequisites;
+	TArray<UE::Tasks::FTask> Prerequisites;
 	Prerequisites.Add(VisibilityTaskData->GetLightVisibilityTask());
 	Prerequisites.Add(UpdateLightFunctionAtlasTask);
 
-	TaskData->Task = LaunchSceneRenderTask(TEXT("GatherLumenLights"), [TaskData, Scene = this->Scene, &Views = this->Views, &ViewFamily = this->ViewFamily, &FrameTemporaries]
+	auto Params = Scene->LightSceneData.MakeParameters()
+		.Read(Scene->LightSceneData.LightSceneInfoCompact);
+	TaskData->Task =  SceneData::AddProcessingTask(Params, { .Prerequisites = MoveTemp(Prerequisites) },
+	[TaskData, Scene = this->Scene, &Views = this->Views, &ViewFamily = this->ViewFamily, &FrameTemporaries]
 	{
 		SCOPED_NAMED_EVENT_TEXT("GatherLumenLights", FColor::Green);
 
@@ -2097,7 +2100,8 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 		constexpr int32 NumLightTypes = (int32)ELumenLightType::MAX;
 		int32 BatchedLightCounts[NumLightTypes] = {};
 
-		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)		
+		auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 		{
 			const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
@@ -2259,7 +2263,7 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 			}
 		}
 #endif
-	}, Prerequisites);
+	});
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

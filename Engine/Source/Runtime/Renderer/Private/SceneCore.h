@@ -98,7 +98,7 @@ private:
 	/** The next interaction in the primitive's interaction list. */
 	FLightPrimitiveInteraction* NextLight;
 
-	/** The index into Scene->Lights of the light which affects the primitive. */
+	/** The index into Scene->LightSceneData.LightSceneInfoCompact of the light which affects the primitive. */
 	FLightSceneId LightId;
 
 	/** True if the primitive casts a shadow from the light. */

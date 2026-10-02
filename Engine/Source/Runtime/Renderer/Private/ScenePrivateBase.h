@@ -10,31 +10,12 @@
 #include "SceneRenderingAllocator.h"
 #include "PersistentPrimitiveIndex.h"
 #include "SceneData.h"
+#include "LightSceneDataEngine.h"
 
 typedef TBitArray<SceneRenderingBitArrayAllocator> FSceneBitArray;
 typedef TConstSetBitIterator<SceneRenderingBitArrayAllocator> FSceneSetBitIterator;
 typedef TConstDualSetBitIterator<SceneRenderingBitArrayAllocator,SceneRenderingBitArrayAllocator> FSceneDualSetBitIterator;
 
-class FLightSceneId
-{
-public:
-	FLightSceneId() = default;
-	explicit FLightSceneId(int32 InIndex) : Index(InIndex) {}
-
-	bool IsValid() const { return Index != INDEX_NONE; }
-
-	friend uint32 GetTypeHash(FLightSceneId Id)
-	{
-		return GetTypeHash(Id.Index);
-	}
-
-	bool operator==(const FLightSceneId& B) const = default;
-
-	int32 GetIndex() const { return Index; }
-
-protected:
-	int32 Index = INDEX_NONE;
-};
 
 // Forward declarations.
 class FScene;

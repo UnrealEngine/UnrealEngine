@@ -367,7 +367,7 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 	{
 		// Check for modulated shadows. 
 		bModulatedShadowsInUse = false;
-		for(const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+		for(const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
 		{
 			FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 			FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];

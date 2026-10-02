@@ -1919,13 +1919,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		GSystemTextures.InitializeTextures(GraphBuilder.RHICmdList, FeatureLevel);
 	}
 
-	UE::Tasks::TTask<void> UpdateLightFunctionAtlasTask;
+	UE::Tasks::FTask UpdateLightFunctionAtlasTask;
 	if (LightFunctionAtlas.IsLightFunctionAtlasEnabled())
 	{
-		UpdateLightFunctionAtlasTask = LaunchSceneRenderTask<void>(TEXT("UpdateLightFunctionAtlas"), [this]
-			{
-				UpdateLightFunctionAtlasTaskFunction();
-			}, UE::Tasks::FTask());
+		auto Params = Scene->LightSceneData.MakeParameters()
+			.Read(Scene->LightSceneData.LightSceneInfoCompact);
+
+		UpdateLightFunctionAtlasTask = SceneData::AddProcessingTask(Params, [this]()
+		{
+			UpdateLightFunctionAtlasTaskFunction();
+		});
 	}
 
 	FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
@@ -2319,15 +2322,19 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				&& IsVSMOnePassProjectionEnabled(ViewFamily.EngineShowFlags)
 				&& VirtualShadowMapArray.IsEnabled();
 
-			TArray<UE::Tasks::FTask, TInlineAllocator<2>> IssuedTasksCompletionEvents;
+			TArray<UE::Tasks::FTask> IssuedTasksCompletionEvents;
 			IssuedTasksCompletionEvents.Add(GetGatherAndSortLightsPrerequisiteTask(InitViewTaskDatas.DynamicShadows));
 			IssuedTasksCompletionEvents.Add(UpdateLightFunctionAtlasTask);
 
-			GatherAndSortLightsTask = LaunchSceneRenderTask<FSortedLightSetSceneInfo*>(UE_SOURCE_LOCATION, [this, SortedLightSet, bShadowedLightsInClustered]
+			auto Params = Scene->LightSceneData.MakeParameters()
+				.Read(Scene->LightSceneData.LightSceneInfoCompact);
+
+			GatherAndSortLightsTask = SceneData::AddProcessingTask(Params, { .Prerequisites = MoveTemp(IssuedTasksCompletionEvents) },
+			[this, SortedLightSet, bShadowedLightsInClustered]()
 			{
 				GatherAndSortLights(*SortedLightSet, bShadowedLightsInClustered);
 				return SortedLightSet;
-			}, IssuedTasksCompletionEvents);
+			});
 		}
 	}
 
@@ -4622,7 +4629,7 @@ void FDeferredShadingSceneRenderer::InitializeRayTracingFlags_RenderThread()
 	bool bRayTracing = false;
 
 	// We currently don't need a full list of RT lights, only whether there are any RT lights at all.
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
 	{
 		if (GetLightOcclusionType(LightSceneInfoCompact, ViewFamily) == ELightOcclusionType::Raytraced)
 		{

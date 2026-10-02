@@ -80,7 +80,7 @@ FLightSceneInfo::FLightSceneInfo(FLightSceneProxy* InProxy, bool InbVisible)
 
 void FLightSceneInfo::AddToScene()
 {
-	const FLightSceneInfoCompact& LightSceneInfoCompact = Scene->Lights[Id];
+	const FLightSceneInfoCompact& LightSceneInfoCompact = Scene->LightSceneData.LightSceneInfoCompact[Id];
 
 	bool bIsValidLightTypeMobile = false;
 	if (Scene->GetShadingPath() == EShadingPath::Mobile && ShouldRenderLightViewIndependent())

@@ -437,7 +437,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLightShaftOcclusion(
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "LightShafts (Occlusion)");
 
-		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
 		{
 			const FLightSceneInfo& LightSceneInfo = *LightSceneInfoCompact.LightSceneInfo;
 			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
@@ -544,7 +544,7 @@ void FDeferredShadingSceneRenderer::RenderLightShaftBloom(
 
 		TBitArray<TInlineAllocator<1, SceneRenderingBitArrayAllocator>> ViewsToRender(false, Views.Num());
 
-		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)
 		{
 			const FLightSceneInfo& LightSceneInfo = *LightSceneInfoCompact.LightSceneInfo;
 			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
@@ -671,7 +671,7 @@ void FSceneViewState::TrimHistoryRenderTargets(const FScene* InScene)
 	{
 		bool bLightIsUsed = false;
 
-		for (const FLightSceneInfoCompact& LightSceneInfoCompact : InScene->Lights)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : InScene->LightSceneData.LightSceneInfoCompact)
 		{
 			const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 

@@ -4848,12 +4848,15 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 	DynamicMeshElements.ContextContainer.Init(SceneRenderer, GetNumDynamicMeshElementTasks());
 	DynamicMeshElements.ViewCommandsPerView.SetNum(Views.Num());
 
-	Tasks.LightVisibility.AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
+	auto Parameters = Scene.LightSceneData.MakeParameters()
+		.ReadAll(Scene.LightSceneData);
+
+	Tasks.LightVisibility.AddPrerequisites(SceneData::AddProcessingTask(Parameters,	{ .Priority = TaskConfig.TaskPriority }, [this]
 	{
 		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 		SceneRenderer.ComputeLightVisibility();
 
-	}, TaskConfig.TaskPriority));
+	}));
 
 	if (TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel)
 	{
@@ -6119,14 +6122,14 @@ void FSceneRenderer::ComputeLightVisibility()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PostVisibilityFrameSetup_Light_Visibility);
 
-	VisibleLightInfos.AddDefaulted(Scene->Lights.GetMaxIndex());
+	VisibleLightInfos.AddDefaulted(Scene->LightSceneData.GetMaxId());
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		FViewInfo& View = Views[ViewIndex];
-		View.VisibleLightInfos.Empty(Scene->Lights.GetMaxIndex());
+		View.VisibleLightInfos.Empty(Scene->LightSceneData.GetMaxId());
 
-		for (int32 LightIndex = 0; LightIndex < Scene->Lights.GetMaxIndex(); LightIndex++)
+		for (int32 LightIndex = 0; LightIndex < Scene->LightSceneData.GetMaxId(); LightIndex++)
 		{
 			new (View.VisibleLightInfos) FVisibleLightViewInfo();
 		}
@@ -6134,10 +6137,11 @@ void FSceneRenderer::ComputeLightVisibility()
 
 	const bool bSetupMobileLightShafts = FeatureLevel <= ERHIFeatureLevel::ES3_1 && ShouldRenderLightShafts(ViewFamily);
 
+	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
 	// determine visibility of each light
-	for(auto LightIt = Scene->Lights.CreateConstIterator();LightIt;++LightIt)
+	for (FLightSceneId LightId : Scene->LightSceneData.GetIdView())
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
+		const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneInfosCompact[LightId];
 		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 		// view frustum cull lights in each view
@@ -6145,7 +6149,7 @@ void FSceneRenderer::ComputeLightVisibility()
 		{		
 			const FLightSceneProxy* Proxy = LightSceneInfo->Proxy;
 			FViewInfo& View = Views[ViewIndex];
-			FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightIt.GetIndex()];
+			FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightId];
 			// dir lights are always visible, and point/spot only if in the frustum
 			if( Proxy->GetLightType() == LightType_Point ||
 				Proxy->GetLightType() == LightType_Spot ||

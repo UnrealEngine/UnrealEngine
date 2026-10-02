@@ -502,7 +502,22 @@ public:
 	Experimental::TRobinHoodHashSet<FPrimitiveSceneProxyType> PrimitiveTypeIdTable;
 
 	/** The lights in the scene. */
-	FSceneLightInfoArray Lights;
+	using FLightSceneInfoCompactSparseArray = TSparseArray<FLightSceneInfoCompact, TAlignedSparseArrayAllocator<alignof(FLightSceneInfoCompact)>>;
+
+	class FLightSceneData : public FLightSceneDataEngine
+	{
+	public:
+		// The data arrays are registered with the manager such that they can share the ID mapping & dirty state tracking.
+		TDataArrayDirect<FLightSceneInfoCompact> LightSceneInfoCompact;
+
+		explicit FLightSceneData(SceneData::FLifetimeDomain& InLifetimeDomain)
+			: FLightSceneDataEngine(InLifetimeDomain)
+			, LightSceneInfoCompact(*this)
+		{ }
+	};
+
+	/** Read/write accessible light data interface */
+	FLightSceneData LightSceneData;
 
 	/** 
 	 * Lights in the scene which are invisible, but still needed by the editor for previewing. 

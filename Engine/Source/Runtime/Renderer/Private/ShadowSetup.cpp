@@ -5395,15 +5395,16 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 	const bool bHairStrands = HairStrands::HasHairInstanceInScene(*Scene);
 
 	// Initialize the views' ProjectedShadowVisibilityMaps and remove shadows without subjects.
-	for(auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+	for (FLightSceneId LightId : Scene->LightSceneData.GetIdView())
 	{
-		FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightIt.GetIndex()];
+		const FLightSceneInfoCompact& LightSceneInfoCompact = Scene->LightSceneData.LightSceneInfoCompact[LightId];
+		FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightId];
 
 		// Allocate the light's projected shadow visibility and view relevance maps for this view.
-		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
+		for(int32 ViewIndex = 0; ViewIndex < Views.Num();ViewIndex++)
 		{
 			FViewInfo& View = Views[ViewIndex];
-			FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightIt.GetIndex()];
+			FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightId];
 			VisibleLightViewInfo.ProjectedShadowVisibilityMap.Init(false,VisibleLightInfo.AllProjectedShadows.Num());
 			VisibleLightViewInfo.ProjectedShadowViewRelevanceMap.Empty(VisibleLightInfo.AllProjectedShadows.Num());
 			VisibleLightViewInfo.ProjectedShadowViewRelevanceMap.AddZeroed(VisibleLightInfo.AllProjectedShadows.Num());
@@ -5416,7 +5417,7 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 			// Assign the shadow its id.
 			ProjectedShadowInfo.ShadowId = ShadowIndex;
 
-			for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
+			for(int32 ViewIndex = 0; ViewIndex < Views.Num();ViewIndex++)
 			{
 				FViewInfo& View = Views[ViewIndex];
 
@@ -5436,7 +5437,7 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 					}
 				}
 
-				FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightIt.GetIndex()];
+				FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightId];
 
 				if(VisibleLightViewInfo.bInViewFrustum)
 				{
@@ -5488,16 +5489,16 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 			}
 
 			// Register visible lights for allowing hair strands to cast shadow (directional light)
-			if (!LightIt->CastRaytracedShadow && bHairStrands && LightIt->LightType == ELightComponentType::LightType_Directional)
+			if (!LightSceneInfoCompact.CastRaytracedShadow && bHairStrands && LightSceneInfoCompact.LightType == ELightComponentType::LightType_Directional)
 			{
-				HairStrands::AddVisibleShadowCastingLight(*Scene, Views, LightIt->LightSceneInfo);
+				HairStrands::AddVisibleShadowCastingLight(*Scene, Views, LightSceneInfoCompact.LightSceneInfo);
 			}
 		}
 
 		// Register visible lights for allowing hair strands to cast shadow (directional light)
-		if (LightIt->CastRaytracedShadow && bHairStrands && LightIt->LightType == ELightComponentType::LightType_Directional)
+		if (LightSceneInfoCompact.CastRaytracedShadow && bHairStrands && LightSceneInfoCompact.LightType == ELightComponentType::LightType_Directional)
 		{
-			HairStrands::AddVisibleShadowCastingLight(*Scene, Views, LightIt->LightSceneInfo);
+			HairStrands::AddVisibleShadowCastingLight(*Scene, Views, LightSceneInfoCompact.LightSceneInfo);
 		}
 	}
 
@@ -5515,13 +5516,12 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 			UE_LOGF(LogRenderer, Display, " View  %d/%d", ViewIndex, Views.Num());
 
 			uint32 LightIndex = 0;
-			for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+			for (FLightSceneId LightId : Scene->LightSceneData.GetIdView())
 			{
-				FLightSceneId LightId = LightSceneInfoCompact.LightSceneInfo->GetPersistentIndex();
 				FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightId];
 				FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightId];
 
-				UE_LOGF(LogRenderer, Display, "  Light %d/%d:", LightId.GetIndex(), Scene->Lights.Num());
+				UE_LOGF(LogRenderer, Display, "  Light %d/%d:", LightId.GetIndex(), Scene->LightSceneData.GetMaxId());
 
 				for( int32 ShadowIndex = 0, ShadowCount = VisibleLightInfo.AllProjectedShadows.Num(); ShadowIndex < ShadowCount; ShadowIndex++ )
 				{
@@ -6518,9 +6518,9 @@ void FSceneRenderer::FinishGatherShadowPrimitives(FDynamicShadowsTaskData* TaskD
 			for (FSceneRendererLightBitArray::FIterator It(OnePassShadowUnsupportedLights); It; ++It)
 			{
 				FLightSceneId LightId = It.GetIndex();
-				if (Scene->Lights.IsValidIndex(LightId))
+				if (Scene->LightSceneData.IsValidIndex(LightId))
 				{
-					ScreenMessageWriter.DrawLine(FText::FromString(Scene->Lights[LightId].LightSceneInfo->Proxy->GetOwnerNameOrLabel()), 35);
+					ScreenMessageWriter.DrawLine(FText::FromString(Scene->LightSceneData.LightSceneInfoCompact[LightId].LightSceneInfo->Proxy->GetOwnerNameOrLabel()), 35);
 				}
 			}
 		});
@@ -7389,7 +7389,8 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 				return CachedShadowMapsSize;
 			};
 
-			for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+			auto LightSceneInfosCompact  = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+			for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact )
 			{
 				FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
@@ -7619,7 +7620,7 @@ void FSceneRenderer::FilterDynamicShadows(FDynamicShadowsTaskData& TaskData)
 	auto MarkUnsupportedOnePassShadow = [](FLightSceneId LightId) {};
 #endif
 
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)		
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->LightSceneData.LightSceneInfoCompact)		
 	{
 		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 		FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];

@@ -855,10 +855,10 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			if (bPrintEntry)
 			{
 				FString LightNameWithLevel;
-				FLightSceneId PersistentLightSceneId{ int32(LightId) };
-				if (Scene.Lights.IsValidIndex(PersistentLightSceneId))
+				FLightSceneId LightSceneId{ int32(LightId) };
+				if (Scene.LightSceneData.IsValidIndex(LightSceneId))
 				{
-					const FLightSceneInfo* LightSceneInfo = Scene.Lights[PersistentLightSceneId].LightSceneInfo;
+					const FLightSceneInfo* LightSceneInfo = Scene.LightSceneData.LightSceneInfoCompact[LightSceneId].LightSceneInfo;
 					if (LightSceneInfo && LightSceneInfo->Proxy)
 					{
 						FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightNameWithLevel);

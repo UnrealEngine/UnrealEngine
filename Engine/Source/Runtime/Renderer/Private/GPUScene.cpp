@@ -724,11 +724,11 @@ void FGPUScene::EndRender()
 void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisiteTask, const FLightSceneChangeSet& LightsPostUpdateData)
 {
 #if !UE_BUILD_SHIPPING
-	MaxLightsDuringPrevUpdate = uint32(Scene.Lights.GetMaxIndex());
+	MaxLightsDuringPrevUpdate = uint32(Scene.LightSceneData.GetMaxId());
 #endif // UE_BUILD_SHIPPING
 
 	// Clamp buffer to be smaller than the MAX_LIGHT_ID.
-	NumGPULights = FMath::Min(int32(MAX_LIGHT_ID), Scene.Lights.GetMaxIndex());
+	NumGPULights = FMath::Min(int32(MAX_LIGHT_ID), Scene.LightSceneData.GetMaxId());
 
 #if DO_CHECK
 	LightDataArray.SetNum(NumGPULights);
@@ -738,11 +738,20 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 
 	const bool bAsyncSetup = CVarGPUSceneLightsAsyncSetup.GetValueOnRenderThread() != 0;
 
-	LightDataSetupTask = GraphBuilder.AddSetupTask([this, LightDataUploader, ChangeSet = LightsPostUpdateData]
+	auto Parameters = Scene.LightSceneData.MakeParameters()
+		.Read(Scene.LightSceneData.LightSceneInfoCompact);
+
+	// chain with previous setup task to prevent race condition accessing LightDataArray
+	TArray<UE::Tasks::FTask> Prerequisites = {PrerequisiteTask, LightDataSetupTask};
+	// Note: races vs FRDGBuilder::SubmitBufferUploads unless it has "setup task" semantics, pass GraphBuilder to dispatch using GraphBuilder.
+	LightDataSetupTask = SceneData::AddSetupTask(GraphBuilder, Parameters, { .Prerequisites = MoveTemp(Prerequisites), .bCondition = bAsyncSetup },
+		[this, LightDataUploader, ChangeSet = LightsPostUpdateData]()
 		{
 			SCOPED_NAMED_EVENT(UpdateGPUScene_Lights, FColor::Green);
 			const bool bAllowStaticLighting = IsStaticLightingAllowed();
 			const uint32 Flags = RenderRectLightsAsSpotLights(FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform)) ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
+
+			auto LightSceneInfoCompact = Scene.LightSceneData.LightSceneInfoCompact.GetReadView();
 
 			ChangeSet.SceneLightInfoUpdates.ForEachCommand(ESceneUpdateCommandFilter::AddedUpdated, [&](const FUpdateLightCommand& UpdateLightCommand)
 				{
@@ -753,7 +762,7 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 						return;
 					}
 
-					const FLightSceneInfoCompact& LightInfoCompact = Scene.Lights[Index];
+					const FLightSceneInfoCompact& LightInfoCompact = LightSceneInfoCompact[Index];
 
 					FLightSceneData LightData;
 					InitLightData(LightInfoCompact, bAllowStaticLighting, Flags, LightData);
@@ -770,10 +779,10 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 			{
 				FLightSceneData LightData;
 
-				FLightSceneId PersistentLightSceneId { Index };
-				if (Scene.Lights.IsValidIndex(PersistentLightSceneId))
+				FLightSceneId LightId { Index };
+				if (Scene.LightSceneData.IsValidIndex(LightId))
 				{
-					const FLightSceneInfoCompact& LightInfoCompact = Scene.Lights[PersistentLightSceneId];
+					const FLightSceneInfoCompact& LightInfoCompact = LightSceneInfoCompact[LightId];
 
 					InitLightData(LightInfoCompact, bAllowStaticLighting, Flags, LightData);
 
@@ -788,10 +797,7 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 				LightDataArray[Index] = LightData;
 			}
 #endif
-		},
-		MakeArrayView({PrerequisiteTask, LightDataSetupTask}), // chain with previous setup task to prevent race condition accessing LightDataArray
-		UE::Tasks::ETaskPriority::Normal,
-		bAsyncSetup);
+		});
 
 	if (!LightsPostUpdateData.SceneLightInfoUpdates.IsEmpty())
 	{
