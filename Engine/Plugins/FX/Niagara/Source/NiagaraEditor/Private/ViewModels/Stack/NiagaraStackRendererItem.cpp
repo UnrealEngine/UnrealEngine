@@ -582,7 +582,13 @@ void UNiagaraStackRendererItem::ProcessRendererIssues(const TArray<FNiagaraRende
 			);
 		}
 		FStackIssue TargetSupportError(Severity, Item.GetSummaryText(), Item.GetDescriptionText(), GetStackEditorDataKey(), Item.IsDismissable(), Fixes);
-		OutIssues.Add(TargetSupportError);
+
+		// Identical feedback, e.g. two bindings to the same missing material parameter, would collide on the issue id.
+		const FString& IssueId = TargetSupportError.GetUniqueIdentifier();
+		if (OutIssues.ContainsByPredicate([&IssueId](const FStackIssue& ExistingIssue) { return ExistingIssue.GetUniqueIdentifier() == IssueId; }) == false)
+		{
+			OutIssues.Add(TargetSupportError);
+		}
 	}
 }
 
