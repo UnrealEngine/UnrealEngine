@@ -136,7 +136,10 @@ TEST_CLASS(FUAFComponentOutputAccessTests, "Animation.UAF.System")
 				break;
 			}
 		}
-		ASSERT_THAT(IsNotNull(Event));
+		if (Event == nullptr)
+		{
+			ASSERT_FAIL("Pre-physics event node not found");
+		}
 		const URigVMPin* EventPin = Event->FindPin(TEXT("ExecuteContext"));
 		const URigVMPin* NodePin = InNode->FindPin(TEXT("ExecuteContext"));
 		ASSERT_THAT(IsNotNull(EventPin));

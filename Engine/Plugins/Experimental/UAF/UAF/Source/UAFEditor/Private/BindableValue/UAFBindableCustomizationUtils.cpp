@@ -154,7 +154,7 @@ void FBindableCustomizationUtils::ConfigureContextFilter(
 	});
 	OutArgs.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateSPLambda(InOwner, [&bInOutIsContextSensitive, &InAssets, InExcludedFlags](EAnimNextExportedVariableFlags& OutInclude, EAnimNextExportedVariableFlags& OutExclude)
 	{
-		OutInclude = bInOutIsContextSensitive && !InAssets.IsEmpty()
+		OutInclude = (bInOutIsContextSensitive && !InAssets.IsEmpty())
 			? EAnimNextExportedVariableFlags::Declared : EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
 		OutExclude = EAnimNextExportedVariableFlags::Referenced | InExcludedFlags;
 	});
