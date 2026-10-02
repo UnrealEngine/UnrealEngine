@@ -3,6 +3,7 @@
 #include "UObject/OverridableManager.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/ObjectVisibility.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/PropertyNames.h"
 #include "UObject/UObjectDebugHelpers.h"
@@ -512,6 +513,12 @@ void FOverridableManager::HandleObjectsReInstantiated(const TMap<UObject*, UObje
 	{
 		if (FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
 		{
+			// Skip sets whose owner is still async loading: the loading thread can be mutating their node trees concurrently.
+			const UObject* OwnerObject = OverriddenProperties->GetOwner();
+			if (OwnerObject && OwnerObject->HasAnyInternalFlags(EInternalObjectFlags::Async | UE::GetAsyncLoadingInternalFlagsExclusion()))
+			{
+				continue;
+			}
 			OverriddenProperties->HandleObjectsReInstantiated(OldToNewInstanceMap);
 		}
 	}
@@ -526,6 +533,12 @@ void FOverridableManager::HandleDeadObjectReferences(const TSet<UClass*>& DeadCl
 	{
 		if (FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
 		{
+			// Skip sets whose owner is still async loading: the loading thread can be mutating their node trees concurrently.
+			const UObject* OwnerObject = OverriddenProperties->GetOwner();
+			if (OwnerObject && OwnerObject->HasAnyInternalFlags(EInternalObjectFlags::Async | UE::GetAsyncLoadingInternalFlagsExclusion()))
+			{
+				continue;
+			}
 			OverriddenProperties->HandleDeadObjectReferences(ActiveInstances, TemplateInstances);
 		}
 	}
