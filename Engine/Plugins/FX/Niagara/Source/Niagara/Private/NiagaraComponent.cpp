@@ -118,6 +118,22 @@ namespace NiagaraComponentPrivate
 		ECVF_Default
 	);
 
+	static bool GbRestoreSoloAfterReady = true;
+	static FAutoConsoleVariableRef CVarRestoreSoloAfterReady(
+		TEXT("fx.Niagara.RestoreSoloAfterReady"),
+		GbRestoreSoloAfterReady,
+		TEXT("On activation, resync Niagara solo mode if a readiness wait left it forced on."),
+		ECVF_Default
+	);
+
+	static bool GbRegisterScalabilityAfterReady = true;
+	static FAutoConsoleVariableRef CVarRegisterScalabilityAfterReady(
+		TEXT("fx.Niagara.RegisterScalabilityAfterReady"),
+		GbRegisterScalabilityAfterReady,
+		TEXT("When activation resumes after a readiness wait on an already active instance, finish activation (scalability registration, render time, solo tick group) instead of taking the already-active early-out."),
+		ECVF_Default
+	);
+
 	static bool GBoostPSOPrecacheHighest = false;
 	static FAutoConsoleVariableRef CVarNiagaraComponentBoostPSOPrecacheHighest(
 		TEXT("r.PSOPrecache.NiagaraComponentPSOPrecachePriority"),
@@ -932,6 +948,7 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 
 	ON_SCOPE_EXIT { FNiagaraInsights::NotifyComponentActivate(this, bReset, bIsScalabilityCull, bAwaitingActivationDueToNotReady); };
 
+	const bool bResumingFromReadinessWait = bAwaitingActivationDueToNotReady;
 	bAwaitingActivationDueToNotReady = false;
 
 	// Reset our local bounds on reset
@@ -1016,6 +1033,12 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 		ScopedComponentTickEnabled.bTickEnabled = true;
 		UpdateInstanceSoloMode();
 		return;
+	}
+
+	// A readiness wait forces solo mode (see RequiresSoloMode), and paths that clear the wait flag do not undo it.
+	if (NiagaraComponentPrivate::GbRestoreSoloAfterReady && SystemInstanceController && SystemInstanceController->IsSolo() != RequiresSoloMode())
+	{
+		UpdateInstanceSoloMode();
 	}
 
 	if (bReset)
@@ -1104,12 +1127,17 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 	}
 
 
-	// Early out if we're not forcing a reset, and both the component and system instance are already active.
-	if (bReset == false &&
+	const bool bAlreadyActive = bReset == false &&
 		IsActive() &&
 		SystemInstanceController != nullptr &&
 		SystemInstanceController->GetRequestedExecutionState() == ENiagaraExecutionState::Active &&
-		SystemInstanceController->GetActualExecutionState() == ENiagaraExecutionState::Active)
+		SystemInstanceController->GetActualExecutionState() == ENiagaraExecutionState::Active;
+
+	// A retry after a readiness wait can find the instance already active (InitializeSystem() leaves it so); finish activation instead of taking the early-out.
+	const bool bFinishActivationAfterReady = NiagaraComponentPrivate::GbRegisterScalabilityAfterReady && bResumingFromReadinessWait && bAlreadyActive;
+
+	// Early out if we're not forcing a reset, and both the component and system instance are already active.
+	if (bAlreadyActive && !bFinishActivationAfterReady)
 	{
 		// It would be incorrect for the component tick to be enabled and not be in solo mode but we will verify this
 		ensure(SystemInstanceController->IsSolo() == IsComponentTickEnabled());
@@ -1175,8 +1203,12 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 		CreateRenderState_Concurrent(nullptr);
 	}
 
-	// NOTE: This call can cause SystemInstance itself to get destroyed with auto destroy systems
-	SystemInstanceController->Activate(ResetMode);
+	// The instance is already active; activating it again would reset it or wait on its concurrent tick.
+	if (!bFinishActivationAfterReady)
+	{
+		// NOTE: This call can cause SystemInstance itself to get destroyed with auto destroy systems
+		SystemInstanceController->Activate(ResetMode);
+	}
 
 	if (SystemInstanceController.IsValid())
 	{
