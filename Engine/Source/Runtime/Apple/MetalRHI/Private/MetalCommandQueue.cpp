@@ -258,10 +258,8 @@ void FMetal3CommandQueue::CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer
 		if(MTLCommandBuffer->error())
 		{
 			CommandBuffer->CompletionError = NS::RetainPtr(MTLCommandBuffer->error());
-			if(MTLCommandBuffer->status() != MTL::CommandBufferStatusError)
-			{
-				FMetalCommandQueueBase::HandleMetalCommandBufferFailure(MTLCommandBuffer->error(), CommandBuffer);
-			}
+			// Report every carried error, matching the Metal 4 handlers; a status-Error buffer was previously stored without being reported.
+			FMetalCommandQueueBase::HandleMetalCommandBufferFailure(MTLCommandBuffer->error(), CommandBuffer);
 		}
 
 		CommandBuffer->MarkFeedbackFinished();
