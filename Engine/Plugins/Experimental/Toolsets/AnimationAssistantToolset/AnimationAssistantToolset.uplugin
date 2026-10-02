@@ -11,11 +11,6 @@
 	"MarketplaceURL": "",
 	"SupportURL": "",
 	"EditorOnly": true,
-	"SupportedTargetPlatforms": [
-		"Win64",
-		"Linux",
-		"Mac"
-	],
 	"CanContainContent": true,
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,

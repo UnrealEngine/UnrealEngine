@@ -9,11 +9,6 @@
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
 	"EnabledByDefault": false,
-	"SupportedTargetPlatforms": [
-		"Win64",
-		"Linux",
-		"Mac"
-	],
 	"Plugins": [
 		{
 			"Name": "AgentPluginToolset",
