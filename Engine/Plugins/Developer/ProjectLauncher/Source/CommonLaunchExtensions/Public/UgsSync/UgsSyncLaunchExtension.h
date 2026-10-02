@@ -17,6 +17,9 @@ public:
 	
 	const FString GetUATCommandInternalName() const;
 
+	// the changelist the workspace was last synced to, according to UGS. returns 0 if it can't be determined
+	static int32 GetLastSyncChangeNumber();
+
 protected:
 	virtual void OnUATCommandAdded(ILauncherProfileUATCommandRef InUATCommand) override;
 

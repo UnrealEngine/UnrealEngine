@@ -138,31 +138,35 @@ void FUGSSyncLaunchExtensionInstance::OnSelectedChangelistCommitted(const FText&
 	}
 }
 
-void FUGSSyncLaunchExtensionInstance::RefreshLatestSyncedState()
+int32 FUGSSyncLaunchExtensionInstance::GetLastSyncChangeNumber()
 {
 	FString StateJsonPath = FPaths::Combine(FPaths::RootDir(), ".ugs/state.json");
 
 	FString StateJsonContents;
 	if (!FFileHelper::LoadFileToString(StateJsonContents, *StateJsonPath))
 	{
-		return;
+		return 0;
 	}
 
 	const TSharedRef< TJsonReader<> >& Reader = TJsonReaderFactory<>::Create(StateJsonContents);
 	TSharedPtr<FJsonObject> StateObject;
-	if (!FJsonSerializer::Deserialize(Reader, StateObject) && !StateObject.IsValid())
+	if (!FJsonSerializer::Deserialize(Reader, StateObject) || !StateObject.IsValid())
 	{
-		return;
+		return 0;
 	}
 
-	int32 NewlySyncedChangelist = SyncedChangelist;
-	if (StateObject->TryGetNumberField(TEXTVIEW("LastSyncChangeNumber"), NewlySyncedChangelist))
+	int32 LastSyncChangeNumber = 0;
+	StateObject->TryGetNumberField(TEXTVIEW("LastSyncChangeNumber"), LastSyncChangeNumber);
+	return FMath::Max(LastSyncChangeNumber, 0);
+}
+
+void FUGSSyncLaunchExtensionInstance::RefreshLatestSyncedState()
+{
+	const int32 NewlySyncedChangelist = GetLastSyncChangeNumber();
+	if (NewlySyncedChangelist > 0 && NewlySyncedChangelist != SyncedChangelist)
 	{
-		if (NewlySyncedChangelist >= 0 && NewlySyncedChangelist != SyncedChangelist)
-		{
-			SyncedChangelist = NewlySyncedChangelist;
-			GetProfile()->GetCustomStringProperties().Add(TEXT("SyncedChangelist"), ::LexToString(SyncedChangelist));
-		}
+		SyncedChangelist = NewlySyncedChangelist;
+		GetProfile()->GetCustomStringProperties().Add(TEXT("SyncedChangelist"), ::LexToString(SyncedChangelist));
 	}
 }
 

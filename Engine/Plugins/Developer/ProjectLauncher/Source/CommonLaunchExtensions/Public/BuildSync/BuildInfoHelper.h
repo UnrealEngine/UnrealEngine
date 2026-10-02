@@ -49,8 +49,8 @@ public:
 	// list filtering
 	struct FFilter
 	{
-		FTimespan MaxAge;
-		int32 MaxItems = 50;
+		FTimespan MaxAge = FTimespan::FromDays(14); // zero means no age limit - the default matches the window BuildStorageTool shows
+		int32 MaxItems = 0; // zero means no item limit
 	};
 	void SetFilter( const FFilter& Filter );
 

@@ -39,6 +39,7 @@ public:
 		SLATE_ATTRIBUTE(T, SelectedItem)
 		SLATE_ATTRIBUTE(TArray<T>, SelectedItems)
 		SLATE_ARGUMENT(EUserInterfaceActionType, ActionType)
+		SLATE_ARGUMENT(FText, EmptyMultiselectText) // optional text to show when a multiselect has no items selected
 	SLATE_END_ARGS()
 
 public:
@@ -51,6 +52,7 @@ public:
 		IsItemEnabled = InArgs._IsItemEnabled;
 		GetItemIcon = InArgs._GetItemIcon;
 		ActionType = InArgs._ActionType;
+		EmptyMultiselectText = InArgs._EmptyMultiselectText;
 
 		Items = InArgs._Items;
 		SelectedItem = InArgs._SelectedItem;
@@ -95,11 +97,17 @@ protected:
 
 	bool bIsMultiselect;
 	EUserInterfaceActionType ActionType;
+	FText EmptyMultiselectText;
 
 	FText GetSelectedItemDisplayName() const
 	{
 		if (bIsMultiselect)
 		{
+			if (SelectedItems.Get().IsEmpty() && !EmptyMultiselectText.IsEmpty())
+			{
+				return EmptyMultiselectText;
+			}
+
 			TArray<FText> SelectedItemsText;
 			for (const T& Item : SelectedItems.Get())
 			{

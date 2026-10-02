@@ -24,8 +24,12 @@
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "BuildSync/SBuildSyncBuildCombo.h"
 #include "Extension/BuildCookRunLaunchExtension.h"
+#include "UgsSync/UgsSyncLaunchExtension.h"
 
 #define LOCTEXT_NAMESPACE "FBuildSyncLaunchExtensionInstance"
+
+// when true, auto-select prefers the build closest to the changelist the project is synced to, otherwise it prefers the newest build
+static const bool bPreferBuildClosestToSyncedChangelist = true;
 
 
 FBuildSyncLaunchExtensionInstance::FBuildSyncLaunchExtensionInstance( FArgs& InArgs ) 
@@ -34,6 +38,8 @@ FBuildSyncLaunchExtensionInstance::FBuildSyncLaunchExtensionInstance( FArgs& InA
 {
 	// cache platform information
 	GetConfigString(EConfig::PerProfile, TEXT("NamedArtifacts")).ParseIntoArray(CachedNamedArtifacts, TEXT(";"));
+	GetConfigString(EConfig::PerProfile, TEXT("PlatformFilter")).ParseIntoArray(CachedPlatformFilter, TEXT(";"));
+	bPlatformFilterInitialised = GetConfigBool(EConfig::PerProfile, TEXT("PlatformFilterInitialised")) || !CachedPlatformFilter.IsEmpty();
 	CachedCookPlatforms = GetCookPlatforms();
 
 	DestinationDirectory = GetConfigString(EConfig::PerProfile, TEXT("DestinationDirectory"));
@@ -228,7 +234,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> FBuildSyncLaunchExtensionInstance::CreateBuildFilterWidget()
 {
-	return SNew(SHorizontalBox)
+	TSharedRef<SWidget> SearchAndToggles = SNew(SHorizontalBox)
 
 		// search filter box
 		+SHorizontalBox::Slot()
@@ -271,7 +277,7 @@ TSharedRef<SWidget> FBuildSyncLaunchExtensionInstance::CreateBuildFilterWidget()
 			.Padding(2,1)
 			[
 				SNew(SCheckBox)
-				.ToolTipText(LOCTEXT("UnsuitableToolTip", "Also show builds that may not be suitable"))
+				.ToolTipText(LOCTEXT("UnsuitableToolTip", "Also show builds that do not contain all of the selected platforms"))
 				.IsChecked_Lambda( [this]() { return bShowUnsuitable ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; } )
 				.OnCheckStateChanged_Lambda( [this](ECheckBoxState State) { bShowUnsuitable = (State == ECheckBoxState::Checked); RefreshFilteredBuilds(); } )
 
@@ -283,6 +289,30 @@ TSharedRef<SWidget> FBuildSyncLaunchExtensionInstance::CreateBuildFilterWidget()
 			]
 	;
 
+	return SNew(SVerticalBox)
+
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SearchAndToggles
+		]
+
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			CreatePlatformFilterWidget()
+		]
+
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(4,1)
+		[
+			SNew(STextBlock)
+			.Text_Lambda( [this]() { return GetBuildCountSummary(); } )
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
+		]
+	;
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -349,18 +379,7 @@ TSharedRef<SWidget> FBuildSyncLaunchExtensionInstance::CreateNamedArtifactSelect
 	{
 		const UE::Zen::Build::FBuildServiceInstance::FBuildRecord* BuildRecord = SelectedBuild.IsValid() ? SelectedBuild->Group->NamedArtifacts.Find(Item) : nullptr;
 
-		FString Platform = BuildInfo->GetPlatformNameFromNamedArtifact(Item, BuildRecord);
-
-		FName IconName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(Platform).GetIconStyleName(EPlatformIconSize::Normal);
-		if (IconName.IsNone())
-		{
-			return FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FilledCircle");
-		}
-		else
-		{
-
-			return FSlateIcon(FAppStyle::GetAppStyleSetName(), IconName);
-		}
+		return GetPlatformIcon(BuildInfo->GetPlatformNameFromNamedArtifact(Item, BuildRecord));
 	};
 
 	return SNew(SCustomLaunchStringCombo)
@@ -372,6 +391,152 @@ TSharedRef<SWidget> FBuildSyncLaunchExtensionInstance::CreateNamedArtifactSelect
 		.GetDisplayName_Lambda(GetDisplayName)
 		.ActionType(EUserInterfaceActionType::ToggleButton)
 	;
+}
+
+TSharedRef<SWidget> FBuildSyncLaunchExtensionInstance::CreatePlatformFilterWidget()
+{
+	return SNew(SHorizontalBox)
+
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2,1)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("PlatformFilterLabel", "Platforms"))
+			.ToolTipText(LOCTEXT("PlatformFilterToolTip", "Only show builds that contain all of the selected platforms"))
+			.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
+		]
+
+		+SHorizontalBox::Slot()
+		.FillWidth(1)
+		.Padding(2,1)
+		[
+			SNew(SCustomLaunchStringCombo)
+			.OnSelectedItemsChanged(this, &FBuildSyncLaunchExtensionInstance::SetPlatformFilter)
+			.SelectedItems(this, &FBuildSyncLaunchExtensionInstance::GetPlatformFilter)
+			.Items(this, &FBuildSyncLaunchExtensionInstance::GetAvailablePlatformFilters)
+			.GetItemIcon_Lambda( [this]( const FString& Item ) { return GetPlatformIcon(BuildInfo->GetPlatformNameFromNamedArtifact(Item)); } ) // fuzzy matches e.g. windows-client to Windows
+			.ActionType(EUserInterfaceActionType::ToggleButton)
+			.EmptyMultiselectText(LOCTEXT("PlatformFilterAny", "Any"))
+		]
+	;
+}
+
+void FBuildSyncLaunchExtensionInstance::SetPlatformFilter( TArray<FString> InPlatformFilter )
+{
+	InPlatformFilter.Sort();
+	CachedPlatformFilter = InPlatformFilter;
+
+	bPlatformFilterInitialised = true;
+
+	SetConfigString(EConfig::PerProfile, TEXT("PlatformFilter"), FString::Join(CachedPlatformFilter, TEXT(";")));
+	SetConfigBool(EConfig::PerProfile, TEXT("PlatformFilterInitialised"), true);
+	CacheUnsuitableBuilds();
+	RefreshFilteredBuilds();
+}
+
+TArray<FString> FBuildSyncLaunchExtensionInstance::GetPlatformFilter() const
+{
+	return CachedPlatformFilter;
+}
+
+FSlateIcon FBuildSyncLaunchExtensionInstance::GetPlatformIcon( const FString& Platform ) const
+{
+	FName IconName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(Platform).GetIconStyleName(EPlatformIconSize::Normal);
+	if (IconName.IsNone())
+	{
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FilledCircle");
+	}
+
+	return FSlateIcon(FAppStyle::GetAppStyleSetName(), IconName);
+}
+
+TSet<FString> FBuildSyncLaunchExtensionInstance::GetBucketPlatforms( const TSharedPtr<FBuildInfoHelper::FBuildInfo>& Build ) const
+{
+	// the bucket platform (e.g. windows-client) is what BuildStorageTool filters on, FBuildInfo::Platforms conflates client and server
+	TSet<FString> Result;
+	if (Build.IsValid() && Build->Group.IsValid())
+	{
+		for (const auto& Pair : Build->Group->NamedArtifacts)
+		{
+			UE::Zen::Build::FBuildListRetriever::FBucketInfo BucketInfo;
+			if (UE::Zen::Build::FBuildListRetriever::GetBucketInfo(Pair.Value.BucketId, BucketInfo))
+			{
+				Result.Add(BucketInfo.Platform);
+			}
+		}
+	}
+	return Result;
+}
+
+TSet<FString> FBuildSyncLaunchExtensionInstance::GetPlatformsInBuilds() const
+{
+	TSet<FString> Result;
+	for (const TSharedPtr<FBuildInfoHelper::FBuildInfo>& Build : BuildInfo->GetBuildInfos())
+	{
+		Result.Append(GetBucketPlatforms(Build));
+	}
+	return Result;
+}
+
+TArray<FString> FBuildSyncLaunchExtensionInstance::GetAvailablePlatformFilters() const
+{
+	TSet<FString> AllPlatforms = GetPlatformsInBuilds();
+	AllPlatforms.Append(CachedPlatformFilter); // keep the selected platforms listed so they can be unticked even if no build has them
+
+	TArray<FString> Result = AllPlatforms.Array();
+	Result.Sort();
+	return Result;
+}
+
+bool FBuildSyncLaunchExtensionInstance::MatchesPlatformFilter( const TSharedPtr<FBuildInfoHelper::FBuildInfo>& Build ) const
+{
+	// the build must contain all of the selected platforms
+	if (!CachedPlatformFilter.IsEmpty())
+	{
+		const TSet<FString> BuildPlatforms = GetBucketPlatforms(Build);
+		for (const FString& Platform : CachedPlatformFilter)
+		{
+			if (!BuildPlatforms.Contains(Platform))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void FBuildSyncLaunchExtensionInstance::AutoSelectPlatformFilter()
+{
+	// only the platforms the builds really have - the available filters also include the current filter, so can't tell us whether any builds have loaded
+	const TSet<FString> BuildPlatforms = GetPlatformsInBuilds();
+	if (BuildPlatforms.IsEmpty())
+	{
+		return; // no builds listed yet - try again on the next refresh
+	}
+
+	TArray<FString> NewPlatformFilter;
+	const TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = GetModel()->GetPlatformInfosForAllCommands(GetProfile());
+	for (const PlatformInfo::FTargetPlatformInfo* PlatformInfo : PlatformInfos)
+	{
+		// bucket platforms are named <platform>-<client|server> - only add those that actually exist
+		const TCHAR* TargetSuffix = (PlatformInfo->PlatformType == EBuildTargetType::Server) ? TEXT("server") : TEXT("client");
+		const FString BucketPlatform = FString::Printf(TEXT("%s-%s"), *PlatformInfo->IniPlatformName.ToString().ToLower(), TargetSuffix);
+		if (BuildPlatforms.Contains(BucketPlatform))
+		{
+			NewPlatformFilter.AddUnique(BucketPlatform);
+		}
+	}
+
+	SetPlatformFilter(NewPlatformFilter);
+
+	if (NewPlatformFilter.IsEmpty())
+	{
+		// none of the builds have the profile's platforms, so this is not a choice by the user - allow the filter to be derived again when the builds change
+		bPlatformFilterInitialised = false;
+		SetConfigBool(EConfig::PerProfile, TEXT("PlatformFilterInitialised"), false);
+	}
 }
 
 
@@ -388,6 +553,11 @@ void FBuildSyncLaunchExtensionInstance::OnBuildsRefreshed()
 	CacheUnsuitableBuilds();
 
 	const TSharedPtr<FBuildInfoHelper::FBuildInfo> OldSelectedBuild = SelectedBuild;
+
+	if (!bPlatformFilterInitialised)
+	{
+		AutoSelectPlatformFilter();
+	}
 
 	if (BuildInfo->GetBuildInfos().Num() > 0)
 	{
@@ -419,42 +589,45 @@ void FBuildSyncLaunchExtensionInstance::OnBuildsRefreshed()
 	{
 		AutoSelectNamedArtifacts();
 	}
-	else
-	{
-		// Remove artifacts that are not available for the selected build from the cached artifacts
-		TArray<FString> AvailableArtifacts = GetAvailableArtifactsForSelectedBuild();
-		CachedNamedArtifacts.RemoveAll([&AvailableArtifacts](const FString& Item)
-		{
-			return !AvailableArtifacts.Contains(Item);
-		});
 
-		SetNamedArtifacts(CachedNamedArtifacts);
-	}
-
+	// saved artifacts that are missing from the selected build are kept (shown as "not in this build" and reported by validation)
 	GetProfile()->RefreshCustomWarningsAndErrors();
 }
 
 void FBuildSyncLaunchExtensionInstance::RefreshFilteredBuilds()
 {
 	FilteredBuildInfos.Reset();
+	NumHiddenPreflights = 0;
+	NumHiddenUnsuitable = 0;
+	NumHiddenBySearch = 0;
 
 	for (TSharedPtr<FBuildInfoHelper::FBuildInfo> Build : BuildInfo->GetBuildInfos())
-	{		
-		// optionally filter out preflights
-		if (!bShowPreflights && Build->Group->bIsPreflight)
+	{
+		// the selected build is always shown, even if it would otherwise be filtered out
+		if (Build == SelectedBuild)
 		{
+			FilteredBuildInfos.Add(Build);
 			continue;
 		}
 
-		// optionally filter out unsuitable builds 
+		// optionally filter out preflights
+		if (!bShowPreflights && Build->Group->bIsPreflight)
+		{
+			NumHiddenPreflights++;
+			continue;
+		}
+
+		// optionally filter out unsuitable builds
 		if (!bShowUnsuitable && CachedUnsuitableBuilds.Contains(Build))
 		{
+			NumHiddenUnsuitable++;
 			continue;
 		}
 
 		// add search filtering
 		if (!FilterText.IsEmpty() && !Build->Group->DisplayName.Contains(FilterText))
 		{
+			NumHiddenBySearch++;
 			continue;
 		}
 
@@ -467,7 +640,37 @@ void FBuildSyncLaunchExtensionInstance::RefreshFilteredBuilds()
 	}
 }
 
+FText FBuildSyncLaunchExtensionInstance::GetBuildCountSummary() const
+{
+	const int32 NumFound = BuildInfo->GetBuildInfos().Num();
+	if (NumFound == 0)
+	{
+		return LOCTEXT("BuildCountNone", "No builds found");
+	}
 
+	FText Summary = FText::Format(LOCTEXT("BuildCountSummary", "{0} builds found, {1} shown"), NumFound, FilteredBuildInfos.Num());
+
+	TArray<FText> HiddenReasons;
+	if (NumHiddenUnsuitable > 0)
+	{
+		HiddenReasons.Add(FText::Format(LOCTEXT("BuildCountHiddenUnsuitable", "{0} unsuitable"), NumHiddenUnsuitable));
+	}
+	if (NumHiddenPreflights > 0)
+	{
+		HiddenReasons.Add(FText::Format(LOCTEXT("BuildCountHiddenPreflights", "{0} preflight"), NumHiddenPreflights));
+	}
+	if (NumHiddenBySearch > 0)
+	{
+		HiddenReasons.Add(FText::Format(LOCTEXT("BuildCountHiddenSearch", "{0} not matching search"), NumHiddenBySearch));
+	}
+
+	if (!HiddenReasons.IsEmpty())
+	{
+		Summary = FText::Format(LOCTEXT("BuildCountSummaryHidden", "{0} (hidden: {1})"), Summary, FText::Join(LOCTEXT("Separator", ", "), HiddenReasons));
+	}
+
+	return Summary;
+}
 
 void FBuildSyncLaunchExtensionInstance::SetSelectedBuild(TSharedPtr<FBuildInfoHelper::FBuildInfo> Build)
 {
@@ -476,6 +679,7 @@ void FBuildSyncLaunchExtensionInstance::SetSelectedBuild(TSharedPtr<FBuildInfoHe
 		SelectedBuild = Build;
 		GetProfile()->RefreshCustomWarningsAndErrors();
 		CacheUnsuitableBuilds();
+		RefreshFilteredBuilds(); // the selected build is always listed, so the list and the hidden build counts depend on it
 		BroadcastEvent(TEXT("SelectedBuildChanged"));
 	}
 }
@@ -512,23 +716,25 @@ void FBuildSyncLaunchExtensionInstance::CacheUnsuitableBuilds()
 
 	for (TSharedPtr<FBuildInfoHelper::FBuildInfo> Build : BuildInfo->GetBuildInfos())
 	{
-		if (!CachedNamedArtifacts.IsEmpty())
+		// a build is unsuitable if it does not contain all of the platforms in the platform filter (the build type is already handled by the build query)
+		if (!CachedPlatformFilter.IsEmpty())
 		{
-			TArray<FText> MissingNamedArtifacts;
-			for (const FString& NamedArtifact : CachedNamedArtifacts)
+			const TSet<FString> BuildPlatforms = GetBucketPlatforms(Build);
+
+			TArray<FText> MissingPlatforms;
+			for (const FString& Platform : CachedPlatformFilter)
 			{
-				if (!Build->Group->NamedArtifacts.Contains(NamedArtifact))
+				if (!BuildPlatforms.Contains(Platform))
 				{
-					MissingNamedArtifacts.Add(FText::FromString(*NamedArtifact) );
+					MissingPlatforms.Add(FText::FromString(*Platform));
 				}
 			}
 
-			if (!MissingNamedArtifacts.IsEmpty())
+			if (!MissingPlatforms.IsEmpty())
 			{
 				FText Separator = LOCTEXT("Separator",", ");
-				FText Reason = FText::Format(LOCTEXT("BuildUnsuitable_MissingPlatform", "this build does not contain the selected Build Platform {0}"), FText::Join(Separator, MissingNamedArtifacts) );
+				FText Reason = FText::Format(LOCTEXT("BuildUnsuitable_MissingPlatform", "this build does not contain the selected platforms: {0}"), FText::Join(Separator, MissingPlatforms) );
 				CachedUnsuitableBuilds.Add(Build, Reason);
-				continue;
 			}
 		}
 
@@ -564,7 +770,6 @@ void FBuildSyncLaunchExtensionInstance::SetNamedArtifacts( TArray<FString> InNam
 {
 	CachedNamedArtifacts = InNamedArtifacts;
 	GetProfile()->RefreshCustomWarningsAndErrors();
-	CacheUnsuitableBuilds();
 
 	SetConfigString(EConfig::PerProfile, TEXT("NamedArtifacts"), FString::Join(CachedNamedArtifacts,TEXT(";")));
 }
@@ -604,64 +809,51 @@ FString FBuildSyncLaunchExtensionInstance::GetDestinationDirectory() const
 
 void FBuildSyncLaunchExtensionInstance::AutoSelectBestBuild()
 {
-	const TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = GetModel()->GetPlatformInfosForAllCommands(GetProfile());
+	// the builds are sorted newest first, so with no changelist to compare against we take the first suitable one
+	const int32 TargetChangelist = bPreferBuildClosestToSyncedChangelist ? FUGSSyncLaunchExtensionInstance::GetLastSyncChangeNumber() : 0;
 
-	auto HasPlatforms = [PlatformInfos]( const TSharedPtr<FBuildInfoHelper::FBuildInfo>& Build, bool bNeedAllPlatforms )
+	// every pass requires the build to contain all of the selected platforms, so we never auto-select a build we cannot use
+	for ( int Pass = 0; Pass < 2; Pass++ ) // 0 = !PF   1 = preflights too
 	{
-		for (const PlatformInfo::FTargetPlatformInfo* PlatformInfo : PlatformInfos)
-		{
-			const TArray<FString>* ArtifactsPtr = Build->PlatformToArtifacts.Find(PlatformInfo->IniPlatformName);
-			if (ArtifactsPtr == nullptr)
-			{
-				return false;
-			}
-			if (!bNeedAllPlatforms)
-			{
-				return true;
-			}
-		}
-
-		return true;
-	};
-
-	for ( int Pass = 0; Pass < 4; Pass++ ) // 0 = !PF + All Platforms   1 = !PF + Any Platform   2 = !PF    3 = anything
-	{
-		const bool bNeedAllPlatforms = (Pass == 0);
+		TSharedPtr<FBuildInfoHelper::FBuildInfo> BestBuild;
+		int32 BestDistance = MAX_int32;
 
 		for (const TSharedPtr<FBuildInfoHelper::FBuildInfo>& Build : BuildInfo->GetBuildInfos())
 		{
-			if (Pass <= 2 && Build->Group->bIsPreflight)
+			if (!MatchesPlatformFilter(Build))
 			{
 				continue;
 			}
 
-			if (Pass <= 1 && !HasPlatforms(Build, bNeedAllPlatforms))
+			if (Pass == 0 && Build->Group->bIsPreflight)
 			{
 				continue;
 			}
 
-			SelectedBuild = Build;
-			break;
+			if (TargetChangelist == 0)
+			{
+				BestBuild = Build;
+				break;
+			}
+
+			// strictly closer only, so equally close builds resolve to the newest
+			const int32 Distance = FMath::Abs(Build->Group->Changelist - TargetChangelist);
+			if (Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				BestBuild = Build;
+			}
 		}
 
 		// stop when we find a build
-		if (SelectedBuild.IsValid())
+		if (BestBuild.IsValid())
 		{
+			SelectedBuild = BestBuild;
+
 			// if we had to loosen the requirements, update the filter to match
-			bool bFiltersUpdated = false;
-			if (!bShowUnsuitable && Pass > 0)
-			{
-				bShowUnsuitable = true;
-				bFiltersUpdated = true;
-			}
-			if (!bShowPreflights && Pass > 2)
+			if (!bShowPreflights && Pass > 0)
 			{
 				bShowPreflights = true;
-				bFiltersUpdated = true;
-			}
-
-			if (bFiltersUpdated)
-			{
 				RefreshFilteredBuilds();
 			}
 
@@ -749,6 +941,25 @@ void FBuildSyncLaunchExtensionInstance::OnPropertyChanged()
 	if (bPlatformsChanged)
 	{
 		CachedCookPlatforms = CookPlatforms;
+		AutoSelectPlatformFilter();
+
+		// the filter follows the profile's platforms, so make sure there is a selected build and that it still suits the filter
+		if (!SelectedBuild.IsValid() || !MatchesPlatformFilter(SelectedBuild))
+		{
+			const TSharedPtr<FBuildInfoHelper::FBuildInfo> OldSelectedBuild = SelectedBuild;
+
+			SelectedBuild.Reset();
+			AutoSelectBestBuild();
+			CacheUnsuitableBuilds();
+			RefreshFilteredBuilds();
+			GetProfile()->RefreshCustomWarningsAndErrors();
+
+			if (SelectedBuild != OldSelectedBuild)
+			{
+				BroadcastEvent(TEXT("SelectedBuildChanged"));
+			}
+		}
+
 		AutoSelectNamedArtifacts();
 	}
 }
@@ -775,7 +986,21 @@ void FBuildSyncLaunchExtensionInstance::OnValidateProfile()
 	{
 		if (!SelectedBuild.IsValid())
 		{
-			GetProfile()->AddCustomError( TEXT("Validation_BuildSync_NoBuild"), LOCTEXT("Validation_BuildSync_NoBuild", "No build selected"));
+			if (!CachedPlatformFilter.IsEmpty() && !BuildInfo->GetBuildInfos().IsEmpty())
+			{
+				// auto-select only picks builds that contain every platform in the filter, so say why nothing was selected
+				FText Separator = LOCTEXT("Separator",", ");
+				TArray<FText> FilterPlatforms;
+				for (const FString& Platform : CachedPlatformFilter)
+				{
+					FilterPlatforms.Add(FText::FromString(*Platform));
+				}
+				GetProfile()->AddCustomError( TEXT("Validation_BuildSync_NoBuild"), FText::Format(LOCTEXT("Validation_BuildSync_NoBuildForPlatforms", "No build selected - none of the listed builds contain all of the filter platforms: {0}"), FText::Join(Separator, FilterPlatforms)));
+			}
+			else
+			{
+				GetProfile()->AddCustomError( TEXT("Validation_BuildSync_NoBuild"), LOCTEXT("Validation_BuildSync_NoBuild", "No build selected"));
+			}
 		}
 		if (CachedNamedArtifacts.IsEmpty())
 		{

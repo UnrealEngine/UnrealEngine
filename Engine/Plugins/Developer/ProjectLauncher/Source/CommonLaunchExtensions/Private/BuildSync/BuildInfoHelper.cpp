@@ -218,7 +218,7 @@ void FBuildInfoHelper::CreateFilteredBuildGroups( const TArrayView<TSharedRef<UE
 
 	for (TSharedRef<UE::Zen::Build::FBuildListRetriever::FBuildGroup> BuildGroup : BuildGroups)
 	{
-		if (FilteredBuildGroups.Num() >= Filter.MaxItems)
+		if (Filter.MaxItems > 0 && FilteredBuildGroups.Num() >= Filter.MaxItems)
 		{
 			break;
 		}
