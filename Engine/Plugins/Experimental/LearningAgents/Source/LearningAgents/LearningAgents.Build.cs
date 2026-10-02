@@ -25,5 +25,10 @@ public class LearningAgents : ModuleRules
 				"Json",
 				"JsonUtilities",
 			});
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "DesktopPlatform", "Slate" });
+		}
 	}
 }

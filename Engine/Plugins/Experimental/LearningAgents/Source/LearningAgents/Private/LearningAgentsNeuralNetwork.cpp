@@ -8,6 +8,12 @@
 #include "UObject/Package.h"
 #include "Misc/FileHelper.h"
 
+#if WITH_EDITOR
+#include "DesktopPlatformModule.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Misc/Paths.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsNeuralNetwork)
 
 ULearningAgentsNeuralNetwork::ULearningAgentsNeuralNetwork() = default;
@@ -25,12 +31,43 @@ void ULearningAgentsNeuralNetwork::ResetNetwork()
 	ForceMarkDirty();
 }
 
+void ULearningAgentsNeuralNetwork::LoadNetworkFromSnapshotInEditor()
+{
+#if WITH_EDITOR
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (!DesktopPlatform)
+	{
+		return;
+	}
+
+	TArray<FString> OutFiles;
+	const bool bOpened = DesktopPlatform->OpenFileDialog(
+		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+		TEXT("Load Network Snapshot"),
+		FPaths::ProjectDir(),
+		TEXT(""),
+		TEXT("Snapshot Files (*.bin)|*.bin"),
+		EFileDialogFlags::None,
+		OutFiles);
+
+	if (bOpened && OutFiles.Num() > 0)
+	{
+		LoadNetworkFromSnapshot(FFilePath{ OutFiles[0] });
+	}
+#endif
+}
+
 void ULearningAgentsNeuralNetwork::LoadNetworkFromSnapshot(const FFilePath& File)
 {
 	TArray<uint8> NetworkData;
 
 	if (FFileHelper::LoadFileToArray(NetworkData, *File.FilePath))
 	{
+		if (!NeuralNetworkData)
+		{
+			NeuralNetworkData = NewObject<ULearningNeuralNetworkData>(this);
+		}
+
 		if (!NeuralNetworkData->LoadFromSnapshot(NetworkData))
 		{
 			UE_LOGF(LogLearning, Error, "%ls: Failed to load network. Invalid Format: \"%ls\"", *GetName(), *File.FilePath);

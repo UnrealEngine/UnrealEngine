@@ -86,9 +86,13 @@ public:
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
 	UE_API void ResetNetwork();
 
+	/** Opens a file dialog to load a .bin snapshot into this network. */
+	UFUNCTION(CallInEditor, Category = "LearningAgents", meta = (DisplayName = "Load Snapshot"))
+	UE_API void LoadNetworkFromSnapshotInEditor();
+
 	/**
 	 * Load this network from a snapshot.
-	 * 
+	 *
 	 * @param File The snapshot file.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))

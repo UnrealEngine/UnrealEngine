@@ -211,10 +211,9 @@ void ULearningAgentsPolicy::SetupPolicy(
 		{
 			if (PolicyNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != PolicyCompatibilityHash)
 			{
-				UE_LOGF(LogLearning, Error, "%ls: Policy Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i.", *GetName(),
+				UE_LOGF(LogLearning, Warning, "%ls: Policy Network Asset schema hash differs from current Schema. Network hash is %i vs Schema hash %i. Checking input/output sizes for compatibility.", *GetName(),
 					PolicyNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash(),
 					PolicyCompatibilityHash);
-				return;
 			}
 
 			if (PolicyNeuralNetworkAsset->NeuralNetworkData->GetInputSize() != ObservationEncodedVectorSize + MemoryStateSize ||
@@ -351,10 +350,9 @@ void ULearningAgentsPolicy::SetupPolicy(
 		{
 			if (DecoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != ActionCompatibilityHash)
 			{
-				UE_LOGF(LogLearning, Error, "%ls: Decoder Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i.", *GetName(),
+				UE_LOGF(LogLearning, Warning, "%ls: Decoder Network Asset schema hash differs from current Schema. Network hash is %i vs Schema hash %i. Checking input/output sizes for compatibility.", *GetName(),
 					DecoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash(),
 					ActionCompatibilityHash);
-				return;
 			}
 
 			if (DecoderNeuralNetworkAsset->NeuralNetworkData->GetInputSize() != ActionEncodedVectorSize ||
