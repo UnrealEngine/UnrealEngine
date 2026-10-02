@@ -152,7 +152,7 @@ void FLauncherProfile::QueryZenSnapshotsForProject()
 {
 	FString BuildType = TEXT("oplog");
 	FString Branch = FEngineVersion::Current().GetBranch();
-	Branch = Branch.Replace(TEXT("//"), TEXT("")).Replace(TEXT("/"), TEXT("-")).ToLower();
+	Branch = Branch.Replace(TEXT("//"), TEXT("")).Replace(TEXT("/"), TEXT("-")).Replace(TEXT("."), TEXT("-")).ToLower();
 
 	TSharedPtr<UE::Zen::Build::FBuildListRetriever> BuildRetriever = FLauncherProfile::GetBuildListRetriever();
 	BuildRetriever->QueryBuilds(GetProjectName(), BuildType, Branch,

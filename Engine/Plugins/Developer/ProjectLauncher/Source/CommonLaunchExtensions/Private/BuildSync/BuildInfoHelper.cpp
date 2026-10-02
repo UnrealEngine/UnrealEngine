@@ -194,7 +194,7 @@ void FBuildInfoHelper::RefreshBuildGroups()
 
 	// prepare the build detail query
 	FString Branch = FEngineVersion::Current().GetBranch();
-	Branch = Branch.Replace(TEXT("//"), TEXT("")).Replace(TEXT("/"), TEXT("-")).ToLower();
+	Branch = Branch.Replace(TEXT("//"), TEXT("")).Replace(TEXT("/"), TEXT("-")).Replace(TEXT("."), TEXT("-")).ToLower();
 
 	// launch the build query
 	bool bQuerying = BuildListRetriever->QueryBuildGroups(ProjectName, BuildType, Branch, 
