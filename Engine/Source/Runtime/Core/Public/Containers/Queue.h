@@ -36,7 +36,8 @@ enum class EQueueMode
  * consistent atomic exchange that Dequeue() pairs with an acquire load, so the consumer always sees fully
  * constructed items. In multiple-producers scenarios, Enqueue() also claims the head with an atomic exchange.
  *
- * The queue is not thread-safe in single-threaded mode, as the name suggests.
+ * The queue is not thread-safe in single-threaded mode, as the name suggests. It performs no atomic operations
+ * in that mode, so it can be used inside AutoRTFM transactions.
  *
  * @param T The type of items stored in the queue.
  * @param Mode The queue mode (single-producer, single-consumer by default).
@@ -238,11 +239,26 @@ private:
 	/** The consumer acquires the nodes published by EnqueueNode(); single-threaded mode needs no ordering. */
 	static constexpr std::memory_order LoadOrder = Mode == EQueueMode::SingleThreaded ? std::memory_order_relaxed : std::memory_order_acquire;
 
+	struct TNode;
+
+	/** Plain pointer exposing the subset of the std::atomic interface used here, for single-threaded mode. */
+	struct FPlainNodePtr
+	{
+		FPlainNodePtr(TNode* InPtr = nullptr) : Ptr(InPtr) {}
+		TNode* load(std::memory_order) const { return Ptr; }
+		void store(TNode* InPtr, std::memory_order) { Ptr = InPtr; }
+		TNode* operator=(TNode* InPtr) { return Ptr = InPtr; }
+
+		TNode* Ptr;
+	};
+
+	using FNodePtr = std::conditional_t<Mode == EQueueMode::SingleThreaded, FPlainNodePtr, std::atomic<TNode*>>;
+
 	/** Structure for the internal linked list. */
 	struct TNode
 	{
 		/** Holds a pointer to the next node in the list. */
-		std::atomic<TNode*> NextNode = nullptr;
+		FNodePtr NextNode = nullptr;
 
 		/** Holds the node's item. */
 		FElementType Item;
@@ -292,7 +308,7 @@ private:
 	}
 
 	/** Holds a pointer to the head of the list. */
-	alignas(16) std::atomic<TNode*> Head;
+	alignas(16) FNodePtr Head;
 
 	/** Holds a pointer to the tail of the list. */
 	TNode* Tail;
