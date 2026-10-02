@@ -12,6 +12,7 @@
 #include "EditorFramework/AssetImportData.h"
 #include "Hash/Blake3.h"
 #include "Misc/AxisDisplayInfo.h"
+#include "ProfilingDebugging/ResourceSize.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -95,13 +96,29 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 #endif
 
 	// Serialize for targets that do not include editor data
-	if (Ar.IsFilterEditorOnly())
+	if (Ar.IsFilterEditorOnly() && Ar.IsPersistent())
 	{
-		// ConstCast as FSharedPtr does not provide a none const version
+#if WITH_EDITORONLY_DATA
+		if (Ar.IsSaving() && !RuntimeDataStruct.IsValid())
+		{
+			CacheDerivedData();
+		}
+#endif
+
 		TObjectPtr<UScriptStruct> RuntimeStructType = RuntimeDataStruct.IsValid() ? const_cast<UScriptStruct*>(RuntimeDataStruct.GetScriptStruct()) : nullptr;
 		Ar << RuntimeStructType;
 
-		check(RuntimeStructType);
+		if (RuntimeStructType == nullptr)
+		{
+			if (Ar.IsLoading())
+			{
+				UE_LOGF(LogTemp, Error, "Gaussian Splat '%ls' could not be loaded.", *GetPathName());
+				Ar.SetError();
+			}
+
+			RuntimeDataStruct.Reset();
+			return;
+		}
 
 		if (Ar.IsLoading())
 		{
@@ -109,6 +126,20 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 		}
 		RuntimeDataStruct.Get<FGaussianSplatFormat>().Serialize(Ar, NumSplats, GetSHDimension());
 	}
+}
+
+void UGaussianSplat::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(GetRuntimeMemoryUsage());
+
+#if WITH_EDITORONLY_DATA
+	if (EditorDataStruct.IsValid())
+	{
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(GetRawMemoryUsage());
+	}
+#endif
 }
 
 #if WITH_EDITORONLY_DATA

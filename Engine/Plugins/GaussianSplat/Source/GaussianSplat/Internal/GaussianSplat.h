@@ -35,6 +35,7 @@ public:
 	// Begin: UObject Impl
 	virtual void PostInitProperties() override;
 	virtual void Serialize(FArchive& Ar) override;
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 #if WITH_EDITORONLY_DATA
 	virtual void PostLoad() override;
 	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
