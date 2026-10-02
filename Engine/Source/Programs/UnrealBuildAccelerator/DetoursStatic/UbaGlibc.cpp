@@ -256,6 +256,20 @@ int GlibcSymlinkat(const char* target, int dirfd, const char* path)
 }
 
 extern "C" __attribute__((used))
+long GlibcReadlink(const char* path, char* buf, unsigned long size)
+{
+	if (!InitDone()) return Real_readlinkat(errno, AT_FDCWD, path, buf, size);
+	return Shared_readlinkat("readlink", AT_FDCWD, path, buf, size, errno);
+}
+
+extern "C" __attribute__((used))
+long GlibcReadlinkat(int dirfd, const char* path, char* buf, unsigned long size)
+{
+	if (!InitDone()) return Real_readlinkat(errno, dirfd, path, buf, size);
+	return Shared_readlinkat("readlinkat", dirfd, path, buf, size, errno);
+}
+
+extern "C" __attribute__((used))
 int GlibcUnlink(const char* path)
 {
 	if (!InitDone()) return Real_unlinkat(errno, AT_FDCWD, path, 0);
@@ -322,8 +336,6 @@ UBA_GLIBC_ABORT(Statx, statx) // TODO: add when on the test path
 
 UBA_GLIBC_ABORT(Link, link)
 UBA_GLIBC_ABORT(Linkat, linkat)
-UBA_GLIBC_ABORT(Readlink, readlink)
-UBA_GLIBC_ABORT(Readlinkat, readlinkat)
 UBA_GLIBC_ABORT(Truncate, truncate)
 UBA_GLIBC_ABORT(Ftruncate, ftruncate)
 UBA_GLIBC_ABORT(Fork, fork)

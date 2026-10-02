@@ -153,9 +153,7 @@ namespace uba
 		Error,
 	};
 
-#if !UBA_STUB_BUILD
 	long Shared_readlinkat(const char* funcName, int dirfd, const char* pathname, char* buf, u64 bufsiz, int& error);
-#endif
 	SharedReadlinkAction Shared_prepareReadlink(const char* funcName, const char* pathname, char* buf, u64 bufsiz, u64& outLen, int& error);
 
 	enum class SharedOpenAction

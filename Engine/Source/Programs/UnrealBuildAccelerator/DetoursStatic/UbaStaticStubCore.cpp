@@ -1035,40 +1035,11 @@ u64 SyscallDispatch(u64* saved)
 			const char* path = (const char*)(isReadlink ? a1 : a2);
 			char* outBuf = (char*)(isReadlink ? a2 : a3);
 			u64 bufsiz = isReadlink ? a3 : a4;
-			if (!path || !__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
-			{
-				long r = Real_readlinkat(errno, dfd, path, outBuf, bufsiz);
-				WriteSavedFromKernelRet(saved, r < 0 ? -(s64)errno : r);
-				break;
-			}
-			u64 outLen = 0; int err = 0;
-			// Keep non-directory descriptor errors independent of the worker's backing paths.
-			if (*path && *path != '/' && dfd != AT_FDCWD && bufsiz)
-			{
-				ScopedReadLock lock(g_fileHandlesLock);
-				auto it = g_fileHandles.find(dfd);
-				if (it != g_fileHandles.end() && it->second.fileObject && !it->second.fileObject->isDirectory)
-				{
-					WriteSavedFromKernelRet(saved, -ENOTDIR);
-					break;
-				}
-			}
-			StringBuffer<> resolvedTemp;
-			const char* resolved = *path ? ResolvePath(dfd, path, resolvedTemp) : nullptr;
-			if (!resolved)
-			{
-				long r = Real_readlinkat(errno, dfd, path, outBuf, bufsiz);
-				WriteSavedFromKernelRet(saved, r < 0 ? -(s64)errno : r);
-				break;
-			}
-			path = resolved;
-			dfd = AT_FDCWD;
-			switch (Shared_prepareReadlink(isReadlink ? "readlink" : "readlinkat", path, outBuf, bufsiz, outLen, err))
-			{
-			case SharedReadlinkAction::Synthesized: saved[15] = (u64)outLen;    saved[14] = 0; saved[13] = 0;          break;
-			case SharedReadlinkAction::Error:       saved[15] = (u64)(s64)-1;   saved[14] = 0; saved[13] = (u64)err;   break;
-			case SharedReadlinkAction::Passthrough: { long r = Real_readlinkat(errno, dfd, path, outBuf, bufsiz); WriteSavedFromKernelRet(saved, r < 0 ? -(s64)errno : r); break; }
-			}
+			int error = 0;
+			long r = __atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE)
+				? Shared_readlinkat(isReadlink ? "readlink" : "readlinkat", dfd, path, outBuf, bufsiz, error)
+				: Real_readlinkat(error, dfd, path, outBuf, bufsiz);
+			WriteSavedFromKernelRet(saved, r < 0 ? -(s64)error : r);
 			break;
 		}
 		case SYS_nr_symlink:

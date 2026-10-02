@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// Statically linked glibc probe; the host verifies symlink text and output publication.
+// Statically linked glibc probe for symlink creation, readback and output publication.
 #if defined(UBA_TEST_GLIBC_SYMLINK)
 #define _GNU_SOURCE
 #include <errno.h>
@@ -13,6 +13,35 @@
 #error This probe requires Linux/amd64 glibc
 #endif
 
+static int checks, failures;
+
+static void CheckReadlink(int at, int fd, const char* path, const char* target, int expectedError, int nullBuffer)
+{
+	const size_t sizes[] = {0, 1, 4, 1024};
+	for (unsigned i = 0; i != sizeof(sizes) / sizeof(sizes[0]); ++i)
+	{
+		char buffer[1026];
+		memset(buffer, 'Z', sizeof(buffer));
+		char* output = nullBuffer ? NULL : buffer + 1;
+		errno = 0;
+		ssize_t result = at ? readlinkat(fd, path, output, sizes[i]) : readlink(path, output, sizes[i]);
+		int error = errno;
+		int wantError = sizes[i] ? expectedError : EINVAL;
+		size_t count = wantError ? 0 : strlen(target);
+		if (count > sizes[i]) count = sizes[i];
+		int ok = result == (wantError ? -1 : (ssize_t)count) && (!wantError || error == wantError);
+		ok = ok && buffer[0] == 'Z' && memcmp(buffer + 1, target, count) == 0;
+		for (size_t j = count + 1; j != sizeof(buffer); ++j) ok = ok && buffer[j] == 'Z';
+		++checks;
+		if (!ok)
+		{
+			printf("FAIL %s fd=%d path=%s size=%zu: result=%zd errno=%d expected=%d target=%s\n",
+				at ? "readlinkat" : "readlink", fd, path ? path : "(null)", sizes[i], result, error, wantError, target);
+			++failures;
+		}
+	}
+}
+
 int main(int argc, char** argv)
 {
 	if (argc != 3) return 2; // API (symlink/symlinkat), original working directory
@@ -25,6 +54,32 @@ int main(int argc, char** argv)
 		snprintf(absolutePath, sizeof(absolutePath), "%s/absolute-path", argv[2]) >= (int)sizeof(absolutePath)) return 4;
 	for (int i = 0; i != 120; ++i) memcpy(longTarget + i * 5, "part/", 5);
 	memcpy(longTarget + 600, "missing", 8);
+	CheckReadlink(at, AT_FDCWD, "alias", "dir", 0, 0);
+	CheckReadlink(at, AT_FDCWD, "dangling", "missing", 0, 0);
+	CheckReadlink(at, AT_FDCWD, "file", "", EINVAL, 0);
+	CheckReadlink(at, AT_FDCWD, "dir", "", EINVAL, 0);
+	CheckReadlink(at, AT_FDCWD, "missing", "", ENOENT, 0);
+	CheckReadlink(at, AT_FDCWD, "", "", ENOENT, 0);
+	CheckReadlink(at, AT_FDCWD, NULL, "", EFAULT, 0);
+	CheckReadlink(at, AT_FDCWD, "alias", "", EFAULT, 1);
+	CheckReadlink(at, AT_FDCWD, "file", "", EINVAL, 1);
+	CheckReadlink(at, AT_FDCWD, "missing", "", ENOENT, 1);
+	CheckReadlink(at, AT_FDCWD, "/proc/self/exe", argv[0], 0, 0);
+	CheckReadlink(at, AT_FDCWD, "/proc/self/cwd", argv[2], 0, 0);
+	char procPath[64], dirPath[4096];
+	snprintf(procPath, sizeof(procPath), "/proc/self/fd/%d", filefd);
+	CheckReadlink(at, AT_FDCWD, procPath, absoluteTarget, 0, 0);
+	snprintf(procPath, sizeof(procPath), "/proc/self/fd/%d", dirfd);
+	if (snprintf(dirPath, sizeof(dirPath), "%s/dir", argv[2]) >= (int)sizeof(dirPath)) return 4;
+	CheckReadlink(at, AT_FDCWD, procPath, dirPath, 0, 0);
+	if (at)
+	{
+		CheckReadlink(at, dirfd, "../dangling", "missing", 0, 0);
+		CheckReadlink(at, -1, "dangling", "", EBADF, 0);
+		CheckReadlink(at, filefd, "child", "", ENOTDIR, 0);
+		CheckReadlink(at, filefd, "", "", ENOENT, 0);
+		CheckReadlink(at, -1, absoluteTarget, "", EINVAL, 0);
+	}
 	struct TestCase
 	{
 		const char* name;
@@ -51,7 +106,6 @@ int main(int argc, char** argv)
 		{"file-fd", "file", "new", filefd, ENOTDIR, 0},
 		{"absolute-ignores-fd", "file", absolutePath, -1, 0, 1},
 	};
-	int checks = 0, failures = 0;
 	for (unsigned i = 0; i != sizeof(cases) / sizeof(cases[0]); ++i)
 	{
 		const struct TestCase* tc = &cases[i];
@@ -65,7 +119,9 @@ int main(int argc, char** argv)
 			printf("FAIL %s %s: rc=%d errno=%d expected=%d\n", argv[1], tc->name, rc, error, tc->error);
 			++failures;
 		}
-		if (rc != 0 || tc->error || !tc->readThrough) continue;
+		if (rc != 0 || tc->error) continue;
+		CheckReadlink(at, tc->fd, tc->path, tc->target, 0, 0);
+		if (!tc->readThrough) continue;
 		const char* path = tc->fd == dirfd ? "dir/dirfd" : tc->path;
 		struct stat st;
 		++checks;

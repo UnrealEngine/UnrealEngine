@@ -72,8 +72,8 @@ extern "C" __attribute__((noreturn)) void GlibcLink(void);
 extern "C" __attribute__((noreturn)) void GlibcLinkat(void);
 extern "C" int GlibcSymlink(const char* target, const char* path);
 extern "C" int GlibcSymlinkat(const char* target, int dirfd, const char* path);
-extern "C" __attribute__((noreturn)) void GlibcReadlink(void);
-extern "C" __attribute__((noreturn)) void GlibcReadlinkat(void);
+extern "C" long GlibcReadlink(const char* path, char* buf, unsigned long size);
+extern "C" long GlibcReadlinkat(int dirfd, const char* path, char* buf, unsigned long size);
 extern "C" __attribute__((noreturn)) void GlibcTruncate(void);
 extern "C" __attribute__((noreturn)) void GlibcFtruncate(void);
 extern "C" int  GlibcMkdir(const char* path, unsigned int mode); // `unsigned int` avoids pulling in <sys/types.h>; ABI matches libc mode_t.

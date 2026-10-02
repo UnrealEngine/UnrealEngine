@@ -1,5 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Test static-glibc symlink/symlinkat and host output publication.
+"""Test static-glibc symlink creation, readlink/readlinkat and host output publication.
 
 The C compiler (including static glibc) and Python are host-side test tools.
 Example: python3 GlibcSymlink.py --cc /usr/bin/cc --uba /path/to/UbaCli
@@ -31,7 +31,7 @@ def main():
     if any(struct.unpack_from("<I", elf, phoff + i * phsize)[0] == 3 for i in range(phcount)):
         raise RuntimeError("Probe must be statically linked")
     results = []
-    for api, checks in (("symlink", 20), ("symlinkat", 28)):
+    for api, checks in (("symlink", 96), ("symlinkat", 132)):
         for mode in ("native", "local", "agent"):
             name = api + "-" + mode
             work = root / name
