@@ -73,7 +73,7 @@ namespace DDCUtils64Bit
 		Owner->GetPathName(nullptr, OwnerPathName);
 
 		TArray<uint8> Data32Bit;
-		if (GetDerivedDataCacheRef().GetSynchronous(*DerivedDataKey, Data32Bit, OwnerPathName))
+		if (GetDerivedDataCacheRef().GetSynchronous(*DerivedDataKey, Data32Bit, OwnerPathName) && Data32Bit.Num() > 0)
 		{
 			// Note that currently the MoveTemp does nothing and the data is being copied although 
 			// at some point this might be optimized and the TArray64 will just assume ownership of
