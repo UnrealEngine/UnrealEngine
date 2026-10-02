@@ -4,6 +4,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Templates/SharedPointer.h"
 #include "TickableEditorObject.h"
 #include "UObject/GCObject.h"
@@ -23,6 +24,14 @@ class UVerseClassTypeRegistryGameFeatureObserver;
 DECLARE_MULTICAST_DELEGATE(FOnVerseClassTypeListChanged);
 
 typedef TSharedPtr<class FVerseClassComboEntry> FVerseClassComboEntryPtr;
+
+/** Defers Verse class list refreshes while alive, running them once on the next tick after the last scope is destroyed */
+struct FDeferVerseClassListRefreshScope
+{
+	ENTITYEDITOR_API FDeferVerseClassListRefreshScope();
+	ENTITYEDITOR_API ~FDeferVerseClassListRefreshScope();
+	UE_NONCOPYABLE(FDeferVerseClassListRefreshScope);
+};
 
 struct FVerseClassTypeEntry
 {

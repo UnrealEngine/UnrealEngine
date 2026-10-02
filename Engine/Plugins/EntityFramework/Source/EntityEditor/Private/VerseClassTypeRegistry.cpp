@@ -32,6 +32,22 @@ namespace UE::VerseClassTypeRegistry
 	// This has to stay in sync with logic in FKismetCompilerContext::FinishCompilingClass
 	static const FString Prefabs(TEXT("Prefabs"));
 	static const FName BPParentClassName(GET_MEMBER_NAME_CHECKED(UBlueprint, ParentClass));
+	static int32 NumDeferRefreshScopes = 0;
+}
+
+FDeferVerseClassListRefreshScope::FDeferVerseClassListRefreshScope()
+{
+	check(IsInGameThread());
+	++UE::VerseClassTypeRegistry::NumDeferRefreshScopes;
+}
+
+FDeferVerseClassListRefreshScope::~FDeferVerseClassListRefreshScope()
+{
+	check(IsInGameThread());
+	if (ensureMsgf(UE::VerseClassTypeRegistry::NumDeferRefreshScopes > 0, TEXT("FDeferVerseClassListRefreshScope underflow")))
+	{
+		--UE::VerseClassTypeRegistry::NumDeferRefreshScopes;
+	}
 }
 
 FVerseClassTypeRegistry::FVerseClassTypeRegistry()
@@ -89,6 +105,12 @@ void FVerseClassTypeRegistry::ForceRefreshVerseClassList()
 	if (!CompilerModule.HasLinkOnLoadCompleted())
 	{
 		// Wait for the initial link on load to complete before refreshing the verse class list, otherwise we'll try to load verse class that haven't linked yet.
+		return;
+	}
+
+	if (UE::VerseClassTypeRegistry::NumDeferRefreshScopes > 0)
+	{
+		bNeedsRefreshNextTick = true;
 		return;
 	}
 
