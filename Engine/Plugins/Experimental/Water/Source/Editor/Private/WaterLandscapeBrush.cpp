@@ -11,7 +11,9 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineUtils.h"
 #include "Algo/AnyOf.h"
+#include "Cooker/CookDependency.h"
 #include "Misc/MapErrors.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/UObjectToken.h"
 #include "Logging/MessageLog.h"
 #include "WaterIconHelper.h"
@@ -226,13 +228,19 @@ bool AWaterLandscapeBrush::IsActorAffectingLandscape(AActor* Actor) const
 	return ((WaterBrushActor != nullptr) && WaterBrushActor->AffectsLandscape());
 }
 
+bool AWaterLandscapeBrush::IsOwningWorld(const UWorld* World) const
+{
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+	return World == GetWorld();
+}
+
 void AWaterLandscapeBrush::RegisterDelegates()
 {
 	if (!IsTemplate())
 	{
 		OnWorldPostInitHandle = FWorldDelegates::OnPostWorldInitialization.AddLambda([this](UWorld* World, const UWorld::InitializationValues IVS)
 		{
-			if (World == GetWorld())
+			if (IsOwningWorld(World))
 			{
 				const bool bTriggerEvents = false;
 				UpdateActors(bTriggerEvents);
@@ -241,7 +249,7 @@ void AWaterLandscapeBrush::RegisterDelegates()
 
 		OnLevelAddedToWorldHandle = FWorldDelegates::LevelAddedToWorld.AddLambda([this](ULevel* Level, UWorld* World)
 		{
-			if ((World == GetWorld())
+			if (IsOwningWorld(World)
 				&& (World->IsEditorWorld()
 				&& (Level != nullptr)
 				&& !IsUnreachable() // It seems like we can receive this callback while being torn down
@@ -253,7 +261,7 @@ void AWaterLandscapeBrush::RegisterDelegates()
 
 		OnLevelRemovedFromWorldHandle = FWorldDelegates::LevelRemovedFromWorld.AddLambda([this](ULevel* Level, UWorld* World)
 		{
-			if ((World == GetWorld())
+			if (IsOwningWorld(World)
 				&& (World->IsEditorWorld()
 				&& (Level != nullptr)
 				&& !IsUnreachable() // It seems like we can receive this callback while being torn down
@@ -293,7 +301,7 @@ void AWaterLandscapeBrush::PostLoad()
 
 void AWaterLandscapeBrush::OnLevelActorAdded(AActor* InActor)
 {
-	if ((InActor->GetWorld() == GetWorld())
+	if (IsOwningWorld(InActor->GetWorld())
 		&& !IsUnreachable()) // It seems like we can receive this callback while being torn down
 	{
 		AddActorInternal(InActor, GetWorld(), /*InCache = */nullptr, /*bTriggerEvent = */true, /*bModify = */true);
@@ -302,7 +310,7 @@ void AWaterLandscapeBrush::OnLevelActorAdded(AActor* InActor)
 
 void AWaterLandscapeBrush::OnLevelActorRemoved(AActor* InActor)
 {
-	if ((InActor->GetWorld() == GetWorld())
+	if (IsOwningWorld(InActor->GetWorld())
 		&& !IsUnreachable()) // It seems like we can receive this callback while being torn down
 	{
 		if (IsActorAffectingLandscape(InActor))

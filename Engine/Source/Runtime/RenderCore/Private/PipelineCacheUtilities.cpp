@@ -3,6 +3,7 @@
 
 #if UE_WITH_PIPELINE_CACHE_UTILITIES
 #include "Algo/Accumulate.h"
+#include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Misc/Compression.h"
@@ -431,6 +432,55 @@ uint32 UE::PipelineCacheUtilities::LoadMultipleStableKeysFiles(TArrayView<const 
 	return MergedCount;
 }
 
+// Total order over the fields of a stable key. Names are compared by their strings rather than by FName index so the
+// order is the same in every process.
+static int32 CompareStableShaderKeyAndValue(const FStableShaderKeyAndValue& A, const FStableShaderKeyAndValue& B)
+{
+	const TArray<FName, TInlineAllocator<16>>& PathA = A.ClassNameAndObjectPath.ObjectClassAndPath;
+	const TArray<FName, TInlineAllocator<16>>& PathB = B.ClassNameAndObjectPath.ObjectClassAndPath;
+	const int32 NumCommonPathNames = FMath::Min(PathA.Num(), PathB.Num());
+	for (int32 Index = 0; Index < NumCommonPathNames; ++Index)
+	{
+		if (const int32 Result = PathA[Index].Compare(PathB[Index]))
+		{
+			return Result;
+		}
+	}
+	if (PathA.Num() != PathB.Num())
+	{
+		return PathA.Num() < PathB.Num() ? -1 : 1;
+	}
+
+	const FName* const NamesA[] = { &A.ShaderType, &A.ShaderClass, &A.MaterialDomain, &A.FeatureLevel, &A.QualityLevel, &A.TargetFrequency, &A.TargetPlatform, &A.VFType, &A.PermutationId };
+	const FName* const NamesB[] = { &B.ShaderType, &B.ShaderClass, &B.MaterialDomain, &B.FeatureLevel, &B.QualityLevel, &B.TargetFrequency, &B.TargetPlatform, &B.VFType, &B.PermutationId };
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(NamesA); ++Index)
+	{
+		if (const int32 Result = NamesA[Index]->Compare(*NamesB[Index]))
+		{
+			return Result;
+		}
+	}
+
+	if (A.PipelineHash < B.PipelineHash)
+	{
+		return -1;
+	}
+	if (B.PipelineHash < A.PipelineHash)
+	{
+		return 1;
+	}
+	if (A.OutputHash < B.OutputHash)
+	{
+		return -1;
+	}
+	if (B.OutputHash < A.OutputHash)
+	{
+		return 1;
+	}
+
+	return 0;
+}
+
 bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename, const FStableShaderSet& Values)
 {
 	TUniquePtr<FArchive> FileArchiveInner(IFileManager::Get().CreateFileWriter(*FString::ConstructFromPtrSize(Filename.GetData(), Filename.Len())));
@@ -445,6 +495,19 @@ bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename,
 
 	*Archive << Header;
 
+	// The set iterates in insertion order, which under a multi-process cook is the order in which worker results
+	// arrived, so order the entries (and the hash table built from them) by their key fields before writing.
+	TArray<const FStableShaderKeyAndValue*> SortedValues;
+	SortedValues.Reserve(Values.Num());
+	for (const TUniquePtr<FStableShaderKeyAndValue>& Item : Values)
+	{
+		SortedValues.Add(Item.Get());
+	}
+	Algo::Sort(SortedValues, [](const FStableShaderKeyAndValue* A, const FStableShaderKeyAndValue* B)
+	{
+		return CompareStableShaderKeyAndValue(*A, *B) < 0;
+	});
+
 	// go through all the hashes and index them
 	TArray<FShaderHash> Hashes;
 	TMap<FShaderHash, int32> HashToIndex;
@@ -458,7 +521,7 @@ bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename,
 		}
 	};
 
-	for (const TUniquePtr<FStableShaderKeyAndValue>& Item : Values)
+	for (const FStableShaderKeyAndValue* Item : SortedValues)
 	{
 		IndexHash(Item->PipelineHash);
 		IndexHash(Item->OutputHash);
@@ -472,7 +535,7 @@ bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename,
 	}
 
 	// save the rest of the properties
-	for (const TUniquePtr<FStableShaderKeyAndValue>& ConstItem : Values)
+	for (const FStableShaderKeyAndValue* ConstItem : SortedValues)
 	{
 		// serialization unfortunately needs non-const and this is easier than const-casting every field
 		FStableShaderKeyAndValue& Item = const_cast<FStableShaderKeyAndValue&>(*ConstItem);

@@ -1988,6 +1988,11 @@ void UPrimitiveComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		TSet<const UTexture*> Textures;
 		for (UMaterialInterface* Material : Materials)
 		{
+			while (UMaterialInstanceDynamic* DynamicInstance = Cast<UMaterialInstanceDynamic>(Material))
+			{
+				Material = DynamicInstance->Parent;
+			}
+
 			if (Material)
 			{
 				Material->GetReferencedTexturesAndOverrides(Textures);

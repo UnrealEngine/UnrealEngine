@@ -458,6 +458,18 @@ private:
 	const URigVMLibraryNode* CurrentlyCompilingFunctionNode = nullptr;
 	TSet<const URigVMLibraryNode*> FunctionCompilationStack;
 
+	/**
+	 * Package of the asset the current root Compile was started for. During a cook, functions defined in any other
+	 * package are compiled into CookOwnedFunctionData instead of into the defining package's function store.
+	 */
+	const UPackage* RootCompilePackage = nullptr;
+	/**
+	 * Owns the cook-time compilation data of the functions referenced from other packages; see Compile. Released when
+	 * the outermost Compile returns, since compiles entered from within a compile may still refer to it.
+	 */
+	TIndirectArray<FRigVMGraphFunctionData> CookOwnedFunctionData;
+	int32 CompileDepth = 0;
+
 	// Compiler-level flag set between pass 1 and pass 2 of a top-level Compile.
 	// When true, the recursive Compile call initializes WorkData.bAllowNativization
 	// to true, enabling actual CallExtern substitution for nativized callables.

@@ -2,6 +2,7 @@
 
 #include "Engine/Texture.h"
 
+#include "CoreGlobals.h"
 #include "EngineLogs.h"
 #include "Modules/ModuleManager.h"
 #include "Materials/Material.h"
@@ -1720,11 +1721,11 @@ bool UTexture::IsCookPlatformTilingDisabled(const ITargetPlatform* TargetPlatfor
 	return IsCookPlatformTilingDisabled(TargetPlatform ? TargetPlatform->GetTargetPlatformSettings(): static_cast<ITargetPlatformSettings*>(nullptr));
 }
 
-void UTexture::SetDeterministicLightingGuid()
-{
 #if WITH_EDITORONLY_DATA
-	// Compute a 128-bit hash based on the texture name and use that as a GUID to fix this issue.
-	FTCHARToUTF8 Converted(*GetFullName());
+static FGuid MakeLightingGuidFromFullName(const UTexture& Texture)
+{
+	// Compute a 128-bit hash based on the texture name and use that as a GUID.
+	FTCHARToUTF8 Converted(*Texture.GetFullName());
 	FMD5 MD5Gen;
 	MD5Gen.Update((const uint8*)Converted.Get(), Converted.Length());
 	uint32 Digest[4];
@@ -1734,9 +1735,14 @@ void UTexture::SetDeterministicLightingGuid()
 	// second field set to 0100. We'll set the top bit to 1 in the GUID we create, to ensure that we can never
 	// have a collision with textures which use implicitly generated GUIDs.
 	Digest[1] |= 0x80000000;
-	FGuid TextureGUID(Digest[0], Digest[1], Digest[2], Digest[3]);
+	return FGuid(Digest[0], Digest[1], Digest[2], Digest[3]);
+}
+#endif // WITH_EDITORONLY_DATA
 
-	LightingGuid = TextureGUID;
+void UTexture::SetDeterministicLightingGuid()
+{
+#if WITH_EDITORONLY_DATA
+	LightingGuid = MakeLightingGuidFromFullName(*this);
 #else
 	LightingGuid = FGuid(0, 0, 0, 0);
 #endif // WITH_EDITORONLY_DATA
@@ -1745,6 +1751,14 @@ void UTexture::SetDeterministicLightingGuid()
 #if WITH_EDITORONLY_DATA
 FGuid UTexture::BuildLightingGuid()
 {
+	// A cooked texture's guid only links it to the build data produced by the same cook, and cooked bytes must not
+	// vary between runs, so while cooking derive it from the full name. The editor keeps minting a fresh guid on
+	// every edit because dependent streaming and lighting data relies on the change to invalidate.
+	if (IsRunningCookCommandlet())
+	{
+		return MakeLightingGuidFromFullName(*this);
+	}
+
 	return FGuid::NewGuid();
 }
 #endif

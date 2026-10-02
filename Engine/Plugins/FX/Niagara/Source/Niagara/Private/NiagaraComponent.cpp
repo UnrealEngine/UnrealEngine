@@ -23,6 +23,7 @@
 #include "NiagaraTrace.h"
 #include "NiagaraWorldManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/NameTypes.h"
 #include "Engine/StaticMesh.h"
 #include "NiagaraCullProxyComponent.h"
@@ -3248,6 +3249,7 @@ void UNiagaraComponent::PostLoad()
 		SynchronizeWithSourceSystem();
 		FixDataInterfaceOuters();
 		OverrideParameters.SanityCheckData();
+		DiscardOrphanedDataInterfaces();
 
 		if(AssetExposedParametersChangedHandle.IsValid() == false)
 		{
@@ -3676,6 +3678,57 @@ void UNiagaraComponent::FixDataInterfaceObjectFlags()
 	}
 }
 
+void UNiagaraComponent::DiscardOrphanedDataInterfaces()
+{
+	// CopyParametersFromAsset, SetOverrideParameterStoreValue and FixDataInterfaceOuters replace data interface objects without
+	// destroying the ones they replace. A replaced object stays a public archetype subobject of this component, so SavePackage
+	// still exports it, and a child template's data interface resolves its archetype by name to whichever object holds that
+	// name at the time: the loaded one or its replacement, depending on whether this component's PostLoad ran before the child
+	// was serialized. That made the cooked bytes of child Blueprints depend on package load order across cook workers. The
+	// editor keeps its undo-visible object graph; only a cook needs the saved set to be a pure function of the assets.
+	if (!IsRunningCookCommandlet())
+	{
+		return;
+	}
+
+	TSet<const UObject*> ReferencedDataInterfaces;
+	for (UNiagaraDataInterface* DataInterface : OverrideParameters.GetDataInterfaces())
+	{
+		ReferencedDataInterfaces.Add(DataInterface);
+	}
+	auto AddOverrideDataInterfaces = [&ReferencedDataInterfaces](const TMap<FNiagaraVariableBase, FNiagaraVariant>& Overrides)
+	{
+		for (const TPair<FNiagaraVariableBase, FNiagaraVariant>& VariableValuePair : Overrides)
+		{
+			if (VariableValuePair.Value.GetMode() == ENiagaraVariantMode::DataInterface)
+			{
+				ReferencedDataInterfaces.Add(VariableValuePair.Value.GetDataInterface());
+			}
+		}
+	};
+	AddOverrideDataInterfaces(TemplateParameterOverrides);
+	AddOverrideDataInterfaces(InstanceParameterOverrides);
+	AddOverrideDataInterfaces(TemplateParameterOverridesCache);
+	AddOverrideDataInterfaces(InstanceParameterOverridesCache);
+
+	TArray<UObject*> Subobjects;
+	GetObjectsWithOuter(this, Subobjects, EGetObjectsFlags::None);
+	for (UObject* Subobject : Subobjects)
+	{
+		UNiagaraDataInterface* DataInterface = Cast<UNiagaraDataInterface>(Subobject);
+		if (DataInterface == nullptr || ReferencedDataInterfaces.Contains(DataInterface))
+		{
+			continue;
+		}
+		// Moving it out of the component is what hides it from both the archetype lookup and the CDO subobject harvest. The
+		// export is invalidated first so the linker neither finishes loading it nor re-creates it under the component when the
+		// package is requested again later in the cook.
+		FLinkerLoad::InvalidateExport(DataInterface);
+		DataInterface->ClearFlags(RF_Public | RF_Standalone | RF_ArchetypeObject | RF_DefaultSubObject);
+		DataInterface->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+	}
+}
+
 #endif
 
 void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParameters)
@@ -3767,6 +3820,7 @@ void UNiagaraComponent::SynchronizeWithSourceSystem()
 	CopyParametersFromAsset();
 	CopyCachedEditorParameterOverrides();
 	ApplyOverridesToParameterStore();
+	DiscardOrphanedDataInterfaces();
 #endif
 
 	OverrideParameters.Rebind();

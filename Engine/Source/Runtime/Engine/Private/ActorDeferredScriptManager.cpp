@@ -191,33 +191,31 @@ void FActorDeferredScriptManager::ProcessAsyncTasks(bool bLimitExecutionTime)
 		// temporarily set the global flag to prevent dirtying the level package.
 		TGuardValueAccessors<bool> IsEditorLoadingPackageGuard(UE::GetIsEditorLoadingPackage, UE::SetIsEditorLoadingPackage, true);
 
-		int32 CurrentIndex = NextIndexToProcess;
 		UPackage* EnteredPackage = nullptr;
 		FAssetCompilingManager::FPackageScopeEvent& OnPackageScopeEvent = FAssetCompilingManager::Get().OnPackageScopeEvent();
 
-		UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Starting to process at index %d", CurrentIndex);
+		// Rerunning a construction script respawns the actor's child actors at the end of the level's actor array, so
+		// the order these scripts run in becomes the order of those actors in the level. Every pass therefore walks
+		// the pending actors from the start, in the order they were deferred, which is the order the level runs them
+		// in when nothing is compiling, and removes each processed entry without disturbing the order of the rest. A
+		// pass that runs out of time leaves the remaining entries for the next pass to walk again from the start.
+		UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Starting to process %d pending actors", PendingConstructionScriptActors.Num());
 
-		NextIndexToProcess = 0;
-		NumLeftToProcess = FMath::Min(NumLeftToProcess, PendingConstructionScriptActors.Num());
-
-		// Always process all items if time permits
-		for (; NumLeftToProcess > 0; --NumLeftToProcess, ++CurrentIndex)
+		bool bExaminedAllPending = true;
+		int32 CurrentIndex = 0;
+		while (CurrentIndex < PendingConstructionScriptActors.Num())
 		{
-			// Act as a circular buffer so we process all items if we start at an offset.
-			const int32 CircularIndex = CurrentIndex % PendingConstructionScriptActors.Num();
-
 			const bool bHasTimeLeft = bLimitExecutionTime ? ((FPlatformTime::Seconds() - TickStartTime) < MaxSecondsPerFrame) : true;
 			if (!bHasTimeLeft)
 			{
-				// We're not finished, save where we're at for next time
-				UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "No time left, will continue at index %d", CircularIndex);
-				NextIndexToProcess = CircularIndex;
+				UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "No time left, %d actors still pending", PendingConstructionScriptActors.Num() - CurrentIndex);
+				bExaminedAllPending = false;
 				break;
 			}
 
-			if (AActor* Actor = PendingConstructionScriptActors[CircularIndex].Get(); Actor && Actor->GetWorld())
+			if (AActor* Actor = PendingConstructionScriptActors[CurrentIndex].Get(); Actor && Actor->GetWorld())
 			{
-				UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Processing index %d (%ls)", CircularIndex, *Actor->GetPathName());
+				UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Processing index %d (%ls)", CurrentIndex, *Actor->GetPathName());
 
 				// Don't do this costly step if we know there is no more meshes compiling
 				if (bIsStaticMeshesCompiling)
@@ -227,14 +225,14 @@ void FActorDeferredScriptManager::ProcessAsyncTasks(bool bLimitExecutionTime)
 						if (DoesLevelHaveCompilationLeft(Level))
 						{
 							// Do not rerun construction scripts until all the meshes in the level have finished compiling
-							UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Skipping index %d (%ls) because it's level outer still has static meshes compilation pending", CircularIndex, *Actor->GetPathName());
+							UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Skipping index %d (%ls) because it's level outer still has static meshes compilation pending", CurrentIndex, *Actor->GetPathName());
+							++CurrentIndex;
 							continue;
-
 						}
 					}
 				}
 
-				UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Rerunning construction script for index %d (%ls)", CircularIndex, *Actor->GetPathName());
+				UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Rerunning construction script for index %d (%ls)", CurrentIndex, *Actor->GetPathName());
 
 				UPackage* Package = Actor->GetPackage();
 				if (Package != EnteredPackage)
@@ -256,20 +254,23 @@ void FActorDeferredScriptManager::ProcessAsyncTasks(bool bLimitExecutionTime)
 			}
 			else
 			{
-				UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Removing index %d because its actor is not valid anymore", CircularIndex);
+				UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Removing index %d because its actor is not valid anymore", CurrentIndex);
 			}
 
 			// Reduce reallocations by only shrinking when removing last item
 			const EAllowShrinking AllowShrinking = (PendingConstructionScriptActors.Num() == 1) ? EAllowShrinking::Yes : EAllowShrinking::No;
-			UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Removing index %d", CircularIndex);
-			PendingConstructionScriptActors.RemoveAtSwap(CircularIndex, 1, AllowShrinking);
-			CurrentIndex--;
+			UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Removing index %d", CurrentIndex);
+			// The entry after the removed one shifts into this index and is examined next.
+			PendingConstructionScriptActors.RemoveAt(CurrentIndex, 1, AllowShrinking);
 
 			if (PendingConstructionScriptActors.IsEmpty())
 			{
 				UE_LOGF(LogActorDeferredScriptManager, VeryVerbose, "Finished processing construction scripts");
 			}
 		}
+
+		// Nothing is owed until an actor is added or a static mesh finishes compiling, unless this pass ran out of time.
+		NumLeftToProcess = bExaminedAllPending ? 0 : PendingConstructionScriptActors.Num();
 		if (EnteredPackage)
 		{
 			OnPackageScopeEvent.Broadcast(EnteredPackage, false /* bEnter */);

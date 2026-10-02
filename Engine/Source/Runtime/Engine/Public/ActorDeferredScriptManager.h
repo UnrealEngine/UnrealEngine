@@ -67,10 +67,7 @@ private:
 	/** We need to monitor when worlds are cleaned up to avoid triggering any construction script past this point */
 	FDelegateHandle OnWorldCleanupDelegateHandle;
 
-	/** Where to start on the next ProcessAsyncTasks iteration. */
-	int32 NextIndexToProcess = 0;
-	
-	/** What's left to process if we were aborted because of execution time limit. */
+	/** Pending actors a pass still has to examine. Zero once a pass has examined every entry and nothing has changed since. */
 	int32 NumLeftToProcess = 0;
 };
 

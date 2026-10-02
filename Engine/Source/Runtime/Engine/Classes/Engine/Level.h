@@ -1340,7 +1340,7 @@ public:
 	/** Iterates on all valid level actor folders. */
 	ENGINE_API void ForEachActorFolder(TFunctionRef<bool(UActorFolder*)> Operation, bool bSkipDeleted = false);
 
-	/** Returns true if the level wants newly spawned actors to be external */
+	/** Returns true if the level wants newly spawned actors to be external. Never true while the cook commandlet is running. */
 	ENGINE_API bool ShouldCreateNewExternalActors() const;
 
 	/** Returns the level's actor packaging scheme */

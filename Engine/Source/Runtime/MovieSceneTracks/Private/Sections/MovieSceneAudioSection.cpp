@@ -15,8 +15,10 @@
 #include "UObject/SequencerObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Channels/MovieSceneChannelProxy.h"
+#include "Compilation/MovieSceneCompiledDataManager.h"
 #include "GameFramework/Actor.h"
 #include "MovieScene.h"
+#include "MovieSceneSequence.h"
 #include "MovieSceneCommonHelpers.h"
 #include "Misc/FrameRate.h"
 #include "Misc/GeneratedTypeName.h"
@@ -710,6 +712,43 @@ void UMovieSceneAudioSection::BeginDestroy()
 }
 
 #if WITH_EDITOR
+void UMovieSceneAudioSection::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	Super::BeginCacheForCookedPlatformData(TargetPlatform);
+
+	if (!Sound || HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+	{
+		return;
+	}
+
+	// PostLoad derives the completion mode and the play-until-finished compatibility from Sound->IsOneShot(), and a
+	// MetaSound answers that from its serialized interface list, so a section post-loaded before its sound had loaded
+	// treats a one-shot as looping. Which sections that happens to depends on load order. Every asset this package
+	// references is loaded by the time the cook prepares it, and the owning sequence compiles at its PreSave, later,
+	// so derive both again here and let that compile see the result. The one-time bPlayUntilFinished migration is
+	// left as PostLoad computed it: it reads the completion mode as it was saved, which is gone by now.
+	const EMovieSceneCompletionMode PreviousCompletionMode = EvalOptions.CompletionMode;
+	const bool bPreviousSoundIsPlayUntilFinishedCompatible = bSoundIsPlayUntilFinishedCompatible;
+
+	bSoundIsPlayUntilFinishedCompatible = MovieSceneAudioSectionPrivate::IsPlayUntilFinishedCompatible(Sound);
+	UpdateCompletionMode();
+
+	if (EvalOptions.CompletionMode != PreviousCompletionMode || bSoundIsPlayUntilFinishedCompatible != bPreviousSoundIsPlayUntilFinishedCompatible)
+	{
+		// A sequence an editor process compiled before this cook cannot take a new signature, and its compiled data
+		// would no longer describe the section; keep the two consistent rather than change one without the other.
+		UMovieSceneSequence* OuterSequence = GetTypedOuter<UMovieSceneSequence>();
+		if (OuterSequence && !UMovieSceneCompiledDataManager::GetPrecompiledData()->CanMarkSignedObjectAsChangedDuringCook(OuterSequence))
+		{
+			EvalOptions.CompletionMode = PreviousCompletionMode;
+			bSoundIsPlayUntilFinishedCompatible = bPreviousSoundIsPlayUntilFinishedCompatible;
+			return;
+		}
+
+		MarkAsChanged();
+	}
+}
+
 void UMovieSceneAudioSection::OnSoundAssetPreSave(UObject* Object, FObjectPreSaveContext SaveContext)
 {
 	// During cooking the parent sequence is already compiled and its signature is locked (bCanMarkAsChanged == false).

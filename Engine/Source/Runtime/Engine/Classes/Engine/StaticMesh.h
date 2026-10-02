@@ -2038,6 +2038,18 @@ public:
 	ENGINE_API static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 	ENGINE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif
+#if WITH_EDITOR
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+
+	/**
+	 * Whether static meshes cooked for the given platform keep their ray tracing data. Use this instead of
+	 * ITargetPlatform::UsesRayTracing on static mesh cook and build paths: it excludes the underlying config read
+	 * from the cook's per-package access tracking, because those paths run conditionally (e.g. only on DDC misses)
+	 * and would record the config dependency non-deterministically. The setting is instead recorded for every
+	 * static mesh as an explicit cook dependency in OnCookEvent.
+	 */
+	ENGINE_API static bool DoesTargetPlatformUseRayTracing(const class ITargetPlatform* TargetPlatform);
+#endif
 	ENGINE_API virtual bool IsPostLoadThreadSafe() const override;
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual bool IsReadyForFinishDestroy() override;

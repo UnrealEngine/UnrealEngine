@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/SoftObjectPath.h"
+#include "UObject/SoftObjectPtr.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UnrealType.h"
 #include "UObject/ObjectRedirector.h"
@@ -21,6 +22,18 @@
 #include "AutoRTFM.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoftObjectPath)
+
+FArchive& FSoftObjectPathFixupArchive::operator<<(FSoftObjectPtr& Value)
+{
+	FixupFunction(Value.GetUniqueID());
+
+	// A pointer that was resolved before the fixup still caches the object its old path named. Left in place, a later
+	// reference-replacing archive (FArchiveUObject::SerializeSoftObjectPtr rebuilds the path from the resolved object)
+	// writes that object's path back over the one just fixed up, silently undoing the fixup. Drop the cache so the
+	// pointer resolves through the new path.
+	Value.ResetWeakPtr();
+	return *this;
+}
 
 namespace SoftObjectPath
 {

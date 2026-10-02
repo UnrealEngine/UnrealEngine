@@ -123,7 +123,23 @@ FArchive& FArchiveUObject::SerializeSoftObjectPtr(FArchive& Ar, FSoftObjectPtr& 
 		if (Ar.IsLoading() || (Object && Ar.IsModifyingWeakAndStrongReferences()))
 		{
 #if WITH_EDITOR
-			Value = FEditorPathHelper::GetEditorPath(Object);
+			const FSoftObjectPath ObjectPath = FEditorPathHelper::GetEditorPath(Object);
+			if (ObjectPath == Value.GetUniqueID())
+			{
+				// If the ObjectPath is case-insensitively the same, keep the original capitalization we had.
+				// This prevents indeterminism in the capitalization written by a later save, which would otherwise
+				// depend on whether the object was present in memory at the point when we called this function,
+				// e.g. from Blueprint reinstancing.
+				// We still need to drop our WeakPtr's cache of the object; the archive may have moved the object to
+				// a new UObject* with the same path.
+				Value.ResetWeakPtr();
+			}
+			else
+			{
+				// If the path was rebuilt to specify a new name that differs beyond capitalization, then we have no
+				// choice but to take the new path.
+				Value = ObjectPath;
+			}
 #else
 			Value = Object;
 #endif

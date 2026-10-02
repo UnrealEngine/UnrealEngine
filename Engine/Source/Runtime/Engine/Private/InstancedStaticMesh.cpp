@@ -2154,6 +2154,9 @@ void UInstancedStaticMeshComponent::ApplyComponentInstanceData(FInstancedStaticM
 	if (ShouldInheritPerInstanceData(Archetype))
 	{
 		ApplyInheritedPerInstanceData(Archetype);
+		// The cache key does not cover the instances, and the bounds cached before the construction script ran were
+		// computed from the instances this just replaced.
+		InvalidateCachedBounds();
 	}
 
 	// Check for any instance having moved as that would invalidate static lighting
@@ -3269,6 +3272,14 @@ void UInstancedStaticMeshComponent::Serialize(FArchive& Ar)
 		if (bInheritSkipSerializationProperties)
 		{
 			ApplyInheritedPerInstanceData(Archetype);
+			// The bounds read above describe the archetype's instances as they were when this package was saved, and
+			// the cache key does not cover the instances. In an uncooked package the archetype may have changed since,
+			// so the cache is dropped; a cooked package's bounds were computed by the cook from these same inherited
+			// instances, and recomputing them on every load would only repeat that work.
+			if (!bCooked)
+			{
+				InvalidateCachedBounds();
+			}
 		} 
 		// It is possible for a component to lose its BP archetype between a save / load so in this case we have no per instance data (usually this component gets deleted through construction script)
 		else if(bHasSkipSerializationPropertiesData)

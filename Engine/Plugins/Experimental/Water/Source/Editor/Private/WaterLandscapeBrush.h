@@ -134,6 +134,13 @@ private:
 	void OnLevelActorAdded(AActor* InActor);
 	void OnLevelActorRemoved(AActor* InActor);
 
+	/**
+	 * Whether the given world is the one this brush belongs to. Used by the global-delegate handlers, which run for
+	 * events broadcast by every world; the comparison is excluded from the cook's package access tracking because it
+	 * would otherwise record this brush's package as a build dependency of whichever package triggered the event.
+	 */
+	bool IsOwningWorld(const UWorld* World) const;
+
 public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)

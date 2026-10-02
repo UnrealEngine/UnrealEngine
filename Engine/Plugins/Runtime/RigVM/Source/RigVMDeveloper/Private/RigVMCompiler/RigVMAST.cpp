@@ -3967,10 +3967,19 @@ void FRigVMParserAST::Inline(const TArray<URigVMGraph*>& InGraphs, const TArray<
 					{
 						if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(SourceNode))
 						{
-							if (const FRigVMGraphFunctionData* FunctionData = FunctionReferenceNode->GetReferencedFunctionData())
+							const FRigVMFunctionCompilationData* CompilationData = nullptr;
+							if (OutTraversalInfo.Settings->ResolveFunctionCompilationData)
+							{
+								CompilationData = OutTraversalInfo.Settings->ResolveFunctionCompilationData(FunctionReferenceNode);
+							}
+							else if (const FRigVMGraphFunctionData* FunctionData = FunctionReferenceNode->GetReferencedFunctionData())
+							{
+								CompilationData = &FunctionData->CompilationData;
+							}
+							if (CompilationData)
 							{
 								const FString PinName = FRigVMPropertyDescription::SanitizeName(SourcePin->GetFName()).ToString();
-								if (const FRigVMFunctionCompilationPropertyDescription* Description = FunctionData->CompilationData.WorkPropertyDescriptions.FindByPredicate([PinName](const FRigVMFunctionCompilationPropertyDescription& Description)
+								if (const FRigVMFunctionCompilationPropertyDescription* Description = CompilationData->WorkPropertyDescriptions.FindByPredicate([PinName](const FRigVMFunctionCompilationPropertyDescription& Description)
 								{
 									return Description.Name.ToString().EndsWith(PinName);
 								}))

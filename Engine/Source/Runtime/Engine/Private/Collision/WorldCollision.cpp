@@ -14,6 +14,7 @@
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Chaos/ImplicitObject.h"
 #include "Collision/CollisionConversions.h"
+#include "CoreGlobals.h"
 #include "SceneView.h"
 
 using namespace PhysicsInterfaceTypes;
@@ -200,9 +201,70 @@ bool UWorld::OverlapAnyTestByChannel(const FVector& Pos, const FQuat& Rot, EColl
 
 }
 
+namespace UE::Collision::Private
+{
+	/**
+	 * The physics scene reports overlaps in the order its acceleration structure holds the bodies, which follows the order
+	 * they were added and so differs between processes that loaded the same level's actors in a different order. Data
+	 * baked from these results during a cook, such as a construction script chaining the actors it overlaps, would
+	 * inherit that order, so the cook puts them in an order that depends only on what the level contains.
+	 */
+	static void SortOverlapsForCook(TArray<FOverlapResult>& Overlaps)
+	{
+		if (Overlaps.Num() < 2 || !IsRunningCookCommandlet())
+		{
+			return;
+		}
+
+		struct FOverlapSortKey
+		{
+			FString ObjectPath;
+			int32 ItemIndex;
+			int32 OriginalIndex;
+		};
+
+		TArray<FOverlapSortKey> SortKeys;
+		SortKeys.Reserve(Overlaps.Num());
+		for (int32 OverlapIndex = 0; OverlapIndex < Overlaps.Num(); ++OverlapIndex)
+		{
+			const FOverlapResult& Overlap = Overlaps[OverlapIndex];
+			const UObject* OverlappedObject = Overlap.GetComponent();
+			if (!OverlappedObject)
+			{
+				OverlappedObject = Overlap.OverlapObjectHandle.GetManagingActor();
+			}
+			SortKeys.Add({ OverlappedObject ? OverlappedObject->GetPathName() : FString(), Overlap.GetItemIndex(), OverlapIndex });
+		}
+
+		SortKeys.Sort([](const FOverlapSortKey& A, const FOverlapSortKey& B)
+		{
+			const int32 PathCompare = A.ObjectPath.Compare(B.ObjectPath, ESearchCase::CaseSensitive);
+			if (PathCompare != 0)
+			{
+				return PathCompare < 0;
+			}
+			if (A.ItemIndex != B.ItemIndex)
+			{
+				return A.ItemIndex < B.ItemIndex;
+			}
+			return A.OriginalIndex < B.OriginalIndex;
+		});
+
+		TArray<FOverlapResult> SortedOverlaps;
+		SortedOverlaps.Reserve(Overlaps.Num());
+		for (const FOverlapSortKey& SortKey : SortKeys)
+		{
+			SortedOverlaps.Add(Overlaps[SortKey.OriginalIndex]);
+		}
+		Overlaps = MoveTemp(SortedOverlaps);
+	}
+}
+
 bool UWorld::OverlapMultiByChannel(TArray<struct FOverlapResult>& OutOverlaps, const FVector& Pos, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params /* = FCollisionQueryParams::DefaultQueryParam */, const FCollisionResponseParams& ResponseParam /* = FCollisionResponseParams::DefaultResponseParam */) const
 {
-	return FPhysicsInterface::GeomOverlapMulti(this, CollisionShape, Pos, Rot, OutOverlaps, TraceChannel, Params, ResponseParam, FCollisionObjectQueryParams::DefaultObjectQueryParam);
+	const bool bHaveBlockingHit = FPhysicsInterface::GeomOverlapMulti(this, CollisionShape, Pos, Rot, OutOverlaps, TraceChannel, Params, ResponseParam, FCollisionObjectQueryParams::DefaultObjectQueryParam);
+	UE::Collision::Private::SortOverlapsForCook(OutOverlaps);
+	return bHaveBlockingHit;
 }
 
 // object query interfaces
@@ -210,6 +272,7 @@ bool UWorld::OverlapMultiByChannel(TArray<struct FOverlapResult>& OutOverlaps, c
 bool UWorld::OverlapMultiByObjectType(TArray<struct FOverlapResult>& OutOverlaps, const FVector& Pos, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params /* = FCollisionQueryParams::DefaultQueryParam */) const
 {
 	FPhysicsInterface::GeomOverlapMulti(this, CollisionShape, Pos, Rot, OutOverlaps, DefaultCollisionChannel, Params, FCollisionResponseParams::DefaultResponseParam, ObjectQueryParams);
+	UE::Collision::Private::SortOverlapsForCook(OutOverlaps);
 
 	// object query returns true if any hit is found, not only blocking hit
 	return (OutOverlaps.Num() > 0);
@@ -403,7 +466,9 @@ bool UWorld::ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOv
 	FBodyInstance* BodyInstance = PrimComp->GetBodyInstance();
 	if (BodyInstance)
 	{
-		return BodyInstance->OverlapMulti(OutOverlaps, this, nullptr, Pos, Quat, TraceChannel, ParamsWithSelf, FCollisionResponseParams{ BodyInstance->GetResponseToChannels() }, ObjectQueryParams);
+		const bool bHaveBlockingHit = BodyInstance->OverlapMulti(OutOverlaps, this, nullptr, Pos, Quat, TraceChannel, ParamsWithSelf, FCollisionResponseParams{ BodyInstance->GetResponseToChannels() }, ObjectQueryParams);
+		UE::Collision::Private::SortOverlapsForCook(OutOverlaps);
+		return bHaveBlockingHit;
 	}
 
 	// New version that's more generic and relies on the physics object interface.
@@ -467,6 +532,7 @@ bool UWorld::ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOv
 		}
 	}
 
+	UE::Collision::Private::SortOverlapsForCook(OutOverlaps);
 	return bHaveBlockingHit;
 }
 

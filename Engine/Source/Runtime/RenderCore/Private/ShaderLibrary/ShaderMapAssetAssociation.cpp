@@ -47,6 +47,8 @@ void FShaderMapAssetAssociations::RemoveAsset(FName Asset)
 
 void FShaderMapAssetAssociations::SortForSaving()
 {
+	// Order by the full hash: GetTypeHash truncates it, and colliding keys would fall back to the map's insertion
+	// order, which under a multi-process cook is the order in which worker results were merged.
 	ShaderMapToAssets.KeySort(
 		[](const FShaderHash& A, const FShaderHash& B)
 		{

@@ -2,6 +2,7 @@
 
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "RigVMModule.h"
+#include "CoreGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMGraphFunctionHost)
 
@@ -223,6 +224,15 @@ FRigVMGraphFunctionData* FRigVMGraphFunctionStore::UpdateFunctionInterface(const
 
 bool FRigVMGraphFunctionStore::UpdateDependencies(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TMap<FRigVMGraphFunctionIdentifier, uint32>& Dependencies)
 {
+	// The dependency hashes only tell the editor whether a function's persisted compilation data is still current, and
+	// the cook recompiles every function it needs regardless. The values handed in are whatever hash each dependency's
+	// store holds at this moment - persisted, freshly recompiled, or none yet - which follows the cook's load order, so
+	// rewriting them during a cook would only put order-dependent bytes into the cooked library.
+	if (IsRunningCookCommandlet())
+	{
+		return false;
+	}
+
 	if (FRigVMGraphFunctionData* Data = FindFunction(InLibraryPointer))
 	{
 		FRigVMGraphFunctionHeader& Header = Data->Header;

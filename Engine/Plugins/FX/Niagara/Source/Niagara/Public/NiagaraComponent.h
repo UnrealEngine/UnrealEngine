@@ -833,6 +833,9 @@ private:
  	 */
 	NIAGARA_API void FixDataInterfaceOuters();
 
+	/** Cook-time cleanup of data interface subobjects that synchronization replaced but left attached to this component. */
+	void DiscardOrphanedDataInterfaces();
+
 	void FixDataInterfaceObjectFlags();
 #endif
 

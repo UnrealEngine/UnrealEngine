@@ -3401,17 +3401,25 @@ void UAnimSequence::RefreshSyncMarkerDataFromAuthored()
 #if WITH_EDITOR
 	check(IsInGameThread());
 
-	// Update blend spaces that may be referencing us
-	TArray<UAnimationAsset*> ReferredAssets;
-	for(TObjectIterator<UBlendSpace> It; It; ++It)
+	// Update blend spaces that may be referencing us, so that interactive edits to this sequence's sync markers are
+	// reflected in their cached marker data. Skip this entirely in the cook commandlet: nothing edits sync markers
+	// there and blend spaces validate their own sample data when they load, so the update is redundant, and
+	// dereferencing every loaded blend space's samples makes the cooker's package access tracker record
+	// non-deterministic build dependencies from whichever anim is postloading to whatever blend spaces happen to be
+	// resident in that cook process.
+	if (!IsRunningCookCommandlet())
 	{
-		if(!It->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+		TArray<UAnimationAsset*> ReferredAssets;
+		for(TObjectIterator<UBlendSpace> It; It; ++It)
 		{
-			ReferredAssets.Reset();
-			It->GetAllAnimationSequencesReferred(ReferredAssets, false);
-			if (ReferredAssets.Contains(this))
+			if(!It->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
 			{
-				It->RuntimeValidateMarkerData();
+				ReferredAssets.Reset();
+				It->GetAllAnimationSequencesReferred(ReferredAssets, false);
+				if (ReferredAssets.Contains(this))
+				{
+					It->RuntimeValidateMarkerData();
+				}
 			}
 		}
 	}
