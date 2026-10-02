@@ -120,7 +120,7 @@ namespace NiagaraComponentPrivate
 
 	static bool GbRestoreSoloAfterReady = true;
 	static FAutoConsoleVariableRef CVarRestoreSoloAfterReady(
-		TEXT("fx.Niagara.RestoreSoloAfterReady"),
+		TEXT("fx.Niagara.Rollback.RestoreSoloAfterReady"),
 		GbRestoreSoloAfterReady,
 		TEXT("On activation, resync Niagara solo mode if a readiness wait left it forced on."),
 		ECVF_Default
@@ -128,7 +128,7 @@ namespace NiagaraComponentPrivate
 
 	static bool GbRegisterScalabilityAfterReady = true;
 	static FAutoConsoleVariableRef CVarRegisterScalabilityAfterReady(
-		TEXT("fx.Niagara.RegisterScalabilityAfterReady"),
+		TEXT("fx.Niagara.Rollback.RegisterScalabilityAfterReady"),
 		GbRegisterScalabilityAfterReady,
 		TEXT("When activation resumes after a readiness wait on an already active instance, finish activation (scalability registration, render time, solo tick group) instead of taking the already-active early-out."),
 		ECVF_Default
