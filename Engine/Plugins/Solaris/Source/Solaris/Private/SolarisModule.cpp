@@ -1536,6 +1536,20 @@ static constexpr uint32 DefaultUploadedAtFNVersion = 2630;
 // This should kept in sync with `ContentWorkerShared.GetVerseVersionArg`.
 static uint32 ParseBuildVersion(FString BuildVersion)
 {
+	// A string major derived from a dashed release yields that release's version: "release-44-00-beta" and "23-00-uefn" are 4400 and 2300
+	// (previously 0). Kept in sync with FormatVerseVersion in ValkyrieContentWorkerTasks.Shared.cs. The parser below is unchanged, so the
+	// coerced "<major><minor>-suffix" form (4400-ltdd) and content uploaded from limited and preflight builds keep the version they have.
+	FString Major;
+	if (BuildVersion.Split(TEXT("."), &Major, nullptr))
+	{
+		static const FRegexPattern ReleaseMajorPattern{TEXT("^(?:pf-)?(?:release-)?(\\d+)-(\\d\\d)(?:-|$)"), ERegexPatternFlags::CaseInsensitive};
+		FRegexMatcher ReleaseMajorMatcher{ReleaseMajorPattern, Major};
+		if (ReleaseMajorMatcher.FindNext())
+		{
+			return FCString::Atoi(*ReleaseMajorMatcher.GetCaptureGroup(1)) * 100 + FCString::Atoi(*ReleaseMajorMatcher.GetCaptureGroup(2));
+		}
+	}
+
 	static const FRegexPattern BuildVersionPattern{TEXT("([^\\d.]*(\\d+)[^\\d.]*)\\.(\\d\\d?)\\.\\d+")};
 	FRegexMatcher BuildVersionMatcher{BuildVersionPattern, BuildVersion};
 	if (!BuildVersionMatcher.FindNext())
