@@ -27,7 +27,6 @@
     <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.IoStore\EpicGames.IoStore.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />
-    <ProjectReference Include="..\UnrealBuildTool\UnrealBuildTool.csproj" />
   </ItemGroup>
 
 </Project>

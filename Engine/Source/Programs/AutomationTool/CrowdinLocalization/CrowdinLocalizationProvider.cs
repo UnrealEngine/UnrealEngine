@@ -10,7 +10,6 @@ using System.Xml;
 using System.ServiceModel;
 using System.Security.Cryptography;
 using AutomationTool;
-using UnrealBuildTool;
 using EpicGames.Localization;
 using System.Diagnostics;
 using System.Threading.Tasks;

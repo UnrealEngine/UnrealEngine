@@ -9,7 +9,6 @@ using System.Xml;
 using System.ServiceModel;
 using System.Security.Cryptography;
 using AutomationTool;
-using UnrealBuildTool;
 using EpicGames.Localization;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;

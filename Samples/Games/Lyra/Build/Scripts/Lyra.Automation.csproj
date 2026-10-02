@@ -22,6 +22,5 @@
     <ProjectReference Include="$(EngineDir)\Source\Programs\AutomationTool\Gauntlet\Gauntlet.Automation.csproj" PrivateAssets="All">
       <Private>false</Private>
     </ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\UnrealBuildTool\UnrealBuildTool.csproj" />
   </ItemGroup>
 </Project>

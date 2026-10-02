@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using AutomationTool;
-using UnrealBuildTool;
 using EpicGames.SmartlingLocalization;
 
 public class SmartlingLocalizationProvider_Sample : SmartlingLocalizationProvider

@@ -16,7 +16,8 @@
     <ProjectReference Include="..\EpicGames.BuildScripts\EpicGames.BuildScripts.Automation.csproj" />
     <ProjectReference Include="..\AutomationTool\BuildGraph\BuildGraph.Automation.csproj" />
     <ProjectReference Include="..\AutomationTool\AutomationUtils\AutomationUtils.Automation.csproj" />
-    <ProjectReference Include="..\UnrealBuildTool\UnrealBuildTool.csproj" />
+    <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
+    <ProjectReference Include="..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
   </ItemGroup>
 
 </Project>

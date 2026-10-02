@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using AutomationTool;
-using UnrealBuildTool;
 using EpicGames.CrowdinLocalization;
 
 public class CrowdinLocalizationProvider_Sample : CrowdinLocalizationProvider
