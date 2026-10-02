@@ -18,6 +18,13 @@ enum class ECookMetadataFiles
 };
 ENUM_CLASS_FLAGS(ECookMetadataFiles);
 
+/**
+ * Search InCookedDir for the Metadata folder that contains the DevelopmentAssetRegistry.
+ * If not found, search also in InPackageStore's zenserver project info if non-null and it has a zen client.
+ * Returns empty if not found.
+ */
+FString FindMetadataFilesDir(FCookedPackageStore* InPackageStore, const FString& InCookedDir);
+
 ECookMetadataFiles FindAndLoadMetadataFiles(
 	FCookedPackageStore* InPackageStore,
 	const FString& InCookedDir, ECookMetadataFiles InRequiredFiles, 

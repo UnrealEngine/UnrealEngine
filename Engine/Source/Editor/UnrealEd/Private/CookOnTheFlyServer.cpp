@@ -150,6 +150,7 @@
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/ArrayReader.h"
 #include "Serialization/ArrayWriter.h"
+#include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/CustomVersion.h"
 #include "Settings/LevelEditorPlaySettings.h"
@@ -9556,7 +9557,11 @@ void UCookOnTheFlyServer::WriteReferencedSet(const ITargetPlatform* InTargetPlat
 		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
-static void WriteReferencesOfUncooked(ICookedPackageWriter& CookWriter,
+/**
+ * Write the ReferencesOfUncooked object as an op in the oplog. If LooseFilename is non-empty, also write it to that
+ * file, because AppendOp is a noop for loose cooks and UnrealPak instead reads the object from the file.
+ */
+static void WriteReferencesOfUncooked(ICookedPackageWriter& CookWriter, const FString& LooseFilename,
 	const TMultiMap<FName, FName>& ReferencesOfUncooked, bool bValid)
 {
 	FCbWriter Writer;
@@ -9584,7 +9589,21 @@ static void WriteReferencesOfUncooked(ICookedPackageWriter& CookWriter,
 	}
 	Writer.EndArray();
 	Writer.EndObject();
-	CookWriter.AppendOp(FName("Cook.ReferencesOfUncooked"), Writer.Save().AsObject());
+	FCbObject Object = Writer.Save().AsObject();
+
+	if (!LooseFilename.IsEmpty())
+	{
+		TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*LooseFilename));
+		bool bWritten = false;
+		if (FileWriter)
+		{
+			SaveCompactBinary(*FileWriter, Object);
+			bWritten = FileWriter->Close();
+		}
+		UE_CLOGF(!bWritten, LogCook, Error, "Failed to write ReferencesOfUncooked file %ls.", *LooseFilename);
+	}
+
+	CookWriter.AppendOp(FName("Cook.ReferencesOfUncooked"), MoveTemp(Object));
 }
 
 void UCookOnTheFlyServer::CookByTheBookFinished()
@@ -12715,6 +12734,9 @@ void UCookOnTheFlyServer::FinalizeCookImportsChecker(const ITargetPlatform* Targ
 	bool bValid = IsCookImportsCheckerEnabled()
 		&& (!IsCookingDLC() || FindOrCreateSaveContext(TargetPlatform).BaseGameAssetRegistry)
 		&& EDLCookChecker.HasTargetPlatform(TargetPlatform);
+	const FString LooseFilename = IsUsingZenStore()
+		? FString()
+		: GetCookMetadataOutputFolderInternal(TargetPlatform) / TEXT("Cook.ReferencesOfUncooked.cb");
 
 	if (bValid)
 	{
@@ -12737,12 +12759,12 @@ void UCookOnTheFlyServer::FinalizeCookImportsChecker(const ITargetPlatform* Targ
 		EDLCookChecker.Verify(*this, TargetPlatform, bFullReferencesExpected);
 
 		TMultiMap<FName, FName> References = EDLCookChecker.GetReferencesOfUncookedPackages(*this, TargetPlatform);
-		WriteReferencesOfUncooked(CookWriter, References, bValid);
+		WriteReferencesOfUncooked(CookWriter, LooseFilename, References, bValid);
 	}
 	else
 	{
 		// Always write the artifact, but write an empty list and report invalid in the cases where we don't have data.
-		WriteReferencesOfUncooked(CookWriter, TMultiMap<FName, FName>(), bValid);
+		WriteReferencesOfUncooked(CookWriter, LooseFilename, TMultiMap<FName, FName>(), bValid);
 	}
 }
 

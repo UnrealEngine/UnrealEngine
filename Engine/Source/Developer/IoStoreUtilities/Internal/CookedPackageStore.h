@@ -59,14 +59,23 @@ public:
 	IOSTOREUTILITIES_API bool HasChunkAssignment() const;
 	IOSTOREUTILITIES_API const UE::IoStore::Private::FChunkAssignment* GetChunkAssignment() const;
 
+	/**
+	 * Returns the cook's Metadata folder (defined as folder under CookedDir that contains DevelopmentAssetRegistry.bin)
+	 * or empty if not found. Searches the CookedDir on first call and caches the result.
+	 */
+	IOSTOREUTILITIES_API const FString& GetMetadataFilesDir();
+
 private:
 	void ParseOplog(FCbObject& OplogObject);
 	FIoStatus LoadChunkHashes();
 	void TryLoadChunkAssignment(const FCbObject& OplogObject);
 	void TryLoadReferencesOfUncooked(const FCbObject& OplogObject);
+	void TryLoadReferencesOfUncookedFromMetadataFile();
+	void LoadReferencesOfUncooked(FCbObjectView Op);
 
 	TUniquePtr<UE::FZenStoreHttpClient> ZenStoreClient;
 	FString CookedDir;
+	FString MetadataFilesDir;
 	TMap<FPackageId, FPackageStoreEntryResource> PackageIdToEntry;
 	TMap<FString, FIoChunkId> FilenameToChunkIdMap;
 	TMap<FIoChunkId, FChunkInfo> ChunkInfoMap;

@@ -57,13 +57,9 @@ static uint64 LoadAssetRegistry(FCookedPackageStore* InPackageStore, const FStri
 	return 0;
 }
 
-ECookMetadataFiles FindAndLoadMetadataFiles(
-	FCookedPackageStore* InPackageStore,
-	const FString& InCookedDir, ECookMetadataFiles InRequiredFiles, 
-	FAssetRegistryState& OutAssetRegistry, FString* OutAssetRegistryFileName /*optional, set on success*/,
-	UE::Cook::FCookMetadataState* OutCookMetadata, FString* OutCookMetadataFileName /*optional, set on success or need*/)
+FString FindMetadataFilesDir(FCookedPackageStore* InPackageStore, const FString& InCookedDir)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(LoadingAssetRegistry);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FindMetadataFilesDir);
 
 	// Look for the development registry. Should be in \\GameName\\Metadata\\DevelopmentAssetRegistry.bin, but we don't know what "GameName" is.
 	TArray<FString> PossibleAssetRegistryFiles;
@@ -78,7 +74,6 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 		}
 	}
 
-	FIoChunkId AssetRegistryChunkId = FIoChunkId::InvalidChunkId;
 	if ((PossibleAssetRegistryFiles.Num() == 0) && InPackageStore)
 	{
 		if (UE::FZenStoreHttpClient* ZenStoreClient = InPackageStore->GetZenStoreClient())
@@ -93,8 +88,7 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 				{
 					FString CandidateAssetRegistryFilename = FPaths::Combine(InCookedDir, ProjectName, "Metadata", GetDevelopmentAssetRegistryFilename());
 					FPaths::NormalizeFilename(CandidateAssetRegistryFilename);
-					AssetRegistryChunkId = InPackageStore->GetChunkIdFromFileName(CandidateAssetRegistryFilename);
-					if (AssetRegistryChunkId.IsValid())
+					if (InPackageStore->GetChunkIdFromFileName(CandidateAssetRegistryFilename).IsValid())
 					{
 						PossibleAssetRegistryFiles.Add(MoveTemp(CandidateAssetRegistryFilename));
 					}
@@ -104,6 +98,26 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 	}
 
 	if (PossibleAssetRegistryFiles.Num() == 0)
+	{
+		return FString();
+	}
+
+	FPaths::NormalizeFilename(PossibleAssetRegistryFiles[0]);
+	return FPaths::GetPath(PossibleAssetRegistryFiles[0]);
+}
+
+ECookMetadataFiles FindAndLoadMetadataFiles(
+	FCookedPackageStore* InPackageStore,
+	const FString& InCookedDir, ECookMetadataFiles InRequiredFiles,
+	FAssetRegistryState& OutAssetRegistry, FString* OutAssetRegistryFileName /*optional, set on success*/,
+	UE::Cook::FCookMetadataState* OutCookMetadata, FString* OutCookMetadataFileName /*optional, set on success or need*/)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(LoadingAssetRegistry);
+
+	const FString MetadataFilesDir = InPackageStore
+		? InPackageStore->GetMetadataFilesDir()
+		: FindMetadataFilesDir(nullptr, InCookedDir);
+	if (MetadataFilesDir.IsEmpty())
 	{
 		if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::AssetRegistry))
 		{
@@ -116,10 +130,16 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 		return ECookMetadataFiles::None;
 	}
 
-	FPaths::NormalizeFilename(PossibleAssetRegistryFiles[0]);
+	FString AssetRegistryFileName = MetadataFilesDir / GetDevelopmentAssetRegistryFilename();
+	// Files on disk take priority; only read from zenserver if the file was found only in the zen oplog.
+	FIoChunkId AssetRegistryChunkId = FIoChunkId::InvalidChunkId;
+	if (InPackageStore && InPackageStore->HasZenStoreClient() && !IFileManager::Get().FileExists(*AssetRegistryFileName))
+	{
+		AssetRegistryChunkId = InPackageStore->GetChunkIdFromFileName(AssetRegistryFileName);
+	}
 
-	UE_LOGF(LogIoStore, Display, "Using input asset registry: %ls", *PossibleAssetRegistryFiles[0]);
-	uint64 LoadedDevArHash = LoadAssetRegistry(InPackageStore, PossibleAssetRegistryFiles[0], AssetRegistryChunkId, OutAssetRegistry);
+	UE_LOGF(LogIoStore, Display, "Using input asset registry: %ls", *AssetRegistryFileName);
+	uint64 LoadedDevArHash = LoadAssetRegistry(InPackageStore, AssetRegistryFileName, AssetRegistryChunkId, OutAssetRegistry);
 
 	if (LoadedDevArHash == 0)
 	{
@@ -132,7 +152,7 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 	if (OutCookMetadata)
 	{
 		// The cook metadata file should be adjacent to the development asset registry.
-		FString CookMetadataFileName = FPaths::GetPath(PossibleAssetRegistryFiles[0]) / UE::Cook::GetCookMetadataFilename();
+		FString CookMetadataFileName = MetadataFilesDir / UE::Cook::GetCookMetadataFilename();
 
 		auto ValidateAndOutputCookMetadata = [InRequiredFiles, LoadedDevArHash, &CookMetadataFileName, &OutCookMetadata, &OutCookMetadataFileName, &ResultFiles]()
 		{
@@ -225,7 +245,7 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 
 	if (OutAssetRegistryFileName)
 	{
-		*OutAssetRegistryFileName = MoveTemp(PossibleAssetRegistryFiles[0]);
+		*OutAssetRegistryFileName = MoveTemp(AssetRegistryFileName);
 	}
 	return ResultFiles;
 }

@@ -8,11 +8,14 @@
 #include "IO/IoHash.h"
 #include "IO/IoStore.h"
 #include "Logging/StructuredLog.h"
+#include "Memory/MemoryView.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
+#include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "ZenStoreHttpClient.h"
@@ -397,6 +400,17 @@ const UE::IoStore::Private::FChunkAssignment* FCookedPackageStore::GetChunkAssig
 	return ChunkAssignment.IsSet() ? &ChunkAssignment.GetValue() : nullptr;
 }
 
+const FString& FCookedPackageStore::GetMetadataFilesDir()
+{
+	// Performance note: we search multiple times if the directory is not found. But lack of the Metadata directory
+	// is a fatal error case so this performance cost is not important.
+	if (MetadataFilesDir.IsEmpty())
+	{
+		MetadataFilesDir = FindMetadataFilesDir(this, CookedDir);
+	}
+	return MetadataFilesDir;
+}
+
 void FCookedPackageStore::TryLoadChunkAssignment(const FCbObject& OplogObject)
 {
 	// ChunkAssignment ingest requires the Zen client to fetch the op's attachment. Bare-oplog
@@ -428,21 +442,22 @@ void FCookedPackageStore::TryLoadChunkAssignment(const FCbObject& OplogObject)
 		*Status.ToString());
 }
 
+constexpr FUtf8StringView ReferencesOfUncookedOpName = UTF8TEXTVIEW("Cook.ReferencesOfUncooked");
+
 void FCookedPackageStore::TryLoadReferencesOfUncooked(const FCbObject& OplogObject)
 {
 	if (!ZenStoreClient.IsValid())
 	{
+		TryLoadReferencesOfUncookedFromMetadataFile();
 		return;
 	}
-
-	const FUtf8StringView OpName = UTF8TEXTVIEW("Cook.ReferencesOfUncooked");
 
 	// NOTE: see UCookOnTheFlyServer::WriteReferencesOfUncooked
 	FIoHash AttachmentHash = FIoHash::Zero;
 	for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
 	{
 		FCbObjectView EntryObj = EntryField.AsObjectView();
-		if (EntryObj["key"].AsString() == OpName) 
+		if (EntryObj["key"].AsString() == ReferencesOfUncookedOpName)
 		{
 			FCbFieldView ValueField = EntryObj["value"];
 			if (ValueField.IsBinaryAttachment() || ValueField.IsHash())
@@ -466,21 +481,66 @@ void FCookedPackageStore::TryLoadReferencesOfUncooked(const FCbObject& OplogObje
 	else
 	{
 		UE_LOGFMT(LogIoStore, Error, "Failed to read attachment '{OpName}', reason: {Reason}",
-			OpName, *Status.Status().ToString());
+			ReferencesOfUncookedOpName, *Status.Status().ToString());
 		return;
 	}
 
 	FCbObject Op(FSharedBuffer::MakeView(AttachmentBuffer.GetData(), AttachmentBuffer.GetSize()));
+	LoadReferencesOfUncooked(Op);
+}
+
+void FCookedPackageStore::TryLoadReferencesOfUncookedFromMetadataFile()
+{
+	// Loose cooks do not have an oplog to store the op in, so the cooker writes the op's object to a file next to
+	// the DevelopmentAssetRegistry.
+	// NOTE: see UCookOnTheFlyServer::WriteReferencesOfUncooked
+	const FString& MetadataDir = GetMetadataFilesDir();
+	if (MetadataDir.IsEmpty())
+	{
+		UE_LOGF(LogIoStore, Display, "No Metadata folder found in %ls; skipping ReferencesOfUncooked.", *CookedDir);
+		return;
+	}
+	const FString Filename = MetadataDir / TEXT("Cook.ReferencesOfUncooked.cb");
+	if (!IFileManager::Get().FileExists(*Filename))
+	{
+		UE_LOGF(LogIoStore, Display, "No ReferencesOfUncooked file found at %ls.", *Filename);
+		return;
+	}
+
+	TArray64<uint8> FileData;
+	if (!FFileHelper::LoadFileToArray(FileData, *Filename))
+	{
+		UE_LOGF(LogIoStore, Error, "Failed to read %ls.", *Filename);
+		return;
+	}
+	if (ValidateCompactBinary(MakeMemoryView(FileData), ECbValidateMode::Default) != ECbValidateError::None)
+	{
+		UE_LOGF(LogIoStore, Error, "Failed to read %ls: invalid compact binary.", *Filename);
+		return;
+	}
+	FCbFieldView RootField(FileData.GetData());
+	if (!RootField.IsObject())
+	{
+		UE_LOGF(LogIoStore, Error, "Failed to read %ls: root field is not an object.", *Filename);
+		return;
+	}
+
+	UE_LOGF(LogIoStore, Display, "Using ReferencesOfUncooked file %ls.", *Filename);
+	LoadReferencesOfUncooked(RootField.AsObjectView());
+}
+
+void FCookedPackageStore::LoadReferencesOfUncooked(FCbObjectView Op)
+{
 	const int32 Version = Op["Version"].AsInt32();
 	const bool bValid	= Op["IsValid"].AsBool();
 
 	if (bValid == false)
 	{
-		UE_LOGFMT(LogIoStore, Log, "'Skipping {OpName}' since it is marked as invalid", OpName);
+		UE_LOGFMT(LogIoStore, Log, "'Skipping {OpName}' since it is marked as invalid", ReferencesOfUncookedOpName);
 		return;
 	}
 
-	UE_LOGFMT(LogIoStore, Log, "Loading op '{OpName}', Version={Version}", OpName, Version);
+	UE_LOGFMT(LogIoStore, Log, "Loading op '{OpName}', Version={Version}", ReferencesOfUncookedOpName, Version);
 	FCbArrayView Entries = Op["ReferencesOfUncooked"].AsArrayView();
 	for (FCbFieldView Entry : Entries)
 	{
