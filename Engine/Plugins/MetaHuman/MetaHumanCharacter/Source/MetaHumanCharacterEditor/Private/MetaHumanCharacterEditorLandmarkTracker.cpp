@@ -9,6 +9,9 @@
 #include "MetaHumanIdentityPose.h"
 #include "Nodes/ImageUtilNodes.h"
 #include "Nodes/HyprsenseNode.h"
+#include "Pipeline/Pipeline.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterEditorLandmarkTracker)
 
 void UMetaHumanCharacterEditorLandmarkTracker::PostInitProperties()
 {

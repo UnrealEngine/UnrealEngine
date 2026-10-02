@@ -3,6 +3,9 @@
 #include "MutableAssetUserData.h"
 #include "MuCO/CustomizableObjectUserDataAssetCollector.h"
 #include "Engine/AssetUserData.h"
+#include "UObject/StrongObjectPtrTemplates.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MutableAssetUserData)
 
 void FMutableAssetUserData::CollectAssets(TAdderReserverRef<FSoftObjectPath> Adder) const
 {

@@ -1,6 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/PCGMeshSpawnerContextBase.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
+#include "MeshSelectors/PCGMeshSelectorBase.h"
+#include "PCGCommon.h"
+#include "UObject/StrongObjectPtrTemplates.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSpawnerContextBase)
 
 FPCGMeshSpawnerContextBase::FPackedInstanceListData::FPackedInstanceListData() = default;
 FPCGMeshSpawnerContextBase::FPackedInstanceListData::~FPackedInstanceListData() = default;

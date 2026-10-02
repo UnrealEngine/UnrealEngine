@@ -4,6 +4,9 @@
 
 #include "CoreGlobals.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/ValueOrError.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncFunctionResultFutureHandler)
 
 const FString UAsyncFunctionResultFutureHandler::CanceledError(TEXT("Canceled"));
 

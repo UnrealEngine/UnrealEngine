@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeAnalyticsHandlerDefault.h"
+#include "AnalyticsEventAttribute.h"
 #include "EngineAnalytics.h"
 
 #include "InterchangePipelineBase.h"
@@ -15,6 +16,8 @@
 #include "Serialization/JsonSerializerWriter.h"
 
 #include "InterchangeAnalyticsAssetTypeTracker.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeAnalyticsHandlerDefault)
 
 DEFINE_LOG_CATEGORY_STATIC(LogInterchangeAnalytics, Log, All);
 

@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GaussianSplatFormats.h"
+#include "GaussianSplatCluster.h"
 #include "GaussianSplatShared.h"
 
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GaussianSplatFormats)
 
 void FGaussianSplatFormat::Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension)
 {

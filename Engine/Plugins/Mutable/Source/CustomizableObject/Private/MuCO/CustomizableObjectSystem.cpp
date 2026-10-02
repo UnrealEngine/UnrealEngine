@@ -9,13 +9,16 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
+#include "MuCO/CustomizableObjectSkeletalMesh.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuCO/LogBenchmarkUtil.h"
+#include "MuCO/MutableStreamableManager.h"
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuR/Model.h"
+#include "MuR/MutableTaskGraph.h"
 #include "MuR/Settings.h"
 #include "MuR/Material.h"
 #include "MuR/SkeletalMeshConversionUtils.h"
@@ -47,9 +50,8 @@
 #include "Engine/Engine.h"
 #endif
 
-#include "MuCO/CustomizableObjectSkeletalMesh.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSystem)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSystemPrivate)
 
 class AActor;
 class UAnimInstance;

@@ -3,6 +3,7 @@
 #include "Modifiers/MeshPartitionSplineModifier.h"
 
 #include "Modifiers/MeshPartitionSplineCachedData.h"
+#include "Modifiers/MeshPartitionSplineDelegateHelper.h"
 #include "BoxTypes.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionMeshView.h"
@@ -26,6 +27,8 @@
 #include "PrimitiveDrawInterface.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SplineUtil.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPartitionSplineModifier)
 
 namespace UE::MeshPartition
 {

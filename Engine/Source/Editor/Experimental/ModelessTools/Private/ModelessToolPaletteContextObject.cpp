@@ -6,6 +6,9 @@
 #include "Containers/Set.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Logging/LogMacros.h"
+#include "Widgets/ModelessPaletteTree.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModelessToolPaletteContextObject)
 
 DEFINE_LOG_CATEGORY_STATIC(LogModelessTools, Log, All);
 

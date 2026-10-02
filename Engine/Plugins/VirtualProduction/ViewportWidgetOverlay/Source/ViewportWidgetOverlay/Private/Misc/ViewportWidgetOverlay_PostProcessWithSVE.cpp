@@ -6,7 +6,10 @@
 #include "Materials/MaterialInterface.h"
 #include "PostProcessSceneViewExtension.h"
 #include "SceneViewExtension.h"
+#include "SceneViewExtensionContext.h"
 #include "ViewportWidgetOverlay.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportWidgetOverlay_PostProcessWithSVE)
 
 bool FViewportWidgetOverlay_PostProcessWithSVE::Display(UWorld* World, UUserWidget* Widget, TAttribute<float> InDPIScale)
 {

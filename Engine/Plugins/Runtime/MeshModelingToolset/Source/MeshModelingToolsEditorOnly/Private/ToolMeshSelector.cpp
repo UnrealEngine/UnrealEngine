@@ -13,6 +13,9 @@
 #include "Selection/GroupTopologySelector.h"
 #include "Selection/PolygonSelectionMechanic.h"
 #include "Selections/GeometrySelection.h"
+#include "Spatial/MeshAABBTree3.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ToolMeshSelector)
 
 // thise method is deprecated - InViewportClient is no longer used 
 void UToolMeshSelector::InitialSetup(UWorld* InWorld, UInteractiveTool* InParentTool, FEditorViewportClient* InViewportClient, TFunction<void()> OnSelectionChangedFunc)

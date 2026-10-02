@@ -14,6 +14,9 @@
 #include "Engine/World.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
+#include "Spatial/MeshAABBTree3.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterEditorMeshImportTargetScene)
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorMeshImportTargetScene"
 

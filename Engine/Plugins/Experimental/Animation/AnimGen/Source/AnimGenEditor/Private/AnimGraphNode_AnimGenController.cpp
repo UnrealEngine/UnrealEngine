@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGraphNode_AnimGenController.h"
+#include "Animation/AnimNotifyQueue.h"
 #include "Animation/AnimRootMotionProvider.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_AnimGenController)
 
 #define LOCTEXT_NAMESPACE "AnimGraphNode_AnimGenController"
 

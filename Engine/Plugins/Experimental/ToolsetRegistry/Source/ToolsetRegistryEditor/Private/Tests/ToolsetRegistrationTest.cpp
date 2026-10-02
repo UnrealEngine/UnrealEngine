@@ -23,6 +23,8 @@
 #include "Tests/InterfaceToolsetTest.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetRegistrationTest)
+
 // Outside the automation guard because UHT emits the exec thunks and vtable entries for these
 // members in every configuration. Compiling the bodies out leaves the references with nothing to
 // resolve against wherever WITH_DEV_AUTOMATION_TESTS is 0, such as a cooked Shipping editor.

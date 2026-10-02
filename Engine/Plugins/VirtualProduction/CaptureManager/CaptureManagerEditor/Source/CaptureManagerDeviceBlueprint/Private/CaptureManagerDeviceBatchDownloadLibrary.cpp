@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CaptureManagerDeviceBatchDownloadLibrary.h"
-
+#include "CaptureManagerDeviceBlueprintLibrary.h"
 #include "Tasks/Task.h"
 #include "Containers/Ticker.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CaptureManagerDeviceBatchDownloadLibrary)
 
 #define LOCTEXT_NAMESPACE "CaptureManagerDeviceBatchDownload"
 
