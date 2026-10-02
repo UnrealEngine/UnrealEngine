@@ -2,6 +2,7 @@
 
 #include "ConstraintCreationViewModel.h"
 
+#include "ConstraintChannel.h"
 #include "ConstraintsManager.h"
 #include "ControlRig.h"
 #include "ControlRigGizmoActor.h"
@@ -9,6 +10,10 @@
 #include "LevelEditorViewport.h"
 #include "MovieScene.h"
 #include "ScopedTransaction.h"
+#include "Channels/MovieSceneChannelData.h"
+#include "Channels/MovieSceneDoubleChannel.h"
+#include "Channels/MovieSceneFloatChannel.h"
+#include "Constraints/MovieSceneConstraintChannelHelper.inl"
 #include "Editor/Constraints/ConstraintCreationOptions.h"
 #include "Editor/Constraints/ConstraintsUtils.h"
 #include "Editor/Constraints/Data/Constrainable.h"
@@ -17,6 +22,7 @@
 #include "Sequencer/EditModeAnimationUtil.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformConstraintUtil.h"
+#include "Transform/TransformableHandle.h"
 #include "SControlRigDismissDependencyDialog.h"
 
 #define LOCTEXT_NAMESPACE "ConstraintCreationViewModel"
@@ -42,27 +48,85 @@ static FText GetConstrainableLabel(const FControlRig_Constrainable& InConstraina
 	return FText::FromString(Label);
 }
 
-// Returns the existing constraint of InConstraintType that InChild is the child of (regardless of parent), or nullptr.
-static UTickableConstraint* FindConstraintOfType(const AActor* InChild, ETransformConstraintType InConstraintType)
+// Gathers every existing transform constraint of InConstraintType that InChild is the child of (regardless of parent).
+static void FindConstraintsOfType(
+	const AActor* InChild,
+	ETransformConstraintType InConstraintType,
+	TArray<TWeakObjectPtr<UTickableTransformConstraint>>& OutConstraints)
 {
 	UWorld* World = ConstraintsUtils::GetCurrentWorld();
 	if (!World)
 	{
-		return nullptr;
+		return;
 	}
 
 	TArray<TWeakObjectPtr<UTickableConstraint>> Constraints;
 	UE::TransformConstraintUtil::GetParentConstraints(World, InChild, Constraints);
-	const TWeakObjectPtr<UTickableConstraint>* Found = Constraints.FindByPredicate([InConstraintType](const TWeakObjectPtr<UTickableConstraint>& InConstraint)
+	for (const TWeakObjectPtr<UTickableConstraint>& Constraint : Constraints)
 	{
-		const UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(InConstraint.Get());
-		return TransformConstraint && TransformConstraint->GetType() == static_cast<int64>(InConstraintType);
-	});
-	return Found ? Found->Get() : nullptr;
+		UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(Constraint.Get());
+		if (TransformConstraint && TransformConstraint->GetType() == static_cast<int64>(InConstraintType))
+		{
+			OutConstraints.Emplace(TransformConstraint);
+		}
+	}
 }
 
-// Creates a constraint of InConstraintType between each of InChildren and InParent.
-static bool CreateConstraint(
+// Returns InConstraint's earliest active-key frame, or its earliest active-key frame after InStrictlyAfter when that is set.
+static TOptional<FFrameNumber> FindActiveFrame(
+	const UTickableTransformConstraint* InConstraint,
+	const TSharedPtr<ISequencer>& InSequencer,
+	const TOptional<FFrameNumber>& InStrictlyAfter)
+{
+	const FConstraintSections Sections = FMovieSceneConstraintChannelHelper::GetConstraintSectionAndChannel(InConstraint, InSequencer);
+	if (!Sections.ActiveChannel)
+	{
+		return TOptional<FFrameNumber>();
+	}
+
+	const TMovieSceneChannelData<const bool> ChannelData = Sections.ActiveChannel->ActiveChannel.GetData();
+	const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
+	const TArrayView<const bool> Values = ChannelData.GetValues();
+	for (int32 Index = 0; Index < Times.Num(); ++Index)
+	{
+		if (Values[Index] && (!InStrictlyAfter.IsSet() || Times[Index] > InStrictlyAfter.GetValue()))
+		{
+			return Times[Index];
+		}
+	}
+	return TOptional<FFrameNumber>();
+}
+
+// Returns whether InConstraint's active channel keys it active at InFrame.
+static bool IsActiveAtFrame(
+	const UTickableTransformConstraint* InConstraint,
+	const TSharedPtr<ISequencer>& InSequencer,
+	const FFrameNumber InFrame)
+{
+	const FConstraintSections Sections = FMovieSceneConstraintChannelHelper::GetConstraintSectionAndChannel(InConstraint, InSequencer);
+	if (!Sections.ActiveChannel)
+	{
+		return false;
+	}
+
+	bool bActive = false;
+	Sections.ActiveChannel->ActiveChannel.Evaluate(InFrame, bActive);
+	return bActive;
+}
+
+// Keys InConstraint inactive at InFrame and preserves its dynamic-offset flag.
+static void DeactivateConstraint(
+	const TSharedPtr<ISequencer>& InSequencer,
+	UTickableTransformConstraint* InConstraint,
+	const FFrameNumber InFrame)
+{
+	const bool bDynamicOffset = InConstraint->bDynamicOffset;
+	FMovieSceneConstraintChannelHelper::SmartConstraintKey(InSequencer, InConstraint, TOptional<bool>(false), TOptional<FFrameNumber>(InFrame));
+	InConstraint->bDynamicOffset = bDynamicOffset;
+}
+
+// Creates a constraint of InConstraintType between InChild and InParent, returning it (or nullptr on failure).
+static UTickableTransformConstraint* CreateConstraint(
 	AActor& InChild,
 	const FControlRig_Constrainable& InParent,
 	const ETransformConstraintType InConstraintType,
@@ -73,7 +137,7 @@ static bool CreateConstraint(
 	UWorld* World = ConstraintsUtils::GetCurrentWorld();
 	if (!Parent || !(World))
 	{
-		return false;
+		return nullptr;
 	}
 	
 	const AControlRigShapeActor* ChildActor = Cast<AControlRigShapeActor>(&InChild);
@@ -90,7 +154,7 @@ static bool CreateConstraint(
 		);
 	if (!Constraint)
 	{
-		return false;
+		return nullptr;
 	}
 
 	if (const TSharedPtr<ISequencer> Sequencer = ConstraintsUtils::GetSequencerChecked().Pin())
@@ -109,7 +173,94 @@ static bool CreateConstraint(
 		Controller.StaticConstraintCreated(Constraint);
 	}
 
-	return true;
+	return Constraint;
+}
+
+// Deletes the child transform key one tick before each of InBoundaryFrames and resets each boundary key's interpolation.
+static void CleanBoundaryCompensationKeys(
+	const TSharedPtr<ISequencer>& InSequencer,
+	const UTickableTransformConstraint* InConstraint,
+	const TArray<FFrameNumber>& InBoundaryFrames)
+{
+	const UTransformableHandle* Handle = InConstraint->ChildTRSHandle;
+	const FConstraintSections Sections = FMovieSceneConstraintChannelHelper::GetConstraintSectionAndChannel(InConstraint, InSequencer);
+	if (InBoundaryFrames.IsEmpty() || !Handle || !Sections.ChildTransformSection)
+	{
+		return;
+	}
+
+	const TArrayView<FMovieSceneFloatChannel*> FloatChannels = Handle->GetFloatChannels(Sections.ChildTransformSection);
+	const TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = Handle->GetDoubleChannels(Sections.ChildTransformSection);
+	const EMovieSceneKeyInterpolation KeyInterpolation = InSequencer->GetKeyInterpolation();
+	for (const FFrameNumber& BoundaryFrame : InBoundaryFrames)
+	{
+		const FFrameNumber TimeMinusOne(BoundaryFrame - 1);
+		if (FloatChannels.Num() > 0)
+		{
+			FMovieSceneConstraintChannelHelper::DeleteTransformKeys(FloatChannels, TimeMinusOne);
+			FMovieSceneConstraintChannelHelper::ChangeKeyInterpolation(FloatChannels, BoundaryFrame, KeyInterpolation);
+		}
+		else if (DoubleChannels.Num() > 0)
+		{
+			FMovieSceneConstraintChannelHelper::DeleteTransformKeys(DoubleChannels, TimeMinusOne);
+			FMovieSceneConstraintChannelHelper::ChangeKeyInterpolation(DoubleChannels, BoundaryFrame, KeyInterpolation);
+		}
+	}
+}
+
+// Removes the existing same-type constraints (baking their influence into the child keys) and creates InType as an
+// infinite constraint that re-expresses those keys into its own space.
+static UTickableTransformConstraint* CreateInfiniteConstraintOverExisting(
+	const TSharedPtr<ISequencer>& InSequencer,
+	AActor& InChild,
+	const FControlRig_Constrainable& InParent,
+	const ETransformConstraintType InConstraintType,
+	const FSequencerCreationOptions& InOptions,
+	const TArray<TWeakObjectPtr<UTickableTransformConstraint>>& InExisting)
+{
+	UWorld* World = ConstraintsUtils::GetCurrentWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	// Record the existing constraints' boundary frames for the sub-tick cleanup below.
+	TArray<FFrameNumber> BoundaryFrames;
+	for (const TWeakObjectPtr<UTickableTransformConstraint>& WeakExisting : InExisting)
+	{
+		const UTickableTransformConstraint* Existing = WeakExisting.Get();
+		if (!Existing)
+		{
+			continue;
+		}
+		const FConstraintSections Sections = FMovieSceneConstraintChannelHelper::GetConstraintSectionAndChannel(Existing, InSequencer);
+		if (Sections.ActiveChannel)
+		{
+			BoundaryFrames.Append(Sections.ActiveChannel->ActiveChannel.GetData().GetTimes());
+		}
+	}
+
+	// Remove the existing constraints, baking their influence into the child's transform keys.
+	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+	for (const TWeakObjectPtr<UTickableTransformConstraint>& WeakExisting : InExisting)
+	{
+		if (UTickableTransformConstraint* Existing = WeakExisting.Get())
+		{
+			constexpr bool bDoNotCompensate = false;
+			Controller.RemoveConstraint(Existing, bDoNotCompensate);
+		}
+	}
+
+	// Create the new infinite constraint, re-expressing the child's transform keys into its space.
+	UTickableTransformConstraint* NewConstraint = CreateConstraint(InChild, InParent, InConstraintType, InOptions);
+	if (!NewConstraint)
+	{
+		return nullptr;
+	}
+
+	// Remove the sub-tick keys left at the old constraint boundaries.
+	CleanBoundaryCompensationKeys(InSequencer, NewConstraint, BoundaryFrames);
+	return NewConstraint;
 }
 }
 
@@ -255,18 +406,67 @@ void FConstraintCreationViewModel::CreateConstraintFromChildActor(AActor* InChil
 
 	const FControlRig_ConstraintCreationMainOptions& Options = OptionsObj->GetOptions();
 
-	// A child may only carry one constraint of a given type, so reject a second one and let the UI warn the user.
-	if (UTickableConstraint* ConflictingConstraint = CreationPrivate::FindConstraintOfType(InChildActor, Options.Type))
+	// Wrap the creation and the handoff keys in one transaction.
+	const FScopedTransaction Transaction(LOCTEXT("CreateConstraintWithHandoff", "Create Constraint"));
+
+	// Collect the child's existing same-type constraints before creating the new one.
+	TArray<TWeakObjectPtr<UTickableTransformConstraint>> ExistingConstraints;
+	CreationPrivate::FindConstraintsOfType(InChildActor, Options.Type, ExistingConstraints);
+
+	const TSharedPtr<ISequencer> Sequencer = ConstraintsUtils::GetSequencerChecked().Pin();
+
+	// For infinite creation, bake the existing same-type constraints out into the new constraint's space.
+	if (Sequencer && !ExistingConstraints.IsEmpty() && Options.SequencerOptions.CreationTime == ECreationTime::Infinite)
 	{
-		FDuplicateConstraintWarning Warning;
-		Warning.ChildLabel = FText::FromString(InChildActor->GetActorLabel());
-		Warning.ConstraintType = Options.Type;
-		Warning.ConflictingConstraint = ConflictingConstraint;
-		OnDuplicateConstraintAttemptedDelegate.Broadcast(Warning);
+		CreationPrivate::CreateInfiniteConstraintOverExisting(Sequencer, *InChildActor, Options.Parent, Options.Type, Options.SequencerOptions, ExistingConstraints);
 		return;
 	}
 
-	CreationPrivate::CreateConstraint(*InChildActor, Options.Parent, Options.Type, Options.SequencerOptions);
+	UTickableTransformConstraint* NewConstraint =
+		CreationPrivate::CreateConstraint(*InChildActor, Options.Parent, Options.Type, Options.SequencerOptions);
+	if (!NewConstraint)
+	{
+		return;
+	}
+
+	// Skip the handoff when there is no sequencer or no other same-type constraint.
+	if (!Sequencer || ExistingConstraints.IsEmpty())
+	{
+		return;
+	}
+
+	// Take the handoff frame from the new constraint's first active key, falling back to the current frame.
+	const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
+	const FFrameNumber CurrentFrame = Sequencer->GetLocalTime().ConvertTo(TickResolution).GetFrame();
+	const FFrameNumber HandoffFrame = CreationPrivate::FindActiveFrame(NewConstraint, Sequencer, TOptional<FFrameNumber>()).Get(CurrentFrame);
+
+	// Deactivate each existing constraint active at the handoff frame and record the earliest activation after it.
+	TOptional<FFrameNumber> NextActiveFrame;
+	for (const TWeakObjectPtr<UTickableTransformConstraint>& WeakExisting : ExistingConstraints)
+	{
+		UTickableTransformConstraint* Existing = WeakExisting.Get();
+		if (!Existing)
+		{
+			continue;
+		}
+
+		if (CreationPrivate::IsActiveAtFrame(Existing, Sequencer, HandoffFrame))
+		{
+			CreationPrivate::DeactivateConstraint(Sequencer, Existing, HandoffFrame);
+		}
+
+		const TOptional<FFrameNumber> ExistingNextActive = CreationPrivate::FindActiveFrame(Existing, Sequencer, TOptional<FFrameNumber>(HandoffFrame));
+		if (ExistingNextActive.IsSet() && (!NextActiveFrame.IsSet() || ExistingNextActive.GetValue() < NextActiveFrame.GetValue()))
+		{
+			NextActiveFrame = ExistingNextActive;
+		}
+	}
+
+	// Turn the new constraint off at the earliest activation of another same-type constraint.
+	if (NextActiveFrame.IsSet())
+	{
+		CreationPrivate::DeactivateConstraint(Sequencer, NewConstraint, NextActiveFrame.GetValue());
+	}
 }
 
 UControlRig_ConstraintCreationMainOptionsObject* FConstraintCreationViewModel::GetConstraintCreationOptions()
