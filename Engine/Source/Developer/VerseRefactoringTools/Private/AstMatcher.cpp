@@ -4,6 +4,7 @@
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
 #include "AstMatcher.h"
+#include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Semantics/SemanticProgram.h"
 
 
@@ -131,8 +132,55 @@ uLang::TOptional<FString> uLang::Matcher::GetNodeName(CAstNode& AstNode)
         {
             return {FunctionIdent->_Function.GetName().AsCString()};
         }
+        if (const CExprIdentifierOverloadedFunction* OverloadedFunctionIdent = CastNode<CExprIdentifierOverloadedFunction>(ExprNode))
+        {
+            return {OverloadedFunctionIdent->_Symbol.AsCString()};
+        }
+        if (const CExprIdentifierData* DataIdent = CastNode<CExprIdentifierData>(ExprNode))
+        {
+            return {DataIdent->_DataDefinition.GetName().AsCString()};
+        }
     }
     return {};
+}
+
+uLang::CExpressionBase* uLang::Matcher::GetCoercionArgument(CAstNode& AstNode)
+{
+    CExpressionBase* Expression = AstNode.AsExpression();
+    while (Expression)
+    {
+        const EAstNodeType NodeType = Expression->GetNodeType();
+        if (NodeType == EAstNodeType::Invoke_Type)
+        {
+            Expression = static_cast<CExprInvokeType*>(Expression)->_Argument.Get();
+        }
+        else if (NodeType == EAstNodeType::Invoke_NewPointer)
+        {
+            Expression = static_cast<CExprNewPointer*>(Expression)->_Value.Get();
+        }
+        else if (NodeType == EAstNodeType::Invoke_PointerToReference || NodeType == EAstNodeType::Invoke_ReferenceToValue)
+        {
+            Expression = static_cast<CExprUnaryOp*>(Expression)->Operand().Get();
+        }
+        else
+        {
+            return Expression;
+        }
+    }
+    return nullptr;
+}
+
+uLang::Matcher::FASTMatcher2 uLang::Matcher::IsVar()
+{
+    return FASTMatcher2([](CAstNode& AstNode, FMatcherFinder& Finder, const FMatch& CurMatch) -> FMatches
+        {
+            const CExprDataDefinition* DataDef = CastNode<CExprDataDefinition>(&AstNode);
+            if (DataDef && DataDef->_DataMember->IsVar())
+            {
+                return {CurMatch};
+            }
+            return FMatches{};
+        });
 }
 
 uLang::Matcher::FASTMatcher2 uLang::Matcher::HasName(const FString& Name)

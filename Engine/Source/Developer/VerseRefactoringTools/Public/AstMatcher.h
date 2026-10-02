@@ -420,6 +420,13 @@ AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 HasName(const FString& N
 
 AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 HasVersePath(const FString& Path);
 
+// The expression behind the wrappers semantic analysis adds around a value -- a type coercion, a `var`
+// initializer, pointer/reference plumbing -- or the node itself when it has none.
+AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API CExpressionBase* GetCoercionArgument(CAstNode& AstNode);
+
+// Matches a data definition declared `var`.
+AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 IsVar();
+
 AUTORTFM_DISABLE inline FASTMatcher2 HasSuperClass(CExprClassDefinition* SuperClassDefinition)
 {
     return FASTMatcher2([SuperClassDefinition](CAstNode& AstNode, FMatcherFinder& Finder, const FMatch& CurMatch) -> FMatches
@@ -472,6 +479,11 @@ AUTORTFM_DISABLE FASTMatcher2 Definition(ArgTypes&&... InArgs)
             if (const CExprIdentifierFunction* ThisFuncIdentifier = CastNode<CExprIdentifierFunction>(&AstNode))
             {
                 return ThisFuncIdentifier->_Function.GetAstNode();
+            }
+            if (const CExprIdentifierData* ThisDataIdentifier = CastNode<CExprIdentifierData>(&AstNode))
+            {
+                // Resolves through the prototype definition, so an instantiated class's member yields the field it came from.
+                return ThisDataIdentifier->_DataDefinition.GetAstNode();
             }
             return nullptr;
         }, std::forward<ArgTypes>(InArgs)...);
@@ -639,6 +651,37 @@ AUTORTFM_DISABLE FASTMatcher2 Arguments(ArgTypes&&... InArgs)
                     }
                 }
                 return {};
+            },
+        std::forward<ArgTypes>(InArgs)...);
+}
+
+// Delegates to each argument of an archetype instantiation `foo{A := x, B := y}`. Arguments handles invocations only.
+template <typename... ArgTypes>
+AUTORTFM_DISABLE FASTMatcher2 ArchetypeArguments(ArgTypes&&... InArgs)
+{
+    return Private::DelegateMatcher([](CAstNode& AstNode, FMatcherFinder& Finder) -> ::TArray<CAstNode*>
+            {
+                if (const CExprArchetypeInstantiation* Archetype = CastNode<CExprArchetypeInstantiation>(&AstNode))
+                {
+                    ::TArray<CAstNode*> Result;
+                    for (const TSRef<CExpressionBase>& Argument : Archetype->Arguments())
+                    {
+                        Result.Emplace(Argument.Get());
+                    }
+                    return Result;
+                }
+                return {};
+            },
+        std::forward<ArgTypes>(InArgs)...);
+}
+
+// Delegates to the expression behind the implicit wrappers (see GetCoercionArgument).
+template <typename... ArgTypes>
+AUTORTFM_DISABLE FASTMatcher2 CoercionArgument(ArgTypes&&... InArgs)
+{
+    return Private::DelegateMatcher([](CAstNode& AstNode, FMatcherFinder& Finder) -> CAstNode*
+            {
+                return GetCoercionArgument(AstNode);
             },
         std::forward<ArgTypes>(InArgs)...);
 }
