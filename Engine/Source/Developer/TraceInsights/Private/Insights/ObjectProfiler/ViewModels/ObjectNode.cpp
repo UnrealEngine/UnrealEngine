@@ -62,6 +62,7 @@ FObjectNode::FObjectNode(const FObjectNode& Clone)
 	, MatchedActors(Clone.MatchedActors)
 	, bIdentityMasked(Clone.bIdentityMasked)
 	, bIsOwnedByCurrentProject(Clone.bIsOwnedByCurrentProject)
+	, bIsPersistentLevelObject(Clone.bIsPersistentLevelObject)
 	, bIsSceneGraph(Clone.bIsSceneGraph)
 {
 }

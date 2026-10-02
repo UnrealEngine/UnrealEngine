@@ -122,6 +122,8 @@ public:
 	// IObjectProfilerSession
 	virtual bool IsHideObjectsExternalToProject() const override { return bHideObjectsExternalToProject; }
 	virtual void SetHideObjectsExternalToProject(bool bHide) override;
+	virtual bool IsShowOnlyPersistentLevelObjects() const override { return bShowOnlyPersistentLevelObjects; }
+	virtual void SetShowOnlyPersistentLevelObjects(bool bShowOnly) override;
 	virtual bool IsShowOnlySceneGraphObjects() const override { return bShowOnlySceneGraphObjects; }
 	virtual void SetShowOnlySceneGraphObjects(bool bShowOnly) override;
 	// End IObjectProfilerSession
@@ -146,6 +148,9 @@ protected:
 	virtual void UpdateBannerText() override;
 
 private:
+	void UpdatePersistentLevelObjects(TArray<TSharedPtr<FObjectNode>>& Nodes);
+	void UpdateSceneGraphObjects(TArray<TSharedPtr<FObjectNode>>& Nodes);
+
 	void UpdateAvailableSnapshots();
 	void ConstructSnapshotSelector(TSharedPtr<SHorizontalBox> Box);
 	void Snapshot_OnSelectionChanged(TSharedPtr<FObjectSnapshotInfo> InSnapshot, ESelectInfo::Type SelectInfo);
@@ -198,6 +203,7 @@ private:
 
 	bool bHideObjectsExternalToProject = false; // UEFN: hide objects whose matched asset is not under the user's currently-opened project mount points or who don't have a matching asset
 
+	bool bShowOnlyPersistentLevelObjects = false; // shows only the objects whose outer chain reaches the Persistent Level
 	bool bShowOnlySceneGraphObjects = false; // shows only the Scene Graph objects
 
 	bool bFilterByClassType = false;

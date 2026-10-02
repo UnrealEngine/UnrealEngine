@@ -18,6 +18,10 @@ public:
 	virtual void SetHideObjectsExternalToProject(bool bHide) = 0;
 	virtual bool IsHideObjectsExternalToProject() const = 0;
 
+	/** Toggle the "show only the objects living in the Persistent Level" tree-view filter. */
+	virtual void SetShowOnlyPersistentLevelObjects(bool bShowOnly) = 0;
+	virtual bool IsShowOnlyPersistentLevelObjects() const = 0;
+
 	/** Toggle the "show only the Verse Scene Graph objects" tree-view filter. */
 	virtual void SetShowOnlySceneGraphObjects(bool bShowOnly) = 0;
 	virtual bool IsShowOnlySceneGraphObjects() const = 0;

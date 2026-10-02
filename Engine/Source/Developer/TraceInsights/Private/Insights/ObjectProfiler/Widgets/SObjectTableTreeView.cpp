@@ -666,6 +666,24 @@ void SObjectTableTreeView::SetHideObjectsExternalToProject(bool bHide)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SObjectTableTreeView::SetShowOnlyPersistentLevelObjects(bool bShowOnly)
+{
+	if (bShowOnlyPersistentLevelObjects != bShowOnly)
+	{
+		bShowOnlyPersistentLevelObjects = bShowOnly;
+		if (bShowOnlyPersistentLevelObjects)
+		{
+			bHideObjectsExternalToProject = false;
+			bHideObjectsWithZeroReferencingActors = false;
+			bHideSubObjects = false;
+		}
+
+		OnNodeFilteringChanged();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SObjectTableTreeView::SetShowOnlySceneGraphObjects(bool bShowOnly)
 {
 	if (bShowOnlySceneGraphObjects != bShowOnly)
@@ -706,7 +724,7 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 				FCanExecuteAction::CreateLambda(
 					[this]() -> bool
 					{
-						return !bShowOnlySceneGraphObjects;
+						return !bShowOnlyPersistentLevelObjects && !bShowOnlySceneGraphObjects;
 					}),
 				FIsActionChecked::CreateLambda(
 					[this]() -> bool
@@ -924,6 +942,25 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 	}
 
 	MenuBuilder.AddMenuSeparator();
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ShowOnlyPersistentLevelObjects", "Show only the Persistent Level objects"),
+		LOCTEXT("ShowOnlyPersistentLevelObjects_TT", "Shows only the objects that live in the Persistent Level package. Objects from other packages are excluded."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda(
+				[this]
+				{
+					SetShowOnlyPersistentLevelObjects(!bShowOnlyPersistentLevelObjects);
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda(
+				[this]() -> bool
+				{
+					return bShowOnlyPersistentLevelObjects;
+				})),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton);
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("ShowOnlySceneGraphObjects", "Show only the Scene Graph objects"),
@@ -1159,8 +1196,8 @@ void SObjectTableTreeView::PostApplyAssetsViewPreset()
 		bHideObjectsWithLowTotalImpact = false;
 
 		bHidePackages = true;
-		// Must not undo the value set by Scene Graph filtering
-		if (!bShowOnlySceneGraphObjects)
+		// Must not undo the value set by Scene Graph or Persistent Level filtering
+		if (!bShowOnlyPersistentLevelObjects && !bShowOnlySceneGraphObjects)
 		{
 			bHideSubObjects = true;
 		}
@@ -1371,58 +1408,13 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 					}
 
 					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_SetIsPersistentLevelObject);
+						UpdatePersistentLevelObjects(ObjectNodes);
+					}
+
+					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_SetIsSceneGraph);
-
-						TArray<uint32, TInlineAllocator<16>> VisitedClassIds;
-						TMap<uint32, bool> IsSceneGraphByClassId;
-
-						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
-						{
-							constexpr int32 MaxParentChainLength = 32;
-							if (!NodePtr.IsValid())
-							{
-								continue;
-							}
-
-							VisitedClassIds.Reset();
-							bool bIsSceneGraph = false;
-							uint32 CurrentId = NodePtr->GetClassId();
-
-							while (CurrentId != FObjectNode::InvalidObjectId && (VisitedClassIds.Num() < MaxParentChainLength))
-							{
-								// Check if we've seen this class before.
-								if (const bool* bSeen = IsSceneGraphByClassId.Find(CurrentId))
-								{
-									bIsSceneGraph = *bSeen;
-									break;
-								}
-
-								const TSharedPtr<FObjectNode> ClassNode = GetObjectNode(CurrentId);
-								if (!ClassNode.IsValid())
-								{
-									break;
-								}
-
-								VisitedClassIds.Add(CurrentId);
-
-								const FString& ClassPath = ClassNode->GetObjectPath();
-								if (ClassPath == TEXT("/Script/Entity.BaseEntity") || ClassPath == TEXT("/Script/Entity.BaseComponent"))
-								{
-									bIsSceneGraph = true;
-									break;
-								}
-
-								// Go up the chain
-								CurrentId = ClassNode->Is<FStructObjectNode>() ? ClassNode->As<FStructObjectNode>().GetSuperId() : FObjectNode::InvalidObjectId;
-							}
-
-							for (const uint32 Id : VisitedClassIds)
-							{
-								IsSceneGraphByClassId.Add(Id, bIsSceneGraph);
-							}
-
-							NodePtr->SetIsSceneGraph(bIsSceneGraph);
-						}
+						UpdateSceneGraphObjects(ObjectNodes);
 					}
 
 					TSharedPtr<IAssetInfoProvider> AssetInfoProvider = WeakAssetInfoProvider.Pin();
@@ -1653,6 +1645,118 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 		}
 	}
 }
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::UpdatePersistentLevelObjects(TArray<TSharedPtr<FObjectNode>>& Nodes)
+{
+	TArray<uint32, TInlineAllocator<16>> VisitedObjectIds;
+	TMap<uint32, bool> IsPersistentLevelObjectByObjectId;
+
+	for (TSharedPtr<FObjectNode>& NodePtr : Nodes)
+	{
+		constexpr int32 MaxOuterChainLength = 32;
+		if (!NodePtr.IsValid())
+		{
+			continue;
+		}
+
+		VisitedObjectIds.Reset();
+		bool bIsPersistentLevelObject = false;
+		uint32 CurrentId = NodePtr->GetObjectId();
+
+		while (CurrentId != FObjectNode::InvalidObjectId && (VisitedObjectIds.Num() < MaxOuterChainLength))
+		{
+			// Check if we've seen this object before.
+			if (const bool* bSeen = IsPersistentLevelObjectByObjectId.Find(CurrentId))
+			{
+				bIsPersistentLevelObject = *bSeen;
+				break;
+			}
+
+			const TSharedPtr<FObjectNode> ObjectNode = GetObjectNode(CurrentId);
+			if (!ObjectNode.IsValid())
+			{
+				break;
+			}
+
+			const TCHAR* ObjectName = ObjectNode->GetObjectName();
+			if (ObjectName && FCString::Strcmp(ObjectName, TEXT("PersistentLevel")) == 0)
+			{
+				// Ignore this object if it's exactly a 'PersistentLevel' Object
+				bIsPersistentLevelObject = !VisitedObjectIds.IsEmpty();
+				break;
+			}
+
+			VisitedObjectIds.Add(CurrentId);
+
+			// Go up the chain
+			CurrentId = ObjectNode->GetOuterId();
+		}
+
+		for (const uint32 Id : VisitedObjectIds)
+		{
+			IsPersistentLevelObjectByObjectId.Add(Id, bIsPersistentLevelObject);
+		}
+
+		NodePtr->SetIsPersistentLevelObject(bIsPersistentLevelObject);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::UpdateSceneGraphObjects(TArray<TSharedPtr<FObjectNode>>& Nodes)
+{
+	TArray<uint32, TInlineAllocator<16>> VisitedClassIds;
+	TMap<uint32, bool> IsSceneGraphByClassId;
+
+	for (TSharedPtr<FObjectNode>& NodePtr : Nodes)
+	{
+		constexpr int32 MaxParentChainLength = 32;
+		if (!NodePtr.IsValid())
+		{
+			continue;
+		}
+
+		VisitedClassIds.Reset();
+		bool bIsSceneGraph = false;
+		uint32 CurrentId = NodePtr->GetClassId();
+
+		while (CurrentId != FObjectNode::InvalidObjectId && (VisitedClassIds.Num() < MaxParentChainLength))
+		{
+			// Check if we've seen this class before.
+			if (const bool* bSeen = IsSceneGraphByClassId.Find(CurrentId))
+			{
+				bIsSceneGraph = *bSeen;
+				break;
+			}
+
+			const TSharedPtr<FObjectNode> ClassNode = GetObjectNode(CurrentId);
+			if (!ClassNode.IsValid())
+			{
+				break;
+			}
+
+			VisitedClassIds.Add(CurrentId);
+
+			const FString& ClassPath = ClassNode->GetObjectPath();
+			if (ClassPath == TEXT("/Script/Entity.BaseEntity") || ClassPath == TEXT("/Script/Entity.BaseComponent"))
+			{
+				bIsSceneGraph = true;
+				break;
+			}
+
+			// Go up the chain
+			CurrentId = ClassNode->Is<FStructObjectNode>() ? ClassNode->As<FStructObjectNode>().GetSuperId() : FObjectNode::InvalidObjectId;
+		}
+
+		for (const uint32 Id : VisitedClassIds)
+		{
+			IsSceneGraphByClassId.Add(Id, bIsSceneGraph);
+		}
+
+		NodePtr->SetIsSceneGraph(bIsSceneGraph);
+	}
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1697,6 +1801,7 @@ bool SObjectTableTreeView::HasCustomNodeFilter() const
 		|| bHidePackages
 		|| bHideSubObjects
 		|| bHideObjectsExternalToProject
+		|| bShowOnlyPersistentLevelObjects
 		|| bShowOnlySceneGraphObjects;
 }
 
@@ -1707,6 +1812,11 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 	if (InNode.Is<FObjectNode>())
 	{
 		const FObjectNode& ObjectNode = InNode.As<FObjectNode>();
+
+		if (bShowOnlyPersistentLevelObjects && !ObjectNode.IsPersistentLevelObject())
+		{
+			return false;
+		}
 
 		if (bShowOnlySceneGraphObjects && !ObjectNode.IsSceneGraph())
 		{
@@ -1851,6 +1961,11 @@ void SObjectTableTreeView::UpdateBannerText()
 		if (bShowOnlySceneGraphObjects)
 		{
 			TreeViewBannerText = LOCTEXT("NoSceneGraphObjectsFound", "No Scene Graph objects found. Uncheck 'Show only the Scene Graph objects' in the Filters menu.");
+			return;
+		}
+		if (bShowOnlyPersistentLevelObjects)
+		{
+			TreeViewBannerText = LOCTEXT("NoPersistentLevelObjectsFound", "No Persistent Level objects found. Uncheck 'Show only the Persistent Level objects' in the Filters menu.");
 			return;
 		}
 	}

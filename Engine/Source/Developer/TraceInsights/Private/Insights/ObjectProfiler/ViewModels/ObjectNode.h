@@ -140,6 +140,9 @@ public:
 	bool IsOwnedByCurrentProject() const { return bIsOwnedByCurrentProject; }
 	void SetOwnedByCurrentProject(bool bInOwnedByCurrentProject) { bIsOwnedByCurrentProject = bInOwnedByCurrentProject; }
 
+	bool IsPersistentLevelObject() const { return bIsPersistentLevelObject; }
+	void SetIsPersistentLevelObject(bool bInIsPersistentLevelObject) { bIsPersistentLevelObject = bInIsPersistentLevelObject; }
+
 	bool IsSceneGraph() const { return bIsSceneGraph; }
 	void SetIsSceneGraph(bool bInIsSceneGraph) { bIsSceneGraph = bInIsSceneGraph; }
 
@@ -201,6 +204,7 @@ private:
 
 	bool bIdentityMasked = false;
 	bool bIsOwnedByCurrentProject = false;
+	bool bIsPersistentLevelObject = false;
 	bool bIsSceneGraph = false;
 };
 
