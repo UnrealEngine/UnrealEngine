@@ -22,17 +22,6 @@ namespace ASDTool
 {
 
 //--------------------------------------------------------------------------------------------------
-// Shared helpers
-//--------------------------------------------------------------------------------------------------
-
-/** Return the stable per-job temp directory, separated by backend. */
-static FString MakeTransientDir(const FCompileOptions& Options, const ASDCore::FASDCompileJobItem& Job, const TCHAR* BackendName)
-{
-	checkf(!Options.TempRoot.IsEmpty() && Options.JobIndex != INDEX_NONE, TEXT("Compile temp options were not initialized"));
-	return ASDTool::MakeCompileJobTempDirectory(Options.TempRoot, Job.AdapterFamily, Job.ABI, Options.JobIndex, BackendName);
-}
-
-//--------------------------------------------------------------------------------------------------
 // Exe -- out-of-process fallback/debug path.
 //--------------------------------------------------------------------------------------------------
 static TArray<FPSDBEntry> CompileExe(
@@ -53,7 +42,7 @@ static TArray<FPSDBEntry> CompileExe(
 		return Compiled;
 	}
 
-	const FString TempDir  = MakeTransientDir(Options, Job, TEXT("exe"));
+	const FString TempDir  = MakeCompileTempDirectory(Options, Job, TEXT("exe"));
 	const FString TempSODB = TempDir / TEXT("misses.sodb");
 	const FString TempPSDB = TempDir / TEXT("misses.psdb");
 	IFileManager::Get().MakeDirectory(*TempDir, /*Tree=*/true);
@@ -524,8 +513,9 @@ static FCompileDispatchResult CompilePerProcess(
 	Result.Report.NumRequested = MissIndices.Num();
 	using namespace PerProcess;
 
-	const int32 NumWorkers = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
 	const int32 TotalPSOs  = MissIndices.Num();
+	// Every worker loads the IHV plugin, so workers beyond the PSO count are pure startup cost.
+	const int32 NumWorkers = FMath::Min(FPlatformMisc::NumberOfCoresIncludingHyperthreads(), TotalPSOs);
 
 	if (TotalPSOs == 0)
 	{
@@ -542,7 +532,7 @@ static FCompileDispatchResult CompilePerProcess(
 		return Result;
 	}
 
-	const FString TempBaseDir = MakeTransientDir(Options, Job, TEXT("local"));
+	const FString TempBaseDir = MakeCompileTempDirectory(Options, Job, TEXT("local"));
 	IFileManager::Get().MakeDirectory(*TempBaseDir, /*Tree=*/true);
 	bool bPreserveTempDir = false;
 	ON_SCOPE_EXIT
@@ -692,7 +682,7 @@ FCompileDispatchResult CompileLocal(
 
 	// Persist a report on every path, including setup failures and successful zero-work dispatches.
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Job.OutputPath), true);
-	if (!WriteCompileReport(Job.OutputPath + TEXT(".report.json"), Result.Report))
+	if (!WriteCompileReport(MakeCompileReportPath(Job.OutputPath, Options.PassName), Result.Report))
 	{
 		MarkCompileReportFatal(Result.Report, TEXT("report"), TEXT("Failed to write required local compile report"));
 		Result.Entries.Reset();

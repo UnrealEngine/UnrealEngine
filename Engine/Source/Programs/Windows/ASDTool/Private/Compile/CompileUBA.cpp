@@ -92,7 +92,7 @@ struct FUbaBatch
 struct FUbaDispatchState
 {
 	FString TempDir;
-	FString OutputPath;
+	FString ReportPath;
 	FString RequestId;
 	FString Error;
 	int32 NumRequested = 0;
@@ -305,7 +305,7 @@ static FCompileDispatchResult CollectUbaResults(FUbaDispatchState& State)
 		Result.ShardPSDBBytes.Reset();
 		Result.ShardPSDBPaths.Reset();
 	}
-	if (!WriteCompileReport(State.OutputPath + TEXT(".report.json"), Result.Report))
+	if (!WriteCompileReport(State.ReportPath, Result.Report))
 	{
 		MarkFatal(Result, TEXT("report"), TEXT("Could not write required aggregate compile report"));
 	}
@@ -317,18 +317,18 @@ static FCompileDispatchResult CollectUbaResults(FUbaDispatchState& State)
 UE::Tasks::TTask<FCompileDispatchResult> CompileUBA(IDistributedBuildController& Controller,
 	const TArray<FSODBEntry>& SODBEntries, TConstArrayView<int32> IndicesToCompile,
 	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& Common,
-	const FUbaCompileOptions& Options, const FSharedSODBSplit& SharedSplit)
+	const FCompileOptions& Options, const FSharedSODBSplit& SharedSplit)
 {
 	// Dispatch only: batch preparation, request serialization and enqueue. The compile itself runs
 	// remotely and is accounted for under CompileUBA_Collect, which waits on the batch results.
 	TRACE_CPUPROFILER_EVENT_SCOPE(CompileUBA_Submit);
 	TSharedRef<FUbaDispatchState, ESPMode::ThreadSafe> State = MakeShared<FUbaDispatchState, ESPMode::ThreadSafe>();
 	State->RequestId = FGuid::NewGuid().ToString(EGuidFormats::Digits);
-	State->OutputPath = Job.OutputPath;
+	State->ReportPath = MakeCompileReportPath(Job.OutputPath, Options.PassName);
 	State->NumRequested = IndicesToCompile.Num();
 	State->bShardsInMemory = Options.bShardsInMemory;
 	// Transient shards stay under the run-owned Temp root and the per-job backend leaf.
-	State->TempDir = ASDTool::MakeCompileJobTempDirectory(Options.TempRoot, Job.AdapterFamily, Job.ABI, Options.JobIndex, TEXT("uba"));
+	State->TempDir = MakeCompileTempDirectory(Options, Job, TEXT("uba"));
 	if (!Controller.SupportsVirtualFiles())
 	{
 		State->Error = TEXT("UBA compilation requires virtual file support");

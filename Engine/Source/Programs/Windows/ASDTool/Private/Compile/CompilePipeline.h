@@ -95,20 +95,27 @@ IDistributedBuildController* AcquireUbaController(FString& OutError);
 void ReportProfileVersionMismatch(uint64 ShardVersion, uint64 ExpectedVersion, const FString& ShardPath);
 bool HasProfileVersionMismatch();
 
+/** Options for one compile dispatch, shared by the local and UBA paths. */
 struct FCompileOptions
 {
+	FString TempRoot;
+	int32 JobIndex = INDEX_NONE;
+	// Separates concurrent passes' temp directories and reports. Empty selects the primary pass.
+	FString PassName;
+
+	// Local only. UBA checks the profile version when merging shards.
 	uint64 ExpectedProfileVersion = 0;
 	ECompileBackend Backend = ECompileBackend::InProcess;
-	FString TempRoot;
-	int32 JobIndex = INDEX_NONE;
+
+	// UBA only.
+	bool bShardsInMemory = true;
 };
 
-struct FUbaCompileOptions
-{
-	bool bShardsInMemory = true;
-	FString TempRoot;
-	int32 JobIndex = INDEX_NONE;
-};
+/** Per-job, per-pass temp directory for a compile backend under the run-owned temp root. */
+FString MakeCompileTempDirectory(const FCompileOptions& Options, const ASDCore::FASDCompileJobItem& Job, const TCHAR* BackendName);
+
+/** Per-pass report path, separate from the authoritative merged job report. */
+FString MakeCompileReportPath(const FString& OutputPath, const FString& PassName = FString());
 
 FCompileDispatchResult CompileLocal(
 	const TArray<FSODBEntry>&              SODBEntries,
@@ -123,7 +130,7 @@ UE::Tasks::TTask<FCompileDispatchResult> CompileUBA(
 	TConstArrayView<int32>                 IndicesToCompile,
 	const ASDCore::FASDCompileJobItem&     Job,
 	const ASDCore::FApplicationDesc&       Common,
-	const FUbaCompileOptions&              Options,
+	const FCompileOptions&                 Options,
 	const FSharedSODBSplit&                SharedSplit);
 
 } // namespace ASDTool

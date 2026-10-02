@@ -56,6 +56,19 @@ void MarkCompileReportFatal(FCompileReport& Report, const FString& Stage, const 
 	Report.Error += Error;
 }
 
+FString MakeCompileTempDirectory(const FCompileOptions& Options, const ASDCore::FASDCompileJobItem& Job, const TCHAR* BackendName)
+{
+	checkf(!Options.TempRoot.IsEmpty() && Options.JobIndex != INDEX_NONE, TEXT("Compile temp options were not initialized"));
+	const FString BackendLeaf = Options.PassName.IsEmpty() ? FString(BackendName) : FString(BackendName) + TEXT("_") + Options.PassName;
+	return MakeCompileJobTempDirectory(Options.TempRoot, Job.AdapterFamily, Job.ABI, Options.JobIndex, *BackendLeaf);
+}
+
+FString MakeCompileReportPath(const FString& OutputPath, const FString& PassName)
+{
+	const FString ReportPass = PassName.IsEmpty() ? TEXT("primary") : PassName;
+	return OutputPath + TEXT(".") + ReportPass + TEXT(".report.json");
+}
+
 void ReportProfileVersionMismatch(uint64 ShardVersion, uint64 ExpectedVersion, const FString& ShardPath)
 {
 	UE_LOGF(LogASDTool, Error,
@@ -126,6 +139,8 @@ struct FCompilePlan
 {
 	// Hit-only cache keys for LaunchFetch.
 	TArray<UE::DerivedData::FCacheKey>              CachedKeys;
+	// Shared SODB entry index for each CachedKeys element.
+	TArray<int32>                                   HitIndices;
 	// 8-byte SODB key -> cache key for the misses. Lets us recover the cache key for any
 	// compiled entry by looking up its GroupKey prefix when building DDC puts.
 	TMap<TArray<uint8>, UE::DerivedData::FCacheKey> MissSodbKeyToCacheKey;
@@ -135,6 +150,18 @@ struct FCompilePlan
 	int32 NumHits       = 0;
 	int32 NumMisses     = 0;
 	bool  bCacheEnabled = false;
+};
+
+/** Decoded cache hits plus the hits that must be compiled because their fetch or decode failed. */
+struct FFetchResult
+{
+	TArray<FPSDBEntry> Entries;
+	// Shared SODB entry indices of confirmed hits that were not decoded, for any reason.
+	TArray<int32> RecoveryIndices;
+	int32 NumCanceled     = 0;
+	int32 NumFailed       = 0; // Non-Ok responses other than cancellation, including evictions after the existence query.
+	int32 NumDecodeFailed = 0;
+	bool  bTimedOut       = false;
 };
 
 /** Updated by potentially concurrent DDC callbacks; read after PutOwner.Wait(). */
@@ -167,8 +194,13 @@ struct FJobState
 	FString UbaTempDir;
 
 	// Merge consumes the decoded cache hits and compile result after both tasks complete.
-	UE::Tasks::TTask<TArray<FPSDBEntry>> FetchTask;
+	UE::Tasks::TTask<FFetchResult> FetchTask;
 	UE::Tasks::TTask<FCompileDispatchResult> CompileTask;
+
+	// Compile of the hits that were not fetched or decoded. Invalid when there was nothing to recover.
+	UE::Tasks::TTask<FCompileDispatchResult> RecoveryCompileTask;
+	TArray<int32> RecoveryIndices;
+	FString RecoveryUbaTempDir;
 
 	// Phase A exists: ExistsTask completes when hits/misses are split and CompileTask launched.
 	// The FRequestOwner lives on the waiter thread (same shape as LaunchFetch), not here.
@@ -209,12 +241,14 @@ struct FJobState
 	FCompileReport Report;
 	bool   bValidateCompileReport = true;
 	int32  NumDecoded   = 0;       // Successfully decoded cache entries.
+	int32  NumRecovered = 0;       // Hits that were not decoded and were accounted for by the recovery compile.
 	int32  NumWritten   = 0;
 	int32  NumTransientFailed = 0; // CompilerFailure outcomes with transient HRESULTs.
 	int32  NumDeterministicOmitted = 0; // MalformedInput and non-transient CompilerFailure; unsupported counted separately.
 	double SubmitTime     = 0.0;   // compile dispatch origin (after exists)
 	double FetchSeconds   = 0.0;   // LaunchFetch kick -> fetch complete (wall)
-	double CompileSeconds = 0.0;   // dispatch -> compile complete (wall, includes dispatcher queue time)
+	double CompileSeconds = 0.0;   // primary dispatch -> compile complete (wall, includes dispatcher queue time)
+	double RecoverySeconds = 0.0;  // recovery dispatch -> compile complete (wall, may overlap primary)
 	double MergeSeconds    = 0.0;  // in-memory SQLite serialize
 	double CompressSeconds = 0.0;  // Kraken only; 0 when -NoCompress
 	double WriteSeconds    = 0.0;  // disk write + hash of the published file
@@ -576,6 +610,8 @@ static void FinishExistenceCheck(
 	TArray<UE::DerivedData::FCacheKey> AllKeys = MoveTemp(S.ExistsKeys);
 	Plan.CachedKeys.Reset();
 	Plan.CachedKeys.Reserve(Plan.NumHits);
+	Plan.HitIndices.Reset();
+	Plan.HitIndices.Reserve(Plan.NumHits);
 	Plan.IndicesToCompile.Reserve(Plan.NumMisses);
 	Plan.MissSodbKeyToCacheKey.Reserve(Plan.NumMisses);
 	for (int32 i = 0; i < SODBEntries.Num(); ++i)
@@ -583,6 +619,7 @@ static void FinishExistenceCheck(
 		if (S.ExistsIsHit[i])
 		{
 			Plan.CachedKeys.Add(AllKeys[i]);
+			Plan.HitIndices.Add(i);
 		}
 		else
 		{
@@ -615,51 +652,79 @@ static FPSDBMetadata BuildJobMetadata(
 
 /** Fetch and decode the plan's cache hits. A dedicated thread polls the request owner,
  *  requests cancellation after five minutes, and drains callbacks before completing the task.
- *  Failed downloads or decodes are omitted from the result. */
-static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan)
+ *  Hits that are not decoded for any reason are returned in RecoveryIndices. */
+static UE::Tasks::TTask<FFetchResult> LaunchFetch(const FCompilePlan& Plan)
 {
 	using namespace UE::DerivedData;
 	using namespace UE::Tasks;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_FetchKick);
-	ICache* Cache = Plan.CachedKeys.IsEmpty() ? nullptr : TryGetCache();
+	if (Plan.CachedKeys.IsEmpty())
+	{
+		return MakeCompletedTask<FFetchResult>();
+	}
+	check(Plan.HitIndices.Num() == Plan.CachedKeys.Num());
+
+	ICache* Cache = TryGetCache();
 	if (!Cache)
 	{
-		return MakeCompletedTask<TArray<FPSDBEntry>>();
+		UE_LOGF(LogASDTool, Warning, "  DDC: cache unavailable for fetch -- %d hit(s) will be compiled", Plan.CachedKeys.Num());
+		FFetchResult Result;
+		Result.RecoveryIndices = Plan.HitIndices;
+		return MakeCompletedTask<FFetchResult>(MoveTemp(Result));
 	}
 
 	TArray<FCacheGetRequest> Requests;
 	Requests.Reserve(Plan.CachedKeys.Num());
-	for (const FCacheKey& Key : Plan.CachedKeys)
+	for (int32 KeyIndex = 0; KeyIndex < Plan.CachedKeys.Num(); ++KeyIndex)
 	{
 		FCacheGetRequest R;
-		R.Name   = TEXTVIEW("ASDPSDB.Get");
-		R.Key    = Key;
-		R.Policy = FCacheRecordPolicy(ECachePolicy::Default);
+		R.Name     = TEXTVIEW("ASDPSDB.Get");
+		R.Key      = Plan.CachedKeys[KeyIndex];
+		R.Policy   = FCacheRecordPolicy(ECachePolicy::Default);
+		R.UserData = uint64(KeyIndex);
 		Requests.Add(MoveTemp(R));
 	}
 
-	// Shared between the response callbacks (DDC threads) and the finalizer task.
+	// Shared between the response callbacks (DDC threads), the waiter thread and the finalizer task.
 	struct FFetchState
 	{
 		FCriticalSection   Lock;
 		TArray<FPSDBEntry> Decoded;
+		TArray<bool>       bDecoded; // Indexed like CachedKeys; written under Lock.
+		std::atomic<int32> NumCanceled{0};
+		std::atomic<int32> NumFailed{0};
+		std::atomic<int32> NumDecodeFailed{0};
+		std::atomic<bool>  bTimedOut{false};
 	};
 	TSharedRef<FFetchState, ESPMode::ThreadSafe> State = MakeShared<FFetchState, ESPMode::ThreadSafe>();
+	State->bDecoded.SetNumZeroed(Plan.CachedKeys.Num());
 
 	TUniquePtr<FRequestOwner> Owner = MakeUnique<FRequestOwner>(EPriority::Normal);
 	Cache->Get(Requests, *Owner, [State](FCacheGetResponse&& Response)
 	{
+		// Failures are counted rather than logged per entry. The merge logs one summary per job and
+		// compiles every hit that was not decoded.
+		if (Response.Status == EStatus::Canceled)
+		{
+			State->NumCanceled.fetch_add(1, std::memory_order_relaxed);
+			return;
+		}
 		if (Response.Status != EStatus::Ok)
 		{
-			// TOCTOU: a confirmed hit may be evicted before Get completes, leaving the PSDB short.
-			UE_LOGF(LogASDTool, Warning, "DDC: Get failed for a confirmed hit (TOCTOU eviction); entry will be absent from this PSDB");
+			State->NumFailed.fetch_add(1, std::memory_order_relaxed);
 			return;
 		}
 		FPSDBEntry Pso;
-		if (DecodeCacheRecord(Response.Record, Pso))
+		if (!DecodeCacheRecord(Response.Record, Pso))
 		{
-			FScopeLock SL(&State->Lock);
+			State->NumDecodeFailed.fetch_add(1, std::memory_order_relaxed);
+			return;
+		}
+		FScopeLock SL(&State->Lock);
+		if (Response.UserData < uint64(State->bDecoded.Num()) && !State->bDecoded[int32(Response.UserData)])
+		{
+			State->bDecoded[int32(Response.UserData)] = true;
 			State->Decoded.Add(MoveTemp(Pso));
 		}
 	});
@@ -668,7 +733,7 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan
 	// Cancellation drains outstanding requests; the deadline is not a hard time bound.
 	FTaskEvent FetchDone{ UE_SOURCE_LOCATION };
 	constexpr double FetchTimeoutSec = 5.0 * 60.0;
-	Async(EAsyncExecution::Thread, [Owner = MoveTemp(Owner), FetchDone, FetchTimeoutSec]() mutable
+	Async(EAsyncExecution::Thread, [Owner = MoveTemp(Owner), State, FetchDone, FetchTimeoutSec]() mutable
 	{
 		ON_SCOPE_EXIT
 		{
@@ -686,15 +751,29 @@ static UE::Tasks::TTask<TArray<FPSDBEntry>> LaunchFetch(const FCompilePlan& Plan
 		{
 			// Deadline elapsed before all requests completed -- cancel and drain so callbacks
 			// don't fire into a freed State after this thread exits.
-			UE_LOGF(LogASDTool, Error, "DDC fetch timed out after %.0f s -- cancelling and continuing with partial results", FetchTimeoutSec);
+			UE_LOGF(LogASDTool, Warning, "DDC fetch timed out after %.0f s -- cancelling; hits not fetched yet will be compiled", FetchTimeoutSec);
+			State->bTimedOut.store(true, std::memory_order_relaxed);
 			Owner->Cancel();
 			Owner->Wait();
 		}
 	});
 
-	return Launch(UE_SOURCE_LOCATION, [State]() mutable
+	return Launch(UE_SOURCE_LOCATION, [State, HitIndices = Plan.HitIndices]() mutable
 	{
-		return MoveTemp(State->Decoded);
+		FFetchResult Result;
+		Result.Entries = MoveTemp(State->Decoded);
+		for (int32 KeyIndex = 0; KeyIndex < HitIndices.Num(); ++KeyIndex)
+		{
+			if (!State->bDecoded[KeyIndex])
+			{
+				Result.RecoveryIndices.Add(HitIndices[KeyIndex]);
+			}
+		}
+		Result.NumCanceled = State->NumCanceled.load(std::memory_order_relaxed);
+		Result.NumFailed = State->NumFailed.load(std::memory_order_relaxed);
+		Result.NumDecodeFailed = State->NumDecodeFailed.load(std::memory_order_relaxed);
+		Result.bTimedOut = State->bTimedOut.load(std::memory_order_relaxed);
+		return Result;
 	}, FetchDone);
 }
 
@@ -842,13 +921,14 @@ static bool ValidateShardMetadata(const FPSDBMetadata& Actual, const FPSDBMetada
 
 static bool ValidateCompiledEntries(
 	const FJobState& S,
+	TConstArrayView<int32> RequestedIndices,
 	const FCompileReport& Report,
 	const TArray<FPSDBEntry>& Entries,
 	FString& OutError)
 {
 	TArray<FString> RequestedKeys;
 	TSet<FString> RemainingKeys;
-	for (int32 Index : S.Plan.IndicesToCompile)
+	for (int32 Index : RequestedIndices)
 	{
 		const FString Key = GroupKeyToString((*S.SODBEntries)[Index].Key);
 		if (RemainingKeys.Contains(Key))
@@ -900,26 +980,19 @@ static bool ValidateCompiledEntries(
 	return true;
 }
 
-static void MergeAndSerializeJob(
-	FJobState&                       S,
-	UE::DerivedData::FRequestOwner&  PutOwner,
-	FCriticalSection&                PutLock)
+/** Read a dispatch result's entries from whichever representation it uses. Shard read or identity
+ *  failures mark the result's report fatal. */
+static void CollectCompiledEntries(
+	const FJobState&        S,
+	FCompileDispatchResult& CompileResult,
+	TArray<FPSDBEntry>&     OutEntries)
 {
-	using namespace UE::DerivedData;
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(MergeAndSerializeJob);
-	const double MergeStart = FPlatformTime::Seconds();
-	const FASDCompileJobItem& Job = *S.Job;
-
-	TArray<FPSDBEntry> CachedEntries = MoveTemp(S.FetchTask.GetResult());
-	FCompileDispatchResult CompileResult = MoveTemp(S.CompileTask.GetResult());
-	S.UbaTempDir = MoveTemp(CompileResult.UbaTempDir);
-
 	const int32 NumRepresentations = int32(!CompileResult.Entries.IsEmpty())
 		+ int32(!CompileResult.ShardPSDBBytes.IsEmpty()) + int32(!CompileResult.ShardPSDBPaths.IsEmpty());
 	checkf(NumRepresentations <= 1, TEXT("Compile dispatch must return only one result representation"));
 
-	TArray<FPSDBEntry> CompiledEntries = MoveTemp(CompileResult.Entries);
+	TArray<FPSDBEntry>& CompiledEntries = OutEntries;
+	CompiledEntries = MoveTemp(CompileResult.Entries);
 	if (!CompileResult.ShardPSDBBytes.IsEmpty())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MergeReadMemoryShards);
@@ -967,37 +1040,119 @@ static void MergeAndSerializeJob(
 			CompiledEntries.Append(MoveTemp(ShardEntries));
 		}
 	}
+}
+
+/** Fold the recovery compile's report into the primary report. A fatal recovery makes the job fatal. */
+static void AppendRecoveryReport(FCompileReport& Report, const FCompileReport& RecoveryReport)
+{
+	Report.NumRequested += RecoveryReport.NumRequested;
+	Report.NumSucceeded += RecoveryReport.NumSucceeded;
+	Report.NumFailed += RecoveryReport.NumFailed;
+	Report.NumSkippedUnsupported += RecoveryReport.NumSkippedUnsupported;
+	Report.Outcomes.Append(RecoveryReport.Outcomes);
+	if (RecoveryReport.bFatal)
+	{
+		MarkCompileReportFatal(Report, TEXT("recovery_") + RecoveryReport.FatalStage, RecoveryReport.Error);
+	}
+}
+
+static void MergeAndSerializeJob(
+	FJobState&                       S,
+	UE::DerivedData::FRequestOwner&  PutOwner,
+	FCriticalSection&                PutLock)
+{
+	using namespace UE::DerivedData;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(MergeAndSerializeJob);
+	const double MergeStart = FPlatformTime::Seconds();
+	const FASDCompileJobItem& Job = *S.Job;
+
+	FFetchResult FetchResult = MoveTemp(S.FetchTask.GetResult());
+	TArray<FPSDBEntry> CachedEntries = MoveTemp(FetchResult.Entries);
+	FCompileDispatchResult CompileResult = MoveTemp(S.CompileTask.GetResult());
+	S.UbaTempDir = MoveTemp(CompileResult.UbaTempDir);
+
+	TArray<FPSDBEntry> CompiledEntries;
+	CollectCompiledEntries(S, CompileResult, CompiledEntries);
 
 	FString ValidationError;
-	if (!CompileResult.Report.bFatal && !ValidateCompiledEntries(S, CompileResult.Report, CompiledEntries, ValidationError))
+	if (!CompileResult.Report.bFatal && !ValidateCompiledEntries(S, S.Plan.IndicesToCompile, CompileResult.Report, CompiledEntries, ValidationError))
 	{
 		UE_LOGF(LogASDTool, Error, "  [Merge] Compiled result validation failed for %ls: %ls", *Job.OutputPath, *ValidationError);
 		MarkCompileReportFatal(CompileResult.Report, TEXT("merge"), TEXT("Shard decoding, metadata, or result validation failed"));
 	}
-	if (CompileResult.Report.bFatal)
+
+	if (S.RecoveryCompileTask.IsValid())
+	{
+		FCompileDispatchResult RecoveryResult = MoveTemp(S.RecoveryCompileTask.GetResult());
+		S.RecoveryUbaTempDir = MoveTemp(RecoveryResult.UbaTempDir);
+
+		TArray<FPSDBEntry> RecoveredEntries;
+		CollectCompiledEntries(S, RecoveryResult, RecoveredEntries);
+		if (!RecoveryResult.Report.bFatal && !ValidateCompiledEntries(S, S.RecoveryIndices, RecoveryResult.Report, RecoveredEntries, ValidationError))
+		{
+			UE_LOGF(LogASDTool, Error, "  [Merge] Recovery compile validation failed for %ls: %ls", *Job.OutputPath, *ValidationError);
+			MarkCompileReportFatal(RecoveryResult.Report, TEXT("merge"), TEXT("Shard decoding, metadata, or result validation failed"));
+		}
+		AppendRecoveryReport(CompileResult.Report, RecoveryResult.Report);
+
+		if (!RecoveryResult.Report.bFatal)
+		{
+			S.NumRecovered = S.RecoveryIndices.Num();
+			CompiledEntries.Append(MoveTemp(RecoveredEntries));
+
+			// Recovered entries are put back under their hit cache keys so the next run fetches them.
+			TSet<int32> RecoverySet;
+			RecoverySet.Append(S.RecoveryIndices);
+			for (int32 KeyIndex = 0; KeyIndex < S.Plan.HitIndices.Num(); ++KeyIndex)
+			{
+				const int32 SodbIndex = S.Plan.HitIndices[KeyIndex];
+				if (RecoverySet.Contains(SodbIndex))
+				{
+					S.Plan.MissSodbKeyToCacheKey.Add((*S.SODBEntries)[SodbIndex].Key, S.Plan.CachedKeys[KeyIndex]);
+				}
+			}
+		}
+	}
+
+	S.Report = MoveTemp(CompileResult.Report);
+	// Dispatchers persist separate pass reports; only merge owns the authoritative job report.
+	if (!WriteCompileReport(Job.OutputPath + TEXT(".report.json"), S.Report))
+	{
+		MarkCompileReportFatal(S.Report, TEXT("report"), TEXT("Failed to write required merged compile report"));
+		UE_LOGF(LogASDTool, Error, "Failed to persist merged compile report: %ls", *Job.OutputPath);
+	}
+	if (S.Report.bFatal)
 	{
 		// Never cache or serialize untrusted results, even if some shards decoded successfully.
 		CompiledEntries.Empty();
 	}
 
-	S.Report = MoveTemp(CompileResult.Report);
 	FPSDBJobCounts Counts;
 	CountFailureOutcomes(S.Report.Outcomes, Counts);
 	S.NumTransientFailed = Counts.NumTransientFailed;
 	S.NumDeterministicOmitted = Counts.NumDeterministicOmitted;
-	if (S.Report.bFatal && !WriteCompileReport(Job.OutputPath + TEXT(".report.json"), S.Report))
-	{
-		UE_LOGF(LogASDTool, Error, "Failed to persist fatal merge report: %ls", *Job.OutputPath);
-	}
 	S.NumDecoded  = CachedEntries.Num();
 	S.NumCompiled = CompiledEntries.Num();
 
-	if (S.NumDecoded < S.Plan.NumHits)
+	const int32 NumNotDecoded = S.Plan.NumHits - S.NumDecoded;
+	if (NumNotDecoded > 0)
 	{
-		// TODO: Retain failed fetch/decode keys and dispatch recovery compilation before merge.
-		UE_LOGF(LogASDTool, Warning,
-			"  DDC: %d / %d hit record(s) were not fetched or decoded -- entries are absent from this PSDB",
-			S.Plan.NumHits - S.NumDecoded, S.Plan.NumHits);
+		const FString FetchDetail = FString::Printf(TEXT("canceled=%d, failed=%d, decode-failed=%d%s"),
+			FetchResult.NumCanceled, FetchResult.NumFailed, FetchResult.NumDecodeFailed,
+			FetchResult.bTimedOut ? TEXT(", timed out") : TEXT(""));
+		if (S.NumRecovered >= NumNotDecoded)
+		{
+			UE_LOGF(LogASDTool, Warning,
+				"  DDC: %d / %d hit record(s) were not fetched or decoded (%ls); compiled them instead",
+				NumNotDecoded, S.Plan.NumHits, *FetchDetail);
+		}
+		else
+		{
+			UE_LOGF(LogASDTool, Warning,
+				"  DDC: %d / %d hit record(s) were not fetched or decoded (%ls); %d compiled, the rest are absent from this PSDB",
+				NumNotDecoded, S.Plan.NumHits, *FetchDetail, S.NumRecovered);
+		}
 	}
 
 	// Step 3 (DDC put half): cache the newly-compiled entries (host-only; workers never touch DDC).
@@ -1019,6 +1174,7 @@ static void MergeAndSerializeJob(
 	Counts.NumSkippedUnsupported = S.Report.NumSkippedUnsupported;
 	Counts.NumCacheHits = S.Plan.NumHits;
 	Counts.NumCacheDecoded = S.NumDecoded;
+	Counts.NumCacheRecovered = S.NumRecovered;
 	Counts.bFatal = S.Report.bFatal;
 	const int32 NumExpectedWritten = Counts.GetExpectedWritten();
 	const int32 NumDdcShortfall = Counts.GetCacheShortfall();
@@ -1086,8 +1242,10 @@ static void MergeAndSerializeJob(
 	// Release job-local scratch. The shared input cache still retains the SODB for the run.
 	S.SODBEntries.Reset();
 	S.Plan.CachedKeys.Empty();
+	S.Plan.HitIndices.Empty();
 	S.Plan.IndicesToCompile.Empty();
 	S.Plan.MissSodbKeyToCacheKey.Empty();
+	S.RecoveryIndices.Empty();
 
 	S.MergeSeconds = FPlatformTime::Seconds() - MergeStart;
 }
@@ -1095,6 +1253,7 @@ static void MergeAndSerializeJob(
 // ================================================================================================
 // UBA returns an asynchronous completion task directly. Local compilation runs in a launched
 // task and may wait for its local child processes. Merge consumes only completed results.
+// In UBA mode, sets smaller than one UBA batch compile locally.
 // ================================================================================================
 
 static UE::Tasks::TTask<FCompileDispatchResult> DispatchCompileJob(
@@ -1105,35 +1264,51 @@ static UE::Tasks::TTask<FCompileDispatchResult> DispatchCompileJob(
 	const ASDCore::FApplicationDesc& AppDesc,
 	uint64 ExpectedProfileVersion,
 	int32 JobIndex,
-	const FSharedSODBSplit* SharedSplit)
+	const FSharedSODBSplit* SharedSplit,
+	const FString& PassName = FString())
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DispatchCompileJob);
 	using namespace UE::Tasks;
 
-	if (Config.DispatchMode == EDispatchMode::UBA)
+	// Prefer local compilation for small sets to avoid remote dispatch and agent startup overhead.
+	// The batch-size threshold is a heuristic; sparse selections can span multiple shared SODB batches.
+	FCompileOptions Options;
+	Options.TempRoot = Config.TempRoot;
+	Options.JobIndex = JobIndex;
+	Options.PassName = PassName;
+	Options.ExpectedProfileVersion = ExpectedProfileVersion;
+	Options.Backend = Config.CompileBackend;
+	Options.bShardsInMemory = Config.bUBAShardsInMemory;
+
+	const bool bUseUba = Config.DispatchMode == EDispatchMode::UBA && IndicesToCompile.Num() >= Config.UbaBatchSize;
+	if (bUseUba)
 	{
 		check(Config.UbaController && SharedSplit);
-		FUbaCompileOptions Options;
-		Options.bShardsInMemory = Config.bUBAShardsInMemory;
-		Options.TempRoot = Config.TempRoot;
-		Options.JobIndex = JobIndex;
 		// CompileUBA owns its asynchronous dispatch state; no task worker waits for UBA.
 		return CompileUBA(*Config.UbaController, *SODBEntries, IndicesToCompile, Job, AppDesc, Options, *SharedSplit);
 	}
-	else
+
+	const bool bSmallSetFallback = Config.DispatchMode == EDispatchMode::UBA;
+	if (bSmallSetFallback)
 	{
-		FCompileOptions Options;
-		Options.ExpectedProfileVersion = ExpectedProfileVersion;
-		Options.Backend = Config.CompileBackend;
-		Options.TempRoot = Config.TempRoot;
-		Options.JobIndex = JobIndex;
-		return Launch(UE_SOURCE_LOCATION,
-			[SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, Options]() mutable
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(CompileLocal);
-				return CompileLocal(*SODBEntries, IndicesToCompile, Job, AppDesc, Options);
-			});
+		UE_LOGF(LogASDTool, Display, "  Dispatch: job %d has %d PSO(s), below the UBA batch size %d -- compiling locally",
+			JobIndex, IndicesToCompile.Num(), Config.UbaBatchSize);
 	}
+
+	auto CompileBody = [SODBEntries, IndicesToCompile = MoveTemp(IndicesToCompile), Job, AppDesc, Options]() mutable
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CompileLocal);
+		return CompileLocal(*SODBEntries, IndicesToCompile, Job, AppDesc, Options);
+	};
+
+	if (bSmallSetFallback)
+	{
+		// Small sets from several jobs often arrive together. Run them one at a time so each can use
+		// every core without spawning jobs x cores worker processes.
+		static FPipe SmallLocalCompilePipe{ TEXT("ASDSmallLocalCompile") };
+		return SmallLocalCompilePipe.Launch(UE_SOURCE_LOCATION, MoveTemp(CompileBody));
+	}
+	return Launch(UE_SOURCE_LOCATION, MoveTemp(CompileBody));
 }
 
 // ================================================================================================
@@ -1211,7 +1386,7 @@ static bool PlanAndDispatchJob(
 			FCompileDispatchResult Result;
 			Result.Report.RequestId = S.Job->OutputPath;
 			Result.Report.BatchId = S.Job->OutputPath;
-			if (!WriteCompileReport(S.Job->OutputPath + TEXT(".report.json"), Result.Report))
+			if (!WriteCompileReport(MakeCompileReportPath(S.Job->OutputPath), Result.Report))
 			{
 				MarkCompileReportFatal(Result.Report, TEXT("report"), TEXT("Failed to write all-cached compile report"));
 				UE_LOGF(LogASDTool, Error, "Failed to write all-cached compile report: %ls", *S.Job->OutputPath);
@@ -1237,10 +1412,12 @@ static bool PlanAndDispatchJob(
 // ================================================================================================
 // Phase B -- fetch -> merge -> compress -> write. Call after all existence queries finish
 // (or after this job's query in sequential mode). Merge also waits for compilation.
-// Miss-only jobs receive an empty completed FetchTask.
+// Miss-only jobs receive an empty completed FetchTask. Hits that were not fetched or decoded
+// are compiled in a recovery pass that merge also waits for.
 // ================================================================================================
 static void ScheduleJobFinalization(
 	FJobState&                       S,
+	const FApplicationDesc&          AppDesc,
 	const FCompilePSDBPipelineConfig& Config,
 	UE::Tasks::FPipe&                MergePipe,
 	UE::Tasks::FPipe&                CompressPipe,
@@ -1263,6 +1440,30 @@ static void ScheduleJobFinalization(
 		},
 		Prerequisites(S.FetchTask));
 
+	// The recovery compile task only exists once the fetch result is known, so merge waits on an event
+	// that completes after it (or immediately when there is nothing to recover).
+	FTaskEvent RecoveryDone{ UE_SOURCE_LOCATION };
+	Launch(UE_SOURCE_LOCATION,
+		[&S, &AppDesc, &Config, RecoveryDone]() mutable
+		{
+			S.RecoveryIndices = S.FetchTask.GetResult().RecoveryIndices;
+			if (!S.RecoveryIndices.IsEmpty())
+			{
+				const double RecoveryStart = FPlatformTime::Seconds();
+				S.RecoveryCompileTask = DispatchCompileJob(Config, S.SODBEntries.ToSharedRef(), S.RecoveryIndices, *S.Job, AppDesc,
+					S.Metadata.AppProfileVersion, S.JobIndex, S.SharedSplit, TEXT("recovery"));
+				FTask RecoveryTimed = Launch(UE_SOURCE_LOCATION,
+					[&S, RecoveryStart]
+					{
+						S.RecoverySeconds = FPlatformTime::Seconds() - RecoveryStart;
+					},
+					Prerequisites(S.RecoveryCompileTask));
+				RecoveryDone.AddPrerequisites(RecoveryTimed);
+			}
+			RecoveryDone.Trigger();
+		},
+		Prerequisites(FetchTimed));
+
 	if (Config.bSerialMergeAndCompression)
 	{
 		S.MergeTask = MergePipe.Launch(UE_SOURCE_LOCATION,
@@ -1270,7 +1471,7 @@ static void ScheduleJobFinalization(
 			{
 				MergeAndSerializeJob(S, PutOwner, PutLock);
 			},
-			Prerequisites(FetchTimed, S.CompileTimed));
+			Prerequisites(FetchTimed, S.CompileTimed, RecoveryDone));
 	}
 	else
 	{
@@ -1279,7 +1480,7 @@ static void ScheduleJobFinalization(
 			{
 				MergeAndSerializeJob(S, PutOwner, PutLock);
 			},
-			Prerequisites(FetchTimed, S.CompileTimed));
+			Prerequisites(FetchTimed, S.CompileTimed, RecoveryDone));
 	}
 
 	// Compression and disk writing use separate stages so disk contention can be limited
@@ -1412,10 +1613,10 @@ static void LogRunSummary(
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "=== CompilePSDBs Summary ===");
 	UE_LOGF(LogASDTool, Display,
-		"  %-4ls %-28ls %-14ls %-20ls %7ls %7ls %9ls %9ls %8ls %6ls %8ls %8ls %7ls %8ls %7ls",
+		"  %-4ls %-28ls %-14ls %-20ls %7ls %7ls %7ls %9ls %9ls %8ls %6ls %8ls %8ls %8ls %7ls %8ls %7ls",
 		TEXT("Job"), TEXT("Family"), TEXT("ABI"), TEXT("SODB"),
-		TEXT("PSOs"), TEXT("Hits"), TEXT("Compiled"), TEXT("Skipped"), TEXT("Written"),
-		TEXT("OK"), TEXT("Fetch"), TEXT("Compile"), TEXT("Merge"), TEXT("Compress"), TEXT("Write"));
+		TEXT("PSOs"), TEXT("Hits"), TEXT("Recov"), TEXT("Compiled"), TEXT("Skipped"), TEXT("Written"),
+		TEXT("OK"), TEXT("Fetch"), TEXT("Compile"), TEXT("Recovery"), TEXT("Merge"), TEXT("Compress"), TEXT("Write"));
 	for (int32 i = 0; i < States.Num(); ++i)
 	{
 		const FJobState& S = *States[i];
@@ -1435,11 +1636,11 @@ static void LogRunSummary(
 		}
 		const TCHAR* Status = S.bPartial ? TEXT("PART") : !bJobOk ? TEXT("FAIL") : TEXT("OK");
 		UE_LOGF(LogASDTool, Display,
-			"  %-4d %-28ls %-14llu %-20ls %7d %7d %9d %9d %8d %6ls %7.1fs %7.1fs %6.1fs %7.1fs %6.1fs",
+			"  %-4d %-28ls %-14llu %-20ls %7d %7d %7d %9d %9d %8d %6ls %7.1fs %7.1fs %7.1fs %6.1fs %7.1fs %6.1fs",
 			i, *S.Job->AdapterFamily, S.Job->ABI, *S.Job->SODBName,
-			S.Plan.NumTotalPSOs, S.Plan.NumHits, S.NumCompiled, S.Report.NumSkippedUnsupported, S.NumWritten,
+			S.Plan.NumTotalPSOs, S.Plan.NumHits, S.NumRecovered, S.NumCompiled, S.Report.NumSkippedUnsupported, S.NumWritten,
 			Status,
-			S.FetchSeconds, S.CompileSeconds, S.MergeSeconds, S.CompressSeconds, S.WriteSeconds);
+			S.FetchSeconds, S.CompileSeconds, S.RecoverySeconds, S.MergeSeconds, S.CompressSeconds, S.WriteSeconds);
 
 		FDdcSummaryRow& DdcRow = DdcRows.AddDefaulted_GetRef();
 		DdcRow.JobIndex = i;
@@ -1597,6 +1798,11 @@ static void CleanupHostTemps(
 			IFileManager::Get().DeleteDirectory(*S->UbaTempDir, /*RequireExists=*/false, /*Tree=*/true);
 			S->UbaTempDir.Empty();
 		}
+		if (S.IsValid() && !S->RecoveryUbaTempDir.IsEmpty())
+		{
+			IFileManager::Get().DeleteDirectory(*S->RecoveryUbaTempDir, /*RequireExists=*/false, /*Tree=*/true);
+			S->RecoveryUbaTempDir.Empty();
+		}
 	}
 }
 
@@ -1687,9 +1893,9 @@ static UE::Tasks::FTaskEvent ScheduleCompileJobs(
 		JobsComplete.AddPrerequisites(S->Complete);
 	}
 
-	auto Finalize = [&Config, &MergePipe, &CompressPipe, &WritePipe, &PutOwner, &PutLock](FJobState& S)
+	auto Finalize = [&JobList, &Config, &MergePipe, &CompressPipe, &WritePipe, &PutOwner, &PutLock](FJobState& S)
 	{
-		ScheduleJobFinalization(S, Config, MergePipe, CompressPipe, WritePipe, PutOwner, PutLock);
+		ScheduleJobFinalization(S, JobList.AppDesc, Config, MergePipe, CompressPipe, WritePipe, PutOwner, PutLock);
 	};
 
 	if (Config.bSequential)

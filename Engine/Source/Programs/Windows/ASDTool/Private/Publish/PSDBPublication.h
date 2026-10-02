@@ -24,6 +24,7 @@ struct FPSDBJobCounts
 	int32 NumTransientFailed = 0;       // CompilerFailure with a transient HRESULT
 	int32 NumCacheHits = 0;
 	int32 NumCacheDecoded = 0;
+	int32 NumCacheRecovered = 0;        // Hits not decoded that the recovery compile accounted for
 	bool  bFatal = false;
 
 	int32 GetExpectedWritten() const
@@ -31,10 +32,10 @@ struct FPSDBJobCounts
 		return NumTotalPSOs - NumSkippedUnsupported - NumDeterministicOmitted;
 	}
 
-	// DDC hits that failed to fetch or decode have no outcome record.
+	// DDC hits that failed to fetch or decode and were not recompiled have no outcome record.
 	int32 GetCacheShortfall() const
 	{
-		return FMath::Max(0, NumCacheHits - NumCacheDecoded);
+		return FMath::Max(0, NumCacheHits - NumCacheDecoded - NumCacheRecovered);
 	}
 };
 
