@@ -9,6 +9,7 @@
 #include "Math/Vector.h"
 #include "Templates/TypeHash.h"
 
+namespace Chaos { class IDebugDrawInterface; }
 namespace Chaos::Softs { class FPBDFlatWeightMapView; }
 
 namespace UE::Chaos::ClothAsset
@@ -146,5 +147,24 @@ namespace UE::Chaos::ClothAsset
 			TConstArrayView<FIntVector3> TargetVertices,
 			TConstArrayView<FVector3f> TargetWeights,
 			TArray<float>& OutRestLengths);
+
+#if WITH_EDITOR
+		//~ Debug draw
+
+		/** Draw the AppendVertexToFacesWithinRadius search region, a sphere of Radius around each source vertex. */
+		static CHAOSCLOTHASSET_API void DebugDrawVertexToFacesWithinRadius(
+			::Chaos::IDebugDrawInterface& DebugDrawInterface,
+			const TSet<int32>& SourceVertices,
+			const FMesh& Source,
+			float Radius);
+
+		/** Draw the AppendVertexToRayHitFace rays, a MaxRayLength segment along each source vertex normal. */
+		static CHAOSCLOTHASSET_API void DebugDrawVertexToRayHitFace(
+			::Chaos::IDebugDrawInterface& DebugDrawInterface,
+			const TSet<int32>& SourceVertices,
+			const FMesh& Source,
+			bool bFlipRayNormal,
+			float MaxRayLength);
+#endif
 	};
 }

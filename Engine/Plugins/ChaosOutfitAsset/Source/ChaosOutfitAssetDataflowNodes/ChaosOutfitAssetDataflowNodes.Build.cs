@@ -29,6 +29,10 @@ public class ChaosOutfitAssetDataflowNodes : ModuleRules
 			PrivateIncludePathModuleNames.AddRange([
 				"ContentBrowser",
 			]);
+			PrivateDependencyModuleNames.AddRange([
+				"ChaosClothAssetDataflowNodes",
+				"DataflowEditor",
+			]);
 		}
 	}
 }

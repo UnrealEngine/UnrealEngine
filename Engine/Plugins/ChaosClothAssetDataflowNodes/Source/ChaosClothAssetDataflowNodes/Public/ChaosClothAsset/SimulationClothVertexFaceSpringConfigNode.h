@@ -45,11 +45,11 @@ struct FChaosClothAssetSimulationClothVertexFaceSpringConstructionSet
 	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Construction", Meta = (EditCondition ="ConstructionMethod == EChaosClothAssetClothVertexFaceSpringConstructionMethod::SourceToRayIntersectionTarget", EditConditionHides))
 	bool bFlipRayNormal = false;
 
-	/** Max ray length for intersection test.*/
+	/** Max ray length for intersection test. The rays are drawn in the viewport when the node is selected or pinned.*/
 	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Construction", Meta = (EditCondition = "ConstructionMethod == EChaosClothAssetClothVertexFaceSpringConstructionMethod::SourceToRayIntersectionTarget", EditConditionHides, ClampMin = "0", UIMax = "100"))
 	float MaxRayLength = 100.f;
 
-	/** Radius for search.*/
+	/** Radius for search. The search spheres are drawn in the viewport when the node is selected or pinned.*/
 	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Construction", Meta = (EditCondition = "ConstructionMethod == EChaosClothAssetClothVertexFaceSpringConstructionMethod::AllWithinRadius", EditConditionHides, ClampMin = "0", UIMax = "100"))
 	float Radius = 2.f;
 
@@ -88,6 +88,11 @@ private:
 	virtual TArray<UE::Dataflow::FPin> GetPinsToRemove() const override;
 	virtual void OnPinRemoved(const UE::Dataflow::FPin& Pin) override;
 	virtual void PostSerialize(const FArchive& Ar) override;
+#if WITH_EDITOR
+	virtual bool CanDebugDraw() const override;
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
 	//~ End FDataflowNode interface
 
 	//~ Begin FChaosClothAssetSimulationBaseConfigNode interface

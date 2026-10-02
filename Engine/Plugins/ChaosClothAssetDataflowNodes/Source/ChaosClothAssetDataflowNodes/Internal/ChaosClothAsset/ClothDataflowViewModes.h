@@ -21,7 +21,7 @@ namespace UE::Chaos::ClothAsset
 	class FCloth3DSimViewMode : public UE::Dataflow::FDataflowConstruction3DViewModeBase
 	{
 	public:
-		static const FName Name;
+		CHAOSCLOTHASSETDATAFLOWNODES_API static const FName Name;
 		virtual ~FCloth3DSimViewMode() = default;
 	private:
 		virtual FName GetName() const override;

@@ -12,6 +12,10 @@
 #include "Spatial/SparseDynamicPointOctree3.h"
 #include "TriangleTypes.h"
 
+#if WITH_EDITOR
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
+
 namespace UE::Chaos::ClothAsset
 {
 	namespace Private
@@ -593,4 +597,39 @@ namespace UE::Chaos::ClothAsset
 			OutRestLengths[ConstraintIdx] = SourceValue + TargetValue;
 		}
 	}
+
+#if WITH_EDITOR
+	void FSpringConstructionTools::DebugDrawVertexToFacesWithinRadius(
+		::Chaos::IDebugDrawInterface& DebugDrawInterface,
+		const TSet<int32>& SourceVertices,
+		const FMesh& Source,
+		float Radius)
+	{
+		for (const int32 SourceVertex : SourceVertices)
+		{
+			if (Source.Positions.IsValidIndex(SourceVertex))
+			{
+				DebugDrawInterface.DrawSphere(FVector(Source.Positions[SourceVertex]), Radius);
+			}
+		}
+	}
+
+	void FSpringConstructionTools::DebugDrawVertexToRayHitFace(
+		::Chaos::IDebugDrawInterface& DebugDrawInterface,
+		const TSet<int32>& SourceVertices,
+		const FMesh& Source,
+		bool bFlipRayNormal,
+		float MaxRayLength)
+	{
+		for (const int32 SourceVertex : SourceVertices)
+		{
+			if (Source.Positions.IsValidIndex(SourceVertex) && Source.Normals.IsValidIndex(SourceVertex))
+			{
+				const FVector Position(Source.Positions[SourceVertex]);
+				const FVector RayDirection(bFlipRayNormal ? -Source.Normals[SourceVertex] : Source.Normals[SourceVertex]);
+				DebugDrawInterface.DrawLine(Position, Position + RayDirection * MaxRayLength);
+			}
+		}
+	}
+#endif // WITH_EDITOR
 }

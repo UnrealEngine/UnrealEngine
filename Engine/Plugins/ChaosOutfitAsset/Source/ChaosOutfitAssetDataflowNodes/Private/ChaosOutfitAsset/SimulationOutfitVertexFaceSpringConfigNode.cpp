@@ -12,6 +12,12 @@
 #include "ChaosOutfitAsset/OutfitSpringNodeTools.h"
 #include "Dataflow/DataflowInputOutput.h"
 
+#if WITH_EDITOR
+#include "ChaosClothAsset/ClothDataflowViewModes.h"
+#include "Dataflow/DataflowDebugDrawInterface.h"
+#include "Dataflow/DataflowRenderingViewMode.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimulationOutfitVertexFaceSpringConfigNode)
 
 #define LOCTEXT_NAMESPACE "ChaosOutfitAssetSimulationOutfitVertexFaceSpringConfigNode"
@@ -374,5 +380,63 @@ void FChaosOutfitAssetSimulationOutfitVertexFaceSpringConfigNode::Evaluate(UE::D
 	SetValue<TObjectPtr<const UChaosOutfit>>(Context, OutOutfit, &Outfit);
 	SetValue(Context, MoveTemp(OutCollectionCopies), &CrossClothCollections);
 }
+
+#if WITH_EDITOR
+bool FChaosOutfitAssetSimulationOutfitVertexFaceSpringConfigNode::CanDebugDraw() const
+{
+	return true;
+}
+
+bool FChaosOutfitAssetSimulationOutfitVertexFaceSpringConfigNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name || ViewModeName == UE::Chaos::ClothAsset::FCloth3DSimViewMode::Name;
+}
+
+void FChaosOutfitAssetSimulationOutfitVertexFaceSpringConfigNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	using namespace UE::Chaos::ClothAsset;
+	using namespace UE::Chaos::OutfitAsset;
+
+	const TObjectPtr<const UChaosOutfit>& InOutfit = GetValue(Context, &Outfit);
+	constexpr int32 LodIndex = 0;  // The LOD rendered by the outfit views
+	if (!InOutfit || InOutfit->GetNumLods() <= LodIndex)
+	{
+		return;
+	}
+
+	for (int32 SetIndex = 0; SetIndex < ConstructionSets.Num(); ++SetIndex)
+	{
+		const FChaosOutfitAssetVertexFaceSpringConstructionSet& ConstructionSet = ConstructionSets[SetIndex];
+		const bool bIsWithinRadius = ConstructionSet.ConstructionMethod == EChaosOutfitAssetVertexFaceSpringConstructionMethod::AllWithinRadius;
+		const bool bIsRayIntersection = ConstructionSet.ConstructionMethod == EChaosOutfitAssetVertexFaceSpringConstructionMethod::SourceToRayIntersectionTarget;
+		if (!bIsWithinRadius && !bIsRayIntersection)
+		{
+			continue;
+		}
+		FOutfitSpringNodeTools::FSpringPiecePair PiecePair;
+		const FText Error = FOutfitSpringNodeTools::FindSpringPiecePair(
+			*InOutfit, LodIndex,
+			FName(GetValue(Context, GetSourceConnectionReference(SetIndex))), ClothCollectionGroup::SimVertices3D,
+			FName(GetValue(Context, GetTargetConnectionReference(SetIndex))), ClothCollectionGroup::SimFaces,
+			PiecePair);
+		if (!Error.IsEmpty() || !PiecePair.IsSet())
+		{
+			continue;
+		}
+
+		const FCollectionClothConstFacade SourceClothFacade(InOutfit->GetPieces()[PiecePair.Source.PieceIndex].Collections[LodIndex]);
+		const FSpringConstructionTools::FMesh SourceMesh = Private::MakeMesh(SourceClothFacade);
+		DataflowRenderingInterface.SetColor(FLinearColor::IntToDistinctColor(SetIndex));
+		if (bIsWithinRadius)
+		{
+			FSpringConstructionTools::DebugDrawVertexToFacesWithinRadius(DataflowRenderingInterface, PiecePair.Source.Elements, SourceMesh, ConstructionSet.Radius);
+		}
+		else
+		{
+			FSpringConstructionTools::DebugDrawVertexToRayHitFace(DataflowRenderingInterface, PiecePair.Source.Elements, SourceMesh, ConstructionSet.bFlipRayNormal, ConstructionSet.MaxRayLength);
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

@@ -12,6 +12,12 @@
 
 #include "ChaosClothAsset/ClothDataflowTools.h"
 
+#if WITH_EDITOR
+#include "ChaosClothAsset/ClothDataflowViewModes.h"
+#include "Dataflow/DataflowDebugDrawInterface.h"
+#include "Dataflow/DataflowRenderingViewMode.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimulationClothVertexFaceSpringConfigNode)
 
 #define LOCTEXT_NAMESPACE "SimulationClothVertexFaceSpringConfigNode"
@@ -379,6 +385,55 @@ void FChaosClothAssetSimulationClothVertexFaceSpringConfigNode_v2::CreateConstra
 		Context.Error(LOCTEXT("CreateConstraints_InvalidFacades", "CreateConstraints : Cloth or Selection facade are invalid, this may be because the collection is empty"), this);
 	}
 }
+
+#if WITH_EDITOR
+bool FChaosClothAssetSimulationClothVertexFaceSpringConfigNode_v2::CanDebugDraw() const
+{
+	return true;
+}
+
+bool FChaosClothAssetSimulationClothVertexFaceSpringConfigNode_v2::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name || ViewModeName == UE::Chaos::ClothAsset::FCloth3DSimViewMode::Name;
+}
+
+void FChaosClothAssetSimulationClothVertexFaceSpringConfigNode_v2::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+	const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
+	const FCollectionClothConstFacade ClothFacade(ClothCollection);
+	if (!ClothFacade.IsValid())
+	{
+		return;
+	}
+	const FSpringConstructionTools::FMesh Mesh{ ClothFacade.GetSimPosition3D(), ClothFacade.GetSimNormal(), ClothFacade.GetSimIndices3D() };
+
+	for (int32 SetIndex = 0; SetIndex < ConstructionSets.Num(); ++SetIndex)
+	{
+		const FChaosClothAssetSimulationClothVertexFaceSpringConstructionSet& ConstructionSet = ConstructionSets[SetIndex];
+		const bool bIsWithinRadius = ConstructionSet.ConstructionMethod == EChaosClothAssetClothVertexFaceSpringConstructionMethod::AllWithinRadius;
+		const bool bIsRayIntersection = ConstructionSet.ConstructionMethod == EChaosClothAssetClothVertexFaceSpringConstructionMethod::SourceToRayIntersectionTarget;
+		TSet<int32> SourceSet;
+		if ((!bIsWithinRadius && !bIsRayIntersection) ||
+			!FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, FName(GetValue(Context, GetSourceConnectionReference(SetIndex))), ClothCollectionGroup::SimVertices3D, SourceSet))
+		{
+			continue;
+		}
+
+		DataflowRenderingInterface.SetColor(FLinearColor::IntToDistinctColor(SetIndex));
+		if (bIsWithinRadius)
+		{
+			FSpringConstructionTools::DebugDrawVertexToFacesWithinRadius(DataflowRenderingInterface, SourceSet, Mesh, ConstructionSet.Radius);
+		}
+		else
+		{
+			FSpringConstructionTools::DebugDrawVertexToRayHitFace(DataflowRenderingInterface, SourceSet, Mesh, ConstructionSet.bFlipRayNormal, ConstructionSet.MaxRayLength);
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Deprecated v1 node method definitions
 FChaosClothAssetSimulationClothVertexFaceSpringConfigNode::FChaosClothAssetSimulationClothVertexFaceSpringConfigNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
