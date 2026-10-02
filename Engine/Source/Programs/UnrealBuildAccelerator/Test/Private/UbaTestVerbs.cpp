@@ -403,6 +403,30 @@ namespace uba
 	// Parent's overlay isn't disturbed by a sibling child's transient state.
 	VN(SpawnTransient, TC("write=parent,p spawn=read=parent,p;write=child,c read=parent,p read=child,c"))
 
+	#if !PLATFORM_WINDOWS // The Windows rename verb uses MoveFileW without replacement.
+	static bool RunInputRenameOverOutput(LoggerWithWriter& logger, const tchar* wd, const RunProcessFunction& run, const tchar* verbs)
+	{
+		CHECK_TRUE(CreateTestFile(logger, ToView(wd), TCV("external"), TCV("source")));
+		StringBuffer<> expected, output(wd);
+		CHECK_TRUE(CreateTestFile(expected, logger, ToView(wd), TCV("expected"), TCV("source")));
+		output.EnsureEndsWithSlash().Append(TCV("output"));
+		CHECK_TRUE(RunV(logger, wd, run, verbs));
+		return FilesEqual(logger, output.data, expected.data);
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, InputRenameOverOutput)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
+	{
+		return RunInputRenameOverOutput(logger, wd, run, TC("write=output,own rename=external,output notexists=external spawn=read=output,source;size=output,6"));
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, InputChainRenameOverOutput)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
+	{
+		return RunInputRenameOverOutput(logger, wd, run, TC("write=output,own rename=external,intermediate rename=intermediate,output notexists=external notexists=intermediate spawn=read=output,source;size=output,6"));
+	}
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, InputRenameOverOutputPublished)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
+	{
+		return RunInputRenameOverOutput(logger, wd, run, TC("write=output,own rename=external,output"));
+	}
+	#endif
+
 
 	VN(SpawnSpawn,                  TC("touch=ss spawn=spawn=read=ss,;write=ssc, read=ss, read=ssc,"))
 	VN(SpawnSiblings,               TC("write=ssA,a write=ssB,b spawn=read=ssA,a;read=ssB,b spawn=read=ssA,a;read=ssB,b"))

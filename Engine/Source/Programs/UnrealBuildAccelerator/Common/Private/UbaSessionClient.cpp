@@ -1161,6 +1161,8 @@ namespace uba
 		else if (!fromName.StartsWith(m_tempPath) || !toName.StartsWith(m_tempPath))
 		{
 			writtenFilesLock.Leave();
+			// The moved input replaces any output at the destination, including its read backing and pending upload.
+			RemoveWrittenFile(process, msg.toKey);
 
 			SCOPED_WRITE_LOCK(overlay.lock, oLock);
 
