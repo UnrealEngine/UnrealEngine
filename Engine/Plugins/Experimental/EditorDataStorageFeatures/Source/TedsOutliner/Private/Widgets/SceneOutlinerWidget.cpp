@@ -216,6 +216,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 
 	Helpers::ConvertLegacyFiltersToTedsFilters(InitOptions.FilterBarOptions, Params.Filters, GetLegacyFilterConversionMap(DataStorage), Params.FilterCategoryMap);
 	GetFilters(DataStorage, Params.Filters);
+	GetTypeFilterCategories(Params.FilterCategoryMap);
 
 	for (const TPair<FName, TSharedPtr<FTedsOutlinerFilter>>& Filter : ShowOptionsFilters)
 	{
@@ -474,6 +475,10 @@ UE::Editor::Outliner::FTedsOutlinerColumnDescription FTedsSceneOutlinerWidgetCon
 	}
 	
 	return ColumnDescription;
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetTypeFilterCategories(TMap<FName, TArray<TSharedPtr<FFilterCategory>>>& OutTypeFilterCategoryMap) const
+{
 }
 
 void FTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const

@@ -213,6 +213,18 @@ UE::Editor::DataStorage::FQueryDescription FEntityEditorTedsSceneOutlinerWidgetC
 	return QueryDescription;
 }
 
+void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetTypeFilterCategories(TMap<FName, TArray<TSharedPtr<FFilterCategory>>>& OutTypeFilterCategoryMap) const
+{
+	Super::GetTypeFilterCategories(OutTypeFilterCategoryMap);
+
+	// Also list the entity type filter in the Common section
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	if (const TSharedPtr<FFilterCategory> CommonCategory = LevelEditorModule.GetOutlinerFilterCategory(FLevelEditorOutlinerBuiltInCategories::Common()))
+	{
+		OutTypeFilterCategoryMap.FindOrAdd(verse::entity::StaticClass()->GetFName()).AddUnique(CommonCategory);
+	}
+}
+
 void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const
 {
 	using namespace UE::Editor::DataStorage::Queries;

@@ -64,6 +64,7 @@ public:
 	virtual UE::Editor::DataStorage::FQueryDescription GetQueryDescription() const;
 	// Add Entity/SceneGraph specific filters
 	virtual void GetFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const override;
+	virtual void GetTypeFilterCategories(TMap<FName, TArray<TSharedPtr<FFilterCategory>>>& OutTypeFilterCategoryMap) const override;
 	virtual void GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const override;
 	// Persist expansion state for entity/prefab rows across reinstancing by parenting per-outliner UI rows under the outliner row in the widget hierarchy
 	virtual void GetExpansionStateBridge(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams) override;

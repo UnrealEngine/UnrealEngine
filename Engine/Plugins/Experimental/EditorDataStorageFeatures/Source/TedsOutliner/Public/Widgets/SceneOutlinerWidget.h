@@ -99,6 +99,8 @@ public:
 	/** Adds FTedsOutlinerFilters to an array used to populate the Outliner FilterBar */
 	TEDSOUTLINER_API virtual void GetFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const;
+	/** Adds additional categories that a type filter returned by GetFilters should also appear under in the Add Filter menu */
+	TEDSOUTLINER_API virtual void GetTypeFilterCategories(TMap<FName, TArray<TSharedPtr<FFilterCategory>>>& OutTypeFilterCategoryMap) const;
 	/** Adds FTedsOutlinerFilters to an array used to populate the Outliner Show Options */
 	TEDSOUTLINER_API virtual void GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const;
