@@ -5,6 +5,7 @@
 #include "MCPClientToolset/MCPToolsetSettings.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "ToolsetRegistry/Private/Tests/FakeToolset.h"
 #include "ToolsetRegistry/Private/Tests/ToolsetRegistryTestFactory.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "UObject/CoreRedirects.h"
@@ -197,7 +198,9 @@ void FMCPClientToolsetSubsystemSpec::Define()
 			FMCPClientToolset::FConfig ToolsetConfig;
 			ToolsetConfig.Name = Name;
 			TSharedPtr<FMCPClientToolset> ActiveToolset = MakeShared<FMCPClientToolset>(FMCPClientToolset::FPrivateToken{}, ToolsetConfig);
-			TSharedPtr<FMCPClientToolset> CollidingToolset = MakeShared<FMCPClientToolset>(FMCPClientToolset::FPrivateToken{}, ToolsetConfig);
+			// A bare FMCPClientToolset has no schema until a tools/list result arrives, so the registry
+			// registers it disabled and Find cannot return it; the fake always lists a tool.
+			TSharedPtr<FFakeToolset> CollidingToolset = MakeShared<FFakeToolset>(Name);
 			FSubsystem* Subsystem = NewObject<FSubsystem>();
 			Subsystem->Toolsets.Add(ActiveToolset);
 			FSubsystem::FConnectionState& State = Subsystem->Connections.Add(Name);

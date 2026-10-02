@@ -43,12 +43,14 @@ namespace UE::AIAssistant
 
 	UE::ToolsetRegistry::FToolsetJsonSchema FFakeToolset::GetJsonSchemaInternal() const
 	{
-		// Not a real schema. Tools are bare name strings rather than objects, which is enough for
-		// what these tests assert.
+		// Not a real schema. Each tool is an object with only a "name" field: the registry reads
+		// that field to list the tools and disables a toolset whose schema lists none.
 		TArray<TSharedPtr<FJsonValue>> Tools;
 		for (const auto& [ToolName, ToolPromise] : ToolPromises)
 		{
-			Tools.Add(MakeShared<FJsonValueString>(GetToolsetName() + TEXT(".") + ToolName));
+			TSharedRef<FJsonObject> Tool = MakeShared<FJsonObject>();
+			Tool->SetStringField(TEXT("name"), GetToolsetName() + TEXT(".") + ToolName);
+			Tools.Add(MakeShared<FJsonValueObject>(Tool));
 		}
 
 		TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();

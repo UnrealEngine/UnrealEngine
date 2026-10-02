@@ -1305,8 +1305,10 @@ namespace UE::AIAssistant
 			{
 				Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
 				FakeToolset = MakeShared<FFakeToolset>(ToolsetName);
-				Registry->RegisterToolset(FakeToolset);
+				// Registering reads the tool list once and disables a toolset that lists no tool,
+				// so the tool has to exist before the toolset is registered.
 				ToolResult = FakeToolset->AddFakeToolCall(ToolName);
+				Registry->RegisterToolset(FakeToolset);
 
 				WebApplicationWithTracker.Emplace(*this);
 				WebApplication = WebApplicationWithTracker->WebApplication;
