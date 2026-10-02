@@ -78,7 +78,7 @@ public:
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_REF(FSceneUniformParameters, Scene)
 
-		SHADER_PARAMETER_SRV(Buffer<UINT>, HashTable)
+		SHADER_PARAMETER_SRV(StructuredBuffer<uint>, HashTable)
 		SHADER_PARAMETER_SRV(Buffer<UINT>, HashToCollisionGroups)
 		SHADER_PARAMETER(uint32, HashTableSize)
 
@@ -388,8 +388,10 @@ void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRHICommandList& RHICmd
 
 	if (UE::FXRenderingUtils::RayTracing::HasRayTracingScene(*Scene))
 	{
+		// TODO: should get these from the RDG pass parameters in FNiagaraGpuComputeDispatch::PostRenderOpaque (similar to SceneUniformBufferRHI)
+		// instead of directly getting SRVs here.
+		// However that will require a change to the public interface of FNiagaraAsyncGpuTraceProvider.
 		TLASSRV = UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(RHICmdList, *Scene, ReferenceView);
-
 		InlineRayTracingBindingDataBufferSRV = UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBuffer(*Scene);
 
 		ViewUniformBuffer = ReferenceView.ViewUniformBuffer;

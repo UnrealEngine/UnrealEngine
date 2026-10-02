@@ -51,7 +51,7 @@ class FNiagaraUpdateCollisionGroupMapCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FNiagaraUpdateCollisionGroupMapCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_UAV(Buffer<UINT>, RWHashTable)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWHashTable)
 		SHADER_PARAMETER(uint32, HashTableSize)
 		SHADER_PARAMETER_UAV(Buffer<UINT>, RWHashToCollisionGroups)
 		SHADER_PARAMETER_SRV(Buffer<UINT>, NewPrimIdCollisionGroupPairs)
@@ -257,7 +257,8 @@ void FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(FRHICommandList& 
 	RHICmdList.Transition(FRHITransitionInfo(Result.HashToCollisionGroups.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 
 	//First we have to clear the buffers. Can probably do this better.
-	NiagaraFillGPUIntBuffer(RHICmdList, ShaderPlatform, Result.PrimIdHashTable.UAV, Result.PrimIdHashTable.NumBytes / sizeof(uint32), 0);
+	// PrimIdHashTable is structured (HashTable.ush), NiagaraFillGPUIntBuffer only handles typed buffers.
+	RHICmdList.ClearUAVUint(Result.PrimIdHashTable.UAV, FUintVector4(0, 0, 0, 0));
 	RHICmdList.Transition(FRHITransitionInfo(Result.PrimIdHashTable.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
 	NiagaraFillGPUIntBuffer(RHICmdList, ShaderPlatform, Result.HashToCollisionGroups.UAV, Result.HashToCollisionGroups.NumBytes / sizeof(uint32), INDEX_NONE);
 	RHICmdList.Transition(FRHITransitionInfo(Result.HashToCollisionGroups.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));

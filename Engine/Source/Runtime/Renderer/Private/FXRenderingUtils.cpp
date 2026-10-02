@@ -326,6 +326,19 @@ FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBin
 	return InlineRayTracingBindingDataBufferSRV;
 }
 
+FRDGBufferSRVRef UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBufferRDG(FRDGBuilder& GraphBuilder, const FSceneInterface& InScene)
+{
+	if (const FScene* Scene = InScene.GetRenderScene())
+	{
+		const FRayTracingPersistentShaderBindingTableID InlineSBTID = Scene->RayTracingPersistentSBTState.InlineSBT.ID;
+		if (InlineSBTID != INDEX_NONE)
+		{
+			return GraphBuilder.CreateSRV(Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, InlineSBTID));
+		}
+	}
+	return nullptr;
+}
+
 FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface& InScene, const FSceneView& InView)
 {
 	if (const FScene* Scene = InScene.GetRenderScene())
