@@ -20,6 +20,7 @@
 #include "UAF/AnimNodes/UAFDeadBlendTransitionNode.h"
 #include "UAF/AnimNodes/UAFFreezeBlendTransitionNode.h"
 #include "UAF/AnimNodes/UAFInertialBlendTransitionNode.h"
+#include "UAF/AnimNodes/UAFInstantTransitionDesc.h"
 #include "UAF/AnimNodes/UAFOverrideAssetSlotNode.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "UObject/StrongObjectPtr.h"
@@ -272,6 +273,32 @@ namespace UE::UAF::OverrideAssetSlotTests
 		Env.AssetParams.Add(Asset, Params);
 		return Asset;
 	}
+
+	// Updates the harness until the blend back to the fallback pose completes. The times are relative to
+	// OverrideStartTime. A time stays negative if the blend out did not start or did not complete.
+	static void MeasureBlendOut(FSlotHarness& Harness, float DeltaTime, float OverrideStartTime, float& OutStartTime, float& OutEndTime)
+	{
+		OutStartTime = -1.0f;
+		OutEndTime = -1.0f;
+		bool bWasBlendingOut = false;
+
+		for (int32 TickIndex = 0; TickIndex < 200; ++TickIndex)
+		{
+			Harness.Tick(DeltaTime);
+
+			const bool bIsBlendingOut = Harness.IsChildTransition();
+			if (bIsBlendingOut && !bWasBlendingOut)
+			{
+				OutStartTime = Harness.ElapsedTime - OverrideStartTime;
+			}
+			else if (!bIsBlendingOut && bWasBlendingOut)
+			{
+				OutEndTime = Harness.ElapsedTime - OverrideStartTime;
+				return;
+			}
+			bWasBlendingOut = bIsBlendingOut;
+		}
+	}
 }
 
 UE::UAF::FUAFAnimNodePtr FUAFTestFallbackDesc::CreateInstance(UE::UAF::FUAFAnimGraphUpdateContext& Context) const
@@ -382,8 +409,8 @@ TEST_CASE("FUAFOverrideAssetRequest.NewRequestPlaysNothing", "[UAF][UAFAnimNode]
 	CHECK_EQUAL(Request.Asset, static_cast<UObject*>(nullptr));
 	CHECK_EQUAL(Request.RequestId, 0);
 	CHECK(Request.bAutoBlendOut);
-	CHECK_FALSE(Request.BlendIn.IsValid());
-	CHECK_FALSE(Request.BlendOut.IsValid());
+	CHECK_FALSE(Request.BlendInOverride.IsValid());
+	CHECK_FALSE(Request.BlendOutOverride.IsValid());
 }
 
 TEST_CASE("FUAFOverrideAssetSlotNode.ChangedAssetStartsAnOverrideWithoutASerialNumber", "[UAF][UAFAnimNode][unit][MustPass]")
@@ -403,7 +430,7 @@ TEST_CASE("FUAFOverrideAssetSlotNode.ChangedAssetStartsAnOverrideWithoutASerialN
 	// condition that gameplay, Blueprint and Verse all use most.
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
 	CHECK_EQUAL(Request.RequestId, 0);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
@@ -434,7 +461,7 @@ TEST_CASE("FUAFOverrideAssetSlotNode.SameAssetNeedsASerialNumberToReplay", "[UAF
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = Asset;
-	Request.BlendIn = MakeSimpleTransition(0.0f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 	REQUIRE(Harness.Env.TimelineConstructionCount == 1);
@@ -467,15 +494,15 @@ TEST_CASE("FUAFOverrideAssetSlotNode.BlendChangesAloneDoNotRestartTheOverride", 
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 	REQUIRE(Harness.Env.TimelineConstructionCount == 1);
 
 	// The node compares the asset and the serial number, and not the complete structure. A change to the
 	// blend fields alone describes how the override starts and ends, and thus it must not start it again.
-	Request.BlendIn = MakeSimpleTransition(0.4f);
-	Request.BlendOut = MakeSimpleTransition(0.4f);
+	Request.BlendInOverride = MakeSimpleTransition(0.4f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.4f);
 	Request.bAutoBlendOut = false;
 	Harness.SetRequest(Request);
 	Harness.TickFor(0.2f, FSlotHarness::DefaultDeltaTime);
@@ -546,7 +573,7 @@ TEST_CASE("FUAFOverrideAssetSlotNode.NewRequestBlendsInFromFallback", "[UAF][UAF
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.2f);
+	Request.BlendInOverride = MakeSimpleTransition(0.2f);
 	Harness.SetRequest(Request);
 
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
@@ -560,6 +587,57 @@ TEST_CASE("FUAFOverrideAssetSlotNode.NewRequestBlendsInFromFallback", "[UAF][UAF
 	// After the blend completes, the transition prunes, and the override alone controls the slot
 	Harness.TickFor(0.3f, FSlotHarness::DefaultDeltaTime);
 	CHECK_FALSE(Harness.IsChildTransition());
+}
+
+TEST_CASE("FUAFOverrideAssetSlotNode.RequestWithoutBlendInOverrideUsesDefaultBlendIn", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	FSlotHarness Harness;
+	Harness.UseTestFallback();
+	Harness.Desc.DefaultBlendIn = TInstancedStruct<FUAFTransitionDesc>::Make<FUAFInstantTransitionDesc>();
+	FScopedTestAssetRegistration Registration(Harness.Env);
+	Harness.Build();
+
+	FTestAssetParams Params;
+	Params.Duration = 10.0f;
+
+	FUAFOverrideAssetRequest Request;
+	Request.Asset = MakeTestAsset(Harness.Env, Params);
+	REQUIRE_FALSE(Request.BlendInOverride.IsValid());
+	Harness.SetRequest(Request);
+
+	Harness.Tick(FSlotHarness::DefaultDeltaTime);
+
+	// The instant default blend in replaced the fallback pose with the override on the same update
+	CHECK_FALSE(Harness.IsChildTransition());
+	CHECK_EQUAL(Harness.Env.TimelineConstructionCount, 1);
+}
+
+TEST_CASE("FUAFOverrideAssetSlotNode.BlendInOverrideReplacesDefaultBlendIn", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	FSlotHarness Harness;
+	Harness.UseTestFallback();
+	Harness.Desc.DefaultBlendIn = TInstancedStruct<FUAFTransitionDesc>::Make<FUAFInstantTransitionDesc>();
+	FScopedTestAssetRegistration Registration(Harness.Env);
+	Harness.Build();
+
+	FTestAssetParams Params;
+	Params.Duration = 10.0f;
+
+	FUAFOverrideAssetRequest Request;
+	Request.Asset = MakeTestAsset(Harness.Env, Params);
+	Request.BlendInOverride = MakeSimpleTransition(0.2f);
+	Harness.SetRequest(Request);
+
+	Harness.Tick(FSlotHarness::DefaultDeltaTime);
+
+	// The request blend is not instant, and thus the node blends
+	CHECK(Harness.IsChildTransition());
 }
 
 TEST_CASE("FUAFOverrideAssetSlotNode.SameRequestIdDoesNotRetrigger", "[UAF][UAFAnimNode][unit][MustPass]")
@@ -577,7 +655,7 @@ TEST_CASE("FUAFOverrideAssetSlotNode.SameRequestIdDoesNotRetrigger", "[UAF][UAFA
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
 	Harness.SetRequest(Request);
 
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
@@ -611,14 +689,14 @@ TEST_CASE("FUAFOverrideAssetSlotNode.OverrideToOverrideSkipsFallback", "[UAF][UA
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 
 	const FUAFAnimNode* FirstOverride = Harness.GetChild().GetReference();
 
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.2f);
+	Request.BlendInOverride = MakeSimpleTransition(0.2f);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 
@@ -647,7 +725,7 @@ TEST_CASE("FUAFOverrideAssetSlotNode.UnregisteredAssetBlendsBackToFallback", "[U
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 	REQUIRE(Harness.Env.TimelineConstructionCount == 1);
@@ -657,7 +735,7 @@ TEST_CASE("FUAFOverrideAssetSlotNode.UnregisteredAssetBlendsBackToFallback", "[U
 	TStrongObjectPtr<UCurveVector> UnregisteredAsset(NewObject<UCurveVector>(GetTransientPackage(), UCurveVector::StaticClass(), NAME_None, RF_Transient));
 
 	Request.Asset = UnregisteredAsset.Get();
-	Request.BlendOut = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.0f);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 
@@ -681,9 +759,9 @@ TEST_CASE("FUAFOverrideAssetSlotNode.NullAssetRequestBlendsBackToFallback", "[UA
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
 	// The blend that ends this override belongs to this request, and not to the request that stops it
-	Request.BlendOut = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.0f);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 
@@ -714,8 +792,8 @@ TEST_CASE("FUAFOverrideAssetSlotNode.StopRequestIgnoresItsOwnBlendOut", "[UAF][U
 	// This override ends immediately, whatever stops it
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
-	Request.BlendOut = MakeSimpleTransition(0.0f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.0f);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 	REQUIRE_FALSE(Harness.IsChildTransition());
@@ -723,7 +801,7 @@ TEST_CASE("FUAFOverrideAssetSlotNode.StopRequestIgnoresItsOwnBlendOut", "[UAF][U
 	// The stop request asks for a long blend. The node must ignore that blend, because the request plays no
 	// asset. If the node used it, the slot would still hold a transition after this update.
 	FUAFOverrideAssetRequest StopRequest;
-	StopRequest.BlendOut = MakeSimpleTransition(0.5f);
+	StopRequest.BlendOutOverride = MakeSimpleTransition(0.5f);
 	Harness.SetRequest(StopRequest);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 
@@ -745,19 +823,19 @@ TEST_CASE("FUAFOverrideAssetSlotNode.UnplayableRequestKeepsTheActiveBlendOut", "
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
-	Request.BlendOut = MakeSimpleTransition(0.0f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.0f);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 	REQUIRE_FALSE(Harness.IsChildTransition());
 
-	// This request names an asset that has no factory, and thus it never plays. Its BlendOut describes the
+	// This request names an asset that has no factory, and thus it never plays. Its BlendOutOverride describes the
 	// end of that asset. The node must not use it to stop the override that plays now.
 	TStrongObjectPtr<UCurveVector> UnplayableAsset(NewObject<UCurveVector>(GetTransientPackage(), UCurveVector::StaticClass(), NAME_None, RF_Transient));
 
 	FUAFOverrideAssetRequest UnplayableRequest;
 	UnplayableRequest.Asset = UnplayableAsset.Get();
-	UnplayableRequest.BlendOut = MakeSimpleTransition(0.5f);
+	UnplayableRequest.BlendOutOverride = MakeSimpleTransition(0.5f);
 	Harness.SetRequest(UnplayableRequest);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 
@@ -779,8 +857,8 @@ TEST_CASE("FUAFOverrideAssetSlotNode.ClearedRequestBlendsBackToFallback", "[UAF]
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
-	Request.BlendOut = MakeSimpleTransition(0.3f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.3f);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 
@@ -826,8 +904,8 @@ TEST_CASE("FUAFOverrideAssetSlotNode.AutoBlendOutCompletesAtAssetEnd", "[UAF][UA
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
 	// Start the override immediately. Thus the test measures only the automatic blend out.
-	Request.BlendIn = MakeSimpleTransition(0.0f);
-	Request.BlendOut = MakeSimpleTransition(BlendOutDuration);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(BlendOutDuration);
 	Request.bAutoBlendOut = true;
 	Harness.SetRequest(Request);
 
@@ -838,24 +916,7 @@ TEST_CASE("FUAFOverrideAssetSlotNode.AutoBlendOutCompletesAtAssetEnd", "[UAF][UA
 
 	float BlendOutStartTime = -1.0f;
 	float BlendOutEndTime = -1.0f;
-	bool bWasBlendingOut = false;
-
-	for (int32 TickIndex = 0; TickIndex < 200; ++TickIndex)
-	{
-		Harness.Tick(DeltaTime);
-
-		const bool bIsBlendingOut = Harness.IsChildTransition();
-		if (bIsBlendingOut && !bWasBlendingOut)
-		{
-			BlendOutStartTime = Harness.ElapsedTime - OverrideStartTime;
-		}
-		else if (!bIsBlendingOut && bWasBlendingOut)
-		{
-			BlendOutEndTime = Harness.ElapsedTime - OverrideStartTime;
-			break;
-		}
-		bWasBlendingOut = bIsBlendingOut;
-	}
+	MeasureBlendOut(Harness, DeltaTime, OverrideStartTime, BlendOutStartTime, BlendOutEndTime);
 
 	// The node started and completed the blend out
 	REQUIRE(BlendOutStartTime >= 0.0f);
@@ -866,6 +927,55 @@ TEST_CASE("FUAFOverrideAssetSlotNode.AutoBlendOutCompletesAtAssetEnd", "[UAF][UA
 
 	// The blend stopped at the end of the asset and did not continue past the end. This is the behavior
 	// that the test must prove.
+	CHECK(FMath::Abs(BlendOutEndTime - AssetDuration) <= 2.0f * DeltaTime);
+}
+
+TEST_CASE("FUAFOverrideAssetSlotNode.DefaultBlendOutCompletesAtAssetEnd", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	const float DeltaTime = GENERATE(1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 120.0f);
+
+	constexpr float AssetDuration = 1.0f;
+
+	// The request gives no blend out. The node therefore uses its DefaultBlendOut. Before transitions became
+	// required, that default was empty and had a length of zero. The blend out then started at the end of
+	// the asset and continued past it.
+	//
+	// Data saved before that rule can still hold an empty DefaultBlendOut. The node then uses the default
+	// transition, and the result must be the same.
+	const bool bEmptyDefaultBlendOut = GENERATE(false, true);
+
+	FSlotHarness Harness;
+	Harness.UseTestFallback();
+	if (bEmptyDefaultBlendOut)
+	{
+		Harness.Desc.DefaultBlendOut.Reset();
+	}
+	FScopedTestAssetRegistration Registration(Harness.Env);
+	Harness.Build();
+
+	FTestAssetParams Params;
+	Params.Duration = AssetDuration;
+
+	FUAFOverrideAssetRequest Request;
+	Request.Asset = MakeTestAsset(Harness.Env, Params);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.bAutoBlendOut = true;
+	Harness.SetRequest(Request);
+
+	Harness.Tick(DeltaTime);
+	REQUIRE_FALSE(Harness.IsChildTransition());
+	const float OverrideStartTime = Harness.ElapsedTime;
+
+	float BlendOutStartTime = -1.0f;
+	float BlendOutEndTime = -1.0f;
+	MeasureBlendOut(Harness, DeltaTime, OverrideStartTime, BlendOutStartTime, BlendOutEndTime);
+
+	REQUIRE(BlendOutStartTime >= 0.0f);
+	REQUIRE(BlendOutEndTime >= 0.0f);
+	CHECK(FMath::Abs(BlendOutStartTime - (AssetDuration - DefaultTransitionDuration)) <= 2.0f * DeltaTime);
 	CHECK(FMath::Abs(BlendOutEndTime - AssetDuration) <= 2.0f * DeltaTime);
 }
 
@@ -887,8 +997,8 @@ TEST_CASE("FUAFOverrideAssetSlotNode.AutoBlendOutIgnoresLoopingAsset", "[UAF][UA
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
-	Request.BlendOut = MakeSimpleTransition(0.25f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.25f);
 	Request.bAutoBlendOut = true;
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
@@ -917,8 +1027,8 @@ TEST_CASE("FUAFOverrideAssetSlotNode.AutoBlendOutDisabledHoldsOverride", "[UAF][
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
-	Request.BlendOut = MakeSimpleTransition(0.25f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.25f);
 	Request.bAutoBlendOut = false;
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
@@ -950,8 +1060,8 @@ TEST_CASE("FUAFOverrideAssetSlotNode.UnknownDurationBlendsOutOnFinished", "[UAF]
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
-	Request.BlendOut = MakeSimpleTransition(0.25f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.25f);
 	Request.bAutoBlendOut = true;
 	Harness.SetRequest(Request);
 	Harness.Tick(DeltaTime);
@@ -992,8 +1102,8 @@ TEST_CASE("FUAFOverrideAssetSlotNode.NoTimelineOverrideIsPersistent", "[UAF][UAF
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
-	Request.BlendIn = MakeSimpleTransition(0.0f);
-	Request.BlendOut = MakeSimpleTransition(0.25f);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.25f);
 	Request.bAutoBlendOut = true;
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
@@ -1034,13 +1144,13 @@ TEST_CASE("FUAFOverrideAssetSlotNode.AddReferencedObjectsCoversRequest", "[UAF][
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = Asset;
-	Request.BlendIn = MakeSimpleTransition(0.0f);
-	Request.BlendOut = TInstancedStruct<FUAFTransitionDesc>::Make<FUAFBlendProfileTransitionDesc>(BlendOutDesc);
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = TInstancedStruct<FUAFTransitionDesc>::Make<FUAFBlendProfileTransitionDesc>(BlendOutDesc);
 	Harness.SetRequest(Request);
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 
 	// The node keeps a copy of the request, and thus the copy must also keep the blend profile
-	REQUIRE(Request.BlendOut.Get<FUAFBlendProfileTransitionDesc>().BlendProfile == BlendProfile.Get());
+	REQUIRE(Request.BlendOutOverride.Get<FUAFBlendProfileTransitionDesc>().BlendProfile == BlendProfile.Get());
 
 	FRecordingReferenceCollector Collector;
 	FUAFOverrideAssetSlotNode::AddReferencedObjects(Harness.Root.GetReference(), Collector);

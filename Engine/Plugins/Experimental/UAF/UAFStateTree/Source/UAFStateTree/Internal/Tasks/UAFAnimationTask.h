@@ -6,13 +6,9 @@
 
 #include "UAF/UAFAssetData.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFTransitionDesc.h"
 
 #include "UAFAnimationTask.generated.h"
-
-namespace UE::UAF
-{
-	struct FUAFTransitionDesc;
-}
 
 struct FUAFStateTreeContext;
 
@@ -38,15 +34,13 @@ struct UAFSTATETREE_API FUAFAnimationTask : public FAnimNextStateTreeTaskBase
 	using FInstanceDataType = FUAFAnimationTaskInstanceData;
 	
 	// Animation Transition Blend settings to use by default when entering this node.
-	UPROPERTY(EditAnywhere, Category = AnimNode)
-	TInstancedStruct<UE::UAF::FUAFTransitionDesc> DefaultTransitionBlend; 
+	UPROPERTY(EditAnywhere, NoClear, Category = AnimNode)
+	TInstancedStruct<UE::UAF::FUAFTransitionDesc> DefaultTransitionBlend = UE::UAF::MakeDefaultTransitionDesc();
 	
 	// Anim Node to instantiate
 	UPROPERTY(EditAnywhere, Category = AnimNode)
 	UE::UAF::FUAFAnimNodeDescEx AnimNode;
 
-	FUAFAnimationTask();
-	
 	virtual bool Link(FStateTreeLinker& Linker) override;
 protected:
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }

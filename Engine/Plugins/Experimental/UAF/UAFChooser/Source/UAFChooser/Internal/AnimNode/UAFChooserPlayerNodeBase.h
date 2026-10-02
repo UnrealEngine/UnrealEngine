@@ -83,8 +83,8 @@ struct FUAFChooserPlayerBaseDesc : public FUAFAnimNodeDesc
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
 
 	// How to transition between animations
-	UPROPERTY(EditAnywhere, Category = Properties)
-	TInstancedStruct<FUAFTransitionDesc> Transition;
+	UPROPERTY(EditAnywhere, NoClear, Category = Properties)
+	TInstancedStruct<FUAFTransitionDesc> Transition = MakeDefaultTransitionDesc();
 };
 
 }

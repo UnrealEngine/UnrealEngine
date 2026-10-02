@@ -51,19 +51,19 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Request)
 		int32 RequestId = 0;
 
-		// The blend that starts this override. If you do not set it, the node uses its own default blend.
+		// The blend that starts this override. If you leave it empty, the node uses its DefaultBlendIn.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Request)
-		TInstancedStruct<FUAFTransitionDesc> BlendIn;
+		TInstancedStruct<FUAFTransitionDesc> BlendInOverride;
 
-		// The blend that ends this override. If you do not set it, the node uses its own default blend.
+		// The blend that ends this override. If you leave it empty, the node uses its DefaultBlendOut.
 		//
 		// The node uses this blend each time that this override ends. The override can reach its last frame,
 		// or a new request can stop it. The result is the same blend in both conditions.
 		//
-		// A stop request does not use its own BlendOut, because a stop request plays no asset. To select the
-		// blend that stops an override, set BlendOut on the request that starts that override.
+		// A stop request does not use its own BlendOutOverride, because a stop request plays no asset. To
+		// select the blend that stops an override, set BlendOutOverride on the request that starts that override.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Request)
-		TInstancedStruct<FUAFTransitionDesc> BlendOut;
+		TInstancedStruct<FUAFTransitionDesc> BlendOutOverride;
 
 		// Set this flag to blend back to the fallback pose. The blend stops at the last frame of the asset.
 		// An asset that loops, and an asset that has no timeline, never blend out automatically.
