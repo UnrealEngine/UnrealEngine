@@ -516,63 +516,69 @@ void FCompressibleAnimData::BakeOutAdditiveIntoRawData(const FFrameRate& SampleR
 	}
 }
 
-static void FindAnimatedVirtualBones(const TArray<FBoneAnimationTrack>& AnimatedBoneTracks, const USkeleton* Skeleton, TArray<int32>& OutVirtualBoneIndices)
+/**
+ * Finds the virtual bones that need a baked track, and returns their skeleton bone indices. A virtual bone holds the
+ * transform of its target relative to its source. That transform changes only if the animation has a track for a bone
+ * between the source or the target and their common ancestor.
+ *
+ * FVirtualBoneRefData holds raw bone indices: a virtual source resolves to the target of that virtual bone, which has the
+ * same component space transform. The data model evaluates virtual bones from the same indices, so a chained virtual bone
+ * depends on the raw source chain and not on the hierarchy parent of the virtual source.
+ */
+static void FindAnimatedVirtualBones(const TArray<FBoneAnimationTrack>& AnimatedBoneTracks, const FReferenceSkeleton& ReferenceSkeleton, TArray<int32>& OutVirtualBoneSkeletonIndices)
 {
-	TArray<int32> SourceParents;
-	const TArray<FVirtualBone>& VirtualBones = Skeleton->GetVirtualBones();
-	const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
-	for (int32 VBIndex = 0; VBIndex < VirtualBones.Num(); ++VBIndex)
+	auto HasTrack = [&AnimatedBoneTracks](int32 BoneIndex)
 	{
-		const FVirtualBone& VirtualBone = VirtualBones[VBIndex];
-		if (Algo::FindBy(AnimatedBoneTracks, VirtualBone.VirtualBoneName, &FBoneAnimationTrack::Name) == nullptr)
+		return Algo::FindBy(AnimatedBoneTracks, BoneIndex, &FBoneAnimationTrack::BoneTreeIndex) != nullptr;
+	};
+
+	TArray<int32> SourceParents;
+	for (const FVirtualBoneRefData& VirtualBone : ReferenceSkeleton.GetVirtualBoneRefData())
+	{
+		// The animation already contains a track for the virtual bone
+		if (HasTrack(VirtualBone.VBRefSkelIndex))
 		{
-			//Need to test if we will animation virtual bone. This involves seeing if any bone that can affect the position
-			//of the target relative to the source is animated by this animation. A bone that can affect the relative position
-			//is any both that is a child of the common ancestor of the target and source
+			continue;
+		}
 
-			SourceParents.Reset();
-			bool bBuildVirtualBone = false;
+		// Get the chain from the source bone up to the root
+		SourceParents.Reset();
+		for (int32 BoneIndex = VirtualBone.SourceRefSkelIndex; BoneIndex != INDEX_NONE; BoneIndex = ReferenceSkeleton.GetParentIndex(BoneIndex))
+		{
+			SourceParents.Add(BoneIndex);
+		}
 
-			// First get all the bones that form the chain to the source bone. 
-			int32 CurrentBone = ReferenceSkeleton.FindBoneIndex(VirtualBone.SourceBoneName);
-			while (CurrentBone != INDEX_NONE)
+		// Check the target chain up to the common ancestor
+		bool bIsAnimated = false;
+		int32 CommonAncestor = VirtualBone.TargetRefSkelIndex;
+		while (CommonAncestor != INDEX_NONE && !SourceParents.Contains(CommonAncestor))
+		{
+			if (HasTrack(CommonAncestor))
 			{
-				SourceParents.Add(CurrentBone);
-				CurrentBone = ReferenceSkeleton.GetParentIndex(CurrentBone);
+				bIsAnimated = true;
+				break;
 			}
 
-			// Now start checking every bone in the target bones hierarchy until a common ancestor is reached. 
-			CurrentBone = ReferenceSkeleton.FindBoneIndex(VirtualBone.TargetBoneName);
+			CommonAncestor = ReferenceSkeleton.GetParentIndex(CommonAncestor);
+		}
 
-			while (!SourceParents.Contains(CurrentBone))
+		// Check the source chain below the common ancestor
+		if (!bIsAnimated)
+		{
+			const int32 NumSourceChainBones = CommonAncestor != INDEX_NONE ? SourceParents.IndexOfByKey(CommonAncestor) : SourceParents.Num();
+			for (int32 ChainIndex = 0; ChainIndex < NumSourceChainBones; ++ChainIndex)
 			{
-				if (Algo::FindBy(AnimatedBoneTracks, CurrentBone, &FBoneAnimationTrack::BoneTreeIndex) != nullptr)
+				if (HasTrack(SourceParents[ChainIndex]))
 				{
-					//We animate this bone so the virtual bone is needed
-					bBuildVirtualBone = true;
-					break;
-				}
-
-				CurrentBone = ReferenceSkeleton.GetParentIndex(CurrentBone);
-				check(CurrentBone != INDEX_NONE);
-			}
-
-			// Now we have all the non common bones from the target chain we need the same check from the source chain
-			const int32 FirstCommon = SourceParents.IndexOfByKey(CurrentBone);
-			for (int32 i = FirstCommon - 1; i >= 0; --i)
-			{
-				if (Algo::FindBy(AnimatedBoneTracks, i, &FBoneAnimationTrack::BoneTreeIndex) != nullptr)
-				{
-					//We animate this bone so the virtual bone is needed
-					bBuildVirtualBone = true;
+					bIsAnimated = true;
 					break;
 				}
 			}
+		}
 
-			if (bBuildVirtualBone)
-			{
-				OutVirtualBoneIndices.Add(VBIndex);
-			}
+		if (bIsAnimated)
+		{
+			OutVirtualBoneSkeletonIndices.Add(VirtualBone.VBRefSkelIndex);
 		}
 	}
 }
@@ -640,20 +646,16 @@ void FCompressibleAnimData::ResampleAnimationTrackData(const FFrameRate& SampleR
 				}
 			}
 
-			const TArray<FVirtualBone>& VirtualBones = MySkeleton->GetVirtualBones();
-			if (VirtualBones.Num())
+			if (ReferenceSkeleton.GetVirtualBoneRefData().Num())
 			{
-				TArray<int32> VirtualBoneIndices;
-				FindAnimatedVirtualBones(ResampledTrackData, MySkeleton, VirtualBoneIndices);
+				TArray<int32> VirtualBoneSkeletonIndices;
+				FindAnimatedVirtualBones(ResampledTrackData, ReferenceSkeleton, VirtualBoneSkeletonIndices);
 
-				for (int32 VBIndex : VirtualBoneIndices)
+				for (int32 VirtualBoneSkeletonIndex : VirtualBoneSkeletonIndices)
 				{
-					const FVirtualBone& VirtualBone = VirtualBones[VBIndex];
 					FBoneAnimationTrack& TrackData = ResampledTrackData.AddDefaulted_GetRef();
-					
-					TrackData.Name = VirtualBone.VirtualBoneName;
-					
-					const int32 VirtualBoneSkeletonIndex = ReferenceSkeleton.GetRequiredVirtualBones()[VBIndex];
+
+					TrackData.Name = ReferenceSkeleton.GetBoneName(VirtualBoneSkeletonIndex);
 					TrackData.BoneTreeIndex = VirtualBoneSkeletonIndex;
 
 					TrackData.InternalTrackData.PosKeys.SetNumUninitialized(SampledKeys);
