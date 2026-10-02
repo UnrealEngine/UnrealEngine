@@ -112,15 +112,29 @@ static void FixupDosPath(PCWSTR& dosPath, StringBufferBase& temp)
 		temp.Append(g_virtualWorkingDir).EnsureEndsWithSlash().Append(dosPath);
 		dosPath = temp.data;
 		break;
-	case RtlPathTypeRooted:
-		temp.Append(g_virtualWorkingDir[0]).Append(':').Append(dosPath);
+	case RtlPathTypeRooted: // Relative to the root of the virtual working dir (X: or \\server\share)
+		if (IsUncPath(g_virtualWorkingDir.data))
+		{
+			u32 rootLen = 2;
+			for (u32 separatorCount = 0; rootLen != g_virtualWorkingDir.count; ++rootLen)
+				if (g_virtualWorkingDir[rootLen] == '\\' && ++separatorCount == 2)
+					break;
+			temp.Append(g_virtualWorkingDir.data, rootLen).Append(dosPath);
+		}
+		else
+			temp.Append(g_virtualWorkingDir[0]).Append(':').Append(dosPath);
 		dosPath = temp.data;
 		break;
 	case RtlPathTypeDriveRelative:
-		wchar_t envVar[4] = { L'=', dosPath[0], L':', L'\0' };
-		temp.count = GetEnvironmentVariableW(envVar, temp.data, temp.capacity);
-		if (temp.count == 0)
-			temp.Append(dosPath[0]).Append(TCV(":\\"));
+		if (g_virtualWorkingDir[1] == ':' && ToLower(g_virtualWorkingDir[0]) == ToLower(dosPath[0])) // Current dir of the working dir's drive is the virtual working dir
+			temp.Append(g_virtualWorkingDir);
+		else
+		{
+			wchar_t envVar[4] = { L'=', dosPath[0], L':', L'\0' };
+			temp.count = GetEnvironmentVariableW(envVar, temp.data, temp.capacity);
+			if (temp.count == 0)
+				temp.Append(dosPath[0]).Append(TCV(":\\"));
+		}
 		temp.EnsureEndsWithSlash().Append(dosPath + 2);
 		dosPath = temp.data;
 		break;
@@ -1347,7 +1361,9 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		if (!g_rules->CanDetour(dosPath, g_runningRemote))
 			return trueFunc();
 
-		if (!FixPath(fileName, dosPath))
+		if (dosPath.count == 2) // \??\X: is the volume, not the current dir of drive X. Keep it as X:\ so it is handled as a volume below
+			fileName.Append(dosPath).Append('\\');
+		else if (!FixPath(fileName, dosPath))
 		{
 			DEBUG_LOG_DETOURED(funcName, L"(INVALID) (%.*s) -> STATUS_OBJECT_NAME_INVALID", dosPath.count, dosPath.data);
 			return STATUS_OBJECT_NAME_INVALID;

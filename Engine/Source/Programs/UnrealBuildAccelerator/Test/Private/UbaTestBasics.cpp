@@ -259,6 +259,54 @@ namespace uba
 		return true;
 	}
 
+	#if PLATFORM_WINDOWS
+	UBA_TEST(Basic, RootedAndDriveRelativePaths)
+	{
+		// Same answers as GetFullPathNameW with the working dir as current dir. Rooted paths (\x) are relative to the root of the
+		// working dir, drive relative paths (X:x) to the working dir when on the same drive and otherwise to the drive root
+		struct PathCase { StringView workingDir; StringView input; StringView expected; };
+		PathCase cases[] = {
+			{ TCV("C:\\base\\dir\\"), TCV("\\"), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("/"), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("\\."), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("\\.."), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("\\file"), TCV("C:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("/folder/../file"), TCV("C:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("\"\\file\""), TCV("C:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:"), TCV("C:\\base\\dir") },
+			{ TCV("C:\\base\\dir\\"), TCV("c:"), TCV("C:\\base\\dir") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:."), TCV("C:\\base\\dir") },
+			{ TCV("C:\\base\\dir\\"), TCV("\"C:.\""), TCV("C:\\base\\dir") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:.."), TCV("C:\\base") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:file"), TCV("C:\\base\\dir\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("c:folder/../file"), TCV("C:\\base\\dir\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:..\\file"), TCV("C:\\base\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("D:"), TCV("D:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("D:."), TCV("D:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("D:file"), TCV("D:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("D:folder\\..\\file"), TCV("D:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("file"), TCV("C:\\base\\dir\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:\\file"), TCV("C:\\file") },
+			{ TCV("C:\\base\\dir\\"), TCV("C:\\."), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("\\\\?\\C:"), TCV("C:\\") }, // Device prefixed X: is the volume, never drive relative
+			{ TCV("C:\\base\\dir\\"), TCV("\\\\.\\C:"), TCV("C:\\") },
+			{ TCV("C:\\base\\dir\\"), TCV("\\??\\C:"), TCV("C:\\") },
+			{ TCV("\\\\server\\share\\dir\\"), TCV("\\file"), TCV("\\\\server\\share\\file") },
+			{ TCV("\\\\server\\share\\dir\\"), TCV("/folder/../file"), TCV("\\\\server\\share\\file") },
+			{ TCV("\\\\server\\share\\dir\\"), TCV("file"), TCV("\\\\server\\share\\dir\\file") },
+			{ TCV("\\\\server\\share\\"), TCV("\\file"), TCV("\\\\server\\share\\file") },
+		};
+		for (auto& test : cases)
+		{
+			StringBuffer<> out;
+			CHECK_TRUEF(FixPath(out, test.input, test.workingDir), TC("FixPath(%.*s) with working dir %s failed"), test.input.count, test.input.data, test.workingDir.data);
+			CHECK_TRUEF(out.Equals(test.expected), TC("FixPath(%.*s) with working dir %s returned %s, expected %s"), test.input.count, test.input.data, test.workingDir.data, out.data, test.expected.data);
+			CHECK_TRUEF(out.count == test.expected.count && out.data[out.count] == 0, TC("FixPath(%.*s) returned wrong length"), test.input.count, test.input.data);
+		}
+		return true;
+	}
+	#endif
+
 	UBA_TEST(Basic, AbsolutePaths)
 	{
 		CHECK_TRUE(!IsAbsolutePath((const tchar*)nullptr));

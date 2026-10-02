@@ -191,6 +191,9 @@ namespace uba
 #if !PLATFORM_WINDOWS
 	VN(ChdirErrors,             TC("touch=file mkdir=dir symlink=missing,dangling chdirerrors"))
 	VN(FchdirErrors,            TC("touch=file mkdir=dir fchdirerrors"))
+#else
+	// Rooted (\x) and drive relative (X:x) paths resolve against the virtual working dir like Windows does, and directory handles report their name
+	VN(WinPathTypes,            TC("mkdir=wpt write=wpt/f.txt,x winpaths=wpt"), TC("winpaths=wpt"))
 #endif
 	VN(ReadAfterRename,         TC("write=r1.txt,one rename=r1.txt,r2.txt read=r2.txt,one rename=r2.txt,r3.txt read=r3.txt,one"))
 	// AOSP sbox pattern: parent dirs created in-process were never materialized on host before rename → MoveFile RPC ENOENT-asserts in UbaFile.cpp:954.

@@ -79,6 +79,7 @@ namespace uba
 			fileNameLen = fullName.count;
 		}
 
+		bool hasDevicePrefix = false; // \\?\X:, \\.\X: and \??\X: are always absolute, X: is the volume
 		if (read[0] == '\\')
 		{
 			const tchar* prevRead = read;
@@ -111,6 +112,7 @@ namespace uba
 			fileNameLen -= u32(read - prevRead);
 			if (!fileNameLen)
 				return false;
+			hasDevicePrefix = read != prevRead;
 		}
 
 		bool isAbsolute = false;
@@ -153,6 +155,9 @@ namespace uba
 			lastChar = c;
 		}
 
+		bool isRooted = write != buffer && buffer[0] == '\\'; // \foo is relative to the root of the working dir
+		bool isDriveRelative = isAbsolute && !hasDevicePrefix && (write - buffer == 2 || buffer[2] != '\\'); // X:, X:. and X:foo are relative to the current dir of drive X
+
 		if (lastChar == '.' && lastLastChar == '\\') // Fix path <path>\.
 			write -= 2;
 
@@ -177,39 +182,65 @@ namespace uba
 		}
 		else if (!isAbsolute) // If not absolute, add current dir
 		{
-			tchar* copyFrom = buffer;
-			if (copyFrom[0] == '\\')
-			{
-				++copyFrom;
-				--charLen;
-			}
-
 			bool hasWorkDir = workingDir && *workingDir;
 			UBA_ASSERTF(hasWorkDir, TC("No working dir provided but path is relative (%s)"), buffer);
 			if (!hasWorkDir)
 				return false;
+
+			tchar* copyFrom = buffer;
+			u64 prefixLen = workingDirCharLen;
+			if (isRooted) // Only keep the root of the working dir (X:\ or \\server\share\)
+			{
+				if (copyFrom[0] == '\\')
+				{
+					++copyFrom;
+					--charLen;
+				}
+				if (workingDirCharLen >= 3 && workingDir[1] == ':')
+					prefixLen = 3;
+				else if (IsUncPath(workingDir))
+				{
+					u32 separatorCount = 0;
+					for (u64 i = 2; i != workingDirCharLen; ++i)
+						if (workingDir[i] == '\\' && ++separatorCount == 2)
+						{
+							prefixLen = i + 1;
+							break;
+						}
+				}
+			}
+
 			tchar temp2[1024];
-			UBA_ASSERTF(workingDirCharLen + charLen < sizeof_array(temp2), TC("%llu + %llu < %i"), workingDirCharLen, charLen, sizeof_array(temp2));
-			memcpy(temp2, workingDir, workingDirCharLen*sizeof(tchar));
-			memcpy(temp2 + workingDirCharLen, copyFrom, charLen*sizeof(tchar));
-			charLen += workingDirCharLen;
+			UBA_ASSERTF(prefixLen + charLen < sizeof_array(temp2), TC("%llu + %llu < %i"), prefixLen, charLen, sizeof_array(temp2));
+			memcpy(temp2, workingDir, prefixLen*sizeof(tchar));
+			memcpy(temp2 + prefixLen, copyFrom, charLen*sizeof(tchar));
+			charLen += prefixLen;
 			UBA_ASSERTF(charLen+1 <= bufferCharCapacity, TC("%llu+1 <= %llu"), charLen, bufferCharCapacity);
 			memcpy(buffer, temp2, (charLen+1)*sizeof(tchar));
 			startsWithDoubleBackslash = IsUncPath(buffer);
 		}
-		else if (lastChar == '.' && charLen == 4) // X:.  .. this expands to X:\ unless working dir matches drive, then it becomes working dir
+		else if (isDriveRelative) // X:rest expands to <working dir>rest if working dir is on drive X, otherwise X:\rest
 		{
-			UBA_ASSERT(workingDir && *workingDir);
-			if (ToLower(fileName[0]) == ToLower(workingDir[0]))
+			tchar temp2[1024];
+			u64 prefixLen = 3;
+			if (workingDir && workingDirCharLen >= 3 && workingDir[1] == ':' && ToLower(workingDir[0]) == ToLower(buffer[0]))
 			{
-				memcpy(buffer, workingDir, workingDirCharLen * sizeof(tchar));
-				buffer[workingDirCharLen - 1] = 0;
-				charLen = workingDirCharLen;
+				UBA_ASSERTF(workingDirCharLen + charLen < sizeof_array(temp2), TC("%llu + %llu < %i"), workingDirCharLen, charLen, sizeof_array(temp2));
+				memcpy(temp2, workingDir, workingDirCharLen*sizeof(tchar));
+				prefixLen = workingDirCharLen;
 			}
 			else
 			{
-				--charLen; // Turn it to X:
+				temp2[0] = buffer[0];
+				temp2[1] = ':';
+				temp2[2] = '\\';
 			}
+			memcpy(temp2 + prefixLen, buffer + 2, (charLen - 2)*sizeof(tchar));
+			charLen += prefixLen - 2;
+			UBA_ASSERTF(charLen <= bufferCharCapacity, TC("%llu <= %llu"), charLen, bufferCharCapacity);
+			memcpy(buffer, temp2, charLen*sizeof(tchar));
+			if (buffer[charLen - 2] == '.') // X:. becomes <dir>\. which needs the clean up below
+				hasDotBeforeSlash = true;
 		}
 
 		if (hasDotDot || hasDotBeforeSlash) // Clean up \..\ and such
@@ -273,7 +304,7 @@ namespace uba
 			--charLen;
 			buffer[charLen-1] = 0;
 		}
-		else if (charLen == 3) // If it is only <drive>:\ we re-add the last backslash
+		if (charLen == 3 && buffer[1] == ':') // If it is only <drive>:\ we re-add the last backslash
 		{
 			buffer[2] = '\\';
 			buffer[3] = 0;

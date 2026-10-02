@@ -189,6 +189,86 @@ static int VRunVerb(const wchar_t* arg)
 		}
 		return 0;
 	}
+	if (VEq(arg,nL,L"winpaths")) // v is a directory in the current dir containing f.txt. Rooted and drive relative paths, and directory handle names, must match what Windows gives for the current dir
+	{
+		wchar_t cwd[512]; DWORD cwdLen = GetCurrentDirectoryW(512, cwd);
+		if (cwdLen < 4 || cwdLen >= 500 || cwd[1] != L':') return VErr(L"winpaths needs a current dir below a drive root (%s)", cwd);
+		wchar_t drive = cwd[0], otherDrive = towupper(drive) == L'Q' ? L'R' : L'Q';
+		const wchar_t* cwdName = wcsrchr(cwd, L'\\') + 1;
+		wchar_t in[1024], want[1024], sub[1024];
+		_snwprintf_s(sub, 1024, _TRUNCATE, L"%s\\%s", cwd, v);
+		auto fullPath = [&](const wchar_t* expected, const wchar_t* expectedPart) -> int
+		{
+			wchar_t out[1024]; wchar_t* part = (wchar_t*)L"(unset)";
+			DWORD len = GetFullPathNameW(in, 1024, out, &part);
+			if (!len || len >= 1024 || _wcsicmp(out, expected) != 0) return VErr(L"GetFullPathNameW(%s) got=%s want=%s", in, len && len < 1024 ? out : L"", expected);
+			if (part && (part < out || part > out + len)) return VErr(L"GetFullPathNameW(%s) file part outside of buffer", in);
+			if (expectedPart ? (!part || _wcsicmp(part, expectedPart) != 0) : part != nullptr) return VErr(L"GetFullPathNameW(%s) file part got=%s want=%s", in, part ? part : L"(null)", expectedPart ? expectedPart : L"(null)");
+			return 0;
+		};
+		int res = 0;
+		_snwprintf_s(want, 1024, _TRUNCATE, L"%c:\\", drive);
+		wcscpy_s(in, L"\\");        res |= fullPath(want, nullptr);
+		wcscpy_s(in, L"/");         res |= fullPath(want, nullptr);
+		wcscpy_s(in, L"\\..");      res |= fullPath(want, nullptr);
+		_snwprintf_s(want, 1024, _TRUNCATE, L"%c:\\%s", drive, v);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"\\%s", v); res |= fullPath(want, v);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"/%s/../%s", v, v); res |= fullPath(want, v);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"%c:", drive); res |= fullPath(cwd, cwdName);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"%c:.", drive); res |= fullPath(cwd, cwdName);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"%c:%s", drive, v); res |= fullPath(sub, v);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"%c:%s\\..\\%s", towlower(drive), v, v); res |= fullPath(sub, v);
+		_snwprintf_s(want, 1024, _TRUNCATE, L"%c:\\", otherDrive);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"%c:", otherDrive); res |= fullPath(want, nullptr);
+		_snwprintf_s(want, 1024, _TRUNCATE, L"%c:\\%s", otherDrive, v);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"%c:%s", otherDrive, v); res |= fullPath(want, v);
+		if (res)
+			return res;
+
+		_snwprintf_s(in, 1024, _TRUNCATE, L"%c:%s", drive, v);
+		if (!VAttrOK(GetFileAttributesW(in), FILE_ATTRIBUTE_DIRECTORY)) return VErr(L"isdir %s", in);
+
+		auto finalPath = [&](const wchar_t* path, const wchar_t* expected) -> int
+		{
+			for (DWORD access : { DWORD(GENERIC_READ), DWORD(FILE_READ_ATTRIBUTES) })
+			{
+				HANDLE h = CreateFileW(path, access, FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+				if (h == INVALID_HANDLE_VALUE) return VErr(L"open dir %s access 0x%x", path, access);
+				int err = 0;
+				for (DWORD flags : { DWORD(FILE_NAME_NORMALIZED|VOLUME_NAME_DOS), DWORD(FILE_NAME_OPENED|VOLUME_NAME_DOS), DWORD(FILE_NAME_NORMALIZED|VOLUME_NAME_NT), DWORD(FILE_NAME_OPENED|VOLUME_NAME_NT), DWORD(FILE_NAME_NORMALIZED|VOLUME_NAME_NONE), DWORD(FILE_NAME_OPENED|VOLUME_NAME_NONE) })
+				{
+					wchar_t out[1024];
+					DWORD len = GetFinalPathNameByHandleW(h, out, 1024, flags);
+					if (!len || len >= 1024) { err = VErr(L"GetFinalPathNameByHandleW(%s, access 0x%x, flags %u) failed", path, access, flags); break; }
+					const wchar_t* got = out;
+					const wchar_t* cmp = expected;
+					if (flags & VOLUME_NAME_NONE) // Path without the volume, X:\foo is \foo
+						cmp = expected + 2;
+					else if (flags & VOLUME_NAME_NT) // Native returns \Device\HarddiskVolumeN\..., compare what follows the volume
+					{
+						got = out + len - wcslen(expected + 2);
+						cmp = expected + 2;
+						if (got < out) got = out;
+					}
+					else if (wcsncmp(got, L"\\\\?\\", 4) == 0)
+						got += 4;
+					if (_wcsicmp(got, cmp) != 0) { err = VErr(L"GetFinalPathNameByHandleW(%s, access 0x%x, flags %u) got=%s want=%s", path, access, flags, out, expected); break; }
+				}
+				CloseHandle(h);
+				if (err)
+					return err;
+			}
+			return 0;
+		};
+		res |= finalPath(L".", cwd);
+		res |= finalPath(cwd, cwd);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"%c:", drive); res |= finalPath(in, cwd);
+		res |= finalPath(v, sub);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"%c:%s", drive, v); res |= finalPath(in, sub);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"\\%s", sub + 3); res |= finalPath(in, sub);
+		_snwprintf_s(in, 1024, _TRUNCATE, L"%s\\f.txt", v); _snwprintf_s(want, 1024, _TRUNCATE, L"%s\\f.txt", sub); res |= finalPath(in, want);
+		return res;
+	}
 	if (VEq(arg,nL,L"mustfail")) return VRunVerb(v) != 0 ? 0 : VErr(L"mustfail succeeded: %s", v); // Inverts inner result; inner's failure print is expected.
 	return VErr(L"unknown verb %s", arg);
 }

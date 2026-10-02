@@ -936,8 +936,11 @@ DWORD Detoured_GetFullPathNameW(LPCWSTR lpFileName, DWORD nBufferLength, LPWSTR 
 	if (nBufferLength < requiredSize)
 		return DWORD(requiredSize);
 	memcpy(lpBuffer, fullPath.data, requiredSize * 2);
-	if (lpFilePart)
-		*lpFilePart = wcsrchr(lpBuffer, '\\') + 1;
+	if (lpFilePart) // Same as GetFullPathNameW, null when path ends with a separator (X:\)
+	{
+		wchar_t* lastSeparator = wcsrchr(lpBuffer, '\\');
+		*lpFilePart = !lastSeparator ? lpBuffer : lastSeparator[1] ? lastSeparator + 1 : nullptr;
+	}
 	auto res = DWORD(fullPath.count);
 	DEBUG_LOG_DETOURED(L"GetFullPathNameW", L"%ls TO %ls -> %lu", lpFileName, fullPath.data, res);
 	SetLastError(ERROR_SUCCESS);
@@ -969,8 +972,11 @@ DWORD Detoured_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength, LPSTR lp
 		DEBUG_LOG(L"GetFullPathNameA failed to parse %s to ansi", fullPath.data);
 	}
 
-	if (lpFilePart)
-		*lpFilePart = strrchr(lpBuffer, '\\') + 1;
+	if (lpFilePart) // Same as GetFullPathNameA, null when path ends with a separator (X:\)
+	{
+		char* lastSeparator = strrchr(lpBuffer, '\\');
+		*lpFilePart = !lastSeparator ? lpBuffer : lastSeparator[1] ? lastSeparator + 1 : nullptr;
+	}
 	auto res = DWORD(fullPath.count);
 	DEBUG_LOG_DETOURED(L"GetFullPathNameA", L"%ls TO %ls -> %lu", temp.data, fullPath.data, res);
 	SetLastError(ERROR_SUCCESS);
@@ -2710,6 +2716,7 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 	DETOURED_CALL(GetFinalPathNameByHandleW);
 
 	HANDLE trueHandle = hFile;
+	const wchar_t* fileName = nullptr;
 	if (isDetouredHandle(hFile))
 	{
 		auto& dh = asDetouredHandle(hFile);
@@ -2717,18 +2724,43 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 		UBA_ASSERT(fo);
 		auto& fi = *fo->fileInfo;
 		UBA_ASSERT(fi.originalName);
-		const wchar_t* fileName = fi.originalName;
-
-		if (dwFlags == 0 || dwFlags == 2)
+		fileName = fo->newName.empty() ? fi.originalName : fo->newName.c_str();
+		trueHandle = dh.trueHandle;
+	}
+	else if (isListDirectoryHandle(hFile)) // Directory opened for listing
+	{
+		fileName = asListDirectoryHandle(hFile).originalName;
+		if (!fileName) // FindFirstFile handles are not file handles
 		{
-			if (!fo->newName.empty())
-				fileName = fo->newName.c_str();
+			SetLastError(ERROR_INVALID_HANDLE);
+			DEBUG_LOG_DETOURED(L"GetFinalPathNameByHandleW", L"%llu (%lu) -> Error (find handle)", uintptr_t(hFile), dwFlags);
+			return 0;
+		}
+	}
+
+	if (fileName)
+	{
+		DWORD volumeFlags = dwFlags & ~FILE_NAME_OPENED; // Virtual name is both the opened and the normalized name
+		if (volumeFlags == VOLUME_NAME_DOS || volumeFlags == VOLUME_NAME_NT || volumeFlags == VOLUME_NAME_NONE)
+		{
+			auto volumeLen = [&](const StringBufferBase& path) -> u32 // VOLUME_NAME_NONE skips X: or \\server\share and starts at the separator after it
+				{
+					if (volumeFlags != VOLUME_NAME_NONE)
+						return 0;
+					if (path.count >= 2 && path[1] == ':')
+						return 2;
+					u32 len = 2;
+					for (u32 separatorCount = 0; len < path.count; ++len)
+						if (path[len] == '\\' && ++separatorCount == 2)
+							break;
+					return len;
+				};
 
 			StringBuffer<> buffer;
 			FixPath(fileName, g_virtualWorkingDir.data, g_virtualWorkingDir.count, buffer);
 			VirtualizePath(buffer);
-			u32 requiredBufferSize = buffer.count;
-			if (dwFlags == 2)
+			u32 requiredBufferSize = buffer.count - volumeLen(buffer);
+			if (volumeFlags == VOLUME_NAME_NT)
 				requiredBufferSize += 4;
 
 			if (cchFilePath <= requiredBufferSize)
@@ -2743,17 +2775,18 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 			g_directoryTable->GetFinalPath(buffer.Clear(), fileName);
 			VirtualizePath(buffer);
 			buffer.data[0] = ToUpper(buffer.data[0]);
-			if (dwFlags == 2)
+			if (volumeFlags == VOLUME_NAME_NT)
 				buffer.Prepend(AsView(L"\\??\\"));
-			UBA_ASSERTF(requiredBufferSize == buffer.count, TC("Length mismatch %u vs %u (%s)"), requiredBufferSize, buffer.count, buffer.data);
+			u32 skip = volumeLen(buffer);
+			u32 resultLen = buffer.count - skip;
+			UBA_ASSERTF(requiredBufferSize == resultLen, TC("Length mismatch %u vs %u (%s)"), requiredBufferSize, resultLen, buffer.data);
 
-			memcpy(lpszFilePath, buffer.data, (buffer.count + 1) * sizeof(tchar));
+			memcpy(lpszFilePath, buffer.data + skip, (resultLen + 1) * sizeof(tchar));
 			DEBUG_LOG_DETOURED(L"GetFinalPathNameByHandleW", L"%llu (%lu) (%ls) -> Success", uintptr_t(hFile), dwFlags, lpszFilePath);
 
 			SetLastError(ERROR_SUCCESS);
-			return buffer.count;
+			return resultLen;
 		}
-		trueHandle = dh.trueHandle;
 		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, L"GetFinalPathNameByHandleW using flags (%lu) on detoured file not handled (%s)", dwFlags, fileName);
 	}
 
