@@ -345,6 +345,12 @@ public:
 	{
 		UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(MarshallingManagerLock);
 		ProducerData->DirtyProxiesDataBuffer.Remove(ProxyBaseIn);
+
+		/** A proxy removed during a resim must leave the parked producer too. */
+		if (SavedProducerData_External != nullptr)
+		{
+			SavedProducerData_External->DirtyProxiesDataBuffer.RemoveWithoutDirtyIdx(ProxyBaseIn, SavedProducerData_External->DirtyPropertiesManager);
+		}
 	}
 
 	void RemoveDirtyProxyFromHistory_Internal(IPhysicsProxyBase* ProxyBaseIn)
@@ -493,6 +499,20 @@ public:
 	FRWLock& GetMarshallingManagerLock() { return MarshallingManagerLock; }
 
 private:
+	friend class FPhysicsResimulationManager;
+
+	/** Park the forward producer's dirty-proxy list and open one stamped for InternalStep; pending values stay on the game-thread objects, so a proxy the replay also writes marshals them into this step. No async physics task may be running. */
+	FPushPhysicsData* StartResimProducer_External(int32 InternalStep, FReal StartTime, FReal ExternalDt);
+
+	/** Restore the forward producer and return the buffer the resimulated step filled; its commands and callback add/remove move to the forward producer. */
+	FPushPhysicsData* StopResimProducer_External();
+
+	/** True between StartResimProducer_External and StopResimProducer_External. */
+	bool IsResimProducerActive_External() const
+	{
+		return SavedProducerData_External != nullptr;
+	}
+
 	std::atomic<FReal> ExternalTime_External;	//the global time external thread is currently at
 	std::atomic<int32> ExternalTimestamp_External; //the global timestamp external thread is currently at (1 per frame)
 	std::atomic<FReal> SimTime_External;	//the global time the sim is at (once Step_External is called this time advances, even though the actual sim work has yet to be done)
@@ -501,6 +521,7 @@ private:
 	//push
 	FPushPhysicsData* ConsumerData; // The current internal PushData 
 	FPushPhysicsData* ProducerData; // The external PushData before it's handed over to ExternalQueue
+	FPushPhysicsData* SavedProducerData_External = nullptr; // The forward frame's producer, parked while a resim producer is active
 	TArray<FPushPhysicsData*> ExternalQueue;	//the data pushed from external thread with a time stamp
 	TSpscQueue<FPushPhysicsData*> PushDataPool;	//pool to grab more push data from to avoid expensive reallocs
 	TArray<TUniquePtr<FPushPhysicsData>> BackingBuffer;	//all push data is cleaned up by this

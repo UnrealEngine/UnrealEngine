@@ -1821,6 +1821,14 @@ public:
 		DirtyParticleErrors.Remove(Particle, AllowShrinking);
 	}
 
+	/** A destroyed particle also leaves the forced-classification sets: RewindToFrame dereferences them, and a reused address must not inherit the flag. */
+	void RemoveDestroyedObject(const FGeometryParticleHandle* Particle)
+	{
+		RemoveObject(Particle);
+		ParticlesToForceFullResim.Remove(Particle);
+		ParticlesToForceResimAsFollower.Remove(Particle);
+	}
+
 	void RemoveObject(const FPBDJointConstraintHandle* Joint, const EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		DirtyJoints.Remove(Joint, AllowShrinking);
@@ -2078,6 +2086,31 @@ public:
 private:
 	friend class FPBDRigidsSolver;
 
+	friend class FPhysicsResimulationManager;
+
+	/** RequestResimulation and pass in a custom "CurrentFrame" the request should be attributed to, for a caller that requests after the frame it observed was stepped. */
+	void RequestResimulationAttributedToFrame(int32 RequestedFrame, int32 AttributedFrame, Chaos::FGeometryParticleHandle* Particle = nullptr);
+
+	/** Stop non-optimized PushGTDirtyData recording for these proxies while a second push data is applied to a frame that already snapshotted them; null records every proxy. */
+	void SetGTDirtyRecordingSuppressedProxies(const TSet<const IPhysicsProxyBase*>* InProxies)
+	{
+		GTDirtyRecordingSuppressedProxies = InProxies;
+	}
+
+	const TSet<const IPhysicsProxyBase*>* GetGTDirtyRecordingSuppressedProxies() const
+	{
+		return GTDirtyRecordingSuppressedProxies;
+	}
+
+	/** Whether an external driver owns this rewind; latched per rewind rather than queried per dirty object. */
+	void SetResimDrivenExternally(bool bInDrivenExternally)
+	{
+		bResimDrivenExternally = bInDrivenExternally;
+	}
+
+	/** Classify the particle FullResim instead of letting object state decide, for a particle whose motion an external driver re-derives each resimulated step. Not read by bubble resim. */
+	void ForceFullResim(const FGeometryParticleHandle* Handle, bool bForceFullResim);
+
 	void CHAOS_API AdvanceFrameImp(IResimCacheBase* ResimCache);
 
 	/** Called post-solve from the evolution with all particles that are dirty after solving physics. Note: Before PQ are applied to XR */
@@ -2330,6 +2363,8 @@ private:
 	int32 DataIdxOffset;
 	bool bNeedsSave;	//Indicates that some data is pointing at head and requires saving before a rewind
 	bool bRewindDataOptimization;
+	const TSet<const IPhysicsProxyBase*>* GTDirtyRecordingSuppressedProxies = nullptr;	//See SetGTDirtyRecordingSuppressedProxies
+	bool bResimDrivenExternally = false;	//See SetResimDrivenExternally
 	int32 ResimFrame = INDEX_NONE;
 
 	// Frame on which RequestResimulation last accepted a request
@@ -2374,6 +2409,7 @@ private:
 	TArray<FPBDRigidParticleHandle*> KinematicHandlesUpdateHolder;
 
 	TSet<const FGeometryParticleHandle*> ParticlesToForceResimAsFollower;
+	TSet<const FGeometryParticleHandle*> ParticlesToForceFullResim;	//See ForceFullResim
 
 	/** Average number of predicted frames, overall estimated value */
 	float NumPredictedFramesAverage = 0.0f;
@@ -2416,8 +2452,9 @@ private:
 	template <typename TObj>
 	bool IsResimAndInSync(const TObj& Handle) const { return IsResim() && Handle.SyncState() == ESyncState::InSync; }
 
+	/** Mark Info's object HardDesync when its state differs from the recorded history. CallSite names the caller in the resim sync log. */
 	template <bool bSkipDynamics, typename TDirtyInfo>
-	void DesyncIfNecessary(TDirtyInfo& Info, const FFrameAndPhase FrameAndPhase);
+	void DesyncIfNecessary(TDirtyInfo& Info, const FFrameAndPhase FrameAndPhase, const TCHAR* CallSite);
 
 	void CachePreResimState(FGeometryParticleHandle& Handle);
 

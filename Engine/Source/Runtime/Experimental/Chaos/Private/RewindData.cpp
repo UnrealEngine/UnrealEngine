@@ -1001,6 +1001,17 @@ FAutoConsoleVariableRef CVarResimAllowRewindToResimulatedFramesOverlapPercent(TE
 int32 ResimCooldownFrames = 0;
 FAutoConsoleVariableRef CVarResimCooldownFrames(TEXT("p.Resim.CooldownFrames"), ResimCooldownFrames, TEXT("Number of frames that needs to pass between each resimulation."));
 
+/** Names a resim participant in a log line. Overloaded rather than templated because only the particle has a debug name and a unique index. */
+static FString DescribeResimObject(const FGeometryParticleHandle& Handle)
+{
+	return FString::Printf(TEXT("particle '%s' (uidx %d, %p)"), *Handle.GetDebugName(), Handle.UniqueIdx().Idx, (const void*)&Handle);
+}
+
+static FString DescribeResimObject(const FPBDJointConstraintHandle& Handle)
+{
+	return FString::Printf(TEXT("joint (%p)"), (const void*)&Handle);
+}
+
 void FRewindData::RewindToFrame(int32 RewindFrame)
 {
 	FPBDRigidsEvolution* Evolution = Solver ? Solver->GetEvolution() : nullptr;
@@ -1096,6 +1107,8 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 			return false;
 		};
 
+	TArray<FGeometryParticleHandle*, TInlineAllocator<8>> ForcedParticlesWithoutHistory;
+
 	// Determine resim type
 	if (ResimConsoleVars::bIsBubbleResimEnabled)
 	{
@@ -1132,10 +1145,24 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 	}
 	else
 	{
+		/** A forced particle that aged out of history has not changed since before RewindFrame, so its current state is its state there; tracked here so it classifies FullResim instead of FrozenDuringResim. */
+		for (const FGeometryParticleHandle* ForcedParticle : ParticlesToForceFullResim)
+		{
+			FGeometryParticleHandle* MutableForcedParticle = const_cast<FGeometryParticleHandle*>(ForcedParticle);
+			if (FindDirtyObj(*MutableForcedParticle) == nullptr)
+			{
+				FindOrAddDirtyObj(*MutableForcedParticle);
+				ForcedParticlesWithoutHistory.Add(MutableForcedParticle);
+			}
+		}
+
 		for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 		{
 			FGeometryParticleHandle* GeometryParticle = DirtyParticleInfo.GetObjectPtr();
-			DirtyParticleInfo.bResimAsFollower = GeometryParticle->ObjectState() != EObjectStateType::Dynamic && GeometryParticle->ObjectState() != EObjectStateType::Sleeping;
+			/** ForceFullResim overrides the object-state heuristic: a driver that re-derives the particle needs every axis resimulated, not followed. */
+			DirtyParticleInfo.bResimAsFollower = !ParticlesToForceFullResim.Contains(GeometryParticle)
+				&& GeometryParticle->ObjectState() != EObjectStateType::Dynamic
+				&& GeometryParticle->ObjectState() != EObjectStateType::Sleeping;
 
 			if (!DirtyParticleInfo.bResimAsFollower)
 			{
@@ -1165,6 +1192,16 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 			FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle();
 
 			//rewind is about to start, all particles should be in sync at this point
+			/** The ensure below is the symptom; this names the object and its classification, which is what decides whether the previous resim could restore it. */
+			if (ResimConsoleVars::ShouldLogSyncState() && GeometryParticle->SyncState() != ESyncState::InSync)
+			{
+				UE_LOGF(LogChaos, Log,
+					"RewindToFrame | NOT InSync at rewind start | %ls | SyncState=%d ResimType=%d bResimAsFollower=%d ObjectState=%d | RewindFrame=%d PreRewindFrame=%d LatestFrame=%d | Kinematic=%d Rigid=%d",
+					*DescribeResimObject(*GeometryParticle),
+					static_cast<int32>(GeometryParticle->SyncState()), static_cast<int32>(GeometryParticle->ResimType()), DirtyParticleInfo.bResimAsFollower ? 1 : 0,
+					static_cast<int32>(GeometryParticle->ObjectState()), RewindFrame, CurFrameAndPhase.Frame, LatestFrame,
+					KinematicParticle != nullptr ? 1 : 0, RigidParticle != nullptr ? 1 : 0);
+			}
 			ensure(GeometryParticle->SyncState() == ESyncState::InSync);
 		
 			FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory(); //non-const in case we need to record what's at head for a rewind (CurFrame has already been increased to the next frame)
@@ -1254,6 +1291,16 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 				ParticlesModifiedDuringRewind.Add(GeometryParticle);
 			}
 #endif
+		}
+	}
+
+	/** With no history every property reads as in sync, so nothing would desync or record it; desynced now, contact-driven motion during the resim is recorded. */
+	for (FGeometryParticleHandle* ForcedParticle : ForcedParticlesWithoutHistory)
+	{
+		FDirtyParticleInfo* DirtyParticleInfo = FindDirtyObj(*ForcedParticle);
+		if (DirtyParticleInfo != nullptr && ForcedParticle->ResimType() == EResimType::FullResim && ForcedParticle->SyncState() == ESyncState::InSync)
+		{
+			DesyncObject(*DirtyParticleInfo, RewindFrameAndPhase);
 		}
 	}
 
@@ -1535,7 +1582,7 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 }
 
 template <bool bSkipDynamics, typename TDirtyInfo>
-void FRewindData::DesyncIfNecessary(TDirtyInfo& Info, const FFrameAndPhase FrameAndPhase)
+void FRewindData::DesyncIfNecessary(TDirtyInfo& Info, const FFrameAndPhase FrameAndPhase, const TCHAR* CallSite)
 {
 	ensure(IsResim());	//shouldn't bother with desync unless we're resimming
 
@@ -1546,8 +1593,26 @@ void FRewindData::DesyncIfNecessary(TDirtyInfo& Info, const FFrameAndPhase Frame
 	{
 		if (!SkipDesyncTest)
 		{
+			/** Only FullResim is ever restored, by FinishFrame's final-resim path, so desyncing anything else strands it HardDesync forever. Externally driven resim only; the stock path keeps its existing behaviour. */
+			if (bResimDrivenExternally && Handle->ResimType() != EResimType::FullResim)
+			{
+				if (ResimConsoleVars::ShouldLogSyncState())
+				{
+					UE_LOGF(LogChaos, Log, "Resim sync | desync SUPPRESSED by %ls at frame/phase %d/%d: ResimType=%d is not FullResim, and only FullResim can be restored (CurFrame=%d LatestFrame=%d) | %ls",
+						CallSite, static_cast<int32>(FrameAndPhase.Frame), static_cast<int32>(FrameAndPhase.Phase), static_cast<int32>(Handle->ResimType()), CurFrame, LatestFrame, *DescribeResimObject(*Handle));
+				}
+				return;
+			}
+
 			//first time desyncing so need to clear history from this point into the future
 			DesyncObject(Info, FrameAndPhase);
+
+			/** Logged here rather than at the five call sites; CallSite says which one it was. */
+			if (ResimConsoleVars::ShouldLogSyncState())
+			{
+				UE_LOGF(LogChaos, Log, "Resim sync | DESYNCED by %ls at frame/phase %d/%d (CurFrame=%d LatestFrame=%d) | %ls",
+					CallSite, static_cast<int32>(FrameAndPhase.Frame), static_cast<int32>(FrameAndPhase.Phase), CurFrame, LatestFrame, *DescribeResimObject(*Handle));
+			}
 		}
 	}
 }
@@ -1560,6 +1625,16 @@ void FRewindData::FinishFrame()
 	{
 		FFrameAndPhase FutureFrame{ CurFrame + 1, FFrameAndPhase::PrePushData };
 
+		/** Read once: the helpers below run it per dirty object per resimulated frame. */
+		const bool bLogSyncState = ResimConsoleVars::ShouldLogSyncState();
+
+		if (bLogSyncState)
+		{
+			/** Only the IsFinalResim frame restores sync state, so these three numbers decide whether anything gets restored at all. */
+			UE_LOGF(LogChaos, Log, "Resim sync | FinishFrame | CurFrame=%d LatestFrame=%d IsFinalResim=%d | dirty particles=%d joints=%d",
+				CurFrame, LatestFrame, IsFinalResim() ? 1 : 0, DirtyParticles.Num(), DirtyJoints.Num());
+		}
+
 		auto DesyncIfNecessaryHelper = [this, FutureFrame](auto& DirtyObjs)
 		{
 			for (auto& Info : DirtyObjs)
@@ -1571,13 +1646,13 @@ void FRewindData::FinishFrame()
 					{
 						//solver doesn't affect dynamics, so no reason to test if they desynced from original sim
 						//question: should we skip all other properties? dynamics is a commonly changed one but might be worth skipping everything solver skips
-						DesyncIfNecessary</*bSkipDynamics=*/true>(Info, FutureFrame);
+						DesyncIfNecessary</*bSkipDynamics=*/true>(Info, FutureFrame, TEXT("FinishFrame"));
 					}
 				}
 			}
 		};
 
-		auto FinalResimHelper = [this, FutureFrame](auto& DirtyObjs)
+		auto FinalResimHelper = [this, FutureFrame, bLogSyncState](auto& DirtyObjs)
 		{
 			for (auto& Info : DirtyObjs)
 			{
@@ -1586,6 +1661,11 @@ void FRewindData::FinishFrame()
 					auto& Handle = *Info.GetObjectPtr();
 					if (Handle.ResimType() == EResimType::FullResim)
 					{
+						if (bLogSyncState && Handle.SyncState() != ESyncState::InSync)
+						{
+							UE_LOGF(LogChaos, Log, "Resim sync | RESTORED on final frame %d | %ls", CurFrame, *DescribeResimObject(Handle));
+						}
+
 						//Last resim so mark as in sync
 						Handle.SetSyncState(ESyncState::InSync);
 						Handle.SetEnabledDuringResim(false);
@@ -1593,6 +1673,22 @@ void FRewindData::FinishFrame()
 						//Anything saved on upcoming frame (was done during rewind) can be removed since we are now at head
 						Info.ClearPhaseAndFuture(FutureFrame);
 					}
+					else if (bLogSyncState && Handle.SyncState() != ESyncState::InSync)
+					{
+						/** Diagnostic only: the restore above is gated on FullResim, so this object stays desynced and the next rewind trips its InSync ensure. */
+						const bool bNeverClassified = Handle.ResimType() == EResimType::FrozenDuringResim
+							&& !ResimConsoleVars::bIsBubbleResimEnabled;
+						UE_LOGF(LogChaos, Log, "Resim sync | LEFT DESYNCED on final frame %d: ResimType=%d is not FullResim%ls | %ls",
+							CurFrame, static_cast<int32>(Handle.ResimType()),
+							bNeverClassified ? TEXT(" (Frozen without bubble resim, so this rewind never classified it)") : TEXT(""),
+							*DescribeResimObject(Handle));
+					}
+				}
+				else if (bLogSyncState && Info.GetObjectPtr()->SyncState() != ESyncState::InSync)
+				{
+					/** Diagnostic only: a follower is not restored either, so the classification changed underneath a desync only the full-resim path can clear. */
+					UE_LOGF(LogChaos, Log, "Resim sync | LEFT DESYNCED on final frame %d: bResimAsFollower | %ls",
+						CurFrame, *DescribeResimObject(*Info.GetObjectPtr()));
 				}
 				// Trying if this gets rid of the ensure on subsequent resims where some particles were left as hard desync, I don't know why
 				// TODO: This needs urgent attention (retest, does it still happen?) because it may indicate something is not done correctly in bubble resim
@@ -1726,7 +1822,7 @@ void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 				{
 					if (!bRewindDataOptimization && Handle->ResimType() == EResimType::FullResim)
 					{
-						DesyncIfNecessary</*bSkipDynamics=*/false>(Info, FrameAndPhase);
+						DesyncIfNecessary</*bSkipDynamics=*/false>(Info, FrameAndPhase, TEXT("AdvanceFrameImp"));
 					}
 
 					if (Handle->SyncState() != ESyncState::InSync && !SkipDesyncTest)
@@ -1794,6 +1890,12 @@ void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 
 void FRewindData::PushGTDirtyData(const FDirtyPropertiesManager& SrcManager,const int32 SrcDataIdx,const FDirtyProxy& Dirty, const FShapeDirtyData* ShapeDirtyData)
 {
+	/** Optimized recording only snapshots a particle the first time it is tracked, so a second push cannot overwrite PrePushData and is never suppressed. */
+	if (!bRewindDataOptimization && GTDirtyRecordingSuppressedProxies != nullptr && GTDirtyRecordingSuppressedProxies->Contains(Dirty.Proxy))
+	{
+		return;
+	}
+
 	//This records changes enqueued by GT.
 	bNeedsSave = true;
 
@@ -2742,7 +2844,7 @@ void FRewindData::CacheKinematicTarget(TPBDRigidParticleHandle<FReal, 3>& Handle
 		if (!Info.bResimAsFollower)
 		{
 			// Check if particle differ from the currently cached history for this frame, if so, clear the history and mark particle as desynced so it will cache data during resimulation
-			DesyncIfNecessary</*bSkipDynamics=*/false>(Info, FrameAndPhase);
+			DesyncIfNecessary</*bSkipDynamics=*/false>(Info, FrameAndPhase, TEXT("CacheKinematicTarget"));
 		}
 
 		if (Kinematic->SyncState() == ESyncState::InSync)
@@ -2798,7 +2900,7 @@ void FRewindData::CacheDirtyParticleData(FGeometryParticleHandle* Particle, cons
 		// NOTE, we have already checked that the particle is EResimType::FullResim during resimulation
 		{
 			// Check if particle differ from the currently cached history for this frame, if so, clear the history and mark particle as desynced so it will cache data during resimulation
-			DesyncIfNecessary</*bSkipDynamics=*/false>(DirtyParticleInfo, FrameAndPhase);
+			DesyncIfNecessary</*bSkipDynamics=*/false>(DirtyParticleInfo, FrameAndPhase, TEXT("CacheDirtyParticleData"));
 		}
 
 		if (Particle->SyncState() == ESyncState::InSync)
@@ -2945,7 +3047,7 @@ void FRewindData::CacheDirtyJointData(FPBDJointConstraintHandle* Joint, const FF
 		if (!DirtyJointInfo.bResimAsFollower)
 		{
 			// Check if joint differ from the currently cached history for this frame, if so, clear the history and mark joint as desynced so it will cache data during resimulation
-			DesyncIfNecessary</*bSkipDynamics=*/false>(DirtyJointInfo, FrameAndPhase);
+			DesyncIfNecessary</*bSkipDynamics=*/false>(DirtyJointInfo, FrameAndPhase, TEXT("CacheDirtyJointData"));
 		}
 
 		if (Joint->SyncState() == ESyncState::InSync)
@@ -3074,6 +3176,18 @@ void FRewindData::ForceResimAsFollower(FGeometryParticleHandle* Handle, bool bFo
 	}
 }
 
+void FRewindData::ForceFullResim(const FGeometryParticleHandle* Handle, bool bForceFullResim)
+{
+	if (bForceFullResim)
+	{
+		ParticlesToForceFullResim.Add(Handle);
+	}
+	else
+	{
+		ParticlesToForceFullResim.Remove(Handle);
+	}
+}
+
 int32 FRewindData::GetLatestReceivedTargetStateFrame(Chaos::FGeometryParticleHandle& Handle) const
 {
 	if (const FDirtyParticleInfo* DirtyParticleInfo = FindDirtyObj(Handle))
@@ -3092,13 +3206,18 @@ FAutoConsoleVariableRef CVarResimAcceptRequestEachFrame(TEXT("p.Resim.AcceptRequ
 
 void FRewindData::RequestResimulation(int32 Frame, Chaos::FGeometryParticleHandle* Particle)
 {
+	RequestResimulationAttributedToFrame(Frame, CurrentFrame(), Particle);
+}
+
+void FRewindData::RequestResimulationAttributedToFrame(int32 Frame, int32 AttributedFrame, Chaos::FGeometryParticleHandle* Particle)
+{
 	if (IsResim())
 	{
 		return;
 	}
 
 	// The first request on a given frame is allowed to move ResimFrame forward, later ones on that same frame can only move it back.
-	const bool bFirstRequestThisFrame = (LastResimAcceptedOnFrame != CurrentFrame());
+	const bool bFirstRequestThisFrame = (LastResimAcceptedOnFrame != AttributedFrame);
 
 	if (ResimFrame == INDEX_NONE)
 	{
@@ -3113,7 +3232,7 @@ void FRewindData::RequestResimulation(int32 Frame, Chaos::FGeometryParticleHandl
 		SetResimFrame(FMath::Min(ResimFrame, Frame));
 	}
 
-	LastResimAcceptedOnFrame = CurrentFrame();
+	LastResimAcceptedOnFrame = AttributedFrame;
 
 	if (Particle && ensure(Solver))
 	{

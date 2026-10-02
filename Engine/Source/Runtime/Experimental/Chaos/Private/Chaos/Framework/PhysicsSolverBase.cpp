@@ -113,6 +113,27 @@ namespace Chaos
 	int32 PhysicsRunsOnGT = 0;
 	FAutoConsoleVariableRef CVarPhysicsRunsOnGT(TEXT("p.PhysicsRunsOnGT"), PhysicsRunsOnGT, TEXT("If true the physics thread runs on the game thread, but will still go wide on tasks like collision detection"));
 
+	FSimCallbackInput* FPhysicsSolverBase::GetCallbackProducerInput_External(const ISimCallbackObject* Callback) const
+	{
+		return Callback ? Callback->CurrentExternalInput_External : nullptr;
+	}
+
+	void FPhysicsSolverBase::SetCallbackProducerInput_External(ISimCallbackObject* Callback, FSimCallbackInput* InInput)
+	{
+		if (Callback)
+		{
+			Callback->CurrentExternalInput_External = InInput;
+		}
+	}
+
+	void FPhysicsSolverBase::SetCallbackCurrentInput_Internal(ISimCallbackObject* Callback, FSimCallbackInput* InInput)
+	{
+		if (Callback)
+		{
+			Callback->SetCurrentInput_Internal(InInput);
+		}
+	}
+
 	ENamedThreads::Type FPhysicsSolverProcessPushDataTask::GetDesiredThread()
 	{
 		return CPrio_FPhysicsTickTask.Get();
@@ -345,6 +366,13 @@ namespace Chaos
 		, bStealAdvanceTasksForTesting(false)
 #endif
 	{
+		/** A positive dt from settings is async, as it always was; a dt of 0 cannot step, so it falls back to variable dt. */
+		ensureMsgf(AsyncDt != 0, TEXT("FPhysicsSolverBase created with an async dt of 0: pass a positive fixed step, or a negative value for variable dt"));
+		StepMode = AsyncDt > 0 ? EPhysicsSolverStepMode::FixedAsync : EPhysicsSolverStepMode::VariableSync;
+		if (StepMode == EPhysicsSolverStepMode::VariableSync)
+		{
+			AsyncDt = -1;
+		}
 		UE_LOGF(LogChaos, Verbose, "FPhysicsSolverBase::AsyncDt:%f", IsUsingAsyncResults() ? AsyncDt : -1);
 
 		//If user is running with -PhysicsRunsOnGT override the cvar (doing it here to avoid parsing every time task is scheduled)
@@ -371,16 +399,71 @@ namespace Chaos
 #endif
 	}
 
+	void FPhysicsSolverBase::SetStepMode(EPhysicsSolverStepMode InStepMode, FReal FixedDt)
+	{
+		const bool bFixedMode = InStepMode != EPhysicsSolverStepMode::VariableSync;
+		if (!ensureMsgf(!bFixedMode || FixedDt > 0, TEXT("SetStepMode: a fixed step mode needs a positive fixed dt, got %f"), FixedDt))
+		{
+			return;
+		}
+
+		const FReal NewDt = bFixedMode ? FixedDt : FReal(-1);
+
+		/** Time banked under another mode or step would be dispatched at the new one, or by a flush as one step of arbitrary size. */
+		if (InStepMode != StepMode || NewDt != AsyncDt)
+		{
+			AccumulatedTime = 0;
+		}
+
+		StepMode = InStepMode;
+		AsyncDt = NewDt;
+		UE_LOGF(LogChaos, Verbose, "FPhysicsSolverBase::StepMode:%d AsyncDt:%f", static_cast<int32>(StepMode), IsUsingAsyncResults() ? AsyncDt : -1);
+	}
+
+	void FPhysicsSolverBase::SetFixedDeltaTime(FReal FixedDt)
+	{
+		if (!ensureMsgf(StepMode != EPhysicsSolverStepMode::VariableSync, TEXT("SetFixedDeltaTime in VariableSync: use SetStepMode to pick a fixed mode"))
+			|| !ensureMsgf(FixedDt > 0, TEXT("SetFixedDeltaTime needs a positive fixed dt, got %f"), FixedDt))
+		{
+			return;
+		}
+
+		if (FixedDt != AsyncDt)
+		{
+			AccumulatedTime = 0;
+		}
+
+		AsyncDt = FixedDt;
+	}
+
 	void FPhysicsSolverBase::EnableAsyncMode(FReal FixedDt)
 	{
-		AsyncDt = FixedDt;
-		UE_LOGF(LogChaos, Verbose, "FPhysicsSolverBase::AsyncDt:%f", IsUsingAsyncResults() ? AsyncDt : -1);
+		if (FixedDt > 0)
+		{
+			SetStepMode(EPhysicsSolverStepMode::FixedAsync, FixedDt);
+		}
+		else
+		{
+			ensureMsgf(false, TEXT("EnableAsyncMode(%f) is variable dt: use SetStepMode(EPhysicsSolverStepMode::VariableSync) or DisableAsyncMode"), FixedDt);
+			SetStepMode(EPhysicsSolverStepMode::VariableSync);
+		}
 	}
 
 	void FPhysicsSolverBase::DisableAsyncMode()
 	{
-		AsyncDt = -1;
-		UE_LOGF(LogChaos, Verbose, "FPhysicsSolverBase::AsyncDt:%f", AsyncDt);
+		SetStepMode(EPhysicsSolverStepMode::VariableSync);
+	}
+
+	void FPhysicsSolverBase::SetAsyncDeltaTime(FReal InDt)
+	{
+		if (InDt > 0)
+		{
+			SetStepMode(EPhysicsSolverStepMode::FixedAsync, InDt);
+		}
+		else
+		{
+			SetStepMode(EPhysicsSolverStepMode::VariableSync);
+		}
 	}
 
 	FPhysicsSolverBase::~FPhysicsSolverBase()
@@ -609,10 +692,11 @@ namespace Chaos
 		const FReal DtWithPause = bPaused_External ? 0.0f : InDt;
 		FReal InternalDt = DtWithPause;
 		int32 NumSteps = 1;
+		const bool bFixedSync = !ForceDisableAsyncPhysics && StepMode == EPhysicsSolverStepMode::FixedSync;
 
 		if(IsUsingFixedDt())
 		{
-			AccumulatedTime += DtWithPause;
+			AccumulatedTime += static_cast<FRealSingle>(DtWithPause);
 			if(InDt == 0)	//this is a special flush case
 			{
 				//just use any remaining time and sync up to latest no matter what
@@ -622,9 +706,12 @@ namespace Chaos
 			}
 			else
 			{
+				/** The accumulator is FRealSingle, so the game-thread float delta and the step compare exactly. */
+				const FRealSingle FixedDtSingle = static_cast<FRealSingle>(AsyncDt);
+				NumSteps = FMath::FloorToInt32(AccumulatedTime / FixedDtSingle);
+				AccumulatedTime -= FixedDtSingle * static_cast<FRealSingle>(NumSteps);
+
 				InternalDt = AsyncDt;
-				NumSteps = FMath::FloorToInt32(AccumulatedTime / InternalDt);
-				AccumulatedTime -= InternalDt * static_cast<FReal>(NumSteps);
 			}
 		}
 		else if (bSubstepping && InDt > 0)
@@ -648,8 +735,11 @@ namespace Chaos
 			ExternalSteps++;	//we use this to average forces. It assumes external dt is about the same. 0 dt should be ignored as it typically has nothing to do with force
 		}
 
+		/** FixedSync always blocks and never drops steps. */
+		const bool bDoNoBlock = AsyncBlockMode == EAsyncBlockMode::DoNoBlock && !bFixedSync;
+
 		// Eventually drop physics steps in mode 2
-		if (AsyncBlockMode == EAsyncBlockMode::DoNoBlock)
+		if (bDoNoBlock)
 		{
 			// Make sure not to accumulate too many physics solver tasks.
 			const int32 MaxPhysicsStepToKeep = MaxPhysicsStepsPerGameTick;
@@ -775,12 +865,12 @@ namespace Chaos
 
 			// This break is mainly here to satisfy unit testing. The call to StepInternalTime_External will decrement the
 			// delay in the marshaling manager and throw of tests that are explicitly testing for propagation delays
-			if (IsUsingAsyncResults() == false && !bSubstepping)
+			if (IsUsingAsyncResults() == false && !bFixedSync && !bSubstepping)
 			{
 				break;
 			}
 		}
-		if (AsyncBlockMode == EAsyncBlockMode::DoNoBlock)
+		if (bDoNoBlock)
 		{
 			return {};
 		}

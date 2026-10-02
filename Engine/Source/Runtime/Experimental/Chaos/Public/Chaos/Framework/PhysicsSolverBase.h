@@ -51,6 +51,7 @@ namespace Chaos
 	class FChaosResultsManager;
 	class FRewindData;
 	class IRewindCallback;
+	class FPhysicsResimulationManager;
 	enum EPendingSpatialDataOperation : uint8;
 
 	extern CHAOS_API int32 GSingleThreadedPhysics;
@@ -343,6 +344,17 @@ namespace Chaos
 	};
 #endif
 
+	/** How the solver turns a game-thread delta into steps. */
+	enum class EPhysicsSolverStepMode : uint8
+	{
+		/** One step of the game-thread delta, run synchronously. */
+		VariableSync,
+		/** Fixed steps accumulated from the game-thread delta, run synchronously, results not interpolated. */
+		FixedSync,
+		/** Fixed steps accumulated from the game-thread delta, run asynchronously; results interpolated per p.UseAsyncInterpolation. */
+		FixedAsync,
+	};
+
 	class FPhysicsSolverBase : public FPhysicsSolverEvents
 	{
 	public:
@@ -625,7 +637,7 @@ namespace Chaos
 				ThreadingMode = InThreadingMode;
 			}
 		}
-		
+
 		void MarkShuttingDown()
 		{
 			bIsShuttingDown = true;
@@ -633,13 +645,37 @@ namespace Chaos
 
 		bool IsShuttingDown() const { return bIsShuttingDown; }
 
+		/** Set the EPhysicsSolverStepMode to use when stepping the solver; FixedDt must be positive for the fixed modes. */
+		CHAOS_API void SetStepMode(EPhysicsSolverStepMode InStepMode, FReal FixedDt = -1);
+
+		EPhysicsSolverStepMode GetStepMode() const
+		{
+			return StepMode;
+		}
+
+		/** Set the fixed delta time of a fixed EPhysicsSolverStepMode; note this does not set the mode itself. */
+		CHAOS_API void SetFixedDeltaTime(FReal FixedDt);
+
+		FReal GetFixedDeltaTime() const
+		{
+			return AsyncDt;
+		}
+
+		/** Enable EPhysicsSolverStepMode::FixedAsync; a FixedDt of 0 or less ensures and results in EPhysicsSolverStepMode::VariableSync. */
 		CHAOS_API void EnableAsyncMode(FReal FixedDt);
-		
-		FReal GetAsyncDeltaTime() const { return AsyncDt; }
-		void SetAsyncDeltaTime(FReal InDt) { AsyncDt = InDt; }
-		
+
+		/** Go to EPhysicsSolverStepMode::VariableSync. */
 		CHAOS_API void DisableAsyncMode();
-		
+
+		FReal GetAsyncDeltaTime() const
+		{
+			return GetFixedDeltaTime();
+		}
+
+		/** FixedAsync at InDt for a positive InDt, VariableSync otherwise; a dt of 0 cannot step, so it no longer selects FixedAsync. */
+		UE_DEPRECATED(6.0, "Use SetStepMode or SetFixedDeltaTime")
+		CHAOS_API void SetAsyncDeltaTime(FReal InDt);
+
 		virtual void AddResimulationRequest_Internal(FPushPhysicsData& PushData);
 		virtual void ConditionalApplyRewind_Internal(){}
 		virtual bool IsResimming() const {return false;}
@@ -711,12 +747,13 @@ namespace Chaos
 
 		bool IsUsingAsyncResults() const
 		{
-			return !ForceDisableAsyncPhysics && AsyncDt >= 0;
+			return !ForceDisableAsyncPhysics && StepMode == EPhysicsSolverStepMode::FixedAsync;
 		}
 
+		/** FixedAsync under p.UseAsyncInterpolation 0 steps at the game-thread delta, so it is not fixed dt. */
 		bool IsUsingFixedDt() const
 		{
-			return IsUsingAsyncResults() && UseAsyncInterpolation;
+			return !ForceDisableAsyncPhysics && (StepMode == EPhysicsSolverStepMode::FixedSync || (StepMode == EPhysicsSolverStepMode::FixedAsync && UseAsyncInterpolation));
 		}
 
 		void SetMaxDeltaTime_External(float InMaxDeltaTime)
@@ -765,13 +802,14 @@ namespace Chaos
 			return AccumulatedTime;
 		}
 
-		/** Returns the time used by physics results. If fixed dt is used this will be the interpolated time */
+		/** Returns the time used by physics results: the interpolated time, in the past, for async interpolated results, else the latest external time. */
 		FReal GetPhysicsResultsTime_External() const
 		{
-			const FReal ExternalTime = MarshallingManager.GetExternalTime_External() + AccumulatedTime;
-			if (IsUsingFixedDt())
+			/** FixedSync results end at the last whole step, so banked time it has not simulated yet is not part of them. */
+			const FReal ExternalTime = MarshallingManager.GetExternalTime_External() + (StepMode == EPhysicsSolverStepMode::FixedSync ? FReal(0) : AccumulatedTime);
+			if (IsUsingAsyncResults() && UseAsyncInterpolation)
 			{
-				//fixed dt uses interpolation and looks into the past
+				/** Interpolated results lag the latest step, so look into the past. */
 				return ExternalTime - AsyncDt * AsyncMultiplier;
 			}
 			else
@@ -955,6 +993,22 @@ namespace Chaos
 		FReal MTime = FReal(0);
 
 	private:
+		friend class FPhysicsResimulationManager;
+
+		/** The input the callback's producer is filling out on the game thread, or null. */
+		FSimCallbackInput* GetCallbackProducerInput_External(const ISimCallbackObject* Callback) const;
+
+		/** Point the callback's producer input at InInput, or clear it when InInput is null. */
+		void SetCallbackProducerInput_External(ISimCallbackObject* Callback, FSimCallbackInput* InInput);
+
+		/** Install the input a callback consumes for the step being processed. */
+		void SetCallbackCurrentInput_Internal(ISimCallbackObject* Callback, FSimCallbackInput* InInput);
+
+		/** Resim coalescing scales the step for one resimulated step; the mode and the game-thread accumulator are left alone. */
+		void SetResimStepDeltaTime_Internal(FReal InDt)
+		{
+			AsyncDt = InDt;
+		}
 
 		//This is private because the user should never create their own callback object
 		//The lifetime management should always be done by solver to ensure callbacks are accessing valid memory on async tasks
@@ -1010,8 +1064,9 @@ namespace Chaos
 
 		bool bIsShuttingDown;
 		bool bSolverSubstep_External;
+		EPhysicsSolverStepMode StepMode = EPhysicsSolverStepMode::VariableSync;
 		FReal AsyncDt;
-		FReal AccumulatedTime;
+		FRealSingle AccumulatedTime;
 		float MMaxDeltaTime;
 		float MMinDeltaTime;
 		int32 MMaxSubSteps;

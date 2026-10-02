@@ -67,6 +67,7 @@ namespace Chaos
 	class FCharacterGroundConstraintContainer;
 	class FCharacterGroundConstraintProxy;
 	class FClusterUnionPhysicsProxy;
+	class FPhysicsResimulationManager;
 
 	template <typename T,typename R,int d>
 	class ISpatialAccelerationCollection;
@@ -109,6 +110,8 @@ namespace Chaos
 		friend class FPhysInterface_Chaos;
 		friend class FPhysScene_ChaosInterface;
 		friend class FPBDRigidDirtyParticlesBuffer;
+
+		friend class FPhysicsResimulationManager;
 
 		void* PhysSceneHack;	//This is a total hack for now to get at the owning scene
 
@@ -470,12 +473,29 @@ namespace Chaos
 		CHAOS_API virtual void ProcessPushedData_Internal(FPushPhysicsData& PushData) override;
 		CHAOS_API void DestroyPendingProxies_Internal();
 
+		/** The handoff of PushData properties from GT to PT. */
+		void MarshalDirtyProxiesToPushData_External(FPushPhysicsData& PushData, const FReal DynamicsWeight);
+
 		/** Process callback lifecycle (add/remove) and SimCommands from a skipped frame's PushData.
 		 *  Skips dirty proxy processing and input assignment. Used during adaptive resim coalescing.
 		 *  Caller must set MTime to the correct value for the skipped frame before calling. */
 		void ProcessSkippedFramePushData_Internal(FPushPhysicsData& PushData, int32 SkippedFrame);
 
 		CHAOS_API virtual void ConditionalApplyRewind_Internal() override;
+
+	public:
+		FPhysicsResimulationManager& GetResimulationManager()
+		{
+			return *ResimulationManager;
+		}
+
+		const FPhysicsResimulationManager& GetResimulationManager() const
+		{
+			return *ResimulationManager;
+		}
+
+	private:
+		TUniquePtr<FPhysicsResimulationManager> ResimulationManager;
 
 		/** Check if we are resimming or not */
 		CHAOS_API virtual bool IsResimming() const;

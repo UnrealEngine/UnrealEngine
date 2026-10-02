@@ -614,7 +614,7 @@ public:
 
 		if (MRewindData)
 		{
-			MRewindData->RemoveObject(Particle);
+			MRewindData->RemoveDestroyedObject(Particle);
 		}
 
 		RemoveParticleFromAccelerationStructure(*Particle);

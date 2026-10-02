@@ -69,6 +69,80 @@ void FChaosMarshallingManager::PrepareExternalQueue_External()
 	ProducerData->StartTime = ExternalTime_External;
 }
 
+FPushPhysicsData* FChaosMarshallingManager::StartResimProducer_External(int32 InternalStep, FReal StartTime, FReal ExternalDt)
+{
+	UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(MarshallingManagerLock);
+
+	if (!ensureMsgf(SavedProducerData_External == nullptr, TEXT("Nested StartResimProducer_External - a resim producer is already active")))
+	{
+		return ProducerData;
+	}
+
+	SavedProducerData_External = ProducerData;
+
+	/** Reset proxies DirtyIdx but keep them inside the cached ProducerData so we can re-apply them during StopResimProducer_External. */
+	if (SavedProducerData_External->DirtyProxiesDataBuffer.GetDirtyProxyBucketInfo().TotalNum > 0)
+	{
+		SavedProducerData_External->DirtyProxiesDataBuffer.ForEachProxy([](int32 /*Idx*/, FDirtyProxy& Dirty)
+		{
+			Dirty.Proxy->ResetDirtyIdx();
+		});
+	}
+
+	/** Not PrepareExternalQueue_External: the caller supplies the step time, not the current time. */
+	if (!PushDataPool.Dequeue(ProducerData))
+	{
+		BackingBuffer.Add(MakeUnique<FPushPhysicsData>());
+		ProducerData = BackingBuffer.Last().Get();
+	}
+
+	ProducerData->StartTime = StartTime;
+	ProducerData->ExternalDt = ExternalDt;
+	ProducerData->ExternalTimestamp = ExternalTimestamp_External;
+	ProducerData->InternalStep = InternalStep;
+	ProducerData->IntervalStep = 0;
+	ProducerData->IntervalNumSteps = 1;
+	ProducerData->bSolverSubstepped = false;
+
+	return ProducerData;
+}
+
+FPushPhysicsData* FChaosMarshallingManager::StopResimProducer_External()
+{
+	UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(MarshallingManagerLock);
+
+	if (!ensureMsgf(SavedProducerData_External != nullptr, TEXT("StopResimProducer_External without a matching StartResimProducer_External")))
+	{
+		return nullptr;
+	}
+
+	FPushPhysicsData* ResimData = ProducerData;
+	ProducerData = SavedProducerData_External;
+	SavedProducerData_External = nullptr;
+
+	FDirtySet& ForwardDirtySet = ProducerData->DirtyProxiesDataBuffer;
+	if (ForwardDirtySet.GetDirtyProxyBucketInfo().TotalNum > 0)
+	{
+		/** DirtyIdx is a proxy's position in its bucket of the forward dirty set, so re-stamping from the current position restores it; entries only move when a destroyed proxy is swap-removed. */
+		ForwardDirtySet.ForEachProxy([](int32 Idx, FDirtyProxy& Dirty)
+		{
+			Dirty.SetDirtyIdx(Idx);
+		});
+	}
+
+	/** Callback lifecycle and commands belong on a forward frame, not a replayed one. */
+	ProducerData->SimCallbackObjectsToAdd.Append(ResimData->SimCallbackObjectsToAdd);
+	ProducerData->SimCallbackObjectsToRemove.Append(ResimData->SimCallbackObjectsToRemove);
+	ProducerData->SimCommands.Append(ResimData->SimCommands);
+
+	/** Moved, not shared: freeing this buffer would destroy what the forward frame is about to run. */
+	ResimData->SimCallbackObjectsToAdd.Reset();
+	ResimData->SimCallbackObjectsToRemove.Reset();
+	ResimData->SimCommands.Reset();
+
+	return ResimData;
+}
+
 void FChaosMarshallingManager::Step_External(FReal ExternalDT, const int32 NumSteps, bool bInSolverSubstepped)
 {
 	// Here, we assume that MarshallingManagerLock is locked when p.Chaos.EnableAsyncInitBody is true (see FPBDRigidsSolver::PushPhysicsState)

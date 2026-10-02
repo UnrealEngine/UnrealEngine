@@ -14,6 +14,10 @@
 #include "RewindData.h"
 #include "GeometryCollection/GeometryCollectionTestFramework.h"
 #include "Chaos/SimCallbackObject.h"
+#include "Chaos/PhysicsResimulationManager.h"
+#include "Chaos/Sphere.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 #include "Chaos/Framework/ChaosResultsManager.h"
 
 #ifndef REWIND_DESYNC
@@ -4482,5 +4486,632 @@ namespace ChaosTest {
 		Chaos::DefaultNumActiveChannels = PrevNumActiveChannels;
 	}
 
+	namespace ResimDriverTest
+	{
+		using namespace Chaos;
 
+		constexpr FReal FixedDt = 1;
+
+		/** Records the dt of every step the solver runs; single-threaded solvers only, so no locking. */
+		struct FStepRecorderCallback : public TSimCallbackObject<>
+		{
+			TArray<FReal> StepDts;
+
+			virtual void OnPreSimulate_Internal() override
+			{
+				StepDts.Add(GetDeltaTime_Internal());
+			}
+		};
+
+		FPBDRigidsSolver* CreateSteppingSolver()
+		{
+			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
+			FPBDRigidsSolver* Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);
+			InitSolverSettings(Solver);
+			Solver->SetThreadingMode_External(EThreadingModeTemp::SingleThread);
+			return Solver;
+		}
+
+		void DestroySteppingSolver(FPBDRigidsSolver* Solver)
+		{
+			FChaosSolversModule::GetModule()->DestroySolver(Solver);
+		}
+		void StepForward(FPBDRigidsSolver* Solver, int32 NumSteps)
+		{
+			for (int32 Step = 0; Step < NumSteps; ++Step)
+			{
+				Solver->AdvanceAndDispatch_External(FixedDt);
+				Solver->UpdateGameThreadStructures();
+			}
+		}
+
+		/** FixedSync solver with rewind capture and NumBodies falling spheres far enough apart never to touch, not yet stepped. */
+		FPBDRigidsSolver* CreateResimSolverWithBodies(int32 NumBodies, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			FPBDRigidsSolver* Solver = CreateSteppingSolver();
+			Solver->SetStepMode(EPhysicsSolverStepMode::FixedSync, FixedDt);
+			Solver->EnableRewindCapture(/*NumFrames=*/20, /*InUseCollisionResimCache=*/false);
+			Solver->GetEvolution()->GetGravityForces().SetAcceleration(FVec3(0, 0, -1), 0);
+
+			for (int32 Body = 0; Body < NumBodies; ++Body)
+			{
+				FSingleParticlePhysicsProxy* Proxy = FSingleParticlePhysicsProxy::Create(FPBDRigidParticle::CreateParticle());
+				FRigidBodyHandle_External& Particle = Proxy->GetGameThreadAPI();
+				Particle.SetGeometry(FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10)));
+				Particle.SetGravityEnabled(true);
+				Particle.SetX(FVec3(1000 * Body, 0, 100));
+				Solver->RegisterObject(Proxy);
+				OutProxies.Add(Proxy);
+			}
+
+			return Solver;
+		}
+
+		/** FixedSync solver with rewind capture and one falling sphere, ticked NumSteps whole steps. */
+		FPBDRigidsSolver* CreateResimSolver(int32 NumSteps, FSingleParticlePhysicsProxy*& OutProxy)
+		{
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			FPBDRigidsSolver* Solver = CreateResimSolverWithBodies(1, Proxies);
+			OutProxy = Proxies[0];
+			StepForward(Solver, NumSteps);
+			return Solver;
+		}
+
+		FReal GetPhysicsZ(const FSingleParticlePhysicsProxy* Proxy)
+		{
+			return Proxy->GetHandle_LowLevel()->GetX()[2];
+		}
+
+		/** Resimulate from FromFrame to the head as an external driver does, calling ReplayFrame inside each replayed step's marshalling bracket. */
+		[[nodiscard]] bool ResimulateToHead(FPBDRigidsSolver* Solver, int32 FromFrame, TFunctionRef<void(int32)> ReplayFrame)
+		{
+			FPhysicsResimulationManager& Manager = Solver->GetResimulationManager();
+			int32 Owner = 0;
+			if (!Manager.AcquireDriver(&Owner))
+			{
+				ADD_FAILURE() << "AcquireDriver failed";
+				return false;
+			}
+			ON_SCOPE_EXIT { Manager.ReleaseDriver(&Owner); };
+
+			Manager.RequestResimFrame_External(FromFrame);
+			int32 FirstStep = INDEX_NONE;
+			int32 LastStep = INDEX_NONE;
+			if (!Manager.QueryResimRange_External(FirstStep, LastStep))
+			{
+				ADD_FAILURE() << "QueryResimRange_External refused";
+				return false;
+			}
+
+			int32 ResimStep = FirstStep;
+			if (!Manager.BeginResimulation_External(ResimStep, LastStep))
+			{
+				ADD_FAILURE() << "BeginResimulation_External refused";
+				return false;
+			}
+			EXPECT_EQ(ResimStep, FromFrame);
+
+			for (int32 Step = ResimStep; Step <= LastStep; ++Step)
+			{
+				Manager.BeginStepMarshalling_External(Step);
+				ReplayFrame(Step);
+				Manager.EndStepMarshalling_External(Step);
+				Manager.ResimulateStep_External(Step, /*bFirst=*/Step == ResimStep);
+			}
+
+			Manager.EndResimulation_External();
+			return true;
+		}
+
+		GTEST_TEST(AllTraits, ResimDriver_Ownership)
+		{
+			FSingleParticlePhysicsProxy* Proxy = nullptr;
+			FPBDRigidsSolver* Solver = CreateResimSolver(/*NumSteps=*/2, Proxy);
+			FPhysicsResimulationManager& Manager = Solver->GetResimulationManager();
+			int32 OwnerA = 0;
+			int32 OwnerB = 0;
+
+			EXPECT_FALSE(Manager.IsDriven());
+			EXPECT_TRUE(Manager.AcquireDriver(&OwnerA));
+			EXPECT_TRUE(Manager.IsDriven());
+			EXPECT_TRUE(Manager.IsDrivenBy(&OwnerA));
+
+			/** Re-asserting is idempotent for the holder. */
+			EXPECT_TRUE(Manager.AcquireDriver(&OwnerA));
+			EXPECT_FALSE(Manager.IsDrivenBy(&OwnerB));
+
+			Manager.ReleaseDriver(&OwnerA);
+			EXPECT_FALSE(Manager.IsDriven());
+
+			/** Once released, another owner can claim it. */
+			EXPECT_TRUE(Manager.AcquireDriver(&OwnerB));
+			EXPECT_TRUE(Manager.IsDrivenBy(&OwnerB));
+			Manager.ReleaseDriver(&OwnerB);
+
+			DestroySteppingSolver(Solver);
+		}
+
+		GTEST_TEST(AllTraits, ResimDriver_ResimulateToHead)
+		{
+			constexpr int32 NumSteps = 6;
+			constexpr int32 RequestedFrame = 2;
+			FSingleParticlePhysicsProxy* Proxy = nullptr;
+			FPBDRigidsSolver* Solver = CreateResimSolver(NumSteps, Proxy);
+			FPhysicsResimulationManager& Manager = Solver->GetResimulationManager();
+			FRewindData* RewindData = Solver->GetRewindData();
+			ASSERT_NE(RewindData, nullptr);
+			ASSERT_EQ(Solver->GetCurrentFrame(), NumSteps);
+
+			const FReal HeadZ = Proxy->GetHandle_LowLevel()->GetX()[2];
+			int32 Owner = 0;
+			ASSERT_TRUE(Manager.AcquireDriver(&Owner));
+
+			/** Nothing requested yet. */
+			int32 FirstStep = INDEX_NONE;
+			int32 LastStep = INDEX_NONE;
+			EXPECT_FALSE(Manager.QueryResimRange_External(FirstStep, LastStep));
+			EXPECT_EQ(FirstStep, INDEX_NONE);
+
+			Manager.RequestResimFrame_External(RequestedFrame);
+			ASSERT_TRUE(Manager.QueryResimRange_External(FirstStep, LastStep));
+			EXPECT_EQ(FirstStep, RequestedFrame);
+			EXPECT_EQ(LastStep, NumSteps - 1);
+
+			int32 ResimStep = FirstStep;
+			ASSERT_TRUE(Manager.BeginResimulation_External(ResimStep, LastStep));
+			EXPECT_EQ(ResimStep, RequestedFrame);
+			EXPECT_EQ(Solver->GetCurrentFrame(), RequestedFrame);
+			EXPECT_TRUE(RewindData->IsResim());
+
+			for (int32 Step = ResimStep; Step <= LastStep; ++Step)
+			{
+				Manager.BeginStepMarshalling_External(Step);
+				Manager.EndStepMarshalling_External(Step);
+				Manager.ResimulateStep_External(Step, /*bFirst=*/Step == ResimStep);
+				EXPECT_EQ(Solver->GetCurrentFrame(), Step + 1);
+			}
+
+			Manager.EndResimulation_External();
+			EXPECT_EQ(Solver->GetCurrentFrame(), NumSteps);
+			EXPECT_EQ(RewindData->CurrentFrame(), NumSteps);
+			EXPECT_FALSE(RewindData->IsResim());
+
+			/** Nothing changed in the replay, so the resim must land where the forward simulation did. */
+			EXPECT_NEAR(Proxy->GetHandle_LowLevel()->GetX()[2], HeadZ, UE_KINDA_SMALL_NUMBER);
+
+			/** Closed: the declaration can be retracted and the claim released. */
+			Manager.SetFullResimObjects_External(TConstArrayView<FConstPhysicsObjectHandle>());
+			Manager.ReleaseDriver(&Owner);
+			EXPECT_FALSE(Manager.IsDriven());
+
+			/** Forward stepping carries on from the head. */
+			Solver->AdvanceAndDispatch_External(FixedDt);
+			Solver->UpdateGameThreadStructures();
+			EXPECT_EQ(Solver->GetCurrentFrame(), NumSteps + 1);
+
+			DestroySteppingSolver(Solver);
+		}
+
+		GTEST_TEST(AllTraits, ResimDriver_ReplayWritesLandInTheirStep)
+		{
+			constexpr int32 NumSteps = 6;
+			constexpr int32 WriteFrame = 3;
+			const FVec3 ReplayVelocity(0, 0, 10);
+
+			/** Reference: a forward run that makes the write on WriteFrame. */
+			TArray<FSingleParticlePhysicsProxy*> RefProxies;
+			FPBDRigidsSolver* RefSolver = CreateResimSolverWithBodies(1, RefProxies);
+			StepForward(RefSolver, WriteFrame);
+			RefProxies[0]->GetGameThreadAPI().SetV(ReplayVelocity);
+			StepForward(RefSolver, NumSteps - WriteFrame);
+
+			/** Resimulated: a forward run without the write, then a resim from frame 2 that makes it while replaying WriteFrame. */
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			FPBDRigidsSolver* Solver = CreateResimSolverWithBodies(1, Proxies);
+			StepForward(Solver, NumSteps);
+			const FReal ForwardZ = GetPhysicsZ(Proxies[0]);
+
+			const bool bResimulated = ResimulateToHead(Solver, /*FromFrame=*/2, [&Proxies, &ReplayVelocity](int32 Step)
+			{
+				if (Step == WriteFrame)
+				{
+					Proxies[0]->GetGameThreadAPI().SetV(ReplayVelocity);
+				}
+			});
+			ASSERT_TRUE(bResimulated);
+
+			EXPECT_EQ(Solver->GetCurrentFrame(), NumSteps);
+			EXPECT_GT(GetPhysicsZ(Proxies[0]), ForwardZ);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[0]), GetPhysicsZ(RefProxies[0]), UE_KINDA_SMALL_NUMBER);
+
+			/** Forward stepping after the resim continues the corrected trajectory. */
+			StepForward(Solver, 1);
+			StepForward(RefSolver, 1);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[0]), GetPhysicsZ(RefProxies[0]), UE_KINDA_SMALL_NUMBER);
+
+			DestroySteppingSolver(Solver);
+			DestroySteppingSolver(RefSolver);
+		}
+
+		GTEST_TEST(AllTraits, ResimDriver_RepushedRecordedWritesSurviveForLaterResims)
+		{
+			constexpr int32 NumSteps = 8;
+			constexpr int32 WriteFrame = 4;
+			const FVec3 WriteVelocity(0, 0, 10);
+
+			/** Forward: the write is recorded in WriteFrame's push data. */
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			FPBDRigidsSolver* Solver = CreateResimSolverWithBodies(1, Proxies);
+			StepForward(Solver, WriteFrame);
+			Proxies[0]->GetGameThreadAPI().SetV(WriteVelocity);
+			StepForward(Solver, NumSteps - WriteFrame);
+			const FReal HeadZ = GetPhysicsZ(Proxies[0]);
+
+			/** The first resim re-pushes the same write, so the recorded one is suppressed for that pass only. */
+			const bool bFirstResimulated = ResimulateToHead(Solver, /*FromFrame=*/2, [&Proxies, &WriteVelocity](int32 Step)
+			{
+				if (Step == WriteFrame)
+				{
+					Proxies[0]->GetGameThreadAPI().SetV(WriteVelocity);
+				}
+			});
+			ASSERT_TRUE(bFirstResimulated);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[0]), HeadZ, UE_KINDA_SMALL_NUMBER);
+
+			/** A later resim over the same frame writes nothing, so it must replay the recorded write. */
+			const bool bSecondResimulated = ResimulateToHead(Solver, /*FromFrame=*/3, [](int32) {});
+			ASSERT_TRUE(bSecondResimulated);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[0]), HeadZ, UE_KINDA_SMALL_NUMBER);
+
+			DestroySteppingSolver(Solver);
+		}
+
+		GTEST_TEST(AllTraits, ResimDriver_PendingForwardWritesSurvive)
+		{
+			constexpr int32 NumSteps = 6;
+			constexpr int32 WriteFrame = 3;
+			const FVec3 PendingVelocity(0, 0, 5);
+			const FVec3 ReplayVelocity(0, 0, 10);
+
+			/** Reference: body A gets its write on the first forward frame after the head, body B on WriteFrame. */
+			TArray<FSingleParticlePhysicsProxy*> RefProxies;
+			FPBDRigidsSolver* RefSolver = CreateResimSolverWithBodies(2, RefProxies);
+			StepForward(RefSolver, WriteFrame);
+			RefProxies[1]->GetGameThreadAPI().SetV(ReplayVelocity);
+			StepForward(RefSolver, NumSteps - WriteFrame);
+			const FReal RefHeadZA = GetPhysicsZ(RefProxies[0]);
+			const FReal RefHeadZB = GetPhysicsZ(RefProxies[1]);
+			RefProxies[0]->GetGameThreadAPI().SetV(PendingVelocity);
+			StepForward(RefSolver, 1);
+
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			FPBDRigidsSolver* Solver = CreateResimSolverWithBodies(2, Proxies);
+			StepForward(Solver, NumSteps);
+
+			/** Body A is dirty in the forward producer when the resim begins; the write must wait for the next forward frame. */
+			Proxies[0]->GetGameThreadAPI().SetV(PendingVelocity);
+
+			const bool bResimulated = ResimulateToHead(Solver, /*FromFrame=*/2, [&Proxies, &ReplayVelocity](int32 Step)
+			{
+				if (Step == WriteFrame)
+				{
+					Proxies[1]->GetGameThreadAPI().SetV(ReplayVelocity);
+				}
+			});
+			ASSERT_TRUE(bResimulated);
+
+			/** The pending write is not applied by the resim, and the replay write lands in its step. */
+			EXPECT_NEAR(GetPhysicsZ(Proxies[0]), RefHeadZA, UE_KINDA_SMALL_NUMBER);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[1]), RefHeadZB, UE_KINDA_SMALL_NUMBER);
+
+			/** The next forward frame applies the pending write exactly once. */
+			StepForward(Solver, 1);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[0]), GetPhysicsZ(RefProxies[0]), UE_KINDA_SMALL_NUMBER);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[1]), GetPhysicsZ(RefProxies[1]), UE_KINDA_SMALL_NUMBER);
+
+			DestroySteppingSolver(Solver);
+			DestroySteppingSolver(RefSolver);
+		}
+
+		/** Triggers one solver-run resimulation from RequestedFrame on the next step. */
+		struct FTestRewindCallback : public IRewindCallback
+		{
+			int32 RequestedFrame = INDEX_NONE;
+
+			virtual int32 TriggerRewindIfNeeded_Internal(int32 LatestStepCompleted) override
+			{
+				const int32 Frame = RequestedFrame;
+				RequestedFrame = INDEX_NONE;
+				return Frame;
+			}
+		};
+
+		struct FTestVelocityInput : public FSimCallbackInput
+		{
+			void Reset()
+			{
+				bApply = false;
+				Velocity = FVec3(0);
+			}
+
+			bool bApply = false;
+			FVec3 Velocity = FVec3(0);
+		};
+
+		/** Sets Proxy's velocity on the physics thread in a step whose input asks for it. */
+		struct FTestVelocityCallback : public TSimCallbackObject<FTestVelocityInput>
+		{
+			FSingleParticlePhysicsProxy* Proxy = nullptr;
+
+			virtual void OnPreSimulate_Internal() override
+			{
+				const FTestVelocityInput* Input = GetConsumerInput_Internal();
+				if (Input != nullptr && Input->bApply && Proxy != nullptr)
+				{
+					Proxy->GetPhysicsThreadAPI()->SetV(Input->Velocity);
+				}
+			}
+		};
+
+		void WriteVelocityInput(FTestVelocityCallback* Callback, const FVec3& Velocity)
+		{
+			FTestVelocityInput* Input = Callback->GetProducerInputData_External();
+			Input->bApply = true;
+			Input->Velocity = Velocity;
+		}
+
+		/** Sets console variables for one test and restores them, so a failing test cannot leak them. */
+		struct FScopedConsoleVariables
+		{
+			TArray<TPair<IConsoleVariable*, FString>> Saved;
+
+			void Set(const TCHAR* Name, const TCHAR* Value)
+			{
+				IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name);
+				EXPECT_NE(CVar, nullptr);
+				if (CVar != nullptr)
+				{
+					Saved.Emplace(CVar, CVar->GetString());
+					CVar->Set(Value, ECVF_SetByCode);
+				}
+			}
+
+			~FScopedConsoleVariables()
+			{
+				for (const TPair<IConsoleVariable*, FString>& Entry : Saved)
+				{
+					Entry.Key->Set(*Entry.Value, ECVF_SetByCode);
+				}
+			}
+		};
+
+		FRigidTransform3 KinematicPathTarget(int32 Frame, bool bShifted)
+		{
+			return FRigidTransform3(FVec3(10 * Frame, 0, bShifted ? 150 : 100), FRotation3::Identity);
+		}
+
+		GTEST_TEST(AllTraits, ResimDriver_DirtyProxyUnregisteredDuringResim)
+		{
+			constexpr int32 NumSteps = 6;
+			const FVec3 PendingVelocity(0, 0, 5);
+
+			/** Reference: A unregistered at the head, B and C written for the next forward frame. */
+			TArray<FSingleParticlePhysicsProxy*> RefProxies;
+			FPBDRigidsSolver* RefSolver = CreateResimSolverWithBodies(3, RefProxies);
+			StepForward(RefSolver, NumSteps);
+			RefSolver->UnregisterObject(RefProxies[0]);
+			RefProxies[1]->GetGameThreadAPI().SetV(PendingVelocity);
+			RefProxies[2]->GetGameThreadAPI().SetV(2 * PendingVelocity);
+			StepForward(RefSolver, 1);
+
+			/** A, B and C are dirty in the forward producer in that order; removing A during the replay swap-removes C into its slot. */
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			FPBDRigidsSolver* Solver = CreateResimSolverWithBodies(3, Proxies);
+			StepForward(Solver, NumSteps);
+			const FReal HeadZB = GetPhysicsZ(Proxies[1]);
+			const FReal HeadZC = GetPhysicsZ(Proxies[2]);
+			Proxies[0]->GetGameThreadAPI().SetV(PendingVelocity);
+			Proxies[1]->GetGameThreadAPI().SetV(PendingVelocity);
+			Proxies[2]->GetGameThreadAPI().SetV(2 * PendingVelocity);
+
+			const bool bResimulated = ResimulateToHead(Solver, /*FromFrame=*/2, [Solver, &Proxies](int32 Step)
+			{
+				if (Step == 2)
+				{
+					Solver->UnregisterObject(Proxies[0]);
+				}
+			});
+			ASSERT_TRUE(bResimulated);
+
+			EXPECT_EQ(Solver->GetCurrentFrame(), NumSteps);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[1]), HeadZB, UE_KINDA_SMALL_NUMBER);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[2]), HeadZC, UE_KINDA_SMALL_NUMBER);
+
+			/** B and C keep their own pending writes after the swap, and the forward frame applies them once. */
+			StepForward(Solver, 1);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[1]), GetPhysicsZ(RefProxies[1]), UE_KINDA_SMALL_NUMBER);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[2]), GetPhysicsZ(RefProxies[2]), UE_KINDA_SMALL_NUMBER);
+
+			DestroySteppingSolver(Solver);
+			DestroySteppingSolver(RefSolver);
+		}
+
+		GTEST_TEST(AllTraits, ResimDriver_DeclaredBodyDestroyedBeforeResolving)
+		{
+			constexpr int32 NumSteps = 6;
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			FPBDRigidsSolver* Solver = CreateResimSolverWithBodies(2, Proxies);
+			FPhysicsResimulationManager& Manager = Solver->GetResimulationManager();
+			int32 Owner = 0;
+			ASSERT_TRUE(Manager.AcquireDriver(&Owner));
+
+			/** Declared before the first step, so neither has a physics-thread particle yet and both entries are stored unresolved. */
+			const TArray<FConstPhysicsObjectHandle> Declared = { Proxies[0]->GetPhysicsObject(), Proxies[1]->GetPhysicsObject() };
+			Manager.SetFullResimObjects_External(Declared);
+			Solver->UnregisterObject(Proxies[0]);
+
+			/** Past the rewind capacity, so the unregistered proxy and its physics object are freed while still declared. */
+			StepForward(Solver, 25);
+
+			int32 FirstStep = INDEX_NONE;
+			int32 LastStep = INDEX_NONE;
+			EXPECT_FALSE(Manager.QueryResimRange_External(FirstStep, LastStep));
+			Manager.ReleaseDriver(&Owner);
+
+			/** The surviving declared body still resimulates. */
+			const FReal HeadZ = GetPhysicsZ(Proxies[1]);
+			const bool bResimulated = ResimulateToHead(Solver, /*FromFrame=*/Solver->GetCurrentFrame() - NumSteps, [](int32) {});
+			ASSERT_TRUE(bResimulated);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[1]), HeadZ, UE_KINDA_SMALL_NUMBER);
+
+			DestroySteppingSolver(Solver);
+		}
+
+		/** Runs a kinematic path forward as a driver does: declare the body, query once per frame, push a target every step. */
+		[[nodiscard]] bool RunDeclaredKinematicForward(FPBDRigidsSolver* Solver, FSingleParticlePhysicsProxy* Proxy, int32 NumSteps, int32 ShiftFrame)
+		{
+			FPhysicsResimulationManager& Manager = Solver->GetResimulationManager();
+			int32 Owner = 0;
+			if (!Manager.AcquireDriver(&Owner))
+			{
+				ADD_FAILURE() << "AcquireDriver failed";
+				return false;
+			}
+			const TArray<FConstPhysicsObjectHandle> Declared = { Proxy->GetPhysicsObject() };
+			Manager.SetFullResimObjects_External(Declared);
+
+			for (int32 Step = 0; Step < NumSteps; ++Step)
+			{
+				int32 FirstStep = INDEX_NONE;
+				int32 LastStep = INDEX_NONE;
+				EXPECT_FALSE(Manager.QueryResimRange_External(FirstStep, LastStep));
+				Proxy->GetGameThreadAPI().SetKinematicTarget(KinematicPathTarget(Step + 1, Step >= ShiftFrame));
+				StepForward(Solver, 1);
+			}
+			Manager.ReleaseDriver(&Owner);
+			return true;
+		}
+
+		GTEST_TEST(AllTraits, ResimDriver_DeclaredKinematicBodyReplays)
+		{
+			constexpr int32 NumSteps = 6;
+			constexpr int32 ShiftFrame = 3;
+
+			/** Reference: the shifted path from ShiftFrame on. */
+			TArray<FSingleParticlePhysicsProxy*> RefProxies;
+			FPBDRigidsSolver* RefSolver = CreateResimSolverWithBodies(1, RefProxies);
+			RefProxies[0]->GetGameThreadAPI().SetObjectState(EObjectStateType::Kinematic);
+			ASSERT_TRUE(RunDeclaredKinematicForward(RefSolver, RefProxies[0], NumSteps, ShiftFrame));
+
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			FPBDRigidsSolver* Solver = CreateResimSolverWithBodies(1, Proxies);
+			Proxies[0]->GetGameThreadAPI().SetObjectState(EObjectStateType::Kinematic);
+			ASSERT_TRUE(RunDeclaredKinematicForward(Solver, Proxies[0], NumSteps, /*ShiftFrame=*/NumSteps));
+			const FReal ForwardZ = GetPhysicsZ(Proxies[0]);
+
+			/** The replay pushes every step's target, shifted from ShiftFrame: a declared body resimulates them instead of following recorded history. */
+			const bool bResimulated = ResimulateToHead(Solver, /*FromFrame=*/2, [&Proxies](int32 Step)
+			{
+				Proxies[0]->GetGameThreadAPI().SetKinematicTarget(KinematicPathTarget(Step + 1, Step >= ShiftFrame));
+			});
+			ASSERT_TRUE(bResimulated);
+
+			EXPECT_GT(GetPhysicsZ(Proxies[0]), ForwardZ);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[0]), GetPhysicsZ(RefProxies[0]), UE_KINDA_SMALL_NUMBER);
+			EXPECT_NEAR(Proxies[0]->GetHandle_LowLevel()->GetX()[0], RefProxies[0]->GetHandle_LowLevel()->GetX()[0], UE_KINDA_SMALL_NUMBER);
+
+			Solver->GetResimulationManager().SetFullResimObjects_External(TConstArrayView<FConstPhysicsObjectHandle>());
+			RefSolver->GetResimulationManager().SetFullResimObjects_External(TConstArrayView<FConstPhysicsObjectHandle>());
+			DestroySteppingSolver(Solver);
+			DestroySteppingSolver(RefSolver);
+		}
+
+		GTEST_TEST(AllTraits, ResimDriver_CallbackInputs)
+		{
+			constexpr int32 NumSteps = 6;
+			constexpr int32 WriteFrame = 3;
+			const FVec3 ReplayVelocity(0, 0, 10);
+			const FVec3 PendingVelocity(0, 0, 5);
+
+			/** Reference: the callback input on WriteFrame, then another on the first forward frame after the head. */
+			TArray<FSingleParticlePhysicsProxy*> RefProxies;
+			FPBDRigidsSolver* RefSolver = CreateResimSolverWithBodies(1, RefProxies);
+			FTestVelocityCallback* RefCallback = RefSolver->CreateAndRegisterSimCallbackObject_External<FTestVelocityCallback>();
+			RefCallback->Proxy = RefProxies[0];
+			StepForward(RefSolver, WriteFrame);
+			WriteVelocityInput(RefCallback, ReplayVelocity);
+			StepForward(RefSolver, NumSteps - WriteFrame);
+			const FReal RefHeadZ = GetPhysicsZ(RefProxies[0]);
+			WriteVelocityInput(RefCallback, PendingVelocity);
+			StepForward(RefSolver, 1);
+
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			FPBDRigidsSolver* Solver = CreateResimSolverWithBodies(1, Proxies);
+			FTestVelocityCallback* Callback = Solver->CreateAndRegisterSimCallbackObject_External<FTestVelocityCallback>();
+			Callback->Proxy = Proxies[0];
+			StepForward(Solver, NumSteps);
+
+			/** A forward input written before the resim is parked through every replayed step; the replay writes its own input for WriteFrame. */
+			WriteVelocityInput(Callback, PendingVelocity);
+
+			const bool bResimulated = ResimulateToHead(Solver, /*FromFrame=*/2, [Callback, &ReplayVelocity](int32 Step)
+			{
+				if (Step == WriteFrame)
+				{
+					WriteVelocityInput(Callback, ReplayVelocity);
+				}
+			});
+			ASSERT_TRUE(bResimulated);
+
+			EXPECT_NEAR(GetPhysicsZ(Proxies[0]), RefHeadZ, UE_KINDA_SMALL_NUMBER);
+
+			/** The parked forward input comes back and drives the next forward frame once. */
+			StepForward(Solver, 1);
+			EXPECT_NEAR(GetPhysicsZ(Proxies[0]), GetPhysicsZ(RefProxies[0]), UE_KINDA_SMALL_NUMBER);
+
+			DestroySteppingSolver(Solver);
+			DestroySteppingSolver(RefSolver);
+		}
+
+		GTEST_TEST(AllTraits, ResimCoalescing_KeepsFixedSyncStep)
+		{
+			FScopedConsoleVariables Coalescing;
+			Coalescing.Set(TEXT("p.Resim.EnableAdaptiveCoalescing"), TEXT("1"));
+			Coalescing.Set(TEXT("p.Resim.CoalescingAccurateHeadFrames"), TEXT("1"));
+			Coalescing.Set(TEXT("p.Resim.MaxCoalesceMultiplier"), TEXT("3"));
+			/** A budget of a microsecond is always exceeded, so every frame past the accurate head coalesces. */
+			Coalescing.Set(TEXT("p.Resim.CoalescingBudgetMultiplier"), TEXT("0.000001"));
+
+			constexpr int32 NumSteps = 8;
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			FPBDRigidsSolver* Solver = CreateResimSolverWithBodies(1, Proxies);
+			FStepRecorderCallback* Recorder = Solver->CreateAndRegisterSimCallbackObject_External<FStepRecorderCallback>();
+			TUniquePtr<FTestRewindCallback> OwnedRewindCallback = MakeUnique<FTestRewindCallback>();
+			FTestRewindCallback* RewindCallback = OwnedRewindCallback.Get();
+			Solver->SetRewindCallback(MoveTemp(OwnedRewindCallback));
+			StepForward(Solver, NumSteps);
+
+			/** The solver-run resim triggers inside the next step and coalesces frames into larger steps. */
+			RewindCallback->RequestedFrame = 2;
+			Recorder->StepDts.Reset();
+			StepForward(Solver, 1);
+			FReal LargestStep = 0;
+			for (FReal StepDt : Recorder->StepDts)
+			{
+				LargestStep = FMath::Max(LargestStep, StepDt);
+			}
+			EXPECT_GT(LargestStep, FixedDt);
+
+			/** Coalescing scaled the step privately: the mode, the fixed step and the banked time are untouched. */
+			EXPECT_EQ(Solver->GetStepMode(), EPhysicsSolverStepMode::FixedSync);
+			EXPECT_EQ(Solver->GetFixedDeltaTime(), FixedDt);
+			EXPECT_EQ(Solver->GetAccumulatedTime(), FReal(0));
+			Recorder->StepDts.Reset();
+			StepForward(Solver, 1);
+			ASSERT_EQ(Recorder->StepDts.Num(), 1);
+			EXPECT_NEAR(Recorder->StepDts[0], FixedDt, UE_KINDA_SMALL_NUMBER);
+
+			DestroySteppingSolver(Solver);
+		}
+	}
 }

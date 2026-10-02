@@ -18,5 +18,11 @@ namespace Chaos
 			TEXT("p.Chaos.BubbleResim.EnableCanFrozenParticlesModifyContacts"),
 			bCanFrozenParticlesModifyContacts,
 			TEXT("Whether frozen particles are still allowed to modify contacts during a resim."));
+
+		int32 DebugLogLevel = 0;
+		static FAutoConsoleVariableRef CVarDebugLogLevel(
+			TEXT("p.Resim.Debug.LogLevel"),
+			DebugLogLevel,
+			TEXT("Resimulation tracing, each level adding to the one below it. 0 off. 1 sync state: per-frame CurFrame/LatestFrame/IsFinalResim bookkeeping, every desync, every final-resim restore, and each externally driven resim's phases. 2 also the game-thread overlay marshalled per resimulated step. 3 also each declared full-resim particle's position, kinematic target and velocity per resimulated step."));
 	}
 }

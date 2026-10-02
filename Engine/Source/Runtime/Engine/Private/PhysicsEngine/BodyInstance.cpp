@@ -4992,7 +4992,7 @@ void FBodyInstance::UpdateSolverAsyncDeltaTime()
 
 	if (bOverrideSolverAsyncDeltaTime)
 	{
-		if (SolverAsyncDeltaTime < 0.f)
+		if (SolverAsyncDeltaTime <= 0.f)
 		{
 			UE_LOGF(LogPhysics, Error, "FBodyInstance::SolverAsyncDeltaTime : Value must be greater than 0");			
 			return;
@@ -5000,9 +5000,9 @@ void FBodyInstance::UpdateSolverAsyncDeltaTime()
 
 		Chaos::FPhysicsSolverBase* Solver = GetPhysicsActor()->GetSolverBase();
 
-		if (!Solver->IsUsingAsyncResults())
+		if (!Solver->IsUsingFixedDt() && !Solver->IsUsingAsyncResults())
 		{
-			UE_LOGF(LogPhysics, Warning, "FBodyInstance::SolverAsyncDeltaTime : Ignoring parameter because solver is not setup to use async results");
+			UE_LOGF(LogPhysics, Warning, "FBodyInstance::SolverAsyncDeltaTime : Ignoring parameter because the solver has no fixed delta time");
 			return;
 		}
 		else
@@ -5010,7 +5010,7 @@ void FBodyInstance::UpdateSolverAsyncDeltaTime()
 			float OldAsyncDeltaTime = Solver->GetAsyncDeltaTime();
 
 			// set async delta time to minimum of delta time and what this body wants
-			Solver->EnableAsyncMode(FMath::Min<float>(Solver->GetAsyncDeltaTime(), SolverAsyncDeltaTime));
+			Solver->SetFixedDeltaTime(FMath::Min<float>(Solver->GetAsyncDeltaTime(), SolverAsyncDeltaTime));
 		}
 	}
 }
