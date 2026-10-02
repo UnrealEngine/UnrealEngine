@@ -6,7 +6,7 @@
 #include "Misc/Parse.h"
 
 #ifndef UE_PLATFORM_IO_DISPATCHER_ENABLED
-#define UE_PLATFORM_IO_DISPATCHER_ENABLED 0
+#define UE_PLATFORM_IO_DISPATCHER_ENABLED 1
 #endif
 
 int32 GIoDispatcherBufferSizeKB = 256;
