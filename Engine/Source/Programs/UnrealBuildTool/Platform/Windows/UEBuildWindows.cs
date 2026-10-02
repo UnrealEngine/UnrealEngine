@@ -1186,6 +1186,12 @@ namespace UnrealBuildTool
 					// VTune does not support ARM
 					Target.GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
 				}
+
+				// Win64 targets don't deploy by default, but package debugging assistance happens in the deploy step
+				if (MSGamingDeploy.IsAvailable(Target.Type))
+				{
+					Target.bDeployAfterCompile = true;
+				}
 			}
 
 			// Disable Simplygon support if compiling against the NULL RHI.
@@ -2229,6 +2235,12 @@ namespace UnrealBuildTool
 		/// <param name="Receipt">Receipt for the target being deployed</param>
 		public override void Deploy(TargetReceipt Receipt)
 		{
+			if (MSGamingDeploy.IsAvailable(Receipt.TargetType))
+			{
+				new MSGamingDeploy(Logger).PrepTargetForDeployment(Receipt);
+				return;
+			}
+
 			new UEDeployWindows(Logger).PrepTargetForDeployment(Receipt);
 		}
 
