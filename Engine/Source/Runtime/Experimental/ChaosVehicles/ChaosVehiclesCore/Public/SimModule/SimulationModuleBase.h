@@ -192,7 +192,7 @@ namespace Chaos
 	public:
 		TSimulationModuleTypeableBase()
 		{
-			static_cast<_To*>(this)->AddType(StaticSimTypeBase());
+			static_cast<_To*>(this)->template LinkType<TSimulationModuleTypeableBase>(StaticSimTypeBase());
 		}
 		static FName StaticSimTypeBase()
 		{
@@ -209,7 +209,7 @@ namespace Chaos
 	public:
 		TSimulationModuleTypeable()
 		{
-			static_cast<_To*>(this)->AddType(StaticSimType());
+			static_cast<_To*>(this)->template LinkType<TSimulationModuleTypeable>(StaticSimType());
 		}
 		static FName StaticSimType()
 		{
@@ -223,7 +223,7 @@ namespace Chaos
 	public:
 		TSimulationModuleTypeable()
 		{
-			static_cast<_From*>(this)->AddType(StaticSimType());
+			static_cast<_From*>(this)->template LinkType<TSimulationModuleTypeable>(StaticSimType());
 		}
 		static FName StaticSimType()
 		{
@@ -249,23 +249,41 @@ namespace Chaos
 	template<class T>
 	constexpr bool TSimModuleTypeIsRecursive_v = TSimModuleTypeIsRecursive<T>::value;
 	
+	struct FSimulationModuleTypeNode
+	{
+		FName Name;
+		const FSimulationModuleTypeNode* Parent;
+	};
+
 	class FSimulationModuleTypeContainer
 	{
 	public:
-		TSet<FName> MyTypes;
-		FName MostRecentAdd = NAME_None;
-		void AddType(FName InType)
+		/** Most-derived registered type first. Nodes are static and shared by every instance of a class. */
+		const FSimulationModuleTypeNode* TypeChain = nullptr;
+
+		template<typename TRegistrar>
+		void LinkType(FName InType)
 		{
-			MyTypes.Emplace(InType);
-			MostRecentAdd = InType;
+			// One node per registrar instantiation, whose parent is the chain installed by the preceding base.
+			// DLL-local copies of a node can differ in address, so the parent is validated by name.
+			static const FSimulationModuleTypeNode Node{ InType, TypeChain };
+			checkSlow((Node.Parent ? Node.Parent->Name : NAME_None) == (TypeChain ? TypeChain->Name : NAME_None));
+			TypeChain = &Node;
 		}
 		bool IsSimType(FName InType) const
 		{
-			return MostRecentAdd == InType || MyTypes.Contains(InType);
+			for (const FSimulationModuleTypeNode* Node = TypeChain; Node; Node = Node->Parent)
+			{
+				if (Node->Name == InType)
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 		FName GetSimType() const
 		{
-			return MostRecentAdd;
+			return TypeChain ? TypeChain->Name : NAME_None;
 		}
 		template <typename U>
 		static FName GetStaticSimType()
