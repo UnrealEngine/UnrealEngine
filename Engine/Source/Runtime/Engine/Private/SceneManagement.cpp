@@ -1296,6 +1296,7 @@ FViewUniformShaderParameters::FViewUniformShaderParameters()
 
 	// Subsurface pre-intregrated profiles
 	SSProfilesPreIntegratedTextureSizeAndInvSize = FVector4f(1.f,1.f,1.f,1.f);
+	SSProfilesPreIntegratedBRDFSliceIndex = 0.0f;
 	SSProfilesPreIntegratedTexture = GBlackArrayTexture->TextureRHI;
 	SSProfilesPreIntegratedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 

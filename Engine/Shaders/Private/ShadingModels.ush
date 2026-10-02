@@ -1062,7 +1062,13 @@ FDirectLighting PreintegratedSkinBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 	half3 SubsurfaceColor = ExtractSubsurfaceColor(GBuffer);
 	half Opacity = GBuffer.CustomData.a;
 
-	half3 PreintegratedBRDF = Texture2DSampleLevel(View.PreIntegratedBRDF, View.PreIntegratedBRDFSampler, float2(saturate(dot(N, AreaLight.DiffuseL) * .5 + .5), 1 - Opacity), 0).rgb;
+	float2 PreintegratedBRDFUV = float2(saturate(dot(N, AreaLight.DiffuseL) * .5 + .5), 1 - Opacity);
+#if SHADING_PATH_MOBILE
+	// On mobile, the pre-integrated skin BRDF is baked in the last slice of the SSS pre-integrated texture to save a texture slot
+	half3 PreintegratedBRDF = Texture2DArraySampleLevel(View.SSProfilesPreIntegratedTexture, View.SSProfilesPreIntegratedSampler, float3(PreintegratedBRDFUV, View.SSProfilesPreIntegratedBRDFSliceIndex), 0).rgb;
+#else
+	half3 PreintegratedBRDF = Texture2DSampleLevel(View.PreIntegratedBRDF, View.PreIntegratedBRDFSampler, PreintegratedBRDFUV, 0).rgb;
+#endif
 	Lighting.Transmission = AreaLight.FalloffColor * AreaLight.Falloff * PreintegratedBRDF * SubsurfaceColor;
 
 	return Lighting;

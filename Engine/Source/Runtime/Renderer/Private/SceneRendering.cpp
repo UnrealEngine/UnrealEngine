@@ -1912,6 +1912,8 @@ void FViewInfo::SetupUniformBufferParameters(
 			FRHITexture* Texture = SubsurfaceProfile::GetSSProfilesPreIntegratedTextureWithFallback();
 			FIntVector TextureSize = Texture->GetSizeXYZ();
 			ViewUniformShaderParameters.SSProfilesPreIntegratedTextureSizeAndInvSize = FVector4f(TextureSize.X, TextureSize.Y, 1.0f / TextureSize.X, 1.0f / TextureSize.Y);
+			// The pre-integrated skin BRDF is baked in the last slice
+			ViewUniformShaderParameters.SSProfilesPreIntegratedBRDFSliceIndex = float(FMath::Max(TextureSize.Z - 1, 0));
 			ViewUniformShaderParameters.SSProfilesPreIntegratedTexture = Texture;
 			ViewUniformShaderParameters.SSProfilesPreIntegratedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		}

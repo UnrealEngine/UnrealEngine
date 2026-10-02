@@ -12,6 +12,8 @@ float4		 TargetSSProfilesPreIntegratedTextureSizeAndInvSize;
 float4		 SourceSSProfilesTextureSizeAndInvSize;
 Texture2D	 SourceSSProfilesTexture;
 SamplerState SourceSSProfilesSampler;
+Texture2D	 SourcePreIntegratedBRDFTexture;
+SamplerState SourcePreIntegratedBRDFSampler;
 
 float4 GetSourceSubsurfaceProfileTexture(uint InSampleIndex, uint InSubsurfaceProfileInt)
 {
@@ -135,4 +137,13 @@ void SSProfilePreIntegratedPS(
 	float SinTheta = sin(Theta);
 
 	OutColor = GetIrradianceFromBurleyDiffusionOnRing(SurfaceAlbedo, DiffuseMeanFreePath, Curvature, Theta, CosTheta, SinTheta);
+}
+
+void SSProfilePreIntegratedBRDFPS(
+	in float4 SvPosition : SV_POSITION,
+	out HALF4_TYPE OutColor : SV_Target0)
+{
+	float2 UVPos = SvPosition.xy * TargetSSProfilesPreIntegratedTextureSizeAndInvSize.zw;
+
+	OutColor = HALF4_TYPE(Texture2DSampleLevel(SourcePreIntegratedBRDFTexture, SourcePreIntegratedBRDFSampler, UVPos, 0).rgb, 1.0f);
 }

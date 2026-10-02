@@ -110,9 +110,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredCommonParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FContactShadowParameters, ContactShadow)
 END_SHADER_PARAMETER_STRUCT()
 
-// Disable ALV in merged pass since we go overboard with samplers...
-#define DISABLE_ALV_IN_MERGED_DIRSKY 1
-
 class FMobileDirectionalLightFunctionPS : public FMaterialShader
 {
 	DECLARE_SHADER_TYPE(FMobileDirectionalLightFunctionPS, Material);
@@ -183,10 +180,6 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		{
 			PermutationVector.Set<FEnableAmbientLightingVolume>(false);
 		}
-		if (DISABLE_ALV_IN_MERGED_DIRSKY)
-		{
-			PermutationVector.Set<FEnableAmbientLightingVolume>(false);
-		}
 		
 		return PermutationVector;
 	}
@@ -235,11 +228,6 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 
 		// If Skylight is disabled, then Ambient Lighting Volume is disabled as well, since it is only used for Skylight.
 		if (!PermutationVector.Get<FEnableSkyLight>())
-		{
-			PermutationVector.Set<FEnableAmbientLightingVolume>(false);
-		}
-
-		if (DISABLE_ALV_IN_MERGED_DIRSKY)
 		{
 			PermutationVector.Set<FEnableAmbientLightingVolume>(false);
 		}
@@ -906,11 +894,6 @@ static int RenderDirectionalLights(
 		&& !(bPlanarReflection || bClusteredReflection || bSSR)
 		&& !(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
 
-	if (DISABLE_ALV_IN_MERGED_DIRSKY && AmbientLightingVolumeBakedTints.AmbientLightingVolumeBakedTintsEnabled > 0)
-	{
-		bInlineReflectionAndSky = false;
-	}
-
 	if (!bInlineReflectionAndSky)
 	{
 		RenderReflectionEnvironmentSkyLighting(RHICmdList, Scene, View, MobileSSRQuality, DynamicBentNormalAOTexture, AmbientLightingVolumeBakedTints);
@@ -1405,10 +1388,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableCSM>(ShadowQuality > 0);
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FShadowQuality>(FMath::Clamp(ShadowQuality, 1, 3));
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableAmbientLightingVolume>(bEnableALVs);
-			if (DISABLE_ALV_IN_MERGED_DIRSKY)
-			{
-				PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableAmbientLightingVolume>(false);
-			}
+
 			FMaterialShaderTypes ShaderTypesToGet;
 			ShaderTypesToGet.AddShaderType<FMobileDirectionalLightFunctionPS>(PermutationVector.ToDimensionValueId());
 

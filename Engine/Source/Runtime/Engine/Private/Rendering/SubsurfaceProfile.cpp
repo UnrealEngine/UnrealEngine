@@ -2,6 +2,9 @@
 
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SubsurfaceScatteringMath.h"
+#include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
+#include "TextureResource.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Math/Float16.h"
 #include "Rendering/BurleyNormalizedSSS.h"
@@ -58,6 +61,8 @@ static TRefCountPtr<IPooledRenderTarget> GSSProfiles;
 // Texture with one or more pre-integrated textures or 0 if there is no user
 static TRefCountPtr<IPooledRenderTarget> GSSProfilesPreIntegratedTexture;
 
+// Pre-integrated skin BRDF texture baked in the last slice of GSSProfilesPreIntegratedTexture, or 0 if the white fallback was baked
+static FTextureRHIRef GSSProfilesPreIntegratedBRDFSource;
 
 // Custom serialization for USubsurfaceProfile
 struct FSubsurfaceProfileCustomVersion
@@ -292,6 +297,41 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FSSProfilePreIntegratedPS, "/Engine/Private/SSProfilePreIntegratedMobile.usf", "SSProfilePreIntegratedPS", SF_Pixel);
 
+class FSSProfilePreIntegratedBRDFPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FSSProfilePreIntegratedBRDFPS);
+	SHADER_USE_PARAMETER_STRUCT(FSSProfilePreIntegratedBRDFPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_TEXTURE(Texture2D, SourcePreIntegratedBRDFTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SourcePreIntegratedBRDFSampler)
+		SHADER_PARAMETER(FVector4f, TargetSSProfilesPreIntegratedTextureSizeAndInvSize)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsMobilePlatform(Parameters.Platform);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSSProfilePreIntegratedBRDFPS, "/Engine/Private/SSProfilePreIntegratedMobile.usf", "SSProfilePreIntegratedBRDFPS", SF_Pixel);
+
+// Returns the pre-integrated skin BRDF texture, or null if it is not available yet
+static FRHITexture* GetPreIntegratedSkinBRDFTexture()
+{
+	if (GEngine && GEngine->PreIntegratedSkinBRDFTexture)
+	{
+		const FTextureResource* TextureResource = GEngine->PreIntegratedSkinBRDFTexture->GetResource();
+		if (TextureResource)
+		{
+			return TextureResource->TextureRHI;
+		}
+	}
+	return nullptr;
+}
+
 IPooledRenderTarget* FSubsurfaceProfileTexture::GetSSProfilesPreIntegratedTexture(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform)
 {
 	// For now the pre-integrated texture only used on mobile platform
@@ -303,21 +343,26 @@ IPooledRenderTarget* FSubsurfaceProfileTexture::GetSSProfilesPreIntegratedTextur
 	// PreIntegrated SSS look up texture
 	int32 SSProfilesPreIntegratedTextureResolution = FMath::RoundUpToPowerOfTwo(FMath::Max(CVarSSProfilesPreIntegratedTextureResolution.GetValueOnAnyThread(), 32));
 	
+	// The pre-integrated skin BRDF is baked in the last slice, regenerate when it becomes available or changes.
+	FRHITexture* PreIntegratedBRDFTexture = GetPreIntegratedSkinBRDFTexture();
+
 	// Generate the new preintegrated texture if needed.
 	if (!GSSProfilesPreIntegratedTexture ||
 		GSSProfilesPreIntegratedTexture->GetDesc().Extent != SSProfilesPreIntegratedTextureResolution ||
+		GSSProfilesPreIntegratedBRDFSource.GetReference() != PreIntegratedBRDFTexture ||
 		ForceUpdateSSProfilesPreIntegratedTexture())
 	{
 		GSSProfilesPreIntegratedTexture.SafeRelease();
 
 		int32 SubsurfaceProfileEntriesNum = SubsurfaceProfileEntries.Num();
 		// Use RGB10A2 since it could be compressed by mobile hardware according to ARM.
+		// One slice per profile, plus the last slice for the pre-integrated skin BRDF.
 		FRDGTextureDesc ProfileTextureDesc = FRDGTextureDesc::Create2DArray(
 			SSProfilesPreIntegratedTextureResolution, 
 			PF_A2B10G10R10, 
 			FClearValueBinding::Black, 
 			TexCreate_TargetArraySlicesIndependently | TexCreate_ShaderResource | TexCreate_RenderTargetable,
-			SubsurfaceProfileEntriesNum);
+			SubsurfaceProfileEntriesNum + 1);
 		FRDGTextureRef ProfileTexture = GraphBuilder.CreateTexture(ProfileTextureDesc, TEXT("SSProfilePreIntegratedTexture"));
 
 		for (int32 i = 0; i < SubsurfaceProfileEntriesNum; ++i)
@@ -342,6 +387,23 @@ IPooledRenderTarget* FSubsurfaceProfileTexture::GetSSProfilesPreIntegratedTextur
 			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, GlobalShaderMap, RDG_EVENT_NAME("SSS::SSProfilePreIntegrated"), PixelShader, PassParameters, ViewRect);
 		}
 
+		// Bake the pre-integrated skin BRDF in the last slice, white if not available.
+		{
+			FSSProfilePreIntegratedBRDFPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSProfilePreIntegratedBRDFPS::FParameters>();
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(ProfileTexture, ERenderTargetLoadAction::ENoAction, 0, SubsurfaceProfileEntriesNum);
+			PassParameters->SourcePreIntegratedBRDFTexture = PreIntegratedBRDFTexture ? PreIntegratedBRDFTexture : static_cast<FRHITexture*>(GWhiteTexture->TextureRHI);
+			PassParameters->SourcePreIntegratedBRDFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+			PassParameters->TargetSSProfilesPreIntegratedTextureSizeAndInvSize = FVector4f(SSProfilesPreIntegratedTextureResolution, SSProfilesPreIntegratedTextureResolution, 1.0f / SSProfilesPreIntegratedTextureResolution, 1.0f / SSProfilesPreIntegratedTextureResolution);
+
+			FIntRect ViewRect = FIntRect(FIntPoint(0, 0), SSProfilesPreIntegratedTextureResolution);
+
+			const auto GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
+			TShaderMapRef<FSSProfilePreIntegratedBRDFPS> PixelShader(GlobalShaderMap);
+
+			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, GlobalShaderMap, RDG_EVENT_NAME("SSS::SSProfilePreIntegratedBRDF"), PixelShader, PassParameters, ViewRect);
+		}
+
+		GSSProfilesPreIntegratedBRDFSource = PreIntegratedBRDFTexture;
 		GSSProfilesPreIntegratedTexture = ConvertToExternalAccessTexture(GraphBuilder, ProfileTexture);
 	}
 
@@ -352,6 +414,7 @@ void FSubsurfaceProfileTexture::ReleaseRHI()
 {
 	GSSProfiles.SafeRelease();
 	GSSProfilesPreIntegratedTexture.SafeRelease();
+	GSSProfilesPreIntegratedBRDFSource.SafeRelease();
 }
 
 static float GetNextSmallerPositiveFloat(float x)
