@@ -16,6 +16,8 @@
 #include "Modules/ModuleManager.h"
 #include "Containers/StripedMap.h"
 #include "UObject/UObjectAllocator.h"
+#include "UObject/UObjectArray.h"
+#include "UObject/Object.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/Class.h"
 #include "UObject/DeferredRegistry.h"
@@ -105,6 +107,52 @@ bool GetPreCreateCompiledInClassDefaultObjects()
 {
 	return GPreCreateCompiledInClassDefaultObjects;
 }
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+// A pending entry must be removed by the corresponding UObjectBase virtual implementation.
+static TArray<UObjectBase*, TInlineAllocator<16>> DebugBeginDestroyed;
+static TArray<UObjectBase*, TInlineAllocator<16>> DebugFinishDestroyed;
+
+// UObjectBase can be the dynamic type during a rolled-back construction. Format its
+// diagnostic without assuming the UObjectBaseUtility/UObject subobject exists.
+static FString GetDestroyDiagnosticName(const UObjectBase* Object)
+{
+	return Object->GetClass()->GetName() + TEXT(" ") +
+		(Object->GetOuter() ? Object->GetOuter()->GetPathName() + TEXT(".") : FString()) + Object->GetFName().ToString();
+}
+#endif
+
+#define PROFILE_ConditionalBeginDestroy (0)
+#if PROFILE_ConditionalBeginDestroy
+struct FTimeCnt
+{
+	float TotalTime;
+	int32 Count;
+
+	FTimeCnt()
+		: TotalTime(0.0f)
+		, Count(0)
+	{
+	}
+
+	bool operator<(const FTimeCnt& Other) const
+	{
+		return TotalTime > Other.TotalTime;
+	}
+};
+static TMap<FName, FTimeCnt> MyProfile;
+#endif
+
+#if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
+void UObjectBase::ResetStatID()
+{
+	FUObjectItem* Item = GUObjectArray.IndexToObject(InternalIndex);
+	Item->StatID = TStatId();
+#if ENABLE_STATNAMEDEVENTS_UOBJECT
+	Item->StatIDStringStorage = nullptr;
+#endif
+}
+#endif
 
 #if !UE_WITH_CONSTINIT_UOBJECT
 /** Objects to automatically register once the object system is ready.					*/
@@ -212,6 +260,124 @@ UObjectBase::~UObjectBase()
 
 
 
+
+bool UObjectBase::ConditionalBeginDestroy()
+{
+	check(IsValidLowLevel());
+	if (GetFlags() & RF_BeginDestroyed)
+	{
+		return false;
+	}
+
+	AtomicallySetFlags(RF_BeginDestroyed);
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	checkSlow(!DebugBeginDestroyed.Contains(this));
+	DebugBeginDestroyed.Add(this);
+#endif
+
+#if PROFILE_ConditionalBeginDestroy
+	const double StartTime = FPlatformTime::Seconds();
+#endif
+	BeginDestroy();
+#if PROFILE_ConditionalBeginDestroy
+	const float ThisTime = float(FPlatformTime::Seconds() - StartTime);
+	FTimeCnt& TimeCnt = MyProfile.FindOrAdd(GetClass()->GetFName());
+	TimeCnt.Count++;
+	TimeCnt.TotalTime += ThisTime;
+
+	static float TotalTime = 0.0f;
+	static int32 TotalCnt = 0;
+	TotalTime += ThisTime;
+	if ((++TotalCnt) % 1000 == 0)
+	{
+		UE_LOGF(LogObj, Log, "ConditionalBeginDestroy %d cnt %fus", TotalCnt, 1000.0f * 1000.0f * TotalTime / float(TotalCnt));
+		MyProfile.ValueSort(TLess<FTimeCnt>());
+		int32 NumPrint = 0;
+		for (auto& Item : MyProfile)
+		{
+			UE_LOGF(LogObj, Log, "    %6d cnt %6.2fus per   %6.2fms total  %ls", Item.Value.Count, 1000.0f * 1000.0f * Item.Value.TotalTime / float(Item.Value.Count), 1000.0f * Item.Value.TotalTime, *Item.Key.ToString());
+			if (NumPrint++ > 30)
+			{
+				break;
+			}
+		}
+	}
+#endif
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (DebugBeginDestroyed.Contains(this))
+	{
+		UE_LOGF(LogObj, Fatal, "%ls failed to route BeginDestroy", *GetDestroyDiagnosticName(this));
+	}
+#endif
+	return true;
+}
+
+bool UObjectBase::ConditionalFinishDestroy()
+{
+	check(IsValidLowLevel());
+	if (GetFlags() & RF_FinishDestroyed)
+	{
+		return false;
+	}
+
+	AtomicallySetFlags(RF_FinishDestroyed);
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	checkSlow(!DebugFinishDestroyed.Contains(this));
+	DebugFinishDestroyed.Add(this);
+#endif
+	FinishDestroy();
+
+	// Weak pointers and delete listeners must no longer see the destroyed object.
+	GUObjectArray.ResetSerialNumber(this);
+	GUObjectArray.RemoveObjectFromDeleteListeners(this);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (DebugFinishDestroyed.Contains(this))
+	{
+		UE_LOGF(LogObj, Fatal, "%ls failed to route FinishDestroy", *GetDestroyDiagnosticName(this));
+	}
+#endif
+	return true;
+}
+
+void UObjectBase::BeginDestroy()
+{
+	// The UObjectBase vtable is also used by freshly registered objects whose
+	// class constructor was rolled back before it could install a UObject vtable.
+	check(GetFlags() & RF_BeginDestroyed);
+
+	// Remove from the internal hash tables
+	// The object was hashed in the open (see UObjectBase constructor calling UObjectBase::AddObject) so we need to unhash it in the open too.
+	// There's two places that can call this function:
+	// - GC which always runs in the open
+	// - Constructing an object on top of an existing object (may be run in the closed) where the object is first destroyed (here) and then re-constucted (this is where UObjectBase::AddObject is being called again)
+	// Aborting the reconstuction will always leave the object in a hashed state so no need for an OnAbort handler
+	UE_AUTORTFM_OPEN
+	{
+#if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
+		ResetStatID(); // reset the stat id since this thing is about to be destroyed
+#endif
+		UnhashObject(this);
+	};
+
+	// Remove any associated external package, at this point
+	SetExternalPackage(nullptr);
+
+	// Ensure BeginDestroy has been routed back to UObjectBase::BeginDestroy.
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	DebugBeginDestroyed.RemoveSingle(this);
+#endif
+}
+
+void UObjectBase::FinishDestroy()
+{
+	check(GetFlags() & RF_FinishDestroyed);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	DebugFinishDestroyed.RemoveSingle(this);
+#endif
+}
 
 /**
  * Convert a boot-strap registered class into a real one, add to uobject array, etc
@@ -336,7 +502,7 @@ void UObjectBase::LowLevelRename(FName NewName,UObject *NewOuter)
 	}
 
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
-	((UObject*)this)->ResetStatID(); // reset the stat id since this thing now has a different name
+	ResetStatID(); // reset the stat id since this thing now has a different name
 #endif
 	UnhashObject(this);
 	check(InternalIndex >= 0);
@@ -396,7 +562,7 @@ void UObjectBase::SetExternalPackage(UPackage* InPackage)
 void UObjectBase::SetClass(UClass* NewClass)
 {
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
-	((UObject*)this)->ResetStatID(); // reset the stat id since this thing now has a different name
+	ResetStatID(); // reset the stat id since this thing now has a different name
 #endif
 
 	UnhashObject(this);

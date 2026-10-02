@@ -163,6 +163,24 @@ public:
 	 **/
 	COREUOBJECT_API virtual ~UObjectBase();
 
+	/** GC lifecycle for objects registered before their UObject constructor has run. */
+	COREUOBJECT_API virtual void BeginDestroy();
+	virtual bool IsReadyForFinishDestroy() { return true; }
+	COREUOBJECT_API virtual void FinishDestroy();
+
+	/**
+	 * Called before destroying the object, to allow asynchronous cleanup to begin.
+	 * Dispatches to the virtual BeginDestroy implementation once.
+	 */
+	COREUOBJECT_API bool ConditionalBeginDestroy();
+
+	/** Called when an object is actually destroyed; memory should never be accessed again. */
+	COREUOBJECT_API bool ConditionalFinishDestroy();
+
+#if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
+	COREUOBJECT_API void ResetStatID();
+#endif
+
 protected:
 	/**
 	 * Just change the FName and Outer and rehash into name hash tables. For use by higher level rename functions.

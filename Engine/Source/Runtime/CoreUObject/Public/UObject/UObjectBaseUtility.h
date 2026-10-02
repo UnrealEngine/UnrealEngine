@@ -793,15 +793,6 @@ public:
 	/*******
 	 * Stats
 	 *******/
-#if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
-	inline void ResetStatID()
-	{
-		GUObjectArray.IndexToObject(InternalIndex)->StatID = TStatId();
-#if ENABLE_STATNAMEDEVENTS_UOBJECT
-		GUObjectArray.IndexToObject(InternalIndex)->StatIDStringStorage = nullptr;
-#endif
-	}
-#endif
 	/**
 	  * Returns the stat ID of the object, used for profiling. This will create a stat ID if needed.
 	  *

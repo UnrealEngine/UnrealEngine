@@ -925,6 +925,7 @@ public:
 class FUObjectArray
 {
 	friend class UObject;
+	friend class UObjectBase; // ConditionalFinishDestroy invalidates weak serial numbers.
 	friend COREUOBJECT_API UObject* StaticAllocateObject(const UClass*, UObject*, FName, EObjectFlags, EInternalObjectFlags, bool, bool*, UPackage*, int32, FRemoteObjectId, class FGCReconstructionGuard*, UObject*);
 
 private:
