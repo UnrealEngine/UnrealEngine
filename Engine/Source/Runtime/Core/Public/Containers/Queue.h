@@ -4,8 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Templates/UnrealTemplate.h"
-#include "HAL/PlatformAtomics.h"
-#include "HAL/PlatformMisc.h"
+#include <atomic>
 #include <type_traits>
 
 // WARNING: This queue is planned for deprecation in favor of TSpscQueue or TMpscQueue
@@ -33,9 +32,9 @@ enum class EQueueMode
  * list that stores copies of the queued items. The template can operate in three modes:
  * Multiple-producers single-consumer (MPSC), Single-producer single-consumer (SPSC), and Single-threaded.
  *
- * The queue is thread-safe in both MPSC and SPSC modes. The Dequeue() method ensures thread-safety by
- * writing it in a way that does not depend on possible instruction reordering on the CPU.
- * The Enqueue() method uses an atomic compare-and-swap in multiple-producers scenarios.
+ * The queue is thread-safe in both MPSC and SPSC modes. Enqueue() publishes each node with a sequentially
+ * consistent atomic exchange that Dequeue() pairs with an acquire load, so the consumer always sees fully
+ * constructed items. In multiple-producers scenarios, Enqueue() also claims the head with an atomic exchange.
  *
  * The queue is not thread-safe in single-threaded mode, as the name suggests.
  *
@@ -61,7 +60,7 @@ public:
 		while (Tail != nullptr)
 		{
 			TNode* Node = Tail;
-			Tail = Tail->NextNode;
+			Tail = Tail->NextNode.load(std::memory_order_relaxed);
 
 			delete Node;
 		}
@@ -79,16 +78,11 @@ public:
 	 */
 	bool Dequeue(FElementType& OutItem)
 	{
-		TNode* Popped = Tail->NextNode;
+		TNode* Popped = Tail->NextNode.load(LoadOrder);
 
 		if (Popped == nullptr)
 		{
 			return false;
-		}
-
-		if constexpr (Mode != EQueueMode::SingleThreaded)
-		{
-			TSAN_AFTER(&Tail->NextNode);
 		}
 
 		OutItem = MoveTemp(Popped->Item);
@@ -129,27 +123,7 @@ public:
 			return false;
 		}
 
-		TNode* OldHead;
-
-		if constexpr (Mode == EQueueMode::Mpsc)
-		{
-			OldHead = (TNode*)FPlatformAtomics::InterlockedExchangePtr((void**)&Head, NewNode);
-			TSAN_BEFORE(&OldHead->NextNode);
-			FPlatformAtomics::InterlockedExchangePtr((void**)&OldHead->NextNode, NewNode);
-		}
-		else
-		{
-			OldHead = Head;
-			Head = NewNode;
-
-			if constexpr (Mode == EQueueMode::Spsc)
-			{
-				TSAN_BEFORE(&OldHead->NextNode);
-				FPlatformMisc::MemoryBarrier();
-			}
-
-			OldHead->NextNode = NewNode;
-		}
+		EnqueueNode(NewNode);
 
 		return true;
 	}
@@ -171,27 +145,7 @@ public:
 			return false;
 		}
 
-		TNode* OldHead;
-
-		if constexpr (Mode == EQueueMode::Mpsc)
-		{
-			OldHead = (TNode*)FPlatformAtomics::InterlockedExchangePtr((void**)&Head, NewNode);
-			TSAN_BEFORE(&OldHead->NextNode);
-			FPlatformAtomics::InterlockedExchangePtr((void**)&OldHead->NextNode, NewNode);
-		}
-		else
-		{
-			OldHead = Head;
-			Head = NewNode;
-
-			if constexpr (Mode == EQueueMode::Spsc)
-			{
-				TSAN_BEFORE(&OldHead->NextNode);
-				FPlatformMisc::MemoryBarrier();
-			}
-
-			OldHead->NextNode = NewNode;
-		}
+		EnqueueNode(NewNode);
 
 		return true;
 	}
@@ -205,7 +159,7 @@ public:
 	 */
 	[[nodiscard]] bool IsEmpty() const
 	{
-		return (Tail->NextNode == nullptr);
+		return (Tail->NextNode.load(LoadOrder) == nullptr);
 	}
 
 	/**
@@ -218,12 +172,14 @@ public:
 	 */
 	bool Peek(FElementType& OutItem) const
 	{
-		if (Tail->NextNode == nullptr)
+		TNode* Next = Tail->NextNode.load(LoadOrder);
+
+		if (Next == nullptr)
 		{
 			return false;
 		}
 
-		OutItem = Tail->NextNode->Item;
+		OutItem = Next->Item;
 
 		return true;
 	}
@@ -238,12 +194,14 @@ public:
 	 */
 	[[nodiscard]] FElementType* Peek()
 	{
-		if (Tail->NextNode == nullptr)
+		TNode* Next = Tail->NextNode.load(LoadOrder);
+
+		if (Next == nullptr)
 		{
 			return nullptr;
 		}
 
-		return &Tail->NextNode->Item;
+		return &Next->Item;
 	}
 
 	[[nodiscard]] UE_FORCEINLINE_HINT const FElementType* Peek() const
@@ -260,16 +218,11 @@ public:
 	 */
 	bool Pop()
 	{
-		TNode* Popped = Tail->NextNode;
+		TNode* Popped = Tail->NextNode.load(LoadOrder);
 
 		if (Popped == nullptr)
 		{
 			return false;
-		}
-
-		if constexpr (Mode != EQueueMode::SingleThreaded)
-		{
-			TSAN_AFTER(&Tail->NextNode);
 		}
 
 		TNode* OldTail = Tail;
@@ -282,14 +235,14 @@ public:
 
 private:
 
-	/** Structure for the internal linked list. */
-	struct TNode;
-	using TNodeVolatilePtr = std::conditional_t<Mode == EQueueMode::SingleThreaded, TNode*, TNode* volatile>;
+	/** The consumer acquires the nodes published by EnqueueNode(); single-threaded mode needs no ordering. */
+	static constexpr std::memory_order LoadOrder = Mode == EQueueMode::SingleThreaded ? std::memory_order_relaxed : std::memory_order_acquire;
 
+	/** Structure for the internal linked list. */
 	struct TNode
 	{
 		/** Holds a pointer to the next node in the list. */
-		TNodeVolatilePtr NextNode = nullptr;
+		std::atomic<TNode*> NextNode = nullptr;
 
 		/** Holds the node's item. */
 		FElementType Item;
@@ -310,9 +263,42 @@ private:
 		}
 	};
 
+	/** Links a new node at the head of the list and publishes it to the consumer. */
+	void EnqueueNode(TNode* NewNode)
+	{
+		TNode* OldHead;
+
+		if constexpr (Mode == EQueueMode::Mpsc)
+		{
+			// acquire: OldHead may have been constructed by another producer, and we write to OldHead->NextNode below
+			OldHead = Head.exchange(NewNode, std::memory_order_acq_rel);
+		}
+		else
+		{
+			OldHead = Head.load(std::memory_order_relaxed);
+			Head.store(NewNode, std::memory_order_relaxed);
+		}
+
+		if constexpr (Mode == EQueueMode::SingleThreaded)
+		{
+			OldHead->NextNode.store(NewNode, std::memory_order_relaxed);
+		}
+		else
+		{
+			// A full barrier rather than a release store, so that loads following Enqueue() can't be reordered before the
+			// node is published (e.g. a producer checking whether the consumer is waiting after enqueuing).
+			OldHead->NextNode.exchange(NewNode, std::memory_order_seq_cst);
+		}
+	}
+
 	/** Holds a pointer to the head of the list. */
-	MS_ALIGN(16) TNodeVolatilePtr Head GCC_ALIGN(16);
+	alignas(16) std::atomic<TNode*> Head;
 
 	/** Holds a pointer to the tail of the list. */
 	TNode* Tail;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "HAL/PlatformAtomics.h"
+#include "HAL/PlatformMisc.h"
+#endif
