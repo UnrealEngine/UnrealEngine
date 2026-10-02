@@ -3072,6 +3072,8 @@ void FAllocationsProvider::EnumerateHeaps(TFunctionRef<void(HeapId Id, const FHe
 
 void FAllocationsProvider::GetTimelineIndexRange(double StartTime, double EndTime, int32& StartIndex, int32& EndIndex) const
 {
+	ReadAccessCheck();
+
 	using PageType = const TPagedArrayPage<double>;
 
 	PageType* PageData = Timeline.GetPages();
