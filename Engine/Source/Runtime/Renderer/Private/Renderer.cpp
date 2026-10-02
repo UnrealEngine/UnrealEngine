@@ -425,8 +425,8 @@ TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FRendererModule::CreateSing
 	InstanceCullingGlobalUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(DummyBuffer);
 	InstanceCullingGlobalUniforms->BufferCapacity = 0;
 
-	FRDGBufferDesc UBODesc = FRDGBufferDesc::CreateStructuredDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
-	UBODesc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
+	FRDGBufferDesc UBODesc = FRDGBufferDesc::CreateStructuredUploadDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
+	UBODesc.Usage |= EBufferUsageFlags::UniformBuffer;
 	FRDGBufferRef SinglePrimitiveBuffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("SinglePrimitiveData"));
 	FRDGBufferRef SingleInstanceBuffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("SingleInstanceData"));
 
