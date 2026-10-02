@@ -3025,7 +3025,8 @@ protected:
 		}
 
 		// Proximate did not resolve: fall back to the last selected item, then to item 0.
-		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && TListTypeTraits<ItemType>::IsPtrValid(SelectorItem) && InFocusEvent.GetCause() == EFocusCause::SetDirectly)
+		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && TListTypeTraits<ItemType>::IsPtrValid(SelectorItem) && InFocusEvent.GetCause() == EFocusCause::SetDirectly
+			&& this->GetItems().Contains(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(SelectorItem)))
 		{
 			ItemNavigatedTo = SelectorItem;
 		}
