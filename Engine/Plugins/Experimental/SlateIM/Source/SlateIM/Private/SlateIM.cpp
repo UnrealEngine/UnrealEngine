@@ -15,6 +15,7 @@ void FSlateIMModule::StartupModule()
 
 void FSlateIMModule::ShutdownModule()
 {
+	SlateIM::FlushSettings();
 }
 
 IMPLEMENT_MODULE(FSlateIMModule, SlateIM)

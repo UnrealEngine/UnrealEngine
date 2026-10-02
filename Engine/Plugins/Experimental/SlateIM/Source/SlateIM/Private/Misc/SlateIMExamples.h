@@ -22,7 +22,8 @@ public:
 	void DrawTabs();
 	void DrawSplitters();
 	void DrawFilter();
-	
+	void DrawSettings();
+
 private:
 	double CurrentTime = 0;
 	double TimeSinceLastUpdate = 0;
@@ -67,6 +68,11 @@ private:
 	FSlateIMStringFilter FruitFilter;
 	TOptional<TArray<FString>> FilteredFruitList;
 	int32 SelectedKitchenInstrument = INDEX_NONE;
+	bool bSettingsLoaded = false;
+	bool bSettingsCheckBox = false;
+	int32 SettingsInt = 10;
+	float SettingsFloat = 0.5f;
+	FString SettingsString;
 	TRingBuffer<double> SquareGraphValues;
 	TRingBuffer<FVector2D> SinGraphValues = { FVector2D(0, FMath::Sin(0.0)) };
 	TRingBuffer<FVector2D> CosGraphValues = { FVector2D(0, FMath::Cos(0.0)) };

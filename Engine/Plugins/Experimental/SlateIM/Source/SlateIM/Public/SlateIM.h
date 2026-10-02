@@ -1539,6 +1539,49 @@ namespace SlateIM
 	SLATEIM_API float GetKeyAnalogValue(const FKey& InKey);
 #pragma endregion Inputs
 
+#pragma region Settings
+	/**
+	 * Load a per-user setting saved with SaveSetting.
+	 *
+	 * Settings are stored in GameUserSettings.ini, under the section [SlateIM.<Section>].
+	 * Use the name of your tool as the Section so that settings from different tools do not collide.
+	 *
+	 * @param Section The name of the tool that owns the setting
+	 * @param Key The name of the setting
+	 * @param InOutValue Receives the saved value. Left unchanged if there is no saved value, so initialize it with the default.
+	 *
+	 * @return true if a saved value was found
+	 */
+	SLATEIM_API bool LoadSetting(const FStringView& Section, const FStringView& Key, bool& InOutValue);
+	SLATEIM_API bool LoadSetting(const FStringView& Section, const FStringView& Key, int32& InOutValue);
+	SLATEIM_API bool LoadSetting(const FStringView& Section, const FStringView& Key, float& InOutValue);
+	SLATEIM_API bool LoadSetting(const FStringView& Section, const FStringView& Key, FString& InOutValue);
+
+	/**
+	 * Save a per-user setting to GameUserSettings.ini, under the section [SlateIM.<Section>].
+	 *
+	 * The setting is only marked for saving when the value differs from the saved one, so this can be called every time the widget that edits the setting reports a change.
+	 * The file is written about one second later, so saving several settings in a row only writes it once. Call FlushSettings to write it immediately.
+	 *
+	 * @param Section The name of the tool that owns the setting
+	 * @param Key The name of the setting
+	 * @param Value The value to save
+	 */
+	SLATEIM_API void SaveSetting(const FStringView& Section, const FStringView& Key, bool Value);
+	SLATEIM_API void SaveSetting(const FStringView& Section, const FStringView& Key, int32 Value);
+	SLATEIM_API void SaveSetting(const FStringView& Section, const FStringView& Key, float Value);
+	SLATEIM_API void SaveSetting(const FStringView& Section, const FStringView& Key, const FStringView& Value);
+
+	// Without this overload, a string literal converts to bool and selects the bool overload
+	inline void SaveSetting(const FStringView& Section, const FStringView& Key, const TCHAR* Value)
+	{
+		SaveSetting(Section, Key, FStringView(Value));
+	}
+
+	/** Write the settings changed by SaveSetting to disk now instead of waiting for the delayed write. Does nothing if no write is pending. */
+	SLATEIM_API void FlushSettings();
+#pragma endregion Settings
+
 #pragma region Canvas
 #if WITH_ENGINE
 	namespace Canvas

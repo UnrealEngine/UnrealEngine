@@ -180,6 +180,12 @@ void FSlateIMTestWidget::Draw()
 		DrawFilter();
 	}
 	SlateIM::EndTab();
+
+	if (SlateIM::BeginTab(TEXT("Settings")))
+	{
+		DrawSettings();
+	}
+	SlateIM::EndTab();
 	SlateIM::EndTabStack();
 	SlateIM::EndTabGroup();
 	SlateIM::EndBorder();
@@ -1797,6 +1803,58 @@ void FSlateIMTestWidget::DrawFilter()
 		SlateIM::HAlign(HAlign_Fill);
 		int32 SelectedFruitIndex = INDEX_NONE;
 		SlateIM::SelectionList(FilteredFruitList.GetValue(), SelectedFruitIndex, {.bForceRefresh = bFruitListChanged});
+	}
+	SlateIM::EndVerticalStack();
+}
+
+void FSlateIMTestWidget::DrawSettings()
+{
+	SCOPED_NAMED_EVENT_TEXT("Settings", FColorList::Goldenrod);
+
+	static const TCHAR* SettingsSection = TEXT("TestSuite");
+
+	// Load once: the member values are the defaults used when nothing was saved yet
+	if (!bSettingsLoaded)
+	{
+		SlateIM::LoadSetting(SettingsSection, TEXT("CheckBox"), bSettingsCheckBox);
+		SlateIM::LoadSetting(SettingsSection, TEXT("Int"), SettingsInt);
+		SlateIM::LoadSetting(SettingsSection, TEXT("Float"), SettingsFloat);
+		SlateIM::LoadSetting(SettingsSection, TEXT("String"), SettingsString);
+		bSettingsLoaded = true;
+	}
+
+	SlateIM::Fill();
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::VAlign(VAlign_Fill);
+	SlateIM::Padding({ 5.f });
+	SlateIM::BeginVerticalStack();
+	{
+		SlateIM::Padding(FMargin(0, 0, 0, 10));
+		SlateIM::Text(TEXT("These values are saved in GameUserSettings.ini, section [SlateIM.TestSuite], and restored after a restart."));
+
+		// Save only when the widget reports a change. The file is written once, shortly after the last change.
+		if (SlateIM::CheckBox(TEXT("Saved Check Box"), bSettingsCheckBox))
+		{
+			SlateIM::SaveSetting(SettingsSection, TEXT("CheckBox"), bSettingsCheckBox);
+		}
+
+		SlateIM::Padding(FMargin(0, 10, 0, 5));
+		if (SlateIM::SpinBox(SettingsInt, {.Min = 0, .Max = 100}))
+		{
+			SlateIM::SaveSetting(SettingsSection, TEXT("Int"), SettingsInt);
+		}
+
+		SlateIM::Padding(FMargin(0, 5, 0, 5));
+		if (SlateIM::Slider(SettingsFloat, {.Min = 0.f, .Max = 1.f, .Step = 0.05f}))
+		{
+			SlateIM::SaveSetting(SettingsSection, TEXT("Float"), SettingsFloat);
+		}
+
+		SlateIM::Padding(FMargin(0, 5, 0, 10));
+		if (SlateIM::EditableText(SettingsString, {.HintText = TEXT("Saved text...")}))
+		{
+			SlateIM::SaveSetting(SettingsSection, TEXT("String"), SettingsString);
+		}
 	}
 	SlateIM::EndVerticalStack();
 }
