@@ -266,9 +266,7 @@ void SNiagaraAddParameterFromPanelMenu::AddParameterGroup(
 			}
 		}
 
-		FText SubCategory = FNiagaraEditorUtilities::GetVariableTypeCategory(Variable);
-		FText FullCategory = SubCategory.IsEmpty() ? Category : FText::Format(FText::FromString("{0}|{1}"), Category, SubCategory);
-		TSharedPtr<FNiagaraMenuAction> Action(new FNiagaraMenuAction(FullCategory, DisplayName, Tooltip, 0, FText(),
+		TSharedPtr<FNiagaraMenuAction> Action(new FNiagaraMenuAction(Category, DisplayName, Tooltip, 0, FText(),
 			FNiagaraMenuAction::FOnExecuteStackAction::CreateSP(this, &SNiagaraAddParameterFromPanelMenu::ParameterSelected, Variable, InNamespaceId)));
 		Action->SetParameterVariable(Variable);
 
@@ -334,9 +332,21 @@ void SNiagaraAddParameterFromPanelMenu::CollectParameterCollectionsActions(FNiag
 void SNiagaraAddParameterFromPanelMenu::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 {
 	FNiagaraMenuActionCollector Collector;
-	auto CollectEngineNamespaceParameterActions = [this, &Collector]() {
+	TSet<FName> VisitedParameterNames;
+	// Append additional culled parameter names to visited parameter names so that we preemptively cull any parameters that are name matching.
+	VisitedParameterNames.Append(AdditionalCulledParameterNames);
+
+	auto CullAndVisitParameters = [&VisitedParameterNames](TArray<FNiagaraVariable>& Variables) {
+		Variables.RemoveAll([&VisitedParameterNames](const FNiagaraVariable& Var) { return VisitedParameterNames.Contains(Var.GetName()); });
+		for (const FNiagaraVariable& Var : Variables)
+		{
+			VisitedParameterNames.Add(Var.GetName());
+		}
+	};
+	auto CollectEngineNamespaceParameterActions = [this, &Collector, &CullAndVisitParameters]() {
 		const FNiagaraNamespaceMetadata NamespaceMetaData = FNiagaraEditorUtilities::GetNamespaceMetaDataForId(FNiagaraEditorGuids::EngineNamespaceMetaDataGuid);
 		TArray<FNiagaraVariable> Variables = FNiagaraConstants::GetEngineConstants();
+		CullAndVisitParameters(Variables);
 		const FText CategoryText = bShowNamespaceCategory ? GetNamespaceCategoryText(NamespaceMetaData) : LOCTEXT("EngineConstantNamespaceCategory", "Add Engine Constant");
 		AddParameterGroup(
 			Collector,
@@ -346,9 +356,10 @@ void SNiagaraAddParameterFromPanelMenu::CollectAllActions(FGraphActionListBuilde
 			4
 		);
 	};
-	auto CollectEmitterNamespaceParameterActions = [this, &Collector]() {
+	auto CollectEmitterNamespaceParameterActions = [this, &Collector, &CullAndVisitParameters]() {
 		const FNiagaraNamespaceMetadata NamespaceMetaData = FNiagaraEditorUtilities::GetNamespaceMetaDataForId(FNiagaraEditorGuids::EmitterNamespaceMetaDataGuid);
 		TArray<FNiagaraVariable> Variables = FNiagaraConstants::GetEngineConstants().FilterByPredicate([](const FNiagaraVariable& Var) { return Var.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString); });
+		CullAndVisitParameters(Variables);
 		const FText CategoryText = bShowNamespaceCategory ? GetNamespaceCategoryText(NamespaceMetaData) : LOCTEXT("EmitterConstantNamespaceCategory", "Add Emitter Constant");
 		AddParameterGroup(
 			Collector,
@@ -360,9 +371,6 @@ void SNiagaraAddParameterFromPanelMenu::CollectAllActions(FGraphActionListBuilde
 	};
 
 	TSet<FGuid> ExistingGraphParameterIds;
-	TSet<FName> VisitedParameterNames;
-	// Append additional culled parameter names to visited parameter names so that we preemptively cull any parameters that are name matching.
-	VisitedParameterNames.Append(AdditionalCulledParameterNames);
 	TArray<FGuid> ExcludedNamespaceIds;
 	// If this is a write node, exclude any read-only vars.
 	if (!bIsParameterReadNode)
@@ -529,49 +537,6 @@ void SNiagaraAddParameterFromPanelMenu::CollectAllActions(FGraphActionListBuilde
 		}
 	}
 
-	// Collect "add parameter from parameter definition asset" actions
-	for (UNiagaraParameterDefinitions* ParameterDefinitions : AvailableParameterDefinitions)
-	{
-		bool bTopLevelCategory = ParameterDefinitions->GetIsPromotedToTopInAddMenus();
-		const FText Category = bTopLevelCategory ? FText::FromString(*ParameterDefinitions->GetName()) : FText();
-		for (const UNiagaraScriptVariable* ScriptVar : ParameterDefinitions->GetParametersConst())
-		{
-			// Only add parameters in the same namespace as the target namespace id if bOnlyShowParametersInNamespaceId is set.
-			if (bOnlyShowParametersInNamespaceId && FNiagaraEditorUtilities::GetNamespaceMetaDataForVariableName(ScriptVar->Variable.GetName()).GetGuid() != NamespaceId)
-			{
-				continue;
-			}
-
-			// Check that we do not add a duplicate entry.
-			const FGuid& ScriptVarId = ScriptVar->Metadata.GetVariableGuid();
-			if (bCullParameterActionsAlreadyInGraph && ExistingGraphParameterIds.Contains(ScriptVarId))
-			{
-				continue;
-			}
-			else if (VisitedParameterNames.Contains(ScriptVar->Variable.GetName()))
-			{
-				continue;
-			}
-
-			const FText DisplayName = FText::FromName(ScriptVar->Variable.GetName());
-			const FText& Tooltip = ScriptVar->Metadata.Description;
-			TSharedPtr<FNiagaraMenuAction> Action(new FNiagaraMenuAction(
-				Category, DisplayName, Tooltip, 0, FText::GetEmpty(),
-				FNiagaraMenuAction::FOnExecuteStackAction::CreateSP(this, &SNiagaraAddParameterFromPanelMenu::ScriptVarFromParameterDefinitionsSelected, ScriptVar, ParameterDefinitions)));
-			Action->SetParameterVariable(ScriptVar->Variable);
-			
-			if (bTopLevelCategory)
-			{
-				Collector.AddAction(Action, ParameterDefinitions->GetMenuSortOrder());
-			}
-			else
-			{ 
-				Action->SetSectionId(1); //Increment the default section id so parameter definitions actions are always categorized BELOW other actions.
-				Collector.AddAction(Action, ParameterDefinitions->GetMenuSortOrder());
-			}
-		}
-	}
-
 	// Collect "add existing parameter" actions associated with Assignment nodes.
 	if (AssignmentNode != nullptr)
 	{
@@ -730,6 +695,50 @@ void SNiagaraAddParameterFromPanelMenu::CollectAllActions(FGraphActionListBuilde
 					FNiagaraMenuAction::FOnExecuteStackAction::CreateSP(this, &SNiagaraAddParameterFromPanelMenu::ParameterSelected, AvailableParameter)));
 				Action->SetParameterVariable(AvailableParameter);
 				Collector.AddAction(Action, 3);
+			}
+		}
+	}
+
+	// Collect "add parameter from parameter definition asset" actions last so existing parameters win the name dedup.
+	for (UNiagaraParameterDefinitions* ParameterDefinitions : AvailableParameterDefinitions)
+	{
+		bool bTopLevelCategory = ParameterDefinitions->GetIsPromotedToTopInAddMenus();
+		const FText Category = bTopLevelCategory ? FText::FromString(*ParameterDefinitions->GetName()) : FText();
+		for (const UNiagaraScriptVariable* ScriptVar : ParameterDefinitions->GetParametersConst())
+		{
+			// Only add parameters in the same namespace as the target namespace id if bOnlyShowParametersInNamespaceId is set.
+			if (bOnlyShowParametersInNamespaceId && FNiagaraEditorUtilities::GetNamespaceMetaDataForVariableName(ScriptVar->Variable.GetName()).GetGuid() != NamespaceId)
+			{
+				continue;
+			}
+
+			// Check that we do not add a duplicate entry.
+			const FGuid& ScriptVarId = ScriptVar->Metadata.GetVariableGuid();
+			if (bCullParameterActionsAlreadyInGraph && ExistingGraphParameterIds.Contains(ScriptVarId))
+			{
+				continue;
+			}
+			else if (VisitedParameterNames.Contains(ScriptVar->Variable.GetName()))
+			{
+				continue;
+			}
+			VisitedParameterNames.Add(ScriptVar->Variable.GetName());
+
+			const FText DisplayName = FText::FromName(ScriptVar->Variable.GetName());
+			const FText& Tooltip = ScriptVar->Metadata.Description;
+			TSharedPtr<FNiagaraMenuAction> Action(new FNiagaraMenuAction(
+				Category, DisplayName, Tooltip, 0, FText::GetEmpty(),
+				FNiagaraMenuAction::FOnExecuteStackAction::CreateSP(this, &SNiagaraAddParameterFromPanelMenu::ScriptVarFromParameterDefinitionsSelected, ScriptVar, ParameterDefinitions)));
+			Action->SetParameterVariable(ScriptVar->Variable);
+
+			if (bTopLevelCategory)
+			{
+				Collector.AddAction(Action, ParameterDefinitions->GetMenuSortOrder());
+			}
+			else
+			{
+				Action->SetSectionId(1); //Increment the default section id so parameter definitions actions are always categorized BELOW other actions.
+				Collector.AddAction(Action, ParameterDefinitions->GetMenuSortOrder());
 			}
 		}
 	}
