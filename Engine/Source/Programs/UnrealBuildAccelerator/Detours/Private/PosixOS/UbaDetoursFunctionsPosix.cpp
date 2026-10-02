@@ -1081,38 +1081,7 @@ UBA_EXPORT ssize_t UBA_WRAPPER(readlinkat)(int dirfd, const char* pathname, char
 {
 	UBA_INIT_DETOUR(readlinkat, dirfd, pathname, buf, bufsiz);
 
-	StringBuffer<> temp;
-	if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
-	{
-		u64 outLen = 0;
-		switch (Shared_prepareReadlink("readlinkat", resolvedPath, buf, bufsiz, outLen, errno))
-		{
-		case SharedReadlinkAction::Synthesized:
-			return (ssize_t)outLen;
-		case SharedReadlinkAction::Error:
-			return -1;
-		case SharedReadlinkAction::Passthrough:
-			break;
-		}
-		// Use the resolved directory, preserving symlink/.. traversal for the kernel.
-		StringBuffer<PATH_MAX> absolute;
-		if (*resolvedPath && *resolvedPath != '/')
-		{
-			size_t length = strlen(resolvedPath);
-			if (g_virtualWorkingDir.count + length >= absolute.capacity)
-			{
-				errno = ENAMETOOLONG;
-				return -1;
-			}
-			resolvedPath = absolute.Append(g_virtualWorkingDir).Append(resolvedPath, length).data;
-		}
-		return Real_readlinkat(errno, AT_FDCWD, resolvedPath, buf, bufsiz);
-	}
-
-	UBA_ASSERTF(!g_runningRemote, TC("readlinkat: dirfd=%d not in g_fileHandles, path='%s' cwd='%s'"), dirfd, pathname, g_virtualWorkingDir.data);
-	auto res = Real_readlinkat(errno, dirfd, pathname, buf, bufsiz);
-	DEBUG_LOG_TRUE("readlinkat", "(%i %s) -> %lli (%s)", dirfd, pathname, (long long)res, StrError(int(res), errno));
-	return res;
+	return Shared_readlinkat("readlinkat", dirfd, pathname, buf, bufsiz, errno);
 }
 
 #if PLATFORM_LINUX

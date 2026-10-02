@@ -238,13 +238,67 @@ namespace uba
 		#endif
 	}
 
+#if !UBA_STUB_BUILD
+	long Shared_readlinkat(const char* funcName, int dirfd, const char* pathname, char* buf, u64 bufsiz, int& error)
+	{
+		if (!pathname || !*pathname || !bufsiz)
+			return Real_readlinkat(error, dirfd, pathname, buf, bufsiz);
+
+		if (*pathname != '/' && dirfd != AT_FDCWD)
+		{
+			ScopedReadLock lock(g_fileHandlesLock);
+			auto it = g_fileHandles.find(dirfd);
+			if (it != g_fileHandles.end() && it->second.fileObject && !it->second.fileObject->isDirectory)
+			{
+				error = ENOTDIR;
+				return -1;
+			}
+		}
+
+		StringBuffer<> temp;
+		if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
+		{
+			u64 outLen = 0;
+			switch (Shared_prepareReadlink(funcName, resolvedPath, buf, bufsiz, outLen, error))
+			{
+			case SharedReadlinkAction::Synthesized:
+				return (ssize_t)outLen;
+			case SharedReadlinkAction::Error:
+				return -1;
+			case SharedReadlinkAction::Passthrough:
+				break;
+			}
+			// Use the resolved directory, preserving symlink/.. traversal for the kernel.
+			StringBuffer<PATH_MAX> absolute;
+			if (*resolvedPath && *resolvedPath != '/')
+			{
+				size_t length = strlen(resolvedPath);
+				if (g_virtualWorkingDir.count + length >= absolute.capacity)
+				{
+					error = ENAMETOOLONG;
+					return -1;
+				}
+				resolvedPath = absolute.Append(g_virtualWorkingDir).Append(resolvedPath, length).data;
+			}
+			return Real_readlinkat(error, AT_FDCWD, resolvedPath, buf, bufsiz);
+		}
+
+		return Real_readlinkat(error, dirfd, pathname, buf, bufsiz);
+	}
+#endif
+
 	SharedReadlinkAction Shared_prepareReadlink(const char* funcName, const char* pathname, char* buf, u64 bufsiz, u64& outLen, int& error)
 	{
-		if (!pathname || !buf || !bufsiz)
+		if (!pathname || !bufsiz)
 			return SharedReadlinkAction::Passthrough;
 
 		auto copyOut = [&](const char* src, u64 srcLen) -> SharedReadlinkAction
 		{
+			if (!buf)
+			{
+				error = EFAULT;
+				return SharedReadlinkAction::Error;
+			}
 			// POSIX readlink: silently truncate to bufsiz and DO NOT append a null byte.
 			// erofs-utils (and others) size the buffer to exactly stat.st_size, so bufsiz == srcLen is normal.
 			u64 n = srcLen < bufsiz ? srcLen : bufsiz;
@@ -275,7 +329,7 @@ namespace uba
 				return SharedReadlinkAction::Passthrough;
 #elif PLATFORM_MAC
 				uint32_t sz = u32(bufsiz);
-				if (_NSGetExecutablePath(buf, &sz) != 0)
+				if (!buf || _NSGetExecutablePath(buf, &sz) != 0)
 					return SharedReadlinkAction::Passthrough;
 				outLen = strlen(buf);
 				DEBUG_LOG_DETOURED(funcName, "(%s) (%s) -> %llu", pathname, buf, outLen);
