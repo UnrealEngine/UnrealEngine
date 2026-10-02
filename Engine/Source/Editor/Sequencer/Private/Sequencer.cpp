@@ -8465,7 +8465,7 @@ void FSequencer::SelectFolder(UMovieSceneFolder* Folder)
 	TSharedPtr<FFolderModel> FolderModel = FolderModelStorage->FindModelForFolder(Folder);
 	if (FolderModel)
 	{
-		ViewModel->GetSelection()->TrackArea.Select(FolderModel);
+		ViewModel->GetSelection()->Outliner.Select(FolderModel);
 	}
 }
 
