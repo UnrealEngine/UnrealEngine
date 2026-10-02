@@ -4,6 +4,7 @@
 
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceImage.h"
+#include "GenerateMutableSourceMacro.h"
 #include "GenerateMutableSourceMaterialObject.h"
 #include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "EdGraph/EdGraphPin.h"
@@ -266,6 +267,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	}
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> Result;
+	bool bCacheNode = true;
 	
 	if (const UCONodeBoolParameter* BoolParameter = Cast<UCONodeBoolParameter>(Node))
 	{
@@ -291,14 +293,30 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	{
 		Result = GenerateMutableSourceBoolPerPlatform(*BoolPerPlatformNode, GenerationContext);
 	}
+	else if (Cast<UCustomizableObjectNodeMacroInstance>(Node))
+	{
+		bCacheNode = false;
+			
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeBool>(*Pin, GenerationContext, GenerateMutableSourceBool);
+	}
+	else if (Cast<UCustomizableObjectNodeTunnel>(Node))
+	{
+		bCacheNode = false;
+			
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeBool>(*Pin, GenerationContext, GenerateMutableSourceBool);
+	}
 	else
 	{
 		GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
 	}
 
-	FGeneratedData CacheData = FGeneratedData(Node, Result);
-	GenerationContext.Generated.Add(Key, CacheData);
-	GenerationContext.GeneratedNodes.Add(Node);
+	if (bCacheNode)
+	{
+		FGeneratedData CacheData = FGeneratedData(Node, Result);
+		GenerationContext.Generated.Add(Key, CacheData);
+		GenerationContext.GeneratedNodes.Add(Node);
+	}
+
 
 	if (Result)
 	{
