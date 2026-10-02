@@ -482,11 +482,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding ColorBinding;
 
-	/** Which attribute should we use for velocity when generating ribbons?*/
+	/** Which attribute should we use for velocity when generating ribbons? Drives motion vectors and the Particle Direction / Particle Speed material nodes. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding VelocityBinding;
 
-	/** Which attribute should we use for normalized age when generating ribbons?*/
+	/** Which attribute should we use for normalized age when generating ribbons? Read in the material with the Particle Relative Time node. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding NormalizedAgeBinding;
 
@@ -510,23 +510,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding RibbonLinkOrderBinding;
 
-	/** Which attribute should we use for MaterialRandom when generating ribbons?*/
+	/** Which attribute should we use for MaterialRandom when generating ribbons? Read in the material with the Particle Random node. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding MaterialRandomBinding;
 
-	/** Which attribute should we use for dynamic material parameters when generating ribbons?*/
+	/** Which attribute should we use for dynamic material parameters when generating ribbons? Read in the material with the Dynamic Parameter node, Parameter Index 0. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DynamicMaterialBinding;
 
-	/** Which attribute should we use for dynamic material parameters when generating ribbons?*/
+	/** Which attribute should we use for dynamic material parameters when generating ribbons? Read in the material with the Dynamic Parameter node, Parameter Index 1. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DynamicMaterial1Binding;
 
-	/** Which attribute should we use for dynamic material parameters when generating ribbons?*/
+	/** Which attribute should we use for dynamic material parameters when generating ribbons? Read in the material with the Dynamic Parameter node, Parameter Index 2. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DynamicMaterial2Binding;
 
-	/** Which attribute should we use for dynamic material parameters when generating ribbons?*/
+	/** Which attribute should we use for dynamic material parameters when generating ribbons? Read in the material with the Dynamic Parameter node, Parameter Index 3. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DynamicMaterial3Binding;
 

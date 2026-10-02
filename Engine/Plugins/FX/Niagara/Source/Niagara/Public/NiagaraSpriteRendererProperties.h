@@ -305,7 +305,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding ColorBinding;
 
-	/** Which attribute should we use for velocity when generating sprites?*/
+	/** Which attribute should we use for velocity when generating sprites? Drives Velocity Aligned alignment and the Particle Direction / Particle Speed material nodes. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding VelocityBinding;
 
@@ -329,19 +329,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding SubImageIndexBinding;
 
-	/** Which attribute should we use for dynamic material parameters when generating sprites?*/
+	/** Which attribute should we use for dynamic material parameters when generating sprites? Read in the material with the Dynamic Parameter node, Parameter Index 0. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DynamicMaterialBinding;
 
-	/** Which attribute should we use for dynamic material parameters when generating sprites?*/
+	/** Which attribute should we use for dynamic material parameters when generating sprites? Read in the material with the Dynamic Parameter node, Parameter Index 1. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DynamicMaterial1Binding;
 
-	/** Which attribute should we use for dynamic material parameters when generating sprites?*/
+	/** Which attribute should we use for dynamic material parameters when generating sprites? Read in the material with the Dynamic Parameter node, Parameter Index 2. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DynamicMaterial2Binding;
 
-	/** Which attribute should we use for dynamic material parameters when generating sprites?*/
+	/** Which attribute should we use for dynamic material parameters when generating sprites? Read in the material with the Dynamic Parameter node, Parameter Index 3. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DynamicMaterial3Binding;
 
@@ -357,7 +357,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding PivotOffsetBinding;
 
-	/** Which attribute should we use for material randoms when generating sprites?*/
+	/** Which attribute should we use for material randoms when generating sprites? Read in the material with the Particle Random node. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding MaterialRandomBinding;
 
@@ -365,7 +365,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bindings", meta = (EditCondition = "SourceMode != ENiagaraRendererSourceDataMode::Emitter"))
 	FNiagaraVariableAttributeBinding CustomSortingBinding;
 
-	/** Which attribute should we use for Normalized Age? */
+	/** Which attribute should we use for Normalized Age? Read in the material with the Particle Relative Time node. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding NormalizedAgeBinding;
 
