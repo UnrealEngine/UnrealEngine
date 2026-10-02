@@ -8,6 +8,7 @@
 #include "NDIMediaModule.h"
 #include "Player/NDISourceSettings.h"
 #include "Player/NDIStreamReceiver.h"
+#include "Tests/NDIMediaTestRuntime.h"
 
 namespace UE::NDIMedia::StreamReceiver::Tests
 {
@@ -67,13 +68,12 @@ namespace UE::NDIMedia::StreamReceiver::Tests
 		return Settings;
 	}
 
-	/** Returns the loaded runtime library, or null after adding a skip note to the test. */
+	/** Returns the loaded runtime library, or null if the test should skip. */
 	TSharedPtr<FNDIMediaRuntimeLibrary> GetLoadedLibrary(FAutomationTestBase& InTest)
 	{
-		TSharedPtr<FNDIMediaRuntimeLibrary> LoadedLibrary = FNDIMediaModule::GetNDIRuntimeLibrary();
-		if (!LoadedLibrary || !LoadedLibrary->IsLoaded())
+		TSharedPtr<FNDIMediaRuntimeLibrary> LoadedLibrary = UE::NDIMedia::Tests::GetLoadedRuntimeOrSkip(InTest);
+		if (!LoadedLibrary)
 		{
-			InTest.AddInfo(TEXT("Skipped: the NDI runtime library is not loaded."));
 			return nullptr;
 		}
 

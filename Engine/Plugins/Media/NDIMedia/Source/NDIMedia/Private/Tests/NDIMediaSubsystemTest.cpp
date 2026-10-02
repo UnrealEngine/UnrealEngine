@@ -14,6 +14,7 @@
 #include "NDIMediaSubsystem.h"
 #include "NDITimecode.h"
 #include "Player/NDIMetadataFrame.h"
+#include "Tests/NDIMediaTestRuntime.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "XmlFile.h"
@@ -114,11 +115,9 @@ bool FNDIMediaSubsystemSendToSenderTest::RunTest(const FString& Parameters)
 	}
 
 	const TSharedRef<FRoundTrip> RoundTrip = MakeShared<FRoundTrip>();
-	RoundTrip->NdiLib = FNDIMediaModule::GetNDIRuntimeLibrary();
-
-	if (!RoundTrip->NdiLib || !RoundTrip->NdiLib->IsLoaded())
+	RoundTrip->NdiLib = UE::NDIMedia::Tests::GetLoadedRuntimeOrSkip(*this);
+	if (!RoundTrip->NdiLib)
 	{
-		AddInfo(TEXT("Skipped: the NDI runtime library is not loaded."));
 		return true;
 	}
 
