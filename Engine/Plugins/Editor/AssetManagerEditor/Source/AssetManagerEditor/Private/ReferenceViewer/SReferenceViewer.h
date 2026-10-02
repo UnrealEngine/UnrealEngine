@@ -31,6 +31,7 @@ class SReferenceViewer : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SReferenceViewer ){}
+		SLATE_ARGUMENT(FString, SettingsConfigKey)
 	SLATE_END_ARGS()
 
 	~SReferenceViewer();
@@ -44,7 +45,7 @@ public:
 	 * @param NewGraphRootIdentifiers	The root elements of the new graph to be generated
 	 * @param ReferenceViewerParams		Different visualization settings, such as whether it should display the referencers or the dependencies of the NewGraphRootIdentifiers
 	 */
-	void SetGraphRootIdentifiers(const TArray<FAssetIdentifier>& NewGraphRootIdentifiers, const FReferenceViewerParams& ReferenceViewerParams = FReferenceViewerParams());
+	void SetGraphRootIdentifiers(const TArray<FAssetIdentifier>& NewGraphRootIdentifiers, const FReferenceViewerParams* ReferenceViewerParams = nullptr);
 
 	/** Gets graph editor */
 	TSharedPtr<SGraphEditor> GetGraphEditor() const { return GraphEditorPtr; }
@@ -286,6 +287,10 @@ private:
 	bool bShowCollectionFilter;
 	/** Whether to visually show to the user the option of "Plugin Filter" */
 	bool bShowPluginFilter;
+	/** Whether to show the top toolbar row (path / history / address bar) */
+	bool bShowToolbar;
+	/** Whether to show the floating search/options overlay on the graph */
+	bool bShowOptionsPanel;
 	/** Whether to visually show to the user the options of "Show Soft/Hard/Management References" */
 	bool bShowShowReferencesOptions;
 	/** Whether to visually show to the user the option of "Show Searchable Names" */

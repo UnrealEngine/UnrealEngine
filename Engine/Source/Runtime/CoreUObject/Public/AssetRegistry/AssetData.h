@@ -1105,6 +1105,8 @@ struct FReferenceViewerParams
 		, bShowShowCodePackages(true)
 		, bShowShowFilteredPackagesOnly(true)
 		, bShowCompactMode(true)
+		, bShowToolbar(true)
+		, bShowOptionsPanel(true)
 	{}
 
 	/* Whether to display the Referencers */
@@ -1141,5 +1143,9 @@ struct FReferenceViewerParams
 	bool bShowShowFilteredPackagesOnly;
 	/** Whether to visually show to the user the option of "Compact Mode" */
 	bool bShowCompactMode;
+	/** Whether to visually show the top toolbar row (path / history / address bar) */
+	bool bShowToolbar;
+	/** Whether to visually show the floating search/options overlay on the graph */
+	bool bShowOptionsPanel;
 };
 #endif // WITH_EDITORONLY_DATA

@@ -62,8 +62,16 @@ UEdGraph_ReferenceViewer::UEdGraph_ReferenceViewer(const FObjectInitializer& Obj
 	{
 		AssetThumbnailPool = MakeShareable( new FAssetThumbnailPool(1024) );
 	}
+}
 
-	Settings = GetMutableDefault<UReferenceViewerSettings>();
+void UEdGraph_ReferenceViewer::SetSettings(UReferenceViewerSettings* InSettings)
+{
+	Settings = InSettings;
+}
+
+const UReferenceViewerSettings* UEdGraph_ReferenceViewer::GetSettings() const
+{
+	return Settings;
 }
 
 void UEdGraph_ReferenceViewer::BeginDestroy()
@@ -75,6 +83,9 @@ void UEdGraph_ReferenceViewer::BeginDestroy()
 
 void UEdGraph_ReferenceViewer::SetGraphRoot(const TArray<FAssetIdentifier>& GraphRootIdentifiers, const FIntPoint& GraphRootOrigin)
 {
+	// The owning widget must inject Settings (via SetSettings) right after creating this graph; everything here relies on it.
+	check(Settings);
+
 	CurrentGraphRootIdentifiers = GraphRootIdentifiers;
 	CurrentGraphRootOrigin = GraphRootOrigin;
 

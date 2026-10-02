@@ -4,6 +4,28 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ReferenceViewerSettings)
 
+void UReferenceViewerSettings::SetConfigSectionKey(const FString& InConfigSectionKey)
+{
+	ConfigSectionKey = InConfigSectionKey;
+}
+
+void UReferenceViewerSettings::OverridePerObjectConfigSection(FString& SectionName)
+{
+	if (ConfigSectionKey.IsEmpty())
+	{
+		SectionName = GetClass()->GetPathName();
+	}
+	else
+	{
+		SectionName = ConfigSectionKey + TEXT(" ") + GetClass()->GetName();
+	}
+}
+
+void UReferenceViewerSettings::SaveConfigCustom()
+{
+	SaveConfig(CPF_Config, nullptr, GConfig, /*bAllowCopyToDefaultObject=*/false);
+}
+
 bool UReferenceViewerSettings::IsSearchDepthLimited() const
 {
 	return bLimitSearchDepth;
@@ -72,79 +94,79 @@ bool UReferenceViewerSettings::IsShowDependencies() const
 void UReferenceViewerSettings::SetSearchDepthLimitEnabled(bool bNewEnabled)
 {
 	bLimitSearchDepth = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetShowSoftReferencesEnabled(bool bNewEnabled)
 {
 	bIsShowSoftReferences = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetShowHardReferencesEnabled(bool bNewEnabled)
 {
 	bIsShowHardReferences = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetShowFilteredPackagesOnlyEnabled(bool bNewEnabled)
 {
 	bIsShowFilteredPackagesOnly = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetCompactModeEnabled(bool bNewEnabled)
 {
 	bIsCompactMode = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetShowExternalReferencersEnabled(bool bEnabled)
 {
 	bIsShowExternalReferencers = bEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetShowDuplicatesEnabled(bool bNewEnabled)
 {
 	bIsShowDuplicates = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetEditorOnlyReferenceFilterType(EEditorOnlyReferenceFilterType Value)
 {
 	EditorOnlyReferenceFilterType = Value;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetShowManagementReferencesEnabled(bool bNewEnabled)
 {
 	bIsShowManagementReferences = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetShowSearchableNames(bool bNewEnabled)
 {
 	bIsShowSearchableNames = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetShowCodePackages(bool bNewEnabled)
 {
 	bIsShowCodePackages = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetShowReferencers(const bool bNewEnabled)
 {
 	bIsShowReferencers = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 void UReferenceViewerSettings::SetShowDependencies(const bool bNewEnabled)
 {
 	bIsShowDependencies = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 int32 UReferenceViewerSettings::GetSearchDependencyDepthLimit() const
@@ -157,7 +179,7 @@ void UReferenceViewerSettings::SetSearchDependencyDepthLimit(int32 NewDepthLimit
 	MaxSearchDependencyDepth = FMath::Max(NewDepthLimit, 0);
 	if (bSaveConfig)
 	{
-		SaveConfig();
+		SaveConfigCustom();
 	}
 }
 
@@ -171,7 +193,7 @@ void UReferenceViewerSettings::SetSearchReferencerDepthLimit(int32 NewDepthLimit
 	MaxSearchReferencerDepth = FMath::Max(NewDepthLimit, 0);
 	if (bSaveConfig)
 	{
-		SaveConfig();
+		SaveConfigCustom();
 	}
 }
 
@@ -183,7 +205,7 @@ int32 UReferenceViewerSettings::GetSearchBreadthLimit() const
 void UReferenceViewerSettings::SetSearchBreadthLimit(int32 NewBreadthLimit)
 {
 	MaxSearchBreadth = FMath::Max(NewBreadthLimit, 0);
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 bool UReferenceViewerSettings::GetEnableCollectionFilter() const
@@ -194,7 +216,7 @@ bool UReferenceViewerSettings::GetEnableCollectionFilter() const
 void UReferenceViewerSettings::SetEnableCollectionFilter(bool bEnabled)
 {
 	bEnableCollectionFilter = bEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 bool UReferenceViewerSettings::GetEnablePluginFilter() const
@@ -205,7 +227,7 @@ bool UReferenceViewerSettings::GetEnablePluginFilter() const
 void UReferenceViewerSettings::SetEnablePluginFilter(bool bEnabled)
 {
 	bEnablePluginFilter = bEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 bool UReferenceViewerSettings::IsShowPath() const
@@ -216,7 +238,7 @@ bool UReferenceViewerSettings::IsShowPath() const
 void UReferenceViewerSettings::SetShowPathEnabled(bool bEnabled)
 {
 	bIsShowPath = bEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 bool UReferenceViewerSettings::GetFiltersEnabled() const
@@ -227,7 +249,7 @@ bool UReferenceViewerSettings::GetFiltersEnabled() const
 void UReferenceViewerSettings::SetFiltersEnabled(bool bNewEnabled)
 {
 	bFiltersEnabled = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 bool UReferenceViewerSettings::GetFindPathEnabled() const
@@ -238,7 +260,7 @@ bool UReferenceViewerSettings::GetFindPathEnabled() const
 void UReferenceViewerSettings::SetFindPathEnabled(bool bNewEnabled)
 {
 	bFindPathEnabled = bNewEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 bool UReferenceViewerSettings::AutoUpdateFilters() const
@@ -249,7 +271,7 @@ bool UReferenceViewerSettings::AutoUpdateFilters() const
 void UReferenceViewerSettings::SetAutoUpdateFilters(bool bEnabled)
 {
 	bAutoUpdateFilters = bEnabled;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 const TArray<FilterState>& UReferenceViewerSettings::GetUserFilters() const
@@ -260,7 +282,7 @@ const TArray<FilterState>& UReferenceViewerSettings::GetUserFilters() const
 void UReferenceViewerSettings::SetUserFilters(TArray<FilterState>& InFilters)
 {
 	UserFilters = InFilters;
-	SaveConfig();
+	SaveConfigCustom();
 }
 
 const TMap<FString, bool>& UReferenceViewerSettings::GetCustomFilters() const
@@ -271,6 +293,5 @@ const TMap<FString, bool>& UReferenceViewerSettings::GetCustomFilters() const
 void UReferenceViewerSettings::SetCustomFilters(const TMap<FString, bool>& InCustomFilters)
 {
 	CustomFilters = InCustomFilters;
-	SaveConfig();
+	SaveConfigCustom();
 }
-

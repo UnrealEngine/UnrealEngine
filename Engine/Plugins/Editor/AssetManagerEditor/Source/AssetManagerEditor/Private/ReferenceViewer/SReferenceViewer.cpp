@@ -32,6 +32,7 @@
 #include "EditorWidgetsModule.h"
 #include "ReferenceViewer/ReferenceViewerSettings.h"
 #include "Settings/EditorProjectSettings.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Engine/AssetManager.h"
 #include "ReferenceViewer/SReferenceViewerFilterBar.h"
@@ -125,6 +126,23 @@ SReferenceViewer::~SReferenceViewer()
 	}
 }
 
+/**
+ * Returns the UReferenceViewerSettings instance for the given ConfigSectionKey.
+ * Each key gets its own settings instance, so all viewers sharing the key share the same settings.
+ */
+static UReferenceViewerSettings* GetOrCreateReferenceViewerSettings(const FString& ConfigSectionKey)
+{
+	static TMap<FString, TStrongObjectPtr<UReferenceViewerSettings>> SettingsByConfigKey;
+	TStrongObjectPtr<UReferenceViewerSettings>& Instance = SettingsByConfigKey.FindOrAdd(ConfigSectionKey);
+	if (!Instance)
+	{
+		Instance.Reset(NewObject<UReferenceViewerSettings>(GetTransientPackage()));
+		Instance->SetConfigSectionKey(ConfigSectionKey);
+		Instance->LoadConfig();
+	}
+	return Instance.Get();
+}
+
 void SReferenceViewer::Construct(const FArguments& InArgs)
 {
 	bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
@@ -132,7 +150,7 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 	bNeedsGraphRebuild = false;
 	bNeedsGraphRefilter = false;
 	bNeedsReferencedPropertiesUpdate = false;
-	Settings = GetMutableDefault<UReferenceViewerSettings>();
+	Settings = GetOrCreateReferenceViewerSettings(InArgs._SettingsConfigKey);
 
 	// Create an action list and register commands
 	RegisterActions();
@@ -146,6 +164,7 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 	GraphObj->Schema = UReferenceViewerSchema::StaticClass();
 	GraphObj->AddToRoot();
 	GraphObj->SetReferenceViewer(StaticCastSharedRef<SReferenceViewer>(AsShared()));
+	GraphObj->SetSettings(Settings);
 	GraphObj->SetShowingContentVersePath(bShowingContentVersePath);
 	GraphObj->OnAssetsChanged().AddSP(this, &SReferenceViewer::OnUpdateFilterBar);
 
@@ -174,6 +193,8 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 	FixAndHideSearchBreadthLimit = 0;
 	bShowCollectionFilter = true;
 	bShowPluginFilter = true;
+	bShowToolbar = true;
+	bShowOptionsPanel = true;
 	bShowShowReferencesOptions = true;
 	bShowShowSearchableNames = true;
 	bShowShowCodePackages = true;
@@ -212,7 +233,7 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 		}
 	}
 
-	SAssignNew(FilterWidget, SReferenceViewerFilterBar)
+	SAssignNew(FilterWidget, SReferenceViewerFilterBar, Settings)
 		.Visibility_Lambda([this]() { return !Settings->GetFiltersEnabled() ? EVisibility::Collapsed : EVisibility::Visible; })
 		.OnConvertItemToAssetData_Lambda([this] (FReferenceNodeInfo& InNodeInfo, FAssetData& OutAssetData) -> bool { 
 			OutAssetData = InNodeInfo.AssetData; 
@@ -243,6 +264,7 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
+			.Visibility_Lambda([this]() { return bShowToolbar ? EVisibility::Visible : EVisibility::Collapsed; })
 			[
 				SNew(SHorizontalBox)
 
@@ -316,7 +338,7 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 			.Padding(8)
 			[
 				SNew(SHorizontalBox)
-				.Visibility_Lambda([this]() { return ( Settings->GetFindPathEnabled() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible); })
+				.Visibility_Lambda([this]() { return (bShowOptionsPanel && !Settings->GetFindPathEnabled()) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
 
 				+SHorizontalBox::Slot()
 				.AutoWidth()
@@ -391,7 +413,7 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 										}
 
 										// Always save the config since we explicitly did not save during slider movement to preserve interactivity
-										Settings->SaveConfig();
+										Settings->SaveConfigCustom();
 									} 
 								)
 								.MinValue(0)
@@ -452,7 +474,7 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 										}
 
 										// Always save the config since we explicitly did not save during slider movement to preserve interactivity
-										Settings->SaveConfig();
+										Settings->SaveConfigCustom();
 									}
 								)
 								.MinValue(0)
@@ -709,53 +731,59 @@ FReply SReferenceViewer::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 	return ReferenceViewerActions->ProcessCommandBindings(InKeyEvent) ? FReply::Handled() : FReply::Unhandled();
 }
 
-void SReferenceViewer::SetGraphRootIdentifiers(const TArray<FAssetIdentifier>& NewGraphRootIdentifiers, const FReferenceViewerParams& ReferenceViewerParams)
+void SReferenceViewer::SetGraphRootIdentifiers(const TArray<FAssetIdentifier>& NewGraphRootIdentifiers, const FReferenceViewerParams* ReferenceViewerParams)
 {
 	GraphObj->SetGraphRoot(NewGraphRootIdentifiers);
-	// Set properties
-	Settings->SetShowReferencers(ReferenceViewerParams.bShowReferencers);
-	Settings->SetShowDependencies(ReferenceViewerParams.bShowDependencies);
-	// Set user-interactive properties
-	FixAndHideSearchDepthLimit = ReferenceViewerParams.FixAndHideSearchDepthLimit;
-	if (FixAndHideSearchDepthLimit > 0)
-	{
-		Settings->SetSearchDependencyDepthLimit(FixAndHideSearchDepthLimit);
-		Settings->SetSearchReferencerDepthLimit(FixAndHideSearchDepthLimit);
-		Settings->SetSearchDepthLimitEnabled(true);
-	}
-	FixAndHideSearchBreadthLimit = ReferenceViewerParams.FixAndHideSearchBreadthLimit;
-	if (FixAndHideSearchBreadthLimit > 0)
-	{
-		Settings->SetSearchBreadthLimit(FixAndHideSearchBreadthLimit);
-	}
-	bShowCollectionFilter = ReferenceViewerParams.bShowCollectionFilter;
-	bShowPluginFilter = ReferenceViewerParams.bShowPluginFilter;
-	bShowShowReferencesOptions = ReferenceViewerParams.bShowShowReferencesOptions;
-	bShowShowSearchableNames = ReferenceViewerParams.bShowShowSearchableNames;
-	bShowShowCodePackages = ReferenceViewerParams.bShowShowCodePackages;
 
-	bShowShowFilteredPackagesOnly = ReferenceViewerParams.bShowShowFilteredPackagesOnly;
-	if (ReferenceViewerParams.bShowFilteredPackagesOnly.IsSet())
+	if (ReferenceViewerParams)
 	{
-		Settings->SetShowFilteredPackagesOnlyEnabled(ReferenceViewerParams.bShowFilteredPackagesOnly.GetValue());
-	}
+		// Set properties
+		Settings->SetShowReferencers(ReferenceViewerParams->bShowReferencers);
+		Settings->SetShowDependencies(ReferenceViewerParams->bShowDependencies);
+
+		// Set user-interactive properties
+		FixAndHideSearchDepthLimit = ReferenceViewerParams->FixAndHideSearchDepthLimit;
+		if (FixAndHideSearchDepthLimit > 0)
+		{
+			Settings->SetSearchDependencyDepthLimit(FixAndHideSearchDepthLimit);
+			Settings->SetSearchReferencerDepthLimit(FixAndHideSearchDepthLimit);
+			Settings->SetSearchDepthLimitEnabled(true);
+		}
+		FixAndHideSearchBreadthLimit = ReferenceViewerParams->FixAndHideSearchBreadthLimit;
+		if (FixAndHideSearchBreadthLimit > 0)
+		{
+			Settings->SetSearchBreadthLimit(FixAndHideSearchBreadthLimit);
+		}
+		bShowCollectionFilter = ReferenceViewerParams->bShowCollectionFilter;
+		bShowPluginFilter = ReferenceViewerParams->bShowPluginFilter;
+		bShowToolbar = ReferenceViewerParams->bShowToolbar;
+		bShowOptionsPanel = ReferenceViewerParams->bShowOptionsPanel;
+		bShowShowReferencesOptions = ReferenceViewerParams->bShowShowReferencesOptions;
+		bShowShowSearchableNames = ReferenceViewerParams->bShowShowSearchableNames;
+		bShowShowCodePackages = ReferenceViewerParams->bShowShowCodePackages;
 	
+		bShowShowFilteredPackagesOnly = ReferenceViewerParams->bShowShowFilteredPackagesOnly;
+		if (ReferenceViewerParams->bShowFilteredPackagesOnly.IsSet())
+		{
+			Settings->SetShowFilteredPackagesOnlyEnabled(ReferenceViewerParams->bShowFilteredPackagesOnly.GetValue());
+		}
 
-	bShowCompactMode = ReferenceViewerParams.bShowCompactMode;
-	if (ReferenceViewerParams.bCompactMode.IsSet())
-	{
-		Settings->SetCompactModeEnabled(ReferenceViewerParams.bCompactMode.GetValue());
+		bShowCompactMode = ReferenceViewerParams->bShowCompactMode;
+		if (ReferenceViewerParams->bCompactMode.IsSet())
+		{
+			Settings->SetCompactModeEnabled(ReferenceViewerParams->bCompactMode.GetValue());
+		}
+
+		if (!ReferenceViewerParams->PluginFilter.IsEmpty())
+		{
+			Settings->SetEnablePluginFilter(true);
+			GraphObj->SetCurrentPluginFilter(ReferenceViewerParams->PluginFilter);
+		}
 	}
 
 	if (Settings->IsShowManagementReferences())
 	{
 		UAssetManager::Get().UpdateManagementDatabase();
-	}
-
-	if (!ReferenceViewerParams.PluginFilter.IsEmpty())
-	{
-		Settings->SetEnablePluginFilter(true);
-		GraphObj->SetCurrentPluginFilter(ReferenceViewerParams.PluginFilter);
 	}
 
 	RebuildGraph();

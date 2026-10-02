@@ -7,8 +7,10 @@
 
 #define LOCTEXT_NAMESPACE "ReferenceViewerFilterBar"
 
-void SReferenceViewerFilterBar::Construct(const FArguments& InArgs)
+void SReferenceViewerFilterBar::Construct(const FArguments& InArgs, UReferenceViewerSettings* InSettings)
 {
+	Settings = InSettings;
+
 	SFilterBar::Construct(InArgs);
 
 	TSharedPtr<FFilterCategory> DefaultCategory = MakeShareable( new FFilterCategory(LOCTEXT("ReferenceViewerFiltersCategory", "Other Filters"), LOCTEXT("ReferenceViewerFiltersCategoryTooltip", "Filter nodes by all filters in this category.")) );
@@ -18,10 +20,10 @@ void SReferenceViewerFilterBar::Construct(const FArguments& InArgs)
 
 void SReferenceViewerFilterBar::SaveSettings()
 {
-	if (UReferenceViewerSettings* Settings = GetMutableDefault<UReferenceViewerSettings>())
+	if (UReferenceViewerSettings* RefViewerSettings = Settings.Get())
 	{
 		// Only save & load user filters, not autofilters
-		if (!Settings->AutoUpdateFilters())
+		if (!RefViewerSettings->AutoUpdateFilters())
 		{
 			TArray<FilterState> SaveFilters;
 			for (const TSharedRef<SAssetFilter>& CurrentAssetFilter : AssetFilters)
@@ -29,26 +31,26 @@ void SReferenceViewerFilterBar::SaveSettings()
 				FTopLevelAssetPath AssetFilterPath = CurrentAssetFilter->GetCustomClassFilterData()->GetClassPathName();
 				SaveFilters.Add(FilterState(AssetFilterPath, CurrentAssetFilter->IsEnabled()));
 			}
-			Settings->SetUserFilters(SaveFilters);
+			RefViewerSettings->SetUserFilters(SaveFilters);
 
 			TMap<FString, bool> CustomFilters;
 			for (const TSharedRef<SFilter>& ActiveFilter : Filters)
 			{
 				CustomFilters.Add(ActiveFilter->GetFilterName(), ActiveFilter->IsEnabled());
 			}
-			Settings->SetCustomFilters(CustomFilters);
+			RefViewerSettings->SetCustomFilters(CustomFilters);
 		}
 	}
 }
 
-void SReferenceViewerFilterBar::LoadSettings() 
+void SReferenceViewerFilterBar::LoadSettings()
 {
-	if (UReferenceViewerSettings* Settings = GetMutableDefault<UReferenceViewerSettings>())
+	if (UReferenceViewerSettings* RefViewerSettings = Settings.Get())
 	{
 		// Only save & load user filters, not autofilters
-		if (!Settings->AutoUpdateFilters())
+		if (!RefViewerSettings->AutoUpdateFilters())
 		{
-			TArray<FilterState> SavedFilters = Settings->GetUserFilters();
+			TArray<FilterState> SavedFilters = RefViewerSettings->GetUserFilters();
 			RemoveAllFilters();
 			for (FilterState& State : SavedFilters)
 			{
@@ -59,7 +61,7 @@ void SReferenceViewerFilterBar::LoadSettings()
 				}
 			}
 
-			const TMap<FString, bool>& CustomFilters = Settings->GetCustomFilters();
+			const TMap<FString, bool>& CustomFilters = RefViewerSettings->GetCustomFilters();
 			for (const TPair<FString, bool>& FilterElem : CustomFilters)
 			{
 				TSharedRef<FFilterBase<FReferenceNodeInfo&>>* FilterRefPtr = AllFrontendFilters.FindByPredicate(

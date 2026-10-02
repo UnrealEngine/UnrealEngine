@@ -139,6 +139,10 @@ public:
 	/** Closes (removes) the specified Referenced Properties Node */
 	UE_API void CloseReferencedPropertiesNode(UEdGraphNode_ReferencedProperties* InNode);
 
+	/** Injected by the owning widget so the graph shares that widget's settings instance. */
+	UE_API void SetSettings(UReferenceViewerSettings* InSettings);
+	UE_API const UReferenceViewerSettings* GetSettings() const;
+
 private:
 
 	/**
@@ -249,7 +253,8 @@ private:
 	/** Current filter collection */
 	TSharedPtr< TFilterCollection<FReferenceNodeInfo & > > FilterCollection;
 
-	UReferenceViewerSettings* Settings;
+	UPROPERTY(Transient)
+	TObjectPtr<UReferenceViewerSettings> Settings;
 
 	/* A delegate to notify when the underlying assets changed (usually through a root or depth change) */
 	FSimpleMulticastDelegate OnAssetsChangedDelegate;

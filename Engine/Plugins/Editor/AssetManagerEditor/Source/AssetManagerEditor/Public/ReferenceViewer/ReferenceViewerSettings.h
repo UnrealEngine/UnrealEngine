@@ -41,7 +41,7 @@ enum class EEditorOnlyReferenceFilterType
 	EditorOnly,
 };
 
-UCLASS(config=EditorPerProjectUserSettings)
+UCLASS(config=EditorPerProjectUserSettings, PerObjectConfig)
 class UReferenceViewerSettings : public UObject
 {
 public:
@@ -129,6 +129,15 @@ public:
 
 	bool GetFindPathEnabled() const;
 	void SetFindPathEnabled(bool bNewEnabled);
+	
+	void SetConfigSectionKey(const FString& InConfigSectionKey);
+	
+	/* Save configuration to ini file but skip copying values to the CDO. */
+	void SaveConfigCustom();
+
+	//~ Begin UObject interface
+	virtual void OverridePerObjectConfigSection(FString& SectionName) override;
+	//~ End UObject interface
 
 private:
 	/* Whether to limit the search depth for Referencers & Dependencies */
@@ -234,5 +243,7 @@ private:
 	/* Enable the Find Path tool */
 	UPROPERTY(config)
 	bool bFindPathEnabled;
-
+	
+	/* Optional config section key. Empty uses the default section. Non-empty gives this instance its own section ("<Key> ReferenceViewerSettings"). */
+	FString ConfigSectionKey;
 };

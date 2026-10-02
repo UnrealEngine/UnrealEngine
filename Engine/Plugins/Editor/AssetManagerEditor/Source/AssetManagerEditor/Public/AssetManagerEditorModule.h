@@ -522,6 +522,24 @@ public:
 	virtual void OpenReferenceViewerUI(const TArray<FAssetIdentifier> SelectedIdentifiers, const FReferenceViewerParams ReferenceViewerParams = FReferenceViewerParams()) = 0;
 	virtual void OpenReferenceViewerUI(const TArray<FName> SelectedPackages, const FReferenceViewerParams ReferenceViewerParams = FReferenceViewerParams()) = 0;
 
+	/**
+	 * Creates a new embeddable reference viewer widget.
+	 * @param RootIdentifiers           Assets/identifiers to root the graph on.
+	 * @param ReferenceViewerParams     Appearance options (which controls to show, compact mode, fixed depth, etc.).
+	 * @param SettingsConfigKey         Optional key selecting which config section this viewer's settings persist to; viewers sharing a key
+	 *                                  share settings. If not specified, the default config section is used.
+	 * @return The reference viewer widget
+	 */
+	static UE_API TSharedRef<SWidget> CreateReferenceViewerWidget(const TArray<FAssetIdentifier>& RootIdentifiers, const FReferenceViewerParams& ReferenceViewerParams = FReferenceViewerParams(), const FString& SettingsConfigKey = FString());
+
+	/**
+	 * Changes the root asset of an existing reference viewer widget.
+	 * @param ReferenceViewerWidget     An existing reference viewer widget.
+	 * @param RootIdentifiers           The new assets/identifiers to root the graph on.
+	 * @return True if the widget was a reference viewer and its root was updated; false otherwise.
+	 */
+	static UE_API bool SetReferenceViewerWidgetRootIdentifiers(const TSharedRef<SWidget>& ReferenceViewerWidget, const TArray<FAssetIdentifier>& RootIdentifiers);
+
 	/** Returns true if Reference Viewer UI is available and has selected nodes. If true, will also append the asset data for the selected nodes into the passed array*/
 	virtual bool GetReferenceViewerUISelectedNodesAssetData(TArray<FAssetData>& OutAssetDatas) = 0;
 

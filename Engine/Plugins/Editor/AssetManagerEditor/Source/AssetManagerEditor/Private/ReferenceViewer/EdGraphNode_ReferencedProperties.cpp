@@ -2,6 +2,7 @@
 
 #include "ReferenceViewer/EdGraphNode_ReferencedProperties.h"
 #include "ReferenceViewer/EdGraphNode_Reference.h"
+#include "ReferenceViewer/EdGraph_ReferenceViewer.h"
 #include "ReferenceViewer/ReferenceViewerSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphNode_ReferencedProperties)
@@ -87,7 +88,12 @@ void UEdGraphNode_ReferencedProperties::RefreshLocation(const FVector2f& InNodeS
 	int32 NodeX = (ReferencedNode->NodePosX + ReferencingNode->NodePosX) * 0.5f;
 	int32 NodeY = (ReferencedNode->NodePosY + ReferencingNode->NodePosY) * 0.5f;
 
-	if (const UReferenceViewerSettings* Settings = GetDefault<UReferenceViewerSettings>())
+	const UReferenceViewerSettings* Settings = nullptr;
+	if (const UEdGraph_ReferenceViewer* ReferenceGraph = Cast<UEdGraph_ReferenceViewer>(GetGraph()))
+	{
+		Settings = ReferenceGraph->GetSettings();
+	}
+	if (Settings)
 	{
 		int32 NodeSizeY = Settings->IsCompactMode() ? 100 : 200;
 		NodeSizeY += Settings->IsShowPath() ? 40 : 0;

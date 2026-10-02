@@ -137,6 +137,23 @@ const FName IAssetManagerEditorModule::PluginName = FName("GameFeaturePlugins");
 const FString FAssetManagerEditorRegistrySource::EditorSourceName = TEXT("Editor");
 const FString FAssetManagerEditorRegistrySource::CustomSourceName = TEXT("Custom");
 
+TSharedRef<SWidget> IAssetManagerEditorModule::CreateReferenceViewerWidget(const TArray<FAssetIdentifier>& RootIdentifiers, const FReferenceViewerParams& ReferenceViewerParams, const FString& SettingsConfigKey)
+{
+	TSharedRef<SReferenceViewer> ReferenceViewerWidget = SNew(SReferenceViewer).SettingsConfigKey(SettingsConfigKey);
+	ReferenceViewerWidget->SetGraphRootIdentifiers(RootIdentifiers, &ReferenceViewerParams);
+	return ReferenceViewerWidget;
+}
+
+bool IAssetManagerEditorModule::SetReferenceViewerWidgetRootIdentifiers(const TSharedRef<SWidget>& ReferenceViewerWidget, const TArray<FAssetIdentifier>& RootIdentifiers)
+{
+	if (!ensureMsgf(ReferenceViewerWidget->GetType() == "SReferenceViewer", TEXT("SetReferenceViewerWidgetRootIdentifiers requires an SReferenceViewer widget.")))
+	{
+		return false;
+	}
+	StaticCastSharedRef<SReferenceViewer>(ReferenceViewerWidget)->SetGraphRootIdentifiers(RootIdentifiers);
+	return true;
+}
+
 TSharedRef<SWidget> IAssetManagerEditorModule::MakePrimaryAssetTypeSelector(FOnGetPrimaryAssetDisplayText OnGetDisplayText, FOnSetPrimaryAssetType OnSetType, bool bAllowClear, bool bAllowAll)
 {
 	FOnGetPropertyComboBoxStrings GetStrings = FOnGetPropertyComboBoxStrings::CreateStatic(&IAssetManagerEditorModule::GeneratePrimaryAssetTypeComboBoxStrings, bAllowClear, bAllowAll);
@@ -973,7 +990,7 @@ void FAssetManagerEditorModule::OpenReferenceViewerTab(const TArray<FAssetIdenti
 		AssetsHashToTabID.Emplace(SelectionHash, TabID);
 
 		const TSharedPtr<SReferenceViewer>& ReferenceViewer = StaticCastSharedRef<SReferenceViewer>(CurrentAssetTab->GetContent());
-		ReferenceViewer->SetGraphRootIdentifiers(InAssetIdentifiers, ReferenceViewerParams);
+		ReferenceViewer->SetGraphRootIdentifiers(InAssetIdentifiers, &ReferenceViewerParams);
 
 		ReferenceViewer->OnReferenceViewerSelectionChanged().AddRaw(this, &FAssetManagerEditorModule::OnReferenceViewerSelectionChanged);
 	}
@@ -1006,7 +1023,7 @@ void FAssetManagerEditorModule::OpenReferenceViewerUI(const TArray<FAssetIdentif
 			if (const TSharedPtr<SDockTab>& InvokedTab = FGlobalTabmanager::Get()->TryInvokeTab(ReferenceViewerTabName))
 			{
 				TSharedPtr<SReferenceViewer> ReferenceViewer = StaticCastSharedRef<SReferenceViewer>(InvokedTab->GetContent());
-				ReferenceViewer->SetGraphRootIdentifiers(SelectedIdentifiers, ReferenceViewerParams);
+				ReferenceViewer->SetGraphRootIdentifiers(SelectedIdentifiers, &ReferenceViewerParams);
 				InvokedTab->SetLabel(FText::FromName(UE::AssetManagerEditor::Private::ReferenceViewerLabel));
 			}
 		}
