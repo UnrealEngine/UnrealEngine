@@ -3,7 +3,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #if WITH_EDITOR
 
-#include "AudioDeviceManager.h" 
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#include "AudioMixerDevice.h"
+#include "AudioMixerPlatformNonRealtime.h"
 #include "AudioModulation.h"
 #include "AudioModulationLogging.h"
 #include "AudioModulationStatics.h"
@@ -71,13 +74,36 @@ namespace UE::MovieScene::Tests
 			return nullptr;
 		}
 		 
-		// Set up audio device to process modulators in this world
+		// Modulators must only be processed from a single thread. A realtime device processes them on its audio render
+		// thread, so the test uses its own non-realtime device and renders it from the game thread via RenderTestAudio.
 		FAudioDeviceParams Params = FAudioDeviceManager::Get()->GetDefaultParamsForNewWorld();
+		Params.Scope = EAudioDeviceScope::Unique;
 		Params.AssociatedWorld = TestWorld;
+		Params.bIsNonRealtime = true;
 		FAudioDeviceHandle Handle = FAudioDeviceManager::Get()->RequestAudioDevice(Params);
 		TestWorld->SetAudioDevice(Handle);
 
 		return TestWorld;
+	}
+
+	Audio::FMixerPlatformNonRealtime* GetNonRealtimeAudioRenderer(UWorld* World)
+	{
+		FAudioDevice* AudioDevice = World ? World->GetAudioDeviceRaw() : nullptr;
+		if (AudioDevice == nullptr || !AudioDevice->IsNonRealtime())
+		{
+			return nullptr;
+		}
+
+		// The non-realtime device is always a mixer device on the only non-realtime platform, so the casts are safe given the IsNonRealtime check
+		return static_cast<Audio::FMixerPlatformNonRealtime*>(static_cast<Audio::FMixerDevice*>(AudioDevice)->GetAudioMixerPlatform());
+	}
+
+	// Renders audio on the calling thread, which processes modulators once per rendered block using the audio clock delta.
+	// Rendering a full second spans many blocks, so mix attack and release fades complete before the call returns.
+	void RenderTestAudio(Audio::FMixerPlatformNonRealtime& AudioRenderer)
+	{
+		constexpr double SecondsToRender = 1.0;
+		AudioRenderer.RenderAudio(SecondsToRender);
 	}
 
 	USoundControlBus* CreateDefaultVolumeControlBus(ULevelSequence* Sequence)
@@ -169,6 +195,9 @@ namespace UE::MovieScene::Tests
 		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
 		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
 
+		Audio::FMixerPlatformNonRealtime* AudioRenderer = GetNonRealtimeAudioRenderer(TestWorld);
+		UTEST_NOT_NULL(TEXT("Non-realtime audio renderer not created"), AudioRenderer);
+
 		// Set up the keyframes in the section to go from max to min volume across the sequence
 		TArray<FFrameNumber> FrameTimes = { FFrameNumber(0), FFrameNumber(DurationTicks) };
 		TArray<FMovieSceneFloatValue> FrameValues = { FMovieSceneFloatValue(0.0f), FMovieSceneFloatValue(-60.0f) };
@@ -201,25 +230,25 @@ namespace UE::MovieScene::Tests
 
 		// Run tests for start, middle and end of sequence.
 		// Evaluate the sequence to those three frame positions
-		// Tell the modulation systems to process 1 second of time passing to allow the value fading to process
+		// Render 1 second of audio so the modulation system processes enough time for the value fading to finish
 		// By default the MovieSceneAudioControlBusSystem uses UAudioModulationStatics::UpdateMixByFilter with negative fade time so fade is the smallest value possible
 		// Query the modulation value and assert that it matches what we expect using the paramater conversion function
 		
 		// Evaluate sequence start
 		EvaluateAtDisplayFrame(0);
-		ModSystem->ProcessModulators(1); // Process modulators by 1 second deltatime to allow fading between values to finish applying
+		RenderTestAudio(*AudioRenderer);
 		float ActualValue = UAudioModulationStatics::GetModulatorValue(TestWorld, ControlBus);
 		UTEST_NEARLY_EQUAL("Starting control bus value", ActualValue, ControlBus->Parameter->ConvertUnitToNormalized(0), UE_SMALL_NUMBER);
 
 		// Evaluate sequence mid point
 		EvaluateAtDisplayFrame(DisplayRate * 5);
-		ModSystem->ProcessModulators(1);
+		RenderTestAudio(*AudioRenderer);
 		ActualValue = UAudioModulationStatics::GetModulatorValue(TestWorld, ControlBus);
 		UTEST_NEARLY_EQUAL("Middle control bus value", ActualValue, ControlBus->Parameter->ConvertUnitToNormalized(-30), UE_SMALL_NUMBER);
 
 		// Evaluate sequence end
 		EvaluateAtDisplayFrame(DisplayRate * 10);
-		ModSystem->ProcessModulators(1);
+		RenderTestAudio(*AudioRenderer);
 		ActualValue = UAudioModulationStatics::GetModulatorValue(TestWorld, ControlBus);
 		UTEST_NEARLY_EQUAL("Ending control bus value", ActualValue, ControlBus->Parameter->ConvertUnitToNormalized(-60), UE_SMALL_NUMBER);
 
@@ -229,8 +258,8 @@ namespace UE::MovieScene::Tests
 		// Tear down template
 		EvalTemplate.TearDown();
 
-		// Process modulators to clear mixes
-		ModSystem->ProcessModulators(0);
+		// Render to let the deactivated mixes release and clear
+		RenderTestAudio(*AudioRenderer);
 
 		return true;
 	}
@@ -278,6 +307,9 @@ namespace UE::MovieScene::Tests
 		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
 		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
 
+		Audio::FMixerPlatformNonRealtime* AudioRenderer = GetNonRealtimeAudioRenderer(TestWorld);
+		UTEST_NOT_NULL(TEXT("Non-realtime audio renderer not created"), AudioRenderer);
+
 		// Set up the keyframes in the section to go from min to max across the sequence
 		TArray<FFrameNumber> FrameTimes = { FFrameNumber(0), FFrameNumber(DurationTicks) };
 		TArray<FMovieSceneFloatValue> VolumeFrameValues = { FMovieSceneFloatValue(0.0f), FMovieSceneFloatValue(-60.0f) };
@@ -313,7 +345,7 @@ namespace UE::MovieScene::Tests
 
 		// Evaluate sequence start
 		EvaluateAtDisplayFrame(0);
-		ModSystem->ProcessModulators(1); // Process modulators by 1 second deltatime to allow fading between values to finish applying
+		RenderTestAudio(*AudioRenderer);
 		float ActualValue = UAudioModulationStatics::GetModulatorValue(TestWorld, VolumeControlBus);
 		UTEST_NEARLY_EQUAL("Starting control bus value", ActualValue, VolumeControlBus->Parameter->ConvertUnitToNormalized(0), UE_SMALL_NUMBER);
 
@@ -344,10 +376,10 @@ namespace UE::MovieScene::Tests
 
 		// Stopping and tearing down the template calls UMovieSceneAudioControlBusSystem::OnUnlink()
 		// which calls ClearBusMixes() -> DeactivateBusMix(), removing the ID from ActiveBusMixIds.
-		// ProcessModulators then flushes the processing-thread command that removes the proxy from RefProxies.BusMixes.
+		// Rendering then lets the mix proxies release so they are removed from RefProxies.BusMixes.
 		Player->Stop();
 		EvalTemplate.TearDown();
-		ModSystem->ProcessModulators(0);
+		RenderTestAudio(*AudioRenderer);
 
 		// Verify the mix proxy has been removed from FAudioModulationSystem after the sequence ends.
 		UTEST_FALSE("Control bus mix proxy should be removed from FAudioModulationSystem after sequence stops",	UAudioModulationStatics::IsControlBusMixActive(TestWorld, VolumeActiveMix));
@@ -376,6 +408,9 @@ namespace UE::MovieScene::Tests
 		// Verify the modulation system is reachable before proceeding
 		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
 		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
+
+		Audio::FMixerPlatformNonRealtime* AudioRenderer = GetNonRealtimeAudioRenderer(TestWorld);
+		UTEST_NOT_NULL(TEXT("Non-realtime audio renderer not created"), AudioRenderer);
 
 		// Each mix track drives a single control bus mix
 		USoundControlBusMix* VolumeControlBusMix = CreateDefaultControlBusMix(Sequence, VolumeControlBus);
@@ -436,7 +471,7 @@ namespace UE::MovieScene::Tests
 
 		// Evaluate sequence start so the mix system activates the bus mixes.
 		EvaluateAtDisplayFrame(0);
-		ModSystem->ProcessModulators(1); // Process modulators by 1 second deltatime to allow the mix activation to apply
+		RenderTestAudio(*AudioRenderer);
 
 		// After evaluation the mix system will have activated each USoundControlBusMix.
 		// Retrieve the tracked mixes through the entity system linker so we can confirm their lifecycle.
@@ -465,12 +500,12 @@ namespace UE::MovieScene::Tests
 
 		// Evaluate the end of the sequence, where the toggle keys off.
 		EvaluateAtDisplayFrame(DisplayRate * 10);
-		ModSystem->ProcessModulators(1);
+		RenderTestAudio(*AudioRenderer);
 
 		// Tear everything down to clean up the test
 		Player->Stop();
 		EvalTemplate.TearDown();
-		ModSystem->ProcessModulators(0);
+		RenderTestAudio(*AudioRenderer);
 
 		// Verify each mix has been removed from FAudioModulationSystem after the toggle turns off.
 		UTEST_FALSE("Control bus volume mix should be removed from FAudioModulationSystem after the toggle turns off", UAudioModulationStatics::IsControlBusMixActive(TestWorld, VolumeActiveMix));
@@ -496,6 +531,9 @@ namespace UE::MovieScene::Tests
 		// Verify the modulation system is reachable before proceeding
 		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
 		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
+
+		Audio::FMixerPlatformNonRealtime* AudioRenderer = GetNonRealtimeAudioRenderer(TestWorld);
+		UTEST_NOT_NULL(TEXT("Non-realtime audio renderer not created"), AudioRenderer);
 
 		USoundControlBusMix* ControlBusMix = CreateDefaultControlBusMix(Sequence, ControlBus);
 		UTEST_NOT_NULL(TEXT("Failed to create control bus mix."), ControlBusMix);
@@ -551,7 +589,7 @@ namespace UE::MovieScene::Tests
 		// the bool channel evaluator (see UMovieSceneAudioControlBusMixSystem's constructor), so a single evaluation
 		// reads the up-to-date toggle result and activates the mix.
 		EvaluateAtDisplayFrame(0);
-		ModSystem->ProcessModulators(1); // Process modulators by 1 second deltatime to allow the mix attack fade to finish
+		RenderTestAudio(*AudioRenderer);
 
 		// While the mix is active the modulator value should be driven to the mix stage value.
 		const float ActivatedValue = UAudioModulationStatics::GetModulatorValue(TestWorld, ControlBus);
@@ -565,10 +603,9 @@ namespace UE::MovieScene::Tests
 
 		// Deactivation requires two processing passes: in FModulatorBusMixProxy::Update the stage value is sampled
 		// and mixed into the bus before the Release fade is reconfigured toward the bus default, so the first pass
-		// still mixes in the full stage target. The second pass advances (and, with the 0.1s release time, finishes)
-		// the release fade back to the parameter default.
-		ModSystem->ProcessModulators(1); // Pass 1: proxy enters Stopping and configures the release toward the default
-		ModSystem->ProcessModulators(1); // Pass 2: release fade advances to the bus parameter default
+		// still mixes in the full stage target. A single render spans many blocks, so both passes run and the 0.1s
+		// release fade finishes back at the parameter default.
+		RenderTestAudio(*AudioRenderer);
 
 		// With the mix deactivated the modulator value should return to the bus parameter's default.
 		const float DeactivatedValue = UAudioModulationStatics::GetModulatorValue(TestWorld, ControlBus);
@@ -577,7 +614,7 @@ namespace UE::MovieScene::Tests
 		// Tear everything down to clean up the test
 		Player->Stop();
 		EvalTemplate.TearDown();
-		ModSystem->ProcessModulators(0);
+		RenderTestAudio(*AudioRenderer);
 
 		return true;
 	}
@@ -612,6 +649,9 @@ namespace UE::MovieScene::Tests
 		// Verify the modulation system is reachable before proceeding
 		AudioModulation::FAudioModulationManager* ModSystem = UAudioModulationStatics::GetModulation(TestWorld);
 		UTEST_NOT_NULL(TEXT("ModSystem not created"), ModSystem);
+
+		Audio::FMixerPlatformNonRealtime* AudioRenderer = GetNonRealtimeAudioRenderer(TestWorld);
+		UTEST_NOT_NULL(TEXT("Non-realtime audio renderer not created"), AudioRenderer);
 
 		// Create two mixes for the overlapping mix tracks, MixA uses the same control bus asset as the control bus track to test interactions
 		USoundControlBusMix* ControlBusMixA = CreateDefaultControlBusMix(Sequence, TrackControlBus);
@@ -707,7 +747,7 @@ namespace UE::MovieScene::Tests
 
 		// Evaluate the start of the sequence
 		EvaluateAtDisplayFrame(0);
-		ModSystem->ProcessModulators(1);
+		RenderTestAudio(*AudioRenderer);
 
 		// Retrieve the systems for evaluation
 		UMovieSceneEntitySystemLinker* Linker = Runner->GetLinker();
@@ -757,7 +797,7 @@ namespace UE::MovieScene::Tests
 
 		// Evaluate 20% into the sequence
 		EvaluateAtDisplayFrame((int32)(DisplayRate * 10 * 0.2f));
-		ModSystem->ProcessModulators(1);
+		RenderTestAudio(*AudioRenderer);
 
 		// Verify the states match what is expected with volume, and the mix toggles match what is expected
 		// We expect the bus track and mix track to have the same value which is the mix target value and the current bus track value multiplied
@@ -778,9 +818,8 @@ namespace UE::MovieScene::Tests
 
 		// Deactivating mix A needs two processing passes for the release fade to return the bus to its default; the
 		// first pass still mixes in the stage value while configuring the release, the second advances it to default.
-		// Mix B's attack fade completes within these passes as well.
-		ModSystem->ProcessModulators(1);
-		ModSystem->ProcessModulators(1);
+		// A single render spans many blocks, so both passes run and Mix B's attack fade completes as well.
+		RenderTestAudio(*AudioRenderer);
 
 		TrackValue = UAudioModulationStatics::GetModulatorValue(TestWorld, TrackControlBus);
 		UTEST_NEARLY_EQUAL("Track value at 45%", TrackValue, TrackControlBus->Parameter->ConvertUnitToNormalized(-27), UE_SMALL_NUMBER);
@@ -798,8 +837,7 @@ namespace UE::MovieScene::Tests
 
 		// Evaluate 80% into the sequence
 		EvaluateAtDisplayFrame((int32)(DisplayRate * 10 * 0.8f));
-		ModSystem->ProcessModulators(1);
-		ModSystem->ProcessModulators(1);
+		RenderTestAudio(*AudioRenderer);
 
 		TrackValue = UAudioModulationStatics::GetModulatorValue(TestWorld, TrackControlBus);
 		UTEST_NEARLY_EQUAL("Track value at 80%", TrackValue, TrackControlBus->Parameter->ConvertUnitToNormalized(-48), UE_SMALL_NUMBER);
@@ -819,7 +857,7 @@ namespace UE::MovieScene::Tests
 		// Teardown and cleanup
 		Player->Stop();
 		EvalTemplate.TearDown();
-		ModSystem->ProcessModulators(0);
+		RenderTestAudio(*AudioRenderer);
 
 		UTEST_FALSE("Track control bus mix should be removed after the sequence stops", UAudioModulationStatics::IsControlBusMixActive(TestWorld, TrackActiveMix));
 		UTEST_FALSE("Mix A should be removed after the sequence stops", UAudioModulationStatics::IsControlBusMixActive(TestWorld, MixActiveA));
