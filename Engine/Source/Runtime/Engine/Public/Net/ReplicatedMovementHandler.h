@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Math/MathFwd.h"
+
+class UObject;
+
+/** IReplicatedMovementHandler: alternative owner of movement replication, can stamp frame and reconcile updates.
+ * A plain C++ interface, deliberately not a UINTERFACE: implementers are engine-side systems, so it is not usable from Blueprint.
+ * Installed on UWorld rather than per-object, so replicated objects gain no storage and one installer covers every actor and entity in that world.
+ * LIFETIME is installer's; must clear before destruction. Cost when nothing installed: one load and branch per replicated object. */
+class IReplicatedMovementHandler
+{
+public:
+	virtual ~IReplicatedMovementHandler() = default;
+
+	/** Simulation frame to stamp on Replicated's outgoing movement, or INDEX_NONE for no stamp. The wire sends no stamp as 0, so a frame of 0 also arrives unstamped. */
+	virtual int32 GetReplicatedServerFrame(const UObject* Replicated) const
+	{
+		return INDEX_NONE;
+	}
+
+	/** Claim replicated object's received movement, return true to keep the local state (handler takes reconciliation responsibility); ServerFrame <= 0 means unstamped; pointers are null when the channel does not carry that field; angular velocity is radians/s, so convert FRepMovement::AngularVelocity (degrees/s). */
+	virtual bool TryConsumeReplicatedMovement(UObject* Replicated, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
+		const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics)
+	{
+		return false;
+	}
+};

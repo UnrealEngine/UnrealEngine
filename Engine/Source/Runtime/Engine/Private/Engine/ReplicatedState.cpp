@@ -131,6 +131,11 @@ bool FRepMovement::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOut
 		Ar.SerializeIntPacked(uServerFrame);
 		ServerFrame = (int32)uServerFrame;
 	}
+	else if (Ar.IsLoading())
+	{
+		/** An unstamped update must clear the frame, or the receiver pairs it with the previous update's frame. */
+		ServerFrame = 0;
+	}
 
 	if (bRepServerHandle)
 	{

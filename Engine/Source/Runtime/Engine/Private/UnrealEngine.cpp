@@ -2193,11 +2193,43 @@ float UEngine::GetIncrementalGCTimePerFrame()
 	return IncGCTime;
 }
 
+/** The game-time advance the engine applied this frame, which a world tick driver may take back and re-advance per sub-tick. */
+static double GAppliedEngineFrameGameTimeAdvance = 0.0;
+static bool bAppliedEngineFrameGameTimeAdvanceTaken = true;
+
+static void ApplyEngineFrameGameTimeAdvance()
+{
+	GAppliedEngineFrameGameTimeAdvance = FApp::GetDeltaTime();
+	bAppliedEngineFrameGameTimeAdvanceTaken = false;
+	FApp::SetGameTime(FApp::GetGameTime() + GAppliedEngineFrameGameTimeAdvance);
+}
+
+/** FApp::DeltaTime as the engine frame set it, saved before that frame's first sub-frame replaces it with a sub-step. */
+static double GEngineFrameDeltaTimeBeforeSubFrames = 0.0;
+static uint64 GEngineFrameOfSavedDeltaTime = TNumericLimits<uint64>::Max();
+
+static double GetEngineFrameDeltaTime()
+{
+	return GEngineFrameOfSavedDeltaTime == UEngine::GetEngineFrameCounter() ? GEngineFrameDeltaTimeBeforeSubFrames : FApp::GetDeltaTime();
+}
+
+namespace UE::WorldTickDriver::Private
+{
+	/** Once per applied advance, so an engine Tick that did not advance game time (a loading-movie loop) hands out nothing. */
+	double TakeEngineFrameGameTimeAdvance()
+	{
+		const double Advance = ::bAppliedEngineFrameGameTimeAdvanceTaken ? 0.0 : ::GAppliedEngineFrameGameTimeAdvance;
+		::bAppliedEngineFrameGameTimeAdvanceTaken = true;
+		return Advance;
+	}
+}
+
 void UEngine::ConditionalCollectGarbage()
 {
 	AutoRTFM::UnreachableIfTransactional();
 
-	if (GFrameCounter != LastGCFrame)
+	/** The engine frame, not GFrameCounter: sub-ticks advance GFrameCounter, which would let GC run once per sub-tick. */
+	if (GetEngineFrameCounter() != LastGCFrame)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_ConditionalCollectGarbage);
 
@@ -2273,7 +2305,8 @@ void UEngine::ConditionalCollectGarbage()
 
 				if (bHasAWorldBegunPlay)
 				{
-					TimeSinceLastPendingKillPurge += FApp::GetDeltaTime();
+					/** The engine frame's delta: GC runs on a driver's first sub-tick, when FApp::DeltaTime holds one sub-step. */
+					TimeSinceLastPendingKillPurge += GetEngineFrameDeltaTime();
 
 					const float TimeBetweenPurgingPendingKillObjects = GetTimeBetweenGarbageCollectionPasses(bHasPlayersConnected);
 
@@ -2310,7 +2343,7 @@ void UEngine::ConditionalCollectGarbage()
 
 		if (const int32 Interval = CVarCollectGarbageEveryFrame.GetValueOnGameThread())
 		{
-			if (0 == (GFrameCounter % Interval))
+			if (0 == (GetEngineFrameCounter() % Interval))
 			{
 				ForceGarbageCollection(true);
 			}
@@ -2320,7 +2353,7 @@ void UEngine::ConditionalCollectGarbage()
 			ForceGarbageCollection(false);
 		}
 
-		LastGCFrame = GFrameCounter;
+		LastGCFrame = GetEngineFrameCounter();
 	}
 }
 
@@ -2354,7 +2387,7 @@ void UEngine::PerformGarbageCollectionAndCleanupActors()
 			// Reset counter.
 			TimeSinceLastPendingKillPurge = 0.0f;
 			bFullPurgeTriggered = false;
-			LastGCFrame = GFrameCounter;
+			LastGCFrame = GetEngineFrameCounter();
 		}
 	}
 }
@@ -3085,6 +3118,58 @@ void UEngine::SetFlashIndicatorLatencyMarker(uint64 FrameNumber)
 }
 
 
+/** Engine frames counted so far, and the GFrameCounter value they are counted up to; a sub-frame moves both, so it never counts. */
+static uint64 GEngineFrameIndex = 0;
+static uint64 GEngineFrameIndexSyncedTo = 0;
+
+/** Counts GFrameCounter's advance since the last sync; a rewind (automation restores a cached GFrameCounter) adds nothing, so the index never goes backwards. */
+static void SyncEngineFrameIndex()
+{
+	if (GFrameCounter > GEngineFrameIndexSyncedTo)
+	{
+		GEngineFrameIndex += GFrameCounter - GEngineFrameIndexSyncedTo;
+	}
+	GEngineFrameIndexSyncedTo = GFrameCounter;
+}
+
+void UEngine::AdvanceEngineSubFrameTime(double SubFrameDeltaSeconds, bool bAdvanceGameTime)
+{
+	check(IsInGameThread());
+
+	/** CurrentTime / LastTime stay on the real engine frame so stat unit and the fixed-timestep clock are not inflated. */
+	const uint64 EngineFrame = GetEngineFrameCounter();
+	if (GEngineFrameOfSavedDeltaTime != EngineFrame)
+	{
+		GEngineFrameOfSavedDeltaTime = EngineFrame;
+		GEngineFrameDeltaTimeBeforeSubFrames = FApp::GetDeltaTime();
+	}
+
+	FAppTime::SetDeltaTime(SubFrameDeltaSeconds);
+	if (bAdvanceGameTime)
+	{
+		FAppTime::SetGameTime(FAppTime::GetGameTime() + SubFrameDeltaSeconds);
+	}
+}
+
+void UEngine::AdvanceEngineSubFrame(double SubFrameDeltaSeconds, bool bAdvanceGameTime)
+{
+	check(IsInGameThread());
+
+	SyncEngineFrameIndex();
+	++GFrameCounter;
+	GEngineFrameIndexSyncedTo = GFrameCounter;
+
+	AdvanceEngineSubFrameTime(SubFrameDeltaSeconds, bAdvanceGameTime);
+}
+
+uint64 UEngine::GetEngineFrameCounter()
+{
+	check(IsInGameThread());
+
+	SyncEngineFrameIndex();
+	return GEngineFrameIndex;
+}
+
 void UEngine::UpdateTimeAndHandleMaxTickRate()
 {
 #if UE_TASK_TIMING_ENABLE
@@ -3112,7 +3197,8 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		// Seal any batch launched while no frame was open, so the new frame's first command starts a tracked one.
 		FRenderThreadCommandPipe::ClosePipe();
 
-		UE::Tasks::Timing::StartFrame(GFrameCounter);
+		/** The frame pacer's anchors are numbered from these task-timing frames, so GetPacingTarget below must use the same index. */
+		UE::Tasks::Timing::StartFrame(UEngine::GetEngineFrameCounter());
 	};
 #endif // UE_TASK_TIMING_ENABLE
 
@@ -3127,7 +3213,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		if (!bRunEngineCode)
 		{
 			UpdateTimecode();
-			FApp::SetGameTime(FApp::GetGameTime() + FApp::GetDeltaTime());
+			ApplyEngineFrameGameTimeAdvance();
 			return;
 		}
 	}
@@ -3216,7 +3302,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 			   !bMaxTickRateHandled
 			&& !bUseFixedFrameRate
 			&& FApp::CanEverRender()
-			&& (PacingTarget = UE::FramePacing::GetPacingTarget(GFrameCounter)).IsSet();
+			&& (PacingTarget = UE::FramePacing::GetPacingTarget(UEngine::GetEngineFrameCounter())).IsSet();
 
 		if (bUseFramePacer)
 		{
@@ -3256,7 +3342,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 						if (bUseFramePacer)
 						{
 							// A new pacing anchor may have woken us, and may move the target earlier or later.
-							if ((PacingTarget = UE::FramePacing::GetPacingTarget(GFrameCounter)).IsSet())
+							if ((PacingTarget = UE::FramePacing::GetPacingTarget(UEngine::GetEngineFrameCounter())).IsSet())
 							{
 								WaitEndCycles = PacingTarget->TargetStart;
 							}
@@ -3406,7 +3492,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 
 	UpdateTimecode();
 
-	FApp::SetGameTime(FApp::GetGameTime() + FApp::GetDeltaTime());
+	ApplyEngineFrameGameTimeAdvance();
 }
 
 void UEngine::ReinitializeCustomTimeStep()

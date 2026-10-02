@@ -2538,6 +2538,15 @@ public:
 	 */
 	ENGINE_API virtual void UpdateTimeAndHandleMaxTickRate();
 
+	/** Announce a game-thread batch BETWEEN batches of the current frame (advances GFrameCounter, not GFrameNumber) and apply AdvanceEngineSubFrameTime; caller restores FApp::DeltaTime. */
+	static ENGINE_API void AdvanceEngineSubFrame(double SubFrameDeltaSeconds, bool bAdvanceGameTime);
+
+	/** Set FApp::DeltaTime to the batch step and, only for the driver that claimed ConsumeEngineFrameGameTimeAdvance, advance FApp::GameTime by it; never touches FApp::CurrentTime / LastTime. */
+	static ENGINE_API void AdvanceEngineSubFrameTime(double SubFrameDeltaSeconds, bool bAdvanceGameTime);
+
+	/** The engine's own frame index: GFrameCounter's advance without AdvanceEngineSubFrame's, never going backwards even if GFrameCounter is rewound. Game thread only. */
+	static ENGINE_API uint64 GetEngineFrameCounter();
+
 	static ENGINE_API void SetInputSampleLatencyMarker(uint64 FrameNumber);
 
 	static ENGINE_API void SetSimulationLatencyMarkerStart(uint64 FrameNumber);

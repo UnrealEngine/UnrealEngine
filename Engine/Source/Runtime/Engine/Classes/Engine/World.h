@@ -56,7 +56,9 @@ class FRegisterComponentContext;
 class FTimerManager;
 class FWorldInGamePerformanceTrackers;
 class IInterface_PostProcessVolume;
+class IReplicatedMovementHandler;
 class IStateStreamManager;
+class IWorldTickDriver;
 class UAISystemBase;
 class UChaosEventRelay;
 class UCanvas;
@@ -1192,6 +1194,30 @@ public:
 	 */
 	UE_API void ProcessPendingGroupMoves(bool bProcessAllMoves = true);
 
+	/** Install an alternative movement-replication owner for prediction and reconciliation; NOT OWNED, must be cleared before destruction. */
+	UE_API void SetReplicatedMovementHandler(IReplicatedMovementHandler* InHandler);
+
+	/** Uninstall the movement-replication handler only if it is still Expected, so a stale owner cannot remove its successor. */
+	UE_API void ClearReplicatedMovementHandler(const IReplicatedMovementHandler* Expected);
+
+	/** The installed movement-replication handler, or nullptr when the built-in path owns movement. */
+	IReplicatedMovementHandler* GetReplicatedMovementHandler() const
+	{
+		return ReplicatedMovementHandler;
+	}
+
+	/** Install an alternative tick owner for fixed-timestep, deterministic replay, or lockstep; NOT OWNED, must be cleared before destruction, install before first tick. */
+	UE_API void SetWorldTickDriver(IWorldTickDriver* InDriver);
+
+	/** Uninstall the world tick driver only if it is still Expected, so a stale owner cannot remove its successor. */
+	UE_API void ClearWorldTickDriver(const IWorldTickDriver* Expected);
+
+	/** The installed world tick driver, or nullptr when the engine ticks this world itself. */
+	IWorldTickDriver* GetWorldTickDriver() const
+	{
+		return WorldTickDriver;
+	}
+
 private:
 	/**
 	 * Experimental.
@@ -1199,6 +1225,12 @@ private:
 	 * Tracks data for movements which should be applied to components later on in the frame
 	 */
 	TArray<FDeferredComponentMoveData> DeferredComponentMoves;
+
+	/** Alternative owner of movement replication for this world, or null for the built-in path. NOT owned - see the setter. */
+	IReplicatedMovementHandler* ReplicatedMovementHandler = nullptr;
+
+	/** Alternative owner of this world's tick, or null for the built-in tick. NOT owned - see the setter. */
+	IWorldTickDriver* WorldTickDriver = nullptr;
 	
 	/** Line Batchers. Persistent types don't get flushed every frame. */
 	UPROPERTY(Transient)

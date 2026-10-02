@@ -39,6 +39,7 @@
 #include "ActorFactories/ActorFactorySphereVolume.h"
 #include "Engine/Font.h"
 #include "Engine/GameViewportClient.h"
+#include "WorldTickDriver.h"
 #include "Engine/BrushBuilder.h"
 #include "Builders/CubeBuilder.h"
 #include "Editor/EditorPerProjectUserSettings.h"
@@ -2165,6 +2166,9 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		}
 #endif
 
+		/** Brackets the whole PIE world loop so a driver can tell an engine frame from another world ticked inside the same one; editor world is outside on purpose. */
+		UE::WorldTickDriver::NotifyEngineFrameBegin();
+
 		// Note: WorldList can change size within this loop during PIE when stopped at a breakpoint. In that case, we are
 		// running in a nested tick loop within this loop, where a new editor window with a preview viewport can be opened.
 		// So we iterate on a local list here instead.
@@ -2219,8 +2223,8 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 					GetBlueprintGraphBridge().NotifyDebuggerOfStartOfGameFrame(PieContext.World());
 
-					// tick the level
-					PieContext.World()->Tick( LEVELTICK_All, TickDeltaSeconds );
+					/** Tick through this world's IWorldTickDriver if installed, else the default PieContext.World()->Tick call; owns the stand-down for PIE fixed-FPS since this call is inside PIEAccumulatedTickSeconds loop. */
+					UE::WorldTickDriver::TickWorldForContext(PieContext, LEVELTICK_All, TickDeltaSeconds);
 #if WITH_EDITOR
 					PieContext.World()->bToggledBetweenPIEandSIEThisFrame = bToggledBetweenPIEandSIE;
 #endif
@@ -2258,6 +2262,8 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 			// Pop the world
 			RestoreEditorWorld( OldGWorld );
 		}
+
+		UE::WorldTickDriver::NotifyEngineFrameEnd();
 	}
 	else
 	{

@@ -200,6 +200,26 @@ private:
 	bool bMappingTriggerApplied = false; // Set to true when an actionmapping is processed and triggers were found
 };
 
+/** One tick's evaluated result for one action, as its bindings see it: saved and put back, or supplied from elsewhere, as one unit for record-and-playback and input tests.
+ * It does not include the runtime state the instanced UInputTrigger objects keep (LastValue, HeldDuration, Pulse's TriggerCount), so restoring it replays a result; it does not rewind trigger evaluation.
+ * Not a USTRUCT on purpose: a plain by-value carrier, and making it one would expose private trigger state to Blueprint and reflection for no gain. */
+struct FInputActionEvaluatedState
+{
+	FInputActionValue Value;
+
+	/** The single friendly event, as reported by FInputActionInstance::GetTriggerEvent(). */
+	ETriggerEvent TriggerEvent = ETriggerEvent::None;
+
+	/** The detailed event before the collapse into TriggerEvent above; cast-from-0 initializer because the enum is only opaque here (defined in EnhancedPlayerInput.cpp). */
+	ETriggerEventInternal TriggerEventInternal = ETriggerEventInternal(0);
+
+	ETriggerState LastTriggerState = ETriggerState::None;
+	FTriggerStateTracker TriggerStateTracker;
+
+	float ElapsedProcessedTime = 0.0f;
+	float ElapsedTriggeredTime = 0.0f;
+	float LastTriggeredWorldTime = 0.0f;
+};
 
 // Run time queryable action instance
 // Generated from UInputAction templates above
@@ -252,6 +272,10 @@ public:
 	FInputActionInstance() = default;
 	UE_API FInputActionInstance(const UInputAction* InSourceAction);
 
+	/** Read / write this instance's whole evaluated result in one go; fields travel together as FInputActionEvaluatedState, and EnhancedInputTestSuite reaches them via friend FInputTestHelper. */
+	UE_API FInputActionEvaluatedState GetEvaluatedState() const;
+	UE_API void SetEvaluatedState(const FInputActionEvaluatedState& State);
+
 	// Current trigger event
 	ETriggerEvent GetTriggerEvent() const { return TriggerEvent; }
 
@@ -279,5 +303,28 @@ public:
 	void AddInputTrigger(UInputTrigger* InputTrigger) { Triggers.Add(InputTrigger); }
 	void RemoveInputTrigger(UInputTrigger* InputTrigger) { Triggers.Remove(InputTrigger); }
 };
+
+namespace UE::Input::Private
+{
+	/** FInputActionInstance's data members, same declaration order, so the assert below needs no hard-coded size. */
+	struct FInputActionInstanceLayoutMirror
+	{
+		TObjectPtr<const UInputAction> SourceAction;
+		ETriggerState LastTriggerState;
+		FTriggerStateTracker TriggerStateTracker;
+		ETriggerEventInternal TriggerEventInternal;
+		ETriggerEvent TriggerEvent;
+		float LastTriggeredWorldTime;
+		TArray<TObjectPtr<UInputTrigger>> Triggers;
+		TArray<TObjectPtr<UInputModifier>> Modifiers;
+		FInputActionValue Value;
+		float ElapsedProcessedTime;
+		float ElapsedTriggeredTime;
+	};
+}
+
+/** Get/SetEvaluatedState copy field by field, so a member added to FInputActionInstance would be silently dropped by both. A size check only, so it catches most additions but not one that fits in padding; update the mirror and both accessors together. */
+static_assert(sizeof(FInputActionInstance) == sizeof(UE::Input::Private::FInputActionInstanceLayoutMirror),
+	"FInputActionInstance's members changed. Update FInputActionEvaluatedState, GetEvaluatedState, SetEvaluatedState and FInputActionInstanceLayoutMirror to match.");
 
 #undef UE_API

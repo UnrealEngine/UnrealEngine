@@ -211,6 +211,8 @@ APlayerController::APlayerController(const FObjectInitializer& ObjectInitializer
 	DefaultMouseCursor = EMouseCursor::Default;
 	DefaultClickTraceChannel = ECollisionChannel::ECC_Visibility;
 	HitResultTraceDistance = 100000.f;
+	bNetworkPhysicsTickOffsetExternallyDriven = false;
+	bInputReplicatedExternally = false;
 
 	LastMovementUpdateTime = 0.f;
 	LastMovementHitch = 0.f;
@@ -5691,7 +5693,8 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 	// Clear old axis inputs since we are done with them. 
 	RotationInput = FRotator::ZeroRotator;
 
-	if (bIsClient && UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction && GetLocalRole() == ROLE_AutonomousProxy)
+	/** This controller's tick-offset calibration handshake; stands down when something else owns per-connection calibration. */
+	if (bIsClient && UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction && GetLocalRole() == ROLE_AutonomousProxy && !bNetworkPhysicsTickOffsetExternallyDriven)
 	{
 		if (UWorld* World = GetWorld())
 		{
@@ -5717,8 +5720,9 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 	else if (NetworkPhysicsCvars::bEnableTickOffsetLogging)
 	{
 		UE_LOGF(LogPlayerController, Warning,
-			"[TickOffset] UpdateServerAsyncPhysicsTickOffset NOT RUNNING: bIsClient=%d bEnablePhysicsPrediction=%d Role=%d Controller=%ls",
-			bIsClient, UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction, (int32)GetLocalRole(), *GetNameSafe(this));
+			"[TickOffset] UpdateServerAsyncPhysicsTickOffset NOT RUNNING: bIsClient=%d bEnablePhysicsPrediction=%d Role=%d bExternallyDriven=%d Controller=%ls",
+			bIsClient, UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction, (int32)GetLocalRole(),
+			bNetworkPhysicsTickOffsetExternallyDriven ? 1 : 0, *GetNameSafe(this));
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -6821,6 +6825,12 @@ void APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation(FAsync
 {
 	ensure(UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction);
 
+	/** A stock reply still in flight when an external owner claimed the offset must not overwrite what it published. */
+	if (bNetworkPhysicsTickOffsetExternallyDriven)
+	{
+		return;
+	}
+
 	// Assign async physics tick offset
 	bNetworkPhysicsTickOffsetAssigned = true;
 	const int32 OldOffset = NetworkPhysicsTickOffset;
@@ -6843,10 +6853,42 @@ void APlayerController::ClientSetupNetworkPhysicsTimestamp_Implementation(FAsync
 
 void APlayerController::ClientAckTimeDilation_Implementation(float TimeDilation, int32 ServerStep)
 {
+	/** The external offset owner also owns the scene time scale. */
+	if (bNetworkPhysicsTickOffsetExternallyDriven)
+	{
+		return;
+	}
+
 	if (UWorld* World = GetWorld())
 	{
 		World->GetPhysicsScene()->SetNetworkDeltaTimeScale(TimeDilation);
 	}
+}
+
+void APlayerController::SetNetworkPhysicsTickOffset(int32 Offset, bool bAssigned, double AssignedTime)
+{
+	NetworkPhysicsTickOffset = Offset;
+	bNetworkPhysicsTickOffsetAssigned = bAssigned;
+	NetworkPhysicsTickOffsetLastAssignedTime = AssignedTime;
+}
+
+void APlayerController::SetNetworkPhysicsTickOffsetExternallyDriven(bool bExternallyDriven)
+{
+	/** The stock dilation stops at handover, so its last scale must not outlive it. */
+	if (bExternallyDriven && !bNetworkPhysicsTickOffsetExternallyDriven)
+	{
+		if (UWorld* World = GetWorld(); World && World->GetPhysicsScene())
+		{
+			World->GetPhysicsScene()->SetNetworkDeltaTimeScale(1.f);
+		}
+	}
+
+	bNetworkPhysicsTickOffsetExternallyDriven = bExternallyDriven;
+}
+
+void APlayerController::SetInputReplicatedExternally(bool bInReplicatedExternally)
+{
+	bInputReplicatedExternally = bInReplicatedExternally;
 }
 
 void APlayerController::SetLocalPlayerConnectionIdentifier(int32 Identifier)

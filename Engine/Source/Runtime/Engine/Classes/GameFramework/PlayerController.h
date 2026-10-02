@@ -2354,6 +2354,12 @@ private:
 	 */
 	bool bForceSuppressionOfLegacyInputDelegates : 1;
 
+	/** See SetNetworkPhysicsTickOffsetExternallyDriven. False = this controller calibrates its own offset, as always. */
+	bool bNetworkPhysicsTickOffsetExternallyDriven : 1;
+
+	/** See SetInputReplicatedExternally. False = features that replicate this controller's input send it themselves. */
+	uint8 bInputReplicatedExternally : 1;
+
 #if UE_ENABLE_DEBUG_DRAWING
 	/** Keep track of the current input mode debug string here. Set in APlayerController::SetInputMode */
 	FString CurrentInputModeDebugString;
@@ -2414,6 +2420,23 @@ public:
 
 	/** World time at which this controller last received a NetworkPhysicsTickOffset calibration from the server */
 	double GetNetworkPhysicsTickOffsetLastAssignedTime() const { return NetworkPhysicsTickOffsetLastAssignedTime; }
+
+	/** Publish a network physics tick offset calibrated elsewhere for per-connection calibration rather than per-controller. */
+	ENGINE_API void SetNetworkPhysicsTickOffset(int32 Offset, bool bAssigned, double AssignedTime);
+
+	/** Whether an external system owns the tick offset calibration; when true, PlayerTick skips its handshake, the stock offset and time-dilation replies are ignored, and SetNetworkPhysicsTickOffset is expected to be called externally. */
+	ENGINE_API void SetNetworkPhysicsTickOffsetExternallyDriven(bool bExternallyDriven);
+	bool IsNetworkPhysicsTickOffsetExternallyDriven() const
+	{
+		return bNetworkPhysicsTickOffsetExternallyDriven;
+	}
+
+	/** Whether an external system currently sends (or is re-running) this local player's input, so any other feature that replicates input must not send it. */
+	ENGINE_API void SetInputReplicatedExternally(bool bInReplicatedExternally);
+	bool IsInputReplicatedExternally() const
+	{
+		return bInputReplicatedExternally;
+	}
 
 	/** Get the current buffer added to the physics tick-offset */
 	float GetTickOffsetBufferTime() const { return TickOffsetBufferTime; }

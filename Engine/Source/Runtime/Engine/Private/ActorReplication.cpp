@@ -24,6 +24,7 @@
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Net/ReplicatedMovementHandler.h"
 
 /*-----------------------------------------------------------------------------
 	AActor networking implementation.
@@ -255,6 +256,22 @@ void AActor::OnRep_ReplicatedMovement()
 			{
 				if (GetLocalRole() == ROLE_SimulatedProxy)
 				{
+					/** Alternative movement-replication owner may claim and reconcile this update; built-in snap must not run and fight its prediction. Replay playback carries another session's frames, so it never reaches the handler. */
+					if (UWorld* MovementWorld = GetWorld())
+					{
+						if (IReplicatedMovementHandler* MovementHandler = MovementWorld->IsPlayingReplay() ? nullptr : MovementWorld->GetReplicatedMovementHandler())
+						{
+							/** Non-physics path: no angular velocity or sleep state is replicated, and the body does not simulate. */
+							const FVector Location = FRepMovement::RebaseOntoLocalOrigin(LocalRepMovement.Location, this);
+							const bool bSimulatingPhysics = false;
+							if (MovementHandler->TryConsumeReplicatedMovement(this, LocalRepMovement.ServerFrame, Location, LocalRepMovement.Rotation.Quaternion(),
+								&LocalRepMovement.LinearVelocity, nullptr, nullptr, &bSimulatingPhysics))
+							{
+								return;
+							}
+						}
+					}
+
 #if ENABLE_NAN_DIAGNOSTIC
 					if (LocalRepMovement.Location.ContainsNaN())
 					{
@@ -436,6 +453,8 @@ void AActor::GatherCurrentMovement()
 		AttachmentReplication.AttachParent = nullptr;
 		AttachmentReplication.AttachComponent = nullptr;
 
+		UWorld* World = GetWorld();
+
 		UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(GetRootComponent());
 		if (RootPrimComp && RootPrimComp->IsSimulatingPhysics())
 		{
@@ -444,8 +463,7 @@ void AActor::GatherCurrentMovement()
 			const bool bShouldUsePhysicsReplicationCache = GetPhysicsReplicationMode() != EPhysicsReplicationMode::Default;
 			bool bFoundInCache = false;
 
-			UWorld* World = GetWorld();
-			int ServerFrame = 0; 
+			int ServerFrame = 0;
 			if (bShouldUsePhysicsReplicationCache && World && !World->IsRecordingClientReplay())
 			{
 				if (FPhysScene_Chaos* Scene = static_cast<FPhysScene_Chaos*>(World->GetPhysicsScene()))
@@ -527,9 +545,36 @@ void AActor::GatherCurrentMovement()
 			}
 			else
 			{
-				ReplicatedMovement.Location = FRepMovement::RebaseOntoZeroOrigin(RootComponent->GetComponentLocation(), this);
-				ReplicatedMovement.Rotation = RootComponent->GetComponentRotation();
-				ReplicatedMovement.LinearVelocity = GetVelocity();
+				const FVector NewLocation = FRepMovement::RebaseOntoZeroOrigin(RootComponent->GetComponentLocation(), this);
+				const FRotator NewRotation = RootComponent->GetComponentRotation();
+				const FVector NewLinearVelocity = GetVelocity();
+
+				/** Stamp the frame the state belongs to so client prediction aligns with the same recorded frame; cleared with no handler, so a removed handler leaves no stale frame behind. */
+				/** A client recording a replay would stamp its own local frame, so it is treated as having no handler. */
+				const IReplicatedMovementHandler* MovementHandler = (World && !World->IsRecordingClientReplay()) ? World->GetReplicatedMovementHandler() : nullptr;
+				const int32 HandlerServerFrame = MovementHandler ? MovementHandler->GetReplicatedServerFrame(this) : INDEX_NONE;
+				if (HandlerServerFrame == INDEX_NONE)
+				{
+					ReplicatedMovement.ServerFrame = 0;
+				}
+				else
+				{
+					/** An unchanged state keeps its original frame so a stationary actor does not re-send RepMovement every net update (Iris compares ServerFrame). */
+					const bool bMovementUnchanged = ReplicatedMovement.ServerFrame != 0
+						&& !ReplicatedMovement.bRepPhysics
+						&& ReplicatedMovement.Location == NewLocation
+						&& ReplicatedMovement.Rotation == NewRotation
+						&& ReplicatedMovement.LinearVelocity == NewLinearVelocity
+						&& ReplicatedMovement.AngularVelocity.IsZero();
+					if (!bMovementUnchanged)
+					{
+						ReplicatedMovement.ServerFrame = HandlerServerFrame;
+					}
+				}
+
+				ReplicatedMovement.Location = NewLocation;
+				ReplicatedMovement.Rotation = NewRotation;
+				ReplicatedMovement.LinearVelocity = NewLinearVelocity;
 				ReplicatedMovement.AngularVelocity = FVector::ZeroVector;
 
 				// Technically, the values might have stayed the same, but we'll just assume they've changed.

@@ -1619,6 +1619,37 @@ void UWorld::BeginDestroy()
 	FAudioDeviceHandle EmptyHandle;
 	SetAudioDevice(EmptyHandle);
 	check(!AudioDeviceDestroyedHandle.IsValid());
+
+	ensureMsgf(WorldTickDriver == nullptr, TEXT("World '%s' is being destroyed with a world tick driver still installed. Whoever called SetWorldTickDriver must call ClearWorldTickDriver before the world goes away."),	*GetName());
+	ensureMsgf(ReplicatedMovementHandler == nullptr, TEXT("World '%s' is being destroyed with a replicated movement handler still installed. Whoever called SetReplicatedMovementHandler must call ClearReplicatedMovementHandler before the world goes away."), *GetName());
+}
+
+void UWorld::SetReplicatedMovementHandler(IReplicatedMovementHandler* InHandler)
+{
+	ensureMsgf(ReplicatedMovementHandler == nullptr || ReplicatedMovementHandler == InHandler, TEXT("World '%s' already has a different replicated movement handler installed; the previous owner is being overwritten. Clear it with ClearReplicatedMovementHandler first."), *GetName());
+	ReplicatedMovementHandler = InHandler;
+}
+
+void UWorld::ClearReplicatedMovementHandler(const IReplicatedMovementHandler* Expected)
+{
+	if (ensureMsgf(ReplicatedMovementHandler == Expected || ReplicatedMovementHandler == nullptr, TEXT("World '%s': ClearReplicatedMovementHandler called by an owner that is not the installed handler; leaving the installed handler in place."), *GetName()))
+	{
+		ReplicatedMovementHandler = nullptr;
+	}
+}
+
+void UWorld::SetWorldTickDriver(IWorldTickDriver* InDriver)
+{
+	ensureMsgf(WorldTickDriver == nullptr || WorldTickDriver == InDriver, TEXT("World '%s' already has a different world tick driver installed; the previous owner is being overwritten. Clear it with ClearWorldTickDriver first."), *GetName());
+	WorldTickDriver = InDriver;
+}
+
+void UWorld::ClearWorldTickDriver(const IWorldTickDriver* Expected)
+{
+	if (ensureMsgf(WorldTickDriver == Expected || WorldTickDriver == nullptr, TEXT("World '%s': ClearWorldTickDriver called by an owner that is not the installed driver; leaving the installed driver in place."), *GetName()))
+	{
+		WorldTickDriver = nullptr;
+	}
 }
 
 void UWorld::ReleasePhysicsScene()

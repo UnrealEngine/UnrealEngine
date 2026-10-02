@@ -22,6 +22,7 @@
 #include "Engine/PlatformInterfaceBase.h"
 #include "ContentStreaming.h"
 #include "Subsystems/EngineSubsystem.h"
+#include "WorldTickDriver.h"
 #include "UnrealEngine.h"
 #include "HAL/PlatformSplash.h"
 #include "UObject/Package.h"
@@ -1878,6 +1879,9 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		}
 	}
 
+	/** Brackets the whole world loop so a driver can tell an engine frame from another world ticked inside the same one. */
+	UE::WorldTickDriver::NotifyEngineFrameBegin();
+
 	for (int32 WorldIdx = 0; WorldIdx < WorldList.Num(); ++WorldIdx)
 	{
 		FWorldContext &Context = WorldList[WorldIdx];
@@ -1898,8 +1902,8 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		{
 			SCOPE_TIME_GUARD(TEXT("UGameEngine::Tick - WorldTick"));
 
-			// Tick the world.
-			Context.World()->Tick( LEVELTICK_All, DeltaSeconds );
+			/** Tick through this world's IWorldTickDriver if installed, else the default Context.World()->Tick call. */
+			UE::WorldTickDriver::TickWorldForContext(Context, LEVELTICK_All, DeltaSeconds);
 		}
 
 		if (!IsRunningDedicatedServer() && !IsRunningCommandlet())
@@ -1973,6 +1977,8 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// ----------------------------
 	//	End per-world ticking
 	// ----------------------------
+	UE::WorldTickDriver::NotifyEngineFrameEnd();
+
 	{
 		SCOPE_TIME_GUARD(TEXT("UGameEngine::Tick - TickObjects"));
 		FTickableGameObject::TickObjects(nullptr, LEVELTICK_All, false, DeltaSeconds);
