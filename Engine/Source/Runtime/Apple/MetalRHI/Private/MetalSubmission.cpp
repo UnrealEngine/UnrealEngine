@@ -543,6 +543,9 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueueBase::FPayloadArra
 			for (FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
 			{
 				CommandBuffer->FlushProfilerEvents(Payload->EventStream, Time);
+#if WITH_RHI_BREADCRUMBS
+				CommandBuffer->BreadcrumbRange = Payload->BreadcrumbRange;
+#endif
 			}
 
 			Queue.CommitCommandBufferBatch(Payload->CommandBuffersToExecute);

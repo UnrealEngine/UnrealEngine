@@ -32,6 +32,24 @@ static const TCHAR* StringFromCommandEncoderError(MTL::CommandEncoderErrorState 
     return TEXT("Unknown");
 }
 
+#if WITH_RHI_BREADCRUMBS
+// The fault handler runs on the Metal callback thread, which must not walk PendingInterrupt, so use the range stashed on the CB.
+static void DumpMetalActiveBreadcrumbs(FMetalCommandBuffer* CommandBuffer)
+{
+	if (CommandBuffer == nullptr || !CommandBuffer->BreadcrumbRange || !UE::RHI::UseGPUCrashBreadcrumbs())
+	{
+		return;
+	}
+
+	// No GPU progress markers, so MarkerIn/Out stay 0 and the whole range reports as Active.
+	TMap<FRHIBreadcrumbState::FQueueID, TArray<FRHIBreadcrumbRange>> QueueRanges;
+	QueueRanges.Add({ 0, ERHIPipeline::Graphics }).Add(CommandBuffer->BreadcrumbRange);
+
+	FRHIBreadcrumbState BreadcrumbState;
+	BreadcrumbState.DumpActiveBreadcrumbs(QueueRanges);
+}
+#endif
+
 extern CORE_API bool GIsGPUCrashed;
 static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* ErrorType, FMetalCommandBuffer* CommandBuffer = nullptr, bool bDoCheck=true)
 {
@@ -131,8 +149,14 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 			}
 		}
 
+#if WITH_RHI_BREADCRUMBS
+		DumpMetalActiveBreadcrumbs(CommandBuffer);
+#endif
+
 #if PLATFORM_IOS
 		UE_LOGF(LogMetal, Warning, "Command Buffer Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls", ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
+		// The PLCrashReporter handler may not flush the log, so flush here while still off the signal path.
+		GLog->Panic();
 		FIOSPlatformMisc::GPUAssert();
 #else
 		UE_LOGF(LogMetal, Fatal, "Command Buffer Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls", ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
