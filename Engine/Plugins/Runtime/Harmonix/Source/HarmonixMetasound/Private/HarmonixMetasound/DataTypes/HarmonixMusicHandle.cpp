@@ -2,6 +2,7 @@
 
 #include "HarmonixMetasound/DataTypes/HarmonixMusicHandle.h"
 
+#include "AudioDeviceManager.h"
 #include "Components/AudioComponent.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
 #include "HarmonixMetasound/DataTypes/HarmonixMetasoundMusicAsset.h"
@@ -17,13 +18,23 @@ UHarmonixMusicHandle* UHarmonixMusicHandle::Instantiate(UHarmonixMusicAsset* Ass
 	check(PlaybackContext);
 	check(!OnComponent || PlaybackContext->GetWorld() == OnComponent->GetWorld());
 
+	UWorld* World = PlaybackContext->GetWorld();
+
+	if (!FAudioDeviceManager::GetAudioDeviceFromWorldContext(PlaybackContext))
+	{
+		UHarmonixMusicHandle* TheHandle = NewObject<UHarmonixMusicHandle>(World, NAME_None, RF_Transient);
+		TheHandle->PlayingAsset = Asset;
+		TheHandle->MusicClockComponent = NewObject<UMusicClockComponent>(World, NAME_None, RF_Transient);
+		TheHandle->MusicClockComponent->ConnectToWallClockForMidi(Asset->MidiSongMap, FromSeconds);
+		TheHandle->CurrentTransportState = EMusicHanldeTransportState::ReadyToPlay;
+		return TheHandle;
+	}
+
 	// Don't crash on a poorly authored asset...
 	if (!ensureAlwaysMsgf(Asset->GetMetaSoundSource(), TEXT("Attempt to instantiate a HarmonixMusicHandle for a HarmonixMusicAsset that has no MetaSound failed.")))
 	{
 		return nullptr;
 	}
-
-	UWorld* World = PlaybackContext->GetWorld();
 
 	UHarmonixMusicHandle* TheHandle = NewObject<UHarmonixMusicHandle>(World, NAME_None, RF_Transient);
 	TheHandle->PlayingAsset = Asset;
@@ -70,6 +81,11 @@ UHarmonixMusicHandle* UHarmonixMusicHandle::Instantiate(UHarmonixMusicAsset* Ass
 
 bool UHarmonixMusicHandle::IsValid() const
 {
+	if (PlayingAsset && !AudioComponent)
+	{
+		return MusicClockComponent != nullptr;
+	}
+
 	if (PlayingAsset && AudioComponent)
 	{
 		if (!bHasStarted || (bHasStarted && AudioComponent->GetPlayState() != EAudioComponentPlayState::Stopped))
@@ -84,9 +100,18 @@ bool UHarmonixMusicHandle::Play(float FromSeconds)
 {
 	using namespace HarmonixMetasound::MusicAssetInterface;
 
-	if (!AudioComponent || !MusicClockComponent)
+	if (!MusicClockComponent)
 	{
 		return false;
+	}
+
+	if (!AudioComponent)
+	{
+		MusicClockComponent->Stop();
+		MusicClockComponent->ConnectToWallClockForMidi(PlayingAsset->MidiSongMap, FromSeconds);
+		MusicClockComponent->Start();
+		CurrentTransportState = EMusicHanldeTransportState::Playing;
+		return true;
 	}
 
 	FAudioParameter SeekTargetSeconds(SeekTargetSecondsIn.Resolve(), FromSeconds);
@@ -107,14 +132,28 @@ void UHarmonixMusicHandle::Tick(float DeltaSeconds)
 void UHarmonixMusicHandle::Pause()
 {
 	using namespace HarmonixMetasound::MusicAssetInterface;
-	AudioComponent->SetTriggerParameter(PauseIn.Resolve());
+	if (AudioComponent)
+	{
+		AudioComponent->SetTriggerParameter(PauseIn.Resolve());
+	}
+	else if (MusicClockComponent)
+	{
+		MusicClockComponent->Pause();
+	}
 	CurrentTransportState = EMusicHanldeTransportState::Paused;
 }
 
 void UHarmonixMusicHandle::Continue()
 {
 	using namespace HarmonixMetasound::MusicAssetInterface;
-	AudioComponent->SetTriggerParameter(ContinueIn.Resolve());
+	if (AudioComponent)
+	{
+		AudioComponent->SetTriggerParameter(ContinueIn.Resolve());
+	}
+	else if (MusicClockComponent)
+	{
+		MusicClockComponent->Continue();
+	}
 	CurrentTransportState = EMusicHanldeTransportState::Playing;
 }
 
