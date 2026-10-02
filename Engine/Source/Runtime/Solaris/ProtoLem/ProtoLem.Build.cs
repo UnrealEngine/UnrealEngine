@@ -63,7 +63,7 @@ public class ProtoLem : ModuleRules
 			});
 		}
 
-		if (Target.Type != TargetType.Program)
+		if (Target.Type != TargetType.Program || Target.bCompileAgainstCoreUObject)
 		{
 			PrivateDependencyModuleNames.Add("CoreUObject");
 		}

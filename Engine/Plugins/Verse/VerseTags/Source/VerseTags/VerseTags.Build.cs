@@ -34,7 +34,7 @@ public class VerseTags : ModuleRules
 			}
 			);
 
-		if (Target.Type == TargetType.Editor)
+		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("PropertyEditor");
 			PrivateDependencyModuleNames.Add("UnrealEd");
