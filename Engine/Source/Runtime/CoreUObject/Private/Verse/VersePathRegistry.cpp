@@ -8,8 +8,10 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/VersePathBlob.h"
+#include "Modules/VisualizerDebuggingState.h"
 #include "Serialization/Archive.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/StrongObjectPtr.h"
@@ -189,7 +191,16 @@ const TCHAR* LexToString(EFlags Flags)
 FVersePathRegistry& FVersePathRegistry::Get()
 { 
 	UE_CALL_ONCE(UE::Core::FStrongVersePath, UE::Core::InvalidVersePathHandle);
-	static FVersePathRegistry Singleton; 
+	static FVersePathRegistry Singleton;
+
+	// Publish the singleton pointer so the UE::VersePathRegistry::FPathHandle natvis visualizer can resolve handles from any module. 
+	// The GUID below must match the one in the FPathHandle visualizer (Engine/Extras/VisualStudioDebugging/Unreal.natvis).
+	[[maybe_unused]] static const bool bRegisteredForNatvis = []
+	{
+		(void)UE::Core::FVisualizerDebuggingState::Assign(FGuid(0x2C7F91A4, 0x5E3D4B82, 0x9A61C0F7, 0x4D28E6B3), &Singleton);
+		return true;
+	}();
+
 	return Singleton;
 }
 

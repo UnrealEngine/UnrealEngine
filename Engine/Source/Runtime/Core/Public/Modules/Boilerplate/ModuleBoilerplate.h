@@ -6,6 +6,7 @@
 #include "HAL/UnrealMemory.h"
 #include "UObject/NameTypes.h"
 #include "HAL/Memory.h"
+#include "Misc/VersePath.h"
 // Include the full definition of FVisualizerDebuggingState so visualizers can see the full type information
 //   Without this include (and just a fwd decl), visualizers in some modules will not be able to resolve
 //   FVisualizerDebuggingState::Ptrs or FVisualizerDebuggingState::GuidString
@@ -107,6 +108,7 @@ class FChunkedFixedUObjectArray;
 		UE_VISUALIZER_USE_AND_RETAIN UE::CoreUObject::Private::FStoredObjectPathDebug*& GComplexObjectPathDebug = GCoreComplexObjectPathDebug; \
 		UE_VISUALIZER_USE_AND_RETAIN UE::CoreUObject::Private::FObjectHandlePackageDebugData*& GObjectHandlePackageDebug = GCoreObjectHandlePackageDebug; \
 		UE_VISUALIZER_USE_AND_RETAIN UE::Core::FVisualizerDebuggingState*& GDebuggingState = GCoreDebuggingState; \
+		UE_VISUALIZER_USE_AND_RETAIN UE::Core::Private::FVersePathTableDebugVisualizer GVersePathTableDebug{FClangKeepDebugInfo{}}; \
 		UE_VISUALIZER_USE_AND_RETAIN UE::CoreUObject::Private::FStoreBase* const*& GFixedTagStoresForDebugVisualizers = GCoreFixedTagStoresForDebugVisualizers;
 #endif
 

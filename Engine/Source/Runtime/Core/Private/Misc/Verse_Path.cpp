@@ -18,6 +18,7 @@
 #include "Serialization/Archive.h"
 #include "Templates/IsConstructible.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
 
 #include <type_traits>
 
@@ -1302,33 +1303,6 @@ public:
 	}
 
 private:
-	struct FPathRecord
-	{
-		struct RelaxedAtomicUint : std::atomic<uint32>
-		{
-			using std::atomic<uint32>::atomic;
-
-			RelaxedAtomicUint(const RelaxedAtomicUint& Other)
-				: std::atomic<uint32> { Other.load(std::memory_order_relaxed) }
-			{
-			}
-
-			RelaxedAtomicUint& operator =(const RelaxedAtomicUint& Other)
-			{
-				this->store(Other.load(std::memory_order_relaxed));
-				return *this;
-			}
-		};
-
-		FWeakVersePath Handle = InvalidVersePathHandle;
-		RelaxedAtomicUint RefCount { 0 };
-		uint32 Hash = 0;
-		int32 Length = 0;
-		FWeakVersePath Parent = InvalidVersePathHandle;
-		FWeakVersePath Nested = InvalidVersePathHandle;
-		FUtf8StringView TerminalElement {};
-	};
-
 	[[nodiscard]]
 	static bool CheckElementFormat(FWeakVersePath Parent, FUtf8StringView ElementID)
 	{
@@ -1634,6 +1608,11 @@ private:
 		return nullptr;
 	}
 
+protected:
+	// Address of the paged record storage, published to natvis via GDebuggingState (see Unreal.natvis).
+	[[nodiscard]] const void* GetRecordStorageForDebug() const { return &PathTable; }
+
+private:
 	FPathStringTable StringTable;
 	TPagedArray<FPathRecord> PathTable;
 	TPagedArray<FWeakVersePath> FreeList;
@@ -1642,6 +1621,7 @@ private:
 	// If these fail, please update the constants in Engine/Extras/VisualStudioDebugging/Unreal.natvis
 	static_assert(decltype(PathTable)::MaxPerPage() == 16384 / sizeof(FPathRecord), "Natvis constants out of sync with TPagedArray's page size");
 	static_assert(sizeof(TArray<FPathRecord>) == sizeof(void*) + 2 * sizeof(int32), "Natvis constants out of sync with TArray's layout");
+	static_assert(FVersePathTableDebugVisualizer::RecordsPerPage == decltype(PathTable)::MaxPerPage(), "FVersePathTableDebugVisualizer::RecordsPerPage out of sync with TPagedArray's page capacity");
 
 	mutable FRWLock Lock;
 };
@@ -1656,7 +1636,7 @@ static UE::Core::Private::FVersePathTable& GetGlobalVersePathTable()
 		FNatVisiblePathTable()
 		{
 			EVisualizerDebuggingStateResult Result = FVisualizerDebuggingState::Assign(FGuid(0xF6AEC67C, 0xE07D4C54, 0xB2632F20, 0x67A97EAF),
-				static_cast<UE::Core::Private::FVersePathTable*>(this));
+				const_cast<void*>(GetRecordStorageForDebug()));
 		}
 	} PathTable;
 	return PathTable;
@@ -1667,6 +1647,12 @@ static TUtf8StringBuilder<256> ConvertToUTF8(TStringView<CharT> View)
 {
 	return TUtf8StringBuilder<256> { InPlace, View };
 }
+}
+
+namespace UE::Core::Private
+{
+// Defined out-of-line so that merely constructing FVersePathTableDebugVisualizer in another module (through UE_VISUALIZERS_HELPERS) emits FPathRecord's debug info there.
+FVersePathTableDebugVisualizer::FVersePathTableDebugVisualizer(FClangKeepDebugInfo) {}
 }
 
 namespace UE::Core

@@ -8,6 +8,10 @@
 #include "CoreTypes.h"
 #include "Logging/LogMacros.h"
 
+#include <atomic>
+
+struct FClangKeepDebugInfo;
+
 DECLARE_LOG_CATEGORY_EXTERN(LogVersePathTable, Log, All);
 
 namespace UE::Core
@@ -335,4 +339,54 @@ private:
 
 	FWeakVersePath Handle = InvalidVersePathHandle;
 };
+
+namespace Private
+{
+/**
+ * A record in the global Verse path table. This must live in the header so its layout is available 
+ * to the FWeakVersePath/FStrongVersePath natvis visualizers. Internal implementation detail: do not use it directly.
+ */
+struct FPathRecord
+{
+	struct RelaxedAtomicUint : std::atomic<uint32>
+	{
+		using std::atomic<uint32>::atomic;
+
+		RelaxedAtomicUint(const RelaxedAtomicUint& Other)
+			: std::atomic<uint32> { Other.load(std::memory_order_relaxed) }
+		{
+		}
+
+		RelaxedAtomicUint& operator =(const RelaxedAtomicUint& Other)
+		{
+			this->store(Other.load(std::memory_order_relaxed));
+			return *this;
+		}
+	};
+
+	FWeakVersePath Handle = InvalidVersePathHandle;
+	RelaxedAtomicUint RefCount { 0 };
+	uint32 Hash = 0;
+	int32 Length = 0;
+	FWeakVersePath Parent = InvalidVersePathHandle;
+	FWeakVersePath Nested = InvalidVersePathHandle;
+	FUtf8StringView TerminalElement {};
+};
+
+/**
+ * Keeps FPathRecord's layout in every module's debuginfo so the natvis visualizers resolve outside of Core.
+ * One instance is constructed per module through UE_VISUALIZERS_HELPERS
+ */
+struct FVersePathTableDebugVisualizer
+{
+	CORE_API FVersePathTableDebugVisualizer(FClangKeepDebugInfo);
+
+	// Page size of the table's TPagedArray<FPathRecord>
+	static constexpr uint32 PageSizeInBytes = 16384;
+	static constexpr uint32 RecordsPerPage = PageSizeInBytes / sizeof(FPathRecord);
+
+	// Forces FPathRecord's layout into this type
+	FPathRecord KeepRecordDebugInfo;
+};
+} // namespace Private
 }
