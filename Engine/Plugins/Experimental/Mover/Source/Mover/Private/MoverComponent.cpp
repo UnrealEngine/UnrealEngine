@@ -11,6 +11,7 @@
 #include "DefaultMovementSet/Modes/FallingMode.h"
 #include "DefaultMovementSet/Modes/FlyingMode.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/MoverGameplayTagUtils.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "InputContainerStruct.h"
 #include "MoverLog.h"
@@ -374,7 +375,7 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 	// directly and never reaches this code path.)
 	{
 		FGameplayTagContainer CollectedTags;
-		CollectGameplayTagsFromSyncState(*SyncState, CollectedTags);
+		UE::Mover::CollectGameplayTagsFromSyncState(*SyncState, FindMovementModeByName(SyncState->MovementMode), CollectedTags);
 		const FGameplayTagContainer PreviousGameplayTags = InternalGameplayTags;
 		InternalGameplayTags = CollectedTags;
 		RebuildAllGameplayTags();
@@ -729,53 +730,10 @@ bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) c
 
 bool UMoverComponent::HasGameplayTagInState(const FMoverSyncState& SyncState, FGameplayTag TagToFind, bool bExactMatch) const 
 {
-	// Check loose / external tags
-	if (bExactMatch)
-	{
-		if (ExternalGameplayTags.HasTagExact(TagToFind))
-		{
-			return true;
-		}
-	}
-	else
-	{
-		if (ExternalGameplayTags.HasTag(TagToFind))
-		{
-			return true;
-		}
-	}
+	// External tags are owned by this component rather than the sync state
+	const bool bHasExternalTag = bExactMatch ? ExternalGameplayTags.HasTagExact(TagToFind) : ExternalGameplayTags.HasTag(TagToFind);
 
-	// Check active Movement Mode
-	if (const UBaseMovementMode* ActiveMovementMode = FindMovementModeByName(SyncState.MovementMode))
-	{
-		if (ActiveMovementMode->HasGameplayTag(TagToFind, bExactMatch))
-		{
-			return true;
-		}
-	}
-
-	// Search Movement Modifiers
-	for (auto ModifierFromSyncStateIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierFromSyncStateIt; ++ModifierFromSyncStateIt)
-	{
-		if (const TSharedPtr<FMovementModifierBase> ModifierFromSyncState = *ModifierFromSyncStateIt)
-		{
-			if (ModifierFromSyncState.IsValid() && ModifierFromSyncState->HasGameplayTag(TagToFind, bExactMatch))
-			{
-				return true;
-			}
-		}
-	}
-
-	// Search Layered Moves
-	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : SyncState.LayeredMoves.GetActiveMoves())
-	{
-		if (LayeredMove->HasGameplayTag(TagToFind, bExactMatch))
-		{
-			return true;
-		}
-	}
-
-	return false;
+	return bHasExternalTag || UE::Mover::HasGameplayTagInSyncState(SyncState, FindMovementModeByName(SyncState.MovementMode), TagToFind, bExactMatch);
 }
 
 
@@ -3225,8 +3183,9 @@ FGameplayTagContainer UMoverComponent::GetGameplayTags() const
 		return AllGameplayTags;
 	}
 
+	const FMoverSyncState& SyncState = MoverSyncStateDoubleBuffer.GetReadable();
 	FGameplayTagContainer LiveTags;
-	CollectGameplayTagsFromSyncState(MoverSyncStateDoubleBuffer.GetReadable(), LiveTags);
+	UE::Mover::CollectGameplayTagsFromSyncState(SyncState, FindMovementModeByName(SyncState.MovementMode), LiveTags);
 	LiveTags.AppendTags(ExternalGameplayTags);
 	return LiveTags;
 }
@@ -3235,30 +3194,6 @@ void UMoverComponent::RebuildAllGameplayTags()
 {
 	AllGameplayTags = InternalGameplayTags;
 	AllGameplayTags.AppendTags(ExternalGameplayTags);
-}
-
-void UMoverComponent::CollectGameplayTagsFromSyncState(const FMoverSyncState& SyncState, FGameplayTagContainer& OutTags) const
-{
-	if (const UBaseMovementMode* ActiveMovementMode = FindMovementModeByName(SyncState.MovementMode))
-	{
-		ActiveMovementMode->GetGameplayTags(OutTags);
-	}
-
-	for (auto ModifierIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierIt; ++ModifierIt)
-	{
-		if (const TSharedPtr<FMovementModifierBase> Modifier = *ModifierIt)
-		{
-			Modifier->GetGameplayTags(OutTags);
-		}
-	}
-
-	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : SyncState.LayeredMoves.GetActiveMoves())
-	{
-		if (LayeredMove.IsValid())
-		{
-			LayeredMove->GetGameplayTags(OutTags);
-		}
-	}
 }
 
 void UMoverComponent::SetAdditionalSimulationOutput(const FMoverDataCollection& Data)

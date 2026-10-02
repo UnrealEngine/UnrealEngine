@@ -27,6 +27,7 @@
 #include "Engine/World.h"
 #include "Framework/Threading.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/MoverGameplayTagUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/RollbackBlackboard.h"
 #include "MoveLibrary/WaterMovementUtils.h"
@@ -1488,37 +1489,8 @@ void UChaosMoverSimulation::CancelModifierFromHandle(FMovementModifierHandle Mod
 
 bool UChaosMoverSimulation::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
 {
-	// Check active Movement Mode
-	if (TStrongObjectPtr<const UBaseMovementMode> ActiveMovementMode = FindMovementModeByName(CurrentSyncState.MovementMode).Pin())
-	{
-		if (ActiveMovementMode->HasGameplayTag(TagToFind, bExactMatch))
-		{
-			return true;
-		}
-	}
-
-	// Search Movement Modifiers
-	for (auto ModifierFromSyncStateIt = CurrentSyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierFromSyncStateIt; ++ModifierFromSyncStateIt)
-	{
-		if (const TSharedPtr<FMovementModifierBase> ModifierFromSyncState = *ModifierFromSyncStateIt)
-		{
-			if (ModifierFromSyncState.IsValid() && ModifierFromSyncState->HasGameplayTag(TagToFind, bExactMatch))
-			{
-				return true;
-			}
-		}
-	}
-
-	// Search Layered Moves
-	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : CurrentSyncState.LayeredMoves.GetActiveMoves())
-	{
-		if (LayeredMove->HasGameplayTag(TagToFind, bExactMatch))
-		{
-			return true;
-		}
-	}
-
-	return false;
+	const TStrongObjectPtr<const UBaseMovementMode> ActiveMovementMode = FindMovementModeByName(CurrentSyncState.MovementMode).Pin();
+	return UE::Mover::HasGameplayTagInSyncState(CurrentSyncState, ActiveMovementMode.Get(), TagToFind, bExactMatch);
 }
 
 const FMovementModifierBase* UChaosMoverSimulation::FindMovementModifierByType(const UScriptStruct* DataStructType) const

@@ -54,6 +54,12 @@ struct FLayeredMoveInstanceGroup
 	
 	/** @return True if there are any active or queued moves in this group */
 	bool HasAnyMoves() const { return (!ActiveMoves.IsEmpty() || !QueuedMoves.IsEmpty()); }
+
+	/** @return True if any active move in this group has a matching tag */
+	UE_API bool HasActiveMoveWithTag(FGameplayTag Tag, bool bRequireExactMatch) const;
+
+	/** Adds the gameplay tags of every active move in this group to InOutTags */
+	UE_API void GetActiveMoveTags(FGameplayTagContainer& InOutTags) const;
 	
 	/** @return True if there is at least one layered move that's either active or queued and is associated with the provided logic or data type */
 	template <typename MoveElementT UE_REQUIRES(std::is_base_of_v<FLayeredMoveInstancedData, MoveElementT> || std::is_base_of_v<ULayeredMoveLogic, MoveElementT>)>

@@ -9,6 +9,7 @@
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "MoveLibrary/MovementMixer.h"
+#include "MoveLibrary/MoverGameplayTagUtils.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "MovementModeTransition.h"
@@ -447,23 +448,13 @@ namespace UE::ChaosMover
 
 	void FMoverStateMachine::CollectGameplayTags(const FMoverSyncState& SyncState, FGameplayTagContainer& OutTags) const
 	{
+		TStrongObjectPtr<UBaseMovementMode> Mode;
 		if (const TWeakObjectPtr<UBaseMovementMode>* ModeWeakPtr = Modes.Find(SyncState.MovementMode))
 		{
-			if (TStrongObjectPtr<UBaseMovementMode> Mode = ModeWeakPtr->Pin())
-			{
-				Mode->GetGameplayTags(OutTags);
-			}
+			Mode = ModeWeakPtr->Pin();
 		}
 
-		for (auto ModifierIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierIt; ++ModifierIt)
-		{
-			(*ModifierIt)->GetGameplayTags(OutTags);
-		}
-
-		for (const TSharedPtr<FLayeredMoveBase>& Move : SyncState.LayeredMoves.GetActiveMoves())
-		{
-			Move->GetGameplayTags(OutTags);
-		}
+		UE::Mover::CollectGameplayTagsFromSyncState(SyncState, Mode.Get(), OutTags);
 	}
 
 	void FMoverStateMachine::DiffAndEmitGameplayTagEvents(const FGameplayTagContainer& OldTags, const FGameplayTagContainer& NewTags, const FMoverTimeStep& TimeStep, bool bIsCausedByRollback)

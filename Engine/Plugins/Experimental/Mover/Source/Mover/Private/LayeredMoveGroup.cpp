@@ -286,6 +286,25 @@ void FLayeredMoveInstanceGroup::CancelMovesByTag(FGameplayTag Tag, bool bRequire
 
 }
 
+bool FLayeredMoveInstanceGroup::HasActiveMoveWithTag(FGameplayTag Tag, bool bRequireExactMatch) const
+{
+	return ActiveMoves.ContainsByPredicate([Tag, bRequireExactMatch](const TSharedPtr<FLayeredMoveInstance>& Move)
+		{
+			return (Move.IsValid() && Move->HasGameplayTag(Tag, bRequireExactMatch));
+		});
+}
+
+void FLayeredMoveInstanceGroup::GetActiveMoveTags(FGameplayTagContainer& InOutTags) const
+{
+	for (const TSharedPtr<FLayeredMoveInstance>& Move : ActiveMoves)
+	{
+		if (Move.IsValid())
+		{
+			Move->GetGameplayTags(InOutTags);
+		}
+	}
+}
+
 
 void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync)
 {

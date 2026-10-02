@@ -634,7 +634,7 @@ public:	// Queries
 	MOVER_API UBaseMovementMode* FindMovementMode(TSubclassOf<UBaseMovementMode> MovementMode) const;
 
 	UFUNCTION(BlueprintPure, Category = Mover)
-	MOVER_API UBaseMovementMode* FindMovementModeByName(FName MovementModeName) const;
+	MOVER_API virtual UBaseMovementMode* FindMovementModeByName(FName MovementModeName) const override;
 	
 	/**
 	 * Retrieves an active layered move, by writing to a target instance if it is the matching type. Note: Writing to the struct returned will not modify the active struct.
@@ -846,9 +846,6 @@ protected:
 
 	/** Rebuilds AllGameplayTags from InternalGameplayTags and ExternalGameplayTags. Must be called after either source changes. */
 	void RebuildAllGameplayTags();
-
-	/** Collects all gameplay tags currently active on the given sync state (movement mode, modifiers, layered moves) into OutTags. */
-	void CollectGameplayTagsFromSyncState(const FMoverSyncState& SyncState, FGameplayTagContainer& OutTags) const;
 
 	FMoverInputCmdContext CachedLastProducedInputCmd;
 	

@@ -89,6 +89,9 @@ struct FLayeredMoveInstancedData
 
 	/** Is this move considered to "have" a given gameplay tag? */
 	virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const { return false; }
+
+	/** Adds all gameplay tags this move is considered to "have" to InOutTags. Should agree with HasGameplayTag. */
+	virtual void GetGameplayTags(FGameplayTagContainer& InOutTags) const {}
 	
 	double GetStartSimTimeMs() const { return StartSimTimeMs; }
 
@@ -313,6 +316,7 @@ struct FLayeredMoveInstance
 	uint8 GetPriority() const { return MoveLogic ? MoveLogic->GetPriority() : 0; }
 	double GetStartingTimeMs() const { return InstanceMoveData->GetStartSimTimeMs(); }
 	bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const { return InstanceMoveData->HasGameplayTag(TagToFind, bExactMatch); }
+	void GetGameplayTags(FGameplayTagContainer& InOutTags) const { InstanceMoveData->GetGameplayTags(InOutTags); }
 
 	UE_API FLayeredMoveInstance Clone() const;
 	UScriptStruct* GetDataStructType() const { return InstanceMoveData->GetScriptStruct(); }

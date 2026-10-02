@@ -17,6 +17,7 @@ struct FQueueInstantMovementEffectParams;
 struct FQueueLayeredMoveParams;
 struct FMoverSimulationEventData;
 
+class UBaseMovementMode;
 class UMoverSimulation;
 
 /**
@@ -70,5 +71,10 @@ public:
 
 	/** Queue a layered move to activate on the next simulation tick. */
 	virtual void QueueLayeredMove(const FQueueLayeredMoveParams& Params) {}
+
+	// ── Movement state queries ──────────────────────────────────
+
+	/** Returns the movement mode registered under ModeName, or null if there isn't one. */ 
+	virtual const UBaseMovementMode* FindMovementModeByName(FName ModeName) const { return nullptr; }
 
 };
