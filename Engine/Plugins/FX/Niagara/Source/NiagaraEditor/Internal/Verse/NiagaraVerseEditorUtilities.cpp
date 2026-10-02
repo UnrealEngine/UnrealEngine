@@ -20,6 +20,7 @@
 #include "NiagaraNodeUsageSelector.h"
 #include "NiagaraNodeWithDynamicPins.h"
 #include "NiagaraParameterMapHistory.h"
+#include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
 namespace UE::Niagara::Verse::Private
@@ -117,6 +118,19 @@ void BuildParameterMapHistories(UNiagaraNodeOutput& OutputNode, ENiagaraScriptUs
 	OutputNode.BuildParameterMapHistory(Builder, true, false);
 	Builder.EndUsage();
 	OutHistories = MoveTemp(Builder.Histories);
+}
+
+void RemoveEmittersFromSystem(UNiagaraSystem& System, const TSet<FGuid>& EmitterHandleIds)
+{
+	// Through the system's first registered view model, because that resets its handle view models and sequencer tracks
+	// before the handles go, which the utilities helper underneath it does not do. A system can carry more than one view
+	// model and only this one is reset; that matches every other GetExistingViewModelForSystem caller in the editor.
+	if (const TSharedPtr<FNiagaraSystemViewModel> ViewModel = FNiagaraEditorModule::Get().GetExistingViewModelForSystem(&System))
+	{
+		ViewModel->DeleteEmitters(EmitterHandleIds);
+		return;
+	}
+	FNiagaraEditorUtilities::RemoveEmittersFromSystemByEmitterHandleId(System, EmitterHandleIds);
 }
 
 void RelayoutGraph(UEdGraph& Graph)

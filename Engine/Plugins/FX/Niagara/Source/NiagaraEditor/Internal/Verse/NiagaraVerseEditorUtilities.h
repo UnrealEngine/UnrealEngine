@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Guid.h"
 #include "NiagaraCommon.h"
@@ -19,6 +20,7 @@ class UNiagaraNodeFunctionCall;
 class UNiagaraNodeOutput;
 class UNiagaraNodeWithDynamicPins;
 class UNiagaraScript;
+class UNiagaraSystem;
 enum EEdGraphPinDirection : int;
 struct FNiagaraTypeDefinition;
 struct FNiagaraVariable;
@@ -95,6 +97,12 @@ namespace FNiagaraVerseEditorUtilities
 	 * a Verse translation keeps as config fields; driving the output node directly sees the whole graph.
 	 */
 	NIAGARAEDITOR_API void BuildParameterMapHistories(UNiagaraNodeOutput& OutputNode, ENiagaraScriptUsage Usage, TArray<FNiagaraParameterMapHistory>& OutHistories);
+
+	/**
+	 * Removes emitters the way the editor does: the overview nodes, and the handle view models and sequencer tracks that
+	 * a raw handle removal would leave pointing at deleted data.
+	 */
+	NIAGARAEDITOR_API void RemoveEmittersFromSystem(UNiagaraSystem& System, const TSet<FGuid>& EmitterHandleIds);
 
 	NIAGARAEDITOR_API void RelayoutGraph(UEdGraph& Graph);
 
