@@ -675,6 +675,13 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 				{
 					Context.BaseGameAssetRegistry->LoadStateAsync();
 				}
+				else
+				{
+					UE_LOGF(LogCook, Display,
+						"The plugin-only cook still needs the base-game AssetRegistry to validate Content is Missing from cook tests on its references to the basegame, but the base-game assetregistry is not available. "
+						"Content is Missing from Cook tests will not be run. "
+						"Add commandline argument -Cook.ImportsChecker=false if the missing base-game AssetRegistry is expected and this warning should be silenced.");
+				}
 			}
 		}
 		return;
