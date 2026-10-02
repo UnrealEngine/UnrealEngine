@@ -667,18 +667,6 @@ enum class EOnDemandStreamingOptions : uint8
 };
 ENUM_CLASS_FLAGS(EOnDemandStreamingOptions);
 
-/**
- * Allows a stream on demand container to be enabled/disabled without being unloaded.
- * @see IOnDemandIoStore::SetContainerVirtualMountStatus.
- */
-enum class EVirtualMountStatus : uint8
-{
-	/** The container acts as though it was mounted and can be resolved against. */
-	Mount,
-	/** The container acts as though it is unmounted and cannot be resolved against. */
-	Unmount
-};
-
 /** Describes the current pressure level for on-demand install requests. */
 enum class EOnDemandInstallPressure : uint8
 {
@@ -841,28 +829,6 @@ public:
 	virtual bool IsInstallCacheEnabled() const = 0;
 	/** Set streaming options.*/
 	virtual void SetStreamingOptions(EOnDemandStreamingOptions Options) = 0;
-	/**
-	 * Virtually mount or unmount every loaded streaming ondemand container whose name matches a wildcard.
-	 *
-	 * This allows the caller to request that certain containers be treated as unmounted even if they
-	 * have been mounted by the pak or InstallBundleManager proper.
-	 * Contains that have been virtually unmounted will no longer resolve FIoChunkId requests and act
-	 * as though they are not mounted at all.
-	 * Virtually mounting a container that was previously virtually unmounted will reverse the operation
-	 * and allow it to function normally.
-	 * Note that this is a virtual operation and will only affect the containers if they are in the system,
-	 * it cannot actually mount from disk.
-	 *
-	 * Only streaming containers are affected. Install on demand containers are owned by the install cache
-	 * and are always skipped, so they never appear in the returned count.
-	 *
-	 * This allows us to simulate mounting/unmounting for containers that are in the global.uondemandtoc
-	 *
-	 * @param	Status					Whether the matching containers are mounted or unmounted.
-	 * @param	ContainerNamePattern	Wildcard matched against each container name
-	 * @return							The number of streaming containers whose status changed, or an error.
-	 */
-	virtual TIoStatusOr<int32> SetContainerVirtualMountStatus(EVirtualMountStatus Status, FStringView ContainerNamePattern) = 0;
 
 	/** Returns statistics about the network */
 	virtual void GetHttpStats(FOnDemandHttpStats& Out) const = 0;

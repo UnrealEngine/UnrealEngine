@@ -59,8 +59,7 @@ enum class EOnDemandContainerFlags : uint8
 	Encrypted				= (1 << 4),
 	WithSoftReferences		= (1 << 5),
 	PendingHostGroup		= (1 << 6),
-	VirtuallyUnmounted		= (1 << 7),
-	Last = VirtuallyUnmounted
+	Last = PendingHostGroup
 };
 ENUM_CLASS_FLAGS(EOnDemandContainerFlags);
 
@@ -129,8 +128,6 @@ struct FOnDemandContainer
 											// with EOnDemandContainerFlags::InstallOnDemand or when package streaming is enabled.
 	inline bool								IsReferenced(int32 ChunkEntryIndex) const;
 	inline bool								IsReferenced() const;
-
-	inline bool								IsVirtuallyUnmounted() const;
 
 	inline FAnsiString						GetTestUrl();
 	bool									HasAnyFlags(EOnDemandContainerFlags Contains) const { return EnumHasAnyFlags(Flags, Contains); }
@@ -232,11 +229,6 @@ bool FOnDemandContainer::IsReferenced() const
 	}
 
 	return false;
-}
-
-bool FOnDemandContainer::IsVirtuallyUnmounted() const
-{
-	return HasAnyFlags(EOnDemandContainerFlags::VirtuallyUnmounted);
 }
 
 FAnsiString FOnDemandContainer::GetTestUrl()
@@ -728,7 +720,6 @@ public:
 	virtual void						DumpMountedContainersToLog() const override;
 	virtual bool						IsOnDemandStreamingEnabled() const override;
 	virtual void						SetStreamingOptions(EOnDemandStreamingOptions Options) override;
-	virtual TIoStatusOr<int32>			SetContainerVirtualMountStatus(EVirtualMountStatus Status, FStringView ContainerNamePattern) override;
 	virtual void						GetHttpStats(FOnDemandHttpStats& Out) const override;
 	virtual void						ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
 	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const override;

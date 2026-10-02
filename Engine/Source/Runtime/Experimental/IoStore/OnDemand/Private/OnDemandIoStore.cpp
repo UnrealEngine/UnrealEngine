@@ -1025,11 +1025,6 @@ FOnDemandChunkInfo FOnDemandIoStore::GetStreamingChunkInfo(const FIoChunkId& Chu
 			continue;
 		}
 
-		if (Container->IsVirtuallyUnmounted())
-		{
-			continue;
-		}
-
 		if (const FOnDemandChunkEntry* Entry = Container->FindChunkEntry(ChunkId))
 		{
 			return FOnDemandChunkInfo(Container, *Entry);
@@ -1037,78 +1032,6 @@ FOnDemandChunkInfo FOnDemandIoStore::GetStreamingChunkInfo(const FIoChunkId& Chu
 	}
 
 	return FOnDemandChunkInfo();
-}
-
-TIoStatusOr<int32> FOnDemandIoStore::SetContainerVirtualMountStatus(EVirtualMountStatus Status, FStringView ContainerNamePattern)
-{
-	if (ContainerNamePattern.IsEmpty())
-	{
-		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("ContainerNamePattern is empty");
-	}
-
-	const FString Pattern(ContainerNamePattern);
-	const bool bUnmount = Status == EVirtualMountStatus::Unmount;
-
-	int32 NumMatched = 0;
-	int32 NumChanged = 0;
-
-	{
-		TUniqueLock Lock(ContainerMutex);
-
-		for (FSharedOnDemandContainer& Container : Containers)
-		{
-			const FString ContainerName = Container->Name();
-			if (!ContainerName.MatchesWildcard(Pattern))
-			{
-				continue;
-			}
-
-			// Only apply the virtual mount/unmount system to StreamOnDemand (IAS) containers.
-			if (Container->HasAnyFlags(EOnDemandContainerFlags::StreamOnDemand) == false)
-			{
-				UE_LOGF(LogIoStoreOnDemand, Verbose, "Skipping non streaming container, ContainerName='%ls', MountId='%ls'", *ContainerName, *Container->MountId);
-				continue;
-			}
-
-			NumMatched++;
-
-			const bool bIsUnmounted = EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::VirtuallyUnmounted);
-			if (bIsUnmounted == bUnmount)
-			{
-				continue;
-			}
-
-			if (bUnmount)
-			{
-				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::VirtuallyUnmounted);
-			}
-			else
-			{
-				EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::VirtuallyUnmounted);
-			}
-
-			UE_LOGF(LogIoStoreOnDemand, Log, "Virtually %ls container, ContainerName='%ls', MountId='%ls'",
-				bUnmount ? TEXT("Unmounted") : TEXT("Mounted"), *ContainerName, *Container->MountId);
-
-			NumChanged++;
-		}
-
-		if (NumChanged > 0 && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
-		{
-			PackageStoreBackend->NeedsUpdate();
-		}
-	}
-
-	UE_CLOGF(NumMatched == 0, LogIoStoreOnDemand, Display, "Could not virtually %ls, as no containers matching '%ls' were found",
-		bUnmount ? TEXT("unmount") : TEXT("mount"), *Pattern);
-
-	UE_CLOGF(NumMatched != 0 && NumChanged == 0, LogIoStoreOnDemand, Display, "Skipped virtually %ls, as all container(s) matching '%ls' were already in the correct state",
-		bUnmount ? TEXT("unmounting") : TEXT("mounting"), *Pattern);
-
-	UE_CLOGF(NumMatched != 0 && NumChanged != 0, LogIoStoreOnDemand, Display,
-		"Virtually %ls %d container(s) matching '%ls'", bUnmount ? TEXT("unmounted") : TEXT("mounted"), NumChanged, *Pattern);
-
-	return NumChanged;
 }
 
 FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode)
@@ -1152,11 +1075,6 @@ TArray<FIoChunkId> FOnDemandIoStore::DebugFindStreamingChunkIds(int32 NumToFind)
 
 	for (FSharedOnDemandContainer& Container : Containers)
 	{
-		if (Container->IsVirtuallyUnmounted())
-		{
-			continue;
-		}
-
 		if (EnumHasAllFlags(Container->Flags, EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::StreamOnDemand))
 		{
 			for(const FIoChunkId& Id : Container->ChunkIds)
@@ -1898,11 +1816,6 @@ TArray<FSharedOnDemandContainer> FOnDemandIoStore::GetMountedContainers(EOnDeman
 		TSharedLock Lock(ContainerMutex);
 		for (const FSharedOnDemandContainer& Container : Containers)
 		{
-			if (Container->IsVirtuallyUnmounted())
-			{
-				continue;
-			}
-
 			if (Container->HasAnyFlags(EOnDemandContainerFlags::Mounted))
 			{
 				if (ContainerFlags == EOnDemandContainerFlags::None || Container->HasAnyFlags(ContainerFlags))
@@ -2218,16 +2131,6 @@ void FOnDemandIoStore::DumpMountedContainersToLog() const
 			FlagsSb << TEXT("PendingHostGroup");
 			bFirst = false;
 		}
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::VirtuallyUnmounted))
-		{
-			if (!bFirst)
-			{
-				FlagsSb << TEXT(", ");
-			}
-
-			FlagsSb << TEXT("VirtuallyUnmounted");
-			bFirst = false;
-		}
 
 		UE_LOGFMT(LogIoStoreOnDemand, Display, "\t Container: {Name}, Flags: {Flags}", *Container->UniqueName(), FlagsSb);
 	}
@@ -2356,8 +2259,7 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::EOnDemandCon
 		TEXT("InstallOnDemand"),
 		TEXT("Encrypted"),
 		TEXT("WithSoftReferences"),
-		TEXT("PendingHostGroup"),
-		TEXT("VirtuallyUnmounted")
+		TEXT("PendingHostGroup")
 	};
 
 	if (Flags == EOnDemandContainerFlags::None)
