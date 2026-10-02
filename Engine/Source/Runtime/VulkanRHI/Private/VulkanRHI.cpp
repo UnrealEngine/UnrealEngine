@@ -1015,6 +1015,9 @@ void FVulkanDynamicRHI::InitInstance()
 		GSupportsEfficientAsyncCompute = Device->HasAsyncComputeQueue();
 		UE_LOGF(LogVulkanRHI, Display, "Vulkan Async Compute has been %s.", GSupportsEfficientAsyncCompute ? "ENABLED" : "DISABLED");
 
+		// Set after the vendor compatibility checks above, which can still disable ray tracing shaders.
+		GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch = GRHISupportsRayTracingShaders && Device->HasAsyncComputeQueue();
+
 		GSupportsVolumeTextureRendering = FVulkanPlatform::SupportsVolumeTextureRendering();
 
 		// Indicate that the RHI needs to use the engine's deferred deletion queue.
