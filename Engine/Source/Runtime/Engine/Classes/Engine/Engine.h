@@ -8,6 +8,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Templates/SubclassOf.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/EngineBaseTypes.h"
@@ -3082,8 +3083,9 @@ public:
 	 * Cvars gc.PauseGCTimeLimitSeconds and gc.PauseGCFreeMemThresholdMB can be used to specify time and memory thresholds for
 	 * auto-resume.
 	 *
+	 * @param TimeLimitSeconds	Overrides gc.PauseGCTimeLimitSeconds for this pause. Values <= 0 disable the time limit.
 	 */
-	ENGINE_API void PauseGarbageCollection();
+	ENGINE_API void PauseGarbageCollection(TOptional<double> TimeLimitSeconds = {});
 
 	/**
 	 * Re-enables garbage collection following a call to PauseGarbageCollection

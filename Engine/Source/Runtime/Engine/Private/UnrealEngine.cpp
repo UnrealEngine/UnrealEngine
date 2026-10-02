@@ -1919,6 +1919,7 @@ public:
 		}
 		// If a trim was requested then do it now
 		UE_LOGF(LogGarbage, Log, "Garbage collection resumed");
+		CSV_EVENT_GLOBAL(TEXT("GCPause End"));
 		ResumeInternal();
 		if (GPauseGCDeferredMapLoadTrim && bTrimRequested && GEngine)
 		{
@@ -1933,11 +1934,17 @@ public:
 		StartTime = 0.0;
 	}
 
+	double GetTimeLimitSeconds() const
+	{
+		return TimeLimitSecondsOverride.Get(GPauseGCTimeLimitSeconds);
+	}
+
 	bool ShouldResume() const
 	{
-		if (GPauseGCTimeLimitSeconds > 0.0 && FPlatformTime::Seconds() - StartTime > GPauseGCTimeLimitSeconds)
+		const double TimeLimitSeconds = GetTimeLimitSeconds();
+		if (TimeLimitSeconds > 0.0 && FPlatformTime::Seconds() - StartTime > TimeLimitSeconds)
 		{
-			UE_LOGF(LogGarbage, Log, "Resuming GC due to time limit: %.2fs", GPauseGCTimeLimitSeconds);
+			UE_LOGF(LogGarbage, Log, "Resuming GC due to time limit: %.2fs", TimeLimitSeconds);
 			return true;
 		}
 		if (GPauseGCFreeMemThresholdMB > 0 && PlatformMemoryHelpers::GetFrameMemoryStats().AvailablePhysical < ((uint64)GPauseGCFreeMemThresholdMB << 20ull))
@@ -1948,7 +1955,7 @@ public:
 		return false;
 	}
 
-	void Pause()
+	void Pause(TOptional<double> InTimeLimitSeconds)
 	{
 		check(IsInGameThread());
 		if (IsPaused())
@@ -1958,16 +1965,19 @@ public:
 		}
 		MissedGcCount = 0;
 		bTrimRequested = false;
+		TimeLimitSecondsOverride = InTimeLimitSeconds;
 		StartTime = FPlatformTime::Seconds();
 
 		UE_LOGF(LogGarbage, Log, "Garbage collection paused");
+		CSV_EVENT_GLOBAL(TEXT("GCPause Begin"));
 		if (GPauseGCFreeMemThresholdMB > 0)
 		{
 			UE_LOGF(LogGarbage, Log, "  Free mem threshold: %dMB", GPauseGCFreeMemThresholdMB);
 		}
-		if (GPauseGCTimeLimitSeconds > 0.0)
+		const double TimeLimitSeconds = GetTimeLimitSeconds();
+		if (TimeLimitSeconds > 0.0)
 		{
-			UE_LOGF(LogGarbage, Log, "  Time limit: %.2fs", GPauseGCTimeLimitSeconds);
+			UE_LOGF(LogGarbage, Log, "  Time limit: %.2fs", TimeLimitSeconds);
 		}
 	}
 
@@ -1985,6 +1995,7 @@ public:
 		{
 			ResumeInternal();
 			UE_LOGF(LogGarbage, Log, "Garbage collection resumed (automatic)");
+			CSV_EVENT_GLOBAL(TEXT("GCPause End (automatic)"));
 
 			// If a trim was requested and we're not about to trim then do one one now (this prevents an in-flight FullPurge request)
 			if (GPauseGCDeferredMapLoadTrim && bTrimRequested && GcType != EGcRequestType::LoadMapTrim && GEngine)
@@ -2017,13 +2028,15 @@ private:
 
 	FTSTicker::FDelegateHandle TickHandle;
 	double StartTime = 0.0;
+	// Unset uses gc.PauseGCTimeLimitSeconds, read live so it can be changed mid-pause
+	TOptional<double> TimeLimitSecondsOverride;
 	int32 MissedGcCount = 0;
 	bool bTrimRequested = false;
 };
 
-void UEngine::PauseGarbageCollection()
+void UEngine::PauseGarbageCollection(TOptional<double> TimeLimitSeconds)
 {
-	FGarbageCollectionPause::Get().Pause();
+	FGarbageCollectionPause::Get().Pause(TimeLimitSeconds);
 }
 
 bool UEngine::ResumeGarbageCollection()
