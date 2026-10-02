@@ -152,12 +152,16 @@ void tag_query_manager_component::UnregisterObject(tag_component* TaggedObject)
 
 TArray<TNonNullPtr<entity>> tag_query_manager_component::FindEntitiesWithTag(castable_subtype<tag> TagType) const
 {
-	TArray<TWeakObjectPtr<tag_component>> ObjectsWithTag;
-	TaggedObjectsMap.MultiFind(FVerseTagTypeInfo(TagType.AsUEClassChecked()), ObjectsWithTag);
-
-	VERSE_TAG_COMPONENT_LOGF(Verbose, "Found %d objects with tag type %ls.", ObjectsWithTag.Num(), *TagType.AsUEClassChecked()->GetFullName());
-
 	TArray<TNonNullPtr<entity>> Results;
+	VERSE_TAG_RETURN_IF_NULL_TYPE(TagType, this, Results);
+
+	UClass* TagTypeClass = TagType.AsUEClassChecked();
+
+	TArray<TWeakObjectPtr<tag_component>> ObjectsWithTag;
+	TaggedObjectsMap.MultiFind(FVerseTagTypeInfo(TagTypeClass), ObjectsWithTag);
+
+	VERSE_TAG_COMPONENT_LOGF(Verbose, "Found %d objects with tag type %ls.", ObjectsWithTag.Num(), *TagTypeClass->GetFullName());
+
 	Results.Reserve(ObjectsWithTag.Num());
 
 	for (TWeakObjectPtr<tag_component> Object : ObjectsWithTag)
@@ -167,7 +171,7 @@ TArray<TNonNullPtr<entity>> tag_query_manager_component::FindEntitiesWithTag(cas
 			continue;
 		}
 
-		VERSE_TAG_COMPONENT_LOGF(Verbose, "Found object %ls has tag type %ls.", *Object->GetFullName(), *TagType.AsUEClassChecked()->GetFullName());
+		VERSE_TAG_COMPONENT_LOGF(Verbose, "Found object %ls has tag type %ls.", *Object->GetFullName(), *TagTypeClass->GetFullName());
 
 		Results.AddUnique(Object->GetEntity());
 	}

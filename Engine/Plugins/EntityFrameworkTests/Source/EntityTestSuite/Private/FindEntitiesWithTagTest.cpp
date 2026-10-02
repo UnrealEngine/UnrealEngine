@@ -18,6 +18,18 @@ namespace FVerseTagQueryTest
 {
 	const TCHAR* SimpleEntityTraversalCVarName = TEXT("Verse.EntityTagFunctions.UseSimpleEntityTraversal");
 
+	// The guard's ensure reports one log error per line and only the message line matches a text expectation,
+	// and it reports once per call site, so every line is suppressed rather than counted.
+	static void SuppressNullTagTypeEnsure(FAutomationTestBase& Test)
+	{
+		Test.AddExpectedErrorPlain(TEXT("Null tag type passed in"), EAutomationExpectedErrorFlags::Contains, -1);
+		Test.AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
+		Test.AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
+		Test.AddExpectedError(TEXT("Stack"), EAutomationExpectedErrorFlags::Contains, -1);
+		Test.AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
+		Test.AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
+	}
+
 	BEGIN_DEFINE_SPEC(FTagQueryTestFixture, "SceneGraph.Entity.FindEntitiesWithTag", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 		DECLARE_TAG_COMPONENT_TEST_VARIABLES();
 		verse::simulation_entity* SimulationEntity = nullptr;
@@ -328,6 +340,17 @@ namespace FVerseTagQueryTest
 							ENTITY_TEST_EQUAL(TEXT("Returned collection contained duplicates"), Found.Num(), FoundSet.Num());
 							ENTITY_TEST_LARGER_THAN_OR_EQUAL(TEXT("Incorrect number of elements found"), Found.Num(), Expected.Num());
 						}
+					});
+
+					It("Finds no entities with a null tag type", [this]()
+					{
+						SuppressNullTagTypeEnsure(*this);
+
+						const verse::castable_subtype<verse::tag> NullTagType{ verse::EDefaultConstructNativeType::UnsafeDoNotUse };
+						const TArray<TNonNullPtr<verse::entity>> Found = verse::EntityTagFunctions::FindDescendantEntitiesWithTag(SimulationEntity, NullTagType);
+
+						ENTITY_TEST_TRUE(TEXT("Entity is not in the expected state"), SimulationEntity->IsInScene());
+						ENTITY_TEST_EQUAL(TEXT("Returned collection was not empty"), Found.Num(), 0);
 					});
 				});
 			}); // Single simulation entity
@@ -714,6 +737,16 @@ namespace FVerseTagQueryTest
 				ENTITY_TEST_TRUE(TEXT("Returned collection contains other elements than expected"), Expected.Includes(FoundSet));
 				ENTITY_TEST_EQUAL(TEXT("Returned collection contained duplicates"), Found.Num(), FoundSet.Num());
 				ENTITY_TEST_LARGER_THAN_OR_EQUAL(TEXT("Incorrect number of elements found"), Found.Num(), Expected.Num());
+			});
+
+			It("Finds no entities with a null tag type", [this]()
+			{
+				SuppressNullTagTypeEnsure(*this);
+
+				const verse::castable_subtype<verse::tag> NullTagType{ verse::EDefaultConstructNativeType::UnsafeDoNotUse };
+				const TArray<TNonNullPtr<verse::entity>> Found = QueryManager->FindEntitiesWithTag(NullTagType);
+
+				ENTITY_TEST_EQUAL(TEXT("Returned collection was not empty"), Found.Num(), 0);
 			});
 
 			It("Does not find entity when tag is removed", [this]()

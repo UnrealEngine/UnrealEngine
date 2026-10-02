@@ -31,6 +31,8 @@ namespace verse
 		
 		TOptional<TNonNullPtr<tag>> MakeTagFromSubClass(verse::subtype<tag> SubClass)
 		{
+			VERSE_TAG_RETURN_IF_NULL_TYPE(SubClass, nullptr, NullOpt);
+
 			if (tag* Tag = Cast<tag>(SubClass.AsUEClassChecked()->GetDefaultObject()))
 			{
 				return {Tag};
@@ -49,6 +51,27 @@ namespace verse
 			}
 			return NullOpt;
 		}
+	}
+}
+
+namespace VerseTagUtils
+{
+	bool ContainsNullTagType(const Verse::FNativeType& TagType)
+	{
+		return TagType.IsNullUnsafeDoNotUse();
+	}
+
+	bool ContainsNullTagType(TArrayView<const verse::castable_subtype<verse::tag>> TagTypes)
+	{
+		for (const verse::castable_subtype<verse::tag>& TagType : TagTypes)
+		{
+			if (ContainsNullTagType(TagType))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 }
 

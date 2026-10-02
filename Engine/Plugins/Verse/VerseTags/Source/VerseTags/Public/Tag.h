@@ -2,7 +2,11 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+#include "Misc/AssertionMacros.h"
+#include "UObject/UObjectBaseUtility.h"
 #include "VerseTagTypeInfo.h"
+#include "VerseType.h"
 
 #include "Simulation.Tags.tag.gen.h"
 #include "VerseTags.Tags.gen.h"
@@ -49,5 +53,19 @@ namespace verse
 		UE_API verse::string AsString();
 	};
 }
+
+namespace VerseTagUtils
+{
+	UE_API bool ContainsNullTagType(const ::Verse::FNativeType& TagType);
+	UE_API bool ContainsNullTagType(TArrayView<const verse::castable_subtype<verse::tag>> TagTypes);
+}
+
+#define VERSE_TAG_RETURN_IF_NULL_TYPE(TagType, Context, ...)                           \
+	if (!ensureMsgf(!VerseTagUtils::ContainsNullTagType(TagType),                      \
+		TEXT("Null tag type passed in to %hs on %s"), __FUNCTION__,                    \
+		*GetFullNameSafe(static_cast<const UObjectBaseUtility*>(Context))))            \
+	{                                                                                  \
+		return __VA_ARGS__;                                                            \
+	}
 
 #undef UE_API

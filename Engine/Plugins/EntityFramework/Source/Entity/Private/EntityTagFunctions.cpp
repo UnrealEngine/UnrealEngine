@@ -114,6 +114,7 @@ TOptional<EVerseTrue> ContainsAnyTag(const TNonNullPtr<const entity> InEntity, c
 TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type)
 {
 	TArray<TNonNullPtr<entity>> Results;
+	VERSE_TAG_RETURN_IF_NULL_TYPE(tag_type, InEntity, Results);
 
 	// If not in the scene or simple traversal is forced do a trivial (and expensive) traversal of all children not using any entity caches.
 	if (!InEntity->IsInScene() || UNLIKELY(GVerseEntityTagFunctionsUseSimpleEntityTraversal)
@@ -179,6 +180,8 @@ TArray<TNonNullPtr<entity>> FindDescendantEntitiesWithTag(const TNonNullPtr<enti
 TArray<TNonNullPtr<entity>> FindAncestorEntitiesWithTag(const TNonNullPtr<entity> InEntity, castable_subtype<tag> tag_type)
 {
 	TArray<TNonNullPtr<entity>> Results;
+	VERSE_TAG_RETURN_IF_NULL_TYPE(tag_type, InEntity, Results);
+
 	FForEachEntityHelper::ForEachAncestorEntity(InEntity,
 		[&Results, &tag_type](TNotNull<entity*> AncestorEntity) {
 			if (auto* TagComp = AncestorEntity->GetComponentByType<tag_component>())
