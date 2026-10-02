@@ -150,6 +150,11 @@ void UUIFrameworkButtonWidget::HandleButtonClicked()
 
 void UUIFrameworkButtonWidget::HandleUIActionBindingFired()
 {
+	if (!CanTriggerInputAction())
+	{
+		return;
+	}
+
 	if (!CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread())
 	{
 		OnTriggered.Broadcast();
@@ -171,6 +176,7 @@ void UUIFrameworkButtonWidget::ExecuteTriggeredInput()
 				{
 					if (const UEnhancedPlayerInput* const PlayerInput = EnhancedInputLocalPlayerSubsystem->GetPlayerInput())
 					{
+						check(CanTriggerInputAction());
 						// Confirm that this input action is active before injecting it
 						if (PlayerInput->FindActionInstanceData(TriggeringInputAction.Get()))
 						{
@@ -429,7 +435,7 @@ void FUIFInputPreProcessor::StopTrackingTouch()
 bool UUIFrameworkButtonWidget::HandleTouch()
 {
 	UE_LOGF(LogUIFramework, Verbose, "UUIFrameworkButtonWidget: HandleTouch '%ls' HasIA=%d IAActive=%d", *GetName(), TriggeringInputAction != nullptr, IsTriggeringInputActionActive());
-	if (!TriggeringInputAction || !IsTriggeringInputActionActive())
+	if (!TriggeringInputAction || !IsTriggeringInputActionActive() || !CanTriggerInputAction())
 	{
 		return false;
 	}
@@ -463,6 +469,25 @@ bool UUIFrameworkButtonWidget::IsTriggeringInputActionActive() const
 	return PlayerInput->FindActionInstanceData(TriggeringInputAction.Get()) != nullptr;
 }
 
+bool UUIFrameworkButtonWidget::CanTriggerInputAction() const
+{
+	TSharedPtr<SWidget> Widget = GetCachedWidget();
+	if (!Widget.IsValid())
+	{
+		return false;
+	}
+
+	for (; Widget.IsValid(); Widget = Widget->GetParentWidget())
+	{
+		if (!Widget->IsEnabled())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void UUIFrameworkButtonWidget::HandleEnhancedInputTriggered(const FInputActionValue& Value)
 {
 	if (!Value.IsNonZero())
@@ -470,6 +495,12 @@ void UUIFrameworkButtonWidget::HandleEnhancedInputTriggered(const FInputActionVa
 		// Returning the value to neutral; not a real press
 		return;
 	}
+
+	if (!CanTriggerInputAction())
+	{
+		return;
+	}
+
 	OnTriggered.Broadcast();
 }
 

@@ -70,6 +70,8 @@ private:
 	bool HandleTouch();
 	void HandleEnhancedInputTriggered(const FInputActionValue& Value);
 
+	bool CanTriggerInputAction() const;
+
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
 	TObjectPtr<UInputAction> TriggeringInputAction;
