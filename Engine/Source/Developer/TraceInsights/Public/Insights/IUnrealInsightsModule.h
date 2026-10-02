@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 
 #include "Containers/Array.h"
+#include "Delegates/Delegate.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
@@ -106,6 +107,11 @@ struct FNetworkingProfilerTabs
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+/** Receives the default hint bar and returns the one to show: DefaultHintBar, a replacement, a widget containing it, or SNullWidget::NullWidget. */
+DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnCustomizeHintBar, TSharedRef<SWidget> /*DefaultHintBar*/);
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 /** Configuration for an Insights major tab */
 struct FInsightsMajorTabConfig
 {
@@ -160,6 +166,9 @@ struct FInsightsMajorTabConfig
 
 	/** If true, show the Toggle Debug Info button in the right-side toolbar. */
 	bool bShowDebugInfoButton = true;
+
+	/** Optional. Customizes the hint bar shown between the toolbar and the tabs. */
+	FOnCustomizeHintBar CustomizeHintBar;
 
 	/** Whether the tab is available for selection (i.e. registered with the tab manager) */
 	bool bIsAvailable;

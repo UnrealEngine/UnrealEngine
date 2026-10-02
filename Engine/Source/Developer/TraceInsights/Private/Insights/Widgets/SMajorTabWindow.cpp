@@ -236,6 +236,12 @@ void SMajorTabWindow::Construct(const FArguments& InArgs, const TSharedRef<SDock
 	MenuWidget->SetClipping(EWidgetClipping::ClipToBoundsWithoutIntersecting);
 #endif
 
+	TSharedRef<SWidget> HintBar = CreateHintBar();
+	if (TabConfig.CustomizeHintBar.IsBound())
+	{
+		HintBar = TabConfig.CustomizeHintBar.Execute(HintBar);
+	}
+
 	ChildSlot
 	[
 		SNew(SOverlay)
@@ -268,7 +274,7 @@ void SMajorTabWindow::Construct(const FArguments& InArgs, const TSharedRef<SDock
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreateHintBar()
+				HintBar
 			]
 
 			+ SVerticalBox::Slot()
