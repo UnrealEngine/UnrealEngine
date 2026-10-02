@@ -32,12 +32,18 @@ TValueOrError<bool, FString> IsFunctionAICallable(const TObjectPtr<const UFuncti
 		}
 	}
 
-	static const FName AICallableName(TEXT("AICallable"));
-	if (!Function->HasMetaData(AICallableName) && !IsFunctionAIRuntimeCallable(Function))
+	if (!IsFunctionMarkedAsTool(Function))
 	{
 		return MakeError<FString>(TEXT("is not AICallable or AIRuntimeCallable"));
 	}
 	return MakeValue<bool>(true);
+}
+
+bool IsFunctionMarkedAsTool(const TObjectPtr<const UFunction>& Function)
+{
+	check(Function);
+	static const FName AICallableName(TEXT("AICallable"));
+	return Function->HasMetaData(AICallableName) || IsFunctionAIRuntimeCallable(Function);
 }
 
 bool IsFunctionAIRuntimeCallable(const TObjectPtr<const UFunction>& Function)

@@ -83,3 +83,23 @@ public:
 		return InText;
 	}
 };
+
+/** Fixture toolset whose functions carry no AICallable or AIRuntimeCallable marker. */
+UCLASS(Blueprintable, Hidden)
+class UUnmarkedFunctionsToolset : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(Category = Fake)
+	static FString UnmarkedStaticFunction(const FString& InText)
+	{
+		return InText;
+	}
+
+	UFUNCTION(Category = Fake)
+	FString UnmarkedInstanceFunction(const FString& InText) const
+	{
+		return InText;
+	}
+};

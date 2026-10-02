@@ -46,6 +46,13 @@ public:
 namespace UE::ToolsetRegistry
 {
 #if WITH_METADATA
+	// Whether the function is tagged AICallable or AIRuntimeCallable, i.e. the author opted it in
+	// as a tool. Unmarked functions are not tools and are silently ignored by discovery.
+	UE_API bool IsFunctionMarkedAsTool(const TObjectPtr<const UFunction>& Function);
+
+	// Validates a function that is marked as a tool (see IsFunctionMarkedAsTool). The manifest
+	// baker pre-filters unmarked functions, so it only validates marked ones; calling this
+	// directly on an unmarked function returns an Error.
 	// Returns an Error if the function cannot be added to the tool and lacks the AIIgnore metadata.
 	// Otherwise, returns a Value of whether or not the function can be added to the tool.
 	// AIRuntimeCallable implies AICallable for this check.

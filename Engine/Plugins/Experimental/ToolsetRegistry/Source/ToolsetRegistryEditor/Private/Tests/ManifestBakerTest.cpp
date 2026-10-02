@@ -362,6 +362,25 @@ void FManifestBakerSpec::Define()
 				});
 			});
 
+			Describe(TEXT("a toolset with no marked functions"), [this]()
+			{
+				It(TEXT("is omitted from the manifest without errors"), [this]()
+				{
+					FScopedRegistration UnmarkedRegistration(
+						UUnmarkedFunctionsToolset::StaticClass());
+					const TStrongObjectPtr<UToolsetRegistryManifest> UnmarkedManifest(
+						BakeManifestForPlugin(TestPluginName, GetTransientPackage()));
+					if (!UnmarkedManifest.IsValid())
+					{
+						AddError(TEXT("Manifest missing"));
+						return;
+					}
+					// Toolsets that expose no tools have no manifest entry.
+					TestNull(TEXT("Unmarked toolset entry"), UnmarkedManifest->Toolsets.Find(
+						FName("ToolsetRegistryEditor.UnmarkedFunctionsToolset")));
+				});
+			});
+
 		});
 	});
 

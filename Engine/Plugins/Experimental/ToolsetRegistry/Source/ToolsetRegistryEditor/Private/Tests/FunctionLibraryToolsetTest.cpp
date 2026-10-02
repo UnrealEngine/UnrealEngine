@@ -881,7 +881,7 @@ bool FFunctionLibraryToolsetTestExecuteToolWithBadInput::RunTest(
 	return true;
 }
 
-// Test that a toolset doesn't include non-AICallable non-static methods.
+// Untagged functions are ignored; explicitly marked but invalid tools report errors.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestValidateToolMethods,
 	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ValidateToolMethods",
@@ -891,8 +891,6 @@ bool FFunctionLibraryToolsetTestValidateToolMethods::RunTest(
 	const FString& UnusedParameters)
 {
 	AddExpectedError(TEXT("is not static on a class that does not opt into instance dispatch"),
-		EAutomationExpectedMessageFlags::Contains);
-	AddExpectedError(TEXT("is not AICallable or AIRuntimeCallable and will not be added as a Tool."),
 		EAutomationExpectedMessageFlags::Contains);
 	ToolsetRegistryContainer Container(UFakeToolsetWithInvalidUFunctions::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();

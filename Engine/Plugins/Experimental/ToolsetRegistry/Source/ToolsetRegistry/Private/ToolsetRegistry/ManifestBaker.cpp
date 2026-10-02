@@ -125,6 +125,11 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 	for (TFieldIterator<UFunction> FuncIt(Class, EFieldIterationFlags::None); FuncIt; ++FuncIt)
 	{
 		UFunction* Function = *FuncIt;
+		// Native providers also contain scripting functions that are not tools.
+		if (!IsFunctionMarkedAsTool(Function))
+		{
+			continue;
+		}
 		const TValueOrError<bool, FString> IsCallable =
 			IsFunctionAICallable(Function);
 		if (IsCallable.HasError())
