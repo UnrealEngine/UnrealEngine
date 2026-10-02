@@ -205,32 +205,36 @@ void FMacTextInputMethodSystem::DeactivateContext(const TSharedRef<ITextInputMet
 	FTextInputMethodChangeNotifier* MacNotifier = (FTextInputMethodChangeNotifier*)Notifier.Get();
 	bool bDeactivatedContext = false;
 	const int32 ContextWindowNumber = MacNotifier->GetContextWindowNumber();
-	if (ContextWindowNumber != 0)
+	// The window has no valid number if it wasn't on screen yet when the context was activated : use the context's window directly in that case
+	FCocoaWindow* ContextCocoaWindow = nil;
+	if (ContextWindowNumber <= 0)
 	{
-		bDeactivatedContext = MainThreadReturn(^{
-			FCocoaWindow* CocoaWindow = (FCocoaWindow*)[NSApp windowWithWindowNumber:ContextWindowNumber];
-			if (CocoaWindow)
-			{
-				bool bSuccess = false;
-				if(CocoaWindow && [CocoaWindow openGLView])
-				{
-					NSView* GLView = [CocoaWindow openGLView];
-					if([GLView isKindOfClass:[FCocoaTextView class]])
-					{
-						FCocoaTextView* TextView = (FCocoaTextView*)GLView;
-						[TextView deactivateInputMethod];
-						bSuccess = true;
-					}
-				}
-				return bSuccess;
-			}
-			else
-			{
-				// If the window is no longer open, the context is already inactive (handled by MessageHandler->OnWindowActivationChanged() called in FMacApplication::OnWindowDestroyed())
-				return true;
-			}
-		}, UnrealIMEEventMode);
+		const TSharedPtr<FGenericWindow> GenericWindow = Context->GetWindow();
+		ContextCocoaWindow = GenericWindow.IsValid() ? (FCocoaWindow*)GenericWindow->GetOSWindowHandle() : nil;
 	}
+	bDeactivatedContext = MainThreadReturn(^{
+		FCocoaWindow* CocoaWindow = (ContextWindowNumber > 0) ? (FCocoaWindow*)[NSApp windowWithWindowNumber:ContextWindowNumber] : ContextCocoaWindow;
+		if (CocoaWindow)
+		{
+			bool bSuccess = false;
+			if(CocoaWindow && [CocoaWindow openGLView])
+			{
+				NSView* GLView = [CocoaWindow openGLView];
+				if([GLView isKindOfClass:[FCocoaTextView class]])
+				{
+					FCocoaTextView* TextView = (FCocoaTextView*)GLView;
+					[TextView deactivateInputMethod];
+					bSuccess = true;
+				}
+			}
+			return bSuccess;
+		}
+		else
+		{
+			// If the window is no longer open, the context is already inactive (handled by MessageHandler->OnWindowActivationChanged() called in FMacApplication::OnWindowDestroyed())
+			return true;
+		}
+	}, UnrealIMEEventMode);
 	if(!bDeactivatedContext)
 	{
 		UE_LOGF(LogMacTextInputMethodSystem, Error, "Deactivating a context failed when its window couldn't be found.");
