@@ -6,12 +6,15 @@
 
 #pragma once
 
+#include "Async/Mutex.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/SparseArray.h"
 #include "HAL/CriticalSection.h"
-#include "Misc/ScopeRWLock.h"
 #include "RHIPoolAllocator.h"
 #include "VulkanMemory.h"
+
+#include <atomic>
 
 class FOutputDevice;
 class FVulkanDevice;
@@ -123,6 +126,10 @@ public:
 
 	void Free(VulkanRHI::FVulkanAllocation& InAllocation);
 
+	// Frees a batch in one hold of each lock instead of one per allocation. Every entry must belong to this
+	// allocator; the deferred deletion queue groups a frame's frees by allocator before calling this.
+	void FreeBatch(TArrayView<VulkanRHI::FVulkanAllocation> InAllocations);
+
 	void TickDefrag(FRHIContextArray const& Contexts, uint32 InMaxCopySize, uint32& InOutCopySize);
 
 	bool IsImagePool() const
@@ -197,9 +204,11 @@ private:
 	const FVulkanPoolConfig Config;
 	const uint32 AllocatorIndex;
 
-	FRWLock BlocksLock;
+	UE::FMutex BlocksLock;
 	TSparseArray<FBlock> Blocks;
 
 	// Guarded by CS.
 	TArray<FPendingMove> PendingMoves;
+
+	std::atomic<bool> bHasEmptyPools{ false };
 };

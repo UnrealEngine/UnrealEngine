@@ -9,6 +9,7 @@
 #include "VulkanDevice.h"
 #include "VulkanDynamicRHI.h"
 #include "VulkanLLM.h"
+#include "Async/UniqueLock.h"
 #include "Misc/OutputDevice.h"
 
 extern uint32 GVulkanRHIDeletionFrameNumber;
@@ -208,7 +209,7 @@ FVulkanPoolAllocator::FVulkanPoolAllocator(FVulkanDevice& InDevice, const FVulka
 FVulkanPoolAllocator::~FVulkanPoolAllocator()
 {
 	{
-		FRWScopeLock ScopedLock(BlocksLock, SLT_Write);
+		UE::TUniqueLock ScopedLock(BlocksLock);
 		for (FBlock& Block : Blocks)
 		{
 			delete Block.Data;
@@ -281,7 +282,7 @@ bool FVulkanPoolAllocator::TryAllocate(VulkanRHI::FVulkanAllocation& OutAllocati
 		FBlock NewBlock;
 		NewBlock.Data = Block;
 
-		FRWScopeLock ScopedLock(BlocksLock, SLT_Write);
+		UE::TUniqueLock ScopedLock(BlocksLock);
 		BlockIndex = Blocks.Add(NewBlock);
 		LLM_TRACK_VULKAN_HIGH_LEVEL_ALLOC(Blocks[BlockIndex], InSize);
 	}
@@ -295,41 +296,64 @@ bool FVulkanPoolAllocator::TryAllocate(VulkanRHI::FVulkanAllocation& OutAllocati
 
 void FVulkanPoolAllocator::Free(VulkanRHI::FVulkanAllocation& InAllocation)
 {
-	check(InAllocation.bPoolAllocated);
-	check(InAllocation.AllocatorIndex == AllocatorIndex);
+	FreeBatch(MakeArrayView(&InAllocation, 1));
+}
 
-	FRHIPoolAllocationData* AllocationData = nullptr;
+void FVulkanPoolAllocator::FreeBatch(TArrayView<VulkanRHI::FVulkanAllocation> InAllocations)
+{
+	TArray<FRHIPoolAllocationData*, TInlineAllocator<64>> Nodes;
+	Nodes.Reserve(InAllocations.Num());
+
 	{
-		FRWScopeLock ScopedLock(BlocksLock, SLT_Write);
+		UE::TUniqueLock ScopedLock(BlocksLock);
 
-		FBlock& Block = Blocks[InAllocation.AllocationIndex];
-		LLM_TRACK_VULKAN_HIGH_LEVEL_FREE(Block);
-		AllocationData = Block.Data;
+		for (const VulkanRHI::FVulkanAllocation& Allocation : InAllocations)
+		{
+			check(Allocation.bPoolAllocated);
+			check(Allocation.AllocatorIndex == AllocatorIndex);
 
-		Blocks.RemoveAt(InAllocation.AllocationIndex);
-	}
+			FBlock& Block = Blocks[Allocation.AllocationIndex];
+			LLM_TRACK_VULKAN_HIGH_LEVEL_FREE(Block);
+			LLM_TRACK_VULKAN_SPARE_MEMORY_GPU((int64)Allocation.Size);
+			check(Block.Data);
+			Nodes.Add(Block.Data);
 
-	check(AllocationData);
-
-	// A block still locked here is the destination of a defrag copy the GPU has not finished. Handing
-	// its range back now would recycle memory that is still being written, so let the copy's fence
-	// release it instead - which also takes over deleting the node.
-	if (AllocationData->IsLocked() && ConvertPendingMoveToDeallocate(AllocationData))
-	{
-		LLM_TRACK_VULKAN_SPARE_MEMORY_GPU((int64)InAllocation.Size);
-		return;
+			Blocks.RemoveAt(Allocation.AllocationIndex);
+		}
 	}
 
 	{
 		FScopeLock PoolLock(&CS);
-		FRHIPoolAllocationData ReleasedData;
-		ReleasedData.MoveFrom(*AllocationData, true /*InLocked*/);
-		DeallocateInternal(ReleasedData);
+
+		for (FRHIPoolAllocationData*& Node : Nodes)
+		{
+			check(Node);
+
+			// A block still locked here is the destination of a defrag copy the GPU has not finished. Handing
+			// its range back now would recycle memory that is still being written, so let the copy's fence
+			// release it instead - which also takes over deleting the node.
+			if (Node->IsLocked() && ConvertPendingMoveToDeallocate(Node))
+			{
+				Node = nullptr;
+				continue;
+			}
+
+			const int16 PoolIndex = Node->GetPoolIndex();
+			FRHIPoolAllocationData ReleasedData;
+			ReleasedData.MoveFrom(*Node, true /*InLocked*/);
+			DeallocateInternal(ReleasedData);
+
+			if (Pools[PoolIndex]->IsEmpty())
+			{
+				bHasEmptyPools.store(true, std::memory_order_relaxed);
+			}
+		}
 	}
 
-	delete AllocationData;
-
-	LLM_TRACK_VULKAN_SPARE_MEMORY_GPU((int64)InAllocation.Size);
+	for (FRHIPoolAllocationData* Node : Nodes)
+	{
+		delete Node;
+	}
 }
 
 bool FVulkanPoolAllocator::ConvertPendingMoveToDeallocate(const FRHIPoolAllocationData* InBlock)
@@ -354,7 +378,7 @@ void FVulkanPoolAllocator::SetAllocationOwner(const VulkanRHI::FVulkanAllocation
 	check(InAllocation.AllocatorIndex == AllocatorIndex);
 	check(InOwner != nullptr);
 
-	FRWScopeLock ScopedLock(BlocksLock, SLT_ReadOnly);
+	UE::TUniqueLock ScopedLock(BlocksLock);
 	Blocks[InAllocation.AllocationIndex].Data->SetOwner(InOwner);
 }
 
@@ -364,7 +388,7 @@ void FVulkanPoolAllocator::TransferAllocationOwner(const VulkanRHI::FVulkanAlloc
 	check(InAllocation.AllocatorIndex == AllocatorIndex);
 	check(InNewOwner != nullptr);
 
-	FRWScopeLock ScopedLock(BlocksLock, SLT_ReadOnly);
+	UE::TUniqueLock ScopedLock(BlocksLock);
 	FRHIPoolAllocationData* AllocationData = Blocks[InAllocation.AllocationIndex].Data;
 	if (AllocationData->GetOwner() != nullptr)
 	{
@@ -381,7 +405,7 @@ void FVulkanPoolAllocator::ClearAllocationOwner(const VulkanRHI::FVulkanAllocati
 	check(InAllocation.bPoolAllocated);
 	check(InAllocation.AllocatorIndex == AllocatorIndex);
 
-	FRWScopeLock ScopedLock(BlocksLock, SLT_ReadOnly);
+	UE::TUniqueLock ScopedLock(BlocksLock);
 
 	FRHIPoolAllocationData* AllocationData = Blocks[InAllocation.AllocationIndex].Data;
 	if (AllocationData->GetOwner() != nullptr)
@@ -397,7 +421,7 @@ FVulkanMemoryPool& FVulkanPoolAllocator::GetPool(const VulkanRHI::FVulkanAllocat
 
 	int16 PoolIndex = FRHIMemoryPool::InvalidPoolIndex;
 	{
-		FRWScopeLock ScopedLock(BlocksLock, SLT_ReadOnly);
+		UE::TUniqueLock ScopedLock(BlocksLock);
 		PoolIndex = Blocks[InAllocation.AllocationIndex].Data->GetPoolIndex();
 	}
 
@@ -434,6 +458,10 @@ FRHIMemoryPool* FVulkanPoolAllocator::CreateNewPool(int16 InPoolIndex, uint32 In
 		UE_LOGF(LogVulkanRHI, Warning, "Failed to create a %llu byte Vulkan memory pool for memory type %u; falling back to the legacy resource heaps.",
 			NewPoolSize, Config.MemoryTypeIndex);
 	}
+
+	// A new pool starts empty, and one without memory is only ever retired by ReleaseEmptyPools, so it has
+	// to be looked at either way.
+	bHasEmptyPools.store(true, std::memory_order_relaxed);
 
 	return NewPool;
 }
@@ -571,14 +599,24 @@ void FVulkanPoolAllocator::TickDefrag(FRHIContextArray const& Contexts, uint32 I
 					Move.MovedBlock->Unlock();
 				}
 			}
+
+			bHasEmptyPools.store(true, std::memory_order_relaxed);
 		});
 }
 
 void FVulkanPoolAllocator::ReleaseEmptyPools(uint32 InFrameLag, bool bForceFree)
 {
+	// Nothing can have become releasable unless a pool was created or a free emptied one, so most frames
+	// skip the walk - and the lock - entirely.
+	if (!bForceFree && !bHasEmptyPools.load(std::memory_order_relaxed))
+	{
+		return;
+	}
+
 	TArray<FVulkanMemoryPool*, TInlineAllocator<4>> PoolsToRelease;
 	{
 		FScopeLock ScopedLock(&CS);
+		bool bEmptyPoolsRemain = false;
 
 		for (int32 PoolIndex = 0; PoolIndex < Pools.Num(); ++PoolIndex)
 		{
@@ -606,6 +644,9 @@ void FVulkanPoolAllocator::ReleaseEmptyPools(uint32 InFrameLag, bool bForceFree)
 				{
 					bRelease = (Pool->GetFrameEmptied() + InFrameLag < GVulkanRHIDeletionFrameNumber);
 				}
+
+				// Still ageing, so it needs another look next frame.
+				bEmptyPoolsRemain |= !bRelease;
 			}
 
 			if (bRelease)
@@ -617,6 +658,8 @@ void FVulkanPoolAllocator::ReleaseEmptyPools(uint32 InFrameLag, bool bForceFree)
 				Pools[PoolIndex] = nullptr;
 			}
 		}
+
+		bHasEmptyPools.store(bEmptyPoolsRemain, std::memory_order_relaxed);
 	}
 
 	for (FVulkanMemoryPool* Pool : PoolsToRelease)
@@ -672,7 +715,7 @@ void FVulkanPoolAllocator::GetMemoryDump(VulkanRHI::FResourceHeapStats& OutStats
 
 	int32 LiveBlockCount = 0;
 	{
-		FRWScopeLock ScopedLock(BlocksLock, SLT_ReadOnly);
+		UE::TUniqueLock ScopedLock(BlocksLock);
 		LiveBlockCount = Blocks.Num();
 	}
 

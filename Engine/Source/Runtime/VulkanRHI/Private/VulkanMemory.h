@@ -6,6 +6,7 @@
 
 #pragma once 
 
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Misc/ScopeRWLock.h"
 #include "RHIPoolAllocator.h"
@@ -809,6 +810,10 @@ namespace VulkanRHI
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 		void DumpPoolAllocators(FOutputDevice& Ar);
 #endif
+
+		// Frees pooled allocations grouped by allocator, so each allocator takes its locks once per group.
+		// Entries are cleared on return. Used by the deferred deletion queue for a frame's worth of frees.
+		void FreePoolAllocations(TArrayView<FVulkanAllocation> InAllocations);
 
 	protected:
 

@@ -14,6 +14,7 @@
 #include "VulkanLLM.h"
 #include "VulkanDescriptorSets.h"
 #include "VulkanBindlessDescriptorManager.h"
+#include "Algo/Sort.h"
 #include "Containers/SortedMap.h"
 
 #if PLATFORM_WINDOWS
@@ -2225,6 +2226,39 @@ namespace VulkanRHI
 
 		IncMetaStats(InMetaType, OutAllocation.Size);
 		return true;
+	}
+
+	void FMemoryManager::FreePoolAllocations(TArrayView<FVulkanAllocation> InAllocations)
+	{
+		Algo::SortBy(InAllocations, [](const FVulkanAllocation& Allocation) { return Allocation.AllocatorIndex; });
+
+		int32 RunStart = 0;
+		while (RunStart < InAllocations.Num())
+		{
+			const uint16 RunAllocatorIndex = InAllocations[RunStart].AllocatorIndex;
+			int32 RunEnd = RunStart + 1;
+			while (RunEnd < InAllocations.Num() && InAllocations[RunEnd].AllocatorIndex == RunAllocatorIndex)
+			{
+				++RunEnd;
+			}
+
+			TArrayView<FVulkanAllocation> Run = InAllocations.Slice(RunStart, RunEnd - RunStart);
+			for (const FVulkanAllocation& Allocation : Run)
+			{
+				check(Allocation.bPoolAllocated);
+				DecMetaStats(Allocation.MetaType, Allocation.Size);
+			}
+
+			GetPoolAllocator(RunAllocatorIndex).FreeBatch(Run);
+
+			for (FVulkanAllocation& Allocation : Run)
+			{
+				FMemory::Memzero(&Allocation, sizeof(Allocation));
+				Allocation.Type = EVulkanAllocationEmpty;
+			}
+
+			RunStart = RunEnd;
+		}
 	}
 
 	void FMemoryManager::SetPoolAllocationOwner(const FVulkanAllocation& InAllocation, FRHIPoolResource* InOwner)
@@ -4739,6 +4773,10 @@ void FVulkanDeferredDeletionQueue::ReleaseResourcesImmediately(const TArray<FEnt
 {
 	VkDevice DeviceHandle = Device.GetHandle();
 
+	// Pooled allocations are gathered and freed per allocator after the loop, so a frame's worth of frees
+	// takes each allocator's locks once instead of once per allocation.
+	TArray<VulkanRHI::FVulkanAllocation, TInlineAllocator<64>> PoolAllocationsToFree;
+
 	for (const FEntry& Entry : InEntries)
 	{
 		switch (Entry.StructureType)
@@ -4762,7 +4800,15 @@ void FVulkanDeferredDeletionQueue::ReleaseResourcesImmediately(const TArray<FEnt
 		{
 			VulkanRHI::FVulkanAllocation Allocation = Entry.Allocation;
 			Allocation.Own();
-			Device.GetMemoryManager().FreeVulkanAllocation(Allocation, VulkanRHI::EVulkanFreeFlag_DontDefer);
+			if (Allocation.bPoolAllocated)
+			{
+				PoolAllocationsToFree.Add(Allocation);
+				Allocation.Disown();
+			}
+			else
+			{
+				Device.GetMemoryManager().FreeVulkanAllocation(Allocation, VulkanRHI::EVulkanFreeFlag_DontDefer);
+			}
 			break;
 		}
 		case EType::DeviceMemoryAllocation:
@@ -4795,6 +4841,11 @@ void FVulkanDeferredDeletionQueue::ReleaseResourcesImmediately(const TArray<FEnt
 			check(0);
 			break;
 		}
+	}
+
+	if (PoolAllocationsToFree.Num() > 0)
+	{
+		Device.GetMemoryManager().FreePoolAllocations(PoolAllocationsToFree);
 	}
 }
 
