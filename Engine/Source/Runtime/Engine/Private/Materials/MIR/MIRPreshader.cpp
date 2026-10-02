@@ -1066,12 +1066,12 @@ static FFirstUseRanks ComputeFirstUseRanks(FPreshaderEmitter const* Preshader, M
 			continue;
 		}
 
-		while (MIR::FValue const* NextTarget = Preshader->ValueInfos[Target->Analysis_PreshaderOffset].Alias)
+		int32 TargetIndex = Target->Analysis_PreshaderOffset;
+		while (MIR::FValue const* NextTarget = Preshader->ValueInfos[TargetIndex].Alias)
 		{
-			Target = NextTarget;
+			TargetIndex = NextTarget->Analysis_PreshaderOffset;
 		}
 
-		const int32 TargetIndex = Target->Analysis_PreshaderOffset;
 		for (int32 StageIndex = 0; StageIndex < MIR::NumStages; StageIndex++)
 		{
 			const uint32 AliasRank = Ranks.Rank[StageIndex][PreshaderIndex];
