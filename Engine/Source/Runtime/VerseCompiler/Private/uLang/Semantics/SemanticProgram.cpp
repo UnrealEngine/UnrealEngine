@@ -96,7 +96,8 @@ SAccessLevel CModule::GetDefaultDefinitionAccessLevel() const
     {
         if (const CAstPackage* Package = Part->GetPackage())
         {
-            if (Package->_bTreatModulesAsImplicit && Package->_bEnableAssetRedirectorReflection)
+            if (Package->_bTreatModulesAsImplicit &&
+                VerseFN::UploadedAtFNVersion::AssetModulesDefaultToProjectScope(Package->_UploadedAtFNVersion))
             {
                 switch (Package->_DefaultAssetAccessSpecifier)
                 {

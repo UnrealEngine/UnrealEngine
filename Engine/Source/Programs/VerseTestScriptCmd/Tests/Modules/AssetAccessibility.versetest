@@ -43,7 +43,7 @@ assert_valid:
 
 # Reflected modules do not cause ambiguity errors when asset redirector reflection is disabled:
 assert_valid:
-    vpackage(SomeProject, /SomeProject.com/Foo, ?PackageType:=Assets, ?Scope:=InternalUser):
+    vpackage(SomeProject, /SomeProject.com/Foo, ?PackageType:=Assets, ?Scope:=InternalUser, ?UploadedAtFNVersion:=4299):
         snippet:
             Assets := module:
                 Prefabs := module:

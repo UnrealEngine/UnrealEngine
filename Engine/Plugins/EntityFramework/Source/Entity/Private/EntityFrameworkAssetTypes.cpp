@@ -261,7 +261,7 @@ struct EntityPrefabAssetReflection : public ::Verse::AssetReflection::FOverrideI
 		uLang::CUTF8String SuperClassString = "entity";
 		FSuperClassVerseInfo SuperClassInfo;
 		bool bHasSuperClassOverride = false;
-		if (bEnableVerseEntityPrefabSuperClassReflection && VerseFN::UploadedAtFNVersion::ReflectEntityPrefabSuperClass(Input.VerseUploadedAtFNVersion))
+		if (bEnableVerseEntityPrefabSuperClassReflection && VerseFN::UploadedAtFNVersion::AssetModulesDefaultToProjectScope(Input.VerseUploadedAtFNVersion))
 		{
 			FString ParentClassPath;
 			if (Input.Asset.Data.GetTagValue(FBlueprintTags::ParentClassPath, ParentClassPath))
