@@ -22,7 +22,7 @@
 #define UE_API PCG_API
 
 class FPrimitiveSceneProxy;
-class UPCGComponent;
+class IPCGGraphExecutionSource;
 class UPCGManagedProceduralISMComponent;
 struct FInstancedStaticMeshSceneProxyDesc;
 struct FPCGContext;
@@ -262,7 +262,8 @@ protected:
 
 namespace PCGManagedProceduralISMComponent
 {
-	UPCGManagedProceduralISMComponent* GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, FPCGProceduralISMCBuilderParameters&& InParams, FPCGContext* OptionalContext = nullptr);
+	/** Reuses or creates the managed component on the target actor, registered as a resource of the execution source. Returns null when the source has no managed resource container. */
+	UPCGManagedProceduralISMComponent* GetOrCreateManagedProceduralISMC(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, uint64 InSettingsUID, FPCGProceduralISMCBuilderParameters&& InParams, FPCGContext* OptionalContext = nullptr);
 }
 
 #undef UE_API

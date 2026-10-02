@@ -19,7 +19,7 @@
 
 class FPrimitiveSceneProxy;
 class FStreamingTextureLevelContext;
-class UPCGComponent;
+class IPCGGraphExecutionSource;
 class UTransformProviderData;
 struct FInstancedSkinnedMeshSceneProxyDesc;
 struct FPCGContext;
@@ -220,5 +220,6 @@ protected:
 
 namespace PCGManagedProceduralISKMComponent
 {
-	UPCGManagedProceduralISKMComponent* GetOrCreateManagedProceduralISKMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, FPCGProceduralISKMCBuilderParameters&& InParams, FPCGContext* OptionalContext = nullptr);
+	/** Reuses or creates the managed component on the target actor, registered as a resource of the execution source. Returns null when the source has no managed resource container. */
+	UPCGManagedProceduralISKMComponent* GetOrCreateManagedProceduralISKMC(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, uint64 InSettingsUID, FPCGProceduralISKMCBuilderParameters&& InParams, FPCGContext* OptionalContext = nullptr);
 }

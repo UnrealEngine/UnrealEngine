@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGModule.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGSubsystem.h"
 #include "Helpers/PCGHelpers.h"
 #include "MeshSelectors/PCGISMDescriptor.h"
@@ -80,9 +81,17 @@ namespace PCGProceduralISMComponentPrivate
 #endif // WITH_EDITOR
 }
 
-UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, FPCGProceduralISMCBuilderParameters&& InParams, FPCGContext* OptionalContext)
+UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, uint64 InSettingsUID, FPCGProceduralISMCBuilderParameters&& InParams, FPCGContext* OptionalContext)
 {
-	check(InTargetActor && InSourceComponent);
+	check(InTargetActor && InExecutionSource);
+
+	UObject* ExecutionSourceObject = CastChecked<UObject>(InExecutionSource);
+
+	FPCGManagedResourceContainerHelper ContainerHelper(InExecutionSource);
+	if (!ContainerHelper.IsValid())
+	{
+		return nullptr;
+	}
 
 	const UStaticMesh* StaticMesh = InParams.Descriptor.StaticMesh.Get();
 	if (!ensure(StaticMesh))
@@ -97,7 +106,7 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedISMC::FindMatchingMISMC);
 		UPCGManagedProceduralISMComponent* MatchingResource = nullptr;
-		InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, InSettingsUID](UPCGManagedResource* InResource)
+		ContainerHelper.ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, InSettingsUID](UPCGManagedResource* InResource)
 		{
 			// Early out if already found a match
 			if (MatchingResource)
@@ -135,7 +144,7 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 			{
 				ISMC->ComponentTags = Descriptor.ComponentTags;
 				ISMC->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
-				ISMC->ComponentTags.AddUnique(InSourceComponent->GetFName());
+				ISMC->ComponentTags.AddUnique(ExecutionSourceObject->GetFName());
 			}
 
 			return MatchingResource;
@@ -161,7 +170,7 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 	ISMC->SetCustomPrimitiveDataFloatArray(0, InParams.CustomPrimitiveData);
 
 	// Create managed resource on source component
-	UPCGManagedProceduralISMComponent* Resource = NewObject<UPCGManagedProceduralISMComponent>(InSourceComponent);
+	UPCGManagedProceduralISMComponent* Resource = NewObject<UPCGManagedProceduralISMComponent>(ExecutionSourceObject);
 	Resource->SetComponent(ISMC);
 	Resource->SetDescriptor(MoveTemp(Descriptor));
 	if (InTargetActor->GetRootComponent())
@@ -170,10 +179,10 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 	}
 
 	Resource->SetSettingsUID(InSettingsUID);
-	InSourceComponent->AddToManagedResources(Resource);
+	ContainerHelper.AddManagedResource(Resource);
 
 	ISMC->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
-	ISMC->ComponentTags.AddUnique(InSourceComponent->GetFName());
+	ISMC->ComponentTags.AddUnique(ExecutionSourceObject->GetFName());
 
 	return Resource;
 }
@@ -490,7 +499,7 @@ void UPCGProceduralISMComponent::OnRenderStateDirty(UActorComponent& InComponent
 	}
 
 	// Helper that returns true if the given PCG component is managing this PISMC.
-	auto PCGComponentManagesThisPISMC = [this](UPCGComponent* InComponent) -> bool
+	auto PCGComponentManagesThisPISMC = [this](UPCGComponentBase* InComponent) -> bool
 	{
 		bool bManagesThis = false;
 
@@ -513,7 +522,7 @@ void UPCGProceduralISMComponent::OnRenderStateDirty(UActorComponent& InComponent
 	};
 
 	Subsystem->RefreshAllComponentsFiltered(
-		[this, Subsystem, &PCGComponentManagesThisPISMC](UPCGComponent* InComponent) -> bool
+		[this, Subsystem, &PCGComponentManagesThisPISMC](UPCGComponentBase* InComponent) -> bool
 		{
 			// If the original component manages this PISMC, request a refresh of it and we're done. If it has local components they will also be refreshed.
 			if (PCGComponentManagesThisPISMC(InComponent))
@@ -521,13 +530,14 @@ void UPCGProceduralISMComponent::OnRenderStateDirty(UActorComponent& InComponent
 				return true;
 			}
 
-			// A local component of the original component might manage this, so check those.
+			// A local component of the original component might manage this, so check those. Only the legacy component has local components.
 			bool bManagesThis = false;
 
-			if (InComponent->bIsComponentPartitioned)
+			UPCGComponent* LegacyComponent = Cast<UPCGComponent>(InComponent);
+			if (LegacyComponent && LegacyComponent->bIsComponentPartitioned)
 			{
 				Subsystem->ForAllRegisteredLocalComponents(
-					InComponent,
+					LegacyComponent,
 					[this, &bManagesThis, &PCGComponentManagesThisPISMC](UPCGComponent* InComponent)
 					{
 						if (!bManagesThis)

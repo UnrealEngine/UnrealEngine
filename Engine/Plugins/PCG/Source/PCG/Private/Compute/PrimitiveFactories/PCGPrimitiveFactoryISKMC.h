@@ -7,5 +7,5 @@
 class FPCGPrimitiveFactoryISKMC : public FPCGPrimitiveFactoryComponentBase
 {
 protected:
-	[[nodiscard]] virtual UPrimitiveComponent* CreateComponent(UPCGComponent* InSourceComponent, FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes, FBox& OutMeshBounds) override;
+	[[nodiscard]] virtual UPrimitiveComponent* CreateComponent(IPCGGraphExecutionSource* InExecutionSource, FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes, FBox& OutMeshBounds) override;
 };

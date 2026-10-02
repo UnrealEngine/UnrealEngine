@@ -2,9 +2,9 @@
 
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryComponentBase.h"
 
-#include "PCGComponent.h"
-#include "PCGComponentExecutionState.h"
 #include "PCGContext.h"
+#include "PCGGraphExecutionStateInterface.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGModule.h"
 #include "Compute/PCGComputeCommon.h"
 
@@ -90,14 +90,15 @@ void FPCGPrimitiveFactoryComponentBase::Initialize(FParameters&& InParameters)
 
 bool FPCGPrimitiveFactoryComponentBase::Create(FPCGContext* InContext)
 {
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-	if (!SourceComponent)
+	IPCGGraphExecutionSource* ExecutionSource = InContext->ExecutionSource.Get();
+	if (!ExecutionSource)
 	{
-		if (InContext->ExecutionSource.IsValid())
-		{
-			UE_LOGF(LogPCG, Error, "Component primitive factories currently require a PCG component execution source.");
-		}
+		return true;
+	}
 
+	if (!FPCGManagedResourceConstContainerHelper(ExecutionSource).IsValid())
+	{
+		UE_LOGF(LogPCG, Error, "Component primitive factories require an execution source that owns managed resources.");
 		return true;
 	}
 
@@ -108,10 +109,10 @@ bool FPCGPrimitiveFactoryComponentBase::Create(FPCGContext* InContext)
 		FPCGPrimitiveSpawnInfo& PrimitiveInfo = PrimitiveInfos[NumPrimitivesProcessed];
 
 		TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> Hashes;
-		PopulateHashesAndTightenBounds(PrimitiveInfo, SourceComponent->GetExecutionState().GetBounds(), Hashes);
+		PopulateHashesAndTightenBounds(PrimitiveInfo, ExecutionSource->GetExecutionState().GetBounds(), Hashes);
 
 		FBox BoundingBox(ForceInit);
-		if (UPrimitiveComponent* Component = CreateComponent(SourceComponent, PrimitiveInfo, MoveTemp(Hashes), BoundingBox))
+		if (UPrimitiveComponent* Component = CreateComponent(ExecutionSource, PrimitiveInfo, MoveTemp(Hashes), BoundingBox))
 		{
 			Components.Add(Component);
 			MeshBounds.Add(MoveTemp(BoundingBox));

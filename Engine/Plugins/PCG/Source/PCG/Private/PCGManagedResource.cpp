@@ -278,8 +278,13 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 
 	PCGGeneratedResourcesLogging::LogManagedActorsRelease(this, GeneratedActorsArray, bHardRelease, /*bOnlyMarkedForCleanup=*/false);
 
-	// Cleanup recursively
-	TInlineComponentArray<UPCGComponent*, 1> ComponentsToCleanup;
+	// Cleanup recursively. It is more complicated to handle a non-immediate cleanup when doing it recursively in the managed actors, so do it all immediate.
+	IPCGGraphExecutionState::FCleanupParams NestedCleanupParams;
+	NestedCleanupParams.bImmediate = true;
+	NestedCleanupParams.bReleaseManagedResources = bHardRelease;
+	NestedCleanupParams.bCleanupLocalSources = false;
+
+	TInlineComponentArray<UPCGComponentBase*, 1> ComponentsToCleanup;
 
 	for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
 	{
@@ -287,11 +292,9 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 		{
 			GeneratedActor.Get()->GetComponents(ComponentsToCleanup);
 
-			for (UPCGComponent* Component : ComponentsToCleanup)
+			for (UPCGComponentBase* Component : ComponentsToCleanup)
 			{
-				// It is more complicated to handled a non-immediate cleanup when doing it recursively in the managed actors.
-				// Do it all immediate then.
-				Component->CleanupLocalImmediate(/*bRemoveComponents=*/bHardRelease);
+				Component->GetExecutionState().Cleanup(NestedCleanupParams);
 			}
 
 			ComponentsToCleanup.Reset();

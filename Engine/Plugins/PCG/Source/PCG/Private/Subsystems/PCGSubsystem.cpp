@@ -1159,12 +1159,12 @@ void UPCGSubsystem::ResumeRuntimeGeneration()
 }
 
 #if WITH_EDITOR
-void UPCGSubsystem::RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponent*)>& ComponentFilter, EPCGChangeType ChangeType)
+void UPCGSubsystem::RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponentBase*)>& ComponentFilter, EPCGChangeType ChangeType)
 {
 	// @todo_pcg: support execution source
 	for (IPCGGraphExecutionSource* ExecutionSource : GetAllRegisteredExecutionSources())
 	{
-		if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
+		if (UPCGComponentBase* Component = Cast<UPCGComponentBase>(ExecutionSource))
 		{
 			if (ComponentFilter(Component))
 			{

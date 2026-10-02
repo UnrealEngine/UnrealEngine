@@ -2,7 +2,7 @@
 
 #include "Utils/PCGNodeVisualLogs.h"
 
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGModule.h"
 
 #include "Algo/Find.h"
@@ -198,7 +198,7 @@ FText FPCGNodeVisualLogs::GetSummaryTextWithSources(const FPCGPerNodeVisualLogs&
 		if (InExecutionSources)
 		{
 			const IPCGGraphExecutionSource* ExecutionSource = (*InExecutionSources)[LogIndex];
-			const UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource);
+			const UPCGComponentBase* Component = Cast<UPCGComponentBase>(ExecutionSource);
 
 			FText SourceName;
 			// Backward compat

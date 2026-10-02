@@ -2,8 +2,8 @@
 
 #include "PCGLandscapeDataInterface.h"
 
-#include "PCGComponent.h"
 #include "PCGData.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "Compute/PCGDataBinding.h"
 #include "Data/PCGLandscapeData.h"
 
@@ -295,10 +295,9 @@ void UPCGLandscapeDataProvider::Initialize(const UComputeDataInterface* InDataIn
 
 	const UWorld* World = ExecutionSource->GetExecutionState().GetWorld();
 	const FBox ComponentBounds = ExecutionSource->GetExecutionState().GetBounds();
-	const UPCGComponent* SourceComponent = Cast<UPCGComponent>(ExecutionSource);
 
 	// Sampling of virtual textures is not supported outside of runtime generation at this time, because the RuntimeGenScheduler is responsible for priming the virtual textures.
-	const bool bCanSampleVirtualTextures = SourceComponent && SourceComponent->IsManagedByRuntimeGenSystem() && PCGLandscapeDataInterface::CVarEnableLandscapeVTSampling.GetValueOnAnyThread();
+	const bool bCanSampleVirtualTextures = ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem() && PCGLandscapeDataInterface::CVarEnableLandscapeVTSampling.GetValueOnAnyThread();
 
 	auto TestLandscape = [World, &ComponentBounds](const ALandscape* InLandscape)
 	{

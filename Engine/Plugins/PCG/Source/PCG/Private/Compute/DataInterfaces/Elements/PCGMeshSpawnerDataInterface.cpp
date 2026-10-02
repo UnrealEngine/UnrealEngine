@@ -746,7 +746,7 @@ bool UPCGMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* 
 
 		if (NumPrimitivesSetup > 0)
 		{
-			if (UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get()))
+			if (UPCGComponentBase* SourceComponent = Cast<UPCGComponentBase>(Context->ExecutionSource.Get()))
 			{
 				SourceComponent->NotifyProceduralInstancesInUse();
 			}

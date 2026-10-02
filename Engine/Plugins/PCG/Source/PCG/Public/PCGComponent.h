@@ -256,12 +256,6 @@ public:
 	/** Allows executing runtime PCG graphs without partition actors and local PCG components. */
 	UE_API bool UseActorComponentlessGeneration() const;
 
-	/** Called during execution if one or more procedural ISM components are in use. */
-	void NotifyProceduralInstancesInUse() { bProceduralInstancesInUse = true; }
-
-	/** Whether this component created one or more procedural ISM components when last generated. */
-	bool AreProceduralInstancesInUse() const { return bProceduralInstancesInUse; }
-
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayPriority = 100))
 	bool bActivated = true;
 
@@ -575,10 +569,6 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Transient, Category = Debug, meta = (EditCondition = false, EditConditionHides))
 	bool bIsComponentLocal = false;
-
-	/** Whether procedural ISM components were used/generated in the last execution. */
-	UPROPERTY()
-	bool bProceduralInstancesInUse = false;
 
 	/** Manual override for the enabling actor componentless generation. */
 	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))

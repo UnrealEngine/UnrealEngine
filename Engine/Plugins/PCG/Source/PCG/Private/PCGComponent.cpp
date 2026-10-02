@@ -281,7 +281,7 @@ bool UPCGComponent::ShouldGenerate(bool bForce, EPCGComponentGenerationTrigger R
 #endif
 
 	// Always generate if procedural ISMs are being used, because the instance data is not persistent, and is currently lost regularly when the GPU Scene is flushed.
-	if (bProceduralInstancesInUse)
+	if (AreProceduralInstancesInUse())
 	{
 		return true;
 	}
@@ -447,8 +447,7 @@ FPCGTaskId UPCGComponent::ScheduleGenerationTasks(bool bForce, uint32 Grid, cons
 	LocalChangedBounds = FBox(EForceInit::ForceInit);
 #endif // WITH_EDITOR
 
-	// Clear prior to generation.
-	bProceduralInstancesInUse = false;
+	ClearProceduralInstancesInUse();
 
 	const FPCGTaskId GenerationTask = GetSubsystem()->ScheduleComponent(this, Grid, bForce, InDependencies);
 
@@ -1371,7 +1370,7 @@ void UPCGComponent::BeginPlay()
 #endif
 
 	// Procedural instances are never persisted so always require generation.
-	const bool bAlreadyGenerated = bGenerated && !bProceduralInstancesInUse;
+	const bool bAlreadyGenerated = bGenerated && !AreProceduralInstancesInUse();
 
 	// Either this is the original component and it is non-null or this is a local component and we need the original component to be loaded to trigger a generation
 	UPCGComponent* OriginalComponent = GetOriginalComponent();

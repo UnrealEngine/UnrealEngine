@@ -12,7 +12,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class AActor;
-class UPCGComponent;
+class IPCGGraphExecutionSource;
 class UPrimitiveComponent;
 struct FPCGContext;
 
@@ -46,7 +46,7 @@ public:
 
 protected:
 	/** Creates or reuses one managed component and installs its spatial hashes. Returns null on failure; otherwise fills OutMeshBounds with the mesh-local bounds. */
-	[[nodiscard]] virtual UPrimitiveComponent* CreateComponent(UPCGComponent* InSourceComponent, FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes, FBox& OutMeshBounds) = 0;
+	[[nodiscard]] virtual UPrimitiveComponent* CreateComponent(IPCGGraphExecutionSource* InExecutionSource, FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes, FBox& OutMeshBounds) = 0;
 
 	TArray<FPCGPrimitiveSpawnInfo> PrimitiveInfos;
 	FPCGPackedCustomData CustomPrimitiveData;

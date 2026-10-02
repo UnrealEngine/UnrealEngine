@@ -8,7 +8,7 @@
 
 #include "InstanceDataSceneProxy.h"
 
-UPrimitiveComponent* FPCGPrimitiveFactoryPISMC::CreateComponent(UPCGComponent* InSourceComponent, FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes, FBox& OutMeshBounds)
+UPrimitiveComponent* FPCGPrimitiveFactoryPISMC::CreateComponent(IPCGGraphExecutionSource* InExecutionSource, FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes, FBox& OutMeshBounds)
 {
 	const FPCGStaticMeshDescriptorWrapper* Wrapper = InOutPrimitiveInfo.DescriptorWrapper.GetPtr<FPCGStaticMeshDescriptorWrapper>();
 	if (!ensure(Wrapper))
@@ -30,7 +30,7 @@ UPrimitiveComponent* FPCGPrimitiveFactoryPISMC::CreateComponent(UPCGComponent* I
 		.bAllowDescriptorChanges = false,
 	};
 
-	UPCGManagedProceduralISMComponent* ManagedComponent = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, InSourceComponent, /*InSettingsUID=*/0, MoveTemp(Params));
+	UPCGManagedProceduralISMComponent* ManagedComponent = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, InExecutionSource, /*InSettingsUID=*/0, MoveTemp(Params));
 	if (ManagedComponent)
 	{
 		UPCGProceduralISMComponent* PISMC = ManagedComponent->GetComponent();

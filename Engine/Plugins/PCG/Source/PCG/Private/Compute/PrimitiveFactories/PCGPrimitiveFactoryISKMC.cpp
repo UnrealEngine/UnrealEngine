@@ -8,7 +8,7 @@
 
 #include "InstanceDataSceneProxy.h"
 
-UPrimitiveComponent* FPCGPrimitiveFactoryISKMC::CreateComponent(UPCGComponent* InSourceComponent, FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes, FBox& OutMeshBounds)
+UPrimitiveComponent* FPCGPrimitiveFactoryISKMC::CreateComponent(IPCGGraphExecutionSource* InExecutionSource, FPCGPrimitiveSpawnInfo& InOutPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes, FBox& OutMeshBounds)
 {
 	const FPCGSkinnedMeshDescriptorWrapper* Wrapper = InOutPrimitiveInfo.DescriptorWrapper.GetPtr<FPCGSkinnedMeshDescriptorWrapper>();
 	if (!ensure(Wrapper))
@@ -34,7 +34,7 @@ UPrimitiveComponent* FPCGPrimitiveFactoryISKMC::CreateComponent(UPCGComponent* I
 		.CustomPrimitiveData = InOutPrimitiveInfo.CustomPrimitiveDataIndex >= 0 ? CustomPrimitiveData.GetViewForIndex(InOutPrimitiveInfo.CustomPrimitiveDataIndex) : TConstArrayView<float>(),
 	};
 
-	UPCGManagedProceduralISKMComponent* ManagedComponent = PCGManagedProceduralISKMComponent::GetOrCreateManagedProceduralISKMC(TargetActor, InSourceComponent, /*InSettingsUID=*/0, MoveTemp(Params));
+	UPCGManagedProceduralISKMComponent* ManagedComponent = PCGManagedProceduralISKMComponent::GetOrCreateManagedProceduralISKMC(TargetActor, InExecutionSource, /*InSettingsUID=*/0, MoveTemp(Params));
 	if (ManagedComponent)
 	{
 		UPCGProceduralISKMComponent* ISKMC = ManagedComponent->GetComponent();

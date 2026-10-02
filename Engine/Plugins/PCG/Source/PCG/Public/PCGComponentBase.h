@@ -228,6 +228,12 @@ public:
 		IgnoreChangeOriginsDuringGenerationWithScope(TArrayView<const UObject*>(&InChangeOriginToIgnore, 1), std::move(InFunc));
 	}
 
+	/** Called during execution if one or more procedural ISM components are in use. */
+	void NotifyProceduralInstancesInUse() { bProceduralInstancesInUse = true; }
+
+	/** Whether this component created one or more procedural ISM components when last generated. */
+	bool AreProceduralInstancesInUse() const { return bProceduralInstancesInUse; }
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayPriority = 600))
 	int32 Seed = 42;
 
@@ -412,6 +418,9 @@ protected:
 	/** Called once a generation request is accepted, after the subsystem was notified. */
 	virtual void OnGenerationStarted() {}
 
+	/** Reset when a generation is scheduled; the execution reports its own usage. */
+	void ClearProceduralInstancesInUse() { bProceduralInstancesInUse = false; }
+
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Settings, Instanced, meta = (NoResetToDefault, DisplayPriority = 100))
 	TObjectPtr<UPCGGraphInstance> GraphInstance;
 
@@ -459,6 +468,10 @@ protected:
 #endif // WITH_EDITOR
 
 private:
+	/** Whether procedural ISM components were used/generated in the last execution. */
+	UPROPERTY()
+	bool bProceduralInstancesInUse = false;
+
 #if WITH_EDITOR
 	FBox LastGeneratedBoundsPriorToUndo = FBox(EForceInit::ForceInit);
 

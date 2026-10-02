@@ -234,8 +234,8 @@ public:
 	PCG_API void ResumeRuntimeGeneration();
 
 #if WITH_EDITOR
-	/** Refresh all components selected by the filter (runtime generated or otherwise). */
-	PCG_API void RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponent*)>& ComponentFilter, EPCGChangeType ChangeType = EPCGChangeType::None);
+	/** Refresh all registered actor components selected by the filter (runtime generated or otherwise), whatever their component class. */
+	PCG_API void RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponentBase*)>& ComponentFilter, EPCGChangeType ChangeType = EPCGChangeType::None);
 #endif
 
 	FPCGRuntimeGenScheduler* GetRuntimeGenScheduler() const { return RuntimeGenScheduler; }

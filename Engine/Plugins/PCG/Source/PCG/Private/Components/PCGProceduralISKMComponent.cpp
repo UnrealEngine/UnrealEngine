@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGModule.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGSubsystem.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -403,7 +404,7 @@ void UPCGProceduralISKMComponent::OnRenderStateDirty(UActorComponent& InComponen
 		return;
 	}
 
-	auto PCGComponentManagesThisISKMC = [this](UPCGComponent* InPCGComponent) -> bool
+	auto PCGComponentManagesThisISKMC = [this](UPCGComponentBase* InPCGComponent) -> bool
 	{
 		bool bManagesThis = false;
 
@@ -426,19 +427,21 @@ void UPCGProceduralISKMComponent::OnRenderStateDirty(UActorComponent& InComponen
 	};
 
 	Subsystem->RefreshAllComponentsFiltered(
-		[this, Subsystem, &PCGComponentManagesThisISKMC](UPCGComponent* InPCGComponent) -> bool
+		[this, Subsystem, &PCGComponentManagesThisISKMC](UPCGComponentBase* InPCGComponent) -> bool
 		{
 			if (PCGComponentManagesThisISKMC(InPCGComponent))
 			{
 				return true;
 			}
 
+			// Only the legacy component has local components.
 			bool bManagesThis = false;
 
-			if (InPCGComponent->bIsComponentPartitioned)
+			UPCGComponent* LegacyComponent = Cast<UPCGComponent>(InPCGComponent);
+			if (LegacyComponent && LegacyComponent->bIsComponentPartitioned)
 			{
 				Subsystem->ForAllRegisteredLocalComponents(
-					InPCGComponent,
+					LegacyComponent,
 					[&bManagesThis, &PCGComponentManagesThisISKMC](UPCGComponent* InLocalComponent)
 					{
 						if (!bManagesThis)
@@ -569,9 +572,17 @@ void UPCGManagedProceduralISKMComponent::SetComponent(UPCGProceduralISKMComponen
 	GeneratedComponent = InComponent;
 }
 
-UPCGManagedProceduralISKMComponent* PCGManagedProceduralISKMComponent::GetOrCreateManagedProceduralISKMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, FPCGProceduralISKMCBuilderParameters&& InParams, FPCGContext* OptionalContext)
+UPCGManagedProceduralISKMComponent* PCGManagedProceduralISKMComponent::GetOrCreateManagedProceduralISKMC(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, uint64 InSettingsUID, FPCGProceduralISKMCBuilderParameters&& InParams, FPCGContext* OptionalContext)
 {
-	check(InTargetActor && InSourceComponent);
+	check(InTargetActor && InExecutionSource);
+
+	UObject* ExecutionSourceObject = CastChecked<UObject>(InExecutionSource);
+
+	FPCGManagedResourceContainerHelper ContainerHelper(InExecutionSource);
+	if (!ContainerHelper.IsValid())
+	{
+		return nullptr;
+	}
 
 	const USkinnedAsset* SkinnedAsset = InParams.Descriptor.SkinnedAsset.Get();
 	if (!ensure(SkinnedAsset))
@@ -586,7 +597,7 @@ UPCGManagedProceduralISKMComponent* PCGManagedProceduralISKMComponent::GetOrCrea
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGManagedProceduralISKMComponent::GetOrCreateManagedProceduralISKMC::FindMatching);
 		UPCGManagedProceduralISKMComponent* MatchingResource = nullptr;
-		InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, InSettingsUID](UPCGManagedResource* InResource)
+		ContainerHelper.ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, InSettingsUID](UPCGManagedResource* InResource)
 		{
 			// Early out if already found a match
 			if (MatchingResource)
@@ -624,7 +635,7 @@ UPCGManagedProceduralISKMComponent* PCGManagedProceduralISKMComponent::GetOrCrea
 			{
 				ISKMC->ComponentTags = Descriptor.ComponentTags;
 				ISKMC->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
-				ISKMC->ComponentTags.AddUnique(InSourceComponent->GetFName());
+				ISKMC->ComponentTags.AddUnique(ExecutionSourceObject->GetFName());
 			}
 
 			return MatchingResource;
@@ -650,7 +661,7 @@ UPCGManagedProceduralISKMComponent* PCGManagedProceduralISKMComponent::GetOrCrea
 	ISKMC->SetCustomPrimitiveDataFloatArray(0, InParams.CustomPrimitiveData);
 
 	// Create managed resource on source component
-	UPCGManagedProceduralISKMComponent* Resource = NewObject<UPCGManagedProceduralISKMComponent>(InSourceComponent);
+	UPCGManagedProceduralISKMComponent* Resource = NewObject<UPCGManagedProceduralISKMComponent>(ExecutionSourceObject);
 	Resource->SetComponent(ISKMC);
 	Resource->SetDescriptor(MoveTemp(Descriptor));
 	if (InTargetActor->GetRootComponent())
@@ -659,10 +670,10 @@ UPCGManagedProceduralISKMComponent* PCGManagedProceduralISKMComponent::GetOrCrea
 	}
 
 	Resource->SetSettingsUID(InSettingsUID);
-	InSourceComponent->AddToManagedResources(Resource);
+	ContainerHelper.AddManagedResource(Resource);
 
 	ISKMC->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
-	ISKMC->ComponentTags.AddUnique(InSourceComponent->GetFName());
+	ISKMC->ComponentTags.AddUnique(ExecutionSourceObject->GetFName());
 
 	return Resource;
 }

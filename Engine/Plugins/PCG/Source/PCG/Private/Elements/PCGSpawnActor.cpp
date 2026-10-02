@@ -41,6 +41,28 @@ static TAutoConsoleVariable<bool> CVarAllowActorReuse(
 	true,
 	TEXT("Controls whether PCG spawned actors can be reused and skipped when re-executing"));
 
+namespace PCGSpawnActorHelpers
+{
+	/** Generates the PCG component of a spawned actor as part of the current execution. Returns the task to wait on, InvalidPCGTaskId when nothing was scheduled. */
+	static FPCGTaskId ScheduleNestedGeneration(UPCGComponentBase* InComponent, UPCGSubsystem* InSubsystem)
+	{
+		if (InSubsystem)
+		{
+			InSubsystem->RegisterOrUpdateExecutionSource(InComponent);
+		}
+
+		// The legacy component runs its graph as a bare subgraph, bypassing its triggers and generated state. Other components go through their own generation policy.
+		if (UPCGComponent* LegacyComponent = Cast<UPCGComponent>(InComponent))
+		{
+			return InSubsystem ? InSubsystem->ScheduleGraph(LegacyComponent, {}) : LegacyComponent->GenerateLocalGetTaskId(/*bForce=*/true);
+		}
+
+		IPCGGraphExecutionState::FGenerateParams GenerateParams;
+		GenerateParams.bEvenIfAlreadyGenerated = true;
+		return InComponent->GetExecutionState().Generate(GenerateParams);
+	}
+}
+
 class FPCGSpawnActorPartitionByAttribute : public FPCGDataPartitionBase<FPCGSpawnActorPartitionByAttribute, TSubclassOf<AActor>>
 {
 public:
@@ -214,10 +236,10 @@ UPCGGraphInterface* UPCGSpawnActorSettings::GetGraphInterfaceFromActorSubclass(T
 
 	UPCGGraphInterface* Result = nullptr;
 
-	AActor::ForEachComponentOfActorClassDefault<UPCGComponent>(InTemplateActorClass, [&](const UPCGComponent* PCGComponent)
+	AActor::ForEachComponentOfActorClassDefault<UPCGComponentBase>(InTemplateActorClass, [&Result](const UPCGComponentBase* PCGComponent)
 	{
 		// If there is no graph, there is no graph instance
-		if (PCGComponent->GetGraph() && PCGComponent->bActivated)
+		if (PCGComponent->GetGraph() && PCGComponent->GetExecutionState().IsActive())
 		{
 			Result = PCGComponent->GetGraphInstance();
 			return false;
@@ -1120,44 +1142,45 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, UObject* T
 	// Setup & Generate on PCG components if needed
 	for (AActor* Actor : ProcessedActors)
 	{
-		TInlineComponentArray<UPCGComponent*, 1> PCGComponents;
+		TInlineComponentArray<UPCGComponentBase*, 1> PCGComponents;
 		Actor->GetComponents(PCGComponents);
 
-		for (UPCGComponent* PCGComponent : PCGComponents)
+		for (UPCGComponentBase* PCGComponent : PCGComponents)
 		{
+			// Editing modes, implicit-input parsing, generation triggers and the activation flag only exist on the legacy component.
+			UPCGComponent* LegacyComponent = Cast<UPCGComponent>(PCGComponent);
+
 #if WITH_EDITOR
 			// For both pre-existing and new actors, we need to make sure we're inline with loading/generation as needed
-			if (SourceComponent && PCGComponent->GetEditingMode() != SourceComponent->GetEditingMode())
+			if (SourceComponent && LegacyComponent && LegacyComponent->GetEditingMode() != SourceComponent->GetEditingMode())
 			{
-				PCGComponent->SetEditingMode(/*CurrentEditingMode=*/SourceComponent->GetEditingMode(), /*SerializedEditingMode=*/SourceComponent->GetEditingMode());
-				PCGComponent->ChangeTransientState(SourceComponent->GetEditingMode());
+				LegacyComponent->SetEditingMode(/*CurrentEditingMode=*/SourceComponent->GetEditingMode(), /*SerializedEditingMode=*/SourceComponent->GetEditingMode());
+				LegacyComponent->ChangeTransientState(SourceComponent->GetEditingMode());
 			}
 #endif // WITH_EDITOR
 
 			if (Settings->Option == EPCGSpawnActorOption::NoMerging)
 			{
-				if (bForceDisableActorParsing)
+				if (LegacyComponent && bForceDisableActorParsing)
 				{
-					PCGComponent->bParseActorComponents = false;
+					LegacyComponent->bParseActorComponents = false;
 				}
 
-				if (bForceCallGenerate || (bOnLoadCallGenerate && PCGComponent->GenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnLoad))
-				{
-					if (Subsystem)
-					{
-						Subsystem->RegisterOrUpdateExecutionSource(PCGComponent);
-					}
+				// A component without triggers follows the node setting; only the legacy trigger can opt out of the default generation.
+				const bool bOptsOutOfDefaultGeneration = LegacyComponent && LegacyComponent->GenerationTrigger != EPCGComponentGenerationTrigger::GenerateOnLoad;
 
-					FPCGTaskId SubgraphTaskId = Subsystem ? Subsystem->ScheduleGraph(PCGComponent, {}) : PCGComponent->GenerateLocalGetTaskId(/*bForce=*/true);
+				if (bForceCallGenerate || (bOnLoadCallGenerate && !bOptsOutOfDefaultGeneration))
+				{
+					const FPCGTaskId SubgraphTaskId = PCGSpawnActorHelpers::ScheduleNestedGeneration(PCGComponent, Subsystem);
 					if (SubgraphTaskId != InvalidPCGTaskId)
 					{
 						Context->SubgraphTaskIds.Add(SubgraphTaskId);
 					}
 				}
 			}
-			else // otherwise, they will be taken care of as-if a subgraph (either dynamically or statically)
+			else if (LegacyComponent) // otherwise, they will be taken care of as-if a subgraph (either dynamically or statically)
 			{
-				PCGComponent->bActivated = false;
+				LegacyComponent->bActivated = false;
 			}
 		}
 	}

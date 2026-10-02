@@ -1377,7 +1377,8 @@ void UPCGComponentBase::OnPendingTasksCancelled()
 FPCGTaskId UPCGComponentBase::RequestGeneration(const IPCGGraphExecutionState::FGenerateParams& InGenerateParams)
 {
 	// A component being cleaned up is about to lose its generated state: the request is honored and chained after the cleanup.
-	bool bConsiderGenerated = bGenerated && !IsCleaningUp();
+	// Procedural instances only live in the GPU scene and are never persisted, so a component that produced some is never considered generated.
+	bool bConsiderGenerated = bGenerated && !IsCleaningUp() && !AreProceduralInstancesInUse();
 #if WITH_EDITORONLY_DATA
 	bConsiderGenerated &= !bDirtyGenerated;
 #endif // WITH_EDITORONLY_DATA
@@ -1403,6 +1404,8 @@ FPCGTaskId UPCGComponentBase::RequestCleanup(const IPCGGraphExecutionState::FCle
 
 FPCGTaskId UPCGComponentBase::ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies)
 {
+	ClearProceduralInstancesInUse();
+
 	return ScheduleGenerationCompletion(CreateGenerateTask(InDependencies), /*InLocalSourceTasks=*/{});
 }
 
