@@ -357,7 +357,15 @@ FNiagaraBakerFeedbackContext FNiagaraBakerRenderer::RenderBaker()
 {
 	FNiagaraBakerFeedbackContext FeedbackContext;
 
-	UNiagaraBakerSettings* BakerSettings = NiagaraSystem ? NiagaraSystem->GetBakerSettings() : nullptr;
+	// The generated settings below are written to the asset, so baking from anything but the asset's own
+	// settings would record a bake the asset cannot reproduce.
+	if ( BakerSettingsOverride != nullptr )
+	{
+		FeedbackContext.Errors.Emplace(TEXT("Cannot bake with override settings, they are for previewing only."));
+		return FeedbackContext;
+	}
+
+	UNiagaraBakerSettings* BakerSettings = NiagaraSystem ? GetBakerSettings() : nullptr;
 	if ( BakerSettings == nullptr )
 	{
 		FeedbackContext.Errors.Emplace(TEXT("Nothing to bake as we don't have valid settings or system to bake with."));
@@ -984,6 +992,7 @@ UNiagaraSystem* FNiagaraBakerRenderer::GetNiagaraSystem() const
 void FNiagaraBakerRenderer::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(NiagaraSystem);
+	Collector.AddReferencedObject(BakerSettingsOverride);
 	Collector.AddReferencedObject(PreviewComponent);
 	Collector.AddReferencedObject(SceneCaptureComponent);
 	Collector.AddReferencedObject(SimCachePreviewComponent);

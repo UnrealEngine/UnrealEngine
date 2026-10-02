@@ -125,7 +125,10 @@ public:
 	EShaderPlatform GetShaderPlatform() const;
 	UNiagaraComponent* GetPreviewComponent() const;
 	UNiagaraSystem* GetNiagaraSystem() const;
-	UNiagaraBakerSettings* GetBakerSettings() const { return NiagaraSystem->GetBakerSettings(); }
+
+	void SetBakerSettingsOverride(UNiagaraBakerSettings* InBakerSettings) { BakerSettingsOverride = InBakerSettings; }
+
+	UNiagaraBakerSettings* GetBakerSettings() const { return BakerSettingsOverride ? BakerSettingsOverride.Get() : NiagaraSystem->GetBakerSettings(); }
 	const UNiagaraBakerSettings* GetBakerGeneratedSettings() const { return NiagaraSystem->GetBakerGeneratedSettings(); }
 
 	// FGCObject Impl
@@ -143,6 +146,7 @@ public:
 
 private:
 	TObjectPtr<UNiagaraSystem> NiagaraSystem = nullptr;
+	TObjectPtr<UNiagaraBakerSettings> BakerSettingsOverride = nullptr;
 	mutable TObjectPtr<UNiagaraComponent> PreviewComponent = nullptr;
 	mutable TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene;
 	mutable TObjectPtr<USceneCaptureComponent2D> SceneCaptureComponent = nullptr;
