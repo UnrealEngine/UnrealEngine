@@ -7224,7 +7224,24 @@ namespace AutomationScripts
 				if (DeployContext.PackageStoreData != null && DeployContext.PackageStoreData.ZenServerStore != null)
 				{
 					Logger.LogInformation("Running OplogChunkAssigner for {CookPlatform}...", DeployContext.CookPlatform);
+					// The chunk assigner may emit GameFeatureVersePaths.bin into the cook output. Delete any copy left by an
+					// earlier run first; the cook dir scan in CreateStagingManifest would otherwise pak a stale one.
+					FileReference VersePathsBin = OplogChunkAssigner.GetGameFeatureVersePathsBinFile(Params.RawProjectPath, DeployContext.PlatformCookDir.FullName);
+					if (!Params.HasDLCName && FileReference.Exists(VersePathsBin))
+					{
+						Logger.LogInformation("Deleting previous {VersePathsBin} before running the chunk assigner", VersePathsBin);
+						FileReference.Delete(VersePathsBin);
+					}
+
 					OplogChunkAssigner.RunFromStagingContext(Params, DeployContext);
+
+					// Stage it explicitly as UFS rather than relying on the cook dir scan to pick it up.
+					if (!Params.HasDLCName && FileReference.Exists(VersePathsBin))
+					{
+						StagedFileReference StagedVersePathsBin = new StagedFileReference(VersePathsBin.MakeRelativeTo(DeployContext.PlatformCookDir));
+						Logger.LogInformation("Staging {VersePathsBin} as {StagedVersePathsBin}", VersePathsBin, StagedVersePathsBin);
+						DeployContext.StageFile(StagedFileType.UFS, VersePathsBin, StagedVersePathsBin);
+					}
 
 					// Fast-iteration path: stop the build gracefully once chunk assignment is done, before the
 					// pak/stage step.

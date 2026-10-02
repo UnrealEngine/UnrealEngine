@@ -109,6 +109,14 @@ namespace AutomationScripts.Oplog
 			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null, Params.ChunkAssigner, Params.ConfigOverrideParams);
 		}
 
+		/// <summary>
+		/// Location in the cook output where the chunk assigner writes GameFeatureVersePaths.bin.
+		/// </summary>
+		public static FileReference GetGameFeatureVersePathsBinFile(FileReference ProjectFile, string cookDir)
+		{
+			return new FileReference($"{cookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/GameFeatureVersePaths.bin");
+		}
+
 		private static void Run(
 			FileReference ProjectFile,
 			string SocketHostNameAndPort,
@@ -229,7 +237,7 @@ namespace AutomationScripts.Oplog
 			if (Receipt != null)
 			{
 				// ---- Emit GameFeatureVersePaths.bin during pak ----
-				FileReference versePathsBin = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/GameFeatureVersePaths.bin");
+				FileReference versePathsBin = GetGameFeatureVersePathsBinFile(ProjectFile, normalizedCookDir);
 				assigner.WriteGameFeatureVersePaths(Receipt, TargetPlatform, jsonPath: null, binPath: versePathsBin);
 				Logger.LogInformation("OplogChunkAssigner: requested GameFeatureVersePaths.bin at {Path} (no-op if the assigner does not override it).", versePathsBin.FullName);
 			}
