@@ -387,13 +387,19 @@ void ABrush::PostLoad()
 			{
 				if(!Poly.Normal.Equals(Normal))
 				{
-					UE_LOGF(LogBrush, Log, "%ls had invalid poly normals which have been fixed. Resave the level '%ls' to remove this warning.", *Brush->GetName(), *GetLevel()->GetOuter()->GetName());
+					// Brushes with no ULevel in their outer chain reach this point when a world is duplicated for PIE.
+					// It is not clear how this happens, so report them via an ensure with their full name rather than dereferencing a null level.
+					ULevel* Level = GetLevel();
+					ensureMsgf(Level, TEXT("%s has no owning level (outer class %s, flags 0x%08x, template %d)"),
+						*GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage),
+						*GetNameSafe(GetOuter() ? GetOuter()->GetClass() : nullptr), static_cast<uint32>(GetFlags()), IsTemplate() ? 1 : 0);
+
+					UE_LOGF(LogBrush, Log, "%ls had invalid poly normals which have been fixed. Resave the level '%ls' to remove this warning.",
+						*Brush->GetName(), *GetNameSafe(GetOutermostObject()));
 					if(IsStaticBrush())
 					{
-						UE_LOGF(LogBrush, Log, "%ls had invalid poly normals which have been fixed. Resave the level '%ls' to remove this warning.", *Brush->GetName(), *GetLevel()->GetOuter()->GetName());
-
 						// Flag BSP as needing rebuild
-						SetNeedRebuild(GetLevel());
+						SetNeedRebuild(Level);
 					}
 				}
 			}
