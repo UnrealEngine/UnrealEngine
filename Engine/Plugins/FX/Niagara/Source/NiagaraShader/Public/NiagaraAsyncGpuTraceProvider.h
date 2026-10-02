@@ -63,7 +63,7 @@ public:
 	static NIAGARASHADER_API bool RequiresRayTracingScene(EProviderType InType, const FProviderPriorityArray& Priorities);
 
 	/** Hash table.
-		PrimIdHashTable is the main hash table that maps GPUSceneInstanceIndex to and Index we can use to store Collision Groups inside HashToCollisionGroups.
+		PrimIdHashTable is the main hash table that maps the persistent primitive index to an Index we can use to store Collision Groups inside HashToCollisionGroups.
 	*/
 	struct FCollisionGroupHashMap
 	{
