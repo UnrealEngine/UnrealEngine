@@ -5,7 +5,7 @@
 #include "Component.h"
 #include "Colors/VerseColor.h"
 #include "GameFramework/Actor.h"
-#include "SpatialMath/Vector2.h"
+#include "SpatialMath/Vector2_Deprecated.h"
 #include "SpatialMath/Vector3.h"
 #include "RenderSettingsVolumeComponent.h"
 #include "Engine/Scene.h"

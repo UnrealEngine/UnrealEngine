@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SpatialMath/Vector2.h"
+#include "UI/Vector2.h"
 #include "Math/PreciseFP.h"
-#include "Temporary.SpatialMath.vector2.gen.ipp"
+#include "Temporary.UI.vector2.gen.ipp"
 
 namespace verse
 {

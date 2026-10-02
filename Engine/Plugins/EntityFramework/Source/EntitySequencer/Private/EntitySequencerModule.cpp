@@ -6,7 +6,7 @@
 #include "MovieSceneTracksComponentTypes.h"
 #include "TransformEntityComponent.h"
 #include "SpatialMath/Transform.h"
-#include "SpatialMath/Vector2.h"
+#include "SpatialMath/Vector2_Deprecated.h"
 #include "SpatialMath/Vector3.h"
 #include "SpatialMath/Vector3_Deprecated.h"
 #include "SpatialMath/Transform_Deprecated.h"

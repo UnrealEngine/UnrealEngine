@@ -5,7 +5,7 @@
 #include "Colors/VerseColor.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialInterface.h"
-#include "SpatialMath/Vector2.h"
+#include "SpatialMath/Vector2_Deprecated.h"
 #include "SpatialMath/Vector3.h"
 #include "SpatialMath/Vector3_Deprecated.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"

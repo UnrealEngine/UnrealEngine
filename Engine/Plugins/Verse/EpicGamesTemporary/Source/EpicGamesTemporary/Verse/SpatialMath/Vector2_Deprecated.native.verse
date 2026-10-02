@@ -2,16 +2,13 @@
 
 using { /Verse.org/Native }
 using { /Verse.org/Simulation }
-using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
+# Both aliases are declared here so they precede every signature in this module that names them.
 @doc("2-dimensional vector with `float` components.")
-@replicatable
-vector2<native><public>  := struct<concrete><computes><persistable>:
-    @editable
-    X<native><public>:float = 0.0
+vector2<public> := UI.vector2
 
-    @editable
-    Y<native><public>:float = 0.0
+@doc("2-dimensional vector with `int` components.")
+vector2i<public> := UI.vector2i
 
 #TODO: Hide until verse supports type based extension functions and verse users can write: vector2.XAxis
 @doc("Makes a unit `vector2` pointing in the positive X axis.")

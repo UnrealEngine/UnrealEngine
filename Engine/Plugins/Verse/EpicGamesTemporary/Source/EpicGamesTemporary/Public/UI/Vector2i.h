@@ -6,8 +6,7 @@
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
 #include "Templates/TypeHash.h"
-#include "Temporary.SpatialMath.vector2i.gen.h"
-#include "EpicGamesTemporary.SpatialMath.gen.h"
+#include "Temporary.UI.vector2i.gen.h"
 
 namespace verse {
 	struct vector2i

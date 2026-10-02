@@ -6,14 +6,6 @@ using { /Verse.org/Simulation }
 # JIRA: FORT-578258
 #TODO: make as many of these `<converges>` once it is supported for non-`<native>` code.
 
-@doc("2-dimensional vector with `int` components.")
-vector2i<native><public> := struct<concrete><computes><persistable>:
-    @editable
-    X<native><public>:int = 0
-
-    @editable
-    Y<native><public>:int = 0
-
 @doc("Returns the dot product of `V1` and `V2`.")
 DotProduct<public>(V1:vector2i, V2:vector2i)<computes>:int=
     (V1.X * V2.X) + (V1.Y * V2.Y)

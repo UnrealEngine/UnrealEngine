@@ -6,10 +6,10 @@
 #include "SpatialMath/Rotation_Deprecated.h"
 #include "SpatialMath/Transform.h"
 #include "SpatialMath/Transform_Deprecated.h"
-#include "SpatialMath/Vector2.h"
-#include "SpatialMath/Vector2i.h"
 #include "SpatialMath/Vector3.h"
 #include "SpatialMath/Vector3_Deprecated.h"
+#include "UI/Vector2.h"
+#include "UI/Vector2i.h"
 
 #include "EpicGamesTemporary.gen.h"
 #include "EpicGamesTemporary.SpatialMath.gen.h"

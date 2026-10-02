@@ -477,12 +477,12 @@ bool FPropertyConversion::CopyCompleteValue_Direct_UnrealToVerse(const UObject* 
 
 FTopLevelAssetPath FPropertyConversion::GetVerseVector2AssetPath()
 {
-	return FTopLevelAssetPath("/EpicGamesTemporary/_Verse/VNI/EpicGamesTemporary", "SpatialMath_vector2");
+	return FTopLevelAssetPath("/EpicGamesTemporary/_Verse/VNI/EpicGamesTemporary", "UI_vector2");
 }
 
 FTopLevelAssetPath FPropertyConversion::GetVerseVector2iAssetPath()
 {
-	return FTopLevelAssetPath("/EpicGamesTemporary/_Verse/VNI/EpicGamesTemporary", "SpatialMath_vector2i");
+	return FTopLevelAssetPath("/EpicGamesTemporary/_Verse/VNI/EpicGamesTemporary", "UI_vector2i");
 }
 
 FTopLevelAssetPath FPropertyConversion::GetVerseVector3AssetPath()

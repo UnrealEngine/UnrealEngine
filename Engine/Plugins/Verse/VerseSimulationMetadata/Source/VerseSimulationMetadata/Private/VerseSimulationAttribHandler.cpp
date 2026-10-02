@@ -432,9 +432,9 @@ namespace
 	{
 		static TMultiMap<FString, FString> VectorTypeMap =
 		{
-			{"float", "SpatialMath_vector2"},
+			{"float", "UI_vector2"},
 			{"float", "SpatialMath_vector3"},
-			{"int",   "SpatialMath_vector2i"},
+			{"int",   "UI_vector2i"},
 			{"float", "VerseSpatialMath_vector3"},
 		};
 

@@ -20,8 +20,8 @@
 #include "InputAction.h"
 #include "Materials/MaterialInterface.h"
 #include "SpatialMath/Rotation_Deprecated.h"
-#include "SpatialMath/Vector2.h"
-#include "SpatialMath/Vector2i.h"
+#include "SpatialMath/Vector2_Deprecated.h"
+#include "SpatialMath/Vector2i_Deprecated.h"
 #include "SpatialMath/Vector3_Deprecated.h"
 
 #define LOCTEXT_NAMESPACE "VerseTypeSelector"

@@ -2225,8 +2225,8 @@ ISolarisLoadCompilerModule& CompilerModule = ISolarisLoadCompilerModule::Get();
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
-	PropertyModule.RegisterCustomPropertyTypeLayout(FName("SpatialMath_vector2"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMathStructCustomization::MakeInstance));
-	PropertyModule.RegisterCustomPropertyTypeLayout(FName("SpatialMath_vector2i"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMathStructCustomization::MakeInstance));
+	PropertyModule.RegisterCustomPropertyTypeLayout(FName("UI_vector2"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMathStructCustomization::MakeInstance));
+	PropertyModule.RegisterCustomPropertyTypeLayout(FName("UI_vector2i"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMathStructCustomization::MakeInstance));
 	PropertyModule.RegisterCustomPropertyTypeLayout(FName("SpatialMath_rotation"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseRotationStructProxyCustomization::MakeInstance));
 	PropertyModule.RegisterCustomPropertyTypeLayout(FName("VerseRotation_Deprecated"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseRotationStructProxyCustomization::MakeInstance));
 	PropertyModule.RegisterCustomPropertyTypeLayout(FName("VerseStringProperty"), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FVerseStringCustomization::MakeInstance));

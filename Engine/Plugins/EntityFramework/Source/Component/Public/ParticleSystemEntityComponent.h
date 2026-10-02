@@ -9,7 +9,7 @@
 #include "VersePredicts.h"
 
 #include "Colors/VerseColor.h"
-#include "SpatialMath/Vector2.h"
+#include "SpatialMath/Vector2_Deprecated.h"
 #include "SpatialMath/Vector3_Deprecated.h"
 #include "SpatialMath/Vector3.h"
 
