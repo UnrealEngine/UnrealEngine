@@ -85,6 +85,8 @@
 #include "Editor/IEditorEngineProvider.h"
 #include "Materials/MaterialEditorBridge.h"
 #include "String/ParseTokens.h"
+#include "UObject/ObjectKey.h"
+#include <atomic>
 #endif
 
 #if WITH_ODSC
@@ -105,6 +107,188 @@ static FAutoConsoleVariableRef CVarCleanupTextureOverrides(
 	GCleanupTextureOverrides,
 	TEXT("If enabled, stale texture overrides whose parameter is unreachable (removed from the base material,"
 		" or behind a disabled static switch branch) are removed on editor save.\n"));
+
+static bool GShouldStripUnusedParameters = false;
+static FAutoConsoleVariableRef CVarStripUnusedParameters(
+	TEXT("r.Material.StripUnusedParameters"),
+	GShouldStripUnusedParameters,
+	TEXT("If enabled, unused parameters will be discarded at cook time.\n"),
+	ECVF_ReadOnly);
+
+static bool GRestoreStrippedParametersAfterCookSave = true;
+static FAutoConsoleVariableRef CVarRestoreStrippedParametersAfterCookSave(
+	TEXT("r.Material.RestoreStrippedParametersAfterCookSave"),
+	GRestoreStrippedParametersAfterCookSave,
+	TEXT("If enabled, the cook-time unused-parameter strip is reverted on the live instance after each save so repeated saves observe the same parameters. Disabling restores the legacy behavior where the strip persists across saves (a cook-determinism false-positive source).\n"),
+	ECVF_ReadOnly);
+
+static bool GMICParameterLookupCache = false;
+static FAutoConsoleVariableRef CVarMICParameterLookupCache(
+	TEXT("cook.MICParameterLookupCache"),
+	GMICParameterLookupCache,
+	TEXT("UMaterialInstance::UpdateParameters: hash the parent's cached parameter GUIDs for large parameter sets and, in the cook commandlet, ")
+	TEXT("memoize the by-name expression search per base material and parameter type. Same results as the uncached search.\n"),
+	ECVF_Default);
+
+static int32 GMICParameterLookupCacheMinWork = 1024;
+static FAutoConsoleVariableRef CVarMICParameterLookupCacheMinWork(
+	TEXT("cook.MICParameterLookupCache.MinWork"),
+	GMICParameterLookupCacheMinWork,
+	TEXT("With cook.MICParameterLookupCache enabled, the minimum NumParameters * NumCachedParams product for which UMaterialInstance::UpdateParameters builds the cached parameter GUID hash index instead of using the linear scan.\n"),
+	ECVF_Default);
+
+namespace MaterialInstance_Private
+{
+	namespace ParameterLookupCache
+	{
+		struct FKey
+		{
+			FObjectKey Material;
+			const UClass* ExpressionClass = nullptr;
+
+			bool operator==(const FKey& Other) const
+			{
+				return Material == Other.Material && ExpressionClass == Other.ExpressionClass;
+			}
+
+			friend uint32 GetTypeHash(const FKey& Key)
+			{
+				return HashCombineFast(GetTypeHash(Key.Material), GetTypeHash(Key.ExpressionClass));
+			}
+		};
+
+		static bool AffectsParameterLookup(const UObject* Object)
+		{
+			return Object && (Object->IsA<UMaterial>() || Object->IsA<UMaterialFunctionInterface>() || Object->IsA<UMaterialExpression>());
+		}
+
+		/**
+		 * Memoized UpdateParameter_FullTraversal answers. Entries are read and written on the game thread only. An entry is only
+		 * added once every object its traversal visited has finished loading; after that the graph changes only through editor
+		 * operations, which broadcast the delegates below and drop the whole cache. Entries are keyed weakly and pruned after GC.
+		 */
+		class FCache
+		{
+		public:
+			static FCache& Get()
+			{
+				// Leaked on purpose so the delegate bindings never outlive the cache during static destruction.
+				static FCache* Instance = new FCache();
+				return *Instance;
+			}
+
+			struct FEntry
+			{
+				TSharedRef<const FParameterGuidsByName> Guids;
+				bool bHasLayersExpression = false;
+			};
+
+			TSharedPtr<const FParameterGuidsByName> Find(const FKey& Key, bool& bOutHasLayersExpression)
+			{
+				if (bInvalidatePending.exchange(false))
+				{
+					Entries.Reset();
+				}
+				const FEntry* Found = Entries.Find(Key);
+				bOutHasLayersExpression = Found && Found->bHasLayersExpression;
+				return Found ? TSharedPtr<const FParameterGuidsByName>(Found->Guids) : TSharedPtr<const FParameterGuidsByName>();
+			}
+
+			void Add(const FKey& Key, const TSharedRef<const FParameterGuidsByName>& Guids, bool bHasLayersExpression)
+			{
+				Entries.Add(Key, FEntry{ Guids, bHasLayersExpression });
+			}
+
+		private:
+			FCache()
+			{
+				FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FCache::OnPostGarbageCollect);
+				FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FCache::OnObjectPropertyChanged);
+				FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FCache::OnObjectsReplaced);
+				FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FCache::OnPackageReloaded);
+			}
+
+			void Invalidate()
+			{
+				// Resolvers hold shared references, so dropping entries never invalidates a lookup in progress.
+				if (IsInGameThread())
+				{
+					Entries.Reset();
+				}
+				else
+				{
+					bInvalidatePending = true;
+				}
+			}
+
+			void OnPostGarbageCollect()
+			{
+				for (TMap<FKey, FEntry>::TIterator It = Entries.CreateIterator(); It; ++It)
+				{
+					if (!It.Key().Material.ResolveObjectPtr())
+					{
+						It.RemoveCurrent();
+					}
+				}
+			}
+
+			void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+			{
+				if (AffectsParameterLookup(Object))
+				{
+					Invalidate();
+				}
+			}
+
+			void OnObjectsReplaced(const FCoreUObjectDelegates::FReplacementObjectMap& ReplacementMap)
+			{
+				for (const TPair<UObject*, UObject*>& Replacement : ReplacementMap)
+				{
+					if (AffectsParameterLookup(Replacement.Key))
+					{
+						Invalidate();
+						return;
+					}
+				}
+			}
+
+			void OnPackageReloaded(EPackageReloadPhase Phase, FPackageReloadedEvent* Event)
+			{
+				Invalidate();
+			}
+
+			TMap<FKey, FEntry> Entries;
+			std::atomic<bool> bInvalidatePending = false;
+		};
+	}
+
+	bool IsParameterLookupCacheEnabled()
+	{
+		return GMICParameterLookupCache && IsRunningCookCommandlet() && IsInGameThread();
+	}
+
+	bool IsParameterGuidIndexEnabled()
+	{
+		return GMICParameterLookupCache;
+	}
+
+	bool FCachedParameterGuidIndex::IsWorthBuilding(int32 NumParameters, int32 NumCachedParams)
+	{
+		return int64(NumParameters) * int64(NumCachedParams) >= int64(GMICParameterLookupCacheMinWork);
+	}
+
+	TSharedPtr<const FParameterGuidsByName> FindCachedParameterGuidsByName(const UMaterial* Material, const UClass* ExpressionClass, bool& bOutHasLayersExpression)
+	{
+		check(IsInGameThread());
+		return ParameterLookupCache::FCache::Get().Find(ParameterLookupCache::FKey{ FObjectKey(Material), ExpressionClass }, bOutHasLayersExpression);
+	}
+
+	void AddCachedParameterGuidsByName(const UMaterial* Material, const UClass* ExpressionClass, const TSharedRef<const FParameterGuidsByName>& Guids, bool bHasLayersExpression)
+	{
+		check(IsInGameThread());
+		ParameterLookupCache::FCache::Get().Add(ParameterLookupCache::FKey{ FObjectKey(Material), ExpressionClass }, Guids, bHasLayersExpression);
+	}
+}
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance CopyMatInstParams"), STAT_MaterialInstance_CopyMatInstParams, STATGROUP_Shaders);
@@ -1148,15 +1332,39 @@ bool UMaterialInstance::UpdateParameters()
 	return bDirty;
 }
 
+#if WITH_EDITOR
+namespace MaterialInstanceReentrance
+{
+	/**
+	 * Material instances whose reentrant flag is set on the current thread. Detects cycles in the material instance graph,
+	 * which can only be created at content creation time where the hierarchy can be changed.
+	 */
+	thread_local TArray<const UMaterialInstance*, TInlineAllocator<8>> ReentrantInstancesOnThread;
+}
+
+bool UMaterialInstance::GetReentrantFlagForCurrentThread() const
+{
+	return MaterialInstanceReentrance::ReentrantInstancesOnThread.Contains(this);
+}
+
+void UMaterialInstance::SetReentrantFlagForCurrentThread(bool bValue)
+{
+	if (bValue)
+	{
+		MaterialInstanceReentrance::ReentrantInstancesOnThread.Add(this);
+	}
+	else
+	{
+		MaterialInstanceReentrance::ReentrantInstancesOnThread.RemoveSingleSwap(this);
+	}
+}
+#endif // WITH_EDITOR
+
 UMaterialInstance::UMaterialInstance(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	bHasStaticPermutationResource = false;
 	bLoadedCachedData = false;
-#if WITH_EDITOR
-	ReentrantFlag[0] = false;
-	ReentrantFlag[1] = false;
-#endif
 	ShadingModels = MSM_Unlit;
 	PhysMaterial = nullptr;
 	for (TObjectPtr<UPhysicalMaterial>& PhysMat : PhysicalMaterialMap)

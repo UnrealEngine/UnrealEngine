@@ -8,7 +8,12 @@
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Misc/App.h"
+#include "Misc/Optional.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Templates/SharedPointer.h"
 
 #if WITH_EDITOR
 namespace MaterialInstance_Private
@@ -117,6 +122,247 @@ namespace MaterialInstance_Private
 		return false;
 	}
 
+	/** Parameter name -> ExpressionGUID of the expression that UpdateParameter_FullTraversal matches for that name. */
+	using FParameterGuidsByName = TMap<FName, FGuid>;
+
+	/** Whether by-name lookups may be memoized across UpdateParameterSet calls (cook.MICParameterLookupCache, cook commandlet, game thread only). */
+	bool IsParameterLookupCacheEnabled();
+
+	/** Whether the per-call GUID index for the cached-data scan is enabled (cook.MICParameterLookupCache). */
+	bool IsParameterGuidIndexEnabled();
+
+	/**
+	 * Returns the memoized lookup for Material and ExpressionClass, or null if none is cached. bOutHasLayersExpression reports
+	 * whether the stored traversal went through a MaterialAttributeLayers expression (see HasActiveLayersOverride).
+	 */
+	TSharedPtr<const FParameterGuidsByName> FindCachedParameterGuidsByName(const UMaterial* Material, const UClass* ExpressionClass, bool& bOutHasLayersExpression);
+
+	void AddCachedParameterGuidsByName(const UMaterial* Material, const UClass* ExpressionClass, const TSharedRef<const FParameterGuidsByName>& Guids, bool bHasLayersExpression);
+
+	/**
+	 * An object still waiting for Serialize or PostLoad can change what the traversal sees
+	 * (UMaterialExpression::PostLoad generates missing parameter GUIDs), so a lookup that visited one is not memoized.
+	 */
+	inline bool IsStableForParameterLookup(const UObject* Object)
+	{
+		return !Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad);
+	}
+
+	/** False while a translator's layer override is set, in which case GetLayers() and GetBlends() return the override. */
+	inline bool UsesDefaultLayers(const UMaterialExpressionMaterialAttributeLayers* LayersExpression)
+	{
+		return static_cast<const void*>(&LayersExpression->GetLayers()) == static_cast<const void*>(&LayersExpression->DefaultLayers.Layers);
+	}
+
+	/**
+	 * Whether a MaterialAttributeLayers expression of Material currently returns a layer override. A memoized lookup describes
+	 * the default layers, so it must not be served while this is true.
+	 */
+	inline bool HasActiveLayersOverride(UMaterial* Material)
+	{
+		for (UMaterialExpression* Expression : Material->GetExpressions())
+		{
+			const UMaterialExpressionMaterialAttributeLayers* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression);
+			if (LayersExpression && !UsesDefaultLayers(LayersExpression))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Visits the same expressions, in the same order, as UMaterialFunctionInterface::UpdateParameterSet. */
+	template <typename ExpressionType>
+	void GatherFunctionParameterGuidsByName(UMaterialFunctionInterface* MaterialFunction, FParameterGuidsByName& InOutGuids, bool& bInOutStable)
+	{
+		bInOutStable = bInOutStable && IsStableForParameterLookup(MaterialFunction);
+		if (UMaterialFunctionInterface* ParameterFunction = MaterialFunction->GetBaseFunctionInterface())
+		{
+			TArray<UMaterialFunctionInterface*> Functions;
+			ParameterFunction->GetDependentFunctions(Functions);
+			Functions.AddUnique(ParameterFunction);
+
+			for (UMaterialFunctionInterface* Function : Functions)
+			{
+				bInOutStable = bInOutStable && IsStableForParameterLookup(Function);
+				for (const TObjectPtr<UMaterialExpression>& FunctionExpression : Function->GetExpressions())
+				{
+					if (FunctionExpression)
+					{
+						bInOutStable = bInOutStable && IsStableForParameterLookup(FunctionExpression);
+					}
+					if (ExpressionType* ParameterExpression = Cast<ExpressionType>(FunctionExpression))
+					{
+						// FindOrAdd keeps the first expression seen for a name, which is the one the traversal returns on.
+						InOutGuids.FindOrAdd(ParameterExpression->ParameterName, ParameterExpression->ExpressionGUID);
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * Builds the answer UpdateParameter_FullTraversal gives for every parameter name at once. The traversal visits the same
+	 * expression sequence for every name and returns on the first name match, so keeping the first GUID per name is equivalent.
+	 * bOutStable is false if the result may differ once pending loads finish or while a layer graph override is active.
+	 * bOutHasLayersExpression is true if the walk went through a MaterialAttributeLayers expression.
+	 */
+	template <typename ExpressionType>
+	FParameterGuidsByName GatherParameterGuidsByName(UMaterial* ParentMaterial, bool& bOutStable, bool& bOutHasLayersExpression)
+	{
+		FParameterGuidsByName Guids;
+		bOutStable = IsStableForParameterLookup(ParentMaterial);
+		bOutHasLayersExpression = false;
+		for (UMaterialExpression* Expression : ParentMaterial->GetExpressions())
+		{
+			// Skip null entries (missing expression classes); the early-out walk only reaches them after a miss.
+			if (!Expression)
+			{
+				continue;
+			}
+			bOutStable = bOutStable && IsStableForParameterLookup(Expression);
+			if (Expression->IsA<ExpressionType>())
+			{
+				ExpressionType* ParameterExpression = CastChecked<ExpressionType>(Expression);
+				Guids.FindOrAdd(ParameterExpression->ParameterName, ParameterExpression->ExpressionGUID);
+			}
+			else if (UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
+			{
+				if (FunctionCall->MaterialFunction)
+				{
+					GatherFunctionParameterGuidsByName<ExpressionType>(FunctionCall->MaterialFunction, Guids, bOutStable);
+				}
+			}
+			else if (UMaterialExpressionMaterialAttributeLayers* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
+			{
+				// GetLayers() returns a translator-owned override while a compile is in flight; never memoize that transient state.
+				bOutStable = bOutStable && UsesDefaultLayers(LayersExpression);
+				bOutHasLayersExpression = true;
+
+				for (UMaterialFunctionInterface* Layer : LayersExpression->GetLayers())
+				{
+					if (Layer)
+					{
+						GatherFunctionParameterGuidsByName<ExpressionType>(Layer, Guids, bOutStable);
+					}
+				}
+
+				for (UMaterialFunctionInterface* Blend : LayersExpression->GetBlends())
+				{
+					if (Blend)
+					{
+						GatherFunctionParameterGuidsByName<ExpressionType>(Blend, Guids, bOutStable);
+					}
+				}
+			}
+		}
+		return Guids;
+	}
+
+	/**
+	 * Answers UpdateParameter_FullTraversal for the parameters of one UpdateParameterSet call. With the lookup cache enabled the
+	 * expression graph is walked at most once per (base material, expression type) instead of once per unmatched parameter.
+	 */
+	template <typename ParameterType, typename ExpressionType>
+	class TParameterFullTraversalResolver
+	{
+	public:
+		explicit TParameterFullTraversalResolver(UMaterial* InParentMaterial)
+			: ParentMaterial(InParentMaterial)
+			, bUseLookupCache(IsParameterLookupCacheEnabled())
+		{
+		}
+
+		bool UpdateParameter(ParameterType& Parameter)
+		{
+			if (!bUseLookupCache)
+			{
+				return UpdateParameter_FullTraversal<ParameterType, ExpressionType>(Parameter, ParentMaterial);
+			}
+
+			if (!Guids.IsValid())
+			{
+				ResolveGuids();
+			}
+
+			if (const FGuid* Guid = Guids->Find(Parameter.ParameterInfo.Name))
+			{
+				Parameter.ExpressionGUID = *Guid;
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		void ResolveGuids()
+		{
+			// The walk reads base-material inputs; recording them on whichever instance resolves first would depend on
+			// load order. The base material declares them.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
+			const UClass* ExpressionClass = ExpressionType::StaticClass();
+			bool bCachedHasLayersExpression = false;
+			TSharedPtr<const FParameterGuidsByName> Cached = FindCachedParameterGuidsByName(ParentMaterial, ExpressionClass, bCachedHasLayersExpression);
+			if (Cached.IsValid() && !(bCachedHasLayersExpression && HasActiveLayersOverride(ParentMaterial)))
+			{
+				Guids = MoveTemp(Cached);
+				return;
+			}
+
+			bool bStable = false;
+			bool bHasLayersExpression = false;
+			TSharedRef<FParameterGuidsByName> Gathered = MakeShared<FParameterGuidsByName>(GatherParameterGuidsByName<ExpressionType>(ParentMaterial, bStable, bHasLayersExpression));
+			if (bStable && ParentMaterial->HasAnyFlags(RF_WasLoaded))
+			{
+				AddCachedParameterGuidsByName(ParentMaterial, ExpressionClass, Gathered, bHasLayersExpression);
+			}
+			Guids = MoveTemp(Gathered);
+		}
+
+		UMaterial* ParentMaterial;
+		TSharedPtr<const FParameterGuidsByName> Guids;
+		bool bUseLookupCache;
+	};
+
+	/**
+	 * Replaces the per-parameter linear GUID scan of UpdateParameterSet_WithCachedData with a hash lookup when the scan would be
+	 * large. GUIDs that occur more than once in the cached list (UE-57086) keep the original scan so its name tie-break is unchanged.
+	 */
+	class FCachedParameterGuidIndex
+	{
+	public:
+		/** Returns true if indexing pays off for this many parameters scanned against this many cached entries (cook.MICParameterLookupCache.MinWork). */
+		static bool IsWorthBuilding(int32 NumParameters, int32 NumCachedParams);
+
+		explicit FCachedParameterGuidIndex(TConstArrayView<FGuid> CachedParamGuids)
+		{
+			FirstIndexByGuid.Reserve(CachedParamGuids.Num());
+			for (int32 CachedParamIdx = 0; CachedParamIdx < CachedParamGuids.Num(); ++CachedParamIdx)
+			{
+				if (FirstIndexByGuid.FindOrAdd(CachedParamGuids[CachedParamIdx], CachedParamIdx) != CachedParamIdx)
+				{
+					DuplicatedGuids.Add(CachedParamGuids[CachedParamIdx]);
+				}
+			}
+		}
+
+		/** Returns false if the GUID is duplicated and the caller must scan. Otherwise OutIndex is its only index, or INDEX_NONE. */
+		bool TryFindUniqueIndex(const FGuid& Guid, int32& OutIndex) const
+		{
+			if (DuplicatedGuids.Contains(Guid))
+			{
+				return false;
+			}
+			const int32* FoundIndex = FirstIndexByGuid.Find(Guid);
+			OutIndex = FoundIndex ? *FoundIndex : INDEX_NONE;
+			return true;
+		}
+
+	private:
+		TMap<FGuid, int32> FirstIndexByGuid;
+		TSet<FGuid> DuplicatedGuids;
+	};
+
 	template <typename ParameterType, typename ExpressionType>
 	bool UpdateParameterSet_FullTraversal(TArray<ParameterType>& Parameters, UMaterial* ParentMaterial)
 	{
@@ -173,6 +419,13 @@ namespace MaterialInstance_Private
 		int32 NumCachedParams = CachedParamGuids.Num();
 		check(NumCachedParams == CachedParamInfos.Num());
 
+		TOptional<FCachedParameterGuidIndex> CachedParamGuidIndex;
+		if (IsParameterGuidIndexEnabled() && FCachedParameterGuidIndex::IsWorthBuilding(Parameters.Num(), NumCachedParams))
+		{
+			CachedParamGuidIndex.Emplace(CachedParamGuids);
+		}
+		TParameterFullTraversalResolver<ParameterType, ExpressionType> FullTraversalResolver(ParentMaterial);
+
 		// Loop through all of the parameters and try to either establish a reference to the 
 		// expression the parameter represents, or check to see if the parameter's name has changed.
 		for (int32 ParameterIdx = 0; ParameterIdx < Parameters.Num(); ParameterIdx++)
@@ -184,22 +437,25 @@ namespace MaterialInstance_Private
 			if (Parameter.ExpressionGUID.IsValid())
 			{
 				int32 CachedParamCandidate = INDEX_NONE;
-				for (int32 CachedParamIdx = 0; CachedParamIdx < NumCachedParams; ++CachedParamIdx)
+				if (!CachedParamGuidIndex.IsSet() || !CachedParamGuidIndex->TryFindUniqueIndex(Parameter.ExpressionGUID, CachedParamCandidate))
 				{
-					if (CachedParamGuids[CachedParamIdx] == Parameter.ExpressionGUID)
+					for (int32 CachedParamIdx = 0; CachedParamIdx < NumCachedParams; ++CachedParamIdx)
 					{
-						// UE-57086, workaround - To deal with duplicated parameters with matching GUIDs we walk
-						// through every parameter rather than taking the first. Either we return the first matching GUID
-						// we encounter (as before), or if we find another with the same name that can take precedence.
-						// Only taking the first parameter means we can incorrectly treat the parameter as a rename and
-						// lose/move data when we encounter an illegal GUID duplicate.
-						// Properly fixing duplicate GUIDs is beyond the scope of a hotfix, see UE-47863 for more info.
-						// NOTE: The case where a parameter in a function is renamed but another function in the material
-						// contains a duplicate GUID is still broken and may lose the data. This still leaves us in a
-						// more consistent state than 4.18 and should minimize the impact to a rarer occurrence.
-						if ((CachedParamCandidate == INDEX_NONE) || Parameter.ParameterInfo.Name == CachedParamInfos[CachedParamIdx].Name)
+						if (CachedParamGuids[CachedParamIdx] == Parameter.ExpressionGUID)
 						{
-							CachedParamCandidate = CachedParamIdx;
+							// UE-57086, workaround - To deal with duplicated parameters with matching GUIDs we walk
+							// through every parameter rather than taking the first. Either we return the first matching GUID
+							// we encounter (as before), or if we find another with the same name that can take precedence.
+							// Only taking the first parameter means we can incorrectly treat the parameter as a rename and
+							// lose/move data when we encounter an illegal GUID duplicate.
+							// Properly fixing duplicate GUIDs is beyond the scope of a hotfix, see UE-47863 for more info.
+							// NOTE: The case where a parameter in a function is renamed but another function in the material
+							// contains a duplicate GUID is still broken and may lose the data. This still leaves us in a
+							// more consistent state than 4.18 and should minimize the impact to a rarer occurrence.
+							if ((CachedParamCandidate == INDEX_NONE) || Parameter.ParameterInfo.Name == CachedParamInfos[CachedParamIdx].Name)
+							{
+								CachedParamCandidate = CachedParamIdx;
+							}
 						}
 					}
 				}
@@ -221,7 +477,7 @@ namespace MaterialInstance_Private
 			// No reference to the material expression exists, so try to find one in the material expression's array if we are in the editor.
 			if (bTryToFindByName && GIsEditor && !FApp::IsGame())
 			{
-				if (UpdateParameter_FullTraversal<ParameterType, ExpressionType>(Parameter, ParentMaterial))
+				if (FullTraversalResolver.UpdateParameter(Parameter))
 				{
 					bChanged = true;
 				}

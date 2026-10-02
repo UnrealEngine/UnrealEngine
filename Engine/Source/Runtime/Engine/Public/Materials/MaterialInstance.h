@@ -805,7 +805,7 @@ public:
 #if WITH_EDITOR
 		if (!IsInParallelGameThread())
 		{
-			return ReentrantFlag[bIsInGameThread ? 0 : 1];
+			return GetReentrantFlagForCurrentThread();
 		}
 #endif
 		return false;
@@ -816,10 +816,19 @@ public:
 #if WITH_EDITOR
 		if (!IsInParallelGameThread())
 		{
-			ReentrantFlag[bIsInGameThread ? 0 : 1] = bValue;
+			SetReentrantFlagForCurrentThread(bValue);
 		}
 #endif
 	}
+
+private:
+#if WITH_EDITOR
+	/** Reentrance (a cycle in the parent chain) is tracked per thread, so concurrent evaluation of a shared parent is not reentrant. */
+	ENGINE_API bool GetReentrantFlagForCurrentThread() const;
+	ENGINE_API void SetReentrantFlagForCurrentThread(bool bValue);
+#endif
+
+public:
 
 	/** Scalar parameters. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder))
@@ -878,9 +887,6 @@ public:
 	struct FMaterialInstanceBasePropertyOverrides BasePropertyOverrides;
 
 #if WITH_EDITOR
-	/** Flag to detect cycles in the material instance graph, this is only used at content creation time where the hierarchy can be changed. */
-	bool ReentrantFlag[2];
-
 	/** Whether static parameter permutations should be disabled (e.g. due to having a restricted parent material) */
 	bool bDisallowStaticParameterPermutations;
 #endif

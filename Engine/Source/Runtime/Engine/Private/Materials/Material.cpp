@@ -101,8 +101,12 @@
 #endif
 
 #if WITH_EDITOR
+#include "Algo/Sort.h"
+#include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Materials/MaterialFunctionInterface.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "ObjectCacheEventSink.h"
@@ -1269,6 +1273,34 @@ void UMaterial::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEvent
 		TArray<FMaterialResourceForCooking>* Resources = CachedMaterialResourcesForCooking.Find(TargetPlatform);
 		UE::MaterialInterface::Private::RecordMaterialDependenciesForCook(CookContext,
 			Resources ? *Resources : TArray<FMaterialResourceForCooking>());
+
+		// Functions (nested ones included) and collections feed the shader map and parameter GUIDs; declare them, since
+		// the recorded shader map id is not re-read at key time.
+		{
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+			const FName PackageName = GetPackage()->GetFName();
+			TArray<FName, TInlineAllocator<16>> DependencyPackages;
+			const FMaterialCachedExpressionData& CachedData = GetCachedExpressionData();
+			for (const FMaterialFunctionInfo& Info : CachedData.FunctionInfos)
+			{
+				if (Info.Function && Info.Function->GetPackage()->GetFName() != PackageName)
+				{
+					DependencyPackages.AddUnique(Info.Function->GetPackage()->GetFName());
+				}
+			}
+			for (const FMaterialParameterCollectionInfo& Info : CachedData.ParameterCollectionInfos)
+			{
+				if (Info.ParameterCollection && Info.ParameterCollection->GetPackage()->GetFName() != PackageName)
+				{
+					DependencyPackages.AddUnique(Info.ParameterCollection->GetPackage()->GetFName());
+				}
+			}
+			Algo::Sort(DependencyPackages, FNameLexicalLess());
+			for (FName DependencyPackage : DependencyPackages)
+			{
+				CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(DependencyPackage));
+			}
+		}
 	}
 }
 #endif
