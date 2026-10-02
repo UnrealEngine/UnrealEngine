@@ -59,48 +59,6 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
-	/// Maintains a list of referenced object indices.
-	/// </summary>
-	public class UhtUniqueReferenceCollection
-	{
-		/// <summary>
-		/// Returns whether there is anything in this collection
-		/// </summary>
-		public bool IsEmpty => _uniques.Count == 0;
-
-		/// <summary>
-		/// List of all unique references and the types required.
-		/// </summary>
-		private readonly HashSet<UhtObject> _uniques = [];
-
-		/// <summary>
-		/// Return the sorted references.  This is only valid after collection is complete
-		/// </summary>
-		public UhtObject[] SortedReferences { get; internal set; } = [];
-
-		/// <summary>
-		/// Add the given object to the references
-		/// </summary>
-		/// <param name="obj">Object to be added</param>
-		public void Add(UhtObject? obj)
-		{
-			if (obj != null)
-			{
-				_uniques.Add(obj);
-			}
-		}
-
-		/// <summary>
-		/// Sort the collection
-		/// </summary>
-		public void CollectionComplete()
-		{
-			SortedReferences = [.. _uniques];
-			Array.Sort(SortedReferences, (x, y) => Comparer<int>.Default.Compare(x.ObjectSortIndex, y.ObjectSortIndex));
-		}
-	}
-
-	/// <summary>
 	/// Type of singleton to retrieve a name or declaration for
 	/// </summary>
 	public enum UhtSingletonType
@@ -138,86 +96,40 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
-	/// Maintains a list of referenced object indices.
-	/// </summary>
-	public class UhtUniqueReferenceCollectionWithFlags
-	{
-		/// <summary>
-		/// Returns whether there is anything in this collection
-		/// </summary>
-		public bool IsEmpty => _uniques.Count == 0;
-
-		/// <summary>
-		/// List of all unique references and the types required.
-		/// </summary>
-		private readonly Dictionary<UhtObject, UhtSingletonType> _uniques = [];
-
-		/// <summary>
-		/// Return the sorted references.  This is only valid after collection is complete
-		/// </summary>
-		public UhtObjectAndSingletonType[] SortedReferences { get; internal set; } = [];
-
-		/// <summary>
-		/// Add the given object to the references
-		/// </summary>
-		/// <param name="obj">Object to be added</param>
-		/// <param name="type">Type of reference required</param>
-		public void Add(UhtObject? obj, UhtSingletonType type)
-		{
-			if (obj != null)
-			{
-				ref UhtSingletonType existingType = ref CollectionsMarshal.GetValueRefOrAddDefault(_uniques, obj, out bool exists);
-				if (exists)
-				{
-					existingType = (existingType, type) switch
-					{
-						(UhtSingletonType.Registered, _) or (_, UhtSingletonType.Registered) => UhtSingletonType.Registered,
-						(UhtSingletonType.Unregistered, _) or (_, UhtSingletonType.Unregistered) => UhtSingletonType.Unregistered,
-						_ => UhtSingletonType.ConstInit,
-					};
-				}
-				else
-				{
-					existingType = type;
-				}
-			}
-		}
-
-		/// <summary>
-		/// Sort the collection
-		/// </summary>
-		public void CollectionComplete()
-		{
-			SortedReferences = [.. _uniques.Select(p => new UhtObjectAndSingletonType(p.Key, p.Value))];
-			Array.Sort(SortedReferences, (x, y) => Comparer<int>.Default.Compare(x.Object.ObjectSortIndex, y.Object.ObjectSortIndex));
-		}
-	}
-
-	/// <summary>
 	/// Standard implementation of the reference collector interface. Used by a single header file in
 	/// a module to collect references which are needed for the generated code for that particular header.
 	/// </summary>
-	public class UhtReferenceCollector(UhtModule thisModule) : IUhtReferenceCollector
+	/// <param name="module">The module that owns the collector</param>
+	public class UhtReferenceCollector(UhtModule module) : IUhtReferenceCollector
 	{
+		private readonly HashSet<UhtModule> _referencedModules = [];
+		private readonly List<UhtModule> _sortedReferencedModules = [];
+		private readonly HashSet<UhtObject> _declarations = [];
+		private readonly List<UhtObject> _sortedDeclarations = [];
+		private readonly Dictionary<UhtObject, UhtSingletonType> _internalObjects = [];
+		private readonly List<UhtObjectAndSingletonType> _sortedInternalObjects = [];
+		private readonly Dictionary<UhtObject, UhtSingletonType> _externalObjects = [];
+		private readonly List<UhtObjectAndSingletonType> _sortedExternalObjects = [];
+
 		/// <summary>
 		/// Other modules encountered during reference collection for building module-to-module links
 		/// </summary>
-		public HashSet<UhtModule> Modules { get; } = [];
+		public IReadOnlyList<UhtModule> SortedReferenceModules => _sortedReferencedModules;
 
 		/// <summary>
 		/// Collection of unique object references in this module
 		/// </summary>
-		public UhtUniqueReferenceCollectionWithFlags InternalObjects { get; set; } = new();
+		public IReadOnlyList<UhtObjectAndSingletonType> SortedInternalObjects => _sortedInternalObjects;
 
 		/// <summary>
 		/// Collection of unique object references in other modules
 		/// </summary>
-		public UhtUniqueReferenceCollectionWithFlags ExternalObjects { get; set; } = new();
+		public IReadOnlyList<UhtObjectAndSingletonType> SortedExternalObjects => _sortedExternalObjects;
 
 		/// <summary>
 		/// Collection of unique declarations
 		/// </summary>
-		public UhtUniqueReferenceCollection Declarations { get; set; } = new();
+		public IReadOnlyList<UhtObject> SortedDeclarations => _sortedDeclarations;
 
 		/// <summary>
 		/// Collection of singletons
@@ -249,14 +161,14 @@ namespace EpicGames.UHT.Utils
 		{
 			if (obj is not null)
 			{
-				if (obj.Module == thisModule)
+				if (obj.Module == module)
 				{
-					InternalObjects.Add(obj, type);
+					Add(_internalObjects, obj, type);
 				}
 				else
 				{
-					ExternalObjects.Add(obj, type);
-					Modules.Add(obj.Module);
+					Add(_externalObjects, obj, type);
+					_referencedModules.Add(obj.Module);
 				}
 			}
 			if (obj != null && obj is not UhtPackage && type == UhtSingletonType.Registered)
@@ -268,7 +180,7 @@ namespace EpicGames.UHT.Utils
 		/// <inheritdoc/>
 		public void AddDeclaration(UhtObject obj)
 		{
-			Declarations.Add(obj);
+			_declarations.Add(obj);
 		}
 
 		/// <inheritdoc/>
@@ -314,9 +226,48 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public void CollectionComplete()
 		{
-			InternalObjects.CollectionComplete();
-			ExternalObjects.CollectionComplete();
-			Declarations.CollectionComplete();
+			// Sort the internal references
+			_sortedInternalObjects.AddRange(_internalObjects.Select(p => new UhtObjectAndSingletonType(p.Key, p.Value)));
+			_sortedInternalObjects.Sort((x, y) => Comparer<int>.Default.Compare(x.Object.ObjectSortIndex, y.Object.ObjectSortIndex));
+
+			// Sort the external references
+			_sortedExternalObjects.AddRange(_externalObjects.Select(p => new UhtObjectAndSingletonType(p.Key, p.Value)));
+			_sortedExternalObjects.Sort((x, y) => Comparer<int>.Default.Compare(x.Object.ObjectSortIndex, y.Object.ObjectSortIndex));
+
+			// Sort the declarations
+			_sortedDeclarations.AddRange(_declarations);
+			_sortedDeclarations.Sort((x, y) => Comparer<int>.Default.Compare(x.ObjectSortIndex, y.ObjectSortIndex));
+
+			// Sort the referenced modules
+			_sortedReferencedModules.AddRange(_referencedModules);
+			_sortedReferencedModules.Sort((lhs, rhs) => String.CompareOrdinal(lhs.ShortName, rhs.ShortName));
+		}
+
+		/// <summary>
+		/// Add the given object to the references
+		/// </summary>
+		/// <param name="references">Reference collect to add to</param>
+		/// <param name="obj">Object to be added</param>
+		/// <param name="type">Type of reference required</param>
+		private static void Add(Dictionary<UhtObject, UhtSingletonType> references, UhtObject? obj, UhtSingletonType type)
+		{
+			if (obj != null)
+			{
+				ref UhtSingletonType existingType = ref CollectionsMarshal.GetValueRefOrAddDefault(references, obj, out bool exists);
+				if (exists)
+				{
+					existingType = (existingType, type) switch
+					{
+						(UhtSingletonType.Registered, _) or (_, UhtSingletonType.Registered) => UhtSingletonType.Registered,
+						(UhtSingletonType.Unregistered, _) or (_, UhtSingletonType.Unregistered) => UhtSingletonType.Unregistered,
+						_ => UhtSingletonType.ConstInit,
+					};
+				}
+				else
+				{
+					existingType = type;
+				}
+			}
 		}
 	}
 }

@@ -1528,13 +1528,14 @@ namespace EpicGames.UHT.Utils
 			StepParseHeaders();
 			StepWriteInputCache();
 			StepPopulateTypeTable();
-			StepPresortTypes();
 			StepBindSuperAndBases();
 			RecursiveStructCheck();
 			StepResolveBases();
 			StepResolveProperties();
 			StepResolveFinal();
 			StepResolveValidate();
+			StepCollectAnonymousTypes();
+			StepPresortTypes();
 			StepCollectReferences();
 			TopologicalSortHeaderFiles();
 
@@ -1606,21 +1607,13 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="action">Action to be executed</param>
 		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
-		public void ForEachHeader(Action<UhtHeaderFile> action, bool allowGoWide)
+		public void ForEachHeader(Action<UhtHeaderFile> action, bool allowGoWide = true)
 		{
-			if (!HasErrors)
+			if (HasErrors)
 			{
-				ForEachHeaderNoErrorCheck(action, allowGoWide);
+				return;
 			}
-		}
 
-		/// <summary>
-		/// Execute the given action on all the headers
-		/// </summary>
-		/// <param name="action">Action to be executed</param>
-		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
-		public void ForEachHeaderNoErrorCheck(Action<UhtHeaderFile> action, bool allowGoWide)
-		{
 			if (GoWide && allowGoWide)
 			{
 				Parallel2.ForEach(_headerFiles, headerFile =>
@@ -1633,6 +1626,34 @@ namespace EpicGames.UHT.Utils
 				foreach (UhtHeaderFile headerFile in _headerFiles)
 				{
 					TryHeader(action, headerFile);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Invoke the given action on all modules
+		/// </summary>
+		/// <param name="action">Action to be invoked</param>
+		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
+		public void ForEachModule(Action<UhtModule> action, bool allowGoWide = true)
+		{
+			if (HasErrors)
+			{
+				return;
+			}
+
+			if (GoWide && allowGoWide)
+			{
+				Parallel2.ForEach(Modules, module =>
+				{
+					TryModule(action, module);
+				});
+			}
+			else
+			{
+				foreach (UhtModule module in Modules)
+				{
+					TryModule(action, module);
 				}
 			}
 		}
@@ -2436,23 +2457,27 @@ namespace EpicGames.UHT.Utils
 			ForEachHeader(headerFile => headerFile.Validate(UhtValidationOptions.None), true);
 		}
 
+		private void StepCollectAnonymousTypes()
+		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Collect anonymous types");
+			Logger.LogTrace("Step - Collect anonymous types");
+			ForEachModule(module => module.CollectAnonymousTypes());
+		}
+
 		private void StepCollectReferences()
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Collect references");
 			Logger.LogTrace("Step - Collect references");
-			ForEachHeader(headerFile => headerFile.CollectReferences(), true);
+			ForEachHeader(headerFile => headerFile.CollectReferences());
+			ForEachModule(module => module.CollectReferences());
 
 			// If needed, verify that all referenced modules are direct dependencies
-			if (TargetSettings?.ValidateModuleDependencies is true && IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+			if (!HasErrors && TargetSettings?.ValidateModuleDependencies is true && IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
 				foreach (UhtModule module in Modules)
 				{
 					HashSet<string> moduleDependencies = [..module.Module.ModuleDependencies];
-					IEnumerable<UhtModule> referencedModules = module.Headers.SelectMany(h => h.References.Modules)
-						.Distinct()
-						.OrderBy(m => m.ShortName);
-
-					foreach (UhtModule otherModule in referencedModules)
+					foreach (UhtModule otherModule in module.SortedReferencedModules)
 					{
 						if (!moduleDependencies.Contains(otherModule.ShortName))
 						{
@@ -2477,6 +2502,18 @@ namespace EpicGames.UHT.Utils
 			catch (Exception e)
 			{
 				HandleException(headerFile.MessageSource, e);
+			}
+		}
+
+		private void TryModule(Action<UhtModule> action, UhtModule module)
+		{
+			try
+			{
+				action(module);
+			}
+			catch (Exception e)
+			{
+				HandleException(null, e);
 			}
 		}
 		#endregion
@@ -2766,7 +2803,6 @@ namespace EpicGames.UHT.Utils
 				}
 			}
 
-			UhtObject[][] objectArrays = new UhtObject[packages.Length][];
 			Parallel2.ForEach(packages, x =>
 			{
 				using ArrayPooled<UhtObject> scratchObjects = ArrayPool<UhtObject>.Shared.UsingRented(1024);

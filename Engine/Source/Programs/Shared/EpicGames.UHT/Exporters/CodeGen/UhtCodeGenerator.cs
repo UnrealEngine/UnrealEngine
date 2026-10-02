@@ -68,6 +68,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					prereqs.Add(headerTasks[headerFile.HeaderFileTypeIndex]);
 				}
+				foreach (UhtHeaderFile headerFile in module.AnonymousReferences.ReferencedHeaders)
+				{
+					prereqs.Add(headerTasks[headerFile.HeaderFileTypeIndex]);
+				}
 
 				generatedModules.Add(Factory.CreateTask(prereqs,
 					factory =>

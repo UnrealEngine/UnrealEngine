@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using System.Text.Json.Serialization;
 using System.Threading;
 using EpicGames.Core;
@@ -130,11 +129,6 @@ namespace EpicGames.UHT.Types
 		public UhtType ReferencingType { get; }
 
 		/// <summary>
-		/// Either the referencing type or the outer that is a direct child of the package
-		/// </summary>
-		public UhtType RootType { get; }
-
-		/// <summary>
 		/// Create an instance of the structure
 		/// </summary>
 		/// <param name="anonymousType">Delegate object being referenced</param>
@@ -143,18 +137,6 @@ namespace EpicGames.UHT.Types
 		{
 			AnonymousType = anonymousType;
 			ReferencingType = referencingType;
-			UhtType? rootType = referencingType.Outer;
-
-			// We need to find the UhtType that is parented by a package
-			while (rootType != null && rootType.Outer is not UhtPackage)
-			{
-				rootType = rootType.Outer;
-			}
-			if (rootType == null)
-			{
-				throw new UhtIceException("Referencing type doesn't have a valid outer or unable to find type directly parented to a package");
-			}
-			RootType = rootType;
 		}
 
 		/// <summary>
@@ -163,9 +145,8 @@ namespace EpicGames.UHT.Types
 		/// <param name="reader"></param>
 		public UhtAnonymousTypeReference(UhtInputCacheReader reader)
 		{
-			AnonymousType = (reader.ReadType() as UhtFunction)!;
+			AnonymousType = (reader.ReadType() as UhtType)!;
 			ReferencingType = reader.ReadType()!;
-			RootType = reader.ReadType() !;
 		}
 
 		/// <summary>
@@ -176,7 +157,6 @@ namespace EpicGames.UHT.Types
 		{
 			writer.WriteType(AnonymousType);
 			writer.WriteType(ReferencingType);
-			writer.WriteType(RootType);
 		}
 	}
 
@@ -188,6 +168,7 @@ namespace EpicGames.UHT.Types
 		private readonly UhtSimpleMessageSite _messageSite;
 		private readonly UhtSourceFile _sourceFile;
 		private readonly List<UhtHeaderFile> _referencedHeaders = [];
+		private List<UhtAnonymousTypeReference> _anonymousTypes; 
 
 		/// <summary>
 		/// Set mirror of _referencedHeaders for O(1) duplicate checks in AddReferencedHeader
@@ -293,7 +274,7 @@ namespace EpicGames.UHT.Types
 		public override string ToString() { return FilePath; }
 
 		/// <summary>
-		/// Resource collector for the header file
+		/// non anonymous type reference collector
 		/// </summary>
 		[JsonIgnore]
 		public UhtReferenceCollector References { get; init; }
@@ -307,7 +288,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Collection of all anonymous types created during the parsing phase
 		/// </summary>
-		public List<UhtAnonymousTypeReference> AnonymousTypes { get; internal set; } = [];
+		public IReadOnlyList<UhtAnonymousTypeReference> AnonymousTypes => _anonymousTypes;
 
 		#region IUHTMessageSite implementation
 		/// <inheritdoc/>
@@ -341,6 +322,7 @@ namespace EpicGames.UHT.Types
 			_messageSite = new UhtSimpleMessageSite(Session);
 			_sourceFile = new UhtSourceFile(Session, path);
 			_messageSite.MessageSource = _sourceFile;
+			_anonymousTypes = [];
 			FileNameWithoutExtension = Path.GetFileNameWithoutExtension(_sourceFile.FilePath);
 			GeneratedHeaderFileName = FileNameWithoutExtension + ".generated.h";
 			IsNoExportTypes = String.Equals(_sourceFile.FileName, "NoExportTypes", StringComparison.OrdinalIgnoreCase);
@@ -495,7 +477,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="writer">Destination cache writer</param>
 		public void PostChildrenWrite(UhtInputCacheWriter writer)
 		{
-			writer.WriteVariableLengthArray(AnonymousTypes, (writer, x) => x.Write(writer));
+			writer.WriteVariableLengthArray(_anonymousTypes, (writer, x) => x.Write(writer));
 		}
 
 		/// <summary>
@@ -504,7 +486,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="reader">Source reader</param>
 		public void PostChildrenRead(UhtInputCacheReader reader)
 		{
-			AnonymousTypes = [.. reader.ReadVariableLengthArray((reader) => { return new UhtAnonymousTypeReference(reader); })];
+			_anonymousTypes = [.. reader.ReadVariableLengthArray((reader) => { return new UhtAnonymousTypeReference(reader); })];
 		}
 
 		/// <summary>
@@ -532,12 +514,43 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Add an anonymous type to the header
+		/// </summary>
+		/// <param name="anonymousType">The anonymous type</param>
+		/// <param name="referencingType">The referencing type</param>
+		public void AddAnonymousType(UhtField anonymousType, UhtType referencingType)
+		{
+			anonymousType.FieldExportFlags |= UhtFieldExportFlags.AnonymousType;
+			_anonymousTypes.Add(new(anonymousType, referencingType));
+		}
+
+		/// <summary>
 		/// Resolve all types owned by the header
 		/// </summary>
 		/// <param name="resolvePhase">Phase of the resolution process</param>
 		public void Resolve(UhtResolvePhase resolvePhase)
 		{
+			// Remember the number of anonymous types.  ResolveChildren below might add new ones
+			int initialAnonymousCount = _anonymousTypes.Count;
+
+			// Resolve the non anonymous types
 			UhtType.ResolveChildren(_children, resolvePhase);
+
+			// Resolve anonymous types.  Anonymous types that already exist in the
+			// list only need to be resolved to the given phase.  However, new anonymous types
+			// must be resolved through all previous phases too.
+			for (int index = 0; index < AnonymousTypes.Count; index++)
+			{
+				UhtType anonymousType = _anonymousTypes[index].AnonymousType;
+				if (index >= initialAnonymousCount)
+				{
+					for (int phase = (int)UhtResolvePhase.None + 1; phase < (int)resolvePhase; phase++)
+					{
+						anonymousType.Resolve((UhtResolvePhase)phase);
+					}
+				}
+				anonymousType.Resolve(resolvePhase);
+			}
 		}
 
 		/// <summary>
@@ -618,43 +631,12 @@ namespace EpicGames.UHT.Types
 			Dictionary<int, UhtFunction> rpcsNeedingHookup = [];
 			foreach (UhtType type in Children)
 			{
-				if (type is UhtClass classObj)
-				{
-					foreach (UhtFunction function in classObj.Functions)
-					{
-						if (function.FunctionType != UhtFunctionType.Function || !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Net))
-						{
-							continue;
-						}
+				ValidateType(type, usedRPCIds, rpcsNeedingHookup);
+			}
 
-						if (function.RPCId > 0)
-						{
-							if (usedRPCIds.TryGetValue(function.RPCId, out UhtFunction? existingFunc))
-							{
-								function.LogError($"Function {existingFunc.SourceName} already uses identifier {function.RPCId}");
-							}
-							else
-							{
-								usedRPCIds.Add(function.RPCId, function);
-							}
-
-							if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetResponse))
-							{
-								// Look for another function expecting this response
-								rpcsNeedingHookup.Remove(function.RPCId);
-							}
-						}
-
-						if (function.RPCResponseId > 0 && function.EndpointName != "JSBridge")
-						{
-							// Look for an existing response function, if not found then add to the list of ids awaiting hookup
-							if (!usedRPCIds.ContainsKey(function.RPCResponseId))
-							{
-								rpcsNeedingHookup.Add(function.RPCResponseId, function);
-							}
-						}
-					}
-				}
+			foreach (UhtAnonymousTypeReference anonTypeRef in _anonymousTypes)
+			{
+				ValidateType(anonTypeRef.AnonymousType, usedRPCIds, rpcsNeedingHookup);
 			}
 
 			if (rpcsNeedingHookup.Count > 0)
@@ -668,6 +650,52 @@ namespace EpicGames.UHT.Types
 			foreach (UhtType child in Children)
 			{
 				UhtType.ValidateType(child, options);
+			}
+
+			foreach (UhtAnonymousTypeReference anonTypeRef in _anonymousTypes)
+			{
+				UhtType.ValidateType(anonTypeRef.AnonymousType, options);
+			}
+		}
+
+		private static void ValidateType(UhtType type, Dictionary<int, UhtFunction> usedRPCIds, Dictionary<int, UhtFunction> rpcsNeedingHookup)
+		{
+			if (type is UhtClass classObj)
+			{
+				foreach (UhtFunction function in classObj.Functions)
+				{
+					if (function.FunctionType != UhtFunctionType.Function || !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Net))
+					{
+						continue;
+					}
+
+					if (function.RPCId > 0)
+					{
+						if (usedRPCIds.TryGetValue(function.RPCId, out UhtFunction? existingFunc))
+						{
+							function.LogError($"Function {existingFunc.SourceName} already uses identifier {function.RPCId}");
+						}
+						else
+						{
+							usedRPCIds.Add(function.RPCId, function);
+						}
+
+						if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetResponse))
+						{
+							// Look for another function expecting this response
+							rpcsNeedingHookup.Remove(function.RPCId);
+						}
+					}
+
+					if (function.RPCResponseId > 0 && function.EndpointName != "JSBridge")
+					{
+						// Look for an existing response function, if not found then add to the list of ids awaiting hookup
+						if (!usedRPCIds.ContainsKey(function.RPCResponseId))
+						{
+							rpcsNeedingHookup.Add(function.RPCResponseId, function);
+						}
+					}
+				}
 			}
 		}
 

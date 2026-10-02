@@ -225,7 +225,7 @@ namespace EpicGames.UHT.Types
 			args.TokenReader.Require('>');
 
 			UhtVerseFunctionProperty property = new(args.PropertySettings, function);
-			container.HeaderFile.AnonymousTypes.Add(new(function, property));
+			container.HeaderFile.AddAnonymousType(function, property);
 			return property;
 		}
 	}

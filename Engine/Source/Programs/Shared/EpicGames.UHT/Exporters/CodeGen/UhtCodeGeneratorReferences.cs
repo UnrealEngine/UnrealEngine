@@ -72,8 +72,7 @@ internal static class UhtCodeGeneratorReferences
 
 		private StringBuilder AppendCppFileForwardDeclarations(UhtSession session, UhtModule module, UhtReferenceCollector references)
 		{
-
-			if (!references.Declarations.IsEmpty)
+			if (references.SortedDeclarations.Count > 0)
 			{
 				using UhtCodeBlockComment blockComment = new(builder, "Forward Declarations");
 				builder.AppendConstInitBlock(session, () =>
@@ -83,7 +82,7 @@ internal static class UhtCodeGeneratorReferences
 						builder.Append($"{package.ConstInitExternalDecl}\r\n");
 					}
 
-					foreach (UhtObject obj in references.Declarations.SortedReferences)
+					foreach (UhtObject obj in references.SortedDeclarations)
 					{
 						builder.Append($"{obj.ConstInitExternalDecl}\r\n");
 					}
@@ -94,14 +93,14 @@ internal static class UhtCodeGeneratorReferences
 
 		private StringBuilder AppendCppFileExternalObjects(UhtSession session, UhtReferenceCollector references)
 		{
-			if (!references.ExternalObjects.IsEmpty)
+			if (references.SortedExternalObjects.Count > 0)
 			{
 				using UhtCodeBlockComment blockComment = new(builder, "Cross Module References");
 				builder.AppendConstInitBlock(session, () =>
 				{
 					builder.AppendLine("// Cross-module objects can only be linked directly in monolithic builds");
 					builder.AppendLine("#if IS_MONOLITHIC");
-					foreach (UhtObjectAndSingletonType pair in references.ExternalObjects.SortedReferences)
+					foreach (UhtObjectAndSingletonType pair in references.SortedExternalObjects)
 					{
 						builder.Append($"{pair.Object.ConstInitExternalDecl}\r\n");
 					}
@@ -110,7 +109,7 @@ internal static class UhtCodeGeneratorReferences
 
 				builder.AppendParamsBlock(session, () =>
 				{
-					foreach (UhtObjectAndSingletonType pair in references.ExternalObjects.SortedReferences.Where(x => x.HasParamsType))
+					foreach (UhtObjectAndSingletonType pair in references.SortedExternalObjects.Where(x => x.HasParamsType))
 					{
 						builder.Append($"{pair.Object.RegisteredExternalDecl}\r\n");
 					}
@@ -121,13 +120,12 @@ internal static class UhtCodeGeneratorReferences
 
 		private StringBuilder AppendCppFileInternalObjects(UhtSession session, UhtReferenceCollector references)
 		{
-
-			if (!references.InternalObjects.IsEmpty)
+			if (references.SortedInternalObjects.Count > 0)
 			{
 				using UhtCodeBlockComment blockComment = new(builder, "Same Module References");
 				builder.AppendConstInitBlock(session, () =>
 				{
-					foreach (UhtObjectAndSingletonType pair in references.InternalObjects.SortedReferences)
+					foreach (UhtObjectAndSingletonType pair in references.SortedInternalObjects)
 					{
 						if (pair.Object is UhtPartial)
 						{
@@ -139,7 +137,7 @@ internal static class UhtCodeGeneratorReferences
 
 				builder.AppendParamsBlock(session, () =>
 				{
-					foreach (UhtObjectAndSingletonType pair in references.InternalObjects.SortedReferences.Where(x => x.HasParamsType))
+					foreach (UhtObjectAndSingletonType pair in references.SortedInternalObjects.Where(x => x.HasParamsType))
 					{
 						builder.Append($"{pair.Object.RegisteredExternalDecl}\r\n");
 					}

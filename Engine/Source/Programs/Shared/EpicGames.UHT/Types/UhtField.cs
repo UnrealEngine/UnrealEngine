@@ -24,6 +24,11 @@ namespace EpicGames.UHT.Types
 		/// Do not generate an alias in the verse namespace
 		/// </summary>
 		NoVerseAlias = 1 << 0,
+
+		/// <summary>
+		/// Type is created anonymously from a C++ type such as verse::tuple.
+		/// </summary>
+		AnonymousType = 1 << 1,
 	}
 
 	/// <summary>

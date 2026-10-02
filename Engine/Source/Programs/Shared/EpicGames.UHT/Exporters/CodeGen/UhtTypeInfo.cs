@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -40,6 +39,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			public IReadOnlyDictionary<UhtModule, int> ReferencedModules { get; set; }
 			public IReadOnlyDictionary<UhtObject, int> LinkableObjects { get; set; }
+			public UhtHeaders AnonymousHeaders { get; set; }
 		}
 		public ModuleInfo[] Modules { get; internal set; }
 
@@ -71,9 +71,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private void InitModuleInfo(UhtModule module)
 		{
 			ref ModuleInfo moduleInfo = ref Modules[module.ModuleIndex];
-			moduleInfo.ReferencedModules = module.Headers.SelectMany(h => h.References.Modules)
-				.Distinct()
-				.OrderBy(m => m.ShortName)
+			moduleInfo.ReferencedModules = module
+				.SortedReferencedModules
 				.Select((module, index) => (module, index))
 				.ToDictionary();
 
@@ -88,6 +87,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			foreach (UhtHeaderFile headerFile in module.Headers)
 			{
 				InitHeaderInfo(headerFile);
+			}
+
+			// Collect the header information
+			moduleInfo.AnonymousHeaders = new();
+			foreach (UhtType exportedType in module.AnonymousReferences.ExportTypes)
+			{
+				exportedType.CollectHeaders(moduleInfo.AnonymousHeaders, UhtPropertyHeaderMode.None);
 			}
 		}
 

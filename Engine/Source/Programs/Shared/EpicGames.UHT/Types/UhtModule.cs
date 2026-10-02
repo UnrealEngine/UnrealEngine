@@ -19,6 +19,8 @@ namespace EpicGames.UHT.Types
 		private readonly SortedDictionary<string, UhtPackage> _packages = [];
 		private readonly Lock _packagesLock = new();
 		private readonly Lazy<UhtInputCache> _inputCache;
+		private readonly List<UhtModule> _sortedReferencedModules = [];
+		private readonly List<UhtType> _anonymousTypes = [];
 		private int _headersParsedCount = 0;
 
 		/// <summary>
@@ -73,6 +75,12 @@ namespace EpicGames.UHT.Types
 		public HashSet<UhtModule> VerseDependencies { get; } = [];
 
 		/// <summary>
+		/// Collection of all modules referenced by types in this module
+		/// </summary>
+		[JsonIgnore]
+		public IReadOnlyList<UhtModule> SortedReferencedModules => _sortedReferencedModules;
+
+		/// <summary>
 		/// Enumeration of all the packages in the module.
 		/// </summary>
 		public IEnumerable<UhtPackage> Packages
@@ -93,6 +101,12 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		public IReadOnlyList<UhtHeaderFile> Headers => _headers;
+
+		/// <summary>
+		/// Collection of all the references and exports for anonymous types
+		/// </summary>
+		[JsonIgnore]
+		public UhtReferenceCollector AnonymousReferences { get; init; }
 
 		/// <summary>
 		/// True if the package is part of the engine
@@ -147,6 +161,7 @@ namespace EpicGames.UHT.Types
 			Session = session;
 			Module = module;
 			ModuleIndex = index;
+			AnonymousReferences = new(this);
 
 			EPackageFlags packageFlags = EPackageFlags.ContainsScript | EPackageFlags.Compiling;
 
@@ -316,8 +331,8 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Counts the number of times a header is parsed and when all are parsed, migrates the
-		/// module's anonymous types and queues the module for global symbol table population.
+		/// Counts the number of times a header is parsed and when all are parsed and 
+		/// queues the module for global symbol table population.
 		/// Population runs on a single background consumer (see UhtSession.StepParseHeaders):
 		/// doing it here from the parse workers serialized them all on the global symbol table
 		/// lock, and nothing may read the table until after parsing anyway.
@@ -326,54 +341,70 @@ namespace EpicGames.UHT.Types
 		{
 			if (Interlocked.Increment(ref _headersParsedCount) == _headers.Count)
 			{
-				// Remove duplicate anonymous types in this module
-				MigrateAnonymousTypes();
-
 				Session.QueueModuleSymbolPopulation(this);
 			}
 		}
 
 		/// <summary>
-		/// Remove all duplicate anonymous types and update any header files who's types are being
-		/// eliminated.
+		/// Remove duplicate anonymous types
 		/// </summary>
-		private void MigrateAnonymousTypes()
+		public void CollectAnonymousTypes()
 		{
-			List<UhtAnonymousTypeReference> anonymousTypes = [];
+			// Collect all the anonymous types
+			Dictionary<(UhtPackage, string), UhtType> anonymousTypeLookup = [];
 			foreach (UhtHeaderFile headerFile in Headers)
 			{
-				anonymousTypes.AddRange(headerFile.AnonymousTypes);
-			}
-			anonymousTypes.Sort((x, y) =>
-			{
-				int xHeaderIndex = x.RootType.HeaderFile.HeaderFileTypeIndex;
-				int yHeaderIndex = y.RootType.HeaderFile.HeaderFileTypeIndex;
-				if (xHeaderIndex != yHeaderIndex)
+				foreach (UhtAnonymousTypeReference anonTypeRef in headerFile.AnonymousTypes)
 				{
-					return xHeaderIndex < yHeaderIndex ? -1 : 1;
-				}
-				int xLineNumber = x.RootType.LineNumber;
-				int yLineNumber = y.RootType.LineNumber;
-				if (xLineNumber != yLineNumber)
-				{
-					return xLineNumber < yLineNumber ? -1 : 1;
-				}
-				return 0;
-			});
+					UhtType anonymousType = anonTypeRef.AnonymousType;
+					UhtType referencingType = anonTypeRef.ReferencingType;
 
-			Dictionary<string, UhtType> anonymousTypeLookup = [];
-			foreach (UhtAnonymousTypeReference anonTypeRef in anonymousTypes)
-			{
-				if (anonymousTypeLookup.TryGetValue(anonTypeRef.AnonymousType.SourceName, out UhtType? existingType))
-				{
-					anonTypeRef.ReferencingType.UpdateAnonymousType(existingType);
-				}
-				else
-				{
-					anonymousTypeLookup.Add(anonTypeRef.AnonymousType.SourceName, anonTypeRef.AnonymousType);
-					anonTypeRef.RootType.HeaderFile.AddChildBefore(anonTypeRef.AnonymousType, anonTypeRef.RootType);
+					// This is a strange patch to deal with native interfaces.  During the parsing phase, an native interface
+					// will have the wrong package if it is a verse native interface.  If an anonymous type is created as
+					// part of a property of that native interface, then the anonymous type will have the wrong package.
+					// Force the package to be the correct one based on the current value from the referencing type.
+					anonymousType.Outer = referencingType.Package;
+
+					// Check for duplicate anonymous types and update references or add to the final lists
+					(UhtPackage, string) key = (anonymousType.Package, anonymousType.SourceName);
+					if (anonymousTypeLookup.TryGetValue(key, out UhtType? existingType))
+					{
+						referencingType.UpdateAnonymousType(existingType);
+					}
+					else
+					{
+						anonymousTypeLookup.Add(key, anonymousType);
+						anonymousType.Package.AddChildDirectly(anonymousType);
+						_anonymousTypes.Add(anonymousType);
+					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// Collects all the references at a module level.  This must be done after the headers have collected 
+		/// references.
+		/// </summary>
+		public void CollectReferences()
+		{
+			// Collect the anonymous references
+			foreach (UhtType type in _anonymousTypes)
+			{
+				type.CollectReferences(AnonymousReferences);
+			}
+			AnonymousReferences.CollectionComplete();
+
+			// Make a collection containing all unique referenced modules
+			HashSet<UhtModule> referencedModules = [];
+			foreach (UhtHeaderFile headerFile in Headers)
+			{
+				referencedModules.UnionWith(headerFile.References.SortedReferenceModules);
+			}
+			referencedModules.UnionWith(AnonymousReferences.SortedReferenceModules);
+
+			// Create a sorted list based on the short name
+			_sortedReferencedModules.AddRange(referencedModules);
+			_sortedReferencedModules.Sort((lhs, rhs) => String.CompareOrdinal(lhs.ShortName, rhs.ShortName));
 		}
 
 		/// <summary>
@@ -398,6 +429,10 @@ namespace EpicGames.UHT.Types
 					{
 						if (child.Outer is UhtPackage package)
 						{
+							if (child is UhtField field && field.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.AnonymousType))
+							{
+								throw new UhtIceException("Anonymous types should not be in the header's child list");
+							}
 							package.AddChildDirectly(child);
 						}
 						else

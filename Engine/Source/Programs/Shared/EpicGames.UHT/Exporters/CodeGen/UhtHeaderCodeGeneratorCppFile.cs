@@ -55,7 +55,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				int generatedBodyStart = builder.Length;
 
-				builder.AppendLinkingMacros(Session, HeaderFile.References.Modules);
+				builder.AppendLinkingMacros(Session, HeaderFile.References.SortedReferenceModules);
 				builder.AppendLine($$"""
 					#define UHT_STRUCT_BASE(INIT) UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain>(UE::Private::AsStructBaseChain(INIT))
 					""");
@@ -72,7 +72,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					AppendPackageRegistration(builder, package, packageRegistrations);
 				}
 
-				builder.AppendLinkingMacrosUndef(Session, HeaderFile.References.Modules);
+				builder.AppendLinkingMacrosUndef(Session, HeaderFile.References.SortedReferenceModules);
 				builder.AppendLine($$"""
 					#undef UHT_STRUCT_BASE
 					""");
@@ -80,7 +80,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (Session.IncludeDebugOutput)
 				{
 					builder.Append("#if 0\r\n");
-					foreach (UhtObject obj in HeaderFile.References.Declarations.SortedReferences)
+					foreach (UhtObject obj in HeaderFile.References.SortedDeclarations)
 					{
 						builder.Append($"\t{obj.RegisteredExternalDecl}\r\n");
 					}
