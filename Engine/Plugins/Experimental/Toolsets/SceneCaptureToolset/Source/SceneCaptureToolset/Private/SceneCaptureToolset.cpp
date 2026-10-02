@@ -8,6 +8,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "CanvasTypes.h"
 #include "SceneCaptureFramebuffer.h"
+#include "SceneCapturePlayerViewReader.h"
 #include "SceneCaptureToolsetValidation.h"
 #include "CoreGlobals.h"
 #include "CoreTypes.h"
@@ -127,6 +128,22 @@ namespace
 		}
 		Info.bCanCapture = IsUsableWorld(World) && World->Scene && FApp::CanEverRender();
 		return Info;
+	}
+
+	UE::SceneCaptureToolset::FPlayerViewReader GPlayerViewReaderOverride = nullptr;
+
+	FMinimalViewInfo ReadPlayerView(const APlayerController& PlayerController)
+	{
+		if (GPlayerViewReaderOverride)
+		{
+			return GPlayerViewReaderOverride(PlayerController);
+		}
+
+		APlayerCameraManager* CameraManager = PlayerController.PlayerCameraManager;
+		FMinimalViewInfo ViewInfo = CameraManager->GetCameraCacheView();
+		CameraManager->GetCameraViewPoint(ViewInfo.Location, ViewInfo.Rotation);
+		ViewInfo.FOV = CameraManager->GetFOVAngle();
+		return ViewInfo;
 	}
 
 	FSceneCaptureCamera MakeCaptureView(const FMinimalViewInfo& ViewInfo)
@@ -1168,10 +1185,7 @@ TArray<FSceneCaptureCameraInfo> USceneCaptureToolset::ListViews(UWorld* World)
 			continue;
 		}
 
-		FMinimalViewInfo ViewInfo = PC->PlayerCameraManager->GetCameraCacheView();
-		PC->PlayerCameraManager->GetCameraViewPoint(ViewInfo.Location, ViewInfo.Rotation);
-		ViewInfo.FOV = PC->PlayerCameraManager->GetFOVAngle();
-		const FSceneCaptureCamera PlayerView = MakeCaptureView(ViewInfo);
+		const FSceneCaptureCamera PlayerView = MakeCaptureView(ReadPlayerView(*PC));
 
 		// The player view may already be listed through its camera actor.
 		const bool bAlreadyListed = Result.ContainsByPredicate([&PlayerView](const FSceneCaptureCameraInfo& Existing)
@@ -1193,6 +1207,11 @@ TArray<FSceneCaptureCameraInfo> USceneCaptureToolset::ListViews(UWorld* World)
 	}
 
 	return Result;
+}
+
+void UE::SceneCaptureToolset::SetPlayerViewReader(FPlayerViewReader InReader)
+{
+	GPlayerViewReaderOverride = InReader;
 }
 
 TArray<FColor> USceneCaptureToolset::CaptureModePixels(
