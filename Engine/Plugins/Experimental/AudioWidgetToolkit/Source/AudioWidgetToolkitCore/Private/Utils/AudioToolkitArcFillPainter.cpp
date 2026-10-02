@@ -216,7 +216,7 @@ namespace UE::Audio::WidgetToolkit
 				{
 					const FArcVertexRow& Row = InRows[RowIndex];
 
-					FLinearColor VertexLinearColor = InFill.bBrushValid ? InFill.BrushTint : (bRadialGradient ? InRadialRowColors[RowIndex] : BoundaryColor);
+					FLinearColor VertexLinearColor = InParams.WidgetStyleTint * (InFill.bBrushValid ? InFill.BrushTint : (bRadialGradient ? InRadialRowColors[RowIndex] : BoundaryColor));
 					VertexLinearColor.A *= bEndCap ? 0.0f : Row.Alpha;
 
 					const FVector2D Position = InParams.Center + Direction * Row.Radius;
@@ -255,7 +255,7 @@ namespace UE::Audio::WidgetToolkit
 					TransformPoint(RenderTransform, InParams.Center + StartDirection * InParams.InnerRadius),
 					TransformPoint(RenderTransform, InParams.Center + EndDirection * InParams.InnerRadius)));
 
-				FSlateDrawElement::MakeViewport(OutDrawElements, InLayerId, BoxGeometry, InParams.ProceduralViewport);
+				FSlateDrawElement::MakeViewport(OutDrawElements, InLayerId, BoxGeometry, InParams.ProceduralViewport, InParams.DrawEffects, InParams.WidgetStyleTint);
 
 				OutDrawElements.PopClip();
 			}
@@ -287,7 +287,7 @@ namespace UE::Audio::WidgetToolkit
 			// Boundaries -1 and NumSegments + 1 are the alpha-zero angular end caps.
 			const TArray<SlateIndex> Indices = BuildGridTriangleIndices(NumSegments + 3, Rows.Num());
 
-			DrawCustomVerts(OutDrawElements, InLayerId, RenderingResource, Vertices, Indices);
+			DrawCustomVerts(OutDrawElements, InLayerId, RenderingResource, Vertices, Indices, InParams.DrawEffects);
 
 			return InLayerId;
 		}

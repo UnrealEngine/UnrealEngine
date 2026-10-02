@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Math/Color.h"
+#include "Rendering/RenderingCommon.h"
 #include "Settings/AudioToolkitFillPainterSettings.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
@@ -27,6 +29,12 @@ namespace UE::Audio::WidgetToolkit
 
 		// Content of the injected procedural fill (procedural mode); null until its first successful Update.
 		TSharedPtr<const ISlateViewport> ProceduralViewport;
+
+		// Inherited tint from the paint pass's FWidgetStyle, multiplied into every painted color.
+		FLinearColor WidgetStyleTint = FLinearColor::White;
+
+		// Draw effect applied to every painted element (e.g. the disabled look).
+		ESlateDrawEffect DrawEffects = ESlateDrawEffect::None;
 	};
 
 	namespace FillPainter

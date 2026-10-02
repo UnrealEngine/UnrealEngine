@@ -220,6 +220,8 @@ namespace UE::Audio::WidgetToolkit
 		FillParams.FillAmount         = Settings.FillAmount.Get();
 		FillParams.FillOrientation    = Settings.FillOrientation.Get();
 		FillParams.CornerRadius       = Settings.CornerRadius.Get();
+		FillParams.WidgetStyleTint    = InWidgetStyle.GetColorAndOpacityTint();
+		FillParams.DrawEffects        = ShouldBeEnabled(bInParentEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
 		return FillPainter::PaintFill(OutDrawElements, InLayerId, InAllottedGeometry, Settings.FillPainterSettings, FillParams);
 	}

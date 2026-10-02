@@ -301,7 +301,7 @@ namespace UE::Audio::WidgetToolkit
 		// Vertices of the polar mesh: one ring stack per ray, the final ray repeating the first to close the loop on identical seam vertices.
 		// Custom-vertex geometry gets no MSAA, so corner-arc boundary vertices fade a one-pixel inward feather to alpha zero at the silhouette.
 		// The axis-aligned edges stay hard; feathering them reads as blur.
-		TArray<FSlateVertex> BuildRadialFillVertices(const FGeometry& InFillAreaGeometry, const FRadialFillFrame& InFrame, const TArray<FAudioWidgetToolkitGradientStop>& InGradientStops, const TArray<float, TInlineAllocator<8>>& InStopFractions, const TArray<float>& InRayAngles, const int32 InNumRings)
+		TArray<FSlateVertex> BuildRadialFillVertices(const FGeometry& InFillAreaGeometry, const FRadialFillFrame& InFrame, const TArray<FAudioWidgetToolkitGradientStop>& InGradientStops, const TArray<float, TInlineAllocator<8>>& InStopFractions, const TArray<float>& InRayAngles, const int32 InNumRings, const FLinearColor& InTint)
 		{
 			const FVector2D Center(InFrame.HalfSizeX, InFrame.HalfSizeY);
 
@@ -340,7 +340,7 @@ namespace UE::Audio::WidgetToolkit
 					const float RingDistance = RingDistances[Ring];
 					const bool bBoundaryRing = Ring == InNumRings - 1;
 
-					FLinearColor VertexLinearColor = FillPainterSettingsUtils::SampleGradientStops(InGradientStops, RingDistance / InFrame.GradientRadius);
+					FLinearColor VertexLinearColor = InTint * FillPainterSettingsUtils::SampleGradientStops(InGradientStops, RingDistance / InFrame.GradientRadius);
 					VertexLinearColor.A *= bBoundaryRing && Boundary.bCurved ? 0.0f : 1.0f;
 
 					const FVector2D Position = Center + Direction * RingDistance;
@@ -354,7 +354,7 @@ namespace UE::Audio::WidgetToolkit
 
 		// Draws a radial gradient fill as a polar mesh anchored to the fill area's center and bounded by its rounded silhouette.
 		// The gradient is circular: stops run from the center to InGradientEndpoint's fraction of the farthest-edge distance, and the last color continues beyond.
-		int32 PaintRadialFill(FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FGeometry& InFillAreaGeometry, const float InCornerRadius, const float InGradientEndpoint, const TArray<FAudioWidgetToolkitGradientStop>& InGradientStops)
+		int32 PaintRadialFill(FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FGeometry& InFillAreaGeometry, const float InCornerRadius, const float InGradientEndpoint, const TArray<FAudioWidgetToolkitGradientStop>& InGradientStops, const FLinearColor& InTint, const ESlateDrawEffect InDrawEffects)
 		{
 			const FRadialFillFrame Frame = ComputeRadialFillFrame(InFillAreaGeometry, InCornerRadius, InGradientEndpoint);
 
@@ -369,10 +369,10 @@ namespace UE::Audio::WidgetToolkit
 			// Rings run center outward: the center point, one per gradient stop, the inward feather ring, and the boundary ring.
 			const int32 NumRings = StopFractions.Num() + 3;
 
-			const TArray<FSlateVertex> Vertices = BuildRadialFillVertices(InFillAreaGeometry, Frame, InGradientStops, StopFractions, RayAngles, NumRings);
+			const TArray<FSlateVertex> Vertices = BuildRadialFillVertices(InFillAreaGeometry, Frame, InGradientStops, StopFractions, RayAngles, NumRings, InTint);
 			const TArray<SlateIndex> Indices    = BuildGridTriangleIndices(RayAngles.Num() + 1, NumRings);
 
-			DrawCustomVerts(OutDrawElements, InLayerId, GetWhiteBrush()->GetRenderingResource(), Vertices, Indices);
+			DrawCustomVerts(OutDrawElements, InLayerId, GetWhiteBrush()->GetRenderingResource(), Vertices, Indices, InDrawEffects);
 
 			return InLayerId;
 		}
@@ -437,7 +437,7 @@ namespace UE::Audio::WidgetToolkit
 		// Slate stops for a full-area MakeGradient.
 		// Stops are authored 0 (low) .. 1 (full); a vertical direction puts the low end at the bottom.
 		// Invert and add back-to-front to keep the gradient axis ascending.
-		TArray<FSlateGradientStop> BuildSlateGradientStops(const TArray<FAudioWidgetToolkitGradientStop>& InStops, const bool bInGradientVertical, const FVector2D& InLocalSize)
+		TArray<FSlateGradientStop> BuildSlateGradientStops(const TArray<FAudioWidgetToolkitGradientStop>& InStops, const bool bInGradientVertical, const FVector2D& InLocalSize, const FLinearColor& InTint)
 		{
 			TArray<FSlateGradientStop> SlateStops;
 			SlateStops.Reserve(InStops.Num());
@@ -447,7 +447,7 @@ namespace UE::Audio::WidgetToolkit
 				const FAudioWidgetToolkitGradientStop& Stop = bInGradientVertical ? InStops[InStops.Num() - 1 - Index] : InStops[Index];
 				const float Fraction = bInGradientVertical ? (1.0f - Stop.Position) : Stop.Position;
 
-				SlateStops.Add(FSlateGradientStop(InLocalSize * Fraction, Stop.Color));
+				SlateStops.Add(FSlateGradientStop(InLocalSize * Fraction, InTint * Stop.Color));
 			}
 
 			return SlateStops;
@@ -461,12 +461,12 @@ namespace UE::Audio::WidgetToolkit
 
 		// Draws a full-area gradient revealed by clipping to the fill portion.
 		// A nonzero InCornerRadius rounds the silhouette through Slate's rounded-box shader; the clip's flat leading edge is unaffected.
-		int32 PaintClippedGradientFill(FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FGeometry& InFillAreaGeometry, const FPaintGeometry& InFillGeometry, const TArray<FSlateGradientStop>& InSlateStops, const EOrientation InGradientOrientation, const float InCornerRadius)
+		int32 PaintClippedGradientFill(FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FGeometry& InFillAreaGeometry, const FPaintGeometry& InFillGeometry, const TArray<FSlateGradientStop>& InSlateStops, const EOrientation InGradientOrientation, const float InCornerRadius, const ESlateDrawEffect InDrawEffects)
 		{
 			const float CornerRadius = ClampCornerRadiusToArea(InCornerRadius, InFillAreaGeometry.GetLocalSize());
 
 			DrawClippedToFill(OutDrawElements, InFillGeometry,
-				[&OutDrawElements, InLayerId, &InFillAreaGeometry, &InSlateStops, InGradientOrientation, CornerRadius]()
+				[&OutDrawElements, InLayerId, &InFillAreaGeometry, &InSlateStops, InGradientOrientation, CornerRadius, InDrawEffects]()
 			{
 				FSlateDrawElement::MakeGradient(
 					OutDrawElements,
@@ -474,7 +474,7 @@ namespace UE::Audio::WidgetToolkit
 					InFillAreaGeometry.ToPaintGeometry(),
 					InSlateStops,
 					GetGradientBandAxis(InGradientOrientation),
-					ESlateDrawEffect::None,
+					InDrawEffects,
 					FVector4f(CornerRadius, CornerRadius, CornerRadius, CornerRadius));
 			});
 
@@ -499,7 +499,7 @@ namespace UE::Audio::WidgetToolkit
 					OutDrawElements.PushClip(FSlateClippingZone(InFillGeometry));
 				}
 
-				PaintRadialFill(OutDrawElements, InLayerId, InFillAreaGeometry, CornerRadius, InFill.GradientEndpoint.Get(), GradientStops);
+				PaintRadialFill(OutDrawElements, InLayerId, InFillAreaGeometry, CornerRadius, InFill.GradientEndpoint.Get(), GradientStops, InParams.WidgetStyleTint, InParams.DrawEffects);
 
 				if (bClipToFill)
 				{
@@ -512,16 +512,16 @@ namespace UE::Audio::WidgetToolkit
 			const EOrientation GradientOrientation = FillPainterSettingsUtils::ResolveGradientMode(GradientMode, InParams.FillOrientation);
 
 			// Gradient anchored to the full fill area, banded along the resolved fill direction, and revealed by clipping to the fill.
-			const TArray<FSlateGradientStop> SlateStops = BuildSlateGradientStops(GradientStops, GradientOrientation == Orient_Vertical, InFillAreaGeometry.GetLocalSize());
+			const TArray<FSlateGradientStop> SlateStops = BuildSlateGradientStops(GradientStops, GradientOrientation == Orient_Vertical, InFillAreaGeometry.GetLocalSize(), InParams.WidgetStyleTint);
 
-			return PaintClippedGradientFill(OutDrawElements, InLayerId, InFillAreaGeometry, InFillGeometry, SlateStops, GradientOrientation, CornerRadius);
+			return PaintClippedGradientFill(OutDrawElements, InLayerId, InFillAreaGeometry, InFillGeometry, SlateStops, GradientOrientation, CornerRadius, InParams.DrawEffects);
 		}
 
 		// Draws the brush fill (texture or material): anchored to the full fill area and revealed through the fill portion.
 		int32 PaintBrushFill(FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FGeometry& InFillAreaGeometry, const FPaintGeometry& InFillGeometry, const FAudioToolkitFillPainterSettingsSlate& InFill, const FAudioToolkitFillPaintParams& InParams, const float InFillAmount)
 		{
 			// The brush's authored tint reaches the draw only through the explicit tint parameter.
-			const FLinearColor BrushTint = InFill.Brush.TintColor.GetSpecifiedColor();
+			const FLinearColor BrushTint = InParams.WidgetStyleTint * InFill.Brush.TintColor.GetSpecifiedColor();
 
 			if (InParams.CornerRadius > 0.0f)
 			{
@@ -532,14 +532,14 @@ namespace UE::Audio::WidgetToolkit
 				RoundedBrush.OutlineSettings = FSlateBrushOutlineSettings(ClampCornerRadiusToArea(InParams.CornerRadius, InFillAreaGeometry.GetLocalSize()));
 
 				DrawClippedToFill(OutDrawElements, InFillGeometry,
-					[&OutDrawElements, InLayerId, &InFillAreaGeometry, &RoundedBrush, &BrushTint]()
+					[&OutDrawElements, InLayerId, &InFillAreaGeometry, &RoundedBrush, &BrushTint, &InParams]()
 				{
 					FSlateDrawElement::MakeBox(
 						OutDrawElements,
 						InLayerId,
 						InFillAreaGeometry.ToPaintGeometry(),
 						&RoundedBrush,
-						ESlateDrawEffect::None,
+						InParams.DrawEffects,
 						BrushTint);
 				});
 
@@ -547,14 +547,14 @@ namespace UE::Audio::WidgetToolkit
 			}
 
 			DrawClippedToFill(OutDrawElements, InFillGeometry,
-				[&OutDrawElements, InLayerId, &InFillAreaGeometry, &InFill, &BrushTint]()
+				[&OutDrawElements, InLayerId, &InFillAreaGeometry, &InFill, &BrushTint, &InParams]()
 			{
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					InLayerId,
 					InFillAreaGeometry.ToPaintGeometry(),
 					&InFill.Brush,
-					ESlateDrawEffect::None,
+					InParams.DrawEffects,
 					BrushTint);
 			});
 
@@ -571,7 +571,9 @@ namespace UE::Audio::WidgetToolkit
 					OutDrawElements,
 					InLayerId,
 					InFillAreaGeometry.ToPaintGeometry(),
-					InParams.ProceduralViewport);
+					InParams.ProceduralViewport,
+					InParams.DrawEffects,
+					InParams.WidgetStyleTint);
 			};
 
 			if (InParams.CornerRadius > 0.0f)
@@ -587,7 +589,7 @@ namespace UE::Audio::WidgetToolkit
 		// Draws the solid fill: a rounded gradient with a flat color, or one box of the fill portion.
 		int32 PaintSolidFill(FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FGeometry& InFillAreaGeometry, const FPaintGeometry& InFillGeometry, const FAudioToolkitFillPainterSettingsSlate& InFill, const FAudioToolkitFillPaintParams& InParams, const float InFillAmount)
 		{
-			const FLinearColor SolidFillColor = GetSolidFillColor(InFill);
+			const FLinearColor SolidFillColor = InParams.WidgetStyleTint * GetSolidFillColor(InFill);
 			const float CornerRadius = InParams.CornerRadius;
 
 			if (CornerRadius > 0.0f)
@@ -595,7 +597,7 @@ namespace UE::Audio::WidgetToolkit
 				// The rounded-box shader path needs a gradient element; two identical stops paint the flat color.
 				const TArray<FSlateGradientStop> SolidStops = { FSlateGradientStop(FVector2D::ZeroVector, SolidFillColor), FSlateGradientStop(InFillAreaGeometry.GetLocalSize(), SolidFillColor) };
 
-				return PaintClippedGradientFill(OutDrawElements, InLayerId, InFillAreaGeometry, InFillGeometry, SolidStops, InParams.FillOrientation, CornerRadius);
+				return PaintClippedGradientFill(OutDrawElements, InLayerId, InFillAreaGeometry, InFillGeometry, SolidStops, InParams.FillOrientation, CornerRadius, InParams.DrawEffects);
 			}
 
 			FSlateDrawElement::MakeBox(
@@ -603,7 +605,7 @@ namespace UE::Audio::WidgetToolkit
 				InLayerId,
 				InFillGeometry,
 				GetWhiteBrush(),
-				ESlateDrawEffect::None,
+				InParams.DrawEffects,
 				SolidFillColor);
 
 			return InLayerId;

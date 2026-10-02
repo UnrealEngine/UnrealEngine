@@ -96,7 +96,7 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		// Emits one non-instanced custom-verts draw.
-		inline void DrawCustomVerts(FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FSlateResourceHandle& InRenderingResource, const TArray<FSlateVertex>& InVertices, const TArray<SlateIndex>& InIndices)
+		inline void DrawCustomVerts(FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FSlateResourceHandle& InRenderingResource, const TArray<FSlateVertex>& InVertices, const TArray<SlateIndex>& InIndices, const ESlateDrawEffect InDrawEffects)
 		{
 			FSlateDrawElement::MakeCustomVerts(
 				OutDrawElements,
@@ -106,7 +106,8 @@ namespace UE::Audio::WidgetToolkit
 				InIndices,
 				nullptr /*InInstanceData*/,
 				0 /*InInstanceOffset*/,
-				0 /*InNumInstances*/);
+				0 /*InNumInstances*/,
+				InDrawEffects);
 		}
 	}
 }
