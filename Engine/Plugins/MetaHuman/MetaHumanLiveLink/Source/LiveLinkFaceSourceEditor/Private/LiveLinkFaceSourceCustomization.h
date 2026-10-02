@@ -9,6 +9,8 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Views/SListView.h"
 
+class IDetailCategoryBuilder;
+class SPopupErrorText;
 class ULiveLinkFaceSourceSettings;
 
 class FLiveLinkFaceSourceCustomization : public IDetailCustomization
@@ -28,17 +30,26 @@ private:
 
 	bool bIsConnectEnabled = false;
 
+	bool bBindLocalAddress = false;
+
+	FString LocalAddress;
+
 	FTextBlockStyle ButtonTextStyle;
 
 	TSharedPtr<SLiveLinkFaceDiscoveryPanel> DiscoveryPanel;
 	TSharedPtr<SEditableTextBox> AddressTextBox;
 	TSharedPtr<SNumericEntryBox<uint16>> PortEntryBox;
 	TSharedPtr<SEditableTextBox> SubjectNameTextBox;
+	TSharedPtr<SPopupErrorText> LocalAddressErrorWidget;
 	
-	bool Validate(const ULiveLinkFaceSourceSettings* InSettings);
+	bool Validate(const ULiveLinkFaceSourceSettings* InSettings, IDetailCategoryBuilder& InCategoryBuilder);
+	void RequestConnect(ULiveLinkFaceSourceSettings* InSettings, IDetailCategoryBuilder& InCategoryBuilder);
+	void RefreshLocalAddressOptions();
+	TSharedPtr<FString> FindLocalAddressOption(const FString& InLocalAddress) const;
 
 	TSharedRef<FLiveLinkFaceDiscovery> LiveLinkFaceDiscovery;
 	
 	TArray<TSharedPtr<FLiveLinkFaceDiscovery::FServer>> ListServers;
+	TArray<TSharedPtr<FString>> LocalAddressOptions;
 
 };

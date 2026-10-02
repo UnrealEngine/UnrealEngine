@@ -7,8 +7,16 @@
 #include "DetailWidgetRow.h"
 #include "LiveLinkFaceSourceSettings.h"
 #include "CoreMinimal.h"
+#include "Interfaces/IPv4/IPv4Address.h"
+#include "IPAddress.h"
+#include "IPropertyUtilities.h"
 #include "SLiveLinkFaceDiscoveryPanel.h"
+#include "SocketSubsystem.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboBox.h"
+#include "Widgets/Notifications/SPopUpErrorText.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkFaceSourceCustomization"
@@ -78,24 +86,21 @@ void FLiveLinkFaceSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& In
 	check(Objects.Num() == 1);
 	ULiveLinkFaceSourceSettings* Settings = Cast<ULiveLinkFaceSourceSettings>(Objects[0]);
 	
-	IDetailCategoryBuilder& CategoryBuilder = InDetailBuilder.EditCategory("Server", LOCTEXT("Server", "Server"), ECategoryPriority::Important);
+	IDetailCategoryBuilder& CategoryBuilder = InDetailBuilder.EditCategory("Connection", LOCTEXT("Connection", "Connection"), ECategoryPriority::Important);
 
 	DiscoveryPanel = SNew(SLiveLinkFaceDiscoveryPanel)
 		.Servers(&ListServers)
-		.OnServerSingleClicked_Lambda([this, Settings](const FString& InServerHost, const uint16 InServerPort)
+		.OnServerSingleClicked_Lambda([this, Settings, &CategoryBuilder](const FString& InServerHost, const uint16 InServerPort)
 		{
 			Settings->SetAddress(InServerHost);
 			Settings->SetPort(InServerPort);
-			Validate(Settings);
+			Validate(Settings, CategoryBuilder);
 		})
-		.OnServerDoubleClicked_Lambda([this, Settings](const FString& InServerHost, const uint16 InServerPort)
+		.OnServerDoubleClicked_Lambda([this, Settings, &CategoryBuilder](const FString& InServerHost, const uint16 InServerPort)
 		{
 			Settings->SetAddress(InServerHost);
 			Settings->SetPort(InServerPort);
-			if (Validate(Settings))
-			{
-				Settings->RequestConnect();
-			}
+			RequestConnect(Settings, CategoryBuilder);
 		});
 	
 	CategoryBuilder.AddCustomRow(LOCTEXT("Discovery", "Discovery"))
@@ -111,10 +116,10 @@ void FLiveLinkFaceSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& In
 		{
 			return FText::FromString(Settings->GetAddress());
 		})
-		.OnTextChanged_Lambda([this, Settings](const FText& InAddress)
+		.OnTextChanged_Lambda([this, Settings, &CategoryBuilder](const FText& InAddress)
 		{
 			Settings->SetAddress(InAddress.ToString());
-			Validate(Settings);
+			Validate(Settings, CategoryBuilder);
 		});
 
 	const FText AddressLabel = LOCTEXT("Address", "Address");
@@ -131,42 +136,16 @@ void FLiveLinkFaceSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& In
 		AddressTextBox.ToSharedRef()
 	];
 
-	PortEntryBox = SNew(SNumericEntryBox<uint16>)
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.Value_Lambda([Settings]
-		{
-			return Settings->GetPort();
-		})
-		.OnValueChanged_Lambda([this, Settings](const uint16 InPort)
-		{
-			Settings->SetPort(InPort);
-			Validate(Settings);
-		});
-
-	const FText PortLabel = LOCTEXT("Port", "Port");
-	CategoryBuilder.AddCustomRow(PortLabel)
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.ToolTipText(LOCTEXT("PortTooltip", "The control port of the server."))
-		.Text(PortLabel)
-	]
-	.ValueContent()
-	[
-		PortEntryBox.ToSharedRef()
-	];
-
 	SubjectNameTextBox = SNew(SEditableTextBox)
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 		.Text_Lambda([Settings]
 		{
 			return FText::FromString(Settings->GetSubjectName());
 		})
-		.OnTextChanged_Lambda([this, Settings](const FText& InSubjectName)
+		.OnTextChanged_Lambda([this, Settings, &CategoryBuilder](const FText& InSubjectName)
 		{
 			Settings->SetSubjectName(InSubjectName.ToString());
-			Validate(Settings);
+			Validate(Settings, CategoryBuilder);
 		});
 
 	const FText SubjectNameLabel = LOCTEXT("SubjectName", "Subject Name");
@@ -182,7 +161,7 @@ void FLiveLinkFaceSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& In
 	[
 		SubjectNameTextBox.ToSharedRef()
 	];
-	
+
 	ButtonTextStyle = FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("ButtonText");
 	ButtonTextStyle.SetFont(IDetailLayoutBuilder::GetDetailFont());
 
@@ -197,11 +176,129 @@ void FLiveLinkFaceSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& In
 		{
 			return bIsConnectEnabled;
 		})
-		.OnClicked_Lambda([Settings]()
+		.OnClicked_Lambda([this, Settings, &CategoryBuilder]()
 		{
-			Settings->RequestConnect();
+			RequestConnect(Settings, CategoryBuilder);
 			return FReply::Handled();
 		})
+	];
+
+	PortEntryBox = SNew(SNumericEntryBox<uint16>)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.Value_Lambda([Settings]
+		{
+			return Settings->GetPort();
+		})
+		.OnValueChanged_Lambda([this, Settings, &CategoryBuilder](const uint16 InPort)
+		{
+			Settings->SetPort(InPort);
+			Validate(Settings, CategoryBuilder);
+		});
+
+	const FText PortLabel = LOCTEXT("Port", "Port");
+	CategoryBuilder.AddCustomRow(PortLabel, /*bForAdvanced=*/true)
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.ToolTipText(LOCTEXT("PortTooltip", "The control port of the server."))
+		.Text(PortLabel)
+	]
+	.ValueContent()
+	[
+		PortEntryBox.ToSharedRef()
+	];
+
+	RefreshLocalAddressOptions();
+
+	bBindLocalAddress = Settings->GetLocalAddress().IsSet();
+	if (bBindLocalAddress)
+	{
+		LocalAddress = Settings->GetLocalAddress().GetValue();
+	}
+
+	const FText BindLocalAddressLabel = LOCTEXT("BindLocalAddress", "Bind Local Address");
+	const FText BindLocalAddressTooltip = LOCTEXT("BindLocalAddressTooltip", "Bind TCP sockets to the selected local address before connecting. When disabled, sockets are not explicitly bound and the operating system chooses the local address.");
+	CategoryBuilder.AddCustomRow(BindLocalAddressLabel, /*bForAdvanced=*/true)
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.ToolTipText(BindLocalAddressTooltip)
+		.Text(BindLocalAddressLabel)
+	]
+	.ValueContent()
+	[
+		SNew(SCheckBox)
+		.ToolTipText(BindLocalAddressTooltip)
+		.IsChecked_Lambda([this]
+		{
+			return bBindLocalAddress ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		})
+		.OnCheckStateChanged_Lambda([this, Settings, &CategoryBuilder](ECheckBoxState InCheckState)
+		{
+			bBindLocalAddress = InCheckState == ECheckBoxState::Checked;
+			Settings->SetLocalAddress(bBindLocalAddress ? TOptional<FString>(LocalAddress) : NullOpt);
+			Validate(Settings, CategoryBuilder);
+		})
+	];
+
+	const FText LocalAddressLabel = LOCTEXT("LocalAddress", "Local Address");
+	const FText LocalAddressTooltip = LOCTEXT("LocalAddressTooltip", "The local source address to bind TCP sockets to when Bind Local Address is enabled.");
+	CategoryBuilder.AddCustomRow(LocalAddressLabel, /*bForAdvanced=*/true)
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.ToolTipText(LocalAddressTooltip)
+		.Text(LocalAddressLabel)
+	]
+	.ValueContent()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		[
+			SNew(SComboBox<TSharedPtr<FString>>)
+			.OptionsSource(&LocalAddressOptions)
+			.InitiallySelectedItem(FindLocalAddressOption(LocalAddress))
+			.ToolTipText(LocalAddressTooltip)
+			.IsEnabled_Lambda([this]
+			{
+				return bBindLocalAddress;
+			})
+			.OnGenerateWidget_Lambda([](TSharedPtr<FString> InOption)
+			{
+				return SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text(FText::FromString(*InOption));
+			})
+			.OnSelectionChanged_Lambda([this, Settings, &CategoryBuilder](TSharedPtr<FString> InOption, ESelectInfo::Type InSelectInfo)
+			{
+				if (InOption.IsValid() && InSelectInfo != ESelectInfo::Direct && bBindLocalAddress)
+				{
+					LocalAddress = *InOption;
+					Settings->SetLocalAddress(LocalAddress);
+					Validate(Settings, CategoryBuilder);
+				}
+			})
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text_Lambda([this]
+				{
+					return FText::FromString(LocalAddress);
+				})
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(3, 0)
+		[
+			SAssignNew(LocalAddressErrorWidget, SPopupErrorText)
+			.Visibility(EVisibility::Collapsed)
+		]
 	];
 }
 
@@ -210,10 +307,69 @@ TSharedRef<IDetailCustomization> FLiveLinkFaceSourceCustomization::MakeInstance(
 	return MakeShared<FLiveLinkFaceSourceCustomization>();
 }
 
-bool FLiveLinkFaceSourceCustomization::Validate(const ULiveLinkFaceSourceSettings* InSettings)
+void FLiveLinkFaceSourceCustomization::RefreshLocalAddressOptions()
+{
+	LocalAddressOptions.Reset();
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	TArray<TSharedPtr<FInternetAddr>> AdapterAddresses;
+	if (!SocketSubsystem || !SocketSubsystem->GetLocalAdapterAddresses(AdapterAddresses))
+	{
+		return;
+	}
+
+	TArray<uint32> AddressValues;
+	for (const TSharedPtr<FInternetAddr>& AdapterAddress : AdapterAddresses)
+	{
+		if (AdapterAddress.IsValid() && AdapterAddress->GetProtocolType() == FNetworkProtocolTypes::IPv4)
+		{
+			uint32 AddressValue = 0;
+			AdapterAddress->GetIp(AddressValue);
+			const FIPv4Address Address(AddressValue);
+			if (Address != FIPv4Address::Any && Address.A != 127)
+			{
+				AddressValues.AddUnique(AddressValue);
+			}
+		}
+	}
+
+	AddressValues.Sort();
+	for (uint32 AddressValue : AddressValues)
+	{
+		LocalAddressOptions.Add(MakeShared<FString>(FIPv4Address(AddressValue).ToString()));
+	}
+}
+
+TSharedPtr<FString> FLiveLinkFaceSourceCustomization::FindLocalAddressOption(const FString& InLocalAddress) const
+{
+	TOptional<FIPv4Address> ParsedAddress;
+	FText Error;
+	if (!ULiveLinkFaceSourceSettings::ParseLocalAddress(InLocalAddress, ParsedAddress, Error))
+	{
+		return nullptr;
+	}
+
+	const FString Address = ParsedAddress->ToString();
+	const TSharedPtr<FString>* Option = LocalAddressOptions.FindByPredicate([&Address](const TSharedPtr<FString>& InOption)
+	{
+		return *InOption == Address;
+	});
+	return Option ? *Option : nullptr;
+}
+
+void FLiveLinkFaceSourceCustomization::RequestConnect(ULiveLinkFaceSourceSettings* InSettings, IDetailCategoryBuilder& InCategoryBuilder)
+{
+	if (Validate(InSettings, InCategoryBuilder))
+	{
+		InSettings->RequestConnect();
+	}
+}
+
+bool FLiveLinkFaceSourceCustomization::Validate(const ULiveLinkFaceSourceSettings* InSettings, IDetailCategoryBuilder& InCategoryBuilder)
 {
 	bool bIsAddressValid = false;
 	bool bIsSubjectValid = false;
+	bool bIsLocalAddressValid = false;
 	
 	if (ensure(IsValid(InSettings)))
 	{
@@ -231,9 +387,22 @@ bool FLiveLinkFaceSourceCustomization::Validate(const ULiveLinkFaceSourceSetting
 		const FName TestSubjectName(InSettings->GetSubjectName());
 		bIsSubjectValid = TestSubjectName.IsValidObjectName(InvalidReason);
 		SubjectNameTextBox->SetError(InvalidReason);
+
+		TOptional<FIPv4Address> ParsedLocalAddress;
+		FText LocalAddressError;
+		bIsLocalAddressValid = ULiveLinkFaceSourceSettings::ValidateLocalAddress(InSettings->GetLocalAddress(), ParsedLocalAddress, LocalAddressError);
+		if (!bIsLocalAddressValid)
+		{
+			// Reveal the advanced row without rebuilding the customization and losing its error state.
+			InCategoryBuilder.SetShowAdvanced(true);
+			InCategoryBuilder.GetParentLayout().GetPropertyUtilities()->RequestRefresh();
+		}
+
+		LocalAddressErrorWidget->SetVisibility(bIsLocalAddressValid ? EVisibility::Collapsed : EVisibility::Visible);
+		LocalAddressErrorWidget->SetError(LocalAddressError);
 	}
 
-	bIsConnectEnabled = bIsAddressValid && bIsSubjectValid;
+	bIsConnectEnabled = bIsAddressValid && bIsSubjectValid && bIsLocalAddressValid;
 	return bIsConnectEnabled;
 }
 

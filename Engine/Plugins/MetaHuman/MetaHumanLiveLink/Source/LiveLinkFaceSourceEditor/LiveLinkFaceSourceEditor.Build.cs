@@ -25,7 +25,9 @@ public class LiveLinkFaceSourceEditor : ModuleRules
 			"Slate",
 			"SlateCore",
 			"InputCore",
+			"PropertyEditor",
 			"Sockets",
+			"Networking",
 			"LiveLinkFaceSource",
 			"CaptureProtocolStack",
 			"CaptureUtils"
