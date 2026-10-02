@@ -311,9 +311,7 @@ static bool ShouldRunLegacyCompatibilityValidation(FTranslateMaterialParams cons
 // Returns true when legacy succeeded.
 // Note on errors: the legacy translator does not honour Params.OutCompileErrors. It writes
 // FMaterial::CompileErrors and FMaterial::ErrorExpressions directly and clears both at the start of
-// Translate. So there is nothing to copy here on failure, the errors are already on the material, and
-// nothing to clean up on success, because TranslateMaterialToMIR clears the same arrays before writing
-// its own. Whichever translator ran last owns the material's error list.
+// Translate, so on failure they have to be mirrored.
 static bool RunLegacyCompatibilityValidation(FTranslateMaterialParams const& Params)
 {
 	// Copy the id with the flag cleared, so the legacy DDC key matches the key a real legacy translation
@@ -369,6 +367,14 @@ bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCo
 	{
 		if (!RunLegacyCompatibilityValidation(Params))
 		{
+			if (Params.OutCompileErrors && Params.OutCompileErrors != &Params.Material->GetCompileErrorsMutable())
+			{
+				*Params.OutCompileErrors = Params.Material->GetCompileErrors();
+			}
+			if (Params.OutErrorExpressions && Params.OutErrorExpressions != &Params.Material->GetErrorExpressionsMutable())
+			{
+				*Params.OutErrorExpressions = ObjectPtrWrap(Params.Material->GetErrorExpressions());
+			}
 			return false;
 		}
 	}

@@ -3223,6 +3223,12 @@ void FMaterialEditor::UpdateMaterialInfoLog()
 	int32 NumFeatureLevels = 0;
 	// Always show basic features so that errors aren't hidden
 	FeatureLevelsToDisplay[NumFeatureLevels++] = GMaxRHIFeatureLevel;
+	// Materials also compile for the previewed platform while one is active, so surface that resource's
+	// errors too; otherwise failures specific to the preview platform are invisible in this panel.
+	if (GEditor->IsPreviewPlatformActive() && GEditor->PreviewPlatform.PreviewFeatureLevel != GMaxRHIFeatureLevel)
+	{
+		FeatureLevelsToDisplay[NumFeatureLevels++] = GEditor->PreviewPlatform.PreviewFeatureLevel;
+	}
 
 	UMaterial* MaterialForStats = bStatsFromPreviewMaterial ? Material : OriginalMaterial;
 

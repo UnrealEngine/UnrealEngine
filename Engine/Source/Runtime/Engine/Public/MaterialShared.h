@@ -2799,8 +2799,10 @@ public:
 
 #if WITH_EDITOR
 	const TArray<FString>& GetCompileErrors() const { return CompileErrors; }
+	TArray<FString>& GetCompileErrorsMutable() { return CompileErrors; }
 	void SetCompileErrors(const TArray<FString>& InCompileErrors) { CompileErrors = InCompileErrors; }
 	const TArray<UMaterialExpression*>& GetErrorExpressions() const { return ObjectPtrDecay(ErrorExpressions); }
+	TArray<TObjectPtr<UMaterialExpression>>& GetErrorExpressionsMutable() { return ErrorExpressions; }
 	const FGuid& GetLegacyId() const { return Id_DEPRECATED; }
 	const FString& GetDebugGroupName() const { return DebugGroupName; }
 #endif // WITH_EDITOR

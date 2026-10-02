@@ -5544,9 +5544,6 @@ void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* Mat
 	FMaterialCompilationOutput TempOutput;
 	TRefCountPtr<FSharedShaderCompilerEnvironment> MaterialEnvironment;
 
-	// The legacy translator writes FMaterial::CompileErrors directly, the MIR path fills this array.
-	TArray<FString> CompileErrors;
-
 	FTranslateMaterialParams Params;
 	Params.Material = MaterialResource;
 	Params.TargetPlatform = nullptr;
@@ -5554,7 +5551,8 @@ void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* Mat
 	Params.QualityLevel = MaterialResource->GetQualityLevel();
 	Params.StaticParameters = &StaticParamSet;
 	Params.ShaderMapId = &ShaderMapId;
-	Params.OutCompileErrors = &CompileErrors;
+	Params.OutCompileErrors = &MaterialResource->GetCompileErrorsMutable();
+	Params.OutErrorExpressions = &MaterialResource->GetErrorExpressionsMutable();
 	Params.bValidationMode = ValidationMode;
 	Params.bForceDisableTranslationDDC = true;
 
@@ -5567,7 +5565,6 @@ void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* Mat
 	if (ShaderMapId.bUsingNewHLSLGenerator)
 	{
 		OutResult.SamplerEstimateBias = GetMIRSamplerEstimateBias();
-		MaterialResource->SetCompileErrors(CompileErrors);
 	}
 	else
 	{
