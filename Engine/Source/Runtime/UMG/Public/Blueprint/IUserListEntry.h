@@ -55,6 +55,9 @@ public:
 	static UMG_API void HandleEntryDropped(UUserWidget& ListEntryWidget, UDragDropOperation* Operation);
 	static UMG_API void HandleEntryDragged(UUserWidget& ListEntryWidget, UDragDropOperation* Operation);
 
+	/** Asked by common list views: true when the entry wants its focused descendants align-scrolled even when unclipped. */
+	static UMG_API bool ShouldScrollDescendantFocusToAlignment(UUserWidget& ListEntryWidget);
+
 protected:
 	/** 
 	 * These follow the same pattern as the NativeOn[X] methods in UUserWidget - super calls are expected in order to route the event to BP.
@@ -63,6 +66,7 @@ protected:
 	UMG_API virtual void NativeOnItemSelectionChanged(bool bIsSelected);
 	UMG_API virtual void NativeOnItemExpansionChanged(bool bIsExpanded);
 	UMG_API virtual void NativeOnEntryReleased();
+	UMG_API virtual bool NativeShouldScrollDescendantFocusToAlignment() const;
 
 	/** Called when the selection state of the item represented by this entry changes. */
 	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "On Item Selection Changed"))
@@ -95,7 +99,14 @@ protected:
 	/** Called when this entry is dragged */
 	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "On Entry Dragged"))
 	UMG_API void BP_OnEntryDragged(UDragDropOperation* Operation);
-	
+
+	/**
+	 * Return true to have an outermost common list view scroll this entry's focused
+	 * descendants to its scroll-into-view alignment even when they are not clipped.
+	 */
+	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "Should Scroll Descendant Focus To Alignment"))
+	UMG_API bool BP_ShouldScrollDescendantFocusToAlignment() const;
+
 };
 
 /** Static library to supply "for free" functionality to widgets that implement IUserListEntry */

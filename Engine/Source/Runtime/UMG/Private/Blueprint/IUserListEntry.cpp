@@ -108,6 +108,15 @@ UMG_API void IUserListEntry::HandleEntryDropped(UUserWidget& ListEntryWidget, UD
 	}
 }
 
+bool IUserListEntry::ShouldScrollDescendantFocusToAlignment(UUserWidget& ListEntryWidget)
+{
+	if (const IUserListEntry* NativeImplementation = Cast<IUserListEntry>(&ListEntryWidget))
+	{
+		return NativeImplementation->NativeShouldScrollDescendantFocusToAlignment();
+	}
+	return ListEntryWidget.Implements<UUserListEntry>() && Execute_BP_ShouldScrollDescendantFocusToAlignment(&ListEntryWidget);
+}
+
 bool IUserListEntry::IsListItemSelected() const
 {
 	return UUserListEntryLibrary::IsListItemSelected(Cast<UUserWidget>(const_cast<IUserListEntry*>(this)));
@@ -136,6 +145,11 @@ void IUserListEntry::NativeOnItemSelectionChanged(bool bIsSelected)
 void IUserListEntry::NativeOnItemExpansionChanged(bool bIsExpanded)
 {
 	Execute_BP_OnItemExpansionChanged(Cast<UObject>(this), bIsExpanded);
+}
+
+bool IUserListEntry::NativeShouldScrollDescendantFocusToAlignment() const
+{
+	return Execute_BP_ShouldScrollDescendantFocusToAlignment(Cast<UObject>(const_cast<IUserListEntry*>(this)));
 }
 
 bool UUserListEntryLibrary::IsListItemSelected(TScriptInterface<IUserListEntry> UserListEntry)

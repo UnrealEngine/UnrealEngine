@@ -1,13 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "Widgets/Views/SListPanel.h"
+#include "HAL/IConsoleManager.h"
 #include "Layout/ArrangedChildren.h"
 #include "Types/PaintArgs.h"
 #include "Widgets/Views/ITableRow.h"
+#include "Widgets/Views/STableViewBase.h"
 
 
 // Used to subtract a tiny amount from the available dimension to avoid floating point precision problems when arranging children
 static const float FloatingPointPrecisionOffset = 0.001f;
+
+static bool GListPanelOnDemandPreferredNumLines = true;
+static FAutoConsoleVariableRef CVarListPanelOnDemandPreferredNumLines(
+	TEXT("Slate.ListPanel.OnDemandPreferredNumLines"),
+	GListPanelOnDemandPreferredNumLines,
+	TEXT("Measures compute the preferred line count on demand instead of trusting the Tick-cached value, which is stale for pooled panels."));
 
 SLATE_IMPLEMENT_WIDGET(SListPanel)
 void SListPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
@@ -227,7 +235,9 @@ void SListPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 void SListPanel::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	int32 OldPreferredNumLines = PreferredNumLines;
-	
+	const float OldAllottedLineAxisSize = LastAllottedLineAxisSize;
+	LastAllottedLineAxisSize = FTableViewDimensions(Orientation, AllottedGeometry.GetLocalSize()).LineAxis;
+
 	if (ShouldArrangeAsTiles())
 	{
 		const FTableViewDimensions AllottedDimensions(Orientation, AllottedGeometry.GetLocalSize());
@@ -246,7 +256,9 @@ void SListPanel::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 		}
 		else if (ItemDimensions.LineAxis > 0.0f && NumChildren > 0)
 		{
-			const int32 NumItemsPerLine = FMath::Clamp(FMath::CeilToInt(AllottedDimensions.LineAxis / ItemDimensions.LineAxis) - 1, 1, NumChildren);
+			const int32 NumItemsPerLine = GListPanelOnDemandPreferredNumLines
+				? FMath::Clamp(GetNumItemsPerLine(AllottedDimensions.LineAxis, GetDesiredItemDimensions().LineAxis), 1, NumChildren)
+				: FMath::Clamp(FMath::CeilToInt(AllottedDimensions.LineAxis / ItemDimensions.LineAxis) - 1, 1, NumChildren);
 			PreferredNumLines = FMath::CeilToInt(NumChildren / (float)NumItemsPerLine);
 		}
 		else
@@ -259,8 +271,12 @@ void SListPanel::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 		PreferredNumLines = NumDesiredItemsAttribute.Get();
 	}
 
-	if (OldPreferredNumLines != PreferredNumLines)
+	const float DesiredItemLineAxis = GetDesiredItemDimensions().LineAxis;
+	const bool bMeasureInputChanged = GListPanelOnDemandPreferredNumLines && ShouldArrangeAsTiles()
+		&& GetNumItemsPerLine(OldAllottedLineAxisSize, DesiredItemLineAxis) != GetNumItemsPerLine(LastAllottedLineAxisSize, DesiredItemLineAxis);
+	if (OldPreferredNumLines != PreferredNumLines || bMeasureInputChanged)
 	{
+		UE_CLOGF(OldPreferredNumLines != PreferredNumLines, LogListScroll, Verbose, "PreferredNumLinesFlip: panel=%p %d -> %d allottedLine=%.0f", this, OldPreferredNumLines, PreferredNumLines, LastAllottedLineAxisSize);
 		Invalidate(EInvalidateWidgetReason::Layout);
 	}
 }
@@ -286,6 +302,21 @@ FVector2D SListPanel::ComputeDesiredSize( float ) const
 			DesiredListPanelDimensions.ScrollAxis *= FMath::CeilToInt(NumDesiredItems / (float)FixedNumItemsPerLine);
 			return DesiredListPanelDimensions.ToVector2D();
 		}
+
+		// An emptied panel is one line tall, which is what Tick will cache next frame.
+		if (GListPanelOnDemandPreferredNumLines && NumDesiredItems <= 0)
+		{
+			return DesiredListPanelDimensions.ToVector2D();
+		}
+
+		// Same on-demand principle for flowing tiles: pooled panels are often measured while the
+		// Tick-cached line count still reflects the previous content.
+		if (GListPanelOnDemandPreferredNumLines && NumDesiredItems > 0 && ItemDimensions.LineAxis > 0.f && LastAllottedLineAxisSize > 0.f)
+		{
+			const int32 NumItemsPerLine = FMath::Clamp(GetNumItemsPerLine(LastAllottedLineAxisSize, ItemDimensions.LineAxis), 1, NumDesiredItems);
+			DesiredListPanelDimensions.ScrollAxis *= FMath::CeilToInt(NumDesiredItems / (float)NumItemsPerLine);
+			return DesiredListPanelDimensions.ToVector2D();
+		}
 	}
 	else if (Children.Num() > 0)
 	{
@@ -301,7 +332,11 @@ FVector2D SListPanel::ComputeDesiredSize( float ) const
 		DesiredListPanelDimensions.ScrollAxis /= Children.Num();
 	}
 
-	DesiredListPanelDimensions.ScrollAxis *= PreferredNumLines;
+	// Plain lists know their line count without geometry; bypass the possibly stale Tick cache.
+	const int32 NumLines = (GListPanelOnDemandPreferredNumLines && !ShouldArrangeAsTiles())
+		? FMath::Max(0, NumDesiredItemsAttribute.Get())
+		: PreferredNumLines;
+	DesiredListPanelDimensions.ScrollAxis *= NumLines;
 	return DesiredListPanelDimensions.ToVector2D();
 }
 

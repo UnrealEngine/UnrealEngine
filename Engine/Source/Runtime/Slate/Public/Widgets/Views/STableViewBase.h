@@ -54,6 +54,9 @@ enum class EListItemAlignment : uint8
 	Fill,
 };
 
+/** Diagnostics for list/tile scroll decisions: reveal queueing, alignment scrolls, navigation scrolls. */
+SLATE_API DECLARE_LOG_CATEGORY_EXTERN(LogListScroll, Log, All);
+
 /** How the list panel scrolls an offscreen item into view */
 UENUM(BlueprintType)
 enum class EScrollIntoViewAlignment : uint8
@@ -230,6 +233,9 @@ public:
 	/** Sets the fixed offset in items to always apply to the top/left (depending on orientation) of the list. */
 	SLATE_API void SetFixedLineScrollOffset(TOptional<double> InFixedLineScrollOffset);
 
+	/** Sets whether this view scrolls at all. Toggling resets the scroll offset to zero, and while disabled it stays there. */
+	SLATE_API void SetEnableScrolling(bool bInEnableScrolling);
+
 	/** Sets whether the list should lerp between scroll offsets or jump instantly between them. */
 	SLATE_API void SetIsScrollAnimationEnabled(bool bInEnableScrollAnimation);
 
@@ -244,6 +250,9 @@ public:
 
 	/** Enables/disables being able to scroll with the right mouse button. */
 	SLATE_API void SetIsRightClickScrollingEnabled(const bool bInEnableRightClickScrolling);
+
+	/** True when nested reveals anchor on the painted offset, measure through layout transforms, and land by walking row sizes. */
+	SLATE_API static bool ShouldUseNestedRevealCorrectness();
 
 	/** Enables/disables being able to scroll using touch input. */
 	SLATE_API void SetIsTouchScrollingEnabled(const bool bInEnableTouchScrolling);
@@ -573,6 +582,9 @@ protected:
 	 *	 Ex: if at the end of the scroll we see 0.25% of a line and 0.75% of next line at the top/left, the list will scroll to show the second line minus the offset.
 	 */
 	TOptional<double> FixedLineScrollOffset;
+
+	/** When false the view never scrolls: the offset pins to zero and scroll inputs are ignored. */
+	bool bEnableScrolling = true;
 
 	/** True to lerp smoothly between offsets when the desired scroll offset changes. */
 	bool bEnableAnimatedScrolling = false;

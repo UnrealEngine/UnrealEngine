@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Blueprint/IUserListEntry.h"
 #include "Components/ListView.h"
 #include "Widgets/Views/SListView.h"
 #include "CommonButtonBase.h"
@@ -13,6 +14,12 @@
 #define UE_API COMMONUI_API
 
 class STableViewBase;
+
+namespace UE::CommonUI
+{
+	/** True when opted-in entries queue alignment reveals that own the cross-entry landing and survive scroll-completion notifications. */
+	COMMONUI_API bool ShouldUseOptInEntryReveal();
+}
 
 //////////////////////////////////////////////////////////////////////////
 // SCommonListView
@@ -158,7 +165,17 @@ public:
 			}
 			if (bIsOutermostList)
 			{
-				this->ScrollNestedClippedWidgetIntoView(*NewWidget);
+				if (UE::CommonUI::ShouldUseOptInEntryReveal() && !this->bNavigateOnScrollIntoView && this->PendingProximateNavType == EUINavigation::Invalid && ShouldForceAlignmentScrollForFocus(NewWidgetPath, InFocusEvent))
+				{
+					// Entry opted in: queue the alignment scroll even when the focused widget is not clipped.
+					UE_LOGF(LogListScroll, Verbose, "OptQueue: list=%p widget=%ls@%p cur=%.3f des=%.3f",
+						this, *NewWidget->GetTypeAsString(), NewWidget.Get(), this->CurrentScrollOffset, this->DesiredScrollOffset);
+					this->QueueNestedRevealWidget(NewWidget.ToSharedRef());
+				}
+				else
+				{
+					this->ScrollNestedClippedWidgetIntoView(*NewWidget);
+				}
 			}
 		}
 		else if (this->bEnableProximateEntryNavigation && NewWidget.IsValid() && NewWidget.Get() == this && InFocusEvent.GetCause() == EFocusCause::Navigation && !PreviousFocusPath.ContainsWidget(this))
@@ -272,6 +289,7 @@ public:
 		if (Reply.GetBoundaryRule() == EUINavigationRule::Explicit && SourceWidget.IsValid() && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
 		{
 			// Reset any previously deferred cross-entry proximate focus state before deciding what to do this frame.
+			UE_CLOGF(this->PendingScrollContextWidget.IsValid(), LogListScroll, Verbose, "XEntryReset: list=%p cleared pending widget, navType=%d", this, (int32)this->PendingProximateNavType);
 			this->PendingScrollContextWidget.Reset();
 			this->PendingProximateNavType = EUINavigation::Invalid;
 
@@ -299,8 +317,31 @@ public:
 							const FSlateRect ChildRect = ProximateChild->GetCachedGeometry().GetRenderBoundingRect();
 							const bool bFullyVisible = ChildRect.Top >= ListRect.Top && ChildRect.Bottom <= ListRect.Bottom && ChildRect.Left >= ListRect.Left && ChildRect.Right <= ListRect.Right;
 
-							if (bFullyVisible)
+							// An opted-in destination lets its own reveal own the landing, clipped or not; scrolling
+							// here too would retarget the reveal's glide one frame later.
+							bool bEntryRevealOwnsLanding = false;
+							if (UE::CommonUI::ShouldUseOptInEntryReveal() && IsOutermostTableView())
 							{
+								UUserWidget* DestinationEntryWidget = NewRow->GetUserWidget();
+								bEntryRevealOwnsLanding = DestinationEntryWidget && IUserListEntry::ShouldScrollDescendantFocusToAlignment(*DestinationEntryWidget);
+							}
+
+							if (bEntryRevealOwnsLanding)
+							{
+								UE_LOGF(LogListScroll, Verbose, "XEntryLanding: list=%p child=%ls@%p clipped=%d deferred to entry reveal",
+									this, *ProximateChild->GetTypeAsString(), ProximateChild.Get(), bFullyVisible ? 0 : 1);
+
+								// Clear the navigate flag first so the focus change is free to queue the entry reveal.
+								this->CancelScrollIntoView();
+								FSlateApplication::Get().SetUserFocus(
+									InNavigationEvent.GetUserIndex(),
+									ProximateChild.ToSharedRef(),
+									EFocusCause::Navigation);
+							}
+							else if (bFullyVisible)
+							{
+								UE_LOGF(LogListScroll, Verbose, "XEntryVisible: list=%p child=%ls@%p cur=%.3f des=%.3f (row scroll left pending)",
+									this, *ProximateChild->GetTypeAsString(), ProximateChild.Get(), this->CurrentScrollOffset, this->DesiredScrollOffset);
 								FSlateApplication::Get().SetUserFocus(
 									InNavigationEvent.GetUserIndex(),
 									ProximateChild.ToSharedRef(),
@@ -316,6 +357,8 @@ public:
 								const FGeometry& ChildGeo = ProximateChild->GetCachedGeometry();
 								const float ScrollDelta = this->ComputeScrollDeltaForAlignment(ListGeo, ChildGeo);
 
+								UE_LOGF(LogListScroll, Verbose, "XEntryClipped: list=%p child=%ls@%p deltaPx=%.2f cur=%.3f des=%.3f",
+									this, *ProximateChild->GetTypeAsString(), ProximateChild.Get(), ScrollDelta, this->CurrentScrollOffset, this->DesiredScrollOffset);
 								if (ScrollDelta != 0.f)
 								{
 									this->ScrollBy(ListGeo, ScrollDelta, EAllowOverscroll::No);
@@ -335,6 +378,7 @@ public:
 							// ProximateChild not found (tiles may be culled/not yet generated).
 							// Defer cross-entry proximate focus to NotifyItemScrolledIntoView.
 							// Consumed by NotifyItemScrolledIntoView
+							UE_LOGF(LogListScroll, Verbose, "XEntryDefer: list=%p no proximate child, navType=%d", this, (int32)InNavigationEvent.GetNavigationType());
 							this->PendingScrollContextWidget = SourceWidget;
 							this->PendingProximateNavType = InNavigationEvent.GetNavigationType();
 						}
@@ -345,6 +389,7 @@ public:
 			{
 				// Destination entry is off-screen: defer cross-entry proximate focus to NotifyItemScrolledIntoView.
 				// Consumed by NotifyItemScrolledIntoView
+				UE_LOGF(LogListScroll, Verbose, "XEntryDefer: list=%p destination off-screen, navType=%d", this, (int32)InNavigationEvent.GetNavigationType());
 				this->PendingScrollContextWidget = SourceWidget;
 				this->PendingProximateNavType = InNavigationEvent.GetNavigationType();
 			}
@@ -361,6 +406,15 @@ public:
 			return;
 		}
 
+		// A queued reveal (case 2 of the pending-widget contract) is not ours to consume;
+		// only the deferred proximate handoff (case 1, NavType set) is.
+		if (UE::CommonUI::ShouldUseOptInEntryReveal() && this->PendingProximateNavType == EUINavigation::Invalid)
+		{
+			UE_CLOGF(this->PendingScrollContextWidget.IsValid(), LogListScroll, Verbose, "NotifyPreservedReveal: list=%p", this);
+			SListView<ItemType>::NotifyItemScrolledIntoView();
+			return;
+		}
+
 		const TSharedPtr<SWidget> Source  = this->PendingScrollContextWidget.Pin();
 		const EUINavigation       NavType = this->PendingProximateNavType;
 		this->PendingScrollContextWidget.Reset();
@@ -368,6 +422,7 @@ public:
 
 		if (Source.IsValid() && NavType != EUINavigation::Invalid)
 		{
+			UE_LOGF(LogListScroll, Verbose, "XEntryDeferConsume: list=%p navType=%d cur=%.3f des=%.3f", this, (int32)NavType, this->CurrentScrollOffset, this->DesiredScrollOffset);
 			TSharedRef<UE::Slate::Private::FListViewNavigationContext> NavContext =
 				MakeShared<UE::Slate::Private::FListViewNavigationContext>();
 			NavContext->SourceWidget    = Source;
@@ -417,6 +472,49 @@ public:
 
 
 protected:
+	/** Parent-chain form of the widget-path test OnFocusChanging runs; the landing handoff has no path to walk. */
+	bool IsOutermostTableView() const
+	{
+		for (TSharedPtr<SWidget> Ancestor = this->GetParentWidget(); Ancestor.IsValid(); Ancestor = Ancestor->GetParentWidget())
+		{
+			if (Ancestor->IsTableView())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** True when this list's entry hosting the newly focused widget opts into alignment scrolls for unclipped descendants. */
+	bool ShouldForceAlignmentScrollForFocus(const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) const
+	{
+		if (InFocusEvent.GetCause() != EFocusCause::Navigation && InFocusEvent.GetCause() != EFocusCause::SetDirectly)
+		{
+			return false;
+		}
+
+		bool bFoundSelf = false;
+		for (int32 i = 0; i < NewWidgetPath.Widgets.Num(); ++i)
+		{
+			const TSharedRef<SWidget>& Candidate = NewWidgetPath.Widgets[i].Widget;
+			if (!bFoundSelf)
+			{
+				bFoundSelf = (&Candidate.Get() == this);
+				continue;
+			}
+
+			for (const TPair<ItemType, TSharedRef<ITableRow>>& GeneratedRow : this->WidgetGenerator.ItemToWidgetMap)
+			{
+				if (GeneratedRow.Value->AsWidget() == Candidate)
+				{
+					UUserWidget* EntryWidget = GeneratedRow.Value->GetUserWidget();
+					return EntryWidget && IUserListEntry::ShouldScrollDescendantFocusToAlignment(*EntryWidget);
+				}
+			}
+		}
+		return false;
+	}
+
 	/** Last sub-widget that held focus within an entry. Written by OnFocusChanging;
 	 * consumed by OnNavigation intra-entry navigation and the cross-list source precision correction.
 	 */

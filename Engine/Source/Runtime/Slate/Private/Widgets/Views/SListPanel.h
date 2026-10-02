@@ -162,6 +162,9 @@ protected:
 	/** The preferred number of lines that this widget should have orthogonal to the scroll axis. Only relevant for tile views. */
 	int32 PreferredNumLines = 1;
 
+	/** Line-axis size from the last Tick, letting measures compute the line count on demand. */
+	float LastAllottedLineAxisSize = 0.f;
+
 	/** Overall orientation of the list for layout and scrolling. Only relevant for tile views. */
 	EOrientation Orientation;
 

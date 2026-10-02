@@ -20,11 +20,20 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(STableViewBase)
 
+DEFINE_LOG_CATEGORY(LogListScroll);
+
 int32 MaxNumberOfDeltaTimes = 20;
 FAutoConsoleVariableRef CVarMaxNumberOfDeltaTimes(
 	TEXT("Slate.InertialScrolling.MaxNumberOfDeltaTimes"),
 	MaxNumberOfDeltaTimes,
 	TEXT("The number of DeltaTimes used to calculate the smooth DeltaTime used for animated scrolling."),
+	ECVF_Default);
+
+static bool GListViewUseNestedRevealCorrectness = true;
+static FAutoConsoleVariableRef CVarListViewUseNestedRevealCorrectness(
+	TEXT("Slate.ListView.UseNestedRevealCorrectness"),
+	GListViewUseNestedRevealCorrectness,
+	TEXT("Nested-reveal scrolls anchor on the painted offset, measure alignment through layout transforms, convert pixels to items by walking generated row sizes, and re-arm to converge when the walk outruns generation. Off restores the average-rate ScrollBy path."),
 	ECVF_Default);
 
 float RatioOfOutliers = 0.4f;
@@ -475,11 +484,13 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 			if (bEnoughRoomForAllItems)
 			{
 				// We can show all the items, so make sure there is no scrolling.
+				UE_CLOGF(DesiredScrollOffset != 0.0, LogListScroll, VeryVerbose, "SnapZero: list=%p des=%.3f (fits all items)", this, DesiredScrollOffset);
 				SetScrollOffset(0.0);
 				CurrentScrollOffset = TargetScrollOffset = DesiredScrollOffset;
 			}
 			else if (ReGenerateResults.bGeneratedPastLastItem)
 			{
+				UE_CLOGF(!FMath::IsNearlyEqual(DesiredScrollOffset, ReGenerateResults.NewScrollOffset, 0.001), LogListScroll, VeryVerbose, "SnapBackfill: list=%p des=%.3f -> %.3f", this, DesiredScrollOffset, ReGenerateResults.NewScrollOffset);
 				SetScrollOffset(FMath::Max(0.0, ReGenerateResults.NewScrollOffset));
 				CurrentScrollOffset = TargetScrollOffset = DesiredScrollOffset;
 			}
@@ -496,13 +507,13 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 
 			// Under a fixed items-per-line count, EvenlySize ties tile height to panel width, so a collapsing scrollbar
 			// can oscillate layout between scrollable and non-scrollable sizes. Reserve the scrollbar's space instead.
-			if (GetFixedNumItemsPerLine() > 0 && ScrollBar->GetScrollbarDisabledVisibility() == EVisibility::Collapsed && ItemAlignment.Get(EListItemAlignment::EvenlyDistributed) == EListItemAlignment::EvenlySize)
+			if (bEnableScrolling && GetFixedNumItemsPerLine() > 0 && ScrollBar->GetScrollbarDisabledVisibility() == EVisibility::Collapsed && ItemAlignment.Get(EListItemAlignment::EvenlyDistributed) == EListItemAlignment::EvenlySize)
 			{
 				ScrollBar->SetScrollbarDisabledVisibility(EVisibility::Hidden);
 			}
 
 			// Update scrollbar
-			if (NumItemsBeingObserved > 0)
+			if (bEnableScrolling && NumItemsBeingObserved > 0)
 			{
 				if (ReGenerateResults.ExactNumLinesOnScreen < 1.0f)
 				{
@@ -550,9 +561,10 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 					&& (AllowOverscroll == EAllowOverscroll::No || Overscroll.GetOverscroll(GetTickSpaceGeometry()) == 0.0f))
 			{
 				// Sync the desired scroll offset with the target scroll offset when the scroll ends.
-				// This prevents teleporting the table upon the next scroll. 
+				// This prevents teleporting the table upon the next scroll.
 				DesiredScrollOffset = TargetScrollOffset;
-				
+
+				UE_LOGF(LogListScroll, VeryVerbose, "ScrollSettled: list=%p cur=%.3f", this, CurrentScrollOffset);
 				NotifyFinishedScrolling();
 			}
 
@@ -755,7 +767,7 @@ void STableViewBase::OnMouseLeave( const FPointerEvent& MouseEvent )
 
 FReply STableViewBase::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	if (WheelScrollMultiplier == 0.0f)
+	if (!bEnableScrolling || WheelScrollMultiplier == 0.0f)
     {
         return FReply::Unhandled();
     }
@@ -968,7 +980,7 @@ TSharedPtr<SHeaderRow> STableViewBase::GetHeaderRow() const
 
 bool STableViewBase::IsRightClickScrolling() const
 {
-	return AmountScrolledWhileRightMouseDown >= FSlateApplication::Get().GetDragTriggerDistance() &&
+	return bEnableScrolling && AmountScrolledWhileRightMouseDown >= FSlateApplication::Get().GetDragTriggerDistance() &&
 		(this->ScrollBar->IsNeeded() || AllowOverscroll == EAllowOverscroll::Yes);
 }
 
@@ -1141,6 +1153,10 @@ void STableViewBase::UpdateSmoothDeltaTime(float InDeltaTime)
 
 float STableViewBase::ScrollBy(const FGeometry& MyGeometry, float ScrollByAmountInSlateUnits, EAllowOverscroll InAllowOverscroll)
 {
+	if (!bEnableScrolling)
+	{
+		return 0.f;
+	}
 	const int32 NumItemsBeingObserved = GetNumItemsBeingObserved();
 	const float FractionalScrollOffsetInItems = NumItemsBeingObserved == 0 ? 0.f : (DesiredScrollOffset + GetScrollRateInItems() * ScrollByAmountInSlateUnits) / NumItemsBeingObserved;
 	const double ClampedScrollOffsetInItems = FMath::Clamp<double>( FractionalScrollOffsetInItems*NumItemsBeingObserved, -10.0f, NumItemsBeingObserved+10.0f ) * NumItemsBeingObserved;
@@ -1153,6 +1169,10 @@ float STableViewBase::ScrollBy(const FGeometry& MyGeometry, float ScrollByAmount
 
 float STableViewBase::ScrollTo( float InScrollOffset)
 {
+	if (!bEnableScrolling)
+	{
+		return 0.f;
+	}
 	const float NewScrollOffset = FMath::Clamp( InScrollOffset, -10.0f, GetNumItemsBeingObserved()+10.0f );
 	float AmountScrolled = FMath::Abs( DesiredScrollOffset - NewScrollOffset );
 
@@ -1171,9 +1191,35 @@ float STableViewBase::GetScrollOffset() const
 	return DesiredScrollOffset;
 }
 
+bool STableViewBase::ShouldUseNestedRevealCorrectness()
+{
+	return GListViewUseNestedRevealCorrectness;
+}
+
+void STableViewBase::SetEnableScrolling(bool bInEnableScrolling)
+{
+	if (bEnableScrolling != bInEnableScrolling)
+	{
+		bEnableScrolling = bInEnableScrolling;
+		SetScrollOffset(0.0f);
+		if (!bEnableScrolling)
+		{
+			EndInertialScrolling(true);
+			Overscroll.ResetOverscroll();
+			CurrentScrollOffset = 0.0;
+			ScrollBar->SetState(0.0, 1.0);
+			if (ScrollBar->GetScrollbarDisabledVisibility() == EVisibility::Hidden)
+			{
+				ScrollBar->SetScrollbarDisabledVisibility(EVisibility::Collapsed);
+			}
+		}
+		RequestLayoutRefresh();
+	}
+}
+
 void STableViewBase::SetScrollOffset( const float InScrollOffset )
 {
-	const float InValidatedOffset = FMath::Max(0.0f, InScrollOffset);
+	const float InValidatedOffset = bEnableScrolling ? FMath::Max(0.0f, InScrollOffset) : 0.0f;
 	if (DesiredScrollOffset != InValidatedOffset)
 	{
 		DesiredScrollOffset = InValidatedOffset;
@@ -1190,6 +1236,10 @@ void STableViewBase::EndInertialScrolling(const bool bInShouldStopScrollNow)
 
 void STableViewBase::AddScrollOffset(const float InScrollOffsetDelta, bool RefreshList)
 {
+	if (!bEnableScrolling)
+	{
+		return;
+	}
 	if (FMath::IsNearlyEqual(InScrollOffsetDelta, 0.0f) == false)
 	{
 		DesiredScrollOffset += InScrollOffsetDelta;

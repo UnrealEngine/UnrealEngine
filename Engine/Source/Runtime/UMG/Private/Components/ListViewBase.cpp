@@ -97,6 +97,15 @@ void UListViewBase::EndInertialScrolling()
 	}
 }
 
+void UListViewBase::SetEnableScrolling(bool bInEnableScrolling)
+{
+	bEnableScrolling = bInEnableScrolling;
+	if (MyTableViewBase)
+	{
+		MyTableViewBase->SetEnableScrolling(bEnableScrolling);
+	}
+}
+
 int32 UListViewBase::GetNumLinesPerPage() const
 {
 	return MyTableViewBase.IsValid() ? MyTableViewBase->GetNumLinesPerPage() : 1;
@@ -291,6 +300,7 @@ TSharedRef<SWidget> UListViewBase::RebuildWidget()
 	}
 
 	MyTableViewBase = RebuildListWidget();
+	MyTableViewBase->SetEnableScrolling(bEnableScrolling);
 	TableViewLayoutChangedHandle = MyTableViewBase->OnTableViewLayoutChanged().AddUObject(this, &UListViewBase::HandleTableViewLayoutChanged);
 	MyTableViewBase->SetIsScrollAnimationEnabled(bEnableScrollAnimation);
 	MyTableViewBase->SetScrollingAnimationInterpolationSpeed(ScrollingAnimationInterpolationSpeed);
@@ -362,6 +372,7 @@ void UListViewBase::SynchronizeProperties()
 
 	if (MyTableViewBase)
 	{
+		MyTableViewBase->SetEnableScrolling(bEnableScrolling);
 		MyTableViewBase->SetIsScrollAnimationEnabled(bEnableScrollAnimation);
 		MyTableViewBase->SetScrollingAnimationInterpolationSpeed(ScrollingAnimationInterpolationSpeed);
 		MyTableViewBase->SetEnableTouchAnimatedScrolling(bInEnableTouchAnimatedScrolling);

@@ -681,6 +681,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
 	UMG_API void SetWheelScrollMultiplier(float NewWheelScrollMultiplier);
 
+	/** Sets whether this view scrolls its own content. Toggling resets the offset to zero, and while disabled it stays there. */
+	UFUNCTION(BlueprintCallable, Category = ListViewBase)
+	UMG_API void SetEnableScrolling(bool bInEnableScrolling);
+
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
 	UMG_API void SetScrollbarVisibility(ESlateVisibility InVisibility);
 
@@ -883,6 +887,10 @@ protected:
 	/** When true, the hovered entry paints and hit tests above its neighbors, including entries raised while selected. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListEntries)
 	bool bPaintHoveredEntriesOnTop = false;
+
+	/** When false this view never scrolls its own content; an ancestor view owns all scrolling. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Scrolling)
+	bool bEnableScrolling = true;
 
 	/** The multiplier to apply when wheel scrolling */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Scrolling)

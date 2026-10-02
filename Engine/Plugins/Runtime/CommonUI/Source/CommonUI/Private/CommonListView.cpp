@@ -2,9 +2,21 @@
 
 #include "CommonListView.h"
 #include "CommonWidgetPaletteCategories.h"
+#include "HAL/IConsoleManager.h"
 #include "SCommonButtonTableRow.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonListView)
+
+static bool GCommonListUseOptInEntryReveal = true;
+static FAutoConsoleVariableRef CVarCommonListUseOptInEntryReveal(
+	TEXT("CommonUI.List.UseOptInEntryReveal"),
+	GCommonListUseOptInEntryReveal,
+	TEXT("Opted-in entries queue alignment reveals for focused descendants; the reveal owns the cross-entry landing and survives scroll-completion notifications. Off restores the clipped-only reveal."));
+
+bool UE::CommonUI::ShouldUseOptInEntryReveal()
+{
+	return GCommonListUseOptInEntryReveal;
+}
 
 //////////////////////////////////////////////////////////////////////////
 // UCommonListView

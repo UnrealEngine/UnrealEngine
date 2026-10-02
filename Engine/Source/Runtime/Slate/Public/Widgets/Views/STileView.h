@@ -452,6 +452,10 @@ protected:
 
 	virtual float ScrollBy( const FGeometry& MyGeometry, float ScrollByAmountInSlateUnits, EAllowOverscroll InAllowOverscroll ) override
 	{
+		if (!this->bEnableScrolling)
+		{
+			return 0.f;
+		}
 		const bool bWholeListVisible = this->DesiredScrollOffset == 0 && this->bWasAtEndOfList;
 		if (InAllowOverscroll == EAllowOverscroll::Yes && this->Overscroll.ShouldApplyOverscroll(this->DesiredScrollOffset == 0, this->bWasAtEndOfList, ScrollByAmountInSlateUnits))
 		{
@@ -523,6 +527,9 @@ protected:
 				const double ScrollLineOffset = this->GetTargetScrollOffset() / NumItemsPerLine;
 				const int32 LineOfItem = FMath::FloorToInt((float)IndexOfItem / (float)NumItemsPerLine);
 				const int32 NumFullLinesInView = FMath::FloorToInt32(ScrollLineOffset + NumLinesInView) - FMath::CeilToInt32(ScrollLineOffset);
+
+				UE_LOGF(LogListScroll, Verbose, "TileAlign: list=%p idx=%d line=%d lineOffset=%.3f linesInView=%.2f cur=%.3f des=%.3f navigate=%d",
+					this, IndexOfItem, LineOfItem, ScrollLineOffset, NumLinesInView, this->CurrentScrollOffset, this->DesiredScrollOffset, this->bNavigateOnScrollIntoView ? 1 : 0);
 				
 				const double MinDisplayedLine = this->bNavigateOnScrollIntoView ? FMath::FloorToDouble(ScrollLineOffset) : FMath::CeilToDouble(ScrollLineOffset);
 				const double MaxDisplayedLine = this->bNavigateOnScrollIntoView ? FMath::CeilToDouble(ScrollLineOffset + NumFullLinesInView) : FMath::FloorToDouble(ScrollLineOffset + NumFullLinesInView);
@@ -569,6 +576,7 @@ protected:
 					// And clamp the scroll offset within the allowed limits
 					NewScrollOffset = FMath::Clamp(NewScrollOffset, 0., (double)GetNumItemsBeingObserved() - (double)NumItemsPerLine * NumLinesInView);
 
+					UE_LOGF(LogListScroll, Verbose, "TileAlign(range): list=%p newOffset=%.3f", this, NewScrollOffset);
 					this->SetScrollOffset((float)NewScrollOffset);
 				}
 				else
@@ -577,7 +585,9 @@ protected:
 					if (LineOfItem == MinDisplayedLine)
 					{
 						// This line is clipped at the top/left, so set it as the new offset
-						this->SetScrollOffset((float)(LineOfItem * NumItemsPerLine) - (this->FixedLineScrollOffset.IsSet() && LineOfItem > 0 ? 0.f : this->NavigationScrollOffset));
+						const float MinLineScrollOffset = (float)(LineOfItem * NumItemsPerLine) - (this->FixedLineScrollOffset.IsSet() && LineOfItem > 0 ? 0.f : this->NavigationScrollOffset);
+						UE_LOGF(LogListScroll, Verbose, "TileAlign(minline): list=%p newOffset=%.3f", this, (double)MinLineScrollOffset);
+						this->SetScrollOffset(MinLineScrollOffset);
 					}
 					else if (LineOfItem == MaxDisplayedLine)
 					{
@@ -585,14 +595,16 @@ protected:
 						{
 							// This line is clipped at the end but since FixedLineScrollOffset is set we must align a line to the top of the list,
 							// therefore we just scroll to the next line
-							const float HiddenLinesCount = (float)LineOfItem - FMath::FloorToFloat(NumLinesInView); 
-							this->SetScrollOffset((1.0f + HiddenLinesCount) * (float)NumItemsPerLine);							
+							const float HiddenLinesCount = (float)LineOfItem - FMath::FloorToFloat(NumLinesInView);
+							UE_LOGF(LogListScroll, Verbose, "TileAlign(maxline fixed): list=%p newOffset=%.3f", this, (double)((1.0f + HiddenLinesCount) * (float)NumItemsPerLine));
+							this->SetScrollOffset((1.0f + HiddenLinesCount) * (float)NumItemsPerLine);
 						}
 						else
 						{
 							// This line is clipped at the end, so we need to advance just enough to bring it fully into view
 							// Since all tiles are required to be of the same size, this is straightforward
 							const float NewLineOffset = (float)LineOfItem - NumLinesInView + 1.f + this->NavigationScrollOffset;
+							UE_LOGF(LogListScroll, Verbose, "TileAlign(maxline): list=%p newOffset=%.3f", this, (double)(NewLineOffset * (float)NumItemsPerLine));
 							this->SetScrollOffset(NewLineOffset * (float)NumItemsPerLine);
 						}
 					}
@@ -612,7 +624,7 @@ protected:
 			{
 				// When we have a target item we're shooting for, we haven't succeeded with the scroll until a widget for it exists
 				const bool bHasWidgetForItem = this->WidgetFromItem(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(this->ItemToNotifyWhenInView)).IsValid();
-				return bHasWidgetForItem ? SListView<ItemType>::EScrollIntoViewResult::Success : SListView<ItemType>::EScrollIntoViewResult::Deferred;
+				return (bHasWidgetForItem || !this->bEnableScrolling) ? SListView<ItemType>::EScrollIntoViewResult::Success : SListView<ItemType>::EScrollIntoViewResult::Deferred;
 			}
 		}
 

@@ -2121,7 +2121,8 @@ public:
 	 */
 	void RequestScrollIntoView( ItemType ItemToView, const uint32 UserIndex = 0)
 	{
-		ItemToScrollIntoView = ItemToView; 
+		UE_LOGF(LogListScroll, Verbose, "RequestScrollIntoView: list=%p user=%u navigate=%d", this, UserIndex, bNavigateOnScrollIntoView ? 1 : 0);
+		ItemToScrollIntoView = ItemToView;
 		UserRequestingScrollIntoView = UserIndex;
 		RequestLayoutRefresh();
 	}
@@ -2167,6 +2168,7 @@ public:
 	 */
 	void CancelScrollIntoView()
 	{
+		UE_CLOGF(bNavigateOnScrollIntoView || TListTypeTraits<ItemType>::IsPtrValid(ItemToScrollIntoView), LogListScroll, Verbose, "CancelScrollIntoView: list=%p navigate=%d", this, bNavigateOnScrollIntoView ? 1 : 0);
 		UserRequestingScrollIntoView = 0;
 		bNavigateOnScrollIntoView = false;
 		TListTypeTraits<ItemType>::ResetPtr(ItemToScrollIntoView);
@@ -2317,6 +2319,9 @@ protected:
 	 */
 	virtual EScrollIntoViewResult ScrollIntoView( const FGeometry& ListViewGeometry ) override
 	{
+		UE_CLOGF(PendingScrollContextWidget.IsValid() || PendingProximateNavType != EUINavigation::Invalid || TListTypeTraits<ItemType>::IsPtrValid(ItemToNotifyWhenInView), LogListScroll, VeryVerbose,
+			"ScrollIntoViewTick: list=%p pending=%d navType=%d notify=%d cur=%.3f des=%.3f",
+			this, PendingScrollContextWidget.IsValid() ? 1 : 0, (int32)PendingProximateNavType, TListTypeTraits<ItemType>::IsPtrValid(ItemToNotifyWhenInView) ? 1 : 0, CurrentScrollOffset, DesiredScrollOffset);
 		bool bHandledByPixelScroll = false;
 		if (PendingProximateNavType == EUINavigation::Invalid)
 		{
@@ -2326,11 +2331,45 @@ protected:
 
 				const FGeometry& WidgetGeo = ClippedWidget->GetCachedGeometry();
 				const float ScrollDelta = ComputeScrollDeltaForAlignment(ListViewGeometry, WidgetGeo);
-				if (ScrollDelta != 0.f)
+				const bool bExactWalk = STableViewBase::ShouldUseNestedRevealCorrectness() && !FixedLineScrollOffset.IsSet();
+				UE_LOGF(LogListScroll, Verbose, "RevealConsume: list=%p widget=%ls@%p deltaPx=%.2f cur=%.3f des=%.3f exactWalk=%d",
+					this, *ClippedWidget->GetTypeAsString(), ClippedWidget.Get(), ScrollDelta, CurrentScrollOffset, DesiredScrollOffset, bExactWalk ? 1 : 0);
+				// The list cannot move past either end; ScrollBy refuses those deltas and so must the walk.
+				const bool bAtBoundary = (ScrollDelta > 0.f && bWasAtEndOfList) || (ScrollDelta < 0.f && CurrentScrollOffset < UE_KINDA_SMALL_NUMBER);
+				// Sub-pixel residue from layout rounding is not worth a scroll; applying it reads as a
+				// one-pixel nudge on every press. Legacy paths keep the exact-zero test.
+				const bool bWorthScrolling = bEnableScrolling && (bExactWalk ? (!bAtBoundary && FMath::Abs(ScrollDelta) > 1.0f) : ScrollDelta != 0.f);
+				if (bWorthScrolling)
 				{
-					this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No);
-					bHandledByPixelScroll = true;
+					if (bExactWalk)
+					{
+						// Anchor on the painted frame and land pixel-exact by walking real row sizes;
+						// ScrollBy's average-rate conversion falls short on mixed-height rows.
+						EndInertialScrolling();
+						bool bExactLanding = true;
+						const double NewOffset = ComputeOffsetAfterPixelDelta(ScrollDelta, bExactLanding);
+						UE_LOGF(LogListScroll, Verbose, "RevealApply: list=%p from=%.3f deltaPx=%.2f newOffset=%.3f exact=%d retries=%d",
+							this, CurrentScrollOffset, ScrollDelta, NewOffset, bExactLanding ? 1 : 0, (int32)NestedRevealRetriesRemaining);
+						SetScrollOffset((float)NewOffset);
+						if (!bExactLanding && NestedRevealRetriesRemaining > 0)
+						{
+							// The walk ran past the generated rows (upward reveals outrun generation); re-arm
+							// so the next pass converges the remainder with fresh rows instead of the average rate.
+							// Deferred guarantees that pass: Tick clears bItemsNeedRefresh after this call, so a
+							// RequestLayoutRefresh from here would be wiped.
+							--NestedRevealRetriesRemaining;
+							PendingScrollContextWidget = ClippedWidget;
+							TListTypeTraits<ItemType>::ResetPtr(ItemToScrollIntoView);
+							return EScrollIntoViewResult::Deferred;
+						}
+					}
+					else
+					{
+						this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No);
+					}
 				}
+				// Any non-zero delta owns this tick, as the legacy ScrollBy did even when it refused to move.
+				bHandledByPixelScroll = ScrollDelta != 0.f;
 			}
 		}
 
@@ -2371,6 +2410,13 @@ protected:
 						const FGeometry& WidgetGeo = TableRow->AsWidget()->GetCachedGeometry();
 						const float ScrollDelta = ComputeScrollDeltaForAlignment(ListViewGeometry, WidgetGeo);
 
+						if (UE_LOG_ACTIVE(LogListScroll, Verbose))
+						{
+							const FTableViewDimensions WidgetOriginPx(this->Orientation, WidgetGeo.GetAbsolutePosition());
+							const FTableViewDimensions ListOriginPx(this->Orientation, ListViewGeometry.GetAbsolutePosition());
+							UE_LOGF(LogListScroll, Verbose, "ItemAlignPixel: list=%p idx=%d deltaPx=%.2f widgetStartPx=%.0f cur=%.3f des=%.3f navigate=%d",
+								this, IndexOfItem, ScrollDelta, WidgetOriginPx.ScrollAxis - ListOriginPx.ScrollAxis, CurrentScrollOffset, DesiredScrollOffset, bNavigateOnScrollIntoView ? 1 : 0);
+						}
 						if (ScrollDelta != 0.f)
 						{
 							this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No);
@@ -2437,6 +2483,8 @@ protected:
 						const double MaxScrollOffset = FMath::Max(0.0, static_cast<double>(Items.Num()) - NumLiveWidgets);
 						NewScrollOffset = FMath::Clamp<double>(NewScrollOffset, 0.0, MaxScrollOffset);
 
+						UE_LOGF(LogListScroll, Verbose, "ItemAlignIndex: list=%p idx=%d newOffset=%.3f cur=%.3f des=%.3f navigate=%d",
+							this, IndexOfItem, NewScrollOffset, CurrentScrollOffset, DesiredScrollOffset, bNavigateOnScrollIntoView ? 1 : 0);
 						SetScrollOffset((float)NewScrollOffset);
 					}
 					else if (bNavigateOnScrollIntoView)
@@ -2484,6 +2532,8 @@ protected:
 
 							if (NewScrollOffset != DesiredScrollOffset)
 							{
+								UE_LOGF(LogListScroll, Verbose, "ItemAlignNudge: list=%p idx=%d newOffset=%.3f cur=%.3f des=%.3f",
+									this, IndexOfItem, NewScrollOffset, CurrentScrollOffset, DesiredScrollOffset);
 								SetScrollOffset((float)NewScrollOffset);
 							}
 						}
@@ -2504,7 +2554,7 @@ protected:
 			{
 				// When we have a target item we're shooting for, we haven't succeeded with the scroll until a widget for it exists
 				const bool bHasWidgetForItem = WidgetFromItem(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(ItemToNotifyWhenInView)).IsValid();
-				return bHasWidgetForItem ? EScrollIntoViewResult::Success : EScrollIntoViewResult::Deferred;
+				return (bHasWidgetForItem || !bEnableScrolling) ? EScrollIntoViewResult::Success : EScrollIntoViewResult::Deferred;
 			}
 		}
 		else
@@ -2519,6 +2569,8 @@ protected:
 		// Notify that an item that came into view
 		if ( TListTypeTraits<ItemType>::IsPtrValid( ItemToNotifyWhenInView ) )
 		{
+			UE_LOGF(LogListScroll, Verbose, "NotifyConsume: list=%p navigate=%d pendingReveal=%d",
+				this, bNavigateOnScrollIntoView ? 1 : 0, PendingScrollContextWidget.IsValid() ? 1 : 0);
 			ItemType NonNullItemToNotifyWhenInView = TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType( ItemToNotifyWhenInView );
 			TSharedPtr<ITableRow> Widget = WidgetGenerator.GetWidgetForItem(NonNullItemToNotifyWhenInView);
 			
@@ -2569,6 +2621,10 @@ protected:
 
 	virtual float ScrollBy( const FGeometry& MyGeometry, float ScrollByAmountInSlateUnits, EAllowOverscroll InAllowOverscroll ) override
 	{
+		if (!bEnableScrolling)
+		{
+			return 0.f;
+		}
 		auto DoubleFractional = [](double Value) -> double
 		{
 			return Value - FMath::TruncToDouble(Value);
@@ -3088,13 +3144,106 @@ void SyncSelectorItemFromFocusPath(const FWidgetPath& InWidgetPath, uint32 UserI
 	}
 }
 
-/** Pixel scroll delta in list-local space required to honor ScrollIntoViewAlignment. */
+/** Absolute item offset after moving the viewport by DeltaPx, walking generated rows' real sizes.
+ * bOutExact is false when the walk ran past the generated rows and used the average-rate estimate. */
+double ComputeOffsetAfterPixelDelta(double DeltaPx, bool& bOutExact) const
+{
+	bOutExact = true;
+	const TArrayView<const ItemType> Items = GetItems();
+	int32 Line = FMath::FloorToInt32(CurrentScrollOffset);
+	double Frac = CurrentScrollOffset - (double)Line;
+
+	int32 IterationsLeft = 2 * Items.Num() + 2;
+	while (!FMath::IsNearlyZero(DeltaPx, 0.01) && IterationsLeft-- > 0)
+	{
+		if (!Items.IsValidIndex(Line))
+		{
+			break;
+		}
+		double LineSize = 0.;
+		if (TListTypeTraits<ItemType>::IsPtrValid(Items[Line]))
+		{
+			const TSharedPtr<ITableRow> Row = WidgetGenerator.GetWidgetForItem(Items[Line]);
+			if (!Row.IsValid())
+			{
+				break;
+			}
+			if (Row->AsWidget()->GetVisibility() != EVisibility::Collapsed)
+			{
+				LineSize = FTableViewDimensions(this->Orientation, Row->AsWidget()->GetCachedGeometry().GetLocalSize()).ScrollAxis;
+				if (LineSize <= 0.)
+				{
+					// Generated but not yet painted: let the convergence pass measure it next frame.
+					break;
+				}
+			}
+		}
+		if (LineSize <= 0.)
+		{
+			// Collapsed rows and null items take no space; step over them.
+			Line += DeltaPx > 0. ? 1 : -1;
+			Frac = DeltaPx > 0. ? 0. : 1.;
+			continue;
+		}
+		UE_LOGF(LogListScroll, VeryVerbose, "WalkStep: list=%p line=%d size=%.1f remainingPx=%.1f frac=%.3f", this, Line, LineSize, DeltaPx, Frac);
+
+		if (DeltaPx > 0.)
+		{
+			const double Available = (1.0 - Frac) * LineSize;
+			if (DeltaPx < Available)
+			{
+				return (double)Line + Frac + DeltaPx / LineSize;
+			}
+			DeltaPx -= Available;
+			++Line;
+			Frac = 0.;
+		}
+		else
+		{
+			if (Frac <= 0.)
+			{
+				--Line;
+				Frac = 1.;
+				continue;
+			}
+			const double Available = Frac * LineSize;
+			if (-DeltaPx < Available)
+			{
+				return (double)Line + Frac + DeltaPx / LineSize;
+			}
+			DeltaPx += Available;
+			Frac = 0.;
+		}
+	}
+
+	if (!FMath::IsNearlyZero(DeltaPx, 0.01) && Items.IsValidIndex(Line))
+	{
+		// Ran out of generated rows; approximate the remainder with the average rate.
+		// Past either end of the items there is nothing left to converge on.
+		bOutExact = false;
+	}
+	return FMath::Clamp((double)Line + Frac + DeltaPx * (double)GetScrollRateInItems(), 0.0, (double)Items.Num());
+}
+
+/** Pixel scroll delta in list-local space required to honor ScrollIntoViewAlignment.
+ * Measured through layout transforms so render-transform focus animations cannot skew it. */
 float ComputeScrollDeltaForAlignment(
 	const FGeometry& ListGeo,
 	const FGeometry& WidgetGeo) const
 {
-	const FVector2f WidgetStartLocal = ListGeo.AbsoluteToLocal(WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2f(0.f, 0.f)));
-	const FVector2f WidgetEndLocal = ListGeo.AbsoluteToLocal(WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2f(1.f, 1.f)));
+	FVector2f WidgetStartLocal;
+	FVector2f WidgetEndLocal;
+	if (STableViewBase::ShouldUseNestedRevealCorrectness())
+	{
+		const FSlateLayoutTransform WidgetToListLocal = Concatenate(WidgetGeo.GetAccumulatedLayoutTransform(), Inverse(ListGeo.GetAccumulatedLayoutTransform()));
+		WidgetStartLocal = WidgetToListLocal.TransformPoint(FVector2f::ZeroVector);
+		WidgetEndLocal = WidgetToListLocal.TransformPoint(FVector2f(WidgetGeo.GetLocalSize()));
+	}
+	else
+	{
+		WidgetStartLocal = ListGeo.AbsoluteToLocal(WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2f(0.f, 0.f)));
+		WidgetEndLocal = ListGeo.AbsoluteToLocal(WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2f(1.f, 1.f)));
+	}
 	const float ListSizeOnScrollAxis = (Orientation == Orient_Vertical) ? ListGeo.GetLocalSize().Y : ListGeo.GetLocalSize().X;
 	const float WidgetStart = (Orientation == Orient_Vertical) ? WidgetStartLocal.Y : WidgetStartLocal.X;
 	const float WidgetEnd = (Orientation == Orient_Vertical) ? WidgetEndLocal.Y : WidgetEndLocal.X;
@@ -3158,7 +3307,11 @@ float ComputeScrollDeltaForAlignment(
  */
 void ScrollNestedClippedWidgetIntoView(const SWidget& InWidget)
 {
-	if (bNavigateOnScrollIntoView) return;
+	if (bNavigateOnScrollIntoView)
+	{
+		UE_LOGF(LogListScroll, Verbose, "ClipReveal: list=%p suppressed (navigate in flight)", this);
+		return;
+	}
 
 	const FGeometry& ListGeo = this->GetCachedGeometry();
 	const FGeometry& WidgetGeo = InWidget.GetCachedGeometry();
@@ -3170,12 +3323,22 @@ void ScrollNestedClippedWidgetIntoView(const SWidget& InWidget)
 	const bool bClipped = (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis) ||
 		(WidgetStart.ScrollAxis < ListStart.ScrollAxis);
 
+	UE_LOGF(LogListScroll, Verbose, "ClipReveal: list=%p widget=%ls@%p clipped=%d widgetSpan=[%.0f..%.0f] listSpan=[%.0f..%.0f] cur=%.3f des=%.3f",
+		this, *InWidget.GetTypeAsString(), &InWidget, bClipped ? 1 : 0,
+		WidgetStart.ScrollAxis, WidgetEnd.ScrollAxis, ListStart.ScrollAxis, ListEnd.ScrollAxis, CurrentScrollOffset, DesiredScrollOffset);
 	if (bClipped)
 	{
-		// Consumed by ScrollIntoView when PendingProximateNavType == Invalid
-		PendingScrollContextWidget = ConstCastSharedRef<SWidget>(InWidget.AsShared());
-		RequestLayoutRefresh();
+		QueueNestedRevealWidget(ConstCastSharedRef<SWidget>(InWidget.AsShared()));
 	}
+}
+
+/** Arms the nested-reveal queue for a widget, granting the consume a fresh convergence budget.
+ * Consumed by ScrollIntoView when PendingProximateNavType == Invalid. */
+void QueueNestedRevealWidget(const TSharedRef<SWidget>& InWidget)
+{
+	PendingScrollContextWidget = InWidget;
+	NestedRevealRetriesRemaining = 3;
+	RequestLayoutRefresh();
 }
 
 protected:
@@ -3187,6 +3350,9 @@ protected:
 	 */
 	TWeakPtr<SWidget> PendingScrollContextWidget;
 	EUINavigation     PendingProximateNavType = EUINavigation::Invalid;
+
+	/** Convergence budget for a nested reveal whose exact walk outran the generated rows. */
+	int8 NestedRevealRetriesRemaining = 0;
 
 	/** A widget generator component */
 	FWidgetGenerator WidgetGenerator;
