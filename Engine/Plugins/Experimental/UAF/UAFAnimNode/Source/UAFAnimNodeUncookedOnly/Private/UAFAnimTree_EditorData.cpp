@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNode/UAFAnimTree_EditorData.h"
+#include "BindableValue/UAFBindableOutputTypes.h"
 
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "AnimNode/UAFAnimTreeEdGraph.h"
@@ -121,20 +122,24 @@ void UUAFAnimTree_EditorData::ForEachBindingProperty(const UStruct* InMatchType,
 	}
 }
 
-bool UUAFAnimTree_EditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo)
+namespace UE::UAF::UncookedOnly::Private
 {
-	// Base owns RigVM-pin bindings; only non-base sites fall through to the graph node that hosts the desc.
-	if (Super::MutateBindableAtSite(InSite, InMutate, bSetupUndoRedo))
-	{
-		return true;
-	}
 
+// Sites the base class declines belong to the graph node or the asset holding the authored desc.
+template<typename TBindable>
+bool MutateAnimTreeBindableAtSite(
+	const FUAFBindingSite& InSite,
+	UUAFAnimTree* InOwnedAsset,
+	TBindable* (*InResolve)(void*, const UStruct*, const FString&),
+	TFunctionRef<void(TBindable*)> InMutate,
+	bool bSetupUndoRedo)
+{
 	UObject* OwningObject = const_cast<UObject*>(InSite.GetOwningObject());
 
 	// The graph half of ForEachBindingProperty reports sites owned by the node holding the authored desc
 	if (UUAFAnimTreeEdGraphNode* AnimNode = Cast<UUAFAnimTreeEdGraphNode>(OwningObject))
 	{
-		FBindableValueBase* Bindable = UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable(AnimNode, AnimNode->GetClass(), InSite.PropertyPath);
+		TBindable* Bindable = InResolve(AnimNode, AnimNode->GetClass(), InSite.PropertyPath);
 		if (Bindable == nullptr)
 		{
 			return false;
@@ -155,15 +160,15 @@ bool UUAFAnimTree_EditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::
 
 	// The no-graph half reports sites owned by the asset. Those have to be writable here as well, or a
 	// rename would report a binding on a never-migrated asset and then fail to update it.
-	UE::UAF::UUAFAnimTree* Asset = Cast<UE::UAF::UUAFAnimTree>(OwningObject);
-	if (Asset == nullptr || Asset != GetTypedOuter<UE::UAF::UUAFAnimTree>())
+	UUAFAnimTree* Asset = Cast<UUAFAnimTree>(OwningObject);
+	if (Asset == nullptr || Asset != InOwnedAsset)
 	{
 		return false;
 	}
 
 	// Returns false for a path the resolver cannot express, such as one running through the NodeDesc
 	// modifier array. That matches the base class, which also declines pin shapes it cannot resolve.
-	FBindableValueBase* Bindable = UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable(Asset, Asset->GetClass(), InSite.PropertyPath);
+	TBindable* Bindable = InResolve(Asset, Asset->GetClass(), InSite.PropertyPath);
 	if (Bindable == nullptr)
 	{
 		return false;
@@ -178,11 +183,28 @@ bool UUAFAnimTree_EditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::
 
 	// BaseNode and ModifierNodes are the authored halves; BakedNode is derived from them and is what the
 	// runtime reads. Rebuild it, or the write would not take effect until the asset is saved and reloaded.
-	const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> AuthoredBase = Asset->NodeDesc.GetBase();
-	const TArray<TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>> AuthoredModifiers = Asset->NodeDesc.GetModifiers();
+	const TInstancedStruct<FUAFAnimNodeDesc> AuthoredBase = Asset->NodeDesc.GetBase();
+	const TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>> AuthoredModifiers = Asset->NodeDesc.GetModifiers();
 	Asset->NodeDesc.Build(AuthoredBase, AuthoredModifiers);
 
 	return true;
+}
+
+} // namespace UE::UAF::UncookedOnly::Private
+
+bool UUAFAnimTree_EditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo)
+{
+	// Base owns RigVM-pin bindings; only non-base sites fall through to the graph node that hosts the desc.
+	return Super::MutateBindableAtSite(InSite, InMutate, bSetupUndoRedo)
+		|| UE::UAF::UncookedOnly::Private::MutateAnimTreeBindableAtSite<FBindableValueBase>(
+			InSite, GetTypedOuter<UE::UAF::UUAFAnimTree>(), &UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable, InMutate, bSetupUndoRedo);
+}
+
+bool UUAFAnimTree_EditorData::MutateOutputBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableOutputBase*)> InMutate, bool bSetupUndoRedo)
+{
+	return Super::MutateOutputBindableAtSite(InSite, InMutate, bSetupUndoRedo)
+		|| UE::UAF::UncookedOnly::Private::MutateAnimTreeBindableAtSite<FBindableOutputBase>(
+			InSite, GetTypedOuter<UE::UAF::UUAFAnimTree>(), &UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToOutputBindable, InMutate, bSetupUndoRedo);
 }
 
 TSubclassOf<UAssetUserData> UUAFAnimTree_EditorData::GetAssetUserDataClass() const

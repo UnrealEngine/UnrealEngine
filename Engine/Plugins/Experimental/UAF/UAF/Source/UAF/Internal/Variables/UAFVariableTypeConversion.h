@@ -7,9 +7,12 @@
 
 struct FAnimNextParamType;
 
-// Note: Currently these are implemented in UAFInstanceVariableContainer.cpp to reuse locals.
 namespace UE::UAF::Private
 {
+	// Writes InValue, a value of InType, into InDestination, converting it if the types differ.
+	// If it can't convert, the destination is left unchanged. Enum values may be passed at any integer width.
+	UAF_API EPropertyBagResult CopyVariableToProperty(const FAnimNextParamType& InType, TConstArrayView<uint8> InValue, const FProperty* InDestination, uint8* OutMemory);
+
 	// Converts a variable value between compatible bag types (numerics, bool, byte, enum,
 	// name, string and arrays thereof) with property-bag getter semantics; returns
 	// TypeMismatch for unsupported combinations. OutResult must point at valid,
@@ -20,4 +23,7 @@ namespace UE::UAF::Private
 	// hold (e.g. int8, bitfield bools) convert by value with the same rules. Returns false if the pair can't be converted.
 	// Used by all binding systems: sub-property / function bindings / variable writes
 	bool CopyPropertyValueCoerced(const FProperty* InSrcProperty, const void* InSrcAddress, const FProperty* InDestProperty, void* OutDestAddress);
+
+	// Property describing a value of InType, cached by the engine per type. Null if the type can't be described.
+	const FProperty* FindOrCreateProperty(const FAnimNextParamType& InType);
 }

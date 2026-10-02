@@ -36,14 +36,23 @@ void  FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(const UStruct* 
 
 void FObjectChooserWidgetFactories::RegisterParameterMenuCreator(const UStruct* ParameterBaseType, FParameterMenuCreator Creator)
 {
-	ParameterMenuCreators.Add(ParameterBaseType, Creator);
+	ParameterMenuCreators.Add(ParameterBaseType, [Creator = MoveTemp(Creator)](UObject* Object, const IHasContextClass* Owner,
+		FInstancedStruct* Parameter, FMenuBuilder& Menu, TFunction<void()> Changed, EChooserParameterAccess)
+	{
+		Creator(Object, Owner, Parameter, Menu, MoveTemp(Changed));
+	});
 }
 
-void FObjectChooserWidgetFactories::CreateParametersMenu(const UStruct* ParameterBaseType, UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+void FObjectChooserWidgetFactories::RegisterParameterMenuCreator(const UStruct* ParameterBaseType, FContextualParameterMenuCreator Creator)
+{
+	ParameterMenuCreators.Add(ParameterBaseType, MoveTemp(Creator));
+}
+
+void FObjectChooserWidgetFactories::CreateParametersMenu(const UStruct* ParameterBaseType, UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged, EChooserParameterAccess Access)
 {
 	for (FParameterMenuCreatorMap::TConstKeyIterator It = ParameterMenuCreators.CreateConstKeyIterator(ParameterBaseType); It; ++It)
 	{
-		It->Value(TransactionObject, ContextOwner, Parameter, MenuBuilder, BindingChanged);
+		It->Value(TransactionObject, ContextOwner, Parameter, MenuBuilder, BindingChanged, Access);
 	}	
 }
 

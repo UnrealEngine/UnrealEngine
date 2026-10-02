@@ -27,7 +27,7 @@
 FString UAnimNextAssetFindReplaceVariables::GetFindResultStringFromAssetData(const FAssetData& InAssetData) const
 {
 	FAnimNextAssetRegistryExports AnimNextExports;
-	UE::UAF::UncookedOnly::FUtils::GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(InAssetData, UE::UAF::UncookedOnly::FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeBindables, /*bLoadIfStale*/ false, AnimNextExports);
+	UE::UAF::UncookedOnly::FUtils::GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(InAssetData, UE::UAF::UncookedOnly::FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeOutputBindings, /*bLoadIfStale*/ false, AnimNextExports);
 
 	TArray<FString> ReferenceNames;
 	
@@ -104,7 +104,7 @@ bool UAnimNextAssetFindReplaceVariables::ShouldFilterOutAsset(const FAssetData& 
 	// Don't force-load during an interactive find: if an unloaded asset's cached exports are out of date the fetch
 	// fails, so flag it old for the framework's "load them now" affordance rather than silently matching stale data.
 	FAnimNextAssetRegistryExports AnimNextExports;
-	if (!UE::UAF::UncookedOnly::FUtils::GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(InAssetData, UE::UAF::UncookedOnly::FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeBindables, /*bLoadIfStale*/ false, AnimNextExports))
+	if (!UE::UAF::UncookedOnly::FUtils::GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(InAssetData, UE::UAF::UncookedOnly::FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeOutputBindings, /*bLoadIfStale*/ false, AnimNextExports))
 	{
 		bOutIsOldAsset = true;
 		return true;

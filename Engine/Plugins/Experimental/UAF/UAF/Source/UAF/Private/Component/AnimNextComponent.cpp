@@ -326,6 +326,36 @@ void UUAFComponent::BlueprintGetVariableReference(const FUAFInputVariableReferen
 	checkNoEntry();
 }
 
+bool UUAFComponent::BlueprintGetOutputVariableReference(const FUAFOutputVariableReference& Variable, int32& Value)
+{
+	checkNoEntry();
+	return false;
+}
+
+DEFINE_FUNCTION(UUAFComponent::execBlueprintGetOutputVariableReference)
+{
+	P_GET_STRUCT_REF(FUAFOutputVariableReference, Variable);
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.StepCompiledIn<FProperty>(nullptr);
+	const FProperty* TargetProperty = Stack.MostRecentProperty;
+	void* TargetMemory = Stack.MostRecentPropertyAddress;
+	P_FINISH;
+
+	EPropertyBagResult Result = EPropertyBagResult::PropertyNotFound;
+	P_NATIVE_BEGIN;
+	if (TargetProperty && TargetMemory)
+	{
+		Result = P_THIS->ReadVariableInternal(Variable, FAnimNextParamType::FromProperty(TargetProperty),
+			[TargetProperty, TargetMemory](TConstArrayView<uint8> Memory)
+			{
+				check(TargetProperty->GetSize() == Memory.Num());
+				TargetProperty->CopyCompleteValue(TargetMemory, Memory.GetData());
+			});
+	}
+	*static_cast<bool*>(RESULT_PARAM) = Result == EPropertyBagResult::Success;
+	P_NATIVE_END;
+}
+
 DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariableReference)
 {
 	using namespace UE::UAF;
@@ -630,6 +660,11 @@ EPropertyBagResult UUAFComponent::ReadVariableInternal(const FUAFInputVariableRe
 	return SystemReference.ReadVariable(InVariable, InType, InFunction);
 }
 
+EPropertyBagResult UUAFComponent::ReadVariableInternal(const FUAFOutputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+{
+	return SystemReference.ReadVariable(InVariable, InType, InFunction);
+}
+
 void UUAFComponent::Activate(bool bReset)
 {
 	if (bReset || ShouldActivate())
@@ -835,12 +870,19 @@ void UUAFComponent::BlueprintSetInputBinding(const FUAFInputVariableReference& I
 		{
 			// Fetch the current value
 			FUAFValueBundle ExistingBundleValue;
-			SystemReference.ReadVariable(InVariable,  FAnimNextParamType::GetType<FUAFValueBundle>(),  [&](TConstArrayView<uint8> VariableValue)
+			const EPropertyBagResult ExistingRead = SystemReference.ReadVariable(ResolveNameOnlyVariable(InVariable), FAnimNextParamType::GetType<FUAFValueBundle>(),
+				[&ExistingBundleValue](TConstArrayView<uint8> VariableValue)
 			{
 				check(sizeof(ExistingBundleValue) == VariableValue.Num());
 				FUAFValueBundle::StaticStruct()->CopyScriptStruct(&ExistingBundleValue, VariableValue.GetData());
 			});
 			
+			if (ExistingRead != EPropertyBagResult::Success)
+			{
+				UE_LOGF(LogAnimation, Warning, "Cannot bind '%ls': an Input-scope value bundle is required.", *InVariable.GetName().ToString());
+				return;
+			}
+
 			// Handle any previously bound inputs
 			TWeakObjectPtr<UActorComponent>* PreviouslyBoundActorComponentPtr = InputToComponentMappings.Find(InVariable);
 			if (PreviouslyBoundActorComponentPtr)
@@ -898,7 +940,7 @@ void UUAFComponent::BlueprintSetInputBinding(const FUAFInputVariableReference& I
 					{
 						if (UUAFComponent* Component = SystemInputBinding.Component.Get())
 						{
-							if (!InContext.AccessVariable<FUAFValueBundle>(SystemInputBinding.Variable, [Component](FUAFValueBundle& InValueBundle)
+							if (!InContext.AccessInputVariable<FUAFValueBundle>(FUAFInputVariableReference(SystemInputBinding.Variable), [Component](FUAFValueBundle& InValueBundle)
 							{
 								InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
 							}))
@@ -922,7 +964,7 @@ void UUAFComponent::BlueprintSetInputBinding(const FUAFInputVariableReference& I
 					{
 						if (USkeletalMeshComponent* Component = ComponentInputBinding.Component.Get())
 						{
-							if (!InContext.AccessVariable<FUAFValueBundle>(ComponentInputBinding.Variable, [Component, This](FUAFValueBundle& InValueBundle)
+							if (!InContext.AccessInputVariable<FUAFValueBundle>(FUAFInputVariableReference(ComponentInputBinding.Variable), [Component, This](FUAFValueBundle& InValueBundle)
 							{
 								InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_ComponentOutput>(TWeakObjectPtr<USkeletalMeshComponent>(Component));
 							}))
@@ -944,7 +986,7 @@ void UUAFComponent::BlueprintSetInputBinding(const FUAFInputVariableReference& I
 				{
 					if (UUAFComponent* This = WeakThis.Get())
 					{
-						if (!InContext.AccessVariable<FUAFValueBundle>(Variable, [This](FUAFValueBundle& InValueBundle)
+						if (!InContext.AccessInputVariable<FUAFValueBundle>(FUAFInputVariableReference(Variable), [This](FUAFValueBundle& InValueBundle)
 						{
 							InValueBundle.SetAsRefPose();
 						}))
@@ -1106,7 +1148,7 @@ void UUAFComponent::SetupInputOutput()
 			{
 				if (UUAFComponent* Component = InputBinding.Component.Get())
 				{
-					if (!InContext.AccessVariable<FUAFValueBundle>(InputBinding.Variable, [Component](FUAFValueBundle& InValueBundle)
+					if (!InContext.AccessInputVariable<FUAFValueBundle>(FUAFInputVariableReference(InputBinding.Variable), [Component](FUAFValueBundle& InValueBundle)
 					{
 						InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
 					}))
@@ -1120,7 +1162,7 @@ void UUAFComponent::SetupInputOutput()
 			{
 				if (USkeletalMeshComponent* Component = InputBinding.Component.Get())
 				{
-					if (!InContext.AccessVariable<FUAFValueBundle>(InputBinding.Variable, [Component, This](FUAFValueBundle& InValueBundle)
+					if (!InContext.AccessInputVariable<FUAFValueBundle>(FUAFInputVariableReference(InputBinding.Variable), [Component, This](FUAFValueBundle& InValueBundle)
 					{
 						InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_ComponentOutput>(TWeakObjectPtr<USkeletalMeshComponent>(Component));
 					}))

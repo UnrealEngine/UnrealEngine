@@ -530,7 +530,7 @@ TEST_CLASS(FUAFSystemTests, "Animation.UAF.System")
 					// Set UAF0 as an input to this component
 					FUAFComponentInputDesc InputDesc;
 					InputDesc.Component.PathToComponent = TEXT("UAF0");
-					InputDesc.Input = FAnimNextVariableReference::FromName(TEXT("InputValues"), System1.System.Get());
+					InputDesc.Input = FUAFInputVariableReference::FromName(TEXT("InputValues"), System1.System.Get());
 					System1.Component->Inputs.Add(InputDesc);
 
 					// Set output to the character's mesh component

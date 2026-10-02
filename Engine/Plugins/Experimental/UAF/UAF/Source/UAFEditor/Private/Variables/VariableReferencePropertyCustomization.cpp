@@ -10,6 +10,7 @@
 #include "RigVMCore/RigVMRegistry.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/UAFInputVariableReference.h"
+#include "Variables/UAFOutputVariableReference.h"
 #include "Variables/VariablePickerArgs.h"
 #include "AnimNextRigVMAsset.h"
 #include "ScopedTransaction.h"
@@ -137,17 +138,18 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 		return EFilterVariableResult::Include;
 	});
 
-	// An FUAFInputVariableReference property may only target Input-scope variables, so
-	// the picker offers only those.
 	const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty());
 	const bool bInputVariablesOnly = StructProperty != nullptr && StructProperty->Struct->IsChildOf(FUAFInputVariableReference::StaticStruct());
 	Args.SetExcludedScopesFromMetadata(PropertyHandle->GetMetaData("ExcludeScope"), bInputVariablesOnly);
 
-	if (bInputVariablesOnly)
+	const bool bOutputVariablesOnly = StructProperty != nullptr && StructProperty->Struct->IsChildOf(FUAFOutputVariableReference::StaticStruct());
+
+	if (bInputVariablesOnly || bOutputVariablesOnly)
 	{
-		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
+		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([bOutputVariablesOnly](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
 		{
-			OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Input;
+			OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared
+				| (bOutputVariablesOnly ? EAnimNextExportedVariableFlags::Output : EAnimNextExportedVariableFlags::Input);
 			OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
 		});
 	}

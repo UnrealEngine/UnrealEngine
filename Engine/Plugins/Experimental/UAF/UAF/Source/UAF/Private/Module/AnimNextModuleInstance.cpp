@@ -28,6 +28,8 @@
 #include "Script/UAFScriptComponent.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/UAFInputVariableContext.h"
+#include "Variables/UAFOutputVariableContext.h"
+#include "Variables/UAFOutputVariableReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleInstance)
 
@@ -48,6 +50,7 @@ FAnimNextModuleInstance::FAnimNextModuleInstance(
 		EAnimNextModuleInitMethod InInitMethod)
 	: FUAFAssetInstance(StaticStruct())
 	, Object(InObject)
+	, OutputVariableContext(UE::UAF::FUAFOutputVariableContext::Create())
 	, InitState(EInitState::NotInitialized)
 	, RunState(ERunState::NotInitialized)
 	, InitMethod(InInitMethod)
@@ -275,11 +278,6 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 			SetEnabled(false);
 		}
 	}
-}
-
-TSharedPtr<UE::UAF::FUAFInputVariableContext> FAnimNextModuleInstance::GetInputVariableContext() const
-{
-	return InputVariableContext;
 }
 
 void FAnimNextModuleInstance::RegisterInputProviders()
@@ -652,10 +650,19 @@ EPropertyBagResult FAnimNextModuleInstance::ReadInputVariable(const FUAFInputVar
 	return InputVariableContext->ReadVariable(InVariable, InType, InFunction);
 }
 
+EPropertyBagResult FAnimNextModuleInstance::ReadOutputVariable(const FUAFOutputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+{
+	if (!OutputVariableContext.IsValid())
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return OutputVariableContext->ReadVariable(InVariable, InType, InFunction);
+}
+
 EPropertyBagResult FAnimNextModuleInstance::DebugReadInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
 {
 	TArrayView<uint8> View;
-	const EPropertyBagResult Result = Variables.AccessVariable(InVariable, InType, View);
+	const EPropertyBagResult Result = Variables.AccessInternalVariable(InVariable, InType, View);
 	if (Result == EPropertyBagResult::Success)
 	{
 		InFunction(View);
@@ -666,7 +673,7 @@ EPropertyBagResult FAnimNextModuleInstance::DebugReadInternalVariable(const FAni
 EPropertyBagResult FAnimNextModuleInstance::DebugWriteInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
 	TArrayView<uint8> View;
-	const EPropertyBagResult Result = Variables.AccessVariable(InVariable, InType, View);
+	const EPropertyBagResult Result = Variables.AccessInternalVariable(InVariable, InType, View);
 	if (Result == EPropertyBagResult::Success)
 	{
 		InFunction(View);

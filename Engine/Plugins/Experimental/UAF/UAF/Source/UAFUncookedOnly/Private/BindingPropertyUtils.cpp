@@ -6,6 +6,8 @@
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFBindableOutputTypes.h"
+#include "PropertyBindingDataView.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamType.h"
@@ -72,6 +74,34 @@ FBindableValueBase* BindingPropertyUtils::ResolvePathToBindable(void* InContaine
 	return nullptr;
 }
 
+FBindableOutputBase* BindingPropertyUtils::ResolvePathToOutputBindable(
+	void* InContainerMemory,
+	const UStruct* InContainerStruct,
+	const FString& InPropertyPath)
+{
+	if (!InContainerMemory || !InContainerStruct)
+	{
+		return nullptr;
+	}
+	if (InPropertyPath.IsEmpty() && InContainerStruct->IsChildOf(FBindableOutputBase::StaticStruct()))
+	{
+		return static_cast<FBindableOutputBase*>(InContainerMemory);
+	}
+	FPropertyBindingPath Path;
+	if (!Path.FromString(InPropertyPath))
+	{
+		return nullptr;
+	}
+	TArray<FPropertyBindingPathIndirection> Indirections;
+	if (!Path.ResolveIndirectionsWithValue(FPropertyBindingDataView(InContainerStruct, InContainerMemory), Indirections) || Indirections.IsEmpty())
+	{
+		return nullptr;
+	}
+	const FStructProperty* Leaf = CastField<FStructProperty>(Indirections.Last().GetProperty());
+	return Leaf && Leaf->Struct->IsChildOf(FBindableOutputBase::StaticStruct())
+		? static_cast<FBindableOutputBase*>(Indirections.Last().GetMutablePropertyAddress()) : nullptr;
+}
+
 const FBindableValueBase* FUAFBindingSite::GetOwningBindable() const
 {
 	return OwningBindable;
@@ -133,7 +163,22 @@ void BindingPropertyUtils::HandleBindingProperty(const UStruct* InStructType, co
 			VisitStruct(FUAFPropertyBinding::StaticStruct(), Binding, InMatchType, InVisit, ChildSite, InDepth + 1, bInVisitSkippedProperties);
 		}
 	}
-	else if ((InStructType == FAnimNextFunctionReference::StaticStruct() || InStructType == FUAFPropertyBinding::StaticStruct())
+	else if (InStructType->IsChildOf(FBindableOutputBase::StaticStruct()))
+	{
+		if (InStructType->IsChildOf(InMatchType))
+		{
+			InVisit(InStructMemory, InSite);
+		}
+		const FBindableOutputBase& Output = *static_cast<const FBindableOutputBase*>(InStructMemory);
+		if (const FUAFOutputPropertyBinding* Binding = Output.GetBinding())
+		{
+			FUAFBindingSite ChildSite = InSite;
+			ChildSite.OwningOutput = &Output;
+			ChildSite.BindableType = Cast<UScriptStruct>(InStructType);
+			VisitStruct(FUAFOutputPropertyBinding::StaticStruct(), Binding, InMatchType, InVisit, ChildSite, InDepth + 1, bInVisitSkippedProperties);
+		}
+	}
+	else if ((InStructType == FAnimNextFunctionReference::StaticStruct() || InStructType == FUAFPropertyBinding::StaticStruct() || InStructType == FUAFOutputPropertyBinding::StaticStruct())
 				&& InStructType->IsChildOf(InMatchType))
 	{
 		InVisit(InStructMemory, InSite);
@@ -259,6 +304,10 @@ void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* 
 
 	// FPropertyVisitor only descends children; report the struct value itself here.
 	HandleBindingProperty(InStructType, InStructMemory, InMatchType, InVisit, InSite, InDepth, bInVisitSkippedProperties);
+	if (InStructType->IsChildOf(FBindableOutputBase::StaticStruct()))
+	{
+		return;
+	}
 
 	// Function refs are treated as leaves — nothing inside that matches any binding type.
 	if (InStructType == FAnimNextFunctionReference::StaticStruct())
@@ -304,6 +353,12 @@ void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* 
 			{
 				HandleBindingProperty(StructProperty->Struct, Data, InMatchType, InVisit, Site, InDepth, bInVisitSkippedProperties);
 				return EPropertyVisitorControlFlow::StepOver; // a reference is a leaf
+			}
+
+			if (StructProperty->Struct->IsChildOf(FBindableOutputBase::StaticStruct()))
+			{
+				HandleBindingProperty(StructProperty->Struct, Data, InMatchType, InVisit, Site, InDepth, bInVisitSkippedProperties);
+				return EPropertyVisitorControlFlow::StepOver;
 			}
 
 			// BindableValue its binding is stored as a TUniquePtr so needs explicit handling
@@ -543,56 +598,126 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionBindi
 	return ValidateFunctionAccessibility(InFunction, Header, InUsingAsset);
 }
 
+EBindingValidationResult BindingPropertyUtils::Validation::ValidateVariableDependency(const FAnimNextVariableReference& InVariable, const UObject* InUsingAsset)
+{
+	const UUAFRigVMAsset* UsingAsset = Cast<UUAFRigVMAsset>(InUsingAsset);
+	if (!UsingAsset || !FUtils::GetEditorData(UsingAsset))
+	{
+		return EBindingValidationResult::Valid;
+	}
+	if (FUtils::HasSharedVariableDependency(UsingAsset, InVariable.GetObject()))
+	{
+		return EBindingValidationResult::Valid;
+	}
+
+	// The editor rejects an entry that closes a cycle, so asking for one would be a dead end.
+	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
+	return ProviderAsset && FUtils::HasSharedVariableDependency(ProviderAsset, UsingAsset)
+		? EBindingValidationResult::CircularSharedVariableDependency : EBindingValidationResult::MissingSharedVariableDependency;
+}
+
+namespace
+{
+EBindingValidationResult ValidateVariableAccessibility(const FAnimNextVariableReference& InVariable, const UObject* InUsingAsset)
+{
+	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
+	if (ProviderAsset == nullptr || ProviderAsset == InUsingAsset)
+	{
+		return EBindingValidationResult::Valid;
+	}
+
+	const UUAFRigVMAssetEditorData* ProviderEditorData = FUtils::GetEditorData<const UUAFRigVMAssetEditorData>(ProviderAsset);
+	if (ProviderEditorData == nullptr)
+	{
+		return EBindingValidationResult::Valid;
+	}
+
+	const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(ProviderEditorData->FindEntry(InVariable.GetName()));
+	if (VariableInterface == nullptr)
+	{
+		return EBindingValidationResult::Valid;
+	}
+
+	return UE::UAF::IsCrossAssetVisible(VariableInterface->GetVariableScope())
+		? EBindingValidationResult::Valid
+		: EBindingValidationResult::VariableNotVisibleCrossAsset;
+}
+}
+
+EBindingValidationResult BindingPropertyUtils::Validation::ValidateVariableReference(
+	const FAnimNextVariableReference& InVariable,
+	const UObject* InUsingAsset,
+	FAnimNextParamType& OutVariableType)
+{
+	if (!InVariable.IsValid())
+	{
+		return EBindingValidationResult::VariableNotFound;
+	}
+	OutVariableType = FUtils::FindVariableType(InVariable);
+	if (!OutVariableType.IsValid())
+	{
+		return EBindingValidationResult::VariableNotFound;
+	}
+	const EBindingValidationResult Access = ValidateVariableAccessibility(InVariable, InUsingAsset);
+	return Access == EBindingValidationResult::Valid ? ValidateVariableDependency(InVariable, InUsingAsset) : Access;
+}
+
+FAnimNextParamType BindingPropertyUtils::Validation::GetBindingValueType(const FUAFOutputPropertyBinding& InBinding)
+{
+	const FAnimNextParamType VariableType = FUtils::FindVariableType(InBinding.TargetVariable);
+	switch (InBinding.TargetType)
+	{
+	case EUAFBindingTargetType::Variable:
+		// A whole-variable destination with a leftover path never writes at runtime.
+		return InBinding.SubPropertyPath.NumSegments() == 0 ? VariableType : FAnimNextParamType();
+	case EUAFBindingTargetType::SubProperty:
+		if (VariableType.GetContainerType() == EPropertyBagContainerType::None)
+		{
+			if (const FProperty* Leaf = InBinding.ResolveTargetSubProperty(Cast<UStruct>(VariableType.GetValueTypeObject())))
+			{
+				return FAnimNextParamType::FromProperty(Leaf);
+			}
+		}
+		return FAnimNextParamType();
+	}
+	return FAnimNextParamType();
+}
+
+EBindingValidationResult BindingPropertyUtils::Validation::ValidateOutputPropertyBinding(
+	const FUAFOutputPropertyBinding& InBinding,
+	const FAnimNextParamType& InValueType,
+	const UObject* InUsingAsset)
+{
+	FAnimNextParamType VariableType;
+	const EBindingValidationResult Access = ValidateVariableReference(InBinding.TargetVariable, InUsingAsset, VariableType);
+	if (Access != EBindingValidationResult::Valid)
+	{
+		return Access;
+	}
+	if (Cast<UUAFRigVMAsset>(InBinding.TargetVariable.GetObject()) && FUtils::IsInputScopeVariable(InBinding.TargetVariable))
+	{
+		return EBindingValidationResult::VariableNotWritable;
+	}
+	const FAnimNextParamType TargetType = GetBindingValueType(InBinding);
+	if (!TargetType.IsValid())
+	{
+		return EBindingValidationResult::SubPropertyNotFound;
+	}
+	return !InValueType.IsValid() || FParamUtils::GetCompatibility(TargetType, InValueType).IsCompatibleWithDataLoss()
+		? EBindingValidationResult::Valid : EBindingValidationResult::VariableIncompatible;
+}
+
 EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBinding(const FUAFPropertyBinding& InBinding, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName, FAnimNextParamType* OutSourceType)
 {
-	// Mirrors runtime resolution: another asset's variable is only reachable when its scope
-	// is cross-asset visible. Unloaded providers and unresolvable references get the benefit
-	// of the doubt so validation stays quiet where it cannot verify.
-	auto ValidateVariableAccessibility = [InUsingAsset](const FAnimNextVariableReference& InVariable) -> EBindingValidationResult
-	{
-		const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
-		if (ProviderAsset == nullptr || ProviderAsset == InUsingAsset)
-		{
-			return EBindingValidationResult::Valid;
-		}
-
-		const UUAFRigVMAssetEditorData* ProviderEditorData = FUtils::GetEditorData<const UUAFRigVMAssetEditorData>(ProviderAsset);
-		if (ProviderEditorData == nullptr)
-		{
-			return EBindingValidationResult::Valid;
-		}
-
-		const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(ProviderEditorData->FindEntry(InVariable.GetName()));
-		if (VariableInterface == nullptr)
-		{
-			return EBindingValidationResult::Valid;
-		}
-
-		return UE::UAF::IsCrossAssetVisible(VariableInterface->GetVariableScope())
-			? EBindingValidationResult::Valid
-			: EBindingValidationResult::VariableNotVisibleCrossAsset;
-	};
-
 	switch (InBinding.SourceType)
 	{
 	case EUAFBindingSourceType::Variable:
 	    {
-		    if (!InBinding.SourceVariable.IsValid())
+		    FAnimNextParamType VariableType;
+		    const EBindingValidationResult ReferenceResult = ValidateVariableReference(InBinding.SourceVariable, InUsingAsset, VariableType);
+		    if (ReferenceResult != EBindingValidationResult::Valid)
 		    {
-			    return EBindingValidationResult::VariableNotFound;
-		    }
-    
-		    // Get the variable type from editor-data entry directly, as compiled data might be stale (different type or deleted)
-		    const FAnimNextParamType VariableType = FUtils::FindVariableType(InBinding.SourceVariable);
-		    if (!VariableType.IsValid())
-		    {
-			    return EBindingValidationResult::VariableNotFound;
-		    }
-
-		    const EBindingValidationResult AccessibilityResult = ValidateVariableAccessibility(InBinding.SourceVariable);
-		    if (AccessibilityResult != EBindingValidationResult::Valid)
-		    {
-			    return AccessibilityResult;
+			    return ReferenceResult;
 		    }
 
 		    if (OutSourceType != nullptr)
@@ -610,21 +735,11 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBindi
 	    }
 	case EUAFBindingSourceType::SubProperty:
 	    {
-		    if (!InBinding.SourceVariable.IsValid())
+		    FAnimNextParamType VariableType;
+		    const EBindingValidationResult ReferenceResult = ValidateVariableReference(InBinding.SourceVariable, InUsingAsset, VariableType);
+		    if (ReferenceResult != EBindingValidationResult::Valid)
 		    {
-			    return EBindingValidationResult::VariableNotFound;
-		    }
-    
-		    const FAnimNextParamType VariableType = FUtils::FindVariableType(InBinding.SourceVariable);
-		    if (!VariableType.IsValid())
-		    {
-			    return EBindingValidationResult::VariableNotFound;
-		    }
-
-		    const EBindingValidationResult AccessibilityResult = ValidateVariableAccessibility(InBinding.SourceVariable);
-		    if (AccessibilityResult != EBindingValidationResult::Valid)
-		    {
-			    return AccessibilityResult;
+			    return ReferenceResult;
 		    }
 
 		    const UStruct* VariableStruct = Cast<UStruct>(VariableType.GetValueTypeObject());
@@ -697,6 +812,18 @@ FText BindingPropertyUtils::Validation::ResultToText(EBindingValidationResult In
 	    {
 		    return LOCTEXT("StatusSubPropertyNotFound", "Bound sub-property path could not be resolved");
 	    }
+	case EBindingValidationResult::VariableNotWritable:
+		{
+			return LOCTEXT("StatusVariableNotWritable", "Input variables are read-only inside UAF; choose an Output, Internal, or Local destination.");
+		}
+	case EBindingValidationResult::MissingSharedVariableDependency:
+		{
+			return LOCTEXT("StatusMissingSharedVariableDependency", "Variable provider is not declared in this asset's Shared Variables dependencies; add a Shared Variables entry for the provider.");
+		}
+	case EBindingValidationResult::CircularSharedVariableDependency:
+		{
+			return LOCTEXT("StatusCircularSharedVariableDependency", "Variable provider already depends on this asset through its Shared Variables, so an entry for it would be circular; move the variable or break the cycle.");
+		}
 	}
 
 	return FText::GetEmpty();

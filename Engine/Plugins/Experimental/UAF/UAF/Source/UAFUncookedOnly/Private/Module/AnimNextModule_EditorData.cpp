@@ -22,7 +22,7 @@ TConstArrayView<EUAFVariableScope> UUAFSystem_EditorData::GetAllowedVariableScop
 	// Derived system types keep the base default until they opt in with their own override
 	if (GetClass() == UUAFSystem_EditorData::StaticClass())
 	{
-		static const EUAFVariableScope AllScopes[] = { EUAFVariableScope::Input, EUAFVariableScope::Internal, EUAFVariableScope::Local };
+		static const EUAFVariableScope AllScopes[] = { EUAFVariableScope::Input, EUAFVariableScope::Output, EUAFVariableScope::Internal, EUAFVariableScope::Local };
 		return AllScopes;
 	}
 	return Super::GetAllowedVariableScopes();

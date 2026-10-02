@@ -67,7 +67,9 @@ public class UAFCQTestSuite : ModuleRules
 				"UAFDefaultNotifies",
 				"PropertyBindingUtils",
 				"UAFChooser",
-				"BlueprintGraph"
+				"BlueprintGraph",
+				"Chooser",
+				"ProxyTable"
 
 				// ... add private dependencies that you statically link with here ...
 			}

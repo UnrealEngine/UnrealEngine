@@ -81,6 +81,14 @@
 		{
 			"Name": "UAFWarping",
 			"Enabled": true
+		},
+		{
+			"Name": "Chooser",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFPoseSearch",
+			"Enabled": true
 		}
 	]
 }

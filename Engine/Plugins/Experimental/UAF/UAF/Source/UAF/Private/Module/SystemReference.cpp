@@ -606,6 +606,18 @@ EPropertyBagResult FSystemReference::ReadVariable(const FUAFInputVariableReferen
 	return EPropertyBagResult::PropertyNotFound;
 }
 	
+EPropertyBagResult FSystemReference::ReadVariable(
+	const FUAFOutputVariableReference& InVariable,
+	const FAnimNextParamType& InType,
+	TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
+{
+	if (IsValid())
+	{
+		return Ptr->ReadOutputVariable(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
 EPropertyBagResult FSystemReference::DebugReadInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
 {
 	if (IsValid())

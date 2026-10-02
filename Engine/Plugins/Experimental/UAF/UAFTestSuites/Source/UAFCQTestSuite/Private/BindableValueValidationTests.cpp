@@ -9,6 +9,7 @@
 
 #include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
+#include "BindableValue/UAFOutputPropertyBinding.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "BindingPropertyUtils.h"
 #include "Module/AnimNextModule.h"
@@ -286,6 +287,53 @@ TEST_CLASS(FBindableValueValidationTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsTrue(Result == EValidation::Valid));
 				ASSERT_THAT(IsTrue(SourceType == FAnimNextParamType::GetType<float>()));
 				ASSERT_THAT(IsTrue(SourceType == FValidation::GetBindingValueType(Binding)));
+			});
+	}
+
+	// --- Output destinations ---------------------------------------------------
+	// The editor resolver must decline every destination shape the runtime declines, or an
+	// invalid binding compiles clean and never writes.
+
+	TEST_METHOD(ValidateOutputPropertyBinding_TargetShape_MatchesRuntimeResolver)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Editor and runtime agree on which target type and path combinations resolve"), [&]()
+			{
+				UUAFSystem* Asset = CreateEmptySystemAsset();
+				UAFTestsUtilities::AddVariable(Asset, FAnimNextParamType::GetType<FVector>(), TEXT("VectorVar"));
+				UUAFTestBlueprintLibrary::RecompileVM(Asset);
+
+				FUAFOutputPropertyBinding Binding;
+				Binding.TargetType = EUAFBindingTargetType::Variable;
+				Binding.TargetVariable = FAnimNextVariableReference::FromName(TEXT("VectorVar"), Asset);
+				Binding.SubPropertyPath.FromString(TEXT("X"));
+
+				const FProperty* RootProperty = Binding.TargetVariable.ResolveProperty();
+				ASSERT_THAT(IsNotNull(RootProperty));
+
+				// Whole-variable target with a leftover path
+				ASSERT_THAT(IsNull(Binding.ResolveTargetProperty(RootProperty)));
+				ASSERT_THAT(IsFalse(FValidation::GetBindingValueType(Binding).IsValid()));
+				ASSERT_THAT(IsTrue(FValidation::ValidateOutputPropertyBinding(Binding, FAnimNextParamType::GetType<double>(), Asset) == EValidation::SubPropertyNotFound));
+
+				// Sub-property target with the same path
+				Binding.TargetType = EUAFBindingTargetType::SubProperty;
+				const FProperty* Leaf = Binding.ResolveTargetProperty(RootProperty);
+				ASSERT_THAT(IsNotNull(Leaf));
+				ASSERT_THAT(IsTrue(FValidation::GetBindingValueType(Binding) == FAnimNextParamType::FromProperty(Leaf)));
+				ASSERT_THAT(IsTrue(FValidation::ValidateOutputPropertyBinding(Binding, FAnimNextParamType::GetType<double>(), Asset) == EValidation::Valid));
+
+				// Sub-property target without a path
+				Binding.SubPropertyPath.Reset();
+				ASSERT_THAT(IsNull(Binding.ResolveTargetProperty(RootProperty)));
+				ASSERT_THAT(IsFalse(FValidation::GetBindingValueType(Binding).IsValid()));
+				ASSERT_THAT(IsTrue(FValidation::ValidateOutputPropertyBinding(Binding, FAnimNextParamType::GetType<double>(), Asset) == EValidation::SubPropertyNotFound));
+
+				// Whole-variable target without a path
+				Binding.TargetType = EUAFBindingTargetType::Variable;
+				ASSERT_THAT(IsTrue(Binding.ResolveTargetProperty(RootProperty) == RootProperty));
+				ASSERT_THAT(IsTrue(FValidation::GetBindingValueType(Binding) == FAnimNextParamType::GetType<FVector>()));
+				ASSERT_THAT(IsTrue(FValidation::ValidateOutputPropertyBinding(Binding, FAnimNextParamType::GetType<FVector>(), Asset) == EValidation::Valid));
 			});
 	}
 };

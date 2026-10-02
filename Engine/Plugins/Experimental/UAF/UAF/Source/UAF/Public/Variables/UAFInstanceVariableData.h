@@ -28,6 +28,8 @@ namespace UE::UAF
 template<typename TSharedData> struct TControlRigTraitBase;
 struct FVariableOverrides;
 	struct FVariableOverridesCollection;
+	struct FUAFOutputVariableContext;
+	struct FUAFOutputVariableProviderHandle;
 	struct FUAFTrace;
 	struct FInstanceTaskContext;
 }
@@ -59,6 +61,8 @@ private:
 
 	void AddVariablesContainer(const UObject* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 
+	void RegisterOutputProviders(const FUAFAssetInstance& InInstance);
+
 	// Reset to the default state
 	void Reset();
 
@@ -73,8 +77,15 @@ private:
 	// Gets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
 	UAF_API EPropertyBagResult GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty = nullptr) const;
 
-	// Access the memory of the variable directly. Type must match strictly, no conversions are performed.
+	// Access mutable Internal/Local/Output memory during UAF execution. Inputs are read-only.
+	// Type must match strictly, no conversions are performed.
 	UAF_API EPropertyBagResult AccessVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8>& OutResult) const;
+
+	// Debug access to Internal/Local container memory only. Rejects both Input and Output.
+	UAF_API EPropertyBagResult AccessInternalVariable(
+		const FAnimNextVariableReference& InVariable,
+		const FAnimNextParamType& InType,
+		TArrayView<uint8>& OutResult) const;
 
 	// Sets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
 	UAF_API EPropertyBagResult SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const;
@@ -138,8 +149,7 @@ private:
 	// 1. this instance's containers (own asset, referenced sources, overrides)
 	// 2. ancestor instances' containers (Internal scope only; nearest ancestor wins)
 	// 3. the module-wide shared container registry (Internal scope only)
-	// Input-scope variables never live in containers; they resolve through the root
-	// input variable context instead.
+	// Input/Output variables never live in containers; they resolve through their contexts instead.
 	bool ResolveContainerSlot(const FAnimNextVariableReference& InVariable, FResolvedContainerSlot& OutSlot) const;
 
 	// Resolves a read of an Input-scope variable through the root input variable
@@ -156,9 +166,36 @@ private:
 	// Same sanctioning rationale as WriteInputVariable.
 	UAF_API EPropertyBagResult SetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const;
 
+	// Reads live Output values for UAF execution, not the externally published snapshot.
+	EPropertyBagResult GetOutputVariable(
+		const FAnimNextVariableReference& InVariable,
+		const FAnimNextParamType& InType,
+		TArrayView<uint8> OutResult,
+		const FProperty* InDestProperty = nullptr) const;
+
+	// Accesses live Output memory during UAF execution. Requires an exact type match.
+	EPropertyBagResult AccessOutputVariable(
+		const FAnimNextVariableReference& InVariable,
+		const FAnimNextParamType& InType,
+		TArrayView<uint8>& OutResult) const;
+
+	// Writes live Output values during UAF execution, applying supported type conversions.
+	EPropertyBagResult SetOutputVariable(
+		const FAnimNextVariableReference& InVariable,
+		const FAnimNextParamType& InType,
+		TConstArrayView<uint8> InNewValue) const;
+
+	// Property-based access for bindings that write whole Outputs or nested struct fields.
+	EPropertyBagResult AccessOutputVariableProperty(
+		const FAnimNextVariableReference& InVariable,
+		TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction) const;
+
 	// True if the reference names a variable in the provider asset's own Input bag
 	// or in the one collected from its referenced assets
 	static bool IsInputDomainVariable(const FAnimNextVariableReference& InVariable);
+
+	// Output references identify the declaring provider, not a referencing asset's combined bag.
+	static bool IsOutputDomainVariable(const FAnimNextVariableReference& InVariable);
 
 	// References that already resolve pass through unchanged. Name-only and stale
 	// references (e.g. picked before a system asset swap) get requalified by name
@@ -174,6 +211,9 @@ private:
 	// The instance this data belongs to; set during Initialize. Instances must not
 	// relocate after initialization.
 	FUAFAssetInstance* OwningInstance = nullptr;
+
+	TSharedPtr<UE::UAF::FUAFOutputVariableContext> OutputContext;
+	TArray<TSharedPtr<UE::UAF::FUAFOutputVariableProviderHandle>> OutputProviderHandles;
 
 #if WITH_EDITOR
 	// Whether Initialize() has been called at least once

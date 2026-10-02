@@ -22,6 +22,7 @@
 
 struct FAnimNextModuleInstance;
 struct FUAFInputVariableReference;
+struct FUAFOutputVariableReference;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
 struct FRigUnit_UAFRunAsset;
@@ -40,6 +41,7 @@ namespace UE::UAF
 	struct FSystemReference;
 	struct FCustomSystemDeleter;
 	struct FUAFInputVariableContext;
+	struct FUAFOutputVariableContext;
 	struct FUAFInputVariableProviderHandle;
 }
 
@@ -169,7 +171,15 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
     #endif
 
 	// Supplied by the host at construction, valid for the module's lifetime.
-	UE_API TSharedPtr<UE::UAF::FUAFInputVariableContext> GetInputVariableContext() const;
+	TSharedPtr<UE::UAF::FUAFInputVariableContext> GetInputVariableContext() const
+	{
+		return InputVariableContext;
+	}
+
+	TSharedPtr<UE::UAF::FUAFOutputVariableContext> GetOutputVariableContext() const
+	{
+		return OutputVariableContext;
+	}
 
 	// The tick group of the event tick function running right now, for work that only belongs to one phase.
 	// Set whenever an event tick function runs, including one run directly rather than by the engine's tick,
@@ -245,11 +255,15 @@ private:
 	// @return see EPropertyBagResult
 	EPropertyBagResult ReadInputVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
 
-	// Reads an Internal- or Local-scope variable from live container storage; never Input.
+	// Reads the completed-evaluation snapshot under the Output context's shared lock.
+	// The callback must not re-enter the context or retain the view.
+	EPropertyBagResult ReadOutputVariable(const FUAFOutputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
+
+	// Reads an Internal- or Local-scope variable from live container storage; never Input or Output.
 	// Debug and test tooling only, game thread, outside the system's update.
 	EPropertyBagResult DebugReadInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
 
-	// Writes an Internal- or Local-scope variable in place in live container storage; never Input.
+	// Writes an Internal- or Local-scope variable in place in live container storage; never Input or Output.
 	// Debug and test tooling only, game thread, outside the system's update.
 	EPropertyBagResult DebugWriteInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
@@ -276,6 +290,7 @@ private:
 	friend UE::UAF::Tests::FVariables_UOLBindings;
 	friend UE::UAF::Tests::FVariables_UOLBindingsFailureFallback;
 	friend UE::UAF::Tests::FUAFBindingTestFixture;
+	friend UE::UAF::Tests::FOutputBindingTestFixture;
 	friend UE::UAF::FCustomSystemDeleter;
 
 	// Object this entry is bound to
@@ -306,6 +321,7 @@ private:
 	// Root Input variable context, supplied by the host at construction. Input values
 	// live here so they survive system swaps.
 	TSharedPtr<UE::UAF::FUAFInputVariableContext> InputVariableContext;
+	TSharedPtr<UE::UAF::FUAFOutputVariableContext> OutputVariableContext;
 
 	// Registration handles for the system asset and its Input-capable referenced
 	// sources. Released on bindings/instance-data reset.

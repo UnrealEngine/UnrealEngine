@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UncookedOnlyUtils.h"
+#include "BindableValue/UAFBindableOutputTypes.h"
 
 #include "UAFAssetRegistryDataVersion.h"
 #include "AnimNextFunctionReference.h"
@@ -227,9 +228,10 @@ FVariableBagBuilder::FVariableBagBuilder(const UUAFRigVMAssetEditorData* InEdito
 
 	for (const FStructEntryInfo& StructEntryInfo : StructEntryInfos)
 	{
-		const bool bIsInput = UE::UAF::IsExternallyAccessible(StructEntryInfo.Scope);
-		TArray<FPropertyBagPropertyDesc>& TargetDescs = bIsInput ? InputPropertyDescs : PropertyDescs;
-		TArray<TConstArrayView<uint8>>& TargetValues = bIsInput ? InputValues : Values;
+		const bool bIsInput = StructEntryInfo.Scope == EUAFVariableScope::Input;
+		const bool bIsOutput = StructEntryInfo.Scope == EUAFVariableScope::Output;
+		TArray<FPropertyBagPropertyDesc>& TargetDescs = bIsInput ? InputPropertyDescs : (bIsOutput ? OutputPropertyDescs : PropertyDescs);
+		TArray<TConstArrayView<uint8>>& TargetValues = bIsInput ? InputValues : (bIsOutput ? OutputValues : Values);
 
 		FPropertyBagPropertyDesc& Desc = TargetDescs.Emplace_GetRef(StructEntryInfo.Name, StructEntryInfo.Type.GetContainerType(), StructEntryInfo.Type.GetValueType(), StructEntryInfo.Type.GetValueTypeObject(), StructEntryInfo.PropertyFlags);
 		Desc.ID = StructEntryInfo.Guid;
@@ -259,6 +261,17 @@ FInstancedPropertyBag FVariableBagBuilder::BuildInputVariableDefaults() const
 	return InputVariableDefaults;
 }
 
+FInstancedPropertyBag FVariableBagBuilder::BuildOutputVariableDefaults() const
+{
+	FInstancedPropertyBag Defaults;
+	if (!OutputPropertyDescs.IsEmpty())
+	{
+		const EPropertyBagResult Result = Defaults.ReplaceAllPropertiesAndValues(OutputPropertyDescs, OutputValues);
+		check(Result == EPropertyBagResult::Success);
+	}
+	return Defaults;
+}
+
 void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, FAnimNextGetVariableCompileContext& OutCompileContext)
 {
 	check(InAsset);
@@ -272,6 +285,7 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 	const FVariableBagBuilder BagBuilder(EditorData, OutCompileContext);
 	InAsset->VariableDefaults = BagBuilder.BuildVariableDefaults();
 	InAsset->InputVariableDefaults = BagBuilder.BuildInputVariableDefaults();
+	InAsset->OutputVariableDefaults = BagBuilder.BuildOutputVariableDefaults();
 	InAsset->RebuildVariableNameIndex();
 
 	// Record the declared scope of every variable (both bags) for runtime access checks
@@ -427,6 +441,37 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 	// of provider compile state.
 	InAsset->CombinedPropertyBag = EditorData->GenerateCombinedPropertyBag(InSettings, OutCompileContext);
 	InAsset->ReferencedInputVariableDefaults = EditorData->GenerateReferencedInputPropertyBag(InSettings, OutCompileContext);
+	InAsset->ReferencedOutputVariableDefaults = EditorData->GenerateReferencedOutputPropertyBag(InSettings, OutCompileContext);
+
+	TSet<FName> ExternalVariableNames;
+	// Internal/Input collisions keep first-declaration-wins. Any collision involving Output is an error.
+	for (const FInstancedPropertyBag* Bag : { &InAsset->CombinedPropertyBag, &InAsset->InputVariableDefaults,
+		&InAsset->ReferencedInputVariableDefaults })
+	{
+		if (const UPropertyBag* Layout = Bag->GetPropertyBagStruct())
+		{
+			for (const FPropertyBagPropertyDesc& Desc : Layout->GetPropertyDescs())
+			{
+				ExternalVariableNames.Add(Desc.Name);
+			}
+		}
+	}
+	for (const FInstancedPropertyBag* Bag : { &InAsset->OutputVariableDefaults, &InAsset->ReferencedOutputVariableDefaults })
+	{
+		if (const UPropertyBag* Layout = Bag->GetPropertyBagStruct())
+		{
+			for (const FPropertyBagPropertyDesc& Desc : Layout->GetPropertyDescs())
+			{
+				if (ExternalVariableNames.Contains(Desc.Name))
+				{
+					OutCompileContext.GetAssetCompileContext().Error(InAsset,
+						LOCTEXT("DuplicateExternalVariableName", "Variable '{0}' is ambiguous across variable scopes/providers."),
+						FText::FromName(Desc.Name));
+				}
+				ExternalVariableNames.Add(Desc.Name);
+			}
+		}
+	}
 
 	// Recompilation of the variables invalidates the cached data
 	InAsset->CachedExternalVariables.Reset();
@@ -1893,6 +1938,10 @@ void FUtils::GetAssetVariableExports(const UUAFRigVMAssetEditorData* InEditorDat
 			{
 				Flags |= EAnimNextExportedVariableFlags::Input;
 			}
+			else if (VariableEntry->GetVariableScope() == EUAFVariableScope::Output)
+			{
+				Flags |= EAnimNextExportedVariableFlags::Output;
+			}
 
 			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(VariableEntry->GetExportName(), VariableEntry->GetExportType(), VariableEntry->GetGuid(), Flags);
 			AddParamToSet(ParameterExport, OutExports);
@@ -2535,6 +2584,49 @@ void FUtils::SetVariableType(UAnimNextVariableEntry* VariableEntry, const FAnimN
 	}	
 }
 
+bool FUtils::HasSharedVariableDependency(const UUAFRigVMAsset* InAsset, const UObject* InProvider)
+{
+	if (!InAsset || !InProvider)
+	{
+		return false;
+	}
+	if (InAsset == InProvider)
+	{
+		return true;
+	}
+	if (InAsset->EditorData == nullptr)
+	{
+		return false;
+	}
+
+	TSet<const UUAFRigVMAsset*> Assets;
+	TSet<const UScriptStruct*> Structs;
+	TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>> RigVMAssets;
+	RetrieveReferencedSharedVariableSources(InAsset, Assets, Structs, RigVMAssets);
+	if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InProvider))
+	{
+		if (Assets.Contains(Asset))
+		{
+			return true;
+		}
+	}
+	if (const UScriptStruct* Struct = Cast<UScriptStruct>(InProvider))
+	{
+		if (Structs.Contains(Struct))
+		{
+			return true;
+		}
+	}
+	for (const TScriptInterface<const IRigVMRuntimeAssetInterface>& Asset : RigVMAssets)
+	{
+		if (Asset.GetObject() == InProvider)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void FUtils::EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommands)
 {
 	if (!InEditorData || !InSharedVariables)
@@ -2671,6 +2763,24 @@ void FUtils::SetVariableReference(UUAFRigVMAssetEditorData* InEditorData, const 
 		BindingSite.OwningObject = OwningObject;
 		BindingSite.PropertyPath = InSite.ReferencePath;
 		BindingSite.OwningBindable = InSite.OwningBindable;
+		BindingSite.OwningOutput = InSite.OwningOutput;
+		if (InSite.OwningOutput)
+		{
+			InEditorData->MutateOutputBindableAtSite(BindingSite, [&InNewRef](FBindableOutputBase* Output)
+			{
+				if (InNewRef.IsNone())
+				{
+					Output->ClearBinding();
+				}
+				else
+				{
+					FUAFOutputPropertyBinding Binding = Output->GetBinding() ? *Output->GetBinding() : FUAFOutputPropertyBinding();
+					Binding.TargetVariable = InNewRef;
+					Output->SetBinding(Binding);
+				}
+			}, bSetupUndoRedo);
+			return;
+		}
 		InEditorData->MutateBindableAtSite(BindingSite, [&InNewRef](FBindableValueBase* InBindable)
 		{
 			if (InNewRef.IsNone())
@@ -2821,15 +2931,21 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 	TArray<FAssetData> AssetDatas;
 	FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().GetAssets(AssetFilter, AssetDatas);
 
+	// Bindable-era exports miss only migrated write bindings, so they still match most references without a load.
+	const FUAFAssetRegistryDataVersion::Type RequiredVersion = bForceLoadAssets
+		? FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeOutputBindings
+		: FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeBindables;
+
 	TArray<UUAFRigVMAssetEditorData*> EditorDataRequiringReplacing;
+	TArray<FSoftObjectPath> SkippedAssets;
 	for (const FAssetData& AssetData : AssetDatas)
 	{
-		// Fetch reference exports at the current format version - force-loading out-of-date assets when permitted so
+		// Fetch reference exports at the required format version - force-loading out-of-date assets when permitted so
 		// their (bindable) references aren't under-reported. Returns false only when out of date and we can't load.
 		FAnimNextAssetRegistryExports AnimNextExports;
-		if (!GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(AssetData, FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeBindables, bForceLoadAssets, AnimNextExports))
+		if (!GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(AssetData, RequiredVersion, bForceLoadAssets, AnimNextExports))
 		{
-			UE_LOGFMT(LogAnimation, Warning, "ReplaceVariableReferencesAcrossProject: skipping '{Asset}' - its AssetRegistry data is out of date and force-loading is disabled, so references it may hold cannot be replaced.", ("Asset", AssetData.GetSoftObjectPath().ToString()));
+			SkippedAssets.Add(AssetData.GetSoftObjectPath());
 			continue;
 		}
 
@@ -2845,6 +2961,11 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 
 		if (!bReferencesVariable)
 		{
+			// A stale unloaded asset can still hold a write-binding reference.
+			if (!AssetData.IsAssetLoaded() && GetAssetRegistryDataVersion(AssetData) < FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeOutputBindings)
+			{
+				SkippedAssets.Add(AssetData.GetSoftObjectPath());
+			}
 			continue;
 		}
 
@@ -2859,6 +2980,30 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 				}
 			}
 		}
+		else
+		{
+			SkippedAssets.Add(AssetData.GetSoftObjectPath());
+		}
+	}
+
+	if (!SkippedAssets.IsEmpty())
+	{
+		constexpr int32 MaxListedAssets = 5;
+		TStringBuilder<512> ListedAssets;
+		for (int32 AssetIndex = 0; AssetIndex < FMath::Min(SkippedAssets.Num(), MaxListedAssets); ++AssetIndex)
+		{
+			ListedAssets << (AssetIndex > 0 ? TEXT(", ") : TEXT("")) << SkippedAssets[AssetIndex].ToString();
+		}
+		if (SkippedAssets.Num() > MaxListedAssets)
+		{
+			ListedAssets << TEXT(", ...");
+		}
+		UE_LOGFMT(LogAnimation, Warning, "ReplaceVariableReferencesAcrossProject: {Count} assets were not loaded, so references they hold or may hold to '{Variable}' were not replaced. Load and resave them: {Assets}",
+			("Count", SkippedAssets.Num()), ("Variable", ReferenceToFind.GetName().ToString()), ("Assets", ListedAssets.ToString()));
+
+		FNotificationInfo Notification(FText::Format(LOCTEXT("UnloadedAssetsNotReplaced", "{0} assets were not loaded and may still reference '{1}'. Load and resave them. See the Output Log for the list."), SkippedAssets.Num(), FText::FromName(ReferenceToFind.GetName())));
+		Notification.ExpireDuration = 5.0f;
+		FSlateNotificationManager::Get().AddNotification(Notification);
 	}
 
 	for (UUAFRigVMAssetEditorData* EditorData : EditorDataRequiringReplacing)
@@ -2945,6 +3090,30 @@ bool FUtils::IsInputScopeVariable(const FAnimNextVariableReference& InReference)
 	}
 
 	return VariableInterface->GetVariableScope() == EUAFVariableScope::Input;
+}
+
+
+bool FUtils::IsOutputScopeVariable(const FAnimNextVariableReference& InReference)
+{
+	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InReference.GetObject());
+	if (ProviderAsset == nullptr)
+	{
+		return true;
+	}
+
+	const UUAFRigVMAssetEditorData* ProviderEditorData = GetEditorData<const UUAFRigVMAssetEditorData>(ProviderAsset);
+	if (ProviderEditorData == nullptr)
+	{
+		return true;
+	}
+
+	const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(ProviderEditorData->FindEntry(InReference.GetName()));
+	if (VariableInterface == nullptr)
+	{
+		return true;
+	}
+
+	return VariableInterface->GetVariableScope() == EUAFVariableScope::Output;
 }
 
 void FUtils::PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin)

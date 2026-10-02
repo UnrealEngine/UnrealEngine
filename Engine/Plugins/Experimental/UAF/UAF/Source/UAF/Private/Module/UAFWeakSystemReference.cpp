@@ -61,6 +61,19 @@ EPropertyBagResult FUAFWeakSystemReference::ReadVariable(const FUAFInputVariable
 	return EPropertyBagResult::PropertyNotFound;
 }
 
+EPropertyBagResult FUAFWeakSystemReference::ReadVariable(
+	const FUAFOutputVariableReference& InVariable,
+	const FAnimNextParamType& InType,
+	TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
+{
+	TSharedPtr<FAnimNextModuleInstance> Instance = WeakPtr.Pin();
+	if (ensure(Instance.IsValid()))
+	{
+		return Instance->ReadOutputVariable(InVariable, InType, InFunction);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
 bool FUAFWeakSystemReference::ReadComponent(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction) const
 {
 	TSharedPtr<FAnimNextModuleInstance> Instance = WeakPtr.Pin();

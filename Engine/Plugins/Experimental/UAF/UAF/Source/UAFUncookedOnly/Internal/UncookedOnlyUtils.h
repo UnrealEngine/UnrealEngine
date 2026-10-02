@@ -65,7 +65,7 @@ extern UAFUNCOOKEDONLY_API TAutoConsoleVariable<bool> CVarDumpProgrammaticGraphs
 
 struct FUAFVariableReferenceSite;
 
-// Gathers an asset's variable declarations once and builds the Internal/Local and Input property bags.
+// Gathers an asset's variable declarations once and builds the Internal/Local, Input and Output property bags.
 // The builder holds views into both constructor arguments - build the bags within their lifetimes.
 struct FVariableBagBuilder
 {
@@ -77,11 +77,16 @@ struct FVariableBagBuilder
 	// Builds the bag declaring Input-scope variables and their default values
 	UE_API FInstancedPropertyBag BuildInputVariableDefaults() const;
 
+	// Builds the bag declaring Output-scope variables and their default values.
+	UE_API FInstancedPropertyBag BuildOutputVariableDefaults() const;
+
 private:
 	TArray<FPropertyBagPropertyDesc> PropertyDescs;
 	TArray<TConstArrayView<uint8>> Values;
 	TArray<FPropertyBagPropertyDesc> InputPropertyDescs;
 	TArray<TConstArrayView<uint8>> InputValues;
+	TArray<FPropertyBagPropertyDesc> OutputPropertyDescs;
+	TArray<TConstArrayView<uint8>> OutputValues;
 };
 
 struct FUtils
@@ -119,6 +124,9 @@ struct FUtils
 
 	// Adds a shared-asset dependency from the using asset to the source asset if one does not exist yet.
 	static UE_API void EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommands = false);
+
+	// Does not infer dependencies from bindings or modify editor data.
+	static UE_API bool HasSharedVariableDependency(const UUAFRigVMAsset* InAsset, const UObject* InProvider);
 
 	// Forces the referenced function's access to public so it is reachable from another asset.
 	static UE_API void EnsureFunctionIsPublic(const FAnimNextFunctionReference& InFunction);
@@ -338,6 +346,9 @@ struct FUtils
 	 * references count as Input.
 	 */
 	static UE_API bool IsInputScopeVariable(const FAnimNextVariableReference& InReference);
+
+	/** True unless the reference resolves to a non-Output variable. */
+	static UE_API bool IsOutputScopeVariable(const FAnimNextVariableReference& InReference);
 
 	/** Preload assets referenced by a variable reference pin. Call from PreloadRequiredAssets. */
 	static UE_API void PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin);

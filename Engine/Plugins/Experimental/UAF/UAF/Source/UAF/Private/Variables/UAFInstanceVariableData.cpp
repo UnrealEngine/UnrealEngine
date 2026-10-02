@@ -6,8 +6,10 @@
 #include "RigVMRuntimeAsset.h"
 #include "UAFAssetInstance.h"
 #include "Variables/UAFInputVariableContext.h"
+#include "Variables/UAFOutputVariableContext.h"
 #include "Variables/StructDataCache.h"
 #include "VariableOverrides.h"
+#include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "VariableOverridesCollection.h"
@@ -19,9 +21,14 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 {
 	using namespace UE::UAF;
 
+	// Keep registrations alive across reinitialization so matching Outputs migrate.
+	TArray<TSharedPtr<UE::UAF::FUAFOutputVariableProviderHandle>> PreviousHandles = MoveTemp(OutputProviderHandles);
+	TSharedPtr<UE::UAF::FUAFOutputVariableContext> PreviousContext = OutputContext;
 	Reset();
+	OutputContext = MoveTemp(PreviousContext);
 
 	OwningInstance = &const_cast<FUAFAssetInstance&>(InInstance);
+	RegisterOutputProviders(InInstance);
 
 	// Add the primary asset's variables
 	AddVariablesContainer(InInstance.GetAsset<UUAFRigVMAsset>(), InInstance, InOverrides);
@@ -166,8 +173,40 @@ void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, con
 	NumInternalVariables += NewVariables->NumVariables;
 }
 
+void FUAFInstanceVariableData::RegisterOutputProviders(const FUAFAssetInstance& InInstance)
+{
+	if (FAnimNextModuleInstance* Root = const_cast<FUAFAssetInstance&>(InInstance).GetRootInstance())
+	{
+		OutputContext = Root->GetOutputVariableContext();
+	}
+	else if (const FUAFAssetInstance* Host = InInstance.GetHost())
+	{
+		OutputContext = Host->Variables.OutputContext;
+	}
+	if (!OutputContext)
+	{
+		OutputContext = UE::UAF::FUAFOutputVariableContext::Create();
+	}
+	TArray<TSharedPtr<UE::UAF::FUAFOutputVariableProviderHandle>> PreviousHandles = MoveTemp(OutputProviderHandles);
+	auto Register = [this](const UObject* Source)
+	{
+		if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Source))
+		{
+			if (TSharedPtr<UE::UAF::FUAFOutputVariableProviderHandle> Handle = OutputContext->RegisterVariables(Asset))
+			{
+				OutputProviderHandles.Add(MoveTemp(Handle));
+			}
+		}
+		return true;
+	};
+	Register(InInstance.GetAsset<UUAFRigVMAsset>());
+	InInstance.GetAsset<UUAFRigVMAsset>()->VisitReferencedVariableSources(Register);
+}
+
 void FUAFInstanceVariableData::Reset()
 {
+	OutputProviderHandles.Reset();
+	OutputContext.Reset();
 	OwningInstance = nullptr;
 	OwnedVariableContainers.Reset();
 	InternalSharedVariableContainers.Reset();
@@ -182,6 +221,7 @@ void FUAFInstanceVariableData::Migrate(const FUAFAssetInstance& InInstance)
 {
 	// Higher level logic needs to check to see if we have already been initialized, as overrides need to be cached first
 	check(bHasBeenInitialized);
+	RegisterOutputProviders(InInstance);
 
 	const UUAFRigVMAsset* InstanceAsset = InInstance.GetAsset<UUAFRigVMAsset>();
 	TConstArrayView<TObjectPtr<const UUAFRigVMAsset>> ReferencedVariableAssets = InstanceAsset->GetReferencedVariableAssets();
@@ -542,6 +582,15 @@ bool FUAFInstanceVariableData::IsInputDomainVariable(const FAnimNextVariableRefe
 	return false;
 }
 
+bool FUAFInstanceVariableData::IsOutputDomainVariable(const FAnimNextVariableReference& InVariable)
+{
+	if (const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject()))
+	{
+		return ProviderAsset->GetOutputVariableDefaults().FindPropertyDescByName(InVariable.GetName()) != nullptr;
+	}
+	return false;
+}
+
 EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty) const
 {
 	using namespace UE::UAF;
@@ -616,6 +665,11 @@ EPropertyBagResult FUAFInstanceVariableData::GetVariable(const FAnimNextVariable
 		return Slot.Container->GetVariable(Slot.VariableIndex, InType, OutResult, InDestProperty);
 	}
 
+	if (IsOutputDomainVariable(InVariable))
+	{
+		return GetOutputVariable(InVariable, InType, OutResult, InDestProperty);
+	}
+
 	// Input-scope variables never live in containers; read through the root context
 	return GetInputVariable(ResolveNameOnlyInputVariable(InVariable), InType, OutResult, InDestProperty);
 }
@@ -634,6 +688,12 @@ FAnimNextVariableReference FUAFInstanceVariableData::ResolveNameOnlyInputVariabl
 	// same-named variable on another provider.
 	if (InVariable.GetObject() != nullptr && IsInputDomainVariable(InVariable))
 	{
+		return InVariable;
+	}
+	if (IsOutputDomainVariable(InVariable))
+	{
+		// A valid Output reference is not an unresolved legacy Input. In particular,
+		// privileged module tasks must not redirect its writes to a same-named Input.
 		return InVariable;
 	}
 
@@ -705,6 +765,80 @@ EPropertyBagResult FUAFInstanceVariableData::SetInputVariable(const FAnimNextVar
 	return EPropertyBagResult::PropertyNotFound;
 }
 
+EPropertyBagResult FUAFInstanceVariableData::GetOutputVariable(
+	const FAnimNextVariableReference& InVariable,
+	const FAnimNextParamType& InType,
+	TArrayView<uint8> OutResult,
+	const FProperty* InDestProperty) const
+{
+	if (!IsOutputDomainVariable(InVariable) || !OutputContext)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return OutputContext->ReadLiveVariable(InVariable, InType, OutResult, InDestProperty);
+}
+
+EPropertyBagResult FUAFInstanceVariableData::AccessOutputVariable(
+	const FAnimNextVariableReference& InVariable,
+	const FAnimNextParamType& InType,
+	TArrayView<uint8>& OutResult) const
+{
+	EPropertyBagResult TypeResult = EPropertyBagResult::TypeMismatch;
+	const EPropertyBagResult AccessResult = AccessOutputVariableProperty(
+		InVariable, [&InType, &OutResult, &TypeResult](const FProperty* Property, TArrayView<uint8> Memory)
+		{
+			if (FAnimNextParamType::FromProperty(Property) == InType)
+			{
+				OutResult = Memory;
+				TypeResult = EPropertyBagResult::Success;
+			}
+		});
+	return AccessResult == EPropertyBagResult::Success ? TypeResult : AccessResult;
+}
+
+EPropertyBagResult FUAFInstanceVariableData::SetOutputVariable(
+	const FAnimNextVariableReference& InVariable,
+	const FAnimNextParamType& InType,
+	TConstArrayView<uint8> InNewValue) const
+{
+	if (!IsOutputDomainVariable(InVariable) || !OutputContext)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return OutputContext->SetVariable(InVariable, InType, InNewValue);
+}
+
+EPropertyBagResult FUAFInstanceVariableData::AccessOutputVariableProperty(
+	const FAnimNextVariableReference& InVariable,
+	TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction) const
+{
+	if (!IsOutputDomainVariable(InVariable) || !OutputContext)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return OutputContext->AccessVariableProperty(InVariable, InFunction);
+}
+
+EPropertyBagResult FUAFInstanceVariableData::AccessInternalVariable(
+	const FAnimNextVariableReference& InVariable,
+	const FAnimNextParamType& InType,
+	TArrayView<uint8>& OutResult) const
+{
+	FResolvedContainerSlot Slot;
+	if (ResolveContainerSlot(InVariable, Slot))
+	{
+		return Slot.Container->AccessVariable(Slot.VariableIndex, InType, OutResult);
+	}
+
+	if (IsInputDomainVariable(InVariable) || IsOutputDomainVariable(InVariable))
+	{
+		UE_LOGF(LogAnimation, Warning,
+			"AccessInternalVariable: '%ls' is an Input or Output variable; only Internal/Local storage is accessible.",
+			*InVariable.GetName().ToString());
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+
 EPropertyBagResult FUAFInstanceVariableData::AccessVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8>& OutResult) const
 {
 	using namespace UE::UAF;
@@ -713,6 +847,11 @@ EPropertyBagResult FUAFInstanceVariableData::AccessVariable(const FAnimNextVaria
 	if (ResolveContainerSlot(InVariable, Slot))
 	{
 		return Slot.Container->AccessVariable(Slot.VariableIndex, InType, OutResult);
+	}
+
+	if (IsOutputDomainVariable(InVariable))
+	{
+		return AccessOutputVariable(InVariable, InType, OutResult);
 	}
 
 	// Input storage is read-only inside UAF, and direct memory access would hand out a
@@ -732,6 +871,11 @@ EPropertyBagResult FUAFInstanceVariableData::SetVariable(const FAnimNextVariable
 	if (ResolveContainerSlot(InVariable, Slot))
 	{
 		return Slot.Container->SetVariable(Slot.VariableIndex, InType, InNewValue);
+	}
+
+	if (IsOutputDomainVariable(InVariable))
+	{
+		return SetOutputVariable(InVariable, InType, InNewValue);
 	}
 
 	// Input variables are written only from outside UAF (the component API).
@@ -829,8 +973,7 @@ EPropertyBagResult FUAFInstanceVariableData::AccessVariableProperty(const FAnimN
 	FResolvedContainerSlot Slot;
 	if (!ResolveContainerSlot(InVariable, Slot))
 	{
-		// Hands out a mutable view, so Input-scope variables are not accessible here
-		return EPropertyBagResult::PropertyNotFound;
+		return AccessOutputVariableProperty(InVariable, InFunction);
 	}
 
 	const FProperty* Property = nullptr;

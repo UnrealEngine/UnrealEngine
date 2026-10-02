@@ -21,6 +21,12 @@ struct FUAFAssetRegistryDataVersion
 		// Variable declaration exports carry the Input scope flag.
 		VariableDeclarationExportsIncludeScope,
 
+		// Declarations may carry Output scope.
+		VariableDeclarationExportsIncludeOutput,
+
+		// Reference exports include write-binding references.
+		VariableReferenceExportsIncludeOutputBindings,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

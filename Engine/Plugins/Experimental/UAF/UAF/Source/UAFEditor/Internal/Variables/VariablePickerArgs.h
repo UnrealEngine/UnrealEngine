@@ -72,6 +72,12 @@ struct FVariablePickerArgs
 	// An empty list excludes nothing.
 	TArray<EUAFVariableScope> ExcludedScopes;
 
+	// Output bindings copy the bindable value into the picked variable, reversing compatibility.
+	bool bIsOutputBinding = false;
+
+	// Shared by whole-variable selection and nested struct leaves.
+	UAFEDITOR_API bool IsTypeCompatible(const FAnimNextParamType& InType) const;
+
 	// Delegate called to determined context sensitivity
 	FOnIsContextSensitive OnIsContextSensitive;
 
@@ -95,11 +101,12 @@ struct FVariablePickerArgs
 	// appear in the list as expandable nodes.
 	bool bAllowStructExpansion = false;
 	
-	// ExcludeScope accepts any comma-separated combination of Input, Internal and Local.
+	// ExcludeScope accepts any comma-separated combination of Input, Internal, Local and Output.
 	// Input-reference types ignore this metadata; their inclusion filter requires Input.
 	void SetExcludedScopesFromMetadata(const FString& InExcludeScopeString, bool bInputVariableReference = false);
 	bool IsScopeAllowed(EAnimNextExportedVariableFlags InFlags) const;
 	bool RequiresScopeFlags() const;
+	bool RequiresOutputFlags() const;
 };
 
 }

@@ -154,6 +154,7 @@ void FStructOutputDataCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 	BindingArgs.ParameterBaseType = FChooserParameterStructBase::StaticStruct();
 	BindingArgs.GetParameter = [OutputBindingHandle]() { return GetValuePtr<FInstancedStruct>(OutputBindingHandle); };
 	BindingArgs.GetContextOwner = [PropertyHandle]() -> const IHasContextClass* { return ResolveContextOwner(PropertyHandle); };
+	BindingArgs.Access = ::UE::ChooserEditor::EChooserParameterAccess::Write;
 
 	// The menu has already written the new binding by the time this runs. Re-type the value to match
 	// what it now writes to, then push the change through the handle so that the proxy table editor

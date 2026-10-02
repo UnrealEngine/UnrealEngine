@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BindableValue/UAFBindableValueCustomization.h"
+#include "BindableValue/UAFBindableCustomizationUtils.h"
 
 #include "DetailWidgetRow.h"
 #include "HAL/IConsoleManager.h"
 #include "PropertyHandle.h"
-#include "ScopedTransaction.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Styling/AppStyle.h"
@@ -15,6 +15,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/StructOnScope.h"
 #include "IPropertyUtilities.h"
+#include "Modules/ModuleManager.h"
 
 #include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
@@ -32,7 +33,6 @@
 #include "BindableValue/SBindableValueDropTarget.h"
 #include "PropertyBindingPath.h"
 #include "BindingPropertyUtils.h"
-#include "Settings/UAFEditorProjectSettings.h"
 #include "Settings/UAFEditorUserSettings.h"
 #include "SEnumCombo.h"
 #include "IDetailChildrenBuilder.h"
@@ -57,10 +57,7 @@
 #include "EditorUtils.h"
 #include "UAFStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Modules/ModuleManager.h"
 #include "IWorkspaceEditor.h"
-#include "IWorkspaceEditorModule.h"
-#include "Workspace/AnimNextWorkspaceFactory.h"
 
 #include "Widgets/Input/SComboButton.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -316,16 +313,8 @@ bool FBindableValueCustomization::IsBindingExternal() const
 
 bool FBindableValueCustomization::IsBindingCoerced() const
 {
-	const bool bValidCachedValidationResult = CachedValidationResult == UncookedOnly::EBindingValidationResult::Valid;
-	
-	const FAnimNextParamType TargetType = GetBindableParamType();
-	const bool bValidTargetValueType = TargetType.IsValid();
-	const bool bValidSourceValueType = CachedBindingSourceType.IsValid();
-
-	const bool bDoesTargetToSourceValueTypeNeedCoercion = UE::UAF::FParamUtils::GetCompatibility(TargetType, CachedBindingSourceType).Compatibility == UE::UAF::EParamCompatibility::Incompatible_DataLoss;
-	const bool bIsSpecificCoercionPairIgnored = GetDefault<UUAFEditorProjectSettings>()->IsCoercionWarningExcluded(TargetType.GetValueType(), CachedBindingSourceType.GetValueType());
-
-	return bValidCachedValidationResult && bValidTargetValueType && bValidSourceValueType && bDoesTargetToSourceValueTypeNeedCoercion  && !bIsSpecificCoercionPairIgnored;
+	return CachedValidationResult == UncookedOnly::EBindingValidationResult::Valid
+		&& FBindableCustomizationUtils::IsCoercionWarning(CachedBindingSourceType, GetBindableParamType());
 }
 
 const FSlateBrush* FBindableValueCustomization::GetBindingIndicatorBrush() const
@@ -428,24 +417,7 @@ void FBindableValueCustomization::RecomputeBindingDisplay()
 		// Sub-property: resolve the path to authored member names so user-defined-struct members show friendly names.
 		if (FirstBinding->SourceType == EUAFBindingSourceType::SubProperty && FirstBinding->SubPropertyPath.NumSegments() > 0)
 		{
-			const FAnimNextParamType VariableType = UE::UAF::UncookedOnly::FUtils::FindVariableType(FirstBinding->SourceVariable);
-			if (const UScriptStruct* VariableStruct = Cast<UScriptStruct>(VariableType.GetValueTypeObject()))
-			{
-				TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
-				if (FirstBinding->SubPropertyPath.ResolveIndirections(VariableStruct, Indirections, nullptr, /*bHandleRedirects*/ true))
-				{
-					TArray<FString, TInlineAllocator<16>> Segments;
-					for (const FPropertyBindingPathIndirection& Indirection : Indirections)
-					{
-						if (const FProperty* Property = Indirection.GetProperty())
-						{
-							Segments.Add(Property->GetAuthoredName());
-						}
-					}
-
-					SubPropertyDisplayPath = FString::Join(Segments, TEXT("."));
-				}
-			}
+			SubPropertyDisplayPath = FBindableCustomizationUtils::GetSubPropertyDisplayPath(FirstBinding->SourceVariable, FirstBinding->SubPropertyPath);
 		}
 
 	}
@@ -538,15 +510,12 @@ void FBindableValueCustomization::HandleRemoveBinding()
 		return;
 	}
 
-	// Direct modification (not SetValueFromFormattedString, which fails silently for FStructOnScope-backed handles).
-	const FScopedTransaction Transaction(LOCTEXT("ClearBindingTransaction", "Clear Binding"));
-	PropertyHandle->NotifyPreChange();
-	ForEachBindableValue(PropertyHandle, [](FBindableValueBase& Bindable) -> bool
+	FBindableCustomizationUtils::ApplyBindingEdit(PropertyHandle, LOCTEXT("ClearBindingTransaction", "Clear Binding"), []()
 	{
-		Bindable.ClearBinding();
-		return true;
+	}, [](void* InData)
+	{
+		static_cast<FBindableValueBase*>(InData)->ClearBinding();
 	});
-	PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 
 	RefreshDetailsView();
 }
@@ -563,21 +532,7 @@ void FBindableValueCustomization::HandleGoToBinding() const
 	if (Binding && BindingAsset)
 	{		
 		// In case details customization is running outside a Workspace editor attempt to open a fresh one instead
-		TSharedPtr<Workspace::IWorkspaceEditor> TargetWorkspaceEditor = [this, BindingAsset]()
-		{
-			if (WeakWorkspaceEditor.IsValid())
-			{
-				return WeakWorkspaceEditor.Pin();
-			}
-
-			Workspace::IWorkspaceEditorModule& WorkspaceModule = FModuleManager::LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
-			if (Workspace::IWorkspaceEditor* Opened = WorkspaceModule.OpenWorkspaceForObject(const_cast<UObject*>(BindingAsset), Workspace::EOpenWorkspaceMethod::Default, UAnimNextWorkspaceFactory::StaticClass()))
-			{
-				return StaticCastSharedPtr<Workspace::IWorkspaceEditor>(Opened->AsShared().ToSharedPtr());
-			}
-
-			return TSharedPtr<Workspace::IWorkspaceEditor>();
-		}();
+		TSharedPtr<Workspace::IWorkspaceEditor> TargetWorkspaceEditor = FBindableCustomizationUtils::GetWorkspaceEditor(BindingAsset, WeakWorkspaceEditor);
 
 		if (TargetWorkspaceEditor.IsValid())
 		{
@@ -727,53 +682,16 @@ TSharedRef<SWidget> FBindableValueCustomization::BuildConstantValueWidget()
 
 void FBindableValueCustomization::GatherContextObjects(TArray<TWeakObjectPtr<UObject>>& OutObjects) const
 {
-	if (PropertyUtilities.IsValid())
-	{
-		OutObjects = PropertyUtilities->GetSelectedObjects();
-	}
-
-	// When the host supplies no property utilities, resolve the owning asset from the handle's outer objects instead.
-	if (OutObjects.IsEmpty() && PropertyHandle.IsValid())
-	{
-		TArray<UObject*> OuterObjects;
-		PropertyHandle->GetOuterObjects(OuterObjects);
-		for (UObject* OuterObject : OuterObjects)
-		{
-			OutObjects.Add(OuterObject);
-		}
-	}
+	FBindableCustomizationUtils::GatherContextObjects(PropertyHandle, PropertyUtilities, OutObjects);
 }
 
 void FBindableValueCustomization::ResolveCurrentRigVMAsset()
 {
-	// First-wins and sticky: keep the asset resolved on the initial customization across later refreshes.
-	if (CurrentRigVMAsset.IsValid())
+	if (!CurrentRigVMAsset.IsValid())
 	{
-		return;
-	}
-
-	TArray<TWeakObjectPtr<UObject>> Objects;
-	GatherContextObjects(Objects);
-
-	for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
-	{
-		UObject* Object = WeakObject.Get();
-		if (!Object)
-		{
-			continue;
-		}
-
-		if (UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Object))
-		{
-			CurrentRigVMAsset = Asset;
-			return;
-		}
-
-		if (UUAFRigVMAsset* OuterAsset = Object->GetTypedOuter<UUAFRigVMAsset>())
-		{
-			CurrentRigVMAsset = OuterAsset;
-			return;
-		}
+		TArray<TWeakObjectPtr<UObject>> Objects;
+		GatherContextObjects(Objects);
+		CurrentRigVMAsset = FBindableCustomizationUtils::ResolveCurrentAsset(Objects);
 	}
 }
 
@@ -781,42 +699,7 @@ void FBindableValueCustomization::CollectContextFilterAssets()
 {
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	GatherContextObjects(Objects);
-
-	for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
-	{
-		UObject* Object = WeakObject.Get();
-		if (!Object)
-		{
-			continue;
-		}
-
-		if (UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Object))
-		{
-			ContextFilterAssets.AddUnique(Asset);
-		}
-
-		if (UUAFRigVMAsset* OuterAsset = Object->GetTypedOuter<UUAFRigVMAsset>())
-		{
-			ContextFilterAssets.AddUnique(OuterAsset);
-		}
-	}
-
-	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> ReferencedAssets;
-	for (const TWeakObjectPtr<const UUAFRigVMAsset>& WeakAsset : ContextFilterAssets)
-	{
-		if (const UUAFRigVMAsset* Asset = WeakAsset.Get())
-		{
-			for (const UUAFRigVMAsset* Referenced : Asset->GetReferencedVariableAssets())
-			{
-				ReferencedAssets.Add(Referenced);
-			}
-		}
-	}
-
-	for (const TWeakObjectPtr<const UUAFRigVMAsset>& ReferencedAsset : ReferencedAssets)
-	{
-		ContextFilterAssets.AddUnique(ReferencedAsset);
-	}
+	FBindableCustomizationUtils::CollectContextFilterAssets(Objects, ContextFilterAssets);
 }
 
 FAnimNextParamType FBindableValueCustomization::GetBindableParamType() const
@@ -962,38 +845,34 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 	// Sets a binding by modifying raw data directly and firing a property change notification
 	auto SetBindingDirect = [this](TSharedPtr<IPropertyHandle> Handle, const FUAFPropertyBinding& InBinding)
 	{
-		const FScopedTransaction Transaction(LOCTEXT("SetBindingTransaction", "Set Binding"));
-	
-		// Any cross-asset variable source needs promotion, not only shared-variables assets:
-		// a Local variable of a module/system picked (or dropped) here would otherwise bind
-		// but never resolve at runtime
-		const UUAFRigVMAsset* SourceVariableAsset = Cast<UUAFRigVMAsset>(InBinding.SourceVariable.GetObject());
-		if (SourceVariableAsset && CurrentRigVMAsset.IsValid() && SourceVariableAsset != CurrentRigVMAsset.Get())
+		FBindableCustomizationUtils::ApplyBindingEdit(Handle, LOCTEXT("SetBindingTransaction", "Set Binding"), [this, &InBinding]()
 		{
-			// Promote variable to public if necessary
-			UncookedOnly::FUtils::EnsureVariableIsPublic(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(SourceVariableAsset), InBinding.SourceVariable.GetName());
-			// Introduce shared variables reference if required
-			if (const UUAFSharedVariables* SourceSharedVariables = Cast<UUAFSharedVariables>(SourceVariableAsset))
+			// Any cross-asset variable source needs promotion, not only shared-variables assets:
+			// a Local variable of a module/system picked (or dropped) here would otherwise bind
+			// but never resolve at runtime
+			const UUAFRigVMAsset* SourceVariableAsset = Cast<UUAFRigVMAsset>(InBinding.SourceVariable.GetObject());
+			if (SourceVariableAsset && CurrentRigVMAsset.IsValid() && SourceVariableAsset != CurrentRigVMAsset.Get())
 			{
-				UncookedOnly::FUtils::EnsureSharedVariableDependency(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentRigVMAsset.Get()), SourceSharedVariables);
+				// Promote variable to public if necessary
+				UncookedOnly::FUtils::EnsureVariableIsPublic(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(SourceVariableAsset), InBinding.SourceVariable.GetName());
+				// Introduce shared variables reference if required
+				if (const UUAFSharedVariables* SourceSharedVariables = Cast<UUAFSharedVariables>(SourceVariableAsset))
+				{
+					UncookedOnly::FUtils::EnsureSharedVariableDependency(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentRigVMAsset.Get()), SourceSharedVariables);
+				}
 			}
-		}
-	
-		// Promote function to public if necessary
-		const UObject* SourceFunctionOwner = InBinding.SourceFunction.GetObject();
-		if (SourceFunctionOwner && SourceFunctionOwner != CurrentRigVMAsset.Get())
-		{
-			UncookedOnly::FUtils::EnsureFunctionIsPublic(InBinding.SourceFunction);
-		}
 
-		Handle->NotifyPreChange();
-		ForEachBindableValue(Handle, [&InBinding](FBindableValueBase& Bindable) -> bool
+			// Promote function to public if necessary
+			const UObject* SourceFunctionOwner = InBinding.SourceFunction.GetObject();
+			if (SourceFunctionOwner && SourceFunctionOwner != CurrentRigVMAsset.Get())
+			{
+				UncookedOnly::FUtils::EnsureFunctionIsPublic(InBinding.SourceFunction);
+			}
+		}, [&InBinding](void* InData)
 		{
-			Bindable.SetBinding(InBinding);
-			return true;
+			static_cast<FBindableValueBase*>(InData)->SetBinding(InBinding);
 		});
-		Handle->NotifyPostChange(EPropertyChangeType::ValueSet);
-		
+
 		RefreshDetailsView();
 	};
 
@@ -1054,53 +933,7 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 
 		// Resolve the current asset, then populate the context-filter list (selected/outer assets + their referenced variable assets).
 		CollectContextFilterAssets();
-		if (ContextFilterAssets.Num() > 0)
-		{
-			PickerArgs.OnIsContextSensitive = FOnIsContextSensitive::CreateSPLambda(this, [this]() -> bool
-			{
-				return bIsContextSensitive;
-			});
-
-			PickerArgs.OnContextSensitivityChanged = FOnContextSensitivityChanged::CreateSPLambda(this, [this](bool bInIsContextSensitive)
-			{
-				bIsContextSensitive = bInIsContextSensitive;
-			});
-
-			PickerArgs.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateSPLambda(this, [this](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
-			{
-				if (bIsContextSensitive && ContextFilterAssets.Num() > 0)
-				{
-					OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared;
-					OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
-				}
-				else
-				{
-					OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
-					OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
-				}
-			});
-
-			PickerArgs.OnFilterVariable = FOnFilterVariable::CreateSPLambda(this, [this](const FAnimNextSoftVariableReference& InVariableReference) -> EFilterVariableResult
-			{
-				if (!bIsContextSensitive || ContextFilterAssets.Num() == 0)
-				{
-					return EFilterVariableResult::Include;
-				}
-
-				for (const TWeakObjectPtr<const UUAFRigVMAsset>& WeakFilterAsset : ContextFilterAssets)
-				{
-					if (const UUAFRigVMAsset* FilterAsset = WeakFilterAsset.Get())
-					{
-						if (InVariableReference.GetSoftObjectPath() == FSoftObjectPath(FilterAsset))
-						{
-							return EFilterVariableResult::Include;
-						}
-					}
-				}
-
-				return EFilterVariableResult::Exclude;
-			});
-		}
+		FBindableCustomizationUtils::ConfigureContextFilter(PickerArgs, AsShared(), ContextFilterAssets, bIsContextSensitive);
 	}
 
 	// Generate the widget representing the ConstantValue part of a FBindableValue type

@@ -22,6 +22,9 @@ enum class EUAFVariableScope : uint8
 
 	// Visible only inside the defining asset.
 	Local UMETA(DisplayName = "Local"),
+
+	// Animation writes; gameplay reads the last completed evaluation. Resets with the running System.
+	Output UMETA(DisplayName = "Output"),
 };
 
 namespace UE::UAF
@@ -37,7 +40,18 @@ inline bool IsCrossAssetVisible(EUAFVariableScope InScope)
 // True if the scope is accessible from outside UAF (component API).
 inline bool IsExternallyAccessible(EUAFVariableScope InScope)
 {
+	return InScope == EUAFVariableScope::Input || InScope == EUAFVariableScope::Output;
+}
+
+// Only Input storage accepts gameplay writes.
+inline bool IsExternallyWritable(EUAFVariableScope InScope)
+{
 	return InScope == EUAFVariableScope::Input;
+}
+
+inline bool IsAnimationWritable(EUAFVariableScope InScope)
+{
+	return InScope == EUAFVariableScope::Output || InScope == EUAFVariableScope::Internal || InScope == EUAFVariableScope::Local;
 }
 
 } // namespace UE::UAF

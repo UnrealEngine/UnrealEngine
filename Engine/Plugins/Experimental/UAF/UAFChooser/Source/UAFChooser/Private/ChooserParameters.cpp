@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChooserParameters.h"
+#include "ChooserParameterUtils.h"
 #include "AnimNextRigVMAsset.h"
 #include "ProxyTable.h"
 #include "UAFAssetInstance.h"

@@ -16,6 +16,7 @@ class UUAFSystem;
 struct FAnimNextParamType;
 struct FAnimNextVariableReference;
 struct FUAFInputVariableReference;
+struct FUAFOutputVariableReference;
 struct FAnimNextModuleInstance;
 enum class EAnimNextModuleInitMethod : uint8;
 enum class EPropertyBagResult : uint8;
@@ -54,6 +55,8 @@ namespace UE::UAF::Tests
 class FSystemReference_Creation;
 class FSystem_WorldNotRetainedAfterTeardown;
 struct FUAFComponentVariableAccessTests;
+struct FUAFComponentOutputAccessTests;
+struct FUAFChooserOutputParameterTests;
 }
 
 struct FUAFNotifyHandlerPipelineTests;
@@ -85,6 +88,8 @@ private:
 	friend UE::UAF::Tests::FSystemReference_Creation;
 	friend UE::UAF::Tests::FSystem_WorldNotRetainedAfterTeardown;
 	friend UE::UAF::Tests::FUAFComponentVariableAccessTests;
+	friend UE::UAF::Tests::FUAFComponentOutputAccessTests;
+	friend UE::UAF::Tests::FUAFChooserOutputParameterTests;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;
 	friend struct ::FUAFAnimNodeEvalCQTests;
@@ -240,14 +245,22 @@ private:
 	// @return see EPropertyBagResult
 	UE_API EPropertyBagResult ReadVariable(const FUAFInputVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
 
+	// Reads a completed-evaluation Output snapshot without accessing live animation storage.
+	// Returns PropertyNotFound before the System's first completed evaluation, or if the System does not use the provider.
+	// The callback must not retain the view.
+	UE_API EPropertyBagResult ReadVariable(
+		const FUAFOutputVariableReference& InVariable,
+		const FAnimNextParamType& InType,
+		TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
+
 	// Access an Internal- or Local-scope variable's value for read only, via the instance's live container storage.
-	// Never reaches Input-scope variables; use ReadVariable for those.
+	// Never reaches Input/Output variables; use the corresponding ReadVariable overload.
 	// Debug and test tooling only.
 	// Should be called only from the game thread, outside the system's update.
 	UE_API EPropertyBagResult DebugReadInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
 
 	// Accesses an Internal- or Local-scope variable for writing, in place in the instance's live container storage.
-	// Never reaches Input-scope variables; use SetVariable/WriteVariable for those.
+	// Never reaches Input/Output variables. Use SetVariable/WriteVariable for Inputs; Outputs are animation-authored.
 	// Debug and test tooling only.
 	// Should be called only from the game thread, outside the system's update.
 	UE_API EPropertyBagResult DebugWriteInternalVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;

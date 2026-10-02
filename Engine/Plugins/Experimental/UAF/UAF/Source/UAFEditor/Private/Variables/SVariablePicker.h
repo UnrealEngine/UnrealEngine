@@ -79,6 +79,7 @@ private:
 		virtual bool CanExpandScriptStruct(const FStructProperty* StructProperty) const override;
 		virtual TOptional<const UStruct*> GetExpandedFunction(const UFunction* Function) const override;
 		bool bAllowStructExpansion = false;
+		bool bIsOutputBinding = false;
 	} FieldExpander;
 
 	TUniquePtr<FFieldIterator> FieldIterator;

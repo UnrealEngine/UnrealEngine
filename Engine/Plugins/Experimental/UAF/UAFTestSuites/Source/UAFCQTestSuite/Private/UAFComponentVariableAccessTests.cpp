@@ -6,12 +6,14 @@
 #include "UAFTestsUtilities.h"
 #include "CQTest.h"
 #include "Editor.h"
+#include "Animation/AnimSequence.h"
 #include "AnimNextTest.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "UncookedOnlyUtils.h"
 #include "BindingPropertyUtils.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "Component/AnimNextComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "Module/ModuleTaskContext.h"
@@ -411,6 +413,135 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 				ASSERT_THAT(IsTrue(bNameOnlyRead));
 
 				SystemRef.Reset();
+			});
+	}
+
+	// A loaded soft pointer written from outside lands in a hard object Input variable.
+	TEST_METHOD(InputWrite_ConvertsSoftObjectToObject)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Author a provider with an Input anim sequence variable"), [&]()
+			{
+				SharedVariables = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), TEXT("SV_SoftWrite")));
+				UAnimNextVariableEntry* Entry = UAFTestsUtilities::AddVariable(SharedVariables, FAnimNextParamType::GetType<TObjectPtr<UAnimSequence>>(), TEXT("Anim"), FString());
+				ASSERT_THAT(IsNotNull(Entry));
+				IUAFRigVMVariableInterface* VariableInterface = Entry;
+				ASSERT_THAT(IsTrue(VariableInterface->SetVariableScope(EUAFVariableScope::Input)));
+
+				IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(UE::UAF::UncookedOnly::FUtils::GetEditorData(SharedVariables));
+				ASSERT_THAT(IsNotNull(ClientHost));
+				ClientHost->RecompileVM();
+
+				System = CastChecked<UUAFSystem>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), TEXT("Sys_SoftWrite")));
+				UUAFRigVMAssetEditorData* SystemEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(System);
+				ASSERT_THAT(IsNotNull(SystemEditorData));
+				ASSERT_THAT(IsNotNull(SystemEditorData->AddSharedVariables(SharedVariables)));
+			})
+			.Then(TEXT("Spawn a component running the system"), [&]()
+			{
+				Actor = EditorActorSubsystem->SpawnActorFromClass(AActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator);
+				ASSERT_THAT(IsNotNull(Actor));
+
+				Component = NewObject<UUAFComponent>(Actor);
+				ASSERT_THAT(IsNotNull(Component));
+
+				TInstancedStruct<FUAFSystemFactoryAsset> AssetData = TInstancedStruct<FUAFSystemFactoryAsset_System>::Make(System);
+				Component->SetAsset(MoveTemp(AssetData));
+				Actor->AddInstanceComponent(Component);
+				Component->RegisterComponent();
+
+				ASSERT_THAT(IsTrue(Component->GetSystemReference().IsValid()));
+			})
+			.Then(TEXT("A soft pointer write reads back as the hard pointer"), [&]()
+			{
+				UAnimSequence* Sequence = NewObject<UAnimSequence>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UAnimSequence::StaticClass(), TEXT("SoftWriteSequence")));
+				const TSoftObjectPtr<UAnimSequence> SoftSequence(Sequence);
+				const FUAFInputVariableReference AnimRef = FUAFInputVariableReference::FromName("Anim", SharedVariables);
+
+				ASSERT_THAT(IsTrue(Component->SetVariable(AnimRef, SoftSequence)));
+
+				TObjectPtr<UAnimSequence> ReadBack = nullptr;
+				ASSERT_THAT(IsTrue(Component->GetVariable(AnimRef, ReadBack)));
+				ASSERT_THAT(IsTrue(ReadBack == Sequence));
+
+				// A soft pointer of an unrelated class is rejected and the value stands
+				const TSoftObjectPtr<UUAFSystem> WrongClass(System);
+				ASSERT_THAT(IsFalse(Component->SetVariable(AnimRef, WrongClass)));
+				ReadBack = nullptr;
+				ASSERT_THAT(IsTrue(Component->GetVariable(AnimRef, ReadBack)));
+				ASSERT_THAT(IsTrue(ReadBack == Sequence));
+			});
+	}
+
+	// Pose input bindings feed Input-scope bundles only, including through a name-only reference.
+	// A bundle left Internal is neither bound nor written.
+	TEST_METHOD(SetInputBinding_FeedsOnlyInputScopeBundles)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Author Input and Internal value bundle variables"), [&]()
+			{
+				SharedVariables = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), TEXT("SV_PoseInputScopes")));
+				for (const TPair<const TCHAR*, EUAFVariableScope>& Variable : { TPair<const TCHAR*, EUAFVariableScope>(TEXT("InputPose"), EUAFVariableScope::Input), TPair<const TCHAR*, EUAFVariableScope>(TEXT("NameOnlyPose"), EUAFVariableScope::Input), TPair<const TCHAR*, EUAFVariableScope>(TEXT("InternalPose"), EUAFVariableScope::Internal) })
+				{
+					UAnimNextVariableEntry* Entry = UAFTestsUtilities::AddVariable(SharedVariables, FAnimNextParamType::GetType<FUAFValueBundle>(), Variable.Key, FString());
+					ASSERT_THAT(IsNotNull(Entry));
+					IUAFRigVMVariableInterface* VariableInterface = Entry;
+					ASSERT_THAT(IsTrue(VariableInterface->SetVariableScope(Variable.Value)));
+				}
+				CastChecked<IRigVMClientHost>(UE::UAF::UncookedOnly::FUtils::GetEditorData(SharedVariables))->RecompileVM();
+
+				System = CastChecked<UUAFSystem>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), TEXT("Sys_PoseInputScopes")));
+				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System, SharedVariables)));
+			})
+			.Then(TEXT("Bind a skeletal mesh to both bundles and run a frame"), [&]()
+			{
+				Actor = EditorActorSubsystem->SpawnActorFromClass(AActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator);
+				ASSERT_THAT(IsNotNull(Actor));
+				USkeletalMeshComponent* Mesh = NewObject<USkeletalMeshComponent>(Actor);
+				Actor->AddInstanceComponent(Mesh);
+				Mesh->RegisterComponent();
+
+				Component = NewObject<UUAFComponent>(Actor);
+				TInstancedStruct<FUAFSystemFactoryAsset> AssetData = TInstancedStruct<FUAFSystemFactoryAsset_System>::Make(System);
+				Component->SetAsset(MoveTemp(AssetData));
+				Actor->AddInstanceComponent(Component);
+				Component->RegisterComponent();
+				ASSERT_THAT(IsTrue(Component->GetSystemReference().IsValid()));
+
+				Component->BlueprintSetInputBinding(FUAFInputVariableReference::FromName(TEXT("InputPose"), SharedVariables), Mesh);
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				const FUAFInputVariableReference NameOnlyPose(FAnimNextVariableReference(FName(TEXT("NameOnlyPose"))));
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				Component->BlueprintSetInputBinding(NameOnlyPose, Mesh);
+				TestRunner->AddExpectedError(TEXT("Cannot bind 'InternalPose'"), EAutomationExpectedErrorFlags::Contains, 1);
+				Component->BlueprintSetInputBinding(FUAFInputVariableReference::FromName(TEXT("InternalPose"), SharedVariables), Mesh);
+				Component->SystemReference.RunEvent(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, 0.1f);
+			})
+			.Then(TEXT("Only the Input bundle reads the mesh pose"), [&]()
+			{
+				bool bInputIsRefPose = true;
+				ASSERT_THAT(AreEqual(EPropertyBagResult::Success, Component->SystemReference.ReadVariable(FUAFInputVariableReference::FromName(TEXT("InputPose"), SharedVariables),
+					FAnimNextParamType::GetType<FUAFValueBundle>(), [&bInputIsRefPose](TConstArrayView<uint8> Data)
+					{
+						bInputIsRefPose = reinterpret_cast<const FUAFValueBundle*>(Data.GetData())->IsRefPose();
+					})));
+				ASSERT_THAT(IsFalse(bInputIsRefPose));
+
+				bool bNameOnlyIsRefPose = true;
+				ASSERT_THAT(AreEqual(EPropertyBagResult::Success, Component->SystemReference.ReadVariable(FUAFInputVariableReference::FromName(TEXT("NameOnlyPose"), SharedVariables),
+					FAnimNextParamType::GetType<FUAFValueBundle>(), [&bNameOnlyIsRefPose](TConstArrayView<uint8> Data)
+					{
+						bNameOnlyIsRefPose = reinterpret_cast<const FUAFValueBundle*>(Data.GetData())->IsRefPose();
+					})));
+				ASSERT_THAT(IsFalse(bNameOnlyIsRefPose));
+
+				bool bInternalIsRefPose = false;
+				ASSERT_THAT(AreEqual(EPropertyBagResult::Success, Component->SystemReference.DebugReadInternalVariable(FAnimNextVariableReference::FromName(TEXT("InternalPose"), SharedVariables),
+					FAnimNextParamType::GetType<FUAFValueBundle>(), [&bInternalIsRefPose](TConstArrayView<uint8> Data)
+					{
+						bInternalIsRefPose = reinterpret_cast<const FUAFValueBundle*>(Data.GetData())->IsRefPose();
+					})));
+				ASSERT_THAT(IsTrue(bInternalIsRefPose));
 			});
 	}
 

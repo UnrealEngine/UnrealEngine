@@ -12,10 +12,17 @@ struct FAnimNextRigVMFunctionData;
 struct FUAFInstanceVariableContainer;
 class UUAFRigVMAsset;
 
+namespace UE::UAF::Tests
+{
+	struct FOutputBindingTestFixture;
+}
+
 namespace UE::UAF
 {
 	struct FUAFInputVariableContext;
 	struct FUAFInputVariableProviderHandle;
+	struct FUAFOutputVariableContext;
+	struct FUAFOutputVariableProviderHandle;
 }
 
 #define UE_API UAF_API
@@ -35,6 +42,7 @@ struct FUAFRigVMEntry
 	// lifetime; they keep the providers' live storage alive at a stable address for the
 	// bound ExternalVariableRuntimeData.
 	TArray<TSharedPtr<UE::UAF::FUAFInputVariableProviderHandle>> InputProviderHandles;
+	TArray<TSharedPtr<UE::UAF::FUAFOutputVariableProviderHandle>> OutputProviderHandles;
 };
 
 // Asset instance component supplying work memory for RigVM execution
@@ -95,15 +103,22 @@ private:
 	void PrepareTargetExecuteContextForCall(FRigVMExtendedExecuteContext& InTargetContext, TConstStructView<FUAFScriptContextData> InContextData);
 
 	// InContainerVariableCount is the number of container-backed (Internal/Local) variables.
-	// The VM's external defs are laid out as [container-backed...][Input...]; any defs beyond
-	// InContainerVariableCount are Input-scope and are bound to InInputContext's live storage.
-	static void InitEntry(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsset* InAsset, TConstArrayView<TSharedRef<FUAFInstanceVariableContainer>> InContainers, int32 InContainerVariableCount, const TSharedPtr<UE::UAF::FUAFInputVariableContext>& InInputContext);
+	// The VM's external defs are laid out as [container-backed...][Input...][Output...]. The
+	// Input and Output suffixes bind to the live storage of their respective contexts.
+	static void InitEntry(
+		FUAFRigVMEntry& OutEntry,
+		const UUAFRigVMAsset* InAsset,
+		TConstArrayView<TSharedRef<FUAFInstanceVariableContainer>> InContainers,
+		int32 InContainerVariableCount,
+		const TSharedPtr<UE::UAF::FUAFInputVariableContext>& InInputContext,
+		const TSharedPtr<UE::UAF::FUAFOutputVariableContext>& InOutputContext);
 
 	// Returned pointer remains valid across subsequent array growth (entries live on the heap behind TSharedPtr indirection).
 	FUAFRigVMEntry* GetOrCreateReferencedAssetEntry(const UObject* InReferencedAsset, const FUAFAssetInstance& InCallingInstance);
 
 	friend FAnimNextGraphInstance;
 	friend FAnimNextModuleInstance;
+	friend UE::UAF::Tests::FOutputBindingTestFixture;
 
 	// Cached events
 	TArray<UE::UAF::FScriptEventInfo> ImplementedEvents;

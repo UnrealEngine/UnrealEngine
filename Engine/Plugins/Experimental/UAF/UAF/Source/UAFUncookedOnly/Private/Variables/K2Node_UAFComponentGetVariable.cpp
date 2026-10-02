@@ -29,12 +29,28 @@ void UK2Node_UAFComponentGetVariable::ReconstructNode()
 {
 	Super::ReconstructNode();
 
-	if (UE::UAF::UncookedOnly::FUtils::TryUpgradeLegacyVariableReferencePin(this, TEXT("Variable")))
+	// A linked Value pin keeps its type, so a variable type change reports a compile error instead of dropping links.
+	const bool bUpgraded = UpgradeLegacyVariablePin();
+	if (bUpgraded || FindPinChecked(TEXT("Value"))->LinkedTo.Num() == 0)
 	{
 		CachePinType();
 	}
-
 	PropagateCachedTypeToPin();
+}
+
+bool UK2Node_UAFComponentGetVariable::UpgradeLegacyVariablePin()
+{
+	return UE::UAF::UncookedOnly::FUtils::TryUpgradeLegacyVariableReferencePin(this, TEXT("Variable"));
+}
+
+void UK2Node_UAFComponentGetVariable::ValidateVariableScope(const FAnimNextVariableReference& InVariable, FCompilerResultsLog& MessageLog) const
+{
+	// The lookup resolves any scope, so check Input scope explicitly.
+	if (!UE::UAF::UncookedOnly::FUtils::IsInputScopeVariable(InVariable))
+	{
+		const TSharedRef<FTokenizedMessage> Message = MessageLog.Error(*FString::Printf(TEXT("@@ variable '%s' is not Input scope. Only Input-scope variables can be read through the UAF component; change its scope to Input, or remove this node."), *InVariable.GetName().ToString()), this);
+		UE::UAF::UncookedOnly::FVariableScopeInputFixer::AddFixToken(Message, InVariable);
+	}
 }
 
 void UK2Node_UAFComponentGetVariable::PinDefaultValueChanged(UEdGraphPin* Pin)
@@ -111,12 +127,7 @@ void UK2Node_UAFComponentGetVariable::ValidateNodeDuringCompilation(FCompilerRes
 	const FAnimNextVariableReference VariableReference = UE::UAF::UncookedOnly::FUtils::ParseVariableReferenceFromPin(VariablePin);
 	if (VariableReference.IsValid())
 	{
-		// The lookup resolves any scope, so check Input scope explicitly.
-		if (!UE::UAF::UncookedOnly::FUtils::IsInputScopeVariable(VariableReference))
-		{
-			const TSharedRef<FTokenizedMessage> Message = MessageLog.Error(*FString::Printf(TEXT("@@ variable '%s' is not Input scope. Only Input-scope variables can be read through the UAF component; change its scope to Input, or remove this node."), *VariableReference.GetName().ToString()), this);
-			UE::UAF::UncookedOnly::FVariableScopeInputFixer::AddFixToken(Message, VariableReference);
-		}
+		ValidateVariableScope(VariableReference, MessageLog);
 
 		const FAnimNextParamType Type = UE::UAF::UncookedOnly::FUtils::FindVariableType(VariableReference);				// The variable from the UAF Module
 		const FAnimNextParamType PinType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(ValuePin->PinType);	// The variable from BP pin

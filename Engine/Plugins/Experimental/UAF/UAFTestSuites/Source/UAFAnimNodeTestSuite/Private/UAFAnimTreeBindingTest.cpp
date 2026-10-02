@@ -17,9 +17,12 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
+#include "UAFAnimTreeOutputTestData.h"
 #include "UAFAnimTreeTestUtils.h"
+#include "UncookedOnlyUtils.h"
 #include "Param/ParamType.h"
 #include "UObject/Package.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 #include "Variables/AnimNextVariableReference.h"
 
 namespace UE::UAF::Tests
@@ -320,6 +323,103 @@ namespace UE::UAF::AnimNode::Tests
 
 		TestEqual(TEXT("The baked binding names the new variable"), BakedBinding->SourceVariable.GetName(), FName(TEXT("Renamed")));
 
+		return true;
+	}
+
+	namespace
+	{
+		FUAFAnimTreeOutputTestNodeDesc MakeWriteDesc(FName InVariableName, const UObject* InVariableOwner)
+		{
+			FUAFAnimTreeOutputTestNodeDesc Desc;
+			FUAFOutputPropertyBinding Binding;
+			Binding.TargetVariable = FAnimNextVariableReference::FromName(InVariableName, InVariableOwner);
+			Desc.Speed.SetBinding(Binding);
+			return Desc;
+		}
+
+		void ReplaceVariable(FTestAnimTreeWithEditorData& InTree, FName InFind, FName InReplace)
+		{
+			const FAnimNextSoftVariableReference Find = FAnimNextSoftVariableReference::FromName(InFind, FSoftObjectPath(InTree.Asset));
+			const FAnimNextSoftVariableReference Replace = InReplace.IsNone()
+				? FAnimNextSoftVariableReference()
+				: FAnimNextSoftVariableReference::FromName(InReplace, FSoftObjectPath(InTree.Asset));
+			UE::UAF::UncookedOnly::FUtils::ReplaceVariableReferences(InTree.EditorData, Find, Replace, false, false, false);
+		}
+
+		FName WriteTarget(const TInstancedStruct<FUAFAnimNodeDesc>& InDesc)
+		{
+			const FUAFAnimTreeOutputTestNodeDesc* Desc = InDesc.GetPtr<FUAFAnimTreeOutputTestNodeDesc>();
+			const FUAFOutputPropertyBinding* Binding = Desc ? Desc->Speed.GetBinding() : nullptr;
+			return Binding ? Binding->TargetVariable.GetName() : NAME_None;
+		}
+
+		// Adds a node writing InVariable and links it to the output so the tree bakes.
+		UUAFAnimTreeEdGraphNode* AddConnectedWriteNode(FTestAnimTreeWithEditorData& InTree, FName InVariable)
+		{
+			UUAFAnimTreeEdGraph* Graph = InTree.EditorData->GetGraph();
+			UUAFAnimTreeEdGraphOutputNode* OutputNode = Graph ? Graph->FindOutputNode() : nullptr;
+			if (OutputNode == nullptr)
+			{
+				return nullptr;
+			}
+			UUAFAnimTreeEdGraphNode* Node = AddNode(*Graph, MakeWriteDesc(InVariable, InTree.Asset));
+			OutputNode->GetInputPin()->MakeLinkTo(Node->GetOutputPin());
+			return Node;
+		}
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_ReplaceRetargetsGraphNodeWrites, "Animation.AnimNext.Editor.AnimTree.Bindings.OutputReplace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeBinding_ReplaceRetargetsGraphNodeWrites::RunTest(const FString& InParameters)
+	{
+		FTestAnimTreeWithEditorData Tree(/*bCreateGraph*/ true, TEXT("Speed"));
+		Tree.EditorData->AddVariable(TEXT("Renamed"), FAnimNextParamType::GetType<float>(), TEXT(""),
+			/*bSetupUndoRedo*/ false, /*bPrintPythonCommand*/ false);
+		UUAFAnimTreeEdGraphNode* Node = AddConnectedWriteNode(Tree, TEXT("Speed"));
+		if (!TestNotNull(TEXT("The write node was added"), Node))
+		{
+			return false;
+		}
+
+		ReplaceVariable(Tree, TEXT("Speed"), TEXT("Renamed"));
+
+		TestEqual(TEXT("The graph node writes the new variable"), WriteTarget(Node->NodeData), FName(TEXT("Renamed")));
+		TestEqual(TEXT("The baked node writes the new variable"), WriteTarget(Tree.Asset->NodeDesc.Get()), FName(TEXT("Renamed")));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_ReplaceWithNoneClearsGraphNodeWrites, "Animation.AnimNext.Editor.AnimTree.Bindings.OutputReplaceNone", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeBinding_ReplaceWithNoneClearsGraphNodeWrites::RunTest(const FString& InParameters)
+	{
+		FTestAnimTreeWithEditorData Tree(/*bCreateGraph*/ true, TEXT("Speed"));
+		UUAFAnimTreeEdGraphNode* Node = AddConnectedWriteNode(Tree, TEXT("Speed"));
+		if (!TestNotNull(TEXT("The write node was added"), Node))
+		{
+			return false;
+		}
+
+		ReplaceVariable(Tree, TEXT("Speed"), NAME_None);
+
+		TestEqual(TEXT("The graph node write is cleared"), WriteTarget(Node->NodeData), NAME_None);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_ReplaceRetargetsUnmigratedWrites, "Animation.AnimNext.Editor.AnimTree.Bindings.OutputReplaceNoGraph", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeBinding_ReplaceRetargetsUnmigratedWrites::RunTest(const FString& InParameters)
+	{
+		FTestAnimTreeWithEditorData Tree(/*bCreateGraph*/ false, TEXT("Speed"));
+		Tree.EditorData->AddVariable(TEXT("Renamed"), FAnimNextParamType::GetType<float>(), TEXT(""),
+			/*bSetupUndoRedo*/ false, /*bPrintPythonCommand*/ false);
+		Tree.Asset->NodeDesc = FUAFAnimNodeDescEx::Make(
+			TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFAnimTreeOutputTestNodeDesc>(MakeWriteDesc(TEXT("Speed"), Tree.Asset)),
+			{});
+
+		ReplaceVariable(Tree, TEXT("Speed"), TEXT("Renamed"));
+
+		TestEqual(TEXT("The authored node writes the new variable"), WriteTarget(Tree.Asset->NodeDesc.GetBase()), FName(TEXT("Renamed")));
+		TestEqual(TEXT("The baked node writes the new variable"), WriteTarget(Tree.Asset->NodeDesc.Get()), FName(TEXT("Renamed")));
 		return true;
 	}
 }

@@ -44,6 +44,7 @@ namespace UnrealBuildTool.Rules
 					"GraphEditor",
 					"Persona",
 					"PropertyEditor",
+					"PropertyBindingUtils",
 					"TraceAnalysis",
 					"TraceLog",
 					"TraceServices",

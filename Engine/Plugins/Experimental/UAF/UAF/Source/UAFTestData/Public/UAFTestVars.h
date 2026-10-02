@@ -37,6 +37,39 @@ namespace EUAFTestByteEnum
 	};
 }
 
+/** Enum with a wider-than-byte underlying type. */
+UENUM()
+enum class EUAFTestWideEnum : int32
+{
+	Negative = -1,
+	Small = 3,
+	Large = 70000,
+};
+
+/** Enum with an unsigned underlying type and a value above the signed range. */
+UENUM()
+enum class EUAFTestUnsignedEnum : uint16
+{
+	Small = 1,
+	Large = 40000,
+};
+
+/** Struct holding a wide enum between guard fields. */
+USTRUCT()
+struct FUAFWideEnumStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint8 Before = 0;
+
+	UPROPERTY()
+	EUAFTestWideEnum EnumVal = EUAFTestWideEnum::Large;
+
+	UPROPERTY()
+	uint8 After = 0;
+};
+
 /** Struct with adjacent small fields for testing SubProperty overread safety. */
 USTRUCT()
 struct FUAFPackedByteStruct
