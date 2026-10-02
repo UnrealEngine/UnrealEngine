@@ -222,7 +222,7 @@ void FRenderAssetUpdate::Tick(EThreadType InCurrentThread)
 		{
 			// This will happens in PushTask() or when ScheduleRenderTask() ends up executing the command.
 			const bool bWasAlreadyLocked = (TaskState == TS_Locked);
-			TaskState = TS_Locked;
+			TaskState.store(TS_Locked, std::memory_order_relaxed);
 
 			ETaskState TickResult;
 #if !UE_BUILD_SHIPPING
@@ -234,7 +234,7 @@ void FRenderAssetUpdate::Tick(EThreadType InCurrentThread)
 			// We do this to prevent updating the TaskState while in the Lock.
 			if (!bWasAlreadyLocked)
 			{
-				TaskState = TickResult;
+				TaskState.store(TickResult, std::memory_order_release);
 			}
 			CS.Unlock();
 		}
@@ -380,12 +380,12 @@ FRenderAssetUpdate::ETaskState FRenderAssetUpdate::DoLock()
 {  
 	CS.Lock(); 
 	ETaskState PreviousTaskState = TaskState;
-	TaskState = TS_Locked; 
+	TaskState.store(TS_Locked, std::memory_order_relaxed);
 	return PreviousTaskState;
 }
 
 void FRenderAssetUpdate::DoUnlock(ETaskState PreviousTaskState)
 {
-	TaskState = PreviousTaskState; 
+	TaskState.store(PreviousTaskState, std::memory_order_release);
 	CS.Unlock();
 }

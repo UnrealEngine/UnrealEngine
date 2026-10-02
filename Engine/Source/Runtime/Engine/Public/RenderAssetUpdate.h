@@ -11,6 +11,7 @@ RenderAssetUpdate.h: Base class of helpers to stream in and out texture/mesh LOD
 #include "Async/AsyncWork.h"
 #include "RenderingThread.h"
 #include "Streaming/StreamableRenderResourceState.h"
+#include <atomic>
 
 #define UE_API ENGINE_API
 
@@ -71,7 +72,7 @@ public:
 	/** Returns whether the task has finished executing and there is no other thread possibly accessing it. */
 	bool IsCompleted() const
 	{
-		return TaskState == TS_Done;
+		return TaskState.load(std::memory_order_acquire) == TS_Done;
 	}
 
 	/**
@@ -215,8 +216,8 @@ protected:
 	/** Synchronization used for trigger the task next step execution. */
 	FThreadSafeCounter	TaskSynchronization;
 
-	/** Whether the task has been cancelled because the update could not proceed or because the user called Abort(). */
-	bool bIsCancelled;
+	/** Whether the task has been cancelled because the update could not proceed or because the user called Abort(). Abort() can be called from any thread. */
+	std::atomic<bool> bIsCancelled;
 
 	/** Defer execution even if a task pushes a new task on the same thread. */
 	bool bDeferExecution;
@@ -224,8 +225,12 @@ protected:
 	/** Whether this update finished successfully. True means that it is TS_Done and not cancelled mid way. */
 	bool bSuccess;
 
-	/** The state of the work yet to be performed to complete the update or cancelation. */
-	volatile ETaskState TaskState;
+	/**
+	 * The state of the work yet to be performed to complete the update or cancelation.
+	 * IsCompleted() is polled without holding CS, so the stores that can publish TS_Done are release and pair with
+	 * its acquire. Stores of TS_Locked happen under CS and are relaxed.
+	 */
+	std::atomic<ETaskState> TaskState;
 
 private:
 
