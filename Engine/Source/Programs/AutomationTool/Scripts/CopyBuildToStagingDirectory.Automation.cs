@@ -6958,7 +6958,7 @@ namespace AutomationScripts
 					{
 						TargetAndConfigPairs.AddRange( ExpandDeploymentArchitectures(Target, UnrealTargetConfiguration.Development, Params.EditorArchitecture, StagePlatform.Type ));
 					}
-					else if (Params.HasProgramTargets && Params.ProgramTargets.Contains(Target))
+					else if (!Params.PreStaged && Params.HasProgramTargets && Params.ProgramTargets.Contains(Target))
 					{
 						TargetAndConfigPairs.AddRange( ExpandDeploymentArchitectures(Target, UnrealTargetConfiguration.Development, Params.ProgramArchitecture, StagePlatform.Type ));
 					}
