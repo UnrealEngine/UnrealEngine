@@ -130,8 +130,8 @@ struct UAFSTATETREE_API FAnimNextStateTreeGraphInstanceTask : public FAnimNextSt
 	UE::UAF::FUAFAnimNodeDescEx NodeDesc;
 	
 	// Transition blending data for Anim Node transition - Must be used in combination with NodeDesc
-	UPROPERTY(EditAnywhere, Category = AnimNode)
-	TInstancedStruct<UE::UAF::FUAFTransitionDesc> TransitionDesc; 
+	UPROPERTY(EditAnywhere, NoClear, Category = AnimNode)
+	TInstancedStruct<UE::UAF::FUAFTransitionDesc> TransitionDesc;
 
 	FAnimNextStateTreeGraphInstanceTask();
 	

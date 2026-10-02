@@ -160,6 +160,7 @@ void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 #endif
 
 FAnimNextStateTreeGraphInstanceTask::FAnimNextStateTreeGraphInstanceTask()
+	: TransitionDesc(UE::UAF::MakeDefaultTransitionDesc())
 {
 	// Re-selecting the same state should not cause a re-trigger of EnterState()
 	bShouldStateChangeOnReselect = false;

@@ -15,13 +15,18 @@ namespace UE::UAF
 {
 	namespace Private
 	{
-		// Gives the blend from the request if the request has one, or the default blend of the node.
-		// The result can be null, and then TransitionTo uses its own default blend.
+		// Gives the override blend from the request if the request has one, or the default blend of the node.
+		// The result is never null. The default blend of the node is required, but data saved before that
+		// rule can hold none. The result is then the default transition, which TransitionTo also uses.
 		static const FUAFTransitionDesc* PickTransition(
 			const TInstancedStruct<FUAFTransitionDesc>& RequestedBlend,
 			const TInstancedStruct<FUAFTransitionDesc>& DefaultBlend)
 		{
-			return RequestedBlend.IsValid() ? RequestedBlend.GetPtr() : DefaultBlend.GetPtr();
+			if (RequestedBlend.IsValid())
+			{
+				return RequestedBlend.GetPtr();
+			}
+			return DefaultBlend.IsValid() ? DefaultBlend.GetPtr() : &GetDefaultTransitionDesc();
 		}
 	}
 
@@ -139,7 +144,7 @@ namespace UE::UAF
 				//
 				// UpdateAutoBlendOut selects the blend out in the same way. Therefore an override always
 				// ends with the same blend, whether it reaches its last frame or a new request stops it.
-				BlendToFallback(Context, Private::PickTransition(ActiveRequest.BlendOut, Desc.DefaultBlendOut));
+				BlendToFallback(Context, Private::PickTransition(ActiveRequest.BlendOutOverride, Desc.DefaultBlendOut));
 			}
 
 			// Keep the request even if the node ignores it. If the node does not keep it, the node examines
@@ -154,7 +159,7 @@ namespace UE::UAF
 		// The node that controls the slot now becomes the source of the blend. That node is the fallback
 		// pose, an override that plays now, or a transition that is not complete. Thus a new override can
 		// replace an override directly, and the fallback pose does not become visible between them.
-		TransitionTo(Context, OverrideNode, Private::PickTransition(ActiveRequest.BlendIn, Desc.DefaultBlendIn));
+		TransitionTo(Context, OverrideNode, Private::PickTransition(ActiveRequest.BlendInOverride, Desc.DefaultBlendIn));
 	}
 
 	void FUAFOverrideAssetSlotNode::UpdateAutoBlendOut(FUAFAnimGraphUpdateContext& Context)
@@ -176,8 +181,8 @@ namespace UE::UAF
 			return;
 		}
 
-		const FUAFTransitionDesc* BlendOut = Private::PickTransition(ActiveRequest.BlendOut, Desc.DefaultBlendOut);
-		const float BlendOutDuration = BlendOut != nullptr ? BlendOut->GetDuration(Context) : 0.0f;
+		const FUAFTransitionDesc* BlendOut = Private::PickTransition(ActiveRequest.BlendOutOverride, Desc.DefaultBlendOut);
+		const float BlendOutDuration = BlendOut->GetDuration(Context);
 		const float TimeRemaining = TimelineState.Duration - TimelineState.CurrentTime;
 		const bool bIsTimedBlendOut = TimelineState.Duration > 0.0f && BlendOutDuration > 0.0f;
 

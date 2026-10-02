@@ -145,10 +145,12 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableContainer Databases = FBindableContainer::Make<TArray<TObjectPtr<UObject>>>();
 
-		// @todo: add a tunable transition once FUAFBlendStackNode::TransitionTo allows to pass a FUAFAnimNodePtr as transition
+		// @todo: let the node make its own transition node for the blend stack. This needs FUAFBlendStackNode::TransitionTo
+		// to accept a FUAFAnimNodePtr as the transition. Until then, the node uses the Transition property below.
+
 		// How to transition between selected animations on the blend stack
-		UPROPERTY(EditAnywhere, Category = "Default")
-		TInstancedStruct<FUAFTransitionDesc> Transition;
+		UPROPERTY(EditAnywhere, NoClear, Category = "Default")
+		TInstancedStruct<FUAFTransitionDesc> Transition = MakeDefaultTransitionDesc();
 
 		// Don't jump to poses of the same segment that are within the interval this many seconds away from the continuing pose.
 		UPROPERTY(EditAnywhere, Category = Settings)

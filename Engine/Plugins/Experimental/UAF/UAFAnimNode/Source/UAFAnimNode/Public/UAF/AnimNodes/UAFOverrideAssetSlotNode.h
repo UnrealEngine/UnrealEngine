@@ -39,13 +39,13 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableStruct Request = FBindableStruct(FUAFOverrideAssetRequest::StaticStruct());
 
-		// The node uses this blend if a request has no BlendIn.
-		UPROPERTY(EditAnywhere, Category = Properties)
-		TInstancedStruct<FUAFTransitionDesc> DefaultBlendIn;
+		// The node uses this blend if a request has no BlendInOverride.
+		UPROPERTY(EditAnywhere, NoClear, Category = Properties)
+		TInstancedStruct<FUAFTransitionDesc> DefaultBlendIn = MakeDefaultTransitionDesc();
 
-		// The node uses this blend if a request has no BlendOut.
-		UPROPERTY(EditAnywhere, Category = Properties)
-		TInstancedStruct<FUAFTransitionDesc> DefaultBlendOut;
+		// The node uses this blend if a request has no BlendOutOverride.
+		UPROPERTY(EditAnywhere, NoClear, Category = Properties)
+		TInstancedStruct<FUAFTransitionDesc> DefaultBlendOut = MakeDefaultTransitionDesc();
 
 		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;

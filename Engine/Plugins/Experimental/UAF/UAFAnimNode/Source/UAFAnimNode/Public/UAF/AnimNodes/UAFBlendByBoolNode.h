@@ -39,8 +39,8 @@ namespace UE::UAF
 		FUAFAnimNodeDescEx FalseNode;
 
 		// Transition and blend description for transitioning between child nodes
-		UPROPERTY(EditAnywhere, Category = Properties)
-		TInstancedStruct<FUAFTransitionDesc> Transition;
+		UPROPERTY(EditAnywhere, NoClear, Category = Properties)
+		TInstancedStruct<FUAFTransitionDesc> Transition = MakeDefaultTransitionDesc();
 
 		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;

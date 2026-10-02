@@ -32,10 +32,10 @@ namespace UE::UAF
 
 		// Duration of the transition in Seconds
 		UPROPERTY(EditAnywhere, Category = Properties)
-		FBindableFloat Duration = 0.25f;
+		FBindableFloat Duration = DefaultTransitionDuration;
 
 		UPROPERTY(EditAnywhere, Category = Properties)
-		FBindableEnum BlendOption = FBindableEnum(UE::Anim::DefaultBlendOption);
+		FBindableEnum BlendOption = FBindableEnum(DefaultTransitionBlendOption);
 		
 		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableEnum PhaseSync = FBindableEnum(EUAFTimedTransitionPhaseSync::None);

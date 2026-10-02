@@ -16,10 +16,6 @@
 
 #define LOCTEXT_NAMESPACE "UAFAnimationTask"
 
-FUAFAnimationTask::FUAFAnimationTask()
-{
-}
-
 bool FUAFAnimationTask::Link(FStateTreeLinker& Linker)
 {
 	Linker.LinkExternalData(UAFContextHandle);	

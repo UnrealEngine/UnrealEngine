@@ -5,7 +5,6 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/UAFNetArchive.h"
-#include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
 
 namespace UE::UAF
@@ -55,17 +54,10 @@ void FUAFBlendStackNode::TransitionTo(FUAFAnimGraphUpdateContext& Context, FUAFA
 	{
 		if (const FUAFAnimNodePtr SourceChild = ReleaseChild())
 		{
-			FUAFAnimNodePtr TransitionChild;
-			if (Transition)
-			{
-				TransitionChild = Transition->CreateInstance(Context, SourceChild, TargetChild);
-			}
-			else
-			{
-				TransitionChild = MakeAnimNode<FUAFSimpleTransitionNode>(Context, SourceChild, TargetChild, 0.1f, EAlphaBlendOption::Linear);
-			}
-
-			SetChild(TransitionChild);
+			// A caller can give no transition. Data saved before transitions became required can also hold
+			// none. Use the default transition, so that all data blends in the same way.
+			const FUAFTransitionDesc& TransitionDesc = Transition ? *Transition : GetDefaultTransitionDesc();
+			SetChild(TransitionDesc.CreateInstance(Context, SourceChild, TargetChild));
 		}
 		else
 		{

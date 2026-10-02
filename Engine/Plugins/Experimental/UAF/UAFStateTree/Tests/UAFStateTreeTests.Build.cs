@@ -18,6 +18,7 @@ public class UAFStateTreeTests : TestModuleRules
 			new string[] {
 				"UAF",
 				"UAFAnimGraph",
+				"UAFAnimNode",
 				"UAFStateTree",
 				"StateTreeModule"
 			}
