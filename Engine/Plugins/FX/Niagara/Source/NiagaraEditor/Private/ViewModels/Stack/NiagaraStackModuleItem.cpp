@@ -1483,7 +1483,7 @@ void UNiagaraStackModuleItem::ReassignModuleScript(UNiagaraScript* ModuleScript)
 		FunctionCallNode->Modify();
 		UNiagaraClipboardContent* OldClipboardContent = nullptr;
 		FVersionedNiagaraScriptData* NewScriptData = ModuleScript->GetLatestScriptData();
-		if (NewScriptData->ConversionUtility || OldScriptData->bUsePythonScriptConversion)
+		if (OldScriptData && (NewScriptData->ConversionUtility || OldScriptData->bUsePythonScriptConversion))
 		{
 			OldClipboardContent = UNiagaraClipboardContent::Create();
 			Copy(OldClipboardContent);
@@ -1508,7 +1508,7 @@ void UNiagaraStackModuleItem::ReassignModuleScript(UNiagaraScript* ModuleScript)
 		RefreshChildren();
 
 		bool bIsPythonAvailable = IPythonScriptPlugin::Get()->IsPythonAvailable();
-		if (OldScriptData->bUsePythonScriptConversion && bIsPythonAvailable && OldClipboardContent != nullptr)
+		if (OldScriptData && OldScriptData->bUsePythonScriptConversion && bIsPythonAvailable && OldClipboardContent != nullptr)
 		{
 			UNiagaraClipboardContent* NewClipboardContent = UNiagaraClipboardContent::Create();
 			Copy(NewClipboardContent);
