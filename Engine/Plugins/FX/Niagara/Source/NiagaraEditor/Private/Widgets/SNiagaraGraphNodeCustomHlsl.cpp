@@ -100,10 +100,10 @@ void SNiagaraGraphNodeCustomHlsl::CreateBelowPinControls(TSharedPtr<SVerticalBox
 	UNiagaraNodeCustomHlsl* CustomNode = CastChecked<UNiagaraNodeCustomHlsl>(GraphNode);
 
 	TAttribute<FText> GetText;
-	GetText.BindUObject(CustomNode, &UNiagaraNodeCustomHlsl::GetHlslText);
-	
+	GetText.BindUObject(CustomNode, &UNiagaraNodeCustomHlsl::GetInlineEditorText);
+
 	FOnTextCommitted TextCommit;
-	TextCommit.BindUObject(CustomNode, &UNiagaraNodeCustomHlsl::OnCustomHlslTextCommitted);
+	TextCommit.BindUObject(CustomNode, &UNiagaraNodeCustomHlsl::OnInlineEditorTextCommitted);
 
 	SAssignNew(ShaderTextBox, SMultiLineEditableTextBox)
 		.AutoWrapText(false)

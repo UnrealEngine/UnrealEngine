@@ -50,6 +50,7 @@
 #include "Modules/ModuleManager.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/LinkerLoad.h"
+#include "Verse/NiagaraVerseEditorUtilities.h"
 #include "Algo/Sort.h"
 #include "Config/NiagaraEditorConfig.h"
 #include "NiagaraVariant.h"
@@ -507,10 +508,24 @@ TArray<TSharedPtr<FNiagaraAction_NewNode>> UEdGraphSchema_Niagara::GetGraphActio
 	{
 		const FText DisplayName = LOCTEXT("CustomHLSLNode","Custom Hlsl");
 		const FText TooltipDesc = LOCTEXT("CustomHlslPopupTooltip", "Add a node with custom hlsl content");
-		
+		const TArray<FString> Categories = {LOCTEXT("Function Menu Title", "Functions").ToString()};
+
 		UNiagaraNodeCustomHlsl* CustomHlslNode = NewObject<UNiagaraNodeCustomHlsl>(OwnerOfTemporaries);
 		CustomHlslNode->SetCustomHlsl(TEXT("// Insert the body of the function here and add any inputs\r\n// and outputs by name using the add pins above.\r\n// Currently, complicated branches, for loops, switches, etc are not advised."));
-		AddNewNodeMenuAction(NewActions, CustomHlslNode, DisplayName, {LOCTEXT("Function Menu Title", "Functions").ToString()}, {}, TooltipDesc,  FText::GetEmpty());
+		AddNewNodeMenuAction(NewActions, CustomHlslNode, DisplayName, Categories, {}, TooltipDesc,  FText::GetEmpty());
+
+		// Nodes registered from elsewhere, which author the same hlsl body from some other source.
+		for (UClass* NodeClass : FNiagaraVerseEditorUtilities::GetCustomCodeNodeClasses())
+		{
+			if (!NiagaraEditorSettings->IsVisibleClass(NodeClass))
+			{
+				continue;
+			}
+
+			UNiagaraNodeCustomHlsl* CustomCodeNode = NewObject<UNiagaraNodeCustomHlsl>(OwnerOfTemporaries, NodeClass);
+			const FText CustomCodeDisplayName = CustomCodeNode->GetNodeTitle(ENodeTitleType::MenuTitle);
+			AddNewNodeMenuAction(NewActions, CustomCodeNode, CustomCodeDisplayName, Categories, {}, CustomCodeNode->GetTooltipText(), FText::GetEmpty());
+		}
 	}
 
 	auto AddScriptFunctionAction = [&NewActions, OwnerOfTemporaries](const TArray<FString>& Categories, const FAssetData& ScriptAsset)

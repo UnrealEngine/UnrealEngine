@@ -1081,29 +1081,29 @@ public:
 #endif
 
 	//~ Begin UObject interface
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	virtual void Serialize(FArchive& Ar)override;
-	virtual void PostLoad() override;
+	virtual NIAGARA_API void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	virtual NIAGARA_API void Serialize(FArchive& Ar)override;
+	virtual NIAGARA_API void PostLoad() override;
 #if WITH_EDITORONLY_DATA
-	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static NIAGARA_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditChangeVersionedProperty(FPropertyChangedEvent& PropertyChangedEvent, const FGuid& Version);
-	virtual void PostEditUndo();
+	virtual NIAGARA_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual NIAGARA_API void PostEditChangeVersionedProperty(FPropertyChangedEvent& PropertyChangedEvent, const FGuid& Version);
+	virtual NIAGARA_API void PostEditUndo();
 #endif
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	virtual NIAGARA_API void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
-	virtual bool IsEditorOnly() const override;
+	virtual NIAGARA_API bool IsEditorOnly() const override;
 
 	virtual NIAGARA_API void BeginDestroy() override;
 	virtual NIAGARA_API bool IsReadyForFinishDestroy() override;
 	//~ End UObject interface
 
 	//~ Begin UNiagaraScriptBase interface
-	virtual bool ShouldCompile(EShaderPlatform Platform) const override;
-	virtual void ModifyCompilationEnvironment(EShaderPlatform Platform, struct FShaderCompilerEnvironment& OutEnvironment) const override;
+	virtual NIAGARA_API bool ShouldCompile(EShaderPlatform Platform) const override;
+	virtual NIAGARA_API void ModifyCompilationEnvironment(EShaderPlatform Platform, struct FShaderCompilerEnvironment& OutEnvironment) const override;
 	virtual TConstArrayView<FSimulationStageMetaData> GetSimulationStageMetaData() const override { return MakeArrayView(CachedScriptVM.SimulationStageMetaData); }
 	//~ End UNiagaraScriptBase interface
 
@@ -1116,8 +1116,8 @@ public:
 	NIAGARA_API void CacheResourceShadersForCooking(EShaderPlatform ShaderPlatform, TArray<TUniquePtr<FNiagaraShaderScript>>& InOutCachedResources, const ITargetPlatform* TargetPlatform = nullptr);
 
 	NIAGARA_API void CacheResourceShadersForRendering(bool bRegenerateId, bool bForceRecompile=false);
-	void BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPlatform);
-	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	NIAGARA_API void BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPlatform);
+	virtual NIAGARA_API bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
 	void CacheShadersForResources(FNiagaraShaderScript* ResourceToCache, bool bApplyCompletedShaderMapForRendering, bool bForceRecompile = false, bool bCooking=false, const ITargetPlatform* TargetPlatform = nullptr);
 	void SaveShaderStableKeys(const class ITargetPlatform* TP);
 

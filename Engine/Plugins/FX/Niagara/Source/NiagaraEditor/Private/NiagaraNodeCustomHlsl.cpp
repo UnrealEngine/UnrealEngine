@@ -104,6 +104,16 @@ void UNiagaraNodeCustomHlsl::OnCustomHlslTextCommitted(const FText& InText, ETex
 	}
 }
 
+FText UNiagaraNodeCustomHlsl::GetInlineEditorText() const
+{
+	return GetHlslText();
+}
+
+void UNiagaraNodeCustomHlsl::OnInlineEditorTextCommitted(const FText& InText, ETextCommit::Type InType)
+{
+	OnCustomHlslTextCommitted(InText, InType);
+}
+
 FLinearColor UNiagaraNodeCustomHlsl::GetNodeTitleColor() const
 {
 	return UEdGraphSchema_Niagara::NodeTitleColor_CustomHlsl;

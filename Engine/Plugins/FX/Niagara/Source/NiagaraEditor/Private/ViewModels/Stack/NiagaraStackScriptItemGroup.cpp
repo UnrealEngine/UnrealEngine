@@ -1143,7 +1143,8 @@ TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackScriptItemGroup
 
 	for (const FAssetData& AssetData : AssetDragDropOp->GetAssets())
 	{
-		if (AssetData.GetClass() != UNiagaraScript::StaticClass())
+		const UClass* AssetClass = AssetData.GetClass();
+		if (AssetClass == nullptr || AssetClass->IsChildOf<UNiagaraScript>() == false)
 		{
 			FString AssetName;
 			AssetData.GetFullName(AssetName);

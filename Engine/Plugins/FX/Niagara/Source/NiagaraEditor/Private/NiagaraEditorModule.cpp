@@ -3051,13 +3051,15 @@ void FNiagaraEditorModule::OnPerfBaselineWindowClosed(const TSharedRef<SWindow>&
 	ClosedWindow->SetContent(SNullWidget::NullWidget);
 	BaselineViewport.Reset();
 }
+
 void FNiagaraEditorModule::PreloadSelectablePluginAssetsByClass(UClass* InClass)
 {
 	if (GbPreloadSelectablePluginAssetsOnDemand && PluginAssetClassesPreloaded.Contains(InClass) == false)
 	{
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		TArray<FAssetData> AllClassAssets;
-		AssetRegistryModule.Get().GetAssetsByClass(InClass->GetClassPathName(), AllClassAssets);
+		constexpr bool bSearchSubClasses = true;
+		AssetRegistryModule.Get().GetAssetsByClass(InClass->GetClassPathName(), AllClassAssets, bSearchSubClasses);
 		for (FAssetData& ClassAsset : AllClassAssets)
 		{
 			if (ClassAsset.HasAnyPackageFlags(PKG_Cooked) && ClassAsset.IsAssetLoaded() == false && FNiagaraEditorUtilities::IsEnginePluginAsset(FTopLevelAssetPath(ClassAsset.GetSoftObjectPath().ToString())))

@@ -84,6 +84,7 @@ void UNiagaraScriptValidationCommandlet::ProcessNiagaraScripts()
 	Filter.bRecursivePaths = true;
 
 	Filter.ClassPaths.Add(UNiagaraScript::StaticClass()->GetClassPathName());
+	Filter.bRecursiveClasses = true;
 	if (!FilterCollection.IsEmpty())
 	{
 		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();

@@ -206,6 +206,45 @@ void UNiagaraSystemEditorData::SetSystemOverviewGraphViewSettings(const FNiagara
 	OverviewGraphViewSettings = InOverviewGraphViewSettings;
 }
 
+void UNiagaraSystemEditorData::AddAssetUserData(UAssetUserData* InUserData)
+{
+	if (InUserData != nullptr)
+	{
+		Modify();
+		RemoveUserDataOfClass(InUserData->GetClass());
+		AssetUserData.Add(InUserData);
+	}
+}
+
+void UNiagaraSystemEditorData::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	auto IsOfClass = [InUserDataClass](const UAssetUserData* Entry)
+		{
+			return Entry != nullptr && Entry->IsA(InUserDataClass);
+		};
+	// Tested first because Modify dirties the owning system's package, and a remove that matches nothing changed nothing.
+	if (AssetUserData.ContainsByPredicate(IsOfClass))
+	{
+		Modify();
+		AssetUserData.RemoveAll(IsOfClass);
+	}
+}
+
+UAssetUserData* UNiagaraSystemEditorData::GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	TObjectPtr<UAssetUserData>* Found = AssetUserData.FindByPredicate(
+		[InUserDataClass](const UAssetUserData* Entry)
+		{
+			return Entry != nullptr && Entry->IsA(InUserDataClass);
+		});
+	return Found != nullptr ? *Found : nullptr;
+}
+
+const TArray<UAssetUserData*>* UNiagaraSystemEditorData::GetAssetUserDataArray() const
+{
+	return &ObjectPtrDecay(AssetUserData);
+}
+
 bool UNiagaraSystemEditorData::GetOwningSystemIsPlaceholder() const
 {
 	return bSystemIsPlaceholder;

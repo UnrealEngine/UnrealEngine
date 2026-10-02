@@ -32,11 +32,16 @@ void FNiagaraRecentAndFavoritesManager::Initialize()
 
 void FNiagaraRecentAndFavoritesManager::OnAssetAdded(const FAssetData& AssetData) const
 {
-	if(AssetData.GetClass() == UNiagaraEmitter::StaticClass() || AssetData.GetClass() == UNiagaraSystem::StaticClass())
+	const UClass* AssetClass = AssetData.GetClass();
+	if(AssetClass == nullptr)
+	{
+		return;
+	}
+	if(AssetClass->IsChildOf<UNiagaraEmitter>() || AssetClass->IsChildOf<UNiagaraSystem>())
 	{
 		RecentAndFavoriteEmittersAndSystem->AddMRUItem(AssetData.PackageName.ToString());
 	}
-	else if(AssetData.GetClass() == UNiagaraScript::StaticClass())
+	else if(AssetClass->IsChildOf<UNiagaraScript>())
 	{
 		RecentAndFavoriteModules->AddMRUItem(AssetData.PackageName.ToString());
 	}
@@ -182,11 +187,16 @@ void FNiagaraRecentAndFavoritesManager::ParameterUsed(const FNiagaraVariable& Va
 FMainMRUFavoritesList* FNiagaraRecentAndFavoritesManager::GetRecentsList(const FAssetData& AssetData) const
 {
 	FMainMRUFavoritesList* RecentAssetsList = nullptr;
-	if(AssetData.GetClass() == UNiagaraEmitter::StaticClass() || AssetData.GetClass() == UNiagaraSystem::StaticClass())
+	const UClass* AssetClass = AssetData.GetClass();
+	if(AssetClass == nullptr)
+	{
+		return nullptr;
+	}
+	if(AssetClass->IsChildOf<UNiagaraEmitter>() || AssetClass->IsChildOf<UNiagaraSystem>())
 	{
 		RecentAssetsList = RecentAndFavoriteEmittersAndSystem.Get();
 	}
-	else if(AssetData.GetClass() == UNiagaraScript::StaticClass())
+	else if(AssetClass->IsChildOf<UNiagaraScript>())
 	{
 		RecentAssetsList = RecentAndFavoriteModules.Get();
 	}

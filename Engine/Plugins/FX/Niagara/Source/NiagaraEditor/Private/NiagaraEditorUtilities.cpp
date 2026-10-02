@@ -1219,8 +1219,10 @@ bool FNiagaraEditorUtilities::TryGetEventDisplayName(UNiagaraEmitter* Emitter, F
 
 bool FNiagaraEditorUtilities::IsCompilableAssetClass(UClass* AssetClass)
 {
-	static const TSet<UClass*> CompilableClasses = { UNiagaraScript::StaticClass(), UNiagaraEmitter::StaticClass(), UNiagaraSystem::StaticClass() };
-	return CompilableClasses.Contains(AssetClass);
+	static const TArray<UClass*> CompilableClasses = { UNiagaraScript::StaticClass(), UNiagaraEmitter::StaticClass(), UNiagaraSystem::StaticClass() };
+	// Subclasses compile as their base, so a referencer that is one has to be walked through rather than stopped at.
+	return AssetClass != nullptr && CompilableClasses.ContainsByPredicate(
+		[AssetClass](const UClass* CompilableClass) { return AssetClass->IsChildOf(CompilableClass); });
 }
 
 FText FNiagaraEditorUtilities::GetVariableTypeCategory(const FNiagaraVariable& Variable)
@@ -1640,6 +1642,7 @@ void FNiagaraEditorUtilities::GetFilteredScriptAssets(FGetFilteredScriptAssetsOp
 
 	FARFilter ScriptFilter;
 	ScriptFilter.ClassPaths.Add(UNiagaraScript::StaticClass()->GetClassPathName());
+	ScriptFilter.bRecursiveClasses = true;
 
 	const UEnum* NiagaraScriptUsageEnum = FindObjectChecked<UEnum>(nullptr, TEXT("/Script/Niagara.ENiagaraScriptUsage"), EFindObjectFlags::ExactClass);
 	const FString QualifiedScriptUsageString = NiagaraScriptUsageEnum->GetNameStringByValue(static_cast<uint8>(InFilter.ScriptUsageToInclude));

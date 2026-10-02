@@ -348,7 +348,7 @@ void SNiagaraFindInNiagara::StartAsyncScan()
 	TArray<FAssetData> AssetDatas;
 	if (bIncludeSystems) { AssetRegistry.GetAssetsByClass(UNiagaraSystem::StaticClass()->GetClassPathName(), AssetDatas); }
 	if (bIncludeEmitters) { AssetRegistry.GetAssetsByClass(UNiagaraEmitter::StaticClass()->GetClassPathName(), AssetDatas); }
-	if (bIncludeScripts) { AssetRegistry.GetAssetsByClass(UNiagaraScript::StaticClass()->GetClassPathName(), AssetDatas); }
+	if (bIncludeScripts) { AssetRegistry.GetAssetsByClass(UNiagaraScript::StaticClass()->GetClassPathName(), AssetDatas, true); }
 
 	TArray<FSoftObjectPath> Paths;
 	Paths.Reserve(AssetDatas.Num());

@@ -519,8 +519,8 @@ public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnIsClassAllowed, const UClass* /*InClass*/);
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnIsClassPathAllowed, const FTopLevelAssetPath& /*InClassPath*/);
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterAsset, const FTopLevelAssetPath& /*InAssetPath*/);
-	DECLARE_DELEGATE_ThreeParams(FOnGetExternalTabsForAsset, TSharedRef<FAssetEditorToolkit> /*InHostToolkit*/, UObject& /*InAsset*/, TArray<TSharedRef<FWorkflowTabFactory>>& /*OutExternalTabSpawners*/);
-	DECLARE_DELEGATE_TwoParams(FOnExternalExtendLayoutForAsset, TSharedRef<FLayoutExtender> /*InLayoutExtender*/, UObject& /*InAsset*/);
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnGetExternalTabsForAsset, TSharedRef<FAssetEditorToolkit> /*InHostToolkit*/, UObject& /*InAsset*/, TArray<TSharedRef<FWorkflowTabFactory>>& /*OutExternalTabSpawners*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnExternalExtendLayoutForAsset, TSharedRef<FLayoutExtender> /*InLayoutExtender*/, UObject& /*InAsset*/);
 	
 	/** Sets a delegate that allows external code to restrict which features can be used within the niagara editor by filtering which classes are visible in various menus.
 	 * A non-visible class might still be referenceable, and can be selected through actions as copy pasting content. */
@@ -536,7 +536,11 @@ public:
 	/** Sets a delegate that allows external code to restrict what assets will show up in the Niagara Asset Browser. */
 	NIAGARAEDITOR_API void SetOnShouldFilterAssetInNiagaraAssetBrowser(const FOnShouldFilterAsset& InOnShouldFilterAssetByClassUsage);
 
-	NIAGARAEDITOR_API void SetOnGetExternalAssetTabSpawners(FOnGetExternalTabsForAsset InOnGetExternalTabsForAsset, FOnExternalExtendLayoutForAsset InOnExternalExtendLayoutForAsset);
+	/** Gets a multicast delegate which is called to collect tabs contributed to a Niagara asset editor by editor extensions outside of Niagara. */
+	NIAGARAEDITOR_API FOnGetExternalTabsForAsset& OnGetExternalTabsForAsset();
+
+	/** Gets a multicast delegate which is called to let those same extensions place their tabs in the asset editor's layout. */
+	NIAGARAEDITOR_API FOnExternalExtendLayoutForAsset& OnExternalExtendLayoutForAsset();
 
 	/** Returns whether or not the supplied class is visible for UI purposes in the current editor context. */
 	NIAGARAEDITOR_API bool IsVisibleClass(const UClass* InClass) const;
@@ -678,8 +682,8 @@ private:
 	FOnIsClassPathAllowed OnIsClassPathAllowedDelegate;
 	FOnShouldFilterAsset OnShouldFilterAssetByClassUsage;
 	FOnShouldFilterAsset OnShouldFilterAssetInNiagaraAssetBrowser;
-	FOnGetExternalTabsForAsset OnGetExternalTabsForAsset;
-	FOnExternalExtendLayoutForAsset OnExternalExtendLayoutForAsset;
+	FOnGetExternalTabsForAsset OnGetExternalTabsForAssetDelegate;
+	FOnExternalExtendLayoutForAsset OnExternalExtendLayoutForAssetDelegate;
 
 	TArray<UClass*> TrackedUsageBaseClasses;
 

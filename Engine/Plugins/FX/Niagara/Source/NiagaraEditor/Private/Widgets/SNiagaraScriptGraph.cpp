@@ -843,11 +843,16 @@ int32 SNiagaraScriptGraph::GetScriptAffectedAssets() const
 
 		ScriptAffectedAssets = FNiagaraEditorUtilities::GetReferencedAssetCount(EditedAsset, [](const FAssetData& AssetToCheck)
 		{
-			if (AssetToCheck.GetClass() == UNiagaraSystem::StaticClass())
+			const UClass* AssetClass = AssetToCheck.GetClass();
+			if (AssetClass == nullptr)
+			{
+				return FNiagaraEditorUtilities::ETrackAssetResult::Ignore;
+			}
+			if (AssetClass->IsChildOf<UNiagaraSystem>())
 			{
 				return FNiagaraEditorUtilities::ETrackAssetResult::Count;
 			}
-			if (AssetToCheck.GetClass() == UNiagaraEmitter::StaticClass() || AssetToCheck.GetClass() == UNiagaraScript::StaticClass())
+			if (AssetClass->IsChildOf<UNiagaraEmitter>() || AssetClass->IsChildOf<UNiagaraScript>())
 			{
 				return FNiagaraEditorUtilities::ETrackAssetResult::CountRecursive;
 			}

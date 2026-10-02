@@ -206,12 +206,28 @@ const FCreateNodeMap& GetCreateNodeMap()
 	return NodeMap;
 }
 
+// A node class without an entry of its own digests as its nearest digested base, so a subclass that only
+// specializes authoring compiles as the node it derives from rather than dropping out of the graph.
+const FNodeHelper* FindNodeHelper(UClass* SourceNodeClass)
+{
+	const FCreateNodeMap& NodeMap = GetCreateNodeMap();
+	for (UClass* NodeClass = SourceNodeClass; NodeClass != nullptr; NodeClass = NodeClass->GetSuperClass())
+	{
+		if (const FNodeHelper* NodeHelper = NodeMap.Find(NodeClass))
+		{
+			return NodeHelper;
+		}
+	}
+
+	return nullptr;
+}
+
 #undef NIAGARA_GRAPH_DIGEST_NODE_TYPE
 
 
 TUniquePtr<FNiagaraCompilationNode> CreateNode(const UEdGraphNode* SourceNode, FNiagaraCompilationGraphCreateContext& NodeContext)
 {
-	if (const FNodeHelper* NodeHelper = GetCreateNodeMap().Find(SourceNode->GetClass()))
+	if (const FNodeHelper* NodeHelper = FindNodeHelper(SourceNode->GetClass()))
 	{
 		if (NodeHelper->CreateNodeDelegate.IsBound())
 		{
@@ -224,7 +240,7 @@ TUniquePtr<FNiagaraCompilationNode> CreateNode(const UEdGraphNode* SourceNode, F
 
 TUniquePtr<FNiagaraCompilationNode> DuplicateNode(const FNiagaraCompilationNode* SourceNode, FNiagaraCompilationGraphDuplicateContext& NodeContext)
 {
-	if (const FNodeHelper* NodeHelper = GetCreateNodeMap().Find(SourceNode->GetSourceNodeClass()))
+	if (const FNodeHelper* NodeHelper = FindNodeHelper(SourceNode->GetSourceNodeClass()))
 	{
 		if (NodeHelper->DuplicateNodeDelegate.IsBound())
 		{

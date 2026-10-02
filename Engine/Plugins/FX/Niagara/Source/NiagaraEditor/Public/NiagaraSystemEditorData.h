@@ -6,6 +6,7 @@
 #include "NiagaraEditorDataBase.h"
 #include "NiagaraEditorData.h"
 #include "DataHierarchyViewModelBase.h"
+#include "Interfaces/Interface_AssetUserData.h"
 #include "StructUtils/PropertyBag.h"
 
 #include "NiagaraSystemEditorData.generated.h"
@@ -100,7 +101,7 @@ public:
 
 /** Editor only data for systems. */
 UCLASS(MinimalAPI)
-class UNiagaraSystemEditorData : public UNiagaraEditorDataBase
+class UNiagaraSystemEditorData : public UNiagaraEditorDataBase, public IInterface_AssetUserData
 {
 	GENERATED_BODY()
 
@@ -168,6 +169,13 @@ public:
 	NIAGARAEDITOR_API void SetAssetViewportSettings(FNiagaraPerAssetViewportSettings InSettings);
 	NIAGARAEDITOR_API void SetUseOrbitMode(bool bInUseOrbitMode);
 
+	//~ Begin IInterface_AssetUserData interface
+	NIAGARAEDITOR_API virtual void AddAssetUserData(UAssetUserData* InUserData) override;
+	NIAGARAEDITOR_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	NIAGARAEDITOR_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	NIAGARAEDITOR_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+	//~ End IInterface_AssetUserData interface
+
 	NIAGARAEDITOR_API const FNiagaraSystemBlueprintPreviewSettings& GetBlueprintPreviewSettings() const;
 	NIAGARAEDITOR_API FNiagaraSystemBlueprintPreviewSettings& GetMutableBlueprintPreviewSettings();
 	NIAGARAEDITOR_API void SetBlueprintPreviewSettings(const FNiagaraSystemBlueprintPreviewSettings& InSettings);
@@ -210,6 +218,10 @@ private:
 	/** Graph presenting overview of the current system and its emitters. */
 	UPROPERTY()
 	TObjectPtr<UEdGraph> SystemOverviewGraph;
+
+	/** Editor-only data attached by other modules, for anything Niagara itself has no concept of. */
+	UPROPERTY(Instanced)
+	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 
 	UPROPERTY()
 	FNiagaraGraphViewSettings OverviewGraphViewSettings;

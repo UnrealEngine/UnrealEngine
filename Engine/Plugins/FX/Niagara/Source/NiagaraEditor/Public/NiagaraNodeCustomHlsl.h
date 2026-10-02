@@ -35,6 +35,13 @@ public:
 	FText GetHlslText() const;
 	void OnCustomHlslTextCommitted(const FText& InText, ETextCommit::Type InType);
 
+	/**
+	 * The text the node's inline code editor shows and commits. Separate from GetHlslText because a subclass can author
+	 * its body from some other source, and the hlsl itself is still what the clipboard and search text want.
+	 */
+	virtual FText GetInlineEditorText() const;
+	virtual void OnInlineEditorTextCommitted(const FText& InText, ETextCommit::Type InType);
+
 	bool GetTokens(TArray<FStringView>& OutTokens, bool IncludeComments = true, bool IncludeWhitespace = true) const;
 
 	virtual void BuildParameterMapHistory(FNiagaraParameterMapHistoryBuilder& OutHistory, bool bRecursive = true, bool bFilterForCompilation = true) const override;
