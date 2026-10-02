@@ -37,7 +37,7 @@ namespace Algo
 			{
 				return -1;
 			}
-			if (LessThan(*A, *B))
+			if (LessThan(*B, *A))
 			{
 				return 1;
 			}
