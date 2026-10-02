@@ -37,8 +37,6 @@
 
 namespace UE::MetaHuman::ConformFromTemplate::Private
 {
-	using EImportErrorCode = UMetaHumanSkeletalMeshEditTool::EImportErrorCode;
-
 	/**
 	 * Reads an asset from the asset registry without loading it.
 	 *
@@ -85,32 +83,6 @@ namespace UE::MetaHuman::ConformFromTemplate::Private
 		}
 
 		return false;
-	}
-
-	/** Maps a conform failure onto the message shown in the tool's error banner. */
-	FText GetErrorMessageText(EImportErrorCode InErrorCode)
-	{
-		switch (InErrorCode)
-		{
-		case EImportErrorCode::FittingError:
-			return LOCTEXT("ConformFailedFitting", "Failed to conform: the solver could not fit to the template mesh.");
-		case EImportErrorCode::InvalidInputData:
-			return LOCTEXT("ConformFailedInvalidInputData", "Failed to conform: the template mesh is not consistent with MetaHuman topology.");
-		case EImportErrorCode::InvalidInputBones:
-			return LOCTEXT("ConformFailedInvalidInputBones", "Failed to conform: the template mesh's bones are not consistent with MetaHuman topology.");
-		case EImportErrorCode::InvalidHeadMesh:
-			return LOCTEXT("ConformFailedInvalidHeadMesh", "Failed to conform the head: the head template is not consistent with MetaHuman topology.");
-		case EImportErrorCode::InvalidPartMesh:
-			return LOCTEXT("ConformFailedInvalidPartMesh", "Failed to conform the head: a part template is not consistent with this character's topology. See the log for which part.");
-		case EImportErrorCode::NoHeadMeshPresent:
-			return LOCTEXT("ConformFailedNoHeadMesh", "Failed to conform the head: no usable head geometry was found in the template.");
-		case EImportErrorCode::IdentityNotConformed:
-			return LOCTEXT("ConformFailedIdentityNotConformed", "Failed to conform: the source identity has not been conformed.");
-		case EImportErrorCode::CombinedBodyCannotBeImportedAsWholeRig:
-			return LOCTEXT("ConformFailedCombinedBody", "Failed to conform: a combined head and body template cannot be imported as a whole rig.");
-		default:
-			return LOCTEXT("ConformFailedGeneral", "Failed to conform to the template mesh. See the Output Log for details.");
-		}
 	}
 
 	/**
@@ -512,11 +484,11 @@ void UMetaHumanConformFromTemplateInteractiveTool::Conform()
 	FText ErrorMessage;
 	if (Result.bHeadAttempted && Result.HeadStatus != UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success)
 	{
-		ErrorMessage = GetErrorMessageText(Result.HeadStatus);
+		ErrorMessage = UMetaHumanSkeletalMeshEditTool::GetImportErrorText(Result.HeadStatus);
 	}
 	else if (Result.bBodyAttempted && Result.BodyStatus != UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success)
 	{
-		ErrorMessage = GetErrorMessageText(Result.BodyStatus);
+		ErrorMessage = UMetaHumanSkeletalMeshEditTool::GetImportErrorText(Result.BodyStatus);
 	}
 
 	// Committed even alongside a failure of the other part: the applied half is already live.
@@ -564,7 +536,7 @@ void UMetaHumanConformFromTemplateInteractiveTool::ImportBodyMesh()
 		return;
 	}
 
-	GetToolManager()->DisplayMessage(GetErrorMessageText(ErrorCode), EToolMessageLevel::UserError);
+	GetToolManager()->DisplayMessage(UMetaHumanSkeletalMeshEditTool::GetImportErrorText(ErrorCode), EToolMessageLevel::UserError);
 }
 
 void UMetaHumanConformFromTemplateInteractiveTool::ImportBodyJoints()
@@ -603,7 +575,7 @@ void UMetaHumanConformFromTemplateInteractiveTool::ImportBodyJoints()
 		return;
 	}
 
-	GetToolManager()->DisplayMessage(GetErrorMessageText(ErrorCode), EToolMessageLevel::UserError);
+	GetToolManager()->DisplayMessage(UMetaHumanSkeletalMeshEditTool::GetImportErrorText(ErrorCode), EToolMessageLevel::UserError);
 }
 
 #undef LOCTEXT_NAMESPACE

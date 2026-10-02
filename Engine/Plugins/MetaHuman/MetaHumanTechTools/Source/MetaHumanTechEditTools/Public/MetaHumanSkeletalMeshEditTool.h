@@ -641,6 +641,11 @@ public:
 	 */
 	UE_API FConformFromTemplateResult ConformFromTemplate(const FConformFromTemplateParams& InParams);
 
+	/**
+	 * User-facing message for a failed conform or import; empty for Success.
+	 */
+	UE_API static FText GetImportErrorText(EImportErrorCode InErrorCode);
+
 	/** Overrides the body mesh vertices in body state without fitting, leaving the head alone. Editor/game thread only. */
 	UE_API EImportErrorCode ImportBodyMeshFromTemplate(const FConformFromTemplateParams& InParams);
 

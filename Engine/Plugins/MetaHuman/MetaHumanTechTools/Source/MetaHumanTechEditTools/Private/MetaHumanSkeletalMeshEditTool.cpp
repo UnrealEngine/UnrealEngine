@@ -2012,6 +2012,34 @@ void UMetaHumanSkeletalMeshEditTool::ReconcileToCommittedState()
 // Import, fit, and conform operations.
 // ============================================================================
 
+FText UMetaHumanSkeletalMeshEditTool::GetImportErrorText(EImportErrorCode InErrorCode)
+{
+	// NSLOCTEXT keeps the namespace and keys these strings had in the Conform From Template tool, so existing translations stay valid.
+	switch (InErrorCode)
+	{
+	case EImportErrorCode::Success:
+		return FText::GetEmpty();
+	case EImportErrorCode::FittingError:
+		return NSLOCTEXT("MetaHumanConformFromTemplateInteractiveTool", "ConformFailedFitting", "Failed to conform: the solver could not fit to the template mesh.");
+	case EImportErrorCode::InvalidInputData:
+		return NSLOCTEXT("MetaHumanConformFromTemplateInteractiveTool", "ConformFailedInvalidInputData", "Failed to conform: the template mesh is not consistent with MetaHuman topology.");
+	case EImportErrorCode::InvalidInputBones:
+		return NSLOCTEXT("MetaHumanConformFromTemplateInteractiveTool", "ConformFailedInvalidInputBones", "Failed to conform: the template mesh's bones are not consistent with MetaHuman topology.");
+	case EImportErrorCode::InvalidHeadMesh:
+		return NSLOCTEXT("MetaHumanConformFromTemplateInteractiveTool", "ConformFailedInvalidHeadMesh", "Failed to conform the head: the head template is not consistent with MetaHuman topology.");
+	case EImportErrorCode::InvalidPartMesh:
+		return NSLOCTEXT("MetaHumanConformFromTemplateInteractiveTool", "ConformFailedInvalidPartMesh", "Failed to conform the head: a part template is not consistent with this character's topology. See the log for which part.");
+	case EImportErrorCode::NoHeadMeshPresent:
+		return NSLOCTEXT("MetaHumanConformFromTemplateInteractiveTool", "ConformFailedNoHeadMesh", "Failed to conform the head: no usable head geometry was found in the template.");
+	case EImportErrorCode::IdentityNotConformed:
+		return NSLOCTEXT("MetaHumanConformFromTemplateInteractiveTool", "ConformFailedIdentityNotConformed", "Failed to conform: the source identity has not been conformed.");
+	case EImportErrorCode::CombinedBodyCannotBeImportedAsWholeRig:
+		return NSLOCTEXT("MetaHumanConformFromTemplateInteractiveTool", "ConformFailedCombinedBody", "Failed to conform: a combined head and body template cannot be imported as a whole rig.");
+	default:
+		return NSLOCTEXT("MetaHumanConformFromTemplateInteractiveTool", "ConformFailedGeneral", "Failed to conform to the template mesh. See the Output Log for details.");
+	}
+}
+
 UMetaHumanSkeletalMeshEditTool::EImportErrorCode UMetaHumanSkeletalMeshEditTool::ConformHeadFromTemplate(const FConformTemplateMeshes& InTemplateMeshes, const FImportFromTemplateParams& InImportParams)
 {
 	// Validate the template before requesting conforming data; failures leave live face state unchanged.
