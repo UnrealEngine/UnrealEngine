@@ -37,5 +37,10 @@ public class NNELiteRTCxx : ModuleRules
 		{
 			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "2.1.5", "lib", "Android", "ARM64", "Release", "libNNELiteRTCxx.a"));
 		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
+		{
+			string LinuxArch = Target.Platform == UnrealTargetPlatform.LinuxArm64 ? "aarch64-unknown-linux-gnueabi" : "x86_64-unknown-linux-gnu";
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "2.1.5", "lib", "Linux", LinuxArch, "Release", "libNNELiteRTCxx.a"));
+		}
 	}
 }

@@ -126,5 +126,14 @@ public class NNELiteRTAbseil : ModuleRules
 				PublicAdditionalLibraries.Add(Path.Combine(Prefix, "lib" + Lib + ".a"));
 			}
 		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
+		{
+			string LinuxArch = Target.Platform == UnrealTargetPlatform.LinuxArm64 ? "aarch64-unknown-linux-gnueabi" : "x86_64-unknown-linux-gnu";
+			string Prefix = Path.Combine(LibraryPath, "Linux", LinuxArch, "Release");
+			foreach (string Lib in Libs)
+			{
+				PublicAdditionalLibraries.Add(Path.Combine(Prefix, "lib" + Lib + ".a"));
+			}
+		}
 	}
 }

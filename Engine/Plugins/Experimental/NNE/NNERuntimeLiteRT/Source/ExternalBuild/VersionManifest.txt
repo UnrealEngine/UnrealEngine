@@ -1,8 +1,9 @@
 # NNERuntimeLiteRT -- build/install version manifest (single source of truth).
 #
 # Every build script -- the Scripts/ pipeline AND the per-module BuildForUE
-# bats under Source/ThirdParty/*/BuildForUE/ -- reads its versions, URLs and
-# toolchain pins from here (via Scripts/Windows/_ReadManifest.bat). Scripts
+# scripts under Source/ThirdParty/*/BuildForUE/ -- reads its versions, URLs and
+# toolchain pins from here (via Scripts/Windows/_ReadManifest.bat on Windows,
+# the Manifest() helper in the Linux BuildForLinux.sh scripts). Scripts
 # MUST NOT hard-code a tag, SHA, URL or toolset: change it once here and the
 # whole pipeline follows.
 #
@@ -10,7 +11,8 @@
 # inline/trailing comments). No quoting; trailing whitespace is trimmed by the
 # reader. Keys are case-sensitive.
 #
-# Reader contract (see Scripts/Windows/_ReadManifest.bat):
+# Reader contract (see Scripts/Windows/_ReadManifest.bat; the Linux Manifest()
+# helper reads the same KEY=VALUE format):
 #   * A SHA256 value of TODO_FILL means "not yet pinned" -- any script that needs
 #     to verify that hash FAILS CLOSED with a message telling you to fetch the
 #     artifact once and paste its sha256 here. We never ship an unverified blob.
@@ -27,7 +29,7 @@ LiteRT.GitTag=v2.1.5
 LiteRT.GitCommitSha=9d26e89d8
 
 # ---------------------------------------------------------------------------
-# Prebuilt runtime binaries (downloaded, NOT built from source on Win64/Android)
+# Prebuilt runtime binaries (downloaded, NOT built from source on Win64/Android/Linux)
 #
 # These ship from Google's GCS bucket, NOT the GitHub release. The GitHub
 # release asset litert_cc_sdk.zip is headers + C++-wrapper SOURCE only -- it does
@@ -39,6 +41,10 @@ LiteRT.Win64Dll.Url=https://storage.googleapis.com/litert/binaries/2.1.5/windows
 LiteRT.Win64Dll.Sha256=4251b0efe8f683170f750b3c3fb87337a74e524fa664ad2a7ce86ee0e271433e
 LiteRT.AndroidSo.Url=https://storage.googleapis.com/litert/binaries/2.1.5/android_arm64/libLiteRt.so
 LiteRT.AndroidSo.Sha256=705971ff8e0538f47c8dc9332eaf6bf201ec7d6b7c94565f19b4224afa53eaf6
+LiteRT.LinuxSo.Url=https://storage.googleapis.com/litert/binaries/2.1.5/linux_x86_64/libLiteRt.so
+LiteRT.LinuxSo.Sha256=c88d1f4b61aa9220b6c23f5ea31208523be6c78ce0bd1f13df7ed4e0388a569f
+LiteRT.LinuxArm64So.Url=https://storage.googleapis.com/litert/binaries/2.1.5/linux_arm64/libLiteRt.so
+LiteRT.LinuxArm64So.Sha256=89d60a3197c2f8ee9f1e3e00c046b9c6492eb3ca3fdd6107ad452e3f6acd1593
 
 # C++ SDK zip (headers + the .cc consumer-link sources NNELiteRTCxx compiles).
 LiteRT.CcSdk.Url=https://github.com/google-ai-edge/LiteRT/releases/download/v2.1.5/litert_cc_sdk.zip
@@ -105,8 +111,8 @@ Qairt.QnnSystemDll.Sha256=d7c902ab0e2984ffd038ade18d15a7189abb8231abb969f2be22c1
 Windows.VcToolset=14.44.35207
 Windows.SdkVersion=10.0.26100.0
 # CMake floor: 4.0.x -- the CMake-4 vendored deps need CMAKE_POLICY_VERSION_MINIMUM=3.5,
-# and the litert C-API layer needs >=4.0. (Public LiteRT CMake docs say 3.16+;
-# we pin higher for the dep graph.)
+# and the litert C-API layer needs >=4.0. (Public LiteRT CMake docs say 4.0.1+;
+# the litert_cc_sdk.zip CMakeLists.txt alone only requires 3.20.)
 CMake.MinVersion=4.0.1
 # Android NDK floor (LiteRT v2.1.0+).
 Android.NdkVersionFloor=26.0.0

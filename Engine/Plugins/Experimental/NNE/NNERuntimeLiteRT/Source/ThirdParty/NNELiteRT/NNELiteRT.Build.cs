@@ -45,6 +45,18 @@ public class NNELiteRT : ModuleRules
 
 			PublicDefinitions.Add("LITERT_SHAREDLIB_FILENAME_ONLY=1");
 		}
+		else if ((Target.Platform == UnrealTargetPlatform.Linux && Target.Architectures.Contains(UnrealArch.X64))
+			|| (Target.Platform == UnrealTargetPlatform.LinuxArm64 && Target.Architectures.Contains(UnrealArch.Arm64)))
+		{
+			LiteRtPlatformRelativePath = Path.Combine(LiteRtPlatformRelativePath, Target.Platform.ToString());
+			string LiteRtPlatformPath = Path.Combine(PluginDirectory, LiteRtPlatformRelativePath);
+
+			SharedLibFileName = "libLiteRt.so";
+			string SharedLibSrcPath = Path.Combine(LiteRtPlatformPath, SharedLibFileName);
+
+			RuntimeDependencies.Add(SharedLibSrcPath);
+			PublicAdditionalLibraries.Add(SharedLibSrcPath);
+		}
 
 		if (SharedLibFileName != "UNSUPPORTED_PLATFORM")
 		{
