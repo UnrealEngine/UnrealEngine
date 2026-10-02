@@ -11,12 +11,17 @@ using System.Diagnostics;
 using System.Reflection;
 using EpicGames.Core;
 using EpicGames.LogMatchers;
+using EpicGames.OpenTelemetry.Exporters;
 using System.IO;
 using System.Collections.Generic;
 using System.Text.Json;
 using UnrealBuildBase;
+using UnrealBuildBase.PluginAssemblies;
 using Microsoft.Extensions.Logging;
 using AutomationTool;
+using OpenTelemetry;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 
 namespace AutomationToolDriver
 {
@@ -331,6 +336,7 @@ namespace AutomationToolDriver
 				{"-NoAutoSDK", ""},
 				{"-CompileOnly", "Run without a command to compile all out-of-date script modules."},
 				{"-CleanScriptModules", "Delete the build output and intermediate files of every script module and of the projects they reference, so that they are rebuilt from scratch. Without a command, it only cleans."},
+				{"-CheckScriptModuleConflicts", "Report script module dependencies that conflict with another script module, the host or the platform, or that a script module cannot load itself, then exit. Fails if any are found."},
 				{"-Compile", "Force all script modules to be compiled"},
 				{"-NoCompile", "Do not attempt to compile any script modules - attempts to run with whatever is up to date" },
 				{"-IgnoreBuildRecords", "Ignore build records (Intermediate/ScriptModule/ProjectName.json) files when determining if script modules are up to date" },
@@ -375,7 +381,8 @@ namespace AutomationToolDriver
 				AutomationToolCommandLine.IsSetGlobal("-Help") ||
 				AutomationToolCommandLine.IsSetGlobal("-List") ||
 				AutomationToolCommandLine.IsSetGlobal("-CompileOnly") ||
-				AutomationToolCommandLine.IsSetGlobal("-CleanScriptModules");
+				AutomationToolCommandLine.IsSetGlobal("-CleanScriptModules") ||
+				AutomationToolCommandLine.IsSetGlobal("-CheckScriptModuleConflicts");
 			if (AutomationToolCommandLine.CommandsToExecute.Count > 0)
 			{
 				Logger.LogDebug("Found {NumScripts} scripts to execute:", AutomationToolCommandLine.CommandsToExecute.Count);
@@ -538,6 +545,17 @@ namespace AutomationToolDriver
 		static async Task<ExitCode> MainProc()
 		{
 			ILogger Logger = Log.Logger;
+
+			using TracerProvider TracerProvider = Sdk.CreateTracerProviderBuilder()
+				.AddSource("AutomationTool")
+				.ConfigureResource(Resource =>
+					Resource.AddService(
+						serviceName: "AutomationTool",
+						serviceVersion: "1.0.0"))
+				.TryAddJsonExporter()
+				.Build();
+			Tracer Tracer = TracerProvider.GetTracer("AutomationTool");
+
 			Logger.LogInformation("Initializing script modules...");
 			Stopwatch Timer = Stopwatch.StartNew();
 			string ScriptsForProject = (string)AutomationToolCommandLine.GetValueUnchecked("-ScriptsForProject");
@@ -557,7 +575,8 @@ namespace AutomationToolDriver
 				bool bOnlyClean = AutomationToolCommandLine.CommandsToExecute.Count == 0 &&
 					!AutomationToolCommandLine.IsSetGlobal("-CompileOnly") &&
 					!AutomationToolCommandLine.IsSetGlobal("-List") &&
-					!AutomationToolCommandLine.IsSetGlobal("-Help");
+					!AutomationToolCommandLine.IsSetGlobal("-Help") &&
+					!AutomationToolCommandLine.IsSetGlobal("-CheckScriptModuleConflicts");
 				if (bNoCompile && !bOnlyClean)
 				{
 					Logger.LogError("-CleanScriptModules with -NoCompile can only be run on its own, since nothing would rebuild the script modules it deletes");
@@ -567,19 +586,25 @@ namespace AutomationToolDriver
 				// The running application's directory holds the host's own copies of the assemblies script modules
 				// reference, so nothing may delete it.
 				DirectoryReference HostDirectory = new FileReference(Assembly.GetEntryAssembly()!.GetOriginalLocation()).Directory;
-				if (!CompileScriptModule.CleanScriptModules(Rules.RulesFileType.AutomationModule, ScriptsForProject, AdditionalScriptDirs, AutomationProjects, [HostDirectory], Logger))
-				{
-					return ExitCode.Error_Unknown;
-				}
-
+				bool bCleaned = CompileScriptModule.CleanScriptModules(Rules.RulesFileType.AutomationModule, ScriptsForProject, AdditionalScriptDirs, AutomationProjects, [HostDirectory], Logger);
 				if (bOnlyClean)
 				{
-					return ExitCode.Success;
+					// This returns before Automation.ProcessAsync, which is where the log file is otherwise created, so
+					// it creates the same one here.
+					Automation.InitializeCommandEnvironmentAndLogFile();
+					return bCleaned ? ExitCode.Success : ExitCode.Error_Unknown;
+				}
+				if (!bCleaned)
+				{
+					return ExitCode.Error_Unknown;
 				}
 			}
 
 			bool bBuildSuccess;
-			HashSet<FileReference> ScriptModuleAssemblyPaths = CompileScriptModule.InitializeScriptModules(
+			HashSet<FileReference> ScriptModuleAssemblyPaths;
+			using (Tracer.StartActiveSpan("ScriptCompile"))
+			{
+				ScriptModuleAssemblyPaths = CompileScriptModule.InitializeScriptModules(
 					Rules.RulesFileType.AutomationModule,
 					ScriptsForProject,
 					AdditionalScriptDirs,
@@ -589,6 +614,7 @@ namespace AutomationToolDriver
 					bUseBuildRecords,
 					out bBuildSuccess,
 					Logger);
+			}
 
 			if (!bBuildSuccess)
 			{
@@ -601,8 +627,35 @@ namespace AutomationToolDriver
 				throw new Exception("Found no script module records.");
 			}
 
+			// Work out which assemblies the script modules disagree about, before any of them is loaded. Nothing
+			// acts on the result yet, and the analysis reads every module's dependency file and a file per
+			// dependency, so it only runs when asked for.
+			if (AutomationToolCommandLine.IsSetGlobal("-CheckScriptModuleConflicts"))
+			{
+				// This returns before Automation.ProcessAsync, which is where the log file is otherwise created, so
+				// it creates the same one here.
+				Automation.InitializeCommandEnvironmentAndLogFile();
+
+				using (Tracer.StartActiveSpan("PluginAssemblyGraph"))
+				{
+					// The trusted platform assemblies are the ones the default load context binds itself, such as
+					// the shared frameworks', so they are compared against like the host's own.
+					string[] PlatformAssemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? String.Empty)
+						.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+					PluginAssemblyGraph AssemblyGraph = PluginAssemblyGraph.Create(
+						ScriptModuleAssemblyPaths,
+						new FileReference(Assembly.GetEntryAssembly()!.GetOriginalLocation()),
+						PlatformAssemblies.Select(x => new FileReference(x)));
+					bool bFoundConflicts = AssemblyGraph.LogFindings(Logger, asErrors: true);
+					Logger.LogInformation("");
+					Logger.LogInformation("Checked {NumModules} script modules: {NumShared} shared assemblies, {NumConflicts} conflicting.",
+						ScriptModuleAssemblyPaths.Count, AssemblyGraph.SharedAssemblies.Count, AssemblyGraph.Conflicts.Count);
+					return bFoundConflicts ? ExitCode.Error_Unknown : ExitCode.Success;
+				}
+			}
+
 			Logger.LogInformation("Total script module initialization time: {InitTime:0.00} s.", Timer.Elapsed.TotalSeconds);
-			return await Automation.ProcessAsync(AutomationToolCommandLine, ScriptModuleAssemblyPaths);
+			return await Automation.ProcessAsync(AutomationToolCommandLine, ScriptModuleAssemblyPaths, Tracer);
 		}
 	}
 }

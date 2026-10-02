@@ -11,12 +11,9 @@ using UnrealBuildBase;
 using System.Threading.Tasks;
 using AutomationUtils;
 using EpicGames.LogMatchers;
-using EpicGames.OpenTelemetry.Exporters;
 using EpicGames.ProjectStore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
-using OpenTelemetry;
-using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using static AutomationTool.CommandUtils;
 
@@ -55,11 +52,28 @@ namespace AutomationTool
 		static partial void PreExecute(ParsedCommandLine automationToolCommandLine, Tracer tracer);
 
 		/// <summary>
-		/// Main method. Accessed via reflection from AutomationTool's Program.cs.
+		/// Sets up the command environment and creates the log file, flushing everything logged since startup into it.
+		/// Every mode that writes a log calls this, so that they all log to the same place.
+		/// </summary>
+		public static void InitializeCommandEnvironmentAndLogFile()
+		{
+			Logger.LogDebug("Setting up command environment.");
+			CommandUtils.InitCommandEnvironment();
+
+			LogUtils.AddLogFileListener(new DirectoryReference(CommandUtils.CmdEnv.LogFolder), new DirectoryReference(CommandUtils.CmdEnv.FinalLogFolder));
+			if (LogUtils.FinalLogFileName != LogUtils.LogFileName)
+			{
+				Logger.LogInformation("Final log location: {Location}", LogUtils.FinalLogFileName);
+			}
+		}
+
+		/// <summary>
+		/// Main method, called from AutomationTool's Program.cs once the script modules are built.
 		/// </summary>
 		/// <param name="AutomationToolCommandLine">Command line</param>
-		/// <param name="ScriptModuleAssemblies"></param>
-		public static async Task<ExitCode> ProcessAsync(ParsedCommandLine AutomationToolCommandLine, HashSet<FileReference> ScriptModuleAssemblies)
+		/// <param name="ScriptModuleAssemblies">Built script module assemblies to load</param>
+		/// <param name="Tracer">Tracer for the run, owned by the caller so that the work before this is traced too</param>
+		public static async Task<ExitCode> ProcessAsync(ParsedCommandLine AutomationToolCommandLine, HashSet<FileReference> ScriptModuleAssemblies, Tracer Tracer)
 		{
 			GlobalCommandLine.Initialize(AutomationToolCommandLine);
 
@@ -91,16 +105,6 @@ namespace AutomationTool
 				// Get the path to the telemetry file, if present
 				string TelemetryFile = GlobalCommandLine.TelemetryPath;
 
-				using TracerProvider tracerProvider = Sdk.CreateTracerProviderBuilder()
-					.AddSource("AutomationTool")
-					.ConfigureResource(resource =>
-						resource.AddService(
-							serviceName: "AutomationTool",
-							serviceVersion: "1.0.0"))
-					.TryAddJsonExporter()
-					.Build();
-				Tracer Tracer = tracerProvider.GetTracer("AutomationTool");
-
 				// should we kill processes on exit
 				ShouldKillProcesses = !GlobalCommandLine.NoKill;
 				Logger.LogDebug("ShouldKillProcesses={ShouldKillProcesses}", ShouldKillProcesses);
@@ -124,17 +128,8 @@ namespace AutomationTool
 					PlatformExports.PreventAutoSDKSwitching();
 				}
 
-				// Setup environment
-				Logger.LogDebug("Setting up command environment.");
-				CommandUtils.InitCommandEnvironment();
+				InitializeCommandEnvironmentAndLogFile();
 
-				// Create the log file, and flush the startup listener to it
-				LogUtils.AddLogFileListener(new DirectoryReference(CommandUtils.CmdEnv.LogFolder), new DirectoryReference(CommandUtils.CmdEnv.FinalLogFolder));
-				if (LogUtils.FinalLogFileName != LogUtils.LogFileName)
-				{
-					Logger.LogInformation("Final log location: {Location}", LogUtils.FinalLogFileName);
-				}
-				
 				// Initialize UBT
 				if (!UnrealBuildTool.PlatformExports.Initialize(Environment.GetCommandLineArgs(), Log.Logger))
 				{
@@ -190,8 +185,6 @@ namespace AutomationTool
 				{
 					// Flush any timing data
 					TraceSpan.Flush();
-
-					tracerProvider.ForceFlush();
 				}
 			}
 			catch (AutomationException Ex)
