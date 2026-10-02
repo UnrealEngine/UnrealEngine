@@ -33,13 +33,15 @@ public:
 	/**
 	 * Initialize the stream receiver.
 	 * If the source settings are valid, it will start the connection.
+	 * @return false if the receiver or the connection could not be created.
 	 */
 	bool Initialize(const FNDISourceSettings& InSourceSettings, ECaptureMode InCaptureMode);
 
 	/**
 	 * Attempt to (re-)start the connection
+	 * @return false if no receiver could be created, in which case the existing connection is kept.
 	 */
-	void StartConnection();
+	bool StartConnection();
 
 	/**
 	 * Stop the connection
@@ -48,8 +50,10 @@ public:
 
 	/**
 	 * Attempts to change the connection to another NDI sender source
+	 * @return false if the new connection could not be made, in which case the receiver keeps its
+	 * previous connection and settings.
 	 */
-	void ChangeConnection(const FNDISourceSettings& InSourceSettings);
+	bool ChangeConnection(const FNDISourceSettings& InSourceSettings);
 
 	/** Peek the audio stream to retrieve the number of audio channels. */
 	int32 GetAudioChannels();
@@ -60,20 +64,26 @@ public:
 	/**
 	 * This will send a metadata frame to the sender
 	 * The data is expected to be valid XML
+	 * @return false if the receiver is not connected to a sender.
 	 */
-	void SendMetadataFrame(const FString& InData);
-	
+	bool SendMetadataFrame(const FString& InData);
+
 	/**
 	 * This will send a metadata frame to the sender
 	 * The data will be formatted as: <Element>ElementData</Element>
+	 * InElementData is XML escaped; InElement is used verbatim and must be a valid XML name.
+	 * @return false if the receiver is not connected to a sender.
 	 */
-	void SendMetadataFrameAttr(const FString& InElement, const FString& InElementData);
-	
+	bool SendMetadataFrameAttr(const FString& InElement, const FString& InElementData);
+
 	/**
 	 * This will send a metadata frame to the sender
 	 * The data will be formatted as: <Element Key0="Value0" Key1="Value1" Keyn="Valuen"/>
+	 * Attribute values are XML escaped; InElement and the keys are used verbatim and must be valid
+	 * XML names.
+	 * @return false if the receiver is not connected to a sender.
 	 */
-	void SendMetadataFrameAttrs(const FString& InElement, const TMap<FString,FString>& InAttributes);
+	bool SendMetadataFrameAttrs(const FString& InElement, const TMap<FString,FString>& InAttributes);
 
 	/**
 	 * Attempts to immediately stop receiving frames.

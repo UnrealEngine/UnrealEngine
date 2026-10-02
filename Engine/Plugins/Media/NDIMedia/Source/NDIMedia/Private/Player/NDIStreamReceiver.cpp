@@ -7,6 +7,7 @@
 #include "NDIMediaAPI.h"
 #include "NDIMediaLog.h"
 #include "NDIMediaModule.h"
+#include "Player/NDIMetadataFrame.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -118,11 +119,10 @@ bool FNDIStreamReceiver::Initialize(const FNDISourceSettings& InSourceSettings, 
 		}
 	}
 
-	// If the incoming source settings are valid
-	if (InSourceSettings.IsValid())
+	// Connect to the source with the new settings.
+	if (InSourceSettings.IsValid() && !ChangeConnection(InSourceSettings))
 	{
-		// Connect to the source with the new settings.
-		ChangeConnection(InSourceSettings);
+		return false;
 	}
 
 	if (InCaptureMode == ECaptureMode::OnEndFrameRT)
@@ -161,7 +161,7 @@ bool FNDIStreamReceiver::Initialize(const FNDISourceSettings& InSourceSettings, 
 	return true;
 }
 
-void FNDIStreamReceiver::StartConnection()
+bool FNDIStreamReceiver::StartConnection()
 {
 	FScopeLock RenderLock(&RenderSyncContext);
 	FScopeLock AudioLock(&AudioSyncContext);
@@ -185,6 +185,15 @@ void FNDIStreamReceiver::StartConnection()
 
 		// Create a receiver and connect to the source
 		NDIlib_recv_instance_type* NewReceiveInstance = NdiLib->Lib->recv_create_v3(&ReceiveSettings);
+
+		if (!NewReceiveInstance)
+		{
+			// Keep the existing connection: tearing it down for a replacement that does not exist
+			// would drop a working stream.
+			UE_LOGF(LogNDIMedia, Error, "Failed to create NDI receiver for source \"%ls\".", *SourceSettings.SourceName);
+			return false;
+		}
+
 		NdiLib->Lib->recv_connect(NewReceiveInstance, &SourceInfo);
 
 		// Get rid of existing connection
@@ -198,7 +207,11 @@ void FNDIStreamReceiver::StartConnection()
 		{
 			FrameSyncInstance = NdiLib->Lib->framesync_create(ReceiveInstance);
 		}
+
+		return true;
 	}
+
+	return false;
 }
 
 void FNDIStreamReceiver::StopConnection()
@@ -222,7 +235,7 @@ void FNDIStreamReceiver::StopConnection()
 	}
 }
 
-void FNDIStreamReceiver::ChangeConnection(const FNDISourceSettings& InSourceSettings)
+bool FNDIStreamReceiver::ChangeConnection(const FNDISourceSettings& InSourceSettings)
 {
 	// Ensure some thread-safety because FetchVideo function is called on the render thread
 	FScopeLock RenderLock(&RenderSyncContext);
@@ -241,7 +254,8 @@ void FNDIStreamReceiver::ChangeConnection(const FNDISourceSettings& InSourceSett
 			{
 				bSettingsChanged = true;
 			}
-			
+
+			const FNDISourceSettings PreviousSourceSettings = SourceSettings;
 			SourceSettings = InSourceSettings;
 
 			if (SourceSettings.IsValid())
@@ -249,7 +263,13 @@ void FNDIStreamReceiver::ChangeConnection(const FNDISourceSettings& InSourceSett
 				if (bSettingsChanged || !ReceiveInstance || (bUseFrameSync && !FrameSyncInstance))
 				{
 					// Connection information is valid, and something has changed that requires the connection to be remade
-					StartConnection();
+					if (!StartConnection())
+					{
+						// The previous connection is still in place, so its settings must stay current for a retry
+						// to be recognized as a change.
+						SourceSettings = PreviousSourceSettings;
+						return false;
+					}
 				}
 			}
 			else
@@ -258,7 +278,11 @@ void FNDIStreamReceiver::ChangeConnection(const FNDISourceSettings& InSourceSett
 				StopConnection();
 			}
 		}
+
+		return true;
 	}
+
+	return false;
 }
 
 int32 FNDIStreamReceiver::GetAudioChannels()
@@ -294,7 +318,7 @@ void FNDIStreamReceiver::SetSyncTimecodeToSource(bool bInSyncTimecodeToSource)
 	bSyncTimecodeToSource = bInSyncTimecodeToSource;
 }
 
-void FNDIStreamReceiver::SendMetadataFrame(const FString& Data)
+bool FNDIStreamReceiver::SendMetadataFrame(const FString& Data)
 {
 	FScopeLock Lock(&MetadataSyncContext);
 
@@ -303,32 +327,24 @@ void FNDIStreamReceiver::SendMetadataFrame(const FString& Data)
 		NDIlib_metadata_frame_t Metadata;
 		std::string DataStr(TCHAR_TO_UTF8(*Data));
 		Metadata.p_data = const_cast<char*>(DataStr.c_str());
-		Metadata.length = DataStr.length();
+		// The SDK defines the length as including the null terminator.
+		Metadata.length = DataStr.length() + 1;
 		Metadata.timecode = FDateTime::Now().GetTimeOfDay().GetTicks();
 
-		NdiLib->Lib->recv_send_metadata(ReceiveInstance, &Metadata);
-	}
-}
-
-void FNDIStreamReceiver::SendMetadataFrameAttr(const FString& InElement, const FString& InElementData)
-{
-	FString Data = "<" + InElement + ">" + InElementData + "</" + InElement + ">";
-	SendMetadataFrame(Data);
-}
-
-void FNDIStreamReceiver::SendMetadataFrameAttrs(const FString& InElement, const TMap<FString,FString>& InAttributes)
-{
-	FString Data = "<" + InElement;
-	
-	for (const TPair<FString, FString>& Attribute : InAttributes)
-	{
-		Data += " " + Attribute.Key + "=\"" + Attribute.Value + "\"";
-		Data += " " + Attribute.Key + "=\"" + Attribute.Value + "\"";
+		return NdiLib->Lib->recv_send_metadata(ReceiveInstance, &Metadata);
 	}
 
-	Data += "/>";
+	return false;
+}
 
-	SendMetadataFrame(Data);
+bool FNDIStreamReceiver::SendMetadataFrameAttr(const FString& InElement, const FString& InElementData)
+{
+	return SendMetadataFrame(UE::NDIMedia::Metadata::BuildElement(InElement, InElementData));
+}
+
+bool FNDIStreamReceiver::SendMetadataFrameAttrs(const FString& InElement, const TMap<FString,FString>& InAttributes)
+{
+	return SendMetadataFrame(UE::NDIMedia::Metadata::BuildElement(InElement, InAttributes));
 }
 
 void FNDIStreamReceiver::Shutdown()
