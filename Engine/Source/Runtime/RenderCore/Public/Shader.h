@@ -2651,17 +2651,17 @@ public:
 
 	/** Associates a shadermap with an asset (note: one shadermap can be used by several assets, e.g. MIs). 
 	 * This helps cooker lay out the shadermaps (and shaders) in the file open order, if provided. Maps not associated with any assets
-	 * may be placed after all maps associated with known assets. Global shadermaps need to be associated with a "Global" asset */
-	void AssociateWithAsset(const FName& AssetPath)
-	{
-		AssociatedAssets.Add(AssetPath);
-	}
+	 * may be placed after all maps associated with known assets. Global shadermaps need to be associated with a "Global" asset.
+	 * Thread-safe: shader maps are shared between assets, and assets that share one can be saved concurrently. */
+	RENDERCORE_API void AssociateWithAsset(const FName& AssetPath);
 
-	void AssociateWithAssets(const FShaderMapAssetPaths& AssetPaths)
-	{
-		AssociatedAssets.Append(AssetPaths);
-	}
+	/** Thread-safe; see AssociateWithAsset. */
+	RENDERCORE_API void AssociateWithAssets(const FShaderMapAssetPaths& AssetPaths);
 
+	/** Returns a copy of the associated assets, taken under the lock that guards them. */
+	RENDERCORE_API FShaderMapAssetPaths CopyAssociatedAssets() const;
+
+	UE_DEPRECATED(6.0, "The returned reference is not synchronized with concurrent saves; use CopyAssociatedAssets instead.")
 	const FShaderMapAssetPaths& GetAssociatedAssets() const
 	{
 		return AssociatedAssets;
@@ -2683,7 +2683,8 @@ protected:
 
 private:
 #if WITH_EDITOR
-	/** List of the assets that are using this shadermap. This is only available in the editor (cooker) to influence ordering of shader libraries. */
+	/** List of the assets that are using this shadermap. This is only available in the editor (cooker) to influence ordering of shader libraries.
+	 * Guarded by a lock shared by all shader maps (see ShaderMap.cpp). */
 	FShaderMapAssetPaths AssociatedAssets;
 #endif
 	TRefCountPtr<FShaderMapResource> Resource;

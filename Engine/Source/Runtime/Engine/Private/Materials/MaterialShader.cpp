@@ -3972,7 +3972,7 @@ FMaterialShaderMap* FMaterialShaderMap::AcquireFinalizedClone()
 	Clone->bCompiledSuccessfully = bCompiledSuccessfully;
 	Clone->bIsPersistent = bIsPersistent;
 	Clone->AssignCopy(*this);
-	Clone->AssociateWithAssets(GetAssociatedAssets());
+	Clone->AssociateWithAssets(CopyAssociatedAssets());
 
 	FinalizedClone = Clone;
 	return Clone;

@@ -279,6 +279,33 @@ void FShaderMapBase::UnfreezeContent()
 	NumFrozenShaders = 0u;
 }
 
+#if WITH_EDITOR
+/** Guards AssociatedAssets of every shader map; one lock keeps FShaderMapBase's layout unchanged. */
+static FCriticalSection& GetShaderMapAssociatedAssetsLock()
+{
+	static FCriticalSection Lock;
+	return Lock;
+}
+
+void FShaderMapBase::AssociateWithAsset(const FName& AssetPath)
+{
+	FScopeLock Lock(&GetShaderMapAssociatedAssetsLock());
+	AssociatedAssets.Add(AssetPath);
+}
+
+void FShaderMapBase::AssociateWithAssets(const FShaderMapAssetPaths& AssetPaths)
+{
+	FScopeLock Lock(&GetShaderMapAssociatedAssetsLock());
+	AssociatedAssets.Append(AssetPaths);
+}
+
+FShaderMapAssetPaths FShaderMapBase::CopyAssociatedAssets() const
+{
+	FScopeLock Lock(&GetShaderMapAssociatedAssetsLock());
+	return AssociatedAssets;
+}
+#endif // WITH_EDITOR
+
 #define CHECK_SHADERMAP_DEPENDENCIES (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 
 bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedShaderMapContentHash)
@@ -338,12 +365,15 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedSh
 		{
 			FShaderHash ResourceHash = Code->ResourceHash;
 			SERIALIZE_PROPERTY(Ar, ResourceHash);
+
+			// Held across AddShaderCode, which iterates the set. Lock order: this lock, then the library's.
+			FScopeLock AssociatedAssetsLock(&GetShaderMapAssociatedAssetsLock());
 			if (!Ctx.SerializingAsset.IsNone())
 			{
 				// Attribute the package being cooked so co-sharers of a deduplicated shadermap aren't dropped.
 				AssociatedAssets.Add(Ctx.SerializingAsset);
 			}
-			FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, GetAssociatedAssets());
+			FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, AssociatedAssets);
 		}
 		else
 #endif // WITH_EDITOR
