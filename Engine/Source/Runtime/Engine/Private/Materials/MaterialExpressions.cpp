@@ -6602,7 +6602,10 @@ int32 UMaterialExpressionGetMaterialAttributes::Compile(class FMaterialCompiler*
 	}
 	else if (OutputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX)
 	{
-		checkf(OutputIndex <= AttributeGetTypes.Num(), TEXT("Requested non-existent pin."));
+		if (OutputIndex > AttributeGetTypes.Num())
+		{
+			return Compiler->Errorf(TEXT("Requested non-existent pin."));
+		}
 		Result = MaterialAttributes.CompileWithDefault(Compiler, AttributeGetTypes[OutputIndex-1]);
 	}
 
@@ -6625,9 +6628,8 @@ EMaterialValueType UMaterialExpressionGetMaterialAttributes::GetOutputValueType(
 	EMaterialValueType OutputType = Super::GetOutputValueType(OutputIndex);
 
 	// Override the type if it's a ShadingModel type
-	if (OutputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX) // "0th" place is the mandatory MaterialAttribute itself, skip it
+	if (OutputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX && ensure(OutputIndex < AttributeGetTypes.Num() + 1)) // "0th" place is the mandatory MaterialAttribute itself, skip it
 	{
-		ensure(OutputIndex < AttributeGetTypes.Num() + 1);
 		EMaterialValueType PinType = FMaterialAttributeDefinitionMap::GetValueType(AttributeGetTypes[OutputIndex - 1]);
 		if (PinType == MCT_ShadingModel)
 		{
@@ -6652,7 +6654,12 @@ bool UMaterialExpressionGetMaterialAttributes::IsResultSubstrateMaterial(int32 O
 
 	if (MaterialAttributes.Expression)
 	{
-		EMaterialValueType OutputType = IsResultMaterialAttributes(OutputIndex, RecursionGuard) ? MCT_MaterialAttributes : FMaterialAttributeDefinitionMap::GetValueType(AttributeGetTypes[OutputIndex - 1]);
+		const bool bIsMaterialAttributes = IsResultMaterialAttributes(OutputIndex, RecursionGuard);
+		if (!bIsMaterialAttributes && !AttributeGetTypes.IsValidIndex(OutputIndex - 1))
+		{
+			return false;
+		}
+		EMaterialValueType OutputType = bIsMaterialAttributes ? MCT_MaterialAttributes : FMaterialAttributeDefinitionMap::GetValueType(AttributeGetTypes[OutputIndex - 1]);
 		switch (OutputType)
 		{
 			case MCT_Substrate: return true;
@@ -6776,8 +6783,16 @@ void UMaterialExpressionGetMaterialAttributes::PostLoad()
 {
 	Super::PostLoad();
 
-	// Verify serialized attributes
-	check(Outputs.Num() == AttributeGetTypes.Num() + 1);
+	// Repair serialized attributes: assets can be saved with the output pins out of sync with the attribute list
+	if (Outputs.Num() != AttributeGetTypes.Num() + 1)
+	{
+		UE_LOGF(LogMaterial, Warning, "%ls: output pins (%d) did not match the attribute list (%d) and were rebuilt; check connections to this node.", *GetPathName(), Outputs.Num(), AttributeGetTypes.Num());
+		Outputs.SetNum(AttributeGetTypes.Num() + 1);
+		if (Outputs[0].OutputName.IsNone())
+		{
+			Outputs[0] = FExpressionOutput(TEXT("MaterialAttributes"), 0, 0, 0, 0, 0);
+		}
+	}
 
 	// Make sure all outputs have up to date display names
 	for (int i = 1; i < Outputs.Num(); ++i)
