@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
 #include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Misc/AutomationTest.h"
 #include "Templates/ValueOrError.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
@@ -13,6 +14,7 @@
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetJsonSchema.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
@@ -75,6 +77,22 @@ namespace UE::ToolsetRegistry::TestHelpers
 			: Entry(MoveTemp(InEntry))
 		{
 			ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InClass);
+
+			// SetNameFilters disables a toolset whose schema lists no tool, so the entry needs the
+			// toolset-level schema BakeEntryForToolsetClass would have assembled from its tools.
+			TArray<TSharedPtr<FJsonValue>> ToolSchemas;
+			for (const TPair<FName, FToolsetToolManifestEntry>& Tool : Entry.Tools)
+			{
+				if (const TSharedPtr<FJsonObject> ToolSchema = Tool.Value.JsonSchema.Get().GetJsonObject())
+				{
+					ToolSchemas.Add(MakeShared<FJsonValueObject>(ToolSchema));
+				}
+			}
+			TSharedRef<FJsonObject> ToolsetSchema = MakeShared<FJsonObject>();
+			ToolsetSchema->SetStringField(TEXT("name"), ToolsetName);
+			ToolsetSchema->SetStringField(TEXT("description"), Entry.Description);
+			ToolsetSchema->SetArrayField(TEXT("tools"), ToolSchemas);
+			Entry.JsonSchema.Set(FToolsetJsonSchema(ToolsetSchema));
 		}
 
 		virtual FString GetToolsetName() const override { return ToolsetName; }
@@ -132,6 +150,17 @@ namespace UE::ToolsetRegistry::TestHelpers
 
 		FToolsetRegistry* Registry = FToolsetRegistry::Get();
 		const bool bRegistered = Registry != nullptr && Registry->RegisterToolset(Synthetic);
+		if (!bRegistered || !Synthetic->IsEnabled())
+		{
+			// IsBakedParamNullable asserts when Find cannot return the toolset, so fail the spec here instead.
+			if (bRegistered)
+			{
+				Registry->UnregisterToolset(Synthetic);
+			}
+			return MakeError(FString::Printf(
+				TEXT("Test toolset '%s' is %s in the registry"),
+				*Synthetic->GetToolsetName(), bRegistered ? TEXT("disabled") : TEXT("not registered")));
+		}
 
 		auto ToolCall = MakeShared<FObjectFunctionToolCall>(TestObject, Function, ToolEntry);
 		TSharedPtr<FToolCallExceptionHandler> ExceptionHandler =
@@ -143,12 +172,7 @@ namespace UE::ToolsetRegistry::TestHelpers
 			ExceptionHandler);
 
 		FJsonValueOrError Result = ResultFuture.Get();
-
-		if (bRegistered)
-		{
-			Registry->UnregisterToolset(Synthetic);
-		}
-
+		Registry->UnregisterToolset(Synthetic);
 		return Result;
 	}
 }
