@@ -91,7 +91,7 @@ private:
 	TUniquePtr<FLinkerSandbox> Impl;
 };
 
-UE_API bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs);
+UE_API bool SaveTestPackage(UPackage* Package, UObject* Asset, const FString& Filename, const FSavePackageArgs& SaveArgs);
 UE_API UPackage* LoadTestPackage(UPackage* Package, const FString& Filename, ELoadFlags LoadFlags);
 
 }

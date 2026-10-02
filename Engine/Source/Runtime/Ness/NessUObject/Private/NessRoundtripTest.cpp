@@ -172,13 +172,13 @@ static FString GetResavePackageFilename(UPackage* Package)
 	return FPaths::Combine(GetResaveDir(), GetPackageRelativePath(Package));
 }
 
-static bool SavePackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
+static bool SavePackage(UPackage* Package, UObject* Asset, const FString& Filename, const FSavePackageArgs& SaveArgs)
 {
 	check(Package);
 	// Set loaded path for any markup printing to end up next to the the saved package
 	FPackagePath PackagePath = FPackagePath::FromLocalPath(Filename);
 	Package->SetLoadedPath(PackagePath);
-	FSavePackageResultStruct SavePackageResult = UPackage::Save(Package, nullptr, *Filename, SaveArgs);
+	FSavePackageResultStruct SavePackageResult = UPackage::Save(Package, Asset, *Filename, SaveArgs);
 	return SavePackageResult.IsSuccessful();
 }
 
@@ -1905,7 +1905,7 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<
 			const bool bSkipSave = (SandboxMode == ESandboxMode::Bypass)
 				|| (SandboxMode == ESandboxMode::Reuse && IFileManager::Get().FileExists(*Filename));
 			NumSkippedSaves += bSkipSave;
-			if (bSkipSave || SavePackage(Package, Filename, SaveArgs))
+			if (bSkipSave || SavePackage(Package, nullptr, Filename, SaveArgs))
 			{
 				SavedPackageNames.Add(Package->GetFName());
 			}
@@ -2138,12 +2138,12 @@ FLinkerSandbox& GetTestPackageSandbox()
 }
 #endif
 
-bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
+bool SaveTestPackage(UPackage* Package, UObject* Asset, const FString& Filename, const FSavePackageArgs& SaveArgs)
 {
 	bool bDidSave = false;
 #if UE_WITH_NESS
 	FScopedSaveHooks SaveScope(&GetTestPackageSandbox());
-	bDidSave = SavePackage(Package, Filename, SaveArgs);
+	bDidSave = SavePackage(Package, Asset, Filename, SaveArgs);
 #endif
 	return bDidSave;
 }
@@ -2290,7 +2290,7 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 	for (UPackage* Package : Packages)
 	{
 		FString Filename = GetResavePackageFilename(Package);
-		if (!SavePackage(Package, Filename, SaveArgs))
+		if (!SavePackage(Package, nullptr, Filename, SaveArgs))
 		{
 			continue;
 		}
