@@ -4,7 +4,6 @@
 
 #include "Delegates/Delegate.h"
 #include "Editor/Constraints/Data/ConstraintCreationMainOptionsObject.h"
-#include "Editor/Constraints/Data/DuplicateConstraintWarning.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -13,9 +12,6 @@ struct FConstrainable;
 
 namespace UE::ControlRigEditor
 {
-/** Broadcast when a constraint creation is rejected because the child already has a constraint of that type. */
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnDuplicateConstraintAttempted, const FDuplicateConstraintWarning&);
-
 /** View model for the creation form. */
 class FConstraintCreationViewModel : public FNoncopyable
 {
@@ -36,9 +32,6 @@ public:
 
 	/** @return Broadcast after one or more constraints have been created from the form (i.e. the user clicked "Add Constraint"). */
 	FSimpleMulticastDelegate& OnConstraintCreated() { return OnConstraintCreatedDelegate; }
-
-	/** @return Broadcast when a constraint was not created because the child already has a constraint of that type. */
-	FOnDuplicateConstraintAttempted& OnDuplicateConstraintAttempted() { return OnDuplicateConstraintAttemptedDelegate; }
 
 	/** @return true if at least one of the constraint's children (the constrained objects) has been set. */
 	bool AreChildrenSet() const;
@@ -72,9 +65,6 @@ private:
 
 	/** Broadcast after one or more constraints have been created from the form. */
 	FSimpleMulticastDelegate OnConstraintCreatedDelegate;
-
-	/** Broadcast when a constraint creation is rejected as a duplicate. */
-	FOnDuplicateConstraintAttempted OnDuplicateConstraintAttemptedDelegate;
 
 	/** The options object this view model edits. */
 	TWeakObjectPtr<UControlRig_ConstraintCreationMainOptionsObject> OptionsObject;
