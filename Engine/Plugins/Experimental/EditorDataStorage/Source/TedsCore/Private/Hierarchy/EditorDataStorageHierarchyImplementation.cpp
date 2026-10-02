@@ -384,13 +384,9 @@ namespace UE::Editor::DataStorage
 		return RowIndex;
 	};
 
-	static FEditorDataHierarchyData_Template* GetHierarchyDataComponentHelperInProcessor(ICommonQueryContext& Context, RowHandle Row, const UScriptStruct* ColumnType)
+	static FEditorDataHierarchyData_Template* GetHierarchyDataComponentInSingleRowSubquery(ISubqueryContext& Context, const UScriptStruct* ColumnType)
 	{
-		const int RowIndexInChunk = Hack_FindRowIndexInChunk(Context, Row);
-		check(RowIndexInChunk != INDEX_NONE);
-		void* HierarchyDataComponentArrayStart = Context.GetMutableColumn(ColumnType);
-		uint8* HierarchyDataComponentObjectAddress = static_cast<uint8*>(HierarchyDataComponentArrayStart) + (RowIndexInChunk * ColumnType->GetStructureSize());
-		return reinterpret_cast<FEditorDataHierarchyData_Template*>(HierarchyDataComponentObjectAddress);
+		return static_cast<FEditorDataHierarchyData_Template*>(Context.GetMutableColumn(ColumnType));
 	};
 
 	void FTedsHierarchyRegistrar::RegisterObservers(ICoreProvider& DataStorage, const FHierarchyHandle& Handle)
@@ -409,43 +405,53 @@ namespace UE::Editor::DataStorage
 		Select(
 			TEXT("Remove child from parent's child array"),
 			FObserver(FObserver::EEvent::Remove, Hierarchy->ChildTag),
-			[this, Handle](IQueryContext& Context, RowHandle Row)
+			[this, Handle](IQueryContext& Context, const RowHandle* Rows)
 			{
 				const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
-				
-				FEditorDataHierarchyData_Template* ChildHierarchyDataComponent = GetHierarchyDataComponentHelperInProcessor(Context, Row, Hierarchy->HierarchyData);
+				const int32 ColumnSize = Hierarchy->HierarchyData->GetStructureSize();
+				uint8* HierarchyDataIt = static_cast<uint8*>(Context.GetMutableColumn(Hierarchy->HierarchyData));
 
-				if (ChildHierarchyDataComponent->Parent == InvalidRowHandle)
+				for (RowHandle Row : TConstArrayView<RowHandle>(Rows, Context.GetRowCount()))
 				{
-					return;
-				}
-				// Remove the ParentTag from the parent row if it has no more children
-				bool bRemoveParentTag = false;
-				bool bRemoveParentsDataColumn = false;
-				Context.RunSubquery(0, ChildHierarchyDataComponent->Parent, CreateSubqueryCallbackBinding([Row, &bRemoveParentTag, &bRemoveParentsDataColumn, Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ParentRow)
-				{
-					FEditorDataHierarchyData_Template* ParentHierarchyDataComponent = GetHierarchyDataComponentHelperInProcessor(SubQueryContext, ParentRow, Hierarchy->HierarchyData);
-					
-					ParentHierarchyDataComponent->Children.RemoveSwap(FTedsRowHandle(Row));
-					if (ParentHierarchyDataComponent->Children.IsEmpty())
+					FEditorDataHierarchyData_Template* ChildHierarchyDataComponent = reinterpret_cast<FEditorDataHierarchyData_Template*>(HierarchyDataIt);
+					HierarchyDataIt += ColumnSize;
+
+					if (ChildHierarchyDataComponent->Parent == InvalidRowHandle)
 					{
-						bRemoveParentTag = true;
-						if (ParentHierarchyDataComponent->Parent == InvalidRowHandle)
-						{
-							bRemoveParentsDataColumn = true;
-						}
+						continue;
 					}
-				}));
-				if (bRemoveParentsDataColumn)
-				{
-					Context.RemoveColumns(ChildHierarchyDataComponent->Parent, {Hierarchy->HierarchyData});
+					// Remove the ParentTag from the parent row if it has no more children
+					bool bRemoveParentTag = false;
+					bool bRemoveParentsDataColumn = false;
+
+					// Remove the row from the Children set of the parent
+					Context.RunSubquery(0, ChildHierarchyDataComponent->Parent, CreateSubqueryCallbackBinding(
+						[Row, &bRemoveParentTag, &bRemoveParentsDataColumn, Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ParentRow)
+					{
+						FEditorDataHierarchyData_Template* ParentHierarchyDataComponent = GetHierarchyDataComponentInSingleRowSubquery(SubQueryContext, Hierarchy->HierarchyData);
+
+						ParentHierarchyDataComponent->Children.Remove(FTedsRowHandle(Row));
+						if (ParentHierarchyDataComponent->Children.IsEmpty())
+						{
+							bRemoveParentTag = true;
+							if (ParentHierarchyDataComponent->Parent == InvalidRowHandle)
+							{
+								bRemoveParentsDataColumn = true;
+							}
+						}
+					}));
+
+					if (bRemoveParentsDataColumn)
+					{
+						Context.RemoveColumns(ChildHierarchyDataComponent->Parent, {Hierarchy->HierarchyData});
+					}
+					if (bRemoveParentTag)
+					{
+						Context.RemoveColumns(ChildHierarchyDataComponent->Parent, {Hierarchy->ParentTag});
+					}
+
+					ChildHierarchyDataComponent->Parent = InvalidRowHandle;
 				}
-				if (bRemoveParentTag)
-				{
-					Context.RemoveColumns(ChildHierarchyDataComponent->Parent, {Hierarchy->ParentTag});
-				}
-				
-				ChildHierarchyDataComponent->Parent = InvalidRowHandle;
 			}
 		)
 		.ReadWrite(Hierarchy->HierarchyData)
@@ -456,38 +462,45 @@ namespace UE::Editor::DataStorage
 		Select(
 			TEXT("Remove parent reference from children of destroyed parent"),
 			FObserver(FObserver::EEvent::Remove, Hierarchy->ParentTag),
-			[this, Handle](IQueryContext& Context, RowHandle ParentRow)
+			[this, Handle](IQueryContext& Context, const RowHandle* Rows)
 			{
 				const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
+				const int32 ColumnSize = Hierarchy->HierarchyData->GetStructureSize();
+				uint8* HierarchyDataIt = static_cast<uint8*>(Context.GetMutableColumn(Hierarchy->HierarchyData));
 
-				FEditorDataHierarchyData_Template* ParentHierarchyDataComponent = GetHierarchyDataComponentHelperInProcessor(Context, ParentRow, Hierarchy->HierarchyData);
-					
-				for (int32 ChildIndex = 0; ChildIndex < ParentHierarchyDataComponent->Children.Num(); ++ChildIndex)
+				for (RowHandle ParentRow : TConstArrayView<RowHandle>(Rows, Context.GetRowCount()))
 				{
-					RowHandle ChildRow = ParentHierarchyDataComponent->Children[ChildIndex];
-					Context.RunSubquery(0, ChildRow, CreateSubqueryCallbackBinding([ParentRow, Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ChildRow)
-					{
-						FEditorDataHierarchyData_Template* ChildHierarchyDataComponent = GetHierarchyDataComponentHelperInProcessor(SubQueryContext, ChildRow, Hierarchy->HierarchyData);
+					FEditorDataHierarchyData_Template* ParentHierarchyDataComponent = reinterpret_cast<FEditorDataHierarchyData_Template*>(HierarchyDataIt);
+					HierarchyDataIt += ColumnSize;
 
-						ChildHierarchyDataComponent->Parent = InvalidRowHandle;
-						if (ChildHierarchyDataComponent->Children.IsEmpty())
+					// The child's Parent is cleared before its ChildTag is removed, so the child-removal observer won't modify this set while
+					// it's being iterated.
+					for (RowHandle ChildRow : ParentHierarchyDataComponent->Children)
+					{
+						Context.RunSubquery(0, ChildRow, CreateSubqueryCallbackBinding([ParentRow, Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ChildRow)
 						{
-							SubQueryContext.RemoveColumns(ChildRow, {Hierarchy->HierarchyData});
-						}
-					}));
-					
-					Context.RemoveColumns(ChildRow, {Hierarchy->ChildTag});
-					
-					if (Hierarchy->ParentChangedColumn)
-					{
-						Context.AddColumns(ChildRow, {Hierarchy->ParentChangedColumn});
-					}
-				}
+							FEditorDataHierarchyData_Template* ChildHierarchyDataComponent = GetHierarchyDataComponentInSingleRowSubquery(SubQueryContext, Hierarchy->HierarchyData);
 
-				ParentHierarchyDataComponent->Children.Reset();
-				if (ParentHierarchyDataComponent->Parent == InvalidRowHandle)
-				{
-					Context.RemoveColumns(ParentRow, {Hierarchy->HierarchyData});
+							ChildHierarchyDataComponent->Parent = InvalidRowHandle;
+							if (ChildHierarchyDataComponent->Children.IsEmpty())
+							{
+								SubQueryContext.RemoveColumns(ChildRow, {Hierarchy->HierarchyData});
+							}
+						}));
+
+						Context.RemoveColumns(ChildRow, {Hierarchy->ChildTag});
+
+						if (Hierarchy->ParentChangedColumn)
+						{
+							Context.AddColumns(ChildRow, {Hierarchy->ParentChangedColumn});
+						}
+					}
+
+					ParentHierarchyDataComponent->Children.Reset();
+					if (ParentHierarchyDataComponent->Parent == InvalidRowHandle)
+					{
+						Context.RemoveColumns(ParentRow, {Hierarchy->HierarchyData});
+					}
 				}
 			}
 		)
@@ -756,7 +769,7 @@ namespace UE::Editor::DataStorage
 				// In the case the parent changed, we have to also update the previous parent right now since any observers will act on the new parent
 				if (HierarchyDataColumn_PreviousParent)
 				{
-					HierarchyDataColumn_PreviousParent->Children.RemoveSwap(FTedsRowHandle(Target));
+					HierarchyDataColumn_PreviousParent->Children.Remove(FTedsRowHandle(Target));
 
 					if (HierarchyDataColumn_PreviousParent->Children.IsEmpty())
 					{
