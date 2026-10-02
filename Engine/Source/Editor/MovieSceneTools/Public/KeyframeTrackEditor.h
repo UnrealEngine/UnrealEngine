@@ -25,7 +25,6 @@
 #include "Channels/MovieSceneIntegerChannel.h"
 #include "Channels/MovieSceneBoolChannel.h"
 
-
 enum class EKeyFrameTrackEditorSetDefault
 {
 	/** Do not set default */
@@ -40,11 +39,47 @@ struct IImpl
 {
 	virtual ~IImpl() = default;
 
-	/* Returns whether a key was created */
+	/** Defers TryModify() to the first setter that actually writes, retrying while it fails and caching success
+	 * in the shared bInOutSectionModified so a pass that writes nothing never dirties the section */
+	static bool EnsureSectionModifiable(UMovieSceneSection& InOutSection, bool& bInOutSectionModified)
+	{
+		if (!bInOutSectionModified)
+		{
+			bInOutSectionModified = InOutSection.TryModify();
+		}
+		return bInOutSectionModified;
+	}
+
+	UE_DEPRECATED(6.0, "Apply has been replaced by ApplyDeferred. Override ApplyDeferred instead.")
 	virtual bool Apply(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const { return false; }
 
-	/* Returns whether default was actually modified */
+	/* Returns whether a key was created. Default forwards to the deprecated Apply() for subclasses not yet updated to this entry point. */
+	virtual bool ApplyDeferred(UMovieSceneSection* const InSection
+		, bool& bInOutSectionModified
+		, FMovieSceneChannelProxy& InProxy
+		, const FFrameNumber InTime
+		, const EMovieSceneKeyInterpolation InInterpolationMode
+		, const bool bInKeyEvenIfUnchanged
+		, const bool bInKeyEvenIfEmpty) const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Apply(InSection, InProxy, InTime, InInterpolationMode, bInKeyEvenIfUnchanged, bInKeyEvenIfEmpty);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(6.0, "ApplyDefault has been replaced by ApplyDefaultDeferred. Override ApplyDefaultDeferred instead.")
 	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const { return false; }
+
+	/* Returns whether default was actually modified. Default forwards to the deprecated ApplyDefault() for subclasses not yet updated to this entry point. */
+	virtual bool ApplyDefaultDeferred(UMovieSceneSection* const InSection
+		, bool& bInOutSectionModified
+		, FMovieSceneChannelProxy& InProxy
+		, const EKeyFrameTrackEditorSetDefault InSetDefault) const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ApplyDefault(InSection, InProxy, InSetDefault);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) { return false; }
 
@@ -62,7 +97,7 @@ struct TAddKeyImpl : IImpl
 		: ChannelIndex(InChannelIndex), bAddKey(bInAddKey), ValueToSet(InValue)
 	{}
 
-	virtual bool Apply(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
+	virtual bool ApplyDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
 	{
 		bool bKeyCreated = false;
 		using namespace UE::MovieScene;
@@ -80,7 +115,7 @@ struct TAddKeyImpl : IImpl
 			{
 				if (Channel->GetNumKeys() != 0 || bKeyEvenIfEmpty)
 				{
-					if (Section->TryModify())
+					if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 					{
 						InterpolationMode = GetInterpolationMode(Channel, InTime, InterpolationMode);
 						AddKeyToChannel(Channel, InTime, ValueToSet, InterpolationMode);
@@ -93,7 +128,7 @@ struct TAddKeyImpl : IImpl
 		return bKeyCreated;
 	}
 
-	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+	virtual bool ApplyDefaultDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 	{
 		using namespace UE::MovieScene;
 
@@ -104,9 +139,8 @@ struct TAddKeyImpl : IImpl
 		if (Channel && Channel->GetData().GetTimes().Num() == 0 && !ValueExistsAtTime(Channel, FFrameNumber(0), ValueToSet)
 			&& (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey)))
 		{
-			if (Section->TryModify())
+			if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 			{
-				using namespace UE::MovieScene;
 				SetChannelDefault(Channel, ValueToSet);
 				return true;
 			}
@@ -129,7 +163,7 @@ struct TAddKeyImpl<FMovieSceneBoolChannel, bool> : IImpl
 		: ChannelIndex(InChannelIndex), bAddKey(bInAddKey), ValueToSet(InValue)
 	{}
 
-	virtual bool Apply(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
+	virtual bool ApplyDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
 	{
 		bool bKeyCreated = false;
 		using namespace UE::MovieScene;
@@ -147,7 +181,7 @@ struct TAddKeyImpl<FMovieSceneBoolChannel, bool> : IImpl
 			{
 				if (Channel->GetNumKeys() != 0 || bKeyEvenIfEmpty)
 				{
-					if (Section->TryModify())
+					if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 					{
 						InterpolationMode = GetInterpolationMode(Channel, InTime, InterpolationMode);
 						AddKeyToChannel(Channel, InTime, ValueToSet, InterpolationMode);
@@ -160,7 +194,7 @@ struct TAddKeyImpl<FMovieSceneBoolChannel, bool> : IImpl
 		return bKeyCreated;
 	}
 
-	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+	virtual bool ApplyDefaultDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 	{
 		using namespace UE::MovieScene;
 
@@ -168,9 +202,8 @@ struct TAddKeyImpl<FMovieSceneBoolChannel, bool> : IImpl
 		if (Channel && Channel->GetData().GetTimes().Num() == 0 && !ValueExistsAtTime(Channel, FFrameNumber(0), ValueToSet)
 			&& (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey)))
 		{
-			if (Section->TryModify())
+			if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 			{
-				using namespace UE::MovieScene;
 				SetChannelDefault(Channel, ValueToSet);
 				return true;
 			}
@@ -192,7 +225,7 @@ struct TAddKeyImpl<FMovieSceneDoubleChannel, double> : IImpl
 		: ChannelIndex(InChannelIndex), bAddKey(bInAddKey), ValueToSet(InValue)
 	{}
 
-	virtual bool Apply(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
+	virtual bool ApplyDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
 	{
 		bool bKeyCreated = false;
 		using namespace UE::MovieScene;
@@ -210,7 +243,7 @@ struct TAddKeyImpl<FMovieSceneDoubleChannel, double> : IImpl
 			{
 				if (Channel->GetNumKeys() != 0 || bKeyEvenIfEmpty)
 				{
-					if (Section->TryModify())
+					if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 					{
 						InterpolationMode = GetInterpolationMode(Channel, InTime, InterpolationMode);
 						AddKeyToChannel(Channel, InTime, ValueToSet, InterpolationMode);
@@ -223,7 +256,7 @@ struct TAddKeyImpl<FMovieSceneDoubleChannel, double> : IImpl
 		return bKeyCreated;
 	}
 
-	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+	virtual bool ApplyDefaultDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 	{
 		using namespace UE::MovieScene;
 
@@ -231,9 +264,8 @@ struct TAddKeyImpl<FMovieSceneDoubleChannel, double> : IImpl
 		if (Channel && Channel->GetData().GetTimes().Num() == 0 && !ValueExistsAtTime(Channel, FFrameNumber(0), ValueToSet)
 			&& (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey)))
 		{
-			if (Section->TryModify())
+			if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 			{
-				using namespace UE::MovieScene;
 				SetChannelDefault(Channel, ValueToSet);
 				return true;
 			}
@@ -273,7 +305,7 @@ struct TAddKeyImpl<FMovieSceneFloatChannel, float> : IImpl
 		: ChannelIndex(InChannelIndex), bAddKey(bInAddKey), ValueToSet(InValue)
 	{}
 
-	virtual bool Apply(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
+	virtual bool ApplyDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
 	{
 		bool bKeyCreated = false;
 		using namespace UE::MovieScene;
@@ -291,7 +323,7 @@ struct TAddKeyImpl<FMovieSceneFloatChannel, float> : IImpl
 			{
 				if (Channel->GetNumKeys() != 0 || bKeyEvenIfEmpty)
 				{
-					if (Section->TryModify())
+					if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 					{
 						InterpolationMode = GetInterpolationMode(Channel, InTime, InterpolationMode);
 						AddKeyToChannel(Channel, InTime, ValueToSet, InterpolationMode);
@@ -304,7 +336,7 @@ struct TAddKeyImpl<FMovieSceneFloatChannel, float> : IImpl
 		return bKeyCreated;
 	}
 
-	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+	virtual bool ApplyDefaultDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 	{
 		using namespace UE::MovieScene;
 
@@ -312,9 +344,8 @@ struct TAddKeyImpl<FMovieSceneFloatChannel, float> : IImpl
 		if (Channel && Channel->GetData().GetTimes().Num() == 0 && !ValueExistsAtTime(Channel, FFrameNumber(0), ValueToSet)
 			&& (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey)))
 		{
-			if (Section->TryModify())
+			if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 			{
-				using namespace UE::MovieScene;
 				SetChannelDefault(Channel, ValueToSet);
 				return true;
 			}
@@ -354,7 +385,7 @@ struct TAddKeyImpl<FMovieSceneIntegerChannel, int32> : IImpl
 		: ChannelIndex(InChannelIndex),bAddKey(bInAddKey), ValueToSet(InValue)
 	{}
 
-	virtual bool Apply(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
+	virtual bool ApplyDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
 	{
 		bool bKeyCreated = false;
 		using namespace UE::MovieScene;
@@ -372,7 +403,7 @@ struct TAddKeyImpl<FMovieSceneIntegerChannel, int32> : IImpl
 			{
 				if (Channel->GetNumKeys() != 0 || bKeyEvenIfEmpty)
 				{
-					if (Section->TryModify())
+					if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 					{
 						InterpolationMode = GetInterpolationMode(Channel, InTime, InterpolationMode);
 						AddKeyToChannel(Channel, InTime, ValueToSet, InterpolationMode);
@@ -385,7 +416,7 @@ struct TAddKeyImpl<FMovieSceneIntegerChannel, int32> : IImpl
 		return bKeyCreated;
 	}
 
-	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+	virtual bool ApplyDefaultDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 	{
 		using namespace UE::MovieScene;
 
@@ -393,9 +424,8 @@ struct TAddKeyImpl<FMovieSceneIntegerChannel, int32> : IImpl
 		if (Channel && Channel->GetData().GetTimes().Num() == 0 && !ValueExistsAtTime(Channel, FFrameNumber(0), ValueToSet)
 			&& (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey)))
 		{
-			if (Section->TryModify())
+			if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 			{
-				using namespace UE::MovieScene;
 				SetChannelDefault(Channel, ValueToSet);
 				return true;
 			}
@@ -474,7 +504,7 @@ private:
 			: ChannelValue(MoveTemp(InValue)), bAddKey(bInAddKey)
 		{}
 
-		virtual bool Apply(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
+		virtual bool ApplyDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const override
 		{
 			bool bKeyCreated = false;
 			using namespace UE::MovieScene;
@@ -492,7 +522,7 @@ private:
 				{
 					if (Channel->GetNumKeys() != 0 || bKeyEvenIfEmpty)
 					{
-						if (Section->TryModify())
+						if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 						{
 							ChannelValue->AddKey(Channel, InTime, InterpolationMode);
 							bKeyCreated = true;
@@ -504,7 +534,7 @@ private:
 			return bKeyCreated;
 		}
 
-		virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+		virtual bool ApplyDefaultDeferred(UMovieSceneSection* Section, bool& bInOutSectionModified, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 		{
 			using namespace UE::MovieScene;
 
@@ -512,7 +542,7 @@ private:
 			FMovieSceneChannel* Channel = ChannelValue->RetrieveChannel(Proxy);
 			if (bShouldSetDefault && Channel && Channel->GetNumKeys() == 0 && !ChannelValue->IsAlreadyDefault(Channel))
 			{
-				if (Section->TryModify())
+				if (EnsureSectionModifiable(*Section, bInOutSectionModified))
 				{
 					ChannelValue->SetDefault(Channel);
 					return true;
@@ -751,7 +781,10 @@ protected:
 		EAutoChangeMode AutoChangeMode = GetSequencer()->GetAutoChangeMode();
 
 		FMovieSceneChannelProxy& Proxy = Section->GetChannelProxy();
-			
+		// Shared across every setter on this section so TryModify() runs once on the first actual write (see IImpl::EnsureSectionModifiable).
+		// A legacy setter overriding only the deprecated Apply/ApplyDefault runs its own TryModify() independently of this flag.
+		bool bSectionModified = false;
+
 		const bool bSetDefaults = GetSequencer()->GetAutoSetTrackDefaults() && (SetDefault != EKeyFrameTrackEditorSetDefault::DoNotSetDefault);
 
 		// The default value is a value for the channel when there are no keyframes. For example, if you add keys and 
@@ -762,7 +795,7 @@ protected:
 		{
 			for (const FMovieSceneChannelValueSetter& GeneratedKey : Keys)
 			{
-				if (GeneratedKey->ApplyDefault(Section, Proxy, SetDefault))
+				if (GeneratedKey->ApplyDefaultDeferred(Section, bSectionModified, Proxy, SetDefault))
 				{
 					KeyPropertyResult.bChannelDefaultModified = true;
 				}
@@ -784,7 +817,7 @@ protected:
 
 			for (const FMovieSceneChannelValueSetter& GeneratedKey : Keys)
 			{
-				KeyPropertyResult.bKeyCreated |= GeneratedKey->Apply(Section, Proxy, KeyTime, InterpolationMode, bKeyEvenIfUnchanged, bKeyEvenIfEmpty);
+				KeyPropertyResult.bKeyCreated |= GeneratedKey->ApplyDeferred(Section, bSectionModified, Proxy, KeyTime, InterpolationMode, bKeyEvenIfUnchanged, bKeyEvenIfEmpty);
 				if (KeyPropertyResult.bKeyCreated)
 				{
 					KeyPropertyResult.SectionsKeyed.Add(Section);

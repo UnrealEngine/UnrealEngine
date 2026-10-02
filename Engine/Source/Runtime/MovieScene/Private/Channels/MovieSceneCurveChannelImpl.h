@@ -88,6 +88,9 @@ struct TMovieSceneCurveChannelImpl
 	/** Auto-sets all tangents in the channel's curve */
 	static void AutoSetTangents(ChannelType* InChannel, float Tension = 0.f);
 
+	/** Auto-sets tangents around a single changed key, falling back to a full update when required */
+	static void AutoSetTangentsAtIndex(ChannelType* const InChannel, const int32 InIndex, const float InTension = 0.f);
+
 	/** Delete keys before or after the given time */
 	static void DeleteKeysFrom(ChannelType* InChannel, FFrameNumber InTime, bool bDeleteKeysBefore);
 
@@ -159,6 +162,15 @@ private:
 	 * @return The index of the new key
 	 */
 	static int32 InsertKeyInternal(ChannelType* InChannel, FFrameNumber InTime);
+
+	/** Recomputes the tangents of the key at Index only, so callers cover the changed key's neighborhood themselves.
+	 * Interior SmartAuto keys are not handled. Callers must fall back to AutoSetTangents for channels that contain them. */
+	static void AutoSetTangentsForIndex(ChannelType* const InChannel, const int32 InIndex, const float InTension);
+
+	/** Computes the flattened tangent used when either neighbor is within the near-coincident tolerance. Returns whether that degenerate case applies. */
+	static bool TryGetDegenerateNeighborTangent(const ChannelType* const InChannel, const int32 InIndex, const float InTension, float& OutTangent);
+
+	static bool HasSmartAutoTangents(const ChannelType* const InChannel);
 
 	static bool EvaluateCached(const ChannelType* InChannel, FTimeEvaluationCache* InOutEvaluationCache, FFrameTime InTime, CurveValueType& OutValue);
 };
