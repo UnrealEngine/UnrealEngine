@@ -1886,16 +1886,20 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	FCoreUObjectDelegates::PostGarbageCollectConditionalBeginDestroy.AddStatic(DeferredPhysResourceCleanup);
 #endif
 
-#if defined(WITH_LAUNCHERCHECK) && WITH_LAUNCHERCHECK && !WITH_EDITOR
-	if (ILauncherCheckModule::Get().WasRanFromLauncher() == false)
+#if defined(WITH_LAUNCHERCHECK) && WITH_LAUNCHERCHECK
+	// Make sure the LauncherCheckModule is loaded before we start mounting any pak, since we can't load the module in worker threads.
+	const ILauncherCheckModule& LauncherCheckModule = ILauncherCheckModule::Get();
+#if !WITH_EDITOR
+	if (LauncherCheckModule.WasRanFromLauncher() == false)
 	{
 		// Tell Launcher to run us instead
-		ILauncherCheckModule::Get().RunLauncher(ELauncherAction::AppLaunch);
+		LauncherCheckModule.RunLauncher(ELauncherAction::AppLaunch);
 		// We wish to exit
 		RequestEngineExit(TEXT("Run outside of launcher; restarting via launcher"));
 		return 1;
 	}
-#endif
+#endif // !WITH_EDITOR
+#endif // defined(WITH_LAUNCHERCHECK) && WITH_LAUNCHERCHECK
 
 #if WITH_APPLICATION_CORE
 	{
