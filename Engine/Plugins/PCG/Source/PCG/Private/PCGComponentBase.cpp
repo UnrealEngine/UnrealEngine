@@ -1366,6 +1366,14 @@ void UPCGComponentBase::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedRe
 	NotifyGenerationDone(EPCGGenerationStatus::Aborted);
 }
 
+void UPCGComponentBase::OnPendingTasksCancelled()
+{
+	CurrentCleanupTask = InvalidPCGTaskId;
+#if WITH_EDITOR
+	CurrentRefreshTask = InvalidPCGTaskId;
+#endif // WITH_EDITOR
+}
+
 FPCGTaskId UPCGComponentBase::RequestGeneration(const IPCGGraphExecutionState::FGenerateParams& InGenerateParams)
 {
 	// A component being cleaned up is about to lose its generated state: the request is honored and chained after the cleanup.

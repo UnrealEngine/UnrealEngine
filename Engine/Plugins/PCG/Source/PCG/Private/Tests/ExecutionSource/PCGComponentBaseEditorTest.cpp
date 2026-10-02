@@ -631,6 +631,30 @@ bool FPCGComponentBaseRefreshTest::RunTest(const FString& Parameters)
 		TestGenerationStatuses(TEXT("Generated once"), Harness.Subsystem->GenerationStatuses, { EPCGGenerationStatus::Completed });
 	}
 
+	// Cancelling a source that is not generating drops its queued refresh without reporting an aborted generation.
+	{
+		FHarness Harness;
+		Harness.MakeExecutable();
+
+		UTEST_TRUE("Generation accepted", Harness.Generate() != InvalidPCGTaskId);
+		Harness.Subsystem->TickUntilIdle();
+
+		Harness.Leaf->Refresh();
+		UTEST_TRUE("Refresh pending", Harness.Leaf->IsRefreshInProgress());
+
+		Harness.Subsystem->CancelAllGeneration();
+		UTEST_FALSE("Queued refresh dropped", Harness.Leaf->IsRefreshInProgress());
+		UTEST_TRUE("Generated content kept", Harness.Leaf->bGenerated);
+		TestGenerationStatuses(TEXT("No aborted generation reported"), Harness.Subsystem->GenerationStatuses, { EPCGGenerationStatus::Completed });
+
+		Harness.Leaf->Refresh();
+		UTEST_TRUE("Refresh scheduled again", Harness.Leaf->IsRefreshInProgress());
+
+		Harness.Subsystem->TickUntilIdle();
+		UTEST_EQUAL("Only the second refresh ran", Harness.Leaf->NumRefreshes, 1);
+		TestGenerationStatuses(TEXT("Fresh content did not regenerate"), Harness.Subsystem->GenerationStatuses, { EPCGGenerationStatus::Completed });
+	}
+
 	// Rejected and handled requests must not reach shared scheduling.
 	for (EPCGRefreshRequestResult RequestResult : { EPCGRefreshRequestResult::Rejected, EPCGRefreshRequestResult::Handled })
 	{

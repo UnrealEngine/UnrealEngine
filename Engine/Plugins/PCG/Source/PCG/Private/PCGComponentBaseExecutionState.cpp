@@ -89,7 +89,15 @@ void FPCGComponentBaseExecutionState::Cancel()
 
 void FPCGComponentBaseExecutionState::OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources)
 {
-	Component->OnProcessGraphAborted(bQuiet, bCleanupUnusedResources);
+	// Cancelling an idle source only drops its queued refresh and cleanup tasks: there is no generation to clean up after or to report as aborted.
+	if (Component->IsGenerating())
+	{
+		Component->OnProcessGraphAborted(bQuiet, bCleanupUnusedResources);
+	}
+	else
+	{
+		Component->OnPendingTasksCancelled();
+	}
 }
 
 bool FPCGComponentBaseExecutionState::IsGenerating() const

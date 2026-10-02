@@ -378,6 +378,9 @@ protected:
 	PCG_API virtual void PostCleanupGraph(bool bReleaseManagedResources);
 	PCG_API virtual void OnProcessGraphAborted(bool bQuiet = false, bool bCleanupUnusedResources = true);
 
+	/** Forgets the refresh and cleanup tasks the executor cancelled while no generation was scheduled, so that they can be scheduled again. */
+	void OnPendingTasksCancelled();
+
 	PCG_API void BeginPostProcessGraph(const FBox& InNewBounds);
 	/** Retains information from the generated output. */
 	PCG_API void RetainGeneratedOutput(FPCGContext* InContext);
