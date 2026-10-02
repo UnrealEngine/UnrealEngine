@@ -44,9 +44,9 @@ public:
 	void Begin();
 	void End();
 
-	bool AddMenuButton(const FStringView& RowText, const FStringView& ToolTipText);
-	bool AddMenuCheckButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText);
-	bool AddMenuToggleButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText);
+	bool AddMenuButton(const FStringView& RowText, const FStringView& ToolTipText, const bool bIsEnabled = true);
+	bool AddMenuCheckButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText, const bool bIsEnabled = true);
+	bool AddMenuToggleButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText, const bool bIsEnabled = true);
 	void AddMenuSeparator();
 	void AddMenuSection(const FStringView& SectionText);
 	void BeginSubMenu(const FStringView& SectionText);
@@ -58,8 +58,9 @@ public:
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	
 private:
-	bool AddMenuInternal(const FStringView& RowText, const FStringView& ToolTipText, bool& InOutCurrentState, EMenuType MenuType);
+	bool AddMenuInternal(const FStringView& RowText, const FStringView& ToolTipText, bool& InOutCurrentState, const EMenuType MenuType, const bool bIsEnabled);
 	void OnMenuItemExecuted(int32 MenuIndex, bool bIsCheck);
+	bool OnCanExecuteMenuItem(const int32 MenuIndex) const;
 	ECheckBoxState OnGetMenuItemCheckState(int32 MenuIndex);
 	//void OnGetSubMenuContent(FMenuBuilder& MenuBuilder, int32 SubMenuIndex);
 	TSharedRef<SWidget> OnGetSubMenuContent(int32 SubMenuIndex);
@@ -83,6 +84,7 @@ private:
 
 	TArray<int32, TInlineAllocator<1>> ActivatedIndices;
 	TBitArray<> CheckStates;
+	TBitArray<> EnabledStates;
 	TArray<TSharedRef<SWidget>> SubMenuWidgets;
 	TArray<uint64> MenuHashes;
 	int32 CurrentMenuIndex = 0;

@@ -94,6 +94,11 @@ void SImContextMenuAnchor::End()
 			CheckStates.RemoveAt(CurrentMenuIndex, NumToRemove);
 		}
 
+		if (EnabledStates.Num() > NumMenuItems)
+		{
+			EnabledStates.RemoveAt(NumMenuItems, EnabledStates.Num() - NumMenuItems);
+		}
+
 		SubMenuWidgets.Empty();
 
 		int32 StartIndex = 0;
@@ -107,39 +112,39 @@ void SImContextMenuAnchor::End()
 	ActivatedIndices.Empty();
 }
 
-bool SImContextMenuAnchor::AddMenuButton(const FStringView& RowText, const FStringView& ToolTipText)
+bool SImContextMenuAnchor::AddMenuButton(const FStringView& RowText, const FStringView& ToolTipText, const bool bIsEnabled)
 {
 	bool bCurrentStateIgnored = false;
-	return AddMenuInternal(RowText, ToolTipText, bCurrentStateIgnored, EMenuType::Button);
+	return AddMenuInternal(RowText, ToolTipText, bCurrentStateIgnored, EMenuType::Button, bIsEnabled);
 }
 
-bool SImContextMenuAnchor::AddMenuCheckButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText)
+bool SImContextMenuAnchor::AddMenuCheckButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText, const bool bIsEnabled)
 {
-	return AddMenuInternal(RowText, ToolTipText, InOutCurrentState,  EMenuType::Check);
+	return AddMenuInternal(RowText, ToolTipText, InOutCurrentState,  EMenuType::Check, bIsEnabled);
 }
 
-bool SImContextMenuAnchor::AddMenuToggleButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText)
+bool SImContextMenuAnchor::AddMenuToggleButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText, const bool bIsEnabled)
 {
-	return AddMenuInternal(RowText, ToolTipText, InOutCurrentState, EMenuType::Toggle);
+	return AddMenuInternal(RowText, ToolTipText, InOutCurrentState, EMenuType::Toggle, bIsEnabled);
 }
 
 
 void SImContextMenuAnchor::AddMenuSeparator()
 {
 	bool bCurrentStateIgnored = false;
-	AddMenuInternal(nullptr, nullptr, bCurrentStateIgnored, EMenuType::Separator);
+	AddMenuInternal(nullptr, nullptr, bCurrentStateIgnored, EMenuType::Separator, true);
 }
 
 void SImContextMenuAnchor::AddMenuSection(const FStringView& SectionText)
 {
 	bool bCurrentStateIgnored = false;
-	AddMenuInternal(SectionText, nullptr, bCurrentStateIgnored, EMenuType::Section);
+	AddMenuInternal(SectionText, nullptr, bCurrentStateIgnored, EMenuType::Section, true);
 }
 
 void SImContextMenuAnchor::BeginSubMenu(const FStringView& SectionText)
 {
 	bool bCurrentStateIgnored = false;
-	AddMenuInternal(SectionText, nullptr, bCurrentStateIgnored, EMenuType::SubMenu);
+	AddMenuInternal(SectionText, nullptr, bCurrentStateIgnored, EMenuType::SubMenu, true);
 		
 	++CurrentSubMenuLevel;
 }
@@ -183,7 +188,7 @@ FReply SImContextMenuAnchor::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 	return FReply::Unhandled();
 }
 
-bool SImContextMenuAnchor::AddMenuInternal(const FStringView& RowText, const FStringView& ToolTipText, bool& InOutCurrentState, EMenuType MenuType)
+bool SImContextMenuAnchor::AddMenuInternal(const FStringView& RowText, const FStringView& ToolTipText, bool& InOutCurrentState, const EMenuType MenuType, const bool bIsEnabled)
 {
 	bool bIsActivated = false;
 	uint64 RowHash = 0;
@@ -261,6 +266,15 @@ bool SImContextMenuAnchor::AddMenuInternal(const FStringView& RowText, const FSt
 		}
 	}
 
+	if (EnabledStates.Num() > CurrentMenuIndex)
+	{
+		EnabledStates[CurrentMenuIndex] = bIsEnabled;
+	}
+	else
+	{
+		EnabledStates.Add(bIsEnabled);
+	}
+
 	++CurrentMenuIndex;
 
 	return bIsActivated;
@@ -274,6 +288,11 @@ void SImContextMenuAnchor::OnMenuItemExecuted(int32 MenuIndex, bool bIsCheck)
 	{
 		CheckStates[MenuIndex] = !CheckStates[MenuIndex];
 	}
+}
+
+bool SImContextMenuAnchor::OnCanExecuteMenuItem(const int32 MenuIndex) const
+{
+	return EnabledStates.IsValidIndex(MenuIndex) ? static_cast<bool>(EnabledStates[MenuIndex]) : true;
 }
 
 ECheckBoxState SImContextMenuAnchor::OnGetMenuItemCheckState(int32 MenuIndex)
@@ -325,7 +344,9 @@ TSharedRef<SWidget> SImContextMenuAnchor::BuildMenu_Recursive(int32& InOutMenuIn
 		{
 			bool bIsCheckType = MenuItemData.Type == EMenuType::Check || MenuItemData.Type == EMenuType::Toggle;
 
-			FUIAction Action(FExecuteAction::CreateSP(this, &SImContextMenuAnchor::OnMenuItemExecuted, InOutMenuIndex, bIsCheckType));
+			FUIAction Action(
+				FExecuteAction::CreateSP(this, &SImContextMenuAnchor::OnMenuItemExecuted, InOutMenuIndex, bIsCheckType),
+				FCanExecuteAction::CreateSP(this, &SImContextMenuAnchor::OnCanExecuteMenuItem, InOutMenuIndex));
 
 			EUserInterfaceActionType MenuBuilderType = EUserInterfaceActionType::Button;
 

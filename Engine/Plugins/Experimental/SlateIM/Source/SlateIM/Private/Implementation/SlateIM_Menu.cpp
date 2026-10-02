@@ -152,7 +152,7 @@ namespace SlateIM
 		TSharedPtr<SImContextMenuAnchor> Anchor = FSlateIMManager::Get().GetCurrentMenuRoot();
 		checkf(Anchor, TEXT("Cannot add menu items without a current active menu anchor"));
 
-		return Anchor->AddMenuButton(RowText, Params.ToolTipText);
+		return Anchor->AddMenuButton(RowText, Params.ToolTipText, Params.bIsEnabled);
 	}
 
 	bool AddMenuToggleButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText)
@@ -165,7 +165,7 @@ namespace SlateIM
 		TSharedPtr<SImContextMenuAnchor> Anchor = FSlateIMManager::Get().GetCurrentMenuRoot();
 		checkf(Anchor, TEXT("Cannot add menu items without a current active menu anchor"));
 
-		return Anchor->AddMenuToggleButton(RowText, InOutCurrentState, Params.ToolTipText);
+		return Anchor->AddMenuToggleButton(RowText, InOutCurrentState, Params.ToolTipText, Params.bIsEnabled);
 	}
 
 	bool AddMenuCheckButton(const FStringView& RowText, bool& InOutCurrentState, const FStringView& ToolTipText)
@@ -178,7 +178,7 @@ namespace SlateIM
 		TSharedPtr<SImContextMenuAnchor> Anchor = FSlateIMManager::Get().GetCurrentMenuRoot();
 		checkf(Anchor, TEXT("Cannot add menu items without a current active menu anchor"));
 
-		return Anchor->AddMenuCheckButton(RowText, InOutCurrentState, Params.ToolTipText);
+		return Anchor->AddMenuCheckButton(RowText, InOutCurrentState, Params.ToolTipText, Params.bIsEnabled);
 	}
 
 	void BeginSubMenu(const FStringView& SubMenuText)

@@ -86,6 +86,9 @@ namespace SlateIM
 		/** A Text Block Style to override the default style. Changes to the style after the first invocation are not reflected,
 		 * provide a new style object to update the visuals at runtime */
 		const FTextBlockStyle* Style = nullptr;
+
+		/** Whether the text wraps at the width it was last arranged at. */
+		bool bAutoWrapText = true;
 	};
 
 	// Sync with FSlateIMEditableTextParams
@@ -192,6 +195,9 @@ namespace SlateIM
 	{
 		/** The tooltip to display for the menu item */
 		FStringView ToolTipText = FStringView();
+
+		/** Whether the item can be clicked. A disabled item is still shown, greyed out. */
+		bool bIsEnabled = true;
 	};
 	
 	// Sync with FSlateIMCollapsiblePanelParams
@@ -642,9 +648,13 @@ struct FSlateIMMenuButtonParams
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "SlateIM")
 	FString ToolTipText;
 
+	/** Whether the item can be clicked. A disabled item is still shown, greyed out. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "SlateIM")
+	bool bIsEnabled = true;
+
 	operator SlateIM::FMenuButtonParams() const
 	{
-		return { ToolTipText };
+		return { ToolTipText, bIsEnabled };
 	}
 };
 

@@ -46,7 +46,7 @@ namespace SlateIM
 			{
 				TSharedPtr<STextBlock> TextBlock =
 					SNew(STextBlock)
-					.AutoWrapText(true)
+					.AutoWrapText(Params.bAutoWrapText)
 					.Text(FText::FromStringView(InText))
 					.ColorAndOpacity(Params.Color);
 
@@ -59,6 +59,7 @@ namespace SlateIM
 
 		Scope.HashData(Params.Color);
 		Scope.HashData(Params.Style);
+		Scope.HashData(Params.bAutoWrapText);
 		Scope.HashStringView(InText);
 
 		if (Scope.IsDataHashDirty())
@@ -66,6 +67,7 @@ namespace SlateIM
 			TextBlock->SetText(FText::FromStringView(InText));
 			TextBlock->SetTextStyle(Params.Style);
 			TextBlock->SetColorAndOpacity(Params.Color);
+			TextBlock->SetAutoWrapText(Params.bAutoWrapText);
 		}
 	}
 
