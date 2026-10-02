@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class BlueprintDsl : ModuleRules
+public class BlueprintToolsets : ModuleRules
 {
-	public BlueprintDsl(ReadOnlyTargetRules Target) : base(Target)
+	public BlueprintToolsets(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 

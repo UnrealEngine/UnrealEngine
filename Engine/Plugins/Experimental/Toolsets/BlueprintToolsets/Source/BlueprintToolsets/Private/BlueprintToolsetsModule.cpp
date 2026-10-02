@@ -9,7 +9,7 @@
 
 /** Registers the Blueprint DSL toolset after validating its vocabulary and releases domain
  *  delegates during shutdown. The domain and Kismet operations provider are function-statics. */
-class FBlueprintDslModule : public IModuleInterface
+class FBlueprintToolsetsModule : public IModuleInterface
 {
 public:
 	virtual void StartupModule() override
@@ -45,4 +45,4 @@ public:
 	}
 };
 
-IMPLEMENT_MODULE(FBlueprintDslModule, BlueprintDsl)
+IMPLEMENT_MODULE(FBlueprintToolsetsModule, BlueprintToolsets)

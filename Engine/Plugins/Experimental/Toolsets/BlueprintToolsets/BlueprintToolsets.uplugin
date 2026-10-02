@@ -2,8 +2,8 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "BlueprintDsl",
-	"Description": "Exposes the Blueprint Graph DSL read/write/edit/docs tool surface to the AI assistant via the ToolsetRegistry.",
+	"FriendlyName": "Blueprint Toolsets",
+	"Description": "AI assistant toolsets for Blueprint assets, including the Blueprint Graph DSL.",
 	"Category": "Experimental",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
@@ -18,7 +18,7 @@
 	"Installed": false,
 	"Modules": [
 		{
-			"Name": "BlueprintDsl",
+			"Name": "BlueprintToolsets",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"TargetAllowList": ["Editor"]
