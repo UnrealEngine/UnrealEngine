@@ -4644,8 +4644,13 @@ bool UE::SceneGraphAPI::RemoveOwnedEntity(TNotNull<verse::entity*> Entity, TNotN
 	else
 #endif // WITH_EDITOR
 	{
-		return EntityToRemove->RemoveFromParentNative();
+		if (verse::entity* Parent = EntityToRemove->GetParentNative(); Entity == Parent)
+		{
+			return EntityToRemove->RemoveFromParentNative();
+		}
 	}
+
+	return false;
 }
 
 verse::component* UE::SceneGraphAPI::ConstructComponent(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::component>& ComponentType)

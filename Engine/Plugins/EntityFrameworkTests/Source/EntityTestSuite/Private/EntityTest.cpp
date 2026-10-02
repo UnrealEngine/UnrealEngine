@@ -1455,6 +1455,13 @@ namespace FEntityTest
 					ENTITY_TEST_NULL(TEXT("Expecting the entity to be parented correctly"), Child->GetParentNative());
 					ENTITY_TEST_FALSE(TEXT("Expecting the entity to not own the child"), Entity->GetEntities().Contains(TNonNullPtr<verse::entity>(Child)));
 				});
+
+				It("Remove invalid child", [this]()
+				{
+					ENTITY_TEST_FALSE(TEXT("RemoveEntity should not be removing invalid child"), FEntityAutomationAccess::RemoveEntity(Entity2, Child));
+					ENTITY_TEST_EQUAL(TEXT("Child should still have Entity as parent"), Child->GetParentNative(), Entity);
+					ENTITY_TEST_TRUE(TEXT("Entity should still have Child as owned entity"), Entity->ContainsEntity(Child));
+				});
 			});
 
 			Describe("DuringNotification", [this]()
@@ -1964,6 +1971,25 @@ namespace FEntityTest
 						ENTITY_TEST_NULL(TEXT("Expecting the entity to be parented correctly"), Child->GetParentNative());
 						ENTITY_TEST_FALSE(TEXT("Expecting the entity to not own the child"), Entity->GetEntities().Contains(TNonNullPtr<verse::entity>(Child)));
 					});
+
+
+				It("Remove invalid child", [this]()
+				{
+					verse::lambda_test_component* Component = FEntityAutomationAccess::CreateComponent<verse::lambda_test_component>(Entity);
+					ENTITY_TEST_NOT_NULL(TEXT("Expecting the component to be created"), Component);
+
+					Component->OnInitializedFunc = [this]()
+					{
+						// This would be false even otherwise as the operation doesn't succeed but gets queued.
+						// No way to tell if the operation was rejected because it was queued or if the child is invalid.
+						// Hence the test checks the parent for the Child and ensures that it is still unaffected by this invalid operation.
+						FEntityAutomationAccess::RemoveEntity(Entity2,  Child);
+					};
+					FEntityAutomationAccess::NotifyInitialize(Entity, World);
+
+					ENTITY_TEST_EQUAL(TEXT("Child should still have Entity as parent"), Child->GetParentNative(), Entity);
+					ENTITY_TEST_TRUE(TEXT("Entity should still have Child as owned entity"), Entity->ContainsEntity(Child));
+				});
 			});
 
 			Describe("DuringNotification_AlreadyNotified", [this]()
