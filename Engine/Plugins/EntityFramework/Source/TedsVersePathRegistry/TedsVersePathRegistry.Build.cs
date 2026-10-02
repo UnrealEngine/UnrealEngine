@@ -25,6 +25,7 @@ public class TedsVersePathRegistry : ModuleRules
 					"TedsQueryStack",
 					"Projects",
 					"VerseAssets",
+					"VerseNative",
 				});
 	}
 }
