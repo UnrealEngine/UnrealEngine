@@ -55,6 +55,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (field is UhtEnum enumObj)
 					{
+						using UhtCodeBlockComment blockComment = new(builder, field);
+						using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, field.DefineScope);
+						AppendEnum(builder, enumObj);
 					}
 					else if (field is UhtScriptStruct scriptStruct)
 					{
@@ -78,22 +81,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
 						{
-							using UhtCodeBlockComment blockComment = new(builder, field);
-							using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
-							AppendClass(builder, classObj);
-						}
-					}
-				}
+							{
+								using UhtCodeBlockComment blockComment = new(builder, field);
+								using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+								AppendClass(builder, classObj);
+							}
 
-				foreach (UhtField field in HeaderFile.References.ExportTypes)
-				{
-					if (field is UhtClass classObj)
-					{
-						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic) && classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
-						{
-							using UhtCodeBlockComment blockComment = new(builder, field, "Verse Interface Proxy");
-							using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
-							AppendNativeInterfaceVerseProxy(builder, classObj);
+							if (classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
+							{
+								using UhtCodeBlockComment blockComment = new(builder, field, "Verse Interface Proxy");
+								using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+								AppendNativeInterfaceVerseProxy(builder, classObj);
+							}
 						}
 					}
 				}
@@ -101,16 +100,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\r\n");
 				builder.Append("#undef CURRENT_FILE_ID\r\n");
 				builder.Append($"#define CURRENT_FILE_ID {FileID}\r\n");
-
-				foreach (UhtField field in HeaderFile.References.ExportTypes)
-				{
-					if (field is UhtEnum enumObject)
-					{
-						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, field.DefineScope);
-						AppendEnum(builder, enumObject);
-					}
-				}
 
 				builder.Append("\r\n");
 				builder.Append(EnableDeprecationWarnings).Append("\r\n");

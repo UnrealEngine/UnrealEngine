@@ -162,20 +162,23 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						AppendClassFunction(builder, classObj, functions.Instances[index], functionNexts.GetNexts(index));
 					}
 
-					using UhtCodeBlockComment blockComment = new(builder, field);
-					using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
-					AppendClass(builder, classObj, functions, functionNexts.GetNexts(-1));
-					GetRegistrations(packageRegistrations, field).Classes.Add(classObj);
+					{
+						using UhtCodeBlockComment blockComment = new(builder, field);
+						using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+						AppendClass(builder, classObj, functions, functionNexts.GetNexts(-1));
+						Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Source);
+						GetRegistrations(packageRegistrations, field).Classes.Add(classObj);
+					}
 
 					if (classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
 					{
+						using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+						using UhtCodeBlockComment blockComment = new(builder, field, "Verse Interface Proxy Functions");
 						foreach (UhtClass baseClass in classObj.UniqueVerseInterfaces)
 						{
 							AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.InterfaceClass);
 						}
 					}
-
-					Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Source);
 				}
 			}
 		}
