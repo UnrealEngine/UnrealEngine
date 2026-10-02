@@ -19,6 +19,21 @@ namespace Chaos
 	extern FRealSingle Chaos_Collision_EPAEpsilon;
 	extern bool bChaos_Collision_UseConvexTriangleGJKSAT;
 
+	namespace CVars
+	{
+		// One contact point per convex-triangle pair: when enabled the closest feature the narrowphase finds is emitted as the manifold
+		// point instead of the clipped face polygon (up to four points per triangle). A body resting on or hitting a mesh
+		// face then carries one point per contributing triangle.
+		// In the special case where every contributing triangle of a convex-mesh pair lies on one plane, the pair carries one point
+		// for the plane (the convex's support vertex against it), so a polyhedron resting flat on a mesh floor behaves as it would on a plane.
+		bool bChaos_Collision_ConvexTriangleSingleContactPoint = false;
+		FAutoConsoleVariableRef CVarChaosCollisionConvexTriangleSingleContactPoint(TEXT("p.Chaos.Collision.ConvexTriangleSingleContactPoint"), bChaos_Collision_ConvexTriangleSingleContactPoint, TEXT("Emit one contact point per convex-triangle pair, the closest feature, instead of the clipped face polygon; coplanar triangles share one point, the convex's support vertex against the plane. Default false."));
+	}
+
+	// Convex-triangle single contact point mode: Depth band (cm) within which clipped vertices count as equally deep for the single-point selection; among tied
+	// vertices the one nearest the triangle centroid is emitted.
+	constexpr FRealSingle ConvexTriangleSingleContactPointTieTolerance = 0.1f;
+
 	// Clip the vertices of a triangle to a face of a convex, using some arbitrary vector as the clipping axis
 	// (the axis is assumed to not be parallel to the convex face surface).
 	template <typename ConvexImplicitType>
@@ -437,18 +452,49 @@ namespace Chaos
 		}
 
 		// Add the clipped points to the contact list
-		const auto& AddContact = [&CullDistance, &ContactType, &LocalTriEdgeIndex, &SeparatingAxis, &OutContactPoints](const FVec3& ConvexX, const FVec3 TriX, const FReal Distance)
+		const auto& EmitContact = [&ContactType, &LocalTriEdgeIndex, &SeparatingAxis, &OutContactPoints](const FVec3& ConvexX, const FVec3& TriX, const FReal Distance)
+		{
+			FContactPoint& ContactPoint = OutContactPoints[OutContactPoints.AddUninitialized()];
+			ContactPoint.ShapeContactPoints[0] = ConvexX;
+			ContactPoint.ShapeContactPoints[1] = TriX;
+			ContactPoint.ShapeContactNormal = SeparatingAxis;
+			ContactPoint.Phi = Distance;
+			ContactPoint.ContactType = ContactType;
+			ContactPoint.FaceIndex = INDEX_NONE;
+			ContactPoint.LocalTriangleEdgeIndex = LocalTriEdgeIndex;
+		};
+
+		// With ConvexTriangleSingleContactPoint only one clipped vertex is emitted: the deepest along the separating axis,
+		// and among vertices within the tie tolerance of the deepest the one nearest the triangle centroid. On a face
+		// parallel to the triangle every clipped vertex is equally deep; the tie-break gives each triangle its own point
+		// instead of the same shared vertex for all the triangles the face overlaps.
+		const bool bSingleContactPoint = CVars::bChaos_Collision_ConvexTriangleSingleContactPoint;
+		const FReal SinglePointTieTolerance = FReal(ConvexTriangleSingleContactPointTieTolerance);
+		bool bHaveDeepest = false;
+		FVec3 DeepestConvexX = FVec3(0);
+		FVec3 DeepestTriX = FVec3(0);
+		FReal DeepestDistance = std::numeric_limits<FReal>::max();
+		FReal DeepestCentroidDistanceSq = std::numeric_limits<FReal>::max();
+		const auto& AddContact = [&CullDistance, bSingleContactPoint, SinglePointTieTolerance, &TriC, &bHaveDeepest, &DeepestConvexX, &DeepestTriX, &DeepestDistance, &DeepestCentroidDistanceSq, &EmitContact](const FVec3& ConvexX, const FVec3 TriX, const FReal Distance)
 		{
 			if (Distance < CullDistance)
 			{
-				FContactPoint& ContactPoint = OutContactPoints[OutContactPoints.AddUninitialized()];
-				ContactPoint.ShapeContactPoints[0] = ConvexX;
-				ContactPoint.ShapeContactPoints[1] = TriX;
-				ContactPoint.ShapeContactNormal = SeparatingAxis;
-				ContactPoint.Phi = Distance;
-				ContactPoint.ContactType = ContactType;
-				ContactPoint.FaceIndex = INDEX_NONE;
-				ContactPoint.LocalTriangleEdgeIndex = LocalTriEdgeIndex;
+				if (!bSingleContactPoint)
+				{
+					EmitContact(ConvexX, TriX, Distance);
+					return;
+				}
+				const FReal CentroidDistanceSq = (TriX - TriC).SizeSquared();
+				const bool bDeeper = Distance < DeepestDistance - SinglePointTieTolerance;
+				const bool bTiedAndNearerCentroid = (Distance <= DeepestDistance + SinglePointTieTolerance) && (CentroidDistanceSq < DeepestCentroidDistanceSq);
+				if (!bHaveDeepest || bDeeper || bTiedAndNearerCentroid)
+				{
+					bHaveDeepest = true;
+					DeepestConvexX = ConvexX;
+					DeepestTriX = TriX;
+					DeepestDistance = Distance;
+					DeepestCentroidDistanceSq = CentroidDistanceSq;
+				}
 			}
 		};
 
@@ -505,6 +551,11 @@ namespace Chaos
 				AddContact(ConvexX, TriX, Distance);
 			}
 		}
+
+		if (bSingleContactPoint && bHaveDeepest)
+		{
+			EmitContact(DeepestConvexX, DeepestTriX, DeepestDistance);
+		}
 	}
 
 	template void ConstructConvexTriangleOneShotManifold2(
@@ -553,10 +604,74 @@ namespace Chaos
 
 namespace Chaos::Private
 {
+	// The support direction used by the per-plane single contact point (see FMeshContactGenerator::CollapseCoplanarContacts),
+	// evaluated in single precision from the convex's world rotation. A face parallel to the plane ties on every vertex of
+	// that face and the tie is decided by the signs of the direction's residual components. Taking them from the
+	// single-precision rotation (the 2/|q|^2 quaternion-to-matrix expansion, transposed onto the world direction) rather
+	// than from the double-precision mesh transform makes the choice reproducible for a body whose state is held in
+	// single precision, and independent of how the mesh was transformed into the convex frame.
+	FVec3 SinglePrecisionSupportDirection(const FRigidTransform3& ConvexTransform, const FVec3& ConvexSpaceDirection)
+	{
+		const FRotation3 Rotation = ConvexTransform.GetRotation();
+		// Components of the world direction below single precision's resolution are the double-precision round trip of
+		// the mesh transform, not direction: a plane normal that is axis-aligned in mesh space must stay exactly axis-aligned
+		// here, or those residues would decide the tie instead of the rotation's.
+		FVector3f WorldDirection = FVector3f(Rotation.RotateVector(ConvexSpaceDirection));
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			if (FMath::Abs(WorldDirection[Axis]) < 1.e-6f)
+			{
+				WorldDirection[Axis] = 0.0f;
+			}
+		}
+		const FQuat4f Q = FQuat4f(Rotation);
+
+		// Rotation matrix rows (convex to world) from the 2/|q|^2 expansion, every product rounded to single precision
+		const float D = Q.X * Q.X + Q.Y * Q.Y + Q.Z * Q.Z + Q.W * Q.W;
+		const float S = 2.0f / D;
+		const float XS = Q.X * S;
+		const float YS = Q.Y * S;
+		const float ZS = Q.Z * S;
+		const float WX = Q.W * XS;
+		const float WY = Q.W * YS;
+		const float WZ = Q.W * ZS;
+		const float XX = Q.X * XS;
+		const float XY = Q.X * YS;
+		const float XZ = Q.X * ZS;
+		const float YY = Q.Y * YS;
+		const float YZ = Q.Y * ZS;
+		const float ZZ = Q.Z * ZS;
+		const FVector3f Row0(1.0f - (YY + ZZ), XY - WZ, XZ + WY);
+		const FVector3f Row1(XY + WZ, 1.0f - (XX + ZZ), YZ - WX);
+		const FVector3f Row2(XZ - WY, YZ + WX, 1.0f - (XX + YY));
+
+		// The transpose applied to the world direction gives the direction in the convex frame
+		return FVec3(
+			Row0.X * WorldDirection.X + Row1.X * WorldDirection.Y + Row2.X * WorldDirection.Z,
+			Row0.Y * WorldDirection.X + Row1.Y * WorldDirection.Y + Row2.Y * WorldDirection.Z,
+			Row0.Z * WorldDirection.X + Row1.Z * WorldDirection.Y + Row2.Z * WorldDirection.Z);
+	}
+
 	// Generate a contact manifold between a convex and a triangle, given the closest feature (i.e., single Contact point)
 	template <typename ConvexType>
 	void ConvexTriangleManifoldFromContact(const ConvexType& Convex, const FTriangle& Triangle, const FVec3& TriangleNormal, const FConvexContactPoint& Contact, const FReal CullDistance, FContactPointManifold& OutManifold)
 	{
+		if (CVars::bChaos_Collision_ConvexTriangleSingleContactPoint)
+		{
+			// The closest feature is the manifold
+			if (Contact.Phi < CullDistance)
+			{
+				FContactPoint& ContactPoint = OutManifold[OutManifold.AddUninitialized()];
+				ContactPoint.ShapeContactPoints[0] = Contact.ShapeContactPoints[0];
+				ContactPoint.ShapeContactPoints[1] = Contact.ShapeContactPoints[1];
+				ContactPoint.ShapeContactNormal = Contact.ShapeContactNormal;
+				ContactPoint.Phi = Contact.Phi;
+				ContactPoint.ContactType = Contact.GetContactPointType();
+				ContactPoint.FaceIndex = INDEX_NONE;
+			}
+			return;
+		}
+
 		// Convex plane
 		const int32 ConvexPlaneIndex = Contact.Features[0].PlaneIndex;
 		check(ConvexPlaneIndex != INDEX_NONE);

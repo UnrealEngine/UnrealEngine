@@ -514,6 +514,124 @@ namespace Chaos::Private
 
 		void AddTriangleContacts(const int32 LocalTriangleIndex, const TArrayView<FContactPoint>& TriangleContactPoints);
 
+		// With one contact point per triangle, a convex over a flat mesh region still gets one point per overlapped triangle.
+		// When every enabled contact comes from triangles on one plane, keep a single contact for the plane: the convex's
+		// support vertex against the plane, attributed to the triangle its projection falls on. The contacts' own normals do
+		// not matter (a tilted convex reports a face normal a degree off the plane on the triangle its deepest vertex is not over).
+		// Triangles are in convex space, so SupportFn maps a convex-space direction to the convex's support point in convex
+		// space. Call after GenerateMeshContacts and before ProcessGeneratedContacts. Returns true when the contacts were
+		// collapsed; otherwise nothing changes (no contact, different planes, support vertex beyond the cull distance or off
+		// the contributing triangles).
+		template<typename SupportFnType>
+		bool CollapseCoplanarContacts(const SupportFnType& SupportFn, const FReal CullDistance)
+		{
+			constexpr FReal NormalDotTolerance = FReal(1.e-6);
+			constexpr FReal PlaneDistanceTolerance = FReal(1.e-2);
+			constexpr FReal BarycentricTolerance = FReal(1.e-3);
+
+			// A contact contributes when the back-face rule of PruneAndCorrectContacts would keep it: a convex behind a one-sided
+			// region must not become a front-face plane contact that pushes it through the mesh
+			const auto& Contributes = [this](const FTriangleContactPointData& ContactData)
+			{
+				return ContactData.IsEnabled()
+					&& !(!!Settings.bCullBackFaces && (ContactData.GetContactNormalDotTriangleNormal() < -Settings.BackFaceCullTolerance));
+			};
+
+			// At least one contact must contribute; a single triangle collapses too, so a face resting on one triangle takes the
+			// plane's support vertex rather than the per-triangle tie-break
+			int32 PlaneTriangleIndex = INDEX_NONE;
+			for (int32 ContactIndex = 0; ContactIndex < Contacts.Num(); ++ContactIndex)
+			{
+				if (!Contributes(ContactDatas[ContactIndex]))
+				{
+					continue;
+				}
+				const int32 LocalTriangleIndex = ContactDatas[ContactIndex].GetTriangleIndex();
+				if (PlaneTriangleIndex == INDEX_NONE)
+				{
+					PlaneTriangleIndex = LocalTriangleIndex;
+				}
+			}
+			if (PlaneTriangleIndex == INDEX_NONE)
+			{
+				return false;
+			}
+
+			// Every contributing triangle must lie on the first one's plane
+			const FVec3 PlaneN = Triangles[PlaneTriangleIndex].GetNormal();
+			const FVec3 PlaneX = Triangles[PlaneTriangleIndex].GetVertex(0);
+			for (int32 ContactIndex = 0; ContactIndex < Contacts.Num(); ++ContactIndex)
+			{
+				if (!Contributes(ContactDatas[ContactIndex]))
+				{
+					continue;
+				}
+				const FTriangleExt& Triangle = Triangles[ContactDatas[ContactIndex].GetTriangleIndex()];
+				if (FVec3::DotProduct(Triangle.GetNormal(), PlaneN) < FReal(1) - NormalDotTolerance)
+				{
+					return false;
+				}
+				for (int32 VertexIndex = 0; VertexIndex < 3; ++VertexIndex)
+				{
+					if (FMath::Abs(FVec3::DotProduct(Triangle.GetVertex(VertexIndex) - PlaneX, PlaneN)) > PlaneDistanceTolerance)
+					{
+						return false;
+					}
+				}
+			}
+
+			// The convex's support vertex against the plane
+			const FVec3 SupportX = SupportFn(-PlaneN);
+			const FReal Distance = FVec3::DotProduct(SupportX - PlaneX, PlaneN);
+			if (Distance >= CullDistance)
+			{
+				return false;
+			}
+			const FVec3 PlaneProjX = SupportX - Distance * PlaneN;
+
+			// Its projection must fall on one of the contributing triangles (the first that contains it keeps the contact)
+			int32 KeepContactIndex = INDEX_NONE;
+			for (int32 ContactIndex = 0; ContactIndex < Contacts.Num(); ++ContactIndex)
+			{
+				if (!Contributes(ContactDatas[ContactIndex]))
+				{
+					continue;
+				}
+				const FTriangleExt& Triangle = Triangles[ContactDatas[ContactIndex].GetTriangleIndex()];
+				const FVec3 Barycentric = ToBarycentric(PlaneProjX, Triangle.GetVertex(0), Triangle.GetVertex(1), Triangle.GetVertex(2));
+				if ((Barycentric.X >= -BarycentricTolerance) && (Barycentric.Y >= -BarycentricTolerance) && (Barycentric.Z >= -BarycentricTolerance))
+				{
+					KeepContactIndex = ContactIndex;
+					break;
+				}
+			}
+			if (KeepContactIndex == INDEX_NONE)
+			{
+				return false;
+			}
+
+			for (int32 ContactIndex = 0; ContactIndex < Contacts.Num(); ++ContactIndex)
+			{
+				if ((ContactIndex != KeepContactIndex) && ContactDatas[ContactIndex].IsEnabled())
+				{
+					ContactDatas[ContactIndex].SetDisabled();
+				}
+			}
+
+			// The kept contact becomes the plane's face contact
+			FContactPoint& KeptContact = Contacts[KeepContactIndex];
+			KeptContact.ShapeContactPoints[0] = SupportX;
+			KeptContact.ShapeContactPoints[1] = PlaneProjX;
+			KeptContact.ShapeContactNormal = PlaneN;
+			KeptContact.Phi = Distance;
+			KeptContact.ContactType = EContactPointType::VertexPlane;
+			KeptContact.LocalTriangleEdgeIndex = INDEX_NONE;
+			FTriangleContactPointData& KeptContactData = ContactDatas[KeepContactIndex];
+			KeptContactData.SetEdgeOrVertexID(FContactEdgeOrVertexID());
+			KeptContactData.SetContactNormalDotTriangleNormal(FRealSingle(1));
+			return true;
+		}
+
 	private:
 		void PruneAndCorrectContacts();
 		void FixContactNormal(const int32 ContactIndex);

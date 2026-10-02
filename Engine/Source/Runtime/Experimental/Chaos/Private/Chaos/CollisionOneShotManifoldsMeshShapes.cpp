@@ -47,6 +47,8 @@ namespace Chaos
 
 	namespace CVars
 	{
+		extern bool bChaos_Collision_ConvexTriangleSingleContactPoint;
+
 #if CHAOS_DEBUG_DRAW
 		extern DebugDraw::FChaosDebugDrawSettings ChaosSolverDebugDebugDrawSettings;
 		extern int32 ChaosSolverDebugDrawMeshContacts;
@@ -286,6 +288,29 @@ namespace Chaos
 			ConstructSphereTriangleOneShotManifold(Sphere, Triangle, CullDistance, OutContactPoints);
 		}
 
+		// The per-plane single contact point applies to polyhedral convexes only; quadratics keep their per-triangle manifolds
+		template<typename ConvexType>
+		inline constexpr bool bIsPolyhedralConvexType = !std::is_same_v<ConvexType, FImplicitSphere3> && !std::is_same_v<ConvexType, FImplicitCapsule3>;
+
+		// With ConvexTriangleSingleContactPoint: a convex whose contributing triangles are coplanar gets one contact for the
+		// plane (its support vertex) instead of one per triangle
+		template<typename ConvexType>
+		inline void CollapseCoplanarMeshContacts(const ConvexType& Convex, const FRigidTransform3& ConvexTransform, const FReal CullDistance, Private::FMeshContactGenerator& ContactGenerator)
+		{
+			if constexpr (bIsPolyhedralConvexType<ConvexType>)
+			{
+				if (CVars::bChaos_Collision_ConvexTriangleSingleContactPoint)
+				{
+					const auto& SupportFn = [&Convex, &ConvexTransform](const FVec3& Direction)
+					{
+						int32 VertexIndex = INDEX_NONE;
+						return FVec3(Convex.Support(Private::SinglePrecisionSupportDirection(ConvexTransform, Direction), FReal(0), VertexIndex));
+					};
+					ContactGenerator.CollapseCoplanarContacts(SupportFn, CullDistance);
+				}
+			}
+		}
+
 		template<typename ConvexType, typename MeshType>
 		void ConstructConvexMeshOneShotManifold2(const ConvexType& Convex, const FRigidTransform3& ConvexTransform, const MeshType& Mesh, const FRigidTransform3& MeshTransform, const FVec3& MeshScale, const FReal CullDistance, Private::FMeshContactGenerator& ContactGenerator)
 		{
@@ -311,6 +336,8 @@ namespace Chaos
 
 			// Generate a set of contact points for all triangles
 			ContactGenerator.GenerateMeshContacts(GenerateConvexTriangleContacts);
+
+			CollapseCoplanarMeshContacts(Convex, ConvexTransform, CullDistance, ContactGenerator);
 
 			// Process the contacts to minimize manifold etc
 			ContactGenerator.ProcessGeneratedContacts(ConvexTransform, MeshToConvexTransform);
@@ -833,6 +860,8 @@ namespace Chaos
 				};
 
 				ContactGenerator.GenerateMeshContacts(GenerateConvexTriangleContacts);
+
+				CollapseCoplanarMeshContacts(Convex, ConvexTransform, CullDistance, ContactGenerator);
 
 				// Process the contacts to minimize manifold etc
 				// MACD does not require further normal fixup

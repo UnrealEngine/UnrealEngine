@@ -17,6 +17,8 @@ namespace Chaos
 
 		template <typename ConvexType>
 		extern CHAOS_API void ConvexTriangleManifoldFromContact(const ConvexType& Convex, const FTriangle& Triangle, const FVec3& TriangleNormal, const FConvexContactPoint& Contact, const FReal CullDistance, FContactPointManifold& OutManifold);
+
+		extern CHAOS_API FVec3 SinglePrecisionSupportDirection(const FRigidTransform3& ConvexTransform, const FVec3& ConvexSpaceDirection);
 	}
 
 	template <typename ConvexType>
