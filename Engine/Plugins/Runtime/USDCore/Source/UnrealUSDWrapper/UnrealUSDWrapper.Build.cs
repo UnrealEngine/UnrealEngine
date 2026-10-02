@@ -118,7 +118,7 @@ namespace UnrealBuildTool.Rules
 					// Python3
 					PublicSystemIncludePaths.Add(Path.Combine(PythonSourceTPSDir, "include"));
 					PublicSystemLibraryPaths.Add(Path.Combine(PythonBinaryTPSDir, "lib"));
-					PrivateRuntimeLibraryPaths.Add(Path.Combine(PythonBinaryTPSDir, "bin"));
+					PrivateRuntimeLibraryPaths.Add(Path.Combine(PythonBinaryTPSDir, "lib"));
 					RuntimeDependencies.Add(Path.Combine(PythonBinaryTPSDir, "bin", "python3.11"));
 
 					// USD
@@ -134,6 +134,9 @@ namespace UnrealBuildTool.Rules
 						PublicAdditionalLibraries.Add(LibPath);
 						RuntimeDependencies.Add(LibPath);
 					}
+
+					// The USD libraries carry a large static TLS block, which a startup library would reserve in every thread stack.
+					bAllowModuleMerging = false;
 
 					// Move UsdResources to where UnrealUSDWrapper.cpp reads them at runtime.
 					// Linux/Mac: USD is editor-only here and its libraries are referenced in place from the engine

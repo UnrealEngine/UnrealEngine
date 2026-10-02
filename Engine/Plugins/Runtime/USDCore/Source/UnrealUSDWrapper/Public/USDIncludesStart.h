@@ -49,28 +49,40 @@ THIRD_PARTY_INCLUDES_START
 
 	// We can't just "#define throw" because USD also uses "throw()" as an exception specification,
 	// and that define would generate ill-formed code. The solution chosen here is to intercept and
-	// redefine the only usage of 'throw' as a statement in the USD includes, in boost/python/errors.hpp.
-	// Note that this will likely fail when the USD version is updated. The fix there would be to remove
-	// this snippet and try to disable whatever 'throw' statements the new USD version has in some other way
-	#ifndef ERRORS_DWA052500_H_
-	#define ERRORS_DWA052500_H_
-	#include <boost/python/detail/prefix.hpp>
-	#include <boost/function/function0.hpp>
-	namespace boost
+	// redefine the only usage of 'throw' as a statement in the USD includes, in
+	// pxr/external/boost/python/errors.hpp, omitting detail::rethrow(), the handle_exception() overload
+	// that calls it, and expect_non_null()'s null check, which throws through throw_error_already_set().
+	// Re-sync this snippet with that header when the USD version is updated.
+	#ifndef PXR_EXTERNAL_BOOST_PYTHON_ERRORS_HPP
+	#define PXR_EXTERNAL_BOOST_PYTHON_ERRORS_HPP
+	#include "pxr/pxr.h"
+	#include "pxr/external/boost/python/common.hpp"
+	#include "pxr/external/boost/python/detail/prefix.hpp"
+	#include <functional>
+	namespace PXR_BOOST_NAMESPACE
 	{
 		namespace python
 		{
-			struct BOOST_PYTHON_DECL error_already_set
+			struct PXR_BOOST_PYTHON_DECL error_already_set
 			{
 				virtual ~error_already_set();
 			};
-			BOOST_PYTHON_DECL bool handle_exception_impl( function0<void> );
-			BOOST_PYTHON_DECL void throw_error_already_set();
-			template <class T> inline T* expect_non_null( T* x ) { return x; }
-			BOOST_PYTHON_DECL PyObject* pytype_check( PyTypeObject* pytype, PyObject* source );
+			PXR_BOOST_PYTHON_DECL bool handle_exception_impl(std::function<void()>);
+			template <class T>
+			bool handle_exception(T f)
+			{
+				return handle_exception_impl(std::function<void()>(std::ref(f)));
+			}
+			PXR_BOOST_PYTHON_DECL void throw_error_already_set();
+			template <class T>
+			inline T* expect_non_null(T* x)
+			{
+				return x;
+			}
+			PXR_BOOST_PYTHON_DECL PyObject* pytype_check(PyTypeObject* pytype, PyObject* source);
 		}
 	}
-	#endif // ERRORS_DWA052500_H_
+	#endif // PXR_EXTERNAL_BOOST_PYTHON_ERRORS_HPP
 #endif // PLATFORM_LINUX && PLATFORM_EXCEPTIONS_DISABLED
 
 #include "pxr/pxr.h"

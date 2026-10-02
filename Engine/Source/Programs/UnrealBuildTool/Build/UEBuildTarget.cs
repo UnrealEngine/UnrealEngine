@@ -4641,6 +4641,33 @@ namespace UnrealBuildTool
 			// in Instrumentation.Build.cs to ensure DLLEXPORT even with bMergeModules.
 			allModules.RemoveWhere(m => m.Name == "Instrumentation");
 
+			HashSet<UEBuildModuleCPP> standaloneModules = allModules.Where(m => !m.Rules.bAllowModuleMerging).ToHashSet();
+
+			// A merged library loads everything it depends on at startup, so dependents at any depth stay out as well.
+			int previousStandaloneCount;
+			do
+			{
+				previousStandaloneCount = standaloneModules.Count;
+				standaloneModules.UnionWith(allModules.Where(m => m.PublicDependencyModules!.Concat(m.PrivateDependencyModules!).Any(d => d is UEBuildModuleCPP cppModule && standaloneModules.Contains(cppModule))).ToList());
+			}
+			while (standaloneModules.Count != previousStandaloneCount);
+
+			if (standaloneModules.Count > 0)
+			{
+				Logger.LogDebug("Keeping {NumModules} modules out of the merged libraries (bAllowModuleMerging): {ModuleNames}", standaloneModules.Count, String.Join(", ", standaloneModules.Select(x => x.Name).Order()));
+			}
+
+			foreach (UEBuildModuleCPP standaloneModule in standaloneModules)
+			{
+				// Standalone modules import each other across library boundaries, and bMergeModules hides module symbols.
+				if (standaloneModule.Rules.ModuleSymbolVisibility == ModuleRules.SymbolVisibility.Default)
+				{
+					standaloneModule.Rules.ModuleSymbolVisibility = ModuleRules.SymbolVisibility.VisibileForDll;
+				}
+			}
+
+			allModules.ExceptWith(standaloneModules);
+
 			// Collect engine modules and find the ones that are explicitly moved to common
 			foreach (UEBuildModuleCPP m in allModules)
 			{

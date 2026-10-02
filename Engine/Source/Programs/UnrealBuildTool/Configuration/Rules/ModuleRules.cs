@@ -1591,6 +1591,15 @@ namespace UnrealBuildTool
 		public SymbolVisibility ModuleSymbolVisibility { get; set; } = SymbolVisibility.Default;
 
 		/// <summary>
+		/// Whether this module may be combined into a merged library when the target sets bMergeModules.
+		/// Merged libraries load at process startup; set this to false to keep the module in its own library
+		/// with visible symbols. Modules that depend on it, directly or indirectly, are kept out as well, since a
+		/// merged library loads everything it depends on at startup. Plugins merged through MergePlugins or
+		/// MergePluginsShared are not affected; use MergePluginsExcluded for those.
+		/// </summary>
+		public bool bAllowModuleMerging { get; set; } = true;
+
+		/// <summary>
 		/// The AutoSDK directory for the active host platform
 		/// </summary>
 		public static string? AutoSdkDirectory => UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out DirectoryReference? autoSdkDir) ? autoSdkDir.FullName : null;

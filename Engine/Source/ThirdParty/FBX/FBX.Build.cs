@@ -82,9 +82,10 @@ public class FBX : ModuleRules
 
 			PublicDefinitions.Add("FBXSDK_SHARED");
 
+			// libfbxsdk_ue.so links libxml2 and zlib privately and exports only the FBX API; see BuildLinuxShim.sh.
 			PublicRuntimeLibraryPaths.Add(FBxDllPath);
-			PublicAdditionalLibraries.Add(FBxDllPath + "libfbxsdk.so");
-			RuntimeDependencies.Add(FBxDllPath + "libfbxsdk.so");
+			PublicAdditionalLibraries.Add(FBxDllPath + "libfbxsdk_ue.so");
+			RuntimeDependencies.Add(FBxDllPath + "libfbxsdk_ue.so");
 
 			/* There is a bug in fbxarch.h where is doesn't do the check
 			 * for clang under linux */
@@ -92,12 +93,6 @@ public class FBX : ModuleRules
 
 			// libfbxsdk has been built against libstdc++ and as such needs this library
 			PublicSystemLibraries.Add("stdc++");
-
-			AddEngineThirdPartyPrivateStaticDependencies(Target, new string[]
-			{
-				"libxml2",
-				"zlib"
-			});
 		}
 	}
 }
