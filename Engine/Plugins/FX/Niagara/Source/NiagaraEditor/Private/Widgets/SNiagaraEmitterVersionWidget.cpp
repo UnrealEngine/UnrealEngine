@@ -41,6 +41,7 @@ void SNiagaraEmitterVersionWidget::ExecuteSaveAsAssetAction(FNiagaraAssetVersion
 	UNiagaraEmitter* NewAssetEmitter = Cast<UNiagaraEmitter>(AssetToolsModule.Get().DuplicateAssetWithDialogAndTitle(Name, FPackageName::GetLongPackagePath(PackageName), Emitter, LOCTEXT("SaveVersionAsAssetTitle", "Create Emitter As")));
 	if (NewAssetEmitter != nullptr)
 	{
+		NewAssetEmitter->SetUniqueEmitterName(NewAssetEmitter->GetName());
 		NewAssetEmitter->DisableVersioning(AssetVersion.VersionGuid);
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(NewAssetEmitter);
 	}
