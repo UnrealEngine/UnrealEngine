@@ -42,23 +42,26 @@ namespace UE::Dataflow
 		}
 
 		/**
-		 * The node whose details panel owns the button being clicked.
+		 * The selected node whose details panel owns the button being clicked.
 		 *
-		 * The panel is fed the selected node's struct (FDataflowEditorCommands::OnSelectedNodesChanged), so the selection is the owner.
-		 * Only an unambiguous single selection is resolved; a multi-selection shows several structs at once and there is no one node to scope the click to.
+		 * The panel shows the live structs of the selected nodes (FDataflowEditorCommands::OnSelectedNodesChanged).
+		 * The owner is the node whose memory holds the clicked function property, so another graph editor's selection never matches.
 		 */
-		static UDataflowEdNode* GetOwningNode(const TSharedPtr<const SDataflowGraphEditor>& GraphEditor)
+		static UDataflowEdNode* GetOwningNode(const TSharedPtr<const SDataflowGraphEditor>& GraphEditor, const IPropertyHandle& FunctionPropertyHandle, const FDataflowFunctionProperty* FunctionProperty)
 		{
 			if (GraphEditor)
 			{
-				const FGraphPanelSelectionSet& SelectedNodes = GraphEditor->GetSelectedNodes();
-				if (SelectedNodes.Num() == 1)
+				const FStructProperty* const FunctionStructProperty = CastFieldChecked<FStructProperty>(FunctionPropertyHandle.GetProperty());
+				for (UObject* const SelectedObject : GraphEditor->GetSelectedNodes())
 				{
-					for (UObject* const SelectedObject : SelectedNodes)
+					if (UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(SelectedObject))
 					{
-						if (UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(SelectedObject))
+						if (FDataflowNode* const DataflowNode = EdNode->GetDataflowNode().Get())
 						{
-							return EdNode;
+							if (FunctionStructProperty->ContainerPtrToValuePtr<FDataflowFunctionProperty>(DataflowNode) == FunctionProperty)
+							{
+								return EdNode;
+							}
 						}
 					}
 				}
@@ -132,14 +135,14 @@ namespace UE::Dataflow
 							UE::Dataflow::FContext EmptyContext;
 							UE::Dataflow::FContext& ExecuteContext = Context.IsValid() ? *Context : EmptyContext;
 
-							if (UDataflowEdNode* const EdNode = Private::GetOwningNode(DataflowGraphEditorPtr))
+							if (UDataflowEdNode* const EdNode = Private::GetOwningNode(DataflowGraphEditorPtr, *ChildProperty, FunctionProperty))
 							{
 								// Execute function as one undoable change, the node invalidates once the notification has run
 								FDataflowEditorCommands::ExecuteFunctionProperty(*EdNode, *CastFieldChecked<FStructProperty>(ChildProperty->GetProperty()), ExecuteContext, [&ChildProperty] { ChildProperty->NotifyFinishedChangingProperties(); });
 							}
 							else
 							{
-								// No single owning node to scope the change to
+								// No selected node owns this panel
 								FunctionProperty->Execute(ExecuteContext);
 								ChildProperty->NotifyFinishedChangingProperties();
 							}
