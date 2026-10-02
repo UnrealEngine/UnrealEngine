@@ -290,6 +290,10 @@ private:
 		TSet<FString> AllowedOptionalDependencies;
 #endif
 
+#if READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
+		// Receipt found for each receipt wildcard (null if none matched), so each search only parses the receipts once
+		TMap<FString, TSharedPtr<const struct FTargetReceipt>> MatchingTargetReceipts;
+#endif
 	};
 	void FindCompileTimePlugins(FPluginDiscoveryContext& Context);
 	bool FindCommandLinePlugins(FPluginDiscoveryContext& Context);

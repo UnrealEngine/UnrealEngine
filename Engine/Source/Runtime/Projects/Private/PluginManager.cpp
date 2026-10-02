@@ -1599,8 +1599,10 @@ FPluginManager::FLeakedPackagesFoundEvent& FPluginManager::OnLeakedPackagesFound
 
 
 #if READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
-static TUniquePtr<FTargetReceipt> FindMatchingTargetFile (const FString& ReceiptWildcard)
+static TSharedPtr<const FTargetReceipt> FindMatchingTargetFile (const FString& ReceiptWildcard)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FindMatchingTargetFile);
+
 	FString DefaultEditorTarget;
 	GConfig->GetString(TEXT("/Script/BuildSettings.BuildSettings"), TEXT("DefaultEditorTarget"), DefaultEditorTarget, GEngineIni);
 
@@ -1608,14 +1610,26 @@ static TUniquePtr<FTargetReceipt> FindMatchingTargetFile (const FString& Receipt
 	const FString ReceiptPath = FPaths::GetPath(ReceiptWildcard);
 	IFileManager::Get().FindFiles(AllTargetFilesWithoutPath, *ReceiptWildcard, true, false);
 
-	// Used as a fallback in lieu of an exact match (only for EBuildTargetType::Editor).
-	TPair<FString, TUniquePtr<FTargetReceipt>> BestMatch;
+	// Receipts are multi-megabyte JSON files, so parse them all in parallel and then select in the original order.
+	TArray<TSharedPtr<FTargetReceipt>> Receipts;
+	Receipts.SetNum(AllTargetFilesWithoutPath.Num());
+	ParallelFor(TEXT("FindMatchingTargetFile.PF"), Receipts.Num(), 1, [&Receipts, &AllTargetFilesWithoutPath, &ReceiptPath](int32 Index)
+		{
+			TSharedPtr<FTargetReceipt> Receipt = MakeShared<FTargetReceipt>();
+			if (Receipt->Read(FPaths::Combine(ReceiptPath, AllTargetFilesWithoutPath[Index])))
+			{
+				Receipts[Index] = MoveTemp(Receipt);
+			}
+		});
 
-	for (const FString& TargetFileWithoutPath : AllTargetFilesWithoutPath)
+	// Used as a fallback in lieu of an exact match (only for EBuildTargetType::Editor).
+	TPair<FString, TSharedPtr<FTargetReceipt>> BestMatch;
+
+	for (int32 Index = 0; Index < AllTargetFilesWithoutPath.Num(); ++Index)
 	{
-		FString TargetFile = FPaths::Combine(ReceiptPath, TargetFileWithoutPath);
-		TUniquePtr<FTargetReceipt> Receipt = MakeUnique<FTargetReceipt>();
-		if (Receipt->Read(TargetFile))
+		FString TargetFile = FPaths::Combine(ReceiptPath, AllTargetFilesWithoutPath[Index]);
+		TSharedPtr<FTargetReceipt> Receipt = MoveTemp(Receipts[Index]);
+		if (Receipt.IsValid())
 		{
 			if (Receipt->TargetType == FApp::GetBuildTargetType() && Receipt->Configuration == FApp::GetBuildConfiguration())
 			{
@@ -1652,6 +1666,15 @@ static TUniquePtr<FTargetReceipt> FindMatchingTargetFile (const FString& Receipt
 	// Might be null.
 	return MoveTemp(BestMatch.Value);
 }
+
+static TSharedPtr<const FTargetReceipt> FindMatchingTargetFileCached(TMap<FString, TSharedPtr<const FTargetReceipt>>& MatchingTargetReceipts, const FString& ReceiptWildcard)
+{
+	if (const TSharedPtr<const FTargetReceipt>* CachedReceipt = MatchingTargetReceipts.Find(ReceiptWildcard))
+	{
+		return *CachedReceipt;
+	}
+	return MatchingTargetReceipts.Add(ReceiptWildcard, FindMatchingTargetFile(ReceiptWildcard));
+}
 #endif // READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
 
 void FPluginManager::FindCompileTimePlugins(FPluginDiscoveryContext& Context)
@@ -1666,7 +1689,7 @@ void FPluginManager::FindCompileTimePlugins(FPluginDiscoveryContext& Context)
 			{
 				const FString ReceiptWildcard = FTargetReceipt::GetDefaultPath(BaseDir, TEXT("*"), FPlatformProcess::GetBinariesSubdirectory(), FApp::GetBuildConfiguration(), nullptr);
 
-				TUniquePtr<FTargetReceipt> Receipt = FindMatchingTargetFile(ReceiptWildcard);
+				TSharedPtr<const FTargetReceipt> Receipt = FindMatchingTargetFileCached(Context.MatchingTargetReceipts, ReceiptWildcard);
 				if (Receipt.IsValid())
 				{
 					Context.AllowedOptionalDependencies.Append(Receipt->BuildPlugins);
@@ -1845,10 +1868,10 @@ bool FPluginManager::FindTargetPlugins(FPluginDiscoveryContext& Context)
 				const FString ReceiptWildcard = FTargetReceipt::GetDefaultPath(BaseDir, TEXT("*"), FPlatformProcess::GetBinariesSubdirectory(), FApp::GetBuildConfiguration(), nullptr);
 				FString SourceDescription = FString::Printf(TEXT("Receipt files %s"), *ReceiptWildcard);
 
-				TUniquePtr<FTargetReceipt> Receipt = FindMatchingTargetFile(ReceiptWildcard);
+				TSharedPtr<const FTargetReceipt> Receipt = FindMatchingTargetFileCached(Context.MatchingTargetReceipts, ReceiptWildcard);
 				if (Receipt.IsValid())
 				{
-					FReceiptProperty* AllowDefaultProperty = Algo::FindByPredicate(Receipt->AdditionalProperties,
+					const FReceiptProperty* AllowDefaultProperty = Algo::FindByPredicate(Receipt->AdditionalProperties,
 						[](const FReceiptProperty& InProp) -> bool { return InProp.Name == TEXT("bAllowEnginePluginsEnabledByDefault"); });
 					if (AllowDefaultProperty && !FCString::Stricmp(*AllowDefaultProperty->Value, TEXT("false")))
 					{
