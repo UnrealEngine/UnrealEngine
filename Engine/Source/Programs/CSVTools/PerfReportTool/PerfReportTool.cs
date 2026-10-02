@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.285.0";
+		private static string VersionString = "4.286.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -2633,6 +2633,9 @@ namespace PerfReportTool
 			return csvCount;
 		}
 
+		// Distinguishes bad input data from tool failures so callers can choose not to retry
+		const int ExitCodeInvalidCsv = 2;
+
 		static int Main(string[] args)
 		{
 			Program program = new Program();
@@ -2645,6 +2648,11 @@ namespace PerfReportTool
 				try
 				{
 					program.Run(args);
+				}
+				catch (InvalidCsvException e)
+				{
+					Console.Error.WriteLine("[ERROR] Invalid CSV: " + e.Message);
+					return ExitCodeInvalidCsv;
 				}
 				catch (System.Exception e)
 				{

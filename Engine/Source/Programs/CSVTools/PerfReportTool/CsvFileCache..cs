@@ -14,6 +14,7 @@ using System.Collections;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Security.Cryptography;
+using System.Runtime.ExceptionServices;
 
 using PerfSummaries;
 
@@ -398,7 +399,8 @@ namespace PerfReportTool
 				for (int i = 0; i < precacheThreads.Length; i++)
 				{
 					precacheJobs[i] = new ThreadStart(PrecacheThreadRun);
-					precacheThreads[i] = new Thread(precacheJobs[i]);
+					// Background so a fatal error on the main thread can't leave workers blocked on a full queue, keeping the process alive
+					precacheThreads[i] = new Thread(precacheJobs[i]) { IsBackground = true };
 					precacheThreads[i].Start();
 				}
 			}
@@ -426,6 +428,11 @@ namespace PerfReportTool
 			else
 			{
 				CsvFileInfo fileInfo = outCsvQueue.Take();
+				if (fileInfo.exception != null)
+				{
+					readIndex++;
+					fileInfo.exception.Throw();
+				}
 				file = fileInfo.cachedFile;
 				fileInfo.cachedFile = null;
 				countFreedSinceLastGC++;
@@ -462,88 +469,102 @@ namespace PerfReportTool
 					break;
 				}
 				CsvFileInfo fileInfo = csvFileInfos[threadWriteIndex];
-
-				// Process the file
-				CachedCsvFile file = new CachedCsvFile(fileInfo.filename, useCacheFiles, derivedMetadataMappings, derivedCsvStatDefinitions);
-
-				bool bProcessThisFile = true;
-				if (bRequireMetadata && file.metadata == null)
+				try
 				{
-					Console.WriteLine("CSV has no metadata. Skipping: " + fileInfo.filename);
-					bProcessThisFile = false;
+					PrecacheFile(fileInfo);
 				}
-				else if (bRemoveDuplicates && file.metadata != null && file.metadata.Values.ContainsKey("csvid"))
+				catch (Exception e)
 				{
-					string csvId = file.metadata.Values["csvid"];
-					lock (csvIdToFilename)
-					{
-						if (csvIdToFilename.ContainsKey(csvId))
-						{
-							Console.WriteLine("Duplicate CSV found: " + fileInfo.filename);
-							Console.WriteLine("   First version   : " + csvIdToFilename[csvId]);
-							bProcessThisFile = false;
-							duplicateCount++;
-						}
-						else
-						{
-							csvIdToFilename[csvId] = fileInfo.filename;
-						}
-					}
+					// An unhandled exception on this thread would abort the process, so hand it to the reader to rethrow
+					fileInfo.cachedFile = null;
+					fileInfo.isValid = false;
+					fileInfo.exception = ExceptionDispatchInfo.Capture(e);
 				}
-
-				if (bProcessThisFile && file.DoesMetadataMatchQuery(metadataQuery))
-				{
-					if (bListFilesMode)
-					{
-						Console.WriteLine("File: " + fileInfo.filename);
-					}
-					else if (summaryTableCacheOnlyMode)
-					{
-						// Assume the report type is valid if we have cached metadata, since we don't actually need the reporttype in metadata only mode
-						if (file.cachedSummaryTableRowData != null)
-						{
-							// Just read the full cached metadata
-							file.cachedSummaryTableRowData = SummaryTableRowData.TryReadFromCacheFile(fileInfo.filename);
-							fileInfo.isValid = true;
-						}
-					}
-					else
-					{
-						file.reportTypeInfo = GetCsvReportTypeInfo(file, bulkMode);
-						if (file.reportTypeInfo != null)
-						{
-							string reportTypeHash = summaryTableCacheUseOnlyCsvID ? null : file.reportTypeInfo.GetSummaryTableCacheID();
-							file.ComputeSummaryTableCacheId(reportTypeHash);
-							if (summaryTableCacheDir != null)
-							{
-								// If a summary metadata cache is specified, try reading from it instead of reading the whole CSV
-								// Note that this will be disabled if we're not in bulk mode
-								file.cachedSummaryTableRowData = SummaryTableRowData.TryReadFromCache(summaryTableCacheDir, file.summaryTableCacheId);
-								if (file.cachedSummaryTableRowData == null)
-								{
-									Console.WriteLine("Failed to read summary metadata from cache for CSV: " + fileInfo.filename);
-								}
-							}
-							if (file.cachedSummaryTableRowData == null)
-							{
-								file.PrepareCsvData();
-							}
-
-							// Only read the full file data if the metadata matches
-							fileInfo.isValid = true;
-						}
-					}
-					// Inject external metadata into the cached row data
-					if (file.cachedSummaryTableRowData != null)
-					{
-						externalMetadataCache.InjectExternalMetadata(file.cachedSummaryTableRowData);
-					}
-
-				}
-				fileInfo.cachedFile = file;
 				// TODO: only add valid files to the queue? Need alternative stopping condition
 				outCsvQueue.Add(fileInfo);
 			}
+		}
+
+		void PrecacheFile(CsvFileInfo fileInfo)
+		{
+			// Process the file
+			CachedCsvFile file = new CachedCsvFile(fileInfo.filename, useCacheFiles, derivedMetadataMappings, derivedCsvStatDefinitions);
+
+			bool bProcessThisFile = true;
+			if (bRequireMetadata && file.metadata == null)
+			{
+				Console.WriteLine("CSV has no metadata. Skipping: " + fileInfo.filename);
+				bProcessThisFile = false;
+			}
+			else if (bRemoveDuplicates && file.metadata != null && file.metadata.Values.ContainsKey("csvid"))
+			{
+				string csvId = file.metadata.Values["csvid"];
+				lock (csvIdToFilename)
+				{
+					if (csvIdToFilename.ContainsKey(csvId))
+					{
+						Console.WriteLine("Duplicate CSV found: " + fileInfo.filename);
+						Console.WriteLine("   First version   : " + csvIdToFilename[csvId]);
+						bProcessThisFile = false;
+						duplicateCount++;
+					}
+					else
+					{
+						csvIdToFilename[csvId] = fileInfo.filename;
+					}
+				}
+			}
+
+			if (bProcessThisFile && file.DoesMetadataMatchQuery(metadataQuery))
+			{
+				if (bListFilesMode)
+				{
+					Console.WriteLine("File: " + fileInfo.filename);
+				}
+				else if (summaryTableCacheOnlyMode)
+				{
+					// Assume the report type is valid if we have cached metadata, since we don't actually need the reporttype in metadata only mode
+					if (file.cachedSummaryTableRowData != null)
+					{
+						// Just read the full cached metadata
+						file.cachedSummaryTableRowData = SummaryTableRowData.TryReadFromCacheFile(fileInfo.filename);
+						fileInfo.isValid = true;
+					}
+				}
+				else
+				{
+					file.reportTypeInfo = GetCsvReportTypeInfo(file, bulkMode);
+					if (file.reportTypeInfo != null)
+					{
+						string reportTypeHash = summaryTableCacheUseOnlyCsvID ? null : file.reportTypeInfo.GetSummaryTableCacheID();
+						file.ComputeSummaryTableCacheId(reportTypeHash);
+						if (summaryTableCacheDir != null)
+						{
+							// If a summary metadata cache is specified, try reading from it instead of reading the whole CSV
+							// Note that this will be disabled if we're not in bulk mode
+							file.cachedSummaryTableRowData = SummaryTableRowData.TryReadFromCache(summaryTableCacheDir, file.summaryTableCacheId);
+							if (file.cachedSummaryTableRowData == null)
+							{
+								Console.WriteLine("Failed to read summary metadata from cache for CSV: " + fileInfo.filename);
+							}
+						}
+						if (file.cachedSummaryTableRowData == null)
+						{
+							file.PrepareCsvData();
+						}
+
+						// Only read the full file data if the metadata matches
+						fileInfo.isValid = true;
+					}
+				}
+				// Inject external metadata into the cached row data
+				if (file.cachedSummaryTableRowData != null)
+				{
+					externalMetadataCache.InjectExternalMetadata(file.cachedSummaryTableRowData);
+				}
+
+			}
+			fileInfo.cachedFile = file;
 		}
 
 		ReportTypeInfo GetCsvReportTypeInfo(CachedCsvFile csvFile, bool bBulkMode)
@@ -605,6 +626,7 @@ namespace PerfReportTool
 			public CachedCsvFile cachedFile;
 			public string filename;
 			public bool isValid;
+			public ExceptionDispatchInfo exception;
 		}
 		CsvFileInfo[] csvFileInfos;
 

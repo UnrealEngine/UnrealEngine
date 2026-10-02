@@ -15,6 +15,14 @@ using System.Data;
 
 namespace CSVStats
 {
+	// The input CSV is malformed or unusable, as opposed to a tool or environment failure
+	public class InvalidCsvException : Exception
+	{
+		public InvalidCsvException(string message, Exception innerException = null) : base(message, innerException)
+		{
+		}
+	}
+
 	public enum CsvBinVersion
 	{
 		PreRelease = 1,
@@ -1491,7 +1499,25 @@ namespace CSVStats
 		}
 
 
+		static CsvStats GuardedCsvRead(string source, Func<CsvStats> read)
+		{
+			try
+			{
+				return read();
+			}
+			// EndOfStreamException is a truncated file rather than an I/O failure
+			catch (Exception e) when (e is not IOException || e is EndOfStreamException)
+			{
+				throw new InvalidCsvException("Failed to read CSV " + source + ": " + e.Message, e);
+			}
+		}
+
 		public static CsvStats ReadBinFile(string filename, string[] statNamesToRead=null, int numRowsToSkip=0, bool justHeader=false, CsvFileInfo FileInfoOut=null)
+		{
+			return GuardedCsvRead(filename, () => ReadBinFileUnguarded(filename, statNamesToRead, numRowsToSkip, justHeader, FileInfoOut));
+		}
+
+		static CsvStats ReadBinFileUnguarded(string filename, string[] statNamesToRead, int numRowsToSkip, bool justHeader, CsvFileInfo FileInfoOut)
 		{
 			System.IO.FileStream fileStream = new FileStream(filename, FileMode.Open, FileAccess.Read);
 			System.IO.BinaryReader fileReader = new System.IO.BinaryReader(fileStream);
@@ -2341,6 +2367,11 @@ namespace CSVStats
         }
 
         public static CsvStats ReadCSVFromLines(string[] linesArray, string[] statNames=null, int numRowsToSkip = 0, bool skipReadingData=false, CsvFileInfo fileInfo=null)
+        {
+            return GuardedCsvRead("lines", () => ReadCSVFromLinesUnguarded(linesArray, statNames, numRowsToSkip, skipReadingData, fileInfo));
+        }
+
+        static CsvStats ReadCSVFromLinesUnguarded(string[] linesArray, string[] statNames, int numRowsToSkip, bool skipReadingData, CsvFileInfo fileInfo)
         {
             List<string> lines = linesArray.ToList();
 

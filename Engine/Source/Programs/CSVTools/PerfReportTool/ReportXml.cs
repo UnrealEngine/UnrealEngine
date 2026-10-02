@@ -473,14 +473,14 @@ namespace PerfReportTool
 					}
 					if (!IsReportTypeXMLCompatibleWithStats(defaultReportTypeElement, csvFile.dummyCsvStats, vars, true))
 					{
-						throw new Exception("Default report type " + defaultReportTypeName + " was not compatible with CSV " + csvFile.filename);
+						throw new InvalidCsvException("Default report type " + defaultReportTypeName + " was not compatible with CSV " + csvFile.filename);
 					}
 					Console.Out.WriteLine("Falling back to default report type: " + defaultReportTypeName);
 					reportTypeInfo = new ReportTypeInfo(defaultReportTypeElement, sharedSummaries, baseXmlDirectory, vars, csvFile.metadata);
 				}
 				else if (reportTypeInfo == null)
 				{
-					throw new Exception("Compatible report type for CSV " + csvFile.filename + " could not be found in " + reportTypeXmlFilename);
+					throw new InvalidCsvException("Compatible report type for CSV " + csvFile.filename + " could not be found in " + reportTypeXmlFilename);
 				}
 			}
 			else
@@ -506,7 +506,7 @@ namespace PerfReportTool
 					}
 					else
 					{
-						throw new Exception("Report type " + reportType + " is not compatible with CSV " + csvFile.filename);
+						throw new InvalidCsvException("Report type " + reportType + " is not compatible with CSV " + csvFile.filename);
 					}
 				}
 				reportTypeInfo = new ReportTypeInfo(foundReportTypeElement, sharedSummaries, baseXmlDirectory, vars, csvFile.metadata);
