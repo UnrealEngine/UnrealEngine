@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Algo/Accumulate.h"
 #include "Algo/Find.h"
 #include "Algo/Transform.h"
-#include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCacheStoreProxy.h"
+#include "DerivedDataRequestOwner.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/Parse.h"
@@ -49,7 +50,7 @@ public:
 		RecordSizes.Reserve(Requests.Num());
 		Algo::Transform(Requests, RecordSizes, [](const FCachePutRequest& Request) -> FRecordSize
 		{
-			return {Request.Record.GetKey(), Private::GetCacheRecordCompressedSize(Request.Record)};
+			return {Request.Record.GetKey(), MeasureCompressedRecordSize(Request.Record)};
 		});
 
 		GetInnerStore()->Put(Requests, Owner,
@@ -69,7 +70,7 @@ public:
 		GetInnerStore()->Get(Requests, Owner,
 			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetResponse&& Response)
 			{
-				CloseThrottlingScope(State, FThrottlingState(this, Private::GetCacheRecordCompressedSize(Response.Record)));
+				CloseThrottlingScope(State, FThrottlingState(this, MeasureCompressedRecordSize(Response.Record)));
 				OnComplete(MoveTemp(Response));
 			});
 	}
@@ -175,6 +176,13 @@ private:
 				FPlatformProcess::Sleep(float(ExpectedTime - ActualTime));
 			}
 		}
+	}
+
+	static uint64 MeasureCompressedRecordSize(const FCacheRecord& Record)
+	{
+		const uint64 MetaSize = Record.GetMeta().GetSize();
+		return int64(Algo::TransformAccumulate(Record.GetValues(),
+			[](const FValueWithId& Value) { return Value.GetData().GetCompressedSize(); }, MetaSize));
 	}
 
 	const float Latency;

@@ -3,24 +3,17 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheInterface.h"
 
-#include "AnalyticsEventAttribute.h"
-#include "Async/AsyncWork.h"
-#include "Async/InheritedContext.h"
 #include "Async/Mutex.h"
-#include "Async/TaskGraphInterfaces.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Map.h"
 #include "DDCCleanup.h"
-#include "DerivedDataCache.h"
 #include "DerivedDataCacheMaintainer.h"
-#include "DerivedDataCachePrivate.h"
+#include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheStats.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataPluginInterface.h"
 #include "DerivedDataPrivate.h"
-#include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
-#include "DerivedDataThreadPoolTask.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/CommandLine.h"
@@ -47,7 +40,6 @@ DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("Exists Time"),    STAT_DDC_ExistTime,     S
 #define DDC_SCOPE_CYCLE_COUNTER(x) TRACE_CPUPROFILER_EVENT_SCOPE(x);
 
 #if ENABLE_COOK_STATS
-#include "DerivedDataCacheUsageStats.h"
 namespace UE::DerivedData::CookStats
 {
 	// Use to prevent potential divide by zero issues

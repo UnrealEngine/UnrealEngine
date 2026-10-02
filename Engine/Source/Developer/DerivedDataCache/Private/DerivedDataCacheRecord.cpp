@@ -2,11 +2,9 @@
 
 #include "DerivedDataCacheRecord.h"
 
-#include "Algo/Accumulate.h"
 #include "Algo/BinarySearch.h"
 #include "Algo/IsSorted.h"
 #include "DerivedDataCacheKey.h"
-#include "DerivedDataCachePrivate.h"
 #include "DerivedDataSerialization.h"
 #include "DerivedDataValue.h"
 #include "Misc/ScopeExit.h"
@@ -235,30 +233,3 @@ void FCacheRecordBuilder::AddValue(const FValueWithId& Value)
 }
 
 } // UE::DerivedData
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-namespace UE::DerivedData::Private
-{
-
-uint64 GetCacheRecordCompressedSize(const FCacheRecord& Record)
-{
-	const uint64 MetaSize = Record.GetMeta().GetSize();
-	return int64(Algo::TransformAccumulate(Record.GetValues(),
-		[](const FValueWithId& Value) { return Value.GetData().GetCompressedSize(); }, MetaSize));
-}
-
-uint64 GetCacheRecordTotalRawSize(const FCacheRecord& Record)
-{
-	const uint64 MetaSize = Record.GetMeta().GetSize();
-	return int64(Algo::TransformAccumulate(Record.GetValues(), &FValueWithId::GetRawSize, MetaSize));
-}
-
-uint64 GetCacheRecordRawSize(const FCacheRecord& Record)
-{
-	const uint64 MetaSize = Record.GetMeta().GetSize();
-	return int64(Algo::TransformAccumulate(Record.GetValues(),
-		[](const FValueWithId& Value) { return Value.GetData().GetRawSize(); }, MetaSize));
-}
-
-} // UE::DerivedData::Private

@@ -1,20 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Algo/Accumulate.h"
-#include "Algo/StableSort.h"
 #include "Algo/Transform.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Compression/OodleDataCompression.h"
 #include "Containers/Map.h"
 #include "DerivedDataCacheStore.h"
-#include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataChunk.h"
 #include "DerivedDataConfig.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
+#include "DerivedDataThreadPool.h"
 #include "DerivedDataValue.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
@@ -22,7 +21,6 @@
 #include "HAL/PlatformFileManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
-#include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Parse.h"
@@ -40,7 +38,6 @@
 #include "Serialization/MemoryHasher.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "Templates/Greater.h"
 #include "Templates/UniquePtr.h"
 
 namespace UE::DerivedData

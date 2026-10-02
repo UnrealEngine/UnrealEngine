@@ -8,13 +8,8 @@
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataRequestTypes.h"
+#include "Templates/FunctionFwd.h"
 #include "Templates/UnrealTemplate.h"
-
-#define UE_API DERIVEDDATACACHE_API
-
-template <typename FuncType> class TUniqueFunction;
-
-namespace UE::DerivedData { class FCacheRecord; }
 
 namespace UE::DerivedData::Private
 {
@@ -29,9 +24,9 @@ namespace UE::DerivedData::Private
  * must call this from their constructor. Tasks execute inline on the calling thread when no pool
  * exists, which means that omitting this call turns asynchronous requests into synchronous ones.
  */
-UE_API void CreateCacheThreadPoolOnce();
+void CreateCacheThreadPoolOnce();
 
-UE_API void LaunchTaskInCacheThreadPool(IRequestOwner& Owner, TUniqueFunction<void ()>&& TaskBody);
+void LaunchTaskInCacheThreadPool(IRequestOwner& Owner, TUniqueFunction<void ()>&& TaskBody);
 
 template <typename RequestType, typename OnCompleteType, typename ExecuteType>
 inline void LaunchRequestsInCacheThreadPool(
@@ -57,11 +52,4 @@ inline void LaunchRequestsInCacheThreadPool(
 		});
 }
 
-// Implemented in DerivedDataCacheRecord.cpp
-UE_API uint64 GetCacheRecordCompressedSize(const FCacheRecord& Record);
-UE_API uint64 GetCacheRecordTotalRawSize(const FCacheRecord& Record);
-UE_API uint64 GetCacheRecordRawSize(const FCacheRecord& Record);
-
 } // UE::DerivedData::Private
-
-#undef UE_API

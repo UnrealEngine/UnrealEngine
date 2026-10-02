@@ -9,7 +9,6 @@
 #include "CoreGlobals.h"
 #include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheMethod.h"
-#include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
