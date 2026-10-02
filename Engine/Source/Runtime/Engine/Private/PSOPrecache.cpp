@@ -229,6 +229,7 @@ void AddMaterialInterfacePSOPrecacheParamsToList(const FMaterialInterfacePSOPrec
 	}
 }
 
+TPSOCollectorIndexAllocator<FGlobalPSOCollectorManager::MaxPSOCollectorCount> FGlobalPSOCollectorManager::IndexAllocator = {};
 FGlobalPSOCollectorManager::FPSOCollectorData FGlobalPSOCollectorManager::PSOCollectors[FGlobalPSOCollectorManager::MaxPSOCollectorCount] = {};
 
 int32 FGlobalPSOCollectorManager::GetIndex(const TCHAR* Name)
@@ -236,9 +237,10 @@ int32 FGlobalPSOCollectorManager::GetIndex(const TCHAR* Name)
 	#if PSO_PRECACHING_VALIDATE
 	if (PSOCollectorStats::IsFullPrecachingValidationEnabled() || PSOCollectorStats::IsShaderPreloadingFullValidationEnabled())
 	{
-		for (int32 Index = 0; Index < PSOCollectorCount; ++Index)
+		for (int32 Index = 0; Index < GetPSOCollectorCount(); ++Index)
 		{
-			if (FCString::Strcmp(PSOCollectors[Index].Name, Name) == 0)
+			const TCHAR* CollectorName = PSOCollectors[Index].Name;
+			if (CollectorName != nullptr && FCString::Strcmp(CollectorName, Name) == 0)
 			{
 				return Index;
 			}

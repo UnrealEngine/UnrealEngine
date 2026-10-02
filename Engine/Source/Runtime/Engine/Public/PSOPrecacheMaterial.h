@@ -47,7 +47,7 @@ class FPSOCollectorCreateManager
 public:
 	constexpr static uint32 MaxPSOCollectorCount = 64;
 
-	static int32 GetPSOCollectorCount(EShadingPath ShadingPath) { return PSOCollectorCount[(uint32)ShadingPath]; }
+	static int32 GetPSOCollectorCount(EShadingPath ShadingPath) { return IndexAllocators[(uint32)ShadingPath].Num(); }
 	static PSOCollectorCreateFunction GetCreateFunction(EShadingPath ShadingPath, int32 Index)
 	{
 		check(Index < MaxPSOCollectorCount);
@@ -69,7 +69,7 @@ public:
 private:
 
 	// Have to used fixed size array instead of TArray because of order of initialization of static member variables
-	static ENGINE_API int32 PSOCollectorCount[(uint32)EShadingPath::Num];
+	static ENGINE_API TPSOCollectorIndexAllocator<MaxPSOCollectorCount> IndexAllocators[(uint32)EShadingPath::Num];
 
 	struct FPSOCollectorData
 	{
@@ -92,12 +92,9 @@ public:
 	{
 		uint32 ShadingPathIdx = (uint32)ShadingPath;
 
-		Index = FPSOCollectorCreateManager::PSOCollectorCount[ShadingPathIdx];
-		check(Index < FPSOCollectorCreateManager::MaxPSOCollectorCount);
-
+		Index = FPSOCollectorCreateManager::IndexAllocators[ShadingPathIdx].Allocate();
 		FPSOCollectorCreateManager::PSOCollectors[ShadingPathIdx][Index].CreateFunction = InCreateFunction;
 		FPSOCollectorCreateManager::PSOCollectors[ShadingPathIdx][Index].Name = InName;
-		FPSOCollectorCreateManager::PSOCollectorCount[ShadingPathIdx]++;
 	}
 
 	~FRegisterPSOCollectorCreateFunction()
@@ -105,6 +102,7 @@ public:
 		uint32 ShadingPathIdx = (uint32)ShadingPath;
 		FPSOCollectorCreateManager::PSOCollectors[ShadingPathIdx][Index].CreateFunction = nullptr;
 		FPSOCollectorCreateManager::PSOCollectors[ShadingPathIdx][Index].Name = nullptr;
+		FPSOCollectorCreateManager::IndexAllocators[ShadingPathIdx].Release(Index);
 	}
 
 	int32 GetIndex() const { return Index; }

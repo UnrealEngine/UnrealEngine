@@ -43,7 +43,7 @@ static FAutoConsoleVariableRef CVarPSOPrecacheKeepInMemoryForActiveMaterials(
 	TEXT("Mutually exlcusive with r.PSOPrecache.KeepInMemoryUntilUsed - if r.PSOPrecache.KeepInMemoryUntilUsed is set then caching will be ignored."),
 	ECVF_ReadOnly);
 
-int32 FPSOCollectorCreateManager::PSOCollectorCount[(int32)EShadingPath::Num] = {0,0};
+TPSOCollectorIndexAllocator<FPSOCollectorCreateManager::MaxPSOCollectorCount> FPSOCollectorCreateManager::IndexAllocators[(int32)EShadingPath::Num] = {};
 FPSOCollectorCreateManager::FPSOCollectorData FPSOCollectorCreateManager::PSOCollectors[(int32)EShadingPath::Num][FPSOCollectorCreateManager::MaxPSOCollectorCount] = {};
 
 int32 FPSOCollectorCreateManager::GetIndex(EShadingPath ShadingPath, const TCHAR* Name)
@@ -52,9 +52,10 @@ int32 FPSOCollectorCreateManager::GetIndex(EShadingPath ShadingPath, const TCHAR
 	if (PSOCollectorStats::IsFullPrecachingValidationEnabled() || PSOCollectorStats::IsShaderPreloadingFullValidationEnabled())
 	{
 		uint32 ShadingPathIdx = (uint32)ShadingPath;
-		for (int32 Index = 0; Index < PSOCollectorCount[ShadingPathIdx]; ++Index)
+		for (int32 Index = 0; Index < GetPSOCollectorCount(ShadingPath); ++Index)
 		{
-			if (FCString::Strcmp(PSOCollectors[ShadingPathIdx][Index].Name, Name) == 0)
+			const TCHAR* CollectorName = PSOCollectors[ShadingPathIdx][Index].Name;
+			if (CollectorName != nullptr && FCString::Strcmp(CollectorName, Name) == 0)
 			{
 				return Index;
 			}

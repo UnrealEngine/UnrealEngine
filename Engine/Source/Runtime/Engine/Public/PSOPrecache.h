@@ -312,6 +312,36 @@ struct FMaterialPSOPrecacheParams
 typedef void (*GlobalPSOCollectorFunction)(const FSceneTexturesConfig& SceneTexturesConfig, int32 GlobalPSOCollectorIndex, TArray<FPSOPrecacheData>& PSOInitializers);
 
 /**
+* Fixed-capacity index allocator shared by PSO collector registries
+*/
+template<uint32 Capacity>
+struct TPSOCollectorIndexAllocator
+{
+	int32 Allocate()
+	{
+		if (FreeCount > 0)
+		{
+			return FreeIndices[--FreeCount];
+		}
+		check(HighWaterMark < (int32)Capacity);
+		return HighWaterMark++;
+	}
+
+	void Release(int32 Index)
+	{
+		check(FreeCount < (int32)Capacity);
+		FreeIndices[FreeCount++] = Index;
+	}
+
+	int32 Num() const { return HighWaterMark; }
+
+private:
+	int32 HighWaterMark = 0;
+	int32 FreeCount = 0;
+	int32 FreeIndices[Capacity] = {};
+};
+
+/**
 * Manages all collect functions of the globally declared PSOCollectorCreateFunction
 */
 class FGlobalPSOCollectorManager
@@ -319,7 +349,7 @@ class FGlobalPSOCollectorManager
 public:
 	constexpr static uint32 MaxPSOCollectorCount = 8;
 
-	static int32 GetPSOCollectorCount() { return PSOCollectorCount; }
+	static int32 GetPSOCollectorCount() { return IndexAllocator.Num(); }
 	static GlobalPSOCollectorFunction GetCollectFunction(int32 Index)
 	{
 		check(Index < MaxPSOCollectorCount);
@@ -339,7 +369,7 @@ public:
 private:
 
 	// Have to used fixed size array instead of TArray because of order of initialization of static member variables
-	static inline int32 PSOCollectorCount = 0;
+	static ENGINE_API TPSOCollectorIndexAllocator<MaxPSOCollectorCount> IndexAllocator;
 
 	struct FPSOCollectorData
 	{
@@ -359,18 +389,16 @@ class FRegisterGlobalPSOCollectorFunction
 public:
 	FRegisterGlobalPSOCollectorFunction(GlobalPSOCollectorFunction InCollectFunction, const TCHAR* InName)
 	{
-		Index = FGlobalPSOCollectorManager::PSOCollectorCount;
-		check(Index < FGlobalPSOCollectorManager::MaxPSOCollectorCount);
-
+		Index = FGlobalPSOCollectorManager::IndexAllocator.Allocate();
 		FGlobalPSOCollectorManager::PSOCollectors[Index].CollectFunction = InCollectFunction;
 		FGlobalPSOCollectorManager::PSOCollectors[Index].Name = InName;
-		FGlobalPSOCollectorManager::PSOCollectorCount++;
 	}
 
 	~FRegisterGlobalPSOCollectorFunction()
 	{
 		FGlobalPSOCollectorManager::PSOCollectors[Index].CollectFunction = nullptr;
 		FGlobalPSOCollectorManager::PSOCollectors[Index].Name = nullptr;
+		FGlobalPSOCollectorManager::IndexAllocator.Release(Index);
 	}
 
 	int32 GetIndex() const { return Index; }
