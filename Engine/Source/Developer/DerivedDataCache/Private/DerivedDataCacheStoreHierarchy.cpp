@@ -783,6 +783,7 @@ private:
 		, OnComplete(MoveTemp(InOnComplete))
 		, AsyncOwner(FPlatformMath::Min(InOwner.GetPriority(), EPriority::Highest))
 		, NodePutIndex(InStartNodeIndex)
+		, OnCompleteRemaining(InRequests.Num())
 	{
 		AsyncOwner.KeepAlive();
 
@@ -864,6 +865,8 @@ private:
 
 	uint32 ReplayEpoch = 0;
 	std::atomic<int32> ReplayRemaining = 0;
+
+	std::atomic<int32> OnCompleteRemaining;
 };
 
 template <typename Params>
@@ -1084,6 +1087,10 @@ void FCacheStoreHierarchy::TPutBatch<Params>::FinishRequest(const FState& State)
 		Hierarchy.WriteReplayBatch<FState>(ReplayEpoch, States, BatchOwner.GetPriority());
 	}
 	OnComplete(CopyTemp(State.Response));
+	if (OnCompleteRemaining.fetch_sub(1, std::memory_order_acq_rel) == 1)
+	{
+		OnComplete.Reset();
+	}
 }
 
 template <typename Params>
@@ -1348,6 +1355,7 @@ private:
 		, OnComplete(MoveTemp(InOnComplete))
 		, Owner(InOwner)
 		, AsyncOwner(FPlatformMath::Min(InOwner.GetPriority(), EPriority::Highest))
+		, OnCompleteRemaining(InRequests.Num())
 	{
 		AsyncOwner.KeepAlive();
 		States.Reserve(InRequests.Num());
@@ -1385,6 +1393,8 @@ private:
 
 	uint32 ReplayEpoch = 0;
 	std::atomic<int32> ReplayRemaining = 0;
+
+	std::atomic<int32> OnCompleteRemaining;
 };
 
 template <typename Params>
@@ -1644,6 +1654,10 @@ void FCacheStoreHierarchy::TGetBatch<Params>::FinishRequest(const FState& State)
 	}
 	// Values may be fetched to populate earlier nodes. Remove values if requested.
 	OnComplete(FilterResponseByRequest(State.Response, State.Request));
+	if (OnCompleteRemaining.fetch_sub(1, std::memory_order_acq_rel) == 1)
+	{
+		OnComplete.Reset();
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2211,6 +2225,7 @@ private:
 		: Hierarchy(InHierarchy)
 		, OnComplete(MoveTemp(InOnComplete))
 		, Owner(InOwner)
+		, OnCompleteRemaining(InRequests.Num())
 	{
 		States.Reserve(InRequests.Num());
 		for (const FCacheGetChunkRequest& Request : InRequests)
@@ -2246,6 +2261,8 @@ private:
 
 	uint32 ReplayEpoch = 0;
 	std::atomic<int32> ReplayRemaining = 0;
+
+	std::atomic<int32> OnCompleteRemaining;
 };
 
 void FCacheStoreHierarchy::FGetChunksBatch::Begin(
@@ -2389,6 +2406,10 @@ void FCacheStoreHierarchy::FGetChunksBatch::FinishRequest(const FState& State)
 		Hierarchy.WriteReplayBatch<FState>(ReplayEpoch, States, Owner.GetPriority());
 	}
 	OnComplete(CopyTemp(State.Response));
+	if (OnCompleteRemaining.fetch_sub(1, std::memory_order_acq_rel) == 1)
+	{
+		OnComplete.Reset();
+	}
 }
 
 void FCacheStoreHierarchy::GetChunks(
