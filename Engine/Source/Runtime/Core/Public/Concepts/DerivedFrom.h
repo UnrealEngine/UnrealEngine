@@ -24,7 +24,8 @@ namespace UE
 			UE::CSameAs<const volatile DerivedType, const volatile BaseType> ||
 			(
 				UE::CCompleteType<DerivedType> &&
-				UE::CCompleteType<BaseType> &&
+				// The completeness test for the base type is deliberately skipped.  By definition, a complete derived type cannot inherit an incomplete base type.
+				// UE::CCompleteType<BaseType> &&
 				std::is_base_of_v<BaseType, DerivedType> &&
 				std::is_convertible_v<const volatile DerivedType*, const volatile BaseType*>
 			)
