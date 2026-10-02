@@ -500,13 +500,6 @@ namespace AutomationToolDriver
 
 				// Log the operating environment. Since we usually compile to AnyCPU, we may be executed using different system paths under WOW64.
 				Logger.LogDebug("Running on {Platform} as a {Bitness}-bit process.", RuntimePlatform.Current.ToString(), Environment.Is64BitProcess ? 64 : 32);
-
-				// Log if we're running from the launcher
-				string ExecutingAssemblyLocation = Assembly.GetExecutingAssembly().Location;
-				if (string.Compare(ExecutingAssemblyLocation, Assembly.GetEntryAssembly().Location, StringComparison.OrdinalIgnoreCase) != 0)
-				{
-					Logger.LogDebug("Executed from AutomationToolLauncher ({Location})", ExecutingAssemblyLocation);
-				}
 				Logger.LogDebug("CWD={Cwd}", Environment.CurrentDirectory);
 
 				// Log the application version

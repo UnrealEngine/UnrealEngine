@@ -726,7 +726,7 @@ namespace EpicGames.MsBuild
 			Task<IDisposable> mutexTask = SingleInstanceMutex.AcquireAsync(GetBuildMutexName(hook), cancellationToken);
 
 			Task delayTask = Task.Delay(TimeSpan.FromSeconds(1.0), cancellationToken);
-			if (Task.WhenAny(mutexTask, delayTask) == delayTask)
+			if (await Task.WhenAny(mutexTask, delayTask) == delayTask)
 			{
 				logger.LogInformation("dotnet build is already running. Waiting for it to terminate...");
 			}
