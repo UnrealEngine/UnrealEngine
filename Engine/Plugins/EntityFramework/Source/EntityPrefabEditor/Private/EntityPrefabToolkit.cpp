@@ -1415,7 +1415,6 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 	HierarchyViewer = SNew(STedsCompositeHierarchyViewer, HierarchyData)
 		.Filters(Filters)
 		.CommonSectionFilters({"Prefab", "AlertFilter", "light_component", "mesh_component", "particle_system_component", "sound_component"})
-		.HorizontalFilterBoxMaxHeight(96.f)
 		.ShowFilteredParentHierarchy(bInitialShowParentRowsWhenFiltered)
 		.Options(MoveTemp(Options))
 		.StatusBarText(TAttribute<FText>::CreateSP(this, &FEntityPrefabToolkit::GetOutlinerStatusBarText))
@@ -3867,6 +3866,11 @@ void FEntityPrefabToolkit::CreateFilters(TArray<TSharedPtr<UE::Editor::DataStora
 		{
 			auto CreateFilter = [this, &OutArray, &NativeFiltersCategory, &CustomFiltersCategory](RowHandle TypeRow, RowHandle, int32)
 				{
+					// Instance rows inherit from their class row as well; only type rows describe a component class.
+					if (!DataStorage->HasColumns<UE::Editor::DataStorage::FTypeInfoTag>(TypeRow))
+					{
+						return;
+					}
 					if (const FTypedElementClassTypeInfoColumn* ClassTypeInfoColumn = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(TypeRow))
 					{
 						if (const UClass* ClassTypeInfo = ClassTypeInfoColumn->TypeInfo.Get())

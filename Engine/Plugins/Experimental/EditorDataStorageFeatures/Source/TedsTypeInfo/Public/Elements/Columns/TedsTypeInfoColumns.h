@@ -79,6 +79,18 @@ struct FDataStoragePlaceholderTypeTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
+
+USTRUCT(meta = (DisplayName = "Row requires a pass to assign its type relations"))
+struct FDataStorageTypeInfoRequiresRelationUpdateTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Row is an instance of its type row"))
+struct FDataStorageTypeInstanceTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
 // Type Info Columns End
 
 // Property Info Columns Start
@@ -141,6 +153,8 @@ namespace UE::Editor::DataStorage
 	using FVerseTypeInfoAccessLevel = FDataStorageVerseTypeInfoAccessLevel;
 	using FHasUnknownPropertiesTag = FDataStorageHasUnknownPropertiesTag;
 	using FPlaceholderTypeTag = FDataStoragePlaceholderTypeTag;
+	using FTypeInfoRequiresRelationUpdateTag = FDataStorageTypeInfoRequiresRelationUpdateTag;
+	using FTypeInstanceTag = FDataStorageTypeInstanceTag;
 	// Type Info Tags End
 
 	// Property Info Columns Start

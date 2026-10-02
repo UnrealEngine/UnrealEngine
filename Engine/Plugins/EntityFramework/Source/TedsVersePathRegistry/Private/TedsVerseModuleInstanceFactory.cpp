@@ -2,21 +2,30 @@
 
 #include "TedsVerseModuleInstanceFactory.h"
 
+#include "Assets/AssetTypes.h"
+#include "Containers/Array.h"
 #include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Queries/Types.h"
+#include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "TedsAssetDataColumns.h"
 #include "TedsVersePathRegistryFactory.h"
+#include "Templates/Casts.h"
+#include "UObject/NameTypes.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectIterator.h"
 #include "VerseFields/VerseFieldsRelations.h"
 #include "VersePathRowUtils.h"
@@ -127,6 +136,47 @@ namespace UE::Editor::DataStorage::VerseModuleInstancePrivate
 		}
 	}
 } // namespace UE::Editor::DataStorage::VerseModuleInstancePrivate
+
+namespace UE::Editor::DataStorage::VerseModuleInstances
+{
+	void ReconcileAsset(ICoreProvider& Storage, RowHandle Row, UObject& Instance)
+	{
+		verse::asset* Asset = Cast<verse::asset>(&Instance);
+		if (!Asset)
+		{
+			return;
+		}
+
+		const FName AssetPathName = Asset->GetAssetPath();
+		const FSoftObjectPath AssetPath = AssetPathName.IsNone() ? FSoftObjectPath() : FSoftObjectPath(AssetPathName.ToString());
+		if (!Storage.HasColumns<FVerseAssetTag>(Row))
+		{
+			Storage.AddColumn<FVerseAssetTag>(Row);
+		}
+		if (!Storage.HasColumns<FTypeInstanceTag>(Row))
+		{
+			Storage.AddColumns<FTypeInstanceTag, FTypeInfoRequiresRelationUpdateTag>(Row);
+		}
+
+		// The relation is rebuilt from the current wrapper path every sync.
+		const RelationTypeHandle AssetRelation = Storage.FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName);
+		const RowHandle AssetRow = Storage.IsValidRelationType(AssetRelation) && Storage.IsRowAssigned(Row)
+			? Storage.GetRelationObject(AssetRelation, Row) : InvalidRowHandle;
+		if (Storage.IsRowAssigned(AssetRow))
+		{
+			Storage.DestroyRelation(AssetRelation, Row, AssetRow);
+		}
+
+		if (AssetPath.IsNull())
+		{
+			Storage.RemoveColumns<FUnresolvedVerseAssetRelationColumn>(Row);
+		}
+		else
+		{
+			Storage.AddColumn(Row, FUnresolvedVerseAssetRelationColumn{ .AssetPath = AssetPath });
+		}
+	}
+}
 
 UTedsVerseModuleInstanceFactory::UTedsVerseModuleInstanceFactory() = default;
 UTedsVerseModuleInstanceFactory::~UTedsVerseModuleInstanceFactory() = default;
@@ -263,6 +313,7 @@ void UTedsVerseModuleInstanceFactory::ReconcileModuleInstances(ICoreProvider& St
 		// Setup the columns on the value row.
 		Storage.AddColumn<FVerseModuleInstanceTag>(Row);
 		Storage.AddColumn(Row, FTypedElementLabelColumn{ .Label = Gathered.Label });
+		VerseModuleInstances::ReconcileAsset(Storage, Row, *Gathered.Instance);
 
 		// Relations require both the subject and the object to be assigned to a table, so we defer the link until TEDS compat has processed the row
 		FVerseModuleInstancePendingLinkColumn PendingLink;
@@ -307,6 +358,17 @@ void UTedsVerseModuleInstanceFactory::SweepStaleModuleInstances(ICoreProvider& S
 		{
 			VersePathRowUtils::ClearRelationsWhereSubject(Storage, ValueOfRelation, Row);
 		}
+		const RelationTypeHandle AssetRelation = Storage.FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName);
+		if (Storage.IsValidRelationType(AssetRelation))
+		{
+			VersePathRowUtils::ClearRelationsWhereSubject(Storage, AssetRelation, Row);
+		}
+		const RelationTypeHandle TypeRelation = Storage.FindRelationType(TypeInfo::TypeInheritsFromRelationName);
+		if (Storage.IsValidRelationType(TypeRelation))
+		{
+			VersePathRowUtils::ClearRelationsWhereSubject(Storage, TypeRelation, Row);
+		}
+		Storage.RemoveColumns<FVerseAssetTag, FUnresolvedVerseAssetRelationColumn, FTypeInstanceTag, FTypeInfoRequiresRelationUpdateTag>(Row);
 		Storage.RemoveColumns<FVerseModuleInstancePendingLinkColumn, FVerseModuleInstanceTag>(Row);
 	}
 }

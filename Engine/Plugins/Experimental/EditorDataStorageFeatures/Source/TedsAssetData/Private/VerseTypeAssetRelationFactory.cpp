@@ -2,6 +2,7 @@
 
 #include "VerseTypeAssetRelationFactory.h"
 
+#include "Containers/Set.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -45,10 +46,8 @@ void UVerseTypeAssetRelationFactory::RegisterHierarchies(UE::Editor::DataStorage
 	DataStorage.RegisterRelationType(FRelationRegistrationParams{
 		.Name = UE::Editor::AssetData::VerseTypeAssetRelationName,
 		.Traits = FTedsRelationTraits{
-			// A referring row points at exactly one asset. Object is non-exclusive: distinct rows may reference the same asset;
-			// reverse lookups (GetRelationSubject) then return the first subject.
-			.Subject = {.bExclusive = true, .DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::CleanUp},
-			.Object = {.bExclusive = false, .DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::CleanUp},
+			.Subject = {.bExclusive = false, .DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::CleanUp},
+			.Object = {.bExclusive = true, .DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::CleanUp},
 			.HierarchyMode = EHierarchyMode::Disabled,
 		},
 	});
@@ -96,19 +95,24 @@ void UVerseTypeAssetRelationFactory::RegisterQueries(UE::Editor::DataStorage::IC
 			.None<FVerseAssetTag>()
 		.Compile());
 
-	// Asset rows stream into TEDS over the whole asset registry scan, so pending type rows are polled per tick.
+	// Asset rows stream into TEDS over the whole asset registry scan, so pending references are polled per tick.
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Resolve Verse type asset relations"),
+			TEXT("Resolve Verse asset relations"),
 			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
 			[RelationType](IQueryContext& Context, RowHandle Row, const FUnresolvedVerseAssetRelationColumn& Unresolved)
 			{
+				if (Unresolved.AssetPath.IsNull())
+				{
+					return;
+				}
+
 				const RowHandle AssetRow = Context.LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKeyView(Unresolved.AssetPath));
-				if (Context.IsRowAvailable(AssetRow))
+				if (Context.IsRowAssigned(AssetRow))
 				{
 					Context.SetRelation(RelationType, Row, AssetRow);
 					Context.RemoveColumns<FUnresolvedVerseAssetRelationColumn>(Row);
-				}
+					}
 			})
 		.Compile());
 }

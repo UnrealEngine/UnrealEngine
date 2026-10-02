@@ -19,10 +19,12 @@ public class TedsVersePathRegistry : ModuleRules
 					"Engine",
 					"TypedElementFramework",
 					"AssetRegistry",
+					"TedsAssetData",
 					"TedsVerseEntityFields",
 					"TedsTypeInfo",
 					"TedsQueryStack",
 					"Projects",
+					"VerseAssets",
 				});
 	}
 }

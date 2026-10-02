@@ -81,6 +81,15 @@ struct FPublicAssetTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+USTRUCT(MinimalAPI, meta = (DisplayName = "Unresolved Verse Asset Relation"))
+struct FUnresolvedVerseAssetRelationColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FSoftObjectPath AssetPath;
+};
+
 // Column to store the name of an asset
 USTRUCT(meta = (DisplayName = "Name"))
 struct FAssetNameColumn final : public FEditorDataStorageColumn

@@ -124,7 +124,7 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 				Context.AddColumns<FTypeInfoRequiresRelationUpdateTag>(Row);
 			})
 			.Where()
-				.All<FClassTypeInfoTag>()
+				.Any<FClassTypeInfoTag, FTypeInstanceTag>()
 			.Compile());
 
 	DataStorage.RegisterQuery(
@@ -175,7 +175,35 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 				}
 			})
 			.Where()
-				.All<FTypeInfoRequiresRelationUpdateTag>()
+				.All<FTypeInfoRequiresRelationUpdateTag, FClassTypeInfoTag>()
+			.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Setup Type Instance Relations"),
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default)),
+			[TypeRelation](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeColumn)
+			{
+				const UClass* ClassInfo = ClassTypeColumn.TypeInfo.Get();
+				if (!ClassInfo)
+				{
+					return;
+				}
+
+				const RowHandle ClassRow = Context.LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(ClassInfo));
+				if (Context.IsRowAvailable(ClassRow) && !Context.IsRowAssigned(ClassRow))
+				{
+					// A reserved class row keeps the tag so the row is reconciled again once the class row is assigned.
+					return;
+				}
+				if (Context.IsRowAssigned(ClassRow))
+				{
+					Context.SetRelations(TypeRelation, Row, FRowHandleArrayView({ ClassRow }, FRowHandleArrayView::EFlags::IsUnique));
+				}
+				Context.RemoveColumns<FTypeInfoRequiresRelationUpdateTag>(Row);
+			})
+			.Where()
+				.All<FTypeInfoRequiresRelationUpdateTag, FTypeInstanceTag>()
 			.Compile());
 
 	// Populate our type info on register if our CVar is enabled

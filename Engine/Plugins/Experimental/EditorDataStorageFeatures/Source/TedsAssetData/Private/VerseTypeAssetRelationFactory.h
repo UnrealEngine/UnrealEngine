@@ -5,22 +5,8 @@
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"
-#include "UObject/SoftObjectPath.h"
 
 #include "VerseTypeAssetRelationFactory.generated.h"
-
-/**
- * Pending VerseTypeAsset relation: stamped on a Verse type row whose backing asset row is not in TEDS yet.
- * Consumed by the resolve processor, which creates the relation and removes this column once the asset row is available.
- */
-USTRUCT(meta = (DisplayName = "Unresolved Verse Asset Relation"))
-struct FUnresolvedVerseAssetRelationColumn final : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FSoftObjectPath AssetPath;
-};
 
 UCLASS()
 class UVerseTypeAssetRelationFactory final : public UEditorDataStorageFactory

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
 #include "DataStorage/Handles.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
@@ -11,6 +12,12 @@
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
+}
+
+namespace UE::Editor::DataStorage::VerseModuleInstances
+{
+	/** Reconciles the asset tag and pending relation for a module-instance value row. */
+	void ReconcileAsset(ICoreProvider& Storage, RowHandle Row, UObject& Instance);
 }
 
 /**
