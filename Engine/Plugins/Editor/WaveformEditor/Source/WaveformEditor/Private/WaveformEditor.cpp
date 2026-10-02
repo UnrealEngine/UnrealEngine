@@ -1856,7 +1856,7 @@ void FWaveformEditor::OnAssetReimport(UObject* ReimportedObject, bool bSuccessfu
 		//If the waveform editor is open, updating Transformations on reimport will show
 		// the effects of the overwritten transformations immediately instead of after a
 		// change is made by the user.
-		TransformationChainConfig = SoundWave->UpdateTransformations();
+		UpdateTransformations();
 		CreateWaveformView();
 
 		check(WaveformView.DataProvider);
