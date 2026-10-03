@@ -18,7 +18,6 @@
 #include "MovieSceneSequenceEditor.h"
 #include "LevelSequence.h"
 #include "Sections/MovieSceneEventSectionBase.h"
-#include "CineCameraActor.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "MovieScenePossessable.h"
 #include "ScopedTransaction.h"
@@ -640,124 +639,6 @@ ULevelSequenceAnimSequenceLink* USequencerToolsFunctionLibrary::GetAnimSequenceL
 	return nullptr;
 }
 
-TArray<FGuid> AddActors(UWorld* World, UMovieSceneSequence* InSequence, UMovieScene* InMovieScene, IMovieScenePlayer* Player, FMovieSceneSequenceIDRef TemplateID,const TArray<TWeakObjectPtr<AActor> >& InActors)
-{
-	TArray<FGuid> PossessableGuids;
-
-	if (InMovieScene->IsReadOnly())
-	{
-		return PossessableGuids;
-	}
-
-	for (TWeakObjectPtr<AActor> WeakActor : InActors)
-	{
-		if (AActor* Actor = WeakActor.Get())
-		{
-			FGuid ExistingGuid = Player->FindObjectId(*Actor, TemplateID);
-			if (!ExistingGuid.IsValid())
-			{
-				InMovieScene->Modify();
-				const FGuid PossessableGuid = InMovieScene->AddPossessable(Actor->GetActorLabel(), Actor->GetClass());
-				PossessableGuids.Add(PossessableGuid);
-				InSequence->BindPossessableObject(PossessableGuid, *Actor, World);
-				InMovieScene->FindPossessable(PossessableGuid)->FixupPossessedObjectClass(InSequence, World);
-
-				//TODO New to figure way to call void FLevelSequenceEditorToolkit::AddDefaultTracksForActor(AActor& Actor, const FGuid Binding)
-
-				if (Actor->IsA<ACameraActor>())
-				{
-					MovieSceneToolHelpers::CreateCameraCutSectionForCamera(InMovieScene, PossessableGuid, 0);
-				}
-			}
-		}
-	}
-	return PossessableGuids;
-}
-
-
-void ImportFBXCamera(UnFbx::FFbxImporter* FbxImporter, UWorld* World, UMovieSceneSequence* Sequence, UMovieScene* InMovieScene, IMovieScenePlayer* Player, FMovieSceneSequenceIDRef TemplateID, TMap<FGuid, FString>& InObjectBindingMap, bool bMatchByNameOnly, bool bCreateCameras)
-{
-	if (bCreateCameras)
-	{
-		TArray<FbxCamera*> AllCameras;
-		MovieSceneToolHelpers::GetCameras(FbxImporter->Scene->GetRootNode(), AllCameras);
-
-		// Find unmatched cameras
-		TArray<FbxCamera*> UnmatchedCameras;
-		for (auto Camera : AllCameras)
-		{
-			FString NodeName = MovieSceneToolHelpers::GetCameraName(Camera);
-
-			bool bMatched = false;
-			for (auto InObjectBinding : InObjectBindingMap)
-			{
-				FString ObjectName = InObjectBinding.Value;
-				if (ObjectName == NodeName)
-				{
-					// Look for a valid bound object, otherwise need to create a new camera and assign this binding to it
-					bool bFoundBoundObject = false;
-					TArrayView<TWeakObjectPtr<>> BoundObjects = Player->FindBoundObjects(InObjectBinding.Key, TemplateID);
-					for (auto BoundObject : BoundObjects)
-					{
-						if (BoundObject.IsValid())
-						{
-							bFoundBoundObject = true;
-							break;
-						}
-					}
-				}
-			}
-
-			if (!bMatched)
-			{
-				UnmatchedCameras.Add(Camera);
-			}
-		}
-
-		// If there are new cameras, clear the object binding map so that we're only assigning values to the newly created cameras
-		if (UnmatchedCameras.Num() != 0)
-		{
-			InObjectBindingMap.Reset();
-			bMatchByNameOnly = true;
-		}
-
-		// Add any unmatched cameras
-		for (auto UnmatchedCamera : UnmatchedCameras)
-		{
-			FString CameraName = MovieSceneToolHelpers::GetCameraName(UnmatchedCamera);
-
-			AActor* NewCamera = nullptr;
-			if (UnmatchedCamera->GetApertureMode() == FbxCamera::eFocalLength)
-			{
-				FActorSpawnParameters SpawnParams;
-				NewCamera = World->SpawnActor<ACineCameraActor>(SpawnParams);
-				NewCamera->SetActorLabel(*CameraName);
-			}
-			else
-			{
-				FActorSpawnParameters SpawnParams;
-				NewCamera = World->SpawnActor<ACameraActor>(SpawnParams);
-				NewCamera->SetActorLabel(*CameraName);
-			}
-
-			// Copy camera properties before adding default tracks so that initial camera properties match and can be restored after sequencer finishes
-			MovieSceneToolHelpers::CopyCameraProperties(UnmatchedCamera, NewCamera);
-
-			TArray<TWeakObjectPtr<AActor> > NewCameras;
-			NewCameras.Add(NewCamera);
-			TArray<FGuid> NewCameraGuids = AddActors(World, Sequence,InMovieScene, Player, TemplateID,NewCameras);
-
-			if (NewCameraGuids.Num())
-			{
-				InObjectBindingMap.Add(NewCameraGuids[0]);
-				InObjectBindingMap[NewCameraGuids[0]] = CameraName;
-			}
-		}
-	}
-	//everything created now import it in.
-	MovieSceneToolHelpers::ImportFBXCameraToExisting(FbxImporter, Sequence, Player, TemplateID, InObjectBindingMap, bMatchByNameOnly, true);
-}
-
 bool ImportFBXInternal(UWorld* World, UMovieSceneSequence* Sequence, const TArray<FMovieSceneBindingProxy>& InBindings, UMovieSceneUserImportFBXSettings* ImportFBXSettings, const FString&  ImportFilename, UMovieSceneSequencePlayer* Player)
 {
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
@@ -790,26 +671,13 @@ bool ImportFBXInternal(UWorld* World, UMovieSceneSequence* Sequence, const TArra
 	const bool bMatchByNameOnly = ImportFBXSettings->bMatchByNameOnly;
 
 	UnFbx::FFbxImporter* FbxImporter = UnFbx::FFbxImporter::GetInstance();
-	
-	bool bResult = false;
-	FScopedTransaction ImportFBXTransaction(NSLOCTEXT("Sequencer", "ImportFBX", "Import FBX"));
-	{
-		FAllSpawnableRestoreState SpawnableRestoreState(Player->GetSharedPlaybackState().ToSharedPtr(), MovieScene);
- 
-		if (SpawnableRestoreState.bWasChanged)
-		{
-			// Evaluate at the beginning of the subscene time to ensure that spawnables are created before export
-			FFrameTime StartTime = FFrameRate::TransformTime(UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()).Value, MovieScene->GetTickResolution(), MovieScene->GetDisplayRate());
-			Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(StartTime, EUpdatePositionMethod::Play));
-		}
 
-		ImportFBXCamera(FbxImporter, World, Sequence, MovieScene, Player, MovieSceneSequenceID::Root, ObjectBindingMap, bMatchByNameOnly, ImportFBXSettings->bCreateCameras);
+	const FScopedTransaction ImportFBXTransaction(NSLOCTEXT("Sequencer", "ImportFBX", "Import FBX"));
 
-		bResult = MovieSceneToolHelpers::ImportFBXIfReady(World, Sequence, Player, MovieSceneSequenceID::Root, ObjectBindingMap, ImportFBXSettings, InOutParams);
-	}
-	
-	Player->Stop();
-	return bResult;
+	// Import static cameras first, so the node import sees the bindings they were given
+	MovieSceneToolHelpers::CreateAndImportFBXCameras(*FbxImporter, World, *Sequence, *Player, MovieSceneSequenceID::Root, ObjectBindingMap, bMatchByNameOnly, ImportFBXSettings->bCreateCameras);
+
+	return MovieSceneToolHelpers::ImportFBXIfReady(World, Sequence, Player, MovieSceneSequenceID::Root, ObjectBindingMap, ImportFBXSettings, bMatchByNameOnly, InOutParams);
 }
 
 bool USequencerToolsFunctionLibrary::ImportLevelSequenceFBX(UWorld* World, ULevelSequence* Sequence, const TArray<FMovieSceneBindingProxy>& InBindings, UMovieSceneUserImportFBXSettings* ImportFBXSettings, const FString&  ImportFilename, ALevelSequenceActor* ActorContext)

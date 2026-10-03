@@ -379,34 +379,61 @@ public:
 
 	/**
 	* Import into an FBX scene that has been readied already, via the ReadyFBXForImport call. We do this as two pass in case the client want's to do something, like create camera's, before actually
-	* loading the data.
+	* loading the data. Spawnable bindings with no spawned object are spawned for the duration of the import and destroyed again before returning.
 	*
 	* @param World The world to import the fbx into
-	* @param InMovieScene The movie scene to import the fbx into
+	* @param InSequence The sequence to import the fbx into
 	* @param ObjectBindingMap Map relating binding id's to track names. 
 	* @param TemplateID Id of the sequence that contains the objects being imported onto 
 	* @param ImportFBXSettings FBX Import Settings to enforce.
+	* @param bInMatchByNameOnly Whether a binding with no fbx node of its own name is skipped. When false, one binding on its own takes the first node in the file, and otherwise the one binding and the one node left unclaimed are paired. A component binding with no node follows its parent binding when that was given with it and also has none, so the two count as one. ImportFBXCameraToExisting asks the same question, so it chooses the same pair for the camera properties. Passed in rather than read from ImportFBXSettings so a caller can override it for a single binding.
 	* @param InFBXParams Paremter from ImportReadiedFbx used to reset some internal fbx settings that we override.
-	* @return Whether the fbx file was ready and is ready to be import.
+	* @return Always true. ReadyFBXForImport is what reports whether the fbx could be read, and this call has no failure of its own.
 	*/
-
 	static UE_API bool ImportFBXIfReady(UWorld* World, UMovieSceneSequence* InSequence, IMovieScenePlayer* Player, FMovieSceneSequenceIDRef TemplateID, TMap<FGuid, FString>& ObjectBindingMap, UMovieSceneUserImportFBXSettings* ImportFBXSettings,
-		const FFBXInOutParameters& InFBXParams, ISequencer* Sequencer = nullptr);
+		const bool bInMatchByNameOnly, const FFBXInOutParameters& InFBXParams, ISequencer* Sequencer = nullptr);
 
 	/**
-	* Import FBX Camera to existing camera's
-	*
-	* @param FbxImporter The Fbx importer
-	* @param InMovieScene The movie scene to import the fbx into
-	* @param Player The player we are getting objects from.
-	* @param TemplateID Id of the sequence that contains the objects being imported onto
-	* @param InObjectBindingNameMap The object binding to name map to map import fbx animation onto
-	* @param bCreateCameras Whether to allow creation of cameras if found in the fbx file.
-	* @param bNotifySlate  If an issue show's up, whether or not to notify the UI.
-	* @return Whether the import was successful
-	*/
+	 * Copies FBX camera properties onto the camera bindings in InObjectBindingMap. When a binding already has a lens track its keys are removed and the section default becomes the FBX value. Never creates camera actors or tracks, but does add a possessable for a camera component that has none.
+	 *
+	 * @param InFbxImporter The Fbx importer
+	 * @param InSequence The sequence to import the fbx into
+	 * @param InPlayer The player we are getting objects from
+	 * @param InTemplateID Id of the sequence that contains the objects being imported onto
+	 * @param InObjectBindingMap Every binding the import was given, not only the camera ones. A binding with no live camera is skipped silently, but it still claims its fbx node by name.
+	 * @param bInMatchByNameOnly Whether a binding with no fbx node of its own name is skipped. When false, one binding on its own takes the first node in the file, and otherwise the one binding and the one node left unclaimed are paired, and that node's camera is imported onto that binding. A component binding with no node follows its parent binding when that was given with it and also has none, so the two count as one. ImportFBXIfReady asks the same question, so it chooses the same pair for the tracks.
+	 * @param bInNotifySlate Whether problems notify the UI. Ignored when running unattended.
+	 */
+	static UE_API void ImportFBXCameraToExisting(UnFbx::FFbxImporter* const InFbxImporter
+		, UMovieSceneSequence* const InSequence
+		, IMovieScenePlayer* const InPlayer
+		, FMovieSceneSequenceIDRef InTemplateID
+		, const TMap<FGuid, FString>& InObjectBindingMap
+		, const bool bInMatchByNameOnly
+		, const bool bInNotifySlate);
 
-	static UE_API void ImportFBXCameraToExisting(UnFbx::FFbxImporter* FbxImporter, UMovieSceneSequence* InSequence, IMovieScenePlayer* Player, FMovieSceneSequenceIDRef TemplateID, TMap<FGuid, FString>& InObjectBindingMap, bool bMatchByNameOnly, bool bNotifySlate);
+	/**
+	 * Full FBX camera import. Matches each FBX camera to a binding with a live object or a spawnable, spawns and binds a new camera actor for the rest when bInCreateCameras is set, then calls ImportFBXCameraToExisting with the whole binding map. Spawnable bindings with no spawned object are spawned for the duration of the call and destroyed again before returning.
+	 *
+	 * @param InFbxImporter The Fbx importer
+	 * @param InWorld The world new camera actors are spawned into. When null no cameras are created.
+	 * @param InSequence The sequence to import the fbx into
+	 * @param InPlayer Resolves bindings to live objects. When InSequencer is null it also creates each new camera's binding through the sequence's CreatePossessable.
+	 * @param InTemplateID Id of the sequence that contains the objects being imported onto
+	 * @param InOutObjectBindingMap The object binding to name map. Bindings sharing an FBX camera's name that have no live object or spawnable are removed when a live camera holds that name or a new camera is bound for it, and the new cameras are added. They stay when something else holds the name. A camera that fails to spawn or bind adds no binding.
+	 * @param bInMatchByNameOnly Passed through to ImportFBXCameraToExisting unchanged
+	 * @param bInCreateCameras Whether to create camera actors for fbx cameras that have no live or spawnable binding
+	 * @param InSequencer When set, new cameras are added through the sequencer, so they also get default tracks, viewport locking and a camera cut at the current time that a handler can refuse. When null, InPlayer binds the possessable directly and the camera cut is made at frame 0.
+	 */
+	static UE_API void CreateAndImportFBXCameras(UnFbx::FFbxImporter& InFbxImporter
+		, UWorld* const InWorld
+		, UMovieSceneSequence& InSequence
+		, IMovieScenePlayer& InPlayer
+		, FMovieSceneSequenceIDRef InTemplateID
+		, TMap<FGuid, FString>& InOutObjectBindingMap
+		, const bool bInMatchByNameOnly
+		, const bool bInCreateCameras
+		, ISequencer* const InSequencer = nullptr);
 
 	/**
 	* Import FBX Node to existing actor/node
