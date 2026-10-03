@@ -84,13 +84,16 @@ public:
 	bool FetchMetadata(const FTimespan& InTime);
 
 	/** Returns the current framerate of the connected source */
-	const FFrameRate& GetCurrentFrameRate() const;
+	FFrameRate GetCurrentFrameRate() const;
 
 	/** Returns the current resolution of the connected source */
 	const FIntPoint& GetCurrentResolution() const;
 
 	/** Returns the current timecode of the connected source */
 	const FTimecode& GetCurrentTimecode() const;
+
+	/** Converts an NDI frame timecode, in 100 ns intervals, the same way the timecode of received video frames is converted. */
+	FTimecode ConvertTimecode(int64 InNdiTimecode) const;
 
 	/** Returns the current connection information of the connected source */
 	const FNDISourceSettings& GetCurrentSourceSettings() const;
@@ -152,8 +155,8 @@ private:
 	/** The current frame count, seconds, minutes, and hours in time-code notation */
 	FTimecode Timecode;
 
-	/** The desired number of frames (per second) for video to be displayed */
-	FFrameRate FrameRate;
+	/** The desired number of frames (per second) for video to be displayed. Matches the value Shutdown resets to until a video frame sets it. */
+	FFrameRate FrameRate = FFrameRate(60, 1);
 
 	/** The width and height of the last received video frame */
 	FIntPoint Resolution;
@@ -202,6 +205,12 @@ private:
 
 	/** Critical section for current connection status (bIsCurrentlyConnected). */
 	FCriticalSection ConnectionSyncContext;
+
+	/**
+	 * Critical section for FrameRate and bSyncTimecodeToSource, which video and metadata processing read on different threads.
+	 * Never held while taking another lock.
+	 */
+	mutable FCriticalSection TimecodeSyncContext;
 
 	/** Handle for the frame end render thread delegate. */
 	FDelegateHandle FrameEndRTHandle;

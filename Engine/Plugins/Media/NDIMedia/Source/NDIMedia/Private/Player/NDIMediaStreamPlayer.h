@@ -81,6 +81,12 @@ private:
 	/** Callback handler for metadata reception. */
 	void HandleMetaDataReceived(FNDIStreamReceiver* InReceiver, FString InData, bool bInAttachedToVideoFrame);
 
+	/** Callback handler for metadata frames, which are not attached to a video frame. */
+	void HandleMetadataFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_metadata_frame_t& InMetadataFrame, const FTimespan& InTime);
+
+	/** Publishes NDI metadata, a UTF-8 XML string, as a metadata sample. */
+	void AddNdiMetadataSample(const char* InData, const FTimespan& InTime, const FTimecode& InTimecode, const FFrameRate& InFrameRate);
+
 	void VerifyFrameDropCount();
 
 	/** Update the color settings resulting from Ndi setting + media source overrides. */
@@ -146,6 +152,7 @@ private:
 	FDelegateHandle VideoReceivedHandle;
 	FDelegateHandle AudioReceivedHandle;
 	FDelegateHandle MetadataReceivedHandle;
+	FDelegateHandle MetadataFrameReceivedHandle;
 	FDelegateHandle ConnectedHandle;
 	FDelegateHandle DisconnectedHandle;
 

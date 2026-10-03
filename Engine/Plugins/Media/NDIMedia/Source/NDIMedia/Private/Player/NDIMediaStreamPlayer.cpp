@@ -348,6 +348,7 @@ bool FNDIMediaStreamPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	VideoReceivedHandle = Receiver->OnVideoFrameReceived.AddRaw(this, &FNDIMediaStreamPlayer::HandleVideoFrameReceived);
 	AudioReceivedHandle = Receiver->OnAudioFrameReceived.AddRaw(this, &FNDIMediaStreamPlayer::HandleAudioFrameReceived);
 	MetadataReceivedHandle = Receiver->OnMetaDataReceived.AddRaw(this, &FNDIMediaStreamPlayer::HandleMetaDataReceived);
+	MetadataFrameReceivedHandle = Receiver->OnMetadataFrameReceived.AddRaw(this, &FNDIMediaStreamPlayer::HandleMetadataFrameReceived);
 
 	// Control the player's state based on the receiver connecting and disconnecting
 	ConnectedHandle = Receiver->OnConnected.AddLambda([this](FNDIStreamReceiver* receiver)
@@ -388,6 +389,8 @@ void FNDIMediaStreamPlayer::Close()
 		AudioReceivedHandle.Reset();
 		Receiver->OnMetaDataReceived.Remove(MetadataReceivedHandle);
 		MetadataReceivedHandle.Reset();
+		Receiver->OnMetadataFrameReceived.Remove(MetadataFrameReceivedHandle);
+		MetadataFrameReceivedHandle.Reset();
 		Receiver->OnConnected.Remove(ConnectedHandle);
 		ConnectedHandle.Reset();
 		Receiver->OnDisconnected.Remove(DisconnectedHandle);
@@ -578,6 +581,12 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 		SampleTime = SourceTimecode.ToTimespan(InReceiver->GetCurrentFrameRate());
 	}
 
+	// Metadata attached to a video frame takes that frame's time, so consumers can match it to the frame.
+	if (bCaptureAncillary && InVideoFrame.p_metadata != nullptr)
+	{
+		AddNdiMetadataSample(InVideoFrame.p_metadata, SampleTime, SourceTimecode, InReceiver->GetCurrentFrameRate());
+	}
+
 	if (TextureSample->Initialize(InVideoFrame, NdiColorSettings, SampleTime, SourceTimecode))
 	{
 		if (TextureSample->CustomConverter)
@@ -676,6 +685,32 @@ void FNDIMediaStreamPlayer::HandleMetaDataReceived(FNDIStreamReceiver* InReceive
 	}
 
 	ApplyNdiColorMetadata(InData);
+}
+
+void FNDIMediaStreamPlayer::HandleMetadataFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_metadata_frame_t& InMetadataFrame, const FTimespan& InTime)
+{
+	// The receiver can be shared with a timecode provider, which fetches metadata whether or not this player captures it.
+	if (InReceiver == nullptr || !bCaptureAncillary)
+	{
+		return;
+	}
+
+	const FFrameRate FrameRate = InReceiver->GetCurrentFrameRate();
+	const FTimecode Timecode = InReceiver->ConvertTimecode(InMetadataFrame.timecode);
+	const FTimespan SampleTime = EvaluationType == EMediaIOSampleEvaluationType::Timecode ? Timecode.ToTimespan(FrameRate) : InTime;
+
+	AddNdiMetadataSample(InMetadataFrame.p_data, SampleTime, Timecode, FrameRate);
+}
+
+void FNDIMediaStreamPlayer::AddNdiMetadataSample(const char* InData, const FTimespan& InTime, const FTimecode& InTimecode, const FFrameRate& InFrameRate)
+{
+	const TSharedRef<FMediaIOCoreBinarySampleBase> Sample = MetadataSamplePool->AcquireShared();
+
+	// The terminator is not part of the payload.
+	if (Sample->Initialize(reinterpret_cast<const uint8*>(InData), FCStringAnsi::Strlen(InData), InTime, InFrameRate, InTimecode))
+	{
+		AddMetadataSample(Sample);
+	}
 }
 
 void FNDIMediaStreamPlayer::ApplyNdiColorMetadata(const FString& InData)

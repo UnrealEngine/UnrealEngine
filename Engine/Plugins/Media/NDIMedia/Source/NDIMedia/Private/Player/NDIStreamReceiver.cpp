@@ -314,6 +314,7 @@ int32 FNDIStreamReceiver::GetAudioChannels()
 
 void FNDIStreamReceiver::SetSyncTimecodeToSource(bool bInSyncTimecodeToSource)
 {
+	FScopeLock Lock(&TimecodeSyncContext);
 	bSyncTimecodeToSource = bInSyncTimecodeToSource;
 }
 
@@ -365,9 +366,12 @@ void FNDIStreamReceiver::Shutdown()
 
 	SourceSettings = FNDISourceSettings();
 	PerformanceData = FNDIMediaReceiverPerformanceData();
-	FrameRate = FFrameRate(60, 1);
+	{
+		FScopeLock Lock(&TimecodeSyncContext);
+		FrameRate = FFrameRate(60, 1);
+	}
 	Resolution = FIntPoint(0, 0);
-	Timecode = FTimecode(0, FrameRate, true, true);
+	Timecode = FTimecode(0, FFrameRate(60, 1), true, true);
 }
 
 bool FNDIStreamReceiver::FetchVideo(const FTimespan& InTime)
@@ -410,27 +414,16 @@ bool FNDIStreamReceiver::FetchVideo(const FTimespan& InTime)
 		SetIsCurrentlyConnected(/*bInConnected*/ true);
 
 		// Update the Framerate, if it has changed
-		FrameRate.Numerator = VideoFrame.frame_rate_N;
-		FrameRate.Denominator = VideoFrame.frame_rate_D;
+		{
+			FScopeLock FrameRateLock(&TimecodeSyncContext);
+			FrameRate = FFrameRate(VideoFrame.frame_rate_N, VideoFrame.frame_rate_D);
+		}
 
 		// Update the Resolution
 		Resolution.X = VideoFrame.xres;
 		Resolution.Y = VideoFrame.yres;
 
-		if (bSyncTimecodeToSource)
-		{
-			// Update the timecode from the current 'SourceTime' value
-			int64_t SourceTime = VideoFrame.timecode % 864000000000; // Modulo the number of 100ns intervals in 24 hours
-			Timecode = UE::NDIStreamReceiver::Private::ToTimecode(SourceTime, FrameRate);
-		}
-		else
-		{
-			// Update the timecode from the current 'SystemTime' value
-			int64_t SystemTime = FDateTime::Now().GetTimeOfDay().GetTicks();
-			Timecode = UE::NDIStreamReceiver::Private::ToTimecode(SystemTime, FrameRate);
-			// todo: (validate) use provided engine time.
-			//Timecode = UE::NDIStreamReceiver::Private::ToTimecode(InTime, FrameRate);
-		}
+		Timecode = ConvertTimecode(VideoFrame.timecode);
 
 		// Redraw if:
 		// - timestamp is undefined, or
@@ -645,8 +638,32 @@ const FTimecode& FNDIStreamReceiver::GetCurrentTimecode() const
 	return Timecode;
 }
 
-const FFrameRate& FNDIStreamReceiver::GetCurrentFrameRate() const
+FTimecode FNDIStreamReceiver::ConvertTimecode(int64 InNdiTimecode) const
 {
+	FFrameRate CurrentFrameRate;
+	bool bSyncToSource = false;
+	{
+		FScopeLock Lock(&TimecodeSyncContext);
+		CurrentFrameRate = FrameRate;
+		bSyncToSource = bSyncTimecodeToSource;
+	}
+
+	if (bSyncToSource)
+	{
+		// Update the timecode from the current 'SourceTime' value
+		int64_t SourceTime = InNdiTimecode % 864000000000; // Modulo the number of 100ns intervals in 24 hours
+		return UE::NDIStreamReceiver::Private::ToTimecode(SourceTime, CurrentFrameRate);
+	}
+
+	// Update the timecode from the current 'SystemTime' value
+	// todo: (validate) use provided engine time.
+	int64_t SystemTime = FDateTime::Now().GetTimeOfDay().GetTicks();
+	return UE::NDIStreamReceiver::Private::ToTimecode(SystemTime, CurrentFrameRate);
+}
+
+FFrameRate FNDIStreamReceiver::GetCurrentFrameRate() const
+{
+	FScopeLock Lock(&TimecodeSyncContext);
 	return FrameRate;
 }
 
