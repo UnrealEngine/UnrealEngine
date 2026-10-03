@@ -286,7 +286,7 @@ namespace UnrealToolbox
 			_cleanupEvent = new AsyncEvent();
 			_cleanupTask = new BackgroundTask(CleanupAsync);
 			_requestCleanup = requestCleanup ?? _cleanupEvent.Set;
-			_stateWriter = stateWriter ?? ((file, data, cancellationToken) => FileTransaction.WriteAllBytesAsync(file, data, cancellationToken));
+			_stateWriter = stateWriter ?? ((file, data, cancellationToken) => WriteStateFileAsync(file, data, _logger, cancellationToken));
 			_msiCommandRunner = msiCommandRunner ?? RunMsiCommandAsync;
 			if (msiPackageIdentityReader != null)
 			{

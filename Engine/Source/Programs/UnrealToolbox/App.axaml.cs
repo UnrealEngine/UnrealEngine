@@ -284,6 +284,26 @@ namespace UnrealToolbox
 			_errorIcon = (WindowIcon)Resources["StatusError"]!;
 			TrayIcon.GetIcons(this)![0].ToolTipText = TrayIconToolTipTitle;
 
+			try
+			{
+				StartCatalogServices();
+			}
+			catch (ZeroFilledCatalogException exception)
+			{
+				_catalogRecoveryFile = exception.File;
+				TrayIcon.GetIcons(this)![0].IsVisible = false;
+				_logger.LogWarning("The saved tool catalog contains only zero bytes. Waiting for recovery confirmation");
+			}
+
+			_settingsThreadStop = new ManualResetEvent(false);
+			_settingsThread = new Thread(WaitForEvents);
+			_settingsThread.Start();
+		}
+
+		void StartCatalogServices()
+		{
+			// Load persisted state before starting plugins or background cleanup.
+			ToolCatalog toolCatalog = _serviceProvider.GetRequiredService<ToolCatalog>();
 			ToolExtensionCatalog toolExtensionCatalog = _serviceProvider.GetRequiredService<ToolExtensionCatalog>();
 			toolExtensionCatalog.Start();
 
@@ -291,7 +311,6 @@ namespace UnrealToolbox
 			UpdateMenu();
 			UpdateStatusMainThread();
 
-			ToolCatalog toolCatalog = _serviceProvider.GetRequiredService<ToolCatalog>();
 			toolCatalog.OnItemsChanged += UpdateMenu;
 			toolCatalog.StartupTraceParent = _startupTrace;
 			toolCatalog.Start();
@@ -308,10 +327,6 @@ namespace UnrealToolbox
 				selfUpdateService.OnUpdateReady += UpdateReady;
 				selfUpdateService.Start();
 			}
-
-			_settingsThreadStop = new ManualResetEvent(false);
-			_settingsThread = new Thread(WaitForEvents);
-			_settingsThread.Start();
 
 			RegisterProtocolHandlers();
 			RegisterToolUpdateCli();
@@ -551,34 +566,42 @@ namespace UnrealToolbox
 			for (; ; )
 			{
 				int index = WaitHandle.WaitAny(handleArray);
-				if (index == 0)
-				{
-					Dispatcher.UIThread.Post(() => CloseMainThread());
-				}
-				else if (index == 1)
-				{
-					Dispatcher.UIThread.Post(() => RefreshPlugins());
-				}
-				else if (index == 2)
-				{
-					Dispatcher.UIThread.Post(() => OpenSettings());
-				}
-				else if (index == 3)
-				{
-					Dispatcher.UIThread.Post(() => ExecuteCommands());
-				}
-				else if (index == toolsEventIndex)
-				{
-					Dispatcher.UIThread.Post(() => OpenToolboxPage(ToolboxPage.Tools));
-				}
-				else if (index == toolsUgsEventIndex)
-				{
-					Dispatcher.UIThread.Post(() => OpenToolsForUgs());
-				}
-				else if (index == stopIndex)
+				if (index == stopIndex)
 				{
 					break;
 				}
+				Dispatcher.UIThread.Post(() =>
+				{
+					if (_catalogRecoveryFile != null)
+					{
+						_catalogRecoveryWindow?.HandleEvent(closeRequested: index == 0, eventToReplay: (EventWaitHandle)handleArray[index]);
+						return;
+					}
+					if (index == 0)
+					{
+						CloseMainThread();
+					}
+					else if (index == 1)
+					{
+						RefreshPlugins();
+					}
+					else if (index == 2)
+					{
+						OpenSettings();
+					}
+					else if (index == 3)
+					{
+						ExecuteCommands();
+					}
+					else if (index == toolsEventIndex)
+					{
+						OpenToolboxPage(ToolboxPage.Tools);
+					}
+					else if (index == toolsUgsEventIndex)
+					{
+						OpenToolsForUgs();
+					}
+				});
 			}
 		}
 

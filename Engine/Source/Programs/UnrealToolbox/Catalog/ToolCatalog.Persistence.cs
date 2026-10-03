@@ -67,6 +67,11 @@ namespace UnrealToolbox
 				return items;
 			}
 
+			if (IsZeroFilledState(data))
+			{
+				throw new ZeroFilledCatalogException(_configFile);
+			}
+
 			JsonState? state;
 			try
 			{
@@ -461,13 +466,7 @@ namespace UnrealToolbox
 		void SaveState()
 		{
 			byte[] data = GetStateData();
-
-			DirectoryReference.CreateDirectory(_configFile.Directory);
-			using (FileTransactionStream stream = FileTransaction.OpenWrite(_configFile))
-			{
-				stream.Write(data);
-				stream.CompleteTransaction();
-			}
+			WriteStateFileAsync(_configFile, data, _logger, CancellationToken.None).GetAwaiter().GetResult();
 		}
 
 		async Task SaveStateContentsAsync(CancellationToken cancellationToken, Item? recoveryItem = null, ItemState? recoveredState = null)
@@ -481,13 +480,7 @@ namespace UnrealToolbox
 		void SaveState(JsonState state)
 		{
 			byte[] data = JsonSerializer.SerializeToUtf8Bytes(state, s_jsonSerializerOptions);
-
-			DirectoryReference.CreateDirectory(_configFile.Directory);
-			using (FileTransactionStream stream = FileTransaction.OpenWrite(_configFile))
-			{
-				stream.Write(data);
-				stream.CompleteTransaction();
-			}
+			WriteStateFileAsync(_configFile, data, _logger, CancellationToken.None).GetAwaiter().GetResult();
 		}
 	}
 }
