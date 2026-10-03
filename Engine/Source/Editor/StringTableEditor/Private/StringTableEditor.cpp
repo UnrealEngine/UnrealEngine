@@ -2,6 +2,7 @@
 
 #include "StringTableEditor.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "EditorDirectories.h"
@@ -18,6 +19,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Text/STextBlock.h"
@@ -33,6 +35,9 @@ const FName FStringTableEditor::StringTableKeyColumnId("Key");
 const FName FStringTableEditor::StringTableSourceStringColumnId("SourceString");
 const FName FStringTableEditor::StringTableDevNotesColumnId("DevNotes");
 const FName FStringTableEditor::StringTableDeleteColumnId("Delete");
+
+static const TCHAR* GWordWrapConfigSection = TEXT("StringTableEditor");
+static const TCHAR* GWordWrapConfigKey = TEXT("bWordWrapEnabled");
 
 class SStringTableEntryRow : public SMultiColumnTableRow<TSharedRef<FStringTableEditor::FCachedStringTableEntry>>
 {
@@ -71,6 +76,7 @@ public:
 				[
 					SNew(SMultiLineEditableTextBox)
 					.Text(FText::FromString(CachedStringTableEntry->SourceString))
+					.AutoWrapText(OwnerEditor, &FStringTableEditor::IsWordWrapEnabled)
 					.ModiferKeyForNewLine(EModifierKey::Shift)
 					.OnTextCommitted(this, &SStringTableEntryRow::OnSourceStringCommitted)
 				];
@@ -82,6 +88,7 @@ public:
 				[
 					SNew(SMultiLineEditableTextBox)
 					.Text(FText::FromString(CachedStringTableEntry->DevNotes))
+					.AutoWrapText(OwnerEditor, &FStringTableEditor::IsWordWrapEnabled)
 					.ModiferKeyForNewLine(EModifierKey::Shift)
 					.OnTextCommitted(this, &SStringTableEntryRow::OnDevNotesCommitted)
 				];
@@ -206,6 +213,8 @@ void FStringTableEditor::HandlePostChange(const FString& NewSelection)
 
 void FStringTableEditor::InitStringTableEditor(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, UStringTable* StringTable)
 {
+	GConfig->GetBool(GWordWrapConfigSection, GWordWrapConfigKey, bWordWrapEnabled, GEditorPerProjectIni);
+
 	TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_StringTableEditor_Layout_v2")
 	->AddArea
 	(
@@ -336,6 +345,23 @@ TSharedRef<SDockTab> FStringTableEditor::SpawnTab_StringTable(const FSpawnTabArg
 						.ForegroundColor(FLinearColor::White)
 						.ContentPadding(FMargin(6, 2))
 					]
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(8, 2, 2, 2)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SCheckBox)
+						.Type(ESlateCheckBoxType::CheckBox)
+						.IsChecked(this, &FStringTableEditor::IsWordWrapChecked)
+						.OnCheckStateChanged(this, &FStringTableEditor::OnWordWrapCheckStateChanged)
+						.ToolTipText(LOCTEXT("WordWrapTooltip", "Wrap source string and developer notes to the column width"))
+						.Content()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("WordWrapLabel", "Wrap"))
+						]
+					]
 				]
 			]
 
@@ -434,6 +460,7 @@ TSharedRef<SDockTab> FStringTableEditor::SpawnTab_StringTable(const FSpawnTabArg
 					[
 						SAssignNew(SourceStringEditableTextBox, SMultiLineEditableTextBox)
 						.ModiferKeyForNewLine(EModifierKey::Shift)
+						.AutoWrapText(this, &FStringTableEditor::IsWordWrapEnabled)
 						.OnTextCommitted(this, &FStringTableEditor::OnSourceStringCommitted)
 					]
 
@@ -452,6 +479,7 @@ TSharedRef<SDockTab> FStringTableEditor::SpawnTab_StringTable(const FSpawnTabArg
 					[
 						SAssignNew(DevNotesEditableTextBox, SMultiLineEditableTextBox)
 						.ModiferKeyForNewLine(EModifierKey::Shift)
+						.AutoWrapText(this, &FStringTableEditor::IsWordWrapEnabled)
 						.OnTextCommitted(this, &FStringTableEditor::OnSourceStringCommitted)
 					]
 
@@ -761,6 +789,35 @@ FReply FStringTableEditor::OnExportToCSVClicked()
 	}
 
 	return FReply::Handled();
+}
+
+bool FStringTableEditor::IsWordWrapEnabled() const
+{
+	return bWordWrapEnabled;
+}
+
+ECheckBoxState FStringTableEditor::IsWordWrapChecked() const
+{
+	return bWordWrapEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void FStringTableEditor::OnWordWrapCheckStateChanged(ECheckBoxState InNewState)
+{
+	bWordWrapEnabled = (InNewState == ECheckBoxState::Checked);
+	GConfig->SetBool(GWordWrapConfigSection, GWordWrapConfigKey, bWordWrapEnabled, GEditorPerProjectIni);
+
+	if (StringTableEntriesListView.IsValid())
+	{
+		StringTableEntriesListView->RebuildList();
+	}
+	if (SourceStringEditableTextBox.IsValid())
+	{
+		SourceStringEditableTextBox->Invalidate(EInvalidateWidgetReason::Layout);
+	}
+	if (DevNotesEditableTextBox.IsValid())
+	{
+		DevNotesEditableTextBox->Invalidate(EInvalidateWidgetReason::Layout);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Types/SlateEnums.h"
 #include "Toolkits/IToolkitHost.h"
 #include "IStringTableEditor.h"
 #include "EditorUndoClient.h"
@@ -126,6 +127,15 @@ private:
 	/** Handler for the "Export to CSV" button */
 	FReply OnExportToCSVClicked();
 
+	/** Whether source string and developer notes cells wrap */
+	bool IsWordWrapEnabled() const;
+
+	/** Check state for the word wrap toggle button */
+	ECheckBoxState IsWordWrapChecked() const;
+
+	/** Handler for the word wrap toggle */
+	void OnWordWrapCheckStateChanged(ECheckBoxState InNewState);
+
 	/** Editable text for the namespace */
 	TSharedPtr<SEditableTextBox> NamespaceEditableTextBox;
 
@@ -171,4 +181,7 @@ private:
 
 	/**	The column ID for the delete column */
 	static const FName StringTableDeleteColumnId;
+
+	/** Whether source string and developer notes wrap in the table editor */
+	bool bWordWrapEnabled = false;
 };
