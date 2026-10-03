@@ -2551,6 +2551,38 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, const FRig
 		{
 			if (const URigVMPin* ModelPin = Graph->GetModel()->FindPin(InPin->GetName()))
 			{
+				if (ModelPin->GetDirection() == ERigVMPinDirection::Output)
+				{
+					if (InVariableToDrop.IsReadOnly() ||
+						ModelPin->IsExecuteContext() ||
+						!RigVMTypeUtils::AreCompatible(*ModelPin->GetCPPType(), ModelPin->GetCPPTypeObject(), InVariableToDrop.GetExtendedCPPType(), const_cast<UObject*>(InVariableToDrop.GetCPPTypeObject())))
+					{
+						return false;
+					}
+
+					URigVMController* Controller = Graph->GetController();
+					Controller->OpenUndoBracket(TEXT("Set Variable from Pin"));
+					const URigVMVariableNode* VariableNode = Controller->AddVariableNode(InVariableToDrop.GetName(), InVariableToDrop.GetExtendedCPPType().ToString(), const_cast<UObject*>(InVariableToDrop.GetCPPTypeObject()), false, FString(), InDropPosition + FVector2D(50.f, -34.f));
+					if (VariableNode == nullptr || !Controller->AddLink(ModelPin->GetPinPath(), VariableNode->FindPin(TEXT("Value"))->GetPinPath(), true))
+					{
+						Controller->CancelUndoBracket();
+						return false;
+					}
+
+					// A setter off the execution chain never runs, so append it when the source node's chain ends there.
+					// Events and function entries start the chain from an output execute pin, so accept any non-input one.
+					const URigVMPin* SourceExecutePin = ModelPin->GetNode()->FindExecutePin();
+					const URigVMPin* SetterExecutePin = VariableNode->FindExecutePin();
+					if (SourceExecutePin && SetterExecutePin &&
+						SourceExecutePin->GetDirection() != ERigVMPinDirection::Input &&
+						SourceExecutePin->GetTargetLinks().IsEmpty())
+					{
+						Controller->AddLink(SourceExecutePin->GetPinPath(), SetterExecutePin->GetPinPath(), true);
+					}
+					Controller->CloseUndoBracket();
+					return true;
+				}
+
 				if (ModelPin->CanBeBoundToVariable(InVariableToDrop))
 				{
 					const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
