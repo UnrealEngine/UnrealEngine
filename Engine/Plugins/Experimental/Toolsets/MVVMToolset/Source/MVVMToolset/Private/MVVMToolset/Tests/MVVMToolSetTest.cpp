@@ -5,11 +5,13 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
 #include "Editor.h"
+#include "GameFramework/Actor.h"
 #include "MVVMBlueprintViewBinding.h"
 #include "MVVMTestFlags.h"
 #include "MVVMTestFixtures.h"
 #include "MVVMToolset/MVVMToolset.h"
 #include "ScopedTransaction.h"
+#include "Serialization/ObjectWriter.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
 
@@ -663,6 +665,487 @@ void FMVVMTest_WorkingPath::Define()
 		TestTrue(TEXT("RenderOpacity is a bindable property"), Properties.Contains(TEXT("RenderOpacity")));
 	});
 
+	// ---- ListClassBindableFields ----
+
+	It("ListClassBindableFields matches the fixture ViewModel's known fields exactly", [this]()
+	{
+		FMVVMBindableFieldListResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListClassBindableFields(UMVVMTestBindableFieldsViewModel::StaticClass(), nullptr);
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+
+		auto FindField = [&Result](const TCHAR* FieldName) -> const FMVVMBindableFieldDescription*
+		{
+			return Result.Fields.FindByPredicate([FieldName](const FMVVMBindableFieldDescription& Field)
+			{
+				return Field.FieldName == FieldName;
+			});
+		};
+
+		// UMVVMViewModelBase/UObject may also contribute inherited bindable fields (GetAvailableBindings
+		// iterates with IncludeSuper) -- this test only asserts the fixture's own three fields match exactly,
+		// rather than asserting Fields.Num() == 3.
+		const FMVVMBindableFieldDescription* PlainFloatField = FindField(TEXT("PlainFloat"));
+		if (TestNotNull(TEXT("PlainFloat found"), PlainFloatField))
+		{
+			TestEqual(TEXT("PlainFloat type"), PlainFloatField->FieldType, FString(TEXT("float")));
+			TestTrue(TEXT("PlainFloat is readable"), PlainFloatField->bIsReadable);
+			TestTrue(TEXT("PlainFloat is writable"), PlainFloatField->bIsWritable);
+			TestFalse(TEXT("PlainFloat has no notify"), PlainFloatField->bHasNotify);
+			TestFalse(TEXT("PlainFloat is not private"), PlainFloatField->bIsPrivate);
+			TestFalse(TEXT("PlainFloat is not protected"), PlainFloatField->bIsProtected);
+			TestTrue(TEXT("PlainFloat has no function argument type"), PlainFloatField->FunctionArgumentType.IsEmpty());
+			TestTrue(TEXT("PlainFloat has no function return type"), PlainFloatField->FunctionReturnType.IsEmpty());
+		}
+
+		const FMVVMBindableFieldDescription* NotifyTextField = FindField(TEXT("NotifyText"));
+		if (TestNotNull(TEXT("NotifyText found"), NotifyTextField))
+		{
+			TestEqual(TEXT("NotifyText type"), NotifyTextField->FieldType, FString(TEXT("FText")));
+			TestTrue(TEXT("NotifyText is readable"), NotifyTextField->bIsReadable);
+			TestTrue(TEXT("NotifyText is writable"), NotifyTextField->bIsWritable);
+			TestTrue(TEXT("NotifyText has notify"), NotifyTextField->bHasNotify);
+		}
+
+		const FMVVMBindableFieldDescription* WriteOnlyBoolField = FindField(TEXT("SetWriteOnlyBool"));
+		if (TestNotNull(TEXT("SetWriteOnlyBool found"), WriteOnlyBoolField))
+		{
+			TestEqual(TEXT("SetWriteOnlyBool type"), WriteOnlyBoolField->FieldType, FString(TEXT("bool")));
+			TestFalse(TEXT("SetWriteOnlyBool is not readable"), WriteOnlyBoolField->bIsReadable);
+			TestTrue(TEXT("SetWriteOnlyBool is writable"), WriteOnlyBoolField->bIsWritable);
+			TestFalse(TEXT("SetWriteOnlyBool has no notify"), WriteOnlyBoolField->bHasNotify);
+			TestEqual(TEXT("SetWriteOnlyBool function argument type"), WriteOnlyBoolField->FunctionArgumentType, FString(TEXT("bool")));
+			TestTrue(TEXT("SetWriteOnlyBool has no function return type"), WriteOnlyBoolField->FunctionReturnType.IsEmpty());
+		}
+
+		TestEqual(TEXT("AvailableFieldCount matches Fields.Num()"), Result.AvailableFieldCount, Result.Fields.Num());
+	});
+
+	It("ListClassBindableFields does not crash on a non-MVVM-relevant class", [this]()
+	{
+		FMVVMBindableFieldListResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListClassBindableFields(AActor::StaticClass(), nullptr);
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+
+		for (const FMVVMBindableFieldDescription& Field : Result.Fields)
+		{
+			TestFalse(FString::Printf(TEXT("%s has no notify (AActor has no INotifyFieldValueChanged)"), *Field.FieldName), Field.bHasNotify);
+		}
+	});
+
+	It("ListClassBindableFields reports bIsPrivate/bIsProtected on native access-restricted fields visible to a full-access AccessorClass", [this]()
+	{
+		// Self-accessor grants full access, so the private/protected fields show up here too.
+		FMVVMBindableFieldListResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListClassBindableFields(UMVVMTestBindableFieldsViewModel::StaticClass(), UMVVMTestBindableFieldsViewModel::StaticClass());
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+
+		auto FindField = [&Result](const TCHAR* FieldName) -> const FMVVMBindableFieldDescription*
+		{
+			return Result.Fields.FindByPredicate([FieldName](const FMVVMBindableFieldDescription& Field)
+			{
+				return Field.FieldName == FieldName;
+			});
+		};
+
+		const FMVVMBindableFieldDescription* PrivateField = FindField(TEXT("PrivateFloat"));
+		if (TestNotNull(TEXT("PrivateFloat found"), PrivateField))
+		{
+			TestTrue(TEXT("PrivateFloat is private"), PrivateField->bIsPrivate);
+			TestFalse(TEXT("PrivateFloat is not protected"), PrivateField->bIsProtected);
+		}
+
+		const FMVVMBindableFieldDescription* ProtectedField = FindField(TEXT("ProtectedFloat"));
+		if (TestNotNull(TEXT("ProtectedFloat found"), ProtectedField))
+		{
+			TestFalse(TEXT("ProtectedFloat is not private"), ProtectedField->bIsPrivate);
+			TestTrue(TEXT("ProtectedFloat is protected"), ProtectedField->bIsProtected);
+		}
+	});
+
+	// ---- ListPropertyPathBindableFields ----
+
+	It("ListPropertyPathBindableFields resolves a plain widget property path", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		UWidget* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		WidgetBlueprint->WidgetTree->RootWidget = Img;
+
+		FMVVMBindableFieldListResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, Img, TEXT("RenderOpacity"));
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+
+		TestEqual(TEXT("Exactly one field resolved"), Result.Fields.Num(), 1);
+		if (Result.Fields.Num() == 1)
+		{
+			const FMVVMBindableFieldDescription& Field = Result.Fields[0];
+			TestEqual(TEXT("Field name"), Field.FieldName, FString(TEXT("RenderOpacity")));
+			TestEqual(TEXT("Field type"), Field.FieldType, FString(TEXT("float")));
+			TestTrue(TEXT("RenderOpacity is readable"), Field.bIsReadable);
+			TestTrue(TEXT("RenderOpacity is writable"), Field.bIsWritable);
+			TestFalse(TEXT("RenderOpacity has no notify"), Field.bHasNotify);
+			TestFalse(TEXT("RenderOpacity is not private"), Field.bIsPrivate);
+			// RenderOpacity really is protected: in Widget.h.
+			TestTrue(TEXT("RenderOpacity is protected"), Field.bIsProtected);
+			TestTrue(TEXT("RenderOpacity has no function argument type"), Field.FunctionArgumentType.IsEmpty());
+			TestTrue(TEXT("RenderOpacity has no function return type"), Field.FunctionReturnType.IsEmpty());
+		}
+		TestEqual(TEXT("AvailableFieldCount matches Fields.Num()"), Result.AvailableFieldCount, Result.Fields.Num());
+	});
+
+	It("ListPropertyPathBindableFields resolves a struct-nested property path and still populates FieldType", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		// "ColorAndOpacity.R" resolves through UImage::ColorAndOpacity (an FLinearColor-typed FStructProperty)
+		// into FLinearColor's own reflected "R" float property -- a genuine, reachable multi-segment path into
+		// a struct, per UE::MVVM::Private::FindFieldChainFromPath's own struct-descent branch (walks into
+		// FStructProperty::Struct for a non-leaf segment). The leaf field's GetOwner() is FLinearColor's
+		// UScriptStruct, not a UClass, which is exactly the shape that used to silently lose FieldType.
+		UWidget* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		WidgetBlueprint->WidgetTree->RootWidget = Img;
+
+		FMVVMBindableFieldListResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, Img, TEXT("ColorAndOpacity.R"));
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+
+		TestEqual(TEXT("Exactly one field resolved"), Result.Fields.Num(), 1);
+		if (Result.Fields.Num() == 1)
+		{
+			const FMVVMBindableFieldDescription& Field = Result.Fields[0];
+			TestEqual(TEXT("Field name"), Field.FieldName, FString(TEXT("R")));
+			TestEqual(TEXT("Struct-nested leaf's FieldType is populated"), Field.FieldType, FString(TEXT("float")));
+			TestTrue(TEXT("R is readable"), Field.bIsReadable);
+			TestTrue(TEXT("R is writable"), Field.bIsWritable);
+		}
+	});
+
+	It("ListPropertyPathBindableFields resolves a function-backed setter field", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		// UWidget::SetVisibility is a genuine setter-only function-backed field (single argument, void
+		// return, no matching zero-arg "SetVisibility" property) reachable from the standard widget fixture,
+		// without needing Phase 1's UMVVMTestBindableFieldsViewModel class-based fixture.
+		UWidget* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		WidgetBlueprint->WidgetTree->RootWidget = Img;
+
+		FMVVMBindableFieldListResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, Img, TEXT("SetVisibility"));
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+
+		TestEqual(TEXT("Exactly one field resolved"), Result.Fields.Num(), 1);
+		if (Result.Fields.Num() == 1)
+		{
+			const FMVVMBindableFieldDescription& Field = Result.Fields[0];
+			TestEqual(TEXT("Field name"), Field.FieldName, FString(TEXT("SetVisibility")));
+			TestFalse(TEXT("SetVisibility is not readable"), Field.bIsReadable);
+			TestTrue(TEXT("SetVisibility is writable"), Field.bIsWritable);
+			TestFalse(TEXT("SetVisibility has no function argument type"), Field.FunctionArgumentType.IsEmpty());
+			TestTrue(TEXT("SetVisibility has no function return type (void setter)"), Field.FunctionReturnType.IsEmpty());
+		}
+	});
+
+	It("ListPropertyPathBindableFields resolves a Blueprint-generated ViewModel property path", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint or ViewModel]"));
+			return;
+		}
+
+		// Regression coverage: FMVVMBlueprintPropertyPath::GetFields(SelfContext) can silently return a
+		// null-property leaf field for a Blueprint-generated class member (e.g. this Blueprint ViewModel's
+		// "Health" property, added via AddViewModelProperty) on a freshly-resolved, not-yet-stored path --
+		// GetCompleteFields(WidgetBlueprint) is the mechanism proven correct for this case (see
+		// ListPropertyPathBindableFields's own implementation comment). Context here is the ViewModel's
+		// registered UClass, matching CreateViewBinding's own ViewModel-as-UClass context contract.
+		FMVVMBindableFieldListResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, ViewModel->SkeletonGeneratedClass, TEXT("Health"));
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+
+		TestEqual(TEXT("Exactly one field resolved"), Result.Fields.Num(), 1);
+		if (Result.Fields.Num() == 1)
+		{
+			const FMVVMBindableFieldDescription& Field = Result.Fields[0];
+			TestEqual(TEXT("Field name"), Field.FieldName, FString(TEXT("Health")));
+			TestEqual(TEXT("Field type"), Field.FieldType, FString(TEXT("float")));
+			TestTrue(TEXT("Health is readable"), Field.bIsReadable);
+			TestTrue(TEXT("Health is writable"), Field.bIsWritable);
+			TestTrue(TEXT("Health has notify (AddViewModelProperty always tags FieldNotify)"), Field.bHasNotify);
+		}
+	});
+
+	It("ListPropertyPathBindableFields returns an empty, non-error result for an unresolvable path", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		FMVVMBindableFieldListResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, nullptr, TEXT("__NoSuchProperty"));
+		});
+		TestTrue(TEXT("Unresolvable path raises no error"), Handler->GetException().IsEmpty());
+		TestEqual(TEXT("No fields for unresolvable path"), Result.Fields.Num(), 0);
+		TestEqual(TEXT("AvailableFieldCount is zero for unresolvable path"), Result.AvailableFieldCount, 0);
+		TestFalse(TEXT("ErrorMessage carries the resolution failure reason"), Result.ErrorMessage.IsEmpty());
+	});
+
+	It("ListPropertyPathBindableFields reports bIsPrivate and bIsProtected for native access-restricted fields", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		// No accessor gating here, so both resolve regardless.
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, UMVVMTestBindableFieldsViewModel::StaticClass());
+
+		FMVVMBindableFieldListResult PrivateResult;
+		Handler->CaptureErrorsIn([&]()
+		{
+			PrivateResult = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("PrivateFloat"));
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+		TestEqual(TEXT("PrivateFloat resolved"), PrivateResult.Fields.Num(), 1);
+		if (PrivateResult.Fields.Num() == 1)
+		{
+			TestTrue(TEXT("PrivateFloat is private"), PrivateResult.Fields[0].bIsPrivate);
+			TestFalse(TEXT("PrivateFloat is not protected"), PrivateResult.Fields[0].bIsProtected);
+		}
+
+		FMVVMBindableFieldListResult ProtectedResult;
+		Handler->CaptureErrorsIn([&]()
+		{
+			ProtectedResult = UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("ProtectedFloat"));
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+		TestEqual(TEXT("ProtectedFloat resolved"), ProtectedResult.Fields.Num(), 1);
+		if (ProtectedResult.Fields.Num() == 1)
+		{
+			TestFalse(TEXT("ProtectedFloat is not private"), ProtectedResult.Fields[0].bIsPrivate);
+			TestTrue(TEXT("ProtectedFloat is protected"), ProtectedResult.Fields[0].bIsProtected);
+		}
+	});
+
+	// ---- ListBindingConversionOptions ----
+
+	It("ListBindingConversionOptions finds only type-matching, allowlisted conversion functions", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		// PlainFloat (float) -> NotifyText (FText) requires a real, allowlisted conversion function (e.g.
+		// UKismetTextLibrary::Conv_DoubleToText, a BlueprintFunctionLibrary function -- allowlisted per this
+		// project's actual DefaultModelViewViewModel.ini ConversionFunctionFilter=AllowedList).
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, UMVVMTestBindableFieldsViewModel::StaticClass());
+
+		FMVVMBindingConversionResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListBindingConversionOptions(
+				WidgetBlueprint,
+				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("PlainFloat"),
+				UMVVMTestBindableFieldsViewModel::StaticClass(), TEXT("NotifyText"));
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+
+		TestTrue(TEXT("At least one allowlisted float-to-FText conversion option found"), Result.ConversionOptions.Num() > 0);
+		bool bFoundAtLeastOneFunctionBackedOption = false;
+		for (const FMVVMConversionOptionDescription& Option : Result.ConversionOptions)
+		{
+			TestFalse(TEXT("Option has a name"), Option.Name.IsEmpty());
+			TestFalse(TEXT("Option has a display name"), Option.DisplayName.IsEmpty());
+			if (Option.bIsFunction)
+			{
+				bFoundAtLeastOneFunctionBackedOption = true;
+				// Verifies type-match exclusivity, not just non-emptiness: GetConversionFunctions filters via
+				// ArePropertiesCompatible (not exact type equality), so a widening-compatible argument type
+				// (e.g. "double" for a "float" source) is a real, valid match -- not exact-type equality --
+				// while the return type must still land on the destination's own exact type (FText), since
+				// nothing else could serve as this destination's value. A mismatched, non-numeric argument
+				// type (e.g. "FText" or "bool") or a non-FText return type leaking through would mean the
+				// type filter isn't actually being applied.
+				TestTrue(FString::Printf(TEXT("Function-backed option's expected argument type ('%s') is numeric-compatible with the float source"), *Option.ExpectedArgumentType),
+					Option.ExpectedArgumentType == TEXT("float") || Option.ExpectedArgumentType == TEXT("double") || Option.ExpectedArgumentType == TEXT("int32") || Option.ExpectedArgumentType == TEXT("int64"));
+				TestEqual(TEXT("Function-backed option's expected return type matches the FText destination"), Option.ExpectedReturnType, FString(TEXT("FText")));
+			}
+		}
+		TestTrue(TEXT("At least one function-backed option was found to type-check"), bFoundAtLeastOneFunctionBackedOption);
+		TestEqual(TEXT("AvailableConversionOptionCount matches ConversionOptions.Num()"), Result.AvailableConversionOptionCount, Result.ConversionOptions.Num());
+	});
+
+	It("ListBindingConversionOptions reports direct compatibility for matching float types", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_ConversionDirect_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Health"), TEXT("float"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		FMVVMBindingConversionResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListBindingConversionOptions(
+				WidgetBlueprint,
+				ViewModel->SkeletonGeneratedClass, TEXT("Health"),
+				ViewModel2->SkeletonGeneratedClass, TEXT("Health"));
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+
+		// bDirectlyCompatible is the dedicated "no conversion needed" signal (FR4) -- distinguishing this case
+		// from an unbridgeable pair does not require ConversionOptions to be empty. Per design Decision 5,
+		// ConversionOptions is always computed independently regardless of bDirectlyCompatible: float is
+		// implicitly convertible with several other numeric/text types, so real, allowlisted conversion
+		// functions genuinely exist for a float source/destination even though the pair already binds
+		// directly -- verified against this project's actual conversion function registry.
+		TestTrue(TEXT("float-to-float is directly compatible"), Result.bDirectlyCompatible);
+		TestTrue(TEXT("ConversionOptions is still independently computed, not skipped, when directly compatible"), Result.AvailableConversionOptionCount > 0);
+	});
+
+	It("ListBindingConversionOptions returns a default-constructed, non-error result for a function-backed leaf", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		// UWidget::SetVisibility is a genuine setter-only function-backed field (see the "ListPropertyPathBindableFields
+		// resolves a function-backed setter field" test above). CreateViewBinding's own mutating path
+		// (TryAutoConvertBinding) only extracts a comparable FProperty* when the leaf field IsProperty() -- it
+		// silently no-ops for a function-backed leaf, assigning no conversion function even with an explicit
+		// ConversionName. This tool must therefore treat a function-backed leaf as unresolvable for conversion
+		// purposes too (NFR4), not report options CreateViewBinding could never apply.
+		UWidget* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		WidgetBlueprint->WidgetTree->RootWidget = Img;
+
+		FMVVMBindingConversionResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListBindingConversionOptions(
+				WidgetBlueprint,
+				ViewModel->SkeletonGeneratedClass, TEXT("Health"),
+				Img, TEXT("SetVisibility"));
+		});
+		TestTrue(TEXT("Function-backed leaf raises no error -- this is a normal unresolvable outcome, not a caller mistake"), Handler->GetException().IsEmpty());
+		TestFalse(TEXT("bDirectlyCompatible defaults to false"), Result.bDirectlyCompatible);
+		TestEqual(TEXT("No conversion options for a function-backed leaf"), Result.ConversionOptions.Num(), 0);
+	});
+
+	// ---- Mutation safety (NFR1) ----
+
+	It("ListClassBindableFields, ListPropertyPathBindableFields, and ListBindingConversionOptions do not mutate the WidgetBlueprint or ViewModel", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		// FObjectWriter serializes an object's full UPROPERTY graph (the same mechanism the engine's own
+		// undo/diffing systems use to detect object mutation) -- a faithful, disk-I/O-free stand-in for
+		// "the asset's serialized state" that doesn't require a real package save.
+		auto SnapshotSerializedState = [](UObject* Object) -> TArray<uint8>
+		{
+			TArray<uint8> Bytes;
+			FObjectWriter Writer(Object, Bytes);
+			return Bytes;
+		};
+
+		const TArray<uint8> WidgetBlueprintBefore = SnapshotSerializedState(WidgetBlueprint);
+		const TArray<uint8> ViewModelBefore = SnapshotSerializedState(ViewModel);
+
+		Handler->CaptureErrorsIn([&]()
+		{
+			UMVVMToolset::ListClassBindableFields(ViewModel->SkeletonGeneratedClass, nullptr);
+			UMVVMToolset::ListPropertyPathBindableFields(WidgetBlueprint, ViewModel->SkeletonGeneratedClass, TEXT("Health"));
+			UMVVMToolset::ListBindingConversionOptions(
+				WidgetBlueprint,
+				ViewModel->SkeletonGeneratedClass, TEXT("Health"),
+				ViewModel->SkeletonGeneratedClass, TEXT("Health"));
+		});
+		TestTrue(TEXT("All three calls raised no error"), Handler->GetException().IsEmpty());
+
+		const TArray<uint8> WidgetBlueprintAfter = SnapshotSerializedState(WidgetBlueprint);
+		const TArray<uint8> ViewModelAfter = SnapshotSerializedState(ViewModel);
+
+		TestEqual(TEXT("WidgetBlueprint serialized byte count unchanged"), WidgetBlueprintAfter.Num(), WidgetBlueprintBefore.Num());
+		TestTrue(TEXT("WidgetBlueprint serialized state is byte-identical after all three calls"),
+			WidgetBlueprintAfter.Num() == WidgetBlueprintBefore.Num() &&
+			FMemory::Memcmp(WidgetBlueprintBefore.GetData(), WidgetBlueprintAfter.GetData(), WidgetBlueprintBefore.Num()) == 0);
+
+		TestEqual(TEXT("ViewModel serialized byte count unchanged"), ViewModelAfter.Num(), ViewModelBefore.Num());
+		TestTrue(TEXT("ViewModel serialized state is byte-identical after all three calls"),
+			ViewModelAfter.Num() == ViewModelBefore.Num() &&
+			FMemory::Memcmp(ViewModelBefore.GetData(), ViewModelAfter.GetData(), ViewModelBefore.Num()) == 0);
+	});
+
 	// ---- GetWidgetViewConfig / SetWidgetViewConfig ----
 
 	It("GetWidgetViewConfig returns defaults on a fresh widget", [this]()
@@ -1145,6 +1628,70 @@ void FMVVMTest_Errors::Define()
 		});
 		TestFalse(TEXT("Exception on null widget"), Handler->GetException().IsEmpty());
 		TestEqual(TEXT("Empty on null widget"), Properties.Num(), 0);
+	});
+
+	// ---- ListClassBindableFields errors ----
+
+	It("ListClassBindableFields with null TargetClass returns empty result", [this]()
+	{
+		FMVVMBindableFieldListResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListClassBindableFields(nullptr, nullptr);
+		});
+		TestFalse(TEXT("Exception on null TargetClass"), Handler->GetException().IsEmpty());
+		TestEqual(TEXT("Empty on null TargetClass"), Result.Fields.Num(), 0);
+	});
+
+	// ---- ListPropertyPathBindableFields errors ----
+
+	It("ListPropertyPathBindableFields with null widget blueprint returns empty result", [this]()
+	{
+		FMVVMBindableFieldListResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListPropertyPathBindableFields(nullptr, nullptr, TEXT("Health"));
+		});
+		TestFalse(TEXT("Exception on null widget blueprint"), Handler->GetException().IsEmpty());
+		TestEqual(TEXT("Empty on null widget blueprint"), Result.Fields.Num(), 0);
+		TestTrue(TEXT("ErrorMessage stays empty for a caller-mistake script error, not a normal resolution failure"), Result.ErrorMessage.IsEmpty());
+	});
+
+	// ---- ListBindingConversionOptions errors ----
+
+	It("ListBindingConversionOptions with null widget blueprint returns default-constructed result", [this]()
+	{
+		FMVVMBindingConversionResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListBindingConversionOptions(nullptr, nullptr, TEXT("Health"), nullptr, TEXT("Health"));
+		});
+		TestFalse(TEXT("Exception on null widget blueprint"), Handler->GetException().IsEmpty());
+		TestFalse(TEXT("bDirectlyCompatible defaults to false"), Result.bDirectlyCompatible);
+		TestEqual(TEXT("No conversion options on null widget blueprint"), Result.ConversionOptions.Num(), 0);
+	});
+
+	It("ListBindingConversionOptions with an unresolvable property path returns a default-constructed result and raises no error", [this]()
+	{
+		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_ConversionBadPath_%d"), TestCounter++);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
+		if (!IsValid(LocalWidgetBlueprint))
+		{
+			return;
+		}
+
+		FMVVMBindingConversionResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListBindingConversionOptions(
+				LocalWidgetBlueprint,
+				nullptr, TEXT("__NoSuchProperty"),
+				nullptr, TEXT("__NoSuchProperty"));
+		});
+		TestTrue(TEXT("Unresolvable path raises no error -- this is the fact the tool exists to report"), Handler->GetException().IsEmpty());
+		TestFalse(TEXT("bDirectlyCompatible defaults to false"), Result.bDirectlyCompatible);
+		TestEqual(TEXT("No conversion options for unresolvable path"), Result.ConversionOptions.Num(), 0);
 	});
 
 	// ---- GetWidgetViewConfig / SetWidgetViewConfig errors ----

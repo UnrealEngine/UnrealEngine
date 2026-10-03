@@ -22,6 +22,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "Templates/ValueOrError.h"
 #include "MVVMBlueprintViewEvent.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMBlueprintViewEvent.h"
@@ -30,6 +31,7 @@
 #include "MVVMViewModelBase.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "Types/MVVMAvailableBinding.h"
+#include "Types/MVVMFieldVariant.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -86,6 +88,119 @@ namespace
               Property.Pop();
           }
       }
+
+	// Resolves a property path's leaf field to a comparable FProperty*, for ArePropertiesCompatible/
+	// GetConversionFunctions.
+	const FProperty* ResolvePropertyForConversion(UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& Path)
+	{
+		if (!Path.IsValid())
+		{
+			return nullptr;
+		}
+
+		const TArray<UE::MVVM::FMVVMConstFieldVariant> Fields = Path.GetCompleteFields(WidgetBlueprint);
+		if (Fields.IsEmpty() || Fields.Last().IsEmpty())
+		{
+			return nullptr;
+		}
+
+		const UE::MVVM::FMVVMConstFieldVariant& LeafField = Fields.Last();
+		if (!LeafField.IsProperty())
+		{
+			return nullptr;
+		}
+
+		return LeafField.GetProperty();
+	}
+
+	// GetCPPType() alone drops container inner types (e.g. "TArray" instead of "TArray<int32>").
+	FString GetFullCPPTypeName(const FProperty* Property)
+	{
+		if (!Property)
+		{
+			return FString();
+		}
+
+		FString InnerType;
+		FString CppType = Property->GetCPPType(&InnerType);
+		if (InnerType.Len())
+		{
+			CppType.Append(InnerType);
+		}
+		return CppType;
+	}
+}
+
+FMVVMBindableFieldDescription UMVVMToolset::DescribeBindableField(const UE::MVVM::FMVVMConstFieldVariant& Field, bool bIsReadable, bool bIsWritable, bool bHasNotify)
+{
+	FMVVMBindableFieldDescription Description;
+	Description.FieldName = Field.GetName().ToString();
+	Description.bIsReadable = bIsReadable;
+	Description.bIsWritable = bIsWritable;
+	Description.bHasNotify = bHasNotify;
+
+	// Informational only -- doesn't gate what's returned.
+	if (Field.IsProperty())
+	{
+		if (const FProperty* Property = Field.GetProperty())
+		{
+			Description.bIsPrivate = Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPrivate);
+			Description.bIsProtected = Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierProtected);
+		}
+	}
+	else if (Field.IsFunction())
+	{
+		if (const UFunction* Function = Field.GetFunction())
+		{
+			Description.bIsPrivate = Function->HasAnyFunctionFlags(FUNC_Private);
+			Description.bIsProtected = Function->HasAnyFunctionFlags(FUNC_Protected);
+		}
+	}
+
+	// Prefers the readable (getter) side for function-backed fields with independently-typed getter/setter.
+	const TValueOrError<const FProperty*, FText> PropertyTypeResult = bIsReadable
+		? UE::MVVM::BindingHelper::TryGetPropertyTypeForSourceBinding(Field)
+		: UE::MVVM::BindingHelper::TryGetPropertyTypeForDestinationBinding(Field);
+	if (PropertyTypeResult.HasValue())
+	{
+		Description.FieldType = GetFullCPPTypeName(PropertyTypeResult.GetValue());
+	}
+
+	// Getters have no argument (FunctionArgumentType stays empty); setters return void (FunctionReturnType
+	// stays empty). Both stay empty for a plain property.
+	if (Field.IsFunction())
+	{
+		if (const FProperty* ArgumentProperty = UE::MVVM::BindingHelper::GetFirstArgumentProperty(Field.GetFunction()))
+		{
+			Description.FunctionArgumentType = GetFullCPPTypeName(ArgumentProperty);
+		}
+		if (const FProperty* ReturnProperty = UE::MVVM::BindingHelper::GetReturnProperty(Field.GetFunction()))
+		{
+			Description.FunctionReturnType = GetFullCPPTypeName(ReturnProperty);
+		}
+	}
+
+	return Description;
+}
+
+// Re-resolves Field via FindFieldByName, then delegates to the overload above. FieldName is kept from
+// the argument rather than the resolved field, so a resolution failure still reports the name looked up.
+FMVVMBindableFieldDescription UMVVMToolset::DescribeBindableField(UClass* OwningClass, FName FieldName, bool bIsReadable, bool bIsWritable, bool bHasNotify)
+{
+	if (OwningClass == nullptr)
+	{
+		FMVVMBindableFieldDescription Description;
+		Description.FieldName = FieldName.ToString();
+		Description.bIsReadable = bIsReadable;
+		Description.bIsWritable = bIsWritable;
+		Description.bHasNotify = bHasNotify;
+		return Description;
+	}
+
+	const UE::MVVM::FMVVMFieldVariant Field = UE::MVVM::BindingHelper::FindFieldByName(OwningClass, FMVVMBindingName(FieldName));
+	FMVVMBindableFieldDescription Description = DescribeBindableField(UE::MVVM::FMVVMConstFieldVariant(Field), bIsReadable, bIsWritable, bHasNotify);
+	Description.FieldName = FieldName.ToString();
+	return Description;
 }
 
 TArray<FName> UMVVMToolset::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
@@ -596,6 +711,93 @@ TArray<FString> UMVVMToolset::ListBindableWidgetProperties(UWidgetBlueprint* Wid
 	return Results;
 }
 
+FMVVMBindableFieldListResult UMVVMToolset::ListClassBindableFields(UClass* TargetClass, UClass* AccessorClass)
+{
+	if (TargetClass == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to list bindable fields. Invalid TargetClass."));
+		return FMVVMBindableFieldListResult();
+	}
+
+	// A class with no INotifyFieldValueChanged (e.g. AActor) isn't an error; GetAvailableBindings already
+	// reports bHasNotify = false for every field.
+	const TArray<FMVVMAvailableBinding> AvailableBindings = UMVVMSubsystem::GetAvailableBindings(TargetClass, AccessorClass);
+
+	FMVVMBindableFieldListResult Result;
+	Result.AvailableFieldCount = AvailableBindings.Num();
+
+	Result.Fields.Reserve(AvailableBindings.Num());
+	for (const FMVVMAvailableBinding& Binding : AvailableBindings)
+	{
+		Result.Fields.Add(DescribeBindableField(TargetClass, Binding.GetBindingName().ToName(), Binding.IsReadable(), Binding.IsWritable(), Binding.HasNotify()));
+	}
+	return Result;
+}
+
+FMVVMBindableFieldListResult UMVVMToolset::ListPropertyPathBindableFields(UWidgetBlueprint* WidgetBlueprint, UObject* Context, const FString& PropertyPath)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to list bindable fields. Invalid widget blueprint."));
+		return FMVVMBindableFieldListResult();
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to list bindable fields for widget '%s'. UMVVMEditorSubsystem not loaded."), *WidgetBlueprint->GetName()));
+		return FMVVMBindableFieldListResult();
+	}
+
+	FString Error;
+	const FMVVMBlueprintPropertyPath ResolvedPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, Context, PropertyPath, Error);
+	if (!Error.IsEmpty())
+	{
+		// An unresolved PropertyPath is a normal "not found" outcome, not a caller mistake -- return an
+		// empty, non-error result, but keep the reason.
+		FMVVMBindableFieldListResult Result;
+		Result.ErrorMessage = Error;
+		return Result;
+	}
+
+	// Uses GetCompleteFields, not GetFields -- see ResolvePropertyForConversion's comment above.
+	const TArray<UE::MVVM::FMVVMConstFieldVariant> ResolvedFields = ResolvedPath.GetCompleteFields(WidgetBlueprint);
+	if (ResolvedFields.IsEmpty() || ResolvedFields.Last().IsEmpty())
+	{
+		return FMVVMBindableFieldListResult();
+	}
+
+	const UE::MVVM::FMVVMConstFieldVariant& LeafField = ResolvedFields.Last();
+	// GetOwner() returns a UScriptStruct (not UClass) for a struct-nested leaf (e.g. "ColorAndOpacity.R");
+	// OwningClass legitimately stays null then. Only used for the notify-capable lookup below.
+	UClass* OwningClass = Cast<UClass>(LeafField.GetOwner());
+	const FName FieldName = LeafField.GetName();
+
+	// Readable/writable stand in for source/destination binding validity.
+	const bool bIsReadable = UE::MVVM::BindingHelper::TryGetPropertyTypeForSourceBinding(LeafField).HasValue();
+	const bool bIsWritable = UE::MVVM::BindingHelper::TryGetPropertyTypeForDestinationBinding(LeafField).HasValue();
+
+	// OwningClass is passed as both Container and Accessor, granting full access for this read-only lookup.
+	bool bHasNotify = false;
+	if (OwningClass != nullptr)
+	{
+		const FMVVMBindingName LeafBindingName(FieldName);
+		for (const FMVVMAvailableBinding& AvailableBinding : UMVVMSubsystem::GetAvailableBindings(OwningClass, OwningClass))
+		{
+			if (AvailableBinding.GetBindingName() == LeafBindingName)
+			{
+				bHasNotify = AvailableBinding.HasNotify();
+				break;
+			}
+		}
+	}
+
+	FMVVMBindableFieldListResult Result;
+	Result.Fields.Add(DescribeBindableField(LeafField, bIsReadable, bIsWritable, bHasNotify));
+	Result.AvailableFieldCount = Result.Fields.Num();
+	return Result;
+}
+
 FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, FName ConversionName)
 {
 	FString Error;
@@ -765,6 +967,79 @@ TArray<FMVVMViewConversionFunctionDescription> UMVVMToolset::ListConversionFunct
 		Description.ConversionNode = ConversionFunction.GetNode();
 	}
 	return Results;
+}
+
+FMVVMBindingConversionResult UMVVMToolset::ListBindingConversionOptions(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to list binding conversion options. Invalid widget blueprint."));
+		return FMVVMBindingConversionResult();
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to list binding conversion options for widget %s. UMVVMEditorSubsystem not loaded."), *WidgetBlueprint->GetName()));
+		return FMVVMBindingConversionResult();
+	}
+
+	FString Error;
+	const FMVVMBlueprintPropertyPath SourcePath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, Error);
+	const FMVVMBlueprintPropertyPath DestinationPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, Error);
+
+	// An unresolved or function-backed side isn't a caller mistake -- no script error is raised.
+	const FProperty* SourceProperty = ResolvePropertyForConversion(WidgetBlueprint, SourcePath);
+	const FProperty* DestinationProperty = ResolvePropertyForConversion(WidgetBlueprint, DestinationPath);
+	if (SourceProperty == nullptr || DestinationProperty == nullptr)
+	{
+		return FMVVMBindingConversionResult();
+	}
+
+	FMVVMBindingConversionResult Result;
+
+	// bDirectlyCompatible and ConversionOptions are always both computed independently of each other.
+	Result.bDirectlyCompatible = UE::MVVM::BindingHelper::ArePropertiesCompatible(SourceProperty, DestinationProperty);
+
+	const TArray<UE::MVVM::FConversionFunctionValue> ConversionFunctions = MVVMEditorSubsystem->GetConversionFunctions(WidgetBlueprint, SourceProperty, DestinationProperty);
+	Result.AvailableConversionOptionCount = ConversionFunctions.Num();
+
+	Result.ConversionOptions.Reserve(ConversionFunctions.Num());
+	for (const UE::MVVM::FConversionFunctionValue& ConversionFunction : ConversionFunctions)
+	{
+		FMVVMConversionOptionDescription& Description = Result.ConversionOptions.Emplace_GetRef();
+		Description.Name = ConversionFunction.GetName();
+		Description.DisplayName = ConversionFunction.GetDisplayName().ToString();
+		Description.Tooltip = ConversionFunction.GetTooltip().ToString();
+		Description.FunctionCategory = ConversionFunction.GetCategory().ToString();
+		Description.bIsFunction = ConversionFunction.IsFunction();
+
+		// Node-backed options (bIsFunction == false) have no FProperty-based pin type; left empty
+		// deliberately, not a gap.
+		if (Description.bIsFunction)
+		{
+			// Use the first argument actually compatible with SourceProperty -- a multi-arg function's
+			// first parameter isn't always the source-bound one.
+			const TValueOrError<TArray<const FProperty*>, FText> ArgumentsResult = UE::MVVM::BindingHelper::TryGetArgumentsForConversionFunction(ConversionFunction.GetFunction());
+			if (ArgumentsResult.HasValue())
+			{
+				for (const FProperty* ArgumentProperty : ArgumentsResult.GetValue())
+				{
+					if (UE::MVVM::BindingHelper::ArePropertiesCompatible(ArgumentProperty, SourceProperty))
+					{
+						Description.ExpectedArgumentType = GetFullCPPTypeName(ArgumentProperty);
+						break;
+					}
+				}
+			}
+			if (const FProperty* ReturnProperty = UE::MVVM::BindingHelper::GetReturnProperty(ConversionFunction.GetFunction()))
+			{
+				Description.ExpectedReturnType = GetFullCPPTypeName(ReturnProperty);
+			}
+		}
+	}
+
+	return Result;
 }
 
 TArray<FMVVMViewEventBindingDescription> UMVVMToolset::ListWidgetViewEventBindings(UWidgetBlueprint* WidgetBlueprint)

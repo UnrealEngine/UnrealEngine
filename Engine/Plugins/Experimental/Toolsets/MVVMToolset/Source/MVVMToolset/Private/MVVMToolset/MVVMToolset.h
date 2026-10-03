@@ -6,6 +6,7 @@
 #include "MVVMBlueprintView.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Types/MVVMConversionFunctionValue.h"
+#include "Types/MVVMFieldVariant.h"
 #include "UObject/UnrealType.h"
 
 #include "MVVMToolset.generated.h"
@@ -191,6 +192,114 @@ struct FMVVMViewConfig
 	bool bCreateViewWithoutBindings = false;
 };
 
+/* Describes a single field valid as an MVVM binding source or destination: its type and readable/writable/notify characteristics. */
+USTRUCT(BlueprintType)
+struct FMVVMBindableFieldDescription
+{
+	GENERATED_BODY()
+
+	/* Name of the field as it would appear in a property path. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString FieldName;
+
+	/* C++ type of the field (e.g. "float", "FText"). */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString FieldType;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bIsReadable = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bIsWritable = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bHasNotify = false;
+
+	/* True if a native (C++) private member. Informational only -- doesn't affect bindability. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bIsPrivate = false;
+
+	/* True if a native (C++) protected member. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bIsProtected = false;
+
+	/* Argument type of a function-backed field's setter. Empty for a plain property or a getter-backed field. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString FunctionArgumentType;
+
+	/* Return type of a function-backed field's getter. Empty for a plain property or a setter-backed field. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString FunctionReturnType;
+};
+
+/* Result of listing every field on a class or property path valid as an MVVM binding source or destination. */
+USTRUCT(BlueprintType)
+struct FMVVMBindableFieldListResult
+{
+	GENERATED_BODY()
+
+	/* Keep alphabetically first: output keys are sorted, and this is the canary if Fields gets cut. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	int32 AvailableFieldCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	TArray<FMVVMBindableFieldDescription> Fields;
+
+	/* Why the lookup found nothing, if it didn't. Empty on success. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString ErrorMessage;
+};
+
+/* Describes a single candidate conversion function (or node) that could bridge a source and destination type. */
+USTRUCT(BlueprintType)
+struct FMVVMConversionOptionDescription
+{
+	GENERATED_BODY()
+
+	/* Real name -- pass this as CreateViewBinding's ConversionName, not DisplayName. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString Name;
+
+	/* Human-readable label. Not usable as ConversionName -- see Name. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString Tooltip;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString FunctionCategory;
+
+	/* Populated only for function-backed options (bIsFunction true); empty for node-backed ones. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString ExpectedArgumentType;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString ExpectedReturnType;
+
+	/* False = backed by a UK2Node subclass rather than a UFunction. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bIsFunction = false;
+};
+
+/* Result of checking whether/how a source and destination field can be bound. */
+USTRUCT(BlueprintType)
+struct FMVVMBindingConversionResult
+{
+	GENERATED_BODY()
+
+	/* Keep alphabetically first: output keys are sorted, and this is the canary if ConversionOptions gets cut. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	int32 AvailableConversionOptionCount = 0;
+
+	/* True if the source and destination types already bind directly, with no conversion function needed. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bDirectlyCompatible = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	TArray<FMVVMConversionOptionDescription> ConversionOptions;
+};
+
 /*
 	Toolset for authoring ModelViewViewModel (MVVM) data on UMG Widget Blueprints.
 
@@ -332,6 +441,33 @@ public:
 	static TArray<FString> ListBindableWidgetProperties(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget);
 
 	/*
+	Lists every field on TargetClass valid as an MVVM binding source or destination.
+
+	@param TargetClass - ViewModel (or any UClass) to enumerate bindable fields on.
+	@param AccessorClass - Class the fields would be accessed from; gates private/protected visibility.
+	@return the bindable fields found, led by their total count.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
+	static FMVVMBindableFieldListResult ListClassBindableFields(UClass* TargetClass, UClass* AccessorClass);
+
+	/*
+	Resolves PropertyPath against Context and describes that single field. Unlike
+	ListClassBindableFields, this doesn't gate on private/protected -- CreateViewBinding can bind those
+	fields too, so we don't hide them. bIsPrivate/bIsProtected on the result say which case it is.
+
+	@param WidgetBlueprint - WidgetBlueprint the property path is resolved within.
+	@param Context - Object that contains the property. Can be the following:
+		- UWidget: property is from a widget in the widget blueprint's widgettree
+		- UClass: property is from a widget blueprint's ViewModel
+		- Null: property is from the widget blueprint
+	@param PropertyPath - Dot '.' separated path to the reflected property (path.SubField). Case-sensitive
+	@return the resolved field (0 or 1 entries). If the path doesn't
+		resolve, ErrorMessage carries why -- not treated as a script error.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
+	static FMVVMBindableFieldListResult ListPropertyPathBindableFields(UWidgetBlueprint* WidgetBlueprint, UObject* Context, const FString& PropertyPath);
+
+	/*
 	Creates a View Binding from the SourceProperty to the Destination property.
 	If there is a type mismatch, an existing conversion function will try to be used.
 
@@ -361,6 +497,22 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
 	static TArray<FMVVMViewConversionFunctionDescription> ListConversionFunctions(UWidgetBlueprint* WidgetBlueprint);
+
+	/*
+	Reports whether SourcePropertyPath and DestinationPropertyPath bind directly, and/or which conversion
+	functions bridge them. Parameters mirror CreateViewBinding's Source-/Destination-prefixed parameters.
+	A function-backed leaf field on either side resolves as unbridgeable.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param SourceContext - Object containing the candidate source property. Same contract as CreateViewBinding's SourceContext.
+	@param SourcePropertyPath - Property path to the candidate source field.
+	@param DestinationContext - Object containing the candidate destination property. Same contract as CreateViewBinding's DestinationContext.
+	@param DestinationPropertyPath - Property path to the candidate destination field.
+	@return whether the two fields bind directly, and/or which conversion functions (if any) bridge them.
+		Use each option's Name, not DisplayName, as CreateViewBinding's ConversionName.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
+	static FMVVMBindingConversionResult ListBindingConversionOptions(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath);
 
 	/*
 	Returns the MVVM View configuration.
@@ -422,4 +574,17 @@ public:
 	// Hides CreateViewModel (authors a new asset) when the host is restricted.
 	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 	//~ End UToolsetDefinition
+
+private:
+	/*
+	Resolves FieldType/FunctionArgumentType/FunctionReturnType by re-finding the field via
+	BindingHelper::FindFieldByName(OwningClass, FieldName). Use the FMVVMConstFieldVariant overload
+	instead when the field is already resolved (e.g. a struct-nested property path leaf, whose owner
+	isn't a UClass).
+	*/
+	static FMVVMBindableFieldDescription DescribeBindableField(UClass* OwningClass, FName FieldName, bool bIsReadable, bool bIsWritable, bool bHasNotify);
+
+	// Same as above, computed directly from an already-resolved Field. Works whether Field's owner
+	// is a UClass or a UScriptStruct.
+	static FMVVMBindableFieldDescription DescribeBindableField(const UE::MVVM::FMVVMConstFieldVariant& Field, bool bIsReadable, bool bIsWritable, bool bHasNotify);
 };
