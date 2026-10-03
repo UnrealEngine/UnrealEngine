@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Common;
@@ -320,6 +321,62 @@ namespace HordeServer.Tests.Jobs.Schedules
 			Assert.AreEqual(106, jobs2[1].CommitId.GetPerforceChange());
 			Assert.AreEqual(106, jobs2[1].CodeCommitId!.GetPerforceChange());
 		}
+
+		[TestMethod]
+		public async Task MetricsTestAsync()
+		{
+			List<(string Name, double Value, KeyValuePair<string, object?>[] Tags)> measurements = new();
+			using MeterListener listener = new MeterListener();
+			listener.InstrumentPublished = (instrument, meterListener) =>
+			{
+				if (instrument.Meter == Meter && instrument.Name.StartsWith("horde.schedule.", StringComparison.Ordinal))
+				{
+					meterListener.EnableMeasurementEvents(instrument);
+				}
+			};
+			listener.SetMeasurementEventCallback<long>((instrument, value, tags, state) =>
+			{
+				lock (measurements)
+				{
+					measurements.Add((instrument.Name, value, tags.ToArray()));
+				}
+			});
+			listener.SetMeasurementEventCallback<double>((instrument, value, tags, state) =>
+			{
+				lock (measurements)
+				{
+					measurements.Add((instrument.Name, value, tags.ToArray()));
+				}
+			});
+			listener.Start();
+
+			Clock.UtcNow = new DateTime(2021, 1, 1, 12, 0, 0, DateTimeKind.Local);
+
+			ScheduleConfig schedule = new ScheduleConfig();
+			schedule.Enabled = true;
+			schedule.MaxChanges = 10;
+			schedule.Patterns.Add(new SchedulePatternConfig { Interval = new ScheduleInterval(1) });
+			await SetScheduleAsync(schedule);
+
+			await Clock.AdvanceAsync(TimeSpan.FromHours(1.25));
+			await ScheduleService.TickForTestingAsync();
+
+			List<IJob> jobs = await GetNewJobsAsync();
+			Assert.IsTrue(jobs.Count > 0);
+
+			List<(string Name, double Value, KeyValuePair<string, object?>[] Tags)> jobsStarted = measurements.Where(x => x.Name == "horde.schedule.jobs_started").ToList();
+			Assert.AreEqual(jobs.Count, (int)jobsStarted.Sum(x => x.Value));
+			Assert.IsTrue(jobsStarted.All(x => x.Tags.Length == 1 && x.Tags[0].Key == "stream" && (string?)x.Tags[0].Value == StreamId.ToString()));
+
+			Assert.IsTrue(measurements.Any(x => x.Name == "horde.schedule.tick" && HasOutcome(x.Tags, "success")));
+			Assert.IsTrue(measurements.Any(x => x.Name == "horde.schedule.tick.duration"));
+			Assert.IsTrue(measurements.Any(x => x.Name == "horde.schedule.update" && HasOutcome(x.Tags, "success")));
+			Assert.IsTrue(measurements.Any(x => x.Name == "horde.schedule.trigger_lag" && x.Value >= 0.0));
+			Assert.IsFalse(measurements.Any(x => HasOutcome(x.Tags, "error") || HasOutcome(x.Tags, "timeout")));
+		}
+
+		static bool HasOutcome(KeyValuePair<string, object?>[] tags, string outcome)
+			=> tags.Any(x => x.Key == "outcome" && (string?)x.Value == outcome);
 
 		[TestMethod]
 		public async Task SkipCiTestAsync()

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
@@ -82,10 +83,30 @@ namespace HordeServer.Jobs.Schedules
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly ITicker _ticker;
 
+		readonly Counter<long> _jobsStartedCounter;
+		readonly Counter<long> _tickCounter;
+		readonly Histogram<double> _tickDurationHistogram;
+		readonly Counter<long> _updateCounter;
+		readonly Histogram<double> _triggerLagHistogram;
+
+		static class Tags
+		{
+			public const string Stream = "stream";
+			public const string Outcome = "outcome";
+		}
+
+		static class Outcomes
+		{
+			public const string Success = "success";
+			public const string Downtime = "downtime";
+			public const string Timeout = "timeout";
+			public const string Error = "error";
+		}
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ScheduleService(IAuditLog<ScheduleId> auditLog, IRedisService redis, IGraphCollection graphs, IJobCollection jobCollection, JobService jobService, IDowntimeService downtimeService, IStreamCollection streamCollection, ITemplateCollectionInternal templateCollection, IMongoService mongoService, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<ScheduleService> logger)
+		public ScheduleService(IAuditLog<ScheduleId> auditLog, IRedisService redis, IGraphCollection graphs, IJobCollection jobCollection, JobService jobService, IDowntimeService downtimeService, IStreamCollection streamCollection, ITemplateCollectionInternal templateCollection, IMongoService mongoService, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, Meter meter, ILogger<ScheduleService> logger)
 		{
 			_auditLog = auditLog;
 			_graphs = graphs;
@@ -98,6 +119,12 @@ namespace HordeServer.Jobs.Schedules
 			_buildConfig = buildConfig;
 			_tracer = tracer;
 			_logger = logger;
+
+			_jobsStartedCounter = meter.CreateCounter<long>("horde.schedule.jobs_started", description: "Number of jobs started by schedules.");
+			_tickCounter = meter.CreateCounter<long>("horde.schedule.tick", description: "Number of scheduler ticks, by outcome.");
+			_tickDurationHistogram = meter.CreateHistogram<double>("horde.schedule.tick.duration", unit: "s", description: "Time taken by a scheduler tick, excluding ticks skipped for downtime.");
+			_updateCounter = meter.CreateCounter<long>("horde.schedule.update", description: "Number of schedule updates, by outcome.");
+			_triggerLagHistogram = meter.CreateHistogram<double>("horde.schedule.trigger_lag", unit: "s", description: "Time between a schedule being due and a worker picking it up.");
 
 			_redis = redis;
 			if (mongoService.ReadOnlyMode)
@@ -130,6 +157,40 @@ namespace HordeServer.Jobs.Schedules
 
 		async ValueTask TickAsync(CancellationToken cancellationToken)
 		{
+			Stopwatch timer = Stopwatch.StartNew();
+			try
+			{
+				if (await TickInternalAsync(cancellationToken))
+				{
+					RecordTick(Outcomes.Success, timer);
+				}
+				else
+				{
+					_tickCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.Downtime));
+				}
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch
+			{
+				RecordTick(Outcomes.Error, timer);
+				throw;
+			}
+		}
+
+		void RecordTick(string outcome, Stopwatch timer)
+		{
+			_tickCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, outcome));
+			_tickDurationHistogram.Record(timer.Elapsed.TotalSeconds);
+		}
+
+		/// <summary>
+		/// Updates the queue and processes it. Returns false if the tick was skipped due to downtime.
+		/// </summary>
+		async Task<bool> TickInternalAsync(CancellationToken cancellationToken)
+		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ScheduleService)}.{nameof(TickAsync)}");
 			DateTime utcNow = _clock.UtcNow;
 
@@ -138,7 +199,7 @@ namespace HordeServer.Jobs.Schedules
 			if (isDowntimeActive)
 			{
 				span.SetAttribute("horde.is_downtime", isDowntimeActive);
-				return;
+				return false;
 			}
 
 			// Update the current queue
@@ -165,6 +226,7 @@ namespace HordeServer.Jobs.Schedules
 				workers[idx] = UpdateQueuedSchedulesAsync(utcNow, cancellationToken);
 			}
 			await Task.WhenAll(workers);
+			return true;
 		}
 
 		/// <summary>
@@ -176,11 +238,16 @@ namespace HordeServer.Jobs.Schedules
 			while (!cancellationToken.IsCancellationRequested)
 			{
 				// Get the item with the lowest score (ie. the one that hasn't been updated in the longest time)
-				QueueItem? item = await PopQueueItemAsync();
-				if (item == null)
+				SortedSetEntry<QueueItem>? entry = await PopQueueItemAsync();
+				if (entry == null)
 				{
 					break;
 				}
+
+				// The score is the time the schedule was due
+				QueueItem item = entry.Value.Element;
+				TimeSpan lag = _clock.UtcNow - QueueItem.GetTimeFromScore(entry.Value.Score);
+				_triggerLagHistogram.Record(Math.Max(lag.TotalSeconds, 0.0));
 
 				// Acquire the lock for this schedule and update it
 				await using (RedisLock sharedLock = new RedisLock<QueueItem>(_redis.GetDatabase(), s_baseLockKey, item))
@@ -226,26 +293,28 @@ namespace HordeServer.Jobs.Schedules
 				// Also to the schedule's own audit channel, which is what can be read per stream
 				ForwardingLogger scheduleLogger = new ForwardingLogger(_logger, GetAuditLog(item.StreamId, item.TemplateId));
 				scheduleLogger.LogError("Abandoned update of schedule for {StreamId}/{TemplateId} after {Timeout}. Continuing with the next schedule.", item.StreamId, item.TemplateId, timeout);
+				_updateCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.Timeout));
 			}
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Error while updating schedule for {StreamId}/{TemplateId}", item.StreamId, item.TemplateId);
+				_updateCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.Error));
 			}
 		}
 
-		async Task<QueueItem?> PopQueueItemAsync()
+		async Task<SortedSetEntry<QueueItem>?> PopQueueItemAsync()
 		{
 			IDatabaseAsync target = _redis.GetDatabase();
 			for (; ; )
 			{
-				QueueItem[] items = await target.SortedSetRangeByRankAsync(s_queueKey, 0, 0);
-				if (items.Length == 0)
+				SortedSetEntry<QueueItem>[] entries = await target.SortedSetRangeByRankWithScoresAsync(s_queueKey, 0, 0);
+				if (entries.Length == 0)
 				{
 					return null;
 				}
-				if (await target.SortedSetRemoveAsync(s_queueKey, items[0]))
+				if (await target.SortedSetRemoveAsync(s_queueKey, entries[0].Element))
 				{
-					return items[0];
+					return entries[0];
 				}
 			}
 		}
@@ -375,10 +444,11 @@ namespace HordeServer.Jobs.Schedules
 				return false;
 			}
 
-			// Trigger this schedule
+			// Trigger this schedule. Errors are counted here rather than by the caller, since they are not rethrown.
 			try
 			{
 				await TriggerAsync(stream, templateId, templateRef, schedule, schedule.ActiveJobs.Count - removeJobIds.Count, utcNow, scheduleLogger, span, cancellationToken);
+				_updateCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.Success));
 			}
 			catch (OperationCanceledException)
 			{
@@ -388,6 +458,7 @@ namespace HordeServer.Jobs.Schedules
 			catch (Exception ex)
 			{
 				_logger.LogError(ex, "Failed to start schedule {StreamId}/{TemplateId}", stream.Id, templateId);
+				_updateCounter.Add(1, new KeyValuePair<string, object?>(Tags.Outcome, Outcomes.Error));
 			}
 
 			// Print some timing info
@@ -603,6 +674,7 @@ namespace HordeServer.Jobs.Schedules
 
 				IJob newJob = await _jobService.CreateJobAsync(null, streamConfig, templateId, template.Hash, graph, template.Name, commitId, codeCommitId, options, cancellationToken);
 				scheduleLogger.LogInformation("Started new job for {StreamId} template {TemplateId} at CL {Change} (Code CL {CodeChange}): {JobId}", stream.Id, templateId, commitId, codeCommitId, newJob.Id);
+				_jobsStartedCounter.Add(1, new KeyValuePair<string, object?>(Tags.Stream, stream.Id.ToString()));
 
 				// Not cancellable: the job exists now, and skipping this leaves LastTriggerCommitId behind it,
 				// so the next tick triggers the same commit again
