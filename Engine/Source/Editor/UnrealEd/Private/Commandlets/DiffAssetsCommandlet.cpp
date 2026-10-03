@@ -18,6 +18,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
+#include "Misc/Array64OutputDevice.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Detail/Channel.h"
 #include "UObject/NameTypes.h"
@@ -205,7 +206,7 @@ bool UDiffAssetsCommandlet::LoadFile(const FString& Filename, TArray<UObject *>&
 bool UDiffAssetsCommandlet::ExportFile(const FString& Filename, const TArray<UObject *>& LoadedObjects)
 {
 	FString Extension = TEXT("t3d");
-	FStringOutputDevice Buffer;
+	FArray64OutputDevice Buffer;
 	const FExportObjectInnerContext Context;
 	for (int32 Index = 0; Index < LoadedObjects.Num(); Index++)
 	{
@@ -230,12 +231,13 @@ bool UDiffAssetsCommandlet::ExportFile(const FString& Filename, const TArray<UOb
 			}
 		}
 	}
-	if (!Buffer.Len())
+	FString String = Buffer.MoveToStringIfPossible();
+	if ( String.IsEmpty() )
 	{
 		UE_LOGF(LogDiffAssetsCommandlet, Warning, "No text was exported!");
 		return false;
 	}
-	if( !FFileHelper::SaveStringToFile( Buffer, *Filename ) )
+	if( !FFileHelper::SaveStringToFile( String, *Filename ) )
 	{
 		UE_LOGF(LogDiffAssetsCommandlet, Warning, "Could not write %ls", *Filename);
 		return false;

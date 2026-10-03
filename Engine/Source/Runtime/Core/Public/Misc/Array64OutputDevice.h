@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "Misc/OutputDevice.h"
 #include "Misc/CString.h"
 #include "Containers/Array.h"
-#include "Misc/OutputDevice.h"
-
+#include "Containers/UnrealString.h"
 
 namespace ELogVerbosity
 {
@@ -50,6 +50,35 @@ public:
 	const TArray64<TCHAR> & GetData() const
 	{
 		return Data;
+	}
+
+	// convert the FArray64OutputDevice into FString ; if the data is bigger than int32 size, the move is not possible and empty string is returned
+	//	this is Move semantics ; may be destructive of the TArray64
+	// this should not be used in new code; this is for compatibility with old code that used FStringOutputDevice
+	FString MoveToStringIfPossible()
+	{
+		if ( Data.Num() >= MAX_int32 )
+		{
+			// FString has int32 size
+			return FString();
+		}
+
+		check( Data.Num() > 0 ); // always has null terminator at minimum
+
+		// first move TArray64 to TArray then to FString :
+		
+		if ( Data.Max() > MAX_int32 )
+		{
+			// make sure allocation fits in int32
+			Data.Shrink();
+		}
+		TArray<TCHAR> Data32( MoveTemp(Data) );
+		
+		// requires UE_STRING_STORAGE_IS_TARRAY : (see StealBufferFromStringAsArray)
+		FString Ret;
+		Ret.GetCharArray() = MoveTemp(Data32);
+
+		return Ret;
 	}
 
 public:

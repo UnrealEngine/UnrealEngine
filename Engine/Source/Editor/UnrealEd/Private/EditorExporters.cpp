@@ -1332,6 +1332,7 @@ static void ExportMaterialPropertyTexture(const FString& BMPFilename, UMaterialI
  */
 void ExportOBJs(FOutputDevice& FileAr, FStringOutputDevice* MemAr, FFeedbackContext* Warn, const FString& OBJFilename, TArray<FOBJGeom*>& Objects, const TSet<UMaterialInterface*>* Materials, uint32 &IndexOffset)
 {
+	// @todo : use FArray64OutputDevice not FStringOutputDevice here
 	// write to the memory archive if it exists, otherwise use the FileAr
 	FOutputDevice& Ar = MemAr ? *MemAr : FileAr;
 
@@ -1512,6 +1513,7 @@ bool ULevelExporterLOD::ExportText(const FExportObjectInnerContext* Context, UOb
 	UWorld* World = CastChecked<UWorld>(Object);
 
 	// write to memory to buffer file writes
+	// @todo : use FArray64OutputDevice not FStringOutputDevice here
 	FStringOutputDevice Ar;
 
 	// OBJ file header

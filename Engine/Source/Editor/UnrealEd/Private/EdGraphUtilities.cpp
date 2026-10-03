@@ -22,6 +22,7 @@
 #include "Math/IntRect.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/StringOutputDevice.h"
+#include "Misc/Array64OutputDevice.h"
 #include "Stats/Stats.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
@@ -464,7 +465,7 @@ void FEdGraphUtilities::ExportNodesToText(TSet<UObject*> NodesToExport, /*out*/ 
 	// Clear the mark state for saving.
 	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
 
-	FStringOutputDevice Archive;
+	FArray64OutputDevice Archive;
 	const FExportObjectInnerContext Context;
 
 	// Export each of the selected nodes
@@ -481,7 +482,7 @@ void FEdGraphUtilities::ExportNodesToText(TSet<UObject*> NodesToExport, /*out*/ 
 		UExporter::ExportToOutputDevice(&Context, Node, NULL, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified|PPF_Copy|PPF_Delimited, false, ThisOuter);
 	}
 
-	ExportedText = Archive;
+	ExportedText = Archive.MoveToStringIfPossible();
 }
 
 // Imports a set of previously exported nodes into a graph

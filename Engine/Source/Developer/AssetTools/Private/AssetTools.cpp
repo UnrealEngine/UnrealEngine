@@ -13,6 +13,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringOutputDevice.h"
+#include "Misc/Array64OutputDevice.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/PrimaryAssetId.h"
 #include "UObject/UObjectHash.h"
@@ -3605,10 +3606,11 @@ FString UAssetToolsImpl::DumpAssetToTempFile(UObject* Asset) const
 	// Clear the mark state for saving.
 	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
 
-	FStringOutputDevice Archive;
+	FArray64OutputDevice Archive;
 	const FExportObjectInnerContext Context;
 
 	// Export asset to archive
+	// Asset can be null; that is used to intentionally write an empty file for use in the diff tool
 	if (Asset)
 	{
 		UExporter::ExportToOutputDevice(&Context, Asset, nullptr,
@@ -3625,7 +3627,14 @@ FString UAssetToolsImpl::DumpAssetToTempFile(UObject* Asset) const
 	FString AbsoluteTempFileName = FPaths::ConvertRelativePathToFull(RelTempFileName);
 
 	// Save text into temp file
-	if( !FFileHelper::SaveStringToFile( Archive, *AbsoluteTempFileName ) )
+	FString String = Archive.MoveToStringIfPossible();
+	if ( Asset && String.IsEmpty() )
+	{
+		UE_LOGF(LogAssetTools, Warning, "DiffAssets: Could not write %ls", *AssetName);
+		return TEXT("");
+	}
+
+	if( !FFileHelper::SaveStringToFile( String, *AbsoluteTempFileName ) )
 	{
 		//UE_LOGF(LogAssetTools, Warning, "DiffAssets: Could not write %ls", *AbsoluteTempFileName);
 		return TEXT("");

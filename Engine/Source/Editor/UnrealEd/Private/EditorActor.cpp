@@ -436,19 +436,18 @@ void UUnrealEdEngine::CopyActors(const TArray<AActor*>& InActorsToCopy, UWorld* 
 	if (bExportSucceeded)
 	{
 		// Ar.Data is a string with null terminator
-		if ( Ar.Data.Num() <= (1ULL<<31) )
+		if ( Ar.Data.Num() <= MAX_int32 )
 		{
 			// FString and Clipboard both have a dangerously unchecked 32 bit size limit
 			//	and may just crash if given strings that are too long
 
-			const TCHAR * CharPtr = &(Ar.Data[0]);
-
 			if (DestinationData)
 			{
-				*DestinationData = FString(CharPtr);
+				*DestinationData = Ar.MoveToStringIfPossible();
 			}
 			else
 			{
+				const TCHAR * CharPtr = &(Ar.Data[0]);
 				FPlatformApplicationMisc::ClipboardCopy(CharPtr);
 			}
 		}

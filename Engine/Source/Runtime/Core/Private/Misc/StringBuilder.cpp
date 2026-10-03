@@ -62,7 +62,8 @@ TStringBuilderBase<C>& TStringBuilderBase<C>::AppendV(const C* Fmt, va_list Args
 {
 	for (;;)
 	{
-		const int32 RemainingSize = (int32)(End - CurPos);
+		const SIZE_T RemainingSizePtrDiff = End - CurPos;
+		const int32 RemainingSize = IntCastChecked<int32>(RemainingSizePtrDiff);
 
 		va_list ArgPack;
 		va_copy(ArgPack, Args);

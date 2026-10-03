@@ -14,6 +14,7 @@
 #include "Misc/OutputDeviceFile.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
+#include "Misc/Array64OutputDevice.h"
 #include "Serialization/BufferArchive.h"
 #include "UObject/UObjectIterator.h"
 #include "Model.h"
@@ -329,7 +330,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 			{
 				UE_LOGF(LogExporter, Warning, "Failed to create file output device... defaulting to string buffer");
 			}
-			TextBuffer = MakeShareable(new FStringOutputDevice());
+			TextBuffer = MakeShareable(new FArray64OutputDevice());
 		}
 		const FExportObjectInnerContext Context(Task->IgnoreObjectList);
 		ExportToOutputDevice(&Context, Task->Object, Exporter, *TextBuffer, *Extension, 0, PPF_ExportsNotFullyQualified, Task->bSelected);
@@ -340,11 +341,13 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 		}
 		else
 		{
-			FStringOutputDevice& StringBuffer = *((FStringOutputDevice*)TextBuffer.Get());
-			if ( StringBuffer.Len() == 0 )
-			{
-				// non-fatal
-				return true;
+			FArray64OutputDevice& Array64Buffer = *((FArray64OutputDevice*)TextBuffer.Get());
+			FString StringBuffer = Array64Buffer.MoveToStringIfPossible();
+			if ( StringBuffer.IsEmpty() )
+			{	
+				UE_LOGF(LogExporter, Warning, "%ls", *FString::Printf(TEXT("Error exporting %s: output is empty"), *(Task->Object->GetFullName())));
+				
+				return false; // was previously return true here?
 			}
 			else
 			{
@@ -397,7 +400,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 
 				if(!Task->bReplaceIdentical)
 				{
-					TArray<uint8> FileBytes;
+					TArray64<uint8> FileBytes;
 
 					if(	FFileHelper::LoadFileToArray( FileBytes, *UniqueFilename )
 					&&	FileBytes.Num() == Buffer.Num()
@@ -1408,11 +1411,11 @@ FString DumpObjectToString(UObject* Object)
 {
 	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
 
-	FStringOutputDevice Archive;
+	FArray64OutputDevice Archive;
 	const FExportObjectInnerContext Context;
 	UExporter::ExportToOutputDevice(&Context, Object, NULL, Archive, TEXT("copy"), 0, PPF_Copy | PPF_DebugDump, false);
 
-	return MoveTemp(Archive);
+	return Archive.MoveToStringIfPossible();
 }
 
 #if WITH_EDITOR

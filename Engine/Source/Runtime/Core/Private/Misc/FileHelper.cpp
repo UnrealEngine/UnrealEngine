@@ -210,12 +210,19 @@ bool FFileHelper::LoadFileToString(FString& Result, FArchive& Reader, EHashOptio
 		UE_LOGF(LogStreaming, Warning, "Archive '%ls' has already been read from.", *Reader.GetArchiveName());
 		return false;
 	}
+	
+	if ( Size+1 >= MAX_int32 )
+	{
+		UE_LOGF(LogStreaming,Error,"File '%ls' is too large for 32-bit reader (%lld), use TArray64.",*Reader.GetArchiveName(),Size);
+		return false;
+	}
 
 	uint8* Ch = (uint8*)FMemory::Malloc(Size);
 	Reader.Serialize(Ch, Size);
 	bool bSuccess = !Reader.IsError();
 
-	BufferToString(Result, Ch, (int32)Size);
+	int32 Size32 = IntCastChecked<int32>(Size);
+	BufferToString(Result, Ch, Size32);
 
 	// Handle SHA verification of the file.
 	if (EnumHasAnyFlags(VerifyFlags, EHashOptions::EnableVerify) && (EnumHasAnyFlags(VerifyFlags, EHashOptions::ErrorMissingHash) || FSHA1::GetFileSHAHash(*Reader.GetArchiveName(), nullptr)))
@@ -830,14 +837,21 @@ bool FFileHelper::SaveStringToFile( FStringView String, const TCHAR* Filename,  
 
 bool FFileHelper::SaveStringArrayToFile( const TArray<FString>& Lines, const TCHAR* Filename, EEncodingOptions EncodingOptions, IFileManager* FileManager, uint32 WriteFlags )
 {
-	int32 Length = 10;
+	int64 Length = 10;
 	for(const FString& Line : Lines)
 	{
 		Length += Line.Len() + UE_ARRAY_COUNT(LINE_TERMINATOR);
 	}
 	
-	FString CombinedString;
-	CombinedString.Reserve(Length);
+	if ( Length >= MAX_int32 )
+	{
+		UE_LOGF(LogStreaming,Error,"File '%ls' is too large for 32-bit SaveStringArrayToFile (%lld), use TArray64.",Filename,Length);
+		return false;
+	}
+
+	int32 Length32 = IntCastChecked<int32>(Length);
+	FString CombinedString; // todo: Array64
+	CombinedString.Reserve(Length32);
 
 	for(const FString& Line : Lines)
 	{
@@ -1142,9 +1156,11 @@ bool FFileHelper::LoadANSITextFileToStrings(const TCHAR* InFilename, IFileManage
 	if (TextFile != NULL)
 	{
 		// get the size of the file
-		int32 Size = (int32)TextFile->TotalSize();
+		
+		int64 Size = TextFile->TotalSize();
+
 		// read the file
-		TArray<uint8> Buffer;
+		TArray64<uint8> Buffer;
 		Buffer.Empty(Size + 1);
 		Buffer.AddUninitialized(Size);
 		TextFile->Serialize(Buffer.GetData(), Size);
