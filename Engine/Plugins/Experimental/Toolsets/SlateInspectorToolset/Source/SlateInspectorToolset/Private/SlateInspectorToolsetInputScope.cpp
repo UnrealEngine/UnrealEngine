@@ -11,10 +11,12 @@
 #if PLATFORM_MAC
 #include "Mac/CocoaThread.h"
 #include "Mac/MacApplication.h"
+#endif
 
 namespace UE::SlateInspectorToolset::Private
 {
 
+#if PLATFORM_MAC
 static void MoveMacCursorAndRefreshWindowUnderCursor(const FVector2D& ScreenPosition)
 {
 	FSlateApplication::Get().SetCursorPos(ScreenPosition);
@@ -27,9 +29,36 @@ static void MoveMacCursorAndRefreshWindowUnderCursor(const FVector2D& ScreenPosi
 		MainThreadCall(^{ MacApplication->DeferEvent(nil); }, /* bWait */ true, NSDefaultRunLoopMode);
 	}
 }
+#endif
+
+/** Capture a scope could not restore because the press it opened was still held, handed to the release path instead. */
+static TWeakPtr<SWidget> DeferredCaptor;
+static bool bDeferredCursorVisible = true;
+static bool bHasDeferredCapture = false;
+
+/** Restore a saved capture and cursor visibility, unless a new owner took capture meanwhile or the saved captor is gone. */
+static void RestoreSavedCapture(const TWeakPtr<SWidget>& SavedCaptor, bool bSavedCursorVisible)
+{
+	// An owner the synthetic input left behind -- an open menu, a live drag and drop -- keeps both capture and cursor state.
+	TSharedPtr<FSlateUser> CursorUser = FSlateApplication::Get().GetCursorUser();
+	if (!CursorUser.IsValid() || CursorUser->HasCursorCapture())
+	{
+		return;
+	}
+
+	if (TSharedPtr<SWidget> Captor = SavedCaptor.Pin())
+	{
+		FWidgetPath CaptorPath;
+		if (FSlateApplication::Get().FindPathToWidget(Captor.ToSharedRef(), CaptorPath))
+		{
+			CursorUser->SetCursorCaptor(Captor.ToSharedRef(), CaptorPath);
+		}
+	}
+
+	CursorUser->SetCursorVisibility(bSavedCursorVisible);
+}
 
 } // namespace UE::SlateInspectorToolset::Private
-#endif
 
 FScopedSlateInputRedirect::FScopedSlateInputRedirect(TSharedRef<SWidget> TargetWidget)
 {
@@ -44,6 +73,12 @@ FScopedSlateInputRedirect::FScopedSlateInputRedirect(TSharedRef<SWidget> TargetW
 	// be in flight between synchronous tool calls. Restricting to PIE guarantees we
 	// never disturb editor capture state.
 	if (GEditor == nullptr || GEditor->PlayWorld == nullptr)
+	{
+		return;
+	}
+
+	// A held button means its captor owns an in-flight press or drag, and taking that capture away would cancel it mid-gesture.
+	if (!FSlateApplication::Get().GetPressedMouseButtons().IsEmpty())
 	{
 		return;
 	}
@@ -83,31 +118,35 @@ FScopedSlateInputRedirect::~FScopedSlateInputRedirect()
 		return;
 	}
 
-	TSharedPtr<FSlateUser> CursorUser = FSlateApplication::Get().GetCursorUser();
-	if (!CursorUser.IsValid())
+	using namespace UE::SlateInspectorToolset::Private;
+
+	// Hardware never hands capture back mid-press, and doing so here would steer the rest of the gesture to the old captor.
+	if (!FSlateApplication::Get().GetPressedMouseButtons().IsEmpty())
+	{
+		DeferredCaptor = SavedCaptor;
+		bDeferredCursorVisible = bSavedCursorVisible;
+		bHasDeferredCapture = true;
+		return;
+	}
+
+	// Restore the capture we released so the game keeps receiving pointer input once the synthetic events are done.
+	RestoreSavedCapture(SavedCaptor, bSavedCursorVisible);
+}
+
+void FScopedSlateInputRedirect::RestoreDeferredCapture()
+{
+	using namespace UE::SlateInspectorToolset::Private;
+
+	if (!bHasDeferredCapture || !FSlateApplication::IsInitialized())
 	{
 		return;
 	}
 
-	// The synthetic input may have handed capture to something new (a held button,
-	// an open menu, a started drag). In that case leave capture and cursor state to
-	// that new owner rather than stomping it.
-	if (CursorUser->HasCursorCapture())
-	{
-		return;
-	}
+	bHasDeferredCapture = false;
+	const TWeakPtr<SWidget> Captor = DeferredCaptor;
+	DeferredCaptor.Reset();
 
-	// Restore the capture we released so the game.
-	if (TSharedPtr<SWidget> Captor = SavedCaptor.Pin())
-	{
-		FWidgetPath CaptorPath;
-		if (FSlateApplication::Get().FindPathToWidget(Captor.ToSharedRef(), CaptorPath))
-		{
-			CursorUser->SetCursorCaptor(Captor.ToSharedRef(), CaptorPath);
-		}
-	}
-
-	CursorUser->SetCursorVisibility(bSavedCursorVisible);
+	RestoreSavedCapture(Captor, bDeferredCursorVisible);
 }
 
 FScopedSlateDetachedCursor::FScopedSlateDetachedCursor()

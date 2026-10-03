@@ -52,6 +52,35 @@ struct FSlateInspectorToolsetNormalizedPoint
 	float Y = 0.5f;
 };
 
+/** An offset in screen pixels from a drag's start point. */
+USTRUCT(BlueprintType)
+struct FSlateInspectorToolsetPoint
+{
+	GENERATED_BODY()
+
+	/** Horizontal offset in screen pixels; positive is right. */
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
+	double X = 0.0;
+
+	/** Vertical offset in screen pixels; positive is down. */
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
+	double Y = 0.0;
+};
+
+/**
+ * An ordered list of drag offsets. Wraps the array because UHT accepts a
+ * default value for a struct parameter but not for a bare TArray parameter.
+ */
+USTRUCT(BlueprintType)
+struct FSlateInspectorToolsetPointList
+{
+	GENERATED_BODY()
+
+	/** Offsets in visiting order, e.g. {"Points": [{"X": 60, "Y": 0}]}; empty means none. */
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
+	TArray<FSlateInspectorToolsetPoint> Points;
+};
+
 /** Options for USlateInspectorToolset::Click. */
 USTRUCT(BlueprintType)
 struct FSlateInspectorToolsetClickParams
@@ -107,9 +136,20 @@ struct FSlateInspectorToolsetScrollParams
 {
 	GENERATED_BODY()
 
-	/** Wheel notches. Positive scrolls up / zooms in, negative down / out. 0 is refused; the magnitude is clamped to 100. */
+	/** Wheel notches. Positive scrolls up / zooms in, negative down / out. The magnitude is clamped to 100.
+	 *  0 sends no wheel event, and is refused unless a gesture delta is set. */
 	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
 	int32 Ticks = -3;
+
+	/** Horizontal trackpad gesture delta in screen pixels, delivered as given; only widgets handling
+	 *  OnTouchGesture react to it, since Slate's wheel carries no horizontal axis. 0 sends no gesture. */
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
+	float GestureX = 0.f;
+
+	/** Vertical trackpad gesture delta in screen pixels, for widgets handling OnTouchGesture; prefer
+	 *  Ticks for ordinary vertical scrolling. 0 sends no gesture. */
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
+	float GestureY = 0.f;
 
 	/** Modifier keys held during the scroll (Ctrl+wheel is zoom in many panels). */
 	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
@@ -129,6 +169,15 @@ struct FSlateInspectorToolsetDragParams
 	/** Modifier keys held during the drag. */
 	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
 	FSlateInspectorToolsetModifierKeys Modifiers;
+
+	/** "left", "right", or "middle"; middle pans graphs and right pans scroll boxes. */
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
+	FString Button = TEXT("left");
+
+	/** Offsets from the press point visited in order before the drop, e.g. {"Points": [{"X": 60, "Y": 0}]}.
+	 *  Use them for gestures a straight line would not produce, such as dragging around an obstacle. */
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")
+	FSlateInspectorToolsetPointList Waypoints;
 
 	/** Where in the source widget to press. */
 	UPROPERTY(BlueprintReadWrite, Category = "SlateInspectorToolset")

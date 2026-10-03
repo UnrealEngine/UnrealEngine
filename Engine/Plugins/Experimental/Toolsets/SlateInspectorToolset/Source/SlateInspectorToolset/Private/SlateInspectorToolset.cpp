@@ -8,14 +8,19 @@
 #include "SlateInspectorToolsetSnapshotRenderer.h"
 #include "SlateInspectorToolsetUMGResolver.h"
 
+#include "Containers/Ticker.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/GenericWindow.h"
 #include "HAL/IConsoleManager.h"
 #include "Input/Events.h"
+#include "InputCoreTypes.h"
 #include "Layout/Clipping.h"
 #include "Layout/WidgetPath.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/App.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -67,6 +72,9 @@ void USlateInspectorToolset::Initialize(FSubsystemCollectionBase& Collection)
 
 void USlateInspectorToolset::Deinitialize()
 {
+	// Anything still held would outlive the tools that could release it.
+	ReleaseHeldInput();
+
 	UE::Editor::PIE::OnEnd.Remove(EndPIEDelegateHandle);
 	EndPIEDelegateHandle.Reset();
 
@@ -92,6 +100,9 @@ void USlateInspectorToolset::OnSlatePostTick(float DeltaTime)
 
 void USlateInspectorToolset::OnEndPIE(bool bIsSimulating)
 {
+	// A button or finger still held on a game widget would otherwise keep the mouse capture the widget's destruction orphans.
+	ReleaseHeldInput();
+
 	// PIE teardown destroys game UMG widgets; purge their now-expired refs so a
 	// subsequent ResolveRef fails immediately instead of after the next periodic purge.
 	FSlateInspectorToolsetRefCache::Get().PurgeExpired();
@@ -395,6 +406,25 @@ struct FRefusalRecord
 };
 FRefusalRecord GLastRefusal;
 
+/** Last position sent for each finger the touch tools still hold down, since Slate does not expose whether a finger is down. */
+TMap<int32, FVector2D> GActiveTouchPositions;
+
+/** Buttons MouseDown pressed and nothing has released yet; kept apart from Slate's pressed set so a button the user is physically holding is never released. */
+TSet<FKey> GHeldMouseButtons;
+
+/** Time of the last tool call that pressed, moved or released a button or finger, which the hold watchdog measures from. */
+double GLastHeldInputTime = 0.0;
+
+FTSTicker::FDelegateHandle GHeldInputWatchdogHandle;
+
+float GHeldInputTimeoutSeconds = 100.0f;
+
+FAutoConsoleVariableRef CVarHeldInputTimeoutSeconds(
+	TEXT("SlateInspectorToolset.HeldInputTimeoutSeconds"),
+	GHeldInputTimeoutSeconds,
+	TEXT("Seconds a button or finger held by MouseDown or TouchStart may go without another pointer or touch tool call before it is released automatically. 0 disables the release."),
+	ECVF_Default);
+
 } // namespace UE::SlateInspectorToolset::Private
 
 // -- Helpers ----------------------------------------------------------
@@ -443,6 +473,10 @@ FString USlateInspectorToolset::LastRefusal()
 
 FKey USlateInspectorToolset::ParseMouseButtonKey(const FString& Button)
 {
+	if (Button.Equals(TEXT("left"), ESearchCase::IgnoreCase))
+	{
+		return EKeys::LeftMouseButton;
+	}
 	if (Button.Equals(TEXT("right"), ESearchCase::IgnoreCase))
 	{
 		return EKeys::RightMouseButton;
@@ -451,7 +485,123 @@ FKey USlateInspectorToolset::ParseMouseButtonKey(const FString& Button)
 	{
 		return EKeys::MiddleMouseButton;
 	}
-	return EKeys::LeftMouseButton;
+
+	return EKeys::Invalid;
+}
+
+TSharedPtr<SWindow> USlateInspectorToolset::FindWidgetWindowOrWarn(TSharedRef<SWidget> Widget)
+{
+	TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(Widget);
+	if (!Window.IsValid())
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Could not find window containing widget");
+	}
+	return Window;
+}
+
+bool USlateInspectorToolset::ResolvePointerTarget(const FString& Ref, double OffsetX, double OffsetY, TSharedPtr<SWidget>& OutWidget, FVector2D& OutScreenPosition)
+{
+	OutWidget.Reset();
+
+	if (Ref.IsEmpty())
+	{
+		OutScreenPosition = FVector2D(OffsetX, OffsetY);
+		return true;
+	}
+
+	OutWidget = ResolveRefOrWarn(Ref);
+	if (!OutWidget.IsValid())
+	{
+		return false;
+	}
+
+	OutScreenPosition = UE::SlateInspectorToolset::Private::WidgetScreenPointAt(OutWidget.ToSharedRef(), FSlateInspectorToolsetNormalizedPoint())
+		+ FVector2D(OffsetX, OffsetY);
+	return true;
+}
+
+bool USlateInspectorToolset::IsMouseButtonFree(FKey MouseButton)
+{
+	// Hardware cannot press a button that is still down, and Slate would route such a press to the captor, not the widget under the pointer.
+	return !FSlateApplication::Get().GetPressedMouseButtons().Contains(MouseButton);
+}
+
+void USlateInspectorToolset::SimulateHeldMouseMove(const FVector2D& ScreenPosition, const FVector2D& LastScreenPosition, const TSet<FKey>& PressedButtons, const FModifierKeysState& ModifierKeys)
+{
+	// Moving the cursor first lets Slate drop the OS echo as a zero-delta move and keeps GetCursorPos() in step with the event.
+	FSlateApplication::Get().SetCursorPos(ScreenPosition);
+
+	FPointerEvent MouseMoveEvent(
+		FSlateApplication::Get().GetUserIndexForMouse(),
+		FSlateApplication::CursorPointerIndex,
+		ScreenPosition,
+		LastScreenPosition,
+		PressedButtons,
+		EKeys::Invalid,
+		0.0f,
+		ModifierKeys);
+	FSlateApplication::Get().ProcessMouseMoveEvent(MouseMoveEvent);
+
+	NoteHeldInputActivity();
+}
+
+void USlateInspectorToolset::SimulateRedirectedMouseMove(TSharedPtr<SWidget> TargetWidget, const FVector2D& ScreenPosition, const FVector2D& LastScreenPosition, const FModifierKeysState& ModifierKeys)
+{
+	TUniquePtr<FScopedSlateInputRedirect> InputRedirect;
+	if (TargetWidget.IsValid())
+	{
+		InputRedirect = MakeUnique<FScopedSlateInputRedirect>(TargetWidget.ToSharedRef());
+	}
+
+	SimulateHeldMouseMove(ScreenPosition, LastScreenPosition, FSlateApplication::Get().GetPressedMouseButtons(), ModifierKeys);
+}
+
+void USlateInspectorToolset::SimulateHeldMouseButtonDown(TSharedRef<SWindow> Window, const FVector2D& ScreenPosition, FKey MouseButton, const FModifierKeysState& ModifierKeys)
+{
+	// Like the platform path, the event reports the button set as it is after the press.
+	TSet<FKey> PressedButtons = FSlateApplication::Get().GetPressedMouseButtons();
+	PressedButtons.Add(MouseButton);
+
+	FPointerEvent MouseDownEvent(
+		FSlateApplication::Get().GetUserIndexForMouse(),
+		FSlateApplication::CursorPointerIndex,
+		ScreenPosition,
+		ScreenPosition,
+		PressedButtons,
+		MouseButton,
+		0.0f,
+		ModifierKeys);
+	FSlateApplication::Get().ProcessMouseButtonDownEvent(Window->GetNativeWindow(), MouseDownEvent);
+
+	UE::SlateInspectorToolset::Private::GHeldMouseButtons.Add(MouseButton);
+	NoteHeldInputActivity();
+}
+
+void USlateInspectorToolset::SimulateHeldMouseButtonUp(const FVector2D& ScreenPosition, FKey MouseButton, const FModifierKeysState& ModifierKeys)
+{
+	// Like the platform path, the event reports the button set as it is after the release.
+	TSet<FKey> PressedButtons = FSlateApplication::Get().GetPressedMouseButtons();
+	PressedButtons.Remove(MouseButton);
+
+	FPointerEvent MouseUpEvent(
+		FSlateApplication::Get().GetUserIndexForMouse(),
+		FSlateApplication::CursorPointerIndex,
+		ScreenPosition,
+		ScreenPosition,
+		PressedButtons,
+		MouseButton,
+		0.0f,
+		ModifierKeys);
+	FSlateApplication::Get().ProcessMouseButtonUpEvent(MouseUpEvent);
+
+	// Only once nothing is pressed: a redirect that ended mid-press parked its captor so this release could hit-test normally.
+	if (FSlateApplication::Get().GetPressedMouseButtons().IsEmpty())
+	{
+		FScopedSlateInputRedirect::RestoreDeferredCapture();
+	}
+
+	UE::SlateInspectorToolset::Private::GHeldMouseButtons.Remove(MouseButton);
+	NoteHeldInputActivity();
 }
 
 bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& Target, TSharedRef<SWidget> Widget, FKey MouseButton, bool bDoubleClick,
@@ -466,6 +616,13 @@ bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& T
 	if (!Window.IsValid())
 	{
 		RecordRefusal(Tool, Target, TEXT("the widget is not in any window, so there is nothing to send the event to"));
+		return false;
+	}
+
+	if (!IsMouseButtonFree(MouseButton))
+	{
+		RecordRefusal(Tool, Target, FString::Printf(
+			TEXT("the %s button is already held, so the press would route to its captor; call MouseUp first"), *MouseButton.GetDisplayName().ToString()));
 		return false;
 	}
 
@@ -740,6 +897,13 @@ bool USlateInspectorToolset::Click(const FString& Ref, const FSlateInspectorTool
 		return false;
 	}
 
+	const FKey MouseButton = ParseMouseButtonKey(Params.Button);
+	if (!MouseButton.IsValid())
+	{
+		RecordRefusal(TEXT("click"), Ref, FString::Printf(TEXT("unknown Button '%s'; expected left, right or middle"), *Params.Button));
+		return false;
+	}
+
 	FString InvalidReason;
 	if (!UE::SlateInspectorToolset::Private::IsNormalizedPoint(Params.Position, TEXT("Position"), InvalidReason))
 	{
@@ -747,7 +911,7 @@ bool USlateInspectorToolset::Click(const FString& Ref, const FSlateInspectorTool
 		return false;
 	}
 
-	return SimulateClick(TEXT("click"), Ref, Widget.ToSharedRef(), ParseMouseButtonKey(Params.Button), Params.bDoubleClick,
+	return SimulateClick(TEXT("click"), Ref, Widget.ToSharedRef(), MouseButton, Params.bDoubleClick,
 		Params.Modifiers.ToModifierKeysState(), Params.Position);
 }
 
@@ -886,9 +1050,10 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 		return false;
 	}
 
-	if (Params.Ticks == 0)
+	const FVector2D GestureDelta(Params.GestureX, Params.GestureY);
+	if (Params.Ticks == 0 && GestureDelta.IsZero())
 	{
-		RecordRefusal(TEXT("scroll"), Ref, TEXT("Ticks is 0, so there is nothing to scroll"));
+		RecordRefusal(TEXT("scroll"), Ref, TEXT("Ticks and the gesture deltas are all 0, so there is nothing to scroll"));
 		return false;
 	}
 
@@ -936,6 +1101,400 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 		FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(WheelEvent, /*InGestureEvent*/ nullptr);
 	}
 
+	if (!GestureDelta.IsZero())
+	{
+		// Slate falls back from OnTouchGesture to OnMouseWheel only on a non-zero wheel delta, so a zero-delta carrier avoids scrolling twice.
+		const FPointerEvent GestureCarrier(
+			0, ScreenPoint, ScreenPoint, TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
+		FPointerEvent GestureEvent(
+			IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+			ScreenPoint,
+			ScreenPoint,
+			TSet<FKey>(),
+			ModifierKeys,
+			EGestureEvent::Scroll,
+			EGesturePhase::Update,
+			GestureDelta,
+			/*bInIsDirectionInvertedFromDevice*/ false);
+		FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(GestureCarrier, &GestureEvent);
+	}
+
+	return true;
+}
+
+// -- Held pointer and touch tools -------------------------------------
+
+void USlateInspectorToolset::NoteHeldInputActivity()
+{
+	using namespace UE::SlateInspectorToolset::Private;
+
+	GLastHeldInputTime = FApp::GetCurrentTime();
+
+	// The ticker unregisters itself once nothing is held, so it only needs starting when a hold begins.
+	if ((!GHeldMouseButtons.IsEmpty() || !GActiveTouchPositions.IsEmpty()) && !GHeldInputWatchdogHandle.IsValid())
+	{
+		GHeldInputWatchdogHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&USlateInspectorToolset::TickHeldInputWatchdog));
+	}
+}
+
+bool USlateInspectorToolset::TickHeldInputWatchdog(float DeltaTime)
+{
+	using namespace UE::SlateInspectorToolset::Private;
+
+	if (GHeldMouseButtons.IsEmpty() && GActiveTouchPositions.IsEmpty())
+	{
+		GHeldInputWatchdogHandle.Reset();
+		return false;
+	}
+
+	if (GHeldInputTimeoutSeconds <= 0.0f || FApp::GetCurrentTime() - GLastHeldInputTime < GHeldInputTimeoutSeconds)
+	{
+		return true;
+	}
+
+	UE_LOGFMT(LogSlateInspectorToolset, Warning,
+		"SlateInspectorToolset: {ButtonCount} mouse button(s) and {FingerCount} finger(s) held for over {Seconds}s without a tool call; releasing them",
+		GHeldMouseButtons.Num(), GActiveTouchPositions.Num(), GHeldInputTimeoutSeconds);
+	ReleaseHeldInput();
+	return false;
+}
+
+bool USlateInspectorToolset::MouseMove(double X, double Y, const FSlateInspectorToolsetModifierKeys& Modifiers)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	// An absolute move names no widget, so the one under the destination is the PIE redirect target; the lookup needs the cursor moved first.
+	const FVector2D ScreenPosition(X, Y);
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+	const FVector2D LastScreenPosition = SlateApplication.GetCursorPos();
+	SlateApplication.SetCursorPos(ScreenPosition);
+	const FWidgetPath PathUnderPoint = SlateApplication.LocateWindowUnderMouse(ScreenPosition, SlateApplication.GetInteractiveTopLevelWindows());
+	TSharedPtr<SWidget> WidgetUnderPoint;
+	if (PathUnderPoint.IsValid())
+	{
+		WidgetUnderPoint = PathUnderPoint.GetLastWidget();
+	}
+
+	SimulateRedirectedMouseMove(WidgetUnderPoint, ScreenPosition, LastScreenPosition, Modifiers.ToModifierKeysState());
+	return true;
+}
+
+bool USlateInspectorToolset::MouseMoveTo(const FString& Ref, double OffsetX, double OffsetY, const FSlateInspectorToolsetModifierKeys& Modifiers)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	TSharedPtr<SWidget> Widget;
+	FVector2D ScreenPosition = FVector2D::ZeroVector;
+	if (!ResolvePointerTarget(Ref, OffsetX, OffsetY, Widget, ScreenPosition))
+	{
+		return false;
+	}
+	if (!Widget.IsValid())
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning,
+			"SlateInspectorToolset: MouseMoveTo requires a widget ref; use MouseMove for an absolute position");
+		return false;
+	}
+
+	// Starting from the cursor Slate already reports makes GetCursorDelta() the real travel.
+	SimulateRedirectedMouseMove(Widget, ScreenPosition, FSlateApplication::Get().GetCursorPos(), Modifiers.ToModifierKeysState());
+	return true;
+}
+
+bool USlateInspectorToolset::MouseDown(const FString& Ref, const FString& Button, const FSlateInspectorToolsetModifierKeys& Modifiers)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	const FKey MouseButton = ParseMouseButtonKey(Button);
+	if (!MouseButton.IsValid())
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Unknown mouse button '{Button}'; expected left, right or middle", Button);
+		return false;
+	}
+
+	TSharedPtr<SWidget> Widget = ResolveRefOrWarn(Ref);
+	if (!Widget.IsValid())
+	{
+		return false;
+	}
+
+	const TSharedPtr<SWindow> Window = FindWidgetWindowOrWarn(Widget.ToSharedRef());
+	if (!Window.IsValid())
+	{
+		return false;
+	}
+
+	// A repeat press would drop the captor's capture and un-press an SButton, so it is a no-op for the owning widget and refused for any other.
+	if (!IsMouseButtonFree(MouseButton))
+	{
+		const TSharedPtr<FSlateUser> CursorUser = FSlateApplication::Get().GetCursorUser();
+		if (CursorUser.IsValid() && CursorUser->GetCursorCaptor() == Widget)
+		{
+			UE_LOGFMT(LogSlateInspectorToolset, Verbose,
+				"SlateInspectorToolset: MouseDown: the {Button} button is already held by this widget; leaving it held", Button);
+			return true;
+		}
+
+		UE_LOGFMT(LogSlateInspectorToolset, Warning,
+			"SlateInspectorToolset: MouseDown: the {Button} button is already held; call MouseUp first", Button);
+		return false;
+	}
+
+	// Release foreign PIE capture so the press hit-tests here; it stays released until the release, so the rest of the gesture hit-tests too.
+	FScopedSlateInputRedirect InputRedirect(Widget.ToSharedRef());
+
+	const FModifierKeysState ModifierKeys = Modifiers.ToModifierKeysState();
+	const FVector2D ScreenCenter =
+		UE::SlateInspectorToolset::Private::WidgetScreenPointAt(Widget.ToSharedRef(), FSlateInspectorToolsetNormalizedPoint());
+
+	// The move refreshes hover and the widget path the press is routed along, as Click does.
+	SimulateHeldMouseMove(ScreenCenter, FSlateApplication::Get().GetCursorPos(), FSlateApplication::Get().GetPressedMouseButtons(), ModifierKeys);
+	SimulateHeldMouseButtonDown(Window.ToSharedRef(), ScreenCenter, MouseButton, ModifierKeys);
+
+	return true;
+}
+
+bool USlateInspectorToolset::MouseUp(const FString& Button, const FSlateInspectorToolsetModifierKeys& Modifiers)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	const FKey MouseButton = ParseMouseButtonKey(Button);
+	if (!MouseButton.IsValid())
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Unknown mouse button '{Button}'; expected left, right or middle", Button);
+		return false;
+	}
+
+	// Slate routes the release to the captor, or hit-tests under the cursor when nothing holds capture, so no lookup or redirect is needed.
+	SimulateHeldMouseButtonUp(FSlateApplication::Get().GetCursorPos(), MouseButton, Modifiers.ToModifierKeysState());
+	return true;
+}
+
+int32 USlateInspectorToolset::ReleaseHeldInput()
+{
+	using namespace UE::SlateInspectorToolset::Private;
+
+	if (!FSlateApplication::IsInitialized())
+	{
+		return 0;
+	}
+
+	int32 ReleasedCount = 0;
+
+	// Buttons before fingers: a touch end also drops the left button from Slate's pressed set, which would hide a held MouseDown from this sweep.
+	for (const FKey& MouseButton : TSet<FKey>(GHeldMouseButtons))
+	{
+		if (!IsMouseButtonFree(MouseButton))
+		{
+			SimulateHeldMouseButtonUp(FSlateApplication::Get().GetCursorPos(), MouseButton, FModifierKeysState());
+			++ReleasedCount;
+		}
+		else
+		{
+			// Hardware released it in the meantime, so Slate has already routed the release.
+			GHeldMouseButtons.Remove(MouseButton);
+		}
+	}
+
+	for (const TPair<int32, FVector2D>& Finger : TMap<int32, FVector2D>(GActiveTouchPositions))
+	{
+		if (TouchEnd(Finger.Value.X, Finger.Value.Y, Finger.Key))
+		{
+			++ReleasedCount;
+		}
+	}
+
+	// Unconditionally, unlike the release path: a press the hardware ended for us leaves parked capture nothing else would drain.
+	FScopedSlateInputRedirect::RestoreDeferredCapture();
+
+	GHeldInputWatchdogHandle.Reset();
+	return ReleasedCount;
+}
+
+bool USlateInspectorToolset::ResolveTouchInput(int32 TouchIndex, FResolvedTouchInput& OutInput)
+{
+	constexpr int32 MaxTouchIndex = ETouchIndex::CursorPointerIndex - 1;
+	if (TouchIndex < 0 || TouchIndex > MaxTouchIndex)
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning,
+			"SlateInspectorToolset: TouchIndex {TouchIndex} is out of range; expected 0 to {MaxTouchIndex}", TouchIndex, MaxTouchIndex);
+		return false;
+	}
+
+	// Unlike a gamepad key, a touch can fall back to the cursor's user, which exists in every session and keeps per-finger pointer state.
+	const TOptional<int32> MappedUserIndex = GetDefaultInputDeviceUser(OutInput.DeviceId);
+	OutInput.SlateUserIndex = MappedUserIndex.IsSet() ? MappedUserIndex.GetValue() : FSlateApplication::Get().GetUserIndexForMouse();
+	return true;
+}
+
+void USlateInspectorToolset::SimulateTouch(ETouchPhase Phase, const FResolvedTouchInput& Input, int32 TouchIndex, const FVector2D& ScreenPosition, const FVector2D& LastScreenPosition, const TSharedPtr<FGenericWindow>& PlatformWindow)
+{
+	const float Force = Phase == ETouchPhase::End ? 0.0f : 1.0f;
+	FPointerEvent TouchEvent(
+		Input.DeviceId,
+		TouchIndex,
+		ScreenPosition,
+		LastScreenPosition,
+		Force,
+		/*bPressLeftMouseButton*/ true,
+		/*bInIsForceChanged*/ false,
+		/*bInIsFirstMove*/ false,
+		FModifierKeysState(),
+		TOptional<int32>(Input.SlateUserIndex));
+
+	// Slate finds the window for a touch move or uncaptured release via the window under the OS cursor, so the cursor follows the finger.
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+	SlateApplication.SetCursorPos(ScreenPosition);
+
+	// The finger record changes before routing so a handler calling back into these tools sees the state Slate is about to have.
+	switch (Phase)
+	{
+	case ETouchPhase::Start:
+		UE::SlateInspectorToolset::Private::GActiveTouchPositions.Add(TouchIndex, ScreenPosition);
+		SlateApplication.ProcessTouchStartedEvent(PlatformWindow, TouchEvent);
+		break;
+	case ETouchPhase::Move:
+		UE::SlateInspectorToolset::Private::GActiveTouchPositions.Add(TouchIndex, ScreenPosition);
+		SlateApplication.ProcessTouchMovedEvent(TouchEvent);
+		break;
+	case ETouchPhase::End:
+		UE::SlateInspectorToolset::Private::GActiveTouchPositions.Remove(TouchIndex);
+		SlateApplication.ProcessTouchEndedEvent(TouchEvent);
+		break;
+	}
+
+	NoteHeldInputActivity();
+}
+
+bool USlateInspectorToolset::TouchStart(const FString& Ref, double X, double Y, int32 TouchIndex)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	FResolvedTouchInput Input;
+	if (!ResolveTouchInput(TouchIndex, Input))
+	{
+		return false;
+	}
+
+	// Slate logs an error when a tracked finger starts again, so a finger these tools still hold down is refused until TouchEnd lifts it.
+	if (UE::SlateInspectorToolset::Private::GActiveTouchPositions.Contains(TouchIndex))
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning,
+			"SlateInspectorToolset: Touch {TouchIndex} is already down; call TouchEnd before starting it again", TouchIndex);
+		return false;
+	}
+
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+
+	TSharedPtr<SWidget> Widget;
+	FVector2D ScreenPosition = FVector2D::ZeroVector;
+	if (!ResolvePointerTarget(Ref, X, Y, Widget, ScreenPosition))
+	{
+		return false;
+	}
+
+	// A touch down is hit-tested inside the window that produced it, so an absolute position needs the window under it.
+	TSharedPtr<SWindow> Window;
+	if (Widget.IsValid())
+	{
+		Window = FindWidgetWindowOrWarn(Widget.ToSharedRef());
+	}
+	else
+	{
+		// The lookup consults the window under the OS cursor first, so the cursor is moved to the point before it runs.
+		SlateApplication.SetCursorPos(ScreenPosition);
+		const FWidgetPath PathUnderPoint =
+			SlateApplication.LocateWindowUnderMouse(ScreenPosition, SlateApplication.GetInteractiveTopLevelWindows());
+		if (PathUnderPoint.IsValid())
+		{
+			Window = PathUnderPoint.GetWindow();
+		}
+		else
+		{
+			UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: No window under ({X}, {Y}) for TouchStart", X, Y);
+		}
+	}
+	if (!Window.IsValid())
+	{
+		return false;
+	}
+
+	// Release foreign PIE capture so the touch hit-tests here; the finger captures on its own index, so restoring cursor capture leaves it intact.
+	TUniquePtr<FScopedSlateInputRedirect> InputRedirect;
+	if (Widget.IsValid())
+	{
+		InputRedirect = MakeUnique<FScopedSlateInputRedirect>(Widget.ToSharedRef());
+	}
+
+	SimulateTouch(ETouchPhase::Start, Input, TouchIndex, ScreenPosition, ScreenPosition, Window->GetNativeWindow());
+	return true;
+}
+
+bool USlateInspectorToolset::TouchMove(double X, double Y, int32 TouchIndex)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	FResolvedTouchInput Input;
+	if (!ResolveTouchInput(TouchIndex, Input))
+	{
+		return false;
+	}
+
+	// A move is only meaningful for a finger that is down; copied out because SimulateTouch rewrites the record.
+	const FVector2D* FoundLastScreenPosition = UE::SlateInspectorToolset::Private::GActiveTouchPositions.Find(TouchIndex);
+	if (FoundLastScreenPosition == nullptr)
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning,
+			"SlateInspectorToolset: Touch {TouchIndex} is not down; call TouchStart before TouchMove", TouchIndex);
+		return false;
+	}
+
+	const FVector2D LastScreenPosition = *FoundLastScreenPosition;
+	SimulateTouch(ETouchPhase::Move, Input, TouchIndex, FVector2D(X, Y), LastScreenPosition);
+	return true;
+}
+
+bool USlateInspectorToolset::TouchEnd(double X, double Y, int32 TouchIndex)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	FResolvedTouchInput Input;
+	if (!ResolveTouchInput(TouchIndex, Input))
+	{
+		return false;
+	}
+
+	// A release is only meaningful for a finger that is down; the touch also carries the left button, so an unpaired end would lift a MouseDown.
+	if (!UE::SlateInspectorToolset::Private::GActiveTouchPositions.Contains(TouchIndex))
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning,
+			"SlateInspectorToolset: Touch {TouchIndex} is not down; call TouchStart before TouchEnd", TouchIndex);
+		return false;
+	}
+
+	const FVector2D ScreenPosition(X, Y);
+	SimulateTouch(ETouchPhase::End, Input, TouchIndex, ScreenPosition, ScreenPosition);
 	return true;
 }
 
@@ -989,19 +1548,14 @@ bool USlateInspectorToolset::Type(const FString& Ref, const FString& Text, bool 
 	return true;
 }
 
-bool USlateInspectorToolset::PressKey(const FString& Key)
+bool USlateInspectorToolset::ParseKeyWithModifiers(const FString& KeySpec, FKey& OutKey, FModifierKeysState& OutModifierKeys)
 {
-	if (!FSlateApplication::IsInitialized())
-	{
-		return false;
-	}
-
 	// Parse modifier prefixes: "Ctrl+Shift+Alt+Meta+KeyName"
 	bool bShift = false;
 	bool bControl = false;
 	bool bAlt = false;
 	bool bCommand = false;
-	FString Remaining = Key;
+	FString Remaining = KeySpec;
 
 	while (true)
 	{
@@ -1031,50 +1585,104 @@ bool USlateInspectorToolset::PressKey(const FString& Key)
 		}
 	}
 
-	FKey ParsedKey(*Remaining);
-
-	if (!ParsedKey.IsValid())
+	OutKey = FKey(*Remaining);
+	if (!OutKey.IsValid())
 	{
-		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Unknown key '{Key}'", Key);
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Unknown key '{Key}'", KeySpec);
 		return false;
 	}
 
-	FModifierKeysState ModifierKeys(bShift, bShift, bControl, bControl, bAlt, bAlt, bCommand, bCommand, false);
+	OutModifierKeys = FModifierKeysState(bShift, bShift, bControl, bControl, bAlt, bAlt, bCommand, bCommand, false);
+	return true;
+}
 
-	// Gamepad keys are routed as controller input so the Slate user index matches
-	// the primary player, letting focus-based UIs (CommonUI) treat this like real
-	// hardware. Input preprocessors still run first via ProcessKeyDownEvent. There
-	// is no OnKeyChar translation for gamepad keys, so down/up is sufficient.
-	if (ParsedKey.IsGamepadKey())
+TOptional<int32> USlateInspectorToolset::GetDefaultInputDeviceUser(FInputDeviceId& OutDeviceId)
+{
+	OutDeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+	return FSlateApplication::Get().GetUserIndexForInputDevice(OutDeviceId);
+}
+
+bool USlateInspectorToolset::ResolveInputUser(const FKey& Key, int32 UserIndex, FInputDeviceId& OutDeviceId, int32& OutSlateUserIndex)
+{
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+
+	if (!Key.IsGamepadKey())
 	{
-		const FInputDeviceId DeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
-		const TOptional<int32> UserIndex = FSlateApplication::Get().GetUserIndexForInputDevice(DeviceId);
+		// Slate creates a user for any index an event names, so an unknown index is refused rather than leaving a stray user behind.
+		if (UserIndex >= 0 && !SlateApplication.GetUser(UserIndex).IsValid())
+		{
+			UE_LOGFMT(LogSlateInspectorToolset, Warning,
+				"SlateInspectorToolset: No Slate user at index {UserIndex} for key '{Key}'", UserIndex, Key.ToString());
+			return false;
+		}
+
+		OutDeviceId = SlateApplication.GetInputDeviceIdForKeyboard();
+		OutSlateUserIndex = UserIndex >= 0 ? UserIndex : SlateApplication.GetUserIndexForKeyboard();
+		return true;
+	}
+
+	// Gamepad keys are routed as controller input so the Slate user index matches the owning player, as CommonUI expects from hardware.
+	if (UserIndex < 0)
+	{
+		const TOptional<int32> MappedUserIndex = GetDefaultInputDeviceUser(OutDeviceId);
 
 		// Mirror FSlateApplication::OnControllerButtonPressed: with no Slate user
 		// mapped to the device the event has nowhere to route, so report failure
 		// rather than a misleading success.
-		if (!UserIndex.IsSet())
+		if (!MappedUserIndex.IsSet())
 		{
-			UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: No Slate user mapped to the default input device for gamepad key '{Key}'", Key);
+			UE_LOGFMT(LogSlateInspectorToolset, Warning,
+				"SlateInspectorToolset: No Slate user mapped to the default input device for gamepad key '{Key}'", Key.ToString());
 			return false;
 		}
 
-		FKeyEvent GamepadDownEvent(ParsedKey, ModifierKeys, DeviceId, false, 0, 0, UserIndex);
-		FSlateApplication::Get().ProcessKeyDownEvent(GamepadDownEvent);
-		FKeyEvent GamepadUpEvent(ParsedKey, ModifierKeys, DeviceId, false, 0, 0, UserIndex);
-		FSlateApplication::Get().ProcessKeyUpEvent(GamepadUpEvent);
+		OutSlateUserIndex = MappedUserIndex.GetValue();
 		return true;
 	}
 
-	FKeyEvent KeyDownEvent(ParsedKey, ModifierKeys, 0, false, 0, 0);
-	FSlateApplication::Get().ProcessKeyDownEvent(KeyDownEvent);
+	const TSharedPtr<const FSlateUser> SlateUser = SlateApplication.GetUser(UserIndex);
+	if (!SlateUser.IsValid())
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning,
+			"SlateInspectorToolset: No Slate user at index {UserIndex} for gamepad key '{Key}'", UserIndex, Key.ToString());
+		return false;
+	}
+
+	// A local player without a controller still has a focus path, so their events carry the default device rather than being dropped.
+	OutDeviceId = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(SlateUser->GetPlatformUserId());
+	if (!OutDeviceId.IsValid())
+	{
+		OutDeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+	}
+	OutSlateUserIndex = UserIndex;
+	return true;
+}
+
+bool USlateInspectorToolset::ResolveKeySpec(const FString& KeySpec, int32 UserIndex, FResolvedKeyInput& OutInput)
+{
+	return ParseKeyWithModifiers(KeySpec, OutInput.Key, OutInput.ModifierKeys)
+		&& ResolveInputUser(OutInput.Key, UserIndex, OutInput.DeviceId, OutInput.SlateUserIndex);
+}
+
+void USlateInspectorToolset::SendKeyEvent(const FResolvedKeyInput& Input, bool bDown, bool bRepeat)
+{
+	FKeyEvent KeyEvent(Input.Key, Input.ModifierKeys, Input.DeviceId, bRepeat, 0, 0, Input.SlateUserIndex);
+
+	if (!bDown)
+	{
+		FSlateApplication::Get().ProcessKeyUpEvent(KeyEvent);
+		return;
+	}
+
+	FSlateApplication::Get().ProcessKeyDownEvent(KeyEvent);
 
 	// Some keys are handled via OnKeyChar rather than OnKeyDown (e.g.
 	// BackSpace in SEditableText). Normally the OS translates WM_KEYDOWN
 	// into WM_CHAR, but since we bypass the OS message loop we must send
 	// the character event ourselves. Only send for unmodified keys (Ctrl/Alt
 	// combos are handled purely via OnKeyDown).
-	if (!bControl && !bAlt && !bCommand)
+	const FModifierKeysState& ModifierKeys = Input.ModifierKeys;
+	if (!ModifierKeys.IsControlDown() && !ModifierKeys.IsAltDown() && !ModifierKeys.IsCommandDown())
 	{
 		static const TMap<FKey, TCHAR> KeyToCharacter = {
 			{ EKeys::BackSpace, TCHAR('\b') },
@@ -1083,16 +1691,111 @@ bool USlateInspectorToolset::PressKey(const FString& Key)
 			{ EKeys::Escape,    TCHAR('\x1b') },
 		};
 
-		if (const TCHAR* CharCode = KeyToCharacter.Find(ParsedKey))
+		if (const TCHAR* CharCode = KeyToCharacter.Find(Input.Key))
 		{
-			FCharacterEvent CharEvent(*CharCode, ModifierKeys, 0, false);
+			FCharacterEvent CharEvent(*CharCode, ModifierKeys, Input.SlateUserIndex, bRepeat);
 			FSlateApplication::Get().ProcessKeyCharEvent(CharEvent);
 		}
 	}
+}
 
-	FKeyEvent KeyUpEvent(ParsedKey, ModifierKeys, 0, false, 0, 0);
-	FSlateApplication::Get().ProcessKeyUpEvent(KeyUpEvent);
+bool USlateInspectorToolset::PressKey(const FString& Key, int32 UserIndex, int32 RepeatCount)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
 
+	constexpr int32 MaxRepeatCount = 1000;
+	if (RepeatCount < 0 || RepeatCount > MaxRepeatCount)
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning,
+			"SlateInspectorToolset: Invalid RepeatCount {RepeatCount} for PressKey; expected 0 to {MaxRepeatCount}", RepeatCount, MaxRepeatCount);
+		return false;
+	}
+
+	FResolvedKeyInput Input;
+	if (!ResolveKeySpec(Key, UserIndex, Input))
+	{
+		return false;
+	}
+
+	SendKeyEvent(Input, /*bDown*/ true, /*bRepeat*/ false);
+	for (int32 RepeatIndex = 0; RepeatIndex < RepeatCount; ++RepeatIndex)
+	{
+		SendKeyEvent(Input, /*bDown*/ true, /*bRepeat*/ true);
+	}
+	SendKeyEvent(Input, /*bDown*/ false, /*bRepeat*/ false);
+
+	return true;
+}
+
+bool USlateInspectorToolset::KeyDown(const FString& Key, int32 UserIndex)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	FResolvedKeyInput Input;
+	if (!ResolveKeySpec(Key, UserIndex, Input))
+	{
+		return false;
+	}
+
+	SendKeyEvent(Input, /*bDown*/ true, /*bRepeat*/ false);
+	return true;
+}
+
+bool USlateInspectorToolset::KeyUp(const FString& Key, int32 UserIndex)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	FResolvedKeyInput Input;
+	if (!ResolveKeySpec(Key, UserIndex, Input))
+	{
+		return false;
+	}
+
+	SendKeyEvent(Input, /*bDown*/ false, /*bRepeat*/ false);
+	return true;
+}
+
+bool USlateInspectorToolset::AnalogInput(const FString& Key, double Value, int32 UserIndex)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	FResolvedKeyInput Input;
+	if (!ResolveKeySpec(Key, UserIndex, Input))
+	{
+		return false;
+	}
+
+	// A single value only describes a one-dimensional axis; paired keys such as Gamepad_Left2D are driven through their X and Y keys.
+	if (!Input.Key.IsAxis1D())
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning,
+			"SlateInspectorToolset: Key '{Key}' is not a 1D axis; AnalogInput needs an axis such as Gamepad_LeftX", Key);
+		return false;
+	}
+
+	const FModifierKeysState& ModifierKeys = Input.ModifierKeys;
+	if (ModifierKeys.IsShiftDown() || ModifierKeys.IsControlDown() || ModifierKeys.IsAltDown() || ModifierKeys.IsCommandDown())
+	{
+		UE_LOGFMT(LogSlateInspectorToolset, Warning, "SlateInspectorToolset: Modifier prefixes are not supported for AnalogInput ('{Key}')", Key);
+		return false;
+	}
+
+	// Slate does not clamp analog values, and neither does this; hardware reports sticks in -1..1 and triggers in 0..1.
+	FAnalogInputEvent AnalogEvent(
+		Input.Key, ModifierKeys, Input.DeviceId, /*bInIsRepeat*/ false, 0, 0, Value, Input.SlateUserIndex);
+	FSlateApplication::Get().ProcessAnalogInputEvent(AnalogEvent);
 	return true;
 }
 
@@ -1221,15 +1924,17 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 		return false;
 	}
 
-	// An empty EndRef drags StartWidget itself by MoveBy, e.g. a splitter or slider that captures
-	// the pointer on press.
-	const bool bDragBySelf = EndRef.IsEmpty();
-	const FVector2D MoveBy(Params.MoveByX, Params.MoveByY);
-	if (bDragBySelf && MoveBy.IsZero())
+	const FKey MouseButton = ParseMouseButtonKey(Params.Button);
+	if (!MouseButton.IsValid())
 	{
-		RecordRefusal(TEXT("drag"), StartRef, TEXT("EndRef is empty and MoveBy is (0, 0), so the drag would not move; pass EndRef or a non-zero MoveBy"));
+		RecordRefusal(TEXT("drag"), StartRef, FString::Printf(TEXT("unknown Button '%s'; expected left, right or middle"), *Params.Button));
 		return false;
 	}
+
+	// An empty EndRef drags StartWidget itself by its waypoints and MoveBy, e.g. a splitter or
+	// slider that captures the pointer on press.
+	const bool bDragBySelf = EndRef.IsEmpty();
+	const FVector2D MoveBy(Params.MoveByX, Params.MoveByY);
 
 	FString InvalidReason;
 	if (!UE::SlateInspectorToolset::Private::IsNormalizedPoint(Params.StartPosition, TEXT("StartPosition"), InvalidReason)
@@ -1252,6 +1957,13 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 		return false;
 	}
 
+	if (!IsMouseButtonFree(MouseButton))
+	{
+		RecordRefusal(TEXT("drag"), StartRef, FString::Printf(
+			TEXT("the %s button is already held, so the press would route to its captor; call MouseUp first"), *MouseButton.GetDisplayName().ToString()));
+		return false;
+	}
+
 	// In PIE, release any foreign mouse capture so the drag begins on the intended widget.
 	FScopedSlateInputRedirect InputRedirect(StartWidget.ToSharedRef());
 
@@ -1259,6 +1971,28 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 	const FVector2D EndPosition = MoveBy + (bDragBySelf
 		? StartPosition
 		: UE::SlateInspectorToolset::Private::WidgetScreenPointAt(EndWidget.ToSharedRef(), Params.EndPosition));
+
+	// Waypoints are offsets from the press point, visited in order before the drop point. Without a target
+	// widget or a MoveBy the drop point is the press point, so appending it would walk the drag back.
+	const bool bDropPointIsPressPoint = bDragBySelf && MoveBy.IsZero() && !Params.Waypoints.Points.IsEmpty();
+	TArray<FVector2D> PathPoints;
+	PathPoints.Reserve(Params.Waypoints.Points.Num() + 1);
+	for (const FSlateInspectorToolsetPoint& Waypoint : Params.Waypoints.Points)
+	{
+		PathPoints.Add(StartPosition + FVector2D(Waypoint.X, Waypoint.Y));
+	}
+	if (!bDropPointIsPressPoint)
+	{
+		PathPoints.Add(EndPosition);
+	}
+
+	// A path that never leaves the press point would press and release in place, which is a click, not a drag.
+	if (!PathPoints.ContainsByPredicate([&StartPosition](const FVector2D& Point) { return Point != StartPosition; }))
+	{
+		RecordRefusal(TEXT("drag"), StartRef,
+			TEXT("the drag never leaves its start point; pass EndRef, a non-zero MoveBy, or a waypoint away from it"));
+		return false;
+	}
 
 	UE::SlateInspectorToolset::Private::MovePlatformCursorForPointerInput(StartPosition);
 
@@ -1282,14 +2016,15 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 	}
 	else
 	{
+		const FVector2D Destination = PathPoints.Last();
 		FSlateApplication& SlateApp = FSlateApplication::Get();
 		const FWidgetPath PathAtDestination = SlateApp.LocateWindowUnderMouse(
-			EndPosition, SlateApp.GetInteractiveTopLevelWindows(), /* bIgnoreEnabledStatus */ false, SlateApp.GetUserIndexForMouse());
+			Destination, SlateApp.GetInteractiveTopLevelWindows(), /* bIgnoreEnabledStatus */ false, SlateApp.GetUserIndexForMouse());
 		if (!PathAtDestination.IsValid())
 		{
 			RecordRefusal(TEXT("drag"), StartRef, FString::Printf(
-				TEXT("destination (%g, %g) is not on any window; MoveBy (%g, %g) took the pointer off-screen"),
-				EndPosition.X, EndPosition.Y, MoveBy.X, MoveBy.Y));
+				TEXT("destination (%g, %g) is not on any window; the waypoints or MoveBy took the pointer off-screen"),
+				Destination.X, Destination.Y));
 			return false;
 		}
 	}
@@ -1299,7 +2034,7 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 
 	const FModifierKeysState ModifierKeys = Params.Modifiers.ToModifierKeysState();
 	TSet<FKey> PressedButtons;
-	PressedButtons.Add(EKeys::LeftMouseButton);
+	PressedButtons.Add(MouseButton);
 
 	// Move cursor to start, update hover tracking, then press.
 	DetachedCursor.SetCursorPos(StartPosition);
@@ -1310,40 +2045,48 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 
 	FPointerEvent MouseDownEvent(
 		0, StartPosition, StartPosition,
-		PressedButtons, EKeys::LeftMouseButton, 0.0f, ModifierKeys);
+		PressedButtons, MouseButton, 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseButtonDownEvent(StartWindow->GetNativeWindow(), MouseDownEvent);
 
-	// Step the pointer from start to end rather than moving it once, so Slate detects the drag
+	// Step the pointer along each leg rather than jumping to its end, so Slate detects the drag
 	// partway and the target receives OnDragOver before the drop. Delta-driven handlers such as
 	// splitters and sliders also see a continuous sequence.
 	constexpr double DragStepPixels = 16.0;
 	constexpr int32 MinDragSteps = 2;
 	constexpr int32 MaxDragSteps = 24;
-	const double Distance = FVector2D::Distance(StartPosition, EndPosition);
-	const int32 StepCount = FMath::Clamp(FMath::CeilToInt32(Distance / DragStepPixels), MinDragSteps, MaxDragSteps);
 
+	FVector2D LegStart = StartPosition;
 	FVector2D PreviousPosition = StartPosition;
-	for (int32 Step = 1; Step <= StepCount; ++Step)
+	for (const FVector2D& LegEnd : PathPoints)
 	{
-		// The last step lands exactly on EndPosition, so the final OnDragOver sees the requested point.
-		const FVector2D StepPosition = (Step == StepCount)
-			? EndPosition
-			: FMath::Lerp(StartPosition, EndPosition, static_cast<double>(Step) / StepCount);
+		const double Distance = FVector2D::Distance(LegStart, LegEnd);
+		const int32 StepCount = FMath::Clamp(FMath::CeilToInt32(Distance / DragStepPixels), MinDragSteps, MaxDragSteps);
 
-		// Set before the event so handlers reading FSlateApplication::GetCursorPos() see the same point.
-		DetachedCursor.SetCursorPos(StepPosition);
-		FPointerEvent MouseMoveEvent(
-			0, StepPosition, PreviousPosition,
-			PressedButtons, EKeys::Invalid, 0.0f, ModifierKeys);
-		FSlateApplication::Get().ProcessMouseMoveEvent(MouseMoveEvent);
+		for (int32 Step = 1; Step <= StepCount; ++Step)
+		{
+			// The last step lands exactly on LegEnd, so each leg's final OnDragOver sees the requested point.
+			const FVector2D StepPosition = (Step == StepCount)
+				? LegEnd
+				: FMath::Lerp(LegStart, LegEnd, static_cast<double>(Step) / StepCount);
 
-		PreviousPosition = StepPosition;
+			// Set before the event so handlers reading FSlateApplication::GetCursorPos() see the same point.
+			DetachedCursor.SetCursorPos(StepPosition);
+			FPointerEvent MouseMoveEvent(
+				0, StepPosition, PreviousPosition,
+				PressedButtons, EKeys::Invalid, 0.0f, ModifierKeys);
+			FSlateApplication::Get().ProcessMouseMoveEvent(MouseMoveEvent);
+
+			PreviousPosition = StepPosition;
+		}
+
+		LegStart = LegEnd;
 	}
 
-	// Release at end position.
+	// Release where the path ended, which is the last waypoint when there is no drop point.
+	const FVector2D ReleasePosition = PathPoints.Last();
 	FPointerEvent MouseUpEvent(
-		0, EndPosition, EndPosition,
-		TSet<FKey>(), EKeys::LeftMouseButton, 0.0f, ModifierKeys);
+		0, ReleasePosition, ReleasePosition,
+		TSet<FKey>(), MouseButton, 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseButtonUpEvent(MouseUpEvent);
 
 	return true;

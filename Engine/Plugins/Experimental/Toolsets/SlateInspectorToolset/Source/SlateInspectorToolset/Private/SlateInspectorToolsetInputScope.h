@@ -15,12 +15,17 @@ class SWidget;
  * would be swallowed by the viewport.  Note the viewport is an ANCESTOR of the
  * UMG content it hosts, yet capture routing still delivers to the viewport, not
  * the descendant under the cursor -- so we must release whenever anything other
- * than the target itself holds capture.  While in scope capture is released, then
- * restored on destruction unless the synthetic input handed capture to something
- * new (a held button, an open menu, a started drag), in which case the new owner
- * keeps both capture and cursor state.  If the original captor is gone or no
- * longer reachable in a widget path, capture cannot be restored but the saved
- * cursor visibility still is, since that is global state the game relies on.
+ * than the target itself holds capture.  Nothing is released while a mouse button
+ * is held, because that captor owns an in-flight press or drag.  While in scope
+ * capture is released, then restored on destruction unless the synthetic input
+ * handed capture to something new (a held button, an open menu, a started drag),
+ * in which case the new owner keeps both capture and cursor state.  A scope that
+ * ends while its own press is still down parks the captor instead of restoring
+ * it, since handing capture back mid-press would steer the rest of the gesture
+ * away from the widget being pressed; RestoreDeferredCapture() completes it once
+ * the last button comes up.  If the original captor is gone or no longer reachable
+ * in a widget path, capture cannot be restored but the saved cursor visibility
+ * still is, since that is global state the game relies on.
  * It only acts during a PIE/SIE session and is otherwise a no-op, so editor
  * interaction is unaffected.
  */
@@ -30,6 +35,9 @@ public:
 
 	explicit FScopedSlateInputRedirect(TSharedRef<SWidget> TargetWidget);
 	~FScopedSlateInputRedirect();
+
+	/** Hand back capture a scope parked because its press was still held; call it once the last button is released. */
+	static void RestoreDeferredCapture();
 
 	FScopedSlateInputRedirect(const FScopedSlateInputRedirect&) = delete;
 	FScopedSlateInputRedirect& operator=(const FScopedSlateInputRedirect&) = delete;
