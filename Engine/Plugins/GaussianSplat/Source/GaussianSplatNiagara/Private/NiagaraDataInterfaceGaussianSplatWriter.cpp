@@ -503,9 +503,9 @@ bool UNiagaraDataInterfaceGaussianSplatWriter::InitPerInstanceData(void* PerInst
 	Config.bInvertExpandGamut = bInvertExpandGamut;
 	Config.WorkingColorSpaceToSRGB = FMatrix44f(UE::Color::FColorSpaceTransform::GetWorkingColorSpaceToSRGB());
 
-	if (Config.GetSplatBufferBytes() > FGaussianSplatRenderResource::GetByteAddressBufferMaxInBytes())
+	if (Config.GetSplatBufferBytes() > FGaussianSplatRenderResource::GetResourceSizeLimitInBytes())
 	{
-		UE_LOGF(LogNiagaraGaussianSplatWriter, Error, "%ls: %d splats (%u bytes) exceed the byte address buffer maximum", *Config.DebugName, Config.NumSplats, Config.Stride);
+		UE_LOGF(LogNiagaraGaussianSplatWriter, Error, "%ls: %d splats (%u bytes) exceed the splat resource size limit", *Config.DebugName, Config.NumSplats, Config.Stride);
 		Config.NumSplats = 0;
 	}
 

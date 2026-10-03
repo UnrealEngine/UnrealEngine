@@ -18,6 +18,7 @@
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCacheInterface.h"
+#include "Interfaces/ITargetPlatform.h"
 #endif
 
 // Key for the gaussian derived data
@@ -124,6 +125,23 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 		{
 			RuntimeDataStruct.InitializeAs(RuntimeStructType, nullptr);
 		}
+
+#if WITH_EDITOR
+		if (Ar.IsSaving() && Ar.IsCooking() && Ar.CookingTarget() != nullptr && RuntimeDataStruct.IsValid())
+		{
+			const int32 PlatformMinLOD = FMath::Max(MinLOD.GetValueForPlatform(FName(*Ar.CookingTarget()->IniPlatformName())), 0);
+			if (PlatformMinLOD > 0)
+			{
+				FSharedStruct CookedData = FSharedStruct::Make(RuntimeStructType, RuntimeDataStruct.GetMemory());
+
+				FGaussianSplatFormat& CookedFormat = CookedData.Get<FGaussianSplatFormat>();
+				CookedFormat.Truncate(GetSHDimension(), PlatformMinLOD);
+				CookedFormat.Serialize(Ar, NumSplats, GetSHDimension());
+				return;
+			}
+		}
+#endif
+
 		RuntimeDataStruct.Get<FGaussianSplatFormat>().Serialize(Ar, NumSplats, GetSHDimension());
 	}
 }

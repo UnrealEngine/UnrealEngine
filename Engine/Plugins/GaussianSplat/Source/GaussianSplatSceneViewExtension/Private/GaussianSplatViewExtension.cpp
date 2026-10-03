@@ -57,16 +57,8 @@ FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Comp
 	UGaussianSplat* GaussianSplat = Component->Asset;
 	TSharedPtr<FGaussianSplatRenderResource> Resource = GaussianSplat->GetResource();
 
-	Proxy->NumSplats = Resource->GetNumSplats();
-	Proxy->NumLOD0Splats = Resource->GetNumLOD0Splats();
 	Proxy->SHDegree = Resource->GetSHDegree();
 	Proxy->SHCoordinateSpace = GaussianSplat->GetSHCoordinateSpace();
-
-	int32 NumSplatsCVar = CVarGaussianSplatNumSplats.GetValueOnGameThread();
-	if (NumSplatsCVar > 0)
-	{
-		Proxy->NumSplats = FMath::Min(uint32(NumSplatsCVar), Proxy->NumSplats);
-	}
 
 	// Extract compression values
 	const FSharedStruct& RuntimeData = Resource->GetRuntimeData();
@@ -305,7 +297,7 @@ void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponen
 	{
 		TUniquePtr<FGaussianSplatRenderProxy> RenderProxy(CreateRenderProxy(Component));
 		TSharedPtr<FGaussianSplatRenderResource> Resource = Component->Asset->GetResource();
-		bool bDebugDisableClustering = RenderProxy->NumSplats != uint32(Resource->GetNumSplats());
+		const int32 NumSplatsCVar = CVarGaussianSplatNumSplats.GetValueOnGameThread();
 
 		ENQUEUE_RENDER_COMMAND(FAddGaussianSplatRenderProxy)(
 			[
@@ -313,9 +305,19 @@ void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponen
 				UniqueID,
 				RenderProxy = MoveTemp(RenderProxy),
 				Resource,
-				bDebugDisableClustering
+				NumSplatsCVar
 			](FRHICommandList& RHICmdList) mutable
 			{
+				RenderProxy->NumSplats = uint32(Resource->GetNumSplats());
+				RenderProxy->NumLOD0Splats = uint32(Resource->GetNumLOD0Splats());
+
+				bool bDebugDisableClustering = false;
+				if (NumSplatsCVar > 0 && uint32(NumSplatsCVar) < RenderProxy->NumSplats)
+				{
+					RenderProxy->NumSplats = uint32(NumSplatsCVar);
+					bDebugDisableClustering = true;
+				}
+
 				RenderProxy->GpuBuffer = Resource->GetSplatBuffer();
 				RenderProxy->GpuDataStride = Resource->GetSplatStride();
 				if (!bDebugDisableClustering)

@@ -6,11 +6,21 @@
 #include "GaussianSplatCommon.h"
 #include "GaussianSplatFormats.h"
 
+#include "Containers/ArrayView.h"
+#include "HAL/IConsoleManager.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RHIGlobals.h"
 
 #include "Internationalization/Text.h"
+
+static TAutoConsoleVariable<int32> CVarGaussianSplatMaxResourceSizeMB(
+	TEXT("r.GaussianSplat.Debug.MaxResourceSizeMB"),
+	0,
+	TEXT("Maximum size (in MiB) for a single Gaussian Splat GPU resource\n")
+	TEXT("0 = RHI limit (default)"),
+	ECVF_RenderThreadSafe
+);
 
 static UE::FMutex GEmptyResourceGuard;
 static TSharedPtr<FGaussianSplatRenderResource> GEmptyResource;
@@ -53,9 +63,16 @@ uint64 FGaussianSplatRenderResource::GetSplatStrideForFormat(int32 SHDimension, 
 		: GetSplatStrideForFloatFormat(SHDimension);
 }
 
-uint64 FGaussianSplatRenderResource::GetByteAddressBufferMaxInBytes()
+uint64 FGaussianSplatRenderResource::GetResourceSizeLimitInBytes()
 {
-	return FMath::Min<uint64>(GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer, MAX_uint32);
+	uint64 Limit = FMath::Min<uint64>(GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer, MAX_uint32);
+
+	const int32 MaxResourceSizeMB = CVarGaussianSplatMaxResourceSizeMB.GetValueOnAnyThread();
+	if (MaxResourceSizeMB > 0)
+	{
+		Limit = FMath::Min<uint64>(Limit, uint64(MaxResourceSizeMB) << 20);
+	}
+	return Limit;
 }
 
 FString FGaussianSplatRenderResource::CreateAllocationFailureString(uint64 RequiredBytes, uint64 MaxBytes) const
@@ -67,11 +84,28 @@ FString FGaussianSplatRenderResource::CreateAllocationFailureString(uint64 Requi
 		*FText::AsMemory(MaxBytes, EMemoryUnit::Unit_MiB).ToString());
 }
 
+static int32 CalcLargestLevelForResourceLimit(const FGaussianSplatFormat& Format, const TArray<FGaussianSplatFormat::FLevelData>& LevelTable, uint64 SplatStride, uint64 ResourceLimitInBytes)
+{
+	for (int32 LevelIndex = 0; LevelIndex < LevelTable.Num(); ++LevelIndex)
+	{
+		FGaussianSplatFormat::FLevelData LevelData = LevelTable[LevelIndex];
+		uint32 SplatsRemaining = Format.NumSplats - LevelData.SplatOffset;
+		const uint64 SplatsInBytes = SplatsRemaining * SplatStride;
+		if (SplatsInBytes <= ResourceLimitInBytes)
+		{
+			return LevelIndex;
+		}
+	}
+
+	return -1;
+}
+
 void FGaussianSplatRenderResource::InitNullBuffer(FRHICommandListBase& RHICmdList)
 {
 	NumSplats = 0;
 	NumLOD0Splats = 0;
 	SplatStride = 0;
+	NumClusters = 0;
 
 	const uint64 BufferSize = FGaussianSplatShared::EFloat_Stride;
 	SplatBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(BufferSize), TEXT("GaussianSplatRenderResource_Null"));
@@ -84,33 +118,60 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	Super::InitRHI(RHICmdList);
 
-	if (InitSplatBuffer(RHICmdList))
+	const FGaussianSplatFormat* Format = ResourceData.GetPtr<FGaussianSplatFormat>();
+	if (Format == nullptr)
 	{
-		InitClusterBuffer(RHICmdList);
+		InitNullBuffer(RHICmdList);
+		return;
+	}
+
+	const bool bQuantizedFormat = ResourceData.GetPtr<FGaussianSplatFormatQuantized>() != nullptr;
+	SplatStride = uint32(GetSplatStrideForFormat(GaussianSplatCommon::GetSHDimension(SHDegree), bQuantizedFormat));
+
+	// Construct hierarchy table
+	TArray<FGaussianSplatFormat::FLevelData> LevelTable;
+	if (!Format->BuildLevelTable(LevelTable))
+	{
+		LevelTable.AddDefaulted();
+		LevelTable[0].SplatCount = uint32(NumSplats);
+		LevelTable[0].ClusterCount = uint32(Format->Clusters.Num());
+	}
+
+	// If the complete hierarchy can't load within the active RHI's limits, truncate it
+	const uint64 ResourceLimitInBytes = GetResourceSizeLimitInBytes();
+	const int32 Level = CalcLargestLevelForResourceLimit(*Format, LevelTable, SplatStride, ResourceLimitInBytes);
+	if (Level < 0)
+	{
+		ensureMsgf(false, TEXT("%s"), *CreateAllocationFailureString(uint64(NumSplats) * uint64(SplatStride), ResourceLimitInBytes));
+		InitNullBuffer(RHICmdList);
+		return;
+	}
+
+	const FGaussianSplatFormat::FLevelData& LevelData = LevelTable[Level];
+	NumSplats = NumSplats - int32(LevelData.SplatOffset);
+	if (InitSplatBuffer(RHICmdList, LevelData.SplatOffset))
+	{
+		NumLOD0Splats = LevelData.SplatCount;
+		InitClusterBuffer(RHICmdList, LevelData.ClusterOffset, LevelData.SplatOffset, uint32(Level));
 	}
 }
 
-bool FGaussianSplatRenderResource::InitSplatBuffer(FRHICommandListBase& RHICmdList)
+bool FGaussianSplatRenderResource::InitSplatBuffer(FRHICommandListBase& RHICmdList, uint32 SplatOffset)
 {
 	const int32 SHDimension = GaussianSplatCommon::GetSHDimension(SHDegree);
 	if (const FGaussianSplatFormatFloat* FloatFormat = ResourceData.GetPtr<FGaussianSplatFormatFloat>())
 	{
-		// Special case handling for the empty resources
 		if (NumSplats == 0)
 		{
 			InitNullBuffer(RHICmdList);
 			return false;
 		}
 
-		SplatStride = uint32(GetSplatStrideForFloatFormat(SHDimension));
-
 		const uint64 BufferSize = uint64(NumSplats) * uint64(SplatStride);
-
-		const uint64 ByteAddressBufferMaxInBytes = GetByteAddressBufferMaxInBytes();
-		if (BufferSize > ByteAddressBufferMaxInBytes)
+		const uint64 EndSplat = uint64(SplatOffset) + uint64(NumSplats);
+		if (EndSplat > uint64(FloatFormat->BaseData.Num()) || EndSplat * uint64(SHDimension) > uint64(FloatFormat->SHData.Num()))
 		{
-			UE_LOGF(LogTemp, Error, "%ls", *CreateAllocationFailureString(BufferSize, ByteAddressBufferMaxInBytes));
-			ensureMsgf(false, TEXT("GaussianSplat asset %s exceeds the byte address buffer maximum, see the preceding log line for sizes"), *AssetName.ToString());
+			ensureMsgf(false, TEXT("Corrupted splat data for GaussianSplat: %s"), *AssetName.ToString());
 
 			InitNullBuffer(RHICmdList);
 			return false;
@@ -121,8 +182,8 @@ bool FGaussianSplatRenderResource::InitSplatBuffer(FRHICommandListBase& RHICmdLi
 		uint8* UploadMemory = static_cast<uint8*>(RHICmdList.LockBuffer(SplatBuffer->GetRHI(), 0, BufferSize, RLM_WriteOnly));
 		for (int32 iSplat = 0; iSplat < NumSplats; ++iSplat)
 		{
-			const FGaussianSplatFormatFloat::FBaseData& BaseData = FloatFormat->BaseData[iSplat];
-			const FVector3f* SHData = &FloatFormat->SHData[iSplat * SHDimension];
+			const FGaussianSplatFormatFloat::FBaseData& BaseData = FloatFormat->BaseData[SplatOffset + iSplat];
+			const FVector3f* SHData = &FloatFormat->SHData[(SplatOffset + iSplat) * SHDimension];
 
 			const uint64 WriteOffset = uint64(iSplat) * uint64(SplatStride);
 			FMemory::Memcpy(&UploadMemory[WriteOffset + FGaussianSplatShared::EFloat_PositionOffset],			&BaseData.Position,	sizeof(FVector3f));
@@ -149,15 +210,13 @@ bool FGaussianSplatRenderResource::InitSplatBuffer(FRHICommandListBase& RHICmdLi
 			return false;
 		}
 
-		SplatStride = uint32(GetSplatStrideForQuantizedFormat(SHDimension));
+		const uint64 BufferSize = uint64(NumSplats) * uint64(SplatStride);
+		const uint64 DataOffset = uint64(SplatOffset) * uint64(SplatStride);
 
-		const uint64 BufferSize = uint64(QuantizedFormat->Data.Num()) * QuantizedFormat->Data.GetTypeSize();
-
-		const uint64 ByteAddressBufferMaxInBytes = GetByteAddressBufferMaxInBytes();
-		if (BufferSize > ByteAddressBufferMaxInBytes)
+		const uint64 DataSize = uint64(QuantizedFormat->Data.Num()) * QuantizedFormat->Data.GetTypeSize();
+		if (DataOffset + BufferSize > DataSize)
 		{
-			UE_LOGF(LogTemp, Error, "%ls", *CreateAllocationFailureString(BufferSize, ByteAddressBufferMaxInBytes));
-			ensureMsgf(false, TEXT("GaussianSplat asset %s exceeds the byte address buffer maximum, see the preceding log line for sizes"), *AssetName.ToString());
+			ensureMsgf(false, TEXT("Corrupted splat data for GaussianSplat: %s"), *AssetName.ToString());
 
 			InitNullBuffer(RHICmdList);
 			return false;
@@ -166,7 +225,7 @@ bool FGaussianSplatRenderResource::InitSplatBuffer(FRHICommandListBase& RHICmdLi
 		SplatBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(BufferSize), TEXT("GaussianSplatRenderResource_Quantized"));
 
 		void* UploadMemory = RHICmdList.LockBuffer(SplatBuffer->GetRHI(), 0, BufferSize, RLM_WriteOnly);
-		FMemory::Memcpy(UploadMemory, QuantizedFormat->Data.GetData(), BufferSize);
+		FMemory::Memcpy(UploadMemory, reinterpret_cast<const uint8*>(QuantizedFormat->Data.GetData()) + DataOffset, BufferSize);
 		RHICmdList.UnlockBuffer(SplatBuffer->GetRHI());
 		return true;
 	}
@@ -175,9 +234,8 @@ bool FGaussianSplatRenderResource::InitSplatBuffer(FRHICommandListBase& RHICmdLi
 	return false;
 }
 
-void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmdList)
+void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmdList, uint32 ClusterIndex, uint32 SplatIndex, uint32 LevelShift)
 {
-	// Read through the base type, the cluster table is format agnostic
 	const FGaussianSplatFormat* Format = ResourceData.GetPtr<FGaussianSplatFormat>();
 	NumClusters = Format ? uint32(Format->Clusters.Num()) : 0;
 	if (NumClusters == 0)
@@ -185,17 +243,27 @@ void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmd
 		return;
 	}
 
-	// Enforce that clustering will not overrun NumSplats
-	uint64 SplatCountSum = 0;
-	for (int32 ClusterIndex = 0; ClusterIndex < Format->Clusters.Num(); ++ClusterIndex)
+	TConstArrayView<FGaussianSplatCluster> Clusters = Format->Clusters;
+	TArray<FGaussianSplatCluster> TruncatedClusters;
+	if (ClusterIndex > 0 || SplatIndex > 0 || LevelShift > 0)
 	{
-		const FGaussianSplatCluster& Cluster = Format->Clusters[ClusterIndex];
+		TruncatedClusters = Format->Clusters;
+		FGaussianSplatFormat::TruncateClusters(TruncatedClusters, ClusterIndex, SplatIndex, LevelShift);
+		Clusters = TruncatedClusters;
+	}
+	NumClusters = uint32(Clusters.Num());
+
+	uint64 SplatCountSum = 0;
+	for (int32 Index = 0; Index < Clusters.Num(); ++Index)
+	{
+		const FGaussianSplatCluster& Cluster = Clusters[Index];
 		const uint64 SplatIndexEnd = uint64(Cluster.SplatOffset) + uint64(Cluster.SplatCount);
 		SplatCountSum += uint64(Cluster.SplatCount);
 
-		if (Cluster.SplatCount == 0 || SplatIndexEnd > uint64(NumSplats) || SplatCountSum > uint64(NumSplats))
+		const bool bParentValid = Cluster.ParentIndex == ~0u || Cluster.ParentIndex < NumClusters;
+		if (Cluster.SplatCount == 0 || SplatIndexEnd > uint64(NumSplats) || SplatCountSum > uint64(NumSplats) || !bParentValid)
 		{
-			UE_LOGF(LogTemp, Error, "Corrupted cluster table for GaussianSplat: %ls. Disabling cluster support.", *AssetName.ToString());
+			UE_LOGF(LogTemp, Error, "Corrupted cluster table for GaussianSplat: %ls", *AssetName.ToString());
 			ensureMsgf(false, TEXT("Corrupted cluster table for GaussianSplat: %s"), *AssetName.ToString());
 
 			NumClusters = 0;
@@ -210,7 +278,7 @@ void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmd
 		TEXT("GaussianSplatRenderResource_Clusters"));
 
 	void* UploadMemory = RHICmdList.LockBuffer(ClusterBuffer->GetRHI(), 0, BufferSize, RLM_WriteOnly);
-	FMemory::Memcpy(UploadMemory, Format->Clusters.GetData(), BufferSize);
+	FMemory::Memcpy(UploadMemory, Clusters.GetData(), BufferSize);
 	RHICmdList.UnlockBuffer(ClusterBuffer->GetRHI());
 }
 
