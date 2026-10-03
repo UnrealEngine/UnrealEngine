@@ -2143,7 +2143,16 @@ bool FStorageServerPlatformFile::MakeStorageServerPath(const TCHAR* LocalFilenam
 	if (bValid)
 	{
 		Algo::Replace(MakeArrayView(OutPath), '\\', '/');
-		OutPath.RemoveSuffix(LocalFilenameOrDirectoryView.EndsWith('/') ? 1 : 0);
+		// Dot segments survive FPaths::ConvertRelativePathToFull when the local path is still relative, which is the
+		// case on platforms with a relative base directory. The table of contents is an exact-string lookup, so
+		// collapse them here where the leading .. has already been removed along with the prefix.
+		FPathViews::CollapseRelativeDirectories(OutPath);
+		// Strip the trailing separator from the collapsed result rather than keying off the input, because a .. that
+		// climbs back to the server root collapses the whole path to an empty string.
+		if (OutPath.Len() > 0 && OutPath.LastChar() == '/')
+		{
+			OutPath.RemoveSuffix(1);
+		}
 	}
 
 	return bValid;
