@@ -416,6 +416,16 @@ void UControlRigComponent::Initialize()
 #if WITH_EDITOR
 	TSet<TObjectPtr<USceneComponent>> MappedComponentsWithErrors;
 #endif
+
+	// tick prerequisites are never removed, so they may remain from a previous initialize
+	auto IsDirectTickPrerequisite = [](const UActorComponent* InDependent, const UObject* InDependency) -> bool
+	{
+		return InDependent->PrimaryComponentTick.GetPrerequisites().ContainsByPredicate([InDependency](const FTickPrerequisite& Prerequisite)
+		{
+			return Prerequisite.PrerequisiteObject.Get() == InDependency;
+		});
+	};
+
 	for (const FControlRigComponentMappedElement& MappedElement : MappedElements)
 	{
 		if (MappedElement.SceneComponent)
@@ -428,8 +438,10 @@ void UControlRigComponent::Initialize()
 #if WITH_EDITOR
 					MappedComponentsWithErrors.Add(MappedElement.SceneComponent);
 #endif
-					continue;
 				}
+
+				// the tick dependency for this component has already been set up
+				continue;
 			}
 
 			// input elements should tick before ControlRig updates
@@ -442,14 +454,16 @@ void UControlRigComponent::Initialize()
 #endif
 			if (MappedElement.Direction == EControlRigComponentMapDirection::Output)
 			{
-				if(AllowsTickDependency(MappedElement.SceneComponent, this, TickDependencyErrorMessagePtr))
+				if(!IsDirectTickPrerequisite(MappedElement.SceneComponent, this) &&
+					AllowsTickDependency(MappedElement.SceneComponent, this, TickDependencyErrorMessagePtr))
 				{
 					MappedElement.SceneComponent->AddTickPrerequisiteComponent(this);
 				}
 			}
 			else
 			{
-				if(AllowsTickDependency(this, MappedElement.SceneComponent, TickDependencyErrorMessagePtr))
+				if(!IsDirectTickPrerequisite(this, MappedElement.SceneComponent) &&
+					AllowsTickDependency(this, MappedElement.SceneComponent, TickDependencyErrorMessagePtr))
 				{
 					AddTickPrerequisiteComponent(MappedElement.SceneComponent);
 				}
