@@ -24,7 +24,7 @@
 // FDisplayClusterViewportPreview
 ////////////////////////////////////////////////////////////////////////////////////////
 FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContext& InOutViewFamily, uint32 InContextNum,
-	TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& OutViewState)
+	TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe>& OutViewState)
 {
 	// Reset the output ViewState before attempting to create a new scene view.
 	OutViewState.Reset();
@@ -68,7 +68,7 @@ FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContex
 		ViewInitOptions.ViewFamily = &InOutViewFamily;
 
 		// Keeps a reference to the ViewState so that it is not destroyed before rendering is complete.
-		OutViewState = OwningViewport->GetOrCreateViewState(InContextNum);
+		OutViewState = OwningViewport->GetOrCreateViewportViewState(InContextNum);
 		ViewInitOptions.SceneViewStateInterface = OutViewState.IsValid() ? OutViewState->GetReference() : nullptr;
 
 		ViewInitOptions.ViewActor = ViewOwner;

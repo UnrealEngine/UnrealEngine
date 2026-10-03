@@ -183,6 +183,7 @@ public:
 
 	/**
 	 * Returns the ViewState for the specified viewport context, creating it if necessary.
+	 * The returned reference must be released on the game thread.
 	 *
 	 * @param InContextNum Eye context index for this viewport.
 	 *

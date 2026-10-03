@@ -6,6 +6,7 @@
 #include "Render/Viewport/IDisplayClusterViewportProxy.h"
 #include "Render/Viewport/DisplayClusterViewportResources.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_OverscanRuntimeSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_ViewState.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationProxy.h"
 
 #include "Render/DisplayDevice/IDisplayClusterDisplayDeviceProxy.h"
@@ -24,7 +25,6 @@ class FDisplayClusterViewport_OpenColorIO;
 
 class FRDGBuilder;
 class FSceneView;
-class FSceneViewStateReference;
 struct FPostProcessMaterialInputs;
 struct FScreenPassTexture;
 struct FSceneTextures;
@@ -439,7 +439,7 @@ protected:
 	FDisplayClusterViewportResources Resources;
 
 	// Used ViewStates
-	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;
+	TArray<TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe>> ViewStates;
 
 private:
 	/** A raw RHI texture paired with the subrect it occupies within that texture. */

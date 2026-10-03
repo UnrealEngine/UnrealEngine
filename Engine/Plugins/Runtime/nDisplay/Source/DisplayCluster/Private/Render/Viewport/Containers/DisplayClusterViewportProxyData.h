@@ -9,6 +9,7 @@
 #include "Render/Viewport/Containers/DisplayClusterViewport_RenderSettingsICVFX.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_PostRenderSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_OverscanRuntimeSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_ViewState.h"
 #include "Render/Viewport/Containers/DisplayClusterViewportFrameData.h"
 
 class IDisplayClusterProjectionPolicy;
@@ -18,7 +19,6 @@ class FDisplayClusterViewportProxy;
 class FDisplayClusterViewport_Context;
 class IDisplayClusterRender_MeshComponent;
 class FDisplayClusterViewport_OpenColorIO;
-class FSceneViewStateReference;
 
 /**
  *  Container for data exchange game->render threads
@@ -62,5 +62,5 @@ public:
 	FDisplayClusterViewportResources Resources;
 
 	// Used ViewStates
-	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;
+	TArray<TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe>> ViewStates;
 };

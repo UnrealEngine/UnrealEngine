@@ -10,6 +10,7 @@
 #include "Render/Viewport/Containers/DisplayClusterViewport_CustomFrustumRuntimeSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_OverscanRuntimeSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_ViewState.h"
 #include "Render/Viewport/Containers/DisplayClusterViewportRemap.h"
 #include "Render/Viewport/Containers/ImplDisplayClusterViewport_CameraMotionBlur.h"
 
@@ -473,6 +474,16 @@ public:
 	/** Cleanup view states. */
 	void CleanupViewState();
 
+	/**
+	 * Returns the ViewState for the specified viewport context, creating it if necessary.
+	 * The engine view state is always released on the game thread, even if the render thread holds the last reference.
+	 *
+	 * @param InContextNum Eye context index for this viewport.
+	 *
+	 * @return Shared pointer to the corresponding ViewState, or nullptr if ViewState usage is not allowed for this viewport.
+	 */
+	TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe> GetOrCreateViewportViewState(uint32 InContextNum);
+
 	/** Returns true once if this type of log message can be displayed for the first time.*/
 	bool CanShowLogMsgOnce(const EDisplayClusterViewportShowLogMsgOnce& InLogState) const
 	{
@@ -596,7 +607,7 @@ private:
 	FDisplayClusterViewportFrameData PreviousFrameData;
 
 	// View states (preview only)
-	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;
+	TArray<TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe>> ViewStates;
 
 	// The soft ptr to the configuration data of this viewport. Updated every frame.
 	TWeakObjectPtr<const UDisplayClusterConfigurationViewport> ConfigurationData;

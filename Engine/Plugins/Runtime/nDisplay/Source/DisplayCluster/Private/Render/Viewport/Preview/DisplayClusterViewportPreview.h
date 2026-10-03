@@ -11,7 +11,7 @@
 class FDisplayClusterViewport;
 class FDisplayClusterViewportPreviewMesh;
 class FDisplayClusterViewportResource;
-class FSceneViewStateReference;
+class FDisplayClusterViewport_ViewState;
 
 /**
 * Store and manage preview resources of the viewport
@@ -98,7 +98,7 @@ public:
 	 * @return A pointer to the created FSceneView, or nullptr if creation fails.
 	 */	
 	FSceneView* CalcSceneView(class FSceneViewFamilyContext& InOutViewFamily, uint32 ContextNum,
-		TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& OutViewState);
+		TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe>& OutViewState);
 
 	/** Returns true once if this type of log message can be displayed for the first time.*/
 	bool CanShowLogMsgOnce(const EDisplayClusterViewportPreviewShowLogMsgOnce& InLogState)

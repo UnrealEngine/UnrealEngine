@@ -304,7 +304,8 @@ void FDisplayClusterViewport::ReleaseAllResources()
 	CleanupViewState();
 
 	// Drop game-thread view state references held by this viewport.
-	// The viewport proxy keeps its own copy of these references.
+	// The viewport proxy keeps its own copy of these references;
+	// FDisplayClusterViewport_ViewState forwards the final release to the game thread.
 	ViewStates.Reset();
 }
 
@@ -348,7 +349,7 @@ void FDisplayClusterViewport::OnHandleEndScene()
 
 void FDisplayClusterViewport::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	// ViewStates released on rendering thread from viewport proxy object
+	// FDisplayClusterViewport_ViewState always releases the engine view state on the game thread.
 }
 
 
