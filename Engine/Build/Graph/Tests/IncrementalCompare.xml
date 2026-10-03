@@ -188,8 +188,10 @@
 				</Do>
 				<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(NullCookArgs) $(NullCookTraceArgs)"/>
 				<Do If="$(WithNullCookUTRACECapture)">
-					<!-- The cook director writes one .utrace per CookWorker next to its own. Horde stores this folder as the step artifact. -->
-					<Copy Files="*.utrace" From="$(ProfilingFilesLocalRootPath)" To="$(HordeArtifactDir)"/>
+					<!-- The cook director writes one .utrace per CookWorker next to its own. Horde stores this folder as the step artifact
+					     and clears it before the next step, so the copies must stay out of this node's output set: the next node verifies
+					     that node's manifest against the workspace and fails with "Files have been modified" if they are listed but gone. -->
+					<Copy Files="*.utrace" From="$(ProfilingFilesLocalRootPath)" To="$(HordeArtifactDir)" TagInDefaultSet="false"/>
 				</Do>
 			</Node>
 			<Node Name="$(PublishingNullIncrementalCookNodeName)" Requires="$(NullIncrementalCookNodeName)">
