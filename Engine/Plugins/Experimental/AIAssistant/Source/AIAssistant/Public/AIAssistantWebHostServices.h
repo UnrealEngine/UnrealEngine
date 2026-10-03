@@ -34,5 +34,8 @@ namespace UE::AIAssistant
 		TFunction<void(const FString&)> RevealAsset;
 		TFunction<TFuture<TValueOrError<FString, FString>>(const FString&, const FString&, UE::ToolsetRegistry::FToolCallContext)> ExecuteTool;
 		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
+		// Agent environment name to report to the backend. When empty, the name follows the
+		// UEFN mode: UEFN or UE.
+		FString AgentEnvironmentName;
 	};
 }

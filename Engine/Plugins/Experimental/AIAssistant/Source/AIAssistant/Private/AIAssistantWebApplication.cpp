@@ -1253,7 +1253,11 @@ namespace UE::AIAssistant
 	{
 		auto AgentEnvironment = MakeUnique<FAgentEnvironment>();
 		auto& Descriptor = AgentEnvironment->Descriptor;
-		Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
+		Descriptor.EnvironmentName = HostServices.AgentEnvironmentName;
+		if (Descriptor.EnvironmentName.IsEmpty())
+		{
+			Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
+		}
 		Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
 		Descriptor.DevOptionsRawJson = DevOptionsRawJson.IsEmpty() ? TEXT("{}") : DevOptionsRawJson;
 		Descriptor.ProjectId = GetHostProjectId();

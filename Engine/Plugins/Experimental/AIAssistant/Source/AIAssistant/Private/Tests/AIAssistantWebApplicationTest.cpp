@@ -516,6 +516,21 @@ namespace UE::AIAssistant
 					FEngineVersion::Current().ToString());
 			});
 
+		It(TEXT("should return the host's environment name in either UEFN mode"), [this]
+			{
+				FWebHostServices HostServices;
+				HostServices.AgentEnvironmentName = TEXT("TestHost");
+				FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+				for (const bool bUseUefnMode : {false, true})
+				{
+					auto AgentEnvironment =
+						WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(bUseUefnMode);
+					(void)TestEqual(
+						*FString::Printf(TEXT("EnvironmentName with bUseUefnMode %s"), bUseUefnMode ? TEXT("true") : TEXT("false")),
+						AgentEnvironment->Descriptor.EnvironmentName, TEXT("TestHost"));
+				}
+			});
+
 		It(TEXT("should handle devOptions"), [this]
 			{
 				// Create web application with devOptions.
