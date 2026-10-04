@@ -406,7 +406,7 @@ const FString& FCookedPackageStore::GetMetadataFilesDir()
 	// is a fatal error case so this performance cost is not important.
 	if (MetadataFilesDir.IsEmpty())
 	{
-		MetadataFilesDir = FindMetadataFilesDir(this, CookedDir);
+		MetadataFilesDir = FindMetadataFilesDir(CookedDir);
 	}
 	return MetadataFilesDir;
 }
@@ -491,8 +491,8 @@ void FCookedPackageStore::TryLoadReferencesOfUncooked(const FCbObject& OplogObje
 
 void FCookedPackageStore::TryLoadReferencesOfUncookedFromMetadataFile()
 {
-	// Loose cooks do not have an oplog to store the op in, so the cooker writes the op's object to a file next to
-	// the DevelopmentAssetRegistry.
+	// Loose cooks do not have an oplog to store the op in, so the cooker writes the op's object to a file in the
+	// Metadata folder.
 	// NOTE: see UCookOnTheFlyServer::WriteReferencesOfUncooked
 	const FString& MetadataDir = GetMetadataFilesDir();
 	if (MetadataDir.IsEmpty())

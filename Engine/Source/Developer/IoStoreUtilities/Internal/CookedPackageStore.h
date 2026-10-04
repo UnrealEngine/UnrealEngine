@@ -60,8 +60,8 @@ public:
 	IOSTOREUTILITIES_API const UE::IoStore::Private::FChunkAssignment* GetChunkAssignment() const;
 
 	/**
-	 * Returns the cook's Metadata folder (defined as folder under CookedDir that contains DevelopmentAssetRegistry.bin)
-	 * or empty if not found. Searches the CookedDir on first call and caches the result.
+	 * Returns the cook's Metadata folder (defined as a folder named Metadata under CookedDir that contains
+	 * CookedSettings.txt) or empty if not found. Searches the CookedDir on first call and caches the result.
 	 */
 	IOSTOREUTILITIES_API const FString& GetMetadataFilesDir();
 
