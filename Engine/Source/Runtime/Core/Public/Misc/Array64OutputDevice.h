@@ -33,8 +33,8 @@ public:
 
 	virtual void Serialize(const TCHAR* InData, ELogVerbosity::Type Verbosity, const FName& Category) override
 	{
-		TCHAR old_null = Data.Pop(EAllowShrinking::No); // null terminator
-		check( old_null == 0 );
+		TCHAR NullTerminator = Data.Pop(EAllowShrinking::No);
+		check( NullTerminator == 0 );
 
 		// note FCString::Strlen returns int32
 		Data.Append(InData,FCString::Strlen(InData));
@@ -81,7 +81,7 @@ public:
 		return Ret;
 	}
 
-public:
+private:
 	// Data includes null terminator, so string len is Data.Num()-1
 	TArray64<TCHAR> Data;
 
