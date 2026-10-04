@@ -30,6 +30,14 @@ UPostProcessComponent::UPostProcessComponent(const FObjectInitializer& ObjectIni
 void UPostProcessComponent::OnRegister()
 {
 	Super::OnRegister();
+#if WITH_EDITOR
+	// A component registered without an actor (a preview scene, for instance) did not get its sort key when it was
+	// constructed and is given one from its final path here.
+	if (!IsTemplate() && !VolumeGuid.IsValid())
+	{
+		VolumeGuid = FGuid::NewDeterministicGuid(GetPathName());
+	}
+#endif
 	GetWorld()->AddPostProcessVolume(this);
 }
 
@@ -84,7 +92,10 @@ void UPostProcessComponent::PostInitProperties()
 	Super::PostInitProperties();
 
 #if WITH_EDITOR
-	if (!IsTemplate() && !VolumeGuid.IsValid())
+	// The GUID only orders volumes registered with a world, so only a component on an actor needs one. A component owned
+	// by anything else (the template of a Niagara component renderer, for instance) is constructed under whatever name
+	// its owner's duplication happens to pick, and a GUID derived from that path would change from cook to cook.
+	if (!IsTemplate() && GetOwner() && !VolumeGuid.IsValid())
 	{
 		VolumeGuid = FGuid::NewDeterministicGuid(GetPathName());
 	}
