@@ -18,6 +18,7 @@ public class UnrealConsoleRuntime : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"UnrealEd",
+			"EditorSubsystem",
 			"Projects",
 			"GameplayTags",
 			"UnrealConsoleRuntimeAPI",
@@ -59,5 +60,8 @@ public class UnrealConsoleRuntime : ModuleRules
 			"RHI",
 			"SlateCore",
 		});
+
+		// IPythonScriptPlugin only: the plugin is reached through its module interface at runtime, never linked
+		PrivateIncludePathModuleNames.Add("PythonScriptPlugin");
 	}
 }
