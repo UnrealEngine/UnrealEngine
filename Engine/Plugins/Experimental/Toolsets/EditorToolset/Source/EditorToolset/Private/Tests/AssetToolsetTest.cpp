@@ -666,7 +666,7 @@ void FAssetToolsetSpec::Define()
 			});
 		});
 
-		It(TEXT("an unset or empty folder path returns the union of searching every content root individually"), [this]()
+		It(TEXT("an unset, empty or / folder path returns the union of searching every content root individually"), [this]()
 		{
 			// A custom test-mounted sandbox root is not itself one of GetAssetContentRoots()'s
 			// roots (it is registered directly via FPackageName::RegisterMountPoint, not as a
@@ -688,11 +688,16 @@ void FAssetToolsetSpec::Define()
 			ExplicitEmptyFilter.FolderPath = FString();
 			ExplicitEmptyFilter.MaxResults = 0;
 			TStrongObjectPtr<UToolCallAsyncResultAssetPaths> ExplicitEmptyPending(UAssetToolset::FindAssets(ExplicitEmptyFilter));
+			FAssetSearchFilter SlashFilter;
+			SlashFilter.FolderPath = TEXT("/");
+			SlashFilter.MaxResults = 0;
+			TStrongObjectPtr<UToolCallAsyncResultAssetPaths> SlashPending(UAssetToolset::FindAssets(SlashFilter));
 
 			TArray<TStrongObjectPtr<UToolCallAsyncResultAssetPaths>> AllPending = RootPending;
 			AllPending.Add(UnsetPending);
 			AllPending.Add(ExplicitEmptyPending);
-			FindAssetsThen(AllPending, [this, RootPending, UnsetPending, ExplicitEmptyPending]()
+			AllPending.Add(SlashPending);
+			FindAssetsThen(AllPending, [this, RootPending, UnsetPending, ExplicitEmptyPending, SlashPending]()
 			{
 				TSet<FString> Expected;
 				for (const TStrongObjectPtr<UToolCallAsyncResultAssetPaths>& Pending : RootPending)
@@ -701,8 +706,10 @@ void FAssetToolsetSpec::Define()
 				}
 				const TSet<FString> WithUnset(UnsetPending->Value);
 				const TSet<FString> WithExplicitEmpty(ExplicitEmptyPending->Value);
+				const TSet<FString> WithSlash(SlashPending->Value);
 				TestEqual(TEXT("unset matches expected"), WithUnset.Num(), Expected.Num());
 				TestEqual(TEXT("explicit empty matches expected"), WithExplicitEmpty.Num(), Expected.Num());
+				TestEqual(TEXT("/ matches expected"), WithSlash.Num(), Expected.Num());
 				for (const FString& Item : Expected)
 				{
 					TestTrue(FString::Printf(TEXT("whole-project search includes %s"), *Item), WithUnset.Contains(Item));
@@ -798,7 +805,6 @@ void FAssetToolsetSpec::Define()
 		It(TEXT("rejects a negative MaxResults"), [this]()
 		{
 			FAssetSearchFilter NegativeFilter;
-			NegativeFilter.FolderPath = TEXT("/Game/");
 			NegativeFilter.MaxResults = -1;
 			UToolCallAsyncResultAssetPaths* Result = UAssetToolset::FindAssets(NegativeFilter);
 			if (!TestNotNull(TEXT("Result"), Result))
@@ -810,26 +816,75 @@ void FAssetToolsetSpec::Define()
 			TestTrue(TEXT("rejected"), Result->Error.Contains(TEXT("MaxResults")));
 		});
 
+		It(TEXT("raises for a path that does not map to a content root"), [this]()
+		{
+			// DoesDirectoryExist logs a real engine error for a path that fails to map to any root.
+			AddExpectedErrorPlain(TEXT("does not map to a root"));
+			FAssetSearchFilter UnmountedFilter;
+			UnmountedFilter.FolderPath = TEXT("/NotAMount");
+			UToolCallAsyncResultAssetPaths* Result = nullptr;
+			const FString Error = CaptureError([&UnmountedFilter, &Result]()
+			{
+				Result = UAssetToolset::FindAssets(UnmountedFilter);
+			});
+			TestTrue(TEXT("raised"), Error.Contains(TEXT("does not exist")));
+			if (!TestNotNull(TEXT("Result"), Result))
+			{
+				return;
+			}
+			TestTrue(TEXT("Complete"), Result->bIsComplete);
+			TestTrue(TEXT("rejected"), Result->Error.Contains(TEXT("does not exist")));
+		});
+
+		It(TEXT("raises for a missing folder under a valid root"), [this]()
+		{
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("FindMissing"));
+			FAssetSearchFilter MissingFilter;
+			MissingFilter.FolderPath = Folder / TEXT("NotThere") + TEXT("/");
+			UToolCallAsyncResultAssetPaths* Result = nullptr;
+			const FString Error = CaptureError([&MissingFilter, &Result]()
+			{
+				Result = UAssetToolset::FindAssets(MissingFilter);
+			});
+			TestTrue(TEXT("raised"), Error.Contains(TEXT("does not exist")));
+			if (!TestNotNull(TEXT("Result"), Result))
+			{
+				return;
+			}
+			TestTrue(TEXT("Complete"), Result->bIsComplete);
+			TestTrue(TEXT("rejected"), Result->Error.Contains(TEXT("does not exist")));
+		});
+
 		It(TEXT("excludes an asset the visibility permission list would hide"), [this]()
 		{
-			const FString Folder = Sandbox->UniqueSubfolder(TEXT("FindHidden"));
-			Sandbox->CreateSavedAssetIn(Folder, TEXT("Hideable"));
+			const FString ParentFolder = Sandbox->UniqueSubfolder(TEXT("FindHidden"));
+			const FString HiddenFolder = ParentFolder / TEXT("Hidden");
+			Sandbox->CreateSavedAssetIn(HiddenFolder, TEXT("Hideable"));
 
 			TSharedRef<FPathPermissionList>& FolderPermissions = IAssetTools::Get().GetFolderPermissionList();
 			const FName TestOwner = TEXT("AssetToolsetSpecFindAssetsHiddenTest");
-			// Visibility is folder-granularity only; Folder holds only this one asset, so denying
-			// the folder has the same effect as denying just this asset.
-			FolderPermissions->AddDenyListItem(TestOwner, Folder);
+			// Visibility is folder-granularity only; HiddenFolder holds only this one asset, so
+			// denying the folder has the same effect as denying just this asset. The parent stays
+			// visible so the search reaches the registry and the per-asset filter does the hiding.
+			FolderPermissions->AddDenyListItem(TestOwner, HiddenFolder);
+
+			FAssetSearchFilter HiddenFilter;
+			HiddenFilter.FolderPath = HiddenFolder;
+			const FString Error = CaptureError([&HiddenFilter]()
+			{
+				UAssetToolset::FindAssets(HiddenFilter);
+			});
+			TestTrue(TEXT("hidden folder rejected"), Error.Contains(TEXT("does not exist")));
 
 			FAssetSearchFilter SearchFilter;
-			SearchFilter.FolderPath = Folder;
+			SearchFilter.FolderPath = ParentFolder;
 			TStrongObjectPtr<UToolCallAsyncResultAssetPaths> Pending(UAssetToolset::FindAssets(SearchFilter));
-			FindAssetsThen(Pending, [this, Pending, Folder, TestOwner]()
+			FindAssetsThen(Pending, [this, Pending, HiddenFolder, TestOwner]()
 			{
 				// Kept registered until the scan actually runs, not just for the duration of the
 				// synchronous part of this test.
 				ON_SCOPE_EXIT { IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(TestOwner); };
-				TestFalse(TEXT("hidden asset omitted"), Pending->Value.Contains(Folder / TEXT("Hideable.Hideable")));
+				TestFalse(TEXT("hidden asset omitted"), Pending->Value.Contains(HiddenFolder / TEXT("Hideable.Hideable")));
 			});
 		});
 

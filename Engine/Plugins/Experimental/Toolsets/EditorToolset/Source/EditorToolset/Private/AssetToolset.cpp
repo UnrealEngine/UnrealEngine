@@ -325,7 +325,19 @@ namespace
 
 UToolCallAsyncResultAssetPaths* UAssetToolset::FindAssets(const FAssetSearchFilter& Filter)
 {
-	return FFindAssetsQuery::Start(Filter).Get();
+	FAssetSearchFilter QueryFilter = Filter;
+	if (Filter.FolderPath == TEXT("/"))
+	{
+		QueryFilter.FolderPath.Reset();
+	}
+	else if (!Filter.FolderPath.IsEmpty() &&
+		!RequireValidPath(UToolsetLibrary::ResolveAssetPath(Filter.FolderPath), EAssetPathExistence::Folder))
+	{
+		UToolCallAsyncResultAssetPaths* Result = NewObject<UToolCallAsyncResultAssetPaths>();
+		Result->SetError(FString::Printf(TEXT("Asset or folder does not exist: %s"), *Filter.FolderPath));
+		return Result;
+	}
+	return FFindAssetsQuery::Start(QueryFilter).Get();
 }
 
 FAssetValidationResult UAssetToolset::ValidateAssets(const TArray<FString>& AssetPaths)
