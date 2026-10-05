@@ -1426,6 +1426,16 @@ void UInstancedSkinnedMeshComponent::SetAnimationMinScreenSize(float InAnimation
 	}
 }
 
+void UInstancedSkinnedMeshComponent::SetForceAnimateSockets(bool bInForceAnimateSockets)
+{
+	if (bForceAnimateSockets != bInForceAnimateSockets)
+	{
+		bForceAnimateSockets = bInForceAnimateSockets;
+
+		MarkRenderStateDirty();
+	}
+}
+
 void UInstancedSkinnedMeshComponent::PreApplyComponentInstanceData(struct FInstancedSkinnedMeshComponentInstanceData* InstancedMeshData)
 {
 #if WITH_EDITOR
