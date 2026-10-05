@@ -22,8 +22,8 @@ Texture2D SearchTex;
 		float2 InPosition : ATTRIBUTE0,
 		float2 InUV       : ATTRIBUTE1,
 		in FStereoVSInput StereoInput,
-		out FStereoVSOutput StereoOutput,
-		out FSMAABlendingWeightCalculationVertexOutput Output
+		out FSMAABlendingWeightCalculationVertexOutput Output,
+		out FStereoVSOutput StereoOutput		// keep last: non-empty under instanced stereo
 	)
 	{
 		StereoSetupVS(StereoInput, StereoOutput);
