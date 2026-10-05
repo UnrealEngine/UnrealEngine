@@ -6,7 +6,9 @@
 #include "Dom/JsonObject.h"
 #include "IO/IoHash.h"
 #include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "S3/S3Client.h"
 
 namespace ASDTool
 {
@@ -71,6 +73,52 @@ FString MakeCompileJobTempDirectory(const FString& TempRoot, const FString& Adap
 		/ FString::Printf(TEXT("abi_%llu"), (unsigned long long)ABI)
 		/ FString::Printf(TEXT("job_%d"), JobIndex)
 		/ BackendName;
+}
+
+bool LoadS3Credentials(const FString& CredentialsFile, const FString& CredentialsProfile, const TCHAR* CommandLabel,
+	UE::FS3ClientCredentials& OutCredentials)
+{
+	// FS3CredentialsProfileStore::FromFile ignores its error output and returns an empty store for
+	// an unreadable file, so check the file separately to keep the two failures distinguishable.
+	if (!IFileManager::Get().FileExists(*CredentialsFile))
+	{
+		UE_LOGF(LogASDTool, Error, "%ls: credentials file does not exist: %ls", CommandLabel, *CredentialsFile);
+		return false;
+	}
+
+	const UE::FS3CredentialsProfileStore CredentialsStore = UE::FS3CredentialsProfileStore::FromFile(CredentialsFile);
+	if (!CredentialsStore.TryGetCredentials(CredentialsProfile, OutCredentials))
+	{
+		UE_LOGF(LogASDTool, Error, "%ls: credentials file '%ls' has no profile '%ls'",
+			CommandLabel, *CredentialsFile, *CredentialsProfile);
+		return false;
+	}
+
+	return true;
+}
+
+bool ReadS3Object(UE::FS3Client& Client, const FString& Bucket, const FString& Key,
+	FS3ObjectData& OutObject, FString& OutError)
+{
+	OutObject = FS3ObjectData();
+	OutError.Reset();
+
+	const UE::FS3GetObjectResponse Response = Client.GetObject(UE::FS3GetObjectRequest
+	{
+		.BucketName = Bucket,
+		.Key        = Key
+	});
+	if (!Response.IsOk())
+	{
+		TStringBuilder<512> ErrorMsg;
+		Response.GetErrorResponse(ErrorMsg);
+		OutError = ErrorMsg.ToString();
+		return false;
+	}
+
+	OutObject.Body = Response.GetBody();
+	OutObject.ETag = Response.GetETag();
+	return true;
 }
 
 //--------------------------------------------------------------------------------------------------

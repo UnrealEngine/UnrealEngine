@@ -605,24 +605,24 @@ bool RegisterASDApplication(
 	}
 
 	// LocalOnly is fully local: it must not read the command line, ASD.ini, or any manifest.
-	FString ManifestUrl;
+	FString ManifestPath;
 	if (Mode == EASDAutoRegisterMode::CheckManifest)
 	{
-		ManifestUrl = ResolvePSDBManifestUrl();
+		ManifestPath = ResolvePSDBManifestPath();
 	}
 
-	if (!ManifestUrl.IsEmpty())
+	if (!ManifestPath.IsEmpty())
 	{
 		FLocalAdapterInfo LocalAdapter;
 		if (Registration.GetLocalAdapter(Desc, LocalAdapter))
 		{
 			UE_LOGF(LogASDCore, Log,
 				"ASD auto-registration: manifest='%ls', adapter='%ls', ABI range=[%llu, %llu]",
-				*ManifestUrl,
+				*ManifestPath,
 				*LocalAdapter.AdapterFamily,
 				static_cast<unsigned long long>(LocalAdapter.MinABIVersion),
 				static_cast<unsigned long long>(LocalAdapter.MaxABIVersion));
-			if (!DownloadPSDBForLocalAdapter(ManifestUrl, Desc, LocalAdapter, PSDBDir))
+			if (!DownloadPSDBForLocalAdapter(ManifestPath, Desc, LocalAdapter, PSDBDir))
 			{
 				UE_LOGF(LogASDCore, Warning, "ASD auto-registration: download failed; attempting local PSDB fallback");
 			}

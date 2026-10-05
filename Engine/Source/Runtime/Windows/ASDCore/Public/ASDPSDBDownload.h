@@ -11,11 +11,49 @@ namespace ASDCore
 struct FLocalAdapterInfo;
 struct FApplicationDesc;
 
-/** One manifest artifact selected for the local adapter. */
+/** A manifest together with the CDN directory that served it. Every later download for this
+ *  manifest uses the same directory. */
+struct FASDPSDBRemoteManifest
+{
+	FASDPSDBManifest Manifest;
+
+	/** Manifest directory on the serving CDN, ending in '/'. Entry paths are relative to it. */
+	FString BaseUrl;
+};
+
+/** Download and parse the manifest at ManifestPath (see ResolvePSDBManifestPath) under each CDN root in
+ *  preference order: the non-shipping -ASDCdnRoot= override (comma-separated roots), otherwise the roots
+ *  returned by the distribution points endpoint. Transport errors, HTTP errors and malformed manifests
+ *  move on to the next root. Discovery and manifest requests share one timeout budget; a non-positive
+ *  timeout uses ASDCore's default.
+ *
+ *  Distribution points endpoint
+ *  ----------------------------
+ *  Configured per build through ASD.ini [ASD] DistributionPointsUrl (written by the GenerateAsdSodb build
+ *  task). It must be https and answer a GET with a UTF-8 JSON object:
+ *
+ *      { "distributions": [ "https://cdn-a.example.com/", "https://cdn-b.example.com/" ] }
+ *
+ *  - "distributions" is required: CDN roots in preference order, first preferred.
+ *  - Each root must be an https URL with a host and no userinfo, query, fragment, backslash or space.
+ *    Invalid roots are skipped, a missing trailing '/' is added, and duplicates are dropped. The request
+ *    fails when no usable root remains.
+ *  - Other fields are ignored, so the endpoint may return more than this.
+ *
+ *  The manifest is requested from <root><ManifestPath>. Every later artifact download for that manifest
+ *  uses the root that served it. Any HTTPS server can implement the endpoint, including a static JSON
+ *  file; */
+ASDCORE_API bool DownloadPSDBManifest(
+	const FString& ManifestPath,
+	double TimeoutSeconds,
+	FASDPSDBRemoteManifest& OutManifest,
+	FString& OutError);
+
+/** One manifest artifact selected for the local adapter. Entry.Path is relative to the manifest
+ *  directory; the full URL is built at download time, see GetArtifactUrl. */
 struct FASDPSDBDownloadArtifact
 {
 	FASDPSDBManifestEntry Entry;
-	FString ArtifactUrl;
 	FString InstalledPath;      // DestinationDirectory / filename from Entry.Path
 	bool bUpdateRequired = false;
 };
@@ -26,12 +64,19 @@ struct FASDPSDBDownloadPlan
 	TArray<FASDPSDBDownloadArtifact> Artifacts;
 	FString DestinationDirectory;
 	FString SelectedAdapterFamily;
+
+	/** Manifest directory on the CDN that served the manifest, ending in '/'. */
+	FString BaseUrl;
 };
 
-/** Parse a manifest, create DestinationDirectory if needed, and resolve compatible artifacts. */
+/** Full URL of one artifact on the CDN that served the manifest. */
+ASDCORE_API FString GetArtifactUrl(const FASDPSDBDownloadPlan& Plan, const FASDPSDBDownloadArtifact& Artifact);
+
+/** Create DestinationDirectory if needed and resolve the artifacts compatible with the local adapter.
+ *  RemoteManifest must come from DownloadPSDBManifest: its entries are trusted as already validated,
+ *  and artifact URLs are built by appending entry paths to its BaseUrl. */
 ASDCORE_API bool ResolvePSDBDownloadPlan(
-	TConstArrayView<uint8> ManifestData,
-	const FString& ManifestUrl,
+	const FASDPSDBRemoteManifest& RemoteManifest,
 	const FApplicationDesc& ExpectedIdentity,
 	const FLocalAdapterInfo& LocalAdapter,
 	const FString& DestinationDirectory,
@@ -93,7 +138,7 @@ ASDCORE_API bool ReplaceFileWithBackup(
 
 /** Download and install all required artifacts. Continues after artifact failures and returns false if any fail. */
 ASDCORE_API bool DownloadPSDBForLocalAdapter(
-	const FString& ManifestUrl,
+	const FString& ManifestPath,
 	const FApplicationDesc& ExpectedIdentity,
 	const FLocalAdapterInfo& LocalAdapter,
 	const FString& DestinationDirectory);

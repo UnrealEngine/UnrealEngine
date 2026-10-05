@@ -8,12 +8,16 @@
 #include "ASDCoreLog.h"
 #include "ASDCompression.h"
 #include "ASDUtils.h"
+#include "Containers/StringConv.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/ThreadSafeBool.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
@@ -171,6 +175,241 @@ namespace ASDCore
 		return true;
 	}
 
+	/** The distribution points endpoint from the packaged ASD.ini, written per build next to PSDBManifestPath.
+	 *  Read from ASD.ini rather than engine config so it reaches every packaged project, including those
+	 *  without binary config. Empty when not configured or not https. */
+	static FString GetDistributionPointsUrl()
+	{
+		FConfigFile ASDConfig;
+		FString Url;
+		if (!FConfigCacheIni::LoadLocalIniFile(ASDConfig, TEXT("ASD"), /*bIsBaseIniName*/ false)
+			|| !ASDConfig.GetString(TEXT("ASD"), TEXT("DistributionPointsUrl"), Url))
+		{
+			return FString();
+		}
+
+		Url.TrimStartAndEndInline();
+		if (!Url.IsEmpty() && !Url.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase))
+		{
+			UE_LOGF(LogASDCore, Warning, "Ignoring non-https distribution points URL: %ls", *Url);
+			return FString();
+		}
+		return Url;
+	}
+
+	/** Normalize one CDN root to end in '/'. Accepts a plain https root: a host, no userinfo, no query or
+	 *  fragment. bAllowLoopbackHttp also accepts http://127.0.0.1[:port] for a locally hosted test CDN. */
+	static bool TryNormalizeCdnRoot(const FString& RawRoot, bool bAllowLoopbackHttp, FString& OutRoot)
+	{
+		FString Root = RawRoot.TrimStartAndEnd();
+		const TCHAR* HttpsPrefix = TEXT("https://");
+		const TCHAR* HttpPrefix = TEXT("http://");
+		const bool bIsHttps = Root.StartsWith(HttpsPrefix, ESearchCase::IgnoreCase);
+		const bool bIsHttp = !bIsHttps && Root.StartsWith(HttpPrefix, ESearchCase::IgnoreCase);
+		if (!bIsHttps && !(bIsHttp && bAllowLoopbackHttp))
+		{
+			return false;
+		}
+		if (Root.Contains(TEXT("?")) || Root.Contains(TEXT("#")) || Root.Contains(TEXT("\\")) || Root.Contains(TEXT(" ")))
+		{
+			return false;
+		}
+
+		// Compare the parsed authority rather than a prefix. Everything before an '@' is userinfo, so
+		// "http://127.0.0.1:80@example.com/" has host example.com and would pass a prefix test.
+		const int32 AuthorityStart = FCString::Strlen(bIsHttps ? HttpsPrefix : HttpPrefix);
+		int32 AuthorityEnd = Root.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, AuthorityStart);
+		if (AuthorityEnd == INDEX_NONE)
+		{
+			AuthorityEnd = Root.Len();
+		}
+		const FString Authority = Root.Mid(AuthorityStart, AuthorityEnd - AuthorityStart);
+		if (Authority.IsEmpty() || Authority.Contains(TEXT("@")))
+		{
+			return false;
+		}
+
+		if (bIsHttp)
+		{
+			// The literal address is required rather than "localhost": that name resolves through the hosts
+			// file and may land on ::1, so it is not reliably the loopback interface this exception intends.
+			// The port must be numeric, otherwise "127.0.0.1:80.example.com" would read as loopback.
+			FString Host;
+			FString Port;
+			if (!Authority.Split(TEXT(":"), &Host, &Port))
+			{
+				Host = Authority;
+			}
+			if (Host != TEXT("127.0.0.1") || !(Port.IsEmpty() || Port.IsNumeric()))
+			{
+				return false;
+			}
+		}
+
+		if (!Root.EndsWith(TEXT("/")))
+		{
+			Root += TEXT("/");
+		}
+		OutRoot = MoveTemp(Root);
+		return true;
+	}
+
+	/** Parse a distribution points response into ordered CDN roots. The format is documented on
+	 *  DownloadPSDBManifest in ASDPSDBDownload.h. Fails when no usable root remains. */
+	static bool ParseDistributionRoots(TConstArrayView<uint8> ResponseData, TArray<FString>& OutRoots, FString& OutError)
+	{
+		OutRoots.Reset();
+
+		const FUTF8ToTCHAR ResponseText(reinterpret_cast<const ANSICHAR*>(ResponseData.GetData()), ResponseData.Num());
+		const FString Json = FString::ConstructFromPtrSize(ResponseText.Get(), ResponseText.Length());
+		TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(Json);
+		TSharedPtr<FJsonObject> RootObject;
+		const TArray<TSharedPtr<FJsonValue>>* Distributions = nullptr;
+		if (!FJsonSerializer::Deserialize(JsonReader, RootObject) || !RootObject.IsValid()
+			|| !RootObject->TryGetArrayField(TEXT("distributions"), Distributions))
+		{
+			OutError = TEXT("distribution points response has no 'distributions' array");
+			return false;
+		}
+
+		for (const TSharedPtr<FJsonValue>& Value : *Distributions)
+		{
+			FString RawRoot;
+			FString Root;
+			if (!Value.IsValid() || !Value->TryGetString(RawRoot) || !TryNormalizeCdnRoot(RawRoot, /*bAllowLoopbackHttp*/ false, Root))
+			{
+				UE_LOGF(LogASDCore, Warning, "ASD download: ignoring invalid distribution root '%ls'", *RawRoot);
+				continue;
+			}
+			OutRoots.AddUnique(Root);
+		}
+
+		if (OutRoots.IsEmpty())
+		{
+			OutError = TEXT("distribution points response has no usable https root");
+			return false;
+		}
+		return true;
+	}
+
+	static bool FetchDistributionRoots(const FString& EndpointUrl, double TimeoutSeconds, TArray<FString>& OutRoots, FString& OutError)
+	{
+		OutRoots.Reset();
+
+		TArray<uint8> ResponseData;
+		if (!DownloadUrlBlocking(EndpointUrl, ResponseData, OutError, TimeoutSeconds))
+		{
+			OutError = FString::Printf(TEXT("distribution points request failed: %s"), *OutError);
+			return false;
+		}
+		return ParseDistributionRoots(ResponseData, OutRoots, OutError);
+	}
+
+	/** CDN roots in preference order: the non-shipping -ASDCdnRoot= override (comma-separated), otherwise
+	 *  the configured distribution-points service. An override with no usable root fails rather than
+	 *  falling back, so a mistyped override cannot silently test against the live CDNs. */
+	static bool ResolveCdnRoots(double TimeoutSeconds, TArray<FString>& OutRoots, FString& OutError)
+	{
+		OutRoots.Reset();
+
+#if !UE_BUILD_SHIPPING
+		FString OverrideRoots;
+		if (FParse::Value(FCommandLine::Get(), TEXT("ASDCdnRoot="), OverrideRoots, /*bShouldStopOnSeparator*/ false))
+		{
+			TArray<FString> RawRoots;
+			OverrideRoots.ParseIntoArray(RawRoots, TEXT(","));
+			for (const FString& RawRoot : RawRoots)
+			{
+				FString Root;
+				if (!TryNormalizeCdnRoot(RawRoot, /*bAllowLoopbackHttp*/ true, Root))
+				{
+					UE_LOGF(LogASDCore, Warning, "ASD download: ignoring invalid -ASDCdnRoot= entry '%ls'", *RawRoot);
+					continue;
+				}
+				OutRoots.AddUnique(Root);
+			}
+
+			if (OutRoots.IsEmpty())
+			{
+				OutError = TEXT("-ASDCdnRoot= has no usable root");
+				return false;
+			}
+			UE_LOGF(LogASDCore, Verbose, "ASD download: CDN roots from command line: %ls", *FString::Join(OutRoots, TEXT(", ")));
+			return true;
+		}
+#endif
+
+		const FString EndpointUrl = GetDistributionPointsUrl();
+		if (EndpointUrl.IsEmpty())
+		{
+			OutError = TEXT("no distribution points endpoint is configured (ASD.ini DistributionPointsUrl)");
+			return false;
+		}
+		return FetchDistributionRoots(EndpointUrl, TimeoutSeconds, OutRoots, OutError);
+	}
+
+	bool DownloadPSDBManifest(
+		const FString& ManifestPath,
+		double TimeoutSeconds,
+		FASDPSDBRemoteManifest& OutManifest,
+		FString& OutError)
+	{
+		OutManifest = FASDPSDBRemoteManifest();
+		if (ManifestPath.IsEmpty())
+		{
+			OutError = TEXT("no PSDB manifest path is configured");
+			return false;
+		}
+
+		// Discovery and CDN failover share one budget because callers can block pre-RHI startup.
+		const double EffectiveTimeoutSeconds = TimeoutSeconds > 0.0 ? TimeoutSeconds : RequestTimeoutSeconds;
+		const double DeadlineSeconds = FPlatformTime::Seconds() + EffectiveTimeoutSeconds;
+		TArray<FString> Roots;
+		if (!ResolveCdnRoots(EffectiveTimeoutSeconds, Roots, OutError))
+		{
+			return false;
+		}
+
+		const FString ManifestDirectory = FPaths::GetPath(ManifestPath);
+		TStringBuilder<512> Errors;
+		for (const FString& Root : Roots)
+		{
+			const double RemainingSeconds = DeadlineSeconds - FPlatformTime::Seconds();
+			if (RemainingSeconds <= 0.0)
+			{
+				// A non-positive timeout would restart DownloadUrlBlocking's default budget.
+				Errors << (Errors.Len() > 0 ? TEXT("; ") : TEXT("")) << TEXT("PSDB manifest discovery timed out");
+				break;
+			}
+
+			const FString BaseUrl = ManifestDirectory.IsEmpty() ? Root : Root + ManifestDirectory + TEXT("/");
+			const FString ManifestUrl = Root + ManifestPath;
+			FString AttemptError;
+			TArray<uint8> Data;
+			if (DownloadUrlBlocking(ManifestUrl, Data, AttemptError, RemainingSeconds))
+			{
+				// A truncated or garbled body from one CDN should not hide a good copy on the next.
+				if (ParseASDPSDBManifest(Data, OutManifest.Manifest, AttemptError))
+				{
+					OutManifest.BaseUrl = BaseUrl;
+					return true;
+				}
+			}
+
+			UE_LOGF(LogASDCore, Log, "ASD download: manifest '%ls' failed: %ls", *ManifestUrl, *AttemptError);
+			Errors << (Errors.Len() > 0 ? TEXT("; ") : TEXT("")) << ManifestUrl << TEXT(": ") << AttemptError;
+		}
+
+		OutManifest = FASDPSDBRemoteManifest();
+		OutError = Errors.ToString();
+		return false;
+	}
+
+	FString GetArtifactUrl(const FASDPSDBDownloadPlan& Plan, const FASDPSDBDownloadArtifact& Artifact)
+	{
+		return Plan.BaseUrl + Artifact.Entry.Path;
+	}
+
 	bool ReplaceFileWithBackup(
 		const FString& DestinationPath,
 		const FString& SourcePath,
@@ -213,8 +452,7 @@ namespace ASDCore
 	}
 
 bool ResolvePSDBDownloadPlan(
-	TConstArrayView<uint8> ManifestData,
-	const FString& ManifestUrl,
+	const FASDPSDBRemoteManifest& RemoteManifest,
 	const FApplicationDesc& ExpectedIdentity,
 	const FLocalAdapterInfo& LocalAdapter,
 	const FString& DestinationDirectory,
@@ -223,10 +461,12 @@ bool ResolvePSDBDownloadPlan(
 {
 	OutPlan = FASDPSDBDownloadPlan();
 	OutError.Reset();
-	if (!ParseASDPSDBManifest(ManifestData, OutPlan.Manifest, OutError))
+	if (RemoteManifest.BaseUrl.IsEmpty())
 	{
+		OutError = TEXT("No PSDB manifest base URL is available");
 		return false;
 	}
+	OutPlan.Manifest = RemoteManifest.Manifest;
 	if (OutPlan.Manifest.Identity.AppName != ExpectedIdentity.AppName ||
 		OutPlan.Manifest.Identity.EngineName != ExpectedIdentity.EngineName ||
 		OutPlan.Manifest.Identity.EngineVersion != ExpectedIdentity.EngineVersion)
@@ -269,25 +509,7 @@ bool ResolvePSDBDownloadPlan(
 	}
 	OutPlan.DestinationDirectory = DestinationDirectory;
 	OutPlan.SelectedAdapterFamily = LocalAdapter.AdapterFamily;
-
-	FString BaseUrl = ManifestUrl;
-	int32 QueryIndex = INDEX_NONE;
-	if (BaseUrl.FindChar(TEXT('?'), QueryIndex))
-	{
-		BaseUrl.LeftInline(QueryIndex);
-	}
-	int32 FragmentIndex = INDEX_NONE;
-	if (BaseUrl.FindChar(TEXT('#'), FragmentIndex))
-	{
-		BaseUrl.LeftInline(FragmentIndex);
-	}
-	int32 SlashIndex = INDEX_NONE;
-	if (!BaseUrl.FindLastChar(TEXT('/'), SlashIndex))
-	{
-		OutError = TEXT("PSDB manifest URL has no path separator");
-		return false;
-	}
-	BaseUrl = BaseUrl.Left(SlashIndex + 1);
+	OutPlan.BaseUrl = RemoteManifest.BaseUrl;
 
 	TArray<FString> SortedFilenames;
 	BestEntryByFilename.GetKeys(SortedFilenames);
@@ -297,7 +519,6 @@ bool ResolvePSDBDownloadPlan(
 		const FASDPSDBManifestEntry& Entry = OutPlan.Manifest.Files[BestEntryByFilename[Filename]];
 		FASDPSDBDownloadArtifact& Artifact = OutPlan.Artifacts.AddDefaulted_GetRef();
 		Artifact.Entry = Entry;
-		Artifact.ArtifactUrl = BaseUrl + Entry.Path;
 		Artifact.InstalledPath = DestinationDirectory / FPaths::GetCleanFilename(Entry.Path);
 		const FString SidecarPath = Artifact.InstalledPath + TEXT(".json");
 		FASDInstalledPSDB InstalledRecord;
@@ -396,21 +617,21 @@ FASDPSDBFinalizeResult FinalizePSDBDownload(
 }
 
 bool DownloadPSDBForLocalAdapter(
-	const FString& ManifestUrl,
+	const FString& ManifestPath,
 	const FApplicationDesc& ExpectedIdentity,
 	const FLocalAdapterInfo& LocalAdapter,
 	const FString& DestinationDirectory)
 {
-	TArray<uint8> ManifestData;
 	FString DownloadError;
-	if (!DownloadUrlBlocking(ManifestUrl, ManifestData, DownloadError, 0.0))
+	FASDPSDBRemoteManifest RemoteManifest;
+	if (!DownloadPSDBManifest(ManifestPath, 0.0, RemoteManifest, DownloadError))
 	{
 		UE_LOGF(LogASDCore, Warning, "ASD download: manifest request failed: %ls", *DownloadError);
 		return false;
 	}
 
 	FASDPSDBDownloadPlan Plan;
-	if (!ResolvePSDBDownloadPlan(ManifestData, ManifestUrl, ExpectedIdentity, LocalAdapter, DestinationDirectory, Plan, DownloadError))
+	if (!ResolvePSDBDownloadPlan(RemoteManifest, ExpectedIdentity, LocalAdapter, DestinationDirectory, Plan, DownloadError))
 	{
 		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *DownloadError);
 		return false;
@@ -427,7 +648,7 @@ bool DownloadPSDBForLocalAdapter(
 		TArray<uint8> ArtifactData;
 		FString ArtifactError;
 		const FString DownloadedArtifactPath = Artifact.InstalledPath + TEXT(".tmp.download");
-		if (!DownloadUrlBlocking(Artifact.ArtifactUrl, ArtifactData, ArtifactError, 0.0))
+		if (!DownloadUrlBlocking(GetArtifactUrl(Plan, Artifact), ArtifactData, ArtifactError, 0.0))
 		{
 			UE_LOGF(LogASDCore, Warning, "ASD download: artifact '%ls' request failed: %ls", *Artifact.Entry.Path, *ArtifactError);
 			bAllArtifactsSucceeded = false;

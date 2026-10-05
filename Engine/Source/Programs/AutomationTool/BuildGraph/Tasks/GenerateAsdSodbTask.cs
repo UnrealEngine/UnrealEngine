@@ -31,17 +31,25 @@ namespace AutomationTool.Tasks
 		public string ExeFilename { get; set; }
 
 		/// <summary>
-		/// PSDB manifest URL written into ASD.ini. No ini is written when empty.
+		/// CDN-relative PSDB manifest path written into ASD.ini, e.g. asd/&lt;artifact&gt;/&lt;build&gt;/manifest.json.
+		/// No ini is written when empty.
 		/// </summary>
 		[TaskParameter(Optional = true)]
-		public string ManifestUrl { get; set; }
+		public string ManifestPath { get; set; }
 
 		/// <summary>
-		/// Fail when ManifestUrl is empty. Set this on builds that publish, where a missing URL would
+		/// HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required with ManifestPath.
+		/// See DownloadPSDBManifest in ASDPSDBDownload.h for the response format.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string DistributionPointsUrl { get; set; }
+
+		/// <summary>
+		/// Fail when ManifestPath is empty. Set this on builds that publish, where a missing path would
 		/// otherwise ship a build with no manifest and no warning.
 		/// </summary>
 		[TaskParameter(Optional = true)]
-		public bool RequireManifestUrl { get; set; } = false;
+		public bool RequireManifestPath { get; set; } = false;
 
 		/// <summary>
 		/// Project identity written into ASDBuild.json (schemaVersion 1).
@@ -88,16 +96,17 @@ namespace AutomationTool.Tasks
 		/// <inheritdoc/>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			if (_parameters.RequireManifestUrl && string.IsNullOrEmpty(_parameters.ManifestUrl))
+			if (_parameters.RequireManifestPath && string.IsNullOrEmpty(_parameters.ManifestPath))
 			{
-				throw new AutomationException("GenerateAsdSodb requires a ManifestUrl when RequireManifestUrl is set. Check the ASD delivery settings for this branch.");
+				throw new AutomationException("GenerateAsdSodb requires a ManifestPath when RequireManifestPath is set. Check the ASD delivery settings for this branch.");
 			}
 
 			AsdGenerateSodbResult result = await AsdToolUtils.GenerateSodbAsync(
 				ResolveFile(_parameters.Project),
 				_parameters.CookPlatform,
 				_parameters.ExeFilename,
-				_parameters.ManifestUrl,
+				_parameters.ManifestPath,
+				_parameters.DistributionPointsUrl,
 				_parameters.ArtifactId,
 				_parameters.BuildVersion,
 				_parameters.UploadPath);

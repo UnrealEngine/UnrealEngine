@@ -7,8 +7,8 @@
 #include "Setup/ASDPublishPlan.h"
 #include "Setup/CompileJobBuilder.h"  
 
-#include "ASDPSDBDownload.h"
 #include "ASDPSDBManifest.h"
+#include "ASDUtils.h"
 
 #include "Setup/ASDCompileJobList.h"
 #include "Utils/ASDToolUtil.h"        
@@ -22,6 +22,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "S3/S3Client.h"
 
 namespace ASDTool
 {	
@@ -58,16 +59,54 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 }
 
 // ================================================================================================
-// downloadmanifest -- download and validate a public PSDB manifest to a local file.
+// downloadmanifest -- download and validate a published PSDB manifest from S3 to a local file.
 // ================================================================================================
 static void PrintDownloadManifestUsage()
 {
-	UE_LOGF(LogASDTool, Display, "downloadmanifest: download and validate a public PSDB manifest");
+	UE_LOGF(LogASDTool, Display, "downloadmanifest: download and validate a published PSDB manifest from S3");
 	UE_LOGF(LogASDTool, Display, "Required:");
-	UE_LOGF(LogASDTool, Display, "    -ManifestUrl=<url>        Public PSDB manifest URL");
-	UE_LOGF(LogASDTool, Display, "    -OutputFile=<path>        Local output manifest path");
-	UE_LOGF(LogASDTool, Display, "Optional:");
-	UE_LOGF(LogASDTool, Display, "    -AllowMissing             On HTTP 404, remove OutputFile and succeed");
+	UE_LOGF(LogASDTool, Display, "    -Bucket=<bucket>            S3 bucket name");
+	UE_LOGF(LogASDTool, Display, "    -UploadPath=<prefix>        S3 object prefix holding manifest.json");
+	UE_LOGF(LogASDTool, Display, "    -Region=<region>            AWS region");
+	UE_LOGF(LogASDTool, Display, "    -CredentialsFile=<path>     AWS shared-credentials file");
+	UE_LOGF(LogASDTool, Display, "    -CredentialsProfile=<name>  Profile in the credentials file");
+	UE_LOGF(LogASDTool, Display, "    -OutputFile=<path>          Local output manifest path");
+}
+
+struct FDownloadManifestArgs
+{
+	FString Bucket;
+	FString UploadPath;
+	FString Region;
+	FString CredentialsFile;
+	FString CredentialsProfile;
+	FString OutputFile;
+};
+
+static bool ParseDownloadManifestArgs(const TCHAR* CmdLine, FDownloadManifestArgs& OutArgs)
+{
+	FParse::Value(CmdLine, TEXT("-Bucket="),             OutArgs.Bucket);
+	FParse::Value(CmdLine, TEXT("-UploadPath="),         OutArgs.UploadPath);
+	FParse::Value(CmdLine, TEXT("-Region="),             OutArgs.Region);
+	FParse::Value(CmdLine, TEXT("-CredentialsFile="),    OutArgs.CredentialsFile);
+	FParse::Value(CmdLine, TEXT("-CredentialsProfile="), OutArgs.CredentialsProfile);
+	FParse::Value(CmdLine, TEXT("-OutputFile="),         OutArgs.OutputFile);
+
+	// Same normalization as uploadpsdbs, so both commands address the same manifest key.
+	OutArgs.UploadPath.RemoveFromStart(TEXT("/"));
+	OutArgs.UploadPath.RemoveFromEnd(TEXT("/"));
+
+	if (OutArgs.Bucket.IsEmpty() || OutArgs.UploadPath.IsEmpty() || OutArgs.Region.IsEmpty()
+		|| OutArgs.CredentialsFile.IsEmpty() || OutArgs.CredentialsProfile.IsEmpty() || OutArgs.OutputFile.IsEmpty())
+	{
+		PrintDownloadManifestUsage();
+		UE_LOGF(LogASDTool, Error,
+			"downloadmanifest: -Bucket, -UploadPath, -Region, -CredentialsFile, -CredentialsProfile and -OutputFile are required");
+		return false;
+	}
+
+	OutArgs.OutputFile = FPaths::ConvertRelativePathToFull(OutArgs.OutputFile);
+	return true;
 }
 
 int32 DownloadManifest()
@@ -79,45 +118,42 @@ int32 DownloadManifest()
 		return 0;
 	}
 
-	FString ManifestUrl;
-	FString OutputFile;
-	FParse::Value(CmdLine, TEXT("-ManifestUrl="), ManifestUrl);
-	FParse::Value(CmdLine, TEXT("-OutputFile="), OutputFile);
-	if (ManifestUrl.IsEmpty() || OutputFile.IsEmpty())
+	FDownloadManifestArgs Args;
+	if (!ParseDownloadManifestArgs(CmdLine, Args))
 	{
-		PrintDownloadManifestUsage();
-		UE_LOGF(LogASDTool, Error, "downloadmanifest: -ManifestUrl and -OutputFile are required");
 		return 1;
 	}
 
-	const bool bAllowMissing = FParse::Param(CmdLine, TEXT("AllowMissing"));
-	const FString FullOutputFile = FPaths::ConvertRelativePathToFull(OutputFile);
+	UE::FS3ClientCredentials Credentials;
+	if (!LoadS3Credentials(Args.CredentialsFile, Args.CredentialsProfile, TEXT("downloadmanifest"), Credentials))
+	{
+		return 1;
+	}
 
-	TArray<uint8> ManifestData;
+	// Read the origin, not the CDN: a cached CDN copy can be stale or a cached 404.
+	UE::FS3ClientConfig Config;
+	Config.Region = Args.Region;
+	UE::FS3Client Client(Config, Credentials);
+
+	const FString ManifestKey = Args.UploadPath / TEXT("manifest.json");
+	FS3ObjectData ManifestObject;
+	FString ReadError;
+	if (!ReadS3Object(Client, Args.Bucket, ManifestKey, ManifestObject, ReadError))
+	{
+		UE_LOGF(LogASDTool, Error, "downloadmanifest: failed to read 's3://%ls/%ls': %ls", *Args.Bucket, *ManifestKey, *ReadError);
+		return 1;
+	}
+
+	const FSharedBuffer& Body = ManifestObject.Body;
+	if (Body.GetSize() == 0 || Body.GetSize() > uint64(MAX_int32))
+	{
+		UE_LOGF(LogASDTool, Error, "downloadmanifest: 's3://%ls/%ls' has an invalid size (%llu bytes)",
+			*Args.Bucket, *ManifestKey, Body.GetSize());
+		return 1;
+	}
+	const TArray<uint8> ManifestData(static_cast<const uint8*>(Body.GetData()), static_cast<int32>(Body.GetSize()));
+
 	FString Error;
-	int32 ResponseCode = 0;
-	if (!ASDCore::DownloadUrlBlocking(ManifestUrl, ManifestData, Error, 0.0, &ResponseCode))
-	{
-		// Treat only HTTP 404 as absent; authentication and CDN failures must remain errors.
-		if (bAllowMissing && ResponseCode == 404)
-		{
-			if (!IFileManager::Get().Delete(*FullOutputFile, false, true))
-			{
-				UE_LOGF(LogASDTool, Error, "downloadmanifest: could not remove stale baseline '%ls'", *FullOutputFile);
-				return 1;
-			}
-			UE_LOGF(LogASDTool, Display, "downloadmanifest: no manifest published at '%ls' (HTTP %d)", *ManifestUrl, ResponseCode);
-			return 0;
-		}
-		UE_LOGF(LogASDTool, Error, "downloadmanifest: manifest download failed: %ls", *Error);
-		return 1;
-	}
-	if (ManifestData.IsEmpty())
-	{
-		UE_LOGF(LogASDTool, Error, "downloadmanifest: manifest download returned an empty response");
-		return 1;
-	}
-
 	ASDCore::FASDPSDBManifest Manifest;
 	if (!ASDCore::ParseASDPSDBManifest(ManifestData, Manifest, Error))
 	{
@@ -129,12 +165,12 @@ int32 DownloadManifest()
 		"downloadmanifest: fetched manifest for app '%ls' / engine '%ls' / build '%ls' with %d artifact(s)",
 		*Manifest.Identity.AppName, *Manifest.Identity.EngineName, *Manifest.SourceBuild, Manifest.Files.Num());
 
-	if (!ASDCore::WriteBufferToFileAtomically(ManifestData, FullOutputFile))
+	if (!ASDCore::WriteBufferToFileAtomically(ManifestData, Args.OutputFile))
 	{
-		UE_LOGF(LogASDTool, Error, "downloadmanifest: could not write '%ls'", *FullOutputFile);
+		UE_LOGF(LogASDTool, Error, "downloadmanifest: could not write '%ls'", *Args.OutputFile);
 		return 1;
 	}
-	UE_LOGF(LogASDTool, Display, "downloadmanifest: manifest written to '%ls'", *FullOutputFile);
+	UE_LOGF(LogASDTool, Display, "downloadmanifest: manifest written to '%ls'", *Args.OutputFile);
 	return 0;
 }
 

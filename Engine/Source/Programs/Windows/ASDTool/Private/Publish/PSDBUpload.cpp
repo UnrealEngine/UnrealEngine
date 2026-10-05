@@ -12,6 +12,7 @@
 #include "S3/S3Client.h"
 #include "Setup/ASDPublishPlan.h"
 #include "Ssl.h"
+#include "Utils/ASDToolUtil.h"
 
 namespace ASDTool
 {
@@ -292,29 +293,6 @@ bool BuildPSDBUploadPlan(const FPSDBUploadConfig& Args, FPSDBUploadPlan& OutPlan
 // Upload
 //--------------------------------------------------------------------------------------------------
 
-static bool LoadCredentials(const FPSDBUploadConfig& Args, UE::FS3ClientCredentials& OutCredentials)
-{
-	// FS3CredentialsProfileStore::FromFile ignores its error output and returns an empty store for
-	// an unreadable file, so check the file separately to keep the two failures distinguishable.
-	if (!IFileManager::Get().FileExists(*Args.CredentialsFile))
-	{
-		UE_LOGF(LogASDTool, Error, "uploadpsdbs: credentials file does not exist: %ls", *Args.CredentialsFile);
-		return false;
-	}
-
-	const UE::FS3CredentialsProfileStore CredentialsStore =
-		UE::FS3CredentialsProfileStore::FromFile(Args.CredentialsFile);
-
-	if (!CredentialsStore.TryGetCredentials(Args.CredentialsProfile, OutCredentials))
-	{
-		UE_LOGF(LogASDTool, Error, "uploadpsdbs: credentials file '%ls' has no profile '%ls'",
-			*Args.CredentialsFile, *Args.CredentialsProfile);
-		return false;
-	}
-
-	return true;
-}
-
 static bool UploadItem(UE::FS3Client& Client, const FString& Bucket, const FPSDBUploadItem& Item)
 {
 	TArray<uint8> Data;
@@ -336,12 +314,10 @@ static bool UploadItem(UE::FS3Client& Client, const FString& Bucket, const FPSDB
 	if (!Response.IsOk())
 	{
 		// Existing payloads are immutable; identical bytes also reconcile an ambiguously successful PUT.
-		const UE::FS3GetObjectResponse Current = Client.GetObject(UE::FS3GetObjectRequest
-		{
-			.BucketName = Bucket,
-			.Key        = Item.ObjectKey
-		});
-		if (Current.IsOk() && MakeMemoryView(Data).EqualBytes(Current.GetBody().GetView()))
+		FS3ObjectData Current;
+		FString ReadError;
+		if (ReadS3Object(Client, Bucket, Item.ObjectKey, Current, ReadError)
+			&& MakeMemoryView(Data).EqualBytes(Current.Body.GetView()))
 		{
 			UE_LOGF(LogASDTool, Display, "uploadpsdbs: '%ls' already holds identical payload bytes; treating as uploaded", *Item.ObjectKey);
 			return true;
@@ -395,23 +371,17 @@ static bool VerifyRemoteBaseline(
 	const TArray<uint8>& LocalBaselineData,
 	FString& OutETag)
 {
-	const UE::FS3GetObjectResponse Response = Client.GetObject(UE::FS3GetObjectRequest
+	FS3ObjectData Remote;
+	FString ReadError;
+	if (!ReadS3Object(Client, Args.Bucket, ManifestKey, Remote, ReadError))
 	{
-		.BucketName = Args.Bucket,
-		.Key        = ManifestKey
-	});
-	if (!Response.IsOk())
-	{
-		TStringBuilder<512> ErrorMsg;
-		Response.GetErrorResponse(ErrorMsg);
 		UE_LOGF(LogASDTool, Error,
 			"uploadpsdbs: remote baseline manifest is missing or unreadable at 's3://%ls/%ls': %ls",
-			*Args.Bucket, *ManifestKey, ErrorMsg.ToString());
+			*Args.Bucket, *ManifestKey, *ReadError);
 		return false;
 	}
 
-	const FSharedBuffer RemoteData = Response.GetBody();
-	if (!MakeMemoryView(LocalBaselineData).EqualBytes(RemoteData.GetView()))
+	if (!MakeMemoryView(LocalBaselineData).EqualBytes(Remote.Body.GetView()))
 	{
 		UE_LOGF(LogASDTool, Error,
 			"uploadpsdbs: local baseline '%ls' is stale; it does not match 's3://%ls/%ls'. Re-fetch the manifest and rerun from setup.",
@@ -419,7 +389,7 @@ static bool VerifyRemoteBaseline(
 		return false;
 	}
 
-	OutETag = Response.GetETag();
+	OutETag = Remote.ETag;
 	if (OutETag.IsEmpty())
 	{
 		UE_LOGF(LogASDTool, Error, "uploadpsdbs: 's3://%ls/%ls' returned no ETag; cannot publish conditionally",
@@ -459,12 +429,10 @@ static bool PublishManifest(UE::FS3Client& Client, const FString& Bucket, const 
 		return true;
 	}
 
-	const UE::FS3GetObjectResponse Current = Client.GetObject(UE::FS3GetObjectRequest
-	{
-		.BucketName = Bucket,
-		.Key        = Manifest.ObjectKey
-	});
-	if (Current.IsOk() && MakeMemoryView(Data).EqualBytes(Current.GetBody().GetView()))
+	FS3ObjectData Current;
+	FString ReadError;
+	if (ReadS3Object(Client, Bucket, Manifest.ObjectKey, Current, ReadError)
+		&& MakeMemoryView(Data).EqualBytes(Current.Body.GetView()))
 	{
 		UE_LOGF(LogASDTool, Display, "uploadpsdbs: '%ls' already holds this manifest; treating as published", *Manifest.ObjectKey);
 		return true;
@@ -512,7 +480,7 @@ int32 RunPSDBUpload(const FPSDBUploadConfig& Args)
 	}
 
 	UE::FS3ClientCredentials Credentials;
-	if (!LoadCredentials(Args, Credentials))
+	if (!LoadS3Credentials(Args.CredentialsFile, Args.CredentialsProfile, TEXT("uploadpsdbs"), Credentials))
 	{
 		return 1;
 	}

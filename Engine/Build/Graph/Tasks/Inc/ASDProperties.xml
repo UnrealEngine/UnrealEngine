@@ -6,9 +6,11 @@
 	<Option Name="AsdPropertiesFile" DefaultValue="Engine/Restricted/NotForLicensees/Build/Graph/Tasks/Inc/ASDProperties.xml" Description="ASD delivery settings file to use (relative from root view)." />
 
 	<!-- Empty settings disable upload. -->
-	<Property Name="AsdPsdbBaseUrl" Value=""/>
 	<Property Name="AsdS3Bucket" Value=""/>
 	<Property Name="AsdS3Region" Value=""/>
+
+	<!-- Endpoint the runtime queries for ordered CDN roots, written into ASD.ini. Required when publishing. -->
+	<Property Name="AsdDistributionPointsUrl" Value=""/>
 
 	<!-- AWS credential settings. -->
 	<Property Name="AsdS3CredentialsFile" Value=""/>

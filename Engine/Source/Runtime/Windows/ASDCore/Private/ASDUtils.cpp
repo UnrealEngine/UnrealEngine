@@ -2,6 +2,7 @@
 
 #include "ASDUtils.h"
 #include "ASDCoreLog.h"
+#include "ASDPSDBManifest.h"
 
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -241,116 +242,62 @@ FString SanitizeAdapterFamilyName(const FString& RawName)
 	return Safe;
 }
 
-static bool IsAllowedPSDBManifestUrl(const FString& ManifestUrl)
+static bool IsAllowedPSDBManifestPath(const FString& ManifestPath)
 {
-	// A build with no publish destination writes the key empty, so anything that is not an absolute
-	// https URL means "this build has no published PSDBs" rather than something worth fetching.
-	if (ManifestUrl.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase))
-	{
-		return true;
-	}
-
-#if !UE_BUILD_SHIPPING
-	// Plain-http loopback is permitted outside shipping so a locally hosted manifest directory
-	// (python -m http.server over an ASD/PSDB output folder) can stand in for the published CDN.
-	// This whole branch is compiled out of shipping, so no shipped client can be pointed at http
-	// by a command line or a hand-edited ASD.ini.
-	//
-	// The literal address is required rather than "localhost": that name resolves through the hosts
-	// file and may land on ::1, so it is not reliably the loopback interface this exception intends.
-	const TCHAR* SchemePrefix = TEXT("http://");
-	if (ManifestUrl.StartsWith(SchemePrefix, ESearchCase::IgnoreCase))
-	{
-		// Compare the parsed authority rather than a prefix. Everything before an '@' is userinfo,
-		// so "http://127.0.0.1:80@example.com/" has host example.com and would pass a prefix test
-		// while fetching from an arbitrary remote host over plain http.
-		const int32 AuthorityStart = FCString::Strlen(SchemePrefix);
-		int32 AuthorityEnd = ManifestUrl.Len();
-		for (int32 Index = AuthorityStart; Index < ManifestUrl.Len(); ++Index)
-		{
-			const TCHAR Character = ManifestUrl[Index];
-			if (Character == TEXT('/') || Character == TEXT('?') || Character == TEXT('#'))
-			{
-				AuthorityEnd = Index;
-				break;
-			}
-		}
-
-		const FString Authority = ManifestUrl.Mid(AuthorityStart, AuthorityEnd - AuthorityStart);
-		if (Authority.Contains(TEXT("@")))
-		{
-			return false;
-		}
-
-		FString Host;
-		FString Port;
-		if (!Authority.Split(TEXT(":"), &Host, &Port))
-		{
-			Host = Authority;
-		}
-
-		// The port must be numeric, otherwise "127.0.0.1:80.example.com" would read as loopback.
-		return Host.Equals(TEXT("127.0.0.1"), ESearchCase::IgnoreCase) && (Port.IsEmpty() || Port.IsNumeric());
-	}
-#endif
-
-	return false;
+	// The path is appended to CDN roots, so it must stay a plain relative path: no scheme, query,
+	// fragment, rooted or parent segments.
+	return IsSafePSDBManifestPath(ManifestPath)
+		&& !ManifestPath.Contains(TEXT("?"))
+		&& !ManifestPath.Contains(TEXT("#"))
+		&& !FPaths::GetCleanFilename(ManifestPath).IsEmpty();
 }
 
-static FString GetConfiguredPSDBManifestUrl()
+static FString ReadPackagedPSDBManifestPath()
 {
 	// Loaded as a single named file rather than a base-ini hierarchy: there is one value and no
-	// platform layering to resolve.
+	// platform layering to resolve. A build with no publish destination writes no ASD.ini.
 	FConfigFile ASDConfig;
 	if (!FConfigCacheIni::LoadLocalIniFile(ASDConfig, TEXT("ASD"), /*bIsBaseIniName*/ false))
 	{
 		return FString();
 	}
 
-	FString ManifestUrl;
-	if (!ASDConfig.GetString(TEXT("ASD"), TEXT("PSDBManifestUrl"), ManifestUrl))
-	{
-		return FString();
-	}
-
-	ManifestUrl.TrimStartAndEndInline();
-	if (!IsAllowedPSDBManifestUrl(ManifestUrl))
-	{
-		return FString();
-	}
-
-	return ManifestUrl;
+	FString ManifestPath;
+	ASDConfig.GetString(TEXT("ASD"), TEXT("PSDBManifestPath"), ManifestPath);
+	return ManifestPath;
 }
 
-FString ResolvePSDBManifestUrl()
+FString ResolvePSDBManifestPath()
 {
+	FString ManifestPath;
+	const TCHAR* Source = TEXT("ASD.ini");
+	bool bFromCommandLine = false;
 #if !UE_BUILD_SHIPPING
-	FString OverrideUrl;
-	FParse::Value(FCommandLine::Get(), TEXT("ASDManifestUrl="), OverrideUrl);
-	OverrideUrl.TrimStartAndEndInline();
-	if (!OverrideUrl.IsEmpty())
-	{
-		if (IsAllowedPSDBManifestUrl(OverrideUrl))
-		{
-			UE_LOGF(LogASDCore, Verbose, "PSDB manifest URL resolved from command line: %ls", *OverrideUrl);
-			return OverrideUrl;
-		}
-
-		UE_LOGF(LogASDCore, Warning, "Ignoring invalid explicit PSDB manifest URL: %ls", *OverrideUrl);
-		return FString();
-	}
+	bFromCommandLine = FParse::Value(FCommandLine::Get(), TEXT("ASDManifestPath="), ManifestPath);
 #endif
-
-	const FString ConfiguredUrl = GetConfiguredPSDBManifestUrl();
-	if (!ConfiguredUrl.IsEmpty())
+	if (bFromCommandLine)
 	{
-		UE_LOGF(LogASDCore, Verbose, "PSDB manifest URL resolved from ASD.ini: %ls", *ConfiguredUrl);
+		Source = TEXT("command line");
 	}
 	else
 	{
-		UE_LOGF(LogASDCore, Verbose, "PSDB manifest URL is empty; no published PSDBs configured");
+		ManifestPath = ReadPackagedPSDBManifestPath();
 	}
-	return ConfiguredUrl;
+
+	ManifestPath.TrimStartAndEndInline();
+	if (ManifestPath.IsEmpty())
+	{
+		UE_LOGF(LogASDCore, Verbose, "PSDB manifest path is empty; no published PSDBs configured");
+		return FString();
+	}
+	if (!IsAllowedPSDBManifestPath(ManifestPath))
+	{
+		UE_LOGF(LogASDCore, Warning, "Ignoring invalid PSDB manifest path from %ls: %ls", Source, *ManifestPath);
+		return FString();
+	}
+
+	UE_LOGF(LogASDCore, Verbose, "PSDB manifest path resolved from %ls: %ls", Source, *ManifestPath);
+	return ManifestPath;
 }
 
 } // namespace ASDCore

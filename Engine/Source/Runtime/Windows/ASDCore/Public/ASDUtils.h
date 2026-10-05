@@ -70,11 +70,11 @@ ASDCORE_API bool WriteBufferToFileAtomically(TArrayView64<const uint8> Bytes, co
 /** Streaming BLAKE3 over a file's contents. Reads in chunks so multi-gigabyte PSDBs never materialize in memory. */
 ASDCORE_API bool HashFileContents(const FString& FilePath, FIoHash& OutHash, int64& OutSize);
 
-/** Resolves this boot's manifest URL: the -ASDManifestUrl= override first, then the packaged ASD.ini
- *  value. The override is compiled out in shipping so a shipped client cannot widen transport policy
- *  from outside the packaged build. An override that fails validation returns empty instead of
- *  falling back to ASD.ini, so a mistyped override cannot silently pass against the packaged
- *  manifest. Empty means "nothing published", not an error. */
-ASDCORE_API FString ResolvePSDBManifestUrl();
+/** Resolves this boot's PSDB manifest path, relative to every CDN root (e.g.
+ *  "asd/<artifact>/<build>/manifest.json"): the -ASDManifestPath= override first, then the packaged
+ *  ASD.ini PSDBManifestPath. The override is compiled out in shipping. An override that fails
+ *  validation returns empty instead of falling back to ASD.ini, so a mistyped override cannot
+ *  silently pass against the packaged manifest. Empty means "nothing published", not an error. */
+ASDCORE_API FString ResolvePSDBManifestPath();
 
 } // namespace ASDCore

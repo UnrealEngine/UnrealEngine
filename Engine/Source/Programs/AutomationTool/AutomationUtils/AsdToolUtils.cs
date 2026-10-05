@@ -132,13 +132,27 @@ namespace AutomationTool
 				throw new AutomationException("ASD build info {0} requires a nonempty uploadPath.", file.FullName);
 			}
 
-			// Reject ambiguous URL/key spellings rather than silently publishing under a different prefix.
-			// URL-unreserved characters need no escaping and cannot introduce queries or encoded traversal.
-			foreach (string segment in UploadPath.Split('/'))
+			if (!IsCanonicalKey(UploadPath))
+			{
+				throw new AutomationException("ASD build info {0} has an unsafe uploadPath '{1}'. Use URL-unreserved characters separated by '/'.", file.FullName, UploadPath);
+			}
+		}
+
+		/// <summary>
+		/// Whether a key or CDN-relative path is normalized and safe to append to a root unchanged.
+		/// URL-unreserved characters need no escaping and cannot introduce queries or encoded traversal.
+		/// </summary>
+		internal static bool IsCanonicalKey(string key)
+		{
+			if (string.IsNullOrEmpty(key))
+			{
+				return false;
+			}
+			foreach (string segment in key.Split('/'))
 			{
 				if (segment.Length == 0 || segment == "." || segment == "..")
 				{
-					throw new AutomationException("ASD build info {0} has a non-normalized uploadPath '{1}'.", file.FullName, UploadPath);
+					return false;
 				}
 				foreach (char character in segment)
 				{
@@ -146,10 +160,11 @@ namespace AutomationTool
 						|| (character >= '0' && character <= '9') || character == '-' || character == '_'
 						|| character == '.' || character == '~'))
 					{
-						throw new AutomationException("ASD build info {0} has an unsafe uploadPath '{1}'. Use URL-unreserved characters separated by '/'.", file.FullName, UploadPath);
+						return false;
 					}
 				}
 			}
+			return true;
 		}
 	}
 
@@ -231,7 +246,10 @@ namespace AutomationTool
 		/// <param name="projectFile">Project the SODB is generated for.</param>
 		/// <param name="cookPlatform">Cook platform whose cooked output feeds the SODB.</param>
 		/// <param name="exeFilename">Exe filename string baked into the SODB.</param>
-		/// <param name="manifestUrl">PSDB manifest URL to write into ASD.ini. No ini is written when empty.</param>
+		/// <param name="manifestPath">CDN-relative PSDB manifest path to write into ASD.ini. When empty, any
+		/// existing ASD.ini is removed so a reused workspace cannot ship a previous build's path.</param>
+		/// <param name="distributionPointsUrl">HTTPS endpoint returning the ordered CDN roots, written into ASD.ini.
+		/// Required with manifestPath.</param>
 		/// <param name="artifactId">Project identity written into ASDBuild.json.</param>
 		/// <param name="buildVersion">Build version written into ASDBuild.json.</param>
 		/// <param name="uploadPath">S3 key prefix written into ASDBuild.json.</param>
@@ -241,7 +259,8 @@ namespace AutomationTool
 			FileReference projectFile,
 			string cookPlatform,
 			string exeFilename,
-			string manifestUrl = null,
+			string manifestPath = null,
+			string distributionPointsUrl = null,
 			string artifactId = null,
 			string buildVersion = null,
 			string uploadPath = null,
@@ -255,6 +274,16 @@ namespace AutomationTool
 			if (string.IsNullOrEmpty(cookPlatform))
 			{
 				throw new AutomationException("GenerateSodbAsync requires a cook platform.");
+			}
+			// The runtime ignores a path it cannot use, so reject it here instead of shipping a build without PSDBs.
+			if (!string.IsNullOrEmpty(manifestPath) && !AsdBuildInfo.IsCanonicalKey(manifestPath))
+			{
+				throw new AutomationException("GenerateSodbAsync requires a CDN-relative manifest path of URL-unreserved characters separated by '/', got '{0}'.", manifestPath);
+			}
+			// Without an endpoint the runtime cannot find a CDN, so a published path alone ships a build without PSDBs.
+			if (!string.IsNullOrEmpty(manifestPath) && !IsValidDistributionPointsUrl(distributionPointsUrl))
+			{
+				throw new AutomationException("GenerateSodbAsync requires an https distribution points URL with a manifest path, got '{0}'.", distributionPointsUrl ?? "");
 			}
 
 			AsdGenerateSodbResult result = new AsdGenerateSodbResult();
@@ -291,13 +320,19 @@ namespace AutomationTool
 				throw new AutomationException("generatesodb produced no files in {0}.", outputDir.FullName);
 			}
 
-			if (!string.IsNullOrEmpty(manifestUrl))
+			FileReference iniFile = GetIniFile(projectFile);
+			if (!string.IsNullOrEmpty(manifestPath))
 			{
-				result.IniFile = GetIniFile(projectFile);
+				result.IniFile = iniFile;
 				DirectoryReference.CreateDirectory(result.IniFile.Directory);
 
-				string iniText = "[ASD]\nPSDBManifestUrl=\"" + manifestUrl + "\"\n";
+				// The manifest path is relative to every CDN root; the runtime resolves the roots from the endpoint.
+				string iniText = "[ASD]\nPSDBManifestPath=\"" + manifestPath + "\"\nDistributionPointsUrl=\"" + distributionPointsUrl + "\"\n";
 				await FileReference.WriteAllTextAsync(result.IniFile, iniText);
+			}
+			else if (FileReference.Exists(iniFile))
+			{
+				FileReference.Delete(iniFile);
 			}
 
 			if (!string.IsNullOrEmpty(artifactId) && !string.IsNullOrEmpty(buildVersion) && !string.IsNullOrEmpty(uploadPath))
@@ -474,33 +509,60 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Downloads and validates a published PSDB manifest, writing its bytes unchanged so the update
-		/// upload can compare them against the manifest in S3.
+		/// Downloads and validates the PSDB manifest published in S3, writing its bytes unchanged so the
+		/// update upload can compare them against the manifest in S3. Reads the origin, not the CDN.
+		/// Fails the build if the published manifest cannot be downloaded or validated.
 		/// </summary>
-		/// <param name="manifestUrl">Public URL of the published manifest.</param>
+		/// <param name="bucket">S3 bucket the manifest is published to.</param>
+		/// <param name="uploadPath">S3 key prefix holding manifest.json.</param>
+		/// <param name="region">AWS region of the bucket.</param>
+		/// <param name="credentialsFile">AWS credentials file.</param>
+		/// <param name="credentialsProfile">AWS credentials profile.</param>
 		/// <param name="outputFile">Local file to write the manifest to.</param>
-		/// <param name="allowMissing">Succeed without writing outputFile when nothing is published at the URL.</param>
-		/// <returns>Whether a manifest was downloaded to outputFile.</returns>
-		public static bool DownloadManifest(string manifestUrl, FileReference outputFile, bool allowMissing = false)
+		public static void DownloadManifest(
+			string bucket,
+			string uploadPath,
+			string region,
+			string credentialsFile,
+			string credentialsProfile,
+			FileReference outputFile)
 		{
-			if (string.IsNullOrEmpty(manifestUrl))
+			if (string.IsNullOrEmpty(bucket) || string.IsNullOrEmpty(region) || string.IsNullOrEmpty(uploadPath))
 			{
-				throw new AutomationException("DownloadManifest requires a manifest URL.");
+				throw new AutomationException("DownloadManifest requires a bucket, a region, and an upload path.");
+			}
+			if (string.IsNullOrEmpty(credentialsFile) || string.IsNullOrEmpty(credentialsProfile))
+			{
+				throw new AutomationException("DownloadManifest requires AWS credentials: a credentials file and a credentials profile.");
 			}
 
 			List<string> args = new List<string>
 			{
 				"downloadmanifest",
-				$"-ManifestUrl=\"{manifestUrl}\"",
+				$"-Bucket={bucket}",
+				$"-UploadPath={uploadPath}",
+				$"-Region={region}",
+				$"-CredentialsFile=\"{credentialsFile}\"",
+				$"-CredentialsProfile={credentialsProfile}",
 				$"-OutputFile=\"{outputFile}\"",
 			};
-			if (allowMissing)
-			{
-				args.Add("-AllowMissing");
-			}
-
 			RunAsdTool(args);
-			return FileReference.Exists(outputFile);
+			if (!FileReference.Exists(outputFile))
+			{
+				throw new AutomationException("ASDTool downloadmanifest did not produce the required baseline manifest: {0}", outputFile);
+			}
+		}
+
+		/// <summary>
+		/// Whether a distribution points URL is an absolute https URL that can be written into a quoted ini value.
+		/// </summary>
+		static bool IsValidDistributionPointsUrl(string url)
+		{
+			return !string.IsNullOrEmpty(url)
+				&& Uri.TryCreate(url, UriKind.Absolute, out Uri uri)
+				&& uri.Scheme == Uri.UriSchemeHttps
+				&& string.IsNullOrEmpty(uri.UserInfo)
+				&& !url.Any(character => character == '"' || char.IsWhiteSpace(character) || char.IsControl(character));
 		}
 
 		/// <summary>
