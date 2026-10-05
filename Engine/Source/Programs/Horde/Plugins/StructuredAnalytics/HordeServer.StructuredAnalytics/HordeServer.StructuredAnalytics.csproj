@@ -4,6 +4,7 @@
     <RootNamespace>HordeServer</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Dapper" />
     <PackageReference Include="Polly" />
   </ItemGroup>
   <ItemGroup>
