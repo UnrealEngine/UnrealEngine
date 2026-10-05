@@ -31,7 +31,7 @@ struct MOVIESCENEANIMMIXER_API FBusDependencyGraph
 	bool IsReachable(FName StartBus, FName TargetBus) const;
 };
 
-struct MOVIESCENEANIMMIXER_API FAnimMixerBusValidationResult
+struct FAnimMixerBusValidationResult
 {
 	TArray<FString> Errors;
 	TArray<FString> Warnings;

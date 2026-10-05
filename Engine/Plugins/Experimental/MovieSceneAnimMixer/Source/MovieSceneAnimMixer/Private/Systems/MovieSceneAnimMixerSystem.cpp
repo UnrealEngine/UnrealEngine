@@ -76,6 +76,11 @@
 #include "EntitySystem/MovieSceneSequenceInstance.h"
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerSystem)
 
+FMovieSceneAnimBusTarget::FMovieSceneAnimBusTarget(FName InBusName)
+	: BusName(InBusName)
+{
+}
+
 namespace UE::MovieScene
 {
 

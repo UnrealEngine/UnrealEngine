@@ -50,6 +50,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimNextTargetSystem)
 
+FMovieSceneAnimNextInjectionTarget::FMovieSceneAnimNextInjectionTarget(const FAnimNextSoftVariableReference& InVariableReference)
+	: InjectionSite(InVariableReference)
+{
+}
+
 namespace UE::MovieScene
 {
 

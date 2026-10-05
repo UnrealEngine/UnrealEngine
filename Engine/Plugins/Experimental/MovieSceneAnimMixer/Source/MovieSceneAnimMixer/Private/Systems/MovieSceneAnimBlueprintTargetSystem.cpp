@@ -19,6 +19,11 @@
 #include "Systems/MovieSceneAnimMixerSystem.h"
 #include "Systems/MovieSceneMixedSkeletalAnimationSystem.h"
 
+FMovieSceneAnimBlueprintTarget::FMovieSceneAnimBlueprintTarget(FName InBlueprintNodeName)
+	: BlueprintNodeName(InBlueprintNodeName)
+{
+}
+
 namespace UE::MovieScene
 {
 

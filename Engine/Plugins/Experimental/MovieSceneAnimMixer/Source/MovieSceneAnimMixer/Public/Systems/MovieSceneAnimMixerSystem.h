@@ -42,10 +42,7 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusTarget : public FMovieSceneMixe
 		return HashCombine(GetTypeHash(FMovieSceneAnimBusTarget::StaticStruct()), GetTypeHash(Target.BusName));
 	}
 
-	FMovieSceneAnimBusTarget(FName InBusName)
-		: BusName(InBusName)
-	{
-	}
+	FMovieSceneAnimBusTarget(FName InBusName);
 
 	FMovieSceneAnimBusTarget()
 		: BusName(NAME_None)

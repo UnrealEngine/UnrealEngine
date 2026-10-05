@@ -46,6 +46,11 @@ namespace
 	}
 }
 
+const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& UMovieSceneAnimationMixerTrack::GetLayers() const
+{
+	return Layers;
+}
+
 bool FMovieSceneByteChannelDefaultOnly::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
 {
 	static const FName MovieSceneByteChannel("MovieSceneByteChannel");

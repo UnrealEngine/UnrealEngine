@@ -42,11 +42,7 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovi
 {
 	GENERATED_BODY()
 
-	FMovieSceneAnimNextInjectionTarget(const FAnimNextSoftVariableReference& InVariableReference)
-		: InjectionSite(InVariableReference)
-	{
-
-	}
+	FMovieSceneAnimNextInjectionTarget(const FAnimNextSoftVariableReference& InVariableReference);
 
 	FMovieSceneAnimNextInjectionTarget()
 		: InjectionSite()

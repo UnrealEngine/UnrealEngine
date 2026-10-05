@@ -329,7 +329,7 @@ public:
 	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* GetLayer(int32 RowIndex) const;
 
 	/** Get all layers (sorted by row index) */
-	MOVIESCENEANIMMIXER_API const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& GetLayers() const { return Layers; }
+	MOVIESCENEANIMMIXER_API const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& GetLayers() const;
 
 	/** Get the layer containing the given section (uses section's row index) */
 	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* GetLayerForSection(UMovieSceneSection* Section) const;
