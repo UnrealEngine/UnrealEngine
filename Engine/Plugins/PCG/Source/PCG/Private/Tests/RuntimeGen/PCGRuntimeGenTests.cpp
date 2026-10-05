@@ -11,7 +11,9 @@
 #include "PCGSubsystem.h"
 #include "Elements/PCGCullPointsOutsideActorBounds.h"
 #include "Elements/PCGHiGenGridSize.h"
+#include "RuntimeGen/PCGGenSourceManager.h"
 #include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
+#include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreatePoints.h"
 #include "Grid/PCGPartitionActor.h"
@@ -133,6 +135,51 @@ bool CheckGridOffsetRefresh(FAutomationTestBase& Test, PCGTestsCommon::FRuntimeG
 		});
 }
 
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGRuntimeGenSourceDestructionTest, FPCGTestBaseClass, "Plugins.PCG.RuntimeGeneration.GenSource.Destruction", PCGTestsCommon::TestFlags)
+
+bool FPCGRuntimeGenSourceDestructionTest::RunTest(const FString&)
+{
+	for (int32 Iteration = 0; Iteration < 2; ++Iteration)
+	{
+		{
+			PCGTestsCommon::FRuntimeGenTestWorld Fixture;
+			UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(Fixture.World.Get());
+			TestNotNull("Test world subsystem", Subsystem);
+
+			if (Subsystem == nullptr)
+			{
+				return false;
+			}
+
+			FPCGGenSourceManager* Manager = Subsystem->GetGenSourceManager();
+			TestNotNull("Test world generation source manager", Manager);
+
+			if (Manager == nullptr)
+			{
+				return false;
+			}
+
+			// Exercise fallback cleanup without OnUnregister or OnComponentDestroyed, as needed during Blueprint reconstruction.
+			UPCGGenSourceComponent* Source = NewObject<UPCGGenSourceComponent>(Fixture.Component->GetOwner(), NAME_None, RF_Transient);
+			TestNotNull("Generation source", Source);
+
+			if (Source == nullptr)
+			{
+				return false;
+			}
+
+			TestTrue("Source is tracked in its own world", Manager->RegisterGenSource(Source));
+			Source->ConditionalBeginDestroy();
+			TestFalse("BeginDestroy removes the source before purge", Manager->GetAllGenSources(Subsystem->GetPCGWorldActor()).Contains(Source));
+		}
+
+		// Purge the previous world's objects while the editor's current world still exists.
+		CollectGarbage(RF_NoFlags, true);
+	}
+
+	return true;
 }
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGRuntimeGenUnshiftedPartitionTest, FPCGTestBaseClass, "Plugins.PCG.RuntimeGeneration.PartitionLifecycle.Unshifted", PCGTestsCommon::TestFlags)

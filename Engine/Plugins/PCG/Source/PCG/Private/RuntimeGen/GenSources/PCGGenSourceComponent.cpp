@@ -13,19 +13,17 @@
 
 #define LOCTEXT_NAMESPACE "UPCGGenSourceComponent"
 
-UPCGGenSourceComponent::~UPCGGenSourceComponent()
+void UPCGGenSourceComponent::BeginDestroy()
 {
 #if WITH_EDITOR
-	// For the special case where a component is part of a reconstruction script (from a BP),
-	// but gets destroyed immediately, we need to force the unregistering. 
-	if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+	// Blueprint reconstruction can bypass component lifecycle callbacks; the destructor is too late to query the owner.
+	if (FPCGGenSourceManager* GenSourceManager = GetGenSourceManager())
 	{
-		if (FPCGGenSourceManager* GenSourceManager = PCGSubsystem->GetGenSourceManager())
-		{
-			GenSourceManager->UnregisterGenSource(this);
-		}
+		GenSourceManager->UnregisterGenSource(this);
 	}
 #endif // WITH_EDITOR
+
+	Super::BeginDestroy();
 }
 
 void UPCGGenSourceComponent::BeginPlay()

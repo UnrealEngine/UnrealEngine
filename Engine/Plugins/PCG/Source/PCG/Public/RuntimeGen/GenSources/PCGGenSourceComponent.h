@@ -21,9 +21,12 @@ class UPCGGenSourceComponent : public UActorComponent, public IPCGGenSourceBase
 	GENERATED_BODY()
 
 	UPCGGenSourceComponent(const FObjectInitializer& InObjectInitializer) : Super(InObjectInitializer) {}
-	~UPCGGenSourceComponent();
 
 public:
+	//~Begin UObject Interface
+	PCG_API virtual void BeginDestroy() override;
+	//~End UObject Interface
+
 	//~Begin UActorComponent Interface
 	PCG_API virtual void BeginPlay() override;
 	PCG_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
