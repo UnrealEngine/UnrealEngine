@@ -20,6 +20,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Tests/EnsureScope.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescUpgrade.h"
@@ -633,18 +634,17 @@ namespace UE::UAF::AnimNode::Tests
 				DescEx.Get().GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct());
 		}
 
+		// The refused upgrades below fire the ensure. Swallow it before it logs: under Gauntlet, -CrashForUAT adds marker
+		// lines around the callstack that an expected error pattern would also have to match. The walk is a template,
+		// and each instantiation has its own ensure, so the child entry block fires it too. An ensure fires once per
+		// session, so the count is not checked. Other ensures still fail the test
+		FEnsureScope UpgradeEnsureScope([](const FEnsureHandlerArgs& Args)
+		{
+			return Args.Expression != nullptr && FCStringAnsi::Strstr(Args.Expression, "CanStoreUpgrade") != nullptr;
+		});
+
 		// A modifier list holds modifiers only, so it keeps the modifier, and the ensure reports the upgrade
 		{
-			// An ensure fires once per session, so ignore its lines instead of requiring them. The walk is a template,
-			// and each instantiation has its own ensure, so the child entry block below can fire it again. One line
-			// names the file and one line gives the message. The other lines are the banner, the stack, and blank
-			// separators. These patterns cover the whole test
-			AddExpectedError(TEXT("UAFAnimNodeDescUpgrade.cpp"), EAutomationExpectedErrorFlags::Contains, -1);
-			AddExpectedError(TEXT("upgraded to 'UAFSequencePlayerNodeDesc'"), EAutomationExpectedErrorFlags::Contains, -1);
-			AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
-			AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
-			AddExpectedError(TEXT("^(LogOutputDevice:)?\\s*(Stack:)?\\s*$"), EAutomationExpectedErrorFlags::Contains, -1);
-
 			TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>> Modifiers;
 			Modifiers.Add(TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFModifierToLeafUpgradeTestDesc>());
 
