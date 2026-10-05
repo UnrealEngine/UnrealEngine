@@ -14,12 +14,16 @@ public class D3D12RHI : ModuleRules
 
 		PrivateDependencyModuleNames.AddAll(
 			"CoreUObject",
-			"Engine",
 			"RHICore",
 			"RenderCore",
 			"TraceLog"
 		);
-		
+
+		if (Target.bCompileAgainstEngine)
+		{
+			PrivateDependencyModuleNames.Add("Engine");
+		}
+
 		PublicIncludePathModuleNames.AddAll(
 			"DX12"
 		);
@@ -38,7 +42,10 @@ public class D3D12RHI : ModuleRules
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
 			PublicDependencyModuleNames.Add("WindowsD3D");
-			PrivateDependencyModuleNames.Add("HeadMountedDisplay");
+			if (Target.bCompileAgainstEngine)
+			{
+				PrivateDependencyModuleNames.Add("HeadMountedDisplay");
+			}
 
 			PublicDefinitions.Add("D3D12RHI_PLATFORM_HAS_CUSTOM_INTERFACE=0");
 
