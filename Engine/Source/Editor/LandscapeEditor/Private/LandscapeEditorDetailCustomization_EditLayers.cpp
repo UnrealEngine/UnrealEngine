@@ -278,13 +278,14 @@ FReply FLandscapeEditLayerCustomizationCommon::OnToggleVisibility(int32 InLayerI
 	{
 		const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_SetVisibility", "Set Layer Visibility"));
 
-		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(InLayerIndex);
-		check(EditLayer != nullptr);
-		EditLayer->SetVisible(!EditLayer->IsVisible(), /*bInModify= */true);
-
-		if (EditLayer->IsVisible())
+		if (ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(InLayerIndex))
 		{
-			OnLayerSelectionChanged(InLayerIndex);
+			EditLayer->SetVisible(!EditLayer->IsVisible(), /*bInModify= */true);
+
+			if (EditLayer->IsVisible())
+			{
+				OnLayerSelectionChanged(InLayerIndex);
+			}
 		}
 	}
 	return FReply::Handled();
@@ -296,10 +297,10 @@ const FSlateBrush* FLandscapeEditLayerCustomizationCommon::GetVisibilityBrushFor
 
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-		check(EditLayer != nullptr);
-
-		bIsVisible = EditLayer->IsVisible();
+		if (const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex))
+		{
+			bIsVisible = EditLayer->IsVisible();
+		}
 	}
 
 	return bIsVisible ? FAppStyle::GetBrush("Level.VisibleIcon16x") : FAppStyle::GetBrush("Level.NotVisibleIcon16x");
@@ -342,10 +343,10 @@ TOptional<float> FLandscapeEditLayerCustomizationCommon::GetLayerAlpha(int32 InL
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-		check(EditLayer != nullptr);
-
-		return EditLayer->GetAlphaForTargetType(LandscapeEdMode->GetLandscapeToolTargetType());
+		if (const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex))
+		{
+			return EditLayer->GetAlphaForTargetType(LandscapeEdMode->GetLandscapeToolTargetType());
+		}
 	}
 
 	return 1.0f;
@@ -401,12 +402,12 @@ void FLandscapeEditLayerCustomizationCommon::SetLayerAlpha(float InAlpha, int32 
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode)
 	{
-		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(InLayerIndex);
-		check(EditLayer != nullptr);
-
-		FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_SetAlpha", "Set Layer Alpha"), InSliderIndex == INDEX_NONE && bCommit);
-		// Set Value when using slider or when committing text
-		EditLayer->SetAlphaForTargetType(LandscapeEdMode->GetLandscapeToolTargetType(), InAlpha, /*bInModify = */true, bCommit ? EPropertyChangeType::ValueSet : EPropertyChangeType::Interactive);
+		if (ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(InLayerIndex))
+		{
+			FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_SetAlpha", "Set Layer Alpha"), InSliderIndex == INDEX_NONE && bCommit);
+			// Set Value when using slider or when committing text
+			EditLayer->SetAlphaForTargetType(LandscapeEdMode->GetLandscapeToolTargetType(), InAlpha, /*bInModify = */true, bCommit ? EPropertyChangeType::ValueSet : EPropertyChangeType::Interactive);
+		}
 	}
 }
 

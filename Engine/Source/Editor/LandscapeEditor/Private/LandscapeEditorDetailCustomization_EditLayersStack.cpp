@@ -440,12 +440,14 @@ void FLandscapeEditorCustomNodeBuilder_Layers::SetLayerName(const FText& InText,
 {
 	if (const FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Rename", "Rename Edit Layer"));
+		if (ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(InLayerIndex))
+		{
+			const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Rename", "Rename Edit Layer"));
 
-		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(InLayerIndex);
-		EditLayer->SetName(*InText.ToString(), /*bInModify =*/ true);
+			EditLayer->SetName(*InText.ToString(), /*bInModify =*/ true);
 
-		OnLayerSelectionChanged(InLayerIndex);
+			OnLayerSelectionChanged(InLayerIndex);
+		}
 	}
 }
 
@@ -494,6 +496,11 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenu
 bool FLandscapeEditorCustomNodeBuilder_Layers::CanRenameLayer(int32 InLayerIndex, FText& OutReason) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode == nullptr)
+	{
+		return false;
+	}
+
 	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
 
 	if (EditLayer == nullptr)
@@ -629,8 +636,10 @@ void FLandscapeEditorCustomNodeBuilder_Layers::OnLayerDoubleClick(int32 InLayerI
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); LandscapeEdMode && LandscapeEdMode->CurrentToolMode)
 	{
-		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-		LandscapeEdMode->ToggleSplinesTool(EditLayer);
+		if (const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex))
+		{
+			LandscapeEdMode->ToggleSplinesTool(EditLayer);
+		}
 	}
 }
 
@@ -638,12 +647,13 @@ void FLandscapeEditorCustomNodeBuilder_Layers::OnSetInspectedDetailsToEditLayer(
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
-
-		// Clear out all previously selected objects, this may change in the future
-		TArray<TWeakObjectPtr<UObject>> InspectedObjects;
-		InspectedObjects.Add(const_cast<ULandscapeEditLayerBase*>(EditLayer));
-		LandscapeEdMode->SetInspectedObjects(InspectedObjects);
+		if (const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex))
+		{
+			// Clear out all previously selected objects, this may change in the future
+			TArray<TWeakObjectPtr<UObject>> InspectedObjects;
+			InspectedObjects.Add(const_cast<ULandscapeEditLayerBase*>(EditLayer));
+			LandscapeEdMode->SetInspectedObjects(InspectedObjects);
+		}
 	}
 }
 
@@ -783,7 +793,9 @@ FReply FLandscapeEditorCustomNodeBuilder_Layers::HandleAcceptDrop(FDragDropEvent
 		int32 StartingLayerIndex = LandscapeEdMode->GetSelectedEditLayerIndex();
 		int32 DestinationLayerIndex = SlotIndexToLayerIndex(SlotIndex);
 
-		if (StartingLayerIndex == DestinationLayerIndex)
+		if ((StartingLayerIndex == INDEX_NONE) 
+			|| (DestinationLayerIndex == INDEX_NONE)
+			|| (StartingLayerIndex == DestinationLayerIndex))
 		{
 			// See comment further below about not returning Handled()
 			return FReply::Unhandled();
