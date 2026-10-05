@@ -42,11 +42,6 @@ public class ShaderCompilerCommon : ModuleRules
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "SPIRVReflect");
 		}
 
-		if (Target.Platform == UnrealTargetPlatform.Win64)
-		{
-			PublicSystemLibraries.Add("ImageHlp.lib");
-		}
-
 		// We only need a header containing definitions
 		PublicSystemIncludePaths.Add(Path.Combine(Target.UEThirdPartySourceDirectory, "SPIRV-Reflect/SPIRV-Reflect"));
 		PublicSystemIncludePaths.Add(Path.Combine(Target.UEThirdPartySourceDirectory, "ShaderConductor/ShaderConductor/External/SPIRV-Headers/include"));

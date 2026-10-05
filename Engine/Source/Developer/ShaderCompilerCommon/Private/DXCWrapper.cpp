@@ -6,10 +6,10 @@
 #include "Templates/RefCounting.h"
 #include "Misc/Paths.h"
 #include "Hash/xxhash.h"
+#include "Misc/FileHelper.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
-#include "ImageHlp.h"
 #endif // PLATFORM_WINDOWS
 
 static TRefCountPtr<FDllHandle> GDxilHandle;
@@ -17,13 +17,108 @@ static TRefCountPtr<FDllHandle> GDxcHandle;
 static TRefCountPtr<FDllHandle> GShaderConductorHandle;
 
 #if PLATFORM_WINDOWS
-BOOL __stdcall DigestHash(DIGEST_HANDLE Handle, PBYTE Data, DWORD Length)
+namespace UE::DXCWrapper::Private
 {
-	FXxHash64Builder& Hasher = *reinterpret_cast<FXxHash64Builder*>(Handle);
-	Hasher.Update(Data, Length);
-	return true;
+	template <typename T>
+	static bool ReadPEValue(TConstArrayView64<uint8> Image, uint64 Offset, T& OutValue)
+	{
+		if (Offset + sizeof(T) > uint64(Image.Num()))
+		{
+			return false;
+		}
+		FMemory::Memcpy(&OutValue, Image.GetData() + Offset, sizeof(T));
+		return true;
+	}
+
+	/**
+	 * Hashes a PE image the way ImageGetDigestStream(CERT_PE_IMAGE_DIGEST_ALL_IMPORT_INFO | CERT_PE_IMAGE_DIGEST_RESOURCES)
+	 * does on Windows: the headers up to the end of the section table with the checksum and the security directory entry
+	 * zeroed, followed by the raw data of every section in section table order. Data that isn't part of a section, like
+	 * an appended Authenticode signature, is not included. Implemented here because Wine's ImageGetDigestStream only
+	 * digests a subset of the sections, which made the hash depend on the host the shader compiler runs on.
+	 */
+	static bool GetPEImageDigest(TConstArrayView64<uint8> Image, uint64& OutDigest)
+	{
+		constexpr uint16 DosSignature = 0x5A4D; // MZ
+		constexpr uint32 NtSignature = 0x00004550; // PE\0\0
+		constexpr uint16 OptionalHeaderMagicPE32 = 0x10B;
+		constexpr uint16 OptionalHeaderMagicPE32Plus = 0x20B;
+		constexpr uint64 SectionHeaderSize = 40;
+		constexpr uint64 SecurityDirectoryIndex = 4;
+
+		uint16 DosMagic = 0;
+		uint32 NtHeadersOffset = 0;
+		uint32 Signature = 0;
+		if (!ReadPEValue(Image, 0, DosMagic) || DosMagic != DosSignature
+			|| !ReadPEValue(Image, 0x3C, NtHeadersOffset)
+			|| !ReadPEValue(Image, NtHeadersOffset, Signature) || Signature != NtSignature)
+		{
+			return false;
+		}
+
+		const uint64 FileHeaderOffset = uint64(NtHeadersOffset) + 4;
+		uint16 NumSections = 0;
+		uint16 OptionalHeaderSize = 0;
+		uint16 OptionalHeaderMagic = 0;
+		const uint64 OptionalHeaderOffset = FileHeaderOffset + 20;
+		if (!ReadPEValue(Image, FileHeaderOffset + 2, NumSections)
+			|| !ReadPEValue(Image, FileHeaderOffset + 16, OptionalHeaderSize)
+			|| !ReadPEValue(Image, OptionalHeaderOffset, OptionalHeaderMagic))
+		{
+			return false;
+		}
+
+		if (OptionalHeaderMagic != OptionalHeaderMagicPE32 && OptionalHeaderMagic != OptionalHeaderMagicPE32Plus)
+		{
+			return false;
+		}
+
+		const uint64 ChecksumOffset = OptionalHeaderOffset + 64;
+		const uint64 DataDirectoryOffset = OptionalHeaderOffset + (OptionalHeaderMagic == OptionalHeaderMagicPE32Plus ? 112 : 96);
+		const uint64 SecurityDirectoryOffset = DataDirectoryOffset + SecurityDirectoryIndex * 8;
+		const uint64 SectionTableOffset = OptionalHeaderOffset + OptionalHeaderSize;
+		const uint64 HeadersEnd = SectionTableOffset + NumSections * SectionHeaderSize;
+		if (HeadersEnd > uint64(Image.Num()) || SecurityDirectoryOffset + 8 > SectionTableOffset)
+		{
+			return false;
+		}
+
+		FXxHash64Builder Hasher;
+
+		TArray<uint8, TInlineAllocator<4096>> Headers(Image.GetData(), int32(HeadersEnd));
+		FMemory::Memzero(Headers.GetData() + ChecksumOffset, 4);
+		FMemory::Memzero(Headers.GetData() + SecurityDirectoryOffset, 8);
+		Hasher.Update(Headers.GetData(), Headers.Num());
+
+		for (uint64 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+		{
+			const uint64 SectionHeaderOffset = SectionTableOffset + SectionIndex * SectionHeaderSize;
+			uint32 SizeOfRawData = 0;
+			uint32 PointerToRawData = 0;
+			if (!ReadPEValue(Image, SectionHeaderOffset + 16, SizeOfRawData)
+				|| !ReadPEValue(Image, SectionHeaderOffset + 20, PointerToRawData))
+			{
+				return false;
+			}
+
+			if (SizeOfRawData == 0 || PointerToRawData == 0)
+			{
+				continue;
+			}
+
+			if (uint64(PointerToRawData) + SizeOfRawData > uint64(Image.Num()))
+			{
+				return false;
+			}
+
+			Hasher.Update(Image.GetData() + PointerToRawData, SizeOfRawData);
+		}
+
+		OutDigest = Hasher.Finalize().Hash;
+		return true;
+	}
 }
-#endif
+#endif // PLATFORM_WINDOWS
 
 static uint64 GetLoadedModuleVersion(const TCHAR* ModuleName)
 {
@@ -42,25 +137,15 @@ static uint64 GetLoadedModuleVersion(const TCHAR* ModuleName)
 	}
 	check(PathLen < UE_ARRAY_COUNT(DllPath));
 
-	HANDLE DllHandle = ::CreateFileW(DllPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-	FXxHash64Builder FileHashBuilder;
-	// ImageHlp APIs are not threadsafe; need a mutex around all calls.
-	// At the moment this is the only usage of said APIs in the engine; if other usage 
-	// is added this should be moved to a shared utility.
-	static FCriticalSection ImageHlpCs;
-	{
-		FScopeLock Lock(&ImageHlpCs);
-		bool bResult = ImageGetDigestStream(
-			DllHandle,
-			CERT_PE_IMAGE_DIGEST_ALL_IMPORT_INFO | CERT_PE_IMAGE_DIGEST_RESOURCES,
-			DigestHash,
-			reinterpret_cast<DIGEST_HANDLE>(&FileHashBuilder));
-		check(bResult);
-	}
+	TArray64<uint8> Image;
+	const bool bLoaded = FFileHelper::LoadFileToArray(Image, DllPath);
+	checkf(bLoaded, TEXT("Failed to read %s"), DllPath);
 
-	CloseHandle(DllHandle);
+	uint64 Digest = 0;
+	const bool bResult = UE::DXCWrapper::Private::GetPEImageDigest(Image, Digest);
+	checkf(bResult, TEXT("Failed to parse PE image %s"), DllPath);
 
-	return FileHashBuilder.Finalize().Hash;
+	return Digest;
 #else // PLATFORM_WINDOWS
 	return 0;
 #endif // PLATFORM_WINDOWS
