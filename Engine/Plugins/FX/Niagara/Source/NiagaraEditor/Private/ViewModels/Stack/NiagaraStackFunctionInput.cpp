@@ -3557,7 +3557,8 @@ void UNiagaraStackFunctionInput::OnRapidIterationParametersChanged()
 	bCanResetToBaseCache.Reset();
 	if (ensureMsgf(OwningModuleNode.IsValid() && OwningFunctionCallNode.IsValid(), TEXT("Stack entry with invalid module or function call not cleaned up.")))
 	{
-		if (bUpdatingLocalValueDirectly == false && IsRapidIterationCandidate() && (OverridePinCache.IsSet() == false || OverridePinCache.GetValue() == nullptr))
+		UEdGraphPin* CachedOverridePin = nullptr;
+		if (bUpdatingLocalValueDirectly == false && IsRapidIterationCandidate() && (TryGetCachedOverridePin(CachedOverridePin) == false || CachedOverridePin == nullptr))
 		{
 			RefreshValues();
 		}
@@ -3572,7 +3573,8 @@ void UNiagaraStackFunctionInput::OnScriptSourceChanged()
 
 UNiagaraNodeParameterMapSet* UNiagaraStackFunctionInput::GetOverrideNode() const
 {
-	if (OverrideNodeCache.IsSet() == false)
+	// The cache is only invalidated by OnGraphChanged, so the node can be collected without us being told.
+	if (OverrideNodeCache.IsSet() == false || OverrideNodeCache->IsStale())
 	{
 		UNiagaraNodeParameterMapSet* OverrideNode = nullptr;
 		if (OwningFunctionCallNode.IsValid())
@@ -3581,7 +3583,7 @@ UNiagaraNodeParameterMapSet* UNiagaraStackFunctionInput::GetOverrideNode() const
 		}
 		OverrideNodeCache = OverrideNode;
 	}
-	return OverrideNodeCache.GetValue();
+	return OverrideNodeCache->Get();
 }
 
 UNiagaraNodeParameterMapSet& UNiagaraStackFunctionInput::GetOrCreateOverrideNode()
@@ -3598,11 +3600,61 @@ UNiagaraNodeParameterMapSet& UNiagaraStackFunctionInput::GetOrCreateOverrideNode
 
 UEdGraphPin* UNiagaraStackFunctionInput::GetOverridePin() const
 {
+	UEdGraphPin* OverridePin = nullptr;
+	if (TryGetCachedOverridePin(OverridePin))
+	{
+		return OverridePin;
+	}
+
+	if (OwningFunctionCallNode.IsValid() == false)
+	{
+		return nullptr;
+	}
+
+	OverridePin = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*OwningFunctionCallNode, AliasedInputParameterHandle);
+	SetOverridePinCache(OverridePin);
+	return OverridePin;
+}
+
+bool UNiagaraStackFunctionInput::TryGetCachedOverridePin(UEdGraphPin*& OutOverridePin) const
+{
+	OutOverridePin = nullptr;
 	if (OverridePinCache.IsSet() == false)
 	{
-		OverridePinCache = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*OwningFunctionCallNode, AliasedInputParameterHandle);
+		return false;
 	}
-	return OverridePinCache.GetValue();
+
+	const FOverridePinCacheEntry& CacheEntry = OverridePinCache.GetValue();
+	if (CacheEntry.PinId.IsValid() == false)
+	{
+		return true;
+	}
+
+	// The cache is only invalidated by OnGraphChanged, so the pin can be rebuilt or its node collected behind our back.
+	UEdGraphNode* OwningNode = CacheEntry.OwningNode.Get();
+	if (OwningNode != nullptr && OwningNode->Pins.IsValidIndex(CacheEntry.PinIndex))
+	{
+		UEdGraphPin* CachedPin = OwningNode->Pins[CacheEntry.PinIndex];
+		if (CachedPin != nullptr && CachedPin->PinId == CacheEntry.PinId)
+		{
+			OutOverridePin = CachedPin;
+			return true;
+		}
+	}
+	return false;
+}
+
+void UNiagaraStackFunctionInput::SetOverridePinCache(UEdGraphPin* OverridePin) const
+{
+	FOverridePinCacheEntry CacheEntry;
+	if (OverridePin != nullptr)
+	{
+		UEdGraphNode* OwningNode = OverridePin->GetOwningNode();
+		CacheEntry.OwningNode = OwningNode;
+		CacheEntry.PinId = OverridePin->PinId;
+		CacheEntry.PinIndex = OwningNode->Pins.Find(OverridePin);
+	}
+	OverridePinCache = CacheEntry;
 }
 
 UEdGraphPin& UNiagaraStackFunctionInput::GetOrCreateOverridePin()
@@ -3613,7 +3665,7 @@ UEdGraphPin& UNiagaraStackFunctionInput::GetOrCreateOverridePin()
 		TGuardValue<bool> Guard(bUpdatingGraphDirectly, true);
 		FGuid InputScriptVariableId = InputMetaData.IsSet() ? InputMetaData->GetVariableGuid() : FGuid();
 		OverridePin = &FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(*OwningFunctionCallNode, AliasedInputParameterHandle, InputType, InputScriptVariableId, FGuid());
-		OverridePinCache = OverridePin;
+		SetOverridePinCache(OverridePin);
 	}
 	return *OverridePin;
 }

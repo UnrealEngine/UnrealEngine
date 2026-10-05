@@ -21,6 +21,7 @@ class UNiagaraNodeParameterMapSet;
 class FStructOnScope;
 class UNiagaraStackObject;
 class UNiagaraScript;
+class UEdGraphNode;
 class UEdGraphPin;
 class UNiagaraDataInterface;
 enum class EStackParameterBehavior;
@@ -455,6 +456,11 @@ private:
 	  * pin don't exist, they will be created. */
 	NIAGARAEDITOR_API UEdGraphPin& GetOrCreateOverridePin();
 
+	/** Returns false if the override pin cache is unset or no longer resolves to a live pin. */
+	bool TryGetCachedOverridePin(UEdGraphPin*& OutOverridePin) const;
+
+	void SetOverridePinCache(UEdGraphPin* OverridePin) const;
+
 	NIAGARAEDITOR_API void GetDefaultDataInterfaceValueFromDefaultPin(UEdGraphPin* DefaultPin, UNiagaraStackFunctionInput::FInputValues& InInputValues) const;
 
 	NIAGARAEDITOR_API void GetDefaultObjectAssetValueFromDefaultPin(UEdGraphPin* DefaultPin, UNiagaraStackFunctionInput::FInputValues& InInputValues) const;
@@ -555,11 +561,20 @@ private:
 
 	/** A cached pointer to the override node for this input if it exists.  This value is cached here since the
 	  * UI reads this value every frame due to attribute updates. */
-	mutable TOptional<UNiagaraNodeParameterMapSet*> OverrideNodeCache;
+	mutable TOptional<TWeakObjectPtr<UNiagaraNodeParameterMapSet>> OverrideNodeCache;
 
-	/** A cached pointer to the override pin for this input if it exists.  This value is cached here since the
-	  * UI reads this value every frame due to attribute updates. */
-	mutable TOptional<UEdGraphPin*> OverridePinCache;
+	/** Identifies a cached override pin without holding a raw pointer, since pins are freed independently of their node.
+	  * Not an FEdGraphPinReference as that does a linear pin search on every Get, and this is read per input per frame. */
+	struct FOverridePinCacheEntry
+	{
+		TWeakObjectPtr<UEdGraphNode> OwningNode;
+		FGuid PinId;
+		int32 PinIndex = INDEX_NONE;
+	};
+
+	/** A cached reference to the override pin for this input if it exists.  An invalid PinId means there is no override pin.
+	  * This value is cached here since the UI reads this value every frame due to attribute updates. */
+	mutable TOptional<FOverridePinCacheEntry> OverridePinCache;
 
 	/** Whether or not this input can be reset to its default value. */
 	mutable TOptional<bool> bCanResetCache;
