@@ -1211,10 +1211,17 @@ void FPyWrapperObjectMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Inst
 		PyTypeObject* NewPyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(Self->ObjectInstance->GetClass());
 		if (PyType_IsSubtype(NewPyType, &PyWrapperObjectType) && NewPyType->tp_basicsize == Py_TYPE(Self)->tp_basicsize)
 		{
+			// Instances only own a reference to heap types (taken by tp_alloc, released by subtype_dealloc), so mirror the __class__ assignment logic in CPython
 			PyTypeObject* OldPyType = Py_TYPE(Self);
-			Py_INCREF(NewPyType);   // balance the future Py_DECREF in subtype_dealloc
+			if (PyType_HasFeature(NewPyType, Py_TPFLAGS_HEAPTYPE) != 0)
+			{
+				Py_INCREF(NewPyType);
+			}
 			Py_SET_TYPE(Self, NewPyType);
-			Py_DECREF(OldPyType);   // balance the Py_INCREF from tp_alloc
+			if (PyType_HasFeature(OldPyType, Py_TPFLAGS_HEAPTYPE) != 0)
+			{
+				Py_DECREF(OldPyType);
+			}
 		}
 		else
 		{
@@ -1795,7 +1802,7 @@ public:
 					const int32 NumOutArgs = PyTuple_Size(InPyFuncDef->FuncRetType);
 					for (int32 ArgIndex = NumOutArgs - 1; ArgIndex >= 0; --ArgIndex)
 					{
-						PyObject* ArgTypeObj = PySequence_GetItem(InPyFuncDef->FuncRetType, ArgIndex);
+						FPyObjectPtr ArgTypeObj = FPyObjectPtr::StealReference(PySequence_GetItem(InPyFuncDef->FuncRetType, ArgIndex));
 						FProperty* ArgProp = CreateFunctionArgProperty(ArgTypeObj, Func, *FString::Printf(TEXT("OutValue%d"), ArgIndex));
 						if (!ArgProp)
 						{
@@ -1812,7 +1819,7 @@ public:
 			// Adding properties to a function inserts them into a linked list, so we loop backwards to get the order right
 			for (int32 ArgIndex = FuncArgNames.Num() - 1; ArgIndex >= 0; --ArgIndex)
 			{
-				PyObject* ArgTypeObj = PySequence_GetItem(InPyFuncDef->FuncParamTypes, ArgIndex);
+				FPyObjectPtr ArgTypeObj = FPyObjectPtr::StealReference(PySequence_GetItem(InPyFuncDef->FuncParamTypes, ArgIndex));
 				FProperty* ArgProp = CreateFunctionArgProperty(ArgTypeObj, Func, *FuncArgNames[ArgIndex]);
 				if (!ArgProp)
 				{
@@ -2005,7 +2012,19 @@ public:
 
 		UpdateTuple(PyType->tp_bases, PyType->tp_base, InNewBasePyType);
 		UpdateTuple(PyType->tp_mro, PyType->tp_base, InNewBasePyType);
+
+		// Heap types own a reference to their tp_base (released by type_dealloc), whereas static types do not
+		const bool bIsHeapType = PyType_HasFeature(PyType, Py_TPFLAGS_HEAPTYPE) != 0;
+		PyTypeObject* OldBasePyType = PyType->tp_base;
+		if (bIsHeapType)
+		{
+			Py_INCREF(InNewBasePyType);
+		}
 		PyType->tp_base = InNewBasePyType;
+		if (bIsHeapType)
+		{
+			Py_XDECREF(OldBasePyType);
+		}
 	}
 
 private:

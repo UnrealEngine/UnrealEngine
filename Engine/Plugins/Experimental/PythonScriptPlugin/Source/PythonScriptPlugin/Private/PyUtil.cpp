@@ -845,7 +845,7 @@ bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<
 				// Get the names
 				for (int32 ArgNameIndex = 0; ArgNameIndex < NumArgNames; ++ArgNameIndex)
 				{
-					PyObject* PyArgName = PySequence_GetItem(PyFuncArgNames, ArgNameIndex);
+					FPyObjectPtr PyArgName = FPyObjectPtr::StealReference(PySequence_GetItem(PyFuncArgNames, ArgNameIndex));
 					OutArgNames.Emplace(PyObjectToUEString(PyArgName));
 				}
 
@@ -855,8 +855,7 @@ bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<
 					OutArgDefaults->AddDefaulted(NumArgNames - NumArgDefaults);
 					for (int32 ArgDefaultIndex = 0; ArgDefaultIndex < NumArgDefaults; ++ArgDefaultIndex)
 					{
-						PyObject* PyArgDefault = PySequence_GetItem(PyFuncArgDefaults, ArgDefaultIndex);
-						OutArgDefaults->Emplace(FPyObjectPtr::NewReference(PyArgDefault));
+						OutArgDefaults->Emplace(FPyObjectPtr::StealReference(PySequence_GetItem(PyFuncArgDefaults, ArgDefaultIndex)));
 					}
 				}
 

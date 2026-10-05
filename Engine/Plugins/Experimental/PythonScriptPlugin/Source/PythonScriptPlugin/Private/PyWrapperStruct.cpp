@@ -319,7 +319,7 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 		// Attempt to convert each matching entry in the dict to the corresponding struct entry
 		for (const PyGenUtil::FGeneratedWrappedMethodParameter& InitParam : StructMetaData->InitParams)
 		{
-			PyObject* MappingItem = PyMapping_GetItemString(InPyObject, (char*)InitParam.ParamName.GetData());
+			FPyObjectPtr MappingItem = FPyObjectPtr::StealReference(PyMapping_GetItemString(InPyObject, (char*)InitParam.ParamName.GetData()));
 			if (MappingItem)
 			{
 				TArray<void*> NoArchetypeInsts;

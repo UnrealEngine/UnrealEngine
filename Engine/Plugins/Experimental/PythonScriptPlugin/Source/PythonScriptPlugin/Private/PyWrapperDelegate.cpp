@@ -696,7 +696,7 @@ PyTypeObject InitializePyWrapperDelegateType()
 				return nullptr;
 			}
 
-			FPyWrapperDelegate* PyOtherDelegate = FPyWrapperDelegate::CastPyObject(PyObj, Py_TYPE(InSelf));
+			FPyWrapperDelegatePtr PyOtherDelegate = FPyWrapperDelegatePtr::StealReference(FPyWrapperDelegate::CastPyObject(PyObj, Py_TYPE(InSelf)));
 			if (!PyOtherDelegate)
 			{
 				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert argument 0 (%s) to '%s'"), *PyUtil::GetFriendlyTypename(PyObj), *PyUtil::GetFriendlyTypename(InSelf)));
