@@ -8,13 +8,17 @@
 #include "PCGWorldActor.h"
 #include "Helpers/PCGHelpers.h"
 
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
 #include "LevelInstance/LevelInstanceEditorInstanceActor.h"
 #include "LevelInstance/LevelInstanceEditorPivotInterface.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "Misc/App.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "PackedLevelActor/PackedLevelActor.h"
 #include "UObject/UObjectGlobals.h"
@@ -22,6 +26,11 @@
 
 namespace PCGActorTracker
 {
+	static TAutoConsoleVariable<bool> CVarEnablePreviousDataCleanupHotFix(
+		TEXT("pcg.ActorTracking.EnablePreviousDataCleanupHotFix"),
+		true,
+		TEXT("Expire unused previous actor data independently of delayed notifications, while preserving active transactions and deferred changes. Set to 0 to restore legacy behavior if there is an issue with tracking."));
+
 	static TAutoConsoleVariable<bool> CVarDisableDelayedActorRegistering(
 		TEXT("pcg.DisableDelayedActorRegistering"),
 		false,
@@ -145,7 +154,8 @@ FName FPCGActorTracker::GetName()
 
 void FPCGActorTracker::Tick()
 {
-	if (DelayedChangedActors.IsEmpty())
+	const bool bEnablePreviousDataCleanupFix = PCGActorTracker::CVarEnablePreviousDataCleanupHotFix.GetValueOnGameThread();
+	if (!bEnablePreviousDataCleanupFix && DelayedChangedActors.IsEmpty())
 	{
 		return;
 	}
@@ -164,6 +174,16 @@ void FPCGActorTracker::Tick()
 		}
 
 		OnActorChanged_Internal(Actor, Object, Reason);
+	}
+
+	// Long transactions still need their original bounds. Deferred level-instance
+	// changes can also need snapshots belonging to their descendant actors.
+	if (bEnablePreviousDataCleanupFix
+		&& (ActorToPreviousDataMap.IsEmpty()
+			|| !DelayedChangedActors.IsEmpty()
+			|| (GEditor && GEditor->IsTransactionActive())))
+	{
+		return;
 	}
 
 	const double CurrentTime = FApp::GetCurrentTime();
@@ -480,7 +500,8 @@ void FPCGActorTracker::OnObjectModified(UObject* InObject)
 	{
 		if (!ActorToPreviousDataMap.Contains(InActor))
 		{
-			if (IsActorTracked(InActor))
+			// Registration calls Modify() before component bounds have been initialized.
+			if (InActor->HasActorRegisteredAllComponents() && IsActorTracked(InActor))
 			{
 				FActorPreviousData& PreviousData = ActorToPreviousDataMap.Add(InActor);
 				PreviousData.Get<0>() = PCGHelpers::GetActorBounds(InActor, /*bIgnorePCGCreatedComponents=*/false);
