@@ -1940,7 +1940,7 @@ DEFINE_STAT(STAT_ExplicitUsedViewDescriptors);
 
 
 //--------------------------------------------------------------------------------------------------
-// BuildComputeShaderRootSignature ΓÇö Build a serialized root signature from a UE shader blob
+// BuildComputeShaderRootSignature - Build a serialized root signature from a UE shader blob
 // Uses the same root signature construction logic as RHICreateComputeShader.
 // Can be called without an initialized D3D12 RHI.
 //--------------------------------------------------------------------------------------------------
@@ -2032,8 +2032,10 @@ bool BuildGraphicsShaderRootSignature(const TArray<uint8> ShaderBlobs[SF_NumGrap
 		{ SF_Vertex,        SV_Vertex,        true  },
 		{ SF_Pixel,         SV_Pixel,         true  },
 		{ SF_Geometry,      SV_Geometry,      false },
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 		{ SF_Mesh,          SV_Mesh,          true  },
 		{ SF_Amplification, SV_Amplification, true  },
+#endif
 	};
 
 	// Force-enable globals that affect root sig flag generation in tool context
