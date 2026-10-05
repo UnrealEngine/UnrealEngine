@@ -251,8 +251,9 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
 //          [-ExistingManifest=<path>] [-RequireSameSODB] [-AllowCoverageLoss] [-WriteEmptyPSDB] (job-list input)
-//          [-DDCCache] [-CompressChunkSize=<MB>] [-CompressLevel=Normal|Optimal2] [-NoCompress]
+//          [-DDCCache] [-DDCFetchOnly] [-CompressChunkSize=<MB>] [-CompressLevel=Normal|Optimal2] [-NoCompress]
 //          (also writes publish_plan.json to -OutputDir)
+//          -DDCFetchOnly implies -DDCCache: cached PSOs are fetched, nothing is put.
 // Usage (JSON mode): ASDTool compilepsdbs -JobListFile=<path>
 // Shared: [-CompileBackend=InProcess|Exe] [-Sequential] [-SerialMergeAndCompression]
 //         [-ParallelDiskWrite] [-NoCompress] [-UBA] [-UBABatchSize=<n>]
@@ -342,7 +343,8 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 	{
 		Config.CompressChunkSizeMB = FCString::Atoi(*ChunkSizeStr);
 	}
-	Config.bUseDDCCache = FParse::Param(CmdLine, TEXT("DDCCache"));
+	Config.bDDCFetchOnly = FParse::Param(CmdLine, TEXT("DDCFetchOnly"));
+	Config.bUseDDCCache = Config.bDDCFetchOnly || FParse::Param(CmdLine, TEXT("DDCCache"));
 	// This output-set choice is defined when the job list is created.
 	Config.bWriteEmptyPSDB = JobList.bWriteEmptyPSDB;
 	FParse::Value(CmdLine, TEXT("-ManifestPath="), Config.ManifestPath);

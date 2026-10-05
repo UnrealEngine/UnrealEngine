@@ -150,6 +150,8 @@ struct FCompilePlan
 	int32 NumHits       = 0;
 	int32 NumMisses     = 0;
 	bool  bCacheEnabled = false;
+	// -DDCFetchOnly: fetch hits, put nothing, and never back-fill a remote node.
+	bool  bFetchOnly    = false;
 };
 
 /** Decoded cache hits plus the hits that must be compiled because their fetch or decode failed. */
@@ -681,7 +683,10 @@ static UE::Tasks::TTask<FFetchResult> LaunchFetch(const FCompilePlan& Plan)
 		FCacheGetRequest R;
 		R.Name     = TEXTVIEW("ASDPSDB.Get");
 		R.Key      = Plan.CachedKeys[KeyIndex];
-		R.Policy   = FCacheRecordPolicy(ECachePolicy::Default);
+		// A hit back-fills earlier writable nodes that missed, which can include a remote node.
+		R.Policy   = FCacheRecordPolicy(Plan.bFetchOnly
+			? ECachePolicy::Default & ~ECachePolicy::StoreRemote
+			: ECachePolicy::Default);
 		R.UserData = uint64(KeyIndex);
 		Requests.Add(MoveTemp(R));
 	}
@@ -1156,7 +1161,7 @@ static void MergeAndSerializeJob(
 	}
 
 	// Step 3 (DDC put half): cache the newly-compiled entries (host-only; workers never touch DDC).
-	if (S.Plan.bCacheEnabled && !S.Report.bFatal && !CompiledEntries.IsEmpty())
+	if (S.Plan.bCacheEnabled && !S.Plan.bFetchOnly && !S.Report.bFatal && !CompiledEntries.IsEmpty())
 	{
 		if (ICache* Cache = TryGetCache())
 		{
@@ -1352,6 +1357,7 @@ static bool PlanAndDispatchJob(
 		S.SODBEntries.Reset();
 		return FailPlan(TEXT("SODB read or compile planning failed"));
 	}
+	S.Plan.bFetchOnly = Config.bDDCFetchOnly;
 	S.bValidateCompileReport = Config.CompileBackend == ECompileBackend::InProcess;
 	S.bPlanOk    = true;
 	S.Metadata   = BuildJobMetadata(AppDesc, Job);
@@ -1588,6 +1594,7 @@ static void LogRunSummary(
 	const TArray<TUniquePtr<FJobState>>& States,
 	int32                                NumEmptyPSDBFailures,
 	bool                                 bDDCEnabled,
+	bool                                 bDDCFetchOnly,
 	double                               PutWaitSeconds,
 	double                               RunSeconds)
 {
@@ -1659,6 +1666,10 @@ static void LogRunSummary(
 	if (!bDDCEnabled)
 	{
 		UE_LOGF(LogASDTool, Display, "  DDC.Put: disabled");
+	}
+	else if (bDDCFetchOnly)
+	{
+		UE_LOGF(LogASDTool, Display, "  DDC.Put: skipped (-DDCFetchOnly)");
 	}
 	else if (TotalPutRequested == 0 && TotalPutSucceeded == 0 && TotalPutFailed == 0 && TotalPutSkipped == 0)
 	{
@@ -1815,6 +1826,10 @@ static bool PrepareSharedSODBInputs(
 	if (Config.bUseDDCCache)
 	{
 		UE::DerivedData::GetCache();
+		if (Config.bDDCFetchOnly)
+		{
+			UE_LOGF(LogASDTool, Display, "DDC: fetch-only mode (-DDCFetchOnly): cached PSOs are fetched, nothing is put");
+		}
 	}
 	FVerifiedCompileInputs Verified;
 	if (!VerifyCompileJobInputs(JobList, Verified))
@@ -2146,7 +2161,8 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	}
 
 	CleanupHostTemps(SharedSplits, States);
-	LogRunSummary(States, NumEmptyPSDBFailures, Config.bUseDDCCache, PutWaitSeconds, FPlatformTime::Seconds() - RunStart);
+	LogRunSummary(States, NumEmptyPSDBFailures, Config.bUseDDCCache, Config.bDDCFetchOnly, PutWaitSeconds,
+		FPlatformTime::Seconds() - RunStart);
 	return NumManifestFailures;
 }
 

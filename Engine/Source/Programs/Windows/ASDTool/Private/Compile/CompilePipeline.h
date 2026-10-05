@@ -54,6 +54,7 @@ struct FCompilePSDBPipelineConfig
 	ASDCore::ECompressRecipe CompressRecipe = ASDCore::ECompressRecipe::NormalSingleThreaded;
 	int32 CompressChunkSizeMB = 0;
 	bool  bUseDDCCache = false;
+	bool  bDDCFetchOnly = false;
 	bool  bWriteEmptyPSDB = false;
 	FString ManifestPath;
 	FString OutputDir;
