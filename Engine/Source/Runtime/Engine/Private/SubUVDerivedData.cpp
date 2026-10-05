@@ -30,7 +30,8 @@ FString FSubUVDerivedData::GetDDCKeyString(const FGuid& StateId, int32 SizeX, in
 	// adding v2 to the key after fixing color channel offsets
 	// adding v3 to the key after allowing other formats
 	// adding v4 to the key after adding G8 support
-	KeyString += TEXT("_V4");
+	// adding v5 to the key after fixing the next frame sub-image index and the Y axis sub-image size
+	KeyString += TEXT("_V5");
 
 #if WITH_EDITOR
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacySUBUV"), TEXTVIEW("SubUV"));
@@ -587,7 +588,7 @@ void FSubUVDerivedData::Build(UTexture2D* SubUVTexture, int32 SubImages_Horizont
 		const int32 SubImageSizeX = TextureSizeX / SubImages_Horizontal;
 		const int32 SubImageSizeY = TextureSizeY / SubImages_Vertical;
 		const float SubImageSizeXFloat = TextureSizeX / (float)SubImages_Horizontal;
-		const int32 SubImageSizeYFloat = TextureSizeY / (float)SubImages_Vertical;
+		const float SubImageSizeYFloat = TextureSizeY / (float)SubImages_Vertical;
 
 		const int32 NumSubImages = SubImages_Horizontal * SubImages_Vertical;
 		const uint8 AlphaThreshold8 = FMath::Clamp(FMath::TruncToInt(AlphaThreshold * 255.0f), 0, 255);
@@ -605,8 +606,8 @@ void FSubUVDerivedData::Build(UTexture2D* SubUVTexture, int32 SubImages_Horizont
 			{
 				int32 ImageIndex = SubImageY * SubImages_Horizontal + SubImageX;
 				int32 NextImageIndex = (ImageIndex + 1) % NumSubImages;
-				int32 NextSubImageX = NextImageIndex % NumSubImages;
-				int32 NextSubImageY = NextImageIndex / NumSubImages;
+				int32 NextSubImageX = NextImageIndex % SubImages_Horizontal;
+				int32 NextSubImageY = NextImageIndex / SubImages_Horizontal;
 
 				bool bSubImageSuccess = bSuccess;
 
