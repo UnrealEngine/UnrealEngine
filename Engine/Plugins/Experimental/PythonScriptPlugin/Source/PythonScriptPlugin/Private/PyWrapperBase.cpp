@@ -138,12 +138,18 @@ void FPyWrapperBaseMetaData::SetMetaData(PyTypeObject* PyType, FPyWrapperBaseMet
 		FPyWrapperBaseMetaDataObject* PyWrapperMetaData = (FPyWrapperBaseMetaDataObject*)PyDict_GetItem(PyType->tp_dict, PyWrapperBaseMetaDataKey);
 		if (!PyWrapperMetaData)
 		{
-			PyWrapperMetaData = (FPyWrapperBaseMetaDataObject*)PyObject_CallObject((PyObject*)&PyWrapperBaseMetaDataType, nullptr);
-			checkf(PyWrapperMetaData, TEXT("PyWrapperMetaData is null for PyType: %s"),
-				*PyUtil::GetFriendlyTypename(PyType));
+			FPyObjectPtr NewPyWrapperMetaData = FPyObjectPtr::StealReference(PyObject_CallObject((PyObject*)&PyWrapperBaseMetaDataType, nullptr));
+			checkf(NewPyWrapperMetaData, TEXT("PyWrapperMetaData is null for PyType: %s"), *PyUtil::GetFriendlyTypename(PyType));
 
-			PyDict_SetItem(PyType->tp_dict, PyWrapperBaseMetaDataKey, (PyObject*)PyWrapperMetaData);
-			Py_DECREF(PyWrapperMetaData);
+			if (PyDict_SetItem(PyType->tp_dict, PyWrapperBaseMetaDataKey, NewPyWrapperMetaData) != 0)
+			{
+				PyUtil::LogPythonError();
+				checkf(false, TEXT("Failed to add PyWrapperMetaData to the dict of PyType: %s"), *PyUtil::GetFriendlyTypename(PyType));
+				return;
+			}
+
+			// The type dict now holds a reference, which keeps this alive once NewPyWrapperMetaData is released
+			PyWrapperMetaData = (FPyWrapperBaseMetaDataObject*)NewPyWrapperMetaData.GetPtr();
 		}
 		PyWrapperMetaData->MetaData = MetaData;
 	}
