@@ -110,17 +110,13 @@ public:
 	/** SpecifiedCubemap volumes only: the FReflectionEnvironmentSceneData::SharedCubemapSlots entry this state references. */
 	FXxHash64 SharedCubemapHash;
 
-	/** Whether this state counts toward its shared slot's NumDiffuseMembers. */
-	bool bSharedCubemapDiffuseMember;
-
 	FCaptureComponentSceneState(int32 InCubemapIndex) :
 		CubemapIndex(InCubemapIndex),
 		AverageBrightness(0.0f),
 		bRenderedForShading(false),
 		FadeStartValue(1.0f),
 		FadeTargetValue(1.0f),
-		FadeStartTime(0.0),
-		bSharedCubemapDiffuseMember(false)
+		FadeStartTime(0.0)
 	{}
 
 	/** Compute the current fade value for the supplied time and fade duration.  Matches UAmbientLightingVolumeComponent::ComputeCurrentRuntimeCaptureFade. */
@@ -275,16 +271,8 @@ public:
 		/** Keys into AllocatedAmbientLightingVolumeState; not dereferenced. */
 		TArray<const UAmbientLightingVolumeComponent*> Members;
 
-		/** Members wanting diffuse (ALVs with bApplyDiffuse=true when r.ReflectionCapture.DiffuseFromCapture=1). */
-		int32 NumDiffuseMembers = 0;
-
-		/**
-		 * bFilled is true if we have initially filled all cubemap mips with GGX convolved specular. This is automatically done for every cubemap slot.
-		 * bFilledWithDiffuse is true if we have then replaced the lower mips with convolved diffuse (ComputeDiffuseIrradiance/ComputeDiffuseIrradianceReference). This is done only if we have members wanting diffuse.
-		 * The diffuse fill can be deferred if we start with no members wanting diffuse, but later add one with bApplyDiffuse=true.
-		 */
+		/** True once the cubemap has been filled, including diffuse calculation if the capture is using diffuse. */
 		bool bFilled = false;
-		bool bFilledWithDiffuse = false;
 	};
 
 	/** Render thread map of shared SpecifiedCubemap slots.  Member states hold the slot's CubemapIndex. */

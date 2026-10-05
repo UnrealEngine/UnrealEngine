@@ -500,11 +500,10 @@ void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(FA
 		{
 			bool bReleaseSlot = true;
 
-			// A shared slot is only released with its last member.  Diffuse already convolved into it is left in place.
+			// A shared slot is only released with its last member.
 			if (FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlot = !State->SharedCubemapHash.IsZero() ? ReflectionSceneData.SharedCubemapSlots.Find(State->SharedCubemapHash) : nullptr)
 			{
 				SharedSlot->Members.RemoveSingleSwap(ComponentKey);
-				SharedSlot->NumDiffuseMembers -= State->bSharedCubemapDiffuseMember ? 1 : 0;
 
 				bReleaseSlot = SharedSlot->Members.IsEmpty();
 				if (bReleaseSlot)
@@ -913,7 +912,7 @@ void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const
 	const int32 TotalCount = Scene->AmbientLightingVolumes.Num();
 
 	// Collect information on scene capture cubemap array slots used. ALVs with CaptureSource=SpecifiedCubemap can
-	// share a cubemap array slot if multiple reference the same source cubemap UTexture and have the same SourceCubemapAngle.
+	// share a cubemap array slot if multiple reference the same source cubemap UTexture and have the same SourceCubemapAngle and bApplyDiffuse.
 	const FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
 	const int32 SharedSlotCount = ReflectionSceneData.SharedCubemapSlots.Num();
 	int32 SharedMemberCount = 0;

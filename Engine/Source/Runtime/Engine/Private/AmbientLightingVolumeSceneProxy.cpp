@@ -126,10 +126,18 @@ FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLight
 
 		if (SourceCubemap)
 		{
+			// If we are using a specified UTextureCube, this ALV may be eligible to share a cubemap array slot with other ALVs using the same cubemap
 			FXxHash64Builder Hasher;
 			Hasher.Update(&SourceCubemap, sizeof(SourceCubemap));
 			Hasher.Update(&SourceCubemapRotation, sizeof(SourceCubemapRotation));
+			// Diffuse overwrites the slot's low mips, so it must not be shared with specular-only volumes
+			Hasher.Update(&bSceneCaptureContributesDiffuse, sizeof(bSceneCaptureContributesDiffuse));
 			SharedCubemapHash = Hasher.Finalize();
+		}
+		else
+		{
+			// If we are using a runtime capture, the hash is forced to zero to indicate this capture is ineligible for slot sharing
+			SharedCubemapHash = FXxHash64();
 		}
 	}
 	else

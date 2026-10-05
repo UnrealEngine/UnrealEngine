@@ -104,7 +104,7 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 
 	/**
 	 * Cubemap to use for the scene capture if CaptureSource is set to SpecifiedCubemap.
-	 * Multiple ALVs using the same Cubemap UTexture (with the same SourceCubemapAngle) can share a single cubemap array slot on the GPU.
+	 * Multiple ALVs using the same Cubemap UTexture (with the same SourceCubemapAngle and bApplyDiffuse) can share a single cubemap array slot on the GPU.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Scene Capture", meta=(EditCondition="CaptureSource == EAmbientLightingVolumeCaptureSource::SpecifiedCubemap", EditConditionHides))
 	TObjectPtr<class UTextureCube> Cubemap;

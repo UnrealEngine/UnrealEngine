@@ -725,7 +725,6 @@ static int32 FindOrAllocateRuntimeCubemapIndex(FScene* Scene, const FAmbientLigh
 	// Component is only used as a key, and should not be dereferenced
 	const UAmbientLightingVolumeComponent* Component = VolumeProxy->ComponentGT;
 	const FXxHash64& SharedCubemapHash = VolumeProxy->SharedCubemapHash;
-	const bool bContributesDiffuse = VolumeProxy->bSceneCaptureContributesDiffuse;
 
 	int32 CubemapIndex = INDEX_NONE;
 	FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
@@ -764,10 +763,8 @@ static int32 FindOrAllocateRuntimeCubemapIndex(FScene* Scene, const FAmbientLigh
 			// Update shared slot information and add it to the new state
 			SharedSlot->CubemapIndex = CubemapIndex;
 			SharedSlot->Members.Add(Component);
-			SharedSlot->NumDiffuseMembers += bContributesDiffuse ? 1 : 0;
 
 			NewState.SharedCubemapHash = SharedCubemapHash;
-			NewState.bSharedCubemapDiffuseMember = bContributesDiffuse;
 		}
 
 		ReflectionSceneData.AllocatedAmbientLightingVolumeState.Add(Component, NewState);
@@ -1282,10 +1279,10 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 		const int32 CubemapIndex = State->CubemapIndex;
 
 		FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlot = !State->SharedCubemapHash.IsZero() ? ReflectionSceneData.SharedCubemapSlots.Find(State->SharedCubemapHash) : nullptr;
-		const bool bWantsDiffuse = PlatformSupportsDiffuseFromCapture(Scene.GetShaderPlatform()) && (SharedSlot ? SharedSlot->NumDiffuseMembers > 0 : VolumeProxy->bSceneCaptureContributesDiffuse);
+		const bool bWantsDiffuse = PlatformSupportsDiffuseFromCapture(Scene.GetShaderPlatform()) && VolumeProxy->bSceneCaptureContributesDiffuse;
 
-		// If this shares a slot that has already filled, and we either don't need diffuse or have already filled that as well, we can early out
-		if (SharedSlot && SharedSlot->bFilled && (SharedSlot->bFilledWithDiffuse || !bWantsDiffuse))
+		// Another member already filled this shared slot, and bApplyDiffuse is part of the hash, so its fill matches ours
+		if (SharedSlot && SharedSlot->bFilled)
 		{
 			if (!State->bRenderedForShading)
 			{
@@ -1362,7 +1359,6 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 		if (SharedSlotAfterFill)
 		{
 			SharedSlotAfterFill->bFilled = true;
-			SharedSlotAfterFill->bFilledWithDiffuse |= bWantsDiffuse;
 
 			// Mark all members sharing a slot as rendered for shading when the slot is filled.
 			for (const UAmbientLightingVolumeComponent* Member : SharedSlotAfterFill->Members)
@@ -2170,7 +2166,6 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						for (TPair<FXxHash64, FReflectionEnvironmentSceneData::FSharedCubemapSlot>& Pair : ReflectionSceneData.SharedCubemapSlots)
 						{
 							Pair.Value.bFilled = false;
-							Pair.Value.bFilledWithDiffuse = false;
 						}
 						ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
 						ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT = 0;
