@@ -165,6 +165,14 @@ public:
 	virtual void DrawCanvasInEditor(class FCanvas& Canvas, class FSceneView& View, USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* InAnimation, const FAnimNotifyEvent& NotifyEvent) const {}
 #endif	
 
+protected:
+	/**
+	 * Notify track of the motion warping window this modifier was created for.
+	 * INDEX_NONE matches windows with the same time range on any track. See UMotionWarpingComponent::ContainsModifier
+	 */
+	UPROPERTY()
+	int32 ModifierTrackIndex = INDEX_NONE;
+
 private:
 
 	friend UMotionWarpingComponent;
@@ -559,7 +567,8 @@ public:
 		UPARAM(DisplayName = "Animation") const UAnimSequenceBase* InAnimation,
 		UPARAM(DisplayName = "Start Time") float InStartTime,
 		UPARAM(DisplayName = "End Time") float InEndTime,
-		UPARAM(DisplayName = "Scale") FVector InScale = FVector(1.f));
+		UPARAM(DisplayName = "Scale") FVector InScale = FVector(1.f),
+		UPARAM(DisplayName = "Track Index") int32 InTrackIndex = -1);
 };
 
 // URootMotionModifier_Blueprintable

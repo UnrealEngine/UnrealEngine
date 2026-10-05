@@ -457,7 +457,7 @@ void URootMotionModifier_AdjustmentBlendWarp::GetAdjustmentBlendIKBoneTransformA
 
 URootMotionModifier_AdjustmentBlendWarp* URootMotionModifier_AdjustmentBlendWarp::AddRootMotionModifierAdjustmentBlendWarp(UMotionWarpingComponent* InMotionWarpingComp, const UAnimSequenceBase* InAnimation, float InStartTime, float InEndTime,
 	FName InWarpTargetName, EWarpPointAnimProvider InWarpPointAnimProvider, FTransform InWarpPointAnimTransform, FName InWarpPointAnimBoneName,
-	bool bInWarpTranslation, bool bInIgnoreZAxis, bool bInWarpRotation, bool bInWarpIKBones, const TArray<FName>& InIKBones)
+	bool bInWarpTranslation, bool bInIgnoreZAxis, bool bInWarpRotation, bool bInWarpIKBones, const TArray<FName>& InIKBones, int32 InTrackIndex)
 {
 	if (ensureAlways(InMotionWarpingComp))
 	{
@@ -474,6 +474,7 @@ URootMotionModifier_AdjustmentBlendWarp* URootMotionModifier_AdjustmentBlendWarp
 		NewModifier->bWarpRotation = bInWarpRotation;
 		NewModifier->bWarpIKBones = bInWarpIKBones;
 		NewModifier->IKBones = InIKBones;
+		NewModifier->ModifierTrackIndex = InTrackIndex;
 
 		InMotionWarpingComp->AddModifier(NewModifier);
 
