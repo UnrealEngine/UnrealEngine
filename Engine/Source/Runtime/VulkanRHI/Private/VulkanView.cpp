@@ -57,8 +57,11 @@ void FVulkanView::Invalidate()
 		break;
 
 	case EType::TypedBuffer:
-		DEC_DWORD_STAT(STAT_VulkanNumBufferViews);
-		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::BufferView, Storage.Get<FTypedBufferView>().View);
+		if (Storage.Get<FTypedBufferView>().View != VK_NULL_HANDLE)
+		{
+			DEC_DWORD_STAT(STAT_VulkanNumBufferViews);
+			Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::BufferView, Storage.Get<FTypedBufferView>().View);
+		}
 		break;
 
 	case EType::Texture:
@@ -116,18 +119,62 @@ void FVulkanView::InitAsTypedBufferView(const FVulkanContextArray& Contexts, FVu
 	check(Buffer->GetBufferUsageFlags() & (VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT));
 	check(IsAligned(InOffset, Limits.minTexelBufferOffsetAlignment));
 
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateBufferView(Device.GetHandle(), &ViewInfo, VULKAN_CPU_ALLOCATOR, &TBV.View));
+	TBV.Buffer = ViewInfo.buffer;
+	TBV.Offset = ViewInfo.offset;
+	TBV.Range = ViewInfo.range;
+	TBV.Format = ViewInfo.format;
 
-	TBV.bVolatile = Buffer->IsVolatile();
-	if (!TBV.bVolatile && UseVulkanDescriptorCache())
+	// Volatile buffers get a new allocation on every lock, so descriptor sets keyed on their views would never be reused
+	if (!Buffer->IsVolatile() && UseVulkanDescriptorCache())
 	{
 		TBV.ViewId = ++GVulkanBufferViewHandleIdCounter;
 	}
 
-	INC_DWORD_STAT(STAT_VulkanNumBufferViews);
-	// :todo-jn: the buffer view is actually not needed in bindless anymore
+	// Bindless descriptors are built from the buffer address, so the VkBufferView is only needed by non-bindless
+	// pipelines (e.g. editor previews of non-bindless shader platforms) and is created on first use in that case.
+	if (!Device.SupportsBindless())
+	{
+		CreateTypedBufferViewHandle(TBV);
+	}
 
 	Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, ViewInfo, bImmediateUpdate);
+}
+
+void FVulkanView::CreateTypedBufferViewHandle(FTypedBufferView& TBV)
+{
+	check(TBV.View == VK_NULL_HANDLE);
+	const VkBufferViewCreateInfo ViewInfo = {
+		.sType = VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO,
+		.pNext = nullptr,
+		.flags = 0,
+		.buffer = TBV.Buffer,
+		.format = TBV.Format,
+		.offset = TBV.Offset,
+		.range = TBV.Range
+
+	};
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateBufferView(Device.GetHandle(), &ViewInfo, VULKAN_CPU_ALLOCATOR, &TBV.View));
+	INC_DWORD_STAT(STAT_VulkanNumBufferViews);
+}
+
+// Lazy VkBufferView creation can race between parallel translation contexts binding the same view
+static FCriticalSection GTypedBufferViewCreationCS;
+
+const FVulkanView::FTypedBufferView& FVulkanView::GetOrCreateTypedBufferView()
+{
+	FTypedBufferView& TBV = Storage.Get<FTypedBufferView>();
+
+	if (Device.SupportsBindless())
+	{
+		FScopeLock Lock(&GTypedBufferViewCreationCS);
+		if (TBV.View == VK_NULL_HANDLE)
+		{
+			CreateTypedBufferViewHandle(TBV);
+		}
+	}
+
+	checkSlow(TBV.View != VK_NULL_HANDLE);
+	return TBV;
 }
 
 void FVulkanView::InitAsTextureView(const FVulkanContextArray& Contexts, VkImage InImage, const FVulkanTextureViewDesc& ViewDesc)

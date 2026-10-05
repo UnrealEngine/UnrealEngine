@@ -769,15 +769,16 @@ protected:
 		SetWritten(DescriptorIndex);
 		WriteDescriptors[DescriptorIndex].pTexelBufferView = &View.View;
 
-		const bool bVolatile = View.bVolatile;
-
-		bHasVolatileResources|= bVolatile;
-				
-		if (!bVolatile && UseVulkanDescriptorCache())
+		if (UseVulkanDescriptorCache())
 		{
+			if (View.ViewId == 0)
+			{
+				bHasVolatileResources = true;
+				return true;
+			}
+
 			bool bChanged = false;
 			FVulkanHashableDescriptorInfo& HashableInfo = HashableDescriptorInfos[DescriptorIndex];
-			check(View.ViewId > 0);
 			if (HashableInfo.BufferView.Id != View.ViewId)
 			{
 				HashableInfo.BufferView.Id = View.ViewId;
@@ -786,10 +787,8 @@ protected:
 			bIsKeyDirty |= bChanged;
 			return bChanged;
 		}
-		else
-		{
-			return true;
-		}
+
+		return true;
 	}
 
 protected:

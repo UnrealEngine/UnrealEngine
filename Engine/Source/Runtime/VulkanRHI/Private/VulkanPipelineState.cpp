@@ -189,15 +189,15 @@ static void SetDefaultDescriptorsForMissingBuffers(FVulkanDescriptorSetWriter& D
 	{
 		DefaultStructureBufferUAV = &ResourceCast(GEmptyStructuredBufferWithUAV->UnorderedAccessViewRHI.GetReference())->GetStructuredBufferView();
 	}
-	const FVulkanView::FTypedBufferView* DefaultTypedBufferSRV = nullptr;
+	FVulkanShaderResourceView* DefaultTypedBufferSRV = nullptr;
 	if (GEmptyVertexBufferWithUAV && GEmptyVertexBufferWithUAV->ShaderResourceViewRHI.IsValid())
 	{
-		DefaultTypedBufferSRV = &ResourceCast(GEmptyVertexBufferWithUAV->ShaderResourceViewRHI.GetReference())->GetTypedBufferView();
+		DefaultTypedBufferSRV = ResourceCast(GEmptyVertexBufferWithUAV->ShaderResourceViewRHI.GetReference());
 	}
-	const FVulkanView::FTypedBufferView* DefaultTypedBufferUAV = nullptr;
+	FVulkanUnorderedAccessView* DefaultTypedBufferUAV = nullptr;
 	if (GEmptyVertexBufferWithUAV && GEmptyVertexBufferWithUAV->UnorderedAccessViewRHI.IsValid())
 	{
-		DefaultTypedBufferUAV = &ResourceCast(GEmptyVertexBufferWithUAV->UnorderedAccessViewRHI.GetReference())->GetTypedBufferView();
+		DefaultTypedBufferUAV = ResourceCast(GEmptyVertexBufferWithUAV->UnorderedAccessViewRHI.GetReference());
 	}
 
 	TArrayView<VkWriteDescriptorSet> DescriptorWrites(const_cast<VkWriteDescriptorSet*>(DescriptorSetWriter.GetWriteDescriptors()), DescriptorSetWriter.GetNumWrites());
@@ -226,14 +226,14 @@ static void SetDefaultDescriptorsForMissingBuffers(FVulkanDescriptorSetWriter& D
 			{
 				checkf(bIsExcludedFromSpecialization, TEXT("Missing a storage texel buffer binding that isn't excluded in this specialization!"));
 				VkWriteDescriptorSet& BufferInfo = const_cast<VkWriteDescriptorSet&>(Write);
-				Write.pTexelBufferView = &DefaultTypedBufferUAV->View;
+				Write.pTexelBufferView = &DefaultTypedBufferUAV->GetOrCreateTypedBufferView().View;
 			}
 			break;
 		case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
 			if (DefaultTypedBufferSRV && (Write.pTexelBufferView == nullptr))
 			{
 				checkf(bIsExcludedFromSpecialization, TEXT("Missing a uniform texel buffer binding that isn't excluded in this specialization!"));
-				Write.pTexelBufferView = &DefaultTypedBufferSRV->View;
+				Write.pTexelBufferView = &DefaultTypedBufferSRV->GetOrCreateTypedBufferView().View;
 			}
 			break;
 		default:
@@ -796,7 +796,7 @@ void FVulkanCommonPipelineDescriptorState::SetSRV(bool bCompute, uint8 Descripto
 		break;
 		
 	case FVulkanView::EType::TypedBuffer:
-		MarkDirty(DSWriter[DescriptorSet].WriteUniformTexelBuffer(BindingIndex, SRV->GetTypedBufferView()));
+		MarkDirty(DSWriter[DescriptorSet].WriteUniformTexelBuffer(BindingIndex, SRV->GetOrCreateTypedBufferView()));
 		break;
 
 	case FVulkanView::EType::Texture:
@@ -830,7 +830,7 @@ void FVulkanCommonPipelineDescriptorState::SetUAV(bool bCompute, uint8 Descripto
 		break;
 
 	case FVulkanView::EType::TypedBuffer:
-		MarkDirty(DSWriter[DescriptorSet].WriteStorageTexelBuffer(BindingIndex, UAV->GetTypedBufferView()));
+		MarkDirty(DSWriter[DescriptorSet].WriteStorageTexelBuffer(BindingIndex, UAV->GetOrCreateTypedBufferView()));
 		break;
 
 	case FVulkanView::EType::Texture:

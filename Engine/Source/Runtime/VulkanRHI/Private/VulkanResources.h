@@ -466,8 +466,15 @@ public:
 	struct FTypedBufferView
 	{
 		VkBufferView View      = VK_NULL_HANDLE;
+
+		// Create parameters, kept so bindless devices can create the view on first use by a non-bindless pipeline
+		VkBuffer     Buffer    = VK_NULL_HANDLE;
+		VkFormat     Format    = VK_FORMAT_UNDEFINED;
+		uint32       Offset    = 0;
+		uint32       Range     = 0;
+
+		// Zero excludes the view from descriptor set caching (volatile source buffer, or caching disabled)
 		uint32       ViewId    = 0;
-		bool         bVolatile = false; // Whether source buffer is volatile
 	};
 
 	struct FStructuredBufferView
@@ -523,10 +530,12 @@ public:
 		return (GetViewType() != Null) || Storage.Get<FInvalidatedState>().bInitialized;
 	}
 
-	FTypedBufferView           const& GetTypedBufferView          () const { return Storage.Get<FTypedBufferView          >(); }
 	FTextureView               const& GetTextureView              () const { return Storage.Get<FTextureView              >(); }
 	FStructuredBufferView      const& GetStructuredBufferView     () const { return Storage.Get<FStructuredBufferView     >(); }
 	FAccelerationStructureView const& GetAccelerationStructureView() const { return Storage.Get<FAccelerationStructureView>(); }
+
+	// Typed buffer view for the descriptor set path. Bindless devices only create the VkBufferView here, on first use.
+	FTypedBufferView const& GetOrCreateTypedBufferView();
 
 	void CreateTextureView(VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
 	void UpdateTextureView(const FVulkanContextArray& Contexts, VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
@@ -553,6 +562,8 @@ protected:
 	void InitAsTextureView(const FVulkanContextArray& Contexts, VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
 
 private:
+	void CreateTypedBufferViewHandle(FTypedBufferView& TBV);
+
 	FVulkanDevice& Device;
 	FRHIDescriptorHandle BindlessHandle;
 	const ERHIDescriptorType DescriptorType;
