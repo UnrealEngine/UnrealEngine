@@ -194,7 +194,11 @@ class SNiagaraScratchPadScriptSelector : public SCompoundWidget
 		[
 			SAssignNew(ScriptSelector, SNiagaraScriptViewModelSelector)
 			.ClickActivateMode(EItemSelectorClickActivateMode::DoubleClick)
-			.CategoryRowStyle(FNiagaraEditorWidgetsStyle::Get(), "NiagaraEditor.ScratchPad.CategoryRow")
+			.CategoryRowStyle(FNiagaraEditorStyle::Get(), "NiagaraEditor.Parameters.TableRow")
+			.OnGetCategoryBackgroundImage(this, &SNiagaraScratchPadScriptSelector::GetCategoryBackgroundImage)
+			.CategoryBorderBackgroundColor(FLinearColor(.6f, .6f, .6f, 1.0f))
+			.CategoryChildSlotPadding(FMargin(0.0f, 2.0f, 0.0f, 0.0f))
+			.CategoryBorderBackgroundPadding(FMargin(0.0f, 3.0f))
 			.ClearSelectionOnClick(false)
 			.Items(ViewModel->GetScriptViewModels())
 			.DefaultCategories(ViewModel->GetAvailableUsages())
@@ -209,7 +213,6 @@ class SNiagaraScratchPadScriptSelector : public SCompoundWidget
 			.OnItemActivated(this, &SNiagaraScratchPadScriptSelector::OnScriptActivated)
 			.OnItemsDragged(this, &SNiagaraScratchPadScriptSelector::OnScriptDragged)
 			.OnSelectionChanged(this, &SNiagaraScratchPadScriptSelector::OnSelectionChanged)
-
 		];
 
 		if (ViewModel->GetActiveScriptViewModel().IsValid())
@@ -321,25 +324,35 @@ private:
 		.Padding(3, 0, 0, 0)
 		[
 			SNew(STextBlock)
-			.TextStyle(FNiagaraEditorWidgetsStyle::Get(), "NiagaraEditor.Stack.GroupText")
+			.TextStyle(FNiagaraEditorStyle::Get(), "NiagaraEditor.Parameters.HeaderText")
 			.Text(ViewModel->GetDisplayNameForUsage(Category))
-			.ColorAndOpacity(FSlateColor::UseForeground())
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.Padding(0.0f, 2.0f, 3.0f, 2.0f)
+		.Padding(0.0f, 4.0f, 3.0f, 4.0f)
 		[
 			SNew(SButton)
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ButtonStyle(FAppStyle::Get(), "RoundButton")
+			.ForegroundColor(FAppStyle::GetSlateColor("DefaultForeground"))
 			.OnClicked(this, &SNiagaraScratchPadScriptSelector::ScriptSelectorAddButtonClicked, Category)
-			.ContentPadding(FMargin(3.0f, 2.0f, 2.0f, 2.0f))
+			.ContentPadding(FMargin(2, 0))
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
 			.Content()
 			[
 				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Icons.PlusCircle"))
-				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image(FAppStyle::GetBrush("Plus"))
 			]
 		];
+	}
+
+	const FSlateBrush* GetCategoryBackgroundImage(bool bIsCategoryHovered, bool bIsCategoryExpanded) const
+	{
+		if (bIsCategoryHovered)
+		{
+			return bIsCategoryExpanded ? FAppStyle::GetBrush("DetailsView.CategoryTop_Hovered") : FAppStyle::GetBrush("DetailsView.CollapsedCategory_Hovered");
+		}
+		return bIsCategoryExpanded ? FAppStyle::GetBrush("DetailsView.CategoryTop") : FAppStyle::GetBrush("DetailsView.CollapsedCategory");
 	}
 
 	TSharedRef<SWidget> OnGenerateWidgetForItem(const TSharedRef<FNiagaraScratchPadScriptViewModel>& Item)
@@ -794,11 +807,7 @@ void SNiagaraScratchPadScriptManager::ObjectSelectionChanged()
 
 TSharedRef<SWidget> SNiagaraScratchPadScriptManager::ConstructScriptSelector()
 {
-	return SNew(SNiagaraScratchPadSectionBox)
-	.HeaderText(LOCTEXT("ScriptManager", "Scratch Script Manager"))
-	[
-		SNew(SNiagaraScratchPadScriptSelector, ViewModel.Get(), CommandContext)
-	];
+	return SNew(SNiagaraScratchPadScriptSelector, ViewModel.Get(), CommandContext);
 }
 
 TSharedRef<SWidget> SNiagaraScratchPadScriptManager::ConstructParameterPanel()
