@@ -61,6 +61,12 @@ FZenaphoreWaiter::~FZenaphoreWaiter()
 {
 	if (SpinCount)
 	{
+		// The node is still registered and a notifier may be about to touch it, so it has to be popped and
+		// triggered before it goes away. Nothing guarantees another notification will come: a NotifyAll()
+		// issued before the node was pushed already returned, e.g. FAsyncLoadingThread2::Stop() racing the
+		// loading thread going idle. Notify ourselves; other waiters just get a spurious wakeup. If a notifier
+		// already popped the node, WaitInternal() returns as soon as that notifier triggers it.
+		Outer.NotifyAll();
 		WaitInternal();
 	}
 }
