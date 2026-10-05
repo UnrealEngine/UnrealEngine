@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelSequence.h"
+#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "IMovieSceneMetaData.h"
 #include "MovieSceneMetaData.h"
+#include "Engine/Blueprint.h"
 #include "Engine/EngineTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "UniversalObjectLocator.h"
@@ -25,6 +27,7 @@
 #include "Animation/AnimInstance.h"
 #include "LevelSequenceModule.h"
 #include "MovieSceneSpawnableAnnotation.h"
+#include "Templates/Function.h"
 #include "Tracks/MovieScene3DAttachTrack.h"
 #include "Tracks/MovieScene3DPathTrack.h"
 #include "Tracks/MovieSceneAudioTrack.h"
@@ -50,6 +53,7 @@
 #include "Engine/AssetUserData.h"
 #include "Misc/App.h"
 #include "Misc/DateTime.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Bindings/MovieSceneSpawnableDirectorBlueprintBinding.h"
 #include "Bindings/MovieSceneReplaceableDirectorBlueprintBinding.h"
@@ -238,12 +242,23 @@ void ULevelSequence::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMe
 	Super::GetAssetRegistryTagMetadata(OutMetadata);
 }
 
-void ULevelSequence::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
+namespace UE::LevelSequence::Private
 {
-	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
+	static void UpgradeLevelSequenceAssetRegistryTags(UE::AssetRegistry::FTagUpgradeContext& Context)
+	{
+		// GetAssetRegistryTags appends the DirectorBlueprint tags to the LevelSequence's tags, so we also run the Blueprint fixup.
+		UBlueprint::PostLoadBlueprintAssetRegistryTags(Context.GetTagsContext());
+	}
 
-	// GetAssetRegistryTags appends the DirectorBlueprint tags to the World's tags, so we also have to run the Blueprint ThreadedPostLoadAssetRegistryTagsOverride
-	UBlueprint::PostLoadBlueprintAssetRegistryTags(Context);
+	static FDelayedAutoRegisterHelper GRegisterLevelSequenceTagUpgrader(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+	{
+		UE::AssetRegistry::FTagUpgrader Upgrader;
+		Upgrader.ClassPath = FTopLevelAssetPath(TEXT("/Script/LevelSequence"), TEXT("LevelSequence"));
+		Upgrader.UpgradeFn = &UpgradeLevelSequenceAssetRegistryTags;
+		// This fixup only affects content saved before class paths in tags to not use Short Paths
+		Upgrader.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
+		UE::AssetRegistry::FTagUpgraderRegistry::Get().Register(Upgrader);
+	});
 }
 
 void PurgeLegacyBlueprints(UObject* InObject, UPackage* Package)

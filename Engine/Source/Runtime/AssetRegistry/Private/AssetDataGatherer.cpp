@@ -4,6 +4,7 @@
 #include "AssetDataGathererPrivate.h"
 #include "AssetRegistry.h"
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
+#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "AssetRegistry/AssetRegistryTelemetry.h"
 #include "AssetRegistryImpl.h"
 
@@ -5020,22 +5021,10 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			DiskCachedAssetData->DependencyData.bHasDependencyData = bGatherDependsData;
 
 			bool MustBeHandledByGameThread = false;
-			// 
-			// In the future, we may need to process certain assets on the game thread because, e.g.,
-			// we may need to support PostLoadAssetRegistryTags running on the game thread. 
-			// The infrastructure is provided here to handle that case. In order to do so,
-			// implement ClassRequiresGameThreadProcessing in UAssetRegistryImpl and call it as shown below
-			// The rest of the functions in the asset registry respect the separation of data into general and 
-			// ForGameThread containers. In particular, these are consumed in FAssetRegistryImpl::TickGatherer.
-			// 
-			//for (const FAssetData& AssetData : DiskCachedAssetData->AssetDataList)
-			//{
-			//	if (AssetRegistry.ClassRequiresGameThreadProcessing(AssetData.GetClass()))
-			//	{
-			//		MustBeHandledByGameThread = true;
-			//		break;
-			//	}
-			//}
+#if WITH_EDITOR
+			// Only assets saved before tag formats were normalized need a reflection-based tag fixup, which must run on the game thread
+			MustBeHandledByGameThread = UE::AssetRegistry::PackageMayNeedReflectionBasedTagFixup(DiskCachedAssetData->DependencyData.PackageData.FileVersionUE);
+#endif
 
 			TArray<TUniquePtr<FAssetData>, FBatchInlineAllocator>& TargetAssetResults = MustBeHandledByGameThread ? LocalAssetResultsForGameThread : LocalAssetResults;
 			TArray<FPackageDependencyData, FBatchInlineAllocator>& TargetDependencyResults = MustBeHandledByGameThread ? LocalDependencyResultsForGameThread : LocalDependencyResults;
@@ -5145,22 +5134,10 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 				LocalCookedPackageNamesWithoutAssetDataResults.Append(MoveTemp(ReadContext->CookedPackageNamesWithoutAssetData));
 
 				bool MustBeHandledByGameThread = false;
-				// 
-				// In the future, we may need to process certain assets on the game thread because, e.g.,
-				// we may need to support PostLoadAssetRegistryTags running on the game thread. 
-				// The infrastructure is provided here to handle that case. In order to do so,
-				// implement ClassRequiresGameThreadProcessing in UAssetRegistryImpl and call it as shown below
-				// The rest of the functions in the asset registry respect the separation of data into general and 
-				// ForGameThread containers. In particular, these are consumed in FAssetRegistryImpl::TickGatherer.
-				// 
-				//for (const FAssetData* BackgroundAssetData : ReadContext.AssetDataFromFile)
-				//{
-				//	if (AssetRegistry.ClassRequiresGameThreadProcessing(BackgroundAssetData->GetClass()))
-				//	{
-				//		MustBeHandledByGameThread = true;
-				//		break;
-				//	}
-				//}
+#if WITH_EDITOR
+				// Only assets saved before tag formats were normalized need a reflection-based tag fixup, which must run on the game thread
+				MustBeHandledByGameThread = UE::AssetRegistry::PackageMayNeedReflectionBasedTagFixup(ReadContext->DependencyData.PackageData.FileVersionUE);
+#endif
 
 				TArray<TUniquePtr<FAssetData>, FBatchInlineAllocator>& TargetAssetResults =
 					MustBeHandledByGameThread ? LocalAssetResultsForGameThread : LocalAssetResults;
@@ -5208,7 +5185,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 				UE::AssetDataGather::FDirectoryResults& DirectoryResults = FindOrAddAssetDirResults(AssetData->PackagePath);
 				DirectoryResults.AssetResults.Add(MoveTemp(AssetData));
 			}
-			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResultsForGameThread) //-V1078
+			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResultsForGameThread)
 			{
 				UE::AssetDataGather::FDirectoryResults& DirectoryResults = FindOrAddAssetDirResults(AssetData->PackagePath);
 				DirectoryResults.AssetResultsForGameThread.Add(MoveTemp(AssetData));
@@ -5234,7 +5211,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			{
 				FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResults.Add(MoveTemp(DependencyData));
 			}
-			for (FPackageDependencyData& DependencyData : LocalDependencyResultsForGameThread) //-V1078
+			for (FPackageDependencyData& DependencyData : LocalDependencyResultsForGameThread)
 			{
 				FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResultsForGameThread.Add(MoveTemp(DependencyData));
 			}

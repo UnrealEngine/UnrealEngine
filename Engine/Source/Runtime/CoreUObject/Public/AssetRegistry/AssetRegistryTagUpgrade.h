@@ -1,0 +1,137 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "HAL/Platform.h"
+
+#if WITH_EDITOR
+
+#include "AssetRegistry/AssetData.h"
+#include "Async/SharedMutex.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
+#include "Misc/Guid.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectVersion.h"
+#include "UObject/TopLevelAssetPath.h"
+
+namespace UE::AssetRegistry
+{
+
+/** Context handed to a Asset Registry tag upgrader. */
+struct FTagUpgradeContext
+{
+	FTagUpgradeContext(
+		UObject::FPostLoadAssetRegistryTagsContext& InTagsContext,
+		TConstArrayView<FPackageCustomVersion> InSortedCustomVersions,
+		FPackageFileVersion InFileVersionUE)
+		: TagsContext(InTagsContext)
+		, SortedCustomVersions(InSortedCustomVersions)
+		, FileVersionUE(InFileVersionUE)
+	{
+	}
+
+	/** The asset whose tags are being upgraded. */
+	const FAssetData& GetAssetData() const { return TagsContext.GetAssetData(); }
+
+	/** Queue a tag edit to be applied to the asset. An empty value removes the tag. */
+	void AddTagToUpdate(const UObject::FAssetRegistryTag& Tag) { TagsContext.AddTagToUpdate(Tag); }
+
+	/** UE file version the package was saved with. */
+	FPackageFileVersion GetFileVersionUE() const { return FileVersionUE; }
+
+	/**
+	 * Returns the version recorded for the given custom-version GUID in the package, or INDEX_NONE
+	 * if the package does not reference that custom version.
+	 */
+	COREUOBJECT_API int32 GetCustomVersion(const FGuid& Key) const;
+
+	/** Access to the underlying post-load context (e.g. for CanCreateObjects/PostLoadCouldComplete). */
+	UObject::FPostLoadAssetRegistryTagsContext& GetTagsContext() const { return TagsContext; }
+
+private:
+	UObject::FPostLoadAssetRegistryTagsContext& TagsContext;
+	TConstArrayView<FPackageCustomVersion> SortedCustomVersions;
+	FPackageFileVersion FileVersionUE;
+};
+
+using FTagUpgradeFn = void (*)(FTagUpgradeContext& Context);
+
+/**
+ * Runs the legacy AssetRegistry searchable-property fixup for a class, normalizing object/soft-object tag values from their old 
+ * export-path formats. Reads the class's reflected properties and sparse class data. If sparse class data is required but not 
+ * yet available off the game thread, Context.PostLoadCouldComplete() is set false so the caller can defer.
+ */
+COREUOBJECT_API void PostLoadAssetRegistrySearchableProperties(UClass* Class, UObject::FPostLoadAssetRegistryTagsContext& Context);
+
+/**
+* A tag upgrader for an exact class. Used to add/remove/update existing tag data on assets of a particular class when resaving the assets would be impractical. 
+* Upgraders must be threadsafe and must not call back into the Asset Registry.
+*/
+struct FTagUpgrader
+{
+	/** Exact class path this upgrader applies to. */
+	FTopLevelAssetPath ClassPath;
+
+	/**
+	 * Custom-version GUID used to decide whether the upgrader is still needed. When valid, the upgrader runs only if the package's
+	 * version for this GUID is below RunIfVersionBelow (or the package does not reference the GUID). When invalid, the upgrader always runs.
+	 */
+	FGuid VersionGuid;
+
+	/** See VersionGuid. Ignored when VersionGuid is invalid. */
+	int32 RunIfVersionBelow = 0;
+
+	/** The upgrader runs only for packages saved before this UE5 object version. Defaults to "just past the latest version" (i.e. always run). */
+	EUnrealEngineObjectUE5Version RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::AUTOMATIC_VERSION_PLUS_ONE;
+
+	/** The upgrade function. Must be non-null. */
+	FTagUpgradeFn UpgradeFn = nullptr;
+
+	/** Returns true if this upgrader should run for the package described by Context, i.e. none of its version gates have been satisfied */
+	COREUOBJECT_API bool ShouldRunForPackage(const FTagUpgradeContext& Context) const;
+};
+
+/** Tag-fixup classification for a single asset class path. */
+struct FTagFixupClassInfo
+{
+	/** Upgraders that apply to a class (including any upgraders that apply to ancestors). */
+	TArray<FTagUpgrader> ClassUpgraders;
+
+	/** The most-derived native class. Native classes are never garbage collected, so caching the raw pointer is safe. We only hold this within a gatherer Tick */
+	UClass* NativeClass = nullptr;
+};
+
+/**
+ * Process-global registry of Asset Registry tag upgraders, keyed by exact class path.
+ * Types that need to fix up their saved tags can add an entry to this registry by calling FTagUpgraderRegsitery::Get()->Register anytime before the 
+ * AssetRegistry starts processing gathered data (typically by adding the call in FDelayedAutoRegisterHelper with EDelayedRegisterRunPhase::ObjectSystemReady)
+ */
+class FTagUpgraderRegistry
+{
+public:
+	static COREUOBJECT_API FTagUpgraderRegistry& Get();
+
+	/** Registers an upgrader. Identical upgraders will replace one another. */
+	COREUOBJECT_API void Register(const FTagUpgrader& Upgrader);
+
+	/** Appends the upgraders registered for exactly this class path (i.e. will not walk inheritance). */
+	COREUOBJECT_API void FindForClass(FTopLevelAssetPath ClassPath, TArray<FTagUpgrader>& OutUpgraders) const;
+
+	/** Returns true if any upgraders have been registered. */
+	COREUOBJECT_API bool HasAnyUpgraders() const;
+
+private:
+	FTagUpgraderRegistry() = default;
+
+	mutable UE::FSharedMutex Lock;
+	TMap<FTopLevelAssetPath, TArray<FTagUpgrader>> UpgradersByClass;
+};
+
+/** Returns true if a package saved at PackageFileVersionUE may still need reflection based class tag fixup. */
+COREUOBJECT_API bool PackageMayNeedReflectionBasedTagFixup(FPackageFileVersion PackageFileVersionUE);
+
+} // namespace UE::AssetRegistry
+
+#endif // WITH_EDITOR
