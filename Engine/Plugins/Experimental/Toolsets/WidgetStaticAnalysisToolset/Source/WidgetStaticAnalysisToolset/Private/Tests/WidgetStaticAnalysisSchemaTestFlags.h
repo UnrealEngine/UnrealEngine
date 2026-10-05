@@ -1,0 +1,58 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Blueprint/UserWidget.h"
+#include "Engine/Engine.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "UObject/Package.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintOperationUtils.h"
+
+namespace WidgetStaticAnalysisSchemaTest
+{
+	constexpr EAutomationTestFlags Flags =
+		EAutomationTestFlags::EditorContext |
+		EAutomationTestFlags::ProductFilter |
+		EAutomationTestFlags::CriticalPriority;
+
+	/** Shared mount point for transient test assets. Must be a single-segment root: a nested path
+	 *  like "/Automation/Foo/" makes AssetRegistry's mount-liveness check treat discovered assets
+	 *  as unmounted and silently drop them. */
+	static const FString TestMountPoint = TEXT("/WidgetStaticAnalysisSchemaTest/");
+
+	/** Registers a transient mount point for test assets. */
+	inline void RegisterTestMountPoint()
+	{
+		FPackageName::RegisterMountPoint(*TestMountPoint, FPaths::AutomationTransientDir());
+	}
+
+	/** Unregisters the transient mount point and forces GC. */
+	inline void UnregisterTestMountPoint()
+	{
+		FPackageName::UnRegisterMountPoint(*TestMountPoint, FPaths::AutomationTransientDir());
+		if (GEngine)
+		{
+			GEngine->ForceGarbageCollection(true);
+		}
+	}
+
+	/** Creates an empty, unregistered widget blueprint under TestMountPoint named NamePrefix +
+	 *  InOutCounter (incremented). */
+	inline UWidgetBlueprint* MakeEmptyWidgetBlueprintForTest(const TCHAR* NamePrefix, int32& InOutCounter)
+	{
+		const FString Name = FString::Printf(TEXT("%s%d"), NamePrefix, InOutCounter++);
+		const FString PackagePath = TestMountPoint / Name;
+		UPackage* Package = CreatePackage(*PackagePath);
+
+		return FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(
+			Package, FName(*Name), BPTYPE_Normal,
+			UUserWidget::StaticClass(), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
+	}
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
