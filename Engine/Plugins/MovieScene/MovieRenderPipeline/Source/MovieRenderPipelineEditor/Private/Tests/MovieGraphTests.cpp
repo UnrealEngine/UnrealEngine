@@ -4,11 +4,15 @@
 
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphNode.h"
+#include "Graph/MovieGraphPin.h"
+#include "Graph/MovieGraphRenderLayerSubsystem.h"
 #include "Graph/MovieGraphValueView.h"
 #include "Graph/Nodes/MovieGraphApplyCVarPresetNode.h"
 #include "Graph/Nodes/MovieGraphBranchNode.h"
+#include "Graph/Nodes/MovieGraphCollectionNode.h"
 #include "Graph/Nodes/MovieGraphDeferredPassNode.h"
 #include "Graph/Nodes/MovieGraphInputNode.h"
+#include "Graph/Nodes/MovieGraphModifierNode.h"
 #include "Graph/Nodes/MovieGraphOutputNode.h"
 #include "Graph/Nodes/MovieGraphSetCVarValueNode.h"
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
@@ -1081,6 +1085,166 @@ namespace UE::MovieGraph::Private::Tests
 		TestTrue(TEXT("Directly-authored oversized names produce validation errors"),
 			InvalidNameNode->GetNodeValidationErrors(NAME_None, nullptr, ValidationErrors));
 		TestEqual(TEXT("Oversized CVar produces one validation error"), ValidationErrors.Num(), 1);
+
+		return true;
+	}
+
+	/**
+	* 1) Build Collection -> Modifier -> SetCVarValue, plus a variable node
+	* 2) Duplicate Collection and Modifier within the graph; verify the copies are independent, get new GUIDs and offset
+	*    positions, are connected to each other, and that the source edges are untouched
+	* 3) Duplicate a variable node within the graph
+	* 4) Copy Collection and Modifier into another graph
+	* 5) Verify that invalid input changes nothing
+	*/
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDuplicateGraphNodesTest, "VirtualProduction.MovieGraph.DuplicateGraphNodesTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FDuplicateGraphNodesTest::RunTest(const FString& Parameters)
+	{
+		SetupTest(this);
+
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("DuplicateGraphNodesTest");
+		UMovieGraphConfig* OtherGraphConfig = CreateNewMovieGraphConfig("DuplicateGraphNodesTest_Other");
+		if (!GraphConfig || !OtherGraphConfig)
+		{
+			AddError(TEXT("Unable to create the graph configs."));
+			return false;
+		}
+
+		UMovieGraphCollectionNode* CollectionNode = GraphConfig->ConstructRuntimeNode<UMovieGraphCollectionNode>();
+		UMovieGraphModifierNode* ModifierNode = GraphConfig->ConstructRuntimeNode<UMovieGraphModifierNode>();
+		UMovieGraphSetCVarValueNode* CVarNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSetCVarValueNode>();
+		if (!CollectionNode || !ModifierNode || !CVarNode)
+		{
+			AddError(TEXT("Unable to create the source nodes."));
+			return false;
+		}
+
+		CollectionNode->Collection->SetCollectionName(TEXT("Original"));
+		CollectionNode->SetNodePosX(100);
+		CollectionNode->SetNodePosY(200);
+		CollectionNode->SetNodeComment(TEXT("Original comment"));
+
+		ModifierNode->AddCollection("Original");
+		UMovieGraphRenderPropertyModifier* Modifier = Cast<UMovieGraphRenderPropertyModifier>(
+			ModifierNode->GetModifier(UMovieGraphRenderPropertyModifier::StaticClass()));
+		if (!Modifier)
+		{
+			AddError(TEXT("Modifier node is missing its default render property modifier."));
+			return false;
+		}
+		Modifier->SetHidden(true);
+		ModifierNode->SetDisabled(true);
+
+		GraphConfig->AddLabeledEdge(CollectionNode, FName(), ModifierNode, FName());
+		GraphConfig->AddLabeledEdge(ModifierNode, FName(), CVarNode, FName());
+
+		// Duplicate within the same graph
+		const TArray<UMovieGraphNode*> Copies = GraphConfig->DuplicateNodes({ CollectionNode, ModifierNode }, 50, 25);
+		TestEqual(TEXT("Two copies returned"), Copies.Num(), 2);
+		TestEqual(TEXT("Copies added to the graph"), GraphConfig->GetNodes().Num(), 5);
+		if (Copies.Num() != 2)
+		{
+			return false;
+		}
+
+		UMovieGraphCollectionNode* CollectionCopy = Cast<UMovieGraphCollectionNode>(Copies[0]);
+		UMovieGraphModifierNode* ModifierCopy = Cast<UMovieGraphModifierNode>(Copies[1]);
+		if (!CollectionCopy || !ModifierCopy)
+		{
+			AddError(TEXT("Copies are not of the expected types, or are not in the expected order."));
+			return false;
+		}
+
+		TestTrue(TEXT("Copy is a new object"), CollectionCopy != CollectionNode);
+		TestTrue(TEXT("Copy has a new GUID"), CollectionCopy->GetGuid().IsValid() && CollectionCopy->GetGuid() != CollectionNode->GetGuid());
+		TestTrue(TEXT("Copy's collection is its own object"),
+			CollectionCopy->Collection != CollectionNode->Collection && CollectionCopy->Collection->IsIn(CollectionCopy));
+		TestEqual(TEXT("Copy's collection keeps its settings"), CollectionCopy->Collection->GetCollectionName(), FString(TEXT("Original")));
+		CollectionCopy->Collection->SetCollectionName(TEXT("Copy"));
+		TestEqual(TEXT("Editing the copy's collection leaves the source alone"),
+			CollectionNode->Collection->GetCollectionName(), FString(TEXT("Original")));
+		TestEqual(TEXT("Copy's position is offset"), CollectionCopy->GetNodePosX(), 150);
+		TestEqual(TEXT("Copy's position is offset"), CollectionCopy->GetNodePosY(), 225);
+		TestEqual(TEXT("Copy keeps the node comment"), CollectionCopy->GetNodeComment(), FString(TEXT("Original comment")));
+
+		UMovieGraphRenderPropertyModifier* ModifierInCopy = Cast<UMovieGraphRenderPropertyModifier>(
+			ModifierCopy->GetModifier(UMovieGraphRenderPropertyModifier::StaticClass()));
+		TestTrue(TEXT("Copy's modifier is its own object"), ModifierInCopy && ModifierInCopy != Modifier);
+		TestTrue(TEXT("Copy keeps the modifier's collections"), ModifierCopy->GetAllCollections().Contains(FName("Original")));
+		TestTrue(TEXT("Copy keeps the disabled state"), ModifierCopy->IsDisabled());
+		if (ModifierInCopy)
+		{
+			TestTrue(TEXT("Copy's modifier keeps its settings"), ModifierInCopy->IsHidden());
+			ModifierInCopy->SetHidden(false);
+			TestTrue(TEXT("Editing the copy's modifier leaves the source alone"), Modifier->IsHidden());
+		}
+
+		const UMovieGraphPin* CollectionCopyOutput = CollectionCopy->GetOutputPin(FName());
+		TestTrue(TEXT("Edge between the copies is recreated"),
+			CollectionCopyOutput && CollectionCopyOutput->GetConnectedNodes() == TArray<UMovieGraphNode*>{ ModifierCopy });
+		TestEqual(TEXT("Edge to a node outside the set is not copied"), ModifierCopy->GetOutputPin(FName())->EdgeCount(), 0);
+		TestTrue(TEXT("Source edges are untouched"),
+			CollectionNode->GetOutputPin(FName())->GetConnectedNodes() == TArray<UMovieGraphNode*>{ ModifierNode }
+			&& ModifierNode->GetOutputPin(FName())->GetConnectedNodes() == TArray<UMovieGraphNode*>{ CVarNode }
+			&& ModifierNode->GetInputPin(FName())->EdgeCount() == 1
+			&& CVarNode->GetInputPin(FName())->EdgeCount() == 1);
+
+		// Variable nodes keep their variable when duplicated within the same graph
+		UMovieGraphVariable* Variable = GraphConfig->AddVariable("DuplicateTestVariable");
+		UMovieGraphVariableNode* VariableNode = GraphConfig->ConstructRuntimeNode<UMovieGraphVariableNode>();
+		if (!Variable || !VariableNode)
+		{
+			AddError(TEXT("Unable to create the variable or variable node."));
+			return false;
+		}
+		VariableNode->SetVariable(Variable);
+		const TArray<UMovieGraphNode*> VariableCopies = GraphConfig->DuplicateNodes({ VariableNode });
+		const UMovieGraphVariableNode* VariableCopy = VariableCopies.Num() == 1 ? Cast<UMovieGraphVariableNode>(VariableCopies[0]) : nullptr;
+		TestTrue(TEXT("Variable node copy keeps its variable"), VariableCopy && VariableCopy->GetVariable() == Variable);
+
+		// Copy into another graph
+		const TArray<UMovieGraphNode*> OtherGraphCopies = OtherGraphConfig->DuplicateNodes({ CollectionNode, ModifierNode });
+		TestEqual(TEXT("Nodes copied into the other graph"), OtherGraphConfig->GetNodes().Num(), 2);
+		if (OtherGraphCopies.Num() != 2)
+		{
+			return false;
+		}
+		TestTrue(TEXT("Copies belong to the other graph"),
+			OtherGraphCopies[0]->GetOuter() == OtherGraphConfig && OtherGraphCopies[1]->GetOuter() == OtherGraphConfig);
+		TestTrue(TEXT("Edge between the copies in the other graph is recreated"),
+			OtherGraphCopies[0]->GetOutputPin(FName())->GetConnectedNodes() == TArray<UMovieGraphNode*>{ OtherGraphCopies[1] });
+		TestEqual(TEXT("Copying to another graph leaves the source graph alone"), GraphConfig->GetNodes().Num(), 7);
+		TestTrue(TEXT("GetAllNodes matches GetNodes"), OtherGraphConfig->GetAllNodes() == ObjectPtrDecay(OtherGraphConfig->GetNodes()));
+
+		// Invalid input changes nothing. Outside of a script call RaiseScriptError is a no-op, so only the outcome is checked here.
+		UMovieGraphSubgraphNode* SubgraphNode = OtherGraphConfig->ConstructRuntimeNode<UMovieGraphSubgraphNode>();
+		SubgraphNode->SetSubGraphAsset(TSoftObjectPtr<UMovieGraphConfig>(GraphConfig));
+		GraphConfig->RemoveNode(CVarNode);
+
+		const int32 NumNodes = GraphConfig->GetNodes().Num();
+		const int32 NumOtherNodes = OtherGraphConfig->GetNodes().Num();
+		auto TestNothingDuplicated = [this, GraphConfig, OtherGraphConfig, NumNodes, NumOtherNodes](const TCHAR* InWhat, const TArray<UMovieGraphNode*>& InResult)
+		{
+			TestTrue(FString::Printf(TEXT("%s: nothing is duplicated"), InWhat),
+				InResult.IsEmpty() && GraphConfig->GetNodes().Num() == NumNodes && OtherGraphConfig->GetNodes().Num() == NumOtherNodes);
+		};
+		TestNothingDuplicated(TEXT("Empty array"), GraphConfig->DuplicateNodes({}));
+		TestNothingDuplicated(TEXT("Null node"), GraphConfig->DuplicateNodes({ CollectionNode, nullptr }));
+		TestNothingDuplicated(TEXT("Node listed twice"), GraphConfig->DuplicateNodes({ CollectionNode, CollectionNode }));
+		TestNothingDuplicated(TEXT("Inputs node"), GraphConfig->DuplicateNodes({ CollectionNode, GraphConfig->GetInputNode() }));
+		TestNothingDuplicated(TEXT("Outputs node"), GraphConfig->DuplicateNodes({ GraphConfig->GetOutputNode() }));
+		TestNothingDuplicated(TEXT("Nodes from two graphs"), GraphConfig->DuplicateNodes({ CollectionNode, OtherGraphCopies[0] }));
+		TestNothingDuplicated(TEXT("Variable node into another graph"), OtherGraphConfig->DuplicateNodes({ CollectionNode, VariableNode }));
+		TestNothingDuplicated(TEXT("Subgraph node into the graph it references"), GraphConfig->DuplicateNodes({ SubgraphNode }));
+		TestNothingDuplicated(TEXT("Node removed from its graph"), OtherGraphConfig->DuplicateNodes({ CVarNode }));
+
+		// The rules behind those rejections belong to the nodes, and the editor's paste consults the same ones
+		FText CannotCopyReason;
+		TestTrue(TEXT("Variable node can be copied within its graph"), VariableNode->CanBeCopiedToGraph(GraphConfig, GraphConfig, CannotCopyReason));
+		TestFalse(TEXT("Variable node cannot be copied to another graph"), VariableNode->CanBeCopiedToGraph(GraphConfig, OtherGraphConfig, CannotCopyReason));
+		TestFalse(TEXT("Rejection comes with a reason"), CannotCopyReason.IsEmpty());
+		TestFalse(TEXT("Subgraph node cannot be copied into the graph it references"), SubgraphNode->CanBeCopiedToGraph(OtherGraphConfig, GraphConfig, CannotCopyReason));
+		TestTrue(TEXT("Subgraph node can be copied within its graph"), SubgraphNode->CanBeCopiedToGraph(OtherGraphConfig, OtherGraphConfig, CannotCopyReason));
 
 		return true;
 	}

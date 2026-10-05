@@ -18,6 +18,7 @@
 #include "MovieGraphNode.generated.h"
 
 // Forward Declares
+class UMovieGraphConfig;
 class UMovieGraphInput;
 class UMovieGraphMember;
 class UMovieGraphOutput;
@@ -300,6 +301,13 @@ public:
 	virtual bool CanBeAddedByUser() const { return true; }
 
 	/**
+	 * Determines if this node can be copied from InSourceGraph into InTargetGraph (the two may be the same graph). Both the editor's
+	 * copy/paste and UMovieGraphConfig::DuplicateNodes() consult this, so overriding it keeps the two in agreement. If the node cannot
+	 * be copied, OutReason says why.
+	 */
+	virtual bool CanBeCopiedToGraph(const UMovieGraphConfig* InSourceGraph, const UMovieGraphConfig* InTargetGraph, FText& OutReason) const { return true; }
+
+	/**
 	 * Gets all overrideable properties that are defined on the node. This includes UPROPERTY-defined properties, as
 	 * well as dynamic properties. "Overrideable" means that the property has a corresponding property prefixed with
 	 * "bOverride_".
@@ -341,7 +349,7 @@ public:
 
 	/** Gets the GUID which uniquely identifies this node. */
 	const FGuid& GetGuid() const { return Guid; }
-	
+
 	/** Determines which types of branches the node can be created in. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	virtual EMovieGraphBranchRestriction GetBranchRestriction() const { return EMovieGraphBranchRestriction::Any; }
@@ -410,6 +418,7 @@ public:
 	//~ Begin UObject Interface
 	MOVIERENDERPIPELINECORE_API virtual void PostLoad() override;
 	MOVIERENDERPIPELINECORE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	MOVIERENDERPIPELINECORE_API virtual void PostEditImport() override;
 	//~ End UObject Interface
 
 public:
@@ -497,6 +506,10 @@ protected:
 	/** A GUID which uniquely identifies this node. */
 	UPROPERTY()
 	FGuid Guid;
+
+private:
+	/** Assigns a new GUID to the node. Copies must call this so they do not share the identity of their source. */
+	void CreateNewGuid();
 };
 
 /**

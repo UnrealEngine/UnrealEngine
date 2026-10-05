@@ -31,6 +31,7 @@ public:
 	virtual void OnCommentBubbleToggled(bool bInCommentBubbleVisible) override;
 	virtual void PrepareForCopying() override;
 	virtual void PostPasteNode() override;
+	virtual bool CanPasteHere(const UEdGraph* TargetGraph) const override;
 	virtual void GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const override;
 	//~ End UEdGraphNode Interface
 

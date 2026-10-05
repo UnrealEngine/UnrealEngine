@@ -744,6 +744,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API bool RemoveNodes(TArray<UMovieGraphNode*> InNodes);
 
+	/**
+	 * Copies the given nodes into this graph. The nodes must all belong to one graph, which may be this graph (duplicate) or
+	 * another graph (copy/paste). Each copy is independent of its source, including any subobjects such as collections and
+	 * modifiers, and gets a new GUID. Edges between the given nodes are recreated between the copies; edges to nodes outside
+	 * the set are not. Copies keep their source positions, shifted by InOffsetX/InOffsetY.
+	 *
+	 * Raises a script error, and changes nothing, if any node is null, is listed more than once, is not part of a graph, is the
+	 * Inputs or Outputs node, or is rejected by its CanBeCopiedToGraph() (for example, a variable node from another graph).
+	 *
+	 * Returns the copies in the same order as InNodes.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API TArray<UMovieGraphNode*> DuplicateNodes(const TArray<UMovieGraphNode*>& InNodes, const int32 InOffsetX = 0, const int32 InOffsetY = 0);
+
 	/** Gets the automatically generated "Inputs" node in the Graph. */
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	UMovieGraphNode* GetInputNode() const { return InputNode; }
@@ -752,6 +766,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	UMovieGraphNode* GetOutputNode() const { return OutputNode; }
 
+	/** Gets every node in the graph except the Inputs and Outputs nodes (see GetInputNode and GetOutputNode). */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API TArray<UMovieGraphNode*> GetAllNodes() const;
+
+	/**
+	 * Gets every node in the graph except the Inputs and Outputs nodes (see GetInputNode and GetOutputNode).
+	 * The same as GetAllNodes(); GetAllNodes() is just a newer PythonCallable version.
+	 */
 	const TArray<TObjectPtr<UMovieGraphNode>>& GetNodes() const { return AllNodes; }
 
 	/** Returns an array of the branch names for the OutputNode on this Graph. */

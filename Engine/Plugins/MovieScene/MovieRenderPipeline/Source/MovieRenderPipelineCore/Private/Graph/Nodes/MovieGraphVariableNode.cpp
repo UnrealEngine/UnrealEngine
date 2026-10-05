@@ -8,12 +8,26 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphVariableNode)
 
+#define LOCTEXT_NAMESPACE "MovieGraphNode"
+
 void UMovieGraphVariableNode::PostEditImport()
 {
 	Super::PostEditImport();
 
 	// Allow pasted/duplicated nodes to register delegates
 	RegisterDelegates();
+}
+
+bool UMovieGraphVariableNode::CanBeCopiedToGraph(const UMovieGraphConfig* InSourceGraph, const UMovieGraphConfig* InTargetGraph, FText& OutReason) const
+{
+	// The variable belongs to the source graph, so a copy elsewhere would reference a variable the target graph does not own
+	if (InSourceGraph != InTargetGraph)
+	{
+		OutReason = LOCTEXT("VariableNodeCannotBeCopiedBetweenGraphs", "Variable nodes cannot be copied between graphs.");
+		return false;
+	}
+
+	return true;
 }
 
 TArray<FMovieGraphPinProperties> UMovieGraphVariableNode::GetOutputPinProperties() const
@@ -112,7 +126,7 @@ FText UMovieGraphVariableNode::GetNodeTitle(const bool bGetDescriptive) const
 	
 FText UMovieGraphVariableNode::GetMenuCategory() const
 {
-	return NSLOCTEXT("MovieGraphNode", "VariableNode_Category", "Variables");
+	return LOCTEXT("VariableNode_Category", "Variables");
 }
 
 FLinearColor UMovieGraphVariableNode::GetNodeTitleColor() const
@@ -245,3 +259,5 @@ bool UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable(const TObje
 
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE

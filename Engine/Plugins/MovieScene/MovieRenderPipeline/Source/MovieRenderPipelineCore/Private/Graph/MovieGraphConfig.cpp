@@ -6,6 +6,7 @@
 #include "CineCameraComponent.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphEdge.h"
+#include "Graph/MovieGraphPin.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphInputNode.h"
 #include "Graph/Nodes/MovieGraphOutputNode.h"
@@ -17,6 +18,7 @@
 #include "Graph/Nodes/MovieGraphVariableNode.h"
 #include "Graph/Nodes/MovieGraphSelectNode.h"
 #include "Graph/MovieGraphUtils.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "MovieGraphUtils.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineUtils.h"
@@ -1080,6 +1082,137 @@ bool UMovieGraphConfig::RemoveNode(UMovieGraphNode* InNode)
 #endif
 
 	return AllNodes.RemoveSingle(InNode) == 1;
+}
+
+TArray<UMovieGraphNode*> UMovieGraphConfig::DuplicateNodes(const TArray<UMovieGraphNode*>& InNodes, const int32 InOffsetX, const int32 InOffsetY)
+{
+	TArray<UMovieGraphNode*> NewNodes;
+
+	// Validate everything before making changes so a bad node can't leave a partial copy behind
+	const UMovieGraphConfig* SourceGraph = nullptr;
+	TSet<const UMovieGraphNode*> UniqueNodes;
+	for (const UMovieGraphNode* Node : InNodes)
+	{
+		if (!Node)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: A node is null. Is it from a plugin that's not currently loaded?"), __FUNCTION__));
+			return NewNodes;
+		}
+
+		bool bIsAlreadyInSet = false;
+		UniqueNodes.Add(Node, &bIsAlreadyInSet);
+		if (bIsAlreadyInSet)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Node %s is listed more than once."), __FUNCTION__, *Node->GetName()));
+			return NewNodes;
+		}
+
+		if (!Node->CanBeAddedByUser())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Node %s of type %s cannot be duplicated."), __FUNCTION__, *Node->GetName(), *Node->GetClass()->GetName()));
+			return NewNodes;
+		}
+
+		const UMovieGraphConfig* NodeGraph = Node->GetTypedOuter<UMovieGraphConfig>();
+		if (!NodeGraph || !NodeGraph->GetNodes().Contains(Node))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Node %s is not part of a graph."), __FUNCTION__, *Node->GetName()));
+			return NewNodes;
+		}
+
+		if (!SourceGraph)
+		{
+			SourceGraph = NodeGraph;
+		}
+		else if (NodeGraph != SourceGraph)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: All nodes must belong to the same graph, but node %s belongs to %s and other nodes belong to %s."),
+				__FUNCTION__, *Node->GetName(), *NodeGraph->GetPathName(), *SourceGraph->GetPathName()));
+			return NewNodes;
+		}
+
+		FText CannotCopyReason;
+		if (!Node->CanBeCopiedToGraph(NodeGraph, this, CannotCopyReason))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Node %s cannot be copied: %s"), __FUNCTION__, *Node->GetName(), *CannotCopyReason.ToString()));
+			return NewNodes;
+		}
+	}
+
+	Modify();
+
+	TMap<const UMovieGraphNode*, UMovieGraphNode*> SourceToNewNode;
+	NewNodes.Reserve(InNodes.Num());
+	for (UMovieGraphNode* SourceNode : InNodes)
+	{
+		UMovieGraphNode* NewNode = DuplicateObject<UMovieGraphNode>(SourceNode, this);
+		NewNode->CreateNewGuid();
+
+		// The copied pins still hold the source's inbound edges, plus copies of its outbound edges that point at the source's
+		// neighbors. Detach them directly; BreakAllEdges() would modify those neighbors.
+		for (const TArray<TObjectPtr<UMovieGraphPin>>* Pins : { &NewNode->InputPins, &NewNode->OutputPins })
+		{
+			for (UMovieGraphPin* Pin : *Pins)
+			{
+				for (UMovieGraphEdge* Edge : Pin->Edges)
+				{
+					if (Edge && Edge->IsIn(NewNode))
+					{
+						Edge->MarkAsGarbage();
+					}
+				}
+				Pin->Edges.Reset();
+			}
+		}
+
+#if WITH_EDITORONLY_DATA
+		NewNode->GraphNode = nullptr;
+		NewNode->NodePosX += InOffsetX;
+		NewNode->NodePosY += InOffsetY;
+#endif
+
+		AddNode(NewNode);
+		SourceToNewNode.Add(SourceNode, NewNode);
+		NewNodes.Add(NewNode);
+	}
+
+	// Pins are matched by index rather than label because the copies' pin arrays mirror their sources'
+	for (const UMovieGraphNode* SourceNode : InNodes)
+	{
+		const UMovieGraphNode* NewNode = SourceToNewNode.FindChecked(SourceNode);
+		for (int32 OutputPinIndex = 0; OutputPinIndex < SourceNode->OutputPins.Num(); ++OutputPinIndex)
+		{
+			UMovieGraphPin* SourceOutputPin = SourceNode->OutputPins[OutputPinIndex];
+			for (UMovieGraphEdge* Edge : SourceOutputPin->Edges)
+			{
+				const UMovieGraphPin* SourceInputPin = Edge ? Edge->GetOtherPin(SourceOutputPin) : nullptr;
+				const UMovieGraphNode* const* NewDownstreamNode = SourceInputPin ? SourceToNewNode.Find(SourceInputPin->Node.Get()) : nullptr;
+				if (!NewDownstreamNode)
+				{
+					continue;
+				}
+
+				const int32 InputPinIndex = SourceInputPin->Node->InputPins.IndexOfByKey(SourceInputPin);
+				if (NewNode->OutputPins.IsValidIndex(OutputPinIndex) && (*NewDownstreamNode)->InputPins.IsValidIndex(InputPinIndex))
+				{
+					NewNode->OutputPins[OutputPinIndex]->AddEdgeTo((*NewDownstreamNode)->InputPins[InputPinIndex]);
+				}
+			}
+		}
+	}
+
+	return NewNodes;
+}
+
+TArray<UMovieGraphNode*> UMovieGraphConfig::GetAllNodes() const
+{
+	return ObjectPtrDecay(AllNodes);
 }
 
 template<typename RetType, typename ArrType>

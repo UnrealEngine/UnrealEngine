@@ -585,6 +585,15 @@ void UMovieGraphNode::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 	RegisterDelegates();
 }
 
+void UMovieGraphNode::PostEditImport()
+{
+	Super::PostEditImport();
+
+	// Text import is how the editor pastes nodes, and the paste buffer carries the source's GUID. Nodes such as SetCVarValue use the
+	// GUID as their identity when the graph is flattened, so a pasted node needs its own.
+	CreateNewGuid();
+}
+
 bool UMovieGraphNode::SetDynamicPropertyValue(const FName PropertyName, const FString& InNewValue)
 {
 	return DynamicProperties.SetValueSerializedString(GetDynamicPropertyStorageName(PropertyName), InNewValue) == EPropertyBagResult::Success;
@@ -763,6 +772,11 @@ TArray<UMovieGraphPin*> UMovieGraphNode::EvaluatePinsToFollow(FMovieGraphEvaluat
 	}
 	
 	return PinsToFollow;
+}
+
+void UMovieGraphNode::CreateNewGuid()
+{
+	Guid = FGuid::NewGuid();
 }
 
 TArray<FMovieGraphPinProperties> UMovieGraphSettingNode::GetInputPinProperties() const

@@ -17,6 +17,9 @@
 #include "GraphEditorActions.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieEdGraphNode)
 
@@ -777,6 +780,56 @@ void UMoviePipelineEdGraphNodeBase::PrepareForCopying()
 
 	// Track where this node came from for copy/paste purposes
 	OriginGraph = RuntimeGraph->GetPathName();
+}
+
+bool UMoviePipelineEdGraphNodeBase::CanPasteHere(const UEdGraph* TargetGraph) const
+{
+	if (!Super::CanPasteHere(TargetGraph))
+	{
+		return false;
+	}
+
+	const UMoviePipelineEdGraph* MovieEdGraph = Cast<UMoviePipelineEdGraph>(TargetGraph);
+	const UMovieGraphConfig* DestinationGraph = MovieEdGraph ? MovieEdGraph->GetPipelineGraph() : nullptr;
+	if (!DestinationGraph)
+	{
+		return false;
+	}
+
+	bool bCanPaste = false;
+	FText CannotPasteReason;
+	if (!RuntimeNode)
+	{
+		// The clipboard names a runtime node class that isn't loaded here. Pasting would leave an editor node with nothing in the runtime graph.
+		CannotPasteReason = LOCTEXT("CannotPasteNodeWithoutRuntimeNode", "A node could not be pasted because its type is not available. Is it from a plugin that's not currently loaded?");
+	}
+	else
+	{
+		// OriginGraph was recorded by PrepareForCopying(). The runtime node decides whether the copy is allowed so that the editor and
+		// UMovieGraphConfig::DuplicateNodes() enforce the same rules.
+		const UMovieGraphConfig* SourceGraph = Cast<UMovieGraphConfig>(OriginGraph.ResolveObject());
+		bCanPaste = RuntimeNode->CanBeCopiedToGraph(SourceGraph, DestinationGraph, CannotPasteReason);
+	}
+
+	if (!bCanPaste)
+	{
+		if (!CannotPasteReason.IsEmpty())
+		{
+			FNotificationInfo Info(CannotPasteReason);
+			Info.ExpireDuration = 3.0f;
+			Info.bUseLargeFont = false;
+			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
+			const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+			if (Notification.IsValid())
+			{
+				Notification->SetCompletionState(SNotificationItem::CS_None);
+			}
+		}
+
+		return false;
+	}
+
+	return true;
 }
 
 void UMoviePipelineEdGraphNodeBase::PostCopy()
