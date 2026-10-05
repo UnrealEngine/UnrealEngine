@@ -3897,7 +3897,7 @@ URigVMNode* URigVMController::EjectNodeFromPin(URigVMPin* InPin, bool bSetupUndo
 			}
 		}
 	}
-	else
+	else if (OutputPin)
 	{
 		TArray<URigVMLink*> TargetLinks = OutputPin->GetTargetLinks(true);
 		if (TargetLinks.Num() > 0)
@@ -3928,10 +3928,13 @@ URigVMNode* URigVMController::EjectNodeFromPin(URigVMPin* InPin, bool bSetupUndo
 			Notify(ERigVMGraphNotifType::LinkAdded, SourceLinks[0]);
 		}
 	}
-	TArray<URigVMLink*> TargetLinks = OutputPin->GetTargetLinks(true);
-	if (TargetLinks.Num() > 0)
+	if (OutputPin)
 	{
-		Notify(ERigVMGraphNotifType::LinkAdded, TargetLinks[0]);
+		TArray<URigVMLink*> TargetLinks = OutputPin->GetTargetLinks(true);
+		if (TargetLinks.Num() > 0)
+		{
+			Notify(ERigVMGraphNotifType::LinkAdded, TargetLinks[0]);
+		}
 	}
 		
 	if (!bSuspendNotifications)
