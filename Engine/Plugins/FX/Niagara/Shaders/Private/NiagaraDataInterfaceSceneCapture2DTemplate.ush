@@ -48,7 +48,18 @@ void TextureProject_{ParameterName}(in float3 Position, in float MipLevel, in bo
 
 	OutInBounds = bValidateTextureBounds ? all(UVW.xy >= 0.0f && UVW.xy < 1.0f) : true;
 	OutInBounds &= bValidateDepthBounds ? all(UVW.z >= 0.0f && UVW.z < 1.0f) : true;
-	OutValue = OutInBounds ? {ParameterName}_Texture.SampleLevel({ParameterName}_TextureSampler, UVW.xy, MipLevel) : DefaultColor;
+
+	// Do a dynamic branch instead of select due to 5000 series driver bug causing values from the unselected branch to leak through
+	// See: UE-397316
+	BRANCH
+	if (OutInBounds)
+	{
+		OutValue = {ParameterName}_Texture.SampleLevel({ParameterName}_TextureSampler, UVW.xy, MipLevel);
+	}
+	else
+	{
+		OutValue = DefaultColor;
+	}
 }
 
 void TextureProjectDepth_{ParameterName}(in float3 Position, in float MipLevel, in bool bPointSample, in bool bValidateTextureBounds, in float DefaultDepth, out bool OutInBounds, out float OutCaptureDepth, out float OutPositionDepth, out float2 OutUV)
@@ -64,7 +75,17 @@ void TextureProjectDepth_{ParameterName}(in float3 Position, in float MipLevel, 
 	}
 	else
 	{
-		OutCaptureDepth = OutInBounds ? {ParameterName}_Texture.SampleLevel({ParameterName}_TextureSampler, UVW.xy, MipLevel).r : DefaultDepth;
+		// Do a dynamic branch instead of select due to 5000 series driver bug causing values from the unselected branch to leak through
+		// See: UE-397316
+		BRANCH
+		if (OutInBounds)
+		{
+			OutCaptureDepth = {ParameterName}_Texture.SampleLevel({ParameterName}_TextureSampler, UVW.xy, MipLevel).r;
+		}
+		else
+		{
+			OutCaptureDepth = DefaultDepth;
+		}
 	}
 	OutPositionDepth = mul(float4(Position, 1.0f), {ParameterName}_TextureViewMatrix).z;
 	OutUV = UVW.xy;
