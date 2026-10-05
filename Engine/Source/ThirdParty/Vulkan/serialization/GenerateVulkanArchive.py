@@ -45,6 +45,11 @@ ROOTS = [
     # LogError) unless added to PNEXT_ALLOWLIST.
     "VkPhysicalDeviceProperties",
     "VkPhysicalDeviceProperties2",
+    # Adapter feature description: VkPhysicalDeviceFeatures wrapped with an sType/pNext. With
+    # r.Vulkan.UseCoreStructs the engine chains this (followed by the VkPhysicalDeviceVulkan1xFeatures
+    # nodes) onto VkDeviceCreateInfo instead of filling pEnabledFeatures, so it is also allowlisted
+    # as a pNext node below.
+    "VkPhysicalDeviceFeatures2",
 ]
 PNEXT_ALLOWLIST = [
     "VkPipelineFragmentShadingRateStateCreateInfoKHR",
@@ -75,6 +80,7 @@ PNEXT_ALLOWLIST = [
     # (e.g. VkPhysicalDeviceSynchronization2FeaturesKHR) resolve to these; alias types are
     # typedefs of the same struct with the same sType value, so they serialize identically.
     "VkDeviceDiagnosticsConfigCreateInfoNV",
+    "VkDevicePipelineBinaryInternalCacheControlKHR",
     "VkPhysicalDevice16BitStorageFeatures",
     "VkPhysicalDeviceAccelerationStructureFeaturesKHR",
     "VkPhysicalDeviceAddressBindingReportFeaturesEXT",
@@ -95,6 +101,7 @@ PNEXT_ALLOWLIST = [
     "VkPhysicalDeviceFragmentDensityMap2FeaturesEXT",
     "VkPhysicalDeviceFragmentDensityMapFeaturesEXT",
     "VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR",
+    "VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT",
     "VkPhysicalDeviceFragmentShadingRateFeaturesKHR",
     "VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT",
     "VkPhysicalDeviceHostImageCopyFeatures",
@@ -109,7 +116,10 @@ PNEXT_ALLOWLIST = [
     "VkPhysicalDeviceMeshShaderFeaturesEXT",
     "VkPhysicalDeviceMultiviewFeatures",
     "VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT",
+    "VkPhysicalDevicePipelineBinaryFeaturesKHR",
     "VkPhysicalDevicePipelineCreationCacheControlFeatures",
+    "VkPhysicalDevicePresentId2FeaturesKHR",
+    "VkPhysicalDevicePresentTimingFeaturesEXT",
     "VkPhysicalDeviceRayQueryFeaturesKHR",
     "VkPhysicalDeviceRayTracingLinearSweptSpheresFeaturesNV",
     "VkPhysicalDeviceRayTracingPipelineFeaturesKHR",
@@ -127,8 +137,23 @@ PNEXT_ALLOWLIST = [
     "VkPhysicalDeviceShaderUntypedPointersFeaturesKHR",
     "VkPhysicalDeviceSubgroupSizeControlFeatures",
     "VkPhysicalDeviceSynchronization2Features",
+    "VkPhysicalDeviceTextureCompressionASTCHDRFeatures",
     "VkPhysicalDeviceTimelineSemaphoreFeatures",
     "VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT",
+    # Core Vulkan 1.1-1.4 feature and property structures. With r.Vulkan.UseCoreStructs the engine
+    # queries and enables promoted features through these instead of the per-extension structures
+    # above: VkPhysicalDeviceFeatures2 and the VkPhysicalDeviceVulkan1xFeatures nodes chain onto
+    # VkDeviceCreateInfo (and the features onto VkPhysicalDeviceFeatures2), the
+    # VkPhysicalDeviceVulkan1xProperties nodes onto VkPhysicalDeviceProperties2.
+    "VkPhysicalDeviceFeatures2",
+    "VkPhysicalDeviceVulkan11Features",
+    "VkPhysicalDeviceVulkan12Features",
+    "VkPhysicalDeviceVulkan13Features",
+    "VkPhysicalDeviceVulkan14Features",
+    "VkPhysicalDeviceVulkan11Properties",
+    "VkPhysicalDeviceVulkan12Properties",
+    "VkPhysicalDeviceVulkan13Properties",
+    "VkPhysicalDeviceVulkan14Properties",
 ]
 TARGET_API = "vulkan"
 
@@ -416,9 +441,23 @@ _BANNER_TMPL = ("// *** GENERATED - DO NOT EDIT *** "
                 "(GenerateVulkanArchive.py, VK_HEADER_VERSION {ver})\n")
 
 
+def _pointer_ref(member):
+    """Expression for a pointer member passed to the `const T*&` serialization helpers.
+
+    Returned-only structs declare non-const pointer members (e.g.
+    VkPhysicalDeviceVulkan14Properties.pCopySrcLayouts is `VkImageLayout*`), which cannot bind to
+    a `const T*&` parameter; cast those to the const spelling (the cast only adds const).
+    """
+    v = f"V.{member.name}"
+    if member.is_const:
+        return v
+    return f"const_cast<const {member.type}*&>({v})"
+
+
 def emit_member(struct, member, reg):
     strat = classify(struct, member, reg)
     v = f"V.{member.name}"
+    p = _pointer_ref(member)
     if strat == "stype":
         # Validate against the registry's required value: catches an sType the caller never
         # set (save) and a corrupt/desynced stream (load).
@@ -441,23 +480,23 @@ def emit_member(struct, member, reg):
         return (f"\tfor (uint32_t I = 0; I < {member.fixed_len}; ++I) {{ Ctx << {v}[I]; }}"
                 f" // [fixed struct]")
     if strat == "string":
-        return f"\tVulkanArchive::SerializeString(Ctx, {v}); // [string]"
+        return f"\tVulkanArchive::SerializeString(Ctx, {p}); // [string]"
     if strat == "string_array":
         count = member.length.split(",")[0]
         return (f"\tVulkanArchive::SerializeStringArray(Ctx, {v}, V.{count});"
                 f" // [string array]")
     if strat == "blob":
-        return f"\tVulkanArchive::SerializeBlob(Ctx, {v}, V.{member.length}); // [blob]"
+        return f"\tVulkanArchive::SerializeBlob(Ctx, {p}, V.{member.length}); // [blob]"
     if strat == "pod_array":
-        return (f"\tVulkanArchive::SerializePodArray(Ctx, {v}, V.{member.length});"
+        return (f"\tVulkanArchive::SerializePodArray(Ctx, {p}, V.{member.length});"
                 f" // [pod array]")
     if strat == "struct_array":
-        return (f"\tVulkanArchive::SerializeStructArray(Ctx, {v}, V.{member.length});"
+        return (f"\tVulkanArchive::SerializeStructArray(Ctx, {p}, V.{member.length});"
                 f" // [struct array]")
     if strat == "opt_struct":
-        return f"\tVulkanArchive::SerializeOptional(Ctx, {v}); // [opt struct]"
+        return f"\tVulkanArchive::SerializeOptional(Ctx, {p}); // [opt struct]"
     if strat == "opt_pod":
-        return f"\tVulkanArchive::SerializeOptionalPod(Ctx, {v}); // [opt pod]"
+        return f"\tVulkanArchive::SerializeOptionalPod(Ctx, {p}); // [opt pod]"
     if strat == "selected_union":
         names = [mm.name for mm in struct.members]
         if member.selector not in names:
@@ -469,13 +508,13 @@ def emit_member(struct, member, reg):
         return (f"\tSerializeUnion(Ctx, {v}, (uint32_t)V.{member.selector});"
                 f" // [selected union: discriminator={member.selector}]")
     if strat == "skip_array":
-        return (f"\tVulkanArchive::SerializeSkippedArray(Ctx, {v}, \"{struct.name}."
+        return (f"\tVulkanArchive::SerializeSkippedArray(Ctx, {p}, \"{struct.name}."
                 f"{member.name}: non-null value dropped on save (member is never "
                 f"serialized)\"); // [skip_array: non-evaluable len]")
     if strat == "latexmath_array":
         count = _altlen_to_cpp(member.altlen, struct)
         helper = "SerializeStructArray" if is_struct(member.type, reg) else "SerializePodArray"
-        return (f"\tVulkanArchive::{helper}(Ctx, {v}, (uint32_t)({count}));"
+        return (f"\tVulkanArchive::{helper}(Ctx, {p}, (uint32_t)({count}));"
                 f" // [latexmath array: altlen={member.altlen}]")
     raise GenError(f"no emitter for strategy '{strat}' ({struct.name}.{member.name})")
 

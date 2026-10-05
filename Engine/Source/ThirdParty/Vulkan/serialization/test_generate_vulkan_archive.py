@@ -265,6 +265,20 @@ class TestEmit(unittest.TestCase):
         with self.assertRaises(gen.GenError):
             gen.classify(s, s.members[0], self.reg)
 
+    def test_non_const_pointer_member_is_cast(self):
+        # Returned-only structs declare non-const pointer arrays (e.g.
+        # VkPhysicalDeviceVulkan14Properties.pCopySrcLayouts); they are cast to bind to the
+        # `const T*&` helpers, while const pointer members are passed as-is.
+        s = gen.Struct("VkProps", "struct", [], None, [
+            gen.Member("copySrcLayoutCount", "uint32_t", 0, False, None, None, True, None),
+            gen.Member("pCopySrcLayouts", "VkImageLayout", 1, False, None, "copySrcLayoutCount",
+                       True, None)])
+        self.reg.structs["VkProps"] = s
+        self.assertEqual(gen.classify(s, s.members[1], self.reg), "pod_array")
+        out = gen.emit_member(s, s.members[1], self.reg)
+        self.assertIn("SerializePodArray(Ctx, const_cast<const VkImageLayout*&>(V.pCopySrcLayouts), "
+                      "V.copySrcLayoutCount)", out)
+
 UNION_FIXTURE = """<registry>
   <types>
     <type category="struct" name="VkArm">
@@ -362,6 +376,13 @@ class TestEndToEnd(unittest.TestCase):
         self.assertIn("VkPipelineColorBlendStateCreateInfo& V)", header)
         # The FSR pNext node from the allowlist must be wired into the dispatch.
         self.assertIn("VK_STRUCTURE_TYPE_PIPELINE_FRAGMENT_SHADING_RATE_STATE_CREATE_INFO_KHR", header)
+        # The core Vulkan 1.1-1.4 feature/property structures (what r.Vulkan.UseCoreStructs
+        # chains onto VkDeviceCreateInfo / VkPhysicalDeviceProperties2) are serializable and
+        # wired into the pNext dispatch.
+        self.assertIn("operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFeatures2& V)", header)
+        for version in ("1_1", "1_2", "1_3", "1_4"):
+            self.assertIn(f"VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_{version}_FEATURES", header)
+            self.assertIn(f"VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_{version}_PROPERTIES", header)
         # No silent gaps: generation must not raise.
         self.assertTrue(len(header) > 5000)
 

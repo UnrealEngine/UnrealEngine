@@ -15,6 +15,7 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkAttachmen
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkAttachmentReference2& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkAttachmentReferenceStencilLayout& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkComputePipelineCreateInfo& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkConformanceVersion& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkDescriptorMappingSourceConstantOffsetEXT& V);
 inline void SerializeUnion(FVulkanArchiveContext& Ctx, VkDescriptorMappingSourceDataEXT& V, uint32_t Selector);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkDescriptorMappingSourceHeapDataEXT& V);
@@ -29,6 +30,7 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkDescripto
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkDescriptorSetLayoutCreateInfo& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkDeviceCreateInfo& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkDeviceDiagnosticsConfigCreateInfoNV& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkDevicePipelineBinaryInternalCacheControlKHR& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkDeviceQueueCreateInfo& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkExtent2D& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkFragmentShadingRateAttachmentInfoKHR& V);
@@ -56,9 +58,11 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalD
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceExtendedDynamicStateFeaturesEXT& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFaultFeaturesEXT& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFeatures& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFeatures2& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFragmentDensityMap2FeaturesEXT& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFragmentDensityMapFeaturesEXT& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFragmentShadingRateFeaturesKHR& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceHostImageCopyFeatures& V);
@@ -74,7 +78,10 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalD
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceMeshShaderFeaturesEXT& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceMultiviewFeatures& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDevicePipelineBinaryFeaturesKHR& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDevicePipelineCreationCacheControlFeatures& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDevicePresentId2FeaturesKHR& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDevicePresentTimingFeaturesEXT& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceProperties& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceProperties2& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceRayQueryFeaturesKHR& V);
@@ -95,8 +102,17 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalD
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceSparseProperties& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceSubgroupSizeControlFeatures& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceSynchronization2Features& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceTextureCompressionASTCHDRFeatures& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceTimelineSemaphoreFeatures& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan11Features& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan11Properties& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan12Features& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan12Properties& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan13Features& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan13Properties& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan14Features& V);
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan14Properties& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPipelineColorBlendAttachmentState& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPipelineColorBlendStateCreateInfo& V);
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPipelineCreateFlags2CreateInfo& V);
@@ -158,6 +174,7 @@ inline bool IsAllowedPNext(VkStructureType SType)
 	case VK_STRUCTURE_TYPE_MUTABLE_DESCRIPTOR_TYPE_CREATE_INFO_EXT: return true;
 	case VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT: return true;
 	case VK_STRUCTURE_TYPE_DEVICE_DIAGNOSTICS_CONFIG_CREATE_INFO_NV: return true;
+	case VK_STRUCTURE_TYPE_DEVICE_PIPELINE_BINARY_INTERNAL_CACHE_CONTROL_KHR: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ADDRESS_BINDING_REPORT_FEATURES_EXT: return true;
@@ -178,6 +195,7 @@ inline bool IsAllowedPNext(VkStructureType SType)
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_2_FEATURES_EXT: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_FEATURES_EXT: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_IMAGE_COPY_FEATURES: return true;
@@ -192,7 +210,10 @@ inline bool IsAllowedPNext(VkStructureType SType)
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_CREATION_CACHE_CONTROL_FEATURES: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_LINEAR_SWEPT_SPHERES_FEATURES_NV: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR: return true;
@@ -210,8 +231,18 @@ inline bool IsAllowedPNext(VkStructureType SType)
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_UNTYPED_POINTERS_FEATURES_KHR: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TEXTURE_COMPRESSION_ASTC_HDR_FEATURES: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES: return true;
 	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES: return true;
+	case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_PROPERTIES: return true;
 	default: return false;
 	}
 }
@@ -251,6 +282,7 @@ inline void SerializePNextChain(FVulkanArchiveContext& Ctx, const void*& pNext)
 		case VK_STRUCTURE_TYPE_MUTABLE_DESCRIPTOR_TYPE_CREATE_INFO_EXT: { VkMutableDescriptorTypeCreateInfoEXT* Node = (VkMutableDescriptorTypeCreateInfoEXT*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT: { VkShaderDescriptorSetAndBindingMappingInfoEXT* Node = (VkShaderDescriptorSetAndBindingMappingInfoEXT*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_DEVICE_DIAGNOSTICS_CONFIG_CREATE_INFO_NV: { VkDeviceDiagnosticsConfigCreateInfoNV* Node = (VkDeviceDiagnosticsConfigCreateInfoNV*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_DEVICE_PIPELINE_BINARY_INTERNAL_CACHE_CONTROL_KHR: { VkDevicePipelineBinaryInternalCacheControlKHR* Node = (VkDevicePipelineBinaryInternalCacheControlKHR*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES: { VkPhysicalDevice16BitStorageFeatures* Node = (VkPhysicalDevice16BitStorageFeatures*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR: { VkPhysicalDeviceAccelerationStructureFeaturesKHR* Node = (VkPhysicalDeviceAccelerationStructureFeaturesKHR*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ADDRESS_BINDING_REPORT_FEATURES_EXT: { VkPhysicalDeviceAddressBindingReportFeaturesEXT* Node = (VkPhysicalDeviceAddressBindingReportFeaturesEXT*)Cur; Ctx << *Node; break; }
@@ -271,6 +303,7 @@ inline void SerializePNextChain(FVulkanArchiveContext& Ctx, const void*& pNext)
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_2_FEATURES_EXT: { VkPhysicalDeviceFragmentDensityMap2FeaturesEXT* Node = (VkPhysicalDeviceFragmentDensityMap2FeaturesEXT*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_FEATURES_EXT: { VkPhysicalDeviceFragmentDensityMapFeaturesEXT* Node = (VkPhysicalDeviceFragmentDensityMapFeaturesEXT*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR: { VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR* Node = (VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT: { VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT* Node = (VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR: { VkPhysicalDeviceFragmentShadingRateFeaturesKHR* Node = (VkPhysicalDeviceFragmentShadingRateFeaturesKHR*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT: { VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT* Node = (VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_IMAGE_COPY_FEATURES: { VkPhysicalDeviceHostImageCopyFeatures* Node = (VkPhysicalDeviceHostImageCopyFeatures*)Cur; Ctx << *Node; break; }
@@ -285,7 +318,10 @@ inline void SerializePNextChain(FVulkanArchiveContext& Ctx, const void*& pNext)
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT: { VkPhysicalDeviceMeshShaderFeaturesEXT* Node = (VkPhysicalDeviceMeshShaderFeaturesEXT*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES: { VkPhysicalDeviceMultiviewFeatures* Node = (VkPhysicalDeviceMultiviewFeatures*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT: { VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT* Node = (VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR: { VkPhysicalDevicePipelineBinaryFeaturesKHR* Node = (VkPhysicalDevicePipelineBinaryFeaturesKHR*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_CREATION_CACHE_CONTROL_FEATURES: { VkPhysicalDevicePipelineCreationCacheControlFeatures* Node = (VkPhysicalDevicePipelineCreationCacheControlFeatures*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR: { VkPhysicalDevicePresentId2FeaturesKHR* Node = (VkPhysicalDevicePresentId2FeaturesKHR*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT: { VkPhysicalDevicePresentTimingFeaturesEXT* Node = (VkPhysicalDevicePresentTimingFeaturesEXT*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR: { VkPhysicalDeviceRayQueryFeaturesKHR* Node = (VkPhysicalDeviceRayQueryFeaturesKHR*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_LINEAR_SWEPT_SPHERES_FEATURES_NV: { VkPhysicalDeviceRayTracingLinearSweptSpheresFeaturesNV* Node = (VkPhysicalDeviceRayTracingLinearSweptSpheresFeaturesNV*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR: { VkPhysicalDeviceRayTracingPipelineFeaturesKHR* Node = (VkPhysicalDeviceRayTracingPipelineFeaturesKHR*)Cur; Ctx << *Node; break; }
@@ -303,8 +339,18 @@ inline void SerializePNextChain(FVulkanArchiveContext& Ctx, const void*& pNext)
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_UNTYPED_POINTERS_FEATURES_KHR: { VkPhysicalDeviceShaderUntypedPointersFeaturesKHR* Node = (VkPhysicalDeviceShaderUntypedPointersFeaturesKHR*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES: { VkPhysicalDeviceSubgroupSizeControlFeatures* Node = (VkPhysicalDeviceSubgroupSizeControlFeatures*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES: { VkPhysicalDeviceSynchronization2Features* Node = (VkPhysicalDeviceSynchronization2Features*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TEXTURE_COMPRESSION_ASTC_HDR_FEATURES: { VkPhysicalDeviceTextureCompressionASTCHDRFeatures* Node = (VkPhysicalDeviceTextureCompressionASTCHDRFeatures*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES: { VkPhysicalDeviceTimelineSemaphoreFeatures* Node = (VkPhysicalDeviceTimelineSemaphoreFeatures*)Cur; Ctx << *Node; break; }
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT: { VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT* Node = (VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2: { VkPhysicalDeviceFeatures2* Node = (VkPhysicalDeviceFeatures2*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES: { VkPhysicalDeviceVulkan11Features* Node = (VkPhysicalDeviceVulkan11Features*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: { VkPhysicalDeviceVulkan12Features* Node = (VkPhysicalDeviceVulkan12Features*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES: { VkPhysicalDeviceVulkan13Features* Node = (VkPhysicalDeviceVulkan13Features*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES: { VkPhysicalDeviceVulkan14Features* Node = (VkPhysicalDeviceVulkan14Features*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES: { VkPhysicalDeviceVulkan11Properties* Node = (VkPhysicalDeviceVulkan11Properties*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES: { VkPhysicalDeviceVulkan12Properties* Node = (VkPhysicalDeviceVulkan12Properties*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES: { VkPhysicalDeviceVulkan13Properties* Node = (VkPhysicalDeviceVulkan13Properties*)Cur; Ctx << *Node; break; }
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_PROPERTIES: { VkPhysicalDeviceVulkan14Properties* Node = (VkPhysicalDeviceVulkan14Properties*)Cur; Ctx << *Node; break; }
 		default: break; // Tag == 0: end of chain
 		}
 	}
@@ -447,6 +493,14 @@ inline void SerializePNextChain(FVulkanArchiveContext& Ctx, const void*& pNext)
 		{
 			VkDeviceDiagnosticsConfigCreateInfoNV* Node = Ctx.Alloc<VkDeviceDiagnosticsConfigCreateInfoNV>();
 			Node->sType = VK_STRUCTURE_TYPE_DEVICE_DIAGNOSTICS_CONFIG_CREATE_INFO_NV;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_DEVICE_PIPELINE_BINARY_INTERNAL_CACHE_CONTROL_KHR:
+		{
+			VkDevicePipelineBinaryInternalCacheControlKHR* Node = Ctx.Alloc<VkDevicePipelineBinaryInternalCacheControlKHR>();
+			Node->sType = VK_STRUCTURE_TYPE_DEVICE_PIPELINE_BINARY_INTERNAL_CACHE_CONTROL_KHR;
 			Ctx << *Node;
 			pNext = Node;
 			break;
@@ -611,6 +665,14 @@ inline void SerializePNextChain(FVulkanArchiveContext& Ctx, const void*& pNext)
 			pNext = Node;
 			break;
 		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT:
+		{
+			VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT* Node = Ctx.Alloc<VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR:
 		{
 			VkPhysicalDeviceFragmentShadingRateFeaturesKHR* Node = Ctx.Alloc<VkPhysicalDeviceFragmentShadingRateFeaturesKHR>();
@@ -723,10 +785,34 @@ inline void SerializePNextChain(FVulkanArchiveContext& Ctx, const void*& pNext)
 			pNext = Node;
 			break;
 		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR:
+		{
+			VkPhysicalDevicePipelineBinaryFeaturesKHR* Node = Ctx.Alloc<VkPhysicalDevicePipelineBinaryFeaturesKHR>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_CREATION_CACHE_CONTROL_FEATURES:
 		{
 			VkPhysicalDevicePipelineCreationCacheControlFeatures* Node = Ctx.Alloc<VkPhysicalDevicePipelineCreationCacheControlFeatures>();
 			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_CREATION_CACHE_CONTROL_FEATURES;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR:
+		{
+			VkPhysicalDevicePresentId2FeaturesKHR* Node = Ctx.Alloc<VkPhysicalDevicePresentId2FeaturesKHR>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT:
+		{
+			VkPhysicalDevicePresentTimingFeaturesEXT* Node = Ctx.Alloc<VkPhysicalDevicePresentTimingFeaturesEXT>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT;
 			Ctx << *Node;
 			pNext = Node;
 			break;
@@ -867,6 +953,14 @@ inline void SerializePNextChain(FVulkanArchiveContext& Ctx, const void*& pNext)
 			pNext = Node;
 			break;
 		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TEXTURE_COMPRESSION_ASTC_HDR_FEATURES:
+		{
+			VkPhysicalDeviceTextureCompressionASTCHDRFeatures* Node = Ctx.Alloc<VkPhysicalDeviceTextureCompressionASTCHDRFeatures>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TEXTURE_COMPRESSION_ASTC_HDR_FEATURES;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES:
 		{
 			VkPhysicalDeviceTimelineSemaphoreFeatures* Node = Ctx.Alloc<VkPhysicalDeviceTimelineSemaphoreFeatures>();
@@ -879,6 +973,78 @@ inline void SerializePNextChain(FVulkanArchiveContext& Ctx, const void*& pNext)
 		{
 			VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT* Node = Ctx.Alloc<VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT>();
 			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2:
+		{
+			VkPhysicalDeviceFeatures2* Node = Ctx.Alloc<VkPhysicalDeviceFeatures2>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES:
+		{
+			VkPhysicalDeviceVulkan11Features* Node = Ctx.Alloc<VkPhysicalDeviceVulkan11Features>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES:
+		{
+			VkPhysicalDeviceVulkan12Features* Node = Ctx.Alloc<VkPhysicalDeviceVulkan12Features>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES:
+		{
+			VkPhysicalDeviceVulkan13Features* Node = Ctx.Alloc<VkPhysicalDeviceVulkan13Features>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES:
+		{
+			VkPhysicalDeviceVulkan14Features* Node = Ctx.Alloc<VkPhysicalDeviceVulkan14Features>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES:
+		{
+			VkPhysicalDeviceVulkan11Properties* Node = Ctx.Alloc<VkPhysicalDeviceVulkan11Properties>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES:
+		{
+			VkPhysicalDeviceVulkan12Properties* Node = Ctx.Alloc<VkPhysicalDeviceVulkan12Properties>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES:
+		{
+			VkPhysicalDeviceVulkan13Properties* Node = Ctx.Alloc<VkPhysicalDeviceVulkan13Properties>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES;
+			Ctx << *Node;
+			pNext = Node;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_PROPERTIES:
+		{
+			VkPhysicalDeviceVulkan14Properties* Node = Ctx.Alloc<VkPhysicalDeviceVulkan14Properties>();
+			Node->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_PROPERTIES;
 			Ctx << *Node;
 			pNext = Node;
 			break;
@@ -1001,6 +1167,15 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkComputePi
 	if (Ctx.IsLoading()) { V.layout = VK_NULL_HANDLE; } // [handle skip]
 	if (Ctx.IsLoading()) { V.basePipelineHandle = VK_NULL_HANDLE; } // [handle skip]
 	Ctx.SerializePod(V.basePipelineIndex); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkConformanceVersion& V)
+{
+	Ctx.SerializePod(V.major); // [pod]
+	Ctx.SerializePod(V.minor); // [pod]
+	Ctx.SerializePod(V.subminor); // [pod]
+	Ctx.SerializePod(V.patch); // [pod]
 	return Ctx;
 }
 
@@ -1182,6 +1357,15 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkDeviceDia
 	if (V.sType != VK_STRUCTURE_TYPE_DEVICE_DIAGNOSTICS_CONFIG_CREATE_INFO_NV) { Ctx.LogError("VkDeviceDiagnosticsConfigCreateInfoNV: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
 	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
 	Ctx.SerializePod(V.flags); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkDevicePipelineBinaryInternalCacheControlKHR& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_DEVICE_PIPELINE_BINARY_INTERNAL_CACHE_CONTROL_KHR) { Ctx.LogError("VkDevicePipelineBinaryInternalCacheControlKHR: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.disableInternalCache); // [pod]
 	return Ctx;
 }
 
@@ -1566,6 +1750,15 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalD
 	return Ctx;
 }
 
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFeatures2& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2) { Ctx.LogError("VkPhysicalDeviceFeatures2: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx << V.features; // [struct value]
+	return Ctx;
+}
+
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFragmentDensityMap2FeaturesEXT& V)
 {
 	Ctx.SerializePod(V.sType); // [stype]
@@ -1592,6 +1785,17 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalD
 	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR) { Ctx.LogError("VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
 	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
 	Ctx.SerializePod(V.fragmentShaderBarycentric); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT) { Ctx.LogError("VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.fragmentShaderSampleInterlock); // [pod]
+	Ctx.SerializePod(V.fragmentShaderPixelInterlock); // [pod]
+	Ctx.SerializePod(V.fragmentShaderShadingRateInterlock); // [pod]
 	return Ctx;
 }
 
@@ -1840,12 +2044,41 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalD
 	return Ctx;
 }
 
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDevicePipelineBinaryFeaturesKHR& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR) { Ctx.LogError("VkPhysicalDevicePipelineBinaryFeaturesKHR: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.pipelineBinaries); // [pod]
+	return Ctx;
+}
+
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDevicePipelineCreationCacheControlFeatures& V)
 {
 	Ctx.SerializePod(V.sType); // [stype]
 	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_CREATION_CACHE_CONTROL_FEATURES) { Ctx.LogError("VkPhysicalDevicePipelineCreationCacheControlFeatures: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
 	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
 	Ctx.SerializePod(V.pipelineCreationCacheControl); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDevicePresentId2FeaturesKHR& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR) { Ctx.LogError("VkPhysicalDevicePresentId2FeaturesKHR: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.presentId2); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDevicePresentTimingFeaturesEXT& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT) { Ctx.LogError("VkPhysicalDevicePresentTimingFeaturesEXT: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.presentTiming); // [pod]
+	Ctx.SerializePod(V.presentAtAbsoluteTime); // [pod]
+	Ctx.SerializePod(V.presentAtRelativeTime); // [pod]
 	return Ctx;
 }
 
@@ -2046,6 +2279,15 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalD
 	return Ctx;
 }
 
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceTextureCompressionASTCHDRFeatures& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TEXTURE_COMPRESSION_ASTC_HDR_FEATURES) { Ctx.LogError("VkPhysicalDeviceTextureCompressionASTCHDRFeatures: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.textureCompressionASTC_HDR); // [pod]
+	return Ctx;
+}
+
 inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceTimelineSemaphoreFeatures& V)
 {
 	Ctx.SerializePod(V.sType); // [stype]
@@ -2061,6 +2303,302 @@ inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalD
 	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT) { Ctx.LogError("VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
 	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
 	Ctx.SerializePod(V.vertexInputDynamicState); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan11Features& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES) { Ctx.LogError("VkPhysicalDeviceVulkan11Features: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.storageBuffer16BitAccess); // [pod]
+	Ctx.SerializePod(V.uniformAndStorageBuffer16BitAccess); // [pod]
+	Ctx.SerializePod(V.storagePushConstant16); // [pod]
+	Ctx.SerializePod(V.storageInputOutput16); // [pod]
+	Ctx.SerializePod(V.multiview); // [pod]
+	Ctx.SerializePod(V.multiviewGeometryShader); // [pod]
+	Ctx.SerializePod(V.multiviewTessellationShader); // [pod]
+	Ctx.SerializePod(V.variablePointersStorageBuffer); // [pod]
+	Ctx.SerializePod(V.variablePointers); // [pod]
+	Ctx.SerializePod(V.protectedMemory); // [pod]
+	Ctx.SerializePod(V.samplerYcbcrConversion); // [pod]
+	Ctx.SerializePod(V.shaderDrawParameters); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan11Properties& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES) { Ctx.LogError("VkPhysicalDeviceVulkan11Properties: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializeBytes(&V.deviceUUID[0], sizeof(V.deviceUUID)); // [fixed pod]
+	Ctx.SerializeBytes(&V.driverUUID[0], sizeof(V.driverUUID)); // [fixed pod]
+	Ctx.SerializeBytes(&V.deviceLUID[0], sizeof(V.deviceLUID)); // [fixed pod]
+	Ctx.SerializePod(V.deviceNodeMask); // [pod]
+	Ctx.SerializePod(V.deviceLUIDValid); // [pod]
+	Ctx.SerializePod(V.subgroupSize); // [pod]
+	Ctx.SerializePod(V.subgroupSupportedStages); // [pod]
+	Ctx.SerializePod(V.subgroupSupportedOperations); // [pod]
+	Ctx.SerializePod(V.subgroupQuadOperationsInAllStages); // [pod]
+	Ctx.SerializePod(V.pointClippingBehavior); // [pod]
+	Ctx.SerializePod(V.maxMultiviewViewCount); // [pod]
+	Ctx.SerializePod(V.maxMultiviewInstanceIndex); // [pod]
+	Ctx.SerializePod(V.protectedNoFault); // [pod]
+	Ctx.SerializePod(V.maxPerSetDescriptors); // [pod]
+	Ctx.SerializePod(V.maxMemoryAllocationSize); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan12Features& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) { Ctx.LogError("VkPhysicalDeviceVulkan12Features: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.samplerMirrorClampToEdge); // [pod]
+	Ctx.SerializePod(V.drawIndirectCount); // [pod]
+	Ctx.SerializePod(V.storageBuffer8BitAccess); // [pod]
+	Ctx.SerializePod(V.uniformAndStorageBuffer8BitAccess); // [pod]
+	Ctx.SerializePod(V.storagePushConstant8); // [pod]
+	Ctx.SerializePod(V.shaderBufferInt64Atomics); // [pod]
+	Ctx.SerializePod(V.shaderSharedInt64Atomics); // [pod]
+	Ctx.SerializePod(V.shaderFloat16); // [pod]
+	Ctx.SerializePod(V.shaderInt8); // [pod]
+	Ctx.SerializePod(V.descriptorIndexing); // [pod]
+	Ctx.SerializePod(V.shaderInputAttachmentArrayDynamicIndexing); // [pod]
+	Ctx.SerializePod(V.shaderUniformTexelBufferArrayDynamicIndexing); // [pod]
+	Ctx.SerializePod(V.shaderStorageTexelBufferArrayDynamicIndexing); // [pod]
+	Ctx.SerializePod(V.shaderUniformBufferArrayNonUniformIndexing); // [pod]
+	Ctx.SerializePod(V.shaderSampledImageArrayNonUniformIndexing); // [pod]
+	Ctx.SerializePod(V.shaderStorageBufferArrayNonUniformIndexing); // [pod]
+	Ctx.SerializePod(V.shaderStorageImageArrayNonUniformIndexing); // [pod]
+	Ctx.SerializePod(V.shaderInputAttachmentArrayNonUniformIndexing); // [pod]
+	Ctx.SerializePod(V.shaderUniformTexelBufferArrayNonUniformIndexing); // [pod]
+	Ctx.SerializePod(V.shaderStorageTexelBufferArrayNonUniformIndexing); // [pod]
+	Ctx.SerializePod(V.descriptorBindingUniformBufferUpdateAfterBind); // [pod]
+	Ctx.SerializePod(V.descriptorBindingSampledImageUpdateAfterBind); // [pod]
+	Ctx.SerializePod(V.descriptorBindingStorageImageUpdateAfterBind); // [pod]
+	Ctx.SerializePod(V.descriptorBindingStorageBufferUpdateAfterBind); // [pod]
+	Ctx.SerializePod(V.descriptorBindingUniformTexelBufferUpdateAfterBind); // [pod]
+	Ctx.SerializePod(V.descriptorBindingStorageTexelBufferUpdateAfterBind); // [pod]
+	Ctx.SerializePod(V.descriptorBindingUpdateUnusedWhilePending); // [pod]
+	Ctx.SerializePod(V.descriptorBindingPartiallyBound); // [pod]
+	Ctx.SerializePod(V.descriptorBindingVariableDescriptorCount); // [pod]
+	Ctx.SerializePod(V.runtimeDescriptorArray); // [pod]
+	Ctx.SerializePod(V.samplerFilterMinmax); // [pod]
+	Ctx.SerializePod(V.scalarBlockLayout); // [pod]
+	Ctx.SerializePod(V.imagelessFramebuffer); // [pod]
+	Ctx.SerializePod(V.uniformBufferStandardLayout); // [pod]
+	Ctx.SerializePod(V.shaderSubgroupExtendedTypes); // [pod]
+	Ctx.SerializePod(V.separateDepthStencilLayouts); // [pod]
+	Ctx.SerializePod(V.hostQueryReset); // [pod]
+	Ctx.SerializePod(V.timelineSemaphore); // [pod]
+	Ctx.SerializePod(V.bufferDeviceAddress); // [pod]
+	Ctx.SerializePod(V.bufferDeviceAddressCaptureReplay); // [pod]
+	Ctx.SerializePod(V.bufferDeviceAddressMultiDevice); // [pod]
+	Ctx.SerializePod(V.vulkanMemoryModel); // [pod]
+	Ctx.SerializePod(V.vulkanMemoryModelDeviceScope); // [pod]
+	Ctx.SerializePod(V.vulkanMemoryModelAvailabilityVisibilityChains); // [pod]
+	Ctx.SerializePod(V.shaderOutputViewportIndex); // [pod]
+	Ctx.SerializePod(V.shaderOutputLayer); // [pod]
+	Ctx.SerializePod(V.subgroupBroadcastDynamicId); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan12Properties& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES) { Ctx.LogError("VkPhysicalDeviceVulkan12Properties: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.driverID); // [pod]
+	Ctx.SerializeBytes(&V.driverName[0], sizeof(V.driverName)); // [fixed pod]
+	Ctx.SerializeBytes(&V.driverInfo[0], sizeof(V.driverInfo)); // [fixed pod]
+	Ctx << V.conformanceVersion; // [struct value]
+	Ctx.SerializePod(V.denormBehaviorIndependence); // [pod]
+	Ctx.SerializePod(V.roundingModeIndependence); // [pod]
+	Ctx.SerializePod(V.shaderSignedZeroInfNanPreserveFloat16); // [pod]
+	Ctx.SerializePod(V.shaderSignedZeroInfNanPreserveFloat32); // [pod]
+	Ctx.SerializePod(V.shaderSignedZeroInfNanPreserveFloat64); // [pod]
+	Ctx.SerializePod(V.shaderDenormPreserveFloat16); // [pod]
+	Ctx.SerializePod(V.shaderDenormPreserveFloat32); // [pod]
+	Ctx.SerializePod(V.shaderDenormPreserveFloat64); // [pod]
+	Ctx.SerializePod(V.shaderDenormFlushToZeroFloat16); // [pod]
+	Ctx.SerializePod(V.shaderDenormFlushToZeroFloat32); // [pod]
+	Ctx.SerializePod(V.shaderDenormFlushToZeroFloat64); // [pod]
+	Ctx.SerializePod(V.shaderRoundingModeRTEFloat16); // [pod]
+	Ctx.SerializePod(V.shaderRoundingModeRTEFloat32); // [pod]
+	Ctx.SerializePod(V.shaderRoundingModeRTEFloat64); // [pod]
+	Ctx.SerializePod(V.shaderRoundingModeRTZFloat16); // [pod]
+	Ctx.SerializePod(V.shaderRoundingModeRTZFloat32); // [pod]
+	Ctx.SerializePod(V.shaderRoundingModeRTZFloat64); // [pod]
+	Ctx.SerializePod(V.maxUpdateAfterBindDescriptorsInAllPools); // [pod]
+	Ctx.SerializePod(V.shaderUniformBufferArrayNonUniformIndexingNative); // [pod]
+	Ctx.SerializePod(V.shaderSampledImageArrayNonUniformIndexingNative); // [pod]
+	Ctx.SerializePod(V.shaderStorageBufferArrayNonUniformIndexingNative); // [pod]
+	Ctx.SerializePod(V.shaderStorageImageArrayNonUniformIndexingNative); // [pod]
+	Ctx.SerializePod(V.shaderInputAttachmentArrayNonUniformIndexingNative); // [pod]
+	Ctx.SerializePod(V.robustBufferAccessUpdateAfterBind); // [pod]
+	Ctx.SerializePod(V.quadDivergentImplicitLod); // [pod]
+	Ctx.SerializePod(V.maxPerStageDescriptorUpdateAfterBindSamplers); // [pod]
+	Ctx.SerializePod(V.maxPerStageDescriptorUpdateAfterBindUniformBuffers); // [pod]
+	Ctx.SerializePod(V.maxPerStageDescriptorUpdateAfterBindStorageBuffers); // [pod]
+	Ctx.SerializePod(V.maxPerStageDescriptorUpdateAfterBindSampledImages); // [pod]
+	Ctx.SerializePod(V.maxPerStageDescriptorUpdateAfterBindStorageImages); // [pod]
+	Ctx.SerializePod(V.maxPerStageDescriptorUpdateAfterBindInputAttachments); // [pod]
+	Ctx.SerializePod(V.maxPerStageUpdateAfterBindResources); // [pod]
+	Ctx.SerializePod(V.maxDescriptorSetUpdateAfterBindSamplers); // [pod]
+	Ctx.SerializePod(V.maxDescriptorSetUpdateAfterBindUniformBuffers); // [pod]
+	Ctx.SerializePod(V.maxDescriptorSetUpdateAfterBindUniformBuffersDynamic); // [pod]
+	Ctx.SerializePod(V.maxDescriptorSetUpdateAfterBindStorageBuffers); // [pod]
+	Ctx.SerializePod(V.maxDescriptorSetUpdateAfterBindStorageBuffersDynamic); // [pod]
+	Ctx.SerializePod(V.maxDescriptorSetUpdateAfterBindSampledImages); // [pod]
+	Ctx.SerializePod(V.maxDescriptorSetUpdateAfterBindStorageImages); // [pod]
+	Ctx.SerializePod(V.maxDescriptorSetUpdateAfterBindInputAttachments); // [pod]
+	Ctx.SerializePod(V.supportedDepthResolveModes); // [pod]
+	Ctx.SerializePod(V.supportedStencilResolveModes); // [pod]
+	Ctx.SerializePod(V.independentResolveNone); // [pod]
+	Ctx.SerializePod(V.independentResolve); // [pod]
+	Ctx.SerializePod(V.filterMinmaxSingleComponentFormats); // [pod]
+	Ctx.SerializePod(V.filterMinmaxImageComponentMapping); // [pod]
+	Ctx.SerializePod(V.maxTimelineSemaphoreValueDifference); // [pod]
+	Ctx.SerializePod(V.framebufferIntegerColorSampleCounts); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan13Features& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES) { Ctx.LogError("VkPhysicalDeviceVulkan13Features: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.robustImageAccess); // [pod]
+	Ctx.SerializePod(V.inlineUniformBlock); // [pod]
+	Ctx.SerializePod(V.descriptorBindingInlineUniformBlockUpdateAfterBind); // [pod]
+	Ctx.SerializePod(V.pipelineCreationCacheControl); // [pod]
+	Ctx.SerializePod(V.privateData); // [pod]
+	Ctx.SerializePod(V.shaderDemoteToHelperInvocation); // [pod]
+	Ctx.SerializePod(V.shaderTerminateInvocation); // [pod]
+	Ctx.SerializePod(V.subgroupSizeControl); // [pod]
+	Ctx.SerializePod(V.computeFullSubgroups); // [pod]
+	Ctx.SerializePod(V.synchronization2); // [pod]
+	Ctx.SerializePod(V.textureCompressionASTC_HDR); // [pod]
+	Ctx.SerializePod(V.shaderZeroInitializeWorkgroupMemory); // [pod]
+	Ctx.SerializePod(V.dynamicRendering); // [pod]
+	Ctx.SerializePod(V.shaderIntegerDotProduct); // [pod]
+	Ctx.SerializePod(V.maintenance4); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan13Properties& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES) { Ctx.LogError("VkPhysicalDeviceVulkan13Properties: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.minSubgroupSize); // [pod]
+	Ctx.SerializePod(V.maxSubgroupSize); // [pod]
+	Ctx.SerializePod(V.maxComputeWorkgroupSubgroups); // [pod]
+	Ctx.SerializePod(V.requiredSubgroupSizeStages); // [pod]
+	Ctx.SerializePod(V.maxInlineUniformBlockSize); // [pod]
+	Ctx.SerializePod(V.maxPerStageDescriptorInlineUniformBlocks); // [pod]
+	Ctx.SerializePod(V.maxPerStageDescriptorUpdateAfterBindInlineUniformBlocks); // [pod]
+	Ctx.SerializePod(V.maxDescriptorSetInlineUniformBlocks); // [pod]
+	Ctx.SerializePod(V.maxDescriptorSetUpdateAfterBindInlineUniformBlocks); // [pod]
+	Ctx.SerializePod(V.maxInlineUniformTotalSize); // [pod]
+	Ctx.SerializePod(V.integerDotProduct8BitUnsignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct8BitSignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct8BitMixedSignednessAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct4x8BitPackedUnsignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct4x8BitPackedSignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct4x8BitPackedMixedSignednessAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct16BitUnsignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct16BitSignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct16BitMixedSignednessAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct32BitUnsignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct32BitSignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct32BitMixedSignednessAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct64BitUnsignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct64BitSignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProduct64BitMixedSignednessAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating8BitUnsignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating8BitSignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating8BitMixedSignednessAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating4x8BitPackedUnsignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating4x8BitPackedSignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating4x8BitPackedMixedSignednessAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating16BitUnsignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating16BitSignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating16BitMixedSignednessAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating32BitUnsignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating32BitSignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating32BitMixedSignednessAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating64BitUnsignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating64BitSignedAccelerated); // [pod]
+	Ctx.SerializePod(V.integerDotProductAccumulatingSaturating64BitMixedSignednessAccelerated); // [pod]
+	Ctx.SerializePod(V.storageTexelBufferOffsetAlignmentBytes); // [pod]
+	Ctx.SerializePod(V.storageTexelBufferOffsetSingleTexelAlignment); // [pod]
+	Ctx.SerializePod(V.uniformTexelBufferOffsetAlignmentBytes); // [pod]
+	Ctx.SerializePod(V.uniformTexelBufferOffsetSingleTexelAlignment); // [pod]
+	Ctx.SerializePod(V.maxBufferSize); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan14Features& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES) { Ctx.LogError("VkPhysicalDeviceVulkan14Features: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.globalPriorityQuery); // [pod]
+	Ctx.SerializePod(V.shaderSubgroupRotate); // [pod]
+	Ctx.SerializePod(V.shaderSubgroupRotateClustered); // [pod]
+	Ctx.SerializePod(V.shaderFloatControls2); // [pod]
+	Ctx.SerializePod(V.shaderExpectAssume); // [pod]
+	Ctx.SerializePod(V.rectangularLines); // [pod]
+	Ctx.SerializePod(V.bresenhamLines); // [pod]
+	Ctx.SerializePod(V.smoothLines); // [pod]
+	Ctx.SerializePod(V.stippledRectangularLines); // [pod]
+	Ctx.SerializePod(V.stippledBresenhamLines); // [pod]
+	Ctx.SerializePod(V.stippledSmoothLines); // [pod]
+	Ctx.SerializePod(V.vertexAttributeInstanceRateDivisor); // [pod]
+	Ctx.SerializePod(V.vertexAttributeInstanceRateZeroDivisor); // [pod]
+	Ctx.SerializePod(V.indexTypeUint8); // [pod]
+	Ctx.SerializePod(V.dynamicRenderingLocalRead); // [pod]
+	Ctx.SerializePod(V.maintenance5); // [pod]
+	Ctx.SerializePod(V.maintenance6); // [pod]
+	Ctx.SerializePod(V.pipelineProtectedAccess); // [pod]
+	Ctx.SerializePod(V.pipelineRobustness); // [pod]
+	Ctx.SerializePod(V.hostImageCopy); // [pod]
+	Ctx.SerializePod(V.pushDescriptor); // [pod]
+	return Ctx;
+}
+
+inline FVulkanArchiveContext& operator<<(FVulkanArchiveContext& Ctx, VkPhysicalDeviceVulkan14Properties& V)
+{
+	Ctx.SerializePod(V.sType); // [stype]
+	if (V.sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_PROPERTIES) { Ctx.LogError("VkPhysicalDeviceVulkan14Properties: unexpected sType (unset by caller on save, or corrupt/desynced stream on load)"); }
+	VulkanArchive::SerializePNextChain(Ctx, V.pNext); // [pnext]
+	Ctx.SerializePod(V.lineSubPixelPrecisionBits); // [pod]
+	Ctx.SerializePod(V.maxVertexAttribDivisor); // [pod]
+	Ctx.SerializePod(V.supportsNonZeroFirstInstance); // [pod]
+	Ctx.SerializePod(V.maxPushDescriptors); // [pod]
+	Ctx.SerializePod(V.dynamicRenderingLocalReadDepthStencilAttachments); // [pod]
+	Ctx.SerializePod(V.dynamicRenderingLocalReadMultisampledAttachments); // [pod]
+	Ctx.SerializePod(V.earlyFragmentMultisampleCoverageAfterSampleCounting); // [pod]
+	Ctx.SerializePod(V.earlyFragmentSampleMaskTestBeforeSampleCounting); // [pod]
+	Ctx.SerializePod(V.depthStencilSwizzleOneSupport); // [pod]
+	Ctx.SerializePod(V.polygonModePointSize); // [pod]
+	Ctx.SerializePod(V.nonStrictSinglePixelWideLinesUseParallelogram); // [pod]
+	Ctx.SerializePod(V.nonStrictWideLinesUseParallelogram); // [pod]
+	Ctx.SerializePod(V.blockTexelViewCompatibleMultipleLayers); // [pod]
+	Ctx.SerializePod(V.maxCombinedImageSamplerDescriptorCount); // [pod]
+	Ctx.SerializePod(V.fragmentShadingRateClampCombinerInputs); // [pod]
+	Ctx.SerializePod(V.defaultRobustnessStorageBuffers); // [pod]
+	Ctx.SerializePod(V.defaultRobustnessUniformBuffers); // [pod]
+	Ctx.SerializePod(V.defaultRobustnessVertexInputs); // [pod]
+	Ctx.SerializePod(V.defaultRobustnessImages); // [pod]
+	Ctx.SerializePod(V.copySrcLayoutCount); // [pod]
+	VulkanArchive::SerializePodArray(Ctx, const_cast<const VkImageLayout*&>(V.pCopySrcLayouts), V.copySrcLayoutCount); // [pod array]
+	Ctx.SerializePod(V.copyDstLayoutCount); // [pod]
+	VulkanArchive::SerializePodArray(Ctx, const_cast<const VkImageLayout*&>(V.pCopyDstLayouts), V.copyDstLayoutCount); // [pod array]
+	Ctx.SerializeBytes(&V.optimalTilingLayoutUUID[0], sizeof(V.optimalTilingLayoutUUID)); // [fixed pod]
+	Ctx.SerializePod(V.identicalMemoryTypeRequirements); // [pod]
 	return Ctx;
 }
 

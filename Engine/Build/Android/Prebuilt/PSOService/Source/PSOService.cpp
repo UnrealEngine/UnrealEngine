@@ -237,7 +237,13 @@ public:
 			LOG_ERROR( " Failed to Create Device %d ", Result);
 		}
 
-		CreateRenderPass2Func = (PFN_vkCreateRenderPass2KHR)vkGetDeviceProcAddr(Device, "vkCreateRenderPass2KHR");
+		// With r.Vulkan.UseCoreStructs the engine does not enable VK_KHR_create_renderpass2 on a Vulkan 1.2+ device, and the
+		// loader then only exposes the core entry point, so try that one first and fall back to the extension name.
+		CreateRenderPass2Func = (PFN_vkCreateRenderPass2KHR)vkGetDeviceProcAddr(Device, "vkCreateRenderPass2");
+		if (CreateRenderPass2Func == nullptr)
+		{
+			CreateRenderPass2Func = (PFN_vkCreateRenderPass2KHR)vkGetDeviceProcAddr(Device, "vkCreateRenderPass2KHR");
+		}
 
 		if (CreateRenderPass2Func == nullptr)
 		{
