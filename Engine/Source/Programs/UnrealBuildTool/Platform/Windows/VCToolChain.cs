@@ -1399,6 +1399,10 @@ namespace UnrealBuildTool
 
 			if (CompileEnvironment.bUseHeaderUnitsForPch)
 			{
+				// This is needed when compiling with header units. By default _CRT_MEMCPY_S_INLINE is "static inline"
+				// "static inline" means that function is private to module which causes compile errors when other windows includes uses memcpy_s and friends
+				AddDefinition(Arguments, "_CRT_MEMCPY_S_INLINE=inline");
+
 				// Header units don't inherit the engine-wide warning policy: under /exportHeader and
 				// /headerUnit (import), the #pragma warning(disable/error) state from WindowsPlatformCompilerSetup.h
 				// (pulled in textually via the PCH include chain) does not govern the exported unit body, nor the
