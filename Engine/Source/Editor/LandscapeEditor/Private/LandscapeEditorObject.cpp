@@ -960,6 +960,10 @@ void ULandscapeEditorObject::AutoFillTargetLayers(const FString& DefaultTargetLa
 		{
 			// Creates a new layer info object, using the default if available, or a new empty one
 			ULandscapeLayerInfoObject* LayerInfo = UE::Landscape::CreateTargetLayerInfo(NewLayer.LayerName, DefaultTargetLayerAssetPath);
+			if (LayerInfo == nullptr)
+			{
+				continue;
+			}
 
 			NewLayer.LayerInfo = LayerInfo;
 
