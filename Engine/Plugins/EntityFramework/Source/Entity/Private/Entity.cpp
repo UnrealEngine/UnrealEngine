@@ -14,6 +14,7 @@
 #include "EntityMassHelper.h"
 #include "EntityReferenceCleanup.h"
 #include "EntityRegistryBase.h"
+#include "EntityReplicationUtil.h"
 #include "EntitySerializedDataAccess.h"
 #include "EntityTagFunctions.h"
 #include "EntityTypedElementSupport.h"
@@ -3425,8 +3426,15 @@ entity::EOperationResult entity::RemoveComponentsInternal(TArrayView<const TNotN
 		}
 	}
 
+	if (ValidatedComponents.Num())
+	{
+		// Tell replication_component about the removed components
+		UE::Net::FEntityNetAccess::UnregisterReplicatedComponents(this, ValidatedComponents);
+	}
+
 	for (TNotNull<component*> Component : ValidatedComponents)
 	{
+
 #if WITH_EDITOR
 		if (UE::EntityEditor::VerseFields::IsEnabled())
 		{
@@ -3445,6 +3453,8 @@ entity::EOperationResult entity::RemoveComponentsInternal(TArrayView<const TNotN
 			}
 		}
 #endif // WITH_EDITOR
+
+		// Finally remove it from our array
 		FEntitySerializedDataAccess::RemoveComponent(this, Component);
 	}
 

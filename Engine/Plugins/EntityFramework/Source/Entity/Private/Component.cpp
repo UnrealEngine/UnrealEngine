@@ -631,18 +631,6 @@ void component::NotifyUninitializing()
 	OnUninitializingInternal(FExecutionContext::GetActiveContext());
 	ensureSuperCalled();
 
-	// If this is a replicated component, remove it from the replicated subobject list
-	if (!IsTemplate() && IsSupportedForNetworking())
-	{
-		if (UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World))
-		{
-			if (replication_component* ReplicationComponent = Entity->GetComponentByType<replication_component>())
-			{
-				UE::Net::FEntityNetAccess::RemoveReplicatedComponent(ReplicationComponent, this);
-			}
-		}
-	}
-
 	NotificationState = !bTearingDown ? EEntityNotificationState::Uninitialized : EEntityNotificationState::TearingDown;
 }
 
@@ -938,6 +926,9 @@ void component::TearDownForReInstantiation(TNotNull<UWorld*> InWorld)
 	case EEntityNotificationState::RemovedFromScene:
 	case EEntityNotificationState::Initialized:
 		NotifyUninitializing();
+		// Reinstanced components are never removed from their entity, so they must leave replication here.
+		UE::Net::FEntityNetAccess::UnregisterReplicatedComponents(Entity, {this});
+
 	// Intentional fall thru
 	case EEntityNotificationState::Uninitialized:
 	case EEntityNotificationState::Created:

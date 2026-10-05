@@ -265,8 +265,8 @@ private:
 	/** Register a replicated component during it's initializing step */
 	void AddReplicatedComponent(component* Component);
 	 	 
-	 /** Unregister a replicated component during it's uninitializing step */
-	void RemoveReplicatedComponent(component* Component);
+	 /** Manage a uninitialized replicated component just before it's fully removed from the entity's component list */
+	void UnregisterReplicatedComponent(component* Component);
 
 	/** Start replicating a component during it's begin simulation step */
 	void StartReplicatingComponent(component* Component);
@@ -423,11 +423,6 @@ private:
 		RepComp->AddReplicatedComponent(NewReplicatedComponent);
 	}
 
-	static void RemoveReplicatedComponent(verse::replication_component* RepComp, verse::component* OldReplicatedComponent)
-	{
-		RepComp->RemoveReplicatedComponent(OldReplicatedComponent);
-	}
-
 	static void StartReplicatingComponent(verse::replication_component* RepComp, verse::component* Component)
 	{
 		RepComp->StartReplicatingComponent(Component);
@@ -452,6 +447,8 @@ private:
 	{
 		RepComp->SetEntityReparented();
 	}
+
+	static void UnregisterReplicatedComponents(verse::entity* Entity, const TArray<TNotNull<verse::component*>>& RemovedComponents);
 };
 
 class FRootSimNetAccess

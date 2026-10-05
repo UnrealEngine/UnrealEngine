@@ -725,12 +725,6 @@ void replication_component::AddReplicatedComponent(component* Component)
 	const ELifetimeCondition NetCondition = Component->GetReplicationCondition();
 
 	ReplicatedDataRegistry.AddOwnedSubObject(Entity, Component, NetCondition);
-	
-	if (NetCondition == COND_Never)
-	{
-		// If this component is not replicated, we have nothing else to do here
-		return;
-	}
 
 	// On the server when any component gets added, make sure the class type is no longer in the remove list
 	if (bIsOnServer)
@@ -742,7 +736,13 @@ void replication_component::AddReplicatedComponent(component* Component)
 	{
 		StableComponentsRemovedCache.RemoveSwap(Component);
 	}
-		
+
+	if (NetCondition == COND_Never)
+	{
+		// If this component is not replicated, we have nothing else to do here
+		return;
+	}
+
 	if (transform_component* TransformComponent = Cast<transform_component>(Component))
 	{
 		if(!CachedTransformComponent)
@@ -821,28 +821,13 @@ void replication_component::StopReplicatingComponent(component* Component)
 	PopReplicatedComponent(Component);
 }
 
-void replication_component::RemoveReplicatedComponent(component* Component)
+void replication_component::UnregisterReplicatedComponent(component* Component)
 {
-	// Ignore non-replicated components
-	if (!Component->IsSupportedForNetworking())
-	{
-		return;
-	}
-
 	UE_LOGF(LogNetEntity, Verbose, "%s: '%ls(0x%p)' owned by '%ls(0x%p)'", __FUNCTION__, *GetNameSafe(Component), Component, *GetNameSafe(Entity), Entity.Get().Get());
-
-	// Store the netcondition before it gets destroyed
-	const ELifetimeCondition NetCondition = ReplicatedDataRegistry.GetSubObjectNetCondition(Component);
 
 	// Remove from the registry the component and all child subobjects owned by it.
 	TArray<UObject*> SubObjectsToStop;
 	DestroySubObjectTreeOf(Component, SubObjectsToStop);
-
-	if (NetCondition == COND_Never || NetCondition == COND_Max)
-	{
-		// This component was never replicated, nothing to do anymore
-		return;
-	}
 
 	// Stable components need special treatment
 	if (Component->IsNameStableForNetworking())
@@ -850,24 +835,29 @@ void replication_component::RemoveReplicatedComponent(component* Component)
 		if (UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
 		{
 			// On the server, store their class so we can replicate the removed list when a client discovers the object.
-			StableComponentClassesRemoved.Add(Component->GetClass());
+			// COND_Never components are not replicated so clients keep managing them locally.
+			if (Component->GetReplicationCondition() != COND_Never)
+			{
+				StableComponentClassesRemoved.AddUnique(Component->GetClass());
+			}
 		}
 		else
 		{
 			// On the client, cache every removed stable components so they don't get GC'd until we get a confirmation the server did destroy them.
-			StableComponentsRemovedCache.Add(Component);
+			StableComponentsRemovedCache.AddUnique(Component);
 		}
 	}
 		
 	if (transform_component* TransformComponent = Cast<transform_component>(Component))
 	{
-		checkf(CachedTransformComponent == TransformComponent, TEXT("Transform component was not set!"));
-			
-		UnregisterTransformConnector();
+		if(CachedTransformComponent == TransformComponent)
+		{
+			UnregisterTransformConnector();
 
-		//TODO UE-243472: Switch filter to always relevant and remove NeedsWorldLocUpdate for entity.
+			//TODO UE-243472: Switch filter to always relevant and remove NeedsWorldLocUpdate for entity if the entity is still simulating
 
-		CachedTransformComponent = nullptr;
+			CachedTransformComponent = nullptr;
+		}
 	}
 }
 
@@ -1170,4 +1160,37 @@ void replication_component::PopReplicatedComponent(TNotNull<verse::component*> S
 	}
 }
 
-} // verse
+} // end namespace verse
+
+//------------------------------------------------------------------------
+// FEntityNetAccess
+//------------------------------------------------------------------------
+
+namespace UE::Net
+{
+
+void FEntityNetAccess::UnregisterReplicatedComponents(verse::entity* Entity, const TArray<TNotNull<component*>>& RemovedComponents)
+{
+	UWorld* EntityWorld = EntityReplicationUtil::GetAnyWorld(Entity);
+
+	if (!EntityReplicationUtil::IsInReplicatedWorld(EntityWorld))
+	{
+		return;
+	}
+
+	replication_component* RepComp = Entity->GetComponentByType<replication_component>();
+	if  (!RepComp)
+	{
+		return;
+	}
+
+	for (TNotNull<component*> RemovedComponent : RemovedComponents)
+	{
+		if (!RemovedComponent->IsTemplate() && RemovedComponent->IsSupportedForNetworking())
+		{
+			RepComp->UnregisterReplicatedComponent(RemovedComponent);
+		}
+	}
+}
+
+} // end namespace UE::Net
