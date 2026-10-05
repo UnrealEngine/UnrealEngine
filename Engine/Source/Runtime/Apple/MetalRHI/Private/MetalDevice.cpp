@@ -509,12 +509,8 @@ void FMetalDevice::EnumerateFeatureSupport()
 		Features |= EMetalFeaturesLayeredRendering;
 	}
 	
-	// Check the device supports RT and for iPhones hardware RT specifically
-	if(Device->supportsRaytracing() 
-#if PLATFORM_IOS
-	   && Device->supportsFamily(MTL::GPUFamilyApple9)
-#endif
-		)
+	// Check the device supports RT, currently M3+ due to issue with Metal 4 accessing unrecognized selector for motion interpolation
+	if(Device->supportsRaytracing() && Device->supportsFamily(MTL::GPUFamilyApple9))
 	{
 		Features |= EMetalFeaturesRayTracing;
 	}
