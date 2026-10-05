@@ -1082,7 +1082,7 @@ EMovieSceneKeyInterpolation TMovieSceneCurveChannelImpl<ChannelType>::GetInterpo
 }
 
 template<typename ChannelType>
-double TMovieSceneCurveChannelImpl<ChannelType>::GetTangentValue(ChannelType* InChannel, const FFrameNumber InFrameTime, const float InFloatValue, double DeltaTime)
+double TMovieSceneCurveChannelImpl<ChannelType>::GetTangentValue(ChannelType* InChannel, const FFrameNumber InFrameTime, CurveValueType InCurveValue, double DeltaTime)
 {
 	//if zero set to .1 default
 	if (FMath::IsNearlyZero(DeltaTime))
@@ -1090,7 +1090,7 @@ double TMovieSceneCurveChannelImpl<ChannelType>::GetTangentValue(ChannelType* In
 		DeltaTime = 0.1;
 	}
 	// Time as seconds
-	double InValue = InFloatValue;
+	double InValue = InCurveValue;
 	FFrameRate TickResolution = InChannel->GetTickResolution();
 	const double InTime = TickResolution.AsSeconds(InFrameTime);
 
@@ -1126,7 +1126,7 @@ double TMovieSceneCurveChannelImpl<ChannelType>::GetTangentValue(ChannelType* In
 }
 
 template<typename ChannelType>
-FKeyHandle TMovieSceneCurveChannelImpl<ChannelType>::AddKeyToChannel(ChannelType* InChannel, FFrameNumber InFrameNumber, float InValue, EMovieSceneKeyInterpolation Interpolation)
+FKeyHandle TMovieSceneCurveChannelImpl<ChannelType>::AddKeyToChannel(ChannelType* InChannel, FFrameNumber InFrameNumber, CurveValueType InValue, EMovieSceneKeyInterpolation Interpolation)
 {
 	TMovieSceneChannelData<ChannelValueType> ChannelData = InChannel->GetData();
 	int32 ExistingIndex = ChannelData.FindKey(InFrameNumber);
