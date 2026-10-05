@@ -418,6 +418,19 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 							bool bWasAlreadyInSet;
 							VisitedObjects.Add(PropertyObject, &bWasAlreadyInSet);
 
+							// Every reference to an invalid object must be nulled, not only the first one found. A reference left
+							// dangling is serialized as a delta from the archetype until a garbage collect nulls it, so the saved
+							// bytes would depend on whether the cooker happened to run a GC before saving the level.
+							if (!IsValidChecked(PropertyObject))
+							{
+								if (!bWasAlreadyInSet)
+								{
+									UE_LOGF(LogWorldPartition, Log, "Reachable invalid object '%ls' from '%ls' will be nulled out", *GetNameSafe(PropertyObject), *Path.ToString());
+								}
+								ObjectProperty->SetObjectPropertyValue(Data.PropertyData, nullptr);
+								return EPropertyVisitorControlFlow::StepOver;
+							}
+
 							if (bWasAlreadyInSet)
 							{
 								return EPropertyVisitorControlFlow::StepOver;
@@ -432,13 +445,6 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 										return EPropertyVisitorControlFlow::StepInto;
 									}
 								}
-							}
-
-							if (!IsValidChecked(PropertyObject))
-							{
-								UE_LOGF(LogWorldPartition, Log, "Reachable invalid object '%ls' from '%ls' will be nulled out", *GetNameSafe(PropertyObject), *Path.ToString());
-								ObjectProperty->SetObjectPropertyValue(Data.PropertyData, nullptr);
-								return EPropertyVisitorControlFlow::StepOver;
 							}
 
 							if (!PropertyObject->IsIn(InLevel))
