@@ -6,6 +6,7 @@
 #include "AutoRTFM.h"
 
 #if UE_AUTORTFM
+#include "CoreGlobals.h"
 #include "Async/TransactionallySafeMutexPool.h"
 #include "Misc/AssertionMacros.h"
 #endif
@@ -175,8 +176,9 @@ struct TTransactionallySafeMutex
 			return TryLockWithinTransaction();
 		}
 
-		checkSlow(State->NoTransactionalLockHeld());
-		return State->Mutex.TryLock();
+		const bool bResult = State->Mutex.TryLock();
+		ensure(!bResult || State->NoTransactionalLockHeld());
+		return bResult;
 	}
 
 	template <typename... ArgsType>
@@ -188,8 +190,9 @@ struct TTransactionallySafeMutex
 			return TryLockWithinTransaction();
 		}
 
-		checkSlow(State->NoTransactionalLockHeld());
-		return State->Mutex.TryLockShared(std::forward<ArgsType>(Args)...);
+		const bool bResult = State->Mutex.TryLockShared(std::forward<ArgsType>(Args)...);
+		ensure(!bResult || State->NoTransactionalLockHeld());
+		return bResult;
 	}
 
 	/**
@@ -289,11 +292,31 @@ private:
 		// First acquisition within this transaction nest. Take the underlying lock in the open (so the
 		// bookkeeping doesn't add to the transaction's instrumented write set), then register the
 		// handlers that release it when the nest completes.
-		UE_AUTORTFM_OPEN
+		const bool bAcquired = AutoRTFM::Open([&]
 		{
-			State->MutexLock();
-			State->bTransactionallyLocked = true;
-		};
+			if (State->MutexTryLockWithSpin())
+			{
+				State->bTransactionallyLocked = true;
+				return true;
+			}
+			else
+			{
+				return false;
+			}
+		});
+
+		if (!bAcquired)
+		{
+			// A caller's closed Lock() (also in a caller-authored Close() from the open)
+			// can unwind and retry the entire transaction nest. Open locks and handlers block.
+			check(AutoRTFM::IsClosed());
+			AutoRTFM::OnRetry([]
+			{
+				UE_LOGF(LogCore, Display, "A transactionally safe mutex is locked, causing Verse to abort and retry to prevent deadlocks.");
+			});
+			AutoRTFM::CascadingRetryTransaction();
+			return;
+		}
 
 		RegisterReleaseHandlers();
 	}
@@ -387,6 +410,21 @@ private:
 		AUTORTFM_OPEN void MutexUnlock()
 		{
 			Mutex.Unlock();
+		}
+
+		// Give a contended closed acquisition a bounded chance before retrying the nest.
+		AUTORTFM_OPEN bool MutexTryLockWithSpin()
+		{
+			const unsigned SpinLimit = UE::Private::TransactionallySafeMutexPool::SpinLimit;
+			for (unsigned SpinCount = 0; SpinCount < SpinLimit; ++SpinCount)
+			{
+				if (Mutex.TryLock())
+				{
+					return true;
+				}
+				UE::Private::TransactionallySafeMutexPool::Yield();
+			}
+			return Mutex.TryLock();
 		}
 
 		// Records a Lock() taken in the closed. Deliberately instrumented rather than open: the count

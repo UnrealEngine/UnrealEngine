@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <chrono>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -743,41 +744,6 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		{
 			// These subtests do not support transactional retries.
 			AUTORTFM_SCOPED_DISABLE_RETRY();
-
-			SECTION("Contender Parks Transaction")
-			{
-				MutexType Mutex;
-				std::atomic_uint Orderer = 0;
-
-				std::thread Contender([&] AUTORTFM_OPEN
-				{
-					REQUIRE(0 == Orderer);
-					Mutex.Lock();
-					Orderer += 1; // unblock main thread
-					while (1 == Orderer) {} // wait on main thread
-					std::this_thread::sleep_for(std::chrono::milliseconds(100));
-					Mutex.Unlock();
-				});
-
-				while (0 == Orderer) {} // wait on contender
-
-				AutoRTFM::Testing::Commit([&]
-				{
-					if constexpr (bSupportsIsLocked)
-					{
-						REQUIRE(Mutex.IsLocked());
-					}
-					AutoRTFM::Open([&] { Orderer += 1; }); // unblock contender
-					Mutex.Lock();
-				});
-
-				if constexpr (bSupportsIsLocked)
-				{
-					REQUIRE(Mutex.IsLocked());
-				}
-				Mutex.Unlock();
-				Contender.join();
-			}
 
 			SECTION("Transaction Parks Contender")
 			{
@@ -1527,6 +1493,37 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	if constexpr (bIsShared)
 	{
+		SECTION("Commit(Lock, Unlock, TryLockShared)")
+		{
+			MutexType Mutex;
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				RequireNotLocked(Mutex);
+				RequireNotSharedLocked(Mutex);
+
+				{
+					UE::TScopeLock Lock(Mutex);
+					RequireLocked(Mutex);
+				}
+
+				// This one is logically odd in that we've locked and unlocked above, but
+				// since we hold the lock for the duration of the transaction we will fail
+				// all subsequent TryLock/TryLockShared after a successful lock.
+				UE::Core::Private::FSharedRecursiveMutexLink Link;
+				REQUIRE(!TryLockShared(Mutex, Link));
+				RequireLocked(Mutex);
+			});
+
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+	if constexpr (bIsShared)
+	{
 		SECTION("Abort(Lock, TryLockShared)")
 		{
 			MutexType Mutex;
@@ -1719,6 +1716,364 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 	}
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+}
+
+// Covers closed contention retry/release and blocking in open re-entry and commit/abort handlers.
+TEMPLATE_TEST_CASE("MutexTests.Contention", "",
+	UE::FTransactionallySafeMutex,
+	UE::FTransactionallySafeRecursiveMutex,
+	UE::FTransactionallySafeSharedMutex,
+	UE::FTransactionallySafeSharedRecursiveMutex)
+{
+	using namespace std::chrono_literals;
+	using MutexType = TestType;
+
+	SECTION("Nested closed contention retries and releases earlier locks")
+	{
+		MutexType First, Contended;
+		std::mutex GateMutex;
+		std::condition_variable Gate;
+		bool bHeld = false;
+		bool bRelease = false;
+		std::thread Holder([&]
+		{
+			Contended.Lock();
+			{
+				std::lock_guard Guard(GateMutex);
+				bHeld = true;
+			}
+			Gate.notify_all();
+			{
+				std::unique_lock Guard(GateMutex);
+				Gate.wait_for(Guard, 10s, [&] { return bRelease; });
+			}
+			Contended.Unlock();
+		});
+		bool bHolderReady = false;
+		{
+			std::unique_lock Guard(GateMutex);
+			bHolderReady = Gate.wait_for(Guard, 10s, [&] { return bHeld; });
+		}
+		if (!bHolderReady)
+		{
+			{
+				std::lock_guard Guard(GateMutex);
+				bRelease = true;
+			}
+			Gate.notify_all();
+			Holder.join();
+			FAIL("holder did not acquire the mutex in time");
+		}
+		int Retries = 0;
+		bool bReleasedBeforeRetry = true;
+		AutoRTFM::Testing::Commit([&]
+		{
+			First.Lock();
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::OnRetry([&]
+				{
+					++Retries;
+					// The previously acquired lock must also be released.
+					bReleasedBeforeRetry &= !First.IsLocked();
+					{
+						std::lock_guard Guard(GateMutex);
+						bRelease = true;
+					}
+					Gate.notify_all();
+				});
+				Contended.Lock();
+				Contended.Unlock();
+			});
+			First.Unlock();
+		});
+		Holder.join();
+		REQUIRE(bReleasedBeforeRetry);
+		REQUIRE(Retries >= 1);
+	}
+
+	SECTION("Open re-entry and commit/abort handlers wait instead of retrying")
+	{
+		AUTORTFM_SCOPED_DISABLE_RETRY();
+		for (int Path = 0; Path != 3; ++Path)
+		{
+			MutexType Mutex;
+			std::atomic<bool> bHeld = false;
+			std::atomic<bool> bRelease = false;
+			std::atomic<bool> bAttempting = false;
+			std::thread Holder([&]
+			{
+				Mutex.Lock();
+				bHeld.store(true);
+				const auto Deadline = std::chrono::steady_clock::now() + 10s;
+				while (!bRelease.load() && std::chrono::steady_clock::now() < Deadline)
+				{
+					std::this_thread::yield();
+				}
+				Mutex.Unlock();
+			});
+			const auto ReadyDeadline = std::chrono::steady_clock::now() + 10s;
+			while (!bHeld.load() && std::chrono::steady_clock::now() < ReadyDeadline)
+			{
+				std::this_thread::yield();
+			}
+			if (!bHeld.load())
+			{
+				bRelease.store(true);
+				Holder.join();
+				FAIL("holder did not acquire the mutex in time");
+			}
+			std::thread Releaser([&]
+			{
+				const auto Deadline = std::chrono::steady_clock::now() + 5s;
+				while (!bAttempting.load() && std::chrono::steady_clock::now() < Deadline)
+				{
+					std::this_thread::yield();
+				}
+				std::this_thread::sleep_for(100ms); // Longer than the bounded closed spin.
+				bRelease.store(true);
+			});
+			int Retries = 0;
+			auto ExercisePath = [&]
+			{
+				AutoRTFM::OnRetry([&] { ++Retries; });
+				if (Path == 0)
+				{
+					AutoRTFM::Open([&] { bAttempting.store(true); Mutex.Lock(); Mutex.Unlock(); });
+				}
+				else if (Path == 1)
+				{
+					AutoRTFM::OnCommit([&] { bAttempting.store(true); Mutex.Lock(); Mutex.Unlock(); });
+				}
+				else
+				{
+					AutoRTFM::OnAbort([&] { bAttempting.store(true); Mutex.Lock(); Mutex.Unlock(); });
+					AutoRTFM::AbortTransaction();
+				}
+			};
+			if (Path == 2)
+			{
+				AutoRTFM::Testing::Abort(ExercisePath);
+			}
+			else
+			{
+				AutoRTFM::Testing::Commit(ExercisePath);
+			}
+			Releaser.join();
+			Holder.join();
+			REQUIRE(bAttempting.load());
+			REQUIRE(Retries == 0);
+		}
+	}
+}
+
+// A caller-authored Close() inside Open() may cascade a retry on contention; unlike
+// an ordinary open Lock(), its closed Lock() must not block while an earlier lock is held.
+TEMPLATE_TEST_CASE("MutexTests.CloseFromOpenContentionRetries", "",
+	UE::FTransactionallySafeMutex,
+	UE::FTransactionallySafeRecursiveMutex,
+	UE::FTransactionallySafeSharedMutex,
+	UE::FTransactionallySafeSharedRecursiveMutex)
+{
+	using namespace std::chrono_literals;
+	using MutexType = TestType;
+	constexpr bool bIsShared = std::is_same_v<MutexType, UE::FTransactionallySafeSharedMutex> ||
+		std::is_same_v<MutexType, UE::FTransactionallySafeSharedRecursiveMutex>;
+	AUTORTFM_SCOPED_DISABLE_RETRY(); // Disable artificial retries, not CascadingRetryTransaction().
+	FScopedCVar<bool> EnsureBreakEnabled(TEXT("core.EnsureBreakEnabled"), false, TEXT("AutoRTFMTests"));
+	FEnsureScope EnsureScope;
+
+	for (int Mode = 0; Mode != (bIsShared ? 2 : 1); ++Mode)
+	{
+		MutexType First, Contended;
+		std::mutex GateMutex;
+		std::condition_variable Gate;
+		bool bHeld = false;
+		bool bRelease = false;
+		bool bHolderTimedOut = false;
+		int HolderEnsureCount = -1;
+		std::thread Holder([&]
+		{
+			FEnsureScope HolderEnsureScope;
+			Contended.Lock(); // Exclusive holder, even for the LockShared variant.
+			{
+				std::lock_guard Guard(GateMutex);
+				bHeld = true;
+			}
+			Gate.notify_all();
+			{
+				std::unique_lock Guard(GateMutex);
+				bHolderTimedOut = !Gate.wait_for(Guard, 10s, [&] { return bRelease; });
+			}
+			Contended.Unlock();
+			HolderEnsureCount = HolderEnsureScope.GetCount();
+		});
+		bool bHolderReady = false;
+		{
+			std::unique_lock Guard(GateMutex);
+			bHolderReady = Gate.wait_for(Guard, 10s, [&] { return bHeld; });
+		}
+		if (!bHolderReady)
+		{
+			{
+				std::lock_guard Guard(GateMutex);
+				bRelease = true;
+			}
+			Gate.notify_all();
+			Holder.join();
+			FAIL("holder did not acquire the mutex in time");
+		}
+
+		int Retries = 0;
+		int SuccessfulCloses = 0;
+		bool bReleasedBeforeRetry = true;
+		bool bSawAbortedClose = false;
+		bool bSawUnwinding = false;
+		bool bSawExecutingClose = false;
+		AutoRTFM::Testing::Commit([&]
+		{
+			First.Lock();
+			AutoRTFM::OnRetry([&]
+			{
+				++Retries;
+				bReleasedBeforeRetry &= !First.IsLocked();
+				{
+					std::lock_guard Guard(GateMutex);
+					bRelease = true;
+				}
+				Gate.notify_all();
+			});
+			AutoRTFM::Open([&]
+			{
+				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+				{
+					if constexpr (bIsShared)
+					{
+						if (Mode == 1)
+						{
+							UE::TSharedLock SharedLock(Contended);
+						}
+						else
+						{
+							Contended.Lock();
+							Contended.Unlock();
+						}
+					}
+					else
+					{
+						Contended.Lock();
+						Contended.Unlock();
+					}
+					AutoRTFM::Open([&] { ++SuccessfulCloses; });
+				});
+				if (Status == AutoRTFM::ETransactionStatus::AbortedByCascadingRetry)
+				{
+					bSawAbortedClose = true;
+					bSawUnwinding |= AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::Unwinding;
+				}
+				else if (Status == AutoRTFM::ETransactionStatus::Executing)
+				{
+					bSawExecutingClose = true;
+				}
+				// Returning from this open callback while Unwinding is safe.
+			});
+			First.Unlock();
+		});
+		{
+			std::lock_guard Guard(GateMutex);
+			bRelease = true; // Cleanup even if contention unexpectedly did not retry.
+		}
+		Gate.notify_all();
+		Holder.join();
+		REQUIRE(!bHolderTimedOut);
+		REQUIRE(bReleasedBeforeRetry);
+		REQUIRE(Retries >= 1);
+		REQUIRE(bSawAbortedClose);
+		REQUIRE(bSawUnwinding);
+		REQUIRE(bSawExecutingClose);
+		REQUIRE(SuccessfulCloses == 1);
+		REQUIRE(!First.IsLocked());
+		REQUIRE(!Contended.IsLocked());
+		REQUIRE(HolderEnsureCount == 0);
+		REQUIRE(EnsureScope.GetCount() == 0);
+	}
+}
+
+// A contended Lock() from an open region must not return before acquiring the mutex.
+// The holder deliberately keeps ownership past the bounded spin; no Catch assertions
+// run on the worker, and all observations are checked after joining it.
+TEMPLATE_TEST_CASE("MutexTests.OpenContentionMustAcquire", "",
+	UE::FTransactionallySafeMutex,
+	UE::FTransactionallySafeRecursiveMutex,
+	UE::FTransactionallySafeSharedMutex,
+	UE::FTransactionallySafeSharedRecursiveMutex)
+{
+	using namespace std::chrono_literals;
+	TestType Mutex;
+	std::atomic<bool> bHeld = false;
+	std::atomic<bool> bAttempting = false;
+	std::atomic<bool> bUnlockStarted = false;
+	// Balanced locking must not emit an ensure on either thread, even after a contended open call.
+	// Ensure handlers are thread-local, so install a scope on each thread. Keep the
+	// break setting in the main thread alive until the holder has joined.
+	FScopedCVar<bool> EnsureBreakEnabled(TEXT("core.EnsureBreakEnabled"), false, TEXT("AutoRTFMTests"));
+	FEnsureScope EnsureScope;
+	int HolderEnsureCount = -1;
+	std::thread Holder([&]
+	{
+		FEnsureScope HolderEnsureScope;
+		Mutex.Lock();
+		bHeld.store(true);
+		const auto Deadline = std::chrono::steady_clock::now() + 10s;
+		while (!bAttempting.load() && std::chrono::steady_clock::now() < Deadline)
+		{
+			std::this_thread::yield();
+		}
+		std::this_thread::sleep_for(200ms);
+		bUnlockStarted.store(true);
+		Mutex.Unlock();
+		HolderEnsureCount = HolderEnsureScope.GetCount();
+	});
+	const auto Deadline = std::chrono::steady_clock::now() + 10s;
+	while (!bHeld.load() && std::chrono::steady_clock::now() < Deadline)
+	{
+		std::this_thread::yield();
+	}
+	if (!bHeld.load())
+	{
+		bAttempting.store(true);
+		Holder.join();
+		FAIL("holder did not acquire mutex in time");
+	}
+
+	bool bReturnedBeforeUnlock = false;
+	int Retries = 0;
+	// Observe retries rather than relying on the scoped retry setting: that setting
+	// does not disable CascadingRetryTransaction(). The nonrecursive mutex enters its
+	// internal Close() from this path; the recursive/shared variants lock directly in the open.
+	AutoRTFM::Testing::Commit([&]
+	{
+		AutoRTFM::OnRetry([&] { ++Retries; });
+		AutoRTFM::Open([&]
+		{
+			bAttempting.store(true);
+			Mutex.Lock();
+			const bool bThisAttemptReturnedEarly = !bUnlockStarted.load();
+			bReturnedBeforeUnlock |= bThisAttemptReturnedEarly;
+			// If Lock returns early, do not unlock the holder's mutex.
+			// Report the failed acquisition after joining instead.
+			if (!bThisAttemptReturnedEarly)
+			{
+				Mutex.Unlock();
+			}
+		});
+	});
+	Holder.join();
+	REQUIRE(!bReturnedBeforeUnlock);
+	REQUIRE(Retries == 0);
+	REQUIRE(EnsureScope.GetCount() == 0);
+	REQUIRE(HolderEnsureCount == 0);
 }
 
 #if !UE_BUILD_SHIPPING

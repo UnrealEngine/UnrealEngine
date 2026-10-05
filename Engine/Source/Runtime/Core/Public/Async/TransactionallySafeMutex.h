@@ -6,8 +6,10 @@
 #include "AutoRTFM.h"
 
 #if UE_AUTORTFM
+#include "CoreGlobals.h"
 #include "Async/TransactionallySafeMutexPool.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/GeneratedTypeName.h"
 #endif
 
 namespace UE
@@ -63,13 +65,17 @@ struct FTransactionallySafeMutex final
 
 	void Lock()
 	{
-		if (AutoRTFM::IsClosed() || AutoRTFM::IsCommittingOrAborting())
+		if (AutoRTFM::IsClosed())
 		{
-			LockTransactionally();
+			LockTransactionally<EAllowRetry::Yes>();
+		}
+		else if (AutoRTFM::IsCommittingOrAborting())
+		{
+			LockTransactionally<EAllowRetry::No>();
 		}
 		else if (AutoRTFM::IsTransactional())
 		{
-			InTheClosed<&FTransactionallySafeMutex::LockTransactionally>();
+			InTheClosed<&FTransactionallySafeMutex::LockTransactionally<EAllowRetry::No>>();
 		}
 		else
 		{
@@ -169,7 +175,7 @@ private:
 		}
 
 		// Attempt to lock the underlying mutex.
-		if (!State->MutexTryLock())
+		if (!State->MutexTryLock<FState::ETrySpin::No>())
 		{
 			return false;
 		}
@@ -182,8 +188,16 @@ private:
 		return true;
 	};
 
-	// Acquires the mutex in a transactionally-safe way. Assumes we are either in the closed or
-	// are mid-commit/mid-abort.
+	// A caller's Lock() in the closed may retry the transaction nest, including inside a
+	// caller-authored Close() from the open. Internal Close() for open re-entry and
+	// commit/abort handlers must block instead.
+	enum class EAllowRetry : bool
+	{
+		Yes = true,
+		No = false,
+	};
+
+	template <EAllowRetry AllowRetry>
 	bool LockTransactionally()
 	{
 		check(AutoRTFM::IsClosed() || AutoRTFM::IsCommittingOrAborting());
@@ -204,8 +218,28 @@ private:
 		}
 
 		// First time the mutex has been locked during the transaction.
+		if constexpr (AllowRetry == EAllowRetry::Yes)
+		{
+			if (UNLIKELY(!State->MutexTryLock<FState::ETrySpin::Yes>()))
+			{
+				// Undo our transactional lock bump before retrying the entire nest.
+				State->TransactionalLockCount--;
+				check(AutoRTFM::IsClosed());
+				AutoRTFM::OnRetry([]
+				{
+					UE_LOGF(LogCore, Display, "`%ls` is locked which is causing Verse to abort and retry to prevent deadlocks.", GetGeneratedTypeName<FTransactionallySafeMutex>());
+				});
+				AutoRTFM::CascadingRetryTransaction();
+			}
+		}
+		else
+		{
+			// Internal Close() for open re-entry and commit/abort handlers block here;
+			// a caller-authored Close() uses the closed Lock() path above.
+			State->MutexLock();
+		}
+
 		// Mark the transactionally locked flag and register on-commit and on-abort handlers.
-		State->MutexLock();
 		SetTransactionallyLockedAndRegisterHandlers();
 		return true;
 	}
@@ -291,9 +325,30 @@ private:
 		{
 			Mutex.Lock();
 		}
+
+		enum class ETrySpin : bool
+		{
+			Yes = true,
+			No = false,
+		};
 		
+		template<ETrySpin TrySpin>
 		AUTORTFM_OPEN bool MutexTryLock()
 		{
+			if (ETrySpin::Yes == TrySpin)
+			{
+				const unsigned SpinLimit = UE::Private::TransactionallySafeMutexPool::SpinLimit;
+				for (unsigned SpinCount = 0; SpinCount < SpinLimit; SpinCount++)
+				{
+					if (Mutex.TryLock())
+					{
+						return true;
+					}
+
+					UE::Private::TransactionallySafeMutexPool::Yield();
+				}
+			}
+
 			return Mutex.TryLock();
 		}
 
