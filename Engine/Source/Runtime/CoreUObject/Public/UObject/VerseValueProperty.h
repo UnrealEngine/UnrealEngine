@@ -149,6 +149,9 @@ class FVRestValueProperty : public TWriteBarrierProperty<Verse::VValue>
 	// UObject interface
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker) override;
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// UField interface

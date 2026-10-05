@@ -23,6 +23,7 @@
 #include "UObject/Object.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectPrivate.h"
+#include "UObject/VerseValueProperty.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseEnum.h"
 #include "VerseVM/VVMVerseFunction.h"
@@ -1064,6 +1065,17 @@ void FOptionalProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FC
 	Super::LinkCompiledInPointerFields(Linker);	
 	ValueProperty->LinkCompiledInPointerFields(Linker);
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void FVRestValueProperty::LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker)
+{
+	Super::LinkCompiledInPointerFields(Linker);
+	if (LegacyProperty)
+	{
+		LegacyProperty->LinkCompiledInPointerFields(Linker);
+	}
+}
+#endif
 #endif // !IS_MONOLITHIC
 
 void UClass::InitFuncMap()
