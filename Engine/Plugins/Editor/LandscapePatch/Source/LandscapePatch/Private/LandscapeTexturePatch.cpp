@@ -39,16 +39,16 @@ extern FAutoConsoleVariable CVarSuppressLegacyHeightFormatWarning;
 namespace LandscapeTexturePatchLocals
 {
 #if WITH_EDITOR
-	template <typename TextureBackedRTType>
+template <typename TextureBackedRTType>
 void TransitionSourceMode(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode, bool bAlwaysMarkDirty, const FLinearColor& InternalTextureClearColor,
-		TObjectPtr<UTexture>& OutTextureAsset, TObjectPtr<TextureBackedRTType>& OutInternalData, ELandscapeTexturePatchTextureChannel& OutTextureChannel,
-		TUniqueFunction<TextureBackedRTType* ()> InternalDataBuilder)
+	TObjectPtr<UTexture>& OutTextureAsset, TObjectPtr<TextureBackedRTType>& OutInternalData, ELandscapeTexturePatchTextureChannel& OutTextureChannel,
+	TUniqueFunction<TextureBackedRTType* ()> InternalDataBuilder)
+{
+	// When transitioning from an invalid source mode enable the red channel (default color channel used by patch)
+	if (OutTextureChannel == ELandscapeTexturePatchTextureChannel::None && NewMode != OldMode)
 	{
-		// When transitioning from an invalid source mode enable the red channel (default color channel used by patch)
-		if (OutTextureChannel == ELandscapeTexturePatchTextureChannel::None && NewMode != OldMode)
-		{
-			OutTextureChannel = ELandscapeTexturePatchTextureChannel::Red;
-		}
+		OutTextureChannel = ELandscapeTexturePatchTextureChannel::Red;
+	}
 
 	switch (NewMode)
 	{
@@ -100,105 +100,46 @@ void TransitionSourceMode(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTe
 		default:
 			checkNoEntry();
 	}
-	}
-
-	// TODO: The way we currently do initialization is a bit of a hack in that we actually request to do
-	//  a landscape update but we read instead of writing. In batched merge, this might not always work
-	//  properly because a patch might be at the edge of a rendered batch, and thus only have part of it
-	//  be initialized properly. The proper way to do reinitialization would be to use a special function
-	//  to render the relevant part of the landscape directly to the patch. We should do this at some point,
-	//  but it is not high priority because reinitialization does not currently seem to be commonly used.
-	// @param PatchToHeightmapUVs This is expected to be a usual math matrix by this point, not Unreal's transposed one
-void DoReinitializationOverlapCheck(const FMatrix44f& PatchToHeightmapUVs, int32 PatchTextureSizeX, int32 PatchTextureSizeY)
-	{
-		auto IsInsideHeightmap = [&PatchToHeightmapUVs](int32 X, int32 Y)->bool
-		{
-			float U = PatchToHeightmapUVs.M[0][0] * X + PatchToHeightmapUVs.M[0][1] * Y + PatchToHeightmapUVs.M[0][3];
-			float V = PatchToHeightmapUVs.M[1][0] * X + PatchToHeightmapUVs.M[1][1] * Y + PatchToHeightmapUVs.M[1][3];
-
-			return U >= 0 && U <= 1 && V >= 0 && V <= 1;
-		};
-
-		if (!IsInsideHeightmap(0, 0)
-			|| !IsInsideHeightmap(0, PatchTextureSizeY-1)
-			|| !IsInsideHeightmap(PatchTextureSizeX-1, 0)
-			|| !IsInsideHeightmap(PatchTextureSizeX-1, PatchTextureSizeY-1))
-		{
-			UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::Reinitialize: Part or all of the patch was outside "
-				"a region of landscape being rendered. Reinitialization might not work be fully supported here.");
-		}
-	}
-
-	void GetTexturePatchAlphaResource(FLandscapeTexturePatchAlphaSettings& InAlphaSettings, UObject* InOuter, FTextureResource*& OutAlphaTextureResource)
-	{
-		UTexture* PatchAlphaUObject = nullptr;
-
-		switch (InAlphaSettings.GetAlphaSourceMode())
-		{
-		case ELandscapeTexturePatchAlphaSourceMode::None:
-			break;
-		case ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel:
-			break;
-		case ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget:
-			PatchAlphaUObject = InAlphaSettings.GetAlphaRenderTarget(InOuter);
-			break;
-		case ELandscapeTexturePatchAlphaSourceMode::TextureAsset:
-			// The alpha texture can be invalid but cannot be a virtual texture
-			if (InAlphaSettings.AlphaTextureAsset && InAlphaSettings.AlphaTextureAsset->VirtualTextureStreaming != 0)
-			{
-				UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::GetTexturePatchAlphaResource: Virtual textures are not supported. ");
-				return;
-			}
-			PatchAlphaUObject = InAlphaSettings.AlphaTextureAsset;
-			break;
-		default:
-			checkNoEntry();
-		}
-
-		if (IsValid(PatchAlphaUObject))
-		{
-			OutAlphaTextureResource = PatchAlphaUObject->GetResource();
-		}
-	}
+}
 #endif // WITH_EDITOR
 
-	bool bUseExternalTextureFix = true;
-	FAutoConsoleVariableRef CVarUseExternalTextureAlignmentFix(
-		TEXT("LandscapePatch.UseExternalTextureAlignmentFix"), bUseExternalTextureFix, 
-		TEXT("Can be used to roll back an external texture alignment fix if temporarily needed."));
+bool bUseExternalTextureFix = true;
+FAutoConsoleVariableRef CVarUseExternalTextureAlignmentFix(
+	TEXT("LandscapePatch.UseExternalTextureAlignmentFix"), bUseExternalTextureFix, 
+	TEXT("Can be used to roll back an external texture alignment fix if temporarily needed."));
 
-	FVector2D GetCoverageWithExtraPixel(const FVector2D& Resolution, const FVector2D& Coverage)
-	{
-		// UnscaledPatchCoverage is meant to represent the distance between the centers of the extremal pixels.
-		//  That distance in pixels is Resolution-1.
-		FVector2D TargetPixelSize(Coverage / FVector2D::Max(Resolution - 1, FVector2D(1, 1)));
-		return TargetPixelSize * Resolution;
-	}
+FVector2D GetCoverageWithExtraPixel(const FVector2D& Resolution, const FVector2D& Coverage)
+{
+	// UnscaledPatchCoverage is meant to represent the distance between the centers of the extremal pixels.
+	//  That distance in pixels is Resolution-1.
+	FVector2D TargetPixelSize(Coverage / FVector2D::Max(Resolution - 1, FVector2D(1, 1)));
+	return TargetPixelSize * Resolution;
+}
 
-	// Alpha source mode implements all default source mode options plus an additional SourceTextureChannel
-	// The SourceTextureChannel mode does not allocate any assets/internal data, so it's commonly equivalent to ELandscapeTexturePatchSourceMode::None
-	inline ELandscapeTexturePatchSourceMode AlphaModeToSourceMode(ELandscapeTexturePatchAlphaSourceMode InMode)
+// Alpha source mode implements all default source mode options plus an additional SourceTextureChannel
+// The SourceTextureChannel mode does not allocate any assets/internal data, so it's commonly equivalent to ELandscapeTexturePatchSourceMode::None
+inline ELandscapeTexturePatchSourceMode AlphaModeToSourceMode(ELandscapeTexturePatchAlphaSourceMode InMode)
+{
+	switch (InMode)
 	{
-		switch (InMode)
-		{
-		// Unlike the other alpha modes, SourceTextureChannel does not add an additional standalone texture
-		case ELandscapeTexturePatchAlphaSourceMode::None:
-		case ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel:
-			return ELandscapeTexturePatchSourceMode::None;
+	// Unlike the other alpha modes, SourceTextureChannel does not add an additional standalone texture
+	case ELandscapeTexturePatchAlphaSourceMode::None:
+	case ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel:
+		return ELandscapeTexturePatchSourceMode::None;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Note : keep on returning the old deprecated value here since AlphaModeToSourceMode can be called as part of the data deprecation process :
-		case ELandscapeTexturePatchAlphaSourceMode::InternalTexture:
-			return ELandscapeTexturePatchSourceMode::InternalTexture;
+	case ELandscapeTexturePatchAlphaSourceMode::InternalTexture:
+		return ELandscapeTexturePatchSourceMode::InternalTexture;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		case ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget:
-			return ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget;
-		case ELandscapeTexturePatchAlphaSourceMode::TextureAsset:
-			return ELandscapeTexturePatchSourceMode::TextureAsset;
-		default:
-			checkNoEntry();
-		}
-		return ELandscapeTexturePatchSourceMode::None;
+	case ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget:
+		return ELandscapeTexturePatchSourceMode::TextureBackedRenderTarget;
+	case ELandscapeTexturePatchAlphaSourceMode::TextureAsset:
+		return ELandscapeTexturePatchSourceMode::TextureAsset;
+	default:
+		checkNoEntry();
 	}
+	return ELandscapeTexturePatchSourceMode::None;
+}
 } // namespace LandscapeTexturePatchLocals
 
 FMatrix44d FLandscapeTexturePatchTextureTransform::GetTransformAsMatrix(const FTransform& PatchToWorldIn, const FVector2f& PatchWorldDimensionsIn) const
@@ -333,20 +274,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TransitionSourceMode<ULandscapeWeightTextureBackedRenderTarget>(OldMode, NewMode, bAlwaysMarkDirty, /*InternalTextureClearColor = */FLinearColor::White, AlphaTextureAsset, InternalAlphaData, AlphaTextureChannel,
 			[&Resolution, this, InOuter]()
-		{
-			check(InOuter);
-			ULandscapeWeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeWeightTextureBackedRenderTarget>(InOuter);
-			// Only set the transactional flag on that new sub-object if the outer is (it can happen that the outer is temporarily made non-transactional in which case, we don't want
-			//  one of its sub-objects to become transactional) : 
-			if (InOuter->GetFlags() & RF_Transactional)
 			{
-				InternalDataToReturn->SetFlags(RF_Transactional);
-			}
-			InternalDataToReturn->SetResolution(Resolution.X, Resolution.Y);
+				check(InOuter);
+				ULandscapeWeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeWeightTextureBackedRenderTarget>(InOuter);
+				// Only set the transactional flag on that new sub-object if the outer is (it can happen that the outer is temporarily made non-transactional in which case, we don't want
+				//  one of its sub-objects to become transactional) : 
+				if (InOuter->GetFlags() & RF_Transactional)
+				{
+					InternalDataToReturn->SetFlags(RF_Transactional);
+				}
+				InternalDataToReturn->SetResolution(Resolution.X, Resolution.Y);
 				// Alpha texture only uses a single color channel and will use RTF_R8/TSF_G8 formats for render targets
-			InternalDataToReturn->SetUseAlphaChannel(false);
-			return InternalDataToReturn;
-		});
+				InternalDataToReturn->SetUseAlphaChannel(false);
+				return InternalDataToReturn;
+			});
 
 		// TransitionSourceMode doesn't handle alpha specific mode SourceTextureChannel. 
 		// When the user has no texture channel selected, automatically enable the alpha channel (default color channel in this mode) 
@@ -537,7 +478,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UE::Landscape::
 	case ELandscapeTexturePatchSourceMode::TextureAsset:
 		if (IsValid(HeightTextureAsset) && HeightTextureAsset->VirtualTextureStreaming != 0)
 		{
-			UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::ApplyToHeightmap: Invalid texture. Virtual textures are not supported. ");
+			UE_LOGF(LogLandscapePatch, Error, "Patch %ls : ApplyToHeightmap: Invalid texture. Virtual textures are not supported. ", *GetReadableName());
 			return InCombinedResult;
 		}
 		PatchUObject = HeightTextureAsset;
@@ -559,7 +500,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UE::Landscape::
 
 	// Get the heightmap texture alpha override resource
 	FTextureResource* PatchAlphaTextureResource = nullptr;
-	LandscapeTexturePatchLocals::GetTexturePatchAlphaResource(HeightAlphaSettings, this, PatchAlphaTextureResource);
+	GetTexturePatchAlphaResource(HeightAlphaSettings, this, PatchAlphaTextureResource);
 
 	// Go ahead and pack everything into a copy of the param struct so we don't have to capture everything
 	// individually in the lambda below.
@@ -573,17 +514,17 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UE::Landscape::
 		return InCombinedResult;
 	}
 
-		check(RenderParams != nullptr);
-		ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
-		// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
-		//  start rendering in the write one : 
-		if (!bHasRenderedSomething && (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0))
-		{
-			RenderParams->MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
-			WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
-			WriteRT->Clear(RDGBuilderRecorder);
-			check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
-		}
+	check(RenderParams != nullptr);
+	ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
+	// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
+	//  start rendering in the write one : 
+	if (!bHasRenderedSomething && (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0))
+	{
+		RenderParams->MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
+		WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
+		WriteRT->Clear(RDGBuilderRecorder);
+		check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
+	}
 	FTextureResource* OutputResource = WriteRT->GetRenderTarget()->GetResource();
 	FString OutputResourceName = WriteRT->GetDebugName();
 
@@ -656,7 +597,7 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 	case ELandscapeTexturePatchSourceMode::TextureAsset:
 		if (IsValid(PatchInfo->TextureAsset) && PatchInfo->TextureAsset->VirtualTextureStreaming != 0)
 		{
-			UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::ApplyToWeightmap: Invalid texture. Virtual textures are not supported. ");
+			UE_LOGF(LogLandscapePatch, Error, "Patch %ls : ApplyToWeightmap: Invalid texture. Virtual textures are not supported.", *GetReadableName());
 			return;
 		}
 		PatchUObject = PatchInfo->TextureAsset;
@@ -679,7 +620,7 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 	// Get the alpha override or default weight patches alpha settings
 	FTextureResource* PatchAlphaTextureResource = nullptr;
 	FLandscapeTexturePatchAlphaSettings& InAlphaSettings = GetWeightPatchAlphaSettings(PatchInfo);
-	LandscapeTexturePatchLocals::GetTexturePatchAlphaResource(InAlphaSettings, PatchInfo, PatchAlphaTextureResource);
+	GetTexturePatchAlphaResource(InAlphaSettings, PatchInfo, PatchAlphaTextureResource);
 
 	// Go ahead and pack everything into a copy of the param struct so we don't have to capture everything
 	// individually in the lambda below.
@@ -695,17 +636,17 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 		return;
 	}
 
-		check(RenderParams != nullptr);
-		ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
-		// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
-		//  start rendering in the write one : 
-		if (!bHasRenderedSomething && (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0))
-		{
-			RenderParams->MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
-			WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
-			WriteRT->Clear(RDGBuilderRecorder);
-			check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
-		}
+	check(RenderParams != nullptr);
+	ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
+	// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
+	//  start rendering in the write one : 
+	if (!bHasRenderedSomething && (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0))
+	{
+		RenderParams->MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
+		WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
+		WriteRT->Clear(RDGBuilderRecorder);
+		check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
+	}
 	FTextureResource* OutputResource = WriteRT->GetRenderTarget()->GetResource();
 	FString OutputResourceName = WriteRT->GetDebugName();
 
@@ -972,19 +913,19 @@ void ULandscapeTexturePatch::RequestReinitializeHeight()
 #if WITH_EDITOR
 	if (!Super::IsEnabled())
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeHeight: Cannot reinitialize while disabled.");
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : RequestReinitializeHeight: Cannot reinitialize while disabled.", *GetReadableName());
 		return;
 	}
 
 	if (!Landscape.IsLoaded())
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeHeight: No associated landscape to initialize from.");
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : RequestReinitializeHeight: No associated landscape to initialize from.", *GetReadableName());
 		return;
 	}
 
 	if (!GetBoundEditLayer())
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeHeight: Not bound to landscape (via edit layer).");
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : RequestReinitializeHeight: Not bound to landscape (via edit layer).", *GetReadableName());
 		return;
 	}
 
@@ -1006,19 +947,19 @@ void ULandscapeTexturePatch::RequestReinitializeWeights()
 #if WITH_EDITOR
 	if (!Super::IsEnabled())
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeWeights: Cannot reinitialize while disabled.");
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : RequestReinitializeWeights: Cannot reinitialize while disabled.", *GetReadableName());
 		return;
 	}
 
 	if (!Landscape.IsLoaded())
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeWeights: No associated landscape to initialize from.");
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : RequestReinitializeWeights: No associated landscape to initialize from.", *GetReadableName());
 		return;
 	}
 
 	if (!GetBoundEditLayer())
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeWeights: Not bound to landscape (via edit layer).");
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : RequestReinitializeWeights: Not bound to landscape (via edit layer).", *GetReadableName());
 		return;
 	}
 
@@ -1095,7 +1036,7 @@ void ULandscapeTexturePatch::ReinitializeHeight(UTextureRenderTarget2D* InCombin
 
 	if (HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureAsset)
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch: Cannot reinitialize height patch when source mode is an external texture.");
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : ReinitializeHeight: Cannot reinitialize height patch when source mode is an external texture.", *GetReadableName());
 		return;
 	}
 
@@ -1125,13 +1066,13 @@ void ULandscapeTexturePatch::ReinitializeHeight(UTextureRenderTarget2D* InCombin
 	const FHeightEncodingParams HeightEncodingParams = GetHeightEncodingParams(LandscapeHeightmapToWorld);
 	const bool bNativeEncoding = (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight);
 	if (!bNativeEncoding)
-		{
+	{
 		HeightTextureChannel = ELandscapeTexturePatchTextureChannel::Red;
-		}
+	}
 
 	UTextureRenderTarget2D* RenderTarget = HeightInternalData->GetRenderTarget();
 	if (!ensure(IsValid(RenderTarget)))
-		{
+	{
 		return;
 	}
 
@@ -1179,8 +1120,8 @@ void ULandscapeTexturePatch::ReinitializeHeight(UTextureRenderTarget2D* InCombin
 		HeightmapResampleParams->InFlags = static_cast<uint32>(Flags);
 
 		FRDGTextureRef DestinationTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Destination->GetTexture2DRHI(), TEXT("ReinitializationDestination")));
-			HeightmapResampleParams->RenderTargets[0] = FRenderTargetBinding(DestinationTexture, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0);
-			FReinitializeLandscapePatchPS::AddToRenderGraph(GraphBuilder, HeightmapResampleParams, /*bHeightPatch*/ true);
+		HeightmapResampleParams->RenderTargets[0] = FRenderTargetBinding(DestinationTexture, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0);
+		FReinitializeLandscapePatchPS::AddToRenderGraph(GraphBuilder, HeightmapResampleParams, /*bHeightPatch*/ true);
 
 		GraphBuilder.Execute();
 	});
@@ -1204,7 +1145,7 @@ void ULandscapeTexturePatch::ReinitializeWeightPatch(ULandscapeWeightPatchTextur
 	if (PatchInfo->SourceMode == ELandscapeTexturePatchSourceMode::TextureAsset)
 	{
 		const FString LayerNameString = PatchInfo->WeightmapLayerName.ToString();
-		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch: Cannot initialize weight layer %ls because source mode is an external texture.", *LayerNameString);
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : ReinitializeWeightPatch: Cannot initialize weight layer %ls because source mode is an external texture.", *GetReadableName(), *LayerNameString);
 		return;
 	}
 
@@ -1254,7 +1195,7 @@ void ULandscapeTexturePatch::ReinitializeWeightPatch(ULandscapeWeightPatchTextur
 
 	// TODO: see comment in function
 	DoReinitializationOverlapCheck(PatchToSource, RenderTarget->SizeX, RenderTarget->SizeY);
-
+	
 	ENQUEUE_RENDER_COMMAND(LandscapeTexturePatchReinitializeWeight)(
 		[InputResource, SliceIndex, Destination = RenderTarget->GetResource(), PatchToSource](FRHICommandListImmediate& RHICmdList)
 	{
@@ -1602,14 +1543,14 @@ void ULandscapeTexturePatch::SnapToLandscape()
 	FVector PatchScale = GetComponentTransform().GetScale3D();
 	if (LandscapeScale.X == 0 || LandscapeScale.Y == 0)
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::SnapToLandscape: Landscape target "
-			"for patch had a zero scale in one of the dimensions. Skipping aligning position.");
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : SnapToLandscape: Landscape target "
+			"for patch had a zero scale in one of the dimensions. Skipping aligning position.", *GetReadableName());
 		return;
 	}
 	if (PatchScale.X == 0 || PatchScale.Y == 0)
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::SnapToLandscape: Patch "
-			"had a zero scale in one of the dimensions. Skipping aligning position.");
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : SnapToLandscape: Patch "
+			"had a zero scale in one of the dimensions. Skipping aligning position.", *GetReadableName());
 		return;
 	}
 
@@ -2179,18 +2120,18 @@ void ULandscapeWeightPatchTextureInfo::TransitionSourceModeInternal(ELandscapeTe
 
 	TransitionSourceMode<ULandscapeWeightTextureBackedRenderTarget>(SourceMode, NewMode, bAlwaysMarkDirty, /*InternalTextureClearColor = */FLinearColor::Black, TextureAsset, InternalData, WeightPatchTextureChannel,
 		[&Resolution, this]()
-	{
-		ULandscapeWeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeWeightTextureBackedRenderTarget>(this);
-		// Only set the transactional flag on that new sub-object if we are (it can happen that we are made temporarily non-transactional in which case, we don't want
-		//  one of its sub-objects to become transactional) : 
-		if (GetFlags() & RF_Transactional)
 		{
-			InternalDataToReturn->SetFlags(RF_Transactional);
-		}
-		InternalDataToReturn->SetResolution(Resolution.X, Resolution.Y);
+			ULandscapeWeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeWeightTextureBackedRenderTarget>(this);
+			// Only set the transactional flag on that new sub-object if we are (it can happen that we are made temporarily non-transactional in which case, we don't want
+			//  one of its sub-objects to become transactional) : 
+			if (GetFlags() & RF_Transactional)
+			{
+				InternalDataToReturn->SetFlags(RF_Transactional);
+			}
+			InternalDataToReturn->SetResolution(Resolution.X, Resolution.Y);
 			InternalDataToReturn->SetUseAlphaChannel(WeightPatchAlphaSettings.GetAlphaSourceMode() == ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel);
-		return InternalDataToReturn;
-	});
+			return InternalDataToReturn;
+		});
 }
 #endif
 
@@ -2298,6 +2239,65 @@ void ULandscapeTexturePatch::SetHeightAlphaTextureChannel(ELandscapeTexturePatch
 }
 
 #if WITH_EDITOR
+// TODO: The way we currently do initialization is a bit of a hack in that we actually request to do
+//  a landscape update but we read instead of writing. In batched merge, this might not always work
+//  properly because a patch might be at the edge of a rendered batch, and thus only have part of it
+//  be initialized properly. The proper way to do reinitialization would be to use a special function
+//  to render the relevant part of the landscape directly to the patch. We should do this at some point,
+//  but it is not high priority because reinitialization does not currently seem to be commonly used.
+// @param PatchToHeightmapUVs This is expected to be a usual math matrix by this point, not Unreal's transposed one
+void ULandscapeTexturePatch::DoReinitializationOverlapCheck(const FMatrix44f& PatchToHeightmapUVs, int32 PatchTextureSizeX, int32 PatchTextureSizeY) const
+{
+	auto IsInsideHeightmap = [&PatchToHeightmapUVs](int32 X, int32 Y)->bool
+		{
+			float U = PatchToHeightmapUVs.M[0][0] * X + PatchToHeightmapUVs.M[0][1] * Y + PatchToHeightmapUVs.M[0][3];
+			float V = PatchToHeightmapUVs.M[1][0] * X + PatchToHeightmapUVs.M[1][1] * Y + PatchToHeightmapUVs.M[1][3];
+
+			return U >= 0 && U <= 1 && V >= 0 && V <= 1;
+		};
+
+	if (!IsInsideHeightmap(0, 0)
+		|| !IsInsideHeightmap(0, PatchTextureSizeY - 1)
+		|| !IsInsideHeightmap(PatchTextureSizeX - 1, 0)
+		|| !IsInsideHeightmap(PatchTextureSizeX - 1, PatchTextureSizeY - 1))
+	{
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : Reinitialize: Part or all of the patch was outside "
+			"a region of landscape being rendered. Reinitialization might not work be fully supported here.", *GetReadableName());
+	}
+}
+
+void ULandscapeTexturePatch::GetTexturePatchAlphaResource(FLandscapeTexturePatchAlphaSettings& InAlphaSettings, UObject* InOuter, FTextureResource*& OutAlphaTextureResource) const
+{
+	UTexture* PatchAlphaUObject = nullptr;
+
+	switch (InAlphaSettings.GetAlphaSourceMode())
+	{
+	case ELandscapeTexturePatchAlphaSourceMode::None:
+		break;
+	case ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel:
+		break;
+	case ELandscapeTexturePatchAlphaSourceMode::TextureBackedRenderTarget:
+		PatchAlphaUObject = InAlphaSettings.GetAlphaRenderTarget(InOuter);
+		break;
+	case ELandscapeTexturePatchAlphaSourceMode::TextureAsset:
+		// The alpha texture can be invalid but cannot be a virtual texture
+		if (InAlphaSettings.AlphaTextureAsset && InAlphaSettings.AlphaTextureAsset->VirtualTextureStreaming != 0)
+		{
+			UE_LOGF(LogLandscapePatch, Error, "Patch %ls : GetTexturePatchAlphaResource: Virtual textures are not supported. ", *GetReadableName());
+			return;
+		}
+		PatchAlphaUObject = InAlphaSettings.AlphaTextureAsset;
+		break;
+	default:
+		checkNoEntry();
+	}
+
+	if (IsValid(PatchAlphaUObject))
+	{
+		OutAlphaTextureResource = PatchAlphaUObject->GetResource();
+	}
+}
+
 void ULandscapeTexturePatch::TransitionHeightSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode, bool bAlwaysMarkDirty)
 {
 	using namespace LandscapeTexturePatchLocals;
@@ -2309,19 +2309,19 @@ void ULandscapeTexturePatch::TransitionHeightSourceModeInternal(ELandscapeTextur
 			: FLinearColor::Black;
 	TransitionSourceMode<ULandscapeHeightTextureBackedRenderTarget>(HeightSourceMode, NewMode, bAlwaysMarkDirty, InternalTextureClearColor, HeightTextureAsset, HeightInternalData, HeightTextureChannel,
 		[this]()
-	{
-		ULandscapeHeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeHeightTextureBackedRenderTarget>(this);
-		// Only set the transactional flag on that new sub-object if we are (it can happen that we are made temporarily non-transactional in which case, we don't want
-		//  one of its sub-objects to become transactional) : 
-		if (GetFlags() & RF_Transactional)
 		{
-			InternalDataToReturn->SetFlags(RF_Transactional);
-		}
-		InternalDataToReturn->SetResolution(ResolutionX, ResolutionY);
-		InternalDataToReturn->SetFormat(HeightRenderTargetFormat);
+			ULandscapeHeightTextureBackedRenderTarget* InternalDataToReturn = NewObject<ULandscapeHeightTextureBackedRenderTarget>(this);
+			// Only set the transactional flag on that new sub-object if we are (it can happen that we are made temporarily non-transactional in which case, we don't want
+			//  one of its sub-objects to become transactional) : 
+			if (GetFlags() & RF_Transactional)
+			{
+				InternalDataToReturn->SetFlags(RF_Transactional);
+			}
+			InternalDataToReturn->SetResolution(ResolutionX, ResolutionY);
+			InternalDataToReturn->SetFormat(HeightRenderTargetFormat);
 
-		return InternalDataToReturn;
-	});
+			return InternalDataToReturn;
+		});
 
 	// When the Height Patch data uses Native encoding we explicitly use the RG texture color channels
 	if (bUsesNativeHeightEncoding)
@@ -2354,7 +2354,7 @@ void ULandscapeTexturePatch::SetHeightTextureAsset(UTexture* TextureIn)
 {
 	if (TextureIn && TextureIn->VirtualTextureStreaming != 0)
 	{
-		UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::SetHeightTextureAsset: Invalid texture. Virtual textures are not supported.");
+		UE_LOGF(LogLandscapePatch, Error, "Patch %ls : SetHeightTextureAsset: Invalid texture. Virtual textures are not supported.", *GetReadableName());
 		return;
 	}
 
@@ -2589,7 +2589,7 @@ void ULandscapeTexturePatch::RemoveWeightPatch(const FName& InWeightmapLayerName
 {
 	WeightPatches.RemoveAll([InWeightmapLayerName](const TObjectPtr<ULandscapeWeightPatchTextureInfo>& InWeightPatch)
 	{ 
-			return IsValid(InWeightPatch) && InWeightPatch->WeightmapLayerName == InWeightmapLayerName;
+		return IsValid(InWeightPatch) && InWeightPatch->WeightmapLayerName == InWeightmapLayerName;
 	});
 }
 
@@ -2704,7 +2704,7 @@ void ULandscapeTexturePatch::SetWeightPatchAlphaTextureAsset(const FName& InWeig
 {
 	if (InTexture && InTexture->VirtualTextureStreaming != 0)
 	{
-		UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::SetWeightPatchAlphaTextureAsset: Invalid texture. Virtual textures are not supported. Weightmap Layer Name %ls.", *InWeightmapLayerName.ToString());
+		UE_LOGF(LogLandscapePatch, Error, "Patch %ls : SetWeightPatchAlphaTextureAsset: Invalid texture. Virtual textures are not supported. Weightmap Layer Name %ls.", *GetReadableName(), *InWeightmapLayerName.ToString());
 		return;
 	}
 
@@ -2849,7 +2849,8 @@ const FLandscapeTexturePatchTextureTransform& ULandscapeTexturePatch::GetWeightP
 	}
 
 	// There is no default texture transform for all weight patches (Only the alpha texture is overridable). Log an explicit error here
-	UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::GetWeightPatchTextureTransform: Unable to get transform data for weight layer %ls. The weight patch transform will fallback to the height texture patch transform.", *InWeightmapLayerName.ToString());
+	UE_LOGF(LogLandscapePatch, Error, "Patch %ls : GetWeightPatchTextureTransform: Unable to get transform data for weight layer %ls. The weight patch transform will fallback to the height texture patch transform.", 
+		*GetReadableName(), *InWeightmapLayerName.ToString());
 	return HeightTextureUVTransform;
 }
 
@@ -2958,17 +2959,18 @@ TObjectPtr<ULandscapeWeightPatchTextureInfo> ULandscapeTexturePatch::GetWeightPa
 		});
 
 	const FString LayerNameString = InWeightmapLayerName.ToString();
-	const TCHAR* DebugLogName = (InDebugLogName == nullptr) ? TEXT("ULandscapeTexturePatch::GetWeightPatch") : InDebugLogName;
 
 	if (FoundPatches.IsEmpty())
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "%ls: Unable to find weightmap patch for weightmap layer name %ls", DebugLogName, *LayerNameString);
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : %ls : Unable to find weightmap patch for weightmap layer name %ls", 
+			*GetReadableName(), InDebugLogName ? InDebugLogName : TEXT("GetWeightPatch"), *LayerNameString);
 		return nullptr;
 	}
 
 	if (FoundPatches.Num() > 1)
 	{
-		UE_LOGF(LogLandscapePatch, Warning, "%ls found more than one patch using the same weightmap layer name %ls. BP functions will return the first matching weight patch only!", DebugLogName, *LayerNameString);
+		UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : %ls : found more than one patch using the same weightmap layer name %ls. BP functions will return the first matching weight patch only!", 
+			*GetReadableName(), InDebugLogName ? InDebugLogName : TEXT("GetWeightPatch"), *LayerNameString);
 	}
 
 	return FoundPatches[0];
@@ -3037,7 +3039,8 @@ void ULandscapeTexturePatch::SetWeightPatchTextureAsset(const FName& InWeightmap
 {
 	if (TextureIn && TextureIn->VirtualTextureStreaming != 0)
 	{
-		UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::SetWeightPatchTextureAsset: Invalid texture. Virtual textures are not supported. Weightmap Layer Name %ls.", *InWeightmapLayerName.ToString());
+		UE_LOGF(LogLandscapePatch, Error, "Patch %ls : SetWeightPatchTextureAsset: Invalid texture. Virtual textures are not supported. Weightmap Layer Name %ls.", 
+			*GetReadableName(), *InWeightmapLayerName.ToString());
 		return;
 	}
 
@@ -3049,7 +3052,7 @@ void ULandscapeTexturePatch::SetWeightPatchTextureAsset(const FName& InWeightmap
 	}
 
 	const FString LayerNameString = InWeightmapLayerName.ToString();
-	UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::SetWeightPatchTextureAsset: Unable to find data for weight layer %ls", *LayerNameString);
+	UE_LOGF(LogLandscapePatch, Warning, "Patch %ls : SetWeightPatchTextureAsset: Unable to find data for weight layer %ls", *GetReadableName(), *LayerNameString);
 }
 
 void ULandscapeTexturePatch::SetWeightPatchBlendModeOverride(const FName& InWeightmapLayerName, ELandscapeTexturePatchBlendMode BlendModeIn)
