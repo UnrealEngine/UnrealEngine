@@ -650,7 +650,8 @@ bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& T
 	// Send a mouse move so Slate updates its hover tracking, widget path
 	// cache, and window z-order for hit-testing.
 	FPointerEvent MoveEvent(
-		0,
+		FSlateApplication::Get().GetUserIndexForMouse(),
+		FSlateApplication::CursorPointerIndex,
 		ScreenPoint,
 		ScreenPoint,
 		TSet<FKey>(),
@@ -663,7 +664,8 @@ bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& T
 	PressedButtons.Add(MouseButton);
 
 	FPointerEvent MouseEvent(
-		0,
+		FSlateApplication::Get().GetUserIndexForMouse(),
+		FSlateApplication::CursorPointerIndex,
 		ScreenPoint,
 		ScreenPoint,
 		PressedButtons,
@@ -683,7 +685,8 @@ bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& T
 	// Release for both paths. ProcessMouseButtonDoubleClickEvent implies a
 	// mouse-down, so we must release to avoid leaving widgets in pressed state.
 	FPointerEvent MouseUpEvent(
-		0,
+		FSlateApplication::Get().GetUserIndexForMouse(),
+		FSlateApplication::CursorPointerIndex,
 		ScreenPoint,
 		ScreenPoint,
 		TSet<FKey>(),
@@ -958,7 +961,7 @@ bool USlateInspectorToolset::Hover(const FString& Ref, const FSlateInspectorTool
 	// Send a mouse move event so the widget receives OnMouseEnter and IsHovered() becomes true.
 	FModifierKeysState ModifierKeys;
 	FPointerEvent MouseMoveEvent(
-		0, ScreenPoint, ScreenPoint,
+		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, ScreenPoint, ScreenPoint,
 		TSet<FKey>(), FKey(), 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseMoveEvent(MouseMoveEvent);
 
@@ -1084,7 +1087,8 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 
 	// Send a move first so Slate updates the widget path under the pointer before routing the wheel.
 	const FPointerEvent MoveEvent(
-		0, ScreenPoint, ScreenPoint, TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
+		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex,
+		ScreenPoint, ScreenPoint, TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseMoveEvent(MoveEvent);
 
 	// One wheel event per notch, since panels apply one step per event regardless of delta.
@@ -1097,7 +1101,8 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 	{
 		// EKeys::Invalid as the effecting button, matching hardware wheel events from FSlateApplication::OnMouseWheel.
 		const FPointerEvent WheelEvent(
-			0, ScreenPoint, ScreenPoint, TSet<FKey>(), EKeys::Invalid, Direction, ModifierKeys);
+			FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex,
+			ScreenPoint, ScreenPoint, TSet<FKey>(), EKeys::Invalid, Direction, ModifierKeys);
 		FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(WheelEvent, /*InGestureEvent*/ nullptr);
 	}
 
@@ -1105,7 +1110,8 @@ bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToo
 	{
 		// Slate falls back from OnTouchGesture to OnMouseWheel only on a non-zero wheel delta, so a zero-delta carrier avoids scrolling twice.
 		const FPointerEvent GestureCarrier(
-			0, ScreenPoint, ScreenPoint, TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
+			FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex,
+			ScreenPoint, ScreenPoint, TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
 		FPointerEvent GestureEvent(
 			IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
 			ScreenPoint,
@@ -2039,12 +2045,12 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 	// Move cursor to start, update hover tracking, then press.
 	DetachedCursor.SetCursorPos(StartPosition);
 	FPointerEvent StartMoveEvent(
-		0, StartPosition, StartPosition,
+		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, StartPosition, StartPosition,
 		TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseMoveEvent(StartMoveEvent);
 
 	FPointerEvent MouseDownEvent(
-		0, StartPosition, StartPosition,
+		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, StartPosition, StartPosition,
 		PressedButtons, MouseButton, 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseButtonDownEvent(StartWindow->GetNativeWindow(), MouseDownEvent);
 
@@ -2072,7 +2078,7 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 			// Set before the event so handlers reading FSlateApplication::GetCursorPos() see the same point.
 			DetachedCursor.SetCursorPos(StepPosition);
 			FPointerEvent MouseMoveEvent(
-				0, StepPosition, PreviousPosition,
+				FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, StepPosition, PreviousPosition,
 				PressedButtons, EKeys::Invalid, 0.0f, ModifierKeys);
 			FSlateApplication::Get().ProcessMouseMoveEvent(MouseMoveEvent);
 
@@ -2085,7 +2091,7 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 	// Release where the path ended, which is the last waypoint when there is no drop point.
 	const FVector2D ReleasePosition = PathPoints.Last();
 	FPointerEvent MouseUpEvent(
-		0, ReleasePosition, ReleasePosition,
+		FSlateApplication::Get().GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, ReleasePosition, ReleasePosition,
 		TSet<FKey>(), MouseButton, 0.0f, ModifierKeys);
 	FSlateApplication::Get().ProcessMouseButtonUpEvent(MouseUpEvent);
 

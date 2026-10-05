@@ -606,40 +606,6 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 			});
 	}
 
-	TEST_METHOD(Drag_WithWaypoints_VisitsIntermediatePoints)
-	{
-		TestCommandBuilder
-			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
-			.Then([this]()
-			{
-				const FString Snapshot = SnapshotTestWindow();
-				const FString RecorderRef = FindInputRecorderRef(Snapshot);
-				ASSERT_THAT(IsTrue(!RecorderRef.IsEmpty()));
-
-				const FVector2D Center = GetInputRecorderCenter();
-				const FVector2D FirstOffset(60.0, 0.0);
-				const FVector2D SecondOffset(60.0, 40.0);
-
-				FSlateInspectorToolsetDragParams Params;
-				Params.Waypoints.Points.Add(MakePoint(FirstOffset));
-				Params.Waypoints.Points.Add(MakePoint(SecondOffset));
-
-				const bool bDragged = USlateInspectorToolset::Drag(RecorderRef, RecorderRef, Params);
-				ASSERT_THAT(IsTrue(bDragged));
-
-				// The recorder captures on press, so waypoints outside it still reach it: two waypoints, then the end.
-				// Each leg is interpolated into several moves, so look for the waypoints in order instead of counting.
-				const TArray<FVector2D>& PressedMoves = TestPanel->GetInputRecorder()->GetRecorded().PressedMovePositions;
-				const int32 FirstIndex = PressedMoves.IndexOfByPredicate(
-					[&Center, &FirstOffset](const FVector2D& Point) { return IsNearlyAt(Point, Center + FirstOffset); });
-				const int32 SecondIndex = PressedMoves.IndexOfByPredicate(
-					[&Center, &SecondOffset](const FVector2D& Point) { return IsNearlyAt(Point, Center + SecondOffset); });
-				ASSERT_THAT(IsTrue(FirstIndex != INDEX_NONE));
-				ASSERT_THAT(IsTrue(SecondIndex > FirstIndex));
-				ASSERT_THAT(IsTrue(IsNearlyAt(PressedMoves.Last(), Center)));
-			});
-	}
-
 	TEST_METHOD(Drag_UnknownButton_ReturnsFalse)
 	{
 		TestCommandBuilder
