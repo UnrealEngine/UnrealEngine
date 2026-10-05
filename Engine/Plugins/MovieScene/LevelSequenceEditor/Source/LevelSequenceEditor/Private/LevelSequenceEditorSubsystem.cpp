@@ -1946,7 +1946,7 @@ void ULevelSequenceEditorSubsystem::CopyFolders(const TArray<UMovieSceneFolder*>
 		return;
 	}
 
-	FSequencerUtilities::CopyFolders(Sequencer.ToSharedRef(), Folders, FoldersExportedText, ObjectsExportedText, TracksExportedText);
+	FSequencerUtilities::CopyFolders(Sequencer.ToSharedRef(), Folders, FoldersExportedText, TracksExportedText, ObjectsExportedText);
 
 	FString ExportedText;
 	ExportedText += ObjectsExportedText;
