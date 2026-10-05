@@ -14,7 +14,7 @@ namespace Gauntlet
 	public abstract class AsyncEpicGameTestNode<TConfigClass>(UnrealTestContext InContext) : EpicGameTestNode<TConfigClass>(InContext)
 		where TConfigClass : EpicGameTestConfig, new()
 	{
-		public RpcTargetRegistry TargetRegistry { get; private set; } = new();
+		public RpcTargetRegistry TargetRegistry { get; private set; } = new(false);
 		public CancellationTokenSource SessionCancelTokenSource { get; private set; } = new();
 
 		private Task<TestResult>? TestTask;
@@ -66,6 +66,12 @@ namespace Gauntlet
 				default:
 					throw new InterruptTestException($"Invalid {nameof(AsyncSessionState)} '{CurrentState}' detected while executing RPC test {GetType().Name}");
 			}
+		}
+
+		public override bool StartTest(int Pass, int NumPasses)
+		{
+			TargetRegistry.RegisterForUpdates();
+			return base.StartTest(Pass, NumPasses);
 		}
 
 		/// <inheritdoc/>

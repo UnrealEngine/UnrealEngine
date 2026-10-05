@@ -259,29 +259,32 @@ namespace Gauntlet
 		/// <summary>
 		/// Roles which have a RpcTarget registered, only one target should register for a single role
 		/// </summary>
-		private readonly ConcurrentDictionary<UnrealTestRole, RpcTarget> RoleTargets = new(); 
+		private readonly ConcurrentDictionary<UnrealTestRole, RpcTarget> RoleTargets = new();
 
+		[Obsolete("Will be removed in a future release. Use the boolean parameter signature instead.")]
 		public RpcTargetRegistry()
 		{
+			RegisterForUpdates();
+		}
+
+		public RpcTargetRegistry(bool InAutoRegister)
+		{
+			if (InAutoRegister)
+			{
+				RegisterForUpdates();
+			}
+		}
+
+		public void RegisterForUpdates()
+		{
 			RpcExecutor.Instance.RegisterHttpRoute(new RouteMapping("/updateip"), UpdateTargetIp, true);
+			RpcExecutor.Instance.DeregisterMessageDelegate(ReceivedRpcListUpdateMessage, "", "", RpcUpdateMessage);
 			RpcExecutor.Instance.RegisterMessageDelegate(ReceivedRpcListUpdateMessage, "", "", RpcUpdateMessage);
 		}
 
 		~RpcTargetRegistry()
 		{
 			ReleaseUnmanagedResources();
-		}
-
-		/// <summary>
-		/// Restarts the shared listener if needed and re-arms this registry's route-list delegate.
-		/// Registry cleanup clears ALL message delegates process-wide and stops the listener, so a
-		/// node whose registry was constructed before an earlier node's cleanup must call this before
-		/// its clients push their one-shot RpcListUpdated message.
-		/// </summary>
-		public void EnsureMessageDelegateRegistered()
-		{
-			RpcExecutor.Instance.StartListenThread();
-			RpcExecutor.Instance.RegisterMessageDelegate(ReceivedRpcListUpdateMessage, "", "", RpcUpdateMessage);
 		}
 
 		public void AddNewTarget(string InName, string IpAddress = "localhost", int Port = 12321, UnrealTargetRole InType = UnrealTargetRole.Client)
@@ -707,8 +710,6 @@ namespace Gauntlet
 					Target.IncomingMessageQueue?.Clear();
 					Target.HasSentMessage = false;
 				}
-
-				RpcExecutor.Instance.RegisterMessageDelegate(ReceivedRpcListUpdateMessage, "", "", RpcUpdateMessage);
 			}
 			else
 			{
