@@ -428,12 +428,16 @@ class TestIssueHandler implements ITestIssueData {
             return;
         }
 
+        // held across all streams so the flag doesn't drop between them; cache-only calls never start it
+        let began = false;
         try {
             for(const streamId of streamIds) {
                 const phasesToFetched = phases.filter(phase => !this._fetchedPhaseOutcomes.get(phase.id)?.some(o => o.streamId === streamId) );
                 if (phasesToFetched.length > 0) {
-                    this.setQueryPhaseOutcomesLoading(true);
-
+                    if (!began) {
+                        this.beginOutcomeFetch();
+                        began = true;
+                    }
                     const results = await executeInChunks(
                         phasesToFetched,
                         (phase: TestPhaseRef) => fetcher.fetchPhaseLatestOutcomes(streamId, phase, queryWeeks),
@@ -461,9 +465,24 @@ class TestIssueHandler implements ITestIssueData {
                 }
             }
         } finally {
-            this.setQueryPhaseOutcomesLoading(false);
+            if (began) this.endOutcomeFetch();
         }
     }
+
+    // counted so overlapping queries can't clear each other's loading flag
+    private beginOutcomeFetch() {
+        this._outcomeFetchesInFlight++;
+        this.setQueryPhaseOutcomesLoading(true);
+    }
+
+    private endOutcomeFetch() {
+        this._outcomeFetchesInFlight--;
+        this.outcomesVersion++;
+        this.setQueryPhaseOutcomesLoading(this._outcomeFetchesInFlight > 0);
+    }
+
+    // bumped whenever cached phase outcomes change, so derived caches can invalidate
+    outcomesVersion = 0;
 
     // drop the caches guarding a re-query, refetch, prune what the server dropped
     async refreshTest(test: TestNameRef, phaseIds?: string[], streamId?: string) {
@@ -485,6 +504,7 @@ class TestIssueHandler implements ITestIssueData {
     // scoped to one stream, dropping all of them multiplies the per phase requests
     private invalidatePhaseOutcomes(phaseIds?: string[], streamId?: string) {
         if (!streamId) return;
+        this.outcomesVersion++;
         phaseIds?.forEach(phaseId => {
             const kept = this._fetchedPhaseOutcomes.get(phaseId)?.filter(o => o.streamId !== streamId);
             if (!kept?.length) {
@@ -624,6 +644,7 @@ class TestIssueHandler implements ITestIssueData {
 
     private _fetchedTests: Set<TestNameRef> = new Set();
     private _fetchedPhases: Set<TestPhaseRef> = new Set();
+    private _outcomeFetchesInFlight = 0;
     private _fetchedPhaseOutcomes: Map<PhaseId, TestPhaseOutcomeChain[]> = new Map();
     private _externalIssues: Map<string, GetExternalIssueResponse> = new Map();
     private _fetchedExternalIssueKeys: Set<string> = new Set();

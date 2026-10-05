@@ -895,8 +895,8 @@ export class TestMetaStatus {
         return metaRefs.keys().some((meta) => this.sessions.has(meta));
     }
 
-    getMetadataLastSessions(): [MetadataRef, TestSessionResult][] {
-        return this.sessions.entries().filter(([meta, status]) => status.history.length > 0).map(([meta, status]) => [meta, status.getLastSession()!] as [MetadataRef, TestSessionResult]).toArray();
+    getMetadataLastSessions(metaFilter?: MetadataFilter): [MetadataRef, TestSessionResult][] {
+        return this.sessions.entries().filter(([meta, status]) => status.history.length > 0 && (!metaFilter || meta.isMatch(metaFilter))).map(([meta, status]) => [meta, status.getLastSession()!] as [MetadataRef, TestSessionResult]).toArray();
     }
 
     // reset, and hand back the undo for a pass that fails, the status instances are kept either way

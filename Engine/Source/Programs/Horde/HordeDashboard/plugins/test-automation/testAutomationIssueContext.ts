@@ -5,7 +5,7 @@ import { action, makeObservable, observable } from "mobx";
 import { defaultQueryWeeks, MetadataRef, TestDataHandler, TestMetaStatus, TestPhaseRef, TestPhaseStatus, TestSessionResult } from "./testData";
 import { MapSet, TestIssue, TestIssueProxy, TestIssueType, TestPhaseOutcomeChain, TestPhaseOutcomeEntry, isTestIssueProxy, testIssueHandler } from "./testIssue";
 import dashboard from "horde/backend/Dashboard";
-import { DomainNameColors } from "./testAutomationCommon";
+import { DomainNameColors, userNavData } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { EventLevel } from "./testEventsModel";
 import { PollBase } from "horde/backend/PollBase";
@@ -159,6 +159,44 @@ export const getCustomClasses = () => {
 export type IssueNavInfo = { issueKey?: string, selectedKeys?: string[] };
 export const issueNavInfoKey = 'issueNavInfo';
 
+// global (not per-test), sticky across mounts, never auto-cleared
+type IssueFilterState = { values: Map<string, Set<string>>, text: Map<string, string> };
+export const issueFilterStateKey = 'issueFilterState';
+
+// single registry driving filter state, matching and UI; add new filters here only
+export type IssueFilterDef = {
+    id: string;
+    label: string;
+    kind: 'multiselect' | 'text';
+    getValues: (issue: TestIssueType, ctx: TestIssueContext) => string[];
+    // values come from fetched outcomes, so the filter is skipped until they're in
+    needsOutcomes?: boolean;
+    // value listed first in suggestions
+    pinnedValue?: (ctx: TestIssueContext) => string | undefined;
+    // allValues lets a def disambiguate clashes (same stream name in two projects)
+    displayValue?: (value: string, allValues: string[]) => string;
+};
+
+export const issueFilterDefs: IssueFilterDef[] = [
+    { id: 'status', label: 'Status', kind: 'multiselect', getValues: (issue) => [issue.status] },
+    { id: 'summary', label: 'Summary', kind: 'text', getValues: (issue) => [issue.summary ?? ''] },
+    {
+        id: 'platform', label: 'Platforms', kind: 'multiselect', needsOutcomes: true,
+        getValues: (issue, ctx) => ctx.getIssueMetadata(issue).map(m => m.getValue('Platform')).filter((p): p is string => !!p)
+    },
+    {
+        id: 'stream', label: 'Streams', kind: 'multiselect', needsOutcomes: true, pinnedValue: (ctx) => ctx.stream,
+        getValues: (issue, ctx) => ctx.getIssueStreamIds(issue),
+        displayValue: (id, allIds) => {
+            const name = projectStore.streamById(id)?.name ?? id;
+            const clashes = allIds.some(other => other !== id && (projectStore.streamById(other)?.name ?? other) === name);
+            if (!clashes) return name;
+            const projectName = projectStore.streamById(id)?.project?.name;
+            return projectName ? `${projectName}: ${name}` : name;
+        }
+    },
+];
+
 export class TestIssueContext extends PollBase {
     constructor(handler: TestDataHandler, status: TestMetaStatus) {
         super(testIssueRefreshTime);
@@ -167,6 +205,9 @@ export class TestIssueContext extends PollBase {
         this._unAcknowlegeIssues = [];
         this._cached_summary = new Map();
         this._projectStreamColors = new DomainNameColors();
+        const saved = userNavData.getData(issueFilterStateKey) as IssueFilterState | undefined;
+        this._filterValues = new Map(Array.from(saved?.values ?? [], ([id, values]) => [id, new Set(values)]));
+        this._filterText = new Map(saved?.text ?? []);
         makeObservable(this);
         this.init();
     }
@@ -220,6 +261,7 @@ export class TestIssueContext extends PollBase {
             const phaseIds = this.sessionsKey !== this._sessionsKey? this.phaseIds : undefined;
             await testIssueHandler.refreshTest(this.testStatus.test, phaseIds, this.stream);
             if (this._disposed) return;
+            this.retryFailedPrefetch();
             this.init();
             this.setLastRefreshDate();
         } finally {
@@ -228,14 +270,15 @@ export class TestIssueContext extends PollBase {
     }
 
     init() {
-        this._latestSessions = this.testStatus.getMetadataLastSessions().map(([, session]) => session);
+        this._latestSessions = this.testStatus.getMetadataLastSessions(this._dataHandler.filterState.metadata).map(([, session]) => session);
         this._sessionsKey = this.sessionsKey;
         this.gatherFromPhases();
     }
 
     // latest session per metadata, a re-run at the same commit counts as new
+    // match by value, not MetadataRef identity: testStatus may belong to another stream (Health compare swap)
     private get sessionsKey() {
-        return this.testStatus.getMetadataLastSessions().map(([, s]) => s.id).sort().join();
+        return this.testStatus.getMetadataLastSessions(this._dataHandler.filterState.metadata).map(([, s]) => s.id).sort().join();
     }
 
     gatherFromPhases() {
@@ -290,6 +333,103 @@ export class TestIssueContext extends PollBase {
             })
         });
         return foundEntry;
+    }
+
+    getIssueMetadata(issue: TestIssueType): MetadataRef[] {
+        return this.cachedIssueLookup(this._issueMetaCache, issue, () => {
+            const fingerprints = issue.errorFingerprints;
+            const metaSet = new Set<MetadataRef>();
+            this.walkAllLatestPhaseOutcomes((chain, entry) => {
+                if (chain.meta && !!entry.errorFingerprint && fingerprints.some(f => f === entry.errorFingerprint)) {
+                    metaSet.add(chain.meta);
+                }
+            }, issue.phases?.map(p => p.phaseId) ?? []);
+            return Array.from(metaSet);
+        });
+    }
+
+    getIssueStreamIds(issue: TestIssueType): string[] {
+        return this.cachedIssueLookup(this._issueStreamCache, issue, () => {
+            const fingerprints = issue.errorFingerprints;
+            const streamIds = new Set<string>();
+            this.walkAllLatestPhaseOutcomes((_, entry) => {
+                if (!!entry.errorFingerprint && fingerprints.some(f => f === entry.errorFingerprint)) {
+                    streamIds.add(entry.streamId);
+                }
+            }, issue.phases?.map(p => p.phaseId) ?? []);
+            return Array.from(streamIds);
+        });
+    }
+
+    // an issue's prefetch identity: its key plus the phases it covers
+    private prefetchToken(issue: TestIssueType) { return `${issue.key}|${issue.phases?.map(p => p.phaseId).join() ?? ''}`; }
+    // also changes when the test's phases arrive or a failed prefetch is retried, so the prefetch effect re-fires
+    get prefetchKey() { return `${this.phases?.size ?? -1}|${this._retryEpoch}|${this.allIssues.map(i => this.prefetchToken(i)).join()}`; }
+
+    // outcome-derived lookups are partial until all current issues are prefetched, and unusable if that failed
+    get outcomesPending() {
+        const loading = testIssueHandler.queryPhaseOutcomesLoading;
+        const key = `${this.updated}|${loading}|${this.isKnownIssuesLoaded}|${this._unAcknowlegeIssues.length}|${this._knownIssues?.length}`;
+        if (this._pendingCache?.key === key) return this._pendingCache.value;
+        const value = loading || !this.isKnownIssuesLoaded || !this.phases
+            || this.allIssues.some(issue => {
+                const token = this.prefetchToken(issue);
+                return !this._prefetchedTokens.has(token) || this._failedTokens.has(token);
+            });
+        this._pendingCache = { key, value };
+        return value;
+    }
+
+    // cached by issue.updated and outcomes version; cleared while pending so partial results don't linger
+    private cachedIssueLookup<T>(cache: Map<TestIssueType, { updated: number, version: number, value: T[] }>, issue: TestIssueType, compute: () => T[]): T[] {
+        if (this.outcomesPending) {
+            this._issueMetaCache.clear();
+            this._issueStreamCache.clear();
+            return compute();
+        }
+        const version = testIssueHandler.outcomesVersion;
+        const hit = cache.get(issue);
+        if (hit && hit.updated === issue.updated && hit.version === version) return hit.value;
+        const value = compute();
+        cache.set(issue, { updated: issue.updated, version, value });
+        return value;
+    }
+
+    // walkAllLatestPhaseOutcomes only sees fetched outcomes; prefetch for the whole list so filters are accurate
+    ensureIssuePhaseOutcomesLoaded() {
+        // wait for known issues and phases: before that an empty phase list isn't "nothing to fetch"
+        if (!this.isKnownIssuesLoaded || !this.phases) return;
+        const todo = this.allIssues.filter(issue => !this._prefetchedTokens.has(this.prefetchToken(issue)));
+        if (!todo.length) return;
+        // marked up front: a failed query isn't retried until the next poll
+        const tokens = todo.map(issue => this.prefetchToken(issue));
+        tokens.forEach(t => this._prefetchedTokens.add(t));
+        // queryLatestOutcomes uses one fetcher per call, so query per data version
+        const byVersion = new Map<number, TestPhaseRef[]>();
+        todo.flatMap(issue => this.getExpectedPhaseRefs(issue)).forEach(ref => {
+            const group = byVersion.get(ref.version) ?? [];
+            group.push(ref);
+            byVersion.set(ref.version, group);
+        });
+        byVersion.values().forEach(phases => {
+            testIssueHandler.queryLatestOutcomes([this.stream!, ...this.getAllOtherMainStreams()], phases)
+                .catch(reason => {
+                    console.error(`Failed to query latest phase outcomes: ${reason}`);
+                    // outcome-based filters stay off for these issues rather than hide them on partial data
+                    tokens.forEach(t => this._failedTokens.add(t));
+                    this.setUpdated();
+                });
+        });
+        this.setUpdated();
+    }
+
+    // re-arms failed prefetches so the next effect run retries them
+    private retryFailedPrefetch() {
+        if (!this._failedTokens.size) return;
+        this._failedTokens.forEach(t => this._prefetchedTokens.delete(t));
+        this._failedTokens.clear();
+        this._retryEpoch++;
+        this.setUpdated();
     }
 
     // Gather phase results for the issue's phases, picking chain entries and phases via the given predicates.
@@ -603,9 +743,63 @@ export class TestIssueContext extends PollBase {
     get selectedSession() { return this._selectedSession }
     get errorFingerprints() { return this._errorFingerprintsMap }
     get phasesWithError() { return this._phasesWithError }
+    get dataHandler() { return this._dataHandler }
     get knownIssues() { return this._knownIssues }
     get unAcknowlegeIssues() { return this._unAcknowlegeIssues }
     get allIssues(): TestIssueType[] { return !this.knownIssues? [] : [...this.unAcknowlegeIssues, ...this.knownIssues] }
+
+    // known issues aren't session-derived, so the sidebar platform filter is applied here
+    get sidebarScopedIssues(): TestIssueType[] {
+        const sidebarMeta = this._dataHandler.filterState.metadata;
+        if (!sidebarMeta || sidebarMeta.size === 0) return this.allIssues;
+        // platform unknown until outcomes are in
+        if (this.outcomesPending) return this.allIssues;
+        return this.allIssues.filter(i => this.getIssueMetadata(i).some(m => m.isMatch(sidebarMeta)));
+    }
+
+    get filteredIssues(): TestIssueType[] {
+        const pending = this.outcomesPending;
+        return this.sidebarScopedIssues.filter(issue => issueFilterDefs.every(def => {
+            if (pending && def.needsOutcomes) return true;
+            const values = def.getValues(issue, this);
+            if (def.kind === 'text') {
+                const text = (this._filterText.get(def.id) ?? '').trim().toLowerCase();
+                if (!text) return true;
+                return values.some(v => v.toLowerCase().includes(text));
+            }
+            const selected = this._filterValues.get(def.id);
+            if (!selected || selected.size === 0) return true;
+            return values.some(v => selected.has(v));
+        }));
+    }
+
+    setFilterValues(filterId: string, values: string[]) {
+        this._filterValues.set(filterId, new Set(values));
+        this.saveFilterState();
+        this.setUpdated();
+    }
+    setFilterText(filterId: string, text: string) {
+        this._filterText.set(filterId, text);
+        this.saveFilterState();
+        this.setUpdated();
+    }
+    getFilterValues(filterId: string): Set<string> { return this._filterValues.get(filterId) ?? new Set(); }
+    getFilterText(filterId: string): string { return this._filterText.get(filterId) ?? ''; }
+    clearFilters() {
+        this._filterValues.clear();
+        this._filterText.clear();
+        this.saveFilterState();
+        this.setUpdated();
+    }
+
+    // in-memory only: kept across navigation, lost on full refresh
+    private saveFilterState() {
+        const values = new Map(Array.from(this._filterValues, ([id, v]) => [id, new Set(v)] as [string, Set<string>]));
+        userNavData.setData(issueFilterStateKey, { values, text: new Map(this._filterText) });
+    }
+    get hasActiveFilters() {
+        return this._filterValues.values().some(s => s.size > 0) || this._filterText.values().some(t => !!t.trim());
+    }
     get isKnownIssuesLoaded() { return !!this._knownIssues }
     get duplicateIssueGroups(): TestIssueProxy[][] {
         // a shared fingerprint with one issue's phases covering the other's, most likely two users acknowledging at once
@@ -712,6 +906,14 @@ export class TestIssueContext extends PollBase {
     private _phasesWithError: Set<TestPhaseRef>;
     private _unAcknowlegeIssues: TestIssue[];
     private _knownIssues?: TestIssueProxy[];
+    private _filterValues: Map<string, Set<string>>;
+    private _filterText: Map<string, string>;
+    private _prefetchedTokens = new Set<string>();
+    private _failedTokens = new Set<string>();
+    private _retryEpoch = 0;
+    private _pendingCache?: { key: string, value: boolean };
+    private _issueMetaCache = new Map<TestIssueType, { updated: number, version: number, value: MetadataRef[] }>();
+    private _issueStreamCache = new Map<TestIssueType, { updated: number, version: number, value: string[] }>();
     private _onFilterChangeCallback?: (testId: string, filters: string[]) => void;
     private _onDismissCallback?: () => void;
 

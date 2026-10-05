@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, IconButton, IContextualMenuProps, IDetailsHeaderProps, IDetailsRowProps, IPage, IPlainCardProps, IRenderFunction, Label, Link, List, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollToMode, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, TagPicker, Text, TextField, TooltipHost } from "@fluentui/react";
+import { Callout, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, IconButton, IContextualMenuProps, IDetailsHeaderProps, IDetailsRowProps, IPage, IPickerItemProps, IPlainCardProps, IRenderFunction, ITag, Label, Link, List, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollToMode, SearchBox, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, TagPicker, Text, TextField, TooltipHost } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MetadataRef, TestDataHandler, TestMetaStatus } from "./testData";
@@ -15,7 +15,7 @@ import { Markdown } from "horde/base/components/Markdown";
 import { getHordeTheme } from "horde/styles/theme";
 import { getHordeStyling } from "horde/styles/Styles";
 import { msecToElapsed } from "horde/base/utilities/timeUtils";
-import { TestIssueContext, IssueNavInfo, issueNavInfoKey, issueStyles, getCustomClasses, issueListHeaderHeight, maxDays, testIssueRefreshTime } from "./testAutomationIssueContext";
+import { TestIssueContext, IssueNavInfo, issueNavInfoKey, issueStyles, getCustomClasses, issueListHeaderHeight, maxDays, testIssueRefreshTime, issueFilterDefs, IssueFilterDef } from "./testAutomationIssueContext";
 
 const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
     if (!props || !defaultRender) {
@@ -132,6 +132,155 @@ const TestIssueRefreshIndicator: React.FC<{ statusContext: TestIssueContext }> =
             </TooltipHost>
 });
 
+const onRenderFilterSuggestionsItem = (item: ITag) => {
+    return <Stack style={{height: 24, padding: 4}}>
+                <Text title={item.name} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: 300, fontSize: 12}}>{item.name}</Text>
+            </Stack>
+}
+
+const onRenderFilterItem = (props: IPickerItemProps<ITag>) => {
+    const item = props.item;
+    return <Stack style={{ marginTop: 2, marginLeft: 3 }} key={`issue_filter_item_${item.key}`}>
+                <PrimaryButton
+                    iconProps={{ iconName: "Cancel", styles: { root: { fontSize: 12, margin: 0, padding: 0 } } }}
+                    styles={{label: { textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', minWidth: 0, maxWidth: 150, margin: 0, paddingLeft: 3 }}}
+                    style={{ padding: 2, paddingLeft: 5, paddingRight: 5, fontSize: 12, height: "unset" }}
+                    text={item.name}
+                    title={item.name}
+                    onClick={props.onRemoveItem} />
+            </Stack>;
+}
+
+const getTextFromFilterTag = (item: ITag) => item.name;
+
+const IssueMultiSelectFilter: React.FC<{ def: IssueFilterDef, statusContext: TestIssueContext, values: string[] }> = observer(({ def, statusContext, values }) => {
+    // so a change from any picker re-renders this one
+    statusContext.subscribeUpdate();
+
+    const selected = statusContext.getFilterValues(def.id);
+    // selected but unavailable values stay visible, marked "! ", like the sidebar's meta chooser
+    const missing = Array.from(selected).filter(v => !values.includes(v)).sort();
+    const missingKey = missing.join('\n');
+    // options aren't final until outcomes are in
+    const unsettled = !!def.needsOutcomes && statusContext.outcomesPending;
+    const noMatch = !unsettled && selected.size > 0 && missing.length === selected.size;
+    const tags: ITag[] = useMemo(() => {
+        const all = missingKey ? [...values, ...missingKey.split('\n')] : values;
+        const missingSet = new Set(unsettled || !missingKey ? [] : missingKey.split('\n'));
+        return all.map(v => ({ key: v, name: `${missingSet.has(v) ? "! " : ""}${def.displayValue?.(v, all) ?? v}` }));
+    }, [values, missingKey, unsettled, def]);
+    const selectedItems: ITag[] = tags.filter(t => selected.has(t.key as string));
+
+    const onResolveSuggestions = useCallback((filterText: string, selectedTags?: ITag[]): ITag[] => {
+        const excluded = new Set((selectedTags ?? []).map(t => t.key));
+        const pinned = def.pinnedValue?.(statusContext);
+        const remaining = tags.filter(t => values.includes(t.key as string) && !excluded.has(t.key))
+            .sort((a, b) => Number(b.key === pinned) - Number(a.key === pinned));
+        const lower = filterText.trim().toLowerCase();
+        return !lower ? remaining : remaining.filter(t => t.name.toLowerCase().indexOf(lower) >= 0);
+    }, [tags, values, def, statusContext]);
+
+    return <TooltipHost content={noMatch ? `${def.label.toLowerCase()} value(s) missing in this test` : undefined} directionalHint={DirectionalHint.rightCenter}>
+      <TagPicker
+        styles={{ root: { width: 180, border: `1px solid ${noMatch ? getStatusColors().get(StatusColor.Failure) : "transparent"}` }, input: { height: 28, width: 40 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
+        inputProps={{ placeholder: "Select..." }}
+        onRenderItem={onRenderFilterItem}
+        onRenderSuggestionsItem={onRenderFilterSuggestionsItem}
+        removeButtonAriaLabel="Remove"
+        selectionAriaLabel={`Selected ${def.label.toLowerCase()}`}
+        selectedItems={selectedItems}
+        onResolveSuggestions={onResolveSuggestions}
+        onEmptyResolveSuggestions={(selectedTags) => onResolveSuggestions('', selectedTags)}
+        getTextFromItem={getTextFromFilterTag}
+        onChange={(items) => statusContext.setFilterValues(def.id, (items ?? []).map(i => i.key as string))}
+      />
+    </TooltipHost>
+});
+
+// Callout rather than ContextualMenu (fights nested controls); clicks in nested Fluent popups count as inside
+const isInsideNestedFluentPopup = (ev: Event): boolean => {
+    const target = ev.target as HTMLElement | null;
+    return !!target?.closest('.ms-Callout, .ms-Suggestions-container');
+};
+
+const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer(({ statusContext }) => {
+    statusContext.subscribeUpdate();
+
+    const [isOpen, setIsOpen] = useState(false);
+    const buttonRef = useRef<HTMLDivElement | null>(null);
+
+    const loading = testIssueHandler.queryPhaseOutcomesLoading;
+    const sidebarMetaKey = Array.from(statusContext.dataHandler.filterState.metadata?.entries() ?? []).map(([k, v]) => `${k}:${v.join(',')}`).sort().join('|');
+
+    // sidebarScopedIssues is a fresh array per call, so key on its inputs
+    const valuesByDef = useMemo(() => {
+        const issues = statusContext.sidebarScopedIssues;
+        const map = new Map<string, string[]>();
+        issueFilterDefs.filter(def => def.kind === 'multiselect').forEach(def => {
+            const values = new Set<string>();
+            issues.forEach(issue => def.getValues(issue, statusContext).forEach(v => v && values.add(v)));
+            map.set(def.id, Array.from(values).sort());
+        });
+        return map;
+    }, [statusContext, statusContext.updated, loading, sidebarMetaKey]);
+
+    // some filter has selections but none are available
+    const hasNoMatch = !statusContext.outcomesPending && issueFilterDefs.some(def => {
+        const selected = statusContext.getFilterValues(def.id);
+        const values = valuesByDef.get(def.id);
+        return !!values && selected.size > 0 && !Array.from(selected).some(v => values.includes(v));
+    });
+
+    const borderColor = hasNoMatch ? getStatusColors().get(StatusColor.Failure)
+        : statusContext.hasActiveFilters ? getHordeTheme().palette.themePrimary : "transparent";
+
+    return <>
+        <TooltipHost content={hasNoMatch ? "some filter value(s) missing in this test" : undefined} directionalHint={DirectionalHint.bottomCenter}>
+        <div ref={buttonRef} style={{ display: 'inline-block', border: `1px solid ${borderColor}` }}>
+            <CommandBarButton
+                className={getCustomClasses().actionBar}
+                iconProps={{ iconName: "PageListFilter" }}
+                styles={{ root: { height: 40, padding: "10px 8px 10px 8px" } }}
+                onClick={() => setIsOpen(v => !v)}
+                text="Filter Issues"
+            />
+        </div>
+        </TooltipHost>
+        {isOpen &&
+            <Callout
+                target={buttonRef}
+                onDismiss={() => setIsOpen(false)}
+                preventDismissOnEvent={isInsideNestedFluentPopup}
+                setInitialFocus={false}
+                isBeakVisible={false}
+                directionalHint={DirectionalHint.bottomLeftEdge}
+            >
+                <Stack tokens={{ childrenGap: 10 }} style={{ margin: '10px 12px', minWidth: 260 }}>
+                    {statusContext.hasActiveFilters &&
+                        <DefaultButton
+                            iconProps={{ iconName: "ClearFilter" }}
+                            text="Clear filters"
+                            onClick={() => statusContext.clearFilters()}
+                            style={{ fontSize: 12, height: 26, alignSelf: 'flex-start' }}
+                        />
+                    }
+                    {issueFilterDefs.map(def =>
+                        <Stack key={def.id} horizontal verticalAlign="center" tokens={{ childrenGap: 8 }}>
+                            <Label style={{ width: 60, fontSize: 12, padding: 0 }}>{def.label}</Label>
+                            {def.kind === 'text'
+                                ? <SearchBox styles={{ root: { width: 180 } }} placeholder="Search..."
+                                    value={statusContext.getFilterText(def.id)}
+                                    onChange={(_, value) => statusContext.setFilterText(def.id, value ?? '')} />
+                                : <IssueMultiSelectFilter def={def} statusContext={statusContext} values={valuesByDef.get(def.id) ?? []} />
+                            }
+                        </Stack>
+                    )}
+                </Stack>
+            </Callout>
+        }
+    </>;
+});
+
 export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: (testId: string, filters: string[]) => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void, navigateRef?: React.MutableRefObject<NavigateToIssueFn | undefined> }> = observer(({handler, status, sessionId, onFilterChange, onDismiss, onSelect, navigateRef}) => {
     const statusContext = useMemo(() => new TestIssueContext(handler, status), [handler, status]);
     const [selectionCount, setSelectedCount] = useState<number>(0);
@@ -150,6 +299,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
 
     statusContext.setOnFilterChangeCallback(onFilterChange);
     statusContext.setOnDismissCallback(onDismiss);
+    handler.subscribeToFilter();
 
     const registerRow = useCallback((key: string, el: HTMLElement | null) => {
         if (el) rowRefs.current.set(key, el);
@@ -373,8 +523,22 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
         statusContext.triggerOnDismissCallback();
     }, [statusContext]);
 
-    const issues: TestIssueType[] = useMemo(() => statusContext.allIssues, [statusContext, statusContext.updated]);
+    const sidebarMetaKey = Array.from(handler.filterState.metadata?.entries() ?? []).map(([k, v]) => `${k}:${v.join(',')}`).sort().join('|');
+    const issues: TestIssueType[] = useMemo(() => statusContext.filteredIssues, [statusContext, statusContext.updated, statusContext.outcomesPending, sidebarMetaKey]);
     const duplicateGroups = useMemo(() => statusContext.duplicateIssueGroups, [statusContext, statusContext.updated]);
+
+    const initMetaKey = useRef(sidebarMetaKey);
+    useEffect(() => {
+        if (initMetaKey.current === sidebarMetaKey) return; // the context already gathered on construction
+        initMetaKey.current = sidebarMetaKey;
+        statusContext.init();
+    }, [statusContext, sidebarMetaKey]);
+
+    // keyed on the issue set, not updated, so a filter change doesn't re-fire the prefetch
+    const allIssueKeys = statusContext.prefetchKey;
+    useEffect(() => {
+        if (!testIssueHandler.queryPhaseOutcomesLoading) statusContext.ensureIssuePhaseOutcomesLoaded();
+    }, [statusContext, allIssueKeys, testIssueHandler.queryPhaseOutcomesLoading]);
 
     const selection = useMemo(() => new Selection({
         onSelectionChanged: () => {
@@ -515,6 +679,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                         text="Filter Phases"
                     />
                 }
+                <IssueFilterBar statusContext={statusContext} />
                 <Stack grow horizontal horizontalAlign="end" verticalAlign="center">
                     <TestIssueRefreshIndicator statusContext={statusContext} />
                 </Stack>
@@ -630,7 +795,7 @@ export const TestIssueDisplayNameSimple: React.FC<{ issue: TestIssueType }> = ob
 
     const externalIssueUrl = issue.externalIssueKey && dashboard.externalIssueService? `${dashboard.externalIssueService.url}/browse/${issue.externalIssueKey}` : undefined;
 
-    const textNode = <Text style={{fontSize: 11, fontWeight: 800, color: theme.palette.themeLight, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: !externalIssueUrl? 'default' : 'pointer'}}>{issue.displayName}</Text>;
+    const textNode = <Text style={{fontSize: 11, fontWeight: 800, color: theme.palette.neutralDark, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: !externalIssueUrl? 'default' : 'pointer'}}>{issue.displayName}</Text>;
 
     return <Stack horizontal verticalAlign="center" style={{ padding: 4 }}>
                     {!externalIssueUrl && textNode }
@@ -871,17 +1036,13 @@ export const TestIssueStreams: React.FC<{ issue: TestIssueType, statusContext: T
 
     useEffect(() => {
         if (!testIssueHandler.queryPhaseOutcomesLoading) {
-            const fingerprints = issue.errorFingerprints;
             const streamSet = new MapSet<StreamData>();
-            statusContext.walkAllLatestPhaseOutcomes((_, entry) => {
-                if (!!entry.errorFingerprint
-                    && fingerprints.some(f => f === entry.errorFingerprint)) {
-                    const streamData = projectStore.streamById(entry.streamId);
-                    if (!!streamData) {
-                        streamSet.get(streamData.project?.name ?? "").add(streamData);
-                    }
+            statusContext.getIssueStreamIds(issue).forEach(streamId => {
+                const streamData = projectStore.streamById(streamId);
+                if (!!streamData) {
+                    streamSet.get(streamData.project?.name ?? "").add(streamData);
                 }
-            }, issue.phases?.map(p => p.phaseId) ?? []);
+            });
             setStreams(streamSet);
         }
     }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
@@ -931,15 +1092,7 @@ export const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext:
 
     useEffect(() => {
         if (!testIssueHandler.queryPhaseOutcomesLoading) {
-            const fingerprints = issue.errorFingerprints;
-            const metaSet = new Set<MetadataRef>();
-            statusContext.walkAllLatestPhaseOutcomes((chain, entry) => {
-                    if (chain.meta && !!entry.errorFingerprint
-                        && fingerprints.some(f => f === entry.errorFingerprint)) {
-                        metaSet.add(chain.meta);
-                    }
-            }, issue.phases?.map(p => p.phaseId) ?? []);
-            setMetas(Array.from(metaSet));
+            setMetas(statusContext.getIssueMetadata(issue));
         }
     }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
 
