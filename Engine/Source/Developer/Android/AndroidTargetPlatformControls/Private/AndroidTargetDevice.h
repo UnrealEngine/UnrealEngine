@@ -10,8 +10,8 @@
 #include "Containers/UnrealString.h"
 #include "Interfaces/ITargetDevice.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/TargetDeviceId.h"
 #include "Templates/SharedPointer.h"
-#include "CoreMinimal.h"
 #include "HAL/PlatformProcess.h"
 
 class FAndroidTargetDevice;

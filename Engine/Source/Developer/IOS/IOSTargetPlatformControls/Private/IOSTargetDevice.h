@@ -2,12 +2,13 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "IMessageContext.h"
-#include "Interfaces/ITargetDevice.h"
+#include "Containers/Queue.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
-#include "Containers/Queue.h"
+#include "IMessageContext.h"
+#include "Interfaces/ITargetDevice.h"
+#include "Interfaces/TargetDeviceId.h"
+#include "Misc/DateTime.h"
 
 class FMessageEndpoint;
 class ITargetPlatformControls;
