@@ -146,6 +146,32 @@ public:
 		return Temp;
 	}
 
+	/** Copy the error if it is set, otherwise convert DefaultError to ErrorType. */
+	template <typename DefaultType = std::remove_cv_t<ErrorType>>
+	[[nodiscard]] inline ErrorType GetErrorOr(DefaultType&& DefaultError) const &
+	{
+		static_assert(std::is_copy_constructible_v<ErrorType>, "GetErrorOr on an lvalue requires ErrorType to be copy constructible");
+		static_assert(std::is_convertible_v<DefaultType, ErrorType>, "GetErrorOr requires DefaultType to be convertible to ErrorType");
+		if (const ErrorType* Error = TryGetError())
+		{
+			return *Error;
+		}
+		return Forward<DefaultType>(DefaultError);
+	}
+
+	/** Move the error if it is set, otherwise convert DefaultError to ErrorType. */
+	template <typename DefaultType = std::remove_cv_t<ErrorType>>
+	[[nodiscard]] inline ErrorType GetErrorOr(DefaultType&& DefaultError) &&
+	{
+		static_assert(std::is_move_constructible_v<ErrorType>, "GetErrorOr on an rvalue requires ErrorType to be move constructible");
+		static_assert(std::is_convertible_v<DefaultType, ErrorType>, "GetErrorOr requires DefaultType to be convertible to ErrorType");
+		if (ErrorType* Error = TryGetError())
+		{
+			return MoveTempIfPossible(*Error);
+		}
+		return Forward<DefaultType>(DefaultError);
+	}
+
 	/** Whether the value is set. A value does imply no error. No value does *not* imply that an error is set. */
 	[[nodiscard]] UE_REWRITE bool HasValue() const
 	{
@@ -182,6 +208,32 @@ public:
 		ValueType Temp = MoveTempIfPossible(GetValue());
 		Variant.template Emplace<FEmptyType>();
 		return Temp;
+	}
+
+	/** Copy the value if it is set, otherwise convert DefaultValue to ValueType. */
+	template <typename DefaultType = std::remove_cv_t<ValueType>>
+	[[nodiscard]] inline ValueType GetValueOr(DefaultType&& DefaultValue) const &
+	{
+		static_assert(std::is_copy_constructible_v<ValueType>, "GetValueOr on an lvalue requires ValueType to be copy constructible");
+		static_assert(std::is_convertible_v<DefaultType, ValueType>, "GetValueOr requires DefaultType to be convertible to ValueType");
+		if (const ValueType* Value = TryGetValue())
+		{
+			return *Value;
+		}
+		return Forward<DefaultType>(DefaultValue);
+	}
+
+	/** Move the value if it is set, otherwise convert DefaultValue to ValueType. */
+	template <typename DefaultType = std::remove_cv_t<ValueType>>
+	[[nodiscard]] inline ValueType GetValueOr(DefaultType&& DefaultValue) &&
+	{
+		static_assert(std::is_move_constructible_v<ValueType>, "GetValueOr on an rvalue requires ValueType to be move constructible");
+		static_assert(std::is_convertible_v<DefaultType, ValueType>, "GetValueOr requires DefaultType to be convertible to ValueType");
+		if (ValueType* Value = TryGetValue())
+		{
+			return MoveTempIfPossible(*Value);
+		}
+		return Forward<DefaultType>(DefaultValue);
 	}
 
 private:
@@ -256,6 +308,32 @@ public:
 		return Temp;
 	}
 
+	/** Copy the value if it is set, otherwise convert DefaultValue to ValueType. */
+	template <typename DefaultType = std::remove_cv_t<ValueType>>
+	[[nodiscard]] inline ValueType GetValueOr(DefaultType&& DefaultValue) const &
+	{
+		static_assert(std::is_copy_constructible_v<ValueType>, "GetValueOr on an lvalue requires ValueType to be copy constructible");
+		static_assert(std::is_convertible_v<DefaultType, ValueType>, "GetValueOr requires DefaultType to be convertible to ValueType");
+		if (const ValueType* ValuePtr = TryGetValue())
+		{
+			return *ValuePtr;
+		}
+		return Forward<DefaultType>(DefaultValue);
+	}
+
+	/** Move the value if it is set, otherwise convert DefaultValue to ValueType. */
+	template <typename DefaultType = std::remove_cv_t<ValueType>>
+	[[nodiscard]] inline ValueType GetValueOr(DefaultType&& DefaultValue) &&
+	{
+		static_assert(std::is_move_constructible_v<ValueType>, "GetValueOr on an rvalue requires ValueType to be move constructible");
+		static_assert(std::is_convertible_v<DefaultType, ValueType>, "GetValueOr requires DefaultType to be convertible to ValueType");
+		if (ValueType* ValuePtr = TryGetValue())
+		{
+			return MoveTempIfPossible(*ValuePtr);
+		}
+		return Forward<DefaultType>(DefaultValue);
+	}
+
 private:
 	TOptional<ValueType> Value;
 };
@@ -326,6 +404,32 @@ public:
 		ErrorType Temp = MoveTempIfPossible(GetError());
 		Error.Reset();
 		return Temp;
+	}
+
+	/** Copy the error if it is set, otherwise convert DefaultError to ErrorType. */
+	template <typename DefaultType = std::remove_cv_t<ErrorType>>
+	[[nodiscard]] inline ErrorType GetErrorOr(DefaultType&& DefaultError) const &
+	{
+		static_assert(std::is_copy_constructible_v<ErrorType>, "GetErrorOr on an lvalue requires ErrorType to be copy constructible");
+		static_assert(std::is_convertible_v<DefaultType, ErrorType>, "GetErrorOr requires DefaultType to be convertible to ErrorType");
+		if (const ErrorType* ErrorPtr = TryGetError())
+		{
+			return *ErrorPtr;
+		}
+		return Forward<DefaultType>(DefaultError);
+	}
+
+	/** Move the error if it is set, otherwise convert DefaultError to ErrorType. */
+	template <typename DefaultType = std::remove_cv_t<ErrorType>>
+	[[nodiscard]] inline ErrorType GetErrorOr(DefaultType&& DefaultError) &&
+	{
+		static_assert(std::is_move_constructible_v<ErrorType>, "GetErrorOr on an rvalue requires ErrorType to be move constructible");
+		static_assert(std::is_convertible_v<DefaultType, ErrorType>, "GetErrorOr requires DefaultType to be convertible to ErrorType");
+		if (ErrorType* ErrorPtr = TryGetError())
+		{
+			return MoveTempIfPossible(*ErrorPtr);
+		}
+		return Forward<DefaultType>(DefaultError);
 	}
 
 private:
