@@ -337,73 +337,70 @@ namespace UE::MetaHuman
 
 		TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 
-		// TODO: not use actor body skel mesh?
-		if (const USkeletalMesh* ConstBodySkeletalMesh = MetaHumanCharacterSubsystem->GetBodyEditMesh(InMetaHumanCharacter))
+		TArray<uint8> BodyBuffer;
+		TSharedPtr<IDNAReader> BodyDnaReader;
+		if (InMetaHumanCharacter->bFixedBodyType && InMetaHumanCharacter->HasBodyDNA())
 		{
-			TArray<uint8> BodyBuffer;
-			TSharedPtr<IDNAReader> BodyDnaReader;
-			if (InMetaHumanCharacter->bFixedBodyType && InMetaHumanCharacter->HasBodyDNA())
+			// Fixed body type: body DNA buffer is the authoritative source. Don't use StateToDNA
+			BodyBuffer = InMetaHumanCharacter->GetBodyDNABuffer();
+			BodyDnaReader = ReadDNAFromBuffer(&BodyBuffer, EDNADataLayer::All);
+		}
+		else if (!MetaHumanCharacterSubsystem->IsObjectAddedForEditing(InMetaHumanCharacter))
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NotOpenForEditing", "Character is not open for editing. Use TryAddObjectToEdit before exporting parametric body DNA."))
+				->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
+			bResult = false;
+		}
+		else
+		{
+			// Parametric body: use StateToDNA. Cast away const-ness. The mesh will not be modified.
+			const USkeletalMesh* ConstBodySkeletalMesh = MetaHumanCharacterSubsystem->GetBodyEditMesh(InMetaHumanCharacter);
+			USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
+			if (TSharedPtr<IDNAReader> MeshDNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
 			{
-				// Fixed body type: body DNA buffer is the authoritative source. Don't use StateToDNA
-				BodyBuffer = InMetaHumanCharacter->GetBodyDNABuffer();
-				BodyDnaReader = ReadDNAFromBuffer(&BodyBuffer, EDNADataLayer::All);
+				BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(InMetaHumanCharacter)->StateToDna(MeshDNAReader->Unwrap());
 			}
-			else
-			{
-				// Parametric body: use StateToDNA
-				// Cast away const-ness. The mesh will not be modified.
-				USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh); 
-				if (TSharedPtr<IDNAReader> MeshDNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
-				{
-					BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(InMetaHumanCharacter)->StateToDna(MeshDNAReader->Unwrap());
-				}
-			}
+		}
 
+		if (BodyDnaReader.IsValid())
+		{
 			// UEMHC Legacy case, see UDNA::RestoreLegacyUEMHCCompatibility where DNA data != DNAConfig.
 			// Force the body DNA into Source space to match the face DNA above.
 			const FDNAConfig TargetConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
 			const TSharedPtr<IDNAReader> ExportBodyReader = UE::MetaHuman::DNAExportInternal::NormalizeReaderForLegacyUEMHCExport(BodyDnaReader, TargetConfig);
 
-			if (BodyDnaReader.IsValid())
+			TArray<uint8> BodyDnaBuffer;
+			SaveDNAToBuffer(ExportBodyReader.Get(), EDNADataLayer::All, BodyDnaBuffer);
+			bool bBodyWritten = false;
+			if (ArchiveWriter)
 			{
-				TArray<uint8> BodyDnaBuffer;
-				SaveDNAToBuffer(ExportBodyReader.Get(), EDNADataLayer::All, BodyDnaBuffer);
-				bool bBodyWritten = false;
-				if (ArchiveWriter)
+				ArchiveWriter->AddFile(*BodyDNAFile, BodyDnaBuffer, FDateTime::Now());
+				bBodyWritten = true;
+			}
+			else
+			{
+				FString FullPath = OutputFolder / BodyDNAFile;
+				if (FFileHelper::SaveArrayToFile(BodyDnaBuffer, *FullPath))
 				{
-					ArchiveWriter->AddFile(*BodyDNAFile, BodyDnaBuffer, FDateTime::Now());
 					bBodyWritten = true;
 				}
 				else
 				{
-					FString FullPath = OutputFolder / BodyDNAFile;
-					if (FFileHelper::SaveArrayToFile(BodyDnaBuffer, *FullPath))
-					{
-						bBodyWritten = true;
-					}
-					else
-					{
-						FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_BodyDNANotSaved", "Character asset body DNA could not be saved."))
-							->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
-						bResult = false;
-					}
-				}
-
-				if (bBodyWritten)
-				{
-					OutManifest.Dna.Body = BodyDNAFile;
+					FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_BodyDNANotSaved", "Character asset body DNA could not be saved."))
+						->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
+					bResult = false;
 				}
 			}
-			else
+
+			if (bBodyWritten)
 			{
-				FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoBodyDNA", "Character asset has no body DNA."))
-					->AddToken(FUObjectToken::Create(InMetaHumanCharacter)); bResult = false;
+				OutManifest.Dna.Body = BodyDNAFile;
 			}
 		}
-		else
+		else if (bResult)
 		{
-			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoBodySkeletalMesh", "Character asset has no body Skeletal Mesh."))
-				->AddToken(FUObjectToken::Create(InMetaHumanCharacter)); 
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoBodyDNA", "Character asset has no body DNA."))
+				->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
 			bResult = false;
 		}
 
