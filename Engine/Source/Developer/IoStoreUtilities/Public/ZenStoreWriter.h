@@ -295,6 +295,8 @@ private:
 
 	UE::FMutex				ZenFileSystemManifestMutex;
 	TUniquePtr<FZenFileSystemManifest>	ZenFileSystemManifest;
+	/** Written from WriteAdditionalFile on save worker threads, read and removed on the game thread. */
+	UE::FMutex							PackageAdditionalFilesMutex;
 	TMap<FName, TArray<FString>>		PackageAdditionalFiles;
 
 	UE::PackageWriter::Private::ICookerInterface* Cooker = nullptr;
