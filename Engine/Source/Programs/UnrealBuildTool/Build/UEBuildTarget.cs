@@ -3173,6 +3173,12 @@ namespace UnrealBuildTool
 
 			GatherExtraGeneratedCPPFileTypes(Makefile, GlobalCompileEnvironment);
 
+			if (Rules.bUseAutoRTFMCompiler && Rules.AutoRTFM.EnableModuleDefaults)
+			{
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("BuildMakefile2.WriteAutoRTFMModuleDefaultsFiles()");
+				WriteAutoRTFMModuleDefaultsFiles(TargetToolChain, GlobalCompileEnvironment, MakefileBuilder);
+			}
+
 			if (Rules.bUseSharedPCHs)
 			{
 				// Find all the shared PCHs.
@@ -3596,6 +3602,293 @@ namespace UnrealBuildTool
 
 			// Clean any stale modules which exist in multiple output directories. This can lead to the wrong DLL being loaded on Windows.
 			CleanStaleModules(Logger);
+		}
+
+		/// <summary>
+		/// Returns the mode string as used in an .adm file.
+		/// </summary>
+		static string GetAutoRTFMPublishedModeName(AutoRTFMMode Mode)
+		{
+			switch (Mode)
+			{
+				case AutoRTFMMode.Enabled:
+					return "enabled";
+				case AutoRTFMMode.Disabled:
+					return "disable";
+				case AutoRTFMMode.Uninstrumented:
+					// An uninstrumented module appears enabled to other modules.
+					// AutoRTFM-enabled code that calls module functions will complies without error, but
+					// will cause runtime failures. Temporary.
+					return "enabled";
+				default:
+					throw new BuildLogEventException("Unhandled AutoRTFMMode");
+			}
+		}
+
+		/// <summary>
+		/// Writes one .adm file per module, listing the AutoRTFM default mode of every module that module
+		/// can include, keyed by the directories each of them owns.
+		///
+		/// Paths go through the toolchain normalizer that also writes the include-path arguments, so an entry
+		/// is spelled the way the compiler will name files under it. That is what lets the match be a
+		/// directory prefix compare, and what makes it work under Unreal Build Accelerator's virtual
+		/// filesystem.
+		/// </summary>
+		void WriteAutoRTFMModuleDefaultsFiles(UEToolChain TargetToolChain, CppCompileEnvironment GlobalCompileEnvironment, TargetMakefileBuilder MakefileBuilder)
+		{
+			// One line per (module, owned directory) pair, built once and shared. Sorted later so the contents
+			// are byte-stable, which the Unreal Build Accelerator cache keys off.
+			Dictionary<UEBuildModule, List<string>> ModuleToLines = new();
+			Dictionary<string, UEBuildModule> DirectoryToOwner = new(StringComparer.OrdinalIgnoreCase);
+			foreach (UEBuildModule Module in Modules.Values)
+			{
+				string Mode = GetAutoRTFMPublishedModeName(Module.Rules.AutoRTFM.DefaultMode);
+				List<string> Lines = new();
+				foreach (DirectoryReference Directory in Module.GetModuleOwnedDirectories())
+				{
+					// A declaration's mode would otherwise depend on which claimant the compiler matched first.
+					if (DirectoryToOwner.TryGetValue(Directory.FullName, out UEBuildModule? Owner))
+					{
+						if (Owner.Rules.AutoRTFM.DefaultMode != Module.Rules.AutoRTFM.DefaultMode)
+						{
+							throw new BuildLogEventException("Modules '{0}' and '{1}' both own '{2}' but declare different AutoRTFM.DefaultMode values ({3} and {4}). Give them the same mode, or stop sharing the directory.",
+								Owner.Name, Module.Name, Directory, Owner.Rules.AutoRTFM.DefaultMode, Module.Rules.AutoRTFM.DefaultMode);
+						}
+						continue;
+					}
+					DirectoryToOwner.Add(Directory.FullName, Module);
+
+					// Listed even when absent, since UHT, VNI and FilesToGenerate write their directories after the
+					// makefile is built and the declarations there must still be covered.
+					Lines.Add($"{Mode} {Module.Name} \"{TargetToolChain.NormalizeCommandLinePath(Directory, GlobalCompileEnvironment.RootPaths)}\"");
+				}
+				ModuleToLines.Add(Module, Lines);
+			}
+
+			// In every file, since a directory with no module is not something a module can depend on, and the
+			// Engine/Source include path every module gets reaches it anyway.
+			HashSet<DirectoryReference> UnownedThirdPartyDirectories = GetUnownedThirdPartyDirectories();
+			string UnownedThirdPartyMode = GetAutoRTFMPublishedModeName(AutoRTFMModuleSettings.GlobalDefaultMode);
+			List<string> UnownedThirdPartyLines = new(UnownedThirdPartyDirectories.Count);
+			foreach (DirectoryReference Directory in UnownedThirdPartyDirectories)
+			{
+				UnownedThirdPartyLines.Add($"{UnownedThirdPartyMode} {Directory.GetDirectoryName()} \"{TargetToolChain.NormalizeCommandLinePath(Directory, GlobalCompileEnvironment.RootPaths)}\"");
+			}
+
+			AddAutoRTFMIncludePathLines(TargetToolChain, GlobalCompileEnvironment, ModuleToLines, DirectoryToOwner, UnownedThirdPartyDirectories);
+
+			foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
+			{
+				IReadOnlyCollection<UEBuildModule> VisibleModules = Module.GetModulesInPrivateCompileEnvironment();
+				if (VisibleModules.Count == 0)
+				{
+					// Referenced only for its include paths, so it has no translation units that would ask.
+					continue;
+				}
+
+				SortedSet<string> Lines = new(StringComparer.Ordinal);
+				Lines.UnionWith(UnownedThirdPartyLines);
+				foreach (UEBuildModule Visible in VisibleModules)
+				{
+					if (ModuleToLines.TryGetValue(Visible, out List<string>? VisibleLines))
+					{
+						Lines.UnionWith(VisibleLines);
+					}
+				}
+
+				List<string> Contents = new(Lines.Count + 1)
+				{
+					"# AutoRTFM module default modes. Generated by UnrealBuildTool; do not edit."
+				};
+				Contents.AddRange(Lines);
+
+				FileReference Location = FileReference.Combine(Module.IntermediateDirectory, $"{Module.Name}.adm");
+				Module.AutoRTFMModuleDefaultsFile = MakefileBuilder.CreateIntermediateTextFile(Location, Contents);
+			}
+		}
+
+		/// <summary>
+		/// The include paths a .Build.cs declares, which is where a module can reach headers that live
+		/// outside the directories it owns.
+		/// </summary>
+		static IEnumerable<DirectoryReference> GetAutoRTFMDeclaredIncludePaths(UEBuildModule Module)
+		{
+			return Module.PublicIncludePaths
+				.Concat(Module.InternalIncludePaths)
+				.Concat(Module.PrivateIncludePaths);
+		}
+
+		/// <summary>
+		/// Adds the .adm lines covering the directories a .Build.cs puts on the include path.
+		/// PublicIncludePaths, InternalIncludePaths and PrivateIncludePaths are treated alike, and each
+		/// directory takes one of three routes:
+		/// 1. a path with a module beneath it gets no line
+		/// 2. a path inside some module's tree gets that module's own line
+		/// 3. a path that neither contains nor sits inside a module goes to the module that declared it
+		///
+		/// See Engine/Source/Runtime/AutoRTFM/Documentation/ModuleDefaults.md.
+		/// </summary>
+		void AddAutoRTFMIncludePathLines(UEToolChain TargetToolChain, CppCompileEnvironment GlobalCompileEnvironment,
+			Dictionary<UEBuildModule, List<string>> ModuleToLines, Dictionary<string, UEBuildModule> DirectoryToOwner,
+			HashSet<DirectoryReference> UnownedThirdPartyDirectories)
+		{
+			// Every directory with a module directory somewhere beneath it, so that testing for one is a single
+			// lookup rather than a walk over every module. Walking each chain to the filesystem root and
+			// stopping at the first directory already recorded visits each one once.
+			HashSet<string> AncestorsOfModuleDirectories = new(StringComparer.OrdinalIgnoreCase);
+			foreach (UEBuildModule Module in Modules.Values)
+			{
+				foreach (DirectoryReference Directory in Module.GetModuleOwnedDirectories())
+				{
+					for (DirectoryReference? Ancestor = Directory.ParentDirectory; Ancestor != null; Ancestor = Ancestor.ParentDirectory)
+					{
+						if (!AncestorsOfModuleDirectories.Add(Ancestor.FullName))
+						{
+							break;
+						}
+					}
+				}
+			}
+
+			// What each claimed directory was claimed as, so two modules asking for different modes is reported
+			// rather than settled by whichever was walked first. Modes are compared as the file spells them,
+			// because that is what a reader of the file sees and what the compiler acts on, so two modules that
+			// differ only between Enabled and Uninstrumented agree here as they do there.
+			Dictionary<string, (UEBuildModule Module, string Mode)> ClaimedDirectories = new(StringComparer.OrdinalIgnoreCase);
+			List<(DirectoryReference Directory, UEBuildModule Module, string Mode)> Claims = new();
+			foreach (UEBuildModule Module in Modules.Values)
+			{
+				string Mode = GetAutoRTFMPublishedModeName(Module.Rules.AutoRTFM.DefaultMode);
+				foreach (DirectoryReference Directory in GetAutoRTFMDeclaredIncludePaths(Module))
+				{
+					// Spans one or more modules, so it cannot speak for what is under it.
+					if (AncestorsOfModuleDirectories.Contains(Directory.FullName))
+					{
+						continue;
+					}
+
+					// Inside some module's own tree, so that module's mode is the answer and this one has none to
+					// offer. The line written is the one the owner's own file carries, character for character, so
+					// the two cannot disagree about the mode however the header is reached.
+					if (FindOwningDirectory(Directory, DirectoryToOwner) is DirectoryReference OwnedDirectory)
+					{
+						UEBuildModule Owner = DirectoryToOwner[OwnedDirectory.FullName];
+						ModuleToLines[Module].Add($"{GetAutoRTFMPublishedModeName(Owner.Rules.AutoRTFM.DefaultMode)} {Owner.Name} \"{TargetToolChain.NormalizeCommandLinePath(OwnedDirectory, GlobalCompileEnvironment.RootPaths)}\"");
+						continue;
+					}
+
+					if (ClaimedDirectories.TryGetValue(Directory.FullName, out (UEBuildModule Module, string Mode) Claimant))
+					{
+						if (Claimant.Mode != Mode)
+						{
+							throw new BuildLogEventException("Modules '{0}' and '{1}' both put '{2}' on the include path but publish different AutoRTFM default modes for it ({3} and {4}). The directory belongs to no module, so there is no third answer to fall back on. Give the two modules the same AutoRTFM.DefaultMode, or give the directory a .Build.cs of its own so that it publishes a mode rather than inheriting one.",
+								Claimant.Module.Name, Module.Name, Directory, Claimant.Mode, Mode);
+						}
+					}
+					else
+					{
+						ClaimedDirectories.Add(Directory.FullName, (Module, Mode));
+					}
+
+					// Recorded for every claimant rather than only the first, so a consumer that can see any one
+					// of them gets the line. The compiler accepts a directory named twice at the same mode.
+					Claims.Add((Directory, Module, Mode));
+				}
+			}
+
+			// The compiler matches the longest directory prefix, so a claim nested inside a differently-moded
+			// one moves the mode boundary to a directory no .Build.cs asked for. That is legible in neither
+			// file nor rules, so it is reported here instead of being silently resolved.
+			foreach ((DirectoryReference Directory, UEBuildModule Module, string Mode) in Claims)
+			{
+				for (DirectoryReference? Ancestor = Directory.ParentDirectory; Ancestor != null; Ancestor = Ancestor.ParentDirectory)
+				{
+					if (ClaimedDirectories.TryGetValue(Ancestor.FullName, out (UEBuildModule Module, string Mode) Enclosing))
+					{
+						if (Enclosing.Mode != Mode)
+						{
+							throw new BuildLogEventException("Module '{0}' puts '{1}' on the include path at AutoRTFM default mode {2}, inside '{3}' which module '{4}' puts there at {5}. The mode would change partway down a tree that neither module owns. Give the two modules the same AutoRTFM.DefaultMode, or give the directory a .Build.cs of its own.",
+								Module.Name, Directory, Mode, Ancestor, Enclosing.Module.Name, Enclosing.Mode);
+						}
+						break;
+					}
+
+					if (UnownedThirdPartyDirectories.Contains(Ancestor))
+					{
+						string ThirdPartyMode = GetAutoRTFMPublishedModeName(AutoRTFMModuleSettings.GlobalDefaultMode);
+						if (ThirdPartyMode != Mode)
+						{
+							throw new BuildLogEventException("Module '{0}' puts '{1}' on the include path at AutoRTFM default mode {2}, inside the third-party library '{3}', which has no .Build.cs and so publishes {4}. The mode would change partway down the library. Give the library a .Build.cs declaring the mode it wants, or set AutoRTFM.DefaultMode on '{0}' to match.",
+								Module.Name, Directory, Mode, Ancestor, ThirdPartyMode);
+						}
+						break;
+					}
+				}
+			}
+
+			foreach ((DirectoryReference Directory, UEBuildModule Module, string Mode) in Claims)
+			{
+				ModuleToLines[Module].Add($"{Mode} {Module.Name} \"{TargetToolChain.NormalizeCommandLinePath(Directory, GlobalCompileEnvironment.RootPaths)}\"");
+			}
+		}
+
+		/// <summary>
+		/// The innermost of `Directories` that contains `Directory` or is `Directory` itself, or null when
+		/// none of them does. Innermost is what matters, because the compiler matches the longest directory
+		/// prefix, so that is the entry a file under `Directory` would resolve to.
+		/// </summary>
+		static DirectoryReference? FindOwningDirectory(DirectoryReference Directory, Dictionary<string, UEBuildModule> Directories)
+		{
+			for (DirectoryReference? Candidate = Directory; Candidate != null; Candidate = Candidate.ParentDirectory)
+			{
+				if (Directories.ContainsKey(Candidate.FullName))
+				{
+					return Candidate;
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// The third-party library directories that hold no .Build.cs, and so have no
+		/// module to attribute their declarations to even though the Engine/Source include path reaches them
+		/// from anywhere. Declaring them keeps them out of the undeclared-mode diagnostic, which is there to
+		/// catch a missing module dependency and has nothing to say about a directory with no module.
+		///
+		/// A library holding a .Build.cs anywhere beneath it is left out, so this never shadows a mode a
+		/// module publishes. The caller declares these at AutoRTFMModuleSettings.GlobalDefaultMode, so that an undeclared
+		/// directory and an undeclared module answer alike.
+		/// </summary>
+		HashSet<DirectoryReference> GetUnownedThirdPartyDirectories()
+		{
+			HashSet<DirectoryReference> ThirdPartyRoots = new(Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/ThirdParty"));
+			ThirdPartyRoots.UnionWith(Unreal.GetExtensionDirs(ProjectDirectory, "Source/ThirdParty"));
+
+			// A no-op for a directory the rules assemblies already scanned, which is all of them in a normal
+			// build, and what gives Rules.Get below something to answer with when one was missed.
+			UnrealBuildBase.Rules.Populate(ThirdPartyRoots);
+
+			HashSet<DirectoryReference> Libraries = new();
+			foreach (DirectoryReference Root in ThirdPartyRoots)
+			{
+				foreach (DirectoryItem Library in DirectoryItem.GetItemByDirectoryReference(Root).EnumerateDirectories())
+				{
+					Libraries.Add(Library.Location);
+				}
+			}
+
+			foreach (FileReference RulesFile in UnrealBuildBase.Rules.Get(ThirdPartyRoots, UnrealBuildBase.Rules.RulesFileType.Module))
+			{
+				for (DirectoryReference? Directory = RulesFile.Directory; Directory != null; Directory = Directory.ParentDirectory)
+				{
+					if (Libraries.Remove(Directory))
+					{
+						break;
+					}
+				}
+			}
+
+			return Libraries;
 		}
 
 		void CreateStripExportsActions(UEToolChain TargetToolChain, TargetMakefileBuilder MakefileBuilder, CppCompileEnvironment CompileEnvironment)

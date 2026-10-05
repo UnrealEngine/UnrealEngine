@@ -2445,6 +2445,12 @@ namespace UnrealBuildTool
 								CompileAction.AdditionalPrerequisiteItems.Add(File);
 								CompileAction.Arguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
 							}
+
+							if (CompileEnvironment.AutoRTFMModuleDefaultsFile != null)
+							{
+								CompileAction.AdditionalPrerequisiteItems.Add(CompileEnvironment.AutoRTFMModuleDefaultsFile);
+								CompileAction.Arguments.Add($"-Xclang -autortfm-module-defaults -Xclang \"{NormalizeCommandLinePath(CompileEnvironment.AutoRTFMModuleDefaultsFile.Location, CompileEnvironment.RootPaths)}\"");
+							}
 						}
 					}
 				}

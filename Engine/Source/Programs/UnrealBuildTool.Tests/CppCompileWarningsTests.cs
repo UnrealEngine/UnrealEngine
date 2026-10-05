@@ -817,5 +817,71 @@ namespace UnrealBuildTool.Tests
 				}
 			}
 		}
+
+		[TestMethod]
+		public void TestEpicClangWarningCommandLineArgs()
+		{
+			DirectoryReference testStubsDirectory = TestDirs.Stubs;
+
+			// Generate ephemeral TargetRules & uproject files
+			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
+			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
+			using (SafeTestFile testEditorTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = TestDirs.CreateUniqueUproject(testRootDirectory.TemporaryDirectory))
+			{
+				FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
+				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
+				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
+				CppCompileWarnings baseWarnings = new(testTargetRules, null);
+				CppCompileWarnings.ApplyTargetDefaults(baseWarnings);
+
+				VersionNumber newVersionNumber = new(18, 9, 9);
+				CppCompileEnvironment instrumentedCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!)
+				{
+					bUseAutoRTFMCompiler = true
+				};
+				CppCompileEnvironment uninstrumentedCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				IEnumerable<string> args = null!;
+
+				// AutoRTFMInstrumentationFilter
+				{
+					// Error is the target default, and the diagnostic is already an error, so nothing is emitted.
+					Assert.AreEqual(WarningLevel.Error, baseWarnings.AutoRTFMUndeclaredDefaultModeWarningLevel);
+					args = baseWarnings.GenerateEpicClangWarningCommandLineArgs(instrumentedCompileEnvironment, newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					baseWarnings.AutoRTFMUndeclaredDefaultModeWarningLevel = WarningLevel.Off;
+					args = baseWarnings.GenerateEpicClangWarningCommandLineArgs(instrumentedCompileEnvironment, newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-autortfm-undeclared-default-mode"));
+
+					baseWarnings.AutoRTFMUndeclaredDefaultModeWarningLevel = WarningLevel.Warning;
+					args = baseWarnings.GenerateEpicClangWarningCommandLineArgs(instrumentedCompileEnvironment, newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-error=autortfm-undeclared-default-mode"));
+
+					// The filter excludes compiles that AutoRTFM does not instrument.
+					args = baseWarnings.GenerateEpicClangWarningCommandLineArgs(uninstrumentedCompileEnvironment, newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					// EpicClang-only warnings never leak into the standard pass.
+					args = baseWarnings.GenerateWarningCommandLineArgs(instrumentedCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any(x => x.Contains("autortfm", StringComparison.Ordinal)));
+
+					baseWarnings.AutoRTFMUndeclaredDefaultModeWarningLevel = WarningLevel.Default;
+				}
+
+				// Unfiltered EpicClang warnings still apply.
+				{
+					baseWarnings.UnrealEngineWarningLevel = WarningLevel.Error;
+					args = baseWarnings.GenerateEpicClangWarningCommandLineArgs(uninstrumentedCompileEnvironment, newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wunreal-engine"));
+
+					baseWarnings.UnrealEngineWarningLevel = WarningLevel.Default;
+				}
+			}
+		}
 	}
 }

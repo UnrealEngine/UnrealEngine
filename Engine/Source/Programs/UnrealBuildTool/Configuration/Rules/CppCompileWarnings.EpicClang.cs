@@ -51,5 +51,20 @@ namespace UnrealBuildTool
 			set => _minimalApiWarningLevel = value;
 		}
 		private WarningLevel _minimalApiWarningLevel;
+
+		/// <summary>
+		/// A file is included that the module's .adm file does not name a default AutoRTFM mode for, and is not a system header.
+		/// This usually means a module dependency is missing from a .Build.cs (EpicClang -Wautortfm-undeclared-default-mode).
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
+		[WarningsEpicClangToolChain(["-Wno-autortfm-undeclared-default-mode"], ["-Wno-error=autortfm-undeclared-default-mode"], null, [nameof(StandardFilters.AutoRTFMInstrumentationFilter)])]
+		[BasicWarningLevelDefault(WarningLevel.Error)]
+		public WarningLevel AutoRTFMUndeclaredDefaultModeWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.AutoRTFMUndeclaredDefaultModeWarningLevel, _autoRTFMUndeclaredDefaultModeWarningLevel);
+			set => _autoRTFMUndeclaredDefaultModeWarningLevel = value;
+		}
+		private WarningLevel _autoRTFMUndeclaredDefaultModeWarningLevel;
 	}
 }

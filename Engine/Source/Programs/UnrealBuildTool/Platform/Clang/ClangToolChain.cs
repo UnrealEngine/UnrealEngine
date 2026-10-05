@@ -1514,6 +1514,12 @@ namespace UnrealBuildTool
 					CompileAction.PrerequisiteItems.Add(File);
 					FileArguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
 				}
+
+				if (CompileEnvironment.AutoRTFMModuleDefaultsFile != null)
+				{
+					CompileAction.PrerequisiteItems.Add(CompileEnvironment.AutoRTFMModuleDefaultsFile);
+					FileArguments.Add($"-Xclang -autortfm-module-defaults -Xclang \"{NormalizeCommandLinePath(CompileEnvironment.AutoRTFMModuleDefaultsFile.Location, CompileEnvironment.RootPaths)}\"");
+				}
 			}
 
 			// Add C or C++ specific compiler arguments and get the target file so we can get the correct output path.

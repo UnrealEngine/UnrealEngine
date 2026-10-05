@@ -365,7 +365,9 @@ namespace UnrealBuildTool
 			// Caution: Hard coded constant '1' in this string must be kept in sync with Engine/Source/Runtime/AutoRTFM/Public/AutoRTFM/Constants.h.
 			Debug.Assert(Rules.Target.StaticAnalyzer == StaticAnalyzer.None || Rules.Target.StaticAnalyzer == StaticAnalyzer.Default || Rules.Target.StaticAnalyzer == StaticAnalyzer.PVSStudio);
 			bool bNonClangSA = Rules.Target.StaticAnalyzer != StaticAnalyzer.None && Rules.Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && !Rules.Target.WindowsPlatform.Compiler.IsClang();
-			string AutoRTFMDisable = (Rules.Target.bUseAutoRTFMCompiler && Rules.AutoRTFM.DefaultMode == AutoRTFMMode.Disabled && !bNonClangSA) ?
+			// Under AutoRTFM.EnableModuleDefaults the module's .adm file publishes the default instead, which
+			// covers everything the module declares rather than only what it exports.
+			string AutoRTFMDisable = (Rules.Target.bUseAutoRTFMCompiler && !Rules.Target.AutoRTFM.EnableModuleDefaults && Rules.AutoRTFM.DefaultMode == AutoRTFMMode.Disabled && !bNonClangSA) ?
 				"__attribute__((autortfm(/*autortfm_mode_disable*/ 1)))" : String.Empty;
 
 			// We precalculate these because they are reused over and over again and causing tons of allocations
@@ -379,6 +381,40 @@ namespace UnrealBuildTool
 				ModuleApiDefinitionStrings[i] = $"{ModuleApiDefine}={ApiDefinition}{Spacer}{AutoRTFMDisable}";
 				ModuleNonAttributedApiDefinitionStrings[i] = $"{ModuleNonAttributedDefine}={ApiDefinition}";
 			}
+		}
+
+		/// <summary>
+		/// Returns the source directories "owned" by the module.
+		/// These are used to apply the module's AutoRTFM default mode to definitions in files
+		/// under these directories.
+		/// Not all of them need exist.
+		/// </summary>
+		public virtual IEnumerable<DirectoryReference> GetModuleOwnedDirectories()
+		{
+			foreach (DirectoryItem ModuleDir in ModuleDirectories)
+			{
+				yield return ModuleDir.Location;
+			}
+			yield return IntermediateDirectory;
+			yield return IntermediateDirectoryNoArch;
+		}
+
+		/// <summary>
+		/// Every module whose headers this module's translation units can include, including its transitive
+		/// dependencies.
+		/// </summary>
+		public IReadOnlyCollection<UEBuildModule> GetModulesInPrivateCompileEnvironment()
+		{
+			// Referenced only for its include paths, so it has no private dependency lists to walk and no
+			// translation units that would ask.
+			if (PrivateDependencyModules == null || PrivateIncludePathModules == null)
+			{
+				return Array.Empty<UEBuildModule>();
+			}
+
+			Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag = new Dictionary<UEBuildModule, bool>();
+			FindModulesInPrivateCompileEnvironment(ModuleToIncludePathsOnlyFlag);
+			return ModuleToIncludePathsOnlyFlag.Keys;
 		}
 
 		/// <summary>

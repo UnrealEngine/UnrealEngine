@@ -14,6 +14,14 @@ A module chooses its default with the `AutoRTFM.DefaultMode` property in its
 AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 ```
 
+The default is published to every module that includes the module's headers, so
+the mode a declaration ends up with is the same wherever it is compiled from.
+
+Everything below describes a target that sets
+`AutoRTFM.EnableModuleDefaults`. A target that does not gets the narrower
+mechanism described under
+[Targets that have not enabled module defaults](#targets-that-have-not-enabled-module-defaults).
+
 ## Modes
 
 ### `AutoRTFMMode.Enabled`
@@ -27,16 +35,20 @@ This is what a module gets when it says nothing, unless the rule below applies.
 
 ### `AutoRTFMMode.Disabled`
 
-Calling into the module from a transaction is a compile-time error rather than a
-runtime failure.
+The module is compiled with AutoRTFM instrumentation, and a declaration nothing
+else decides the mode of is
+[AutoRTFM-disabled](ModesAndAttributes.md#autortfm-disabled). No closed variant is
+generated for it, and calling it from AutoRTFM-enabled code is a compile-time
+error rather than a runtime failure.
 
-The module is compiled without instrumentation, and the default reaches the
-module's consumers through an `AUTORTFM_DISABLE` attribute that UnrealBuildTool
-injects into the module's `*_API` define. That covers the module's exports rather
-than everything the module declares, so a declaration the module does not export
-is still [AutoRTFM-enabled](ModesAndAttributes.md#autortfm-enabled) to a consumer
-that can see it, and an `AUTORTFM_ENABLE` or `AUTORTFM_OPEN` annotation inside the
-module is silently dead because the passes that would honour it never run.
+Instrumentation stays on, which is the point of the value rather than an
+incidental detail. The default only decides what *unannotated* code means, and a
+module is free to mark individual functions and classes `AUTORTFM_ENABLE` or
+`AUTORTFM_OPEN`. Those exceptions only work if the module is instrumented,
+because an `AUTORTFM_ENABLE` function needs its closed variant emitted and an
+address-taken `AUTORTFM_OPEN` one needs its mode trampoline. The frontend
+validators also run over the module's own code, so mistakes inside the module are
+reported where they are made.
 
 Pick this for a module that transactional code has no business calling into.
 
@@ -80,32 +92,136 @@ arguments rather than of where it was written, so a template in a `Disabled`
 module still infers, and still lands on disabled wherever it reaches one of that
 module's own defaulted functions.
 
+The default covers everything the module owns, including its generated code. A
+declaration produced by UnrealHeaderTool or by the Verse native interface
+generator gets the same default as the hand-written code it belongs with.
+
+Compiler builtins sit outside all of this. A builtin such as `__builtin_va_start`
+belongs to no module, so it keeps the [overall default](#overall-default) wherever
+the code that uses it was written. A `Disabled` module can therefore use one from
+an `AUTORTFM_ENABLE` function of its own, and its using one does not make that
+builtin something the rest of the build can no longer call.
+
+Where a function or class is declared more than once, it is the *first*
+declaration that decides which module's default applies. That keeps a header's
+answer and its `.cpp`'s answer the same, and it means a type forward-declared in
+one module and defined in another takes the default of the module holding the
+forward declaration.
+
 ## UnrealBuildTool integration
 
-The mode reaches the compiler in two pieces, neither of which is a description of
-the module as a whole.
+UnrealBuildTool writes one `.adm` file per module into the module's intermediate
+directory, next to its `Definitions.h`. Each file lists, for every module whose
+headers the module can include, the AutoRTFM mode that module publishes and the
+directories it owns. The file is passed to the compiler with
+`-autortfm-module-defaults`, alongside the
+[external mapping files](ExternalMappings.md), and is a build dependency of every
+compile action in the module, so changing a module's default rebuilds the modules
+that can see it.
 
-`Enabled` is the only mode that compiles the module with instrumentation, so
-`Disabled` and `Uninstrumented` both turn `-fautortfm` off for it. A module
-compiled that way emits no closed variant for anything it defines.
+A file that no listed module owns, and that is not a system header, is a build
+error: the compiler was told what this translation unit can see and the file is
+not in it, which almost always means a module dependency is missing from a
+`.Build.cs`. Without the check, such a declaration would quietly take the
+`Enabled` default and disagree with the mode published by the module that really
+owns it. `CppCompileWarningSettings.AutoRTFMUndeclaredDefaultModeWarningLevel`
+controls the severity, on a target or on an individual module, and
+`-Wno-autortfm-undeclared-default-mode` switches the diagnostic off.
 
-`Disabled` additionally puts `__attribute__((autortfm(disable)))` into the
-module's `*_API` define, which is how the mode reaches the consumers that include
-the module's headers. A declaration carrying the define is
-[AutoRTFM-disabled](ModesAndAttributes.md#autortfm-disabled) wherever it is seen,
-so calling it from AutoRTFM-enabled code is a compile-time error. A declaration
-without the define is not covered.
+Toolchain headers and the platform SDK reach the compiler through `-isystem` or
+`/imsvc`, so they are system headers, belong to no module, and are exempt. A
+module whose own public headers are exposed as a system include path is still
+covered by its own entry, because a declared directory is matched before the
+exemption is considered.
+
+Third-party code is a category of its own. A library under a `ThirdParty` source
+directory normally has a `.Build.cs`, and its module owns its directories like any
+other module, but a header-only drop has none. There is then no module to
+attribute its declarations to, and yet the `Engine/Source` include path that every
+module is given makes it includable from anywhere. UnrealBuildTool therefore lists
+every third-party library directory that holds no `.Build.cs` in every `.adm` it
+writes, at the mode described under [Overall default](#overall-default) below.
+Giving the library a `.Build.cs` is what it takes to publish something else for it,
+and doing so takes the directory out of that list, because it then has a module
+like any other.
+
+`Engine/Source/Programs/EpicClang/Docs/AutoRTFM.md` documents the file format and
+how the compiler matches a file against it.
+
+### Directories a `.Build.cs` puts on the include path
+
+A module's own directories are not the only place its translation units read
+headers from. A `.Build.cs` can add anything it likes to `PublicIncludePaths`,
+`InternalIncludePaths` or `PrivateIncludePaths`, and those directories need
+covering too. UnrealBuildTool looks at all three, treating them alike, and each
+one leads to one of three outcomes.
+
+**The directory has a module somewhere beneath it, so nothing is written.** Such
+a path is larger than the module that added it, and a line for it would answer
+for files that module does not own. The `Engine/Source` path every module is
+given is the case that matters, since one line for it would cover the whole
+engine, and a multi-module plugin's `Source` directory is the same shape. This is
+the outcome that keeps the diagnostic useful, because an `#include` that reaches
+another module's header by spelling out a path under `Engine/Source` still has
+nothing to resolve to and is still reported.
+
+**The directory is inside some module's tree, so that module's own line is
+written into this module's `.adm`.** The line is the one the owning module's own
+file carries, character for character, so a header reached this way has the same
+mode as it does anywhere else. Writing a line of the adding module's own instead
+would let the two disagree, which is the thing this whole mechanism exists to
+prevent. This is what lets a module read another's headers through an explicit
+include path without declaring a dependency on it, which is how an optional
+plugin is picked up when its source happens to be present. What it gives up is
+using the AutoRTFM diagnostic to notice an undeclared dependency of that shape,
+which is a fair trade, because putting the path in a `.Build.cs` is a deliberate
+act rather than an oversight.
+
+**No module owns it and it spans none, so the module that added it owns it.**
+This covers a plugin's own third-party tree, an SDK's include directory, and
+headers shared with the shader compiler. The module that added the path is the
+right answer rather than an arbitrary one, because a public include path travels
+exactly as far as a dependency on the module declaring it does, so every
+translation unit the directory reaches already has that module in its `.adm`.
+
+Where two modules add the same directory and publish different modes, or where
+one such directory sits inside another that publishes a different mode,
+UnrealBuildTool fails the build rather than pick one, because the mode would
+otherwise change partway down a tree that no `.Build.cs` describes.
+
+## Targets that have not enabled module defaults
+
+`TargetRules.AutoRTFM.EnableModuleDefaults` is what turns the `.adm` files and the
+`-autortfm-module-defaults` switch on for a target, and it is off by default while
+targets are moved over one at a time. It goes away once every target that sets
+`bUseAutoRTFMCompiler` sets it too.
+
+Without it a module's default still comes from `AutoRTFM.DefaultMode`, but it
+reaches the compiler through two narrower mechanisms and no `.adm` file is written.
+
+`Enabled` is then the only mode compiled with instrumentation, so `Disabled` turns
+`-fautortfm` off for the module along with `Uninstrumented`. A module compiled that
+way emits no closed variant for anything it defines, and an `AUTORTFM_ENABLE` or
+`AUTORTFM_OPEN` annotation inside it is silently dead.
+
+`Disabled` additionally puts `__attribute__((autortfm(disable)))` into the module's
+`*_API` define, which is how the mode reaches the consumers that include the
+module's headers. That covers what the module exports rather than everything it
+declares, so a declaration without the define is still
+[AutoRTFM-enabled](ModesAndAttributes.md#autortfm-enabled) to a consumer that can
+see it.
 
 ## Overall default
 
 `AutoRTFMModuleSettings.GlobalDefaultMode` is the mode that applies wherever nothing more
 specific decides one, and it is `Enabled` today. A module whose `.Build.cs` does not
-set `AutoRTFM.DefaultMode` reads it, so there is one constant to change when that
-answer moves.
+set `AutoRTFM.DefaultMode` reads it, and so does a third-party directory that has no
+`.Build.cs` to set it, so an undeclared module and an undeclared directory always
+answer alike and there is one constant to change when that answer moves.
 
-One rule sits in front of it. A module that does not set `AutoRTFM.DefaultMode`
-gets `AutoRTFMMode.Uninstrumented` when no server target can be deduced for it,
-which is the case when any of the following holds:
+One rule sits in front of it for modules. A module that does not set
+`AutoRTFM.DefaultMode` gets `AutoRTFMMode.Uninstrumented` when no server
+target can be deduced for it, which is the case when any of the following holds:
 
 - The module has `SupportedTargetTypes` specified and `TargetType.Server` is not
   one of them.
