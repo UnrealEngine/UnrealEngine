@@ -797,7 +797,14 @@ namespace UnrealBuildTool
 			{
 				throw new BuildException("PVS-Studio does not support this platform");
 			}
-			configFileContents.Append("preprocessor=visualcpp\n");
+
+			string preprocessor = Target.WindowsPlatform.Compiler switch
+			{
+				WindowsCompiler compiler when compiler.IsMSVC() => "visualcpp",
+				WindowsCompiler compiler when compiler.IsClang() => "clang",
+				_ => "visualcpp",
+			};
+			configFileContents.Append($"preprocessor={preprocessor}\n");
 
 			bool shouldCompileAsC = ShouldCompileAsC(String.Join(" ", preprocessAction.Arguments), sourceFileItem.AbsolutePath);
 			configFileContents.AppendFormat("language={0}\n", shouldCompileAsC ? "C" : "C++");
