@@ -1276,7 +1276,7 @@ bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
 static bool IncludeObject(UObject* Object)
 {
 	UClass* Class = Object->GetClass();
-	if (Object->HasAllFlags(RF_ClassDefaultObject) && Class->HasAllClassFlags(CLASS_Native))
+	if (Object->HasAllFlags(RF_ClassDefaultObject) && (Class->HasAllClassFlags(CLASS_Native) || Object->GetOuter() == GetTransientPackage()))
 	{
 		return false;
 	}
