@@ -5,9 +5,26 @@
 class UControlRig;
 class USkeleton;
 struct FAnimNextModuleInstance;
+struct FControlRigAssetStrongReference;
+
+namespace UE::UAF
+{
+	class FUAFAnimGraphUpdateContext;
+}
 
 namespace UE::UAF::ControlRig::Utils
 {
+	// Whether every object the reference names has finished loading. A reference to nothing reports
+	// true, because nothing is waiting on a load
+	bool IsControlRigLoaded(const FControlRigAssetStrongReference& ControlRigAssetReference);
+
+	// Whether a descriptor can rebuild its cached data now. The rebuild reads the rig, so it needs the
+	// rig loaded, and it runs on the game thread
+	bool CanRefresh(const FControlRigAssetStrongReference& ControlRigAssetReference);
+
+	// The module instance that owns the graph being updated, or null when the context has no owner
+	FAnimNextModuleInstance* GetModuleInstance(const FUAFAnimGraphUpdateContext& Context);
+
 	// Verse-entity hosts have no USkeletalMeshComponent owner, so the legacy SetBindableObject paths
 	// never register UControlRig::OwnerComponent and construction-event rig units (e.g.
 	// FRigUnit_HierarchyImportFromSkeleton) see no source. These helpers register fallbacks from the
