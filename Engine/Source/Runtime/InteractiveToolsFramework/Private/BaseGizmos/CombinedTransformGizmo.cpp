@@ -1166,7 +1166,11 @@ void UCombinedTransformGizmo::Tick(float DeltaTime)
 	{
 		CurrentCoordinateSystem = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentCoordinateSystem();
 	}
-	check(CurrentCoordinateSystem == EToolContextCoordinateSystem::World || CurrentCoordinateSystem == EToolContextCoordinateSystem::Local)
+	if (!ensureMsgf(CurrentCoordinateSystem == EToolContextCoordinateSystem::World || CurrentCoordinateSystem == EToolContextCoordinateSystem::Local,
+		TEXT("UCombinedTransformGizmo only supports World and Local coordinate systems, falling back to Local")))
+	{
+		CurrentCoordinateSystem = EToolContextCoordinateSystem::Local;
+	}
 
 	FToolContextSnappingConfiguration SnappingConfig = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
 	RelativeTranslationSnapping.UpdateContextValue(SnappingConfig.bEnableAbsoluteWorldSnapping == false);
