@@ -2672,7 +2672,10 @@ static void BuildTextureSampleParameter(MIR::FEmitter& Em, UMaterialExpressionTe
 	FMaterialParameterMetadata Metadata;
 	UE_MIR_CHECK(Em, GetMaterialExpressionParameterMetadata(Em, Expr, Metadata));
 
-	FValueRef ParameterValue = MaterialToMIR::EmitTextureUniform(Em, Expr->GetParameterName(), Metadata.Value.Texture, Expr->SamplerType);
+	// Fall back to the validated default when a function override resolves to null.
+	UTexture* TextureToUse = Metadata.Value.Texture ? Metadata.Value.Texture : Expr->Texture.Get();
+
+	FValueRef ParameterValue = MaterialToMIR::EmitTextureUniform(Em, Expr->GetParameterName(), TextureToUse, Expr->SamplerType);
 	UE_MIR_CHECK(Em, ParameterValue);
 
 	BuildTextureSampleExpression(Em, Expr, ParameterValue, Expr->Texture->GetMaterialType(), /*bMarkPotentiallyManipulateTexCoords=*/true);
@@ -2709,10 +2712,19 @@ void UMaterialExpressionTextureSampleParameterVolume::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionTextureObjectParameter::Build(MIR::FEmitter& Em)
 {
+	FString ErrorMessage;
+	if (!TextureIsValid(Texture, ErrorMessage))
+	{
+		UE_MIR_ERROR(Em, TEXT("%s"), *ErrorMessage);
+	}
+
 	FMaterialParameterMetadata Metadata;
 	UE_MIR_CHECK(Em, GetMaterialExpressionParameterMetadata(Em, this, Metadata));
 
-	Em.Output(0, MaterialToMIR::EmitTextureUniform(Em, GetParameterName(), Metadata.Value.Texture, SamplerType));
+	// Fall back to the validated default when a function override resolves to null.
+	UTexture* TextureToUse = Metadata.Value.Texture ? Metadata.Value.Texture : Texture.Get();
+
+	Em.Output(0, MaterialToMIR::EmitTextureUniform(Em, GetParameterName(), TextureToUse, SamplerType));
 }
 
 // Shared output emission for UMaterialExpressionTextureCollection and UMaterialExpressionTextureCollectionParameter.
@@ -3740,9 +3752,17 @@ void UMaterialExpressionSparseVolumeTextureSampleParameter::Build(MIR::FEmitter&
 	FValueRef SVTValue = Em.TryInput(&TextureObject);
 	if (!SVTValue)
 	{
+		if (!SparseVolumeTexture)
+		{
+			UE_MIR_ERROR(Em, TEXT("No SparseVolumeTexture specified."));
+		}
+
 		FMaterialParameterMetadata Metadata;
 		UE_MIR_CHECK(Em, GetMaterialExpressionParameterMetadata(Em, this, Metadata));
-		SVTValue = Em.TextureUniform(GetParameterName(), Metadata.Value.SparseVolumeTexture, SAMPLERTYPE_LinearColor);
+
+		// Fall back to the validated default when a function override resolves to null.
+		USparseVolumeTexture* TextureToUse = Metadata.Value.SparseVolumeTexture ? Metadata.Value.SparseVolumeTexture : SparseVolumeTexture.Get();
+		SVTValue = Em.TextureUniform(GetParameterName(), TextureToUse, SAMPLERTYPE_LinearColor);
 	}
 
 	UE_MIR_CHECK(Em, SVTValue);
