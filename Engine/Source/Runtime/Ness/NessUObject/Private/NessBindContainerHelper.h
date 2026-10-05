@@ -480,7 +480,7 @@ struct FNestedRangeSerializer
 	inline void LoadItem(void* Dst, FByteReader& SrcBytes, FBitCacheReader& SrcBits, FOptionalSchemaId InnermostLoadId, const FLoadBatch& Batch) const
 	{
 		FRangeLoadSchema Schema = { InnerTypes[1], InnermostLoadId, InnerTypes.GetData() + 2, Batch};
-		LoadRange(Dst, SrcBytes, SrcBits, DefaultRangeMax, Schema, InnerBindings);
+		LoadRange(Dst, SrcBytes, SrcBits, InnerTypes[0].AsRange().MaxSize, Schema, InnerBindings);
 	}
 };
 
