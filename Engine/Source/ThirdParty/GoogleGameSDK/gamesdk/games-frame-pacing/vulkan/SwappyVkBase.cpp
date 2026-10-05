@@ -128,6 +128,8 @@ SwappyVkBase::SwappyVkBase(JNIEnv* env, jobject jactivity,
         mpFunctionProvider->getProcAddr("vkGetDeviceProcAddr"));
     mpfnQueuePresentKHR = reinterpret_cast<PFN_vkQueuePresentKHR>(
         mpfnGetDeviceProcAddr(mDevice, "vkQueuePresentKHR"));
+    mpfnGetSwapchainImagesKHR = reinterpret_cast<PFN_vkGetSwapchainImagesKHR>(
+        mpfnGetDeviceProcAddr(mDevice, "vkGetSwapchainImagesKHR"));
 
     initGoogExtension();
 
@@ -196,16 +198,6 @@ VkResult SwappyVkBase::initializeVkSyncObjects(VkQueue queue,
         res = vkCreateFence(mDevice, &fence_ci, NULL, &sync.fence);
         if (res) {
             SWAPPY_LOGE("failed to create fence: %d", res);
-            return res;
-        }
-
-        VkSemaphoreCreateInfo semaphore_ci = {
-            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
-            .pNext = NULL,
-            .flags = 0};
-        res = vkCreateSemaphore(mDevice, &semaphore_ci, NULL, &sync.semaphore);
-        if (res) {
-            SWAPPY_LOGE("failed to create semaphore: %d", res);
             return res;
         }
 
@@ -301,11 +293,12 @@ void SwappyVkBase::destroyVkSyncObjects() {
             vkFreeCommandBuffers(mDevice, mCommandPool[it->first], 1,
                                  &sync.command);
             vkDestroyEvent(mDevice, sync.event, NULL);
-            vkDestroySemaphore(mDevice, sync.semaphore, NULL);
             vkResetFences(mDevice, 1, &sync.fence);
             vkDestroyFence(mDevice, sync.fence, NULL);
         }
     }
+
+    destroyPresentSemaphores();
 
     // Free destroy the command pools
     for (auto it = mCommandPool.begin(); it != mCommandPool.end(); it++) {
@@ -351,6 +344,15 @@ VkResult SwappyVkBase::injectFence(VkQueue queue,
         return VK_SUCCESS;
     }
 
+    // The semaphore chaining the injected submit to vkQueuePresentKHR has to
+    // belong to the presented image (see getPresentSemaphore). Without one,
+    // skip the injection and let the present wait on the app semaphores.
+    VkSemaphore semaphore = getPresentSemaphore(pPresentInfo);
+    if (semaphore == VK_NULL_HANDLE) {
+        *pSemaphore = VK_NULL_HANDLE;
+        return VK_SUCCESS;
+    }
+
     VkSync sync = mFreeSyncPool[queue].front();
     mFreeSyncPool[queue].pop_front();
 
@@ -367,9 +369,9 @@ VkResult SwappyVkBase::injectFence(VkQueue queue,
     submit_info.commandBufferCount = 1;
     submit_info.pCommandBuffers = &sync.command;
     submit_info.signalSemaphoreCount = 1;
-    submit_info.pSignalSemaphores = &sync.semaphore;
+    submit_info.pSignalSemaphores = &semaphore;
     VkResult res = vkQueueSubmit(queue, 1, &submit_info, sync.fence);
-    *pSemaphore = sync.semaphore;
+    *pSemaphore = semaphore;
 
     std::lock_guard<std::mutex> lock(mThreads[queue]->lock);
     mWaitingSyncs[queue].push_back(sync);
@@ -377,6 +379,74 @@ VkResult SwappyVkBase::injectFence(VkQueue queue,
     mThreads[queue]->condition.notify_all();
 
     return res;
+}
+
+VkSemaphore SwappyVkBase::getPresentSemaphore(
+    const VkPresentInfoKHR* pPresentInfo) {
+    // vkQueuePresentKHR gives no fence or semaphore to tell when the
+    // presentation engine is done waiting on VkPresentInfoKHR::pWaitSemaphores,
+    // so a semaphore recycled off the submit fence (as the VkSync pool is)
+    // can be signaled again while a previous present still owns it
+    // (VUID-vkQueueSubmit-pSignalSemaphores-00067). What the core API does
+    // guarantee is that acquiring an image index and then waiting on the
+    // acquire semaphore or fence orders everything after that wait behind the
+    // previous present of that index, including its semaphore wait. The
+    // injected submit inherits that ordering through the application's
+    // present wait semaphores, which follow its acquire wait. So keep one
+    // semaphore per swapchain image and pick it by the presented image index.
+    //
+    // Unreal presents exactly one swapchain per vkQueuePresentKHR and SwappyVk
+    // creates one SwappyVkBase per swapchain, so this instance owns a single
+    // set of semaphores, tied to pSwapchains[0] / pImageIndices[0].
+    if (!mpfnGetSwapchainImagesKHR) {
+        return VK_NULL_HANDLE;
+    }
+
+    const uint32_t imageIndex = pPresentInfo->pImageIndices[0];
+
+    if (mPresentSemaphores.empty()) {
+        uint32_t imageCount = 0;
+        VkResult res = mpfnGetSwapchainImagesKHR(
+            mDevice, pPresentInfo->pSwapchains[0], &imageCount, NULL);
+        if (res != VK_SUCCESS || imageCount == 0) {
+            SWAPPY_LOGE_ONCE("vkGetSwapchainImagesKHR failed %d (%u images)",
+                             res, imageCount);
+            return VK_NULL_HANDLE;
+        }
+
+        std::vector<VkSemaphore> semaphores(imageCount, VK_NULL_HANDLE);
+        for (uint32_t i = 0; i < imageCount; i++) {
+            const VkSemaphoreCreateInfo semaphore_ci = {
+                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+                .pNext = NULL,
+                .flags = 0};
+            res = vkCreateSemaphore(mDevice, &semaphore_ci, NULL,
+                                    &semaphores[i]);
+            if (res) {
+                SWAPPY_LOGE_ONCE("failed to create semaphore: %d", res);
+                for (uint32_t j = 0; j < i; j++) {
+                    vkDestroySemaphore(mDevice, semaphores[j], NULL);
+                }
+                return VK_NULL_HANDLE;
+            }
+        }
+        mPresentSemaphores = std::move(semaphores);
+    }
+
+    if (imageIndex >= mPresentSemaphores.size()) {
+        SWAPPY_LOGE_ONCE("image index %u out of range (%u swapchain images)",
+                         imageIndex,
+                         static_cast<uint32_t>(mPresentSemaphores.size()));
+        return VK_NULL_HANDLE;
+    }
+    return mPresentSemaphores[imageIndex];
+}
+
+void SwappyVkBase::destroyPresentSemaphores() {
+    for (VkSemaphore semaphore : mPresentSemaphores) {
+        vkDestroySemaphore(mDevice, semaphore, NULL);
+    }
+    mPresentSemaphores.clear();
 }
 
 void SwappyVkBase::setAutoSwapInterval(bool enabled) {

@@ -55,6 +55,7 @@
 #include <list>
 #include <map>
 #include <mutex>
+#include <vector>
 
 #include "ChoreographerShim.h"
 #include "Settings.h"
@@ -156,7 +157,6 @@ class SwappyVkBase {
    protected:
     struct VkSync {
         VkFence fence;
-        VkSemaphore semaphore;
         VkCommandBuffer command;
         VkEvent event;
     };
@@ -184,6 +184,7 @@ class SwappyVkBase {
 
     PFN_vkGetDeviceProcAddr mpfnGetDeviceProcAddr = nullptr;
     PFN_vkQueuePresentKHR mpfnQueuePresentKHR = nullptr;
+    PFN_vkGetSwapchainImagesKHR mpfnGetSwapchainImagesKHR = nullptr;
 #if (not defined ANDROID_NDK_VERSION) || ANDROID_NDK_VERSION >= 15
     PFN_vkGetRefreshCycleDurationGOOGLE mpfnGetRefreshCycleDurationGOOGLE =
         nullptr;
@@ -204,6 +205,13 @@ class SwappyVkBase {
 
     static constexpr int MAX_PENDING_FENCES = 2;
 
+    // Semaphores chaining the injected submit to vkQueuePresentKHR, one per
+    // swapchain image. Kept apart from the VkSync pool because that pool is
+    // recycled off the submit fence, which says nothing about when the
+    // presentation engine is done waiting on the semaphore.
+    // See getPresentSemaphore().
+    std::vector<VkSemaphore> mPresentSemaphores;
+
     std::atomic<std::chrono::nanoseconds> mLastFenceTime = {};
 
     void initGoogExtension();
@@ -213,6 +221,8 @@ class SwappyVkBase {
     bool lastFrameIsCompleted(VkQueue queue);
     std::chrono::nanoseconds getLastFenceTime(VkQueue queue);
     void waitForFenceThreadMain(ThreadContext& thread);
+    VkSemaphore getPresentSemaphore(const VkPresentInfoKHR* pPresentInfo);
+    void destroyPresentSemaphores();
 };
 
 }  // namespace swappy
