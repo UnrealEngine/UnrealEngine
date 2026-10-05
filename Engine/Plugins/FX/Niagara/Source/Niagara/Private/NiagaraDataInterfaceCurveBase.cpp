@@ -48,6 +48,11 @@ static const TCHAR* NDICurve_TemplateShaderFile = TEXT("/Plugin/FX/Niagara/Priva
 namespace NiagaraDataInterfaceCurveBaseImpl
 {
 
+static bool IsExtrapolationIgnoredByLUT(ERichCurveExtrapolation Extrapolation)
+{
+	return Extrapolation != RCCE_Constant && Extrapolation != RCCE_None;
+}
+
 static bool PassesErrorThreshold(TConstArrayView<float> ShaderLUT, TConstArrayView<float> ResampledLUT, int32 NumElements, float ErrorThreshold)
 {
 	const int32 CurrNumSamples = ShaderLUT.Num() / NumElements;
@@ -580,6 +585,38 @@ TArray<FNiagaraDataInterfaceError> UNiagaraDataInterfaceCurveBase::GetErrors()
 		Errors.Add(LUTsNeededForGPUSimsError);
 	}
 	return Errors;
+}
+
+void UNiagaraDataInterfaceCurveBase::GetFeedback(UNiagaraSystem* InAsset, UNiagaraComponent* InComponent, TArray<FNiagaraDataInterfaceError>& OutErrors, TArray<FNiagaraDataInterfaceFeedback>& OutWarnings, TArray<FNiagaraDataInterfaceFeedback>& OutInfo)
+{
+	using namespace NiagaraDataInterfaceCurveBaseImpl;
+
+	Super::GetFeedback(InAsset, InComponent, OutErrors, OutWarnings, OutInfo);
+
+	if (!bUseLUT)
+	{
+		return;
+	}
+
+	TArray<FCurveData> CurveData;
+	GetCurveData(CurveData);
+
+	TArray<FString> AffectedCurveNames;
+	for (const FCurveData& Curve : CurveData)
+	{
+		if (Curve.Curve != nullptr && Curve.Curve->GetNumKeys() > 1 && (IsExtrapolationIgnoredByLUT(Curve.Curve->PreInfinityExtrap) || IsExtrapolationIgnoredByLUT(Curve.Curve->PostInfinityExtrap)))
+		{
+			AffectedCurveNames.Add(Curve.Name.IsNone() ? LOCTEXT("LUTIgnoresExtrapolationUnnamedCurve", "the curve").ToString() : Curve.Name.ToString());
+		}
+	}
+
+	if (AffectedCurveNames.Num() > 0)
+	{
+		OutWarnings.Emplace(
+			FText::Format(LOCTEXT("LUTIgnoresExtrapolation", "Use LUT only samples between the first and last keys, so the Pre-Infinity / Post-Infinity extrapolation set on {0} is ignored and the curve clamps instead.\nDisable Use LUT (CPU emitters only) or add keys covering the full range you sample."), FText::FromString(FString::Join(AffectedCurveNames, TEXT(", ")))),
+			LOCTEXT("LUTIgnoresExtrapolationSummary", "Curve extrapolation ignored by LUT"),
+			FNiagaraDataInterfaceFix());
+	}
 }
 #endif
 
