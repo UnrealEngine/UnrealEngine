@@ -428,7 +428,6 @@ void FZenStoreWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const
 
 	if (bProvidePerPackageResults)
 	{
-		UE::TUniqueLock ScopeLock(PackageAdditionalFilesMutex);
 		PackageAdditionalFiles.FindOrAdd(Info.PackageName).Add(Info.Filename);
 	}
 }
@@ -1737,10 +1736,7 @@ EPackageWriterResult FZenStoreWriter::BeginCacheForCookedPlatformData(
 TFuture<FCbObject> FZenStoreWriter::WriteMPCookMessageForPackage(FName PackageName)
 {
 	TArray<FString> AdditionalFiles;
-	{
-		UE::TUniqueLock ScopeLock(PackageAdditionalFilesMutex);
-		PackageAdditionalFiles.RemoveAndCopyValue(PackageName, AdditionalFiles);
-	}
+	PackageAdditionalFiles.RemoveAndCopyValue(PackageName, AdditionalFiles);
 
 	TRefCountPtr<FPackageHashes> PackageHashes;
 	AllPackageHashes.RemoveAndCopyValue(PackageName, PackageHashes);
@@ -1906,44 +1902,9 @@ void FZenStoreWriter::CreateProjectMetaData(FCbPackage& Pkg, FCbWriter& PackageO
 			TArrayView<FZenFileSystemManifestEntry const> Entries = ZenFileSystemManifest->ManifestEntries();
 
 			PackageObj.BeginArray("files");
-			// Sorted by ClientPath like zenfs.manifest; insertion order varies with MP cook, MT save and incremental cook.
-			// Sort a copy: the manifest's path maps store indices into Entries.
-			TArray<const FZenFileSystemManifestEntry*> SortedEntries;
-			SortedEntries.Reserve(Entries.Num());
-			for (const FZenFileSystemManifestEntry& Entry : Entries)
+			for (const FZenFileSystemManifestEntry& NewEntry : Entries)
 			{
-				SortedEntries.Add(&Entry);
-			}
-			Algo::Sort(SortedEntries,
-				[](const FZenFileSystemManifestEntry* A, const FZenFileSystemManifestEntry* B)
-				{
-					if (const int32 Order = A->ClientPath.Compare(B->ClientPath, ESearchCase::IgnoreCase))
-					{
-						return Order < 0;
-					}
-					if (const int32 Order = A->ClientPath.Compare(B->ClientPath, ESearchCase::CaseSensitive))
-					{
-						return Order < 0;
-					}
-					return A->ServerPath.Compare(B->ServerPath, ESearchCase::CaseSensitive) < 0;
-				});
-
-			for (int32 Index = 1; Index < SortedEntries.Num(); ++Index)
-			{
-				const FZenFileSystemManifestEntry& Previous = *SortedEntries[Index - 1];
-				const FZenFileSystemManifestEntry& Current = *SortedEntries[Index];
-				if (Previous.ClientPath == Current.ClientPath)
-				{
-					UE_LOGF(LogZenStoreWriter, Warning,
-						"Zen file manifest has multiple entries for ClientPath '%ls' (ServerPaths '%ls' and '%ls'); readers use the first. "
-						"Further duplicates are not reported.",
-						*Current.ClientPath, *Previous.ServerPath, *Current.ServerPath);
-					break;
-				}
-			}
-			for (const FZenFileSystemManifestEntry* Entry : SortedEntries)
-			{
-				WriteManifestEntryToPackageWriter(Pkg, PackageObj, *Entry);
+				WriteManifestEntryToPackageWriter(Pkg, PackageObj, NewEntry);
 			}
 			PackageObj.EndArray();
 		}
