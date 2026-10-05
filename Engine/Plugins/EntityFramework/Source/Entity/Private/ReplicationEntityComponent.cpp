@@ -1169,8 +1169,10 @@ void replication_component::PopReplicatedComponent(TNotNull<verse::component*> S
 namespace UE::Net
 {
 
-void FEntityNetAccess::UnregisterReplicatedComponents(verse::entity* Entity, const TArray<TNotNull<component*>>& RemovedComponents)
+void FEntityNetAccess::UnregisterReplicatedComponents(verse::entity* Entity, const TArray<TNotNull<verse::component*>>& RemovedComponents)
 {
+	using namespace verse;
+
 	UWorld* EntityWorld = EntityReplicationUtil::GetAnyWorld(Entity);
 
 	if (!EntityReplicationUtil::IsInReplicatedWorld(EntityWorld))
