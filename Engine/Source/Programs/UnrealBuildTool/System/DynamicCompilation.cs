@@ -190,6 +190,26 @@ namespace UnrealBuildTool
 			return trees.OrderBy(t => t.FilePath).ToArray();
 		}
 
+		/// <summary>
+		/// Opens a compiler output for writing, naming the processes that hold it if it is locked
+		/// </summary>
+		private static FileStream OpenOutputFile(FileReference Location)
+		{
+			try
+			{
+				return FileReference.Open(Location, FileMode.Create);
+			}
+			catch (IOException Ex)
+			{
+				string? LockInfo = FileUtils.GetFileLockInfo(Location.FullName);
+				if (LockInfo == null)
+				{
+					throw;
+				}
+				throw new BuildLogEventException(Ex, "{File} is out of date but cannot be overwritten because it is in use. Wait for the processes using it to exit and try again.\n{LockInfo}", Location, LockInfo);
+			}
+		}
+
 		private static async Task<Assembly?> CompileAssemblyAsync(FileReference OutputAssemblyPath, IEnumerable<FileReference> SourceFileNames, ILogger Logger, IEnumerable<string>? ReferencedAssembies, IEnumerable<string>? PreprocessorDefines = null, bool TreatWarningsAsErrors = false)
 		{
 			IEnumerable<SyntaxTree> SyntaxTrees = await ParseSyntaxTreesAsync(SourceFileNames, PreprocessorDefines, default);
@@ -288,8 +308,8 @@ namespace UnrealBuildTool
 				);
 
 			{
-				using FileStream AssemblyStream = FileReference.Open(OutputAssemblyPath, FileMode.Create);
-				using FileStream PdbStream = FileReference.Open(OutputAssemblyPath.ChangeExtension(".pdb"), FileMode.Create);
+				using FileStream AssemblyStream = OpenOutputFile(OutputAssemblyPath);
+				using FileStream PdbStream = OpenOutputFile(OutputAssemblyPath.ChangeExtension(".pdb"));
 
 				EmitOptions EmitOptions = new(
 					includePrivateMembers: true,
@@ -384,6 +404,10 @@ namespace UnrealBuildTool
 					Writer.WriteValue("EngineVersion", FormatVersionNumber(Version));
 					Writer.WriteObjectEnd();
 				}
+
+				// RequiresCompilation reads these through FileItem, which may hold info cached before they were written
+				FileItem.ResetCachedInfo(OutputAssemblyPath.FullName);
+				FileItem.ResetCachedInfo(AssemblyManifestFilePath.FullName);
 			}
 
 			return CompiledAssembly;
