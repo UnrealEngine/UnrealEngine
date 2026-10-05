@@ -105,7 +105,6 @@
 | [VK_EXT_host_query_reset](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_host_query_reset.html) | :x: | :x: | :x: | 1.2 Core | 1.2 Core | 1.2 Core | 1.2 Core | :heavy_check_mark: |
 | [VK_EXT_image_robustness](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_image_robustness.html) | :x: | :x: | :x: | :x: | 1.3 Core | 1.3 Core | 1.3 Core | 1.3 Core |
 | [VK_EXT_inline_uniform_block](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_inline_uniform_block.html) | :x: | :x: | :x: | :x: | 1.3 Core | 1.3 Core | 1.3 Core | 1.3 Core |
-| [VK_EXT_mesh_shader](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_mesh_shader.html) | :x: | :x: | :x: | :x: | :heavy_check_mark: | :x: | :x: | :heavy_check_mark: |
 | [VK_EXT_mutable_descriptor_type](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_mutable_descriptor_type.html) | :x: | :x: | :x: | :x: | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: |
 | [VK_EXT_pipeline_creation_cache_control](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_pipeline_creation_cache_control.html) | :x: | :x: | :x: | :x: | 1.3 Core | 1.3 Core | 1.3 Core | 1.3 Core |
 | [VK_EXT_pipeline_creation_feedback](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_pipeline_creation_feedback.html) | :x: | :x: | :x: | :x: | 1.3 Core | 1.3 Core | 1.3 Core | 1.3 Core |
@@ -207,9 +206,6 @@
 | [extendedDynamicState3RasterizationSamples](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceExtendedDynamicState3FeaturesEXT.html) | :x: | :x: | :x: | :x: | <span title="defined in VkPhysicalDeviceExtendedDynamicState3FeaturesEXT (VK_EXT_extended_dynamic_state3)">:heavy_check_mark:</span> | :x: | :x: | <span title="defined in VkPhysicalDeviceExtendedDynamicState3FeaturesEXT (VK_EXT_extended_dynamic_state3)">:heavy_check_mark:</span> |
 | **VK_EXT_host_query_reset** |
 | [hostQueryReset](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceHostQueryResetFeatures.html) | :x: | :x: | :x: | :x: | :x: | :x: | :x: | <span title="defined in VkPhysicalDeviceHostQueryResetFeaturesEXT (VK_EXT_host_query_reset)">:heavy_check_mark:</span> |
-| **VK_EXT_mesh_shader** |
-| [meshShader](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceMeshShaderFeaturesEXT.html) | :x: | :x: | :x: | :x: | <span title="defined in VkPhysicalDeviceMeshShaderFeaturesEXT (VK_EXT_mesh_shader)">:heavy_check_mark:</span> | :x: | :x: | <span title="defined in VkPhysicalDeviceMeshShaderFeaturesEXT (VK_EXT_mesh_shader)">:heavy_check_mark:</span> |
-| [taskShader](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceMeshShaderFeaturesEXT.html) | :x: | :x: | :x: | :x: | <span title="defined in VkPhysicalDeviceMeshShaderFeaturesEXT (VK_EXT_mesh_shader)">:heavy_check_mark:</span> | :x: | :x: | <span title="defined in VkPhysicalDeviceMeshShaderFeaturesEXT (VK_EXT_mesh_shader)">:heavy_check_mark:</span> |
 | **VK_EXT_mutable_descriptor_type** |
 | [mutableDescriptorType](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT.html) | :x: | :x: | :x: | :x: | <span title="defined in VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT (VK_EXT_mutable_descriptor_type)">:heavy_check_mark:</span> | :x: | :x: | <span title="defined in VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT (VK_EXT_mutable_descriptor_type)">:heavy_check_mark:</span> |
 | **VK_EXT_scalar_block_layout** |
@@ -240,8 +236,6 @@
 | [maxPushDescriptors (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDevicePushDescriptorProperties.html) | - | - | - | - | <span title="defined in VkPhysicalDevicePushDescriptorProperties (Vulkan 1.4)">32</span> | - | - | <span title="defined in VkPhysicalDevicePushDescriptorProperties (Vulkan 1.4)">32</span> |
 | **VK_KHR_push_descriptor** |
 | [maxPushDescriptors (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDevicePushDescriptorProperties.html) | - | - | - | - | <span title="equivalent defined in VkPhysicalDevicePushDescriptorProperties (Vulkan 1.4)">_32_</span> | - | - | <span title="equivalent defined in VkPhysicalDevicePushDescriptorProperties (Vulkan 1.4)">_32_</span> |
-| **VK_EXT_mesh_shader** |
-| [maxMeshWorkGroupInvocations (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceMeshShaderPropertiesEXT.html) | - | - | - | - | <span title="defined in VkPhysicalDeviceMeshShaderPropertiesEXT (VK_EXT_mesh_shader)">128</span> | - | - | <span title="defined in VkPhysicalDeviceMeshShaderPropertiesEXT (VK_EXT_mesh_shader)">128</span> |
 
 ## Vulkan Profile Queue Families
 
