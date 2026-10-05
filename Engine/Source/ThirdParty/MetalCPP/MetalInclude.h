@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-    MetalInclude.h: MetalCPP Includes
+	MetalInclude.h: MetalCPP Includes
 =============================================================================*/
 
 #pragma once
@@ -14,12 +14,12 @@
 
 namespace MTL
 {
-    static const NS::UInteger ResourceCpuCacheModeShift        = 0;
-    static const NS::UInteger ResourceStorageModeShift         = 4;
-    static const NS::UInteger ResourceHazardTrackingModeShift  = 8;
-    static const NS::UInteger ResourceCpuCacheModeMask        = 0xfUL << ResourceCpuCacheModeShift;
-    static const NS::UInteger ResourceStorageModeMask         = 0xfUL << ResourceStorageModeShift;
-    static const NS::UInteger ResourceHazardTrackingModeMask  = 0x1UL << ResourceHazardTrackingModeShift;
+	static const NS::UInteger ResourceCpuCacheModeShift        = 0;
+	static const NS::UInteger ResourceStorageModeShift         = 4;
+	static const NS::UInteger ResourceHazardTrackingModeShift  = 8;
+	static const NS::UInteger ResourceCpuCacheModeMask        = 0xfUL << ResourceCpuCacheModeShift;
+	static const NS::UInteger ResourceStorageModeMask         = 0xfUL << ResourceStorageModeShift;
+	static const NS::UInteger ResourceHazardTrackingModeMask  = 0x1UL << ResourceHazardTrackingModeShift;
 }
 
 // MTL Pointer types
@@ -66,10 +66,10 @@ typedef NS::SharedPtr<MTL::ResidencySet> MTLResidencySetPtr;
 
 namespace NS
 {
-    inline bool operator == (const Range& A, const Range& B)
-    {
-        return A.location == B.location && A.length == B.length;
-    }
+	inline bool operator == (const Range& A, const Range& B)
+	{
+		return A.location == B.location && A.length == B.length;
+	}
 }
 
 // Runtime support for @autoreleasepool, specified in the clang ARC ABI and exported by
@@ -80,32 +80,30 @@ extern "C" void objc_autoreleasePoolPop(void* Handle);
 class FMTLScopedAutoreleasePool
 {
 public:
-    FMTLScopedAutoreleasePool()
-    {
-        if (Depth++ == 0)
-        {
-            PoolHandle = objc_autoreleasePoolPush();
-        }
-    }
+	FMTLScopedAutoreleasePool()
+	{
+		if (Depth++ == 0)
+		{
+			PoolHandle = objc_autoreleasePoolPush();
+		}
+	}
 
-    ~FMTLScopedAutoreleasePool()
-    {
-        if (--Depth == 0)
-        {
-            objc_autoreleasePoolPop(PoolHandle);
-        }
-    }
+	~FMTLScopedAutoreleasePool()
+	{
+		if (--Depth == 0)
+		{
+			objc_autoreleasePoolPop(PoolHandle);
+		}
+	}
 
-    FMTLScopedAutoreleasePool(const FMTLScopedAutoreleasePool&) = delete;
-    FMTLScopedAutoreleasePool& operator=(const FMTLScopedAutoreleasePool&) = delete;
-    FMTLScopedAutoreleasePool(FMTLScopedAutoreleasePool&&) = delete;
-    FMTLScopedAutoreleasePool& operator=(FMTLScopedAutoreleasePool&&) = delete;
+	FMTLScopedAutoreleasePool(const FMTLScopedAutoreleasePool&) = delete;
+	FMTLScopedAutoreleasePool& operator=(const FMTLScopedAutoreleasePool&) = delete;
+	FMTLScopedAutoreleasePool(FMTLScopedAutoreleasePool&&) = delete;
+	FMTLScopedAutoreleasePool& operator=(FMTLScopedAutoreleasePool&&) = delete;
 
 private:
-    void* PoolHandle = nullptr;
-    static thread_local int32_t Depth;
+	void* PoolHandle = nullptr;
+	static inline constinit thread_local int32_t Depth = 0;
 };
-
-inline thread_local int32_t FMTLScopedAutoreleasePool::Depth = 0;
 
 #define MTL_SCOPED_AUTORELEASE_POOL const FMTLScopedAutoreleasePool MTLAutoreleaseScope;
