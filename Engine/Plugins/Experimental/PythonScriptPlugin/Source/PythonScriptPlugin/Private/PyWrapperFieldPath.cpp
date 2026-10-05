@@ -127,7 +127,7 @@ PyTypeObject InitializePyWrapperFieldPathType()
 
 		static PyObject* Str(FPyWrapperFieldPath* InSelf)
 		{
-			return PyUnicode_FromFormat(TCHAR_TO_UTF8(*InSelf->Value.ToString()));
+			return PyUnicode_FromString(TCHAR_TO_UTF8(*InSelf->Value.ToString()));
 		}
 
 		static PyObject* Repr(FPyWrapperFieldPath* InSelf)
