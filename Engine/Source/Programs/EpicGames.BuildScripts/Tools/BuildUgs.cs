@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 using UnrealBuildTool;
 
-namespace EpicGames.BuildScripts.Graphs;
+namespace EpicGames.BuildScripts.Tools;
 
 /// <summary>
 /// Builds, tests, and publishes UnrealGameSync.
@@ -122,7 +122,7 @@ public class BuildUgs : BgGraphBuilder
 
 		if (options.IncludeInstaller)
 		{
-			zipNode.Requires(installerNode);
+			zipNode = zipNode.Requires(installerNode);
 		}
 
 		BgNode publishUnstableNode = ugsAgent.AddNode(
