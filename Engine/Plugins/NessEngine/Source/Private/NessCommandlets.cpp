@@ -5,21 +5,25 @@
 #include "NessRoundtripTest.h"
 #include "NessTestBindings.h"
 #include "NessTestAssets.h"
+#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/World.h"
 #include "HAL/PlatformFileManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "IPlatformFileSandboxWrapper.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/PackageReload.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "StateTreeInstanceData.h"
 
@@ -159,28 +163,57 @@ static void LoadObjectsTest(TArray<UObject*>& Out)
 	Out.Append(CreateTestAssets());
 }
 
-static void LoadObjectsAll(TArray<UObject*>& Out, bool bMapsOnly=false)
+static void LoadObjectsAll(TArray<UObject*>& Out, bool bMapsOnly=false, TConstArrayView<FString> MountPathsFilter = {})
 {
 	UE_LOGFMT(LogNessEngine, Display, "Loading asset registry...");
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
-	AssetRegistryModule.Get().SearchAllAssets(true);
 
 	TArray<FAssetData> Assets;
 
-	if (bMapsOnly)
+	if (!MountPathsFilter.IsEmpty())
 	{
-		// find all .umaps in asset registry
-		UE_LOGFMT(LogNessEngine, Display, "Gathering all maps...");
-		AssetRegistryModule.Get().GetAssetsByClass(FTopLevelAssetPath("/Script/Engine", "World"), /* out */ Assets, true);
-		UE_LOGFMT(LogNessEngine, Display, "Loading all {Assets} maps...", Assets.Num());
+		// The asset registry wants "/Root" package paths, not "/Root/" mount points
+		TArray<FString> PackagePaths;
+		FARFilter Filter;
+		for (const FString& MountPath : MountPathsFilter)
+		{
+			FString PackagePath = MountPath.LeftChop(1);
+			Filter.PackagePaths.Add(FName(PackagePath));
+			PackagePaths.Add(MoveTemp(PackagePath));
+		}
+		const FString PackagePathsString = FString::Join(PackagePaths, TEXT(","));
+		UE_LOGFMT(LogNessEngine, Display, "Scanning {Paths}...", PackagePathsString);
+		AssetRegistryModule.Get().ScanPathsSynchronous(PackagePaths);
+
+		Filter.bRecursivePaths = true;
+		Filter.bIncludeOnlyOnDiskAssets = true;
+		if (bMapsOnly)
+		{
+			Filter.ClassPaths.Add(FTopLevelAssetPath("/Script/Engine", "World"));
+			Filter.bRecursiveClasses = true;
+		}
+		AssetRegistryModule.Get().GetAssets(Filter, Assets);
+		UE_LOGFMT(LogNessEngine, Display, "Loading {Num} {Kind} in {Paths}...", Assets.Num(), bMapsOnly ? TEXT("maps") : TEXT("assets"), PackagePathsString);
 	}
 	else
 	{
-		// find all .uassets and .umaps in asset registry
-		UE_LOGFMT(LogNessEngine, Display, "Gathering all assets...");
-		AssetRegistryModule.Get().GetAllAssets(Assets, true);
-		UE_LOGFMT(LogNessEngine, Display, "Loading all {Assets} assets...", Assets.Num());
+		AssetRegistryModule.Get().SearchAllAssets(true);
+
+		if (bMapsOnly)
+		{
+			// find all .umaps in asset registry
+			UE_LOGFMT(LogNessEngine, Display, "Gathering all maps...");
+			AssetRegistryModule.Get().GetAssetsByClass(FTopLevelAssetPath("/Script/Engine", "World"), /* out */ Assets, true);
+			UE_LOGFMT(LogNessEngine, Display, "Loading all {Assets} maps...", Assets.Num());
+		}
+		else
+		{
+			// find all .uassets and .umaps in asset registry
+			UE_LOGFMT(LogNessEngine, Display, "Gathering all assets...");
+			AssetRegistryModule.Get().GetAllAssets(Assets, true);
+			UE_LOGFMT(LogNessEngine, Display, "Loading all {Assets} assets...", Assets.Num());
+		}
 	}
 
 	for (FAssetData& Map : Assets)
@@ -188,6 +221,102 @@ static void LoadObjectsAll(TArray<UObject*>& Out, bool bMapsOnly=false)
 		FSoftObjectPath AssetPath = Map.GetSoftObjectPath();
 		AssetPath.LoadAsync({});
 	}
+
+	// Dependencies might have been loaded so make sure we process only filtered mount paths by building an explicit Package list
+	if (!MountPathsFilter.IsEmpty())
+	{
+		FlushAsyncOperations(TEXT("MountPathsFilterFlush"));
+
+		ForEachObjectOfClass(UPackage::StaticClass(), [&Out, MountPathsFilter](UObject* Package)
+		{
+			const FString PackageName = Package->GetName();
+			for (const FString& MountPath : MountPathsFilter)
+			{
+				if (PackageName.StartsWith(MountPath))
+				{
+					Out.Add(Package);
+					break;
+				}
+			}
+		}, /*bIncludeDerivedClasses*/ false);
+		checkf(!Out.IsEmpty(), TEXT("No packages loaded from the mount paths filter"));
+		UE_LOGFMT(LogNessEngine, Display, "Gathered {Num} packages in the mount paths filter", Out.Num());
+	}
+}
+
+// Transitively adds the mount points of Plugin's dependencies on published UEFN modules, which are plugins named by their module guid
+static void AddGuidPluginDependencies(const IPlugin& Plugin, TArray<FString>& MountPathsFilter, TSet<FString>& VisitedPlugins)
+{
+	for (const FPluginReferenceDescriptor& Dependency : Plugin.GetDescriptor().Plugins)
+	{
+		// todo: Only the lowercase hyphenated format Fortnite uses for published module plugin names is recognized for now
+		if (FGuid Guid; !Dependency.bEnabled || !FGuid::ParseExact(Dependency.Name, EGuidFormats::DigitsWithHyphensLower, Guid))
+		{
+			continue;
+		}
+
+		bool bAlreadyVisited = false;
+		VisitedPlugins.Add(Dependency.Name, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			continue;
+		}
+
+		TSharedPtr<IPlugin> DependencyPlugin = IPluginManager::Get().FindPlugin(Dependency.Name);
+		if (!DependencyPlugin || !DependencyPlugin->IsEnabled())
+		{
+			UE_LOGFMT(LogNessEngine, Warning, "Skipping dependency {Dependency} of {Plugin}, plugin is {Reason}", Dependency.Name, Plugin.GetName(), DependencyPlugin ? TEXT("not enabled") : TEXT("not found"));
+			continue;
+		}
+
+		FString MountPath = FString::Printf(TEXT("/%s/"), *Dependency.Name);
+		if (FPackageName::MountPointExists(MountPath))
+		{
+			UE_LOGFMT(LogNessEngine, Display, "Restricting assets to {MountPath} (dependency of {Plugin})", MountPath, Plugin.GetName());
+			MountPathsFilter.Add(MoveTemp(MountPath));
+		}
+		else
+		{
+			UE_LOGFMT(LogNessEngine, Warning, "Skipping dependency {Dependency} of {Plugin}, its content is not mounted at {MountPath}", Dependency.Name, Plugin.GetName(), MountPath);
+		}
+
+		AddGuidPluginDependencies(*DependencyPlugin, MountPathsFilter, VisitedPlugins);
+	}
+}
+
+static TArray<FString> ParseMountPathsFilter(FStringView Params)
+{
+	TArray<FString> MountPathsFilter;
+
+	constexpr FStringView DLCNameSwitch = TEXTVIEW("-dlcname=");
+	if (int32 Index = Params.Find(DLCNameSwitch); Index != INDEX_NONE)
+	{
+		const TCHAR* It = Params.GetData() + Index + DLCNameSwitch.Len();
+		const FStringView DLCName(It, FAsciiSet::FindFirstOrEnd(It, FAsciiSet(" ")) - It);
+
+		FString MountPath = FString::Printf(TEXT("/%.*s/"), DLCName.Len(), DLCName.GetData());
+		if (FPackageName::MountPointExists(MountPath))
+		{
+			UE_LOGFMT(LogNessEngine, Display, "Restricting assets to {MountPath}", MountPath);
+		}
+		else
+		{
+			UE_LOGFMT(LogNessEngine, Error, "-dlcname={DLCName} content is not mounted at {MountPath}, no assets will be loaded", DLCName, MountPath);
+		}
+		MountPathsFilter.Add(MoveTemp(MountPath));
+
+		if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(DLCName))
+		{
+			TSet<FString> VisitedPlugins = { FString(DLCName) };
+			AddGuidPluginDependencies(*Plugin, MountPathsFilter, VisitedPlugins);
+		}
+		else
+		{
+			UE_LOGFMT(LogNessEngine, Warning, "-dlcname={DLCName} plugin not found, skipping its dependencies", DLCName);
+		}
+	}
+
+	return MountPathsFilter;
 }
 
 static TArray<UObject*> LoadObjects(FStringView Params)
@@ -198,6 +327,9 @@ static TArray<UObject*> LoadObjects(FStringView Params)
 	// -assets=/BRRoot/BRRoot.BRRoot,/Game/Maps/FrontEnd
 	// -assets=maps
 	// -assets=all
+	// -assets=all -dlcname=MyPlugin
+
+	const TArray<FString> MountPathsFilter = ParseMountPathsFilter(Params);
 
 	if (int32 Index = Params.Find(TEXT("-load=")); Index != INDEX_NONE)
 	{
@@ -205,13 +337,14 @@ static TArray<UObject*> LoadObjects(FStringView Params)
 		return Objects;
 	}
 
-	if (int32 Index = Params.Find(TEXT("-assets=")); Index == INDEX_NONE)
+	constexpr FStringView AssetsSwitch = TEXTVIEW("-assets=");
+	if (int32 Index = Params.Find(AssetsSwitch); Index == INDEX_NONE)
 	{
 		return Objects;
 	}
 	else
 	{
-		Params.RightChopInline(Index + 8);
+		Params.RightChopInline(Index + AssetsSwitch.Len());
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(LoadAssets);
@@ -222,11 +355,11 @@ static TArray<UObject*> LoadObjects(FStringView Params)
 
 	if (AssetString == TEXT("maps"))
 	{
-		LoadObjectsAll(Objects, true);
+		LoadObjectsAll(Objects, true, MountPathsFilter);
 	}
 	else if (AssetString == TEXT("all"))
 	{
-		LoadObjectsAll(Objects);
+		LoadObjectsAll(Objects, false, MountPathsFilter);
 	}
 	else if (AssetString == TEXT("test"))
 	{
@@ -250,13 +383,14 @@ static TArray<FName> ParseSkipAssets(FStringView Params)
 {
 	TArray<FName> SkipPackages;
 
-	if (int32 Index = Params.Find(TEXT("-skipassets=")); Index == INDEX_NONE)
+	constexpr FStringView SkipAssetsSwitch = TEXTVIEW("-skipassets=");
+	if (int32 Index = Params.Find(SkipAssetsSwitch); Index == INDEX_NONE)
 	{
 		return SkipPackages;
 	}
 	else
 	{
-		Params.RightChopInline(Index + 12);
+		Params.RightChopInline(Index + SkipAssetsSwitch.Len());
 	}
 
 	const TCHAR* It = Params.GetData();
@@ -283,13 +417,14 @@ static UE::Ness::ESandboxMode ParseSandboxMode(FStringView Params)
 {
 	using namespace UE::Ness;
 
-	const int32 Index = Params.Find(TEXT("-sb="));
+	constexpr FStringView SandboxSwitch = TEXTVIEW("-sb=");
+	const int32 Index = Params.Find(SandboxSwitch);
 	if (Index == INDEX_NONE)
 	{
 		return ESandboxMode::Wipe;
 	}
 
-	const TCHAR* It = Params.GetData() + Index + 4;
+	const TCHAR* It = Params.GetData() + Index + SandboxSwitch.Len();
 	const FStringView Value(It, FAsciiSet::FindFirstOrEnd(It, FAsciiSet(" ")) - It);
 	if (Value.Equals(TEXTVIEW("resave"), ESearchCase::IgnoreCase))
 	{

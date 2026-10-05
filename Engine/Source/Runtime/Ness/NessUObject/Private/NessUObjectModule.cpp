@@ -69,7 +69,7 @@ static void PatchUeLoadSaveSettings()
 	// Ness currently needs to adjust some operational settings of the
 	// engine, which we do here implicitly.
 
-	if (IsHookingEditor())
+	if (IsHookingEditor() || IsNessCommandlineEnabled())
 	{
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled = false;
 

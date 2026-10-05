@@ -19,6 +19,7 @@ public class NessEngine : ModuleRules
 				"Niagara",
 				"NessCore",
 				"NessUObject",
+				"Projects",
 				"RigVM",
 				"SandboxFile",
 				"StateTreeModule"
