@@ -566,9 +566,9 @@ namespace ProjectLauncher
 			FString OutDirectory;
 			if (FDesktopPlatformModule::Get()->OpenDirectoryDialog(ParentWindowHandle, LOCTEXT("FolderDialogTitle", "Choose a directory").ToString(), InitialDirectory, OutDirectory))
 			{
-				if (FPaths::IsUnderDirectory(OutDirectory, FPaths::RootDir()) && InMakeRelative)
+				if (InMakeRelative)
 				{
-					FPaths::MakePathRelativeTo(OutDirectory, *FPaths::RootDir());
+					OutDirectory = ProjectLauncher::FModel::MakeWorkspaceRelative(OutDirectory);
 				}
 
 				StringCallbacks.SetValue( OutDirectory );
@@ -682,10 +682,7 @@ namespace ProjectLauncher
 				if (OutFiles.Num() > 0)
 				{
 					FString& FilePath = OutFiles[0];
-					if (FPaths::IsUnderDirectory(FilePath, FPaths::RootDir()))
-					{
-						FPaths::MakePathRelativeTo(FilePath, *FPaths::RootDir());
-					}
+					FilePath = ProjectLauncher::FModel::MakeWorkspaceRelative(FilePath);
 
 					StringCallbacks.SetValue(FilePath);
 					TreeData->TreeBuilder->OnPropertyChanged();

@@ -324,6 +324,17 @@ namespace ProjectLauncher
 	}
 
 
+	FString FModel::MakeWorkspaceRelative(const FString& InFullPath)
+	{
+		// relative paths are already assumed to be workspace-relative
+		FString Result = InFullPath;
+		if (!FPaths::IsRelative(InFullPath) && FPaths::IsUnderDirectory(InFullPath, FPaths::RootDir()))
+		{
+			FPaths::MakePathRelativeTo(Result, *FPaths::RootDir());
+		}
+		return Result;
+	}
+
 
 
 	bool FModel::IsHostPlatform(const ILauncherProfilePtr& Profile)
