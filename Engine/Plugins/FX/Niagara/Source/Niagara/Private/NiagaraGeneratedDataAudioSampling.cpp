@@ -125,6 +125,10 @@ public:
 					}
 				});
 			}
+
+			// in case we are shutting down before we ever actually collected enough data to trigger initialization we
+			// trigger the event to make sure no one is blocked by us.
+			InitializedEvent.Trigger();
 		}
 	}
 
