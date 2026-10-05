@@ -3716,6 +3716,14 @@ float UKismetMathLibrary::LinearColor_GetLuminance(FLinearColor InColor)
 }
 
 KISMET_MATH_INLINE
+FLinearColor UKismetMathLibrary::LinearColor_GetContrastingColor(FLinearColor InColor)
+{
+	// WCAG contrast is (L1 + 0.05) / (L2 + 0.05), so black and white contrast equally where (L + 0.05)^2 = 1.05 * 0.05
+	constexpr float BlackMinLuminance = 0.17912878f; // FMath::Sqrt(1.05f * 0.05f) - 0.05f
+	return InColor.GetLuminance() > BlackMinLuminance ? FLinearColor::Black : FLinearColor::White;
+}
+
+KISMET_MATH_INLINE
 float UKismetMathLibrary::LinearColor_GetMax(FLinearColor InColor)
 {
 	return InColor.GetMax();
