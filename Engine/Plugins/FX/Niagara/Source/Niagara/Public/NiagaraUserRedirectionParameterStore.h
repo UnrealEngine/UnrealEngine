@@ -100,6 +100,9 @@ private:
 	TMap<FNiagaraVariable, FNiagaraVariable> UserParameterRedirects;
 
 	FNiagaraVariable GetUserRedirection(const FNiagaraVariable& InVar) const;
+
+	/** The single name that position data for this parameter is keyed under, shared by every accessor so they cannot disagree. */
+	FName ResolvePositionStorageName(const FName& ParamName) const;
 };
 
 template<>

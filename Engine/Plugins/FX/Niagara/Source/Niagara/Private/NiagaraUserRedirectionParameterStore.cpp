@@ -123,9 +123,17 @@ void FNiagaraUserRedirectionParameterStore::SanityCheckData(bool bInitInterfaces
 
 bool FNiagaraUserRedirectionParameterStore::RemoveParameter(const FNiagaraVariableBase& InVar)
 {
-	const FNiagaraVariable* Redirection = UserParameterRedirects.Find(InVar);
-	const FNiagaraVariable& ToRemove = Redirection ? *Redirection : InVar;
-	
+	FNiagaraVariable ToRemove(InVar.GetType(), InVar.GetName());
+	if (InVar.GetType() == FNiagaraTypeDefinition::GetPositionDef())
+	{
+		// Position data is keyed by the storage name, so the removal has to use the same resolution the setter did.
+		ToRemove.SetName(ResolvePositionStorageName(InVar.GetName()));
+	}
+	else if (const FNiagaraVariable* Redirection = UserParameterRedirects.Find(InVar))
+	{
+		ToRemove = *Redirection;
+	}
+
 	UserParameterRedirects.Remove(GetUserRedirection(ToRemove));
 	bool Result = Super::RemoveParameter(ToRemove);
 	return Result;
@@ -149,18 +157,30 @@ void FNiagaraUserRedirectionParameterStore::Reset(bool bClearBindings /*= true*/
 	UserParameterRedirects.Reset();
 }
 
-bool FNiagaraUserRedirectionParameterStore::SetPositionParameterValue(const FVector& InValue, const FName& ParamName, bool bAdd)
+FName FNiagaraUserRedirectionParameterStore::ResolvePositionStorageName(const FName& ParamName) const
 {
 	FNiagaraVariable PositionVar = FNiagaraVariable(FNiagaraTypeDefinition::GetPositionDef(), ParamName);
-	const FNiagaraVariable* Redirection = UserParameterRedirects.Find(PositionVar);
-	return FNiagaraParameterStore::SetPositionParameterValue(InValue, Redirection ? Redirection->GetName() : ParamName, bAdd);
+	if (const FNiagaraVariable* Redirection = UserParameterRedirects.Find(PositionVar))
+	{
+		return Redirection->GetName();
+	}
+	if (IsUserParameter(PositionVar) || IndexOf(PositionVar) != INDEX_NONE)
+	{
+		return ParamName;
+	}
+	// Nothing is registered yet, and adding the parameter will namespace it, so key the data under the name it is going to land on.
+	MakeUserVariable(PositionVar);
+	return PositionVar.GetName();
+}
+
+bool FNiagaraUserRedirectionParameterStore::SetPositionParameterValue(const FVector& InValue, const FName& ParamName, bool bAdd)
+{
+	return FNiagaraParameterStore::SetPositionParameterValue(InValue, ResolvePositionStorageName(ParamName), bAdd);
 }
 
 const FVector* FNiagaraUserRedirectionParameterStore::GetPositionParameterValue(const FName& ParamName) const
 {
-	FNiagaraVariable PositionVar = FNiagaraVariable(FNiagaraTypeDefinition::GetPositionDef(), ParamName);
-	const FNiagaraVariable* Redirection = UserParameterRedirects.Find(PositionVar);
-	return FNiagaraParameterStore::GetPositionParameterValue(Redirection ? Redirection->GetName() : ParamName);
+	return FNiagaraParameterStore::GetPositionParameterValue(ResolvePositionStorageName(ParamName));
 }
 
 #if WITH_EDITORONLY_DATA
