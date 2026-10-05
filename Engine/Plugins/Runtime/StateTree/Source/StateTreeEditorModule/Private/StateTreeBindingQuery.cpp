@@ -253,7 +253,7 @@ FStateTreeBindingCompatibilityResult EvaluatePropertiesCompatibility(
 					SourceStruct = Compiler::GetBaseStructFromMetaData(SourceStructProperty, SourceBaseStructName);
 				}
 
-				if (SourceStruct != nullptr && SourceStruct->IsChildOf(TargetBaseStruct))
+				if (SourceStruct != nullptr && TargetBaseStruct != nullptr && SourceStruct->IsChildOf(TargetBaseStruct))
 				{
 					return FStateTreeBindingCompatibilityResult::MakeCompatible();
 				}
