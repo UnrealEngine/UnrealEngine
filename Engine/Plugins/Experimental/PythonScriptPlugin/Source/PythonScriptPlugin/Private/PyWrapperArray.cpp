@@ -1013,7 +1013,9 @@ PyTypeObject InitializePyWrapperArrayType()
 			{
 				return nullptr;
 			}
-			Py_RETURN_NONE;
+
+			Py_INCREF(InSelf);
+			return (PyObject*)InSelf;
 		}
 
 		static PyObject* Repeat(FPyWrapperArray* InSelf, Py_ssize_t InMultiplier)
@@ -1028,7 +1030,8 @@ PyTypeObject InitializePyWrapperArrayType()
 				return nullptr;
 			}
 
-			Py_RETURN_NONE;
+			Py_INCREF(InSelf);
+			return (PyObject*)InSelf;
 		}
 
 		static PyObject* GetSlice(FPyWrapperArray* InSelf, Py_ssize_t InSliceStart, Py_ssize_t InSliceStop)
