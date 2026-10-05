@@ -94,25 +94,25 @@ namespace PyDelegateUtil
 {
 
 /**
- * Tests for callable equality
- * ob_type->tp_call is the function pointer that will be called, so they need to be the same.
- * If the callable is a method, check that the self parameter is also the same.
- * 
+ * Tests for callable equality using Python's own equality semantics.
+ * Bound methods are created on each attribute access so can't be compared by identity, but their __eq__ compares both __func__ and __self__.
+ * Other callables (functions, lambdas, etc) fall back to identity comparison unless they define their own __eq__.
+ *
  * Lhs & Rhs need to be callables!
  */
 bool AreCallablesEqual(PyObject* Lhs, PyObject* Rhs)
 {
 	check(PyCallable_Check(Lhs) && PyCallable_Check(Rhs));
 
-	bool bAreCallablesEqual = (Lhs->ob_type == Rhs->ob_type); // Must be of the same type
-	bAreCallablesEqual = bAreCallablesEqual && (Lhs->ob_type->tp_call == Rhs->ob_type->tp_call); // Must be calling the same function/method
-
-	if (bAreCallablesEqual && PyMethod_Check(Lhs))
+	const int Result = PyObject_RichCompareBool(Lhs, Rhs, Py_EQ);
+	if (Result < 0)
 	{
-		bAreCallablesEqual = (PyMethod_Self(Lhs) == PyMethod_Self(Rhs)); // Must have the same self
+		// A custom __eq__ raised, so treat the callables as not equal
+		PyUtil::LogPythonError();
+		return false;
 	}
 
-	return bAreCallablesEqual;
+	return Result == 1;
 }
 
 bool PythonArgsToDelegate_ObjectAndName(PyObject* InArgs, const PyGenUtil::FGeneratedWrappedFunction& InDelegateSignature, FScriptDelegate& OutDelegate, const TCHAR* InFuncCtxt, const TCHAR* InErrorCtxt)
