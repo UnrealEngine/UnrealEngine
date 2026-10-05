@@ -129,7 +129,7 @@ namespace PyUtil
 			(InOp == Py_LT && InLHS < InRHS)  ||
 			(InOp == Py_GT && InLHS > InRHS)  ||
 			(InOp == Py_LE && InLHS <= InRHS) ||
-			(InOp == Py_GE && InLHS > InRHS);
+			(InOp == Py_GE && InLHS >= InRHS);
 		return PyBool_FromLong(bResult);
 	}
 
