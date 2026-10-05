@@ -19,6 +19,9 @@ namespace UE::CommonUI
 {
 	/** True when opted-in entries queue alignment reveals that own the cross-entry landing and survive scroll-completion notifications. */
 	COMMONUI_API bool ShouldUseOptInEntryReveal();
+
+	/** Pixels a row or tile may extend past its list's edge and still count as fully visible; absorbs layout rounding. */
+	COMMONUI_API float GetListVisibilityTestTolerance();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -73,9 +76,8 @@ public:
 							this->SelectorItem = FirstValidItem.GetValue();
 						}
 
-						// One-frame focus flash fix: when focus is set programmatically (SetDirectly)
-						// and the target row is already fully visible, push focus immediately so the
-						// analog cursor cannot hittest the centered tile during the deferred scroll path.
+						// On focus restore, focusing the row immediately lets the descendant's own reveal land the view in one
+						// motion and keeps the nested view's selection; without the opt-in reveal the row must be visible first.
 						bool bFocusedImmediately = false;
 						if (this->bEnableProximateEntryNavigation && InFocusEvent.GetCause() == EFocusCause::SetDirectly)
 						{
@@ -83,7 +85,10 @@ public:
 							{
 								const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
 								const FSlateRect ItemRect = Row->AsWidget()->GetCachedGeometry().GetRenderBoundingRect();
-								if (ListRect.ContainsRect(ItemRect))
+								const bool bRowVisible = ListRect.ExtendBy(UE::CommonUI::GetListVisibilityTestTolerance()).ContainsRect(ItemRect);
+								UE_LOGF(LogListScroll, Verbose, "FocusRestoreRect: list=%p row=%p contains=%d list=[%.2f %.2f %.2f %.2f] item=[%.2f %.2f %.2f %.2f]",
+									this, &Row->AsWidget().Get(), bRowVisible ? 1 : 0, ListRect.Left, ListRect.Top, ListRect.Right, ListRect.Bottom, ItemRect.Left, ItemRect.Top, ItemRect.Right, ItemRect.Bottom);
+								if ((UE::CommonUI::ShouldUseOptInEntryReveal() && IsOutermostTableView()) || bRowVisible)
 								{
 									FSlateApplication::Get().SetUserFocus(InFocusEvent.GetUser(), Row->AsWidget(), EFocusCause::SetDirectly);
 									bFocusedImmediately = true;
@@ -252,7 +257,7 @@ public:
 						{
 							const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
 							const FSlateRect ChildRect = IntraEntryTarget->GetCachedGeometry().GetRenderBoundingRect();
-							const bool bFullyVisible = ChildRect.Top >= ListRect.Top && ChildRect.Bottom <= ListRect.Bottom && ChildRect.Left >= ListRect.Left && ChildRect.Right <= ListRect.Right;
+							const bool bFullyVisible = ListRect.ExtendBy(UE::CommonUI::GetListVisibilityTestTolerance()).ContainsRect(ChildRect);
 
 							if (bFullyVisible)
 							{
@@ -315,7 +320,7 @@ public:
 						{
 							const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
 							const FSlateRect ChildRect = ProximateChild->GetCachedGeometry().GetRenderBoundingRect();
-							const bool bFullyVisible = ChildRect.Top >= ListRect.Top && ChildRect.Bottom <= ListRect.Bottom && ChildRect.Left >= ListRect.Left && ChildRect.Right <= ListRect.Right;
+							const bool bFullyVisible = ListRect.ExtendBy(UE::CommonUI::GetListVisibilityTestTolerance()).ContainsRect(ChildRect);
 
 							// An opted-in destination lets its own reveal own the landing, clipped or not; scrolling
 							// here too would retarget the reveal's glide one frame later.

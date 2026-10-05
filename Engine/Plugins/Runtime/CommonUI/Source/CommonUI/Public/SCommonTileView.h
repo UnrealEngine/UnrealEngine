@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Widgets/Views/STileView.h"
+#include "CommonListView.h"
 #include "Components/ListView.h"
 #include "CommonButtonBase.h"
 #include "Slate/SObjectTableRow.h"
@@ -74,7 +75,10 @@ public:
 							{
 								const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
 								const FSlateRect ItemRect = Row->AsWidget()->GetCachedGeometry().GetRenderBoundingRect();
-								if (ListRect.ContainsRect(ItemRect))
+								const bool bRowVisible = ListRect.ExtendBy(UE::CommonUI::GetListVisibilityTestTolerance()).ContainsRect(ItemRect);
+								UE_LOGF(LogListScroll, Verbose, "FocusRestoreRect: list=%p row=%p contains=%d list=[%.2f %.2f %.2f %.2f] item=[%.2f %.2f %.2f %.2f]",
+									this, &Row->AsWidget().Get(), bRowVisible ? 1 : 0, ListRect.Left, ListRect.Top, ListRect.Right, ListRect.Bottom, ItemRect.Left, ItemRect.Top, ItemRect.Right, ItemRect.Bottom);
+								if (bRowVisible)
 								{
 									FSlateApplication::Get().SetUserFocus(InFocusEvent.GetUser(), Row->AsWidget(), EFocusCause::SetDirectly);
 									bFocusedImmediately = true;
@@ -231,7 +235,7 @@ public:
 						{
 							const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
 							const FSlateRect ChildRect = IntraEntryTarget->GetCachedGeometry().GetRenderBoundingRect();
-							const bool bFullyVisible = ChildRect.Top >= ListRect.Top && ChildRect.Bottom <= ListRect.Bottom && ChildRect.Left >= ListRect.Left && ChildRect.Right <= ListRect.Right;
+							const bool bFullyVisible = ListRect.ExtendBy(UE::CommonUI::GetListVisibilityTestTolerance()).ContainsRect(ChildRect);
 
 							if (bFullyVisible)
 							{
@@ -339,7 +343,7 @@ public:
 						{
 							const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
 							const FSlateRect ChildRect = ProximateChild->GetCachedGeometry().GetRenderBoundingRect();
-							const bool bFullyVisible = ChildRect.Top >= ListRect.Top && ChildRect.Bottom <= ListRect.Bottom && ChildRect.Left >= ListRect.Left && ChildRect.Right <= ListRect.Right;
+							const bool bFullyVisible = ListRect.ExtendBy(UE::CommonUI::GetListVisibilityTestTolerance()).ContainsRect(ChildRect);
 
 							if (bFullyVisible)
 							{

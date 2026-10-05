@@ -18,6 +18,17 @@ bool UE::CommonUI::ShouldUseOptInEntryReveal()
 	return GCommonListUseOptInEntryReveal;
 }
 
+static float GCommonListVisibilityTestTolerance = 1.f;
+static FAutoConsoleVariableRef CVarCommonListVisibilityTestTolerance(
+	TEXT("CommonUI.List.VisibilityTestTolerance"),
+	GCommonListVisibilityTestTolerance,
+	TEXT("Pixels a row or tile may extend past its list's edge and still count as fully visible for focus restore and intra-entry navigation. 0 compares edges exactly."));
+
+float UE::CommonUI::GetListVisibilityTestTolerance()
+{
+	return GCommonListVisibilityTestTolerance;
+}
+
 //////////////////////////////////////////////////////////////////////////
 // UCommonListView
 //////////////////////////////////////////////////////////////////////////

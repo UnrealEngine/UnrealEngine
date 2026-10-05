@@ -1009,6 +1009,13 @@ private:
 		{
 		}
 
+		/** True when the row has no settled paint yet: it came from the latest pass and that pass is under two frames old. */
+		bool IsRecentlyGenerated( const ITableRow& InRow ) const
+		{
+			const FRowGeneration* RowGeneration = WidgetGeneration.Find( &InRow );
+			return RowGeneration && RowGeneration->Pass == GenerationPass && GFrameCounter - RowGeneration->Frame < 2;
+		}
+
 		/**
 		 * Find a widget for this item if it has already been constructed.
 		 *
@@ -1037,6 +1044,8 @@ private:
 				// It's a newly generated item!
 				ItemToWidgetMap.Add( InItem, InGeneratedWidget );
 				WidgetMapToItem.Add( &InGeneratedWidget.Get(), InItem );
+				// A row created between passes is first painted by the next pass, not the one that already ran.
+				WidgetGeneration.Add( &InGeneratedWidget.Get(), FRowGeneration{ bInGenerationPass ? GenerationPass : GenerationPass + 1, GFrameCounter } );
 
 				// Now that the item-widget association is established, the generated row can fully initialize itself
 				InGeneratedWidget->InitializeRow();
@@ -1056,6 +1065,9 @@ private:
 		 */
 		void OnBeginGenerationPass()
 		{
+			++GenerationPass;
+			bInGenerationPass = true;
+
 			// Assume all the previously generated items need to be cleaned up.
 			ItemsToBeCleanedUp = ItemsWithGeneratedWidgets;
 			ItemsWithGeneratedWidgets.Empty();
@@ -1069,6 +1081,7 @@ private:
 		{
 			ProcessItemCleanUp();
 			ValidateWidgetGeneration();
+			bInGenerationPass = false;
 		}
 
 		/** Clear everything so widgets will be regenerated */
@@ -1091,6 +1104,7 @@ private:
 					const TSharedRef<ITableRow> WidgetToCleanUp = *FindResult;
 					ItemToWidgetMap.Remove(ItemToBeCleanedUp);
 					WidgetMapToItem.Remove(&WidgetToCleanUp.Get());
+					WidgetGeneration.Remove(&WidgetToCleanUp.Get());
 
 					if (ensureMsgf(OwnerList, TEXT("OwnerList is null, something is wrong.")))
 					{
@@ -1115,6 +1129,7 @@ private:
 							}
 						}
 
+						WidgetGeneration.Remove(*Widget);
 						WidgetMapToItem.Remove(*Widget);
 					}
 				}
@@ -1190,6 +1205,18 @@ private:
 
 		/** Map of SWidgets to DataItems from which they were generated */
 		TMap< const ITableRow*, TObjectPtrWrapTypeOf<ItemType> > WidgetMapToItem;
+
+		/** The pass that first paints a row and the frame it was created on; a row's first paint can predate its content settling. */
+		struct FRowGeneration
+		{
+			uint64 Pass = 0;
+			uint64 Frame = 0;
+		};
+		TMap< const ITableRow*, FRowGeneration > WidgetGeneration;
+
+		/** Counts generation passes; the list's own clock, which keeps advancing when the engine frame counter does not. */
+		uint64 GenerationPass = 0;
+		bool bInGenerationPass = false;
 
 		/** A set of Items that currently have a generated widget */
 		TArray< TObjectPtrWrapTypeOf<ItemType> > ItemsWithGeneratedWidgets;
@@ -2346,12 +2373,21 @@ protected:
 						// Anchor on the painted frame and land pixel-exact by walking real row sizes;
 						// ScrollBy's average-rate conversion falls short on mixed-height rows.
 						EndInertialScrolling();
-						bool bExactLanding = true;
-						const double NewOffset = ComputeOffsetAfterPixelDelta(ScrollDelta, bExactLanding);
-						UE_LOGF(LogListScroll, Verbose, "RevealApply: list=%p from=%.3f deltaPx=%.2f newOffset=%.3f exact=%d retries=%d",
-							this, CurrentScrollOffset, ScrollDelta, NewOffset, bExactLanding ? 1 : 0, (int32)NestedRevealRetriesRemaining);
+						EPixelWalkResult WalkResult = EPixelWalkResult::Exact;
+						const double NewOffset = ComputeOffsetAfterPixelDelta(ScrollDelta, WalkResult);
+						UE_LOGF(LogListScroll, Verbose, "RevealApply: list=%p from=%.3f deltaPx=%.2f newOffset=%.3f walk=%d retries=%d",
+							this, CurrentScrollOffset, ScrollDelta, NewOffset, (int32)WalkResult, (int32)NestedRevealRetriesRemaining);
+						if (WalkResult == EPixelWalkResult::UnsettledRow && NestedRevealHoldsRemaining > 0)
+						{
+							// Nothing to generate, so hold the view: the row ages out of the unsettled window within a
+							// pass on its own, which is why this wait costs no retry.
+							--NestedRevealHoldsRemaining;
+							PendingScrollContextWidget = ClippedWidget;
+							TListTypeTraits<ItemType>::ResetPtr(ItemToScrollIntoView);
+							return EScrollIntoViewResult::Deferred;
+						}
 						SetScrollOffset((float)NewOffset);
-						if (!bExactLanding && NestedRevealRetriesRemaining > 0)
+						if (WalkResult != EPixelWalkResult::Exact && NestedRevealRetriesRemaining > 0)
 						{
 							// The walk ran past the generated rows (upward reveals outrun generation); re-arm
 							// so the next pass converges the remainder with fresh rows instead of the average rate.
@@ -3144,11 +3180,20 @@ void SyncSelectorItemFromFocusPath(const FWidgetPath& InWidgetPath, uint32 UserI
 	}
 }
 
-/** Absolute item offset after moving the viewport by DeltaPx, walking generated rows' real sizes.
- * bOutExact is false when the walk ran past the generated rows and used the average-rate estimate. */
-double ComputeOffsetAfterPixelDelta(double DeltaPx, bool& bOutExact) const
+/** How a pixel-delta walk ended; anything but Exact means the returned offset is an estimate. */
+enum class EPixelWalkResult : uint8
 {
-	bOutExact = true;
+	Exact,
+	/** The walk reached rows that do not exist yet; scrolling by the estimate generates them. */
+	OutranGeneratedRows,
+	/** The walk reached a row whose painted size is not trustworthy yet; waiting a pass settles it. */
+	UnsettledRow
+};
+
+/** Absolute item offset after moving the viewport by DeltaPx, walking generated rows' real sizes. */
+double ComputeOffsetAfterPixelDelta(double DeltaPx, EPixelWalkResult& OutResult) const
+{
+	OutResult = EPixelWalkResult::Exact;
 	const TArrayView<const ItemType> Items = GetItems();
 	int32 Line = FMath::FloorToInt32(CurrentScrollOffset);
 	double Frac = CurrentScrollOffset - (double)Line;
@@ -3159,6 +3204,13 @@ double ComputeOffsetAfterPixelDelta(double DeltaPx, bool& bOutExact) const
 		if (!Items.IsValidIndex(Line))
 		{
 			break;
+		}
+		if (DeltaPx < 0. && Frac <= 0.)
+		{
+			// The viewport top sits on this row's top edge, so an upward walk takes nothing from it.
+			--Line;
+			Frac = 1.;
+			continue;
 		}
 		double LineSize = 0.;
 		if (TListTypeTraits<ItemType>::IsPtrValid(Items[Line]))
@@ -3171,9 +3223,14 @@ double ComputeOffsetAfterPixelDelta(double DeltaPx, bool& bOutExact) const
 			if (Row->AsWidget()->GetVisibility() != EVisibility::Collapsed)
 			{
 				LineSize = FTableViewDimensions(this->Orientation, Row->AsWidget()->GetCachedGeometry().GetLocalSize()).ScrollAxis;
+				if (WidgetGenerator.IsRecentlyGenerated(*Row))
+				{
+					UE_CLOGF(LineSize > 0., LogListScroll, Verbose, "WalkUnsettled: list=%p line=%d painted=%.1f (row generated last pass)", this, Line, LineSize);
+					OutResult = EPixelWalkResult::UnsettledRow;
+					break;
+				}
 				if (LineSize <= 0.)
 				{
-					// Generated but not yet painted: let the convergence pass measure it next frame.
 					break;
 				}
 			}
@@ -3200,12 +3257,6 @@ double ComputeOffsetAfterPixelDelta(double DeltaPx, bool& bOutExact) const
 		}
 		else
 		{
-			if (Frac <= 0.)
-			{
-				--Line;
-				Frac = 1.;
-				continue;
-			}
 			const double Available = Frac * LineSize;
 			if (-DeltaPx < Available)
 			{
@@ -3216,11 +3267,11 @@ double ComputeOffsetAfterPixelDelta(double DeltaPx, bool& bOutExact) const
 		}
 	}
 
-	if (!FMath::IsNearlyZero(DeltaPx, 0.01) && Items.IsValidIndex(Line))
+	if (OutResult == EPixelWalkResult::Exact && !FMath::IsNearlyZero(DeltaPx, 0.01) && Items.IsValidIndex(Line))
 	{
 		// Ran out of generated rows; approximate the remainder with the average rate.
 		// Past either end of the items there is nothing left to converge on.
-		bOutExact = false;
+		OutResult = EPixelWalkResult::OutranGeneratedRows;
 	}
 	return FMath::Clamp((double)Line + Frac + DeltaPx * (double)GetScrollRateInItems(), 0.0, (double)Items.Num());
 }
@@ -3338,6 +3389,7 @@ void QueueNestedRevealWidget(const TSharedRef<SWidget>& InWidget)
 {
 	PendingScrollContextWidget = InWidget;
 	NestedRevealRetriesRemaining = 3;
+	NestedRevealHoldsRemaining = 3;
 	RequestLayoutRefresh();
 }
 
@@ -3353,6 +3405,9 @@ protected:
 
 	/** Convergence budget for a nested reveal whose exact walk outran the generated rows. */
 	int8 NestedRevealRetriesRemaining = 0;
+
+	/** Passes a nested reveal may wait on a freshly generated row; each generated batch needs at most one. */
+	int8 NestedRevealHoldsRemaining = 0;
 
 	/** A widget generator component */
 	FWidgetGenerator WidgetGenerator;
