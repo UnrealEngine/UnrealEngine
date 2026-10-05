@@ -638,6 +638,13 @@ namespace Chaos
 		
 		virtual bool IsEnabled() { return bEnabled; }
 		virtual FSimOutputData* MakeNewData() = 0;
+
+		/**
+		 * Return true if FillOutputState leaves this object equal to a new object filled once: it writes every member and
+		 * empties any container before it adds to it. The vehicle simulation then refills this object on a later physics
+		 * step, instead of allocating a new object on every step.
+		 */
+		virtual bool SupportsReuse() const { return false; }
 		UE_API virtual void FillOutputState(const ISimulationModuleBase* SimModule);
 		UE_API virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha);
 		virtual void GetFinalAnimDataGameThread(const FTransform& NewTransform, Chaos::FSimModuleAnimationData& AnimDataOut) { AnimDataOut = AnimationData; }

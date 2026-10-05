@@ -88,6 +88,7 @@ public:
 	virtual ~FModularVehicleSimulation()
 	{
 		Terminate();
+		DeleteReusableOutputData();
 	}
 
 	UE_API void Initialize(TUniquePtr<Chaos::FSimModuleTree>& InSimModuleTree);
@@ -136,6 +137,15 @@ public:
 
 	UE_API void FillOutputState(FModularVehicleAsyncOutput& Output);
 
+	/** Keep an output that this vehicle filled on an earlier step, so the next step can refill it. Physics thread only. */
+	UE_API void SetReusableOutput(TUniquePtr<FModularVehicleAsyncOutput>&& InOutput);
+
+	/** Return the output kept by SetReusableOutput with its data removed, or null. Physics thread only. */
+	TUniquePtr<FModularVehicleAsyncOutput> TakeReusableOutput()
+	{
+		return MoveTemp(ReusableOutput);
+	}
+
 	const TUniquePtr<Chaos::FSimModuleTree>& GetSimComponentTree() const {
 		Chaos::EnsureIsInPhysicsThreadContext();
 		return SimModuleTree;
@@ -176,6 +186,16 @@ public:
 	TArray<Chaos::FSimTreeUpdates> NextTreeUpdatesInternal;
 	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
 	uint32 SimTreeRevision = 0;
+
+	/** Physics thread only. Output data from an earlier step, refilled by FillOutputState when the tree layout is unchanged. */
+	TUniquePtr<FModularVehicleAsyncOutput> ReusableOutput;
+	TArray<Chaos::FSimOutputData*> ReusableOutputData;
+	TArray<int32> ReusableOutputNodes;
+	uint64 ReusableOutputLayoutId = 0;
+	uint64 OutputLayoutId = 0;
+	uint32 OutputLayoutRevision = 0;
+
+	void DeleteReusableOutputData();
 
 	/** Physics thread only. Set when ActionTreeUpdates adds modules; the state history replication structure is then regenerated on the physics thread. */
 	bool bReplicationStructureDirty = false;

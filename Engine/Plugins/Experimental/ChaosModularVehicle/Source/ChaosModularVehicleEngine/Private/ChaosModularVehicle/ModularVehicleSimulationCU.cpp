@@ -43,6 +43,14 @@ FAutoConsoleVariableRef CVarModularVehicleResimRaycastCacheExactReplay(TEXT("p.M
 bool bModularVehicle_IgnoreQueryOnlyShapesForSuspension = true;
 FAutoConsoleVariableRef CVarModularVehicleIgnoreQueryOnlyShapesForSuspension(TEXT("p.ModularVehicle.IgnoreQueryOnlyShapesForSuspension"), bModularVehicle_IgnoreQueryOnlyShapesForSuspension, TEXT("Whether to ignore QueryOnly shapes for suspension raycasts."));
 
+bool bModularVehicle_OutputData_Reuse = true;
+FAutoConsoleVariableRef CVarModularVehicleOutputDataReuse(TEXT("p.ModularVehicle.OutputData.Reuse"), bModularVehicle_OutputData_Reuse, TEXT("Refill the physics thread output data of an earlier step instead of allocating new output data on every step. Applies only to output data types that support reuse."));
+
+namespace ModularVehicleOutputReuse
+{
+	std::atomic<uint64> NextLayoutId{ 0 };
+}
+
 #if !UE_BUILD_SHIPPING
 bool bModularVehicle_ResimRaycastCache_DebugIncludeLocalPlayer = false;
 FAutoConsoleVariableRef CVarModularVehicleResimRaycastCacheDebugIncludeLocalPlayer(TEXT("p.ModularVehicle.ResimRaycastCache.Debug.IncludeLocalPlayer"), bModularVehicle_ResimRaycastCache_DebugIncludeLocalPlayer, TEXT("Testing only, not in Shipping. Also let the locally controlled vehicle use the resim raycast cache, so a single-vehicle test exercises it."));
@@ -909,20 +917,81 @@ void FModularVehicleSimulation::FillOutputState(FModularVehicleAsyncOutput& Outp
 	Output.VehicleSimOutput.NewlyCreatedModuleGuids = NewlyCreatedModuleGuids;
 	NewlyCreatedModuleGuids.Empty();
 
+	if (OutputLayoutId == 0 || OutputLayoutRevision != SimTreeRevision)
+	{
+		OutputLayoutId = ModularVehicleOutputReuse::NextLayoutId.fetch_add(1, std::memory_order_relaxed) + 1;
+		OutputLayoutRevision = SimTreeRevision;
+	}
+	const bool bReuse = bModularVehicle_OutputData_Reuse && ReusableOutputLayoutId == OutputLayoutId;
+	int32 ReuseIndex = 0;
+
 	if (Chaos::FSimModuleTree* SimTree = GetSimComponentTree().Get())
 	{
 		for (int I = 0; I < SimTree->GetNumNodes(); I++)
 		{
 			if (SimTree->GetSimModule(I))
 			{
-				if (Chaos::FSimOutputData* OutData = SimTree->AccessSimModule(I)->GenerateOutputData())
+				Chaos::FSimOutputData* OutData = nullptr;
+				if (bReuse && ReusableOutputNodes.IsValidIndex(ReuseIndex) && ReusableOutputNodes[ReuseIndex] == I)
+				{
+					Chaos::FSimOutputData* Reusable = ReusableOutputData[ReuseIndex];
+					ReusableOutputData[ReuseIndex] = nullptr;
+					++ReuseIndex;
+					if (Reusable->SupportsReuse())
+					{
+						OutData = Reusable;
+					}
+					else
+					{
+						delete Reusable;
+					}
+				}
+				if (OutData == nullptr)
+				{
+					OutData = SimTree->AccessSimModule(I)->GenerateOutputData();
+				}
+				if (OutData)
 				{
 					OutData->FillOutputState(SimTree->GetSimModule(I));
 					Output.VehicleSimOutput.SimTreeOutputData.Add(OutData);
+					Output.VehicleSimOutput.SimTreeOutputNodes.Add(I);
 				}
 			}
 		}
 	}
+	Output.VehicleSimOutput.OutputLayoutId = OutputLayoutId;
+
+	DeleteReusableOutputData();
+}
+
+void FModularVehicleSimulation::SetReusableOutput(TUniquePtr<FModularVehicleAsyncOutput>&& InOutput)
+{
+	FPhysicsVehicleOutput& SimOutput = InOutput->VehicleSimOutput;
+
+	// A resim step fills no data, so keep the objects from the last step that did.
+	if (SimOutput.SimTreeOutputData.Num() > 0)
+	{
+		DeleteReusableOutputData();
+		Swap(ReusableOutputData, SimOutput.SimTreeOutputData);
+		Swap(ReusableOutputNodes, SimOutput.SimTreeOutputNodes);
+		ReusableOutputLayoutId = SimOutput.OutputLayoutId;
+	}
+	SimOutput.OutputLayoutId = 0;
+	SimOutput.NewlyCreatedModuleGuids.Reset();
+	InOutput->bValid = false;
+	InOutput->Vehicle = nullptr;
+	ReusableOutput = MoveTemp(InOutput);
+}
+
+void FModularVehicleSimulation::DeleteReusableOutputData()
+{
+	for (Chaos::FSimOutputData* Data : ReusableOutputData)
+	{
+		delete Data;
+	}
+	ReusableOutputData.Reset();
+	ReusableOutputNodes.Reset();
+	ReusableOutputLayoutId = 0;
 }
 
 

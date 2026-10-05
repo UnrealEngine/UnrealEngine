@@ -22,6 +22,8 @@
 
 FSimModuleDebugParams GSimModuleDebugParams;
 
+extern bool bModularVehicle_OutputData_Reuse;
+
 DECLARE_CYCLE_STAT(TEXT("AsyncCallback:OnPreSimulate_Internal"), STAT_AsyncCallback_OnPreSimulate, STATGROUP_ChaosSimModuleManager);
 DECLARE_CYCLE_STAT(TEXT("AsyncCallback:OnContactModification_Internal"), STAT_AsyncCallback_OnContactModification, STATGROUP_ChaosSimModuleManager);
 DECLARE_CYCLE_STAT(TEXT("AsyncCallback:OnPostSolve_Internal"), STAT_AsyncCallback_OnPostSolve, STATGROUP_ChaosSimModuleManager);
@@ -147,6 +149,27 @@ void FChaosSimModuleManagerAsyncCallback::OnPreSimulate_Internal()
 	Output.Timestamp = Input->Timestamp;
 
 	const TArray<TUniquePtr<FModularVehicleAsyncInput>>& InputVehiclesBatch = Input->VehicleInputs;
+
+	if (bModularVehicle_OutputData_Reuse)
+	{
+		for (const TUniquePtr<FModularVehicleAsyncInput>& VehicleInput : InputVehiclesBatch)
+		{
+			UModularVehicleBaseComponent* Vehicle = VehicleInput.IsValid() ? VehicleInput->GetVehicle() : nullptr;
+			if (Vehicle == nullptr || !Vehicle->VehicleSimulationPT.IsValid())
+			{
+				continue;
+			}
+			for (TUniquePtr<FModularVehicleAsyncOutput>& ReusableOutput : Output.ReusableVehicleOutputs)
+			{
+				if (ReusableOutput.IsValid() && ReusableOutput->Vehicle == Vehicle)
+				{
+					Vehicle->VehicleSimulationPT->SetReusableOutput(MoveTemp(ReusableOutput));
+					break;
+				}
+			}
+		}
+	}
+	Output.ReusableVehicleOutputs.Reset();
 	TArray<TUniquePtr<FModularVehicleAsyncOutput>>& OutputVehiclesBatch = Output.VehicleOutputs;
 
 	// beware running the vehicle simulation in parallel, code must remain threadsafe
@@ -314,7 +337,15 @@ void FChaosSimModuleManagerAsyncCallback::OnPostSolve_Internal()
 TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut, Chaos::FPBDRigidParticleHandle* RigidHandle) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(Stat_FModularVehicleAsyncInput_Simulate);
-	TUniquePtr<FModularVehicleAsyncOutput> Output = MakeUnique<FModularVehicleAsyncOutput>();
+	TUniquePtr<FModularVehicleAsyncOutput> Output;
+	if (Vehicle && Vehicle->VehicleSimulationPT.IsValid())
+	{
+		Output = Vehicle->VehicleSimulationPT->TakeReusableOutput();
+	}
+	if (!Output.IsValid())
+	{
+		Output = MakeUnique<FModularVehicleAsyncOutput>();
+	}
 
 	//support nullptr because it allows us to go wide on filling the async inputs
 	if (Proxy == nullptr || RigidHandle == nullptr)

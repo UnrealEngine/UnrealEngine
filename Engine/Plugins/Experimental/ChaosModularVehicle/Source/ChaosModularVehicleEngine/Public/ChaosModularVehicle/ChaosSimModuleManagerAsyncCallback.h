@@ -193,6 +193,8 @@ struct FPhysicsVehicleOutput
 			}
 		}
 		SimTreeOutputData.Empty();
+		SimTreeOutputNodes.Empty();
+		OutputLayoutId = 0;
 	}
 
 	const Chaos::FSimOutputData* GetOutputData(int InModuleGuid)
@@ -217,6 +219,10 @@ struct FPhysicsVehicleOutput
 
 	TArray<Chaos::FSimOutputData*> SimTreeOutputData;
 	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
+
+	/** The module tree layout that filled SimTreeOutputData, and the tree node of each entry. Zero if no layout filled it. */
+	uint64 OutputLayoutId = 0;
+	TArray<int32> SimTreeOutputNodes;
 };
 
 struct FPhysicsModularVehicleTraits
@@ -345,10 +351,21 @@ struct FModularVehicleAsyncOutput
 struct FChaosSimModuleManagerAsyncOutput : public Chaos::FSimCallbackOutput
 {
 	TArray<TUniquePtr<FModularVehicleAsyncOutput>> VehicleOutputs;
+
+	/** Vehicle outputs from the previous use of this pooled output, for the physics thread to refill. The game thread does not read them. */
+	TArray<TUniquePtr<FModularVehicleAsyncOutput>> ReusableVehicleOutputs;
+
 	int32 Timestamp = INDEX_NONE;
 
 	void Reset()
 	{
+		for (TUniquePtr<FModularVehicleAsyncOutput>& VehicleOutput : VehicleOutputs)
+		{
+			if (VehicleOutput.IsValid())
+			{
+				ReusableVehicleOutputs.Add(MoveTemp(VehicleOutput));
+			}
+		}
 		VehicleOutputs.Reset();
 	}
 };
