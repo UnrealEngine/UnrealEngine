@@ -59,6 +59,7 @@ namespace NSMShapeLocationPrivate
 	struct FModuleBuiltDataSphere
 	{
 		FNiagaraStatelessRangeFloat	Radius = FNiagaraStatelessRangeFloat(0.0f);
+		uint32						AxisMask = FNiagaraStatelessShapeAxisMask::AllAxes;
 	};
 
 	TTuple<float, float> CalculateThicknessParameters(ENSM_SurfaceExpansionMode ExpansionMode, float Thickness)
@@ -183,7 +184,19 @@ namespace NSMShapeLocationPrivate
 			const FVector3f AxisY = FVector3f(ShaderParameters->ShapeLocation_Parameters1.X, ShaderParameters->ShapeLocation_Parameters1.Y, ShaderParameters->ShapeLocation_Parameters1.Z);
 			const FVector3f AxisZ = FVector3f(ShaderParameters->ShapeLocation_Parameters2.X, ShaderParameters->ShapeLocation_Parameters2.Y, ShaderParameters->ShapeLocation_Parameters2.Z);
 
-			const FVector3f Vector = ParticleSimulationContext.RandomUnitFloat3(iInstance, 0);
+			const uint32 AxisMask = ShaderParameters->ShapeLocation_Mode.Y;
+			const FVector3f AxisPositive = FVector3f(float(AxisMask & 0x1), float((AxisMask >> 2) & 0x1), float((AxisMask >> 4) & 0x1));
+			const FVector3f AxisNegative = FVector3f(float((AxisMask >> 1) & 0x1), float((AxisMask >> 3) & 0x1), float((AxisMask >> 5) & 0x1));
+
+			// Folding into the allowed half spaces preserves the existing direction distribution
+			FVector3f Vector = ParticleSimulationContext.RandomUnitFloat3(iInstance, 0);
+			Vector = (Vector * AxisPositive * AxisNegative) + (Vector.GetAbs() * (AxisPositive - AxisNegative));
+			if (ShaderParameters->ShapeLocation_Mode.Z != 0)
+			{
+				// Not SafeNormalize, its threshold would collapse short projected vectors to the center
+				Vector *= FMath::InvSqrt(FMath::Max(Vector.SquaredLength(), 1e-30f));
+			}
+
 			const FVector3f Location = Vector * ParticleSimulationContext.RandomScaleBiasFloat(iInstance, 1, SphereScale, SphereBias);
 			return (Location.X * AxisX) + (Location.Y * AxisY) + (Location.Z * AxisZ);
 		}
@@ -284,6 +297,7 @@ void UNiagaraStatelessModule_ShapeLocation::BuildEmitterData(const FNiagaraState
 		{
 			FModuleBuiltDataSphere* BuiltDataSphere = BuildContext.AllocateBuiltData<FModuleBuiltDataSphere>();
 			BuiltDataSphere->Radius	= BuildContext.ConvertDistributionToRange(SphereRadius, 0.0f);
+			BuiltDataSphere->AxisMask = SphereAxes.Mask;
 			break;
 		}
 		default:
@@ -396,7 +410,12 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 			float SphereBias = 0.0f;
 			SetShaderParameterContext.ConvertRangeToScaleBias(BuiltDataSphere->Radius, SphereScale, SphereBias);
 
+			const uint32 AxisMask = BuiltDataSphere->AxisMask;
+			const bool bAxisFlattened = ((AxisMask | (AxisMask >> 1)) & 0x15) != 0x15;
+
 			Parameters->ShapeLocation_Mode.X		= 3;
+			Parameters->ShapeLocation_Mode.Y		= AxisMask;
+			Parameters->ShapeLocation_Mode.Z		= bAxisFlattened ? 1 : 0;
 			Parameters->ShapeLocation_Parameters0	= FVector4f(Rotation.GetAxisX() * Scale.X, SphereScale);
 			Parameters->ShapeLocation_Parameters1	= FVector4f(Rotation.GetAxisY() * Scale.Y, SphereBias);
 			Parameters->ShapeLocation_Parameters2	= FVector4f(Rotation.GetAxisZ() * Scale.Z, 0.0f);
@@ -460,10 +479,10 @@ void UNiagaraStatelessModule_ShapeLocation::DrawDebug(const FNiagaraStatelessDra
 		{
 			if (SphereRadius.IsBinding() == false)
 			{
-				DrawDebugContext.DrawSphere(DrawPosition, DrawRotation, DrawScale, SphereRadius.Min);
+				DrawDebugContext.DrawSphere(DrawPosition, DrawRotation, DrawScale, SphereRadius.Min, SphereAxes.Mask);
 				if (SphereRadius.IsRange())
 				{
-					DrawDebugContext.DrawSphere(DrawPosition, DrawRotation, DrawScale, SphereRadius.Max);
+					DrawDebugContext.DrawSphere(DrawPosition, DrawRotation, DrawScale, SphereRadius.Max, SphereAxes.Mask);
 				}
 			}
 			break;

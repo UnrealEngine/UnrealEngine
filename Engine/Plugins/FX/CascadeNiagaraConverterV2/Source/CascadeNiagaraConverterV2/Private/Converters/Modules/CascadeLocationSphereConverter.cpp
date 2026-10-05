@@ -36,20 +36,26 @@ public:
 		ShapeScript->SetParameter(TEXT("Shape Primitive"), CreateScriptInputEnum(CascadeConvPaths::Enum_ShapePrimitive, TEXT("Sphere")));
 		ShapeScript->SetParameter(TEXT("Sphere Radius"), CreateScriptInputForDistribution(Module->StartRadius.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 
-		// Generate a full sphere; the Positive/Negative XYZ restriction is applied by folding the shape vector below.
+		// Generate a full sphere; the Positive/Negative XYZ restriction is applied by the axis mask below.
 		ShapeScript->SetParameter(TEXT("Hemisphere Distribution"), CreateScriptInputVec2(FVector2D(1.0, 1.0)), true, true);
 
-		// The sphere shape can't express arbitrary octants natively; fold the shape vector into the requested octant
-		// (uniform-correct for local-space emitters).
 		if (!(PX && PY && PZ && NX && NY && NZ))
 		{
-			CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, PX, NX, PY, NY, PZ, NZ);
-			if (!Emitter->GetLocalSpace())
+			// Older module versions have no axis mask, fall back to folding the shape vector after the module
+			if (ShapeScript->HasInput(TEXT("Sphere Axis")))
 			{
-				Emitter->LogWithTitle(
-					TEXT("Sphere location has Positive/Negative XYZ axis restrictions on a world-space emitter. The restriction is folded in simulation space, so a rotated emitter's spawn region may not match Cascade. Verify visually."),
-					TEXT("Sphere axis restriction may not match Cascade (world space)"),
-					ENiagaraMessageSeverity::Warning);
+				ShapeScript->SetParameter(TEXT("Sphere Axis"), CreateScriptInputInt(CascadeConvShapeLocation::MakeSphereAxisMask(PX, NX, PY, NY, PZ, NZ)));
+			}
+			else
+			{
+				CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, PX, NX, PY, NY, PZ, NZ);
+				if (!Emitter->GetLocalSpace())
+				{
+					Emitter->LogWithTitle(
+						TEXT("Sphere location has Positive/Negative XYZ axis restrictions on a world-space emitter. The restriction is folded in simulation space, so a rotated emitter's spawn region may not match Cascade. Verify visually."),
+						TEXT("Sphere axis restriction may not match Cascade (world space)"),
+						ENiagaraMessageSeverity::Warning);
+				}
 			}
 		}
 

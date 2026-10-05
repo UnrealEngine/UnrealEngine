@@ -90,6 +90,11 @@ void CascadeConvShapeLocation::ApplyShapeOffset(UCascadeConvScriptContext* Shape
 	ShapeScript->SetParameter(TEXT("Offset"), Offset.ModuleOffset);
 }
 
+uint8 CascadeConvShapeLocation::MakeSphereAxisMask(bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ)
+{
+	return (PX ? 0x01 : 0) | (NX ? 0x02 : 0) | (PY ? 0x04 : 0) | (NY ? 0x08 : 0) | (PZ ? 0x10 : 0) | (NZ ? 0x20 : 0);
+}
+
 void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ)
 {
 	using namespace CascadeConv;

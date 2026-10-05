@@ -10,6 +10,7 @@
 #include "NiagaraTypes.h"
 #include "NiagaraVariant.h"
 #include "NiagaraEditorStyle.h"
+#include "Widgets/SNiagaraBitmaskToggleRow.h"
 #include "Widgets/SNiagaraNumericDropDown.h"
 
 #include "Widgets/Input/SNumericEntryBox.h"
@@ -21,9 +22,10 @@ void SNiagaraIntegerParameterEditor::Construct(const FArguments& InArgs, EUnit D
 	OnValueChangedEvent = InArgs._OnValueChanged;
 	OnBeginValueChangeEvent = InArgs._OnBeginValueChange;
 	OnEndValueChangeEvent = InArgs._OnEndValueChange;
+	const bool bIsBitmask = WidgetCustomization.WidgetType == ENiagaraInputWidgetType::Bitmask && WidgetCustomization.BitmaskValues.Num() > 0;
 	SNiagaraParameterEditor::Construct(SNiagaraParameterEditor::FArguments()
 		.MinimumDesiredWidth(DefaultInputSize)
-		.MaximumDesiredWidth(DefaultInputSize));
+		.MaximumDesiredWidth(bIsBitmask ? 3 * DefaultInputSize : DefaultInputSize));
 
 	const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
 
@@ -139,6 +141,33 @@ void SNiagaraIntegerParameterEditor::Construct(const FArguments& InArgs, EUnit D
 				ExecuteOnValueChanged();
 				OnValueChangedEvent.ExecuteIfBound(NewVal);
 			})
+		];
+	}
+	else if (bIsBitmask)
+	{
+		TArray<SNiagaraBitmaskToggleRow::FBit> Bits;
+		const int32 NumBits = FMath::Min(WidgetCustomization.BitmaskValues.Num(), 32);
+		for (int32 BitIndex = 0; BitIndex < NumBits; ++BitIndex)
+		{
+			const FNiagaraWidgetNamedIntegerInputValue& BitValue = WidgetCustomization.BitmaskValues[BitIndex];
+			Bits.Add({ BitValue.DisplayName.IsEmpty() ? FText::AsNumber(BitIndex) : BitValue.DisplayName, BitValue.Tooltip });
+		}
+
+		ChildSlot
+		[
+			SNew(SNiagaraBitmaskToggleRow)
+			.Bits(Bits)
+			.OnGetBitState_Lambda([this](int32 BitIndex) { return (ValueAttribute.Get(IntValue) & int32(1u << BitIndex)) != 0 ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnBitChanged_Lambda(
+				[this](int32 BitIndex, bool bIsSet)
+				{
+					const int32 Bit = int32(1u << BitIndex);
+					const int32 CurrentValue = ValueAttribute.Get(IntValue);
+					IntValue = bIsSet ? (CurrentValue | Bit) : (CurrentValue & ~Bit);
+					ExecuteOnValueChanged();
+					OnValueChangedEvent.ExecuteIfBound(IntValue);
+				}
+			)
 		];
 	}
 	else

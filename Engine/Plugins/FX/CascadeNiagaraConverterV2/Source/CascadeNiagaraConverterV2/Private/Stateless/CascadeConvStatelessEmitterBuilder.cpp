@@ -4,6 +4,7 @@
 
 #include "Stateless/CascadeConvDistToStateless.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
+#include "Converters/Modules/CascadeShapeLocationShared.h"
 #include "Converters/Renderers/CascadeRendererHelpers.h"
 
 #include "NiagaraMessages.h"
@@ -600,6 +601,7 @@ namespace
 				if (Shape != nullptr)
 				{
 					Shape->ShapePrimitive = ENSM_ShapePrimitive::Sphere;
+					Shape->SphereAxes.Mask = CascadeConvShapeLocation::MakeSphereAxisMask(Sphere->Positive_X, Sphere->Negative_X, Sphere->Positive_Y, Sphere->Negative_Y, Sphere->Positive_Z, Sphere->Negative_Z);
 					if (!CascadeConvStateless::FlattenToRangeFloat(Sphere->StartRadius.Distribution, Shape->SphereRadius))
 					{
 						Log(TEXT("Sphere radius distribution is a curve or parameter; not flattenable to a stateless sphere radius (using default)."), ENiagaraMessageSeverity::Warning);

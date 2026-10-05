@@ -102,7 +102,19 @@ float3 ShapeLocation_GetLocation()
 		const float3 AxisY		= ShapeLocation_Parameters1.xyz;
 		const float3 AxisZ		= ShapeLocation_Parameters2.xyz;
 
-		const float3 Vector = RandomUnitFloat3(0);
+		const uint AxisMask = ShapeLocation_Mode.y;
+		const float3 AxisPositive = float3((AxisMask.xxx >> uint3(0, 2, 4)) & 0x1);
+		const float3 AxisNegative = float3((AxisMask.xxx >> uint3(1, 3, 5)) & 0x1);
+
+		// Folding into the allowed half spaces preserves the existing direction distribution
+		float3 Vector = RandomUnitFloat3(0);
+		Vector = (Vector * AxisPositive * AxisNegative) + (abs(Vector) * (AxisPositive - AxisNegative));
+		if (ShapeLocation_Mode.z != 0)
+		{
+			// Not SafeNormalize, its threshold would collapse short projected vectors to the center
+			Vector *= rsqrt(max(length2(Vector), 1e-30f));
+		}
+
 		const float3 Location = Vector * RandomScaleBiasFloat(1, SphereScale, SphereBias);
 		return (Location.x * AxisX) + (Location.y * AxisY) + (Location.z * AxisZ);
 	}

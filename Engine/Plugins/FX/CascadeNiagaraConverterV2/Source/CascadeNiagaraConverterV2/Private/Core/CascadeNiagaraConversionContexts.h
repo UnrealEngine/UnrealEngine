@@ -59,6 +59,9 @@ public:
 	/** Set a parameter on the script this context holds. Returns whether setting the parameter was successful. */
 	bool SetParameter(FString ParameterName, UCascadeConvScriptInput* ParameterInput, bool bInHasEditCondition = false, bool bInEditConditionValue = false);
 
+	/** Whether the resolved script version exposes an input with this name. */
+	bool HasInput(const FString& InputName) const { return InputNameToTypeDefMap.Contains(InputName); }
+
 	void Log(FString Message, ENiagaraMessageSeverity Severity, bool bIsVerbose = false);
 
 	void SetModuleEnabled(bool bInModuleEnabled) { bModuleEnabled = bInModuleEnabled; }

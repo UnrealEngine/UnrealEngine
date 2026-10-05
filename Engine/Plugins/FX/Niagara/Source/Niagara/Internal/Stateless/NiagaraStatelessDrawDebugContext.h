@@ -18,7 +18,13 @@ public:
 	NIAGARA_API void DrawCylinder(const FVector& Center, const FQuat& Rotation, const FVector& Scale, float CylinderHeight, float CylinderRadius, float CylinderHeightMidpoint, const FColor& Color = FColor::White) const;
 	NIAGARA_API void DrawCircle(const FVector& Center, const FQuat& Rotation, const FVector& Scale, const float Radius, const FColor& Color = FColor::White) const;
 	NIAGARA_API void DrawRing(const FVector& Center, const FQuat& Rotation, const FVector& Scale, const float InnerRadius, const float OuterRadius, float Distribution, const FColor& Color = FColor::White) const;
-	NIAGARA_API void DrawSphere(const FVector& Center, const FQuat& Rotation, const FVector& Scale, const float Radius, const FColor& Color = FColor::White) const;
+	// AxisMask bits in order +X, -X, +Y, -Y, +Z, -Z, an axis with neither is flattened
+	NIAGARA_API void DrawSphere(const FVector& Center, const FQuat& Rotation, const FVector& Scale, const float Radius, uint32 AxisMask, const FColor& Color = FColor::White) const;
+
+	void DrawSphere(const FVector& Center, const FQuat& Rotation, const FVector& Scale, const float Radius, const FColor& Color = FColor::White) const
+	{
+		DrawSphere(Center, Rotation, Scale, Radius, 0x3f, Color);
+	}
 
 	void DrawCylinder(const FVector& Center, const FQuat& Rotation, float CylinderHeight, float CylinderRadius, float CylinderHeightMidpoint, const FColor& Color = FColor::White) const
 	{

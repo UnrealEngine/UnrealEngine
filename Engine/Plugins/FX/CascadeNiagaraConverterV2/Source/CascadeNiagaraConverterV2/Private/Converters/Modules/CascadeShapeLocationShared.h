@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
 class UCascadeConvEmitterContext;
 class UCascadeConvScriptContext;
 class UCascadeConvScriptInput;
@@ -25,6 +27,9 @@ namespace CascadeConvShapeLocation
 	 * Shared by the sphere and cylinder location converters. Call after the ShapeLocation module is configured.
 	 */
 	void ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ);
+
+	/** Pack Cascade's Positive/Negative XYZ flags into the Niagara sphere axis mask (bits +X, -X, +Y, -Y, +Z, -Z). */
+	uint8 MakeSphereAxisMask(bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ);
 
 	/**
 	 * Build the radial-velocity base vector from Particles.ShapeLocation.ShapeVector, emulating the old converter's

@@ -27,6 +27,18 @@ enum class ENSM_SurfaceExpansionMode : uint8
 	Outside,
 };
 
+/** Half spaces a shape may spawn into, disabling both directions of an axis flattens the shape onto that plane. */
+USTRUCT()
+struct FNiagaraStatelessShapeAxisMask
+{
+	GENERATED_BODY()
+
+	static constexpr uint8 AllAxes = 0x3f;
+
+	UPROPERTY(EditAnywhere, Category = "Axes")
+	uint8 Mask = AllAxes;
+};
+
 UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Shape Location", ShowTopLevelCategories, NiagaraStatelessCategory = "Location"))
 class UNiagaraStatelessModule_ShapeLocation : public UNiagaraStatelessModule
 {
@@ -80,6 +92,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Shape", meta=(EditConditionHides, EditCondition="ShapePrimitive == ENSM_ShapePrimitive::Sphere"))
 	FNiagaraDistributionRangeFloat SphereRadius = FNiagaraDistributionRangeFloat(100.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Shape", meta = (EditConditionHides, EditCondition = "ShapePrimitive == ENSM_ShapePrimitive::Sphere"))
+	FNiagaraStatelessShapeAxisMask SphereAxes;
 
 	UPROPERTY(EditAnywhere, Category = "Shape", meta = (SegmentedDisplay))
 	ENiagaraCoordinateSpace CoordinateSpace = ENiagaraCoordinateSpace::Simulation;

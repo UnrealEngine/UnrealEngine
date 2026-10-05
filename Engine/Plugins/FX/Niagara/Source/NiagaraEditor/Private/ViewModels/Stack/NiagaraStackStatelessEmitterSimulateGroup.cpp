@@ -10,9 +10,11 @@
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Stateless/Modules/NiagaraStatelessModule_MeshIndex.h"
+#include "Stateless/Modules/NiagaraStatelessModule_ShapeLocation.h"
 #include "Stateless/NiagaraDistributionPropertyCustomization.h"
 #include "Stateless/NiagaraDistributionIntPropertyCustomization.h"
 #include "Stateless/NiagaraMeshIndexWeightPropertyCustomization.h"
+#include "Stateless/NiagaraShapeAxisMaskPropertyCustomization.h"
 #include "Stateless/NiagaraStatelessCommon.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessModule.h"
@@ -420,6 +422,7 @@ void UNiagaraStackStatelessModuleItem::RefreshChildrenInternal(const TArray<UNia
 			ModuleObject->RegisterInstancedCustomPropertyTypeLayout(FNiagaraDistributionCurveFloat::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraDistributionPropertyCustomization::MakeFloatInstance));
 			ModuleObject->RegisterInstancedCustomPropertyTypeLayout(FNiagaraDistributionCurveVector3::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraDistributionPropertyCustomization::MakeVector3Instance));
 			ModuleObject->RegisterInstancedCustomPropertyTypeLayout(FNiagaraStatelessMeshIndexWeight::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraMeshIndexWeightPropertyCustomization::MakeInstance));
+			ModuleObject->RegisterInstancedCustomPropertyTypeLayout(FNiagaraStatelessShapeAxisMask::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraShapeAxisMaskPropertyCustomization::MakeInstance));
 			ModuleObjectWeak = ModuleObject;
 		}
 		NewChildren.Add(ModuleObject);

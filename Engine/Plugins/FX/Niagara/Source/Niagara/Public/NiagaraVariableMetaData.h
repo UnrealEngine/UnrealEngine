@@ -65,8 +65,11 @@ enum class ENiagaraInputWidgetType : uint8
 	EnumStyle,
 
 	// (for enum inputs only) Instead of the normal dropdown, the enum values are all displayed in a button grid.
-	// This shows all possible values at once, so only makes sense if there are few input values. 
-	SegmentedButtons
+	// This shows all possible values at once, so only makes sense if there are few input values.
+	SegmentedButtons,
+
+	// (for integer inputs only) A row of toggle buttons, one per bit starting from bit 0, labelled by the bitmask values.
+	Bitmask
 };
 
 USTRUCT()
@@ -159,6 +162,10 @@ struct FNiagaraInputParameterCustomization
 
 	UPROPERTY(EditAnywhere, Category="Customization", meta=(EditCondition="WidgetType == ENiagaraInputWidgetType::SegmentedButtons", EditConditionHides))
 	TArray<FWidgetSegmentValueOverride> SegmentValueOverrides;
+
+	// One entry per bit starting from bit 0
+	UPROPERTY(EditAnywhere, Category="Customization", meta=(EditCondition="WidgetType == ENiagaraInputWidgetType::Bitmask", EditConditionHides))
+	TArray<FNiagaraWidgetNamedIntegerInputValue> BitmaskValues;
 
 	// If set to true then values will not be updated while typing, only when committing the input field. This is useful for values that cause big downstream changes and computational overhead, like grid size or spawned particles. 
 	UPROPERTY(EditAnywhere, Category="Customization")

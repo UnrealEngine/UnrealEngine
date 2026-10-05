@@ -167,7 +167,7 @@ void FNiagaraStatelessDrawDebugContext::DrawRing(const FVector& Center, const FQ
 	}
 }
 
-void FNiagaraStatelessDrawDebugContext::DrawSphere(const FVector& Center, const FQuat& Rotation, const FVector& Scale, const float Radius, const FColor& Color) const
+void FNiagaraStatelessDrawDebugContext::DrawSphere(const FVector& Center, const FQuat& Rotation, const FVector& Scale, const float Radius, uint32 AxisMask, const FColor& Color) const
 {
 	ULineBatchComponent* LineBatcher = World->GetLineBatcher(UWorld::ELineBatcherType::World);
 	if (LineBatcher == nullptr)
@@ -181,23 +181,88 @@ void FNiagaraStatelessDrawDebugContext::DrawSphere(const FVector& Center, const 
 	const FVector AxisY = Rotation.RotateVector(FVector::YAxisVector) * Scale.Y;
 	const FVector AxisZ = Rotation.RotateVector(FVector::ZAxisVector) * Scale.Z;
 
-	const float AngleInc = 2.f * UE_PI / NumSegments;
-	int32 NumSegmentsY = NumSegments;
-	float Latitude = AngleInc;
-	float SinY1 = 0.0f, CosY1 = 1.0f;
+	const FVector WorldAxes[] = { AxisX, AxisY, AxisZ };
+	const bool bAxisPositive[] = { (AxisMask & 0x01) != 0, (AxisMask & 0x04) != 0, (AxisMask & 0x10) != 0 };
+	const bool bAxisNegative[] = { (AxisMask & 0x02) != 0, (AxisMask & 0x08) != 0, (AxisMask & 0x20) != 0 };
 
 	TArray<FBatchedLine> Lines;
 	Lines.Empty(NumSegments * NumSegments);
+
+	// Two or more flattened axes renormalize onto points, at Radius along the remaining axis or at the center
+	const int32 NumKeptAxes = int32(bAxisPositive[0] || bAxisNegative[0]) + int32(bAxisPositive[1] || bAxisNegative[1]) + int32(bAxisPositive[2] || bAxisNegative[2]);
+	if (NumKeptAxes < 2)
+	{
+		const float MarkerSize = FMath::Max(Radius * 0.1f, 1.0f);
+		auto AddMarker =
+			[&Lines, &WorldAxes, &Color, MarkerSize](const FVector& Position)
+			{
+				for (const FVector& WorldAxis : WorldAxes)
+				{
+					Lines.Emplace(Position - (WorldAxis * MarkerSize), Position + (WorldAxis * MarkerSize), Color, -1.0f, 0.0f, 0);
+				}
+			};
+
+		if (NumKeptAxes == 0)
+		{
+			AddMarker(Center);
+		}
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			if (bAxisPositive[Axis])
+			{
+				AddMarker(Center + (WorldAxes[Axis] * Radius));
+			}
+			if (bAxisNegative[Axis])
+			{
+				AddMarker(Center - (WorldAxes[Axis] * Radius));
+			}
+		}
+		LineBatcher->DrawLines(Lines);
+		return;
+	}
+
+	// A flattened axis allows neither side, keeping only the in-plane segments the simulation spawns on
+	auto IsAllowed =
+		[&bAxisPositive, &bAxisNegative](const FVector& UnitVertex)
+		{
+			constexpr double AxisTolerance = 1e-4;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				if ((UnitVertex[Axis] > AxisTolerance && !bAxisPositive[Axis]) || (UnitVertex[Axis] < -AxisTolerance && !bAxisNegative[Axis]))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+	auto ToWorld =
+		[&Center, &AxisX, &AxisY, &AxisZ, Radius](const FVector& UnitVertex)
+		{
+			return Center + (AxisX * UnitVertex.X * Radius) + (AxisY * UnitVertex.Y * Radius) + (AxisZ * UnitVertex.Z * Radius);
+		};
+
+	auto AddLine =
+		[&Lines, &IsAllowed, &ToWorld, &Color](const FVector& UnitStart, const FVector& UnitEnd)
+		{
+			if (IsAllowed(UnitStart) && IsAllowed(UnitEnd))
+			{
+				Lines.Emplace(ToWorld(UnitStart), ToWorld(UnitEnd), Color, -1.0f, 0.0f, 0);
+			}
+		};
+
+	const float AngleInc = 2.f * UE_PI / NumSegments;
+	int32 NumSegmentsY = NumSegments / 2;
+	float Latitude = AngleInc;
+	float SinY1 = 0.0f, CosY1 = 1.0f;
 
 	while (NumSegmentsY--)
 	{
 		const float SinY2 = FMath::Sin(Latitude);
 		const float CosY2 = FMath::Cos(Latitude);
 
-		FVector Vertex1 = FVector(SinY1, 0.0f, CosY1) * Radius + Center;
-		FVector Vertex3 = FVector(SinY2, 0.0f, CosY2) * Radius + Center;
-		Vertex1 = (AxisX * Vertex1.X) + (AxisY * Vertex1.Y) + (AxisZ * Vertex1.Z);
-		Vertex3 = (AxisX * Vertex3.X) + (AxisY * Vertex3.Y) + (AxisZ * Vertex3.Z);
+		FVector Vertex1 = FVector(SinY1, 0.0f, CosY1);
+		FVector Vertex3 = FVector(SinY2, 0.0f, CosY2);
 
 		float Longitude = AngleInc;
 
@@ -207,13 +272,11 @@ void FNiagaraStatelessDrawDebugContext::DrawSphere(const FVector& Center, const 
 			const float SinX = FMath::Sin(Longitude);
 			const float CosX = FMath::Cos(Longitude);
 
-			FVector Vertex2 = FVector((CosX * SinY1), (SinX * SinY1), CosY1) * Radius + Center;
-			FVector Vertex4 = FVector((CosX * SinY2), (SinX * SinY2), CosY2) * Radius + Center;
-			Vertex2 = (AxisX * Vertex2.X) + (AxisY * Vertex2.Y) + (AxisZ * Vertex2.Z);
-			Vertex4 = (AxisX * Vertex4.X) + (AxisY * Vertex4.Y) + (AxisZ * Vertex4.Z);
+			const FVector Vertex2 = FVector((CosX * SinY1), (SinX * SinY1), CosY1);
+			const FVector Vertex4 = FVector((CosX * SinY2), (SinX * SinY2), CosY2);
 
-			Lines.Emplace(Vertex1, Vertex2, Color, -1.0f, 0.0f, 0);
-			Lines.Emplace(Vertex1, Vertex3, Color, -1.0f, 0.0f, 0);
+			AddLine(Vertex1, Vertex2);
+			AddLine(Vertex1, Vertex3);
 
 			Vertex1 = Vertex2;
 			Vertex3 = Vertex4;
