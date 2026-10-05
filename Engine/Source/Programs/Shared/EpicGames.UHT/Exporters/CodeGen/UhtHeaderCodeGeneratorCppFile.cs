@@ -109,16 +109,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 		}
 
-		protected override void ExportVerseInterfaceProxy(StringBuilder builder, UhtClass classObj)
-		{
-			using UhtCodeBlockComment blockComment = new(builder, classObj, "Verse Interface Proxy Functions");
-			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
-			foreach (UhtClass baseClass in classObj.UniqueVerseInterfaces)
-			{
-				AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.InterfaceClass);
-			}
-		}
-
 		private void AppendIncludes(StringBuilder builder)
 		{
 			ref UhtTypeInfo.HeaderInfo headerInfo = ref TypeInfo.Headers[HeaderFile.HeaderFileTypeIndex];
@@ -127,27 +117,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			List<string> includesToAdd = headerInfo.Headers.AddCppFileIncludes(TypeInfo, HeaderFile, []);
 			builder.AppendIncludes(includesToAdd, null);
-		}
-
-		private static StringBuilder AppendNativeInterfaceVerseProxyFunctions(StringBuilder builder, UhtClass classObj, UhtClass? funcClassObj)
-		{
-			if (funcClassObj != null)
-			{
-				UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(funcClassObj.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable)));
-				builder.Append("\r\n");
-				builder.Append("// Verse native callable thunks for ").Append(classObj.SourceName).Append("\r\n");
-				AppendVerseNativeCallableProxyFunctions(builder, classObj, verseNativeCallableFunctions);
-			}
-			return builder;
-		}
-
-		private static StringBuilder AppendVerseNativeCallableProxyFunctions(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions)
-		{
-			return builder.AppendInstances(verseNativeCallableFunctions, 
-				(builder, function, _) =>
-				{
-					builder.AppendVerseNativeCallableFunction(classObj, function, classObj.VerseProxyName.ToString());
-				});
 		}
 
 		private StringBuilder AppendClass(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtFunction> functions, ReadOnlyMemory<UhtDefineScopeNext<UhtFunction>> nexts)

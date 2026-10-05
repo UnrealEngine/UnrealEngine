@@ -138,7 +138,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public virtual UhtExportTypeMode ExportTypeMode => UhtExportTypeMode.None;
 		protected readonly UhtPreprocessorDefineFactory DefineFactory = new(new(linker.Module, linker.HeaderFile));
 
-
 		protected StringBuilder AppendExports(StringBuilder builder, UhtReferenceCollector references)
 		{
 
@@ -274,7 +273,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		protected virtual void ExportVerseInterfaceProxy(StringBuilder builder, UhtClass classObj)
 		{
-			throw new NotImplementedException("The code generator doesn't support exporting Verse interface proxies");
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Declarations))
+			{
+				using UhtCodeBlockComment blockComment = new(builder, classObj, "Verse Interface Proxy");
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+				builder.AppendNativeInterfaceVerseProxyDecl(classObj);
+			}
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Definitions))
+			{
+				using UhtCodeBlockComment blockComment = new(builder, classObj, "Verse Interface Proxy Functions");
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+				builder.AppendNativeInterfaceVerseProxyFunctionDefs(classObj);
+			}
 		}
 	}
 

@@ -79,13 +79,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			AppendClass(builder, classObj);
 		}
 
-		protected override void ExportVerseInterfaceProxy(StringBuilder builder, UhtClass classObj)
-		{
-			using UhtCodeBlockComment blockComment = new(builder, classObj, "Verse Interface Proxy");
-			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
-			AppendNativeInterfaceVerseProxy(builder, classObj);
-		}
-
 		private StringBuilder AppendClass(StringBuilder builder, UhtClass classObj)
 		{
 			string api = classObj.ClassFlags.HasAnyFlags(EClassFlags.MinimalAPI) ? Module.Api : "NO_API ";
@@ -253,55 +246,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Header);
 			builder.Append("\r\n");
-			return builder;
-		}
-
-		private static StringBuilder AppendNativeInterfaceVerseProxy(StringBuilder builder, UhtClass classObj)
-		{
-			// Proxy definition
-			classObj.Namespace.AppendMultipleLines(builder, builder =>
-			{
-				builder.Append($"class {classObj.VerseProxyName}\r\n");
-				builder.Append("{\r\n");
-				builder.Append("public:\r\n");
-				builder.Append($"\tusing StaticClassType = {classObj.FullyQualifiedSourceName};\r\n");
-				foreach (UhtClass baseClass in classObj.UniqueVerseInterfaces)
-				{
-					AppendNativeInterfaceVerseProxyFunctions(builder, baseClass.InterfaceClass);
-				}
-				AppendNativeInterfaceVerseProxyFunctions(builder, classObj);
-				builder.Append($"\t{classObj.VerseProxyName}(const TNonNullPtr<UObject>& InSelf) : Self(InSelf) {{}}\r\n");
-				builder.Append("\t[[deprecated(\"Do not call _getUObject().\")]] UObject* _getUObject() const { return Self; }\r\n");
-				builder.Append($"\t{classObj.VerseProxyName}* operator->() {{ return this; }}\r\n");
-				builder.Append("private:\r\n");
-				builder.Append("\tTNonNullPtr<UObject> Self;\r\n");
-				builder.Append("};\r\n");
-				builder.Append("\r\n");
-			});
-
-			// Relationship between this interface and base interfaces
-			foreach (UhtClass baseClass in classObj.AllVerseInterfaces)
-			{
-				builder.Append($"template<> struct TIsSubinterfaceOf<{baseClass.InterfaceClass.Namespace.FullSourceName}{baseClass.InterfaceClass.VerseProxyName}, {classObj.Namespace.FullSourceName}{classObj.VerseProxyName}> {{ enum {{ Value = true }}; }};\r\n");
-			}
-
-			// Helper type definition
-			if (!classObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias) && classObj.Namespace.FullSourceName != "verse::")
-			{
-				builder.Append($"namespace verse {{ using {classObj.VerseName} = {classObj.Namespace.FullSourceName}{classObj.VerseProxyName}; }}\r\n");
-			}
-			return builder;
-		}
-
-		private static StringBuilder AppendNativeInterfaceVerseProxyFunctions(StringBuilder builder, UhtClass? classObj)
-		{
-			if (classObj != null)
-			{
-				UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(classObj.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable)));
-				builder.Append("\t// Verse native callable thunks for ").Append(classObj.SourceName).Append("\r\n");
-				AppendVerseNativeCallableProxyFunctions(builder, classObj, verseNativeCallableFunctions);
-				builder.Append("\r\n");
-			}
 			return builder;
 		}
 
@@ -483,24 +427,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					foreach (UhtFunction function in functions)
 					{
 						builder.Append('\t').AppendVerseNativeCallableSignature(classObj, function, "", true).Append("; \\\r\n");
-					}
-				});
-			return builder;
-		}
-
-		private static StringBuilder AppendVerseNativeCallableProxyFunctions(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtFunction> functions)
-		{
-			if (classObj.SuperClass != null && classObj.SuperClass.IsVerseField && classObj.SuperClass.ClassType == UhtClassType.Interface)
-			{
-				AppendVerseNativeCallableProxyFunctions(builder, classObj.SuperClass, new(classObj.SuperClass.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable))));
-			}
-
-			builder.AppendMultiScoped(functions, 
-				(builder, functions) =>
-				{
-					foreach (UhtFunction function in functions)
-					{
-						builder.Append('\t').AppendVerseNativeCallableSignature(classObj, function, "", true).Append(";\r\n");
 					}
 				});
 			return builder;
