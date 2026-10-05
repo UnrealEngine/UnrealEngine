@@ -2172,7 +2172,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 					PyModule = PyImport_AddModule(TCHAR_TO_UTF8(*PyModuleName));
 
 					Py_INCREF(&GeneratedWrappedType->PyType);
-					PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType);
+					if (PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType) != 0)
+					{
+						Py_DECREF(&GeneratedWrappedType->PyType);
+						PyUtil::LogPythonError();
+					}
 				}
 			}
 			RegisterWrappedClassType(TypeRegistryName, &GeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
@@ -2215,7 +2219,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 							check(PyModule);
 
 							Py_INCREF(&DeprecatedGeneratedWrappedType->PyType);
-							PyModule_AddObject(PyModule, DeprecatedGeneratedWrappedType->PyType.tp_name, (PyObject*)&DeprecatedGeneratedWrappedType->PyType);
+							if (PyModule_AddObject(PyModule, DeprecatedGeneratedWrappedType->PyType.tp_name, (PyObject*)&DeprecatedGeneratedWrappedType->PyType) != 0)
+							{
+								Py_DECREF(&DeprecatedGeneratedWrappedType->PyType);
+								PyUtil::LogPythonError();
+							}
 						}
 					}
 					RegisterWrappedClassType(DeprecatedTypeRegistryName, &DeprecatedGeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
@@ -2521,7 +2529,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 				PyModule = PyImport_AddModule(TCHAR_TO_UTF8(*PyModuleName));
 
 				Py_INCREF(&GeneratedWrappedType->PyType);
-				PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType);
+				if (PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType) != 0)
+				{
+					Py_DECREF(&GeneratedWrappedType->PyType);
+					PyUtil::LogPythonError();
+				}
 			}
 		}
 		RegisterWrappedStructType(TypeRegistryName, &GeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
@@ -2564,7 +2576,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 						check(PyModule);
 
 						Py_INCREF(&DeprecatedGeneratedWrappedType->PyType);
-						PyModule_AddObject(PyModule, DeprecatedGeneratedWrappedType->PyType.tp_name, (PyObject*)&DeprecatedGeneratedWrappedType->PyType);
+						if (PyModule_AddObject(PyModule, DeprecatedGeneratedWrappedType->PyType.tp_name, (PyObject*)&DeprecatedGeneratedWrappedType->PyType) != 0)
+						{
+							Py_DECREF(&DeprecatedGeneratedWrappedType->PyType);
+							PyUtil::LogPythonError();
+						}
 					}
 				}
 				RegisterWrappedStructType(DeprecatedTypeRegistryName, &DeprecatedGeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
@@ -2728,7 +2744,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedEnumType(const UEnum* InEnu
 					PyModule = PyImport_AddModule(TCHAR_TO_UTF8(*PyModuleName));
 
 					Py_INCREF(&GeneratedWrappedType->PyType);
-					PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType);
+					if (PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType) != 0)
+					{
+						Py_DECREF(&GeneratedWrappedType->PyType);
+						PyUtil::LogPythonError();
+					}
 				}
 			}
 			RegisterWrappedEnumType(TypeRegistryName, &GeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
@@ -2772,7 +2792,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedEnumType(const UEnum* InEnu
 							check(PyModule);
 
 							Py_INCREF(&DeprecatedGeneratedWrappedType->PyType);
-							PyModule_AddObject(PyModule, DeprecatedGeneratedWrappedType->PyType.tp_name, (PyObject*)&DeprecatedGeneratedWrappedType->PyType);
+							if (PyModule_AddObject(PyModule, DeprecatedGeneratedWrappedType->PyType.tp_name, (PyObject*)&DeprecatedGeneratedWrappedType->PyType) != 0)
+							{
+								Py_DECREF(&DeprecatedGeneratedWrappedType->PyType);
+								PyUtil::LogPythonError();
+							}
 						}
 					}
 					RegisterWrappedEnumType(DeprecatedTypeRegistryName, &DeprecatedGeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
@@ -2996,7 +3020,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 				PyObject* PyModule = PyImport_AddModule(TCHAR_TO_UTF8(*PyModuleName));
 
 				Py_INCREF(&GeneratedWrappedType->PyType);
-				PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType);
+				if (PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType) != 0)
+				{
+					Py_DECREF(&GeneratedWrappedType->PyType);
+					PyUtil::LogPythonError();
+				}
 			}
 		}
 		RegisterWrappedDelegateType(TypeRegistryName, &GeneratedWrappedType->PyType);

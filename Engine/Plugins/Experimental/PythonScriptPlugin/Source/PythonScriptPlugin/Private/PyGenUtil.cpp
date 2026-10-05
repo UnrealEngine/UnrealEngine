@@ -193,7 +193,11 @@ bool& FMultithreadedGenerationContext::GetMultithreadedGenerationRef()
 void FNativePythonModule::AddType(PyTypeObject* InType)
 {
 	Py_INCREF(InType);
-	PyModule_AddObject(PyModule, InType->tp_name, (PyObject*)InType);
+	if (PyModule_AddObject(PyModule, InType->tp_name, (PyObject*)InType) != 0)
+	{
+		Py_DECREF(InType);
+		PyUtil::LogPythonError();
+	}
 	PyModuleTypes.Add(InType);
 }
 
