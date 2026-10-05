@@ -1533,6 +1533,16 @@ TSharedRef<ISequencerSection> FCommonAnimationTrackEditor::MakeSectionInterface(
 
 bool FCommonAnimationTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid)
 {
+	// FSequencer::OnHandleAssetDropped asserts if more than one track editor consumes a dropped asset.
+	// FSkeletalAnimationTrackEditor and FAnimationMixerTrackEditor share this implementation and are both
+	// registered, so the skeletal editor stands down whenever the mixer is available. This matches the
+	// precedence the two already declare through IMovieSceneAnimMixerItemMenuProvider (mixer 0, skeletal 250).
+	if (GetTrackClass() == UMovieSceneSkeletalAnimationTrack::StaticClass()
+		&& FModuleManager::Get().IsModuleLoaded("MovieSceneAnimMixerEditor"))
+	{
+		return false;
+	}
+
 	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
 
 	if (Asset->IsA<UAnimSequenceBase>() && SequencerPtr.IsValid())
