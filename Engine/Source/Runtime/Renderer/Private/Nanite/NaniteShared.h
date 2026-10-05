@@ -297,9 +297,6 @@ public:
 	int32 PickingBufferNumPending = 0;
 	TArray<TUniquePtr<FRHIGPUBufferReadback>> PickingBuffers;
 
-	TRefCountPtr<FRDGPooledBuffer>	CandidateNodesBuffer;
-	TRefCountPtr<FRDGPooledBuffer>	ClusterBatchesBuffer;
-
 	uint32 NumShadingGroups = 0;
 
 public:
@@ -309,12 +306,13 @@ public:
 	void Update(FRDGBuilder& GraphBuilder); // Called once per frame before any Nanite rendering has occurred.
 
 	static uint32 GetMaxCandidateClusters();
-	static uint32 GetMaxClusterBatches();
 	static uint32 GetMaxVisibleClusters();
 	static uint32 GetMaxNodes();
 	static uint32 GetMaxCandidatePatches();
 	static uint32 GetMaxVisiblePatches();
 	static uint32 GetMaxVisibleAssemblyParts();
+
+	static uint32 GetNodeCullAdaptiveFanoutGroupBudget();
 
 	static float GetCurveSubdivisionThreshold();
 	static uint32 GetCurveSubdivisionMaxSegments();

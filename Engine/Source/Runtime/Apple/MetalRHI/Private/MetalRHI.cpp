@@ -544,13 +544,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		GRHIPersistentThreadGroupCount = 1024;
 	
 		bSupportsPointLights = true;
-		
-		// Disable persistent threads on Apple Silicon (as it doesn't support forward progress guarantee).
-		IConsoleVariable* NanitePersistentThreadCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.PersistentThreadsCulling"));
-		if (NanitePersistentThreadCVar != nullptr && NanitePersistentThreadCVar->GetInt() == 1)
-		{
-			NanitePersistentThreadCVar->Set(0);
-		}
 	}
 	else
 	{

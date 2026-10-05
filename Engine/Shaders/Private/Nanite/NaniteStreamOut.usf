@@ -10,9 +10,6 @@
 
 #if NANITE_HIERARCHY_TRAVERSAL
 
-#	define NANITE_HIERARCHY_TRAVERSAL_TYPE (CULLING_TYPE)
-#	define GROUP_NODE_SIZE 3
-
 #	include "NaniteHierarchyTraversal.ush"
 
 #endif
@@ -25,6 +22,7 @@
 #include "NaniteDataDecode.ush"
 #include "NaniteAttributeDecode.ush"
 #include "NaniteCulling.ush"
+#include "NaniteCullingQueue.ush"
 
 /*
 * 
@@ -233,21 +231,10 @@ FCandidateCluster LoadCandidateClusterRT(ByteAddressBuffer CandidateClusters, ui
 	return UnpackCandidateClusterRT(RawData);
 }
 
-void StorePackedCandidateClusterRT(RWByteAddressBuffer CandidateClusters, uint ClusterIndex, uint4 PackedCluster)
-{
-	CandidateClusters.Store3(ClusterIndex * GetCandidateClusterSizeRT(), PackedCluster.xyz);
-}
-
 void StoreCandidateClusterNoCheckRT(RWByteAddressBuffer CandidateClusters, uint ClusterIndex, FCandidateCluster CandidateCluster)
 {
 	uint4 RawData = PackCandidateClusterRT(ClusterIndex, CandidateCluster);
 	CandidateClusters.Store3(ClusterIndex * GetCandidateClusterSizeRT(), RawData.xyz);
-}
-
-void StoreCandidateClusterRT(RWByteAddressBuffer CandidateClusters, uint ClusterIndex, FCandidateCluster CandidateCluster)
-{
-	checkSlow(ClusterIndex < MaxCandidateClusters);
-	StoreCandidateClusterNoCheckRT(CandidateClusters, ClusterIndex, CandidateCluster);
 }
 
 uint4 LoadCandidateNodeDataRT(RWByteAddressBuffer InNodes, uint NodeIndex)
@@ -266,12 +253,6 @@ void StoreCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex, FCandidat
 {
 	checkSlow(NodeIndex < MaxNodes);
 	StoreCandidateNodeDataRT(InNodes, NodeIndex, PackCandidateNodeRT(Node));
-}
-
-void ClearCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex)
-{
-	checkSlow(NodeIndex < MaxNodes);
-	StoreCandidateNodeDataRT(InNodes, NodeIndex, 0xFFFFFFFFu);
 }
 
 bool IsAssemblyPartCluster(FCandidateCluster CandidateCluster)
@@ -430,9 +411,9 @@ struct FNaniteTraversalStreamOutCallback
 
 	uint HierarchyAssemblyTransformIndex;
 
-	void Init(uint InChildIndex, uint InLocalNodeIndex, uint GroupNodeFetchIndex)
+	void Init(uint NodeIndex)
 	{
-		const uint4 NodeData = GetGroupNodeData(GroupNodeFetchIndex);
+		const uint4 NodeData = LoadCandidateNodeDataRT(Nodes, NodeIndex);
 
 		CandidateNode = UnpackCandidateNodeRT(NodeData);
 
@@ -441,9 +422,9 @@ struct FNaniteTraversalStreamOutCallback
 		HierarchyAssemblyTransformIndex = CandidateNode.HierarchyAssemblyTransformIndex;
 	}
 
-	uint GetHierarchyNodeOffset()
+	uint GetHierarchyBaseOffset()
 	{
-		return ::GetHierarchyNodeOffset(PrimitiveData.NaniteHierarchyOffset, CandidateNode.NodeIndex);
+		return PrimitiveData.NaniteHierarchyOffset;
 	}
 
 	bool ShouldVisitChild(FHierarchyNodeSlice HierarchyNodeSlice, bool bInVisible)
@@ -476,14 +457,8 @@ struct FNaniteTraversalStreamOutCallback
 		return bShouldVisitChild;
 	}
 
-	void OnPreProcessNodeBatch(uint GroupIndex)
+	void RequestNodeStreaming(FHierarchyNodeSlice HierarchyNodeSlice)
 	{
-		// Nothing to do
-	}
-
-	void OnPostNodeVisit(FHierarchyNodeSlice HierarchyNodeSlice)
-	{
-		// Nothing to do
 	}
 
 	void StoreChildNode(uint StoreIndex, FHierarchyNodeSlice HierarchyNodeSlice)
@@ -497,7 +472,7 @@ struct FNaniteTraversalStreamOutCallback
 		StoreCandidateNodeRT(Nodes, StoreIndex, Node);
 	}
 
-	void StoreCluster(uint StoreIndex, FHierarchyNodeSlice HierarchyNodeSlice, uint ClusterIndex)
+	void StoreCandidateRangeRecord(uint RecordIndex, FHierarchyNodeSlice HierarchyNodeSlice, uint ClusterIndex)
 	{
 		FCandidateCluster CandidateCluster;
 		CandidateCluster.PrimitiveId = CandidateNode.PrimitiveId;
@@ -506,57 +481,15 @@ struct FNaniteTraversalStreamOutCallback
 		CandidateCluster.ClusterIndex = ClusterIndex;
 		CandidateCluster.HierarchyAssemblyTransformIndex = HierarchyAssemblyTransformIndex;
 
-		StoreCandidateClusterNoCheckRT(CandidateClusters, StoreIndex, CandidateCluster);	//TODO: NoCheck to fix issue compilation issue with FXC
+		StoreCandidateClusterNoCheckRT(CandidateClusters, RecordIndex, CandidateCluster);	//TODO: NoCheck to fix issue compilation issue with FXC
 	}
 
-	uint4 LoadPackedCluster(uint CandidateIndex)
+	void ProcessCandidate(uint RecordIndex, uint ClusterOffset)
 	{
-		checkSlow(CandidateIndex < MaxCandidateClusters);
-		return uint4(CandidateClusters.Load3(CandidateIndex * GetCandidateClusterSizeRT()), 0u);
-	}
-
-	bool IsNodeDataReady(uint4 RawData)
-	{
-		return RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu && RawData.z != 0xFFFFFFFFu;
-	}
-
-	bool LoadCandidateNodeDataToGroup(uint NodeIndex, uint GroupIndex, bool bCheckIfReady = true)
-	{
-		uint4 NodeData = LoadCandidateNodeDataRT(Nodes, NodeIndex);
-
-		bool bNodeReady = IsNodeDataReady(NodeData);
-		if (!bCheckIfReady || bNodeReady)
-		{
-			SetGroupNodeData(GroupIndex, NodeData);
-		}
-
-		return bNodeReady;
-	}
-
-	void ClearCandidateNodeData(uint NodeIndex)
-	{
-		ClearCandidateNodeRT(Nodes, NodeIndex);
-	}
-
-	void AddToClusterBatch(uint BatchIndex, uint Num)
-	{
-		check(false);
-	}
-
-	void ClearClusterBatch(uint BatchIndex)
-	{
-		check(false);
-	}
-
-	uint LoadClusterBatch(uint BatchIndex)
-	{
-		check(false);
-		return 0;
-	}
-
-	void ProcessCluster(uint4 PackedCluster)
-	{
+		checkSlow(RecordIndex < MaxCandidateClusters);
+		const uint4 PackedCluster = uint4(CandidateClusters.Load3(RecordIndex * GetCandidateClusterSizeRT()), 0u);
 		FCandidateCluster CandidateCluster = UnpackCandidateClusterRT(PackedCluster);
+		CandidateCluster.ClusterIndex += ClusterOffset;
 
 		FCluster Cluster = GetCluster(CandidateCluster.PageIndex, CandidateCluster.ClusterIndex);
 
@@ -583,7 +516,7 @@ struct FNaniteTraversalStreamOutCallback
 #if NANITE_STREAM_OUT_CACHE_CLUSTERS
 			uint OutputClusterIndex = 0;
 			WaveInterlockedAddScalar_(OutputClustersStateRW[0], 1, OutputClusterIndex);
-			StorePackedCandidateClusterRT(OutputClustersRW, OutputClusterIndex, PackedCluster);
+			StoreCandidateClusterNoCheckRT(OutputClustersRW, OutputClusterIndex, CandidateCluster);
 
 			const uint MeshClusterCountIndex = GetMeshClusterCountIndex(MeshDataOffset);
 			InterlockedAdd(MeshDataBuffer[MeshClusterCountIndex], 1);
@@ -608,13 +541,13 @@ struct FNaniteTraversalStreamOutCallback
 	}
 };
 
-[numthreads(NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE, 1, 1)]
+[numthreads(NANITE_CULLING_GROUP_SIZE, 1, 1)]
 void NaniteStreamOutTraversalCS(uint GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
 #if CULLING_TYPE == NANITE_CULLING_TYPE_NODES
-	NodeCull<FNaniteTraversalStreamOutCallback>(GroupID, GroupIndex, 0);
+	NodeCull<FNaniteTraversalStreamOutCallback>(GroupID, GroupIndex);
 #elif CULLING_TYPE == NANITE_CULLING_TYPE_CLUSTERS
-	ClusterCull<FNaniteTraversalStreamOutCallback>(GroupID, GroupIndex, 0);
+	ClusterCull<FNaniteTraversalStreamOutCallback>(GroupID, GroupIndex);
 #endif
 }
 
@@ -667,7 +600,6 @@ bool AllocateRangesCommon(FNaniteStreamOutRequest RequestData)
 	}
 }
 
-RWStructuredBuffer<FQueueState> QueueState;
 RWByteAddressBuffer Nodes;
 
 [numthreads(64, 1, 1)]
@@ -687,9 +619,11 @@ void InitQueue(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		}
 #endif
 
-		uint NodeOffset = 0;
-		WaveInterlockedAddScalar_(QueueState[0].PassState[0].NodeWriteOffset, 1, NodeOffset);
-		WaveInterlockedAddScalar(QueueState[0].PassState[0].NodeCount, 1);
+		uint NodeOffset;
+		if (!AllocateCandidateNode<0u, 0u>(NodeOffset))
+		{
+			return;
+		}
 
 		{
 			FCandidateNodeRT Node;

@@ -3551,7 +3551,6 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	const FMinimalSceneTextures& SceneTextures,
 	const TConstArrayView<FViewInfo> &Views)
 {
-	RDG_LOW_LATENCY_HINT_SCOPE(GraphBuilder);
 	check(IsEnabled());
 
 	// TODO: Base this on instead if the other pass ran/early'd-out
@@ -5259,7 +5258,6 @@ IMPLEMENT_GLOBAL_SHADER(FVirtualSmBBuildHZBPerPageTopCS, "/Engine/Private/Virtua
 
 void FVirtualShadowMapArray::UpdateHZB(FRDGBuilder& GraphBuilder)
 {
-	RDG_LOW_LATENCY_HINT_SCOPE(GraphBuilder);
 	const FIntRect ViewRect(0, 0, GetPhysicalPoolSize().X, GetPhysicalPoolSize().Y);
 
 	// Gather up all physical pages that are allocated.

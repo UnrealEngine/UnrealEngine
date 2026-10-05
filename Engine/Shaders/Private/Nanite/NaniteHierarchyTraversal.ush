@@ -3,425 +3,230 @@
 #pragma once
 
 #include "NaniteDataDecode.ush"
+#include "NaniteCullingQueue.ush"
 #include "NaniteHierarchyTraversalCommon.ush"
+
+#include "NaniteCulling.ush"
+
+#ifndef CULLING_TYPE
+	#error "CULLING_TYPE must be defined."
+#endif
 
 #include "../Common.ush"
 #include "../WaveOpUtil.ush"
 #include "../ComputeShaderUtils.ush"
 
-#ifndef NANITE_HIERARCHY_TRAVERSAL_TYPE
-#	error "NANITE_HIERARCHY_TRAVERSAL_TYPE must be defined."
+// The simple class compiles out the features IsComplexNodeClass excludes. Class is per instance, so a subtree never changes class mid-traversal.
+#ifndef NANITE_CULLING_SIMPLE
+	#define NANITE_CULLING_SIMPLE 0
+#endif
+#define NANITE_CULLING_COMPLEX (!NANITE_CULLING_SIMPLE)
+
+#define NANITE_CULLING_CLASS_INDEX NANITE_CULLING_SIMPLE
+
+#ifndef NANITE_SIMPLE_CLUSTER_CULL_DISPATCH_SIZE
+	#define NANITE_SIMPLE_CLUSTER_CULL_DISPATCH_SIZE 64
+#endif
+#ifndef NANITE_COMPLEX_CLUSTER_CULL_DISPATCH_SIZE
+	#define NANITE_COMPLEX_CLUSTER_CULL_DISPATCH_SIZE 64
 #endif
 
-#ifndef CHECK_AND_TRIM_CLUSTER_COUNT
-#	define CHECK_AND_TRIM_CLUSTER_COUNT 0
+#ifndef NANITE_TRAVERSAL_OUTPUT_CLUSTERS
+	#define NANITE_TRAVERSAL_OUTPUT_CLUSTERS 1
 #endif
 
-#if GROUP_NODE_SIZE == 2
-
-groupshared uint2 GroupNodeData[NANITE_MAX_BVH_NODES_PER_GROUP];
-uint4 GetGroupNodeData(uint NodeIndex) { return uint4(GroupNodeData[NodeIndex], 0, 0); }
-void SetGroupNodeData(uint NodeIndex, uint4 Data) { GroupNodeData[NodeIndex] = Data.xy; }
-
-#elif GROUP_NODE_SIZE == 3
-
-groupshared uint3 GroupNodeData[NANITE_MAX_BVH_NODES_PER_GROUP];
-uint4 GetGroupNodeData(uint NodeIndex) { return uint4(GroupNodeData[NodeIndex], 0); }
-void SetGroupNodeData(uint NodeIndex, uint4 Data) { GroupNodeData[NodeIndex] = Data.xyz; }
-
-#elif GROUP_NODE_SIZE == 4
-
-groupshared uint4 GroupNodeData[NANITE_MAX_BVH_NODES_PER_GROUP];
-uint4 GetGroupNodeData(uint NodeIndex) { return GroupNodeData[NodeIndex]; }
-void SetGroupNodeData(uint NodeIndex, uint4 Data) { GroupNodeData[NodeIndex] = Data; }
-
+#if NANITE_CULLING_SIMPLE
+	#define NANITE_CLUSTER_CULL_DISPATCH_SIZE NANITE_SIMPLE_CLUSTER_CULL_DISPATCH_SIZE
 #else
-#	error "Unexpected Group Node Size."
+	#define NANITE_CLUSTER_CULL_DISPATCH_SIZE NANITE_COMPLEX_CLUSTER_CULL_DISPATCH_SIZE
 #endif
 
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS
-RWCoherentStructuredBuffer(FQueueState)	QueueState;
+#if CULLING_TYPE == NANITE_CULLING_TYPE_NODES
+	#define NANITE_CULLING_GROUP_SIZE NANITE_NODE_CULLING_GROUP_SIZE
+#elif CULLING_TYPE == NANITE_CULLING_TYPE_CLUSTERS
+	#define NANITE_CULLING_GROUP_SIZE NANITE_CLUSTER_CULL_DISPATCH_SIZE
 #else
-RWStructuredBuffer<FQueueState>	QueueState;
+	#error "Unsupported CULLING_TYPE"
 #endif
 
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_NODES
-Buffer<uint>					CurrentNodeIndirectArgs;
-RWBuffer<uint>					NextNodeIndirectArgs;
+ByteAddressBuffer				CurrentNodeIndirectArgs;
+RWByteAddressBuffer				NextNodeIndirectArgs;
+RWByteAddressBuffer				OutClusterCullArgs;
 uint							NodeLevel;
-#endif
 
-groupshared uint	GroupNumCandidateNodes;
-groupshared uint	GroupCandidateNodesOffset;
-
-groupshared int		GroupNodeCount;
-groupshared uint	GroupNodeBatchStartIndex;
-groupshared uint	GroupNodeMask;
-
-groupshared uint	GroupClusterBatchStartIndex;
-groupshared uint	GroupClusterBatchReadySize;
-
-// Need manually strip unused template functions here due to a compiler issue: https://github.com/microsoft/DirectXShaderCompiler/issues/4649
-
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS || NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_NODES
+void UpdateClusterCullArgs(uint ClusterEnd)
+{
+	if (WaveIsFirstLane())
+	{
+		InterlockedMaxArg(OutClusterCullArgs, NANITE_CULLING_CLASS_INDEX * 4u,
+			(ClusterEnd + NANITE_CLUSTER_CULL_DISPATCH_SIZE - 1u) / NANITE_CLUSTER_CULL_DISPATCH_SIZE);
+	}
+}
 
 template<typename FNaniteTraversalCallback>
-void ProcessNodeBatch(uint BatchSize, uint GroupIndex, uint QueueStateIndex)
+void NodeCull(uint GroupID, uint GroupIndex)
 {
-	const uint LocalNodeIndex = (GroupIndex >> NANITE_MAX_BVH_NODE_FANOUT_BITS);
-	const uint ChildIndex = GroupIndex & NANITE_MAX_BVH_NODE_FANOUT_MASK;
-	const uint FetchIndex = min(LocalNodeIndex, BatchSize - 1);
+	const uint CurrentArgOffset			= NANITE_NODE_CULLING_ARG_OFFSET(NANITE_CULLING_CLASS_INDEX, NodeLevel);
+	const uint NumNodes					= LoadArg(CurrentNodeIndirectArgs, CurrentArgOffset + 3u);
+	const uint LevelStartIndex			= LoadArg(CurrentNodeIndirectArgs, CurrentArgOffset + 4u);
+	const uint LevelEndIndex			= min(LevelStartIndex + NumNodes, MaxNodes);
 
-	FNaniteTraversalCallback TraversalCallback;
-	TraversalCallback.Init(ChildIndex, LocalNodeIndex, FetchIndex);
-
-	const FHierarchyNodeSlice HierarchyNodeSlice = GetHierarchyNodeSlice(TraversalCallback.GetHierarchyNodeOffset(), ChildIndex);
-
-	bool bVisible = HierarchyNodeSlice.bEnabled;
-	bool bLoaded = HierarchyNodeSlice.bLoaded;
-
-	if (LocalNodeIndex >= BatchSize)
+	if (GroupID == 0u && GroupIndex == 0u)
 	{
-		bVisible = false;
+		StoreArg(NextNodeIndirectArgs, NANITE_NODE_CULLING_ARG_OFFSET(NANITE_CULLING_CLASS_INDEX, NodeLevel + 1u) + 4u, LevelEndIndex);
 	}
 
-	bVisible = TraversalCallback.ShouldVisitChild(HierarchyNodeSlice, bVisible);
+	const FNodeCullSplit Split			= GetNodeCullSplit(NumNodes);
+	const uint BaseDepth				= Split.BaseDepth;
+	const uint UpgradedGroups			= Split.UpgradedGroups;
+	const uint Depth					= (GroupID < UpgradedGroups) ? (BaseDepth + 1u) : BaseDepth;
+	const uint LaneBits					= NANITE_MAX_BVH_NODE_FANOUT_BITS * Depth;
+	const uint LocalNode				= GroupIndex >> LaneBits;
 
-	uint CandidateNodesOffset = 0;
+	const uint BaseNodesPerGroup		= uint(NANITE_NODE_CULLING_GROUP_SIZE) >> (NANITE_MAX_BVH_NODE_FANOUT_BITS * BaseDepth);
+	const uint UpgradedNodesPerGroup	= BaseNodesPerGroup >> NANITE_MAX_BVH_NODE_FANOUT_BITS;
+	const uint GroupNodeOffset			= GroupID * BaseNodesPerGroup - min(GroupID, UpgradedGroups) * (BaseNodesPerGroup - UpgradedNodesPerGroup);
+	const uint RootIndex				= LevelStartIndex + GroupNodeOffset + LocalNode;
+	const bool bNodeValid				= RootIndex < LevelEndIndex;
+	const uint NodeStreamIndex			= min(RootIndex, LevelEndIndex - 1u);
 
-	const bool bOutputChild = bVisible && bLoaded;
+	FNaniteTraversalCallback TraversalCallback;
+	TraversalCallback.Init(MapNodeStreamIndex<NANITE_CULLING_CLASS_INDEX>(NodeStreamIndex));
+
+	const uint HierarchyOffset			= TraversalCallback.GetHierarchyBaseOffset();
+	const uint InitialBelowBits 		= NANITE_MAX_BVH_NODE_FANOUT_BITS * (Depth - 1u);
+
+	uint ParentRef						= TraversalCallback.CandidateNode.NodeIndex;
+	uint ParentOffset					= GetHierarchyNodeOffset(HierarchyOffset, ParentRef);
+	uint ChildIndex						= (GroupIndex >> InitialBelowBits) & NANITE_MAX_BVH_NODE_FANOUT_MASK;
+	bool bFrontierValid 				= bNodeValid;
+
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+	bFrontierValid = bFrontierValid && (TraversalCallback.CandidateNode.EnabledBitmask & (1u << ChildIndex)) != 0u;
+#endif
+
+	bool bWalking = bFrontierValid;		// Keep the unrolled walk predicated. Divergent breaks regress codegen.
+
 	BRANCH
-	if (bOutputChild && !HierarchyNodeSlice.bLeaf)
+	if (Depth > 1u)
 	{
-		WaveInterlockedAddScalar_(GroupNumCandidateNodes, 1, CandidateNodesOffset);
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	if (GroupIndex == 0)
-	{
-		InterlockedAdd(QueueState[0].PassState[QueueStateIndex].NodeWriteOffset, GroupNumCandidateNodes, GroupCandidateNodesOffset);
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS
-		InterlockedAdd(QueueState[0].PassState[QueueStateIndex].NodeCount, (int)GroupNumCandidateNodes);	// NodeCount needs to be conservative, so child count is added before the actual children.
-#else
-		uint NumNodes = 0;
-		InterlockedAdd(NextNodeIndirectArgs[(NodeLevel + 1) * NANITE_NODE_CULLING_ARG_COUNT + 3], GroupNumCandidateNodes, NumNodes);
-		NumNodes += GroupNumCandidateNodes;
-		const uint NumGroups = (NumNodes + NANITE_MAX_BVH_NODES_PER_GROUP - 1) / NANITE_MAX_BVH_NODES_PER_GROUP;
-		InterlockedMax(NextNodeIndirectArgs[(NodeLevel + 1) * NANITE_NODE_CULLING_ARG_COUNT + 0], NumGroups);
-#endif
-	}
-
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS
-	AllMemoryBarrierWithGroupSync();
-#else
-	GroupMemoryBarrierWithGroupSync();
-#endif
-	
-	// GPU might not be filled, so latency is important here. Kick new jobs as soon as possible.
-	if (bOutputChild && !HierarchyNodeSlice.bLeaf)
-	{
-		CandidateNodesOffset += GroupCandidateNodesOffset;
-
-		if (CandidateNodesOffset < MaxNodes)
+		UNROLL
+		for (uint AncestorLevel = 0u; AncestorLevel < NANITE_NODE_MAX_LEVELS_PER_DISPATCH - 1u; AncestorLevel++)
 		{
-			TraversalCallback.StoreChildNode(CandidateNodesOffset, HierarchyNodeSlice);
-		}
-	}
-
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS
-	DeviceMemoryBarrierWithGroupSync();
-#endif
-	
-	// Continue with remaining independent work
-	if (bOutputChild && HierarchyNodeSlice.bLeaf)
-	{
-		uint NumClusters = HierarchyNodeSlice.NumChildren;
-
-#if CHECK_AND_TRIM_CLUSTER_COUNT
-		uint ClusterIndex = 0;
-		WaveInterlockedAdd_(QueueState[0].TotalClusters, NumClusters, ClusterIndex);
-
-		// Trim any clusters above MaxCandidateClusters
-		const uint ClusterIndexEnd = min(ClusterIndex + NumClusters, MaxCandidateClusters);
-		NumClusters = (uint)max((int)ClusterIndexEnd - (int)ClusterIndex, 0);
-#endif
-
-		uint CandidateClustersOffset = 0;
-		WaveInterlockedAdd_(QueueState[0].PassState[QueueStateIndex].ClusterWriteOffset, NumClusters, CandidateClustersOffset);
-
-		const uint BaseClusterIndex = HierarchyNodeSlice.ChildStartReference & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
-		const uint StartIndex = CandidateClustersOffset;
-		const uint EndIndex = min(CandidateClustersOffset + NumClusters, MaxCandidateClusters);
-
-		for (uint Index = StartIndex; Index < EndIndex; Index++)
-		{
-			TraversalCallback.StoreCluster(Index, HierarchyNodeSlice, BaseClusterIndex + (Index - StartIndex));
-		}
-
-
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS
-		DeviceMemoryBarrier();
-
-		// Once the cluster indices have been committed to memory, we can update the cluster counters of the overlapping cluster batches.
-		for (uint Index = StartIndex; Index < EndIndex;)
-		{
-			const uint BatchIndex = Index / NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE;
-			const uint NextIndex = (Index & ~(NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE - 1u)) + NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE;
-			const uint MaxIndex = min(NextIndex, EndIndex);
-			const uint Num = MaxIndex - Index;
-			TraversalCallback.AddToClusterBatch(BatchIndex, Num);
-			Index = NextIndex;
-		}
-#endif
-	}
-
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS
-	DeviceMemoryBarrierWithGroupSync();
-	if (GroupIndex == 0)
-	{
-		// Done writing clusters/nodes for current pass. Subtract us from NodeCount.
-		InterlockedAdd(QueueState[0].PassState[QueueStateIndex].NodeCount, -(int)BatchSize);
-	}
-#endif
-
-	TraversalCallback.OnPostNodeVisit(HierarchyNodeSlice);
-}
-
-#endif
-
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS || NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_CLUSTERS
-
-template<typename FNaniteTraversalCallback>
-void ProcessClusterBatch(uint BatchStartIndex, uint BatchSize, uint GroupIndex)
-{
-	FNaniteTraversalCallback TraversalCallback;
-
-	if (GroupIndex < BatchSize)
-	{
-		const uint CandidateIndex = BatchStartIndex * NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE + GroupIndex;
-		const uint4 PackedCluster = TraversalCallback.LoadPackedCluster(CandidateIndex);
-
-		TraversalCallback.ProcessCluster(PackedCluster);
-	}
-
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS
-	// Clear batch so the buffer is cleared for next pass.
-	TraversalCallback.ClearClusterBatch(BatchStartIndex);
-#endif
-}
-
-#endif
-
-// Persistent threads culling shader
-// This shader is responsible for the recursive culling and traversal of the per-mesh cluster hierarchies.
-// It is also responsible for culling the triangle clusters found during this traversal and producing
-// lists of visible clusters for rasterization. Clusters are binned for SW or HW rasterization based on
-// screen-projected size.
-
-// Mapping tree-culling to the GPU is awkward as the number of leaf nodes that need to be accepted
-// is dynamic and can be anywhere from none to hundreds of thousands. Mapping threads 1:1 to trees can result in
-// extremely long serial processing that severely underutilizes the GPU. Conversely, mapping threads 1:1 to
-// leaf nodes can end up leaving most threads idle.
-
-// What we really need is the ability to dynamically spawn threads for children as they are determined
-// to be visible during the traversal. This is unfortunately not possible (yet), so instead we use
-// persistent threads. We spawn just enough worker threads to fill the GPU, keep them running and manually
-// distribute work to them.
-
-// For this we use a simple MPMC job queue. Instead of spawning new threads, new jobs are added to the queue
-// to be consumed by workers. Initially the queue is populated with work generated by preceding shader passes.
-// When the persistent shader is running, its workers will continuously consuming items from the queue, but also
-// produce new items.
-
-// When BVH nodes are processed they will append work items to the queue for each of the visible children.
-// Clusters are only consumed and will never generate new work. The workers keep running until the queue is empty.
-// At that point the trees have been recursively traversed and all the relevant clusters have been processed.
-
-// A given node can't be processed before all of its ancestors have been processed. This forms a dependency chain
-// of jobs that can be as long as the height of the tree. Especially for small or moderately-sized scenes, the total
-// latency from these dependent jobs can end up determining the total BVH processing time, leaving the GPU underutilized.
-// This issue is one of the main motivations for handling the cluster culling in the same shader.
-// Workers always favor node processing to make progress on the critical path, but when no nodes are available
-// they process clusters while waiting, instead of going idle.
-
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS
-
-template<typename FNaniteTraversalCallback>
-void PersistentNodeAndClusterCull(uint GroupIndex, uint QueueStateIndex)
-{
-	FNaniteTraversalCallback TraversalCallback;
-
-	bool bProcessNodes			= true;						// Should we still try to consume nodes?
-	uint NodeBatchReadyOffset	= NANITE_MAX_BVH_NODES_PER_GROUP;
-	uint NodeBatchStartIndex	= 0;
-	uint ClusterBatchStartIndex = 0xFFFFFFFFu;
-	
-	while(true)
-	{
-		GroupMemoryBarrierWithGroupSync();	// Make sure we are done reading from group shared
-		if (GroupIndex == 0)
-		{
-			GroupNumCandidateNodes	= 0;
-			GroupNodeMask			= 0;
-		}
-
-		TraversalCallback.OnPreProcessNodeBatch(GroupIndex);
-		
-		GroupMemoryBarrierWithGroupSync();
-
-		uint NodeReadyMask = 0;
-		if (bProcessNodes)	// Try grabbing and processing nodes if they could be available.
-		{
-			if (NodeBatchReadyOffset == NANITE_MAX_BVH_NODES_PER_GROUP)
+			BRANCH
+			if (bWalking && AncestorLevel + 1u < Depth)
 			{
-				// No more data in current batch. Grab a new batch.
-				if (GroupIndex == 0)
+				const uint BelowBits = NANITE_MAX_BVH_NODE_FANOUT_BITS * (Depth - 1u - AncestorLevel);
+				const FHierarchyNodeSlice Slice = GetHierarchyNodeSlice(ParentOffset, ChildIndex);
+
+				// Stop at the transition; the next dispatch can continue descending with its carried assembly state.
+				const bool bStopDescent = NANITE_CULLING_COMPLEX && IsValidHierarchyAssemblyTransformIndex(Slice.AssemblyTransformIndex);
+
+				if (!Slice.bLoaded || Slice.bLeaf || bStopDescent)
 				{
-					InterlockedAdd(QueueState[0].PassState[QueueStateIndex].NodeReadOffset, NANITE_MAX_BVH_NODES_PER_GROUP, GroupNodeBatchStartIndex);
+					bWalking = false;
+					bFrontierValid = (GroupIndex & ((1u << BelowBits) - 1u)) == 0u;
 				}
-				GroupMemoryBarrierWithGroupSync();
-
-				NodeBatchReadyOffset = 0;
-				NodeBatchStartIndex = GroupNodeBatchStartIndex;
-				if (NodeBatchStartIndex >= MaxNodes)
+				else
 				{
-					// The node range is out of bounds and so will any future range be.
-					bProcessNodes = false;
-					continue;
-				}	
-			}
+					// LOD bounds and errors are monotonic by construction. Defer their test to the frontier. Following loaded internal nodes has no external side effects.
+					ParentRef = Slice.ChildStartReference;
+					ParentOffset = GetHierarchyNodeOffset(HierarchyOffset, ParentRef);
+					ChildIndex = (GroupIndex >> (BelowBits - NANITE_MAX_BVH_NODE_FANOUT_BITS)) & NANITE_MAX_BVH_NODE_FANOUT_MASK;
 
-			// Check which nodes in the range have been completely written and are ready for processing.
-			const uint NodeIndex = NodeBatchStartIndex + NodeBatchReadyOffset + GroupIndex;
-			bool bNodeReady = (NodeBatchReadyOffset + GroupIndex < NANITE_MAX_BVH_NODES_PER_GROUP);
-			if (bNodeReady)
-			{
-				bNodeReady = TraversalCallback.LoadCandidateNodeDataToGroup(NodeIndex, GroupIndex);
-			}
-
-			if (bNodeReady)
-			{
-				InterlockedOr(GroupNodeMask, 1u << GroupIndex);
-			}
-			AllMemoryBarrierWithGroupSync();
-			NodeReadyMask = GroupNodeMask;
-
-			// Process nodes if at least the first one is ready.
-			if (NodeReadyMask & 1u)
-			{
-				uint BatchSize = firstbitlow(~NodeReadyMask);
-				ProcessNodeBatch<FNaniteTraversalCallback>(BatchSize, GroupIndex, QueueStateIndex);
-				if (GroupIndex < BatchSize)
-				{
-					// Clear processed element so we leave the buffer cleared for next pass.
-					TraversalCallback.ClearCandidateNodeData(NodeIndex);
+				#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+					TraversalCallback.CandidateNode.Flags |= NANITE_CULLING_FLAG_TEST_LOD;
+				#endif
 				}
-
-				NodeBatchReadyOffset += BatchSize;
-				continue;
 			}
 		}
+	}
 
-		// No nodes were ready. Process clusters instead.
+	BRANCH
+	if (bFrontierValid)
+	{
+		const FHierarchyNodeSlice FrontierSlice = GetHierarchyNodeSlice(ParentOffset, ChildIndex);
 
-		// Grab a range of clusters, if we don't already have one.
-		if (ClusterBatchStartIndex == 0xFFFFFFFFu)
+		const bool bOutput = TraversalCallback.ShouldVisitChild(FrontierSlice, FrontierSlice.bEnabled) && FrontierSlice.bLoaded;
+
+		TraversalCallback.RequestNodeStreaming(FrontierSlice);
+
+		BRANCH
+#if NANITE_TRAVERSAL_OUTPUT_CLUSTERS
+		if (bOutput && FrontierSlice.bLeaf && MaxCandidateClusters != 0u)
 		{
-			if (GroupIndex == 0)
+			uint CandidateRecordIndex;
+			uint ClusterStreamEnd;
+			uint StoredClusterCount;
+			if (AllocateCandidateClusterRange<NANITE_PASS_INDEX, NANITE_CULLING_CLASS_INDEX>(
+				FrontierSlice.NumChildren,
+				CandidateRecordIndex,
+				ClusterStreamEnd,
+				StoredClusterCount))
 			{
-				InterlockedAdd(QueueState[0].PassState[QueueStateIndex].ClusterBatchReadOffset, 1, GroupClusterBatchStartIndex);
+				UpdateClusterCullArgs(ClusterStreamEnd);
+
+				const uint BaseClusterIndex = FrontierSlice.ChildStartReference & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+			#if NANITE_CANDIDATE_RANGE_RECORDS
+				TraversalCallback.StoreCandidateRangeRecord(CandidateRecordIndex, FrontierSlice, BaseClusterIndex);
+			#else
+				LOOP
+				for (uint ClusterOffset = 0u; ClusterOffset < StoredClusterCount; ClusterOffset++)
+				{
+					const uint RecordIndex = NANITE_CULLING_CLASS_INDEX != 0u ? CandidateRecordIndex - ClusterOffset : CandidateRecordIndex + ClusterOffset;
+					TraversalCallback.StoreCandidateRangeRecord(RecordIndex, FrontierSlice, BaseClusterIndex + ClusterOffset);
+				}
+			#endif
 			}
-			GroupMemoryBarrierWithGroupSync();
-			ClusterBatchStartIndex = GroupClusterBatchStartIndex;
 		}
-
-		if (!bProcessNodes && GroupClusterBatchStartIndex >= GetMaxClusterBatches())
-			break;	// Has to be break instead of return to make FXC happy.
-
-		if (GroupIndex == 0)
-		{
-			GroupNodeCount = QueueState[0].PassState[QueueStateIndex].NodeCount;
-			GroupClusterBatchReadySize = TraversalCallback.LoadClusterBatch(ClusterBatchStartIndex);
-		}
-		GroupMemoryBarrierWithGroupSync();
-
-		uint ClusterBatchReadySize = GroupClusterBatchReadySize;
-		if (!bProcessNodes && ClusterBatchReadySize == 0)	// No more clusters to process and no nodes are available to 
-			break;	// Has to be break instead of return to make FXC happy.
-
-		if ((bProcessNodes && ClusterBatchReadySize == NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE) || (!bProcessNodes && ClusterBatchReadySize > 0))
-		{
-			ProcessClusterBatch<FNaniteTraversalCallback>(ClusterBatchStartIndex, ClusterBatchReadySize, GroupIndex);
-			ClusterBatchStartIndex = 0xFFFFFFFFu;
-		}
-
-		if (bProcessNodes && GroupNodeCount == 0)
-		{
-			bProcessNodes = false;
-		}
-	}
-}
-
+		else
 #endif
-
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_NODES
-
-groupshared uint GroupReadOffset;
-template<typename FNaniteTraversalCallback>
-void NodeCull(uint GroupID, uint GroupIndex, uint QueueStateIndex)
-{
-
-	const uint NumNodes				= CurrentNodeIndirectArgs[NodeLevel * NANITE_NODE_CULLING_ARG_COUNT + 3];
-	const uint LevelStartIndex		= CurrentNodeIndirectArgs[NodeLevel * NANITE_NODE_CULLING_ARG_COUNT + 4];
-	const uint LevelEndIndex		= min(LevelStartIndex + NumNodes, MaxNodes);
-
-	const uint StartIndex			= LevelStartIndex + GroupID * NANITE_MAX_BVH_NODES_PER_GROUP;
-	const uint ClampedStartIndex	= min(StartIndex, LevelEndIndex);
-	const uint ClampedEndIndex		= min(StartIndex + NANITE_MAX_BVH_NODES_PER_GROUP, LevelEndIndex);
-
-	uint BatchSize					= ClampedEndIndex - ClampedStartIndex;
-
-	if (GroupIndex == 0)
-	{
-		GroupNumCandidateNodes = 0;
-
-		if (GroupID == 0)
+		if (bOutput && !FrontierSlice.bLeaf)
 		{
-			// First group updates start index for next level
-			NextNodeIndirectArgs[(NodeLevel + 1) * NANITE_NODE_CULLING_ARG_COUNT + 4] = LevelEndIndex;
+			uint CandidateNodeIndex;
+			uint NodeStreamEnd;
+			BRANCH
+			if (AllocateCandidateNode<NANITE_PASS_INDEX, NANITE_CULLING_CLASS_INDEX>(CandidateNodeIndex, NodeStreamEnd))
+			{
+				UpdateNodeCullArgs(NextNodeIndirectArgs, NANITE_CULLING_CLASS_INDEX, NodeLevel + 1u, NodeStreamEnd - LevelEndIndex);
+
+				TraversalCallback.StoreChildNode(CandidateNodeIndex, FrontierSlice);
+			}
 		}
 	}
-	
-	GroupMemoryBarrierWithGroupSync();
 
-	const uint NodeIndex = ClampedStartIndex + GroupIndex;
-
-	FNaniteTraversalCallback TraversalCallback;
-	TraversalCallback.OnPreProcessNodeBatch(GroupIndex);
-
-	if (GroupIndex < BatchSize)
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
+	const uint2 OccBallot = WaveActiveBallot(TraversalCallback.bOccluded).xy;
+	const bool bCoalesceChildren = bWalking;
+	uint OccludedMask = 0u;
+	if (bCoalesceChildren && ChildIndex == 0u)
 	{
-		TraversalCallback.LoadCandidateNodeDataToGroup(NodeIndex, GroupIndex, false);
+		const uint BallotLane = WaveGetLaneIndex();
+		OccludedMask = ((BallotLane < 32u ? OccBallot.x : OccBallot.y) >> (BallotLane & 31u)) & NANITE_BVH_NODE_ENABLE_MASK;
+	}
+	else if (!bCoalesceChildren && TraversalCallback.bOccluded)
+	{
+		OccludedMask = 1u << ChildIndex;
 	}
 
-	GroupMemoryBarrierWithGroupSync();
-	ProcessNodeBatch<FNaniteTraversalCallback>(BatchSize, GroupIndex, QueueStateIndex);
-}
-
+	if (OccludedMask != 0u)
+	{
+		TraversalCallback.EmitOccludedNode(ParentRef, OccludedMask);
+	}
 #endif
-
-#if NANITE_HIERARCHY_TRAVERSAL_TYPE == NANITE_CULLING_TYPE_CLUSTERS
+}
 
 template<typename FNaniteTraversalCallback>
-void ClusterCull(uint GroupID, uint GroupIndex, uint QueueStateIndex)
+void ClusterCull(uint GroupID, uint GroupIndex)
 {
-	const uint ClampedNumCandidateClusters = min(QueueState[0].PassState[QueueStateIndex].ClusterWriteOffset, MaxCandidateClusters);
-	const uint ClampedStartIndex = min(GroupID * NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE, ClampedNumCandidateClusters);
-	const uint ClampedEndIndex = min((GroupID + 1) * NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE, ClampedNumCandidateClusters);
+	const uint NumCandidateClusters = GetCandidateClusterCount<NANITE_PASS_INDEX, NANITE_CULLING_CLASS_INDEX>();
+	const uint CandidateIndex = GroupID * NANITE_CLUSTER_CULL_DISPATCH_SIZE + GroupIndex;
 
-	const uint BatchSize = ClampedEndIndex - ClampedStartIndex;
-	ProcessClusterBatch<FNaniteTraversalCallback>(GroupID, BatchSize, GroupIndex);
+	BRANCH
+	if (CandidateIndex < NumCandidateClusters)
+	{
+		FNaniteTraversalCallback TraversalCallback;
+		const FCandidateRecordRef Ref = ResolveCandidateRecord<NANITE_PASS_INDEX, NANITE_CULLING_CLASS_INDEX>(CandidateIndex);
+		TraversalCallback.ProcessCandidate(Ref.RecordIndex, Ref.ClusterOffset);
+	}
 }
-
-#endif

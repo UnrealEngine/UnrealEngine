@@ -11,7 +11,9 @@
 #include "../VirtualShadowMaps/VirtualShadowMapPageCacheCommon.ush"
 
 #include "NaniteCullingCommon.ush"
+#include "NaniteHierarchyTraversalCommon.ush"
 #include "NaniteCulling.ush"
+#include "NaniteCullingQueue.ush"
 #include "NaniteDataDecode.ush"
 #include "NaniteHZBCull.ush"
 #include "NaniteWritePixel.ush"
@@ -159,8 +161,8 @@ StructuredBuffer<uint>					InPrimitiveFilterBuffer;
 RWStructuredBuffer<FInstanceDraw>		OutOccludedInstances;
 RWBuffer<uint>							OutOccludedInstancesArgs;
 RWByteAddressBuffer						OutCandidateNodes;
-RWStructuredBuffer<FQueueState>			OutQueueState;
-
+RWByteAddressBuffer						OutNodeCullArgs;
+uint									CullingClassificationEnabled;
 #if DEBUG_FLAGS
 RWStructuredBuffer<FNaniteStats>		OutStatsBuffer;
 #endif
@@ -403,10 +405,33 @@ void InstanceCull(
 
 			if( Cull.bIsVisible && !Cull.bWasOccluded )
 			{
-				uint NodeOffset = 0;
-				uint QueueStateIndex = ( CULLING_PASS == CULLING_PASS_OCCLUSION_POST );
-				WaveInterlockedAddScalar_( OutQueueState[ 0 ].PassState[ QueueStateIndex ].NodeWriteOffset, 1, NodeOffset );
-				WaveInterlockedAddScalar(  OutQueueState[ 0 ].PassState[ QueueStateIndex ].NodeCount, 1 );
+				bool bComplexNode = true;
+				BRANCH
+				if (CullingClassificationEnabled != 0u)
+				{
+					bComplexNode = IsComplexNodeClass(PrimitiveData, InstanceData, Cull.bEnableWPO);
+				}
+
+				uint NodeOffset;
+				uint NodeStreamEnd;
+				bool bStore;
+				BRANCH
+				if (bComplexNode)
+				{
+					bStore = AllocateCandidateNode<NANITE_PASS_INDEX, 0u>(NodeOffset, NodeStreamEnd);
+					if (bStore)
+					{
+						UpdateNodeCullArgs(OutNodeCullArgs, 0u, 0u, NodeStreamEnd);
+					}
+				}
+				else
+				{
+					bStore = AllocateCandidateNode<NANITE_PASS_INDEX, 1u>(NodeOffset, NodeStreamEnd);
+					if (bStore)
+					{
+						UpdateNodeCullArgs(OutNodeCullArgs, 1u, 0u, NodeStreamEnd);
+					}
+				}
 
 #if DEBUG_FLAGS
 				if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u)
@@ -419,7 +444,7 @@ void InstanceCull(
 				}
 #endif
 
-				if(NodeOffset < MaxNodes)
+				if (bStore)
 				{
 					uint Flags = NANITE_CULLING_FLAG_TEST_LOD;
 					if (Cull.bFallbackRaster)
