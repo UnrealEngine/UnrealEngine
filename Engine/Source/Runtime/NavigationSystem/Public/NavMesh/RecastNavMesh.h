@@ -1130,6 +1130,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Query, config, meta = (ClampMin = "0.0"))
 	float VerticalDeviationFromGroundCompensation;
 
+	/** If greater than zero, maximum vertical distance allowed between a string pulled path segment and the navmesh polys it crosses. */
+	UPROPERTY(EditAnywhere, Category = Query, config)
+	float StraightPathDefaultHeightTolerance = -1.f;
+
 	/** broadcast for navmesh updates */
 	FOnNavMeshUpdate OnNavMeshUpdate;
 
@@ -1719,8 +1723,10 @@ public:
 	/** Check if poly is a custom link */
 	NAVIGATIONSYSTEM_API bool IsCustomLink(NavNodeRef PolyRef) const;
 
-	/** finds stringpulled path from given corridor */
+	UE_DEPRECATED(5.9, "Use version with HeightTolerance instead.")
 	NAVIGATIONSYSTEM_API bool FindStraightPath(const FVector& StartLoc, const FVector& EndLoc, const TArray<NavNodeRef>& PathCorridor, TArray<FNavPathPoint>& PathPoints, TArray<FNavLinkId>* CustomLinks = NULL) const;
+	/** finds string pulled path from given corridor */
+	NAVIGATIONSYSTEM_API bool FindStraightPath(const FVector& StartLoc, const FVector& EndLoc, const TArray<NavNodeRef>& PathCorridor, const FVector::FReal HeightTolerance, TArray<FNavPathPoint>& PathPoints, TArray<FNavLinkId>* CustomLinks = NULL) const;
 
 	/** Runs A* pathfinding on navmesh and collect data for every step */
 	NAVIGATIONSYSTEM_API int32 DebugPathfinding(const FPathFindingQuery& Query, TArray<FRecastDebugPathfindingData>& Steps);

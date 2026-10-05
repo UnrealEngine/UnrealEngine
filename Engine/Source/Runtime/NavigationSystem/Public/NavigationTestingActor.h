@@ -90,6 +90,11 @@ public:
 	 *	used to allow large deviation in short paths */
 	UPROPERTY(EditAnywhere, Category = Pathfinding, meta = (ClampMin = "0", UIMin = "0"))
 	float MinimumCostLimit;
+	
+	/** define the maximum vertical distance allowed between a string pulled path segment and the navmesh polys it crosses. 
+	 * Zero means height tolerance is not tested, while negative values will default to the navigation data tolerance. */
+	UPROPERTY(EditAnywhere, Category = Pathfinding)
+	float StringPullingHeightTolerance = -1.f;
 
 	/** Instead of regular pathfinding from source to target location do
 	 *	a 'backwards' search that searches from the source, but as if the allowed

@@ -3148,7 +3148,8 @@ ENavigationQueryResult::Type ARecastNavMesh::CalcPathLengthAndCost(const FVector
 			// LWC_TODO_AI: CostLimit should be FVector::FReal. Not until after 5.0!
 			constexpr FVector::FReal CostLimit = TNumericLimits<FVector::FReal>::Max();
 			constexpr bool bRequireNavigableEndLocation = true;
-			Result = RecastNavMeshImpl->FindPath(PathStart, PathEnd, CostLimit, bRequireNavigableEndLocation, Path.Get(), GetRightFilterRef(QueryFilter), QueryOwner);
+			constexpr FVector::FReal StringPullHeightTolerance = -1;
+			Result = RecastNavMeshImpl->FindPath(PathStart, PathEnd, CostLimit, bRequireNavigableEndLocation, StringPullHeightTolerance, Path.Get(), GetRightFilterRef(QueryFilter), QueryOwner);
 
 			if (Result == ENavigationQueryResult::Success || (Result == ENavigationQueryResult::Fail && Path->IsPartial()))
 			{
@@ -4556,7 +4557,7 @@ FPathFindingResult ARecastNavMesh::FindPath(const FNavAgentProperties& AgentProp
 		else
 		{
 			Result.Result = RecastNavMesh->RecastNavMeshImpl->FindPath(
-				Query.StartLocation, AdjustedEndLocation, Query.CostLimit, Query.bRequireNavigableEndLocation, *NavMeshPath, FilterToUse, Query.Owner.Get());
+				Query.StartLocation, AdjustedEndLocation, Query.CostLimit, Query.bRequireNavigableEndLocation, Query.StringPullingHeightTolerance, *NavMeshPath, FilterToUse, Query.Owner.Get());
 
 			const bool bPartialPath = Result.IsPartial();
 			if (bPartialPath)
@@ -4762,9 +4763,16 @@ bool ARecastNavMesh::IsSegmentOnNavmesh(const FVector& SegmentStart, const FVect
 	return Result.bIsRaycastEndInCorridor && !bDidHit;
 }
 
+//deprecated
 bool ARecastNavMesh::FindStraightPath(const FVector& StartLoc, const FVector& EndLoc, const TArray<NavNodeRef>& PathCorridor, TArray<FNavPathPoint>& PathPoints, TArray<FNavLinkId>* CustomLinks) const
 {
-	return RecastNavMeshImpl && RecastNavMeshImpl->FindStraightPath(StartLoc, EndLoc, PathCorridor, PathPoints, CustomLinks);
+	return FindStraightPath(StartLoc, EndLoc, PathCorridor, -1, PathPoints, CustomLinks);
+}
+
+bool ARecastNavMesh::FindStraightPath(const FVector& StartLoc, const FVector& EndLoc, const TArray<NavNodeRef>& PathCorridor, const FVector::FReal HeightTolerance, TArray<FNavPathPoint>& PathPoints, TArray<FNavLinkId>* CustomLinks) const
+{
+	const FVector::FReal HeightToleranceToUse = HeightTolerance >= 0 ? HeightTolerance : StraightPathDefaultHeightTolerance;
+	return RecastNavMeshImpl && RecastNavMeshImpl->FindStraightPath(StartLoc, EndLoc, PathCorridor, HeightToleranceToUse, PathPoints, CustomLinks);
 }
 
 int32 ARecastNavMesh::DebugPathfinding(const FPathFindingQuery& Query, TArray<FRecastDebugPathfindingData>& Steps)

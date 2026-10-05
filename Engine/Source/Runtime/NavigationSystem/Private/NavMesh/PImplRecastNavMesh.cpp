@@ -1301,8 +1301,14 @@ void FPImplRecastNavMesh::Raycast(const FVector& StartLoc, const FVector& EndLoc
 	}
 }
 
+//deprecated
+ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const bool bRequireNavigableEndLocation, FNavMeshPath& Path, const FNavigationQueryFilter& Filter, const UObject* Owner) const
+{
+	return FindPath(StartLoc, EndLoc, CostLimit, bRequireNavigableEndLocation, -1, Path, Filter, Owner);
+}
+
 // @TODONAV
-ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const bool bRequireNavigableEndLocation, FNavMeshPath& Path, const FNavigationQueryFilter& InQueryFilter, const UObject* Owner) const
+ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const bool bRequireNavigableEndLocation, const FVector::FReal StringPullingHeightTolerance, FNavMeshPath& Path, const FNavigationQueryFilter& InQueryFilter, const UObject* Owner) const
 {
 	// temporarily disabling this check due to it causing too much "crashes"
 	// @todo but it needs to be back at some point since it realy checks for a buggy setup
@@ -1343,14 +1349,24 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartL
 	dtQueryResult PathResult;
 	const dtStatus FindPathStatus = NavQuery.findPath(StartPolyID, EndPolyID, &RecastStartPos.X, &RecastEndPos.X, CostLimit, QueryFilter, PathResult, 0);
 
-	return PostProcessPathInternal(FindPathStatus, Path, NavQuery, QueryFilter, StartPolyID, EndPolyID, RecastStartPos, RecastEndPos, PathResult);
+	return PostProcessPathInternal(FindPathStatus, Path, NavQuery, QueryFilter, StartPolyID, EndPolyID, RecastStartPos, RecastEndPos, StringPullingHeightTolerance, PathResult);
 }
 
+//deprecated
+ENavigationQueryResult::Type FPImplRecastNavMesh::PostProcessPathInternal(dtStatus FindPathStatus, FNavMeshPath& Path, 
+	const dtNavMeshQuery& NavQuery, const dtQueryFilter* QueryFilter, 
+	NavNodeRef StartPolyID, NavNodeRef EndPolyID, 
+	const FVector& RecastStartPos, const FVector& RecastEndPos,
+	dtQueryResult& PathResult) const
+{
+	return PostProcessPathInternal(FindPathStatus, Path, NavQuery, QueryFilter, StartPolyID, EndPolyID, RecastStartPos, RecastEndPos, -1, PathResult);
+}
 
 ENavigationQueryResult::Type FPImplRecastNavMesh::PostProcessPathInternal(dtStatus FindPathStatus, FNavMeshPath& Path, 
 	const dtNavMeshQuery& NavQuery, const dtQueryFilter* QueryFilter, 
 	NavNodeRef StartPolyID, NavNodeRef EndPolyID, 
 	const FVector& RecastStartPos, const FVector& RecastEndPos,
+	const FVector::FReal StringPullingHeightTolerance,
 	dtQueryResult& PathResult) const
 {
 	// check for special case, where path has not been found, and starting polygon
@@ -1372,7 +1388,7 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::PostProcessPathInternal(dtStat
 	{
 		PostProcessPath(FindPathStatus, Path, NavQuery, QueryFilter,
 			StartPolyID, EndPolyID, Recast2UnrVector(&RecastStartPos.X), Recast2UnrVector(&RecastEndPos.X), RecastStartPos, RecastEndPos,
-			PathResult);
+			StringPullingHeightTolerance, PathResult);
 	}
 
 	if (dtStatusDetail(FindPathStatus, DT_PARTIAL_RESULT))
@@ -1528,11 +1544,20 @@ FVector::FReal FPImplRecastNavMesh::CalcSegmentCostOnPoly(NavNodeRef PolyID, con
 	return AreaTravelCost * (EndLoc - StartLoc).Size();
 }
 
+// deprecated
+void FPImplRecastNavMesh::PostProcessPath(dtStatus FindPathStatus, FNavMeshPath& Path, const dtNavMeshQuery& NavQuery, const dtQueryFilter* Filter,
+	NavNodeRef StartPolyID, NavNodeRef EndPolyID, FVector StartLoc, FVector EndLoc, FVector RecastStartPos, FVector RecastEndPos,
+	dtQueryResult& PathResult) const
+{
+	return PostProcessPath(FindPathStatus, Path, NavQuery, Filter, StartPolyID, EndPolyID, StartLoc, EndLoc, RecastStartPos, RecastEndPos, -1, PathResult);
+}
+
 void FPImplRecastNavMesh::PostProcessPath(dtStatus FindPathStatus, FNavMeshPath& Path,
 	const dtNavMeshQuery& NavQuery, const dtQueryFilter* Filter,
 	NavNodeRef StartPolyID, NavNodeRef EndPolyID,
 	FVector StartLoc, FVector EndLoc,
 	FVector RecastStartPos, FVector RecastEndPos,
+	const FVector::FReal StringPullingHeightTolerance,
 	dtQueryResult& PathResult) const
 {
 	check(Filter);
@@ -1618,7 +1643,7 @@ void FPImplRecastNavMesh::PostProcessPath(dtStatus FindPathStatus, FNavMeshPath&
 				}
 			}
 
-			Path.PerformStringPulling(StartLoc, UseEndLoc);
+			Path.PerformStringPulling(StartLoc, UseEndLoc, StringPullingHeightTolerance);
 		}
 		else
 		{
@@ -1646,7 +1671,13 @@ void FPImplRecastNavMesh::PostProcessPath(dtStatus FindPathStatus, FNavMeshPath&
 	}
 }
 
+// deprecated
 bool FPImplRecastNavMesh::FindStraightPath(const FVector& StartLoc, const FVector& EndLoc, const TArray<NavNodeRef>& PathCorridor, TArray<FNavPathPoint>& PathPoints, TArray<FNavLinkId>* CustomLinks) const
+{
+	return FindStraightPath(StartLoc, EndLoc, PathCorridor, -1, PathPoints, CustomLinks);
+}
+
+bool FPImplRecastNavMesh::FindStraightPath(const FVector& StartLoc, const FVector& EndLoc, const TArray<NavNodeRef>& PathCorridor, const FVector::FReal HeightTolerance, TArray<FNavPathPoint>& PathPoints, TArray<FNavLinkId>* CustomLinks) const
 {
 	INITIALIZE_NAVQUERY_SIMPLE(NavQuery, RECAST_MAX_SEARCH_NODES);
 
@@ -1654,9 +1685,12 @@ bool FPImplRecastNavMesh::FindStraightPath(const FVector& StartLoc, const FVecto
 	const FVector RecastEndPos = Unreal2RecastPoint(EndLoc);
 	bool bResult = false;
 
+	// String pulling only reasons in 2D, so ask Detour for the extra crossings needed to keep the path
+	const int32 StringPullOptions = DT_STRAIGHTPATH_AREA_CROSSINGS | (HeightTolerance > 0 ? DT_STRAIGHTPATH_HEIGHT_CROSSINGS : 0);
+
 	dtQueryResult StringPullResult;
 	const dtStatus StringPullStatus = NavQuery.findStraightPath(&RecastStartPos.X, &RecastEndPos.X,
-		PathCorridor.GetData(), PathCorridor.Num(), StringPullResult, DT_STRAIGHTPATH_AREA_CROSSINGS);
+		PathCorridor.GetData(), PathCorridor.Num(), StringPullResult, StringPullOptions, HeightTolerance);
 
 	PathPoints.Reset();
 	if (dtStatusSucceed(StringPullStatus))

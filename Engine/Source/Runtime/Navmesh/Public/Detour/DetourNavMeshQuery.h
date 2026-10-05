@@ -385,10 +385,11 @@ public:
 	///  @param[in]		pathSize			The number of polygons in the @p path array.
 	///  @param[out]	result				Fills in positions, refs and flags
 	///  @param[in]		options				Query options. (see: #dtStraightPathOptions)
+	///  @param[in]		heightTolerance		@UE Maximum vertical distance allowed between a straight path segment and the portals it crosses. Only used with DT_STRAIGHTPATH_HEIGHT_CROSSINGS, and only when greater than zero.
 	/// @returns The status flags for the query.
 	NAVMESH_API dtStatus findStraightPath(const dtReal* startPos, const dtReal* endPos,
 							  const dtPolyRef* path, const int pathSize,
-							  dtQueryResult& result, const int options = 0) const;
+							  dtQueryResult& result, const int options = 0, const dtReal heightTolerance = 0) const;		//@UE heightTolerance
 
 	///@}
 	/// @name Sliced Pathfinding Functions
@@ -806,7 +807,7 @@ public:
 
 	// Appends intermediate portal points to a straight path.
 	NAVMESH_API dtStatus appendPortals(const int startIdx, const int endIdx, const dtReal* endPos, const dtPolyRef* path,
-						   dtQueryResult& result, const int options) const;
+						   dtQueryResult& result, const int options, const dtReal heightTolerance = 0) const;	//@UE heightTolerance
 	
 	inline bool passLinkFilterByRef(const dtMeshTile* tile, const dtPolyRef ref) const
 	{
