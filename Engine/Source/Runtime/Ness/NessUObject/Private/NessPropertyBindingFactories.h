@@ -30,12 +30,15 @@ struct FInnerPropertyId;
 
 struct FFieldBindings
 {
+	FFieldBindings();
 	~FFieldBindings() = default;
 
 	FDualStructId Bind(const FField* Property);
-	void BindFromSchema(FDualStructId Id);
+	FDualStructId BindFromSchema(FDualStructId Id);
+	FDualStructId Get(const FField* Property) const;
 
 private:
+	FDualStructId GetPropertyClassBindId(const FField* Property) const;
 	FDualStructId BindEnum(FInnerPropertyId Underlying);
 	FDualStructId BindArray(FInnerPropertyId Inner);
 	FDualStructId BindSet(FInnerPropertyId Element);
@@ -48,6 +51,8 @@ private:
 	TMap<uint64, FDualStructId> MapBindings;
 	TMap<FDualStructId, FDualStructId> OptionalBindings;
 	TArray<TUniquePtr<FProperty>> DefaultProperties;
+
+	const TMap<FName, FDualStructId> NamedPropertyIds; // Named property classes that don't have a cast flag bit
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

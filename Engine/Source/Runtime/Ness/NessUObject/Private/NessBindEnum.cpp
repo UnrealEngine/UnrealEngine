@@ -3,7 +3,6 @@
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "Algo/Find.h"
-#include "Logging/StructuredLog.h"
 
 namespace UE::Ness
 {
@@ -58,13 +57,6 @@ void DropEnum(FEnumId Id, const UEnum* Enum)
 		GUE.Enums.Drop(Id);
 		FEnumId DropId = GUE.DynamicIds.DropEnum(Enum);
 		check(DropId == Id);
-	}
-
-	FBindId MetaId = GUE.Names.IndexBindId(IndexMetaType(Enum));
-	if (GUE.Customs.FindStruct(MetaId))
-	{
-		UE_LOGFMT(LogNessUObject, Verbose, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
-		GUE.Customs.DropStruct(MetaId);
 	}
 }
 

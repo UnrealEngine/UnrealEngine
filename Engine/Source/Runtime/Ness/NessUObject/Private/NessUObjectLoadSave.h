@@ -227,9 +227,9 @@ public:
 	void MarkSkipped(int32 ObjectIndex);
 
 private:
-	using FMetaIndicesArray = TArray<int32, TInlineAllocator<16>>;
-	void IdentifyMetaTypes(FMetaIndicesArray& OutEnumIndices, FMetaIndicesArray& OutStructIndices);
-	void BindMetaTypes(TConstArrayView<int32> EnumIndices, TConstArrayView<int32> StructIndices);
+	using FMetaSchemasArray = TArray<FStructSchemaId, TInlineAllocator<16>>;
+	void IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSchemasArray& OutStructSchemas, FMetaSchemasArray& OutPropertySchemas);
+	void CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas);
 	void LoadAndBindPropertyBags(FByteReader& It);
 	void LoadMetaEnum(UEnum* Enum, int32 ObjectIndex);
 	void LoadMetaStruct(UStruct* Struct, int32 ObjectIndex);

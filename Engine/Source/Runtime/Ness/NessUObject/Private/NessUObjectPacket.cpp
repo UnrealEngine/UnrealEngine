@@ -47,19 +47,20 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 		if (UField* Field = Cast<UField>(Export.Object))
 		{
 			check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
-			FBindId Id = GUE.Names.IndexBindId(IndexMetaType(Field));
-			if (GUE.Customs.FindStruct(Id))
+			const UClass* Class = FindEffectiveClass(Field->GetClass());
+			checkf(Class, TEXT("UStruct and UEnum are custom bound so every field class has an effective class"));
+			const FBindId Id = GUE.Names.IndexBindId(IndexType(Class));
+			if (UStruct* Struct = Cast<UStruct>(Field))
 			{
-				if (UStruct* Struct = Cast<UStruct>(Field))
-				{
-					BatchSaver.SaveStructMeta(Id, Struct);
-				}
-				else
-				{
-					BatchSaver.SaveEnumMeta(Id, CastChecked<UEnum>(Field));
-				}
-				continue;
+				CacheParametricProperties(Struct);
+				BindStructDefaultInstance(Struct);
+				BatchSaver.SaveStructMeta(Id, Struct);
 			}
+			else
+			{
+				BatchSaver.SaveEnumMeta(Id, CastChecked<UEnum>(Field));
+			}
+			continue;
 		}
 
 		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());

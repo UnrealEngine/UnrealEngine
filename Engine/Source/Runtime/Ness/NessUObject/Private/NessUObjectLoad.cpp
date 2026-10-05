@@ -2,6 +2,7 @@
 
 #include "NessBind.h"
 #include "NessMount.h"
+#include "NessPropertyBindingFactories.h"
 #include "NessRestoreOverridableInternal.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectLoadSave.h"
@@ -39,11 +40,6 @@ static bool IsChildOf(FBindId Base, FStructSchemaHandle SchemaHandle, TConstArra
 		return *bCached;
 	}
 
-	if (BindId == Base)
-	{
-		return Cache.Emplace(BindId, true);
-	}
-
 	const FOptionalStructSchemaHandle OptionalSuper = FSchemaVisitor(SchemaHandle).GetDeclSuper();
 	if (!OptionalSuper)
 	{
@@ -52,8 +48,8 @@ static bool IsChildOf(FBindId Base, FStructSchemaHandle SchemaHandle, TConstArra
 
 	const FStructSchemaId SuperSchemaId = OptionalSuper.Id.Get();
 	check(LoadStructIds.IsValidIndex(SuperSchemaId.Idx));
-	const bool bIsMeta = IsChildOf(Base, { SuperSchemaId, SchemaHandle.Batch }, LoadStructIds, Cache);
-	return Cache.Emplace(BindId, bIsMeta);
+	const bool bIsChild = FBindId(LoadStructIds[SuperSchemaId.Idx]) == Base || IsChildOf(Base, { SuperSchemaId, SchemaHandle.Batch }, LoadStructIds, Cache);
+	return Cache.Emplace(BindId, bIsChild);
 }
 
 void FInstancedStructTypeHandleBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const
@@ -261,10 +257,12 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, 
 		}
 	}
 
-	FMetaIndicesArray EnumIndices;
-	FMetaIndicesArray StructIndices;
-	IdentifyMetaTypes(EnumIndices, StructIndices);
-	BindMetaTypes(EnumIndices, StructIndices);
+	// Todo: loading all identified meta type exports up front requires access to export table information for object creation
+	FMetaSchemasArray EnumSchemas;     // debug only
+	FMetaSchemasArray StructSchemas;   // debug only
+	FMetaSchemasArray PropertySchemas; // actively used in CacheParametricPropertySchemas
+	IdentifyMetaTypes(EnumSchemas, StructSchemas, PropertySchemas);
+	CacheParametricPropertySchemas(PropertySchemas);
 
 	SchemaBindPendingDataDefinedTypes();
 
@@ -283,56 +281,89 @@ FBatchLoader::~FBatchLoader()
 	Plans.Reset();
 }
 
-void FBatchLoader::IdentifyMetaTypes(FMetaIndicesArray& OutEnumIndices, FMetaIndicesArray& OutStructIndices)
+static void LogMetaTypes(FAnsiStringView Category, TConstArrayView<FStructSchemaId> Schemas, TConstArrayView<FStructId> LoadStructIds, TConstArrayView<FStructView> Objects)
 {
-	static FTypenameId MetaId = GUE.Names.MakeTypename("Meta");
-	TSet<FStructSchemaId> VisitedSchemas;
-	TMap<FBindId, bool> IsMetaStruct;
-	TMap<FBindId, bool> IsMetaEnum;
-	for (int32 ObjectIndex = 0, NumObjects = Objects.Num(); ObjectIndex < NumObjects; ++ObjectIndex)
+	TMap<uint32, int32> NumObjects;
+	for (FStructSchemaId SchemaId : Schemas)
 	{
-		const FStructView& StructView = Objects[ObjectIndex];
+		NumObjects.Add(SchemaId.Idx, 0);
+	}
+	for (const FStructView& Object : Objects)
+	{
+		if (int32* Num = NumObjects.Find(Object.Schema.Id.Idx))
+		{
+			++*Num;
+		}
+	}
 
-		if (VisitedSchemas.Contains(StructView.Schema.Id))
+	TStringBuilder<512> Out;
+	for (FStructSchemaId SchemaId : Schemas)
+	{
+		// Skip base schemas that are only present as supers
+		const int32 Num = NumObjects[SchemaId.Idx];
+		if (!Objects.IsEmpty() && Num == 0)
 		{
 			continue;
 		}
-		VisitedSchemas.Add(StructView.Schema.Id);
 
-		// Check if typename is "Meta" to exclude native base types
-		check(Batch.LoadStructIds.IsValidIndex(StructView.Schema.Id.Idx));
-		if (FTypenameId TypeId = GUE.Names.Resolve(Batch.LoadStructIds[StructView.Schema.Id.Idx]).Name; TypeId != MetaId)
+		Out << (Out.Len() ? TEXT(", ") : TEXT("")) << GUE.Debug.Print(LoadStructIds[SchemaId.Idx]);
+		if (!Objects.IsEmpty())
 		{
-			continue;
+			Out << TEXT(':') << Num;
 		}
+	}
 
-		if (IsChildOf(GUE.Structs.Struct, StructView.Schema, Batch.LoadStructIds, IsMetaStruct))
-		{
-			OutStructIndices.Add(ObjectIndex);
-		}
-		else if (IsChildOf(GUE.Structs.Enum, StructView.Schema, Batch.LoadStructIds, IsMetaEnum))
-		{
-			OutEnumIndices.Add(ObjectIndex);
-		}
+	if (Out.Len())
+	{
+		UE_LOGFMT(LogNessUObject, Verbose, "Identified {Category} schemas [{Schemas}]", Category, Out.ToView());
 	}
 }
 
-void FBatchLoader::BindMetaTypes(TConstArrayView<int32> EnumIndices, TConstArrayView<int32> StructIndices)
+void FBatchLoader::IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSchemasArray& OutStructSchemas, FMetaSchemasArray& OutPropertySchemas)
 {
-	for (int32 ObjectIndex : EnumIndices)
+	TRACE_CPUPROFILER_EVENT_SCOPE(IdentifyMetaTypes);
+
+	TMap<FBindId, bool> IsEnum;
+	TMap<FBindId, bool> IsStruct;
+	TMap<FBindId, bool> IsProperty;
+
+	for (int32 Idx = 0, Num = Batch.LoadStructIds.Num(); Idx < Num; ++Idx)
 	{
-		const FStructView& StructView = Objects[ObjectIndex];
-		const FBindId BindId(Batch.LoadStructIds[StructView.Schema.Id.Idx]);
-		BindMetaEnum(BindId, StructView.Schema, Batch.LoadStructIds);
-		++NumMetaBound;
+		const FStructSchemaId SchemaId{ static_cast<uint32>(Idx) };
+		const FStructSchemaHandle Schema{ SchemaId, Batch.MountedBatch };
+		if (IsChildOf(GUE.Structs.Enum, Schema, Batch.LoadStructIds, IsEnum))
+		{
+			OutEnumSchemas.Add(SchemaId);
+		}
+		else if (IsChildOf(GUE.Structs.Struct, Schema, Batch.LoadStructIds, IsStruct))
+		{
+			OutStructSchemas.Add(SchemaId);
+		}
+		else if (IsChildOf(GUE.Properties.Property, Schema, Batch.LoadStructIds, IsProperty))
+		{
+			OutPropertySchemas.Add(SchemaId);
+		}
 	}
 
-	for (int32 ObjectIndex : StructIndices)
+	if (UE_LOG_ACTIVE(LogNessUObject, Verbose))
 	{
-		const FStructView& StructView = Objects[ObjectIndex];
-		const FBindId BindId(Batch.LoadStructIds[StructView.Schema.Id.Idx]);
-		BindMetaStruct(BindId, StructView.Schema, Batch.LoadStructIds);
-		++NumMetaBound;
+		LogMetaTypes("Enum", OutEnumSchemas, Batch.LoadStructIds, Objects);
+		LogMetaTypes("Struct", OutStructSchemas, Batch.LoadStructIds, Objects);
+		LogMetaTypes("Property", OutPropertySchemas, Batch.LoadStructIds, {});
+	}
+}
+
+void FBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas)
+{
+	// Only parametric FProperty schemas (e.g. ArrayProperty<BoolProperty>) are bound on demand, the rest at startup
+	for (FStructSchemaId SchemaId : PropertySchemas)
+	{
+		const FStructId Id = Batch.LoadStructIds[SchemaId.Idx];
+		if (GUE.Names.Resolve(Id).Name.IsParametric() && !GUE.Customs.FindStruct(FBindId(Id)))
+		{
+			GUE.Factories->Fields.BindFromSchema(FDualStructId(Id));
+			++NumMetaBound;
+		}
 	}
 }
 
@@ -382,7 +413,7 @@ void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 {
 	check(ObjectState[ObjectIndex] == EObjectState::FullObject);
 
-	// for now only meta types are fully saved
+	// for now only data defined types are saved as full objects
 	if (UStruct* Struct = Cast<UStruct>(Dst))
 	{
 		LoadMetaStruct(Struct, ObjectIndex);

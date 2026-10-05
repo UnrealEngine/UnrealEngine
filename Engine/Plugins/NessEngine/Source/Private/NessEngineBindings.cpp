@@ -236,7 +236,7 @@ struct UUserDefinedEnumBinding : ICustomBinding
 #else
 	UE_CUSTOM_BIND_MEMBERS(UUserDefinedEnum, DisplayNameMap);
 #endif
-	const TMemberSerializer<TMap<FName, FText>> DisplayNameMapSerializer;
+	const TMapRangeSerializer<FName, FText> DisplayNameMapSerializer;
 #if WITH_EDITORONLY_DATA
 	const TMemberSerializer<FText> EnumDescriptionSerializer;
 #endif
@@ -294,7 +294,6 @@ void PreCustomBindEngineTypes()
 {
 	// Todo: Currently needs to happend before PreCustomBindNiagaraTypes as it loads data enums...
 	// Todo: Ownership / memory leak
-	new TScopedStructBinding<TPair<FName, FText>, FDefaultRuntime>();
 	const FDualStructId UserDefinedEnumId(GUE.Names.IndexStruct(IndexType(UUserDefinedEnum::StaticClass())));
 	new TScopedStructBinding<UUserDefinedEnum, FDefaultRuntime, UUserDefinedEnumBinding>(UserDefinedEnumId);
 }

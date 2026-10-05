@@ -238,6 +238,11 @@ FCommonPropertyStructIds::FCommonPropertyStructIds(const FCommonScopeIds& Scopes
 , OptionalProperty(						Names.IndexStruct({NoId, Names.MakeTypename("OptionalProperty")}))
 , Utf8StrProperty(						Names.IndexStruct({NoId, Names.MakeTypename("Utf8StrProperty")}))
 , AnsiStrProperty(						Names.IndexStruct({NoId, Names.MakeTypename("AnsiStrProperty")}))
+, VerseStringProperty(					Names.IndexStruct({NoId, Names.MakeTypename("VerseStringProperty")}))
+, VerseFunctionProperty(				Names.IndexStruct({NoId, Names.MakeTypename("VerseFunctionProperty")}))
+, VerseDynamicProperty(					Names.IndexStruct({NoId, Names.MakeTypename("VerseDynamicProperty")}))
+, VerseClassProperty(					Names.IndexStruct({NoId, Names.MakeTypename("VerseClassProperty")}))
+, ReferenceProperty(					Names.IndexStruct({NoId, Names.MakeTypename("ReferenceProperty")}))
 , PrimitiveIds()
 {
 	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FInt8Property))]						= Int8Property;
@@ -270,6 +275,7 @@ FCommonPropertyStructIds::FCommonPropertyStructIds(const FCommonScopeIds& Scopes
 	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FLargeWorldCoordinatesRealProperty))]	= DoubleProperty; // FLargeWorldCoordinatesRealProperty is just an alias
 	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FUtf8StrProperty))]					= Utf8StrProperty;
 	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FAnsiStrProperty))]					= AnsiStrProperty;
+	PrimitiveIds[static_cast<int32>(FMath::CountTrailingZeros64(CASTCLASS_FVerseStringProperty))]				= VerseStringProperty;
 }
 
 FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)

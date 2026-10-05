@@ -77,11 +77,6 @@ FType IndexType(const UField* Field)
 	return { IndexScope(Field->GetOuter()), GUE.Names.MakeTypename(Field->GetFName()) };
 }
 
-FType IndexMetaType(const UField* Field)
-{
-	return { IndexScope(Field), GUE.Names.MakeTypename("Meta") };
-}
-
 FType IndexStructDefaultInstance(const UStruct* Struct)
 {
 	return { IndexScope(Struct), GUE.Names.MakeTypename("Default") };
@@ -430,8 +425,6 @@ static bool BindStructSchema(FBindId Id, const UStruct* Struct, FReverseDependen
 
 	GUE.DynamicIds.AddStruct(Struct, Id);
 
-	BindMetaStruct(GUE.Names.IndexBindId(IndexMetaType(Struct)), Struct);
-
 	GUE.StructSupport->ClassifyBoundStruct(Id, Struct, DirectStructDependencies, ReverseDependencies);
 
 	return true;
@@ -518,12 +511,6 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 				GUE.Defaults.Drop(Id);
 			}
 		}
-	}
-	FBindId MetaId = GUE.Names.IndexBindId(IndexMetaType(Struct));
-	if (GUE.Customs.FindStruct(MetaId))
-	{
-		UE_LOGFMT(LogNessUObject, Verbose, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
-		GUE.Customs.DropStruct(MetaId);
 	}
 
 	FBindId DefaultInstanceId = GUE.Names.IndexBindId(IndexStructDefaultInstance(Struct));

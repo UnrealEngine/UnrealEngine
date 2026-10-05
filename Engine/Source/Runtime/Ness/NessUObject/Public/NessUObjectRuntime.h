@@ -127,6 +127,12 @@ struct FCommonPropertyStructIds
 	FDualStructId				OptionalProperty;
 	FDualStructId				Utf8StrProperty;
 	FDualStructId				AnsiStrProperty;
+	FDualStructId				VerseStringProperty;
+	// Name based Verse BPVM property classes declared with CASTCLASS_None
+	FDualStructId				VerseFunctionProperty;
+	FDualStructId				VerseDynamicProperty;
+	FDualStructId				VerseClassProperty;
+	FDualStructId				ReferenceProperty;
 
 	TStaticArray<FOptionalStructId, 64> PrimitiveIds;
 };
@@ -443,9 +449,10 @@ namespace UE::Ness
 template<Enumeration E> requires (requires { StaticEnum<E>(); })
 struct TCustomBind<TEnumAsByte<E>> { using Type = TUEnumAsByteBinding<E>; };
 
-template<> struct TExternallyBound<FGuid, FDefaultRuntime> : std::true_type {};
 template<> struct TExternallyBound<FColor, FDefaultRuntime> : std::true_type {};
+template<> struct TExternallyBound<FGuid, FDefaultRuntime> : std::true_type {};
 template<> struct TExternallyBound<FLinearColor, FDefaultRuntime> : std::true_type {};
+template<> struct TExternallyBound<FText, FDefaultRuntime> : std::true_type {};
 template<> struct TExternallyBound<FTransform, FDefaultRuntime> : std::true_type {};
 
 // Enable usage of TObjectPtr<T> as members in ctti reflected structs

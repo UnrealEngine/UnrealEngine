@@ -6,6 +6,9 @@
 #include "NessUObjectRuntime.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/Class.h"
+#include "UObject/VerseClassProperty.h"
+#include "UObject/VerseStringProperty.h"
+#include "VerseVM/VBPVMFunctionProperty.h"
 
 class FFieldPathProperty;
 
@@ -168,6 +171,7 @@ NESS_REFLECT_FLAG_ENUM(, EPropertyFlags,
 	CPF_NonTransactional,
 	CPF_EditorOnly,
 	CPF_NoDestructor,
+	CPF_VerseOnly,
 	CPF_AutoWeak,
 	CPF_ContainsInstancedReference,
 	CPF_AssetRegistrySearchable,
@@ -334,6 +338,33 @@ struct FMulticastDelegatePropertyBinding : ICustomBinding
 	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
 };
 
+struct FVerseStringPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FVerseStringProperty, InnerClass, Inner);
+	FVerseStringPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
+struct FVerseFunctionPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FVerseFunctionProperty, SignatureFunction);
+	FVerseFunctionPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
+struct FVerseClassPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FVerseClassProperty, bRequiresConcrete, bRequiresCastable);
+	FVerseClassPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
 struct FInnerPropertyId
 {
 	FName Name;			// For construction via FField::Construct
@@ -436,15 +467,34 @@ struct UEnumBinding : ICustomBinding
 	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
 };
 
+// Ness representation of a linked list entry in UStruct::ChildProperties
+struct FStructChildProperty
+{
+	UStruct*	Owner = nullptr; // loading only, used with the saved FName to construct the Field to load the payload into
+	FField*		Field = nullptr; // saved and loaded as the FName of the property type and a dynamically typed property payload
+};
+
+struct FStructChildPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FStructChildProperty, Class, Property);
+	FStructChildPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return A.Field != B.Field; }
+};
+
 struct UStructBinding : ICustomBinding
 {
-	UE_CUSTOM_BIND_MEMBERS(UStruct, SuperStruct, Children, ChildPropertyClasses);
+	UE_CUSTOM_BIND_MEMBERS(UStruct, SuperStruct, Children, ChildProperties);
 	UStructBinding(TPropertySpecifier<NumMembers>& Spec);
 
-	static FTypedRange SaveChildrenStatic(const UField* Children, int32 Num, const FSaveContext& Ctx);
-	static FTypedRange SaveChildPropertyClassesStatic(const FField* ChildProperties, int32 Num, const FSaveContext& Ctx);
+	const FDualStructId StructChildPropertyId;
+
+	static FTypedRange SaveChildrenStatic(FBindId Id, const UField* Children, const FSaveContext& Ctx);
+	static FTypedRange SaveChildPropertiesStatic(FBindId Id, FField* ChildProperties, const FSaveContext& Ctx);
 	static void LoadChildrenStatic(TObjectPtr<UField>& Children, FStructRangeLoadView Src);
-	static void LoadChildPropertyClassesStatic(UStruct& Dst, FStructRangeLoadView Src);
+	static void LoadChildPropertiesStatic(UStruct& Dst, FStructRangeLoadView Src);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -535,4 +585,7 @@ template<> struct TCustomBind<FPropertyBagContainerTypes> { using Type = FProper
 // traits for aux bindings
 template<> struct TOccupancyOf<FImplementedInterface> : FRequireAll {};
 inline FScopeId GetUEModule(TTypename<FImplementedInterface>) { return GUE.Scopes.CoreUObject; }
+template<> struct TTypename<FStructChildProperty> { inline static constexpr std::string_view DeclName = "StructChildProperty"; };
+template<> struct TOccupancyOf<FStructChildProperty> : FRequireAll {};
+inline FScopeId GetUEModule(TTypename<FStructChildProperty>) { return GUE.Scopes.CoreUObject; }
 }

@@ -986,13 +986,9 @@ static void ReportSaveSkips(const FLinkerSave& LinkerSave, FSaveSkipReport& Repo
 
 	for (const FObjectExport& Export : LinkerSave.ExportMap)
 	{
-		if (UField* Field = Cast<UField>(Export.Object))
+		if (Export.Object->IsA<UField>())
 		{
-			FBindId Id = GUE.Names.IndexBindId(IndexMetaType(Field));
-			if (GUE.Customs.FindStruct(Id))
-			{
-				continue;
-			}
+			continue;
 		}
 
 		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());
@@ -1399,6 +1395,15 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 	FlushAsyncLoading();
 
 	SchemaBindPendingDataDefinedTypes();
+
+	// Structs save their child properties through their native parametric FProperty schemas, cache those up front
+	for (const FInstance& Instance : Instances)
+	{
+		if (const UStruct* Struct = Cast<UStruct>(Instance.Orig))
+		{
+			CacheParametricProperties(Struct);
+		}
+	}
 
 	for (FInstance& Instance : Instances)
 	{

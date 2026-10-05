@@ -29,6 +29,10 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Utf8StrProperty.h"
+#include "UObject/VerseClassProperty.h"
+#include "UObject/VerseStringProperty.h"
+#include "VerseVM/VBPVMDynamicProperty.h"
+#include "VerseVM/VBPVMFunctionProperty.h"
 
 DEFINE_LOG_CATEGORY(LogNessUObject);
 
@@ -206,7 +210,6 @@ void FNessBindingCapture::OnNewEnums(TConstArrayView<const UEnum*> NewEnums)
 	for (const UEnum* Enum : NewEnums)
 	{
 		DeclareEnum(GUE.Names.IndexEnum(IndexType(Enum)), Enum);
-		BindMetaEnum(GUE.Names.IndexBindId(IndexMetaType(Enum)), Enum);
 	}
 }
 
@@ -297,6 +300,9 @@ struct FNessBindingScope
 	const FClassProperty DefaultClassProperty{FFieldVariant{}, FName{}};
 	const FObjectProperty DefaultObjectProperty{FFieldVariant{}, FName{}};	// FObjectPropertyBase is abstract in client config
 	const FSoftClassProperty DefaultSoftClassProperty{FFieldVariant{}, FName{}};
+	const FVerseStringProperty DefaultVerseStringProperty{FFieldVariant{}, FName{}};
+	const FVerseFunctionProperty DefaultVerseFunctionProperty{FFieldVariant{}, FName{}};
+	const FVerseClassProperty DefaultVerseClassProperty{FFieldVariant{}, FName{}};
 
 	FNessBindingScope()
 	: FNessBindingCapture()
@@ -344,6 +350,13 @@ struct FNessBindingScope
 		GUE.Defaults.BindStatic(GUE.Properties.WeakObjectProperty, &DefaultObjectProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.LazyObjectProperty, &DefaultObjectProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.SoftObjectProperty, &DefaultObjectProperty);
+
+		// Verse properties
+		GUE.Defaults.BindStatic(GUE.Properties.VerseStringProperty, &DefaultVerseStringProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.VerseFunctionProperty, &DefaultVerseFunctionProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.VerseDynamicProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.VerseClassProperty, &DefaultVerseClassProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.ReferenceProperty, &DefaultProperty);
 	}
 
 	~FNessBindingScope()
@@ -391,6 +404,13 @@ struct FNessBindingScope
 		GUE.Defaults.Drop(GUE.Properties.WeakObjectProperty);
 		GUE.Defaults.Drop(GUE.Properties.LazyObjectProperty);
 		GUE.Defaults.Drop(GUE.Properties.SoftObjectProperty);
+
+		// Verse properties
+		GUE.Defaults.Drop(GUE.Properties.VerseStringProperty);
+		GUE.Defaults.Drop(GUE.Properties.VerseFunctionProperty);
+		GUE.Defaults.Drop(GUE.Properties.VerseDynamicProperty);
+		GUE.Defaults.Drop(GUE.Properties.VerseClassProperty);
+		GUE.Defaults.Drop(GUE.Properties.ReferenceProperty);
 	}
 
 	TScopedStructBinding<FTransform, FDefaultRuntime> Transform;
@@ -402,6 +422,7 @@ struct FNessBindingScope
 	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct{GUE.Structs.InstancedStruct};
 	TScopedStructBinding<FInstancedStructContainer, FDefaultRuntime> InstancedStructContainer{GUE.Structs.InstancedStructContainer};
 	TScopedStructBinding<FInstancedStructContainerItem, FDefaultRuntime, FInstancedStructContainerItemBinding> InstancedStructContainerItem{GUE.Structs.InstancedStructContainerItem};
+	TScopedStructBinding<FStructChildProperty, FDefaultRuntime, FStructChildPropertyBinding> StructChildProperty;
 	TScopedStructBinding<FPropertyBagContainerTypes, FDefaultRuntime> PropertyBagContainerTypes{GUE.Structs.PropertyBagContainerTypes};
 	TScopedStructBinding<FPropertyBagMeta, FDefaultRuntime> PropertyBagMeta{GUE.Structs.PropertyBagMeta};
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
@@ -443,6 +464,7 @@ struct FNessBindingScope
 	TScopedStructBinding<FImplementedInterface, FDefaultRuntime> ImplementedInterface;
 	TScopedStructBinding<TPair<FName, FString>, FDefaultRuntime> NameStringPair;
 	TScopedStructBinding<TPair<FName, int64>, FDefaultRuntime> NameInt64Pair;
+	TScopedStructBinding<TPair<FName, FText>, FDefaultRuntime> NameTextPair;
 
 	// Base properties; with unique schemas for saving/loading
 	TScopedStructBinding<FProperty, FDefaultRuntime, FPropertyBinding> Property{GUE.Properties.Property};
@@ -484,6 +506,13 @@ struct FNessBindingScope
 	TScopedStructBinding<FWeakObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> WeakObjectProperty{GUE.Properties.WeakObjectProperty};
 	TScopedStructBinding<FLazyObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> LazyObjectProperty{GUE.Properties.LazyObjectProperty};
 	TScopedStructBinding<FSoftObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> SoftObjectProperty{GUE.Properties.SoftObjectProperty};
+
+	// Verse properties; FReferenceProperty (in Solaris) and FVerseDynamicProperty (in CoreUObject) add no serialized members to FProperty
+	TScopedStructBinding<FVerseStringProperty, FDefaultRuntime, FVerseStringPropertyBinding> VerseStringProperty{GUE.Properties.VerseStringProperty};
+	TScopedStructBinding<FVerseFunctionProperty, FDefaultRuntime, FVerseFunctionPropertyBinding> VerseFunctionProperty{GUE.Properties.VerseFunctionProperty};
+	TScopedStructBinding<FVerseDynamicProperty, FDefaultRuntime, FPropertyBinding> VerseDynamicProperty{GUE.Properties.VerseDynamicProperty};
+	TScopedStructBinding<FVerseClassProperty, FDefaultRuntime, FVerseClassPropertyBinding> VerseClassProperty{GUE.Properties.VerseClassProperty};
+	TScopedStructBinding<FProperty, FDefaultRuntime, FPropertyBinding> ReferenceProperty{GUE.Properties.ReferenceProperty};
 };
 
 static TUniquePtr<FNessBindingScope> BindingScopePtr = nullptr;
