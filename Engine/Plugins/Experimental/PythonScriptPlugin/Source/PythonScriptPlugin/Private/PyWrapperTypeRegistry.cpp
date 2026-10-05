@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PyWrapperTypeRegistry.h"
+#include "PyWrapperInstancedStruct.h"
 #include "PyWrapperOwnerContext.h"
 #include "PyWrapperObject.h"
 #include "PyWrapperStruct.h"
@@ -2515,6 +2516,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 
 	if (GeneratedWrappedType->Finalize())
 	{
+		if (UE::Python::InstancedStruct::IsInstancedStructType(InStruct))
+		{
+			UE::Python::InstancedStruct::AddMethods(&GeneratedWrappedType->PyType);
+		}
+
 		PyObject* PyModule = nullptr;
 		const FName UnrealModuleName = *PyGenUtil::GetFieldModule(InStruct);
 		if (!UnrealModuleName.IsNone())

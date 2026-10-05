@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "PyTestInterface.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/ObjectPtr.h"
 #include "PyTest.generated.h"
 
@@ -106,6 +107,18 @@ USTRUCT(BlueprintType)
 struct FPyTestChildStruct : public FPyTestStruct
 {
 	GENERATED_BODY()
+};
+
+/**
+ * Struct to allow testing that objects referenced from structs held by Python are kept alive.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestObjectRefStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TObjectPtr<UObject> Object;
 };
 
 /**
@@ -222,6 +235,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	FPyTestChildStruct ChildStruct;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FInstancedStruct InstancedStruct;
+
 	UPROPERTY(EditInstanceOnly, Category = "Python|Internal")
 	bool BoolInstanceOnly;
 
@@ -263,6 +279,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
 	void FuncTakingPyTestChildStruct(const FPyTestChildStruct& InStruct) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
+	FInstancedStruct FuncTakingInstancedStruct(const FInstancedStruct& InStruct) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(DeprecatedFunction, DeprecationMessage="LegacyFuncTakingPyTestStruct is deprecated. Please use FuncTakingPyTestStruct instead."))
 	void LegacyFuncTakingPyTestStruct(const FPyTestStruct& InStruct) const;

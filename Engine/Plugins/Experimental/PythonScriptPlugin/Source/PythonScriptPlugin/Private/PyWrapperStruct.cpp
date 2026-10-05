@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PyWrapperStruct.h"
+#include "PyWrapperInstancedStruct.h"
 #include "PyWrapperTypeRegistry.h"
 #include "PyGIL.h"
 #include "PyCore.h"
@@ -243,6 +244,20 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 		return (FPyWrapperStruct*)InPyObject;
 	}
 
+	// Any struct (or None) can be stored in an FInstancedStruct
+	if (UE::Python::InstancedStruct::IsInstancedStructType(FPyWrapperStructMetaData::GetStruct(InType)))
+	{
+		if (FPyWrapperStruct* InstancedStruct = UE::Python::InstancedStruct::WrapValue(InPyObject, InType))
+		{
+			SetOptionalPyConversionResult(FPyConversionResult::SuccessWithCoercion(), OutCastResult);
+			return InstancedStruct;
+		}
+		if (PyErr_Occurred())
+		{
+			return nullptr;
+		}
+	}
+
 	if (PyUtil::HasLength(InPyObject) && !PyUtil::IsMappingType(InPyObject))
 	{
 		FPyWrapperStructPtr NewStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::New(InType));
@@ -354,6 +369,12 @@ int FPyWrapperStruct::MakeStruct(FPyWrapperStruct* InSelf, PyObject* InArgs, PyO
 	if (!StructMetaData)
 	{
 		return -1;
+	}
+
+	// FInstancedStruct's native make function is a CustomThunk that Python can't call
+	if (UE::Python::InstancedStruct::IsInstancedStructType(InSelf->ScriptStruct))
+	{
+		return UE::Python::InstancedStruct::Init(InSelf, InArgs, InKwds);
 	}
 
 	// If this struct has a custom make function, use that rather than the generic version

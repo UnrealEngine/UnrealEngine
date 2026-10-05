@@ -140,6 +140,11 @@ int32 UPyTestObject::FuncPythonCallableOnly(const int32 InValue) const
 	return InValue;
 }
 
+FInstancedStruct UPyTestObject::FuncTakingInstancedStruct(const FInstancedStruct& InStruct) const
+{
+	return InStruct;
+}
+
 void UPyTestObject::FuncTakingPyTestStructDefault(const FPyTestStruct& InStruct)
 {
 }

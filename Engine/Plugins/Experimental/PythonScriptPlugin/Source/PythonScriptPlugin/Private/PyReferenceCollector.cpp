@@ -14,6 +14,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
@@ -431,6 +432,27 @@ void FPyReferenceCollector::AddReferencedObjectsFromStructInternal(FReferenceCol
 	for (TFieldIterator<const FProperty> PropIt(InStruct); PropIt; ++PropIt)
 	{
 		AddReferencedObjectsFromPropertyInternal(InCollector, *PropIt, InStructAddr, InFlags, OutValueChanged);
+	}
+
+	// FInstancedStruct has no reflected properties for the struct it holds (neither its type nor its value), so report
+	// the type and walk into the value directly
+	if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeStructs) && InStruct->IsChildOf(FInstancedStruct::StaticStruct()))
+	{
+		FInstancedStruct& InstancedStruct = *static_cast<FInstancedStruct*>(InStructAddr);
+		if (const UScriptStruct* ValueStruct = InstancedStruct.GetScriptStruct())
+		{
+			TObjectPtr<UObject> ValueStructObject = const_cast<UScriptStruct*>(ValueStruct);
+			InCollector.AddReferencedObject(ValueStructObject);
+			if (ValueStructObject != ValueStruct)
+			{
+				// the collector cleared or replaced the type (e.g. it is being purged); the value can't outlive its type
+				OutValueChanged = true;
+				InstancedStruct.Reset();
+				return;
+			}
+
+			AddReferencedObjectsFromStructInternal(InCollector, ValueStruct, InstancedStruct.GetMutableMemory(), InFlags, OutValueChanged);
+		}
 	}
 }
 
