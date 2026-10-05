@@ -108,21 +108,34 @@ void FAnimNode_RigLogic::CacheDriverJoints(const FBoneContainer& RequiredBones)
 	// Populate driver joint to raw control attribute mapping (used to feed RigLogic with inputs from the joint hierarchy)
 	SparseDriverJointsToControlAttributesMap.Empty();
 	DenseDriverJointsToControlAttributesMap.Empty();
+
+	if (LocalRigRuntimeContext->InverseNeutralJointRotations.IsEmpty())
+	{
+		return;
+	}
+
 	DenseDriverJointsToControlAttributesMap.Reserve(LocalDNAIndexMapping->DriverJointsToControlAttributesMap.Num());
 	// Sparse mapping will likely remain empty so no reservation happens
 	for (const auto& Mapping : LocalDNAIndexMapping->DriverJointsToControlAttributesMap)
 	{
 		const FCompactPoseBoneIndex CompactPoseBoneIndex = RequiredBones.MakeCompactPoseIndex(Mapping.MeshPoseBoneIndex);
-		if (CompactPoseBoneIndex != INDEX_NONE)
+		if (CompactPoseBoneIndex == INDEX_NONE)
 		{
-			if ((Mapping.RotationX != INDEX_NONE) && (Mapping.RotationY != INDEX_NONE) && (Mapping.RotationZ != INDEX_NONE) && (Mapping.RotationW != INDEX_NONE))
-			{
-				DenseDriverJointsToControlAttributesMap.Add({ CompactPoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW });
-			}
-			else
-			{
-				SparseDriverJointsToControlAttributesMap.Add({ CompactPoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW });
-			}
+			continue;
+		}
+
+		if (!LocalRigRuntimeContext->InverseNeutralJointRotations.IsValidIndex(Mapping.DNAJointIndex))
+		{
+			continue;
+		}
+
+		if ((Mapping.RotationX != INDEX_NONE) && (Mapping.RotationY != INDEX_NONE) && (Mapping.RotationZ != INDEX_NONE) && (Mapping.RotationW != INDEX_NONE))
+		{
+			DenseDriverJointsToControlAttributesMap.Add({ CompactPoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW });
+		}
+		else
+		{
+			SparseDriverJointsToControlAttributesMap.Add({ CompactPoseBoneIndex, Mapping.DNAJointIndex, Mapping.RotationX, Mapping.RotationY, Mapping.RotationZ, Mapping.RotationW });
 		}
 	}
 }
