@@ -6,7 +6,6 @@
 #include "Algo/Copy.h"
 #include "Algo/ForEach.h"
 #include "Algo/Transform.h"
-#include "ComponentRecreateRenderStateContext.h"
 #include "Components/StaticMeshComponent.h"
 #include "ContentBrowserModule.h"
 #include "DetailCategoryBuilder.h"
@@ -148,11 +147,7 @@ FReply FWorldPartitionHLODDetailsCustomization::OnBuildHLODInternal(bool bForceB
 	TArray<UActorComponent*> ActorComponents;
 	Algo::ForEach(SelectedHLODActors, [&ActorComponents](AWorldPartitionHLOD* HLODActor) { ActorComponents.Append(HLODActor->GetComponents().Array()); });
 
-	// Recreate render states for all the components we're about to process
-	FGlobalComponentRecreateRenderStateContext RecreateRenderStateContext(ActorComponents);
-
-	// Use a material update context to signal any change made to materials to the render thread... Exclude the recreate render state flag as this step is already performed
-	// by the FGlobalComponentRecreateRenderStateContext above.
+	// Use a material update context to signal any change made to materials to the render thread. Render states are not recreated here as building replaces the HLOD components.
 	FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
 	for (UActorComponent* ActorComponent : ActorComponents)
 	{
