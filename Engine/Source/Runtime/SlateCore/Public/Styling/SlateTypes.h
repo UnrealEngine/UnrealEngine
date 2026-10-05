@@ -2334,7 +2334,7 @@ public:
 	
 	bool operator==(const FSlateBrushCached& Rhs) const
 	{
-		return Image == Rhs.Image;
+		return Image == Rhs.Image && ImageCache == Rhs.ImageCache;
 	}
 	bool operator==(const FSlateBrush* Rhs) const
 	{
