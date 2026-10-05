@@ -1444,6 +1444,12 @@ int32 URigVMBlueprint::AddHostMemberVariable(URigVMBlueprint* InBlueprint, const
 			}
 		}
 	}
+	else
+	{
+		// URigVMPin::ToExternalVariable() doesn't set the var ID. Create one here, symmetric to
+		// URigVMRuntimeAsset::AddHostMemberVariableFromExternal.
+		NewVar.VarGuid = FGuid::NewGuid();
+	}
 	NewVar.FriendlyName = FName::NameToDisplayString(InVarName.ToString(), (InVarType.PinCategory == UEdGraphSchema_K2::PC_Boolean) ? true : false);
 	NewVar.VarType = InVarType;
 
