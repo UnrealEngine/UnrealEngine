@@ -45,6 +45,15 @@ namespace verse
 	 */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldEntityBlockInteractionTrace, const component& /*BodyOwner*/);
 	COMPONENT_API FShouldEntityBlockInteractionTrace& GetShouldEntityBlockInteractionTraceDelegate();
+
+	/** Whether a body collision mode includes the physics half. */
+	UE_API bool ExtractIsCollidable(ECollisionEnabled::Type CollisionEnabled);
+
+	/** Whether a body collision mode includes the query half. */
+	UE_API bool ExtractIsQueryable(ECollisionEnabled::Type CollisionEnabled);
+
+	/** Maps the mesh_component Collidable and Queryable flags onto the single ECollisionEnabled value a body carries. */
+	UE_API ECollisionEnabled::Type MakeCollisionEnabled(bool bIsCollidable, bool bIsQueryable);
 }
 
 namespace verse

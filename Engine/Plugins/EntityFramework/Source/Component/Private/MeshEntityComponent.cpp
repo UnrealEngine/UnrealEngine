@@ -896,6 +896,8 @@ namespace verse {
 			{
 				RigidBodyImpl->SetIsCollidable(bInCollidable);
 			}
+
+			NotifyCollisionSettingsChanged();
 		}
 	}
 
@@ -920,6 +922,8 @@ namespace verse {
 				RigidBodyImpl->SetIsQueryable(bInQueryable);
 			}
 
+			NotifyCollisionSettingsChanged();
+
 			SetupOverlapConnector();
 		}
 	}
@@ -938,7 +942,17 @@ namespace verse {
 					// Applies the value to the body and re-evaluates navigation relevance so the navmesh updates at runtime.
 					RigidBodyImpl->SetCanAffectNavigation(bInCanAffectNavigation);
 				}
+
+				NotifyCollisionSettingsChanged();
 			}
+		}
+	}
+
+	void mesh_component::NotifyCollisionSettingsChanged()
+	{
+		if (Impl)
+		{
+			Impl->OnCollisionSettingsChanged();
 		}
 	}
 
@@ -1048,7 +1062,8 @@ namespace verse {
 		{
 			RigidBodyImpl->SetIsCollidable(CollidableInternal.Get());
 		}
-		// TODO: Notify
+
+		NotifyCollisionSettingsChanged();
 	}
 
 	void mesh_component::OnRep_QueryableInternal()
@@ -1058,8 +1073,9 @@ namespace verse {
 			RigidBodyImpl->SetIsQueryable(QueryableInternal.Get());
 		}
 
+		NotifyCollisionSettingsChanged();
+
 		SetupOverlapConnector();
-		// TODO: Notify
 	}
 	
 	void mesh_component::OnRep_VisibleInternal()

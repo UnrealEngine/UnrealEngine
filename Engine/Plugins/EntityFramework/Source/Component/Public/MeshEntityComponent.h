@@ -437,6 +437,10 @@ namespace verse {
 		// impl before freeing it). Use this instead of Impl.Reset() wherever the impl may be in-world.
 		void DestroyImplSafely();
 
+		// Shared by the Collidable/Queryable/CanAffectNavigation setters and their OnRep handlers, so a replicated
+		// change on a client re-gates the bodies an implementation owns the same way a local change does.
+		void NotifyCollisionSettingsChanged();
+
 		void RefreshMaterialCache();
 		bool HasMeshParts();
 		bool InitMeshParts();

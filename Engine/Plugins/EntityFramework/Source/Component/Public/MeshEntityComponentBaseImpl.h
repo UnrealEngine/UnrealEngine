@@ -75,6 +75,9 @@ struct FMeshEntityComponentBaseImpl
 	virtual IStaticMeshComponent* GetStaticMeshComponentInterface() { return nullptr; }
 	virtual ISkinnedMeshComponent* GetSkinnedMeshComponentInterface() { return nullptr; }
 
+	/** Called after Collidable, Queryable or CanAffectNavigation changed on the owning component. */
+	virtual void OnCollisionSettingsChanged() {}
+
 #if MESH_DRAW_COMMAND_STATS
 	// Overridden by the render-aware impl; default no-op for impls without a primitive (e.g. mass).
 	virtual void SetMeshDrawCommandStatsCategory(FName InCategory) {}
