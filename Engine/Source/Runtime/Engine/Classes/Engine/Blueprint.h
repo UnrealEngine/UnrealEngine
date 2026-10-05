@@ -389,8 +389,12 @@ ENUM_CLASS_FLAGS(EGetObjectOrWorldBeingDebuggedFlags);
  * Blueprints are special assets that provide an intuitive, node-based interface that can be used to create new types of Actors
  * and script level events; giving designers and gameplay programmers the tools to quickly create and iterate gameplay from
  * within Unreal Editor without ever needing to write a line of code.
+ * 
+ * NeedsCookRequiresInstanceData: The blueprint is always excluded, but the blueprintgeneratedclass is in the same package and
+ * might or might not be excluded, and references to blueprints are often used to pull the blueprint's package into the cook.
+ * So mark that SoftObjectPaths to Blueprint objects also should not be universally stripped from cooked referencer packages.
  */
-UCLASS(config=Engine, MinimalAPI)
+UCLASS(config=Engine, NeedsCookRequiresInstanceData, MinimalAPI)
 class UBlueprint : public UBlueprintCore, public IBlueprintPropertyGuidProvider
 {
 	GENERATED_UCLASS_BODY()
