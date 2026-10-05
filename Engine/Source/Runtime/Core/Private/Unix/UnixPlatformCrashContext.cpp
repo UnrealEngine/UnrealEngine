@@ -8,7 +8,10 @@
 #include "HAL/PlatformOutputDevices.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "Templates/UniquePtr.h"
 #include "Misc/Parse.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
@@ -44,6 +47,13 @@ static TAutoConsoleVariable<bool> CVarUnixCaptureAllThreadStacks(
 	true,
 	TEXT("When true, capture callstacks from all threads during crash reporting.\n")
 	TEXT("Set to false to disable if this causes issues such as hangs or recursive crashes."));
+
+// Bounded because this is built while GMalloc is FPlatformMallocCrash, whose 2MB pool cannot free.
+static TAutoConsoleVariable<int32> CVarUnixCaptureAllThreadStacksMaxChars(
+	TEXT("unix.CaptureAllThreadStacksMaxChars"),
+	96 * 1024,
+	TEXT("Maximum characters of <Threads> XML recorded during crash reporting. Threads past the\n")
+	TEXT("limit are omitted whole, never partially written. 0 means unbounded."));
 
 FString DescribeSignal(int32 Signal, siginfo_t* Info, ucontext_t *Context)
 {
@@ -343,6 +353,49 @@ void FUnixCrashContext::CaptureThreadStackTrace(uint32_t ThreadId)
 // Defined in UnixPlatformStackWalk.cpp - prevents deliberate crash on timeout during crash handling
 extern bool GUnixStackWalkNoCrashOnTimeout;
 
+#if PLATFORM_SUPPORTS_ALL_THREAD_BACKTRACES
+/**
+ * Formats one <Thread> element. Both buffers are supplied by the caller and reset here rather than
+ * declared locally, so that one pair can be reused for every thread. That keeps the allocation
+ * count flat instead of growing with thread count while GMalloc is FPlatformMallocCrash.
+ */
+static void BuildThreadContextEntry(FString& OutEntry, FString& CallstackScratch, uint32 ThreadId, const TCHAR* ThreadName, bool bIsCrashedThread, const TArray<FCrashStackFrame>& PortableStack)
+{
+	int32 MaxModuleNameLen = 0;
+	for (const FCrashStackFrame& StFrame : PortableStack)
+	{
+		MaxModuleNameLen = FMath::Max(MaxModuleNameLen, StFrame.ModuleName.Len());
+	}
+
+	OutEntry.Reset();
+	OutEntry += TEXT("<Thread>");
+	{
+		OutEntry += TEXT("<CallStack>");
+		CallstackScratch.Reset();
+		for (const FCrashStackFrame& StFrame : PortableStack)
+		{
+			CallstackScratch += FString::Printf(TEXT("%-*s 0x%016llx + %-16llx"), MaxModuleNameLen + 1, *StFrame.ModuleName, StFrame.BaseAddress, StFrame.Offset);
+			CallstackScratch += LINE_TERMINATOR;
+		}
+		FGenericCrashContext::AppendEscapedXMLString(OutEntry, *CallstackScratch);
+		OutEntry += TEXT("</CallStack>");
+		OutEntry += LINE_TERMINATOR;
+	}
+	OutEntry += FString::Printf(TEXT("<IsCrashed>%s</IsCrashed>"), bIsCrashedThread ? TEXT("true") : TEXT("false"));
+	OutEntry += LINE_TERMINATOR;
+	OutEntry += TEXT("<Registers></Registers>");
+	OutEntry += LINE_TERMINATOR;
+	OutEntry += FString::Printf(TEXT("<ThreadID>%d</ThreadID>"), ThreadId);
+	OutEntry += LINE_TERMINATOR;
+	OutEntry += TEXT("<ThreadName>");
+	FGenericCrashContext::AppendEscapedXMLString(OutEntry, ThreadName);
+	OutEntry += TEXT("</ThreadName>");
+	OutEntry += LINE_TERMINATOR;
+	OutEntry += TEXT("</Thread>");
+	OutEntry += LINE_TERMINATOR;
+}
+#endif // PLATFORM_SUPPORTS_ALL_THREAD_BACKTRACES
+
 void FUnixCrashContext::CaptureAllThreadContexts()
 {
 #if PLATFORM_SUPPORTS_ALL_THREAD_BACKTRACES
@@ -352,17 +405,45 @@ void FUnixCrashContext::CaptureAllThreadContexts()
 	}
 
 	const uint32 CrashThreadId = FPlatformTLS::GetCurrentThreadId();
+	const int32 MaxChars = CVarUnixCaptureAllThreadStacksMaxChars.AsVariable()->GetInt();
 
-	// Reserve upfront to minimize allocations during crash handling.
-	// ~1KB per thread XML entry, 128 threads max = ~128KB.
-	AllThreadContextsString.Reserve(128 * 1024);
+	AllThreadContextsString.Reserve(MaxChars > 0 ? MaxChars : 128 * 1024);
+
+	int32 NumThreadsWritten = 0;
+	bool bStoppedOnBudget = false;
+	bool bCrashedThreadWritten = false;
+
+	// Reused by every entry below, so the allocation count stays flat rather than scaling with
+	// thread count.
+	FString ThreadEntry;
+	FString CallstackScratch;
+
+	// Written before the walk so that filling the budget cannot cost us the one thread that matters.
+	// ForEachThreadStackBackTrace visits the game thread then the thread map in hash order, and never
+	// visits a thread that is not an FRunnableThread. Budgeted like any other entry.
+	if (CallStack.Num() > 0)
+	{
+		BuildThreadContextEntry(ThreadEntry, CallstackScratch, CrashThreadId, *FThreadManager::GetThreadName(CrashThreadId), true, CallStack);
+		if (MaxChars <= 0 || ThreadEntry.Len() <= MaxChars)
+		{
+			AllThreadContextsString += ThreadEntry;
+			++NumThreadsWritten;
+			bCrashedThreadWritten = true;
+		}
+	}
 
 	// Prevent recursive crash if a thread is unresponsive during stack capture
 	GUnixStackWalkNoCrashOnTimeout = true;
 
 	FThreadManager::Get().ForEachThreadStackBackTrace(
-		[this, CrashThreadId](uint32 ThreadId, const TCHAR* ThreadName, const TConstArrayView<uint64>& StackTrace)
+		[this, CrashThreadId, MaxChars, bCrashedThreadWritten, &ThreadEntry, &CallstackScratch, &NumThreadsWritten, &bStoppedOnBudget]
+		(uint32 ThreadId, const TCHAR* ThreadName, const TConstArrayView<uint64>& StackTrace)
 		{
+			if (ThreadId == CrashThreadId && bCrashedThreadWritten)
+			{
+				return true;
+			}
+
 			TArray<FCrashStackFrame> PortableStack;
 			if (ThreadId == CrashThreadId && CallStack.Num() > 0)
 			{
@@ -383,50 +464,35 @@ void FUnixCrashContext::CaptureAllThreadContexts()
 				return true;
 			}
 
-			// Format as XML and append
-			int32 MaxModuleNameLen = 0;
-			for (const FCrashStackFrame& StFrame : PortableStack)
+			// Built whole so that hitting the budget below cannot leave a partial <Thread> in the XML.
+			BuildThreadContextEntry(ThreadEntry, CallstackScratch, ThreadId, ThreadName, ThreadId == CrashThreadId, PortableStack);
+
+			if (MaxChars > 0 && AllThreadContextsString.Len() + ThreadEntry.Len() > MaxChars)
 			{
-				MaxModuleNameLen = FMath::Max(MaxModuleNameLen, StFrame.ModuleName.Len());
+				// Returning false stops the iteration, so we also stop signalling the rest.
+				bStoppedOnBudget = true;
+				return false;
 			}
 
-			AllThreadContextsString += TEXT("<Thread>");
-			{
-				AllThreadContextsString += TEXT("<CallStack>");
-				FString CallstackStr;
-				for (const FCrashStackFrame& StFrame : PortableStack)
-				{
-					CallstackStr += FString::Printf(TEXT("%-*s 0x%016llx + %-16llx"), MaxModuleNameLen + 1, *StFrame.ModuleName, StFrame.BaseAddress, StFrame.Offset);
-					CallstackStr += LINE_TERMINATOR;
-				}
-				AppendEscapedXMLString(AllThreadContextsString, *CallstackStr);
-				AllThreadContextsString += TEXT("</CallStack>");
-				AllThreadContextsString += LINE_TERMINATOR;
-			}
-			AllThreadContextsString += FString::Printf(TEXT("<IsCrashed>%s</IsCrashed>"), ThreadId == CrashThreadId ? TEXT("true") : TEXT("false"));
-			AllThreadContextsString += LINE_TERMINATOR;
-			AllThreadContextsString += TEXT("<Registers></Registers>");
-			AllThreadContextsString += LINE_TERMINATOR;
-			AllThreadContextsString += FString::Printf(TEXT("<ThreadID>%d</ThreadID>"), ThreadId);
-			AllThreadContextsString += LINE_TERMINATOR;
-			AllThreadContextsString += TEXT("<ThreadName>");
-			AppendEscapedXMLString(AllThreadContextsString, ThreadName);
-			AllThreadContextsString += TEXT("</ThreadName>");
-			AllThreadContextsString += LINE_TERMINATOR;
-			AllThreadContextsString += TEXT("</Thread>");
-			AllThreadContextsString += LINE_TERMINATOR;
+			AllThreadContextsString += ThreadEntry;
+			++NumThreadsWritten;
 
 			return true;
 		});
 
 	GUnixStackWalkNoCrashOnTimeout = false;
+
+	if (bStoppedOnBudget)
+	{
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("CaptureAllThreadContexts: stopped after %d threads, reached the %d character budget (unix.CaptureAllThreadStacksMaxChars)\n"),
+			NumThreadsWritten, MaxChars);
+	}
 #endif
 }
 
 bool FUnixCrashContext::GetPlatformAllThreadContextsString(FString& OutStr) const
 {
-	OutStr = AllThreadContextsString;
-	AllThreadContextsString.Empty();
+	OutStr = MoveTemp(AllThreadContextsString);
 	return !OutStr.IsEmpty();
 }
 
@@ -595,6 +661,54 @@ namespace UnixCrashReporterTracker
 		UnixCrashReporterTracker::NumUploadingProcesses = 0;
 	}
 }
+
+#if !NO_LOGGING	// guarded to match the only caller: no logging means there is no engine log to copy
+/**
+ * Copies the engine log into the crash report folder without allocating a scratch buffer.
+ *
+ * IPlatformFile::CopyFile would allocate min(1MB, file size), which we cannot afford here: GMalloc
+ * is FPlatformMallocCrash by now, and its 2MB pool cannot free, so a large log would consume the
+ * budget that the rest of crash reporting still needs.
+ *
+ * Not thread safe: the copy buffer is static, to keep it off the crash handler's small alternate
+ * stack. Only the crash handler may call this.
+ *
+ * @return true if the whole file was copied. The caller treats the copy as best effort.
+ */
+static bool CopyLogFileForCrashReport(const TCHAR* DestPath, const TCHAR* SourcePath)
+{
+	static constexpr int64 CopyBufferSize = 64 * 1024;
+	static uint8 CopyBuffer[CopyBufferSize];
+
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+	TUniquePtr<IFileHandle> SourceFile(PlatformFile.OpenRead(SourcePath, true));
+	if (!SourceFile)
+	{
+		return false;
+	}
+
+	TUniquePtr<IFileHandle> DestFile(PlatformFile.OpenWrite(DestPath, false, true));
+	if (!DestFile)
+	{
+		return false;
+	}
+
+	int64 BytesRemaining = SourceFile->Size();
+	while (BytesRemaining > 0)
+	{
+		const int64 BytesThisPass = FMath::Min(BytesRemaining, CopyBufferSize);
+		if (!SourceFile->Read(CopyBuffer, BytesThisPass) || !DestFile->Write(CopyBuffer, BytesThisPass))
+		{
+			return false;
+		}
+
+		BytesRemaining -= BytesThisPass;
+	}
+
+	return true;
+}
+#endif // !NO_LOGGING
 
 void FUnixCrashContext::AddPlatformSpecificProperties() const
 {
@@ -788,15 +902,10 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 				}
 				else
 				{
-					const bool bReplace = true;
-					const bool bEvenIfReadOnly = false;
-					const bool bAttributes = false;
-					FCopyProgress* const CopyProgress = nullptr;
-
 					// Only copy the log file if it is MaxLogFileSizeForCrashReport or less (note it will be zlib compressed for submission to data router)
 					if (IFileManager::Get().FileExists(*LogSrcAbsolute) && IFileManager::Get().FileSize(*LogSrcAbsolute) <= MaxFileSizeForCrashLog)
 					{
-						static_cast<void>(IFileManager::Get().Copy(*LogDstAbsolute, *LogSrcAbsolute, bReplace, bEvenIfReadOnly, bAttributes, CopyProgress, FILEREAD_AllowWrite, FILEWRITE_AllowRead));	// best effort, so don't care about result: couldn't copy -> tough, no log
+						static_cast<void>(CopyLogFileForCrashReport(*LogDstAbsolute, *LogSrcAbsolute));	// best effort, so don't care about result: couldn't copy -> tough, no log
 					}
 					else
 					{
