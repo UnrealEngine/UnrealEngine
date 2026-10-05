@@ -1859,6 +1859,14 @@ static FAutoConsoleVariableRef CPauseGCFreeMemThresholdMB(
 	ECVF_Default
 );
 
+static int32 GPauseGCMemGrowthThresholdMB = 0;
+static FAutoConsoleVariableRef CPauseGCMemGrowthThresholdMB(
+	TEXT("gc.PauseGCMemGrowthThresholdMB"),
+	GPauseGCMemGrowthThresholdMB,
+	TEXT("If GC is paused, it will resume automatically if the process's physical memory use grows by more than this threshold"),
+	ECVF_Default
+);
+
 static bool GPauseGCDeferredMapLoadTrim = false;
 static FAutoConsoleVariableRef CPauseGCDeferredMapLoadTrim(
 	TEXT("gc.PauseGCDeferredMapLoadTrim"),
@@ -1947,9 +1955,17 @@ public:
 			UE_LOGF(LogGarbage, Log, "Resuming GC due to time limit: %.2fs", TimeLimitSeconds);
 			return true;
 		}
-		if (GPauseGCFreeMemThresholdMB > 0 && PlatformMemoryHelpers::GetFrameMemoryStats().AvailablePhysical < ((uint64)GPauseGCFreeMemThresholdMB << 20ull))
+		const FPlatformMemoryStats MemoryStats = PlatformMemoryHelpers::GetFrameMemoryStats();
+		if (GPauseGCFreeMemThresholdMB > 0 && MemoryStats.AvailablePhysical < ((uint64)GPauseGCFreeMemThresholdMB << 20ull))
 		{
-			UE_LOGF(LogGarbage, Log, "Resuming GC due to mem threshold: %dMB", GPauseGCFreeMemThresholdMB);
+			UE_LOGF(LogGarbage, Log, "Resuming GC due to free mem threshold: %.1fMB free (threshold %dMB)", double(MemoryStats.AvailablePhysical) / (1024.0 * 1024.0), GPauseGCFreeMemThresholdMB);
+			return true;
+		}
+		// Process-only, unlike AvailablePhysical, which on PC and servers is machine-wide and so affected by other processes
+		const uint64 MemGrowth = MemoryStats.UsedPhysical > StartUsedPhysical ? MemoryStats.UsedPhysical - StartUsedPhysical : 0;
+		if (GPauseGCMemGrowthThresholdMB > 0 && MemGrowth > ((uint64)GPauseGCMemGrowthThresholdMB << 20ull))
+		{
+			UE_LOGF(LogGarbage, Log, "Resuming GC due to mem growth threshold: grew %.1fMB since pause (threshold %dMB)", double(MemGrowth) / (1024.0 * 1024.0), GPauseGCMemGrowthThresholdMB);
 			return true;
 		}
 		return false;
@@ -1974,11 +1990,17 @@ public:
 		{
 			UE_LOGF(LogGarbage, Log, "  Free mem threshold: %dMB", GPauseGCFreeMemThresholdMB);
 		}
+		if (GPauseGCMemGrowthThresholdMB > 0)
+		{
+			UE_LOGF(LogGarbage, Log, "  Mem growth threshold: %dMB", GPauseGCMemGrowthThresholdMB);
+		}
 		const double TimeLimitSeconds = GetTimeLimitSeconds();
 		if (TimeLimitSeconds > 0.0)
 		{
 			UE_LOGF(LogGarbage, Log, "  Time limit: %.2fs", TimeLimitSeconds);
 		}
+
+		StartUsedPhysical = PlatformMemoryHelpers::GetFrameMemoryStats().UsedPhysical;
 	}
 
 	// Called from ConditionalCollectGarbage. Returns true if the GC should proceed (usually the case if not paused)
@@ -2030,6 +2052,7 @@ private:
 	double StartTime = 0.0;
 	// Unset uses gc.PauseGCTimeLimitSeconds, read live so it can be changed mid-pause
 	TOptional<double> TimeLimitSecondsOverride;
+	uint64 StartUsedPhysical = 0ull;
 	int32 MissedGcCount = 0;
 	bool bTrimRequested = false;
 };
