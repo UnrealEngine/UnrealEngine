@@ -373,6 +373,20 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			}
 		}
 
+		// Some encoders write a track header for a stream that received no samples. Such a track has no
+		// duration and would otherwise truncate the movie duration to zero, making the whole file unplayable.
+		bool bIsEmptyTrack = TrackDuration <= 0;
+		if (!bIsFragmented)
+		{
+			auto Stsz = ThisTrakBox->FindBoxRecursive<MP4Boxes::FMP4BoxSTSZ>(MP4Utilities::MakeBoxAtom('s','t','s','z'), 3);
+			bIsEmptyTrack |= Stsz.IsValid() && Stsz->GetNumberOfSamples() == 0;
+		}
+		if (bIsEmptyTrack)
+		{
+			UE_LOGF(LogElectraProtron, Warning, "Track #%u contains no samples, ignoring this track.", TrackID);
+			continue;
+		}
+
 		// Take note of the track with the longest duration (any track, even unsupported ones)
 		LongestTrackDuration = LongestTrackDuration < TrackDuration ? TrackDuration : LongestTrackDuration;
 
