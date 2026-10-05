@@ -4630,6 +4630,11 @@ TSharedFuture<FString> FCsvProfiler::EndCapture(FGraphEventRef EventToSignal)
 	SetNonPersistentMetadata(TEXT("EndTimestamp"), *FString::Printf(TEXT("%lld"), FDateTime::UtcNow().ToUnixTimestamp()));
 	SetNonPersistentMetadata(TEXT("CaptureDuration"), *FString::SanitizeFloat(FPlatformTime::Seconds()-CaptureStartTime));
 
+	if (FPlatformMemory::GetProgramSize() > 0)
+	{
+		SetNonPersistentMetadata(TEXT("ProgramSizeMB"), *FString::SanitizeFloat((float)FPlatformMemory::GetProgramSize() / 1024.0f / 1024.0f));
+	}
+
 	bool bHasReachedMaxFileBytes = CsvWriter == nullptr ? false : CsvWriter->HasReachedMaxFileBytes();
 	SetNonPersistentMetadata(TEXT("CsvMaxFileBytesReached"), bHasReachedMaxFileBytes ? TEXT("1") : TEXT("0"));
 
