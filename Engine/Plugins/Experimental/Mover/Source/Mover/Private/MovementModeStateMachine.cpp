@@ -2,11 +2,11 @@
 
 
 #include "MovementModeStateMachine.h"
+#include "LayeredMoveBase.h"
 #include "MovementModeTransition.h"
 #include "MoverDeveloperSettings.h"
 #include "MoverLog.h"
 #include "MoveLibrary/MovementUtils.h"
-#include "MoverComponent.h"
 #include "MoverObjectInterface.h"
 #include "MoverSimulation.h"
 #include "MoverSimulationTypes.h"
@@ -224,7 +224,6 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 	WorkingSubstepStartData = StartState;
 	bool bIsWorkingStartStateReady = true;	// this flag is used to avoid unneeded data copying after substeps
 
-	UMoverComponent* MoverComp = Cast<UMoverComponent>(SimContext.SimulationOwner);
 	// Drain GT-staged queues from the simulation into the state machine.
 	// After this, the state machine works on its own internal queues.
 	if (SimContext.Simulation)
@@ -410,11 +409,7 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 
 			if (bHasModeMoveContribution && bHasLayeredMoveContributions)
 			{
-				FVector UpDir = FVector::UpVector;
-				if (MoverComp)
-				{
-					UpDir = MoverComp->GetUpDirection();
-				}
+				const FVector UpDir = SimContext.Simulation ? SimContext.Simulation->GetUpDirection() : FVector::UpVector;
 				MovementMixer.MixProposedMoves(CombinedLayeredMove, UpDir, CombinedMove);
 			}
 			else if (bHasLayeredMoveContributions && !bHasModeMoveContribution)
@@ -509,7 +504,7 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 				// if we've done this sub step a lot before go ahead and just advance time to avoid freezing editor
 				if (NumConsecutiveFullRefundedSubsteps >= MaxConsecutiveFullRefundedSubsteps)
 				{
-					UE_LOGF(LogMover, Warning, "Movement mode %ls and %ls on %ls are stuck giving time back to each other. Overriding to advance to next substep.", *CurrentModeName.ToString(), *OutputState.MovementEndState.NextModeName.ToString(), *GetNameSafe(MoverComp ? MoverComp->GetOwner() : nullptr));
+					UE_LOGF(LogMover, Warning, "Movement mode %ls and %ls on %ls are stuck giving time back to each other. Overriding to advance to next substep.", *CurrentModeName.ToString(), *OutputState.MovementEndState.NextModeName.ToString(), *GetNameSafe(SimContext.SimulationOwner));
 					TotalUsedMs += SubTimeStep.StepMs;
 				}
 			}

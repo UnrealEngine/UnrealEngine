@@ -206,6 +206,9 @@ void UMoverNetworkPredictionLiaisonComponent::SimulationTick(const FNetSimTimeSt
 
 	MoverComp->OnPreSimulate(MoverTimeStep, StartData);
 
+	// Read after OnPreSimulate so changes made by its listeners apply to this tick
+	Simulation->SetUpDirection(MoverComp->GetUpDirection());
+
 	Simulation->SimulationTick(MoverTimeStep, StartData, OUT EndData);
 
 	MoverComp->OnPostSimulate(MoverTimeStep, StartData, EndData);

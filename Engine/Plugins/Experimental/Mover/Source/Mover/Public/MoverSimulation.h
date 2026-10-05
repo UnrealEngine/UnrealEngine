@@ -79,6 +79,12 @@ public:
 	/** Returns true if OperationalMode is set to Active */
 	bool IsActive() const { return OperationalMode == EMoverOperationalMode::Active; }
 
+	/** Sets the normalized up direction the simulation should use. Backends set this before each simulation tick. */
+	void SetUpDirection(const FVector& InUpDirection) { UpDirection = InUpDirection; }
+
+	/** Returns the up direction last set by the backend, or FVector::UpVector if none has been set */
+	const FVector& GetUpDirection() const { return UpDirection; }
+
 	/** Returns true if this simulation should be considered for reconciliation (corrections) */
 	UE_API virtual bool CanReconcile() const;
 
@@ -212,6 +218,9 @@ protected:
 
 	/** The current operational mode for this simulation */
 	EMoverOperationalMode OperationalMode = EMoverOperationalMode::Active;
+
+	/** Up direction for this simulation. See SetUpDirection. */
+	FVector UpDirection = FVector::UpVector;
 
 	/** Override to react to simulation events immediately when they are added (e.g. handling mode changes on the sim thread). */
 	virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData) {}

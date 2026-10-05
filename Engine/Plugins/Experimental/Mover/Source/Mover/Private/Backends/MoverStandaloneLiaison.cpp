@@ -499,11 +499,15 @@ void UMoverStandaloneLiaisonComponent::PrepareSimulationTick(float DeltaSeconds)
 	}
 
 	// This can only be off the game thread on the frame async simulation is switched on, before the pre-simulate tick has run. Skipping
-	// OnPreSimulate (and its paired OnPostSimulate) for that one tick is better than calling it off the game thread.
+	// OnPreSimulate (and its paired OnPostSimulate) for that one tick is better than calling it off the game thread. The simulation also keeps
+	// its previous up direction for that tick.
 	bHasCalledOnPreSimulate = IsInGameThread();
 	if (bHasCalledOnPreSimulate)
 	{
 		MoverComp->OnPreSimulate(WorkingTimeStep, WorkingStartData);
+
+		// Read after OnPreSimulate so changes made by its listeners apply to this tick
+		Simulation->SetUpDirection(MoverComp->GetUpDirection());
 	}
 }
 
