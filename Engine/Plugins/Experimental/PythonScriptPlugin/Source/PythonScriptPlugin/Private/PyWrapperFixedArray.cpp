@@ -236,7 +236,7 @@ void FPyWrapperFixedArray::Deinit(FPyWrapperFixedArray* InSelf)
 		}
 		FMemory::Free(InSelf->ArrayInstance);
 	}
-	InSelf->ArrayProp.Release();
+	InSelf->ArrayProp.Reset();
 	InSelf->ArrayInstance = nullptr;
 }
 
