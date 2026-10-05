@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Tables;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -220,7 +221,22 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		protected virtual void ExportScriptStruct(StringBuilder builder, UhtScriptStruct scriptStructObj)
 		{
-			throw new NotImplementedException("The code generator doesn't support exporting script structs");
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Declarations))
+			{
+				if (scriptStructObj.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
+				{
+					using UhtCodeBlockComment blockComment = new(builder, scriptStructObj);
+					using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, scriptStructObj.DefineScope);
+					builder.AppendScriptStructDecl(DefineFactory, scriptStructObj);
+				}
+			}
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Definitions))
+			{
+				using UhtCodeBlockComment blockComment = new(builder, scriptStructObj);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, scriptStructObj.DefineScope);
+				builder.AppendScriptStructDef(Linker, scriptStructObj);
+				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStructObj, UhtCodeGeneratorInjectionLocation.Source);
+			}
 		}
 
 		protected virtual void ExportPartial(StringBuilder builder, UhtPartial partialObj)
@@ -265,50 +281,63 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// <summary>
 	/// Helper formatting methods
 	/// </summary>
-	public static class UhtPackageCodeGeneratorExtensions
+	static class UhtPackageCodeGeneratorExtensions
 	{
-		internal static StringBuilder AppendLinkingMacros(this StringBuilder builder, UhtSession session, IReadOnlyList<UhtModule> sortedReferencedModules)
+		extension(StringBuilder builder)
 		{
-			if (sortedReferencedModules.Count == 0)
+			internal StringBuilder AppendLinkingMacros(UhtSession session, IReadOnlyList<UhtModule> sortedReferencedModules)
 			{
+				if (sortedReferencedModules.Count == 0)
+				{
+					return builder;
+				}
+
+				builder.AppendConstInitBlock(session, () =>
+				{
+					builder.AppendLine("// Monolithic linking macros");
+					builder.AppendLine("#if IS_MONOLITHIC");
+					foreach (UhtModule otherModule in sortedReferencedModules)
+					{
+						builder.AppendLine($"#define UHT_LINK_{otherModule.ShortName}(MODULE_INDEX, OBJECT_INDEX, POINTER) POINTER");
+					}
+
+					builder.AppendLine("// Modular linking macros");
+					builder.AppendLine("#else // IS_MONOLITHIC");
+					foreach (UhtModule otherModule in sortedReferencedModules)
+					{
+						builder.AppendLine($"#define UHT_LINK_{otherModule.ShortName}(MODULE_INDEX, OBJECT_INDEX, POINTER) UE::CodeGen::ConstInit::FCompiledInObjectReference{{ MODULE_INDEX, OBJECT_INDEX }}");
+					}
+					builder.AppendLine("#endif // IS_MONOLITHIC");
+				});
 				return builder;
 			}
 
-			builder.AppendConstInitBlock(session, () =>
+			internal StringBuilder AppendLinkingMacrosUndef(UhtSession session, IReadOnlyList<UhtModule> sortedReferencedModules)
 			{
-				builder.AppendLine("// Monolithic linking macros");
-				builder.AppendLine("#if IS_MONOLITHIC");
-				foreach (UhtModule otherModule in sortedReferencedModules)
+				if (sortedReferencedModules.Count == 0)
 				{
-					builder.AppendLine($"#define UHT_LINK_{otherModule.ShortName}(MODULE_INDEX, OBJECT_INDEX, POINTER) POINTER");
+					return builder;
 				}
 
-				builder.AppendLine("// Modular linking macros");
-				builder.AppendLine("#else // IS_MONOLITHIC");
-				foreach (UhtModule otherModule in sortedReferencedModules)
+				builder.AppendConstInitBlock(session, () =>
 				{
-					builder.AppendLine($"#define UHT_LINK_{otherModule.ShortName}(MODULE_INDEX, OBJECT_INDEX, POINTER) UE::CodeGen::ConstInit::FCompiledInObjectReference{{ MODULE_INDEX, OBJECT_INDEX }}");
-				}
-				builder.AppendLine("#endif // IS_MONOLITHIC");
-			});
-			return builder;
-		}
-
-		internal static StringBuilder AppendLinkingMacrosUndef(this StringBuilder builder, UhtSession session, IReadOnlyList<UhtModule> sortedReferencedModules)
-		{
-			if (sortedReferencedModules.Count == 0)
-			{
+					foreach (UhtModule otherModule in sortedReferencedModules)
+					{
+						builder.AppendLine($"#undef UHT_LINK_{otherModule.ShortName}");
+					}
+				});
 				return builder;
 			}
 
-			builder.AppendConstInitBlock(session, () =>
+			/// <summary>
+			/// Append a forward declaration for the field
+			/// </summary>
+			/// <param name="field"></param>
+			/// <returns></returns>
+			internal StringBuilder AppendForwardDeclarationWithNamespace(UhtField field)
 			{
-				foreach (UhtModule otherModule in sortedReferencedModules)
-				{
-					builder.AppendLine($"#undef UHT_LINK_{otherModule.ShortName}");
-				}
-			});
-			return builder;
+				return field.Namespace.AppendSingleLine(builder, (builder) => builder.AppendForwardDeclaration(field));
+			}
 		}
 	}
 

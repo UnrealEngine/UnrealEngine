@@ -9,7 +9,7 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen;
 
-static class UhtCodeGenerationPartial
+static class UhtCodeGeneratorPartial
 {
 	extension(StringBuilder builder)
 	{

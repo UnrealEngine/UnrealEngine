@@ -245,19 +245,19 @@ static class UhtClassGeneratorPackage
 		}
 	}
 
-		private static (int Start, int End) GetTypeRange<T>(ReadOnlyCollection<UhtObject> objects, int start) where T : UhtObject
+	private static (int Start, int End) GetTypeRange<T>(ReadOnlyCollection<UhtObject> objects, int start) where T : UhtObject
+	{
+		if (objects.Count > start && objects[start] is T)
 		{
-			if (objects.Count > start && objects[start] is T)
+			for (int i = start + 1; i < objects.Count; ++i)
 			{
-				for (int i = start + 1; i < objects.Count; ++i)
+				if (objects[i] is not T)
 				{
-					if (objects[i] is not T)
-					{
-						return (start, i);
-					}
+					return (start, i);
 				}
-				return (start, objects.Count);
 			}
-			return (start, start);
+			return (start, objects.Count);
 		}
+		return (start, start);
+	}
 }
