@@ -117,7 +117,11 @@ float Harmonix::FWorldTimeSourceController::GetSpeed() const
 		if (const UWorld* World = Obj->GetWorld())
 		{
 			FGameTime GameTime = World->GetTime();
-			return GameTime.GetTimeDilation() * Speed;
+			if (GameTime.GetDeltaRealTimeSeconds() > 0.0f)
+			{
+				return GameTime.GetTimeDilation() * Speed;
+			}
+			return Speed;
 		}
 	}
 
