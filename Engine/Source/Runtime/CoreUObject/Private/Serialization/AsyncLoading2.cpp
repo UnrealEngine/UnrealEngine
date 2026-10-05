@@ -734,6 +734,7 @@ FName ApplyLooseFileLocalizationPackageNameRedirects(FName PackageName)
 }
 
 struct FAsyncPackage2;
+class FLinkerLoadMemoryImports;
 class FAsyncLoadingThread2;
 
 struct FExportObject
@@ -4354,6 +4355,13 @@ private:
 		bool bContainsClasses = false;
 
 		FAsyncPackageLinkerLoadHeaderData LinkerLoadHeaderData;
+
+		/** Keeps an object that an import was resolved to by finding it in memory alive until ReleaseMemoryImports */
+		void AddMemoryImport(UObject* Object);
+		void ReleaseMemoryImports();
+
+		FLinkerLoadMemoryImports* MemoryImports = nullptr;
+		TArray<UObject*> MemoryImportObjects;
 	};
 	TOptional<FLinkerLoadState> LinkerLoadState;
 
@@ -4776,6 +4784,75 @@ private:
 
 TAsyncAtomic<uint64> FAsyncLoadingSyncLoadContext::NextContextId{ 1 };
 
+/**
+ * Keeps alive the objects that linker load imports were resolved to by finding them in memory. Unlike objects coming from the
+ * global import store, they are not pinned by the imported package references. Refcounted because multiple packages can import
+ * the same object; each importing package releases its references when it detaches its linker.
+ */
+class FLinkerLoadMemoryImports final : public FGCObject
+{
+public:
+	FLinkerLoadMemoryImports()
+		: FGCObject(EFlags::RegisterLater)
+	{
+	}
+
+	/** Must be called while garbage collection can't run, before the object reference is stored anywhere else. */
+	void AddReference(UObject* Object)
+	{
+		UE::TUniqueLock Lock(Mutex);
+		RegisterGCObject(); // No-op once registered
+		++RefCounts.FindOrAdd(Object, 0);
+	}
+
+	void ReleaseReferences(TConstArrayView<UObject*> Objects)
+	{
+		UE::TUniqueLock Lock(Mutex);
+		for (UObject* Object : Objects)
+		{
+			int32& RefCount = RefCounts.FindChecked(Object);
+			if (--RefCount == 0)
+			{
+				RefCounts.Remove(Object);
+			}
+		}
+	}
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		UE::TUniqueLock Lock(Mutex);
+		// Like objects referenced through the import store, in-memory imports must not be nulled by reference elimination if they get marked as garbage.
+		// That would also corrupt the map and break the lookups in ReleaseReferences.
+		Collector.AllowEliminatingReferences(false);
+		Collector.AddStableReferenceMap(RefCounts);
+		Collector.AllowEliminatingReferences(true);
+	}
+
+	virtual FString GetReferencerName() const override
+	{
+		return TEXT("FLinkerLoadMemoryImports");
+	}
+
+private:
+	UE::FMutex Mutex;
+	TMap<TObjectPtr<UObject>, int32> RefCounts;
+};
+
+void FAsyncPackage2::FLinkerLoadState::AddMemoryImport(UObject* Object)
+{
+	MemoryImports->AddReference(Object);
+	MemoryImportObjects.Add(Object);
+}
+
+void FAsyncPackage2::FLinkerLoadState::ReleaseMemoryImports()
+{
+	if (!MemoryImportObjects.IsEmpty())
+	{
+		MemoryImports->ReleaseReferences(MemoryImportObjects);
+		MemoryImportObjects.Reset();
+	}
+}
+
 class FAsyncLoadingThread2 final
 	: public FRunnable
 	, public IAsyncPackageLoader
@@ -4990,6 +5067,7 @@ private:
 
 	FPackageStore& PackageStore;
 	FGlobalImportStore GlobalImportStore;
+	FLinkerLoadMemoryImports LinkerLoadMemoryImports;
 	TMpscQueue<FPackageRequest> PackageRequestQueue;
 	TArray<FAsyncPackage2*> PendingPackages;
 
@@ -7606,6 +7684,7 @@ void FAsyncPackage2::ImportPackagesRecursive(FAsyncLoadingThreadState2& ThreadSt
 void FAsyncPackage2::InitializeLinkerLoadState(const FLinkerInstancingContext* InstancingContext)
 {
 	LinkerLoadState.Emplace();
+	LinkerLoadState->MemoryImports = &AsyncLoadingThread.LinkerLoadMemoryImports;
 	CreateUPackage();
 	CreateLinker(InstancingContext);
 }
@@ -7653,6 +7732,7 @@ void FAsyncPackage2::DetachLinker()
 	if (LinkerLoadState.IsSet() && LinkerLoadState->Linker)
 	{
 		// We're no longer keeping the imports alive so clear them from the linker
+		LinkerLoadState->ReleaseMemoryImports();
 		for (FObjectImport& ObjectImport : LinkerLoadState->Linker->ImportMap)
 		{
 			ObjectImport.XObject = nullptr;
@@ -8191,6 +8271,8 @@ bool FAsyncPackage2::ResolveLinkerLoadImports(FAsyncLoadingThreadState2& ThreadS
 				UObject* ExistingObject = FindExistingLinkerLoadResource(*LinkerLoadState->Linker, FPackageIndex::FromImport(ImportIndex));
 				if (ExistingObject)
 				{
+					LinkerLoadState->AddMemoryImport(ExistingObject);
+
 					LinkerImport.XObject = ExistingObject;
 					LinkerImport.SourceIndex = ExistingObject->GetLinkerIndex();
 					LinkerImport.SourceLinker = ExistingObject->GetLinker();
