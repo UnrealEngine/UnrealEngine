@@ -14,6 +14,7 @@ public:
 	virtual void ShutdownModule() override;
 
 private:
+	void PreExit();
 	void RegisterPinColors();
 	void UnregisterPinColors();
 
