@@ -261,14 +261,12 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 		{
 		case EPurposeType::Generic:
 			{
-				UE::Editor::DataStorage::RowHandle FactoryRow = RegisterWidgetFactoryRow(PurposeRow);
-				Storage->AddColumn(FactoryRow, FWidgetFactoryConstructorTypeInfoColumn{.Constructor = Constructor});
+				InitializeWidgetFactoryRow(RegisterWidgetFactoryRow(PurposeRow), Constructor, nullptr);
 				return true;
 			}
 		case EPurposeType::UniqueByName:
 			{
-				UE::Editor::DataStorage::RowHandle FactoryRow = RegisterUniqueWidgetFactoryRow(PurposeRow);
-				Storage->AddColumn(FactoryRow, FWidgetFactoryConstructorTypeInfoColumn{.Constructor = Constructor});
+				InitializeWidgetFactoryRow(RegisterUniqueWidgetFactoryRow(PurposeRow), Constructor, nullptr);
 				return true;
 			}
 		case EPurposeType::UniqueByNameAndColumn:
@@ -306,15 +304,13 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 			{
 			case EPurposeType::Generic:
 				{
-					UE::Editor::DataStorage::RowHandle FactoryRow = RegisterWidgetFactoryRow(PurposeRow);
-					Storage->AddColumn(FactoryRow, FWidgetFactoryConstructorTypeInfoColumn{.Constructor = Constructor});
+					InitializeWidgetFactoryRow(RegisterWidgetFactoryRow(PurposeRow), Constructor, nullptr);
 					return true;
 				}
 			case EPurposeType::UniqueByName:
 				if (!Columns.IsEmpty())
 				{
-					UE::Editor::DataStorage::RowHandle FactoryRow = RegisterUniqueWidgetFactoryRow(PurposeRow);
-					Storage->AddColumn(FactoryRow, FWidgetFactoryConstructorTypeInfoColumn{.Constructor = Constructor});
+					InitializeWidgetFactoryRow(RegisterUniqueWidgetFactoryRow(PurposeRow), Constructor, nullptr);
 					return true;
 				}
 				else
@@ -327,10 +323,7 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 					{
 						Columns.Compile(UE::Editor::DataStorage::Queries::FEditorStorageQueryConditionCompileContext(Storage));
 							
-						UE::Editor::DataStorage::RowHandle FactoryRow = RegisterWidgetFactoryRow(PurposeRow);
-						Storage->AddColumn(FactoryRow, FWidgetFactoryConstructorTypeInfoColumn{.Constructor = Constructor});
-						Storage->AddColumn(FactoryRow, FWidgetFactoryConditionsColumn{.Conditions = Columns});
-							
+						InitializeWidgetFactoryRow(RegisterWidgetFactoryRow(PurposeRow), Constructor, &Columns);
 						return true;
 					}
 					else
@@ -1235,20 +1228,32 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageUi::RegisterUniqueWidgetFac
 			}
 		}));
 
-	// If there was a factory already registered for this purpose, overwrite its information
+	// Replaced rather than reused, so nothing the previous constructor added to its factory row carries over to the new one.
 	if (Storage->IsRowAvailable(FactoryRowHandle))
 	{
-		Storage->RemoveColumns<FWidgetFactoryConstructorTypeInfoColumn>(FactoryRowHandle);
-		Storage->GetColumn<FWidgetFactoryColumn>(FactoryRowHandle)->PurposeRowHandle = InPurposeRowHandle;
-
-		// If we are registering a decorator widget factory, ensure the correct tag is added (and remove if not). 
-		bDecoratorWidgetFactory ? Storage->AddColumn<FDecoratorWidgetFactoryTag>(FactoryRowHandle) : Storage->RemoveColumn<FDecoratorWidgetFactoryTag>(FactoryRowHandle);
-		return FactoryRowHandle;
+		Storage->RemoveRow(FactoryRowHandle);
 	}
-	// Otherwise just register the factory row as usual
-	else
+	return RegisterWidgetFactoryRow(InPurposeRowHandle, bDecoratorWidgetFactory);
+}
+
+void UEditorDataStorageUi::InitializeWidgetFactoryRow(UE::Editor::DataStorage::RowHandle FactoryRow, const UScriptStruct* Constructor,
+	const UE::Editor::DataStorage::Queries::FConditions* Conditions) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	FBuilderScope Scope = Storage->CreateBuilderScope(FactoryRow);
+
+	// Only the constructor's type is stored, so a short-lived instance is made to let it describe itself. This goes first because
+	// the last value added for a column wins, so the framework's columns below can't be overwritten by the constructor.
+	if (FWidgetConstructorPtr Instance = Internal::CreateWidgetConstructorInstance(Constructor))
 	{
-		return RegisterWidgetFactoryRow(InPurposeRowHandle, bDecoratorWidgetFactory);
+		Instance->SetFactoryColumns(*Storage, Scope);
+	}
+
+	Storage->ChangeColumns(Scope).AddData(FWidgetFactoryConstructorTypeInfoColumn{ .Constructor = Constructor }).Commit();
+	if (Conditions)
+	{
+		Storage->ChangeColumns(Scope).AddData(FWidgetFactoryConditionsColumn{ .Conditions = *Conditions }).Commit();
 	}
 }
 

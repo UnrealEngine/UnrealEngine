@@ -86,6 +86,11 @@ TConstArrayView<const UScriptStruct*> FTypedElementWidgetConstructor::GetAdditio
 	return {};
 }
 
+void FTypedElementWidgetConstructor::SetFactoryColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::Queries::FBuilderScope& FactoryRowScope) const
+{
+}
+
 FString FTypedElementWidgetConstructor::CreateWidgetDisplayName(
 	UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const
 {

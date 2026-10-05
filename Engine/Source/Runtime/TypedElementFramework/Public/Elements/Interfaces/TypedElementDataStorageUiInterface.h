@@ -8,6 +8,7 @@
 #include "Containers/StringFwd.h"
 #include "DataStorage/Queries/Conditions.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Framework/ColumnOperationBuilder.h"
 #include "Elements/Framework/TypedElementMetaData.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementSearcher.h"
@@ -105,7 +106,15 @@ public:
 	
 	/** Returns a list of additional columns the widget requires to be added to its rows. */
 	TYPEDELEMENTFRAMEWORK_API virtual TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const;
-	
+
+	/**
+	 * Adds columns describing this constructor to the row it's registered under, for instance to tell a viewer how to present
+	 * the widgets it creates. Called on a default-constructed, uninitialized instance each time the type is registered as a widget
+	 * factory, so it can't rely on instance state.
+	 */
+	TYPEDELEMENTFRAMEWORK_API virtual void SetFactoryColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::Queries::FBuilderScope& FactoryRowScope) const;
+
 	/** 
 	 * Returns an FText of the friendly name for the data the created widget represents.
 	 * By default the associated column is used. If there are multiple columns associated with the constructor

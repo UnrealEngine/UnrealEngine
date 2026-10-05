@@ -456,7 +456,21 @@ namespace UE::Editor::DataStorage
 			Column.ToolTip(TooltipWidget);
 		}
 
-		if (const FHeaderWidgetSizeColumn* HeaderProperties = Storage->GetColumn<FHeaderWidgetSizeColumn>(UiRowHandle))
+		// Also read from the factory rows, so a column can be sized without a dedicated header constructor.
+		const FHeaderWidgetSizeColumn* HeaderProperties = nullptr;
+		if (HeaderWidgetConstructor)
+		{
+			HeaderProperties = Storage->GetColumn<FHeaderWidgetSizeColumn>(UiRowHandle);
+			if (!HeaderProperties)
+			{
+				HeaderProperties = Storage->GetColumn<FHeaderWidgetSizeColumn>(HeaderWidgetConstructor->GetWidgetFactoryRow());
+			}
+		}
+		if (!HeaderProperties && CellWidgetConstructor)
+		{
+			HeaderProperties = Storage->GetColumn<FHeaderWidgetSizeColumn>(CellWidgetConstructor->GetWidgetFactoryRow());
+		}
+		if (HeaderProperties)
 		{
 			float Width = HeaderProperties->Width;
 			switch (HeaderProperties->ColumnSizeMode)

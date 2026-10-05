@@ -204,8 +204,12 @@ private:
 	// Register a widget factory for the provided purpose
 	UE_API UE::Editor::DataStorage::RowHandle RegisterWidgetFactoryRow(UE::Editor::DataStorage::RowHandle PurposeRowHandle, bool bDecoratorWidgetFactory = false) const;
 
-	// Register a unique factory for the provided purpose, clearing the info if there was any factory previously registered for the purpose
+	// Register a unique factory for the provided purpose, replacing the factory previously registered for the purpose if there was one
 	UE_API UE::Editor::DataStorage::RowHandle RegisterUniqueWidgetFactoryRow(UE::Editor::DataStorage::RowHandle PurposeRowHandle, bool bDecoratorWidgetFactory = false) const;
+
+	// Fill in a widget factory row with the constructor type, the optional conditions and the columns the constructor describes itself with
+	UE_API void InitializeWidgetFactoryRow(UE::Editor::DataStorage::RowHandle FactoryRow, const UScriptStruct* Constructor,
+		const UE::Editor::DataStorage::Queries::FConditions* Conditions) const;
 
 	// Get all (non-decorator) factories for the provided purpose
 	UE_API void GetWidgetFactories(UE::Editor::DataStorage::RowHandle PurposeRowHandle, TArray<UE::Editor::DataStorage::RowHandle>& OutFactories) const;
