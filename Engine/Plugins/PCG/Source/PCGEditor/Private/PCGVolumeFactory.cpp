@@ -2,15 +2,18 @@
 
 #include "PCGVolumeFactory.h"
 
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGEngineSettings.h"
 #include "PCGGraph.h"
+#include "PCGModule.h"
 #include "PCGSubsystem.h"
 #include "PCGVolume.h"
+#include "PCGVolumeLite.h"
 
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "Subsystems/PlacementSubsystem.h"
+#include "UObject/Class.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGVolumeFactory)
 
@@ -24,8 +27,47 @@ UPCGVolumeFactory::UPCGVolumeFactory(const FObjectInitializer& ObjectInitializer
 	bUseSurfaceOrientation = false;
 }
 
+UClass* UPCGVolumeFactory::GetDefaultActorClass(const FAssetData& AssetData)
+{
+	auto IsAssetOfClass = [AssetData](const UClass* Class)
+	{
+		return AssetData.IsInstanceOf<UClass>() && AssetData.GetAsset() == Class;
+	};
+
+	// Empty asset data identifies the class this factory instance was registered for.
+	if (AssetData == FAssetData())
+	{
+		return Super::GetDefaultActorClass(AssetData);
+	}
+	else if (IsAssetOfClass(APCGVolume::StaticClass()))
+	{
+		return APCGVolume::StaticClass();
+	}
+	else if (IsAssetOfClass(APCGVolumeLite::StaticClass()))
+	{
+		return APCGVolumeLite::StaticClass();
+	}
+	else if (AssetData.IsInstanceOf<UPCGGraphInterface>())
+	{
+		return FPCGModule::ShouldUsePCGVolumeLite() ? APCGVolumeLite::StaticClass() : APCGVolume::StaticClass();
+	}
+	else
+	{
+		return Super::GetDefaultActorClass(AssetData);
+	}
+}
+
 bool UPCGVolumeFactory::CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg)
 {
+	if (AssetData.IsInstanceOf<UClass>())
+	{
+		const UObject* ClassAsset = AssetData.GetAsset();
+		if (ClassAsset == APCGVolume::StaticClass() || ClassAsset == APCGVolumeLite::StaticClass())
+		{
+			return true;
+		}
+	}
+
 	if (UActorFactory::CanCreateActorFrom(AssetData, OutErrorMsg))
 	{
 		return true;
@@ -82,28 +124,29 @@ void UPCGVolumeFactory::PostPlaceAsset(TArrayView<const FTypedElementHandle> InE
 		}
 
 		const APCGVolume* PCGVolume = CastChecked<APCGVolume>(NewActor);
-		UPCGComponent* PCGComponent = CastChecked<UPCGComponent>(PCGVolume->GetComponentByClass(UPCGComponent::StaticClass()));
-		PCGComponent->SetGraph(PCGGraph);
+		UPCGComponentBase* PCGComponent = PCGVolume->GetPCGComponentBase();
+		check(PCGComponent);
+		PCGComponent->SetGraphInterface(PCGGraph);
 
 		if (Settings->bGenerateOnDrop)
 		{
 			if (UPCGSubsystem* Subsystem = PCGComponent->GetSubsystem())
 			{
-				TWeakObjectPtr<UPCGComponent> ComponentPtr(PCGComponent);
+				TWeakObjectPtr<UPCGComponentBase> ComponentPtr(PCGComponent);
 
 				// Schedule a task to generate this component.
 				// Placement unregisters and re-registers components, cancelling their queued tasks.
 				// ExecutionSource set to null, to leave this deferred request unassociated so it survives that cycle.
 				Subsystem->ScheduleGeneric([ComponentPtr]()
 				{
-					if (UPCGComponent* Component = ComponentPtr.Get())
+					if (UPCGComponentBase* Component = ComponentPtr.Get())
 					{
 						if (!Component->IsRegistered() || Component->IsManagedByRuntimeGenSystem())
 						{
 							return true;
 						}
 
-						Component->Generate();
+						Component->GetExecutionState().Generate();
 					}
 
 					return true;
@@ -116,7 +159,7 @@ void UPCGVolumeFactory::PostPlaceAsset(TArrayView<const FTypedElementHandle> InE
 UObject* UPCGVolumeFactory::GetAssetFromActorInstance(AActor* ActorInstance)
 {
 	const APCGVolume* PCGVolume = CastChecked<APCGVolume>(ActorInstance);
-	const UPCGComponent* PCGComponent = PCGVolume->GetComponentByClass<UPCGComponent>();
+	const UPCGComponentBase* PCGComponent = PCGVolume->GetPCGComponentBase();
 	return PCGComponent ? PCGComponent->GetGraph() : nullptr;
 }
 

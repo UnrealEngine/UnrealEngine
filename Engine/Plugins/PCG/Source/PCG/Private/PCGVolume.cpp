@@ -2,6 +2,7 @@
 
 #include "PCGVolume.h"
 #include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGGraph.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -12,7 +13,8 @@
 APCGVolume::APCGVolume(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	PCGComponent = ObjectInitializer.CreateDefaultSubobject<UPCGComponent>(this, TEXT("PCG Component"));
+	PCGComponentBase = CreateDefaultSubobject<UPCGComponentBase, UPCGComponent>("PCG Component");
+	PCGComponent = Cast<UPCGComponent>(PCGComponentBase.Get());
 
 	if (PCGHelpers::IsNewObjectAndNotDefault(this, /*bCheckHierarchy=*/true))
 	{
@@ -28,14 +30,21 @@ APCGVolume::APCGVolume(const FObjectInitializer& ObjectInitializer)
 bool APCGVolume::GetReferencedContentObjects(TArray<UObject*>& Objects) const
 {
 	Super::GetReferencedContentObjects(Objects);
+	
+	const UPCGComponentBase* ThisPCGComponentBase = GetPCGComponentBase();
 
-	if (PCGComponent)
-    {
-    	if (UPCGGraph* PCGGraph = PCGComponent->GetGraph())
-    	{
-    		Objects.Add(PCGGraph);
-    	}
-    }
-    return true;
+	if (ThisPCGComponentBase)
+	{
+		if (UPCGGraph* PCGGraph = ThisPCGComponentBase->GetGraph())
+		{
+			Objects.Add(PCGGraph);
+		}
+	}
+	return true;
 }
 #endif // WITH_EDITOR
+
+UPCGComponentBase* APCGVolume::GetPCGComponentBase() const
+{
+	return PCGComponent ? PCGComponent.Get() : PCGComponentBase.Get();
+}

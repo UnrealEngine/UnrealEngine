@@ -8,6 +8,7 @@
 
 #define UE_API PCG_API
 
+class UPCGComponentBase;
 class UPCGComponent;
 
 UCLASS(MinimalAPI, BlueprintType, DisplayName = "PCG Volume")
@@ -24,9 +25,18 @@ public:
 	virtual FName GetCustomIconName() const { return NAME_None; }
 #endif // WITH_EDITOR
 	//~ End AActor Interface
+	
+	/** Returns the PCG component, including the Lite component on derived volumes. */
+	UFUNCTION(BlueprintPure, Category = "PCG")
+	UE_API UPCGComponentBase* GetPCGComponentBase() const;
 
+	/** Legacy PCG component. Null on volumes using a different component class. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PCG)
 	TObjectPtr<UPCGComponent> PCGComponent;
+
+private:
+	UPROPERTY(VisibleAnywhere, Instanced, Category = "PCG")
+	TObjectPtr<UPCGComponentBase> PCGComponentBase;
 };
 
 #undef UE_API

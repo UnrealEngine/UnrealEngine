@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGToolset.h"
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGVolume.h"
@@ -44,20 +44,25 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGToolset::ExecuteGraphInstance(const APC
 		return AsyncResult;
 	}
 
-	UPCGComponent* Component = PCGVolume->PCGComponent;
+	UPCGComponentBase* Component = PCGVolume->GetPCGComponentBase();
 	if (!Component)
 	{
 		AsyncResult->SetError(TEXT("Error: No PCG Component found"));
 		return AsyncResult;
 	}
 
-	FPCGTaskId TaskId = Component->GenerateLocalGetTaskId(/*bForce=*/true);
+	IPCGGraphExecutionState::FGenerateParams Params =
+	{
+		.bEvenIfAlreadyGenerated = true
+	};
+	
+	FPCGTaskId TaskId = Component->GetExecutionState().Generate(Params);
 
 	if (TaskId != InvalidPCGTaskId)
 	{
 		if (UPCGSubsystem* PCGSubsystem = Component->GetSubsystem())
 		{
-			PCGSubsystem->ScheduleGeneric([Component = TWeakObjectPtr<UPCGComponent>(Component), AsyncResult = TStrongObjectPtr(AsyncResult)]()
+			PCGSubsystem->ScheduleGeneric([Component = TWeakObjectPtr<UPCGComponentBase>(Component), AsyncResult = TStrongObjectPtr(AsyncResult)]()
 			{
 				if (!Component.IsValid())
 				{
@@ -207,7 +212,7 @@ UAsyncFunctionResultVoid* UPCGToolset::DrawSpline(const FString& ActorLabel, con
 					{
 						check(*FoundActorPtr);
 						AActor* Actor = *FoundActorPtr;
-						if (UPCGComponent* PCGComponent = Actor->FindComponentByClass<UPCGComponent>())
+						if (UPCGComponentBase* PCGComponent = Actor->FindComponentByClass<UPCGComponentBase>())
 						{
 							Actor->RemoveOwnedComponent(PCGComponent);
 							PCGComponent->DestroyComponent();

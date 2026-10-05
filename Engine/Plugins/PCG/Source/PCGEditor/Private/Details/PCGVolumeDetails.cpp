@@ -2,7 +2,7 @@
 
 #include "Details/PCGVolumeDetails.h"
 
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGVolume.h"
 
 TSharedRef<IDetailCustomization> FPCGVolumeDetails::MakeInstance()
@@ -18,9 +18,9 @@ TArray<TWeakInterfacePtr<IPCGGraphExecutionSource>> FPCGVolumeDetails::GatherExe
 	{
 		if (APCGVolume* Volume = Cast<APCGVolume>(Object))
 		{
-			TInlineComponentArray<UPCGComponent*, 1> Components;
-			Volume->GetComponents<UPCGComponent>(Components);
-			for (UPCGComponent* Component : Components)
+			TInlineComponentArray<UPCGComponentBase*, 1> Components;
+			Volume->GetComponents<UPCGComponentBase>(Components);
+			for (UPCGComponentBase* Component : Components)
 			{
 				if (Component)
 				{

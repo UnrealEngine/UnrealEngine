@@ -294,16 +294,16 @@ TArray<FPCGGraphInstanceInfo> UPCGToolset::ListGraphInstances()
 	for (TActorIterator<APCGVolume> It(World); It; ++It)
 	{
 		APCGVolume* PCGVolume = *It;
-		if (!PCGVolume || !PCGVolume->PCGComponent)
+		if (!PCGVolume || !PCGVolume->GetPCGComponentBase())
 		{
 			continue;
 		}
 
-		if (UPCGGraphInstance* GraphInstance = PCGVolume->PCGComponent->GetGraphInstance())
+		if (UPCGGraphInstance* GraphInstance = PCGVolume->GetPCGComponentBase()->GetGraphInstance())
 		{
 			FPCGGraphInstanceInfo Info;
 			Info.Actor = PCGVolume;
-			Info.Graph = PCGVolume->PCGComponent->GetGraph();
+			Info.Graph = PCGVolume->GetPCGComponentBase()->GetGraph();
 			Result.Add(Info);
 		}
 	}
@@ -359,7 +359,7 @@ FPCGGraphInstanceInfo UPCGToolset::SpawnGraphInstance(UPCGGraph* Graph, const FS
 	}
 
 	// Set the PCG Component on the graph
-	UPCGComponent* Component = PCGVolume->PCGComponent;
+	UPCGComponentBase* Component = PCGVolume->GetPCGComponentBase();
 	if (!Component)
 	{
 		UKismetSystemLibrary::RaiseScriptError("Error: Could not find PCG Component on PCGVolume");
@@ -367,7 +367,7 @@ FPCGGraphInstanceInfo UPCGToolset::SpawnGraphInstance(UPCGGraph* Graph, const FS
 		return {};
 	}
 
-	Component->SetGraph(Graph);
+	Component->SetGraphInterface(Graph);
 
 	// Finally, set it's graph params
 	if (!JsonParams.IsEmpty())
@@ -388,13 +388,13 @@ FPCGGraphInstanceInfo UPCGToolset::SpawnGraphInstance(UPCGGraph* Graph, const FS
 FInstancedPropertyBag UPCGToolset::GetGraphInstanceParams(const APCGVolume* PCGVolume)
 {
 	using namespace PCGToolsetLibrary;
-	if (!PCGVolume || !PCGVolume->PCGComponent || !PCGVolume->PCGComponent->GetGraphInstance())
+	if (!PCGVolume || !PCGVolume->GetPCGComponentBase() || !PCGVolume->GetPCGComponentBase()->GetGraphInstance())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: PCGVolume is invalid"));
 		return {};
 	}
 
-	const FInstancedPropertyBag& PropertyBag = PCGVolume->PCGComponent->GetGraphInstance()->ParametersOverrides.Parameters;
+	const FInstancedPropertyBag& PropertyBag = PCGVolume->GetPCGComponentBase()->GetGraphInstance()->ParametersOverrides.Parameters;
 	if (!PropertyBag.IsValid())
 	{
 		return {};
@@ -412,13 +412,13 @@ bool UPCGToolset::SetGraphInstanceParams(const APCGVolume* PCGVolume, const FStr
 		return false;
 	}
 
-	if (!PCGVolume->PCGComponent)
+	if (!PCGVolume->GetPCGComponentBase())
 	{
 		UKismetSystemLibrary::RaiseScriptError("Error: PCGVolume has no PCG component");
 		return false;
 	}
 
-	UPCGGraphInstance* InOutGraphInstance = PCGVolume->PCGComponent->GetGraphInstance();
+	UPCGGraphInstance* InOutGraphInstance = PCGVolume->GetPCGComponentBase()->GetGraphInstance();
 	if (!InOutGraphInstance)
 	{
 		UKismetSystemLibrary::RaiseScriptError("Error: The graph instance on the PCG Volume is invalid");
@@ -430,13 +430,13 @@ bool UPCGToolset::SetGraphInstanceParams(const APCGVolume* PCGVolume, const FStr
 
 bool UPCGToolset::ResetGraphInstanceParams(const APCGVolume* PCGVolume, const TArray<FName>& ParamNames)
 {
-	if (!PCGVolume || !PCGVolume->PCGComponent || !PCGVolume->PCGComponent->GetGraphInstance())
+	if (!PCGVolume || !PCGVolume->GetPCGComponentBase() || !PCGVolume->GetPCGComponentBase()->GetGraphInstance())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: PCGVolume is invalid"));
 		return false;
 	}
 
-	UPCGGraphInstance* GraphInstance = PCGVolume->PCGComponent->GetGraphInstance();
+	UPCGGraphInstance* GraphInstance = PCGVolume->GetPCGComponentBase()->GetGraphInstance();
 	FInstancedPropertyBag& Parameters = GraphInstance->ParametersOverrides.Parameters;
 
 	TArray<FString> NotFound;
@@ -1038,7 +1038,7 @@ FString UPCGToolset::GetNodeDataView(
 		return {};
 	}
 
-	UPCGComponent* Component = PCGVolume->PCGComponent;
+	UPCGComponentBase* Component = PCGVolume->GetPCGComponentBase();
 	if (!Component)
 	{
 		UKismetSystemLibrary::RaiseScriptError("Error: No PCG Component found");
