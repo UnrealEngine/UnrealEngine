@@ -8,6 +8,7 @@
 #include "Data/PCGWorldData.h"
 #include "Grid/PCGLandscapeCache.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGTagHelpers.h"
 #include "Metadata/PCGMetadataDomain.h"
 
 #include "LandscapeProxy.h"
@@ -147,7 +148,7 @@ namespace PCGWorldQueryHelpers
 
 			if (QueryParams.ActorTagFilter != EPCGWorldQueryFilter::None)
 			{
-				const bool bFoundMatch = Algo::AnyOf(Actor->Tags, [QueryParams](const FName Tag) { return QueryParams.ParsedActorTagsList.Contains(Tag); });
+				const bool bFoundMatch = Algo::AnyOf(PCG::GetActorTags(Actor), [QueryParams](const FName Tag) { return QueryParams.ParsedActorTagsList.Contains(Tag); });
 				UpdateIncludeExcludeStates(QueryParams.ActorTagFilter, bFoundMatch);
 			}
 

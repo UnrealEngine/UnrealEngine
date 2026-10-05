@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"PCGCompute",
 					"Renderer",
+					"VerseTags",
 					"Voronoi",
 					"Json"
 				});

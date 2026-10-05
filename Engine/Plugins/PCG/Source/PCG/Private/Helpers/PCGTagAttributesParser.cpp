@@ -180,7 +180,7 @@ void UPCGTagAttributesParserLibrary::CreateAndSetAttributesFromActorTagsOnDomain
 	const AActor* Actor = PCGTagAttributesParser::GetActorOrThrow(InActor);
 	if (Domain && Actor)
 	{
-		InParser.CreateAndSetTagAttributes(Domain, Actor->Tags, InKey, Actor);
+		InParser.CreateAndSetTagAttributes(Domain, PCG::GetActorTags(Actor), InKey, Actor);
 	}
 }
 
@@ -197,7 +197,7 @@ void UPCGTagAttributesParserLibrary::CreateAndSetAttributesFromActorTags(FPCGTag
 	const AActor* Actor = PCGTagAttributesParser::GetActorOrThrow(InActor);
 	if (PCGTagAttributesParser::ValidateMetadataOrThrow(InMetadata) && Actor)
 	{
-		InParser.CreateAndSetTagAttributes(InMetadata->GetDefaultMetadataDomain(), Actor->Tags, InKey, Actor);
+		InParser.CreateAndSetTagAttributes(InMetadata->GetDefaultMetadataDomain(), PCG::GetActorTags(Actor), InKey, Actor);
 	}
 }
 

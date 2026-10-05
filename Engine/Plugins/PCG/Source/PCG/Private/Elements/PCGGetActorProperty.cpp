@@ -12,8 +12,10 @@
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGTagHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 
+#include "Misc/Optional.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGetActorProperty)
@@ -359,6 +361,8 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 			ObjectsToInspect.Add(FoundActor);
 		}
 
+		TOptional<TArray<FName>> ActorTags;
+
 		for (UObject* ObjectToInspect : ObjectsToInspect)
 		{
 			const FName OutputAttributeName = Settings->OutputAttributeName.GetName();
@@ -382,7 +386,12 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 				FPCGTaggedData& Output = Outputs.Emplace_GetRef();
 				Output.Data = ParamData;
 			
-				for (FName ActorTag : FoundActor->Tags)
+				if (!ActorTags.IsSet())
+				{
+					ActorTags.Emplace(PCG::GetActorTags(FoundActor));
+				}
+
+				for (FName ActorTag : ActorTags.GetValue())
 				{
 					Output.Tags.Add(ActorTag.ToString());
 				}

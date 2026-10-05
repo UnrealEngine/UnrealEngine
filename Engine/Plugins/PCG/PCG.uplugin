@@ -47,6 +47,10 @@
 		{
 			"Name": "MeshModelingToolset",
 			"Enabled": true
+		},
+		{
+			"Name": "VerseTags",
+			"Enabled": true
 		}
 	]
 }

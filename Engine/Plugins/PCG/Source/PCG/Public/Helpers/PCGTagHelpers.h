@@ -5,8 +5,19 @@
 #include "PCGCommon.h"
 #include "Metadata/PCGMetadata.h"
 
+#include "Containers/Array.h"
+#include "UObject/NameTypes.h"
+
+class AActor;
+
 namespace PCG
 {
+	/**
+	 * Returns native actor tags and authored Verse markup tags on the calling thread.
+	 * InActor must be valid and its tags and components must remain stable for the duration of the call.
+	 */
+	PCG_API TArray<FName> GetActorTags(const AActor* InActor);
+
 namespace Private
 {
 	struct FParseTagResult

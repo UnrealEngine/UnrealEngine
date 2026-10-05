@@ -7,6 +7,7 @@
 #include "PCGTrackingManager.h"
 #include "PCGWorldActor.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGTagHelpers.h"
 
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -384,7 +385,7 @@ void FPCGActorTracker::OnActorChanged_Impl(const AActor* InActor, const UObject*
 	TSet<FName> RemovedTags;
 	if (InPreviousData && !InPreviousData->Get<1>().IsEmpty())
 	{
-		RemovedTags = InPreviousData->Get<1>().Difference(TSet<FName>(InActor->Tags));
+		RemovedTags = InPreviousData->Get<1>().Difference(TSet<FName>(PCG::GetActorTags(InActor)));
 	}
 
 	FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromObjectPtr(InActor);
@@ -505,7 +506,7 @@ void FPCGActorTracker::OnObjectModified(UObject* InObject)
 			{
 				FActorPreviousData& PreviousData = ActorToPreviousDataMap.Add(InActor);
 				PreviousData.Get<0>() = PCGHelpers::GetActorBounds(InActor, /*bIgnorePCGCreatedComponents=*/false);
-				PreviousData.Get<1>() = TSet<FName>(InActor->Tags);
+				PreviousData.Get<1>() = TSet<FName>(PCG::GetActorTags(InActor));
 				PreviousData.Get<2>() = FApp::GetCurrentTime();
 			}
 

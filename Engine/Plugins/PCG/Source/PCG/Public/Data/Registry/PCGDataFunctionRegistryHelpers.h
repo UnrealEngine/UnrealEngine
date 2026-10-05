@@ -47,7 +47,7 @@ struct FPCGActorMeshParsingContext
 	int64 ParentIndex = 0;
 	FTransform RelativeTransform = FTransform::Identity;
 	int64 HierarchyDepth = 1; // only used if HierarchyDepthAttribute != nullptr
-	const TArray<FName>* ActorTags = nullptr; // if null, Actor->Tags is used
+	const TArray<FName>* ActorTags = nullptr; // if null, native and Verse actor tags are gathered
 
 	// Tag attribute tracking - shared across all calls for the same PointData. If null, tags are not parsed.
 	FPCGTagAttributesParser* TagParser = nullptr;
@@ -78,4 +78,7 @@ struct FPCGActorMeshParsingContext
 	 * Returns the number of points added.
 	 */
 	PCG_API int ParseActorComponents(AActor* InActor);
+
+private:
+	void CreateTagAttributesInternal(AActor* InActor, const TArray<FName>* InActorTags);
 };

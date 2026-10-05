@@ -40,18 +40,26 @@
 
 #include "PCGTestsCommon.h"
 
-#include "PCGModule.h"
 #include "PCGParamData.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/Registry/PCGDataFunctionRegistryHelpers.h"
+#include "Data/Registry/PCGGetDataFunctionRegistry.h"
+#include "Elements/PCGActorSelector.h"
 #include "Helpers/PCGTagAttributesParser.h"
 #include "Helpers/PCGTagHelpers.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataDomain.h"
 
+#include "Tag.h"
+#include "VerseTagMarkupComponent.h"
+#include "VerseTagTypeInfo.h"
+#include "VerseTagTypeInfoContainer.h"
 #include "Components/BoxComponent.h"
 #include "GameFramework/Actor.h"
+#include "UObject/Class.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -1045,5 +1053,308 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		REQUIRE(ParsingContext.ParseActorComponents(Actor) == 1);
 		CHECK(PointData->GetNumPoints() == 1);
 		CHECK(Domain->GetAttributeCount() == 0);
+	}
+}
+
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::TagHelpers::VerseActorTags", "[PCG][TagHelpers][ActorTags]")
+{
+	TStrongObjectPtr<AActor> Actor(NewObject<AActor>());
+	TStrongObjectPtr<AActor> OtherActor(NewObject<AActor>());
+	REQUIRE(Actor.Get() != nullptr);
+	REQUIRE(OtherActor.Get() != nullptr);
+	if (Actor.Get() == nullptr || OtherActor.Get() == nullptr)
+	{
+		return;
+	}
+
+	const FName NativeTag("NativeTag");
+	const FVerseTagTypeInfo TagType(UVerseTagBase::StaticClass());
+	REQUIRE(TagType.IsValid());
+	const FName AdditionalTag = UVerseTagBase::StaticClass()->GetFName();
+	Actor->Tags.Add(NativeTag);
+	CHECK(PCG::GetActorTags(Actor.Get()) == Actor->Tags);
+
+	UVerseTagMarkupComponent* Markup = NewObject<UVerseTagMarkupComponent>(Actor.Get());
+	REQUIRE(Markup != nullptr);
+	if (Markup == nullptr)
+	{
+		return;
+	}
+
+	Actor->AddOwnedComponent(Markup);
+
+	// Authored tags are an editor property with no public setter.
+	const FStructProperty* TagsProperty = FindFProperty<FStructProperty>(UVerseTagMarkupComponent::StaticClass(), FName("InternalTags"));
+	REQUIRE(TagsProperty != nullptr);
+	if (TagsProperty == nullptr)
+	{
+		return;
+	}
+
+	FVerseTagTypeInfoContainer* AuthoredTags = TagsProperty->ContainerPtrToValuePtr<FVerseTagTypeInfoContainer>(Markup);
+	REQUIRE(AuthoredTags != nullptr);
+	if (AuthoredTags == nullptr)
+	{
+		return;
+	}
+
+	CHECK(PCG::GetActorTags(Actor.Get()) == Actor->Tags);
+	AuthoredTags->AddTag(FVerseTagTypeInfo());
+	CHECK(PCG::GetActorTags(Actor.Get()) == Actor->Tags);
+	AuthoredTags->AddTag(TagType);
+
+	CHECK(PCG::GetActorTags(Actor.Get()).Contains(NativeTag));
+	CHECK(PCG::GetActorTags(Actor.Get()).Contains(AdditionalTag));
+	CHECK(PCG::GetActorTags(OtherActor.Get()).IsEmpty());
+	CHECK_FALSE(Actor->Tags.Contains(AdditionalTag));
+
+	FPCGActorSelectorSettings Selector;
+	Selector.ActorSelectionTag = AdditionalTag;
+	CHECK(Selector.MatchesTag(Actor.Get()));
+	CHECK_FALSE(Selector.MatchesTag(OtherActor.Get()));
+
+	FPCGActorSelectorSettings WildcardSelector;
+	WildcardSelector.ActorSelectionTag = FName("VerseTag*");
+	CHECK(WildcardSelector.MatchesTag(Actor.Get()));
+
+	const FPCGSelectionKey ActorKey = FPCGSelectionKey::CreateFromObjectPtr(Actor.Get());
+	const FPCGSelectionKey TagKey(AdditionalTag);
+	const FPCGSelectionKey WildcardKey(FName("VerseTag*"));
+	const TSet<IPCGGraphExecutionSource*> ExecutionSources;
+	CHECK(TagKey.IsMatching(ActorKey, nullptr));
+	CHECK(WildcardKey.IsMatching(ActorKey, nullptr));
+	CHECK(TagKey.IsMatching(ActorKey, {}, ExecutionSources));
+
+	UPCGParamData* ParamData = CreateData<UPCGParamData>();
+	REQUIRE(ParamData != nullptr);
+	if (ParamData == nullptr)
+	{
+		return;
+	}
+
+	FPCGTagAttributesParser Parser;
+	int64 Entry = PCGInvalidEntryKey;
+	UPCGTagAttributesParserLibrary::CreateAndSetAttributesFromActorTags(Parser, ParamData->MutableMetadata(), Entry, Actor.Get());
+	CHECK(GetValue<bool>(ParamData->ConstMetadata()->GetConstDefaultMetadataDomain(), AdditionalTag, Entry));
+
+	Actor->Tags.Add(AdditionalTag);
+	CHECK(PCG::GetActorTags(Actor.Get()).Num() == 2);
+	Actor->Tags.Remove(AdditionalTag);
+
+	const TSet<FName> PreviousTags(PCG::GetActorTags(Actor.Get()));
+	AuthoredTags->Reset();
+	const TSet<FName> RemovedTags = PreviousTags.Difference(TSet<FName>(PCG::GetActorTags(Actor.Get())));
+	CHECK(RemovedTags.Contains(AdditionalTag));
+	CHECK_FALSE(Selector.MatchesTag(Actor.Get()));
+	CHECK_FALSE(TagKey.IsMatching(ActorKey, nullptr));
+	CHECK_FALSE(TagKey.IsMatching(ActorKey, {}, ExecutionSources));
+	CHECK(TagKey.IsMatching(ActorKey, RemovedTags, ExecutionSources));
+	CHECK(WildcardKey.IsMatching(ActorKey, RemovedTags, ExecutionSources));
+}
+
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::TagHelpers::ActorMeshParsingContext::GatherReuse", "[PCG][TagHelpers][ActorMeshParsingContext]")
+{
+	TStrongObjectPtr<AActor> Actor(NewObject<AActor>());
+	REQUIRE(Actor.Get() != nullptr);
+	if (Actor.Get() == nullptr)
+	{
+		return;
+	}
+
+	Actor->Tags.Add(FName("NativeTag"));
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		UBoxComponent* Box = NewObject<UBoxComponent>(Actor.Get());
+		REQUIRE(Box != nullptr);
+		if (Box == nullptr)
+		{
+			return;
+		}
+
+		Actor->AddOwnedComponent(Box);
+	}
+
+	Actor->Tags.Add(FName("Value:7"));
+
+	UPCGBasePointData* PointData = CreatePointData();
+	REQUIRE(PointData != nullptr);
+	if (PointData == nullptr)
+	{
+		return;
+	}
+
+	PointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::MetadataEntry | EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax | EPCGPointNativeProperties::Seed);
+	UPCGMetadata* Metadata = PointData->MutableMetadata();
+	REQUIRE(Metadata != nullptr);
+	if (Metadata == nullptr)
+	{
+		return;
+	}
+
+	const FPCGMetadataDomain* Domain = Metadata->GetDefaultMetadataDomain();
+	REQUIRE(Domain != nullptr);
+	if (Domain == nullptr)
+	{
+		return;
+	}
+
+	FPCGTagAttributesParser Parser;
+	FPCGActorMeshParsingContext ParsingContext;
+	ParsingContext.PointData = PointData;
+	ParsingContext.TagParser = &Parser;
+	ParsingContext.bOnlyMeshComponents = false;
+
+	SECTION("Every point receives the tags and the next parse sees changed tags")
+	{
+		REQUIRE(ParsingContext.ParseActorComponents(Actor.Get()) == 2);
+
+		REQUIRE(PointData->GetNumPoints() == 2);
+		CHECK(ParsingContext.ActorTags == nullptr);
+
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			const PCGMetadataEntryKey Key = PointData->GetConstMetadataEntryValueRange()[Index];
+			REQUIRE(Key != PCGInvalidEntryKey);
+			CHECK(GetValue<bool>(Domain, FName("NativeTag"), Key));
+			CHECK(GetValue<double>(Domain, FName("Value"), Key) == 7.0);
+		}
+
+		Actor->Tags = { FName("NativeTag"), FName("Value:11") };
+		REQUIRE(ParsingContext.ParseActorComponents(Actor.Get()) == 2);
+
+		REQUIRE(PointData->GetNumPoints() == 4);
+
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const PCGMetadataEntryKey Key = PointData->GetConstMetadataEntryValueRange()[Index];
+			REQUIRE(Key != PCGInvalidEntryKey);
+			CHECK(GetValue<double>(Domain, FName("Value"), Key) == (Index < 2 ? 7.0 : 11.0));
+		}
+	}
+
+	SECTION("A supplied tag list bypasses gathering for creation and parsing")
+	{
+		const TArray<FName> OverrideTags = { FName("OverrideValue:3") };
+		ParsingContext.ActorTags = &OverrideTags;
+		ParsingContext.CreateTagAttributes(Actor.Get());
+		REQUIRE(ParsingContext.ParseActorComponents(Actor.Get()) == 2);
+
+		CHECK(ParsingContext.ActorTags == &OverrideTags);
+		CHECK(Domain->GetAttributeCount() == 1);
+		REQUIRE(PointData->GetNumPoints() == 2);
+
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			const PCGMetadataEntryKey Key = PointData->GetConstMetadataEntryValueRange()[Index];
+			REQUIRE(Key != PCGInvalidEntryKey);
+			CHECK(GetValue<double>(Domain, FName("OverrideValue"), Key) == 3.0);
+		}
+	}
+
+	SECTION("An empty supplied tag list suppresses actor tags")
+	{
+		const TArray<FName> OverrideTags;
+		ParsingContext.ActorTags = &OverrideTags;
+		ParsingContext.CreateTagAttributes(Actor.Get());
+		REQUIRE(ParsingContext.ParseActorComponents(Actor.Get()) == 2);
+
+		CHECK(ParsingContext.ActorTags == &OverrideTags);
+		CHECK(PointData->GetNumPoints() == 2);
+		CHECK(Domain->GetAttributeCount() == 0);
+	}
+}
+
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::TagHelpers::GetDataRegistry::GatherReuse", "[PCG][TagHelpers][GetDataRegistry]")
+{
+	TStrongObjectPtr<AActor> Actor(NewObject<AActor>());
+	REQUIRE(Actor.Get() != nullptr);
+	if (Actor.Get() == nullptr)
+	{
+		return;
+	}
+
+	Actor->Tags.Add(FName("NativeTag"));
+	TArray<UBoxComponent*> Components;
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		UBoxComponent* Box = NewObject<UBoxComponent>(Actor.Get());
+		REQUIRE(Box != nullptr);
+		if (Box == nullptr)
+		{
+			return;
+		}
+
+		Box->ComponentTags.Add(FName("ComponentTag"));
+		Actor->AddOwnedComponent(Box);
+		Components.Add(Box);
+	}
+
+	FName ChangingTag("FirstTag");
+	Actor->Tags.Add(ChangingTag);
+
+	FPCGGetDataFunctionRegistry Registry;
+	FPCGGetDataFunctionRegistryParams Params;
+	Params.DataTypeFilter = EPCGDataType::Primitive;
+
+	SECTION("Every component receives the actor tags and the next operation sees changes")
+	{
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			FPCGGetDataFunctionRegistryOutput Output;
+			REQUIRE(Registry.GetDataFromActor(&Context, Params, Actor.Get(), Output) == 2);
+
+			REQUIRE(Output.Collection.TaggedData.Num() == 2);
+
+			for (const FPCGTaggedData& TaggedData : Output.Collection.TaggedData)
+			{
+				CHECK(TaggedData.Data != nullptr);
+				CHECK(TaggedData.Tags.Num() == 3);
+				CHECK(TaggedData.Tags.Contains(TEXT("ComponentTag")));
+				CHECK(TaggedData.Tags.Contains(Pass == 0 ? TEXT("NativeTag") : TEXT("UpdatedNativeTag")));
+				CHECK(TaggedData.Tags.Contains(ChangingTag.ToString()));
+				if (Pass == 1)
+				{
+					CHECK_FALSE(TaggedData.Tags.Contains(TEXT("FirstTag")));
+					CHECK_FALSE(TaggedData.Tags.Contains(TEXT("NativeTag")));
+				}
+			}
+
+			ChangingTag = FName("SecondTag");
+			Actor->Tags = { FName("UpdatedNativeTag"), ChangingTag };
+		}
+	}
+
+	SECTION("Standalone component operations see current actor tags")
+	{
+		for (int32 Index = 0; Index < Components.Num(); ++Index)
+		{
+			FPCGGetDataFunctionRegistryOutput Output;
+			REQUIRE(Registry.GetDataFromComponent(&Context, Params, Components[Index], Output) == 1);
+
+			REQUIRE(Output.Collection.TaggedData.Num() == 1);
+			const FPCGTaggedData& TaggedData = Output.Collection.TaggedData[0];
+			CHECK(TaggedData.Data != nullptr);
+			CHECK(TaggedData.Tags.Num() == 3);
+			CHECK(TaggedData.Tags.Contains(TEXT("ComponentTag")));
+			CHECK(TaggedData.Tags.Contains(TEXT("NativeTag")));
+			CHECK(TaggedData.Tags.Contains(ChangingTag.ToString()));
+			Actor->Tags.Remove(ChangingTag);
+			ChangingTag = FName("SecondTag");
+			Actor->Tags.Add(ChangingTag);
+		}
+	}
+
+	SECTION("Disabling actor tags still keeps component tags")
+	{
+		Params.bAddActorTags = false;
+		FPCGGetDataFunctionRegistryOutput Output;
+		REQUIRE(Registry.GetDataFromActor(&Context, Params, Actor.Get(), Output) == 2);
+		REQUIRE(Output.Collection.TaggedData.Num() == 2);
+		for (const FPCGTaggedData& TaggedData : Output.Collection.TaggedData)
+		{
+			CHECK(TaggedData.Data != nullptr);
+			CHECK(TaggedData.Tags.Num() == 1);
+			CHECK(TaggedData.Tags.Contains(TEXT("ComponentTag")));
+		}
 	}
 }

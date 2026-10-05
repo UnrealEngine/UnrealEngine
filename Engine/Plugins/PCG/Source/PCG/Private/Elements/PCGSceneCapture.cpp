@@ -5,6 +5,7 @@
 #include "Data/PCGRenderTargetData.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Helpers/PCGTagHelpers.h"
 
 #include "EngineUtils.h"
 #include "Algo/AnyOf.h"
@@ -231,21 +232,25 @@ bool FPCGSceneCaptureElement::ExecuteInternal(FPCGContext* InContext) const
 
 			Context->SceneCaptureComponent->PrimitiveRenderMode = Settings->bOnlyCaptureContentMatchingIncludedTags ? ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList : ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
 
+			const bool bNeedsActorTags = !Settings->ExcludedTags.IsEmpty() || (Settings->bOnlyCaptureContentMatchingIncludedTags && !Settings->IncludedTags.IsEmpty());
+
 			for (TActorIterator<AActor> It(ExecutionState.GetWorld()); It; ++It)
 			{
 				AActor* Actor = *It;
 
 				if (IsValid(Actor))
 				{
+					const TArray<FName> ActorTags = bNeedsActorTags ? PCG::GetActorTags(Actor) : TArray<FName>();
+
 					// Hide any actors marked for cleanup or exclusion.
 					if (Actor->ActorHasTag(PCGHelpers::MarkedForCleanupPCGTag)
 						|| (Settings->bExcludePCGContent && Actor->ActorHasTag(PCGHelpers::DefaultPCGActorTag))
-						|| Algo::AnyOf(Settings->ExcludedTags, [Actor](const FName& InTag) { return Actor->ActorHasTag(InTag); }))
+						|| Algo::AnyOf(Settings->ExcludedTags, [&ActorTags](const FName& InTag) { return !InTag.IsNone() && ActorTags.Contains(InTag); }))
 					{
 						Context->SceneCaptureComponent->HiddenActors.Add(Actor);
 					}
 					// Show any actors marked for inclusion.
-					else if (Settings->bOnlyCaptureContentMatchingIncludedTags && Algo::AnyOf(Settings->IncludedTags, [Actor](const FName& InTag) { return Actor->ActorHasTag(InTag); }))
+					else if (Settings->bOnlyCaptureContentMatchingIncludedTags && Algo::AnyOf(Settings->IncludedTags, [&ActorTags](const FName& InTag) { return !InTag.IsNone() && ActorTags.Contains(InTag); }))
 					{
 						Context->SceneCaptureComponent->ShowOnlyActors.Add(Actor);
 					}

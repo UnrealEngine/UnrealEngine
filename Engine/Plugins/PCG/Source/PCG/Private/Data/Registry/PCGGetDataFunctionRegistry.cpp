@@ -27,6 +27,7 @@
 #include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGTagAttributesParser.h"
+#include "Helpers/PCGTagHelpers.h"
 
 #include "LandscapeComponent.h"
 #include "LandscapeProxy.h"
@@ -115,8 +116,9 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 	const IPCGGraphExecutionSource* Source = InParams.Source;
 
 	auto NameTagsToStringTags = [](const FName& InName) { return InName.ToString(); };
+	const TArray<FName> GatheredActorTags = PCG::GetActorTags(Actor);
 	TSet<FString> ActorTags;
-	Algo::Transform(Actor->Tags, ActorTags, NameTagsToStringTags);
+	Algo::Transform(GatheredActorTags, ActorTags, NameTagsToStringTags);
 
 	// Fill in collection based on the data on the given actor.
 	// Some actor types we will forego full parsing to build strictly on the actor existence, such as partition actors, volumes and landscape
@@ -158,6 +160,7 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 		Context.ActorReferenceAttribute = ActorReferenceAttribute;
 		Context.ComponentReferenceAttribute = ComponentReferenceAttribute;
 		Context.TagParser = &TagParser;
+		Context.ActorTags = &GatheredActorTags;
 		Context.bOnlyMeshComponents = false;
 		Context.bIgnorePCGCreatedComponents = InParams.bIgnorePCGGeneratedComponents;
 
@@ -246,7 +249,7 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 
 		for (UActorComponent* ActorComponent : ActorComponents)
 		{
-			AddedData += GetDataFromComponent(InContext, InParams, ActorComponent, Output);
+			AddedData += GetDataFromComponentInternal(InContext, InParams, ActorComponent, Output, &ActorTags);
 		}
 		
 		// IMPLEMENTATION NOTE: API BREAK HERE, we normally would have returned a single point here if there were no valid components
@@ -257,6 +260,11 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 }
 
 int FPCGGetDataFunctionRegistry::GetDataFromComponent(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, UActorComponent* InComponent, FPCGGetDataFunctionRegistryOutput& Output) const
+{
+	return GetDataFromComponentInternal(InContext, InParams, InComponent, Output, nullptr);
+}
+
+int FPCGGetDataFunctionRegistry::GetDataFromComponentInternal(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, UActorComponent* InComponent, FPCGGetDataFunctionRegistryOutput& Output, const TSet<FString>* InActorTags) const
 {
 	check(InComponent);
 
@@ -281,10 +289,15 @@ int FPCGGetDataFunctionRegistry::GetDataFromComponent(FPCGContext* InContext, co
 	}
 
 	// Default component parsing, if any
-	return DefaultDataFromComponent(InContext, InParams, InComponent, Output);
+	return DefaultDataFromComponentInternal(InContext, InParams, InComponent, Output, InActorTags);
 }
 
 int FPCGGetDataFunctionRegistry::DefaultDataFromComponent(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, UActorComponent* InComponent, FPCGGetDataFunctionRegistryOutput& Output) const
+{
+	return DefaultDataFromComponentInternal(InContext, InParams, InComponent, Output, nullptr);
+}
+
+int FPCGGetDataFunctionRegistry::DefaultDataFromComponentInternal(FPCGContext* InContext, const FPCGGetDataFunctionRegistryParams& InParams, UActorComponent* InComponent, FPCGGetDataFunctionRegistryOutput& Output, const TSet<FString>* InActorTags) const
 {
 	check(InComponent);
 
@@ -370,9 +383,16 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromComponent(FPCGContext* InContext
 
 		if (InParams.bAddActorTags && InComponent->GetOwner())
 		{
-			TSet<FString> ActorTags;
-			Algo::Transform(InComponent->GetOwner()->Tags, ActorTags, NameTagsToStringTags);
-			TaggedData.Tags.Append(ActorTags);
+			if (InActorTags)
+			{
+				TaggedData.Tags.Append(*InActorTags);
+			}
+			else
+			{
+				TSet<FString> ActorTags;
+				Algo::Transform(PCG::GetActorTags(InComponent->GetOwner()), ActorTags, NameTagsToStringTags);
+				TaggedData.Tags.Append(ActorTags);
+			}
 		}
 
 		Output.Collection.TaggedData.Add(MoveTemp(TaggedData));

@@ -11,6 +11,7 @@
 #include "PCGModule.h"
 #include "Elements/PCGSplineMeshParams.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGTagHelpers.h"
 
 #include "EngineUtils.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -938,7 +939,7 @@ int UPCGActorHelpers::ComputeHashFromActorTagsAndReference(const AActor* InActor
 	int Result = 0;
 	if (bIncludeTags)
 	{
-		for (const FName Tag : InActor->Tags)
+		for (const FName Tag : PCG::GetActorTags(InActor))
 		{
 			Result = HashCombineFast(Result, GetTypeHash(Tag));
 		}

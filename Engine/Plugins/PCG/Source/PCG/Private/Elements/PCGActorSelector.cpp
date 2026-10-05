@@ -7,6 +7,7 @@
 #include "PCGModule.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
+#include "Helpers/PCGTagHelpers.h"
 
 #include "Algo/AnyOf.h"
 #include "Algo/Transform.h"
@@ -463,7 +464,7 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 	case EPCGActorSelection::ByTag:
 	{
 		const AActor* InActor = Cast<const AActor>(SelectionObject);
-		return InActor && PCGActorSelector::TagListMatchesTag(InActor->Tags, Tag, bTagContainsWildcard, CachedTagString);
+		return InActor && PCGActorSelector::TagListMatchesTag(PCG::GetActorTags(InActor), Tag, bTagContainsWildcard, CachedTagString);
 	}
 	case EPCGActorSelection::ByClass:
 		return SelectionObject && SelectionObject->GetClass()->IsChildOf(SelectionClass);
@@ -605,7 +606,7 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 	{
 		const AActor* InActor = Cast<const AActor>(SelectionObject);
 		bIsMatched = PCGActorSelector::TagListMatchesTag(InRemovedTags, Tag, bTagContainsWildcard, CachedTagString) ||
-			(InActor && PCGActorSelector::TagListMatchesTag(InActor->Tags, Tag, bTagContainsWildcard, CachedTagString));
+			(InActor && PCGActorSelector::TagListMatchesTag(PCG::GetActorTags(InActor), Tag, bTagContainsWildcard, CachedTagString));
 		break;
 	}
 	case EPCGActorSelection::ByClass:
@@ -836,7 +837,7 @@ void FPCGActorSelectorSettings::PrepareForFiltering(bool bForce) const
 bool FPCGActorSelectorSettings::MatchesTag(AActor* Actor) const
 {
 	PrepareForFiltering();
-	return PCGActorSelector::TagListMatchesTag(Actor->Tags, ActorSelectionTag, bTagContainsWildcards, ActorSelectionTagString);
+	return PCGActorSelector::TagListMatchesTag(PCG::GetActorTags(Actor), ActorSelectionTag, bTagContainsWildcards, ActorSelectionTagString);
 }
 
 void FPCGComponentSelectorSettings::PrepareForFiltering(bool bForce) const

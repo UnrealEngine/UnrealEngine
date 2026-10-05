@@ -22,6 +22,12 @@
 
 void FPCGActorMeshParsingContext::CreateTagAttributes(AActor* InActor)
 {
+	// ActorTags is an optional caller-supplied override; if null, gather InActor's native and Verse tags.
+	CreateTagAttributesInternal(InActor, ActorTags);
+}
+
+void FPCGActorMeshParsingContext::CreateTagAttributesInternal(AActor* InActor, const TArray<FName>* InActorTags)
+{
 	check(InActor);
 
 	UPCGMetadata* Metadata = PointMetadata ? PointMetadata : (PointData ? PointData->MutableMetadata() : nullptr);
@@ -33,7 +39,8 @@ void FPCGActorMeshParsingContext::CreateTagAttributes(AActor* InActor)
 	FPCGMetadataDomain* MetadataDomain = Metadata->GetDefaultMetadataDomain();
 	check(MetadataDomain);
 
-	const TArray<FName>& Tags = ActorTags ? *ActorTags : InActor->Tags;
+	const TArray<FName> GatheredActorTags = InActorTags ? TArray<FName>() : PCG::GetActorTags(InActor);
+	const TArray<FName>& Tags = InActorTags ? *InActorTags : GatheredActorTags;
 
 	if (TagParser)
 	{
@@ -61,9 +68,10 @@ int FPCGActorMeshParsingContext::ParseActorComponents(AActor* InActor)
 	check(InActor && PointData);
 
 	UPCGMetadata* Metadata = PointMetadata ? PointMetadata : PointData->MutableMetadata();
-	const TArray<FName>& Tags = ActorTags ? *ActorTags : InActor->Tags;
+	const TArray<FName> GatheredActorTags = ActorTags ? TArray<FName>() : PCG::GetActorTags(InActor);
+	const TArray<FName>& Tags = ActorTags ? *ActorTags : GatheredActorTags;
 
-	CreateTagAttributes(InActor);
+	CreateTagAttributesInternal(InActor, &Tags);
 
 	// Get relevant visual actor components
 	TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents;

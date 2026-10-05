@@ -14,6 +14,7 @@
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGTagAttributesParser.h"
+#include "Helpers/PCGTagHelpers.h"
 #include "Metadata/PCGMetadata.h"
 
 #include "CoreGlobals.h"
@@ -376,14 +377,14 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	// Parent tags are meant to be at the end of the array so they are applied last in the MakePoint lambda (we want the parent tag values to override the childrens)
 	auto GetActorTags = [LevelInstanceSubsystem](AActor* InActor, TArray<FName>& OutTags)
 	{
-		OutTags.Append(InActor->Tags);
+		OutTags.Append(PCG::GetActorTags(InActor));
 		
 		if (InActor->IsInLevelInstance())
 		{
 			LevelInstanceSubsystem->ForEachLevelInstanceAncestors(InActor, [&OutTags](ILevelInstanceInterface* Ancestor)
 			{
 				AActor* AncestorActor = CastChecked<AActor>(Ancestor);
-				OutTags.Append(AncestorActor->Tags);
+				OutTags.Append(PCG::GetActorTags(AncestorActor));
 				return true;
 			});
 		}

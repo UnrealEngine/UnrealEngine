@@ -1197,7 +1197,7 @@ void UPCGBasePointData::AddSinglePointFromActor(AActor* InActor, bool* bOutOptio
 	bool bSanitizedAttributeNames = false;
 
 	// Parse tags as well
-	for (FName Tag : InActor->Tags)
+	for (FName Tag : PCG::GetActorTags(InActor))
 	{
 		PCG::Private::FParseTagResult TagData(Tag);
 		if (PCG::Private::SetAttributeFromTag(TagData, Metadata, PointMetadataEntry, PCG::Private::ESetAttributeFromTagFlags::CreateAttribute))

@@ -866,6 +866,7 @@ void FPCGDataFromActorElement::CreateReferenceData(FPCGContext* InContext, const
 		}
 
 		FSoftObjectPath ActorPath(Actor);
+		const TArray<FName> ActorTags = PCG::GetActorTags(Actor);
 
 		if (ComponentReference)
 		{
@@ -884,14 +885,14 @@ void FPCGDataFromActorElement::CreateReferenceData(FPCGContext* InContext, const
 				if (!bHasAddedActorTags)
 				{
 					bHasAddedActorTags = true;
-					AddTagsToGatheredTags(Actor->Tags);
+					AddTagsToGatheredTags(ActorTags);
 				}
 
 				PCGMetadataEntryKey Entry = ParamData->MutableMetadata()->AddEntry();
 				ActorReference->SetValue(Entry, ActorPath);
 				ComponentReference->SetValue(Entry, FSoftObjectPath(Component));
 
-				SetAttributesFromTags(Actor->Tags, Entry);
+				SetAttributesFromTags(ActorTags, Entry);
 				SetAttributesFromTags(Component->ComponentTags, Entry);
 				AddTagsToGatheredTags(Component->ComponentTags);
 			}
@@ -901,8 +902,8 @@ void FPCGDataFromActorElement::CreateReferenceData(FPCGContext* InContext, const
 			PCGMetadataEntryKey Entry = ParamData->MutableMetadata()->AddEntry();
 			ActorReference->SetValue(Entry, ActorPath);
 
-			SetAttributesFromTags(Actor->Tags, Entry);
-			AddTagsToGatheredTags(Actor->Tags);
+			SetAttributesFromTags(ActorTags, Entry);
+			AddTagsToGatheredTags(ActorTags);
 		}
 	}
 
