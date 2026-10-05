@@ -554,6 +554,24 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 #pragma warning disable CA1034 // Nested types should not be visible
+		extension(UhtModule type)
+#pragma warning restore CA1034 // Nested types should not be visible
+		{
+
+			/// <summary>
+			/// Return the symbol name for linkable objects
+			/// </summary>
+			public UhtCppIdentifier LinkableObjects => new("Z_LinkableObjects_", type.ShortName, null);
+
+			/// <summary>
+			/// Return the symbol name for linkable modules
+			/// </summary>
+			public UhtCppIdentifier LinkedModules => type.SortedReferencedModules.Count == 0
+				? new(null, "{}", null)
+				: new("Z_LinkedModules_", type.ShortName, null);
+		}
+
+#pragma warning disable CA1034 // Nested types should not be visible
 		extension(string literal)
 #pragma warning restore CA1034 // Nested types should not be visible
 		{

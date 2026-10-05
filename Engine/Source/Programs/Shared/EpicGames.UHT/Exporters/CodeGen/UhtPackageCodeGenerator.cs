@@ -79,6 +79,40 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 	}
 
+	/// <summary>
+	/// Collection of all registrations for a specific package
+	/// </summary>
+	internal sealed class UhtPackageRegistrations
+	{
+		public List<UhtEnum> Enumerations { get; } = [];
+		public List<UhtScriptStruct> ScriptStructs { get; } = [];
+		public List<UhtScriptStruct> RigVMStructs { get; } = [];
+		public List<UhtClass> Classes { get; } = [];
+		public List<UhtPartial> Partials { get; } = [];
+	}
+
+	internal sealed class UhtRegistrations
+	{
+		private readonly Dictionary<UhtPackage, UhtPackageRegistrations> _packageRegistrations = [];
+
+		public UhtPackageRegistrations GetOrAdd(UhtField fieldObj)
+		{
+			UhtPackage package = fieldObj.Package;
+			if (_packageRegistrations.TryGetValue(package, out UhtPackageRegistrations? registrations))
+			{
+				return registrations;
+			}
+			registrations = new();
+			_packageRegistrations.Add(package, registrations);
+			return registrations;
+		}
+
+		public UhtPackageRegistrations? TryGet(UhtPackage package)
+		{
+			return _packageRegistrations.TryGetValue(package, out UhtPackageRegistrations? registrations) ? registrations : null;
+		}
+	}
+
 	class UhtPackageCodeGenerator(UhtObjectLinker linker)
 	{
 		public static string HeaderCopyright =
@@ -105,19 +139,38 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		protected StringBuilder AppendExports(StringBuilder builder, UhtReferenceCollector references)
 		{
+
+			// We only generate package registrations for anything generating definitions
+			UhtRegistrations? registrations = null;
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Definitions))
+			{
+				registrations = new();
+			}
+
+			// Export all the export types in the collector
 			foreach (UhtField field in references.ExportTypes)
 			{
 				if (field is UhtEnum enumObj)
 				{
 					ExportEnum(builder, enumObj);
+					registrations?.GetOrAdd(enumObj).Enumerations.Add(enumObj);
 				}
 				else if (field is UhtScriptStruct scriptStructObj)
 				{
 					ExportScriptStruct(builder, scriptStructObj);
+					if (registrations != null && scriptStructObj.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
+					{
+						registrations.GetOrAdd(scriptStructObj).ScriptStructs.Add(scriptStructObj);
+						if (scriptStructObj.RigVMStructInfo != null && scriptStructObj.RigVMStructInfo.Methods.Count > 0)
+						{
+							registrations.GetOrAdd(scriptStructObj).RigVMStructs.Add(scriptStructObj);
+						}
+					}
 				}
 				else if (field is UhtPartial partialObj)
 				{
 					ExportPartial(builder, partialObj);
+					registrations?.GetOrAdd(partialObj).Partials.Add(partialObj);
 				}
 				else if (field is UhtFunction functionObj)
 				{
@@ -132,7 +185,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						{
 							ExportVerseInterfaceProxy(builder, classObj);
 						}
+						registrations?.GetOrAdd(classObj).Classes.Add(classObj);
 					}
+				}
+			}
+
+			// Append the package registrations
+			if (registrations != null)
+			{
+				foreach (UhtPackage package in Module.Packages)
+				{
+					builder.AppendPackageRegistration(Linker, package, registrations);
 				}
 			}
 			return builder;

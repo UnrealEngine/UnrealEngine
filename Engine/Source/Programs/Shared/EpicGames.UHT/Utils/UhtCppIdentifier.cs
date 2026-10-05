@@ -100,6 +100,9 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <inheritdoc/>
 		public string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
 
 		/// <inheritdoc/>
