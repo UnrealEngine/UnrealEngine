@@ -5,18 +5,15 @@
 #include "CoreMinimal.h"
 #include "LightSceneId.h"
 #include "SceneData.h"
+#include "SceneData/SceneDataId.h"
 
-struct FLightSceneDataTraits
-{
-	using FIdType = FLightSceneId;
-	static FORCEINLINE int32 IdToIndex(FIdType Id) { return Id.GetIndex(); }
-};
-
-class FLightSceneDataEngine : public SceneData::TDataManager<FLightSceneDataTraits>
+class FLightSceneDataEngine : public SceneData::TDataManager<FLightSceneId>
 {
 public:
+	using Super = SceneData::TDataManager<FLightSceneId>;
+
 	// The data arrays are registered with the manager such that they can share the ID mapping & dirty state tracking.
 	explicit FLightSceneDataEngine(SceneData::FLifetimeDomain& InLifetimeDomain)
-		: SceneData::TDataManager<FLightSceneDataTraits>(InLifetimeDomain)
+		: Super(InLifetimeDomain)
 	{ }
 };

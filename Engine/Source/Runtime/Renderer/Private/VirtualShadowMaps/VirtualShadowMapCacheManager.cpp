@@ -815,7 +815,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 		for (int32 Index = 0; Index < PageAreaDiags.Num(); Index += 2)
 		{
 			uint32 Overlap = PageAreaDiags[Index];
-			const FPersistentPrimitiveIndex PersistentPrimitiveId = { int32(PageAreaDiags[Index + 1]) };
+			const FPersistentPrimitiveIndex PersistentPrimitiveId = FPersistentPrimitiveIndex{ int32(PageAreaDiags[Index + 1]) };
 			if (Overlap > 0 && Scene.PrimitiveData.IsValidIndex(PersistentPrimitiveId))
 			{
 				if (RealTimeSeconds - LastLoggedPageOverlapAppTime[PersistentPrimitiveId] > 5.0f)

@@ -328,7 +328,7 @@ struct FInstanceCullingOcclusionQueryDeferredContext
 		{
 			check(!VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive);
 
-			FPersistentPrimitiveIndex Id = { VisibleMeshDrawCommand.PrimitiveIdInfo.DrawPrimitiveId };
+			FPersistentPrimitiveIndex Id = FPersistentPrimitiveIndex{ VisibleMeshDrawCommand.PrimitiveIdInfo.DrawPrimitiveId };
 			uint32 NumInstances = uint32(InstanceDataAllocations[Id].NumInstanceSceneDataEntries);
 			return NumInstances;
 		}

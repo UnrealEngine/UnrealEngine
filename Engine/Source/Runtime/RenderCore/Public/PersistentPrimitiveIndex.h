@@ -2,28 +2,13 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "SceneData/SceneDataId.h"
 
 /**
- * Wrapper to make it harder to confuse the packed and persistent index when used as arguments etc.
+ * Persistent primitive id: the id domain of the scene's primitive data, stable for the primitive's lifetime in the
+ * scene. Typed so it cannot be confused with the packed primitive index when used as an argument.
  */
-struct FPersistentPrimitiveIndex
+struct FPersistentPrimitiveIndex : public SceneData::TId<FPersistentPrimitiveIndex>
 {
-	bool IsValid() const { return Index != INDEX_NONE; }
-	int32 Index = INDEX_NONE;
-
-	FORCEINLINE bool operator == (FPersistentPrimitiveIndex B) const
-	{
-		return Index == B.Index;
-	}
-
-	FORCEINLINE int32 GetIndex() const
-	{
-		return Index;
-	}
-
-	friend uint32 GetTypeHash(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
-	{
-		return GetTypeHash(PersistentPrimitiveIndex.Index);
-	}
+	using TId::TId;
 };

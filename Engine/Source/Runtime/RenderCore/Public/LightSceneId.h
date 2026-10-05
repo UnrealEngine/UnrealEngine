@@ -2,27 +2,11 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
-#include "Misc/CoreMiscDefines.h"
-#include "Templates/TypeHash.h"
+#include "SceneData/SceneDataId.h"
 
-class FLightSceneId
+/** Light scene id: the id domain of the scene's light data, stable for the light's lifetime in the scene. */
+class FLightSceneId : public SceneData::TId<FLightSceneId>
 {
 public:
-	FLightSceneId() = default;
-	explicit FLightSceneId(int32 InIndex) : Index(InIndex) {}
-
-	bool IsValid() const { return Index != INDEX_NONE; }
-
-	friend uint32 GetTypeHash(FLightSceneId Id)
-	{
-		return GetTypeHash(Id.Index);
-	}
-
-	bool operator==(const FLightSceneId& B) const = default;
-
-	int32 GetIndex() const { return Index; }
-
-protected:
-	int32 Index = INDEX_NONE;
+	using TId::TId;
 };

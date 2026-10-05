@@ -3,7 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PersistentPrimitiveIndex.h"
 #include "SceneData.h"
+#include "SceneData/SceneDataId.h"
 
 struct FInstanceDataAllocation
 {
@@ -21,16 +23,10 @@ struct FInstanceDataAllocation
 	uint32 bInstanceDataIsGPUOnly : 1 = false;
 };
 
-struct FPrimitiveSceneDataTraits
-{
-	using FIdType = FPersistentPrimitiveIndex;
-	static FORCEINLINE int32 IdToIndex(FPersistentPrimitiveIndex Id) { return Id.Index; }
-};
-
 /**
  * Alias for the specialized type, for declaring data arrays linked to this manager.
  */
-using FScenePrimitiveData = SceneData::TDataManager<FPrimitiveSceneDataTraits>;
+using FScenePrimitiveData = SceneData::TDataManager<FPersistentPrimitiveIndex>;
 
 /**
  * Scene data manager for any data that needs to be accessible at Engine module scope. The intention is to solve backwards compatibility for components and features implemented inside the Engine module.

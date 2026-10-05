@@ -3324,15 +3324,14 @@ private:
 };
 
 
-template <typename InDataTraitsType>
+template <typename InIdType>
 class TDataManager : public FBaseDataManager
 {
 public:
-	using FDataTraits = InDataTraitsType;
-	using FId = FDataTraits::FIdType;
+	using FId = InIdType;
 
 	// useful alias for derived class - a derived impl
-	using FDataManager = TDataManager<FDataTraits>;
+	using FDataManager = TDataManager<FId>;
 
 	// Helper type aliases
 	template <typename DataType>
@@ -3394,7 +3393,7 @@ public:
 	int32 IdToIndex(FId Id) const
 	{
 		check(IsValidIndex(Id));
-		return FDataTraits::IdToIndex(Id);
+		return Id.GetIndex();
 	}
 
 	explicit TDataManager(FLifetimeDomain& InLifetimeDomain)
@@ -3436,7 +3435,7 @@ public:
 
 	bool IsValidIndex(FId Id) const
 	{
-		return Id.IsValid() && IdAllocator.AllocatedIdMask.IsValidIndex(FDataTraits::IdToIndex(Id)) && IdAllocator.AllocatedIdMask[FDataTraits::IdToIndex(Id)];
+		return Id.IsValid() && IdAllocator.AllocatedIdMask.IsValidIndex(Id.GetIndex()) && IdAllocator.AllocatedIdMask[Id.GetIndex()];
 	}
 
 	FId Allocate(int32 TypeId)
@@ -3449,7 +3448,7 @@ public:
 		check(Id.IsValid());
 		// Make sure we're not deleting something that was not marked for delete.
 		check(DirtyState.IsDeleted(Id));
-		FreeInternal(FDataTraits::IdToIndex(Id), DirtyState);
+		FreeInternal(Id.GetIndex(), DirtyState);
 	}
 
 	struct FFilter
@@ -3886,19 +3885,19 @@ public:
 		bool IsAdded(FId ElementId) const
 		{
 			check(ElementId.IsValid());
-			return AddedMask.IsValidIndex(FDataTraits::IdToIndex(ElementId)) && AddedMask[FDataTraits::IdToIndex(ElementId)];
+			return AddedMask.IsValidIndex(ElementId.GetIndex()) && AddedMask[ElementId.GetIndex()];
 		}
 
 		bool IsDeleted(FId ElementId) const
 		{
 			check(ElementId.IsValid());
-			return DeletedMask.IsValidIndex(FDataTraits::IdToIndex(ElementId)) && DeletedMask[FDataTraits::IdToIndex(ElementId)];
+			return DeletedMask.IsValidIndex(ElementId.GetIndex()) && DeletedMask[ElementId.GetIndex()];
 		}
 
 		void MarkDeleted(FId ElementId)
 		{
 			check(ElementId.IsValid());
-			FBaseDirtyState::MarkDeleted(FDataTraits::IdToIndex(ElementId));
+			FBaseDirtyState::MarkDeleted(ElementId.GetIndex());
 		}
 	};
 	FDirtyState DirtyState;
