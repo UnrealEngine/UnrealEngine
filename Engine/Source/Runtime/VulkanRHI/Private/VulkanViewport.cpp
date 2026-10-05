@@ -509,18 +509,19 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 	else
 	{
 		PixelFormat = GetPixelFormatForNonDefaultSwapchain();
-		if (RecreateInfo != nullptr)
+	}
+
+	if (RecreateInfo != nullptr)
+	{
+		if (RecreateInfo->SwapChain)
 		{
-			if (RecreateInfo->SwapChain)
-			{
-				FVulkanPlatform::DestroySwapchainKHR(Device.GetHandle(), RecreateInfo->SwapChain, VULKAN_CPU_ALLOCATOR);
-				RecreateInfo->SwapChain = VK_NULL_HANDLE;
-			}
-			if (RecreateInfo->Surface)
-			{
-				FVulkanPlatform::DestroySurface(WindowContext.GetWindowId(), FVulkanDynamicRHI::Get().Instance, RecreateInfo->Surface);
-				RecreateInfo->Surface = VK_NULL_HANDLE;
-			}
+			FVulkanPlatform::DestroySwapchainKHR(Device.GetHandle(), RecreateInfo->SwapChain, VULKAN_CPU_ALLOCATOR);
+			RecreateInfo->SwapChain = VK_NULL_HANDLE;
+		}
+		if (RecreateInfo->Surface)
+		{
+			FVulkanPlatform::DestroySurface(WindowContext.GetWindowId(), FVulkanDynamicRHI::Get().Instance, RecreateInfo->Surface);
+			RecreateInfo->Surface = VK_NULL_HANDLE;
 		}
 	}
 
