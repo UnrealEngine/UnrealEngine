@@ -15,6 +15,7 @@
 #include "K2Node_CallFunction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/CommandLine.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Misc/Optional.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopeExit.h"
@@ -23,7 +24,24 @@
 #include "Misc/StringOutputDevice.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "UObject/ICookInfo.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectHash.h"
+#include "UObject/UObjectIterator.h"
+#include "UObject/UnrealType.h"
+#if WITH_VERSE_VM
+#include "UObject/VerseValueProperty.h"
+#endif
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Components/SceneComponent.h"
+#include "Components/SplineComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/Character.h"
+#include "Misc/AutomationTest.h"
+#include "Serialization/ObjectWriter.h"
+#include "UObject/Package.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogCookBlueprint);
 
@@ -488,6 +506,175 @@ static FString UE::Private::HashNativeStruct(const UScriptStruct* Struct)
 	return FBPDependencyCache::StoreHash(Struct, MoveTemp(Result), MoveTemp(StringifiedStruct));
 }
 
+namespace UE::Private
+{
+// Stringify runs saving Serialize on the live default object and its subobjects, and some overrides write state when
+// saving (USplineComponent::LastAuthority). Subclass hashes are delta encoded against these objects, so the values the
+// stringify changed are written back before the hash is published.
+class FDefaultObjectSnapshot
+{
+public:
+	explicit FDefaultObjectSnapshot(const UObject* InDefaultObject);
+	~FDefaultObjectSnapshot();
+	UE_NONCOPYABLE(FDefaultObjectSnapshot);
+
+	/** Writes back every property whose value changed since the snapshot. Changes that cannot be undone are warnings. */
+	void Restore(const UClass* HashedClass) const;
+
+private:
+	struct FSavedValue
+	{
+		UObject* Object = nullptr;
+		const FProperty* Property = nullptr;
+		void* Value = nullptr;
+	};
+
+	static bool ShouldSnapshotProperty(const FProperty* Property);
+	static bool HasChanged(const FSavedValue& SavedValue);
+
+	const UObject* DefaultObject = nullptr;
+	int32 NumSubobjects = 0;
+	TArray<FSavedValue> SavedValues;
+};
+
+// Stringify writes sparse class data only if it exists, and loading a blueprint child creates it for its native parent.
+// The cook creates it up front on the game thread, because UClass::CreateSparseClassData is not thread safe.
+static bool NeedsSparseClassDataCreation(const UClass* Class);
+static void CreateSparseClassDataForNativeClasses();
+static bool bCookSparseClassDataCreated = false;
+}
+
+UE::Private::FDefaultObjectSnapshot::FDefaultObjectSnapshot(const UObject* InDefaultObject)
+	: DefaultObject(InDefaultObject)
+{
+	if (!DefaultObject)
+	{
+		return;
+	}
+
+	TArray<UObject*> Objects;
+	GetObjectsWithOuter(DefaultObject, Objects, EGetObjectsFlags::IncludeNestedObjects);
+	NumSubobjects = Objects.Num();
+	Objects.Add(const_cast<UObject*>(DefaultObject));
+	for (UObject* Object : Objects)
+	{
+		for (TFieldIterator<FProperty> PropertyIt(Object->GetClass()); PropertyIt; ++PropertyIt)
+		{
+			const FProperty* Property = *PropertyIt;
+			if (ShouldSnapshotProperty(Property))
+			{
+				void* Value = Property->AllocateAndInitializeValue();
+				Property->CopyCompleteValue(Value, Property->ContainerPtrToValuePtr<void>(Object));
+				SavedValues.Add({ Object, Property, Value });
+			}
+		}
+	}
+}
+
+UE::Private::FDefaultObjectSnapshot::~FDefaultObjectSnapshot()
+{
+	for (const FSavedValue& SavedValue : SavedValues)
+	{
+		SavedValue.Property->DestroyAndFreeValue(SavedValue.Value);
+	}
+}
+
+bool UE::Private::FDefaultObjectSnapshot::ShouldSnapshotProperty(const FProperty* Property)
+{
+	// Serialize cannot change delegate bindings and the hash does not depend on them. Verse VM properties do not
+	// support ExportText.
+#if WITH_VERSE_VM
+	if (IsVerseProperty(Property))
+	{
+		return false;
+	}
+#endif
+	return !Property->IsA<FDelegateProperty>() && !Property->IsA<FMulticastDelegateProperty>();
+}
+
+bool UE::Private::FDefaultObjectSnapshot::HasChanged(const FSavedValue& SavedValue)
+{
+	const FProperty* Property = SavedValue.Property;
+	const uint8* LiveValue = Property->ContainerPtrToValuePtr<uint8>(SavedValue.Object);
+	// Plain data is compared by bytes. Everything else, including bitfield bools that share storage with other members,
+	// uses the ExportText test FJsonStringifyImpl::WriteIdentifierAndValueToJson uses for deltas.
+	if (Property->HasAnyPropertyFlags(CPF_IsPlainOldData) && !Property->IsA<FBoolProperty>())
+	{
+		return FMemory::Memcmp(SavedValue.Value, LiveValue, Property->GetSize()) != 0;
+	}
+
+	FString SavedText;
+	FString LiveText;
+	for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
+	{
+		const uint8* SavedElement = static_cast<const uint8*>(SavedValue.Value) + Index * Property->GetElementSize();
+		const uint8* LiveElement = LiveValue + Index * Property->GetElementSize();
+		Property->ExportText_Direct(SavedText, SavedElement, SavedElement, nullptr, PPF_ForDiff);
+		Property->ExportText_Direct(LiveText, LiveElement, LiveElement, nullptr, PPF_ForDiff);
+	}
+	return !SavedText.Equals(LiveText, ESearchCase::CaseSensitive);
+}
+
+void UE::Private::FDefaultObjectSnapshot::Restore(const UClass* HashedClass) const
+{
+	for (const FSavedValue& SavedValue : SavedValues)
+	{
+		if (!HasChanged(SavedValue))
+		{
+			continue;
+		}
+
+		// This also reverts a write made by another thread during the stringify. Default objects are not written
+		// during a cook save, and the game thread is either hashing or waiting on the hashing ParallelFor.
+		SavedValue.Property->CopyCompleteValue(SavedValue.Property->ContainerPtrToValuePtr<void>(SavedValue.Object), SavedValue.Value);
+		if (HasChanged(SavedValue))
+		{
+			UE_LOGF(LogCookBlueprint, Warning, "Could not restore %ls.%ls after hashing native class %ls.",
+				*SavedValue.Object->GetPathName(), *SavedValue.Property->GetName(), *HashedClass->GetPathName());
+		}
+		else
+		{
+			UE_LOGF(LogCookBlueprint, Verbose, "Restored %ls.%ls after hashing native class %ls.",
+				*SavedValue.Object->GetPathName(), *SavedValue.Property->GetName(), *HashedClass->GetPathName());
+		}
+	}
+
+	if (DefaultObject)
+	{
+		TArray<UObject*> Objects;
+		GetObjectsWithOuter(DefaultObject, Objects, EGetObjectsFlags::IncludeNestedObjects);
+		UE_CLOGF(Objects.Num() > NumSubobjects, LogCookBlueprint, Warning, "Hashing native class %ls created subobjects (%d), which cannot be undone.",
+			*HashedClass->GetPathName(), Objects.Num() - NumSubobjects);
+	}
+}
+
+bool UE::Private::NeedsSparseClassDataCreation(const UClass* Class)
+{
+	// The condition under which GetSparseClassData(ArchetypeIfNull) creates the data instead of returning the archetype's:
+	const UScriptStruct* SparseClassDataStruct = Class->GetSparseClassDataStruct();
+	return SparseClassDataStruct
+		&& SparseClassDataStruct != Class->GetSparseClassDataArchetypeStruct()
+		&& !const_cast<UClass*>(Class)->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull);
+}
+
+void UE::Private::CreateSparseClassDataForNativeClasses()
+{
+	check(IsInGameThread());
+	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::CreateSparseClassDataForNativeClasses);
+
+	int32 NumCreated = 0;
+	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+	{
+		// Creating a class's data creates its supers' missing data first, so it copies from supers in their final state.
+		if (ClassIt->HasAnyClassFlags(CLASS_Native) && NeedsSparseClassDataCreation(*ClassIt))
+		{
+			ClassIt->GetSparseClassData(EGetSparseClassDataMethod::ArchetypeIfNull);
+			++NumCreated;
+		}
+	}
+	UE_CLOGF(NumCreated > 0, LogCookBlueprint, Verbose, "Created sparse class data for %d native classes.", NumCreated);
+}
+
 static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 {
 	// The hash calculated in this function is cached. So only the first package asking for it calculates it
@@ -515,6 +702,7 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 	// the other core level facilities. Exporting a class to text using ExportText has
 	// always produced an empty object, which is not meaningful. JsonObjectGraph::Stringify
 	// will provide identity for the UClass:
+	const UObject* DefaultObject = nullptr;
 	// Sparse class data is created lazily, the first time a child class (e.g. a Blueprint class) is constructed in
 	// this process, and Stringify only writes it when it exists. Create it up front so the hash does not depend on
 	// whether a child class happened to load before the first request for this class's hash.
@@ -530,8 +718,30 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 	}
 	else
 	{
-		RootObjects = {NativeClass, NativeClass->GetDefaultObject(false)};
+		DefaultObject = NativeClass->GetDefaultObject(false);
+		RootObjects = {NativeClass, DefaultObject};
 	}
+
+	// A cook created this data at CookStarted; this covers hashing outside a cook and classes registered off the game thread.
+	for (const UClass* Class = NativeClass; Class; Class = Class->GetSuperClass())
+	{
+		if (!NeedsSparseClassDataCreation(Class))
+		{
+			continue;
+		}
+		if (IsInGameThread())
+		{
+			const_cast<UClass*>(Class)->GetSparseClassData(EGetSparseClassDataMethod::ArchetypeIfNull);
+		}
+		else
+		{
+			UE_LOGF(LogCookBlueprint, Warning, "Native class %ls has no sparse class data while hashing %ls off the game thread; it cannot be created there.",
+				*Class->GetPathName(), *NativeClass->GetPathName());
+		}
+	}
+
+	// The live defaults are stringified because a copy would change paths and archetypes, and with them the hash.
+	const FDefaultObjectSnapshot Snapshot(DefaultObject);
 
 	// FilterUnstableMemberInitialization for the same reason HashNativeStruct filters the tag by
 	// hand: a CDO holding a member whose constructor mints a fresh value (FGuid::NewGuid()) hashes
@@ -539,6 +749,7 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 	FUtf8String StringifiedClass = UE::JsonObjectGraph::Stringify(
 		RootObjects,
 		FJsonStringifyOptions(EJsonStringifyFlags::FilterEditorOnlyData | EJsonStringifyFlags::FilterUnstableMemberInitialization));
+	Snapshot.Restore(NativeClass);
 
 	static FString ClassToDump;
 	static bool bDumpNativeClass = FParse::Value(FCommandLine::Get(), TEXT("-DumpBPNativeClassSerialization="), ClassToDump);
@@ -558,6 +769,28 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 
 	return FBPDependencyCache::StoreHash(NativeClass, MoveTemp(Result), MoveTemp(StringifiedClass));
 }
+
+static FDelayedAutoRegisterHelper GRegisterNativeClassHashCookDelegates(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+{
+	UE::Cook::FDelegates::CookStarted.AddLambda([](UE::Cook::ICookInfo&)
+	{
+		UE::Private::bCookSparseClassDataCreated = true;
+		UE::Private::CreateSparseClassDataForNativeClasses();
+	});
+	// Modules loaded during the cook (for example by game feature plugins) register their classes on the game thread.
+	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddLambda([](FName, ECompiledInUObjectsRegisteredStatus Status)
+	{
+		if (UE::Private::bCookSparseClassDataCreated && IsInGameThread()
+			&& (Status == ECompiledInUObjectsRegisteredStatus::PostCDO || Status == ECompiledInUObjectsRegisteredStatus::SkippedCDO))
+		{
+			UE::Private::CreateSparseClassDataForNativeClasses();
+		}
+	});
+	UE::Cook::FDelegates::CookFinished.AddLambda([](UE::Cook::ICookInfo&)
+	{
+		UE::Private::bCookSparseClassDataCreated = false;
+	});
+});
 
 static FString UE::Private::HashPackageFile(FName PackageName)
 {
@@ -944,5 +1177,240 @@ UE::Cook::FCookDependency UE::Private::BlueprintDependencies::RecordCookDependen
 	return UE::Cook::FCookDependency::Function(
 		UE_COOK_DEPENDENCY_FUNCTION_CALL(ValidateBPCookDependenciesImpl), Writer.Save());
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace UE::Private::BlueprintDependenciesTests
+{
+static bool IsComparable(const FProperty* Property)
+{
+#if WITH_VERSE_VM
+	if (IsVerseProperty(Property))
+	{
+		return false;
+	}
+#endif
+	return !Property->IsA<FDelegateProperty>() && !Property->IsA<FMulticastDelegateProperty>();
+}
+
+/** Full ExportText of every reflected value of Root and its subobjects, keyed by object path and property. */
+static TMap<FString, FString> ExportObjectTree(const UObject* Root)
+{
+	TArray<UObject*> Objects;
+	GetObjectsWithOuter(Root, Objects, EGetObjectsFlags::IncludeNestedObjects);
+	Objects.Add(const_cast<UObject*>(Root));
+
+	TMap<FString, FString> Values;
+	for (const UObject* Object : Objects)
+	{
+		for (TFieldIterator<FProperty> PropertyIt(Object->GetClass()); PropertyIt; ++PropertyIt)
+		{
+			const FProperty* Property = *PropertyIt;
+			if (!IsComparable(Property))
+			{
+				continue;
+			}
+			for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
+			{
+				FString Value;
+				Property->ExportText_InContainer(Index, Value, Object, nullptr, nullptr, PPF_None);
+				Values.Add(FString::Printf(TEXT("%s.%s[%d]"), *Object->GetPathName(), *Property->GetName(), Index), MoveTemp(Value));
+			}
+		}
+	}
+	return Values;
+}
+
+static uint8 GetLastAuthority(const USplineComponent* Spline)
+{
+	const FEnumProperty* Property = FindFProperty<FEnumProperty>(USplineComponent::StaticClass(), FName("LastAuthority"));
+	check(Property);
+	return static_cast<uint8>(Property->GetUnderlyingProperty()->GetUnsignedIntPropertyValue(Property->ContainerPtrToValuePtr<void>(Spline)));
+}
+
+/** Engine classes are always present. The others hold spline or sparse class data and are tested when their module is loaded. */
+static TArray<const UClass*> GetTestClasses(FAutomationTestBase& Test)
+{
+	TArray<const UClass*> Classes = { AActor::StaticClass(), ACharacter::StaticClass(), UStaticMeshComponent::StaticClass() };
+	const TCHAR* OptionalClassPaths[] =
+	{
+		TEXT("/Script/CinematicCamera.CameraRig_Rail"),
+		TEXT("/Script/PropertyEditor.TestSparseClassData"),
+		TEXT("/Script/Water.WaterBody"),
+		TEXT("/Script/Water.WaterBodyLake"),
+	};
+	for (const TCHAR* ClassPath : OptionalClassPaths)
+	{
+		if (const UClass* Class = FindObject<UClass>(nullptr, ClassPath))
+		{
+			Classes.Add(Class);
+		}
+		else
+		{
+			Test.AddInfo(FString::Printf(TEXT("%s is not loaded; skipped."), ClassPath));
+		}
+	}
+	return Classes;
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesSnapshotRestoresChangedValuesTest, "System.Core.Cooker.BlueprintDependencies.Snapshot.RestoresChangedValues",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBlueprintDependenciesSnapshotRestoresChangedValuesTest::RunTest(const FString& Parameters)
+{
+	USceneComponent* Root = NewObject<USceneComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	USceneComponent* Subobject = NewObject<USceneComponent>(Root, NAME_None, RF_Transient);
+	const FVector Location = Root->GetRelativeLocation();
+	const bool bHiddenInGame = Root->bHiddenInGame;
+	const EComponentMobility::Type Mobility = Root->Mobility;
+
+	{
+		const UE::Private::FDefaultObjectSnapshot Snapshot(Root);
+		// Plain data, a bitfield bool, an enum, a container, and a value on a subobject:
+		Root->SetRelativeLocation_Direct(Location + FVector(1.0, 2.0, 3.0));
+		Root->bHiddenInGame = !bHiddenInGame;
+		Root->Mobility = Mobility == EComponentMobility::Movable ? EComponentMobility::Static : EComponentMobility::Movable;
+		Root->ComponentTags.Add(FName("Changed"));
+		Subobject->ComponentTags.Add(FName("Changed"));
+		Snapshot.Restore(USceneComponent::StaticClass());
+	}
+
+	TestEqual(TEXT("RelativeLocation"), Root->GetRelativeLocation(), Location);
+	TestEqual(TEXT("bHiddenInGame"), static_cast<bool>(Root->bHiddenInGame), bHiddenInGame);
+	TestTrue(TEXT("Mobility"), Root->Mobility == Mobility);
+	TestEqual(TEXT("ComponentTags"), Root->ComponentTags.Num(), 0);
+	TestEqual(TEXT("Subobject ComponentTags"), Subobject->ComponentTags.Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesSnapshotWarnsOnNewSubobjectTest, "System.Core.Cooker.BlueprintDependencies.Snapshot.WarnsOnNewSubobject",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBlueprintDependenciesSnapshotWarnsOnNewSubobjectTest::RunTest(const FString& Parameters)
+{
+	USceneComponent* Root = NewObject<USceneComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	const UE::Private::FDefaultObjectSnapshot Snapshot(Root);
+	NewObject<USceneComponent>(Root, NAME_None, RF_Transient);
+
+	AddExpectedMessage(TEXT("created subobjects"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, /*IsRegex*/ false);
+	Snapshot.Restore(USceneComponent::StaticClass());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesSnapshotRestoresSplineTest, "System.Core.Cooker.BlueprintDependencies.Snapshot.RestoresSplineLastAuthority",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FBlueprintDependenciesSnapshotRestoresSplineTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Private::BlueprintDependenciesTests;
+
+	USplineComponent* Spline = NewObject<USplineComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	const uint8 LastAuthority = GetLastAuthority(Spline);
+
+	const UE::Private::FDefaultObjectSnapshot Snapshot(Spline);
+	TArray<uint8> Bytes;
+	FObjectWriter Writer(Spline, Bytes);
+	if (GetLastAuthority(Spline) == LastAuthority)
+	{
+		AddInfo(TEXT("USplineComponent::Serialize no longer writes LastAuthority when saving; FDefaultObjectSnapshot may no longer be needed."));
+	}
+
+	Snapshot.Restore(USplineComponent::StaticClass());
+	TestEqual(TEXT("LastAuthority"), GetLastAuthority(Spline), LastAuthority);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesNativeClassHashStableTest, "System.Core.Cooker.BlueprintDependencies.NativeClassHash.Stable",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FBlueprintDependenciesNativeClassHashStableTest::RunTest(const FString& Parameters)
+{
+	// Outside the cook commandlet the hash cache is disabled, so every call stringifies again. The first call also
+	// creates missing sparse class data, which must happen before the stringify for the two hashes to match.
+	for (const UClass* Class : UE::Private::BlueprintDependenciesTests::GetTestClasses(*this))
+	{
+		const FString FirstHash = UE::Private::HashNativeClass(Class);
+		const FString SecondHash = UE::Private::HashNativeClass(Class);
+		TestFalse(FString::Printf(TEXT("%s hash is empty"), *Class->GetPathName()), FirstHash.IsEmpty());
+		TestEqual(FString::Printf(TEXT("%s hash"), *Class->GetPathName()), SecondHash, FirstHash);
+		for (const UClass* ChainClass = Class; ChainClass; ChainClass = ChainClass->GetSuperClass())
+		{
+			TestFalse(FString::Printf(TEXT("%s needs sparse class data after hashing"), *ChainClass->GetPathName()),
+				UE::Private::NeedsSparseClassDataCreation(ChainClass));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesNativeClassHashLeavesDefaultsTest, "System.Core.Cooker.BlueprintDependencies.NativeClassHash.LeavesDefaultObjectsUnchanged",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FBlueprintDependenciesNativeClassHashLeavesDefaultsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Private::BlueprintDependenciesTests;
+
+	for (const UClass* Class : GetTestClasses(*this))
+	{
+		const UObject* DefaultObject = Class->GetDefaultObject();
+		const TMap<FString, FString> Before = ExportObjectTree(DefaultObject);
+		UE::Private::HashNativeClass(Class);
+		const TMap<FString, FString> After = ExportObjectTree(DefaultObject);
+
+		TestEqual(FString::Printf(TEXT("%s value count"), *Class->GetPathName()), After.Num(), Before.Num());
+		for (const TPair<FString, FString>& Entry : Before)
+		{
+			const FString* AfterValue = After.Find(Entry.Key);
+			TestTrue(FString::Printf(TEXT("%s unchanged by hashing %s"), *Entry.Key, *Class->GetPathName()),
+				AfterValue && AfterValue->Equals(Entry.Value, ESearchCase::CaseSensitive));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesNativeClassHashOrderTest, "System.Core.Cooker.BlueprintDependencies.NativeClassHash.IndependentOfHashOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FBlueprintDependenciesNativeClassHashOrderTest::RunTest(const FString& Parameters)
+{
+	// A subclass hash is delta encoded against its super's default subobjects, so hashing the super in between must
+	// not change it. WaterBody creates a spline subobject that WaterBodyLake inherits.
+	const TPair<const TCHAR*, const TCHAR*> SuperAndSubClassPaths[] =
+	{
+		{ TEXT("/Script/Engine.Actor"), TEXT("/Script/Engine.Character") },
+		{ TEXT("/Script/Engine.PrimitiveComponent"), TEXT("/Script/Engine.StaticMeshComponent") },
+		{ TEXT("/Script/Water.WaterBody"), TEXT("/Script/Water.WaterBodyLake") },
+	};
+	for (const TPair<const TCHAR*, const TCHAR*>& ClassPaths : SuperAndSubClassPaths)
+	{
+		const UClass* SuperClass = FindObject<UClass>(nullptr, ClassPaths.Key);
+		const UClass* SubClass = FindObject<UClass>(nullptr, ClassPaths.Value);
+		if (!SuperClass || !SubClass)
+		{
+			AddInfo(FString::Printf(TEXT("%s or %s is not loaded; skipped."), ClassPaths.Key, ClassPaths.Value));
+			continue;
+		}
+
+		const FString SubHashBefore = UE::Private::HashNativeClass(SubClass);
+		UE::Private::HashNativeClass(SuperClass);
+		const FString SubHashAfter = UE::Private::HashNativeClass(SubClass);
+		TestEqual(FString::Printf(TEXT("%s hash after hashing %s"), ClassPaths.Value, ClassPaths.Key), SubHashAfter, SubHashBefore);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesSparseClassDataTest, "System.Core.Cooker.BlueprintDependencies.SparseClassData.CreatedForAllNativeClasses",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FBlueprintDependenciesSparseClassDataTest::RunTest(const FString& Parameters)
+{
+	// Same pass as CookStarted. It leaves sparse class data allocated for every native class in this process.
+	UE::Private::CreateSparseClassDataForNativeClasses();
+	int32 NumMissing = 0;
+	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+	{
+		if (ClassIt->HasAnyClassFlags(CLASS_Native) && UE::Private::NeedsSparseClassDataCreation(*ClassIt))
+		{
+			AddError(FString::Printf(TEXT("%s has no sparse class data."), *ClassIt->GetPathName()));
+			++NumMissing;
+		}
+	}
+	return NumMissing == 0;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 #undef UE_STORE_DEPENDENCY_SNAPSHOT
