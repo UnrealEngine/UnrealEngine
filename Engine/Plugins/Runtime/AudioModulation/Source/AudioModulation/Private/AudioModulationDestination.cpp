@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
+#include "UObject/Class.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioModulationDestination)
 
@@ -46,6 +47,30 @@ namespace AudioModulation::DestinationPrivate
 
 		return nullptr;
 	}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	// The trace owner name must be a resolvable asset path, so favor the owning Blueprint asset over the runtime subobject path
+	FString GetTraceOwnerPathName(const UAudioModulationDestination& InDestination)
+	{
+		for (const UObject* Outer = InDestination.GetOuter(); Outer != nullptr; Outer = Outer->GetOuter())
+		{
+			const UClass* const OuterClass = Outer->GetClass();
+			if (!OuterClass->IsNative())
+			{
+#if WITH_EDITORONLY_DATA
+				if (OuterClass->ClassGeneratedBy)
+				{
+					return OuterClass->ClassGeneratedBy->GetPathName();
+				}
+#endif // WITH_EDITORONLY_DATA
+
+				return OuterClass->GetPathName();
+			}
+		}
+
+		return InDestination.GetPathName();
+	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 } // AudioModulation::DestinationPrivate
 
 bool UAudioModulationDestination::ClearModulator()
@@ -54,6 +79,11 @@ bool UAudioModulationDestination::ClearModulator()
 	{
 		Modulator = nullptr;
 		Destination.SetModulators(TSet<const USoundModulatorBase*>{ });
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		Destination.TraceDeactivate();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		return true;
 	}
 
@@ -73,9 +103,20 @@ float UAudioModulationDestination::GetValue() const
 	{
 		if (FAudioModulationManager* Modulation = DestinationPrivate::GetModulationManager(*this))
 		{
-			return Modulation->GetModulatorValueThreadSafe(Modulator->GetUniqueID());
+			const uint32 ModulatorId = Modulator->GetUniqueID();
+			const float Value = Modulation->GetModulatorValueThreadSafe(ModulatorId);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			Destination.TraceActivateAndUpdate(MakeArrayView(&ModulatorId, 1), Value);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
+			return Value;
 		}
 	}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	Destination.TraceDeactivate();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	return 1.0f;
 }
@@ -96,6 +137,14 @@ void UAudioModulationDestination::PostInitProperties()
 	{
 		constexpr bool bIsBuffered = false;
 		Destination.Init(AudioDevice.GetDeviceID(), bIsBuffered);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		Destination.SetTraceOwnerInfo(Audio::EModulationDestinationOwnerType::BlueprintDestination, GetUniqueID(), DestinationPrivate::GetTraceOwnerPathName(*this), TEXT("Value"));
+
+		// GetValue traces values from the thread-safe modulator value map, which stores them in normalized space
+		constexpr bool bTraceValueNormalized = true;
+		Destination.SetTraceValueNormalized(bTraceValueNormalized);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 }
 

@@ -251,7 +251,7 @@ namespace Audio
 			ENGINE_API void TraceActivateAndUpdate(TArrayView<const uint32> InModulatorIds, const float InValue) const;
 
 			// Emits the deactivate trace message for owners that release their modulators without re-init
-			ENGINE_API void TraceDeactivate();
+			ENGINE_API void TraceDeactivate() const;
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 			/** returns whether or not destination references an active modulator */

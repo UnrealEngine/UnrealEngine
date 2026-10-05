@@ -496,7 +496,7 @@ namespace Audio
 		DestinationData->TraceEmitter.TraceActivateAndUpdate(InModulatorIds, InValue);
 	}
 
-	void FModulationDestination::TraceDeactivate()
+	void FModulationDestination::TraceDeactivate() const
 	{
 		DestinationData->TraceEmitter.TraceDeactivateIfNeeded();
 	}

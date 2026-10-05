@@ -5,6 +5,7 @@
 #include "AudioModulation.h"
 #include "IAudioModulation.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
+#include "MetaSoundNodes/ModulationNodeTraceUtils.h"
 #include "MetasoundDataFactory.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
@@ -101,6 +102,11 @@ namespace AudioModulation
 			, Parameter(InParameter)
 			, OutValue(Metasound::TDataWriteReferenceFactory<float>::CreateAny(InParams.OperatorSettings))
 		{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			TraceOwnerFallbackName = InParams.Node.GetInstanceName().ToString();
+			TraceEmitter.InitTraceIdentity(DeviceId, InParams.Environment, TraceOwnerFallbackName, TEXT("MixModulators"));
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 			Execute();
 		}
 
@@ -169,6 +175,23 @@ namespace AudioModulation
 			}
 
 			*OutValue = Value1;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			const FName TraceParameterName = ParameterAsset.IsValid() ? ParameterAsset->GetParameter().ParameterName : FName();
+			TraceEmitter.UpdateTracedParameter(TraceParameterName, *Normalized || !ParameterAsset.IsValid());
+
+			TArray<uint32, TInlineAllocator<2>> TraceModulatorIds;
+			if (ModHandle1.IsValid())
+			{
+				TraceModulatorIds.Add(ModHandle1.GetModulatorId());
+			}
+			if (ModHandle2.IsValid())
+			{
+				TraceModulatorIds.Add(ModHandle2.GetModulatorId());
+			}
+
+			TraceEmitter.TraceActivateAndUpdate(TraceModulatorIds, Value1);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)
@@ -189,6 +212,12 @@ namespace AudioModulation
 			{
 				UE_LOGF(LogMetaSound, Warning, "Missing audio device ID environment variable (%ls) required to properly configure node (Modulation.MixModulators)", *Metasound::Frontend::SourceInterface::Environment::DeviceID.ToString());
 			}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			// Note: Pooled operators are reused across playing instances, so mint a fresh trace identity for the new owner
+			TraceEmitter.InitTraceIdentity(DeviceId, InParams.Environment, TraceOwnerFallbackName, TEXT("MixModulators"));
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 			Execute();
 		}
 
@@ -205,6 +234,11 @@ namespace AudioModulation
 		FSoundModulationParameterAssetReadRef Parameter;
 
 		Metasound::TDataWriteReference<float> OutValue;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FMetaSoundNodeModulationTraceEmitter TraceEmitter;
+		FString TraceOwnerFallbackName;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	};
 
 	using FMixModulatorsNode = Metasound::TNodeFacade<FMixModulatorsNodeOperator>;

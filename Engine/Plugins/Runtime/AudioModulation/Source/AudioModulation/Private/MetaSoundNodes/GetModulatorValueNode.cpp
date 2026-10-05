@@ -4,6 +4,7 @@
 #include "AudioDefines.h"
 #include "AudioModulation.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
+#include "MetaSoundNodes/ModulationNodeTraceUtils.h"
 #include "MetasoundDataFactory.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
@@ -90,6 +91,11 @@ namespace AudioModulation
 			, Normalized(InNormalized)
 			, OutValue(Metasound::TDataWriteReferenceFactory<float>::CreateAny(InParams.OperatorSettings))
 		{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			TraceOwnerFallbackName = InParams.Node.GetInstanceName().ToString();
+			TraceEmitter.InitTraceIdentity(DeviceId, InParams.Environment, TraceOwnerFallbackName, TEXT("GetModulatorValue"));
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 			Execute();
 		}
 
@@ -139,6 +145,19 @@ namespace AudioModulation
 			}
 
 			*OutValue = Value;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			const FName TraceParameterName = ModHandle.IsValid() ? ModHandle.GetParameter().ParameterName : FName();
+			TraceEmitter.UpdateTracedParameter(TraceParameterName, *Normalized || !ModHandle.IsValid());
+
+			TArray<uint32, TInlineAllocator<1>> TraceModulatorIds;
+			if (ModHandle.IsValid())
+			{
+				TraceModulatorIds.Add(ModHandle.GetModulatorId());
+			}
+
+			TraceEmitter.TraceActivateAndUpdate(TraceModulatorIds, Value);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)
@@ -159,6 +178,12 @@ namespace AudioModulation
 			{
 				UE_LOGF(LogMetaSound, Warning, "Missing audio device ID environment variable (%ls) required to properly configure node (Modulation.GetModulatorValue)", *Metasound::Frontend::SourceInterface::Environment::DeviceID.ToString());
 			}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			// Note: Pooled operators are reused across playing instances, so mint a fresh trace identity for the new owner
+			TraceEmitter.InitTraceIdentity(DeviceId, InParams.Environment, TraceOwnerFallbackName, TEXT("GetModulatorValue"));
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 			Execute();
 		}
 
@@ -170,6 +195,11 @@ namespace AudioModulation
 		FSoundModulatorAssetReadRef Modulator;
 		Metasound::FBoolReadRef Normalized;
 		Metasound::TDataWriteReference<float> OutValue;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FMetaSoundNodeModulationTraceEmitter TraceEmitter;
+		FString TraceOwnerFallbackName;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	};
 
 	using FGetModulatorValueNode = Metasound::TNodeFacade<FGetModulatorValueNodeOperator>;
