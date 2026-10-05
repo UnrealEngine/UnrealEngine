@@ -97,6 +97,9 @@ public:
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API void SetFromAsset(const FAssetData& AssetData);
+
+	// Whether the given asset may be referenced by this verse asset type; used by editor pickers, drag/drop, and paste filtering.
+	UE_API virtual bool IsAssetDataSupported(const FAssetData& InAssetData) const;
 #endif
 
 	UE_API virtual UClass* GetAssetStaticClass() const;
@@ -419,6 +422,10 @@ public:
 	UE_API sound();
 
 	UE_API virtual UClass* GetAssetStaticClass() const override;
+
+#if WITH_EDITOR
+	UE_API virtual bool IsAssetDataSupported(const FAssetData& InAssetData) const override;
+#endif
 };
 
 class sound_wave : public client_asset
@@ -430,6 +437,10 @@ public:
 	UE_API sound_wave();
 
 	UE_API virtual UClass* GetAssetStaticClass() const override;
+
+#if WITH_EDITOR
+	UE_API virtual bool IsAssetDataSupported(const FAssetData& InAssetData) const override;
+#endif
 };
 
 class metasound : public client_asset

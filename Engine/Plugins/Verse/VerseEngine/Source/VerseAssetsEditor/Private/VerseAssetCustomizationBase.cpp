@@ -153,7 +153,7 @@ namespace VerseAssetCustomizationBasePrivate
 				if (UClass* VerseAssetBaseClass = ClassKey.ResolveObjectPtr())
 				{
 					verse::asset* AssetClassCDO = VerseAssetBaseClass->GetDefaultObject<verse::asset>();
-					if (AssetData.IsInstanceOf(AssetClassCDO->GetAssetClass(), EResolveClass::Yes))
+					if (AssetClassCDO->IsAssetDataSupported(AssetData))
 					{
 						OutVerseAssetPtrClass = VerseAssetBaseClass;
 						break;
@@ -294,6 +294,10 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 	TSet<TObjectKey<const UClass>> NativeAssetClasses;
 	NativeAssetClasses.Reserve(VerseAssetClasses.Num());
 
+	// One representative verse asset class per native asset class, consulted by the picker filter below.
+	// Verse types sharing a native class must implement identical IsAssetDataSupported checks (e.g. sound and sound_wave), since the representative is order-dependent.
+	TArray<TObjectKey<const UClass>> FilterVerseAssetClasses;
+
 	// Build a mapping between all subclasses of our asset base class and their owned asset path
 	// TODO: Replace with a verse side util that takes an asset path and returns a verse type if possible
 	AssetPathToVerseClassMap.Reset();
@@ -303,8 +307,15 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 		verse::asset* AssetClassCDO = VerseAssetClass->GetDefaultObject<verse::asset>();
 
 		// Even if we don't find an asset for this subclass we should store it for filtering against native classes
+		bool bNativeClassAlreadyInSet = false;
+
 		const UClass* NativeAssetClass = AssetClassCDO->GetAssetClass();
-		NativeAssetClasses.Add(NativeAssetClass);
+		NativeAssetClasses.Add(NativeAssetClass, &bNativeClassAlreadyInSet);
+
+		if (!bNativeClassAlreadyInSet)
+		{
+			FilterVerseAssetClasses.Add(VerseAssetClass);
+		}
 
 		FString AssetPath;
 		// Workaround for current material behavior not syncing MaterialPath with the lower level verse::asset::AssetForEditor at time of init
@@ -349,16 +360,17 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 			.PropertyHandle(AssetPropertyHandle)
 			// With AllowedClass we get the full list of assets
 			// But if we don't pass PropertyHandle then it can't read the current value so it displays None
-			.OnShouldFilterAsset_Lambda([NativeAssetClasses = MoveTemp(NativeAssetClasses)](const FAssetData& AssetData)
+			.OnShouldFilterAsset_Lambda([FilterVerseAssetClasses = MoveTemp(FilterVerseAssetClasses)](const FAssetData& AssetData)
 			{
-				// Check if the AssetData is derived from any of the NativeAssetClasses
-				for (const TObjectKey<const UClass> ClassKey : NativeAssetClasses)
+				// Check if the AssetData is supported by any of the accepted verse asset types
+				for (const TObjectKey<const UClass>& ClassKey : FilterVerseAssetClasses)
 				{
-					const UClass* Class = ClassKey.ResolveObjectPtr();
-					const UClass* AssetClass = AssetData.GetClass(EResolveClass::Yes);
-					if (Class && AssetClass && AssetClass->IsChildOf(Class))
+					if (const UClass* VerseAssetClass = ClassKey.ResolveObjectPtr())
 					{
-						return false;
+						if (VerseAssetClass->GetDefaultObject<verse::asset>()->IsAssetDataSupported(AssetData))
+						{
+							return false;
+						}
 					}
 				}
 				return true;

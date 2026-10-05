@@ -43,6 +43,7 @@
 #include "ObjectCacheContext.h"
 #include "Physics/NetworkPhysicsSettingsComponent.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "UObject/UObjectIterator.h"
 #include "VerseAssetsModule.h"
 #include "VerseAssetReplicationSubsystem.h"
@@ -123,6 +124,18 @@ static FAutoConsoleVariableRef CVarVerseAssets_RootObjectReplication(
 	TEXT("Enables the verse assets to be root objects instead of replicating as always relevant subobjects of the VerseAssetReplicator"),
 	ECVF_Default
 );
+namespace AssetTypesPrivate
+{
+#if WITH_EDITOR
+	// MetaSound sources derive from USoundWaveProcedural and would pass the USoundWave class filter, but only actual wave assets are valid wave references.
+	// sound and sound_wave share USoundWave as their native class and the editor picker filter keeps one representative verse class per native class, so both types must apply the same check.
+	static bool IsProceduralWaveAsset(const FAssetData& InAssetData)
+	{
+		return InAssetData.IsInstanceOf(USoundWaveProcedural::StaticClass(), EResolveClass::Yes);
+	}
+#endif // WITH_EDITOR
+}
+
 namespace verse {
 	ASSET_IMPL()
 	CLIENT_ASSET_IMPL()
@@ -360,6 +373,11 @@ void UVerseAssetPtr::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 void UVerseAssetPtr::SetFromAsset(const FAssetData& AssetData)
 {
 	SetAssetPath(AssetData.GetSoftObjectPath().ToString());
+}
+
+bool UVerseAssetPtr::IsAssetDataSupported(const FAssetData& InAssetData) const
+{
+	return InAssetData.IsInstanceOf(GetAssetClass(), EResolveClass::Yes);
 }
 #endif // WITH_EDITOR
 
@@ -1345,6 +1363,15 @@ UClass* verse::sound::GetAssetStaticClass() const
 	return USoundWave::StaticClass();
 }
 
+#if WITH_EDITOR
+bool verse::sound::IsAssetDataSupported(const FAssetData& InAssetData) const
+{
+	using namespace AssetTypesPrivate;
+
+	return !IsProceduralWaveAsset(InAssetData) && client_asset::IsAssetDataSupported(InAssetData);
+}
+#endif // WITH_EDITOR
+
 verse::sound_wave::sound_wave()
 {
 	static const FString DefaultAssetPath = TEXT("");
@@ -1355,6 +1382,15 @@ UClass* verse::sound_wave::GetAssetStaticClass() const
 {
 	return USoundWave::StaticClass();
 }
+
+#if WITH_EDITOR
+bool verse::sound_wave::IsAssetDataSupported(const FAssetData& InAssetData) const
+{
+	using namespace AssetTypesPrivate;
+
+	return !IsProceduralWaveAsset(InAssetData) && client_asset::IsAssetDataSupported(InAssetData);
+}
+#endif // WITH_EDITOR
 
 verse::metasound::metasound()
 {
