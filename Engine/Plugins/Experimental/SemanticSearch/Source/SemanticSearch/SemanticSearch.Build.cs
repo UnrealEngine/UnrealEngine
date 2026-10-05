@@ -12,6 +12,9 @@ public class SemanticSearch : ModuleRules
 {
 	public SemanticSearch(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bool bUseShippedCodebook = Target.AdditionalProperties.GetProperty("SemanticSearchUseShippedCodebook") == "1";
+		PrivateDefinitions.Add("SEMANTICSEARCH_USE_SHIPPED_CODEBOOK=" + (bUseShippedCodebook ? "1" : "0"));
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

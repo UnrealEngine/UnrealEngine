@@ -9,6 +9,7 @@
 #include "TextIndex/BM25Index.h"
 #include "Interfaces/IQuantizedVectorIndex.h"
 #include "VectorIndex/VectorIndexFactory.h"
+#include "VectorIndex/PQVectorIndex.h"
 
 #include "Modules/ModuleManager.h"
 #include "EmbeddingProviders/LociEmbeddingProvider.h"
@@ -233,6 +234,15 @@ namespace UE::SemanticSearch::Private
 {
 IMPLEMENT_MODULE(FSemanticSearchModule, SemanticSearch)
 
+static bool ShouldUseShippedCodebook()
+{
+#if SEMANTICSEARCH_USE_SHIPPED_CODEBOOK
+	return GIsEditor && !IsRunningCommandlet();
+#else
+	return false;
+#endif
+}
+
 static FIoHash GetPackageSavedHash(const FAssetData& AssetData)
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -359,7 +369,18 @@ void FSemanticSearchModule::Initialize()
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
 	const FString IndexPath = GetSavedIndexPath();
 	const int32 ProviderDimension = RegisteredEmbeddingProvider->GetEmbeddingDimension();
-	if (Index.LoadFromFile(IndexPath, LoadedPackageHashes))
+	// Resolve the target policy before looking at saved preferences or cached vectors.
+	TSharedPtr<IVectorIndex> InitialIndex;
+	if (ShouldUseShippedCodebook())
+	{
+		const FString CodebookPath = FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType::PQ);
+		if (!FFileHelper::LoadFileToArray(ShippedCodebookData, *CodebookPath))
+		{
+			ShippedCodebookData.Reset();
+		}
+		InitialIndex = CreateShippedVectorIndex(ProviderDimension);
+	}
+	if (Index.LoadFromFile(IndexPath, LoadedPackageHashes, InitialIndex.Get()))
 	{
 		FSemanticSearchIndexStats Stats = Index.GetCachedIndexStats();
 		UE_LOGF(LogSemanticSearch, Log, "Loaded saved index from %ls (vector: %d, BM25: %d, hashes: %d)",
@@ -367,21 +388,21 @@ void FSemanticSearchModule::Initialize()
 
 		// A custom provider may have been registered before Initialize() in delayed-init mode. The
 		// saved index on disk was sized for the previous provider's dimension; if the dimensions
-		// disagree the loaded vectors are unusable. Rebuild as Flat with the new dimension before
+		// disagree the loaded vectors are unusable. Rebuild for the new dimension before
 		// the command queue starts so no incompatible embeddings can be added.
 		if (ProviderDimension > 0 && Stats.Dimension > 0 && Stats.Dimension != ProviderDimension)
 		{
 			UE_LOGF(LogSemanticSearch, Log,
-				"Saved index dimension %d differs from registered provider dimension %d; rebuilding as Flat",
+				"Saved index dimension %d differs from registered provider dimension %d; rebuilding for the current provider",
 				Stats.Dimension, ProviderDimension);
-			RebuildVectorIndexAsFlat(ProviderDimension);
+			RebuildVectorIndexForProvider(ProviderDimension);
 			// Hashes pair with IDs in the discarded index; reusing them would mark stale assets fresh.
 			LoadedPackageHashes.Empty();
 		}
 	}
 	else
 	{
-		Index.EnsureInitialized(ProviderDimension);
+		Index.EnsureInitialized(ProviderDimension, MoveTemp(InitialIndex));
 	}
 
 	// Sidecar: load permanent pre-processor failures. Missing file is normal on first run.
@@ -727,11 +748,11 @@ void FSemanticSearchModule::RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvi
 		const int32 OldDimension = FHybridSearchIndex::Get().GetCachedIndexStats().Dimension;
 		RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(EmbeddingProvider.Release());
 
-		if (bIsInitialized && bRebuildIndex)
+		if (bIsInitialized && (bRebuildIndex || (ShouldUseShippedCodebook() && NewDimension != OldDimension)))
 		{
-			RebuildVectorIndexAsFlat(NewDimension);
+			RebuildVectorIndexForProvider(NewDimension);
 			UE_LOGF(LogSemanticSearch, Log,
-				"Embedding provider replaced (NewDim=%d, OldDim=%d): rebuilt vector index as Flat",
+				"Embedding provider replaced (NewDim=%d, OldDim=%d): rebuilt vector index",
 				NewDimension, OldDimension);
 		}
 		// If !bIsInitialized, Initialize() will compare the loaded index's dimension to the
@@ -745,15 +766,35 @@ void FSemanticSearchModule::RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvi
 	}
 }
 
-void FSemanticSearchModule::RebuildVectorIndexAsFlat(int32 NewDimension)
+TSharedPtr<IVectorIndex> FSemanticSearchModule::CreateShippedVectorIndex(int32 Dimension) const
+{
+	const FString CodebookPath = FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType::PQ);
+	if (!ShippedCodebookData.IsEmpty())
+	{
+		TSharedPtr<IVectorIndex> NewIndex = DeserializeCodebook(ESemanticSearchIndexType::PQ, ShippedCodebookData, Dimension);
+		// The compressed search path uses one byte per subquantizer.
+		if (NewIndex && static_cast<FPQVectorIndex*>(NewIndex.Get())->GetNBits() == 8)
+		{
+			UE_LOGF(LogSemanticSearch, Log, "Using shipped PQ codebook from %ls (dimension=%d)", *CodebookPath, Dimension);
+			return NewIndex;
+		}
+	}
+
+	UE_LOGF(LogSemanticSearch, Warning,
+		"Shipped PQ codebook missing or incompatible at %ls (dimension=%d); using Flat", *CodebookPath, Dimension);
+	return CreateVectorIndex(ESemanticSearchIndexType::Flat, Dimension, USemanticSearchSettings::Get());
+}
+
+void FSemanticSearchModule::RebuildVectorIndexForProvider(int32 NewDimension)
 {
 	check(IsInGameThread());
 	check(NewDimension > 0);
 
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-	TSharedPtr<IVectorIndex> NewIndex = CreateVectorIndex(
-		ESemanticSearchIndexType::Flat, NewDimension, Settings);
+	TSharedPtr<IVectorIndex> NewIndex = ShouldUseShippedCodebook()
+		? CreateShippedVectorIndex(NewDimension)
+		: CreateVectorIndex(ESemanticSearchIndexType::Flat, NewDimension, Settings);
 
 	// InvalidateIndexId mirrors CancelIndexing/SwitchToFlatIndex: any TriggerIndexing
 	// callbacks still resolving against the old IndexId will be discarded by the
@@ -764,7 +805,7 @@ void FSemanticSearchModule::RebuildVectorIndexAsFlat(int32 NewDimension)
 	Index.ResetBM25AndFailedState();
 
 	USemanticSearchSettings* MutableSettings = GetMutableDefault<USemanticSearchSettings>();
-	if (MutableSettings && MutableSettings->IndexType != ESemanticSearchIndexType::Flat)
+	if (!ShouldUseShippedCodebook() && MutableSettings && MutableSettings->IndexType != ESemanticSearchIndexType::Flat)
 	{
 		MutableSettings->IndexType = ESemanticSearchIndexType::Flat;
 		MutableSettings->SaveConfig();
@@ -1073,7 +1114,7 @@ void FSemanticSearchModule::OnFilesLoaded()
 	if (Settings && Settings->ShouldAutoIndexCachedOnStartup())
 	{
 		UE_LOGF(LogSemanticSearch, Log, "Auto-indexing on startup (bBuildUncached=%d)", Settings->ShouldAutoIndexUncachedOnStartup());
-		if (Settings->IndexType == ESemanticSearchIndexType::Flat)
+		if (!ShouldUseShippedCodebook() && GetIndexStats().IndexType == ESemanticSearchIndexType::Flat)
 		{
 			SwitchToQuantizedIndex(
 				ESemanticSearchIndexType::PQ,
@@ -1093,8 +1134,7 @@ FSemanticSearchIndexStats FSemanticSearchModule::GetIndexStats() const
 {
 	FSemanticSearchIndexStats Stats = FHybridSearchIndex::Get().GetCachedIndexStats();
 
-	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-	Stats.IndexType = Settings ? Settings->IndexType : ESemanticSearchIndexType::Flat;
+	Stats.bIsIndexTypeLocked = ShouldUseShippedCodebook();
 	const bool bActivelyIndexing = ProgressHandle.IsValid() && IndexingTotal > 0
 		&& (IndexingCompleted + IndexingFailed + IndexingPreProcessorFailed) < IndexingTotal;
 	// Treat the brief "click received, async work in flight but progress not started yet" window
@@ -1188,6 +1228,13 @@ void FSemanticSearchModule::CancelIndexing()
 
 void FSemanticSearchModule::SwitchIndexType(ESemanticSearchIndexType NewType)
 {
+	if (ShouldUseShippedCodebook())
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "SwitchIndexType: disabled by the shipped-codebook policy");
+		ClearIndexingPending();
+		return;
+	}
+
 	if (bIsSwitchingIndexType)
 	{
 		UE_LOGF(LogSemanticSearch, Warning, "SwitchIndexType: Already switching, ignoring request");
@@ -1195,7 +1242,7 @@ void FSemanticSearchModule::SwitchIndexType(ESemanticSearchIndexType NewType)
 	}
 
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-	if (!Settings || Settings->IndexType == NewType)
+	if (!Settings || GetIndexStats().IndexType == NewType)
 	{
 		return;
 	}
@@ -1238,6 +1285,15 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(
 	ESemanticSearchIndexType NewType, bool bForceTrain, bool bFailIfNoCodebook, bool bForceBuild
 )
 {
+	if (ShouldUseShippedCodebook())
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "SwitchToQuantizedIndex: disabled by the shipped-codebook policy");
+		bIsSwitchingIndexType = false;
+		ClearIndexingPending();
+		FHybridSearchIndex::Get().OnIndexChanged().Broadcast(false);
+		return;
+	}
+
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
 	FSemanticSearchIndexStats Stats = Index.GetCachedIndexStats();
@@ -1397,16 +1453,18 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 
 		// Clear and recreate the vector index so count drops to 0 and rebuilds
 		FHybridSearchIndex& Index = FHybridSearchIndex::Get();
-		const int32 Dimension = Index.GetCachedIndexStats().Dimension;
+		const int32 Dimension = ShouldUseShippedCodebook()
+			? RegisteredEmbeddingProvider->GetEmbeddingDimension() : Index.GetCachedIndexStats().Dimension;
 		if (Dimension > 0)
 		{
 			const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+			// A manual switch may still be queued; its updated preference carries the requested type.
 			const ESemanticSearchIndexType Type = Settings ? Settings->IndexType : ESemanticSearchIndexType::Flat;
 
 			// Try to reload trained codebook for PQ types
-			TSharedPtr<IVectorIndex> NewIndex;
+			TSharedPtr<IVectorIndex> NewIndex = ShouldUseShippedCodebook() ? CreateShippedVectorIndex(Dimension) : nullptr;
 			const FString CodebookPath = FHybridSearchIndex::GetCodebookPath(Type);
-			if (!CodebookPath.IsEmpty())
+			if (!ShouldUseShippedCodebook() && !CodebookPath.IsEmpty())
 			{
 				TArray<uint8> CodebookData;
 				if (FFileHelper::LoadFileToArray(CodebookData, *CodebookPath))
@@ -1593,8 +1651,15 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData> AssetsToIndex, b
 
 void FSemanticSearchModule::RetrainIndex()
 {
-	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-	if (!Settings || Settings->IndexType == ESemanticSearchIndexType::Flat)
+	if (ShouldUseShippedCodebook())
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "RetrainIndex: disabled by the shipped-codebook policy");
+		ClearIndexingPending();
+		return;
+	}
+
+	const ESemanticSearchIndexType Type = GetIndexStats().IndexType;
+	if (Type == ESemanticSearchIndexType::Flat)
 	{
 		UE_LOGF(LogSemanticSearch, Warning, "RetrainIndex: Current index is Flat, nothing to retrain");
 		return;
@@ -1607,7 +1672,7 @@ void FSemanticSearchModule::RetrainIndex()
 	}
 
 	bIsSwitchingIndexType = true;
-	SwitchToQuantizedIndex(Settings->IndexType, /*bForceTrain=*/true);
+	SwitchToQuantizedIndex(Type, /*bForceTrain=*/true);
 }
 
 void FSemanticSearchModule::SaveIndex()

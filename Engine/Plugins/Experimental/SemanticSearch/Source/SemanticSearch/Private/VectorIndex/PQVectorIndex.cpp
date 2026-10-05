@@ -420,6 +420,39 @@ FIoHash FPQVectorIndex::GetCodebookHash() const
 
 TUniquePtr<FPQVectorIndex> FPQVectorIndex::DeserializeCodebook(TConstArrayView<uint8> Data, int32 ExpectedDimension)
 {
+	// FAISS writes d, M, nbits and the centroid count as four 64-bit values.
+	// Check the complete payload before FAISS allocates or computes derived values.
+	uint64 Header[4];
+	if (ExpectedDimension <= 0 || Data.Num() < static_cast<int32>(sizeof(Header)))
+	{
+		return nullptr;
+	}
+	FMemory::Memcpy(Header, Data.GetData(), sizeof(Header));
+	const uint64 CodebookDimension = Header[0];
+	const uint64 CodebookM = Header[1];
+	const uint64 CodebookNBits = Header[2];
+	const uint64 CentroidCount = Header[3];
+	if (CodebookDimension != static_cast<uint64>(ExpectedDimension) || CodebookM == 0
+		|| CodebookM > CodebookDimension || CodebookDimension % CodebookM != 0
+		|| CodebookNBits == 0 || CodebookNBits > 16)
+	{
+		return nullptr;
+	}
+	const uint64 ExpectedCentroidCount = CodebookDimension * (uint64(1) << CodebookNBits);
+	if (CentroidCount != ExpectedCentroidCount || sizeof(Header) + ExpectedCentroidCount * sizeof(float) != static_cast<uint64>(Data.Num()))
+	{
+		return nullptr;
+	}
+	for (uint64 Offset = sizeof(Header); Offset < static_cast<uint64>(Data.Num()); Offset += sizeof(float))
+	{
+		float Centroid;
+		FMemory::Memcpy(&Centroid, Data.GetData() + Offset, sizeof(Centroid));
+		if (!FMath::IsFinite(Centroid))
+		{
+			return nullptr;
+		}
+	}
+
 	faiss::VectorIOReader Reader;
 	Reader.data.assign(Data.GetData(), Data.GetData() + Data.Num());
 

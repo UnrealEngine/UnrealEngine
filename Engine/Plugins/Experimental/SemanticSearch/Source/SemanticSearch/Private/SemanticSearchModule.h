@@ -66,10 +66,12 @@ private:
 		bool bFailIfNoCodebook = false, bool bForceBuild = true);
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
 
-	/** Discard the current vector index and BM25 state and create a fresh Flat index sized to
-	 *  NewDimension. Pins USemanticSearchSettings::IndexType to Flat so the choice survives a
-	 *  restart. Caller is responsible for clearing LoadedPackageHashes when those no longer apply. */
-	void RebuildVectorIndexAsFlat(int32 NewDimension);
+	/** Load the shipped PQ codebook for this dimension, or return an empty Flat fallback. */
+	TSharedPtr<IVectorIndex> CreateShippedVectorIndex(int32 Dimension) const;
+
+	/** Discard the vector index and BM25 state, respecting the target's shipped-codebook policy.
+	 *  Other targets reset to Flat and persist that preference. Caller clears LoadedPackageHashes. */
+	void RebuildVectorIndexForProvider(int32 NewDimension);
 
 	/** Dispatch a filtered batch to the processor manager (flat or quantized). Extracted from IndexAllAssets
 	 *  so the async failed-set filter can call it after the IsFailedAsync callback fires. */
@@ -97,6 +99,9 @@ private:
 	static FString GetPreProcessorFailedPath();
 
 	TSharedPtr<IEmbeddingProvider> RegisteredEmbeddingProvider;
+
+	/** Startup snapshot so rebuilds keep the same quantizer even if the file changes during the session. */
+	TArray<uint8> ShippedCodebookData;
 
 	/** True after Initialize() has loaded the index, started the consumer queue, and bound delegates. */
 	bool bIsInitialized = false;

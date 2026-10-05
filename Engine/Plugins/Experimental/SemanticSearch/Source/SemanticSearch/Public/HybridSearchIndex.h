@@ -63,6 +63,8 @@ struct FSemanticSearchIndexStats
 	/** Permanent failures (e.g. asset has no thumbnail). Persisted via sidecar file; skipped by auto-retry. */
 	int32 PreProcessorFailedCount = 0;
 	bool bIsIndexing = false;
+	/** Target policy owns the index type and codebook; manual switching/retraining is disabled. */
+	bool bIsIndexTypeLocked = false;
 };
 
 class FBM25Index;
@@ -221,7 +223,7 @@ public:
 	/**
 	 * Get a snapshot of index stats. Updated atomically by the consumer thread
 	 * after each mutation batch — safe to call from any thread with no locking.
-	 * Filling IndexType is left to the caller.
+	 * IndexType reflects the live vector index, independently of saved user preferences.
 	 */
 	SEMANTICSEARCH_API FSemanticSearchIndexStats GetCachedIndexStats() const;
 
@@ -231,9 +233,10 @@ public:
 	/**
 	 * Load a previously saved index from a file. Replaces current index state.
 	 * Must be called before StartCommandQueue (not thread-safe with the consumer thread).
+	 * @param ExpectedIndex Optional resolved index policy; saved type, dimension and codebook must match.
 	 * @param OutPackageHashes	Filled with per-asset PackageSavedHash from save time (for staleness checks).
 	 */
-	SEMANTICSEARCH_API bool LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes);
+	SEMANTICSEARCH_API bool LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes, const IVectorIndex* ExpectedIndex = nullptr);
 
 	/**
 	 * Load the pre-processor-failed ID list from a sidecar file. Missing file = empty set, no warning
@@ -242,7 +245,7 @@ public:
 	 */
 	SEMANTICSEARCH_API void LoadPreProcessorFailedFromFile(const FString& FilePath);
 
-	/** Get the path to the shared codebook file for the given index type (in plugin Resources/). */
+	/** Get the path to the shared codebook file for the given index type (in the project Config/SemanticSearch directory). */
 	SEMANTICSEARCH_API static FString GetCodebookPath(ESemanticSearchIndexType Type);
 
 	/** Get the current index ID (changes on index swap/invalidation). */
@@ -251,8 +254,9 @@ public:
 	/** Invalidate the current IndexId so stale callbacks are dropped. */
 	SEMANTICSEARCH_API void InvalidateIndexId();
 
-	/** Ensure the index is initialized with a valid (possibly empty) vector index. */
-	SEMANTICSEARCH_API void EnsureInitialized(int32 EmbeddingDimension);
+	/** Ensure the index is initialized with a valid (possibly empty) vector index.
+	 *  InitialIndex overrides user preferences. Call before StartCommandQueue or on the consumer thread. */
+	SEMANTICSEARCH_API void EnsureInitialized(int32 EmbeddingDimension, TSharedPtr<IVectorIndex> InitialIndex = nullptr);
 
 	/** Delegate broadcast when the index changes (e.g. after switching type or retraining). Game thread only. */
 	FOnIndexChanged& OnIndexChanged()

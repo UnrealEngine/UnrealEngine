@@ -152,7 +152,7 @@ void SSemanticSearchIndexDialog::RefreshStats()
 	];
 
 	// Add a switch button for each alternative index type
-	if (IndexTypeEnum)
+	if (IndexTypeEnum && !CachedStats.bIsIndexTypeLocked)
 	{
 		for (int32 i = 0; i < IndexTypeEnum->NumEnums() - 1; ++i) // -1 to skip _MAX
 		{
@@ -173,6 +173,10 @@ void SSemanticSearchIndexDialog::RefreshStats()
 			[
 				SNew(SButton)
 				.Text(ButtonLabel)
+				.IsEnabled_Lambda([]()
+				{
+					return !ISemanticSearchModule::Get().GetIndexStats().bIsIndexing;
+				})
 				.OnClicked_Lambda([this, Type]()
 				{
 					ISemanticSearchModule::Get().SwitchIndexType(Type);
@@ -202,7 +206,7 @@ void SSemanticSearchIndexDialog::RefreshStats()
 	];
 
 	// Retrain button — only for quantized indices that are already trained
-	if (CachedStats.IndexType != ESemanticSearchIndexType::Flat && CachedStats.bIsTrained)
+	if (!CachedStats.bIsIndexTypeLocked && CachedStats.IndexType != ESemanticSearchIndexType::Flat && CachedStats.bIsTrained)
 	{
 		StatsBox->AddSlot()
 		.AutoHeight()
@@ -211,6 +215,10 @@ void SSemanticSearchIndexDialog::RefreshStats()
 		[
 			SNew(SButton)
 			.Text(LOCTEXT("RetrainIndex", "Retrain Index"))
+			.IsEnabled_Lambda([]()
+			{
+				return !ISemanticSearchModule::Get().GetIndexStats().bIsIndexing;
+			})
 			.OnClicked_Lambda([this]()
 			{
 				ISemanticSearchModule::Get().RetrainIndex();

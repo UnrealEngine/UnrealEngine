@@ -857,10 +857,18 @@ void FHybridSearchIndex::ProcessCommandBatch()
 
 // --- End command queue methods ---
 
-void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
+void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension, TSharedPtr<IVectorIndex> InitialIndex)
 {
 	if (bInitialized.load(std::memory_order_relaxed) || EmbeddingDimension <= 0)
 	{
+		return;
+	}
+
+	if (InitialIndex)
+	{
+		check(InitialIndex->GetDimension() == EmbeddingDimension);
+		SetVectorIndexDirect(MoveTemp(InitialIndex));
+		UpdateCachedStats();
 		return;
 	}
 
@@ -880,6 +888,7 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 			{
 				UE_LOGF(LogSemanticSearch, Log, "Loaded codebook from %ls", *CodebookPath);
 				bInitialized.store(true, std::memory_order_release);
+				UpdateCachedStats();
 				return;
 			}
 		}
@@ -892,6 +901,7 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 	MutableSettings->IndexType = Type;
 	MutableSettings->SaveConfig();
 	bInitialized.store(true, std::memory_order_release);
+	UpdateCachedStats();
 }
 
 TSharedPtr<IVectorIndex> FHybridSearchIndex::GetVectorIndex() const
@@ -983,6 +993,7 @@ FSemanticSearchIndexStats FHybridSearchIndex::GetCachedIndexStats() const
 		Stats.EstimatedBM25MemoryBytes = Cached->EstimatedBM25MemoryBytes;
 		Stats.bIsTrained = Cached->bIsTrained;
 		Stats.bSupportsQuantization = Cached->bSupportsQuantization;
+		Stats.IndexType = Cached->bSupportsQuantization ? ESemanticSearchIndexType::PQ : ESemanticSearchIndexType::Flat;
 		Stats.bIsInitialized = Cached->bIsInitialized;
 		Stats.FailedCount = Cached->FailedCount;
 		Stats.PreProcessorFailedCount = Cached->PreProcessorFailedCount;
@@ -1779,7 +1790,7 @@ void FHybridSearchIndex::LoadPreProcessorFailedFromFile(const FString& FilePath)
 	UpdateCachedStats();
 }
 
-bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes)
+bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes, const IVectorIndex* ExpectedIndex)
 {
 	if (!FPaths::FileExists(FilePath))
 	{
@@ -1821,6 +1832,20 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 		return false;
 	}
 
+	if (ExpectedIndex)
+	{
+		const ESemanticSearchIndexType ExpectedType = ExpectedIndex->SupportsQuantization()
+			? ESemanticSearchIndexType::PQ : ESemanticSearchIndexType::Flat;
+		const FIoHash ExpectedHash = ExpectedIndex->SupportsQuantization()
+			? static_cast<const IQuantizedVectorIndex*>(ExpectedIndex)->GetCodebookHash() : FIoHash();
+		if (!bLoadedInitialized || VectorData.IsEmpty() || VectorDim != ExpectedIndex->GetDimension()
+			|| IndexType != static_cast<uint8>(ExpectedType) || SavedCodebookHash != ExpectedHash)
+		{
+			UE_LOGF(LogSemanticSearch, Log, "Saved index does not match the resolved index policy; discarding");
+			return false;
+		}
+	}
+
 	TSharedPtr<IVectorIndex> LoadedVectorIndex;
 	if (bLoadedInitialized && VectorDim > 0 && VectorData.Num() > 0)
 	{
@@ -1828,7 +1853,7 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 		const ESemanticSearchIndexType SavedType = static_cast<ESemanticSearchIndexType>(IndexType);
 		const ESemanticSearchIndexType CurrentType = Settings ? Settings->IndexType : ESemanticSearchIndexType::Flat;
 
-		if (SavedType != CurrentType)
+		if (!ExpectedIndex && SavedType != CurrentType)
 		{
 			UE_LOGF(LogSemanticSearch, Warning, "Saved index type (%d) does not match current settings (%d), discarding",
 				IndexType, static_cast<uint8>(CurrentType));
@@ -1836,7 +1861,7 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 		}
 
 		// Validate codebook hash for compressed index types
-		if (SavedType != ESemanticSearchIndexType::Flat && SavedCodebookHash != FIoHash())
+		if (!ExpectedIndex && SavedType != ESemanticSearchIndexType::Flat && SavedCodebookHash != FIoHash())
 		{
 			const FString CodebookPath = GetCodebookPath(SavedType);
 			TArray<uint8> CodebookData;
@@ -1860,6 +1885,14 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 
 		if (!LoadedVectorIndex)
 		{
+			return false;
+		}
+		// Validate the deserialized quantizer as well as the save header.
+		if (ExpectedIndex && ExpectedIndex->SupportsQuantization()
+			&& (!LoadedVectorIndex->SupportsQuantization() || !LoadedVectorIndex->IsTrained()
+				|| static_cast<const IQuantizedVectorIndex*>(LoadedVectorIndex.Get())->GetCodebookHash() != SavedCodebookHash))
+		{
+			UE_LOGF(LogSemanticSearch, Warning, "Saved index quantizer does not match its codebook hash; discarding");
 			return false;
 		}
 	}
