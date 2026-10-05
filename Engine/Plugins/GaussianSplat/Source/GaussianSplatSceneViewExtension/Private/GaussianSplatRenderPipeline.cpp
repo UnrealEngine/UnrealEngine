@@ -3,6 +3,7 @@
 #include "GaussianSplatRenderPipeline.h"
 
 #include "GaussianSplatCluster.h"
+#include "GaussianSplatInverseToneCurveLUT.h"
 
 #include "SceneView.h"
 #include "ScreenPass.h"
@@ -17,6 +18,8 @@
 #include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "PixelFormat.h"
+#include "RHIGlobals.h"
 #include "BlueNoise.h"
 #include "SystemTextures.h"
 
@@ -378,6 +381,29 @@ namespace
 		return !IsFeatureLevelES31(ShaderPlatform);
 	}
 
+	bool SupportsSplatScratch(bool bHWRaster)
+	{
+		const EPixelFormatCapabilities RequiredCapabilities = EPixelFormatCapabilities::Texture2D
+			| EPixelFormatCapabilities::TextureSample
+			| EPixelFormatCapabilities::TextureLoad
+			| EPixelFormatCapabilities::RenderTarget
+			| (bHWRaster ? EPixelFormatCapabilities::TextureBlendable
+				: EPixelFormatCapabilities::UAV | EPixelFormatCapabilities::TypedUAVLoad | EPixelFormatCapabilities::TypedUAVStore);
+		
+		const bool bSupported = GSupportsRenderTargetFormat_PF_FloatRGBA
+			&& GPixelFormats[PF_FloatRGBA].Supported
+			&& UE::PixelFormat::HasCapabilities(PF_FloatRGBA, RequiredCapabilities);
+		
+		static bool bWarnedUnsupportedScratch = false;
+		if (!bSupported && !bWarnedUnsupportedScratch)
+		{
+			UE_LOGF(LogGaussianSplat, Warning, "Gaussian Splat RGBA16F scratch capabilities are unavailable. Inverse tone curve and expected depth are unavailable on unsupported rasterization paths.");
+			bWarnedUnsupportedScratch = true;
+		}
+
+		return bSupported;
+	}
+
 	EGaussianSplatDepthMode GetDepthMode(EShaderPlatform ShaderPlatform)
 	{
 		const EGaussianSplatDepthMode Mode = GetDepthMode();
@@ -385,6 +411,13 @@ namespace
 			&& (!PlatformSupportsStochasticDepth(ShaderPlatform) || IsGLES31EmulationEnabled()))
 		{
 			// Degrade to a plain depth write rather than silently rendering without depth.
+			return EGaussianSplatDepthMode::Hardware;
+		}
+
+		if (Mode == EGaussianSplatDepthMode::Expected
+			&& !SupportsSplatScratch(GaussianSplat::IsHardwareRasterization(ShaderPlatform)))
+		{
+			// Expected depth uses RGBA16F for both color transmittance and depth moments.
 			return EGaussianSplatDepthMode::Hardware;
 		}
 
@@ -1782,7 +1815,7 @@ static void RenderProxyInternal(
 	}
 
 	const bool bHWRaster = GaussianSplat::IsHardwareRasterization(View.GetShaderPlatform());
-	const bool bProxyUsesInverseTC = ProxyLUTRHI != nullptr;
+	const bool bProxyUsesInverseTC = ProxyLUTRHI != nullptr && SupportsSplatScratch(bHWRaster);
 	const bool bExpectedDepth = (GetDepthMode(View.GetShaderPlatform()) == EGaussianSplatDepthMode::Expected);
 	const bool bUsesScratch = bProxyUsesInverseTC || bExpectedDepth;
 
@@ -1792,11 +1825,18 @@ static void RenderProxyInternal(
 		// TODO: scissor the scratch + post-blend to the proxy's screen-space bounds
 		// rather than the full SceneColor extent. Currently this is one full-screen RT
 		// and one full-screen pass per inverse-TC proxy.
+		ETextureCreateFlags ScratchFlags = TexCreate_ShaderResource | TexCreate_RenderTargetable;
+		if (!bHWRaster)
+		{
+			ScratchFlags |= TexCreate_UAV;
+		}
 		const FRDGTextureDesc ScratchDesc = FRDGTextureDesc::Create2D(
 			Output.Texture->Desc.Extent,
-			Output.Texture->Desc.Format,
+			// The post-blend pass requires transmittance in alpha even when SceneColor
+			// uses an RGB-only format (for example, at lower effects quality settings).
+			PF_FloatRGBA,
 			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV);
+			ScratchFlags);
 		FRDGTextureRef ScratchTexture = GraphBuilder.CreateTexture(ScratchDesc, TEXT("GaussianSplat.SplatScratch"));
 
 		// HW raster consumes the desc's clear binding on first bind below (EClear).
