@@ -303,7 +303,11 @@ public:
 	// X2/Y2 Coordinates are "inclusive" max values
 	// ...but can extend outside valid landscape coords.  GetData/GetDataFast will generate and store values for out-of-range coords and then return coords clamped to the valid range.
 	// Note that this should maybe be called "ExtendDataCache" because the region here will be combined with the existing cached region, not loaded independently, giving a cached region that is the bounding box of previous and new
-	void CacheData(int32 X1, int32 Y1, int32 X2, int32 Y2, bool bCacheOriginalData = false)
+	// Returns false if the cache is still empty after the call (no data at all in the requested region).
+	// Notes:
+	//  - an already-valid cache always returns true, even if the extension region had no data.
+	//  - non-interpolating accessors (Accessor::bUseInterp == false) never report failure.
+	[[nodiscard]] bool CacheData(int32 X1, int32 Y1, int32 X2, int32 Y2, bool bCacheOriginalData = false)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(TLandscapeEditCache_CacheData);
 
@@ -320,9 +324,11 @@ public:
 
 				if (ValidX1 > ValidX2 || ValidY1 > ValidY2)
 				{
-					// there was no data in the requested region
+					// There was no data in the requested region. GetData may nonetheless have stored extrapolated values in CachedData for the parts 
+					// of the region that lie on non-existent components, discard them so that "!bIsValid" always means "the cache is empty" :
+					CachedData.Reset();
 					bIsValid = false;
-					return;
+					return false;
 				}
 			}
 			else
@@ -405,6 +411,8 @@ public:
 				VisualizeLandscapeRegion(CachedX1, CachedY1, CachedX2, CachedY2, FColor::Red, FString::Printf(TEXT("Cache Data (X1:%i, Y1:%i, X2:%i, Y2:%i)"), CachedX1, CachedY1, CachedX2, CachedY2));
 			}
 		}
+
+		return true;
 	}
 
 	// Store data in the cache from some external source.
@@ -520,32 +528,14 @@ public:
 		CachedData.Add(FIntPoint(LandscapeX, LandscapeY), Forward<AccessorType>(Value));
 	}
 
-	bool IsZeroValue(const FVector& Value)
-	{
-		return (FMath::IsNearlyZero(Value.X) && FMath::IsNearlyZero(Value.Y));
-	}
-
-	bool IsZeroValue(const FVector2D& Value)
-	{
-		return (FMath::IsNearlyZero(Value.X) && FMath::IsNearlyZero(Value.Y));
-	}
-
-	bool IsZeroValue(const uint16& Value)
-	{
-		return Value == 0;
-	}
-
-	bool IsZeroValue(const uint8& Value)
-	{
-		return Value == 0;
-	}
-
 	bool HasCachedData(int32 X1, int32 Y1, int32 X2, int32 Y2) const
 	{
 		return (bIsValid && X1 >= CachedX1 && Y1 >= CachedY1 && X2 <= CachedX2 && Y2 <= CachedY2);
 	}
 	
-	bool GetDataAndCacheWithVisibilityOverride(int32 X1, int32 Y1, int32 X2, int32 Y2, TArray<AccessorType>& OutData, TBitArray<> LayerVisibility, ALandscape* Landscape)
+	// X2/Y2 Coordinates are "inclusive" max values
+	// Returns false if the requested region could not be read, in which case the cache is left untouched and OutData is left untouched.
+	[[nodiscard]] bool GetDataAndCacheWithVisibilityOverride(int32 X1, int32 Y1, int32 X2, int32 Y2, TArray<AccessorType>& OutData, TBitArray<> LayerVisibility, ALandscape* Landscape)
 	{
 		// Drop a visual log to indicate the area requested by this data access :
 		VisualizeLandscapeRegion(X1, Y1, X2, Y2, FColor::Blue, TEXT("CacheDataRequest"));
@@ -573,8 +563,7 @@ public:
 
 			FIntRect LandscapeExtent;
 			bool bRet = LandscapeInfo->GetLandscapeExtent(LandscapeExtent);
-			ensure(bRet);
-			if (!bRet)
+			if (!ensure(bRet))
 			{
 				// Failure likely means no proxies loaded
 				return false;
@@ -611,11 +600,12 @@ public:
 			CacheDataDirect(EvaluateRect, DesiredCacheBoundsExcl, LandscapeExtentExcl, Results);
 		}
 		ensureMsgf(!bIsValid || HasCachedData(X1, Y1, X2, Y2), TEXT("Data failed to cache (X1:%i, Y1:%i, X2:%i, Y2:%i), (CachedX1:%i, CachedY1:%i, CachedX2:%i, CachedY2:%i)"), X1, Y1, X2, Y2, CachedX1, CachedY1, CachedX2, CachedY2);
-		return GetCachedData(X1, Y1, X2, Y2, OutData);
+		GetCachedData(X1, Y1, X2, Y2, OutData);
+		return true;
 	}
 
 	// X2/Y2 Coordinates are "inclusive" max values
-	bool GetCachedData(int32 X1, int32 Y1, int32 X2, int32 Y2, TArray<AccessorType>& OutData)
+	void GetCachedData(int32 X1, int32 Y1, int32 X2, int32 Y2, TArray<AccessorType>& OutData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(TLandscapeEditCache_GetCachedData);
 
@@ -624,7 +614,6 @@ public:
 		const int32 NumSamples = XSize * YSize;
 		OutData.Empty(NumSamples);
 		OutData.AddUninitialized(NumSamples);
-		bool bHasNonZero = false;
 
 		for (int32 Y = Y1; Y <= Y2; Y++)
 		{
@@ -633,22 +622,9 @@ public:
 			{
 				const int32 XYOffset = YOffset + (X - X1);
 				AccessorType* Ptr = GetValueRef(X, Y);
-				if (Ptr)
-				{
-					OutData[XYOffset] = *Ptr;
-					if (!IsZeroValue(*Ptr))
-					{
-						bHasNonZero = true;
-					}
-				}
-				else
-				{
-					OutData[XYOffset] = (AccessorType)0;
-				}
+				OutData[XYOffset] = Ptr ? *Ptr : (AccessorType)0;
 			}
 		}
-
-		return bHasNonZero;
 	}
 
 	// X2/Y2 Coordinates are "inclusive" max values
@@ -852,8 +828,9 @@ public:
 		}
 	}
 
-	// read values in the specified rectangle into the array
-	void Read(int32 X1, int32 Y1, int32 X2, int32 Y2, TArray<typename ToolTarget::CacheClass::DataType>& Data)
+	// Reads the values in the specified rectangle into Data.
+	// Returns false if there was no data in the requested region, in which case the underlying caches are left invalid and Data is left untouched.
+	[[nodiscard]] bool Read(int32 X1, int32 Y1, int32 X2, int32 Y2, TArray<typename ToolTarget::CacheClass::DataType>& Data)
 	{
 		check(bIsInitialized);
 		if (bCombinedLayerOperation)
@@ -870,19 +847,29 @@ public:
 			FGuid PreviousLayerGUID = EditingLayerGuid.GetValue();
 			SetCacheEditingLayer(FGuid());
 
-			CacheUpToEditingLayer.GetDataAndCacheWithVisibilityOverride(X1, Y1, X2, Y2, Data, NewLayerVisibility, Landscape);
+			bool bSuccess = CacheUpToEditingLayer.GetDataAndCacheWithVisibilityOverride(X1, Y1, X2, Y2, Data, NewLayerVisibility, Landscape);
+			if (bSuccess)
+			{
+				// Now turn off visibility on the current layer in order to have the data of all bottom layers except the current one
+				NewLayerVisibility[EditingLayerIndex] = false;
+				// Both caches must succeed : Write assumes Data and BottomLayersData describe the same region
+				bSuccess = CacheBottomLayers.GetDataAndCacheWithVisibilityOverride(X1, Y1, X2, Y2, BottomLayersData, NewLayerVisibility, Landscape);
+			}
 
-			// Now turn off visibility on the current layer in order to have the data of all bottom layers except the current one
-			NewLayerVisibility[EditingLayerIndex] = false;
-			CacheBottomLayers.GetDataAndCacheWithVisibilityOverride(X1, Y1, X2, Y2, BottomLayersData, NewLayerVisibility, Landscape);
-			
+			// Restore the editing layer even on failure, otherwise the caches are left pointing at the runtime data and Write would fail its check
 			SetCacheEditingLayer(PreviousLayerGUID);
 			check(PreviousLayerGUID == CacheUpToEditingLayer.DataAccess.GetEditLayer());
+
+			return bSuccess;
 		}
 		else
 		{
-			CacheUpToEditingLayer.CacheData(X1, Y1, X2, Y2);
+			if (!CacheUpToEditingLayer.CacheData(X1, Y1, X2, Y2))
+			{
+				return false;
+			}
 			CacheUpToEditingLayer.GetCachedData(X1, Y1, X2, Y2, Data);
+			return true;
 		}
 	}
 

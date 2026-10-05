@@ -117,12 +117,18 @@ public:
 
 		TArray<uint16> HeightData;
 		EditLayerHeightDataCache.Initialize(bCombinedLayerOperation);
-		EditLayerHeightDataCache.Read(X1, Y1, X2, Y2, HeightData);
+		if (!EditLayerHeightDataCache.Read(X1, Y1, X2, Y2, HeightData))
+		{
+			return;
+		}
 
 		TArray<uint8> WeightDatas; // Weight*Layers...
 		if (UISettings->bErosionUseLayerHardness || bWeightApplied)
 		{
-			WeightCache.CacheData(X1, Y1, X2, Y2);
+			if (!WeightCache.CacheData(X1, Y1, X2, Y2))
+			{
+				return;
+			}
 			WeightCache.GetCachedData(X1, Y1, X2, Y2, WeightDatas, LayerNum);
 		}
 
@@ -375,7 +381,10 @@ public:
 
 		TArray<uint16> HeightData;
 		EditLayerHeightDataCache.Initialize(bCombinedLayerOperation);
-		EditLayerHeightDataCache.Read(X1, Y1, X2, Y2, HeightData);
+		if (!EditLayerHeightDataCache.Read(X1, Y1, X2, Y2, HeightData))
+		{
+			return;
+		}
 
 		// Apply the brush
 		TArray<uint16> WaterData;
