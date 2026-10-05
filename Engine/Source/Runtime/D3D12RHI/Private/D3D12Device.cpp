@@ -106,6 +106,9 @@ FD3D12Device::FD3D12Device(FRHIGPUMask InGPUMask, FD3D12Adapter* InAdapter)
 	, FD3D12AdapterChild       (InAdapter)
 	, TileMappingFence         (nullptr)
 	, ResidencyManager         (*this)
+#if ENABLE_RESIDENCY_MANAGEMENT
+	, ResidencyTracker         (*this)
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 	, DescriptorHeapManager    (this)
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	, BindlessDescriptorAllocator(InAdapter->GetBindlessDescriptorAllocator())

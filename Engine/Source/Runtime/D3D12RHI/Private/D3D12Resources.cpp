@@ -147,6 +147,26 @@ FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 	// External/shared resources may be referenced by command buffers in third-party code.
 	const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(InHeapType, HeapProps);
 	bRequiresResidencyTracking = !Desc.bExternal && !Desc.bBackBuffer && bShouldTrackResource;
+
+	if (D3D12UseResidencyTracker())
+	{
+		// Committed resources have no FD3D12Heap, so read the heap properties from the resource: a custom heap's CPU access, and
+		// which GPUs can see it.
+		const D3D12_HEAP_PROPERTIES* ResidencyHeapProps = HeapProps;
+		D3D12_HEAP_PROPERTIES CommittedHeapProps;
+		if (!ResidencyHeapProps && InResource && (InHeapType == D3D12_HEAP_TYPE_CUSTOM || GNumExplicitGPUsForRendering > 1)
+			&& SUCCEEDED(InResource->GetHeapProperties(&CommittedHeapProps, nullptr)))
+		{
+			ResidencyHeapProps = &CommittedHeapProps;
+		}
+		bRequiresResidencyTracking = !Desc.bExternal && !Desc.bBackBuffer && (ResidencyHeapProps || InHeapType != D3D12_HEAP_TYPE_CUSTOM)
+			&& D3D12NewResidencyShouldTrack(InHeapType, ResidencyHeapProps, *this);
+		if (bRequiresResidencyTracking && InHeap)
+		{
+			TConstArrayView<FD3D12ResidencyHandle*> HeapHandles = InHeap->GetResidencyHandles();
+			RecordedPageableId = HeapHandles.Num() ? HeapHandles[0]->PageableId : UE::RHICore::Residency::InvalidPageableId;
+		}
+	}
 #endif
 
 	// On Windows it's sadly enough not possible to get the GPU virtual address from the resource directly
@@ -196,6 +216,10 @@ static void TraceReservedResourceCommit(D3D12_GPU_VIRTUAL_ADDRESS Address, uint6
 FD3D12Resource::~FD3D12Resource()
 {
 #if ENABLE_RESIDENCY_MANAGEMENT
+	if (D3D12UseResidencyTracker())
+	{
+		GetParentDevice()->GetResidencyTracker().EndTracking(ResidencyHandle);
+	}
 	if (D3DX12Residency::IsInitialized(ResidencyHandle))
 	{
 		D3DX12Residency::EndTrackingObject(GetParentDevice()->GetResidencyManager(), *ResidencyHandle);
@@ -555,7 +579,7 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 				TRefCountPtr<FD3D12Heap> NewHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask());
 				// Backing-heap memory is traced on the owning resource, so don't trace it here (no TraceMemory).
 				NewHeap->SetHeap(D3DHeap, HeapNameChars, ED3D12HeapFlags::Track);
-				NewHeap->BeginTrackingResidency(ThisHeapSize);
+				NewHeap->BeginTrackingResidency(ThisHeapSize, NewHeapDesc.Flags);
 
 				TConstArrayView<FD3D12ResidencyHandle*> HeapResidencyHandles = NewHeap->GetResidencyHandles();
 				ReservedResourceData->ResidencyHandles.Append(HeapResidencyHandles);
@@ -583,7 +607,12 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 #if ENABLE_RESIDENCY_MANAGEMENT
 	FD3D12ResidencyManager& ResidencyManager = GetParentDevice()->GetResidencyManager();
 
-	if (GEnableResidencyManagement && !UsedResidencyHandles.IsEmpty())
+	if (D3D12UseResidencyTracker())
+	{
+		GetParentDevice()->GetResidencyTracker().BeginTileMapping(D3DCommandQueue, UsedResidencyHandles);
+	}
+
+	if (D3D12UseLegacyResidency() && !UsedResidencyHandles.IsEmpty())
 	{
 		HRESULT HR = S_OK;
 
@@ -621,11 +650,16 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 	}
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-	if (GEnableResidencyManagement && !UsedResidencyHandles.IsEmpty())
+	if (D3D12UseLegacyResidency() && !UsedResidencyHandles.IsEmpty())
 	{
 		// Signal the fence for this queue after UpdateTileMappings complete.
 		// This is analogous to executing a command list that references a set of resources.
 		ResidencyManager.SignalFence(D3DCommandQueue);
+	}
+
+	if (D3D12UseResidencyTracker())
+	{
+		GetParentDevice()->GetResidencyTracker().EndTileMapping(D3DCommandQueue, UsedResidencyHandles);
 	}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
@@ -654,12 +688,28 @@ ID3D12Pageable* FD3D12Resource::GetPageable()
 	}
 }
 
-void FD3D12Resource::StartTrackingForResidency()
+#if ENABLE_RESIDENCY_MANAGEMENT
+bool FD3D12Resource::IsAnyResident(TConstArrayView<FD3D12ResidencyHandle*> Handles) const
+{
+	const FD3D12ResidencyTracker& ResidencyTracker = GetParentDevice()->GetResidencyTracker();
+	for (const FD3D12ResidencyHandle* Handle : Handles)
+	{
+		if (ResidencyTracker.IsResident(Handle->PageableId))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
+void FD3D12Resource::StartTrackingForResidency(D3D12_HEAP_FLAGS CreationFlags)
 {
 #if ENABLE_RESIDENCY_MANAGEMENT
 
 	if (!bRequiresResidencyTracking)
 	{
+		checkf(!D3D12UseResidencyTracker() || !(CreationFlags & D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT), TEXT("Resource '%s' was created not resident but isn't tracked, so nothing would make it resident."), *GetName().ToString());
 		return;
 	}
 
@@ -674,6 +724,15 @@ void FD3D12Resource::StartTrackingForResidency()
 		const D3D12_RESOURCE_ALLOCATION_INFO Info = GetParentDevice()->GetResourceAllocationInfoUncached(Desc);
 		D3DX12Residency::Initialize(*ResidencyHandle, Resource.GetReference(), Info.SizeInBytes, this);
 		D3DX12Residency::BeginTrackingObject(GetParentDevice()->GetResidencyManager(), *ResidencyHandle);
+
+		if (D3D12UseResidencyTracker())
+		{
+			ResidencyHandle->PageableId = GetParentDevice()->GetResidencyTracker().BeginTracking(Resource.GetReference(), Info.SizeInBytes, (CreationFlags & D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT) == 0);
+			RecordedPageableId = ResidencyHandle->PageableId;
+#if DO_CHECK
+			ResidencyHandle->GPUObject = this;
+#endif // DO_CHECK
+		}
 	}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 }
@@ -713,6 +772,10 @@ FD3D12Heap::~FD3D12Heap()
 #endif // TRACK_RESOURCE_ALLOCATIONS
 
 #if ENABLE_RESIDENCY_MANAGEMENT
+	if (D3D12UseResidencyTracker())
+	{
+		GetParentDevice()->GetResidencyTracker().EndTracking(ResidencyHandle);
+	}
 	if (D3DX12Residency::IsInitialized(ResidencyHandle))
 	{
 		D3DX12Residency::EndTrackingObject(GetParentDevice()->GetResidencyManager(), *ResidencyHandle);
@@ -744,6 +807,10 @@ void FD3D12Heap::SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, ED3D12He
 #if ENABLE_RESIDENCY_MANAGEMENT
 	const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
 	bRequiresResidencyTracking = !bMultiGPUEnabled || IsGPUOnly(HeapDesc.Properties.Type, &HeapDesc.Properties);
+	if (D3D12UseResidencyTracker())
+	{
+		bRequiresResidencyTracking = D3D12NewResidencyShouldTrack(HeapDesc.Properties.Type, &HeapDesc.Properties, *this);
+	}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	// Create a buffer placed resource on the heap to extract the gpu virtual address
@@ -789,14 +856,28 @@ void FD3D12Heap::DisallowTrackingResidency()
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 }
 
-void FD3D12Heap::BeginTrackingResidency(uint64 Size)
+void FD3D12Heap::BeginTrackingResidency(uint64 Size, D3D12_HEAP_FLAGS CreationFlags)
 {
 #if ENABLE_RESIDENCY_MANAGEMENT
+	// Callers decide with the D3DX12Residency rule, which also covers memory the tracker doesn't track.
+	if (D3D12UseResidencyTracker() && !bRequiresResidencyTracking)
+	{
+		checkf(!(CreationFlags & D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT), TEXT("Heap '%s' was created not resident but isn't tracked, so nothing would make it resident."), *GetName().ToString());
+		return;
+	}
 	checkf(bRequiresResidencyTracking, TEXT("Residency tracking is not expected for this resource"));
 	checkf(!ResidencyHandle, TEXT("Residency tracking is already initialzied for this resource"));
 	ResidencyHandle = new FD3D12ResidencyHandle;
 	D3DX12Residency::Initialize(*ResidencyHandle, Heap.GetReference(), Size, this);
 	D3DX12Residency::BeginTrackingObject(GetParentDevice()->GetResidencyManager(), *ResidencyHandle);
+
+	if (D3D12UseResidencyTracker())
+	{
+		ResidencyHandle->PageableId = GetParentDevice()->GetResidencyTracker().BeginTracking(Heap.GetReference(), Size, (CreationFlags & D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT) == 0);
+#if DO_CHECK
+		ResidencyHandle->GPUObject = this;
+#endif // DO_CHECK
+	}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 }
 
@@ -845,10 +926,7 @@ HRESULT FD3D12Adapter::CreateCommittedResource(
 	const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(HeapProps.Type);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-	if (!GD3D12StartResourceResident && bShouldTrackResource)
-	{
-		HeapFlags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
-	}
+	HeapFlags |= D3D12CreateNotResidentFlag(HeapProps, bShouldTrackResource);
 #endif
 
 	FD3D12ResourceDesc LocalDesc = InDesc;
@@ -899,7 +977,7 @@ HRESULT FD3D12Adapter::CreateCommittedResource(
 
 		if (bShouldTrackResource)
 		{
-			(*ppOutResource)->StartTrackingForResidency();
+			(*ppOutResource)->StartTrackingForResidency(HeapFlags);
 		}
 		
 

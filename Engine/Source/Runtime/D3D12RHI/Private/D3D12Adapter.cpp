@@ -27,11 +27,14 @@ D3D12Adapter.cpp:D3D12 Adapter implementation.
 #include "Windows/HideWindowsPlatformTypes.h"
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-bool GEnableResidencyManagement = true;
+ED3D12ResidencyMode GD3D12ResidencyMode = ED3D12ResidencyMode::Legacy;
 static TAutoConsoleVariable<int32> CVarResidencyManagement(
 	TEXT("D3D12.ResidencyManagement"),
 	1,
-	TEXT("Controls whether D3D12 resource residency management is active (default = on)."),
+	TEXT("Selects how D3D12 keeps GPU memory resident, read once at device creation.\n")
+	TEXT("0: Off. Everything is created resident and never evicted; when over budget, the OS pages memory out on its own.\n")
+	TEXT("1: D3DX12Residency library (default). Makes each command list's resources resident at submit and evicts the least recently used ones when over budget.\n")
+	TEXT("2: RHICore residency tracker. Same policy, but command lists record pageables as they're bound and evicted memory is paged back in on the GPU timeline, without blocking the submission thread."),
 	ECVF_ReadOnly
 );
 
@@ -827,16 +830,20 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 	}
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-	if (!CVarResidencyManagement.GetValueOnAnyThread())
+	switch (CVarResidencyManagement.GetValueOnAnyThread())
 	{
+	case 0:
 		UE_LOGF(LogD3D12RHI, Log, "D3D12 resource residency management is disabled.");
-		GEnableResidencyManagement = false;
-	}
-
-	// Resource creation start resident if residency manager is disabled.
-	if (!GEnableResidencyManagement)
-	{
+		GD3D12ResidencyMode = ED3D12ResidencyMode::Off;
 		GD3D12StartResourceResident = true;
+		break;
+	case 2:
+		UE_LOGF(LogD3D12RHI, Log, "D3D12 resource residency management uses the RHICore residency tracker.");
+		GD3D12ResidencyMode = ED3D12ResidencyMode::Tracker;
+		break;
+	default:
+		GD3D12ResidencyMode = ED3D12ResidencyMode::Legacy;
+		break;
 	}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
@@ -1941,8 +1948,57 @@ HRESULT FD3D12Adapter::EnumAdapters(IDXGIAdapter** TempAdapter) const
 #endif
 }
 
+#if ENABLE_RESIDENCY_MANAGEMENT
+// Runs on the RHI thread only. Queries into locals, so MemoryStats keeps its existing writers.
+static void UpdateResidencyTrackerMemoryInfo(FD3D12Adapter& Adapter)
+{
+	TRefCountPtr<IDXGIAdapter3> Adapter3;
+	if (FAILED(Adapter.GetAdapter()->QueryInterface(IID_PPV_ARGS(Adapter3.GetInitReference()))))
+	{
+		return;
+	}
+	for (uint32 GPUIndex : FRHIGPUMask::All())
+	{
+		UE::RHICore::Residency::FResidencyTracker& Tracker = *Adapter.GetDevice(GPUIndex)->GetResidencyTracker().GetTracker();
+		const int64 UsageDeltaAtQuery = Tracker.GetUsageDelta();
+
+		// Linked-node GPUs each have their own VRAM; virtual GPUs share node 0's. A failed query keeps the previous numbers.
+		DXGI_QUERY_VIDEO_MEMORY_INFO Info;
+		if (FAILED(Adapter3->QueryVideoMemoryInfo(GVirtualMGPU ? 0 : GPUIndex, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &Info)))
+		{
+			continue;
+		}
+		// Paging during the query may or may not be in CurrentUsage, so keep the previous numbers until a quiet frame.
+		if (Tracker.GetUsageDelta() != UsageDeltaAtQuery)
+		{
+			continue;
+		}
+		// The tracker treats a zero budget as unknown. Background eviction uses SetEvictIdle, not a zero budget.
+		const uint64 Budget = GD3D12ResidencyDebugBudgetMB >= 0 ? FMath::Max<uint64>(uint64(GD3D12ResidencyDebugBudgetMB) << 20, 1) : Info.Budget;
+		Tracker.SetMemoryInfo(Budget, Info.CurrentUsage, UsageDeltaAtQuery);
+	}
+}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
 void FD3D12Adapter::EndFrame()
 {
+#if ENABLE_RESIDENCY_MANAGEMENT
+	if (D3D12UseResidencyTracker())
+	{
+		UpdateResidencyTrackerMemoryInfo(*this);
+		const bool bEvictIdle = GD3D12EvictAllResidentResourcesInBackground && !FApp::HasFocus();
+		UE::RHICore::Residency::FResidencyStats Gauges;
+		for (uint32 GPUIndex : FRHIGPUMask::All())
+		{
+			FD3D12ResidencyTracker& ResidencyTracker = GetDevice(GPUIndex)->GetResidencyTracker();
+			// Submission processing ticks the tracker (inline when there's no submission thread), so trims run on the thread that submits.
+			ResidencyTracker.GetTracker()->SetEvictIdle(bEvictIdle);
+			ResidencyTracker.ReportStats(Gauges);
+		}
+		FD3D12ResidencyTracker::ReportGauges(Gauges);
+	}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
 	for (uint32 GPUIndex : FRHIGPUMask::All())
 	{
 		uint64 FrameLag = 20;
@@ -2030,7 +2086,7 @@ const FRHIMemoryStats& FD3D12Adapter::CollectMemoryStats()
 	// This causes VidMm to automatically page out allocations out of VRAM based on its own heuristics, which can cause significant 
 	// performance degradation when paged-out resources are used for rendering before VidMm pages them back in (which can take a long time).
 	// By overriding the budget to 0 and stopping rendering at the high-level, we can immediately free VRAM and avoid VidMm paging.
-	const bool bEvictResidentResources = GEnableResidencyManagement && GD3D12EvictAllResidentResourcesInBackground && !FApp::HasFocus();
+	const bool bEvictResidentResources = D3D12UseLegacyResidency() && GD3D12EvictAllResidentResourcesInBackground && !FApp::HasFocus();
 	uint64 LocalMemoryBudgetLimit = bEvictResidentResources ? 0 : MemoryStats.BudgetLocal;
 
 	// Debug override: force a specific budget to stress-test residency management.

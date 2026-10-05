@@ -23,6 +23,9 @@ static FAutoConsoleVariableRef CVarShaderBundleSkipDispatch(
 
 FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device, const FWorkGraphPipelineStateInitializer& Initializer)
 	: Device(Device)
+#if D3D12_RHI_WORKGRAPHS
+	, BackingMemory(Device)
+#endif // D3D12_RHI_WORKGRAPHS
 {
 #if D3D12_RHI_WORKGRAPHS
 	
@@ -279,6 +282,17 @@ FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device,
 	WorkGraphProperties->GetWorkGraphMemoryRequirements(WorkGraphIndex, &MemoryRequirements);
 
 	ID3D12Resource* BackingMemoryBufferResource = nullptr;
+	if (D3D12UseResidencyTracker())
+	{
+		// Visible to every GPU, since the pipeline may run on any linked GPU (so only tracked with one GPU). Deleted with the pipeline.
+		FD3D12Resource* BackingMemoryResource = nullptr;
+		HResult = Device->GetParentAdapter()->CreateBuffer(D3D12_HEAP_TYPE_DEFAULT, Device->GetGPUMask(), FRHIGPUMask::All(),
+			ED3D12Access::UAVCompute, ED3D12ResourceStateMode::SingleState, ED3D12Access::UAVCompute,
+			MemoryRequirements.MaxSizeInBytes, &BackingMemoryResource, TEXT("WorkGraphBackingMemory"), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		checkf(SUCCEEDED(HResult), TEXT("Failed to allocate backing memory for work graph. Result=%08x"), uint32(HResult));
+		BackingMemory.AsStandAlone(BackingMemoryResource, MemoryRequirements.MaxSizeInBytes);
+	}
+	else
 	{
 		CD3DX12_RESOURCE_DESC BufferDesc = CD3DX12_RESOURCE_DESC::Buffer(MemoryRequirements.MaxSizeInBytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, 65536ull);
 		CD3DX12_HEAP_PROPERTIES HeapProperties(D3D12_HEAP_TYPE_DEFAULT);
@@ -293,7 +307,7 @@ FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device,
 			(void**)&BackingMemoryBufferResource);
 		checkf(SUCCEEDED(HResult), TEXT("Failed to allocate backing memory for work graph. Result=%08x"), uint32(HResult));
 	}
-	BackingMemoryAddressRange.StartAddress = BackingMemoryBufferResource->GetGPUVirtualAddress();
+	BackingMemoryAddressRange.StartAddress = D3D12UseResidencyTracker() ? BackingMemory.GetGPUVirtualAddress() : BackingMemoryBufferResource->GetGPUVirtualAddress();
 	BackingMemoryAddressRange.SizeInBytes = MemoryRequirements.MaxSizeInBytes;
 
 #if NV_AFTERMATH
@@ -326,6 +340,24 @@ struct FShaderBundleBinderOps
 	TArray<FD3D12ShaderResourceView*>  TransitionSRVs;
 	TArray<FD3D12UnorderedAccessView*> TransitionUAVs;
 	TArray<FD3D12UnorderedAccessView*> ClearUAVs;
+
+	// Recorded on the owning context once workers finish. Tracker mode only.
+	Experimental::TSherwoodSet<const FD3D12Resource*> ResidencySet;
+	TArray<const FD3D12Resource*> ResidencyResources;
+
+	inline void AddResidencyResource(const FD3D12Resource* Resource)
+	{
+		// Constant buffers with no constant data have no resource.
+		if (D3D12UseResidencyTracker() && Resource)
+		{
+			bool bAlreadyInSet = false;
+			ResidencySet.Add(Resource, &bAlreadyInSet);
+			if (!bAlreadyInSet)
+			{
+				ResidencyResources.Add(Resource);
+			}
+		}
+	}
 
 	inline void AddResourceTransition(FD3D12ShaderResourceView* SRV)
 	{
@@ -418,6 +450,7 @@ struct FWorkGraphShaderBundleBinder
 		}
 
 		BinderOps.AddResourceTransition(UAV);
+		BinderOps.AddResidencyResource(UAV->GetResource());
 	}
 
 	void SetSRV(FRHIShaderResourceView* InShaderResourceView, uint32 Index)
@@ -434,6 +467,7 @@ struct FWorkGraphShaderBundleBinder
 		}
 		
 		BinderOps.AddResourceTransition(SRV);
+		BinderOps.AddResidencyResource(static_cast<FD3D12ShaderResourceView*>(SRV)->GetResource());
 	}
 
 	void SetTexture(FRHITexture* InTexture, uint32 Index)
@@ -450,6 +484,7 @@ struct FWorkGraphShaderBundleBinder
 		}
 
 		BinderOps.AddResourceTransition(SRV);
+		BinderOps.AddResidencyResource(SRV->GetResource());
 	}
 
 	void SetSampler(FRHISamplerState* InSampler, uint32 Index)
@@ -652,6 +687,7 @@ static void RecordBindings(
 
 		D3D12_GPU_VIRTUAL_ADDRESS Address = SharedConstantBuffer.ResourceLocation.GetGPUVirtualAddress();
 		FMemory::Memcpy(&RootArgs[BindSlotOffset], &Address, sizeof(Address));
+		BinderOps.AddResidencyResource(SharedConstantBuffer.ResourceLocation.GetResource());
 	}
 
 	for (uint32 CBVIndex = 0; CBVIndex < NumCBVs; ++CBVIndex)
@@ -664,6 +700,7 @@ static void RecordBindings(
 		{
 			D3D12_GPU_VIRTUAL_ADDRESS Address = UniformBuffer->ResourceLocation.GetGPUVirtualAddress();
 			FMemory::Memcpy(&RootArgs[BindSlotOffset], &Address, sizeof(Address));
+			BinderOps.AddResidencyResource(UniformBuffer->ResourceLocation.GetResource());
 		}
 	}
 
@@ -803,6 +840,28 @@ void SetShaderBundleSharedBindlessConstants(FD3D12CommandContext& Context, TCons
 	}
 }
 
+static void UpdateWorkGraphResidency(FD3D12CommandContext& Context, FD3D12WorkGraphPipelineState* Pipeline, TArrayView<FShaderBundleBinderOps> BinderOps)
+{
+	if (!D3D12UseResidencyTracker())
+	{
+		return;
+	}
+	// Pipelines live on the first GPU, so only that device can record their backing memory.
+	if (Pipeline->Device == Context.GetParentDevice())
+	{
+		Context.UpdateResidency(Pipeline->BackingMemory.GetResource());
+	}
+	for (FShaderBundleBinderOps& Ops : BinderOps)
+	{
+		for (const FD3D12Resource* Resource : Ops.ResidencyResources)
+		{
+			Context.UpdateResidency(Resource);
+		}
+		Ops.ResidencyResources.Reset();
+		Ops.ResidencySet.Empty();
+	}
+}
+
 #endif // D3D12_RHI_WORKGRAPHS
 
 void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
@@ -935,6 +994,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 
 	// Bind RecordArgBuffer
 	FD3D12Buffer* RecordArgBufferPtr = FD3D12DynamicRHI::ResourceCast(RecordArgBuffer);
+	BinderOps[0].AddResidencyResource(RecordArgBufferPtr->GetResource());
 
 	D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc = {};
 	SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
@@ -1001,6 +1061,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 		AddBarrier(RootArgBuffer->GetResource(), ED3D12Access::CopyDest, ED3D12Access::Common, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 
 		NodeLocalRootArgumentsTable.StartAddress = RootArgBuffer->ResourceLocation.GetGPUVirtualAddress();
+		BinderOps[0].AddResidencyResource(RootArgBuffer->GetResource());
 		NodeLocalRootArgumentsTable.SizeInBytes = RootArgBuffer->ResourceLocation.GetSize();
 		NodeLocalRootArgumentsTable.StrideInBytes = Pipeline->RootArgStrideInBytes;
 	}
@@ -1062,6 +1123,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	SetProgramDesc.WorkGraph.ProgramIdentifier = Pipeline->ProgramIdentifier;
 	SetProgramDesc.WorkGraph.Flags = !Pipeline->bInitialized ? D3D12_SET_WORK_GRAPH_FLAG_INITIALIZE : D3D12_SET_WORK_GRAPH_FLAG_NONE;
 	SetProgramDesc.WorkGraph.BackingMemory = Pipeline->BackingMemoryAddressRange;
+	UpdateWorkGraphResidency(*this, Pipeline, BinderOps);
 	SetProgramDesc.WorkGraph.NodeLocalRootArgumentsTable = NodeLocalRootArgumentsTable;
 	GraphicsCommandList10()->SetProgram(&SetProgramDesc);
 
@@ -1290,6 +1352,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 
 	// Create SRV for RecordArgsBuffer
 	FD3D12Buffer* RecordArgBufferPtr = FD3D12DynamicRHI::ResourceCast(RecordArgBuffer);
+	BinderOps[0].AddResidencyResource(RecordArgBufferPtr->GetResource());
 
 	D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc = {};
 	SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
@@ -1360,6 +1423,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 		AddBarrier(RootArgBuffer->GetResource(), ED3D12Access::CopyDest, ED3D12Access::Common, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 
 		NodeLocalRootArgumentsTable.StartAddress = RootArgBuffer->ResourceLocation.GetGPUVirtualAddress();
+		BinderOps[0].AddResidencyResource(RootArgBuffer->GetResource());
 		NodeLocalRootArgumentsTable.SizeInBytes = RootArgBuffer->ResourceLocation.GetSize();
 		NodeLocalRootArgumentsTable.StrideInBytes = Pipeline->RootArgStrideInBytes;
 	}
@@ -1413,6 +1477,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	SetProgramDesc.WorkGraph.ProgramIdentifier = Pipeline->ProgramIdentifier;
 	SetProgramDesc.WorkGraph.Flags = D3D12_SET_WORK_GRAPH_FLAG_INITIALIZE;
 	SetProgramDesc.WorkGraph.BackingMemory = Pipeline->BackingMemoryAddressRange;
+	UpdateWorkGraphResidency(*this, Pipeline, BinderOps);
 	SetProgramDesc.WorkGraph.NodeLocalRootArgumentsTable = NodeLocalRootArgumentsTable;
 	GraphicsCommandList10()->SetProgram(&SetProgramDesc);
 

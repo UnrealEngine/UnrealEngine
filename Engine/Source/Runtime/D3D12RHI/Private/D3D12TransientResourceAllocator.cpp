@@ -48,10 +48,7 @@ FD3D12TransientHeap::FD3D12TransientHeap(const FInitializer& Initializer, FD3D12
 	}
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-	if (!GD3D12StartResourceResident)
-	{
-		Desc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
-	}
+	Desc.Flags |= D3D12CreateNotResidentFlag(HeapProperties, true /*bShouldTrack*/);
 #endif
 
 
@@ -80,7 +77,7 @@ FD3D12TransientHeap::FD3D12TransientHeap(const FInitializer& Initializer, FD3D12
 	Heap = new FD3D12Heap(Device, VisibleNodeMask);
 	Heap->SetHeap(D3DHeap, TEXT("TransientResourceAllocator Backing Heap"), ED3D12HeapFlags::Default | ED3D12HeapFlags::ForceGetGPUAddress);
 	Heap->SetIsTransient(true);
-	Heap->BeginTrackingResidency(Desc.SizeInBytes);
+	Heap->BeginTrackingResidency(Desc.SizeInBytes, Desc.Flags);
 
 	INC_MEMORY_STAT_BY(STAT_D3D12TransientHeaps, Desc.SizeInBytes);
 	INC_MEMORY_STAT_BY(STAT_D3D12MemoryCurrentTotal, Desc.SizeInBytes);

@@ -221,6 +221,9 @@ public:
 
 	// Residency
 	inline FD3D12ResidencyManager& GetResidencyManager() { return ResidencyManager; }
+#if ENABLE_RESIDENCY_MANAGEMENT
+	inline FD3D12ResidencyTracker& GetResidencyTracker() { return ResidencyTracker; }
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	// Samplers
 	FD3D12SamplerState* CreateSampler(const FSamplerStateInitializerRHI& Initializer, FD3D12SamplerState* FirstLinkedObject);
@@ -288,6 +291,9 @@ private:
 		FResidencyManager(FD3D12Device& Parent);
 		~FResidencyManager();
 	} ResidencyManager;
+#if ENABLE_RESIDENCY_MANAGEMENT
+	FD3D12ResidencyTracker ResidencyTracker;
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	FD3D12DescriptorHeapManager     DescriptorHeapManager;
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING

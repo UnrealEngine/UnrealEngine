@@ -2626,7 +2626,7 @@ void FD3D12Queue::ExecuteCommandLists(TArrayView<ID3D12CommandList*> D3DCommandL
 #if ENABLE_RESIDENCY_MANAGEMENT
 	check(D3DCommandLists.Num() == ResidencySets.Num());
 
-	if (GEnableResidencyManagement)
+	if (D3D12UseLegacyResidency())
 	{
 		VERIFYD3D12RESULT(Device->GetResidencyManager().ExecuteCommandLists(
 			D3DCommandQueue,

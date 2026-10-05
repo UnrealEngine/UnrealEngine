@@ -94,6 +94,9 @@ public:
 
 private:
 	FD3D12ResidencySet* const ResidencySet;
+#if ENABLE_RESIDENCY_MANAGEMENT
+	TUniquePtr<UE::RHICore::Residency::FResidencySet> const PageableSet; // Tracker mode only.
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 public:
 	// Indicate that a resource must be made resident before execution on GPU.
@@ -107,6 +110,8 @@ public:
 
 	// Flushes pending updates to the residency set and returns the residency set. Used only during submission.
 	FD3D12ResidencySet* FinalizeResidencySet();
+
+	const UE::RHICore::Residency::FResidencySet* GetPageableSet() const { return PageableSet.Get(); }
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	template <typename TEventType, typename... TArgs>

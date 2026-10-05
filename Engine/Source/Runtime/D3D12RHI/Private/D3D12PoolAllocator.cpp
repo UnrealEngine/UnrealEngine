@@ -83,10 +83,7 @@ void FD3D12MemoryPool::Init()
 		const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(HeapProps.Type);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-		if (!GD3D12StartResourceResident && bShouldTrackResource)
-		{
-			Desc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
-		}
+		Desc.Flags |= D3D12CreateNotResidentFlag(HeapProps, bShouldTrackResource);
 #endif
 
 		ID3D12Heap* Heap = nullptr;
@@ -107,7 +104,7 @@ void FD3D12MemoryPool::Init()
 
 		if (bShouldTrackResource)
 		{
-			BackingHeap->BeginTrackingResidency(Desc.SizeInBytes);
+			BackingHeap->BeginTrackingResidency(Desc.SizeInBytes, Desc.Flags);
 		}
 	}
 	else
@@ -490,10 +487,7 @@ void FD3D12PoolAllocator::AllocateResource(
 			const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(HeapProps.Type);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-			if (!GD3D12StartResourceResident && bShouldTrackResource)
-			{
-				HeapDesc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
-			}
+			HeapDesc.Flags |= D3D12CreateNotResidentFlag(HeapProps, bShouldTrackResource);
 #endif
 
 			ID3D12Heap* Heap = nullptr;
@@ -503,7 +497,7 @@ void FD3D12PoolAllocator::AllocateResource(
 
 			if (bShouldTrackResource)
 			{
-				BackingHeap->BeginTrackingResidency(HeapDesc.SizeInBytes);
+				BackingHeap->BeginTrackingResidency(HeapDesc.SizeInBytes, HeapDesc.Flags);
 			}
 
 			VERIFYD3D12RESULT(

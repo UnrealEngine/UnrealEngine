@@ -11,6 +11,23 @@ static std::atomic_int32_t GNextCommandListID{1};
 void FD3D12CommandList::UpdateResidency(const FD3D12Resource* Resource)
 {
 #if ENABLE_RESIDENCY_MANAGEMENT
+	if (D3D12UseResidencyTracker())
+	{
+		// Cross-GPU copies record the other GPU's resources here. Memory another GPU can reach is never tracked, so it can't be evicted.
+		if (Resource->GetParentDevice() == Device)
+		{
+			if (Resource->NeedsDeferredResidencyUpdate())
+			{
+				State.DeferredResidencyUpdateSet.Add(Resource);
+			}
+			else
+			{
+				PageableSet->Add(Resource->GetRecordedPageableId());
+			}
+		}
+		return;
+	}
+
 	if (Resource->NeedsDeferredResidencyUpdate())
 	{
 		State.DeferredResidencyUpdateSet.Add(Resource);
@@ -25,6 +42,15 @@ void FD3D12CommandList::UpdateResidency(const FD3D12Resource* Resource)
 #if ENABLE_RESIDENCY_MANAGEMENT
 FD3D12ResidencySet* FD3D12CommandList::FinalizeResidencySet()
 {
+	if (D3D12UseResidencyTracker())
+	{
+		for (const FD3D12Resource* Resource : State.DeferredResidencyUpdateSet)
+		{
+			AddToResidencySet(Resource->GetResidencyHandles());
+		}
+		return ResidencySet;
+	}
+
 	// Add the DeferredResidencyUpdateSet handles to the residency set now that they are known.
 	// The residency set should be closed at this point, so we have to insert them through a custom function.
 	// Note: DeferredResidencyUpdateSet resources each have their own heap, so we don't need to deduplicate their residency handles.
@@ -50,6 +76,22 @@ FD3D12ResidencySet* FD3D12CommandList::FinalizeResidencySet()
 
 void FD3D12CommandList::AddToResidencySet(TConstArrayView<FD3D12ResidencyHandle*> ResidencyHandles)
 {
+	if (D3D12UseResidencyTracker())
+	{
+		for (const FD3D12ResidencyHandle* Handle : ResidencyHandles)
+		{
+			if (Handle->PageableId != UE::RHICore::Residency::InvalidPageableId)
+			{
+#if DO_CHECK
+				checkf(Device->GetGPUMask() == Handle->GPUObject->GetGPUMask(), TEXT("Pageable %u belongs to GPU mask 0x%x, but this command list records for GPU mask 0x%x; IDs are per-device."),
+					Handle->PageableId, Handle->GPUObject->GetGPUMask().GetNative(), Device->GetGPUMask().GetNative());
+#endif // DO_CHECK
+				PageableSet->Add(Handle->PageableId);
+			}
+		}
+		return;
+	}
+
 	for (FD3D12ResidencyHandle* Handle : ResidencyHandles)
 	{
 		if (D3DX12Residency::IsInitialized(Handle))
@@ -109,6 +151,9 @@ FD3D12CommandList::FD3D12CommandList(FD3D12CommandAllocator* CommandAllocator, F
 	: Device(CommandAllocator->Device)
 	, QueueType(CommandAllocator->QueueType)
 	, ResidencySet(D3DX12Residency::CreateResidencySet(Device->GetResidencyManager()))
+#if ENABLE_RESIDENCY_MANAGEMENT
+	, PageableSet(D3D12UseResidencyTracker() ? MakeUnique<UE::RHICore::Residency::FResidencySet>() : nullptr)
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 	, State(CommandAllocator, TimestampAllocator, PipelineStatsAllocator)
 {
 	switch (QueueType)
@@ -224,6 +269,12 @@ void FD3D12CommandList::Reset(FD3D12CommandAllocator* NewCommandAllocator, FD3D1
 		VERIFYD3D12RESULT(Interfaces.GraphicsCommandList->Reset(*NewCommandAllocator, nullptr));
 	}
 	D3DX12Residency::Open(ResidencySet);
+#if ENABLE_RESIDENCY_MANAGEMENT
+	if (PageableSet)
+	{
+		PageableSet->Reset();
+	}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	(&State)->~FState();
 	new (&State) FState(NewCommandAllocator, TimestampAllocator, PipelineStatsAllocator);

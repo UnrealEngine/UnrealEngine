@@ -5311,7 +5311,7 @@ void FD3D12RayTracingScene::UpdateResidencyTracking(FD3D12CommandContext& Comman
 					// Resources that share *all* residency handles with what's already tracked don't need to be added to be tracked separately
 					for (FD3D12ResidencyHandle* ResidencyHandle : Resource->GetResidencyHandles())
 					{
-						if (D3DX12Residency::IsInitialized(ResidencyHandle))
+						if (D3D12IsResidencyTracked(ResidencyHandle))
 						{
 							bool bIsAlreadyInSet = false;
 							UniqueResidencyHandles.Add(ResidencyHandle, &bIsAlreadyInSet);

@@ -495,6 +495,19 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 		InterruptThread->Kick();
 	}
 
+#if ENABLE_RESIDENCY_MANAGEMENT
+	if (D3D12UseResidencyTracker())
+	{
+		// After the kick, so a trim doesn't delay completion processing.
+		for (uint32 GPUIndex : FRHIGPUMask::All())
+		{
+			GetAdapter().GetDevice(GPUIndex)->GetResidencyTracker().Tick();
+		}
+		// Wake up without submissions too, so residency can still trim and idle-evict.
+		Result.WaitTimeout = FMath::Min(Result.WaitTimeout, FD3D12ResidencyTracker::TickIntervalMs);
+	}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
 	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::ProcessSubmissionQueueExit(static_cast<uint8>(Result.Status)));
 	return Result;
 }
@@ -778,6 +791,13 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 
 			INC_DWORD_STAT(STAT_D3D12ExecutedCommandListBatches);
 			INC_DWORD_STAT_BY(STAT_D3D12ExecutedCommandLists, DispatchNum);
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+			if (D3D12UseResidencyTracker())
+			{
+				Queue.Device->GetResidencyTracker().PrepareExecute(Queue, MakeArrayView(&CommandLists[Offset], DispatchNum), PayloadsToSubmit[LastPayload - 1]->CompletionFenceValue);
+			}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 			Queue.ExecuteCommandLists(
 				MakeArrayView<ID3D12CommandList*>(&D3DCommandLists[Offset], DispatchNum)

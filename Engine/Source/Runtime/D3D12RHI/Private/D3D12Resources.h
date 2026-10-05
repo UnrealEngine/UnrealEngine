@@ -89,7 +89,7 @@ public:
 	inline ID3D12Heap* GetHeap() const { return Heap.GetReference(); }
 	void SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, ED3D12HeapFlags InFlags = ED3D12HeapFlags::Default);
 
-	void BeginTrackingResidency(uint64 Size);
+	void BeginTrackingResidency(uint64 Size, D3D12_HEAP_FLAGS CreationFlags);
 	void DisallowTrackingResidency(); // Part of workaround for UE-174791 and UE-202367
 
 	void DeferDelete();
@@ -202,6 +202,9 @@ private:
 #endif
 
 	FD3D12ResidencyHandle* ResidencyHandle = nullptr; // Residency handle owned by this object
+#if ENABLE_RESIDENCY_MANAGEMENT
+	UE::RHICore::Residency::FPageableId RecordedPageableId = UE::RHICore::Residency::InvalidPageableId;
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	D3D12_GPU_VIRTUAL_ADDRESS GPUVirtualAddress{};
 	void* ResourceBaseAddress{};
@@ -376,7 +379,16 @@ public:
 
 	inline bool NeedsDeferredResidencyUpdate() const { return IsReservedResource(); }
 
-	void StartTrackingForResidency();
+	void StartTrackingForResidency(D3D12_HEAP_FLAGS CreationFlags);
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+	// Own pageable for committed resources, the heap's for placed ones.
+	UE::RHICore::Residency::FPageableId GetRecordedPageableId() const
+	{
+		checkf(RecordedPageableId || !bRequiresResidencyTracking || IsPlacedResource() || IsReservedResource(), TEXT("Resource requires residency tracking, but StartTrackingForResidency() was not called."));
+		return RecordedPageableId;
+	}
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	bool IsResident() const
 	{
@@ -398,6 +410,10 @@ public:
 
 		// Treat resource as resident if at least one backing heap is resident.
 		// Technically we should return a partial residency status.
+		if (D3D12UseResidencyTracker())
+		{
+			return IsAnyResident(ResidencyHandles);
+		}
 		for (FD3D12ResidencyHandle* Handle : ResidencyHandles)
 		{
 			if (Handle->ResidencyStatus == FD3D12ResidencyHandle::RESIDENCY_STATUS::RESIDENT)
@@ -501,6 +517,10 @@ public:
 	void CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue, uint64 RequiredCommitSizeInBytes);
 
 private:
+#if ENABLE_RESIDENCY_MANAGEMENT
+	bool IsAnyResident(TConstArrayView<FD3D12ResidencyHandle*> Handles) const;
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+
 	void InitializeResourceState(
 		const D3D12_HEAP_PROPERTIES* InHeapProps,
 		ED3D12Access InInitialD3D12Access,

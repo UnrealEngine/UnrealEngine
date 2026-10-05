@@ -5,6 +5,7 @@
 #include "D3D12RHICommon.h"
 #include "RHIResources.h"
 #include "D3D12PipelineState.h"
+#include "D3D12Resources.h"
 
 class FD3D12Device;
 class FWorkGraphPipelineStateInitializer;
@@ -23,6 +24,7 @@ public:
 	TRefCountPtr<ID3D12StateObject>	StateObject;
 	
 	D3D12_PROGRAM_IDENTIFIER ProgramIdentifier = {};
+	FD3D12ResourceLocation BackingMemory; // Tracker mode only.
 	D3D12_GPU_VIRTUAL_ADDRESS_RANGE BackingMemoryAddressRange = {};
 
 	uint32 RootArgStrideInBytes = 0;
