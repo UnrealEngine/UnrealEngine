@@ -34,6 +34,22 @@ struct FSubmitToolArgumentTrigger
 	FString SubmitToolArgument;
 };
 
+/**
+ * Settings for activating SubmitTool dynamic lockdowns based on validation messages.
+ */
+USTRUCT()
+struct FSubmitToolLockdownTrigger
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Submit Tool")
+	FString RegExMessage;
+
+	/** Dynamic lockdown id as registered in SubmitTool's [SubmitTool.P4Lockdown] DynamicConfigPaths */
+	UPROPERTY(EditAnywhere, Category = "Submit Tool")
+	FString LockdownId;
+};
+
 /** Settings for the submit tool in the editor */
 UCLASS(config=Editor, meta = (DisplayName = "Submit Tool Settings"))
 class USubmitToolEditorSettings : public UDeveloperSettings
@@ -65,4 +81,7 @@ public:
 
 	UPROPERTY(config, Category = "Submit Tool", EditDefaultsOnly)
 	TArray<FSubmitToolArgumentTrigger> OptionalArgumentTriggers;
+
+	UPROPERTY(config, Category = "Submit Tool", EditDefaultsOnly)
+	TArray<FSubmitToolLockdownTrigger> LockdownTriggers;
 };

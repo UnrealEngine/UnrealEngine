@@ -216,6 +216,7 @@ FSubmitOverrideReply FSubmitToolEditorModule::InvokeSubmitTool(ISourceControlPro
 		}
 
 		UpdateOptionalValidationArgs(Settings, ValidationMessages, Args);
+		UpdateLockdownArgs(Settings, ValidationMessages, Args);
 		UpdateOptionalValidationTags(Settings, ValidationMessages, Description);
 	}
 
@@ -526,6 +527,36 @@ void FSubmitToolEditorModule::UpdateOptionalValidationArgs(USubmitToolEditorSett
 				break;
 			}
 		}
+	}
+}
+
+void FSubmitToolEditorModule::UpdateLockdownArgs(USubmitToolEditorSettings const* InSettings, TArrayView<FText> InValidationMessages, FString& InOutArgs)
+{
+	TArray<FString> LockdownIds;
+	for (FSubmitToolLockdownTrigger const& Trigger : InSettings->LockdownTriggers)
+	{
+		if (Trigger.LockdownId.IsEmpty())
+		{
+			continue;
+		}
+
+		TSharedPtr<FRegexPattern> Pattern = MakeShared<FRegexPattern>(Trigger.RegExMessage, ERegexPatternFlags::CaseInsensitive);
+
+		for (FText const& Message : InValidationMessages)
+		{
+			FRegexMatcher Regex = FRegexMatcher(*Pattern, Message.ToString());
+			if (Regex.FindNext())
+			{
+				LockdownIds.AddUnique(Trigger.LockdownId);
+				break;
+			}
+		}
+	}
+
+	if (!LockdownIds.IsEmpty())
+	{
+		// Comma without spaces: the value must stay a single whitespace-delimited token for SubmitTool's parser.
+		InOutArgs.Appendf(TEXT(" -EnableLocks %s"), *FString::Join(LockdownIds, TEXT(",")));
 	}
 }
 
