@@ -2,6 +2,7 @@
 
 #include "ViewModels/NiagaraScratchPadViewModel.h"
 #include "UObject/UObjectIterator.h"
+#include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
@@ -10,6 +11,7 @@
 #include "ViewModels/NiagaraSystemEditorDocumentsViewModel.h"
 #include "ViewModels/Stack/NiagaraStackModuleItem.h"
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
+#include "ViewModels/Stack/NiagaraStackViewModel.h"
 #include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 #include "NiagaraSystem.h"
 #include "NiagaraScriptSource.h"
@@ -618,12 +620,29 @@ void UNiagaraScratchPadViewModel::SelectNextUsageForActiveScript()
 	if (ActiveScriptViewModel.IsValid())
 	{
 		UNiagaraScript* OriginalScript = ActiveScriptViewModel->GetOriginalScript();
+
+		// Only gather from this system's stacks; other live stack items (stale or from other editors) can't be selected here.
+		TArray<UNiagaraStackViewModel*> StackViewModels;
+		StackViewModels.Add(GetSystemViewModel()->GetSystemStackViewModel());
+		for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : GetSystemViewModel()->GetEmitterHandleViewModels())
+		{
+			StackViewModels.Add(EmitterHandleViewModel->GetEmitterStackViewModel());
+		}
+
+		TArray<UNiagaraStackModuleItem*> ModuleItems;
+		for (UNiagaraStackViewModel* StackViewModel : StackViewModels)
+		{
+			if (StackViewModel != nullptr && StackViewModel->GetRootEntry() != nullptr)
+			{
+				StackViewModel->GetRootEntry()->GetUnfilteredChildrenOfType(ModuleItems, true);
+			}
+		}
+
 		TArray<UNiagaraStackEntry*> ReferencingSelectableEntries;
 		if (OriginalScript->GetUsage() == ENiagaraScriptUsage::Module)
 		{
-			for (TObjectIterator<UNiagaraStackModuleItem> It; It; ++It)
+			for (UNiagaraStackModuleItem* ModuleItem : ModuleItems)
 			{
-				UNiagaraStackModuleItem* ModuleItem = *It;
 				if (ModuleItem->GetModuleNode().FunctionScript == OriginalScript)
 				{
 					ReferencingSelectableEntries.Add(ModuleItem);
@@ -632,16 +651,17 @@ void UNiagaraScratchPadViewModel::SelectNextUsageForActiveScript()
 		}
 		else if (OriginalScript->GetUsage() == ENiagaraScriptUsage::DynamicInput)
 		{
-			for (TObjectIterator<UNiagaraStackFunctionInput> It; It; ++It)
+			for (UNiagaraStackModuleItem* ModuleItem : ModuleItems)
 			{
-				UNiagaraStackFunctionInput* FunctionInput = *It;
-				if (FunctionInput->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic &&
-					FunctionInput->GetDynamicInputNode()->FunctionScript == OriginalScript)
+				TArray<UNiagaraStackFunctionInput*> FunctionInputs;
+				ModuleItem->GetUnfilteredChildrenOfType(FunctionInputs, true);
+				for (UNiagaraStackFunctionInput* FunctionInput : FunctionInputs)
 				{
-					UNiagaraStackModuleItem* OwningModuleItem = FunctionInput->GetTypedOuter<UNiagaraStackModuleItem>();
-					if (OwningModuleItem != nullptr)
+					if (FunctionInput->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic &&
+						FunctionInput->GetDynamicInputNode()->FunctionScript == OriginalScript)
 					{
-						ReferencingSelectableEntries.Add(OwningModuleItem);
+						ReferencingSelectableEntries.Add(ModuleItem);
+						break;
 					}
 				}
 			}
