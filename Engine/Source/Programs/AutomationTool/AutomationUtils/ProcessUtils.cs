@@ -1201,13 +1201,20 @@ namespace AutomationTool
 				}
 
 				Proc.StartInfo.CreateNoWindow = (Options & ERunOptions.NoHideWindow) == 0;
-				if ((Options & ERunOptions.UTF8Output) == ERunOptions.UTF8Output)
+
+				//Only set the encoding if StdOut is being redirected
+				if (bRedirectStdOut)
 				{
-					Proc.StartInfo.StandardOutputEncoding = new System.Text.UTF8Encoding(false, false);
-				}
-				else if ((Options & ERunOptions.UTF16Output) == ERunOptions.UTF16Output)
-				{
-					Proc.StartInfo.StandardOutputEncoding = new System.Text.UnicodeEncoding(false, false, false);
+					if ((Options & ERunOptions.UTF8Output) == ERunOptions.UTF8Output)
+					{
+						Proc.StartInfo.StandardOutputEncoding = new System.Text.UTF8Encoding(false, false);
+						Proc.StartInfo.StandardErrorEncoding = Proc.StartInfo.StandardOutputEncoding;
+					}
+					else if ((Options & ERunOptions.UTF16Output) == ERunOptions.UTF16Output)
+					{
+						Proc.StartInfo.StandardOutputEncoding = new System.Text.UnicodeEncoding(false, false, false);
+						Proc.StartInfo.StandardErrorEncoding = Proc.StartInfo.StandardOutputEncoding;
+					}
 				}
 
 				Proc.Start();
