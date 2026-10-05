@@ -1899,6 +1899,12 @@ bool UMaterial::SetMaterialUsage(EMaterialUsage Usage)
 				UE_LOGF(LogMaterial, Display, "Material %ls needed to set usage flag %ls", *GetPathName(), *GetUsageName(Usage));
 			}
 
+#if WITH_EDITOR
+			// Scripted graph edits (MaterialEditingLibrary) don't run PostEditChange, so the cached
+			// expression data can be stale here — and it feeds the shader map id we're about to compile against.
+			UpdateCachedExpressionData();
+#endif
+
 			// Open a material update context so this material can be modified safely.
 			{
 				FMaterialUpdateContext UpdateContext(
