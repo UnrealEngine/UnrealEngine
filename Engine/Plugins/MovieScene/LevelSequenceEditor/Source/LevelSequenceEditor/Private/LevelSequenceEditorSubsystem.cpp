@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelSequenceEditorSubsystem.h"
+#include "MovieSceneCommonHelpers.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Scripting/SequencerModuleScriptingLayer.h"
@@ -1905,14 +1906,32 @@ bool ULevelSequenceEditorSubsystem::ChangeActorTemplateClass(const FMovieSceneBi
 		return false;
 	}
 
-	bool bSuccess = false;
+	if (!ActorClass)
+	{
+		return false;
+	}
+
+	if (ObjectBinding.Sequence && ObjectBinding.Sequence != Sequence)
+	{
+		return false;
+	}
+
+	if (!MovieSceneHelpers::SupportsObjectTemplate(Sequence, ObjectBinding.BindingID, Sequencer->GetSharedPlaybackState()))
+	{
+		return false;
+	}
+
+	UObject* PreviousTemplate = MovieSceneHelpers::GetObjectTemplate(
+		Sequence, ObjectBinding.BindingID, Sequencer->GetSharedPlaybackState());
 
 	TArray<FSequencerChangeBindingInfo> Bindings;
 	Bindings.Add(FSequencerChangeBindingInfo(ObjectBinding.BindingID, 0));
 
-	FSequencerUtilities::HandleTemplateActorClassPicked(ActorClass, Sequencer.ToSharedRef(), Bindings, [&bSuccess]() {bSuccess = true; });
+	FSequencerUtilities::HandleTemplateActorClassPicked(ActorClass, Sequencer.ToSharedRef(), Bindings, nullptr);
 
-	return bSuccess;
+	UObject* CurrentTemplate = MovieSceneHelpers::GetObjectTemplate(
+		Sequence, ObjectBinding.BindingID, Sequencer->GetSharedPlaybackState());
+	return CurrentTemplate && CurrentTemplate != PreviousTemplate && CurrentTemplate->IsA(ActorClass);
 }
 
 void ULevelSequenceEditorSubsystem::SaveDefaultSpawnableState(const FMovieSceneBindingProxy& ObjectBinding)
@@ -2679,7 +2698,8 @@ void ULevelSequenceEditorSubsystem::RebindComponent(const TArray<FMovieSceneBind
 					{
 						FGuid ComponentBinding = Sequence->CreatePossessable(Component);
 						
-						if (PossessableBinding.BindingID.IsValid() && ComponentBinding.IsValid())
+						if (PossessableBinding.BindingID.IsValid() && ComponentBinding.IsValid()
+							&& ComponentBinding != PossessableBinding.BindingID)
 						{
 							MovieScene->MoveBindingContents(PossessableBinding.BindingID, ComponentBinding);
 
