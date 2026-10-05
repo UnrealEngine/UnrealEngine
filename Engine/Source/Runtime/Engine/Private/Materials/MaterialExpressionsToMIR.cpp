@@ -1781,9 +1781,27 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	FValueRef AEqualsBValue = Em.TryInput(&AEqualsB);
 	FValueRef ALessThanBValue = Em.InputDefaultFloat(&ALessThanB, 0.f);
 
-	// This node is componentwise so that with vector A/B we pick an arm per component.
-	auto EmitSelectOrBranch = [&Em](FValueRef Condition, FValueRef True, FValueRef False)
+	// The result width comes from the widest result arm input.
+	int32 ResultNumComponents = 0;
+	for (FValueRef const& Result : { AGreaterThanBValue, AEqualsBValue, ALessThanBValue })
 	{
+		if (Result.IsValid() && Result->Type.IsPrimitive())
+		{
+			ResultNumComponents = FMath::Max(ResultNumComponents, Result->Type.GetPrimitive().NumComponents());
+		}
+	}
+
+	// This node is componentwise so that with vector A/B we pick an arm per component.
+	auto EmitSelectOrBranch = [&Em, ResultNumComponents](FValueRef Condition, FValueRef True, FValueRef False)
+	{
+		// Narrow a wider condition to the result width.
+		if (Condition.IsValid() && Condition->Type.IsVector() && ResultNumComponents > 0
+			&& Condition->Type.GetPrimitive().NumComponents() > ResultNumComponents)
+		{
+			Condition = Em.CastToBool(Condition, ResultNumComponents);
+		}
+
+		// A vector condition selects per component, a scalar one (including a narrowed one) branches.
 		const bool bComponentwise = Condition.IsValid() && True.IsValid() && False.IsValid()
 			&& Condition->Type.AsVector().IsSet() && True->Type.IsPrimitive() && False->Type.IsPrimitive();
 
