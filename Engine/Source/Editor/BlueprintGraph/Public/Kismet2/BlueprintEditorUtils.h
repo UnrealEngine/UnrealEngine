@@ -1320,10 +1320,10 @@ public:
 	/** Returns whether or not the specified member var is a component */
 	static UE_API bool IsVariableComponent(const FBPVariableDescription& Variable);
 
-	/** Indicates if the variable is used on any graphs in this Blueprint */
+	/** Indicates if the variable is used on any graphs in this Blueprint. Without a graph scope, Blueprints that reference this one are also searched unless the search is suppressed by UBlueprintEditorSettings::bSearchForReferencesWhenMemberVariableRemoved */
 	static UE_API bool IsVariableUsed(const UBlueprint* VariableBlueprint, const FName& VariableName, const UEdGraph* LocalGraphScope = nullptr);
 
-	/** Indicates if the function is used on any graphs in this Blueprint */
+	/** Indicates if the function is used on any graphs in this Blueprint. Without a graph scope, Blueprints that reference this one are also searched */
 	static UE_API bool IsFunctionUsed(const UBlueprint* FunctionBlueprint, const FName& FunctionName, const UEdGraph* LocalGraphScope = nullptr);
 
 	/** 
@@ -1841,11 +1841,12 @@ protected:
 	 * Helper function to warn user that we are about to search for a reference, which can incur an expensive
 	 * indexing operation
 	 *
+	 * @param bSearchRequested	The editor setting that governs this search
 	 * @param Reason		The reason the search would be requested, logged if search is suppressed
 	 * @param SearchString	The search string that will be used if the user wants to search, logged if search is suppressed
 	 * @return				TRUE if the user wants to perform the search operation
 	 */
-	static UE_API bool VerifyUserWantsToSearch(FText Reason, const FString& SearchString);
+	static UE_API bool VerifyUserWantsToSearch(bool bSearchRequested, FText Reason, const FString& SearchString);
 
 	/**
 	 * Helper function to warn user of the results of changing a RepNotify variable name by displaying a suppressible dialog

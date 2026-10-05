@@ -29,6 +29,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Styling/AppStyle.h"
 #include "Exporters/Exporter.h"
 #include "Animation/AnimInstance.h"
@@ -47,6 +48,7 @@
 #include "EngineUtils.h"
 #include "EdMode.h"
 #include "Dialogs/Dialogs.h"
+#include "Dialog/SCustomDialog.h"
 #include "UnrealEdGlobals.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "UObject/BlueprintsObjectVersion.h"
@@ -5091,15 +5093,13 @@ bool FBlueprintEditorUtils::VerifyUserWantsVariableTypeChanged(const FName& InVa
 	return RetCode == FSuppressableWarningDialog::Confirm || RetCode == FSuppressableWarningDialog::Suppressed;
 }
 
-bool FBlueprintEditorUtils::VerifyUserWantsToSearch(FText Reason, const FString& SearchString)
+bool FBlueprintEditorUtils::VerifyUserWantsToSearch(bool bSearchRequested, FText Reason, const FString& SearchString)
 {
-	const UBlueprintEditorSettings* LocalSettings = GetDefault<UBlueprintEditorSettings>();
-	// if the user has requested search operations on variable type changes then trigger the 
-	// search operation
-	 if(LocalSettings->bSearchForReferencesWhenVariableTypeChanged)
-	 {
+	// if the user has requested this search operation in the editor settings then trigger it
+	if (bSearchRequested)
+	{
 		return true;
-	 }
+	}
 
 	// else just log the search string so the user can search themself if they care to:
 	FText LocalizedMessage = FText::Format( 
@@ -5317,7 +5317,7 @@ void FBlueprintEditorUtils::ChangeMemberVariableType(UBlueprint* Blueprint, cons
 								constexpr EGetFindReferenceSearchStringFlags Flags = EGetFindReferenceSearchStringFlags::UseSearchSyntax;
 								const FString SearchString = FirstVariableNode->GetFindReferenceSearchString(Flags);
 								// At scale indexing is slow, allow the user to disable it:
-								if(VerifyUserWantsToSearch(OperationIdentifier, SearchString))
+								if(VerifyUserWantsToSearch(GetDefault<UBlueprintEditorSettings>()->bSearchForReferencesWhenVariableTypeChanged, OperationIdentifier, SearchString))
 								{
 									constexpr bool bSetFindWithinBlueprint = false;
 									constexpr bool bSelectFirstResult = false;
@@ -5832,7 +5832,7 @@ void FBlueprintEditorUtils::ChangeLocalVariableType(UBlueprint* InBlueprint, con
 						constexpr EGetFindReferenceSearchStringFlags Flags = EGetFindReferenceSearchStringFlags::UseSearchSyntax;
 						const FString SearchString = VariableNodes[0]->GetFindReferenceSearchString(Flags);
 						// At scale indexing is slow, allow the user to disable it:
-						if(VerifyUserWantsToSearch(OperationIdentifier, SearchString))
+						if(VerifyUserWantsToSearch(GetDefault<UBlueprintEditorSettings>()->bSearchForReferencesWhenVariableTypeChanged, OperationIdentifier, SearchString))
 						{
 							constexpr bool bSetFindWithinBlueprint = true;
 							constexpr bool bSelectFirstResult = false;
@@ -5895,9 +5895,51 @@ bool FBlueprintEditorUtils::IsVariableComponent(const FBPVariableDescription& Va
 
 namespace UE::Blueprint::Private
 {
-	// Given a specified search criteria algorithm, walk the current blueprint with a specified scope.
-	// When no explicit scope is provided, the asset registry will also be walked with the algorithm on additional blueprints.
-	template<typename SearchFunc> static bool SearchBlueprintWithFunc(const SearchFunc& Func, const UBlueprint* Blueprint, const UEdGraph* LocalGraphScope)
+	// How to treat the blueprints that reference the one being searched
+	enum class EReferencingBlueprintSearch : uint8
+	{
+		Skip,
+		Load,
+		ConfirmBeforeLoading
+	};
+
+	// Searching the blueprints that reference the current one loads each of them, so above this count the user is asked first
+	constexpr int32 MaxReferencingBlueprintsToLoadUnprompted = 20;
+
+	static bool ConfirmLoadingReferencingBlueprints(int32 NumBlueprintsToLoad)
+	{
+		enum EChoice : int32 { Load, Skip, Disable };
+
+		const TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+			.Title(LOCTEXT("ConfirmLoadingReferencingBlueprintsTitle", "Search Other Blueprints"))
+			.Content()
+			[
+				SNew(STextBlock)
+				.Text(FText::Format(LOCTEXT("ConfirmLoadingReferencingBlueprintsMessage", "Checking other Blueprints for uses will load {0} Blueprints that reference this one.\n\nDisable skips the check and turns off \"Search For References When Member Variable Removed\" in the Blueprint Editor settings."), NumBlueprintsToLoad))
+				.WrapTextAt(600.f)
+			]
+			.Buttons(
+			{
+				SCustomDialog::FButton(LOCTEXT("ConfirmLoadingReferencingBlueprints_Load", "Load"), FSimpleDelegate(), SCustomDialog::EButtonRole::Confirm),
+				SCustomDialog::FButton(LOCTEXT("ConfirmLoadingReferencingBlueprints_Skip", "Skip"), FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel),
+				SCustomDialog::FButton(LOCTEXT("ConfirmLoadingReferencingBlueprints_Disable", "Disable"))
+			});
+
+		// Unattended sessions load without asking, as they did before this prompt existed
+		const int32 Choice = Dialog->ShowModal(Load);
+		if (Choice == Disable)
+		{
+			UBlueprintEditorSettings* Settings = GetMutableDefault<UBlueprintEditorSettings>();
+			Settings->bSearchForReferencesWhenMemberVariableRemoved = false;
+			Settings->SaveConfig();
+		}
+
+		return Choice == Load;
+	}
+
+	// Given a specified search criteria algorithm, walk the current blueprint.
+	// Unless skipped, the asset registry will also be walked with the algorithm on the blueprints that reference it.
+	template<typename SearchFunc> static bool SearchBlueprintWithFunc(const SearchFunc& Func, const UBlueprint* Blueprint, EReferencingBlueprintSearch ReferencingBlueprintSearch)
 	{
 		// Search the initial blueprint
 		if (Func(Blueprint))
@@ -5906,7 +5948,7 @@ namespace UE::Blueprint::Private
 		}
 
 		// Optionally walk the asset registry for other blueprints
-		if (!LocalGraphScope)
+		if (ReferencingBlueprintSearch != EReferencingBlueprintSearch::Skip)
 		{
 			const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		
@@ -5916,12 +5958,21 @@ namespace UE::Blueprint::Private
 
 			if (Filter.PackageNames.Num() > 0)
 			{
+				Filter.TagsAndValues.Add(FBlueprintTags::IsDataOnly, TOptional<FString>(TEXT("false")));
+				TArray<FAssetData> ReferencerAssetData;
+				AssetRegistryModule.Get().GetAssets(Filter, ReferencerAssetData);
+
+				if (ReferencingBlueprintSearch == EReferencingBlueprintSearch::ConfirmBeforeLoading)
+				{
+					const int32 NumBlueprintsToLoad = Algo::CountIf(ReferencerAssetData, [](const FAssetData& ReferencerData) { return !ReferencerData.IsAssetLoaded(); });
+					if (NumBlueprintsToLoad > MaxReferencingBlueprintsToLoadUnprompted && !ConfirmLoadingReferencingBlueprints(NumBlueprintsToLoad))
+					{
+						return false;
+					}
+				}
+
 				GWarn->BeginSlowTask(LOCTEXT("LoadingReferencerAssets", "Loading Referencing Assets ..."), true);
 				{
-					Filter.TagsAndValues.Add(FBlueprintTags::IsDataOnly, TOptional<FString>(TEXT("false")));
-					TArray<FAssetData> ReferencerAssetData;
-					AssetRegistryModule.Get().GetAssets(Filter, ReferencerAssetData);
-
 					// For each referencing asset
 					for (const FAssetData& ReferencerData : ReferencerAssetData)
 					{
@@ -6059,8 +6110,21 @@ bool FBlueprintEditorUtils::IsVariableUsed(const UBlueprint* Blueprint, const FN
 		return false;
 	};
 
+	// Searching the referencing blueprints loads each of them, so let the user suppress it
+	using UE::Blueprint::Private::EReferencingBlueprintSearch;
+	EReferencingBlueprintSearch ReferencingBlueprintSearch = EReferencingBlueprintSearch::Skip;
+	if (!LocalGraphScope)
+	{
+		FMemberReference VariableReference;
+		VariableReference.SetDirect(VariableName, VariableGuid, nullptr, true);
+		if (VerifyUserWantsToSearch(GetDefault<UBlueprintEditorSettings>()->bSearchForReferencesWhenMemberVariableRemoved, LOCTEXT("VariableUsageSearch", "Checking whether variable is used"), VariableReference.GetReferenceSearchString(Blueprint->SkeletonGeneratedClass)))
+		{
+			ReferencingBlueprintSearch = EReferencingBlueprintSearch::ConfirmBeforeLoading;
+		}
+	}
+
 	// Given the specified variable search algorithm, walk the blueprint asset
-	return UE::Blueprint::Private::SearchBlueprintWithFunc(SearchBlueprint, Blueprint, LocalGraphScope);
+	return UE::Blueprint::Private::SearchBlueprintWithFunc(SearchBlueprint, Blueprint, ReferencingBlueprintSearch);
 }
 
 bool FBlueprintEditorUtils::IsFunctionUsed(const UBlueprint* Blueprint, const FName& FunctionName, const UEdGraph* LocalGraphScope /* = nullptr */)
@@ -6123,7 +6187,8 @@ bool FBlueprintEditorUtils::IsFunctionUsed(const UBlueprint* Blueprint, const FN
 	};
 
 	// Given the specified function search algorithm, walk the blueprint asset
-	return UE::Blueprint::Private::SearchBlueprintWithFunc(SearchBlueprint, Blueprint, LocalGraphScope);
+	using UE::Blueprint::Private::EReferencingBlueprintSearch;
+	return UE::Blueprint::Private::SearchBlueprintWithFunc(SearchBlueprint, Blueprint, LocalGraphScope ? EReferencingBlueprintSearch::Skip : EReferencingBlueprintSearch::Load);
 }
 
 bool FBlueprintEditorUtils::ValidateAllMemberVariables(UBlueprint* InBlueprint, UBlueprint* InParentBlueprint, const FName InVariableName)

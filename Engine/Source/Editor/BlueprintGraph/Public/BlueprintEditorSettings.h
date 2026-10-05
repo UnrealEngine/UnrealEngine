@@ -276,6 +276,10 @@ class UBlueprintEditorSettings : public UDeveloperSettings
 	UPROPERTY(EditAnywhere, config, Category = FindInBlueprints)
 	bool bSearchForReferencesWhenVariableTypeChanged;
 
+	/** If true, other Blueprints are searched for uses of a member variable before it is removed. The search loads every Blueprint that references the edited one, so leave this off when editing widely referenced Blueprints. */
+	UPROPERTY(EditAnywhere, config, Category = FindInBlueprints)
+	bool bSearchForReferencesWhenMemberVariableRemoved;
+
 	/** If set we'll show the inherited variables in the My Blueprint view. */
 	UPROPERTY(config)
 	bool bShowInheritedVariables;

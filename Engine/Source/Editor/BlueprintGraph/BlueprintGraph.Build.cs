@@ -31,6 +31,7 @@ public class BlueprintGraph : ModuleRules
 				"SlateCore",
                 "PropertyEditor",
 				"ToolMenus",
+				"ToolWidgets",
 				"EditorSubsystem",
 				"UMG",
 				"JsonObjectGraph",
