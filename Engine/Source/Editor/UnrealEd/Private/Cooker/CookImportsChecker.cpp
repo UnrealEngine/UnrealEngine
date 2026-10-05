@@ -1506,7 +1506,28 @@ FImportsCheckerData FImportsCheckerData::FromObjectLists(TConstArrayView<UObject
 			}
 		}
 	}
-	Result.Exports = ObjectListToNodeList(Exports);
+	// Sorted: collection order depends on harvest and load order.
+	Algo::Sort(HardImports, FSoftObjectPathLexicalLess());
+	Algo::Sort(SoftImports, FSoftObjectPathLexicalLess());
+
+	TArray<TPair<FString, UObject*>> ExportsByPath;
+	ExportsByPath.Reserve(Exports.Num());
+	for (UObject* Export : Exports)
+	{
+		ExportsByPath.Emplace(Export->GetPathName(), Export);
+	}
+	Algo::Sort(ExportsByPath, [](const TPair<FString, UObject*>& A, const TPair<FString, UObject*>& B)
+		{
+			return A.Key.Compare(B.Key, ESearchCase::CaseSensitive) < 0;
+		});
+	TArray<UObject*> SortedExports;
+	SortedExports.Reserve(ExportsByPath.Num());
+	for (TPair<FString, UObject*>& Pair : ExportsByPath)
+	{
+		SortedExports.Add(MoveTemp(Pair.Value));
+	}
+
+	Result.Exports = ObjectListToNodeList(SortedExports);
 	Result.Imports = SoftObjectListToNodeList(HardImports, OwnerPackageName);
 	Result.SoftImports = SoftObjectListToNodeList(SoftImports, OwnerPackageName);
 	RemoveUnneededDuplicates(Result.Imports, Result.SoftImports);
