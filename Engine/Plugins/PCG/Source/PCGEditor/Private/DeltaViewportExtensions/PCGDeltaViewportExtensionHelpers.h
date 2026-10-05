@@ -2,7 +2,7 @@
 
 #pragma once
 
-class UPCGComponent;
+class UPCGComponentBase;
 struct FPCGDeltaCollection;
 struct FPCGDeltaViewportContext;
 struct FPCGSourceDataContainer;
@@ -13,5 +13,5 @@ namespace PCG::DeltaViewportExtension::Helpers
 	FPCGDeltaCollection* GetMutableCollection(const FPCGDeltaViewportContext& Context);
 
 	/** Mark the PCG component and its source data container as dirty, then notify the graph editor. */
-	void MarkComponentDirty(UPCGComponent* PCGComponent, FPCGSourceDataContainer* DataContainer);
+	void MarkComponentDirty(UPCGComponentBase* PCGComponent, FPCGSourceDataContainer* DataContainer);
 }

@@ -2,7 +2,7 @@
 
 #include "DeltaViewportExtensions/PCGPointInsertionViewportExtension.h"
 #include "DeltaViewportExtensions/PCGDeltaViewportExtensionHelpers.h"
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "Graph/DataOverride/PCGDataOverrideHelpers.h"
 
 #include "ScopedTransaction.h"
@@ -116,7 +116,7 @@ void FPCGPointInsertionViewportExtension::RefreshLists(const FPCGDeltaViewportCo
 	// that destroy widget focus (SVectorSlider text fields lose focus on RequestListRefresh).
 	TArray<TSharedPtr<FPCGPointInsertionDeltaEntry>> NewEntries;
 
-	if (UPCGComponent* PCGComponent = Context.ActivePCGComponent.Get())
+	if (UPCGComponentBase* PCGComponent = Context.ActivePCGComponent.Get())
 	{
 		if (FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer())
 		{
@@ -308,7 +308,7 @@ void FPCGPointInsertionViewportExtension::HandleDeletePressed()
 
 void FPCGPointInsertionViewportExtension::AddInsertedElement()
 {
-	UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 	if (!PCGComponent)
 	{
 		return;
@@ -360,7 +360,7 @@ void FPCGPointInsertionViewportExtension::AddInsertedElement()
 
 void FPCGPointInsertionViewportExtension::UpdateInsertedElementLocation(const FPCGDeltaKey& DeltaKey, const int32 Index, const FVector& NewLocation)
 {
-	UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 	if (!PCGComponent)
 	{
 		return;
@@ -403,7 +403,7 @@ void FPCGPointInsertionViewportExtension::UpdateInsertedElementLocation(const FP
 
 void FPCGPointInsertionViewportExtension::RemoveInsertedElement(int32 Index)
 {
-	UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 	if (!PCGComponent)
 	{
 		return;
@@ -445,7 +445,7 @@ void FPCGPointInsertionViewportExtension::RemoveInsertedElement(int32 Index)
 
 void FPCGPointInsertionViewportExtension::RemoveAllInsertedElements()
 {
-	UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 	if (!PCGComponent)
 	{
 		return;

@@ -32,7 +32,7 @@ namespace PCG::ManualEditPanel
 			return nullptr;
 		}
 
-		TSharedPtr<FComponentVisualizer> Visualizer = GUnrealEd->FindComponentVisualizer(UPCGComponent::StaticClass()->GetFName());
+		TSharedPtr<FComponentVisualizer> Visualizer = GUnrealEd->FindComponentVisualizer(UPCGComponentBase::StaticClass()->GetFName());
 		return Visualizer.IsValid() ? static_cast<FPCGComponentVisualizer*>(Visualizer.Get()) : nullptr;
 	}
 }

@@ -4,7 +4,7 @@
 #include "DeltaViewportExtensions/PCGDeltaViewportExtensionHelpers.h"
 #include "SPCGManualEditPanel.h"
 
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "Graph/DataOverride/PCGDataOverrideHelpers.h"
 #include "Graph/DataOverride/PCGDataOverridePoints.h"
 
@@ -170,7 +170,7 @@ void FPCGPointTransformViewportExtensionBase::RefreshLists(const FPCGDeltaViewpo
 
 	TArray<TSharedPtr<FPCGPointTransformDeltaEntry>> NewEntries;
 
-	if (UPCGComponent* PCGComponent = Context.ActivePCGComponent.Get())
+	if (UPCGComponentBase* PCGComponent = Context.ActivePCGComponent.Get())
 	{
 		if (FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer())
 		{
@@ -296,7 +296,7 @@ void FPCGPointTransformViewportExtensionBase::HandleDeletePressed()
 			return;
 		}
 
-		UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+		UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 		FPCGSourceDataContainer* DataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
 		if (!DataContainer)
 		{
@@ -318,7 +318,7 @@ void FPCGPointTransformViewportExtensionBase::HandleDeletePressed()
 
 		FPCGPointDeletionDelta DeletionDelta;
 		DeletionDelta.OriginalTransform = OriginalTransform;
-		DeletionDelta.Bounds = PCGComponent->GetTotalBounds();
+		DeletionDelta.Bounds = PCGComponent->GetExecutionState().GetTotalBounds();
 		DeletionDelta.ElementIndex = CachedContext.OriginalElementIndex;
 
 		const FPCGDeltaKey DeletionKey = PCG::DataOverride::Keys::FPCGCompositeTransformDeltaKey(
@@ -461,7 +461,7 @@ void FPCGPointTransformViewportExtensionBase::UpdateDisplayVector(const FPCGDelt
 		return;
 	}
 
-	UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 	FPCGSourceDataContainer* DataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
 	if (!DataContainer)
 	{
@@ -489,7 +489,7 @@ void FPCGPointTransformViewportExtensionBase::RemoveEntry(const FPCGDeltaKey& En
 		return;
 	}
 
-	UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 	FPCGSourceDataContainer* DataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
 	if (!DataContainer)
 	{
@@ -511,7 +511,7 @@ void FPCGPointTransformViewportExtensionBase::RemoveAllEntries()
 		return;
 	}
 
-	UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 	FPCGSourceDataContainer* DataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
 	if (!DataContainer)
 	{
@@ -564,7 +564,7 @@ void FPCGPointTransformViewportExtensionBase::UpdateFlags()
 
 	if (bModified)
 	{
-		UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+		UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 		FPCGSourceDataContainer* DataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
 		if (DataContainer)
 		{

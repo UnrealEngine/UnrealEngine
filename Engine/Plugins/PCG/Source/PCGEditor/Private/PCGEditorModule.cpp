@@ -423,8 +423,9 @@ void FPCGEditorModule::OnEditorInitialized(double Duration)
 void FPCGEditorModule::OnPostEngineInit()
 {
 	FComponentVisualizersModule& VisualisersModule = FModuleManager::LoadModuleChecked<FComponentVisualizersModule>("ComponentVisualizers");
-	VisualisersModule.RegisterComponentVisualizer(UPCGComponent::StaticClass()->GetFName(), MakeShared<FPCGComponentVisualizer>());
-	VisualizersToUnregisterOnShutdown.Add(UPCGComponent::StaticClass()->GetFName());
+	// The visualizer lookup walks up the component class hierarchy: one registration covers every PCG actor component.
+	VisualisersModule.RegisterComponentVisualizer(UPCGComponentBase::StaticClass()->GetFName(), MakeShared<FPCGComponentVisualizer>());
+	VisualizersToUnregisterOnShutdown.Add(UPCGComponentBase::StaticClass()->GetFName());
 }
 
 void FPCGEditorModule::OnPreExit()
@@ -648,23 +649,28 @@ void FPCGEditorModule::RegisterMenuExtensions()
 			{
 				if (LevelEditorContext->SelectedComponents.Num() == 1)
 				{
-					if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(LevelEditorContext->SelectedComponents[0]))
+					if (UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(LevelEditorContext->SelectedComponents[0]))
 					{
 						FToolMenuSection& Section = ToolMenu->AddSection("PCGComponentSection", LOCTEXT("PCGComponentSection", "PCG Component"));
 
+						auto GetOriginalComponent = [PCGComponent]() -> UPCGComponentBase*
+						{
+							return Cast<UPCGComponentBase>(PCGComponent->GetExecutionState().GetOriginalSource());
+						};
+
 						FUIAction SelectOriginalComponentAction(
-							FExecuteAction::CreateLambda([PCGComponent]()
+							FExecuteAction::CreateLambda([GetOriginalComponent]()
 							{
-								if(UPCGComponent* OriginalComponent = PCGComponent->GetOriginalComponent(); OriginalComponent && GEditor)
+								if (UPCGComponentBase* OriginalComponent = GetOriginalComponent(); OriginalComponent && GEditor)
 								{
 									FScopedTransaction Transaction(LOCTEXT("SelectionOriginalPCGComponentTransaction", "Select Original PCG Component"));
 									GEditor->SelectNone(true, true);
 									GEditor->SelectComponent(OriginalComponent, true, true);
 								}
 							}),
-							FCanExecuteAction::CreateLambda([PCGComponent]()
+							FCanExecuteAction::CreateLambda([PCGComponent, GetOriginalComponent]()
 							{
-								return GEditor && PCGComponent->GetOriginalComponent() != nullptr && PCGComponent->GetOriginalComponent() != PCGComponent;
+								return GEditor && GetOriginalComponent() != nullptr && GetOriginalComponent() != PCGComponent;
 							})
 						);
 

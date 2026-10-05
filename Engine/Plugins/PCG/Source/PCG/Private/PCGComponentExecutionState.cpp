@@ -139,11 +139,6 @@ FIntVector FPCGComponentExecutionState::GetGenerationGridCoords() const
 	return FIntVector::ZeroValue;
 }
 
-bool FPCGComponentExecutionState::IsInPreviewMode() const
-{
-	return GetComponent()->IsInPreviewMode();
-}
-
 void FPCGComponentExecutionState::StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const
 {
 	GetComponent()->StoreOutputDataForPin(InResourceKey, InData);

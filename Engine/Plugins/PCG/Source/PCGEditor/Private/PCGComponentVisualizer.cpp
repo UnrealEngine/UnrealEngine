@@ -306,14 +306,14 @@ void FPCGComponentVisualizer::OnRegister()
 		FCanExecuteAction::CreateSP(this, &FPCGComponentVisualizer::HasSelection));
 }
 
-FPCGComponentVisualizer::FManualEditComponentCache* FPCGComponentVisualizer::FindOrCreateManualEditComponentCache(const UPCGComponent* InComponent)
+FPCGComponentVisualizer::FManualEditComponentCache* FPCGComponentVisualizer::FindOrCreateManualEditComponentCache(const UPCGComponentBase* InComponent)
 {
 	if (!InComponent)
 	{
 		return nullptr;
 	}
 
-	const TWeakObjectPtr<const UPCGComponent> Key(InComponent);
+	const TWeakObjectPtr<const UPCGComponentBase> Key(InComponent);
 	if (FManualEditComponentCache* FoundCache = ComponentCaches.Find(Key))
 	{
 		return FoundCache;
@@ -335,14 +335,15 @@ FPCGComponentVisualizer::FManualEditComponentCache* FPCGComponentVisualizer::Fin
 	return &NewCache;
 }
 
-void FPCGComponentVisualizer::SetupManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponent* InComponent)
+void FPCGComponentVisualizer::SetupManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponentBase* InComponent)
 {
-	if (!InComponent)
+	// Only the legacy component notifies its generation and cleanup; the other components rely on the executed-stacks generation.
+	UPCGComponent* LegacyComponent = const_cast<UPCGComponent*>(Cast<UPCGComponent>(InComponent));
+	if (!LegacyComponent)
 	{
 		return;
 	}
 
-	UPCGComponent* MutableComponent = const_cast<UPCGComponent*>(InComponent);
 	auto MarkDirty = [this](const UPCGComponent* Component)
 	{
 		if (FManualEditComponentCache* Found = ComponentCaches.Find(Component))
@@ -351,22 +352,22 @@ void FPCGComponentVisualizer::SetupManualEditComponentCacheCallbacks(FManualEdit
 		}
 	};
 
-	Cache.GraphGeneratedHandle = MutableComponent->OnPCGGraphGeneratedDelegate.AddSPLambda(this, MarkDirty);
-	Cache.GraphCleanedHandle = MutableComponent->OnPCGGraphCleanedDelegate.AddSPLambda(this, MarkDirty);
+	Cache.GraphGeneratedHandle = LegacyComponent->OnPCGGraphGeneratedDelegate.AddSPLambda(this, MarkDirty);
+	Cache.GraphCleanedHandle = LegacyComponent->OnPCGGraphCleanedDelegate.AddSPLambda(this, MarkDirty);
 }
 
-void FPCGComponentVisualizer::TeardownManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponent* InComponent)
+void FPCGComponentVisualizer::TeardownManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponentBase* InComponent)
 {
-	if (UPCGComponent* MutableComp = const_cast<UPCGComponent*>(InComponent))
+	if (UPCGComponent* LegacyComponent = const_cast<UPCGComponent*>(Cast<UPCGComponent>(InComponent)))
 	{
 		if (Cache.GraphGeneratedHandle.IsValid())
 		{
-			MutableComp->OnPCGGraphGeneratedDelegate.Remove(Cache.GraphGeneratedHandle);
+			LegacyComponent->OnPCGGraphGeneratedDelegate.Remove(Cache.GraphGeneratedHandle);
 		}
 
 		if (Cache.GraphCleanedHandle.IsValid())
 		{
-			MutableComp->OnPCGGraphCleanedDelegate.Remove(Cache.GraphCleanedHandle);
+			LegacyComponent->OnPCGGraphCleanedDelegate.Remove(Cache.GraphCleanedHandle);
 		}
 	}
 
@@ -374,7 +375,7 @@ void FPCGComponentVisualizer::TeardownManualEditComponentCacheCallbacks(FManualE
 	Cache.GraphCleanedHandle.Reset();
 }
 
-void FPCGComponentVisualizer::BuildExecutedNodeStacksCache(FManualEditComponentCache& Cache, const UPCGComponent* InComponent)
+void FPCGComponentVisualizer::BuildExecutedNodeStacksCache(FManualEditComponentCache& Cache, const UPCGComponentBase* InComponent)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGComponentVisualizer::BuildExecutedNodeStacksCache);
 
@@ -414,7 +415,7 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 	ON_SCOPE_EXIT { FComponentVisualizer::DrawVisualization(Component, View, PDI); };
 
 	{
-		const UPCGComponent* PCGComp = Cast<const UPCGComponent>(Component);
+		const UPCGComponentBase* PCGComp = Cast<const UPCGComponentBase>(Component);
 		if (!PCGComp)
 		{
 			return;
@@ -472,7 +473,7 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 		}
 
 		// Not ideal to const_cast here, but we need to modify the component.
-		LastPCGComponent = const_cast<UPCGComponent*>(PCGComp);
+		LastPCGComponent = const_cast<UPCGComponentBase*>(PCGComp);
 
 		const FPCGDeltaViewportExtensionRegistry& ExtensionRegistry = FPCGEditorModule::GetConstDeltaViewportExtensionRegistry();
 
@@ -754,7 +755,7 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 
 	if (HPCGComponentVisualizerHitProxy* HitProxy = HitProxyCast<HPCGComponentVisualizerHitProxy>(VisProxy))
 	{
-		UPCGComponent* MutablePCGComponent = const_cast<UPCGComponent*>(CastChecked<const UPCGComponent>(HitProxy->Component));
+		UPCGComponentBase* MutablePCGComponent = const_cast<UPCGComponentBase*>(CastChecked<const UPCGComponentBase>(HitProxy->Component));
 
 		FPCGSourceDataContainer* DataContainer = MutablePCGComponent->GetExecutionState().GetSourceDataContainer();
 		check(DataContainer);
@@ -1149,7 +1150,7 @@ void FPCGComponentVisualizer::EndEditing()
 
 	// Clear transient manual editing flags on all nodes via the graph.
 	bool bAnyFlagCleared = false;
-	const UPCGComponent* Component = LastPCGComponent.Get();
+	const UPCGComponentBase* Component = LastPCGComponent.Get();
 	if (!bPanelIsExternallyControlled && Component)
 	{
 		if (const UPCGGraph* PCGGraph = Component->GetGraph())
@@ -1288,7 +1289,7 @@ void FPCGComponentVisualizer::OnGizmoReleased(const FTransform& FinalTransform)
 		Selection->bDeltaDeferred = false;
 
 		FPCGDeltaCreateContext CreateContext;
-		CreateContext.ComponentBounds = EditTarget->PCGComponent->GetTotalBounds();
+		CreateContext.ComponentBounds = EditTarget->PCGComponent->GetExecutionState().GetTotalBounds();
 		CreateContext.OriginalElementIndex = Selection->OriginalPointIndex;
 
 		Selection->ActiveExtension->CreateNewDelta(EditTarget->DeltaKey, *Collection, Selection->OriginalTransform, FinalTransform, CreateContext);
@@ -1320,7 +1321,7 @@ void FPCGComponentVisualizer::RestoreDelta(const FPCGDeltaKey& Key)
 		return;
 	}
 
-	if (UPCGComponent* PCGComponent = CachedDeltaContext.PCGComponent.Get())
+	if (UPCGComponentBase* PCGComponent = CachedDeltaContext.PCGComponent.Get())
 	{
 		FScopedTransaction Transaction(LOCTEXT("RestoreDelta", "PCG Manual Edit: Restore Element"));
 		PCGComponent->Modify();
@@ -1364,7 +1365,7 @@ void FPCGComponentVisualizer::RestoreAllDeltas()
 
 	if (RestorableKeys.Num() > 0)
 	{
-		if (UPCGComponent* PCGComponent = CachedDeltaContext.PCGComponent.Get())
+		if (UPCGComponentBase* PCGComponent = CachedDeltaContext.PCGComponent.Get())
 		{
 			FScopedTransaction Transaction(LOCTEXT("RestoreAllElements", "PCG Manual Edit: Restore All Elements"));
 			PCGComponent->Modify();
@@ -1463,7 +1464,7 @@ void FPCGComponentVisualizer::RemoveAllDeltas()
 {
 	// @todo_pcg: Only removes deltas for the active node's storage key. If multiple nodes have been edited, enumerate
 	// all delta storage keys to clear them all.
-	if (UPCGComponent* PCGComponent = CachedDeltaContext.IsValid() ? CachedDeltaContext.PCGComponent.Get() : nullptr)
+	if (UPCGComponentBase* PCGComponent = CachedDeltaContext.IsValid() ? CachedDeltaContext.PCGComponent.Get() : nullptr)
 	{
 		FScopedTransaction Transaction(LOCTEXT("RemoveAllElements", "PCG Manual Edit: Remove All Elements"));
 		PCGComponent->Modify();
@@ -1480,7 +1481,7 @@ void FPCGComponentVisualizer::RemoveSelectedDeltas()
 {
 	if (EditTarget.IsSet())
 	{
-		if (UPCGComponent* PCGComponent = EditTarget->PCGComponent.Get())
+		if (UPCGComponentBase* PCGComponent = EditTarget->PCGComponent.Get())
 		{
 			FScopedTransaction Transaction(LOCTEXT("RemoveSelectedElement", "PCG Manual Edit: Remove Selected Element"));
 			PCGComponent->Modify();

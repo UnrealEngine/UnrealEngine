@@ -47,7 +47,7 @@ struct HPCGComponentVisualizerHitProxy : public HComponentVisProxy
 	FPCGDeltaKey InsertedDeltaKey;
 };
 
-class UPCGComponent;
+class UPCGComponentBase;
 class UPCGNode;
 
 class FPCGComponentVisualizer : public FComponentVisualizer
@@ -111,7 +111,7 @@ protected:
 
 	TWeakObjectPtr<UPCGNode> ActiveEditingNode;
 
-	TWeakObjectPtr<UPCGComponent> LastPCGComponent;
+	TWeakObjectPtr<UPCGComponentBase> LastPCGComponent;
 
 	/** Cached result of resolving the mutable delta collection for the active editing node. Invalidated when the active node changes. */
 	struct FPCGCachedDeltaContext
@@ -119,7 +119,7 @@ protected:
 		FPCGSourceDataContainer* DataContainer = nullptr;
 		FPCGSourceDataStorageKey StorageKey;
 		FPCGStack PinStack;
-		TWeakObjectPtr<UPCGComponent> PCGComponent;
+		TWeakObjectPtr<UPCGComponentBase> PCGComponent;
 
 		bool IsValid() const { return DataContainer != nullptr && PCGComponent.IsValid(); }
 		void Reset() { *this = {}; }
@@ -130,7 +130,7 @@ protected:
 	/** Tracks the state of the currently selected delta element in the viewport, including the owning component, delta key, gizmo transform, and per-extension metadata. */
 	struct FEditState
 	{
-		TWeakObjectPtr<UPCGComponent> PCGComponent;
+		TWeakObjectPtr<UPCGComponentBase> PCGComponent;
 		FPCGStack Stack;
 		FPCGSourceDataStorageKey StorageKey;
 		FPCGDeltaKey DeltaKey;
@@ -198,16 +198,16 @@ protected:
 	 * Returns a pointer to the cache entry for InComponent, creating one if it does not exist.
 	 * NOTE: Pointer may become stale and should be used in scope only.
 	 */
-	FManualEditComponentCache* FindOrCreateManualEditComponentCache(const UPCGComponent* InComponent);
+	FManualEditComponentCache* FindOrCreateManualEditComponentCache(const UPCGComponentBase* InComponent);
 
 	/** Binds component delegate bindings that mark the cache dirty. */
-	void SetupManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponent* InComponent);
+	void SetupManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponentBase* InComponent);
 
 	/** Releases component delegate bindings. Safe to call even if the component is no longer valid. */
-	void TeardownManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponent* InComponent);
+	void TeardownManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponentBase* InComponent);
 
 	/** Rebuilds the cache from the component's executed stacks map. */
-	void BuildExecutedNodeStacksCache(FManualEditComponentCache& Cache, const UPCGComponent* InComponent);
+	void BuildExecutedNodeStacksCache(FManualEditComponentCache& Cache, const UPCGComponentBase* InComponent);
 
-	TMap<TWeakObjectPtr<const UPCGComponent>, FManualEditComponentCache> ComponentCaches;
+	TMap<TWeakObjectPtr<const UPCGComponentBase>, FManualEditComponentCache> ComponentCaches;
 };

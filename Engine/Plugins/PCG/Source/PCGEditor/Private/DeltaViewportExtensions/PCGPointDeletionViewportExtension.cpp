@@ -3,7 +3,7 @@
 #include "DeltaViewportExtensions/PCGPointDeletionViewportExtension.h"
 
 #include "DeltaViewportExtensions/PCGDeltaViewportExtensionHelpers.h"
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
@@ -161,7 +161,7 @@ void FPCGPointDeletionViewportExtension::RefreshLists(const FPCGDeltaViewportCon
 
 	TArray<TSharedPtr<FPCGPointDeletionDeltaEntry>> NewEntries;
 
-	if (UPCGComponent* PCGComponent = Context.ActivePCGComponent.Get())
+	if (UPCGComponentBase* PCGComponent = Context.ActivePCGComponent.Get())
 	{
 		if (const FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer())
 		{
@@ -293,7 +293,7 @@ void FPCGPointDeletionViewportExtension::HandleDeletePressed()
 		return;
 	}
 
-	UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 	if (!PCGComponent)
 	{
 		RefreshLists(CachedContext);
@@ -359,7 +359,7 @@ void FPCGPointDeletionViewportExtension::HandleDeletePressed()
 
 		FPCGPointDeletionDelta DeletionDelta;
 		DeletionDelta.OriginalTransform = CachedContext.SelectionTransform;
-		DeletionDelta.Bounds = PCGComponent->GetTotalBounds();
+		DeletionDelta.Bounds = PCGComponent->GetExecutionState().GetTotalBounds();
 		DeletionDelta.ElementIndex = CachedContext.OriginalElementIndex;
 
 		if (!CachedContext.NodeConfiguration)
@@ -474,7 +474,7 @@ bool FPCGPointDeletionViewportExtension::IsSelectionDeletionDelta() const
 		return false;
 	}
 
-	UPCGComponent* PCGComponent = CachedContext.ActivePCGComponent.Get();
+	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
 	if (!PCGComponent)
 	{
 		return false;

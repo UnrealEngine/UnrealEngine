@@ -140,6 +140,11 @@ IPCGGraphExecutionSource* FPCGComponentBaseExecutionState::GetOriginalSource() c
 	return Component;
 }
 
+bool FPCGComponentBaseExecutionState::IsInPreviewMode() const
+{
+	return Component->IsInPreviewMode();
+}
+
 FPCGManagedResourceContainer* FPCGComponentBaseExecutionState::GetManagedResourceContainer()
 {
 	return &Component->ManagedResourceContainer;

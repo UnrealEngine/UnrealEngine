@@ -19,6 +19,9 @@
 //
 // Execution:
 //  - NoGenerationOutsideEditor:  without the editor, generation is unsupported and every request is refused quietly
+//
+// Editing mode:
+//  - EditingMode:                both editing modes are recorded and the execution state reports the preview one
 // =============================================================================
 
 #include "TestHarness.h"
@@ -124,4 +127,17 @@ TEST_CASE_METHOD(FPCGComponentLiteTest, "PCG::ComponentLite::NoGenerationOutside
 	CHECK_FALSE(Lite->IsCleaningUp());
 	CHECK_FALSE(Lite->GetExecutionState().IsGenerated());
 	ExpectNoErrorsOrWarnings(LogCapture);
+}
+
+TEST_CASE_METHOD(FPCGComponentLiteTest, "PCG::ComponentLite::EditingMode", "[PCG][ComponentLite][EditingMode]")
+{
+	CHECK(Lite->GetEditingMode() == EPCGEditorDirtyMode::Normal);
+	CHECK_FALSE(Lite->IsInPreviewMode());
+	CHECK_FALSE(Lite->GetExecutionState().IsInPreviewMode());
+
+	Lite->SetEditingMode(EPCGEditorDirtyMode::Preview, EPCGEditorDirtyMode::LoadAsPreview);
+	CHECK(Lite->GetEditingMode() == EPCGEditorDirtyMode::Preview);
+	CHECK(Lite->GetSerializedEditingMode() == EPCGEditorDirtyMode::LoadAsPreview);
+	CHECK(Lite->IsInPreviewMode());
+	CHECK(Lite->GetExecutionState().IsInPreviewMode());
 }

@@ -3,6 +3,7 @@
 #include "PCGModule.h"
 
 #include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGContext.h"
 #include "PCGDefaultExecutionSource.h"
 #include "PCGElement.h"
@@ -83,7 +84,7 @@ namespace PCGModule
 		{
 			const TStaticArray<const UClass*, 3> ClassToGather =
 			{
-				UPCGComponent::StaticClass(),
+				UPCGComponentBase::StaticClass(),
 				UPCGDefaultExecutionSource::StaticClass(),
 				UPCGRuntimeGenExecutionSource::StaticClass()
 			};
@@ -103,7 +104,7 @@ namespace PCGModule
 
 				bool bIsValid = IsValid(PCGSource) && ExecutionSource->GetExecutionState().GetGraph();
 
-				if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
+				if (UPCGComponentBase* Component = Cast<UPCGComponentBase>(ExecutionSource))
 				{
 					bIsValid &= Component->IsRegistered();
 				}
@@ -375,6 +376,16 @@ void FPCGModule::SetUserFunctionExecutionAllowed(bool bAllowed)
 bool FPCGModule::IsUserFunctionExecutionAllowed()
 {
 	return FPCGModule::GetPCGModuleChecked().bUserFunctionExecutionAllowed;
+}
+
+void FPCGModule::SetUsePCGVolumeLite(bool bEnabled)
+{
+	FPCGModule::GetPCGModuleChecked().bUsePCGVolumeLite = bEnabled;
+}
+
+bool FPCGModule::ShouldUsePCGVolumeLite()
+{
+	return FPCGModule::GetPCGModuleChecked().bUsePCGVolumeLite;
 }
 #endif // WITH_EDITOR
 

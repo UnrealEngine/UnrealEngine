@@ -3,8 +3,9 @@
 #include "Widgets/SPCGExecutionSourceActionWidget.h"
 
 #include "PCGCommon.h"
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGEditorStyle.h"
+#include "PCGManagedResource.h"
 #include "Subsystems/IPCGBaseSubsystem.h"
 
 #include "DetailLayoutBuilder.h"
@@ -232,9 +233,9 @@ EVisibility SPCGExecutionSourceActionWidget::GetClearPCGLinkButtonVisibility() c
 	for (const TWeakInterfacePtr<IPCGGraphExecutionSource>& ExecutionSource : ExecutionSources)
 	{
 		// @todo_pcg: support this in IPCGGraphExecutionSource
-		if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource.Get()))
+		if (UPCGComponentBase* Component = Cast<UPCGComponentBase>(ExecutionSource.Get()))
 		{
-			if (IsValid(Component) && !Component->IsManagedByRuntimeGenSystem())
+			if (IsValid(Component) && !Component->GetExecutionState().IsManagedByRuntimeGenSystem())
 			{
 				return EVisibility::Visible;
 			}
@@ -297,9 +298,9 @@ FReply SPCGExecutionSourceActionWidget::OnRefreshClicked()
 	for (TWeakInterfacePtr<IPCGGraphExecutionSource>& ExecutionSource : ExecutionSources)
 	{
 		// @todo_pcg: support this in IPCGGraphExecutionSource
-		if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource.Get()))
+		if (UPCGComponentBase* Component = Cast<UPCGComponentBase>(ExecutionSource.Get()))
 		{
-			if (IsValid(Component) && Component->IsManagedByRuntimeGenSystem())
+			if (IsValid(Component) && Component->GetExecutionState().IsManagedByRuntimeGenSystem())
 			{
 				// Trigger the deepest refresh - re-initialize the PAs.
 				Component->Refresh(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid, /*bCancelExistingRefresh=*/true);
@@ -315,11 +316,11 @@ FReply SPCGExecutionSourceActionWidget::OnClearPCGLinkClicked()
 	for (TWeakInterfacePtr<IPCGGraphExecutionSource>& ExecutionSource : ExecutionSources)
 	{
 		// @todo_pcg: support this in IPCGGraphExecutionSource
-		if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource.Get()))
+		if (UPCGComponentBase* Component = Cast<UPCGComponentBase>(ExecutionSource.Get()))
 		{
-			if (IsValid(Component) && !Component->IsManagedByRuntimeGenSystem())
+			if (IsValid(Component) && !Component->GetExecutionState().IsManagedByRuntimeGenSystem())
 			{
-				Component->ClearPCGLink();
+				Component->ClearPCGLink(FPCGMoveResourceParams());
 			}
 		}
 	}
@@ -337,10 +338,10 @@ FReply SPCGExecutionSourceActionWidget::OnCleanupClicked()
 
 			FPCGTaskId CleanupTaskId = InvalidPCGTaskId;
 
-			UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource.Get());
+			UPCGComponentBase* Component = Cast<UPCGComponentBase>(ExecutionSource.Get());
 			if (ModifierKeys.IsControlDown() && Component)
 			{
-				Component->CleanupLocalDeleteAllGeneratedObjects({});
+				Component->CleanupAndPurgeUnlinkedResources({});
 				CleanupTaskId = Component->GetCleanupTaskId();
 			}
 			else

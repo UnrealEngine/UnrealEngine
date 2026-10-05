@@ -442,12 +442,12 @@ void UPCGManagedActors::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 
 			// If the actor had PCG components, propagate this downward
 			{
-				TInlineComponentArray<UPCGComponent*, 4> PCGComponents;
+				TInlineComponentArray<UPCGComponentBase*, 4> PCGComponents;
 				GeneratedActor->GetComponents(PCGComponents);
 
-				for (UPCGComponent* PCGComponent : PCGComponents)
+				for (UPCGComponentBase* PCGComponent : PCGComponents)
 				{
-					PCGComponent->SetEditingMode(/*CurrentEditingMode=*/NewEditingMode, /*SerializedEditingMode=*/NewEditingMode);
+					PCGComponent->SetEditingMode(/*InEditingMode=*/NewEditingMode, /*InSerializedEditingMode=*/NewEditingMode);
 					PCGComponent->ChangeTransientState(NewEditingMode);
 				}
 			}

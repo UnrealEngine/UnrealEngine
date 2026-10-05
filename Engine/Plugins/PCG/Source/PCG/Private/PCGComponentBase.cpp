@@ -32,6 +32,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComponentBase)
 
 #if WITH_EDITOR
+#include "Editor.h"
+#include "EditorActorFolders.h"
 #include "Misc/ITransactionObjectAnnotation.h"
 #include "UObject/UnrealType.h"
 #endif
@@ -168,8 +170,32 @@ void UPCGComponentBase::PostLoad()
 		GeneratedGraphOutput.Reset();
 	}
 
+	MigrateDeprecatedManagedResources();
 	UpdateTrackingCache();
 	BindGraphInstanceCallbacks();
+
+	// Force dirty to be false on load. We should never refresh on load.
+	bDirtyGenerated = false;
+
+	CurrentEditingMode = ResolveEditingModeOnLoad();
+
+	if (CurrentEditingMode == EPCGEditorDirtyMode::Preview)
+	{
+		// Forced into preview by the leaf policy: the loaded content becomes transient.
+		if (CurrentEditingMode != SerializedEditingMode)
+		{
+			ChangeTransientState(CurrentEditingMode);
+		}
+
+		bGenerated = false;
+	}
+	else if (CurrentEditingMode == EPCGEditorDirtyMode::LoadAsPreview && !PCGHelpers::IsRuntimeOrPIE() && bGenerated)
+	{
+		CurrentEditingMode = EPCGEditorDirtyMode::Preview;
+		MarkResourcesAsTransientOnLoad();
+		LoadedPreviewGeneratedGraphOutput = GeneratedGraphOutput;
+		bDirtyGenerated = PCGSystemSwitches::CVarDirtyLoadAsPreviewOnLoad.GetValueOnAnyThread();
+	}
 #endif // WITH_EDITOR
 
 	bGeneratedOffline = bGenerated;
@@ -244,6 +270,14 @@ void UPCGComponentBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		return;
 	}
 
+	// The editing mode is transient: apply it before Super, whose construction script re-run may replace this component.
+	// An edit from the user's point of view changes the serialized mode too.
+	if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGComponentBase, CurrentEditingMode))
+	{
+		SetEditingMode(CurrentEditingMode, CurrentEditingMode);
+		ChangeTransientState(CurrentEditingMode);
+	}
+
 	// A construction script re-run inside Super replaces this component; the replacement inherits the flag so that it regenerates.
 	const bool bWasDirtyGenerated = bDirtyGenerated;
 	bDirtyGenerated = true;
@@ -280,6 +314,10 @@ void UPCGComponentBase::OnEditorPropertyChanged(const FPropertyChangedEvent& Pro
 		DirtyGenerated();
 		Refresh();
 	}
+	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponentBase, CurrentEditingMode))
+	{
+		// Applied in PostEditChangeProperty, before the edit could replace the component.
+	}
 	else
 	{
 		Refresh();
@@ -292,6 +330,9 @@ void UPCGComponentBase::PreEditUndo()
 
 	// The bounds must survive the undo so the restored resources and the mapping stay consistent.
 	LastGeneratedBoundsPriorToUndo = LastGeneratedBounds;
+
+	// The transient state is not transacted: the editing mode the undo restores is compared with this one and reapplied.
+	LastEditingModePriorToUndo = CurrentEditingMode;
 }
 
 void UPCGComponentBase::PostEditUndo()
@@ -314,6 +355,12 @@ void UPCGComponentBase::PostEditUndo()
 				}
 			}
 		}
+	}
+
+	if (LastEditingModePriorToUndo != CurrentEditingMode)
+	{
+		ChangeTransientState(CurrentEditingMode);
+		LastEditingModePriorToUndo = CurrentEditingMode;
 	}
 
 	RestoreStateAfterUndo();
@@ -724,11 +771,33 @@ bool UPCGComponentBase::ChangeGeneratedContentTransientState(EPCGEditorDirtyMode
 
 	return bShouldMarkDirty;
 }
+
+void UPCGComponentBase::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
+{
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+
+	const bool bGeneratedContentChanged = ChangeGeneratedContentTransientState(NewEditingMode);
+	OnTransientStateChanged(NewEditingMode, bGeneratedContentChanged);
+}
+
+void UPCGComponentBase::OnTransientStateChanged(EPCGEditorDirtyMode NewEditingMode, bool bGeneratedContentChanged)
+{
+	if (bGeneratedContentChanged)
+	{
+		MarkPackageDirty();
+	}
+}
 #endif // WITH_EDITOR
 
 UPCGGraph* UPCGComponentBase::GetGraph() const
 {
 	return GraphInstance ? GraphInstance->GetGraph() : nullptr;
+}
+
+void UPCGComponentBase::SetEditingMode(EPCGEditorDirtyMode InEditingMode, EPCGEditorDirtyMode InSerializedEditingMode)
+{
+	CurrentEditingMode = InEditingMode;
+	SerializedEditingMode = InSerializedEditingMode;
 }
 
 void UPCGComponentBase::SetGraphInterface(UPCGGraphInterface* InGraphInterface)
@@ -869,6 +938,432 @@ void UPCGComponentBase::CleanupUnusedManagedResources()
 {
 	FPCGManagedResourceContainerHelper ContainerHelper(this);
 	ContainerHelper.CleanupUnusedManagedResources();
+}
+
+AActor* UPCGComponentBase::ClearPCGLink(const FPCGMoveResourceParams& InParams)
+{
+	if (!bGenerated || !GetOwner() || !GetWorld())
+	{
+		return nullptr;
+	}
+
+	FPCGMoveResourceParams Params = InParams; // copied so we can affect the actor
+
+	// TODO: Perhaps remove this part if we want to do it in the PCG Graph.
+	if (IsGenerating() || IsCleaningUp())
+	{
+		return nullptr;
+	}
+
+	// Create target actor if needed.
+	UWorld* World = GetWorld();
+	AActor* NewActor = nullptr;
+
+	if (!Params.Target)
+	{
+		FActorSpawnParameters ActorSpawnParams;
+		UClass* SpawnClass = Params.GetTemplateClass<AActor>() ? Params.GetTemplateClass<AActor>().Get() : AActor::StaticClass();
+
+		const FName DefaultName = Params.DefaultName == NAME_None ? TEXT("PCGStamp") : Params.DefaultName;
+
+		ActorSpawnParams.Name = DefaultName;
+		ActorSpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+		ActorSpawnParams.OverrideLevel = GetOwner()->GetLevel();
+
+		UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(World, SpawnClass, GetOwner()->GetTransform(), ActorSpawnParams);
+
+		if (Params.bAttachToParent)
+		{
+			SpawnDefaultActorParams.Parent = GetOwner();
+		}
+
+#if WITH_EDITOR
+		SpawnDefaultActorParams.DataLayerInstances = GetOwner()->GetDataLayerInstances();
+		SpawnDefaultActorParams.HLODLayer = GetOwner()->GetHLODLayer();
+#endif
+
+		// First create a new actor that will be the new owner of all the resources
+		NewActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
+#if WITH_EDITOR
+		if (NewActor)
+		{
+			FActorLabelUtilities::SetActorLabelUnique(NewActor, GetOwner()->GetActorLabel() + TEXT("_") + DefaultName.ToString());
+			NewActor->SetFolderPath(GetOwner()->GetFolderPath());
+		}
+#endif
+
+		// Affect newly created actor as the target actor for the subsequent resource move.
+		Params.Target = NewActor;
+	}
+
+	// Then move all resources linked to this component to this actor
+	const bool bHasMovedResources = MoveResourcesToNewActor(Params, /*bCreateChild=*/false);
+
+	// And finally, if we are partitioned, we need to do the same for all PCGActors, in Editor only.
+	if (GetExecutionState().IsPartitioned())
+	{
+#if WITH_EDITOR
+		if (UPCGSubsystem* Subsystem = GetSubsystem())
+		{
+			Subsystem->ClearPCGLink(this, LastGeneratedBounds, Params);
+		}
+#endif // WITH_EDITOR
+	}
+	else
+	{
+		if (bHasMovedResources)
+		{
+#if WITH_EDITOR
+			DirtyGenerated(EPCGComponentDirtyFlag::Input, /*bDispatchToLocalSources=*/true);
+#endif
+		}
+		else if (NewActor)
+		{
+			NewActor->Destroy();
+			NewActor = nullptr;
+		}
+	}
+
+#if WITH_EDITOR
+	// If there is an associated generated folder from this actor, rename it according to the stamp name
+	if (World && NewActor)
+	{
+		FString GeneratedFolderPath;
+		PCGHelpers::GetGeneratedActorsFolderPath(GetOwner(), GeneratedFolderPath);
+
+		FString GeneratedStampFolder;
+		PCGHelpers::GetGeneratedActorsFolderPath(NewActor, GeneratedStampFolder);
+
+		if (!GeneratedFolderPath.IsEmpty() && !GeneratedStampFolder.IsEmpty())
+		{
+			FFolder GeneratedFolder(FFolder::GetWorldRootFolder(World).GetRootObject(), *GeneratedFolderPath);
+			FFolder StampFolder(FFolder::GetWorldRootFolder(World).GetRootObject(), *GeneratedStampFolder);
+
+			const bool bGeneratedFolderExists = GeneratedFolder.IsValid() && FActorFolders::Get().ContainsFolder(*World, GeneratedFolder);
+			const bool bStampFolderExists = FActorFolders::Get().ContainsFolder(*World, StampFolder);
+
+			// TODO: improve behavior when target stamp folder would exist
+			if (bGeneratedFolderExists && !bStampFolderExists)
+			{
+				FActorFolders::Get().RenameFolderInWorld(*World, GeneratedFolder, StampFolder);
+			}
+		}
+	}
+#endif
+
+	OnPCGLinkCleared(NewActor);
+
+	return NewActor;
+}
+
+bool UPCGComponentBase::MoveResourcesToNewActor(const FPCGMoveResourceParams& InParams, bool bCreateChild)
+{
+	// Don't move resources if we are generating or cleaning up
+	if (IsGenerating() || IsCleaningUp())
+	{
+		return false;
+	}
+
+	const AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		UE_LOGF(LogPCG, Error, "[UPCGComponentBase::MoveResourcesToNewActor] Owner is null, child actor not created.");
+		return false;
+	}
+
+	AActor* TargetActor = InParams.GetTarget<AActor>();
+	check(TargetActor);
+	AActor* ParentActor = TargetActor;
+	AActor* CreatedChildActor = nullptr;
+
+	bool bHasMovedResources = false;
+
+	Modify(!IsInPreviewMode());
+
+#if WITH_EDITOR
+	FName FolderPath;
+#endif
+
+	if (bCreateChild)
+	{
+		FActorSpawnParameters ActorSpawnParams;
+		const FString DefaultName(TEXT("PCGStampChild"));
+		ActorSpawnParams.Name = *DefaultName;
+		ActorSpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+		ActorSpawnParams.OverrideLevel = Owner->GetLevel();
+
+		UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(GetWorld(), ParentActor->GetClass(), Owner->GetTransform(), ActorSpawnParams);
+
+#if WITH_EDITOR
+		SpawnDefaultActorParams.DataLayerInstances = Owner->GetDataLayerInstances();
+		SpawnDefaultActorParams.HLODLayer = Owner->GetHLODLayer();
+#endif
+
+		CreatedChildActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
+#if WITH_EDITOR
+		if (CreatedChildActor)
+		{
+			FActorLabelUtilities::SetActorLabelUnique(CreatedChildActor, DefaultName);
+		}
+
+		if (TargetActor->GetFolderPath() != NAME_None)
+		{
+			FolderPath = FName(*(ParentActor->GetFolderPath().ToString() / ParentActor->GetActorLabel()));
+		}
+		else
+		{
+			FolderPath = FName(*ParentActor->GetActorLabel());
+		}
+#endif
+	}
+
+	// Create a new move param set so we can retarget to the newly created actor.
+	FPCGMoveResourceParams PotentiallyRetargetedParams = InParams;
+	PotentiallyRetargetedParams.Target = CreatedChildActor ? CreatedChildActor : ParentActor;
+	PotentiallyRetargetedParams.ExpectedPreviousOwner = Owner;
+
+#if WITH_EDITOR
+	// Trying to move all resources for now. Perhaps in the future we won't want that.
+	TSet<TSoftObjectPtr<AActor>> MovedActors;
+
+	// Do not rely on CVar to load actors when Clearing PCG Link
+	FPCGManagedActorLoadingScope Scope(/*bInShouldLoadActors=*/true);
+#endif
+	{
+		UE::TScopeLock ResourcesLock(GeneratedResourcesLock);
+		FPCGManagedResourceContainerHelper ContainerHelper(this);
+		ensure(ContainerHelper.AreResourcesAccessible());
+#if WITH_EDITOR
+		Scope.AddResources(this, ContainerHelper.GetConstManagedResourcesNoLock());
+#endif
+		TArray<TSoftObjectPtr<AActor>> TentativeMovedGeneratedActors;
+		const TArray<TObjectPtr<UPCGManagedResource>>& ManagedResources = ContainerHelper.GetConstManagedResourcesNoLock();
+
+		for (int ResourceIndex = ManagedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
+		{
+			TObjectPtr<UPCGManagedResource> GeneratedResource = ManagedResources[ResourceIndex];
+			TentativeMovedGeneratedActors.Reset();
+
+			if (GeneratedResource)
+			{
+#if WITH_EDITOR
+				if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(GeneratedResource))
+				{
+					TentativeMovedGeneratedActors = ManagedActors->GetConstGeneratedActors();
+				}
+#endif
+				if (GeneratedResource->MoveResource(PotentiallyRetargetedParams))
+				{
+					TSet<TSoftObjectPtr<AActor>> Dummy;
+					GeneratedResource->ReleaseIfUnused(Dummy);
+					bHasMovedResources = true;
+
+#if WITH_EDITOR
+					if (!TentativeMovedGeneratedActors.IsEmpty())
+					{
+						MovedActors.Append(TentativeMovedGeneratedActors);
+					}
+#endif
+
+					ContainerHelper.RemoveManagedResourceAtNoLock(ResourceIndex);
+				}
+			}
+			else
+			{
+				UE_LOGF(LogPCG, Error, "[UPCGComponentBase::MoveResourcesToNewActor] Null generated resource encountered on actor \"%ls\" and will be skipped.", *Owner->GetFName().ToString());
+			}
+		}
+	}
+
+	// Move generated output if the params indicate to do so.
+	if (InParams.TargetDataCollection)
+	{
+		for (int DataIndex = GeneratedGraphOutput.TaggedData.Num() - 1; DataIndex >= 0; --DataIndex)
+		{
+			FPCGTaggedData OutputData = GeneratedGraphOutput.TaggedData[DataIndex];
+
+			if (InParams.Accepts(OutputData))
+			{
+				check(OutputData.Data);
+				// Remove it from the generated graph output (incl. cache)
+				OutputData.Data->ClearUsage(EPCGDataUsage::ComponentOutputData);
+				GeneratedGraphOutput.TaggedData.RemoveAt(DataIndex);
+				InParams.TargetDataCollection->TaggedData.Add(OutputData);
+
+				bHasMovedResources = true;
+			}
+		}
+	}
+
+	if (CreatedChildActor)
+	{
+		// No resources moved destroy stamp actor
+		if (!bHasMovedResources)
+		{
+			GetWorld()->DestroyActor(CreatedChildActor);
+			return false;
+		}
+
+		USceneComponent* RootComponent = CreatedChildActor->GetRootComponent();
+		check(RootComponent);
+
+		TArray<AActor*> AttachedActors;
+		CreatedChildActor->GetAttachedActors(AttachedActors);
+
+		// Set Folder Path if actor is not going to be deleted or if we have moved actors
+		const bool bDestroyActor = RootComponent->GetNumChildrenComponents() == 0 && AttachedActors.IsEmpty();
+
+#if WITH_EDITOR
+		const bool bSetFolderPath = !MovedActors.IsEmpty() || !bDestroyActor;
+		if (bSetFolderPath)
+		{
+			CreatedChildActor->SetFolderPath(FolderPath);
+		}
+
+		// Move Generated Actors
+		if (!MovedActors.IsEmpty())
+		{
+			FString OutGeneratedFolderStr;
+			PCGHelpers::GetGeneratedActorsFolderPath(CreatedChildActor, OutGeneratedFolderStr);
+			FName GeneratedFolder(*OutGeneratedFolderStr);
+
+			for (const TSoftObjectPtr<AActor>& MovedActorPtr : MovedActors)
+			{
+				if (AActor* MovedActor = MovedActorPtr.Get())
+				{
+					MovedActor->SetFolderPath(GeneratedFolder);
+				}
+			}
+		}
+#endif
+
+		// No moved components destroy stamp actor
+		if (bDestroyActor)
+		{
+			GetWorld()->DestroyActor(CreatedChildActor);
+			return false;
+		}
+	}
+
+	return bHasMovedResources;
+}
+
+void UPCGComponentBase::PurgeUnlinkedResources(const AActor* InActor)
+{
+	if (!InActor)
+	{
+		return;
+	}
+
+	TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
+	TArray<AActor*> AttachedActors;
+	TArray<UActorComponent*> ActorComponentList;
+
+	InActor->GetAttachedActors(AttachedActors);
+
+	for (AActor* Actor : AttachedActors)
+	{
+		if (Actor && Actor->ActorHasTag(PCGHelpers::DefaultPCGActorTag))
+		{
+			ActorsToDelete.Add(Actor);
+		}
+	}
+
+	// Cleanup any actor components with tag and not managed by any other components
+	InActor->ForEachComponent(/*bIncludeFromChildActors=*/true, [&ActorComponentList](UActorComponent* ActorComponent)
+	{
+		if (ActorComponent && ActorComponent->ComponentHasTag(PCGHelpers::DefaultPCGTag))
+		{
+			ActorComponentList.Add(ActorComponent);
+		}
+	});
+
+	bool bCanPurge = true;
+
+	InActor->ForEachComponent<UPCGComponentBase>(/*bIncludeFromChildActors=*/true, [&ActorComponentList, &ActorsToDelete, &bCanPurge](UPCGComponentBase* Component)
+	{
+		if (!bCanPurge)
+		{
+			return;
+		}
+
+		UE::TScopeLock ResourcesLock(Component->GeneratedResourcesLock);
+		FPCGManagedResourceContainerHelper ContainerHelper(Component);
+		if (ensure(ContainerHelper.AreResourcesAccessible()))
+		{
+			for (UPCGManagedResource* ManagedResource : ContainerHelper.GetConstManagedResourcesNoLock())
+			{
+				if (UPCGManagedComponent* ManagedComponent = Cast<UPCGManagedComponent>(ManagedResource))
+				{
+					ActorComponentList.RemoveSwap(ManagedComponent->GeneratedComponent.Get());
+				}
+				else if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(ManagedResource))
+				{
+					for (const TSoftObjectPtr<AActor>& GeneratedActor : ManagedActors->GetConstGeneratedActors())
+					{
+						ActorsToDelete.Remove(GeneratedActor);
+					}
+				}
+			}
+		}
+		else
+		{
+			bCanPurge = false;
+		}
+	});
+
+	if (!bCanPurge)
+	{
+		UE_LOGF(LogPCG, Error, "[UPCGComponentBase::PurgeUnlinkedResources] Could not purge resources because some were inaccessible.");
+		return;
+	}
+
+	for (UActorComponent* ActorComponent : ActorComponentList)
+	{
+		ActorComponent->DestroyComponent();
+	}
+
+	if (UWorld* World = InActor->GetWorld())
+	{
+		UPCGActorHelpers::DeleteActors(World, ActorsToDelete.Array());
+	}
+}
+
+void UPCGComponentBase::CleanupAndPurgeUnlinkedResources(const TArray<FPCGTaskId>& InDependencies)
+{
+	UPCGSubsystem* Subsystem = GetSubsystem();
+	if (!Subsystem)
+	{
+		return;
+	}
+
+	TArray<FPCGTaskId> TaskIds;
+
+	auto SchedulePurge = [this, Subsystem, &TaskIds, &InDependencies](UPCGComponentBase* Component)
+	{
+		TWeakObjectPtr<UPCGComponentBase> ScheduledComponent(Component);
+
+		const FPCGTaskId TaskId = Subsystem->ScheduleGeneric([this, ScheduledComponent]()
+		{
+			if (UPCGComponentBase* Component = ScheduledComponent.Get(); IsValid(Component))
+			{
+				PurgeUnlinkedResources(this->GetOwner());
+			}
+
+			return true;
+		},
+		this, InDependencies);
+
+		if (TaskId != InvalidPCGTaskId)
+		{
+			TaskIds.Add(TaskId);
+		}
+	};
+
+	SchedulePurge(this);
+	ForEachLocalComponent(SchedulePurge);
+
+	ScheduleCleanup(/*bReleaseManagedResources=*/true, TaskIds);
 }
 
 void UPCGComponentBase::SetManagedResources(const TArray<TObjectPtr<UPCGManagedResource>>& Resources)
@@ -1795,6 +2290,7 @@ FPCGComponentBaseInstanceData::FPCGComponentBaseInstanceData(const UPCGComponent
 	, SourceComponent(InSourceComponent)
 #if WITH_EDITOR
 	, bGeneratedOffline(InSourceComponent->bGeneratedOffline)
+	, CurrentEditingMode(InSourceComponent->CurrentEditingMode)
 #endif
 {
 #if WITH_EDITOR
@@ -1820,6 +2316,7 @@ void FPCGComponentBaseInstanceData::ApplyToComponent(UActorComponent* Component,
 #if WITH_EDITOR
 	// Properties without specifiers, transient properties and plain members are not carried over by the construction script.
 	PCGComponent->bGeneratedOffline = bGeneratedOffline;
+	PCGComponent->CurrentEditingMode = CurrentEditingMode;
 	PCGComponent->ChangeTracker.RestoreTrackedKeysToSettings(PCGComponentBase::RestoreTrackedKeys(StaticallyTrackedKeysToSettings), PCGComponentBase::RestoreTrackedKeys(DynamicallyTrackedKeysToSettings));
 	PCGComponent->RestoreConstructionScriptEditorState(ConstructionSourceComponent);
 #endif
@@ -1827,6 +2324,11 @@ void FPCGComponentBaseInstanceData::ApplyToComponent(UActorComponent* Component,
 	RestoreLeafStateBeforeReconstruction(PCGComponent);
 
 	PCGComponent->CompleteReconstruction(ConstructionSourceComponent);
+
+#if WITH_EDITOR
+	// The inherited content takes the restored editing mode.
+	PCGComponent->ChangeTransientState(PCGComponent->CurrentEditingMode);
+#endif
 
 	FinalizeLeafStateAfterReconstruction(PCGComponent);
 

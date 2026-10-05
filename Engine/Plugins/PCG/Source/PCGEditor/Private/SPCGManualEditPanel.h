@@ -10,7 +10,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
-class UPCGComponent;
+class UPCGComponentBase;
 class UPCGGraph;
 class UPCGNode;
 class UPCGSettingsInterface;
@@ -77,7 +77,7 @@ public:
 	TSharedPtr<FPCGManualEditNodeConfiguration> GetOrCreateConfigurationForNode(const UPCGNode* InNode);
 
 	/** Sets the active delta context for querying the collection. */
-	void SetDeltaContext(UPCGComponent* InComponent, const FPCGSourceDataStorageKey& InStorageKey);
+	void SetDeltaContext(UPCGComponentBase* InComponent, const FPCGSourceDataStorageKey& InStorageKey);
 
 	/** Update the panel and visualizer's current selection. */
 	void SetSelectionState(
@@ -167,7 +167,7 @@ private:
 	FPCGDeltaViewportCallbacks VisualizerCallbacks;
 
 	/** The PCG component currently being edited. */
-	TWeakObjectPtr<UPCGComponent> ActivePCGComponent;
+	TWeakObjectPtr<UPCGComponentBase> ActivePCGComponent;
 
 	/** Storage key identifying the delta collection on the active component. */
 	FPCGSourceDataStorageKey ActiveStorageKey;

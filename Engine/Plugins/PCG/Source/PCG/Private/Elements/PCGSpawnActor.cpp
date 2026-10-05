@@ -1137,7 +1137,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, UObject* T
 		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Generated {0} actors"), PointData->GetNumPoints()));
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Source);
+	const UPCGComponentBase* SourceComponent = Cast<UPCGComponentBase>(Source);
 
 	// Setup & Generate on PCG components if needed
 	for (AActor* Actor : ProcessedActors)
@@ -1147,15 +1147,15 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, UObject* T
 
 		for (UPCGComponentBase* PCGComponent : PCGComponents)
 		{
-			// Editing modes, implicit-input parsing, generation triggers and the activation flag only exist on the legacy component.
+			// Implicit-input parsing, generation triggers and the activation flag only exist on the legacy component.
 			UPCGComponent* LegacyComponent = Cast<UPCGComponent>(PCGComponent);
 
 #if WITH_EDITOR
 			// For both pre-existing and new actors, we need to make sure we're inline with loading/generation as needed
-			if (SourceComponent && LegacyComponent && LegacyComponent->GetEditingMode() != SourceComponent->GetEditingMode())
+			if (SourceComponent && PCGComponent->GetEditingMode() != SourceComponent->GetEditingMode())
 			{
-				LegacyComponent->SetEditingMode(/*CurrentEditingMode=*/SourceComponent->GetEditingMode(), /*SerializedEditingMode=*/SourceComponent->GetEditingMode());
-				LegacyComponent->ChangeTransientState(SourceComponent->GetEditingMode());
+				PCGComponent->SetEditingMode(/*InEditingMode=*/SourceComponent->GetEditingMode(), /*InSerializedEditingMode=*/SourceComponent->GetEditingMode());
+				PCGComponent->ChangeTransientState(SourceComponent->GetEditingMode());
 			}
 #endif // WITH_EDITOR
 

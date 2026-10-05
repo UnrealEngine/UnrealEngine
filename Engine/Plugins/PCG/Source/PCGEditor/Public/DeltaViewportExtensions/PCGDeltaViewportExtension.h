@@ -9,7 +9,7 @@
 #include "StructUtils/StructView.h"
 #include "Widgets/SCompoundWidget.h"
 
-class UPCGComponent;
+class UPCGComponentBase;
 struct FPCGManualEditNodeConfiguration;
 
 /** Context passed to extensions when creating a new delta on first gizmo release. */
@@ -25,7 +25,7 @@ struct FPCGDeltaViewportContext
 	bool bSelectionActive = false;
 	FPCGDeltaKey SelectionDeltaKey;
 	FTransform SelectionTransform = FTransform::Identity;
-	TWeakObjectPtr<UPCGComponent> ActivePCGComponent;
+	TWeakObjectPtr<UPCGComponentBase> ActivePCGComponent;
 	FPCGSourceDataStorageKey ActiveStorageKey;
 	TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration;
 

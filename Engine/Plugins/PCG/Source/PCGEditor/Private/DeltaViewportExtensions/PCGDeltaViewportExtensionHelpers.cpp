@@ -3,14 +3,14 @@
 #include "DeltaViewportExtensions/PCGDeltaViewportExtensionHelpers.h"
 #include "DeltaViewportExtensions/PCGDeltaViewportExtension.h"
 
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGGraph.h"
 #include "Graph/DataOverride/PCGDataOverride.h"
 #include "Graph/PCGSourceDataContainer.h"
 
 FPCGDeltaCollection* PCG::DeltaViewportExtension::Helpers::GetMutableCollection(const FPCGDeltaViewportContext& Context)
 {
-	UPCGComponent* PCGComponent = Context.ActivePCGComponent.Get();
+	UPCGComponentBase* PCGComponent = Context.ActivePCGComponent.Get();
 	if (!PCGComponent)
 	{
 		return nullptr;
@@ -27,7 +27,7 @@ FPCGDeltaCollection* PCG::DeltaViewportExtension::Helpers::GetMutableCollection(
 }
 
 // @todo_pcg: DataContainer can be derived from PCGComponent->GetExecutionState().GetSourceDataContainer()
-void PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(UPCGComponent* PCGComponent, FPCGSourceDataContainer* DataContainer)
+void PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(UPCGComponentBase* PCGComponent, FPCGSourceDataContainer* DataContainer)
 {
 	if (DataContainer)
 	{

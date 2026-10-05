@@ -2027,10 +2027,10 @@ void UPCGSubsystem::CleanupAllPCGComponents(bool bPurge) const
 
 	for (IPCGGraphExecutionSource* ExecutionSource : TrackingManager->GetAllRegisteredExecutionSources())
 	{
-		UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource);
+		UPCGComponentBase* Component = Cast<UPCGComponentBase>(ExecutionSource);
 		if (Component && bPurge)
 		{
-			Component->CleanupLocalDeleteAllGeneratedObjects({});
+			Component->CleanupAndPurgeUnlinkedResources({});
 		}
 		else
 		{
@@ -2065,7 +2065,7 @@ void UPCGSubsystem::ClearLinkForAllPCGComponents(const FPCGMoveResourceParams& I
 {
 	for (IPCGGraphExecutionSource* ExecutionSource : TrackingManager->GetAllRegisteredExecutionSources())
 	{
-		if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
+		if (UPCGComponentBase* Component = Cast<UPCGComponentBase>(ExecutionSource))
 		{
 			Component->ClearPCGLink(InParams);
 		}

@@ -360,7 +360,7 @@ void SPCGManualEditPanel::OnListSelectionChanged(TSharedPtr<FPCGManualEditNodeEn
 	// persists and attaches to the newly selected node's data.
 	if (GUnrealEd)
 	{
-		if (TSharedPtr<FComponentVisualizer> Visualizer = GUnrealEd->FindComponentVisualizer(UPCGComponent::StaticClass()->GetFName()))
+		if (TSharedPtr<FComponentVisualizer> Visualizer = GUnrealEd->FindComponentVisualizer(UPCGComponentBase::StaticClass()->GetFName()))
 		{
 			if (FPCGComponentVisualizer* PCGVisualizer = static_cast<FPCGComponentVisualizer*>(Visualizer.Get()))
 			{
@@ -571,7 +571,7 @@ void SPCGManualEditPanel::SelectNode(const UPCGNode* InNode)
 	}
 }
 
-void SPCGManualEditPanel::SetDeltaContext(UPCGComponent* InComponent, const FPCGSourceDataStorageKey& InStorageKey)
+void SPCGManualEditPanel::SetDeltaContext(UPCGComponentBase* InComponent, const FPCGSourceDataStorageKey& InStorageKey)
 {
 	ActivePCGComponent = InComponent;
 	ActiveStorageKey = InStorageKey;

@@ -312,7 +312,7 @@ TSharedRef<SWidget> SPCGEditorGraphNode::CreateManualEditButton() const
 
 		const UPCGEditorGraph* PCGEditorGraph = Cast<UPCGEditorGraph>(PCGEditorGraphNode->GetGraph());
 		const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph ? PCGEditorGraph->GetEditor().Pin() : nullptr;
-		if (!PCGEditor.IsValid() || !Cast<UPCGComponent>(PCGEditor->GetPCGSourceBeingInspected()))
+		if (!PCGEditor.IsValid() || !Cast<UPCGComponentBase>(PCGEditor->GetPCGSourceBeingInspected()))
 		{
 			return EVisibility::Collapsed;
 		}

@@ -71,6 +71,10 @@ public:
 	PCG_API static void SetUserFunctionExecutionAllowed(bool bAllowed);
 	/** Returns whether user function execution is allowed. */
 	PCG_API static bool IsUserFunctionExecutionAllowed();
+
+	/** Selects PCG Volume Lite for editor factory placement. Existing volumes retain their component class. */
+	PCG_API static void SetUsePCGVolumeLite(bool bEnabled);
+	PCG_API static bool ShouldUsePCGVolumeLite();
 #endif
 
 	PCG_API static FPCGModule& GetPCGModuleChecked();
@@ -159,5 +163,6 @@ private:
 	bool bIsCPUOnlyExecution = false;
 	bool bIsEditorOnlyGeneration = false;
 	bool bUserFunctionExecutionAllowed = true;
+	bool bUsePCGVolumeLite = false;
 #endif // WITH_EDITOR
 };

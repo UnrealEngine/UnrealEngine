@@ -33,7 +33,6 @@ public:
 	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const override;
 	virtual uint32 GetGenerationGridSize() const override;
 	virtual FIntVector GetGenerationGridCoords() const override;
-	virtual bool IsInPreviewMode() const override;
 	virtual void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const override;
 	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const override;
 

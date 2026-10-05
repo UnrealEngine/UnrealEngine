@@ -38,6 +38,7 @@ public:
 	PCG_API virtual FPCGTaskId Cleanup(const FCleanupParams& InCleanupParams) override;
 	PCG_API virtual void ExecutePreGraph(FPCGContext* InContext) override;
 	PCG_API virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
+	PCG_API virtual bool IsInPreviewMode() const override;
 	PCG_API virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override;
 	PCG_API virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override;
 	PCG_API virtual void OnManagedResourceAdded(UPCGManagedResource* InResource) override;
