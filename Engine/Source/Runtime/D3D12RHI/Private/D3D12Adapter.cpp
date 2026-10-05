@@ -1166,6 +1166,24 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device12 is supported.");
 			}
 #endif
+#if D3D12_MAX_DEVICE_INTERFACE >= 13
+			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice13.GetInitReference()))))
+			{
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device13 is supported.");
+			}
+#endif
+#if D3D12_MAX_DEVICE_INTERFACE >= 14
+			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice14.GetInitReference()))))
+			{
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device14 is supported.");
+			}
+#endif
+#if D3D12_MAX_DEVICE_INTERFACE >= 15
+			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice15.GetInitReference()))))
+			{
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device15 is supported.");
+			}
+#endif
 
 #if ENABLE_RESIDENCY_MANAGEMENT
 			// If the OS does not understand D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT (pre-Windows 10 20H1) resources cannot be created evicted. 

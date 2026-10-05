@@ -77,9 +77,9 @@ public class AgilitySDK : ModuleRules
 				);
 			}
 
-			PublicDefinitions.Add("D3D12_MAX_DEVICE_INTERFACE=12");
+			PublicDefinitions.Add("D3D12_MAX_DEVICE_INTERFACE=15");
 			PublicDefinitions.Add("D3D12_MAX_COMMANDLIST_INTERFACE=10");
-			PublicDefinitions.Add("D3D12_MAX_FEATURE_OPTIONS=21");
+			PublicDefinitions.Add("D3D12_MAX_FEATURE_OPTIONS=22");
 			PublicDefinitions.Add("D3D12_SUPPORTS_INFO_QUEUE=1");
 			PublicDefinitions.Add("D3D12_SUPPORTS_DXGI_DEBUG=1");
 			PublicDefinitions.Add("D3D12_SUPPORTS_DEBUG_COMMAND_LIST=1");

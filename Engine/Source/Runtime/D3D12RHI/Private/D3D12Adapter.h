@@ -212,6 +212,15 @@ public:
 #if D3D12_MAX_DEVICE_INTERFACE >= 12
 	FORCEINLINE ID3D12Device12* GetD3DDevice12() { return RootDevice12; }
 #endif
+#if D3D12_MAX_DEVICE_INTERFACE >= 13
+	FORCEINLINE ID3D12Device13* GetD3DDevice13() { return RootDevice13; }
+#endif
+#if D3D12_MAX_DEVICE_INTERFACE >= 14
+	FORCEINLINE ID3D12Device14* GetD3DDevice14() { return RootDevice14; }
+#endif
+#if D3D12_MAX_DEVICE_INTERFACE >= 15
+	FORCEINLINE ID3D12Device15* GetD3DDevice15() { return RootDevice15; }
+#endif
 
 	FORCEINLINE IDXGIFactory2* GetDXGIFactory2() const { return DxgiFactory2; }
 #if DXGI_MAX_FACTORY_INTERFACE >= 3
@@ -593,6 +602,15 @@ protected:
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 12
 	TRefCountPtr<ID3D12Device12> RootDevice12;
+#endif
+#if D3D12_MAX_DEVICE_INTERFACE >= 13
+	TRefCountPtr<ID3D12Device13> RootDevice13;
+#endif
+#if D3D12_MAX_DEVICE_INTERFACE >= 14
+	TRefCountPtr<ID3D12Device14> RootDevice14;
+#endif
+#if D3D12_MAX_DEVICE_INTERFACE >= 15
+	TRefCountPtr<ID3D12Device15> RootDevice15;
 #endif
 
 	TRefCountPtr<IDXGIFactory2> DxgiFactory2;
