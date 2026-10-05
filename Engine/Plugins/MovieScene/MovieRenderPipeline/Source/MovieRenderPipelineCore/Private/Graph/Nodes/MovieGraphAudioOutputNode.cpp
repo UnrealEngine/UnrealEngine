@@ -193,6 +193,13 @@ void UMovieGraphAudioOutputNode::GenerateFinalAudioData(TArray<FFinalAudioData>&
 		// skip them. This avoids us generating extra output futures for previous shots when we render a new shot.
 		AlreadyWrittenSegments.Add(Segment.Id);
 
+		// A submix that never rendered during the shot produces an empty segment. There is nothing to write for it, and
+		// appending zero samples to the output buffer is not supported.
+		if (Segment.SegmentData.IsEmpty())
+		{
+			continue;
+		}
+
 		// Look to see if we already have a output file to append this to.
 		FFinalAudioData* OutputSegment = nullptr;
 		for (int32 Index = 0; Index < OutFinalAudioData.Num(); Index++)
