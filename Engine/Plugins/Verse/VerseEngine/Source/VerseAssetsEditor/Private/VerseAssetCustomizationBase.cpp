@@ -16,11 +16,10 @@
 #include "PropertyEditorClipboard.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
+#include "VerseAssetEditorUtils.h"
 #include "Widgets/Text/STextBlock.h"
-#include "UObject/OverridableManager.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/SoftObjectPath.h"
-#include "UObject/UObjectHash.h"
 
 #define LOCTEXT_NAMESPACE "VerseAssetCustomizationBase"
 
@@ -131,40 +130,6 @@ namespace VerseAssetCustomizationBasePrivate
 		}
 	}
 
-	static bool TryParsePickedAsset(const FAssetData& AssetData,
-									const TArray<TObjectKey<UClass>>& VerseAssetBaseClasses,
-									const TMap<FString, TObjectKey<UClass>>& AssetPathToVerseClassMap,
-									UClass*& OutVerseAssetPtrClass)
-	{
-		// We need to check the class of the selected asset and all its base classes against the accepted Verse types
-		const TObjectKey<UClass>* FoundAssetClass = AssetPathToVerseClassMap.Find(AssetData.GetSoftObjectPath().ToString());
-
-		// If there's a subclass of our asset type which matches the selected AssetData's path create an instance of that subclass
-		// Otherwise check for our base class types
-		OutVerseAssetPtrClass = nullptr;
-		if (FoundAssetClass)
-		{
-			OutVerseAssetPtrClass = FoundAssetClass->ResolveObjectPtr();
-		}
-		else
-		{
-			for (const TObjectKey<UClass>& ClassKey : VerseAssetBaseClasses)
-			{
-				if (UClass* VerseAssetBaseClass = ClassKey.ResolveObjectPtr())
-				{
-					verse::asset* AssetClassCDO = VerseAssetBaseClass->GetDefaultObject<verse::asset>();
-					if (AssetClassCDO->IsAssetDataSupported(AssetData))
-					{
-						OutVerseAssetPtrClass = VerseAssetBaseClass;
-						break;
-					}
-				}
-			}
-		}
-
-		return OutVerseAssetPtrClass != nullptr;
-	}
-
 	static FSoftObjectPath ConvertFilePathToAssetPath(const FString& FilePath)
 	{
 		FString PackagePath;
@@ -252,18 +217,6 @@ namespace VerseAssetCustomizationBasePrivate
 	}
 } // namespace VerseAssetCustomizationBasePrivate
 
-void VerseAssetCustomizationUtils::ExpandVerseAssetBaseClasses(const TArray<TObjectKey<UClass>>& BaseClasses, TArray<UClass*>& OutAllClasses)
-{
-	for (const TObjectKey<UClass>& ClassKey : BaseClasses)
-	{
-		if (UClass* BaseClass = ClassKey.ResolveObjectPtr())
-		{
-			GetDerivedClasses(BaseClass, OutAllClasses);
-			OutAllClasses.Add(BaseClass);
-		}
-	}
-}
-
 void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
 	PropertyHandle = InPropertyHandle;
@@ -291,50 +244,21 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 	VerseAssetBaseClasses.Reset();
 	GetSupportedVerseAssetClasses(ObjectProperty, RawData, VerseAssetBaseClasses, VerseAssetClasses);
 
-	TSet<TObjectKey<const UClass>> NativeAssetClasses;
-	NativeAssetClasses.Reserve(VerseAssetClasses.Num());
-
 	// One representative verse asset class per native asset class, consulted by the picker filter below.
 	// Verse types sharing a native class must implement identical IsAssetDataSupported checks (e.g. sound and sound_wave), since the representative is order-dependent.
+	TSet<TObjectKey<const UClass>> NativeAssetClasses;
+	NativeAssetClasses.Reserve(VerseAssetClasses.Num());
 	TArray<TObjectKey<const UClass>> FilterVerseAssetClasses;
-
-	// Build a mapping between all subclasses of our asset base class and their owned asset path
-	// TODO: Replace with a verse side util that takes an asset path and returns a verse type if possible
-	AssetPathToVerseClassMap.Reset();
-
 	for (UClass* VerseAssetClass : VerseAssetClasses)
 	{
-		verse::asset* AssetClassCDO = VerseAssetClass->GetDefaultObject<verse::asset>();
-
-		// Even if we don't find an asset for this subclass we should store it for filtering against native classes
 		bool bNativeClassAlreadyInSet = false;
-
-		const UClass* NativeAssetClass = AssetClassCDO->GetAssetClass();
-		NativeAssetClasses.Add(NativeAssetClass, &bNativeClassAlreadyInSet);
-
+		NativeAssetClasses.Add(VerseAssetClass->GetDefaultObject<verse::asset>()->GetAssetClass(), &bNativeClassAlreadyInSet);
 		if (!bNativeClassAlreadyInSet)
 		{
 			FilterVerseAssetClasses.Add(VerseAssetClass);
 		}
-
-		FString AssetPath;
-		// Workaround for current material behavior not syncing MaterialPath with the lower level verse::asset::AssetForEditor at time of init
-		if (verse::material* MaterialClassCDO = Cast<verse::material>(AssetClassCDO))
-		{
-			AssetPath = VerseStringToFString(MaterialClassCDO->MaterialPath.Get());
-		}
-		else
-		{
-			AssetPath = AssetClassCDO->GetSoftObjectPtr().ToString();
-		}
-
-		if (AssetPath.IsEmpty())
-		{
-			continue;
-		}
-
-		AssetPathToVerseClassMap.Add(AssetPath, VerseAssetClass);
 	}
+	AssetPathToVerseClassMap = UE::VerseAssetsEditor::MakeAssetPathToVerseClassMap(VerseAssetClasses);
 
 	for (int32 Index = 0; Index < RawData.Num(); Index++)
 	{
@@ -408,8 +332,7 @@ bool FVerseAssetCustomizationBase::TryApplyAsset(const FAssetData& AssetData, co
 		return false;
 	}
 
-	UClass* VerseAssetPtrClass = nullptr;
-	if (VerseAssetCustomizationBasePrivate::TryParsePickedAsset(AssetData, VerseAssetBaseClasses, AssetPathToVerseClassMap, VerseAssetPtrClass))
+	if (const UClass* VerseAssetPtrClass = UE::VerseAssetsEditor::FindVerseAssetClass(AssetData, VerseAssetBaseClasses, AssetPathToVerseClassMap))
 	{
 		FScopedTransaction Transaction(TransactionText);
 		SetValueAsNewVerseAsset(PropertyHandle.ToSharedRef(), VerseAssetPtrClass, AssetData);
@@ -436,24 +359,8 @@ void FVerseAssetCustomizationBase::SetValueAsNewVerseAsset(
 		UObject* Outer = const_cast<UObject*>(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(OuterObject));
 		Outer = Outer ? Outer : OuterObject;
 
-		// Allocates a fresh verse::asset wrapper per property target so the picker and Paste paths produce
-		// locally-outered subobjects rather than cross-prefab references.
-		verse::asset* Asset = NewObject<verse::asset>(Outer, VerseAssetPtrClass, NAME_None, Outer->GetMaskedFlags(RF_PropagateToSubObjects));
-
-		InitializeNewVerseAsset(AssetData, Asset);
-
-		// Always populate the asset path on the new wrapper. We previously skipped this when FoundAssetClass
-		// was non-null, on the assumption that the matched verse subclass CDO would already carry the path.
-		// That is not true for verse::material - see the MaterialPath workaround in CustomizeHeader; MaterialPath
-		// does not sync with the lower-level verse::asset::AssetPathName at init, so a freshly NewObject'd
-		// subclass instance has an empty AssetPathName and the property would otherwise commit a wrapper that
-		// the editor renders as None.
-		Asset->SetFromAsset(AssetData);
-
-		if (FOverridableManager::Get().IsEnabled(Asset))
-		{
-			FOverridableManager::Get().OverrideAllObjectProperties(Asset);
-		}
+		const UVerseAssetPtr* Asset = UE::VerseAssetsEditor::NewVerseAsset(Outer, VerseAssetPtrClass, AssetData,
+			[this, &AssetData](UVerseAssetPtr& NewAsset) { InitializeNewVerseAsset(AssetData, CastChecked<verse::asset>(&NewAsset)); });
 		PerObjectValues.Push(Asset->GetPathName());
 	}
 
@@ -506,10 +413,9 @@ bool FVerseAssetCustomizationBase::TryResolveClipboardAsset(FAssetData& OutAsset
 		|| IAssetRegistry::GetChecked().IsLoadingAssets())
 	{
 		FAssetData AssetData;
-		UClass* VerseAssetPtrClass = nullptr;
 		bCachedClipboardCanPaste =
 			VerseAssetCustomizationBasePrivate::TryExtractAssetData(ClipText, AssetData)
-			&& VerseAssetCustomizationBasePrivate::TryParsePickedAsset(AssetData, VerseAssetBaseClasses, AssetPathToVerseClassMap, VerseAssetPtrClass);
+			&& UE::VerseAssetsEditor::FindVerseAssetClass(AssetData, VerseAssetBaseClasses, AssetPathToVerseClassMap);
 
 		CachedClipboardAssetData = MoveTemp(AssetData);
 		CachedClipboardText = MoveTemp(ClipText);

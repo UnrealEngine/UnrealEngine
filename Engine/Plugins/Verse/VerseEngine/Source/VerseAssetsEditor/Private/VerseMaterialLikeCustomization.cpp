@@ -13,6 +13,7 @@
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
+#include "VerseAssetEditorUtils.h"
 #include "VerseLogging.h"
 
 namespace VerseMaterialLikeCustomizationsPrivate
@@ -70,7 +71,7 @@ void FVerseMaterialLikeCustomization::GetSupportedVerseAssetClasses(
 	if (bIsVerseAsset)
 	{
 		OutBaseClasses.Add(ObjectProperty->PropertyClass);
-		VerseAssetCustomizationUtils::ExpandVerseAssetBaseClasses(OutBaseClasses, OutAllClasses);
+		UE::VerseAssetsEditor::ExpandVerseAssetBaseClasses(OutBaseClasses, OutAllClasses);
 		return;
 	}
 
@@ -127,7 +128,7 @@ void FVerseMaterialLikeCustomization::GetSupportedVerseAssetClasses(
 		OutBaseClasses.Add(VerseAssetUClass);
 	}
 
-	VerseAssetCustomizationUtils::ExpandVerseAssetBaseClasses(OutBaseClasses, OutAllClasses);
+	UE::VerseAssetsEditor::ExpandVerseAssetBaseClasses(OutBaseClasses, OutAllClasses);
 }
 
 void FVerseMaterialLikeCustomization::InitializeNewVerseAsset(const FAssetData& AssetData, verse::asset* NewVerseAsset) const

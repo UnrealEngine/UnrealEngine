@@ -62,9 +62,3 @@ private:
 	mutable bool bCachedClipboardCanPaste = false;
 	mutable bool bHasCachedClipboardResult = false;
 };
-
-namespace VerseAssetCustomizationUtils
-{
-	/** Expands accepted base classes into themselves plus every subclass, which is the set the picker filters against. */
-	void ExpandVerseAssetBaseClasses(const TArray<TObjectKey<UClass>>& BaseClasses, TArray<UClass*>& OutAllClasses);
-}

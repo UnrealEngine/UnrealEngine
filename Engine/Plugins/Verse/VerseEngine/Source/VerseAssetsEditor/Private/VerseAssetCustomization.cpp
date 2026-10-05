@@ -2,9 +2,9 @@
 
 #include "VerseAssetCustomization.h"
 
-#include "Assets/AssetTypes.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
+#include "VerseAssetEditorUtils.h"
 
 TSharedRef<IPropertyTypeCustomization> FVerseAssetCustomization::MakeInstance()
 {
@@ -20,12 +20,6 @@ void FVerseAssetCustomization::GetSupportedVerseAssetClasses(
 	OutBaseClasses.Reset();
 	OutAllClasses.Reset();
 
-	UClass* VerseAssetBaseClass = ObjectProperty->PropertyClass;
-	if (verse::asset::StaticClass()->IsChildOf(VerseAssetBaseClass))
-	{
-		VerseAssetBaseClass = verse::asset::StaticClass();
-	}
-
-	OutBaseClasses.Add(VerseAssetBaseClass);
-	VerseAssetCustomizationUtils::ExpandVerseAssetBaseClasses(OutBaseClasses, OutAllClasses);
+	OutBaseClasses.Add(UE::VerseAssetsEditor::GetVerseAssetBaseClass(ObjectProperty->PropertyClass));
+	UE::VerseAssetsEditor::ExpandVerseAssetBaseClasses(OutBaseClasses, OutAllClasses);
 }
