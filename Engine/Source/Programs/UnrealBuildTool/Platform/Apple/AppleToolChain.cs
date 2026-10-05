@@ -1140,7 +1140,7 @@ namespace UnrealBuildTool
 					};
 
 					// if first pass succeeded, return 0, otherwise return whatever the exit code is
-					int ExitCode = Utils.RunLocalProcess(LocalProcess);
+					int ExitCode = Utils.RunLocalProcess(LocalProcess, bProvideEmptyStandardInput: true);
 					if (ExitCode == 0 || Pass > 0)
 					{
 						return ExitCode;
