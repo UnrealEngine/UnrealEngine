@@ -11,6 +11,36 @@
 
 namespace UE::CoreUObject::Private
 {
+	// ThrowScriptException logs every exception to LogScript regardless of capture; the tests raise them on purpose.
+	struct FScopedSilenceLogScript
+	{
+		// Without logging compiled in, LogScript has no SetVerbosity and there is nothing to silence.
+#if !NO_LOGGING
+		FScopedSilenceLogScript()
+			: PreviousVerbosity(UE_GET_LOG_VERBOSITY(LogScript))
+		{
+			LogScript.SetVerbosity(ELogVerbosity::NoLogging);
+		}
+
+		~FScopedSilenceLogScript()
+		{
+			LogScript.SetVerbosity(PreviousVerbosity);
+		}
+#else
+		// User-provided so the local variable isn't flagged as unused.
+		FScopedSilenceLogScript() {}
+		~FScopedSilenceLogScript() {}
+#endif
+
+		FScopedSilenceLogScript(const FScopedSilenceLogScript&) = delete;
+		FScopedSilenceLogScript& operator=(const FScopedSilenceLogScript&) = delete;
+
+#if !NO_LOGGING
+	private:
+		ELogVerbosity::Type PreviousVerbosity;
+#endif
+	};
+
 	// Throws from the top script frame. Call within CallWithinScriptContext.
 	static void ThrowScriptException(EBlueprintExceptionType::Type ExceptionType, const FString& Message)
 	{
@@ -25,6 +55,8 @@ namespace UE::CoreUObject::Private
 TEST_CASE("UE::CoreUObject::FScopedScriptExceptionCapture", "[CoreUObject][Blueprint]")
 {
 	using namespace UE::CoreUObject::Private;
+
+	FScopedSilenceLogScript SilenceLogScript;
 
 	SECTION("Captures nothing when no exception is raised")
 	{
