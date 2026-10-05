@@ -303,7 +303,9 @@ TArray<IAssetEditorInstance*> UAssetEditorSubsystem::FindEditorsForAssetAndSubOb
 
 			if (bEditsAssetOrSubObject)
 			{
-				EditorInstances.Add(Pair.Value);
+				// A toolkit is registered once per object it edits, so one editing both the asset and an
+				// object inside it is listed several times for that asset.
+				EditorInstances.AddUnique(Pair.Value);
 			}
 		}
 	}
