@@ -4,8 +4,23 @@
 #include "MoveLibrary/RollbackBlackboard.h"
 #include "MoverTypes.h"
 #include "GenericPlatform/GenericPlatformMath.h"
+#include "HAL/CriticalSection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RollbackBlackboard)
+
+namespace
+{
+	// Hotfix (5.8.4): use a bank of FCriticalSections for blackboards to share, so we avoid changing class layout
+	// Stripe by UniqueID (GUObjectArray InternalIndex) so concurrent predictors on
+	// different blackboards don't share one global mutex.
+	constexpr uint32 StripeCount = 8;
+	FCriticalSection Stripes[StripeCount];
+
+	FCriticalSection& GetStripeLock(const URollbackBlackboard& Blackboard)
+	{
+		return Stripes[Blackboard.GetUniqueID() % StripeCount];
+	}
+}
 
 
 uint32 URollbackBlackboard::BlackboardEntryBase::ComputeBufferSize(EBlackboardSizingPolicy SizingPolicy, uint32 FixedBufferSize)
@@ -212,18 +227,30 @@ void URollbackBlackboard::EndRollback()
 void URollbackBlackboard::BeginPredictionFrame(const FMoverTimeStep& PendingTimeStep)
 {
 	check(BufferFlags & ERollbackBufferFlags::Prediction);
-	check(!bIsPredictionInProgress || InPredictionThreadId == FPlatformTLS::GetCurrentThreadId());
-	
-	if (!bIsPredictionInProgress)
+
+	const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+
+	// Extra frames in the same session already hold the stripe lock. Skip Lock so
+	// EndPrediction's single Unlock matches the first Begin.
+	if (bIsPredictionInProgress && InPredictionThreadId == ThreadId)
 	{
-		bIsPredictionInProgress = true;
-		InPredictionThreadId = FPlatformTLS::GetCurrentThreadId();
+		return;
 	}
+
+	GetStripeLock(*this).Lock();
+	bIsPredictionInProgress = true;
+	InPredictionThreadId = ThreadId;
 }
 
 void URollbackBlackboard::EndPrediction()
 {
-	check(((BufferFlags & ERollbackBufferFlags::Prediction) == ERollbackBufferFlags::Prediction) && bIsPredictionInProgress && IsInPredictionThread());
+	if (!ensureMsgf((BufferFlags & ERollbackBufferFlags::Prediction) == ERollbackBufferFlags::Prediction
+		&& bIsPredictionInProgress
+		&& IsInPredictionThread(),
+		TEXT("EndPrediction without an owned prediction session; ignoring to avoid unlocking an unowned stripe lock.")))
+	{
+		return;
+	}
 
 	bIsPredictionInProgress = false;
 	InPredictionThreadId = 0;
@@ -232,6 +259,8 @@ void URollbackBlackboard::EndPrediction()
 	{
 		KVP.Value->InvalidatePredictiveState();
 	}
+
+	GetStripeLock(*this).Unlock();
 }
 
 bool URollbackBlackboard::IsInSimulationThread() const

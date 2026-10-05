@@ -29,6 +29,7 @@
 #include "Misc/TransactionObjectEvent.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "MotionWarpingComponent.h"
 #include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
@@ -2342,11 +2343,15 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetFutureTrajectory(float FutureS
 
 TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPredictTrajectoryParams PredictionParams)
 {
-	if (Simulation)
+	// Hotfix (5.8.4): pinning to ensure that prediction queries from worker threads don't have objects GC'd
+	TStrongObjectPtr<UMoverSimulation> PinnedSimulation(Simulation);
+	TStrongObjectPtr<URollbackBlackboard> PinnedRollbackBlackboard(PinnedSimulation ? PinnedSimulation->RollbackBlackboard : nullptr);
+
+	if (PinnedSimulation && PinnedRollbackBlackboard)
 	{
 		FMoverSimContext SimContext;
-		SimContext.Simulation = Simulation;
-		SimContext.Blackboard = Simulation->GetRollbackBlackboardPredictionWrapper();
+		SimContext.Simulation = PinnedSimulation.Get();
+		SimContext.Blackboard = PinnedSimulation->GetRollbackBlackboardPredictionWrapper();
 		SimContext.SimulationOwner = this;
 
 		FMoverTickStartData StepState;
@@ -2393,8 +2398,13 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 		if (const UBaseMovementMode* CurrentMovementMode = GetMovementMode())
 		{
+			TStrongObjectPtr<UBaseMovementMode> PinnedMovementMode(const_cast<UBaseMovementMode*>(CurrentMovementMode));
+
 			if (FMoverDefaultSyncState* StepSyncState = StepState.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
 			{
+				// Claim the prediction session before mutating gravity so multiple callers cannot step on each other's gravity
+				PinnedRollbackBlackboard->BeginPredictionFrame(FutureTimeStep);
+
 				const bool bOrigHasGravityOverride = bHasGravityOverride;
 				const FVector OrigGravityAccelOverride = GravityAccelOverride;
 
@@ -2412,7 +2422,7 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 				for (int32 i = 0; i < PredictionParams.NumPredictionSamples; ++i)
 				{
-					Simulation->RollbackBlackboard->BeginPredictionFrame(FutureTimeStep);
+					PinnedRollbackBlackboard->BeginPredictionFrame(FutureTimeStep);
 
 					// If no further inputs are specified, the previous input cmd will continue to be used
 					if (i < PredictionParams.OptionalInputCmds.Num())
@@ -2438,7 +2448,7 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 					// Generate next move from current step state
 					FProposedMove StepMove;
-					CurrentMovementMode->GenerateMove(SimContext, StepState, FutureTimeStep, StepMove);
+					PinnedMovementMode->GenerateMove(SimContext, StepState, FutureTimeStep, StepMove);
 
 					// Advance state based on move
 					StepSyncState->SetTransforms_WorldSpace(StepSyncState->GetLocation_WorldSpace() + (StepMove.LinearVelocity * PredictionParams.SecondsPerSample),
@@ -2472,7 +2482,7 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 					SetGravityOverride(bOrigHasGravityOverride, OrigGravityAccelOverride);
 				}
 
-				Simulation->RollbackBlackboard->EndPrediction();
+				PinnedRollbackBlackboard->EndPrediction();
 
 				return OutSamples;
 			}
