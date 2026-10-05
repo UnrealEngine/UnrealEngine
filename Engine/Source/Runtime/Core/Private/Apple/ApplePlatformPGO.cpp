@@ -40,7 +40,7 @@ static void PGO_ResetCounters()
 	__llvm_profile_reset_counters();
 }
 
-void PGO_WriteFile()
+CORE_API void PGO_WriteFile()
 {
 	static const FString OutputDirectory = PGO_GetOutputDirectory();
 	FString OutputFileName = FPaths::Combine(OutputDirectory, FString::Printf(TEXT("%" UINT64_FMT ".profraw"), ++PGOFileCounter));

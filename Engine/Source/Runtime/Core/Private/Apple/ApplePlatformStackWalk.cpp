@@ -378,6 +378,14 @@ bool GThreadCallStackInUse = false;
 
 static void RaiseSIGUSR2ForThreadAndWait(uint32 ThreadId)
 {
+	// Without a handler, SIGUSR2 terminates the process.
+	struct sigaction CurrentAction;
+	if (sigaction(SIGUSR2, nullptr, &CurrentAction) != 0 || CurrentAction.sa_handler == SIG_DFL || CurrentAction.sa_handler == SIG_IGN)
+	{
+		GThreadCallStackInUse = false;
+		return;
+	}
+
 	if (pthread_kill(pthread_from_mach_thread_np(ThreadId), SIGUSR2) == 0)
 	{
 		float MaxWaitTime   = CVarApplePlatformThreadCallStackMaxWait.AsVariable()->GetFloat();

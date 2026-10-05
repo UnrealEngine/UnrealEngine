@@ -288,18 +288,31 @@ void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 		GIsGuarded = 0;
 	}
 
+#if ENABLE_PGO_PROFILE
+	if (GGuardedMainErrorLevel == 0 && !GIsCriticalError)
+	{
+		extern CORE_API void PGO_WriteFile();
+		PGO_WriteFile();
+	}
+#endif
+
 	FEngineLoop::AppExit();
 
+#if ENABLE_PGO_PROFILE
+	// LLVM's atexit writer would overwrite the profile with counters reset by PGO_WriteFile.
+	_Exit(GGuardedMainErrorLevel);
+#else
 	if (GGuardedMainErrorLevel == 0)
 	{
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [NSApp terminate: nil];
-        });
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[NSApp terminate: nil];
+		});
 	}
 	else
 	{
 		_Exit(GGuardedMainErrorLevel);
 	}
+#endif
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)Notification
