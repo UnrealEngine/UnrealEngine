@@ -44,6 +44,7 @@ namespace EngineAnalyticsProperties
 		const TAnalyticsProperty<bool> WasShutdown;
 		const TAnalyticsProperty<bool> IsCrashing;
 		const TAnalyticsProperty<bool> IsGpuCrash;
+		const TAnalyticsProperty<bool> IsDeliberateCrash;
 		const TAnalyticsProperty<bool> IsVanilla;
 		const TAnalyticsProperty<bool> IsLowDriveSpace;
 		const TAnalyticsProperty<bool> WasDebuggerIgnored;
@@ -68,6 +69,7 @@ namespace EngineAnalyticsProperties
 			, WasShutdown(TEXT("WasShutdown"))
 			, IsCrashing(TEXT("IsCrash"))
 			, IsGpuCrash(TEXT("GPUCrash"))
+			, IsDeliberateCrash(TEXT("IsDeliberateCrash"))
 			, IsVanilla(TEXT("IsVanilla"))
 			, IsLowDriveSpace(TEXT("IsLowDriveSpace"))
 			, WasDebuggerIgnored(TEXT("WasDebuggerIgnored"))
@@ -238,6 +240,7 @@ FEngineAnalyticsSessionSummary::FEngineAnalyticsSessionSummary(TSharedPtr<IAnaly
 	EngineAnalyticsProperties::FProperties::Get().WasShutdown.Set(GetStore(), false);
 	EngineAnalyticsProperties::FProperties::Get().IsCrashing.Set(GetStore(), false);
 	EngineAnalyticsProperties::FProperties::Get().IsGpuCrash.Set(GetStore(), false);
+	EngineAnalyticsProperties::FProperties::Get().IsDeliberateCrash.Set(GetStore(), false);
 	EngineAnalyticsProperties::FProperties::Get().IsUserLoggingOut.Set(GetStore(), false);
 	EngineAnalyticsProperties::FProperties::Get().IsVanilla.Set(GetStore(), GEngine && GEngine->IsVanillaProduct());
 	EngineAnalyticsProperties::FProperties::Get().IsLowDriveSpace.Set(GetStore(), false);
@@ -312,6 +315,8 @@ void FEngineAnalyticsSessionSummary::OnCrashing()
 {
 	EngineAnalyticsProperties::FProperties::Get().IsCrashing.Set(GetStore(), true);
 	EngineAnalyticsProperties::FProperties::Get().IsGpuCrash.Set(GetStore(), GIsGPUCrashed);
+	EngineAnalyticsProperties::FProperties::Get().IsDeliberateCrash.Set(GetStore(), FGenericCrashContext::GetCrashTrigger() == ECrashTrigger::Deliberate);
+
 	EngineAnalyticsProperties::FProperties::Get().ShutdownType.Set(GetStore(), (int32)EAnalyticsSessionShutdownType::Crashed);
 
 	// Flush the store if possible but don't wait forever to avoid deadlocking if the crash affects the store ability to complete its background task.

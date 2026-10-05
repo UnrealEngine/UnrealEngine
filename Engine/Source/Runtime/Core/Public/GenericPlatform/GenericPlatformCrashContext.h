@@ -126,8 +126,10 @@ enum class ECrashContextType
 /** In development mode we can cause crashes in order to test reporting systems. */
 enum class ECrashTrigger
 {
-	Debug = -1,
-	Normal = 0
+	Deliberate = -1,
+	Normal = 0,
+
+	Debug = Deliberate // Kept for backward compatibility
 };
 
 /**
@@ -810,6 +812,11 @@ public:
 	 * Sets the type of crash triggered. Used to distinguish crashes caused for debugging purposes.
 	 */
 	CORE_API static void SetCrashTrigger(ECrashTrigger Type);
+
+	/**
+	 * Returns the type of crash triggered, defaulting to ECrashTrigger::Normal when nothing set one.
+	 */
+	CORE_API static ECrashTrigger GetCrashTrigger();
 
 protected:
 	/**
