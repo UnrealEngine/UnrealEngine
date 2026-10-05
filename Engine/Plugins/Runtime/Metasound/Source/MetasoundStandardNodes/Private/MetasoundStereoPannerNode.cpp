@@ -24,7 +24,7 @@ namespace Metasound
 	namespace StereoPannerVertexNames
 	{
 		METASOUND_PARAM(InputAudio, "In", "The input audio to pan.")
-		METASOUND_PARAM(InputPanAmount, "Pan Amount", "The amount of pan. -1.0 is full left, 1.0 is full right.")
+		METASOUND_PARAM(InputPanAmount, "Pan Amount", "The amount of pan. -1.0 is full left, 1.0 is full right.", NumericUI::Range(-1.0, 1.0))
 		METASOUND_PARAM(InputPanningLaw, "Panning Law", "Which panning law should be used for the stereo panner.")
 		METASOUND_PARAM(OutputAudioLeft, "Out Left", "Left channel audio output.")
 		METASOUND_PARAM(OutputAudioRight, "Out Right", "Right channel audio output.")

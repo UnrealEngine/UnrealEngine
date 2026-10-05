@@ -23,10 +23,10 @@ namespace Metasound
 	namespace ADEnvelopeVertexNames
 	{
 		METASOUND_PARAM(InputTrigger, "Trigger", "Trigger to start the attack phase of the envelope generator.");
-		METASOUND_PARAM(InputAttackTime, "Attack Time", "Attack time of the envelope.");
-		METASOUND_PARAM(InputDecayTime, "Decay Time", "Decay time of the envelope.");
-		METASOUND_PARAM(InputAttackCurve, "Attack Curve", "The exponential curve factor of the attack. 1.0 = linear growth, < 1.0 logorithmic growth, > 1.0 exponential growth.");
-		METASOUND_PARAM(InputDecayCurve, "Decay Curve", "The exponential curve factor of the decay. 1.0 = linear decay, < 1.0 exponential decay, > 1.0 logarithmic decay.");
+		METASOUND_PARAM(InputAttackTime, "Attack Time", "Attack time of the envelope.", NumericUI::DurationSeconds(0.0, 5.0, ENumericScale::Power, 2.0));
+		METASOUND_PARAM(InputDecayTime, "Decay Time", "Decay time of the envelope.", NumericUI::DurationSeconds(0.0, 5.0, ENumericScale::Power, 2.0));
+		METASOUND_PARAM(InputAttackCurve, "Attack Curve", "The exponential curve factor of the attack. 1.0 = linear growth, < 1.0 logorithmic growth, > 1.0 exponential growth.", NumericUI::Range(0.1, 10.0, ENumericUnit::Unspecified, ENumericScale::Logarithmic));
+		METASOUND_PARAM(InputDecayCurve, "Decay Curve", "The exponential curve factor of the decay. 1.0 = linear decay, < 1.0 exponential decay, > 1.0 logarithmic decay.", NumericUI::Range(0.1, 10.0, ENumericUnit::Unspecified, ENumericScale::Logarithmic));
 		METASOUND_PARAM(InputLooping, "Looping", "Set to true to enable looping of the envelope. This will allow the envelope to be an LFO or wave generator.");
 		METASOUND_PARAM(InputHardReset, "Hard Reset", "Set to true to always reset the envelope level to 0 when triggering.");
 

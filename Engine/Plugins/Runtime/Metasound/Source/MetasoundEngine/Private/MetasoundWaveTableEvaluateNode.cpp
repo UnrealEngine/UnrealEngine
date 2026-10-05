@@ -20,7 +20,7 @@ namespace Metasound
 	namespace WaveTableEvaluateNode
 	{
 		METASOUND_PARAM(WaveTableParam, "WaveTable", "The Wavetable to evaluate");
-		METASOUND_PARAM(InputParam, "Input", "[0, 1] the X input with which to evaluate the wavetable");
+		METASOUND_PARAM(InputParam, "Input", "[0, 1] the X input with which to evaluate the wavetable", NumericUI::Ratio(0.0, 1.0));
 		METASOUND_PARAM(OutParam, "Output", "The value of the wavetable at the specified point");
 	}
 	

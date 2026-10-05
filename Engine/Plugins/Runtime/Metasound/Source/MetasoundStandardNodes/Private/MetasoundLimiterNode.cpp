@@ -21,9 +21,9 @@ namespace Metasound
 	namespace LimiterVertexNames
 	{
 		METASOUND_PARAM(InputAudio, "Audio", "Incoming audio signal to compress.");
-		METASOUND_PARAM(InputInGainDb, "Input Gain dB", "Gain to apply to the input before limiting, in decibels. Maximum 100 dB. ");
-		METASOUND_PARAM(InputThresholdDb, "Threshold dB", "Amplitude threshold above which gain will be reduced.");
-		METASOUND_PARAM(InputReleaseTime, "Release Time", "How long it takes for audio below the threshold to return to its original volume level.");
+		METASOUND_PARAM(InputInGainDb, "Input Gain dB", "Gain to apply to the input before limiting, in decibels. Maximum 100 dB. ", NumericUI::Decibels(-60.0, 100.0));
+		METASOUND_PARAM(InputThresholdDb, "Threshold dB", "Amplitude threshold above which gain will be reduced.", NumericUI::Decibels(-60.0, 0.0));
+		METASOUND_PARAM(InputReleaseTime, "Release Time", "How long it takes for audio below the threshold to return to its original volume level.", NumericUI::DurationSeconds(0.0, 5.0, ENumericScale::Power, 2.0));
 		METASOUND_PARAM(InputKneeMode, "Knee", "Whether the limiter uses a hard or soft knee.");
 
 		METASOUND_PARAM(OutputAudio, "Audio", "The output audio signal.");

@@ -34,10 +34,10 @@ namespace Metasound
 	{
 		// inputs
 		METASOUND_PARAM(ParamAudioInput, "In", "Audio to be processed by the filter.");
-		METASOUND_PARAM(ParamCutoffFrequency, "Cutoff Frequency", "Controls cutoff frequency.");
+		METASOUND_PARAM(ParamCutoffFrequency, "Cutoff Frequency", "Controls cutoff frequency.", NumericUI::FrequencyHz(10.0, 20000.0));
 		METASOUND_PARAM(ParamResonance, "Resonance", "Controls filter resonance.");
 		METASOUND_PARAM(ParamBandwidth, "Bandwidth", "Controls bandwidth when applicable to the current filter type.");
-		METASOUND_PARAM(ParamGainDb, "Gain", "Gain applied to the band when in Parametric mode (in decibels).");
+		METASOUND_PARAM(ParamGainDb, "Gain", "Gain applied to the band when in Parametric mode (in decibels).", NumericUI::Decibels(-18.0, 18.0));
 		METASOUND_PARAM(ParamFilterType, "Type", "Filter type.");
 		METASOUND_PARAM(ParamBandStopControl, "Band Stop Control", "Band stop Control (applied to band stop output).");
 
@@ -824,11 +824,12 @@ namespace Metasound
 
 	FVertexInterface FBiquadFilterOperator::DeclareVertexInterface()
 	{
-		static const FDataVertexMetadata GainPinMetaData
+		static const FDataVertexMetadata GainPinMetaData = []()
 		{
-			  METASOUND_GET_PARAM_TT(ParamGainDb) // description
-			, METASOUND_LOCTEXT("Biquad_Filter_DisplayName", "Gain (dB)") // display name
-		};
+			FDataVertexMetadata Metadata = METASOUND_GET_PARAM_METADATA(ParamGainDb);
+			Metadata.DisplayName = METASOUND_LOCTEXT("Biquad_Filter_DisplayName", "Gain (dB)");
+			return Metadata;
+		}();
 
 		static const FVertexInterface Interface(
 			FInputVertexInterface(

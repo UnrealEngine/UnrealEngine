@@ -30,9 +30,9 @@ namespace Metasound
 		METASOUND_PARAM(EnabledPin, "Enabled", "Enable the oscillator.")
 		METASOUND_PARAM(BiPolarPin, "Bi Polar", "If the output is Bi-Polar (-1..1) or Uni-Polar (0..1)")
 		METASOUND_PARAM(FrequencyModPin, "Modulation","Modulation Frequency Input (for doing FM)")
-		METASOUND_PARAM(OscBaseFrequencyPin, "Frequency", "Base Frequency of Oscillator in Hz.")
+		METASOUND_PARAM(OscBaseFrequencyPin, "Frequency", "Base Frequency of Oscillator in Hz.", NumericUI::FrequencyHz(20.0, 20000.0))
 		METASOUND_PARAM(OscPhaseResetPin, "Sync", "Phase Reset")
-		METASOUND_PARAM(PhaseOffsetPin, "Phase Offset", "Phase Offset In Degrees (0..360)")
+		METASOUND_PARAM(PhaseOffsetPin, "Phase Offset", "Phase Offset In Degrees (0..360)", NumericUI::Range(0.0, 360.0, ENumericUnit::Degrees))
 		METASOUND_PARAM(GlideFactorPin, "Glide", "The amount of glide to use when changing frequencies. 0.0 = no glide, 1.0 = lots of glide.")
 		METASOUND_PARAM(AudioOutPin, "Audio", "The output audio")
 		static const FLazyName TypePinName("Type");
@@ -920,13 +920,13 @@ namespace Metasound
 		// Common pins
 		METASOUND_PARAM(WaveshapePin, "Shape", "Waveshape of the LFO")
 		METASOUND_PARAM(LfoOutPin, "Out", "Output of the LFO (blockrate)")
-		METASOUND_PARAM(LfoBaseFrequencyPin, "Frequency", "Frequency of LFO (Hz), clamped at blockrate")
+		METASOUND_PARAM(LfoBaseFrequencyPin, "Frequency", "Frequency of LFO (Hz), clamped at blockrate", NumericUI::FrequencyHz(0.1, 20.0))
 
 		METASOUND_PARAM(MinOutputValuePin, "Min Value", "The minimum output value.")
 		METASOUND_PARAM(MaxOutputValuePin, "Max Value", "The maximum output value.")
 		METASOUND_PARAM(LfoPhaseResetPin, "Sync", "Phase Reset (block rate only)")
-		METASOUND_PARAM(PhaseOffsetPin, "Phase Offset", "Phase Offset In Degrees (0..360)")
-		METASOUND_PARAM(LfoPulseWidthPin, "Pulse Width", "Pulse Width (0..1)")
+		METASOUND_PARAM(PhaseOffsetPin, "Phase Offset", "Phase Offset In Degrees (0..360)", NumericUI::Range(0.0, 360.0, ENumericUnit::Degrees))
+		METASOUND_PARAM(LfoPulseWidthPin, "Pulse Width", "Pulse Width (0..1)", NumericUI::Ratio(0.0, 1.0))
 	}
 
 	static const TArray<FText> LFOKeywords = { METASOUND_LOCTEXT("SineKeyword", "Sine"), METASOUND_LOCTEXT("SquareKeyword", "Square"), METASOUND_LOCTEXT("TriangleKeyword", "Triangle"), METASOUND_LOCTEXT("SawKeyword", "Saw"), METASOUND_LOCTEXT("OscLFOKeyword", "Oscillator"), METASOUND_LOCTEXT("ModulateKeyword", "Modulate")};

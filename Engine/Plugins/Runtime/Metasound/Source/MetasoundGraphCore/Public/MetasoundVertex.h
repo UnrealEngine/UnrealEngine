@@ -8,6 +8,7 @@
 #include "MetasoundDataReference.h"
 #include "MetasoundEnvironment.h"
 #include "MetasoundLiteral.h"
+#include "MetasoundVertexNumericMetadata.h"
 
 #include <type_traits>
 
@@ -147,6 +148,11 @@ namespace Metasound
 		FText Description;
 		FText DisplayName;
 		bool bIsAdvancedDisplay = false;
+
+#if WITH_EDITORONLY_DATA
+		/** Optional numeric input UI hints. Never used to validate or execute a graph. */
+		TOptional<FVertexNumericMetadata> NumericUI;
+#endif // WITH_EDITORONLY_DATA
 
 		METASOUNDGRAPHCORE_API static FDataVertexMetadata EmptyBasic;
 		METASOUNDGRAPHCORE_API static FDataVertexMetadata EmptyAdvanced;

@@ -161,17 +161,17 @@ namespace Metasound
 		METASOUND_PARAM(AudioLeftPin, "Left", "Left channel output audio")
 		METASOUND_PARAM(AudioRightPin, "Right", "Right channel output audio")
 
-		METASOUND_PARAM(BaseFrequencyPin, "Frequency", "Base Frequency of Oscillator in Hz.")
-		METASOUND_PARAM(DetuneVolumePin, "Blend", "Volume in decibels of detuned voices, relative to the primary voice")
+		METASOUND_PARAM(BaseFrequencyPin, "Frequency", "Base Frequency of Oscillator in Hz.", NumericUI::FrequencyHz(20.0, 20000.0))
+		METASOUND_PARAM(DetuneVolumePin, "Blend", "Volume in decibels of detuned voices, relative to the primary voice", NumericUI::Decibels(-60.0, 0.0))
 		METASOUND_PARAM(EnabledPin, "Enabled", "Enable the oscillator.")
 		METASOUND_PARAM(LimitOutputPin, "Limit Output", "Enables an internal limiter to keep output volume in check.")
-		METASOUND_PARAM(EntropyPin, "Entropy", "[0,1] Controls how evenly the voices are distributed in pitch")
+		METASOUND_PARAM(EntropyPin, "Entropy", "[0,1] Controls how evenly the voices are distributed in pitch", NumericUI::Ratio(0.0, 1.0))
 		METASOUND_PARAM(FrequencyModPin, "Modulation","Modulation Frequency Input (for doing FM)")
 		METASOUND_PARAM(GlideFactorPin, "Glide", "The amount of glide to use when changing frequencies. 0.0 = no glide, 1.0 = lots of glide.")
-		METASOUND_PARAM(MaxDetunePin, "Detune", "Max pitch offset of any Oscillators in Semitones, up to four octaves. Only oscillators 2+ are detuned")
+		METASOUND_PARAM(MaxDetunePin, "Detune", "Max pitch offset of any Oscillators in Semitones, up to four octaves. Only oscillators 2+ are detuned", NumericUI::Semitones(-48.0, 48.0))
 		METASOUND_PARAM(NumVoicesPin, "Voices", "[1,16] The number of Oscillators")
 		METASOUND_PARAM(PulseWidthPin, "Pulse Width", "The Width of the square part of the wave. Only used for square waves.")
-		METASOUND_PARAM(StereoWidthPin, "Width", "[0,1] Stereo Width of the oscillators")
+		METASOUND_PARAM(StereoWidthPin, "Width", "[0,1] Stereo Width of the oscillators", NumericUI::Ratio(0.0, 1.0))
 		METASOUND_PARAM(WaveTypePin, "Type", "Shape of the Oscillator")
 	}
 

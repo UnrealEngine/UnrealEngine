@@ -114,7 +114,12 @@ namespace Metasound
 		FDataVertexMetadata CreateVertexMetadata(const FMetasoundFrontendClassVertex& InClassVertex)
 		{
 #if WITH_EDITORONLY_DATA
-			return FDataVertexMetadata{ InClassVertex.Metadata.GetDescription(), InClassVertex.Metadata.GetDisplayName(), InClassVertex.Metadata.bIsAdvancedDisplay };
+			return FDataVertexMetadata{
+				InClassVertex.Metadata.GetDescription(),
+				InClassVertex.Metadata.GetDisplayName(),
+				InClassVertex.Metadata.bIsAdvancedDisplay,
+				InClassVertex.Metadata.NumericUI
+			};
 #else
 			return {};
 #endif

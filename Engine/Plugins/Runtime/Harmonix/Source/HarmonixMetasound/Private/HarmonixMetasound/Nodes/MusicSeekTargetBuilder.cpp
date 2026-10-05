@@ -153,7 +153,7 @@ namespace HarmonixMetasound::Nodes::TimeMsToSeekTarget
 	
 	namespace Inputs
 	{
-		DEFINE_INPUT_METASOUND_PARAM(TimeMs, "Time (Ms)", "Time in Milliseconds");
+		DEFINE_INPUT_METASOUND_PARAM(TimeMs, "Time (Ms)", "Time in Milliseconds", Metasound::NumericUI::Range(0.0, 60000.0, Metasound::ENumericUnit::Milliseconds));
 	}
 
 	namespace Outputs

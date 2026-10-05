@@ -25,8 +25,8 @@ namespace Metasound
 	namespace ITDPannerVertexNames
 	{
 		METASOUND_PARAM(InputAudio, "In", "The input audio to spatialize.")
-		METASOUND_PARAM(InputPanAngle, "Angle", "The sound source angle in degrees. 90 degrees is in front, 0 degrees is to the right, 270 degrees is behind, 180 degrees is to the left.")
-		METASOUND_PARAM(InputDistanceFactor, "Distance Factor", "The normalized distance factor (0.0 to 1.0) to use for ILD (Inter-aural level difference) calculations. 0.0 is near, 1.0 is far. The further away something is the less there is a difference in levels (gain) between the ears.")
+		METASOUND_PARAM(InputPanAngle, "Angle", "The sound source angle in degrees. 90 degrees is in front, 0 degrees is to the right, 270 degrees is behind, 180 degrees is to the left.", NumericUI::Range(0.0, 360.0, ENumericUnit::Degrees))
+		METASOUND_PARAM(InputDistanceFactor, "Distance Factor", "The normalized distance factor (0.0 to 1.0) to use for ILD (Inter-aural level difference) calculations. 0.0 is near, 1.0 is far. The further away something is the less there is a difference in levels (gain) between the ears.", NumericUI::Ratio(0.0, 1.0))
 		METASOUND_PARAM(InputHeadWidth, "Head Width", "The width of the listener head to use for ITD calculations in centimeters.")
 		METASOUND_PARAM(OutputAudioLeft, "Out Left", "Left channel audio output.")
 		METASOUND_PARAM(OutputAudioRight, "Out Right", "Right channel audio output.")

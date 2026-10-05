@@ -35,7 +35,7 @@ namespace HarmonixMetasound::Nodes::MidiClockOffset
 
 	namespace Inputs
 	{
-		DEFINE_INPUT_METASOUND_PARAM(OffsetMs, "Offset (Ms)", "How much to offset the incoming clock by, in Milliseconds");
+		DEFINE_INPUT_METASOUND_PARAM(OffsetMs, "Offset (Ms)", "How much to offset the incoming clock by, in Milliseconds", Metasound::NumericUI::Range(-1000.0, 1000.0, Metasound::ENumericUnit::Milliseconds));
 		DEFINE_INPUT_METASOUND_PARAM(OffsetBars, "Offset (Bars)", "How much to offset the incoming clock by, in Bars");
 		DEFINE_INPUT_METASOUND_PARAM(OffsetBeats, "Offset (Beats)", "How much to offset the incoming clock by, in Beats");
 		DEFINE_METASOUND_PARAM_ALIAS(MidiClock, CommonPinNames::Inputs::MidiClock);

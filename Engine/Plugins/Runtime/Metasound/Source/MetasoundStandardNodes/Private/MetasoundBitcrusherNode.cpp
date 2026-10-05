@@ -22,8 +22,8 @@ namespace Metasound
 	namespace BitcrusherVertexNames
 	{
 		METASOUND_PARAM(InputAudio, "Audio", "Incoming audio signal to bitcrush.");
-		METASOUND_PARAM(InputSampleRate, "Sample Rate", "The sampling frequency to downsample the audio to.");
-		METASOUND_PARAM(InputBitDepth, "Bit Depth", "The bit resolution to reduce the audio to.");
+		METASOUND_PARAM(InputSampleRate, "Sample Rate", "The sampling frequency to downsample the audio to.", NumericUI::FrequencyHz(100.0, 20000.0));
+		METASOUND_PARAM(InputBitDepth, "Bit Depth", "The bit resolution to reduce the audio to.", NumericUI::Range(1.0, 32.0));
 
 		METASOUND_PARAM(OutputAudio, "Audio", "The bitcrushed audio signal.");
 	}

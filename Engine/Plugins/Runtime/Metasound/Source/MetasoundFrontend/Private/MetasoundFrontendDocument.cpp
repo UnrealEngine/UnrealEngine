@@ -966,6 +966,10 @@ FMetasoundFrontendClassInterface FMetasoundFrontendClassInterface::GenerateClass
 			ClassInput.AccessType = CoreVertexAccessTypeToFrontendVertexAccessType(InputVertex.AccessType);
 			ClassInput.VertexID = FClassIDGenerator::Get().CreateInputID(ClassInput);
 
+#if WITH_EDITORONLY_DATA
+			ClassInput.Metadata.NumericUI = InputVertex.Metadata.NumericUI;
+#endif // WITH_EDITORONLY_DATA
+
 #if WITH_EDITOR
 			const FDataVertexMetadata& VertexMetadata = InputVertex.Metadata;
 

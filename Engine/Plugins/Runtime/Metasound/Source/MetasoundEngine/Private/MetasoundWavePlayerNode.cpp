@@ -26,10 +26,10 @@ namespace Metasound
 		METASOUND_PARAM(InputTriggerPlay, "Play", "Play the wave player.")
 		METASOUND_PARAM(InputTriggerStop, "Stop", "Stop the wave player.")
 		METASOUND_PARAM(InputWaveAsset, "Wave Asset", "The wave asset to be real-time decoded.")
-		METASOUND_PARAM(InputStartTime, "Start Time", "Time into the wave asset to start (seek) the wave asset.")
-		METASOUND_PARAM(InputPitchShift, "Pitch Shift", "The pitch shift to use for the wave asset in semitones.")
+		METASOUND_PARAM(InputStartTime, "Start Time", "Time into the wave asset to start (seek) the wave asset.", NumericUI::DurationSeconds(0.0, 10.0))
+		METASOUND_PARAM(InputPitchShift, "Pitch Shift", "The pitch shift to use for the wave asset in semitones.", NumericUI::Semitones(-24.0, 24.0))
 		METASOUND_PARAM(InputLoop, "Loop", "Whether or not to loop between the start and specified end times.")
-		METASOUND_PARAM(InputLoopStart, "Loop Start", "When to start the loop.")
+		METASOUND_PARAM(InputLoopStart, "Loop Start", "When to start the loop.", NumericUI::DurationSeconds(0.0, 10.0))
 		METASOUND_PARAM(InputLoopDuration, "Loop Duration", "The duration of the loop when wave player is enabled for looping. A negative value will loop the whole wave asset.")
 		METASOUND_PARAM(InputMaintainAudioSync, "Maintain Audio Sync", "Force audio to seek to maintain sample accurate playback even if the source audio is latent")
 		

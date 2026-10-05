@@ -18,8 +18,8 @@ namespace Metasound
 	namespace DopplerPitchShift
 	{
 		METASOUND_PARAM(InParamAudioInput, "In", "Input audio buffer.")
-		METASOUND_PARAM(InParamPitchShift, "Pitch Shift", "The amount to pitch shift the audio signal, in semitones.")
-		METASOUND_PARAM(InParamDelayLength, "Delay Length", "The delay length of the internal delay buffer in milliseconds (10 ms to 100 ms). Changing this can reduce artifacts in certain pitch shift regions.")
+		METASOUND_PARAM(InParamPitchShift, "Pitch Shift", "The amount to pitch shift the audio signal, in semitones.", NumericUI::Semitones(-24.0, 24.0))
+		METASOUND_PARAM(InParamDelayLength, "Delay Length", "The delay length of the internal delay buffer in milliseconds (10 ms to 100 ms). Changing this can reduce artifacts in certain pitch shift regions.", NumericUI::Range(10.0, 100.0, ENumericUnit::Milliseconds))
 		METASOUND_PARAM(OutParamAudio, "Out", "Output audio buffer.")
 	}
 

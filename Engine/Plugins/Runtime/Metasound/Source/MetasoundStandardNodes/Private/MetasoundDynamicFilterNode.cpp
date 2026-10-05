@@ -22,15 +22,15 @@ namespace Metasound
 		METASOUND_PARAM(InputAudio, "Audio", "Incoming audio signal.");
 		METASOUND_PARAM(InputSidechain, "Sidechain", "(Optional) External audio signal to control the filter with. If empty, uses the input audio signal.");
 		METASOUND_PARAM(InputFilterType, "FilterType", "Filter shape to use.");
-		METASOUND_PARAM(InputFrequency, "Frequency", "The center frequency of the filter.");
+		METASOUND_PARAM(InputFrequency, "Frequency", "The center frequency of the filter.", NumericUI::FrequencyHz(20.0, 20000.0));
 		METASOUND_PARAM(InputQ, "Q", "Filter Q, or resonance, controls the steepness of the filter.");
-		METASOUND_PARAM(InputThreshold, "Threshold dB", "Amplitude threshold (dB) above which gain will be reduced.");
-		METASOUND_PARAM(InputRatio, "Ratio", "Amount of gain reduction. 1 = no reduction, higher = more reduction.");
-		METASOUND_PARAM(InputKnee, "Knee", "How hard or soft the gain reduction blends from no gain reduction to gain reduction. 0 dB, no blending.");
-		METASOUND_PARAM(InputRange, "Range", "The maximum gain reduction (dB) allowed. Negative values apply compression, positive values flip it into an expander.");
+		METASOUND_PARAM(InputThreshold, "Threshold dB", "Amplitude threshold (dB) above which gain will be reduced.", NumericUI::Decibels(-60.0, 0.0));
+		METASOUND_PARAM(InputRatio, "Ratio", "Amount of gain reduction. 1 = no reduction, higher = more reduction.", NumericUI::Range(1.0, 20.0, ENumericUnit::Ratio));
+		METASOUND_PARAM(InputKnee, "Knee", "How hard or soft the gain reduction blends from no gain reduction to gain reduction. 0 dB, no blending.", NumericUI::Decibels(0.0, 24.0));
+		METASOUND_PARAM(InputRange, "Range", "The maximum gain reduction (dB) allowed. Negative values apply compression, positive values flip it into an expander.", NumericUI::Decibels(-60.0, 60.0));
 		METASOUND_PARAM(InputGain, "Gain", "Amount of make-up gain to apply");
-		METASOUND_PARAM(InputAttackTime, "AttackTime", "How long it takes for audio above the threshold to reach its compressed volume level.");
-		METASOUND_PARAM(InputReleaseTime, "ReleaseTime", "How long it takes for audio below the threshold to return to its original volume level.");
+		METASOUND_PARAM(InputAttackTime, "AttackTime", "How long it takes for audio above the threshold to reach its compressed volume level.", NumericUI::DurationSeconds(0.0, 1.0, ENumericScale::Power, 2.0));
+		METASOUND_PARAM(InputReleaseTime, "ReleaseTime", "How long it takes for audio below the threshold to return to its original volume level.", NumericUI::DurationSeconds(0.0, 5.0, ENumericScale::Power, 2.0));
 		METASOUND_PARAM(InputEnvelopeMode, "EnvelopeMode", "The envelope-following method the compressor will use for gain detection.");
 		METASOUND_PARAM(InputAnalogMode, "AnalogMode", "Enable Analog Mode for the compressor's envelope follower.");
 

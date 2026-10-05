@@ -20,10 +20,10 @@ namespace Metasound
 	namespace FlangerVertexNames
 	{
 		METASOUND_PARAM(InputAudio, "In Audio", "The audio input.");
-		METASOUND_PARAM(InputModulationRate, "Modulation Rate", "The LFO frequency (rate) that varies the delay time, in Hz. Clamped at blockrate.");
+		METASOUND_PARAM(InputModulationRate, "Modulation Rate", "The LFO frequency (rate) that varies the delay time, in Hz. Clamped at blockrate.", NumericUI::FrequencyHz(0.1, 20.0));
 		METASOUND_PARAM(InputModulationDepth, "Modulation Depth", "The LFO amplitude (strength) that scales the delay time.");
-		METASOUND_PARAM(InputCenterDelay, "Center Delay", "The center delay amount (in milliseconds).");
-		METASOUND_PARAM(InputMixLevel, "Mix Level", "Balance between original and delayed signal (Should be between 0 and 1.0; 0.5 is equal amounts of each and > 0.5 is more delayed signal than non-delayed signal).");
+		METASOUND_PARAM(InputCenterDelay, "Center Delay", "The center delay amount (in milliseconds).", NumericUI::Range(0.0, 20.0, ENumericUnit::Milliseconds));
+		METASOUND_PARAM(InputMixLevel, "Mix Level", "Balance between original and delayed signal (Should be between 0 and 1.0; 0.5 is equal amounts of each and > 0.5 is more delayed signal than non-delayed signal).", NumericUI::Ratio(0.0, 1.0));
 		
 		METASOUND_PARAM(OutputAudio, "Out Audio", "Output audio with flanger effect applied.");
 	}

@@ -37,8 +37,8 @@ namespace HarmonixMetasound::Nodes::MultibandAnalyzer
 		DEFINE_METASOUND_PARAM_ALIAS(AudioMono, CommonPinNames::Inputs::AudioMono);
 		DEFINE_INPUT_METASOUND_PARAM(CrossoverFrequencies, "Crossover Frequencies", "The frequencies at which the analysis bands should be split");
 		DEFINE_INPUT_METASOUND_PARAM(ApplySmoothing, "Apply Smoothing", "If enabled, will use an envelope follower on each band to smooth the output levels. Otherwise, the raw peak value for each band will be reported.");
-		DEFINE_INPUT_METASOUND_PARAM(AttackTime, "Attack Time", "The amount of smoothing on rising amplitude, in seconds");
-		DEFINE_INPUT_METASOUND_PARAM(ReleaseTime, "Release Time", "The amount of smoothing on falling amplitudes, in seconds");
+		DEFINE_INPUT_METASOUND_PARAM(AttackTime, "Attack Time", "The amount of smoothing on rising amplitude, in seconds", Metasound::NumericUI::DurationSeconds(0.0, 5.0, Metasound::ENumericScale::Power, 2.0));
+		DEFINE_INPUT_METASOUND_PARAM(ReleaseTime, "Release Time", "The amount of smoothing on falling amplitudes, in seconds", Metasound::NumericUI::DurationSeconds(0.0, 5.0, Metasound::ENumericScale::Power, 2.0));
 		DEFINE_INPUT_METASOUND_PARAM(PeakMode, "Peak Mode", "The method for reporting output levels for each band");
 	}
 

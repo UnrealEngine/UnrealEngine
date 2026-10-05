@@ -26,7 +26,7 @@ namespace HarmonixMetasound::TapeSSNode
 	{
 		DEFINE_METASOUND_PARAM_ALIAS(Enabled, CommonPinNames::Inputs::Enable);
 		DEFINE_INPUT_METASOUND_PARAM(Stop, "Stop", "When toggled from false to true, causes audio to slow down and stop.");
-		DEFINE_INPUT_METASOUND_PARAM(RampDuration, "Duration", "How long it should take to slow down from full speed to stopped in seconds.");
+		DEFINE_INPUT_METASOUND_PARAM(RampDuration, "Duration", "How long it should take to slow down from full speed to stopped in seconds.", Metasound::NumericUI::DurationSeconds(0.0, 10.0, Metasound::ENumericScale::Power, 2.0));
 		static constexpr int32 kNumNonAudioInputs = 3; // NOTE: Keep in sync with the number of input vertecies defined above!
 	}
 

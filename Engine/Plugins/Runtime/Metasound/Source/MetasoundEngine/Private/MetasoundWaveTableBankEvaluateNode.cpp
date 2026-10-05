@@ -21,7 +21,7 @@ namespace Metasound
 	namespace WaveTableBankEvaluateNode
 	{
 		METASOUND_PARAM(WaveTableBankEval_BankParam, "WaveTableBank", "The WaveTableBank to evaluate");
-		METASOUND_PARAM(WaveTableBankEval_InputParam, "Input", "The X input with which to evaluate the wavetable ([-1, 1] or [0, 1] depending on Bank's 'bipolar' setting)");
+		METASOUND_PARAM(WaveTableBankEval_InputParam, "Input", "The X input with which to evaluate the wavetable ([-1, 1] or [0, 1] depending on Bank's 'bipolar' setting)", NumericUI::Range(-1.0, 1.0));
 		METASOUND_PARAM(WaveTableBankEval_IndexParam, "Index", "The table index to interpolate and evaluate the result of (wraps over number of entries)");
 		METASOUND_PARAM(WaveTableBankEval_OutParam, "Output", "The linearly mixed value of the provided WaveTableBank's applicable entries");
 	} // WaveTableBankEvaluateNode
@@ -65,7 +65,7 @@ namespace Metasound
 					0, // Minor Version
 					LOCTEXT("MetasoundWaveTableBankEvaluateNode_Name", "Evaluate WaveTableBank"),
 					LOCTEXT("MetasoundWaveTableBankEvaluateNode_Description",
-						"Evaluates a WaveTableBank's given entires for a given input value, linearly interpolating inline between using the provided index. More performant "
+						"Evaluates a WaveTableBank's given entries for a given input value, linearly interpolating inline between using the provided index. More performant "
 						"than using 'WaveTableGet' and using the 'WaveTableEvaluate' nodes as no resulting WaveTable is generated any time the input float index is changed."),
 					PluginAuthor,
 					PluginNodeMissingPrompt,

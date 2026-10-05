@@ -20,6 +20,7 @@
 #include "Templates/TypeHash.h"
 
 #if WITH_EDITORONLY_DATA
+#include "MetasoundVertexNumericMetadata.h"
 #include "Types/SlateVector2.h"
 #endif // WITH_EDITORONLY_DATA
 
@@ -863,6 +864,9 @@ private:
 	FText DescriptionTransient;
 
 public:
+	// Derived from native input definitions. Intentionally not reflected or persisted.
+	TOptional<Metasound::FVertexNumericMetadata> NumericUI;
+
 	// Order index of vertex member when shown as a node.
 	UPROPERTY()
 	int32 SortOrderIndex = 0;

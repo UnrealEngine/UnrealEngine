@@ -24,7 +24,7 @@ namespace HarmonixMetasound::Nodes::MidiNoteGeneratorNode
 		METASOUND_PARAM(TrackNumber, "Track Number", "The Track Number for the output MIDI events");
 		METASOUND_PARAM(MidiNote, "MIDI Note", "The MIDI Note to trigger")
 		METASOUND_PARAM(MidiVelocity, "MIDI Velocity", "The Velocity to trigger the midi note with (0-127")
-		METASOUND_PARAM(NoteOffDelay, "Note Off Delay (Seconds)", "Delay time before triggering the note off for the triggered note")
+		METASOUND_PARAM(NoteOffDelay, "Note Off Delay (Seconds)", "Delay time before triggering the note off for the triggered note", Metasound::NumericUI::DurationSeconds(0.0, 10.0, Metasound::ENumericScale::Power, 2.0))
 	}
 
 	namespace Outputs

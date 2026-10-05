@@ -37,12 +37,12 @@ namespace HarmonixMetasound
 			DEFINE_METASOUND_PARAM_ALIAS(Enable, CommonPinNames::Inputs::Enable);
 			METASOUND_PARAM(Audio, "In", "Audio Input");
 			METASOUND_PARAM(FFTSize, "FFT Size", "The size of the FFT window, which determines the frequency resolution of the resulting spectrum analysis (a larger size will result in higher frequency resolution).");
-			METASOUND_PARAM(MinFrequencyHz, "Min Frequency Hz", "The minimum frequency that will be included in the spectrum analysis.");
-			METASOUND_PARAM(MaxFrequencyHz, "Max Frequency Hz", "The maximum frequency that will be included in the spectrum analysis.");
+			METASOUND_PARAM(MinFrequencyHz, "Min Frequency Hz", "The minimum frequency that will be included in the spectrum analysis.", Metasound::NumericUI::FrequencyHz(20.0, 20000.0));
+			METASOUND_PARAM(MaxFrequencyHz, "Max Frequency Hz", "The maximum frequency that will be included in the spectrum analysis.", Metasound::NumericUI::FrequencyHz(20.0, 20000.0));
 			METASOUND_PARAM(MelScaleBinning, "Mel Scale Binning", " If true, the resulting spectrum analysis will be arranged in bins that more closely represent aural perception of pitch.");
 			METASOUND_PARAM(NumResultBins, "Num Result Bins", "The number of frequency ranges to include in the resulting spectrum analysis. Must be less than or equal to FFTSize / 2, will be FFTSize / 2 if greater.");
-			METASOUND_PARAM(RiseMs, "Rise Ms", "The amount of time over which rising energy values will be smoothed");
-			METASOUND_PARAM(FallMs, "Fall Ms", "The amount of time over which falling energy values will be smoothed");
+			METASOUND_PARAM(RiseMs, "Rise Ms", "The amount of time over which rising energy values will be smoothed", Metasound::NumericUI::Range(0.0, 4000.0, Metasound::ENumericUnit::Milliseconds));
+			METASOUND_PARAM(FallMs, "Fall Ms", "The amount of time over which falling energy values will be smoothed", Metasound::NumericUI::Range(0.0, 4000.0, Metasound::ENumericUnit::Milliseconds));
 		}
 
 		namespace Outputs

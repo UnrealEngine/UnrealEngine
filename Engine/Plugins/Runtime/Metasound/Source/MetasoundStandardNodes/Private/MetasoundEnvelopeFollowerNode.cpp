@@ -30,8 +30,8 @@ namespace Metasound
 	{
 		METASOUND_PARAM(InParamEnable, "Enable", "Enable the envelope follower.")
 		METASOUND_PARAM(InParamAudioInput, "In", "Audio input.")
-		METASOUND_PARAM(InParamAttackTime, "Attack Time", "The attack time of the envelope follower.")
-		METASOUND_PARAM(InParamReleaseTime,"Release Time" , "The release time of the envelope follower.")
+		METASOUND_PARAM(InParamAttackTime, "Attack Time", "The attack time of the envelope follower.", NumericUI::DurationSeconds(0.0, 1.0, ENumericScale::Power, 2.0))
+		METASOUND_PARAM(InParamReleaseTime,"Release Time" , "The release time of the envelope follower.", NumericUI::DurationSeconds(0.0, 5.0, ENumericScale::Power, 2.0))
 		METASOUND_PARAM(InParamFollowMode, "Peak Mode", "The following-method of the envelope follower.")
 		METASOUND_PARAM(OutParamEnvelope, "Envelope", "The output envelope value of the audio signal.")
 		METASOUND_PARAM(OutputAudioEnvelope, "Audio Envelope", "The output envelope value of the audio signal (audio rate).");

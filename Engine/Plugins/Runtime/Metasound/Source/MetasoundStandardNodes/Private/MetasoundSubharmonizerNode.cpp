@@ -22,9 +22,9 @@ namespace Metasound
 	namespace SubharmonizerVertexNames
 	{
 		METASOUND_PARAM(InputAudio, "Audio In", "Audio to process");
-		METASOUND_PARAM(InputFrequency, "Filter Frequency", "Cutoff Frequency for Lowpass Input and Output Filter to reduce noise, additional Highpass Filter at half frequency.");
+		METASOUND_PARAM(InputFrequency, "Filter Frequency", "Cutoff Frequency for Lowpass Input and Output Filter to reduce noise, additional Highpass Filter at half frequency.", NumericUI::FrequencyHz(20.0, 20000.0));
 		METASOUND_PARAM(InputLinearGain, "Gain (Lin)", "Output Gain Scalar.")
-		METASOUND_PARAM(InputSubharmonic, "Subharmonic", "Which Subharmonic to output, input clamped between 1 and 6.");
+		METASOUND_PARAM(InputSubharmonic, "Subharmonic", "Which Subharmonic to output, input clamped between 1 and 6.", NumericUI::Range(1.0, 6.0));
 		METASOUND_PARAM(InputOctaverMode, "Octaver Mode", "When true, output is sub-octaves; when false, output is subharmonics.")
 
 		METASOUND_PARAM(OutputAudio, "Audio Out", "Processed audio signal");
