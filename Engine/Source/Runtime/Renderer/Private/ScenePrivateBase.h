@@ -8,7 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "SceneRenderingAllocator.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "SceneData.h"
 #include "LightSceneDataEngine.h"
 

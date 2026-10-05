@@ -6,7 +6,7 @@
 #include "Hash/xxhash.h"
 #include "Math/DoubleFloat.h"
 #include "Math/Sphere.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "RenderResource.h"
 #include "RendererInterface.h"
 #include "SceneExtensions.h"

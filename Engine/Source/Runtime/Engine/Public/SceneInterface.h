@@ -12,6 +12,7 @@
 #include "SceneViewOwner.h"
 #include "ShowFlags.h"
 #include "PathTracingOutputInvalidateReason.h"
+#include "ScenePrimitiveId.h"
 
 class AWorldSettings;
 class IAnimBankTransformProvider;
@@ -64,7 +65,6 @@ enum EShaderPlatform : uint16;
 namespace ERHIFeatureLevel { enum Type : int; }
 struct FHairStrandsInstance;
 struct FLightRenderParameters;
-struct FPersistentPrimitiveIndex;
 template<int32 MaxSHOrder> class TSHVectorRGB;
 using FSHVectorRGB3 = TSHVectorRGB<3>;
 struct FCustomPrimitiveData;

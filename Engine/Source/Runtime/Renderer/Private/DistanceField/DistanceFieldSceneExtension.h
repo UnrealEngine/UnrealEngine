@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "RenderTransform.h"      // FRenderBounds
 #include "RenderResource.h"       // FReadBuffer
 #include "RenderGraphResources.h"

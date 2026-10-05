@@ -3,7 +3,7 @@
 #pragma once
 
 #include "NaniteShared.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "ScenePrivateBase.h"
 //#include "NaniteCullRaster.h"
 

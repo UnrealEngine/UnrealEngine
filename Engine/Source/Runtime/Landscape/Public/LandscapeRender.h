@@ -24,7 +24,7 @@ LandscapeRender.h: New terrain rendering
 #include "Engine/MapBuildDataRegistry.h"
 #include "LandscapeComponent.h"
 #include "Materials/MaterialInterface.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
 #include "StaticMeshResources.h"

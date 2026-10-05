@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "PersistentPrimitiveIndex.h"
 #include "Tasks/Task.h"
 #include "Templates/MemoryOps.h"
 #include "RenderGraphBuilder.h"

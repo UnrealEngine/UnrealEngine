@@ -6,7 +6,7 @@
 #include "RenderResource.h"
 #include "MeshCardRepresentation.h"
 #include "LumenSparseSpanArray.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 
 class FLumenCard;
 class FLumenPrimitiveGroup;

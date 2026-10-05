@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "SceneManagement.h"
 #include "SceneRendererInterface.h"
 #include "StaticMeshBatch.h"

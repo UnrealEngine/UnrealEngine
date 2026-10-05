@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "PrimitiveComponentId.h"
 #include "SceneExtensions.h"
 #include "ScenePrimitiveDataRenderer.h"

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "PrimitiveComponentId.h"
 #include "RHIDefinitions.h"
 #include "SceneExtensions.h"

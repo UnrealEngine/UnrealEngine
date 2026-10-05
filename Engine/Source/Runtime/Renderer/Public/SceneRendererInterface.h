@@ -3,14 +3,13 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "ShaderParameterStructDeclaration.h"
 #include "RenderGraphFwd.h"
 
 class FScene;
 class FSceneUniformBuffer;
 class FPrimitiveSceneInfo;
-struct FPersistentPrimitiveIndex;
 class FSceneView;
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)

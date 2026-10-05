@@ -175,7 +175,6 @@ class FSceneViewFamily;
 class FInstanceCullingOcclusionQueryRenderer;
 class IPrimitiveTransformUpdater;
 class FGPUSceneWriteDelegate;
-struct FPersistentPrimitiveIndex;
 struct FDeferredDecalUpdateParams;
 class FReflectionCaptureData;
 class ISceneRenderBuilder;

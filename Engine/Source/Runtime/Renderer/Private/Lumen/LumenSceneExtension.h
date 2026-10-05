@@ -4,7 +4,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "PrimitiveComponentId.h"
 #include "SceneExtensions.h"
 #include "ScenePrimitiveDataRenderer.h"

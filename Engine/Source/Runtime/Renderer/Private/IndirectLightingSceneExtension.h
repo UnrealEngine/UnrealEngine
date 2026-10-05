@@ -4,7 +4,7 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Math/SHMath.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "RenderResource.h"
 #include "RendererInterface.h"
 #include "SceneTypes.h"

@@ -27,7 +27,6 @@ class IHeterogeneousVolumeInterface;
 struct FMaterialShaderParameters;
 struct FRDGTextureDesc;
 struct FSceneTextures;
-struct FPersistentPrimitiveIndex;
 struct FVolumetricMeshBatch;
 
 //

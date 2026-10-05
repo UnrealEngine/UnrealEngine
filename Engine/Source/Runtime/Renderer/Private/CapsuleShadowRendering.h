@@ -8,7 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "RenderUtils.h"
 #include "RenderGraphFwd.h"
 #include "SceneExtensions.h"

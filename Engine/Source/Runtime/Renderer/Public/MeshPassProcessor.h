@@ -29,7 +29,7 @@
 #include "DebugViewModeHelpers.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include <atomic>
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 
 #define MESH_DRAW_COMMAND_DEBUG_DATA ((!UE_BUILD_SHIPPING && !UE_BUILD_TEST) || VALIDATE_MESH_COMMAND_BINDINGS || WANTS_DRAW_MESH_EVENTS || WITH_DEBUG_VIEW_MODES)
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PersistentPrimitiveIndex.h"
+#include "ScenePrimitiveId.h"
 #include "SceneExtensions.h"
 #include "ScenePrivateBase.h"  // FScenePrimitiveBitArray
 
