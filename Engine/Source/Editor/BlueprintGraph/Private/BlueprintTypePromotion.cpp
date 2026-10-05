@@ -616,6 +616,7 @@ void FTypePromotion::RegisterOperatorSpawner(FName OpName, UBlueprintFunctionNod
 		FScopeLock ScopeLock(&Instance->Lock);
 		if (OpName != OperatorNames::NoOp && !Instance->OperatorNodeSpawnerMap.Contains(OpName))
 		{
+			Spawner->AddToRoot();
 			Instance->OperatorNodeSpawnerMap.Add(OpName, Spawner);
 		}
 	}
@@ -640,6 +641,10 @@ void FTypePromotion::ClearNodeSpawners()
 	if (Instance)
 	{
 		FScopeLock ScopeLock(&Instance->Lock);
+		for (const TPair<FName, UBlueprintFunctionNodeSpawner*>& Pair : Instance->OperatorNodeSpawnerMap)
+		{
+			Pair.Value->RemoveFromRoot();
+		}
 		Instance->OperatorNodeSpawnerMap.Empty();
 	}
 }
