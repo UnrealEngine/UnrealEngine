@@ -380,7 +380,7 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				FDelegateHandle DelegateHandle;
 				if (FOnNavigationRowChangedColumn* ChangedColumn = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(ContextRow))
 				{
-					DelegateHandle = ChangedColumn->OnRowChanged.AddLambda([&BroadcastCount, &BroadcastRow](RowHandle Row)
+					DelegateHandle = ChangedColumn->OnRowChanged->AddLambda([&BroadcastCount, &BroadcastRow](RowHandle Row)
 					{
 						++BroadcastCount;
 						BroadcastRow = Row;
@@ -397,7 +397,7 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 
 				if (FOnNavigationRowChangedColumn* ChangedColumn = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(ContextRow))
 				{
-					ChangedColumn->OnRowChanged.Remove(DelegateHandle);
+					ChangedColumn->OnRowChanged->Remove(DelegateHandle);
 				}
 			});
 
@@ -517,7 +517,7 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				FDelegateHandle DelegateHandle;
 				if (FOnNavigationRowChangedColumn* ChangedColumn = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(ContextRow))
 				{
-					DelegateHandle = ChangedColumn->OnRowChanged.AddLambda([&BroadcastCount](RowHandle) { ++BroadcastCount; });
+					DelegateHandle = ChangedColumn->OnRowChanged->AddLambda([&BroadcastCount](RowHandle) { ++BroadcastCount; });
 				}
 
 				Controller->GoBack();
@@ -532,7 +532,7 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 
 				if (FOnNavigationRowChangedColumn* ChangedColumn = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(ContextRow))
 				{
-					ChangedColumn->OnRowChanged.Remove(DelegateHandle);
+					ChangedColumn->OnRowChanged->Remove(DelegateHandle);
 				}
 			});
 

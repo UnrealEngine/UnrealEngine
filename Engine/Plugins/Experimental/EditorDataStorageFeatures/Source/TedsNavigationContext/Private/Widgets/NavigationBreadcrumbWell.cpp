@@ -22,7 +22,7 @@ SBreadcrumbWell::~SBreadcrumbWell()
 	{
 		if (FOnNavigationRowChangedColumn* OnChangedColumn = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(HistoryRow))
 		{
-			OnChangedColumn->OnRowChanged.RemoveAll(this);
+			OnChangedColumn->OnRowChanged->RemoveAll(this);
 		}
 	}
 }
@@ -41,7 +41,7 @@ void SBreadcrumbWell::Construct(const FArguments& InArgs, ICoreProvider* InDataS
 	{
 		if (FOnNavigationRowChangedColumn* OnChangedColumn = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(HistoryRow))
 		{
-			OnChangedColumn->OnRowChanged.AddSP(this, &SBreadcrumbWell::OnChanged);
+			OnChangedColumn->OnRowChanged->AddSP(this, &SBreadcrumbWell::OnChanged);
 		}
 		
 		OnChanged(HistoryRow);

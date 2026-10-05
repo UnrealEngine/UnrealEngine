@@ -144,6 +144,7 @@ USTRUCT()
 struct FOnNavigationRowChangedColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
-	
-	UE::Editor::DataStorage::NavigationContext::FOnRowChanged OnRowChanged;
+
+	TSharedRef<UE::Editor::DataStorage::NavigationContext::FOnRowChanged> OnRowChanged =
+		MakeShared<UE::Editor::DataStorage::NavigationContext::FOnRowChanged>();
 };

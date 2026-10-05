@@ -296,7 +296,7 @@ SNavigationContent::~SNavigationContent()
 	{
 		if (FOnNavigationRowChangedColumn* Changed = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(ContextRow))
 		{
-			Changed->OnRowChanged.RemoveAll(this);
+			Changed->OnRowChanged->RemoveAll(this);
 		}
 	}
 }
@@ -314,7 +314,7 @@ void SNavigationContent::Construct(const FArguments& InArgs)
 	
 	if (FOnNavigationRowChangedColumn* Changed = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(ContextRow))
 	{
-		Changed->OnRowChanged.AddSP(this, &SNavigationContent::OnChanged);
+		Changed->OnRowChanged->AddSP(this, &SNavigationContent::OnChanged);
 	}
 	
 	OnChanged(ContextRow);

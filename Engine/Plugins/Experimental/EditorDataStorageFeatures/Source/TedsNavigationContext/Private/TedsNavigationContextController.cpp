@@ -528,7 +528,9 @@ void FNavigationController::BroadcastChange()
 
 	if (FOnNavigationRowChangedColumn* OnRowChangedColumn = DataStorage->GetColumn<FOnNavigationRowChangedColumn>(Row))
 	{
-		OnRowChangedColumn->OnRowChanged.Broadcast(Row);
+		// Ensure the delegate stays alive while being processed
+		const TSharedRef<FOnRowChanged> OnRowChanged = OnRowChangedColumn->OnRowChanged;
+		OnRowChanged->Broadcast(Row);
 	}
 }
 
