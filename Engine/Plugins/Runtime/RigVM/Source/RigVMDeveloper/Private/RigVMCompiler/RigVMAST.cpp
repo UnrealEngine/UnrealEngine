@@ -23,10 +23,408 @@
 #include "HAL/IConsoleManager.h"
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "RigVMFunctions/RigVMDispatch_MakeStruct.h"
+#include "RigVMModel/Nodes/RigVMCollapseNode.h"
+#include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
+#include "Misc/Crc.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMAST)
 
 extern TAutoConsoleVariable<bool> CVarRigVMReturnNodeExitsFunction;
+
+// Implemented in RigVMCompiler.cpp, shared with the cook compile caches there.
+namespace UE::RigVM::Private::CookGraphFingerprint
+{
+	uint32 GetRegistryChangeSerial();
+	bool ComputeLibraryNodeFingerprint(const URigVMLibraryNode* InLibraryNode, uint32& OutFingerprint);
+	bool FindHandedOffFingerprint(const URigVMLibraryNode* InLibraryNode, uint32 InRegistryChangeSerial, uint32& OutFingerprint);
+}
+
+// Cook-only cache of Inline() for library function graphs, keyed by content fingerprint plus the inputs it misses.
+// Maps are copied with their layout, so iteration order matches a fresh Inline().
+namespace UE::RigVM::Private::CookInlineCache
+{
+	// Approximate memory budget of the cache. Oldest entries are evicted first.
+	static constexpr int64 MaxBytes = 512 * 1024 * 1024;
+
+	struct FInlineTables
+	{
+		TArray<FRigVMASTProxy> NodeProxies;
+		TMap<FRigVMASTProxy, FRigVMASTProxy> SharedOperandPins;
+		TMap<FRigVMASTProxy, TArray<int32>> TargetLinkIndices;
+		TMap<FRigVMASTProxy, TArray<int32>> SourceLinkIndices;
+		TArray<FRigVMASTLinkDescription> Links;
+		URigVMPin::FPinOverrideMap PinOverrides;
+	};
+
+	// The copy constructor of FRigVMASTLinkDescription drops LinkIndex; assignment keeps it.
+	static void AssignLinks(TArray<FRigVMASTLinkDescription>& OutLinks, const TArray<FRigVMASTLinkDescription>& InLinks)
+	{
+		OutLinks.Reset(InLinks.Num());
+		OutLinks.SetNum(InLinks.Num());
+		for (int32 LinkIndex = 0; LinkIndex < InLinks.Num(); LinkIndex++)
+		{
+			OutLinks[LinkIndex] = InLinks[LinkIndex];
+		}
+	}
+
+	struct FKey
+	{
+		FObjectKey Graph;
+		FObjectKey LibraryNode;
+		uint32 RegistryChangeSerial = 0;
+		uint32 Fingerprint = 0;
+		uint32 ExtrasDigest = 0;
+
+		// The fingerprint does not cover the graph's path, so a renamed graph misses too.
+		uint32 GraphPathHash = 0;
+		bool bFoldSubPinCopies = false;
+
+		bool operator==(const FKey& InOther) const
+		{
+			return Graph == InOther.Graph
+				&& LibraryNode == InOther.LibraryNode
+				&& RegistryChangeSerial == InOther.RegistryChangeSerial
+				&& Fingerprint == InOther.Fingerprint
+				&& ExtrasDigest == InOther.ExtrasDigest
+				&& GraphPathHash == InOther.GraphPathHash
+				&& bFoldSubPinCopies == InOther.bFoldSubPinCopies;
+		}
+	};
+
+	struct FEntry
+	{
+		FKey Key;
+		FInlineTables Tables;
+		int32 NumLiveProxyEntries = 0;
+		int64 ApproximateBytes = 0;
+	};
+
+	struct FCache
+	{
+		TMap<FObjectKey, TSharedPtr<FEntry>> EntriesByGraph;
+		TArray<TSharedPtr<FEntry>> InsertionOrder;
+		int64 TotalBytes = 0;
+		FDelegateHandle PostGarbageCollectHandle;
+	};
+
+	static FCache& GetCache()
+	{
+		static FCache* Cache = new FCache();
+		return *Cache;
+	}
+
+	static void RemoveEntry(FCache& InCache, const TSharedPtr<FEntry>& InEntry)
+	{
+		InCache.InsertionOrder.RemoveSingle(InEntry);
+		InCache.EntriesByGraph.Remove(InEntry->Key.Graph);
+		InCache.TotalBytes -= InEntry->ApproximateBytes;
+	}
+
+	static void PurgeAfterGarbageCollect()
+	{
+		FCache& Cache = GetCache();
+		TArray<TSharedPtr<FEntry>> DeadEntries;
+		for (const TSharedPtr<FEntry>& Entry : Cache.InsertionOrder)
+		{
+			if (Entry->Key.Graph.ResolveObjectPtr() == nullptr || Entry->Key.LibraryNode.ResolveObjectPtr() == nullptr)
+			{
+				DeadEntries.Add(Entry);
+			}
+		}
+		for (const TSharedPtr<FEntry>& Entry : DeadEntries)
+		{
+			RemoveEntry(Cache, Entry);
+		}
+	}
+
+	static int32 CountLiveEntries(const FRigVMASTProxy& InProxy)
+	{
+		const FRigVMCallstack& Callstack = InProxy.GetCallstack();
+		int32 NumLive = 0;
+		for (int32 EntryIndex = 0; EntryIndex < Callstack.Num(); EntryIndex++)
+		{
+			if (Callstack[EntryIndex] != nullptr)
+			{
+				NumLive++;
+			}
+		}
+		return NumLive;
+	}
+
+	// Number of callstack entries, over every proxy in the tables, that resolve to a live object. A weak pointer only
+	// ever goes from live to stale, so an unchanged count means every node and pin the cached proxies pointed at when
+	// they were recorded is still alive. Proxies hash by their resolved objects, so the copied map buckets then still
+	// match a fresh lookup.
+	static int32 CountLiveProxyEntries(const FInlineTables& InTables)
+	{
+		int32 NumLive = 0;
+		for (const FRigVMASTProxy& Proxy : InTables.NodeProxies)
+		{
+			NumLive += CountLiveEntries(Proxy);
+		}
+		for (const TPair<FRigVMASTProxy, FRigVMASTProxy>& Pair : InTables.SharedOperandPins)
+		{
+			NumLive += CountLiveEntries(Pair.Key) + CountLiveEntries(Pair.Value);
+		}
+		for (const TMap<FRigVMASTProxy, TArray<int32>>* LinkIndices : { &InTables.TargetLinkIndices, &InTables.SourceLinkIndices })
+		{
+			for (const TPair<FRigVMASTProxy, TArray<int32>>& Pair : *LinkIndices)
+			{
+				NumLive += CountLiveEntries(Pair.Key);
+			}
+		}
+		for (const FRigVMASTLinkDescription& Link : InTables.Links)
+		{
+			NumLive += CountLiveEntries(Link.SourceProxy) + CountLiveEntries(Link.TargetProxy);
+		}
+		for (const TPair<FRigVMASTProxy, URigVMPin::FPinOverrideValue>& Pair : InTables.PinOverrides)
+		{
+			NumLive += CountLiveEntries(Pair.Key);
+		}
+		return NumLive;
+	}
+
+	// Called from UnbindCookCompileDelegates in RigVMCompiler.cpp on module shutdown.
+	void UnbindDelegates()
+	{
+		FCache& Cache = GetCache();
+		if (Cache.PostGarbageCollectHandle.IsValid())
+		{
+			FCoreUObjectDelegates::GetPostGarbageCollect().Remove(Cache.PostGarbageCollectHandle);
+			Cache.PostGarbageCollectHandle.Reset();
+		}
+	}
+
+	static int64 EstimateProxyBytes(const FRigVMASTProxy& InProxy)
+	{
+		return sizeof(FRigVMASTProxy) + static_cast<int64>(InProxy.GetCallstack().Num()) * sizeof(TWeakObjectPtr<UObject>);
+	}
+
+	static int64 EstimateBytes(const FInlineTables& InTables)
+	{
+		// Rough per-element overhead of map entries (hash links, sparse array slots).
+		constexpr int64 MapElementOverhead = 16;
+
+		int64 Bytes = sizeof(FEntry);
+		for (const FRigVMASTProxy& Proxy : InTables.NodeProxies)
+		{
+			Bytes += EstimateProxyBytes(Proxy);
+		}
+		for (const TPair<FRigVMASTProxy, FRigVMASTProxy>& Pair : InTables.SharedOperandPins)
+		{
+			Bytes += EstimateProxyBytes(Pair.Key) + EstimateProxyBytes(Pair.Value) + MapElementOverhead;
+		}
+		for (const TMap<FRigVMASTProxy, TArray<int32>>* LinkIndices : { &InTables.TargetLinkIndices, &InTables.SourceLinkIndices })
+		{
+			for (const TPair<FRigVMASTProxy, TArray<int32>>& Pair : *LinkIndices)
+			{
+				Bytes += EstimateProxyBytes(Pair.Key) + sizeof(TArray<int32>) + Pair.Value.Num() * sizeof(int32) + MapElementOverhead;
+			}
+		}
+		for (const FRigVMASTLinkDescription& Link : InTables.Links)
+		{
+			Bytes += sizeof(FRigVMASTLinkDescription) + EstimateProxyBytes(Link.SourceProxy) + EstimateProxyBytes(Link.TargetProxy)
+				+ Link.SegmentPath.Len() * sizeof(TCHAR);
+		}
+		for (const TPair<FRigVMASTProxy, URigVMPin::FPinOverrideValue>& Pair : InTables.PinOverrides)
+		{
+			Bytes += EstimateProxyBytes(Pair.Key) + sizeof(URigVMPin::FPinOverrideValue) + MapElementOverhead
+				+ (Pair.Value.DefaultValue.Len() + Pair.Value.BoundVariablePath.Len()) * sizeof(TCHAR);
+		}
+		return Bytes;
+	}
+
+	// Inline() inputs the content fingerprint does not cover: node validity and the work property defaults of
+	// referenced functions, which Inline() copies into pin overrides from the same compilation data resolved here.
+	static bool ComputeInlineExtras(const URigVMLibraryNode* InLibraryNode, const FRigVMParserASTSettings& InSettings, uint32& OutDigest)
+	{
+		uint32 Digest = 0;
+		TArray<const URigVMGraph*, TInlineAllocator<8>> Graphs;
+		Graphs.Add(InLibraryNode->GetContainedGraph());
+		for (int32 GraphIndex = 0; GraphIndex < Graphs.Num(); GraphIndex++)
+		{
+			const URigVMGraph* Graph = Graphs[GraphIndex];
+			if (Graph == nullptr)
+			{
+				return false;
+			}
+
+			for (const URigVMNode* Node : Graph->GetNodes())
+			{
+				Digest = HashCombineFast(Digest, GetTypeHash(IsValid(Node)));
+				if (const URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
+				{
+					const FRigVMFunctionCompilationData* CompilationData = nullptr;
+					if (InSettings.ResolveFunctionCompilationData)
+					{
+						CompilationData = InSettings.ResolveFunctionCompilationData(ReferenceNode);
+					}
+					else if (const FRigVMGraphFunctionData* FunctionData = ReferenceNode->GetReferencedFunctionData())
+					{
+						CompilationData = &FunctionData->CompilationData;
+					}
+					Digest = HashCombineFast(Digest, GetTypeHash(CompilationData != nullptr));
+					if (CompilationData)
+					{
+						const TArray<FRigVMFunctionCompilationPropertyDescription>& Descriptions = CompilationData->WorkPropertyDescriptions;
+						Digest = HashCombineFast(Digest, GetTypeHash(Descriptions.Num()));
+						for (const FRigVMFunctionCompilationPropertyDescription& Description : Descriptions)
+						{
+							Digest = FCrc::StrCrc32(*Description.Name.ToString(), Digest);
+							Digest = FCrc::StrCrc32(*Description.DefaultValue, Digest);
+						}
+					}
+				}
+				else if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
+				{
+					Graphs.AddUnique(CollapseNode->GetContainedGraph());
+				}
+			}
+		}
+		OutDigest = Digest;
+		return true;
+	}
+
+	// Per-AST state of the cache around one Inline().
+	class FLookup
+	{
+	public:
+		UE_NONCOPYABLE(FLookup);
+
+		FLookup(const TArray<URigVMGraph*>& InGraphs, const URigVMLibraryNode* InLibraryNodeBeingCompiled, const FRigVMParserASTSettings& InSettings)
+		{
+			namespace Fingerprint = UE::RigVM::Private::CookGraphFingerprint;
+
+			if (!IsRunningCookCommandlet() || !IsInGameThread())
+			{
+				return;
+			}
+			if (InLibraryNodeBeingCompiled == nullptr || InGraphs.Num() != 1 || InGraphs[0] != InLibraryNodeBeingCompiled->GetContainedGraph())
+			{
+				return;
+			}
+
+			Key.Graph = FObjectKey(InGraphs[0]);
+			Key.LibraryNode = FObjectKey(InLibraryNodeBeingCompiled);
+			Key.GraphPathHash = FCrc::StrCrc32(*InGraphs[0]->GetPathName());
+			Key.bFoldSubPinCopies = InSettings.bFoldSubPinCopies;
+			Key.RegistryChangeSerial = Fingerprint::GetRegistryChangeSerial();
+			if (!Fingerprint::FindHandedOffFingerprint(InLibraryNodeBeingCompiled, Key.RegistryChangeSerial, Key.Fingerprint)
+				&& !Fingerprint::ComputeLibraryNodeFingerprint(InLibraryNodeBeingCompiled, Key.Fingerprint))
+			{
+				return;
+			}
+			// Resolving referenced function data can load packages, which may change the registry.
+			if (!ComputeInlineExtras(InLibraryNodeBeingCompiled, InSettings, Key.ExtrasDigest)
+				|| Fingerprint::GetRegistryChangeSerial() != Key.RegistryChangeSerial)
+			{
+				return;
+			}
+
+			bActive = true;
+
+			FCache& Cache = GetCache();
+			if (const TSharedPtr<FEntry>* FoundEntry = Cache.EntriesByGraph.Find(Key.Graph))
+			{
+				// A node or pin the cached proxies point at was destroyed, even though the graph fingerprints the
+				// same (e.g. recreated at the same address).
+				if ((*FoundEntry)->Key == Key
+					&& CountLiveProxyEntries((*FoundEntry)->Tables) == (*FoundEntry)->NumLiveProxyEntries)
+				{
+					Entry = *FoundEntry;
+				}
+			}
+		}
+
+		// Tables to use instead of running Inline(), or nullptr.
+		const FInlineTables* GetTablesToReuse() const
+		{
+			return Entry.IsValid() ? &Entry->Tables : nullptr;
+		}
+
+		bool IsActive() const
+		{
+			return bActive;
+		}
+
+		// Counts messages reported by Inline(); only an Inline() without any is cached.
+		void BeginCountingReports(FRigVMParserASTSettings& InOutSettings)
+		{
+			if (!bActive)
+			{
+				return;
+			}
+
+			ForwardDelegate = InOutSettings.ReportDelegate;
+			NumReports = MakeShared<int32>(0);
+			InOutSettings.ReportDelegate = FRigVMReportDelegate::CreateLambda(
+				[Counter = NumReports, Forward = ForwardDelegate](EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
+				{
+					++(*Counter);
+					if (Forward.IsBound())
+					{
+						Forward.Execute(InSeverity, InSubject, InMessage);
+					}
+					else
+					{
+						// Unbound settings report through the default handling.
+						FRigVMParserASTSettings().Report(InSeverity, InSubject, InMessage);
+					}
+				});
+		}
+
+		// Call right after a fresh Inline(). Restores the report delegate, then records the tables.
+		void Finish(FRigVMParserASTSettings& InOutSettings, FInlineTables&& InFreshTables)
+		{
+			if (!bActive)
+			{
+				return;
+			}
+			InOutSettings.ReportDelegate = ForwardDelegate;
+			ForwardDelegate.Unbind();
+
+			if (*NumReports != 0 || UE::RigVM::Private::CookGraphFingerprint::GetRegistryChangeSerial() != Key.RegistryChangeSerial)
+			{
+				return;
+			}
+
+			FCache& Cache = GetCache();
+			if (!Cache.PostGarbageCollectHandle.IsValid())
+			{
+				Cache.PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&PurgeAfterGarbageCollect);
+			}
+
+			if (const TSharedPtr<FEntry>* ReplacedEntry = Cache.EntriesByGraph.Find(Key.Graph))
+			{
+				RemoveEntry(Cache, TSharedPtr<FEntry>(*ReplacedEntry));
+			}
+
+			TSharedPtr<FEntry> NewEntry = MakeShared<FEntry>();
+			NewEntry->Key = Key;
+			NewEntry->Tables = MoveTemp(InFreshTables);
+			NewEntry->NumLiveProxyEntries = CountLiveProxyEntries(NewEntry->Tables);
+			NewEntry->ApproximateBytes = EstimateBytes(NewEntry->Tables);
+			Cache.EntriesByGraph.Add(Key.Graph, NewEntry);
+			Cache.InsertionOrder.Add(NewEntry);
+			Cache.TotalBytes += NewEntry->ApproximateBytes;
+
+			while (Cache.TotalBytes > MaxBytes && !Cache.InsertionOrder.IsEmpty())
+			{
+				RemoveEntry(Cache, TSharedPtr<FEntry>(Cache.InsertionOrder[0]));
+			}
+		}
+
+	private:
+		FKey Key;
+		TSharedPtr<FEntry> Entry;
+		FRigVMReportDelegate ForwardDelegate;
+		TSharedPtr<int32> NumReports;
+		bool bActive = false;
+	};
+}
 
 FRigVMExprAST::FRigVMExprAST(EType InType, const FRigVMASTProxy& InProxy)
 	: Name(NAME_None)
@@ -1109,7 +1507,32 @@ FRigVMParserAST::FRigVMParserAST(TArray<URigVMGraph*> InGraphs, URigVMController
 	check(!InGraphs.IsEmpty());
 
 	// construct the inlined nodes and links information
-	Inline(InGraphs);
+	UE::RigVM::Private::CookInlineCache::FLookup InlineCacheLookup(InGraphs, LibraryNodeBeingCompiled, Settings);
+	if (const UE::RigVM::Private::CookInlineCache::FInlineTables* CachedTables = InlineCacheLookup.GetTablesToReuse())
+	{
+		NodeProxies = CachedTables->NodeProxies;
+		SharedOperandPins = CachedTables->SharedOperandPins;
+		TargetLinkIndices = CachedTables->TargetLinkIndices;
+		SourceLinkIndices = CachedTables->SourceLinkIndices;
+		UE::RigVM::Private::CookInlineCache::AssignLinks(Links, CachedTables->Links);
+		PinOverrides = CachedTables->PinOverrides;
+	}
+	else
+	{
+		InlineCacheLookup.BeginCountingReports(Settings);
+		Inline(InGraphs);
+		if (InlineCacheLookup.IsActive())
+		{
+			UE::RigVM::Private::CookInlineCache::FInlineTables FreshTables;
+			FreshTables.NodeProxies = NodeProxies;
+			FreshTables.SharedOperandPins = SharedOperandPins;
+			FreshTables.TargetLinkIndices = TargetLinkIndices;
+			FreshTables.SourceLinkIndices = SourceLinkIndices;
+			UE::RigVM::Private::CookInlineCache::AssignLinks(FreshTables.Links, Links);
+			FreshTables.PinOverrides = PinOverrides;
+			InlineCacheLookup.Finish(Settings, MoveTemp(FreshTables));
+		}
+	}
 
 	if (LibraryNodeBeingCompiled == nullptr)
 	{

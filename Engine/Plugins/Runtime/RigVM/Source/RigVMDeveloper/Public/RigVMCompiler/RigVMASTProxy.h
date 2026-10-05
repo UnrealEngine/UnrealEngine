@@ -128,9 +128,9 @@ private:
 };
 
 /*
- * A proxy which describes an occurence of a subject within
+ * A proxy which describes an occurrence of a subject within
  * a graph. The subject can be a pin, a node, a link, etc.
- * The context is the callstack under which is occured.
+ * The context is the callstack under which it occurred.
  */
 class FRigVMASTProxy
 {
@@ -222,9 +222,11 @@ public:
 	template<class T>
 	bool IsA() const { return GetSubject() ? GetSubject()->IsA<T>() : false; }
 
+	// Hashes what operator== compares: each entry's live object, or nullptr if it is stale. Equal proxies hash
+	// equally even after a rename or GC. The value is pointer based, so it differs between runs; don't persist it.
 	friend uint32 GetTypeHash(const FRigVMASTProxy& Proxy)
 	{
-		return GetTypeHash(Proxy.GetCallstack());
+		return Proxy.GetResolvedEntriesHash();
 	}
 
 	bool operator ==(const FRigVMASTProxy& Other) const
@@ -248,6 +250,8 @@ public:
 	}
 
 private:
+
+	UE_API uint32 GetResolvedEntriesHash() const;
 
 #if UE_BUILD_DEBUG
 	FString DebugName;

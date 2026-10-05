@@ -11,6 +11,12 @@
 
 DEFINE_LOG_CATEGORY(LogRigVMDeveloper);
 
+namespace UE::RigVM::Private
+{
+	// Implemented in RigVMCompiler.cpp.
+	void UnbindCookCompileDelegates();
+}
+
 class FRigVMDeveloperModule : public IModuleInterface
 {
 public:
@@ -41,6 +47,7 @@ void FRigVMDeveloperModule::ShutdownModule()
 		KismetCompilerModule->GetCompilers().Remove(&RigVMBlueprintCompiler);
 	}
 	URigVMBuildData::TearDownRigVMGraphFunctionPointers();
+	UE::RigVM::Private::UnbindCookCompileDelegates();
 }
 
 TSharedPtr<FKismetCompilerContext> FRigVMDeveloperModule::GetRigVMCompiler(UBlueprint* BP, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions)

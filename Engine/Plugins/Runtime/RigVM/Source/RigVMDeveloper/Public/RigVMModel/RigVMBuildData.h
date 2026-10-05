@@ -196,6 +196,10 @@ private:
 
 	bool bIsRunningUnitTest;
 
+	// Transient and /Temp/ references are only registered while running unit tests. ClearInvalidReferences
+	// skips its sweep over every reference until one has been.
+	bool bMayContainTransientReferences;
+
 	friend class URigVMController;
 	friend struct FRigVMClient;
 	friend class URigVMCompiler;

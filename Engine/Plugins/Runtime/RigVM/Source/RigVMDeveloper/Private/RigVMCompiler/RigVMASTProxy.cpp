@@ -108,6 +108,18 @@ FRigVMCallstack FRigVMCallstack::GetCallStackUpTo(int32 InIndex) const
 	return Partial;
 }
 
+uint32 FRigVMASTProxy::GetResolvedEntriesHash() const
+{
+	// Get() resolves exactly as FRigVMCallstack::operator[] does for operator==: a stale or garbage entry is nullptr.
+	// It builds no path names, so no memo is needed.
+	uint32 Hash = GetTypeHash(Callstack.Stack.Num());
+	for (const TWeakObjectPtr<UObject>& Entry : Callstack.Stack)
+	{
+		Hash = HashCombineFast(Hash, GetTypeHash(Entry.Get()));
+	}
+	return Hash;
+}
+
 FRigVMASTProxy FRigVMASTProxy::MakeFromUObject(UObject* InSubject)
 {
 	UObject* Subject = InSubject;
