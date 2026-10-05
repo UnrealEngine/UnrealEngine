@@ -543,7 +543,7 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 	}
 }
 
-void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime)
+void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& /*InTime*/)
 {
 	if (!InReceiver)
 	{
@@ -574,7 +574,8 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 
 	FTimecode SourceTimecode = InReceiver->GetCurrentTimecode();
 
-	FTimespan SampleTime = InTime;
+	// Samples are stamped on the clock the player plays against, whichever thread fetched them.
+	FTimespan SampleTime = FTimespan::FromSeconds(GetPlatformSeconds());
 
 	if (EvaluationType == EMediaIOSampleEvaluationType::Timecode)
 	{
@@ -638,9 +639,14 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 	}
 }
 
-void FNDIMediaStreamPlayer::HandleAudioFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_audio_frame_v2_t& InAudioFrame, const FTimespan& InTime)
+void FNDIMediaStreamPlayer::HandleAudioFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_audio_frame_v2_t& InAudioFrame, const FTimespan& /*InTime*/)
 {
-	FNDIMediaRuntimeLibrary* NdiLib = Receiver->GetNdiLib();
+	if (!InReceiver)
+	{
+		return;
+	}
+
+	FNDIMediaRuntimeLibrary* NdiLib = InReceiver->GetNdiLib();
 	if (!NdiLib || !NdiLib->IsLoaded())
 	{
 		return;
@@ -669,12 +675,18 @@ void FNDIMediaStreamPlayer::HandleAudioFrameReceived(FNDIStreamReceiver* InRecei
 		// Convert received NDI audio
 		NdiLib->Lib->util_audio_to_interleaved_32s_v2(&InAudioFrame, &audio_frame_32s);
 		
+		// Stamped like video and metadata: by the frame's timecode for timecode evaluation, on the player's clock otherwise.
+		const FTimecode Timecode = InReceiver->ConvertTimecode(InAudioFrame.timecode);
+		const FTimespan SampleTime = EvaluationType == EMediaIOSampleEvaluationType::Timecode
+			? Timecode.ToTimespan(InReceiver->GetCurrentFrameRate())
+			: FTimespan::FromSeconds(GetPlatformSeconds());
+
 		// Supply converted audio data
 		if (AudioSample->SetProperties(available_samples
 			, audio_frame_32s.no_channels
 			, audio_frame_32s.sample_rate
-			, InTime
-			, TOptional<FTimecode>()))
+			, SampleTime
+			, Timecode))
 		{
 			NDIThreadAudioChannels = audio_frame_32s.no_channels;
 			NDIThreadAudioSampleRate = audio_frame_32s.sample_rate;
@@ -694,7 +706,7 @@ void FNDIMediaStreamPlayer::HandleMetaDataReceived(FNDIStreamReceiver* InReceive
 	ApplyNdiColorMetadata(InData);
 }
 
-void FNDIMediaStreamPlayer::HandleMetadataFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_metadata_frame_t& InMetadataFrame, const FTimespan& InTime)
+void FNDIMediaStreamPlayer::HandleMetadataFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_metadata_frame_t& InMetadataFrame, const FTimespan& /*InTime*/)
 {
 	// The receiver can be shared with a timecode provider, which fetches metadata whether or not this player captures it.
 	if (InReceiver == nullptr || !bCaptureAncillary)
@@ -704,7 +716,7 @@ void FNDIMediaStreamPlayer::HandleMetadataFrameReceived(FNDIStreamReceiver* InRe
 
 	const FFrameRate FrameRate = InReceiver->GetCurrentFrameRate();
 	const FTimecode Timecode = InReceiver->ConvertTimecode(InMetadataFrame.timecode);
-	const FTimespan SampleTime = EvaluationType == EMediaIOSampleEvaluationType::Timecode ? Timecode.ToTimespan(FrameRate) : InTime;
+	const FTimespan SampleTime = EvaluationType == EMediaIOSampleEvaluationType::Timecode ? Timecode.ToTimespan(FrameRate) : FTimespan::FromSeconds(GetPlatformSeconds());
 
 	AddNdiMetadataSample(InMetadataFrame.p_data, SampleTime, Timecode, FrameRate);
 }
