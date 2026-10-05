@@ -1800,6 +1800,113 @@ void UObject::Serialize(FStructuredArchive::FRecord Record)
 }
 
 #if WITH_EDITORONLY_DATA
+namespace UE::DeclareCustomVersions
+{
+
+struct FPropertyContext
+{
+	explicit FPropertyContext(FArchive& InAr)
+		: Ar(InAr)
+	{
+	}
+
+	TSet<const UStruct*> DiscoveredStructs;
+	TArray<uint8> AllocationBuffer;
+	FArchive& Ar;
+	bool bDiscoveredSoftObjectPath = false;
+};
+
+static void ProcessPropertiesFromStruct(FPropertyContext& Context, const UStruct* Struct);
+
+static void ProcessProperty(FPropertyContext& Context, const FProperty* Property)
+{
+	if (!Property)
+	{
+		return;
+	}
+
+	// We use a recursive search rather than an iterative search with a queue because recursion is simpler,
+	// and we do not have to worry about large stack size because depth is bounded by the nesting
+	// depth of struct and container types, which is described in code and therefore limited.
+
+	// Add any new FProperty types that use CustomVersions or that have InnerProperties here
+
+	if (const FArrayProperty* ArrayProperty = CastField<const FArrayProperty>(Property))
+	{
+		ProcessProperty(Context, ArrayProperty->Inner);
+	}
+	else if (const FSetProperty* SetProperty = CastField<const FSetProperty>(Property))
+	{
+		ProcessProperty(Context, SetProperty->GetElementProperty());
+	}
+	else if (const FMapProperty* MapProperty = CastField<const FMapProperty>(Property))
+	{
+		ProcessProperty(Context, MapProperty->GetKeyProperty());
+		ProcessProperty(Context, MapProperty->GetValueProperty());
+	}
+	else if (const FOptionalProperty* OptionalProperty = CastField<const FOptionalProperty>(Property))
+	{
+		ProcessProperty(Context, OptionalProperty->GetValueProperty());
+	}
+	else if (CastField<const FSoftObjectProperty>(Property))
+	{
+		if (!Context.bDiscoveredSoftObjectPath)
+		{
+			Context.bDiscoveredSoftObjectPath = true;
+			FSoftObjectPath SoftObjectPath;
+			SoftObjectPath.Serialize(Context.Ar);
+		}
+	}
+	else if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Property))
+	{
+		bool bExists = false;
+		const UStruct* Struct = StructProperty->Struct;
+		Context.DiscoveredStructs.Add(Struct, &bExists);
+		if (!bExists)
+		{
+			// We handle structs that are direct members (not a pointer)
+			// UObjects and structs cannot have a UObject as a direct member.
+			// We rely on not having to handle it; we can construct Structs in our earliest calls,
+			// but constructing a UObject during startup would cause problems.
+			check(!Struct->IsA<UClass>());
+			const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(Struct);
+			if (ScriptStruct)
+			{
+				// Construct an instance and collect CustomProperties from it via Serialize
+				int32 Size = ScriptStruct->GetPropertiesSize();
+				int32 Alignment = ScriptStruct->GetMinAlignment();
+				Context.AllocationBuffer.SetNumUninitialized(Align(Size, Alignment) + Alignment);
+				uint8* StructBytes = Align(Context.AllocationBuffer.GetData(), Alignment);
+				ScriptStruct->InitializeStruct(StructBytes);
+				const_cast<UScriptStruct*>(ScriptStruct)->SerializeItem(Context.Ar, StructBytes, nullptr);
+				ScriptStruct->DestroyStruct(StructBytes);
+			}
+
+			// Recursively process all of the properties on the struct
+			ProcessPropertiesFromStruct(Context, Struct);
+		}
+	}
+}
+
+static void ProcessPropertiesFromStruct(FPropertyContext& Context, const UStruct* Struct)
+{
+	for (const FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
+	{
+		ProcessProperty(Context, Property);
+	}
+}
+
+static void ProcessPropertiesFromClass(FArchive& Ar, const UClass* Class)
+{
+	FPropertyContext Context(Ar);
+	// We don't need to add the class to DiscoveredStructs because we already refuse to iterate into UClass; we only
+	// iterate into non-class UStruct. Avoiding this first call to DiscoveredStructs.Add(Class) lets us avoid an
+	// allocation for the common case of classes without struct fields.
+	ProcessPropertiesFromStruct(Context, Class);
+}
+
+} // namespace UE::DeclareCustomVersions
+
 void UObject::DeclareCustomVersions(FArchive& Ar, const UClass* SpecificSubclass)
 {
 	// DeclareCustomVersions is called on the default object for each class
@@ -1813,70 +1920,12 @@ void UObject::DeclareCustomVersions(FArchive& Ar, const UClass* SpecificSubclass
 	}
 	CDO->Serialize(Ar);
 
-	// To further catch CustomVersions used by non-native structs that are in an array or don't
-	// otherwise exist on the default object, Construct an instance of the struct and serialize
-	// it for every struct property in the Class.
-	// Since structs can contain other structs, we do a tree search of the fields.
-	struct FStackData
-	{
-		const UStruct* Struct;
-		FProperty* NextProperty;
-	};
-	TArray<FStackData> StructStack;
-	StructStack.Add(FStackData{ SpecificSubclass, SpecificSubclass->PropertyLink });
-	TArray<uint8> AllocationBuffer;
-	while (!StructStack.IsEmpty())
-	{
-		FStackData& StackData = StructStack.Last();
-		FProperty*& Property = StackData.NextProperty;
-		bool bPushedStack = false;
-		while (Property)
-		{
-			FProperty* InnerProperty = Property;
-			Property = Property->PropertyLinkNext;
-			FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InnerProperty);
-			if (ArrayProperty)
-			{
-				InnerProperty = ArrayProperty->Inner;
-			}
-			FStructProperty* StructProperty = CastField<FStructProperty>(InnerProperty);
-			if (StructProperty)
-			{
-				UStruct* Struct = StructProperty->Struct;
-				if (StructStack.ContainsByPredicate(
-					[Struct](const FStackData& InStackData) { return InStackData.Struct == Struct; }))
-				{
-					// A cycle in the declarations (struct FA { FB B; }; struct FB { FA A; };)
-					// This is invalid, but avoid an infinite loop by skipping the nested struct.
-					continue;
-				}
-				// We handle structs that are direct members (not a pointer)
-				// UObjects and structs cannot have a UObject as a direct member.
-				// We rely on not having to handle it; we can construct Structs in our earliest calls,
-				// but constructing a UObject during startup would cause problems.
-				check(!Struct->IsA<UClass>());
-				UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct);
-				if (ScriptStruct)
-				{
-					// Construct an instance and collect CustomProperties from it via Serialize
-					int32 Size = ScriptStruct->GetPropertiesSize();
-					int32 Alignment = ScriptStruct->GetMinAlignment();
-					AllocationBuffer.SetNumUninitialized(Align(Size, Alignment) + Alignment);
-					uint8* StructBytes = Align(AllocationBuffer.GetData(), Alignment);
-					ScriptStruct->InitializeStruct(StructBytes);
-					ScriptStruct->SerializeItem(Ar, StructBytes, nullptr);
-					ScriptStruct->DestroyStruct(StructBytes);
-				}
-				StructStack.Add(FStackData{ Struct, Struct->PropertyLink });
-				bPushedStack = true;
-				break;
-			}
-		}
-		if (!bPushedStack)
-		{
-			StructStack.Pop(EAllowShrinking::No);
-		}
-	}
+	// To further catch CustomVersions used by structs that are in a container that is empty on the default object,
+	// or that are otherwise not serialized by the default object, search the class's Properties to find all
+	// FStructProperty that are transitively possessed by the class. Also handle custom native property types such as
+	// FSoftObjectProperty. Transitively possessed means we need to do a tree search, recursing into FArrayProperty,
+	// FMapProperty, FStructProperty, etc.
+	UE::DeclareCustomVersions::ProcessPropertiesFromClass(Ar, SpecificSubclass);
 }
 
 void UObject::AppendToClassSchema(FAppendToClassSchemaContext& Context)

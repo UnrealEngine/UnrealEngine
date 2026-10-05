@@ -135,46 +135,52 @@ void FCacheEventTrack::PushEventInternal(float TimeStep, const void* Event)
 
 void FCacheEventTrack::LoadEventsFromArchive(FArchive& Ar)
 {
-	UScriptStruct* StructToLoad = Struct;
-	if(!StructToLoad)
-	{
-		// This struct contains no data so won't load garbage - but lets us continue
-		StructToLoad = FCacheEventBase::StaticStruct();
-
-		FMessageLog("LoadErrors").Error()
-			->AddToken(FTextToken::Create(NSLOCTEXT("ChaosCache", "StructLoadError", "Failed to load Chaos cache event track as the underlying struct was unavailable.")));
-	}
-
 	const int32 NumEvents = TimeStamps.Num();
 
-	for(int32 Index = 0; Index < NumEvents; ++Index)
+	if (NumEvents > 0)
 	{
-		uint8* NewEvent = reinterpret_cast<uint8*>(FMemory::Malloc(StructToLoad->GetStructureSize()));
+		UScriptStruct* StructToLoad = Struct;
+		if (!StructToLoad)
+		{
+			// This struct contains no data so won't load garbage - but lets us continue
+			StructToLoad = FCacheEventBase::StaticStruct();
 
-		StructToLoad->InitializeStruct(NewEvent);
-		StructToLoad->SerializeItem(Ar, NewEvent, nullptr);
+			FMessageLog("LoadErrors").Error()
+				->AddToken(FTextToken::Create(NSLOCTEXT("ChaosCache", "StructLoadError", "Failed to load Chaos cache event track as the underlying struct was unavailable.")));
+		}
 
-		EventData.Add(NewEvent);
+		for (int32 Index = 0; Index < NumEvents; ++Index)
+		{
+			uint8* NewEvent = reinterpret_cast<uint8*>(FMemory::Malloc(StructToLoad->GetStructureSize()));
+
+			StructToLoad->InitializeStruct(NewEvent);
+			StructToLoad->SerializeItem(Ar, NewEvent, nullptr);
+
+			EventData.Add(NewEvent);
+		}
 	}
 }
 
 void FCacheEventTrack::SaveEventsToArchive(FArchive& Ar)
 {
-	UScriptStruct* StructToSave = Struct;
-	if(!StructToSave)
-	{
-		// This struct contains no data so won't load garbage - but lets us continue
-		StructToSave = FCacheEventBase::StaticStruct();
-
-		FMessageLog("SaveErrors").Error()
-			->AddToken(FTextToken::Create(NSLOCTEXT("ChaosCache", "StructSaveError", "Failed to save Chaos cache event track as the underlying struct was unavailable.")));
-	}
-
 	check(EventData.Num() == TimeStamps.Num());
 
-	for(uint8* EventPtr : EventData)
+	if (!EventData.IsEmpty())
 	{
-		StructToSave->SerializeItem(Ar, EventPtr, nullptr);
+		UScriptStruct* StructToSave = Struct;
+		if (!StructToSave)
+		{
+			// This struct contains no data so won't load garbage - but lets us continue
+			StructToSave = FCacheEventBase::StaticStruct();
+
+			FMessageLog("SaveErrors").Error()
+				->AddToken(FTextToken::Create(NSLOCTEXT("ChaosCache", "StructSaveError", "Failed to save Chaos cache event track as the underlying struct was unavailable.")));
+		}
+
+		for (uint8* EventPtr : EventData)
+		{
+			StructToSave->SerializeItem(Ar, EventPtr, nullptr);
+		}
 	}
 }
 

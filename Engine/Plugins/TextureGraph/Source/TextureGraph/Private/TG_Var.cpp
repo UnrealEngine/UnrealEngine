@@ -830,7 +830,13 @@ void FTG_Var::Serialize(FArchive& Ar, FTG_Id InPinId, const FTG_Argument& InArgu
 		}
 		else
 		{
-			UE_LOGF(LogTextureGraph, Warning, "serialize Var %ls: NOT FOUND for %ls", *LogHead(), *InArgument.GetCPPTypeName().ToString());
+			// FCustomVersionCollectorArchive serializes default-constructed structs; avoid giving validation
+			// warnings in that case. We can suppress it by checking IsObjectReferenceCollector; the warning is
+			// only important when loading/saving bytes.
+			if (!Ar.IsObjectReferenceCollector())
+			{
+				UE_LOGF(LogTextureGraph, Warning, "serialize Var %ls: NOT FOUND for %ls", *LogHead(), *InArgument.GetCPPTypeName().ToString());
+			}
 		}
 	}
 }
