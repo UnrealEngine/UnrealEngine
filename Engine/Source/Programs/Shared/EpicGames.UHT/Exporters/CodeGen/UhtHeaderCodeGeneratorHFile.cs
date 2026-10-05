@@ -75,13 +75,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.AppendIncludes(includesToAdd, headerInfo.IncludePath);
 		}
 
-		protected override void ExportEnum(StringBuilder builder, UhtEnum enumObj)
-		{
-			using UhtCodeBlockComment blockComment = new(builder, enumObj);
-			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, enumObj.DefineScope);
-			AppendEnum(builder, enumObj);
-		}
-
 		protected override void ExportScriptStruct(StringBuilder builder, UhtScriptStruct scriptStructObj)
 		{
 			if (scriptStructObj.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
@@ -627,81 +620,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 
-			return builder;
-		}
-
-		private StringBuilder AppendEnum(StringBuilder builder, UhtEnum enumObj)
-		{
-			// Export FOREACH macro
-			builder.Append("#define FOREACH_ENUM_").Append(enumObj.EngineName.ToUpperInvariant()).Append("(op) ");
-			bool hasExistingMax = EnumHasExistingMax(enumObj);
-			long maxEnumValue = hasExistingMax ? GetMaxEnumValue(enumObj) : 0;
-			foreach (UhtEnumValue enumValue in enumObj.EnumValues)
-			{
-				if (!hasExistingMax || enumValue.Value != maxEnumValue)
-				{
-					builder.Append("\\\r\n\top(").Append(enumValue.Name).Append(") ");
-				}
-			}
-			builder.Append("\r\n");
-
-			if (enumObj.CppForm == UhtEnumCppForm.EnumClass)
-			{
-				builder.Append("\r\n");
-				enumObj.Namespace.AppendSingleLine(builder, builder =>
-				{
-					builder.Append("enum class ").Append(enumObj.CppType);
-					if (enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
-					{
-#pragma warning disable CA1308 // Normalize strings to uppercase
-						builder.Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLowerInvariant());
-#pragma warning restore CA1308 // Normalize strings to uppercase
-					}
-					builder.Append(';');
-				});
-
-				// Add TIsUEnumClass typetraits
-				builder.Append("template<> struct TIsUEnumClass<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append("> { enum { Value = true }; };\r\n");
-			}
-			else if (enumObj.CppForm == UhtEnumCppForm.Regular && enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
-			{
-				builder.Append("\r\n");
-				enumObj.Namespace.AppendSingleLine(builder, builder =>
-				{
-#pragma warning disable CA1308 // Normalize strings to uppercase
-					builder.Append("enum ").Append(enumObj.CppType).Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLowerInvariant()).Append(';');
-#pragma warning restore CA1308 // Normalize strings to uppercase
-				});
-			}
-			else if (enumObj.CppForm == UhtEnumCppForm.Namespaced && enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
-			{
-				string[] splitName = enumObj.CppType.Split("::");
-				builder.Append("\r\n");
-				builder.Append("namespace ").Append(enumObj.Namespace.FullSourceName).Append(splitName[0]).Append(" { enum ").Append(splitName[1]);
-#pragma warning disable CA1308 // Normalize strings to uppercase
-				builder.Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLowerInvariant());
-#pragma warning restore CA1308 // Normalize strings to uppercase
-				builder.Append("; }\r\n");
-			}
-
-			if (enumObj.CppForm == UhtEnumCppForm.EnumClass || enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
-			{
-				// Forward declare the StaticEnum<> specialization for enum classes
-				if (Module.Module.AlwaysExportEnums || enumObj.EnumExportFlags.HasAnyFlags(UhtEnumExportFlags.MinimalAPI))
-				{
-					builder.Append("template<> UE_NODEBUG ").Append(Module.NonAttributedApi).Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">();\r\n");
-				}
-				else
-				{
-					builder.Append("template<> UE_NODEBUG ").Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">();\r\n");
-				}
-			}
-
-			// Verse declarations
-			if (enumObj.IsVerseField)
-			{
-				builder.Append("V_DECLARE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", ").Append(enumObj.SourceName).Append(");\r\n");
-			}
 			return builder;
 		}
 
@@ -1863,108 +1781,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			return field.Namespace.AppendSingleLine(builder, (builder) => builder.AppendForwardDeclaration(field));
 		}
-
-		#region Enum helper methods
-		private static bool IsFullEnumName(string inEnumName)
-		{
-			return inEnumName.Contains("::", StringComparison.Ordinal);
-		}
-
-		private static StringView GenerateEnumPrefix(UhtEnum enumObj)
-		{
-			StringView prefix = new();
-			if (enumObj.EnumValues.Count > 0)
-			{
-				prefix = enumObj.EnumValues[0].Name;
-
-				// For each item in the enumeration, trim the prefix as much as necessary to keep it a prefix.
-				// This ensures that once all items have been processed, a common prefix will have been constructed.
-				// This will be the longest common prefix since as little as possible is trimmed at each step.
-				for (int nameIdx = 1; nameIdx < enumObj.EnumValues.Count; ++nameIdx)
-				{
-					StringView enumItemName = enumObj.EnumValues[nameIdx].Name;
-
-					// Find the length of the longest common prefix of Prefix and EnumItemName.
-					int prefixIdx = 0;
-					while (prefixIdx < prefix.Length && prefixIdx < enumItemName.Length && prefix.Span[prefixIdx] == enumItemName.Span[prefixIdx])
-					{
-						prefixIdx++;
-					}
-
-					// Trim the prefix to the length of the common prefix.
-					prefix = new StringView(prefix, 0, prefixIdx);
-				}
-
-				// Find the index of the rightmost underscore in the prefix.
-				int underscoreIdx = prefix.Span.LastIndexOf('_');
-
-				// If an underscore was found, trim the prefix so only the part before the rightmost underscore is included.
-				if (underscoreIdx > 0)
-				{
-					prefix = new StringView(prefix, 0, underscoreIdx);
-				}
-				else
-				{
-					// no underscores in the common prefix - this probably indicates that the names
-					// for this enum are not using Epic's notation, so just empty the prefix so that
-					// the max item will use the full name of the enum
-					prefix = new StringView();
-				}
-			}
-
-			// If no common prefix was found, or if the enum does not contain any entries,
-			// use the name of the enumeration instead.
-			if (prefix.Length == 0)
-			{
-				prefix = enumObj.EngineName;
-			}
-			return prefix;
-		}
-
-		private static string GenerateFullEnumName(UhtEnum enumObj, string inEnumName)
-		{
-			if (enumObj.CppForm == UhtEnumCppForm.Regular || IsFullEnumName(inEnumName))
-			{
-				return inEnumName;
-			}
-			return $"{enumObj.EngineName}::{inEnumName}";
-		}
-
-		private static bool EnumHasExistingMax(UhtEnum enumObj)
-		{
-			if (enumObj.GetIndexByName(GenerateFullEnumName(enumObj, "MAX")) != -1)
-			{
-				return true;
-			}
-
-			string maxEnumItem = GenerateFullEnumName(enumObj, GenerateEnumPrefix(enumObj).ToString() + "_MAX");
-			if (enumObj.GetIndexByName(maxEnumItem) != -1)
-			{
-				return true;
-			}
-			return false;
-		}
-
-		private static long GetMaxEnumValue(UhtEnum enumObj)
-		{
-			if (enumObj.EnumValues.Count == 0)
-			{
-				return 0;
-			}
-
-			long maxValue = enumObj.EnumValues[0].Value;
-			for (int i = 1; i < enumObj.EnumValues.Count; ++i)
-			{
-				long currentValue = enumObj.EnumValues[i].Value;
-				if (currentValue > maxValue)
-				{
-					maxValue = currentValue;
-				}
-			}
-
-			return maxValue;
-		}
-		#endregion
 	}
 
 	static class UhtClassExtensions

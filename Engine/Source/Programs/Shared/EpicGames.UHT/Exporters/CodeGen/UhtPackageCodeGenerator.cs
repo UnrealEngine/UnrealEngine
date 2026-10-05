@@ -203,7 +203,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		protected virtual void ExportEnum(StringBuilder builder, UhtEnum enumObj)
 		{
-			throw new NotImplementedException("The code generator doesn't support exporting enumerations");
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Declarations))
+			{
+				using UhtCodeBlockComment blockComment = new(builder, enumObj);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, enumObj.DefineScope);
+				builder.AppendEnumDecl(Module, enumObj);
+			}
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Definitions))
+			{
+				using UhtCodeBlockComment blockComment = new(builder, enumObj);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, enumObj.DefineScope);
+				builder.AppendEnumDef(Linker, enumObj);
+			}
 		}
 
 		protected virtual void ExportScriptStruct(StringBuilder builder, UhtScriptStruct scriptStructObj)

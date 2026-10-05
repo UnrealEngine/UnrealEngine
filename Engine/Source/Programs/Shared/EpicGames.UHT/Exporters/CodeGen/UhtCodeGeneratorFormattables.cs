@@ -4,6 +4,8 @@ using System;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Text;
+using EpicGames.Core;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -581,6 +583,34 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			/// </summary>
 			/// <returns></returns>
 			public UhtUtf8Literal Utf8Literal => new(literal);
+		}
+
+#pragma warning disable CA1034 // Nested types should not be visible
+		extension(StringBuilder builder)
+#pragma warning restore CA1034 // Nested types should not be visible
+		{
+
+			/// <summary>
+			/// Append the VNI type description (not a formattable...)
+			/// </summary>
+			/// <param name="fieldObj"></param>
+			/// <returns></returns>
+			public StringBuilder AppendVniTypeDesc(UhtField fieldObj)
+			{
+				UhtModule module = fieldObj.Package.Module;
+				builder.AppendLine($$"""
+					static constexpr FVniTypeDesc NativeTypeDesc
+					{
+						.UEPackageName = TEXT("{{fieldObj.Package.EngineName}}"),
+						.UEName = TEXT("{{fieldObj.EngineName}}"),
+						.VersePackageDesc = &{{module.VniModuleStatics}}::{{module.VniPackageDesc}},
+						.VersePackageName = TEXT("{{module.Module.VersePackageName}}"),
+						.VerseModulePath = TEXT("{{module.Module.VersePath}}"),
+						.VerseScopeName = TEXT("{{fieldObj.VerseName}}"),
+					};
+				""");
+				return builder;
+			}
 		}
 	}
 }

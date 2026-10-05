@@ -87,13 +87,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 		}
 
-		protected override void ExportEnum(StringBuilder builder, UhtEnum enumObj)
-		{
-			using UhtCodeBlockComment blockComment = new(builder, enumObj);
-			using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, enumObj.DefineScope);
-			AppendEnum(builder, enumObj);
-		}
-
 		protected override void ExportScriptStruct(StringBuilder builder, UhtScriptStruct scriptStructObj)
 		{
 			using UhtCodeBlockComment blockComment = new(builder, scriptStructObj);
@@ -149,298 +142,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			List<string> includesToAdd = headerInfo.Headers.AddCppFileIncludes(TypeInfo, HeaderFile, []);
 			builder.AppendIncludes(includesToAdd, null);
-		}
-
-		private static string GetUEnumEnumUnderlyingType(UhtEnumUnderlyingType underlyingType)
-		{
-			switch (underlyingType)
-			{
-				case UhtEnumUnderlyingType.Int8:
-					return "UEnum::EUnderlyingType::int8";
-				case UhtEnumUnderlyingType.Int16:
-					return "UEnum::EUnderlyingType::int16";
-				case UhtEnumUnderlyingType.Int32:
-				case UhtEnumUnderlyingType.Int:
-				case UhtEnumUnderlyingType.Unspecified:
-					return "UEnum::EUnderlyingType::int32";
-				case UhtEnumUnderlyingType.Int64:
-					return "UEnum::EUnderlyingType::int64";
-				case UhtEnumUnderlyingType.Uint8:
-					return "UEnum::EUnderlyingType::uint8";
-				case UhtEnumUnderlyingType.Uint16:
-					return "UEnum::EUnderlyingType::uint16";
-				case UhtEnumUnderlyingType.Uint32:
-					return "UEnum::EUnderlyingType::uint32";
-				case UhtEnumUnderlyingType.Uint64:
-					return "UEnum::EUnderlyingType::uint64";
-				default:
-					throw new UhtIceException("1PH Unexpected underlying enum type: " + underlyingType.ToString());
-			}
-		}
-
-		private StringBuilder AppendEnum(StringBuilder builder, UhtEnum enumObj)
-		{
-			string registrationName = $"ZRIE_{enumObj.SourceName}";
-
-			using UhtStaticsEmitter statics = new(builder, enumObj);
-
-			string enumDisplayNameFn = enumObj.MetaData.GetValueOrDefault(UhtNames.EnumDisplayNameFn);
-			if (enumDisplayNameFn.Length == 0)
-			{
-				enumDisplayNameFn = "nullptr";
-			}
-
-			// If we don't have a zero 0 then we emit a static assert to verify we have one
-			if (!enumObj.IsValidEnumValue(0) && enumObj.MetaData.ContainsKey(UhtNames.BlueprintType))
-			{
-				bool hasUnparsedValue = enumObj.EnumValues.Exists(x => x.Value == -1);
-				if (hasUnparsedValue)
-				{
-					UhtFirstAppend firstAppend = new(builder);
-					builder.Append("static_assert(");
-					foreach (UhtEnumValue value in enumObj.EnumValues)
-					{
-						if (value.Value == -1)
-						{
-							firstAppend.AppendNotFirst("||");
-							builder.Append("!int64(").Append(value.Name).Append(')');
-						}
-					}
-					builder.Append(", \"'").Append(enumObj.SourceName).Append("' does not have a 0 entry!(This is a problem when the enum is initialized by default)\");\r\n");
-				}
-			}
-			if (Module.Module.AlwaysExportEnums)
-			{
-				builder.Append("template<> ").Append(Module.NonAttributedApi).Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">()\r\n");
-			}
-			else
-			{
-				builder.Append("template<> ").Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">()\r\n");
-			}
-			builder.Append("{\r\n");
-			builder.AppendConstInitBlock(Session, () =>
-			{
-				builder.Append($"\treturn {Linker.ConstInitSingletonRef(enumObj)};\r\n");
-			});
-
-			builder.AppendParamsBlock(Session, () =>
-			{
-				builder.Append($"\treturn {enumObj.RegisteredSingletonName}(ETypeConstructPhase::Outer);\r\n");
-			});
-			builder.Append("}\r\n");
-
-			if (enumObj.IsVerseField)
-			{
-				builder.Append("V_DEFINE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").Append(enumObj.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes)).Append("\", ").Append(enumObj.SourceName).Append(");\r\n");
-			}
-
-			// Everything from this point on will be part of the definition hash
-			int hashCodeBlockStart = builder.Length;
-
-			// Statics declaration
-			string? enumeratorNamesArray = null;
-			string? enumeratorValuesArray = null;
-			string enumFlags = enumObj.EnumFlags.HasAnyFlags(EEnumFlags.Flags) ? "EEnumFlags::Flags" : "EEnumFlags::None";
-			bool hasEnumValues = enumObj.EnumValues.Count != 0 || enumObj.GeneratedMaxName is not null;
-			{
-				builder.Append("struct UHT_STATICS\r\n");
-				builder.Append("{\r\n");
-				builder.AppendConditionalMetaData(enumObj, UhtNames.TypeId, null, new(), 1);
-
-				// Enumerators
-				if (hasEnumValues)
-				{
-					enumeratorNamesArray = "EnumeratorNamesUTF8";
-					enumeratorValuesArray = "EnumeratorValues";
-
-					if (enumObj.GeneratedMaxValue is not null)
-					{
-						builder.Append("\tstatic inline constexpr int64 GeneratedMaxValue = ").Append(enumObj.GeneratedMaxValue).Append(";\r\n");
-					}
-					else if (enumObj.GeneratedMaxName is not null)
-					{
-						// Use helper function to generate max value if UHT couldn't parse all values
-						builder.Append("\tstatic inline constexpr int64 GeneratedMaxValue = UEnum::CalculateMaxEnumValue({\r\n")
-							.AppendEach(enumObj.EnumValues, (builder, value) => builder.Append($"\t\t(int64){enumObj.Namespace.FullSourceName}{value.Name},\r\n"))
-							.Append("\t\t(int64)0\r\n") // Emit 0 to handle empty enums and avoid skipping the last comma in the loop above 
-							.Append($"\t}}, {enumFlags});\r\n");
-					}
-
-					builder.AppendConstInitBlock(Session, () =>
-					{
-						builder.Append("\tstatic constexpr const UTF8CHAR* EnumeratorNamesUTF8[]= {\r\n");
-						int enumIndex = 0;
-						foreach (UhtEnumValue value in enumObj.EnumValues)
-						{
-							string keyName = GetEnumValueName(enumObj, enumIndex, value);
-							builder.Append($"\t\tUTF8TEXT({keyName.Utf8Literal}),\r\n");
-							++enumIndex;
-						}
-						if (enumObj.GeneratedMaxName is not null)
-						{
-							builder.Append($"\t\tUTF8TEXT({enumObj.GeneratedMaxName.Utf8Literal}),\r\n");
-						}
-						builder.Append("\t};\r\n");
-
-						builder.Append("\tstatic inline UE_CONSTINIT_UOBJECT_DECL int64 EnumeratorValues[]= {\r\n")
-							.AppendEach(enumObj.EnumValues, (builder, value) => builder.Append($"\t\t(int64){enumObj.Namespace.FullSourceName}{value.Name},\r\n"));
-						if (enumObj.GeneratedMaxName is not null)
-						{
-							builder.Append("\t\tGeneratedMaxValue,\r\n");
-						}
-						builder.Append("\t};\r\n");
-					});
-
-					builder.AppendParamsBlock(Session, () =>
-					{
-						builder.Append("\tstatic constexpr UECodeGen_Private::FEnumeratorParam Enumerators[] = {\r\n");
-						int enumIndex = 0;
-						foreach (UhtEnumValue value in enumObj.EnumValues)
-						{
-							string keyName = GetEnumValueName(enumObj, enumIndex, value);
-							builder.Append($"\t\t{{ {keyName.Utf8Literal}, (int64){enumObj.Namespace.FullSourceName}{value.Name} }},\r\n");
-							++enumIndex;
-						}
-						if (enumObj.GeneratedMaxName is not null)
-						{
-							builder.Append($"\t\t{{ {enumObj.GeneratedMaxName.Utf8Literal}, GeneratedMaxValue }},\r\n");
-						}
-						builder.Append("\t};\r\n");
-					});
-				}
-
-				builder.AppendParamsBlock(Session, () =>
-				{
-					builder.Append($"\tstatic const UECodeGen_Private::{enumObj.ParamsType} EnumParams;\r\n");
-				});
-
-				if (enumObj.IsVerseField)
-				{
-					AppendVniTypeDesc(builder, enumObj);
-				}
-
-				builder.Append($"}}; // struct UHT_STATICS \r\n");
-			}
-
-			// Statics definition
-			{
-				builder.AppendConstInitBlock(Session, () =>
-				{
-					builder.Append($"UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{enumObj.EngineClassName}> {enumObj.ConstInitSingletonName}{{NoDestroyConstEval,\r\n");
-					builder.AppendConstInitObjectParams(enumObj, Linker, 1);
-					builder.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n");
-					builder.Append("\tUE::CodeGen::ConstInit::FEnumParams{\r\n");
-					// This seems wrong, but at the moment, verse enums use the engine name and not the cpptype as the generated cpptype
-					builder.Append($"\t\t.CppTypeStaticUTF8 = UTF8TEXT({(enumObj.IsVerseField ? enumObj.EngineName.Utf8Literal : enumObj.CppType.Utf8Literal)}),\r\n");
-					builder.Append(enumeratorNamesArray is null ? null : $"\t\t.StaticNamesUTF8 = MakeArrayView(UHT_STATICS::{enumeratorNamesArray}),\r\n");
-					builder.Append(enumeratorValuesArray is null ? null : $"\t\t.EnumValues = MakeArrayView(UHT_STATICS::{enumeratorValuesArray}),\r\n");
-					builder.Append($"\t\t.CppForm = (uint8)UEnum::ECppForm::{enumObj.CppForm.ToString()},\r\n");
-					builder.Append($"\t\t.UnderlyingType = (uint8){GetUEnumEnumUnderlyingType(enumObj.UnderlyingType)},\r\n");
-					builder.Append($"\t\t.EnumFlags = {(enumObj.EnumFlags.HasAnyFlags(EEnumFlags.Flags) ? "EEnumFlags::Flags" : "EEnumFlags::None")},\r\n");
-					builder.Append($"\t\t.DisplayNameFn = {enumDisplayNameFn},\r\n");
-					builder.Append("\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(enumObj.MetaData, UhtNames.StaticsTypeId, 0, ",)\r\n");
-					builder.Append("\t},");
-					if (enumObj.IsVerseField)
-					{
-						builder.Append("\tUE::CodeGen::ConstInit::FVerseEnumParams{\r\n")
-							.Append("\t\t.QualifiedName = UTF8TEXT(\"").AppendVerseScopeAndName(enumObj, UhtVerseNameMode.QualifiedWithSlashes).Append("\"),\r\n")
-							.Append("\t\t.NativeTypeDesc = &UHT_STATICS::NativeTypeDesc,\r\n")
-							.Append("\t},\r\n");
-					}
-					builder.Append("};\r\n");
-				});
-
-				builder.AppendParamsBlock(Session, () =>
-				{
-					builder.Append($"const UECodeGen_Private::{enumObj.ParamsType} UHT_STATICS::EnumParams = {{\r\n");
-					if (enumObj.IsVerseField)
-					{
-						builder.Append("\t{\r\n");
-					}
-					builder.Append($"\t(FTypeConstructFunc*){enumObj.Package.RegisteredSingletonName},\r\n");
-					builder.Append($"\t{enumDisplayNameFn},\r\n");
-					builder.Append($"\t{enumObj.EngineName.Utf8Literal},\r\n");
-					// This seems wrong, but at the moment, verse enums use the engine name and not the cpptype as the generated cpptype
-					builder.Append($"\t{(enumObj.IsVerseField ? enumObj.EngineName.Utf8Literal : enumObj.CppType.Utf8Literal)},\r\n");
-					if (hasEnumValues)
-					{
-						builder.Append("\tUHT_STATICS::Enumerators,\r\n");
-						builder.Append('\t').Append(enumObj.ObjectFlags).Append(",\r\n");
-						builder.Append("\tUE_ARRAY_COUNT(UHT_STATICS::Enumerators),\r\n");
-					}
-					else
-					{
-						builder.Append('\t').Append("nullptr,\r\n");
-						builder.Append('\t').Append(enumObj.ObjectFlags).Append(",\r\n");
-						builder.Append("\t0,\r\n");
-					}
-					builder.Append('\t').Append(enumObj.EnumFlags.HasAnyFlags(EEnumFlags.Flags) ? "EEnumFlags::Flags" : "EEnumFlags::None").Append(",\r\n");
-					builder.Append("\t(uint8)UEnum::ECppForm::").Append(enumObj.CppForm.ToString()).Append(",\r\n");
-					builder.Append("\t(uint8)").Append(GetUEnumEnumUnderlyingType(enumObj.UnderlyingType)).Append(",\r\n");
-					builder.Append('\t').AppendMetaDataParams(enumObj, UhtNames.StaticsTypeId).Append("\r\n");
-					if (enumObj.IsVerseField)
-					{
-						builder.Append("\t},\r\n");
-						builder.Append("\t\"").AppendVerseScopeAndName(enumObj, UhtVerseNameMode.QualifiedWithSlashes).Append("\",\r\n");
-						builder.Append("\t&UHT_STATICS::NativeTypeDesc,\r\n");
-					}
-					builder.Append("};\r\n");
-				});
-			}
-
-			// Registration singleton
-			builder.AppendParamsBlock(Session, () =>
-			{
-				builder.Append("static FEnumRegistrationInfo ").Append(registrationName).Append(";\r\n");
-				builder.Append($"UEnum* {enumObj.RegisteredSingletonName}(ETypeConstructPhase Phase)\r\n");
-				builder.Append("{\r\n");
-
-				builder.Append("\tif (Phase == ETypeConstructPhase::Outer)\r\n");
-				builder.Append("\t{\r\n");
-				builder.Append("\t\tif (!").Append(registrationName).Append(".OuterSingleton)\r\n");
-				builder.Append("\t\t{\r\n");
-				builder.Append($"\t\t\t{registrationName}.OuterSingleton = GetStaticEnum({enumObj.RegisteredSingletonName}, (UObject*){enumObj.Package.RegisteredSingletonName}(ETypeConstructPhase::Outer), TEXT(\"{enumObj.SourceName}\"));\r\n");
-				builder.Append("\t\t}\r\n");
-				builder.Append("\t\treturn ").Append(registrationName).Append(".OuterSingleton;\r\n");
-				builder.Append("\t}\r\n");
-
-				builder.Append("\tif (!").Append(registrationName).Append(".InnerSingleton)\r\n");
-				builder.Append("\t{\r\n");
-				if (enumObj.IsVerseField)
-				{
-					builder.Append("\t\tVerse::CodeGen::Private::ConstructUVerseEnum(").Append(registrationName).Append(".InnerSingleton, UHT_STATICS::EnumParams);\r\n");
-				}
-				else
-				{
-					builder.Append("\t\tUECodeGen_Private::ConstructUEnum(").Append(registrationName).Append(".InnerSingleton, UHT_STATICS::EnumParams);\r\n");
-				}
-				builder.Append("\t}\r\n");
-				builder.Append("\treturn ").Append(registrationName).Append(".InnerSingleton;\r\n");
-				builder.Append("}\r\n");
-			});
-
-			{
-				using UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer(hashCodeBlockStart, builder.Length - hashCodeBlockStart);
-				TypeInfo.Objects[enumObj.ObjectTypeIndex].Hash = IoHash.Compute<char>(borrowBuffer.Buffer.Memory.Span);
-			}
-			return builder;
-		}
-
-		private static string GetEnumValueName(UhtEnum enumObj, int enumIndex, UhtEnumValue enumValue)
-		{
-			if (!enumObj.MetaData.TryGetValue("OverrideName", enumIndex, out string? keyName))
-			{
-				if (enumObj.IsVerseField)
-				{
-					// This seems wrong, but at the moment, verse enums use the engine name and not the cpptype as the generated cpptype
-					keyName = $"{enumObj.EngineName}{enumValue.Name[enumObj.SourceName.Length..]}";
-				}
-				else
-				{
-					keyName = enumValue.Name;
-				}
-			}
-			return keyName;
 		}
 
 		private StringBuilder AppendScriptStruct(StringBuilder builder, UhtScriptStruct scriptStruct)
@@ -580,7 +281,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (scriptStruct.IsVerseField)
 				{
-					AppendVniTypeDesc(builder, scriptStruct);
+					builder.AppendVniTypeDesc(scriptStruct);
 				}
 				builder.Append($"}}; // struct UHT_STATICS\r\n");
 			}
@@ -1749,7 +1450,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (classObj.IsVerseField)
 				{
-					AppendVniTypeDesc(builder, classObj);
+					builder.AppendVniTypeDesc(classObj);
 				}
 
 				builder.Append($"}}; // struct UHT_STATICS\r\n");
@@ -2192,22 +1893,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			builder.Append("\tP_NATIVE_END;\r\n");
 			return builder;
-		}
-
-		private void AppendVniTypeDesc(StringBuilder builder, UhtField fieldObj)
-		{
-			UHTManifest.Module module = fieldObj.Package.Module.Module;
-			builder.AppendLine($$"""
-					static constexpr FVniTypeDesc NativeTypeDesc
-					{
-						.UEPackageName = TEXT("{{fieldObj.Package.EngineName}}"),
-						.UEName = TEXT("{{fieldObj.EngineName}}"),
-						.VersePackageDesc = &{{Module.VniModuleStatics}}::{{Module.VniPackageDesc}},
-						.VersePackageName = TEXT("{{module.VersePackageName}}"),
-						.VerseModulePath = TEXT("{{module.VersePath}}"),
-						.VerseScopeName = TEXT("{{fieldObj.VerseName}}"),
-					};
-				""");
 		}
 	}
 
