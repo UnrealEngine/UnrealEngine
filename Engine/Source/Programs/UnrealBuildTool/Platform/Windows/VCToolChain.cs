@@ -837,6 +837,8 @@ namespace UnrealBuildTool
 				// This fixes an error that looks like this: error LNK2038: mismatch detected for 'annotate_string': value '0' doesn't match value '1' in Module.Core.XX_of_YY.cpp.obj
 				AddDefinition(Arguments, "_DISABLE_STRING_ANNOTATION=1");
 				AddDefinition(Arguments, "_DISABLE_VECTOR_ANNOTATION=1");
+				// UE containers relocate elements with memmove, which reads the payload std::optional poisons while disengaged
+				AddDefinition(Arguments, "_DISABLE_OPTIONAL_ANNOTATION=1");
 
 				// Currently the ASan headers are not default around. They can be found at this location so lets use this until this is resolved in the toolchain
 				// Jira with some more info and the MSVC bug at UE-144727
