@@ -136,6 +136,27 @@ namespace
 		}
 		return InvalidRowHandle;
 	}
+
+	// Read access of a VPR row, falling back to what uLang assumes for a definition with no access specifier when the
+	// row has no FVersePathReadAccessColumn. 
+	// If there is no defined access then:
+	// * Top-level path is implied to be a public module.
+	// * Anything nested defaults to internal.
+	EVerseAccessLevel GetReadAccessLevel(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RelationTypeHandle ChildOfRelation,
+		UE::Editor::DataStorage::RowHandle Row)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (const FVersePathReadAccessColumn* Access = Storage.GetColumn<FVersePathReadAccessColumn>(Row))
+		{
+			return Access->ReadAccess;
+		}
+		return Storage.GetRelationObject(ChildOfRelation, Row) == InvalidRowHandle
+			? EVerseAccessLevel::Public
+			: EVerseAccessLevel::Internal;
+	}
 } // namespace
 
 namespace
@@ -244,7 +265,8 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveScopedAccess(
 				{
 					// Scoped is Internal plus its grants, matching uLang CScope::CanAccess.
 					RowHandle ContextModule = FindEnclosingModule(Storage, ScopeVersePathRow);
-					RowHandle TargetModule = FindEnclosingModule(Storage, SubjectRow);
+					// Start above the subject so it is checked against its enclosing module (subject could be any of a class, module, etc)
+					RowHandle TargetModule = FindEnclosingModule(Storage, Storage.GetRelationObject(VersePathChildOfRelation, SubjectRow));
 
 					if (ContextModule == TargetModule && ContextModule != InvalidRowHandle)
 					{
@@ -368,8 +390,15 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
 		return false;
 	}
 
+	if (Verb == EAccessVerb::Read)
+	{
+		if (!AreEnclosingDefinitionsReadable(Storage, ScopeVersePathRow, TargetRow))
+		{
+			return false;
+		}
+	}
 	// Read visibility caps every verb
-	if (Verb != EAccessVerb::Read && !CheckVprRowAccess(Storage, ScopeVersePathRow, TargetRow, EAccessVerb::Read))
+	else if (!CheckVprRowAccess(Storage, ScopeVersePathRow, TargetRow, EAccessVerb::Read))
 	{
 		return false;
 	}
@@ -379,15 +408,8 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
 	switch (Verb)
 	{
 	case EAccessVerb::Read:
-		{
-			const FVersePathReadAccessColumn* Access = Storage.GetColumn<FVersePathReadAccessColumn>(TargetRow);
-			if (!Access)
-			{
-				return false;
-			}
-			Level = Access->ReadAccess;
-			break;
-		}
+		Level = GetReadAccessLevel(Storage, VersePathChildOfRelation, TargetRow);
+		break;
 	case EAccessVerb::Write:
 		{
 			if (!Storage.HasColumns<FVersePathIsVarTag>(TargetRow))
@@ -425,6 +447,31 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
 	}
 
 	return ResolveScopedAccess(Storage, ScopeVersePathRow, TargetRow, Level, Verb);
+}
+
+bool UTedsVersePathRegistryFactory::FAccessProviderImpl::AreEnclosingDefinitionsReadable(
+	ICoreProvider& Storage,
+	RowHandle ScopeVersePathRow,
+	RowHandle Row) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	RowHandle Enclosing = Storage.GetRelationObject(VersePathChildOfRelation, Row);
+	for (int32 Depth = 0; Enclosing != InvalidRowHandle; ++Depth)
+	{
+		if (!ensureMsgf(Depth < VersePathMaxAncestorDepth, TEXT("AreEnclosingDefinitionsReadable: VersePathChildOf chain exceeded %d rows, possible cycle."), VersePathMaxAncestorDepth))
+		{
+			return false;
+		}
+
+		const EVerseAccessLevel Level = GetReadAccessLevel(Storage, VersePathChildOfRelation, Enclosing);
+		if (!ResolveScopedAccess(Storage, ScopeVersePathRow, Enclosing, Level, EAccessVerb::Read))
+		{
+			return false;
+		}
+		Enclosing = Storage.GetRelationObject(VersePathChildOfRelation, Enclosing);
+	}
+	return true;
 }
 
 UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckField(
@@ -629,9 +676,38 @@ UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessPro
 		return EAccessResult::Hidden;
 	}
 
+	// Read visibility caps every verb
+	if (Verb != EAccessVerb::Read && CheckFieldAccess(Storage, ScopeVersePathRow, FieldRow, EAccessVerb::Read) == EAccessResult::Hidden)
+	{
+		return EAccessResult::Hidden;
+	}
+
 	const FFieldAccessSource Source = FindFieldAccessSource(Storage, FieldRow, Verb);
 	const EVerseAccessLevel FieldVerseAccessLevel =
 		ReadLevelFromSource(Storage, Source, Verb).Get(EVerseAccessLevel::Public);
+
+	const UObject* DeclaringObject = Source.Object;
+	if (Source.Row != InvalidRowHandle)
+	{
+		const RelationTypeHandle FieldOf = Storage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldOfRelationName);
+		const RowHandle OwnerRow = FieldOf != InvalidRelationTypeHandle
+			? Storage.GetRelationObject(FieldOf, Source.Row) : InvalidRowHandle;
+		const FTypedElementUObjectColumn* OwnerColumn = Storage.IsRowAssigned(OwnerRow)
+			? Storage.GetColumn<FTypedElementUObjectColumn>(OwnerRow) : nullptr;
+		DeclaringObject = OwnerColumn != nullptr ? OwnerColumn->Object.Get() : nullptr;
+	}
+
+	const UObject* DeclaringRoot = DeclaringObject != nullptr ? DeclaringObject->GetOutermostObject() : nullptr;
+	const UWorld* DeclaringWorld = Cast<UWorld>(DeclaringRoot);
+
+	const RowHandle DeclaringClassVersePathRow = DeclaringRoot != nullptr
+		? ResolveObjectDeclaringClassVersePathRow(Storage, *DeclaringRoot) : InvalidRowHandle;
+
+	if (Verb == EAccessVerb::Read && DeclaringClassVersePathRow != InvalidRowHandle
+		&& !CheckVprRowAccess(Storage, ScopeVersePathRow, DeclaringClassVersePathRow, EAccessVerb::Read))
+	{
+		return EAccessResult::Hidden;
+	}
 
 	if (FieldVerseAccessLevel == EVerseAccessLevel::Public)
 	{
@@ -654,23 +730,6 @@ UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessPro
 		}
 	}
 
-	const UObject* DeclaringObject = Source.Object;
-	if (Source.Row != InvalidRowHandle)
-	{
-		const RelationTypeHandle FieldOf = Storage.FindRelationType(UE::EntityEditor::VerseFields::VerseFieldOfRelationName);
-		const RowHandle OwnerRow = FieldOf != InvalidRelationTypeHandle
-			? Storage.GetRelationObject(FieldOf, Source.Row) : InvalidRowHandle;
-		const FTypedElementUObjectColumn* OwnerColumn = Storage.IsRowAssigned(OwnerRow)
-			? Storage.GetColumn<FTypedElementUObjectColumn>(OwnerRow) : nullptr;
-		DeclaringObject = OwnerColumn != nullptr ? OwnerColumn->Object.Get() : nullptr;
-	}
-
-	const UObject* DeclaringRoot = DeclaringObject != nullptr ? DeclaringObject->GetOutermostObject() : nullptr;
-	const UWorld* DeclaringWorld = Cast<UWorld>(DeclaringRoot);
-	
-	const RowHandle DeclaringClassVersePathRow = DeclaringRoot != nullptr
-		? ResolveObjectDeclaringClassVersePathRow(Storage, *DeclaringRoot) : InvalidRowHandle;
-	
 	const RowHandle ContextClass = Storage.HasColumns<FVersePathKindClassTag>(ScopeVersePathRow)
 		? ScopeVersePathRow
 		: InvalidRowHandle;
@@ -855,6 +914,25 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::TypeAccessibleAtRow(
 		break;
 	default:
 		// Asking this with the "Write" verb has no meaning
+		return false;
+	}
+
+	// Read visibility caps Construct
+	if (Verb == EAccessVerb::Read)
+	{
+		if (!AreEnclosingDefinitionsReadable(Storage, ScopeVersePathRow, TypeRow))
+		{
+			return false;
+		}
+	}
+	else if (!TypeAccessibleAtRow(Storage, ScopeVersePathRow, TypeRow, EAccessVerb::Read))
+	{
+		return false;
+	}
+
+	if (Verb == EAccessVerb::Construct
+		&& (Storage.HasColumns<FVersePathIsAbstractTag>(TypeRow) || Storage.HasColumns<FVersePathKindInterfaceTag>(TypeRow)))
+	{
 		return false;
 	}
 

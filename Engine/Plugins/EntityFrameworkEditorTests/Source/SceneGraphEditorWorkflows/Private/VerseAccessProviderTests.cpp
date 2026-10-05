@@ -354,7 +354,7 @@ namespace FVerseAccessProviderTests
 			return AddPathRow(VersePathModuleTableName, Path, ParentRow);
 		}
 
-		void SetClassAccess(RowHandle Row, EVerseAccessLevel ReadAccess, EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Public)
+		void SetPathReadAccess(RowHandle Row, EVerseAccessLevel ReadAccess)
 		{
 			if (FVersePathReadAccessColumn* Read = Storage->GetColumn<FVersePathReadAccessColumn>(Row))
 			{
@@ -364,6 +364,11 @@ namespace FVerseAccessProviderTests
 			{
 				Storage->AddColumn(Row, FVersePathReadAccessColumn{ .ReadAccess = ReadAccess });
 			}
+		}
+
+		void SetClassAccess(RowHandle Row, EVerseAccessLevel ReadAccess, EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Public)
+		{
+			SetPathReadAccess(Row, ReadAccess);
 
 			if (FVersePathConstructorAccessColumn* Constructor = Storage->GetColumn<FVersePathConstructorAccessColumn>(Row))
 			{
@@ -2486,6 +2491,116 @@ namespace FVerseAccessProviderTests
 			ExpectConstructNoVisibleType(TEXT("Scoped construction allows declaring module"), Base.VerseRow, ValueType.VerseRow, EAccessResult::Full);
 			ExpectConstructNoVisibleType(TEXT("Scoped construction allows granted module"), ModuleCRow, ValueType.VerseRow, EAccessResult::Full);
 			ExpectConstructNoVisibleType(TEXT("Scoped construction denies ungranted sibling"), Derived.VerseRow, ValueType.VerseRow, EAccessResult::Hidden);
+		});
+
+		It("RequiresEveryEnclosingModuleToBeReadable", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+
+			// module_a/prefabs/blocks/BlockClass, the shape of UE-399141 once Prefabs was made public
+			const RowHandle PrefabsRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/prefabs")), ModuleARow);
+			const RowHandle BlocksRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/prefabs/blocks")), PrefabsRow);
+			const RowHandle PrefabsSiblingRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/prefabs/other")), PrefabsRow);
+			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/prefabs/blocks/BlockClass")), BlocksRow);
+			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
+			SetPathReadAccess(BlocksRow, EVerseAccessLevel::Internal);
+
+			ExpectReadNoVisibleType(TEXT("Internal enclosing module hides a public class from an unrelated module"), ModuleBRow, ClassRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("Internal enclosing module hides a public class from the module two levels up"), ModuleARow, ClassRow, EAccessResult::Hidden);
+			ExpectConstructNoVisibleType(TEXT("Construction is capped by the hidden enclosing module"), ModuleARow, ClassRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("A module inside the internal module's parent can read through it"), PrefabsSiblingRow, ClassRow, EAccessResult::Full);
+			ExpectConstructNoVisibleType(TEXT("A module inside the internal module's parent can construct through it"), PrefabsSiblingRow, ClassRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("The internal module itself can read its class"), BlocksRow, ClassRow, EAccessResult::Full);
+
+			SetPathReadAccess(BlocksRow, EVerseAccessLevel::Public);
+			ExpectReadNoVisibleType(TEXT("Making every enclosing module public exposes the class"), ModuleBRow, ClassRow, EAccessResult::Full);
+			ExpectConstructNoVisibleType(TEXT("Making every enclosing module public allows construction"), ModuleBRow, ClassRow, EAccessResult::Full);
+
+			SetPathReadAccess(PrefabsRow, EVerseAccessLevel::Internal);
+			ExpectReadNoVisibleType(TEXT("An internal module further up still hides the class from outside"), ModuleBRow, ClassRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("An internal module further up still allows its parent module"), ModuleARow, ClassRow, EAccessResult::Full);
+		});
+
+		It("TreatsEnclosingRowWithoutReadAccessAsInternal", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+
+			// A Domain-table row is what EnsureStubRow leaves for a path the compiler hasn't registered
+			const RowHandle StubRow = AddPathRow(VersePathDomainTableName, MakeSyntheticPath(TEXT("module_a/uncompiled")), ModuleARow);
+			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/uncompiled/StubbedClass")), StubRow);
+			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
+			TestFalse(TEXT("The stub row has no read access column."), Storage->HasColumns<FVersePathReadAccessColumn>(StubRow));
+
+			ExpectReadNoVisibleType(TEXT("A stub enclosing row hides its class from outside its parent module"), ModuleBRow, ClassRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("A stub enclosing row allows its parent module"), ModuleARow, ClassRow, EAccessResult::Full);
+			ExpectConstructNoVisibleType(TEXT("A stub enclosing row allows construction from its parent module"), ModuleARow, ClassRow, EAccessResult::Full);
+
+			// DomainRow is a top-level stub too, and like a VersePath-implied module it must not hide anything
+			const RowHandle TopLevelClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_b/TopLevelClass")), ModuleBRow);
+			SetClassAccess(TopLevelClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
+			ExpectReadNoVisibleType(TEXT("A top-level stub without read access is public"), ModuleARow, TopLevelClassRow, EAccessResult::Full);
+		});
+
+		It("HidesPublicFieldWhenDeclaringClassIsUnreadable", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle HiddenModuleRow = AddModuleRow(MakeSyntheticPath(TEXT("module_b/hidden")), ModuleBRow);
+			SetPathReadAccess(HiddenModuleRow, EVerseAccessLevel::Internal);
+			ReparentPathRow(Unrelated.VerseRow, HiddenModuleRow);
+
+			const RowHandle FieldRow = AddRegisteredDeclarationField(Unrelated, ValueType, EVerseAccessLevel::Public, FName("HiddenOwnerField"));
+			if (!TestTrue(TEXT("Declared field row is valid."), FieldRow != InvalidRowHandle))
+			{
+				return;
+			}
+
+			ExpectRead(TEXT("Public field is hidden behind a declaring class in a hidden module"), ModuleARow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Public field is visible where its declaring class is readable"), ModuleBRow, FieldRow, EAccessResult::Full);
+		});
+
+		It("CapsTypeConstructionByReadAccessAndAbstractness", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Internal, EVerseAccessLevel::Public);
+			ExpectConstruct(TEXT("Public constructor on an internal type allows the declaring module"), ModuleARow, ValueType.TypeRow, EAccessResult::Full);
+			TestNotEqual(TEXT("Public constructor on an internal type does not grant construction outside the module"),
+				Provider->CanConstruct(*Storage, ModuleBRow, ValueType.TypeRow).Result, EAccessResult::Full);
+
+			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
+			Storage->AddColumn<FVersePathIsAbstractTag>(ValueType.VerseRow);
+			TestNotEqual(TEXT("An abstract type is not constructible as itself"),
+				Provider->CanConstruct(*Storage, ModuleARow, ValueType.TypeRow).Result, EAccessResult::Full);
+			Storage->RemoveColumn<FVersePathIsAbstractTag>(ValueType.VerseRow);
 		});
 	}
 }

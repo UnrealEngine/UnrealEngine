@@ -61,6 +61,7 @@ private:
 
 	// Phase 1: binary field permission using the original declaration and its declaring scope.
 	// Unset access uses Public; a known restriction with missing required scope remains denied.
+	// A resolved declaring class must itself be readable from the scope, and Read caps every other verb.
 	// Only Read grants implicit permission to the declaring class, and to any scope inside the module of a level
 	// that declared the field, since a level is not a class and has no scope of its own. Write also requires FVerseIsVarTag.
 	EAccessResult CheckFieldAccess(
@@ -158,12 +159,21 @@ private:
 	static FVerseAccessResult Combine(EAccessResult Phase2, const FVerseAccessResult& Phase3);
 
 	// Branch 3: VPR-mirrored rows. Resolves CanRead/CanConstruct via TEDS relation
-	// walking on the VersePathChildOf hierarchy for all access levels.
+	// walking on the VersePathChildOf hierarchy for all access levels. Read requires every
+	// enclosing definition to be readable too, and caps every other verb.
 	bool CheckVprRowAccess(
 		ICoreProvider& Storage,
 		RowHandle ScopeVersePathRow,
 		RowHandle TargetRow,
 		EAccessVerb Verb) const;
+
+	// True when every VersePathChildOf ancestor of Row is readable from the scope, mirroring the recursive
+	// enclosing-definition check in uLang CScope::CanAccess. Row's own access is not checked. An ancestor
+	// with no read access column takes uLang's default for a definition with no access specifier.
+	bool AreEnclosingDefinitionsReadable(
+		ICoreProvider& Storage,
+		RowHandle ScopeVersePathRow,
+		RowHandle Row) const;
 
 	bool ResolveScopedAccess(
 		ICoreProvider& Storage,
