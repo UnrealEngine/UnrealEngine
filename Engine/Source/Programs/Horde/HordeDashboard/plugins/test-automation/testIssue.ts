@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { action, makeObservable, observable, when } from "mobx";
+import { action, makeObservable, observable, runInAction, when } from "mobx";
 import { TestNameRef, TestPhaseRef, TestDataVersionRegistrar, defaultQueryWeeks, MetadataRef } from "./testData";
 import { TestPhaseOutcome, createTestIssueExternalIssue, CreateTestIssueExternalIssueRequest, getTestIssueExternalIssues } from "./api";
 import { CreateExternalIssueResponse, GetExternalIssueResponse } from "horde/backend/Api";
@@ -396,8 +396,9 @@ class TestIssueHandler implements ITestIssueData {
     }
 
     // fetch once per key and cache for the session; failed keys are un-claimed so a later refresh can retry them
-    async queryExternalIssues(streamId: string, keys: string[]) {
-        const toFetch = Array.from(new Set(keys)).filter(key => !this._fetchedExternalIssueKeys.has(key));
+    // force refetches cached keys and only notifies when a status or resolution changed
+    async queryExternalIssues(streamId: string, keys: string[], force?: boolean) {
+        const toFetch = Array.from(new Set(keys)).filter(key => force || !this._fetchedExternalIssueKeys.has(key));
         if (!toFetch.length) {
             return;
         }
@@ -406,10 +407,18 @@ class TestIssueHandler implements ITestIssueData {
 
         try {
             const results = await getTestIssueExternalIssues(streamId, toFetch);
-            results.forEach(result => this._externalIssues.set(result.key, result));
-            this.setExternalIssuesUpdated();
+            let changed = !force;
+            results.forEach(result => {
+                const previous = this._externalIssues.get(result.key);
+                const differs = !previous || previous.statusName !== result.statusName || previous.resolutionName !== result.resolutionName;
+                // an unchanged ticket keeps its object so observers of it don't re-render
+                if (differs) runInAction(() => this._externalIssues.set(result.key, result));
+                changed ||= differs;
+            });
+            if (changed) this.setExternalIssuesUpdated();
         } catch (reason) {
-            toFetch.forEach(key => this._fetchedExternalIssueKeys.delete(key));
+            // keep a cached key claimed, a failed forced refetch must not trigger a plain refetch
+            toFetch.forEach(key => { if (!this._externalIssues.has(key)) this._fetchedExternalIssueKeys.delete(key) });
             console.error(`Failed to query external issue state: ${reason}`);
         }
     }
@@ -646,7 +655,8 @@ class TestIssueHandler implements ITestIssueData {
     private _fetchedPhases: Set<TestPhaseRef> = new Set();
     private _outcomeFetchesInFlight = 0;
     private _fetchedPhaseOutcomes: Map<PhaseId, TestPhaseOutcomeChain[]> = new Map();
-    private _externalIssues: Map<string, GetExternalIssueResponse> = new Map();
+    // observable so a status read in render tracks its own key, without relying on the update counter
+    private _externalIssues = observable.map<string, GetExternalIssueResponse>({}, { deep: false });
     private _fetchedExternalIssueKeys: Set<string> = new Set();
 
 }

@@ -261,6 +261,8 @@ export class TestIssueContext extends PollBase {
             const phaseIds = this.sessionsKey !== this._sessionsKey? this.phaseIds : undefined;
             await testIssueHandler.refreshTest(this.testStatus.test, phaseIds, this.stream);
             if (this._disposed) return;
+            // linked tickets can change status independently of test runs, don't hold the refresh on it
+            this.queryExternalIssueStates(true);
             this.retryFailedPrefetch();
             this.init();
             this.setLastRefreshDate();
@@ -525,11 +527,11 @@ export class TestIssueContext extends PollBase {
         this.queryExternalIssueStates();
     }
 
-    private queryExternalIssueStates() {
-        if (!dashboard.externalIssueService || !this.stream) return;
+    private queryExternalIssueStates(force?: boolean) {
+        if (!dashboard.externalIssueService || !this.stream) return Promise.resolve();
         const keys = Array.from(new Set(this._knownIssues?.map(issue => issue.externalIssueKey).filter((key): key is string => !!key) ?? []));
-        if (!keys.length) return;
-        testIssueHandler.queryExternalIssues(this.stream, keys)
+        if (!keys.length) return Promise.resolve();
+        return testIssueHandler.queryExternalIssues(this.stream, keys, force)
             .catch(reason => console.error(`Failed to query external issue states: ${reason}`));
     }
 

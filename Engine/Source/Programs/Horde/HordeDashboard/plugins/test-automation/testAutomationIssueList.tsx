@@ -210,6 +210,7 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
     const buttonRef = useRef<HTMLDivElement | null>(null);
 
     const loading = testIssueHandler.queryPhaseOutcomesLoading;
+    const externalUpdated = testIssueHandler.externalIssuesUpdated;
     const sidebarMetaKey = Array.from(statusContext.dataHandler.filterState.metadata?.entries() ?? []).map(([k, v]) => `${k}:${v.join(',')}`).sort().join('|');
 
     // sidebarScopedIssues is a fresh array per call, so key on its inputs
@@ -222,7 +223,7 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
             map.set(def.id, Array.from(values).sort());
         });
         return map;
-    }, [statusContext, statusContext.updated, loading, sidebarMetaKey]);
+    }, [statusContext, statusContext.updated, loading, sidebarMetaKey, externalUpdated]);
 
     // some filter has selections but none are available
     const hasNoMatch = !statusContext.outcomesPending && issueFilterDefs.some(def => {
@@ -524,7 +525,9 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
     }, [statusContext]);
 
     const sidebarMetaKey = Array.from(handler.filterState.metadata?.entries() ?? []).map(([k, v]) => `${k}:${v.join(',')}`).sort().join('|');
-    const issues: TestIssueType[] = useMemo(() => statusContext.filteredIssues, [statusContext, statusContext.updated, statusContext.outcomesPending, sidebarMetaKey]);
+    // status comes from the external issue, so refilter when one changes
+    const externalUpdated = testIssueHandler.externalIssuesUpdated;
+    const issues: TestIssueType[] = useMemo(() => statusContext.filteredIssues, [statusContext, statusContext.updated, statusContext.outcomesPending, sidebarMetaKey, externalUpdated]);
     const duplicateGroups = useMemo(() => statusContext.duplicateIssueGroups, [statusContext, statusContext.updated]);
 
     const initMetaKey = useRef(sidebarMetaKey);
