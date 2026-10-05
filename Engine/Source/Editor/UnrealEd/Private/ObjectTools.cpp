@@ -3668,16 +3668,24 @@ namespace ObjectTools
 
 		// Attempt to close all editors referencing any of the deleted objects
 		bool bClosedAllEditors = true;
-		if (GEditor != nullptr)
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor != nullptr ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (AssetEditorSubsystem != nullptr)
 		{
 			for (const FWeakObjectPtr& ObjectPtr : ReferencingObjects)
 			{
 				UObject* Object = ObjectPtr.Get();
 				if (Object != nullptr && Object->IsAsset())
 				{
-					TArray<IAssetEditorInstance*> ObjectEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorsForAssetAndSubObjects(Object);
+					TArray<IAssetEditorInstance*> ObjectEditors = AssetEditorSubsystem->FindEditorsForAssetAndSubObjects(Object);
 					for (IAssetEditorInstance* ObjectEditorInstance : ObjectEditors)
 					{
+						// Closing an editor also destroys the ones sharing its host, so an editor listed for
+						// this object may already have been brought down by an earlier one.
+						if (!AssetEditorSubsystem->GetAllOpenEditors().Contains(ObjectEditorInstance))
+						{
+							continue;
+						}
+
 						if (!ObjectEditorInstance->CloseWindow(EAssetEditorCloseReason::AssetForceDeleted))
 						{
 							bClosedAllEditors = false;
