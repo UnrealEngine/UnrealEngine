@@ -79,7 +79,10 @@ struct FApplePlatformTLS : public FGenericPlatformTLS
 		}
 		ThreadStorage[SlotIndex] = Value;
 #else
-		pthread_setspecific((pthread_key_t)SlotIndex, Value);
+		if (IsValidTlsSlot(SlotIndex))
+		{
+			pthread_setspecific((pthread_key_t)SlotIndex, Value);
+		}
 #endif
 	}
 
@@ -96,7 +99,8 @@ struct FApplePlatformTLS : public FGenericPlatformTLS
 		void** ThreadStorage = (void**)pthread_getspecific(ApplePlatformTLS_Private::GetPrimarySlot());
 		return ThreadStorage ? ThreadStorage[SlotIndex] : nullptr;
 #else
-		return pthread_getspecific((pthread_key_t)SlotIndex);
+		// Shutdown can leave allocator TLS slots invalid; never pass InvalidTlsSlot to pthreads.
+		return IsValidTlsSlot(SlotIndex) ? pthread_getspecific((pthread_key_t)SlotIndex) : nullptr;
 #endif
 	}
 
