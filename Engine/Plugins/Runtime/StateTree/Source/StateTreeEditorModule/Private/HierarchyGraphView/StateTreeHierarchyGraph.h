@@ -7,6 +7,7 @@
 #include "StateTreeHierarchyGraph.generated.h"
 
 class FStateTreeViewModel;
+class UStateTreeEditorData;
 class UStateTreeState;
 
 namespace UE::StateTree::Editor::GraphView

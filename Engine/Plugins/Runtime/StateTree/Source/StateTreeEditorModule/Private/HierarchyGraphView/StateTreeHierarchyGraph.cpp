@@ -13,6 +13,8 @@
 #include "StateTreeState.h"
 #include "StateTreeViewModel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeHierarchyGraph)
+
 namespace UE::StateTree::Editor::GraphView::Private
 {
 	FIntPoint ComputeEdgePinLocation(TNotNull<const UHierarchyGraphNode_State*> Node, TNotNull<const UHierarchyGraphNode_State*> Other);
