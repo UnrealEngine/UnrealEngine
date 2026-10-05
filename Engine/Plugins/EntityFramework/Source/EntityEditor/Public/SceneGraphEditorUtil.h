@@ -301,6 +301,13 @@ namespace UE::SceneGraphEditorUtil
 		const UClass* Class);
 
 	/**
+	 * Returns true if an instance of Class can be created in the editor without supplying values up front. That's the case for
+	 * non-abstract classes that are <concrete>, or whose fields without a default value can all be edited after creation.
+	 * Classes that aren't Verse classes have no fields without a default, so only abstract and interface classes are rejected for them.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API bool IsVerseClassConstructible(const UClass* Class);
+
+	/**
 	 * Returns true if the field that ValueRow is the value of can be read from the scope identified by ScopeVersePathRow
 	 * (a Verse-path mapping-domain row; obtain it via ResolveEditingScopeVerseRow). Walks VerseFieldValueOf
 	 * (Subject = ValueRow, Object = Field row) and asks IVerseAccessSpecifierProvider::CanRead with the Field row as

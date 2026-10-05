@@ -126,6 +126,12 @@ namespace UE::Editor::DataStorage::Picker
 								return false;
 							}
 
+							// Hide classes that can't be created without supplying values for fields that have no default
+							if (!UE::SceneGraphEditorUtil::IsVerseClassConstructible(Class))
+							{
+								return false;
+							}
+
 							return UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, ScopeVerseRow, Class, MinAccessLevel);
 						}))
 					.Query(InArgs._Query)

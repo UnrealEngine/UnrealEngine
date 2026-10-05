@@ -25,6 +25,7 @@ class FAssetComponentHelpers;
 class IVerseInstanceMessagePathProvider;
 class AActor;
 class IAdvancedRenamerProvider;
+class IPropertyTypeIdentifier;
 struct FOnGenerateGlobalRowExtensionArgs;
 struct FPropertyRowExtensionButton;
 
@@ -94,7 +95,7 @@ private:
 	void CanOpenEntityRenameProvider(bool& bOutCanOpen);
 	void RegisterSelectedObjectsBatchRenameContextMenuEntry();
 
-	// Register/unregister the legacy verse::entity + verse::entity_origin reference customizations. Kept in sync with
+	// Register/unregister the legacy verse::entity and ?verse::entity (optional) reference customizations. Kept in sync with
 	// the TEDS.UI.PropertyEditorOverride cvar so the legacy path is active only when the TEDS UI override is disabled.
 	void SetEntityReferenceCustomizationsEnabled(bool bEnabled);
 	void OnTedsUiOverrideChanged(IConsoleVariable* CVar);
@@ -135,6 +136,9 @@ private:
 	TSharedPtr<IVerseInstanceMessagePathProvider> VerseInstancePathProvider;
 
 	TArray<FName> CustomizedProperties;
+
+	// Identifies optionals of verse::entity for the legacy optional entity customization. Needed to unregister it.
+	TSharedPtr<IPropertyTypeIdentifier> OptionalEntityIdentifier;
 	TArray<FName> CustomizedClasses;
 	TArray<FName> SuppressedDevelopmentStatusClasses;
 

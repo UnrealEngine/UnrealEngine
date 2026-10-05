@@ -20,4 +20,18 @@ public:
 	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	virtual void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
+	virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
+
+	// Adds a row describing Property to the property table matching its type, with the same columns a property node for it would get.
+	// Used for property nodes and to describe properties that don't have a node, such as the value of an unset optional.
+	// Returns InvalidRowHandle if the property type has no table.
+	UE::Editor::DataStorage::RowHandle AddRowForProperty(UE::Editor::DataStorage::ICoreProvider& DataStorage, const FProperty& Property) const;
+
+private:
+	static FName GetPropertyTableName(const FProperty& Property);
+	static UVerseClass* GetPropertyVerseClass(const FProperty& Property);
+	static const UClass* GetPropertyDeclaredClass(const FProperty& Property);
+	// True when the class's type row, or any type deriving from it through the TypeInheritance relation, is backed by a Content Browser asset.
+	static bool HasVerseAssetType(const UE::Editor::DataStorage::ICoreProvider& Storage, const UClass& TypeClass);
 };

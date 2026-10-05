@@ -58,6 +58,7 @@
 #include "ISceneOutliner.h"
 #include "UObject/OverrideOperations.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerseClass.h"
 #include "Selection.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "UObject/UObjectIterator.h"
@@ -1124,6 +1125,31 @@ bool UE::SceneGraphEditorUtil::CanSubclassVerseClass(
 
 	const RowHandle ClassRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(ClassVersePath.ToString())));
 	return ClassRow == InvalidRowHandle || !Storage.HasColumns<FVersePathIsFinalTag>(ClassRow);
+}
+
+bool UE::SceneGraphEditorUtil::IsVerseClassConstructible(const UClass* Class)
+{
+	if (Class == nullptr || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Interface))
+	{
+		return false;
+	}
+
+	const UVerseClass* VerseClass = Cast<UVerseClass>(Class);
+	if (VerseClass && VerseClass->IsConcrete())
+	{
+		return true;
+	}
+
+	// Fields without a default value are flagged as required. The class can still be created if the user can fill those in afterwards.
+	// Matches the editable class check in FCompiledPackageRegistry::FCompiledPackage::GatherAllEditableClasses.
+	for (TFieldIterator<FProperty> It(Class); It; ++It)
+	{
+		if ((It->PropertyFlags & (CPF_RequiredParm | CPF_Edit)) == CPF_RequiredParm)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 bool UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced()

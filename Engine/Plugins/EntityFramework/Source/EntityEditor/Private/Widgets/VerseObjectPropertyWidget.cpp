@@ -7,7 +7,7 @@
 #include "Component.h"
 #include "Context/TedsPickerContextUtil.h"
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
-#include "DataStorage/Features.h" 
+#include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "DetailLayoutBuilder.h"
@@ -16,16 +16,18 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
-#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h" 
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Entity.h"
-#include "Factories/TedsEditorHierarchyFactory.h" 
+#include "Factories/TedsEditorHierarchyFactory.h"
+#include "Framework/Application/SlateApplication.h"
 #include "LevelEditor.h"
 #include "PropertyHandle.h"
 #include "SAssetDropTarget.h"
-#include "SceneGraphEditorUtil.h" 
+#include "SceneGraphEditorUtil.h"
 #include "TedsQueryNode.h"
 #include "TedsRowFilterNode.h"
 #include "TedsRowQueryResultsNode.h"
+#include "UObject/PropertyOptional.h"
 #include "VersePickerContextUtil.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -39,52 +41,30 @@
 
 namespace UE::Editor::DataStorage::Private
 {
-	// Shared base for the verse-object property picker widgets. Owns everything both variants have in common: the
-	// combo button, the current-value display, reading the property handle / verse class from their columns, and
-	// writing a picked object back through the property handle. State is kept minimal: only the target/widget row
-	// handles and the data storage are stored, with the property handle and verse class read on demand.
+	// Formats Object for import through the property handle. Optionals of objects import as "(Value)" when set and "()" when unset,
+	// so the same picker can set both an object property and an optional of one.
+	static FString FormatObjectValue(const IPropertyHandle& PropertyHandle, const UObject* Object)
+	{
+		if (CastField<FOptionalProperty>(PropertyHandle.GetProperty()))
+		{
+			return Object ? FString::Printf(TEXT("(%s)"), *Object->GetPathName()) : FString(TEXT("()"));
+		}
+		return Object ? Object->GetPathName() : FString(TEXT("None"));
+	}
+
+	// The verse object property UI is split in two so the picker can be reused wherever a verse object value has to be chosen:
+	// - SVerseObjectPropertyWidget is the property editor cell: a combo button showing the current value, plus asset drag/drop for entities.
+	// - SVerseEntityPicker / SVerseClassPicker are the picker shown in that combo button's menu, registered for the "PropertyEditor.ValuePicker"
+	//   purpose. 
+	//   The optional property widget shows the same picker to set an optional of a verse object.
 	
-	// Both variants surface the same two picker contexts - a "Reference" view over existing objects and an "Instance"
-	// view over constructible types - but they source the Reference view differently, so OnGetMenuContent() is left
-	// pure virtual. SVerseEntityPropertyWidget lists object rows contained by the current scope's root entity and also
-	// supports asset drag/drop; SVerseClassPropertyWidget lists module-level verse constants.
+	// SVerseObjectPropertyWidgetBase is the base class for all verse object property widgets, it holds the data for the object property row in TEDS 
+	// alongside some accessors and checks.
 	class SVerseObjectPropertyWidgetBase : public SCompoundWidget
 	{
 	protected:
-		// Shared construction: cache the row handles / data storage. Derived widgets
-		// call this from their own Construct and then assemble their ChildSlot (optionally wrapping BuildComboButton).
-		void CommonConstruct(ICoreProvider* InDataStorage, RowHandle InTargetRow, RowHandle InWidgetRow);
-
-		// Builds the combo button (value text + tooltip) and stores it in ComboButton. The button summons
-		// OnGetMenuContent() when opened.
-		TSharedRef<SWidget> BuildComboButton();
-
-		// The picker contents shown when the combo button is opened. Implemented per-variant.
-		virtual TSharedRef<SWidget> OnGetMenuContent() = 0;
 		
-		// The row the Verse picker contexts resolve the editing scope against, so that editing an entity in place lands
-		// on the scope the entity actually belongs to rather than on the last pushed scope. 
-		// In the case of multi select we simply use the first owning entity, since you aren't allowed to select entities across different scopes in
-		// the same context. This may need adjustment in the future.
-		RowHandle GetScopeQueryRow() const;
-
-		// The rows of the entities that (transitively) owns the property being edited. 
-		// Needed to resolve the editing scope while editing an entity in place and to prevent self-referencing.
-		FRowHandleArray GetOwningObjectRows() const;
-
-		void OnMenuOpenChanged(bool bOpen);
-
-		// Instance picker selection handler (shared by both variants).
-		void OnInstanceSelected(RowHandle Row, ESelectInfo::Type SelectInfo);
-
-		// Reference picker selection handler (shared by both variants): assign the object on the picked row.
-		void OnReferenceSelected(RowHandle Row, ESelectInfo::Type SelectInfo);
-
-		// True if Object is non-null and its class derives from the column's verse class.
-		bool IsObjectCompatible(const UObject* Object) const;
-
-		FText GetPropertyValueName() const;
-		FText GetPropertyValueName_Tooltip() const;
+		void CommonConstruct(ICoreProvider* InDataStorage, RowHandle InTargetRow, RowHandle InWidgetRow);
 
 		// Read the property handle / verse class from their columns on demand (never cached).
 		TSharedPtr<IPropertyHandle> GetPropertyHandle() const;
@@ -93,29 +73,66 @@ namespace UE::Editor::DataStorage::Private
 		// Resolve the scope row captured at construction time (via the WidgetScopeRelation on the widget row).
 		RowHandle GetConstructionScope() const;
 
-		// Resolve / create the object to assign from a picked row.
-		UObject* GetObjectFromRow(RowHandle Row) const;
-		UObject* InstantiateObjectFromTypeRow(RowHandle TypeRow) const;
+		// True if Object is non-null and its class derives from the column's verse class.
+		bool IsObjectCompatible(const UObject* Object) const;
 
-		// Write the picked object back through the property handle and close the menu.
-		void SetObjectValue(UObject* Object);
+		// Write the picked object back through the property handle. Works for optionals of verse objects too, which it sets.
+		void WriteObjectValue(UObject* Object) const;
 
-		// Builds the instance (type list) picker context, shown by both variants.
-		TSharedRef<SWidget> MakeInstanceContextView();
-		
 		ICoreProvider* DataStorage = nullptr;
 		RowHandle TargetRow = InvalidRowHandle;
 		RowHandle WidgetRow = InvalidRowHandle;
-
-		TSharedPtr<SComboButton> ComboButton;
 	};
 
-	// Picker for verse::entity (or subclass) properties: the "Reference" view lists existing objects contained by the
-	// current scope's root entity, and a compatible existing object can also be assigned via drag/drop.
-	class SVerseEntityPropertyWidget : public SVerseObjectPropertyWidgetBase
+	// Shared base for the verse object value pickers. 
+	// Both variants surface the same two picker contexts - a "Reference" view over existing objects and an "Instance" view over constructible types 
+	// But they source the Reference view differently, so MakeReferenceContextView() is left pure virtual.
+	// SVerseEntityPicker lists object rows contained by the current scope's root entity; SVerseClassPicker lists module-level verse constants.
+	class SVerseObjectPickerBase : public SVerseObjectPropertyWidgetBase
+	{
+	protected:
+		
+		// Builds the everything picker with the Reference and Instance contexts.
+		TSharedRef<SWidget> BuildPicker();
+
+		virtual TSharedRef<SWidget> MakeReferenceContextView() = 0;
+
+		// Builds the instance (type list) picker context, shown by both variants.
+		TSharedRef<SWidget> MakeInstanceContextView();
+
+		// The row the Verse picker contexts resolve the editing scope against, so that editing an entity in place lands
+		// on the scope the entity actually belongs to rather than on the last pushed scope.
+		// In the case of multi select we simply use the first owning entity, since you aren't allowed to select entities across different scopes in
+		// the same context. This may need adjustment in the future.
+		RowHandle GetScopeQueryRow() const;
+
+		// The rows of the entities that (transitively) owns the property being edited.
+		// Needed to resolve the editing scope while editing an entity in place and to prevent self-referencing.
+		FRowHandleArray GetOwningObjectRows() const;
+
+		// Instance picker selection handler (shared by both variants).
+		void OnInstanceSelected(RowHandle Row, ESelectInfo::Type SelectInfo);
+
+		// Reference picker selection handler (shared by both variants).
+		void OnReferenceSelected(RowHandle Row, ESelectInfo::Type SelectInfo);
+
+		// Resolve the object to assign from a picked row.
+		UObject* GetObjectFromRow(RowHandle Row) const;
+
+		// Create a new instance of the picked type for each object being edited, in the order of the property handle's outer objects,
+		// since each instance has to be outered to the object that owns it. Returns an empty array on failure.
+		TArray<const UObject*> InstantiateObjectsFromTypeRow(RowHandle TypeRow) const;
+
+		// Write the picked object(s) back through the property handle and close the menu hosting this picker.
+		void SetObjectValue(UObject* Object);
+		void SetObjectValuePerObject(TConstArrayView<const UObject*> Objects);
+	};
+
+	// Picker for verse::entity (or subclass) values: the "Reference" view lists existing objects contained by the current scope's root entity.
+	class SVerseEntityPicker : public SVerseObjectPickerBase
 	{
 	public:
-		SLATE_BEGIN_ARGS(SVerseEntityPropertyWidget) {}
+		SLATE_BEGIN_ARGS(SVerseEntityPicker) {}
 			SLATE_ARGUMENT(ICoreProvider*, DataStorage)
 			SLATE_ARGUMENT(RowHandle, TargetRow)
 			SLATE_ARGUMENT(RowHandle, WidgetRow)
@@ -124,24 +141,19 @@ namespace UE::Editor::DataStorage::Private
 		void Construct(const FArguments& InArgs);
 
 	protected:
-		virtual TSharedRef<SWidget> OnGetMenuContent() override;
-
 		// Builds the existing-object "Reference" picker context: every object row under the current scope's root
 		// entity whose object derives from the property's verse class.
-		TSharedRef<SWidget> MakeReferenceContextView();
+		virtual TSharedRef<SWidget> MakeReferenceContextView() override;
 
-		// Asset drag/drop onto the combo button (assign an existing object that derives from the verse class).
-		bool OnAssetDraggedOver(TArrayView<FAssetData> InAssets, FText& OutReason) const;
-		void OnAssetDropped(const FDragDropEvent& DragDropEvent, TArrayView<FAssetData> InAssets);
 		TWeakPtr<FEditorModeTools> GetPickerModeTools() const;
 	};
 
-	// Picker for non-entity verse-class properties: the "Reference" view lists module-level verse constants, since
+	// Picker for non-entity verse-class values: the "Reference" view lists module-level verse constants, since
 	// those are the existing instances of such a class that can be referenced.
-	class SVerseClassPropertyWidget : public SVerseObjectPropertyWidgetBase
+	class SVerseClassPicker : public SVerseObjectPickerBase
 	{
 	public:
-		SLATE_BEGIN_ARGS(SVerseClassPropertyWidget) {}
+		SLATE_BEGIN_ARGS(SVerseClassPicker) {}
 			SLATE_ARGUMENT(ICoreProvider*, DataStorage)
 			SLATE_ARGUMENT(RowHandle, TargetRow)
 			SLATE_ARGUMENT(RowHandle, WidgetRow)
@@ -150,8 +162,35 @@ namespace UE::Editor::DataStorage::Private
 		void Construct(const FArguments& InArgs);
 
 	private:
-		virtual TSharedRef<SWidget> OnGetMenuContent() override;
-		TSharedRef<SWidget> MakeModuleLevelReferenceContextView();
+		virtual TSharedRef<SWidget> MakeReferenceContextView() override;
+	};
+
+	// Property editor cell for verse object properties. This displays a combo box with a dropdown that contains one of the actual picker widgets.
+	// Entity properties also accept a compatible existing object via drag/drop.
+	class SVerseObjectPropertyWidget : public SVerseObjectPropertyWidgetBase
+	{
+	public:
+		SLATE_BEGIN_ARGS(SVerseObjectPropertyWidget) {}
+			SLATE_ARGUMENT(ICoreProvider*, DataStorage)
+			SLATE_ARGUMENT(RowHandle, TargetRow)
+			SLATE_ARGUMENT(RowHandle, WidgetRow)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs);
+
+	private:
+		// Builds the value picker for the combo button's menu through the "PropertyEditor.ValuePicker" purpose.
+		TSharedRef<SWidget> OnGetMenuContent();
+		void OnMenuOpenChanged(bool bOpen);
+
+		FText GetPropertyValueName() const;
+		FText GetPropertyValueName_Tooltip() const;
+
+		// Asset drag/drop onto the combo button (assign an existing object that derives from the verse class).
+		bool OnAssetDraggedOver(TArrayView<FAssetData> InAssets, FText& OutReason) const;
+		void OnAssetDropped(const FDragDropEvent& DragDropEvent, TArrayView<FAssetData> InAssets);
+
+		TSharedPtr<SComboButton> ComboButton;
 	};
 
 	//
@@ -163,155 +202,6 @@ namespace UE::Editor::DataStorage::Private
 		DataStorage = InDataStorage;
 		TargetRow = InTargetRow;
 		WidgetRow = InWidgetRow;
-	}
-
-	TSharedRef<SWidget> SVerseObjectPropertyWidgetBase::BuildComboButton()
-	{
-		return SAssignNew(ComboButton, SComboButton)
-			.OnGetMenuContent(this, &SVerseObjectPropertyWidgetBase::OnGetMenuContent)
-			.OnMenuOpenChanged(this, &SVerseObjectPropertyWidgetBase::OnMenuOpenChanged)
-			.ButtonContent()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.FillWidth(1)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-					.Text(this, &SVerseObjectPropertyWidgetBase::GetPropertyValueName)
-					.ToolTipText(this, &SVerseObjectPropertyWidgetBase::GetPropertyValueName_Tooltip)
-				]
-			];
-	}
-
-	TSharedRef<SWidget> SVerseObjectPropertyWidgetBase::MakeInstanceContextView()
-	{
-		using namespace UE::Editor::DataStorage::Picker;
-
-		return SNew(SVerseTypeListContextView)
-			.ScopeRow(GetConstructionScope())
-			.ScopeQueryRow(GetScopeQueryRow())
-			.BaseType(GetVerseClass())
-			.SearchingEnabled(true)
-			.OnSelectionChanged(FOnSelectionChanged::CreateSP(this, &SVerseObjectPropertyWidgetBase::OnInstanceSelected));
-	}
-
-	void SVerseObjectPropertyWidgetBase::OnMenuOpenChanged(bool bOpen)
-	{
-		if (!bOpen && ComboButton.IsValid())
-		{
-			ComboButton->SetMenuContent(SNullWidget::NullWidget);
-		}
-	}
-	
-	RowHandle SVerseObjectPropertyWidgetBase::GetScopeQueryRow() const
-	{
-		FRowHandleArray OwningObjectRows = GetOwningObjectRows();
-		return OwningObjectRows.IsEmpty() ? InvalidRowHandle : OwningObjectRows.GetRows()[0];
-	}
-
-	FRowHandleArray SVerseObjectPropertyWidgetBase::GetOwningObjectRows() const
-	{
-		FRowHandleArray OwningObjectRows;
-		
-		const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-		const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
-		
-		if (!ensureMsgf(Storage && Compatibility, TEXT("Expected TEDS and TEDS Compat to be initialized inside a TEDS UI widget")))
-		{
-			return OwningObjectRows;
-		}
-		
-		if (TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle())
-		{
-			TArray<UObject*> PropertyOuters;
-			PropertyHandle->GetOuterObjects(PropertyOuters);
-			
-			for (const UObject* OwningObject : PropertyOuters)
-			{
-				if (OwningObject)
-				{
-					// Entity-specific case, if we have an entity in the outer chain use that directly.
-					// Otherwise report the owner as the OwningObject
-					{
-						// If we are an entity component or have an entity component in our outer chain, grab the entity that owns the component
-						const verse::component* OwningComponent = Cast<verse::component>(OwningObject);
-						if (!OwningComponent)
-						{
-							OwningComponent = OwningObject->GetTypedOuter<verse::component>();
-						}
-			
-						if (OwningComponent)
-						{
-							OwningObject = OwningComponent->GetEntity();
-						}
-			
-						// Otherwise try to grab the owning entity from the outer chain
-						else
-						{
-							if (verse::entity* OwningEntity = OwningObject->GetTypedOuter<verse::entity>())
-							{
-								OwningObject = OwningEntity;
-							}
-						}
-					}
-					
-					RowHandle OwningObjectRow = Compatibility->FindRowWithCompatibleObject(OwningObject);
-					if (Storage->IsRowAvailable(OwningObjectRow))
-					{
-						OwningObjectRows.Add(OwningObjectRow);
-					}
-				}
-			}
-		}
-		
-		return OwningObjectRows;
-	}
-
-	void SVerseObjectPropertyWidgetBase::OnInstanceSelected(RowHandle Row, ESelectInfo::Type /*SelectInfo*/)
-	{
-		SetObjectValue(InstantiateObjectFromTypeRow(Row));
-	}
-
-	void SVerseObjectPropertyWidgetBase::OnReferenceSelected(RowHandle Row, ESelectInfo::Type /*SelectInfo*/)
-	{
-		SetObjectValue(GetObjectFromRow(Row));
-	}
-
-	FText SVerseObjectPropertyWidgetBase::GetPropertyValueName() const
-	{
-		TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
-		if (PropertyHandle.IsValid())
-		{
-			UObject* Object = nullptr;
-			FPropertyAccess::Result Result = PropertyHandle->GetValue(Object);
-			if (Result == FPropertyAccess::Success && Object)
-			{
-				return FText::AsCultureInvariant(::Verse::Names::UEPropToVerseName(Object->GetFName()));
-			}
-			else if (Result == FPropertyAccess::MultipleValues)
-			{
-				return LOCTEXT("MultipleValues", "Multiple Values");
-			}
-		}
-		return LOCTEXT("None", "None");
-	}
-
-	FText SVerseObjectPropertyWidgetBase::GetPropertyValueName_Tooltip() const
-	{
-		TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
-		if (PropertyHandle.IsValid())
-		{
-			UObject* Object = nullptr;
-			if (PropertyHandle->GetValue(Object) == FPropertyAccess::Success && Object)
-			{
-				FString ObjectPath;
-				Object->GetPathName(nullptr, ObjectPath);
-				return FText::AsCultureInvariant(ObjectPath);
-			}
-		}
-		return LOCTEXT("None", "None");
 	}
 
 	TSharedPtr<IPropertyHandle> SVerseObjectPropertyWidgetBase::GetPropertyHandle() const
@@ -337,7 +227,134 @@ namespace UE::Editor::DataStorage::Private
 		return DataStorage->GetRelationObject(DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName), WidgetRow);
 	}
 
-	UObject* SVerseObjectPropertyWidgetBase::GetObjectFromRow(RowHandle Row) const
+	bool SVerseObjectPropertyWidgetBase::IsObjectCompatible(const UObject* Object) const
+	{
+		UVerseClass* VerseClass = GetVerseClass();
+		return Object != nullptr && VerseClass != nullptr && Object->IsA(VerseClass);
+	}
+
+	void SVerseObjectPropertyWidgetBase::WriteObjectValue(UObject* Object) const
+	{
+		if (Object)
+		{
+			if (TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle())
+			{
+				// Set using formatted string to avoid the EditInlineNew check in FPropertyHandleObject::SetValue
+				PropertyHandle->SetValueFromFormattedString(FormatObjectValue(*PropertyHandle, Object));
+			}
+		}
+	}
+
+	//
+	// SVerseObjectPickerBase
+	//
+
+	TSharedRef<SWidget> SVerseObjectPickerBase::BuildPicker()
+	{
+		using namespace UE::Editor::DataStorage::Picker;
+
+		return SNew(SEverythingPicker)
+			.WidthOverride(350.0f)
+			.HeightOverride(300.0f)
+			+ SEverythingPicker::Context()
+			.Label(LOCTEXT("VerseObjectReferenceContext", "Reference"))
+			[
+				MakeReferenceContextView()
+			]
+			+ SEverythingPicker::Context()
+			.Label(LOCTEXT("VerseObjectInstanceContext", "Instance"))
+			[
+				MakeInstanceContextView()
+			];
+	}
+
+	TSharedRef<SWidget> SVerseObjectPickerBase::MakeInstanceContextView()
+	{
+		using namespace UE::Editor::DataStorage::Picker;
+
+		return SNew(SVerseTypeListContextView)
+			.ScopeRow(GetConstructionScope())
+			.ScopeQueryRow(GetScopeQueryRow())
+			.BaseType(GetVerseClass())
+			.SearchingEnabled(true)
+			.OnSelectionChanged(FOnSelectionChanged::CreateSP(this, &SVerseObjectPickerBase::OnInstanceSelected));
+	}
+
+	RowHandle SVerseObjectPickerBase::GetScopeQueryRow() const
+	{
+		FRowHandleArray OwningObjectRows = GetOwningObjectRows();
+		return OwningObjectRows.IsEmpty() ? InvalidRowHandle : OwningObjectRows.GetRows()[0];
+	}
+
+	FRowHandleArray SVerseObjectPickerBase::GetOwningObjectRows() const
+	{
+		FRowHandleArray OwningObjectRows;
+
+		const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+
+		if (!ensureMsgf(Storage && Compatibility, TEXT("Expected TEDS and TEDS Compat to be initialized inside a TEDS UI widget")))
+		{
+			return OwningObjectRows;
+		}
+
+		if (TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle())
+		{
+			TArray<UObject*> PropertyOuters;
+			PropertyHandle->GetOuterObjects(PropertyOuters);
+
+			for (const UObject* OwningObject : PropertyOuters)
+			{
+				if (OwningObject)
+				{
+					// Entity-specific case, if we have an entity in the outer chain use that directly.
+					// Otherwise report the owner as the OwningObject
+					{
+						// If we are an entity component or have an entity component in our outer chain, grab the entity that owns the component
+						const verse::component* OwningComponent = Cast<verse::component>(OwningObject);
+						if (!OwningComponent)
+						{
+							OwningComponent = OwningObject->GetTypedOuter<verse::component>();
+						}
+
+						if (OwningComponent)
+						{
+							OwningObject = OwningComponent->GetEntity();
+						}
+
+						// Otherwise try to grab the owning entity from the outer chain
+						else
+						{
+							if (verse::entity* OwningEntity = OwningObject->GetTypedOuter<verse::entity>())
+							{
+								OwningObject = OwningEntity;
+							}
+						}
+					}
+
+					RowHandle OwningObjectRow = Compatibility->FindRowWithCompatibleObject(OwningObject);
+					if (Storage->IsRowAvailable(OwningObjectRow))
+					{
+						OwningObjectRows.Add(OwningObjectRow);
+					}
+				}
+			}
+		}
+
+		return OwningObjectRows;
+	}
+
+	void SVerseObjectPickerBase::OnInstanceSelected(RowHandle Row, ESelectInfo::Type /*SelectInfo*/)
+	{
+		SetObjectValuePerObject(InstantiateObjectsFromTypeRow(Row));
+	}
+
+	void SVerseObjectPickerBase::OnReferenceSelected(RowHandle Row, ESelectInfo::Type /*SelectInfo*/)
+	{
+		SetObjectValue(GetObjectFromRow(Row));
+	}
+
+	UObject* SVerseObjectPickerBase::GetObjectFromRow(RowHandle Row) const
 	{
 		if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Row))
 		{
@@ -348,102 +365,110 @@ namespace UE::Editor::DataStorage::Private
 				return Object;
 			}
 		}
-		
+
 		return nullptr;
 	}
 
-	bool SVerseObjectPropertyWidgetBase::IsObjectCompatible(const UObject* Object) const
+	TArray<const UObject*> SVerseObjectPickerBase::InstantiateObjectsFromTypeRow(RowHandle TypeRow) const
 	{
-		UVerseClass* VerseClass = GetVerseClass();
-		return Object != nullptr && VerseClass != nullptr && Object->IsA(VerseClass);
-	}
+		TArray<const UObject*> NewObjects;
 
-	UObject* SVerseObjectPropertyWidgetBase::InstantiateObjectFromTypeRow(RowHandle TypeRow) const
-	{
 		if (!DataStorage->IsRowAvailable(TypeRow))
 		{
-			return nullptr;
+			return NewObjects;
 		}
 
 		const FTypedElementClassTypeInfoColumn* TypeInfoColumn = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(TypeRow);
 		if (!TypeInfoColumn)
 		{
-			return nullptr;
+			return NewObjects;
 		}
 
 		const UClass* Type = TypeInfoColumn->TypeInfo.Get();
 		UVerseClass* VerseClass = GetVerseClass();
 		if (!Type || !VerseClass || !Type->IsChildOf(VerseClass))
 		{
-			return nullptr;
+			return NewObjects;
+		}
+
+		// The instance view already hides types that can't be default constructed; re-check defensively.
+		if (!ensureMsgf(SceneGraphEditorUtil::IsVerseClassConstructible(Type), TEXT("Expected picked type to be default constructible")))
+		{
+			return NewObjects;
 		}
 
 		TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
 		if (!PropertyHandle.IsValid())
 		{
-			return nullptr;
+			return NewObjects;
 		}
 
-		// Only operate on a single outer so we have an unambiguous object to instantiate under.
 		TArray<UObject*> PropertyOuters;
 		PropertyHandle->GetOuterObjects(PropertyOuters);
-		if (PropertyOuters.Num() != 1)
+		if (PropertyOuters.IsEmpty() || PropertyOuters.Contains(nullptr))
 		{
-			return nullptr;
+			return NewObjects;
 		}
 
-		UObject* PropertyOuter = PropertyOuters[0];
-		const FName NewObjectName = MakeUniversallyUniqueObjectName(PropertyOuter, Type->GetFName());
-
-		EObjectFlags Flags = RF_Transactional | PropertyOuter->GetMaskedFlags(RF_PropagateToSubObjects);
-		if (PropertyOuter->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		NewObjects.Reserve(PropertyOuters.Num());
+		for (UObject* PropertyOuter : PropertyOuters)
 		{
-			Flags |= RF_ArchetypeObject;
+			const FName NewObjectName = MakeUniversallyUniqueObjectName(PropertyOuter, Type->GetFName());
+
+			EObjectFlags Flags = RF_Transactional | PropertyOuter->GetMaskedFlags(RF_PropagateToSubObjects);
+			if (PropertyOuter->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+			{
+				Flags |= RF_ArchetypeObject;
+			}
+
+			NewObjects.Add(NewObject<UObject>(PropertyOuter, Type, NewObjectName, Flags));
 		}
 
-		return NewObject<UObject>(PropertyOuter, Type, NewObjectName, Flags);
+		return NewObjects;
 	}
 
-	void SVerseObjectPropertyWidgetBase::SetObjectValue(UObject* Object)
+	void SVerseObjectPickerBase::SetObjectValue(UObject* Object)
 	{
-		if (ComboButton.IsValid())
+		WriteObjectValue(Object);
+
+		// This picker doesn't own the menu it's shown in, so dismiss whichever menu contains it
+		FSlateApplication::Get().DismissMenuByWidget(AsShared());
+	}
+
+	void SVerseObjectPickerBase::SetObjectValuePerObject(TConstArrayView<const UObject*> Objects)
+	{
+		if (!Objects.IsEmpty())
 		{
-			ComboButton->SetIsOpen(false);
+			if (TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle())
+			{
+				TArray<FString> PerObjectValues;
+				PerObjectValues.Reserve(Objects.Num());
+				for (const UObject* Object : Objects)
+				{
+					PerObjectValues.Add(FormatObjectValue(*PropertyHandle, Object));
+				}
+				PropertyHandle->SetPerObjectValues(PerObjectValues);
+			}
 		}
 
-		if (!Object)
-		{
-			return;
-		}
-
-		if (TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle())
-		{
-			// Set using formatted string to avoid the EditInlineNew check in FPropertyHandleObject::SetValue
-			// (matches FEntityReferenceCustomization::SetEntityReference).
-			PropertyHandle->SetValueFromFormattedString(Object->GetPathName());
-		}
+		FSlateApplication::Get().DismissMenuByWidget(AsShared());
 	}
 
 	//
-	// SVerseEntityPropertyWidget
+	// SVerseEntityPicker
 	//
 
-	void SVerseEntityPropertyWidget::Construct(const FArguments& InArgs)
+	void SVerseEntityPicker::Construct(const FArguments& InArgs)
 	{
 		CommonConstruct(InArgs._DataStorage, InArgs._TargetRow, InArgs._WidgetRow);
 
 		ChildSlot
 		[
-			SNew(SAssetDropTarget)
-			.OnAreAssetsAcceptableForDropWithReason(this, &SVerseEntityPropertyWidget::OnAssetDraggedOver)
-			.OnAssetsDropped(this, &SVerseEntityPropertyWidget::OnAssetDropped)
-			[
-				BuildComboButton()
-			]
+			BuildPicker()
 		];
 	}
 
-	TSharedRef<SWidget> SVerseEntityPropertyWidget::MakeReferenceContextView()
+	TSharedRef<SWidget> SVerseEntityPicker::MakeReferenceContextView()
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 		using namespace UE::Editor::DataStorage::Picker;
@@ -456,13 +481,13 @@ namespace UE::Editor::DataStorage::Private
 		// outside your sub-simulation, in which case the scope stack would have to carry an entry per sub sim.
 
 		FRowHandleArray OwningEntityRows = GetOwningObjectRows();
-		
+
 		// In the case of multi selection, we currently assume that it's not possible to select rows from two different scope roots
 		// within the same context. This may change in the future and need adjustment.
 		RowHandle QueryRow = OwningEntityRows.Num() ? OwningEntityRows.GetRows()[0] : InvalidRowHandle;
-		
+
 		const RowHandle ScopeRootRow = SceneGraphEditorUtil::ResolveEditingScopeRootRow(*DataStorage, ScopeRow, QueryRow);
-		
+
 		// EditorObjectHierarchy is a Legacy (column-backed) hierarchy, so there is no RelationTypeHandle for
 		// IsAncestorOf/IsDescendantOf; walk parents explicitly with GetParentRow. Resolve the handle once here.
 		const FHierarchyHandle ObjectHierarchy =
@@ -482,13 +507,13 @@ namespace UE::Editor::DataStorage::Private
 				[this, VerseClass, OwningEntityRows, ScopeRootRow, ObjectHierarchy](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
 				{
 					RowHandle ContextRow = Context.GetCurrentRow();
-						
+
 					// Prevent self-referencing: exclude any entities that own the properties being edited.
 					if (OwningEntityRows.Contains(ContextRow))
 					{
 						return false;
 					}
-						
+
 					// Ensure that the object derives from the verse class we want to pick.
 					const UObject* Object = ObjectColumn.Object.Get();
 					if (Object == nullptr || VerseClass == nullptr || !Object->IsA(VerseClass))
@@ -496,7 +521,7 @@ namespace UE::Editor::DataStorage::Private
 						return false;
 					}
 
-					// Scope the reference list to entities under the current scope's root entity. 
+					// Scope the reference list to entities under the current scope's root entity.
 					if (ScopeRootRow == InvalidRowHandle)
 					{
 						return true;
@@ -512,7 +537,7 @@ namespace UE::Editor::DataStorage::Private
 					}
 					return false;
 				});
-		
+
 		// SVerseObjectReferenceContextView appends the access-specifier filter for the current scope on top of the stack.
 		return SNew(SVerseObjectReferenceContextView)
 			.ScopeRow(ScopeRow)
@@ -523,52 +548,10 @@ namespace UE::Editor::DataStorage::Private
 			.ShowViewportPicker(true)
 			.PickerModeTools(GetPickerModeTools())
 			.OnSelectionChanged(FOnSelectionChanged::CreateSP(this,
-				&SVerseEntityPropertyWidget::OnReferenceSelected));
+				&SVerseEntityPicker::OnReferenceSelected));
 	}
 
-	TSharedRef<SWidget> SVerseEntityPropertyWidget::OnGetMenuContent()
-	{
-		using namespace UE::Editor::DataStorage::Picker;
-
-		return SNew(SEverythingPicker)
-			.WidthOverride(350.0f)
-			.HeightOverride(300.0f)
-			+ SEverythingPicker::Context()
-			.Label(LOCTEXT("VerseObjectReferenceContext", "Reference"))
-			[
-				MakeReferenceContextView()
-			]
-			+ SEverythingPicker::Context()
-			.Label(LOCTEXT("VerseObjectInstanceContext", "Instance"))
-			[
-				MakeInstanceContextView()
-			];
-	}
-
-	bool SVerseEntityPropertyWidget::OnAssetDraggedOver(TArrayView<FAssetData> InAssets, FText& OutReason) const
-	{
-		if (!InAssets.IsEmpty() && IsObjectCompatible(InAssets[0].GetAsset()))
-		{
-			return true;
-		}
-
-		OutReason = LOCTEXT("IncompatibleAsset", "The dropped asset is not compatible with this verse object property.");
-		return false;
-	}
-
-	void SVerseEntityPropertyWidget::OnAssetDropped(const FDragDropEvent& /*DragDropEvent*/, TArrayView<FAssetData> InAssets)
-	{
-		if (!InAssets.IsEmpty())
-		{
-			UObject* AssetObject = InAssets[0].GetAsset();
-			if (IsObjectCompatible(AssetObject))
-			{
-				SetObjectValue(AssetObject);
-			}
-		}
-	}
-
-	TWeakPtr<FEditorModeTools> SVerseEntityPropertyWidget::GetPickerModeTools() const
+	TWeakPtr<FEditorModeTools> SVerseEntityPicker::GetPickerModeTools() const
 	{
 		if (const FEditorModeToolsScope* ModeToolsScope = DataStorage->GetScopeData<FEditorModeToolsScope>(GetConstructionScope()))
 		{
@@ -578,20 +561,20 @@ namespace UE::Editor::DataStorage::Private
 	}
 
 	//
-	// SVerseClassPropertyWidget
+	// SVerseClassPicker
 	//
 
-	void SVerseClassPropertyWidget::Construct(const FArguments& InArgs)
+	void SVerseClassPicker::Construct(const FArguments& InArgs)
 	{
 		CommonConstruct(InArgs._DataStorage, InArgs._TargetRow, InArgs._WidgetRow);
 
 		ChildSlot
 		[
-			BuildComboButton()
+			BuildPicker()
 		];
 	}
 
-	TSharedRef<SWidget> SVerseClassPropertyWidget::MakeModuleLevelReferenceContextView()
+	TSharedRef<SWidget> SVerseClassPicker::MakeReferenceContextView()
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 		using namespace UE::Editor::DataStorage::Picker;
@@ -601,7 +584,7 @@ namespace UE::Editor::DataStorage::Private
 		TSharedRef<QueryStack::FQueryNode> InstanceQueryNode =
 			MakeShared<QueryStack::FQueryNode>(*DataStorage,
 				Select().Where().All<FTypedElementUObjectColumn, FVerseModuleInstanceTag>().Compile());
-		
+
 		TSharedRef<QueryStack::FRowQueryResultsNode> InstanceResultsNode =
 			MakeShared<QueryStack::FRowQueryResultsNode>(*DataStorage, InstanceQueryNode,
 				QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
@@ -633,26 +616,153 @@ namespace UE::Editor::DataStorage::Private
 			.HierarchyHandle(DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName))
 			.SearchingEnabled(true)
 			.OnSelectionChanged(FOnSelectionChanged::CreateSP(this,
-				&SVerseClassPropertyWidget::OnReferenceSelected));
+				&SVerseClassPicker::OnReferenceSelected));
 	}
 
-	TSharedRef<SWidget> SVerseClassPropertyWidget::OnGetMenuContent()
-	{
-		using namespace UE::Editor::DataStorage::Picker;
+	//
+	// SVerseObjectPropertyWidget
+	//
 
-		return SNew(SEverythingPicker)
-			.WidthOverride(350.0f)
-			.HeightOverride(300.0f)
-			+ SEverythingPicker::Context()
-			.Label(LOCTEXT("VerseObjectReferenceContext", "Reference"))
+	void SVerseObjectPropertyWidget::Construct(const FArguments& InArgs)
+	{
+		CommonConstruct(InArgs._DataStorage, InArgs._TargetRow, InArgs._WidgetRow);
+
+		TSharedRef<SWidget> ComboButtonWidget = SAssignNew(ComboButton, SComboButton)
+			.OnGetMenuContent(this, &SVerseObjectPropertyWidget::OnGetMenuContent)
+			.OnMenuOpenChanged(this, &SVerseObjectPropertyWidget::OnMenuOpenChanged)
+			.ButtonContent()
 			[
-				MakeModuleLevelReferenceContextView()
-			]
-			+ SEverythingPicker::Context()
-			.Label(LOCTEXT("VerseObjectInstanceContext", "Instance"))
-			[
-				MakeInstanceContextView()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text(this, &SVerseObjectPropertyWidget::GetPropertyValueName)
+					.ToolTipText(this, &SVerseObjectPropertyWidget::GetPropertyValueName_Tooltip)
+				]
 			];
+
+		// Verse::entity (and its subclasses) reference other objects in the scene and support asset drag/drop
+		UVerseClass* VerseClass = GetVerseClass();
+		if (VerseClass && VerseClass->IsChildOf(verse::entity::StaticClass()))
+		{
+			ChildSlot
+			[
+				SNew(SAssetDropTarget)
+				.OnAreAssetsAcceptableForDropWithReason(this, &SVerseObjectPropertyWidget::OnAssetDraggedOver)
+				.OnAssetsDropped(this, &SVerseObjectPropertyWidget::OnAssetDropped)
+				[
+					ComboButtonWidget
+				]
+			];
+		}
+		else
+		{
+			ChildSlot
+			[
+				ComboButtonWidget
+			];
+		}
+	}
+
+	TSharedRef<SWidget> SVerseObjectPropertyWidget::OnGetMenuContent()
+	{
+		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		if (!StorageUi || !PropertyHandle.IsValid())
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		// Create whichever picker widget best matches our property row for the "PropertyEditor.ValuePicker" purpose. For verse object properties,
+		// this is either the entity picker or the verse object picker referenced above
+		const RowHandle PurposeRow = StorageUi->FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "ValuePicker", NAME_None).GeneratePurposeID());
+		const RelationTypeHandle ScopeRelation = DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName);
+		const RowHandle ScopeRow = GetConstructionScope();
+
+		auto WidgetRowConfigureCallback = [this, PropertyHandle, ScopeRelation, ScopeRow](const FTypedElementWidgetConstructor& Constructor,
+			RowHandle PickerWidgetRow, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
+			{
+				DataStorage->AddColumn(PickerWidgetRow, FPropertyHandleWidgetColumn{.PropertyHandle = PropertyHandle});
+
+				// The menu is built outside of the details view's scope, so hand over the scope this cell was constructed in
+				if (DataStorage->IsRowAvailable(ScopeRow))
+				{
+					DataStorage->CreateRelation(ScopeRelation, PickerWidgetRow, ScopeRow);
+				}
+			};
+
+		TSharedPtr<SWidget> Picker = StorageUi->ConstructWidget(PurposeRow, IUiProvider::EMatchApproach::LongestMatch, TargetRow,
+			FMetaDataView(), WidgetRowConfigureCallback);
+		return Picker.IsValid() ? Picker.ToSharedRef() : SNullWidget::NullWidget;
+	}
+
+	void SVerseObjectPropertyWidget::OnMenuOpenChanged(bool bOpen)
+	{
+		if (!bOpen && ComboButton.IsValid())
+		{
+			ComboButton->SetMenuContent(SNullWidget::NullWidget);
+		}
+	}
+
+	FText SVerseObjectPropertyWidget::GetPropertyValueName() const
+	{
+		TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		if (PropertyHandle.IsValid())
+		{
+			UObject* Object = nullptr;
+			FPropertyAccess::Result Result = PropertyHandle->GetValue(Object);
+			if (Result == FPropertyAccess::Success && Object)
+			{
+				return FText::AsCultureInvariant(::Verse::Names::UEPropToVerseName(Object->GetFName()));
+			}
+			else if (Result == FPropertyAccess::MultipleValues)
+			{
+				return LOCTEXT("MultipleValues", "Multiple Values");
+			}
+		}
+		return LOCTEXT("None", "None");
+	}
+
+	FText SVerseObjectPropertyWidget::GetPropertyValueName_Tooltip() const
+	{
+		TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		if (PropertyHandle.IsValid())
+		{
+			UObject* Object = nullptr;
+			if (PropertyHandle->GetValue(Object) == FPropertyAccess::Success && Object)
+			{
+				FString ObjectPath;
+				Object->GetPathName(nullptr, ObjectPath);
+				return FText::AsCultureInvariant(ObjectPath);
+			}
+		}
+		return LOCTEXT("None", "None");
+	}
+
+	bool SVerseObjectPropertyWidget::OnAssetDraggedOver(TArrayView<FAssetData> InAssets, FText& OutReason) const
+	{
+		if (!InAssets.IsEmpty() && IsObjectCompatible(InAssets[0].GetAsset()))
+		{
+			return true;
+		}
+
+		OutReason = LOCTEXT("IncompatibleAsset", "The dropped asset is not compatible with this verse object property.");
+		return false;
+	}
+
+	void SVerseObjectPropertyWidget::OnAssetDropped(const FDragDropEvent& /*DragDropEvent*/, TArrayView<FAssetData> InAssets)
+	{
+		if (!InAssets.IsEmpty())
+		{
+			UObject* AssetObject = InAssets[0].GetAsset();
+			if (IsObjectCompatible(AssetObject))
+			{
+				WriteObjectValue(AssetObject);
+			}
+		}
 	}
 }
 
@@ -661,8 +771,15 @@ void UVerseObjectPropertyWidgetFactory::RegisterWidgetConstructors(UE::Editor::D
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
+	// The property widget is registered for the property editor cell, it displays a combo box with a dropdown menu. The contents of that menu
+	// are populated by the "ValuePicker" widget below
 	DataStorageUi.RegisterWidgetFactory<FVerseObjectPropertyWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "Cell", NAME_None).GeneratePurposeID()),
+		TColumn<FEditorDataStoragePropertyVerseClassColumn>());
+
+	// The "ValuePicker" widget - this is the raw everything picker widget. Registered separately so it can be re-used by optional properties.
+	DataStorageUi.RegisterWidgetFactory<FVerseObjectValuePickerConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "ValuePicker", NAME_None).GeneratePurposeID()),
 		TColumn<FEditorDataStoragePropertyVerseClassColumn>());
 }
 
@@ -679,11 +796,11 @@ TSharedPtr<SWidget> FVerseObjectPropertyWidgetConstructor::CreateWidget(
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage;
-	
+
 	if (DataStorage)
 	{
 		// Cache the construction-time scope by relating the widget row to the current scope row via the WidgetScopeRelation,
-		// so the widget can resolve it later (see SVerseObjectPropertyWidgetBase::GetConstructionScope).
+		// so the widget can resolve it later and hand it to the value picker it builds when its menu opens.
 		// TODO: We might want to do this generically for all TEDS UI widgets in the future.
 		if (DataStorage->IsRowAvailable(WidgetRow))
 		{
@@ -695,8 +812,45 @@ TSharedPtr<SWidget> FVerseObjectPropertyWidgetConstructor::CreateWidget(
 			}
 		}
 
-		// Verse::entity (and its subclasses) reference other objects in the scene and support asset drag/drop, while any
-		// other verse class references module-level verse constants, so the two get different widgets.
+		return SNew(Private::SVerseObjectPropertyWidget)
+			.DataStorage(DataStorage)
+			.TargetRow(TargetRow)
+			.WidgetRow(WidgetRow);
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+FVerseObjectValuePickerConstructor::FVerseObjectValuePickerConstructor()
+	: Super(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FVerseObjectValuePickerConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (DataStorage)
+	{
+		// The widget hosting the picker hands over its construction scope, since pickers are usually built after the scope has been popped.
+		// Fall back to the current scope for hosts that don't.
+		if (DataStorage->IsRowAvailable(WidgetRow))
+		{
+			const RelationTypeHandle ScopeRelation = DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName);
+			const RowHandle ScopeRow = Scope::GetCurrentScope();
+			if (!DataStorage->IsRowAvailable(DataStorage->GetRelationObject(ScopeRelation, WidgetRow)) && DataStorage->IsRowAvailable(ScopeRow))
+			{
+				DataStorage->CreateRelation(ScopeRelation, WidgetRow, ScopeRow);
+			}
+		}
+
+		// Verse::entity (and its subclasses) reference other objects in the scene, while any other verse class references module-level
+		// verse constants, so the two get different pickers.
 		UVerseClass* VerseClass = nullptr;
 		if (const FPropertyVerseClassColumn* Column = DataStorage->GetColumn<FPropertyVerseClassColumn>(TargetRow))
 		{
@@ -705,21 +859,21 @@ TSharedPtr<SWidget> FVerseObjectPropertyWidgetConstructor::CreateWidget(
 
 		if (VerseClass && VerseClass->IsChildOf(verse::entity::StaticClass()))
 		{
-			return SNew(Private::SVerseEntityPropertyWidget)
+			return SNew(Private::SVerseEntityPicker)
 				.DataStorage(DataStorage)
 				.TargetRow(TargetRow)
 				.WidgetRow(WidgetRow);
 		}
 		else
 		{
-			return SNew(Private::SVerseClassPropertyWidget)
+			return SNew(Private::SVerseClassPicker)
 				.DataStorage(DataStorage)
 				.TargetRow(TargetRow)
 				.WidgetRow(WidgetRow);
 		}
 	}
 
-	return SNullWidget::NullWidget;;
+	return SNullWidget::NullWidget;
 }
 
 #undef LOCTEXT_NAMESPACE

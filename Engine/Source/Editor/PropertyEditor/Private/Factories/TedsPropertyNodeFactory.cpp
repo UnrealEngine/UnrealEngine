@@ -2,7 +2,15 @@
 
 #include "TedsPropertyNodeFactory.h"
 
+#include "DataStorage/Queries/Conditions.h"
+#include "Columns/TedsPropertyNodeColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "UObject/EnumProperty.h"
+#include "UObject/PropertyOptional.h"
+#include "UObject/TextProperty.h"
+#include "UserInterface/PropertyEditor/TedsOptionalPropertyWidget.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #define LOCTEXT_NAMESPACE "PropertyEditorFactory"
 
@@ -41,5 +49,160 @@ void UTedsPropertyEditorFactory::RegisterWidgetPurposes(UE::Editor::DataStorage:
 		LOCTEXT("PropertyEditorPurpose", "Widgets that are meant to be displayed in the property editor/details panel."));
 
 	DataStorageUi.RegisterWidgetPurpose(PropertyEditorPurpose);
+
+	const IUiProvider::FPurposeInfo ValuePickerPurpose = IUiProvider::FPurposeInfo(
+		"PropertyEditor", "ValuePicker", NAME_None,
+		IUiProvider::EPurposeType::UniqueByNameAndColumn,
+		LOCTEXT("ValuePickerPurpose", "Picker styles widgets used to pick a default value for optional properties that cannot"
+			"be set to a value without picking a valid value (e.g object references)"));
+
+	DataStorageUi.RegisterWidgetPurpose(ValuePickerPurpose);
 }
+
+void UTedsPropertyEditorFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (const UScriptStruct* OptionalTableTag = DataStorage.GetTableInfo(FName("OptionalPropertyTable")).IdTag)
+	{
+		// TODO: TEDS UI currently does not have a "priority match" system, so the property editor flow uses longest match. Since we want optional
+		// widgets to always take priority over any underlying property widget for now we register it against the OptionalTag && FPropertyNameColumn. 
+		// But this isn't foolproof since someone could make a widget that matches with more columns.
+		DataStorageUi.RegisterWidgetFactory<FTedsOptionalPropertyWidgetConstructor>(
+			DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "Cell", NAME_None).GeneratePurposeID()),
+			TColumn(OptionalTableTag) && TColumn<FPropertyNameColumn>());
+	}
+}
+
+UE::Editor::DataStorage::RowHandle UTedsPropertyEditorFactory::AddRowForProperty(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	const FProperty& Property) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TableHandle PropertyTable = DataStorage.FindTable(GetPropertyTableName(Property));
+	if (!DataStorage.IsTableValid(PropertyTable))
+	{
+		return InvalidRowHandle;
+	}
+
+	// Add the row directly to the right table and set the column values to minimize archetype moves
+	RowHandle PropertyRow = DataStorage.AddRow(PropertyTable, [&DataStorage, &Property](RowHandle PropertyRow)
+		{
+			DataStorage.GetColumn<FPropertyNameColumn>(PropertyRow)->PropertyName = Property.GetFName();
+		});
+
+	// Requires one archetype move for now, can avoid with builder in the future
+	if (UVerseClass* VerseClass = GetPropertyVerseClass(Property))
+	{
+		DataStorage.AddColumn(PropertyRow, FPropertyVerseClassColumn{.VerseClass = VerseClass});
+	}
+	
+	if (const UClass* DeclaredClass = GetPropertyDeclaredClass(Property); DeclaredClass && HasVerseAssetType(DataStorage, *DeclaredClass))
+	{
+		DataStorage.AddColumn<FPropertyVerseAssetTag>(PropertyRow);
+	}
+
+	return PropertyRow;
+}
+
+FName UTedsPropertyEditorFactory::GetPropertyTableName(const FProperty& Property)
+{
+	if (Property.IsA<FBoolProperty>())
+	{
+		return TEXT("BoolPropertyTable");
+	}
+	else if (Property.IsA<FNumericProperty>())
+	{
+		return TEXT("NumericPropertyTable");
+	}
+	else if (Property.IsA<FEnumProperty>())
+	{
+		return TEXT("EnumPropertyTable");
+	}
+	else if (Property.IsA<FObjectPropertyBase>())
+	{
+		return TEXT("ObjectPropertyTable");
+	}
+	else if (Property.IsA<FStructProperty>())
+	{
+		return TEXT("StructPropertyTable");
+	}
+	else if (Property.IsA<FArrayProperty>())
+	{
+		return TEXT("ArrayPropertyTable");
+	}
+	else if (Property.IsA<FTextProperty>())
+	{
+		return TEXT("TextPropertyTable");
+	}
+	else if (Property.IsA<FOptionalProperty>())
+	{
+		return TEXT("OptionalPropertyTable");
+	}
+	return NAME_None;
+}
+
+UVerseClass* UTedsPropertyEditorFactory::GetPropertyVerseClass(const FProperty& Property)
+{
+	if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&Property))
+	{
+		// PropertyClass is the UClass of the referenced object. A Verse-authored class is a
+		// UVerseClass *instance*; walk the chain so native subclasses of Verse classes also match
+		// (mirrors what FVerseClassProperty::GetVerseClass does internally).
+		for (UClass* Class = ObjectProperty->PropertyClass; Class; Class = Class->GetSuperClass())
+		{
+			if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
+			{
+				return VerseClass;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+const UClass* UTedsPropertyEditorFactory::GetPropertyDeclaredClass(const FProperty& Property)
+{
+	const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&Property);
+	if (!ObjectProperty)
+	{
+		return nullptr;
+	}
+
+	if (ObjectProperty->PropertyClass != UObject::StaticClass())
+	{
+		return ObjectProperty->PropertyClass;
+	}
+
+	static const FName NAME_ObjectMustImplement("ObjectMustImplement");
+	return ObjectProperty->GetOwnerProperty()->GetClassMetaData(NAME_ObjectMustImplement);
+}
+
+// True when the class's type row, or any type deriving from it through the TypeInheritance relation, is backed by a Content Browser asset.
+bool UTedsPropertyEditorFactory::HasVerseAssetType(const UE::Editor::DataStorage::ICoreProvider& Storage, const UClass& TypeClass)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const RowHandle TypeRow = Storage.LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(&TypeClass));
+	const RelationTypeHandle TypeRelation = Storage.FindRelationType(TypeInfo::TypeInheritsFromRelationName);
+	if (!Storage.IsRowAvailable(TypeRow) || !Storage.IsValidRelationType(TypeRelation))
+	{
+		return false;
+	}
+
+	if (Storage.HasColumns<FVerseAssetTag>(TypeRow))
+	{
+		return true;
+	}
+
+	bool bHasAssetDescendant = false;
+	Storage.TraverseDescendants(TypeRelation, TypeRow, [&Storage, &bHasAssetDescendant](RowHandle Descendant, RowHandle, int32)
+		{
+			bHasAssetDescendant |= Storage.HasColumns<FVerseAssetTag>(Descendant);
+		});
+	return bHasAssetDescendant;
+}
+
 #undef LOCTEXT_NAMESPACE

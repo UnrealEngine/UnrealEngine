@@ -572,9 +572,6 @@ void FEntityEditorModule::StartupModule()
 
 	PropertyModule.RegisterCustomPropertyTypeLayout(verse::entity_origin::StaticClass()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FEntityOriginCustomization::MakeInstance));
-	PropertyModule.RegisterCustomPropertyTypeLayout(FOptionalProperty::StaticClass()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FOptionalEntityCustomization::MakeInstance),
-		MakeShared<FOptionalEntityIdentifier>());
 
 	PropertyModule.RegisterCustomClassLayout(verse::component::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FEntityComponentCustomization::MakeInstance));
@@ -591,7 +588,6 @@ void FEntityEditorModule::StartupModule()
 	// Cache the names of our customized properties/classes as Verse types can fail to fetch their Static class during Module Shutdown
 	CustomizedProperties.Emplace(verse::entity::StaticClass()->GetFName());
 	CustomizedProperties.Emplace(verse::entity_origin::StaticClass()->GetFName());
-	CustomizedProperties.Emplace(FOptionalProperty::StaticClass()->GetFName());
 	CustomizedClasses.Emplace(verse::component::StaticClass()->GetFName());
 	CustomizedClasses.Emplace(verse::entity::StaticClass()->GetFName());
 	CustomizedClasses.Emplace(verse::transform_component::StaticClass()->GetFName());
@@ -1269,6 +1265,11 @@ void FEntityEditorModule::ShutdownModule()
 		{
 			PropertyModule.UnregisterCustomPropertyTypeLayout(PropertyName);
 		}
+		if (OptionalEntityIdentifier.IsValid())
+		{
+			PropertyModule.UnregisterCustomPropertyTypeLayout(FOptionalProperty::StaticClass()->GetFName(), OptionalEntityIdentifier);
+			OptionalEntityIdentifier.Reset();
+		}
 		for (const FName& ClassName : CustomizedClasses)
 		{
 			PropertyModule.UnregisterCustomClassLayout(ClassName);
@@ -1336,10 +1337,25 @@ void FEntityEditorModule::SetEntityReferenceCustomizationsEnabled(bool bEnabled)
 	{
 		PropertyModule.RegisterCustomPropertyTypeLayout(verse::entity::StaticClass()->GetFName(),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FEntityReferenceCustomization::MakeInstance));
+
+		if (!OptionalEntityIdentifier.IsValid())
+		{
+			OptionalEntityIdentifier = MakeShared<FOptionalEntityIdentifier>();
+			PropertyModule.RegisterCustomPropertyTypeLayout(FOptionalProperty::StaticClass()->GetFName(),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FOptionalEntityCustomization::MakeInstance),
+				OptionalEntityIdentifier);
+		}
 	}
 	else
 	{
 		PropertyModule.UnregisterCustomPropertyTypeLayout(verse::entity::StaticClass()->GetFName());
+
+		// With the TEDS UI override, optionals of entities use the generic optional property widget and the entity value picker
+		if (OptionalEntityIdentifier.IsValid())
+		{
+			PropertyModule.UnregisterCustomPropertyTypeLayout(FOptionalProperty::StaticClass()->GetFName(), OptionalEntityIdentifier);
+			OptionalEntityIdentifier.Reset();
+		}
 	}
 }
 

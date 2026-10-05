@@ -6,9 +6,8 @@
 #include "ObjectPropertyNode.h"
 #include "PropertyEditorHelpers.h"
 #include "PropertyPathHelpers.h"
-#include "Columns/TedsPropertyNodeColumns.h"
+#include "Factories/TedsPropertyNodeFactory.h"
 #include "DataStorage/Features.h"
-#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorArrayItem.h"
 
@@ -16,109 +15,6 @@
 #include "VerseVM/VVMCVars.h"
 
 #define LOCTEXT_NAMESPACE "ItemPropertyNode"
-
-
-namespace UE::Editor::PropertyEditor::Private
-{
-	UVerseClass* GetPropertyVerseClass(const FProperty& Property)
-	{
-		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&Property))
-		{
-			// PropertyClass is the UClass of the referenced object. A Verse-authored class is a
-			// UVerseClass *instance*; walk the chain so native subclasses of Verse classes also match
-			// (mirrors what FVerseClassProperty::GetVerseClass does internally).
-			for (UClass* Class = ObjectProperty->PropertyClass; Class; Class = Class->GetSuperClass())
-			{
-				if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
-				{
-					return VerseClass;
-				}
-			}
-		}
-		
-		// ... Check optional property etc in the future
-		return nullptr;
-	}
-
-	const UClass* GetPropertyDeclaredClass(const FProperty& Property)
-	{
-		const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&Property);
-		if (!ObjectProperty)
-		{
-			return nullptr;
-		}
-
-		if (ObjectProperty->PropertyClass != UObject::StaticClass())
-		{
-			return ObjectProperty->PropertyClass;
-		}
-
-		static const FName NAME_ObjectMustImplement("ObjectMustImplement");
-		return ObjectProperty->GetOwnerProperty()->GetClassMetaData(NAME_ObjectMustImplement);
-	}
-
-	// True when the class's type row, or any type deriving from it through the TypeInheritance relation, is backed by a Content Browser asset.
-	bool HasVerseAssetType(const UE::Editor::DataStorage::ICoreProvider& Storage, const UClass& TypeClass)
-	{
-		using namespace UE::Editor::DataStorage;
-
-		const RowHandle TypeRow = Storage.LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(&TypeClass));
-		const RelationTypeHandle TypeRelation = Storage.FindRelationType(TypeInfo::TypeInheritsFromRelationName);
-		if (!Storage.IsRowAvailable(TypeRow) || !Storage.IsValidRelationType(TypeRelation))
-		{
-			return false;
-		}
-
-		if (Storage.HasColumns<FVerseAssetTag>(TypeRow))
-		{
-			return true;
-		}
-
-		bool bHasAssetDescendant = false;
-		Storage.TraverseDescendants(TypeRelation, TypeRow, [&Storage, &bHasAssetDescendant](RowHandle Descendant, RowHandle, int32)
-			{
-				bHasAssetDescendant |= Storage.HasColumns<FVerseAssetTag>(Descendant);
-			});
-		return bHasAssetDescendant;
-	}
-
-	FName GetPropertyTableName(const FProperty& Property)
-	{
-		if (Property.IsA<FBoolProperty>())
-		{
-			return TEXT("BoolPropertyTable");
-		}
-		else if (Property.IsA<FNumericProperty>())
-		{
-			return TEXT("NumericPropertyTable");
-		}
-		else if (Property.IsA<FEnumProperty>())
-		{
-			return TEXT("EnumPropertyTable");
-		}
-		else if (Property.IsA<FObjectPropertyBase>())
-		{
-			return TEXT("ObjectPropertyTable");
-		}
-		else if (Property.IsA<FStructProperty>())
-		{
-			return TEXT("StructPropertyTable");
-		}
-		else if (Property.IsA<FArrayProperty>())
-		{
-			return TEXT("ArrayPropertyTable");
-		}
-		else if (Property.IsA<FTextProperty>())
-		{
-			return TEXT("TextPropertyTable");
-		}
-		else if (Property.IsA<FOptionalProperty>())
-		{
-			return TEXT("OptionalPropertyTable");
-		}
-		return NAME_None;
-	}
-}
 
 FItemPropertyNode::FItemPropertyNode()
 {
@@ -538,8 +434,11 @@ void FItemPropertyNode::InitChildNodes()
 	}
 	else if (OptionalProperty)
 	{
+		// Only whether each optional is set matters here, so don't require the optionals to be identical across the selection like
+		// the comparing GetReadAddress does for non-object properties. Otherwise optionals set to different values get no value node.
 		FReadAddressList Addresses;
-		if (GetReadAddress(!!HasNodeFlags(EPropertyNodeFlags::SingleSelectOnly), Addresses, false))
+		const bool bSingleSelectOnly = !!HasNodeFlags(EPropertyNodeFlags::SingleSelectOnly);
+		if (GetReadAddress(Addresses) && (!bSingleSelectOnly || Addresses.Num() <= 1))
 		{
 			bool bAllOptionalsSet = true;
 			for (int i = 0; i < Addresses.Num(); i++)
@@ -584,38 +483,14 @@ EPropertyDataValidationResult FItemPropertyNode::EnsureDataIsValid()
 
 UE::Editor::DataStorage::RowHandle FItemPropertyNode::CreateRowHandle(UE::Editor::DataStorage::ICoreProvider& Storage) const
 {
-	using namespace UE::Editor::DataStorage;
-	using namespace UE::Editor::PropertyEditor::Private;
-	
-	if (const FProperty* PropertyPtr = Property.Get())
+	const FProperty* PropertyPtr = Property.Get();
+	const UTedsPropertyEditorFactory* Factory = Storage.FindFactory<UTedsPropertyEditorFactory>();
+	if (PropertyPtr && Factory)
 	{
-		FName PropertyTableName = GetPropertyTableName(*PropertyPtr);
-		TableHandle PropertyTable = Storage.FindTable(PropertyTableName);	
-			
-		if (Storage.IsTableValid(PropertyTable))
-		{
-			// Add the row directly to the right table and set the column values to minimize archetype moves
-			RowHandle PropertyRow = Storage.AddRow(PropertyTable, [&Storage, this, PropertyPtr](RowHandle PropertyRow)
-				{
-					Storage.GetColumn<FPropertyNameColumn>(PropertyRow)->PropertyName = PropertyPtr->GetFName();
-				});
-				
-			// Requires one archetype move for now, can avoid with builder in the future
-			if (UVerseClass* VerseClass = GetPropertyVerseClass(*PropertyPtr))
-			{
-				Storage.AddColumn(PropertyRow, FPropertyVerseClassColumn{.VerseClass = VerseClass});
-			}
-
-			if (const UClass* DeclaredClass = GetPropertyDeclaredClass(*PropertyPtr); DeclaredClass && HasVerseAssetType(Storage, *DeclaredClass))
-			{
-				Storage.AddColumn<FPropertyVerseAssetTag>(PropertyRow);
-			}
-
-			return PropertyRow;
-		}
+		return Factory->AddRowForProperty(Storage, *PropertyPtr);
 	}
-	
-	return InvalidRowHandle;
+
+	return UE::Editor::DataStorage::InvalidRowHandle;
 }
 
 bool FItemPropertyNode::IsDynamicInstanced() const

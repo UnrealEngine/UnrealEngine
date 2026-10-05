@@ -21,8 +21,8 @@ public:
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
-// Widget that displays an everything picker for verse object properties. Split into two separate widgets for generic verse properties vs entity
-// ref properties on construction since those cannot be differentiated by columns/tags at the TEDS UI matching level yet.
+// Property editor cell for verse object properties: a combo button showing the current value, whose menu is the verse object value
+// picker (see FVerseObjectValuePickerConstructor below).
 USTRUCT()
 struct FVerseObjectPropertyWidgetConstructor : public FSimpleWidgetConstructor
 {
@@ -31,6 +31,27 @@ struct FVerseObjectPropertyWidgetConstructor : public FSimpleWidgetConstructor
 public:
 	FVerseObjectPropertyWidgetConstructor();
 	~FVerseObjectPropertyWidgetConstructor() override = default;
+
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+// Value picker for verse object properties: an everything picker with a "Reference" and an "Instance" context. Shown for both direct verse object 
+// properties and by the optional property widget for optional verse object properties.
+// Split into two separate widgets for generic verse properties vs entity ref properties on construction since those cannot be differentiated 
+// by columns/tags at the TEDS UI matching level yet.
+USTRUCT()
+struct FVerseObjectValuePickerConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FVerseObjectValuePickerConstructor();
+	~FVerseObjectValuePickerConstructor() override = default;
 
 	virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
