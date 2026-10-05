@@ -1309,6 +1309,8 @@ enum
 	PP_STATE_saw_identifier_start,
 
 	PP_STATE_error_unterminated_multiline_comment,
+	PP_STATE_error_unterminated_string_literal,
+	PP_STATE_error_unterminated_char_literal,
 
 	PP_STATE_count
 };
@@ -1323,6 +1325,8 @@ enum
 //  PP_STATE_saw_hash,                             // syntax error    // @TODO: get rid of this case and let the compiler detect and report the error
 //  PP_STATE_saw_identifier_start,                 // any identifier
 //  PP_STATE_error_unterminated_multiline_comment  // syntax error
+//  PP_STATE_error_unterminated_string_literal,    // syntax error
+//  PP_STATE_error_unterminated_char_literal,      // syntax error
 
 enum
 {
@@ -2458,6 +2462,18 @@ static void preprocess_string(parse_state* cs, int in_macro_expansion, char* in_
 				// @TODO: locate the comment's starting location, which requires fully rescanning
 				// from 'start'
 				do_error(cs, "Unclosed '/*' comment.");
+				return;
+			}
+
+			case PP_STATE_error_unterminated_string_literal:
+			{
+				do_error(cs, "Unclosed string literal.");
+				return;
+			}
+
+			case PP_STATE_error_unterminated_char_literal:
+			{
+				do_error(cs, "Unclosed character literal.");
 				return;
 			}
 
@@ -4936,15 +4952,22 @@ void init_preprocessor_scanner(void)
 	transition(PP_STATE_in_number_saw_e, PP_CHAR_CLASS_idtype, PP_STATE_in_number);
 	transition(PP_STATE_in_number_saw_e, PP_CHAR_CLASS_idtype_e_E, PP_STATE_in_number_saw_e);
 
+	// the DEFAULT transitions erase the stop-on-EOF entry every state starts with, so each literal state
+	// must restore it; a scan that stays in a literal state across the NUL terminator reads past the end
+	// of the source buffer
 	transition(PP_STATE_in_string_literal, DEFAULT, PP_STATE_in_string_literal);
 	transition(PP_STATE_in_string_literal, PP_CHAR_CLASS_quotation, PP_STATE_ready);
 	transition(PP_STATE_in_string_literal, PP_CHAR_CLASS_backslash, PP_STATE_in_string_literal_saw_backslash);
+	transition(PP_STATE_in_string_literal, PP_CHAR_CLASS_eof, PP_STATE_error_unterminated_string_literal);
 	transition(PP_STATE_in_string_literal_saw_backslash, DEFAULT, PP_STATE_in_string_literal);
+	transition(PP_STATE_in_string_literal_saw_backslash, PP_CHAR_CLASS_eof, PP_STATE_error_unterminated_string_literal);
 
 	transition(PP_STATE_in_char_literal, DEFAULT, PP_STATE_in_char_literal);
 	transition(PP_STATE_in_char_literal, PP_CHAR_CLASS_apostrophe, PP_STATE_ready);
 	transition(PP_STATE_in_char_literal, PP_CHAR_CLASS_backslash, PP_STATE_in_char_literal_saw_backslash);
+	transition(PP_STATE_in_char_literal, PP_CHAR_CLASS_eof, PP_STATE_error_unterminated_char_literal);
 	transition(PP_STATE_in_char_literal_saw_backslash, DEFAULT, PP_STATE_in_char_literal);
+	transition(PP_STATE_in_char_literal_saw_backslash, PP_CHAR_CLASS_eof, PP_STATE_error_unterminated_char_literal);
 
 	// init-scan state machine transitions
 	// by default, all states terminate scan
