@@ -127,6 +127,14 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 		if (ensure(SharedEnvironment.IsValid()))
 		{
+			// Secondary windows may have been destroyed while the tests ran. Their native window outlives them with a null OS handle,
+			// and some platforms (e.g. Mac) report such windows as minimized and crash when asked to restore them.
+			SharedEnvironment->SecondaryWindows.RemoveAll([](const TSharedRef<SWindow>& Window)
+			{
+				const TSharedPtr<FGenericWindow> NativeWindow = Window->GetNativeWindow();
+				return !NativeWindow.IsValid() || NativeWindow->GetOSWindowHandle() == nullptr;
+			});
+
 			bool bDidRestore = false;
 			for (const TSharedRef<SWindow>& Window : SharedEnvironment->SecondaryWindows)
 			{
