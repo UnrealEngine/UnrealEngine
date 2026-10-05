@@ -6,6 +6,7 @@
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Logging/LogMacros.h"
 #include "Templates/FunctionFwd.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectHash.h"
@@ -15,6 +16,8 @@
 class UObject;
 class FMemoryArchive;
 struct FPropertyChangedChainEvent;
+
+COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogPropertyBagRepository, Log, All);
 
 namespace UE
 {
@@ -182,23 +185,26 @@ public:
 	static COREUOBJECT_API bool IsPropertyBagPlaceholderObjectFeatureEnabled(EPlaceholderObjectFeature Feature);
 
 	/**
-	 * Create a new placeholder type object to swap in for a missing class/struct. An object of
-	 * this type will be associated with a property bag when serialized so it doesn't lose data.
-	 * 
-	 * @param Outer			Scope at which to create the placeholder type object (e.g. UPackage).
+	 * Find or create the placeholder type object that stands in for a missing class/struct at Outer/Name. An
+	 * object of this type is associated with a property bag when serialized so it doesn't lose data.
+	 *
+	 * An existing valid type of Class at Outer/Name is always returned unchanged. A differing SuperStruct on an existing
+	 * placeholder type is ignored with a warning; an existing non-placeholder type fires an ensure.
+	 *
+	 * @param Outer			Scope at which to find or create the placeholder type object (e.g. UPackage).
 	 * @param Class			Type object class (or derivative type). For example, UClass::StaticClass().
-	 * @param Name			Optional object name. If not specified, a unique object name will be created.
-	 * @param Flags			Additional object flags. These will be appended to the default set of type object flags.
+	 * @param Name			Optional object name. If not specified, a new type with a unique object name is always created.
+	 * @param Flags			Additional object flags for a newly created type. These will be appended to the default set of type object flags.
 	 *						(Note: All placeholder types are transient by definition and internally default to 'RF_Transient'.)
-	 * @param SuperStruct	Optional super type. By default, placeholder types are derivatives of UObject (NULL implies default).
-	 * 
-	 * @return A reference to a new placeholder type object.
-	 */ 
-	static COREUOBJECT_API UStruct* CreatePropertyBagPlaceholderType(UObject* Outer, UClass* Class, FName Name = NAME_None, EObjectFlags Flags = RF_NoFlags, UStruct* SuperStruct = nullptr);
+	 * @param SuperStruct	Optional super type for a newly created type. By default, placeholder types are derivatives of UObject (NULL implies default).
+	 *
+	 * @return The existing type at Outer/Name, or a newly created placeholder type object.
+	 */
+	static COREUOBJECT_API UStruct* FindOrCreatePropertyBagPlaceholderType(UObject* Outer, UClass* Class, FName Name = NAME_None, EObjectFlags Flags = RF_NoFlags, UStruct* SuperStruct = nullptr);
 	template<typename T = UObject>
-	static UClass* CreatePropertyBagPlaceholderClass(UObject* Outer, UClass* Class, FName Name = NAME_None, EObjectFlags Flags = RF_NoFlags)
+	static UClass* FindOrCreatePropertyBagPlaceholderClass(UObject* Outer, UClass* Class, FName Name = NAME_None, EObjectFlags Flags = RF_NoFlags)
 	{
-		return Cast<UClass>(CreatePropertyBagPlaceholderType(Outer, Class, Name, Flags, T::StaticClass()));
+		return Cast<UClass>(FindOrCreatePropertyBagPlaceholderType(Outer, Class, Name, Flags, T::StaticClass()));
 	}
 
 private:

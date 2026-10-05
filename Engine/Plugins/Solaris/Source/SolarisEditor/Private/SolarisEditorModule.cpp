@@ -3904,37 +3904,49 @@ bool FSolarisEditorModule::DoReferencesToOutdatedClassesExist()
 					bool bNeedsReinstancing = false;
 					for (UVerseClass* DeadClass : DeadClassesWithActiveInstances)
 					{
-						UVerseClass* PlaceholderClass = nullptr;
+						UVerseClass* ReplacementClass = nullptr;
 						FTopLevelAssetPath DeadClassPath = DeadClass->GetReinstancedClassPathName();
 						if (DeadClassPath.IsValid())
 						{
-							// Restrict placeholder types to dead content package types with active instances (ignore VNI package types, etc.).
-							EVersePackageType PackageType;
-							FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(DeadClassPath.GetPackageName(), &PackageType);
-							if (PackageType == EVersePackageType::Content)
+							// A live class at the dead class's original path means the class was regenerated rather than deleted, so
+							// its remaining instances are moved to that class. Placeholders are only for classes that no longer exist.
+							UVerseClass* ExistingClass = FindObject<UVerseClass>(DeadClassPath);
+							if (IsValid(ExistingClass)
+								&& !ExistingClass->HasAnyClassFlags(CLASS_NewerVersionExists)
+								&& !UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(ExistingClass))
 							{
-								if (UPackage* DeadClassPackage = FindPackage(nullptr, *DeadClassPath.GetPackageName().ToString()))
+								ReplacementClass = ExistingClass;
+							}
+							else
+							{
+								// Restrict placeholder types to dead content package types with active instances (ignore VNI package types, etc.).
+								EVersePackageType PackageType;
+								FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(DeadClassPath.GetPackageName(), &PackageType);
+								if (PackageType == EVersePackageType::Content)
 								{
-									UClass* SuperClass = UObject::StaticClass();
-									for (UStruct* It = DeadClass->GetSuperStruct(); It; It = It->GetSuperStruct())
+									if (UPackage* DeadClassPackage = FindPackage(nullptr, *DeadClassPath.GetPackageName().ToString()))
 									{
-										if (UE::CanCreatePropertyBagPlaceholderSuperType(It) && It->IsA<UClass>())
+										UClass* SuperClass = UObject::StaticClass();
+										for (UStruct* It = DeadClass->GetSuperStruct(); It; It = It->GetSuperStruct())
 										{
-											SuperClass = Cast<UClass>(It);
-											break;
+											if (UE::CanCreatePropertyBagPlaceholderSuperType(It) && It->IsA<UClass>())
+											{
+												SuperClass = Cast<UClass>(It);
+												break;
+											}
 										}
-									}
 
-									PlaceholderClass = CastChecked<UVerseClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
-										DeadClassPackage, DeadClass->GetClass(), DeadClassPath.GetAssetName(), DeadClass->GetFlags() & ~RF_Transient, SuperClass));
-									PlaceholderClass->SolClassFlags = DeadClass->SolClassFlags;
+										ReplacementClass = CastChecked<UVerseClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
+											DeadClassPackage, DeadClass->GetClass(), DeadClassPath.GetAssetName(), DeadClass->GetFlags() & ~RF_Transient, SuperClass));
+										ReplacementClass->SolClassFlags = DeadClass->SolClassFlags;
+									}
 								}
 							}
 						}
 
-						if (PlaceholderClass)
+						if (ReplacementClass)
 						{
-							Runtime->EnqueueReinstancingTask(DeadClass, PlaceholderClass);
+							Runtime->EnqueueReinstancingTask(DeadClass, ReplacementClass);
 							bNeedsReinstancing = true;
 						}
 					}

@@ -40,7 +40,7 @@
 
 #include <atomic>
 
-DEFINE_LOG_CATEGORY_STATIC(LogPropertyBagRepository, Log, All);
+DEFINE_LOG_CATEGORY(LogPropertyBagRepository);
 
 namespace UE
 {
@@ -1110,8 +1110,33 @@ bool FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(EPlace
 #endif
 }
 
-UStruct* FPropertyBagRepository::CreatePropertyBagPlaceholderType(UObject* Outer, UClass* Class, FName Name, EObjectFlags Flags, UStruct* SuperStruct)
+UStruct* FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(UObject* Outer, UClass* Class, FName Name, EObjectFlags Flags, UStruct* SuperStruct)
 {
+	// If a type already exists at Outer/Name, NewObject would destroy it and construct the placeholder in its place
+	// (StaticAllocateObject), freeing its properties while instances and derived types still point at them; the
+	// existing type is always returned instead.
+	if (!Name.IsNone())
+	{
+		UStruct* ExistingType = FindObjectFast<UStruct>(Outer, Name);
+		if (IsValid(ExistingType) && ExistingType->IsA(Class))
+		{
+			if (IsPropertyBagPlaceholderType(ExistingType))
+			{
+				UE_CLOGF(SuperStruct && ExistingType->GetSuperStruct() != SuperStruct, LogPropertyBagRepository, Warning,
+					"Placeholder type '%ls' already exists with super '%ls'; requested super '%ls' is ignored.",
+					*ExistingType->GetPathName(), *GetPathNameSafe(ExistingType->GetSuperStruct()), *GetPathNameSafe(SuperStruct));
+
+				return ExistingType;
+			}
+
+			ensureMsgf(false,
+				TEXT("Refused to replace non-placeholder type '%s' with a placeholder."),
+				*ExistingType->GetPathName());
+
+			return ExistingType;
+		}
+	}
+
 	// Generate and link a new type object using the given SuperStruct as its base.
 	UStruct* PlaceholderType = NewObject<UStruct>(Outer, Class, Name, Flags);
 	PlaceholderType->SetSuperStruct(SuperStruct);

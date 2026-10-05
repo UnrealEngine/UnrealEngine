@@ -5,6 +5,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 =============================================================================*/
 
 #include "UnrealEngine.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Engine/Blueprint.h"
 #include "Async/AsyncFileHandle.h"
@@ -18379,6 +18380,13 @@ static void CreateLooseSubobjectsForCPFUO(const UObject* OldObject, UObject* New
 			DestinationOuter = NewObject;
 		}
 
+		// A loose copy is only useful where an IDO can reference it: the object's own IDO can reach any of its subobjects,
+		// otherwise the copy's outer must support IDOs.
+		if (!UE::IsInstanceDataObjectSupportEnabled(NewObject) && !UE::IsInstanceDataObjectSupportEnabled(DestinationOuter))
+		{
+			continue;
+		}
+
 		// determine the class of this new object
 		UClass* OldClass = Record.OldInstance->GetClass();
 		UClass* NewClass = OldClass;
@@ -18400,7 +18408,7 @@ static void CreateLooseSubobjectsForCPFUO(const UObject* OldObject, UObject* New
 				{
 					if (UPackage* OldSubObjectClassPackage = FindPackage(nullptr, *OldSubObjectClassPath.GetPackageName().ToString()))
 					{
-						NewClass = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderClass(OldSubObjectClassPackage, NewClass->GetClass(), OldSubObjectClassPath.GetAssetName(), NewClass->GetFlags() & ~RF_Transient);
+						NewClass = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderClass(OldSubObjectClassPackage, NewClass->GetClass(), OldSubObjectClassPath.GetAssetName(), NewClass->GetFlags() & ~RF_Transient);
 					}
 				}
 			}
@@ -18409,10 +18417,19 @@ static void CreateLooseSubobjectsForCPFUO(const UObject* OldObject, UObject* New
 		FName NewName = Record.OldInstance->GetFName();
 		EObjectFlags ObjectFlags = Record.OldInstance->GetFlags() & RF_Reinst;
 
-		// Making sure the template we are about to use had all its references patched up
+		// The record is a delta against the old archetype, so the copy has to start from that archetype's replacement
+		// to keep the values the old instance inherited; the class default is the fallback.
 		UObject* Template = NewClass->GetDefaultObject();
 		if (Params.OptionalReplacementMappings)
 		{
+			if (UObject* const* FoundArchetype = Params.OptionalReplacementMappings->Find(Record.OldInstance->GetArchetype()))
+			{
+				if (*FoundArchetype && (*FoundArchetype)->IsA(NewClass))
+				{
+					Template = *FoundArchetype;
+				}
+			}
+			// Making sure the template we are about to use had all its references patched up
 			FArchiveReplaceObjectRef<UObject> ReplaceInCDOAr(Template, *Params.OptionalReplacementMappings);
 		}
 
@@ -18604,7 +18621,12 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		CollectAllSubobjects( NewObject, ComponentsOnNewObject );
 
 #if WITH_EDITOR
-		if (UE::IsInstanceDataObjectSupportEnabled(NewObject))
+		if (UE::IsInstanceDataObjectSupportEnabled(NewObject) ||
+			// Subobjects with IDO support (a placeholder component, for example) need loose copies even when their owner has none.
+			Algo::AnyOf(ComponentsOnNewObject, [](const UObject* Subobject)
+			{
+				return UE::IsInstanceDataObjectSupportEnabled(Subobject);
+			}))
 		{
 			CreateLooseSubobjectsForCPFUO(OldObject, NewObject, ComponentsOnNewObject, OldInstanceMap, SavedInstances, Params);
 		}

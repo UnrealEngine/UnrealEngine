@@ -3623,10 +3623,19 @@ static UClass* FindOrCreateSuperClass(const UClass* Class, const TMap<UClass*, U
 			}
 		}
 
-		UClass* SuperSuperClass = FindOrCreateSuperClass(SuperClass, OldToNewClassMap);
 		const FTopLevelAssetPath ClassPath = SuperClass->GetReinstancedClassPathName();
 		if (ClassPath.IsValid())
 		{
+			// A live class at the old super's original path means the class exists again (for example, deleted and later
+			// re-added) even though OldToNewClassMap has no entry for it.
+			// Placeholders are only for classes that no longer exist.
+			UClass* ExistingSuperClass = FindObject<UClass>(ClassPath);
+			if (IsValid(ExistingSuperClass)
+				&& !ExistingSuperClass->HasAnyClassFlags(CLASS_NewerVersionExists)
+				&& !UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(ExistingSuperClass))
+			{
+				return UE::CanCreatePropertyBagPlaceholderSuperType(ExistingSuperClass) ? ExistingSuperClass : UObject::StaticClass();
+			}
 			if (const FString PackageName = ClassPath.GetPackageName().ToString(); PackageName != TEXT("None"))
 			{
 				UPackage* Package = FindPackage(nullptr, *PackageName);
@@ -3635,7 +3644,8 @@ static UClass* FindOrCreateSuperClass(const UClass* Class, const TMap<UClass*, U
 					Package = CreatePackage(*PackageName);
 					Package->SetPackageFlags(PKG_InMemoryOnly);
 				}
-				UClass* Result = CastChecked<UClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+				UClass* SuperSuperClass = FindOrCreateSuperClass(SuperClass, OldToNewClassMap);
+				UClass* Result = CastChecked<UClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
 					Package, SuperClass->GetClass(), ClassPath.GetAssetName(), SuperClass->GetFlags() & ~RF_Transient, SuperSuperClass));
 				if (UE::CanCreatePropertyBagPlaceholderSuperType(Result))
 				{
@@ -3728,11 +3738,21 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 						FTopLevelAssetPath OldSubObjectClassPath = OldSubObjectClass->GetReinstancedClassPathName();
 						if (OldSubObjectClassPath.IsValid())
 						{
-							if (UPackage* OldSubObjectClassPackage = FindPackage(nullptr, *OldSubObjectClassPath.GetPackageName().ToString()))
+							// A live class at the old subobject class's original path means the class exists again (for example,
+							// deleted and later re-added) even though OldToNewClassMap has no entry for it.
+							// Placeholders are only for classes that no longer exist.
+							UClass* ExistingClass = FindObject<UClass>(OldSubObjectClassPath);
+							if (IsValid(ExistingClass)
+								&& !ExistingClass->HasAnyClassFlags(CLASS_NewerVersionExists)
+								&& !UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(ExistingClass))
+							{
+								SubObjectClass = ExistingClass;
+							}
+							else if (UPackage* OldSubObjectClassPackage = FindPackage(nullptr, *OldSubObjectClassPath.GetPackageName().ToString()))
 							{
 								UClass* SuperClass = FindOrCreateSuperClass(OldSubObjectClass, OldToNewClassMap);
 
-								SubObjectClass = CastChecked<UClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+								SubObjectClass = CastChecked<UClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
 									OldSubObjectClassPackage, OldSubObjectClass->GetClass(), OldSubObjectClassPath.GetAssetName(), OldSubObjectClass->GetFlags() & ~RF_Transient, SuperClass));
 							}
 						}

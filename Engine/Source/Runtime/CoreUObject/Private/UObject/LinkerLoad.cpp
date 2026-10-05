@@ -4753,7 +4753,7 @@ static UStruct* FindOrCreateSuperStruct(const UE::Serialization::Private::FImpor
 							
 								// Get the next super type in the array.
 								UStruct* SuperSuperStruct = FindOrCreateSuperStruct(ImportTypeHierarchy, TypeIndex+1);
-								SuperStruct = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(Package, Class, SuperTypeResource.TypeName, RF_Public, SuperSuperStruct);
+								SuperStruct = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(Package, Class, SuperTypeResource.TypeName, RF_Public, SuperSuperStruct);
 							}
 						}
 					}
@@ -4840,7 +4840,7 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 					UStruct* SuperStruct = FindOrCreateSuperStruct(ImportTypeHierarchy);
 
 					// Create an opaque, non-native public type object that has no reflected properties.
-					UStruct* StructObject = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(ClassObjectPackage, ImportClass, ClassObjectName, ClassObjectFlags, SuperStruct);
+					UStruct* StructObject = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(ClassObjectPackage, ImportClass, ClassObjectName, ClassObjectFlags, SuperStruct);
 					ClassObject = CastChecked<UClass>(StructObject);
 
 					// Patch it into the import table so that we resolve to this class for any future exports of this type.
@@ -4968,7 +4968,7 @@ void FLinkerLoad::TryCreatePlaceholderClassExport(const FObjectExport& Export)
 	// With required imports resolved, we can now create the export object (which is
 	// a class) and its cdo:
 	UClass* const ClassObject = 
-		Cast<UClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+		Cast<UClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
 			LinkerRoot, ClassOfClass, ExportClass.ObjectName, RF_Public, SuperClass));
 	ClassObject->SetLinker(this, ExportIndex);
 	ClassObject->SetFlags(
@@ -5203,7 +5203,7 @@ void FLinkerLoad::TryCreateImportedClassesForImports()
 				ClassPackage->SetPackageFlags(PKG_InMemoryOnly);
 			}
 			const FSoftObjectPath& CustomClass = AllClassesWithClassTypes.FindChecked(Node);
-			UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+			UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
 				ClassPackage, 
 				UClass::StaticClass(), 
 				Node.GetAssetPath().GetAssetName(), 
@@ -5240,7 +5240,7 @@ UClass* FLinkerLoad::ForceCreatePlaceholderClassImport(FObjectImport& Import, UC
 	UClass* PlaceholderClass = FindObjectFast<UClass>( ClassObjectPackage, Import.ObjectName, EFindObjectFlags::None );
 	if(!PlaceholderClass)
 	{
-		PlaceholderClass = CastChecked<UClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+		PlaceholderClass = CastChecked<UClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
 			ClassObjectPackage, ImportClass, Import.ObjectName, RF_Public, SuperClassOverride));
 	}
 
