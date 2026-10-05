@@ -180,13 +180,9 @@ FPrimitiveSceneProxy* UPhysicsControlAssetEditorSkeletalMeshComponent::CreateSce
 
 FTransform UPhysicsControlAssetEditorSkeletalMeshComponent::GetPrimitiveTransform(const FTransform& BoneTM, const int32 BodyIndex, const EAggCollisionShape::Type PrimType, const int32 PrimIndex, const float Scale) const
 {
-	if (!EditorData)
-	{
-		return FTransform::Identity;
-	}
-
-	UPhysicsControlAsset* PhysicsControlAsset = EditorData->PhysicsControlAsset;
-	UPhysicsAsset* PhysicsAsset = PhysicsControlAsset ? PhysicsControlAsset->GetPhysicsAsset() : nullptr;
+	// Use the physics asset that DebugDraw is drawing, so that the body and primitive indices are valid for it. The
+	// physics asset on the control asset can be different, because the user can change it while the editor is open.
+	const UPhysicsAsset* PhysicsAsset = GetPhysicsAsset();
 	if (!PhysicsAsset)
 	{
 		UE_LOGF(LogPhysicsControl, Warning, "GetPrimitiveTransform - no physics asset");
@@ -199,62 +195,21 @@ FTransform UPhysicsControlAssetEditorSkeletalMeshComponent::GetPrimitiveTransfor
 		return FTransform::Identity;
 	}
 
-	UBodySetup* SharedBodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex];
+	const UBodySetup* SharedBodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex];
 	if (!SharedBodySetup)
 	{
 		UE_LOGF(LogPhysicsControl, Warning, "GetPrimitiveTransform - no body setup");
 		return FTransform::Identity;
 	}
 
-	FVector Scale3D(Scale);
-
-	FTransform ManTM = FTransform::Identity;
-
-	if (PrimType == EAggCollisionShape::Sphere)
+	if (const FKShapeElem* Prim = SharedBodySetup->AggGeom.GetElement(PrimType, PrimIndex))
 	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.SphereElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::Box)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.BoxElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::Sphyl)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.SphylElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::Convex)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.ConvexElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::TaperedCapsule)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.TaperedCapsuleElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::LevelSet)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.LevelSetElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
-		return PrimTM * BoneTM;
-	}
-	else if (PrimType == EAggCollisionShape::SkinnedLevelSet)
-	{
-		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.SkinnedLevelSetElems[PrimIndex].GetTransform();
-		PrimTM.ScaleTranslation(Scale3D);
+		FTransform PrimTM = Prim->GetTransform();
+		PrimTM.ScaleTranslation(FVector(Scale));
 		return PrimTM * BoneTM;
 	}
 
-	// Should never reach here
-	check(0);
+	// This can happen for a short time while the shapes are regenerated
 	return FTransform::Identity;
 }
 
@@ -265,8 +220,8 @@ FColor UPhysicsControlAssetEditorSkeletalMeshComponent::GetPrimitiveColor(const 
 		return BoneUnselectedColor;
 	}
 
-	UPhysicsControlAsset* PhysicsControlAsset = EditorData->PhysicsControlAsset;
-	UPhysicsAsset* PhysicsAsset = PhysicsControlAsset ? PhysicsControlAsset->GetPhysicsAsset() : nullptr;
+	// Use the physics asset that DebugDraw is drawing, so that the body index is valid for it
+	const UPhysicsAsset* PhysicsAsset = GetPhysicsAsset();
 	if (!PhysicsAsset)
 	{
 		UE_LOGF(LogPhysicsControl, Warning, "GetPrimitiveColor - no physics asset");
