@@ -82,6 +82,12 @@ namespace Chaos
 		bool bChaos_PBDCollisionSolver_PerBodyContactPointsRaw = false;
 		FAutoConsoleVariableRef CVarChaosPBDCollisionSolverPerBodyContactPointsRaw(TEXT("p.Chaos.PBDCollisionSolver.PerBodyContactPointsRaw"), bChaos_PBDCollisionSolver_PerBodyContactPointsRaw, TEXT("With PerBodyContactPoints: use each body's raw shape contact point instead of projecting the shape-0 point onto the normal line through the shape-1 point."));
 
+		// Slip-speed threshold (tangential contact velocity on the contact plane) at or below which a contact takes a fixed friction direction.
+		// Default (0): cross(Y, normal), re-aligned to the slip direction once the slip speed exceeds sqrt(UE_KINDA_SMALL_NUMBER) = 0.01 cm/s.
+		// A positive threshold (cm/s) uses the plane-space tangent of the normal instead and re-aligns only once the slip speed exceeds the threshold.
+		FRealSingle Chaos_PBDCollisionSolver_Friction_PlaneSpaceAxisSlipThreshold = 0;
+		FAutoConsoleVariableRef CVarChaosPBDCollisionSolverFrictionPlaneSpaceAxisSlipThreshold(TEXT("p.Chaos.PBDCollisionSolver.Friction.PlaneSpaceAxisSlipThreshold"), Chaos_PBDCollisionSolver_Friction_PlaneSpaceAxisSlipThreshold, TEXT("Slip-speed threshold on the contact plane (cm/s): at or below it the friction axis is the plane-space tangent of the contact normal instead of the slip direction. 0 disables."));
+
 		// When true, the restitution target is computed against the contact velocity with this
 		// frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity.
 		// Default false preserves existing behavior.
@@ -114,6 +120,19 @@ namespace Chaos
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	//////////////////////////////////////////////////////////////////////////////////////////////////
+
+	// First plane-space tangent of a unit normal: in the YZ plane when the normal is mostly along Z, otherwise in the XY plane.
+	// The squared length is at least 0.5 for a unit normal, so no zero guard is needed.
+	static FVec3f PlaneSpaceTangent(const FVec3f& Normal)
+	{
+		if (FMath::Abs(Normal.Z) > FRealSingle(UE_INV_SQRT_2))
+		{
+			const FRealSingle InvLength = FMath::InvSqrt(Normal.Y * Normal.Y + Normal.Z * Normal.Z);
+			return FVec3f(FRealSingle(0), -Normal.Z * InvLength, Normal.Y * InvLength);
+		}
+		const FRealSingle InvLength = FMath::InvSqrt(Normal.X * Normal.X + Normal.Y * Normal.Y);
+		return FVec3f(-Normal.Y * InvLength, Normal.X * InvLength, FRealSingle(0));
+	}
 
 	// Transform the Constraint's local-space data into world space for use by  the collision solver and also calculate tangents, errors, etc
 	void UpdateCollisionSolverContactPointFromConstraint(
@@ -171,11 +190,21 @@ namespace Chaos
 		}
 
 		// World-space tangent U
-		FVec3f WorldContactTangentU = FVec3f::CrossProduct(FVec3f(0, 1, 0), WorldContactNormal);
-		if (!WorldContactTangentU.Normalize(FRealSingle(UE_KINDA_SMALL_NUMBER)))
+		const FRealSingle PlaneSpaceAxisSlipThreshold = CVars::Chaos_PBDCollisionSolver_Friction_PlaneSpaceAxisSlipThreshold;
+		const bool bUsePlaneSpaceAxis = (PlaneSpaceAxisSlipThreshold > FRealSingle(0));
+		FVec3f WorldContactTangentU;
+		if (bUsePlaneSpaceAxis)
 		{
-			WorldContactTangentU = FVec3f::CrossProduct(FVec3f(1, 0, 0), WorldContactNormal);
-			WorldContactTangentU = WorldContactTangentU.GetUnsafeNormal();
+			WorldContactTangentU = PlaneSpaceTangent(WorldContactNormal);
+		}
+		else
+		{
+			WorldContactTangentU = FVec3f::CrossProduct(FVec3f(0, 1, 0), WorldContactNormal);
+			if (!WorldContactTangentU.Normalize(FRealSingle(UE_KINDA_SMALL_NUMBER)))
+			{
+				WorldContactTangentU = FVec3f::CrossProduct(FVec3f(1, 0, 0), WorldContactNormal);
+				WorldContactTangentU = WorldContactTangentU.GetUnsafeNormal();
+			}
 		}
 
 		// Calculate contact velocity if we will need it below (restitution and/or first-contact for friction or initial depenetration)
@@ -191,7 +220,8 @@ namespace Chaos
 			// Align TangentU with the relative sliding velocity direction,
 			// Falls back to the geometric axis when sliding velocity is near zero
 			FVec3f ContactVelTangent = ContactVel - ContactVelocityNormal * WorldContactNormal;
-			if (ContactVelTangent.Normalize(FRealSingle(UE_KINDA_SMALL_NUMBER)))
+			const FRealSingle SlipAlignToleranceSq = bUsePlaneSpaceAxis ? FMath::Square(PlaneSpaceAxisSlipThreshold) : FRealSingle(UE_KINDA_SMALL_NUMBER);
+			if (ContactVelTangent.Normalize(SlipAlignToleranceSq))
 			{
 				WorldContactTangentU = ContactVelTangent;
 			}
