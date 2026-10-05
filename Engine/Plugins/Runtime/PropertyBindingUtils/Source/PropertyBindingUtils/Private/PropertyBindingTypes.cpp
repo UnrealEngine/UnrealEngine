@@ -143,6 +143,23 @@ UE::PropertyBinding::EPropertyCompatibility UE::PropertyBinding::GetPropertyComp
 	return EPropertyCompatibility::Incompatible;
 }
 
+bool UE::PropertyBinding::IsStructCompatibleWithProperty(const UStruct* FromStruct, const FProperty* ToProperty)
+{
+	// A struct property holds its value inline, so only the exact struct fits; a derived one would slice.
+	if (const FStructProperty* ToStructProperty = CastField<const FStructProperty>(ToProperty))
+	{
+		return ToStructProperty->Struct == FromStruct;
+	}
+
+	// An object property holds a pointer, so a subclass is safe and the check widens accordingly.
+	if (const FObjectProperty* ToObjectProperty = CastField<const FObjectProperty>(ToProperty))
+	{
+		return FromStruct != nullptr && FromStruct->IsChildOf(ToObjectProperty->PropertyClass);
+	}
+
+	return false;
+}
+
 void UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(const TArrayView<FPropertyCreationDescriptor> InOutCreationDescs, FInstancedPropertyBag& OutPropertyBag)
 {
 	TArray<FPropertyBagPropertyDesc, TInlineAllocator<1>> PropertyDescs;

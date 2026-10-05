@@ -132,7 +132,7 @@ struct TStructOpsTypeTraits<FPropertyBindingIndex16>
  * resolve a namespace-qualified reference to it from a UPROPERTY. UE::PropertyBinding::EPropertyCompatibility
  * remains valid through the alias below.
  */
-UENUM()
+UENUM(BlueprintType)
 enum class EPropertyCompatibility : uint8
 {
 	/** Properties are incompatible */
@@ -170,6 +170,13 @@ struct FPropertyCreationDescriptor
 
 /** @return how properties are compatible for copying. */
 PROPERTYBINDINGUTILS_API EPropertyCompatibility GetPropertyCompatibility(const FProperty* FromProperty, const FProperty* ToProperty);
+
+/**
+ * @return whether a whole struct can be copied into the property, which needs an exact struct match or,
+ *         for an object property, a struct that derives from the property's class.
+ * @note Unlike GetPropertyCompatibility there is no promotion to grade here, so this answers with a bool.
+ */
+PROPERTYBINDINGUTILS_API bool IsStructCompatibleWithProperty(const UStruct* FromStruct, const FProperty* ToProperty);
 
 /**
  * Helper function to

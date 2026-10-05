@@ -550,11 +550,21 @@ void FCachedBindingData::UpdatePropertyReferenceTooltip(const FProperty& InPrope
 {
 }
 
+FText FCachedBindingData::ExplainIncompatibility(
+	const FProperty* InSourceProperty,
+	const FProperty* InTargetProperty,
+	const void* InSourcePropertyValue,
+	const void* InTargetPropertyValue) const
+{
+	return FText::GetEmpty();
+}
+
 void FCachedBindingData::UpdateData()
 {
 	SourceStructName = FText::GetEmpty();
 	FormatableText = FText::GetEmpty();
 	FormatableTooltipText = FText::GetEmpty();
+	IncompatibilityReason = FText::GetEmpty();
 	Color = FLinearColor::White;
 	Image = nullptr;
 	bIsCachedDataValid = false;
@@ -629,7 +639,13 @@ void FCachedBindingData::UpdateData()
 						// Binding to a source property.
 						const FPropertyBindingPathIndirection SourceLeafIndirection = SourceIndirections.Last();
 						SourceLeafProperty = SourceLeafIndirection.GetProperty();
-						bIsValidBinding = ArePropertiesCompatible(SourceLeafProperty, TargetLeafIndirection.GetProperty(), SourceLeafIndirection.GetPropertyAddress(), TargetLeafIndirection.GetPropertyAddress());
+						const void* SourceValue = SourceLeafIndirection.GetContainerAddress() != nullptr ? SourceLeafIndirection.GetPropertyAddress() : nullptr;
+						const void* TargetValue = TargetLeafIndirection.GetContainerAddress() != nullptr ? TargetLeafIndirection.GetPropertyAddress() : nullptr;
+						bIsValidBinding = ArePropertiesCompatible(SourceLeafProperty, TargetLeafIndirection.GetProperty(), SourceValue, TargetValue);
+						if (!bIsValidBinding)
+						{
+							IncompatibilityReason = ExplainIncompatibility(SourceLeafProperty, TargetLeafIndirection.GetProperty(), SourceValue, TargetValue);
+						}
 					}
 					else
 					{
@@ -714,6 +730,11 @@ void FCachedBindingData::UpdateData()
 						});
 				}
 
+				if (!IncompatibilityReason.IsEmpty())
+				{
+					TooltipBuilder.AppendLine(INVTEXT("{IncompatibilityReason}"));
+				}
+
 				Image = FCoreStyle::Get().GetBrush("Icons.ErrorWithColor");
 				Color = FLinearColor::White;
 			}
@@ -795,7 +816,9 @@ bool FCachedBindingData::CanBindToProperty(const FProperty* SourceProperty, TCon
 	void* TargetValueAddress = nullptr;
 	if (PropertyHandle->GetValueData(TargetValueAddress) == FPropertyAccess::Success && SourcePath.ResolveIndirectionsWithValue(SourceDataView, SourceIndirections))
 	{
-		return ArePropertiesCompatible(SourceProperty, PropertyHandle->GetProperty(), SourceIndirections.Last().GetPropertyAddress(), TargetValueAddress);
+		const FPropertyBindingPathIndirection& SourceLeafIndirection = SourceIndirections.Last();
+		const void* SourceValue = SourceLeafIndirection.GetContainerAddress() != nullptr ? SourceLeafIndirection.GetPropertyAddress() : nullptr;
+		return ArePropertiesCompatible(SourceProperty, PropertyHandle->GetProperty(), SourceValue, TargetValueAddress);
 	}
 
 	return false;
@@ -969,16 +992,7 @@ bool FCachedBindingData::ArePropertyAndContextStructCompatible(const UStruct* So
 
 bool FCachedBindingData::DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const
 {
-	if (const FStructProperty* TargetStructProperty = CastField<FStructProperty>(TargetProperty))
-	{
-		return TargetStructProperty->Struct == SourceStruct;
-	}
-	if (const FObjectProperty* TargetObjectProperty = CastField<FObjectProperty>(TargetProperty))
-	{
-		return SourceStruct != nullptr && SourceStruct->IsChildOf(TargetObjectProperty->PropertyClass);
-	}
-	
-	return false;
+	return IsStructCompatibleWithProperty(SourceStruct, TargetProperty);
 }
 
 bool FCachedBindingData::ArePropertiesCompatible(const FProperty* SourceProperty, const FProperty* TargetProperty, const void* SourcePropertyValue, const void* TargetPropertyValue) const
@@ -1103,7 +1117,9 @@ FText FCachedBindingData::GetTooltipText()
 		}
 	}
 
-	return FText::FormatNamed(FormatableTooltipText, TEXT("SourceStruct"), SourceStructName);
+	return FText::FormatNamed(FormatableTooltipText,
+		TEXT("SourceStruct"), SourceStructName,
+		TEXT("IncompatibilityReason"), IncompatibilityReason);
 }
 
 FLinearColor FCachedBindingData::GetColor()
@@ -1244,7 +1260,7 @@ bool FPropertyBindingExtension::IsPropertyExtendable(const UClass* InObjectClass
 			}
 			else if (const IPropertyHandle* BindablePropertyHandle = SharedHandle.Get())
 			{
-				if (!CanBindToProperty(TargetPath, *BindablePropertyHandle))
+				if (!CanBindToProperty(*BindingsOwner, TargetPath, *BindablePropertyHandle))
 				{
 					return false;
 				}
@@ -1568,6 +1584,13 @@ void FPropertyBindingExtension::CustomizePropertyBindingWidgetArgs(FPropertyBind
 	TSharedPtr<UE::PropertyBinding::FCachedBindingData> InCachedBindingData)
 {
 	
+}
+
+bool FPropertyBindingExtension::CanBindToProperty(const IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return CanBindToProperty(InTargetPath, InPropertyHandle);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FPropertyBindingExtension::CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const

@@ -61,6 +61,9 @@ UE_DEPRECATED(5.8, "Use the overload with Schema instead.")
 PROPERTYBINDINGUTILSEDITOR_API extern FText GetPropertyTypeText(const FProperty* Property);
 PROPERTYBINDINGUTILSEDITOR_API extern FText GetPropertyTypeText(TNotNull<const UEdGraphSchema_K2*> Schema, const FProperty* Property);
 
+/** Finds the binding collection owner on InObject or its outer chain. */
+PROPERTYBINDINGUTILSEDITOR_API IPropertyBindingBindingCollectionOwner* FindBindingsOwner(UObject* InObject);
+
 /**
  * Returns property path for a specific property.
  * Walks towards root up until a property with metadata "MetaDataName" is found.
@@ -159,6 +162,12 @@ struct FCachedBindingData
 		const void* InSourcePropertyValue,
 		const void* InTargetPropertyValue,
 		bool& bOutAreCompatible) const;
+	/** Explains an incompatible existing binding for its tooltip; candidate filtering does not call this. */
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual FText ExplainIncompatibility(
+		const FProperty* InSourceProperty,
+		const FProperty* InTargetProperty,
+		const void* InSourcePropertyValue,
+		const void* InTargetPropertyValue) const;
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const;
 
 	PROPERTYBINDINGUTILSEDITOR_API void UpdateData();
@@ -180,8 +189,9 @@ private:
 	/* Binding's display name text. Expects it's source struct name to be injected before use. */
 	FText FormatableText;
 
-	/* Binding's tooltip text. Expects it's source struct name to be injected before use. */
+	/* Tooltip format pattern for the source struct name and optional incompatibility reason. */
 	FText FormatableTooltipText;
+	FText IncompatibilityReason;
 	
 	FLinearColor Color = FLinearColor::White;
 	const FSlateBrush* Image = nullptr;
@@ -258,6 +268,8 @@ public:
 protected:
 	PROPERTYBINDINGUTILSEDITOR_API TSharedPtr<UE::PropertyBinding::FCachedBindingData> CreateCachedBindingData(const TSharedPtr<IPropertyHandle>& InPropertyHandle) const;
 	PROPERTYBINDINGUTILSEDITOR_API virtual TSharedPtr<UE::PropertyBinding::FCachedBindingData> CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner, const FPropertyBindingPath& InTargetPath, const TSharedPtr<IPropertyHandle>& InPropertyHandle, TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs) const;
+	PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToProperty(const IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const;
+	UE_DEPRECATED(5.9, "Override the CanBindToProperty overload that takes InBindingsOwner instead.")
 	PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const;
 	PROPERTYBINDINGUTILSEDITOR_API virtual uint64 GetDisallowedPropertyFlags() const;
 

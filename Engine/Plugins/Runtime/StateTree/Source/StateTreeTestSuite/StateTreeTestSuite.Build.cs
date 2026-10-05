@@ -36,6 +36,8 @@ namespace UnrealBuildTool.Rules
 			{
 				PrivateDependencyModuleNames.Add("EditorFramework");
 				PrivateDependencyModuleNames.Add("UnrealEd");
+				PrivateDependencyModuleNames.Add("PropertyEditor");
+				PrivateDependencyModuleNames.Add("SlateCore");
 			}
 		}
 	}

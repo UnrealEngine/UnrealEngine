@@ -7,14 +7,13 @@
 #include "Features/IModularFeatures.h"
 #include "IPropertyAccessEditor.h"
 #include "IPropertyUtilities.h"
-#include "StateTreeAnyEnum.h"
-#include "StateTreeCompiler.h"
+#include "StateTreeBindingQuery.h"
+#include "PropertyBindingBindingCollectionOwner.h"
 #include "StateTreeEditorPropertyBindings.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeGraphSchema.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreeTaskBase.h"
-#include "UObject/EnumProperty.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "StateTreePropertyRef.h"
@@ -43,8 +42,6 @@ namespace UE::StateTree::PropertyBinding
 struct FRefTypeInfo : UE::PropertyBinding::FPropertyInfoOverride
 {
 };
-
-const FName AllowAnyBindingName(TEXT("AllowAnyBinding"));
 
 void MakeBindingChainFromBindingPathIndirections(int32 InAccessibleStructIndex, TConstArrayView<FPropertyBindingPathIndirection> InResolvedIndirections, TArray<FBindingChainElement>& OutBindingChain)
 {
@@ -99,25 +96,8 @@ UObject* FindStateOrEditorDataOwner(UObject* InObject)
 	return Result;
 }
 
-static bool IsDelegateDispatcherProperty(const FProperty* InProperty)
-{
-	if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
-	{
-		return StructProperty->Struct == FStateTreeDelegateDispatcher::StaticStruct();
-	}
-
-	return false;
-}
-
-static bool IsDelegateListenerProperty(const FProperty* InProperty)
-{
-	if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
-	{
-		return StructProperty->Struct == FStateTreeDelegateListener::StaticStruct() || StructProperty->Struct == FStateTreeTransitionDelegateListener::StaticStruct();
-	}
-
-	return false;
-}
+using UE::StateTree::Editor::Bindings::IsDelegateDispatcherProperty;
+using UE::StateTree::Editor::Bindings::IsDelegateListenerProperty;
 
 static bool CanTargetBindToTaskCompletion(const FProperty* InProperty)
 {
@@ -146,40 +126,6 @@ static TSharedPtr<const IPropertyHandle> GetParentPropertyWithNodeID(TSharedPtr<
 	}
 
 	return nullptr;
-}
-
-static bool IsNodeStructProperty(const TSharedPtr<const IPropertyHandle>& InPropertyHandle)
-{
-	void* Address = nullptr;
-	if (InPropertyHandle && InPropertyHandle->GetValueData(Address) == FPropertyAccess::Success)
-	{
-		const FStructProperty* StructProperty = CastField<FStructProperty>(InPropertyHandle->GetProperty());
-		if (Address && StructProperty)
-		{
-			const UScriptStruct* Struct = nullptr;
-
-			// @todo: refactor this into UE::Object::GetInnerStruct(const UScriptStruct*)
-			if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
-			{
-				Struct = (static_cast<FInstancedStruct*>(Address))->GetScriptStruct();
-			}
-			else if (StructProperty->Struct == TBaseStructure<FSharedStruct>::Get())
-			{
-				Struct = (static_cast<FSharedStruct*>(Address))->GetScriptStruct();
-			}
-			else
-			{
-				Struct = StructProperty->Struct;
-			}
-
-			if (Struct)
-			{
-				return Struct->IsChildOf<FStateTreeNodeBase>();
-			}
-		}
-	}
-
-	return false;
 }
 
 FOnStateTreePropertyBindingChanged STATETREEEDITORMODULE_API OnStateTreePropertyBindingChanged;
@@ -548,103 +494,37 @@ struct FStateTreeCachedBindingData : public UE::PropertyBinding::FCachedBindingD
 		const void* InTargetPropertyValue,
 		bool& bOutAreCompatible) const override
 	{
-		// @TODO: Refactor FStateTreePropertyBindings::ResolveCopyType() so that we can use it directly here.
-
-		// output binding copies target into source
-		if (IsOutputBinding())
+		if (InSourceProperty == nullptr || InTargetProperty == nullptr)
 		{
-			auto CheckInvalidStructTypes = [&bOutAreCompatible]<typename ...T>(const FProperty* InProperty)
-				{
-					if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
-					{
-						if ((... || StructProperty->Struct->IsChildOf<T>()))
-						{
-							bOutAreCompatible = false;
-							return true;
-						}
-					}
-
-					return false;
-				};
-
-			Swap(InSourceProperty, InTargetProperty);
-			Swap(InSourcePropertyValue, InTargetPropertyValue);
-
-			// Output binding doesn't support special types
-			if (CheckInvalidStructTypes.operator()<FStateTreeDelegateDispatcher, FStateTreeDelegateListener, FStateTreePropertyRef>(InSourceProperty) 
-				|| CheckInvalidStructTypes.operator()<FStateTreeDelegateDispatcher, FStateTreeDelegateListener, FStateTreePropertyRef>(InTargetProperty))
-			{
-				return true;
-			}
-
-			// We need to handle compatibility check here because source and target property are reversed
-			bOutAreCompatible = (UE::PropertyBinding::GetPropertyCompatibility(InSourceProperty, InTargetProperty) != UE::PropertyBinding::EPropertyCompatibility::Incompatible);
-			return true;
+			return false;
 		}
 
-		const FStructProperty* TargetStructProperty = CastField<FStructProperty>(InTargetProperty);
-		
-		// AnyEnums need special handling.
-		// It is a struct property but we want to treat it as an enum. We need to do this here, instead of 
-		// GetPropertyCompatibility() because the treatment depends on the value too.
-		// Note: AnyEnums will need special handling before they can be used for binding.
-		if (TargetStructProperty && TargetStructProperty->Struct == FStateTreeAnyEnum::StaticStruct())
-		{
-			// If the AnyEnum has AllowAnyBinding, allow to bind to any enum.
-			const bool bAllowAnyBinding = InTargetProperty->HasMetaData(AllowAnyBindingName);
+		// An output binding copies the bound property out into what the user picked, so the roles the
+		// details panel reports as source and target are the destination and the output respectively.
+		const EPropertyCompatibility Compatibility = IsOutputBinding()
+			? UE::StateTree::Editor::Bindings::GetOutputPropertyCompatibility(*InTargetProperty, *InSourceProperty)
+			: UE::StateTree::Editor::Bindings::GetPropertyCompatibility(*InSourceProperty, *InTargetProperty, InSourcePropertyValue, InTargetPropertyValue);
 
-			check(InTargetPropertyValue);
-			const FStateTreeAnyEnum* TargetAnyEnum = static_cast<const FStateTreeAnyEnum*>(InTargetPropertyValue);
+		bOutAreCompatible = Compatibility != EPropertyCompatibility::Incompatible;
 
-			// If the enum class is not specified, allow to bind to any enum, if the class is specified allow only that enum.
-			if (const FByteProperty* SourceByteProperty = CastField<FByteProperty>(InSourceProperty))
-			{
-				if (UEnum* Enum = SourceByteProperty->GetIntPropertyEnum())
-				{
-					bOutAreCompatible = bAllowAnyBinding || TargetAnyEnum->Enum == Enum;
-					return true;
-				}
-			}
-			else if (const FEnumProperty* SourceEnumProperty = CastField<FEnumProperty>(InSourceProperty))
-			{
-				bOutAreCompatible = bAllowAnyBinding || TargetAnyEnum->Enum == SourceEnumProperty->GetEnum();
-				return true;
-			}
-		}
-		else if (TargetStructProperty && TargetStructProperty->Struct == FStateTreeStructRef::StaticStruct())
-		{
-			FString BaseStructName;
-			const UScriptStruct* TargetStructRefBaseStruct = Compiler::GetBaseStructFromMetaData(InTargetProperty, BaseStructName);
+		return true;
+	}
 
-			if (const FStructProperty* SourceStructProperty = CastField<FStructProperty>(InSourceProperty))
-			{
-				if (SourceStructProperty->Struct == TBaseStructure<FStateTreeStructRef>::Get())
-				{
-					FString SourceBaseStructName;
-					const UScriptStruct* SourceStructRefBaseStruct = Compiler::GetBaseStructFromMetaData(SourceStructProperty, SourceBaseStructName);
-					bOutAreCompatible = SourceStructRefBaseStruct && SourceStructRefBaseStruct->IsChildOf(TargetStructRefBaseStruct);
-					return true;
-				}
-				else
-				{
-					bOutAreCompatible = SourceStructProperty->Struct && SourceStructProperty->Struct->IsChildOf(TargetStructRefBaseStruct);
-					return true;
-				}
-			}
-		}
-		else if (TargetStructProperty && PropertyRefHelpers::IsPropertyRef(*TargetStructProperty))
+	virtual FText ExplainIncompatibility(
+		const FProperty* InSourceProperty,
+		const FProperty* InTargetProperty,
+		const void* InSourcePropertyValue,
+		const void* InTargetPropertyValue) const override
+	{
+		if (InSourceProperty == nullptr || InTargetProperty == nullptr)
 		{
-			check(InTargetPropertyValue);
-			bOutAreCompatible = PropertyRefHelpers::IsPropertyRefCompatibleWithProperty(*TargetStructProperty, *InSourceProperty, InTargetPropertyValue, InSourcePropertyValue);
-			return true;
-		}
-		else if (TargetStructProperty && IsDelegateListenerProperty(TargetStructProperty))
-		{
-			bOutAreCompatible = IsDelegateDispatcherProperty(InSourceProperty);
-			return true;
+			return FText::GetEmpty();
 		}
 
-		return false;
+		const FStateTreeBindingCompatibilityResult Result = IsOutputBinding()
+			? UE::StateTree::Editor::Bindings::AreOutputPropertiesCompatible(*InTargetProperty, *InSourceProperty)
+			: UE::StateTree::Editor::Bindings::ArePropertiesCompatible(*InSourceProperty, *InTargetProperty, InSourcePropertyValue, InTargetPropertyValue);
+		return Result.Messages.IsEmpty() ? FText::GetEmpty() : Result.Messages[0].Message;
 	}
 
 	virtual bool DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const override
@@ -839,40 +719,10 @@ TSharedPtr<UE::PropertyBinding::FCachedBindingData> FStateTreeBindingExtension::
 	return MakeShared<UE::StateTree::PropertyBinding::FStateTreeCachedBindingData>(InBindingsOwner, InTargetPath, InPropertyHandle, InAccessibleStructs);
 }
 
-bool FStateTreeBindingExtension::CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
+bool FStateTreeBindingExtension::CanBindToProperty(const IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
 {
-	const FProperty* PropertyToBind = InPropertyHandle.GetProperty();
-	if (!PropertyToBind)
-	{
-		return false;
-	}
-
-	const bool bIsPropertyRef = UE::StateTree::PropertyRefHelpers::IsPropertyRef(*PropertyToBind);
-	const bool bIsDelegateListener = UE::StateTree::PropertyBinding::IsDelegateListenerProperty(PropertyToBind);
-
-	// Node struct properties are considered as binding target only if their value stay constant at runtime
-	if (!bIsPropertyRef && !bIsDelegateListener)
-	{
-		TSharedPtr<const IPropertyHandle> CurrentPropertyHandle = InPropertyHandle.AsShared();
-		while (CurrentPropertyHandle)
-		{
-			if (UE::StateTree::PropertyBinding::IsNodeStructProperty(CurrentPropertyHandle))
-			{
-				return false;
-			}
-
-			CurrentPropertyHandle = CurrentPropertyHandle->GetParentHandle();
-		}
-	}
-
-	const EStateTreePropertyUsage Usage = UE::StateTree::GetUsageFromMetaData(InPropertyHandle.GetProperty());
-	if (Usage == EStateTreePropertyUsage::Input || Usage == EStateTreePropertyUsage::Context)
-	{
-		// Allow to bind only to the main level on input and context properties.
-		return InTargetPath.GetSegments().Num() == 1;
-	}
-
-	return Usage == EStateTreePropertyUsage::Parameter || Usage == EStateTreePropertyUsage::Output;
+	// @todo Cache binding data views across a details rebuild; resolving each row currently visits every node.
+	return UE::StateTree::Editor::Bindings::CanBeBindingTarget(InBindingsOwner, InTargetPath).bSuccess;
 }
 
 void FStateTreeBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBindingBindableStructDescriptor> InStructDesc, FBindingContextStruct& InOutContextStruct, TMap<FString, FText>& InOutSectionNames) const

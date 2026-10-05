@@ -91,7 +91,7 @@ void FBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBindingBin
 	}
 }
 
-bool FBindingExtension::CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
+bool FBindingExtension::CanBindToProperty(const IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
 {
 	const FProperty* PropertyToBind = InPropertyHandle.GetProperty();
 	return PropertyToBind && !IsOutputProperty(PropertyToBind);

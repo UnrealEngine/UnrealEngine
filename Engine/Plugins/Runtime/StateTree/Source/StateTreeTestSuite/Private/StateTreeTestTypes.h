@@ -11,6 +11,7 @@
 #include "StateTreePropertyRef.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeDelegate.h"
+#include "StateTreeAnyEnum.h"
 #include "AutoRTFM.h"
 #include <atomic>
 
@@ -1022,6 +1023,9 @@ class UStateTreeTest_PropertyObjectInstanced : public UObject
 	GENERATED_BODY()
 public:
 
+	UPROPERTY(EditAnywhere, Category = "", meta = (AllowAnyBinding))
+	FStateTreeAnyEnum EnumValue;
+
 	UPROPERTY(EditAnywhere, Category = "")
 	int32 A = 0;
 
@@ -1180,6 +1184,16 @@ struct FTestPropertyFunction : public FStateTreePropertyFunctionBase
 		FTestPropertyFunction_InstanceData& InstanceData = Context.GetInstanceData<FTestPropertyFunction_InstanceData>(*this);
 		InstanceData.Result = InstanceData.Input + 1;
 	}
+};
+
+USTRUCT()
+struct FStateTreeTest_StructRefWithoutBase
+{
+	GENERATED_BODY()
+
+	// Intentionally omits BaseStruct to exercise invalid reference declarations.
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FStateTreeStructRef StructRef;
 };
 
 USTRUCT()
