@@ -14,6 +14,7 @@ public class DoodleEditor : ModuleRules
             {
                 "Core",
                 "CoreUObject",
+                "DoodleSlate",
                 "Slate",
                 "SlateCore",
             }
@@ -27,7 +28,6 @@ public class DoodleEditor : ModuleRules
                 "AssetTools",
                 "DeveloperSettings",
                 "Doodle",
-                "DoodleSlate",
                 "EditorStyle",
                 "Engine",
                 "ImageCore",

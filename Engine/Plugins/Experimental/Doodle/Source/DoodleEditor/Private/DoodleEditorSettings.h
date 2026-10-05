@@ -5,6 +5,7 @@
 #include "Color/DoodleEditorColor.h"
 #include "Containers/Array.h"
 #include "Engine/DeveloperSettings.h"
+#include "Misc/DoodleEditorCaptureFunctions.h"
 #include "Tools/DoodleSlateToolSettings.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
@@ -24,10 +25,8 @@ public:
 
 	UDoodleEditorSettings();
 
-	bool ShouldIncludeContextInCapture() const
-	{
-		return bIncludeContextInCapture;
-	}
+	/** Options to capture the scene with for sharing */
+	FCaptureSceneOptions GetCaptureSceneOptions() const;
 
 	const FString& GetCaptureAssetOutputPath() const
 	{

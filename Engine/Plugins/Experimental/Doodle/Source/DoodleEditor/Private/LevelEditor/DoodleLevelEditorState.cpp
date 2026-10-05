@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleLevelEditorState.h"
+#include "DoodleLog.h"
 #include "LevelEditor.h"
+#include "Modes/DoodleEditorDefaultMode.h"
 #include "Modules/ModuleManager.h"
 #include "SLevelViewport.h"
 #include "Viewport/DoodleEditorViewportFunctions.h"
-#include "Widgets/SDoodleEditorCanvas.h"
+#include "Widgets/SDoodleEditorOverlay.h"
 
 #define LOCTEXT_NAMESPACE "DoodleLevelEditorState"
 
@@ -16,8 +18,8 @@ namespace Private
 namespace
 {
 
-/** Determines whether execution is currently in capture scope */
-bool GCaptureScope = false;
+/** Innermost capture scope, or null outside of capture scope */
+const FDoodleLevelEditorStateCaptureScope* GCaptureScope = nullptr;
 
 FLevelEditorModule& GetLevelEditorModule()
 {
@@ -27,15 +29,21 @@ FLevelEditorModule& GetLevelEditorModule()
 } // Anonymous namespace
 } // Private
 
-FDoodleLevelEditorStateCaptureScope::FDoodleLevelEditorStateCaptureScope()
-	: bPreviousValue(Private::GCaptureScope)
+FDoodleLevelEditorStateCaptureScope::FDoodleLevelEditorStateCaptureScope(TSharedPtr<const SEditorViewport> InEditorViewport)
+	: EditorViewportWeak(InEditorViewport)
+	, PreviousScope(Private::GCaptureScope)
 {
-	Private::GCaptureScope = true;
+	Private::GCaptureScope = this;
 }
 
 FDoodleLevelEditorStateCaptureScope::~FDoodleLevelEditorStateCaptureScope()
 {
-	Private::GCaptureScope = bPreviousValue;
+	Private::GCaptureScope = PreviousScope;
+}
+
+TSharedPtr<const SEditorViewport> FDoodleLevelEditorStateCaptureScope::GetEditorViewport() const
+{
+	return EditorViewportWeak.Pin();
 }
 
 FText UDoodleLevelEditorState::GetCategoryText() const
@@ -50,19 +58,13 @@ UEditorState::FOperationResult UDoodleLevelEditorState::CaptureState()
 		return FOperationResult(FOperationResult::Skipped, LOCTEXT("CaptureStateSkipped_OutOfScope", "Doodle drawing not captured. Outside of Doodle Level Editor State Capture Scope."));
 	}
 
-	const TSharedPtr<ILevelEditor> LevelEditor = Private::GetLevelEditorModule().GetFirstLevelEditor();
-	if (!LevelEditor.IsValid())
+	const TSharedPtr<const SEditorViewport> EditorViewport = Private::GCaptureScope->GetEditorViewport();
+	if (!EditorViewport.IsValid())
 	{
-		return FOperationResult(FOperationResult::Failure, LOCTEXT("CaptureStateFailure_NoLevelEditor", "Level editor not found"));
+		return FOperationResult(FOperationResult::Failure, LOCTEXT("CaptureStateFailure_NoViewport", "Viewport not found"));
 	}
 
-	TSharedPtr<SLevelViewport> LevelViewport = LevelEditor->GetActiveViewportInterface();
-	if (!LevelViewport.IsValid())
-	{
-		return FOperationResult(FOperationResult::Failure, LOCTEXT("CaptureStateFailure_NoActiveViewport", "No active viewport"));
-	}
-
-	if (const FDoodleScene* FoundScene = FindViewportScratchScene(LevelViewport))
+	if (const FDoodleScene* FoundScene = FindViewportScratchScene(EditorViewport))
 	{
 		Scene = *FoundScene;
 		return FOperationResult(FOperationResult::Success);
@@ -108,9 +110,16 @@ void UDoodleLevelEditorState::RestoreCanvasState(TSharedPtr<ILevelEditor> InLeve
 		return;
 	}
 
-	if (TSharedPtr<SEditorCanvas> Canvas = OpenViewportCanvas(LevelViewport))
+	const TSharedPtr<SEditorOverlay> Overlay = OpenViewportOverlay(LevelViewport);
+	if (!Overlay.IsValid())
 	{
-		Canvas->ModifyScratchScene(LOCTEXT("RestoreDoodle", "Restore Doodle Scene"),
+		return;
+	}
+
+	// The drawing loads into the default mode even while another mode is active
+	if (const TSharedPtr<FDefaultMode> DefaultMode = Overlay->FindOrCreateMode<FDefaultMode>())
+	{
+		DefaultMode->ModifyScratchScene(LOCTEXT("RestoreDoodle", "Restore Doodle Scene"),
 			[&Scene=Scene](FDoodleScene& OutScene)->bool
 			{
 				OutScene = Scene.IsSet() ? *Scene : FDoodleScene();
@@ -119,7 +128,11 @@ void UDoodleLevelEditorState::RestoreCanvasState(TSharedPtr<ILevelEditor> InLeve
 			}
 			, /*bTransact*/false);
 
-		Canvas->ResetDrawOrder();
+		DefaultMode->ResetDrawOrder();
+	}
+	else if (Scene.IsSet())
+	{
+		UE_LOGF(LogDoodle, Log, "World bookmark contains Doodle drawing, but the overlay has no default mode to load it into.");
 	}
 }
 

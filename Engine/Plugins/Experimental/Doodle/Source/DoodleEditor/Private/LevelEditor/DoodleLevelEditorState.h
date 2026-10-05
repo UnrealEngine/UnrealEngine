@@ -6,25 +6,33 @@
 #include "DoodleScene.h"
 #include "EditorState/WorldEditorState.h"
 #include "Misc/Optional.h"
-#include "Templates/SharedPointerFwd.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "DoodleLevelEditorState.generated.h"
 
 class ILevelEditor;
+class SEditorViewport;
 
 namespace UE::Doodle
 {
 
-/** Temporarily enables capture for UDoodleLevelEditorState */
+/** Temporarily enables capture for UDoodleLevelEditorState, of the drawing in the given viewport */
 struct FDoodleLevelEditorStateCaptureScope
 {
 	UE_NONCOPYABLE(FDoodleLevelEditorStateCaptureScope);
 
-	FDoodleLevelEditorStateCaptureScope();
+	explicit FDoodleLevelEditorStateCaptureScope(TSharedPtr<const SEditorViewport> InEditorViewport);
 	~FDoodleLevelEditorStateCaptureScope();
 
+	/** Returns the viewport whose drawing is captured */
+	TSharedPtr<const SEditorViewport> GetEditorViewport() const;
+
 private:
-	bool bPreviousValue;
+	/** Viewport whose drawing is captured */
+	TWeakPtr<const SEditorViewport> EditorViewportWeak;
+
+	/** Capture scope this one is nested in, if any */
+	const FDoodleLevelEditorStateCaptureScope* PreviousScope;
 };
 
 UCLASS()

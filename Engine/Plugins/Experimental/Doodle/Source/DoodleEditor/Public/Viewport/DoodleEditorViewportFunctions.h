@@ -12,18 +12,22 @@ class SEditorViewport;
 namespace UE::Doodle
 {
 
-class SEditorCanvas;
+class IEditorContext;
+class SEditorOverlay;
 struct FDoodleScene;
 struct FShareRequest;
 
-/** Opens the doodle canvas in the viewport. Returns the canvas (already opened or newly opened), or null. */
-TSharedPtr<SEditorCanvas> OpenViewportCanvas(TSharedPtr<SEditorViewport> InEditorViewport);
+/** Opens the doodle overlay in the viewport. Returns the overlay (already opened or newly opened), or null. */
+TSharedPtr<SEditorOverlay> OpenViewportOverlay(TSharedPtr<SEditorViewport> InEditorViewport);
 
-/** Finds the doodle scene associated with the viewport, if any */
+/** Finds the scratch scene of the default mode in the viewport's overlay */
 UE_API const FDoodleScene* FindViewportScratchScene(TSharedPtr<const SEditorViewport> InEditorViewport);
 
 /** Finds the editor viewport associated with the given share request, if any. */
 UE_API TSharedPtr<SEditorViewport> FindEditorViewport(const FShareRequest& InRequest);
+
+/** Finds the editor viewport associated with the given editor context, if any. */
+UE_API TSharedPtr<SEditorViewport> FindEditorViewport(const IEditorContext& InContext);
 
 } // UE::Doodle
 

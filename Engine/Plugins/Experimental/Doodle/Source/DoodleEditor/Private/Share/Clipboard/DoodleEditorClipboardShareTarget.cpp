@@ -27,7 +27,9 @@ FShareTargetMetadata FShareTargetClipboard::GetMetadata() const
 
 bool FShareTargetClipboard::IsCompatible(const FShareRequest& InRequest) const
 {
-	return FDoodleClipboard::SupportsImages();
+	const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>();
+	return FDoodleClipboard::SupportsImages()
+		&& Settings && CanCaptureScene(InRequest.GetContext(), Settings->GetCaptureSceneOptions());
 }
 
 bool FShareTargetClipboard::Share(const FShareRequest& InRequest)
@@ -38,16 +40,11 @@ bool FShareTargetClipboard::Share(const FShareRequest& InRequest)
 		return false;
 	}
 
-	const FCaptureSceneOptions CaptureSceneOptions
-		{
-			.bIncludeContext = Settings->ShouldIncludeContextInCapture(),
-		};
-
 	return UE::Doodle::CaptureScene(InRequest.GetContext(),
 		[](FImageView InImageView)->bool
 		{
 			return FDoodleClipboard::CopyImage(InImageView);
-		}, CaptureSceneOptions);
+		}, Settings->GetCaptureSceneOptions());
 }
 
 } // UE::Doodle

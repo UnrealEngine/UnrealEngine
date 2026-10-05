@@ -29,7 +29,8 @@ FShareTargetMetadata FShareTargetSaveAsTexture2D::GetMetadata() const
 
 bool FShareTargetSaveAsTexture2D::IsCompatible(const FShareRequest& InRequest) const
 {
-	return true;
+	const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>();
+	return Settings && CanCaptureScene(InRequest.GetContext(), Settings->GetCaptureSceneOptions());
 }
 
 bool FShareTargetSaveAsTexture2D::Share(const FShareRequest& InRequest)
@@ -40,16 +41,11 @@ bool FShareTargetSaveAsTexture2D::Share(const FShareRequest& InRequest)
 		return false;
 	}
 
-	const FCaptureSceneOptions CaptureSceneOptions
-		{
-			.bIncludeContext = Settings->ShouldIncludeContextInCapture(),
-		};
-
 	return UE::Doodle::CaptureScene(InRequest.GetContext(),
 		[OutputPath=Settings->GetCaptureAssetOutputPath()](FImageView InImageView)->bool
 		{
 			return SaveImageAsTexture(InImageView, OutputPath, {});
-		}, CaptureSceneOptions);
+		}, Settings->GetCaptureSceneOptions());
 }
 
 FShareTargetMetadata FShareTargetSaveAsPNG::GetMetadata() const
@@ -66,7 +62,8 @@ FShareTargetMetadata FShareTargetSaveAsPNG::GetMetadata() const
 
 bool FShareTargetSaveAsPNG::IsCompatible(const FShareRequest& InRequest) const
 {
-	return true;
+	const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>();
+	return Settings && CanCaptureScene(InRequest.GetContext(), Settings->GetCaptureSceneOptions());
 }
 
 bool FShareTargetSaveAsPNG::Share(const FShareRequest& InRequest)
@@ -77,16 +74,11 @@ bool FShareTargetSaveAsPNG::Share(const FShareRequest& InRequest)
 		return false;
 	}
 
-	const FCaptureSceneOptions CaptureSceneOptions
-		{
-			.bIncludeContext = Settings->ShouldIncludeContextInCapture(),
-		};
-
 	return UE::Doodle::CaptureScene(InRequest.GetContext(), 
 		[OutputPath=Settings->GetCapturePngOutputPath()](FImageView InImageView)->bool
 		{
 			return SaveImageAsPNG(InImageView, OutputPath, {});
-		}, CaptureSceneOptions);
+		}, Settings->GetCaptureSceneOptions());
 }
 
 } // UE::Doodle

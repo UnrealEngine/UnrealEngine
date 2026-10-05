@@ -3,7 +3,7 @@
 #include "DoodleEditorToolboxContext.h"
 #include "DoodleEditorToolbox.h"
 #include "Framework/Commands/UICommandList.h"
-#include "Widgets/SDoodleEditorCanvas.h"
+#include "Widgets/SDoodleEditorOverlay.h"
 
 namespace UE::Doodle
 {
@@ -21,20 +21,11 @@ TSharedPtr<const FEditorToolbox> UDoodleEditorToolboxContext::GetToolbox() const
 	return ToolboxWeak.Pin();
 }
 
-UObject* UDoodleEditorToolboxContext::FindCanvasContext(UClass* InContextClass) const
+UObject* UDoodleEditorToolboxContext::FindOverlayContext(UClass* InContextClass) const
 {
-	if (TSharedPtr<SEditorCanvas> EditorCanvas = GetEditorCanvas())
+	if (TSharedPtr<SEditorOverlay> EditorOverlay = GetEditorOverlay())
 	{
-		return EditorCanvas->FindContextObject(InContextClass);	
-	}
-	return nullptr;
-}
-
-TSharedPtr<SSlateCanvas> UDoodleEditorToolboxContext::GetDrawCanvas() const
-{
-	if (TSharedPtr<SEditorCanvas> EditorCanvas = GetEditorCanvas())
-	{
-		return EditorCanvas->GetDrawCanvas();	
+		return EditorOverlay->FindContextObject(InContextClass);	
 	}
 	return nullptr;
 }
@@ -44,11 +35,20 @@ TSharedPtr<FUICommandList> UDoodleEditorToolboxContext::GetCommandList() const
 	return CommandList;
 }
 
-TSharedPtr<SEditorCanvas> UDoodleEditorToolboxContext::GetEditorCanvas() const
+TSharedPtr<FMode> UDoodleEditorToolboxContext::GetActiveMode() const
+{
+	if (TSharedPtr<SEditorOverlay> EditorOverlay = GetEditorOverlay())
+	{
+		return EditorOverlay->GetActiveMode();
+	}
+	return nullptr;
+}
+
+TSharedPtr<SEditorOverlay> UDoodleEditorToolboxContext::GetEditorOverlay() const
 {
 	if (TSharedPtr<const FEditorToolbox> Toolbox = GetToolbox())
 	{
-		return Toolbox->GetEditorCanvas();
+		return Toolbox->GetEditorOverlay();
 	}
 	return nullptr;
 }

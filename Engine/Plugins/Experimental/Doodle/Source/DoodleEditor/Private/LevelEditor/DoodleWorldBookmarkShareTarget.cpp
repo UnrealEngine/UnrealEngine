@@ -5,6 +5,7 @@
 #include "DoodleLevelEditorState.h"
 #include "EditorViewportClient.h"
 #include "Factories/Factory.h"
+#include "Modes/DoodleEditorDefaultMode.h"
 #include "SEditorViewport.h"
 #include "Share/DoodleEditorShareRequest.h"
 #include "Styling/SlateIconFinder.h"
@@ -31,6 +32,12 @@ FShareTargetMetadata FShareTargetWorldBookmark::GetMetadata() const
 
 bool FShareTargetWorldBookmark::IsCompatible(const FShareRequest& InRequest) const
 {
+	// World Bookmarks save the drawing of the default mode
+	if (!InRequest.CastActiveMode<FDefaultMode>().IsValid())
+	{
+		return false;
+	}
+
 	// World Bookmarks should only apply to Doodle canvases opened in the level editor.
 	if (TSharedPtr<const SEditorViewport> Viewport = FindEditorViewport(InRequest))
 	{
@@ -56,7 +63,7 @@ bool FShareTargetWorldBookmark::Share(const FShareRequest& InRequest)
 		return false;
 	}
 
-	FDoodleLevelEditorStateCaptureScope CaptureScope;
+	FDoodleLevelEditorStateCaptureScope CaptureScope(FindEditorViewport(InRequest));
 
 	// NOTE: UAssetToolsImpl::CreateAssetWithDialog adds a FGCObjectScopeGuard to the passed factory object.
 	UObject* const Object = AssetTools.CreateAssetWithDialog(UWorldBookmark::StaticClass()

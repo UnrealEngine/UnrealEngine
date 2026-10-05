@@ -7,6 +7,7 @@
 #include "DoodleSequencerModule.h"
 #include "EditorViewportClient.h"
 #include "ISequencer.h"
+#include "Modes/DoodleEditorDefaultMode.h"
 #include "MovieSceneDoodleBinding.h"
 #include "SEditorViewport.h"
 #include "Share/DoodleEditorShareRequest.h"
@@ -23,6 +24,12 @@ FShareTargetMetadata FShareTargetSequencer::GetMetadata() const
 bool FShareTargetSequencer::IsCompatible(const FShareRequest& InRequest) const
 {
 	if (!FSequencerModule::FindActiveLevelSequencer().IsValid())
+	{
+		return false;
+	}
+
+	// Sequencer only supported in default doodle mode
+	if (!InRequest.CastActiveMode<FDefaultMode>().IsValid())
 	{
 		return false;
 	}

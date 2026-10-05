@@ -27,6 +27,14 @@ UDoodleEditorSettings::UDoodleEditorSettings()
 	LastToolSettings.BrushColor = Colors[0].GetColor();
 }
 
+FCaptureSceneOptions UDoodleEditorSettings::GetCaptureSceneOptions() const
+{
+	return
+		{
+			.bIncludeContext = bIncludeContextInCapture
+		};
+}
+
 void UDoodleEditorSettings::SetLastToolSettings(const FDoodleSlateToolSettings& InToolSettings)
 {
 	LastToolSettings = InToolSettings;

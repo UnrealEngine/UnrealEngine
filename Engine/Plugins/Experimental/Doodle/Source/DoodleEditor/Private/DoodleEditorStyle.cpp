@@ -64,6 +64,9 @@ FEditorStyle::FEditorStyle()
 	Set("DoodleEditorCommands.ToolStrokeOpacity", new IMAGE_BRUSH_SVG("Toolbox/FillOpacity", CoreStyleConstants::Icon16x16)); // TODO: Missing SVG for StrokeOpacity
 	Set("DoodleEditorCommands.ToolFillOpacity", new IMAGE_BRUSH_SVG("Toolbox/FillOpacity", CoreStyleConstants::Icon16x16));
 
+	// Modes
+	Set("DoodleEditor.DefaultMode", new IMAGE_BRUSH_SVG("Toolbox/GreasePencil", CoreStyleConstants::Icon16x16));
+
 	// Misc
 	Set("DoodleEditor.SaveImage", new IMAGE_BRUSH_SVG("Toolbox/SaveImage", CoreStyleConstants::Icon16x16));
 }

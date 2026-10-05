@@ -3,53 +3,41 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
-#include "DoodleView.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Internationalization/Text.h"
 #include "Misc/Optional.h"
+#include "Modes/DoodleEditorMode.h"
 #include "SDoodleSlateCanvas.h"
+#include "Templates/Function.h"
 #include "Tools/DoodleSlateToolSettings.h"
+#include "Types/SlateEnums.h"
 #include "UObject/GCObject.h"
+#include "UObject/ObjectPtr.h"
 #include "UObject/WeakInterfacePtr.h"
-#include "Widgets/Layout/SConstraintCanvas.h"
-#include "Widgets/SCompoundWidget.h"
+
+#define UE_API DOODLEEDITOR_API
 
 class FScopedTransaction;
 class FUICommandInfo;
-class FUICommandList;
 
 namespace UE::Doodle
 {
 
 class FEditorCommands;
-class FEditorToolbox;
+class FToolboxCategories;
 class IDoodleSceneObjectProvider;
-class IEditorCanvasContext;
+class IEditorContext;
 class UDoodleSceneObject;
 struct FDoodleEditorColor;
 struct FDoodleScene;
 
-/** Main canvas widget overlay containing the toolbox + the draw canvas widget */
-class SEditorCanvas : public SCompoundWidget, public FGCObject
+/** Default mode: draws 2D doodles on a slate canvas */
+class FDefaultMode : public FMode, public FGCObject, public TSharedFromThis<FDefaultMode>
 {
 public:
-	SLATE_BEGIN_ARGS(SEditorCanvas)
-		: _SizeMode(ESizeMode::Fit)
-	{
-	}
-		SLATE_ARGUMENT(TSharedPtr<IEditorCanvasContext>, CanvasContext)
-		SLATE_ATTRIBUTE(ESizeMode, SizeMode)
-		SLATE_EVENT(TDelegate<void(TSharedRef<SEditorCanvas>)>, OnRequestExit)
-	SLATE_END_ARGS()
+	FDefaultMode();
 
-	SEditorCanvas();
-	virtual ~SEditorCanvas() override;
-
-	void Construct(const FArguments& InArgs);
-
-	/** Find the first context object for the canvas of the given class */
-	UObject* FindContextObject(UClass* InContextObjectClass) const;
-
-	/** The object this canvas's drawings are scoped by, if any */
-	UObject* GetProviderScope() const;
+	virtual ~FDefaultMode() override;
 
 	/** Returns the scratch doodle scene */
 	const FDoodleScene* GetScratchScene() const;
@@ -63,35 +51,22 @@ public:
 	/** Sets the draw order to the highest draw order found in the scene. This is so that the next drawn primitive is drawn above the rest */
 	void ResetDrawOrder();
 
-	/** Gets the draw canvas widget (SSlateCanvas) */
-	TSharedPtr<SSlateCanvas> GetDrawCanvas() const;
-
-	/** Returns the default reply to use for inputs */
-	FReply GetDefaultReply() const;
-
-	//~ Begin SWidget
-	virtual bool SupportsKeyboardFocus() const override;
-	virtual FReply OnKeyChar(const FGeometry& InGeometry, const FCharacterEvent& InCharacterEvent) override;
-	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnAnalogValueChanged(const FGeometry& InGeometry, const FAnalogInputEvent& InAnalogInputEvent) override;
-	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent) override;
-	virtual FReply OnTouchStarted(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent) override;
-	virtual FReply OnTouchMoved(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent) override;
-	virtual FReply OnTouchEnded(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent) override;
-	virtual FReply OnTouchForceChanged(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent) override;
-	virtual FReply OnTouchFirstMove(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent) override;
-	virtual FReply OnMotionDetected(const FGeometry& InGeometry, const FMotionEvent& InMotionEvent) override;
-	//~ End SWidget
-
+protected:
 	//~ Begin FGCObject
 	virtual FString GetReferencerName() const override;
 	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	//~ End FGCObject
+
+	//~ Begin FMode
+	virtual void OnInitialize(TSharedRef<IEditorContext> InContext) override;
+	virtual void OnEnter() override;
+	virtual void OnExit() override;
+	virtual TSharedPtr<SWidget> OnGetWidget() const override;
+	virtual void OnPopulateToolbox(UToolMenu* InToolMenu) const override;
+	virtual TOptional<FReply> OnGetDefaultReply() const override;
+	virtual void OnBeginCapture() override;
+	virtual void OnEndCapture() override;
+	//~ End FMode
 
 private:
 	void InitializeToolbox();
@@ -174,17 +149,20 @@ private:
 	/** Saves the tool settings in editor settings, if it was requested. */
 	void ConditionallySaveToolSettings();
 
-	/** Commands for manipulating the scene */
-	TSharedRef<FUICommandList> CommandList;
+	/** The object the canvas' drawings are scoped by, if any */
+	UObject* GetProviderScope() const;
 
-	/** Toolbox toolbar generator */
-	TSharedRef<FEditorToolbox> Toolbox;
+	/** Host of the overlay this mode is in */
+	TSharedPtr<IEditorContext> OverlayContext;
+
+	/** Tool categories shown in the toolbox */
+	TSharedRef<FToolboxCategories> ToolboxCategories;
+
+	/** Widget for the color bar */
+	TSharedPtr<SWidget> ColorBar;
 
 	/** Scratch scene object constructed for this canvas */
 	TObjectPtr<UDoodleSceneObject> ScratchSceneObject;
-
-	/** The context of this canvas, if any */
-	TSharedPtr<IEditorCanvasContext> CanvasContext;
 
 	/** Transaction when moving selection */
 	TSharedPtr<FScopedTransaction> MoveSelectionTransaction;
@@ -198,8 +176,9 @@ private:
 	/** Latest active providers from the registry. */
 	TArray<TWeakInterfacePtr<const IDoodleSceneObjectProvider>> ActiveProviders;
 
-	/** Size mode every canvas draws with */
-	TAttribute<ESizeMode> SizeMode;
+	/** Registry subscriptions held while the mode is active */
+	FDelegateHandle OnProvidersChangedHandle;
+	FDelegateHandle OnSelectionChangedHandle;
 
 	/** Type of the currently active tool, or unset before the first tool is activated */
 	TOptional<EDoodleSlateToolType> ActiveToolType;
@@ -207,14 +186,20 @@ private:
 	/** Tool, brush and tool options the canvas draws with. Restored from and saved to the editor settings. */
 	FDoodleSlateToolSettings ToolSettings;
 
-	/** Called to request exit of this tool */
-	TDelegate<void(TSharedRef<SEditorCanvas>)> OnRequestExitDelegate;
-
 	/** Whether the tool settings changed since they were last saved, with a timer pending to save them */
 	bool bToolSettingsSaveRequested = false;
 
-	/** Slot for the toolbox */
-	SConstraintCanvas::FSlot* ToolboxSlot = nullptr;
+	/** Whether the draw canvas was in cinematic mode before a capture switched it on */
+	bool bWasCinematicModeBeforeCapture = false;
+};
+
+template<>
+struct TModeTraits<FDefaultMode> : TModeTraitsBase<FDefaultMode>
+{
+	UE_API static FName GetModeName();
+	UE_API static FModeMetadata GetMetadata();
 };
 
 } // UE::Doodle
+
+#undef UE_API

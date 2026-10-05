@@ -5,17 +5,13 @@
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "DoodleEditorCommands.h"
-#include "DoodleEditorViewportCanvasContext.h"
-#include "DoodleView.h"
-#include "EditorViewportClient.h"
-#include "Engine/EngineTypes.h"
+#include "DoodleEditorViewportContext.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SEditorViewport.h"
-#include "Settings/LevelEditorViewportSettings.h"
 #include "ToolMenus.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
-#include "Widgets/SDoodleEditorCanvas.h"
+#include "Widgets/SDoodleEditorOverlay.h"
 
 #define LOCTEXT_NAMESPACE "DoodleEditorViewportIntegration"
 
@@ -52,46 +48,6 @@ bool IsAllowedViewportToolbar(FName InMenuName, const FToolMenuContext& InMenuCo
 
 	const UToolMenu* const Menu = UToolMenus::Get()->FindMenu(InMenuName);
 	return Menu && (Menu->MenuType == EMultiBoxType::ToolBar || Menu->MenuType == EMultiBoxType::SlimHorizontalToolBar);
-}
-
-// Determines the size mode to use for the given viewport
-ESizeMode GetViewportSizeMode(TWeakPtr<SEditorViewport> InViewportWeak)
-{
-	// TODO: Not yet covering the case when axis constraint is changed by bUseControllingActorViewInfo and ControllingActorAspectRatioAxisConstraint.
-	// Also, other Viewports might have different axis constraint rules. But there's no generic way of knowing the axis constraint each SEditorViewport is using.
-	const EAspectRatioAxisConstraint AxisConstraint = GetDefault<ULevelEditorViewportSettings>()->AspectRatioAxisConstraint;
-
-	switch (AxisConstraint)
-	{
-	case AspectRatio_MaintainYFOV:
-		return ESizeMode::FitHeight;
-
-	case AspectRatio_MaintainXFOV:
-		return ESizeMode::FitWidth;
-
-	case AspectRatio_MajorAxisFOV:
-		if (const TSharedPtr<SEditorViewport> Viewport = InViewportWeak.Pin())
-		{
-			if (const TSharedPtr<FEditorViewportClient> ViewportClient = Viewport->GetViewportClient())
-			{
-				FIntPoint ViewportOrigin = FIntPoint::ZeroValue;
-				FIntPoint ViewportSize = FIntPoint::ZeroValue;
-
-				ViewportClient->GetViewportDimensions(ViewportOrigin, ViewportSize);
-
-				return ViewportSize.X > ViewportSize.Y
-					? ESizeMode::FitWidth
-					: ESizeMode::FitHeight;
-			}
-		}
-		return ESizeMode::FitWidth;
-
-	default:
-		break;
-	}
-
-	ensureMsgf(0, TEXT("Unable to determine the Doodle Canvas size mode. Is there an unhandled AspectRatioAxisConstraint entry?"));
-	return ESizeMode::Fit;
 }
 
 } // Anonymous namespace
@@ -175,48 +131,46 @@ void FEditorViewportIntegration::RemoveExtension(FName InViewportToolbarName)
 	}
 }
 
-void FEditorViewportIntegration::CloseAllActiveCanvases()
+void FEditorViewportIntegration::CloseAllActiveOverlays()
 {
-	const TArray<FActiveCanvas> ActiveCanvasesCopy = ActiveCanvases;
-	for (const FActiveCanvas& ActiveCanvas : ActiveCanvasesCopy)
+	const TArray<FActiveOverlay> ActiveOverlaysCopy = ActiveOverlays;
+	for (const FActiveOverlay& ActiveOverlay : ActiveOverlaysCopy)
 	{
-		if (TSharedPtr<SEditorCanvas> CanvasWidget = ActiveCanvas.CanvasWeak.Pin())
+		if (TSharedPtr<SEditorOverlay> OverlayWidget = ActiveOverlay.OverlayWeak.Pin())
 		{
-			CloseCanvas(ActiveCanvas.ViewportWeak.Pin(), CanvasWidget.ToSharedRef());
+			CloseOverlay(ActiveOverlay.ViewportWeak.Pin(), OverlayWidget.ToSharedRef());
 		}
 	}
-	ActiveCanvases.Empty();
-	OwnedContexts.Empty();
+	ActiveOverlays.Empty();
 }
 
-TSharedPtr<SEditorCanvas> FEditorViewportIntegration::FindCanvas(TSharedPtr<const SEditorViewport> InEditorViewport) const
+TSharedPtr<SEditorOverlay> FEditorViewportIntegration::FindOverlay(TSharedPtr<const SEditorViewport> InEditorViewport) const
 {
-	if (const FActiveCanvas* ActiveCanvas = FindActiveCanvas(InEditorViewport))
+	if (const FActiveOverlay* ActiveOverlay = FindActiveOverlay(InEditorViewport))
 	{
-		return ActiveCanvas->CanvasWeak.Pin();
+		return ActiveOverlay->OverlayWeak.Pin();
 	}
 	return nullptr;
 }
 
-TSharedPtr<SEditorCanvas> FEditorViewportIntegration::OpenCanvas(TSharedPtr<SEditorViewport> InEditorViewport)
+TSharedPtr<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedPtr<SEditorViewport> InEditorViewport)
 {
 	if (!InEditorViewport.IsValid())
 	{
 		return nullptr;
 	}
 
-	CleanupStaleActiveCanvases();
+	CleanupStaleActiveOverlays();
 
-	if (const FActiveCanvas* ActiveCanvas = FindActiveCanvas(InEditorViewport))
+	if (const FActiveOverlay* ActiveOverlay = FindActiveOverlay(InEditorViewport))
 	{
-		return ActiveCanvas->CanvasWeak.Pin();
+		return ActiveOverlay->OverlayWeak.Pin();
 	}
 
-	// Make a viewport context this integration owns to open the canvas
+	// Make a viewport context to open the overlay with
 	UUnrealEdViewportToolbarContext* const Context = UE::UnrealEd::CreateViewportToolbarDefaultContext(InEditorViewport);
 	check(Context);
-	OwnedContexts.Add(Context);
-	return OpenCanvas(InEditorViewport.ToSharedRef(), Context);
+	return OpenOverlay(InEditorViewport.ToSharedRef(), Context);
 }
 
 TSharedRef<FUICommandList> FEditorViewportIntegration::MakeCommandList(UUnrealEdViewportToolbarContext* InContext)
@@ -224,25 +178,25 @@ TSharedRef<FUICommandList> FEditorViewportIntegration::MakeCommandList(UUnrealEd
 	TSharedRef<FUICommandList> CommandList = MakeShared<FUICommandList>();
 
 	CommandList->MapAction(FEditorCommands::Get().ToggleOpenDoodleCanvas
-		, FExecuteAction::CreateSP(this, &FEditorViewportIntegration::ToggleOpenCanvas, TWeakObjectPtr<UUnrealEdViewportToolbarContext>(InContext))
+		, FExecuteAction::CreateSP(this, &FEditorViewportIntegration::ToggleOpenOverlay, TWeakObjectPtr<UUnrealEdViewportToolbarContext>(InContext))
 		, FCanExecuteAction()
 		, FIsActionChecked::CreateSPLambda(this,
 			[this, ViewportWeak=InContext->Viewport]()->bool
 			{
-				return !!FindActiveCanvas(ViewportWeak.Pin());
+				return !!FindActiveOverlay(ViewportWeak.Pin());
 			}));
 
 	return CommandList;
 }
 
-void FEditorViewportIntegration::ToggleOpenCanvas(TWeakObjectPtr<UUnrealEdViewportToolbarContext> InContextWeak)
+void FEditorViewportIntegration::ToggleOpenOverlay(TWeakObjectPtr<UUnrealEdViewportToolbarContext> InContextWeak)
 {
 	UUnrealEdViewportToolbarContext* const Context = InContextWeak.Get();
 	if (!Context)
 	{
 		return;
 	}
-	CleanupStaleActiveCanvases();
+	CleanupStaleActiveOverlays();
 
 	const TSharedPtr<SEditorViewport> Viewport = Context->Viewport.Pin();
 	if (!Viewport.IsValid())
@@ -250,107 +204,84 @@ void FEditorViewportIntegration::ToggleOpenCanvas(TWeakObjectPtr<UUnrealEdViewpo
 		return;
 	}
 
-	if (const FActiveCanvas* ActiveCanvas = FindActiveCanvas(Viewport))
+	if (const FActiveOverlay* ActiveOverlay = FindActiveOverlay(Viewport))
 	{
-		if (TSharedPtr<SEditorCanvas> CanvasWidget = ActiveCanvas->CanvasWeak.Pin())
+		if (TSharedPtr<SEditorOverlay> OverlayWidget = ActiveOverlay->OverlayWeak.Pin())
 		{
-			CloseCanvas(ActiveCanvas->ViewportWeak.Pin(), CanvasWidget.ToSharedRef());
+			CloseOverlay(ActiveOverlay->ViewportWeak.Pin(), OverlayWidget.ToSharedRef());
 		}
 	}
 	else
 	{
-		OpenCanvas(Viewport.ToSharedRef(), Context);
+		OpenOverlay(Viewport.ToSharedRef(), Context);
 	}
 }
 
-TSharedRef<SEditorCanvas> FEditorViewportIntegration::OpenCanvas(TSharedRef<SEditorViewport> InEditorViewport, UUnrealEdViewportToolbarContext* InContext)
+TSharedRef<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedRef<SEditorViewport> InEditorViewport, UUnrealEdViewportToolbarContext* InContext)
 {
-	const TSharedRef<SEditorCanvas> Canvas = SNew(SEditorCanvas)
-		.CanvasContext(MakeShared<FViewportCanvasContext>(InContext))
-		.SizeMode_Static(&Private::GetViewportSizeMode, TWeakPtr<SEditorViewport>(InEditorViewport))
-		.OnRequestExit(TDelegate<void(TSharedRef<SEditorCanvas>)>::CreateSPLambda(this,
-			[this, ViewportWeak=InContext->Viewport](TSharedRef<SEditorCanvas> InCanvas)
+	const TSharedRef<SEditorOverlay> Overlay = SNew(SEditorOverlay)
+		.Context(MakeShared<FViewportContext>(InContext))
+		.OnRequestExit(TDelegate<void(TSharedRef<SEditorOverlay>)>::CreateSPLambda(this,
+			[this, ViewportWeak=InContext->Viewport](TSharedRef<SEditorOverlay> InOverlay)
 			{
-				CloseCanvas(ViewportWeak.Pin(), InCanvas);
+				CloseOverlay(ViewportWeak.Pin(), InOverlay);
 			}));
 
-	ActiveCanvases.Add({
+	ActiveOverlays.Add({
 		.ViewportWeak = InEditorViewport,
-		.CanvasWeak = Canvas,
+		.OverlayWeak = Overlay,
 	});
 
 	constexpr int32 ZOrder = INDEX_NONE;
-	InEditorViewport->AddOverlayWidget(Canvas, ZOrder);
+	InEditorViewport->AddOverlayWidget(Overlay, ZOrder);
 
-	// Manually set keyboard focus. Otherwise, the user has to click on the canvas for keyboard shortcuts to work
+	// Manually set keyboard focus. Otherwise, the user has to click on the overlay for keyboard shortcuts to work
 	FSlateApplication& SlateApplication = FSlateApplication::Get();
-	SlateApplication.SetUserFocus(SlateApplication.GetUserIndexForKeyboard(), Canvas, EFocusCause::SetDirectly);
+	SlateApplication.SetUserFocus(SlateApplication.GetUserIndexForKeyboard(), Overlay, EFocusCause::SetDirectly);
 
-	return Canvas;
+	return Overlay;
 }
 
-const FEditorViewportIntegration::FActiveCanvas* FEditorViewportIntegration::FindActiveCanvas(TSharedPtr<const SEditorViewport> InEditorViewport) const
+const FEditorViewportIntegration::FActiveOverlay* FEditorViewportIntegration::FindActiveOverlay(TSharedPtr<const SEditorViewport> InEditorViewport) const
 {
 	if (!InEditorViewport.IsValid())
 	{
 		return nullptr;
 	}
-	return Algo::FindBy(ActiveCanvases, InEditorViewport, &FActiveCanvas::ViewportWeak);
+	return Algo::FindBy(ActiveOverlays, InEditorViewport, &FActiveOverlay::ViewportWeak);
 }
 
-void FEditorViewportIntegration::CloseCanvas(TSharedPtr<SEditorViewport> InEditorViewport, TSharedRef<SEditorCanvas> InCanvas)
+void FEditorViewportIntegration::CloseOverlay(TSharedPtr<SEditorViewport> InEditorViewport, TSharedRef<SEditorOverlay> InOverlay)
 {
 	if (!InEditorViewport.IsValid())
 	{
 		return;
 	}
 
-	const int32 ActiveCanvasIndex = Algo::IndexOfBy(ActiveCanvases, InEditorViewport, &FActiveCanvas::ViewportWeak);
-	if (ActiveCanvasIndex == INDEX_NONE)
+	const int32 ActiveOverlayIndex = Algo::IndexOfBy(ActiveOverlays, InEditorViewport, &FActiveOverlay::ViewportWeak);
+	if (ActiveOverlayIndex == INDEX_NONE)
 	{
 		return;
 	}
 
-	const FActiveCanvas& ActiveCanvas = ActiveCanvases[ActiveCanvasIndex];
-	ensure(ActiveCanvas.CanvasWeak.HasSameObject(&InCanvas.Get()));
+	const FActiveOverlay& ActiveOverlay = ActiveOverlays[ActiveOverlayIndex];
+	ensure(ActiveOverlay.OverlayWeak.HasSameObject(&InOverlay.Get()));
 
-	if (TSharedPtr<SEditorViewport> EditorViewport = ActiveCanvas.ViewportWeak.Pin())
+	if (TSharedPtr<SEditorViewport> EditorViewport = ActiveOverlay.ViewportWeak.Pin())
 	{
-		EditorViewport->RemoveOverlayWidget(InCanvas);
+		EditorViewport->RemoveOverlayWidget(InOverlay);
 	}
 
-	ActiveCanvases.RemoveAt(ActiveCanvasIndex);
-	RemoveUnreferencedOwnedContexts();
+	ActiveOverlays.RemoveAt(ActiveOverlayIndex);
 }
 
-void FEditorViewportIntegration::CleanupStaleActiveCanvases()
+void FEditorViewportIntegration::CleanupStaleActiveOverlays()
 {
-	ActiveCanvases.RemoveAll(
-		[](const FActiveCanvas& InActiveCanvas)
+	ActiveOverlays.RemoveAll(
+		[](const FActiveOverlay& InActiveOverlay)
 		{
-			return !InActiveCanvas.ViewportWeak.IsValid() || !InActiveCanvas.CanvasWeak.IsValid();
+			return !InActiveOverlay.ViewportWeak.IsValid() || !InActiveOverlay.OverlayWeak.IsValid();
 		});
-
-	RemoveUnreferencedOwnedContexts();
-}
-
-void FEditorViewportIntegration::RemoveUnreferencedOwnedContexts()
-{
-	OwnedContexts.RemoveAll(
-		[this](UUnrealEdViewportToolbarContext* InContext)
-		{
-			return !InContext || !FindActiveCanvas(InContext->Viewport.Pin());
-		});
-}
-
-FString FEditorViewportIntegration::GetReferencerName() const
-{
-	return TEXT("UE::Doodle::FEditorViewportIntegration");
-}
-
-void FEditorViewportIntegration::AddReferencedObjects(FReferenceCollector& InCollector)
-{
-	InCollector.AddReferencedObjects(OwnedContexts);
 }
 
 } // UE::Doodle

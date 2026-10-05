@@ -21,6 +21,7 @@ class FSceneProviderRegistry
 {
 public:
 	static UE_API FSceneProviderRegistry& Get();
+	static UE_API FSceneProviderRegistry* TryGet();
 	static void TearDown();
 
 	/** Registers a scene object provider within a given scope. Returns true if the provider was added, or was already in the list. False otherwise. */

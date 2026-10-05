@@ -12,6 +12,9 @@ namespace UE::Doodle
 /** Name of the toolbox toolbar (UToolMenu) */
 UE_API extern const FLazyName ToolboxName;
 
+/** Name of the mode section in the toolbox */
+UE_API extern const FLazyName ModeSectionName;
+
 /** Name of the tools section in the toolbox */
 UE_API extern const FLazyName ToolsSectionName;
 

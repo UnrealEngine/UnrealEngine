@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Modes/DoodleEditorMode.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 #include "DoodleEditorToolboxContext.generated.h"
@@ -14,9 +15,7 @@ namespace UE::Doodle
 {
 
 class FEditorToolbox;
-class SEditorCanvas;
-class SSlateCanvas;
-struct FDoodleScene;
+class SEditorOverlay;
 
 UCLASS(MinimalAPI)
 class UDoodleEditorToolboxContext : public UObject
@@ -29,23 +28,30 @@ public:
 	/** Returns the toolbox for this context */
 	TSharedPtr<const FEditorToolbox> GetToolbox() const;
 
-	/** Finds the context of the toolbox's canvas */
-	UE_API UObject* FindCanvasContext(UClass* InContextClass) const;
+	/** Finds the context of the toolbox's overlay */
+	UE_API UObject* FindOverlayContext(UClass* InContextClass) const;
 
 	template<typename T> requires std::is_base_of_v<UObject, T>
-	T* FindCanvasContext() const
+	T* FindOverlayContext() const
 	{
-		return (T*)FindCanvasContext(T::StaticClass());
+		return ::Cast<T>(this->FindOverlayContext(T::StaticClass()));
 	}
 
-	/** Returns the canvas widget associated with the toolbox (does not include the toolbox itself) */
-	UE_API TSharedPtr<SSlateCanvas> GetDrawCanvas() const;
+	/** Returns the active mode if it is of the given type */
+	template<typename T> requires CMode<T>
+	TSharedPtr<T> CastActiveMode() const
+	{
+		return CastMode<T>(this->GetActiveMode());
+	}
+
+	/** Returns the mode the toolbox's overlay is hosting */
+	UE_API TSharedPtr<FMode> GetActiveMode() const;
 
 	/** Gets the command list for this context. Internal use only. */
 	TSharedPtr<FUICommandList> GetCommandList() const;
 
 private:
-	TSharedPtr<SEditorCanvas> GetEditorCanvas() const;
+	TSharedPtr<SEditorOverlay> GetEditorOverlay() const;
 
 	/** Toolbox that created this context */
 	TWeakPtr<const FEditorToolbox> ToolboxWeak;

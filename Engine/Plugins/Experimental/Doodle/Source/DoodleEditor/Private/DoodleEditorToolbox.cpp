@@ -2,20 +2,24 @@
 
 #include "DoodleEditorToolbox.h"
 #include "Algo/Find.h"
+#include "Algo/StableSort.h"
 #include "DoodleEditorCommands.h"
 #include "DoodleEditorStyle.h"
 #include "DoodleEditorToolboxContext.h"
 #include "DoodleEditorToolboxNames.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
-#include "Misc/EnumerateRange.h"
+#include "Modes/DoodleEditorContext.h"
+#include "Modes/DoodleEditorMode.h"
+#include "Modes/DoodleEditorModeRegistry.h"
 #include "Share/DoodleEditorShareRequest.h"
 #include "Share/DoodleEditorShareTarget.h"
 #include "Share/DoodleEditorShareTargetRegistry.h"
+#include "Templates/Greater.h"
 #include "ToolMenus.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Layout/SBorder.h"
-#include "Widgets/SDoodleEditorCanvas.h"
+#include "Widgets/SDoodleEditorOverlay.h"
 
 #define LOCTEXT_NAMESPACE "DoodleEditorToolbox"
 
@@ -47,128 +51,9 @@ FUIAction CreateShareTargetAction(TSharedRef<IShareTarget> InShareTarget, TWeakO
 } // Anonymous namespace
 } // Private
 
-void FEditorToolbox::Initialize(TSharedRef<SEditorCanvas> InOwner)
+void FEditorToolbox::Initialize(TSharedRef<SEditorOverlay> InOwner)
 {
 	OwnerWeak = InOwner;
-
-	const FEditorCommands& Commands = FEditorCommands::Get();
-
-	const FCategorySection BrushSizeSection = 
-		{
-			.Name = BrushSizesSectionName,
-			.Info = Commands.BrushSizesCategory,
-			.Commands = 
-			{
-				Commands.BrushSmall,
-				Commands.BrushMedium,
-				Commands.BrushLarge,
-			}
-		};
-
-	Categories =
-	{
-		// Free Draw Tools
-		{
-			.ParentSectionName = ToolsSectionName,
-			.CategoryName = FreeDrawToolsSectionName,
-			.ToolSection = 
-				{
-					.Name = FreeDrawToolsSectionName,
-					.Info = Commands.FreeDrawToolsCategory,
-					.Commands =
-					{
-						Commands.ToolFreeDraw,
-						Commands.ToolLasso,
-					},
-				},
-			.OtherSections =
-				{
-					// Settings
-					{
-						.Name = FreeDrawSettingsSectionName,
-						.Info = Commands.FreeDrawSettingsCategory,
-						.Commands =
-						{
-							Commands.ToolStrokeOpacity,
-							Commands.ToolFillOpacity,
-						},
-					},
-					BrushSizeSection,
-				},
-			.CurrentToolIndex = 0,
-		},
-		// Line Draw Tools
-		{
-			.ParentSectionName = ToolsSectionName,
-			.CategoryName = LineDrawToolsSectionName,
-			.ToolSection = 
-				{
-					.Name = LineDrawToolsSectionName,
-					.Info = Commands.LineDrawToolsCategory,
-					.Commands =
-					{
-						Commands.ToolLine,
-						Commands.ToolArrow,
-					},
-				},
-			.OtherSections = 
-				{
-					// Settings
-					{
-						.Name = LineDrawSettingsSectionName,
-						.Info = Commands.LineDrawSettingsCategory,
-						.Commands =
-						{
-							Commands.ToolStrokeOpacity,
-							Commands.ToolArrowBidirectional,
-						},
-					},
-					BrushSizeSection,
-				},
-			.CurrentToolIndex = 0,
-		},
-		// Shape Draw Tools
-		{
-			.ParentSectionName = ToolsSectionName,
-			.CategoryName = ShapeDrawToolsSectionName,
-			.ToolSection = 
-				{
-					.Name = ShapeDrawToolsSectionName,
-					.Info = Commands.ShapeDrawToolsCategory,
-					.Commands =
-					{
-						Commands.ToolEllipse,
-						Commands.ToolRectangle,
-						Commands.ToolTriangle,
-					},
-				},
-			.OtherSections =
-				{
-					// Settings
-					{
-						.Name = ShapeDrawSettingsSectionName,
-						.Info = Commands.ShapeDrawSettingsCategory,
-						.Commands =
-						{
-							Commands.ToolStrokeOpacity,
-							Commands.ToolFillOpacity,
-						},
-					},
-					BrushSizeSection,
-				},
-			.CurrentToolIndex = 0,
-		},
-	};
-}
-
-void FEditorToolbox::SetColorBar(TSharedRef<SWidget> InColorBar)
-{
-	ColorBar = InColorBar;
-}
-
-void FEditorToolbox::AddWidgetOverride(TSharedPtr<FUICommandInfo> InCommandInfo, TSharedRef<SWidget> InWidget)
-{
-	CommandWidgets.Add(InCommandInfo, InWidget);
 }
 
 TSharedRef<SWidget> FEditorToolbox::GenerateWidget(const TSharedRef<FUICommandList>& InCommandList) const
@@ -206,6 +91,7 @@ TSharedRef<SWidget> FEditorToolbox::GenerateWidget(const TSharedRef<FUICommandLi
 
 	FToolMenuContext ToolMenuContext;
 	ToolMenuContext.AppendCommandList(ContextObject->GetCommandList());
+	ToolMenuContext.AppendCommandList(InCommandList);
 	ToolMenuContext.AddObject(ContextObject);
 
 	return SNew(SBorder)
@@ -218,20 +104,6 @@ TSharedRef<SWidget> FEditorToolbox::GenerateWidget(const TSharedRef<FUICommandLi
 		];
 }
 
-void FEditorToolbox::UpdateToolboxLatestTools(const TSharedRef<FUICommandList>& InCommandList)
-{
-	for (FCategory& Category : Categories)
-	{
-		for (TConstEnumerateRef<TSharedPtr<FUICommandInfo>> Command : EnumerateRange(Category.ToolSection.Commands))
-		{
-			if (Command->IsValid() && InCommandList->GetCheckState(Command->ToSharedRef()) == ECheckBoxState::Checked)
-			{
-				Category.CurrentToolIndex = Command.GetIndex();
-			}
-		}
-	}
-}
-
 void FEditorToolbox::PopulateToolbox(UToolMenu* InToolMenu) const
 {
 	if (!InToolMenu)
@@ -239,28 +111,17 @@ void FEditorToolbox::PopulateToolbox(UToolMenu* InToolMenu) const
 		return;
 	}
 
+	PopulateModeSection(InToolMenu);
+
+	if (const TSharedPtr<SEditorOverlay> Overlay = GetEditorOverlay())
+	{
+		if (const TSharedPtr<FMode> Mode = Overlay->GetActiveMode())
+		{
+			Mode->PopulateToolbox(InToolMenu);
+		}
+	}
+
 	const FEditorCommands& Commands = FEditorCommands::Get();
-
-	FToolMenuSection& ToolsSection = InToolMenu->FindOrAddSection(ToolsSectionName, LOCTEXT("ToolsSection", "Tools"));
-	ToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(Commands.ToolSelect));
-
-	for (TConstEnumerateRef<FCategory> Category : EnumerateRange(Categories))
-	{
-		PopulateCategory(InToolMenu, *Category, Category.GetIndex());
-	}
-
-	FToolMenuSection& StyleSection = InToolMenu->FindOrAddSection(StyleSectionName, LOCTEXT("BrushColorSection", "Brush Color"));
-	if (ColorBar.IsValid())
-	{
-		StyleSection.AddEntry(FToolMenuEntry::InitWidget(TEXT("Colors")
-			, ColorBar.ToSharedRef()
-			, LOCTEXT("ColorThemesLabel", "Colors")
-			, /*NoIndent*/true
-			, /*Searchable*/true
-			, /*NoPadding*/false
-			, LOCTEXT("ColorsTooltip", "Lists the available colors")));
-	}
-	StyleSection.AddEntry(FToolMenuEntry::InitToolBarButton(Commands.Reset));
 
 	FToolMenuSection& MiscSection = InToolMenu->FindOrAddSection(MiscSectionName, LOCTEXT("MiscSection", "Misc"));
 
@@ -277,91 +138,117 @@ void FEditorToolbox::PopulateToolbox(UToolMenu* InToolMenu) const
 	ExitSection.AddEntry(FToolMenuEntry::InitToolBarButton(Commands.Exit));
 }
 
-void FEditorToolbox::PopulateSection(UToolMenu* InToolMenu, const FCategorySection& InSection) const
+void FEditorToolbox::PopulateModeSection(UToolMenu* InToolMenu) const
 {
-	if (!InToolMenu || InSection.Name.IsNone() || !InSection.Info.IsValid())
+	const TSharedPtr<SEditorOverlay> Overlay = GetEditorOverlay();
+	if (!Overlay.IsValid())
 	{
 		return;
 	}
 
-	FToolMenuSection& Section = InToolMenu->FindOrAddSection(InSection.Name, InSection.Info->GetLabel());
-	for (const TSharedPtr<FUICommandInfo>& Command : InSection.Commands)
+	const FModeRegistry* const ModeRegistry = FModeRegistry::GetPtr();
+	if (!ModeRegistry)
 	{
-		if (const TSharedRef<SWidget>* OverrideWidget = CommandWidgets.Find(Command))
-		{
-			FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitWidget(Command->GetCommandName()
-				, *OverrideWidget
-				, Command->GetLabel()
-				, /*bNoIndent*/false
-				, /*bSearchable*/true
-				, /*NoPadding*/false
-				, Command->GetDescription()));
-
-			Entry.Icon = Command->GetIcon();
-		}
-		else
-		{
-			Section.AddMenuEntry(Command);
-		}
+		return;
 	}
+
+	FModeMetadata ActiveMetadata;
+	if (const TSharedPtr<FMode> ActiveMode = Overlay->GetActiveMode())
+	{
+		ActiveMetadata = ModeRegistry->GetModeMetadata(ActiveMode->GetModeName()).Get(FModeMetadata());
+	}
+
+	FToolMenuSection& ModeSection = InToolMenu->FindOrAddSection(ModeSectionName, LOCTEXT("ModeSection", "Mode"));
+	FToolMenuEntry& ModeEntry = ModeSection.AddEntry(FToolMenuEntry::InitComboButton("Modes"
+		, FUIAction()
+		, FNewToolMenuDelegate::CreateSP(this, &FEditorToolbox::PopulateModes)
+		, ActiveMetadata.DisplayName
+		, LOCTEXT("ModesToolTip", "Switches to another of the available modes")
+		, ActiveMetadata.Icon));
+
+	ModeEntry.StyleNameOverride = "CalloutToolbar";
 }
 
-void FEditorToolbox::PopulateCategory(UToolMenu* InToolMenu, const FCategory& InCategory, int32 InCategoryIndex) const
+void FEditorToolbox::PopulateModes(UToolMenu* InToolMenu) const
 {
-	if (!InToolMenu || InCategory.CategoryName.IsNone())
+	if (!InToolMenu)
 	{
 		return;
 	}
 
-	FToolUIAction Action;
+	const TSharedPtr<SEditorOverlay> Overlay = GetEditorOverlay();
+	if (!Overlay.IsValid())
+	{
+		return;
+	}
 
-	Action.ExecuteAction = FToolMenuExecuteAction::CreateSPLambda(this,
-		[this, InCategoryIndex](const FToolMenuContext& InContext)
+	const FModeRegistry* const ModeRegistry = FModeRegistry::GetPtr();
+	if (!ModeRegistry)
+	{
+		return;
+	}
+
+	SEditorOverlay* const OverlayPtr = Overlay.Get();
+	check(OverlayPtr);
+
+	FToolMenuSection& Section = InToolMenu->FindOrAddSection("Modes", LOCTEXT("ModesSection", "Modes"));
+
+	struct FModeMenuEntry
+	{
+		FName ModeName;
+		FModeMetadata Metadata;
+	};
+
+	TArray<FModeMenuEntry> ModeMenuEntries;
+	{
+		const TArray<FName> ModeNames = ModeRegistry->GetSupportedModeNames(*Overlay->GetOverlayContext());
+		ModeMenuEntries.Reserve(ModeNames.Num());
+
+		for (const FName ModeName : ModeNames)
 		{
-			if (const TSharedPtr<FUICommandInfo> Command = GetCurrentTool(InCategoryIndex))
+			TOptional<FModeMetadata> Metadata = ModeRegistry->GetModeMetadata(ModeName);
+			if (ensure(Metadata.IsSet()))
 			{
-				if (const FUIAction* const Action = InContext.GetActionForCommand(Command))
-				{
-					Action->Execute();
-				}
-			}
-		});
-
-	Action.GetActionCheckState = FToolMenuGetActionCheckState::CreateSPLambda(this,
-		[this, InCategoryIndex](const FToolMenuContext& InContext)->ECheckBoxState
-		{
-			if (const TSharedPtr<FUICommandInfo> Command = GetCurrentTool(InCategoryIndex))
-			{
-				if (const FUIAction* const Action = InContext.GetActionForCommand(Command))
-				{
-					return Action->GetCheckState();
-				}
-			}
-			return ECheckBoxState::Unchecked;
-		});
-
-	FToolMenuEntry& Entry = InToolMenu->FindOrAddSection(InCategory.ParentSectionName)
-		.AddEntry(FToolMenuEntry::InitComboButton(InCategory.CategoryName
-		, FToolUIActionChoice(Action)
-		, FNewToolMenuDelegate::CreateSPLambda(this,
-			[this, InCategoryIndex](UToolMenu* InSubMenu)
-			{
-				const FCategory* const Category = GetCategory(InCategoryIndex);
-				if (InSubMenu && Category)
-				{
-					PopulateSection(InSubMenu, Category->ToolSection);
-					for (const FCategorySection& Section : Category->OtherSections)
+				ModeMenuEntries.Add(
 					{
-						PopulateSection(InSubMenu, Section);
-					}
-				}
-			})
-		, TAttribute<FText>::CreateSP(this, &FEditorToolbox::GetCurrentToolLabel, InCategoryIndex)
-		, TAttribute<FText>::CreateSP(this, &FEditorToolbox::GetCurrentToolDescription, InCategoryIndex)
-		, TAttribute<FSlateIcon>::CreateSP(this, &FEditorToolbox::GetCurrentToolIcon, InCategoryIndex)
-		, /*bSimpleComboBox*/false));
+						.ModeName = ModeName,
+						.Metadata = *MoveTemp(Metadata) 
+					});
+			}
+		}
+	}
 
-	Entry.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
+	Algo::StableSortBy(ModeMenuEntries,
+		[](const FModeMenuEntry& InModeMenuEntry)
+		{
+			return InModeMenuEntry.Metadata.DisplayPriority;
+		}
+		, TGreater<int32>());
+
+	for (const FModeMenuEntry& ModeMenuEntry : ModeMenuEntries)
+	{
+		const FName ModeName = ModeMenuEntry.ModeName;
+		const FModeMetadata& Metadata = ModeMenuEntry.Metadata;
+
+		Section.AddMenuEntry(ModeName
+			, Metadata.DisplayName
+			, Metadata.ToolTip
+			, Metadata.Icon
+			, FUIAction(
+				FExecuteAction::CreateSPLambda(OverlayPtr,
+					[OverlayPtr, ModeName]
+					{
+						OverlayPtr->ActivateMode(ModeName);
+						OverlayPtr->RequestKeyboardFocus();
+					})
+				, FCanExecuteAction()
+				, FIsActionChecked::CreateSPLambda(OverlayPtr,
+					[OverlayPtr, ModeName]
+					{
+						return OverlayPtr->CastActiveMode(ModeName).IsValid();
+				}))
+			, EUserInterfaceActionType::RadioButton);
+	}
 }
 
 void FEditorToolbox::MapShareTargetActions(UToolMenu* InToolMenu) const
@@ -487,43 +374,6 @@ void FEditorToolbox::PopulateShareTargets(UToolMenu* InToolMenu) const
 			, NAME_None
 			, InputText));
 	}
-}
-
-const FEditorToolbox::FCategory* FEditorToolbox::GetCategory(int32 InCategoryIndex) const
-{
-	if (Categories.IsValidIndex(InCategoryIndex))
-	{
-		return &Categories[InCategoryIndex];
-	}
-	return nullptr;
-}
-
-TSharedPtr<FUICommandInfo> FEditorToolbox::GetCurrentTool(int32 InCategoryIndex) const
-{
-	const FCategory* const Category = GetCategory(InCategoryIndex);
-	if (Category && Category->ToolSection.Commands.IsValidIndex(Category->CurrentToolIndex))
-	{
-		return Category->ToolSection.Commands[Category->CurrentToolIndex];
-	}
-	return nullptr;
-}
-
-FText FEditorToolbox::GetCurrentToolLabel(int32 InCategoryIndex) const
-{
-	const TSharedPtr<FUICommandInfo> Command = GetCurrentTool(InCategoryIndex);
-	return Command.IsValid() ? Command->GetLabel() : FText();
-}
-
-FText FEditorToolbox::GetCurrentToolDescription(int32 InCategoryIndex) const
-{
-	const TSharedPtr<FUICommandInfo> Command = GetCurrentTool(InCategoryIndex);
-	return Command.IsValid() ? Command->GetDescription() : FText();
-}
-
-FSlateIcon FEditorToolbox::GetCurrentToolIcon(int32 InCategoryIndex) const
-{
-	const TSharedPtr<FUICommandInfo> Command = GetCurrentTool(InCategoryIndex);
-	return Command.IsValid() ? Command->GetIcon() : FSlateIcon();
 }
 
 } // UE::Doodle

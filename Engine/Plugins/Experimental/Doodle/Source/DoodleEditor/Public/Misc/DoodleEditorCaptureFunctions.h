@@ -19,13 +19,19 @@ class UDoodleEditorToolboxContext;
 struct FCaptureSceneOptions
 {
 	/**
-	 * Whether to include the capture context, when the canvas has one, with the doodle drawing composited on top.
-	 * A canvas with no context always captures the doodle drawing on its own.
+	 * Whether to include the capture context, when the overlay has one, with the active mode's content composited on top.
+	 * An overlay with no context always captures the mode content on its own.
 	 */
 	bool bIncludeContext = true;
 };
+
+/** Returns true if, for the given context, CaptureScene with the same options has something to capture */
+UE_API bool CanCaptureScene(const UDoodleEditorToolboxContext* InContext, FCaptureSceneOptions InOptions = FCaptureSceneOptions());
+
 /**
- * Captures the doodle drawing from the given context and if it succeeds, calls the given functor to process the image view of the scene
+ * Captures the given context and if it succeeds, calls the given functor to process the image view of the scene.
+ * Captures the context viewport, with the active mode's content widget, if the mode has one.
+ * Without a viewport, captures the mode content widget on its own.
  * NOTE: A short-lived non-owning image view is passed through the functor and is only valid in the scope of the functor.
  * For cases that need to persist the data, copy the FImageView into a data struct that owns the memory allocation (e.g. FImage)
  * @return true if the functor was called and the functor returned true.

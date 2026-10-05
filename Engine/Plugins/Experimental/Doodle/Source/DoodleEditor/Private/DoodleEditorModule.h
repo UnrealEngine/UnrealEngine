@@ -45,10 +45,13 @@ private:
     void RegisterShareTargets();
     void UnregisterShareTargets();
 
+    void RegisterModes();
+    void UnregisterModes();
+
     void RegisterWorldBookmarkColumn();
     void UnregisterWorldBookmarkColumn();
 
-    /** Handles integrating the doodle editor canvas in editor viewports */
+    /** Handles integrating the doodle editor overlay in editor viewports */
     TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration;
 
     /**

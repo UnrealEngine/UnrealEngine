@@ -11,6 +11,8 @@
 #include "LevelEditor/DoodleLevelEditorState.h"
 #include "LevelEditor/DoodleWorldBookmarkColumn.h"
 #include "LevelEditor/DoodleWorldBookmarkShareTarget.h"
+#include "Modes/DoodleEditorDefaultMode.h"
+#include "Modes/DoodleEditorModeRegistry.h"
 #include "Modules/ModuleManager.h"
 #include "Share/Clipboard/DoodleEditorClipboardShareTarget.h"
 #include "Share/DoodleEditorSaveShareTarget.h"
@@ -20,7 +22,7 @@
 #include "ToolMenus.h"
 #include "Viewport/DoodleEditorViewportIntegration.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "Widgets/SDoodleEditorCanvas.h"
+#include "Widgets/SDoodleEditorOverlay.h"
 #include "WorldBookmark/IWorldBookmarkModule.h"
 
 #define LOCTEXT_NAMESPACE "DoodleEditorModule"
@@ -57,6 +59,7 @@ void FEditorModule::StartupModule()
 	EditorPreExitHandle = FEditorDelegates::OnEditorPreExit.AddRaw(this, &FEditorModule::OnEditorPreExit);
 
 	RegisterShareTargets();
+	RegisterModes();
 
 	// If editor is already initialized, register types immediately
 	if (GEditor)
@@ -74,18 +77,23 @@ void FEditorModule::ShutdownModule()
 	FEditorDelegates::OnEditorPreExit.Remove(EditorPreExitHandle);
 	EditorPreExitHandle.Reset();
 
+	if (EditorViewportIntegration.IsValid())
+	{
+		EditorViewportIntegration->Unregister();
+		EditorViewportIntegration->CloseAllActiveOverlays();
+		EditorViewportIntegration.Reset();
+	}
+
 	UnregisterEditorStateTypes();
 	UnregisterWorldBookmarkColumn();
 	UnregisterShareTargets();
+	UnregisterModes();
 
 	if (IsEngineExitRequested())
 	{
 		FShareTargetRegistry::TearDown();
+		FModeRegistry::TearDown();
 	}
-
-	EditorViewportIntegration->Unregister();
-	EditorViewportIntegration->CloseAllActiveCanvases();
-	EditorViewportIntegration.Reset();
 
 	UnregisterDebugCanvasTab();
 	UnregisterConsoleCommands();
@@ -104,7 +112,14 @@ void FEditorModule::OnEditorPreExit()
 {
 	UnregisterEditorStateTypes();
 	UnregisterWorldBookmarkColumn();
+
+	if (EditorViewportIntegration.IsValid())
+	{
+		EditorViewportIntegration->CloseAllActiveOverlays();	
+	}
+
 	FShareTargetRegistry::TearDown();
+	FModeRegistry::TearDown();
 }
 
 void FEditorModule::RegisterConsoleCommands()
@@ -132,8 +147,8 @@ void FEditorModule::RegisterDebugCanvasTab()
 		{
 			return SNew(SDockTab)
 				[
-					SNew(SEditorCanvas)
-				   .OnRequestExit_Lambda([](TSharedRef<SEditorCanvas>)
+					SNew(SEditorOverlay)
+				   .OnRequestExit_Lambda([](TSharedRef<SEditorOverlay>)
 					{
 						if (TSharedPtr<SDockTab> Tab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(Private::DebugCanvasTabId)))
 						{
@@ -205,6 +220,20 @@ void FEditorModule::UnregisterShareTargets()
 		}
 	}
 	ShareTargetHandles.Reset();
+}
+
+void FEditorModule::RegisterModes()
+{
+	FModeRegistry& Registry = FModeRegistry::Get();
+	Registry.RegisterMode<FDefaultMode>();
+}
+
+void FEditorModule::UnregisterModes()
+{
+	if (FModeRegistry* const Registry = FModeRegistry::GetPtr())
+	{
+		Registry->UnregisterMode<FDefaultMode>();
+	}
 }
 
 void FEditorModule::RegisterWorldBookmarkColumn()

@@ -11,6 +11,11 @@ FSceneProviderRegistry& FSceneProviderRegistry::Get()
 	return TLazySingleton<FSceneProviderRegistry>::Get();
 }
 
+FSceneProviderRegistry* FSceneProviderRegistry::TryGet()
+{
+	return TLazySingleton<FSceneProviderRegistry>::TryGet();
+}
+
 void FSceneProviderRegistry::TearDown()
 {
 	TLazySingleton<FSceneProviderRegistry>::TearDown();

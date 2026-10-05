@@ -4,10 +4,12 @@
 #include "DoodleEditorModule.h"
 #include "DoodleEditorToolboxContext.h"
 #include "DoodleEditorViewportIntegration.h"
+#include "Modes/DoodleEditorContext.h"
+#include "Modes/DoodleEditorDefaultMode.h"
 #include "Modules/ModuleManager.h"
 #include "Share/DoodleEditorShareRequest.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
-#include "Widgets/SDoodleEditorCanvas.h"
+#include "Widgets/SDoodleEditorOverlay.h"
 
 namespace UE::Doodle
 {
@@ -22,11 +24,11 @@ TSharedPtr<FEditorViewportIntegration> GetEditorViewportIntegration()
 	return EditorModule.GetEditorViewportIntegration();
 }
 
-TSharedPtr<SEditorCanvas> FindEditorCanvas(TSharedPtr<const SEditorViewport> InEditorViewport)
+TSharedPtr<SEditorOverlay> FindEditorOverlay(TSharedPtr<const SEditorViewport> InEditorViewport)
 {
 	if (const TSharedPtr<const FEditorViewportIntegration> EditorViewportIntegration = GetEditorViewportIntegration())
 	{
-		return EditorViewportIntegration->FindCanvas(InEditorViewport);
+		return EditorViewportIntegration->FindOverlay(InEditorViewport);
 	}
 	return nullptr;
 }
@@ -34,20 +36,23 @@ TSharedPtr<SEditorCanvas> FindEditorCanvas(TSharedPtr<const SEditorViewport> InE
 } // Anonymous namespace
 } // Private
 
-TSharedPtr<SEditorCanvas> OpenViewportCanvas(TSharedPtr<SEditorViewport> InEditorViewport)
+TSharedPtr<SEditorOverlay> OpenViewportOverlay(TSharedPtr<SEditorViewport> InEditorViewport)
 {
 	if (const TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration = Private::GetEditorViewportIntegration())
 	{
-		return EditorViewportIntegration->OpenCanvas(InEditorViewport);
+		return EditorViewportIntegration->OpenOverlay(InEditorViewport);
 	}
 	return nullptr;
 }
 
 const FDoodleScene* FindViewportScratchScene(TSharedPtr<const SEditorViewport> InEditorViewport)
 {
-	if (const TSharedPtr<const SEditorCanvas> EditorCanvas = Private::FindEditorCanvas(InEditorViewport))
+	if (const TSharedPtr<const SEditorOverlay> EditorOverlay = Private::FindEditorOverlay(InEditorViewport))
 	{
-		return EditorCanvas->GetScratchScene();
+		if (const TSharedPtr<const FDefaultMode> DefaultMode = EditorOverlay->FindMode<FDefaultMode>())
+		{
+			return DefaultMode->GetScratchScene();
+		}
 	}
 	return nullptr;
 }
@@ -56,10 +61,19 @@ TSharedPtr<SEditorViewport> FindEditorViewport(const FShareRequest& InRequest)
 {
 	if (const UDoodleEditorToolboxContext* ToolboxContext = InRequest.GetContext())
 	{
-		if (const UUnrealEdViewportToolbarContext* const ViewportContext = ToolboxContext->FindCanvasContext<UUnrealEdViewportToolbarContext>())
+		if (const UUnrealEdViewportToolbarContext* const ViewportContext = ToolboxContext->FindOverlayContext<UUnrealEdViewportToolbarContext>())
 		{
 			return ViewportContext->Viewport.Pin();
 		}
+	}
+	return nullptr;
+}
+
+TSharedPtr<SEditorViewport> FindEditorViewport(const IEditorContext& InContext)
+{
+	if (const UUnrealEdViewportToolbarContext* const ViewportContext = InContext.FindContextObject<UUnrealEdViewportToolbarContext>())
+	{
+		return ViewportContext->Viewport.Pin();
 	}
 	return nullptr;
 }

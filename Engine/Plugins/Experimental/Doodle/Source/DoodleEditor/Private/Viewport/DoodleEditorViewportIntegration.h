@@ -5,8 +5,7 @@
 #include "Containers/Array.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/GCObject.h"
-#include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class FName;
 class FUICommandList;
@@ -17,18 +16,18 @@ struct FToolMenuContext;
 namespace UE::Doodle
 {
 
-class SEditorCanvas;
+class SEditorOverlay;
 
-/** Adds the ability for the doodle editor canvas to be summoned as an overlay in the editor viewport */
-class FEditorViewportIntegration : public TSharedFromThis<FEditorViewportIntegration>, public FGCObject
+/** Adds the ability for the doodle editor overlay to be summoned in the editor viewport */
+class FEditorViewportIntegration : public TSharedFromThis<FEditorViewportIntegration>
 {
-	/** Struct describing an active canvas and the viewport it lives in */
-	struct FActiveCanvas
+	/** Struct describing an active overlay and the viewport it lives in */
+	struct FActiveOverlay
 	{
-		/** Viewport the canvas lives in */
+		/** Viewport the overlay lives in */
 		TWeakPtr<SEditorViewport> ViewportWeak;
-		/** Canvas widget that is added */
-		TWeakPtr<SEditorCanvas> CanvasWeak;
+		/** Overlay widget that is added */
+		TWeakPtr<SEditorOverlay> OverlayWeak;
 	};
 
 public:
@@ -38,19 +37,14 @@ public:
 	/** Stops extending viewport toolbars and removes the open doodle canvas entry from the toolbars extended so far */
 	void Unregister();
 
-	/** Close all active canvases */
-	void CloseAllActiveCanvases();
+	/** Close all active overlays */
+	void CloseAllActiveOverlays();
 
-	/** Finds the canvas associated with a viewport, if any. */
-	TSharedPtr<SEditorCanvas> FindCanvas(TSharedPtr<const SEditorViewport> InEditorViewport) const;
+	/** Finds the overlay associated with a viewport, if any. */
+	TSharedPtr<SEditorOverlay> FindOverlay(TSharedPtr<const SEditorViewport> InEditorViewport) const;
 
-	/** Opens the doodle canvas in the given viewport. Returns the already open canvas, if any */
-	TSharedPtr<SEditorCanvas> OpenCanvas(TSharedPtr<SEditorViewport> InEditorViewport);
-
-	//~ Begin FGCObject
-	virtual FString GetReferencerName() const override;
-	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
-	//~ End FGCObject
+	/** Opens the doodle overlay in the given viewport. Returns the already open overlay, if any */
+	TSharedPtr<SEditorOverlay> OpenOverlay(TSharedPtr<SEditorViewport> InEditorViewport);
 
 private:
 	/** Called before any tool menu widget is generated. Extends the menu if it is an allowed viewport toolbar */
@@ -62,32 +56,26 @@ private:
 	/** Removes the open doodle canvas from the viewport toolbar with the given name */
 	void RemoveExtension(FName InViewportToolbarName);
 
-	/** Makes context-sensitive command list for the open doodle canvas command */
+	/** Makes context-sensitive command list for the open doodle overlay command */
 	TSharedRef<FUICommandList> MakeCommandList(UUnrealEdViewportToolbarContext* InContext);
 
-	/** Toggle opens the doodle canvas */
-	void ToggleOpenCanvas(TWeakObjectPtr<UUnrealEdViewportToolbarContext> InContextWeak);
+	/** Toggle opens the doodle overlay */
+	void ToggleOpenOverlay(TWeakObjectPtr<UUnrealEdViewportToolbarContext> InContextWeak);
 
-	/** Creates the doodle canvas for the given context and adds it as a viewport overlay */
-	TSharedRef<SEditorCanvas> OpenCanvas(TSharedRef<SEditorViewport> InEditorViewport, UUnrealEdViewportToolbarContext* InContext);
+	/** Creates the doodle overlay for the given context and adds it as a viewport overlay */
+	TSharedRef<SEditorOverlay> OpenOverlay(TSharedRef<SEditorViewport> InEditorViewport, UUnrealEdViewportToolbarContext* InContext);
 
-	/** Finds the active doodle canvas opened in the given editor viewport */
-	const FActiveCanvas* FindActiveCanvas(TSharedPtr<const SEditorViewport> InEditorViewport) const;
+	/** Finds the active doodle overlay opened in the given editor viewport */
+	const FActiveOverlay* FindActiveOverlay(TSharedPtr<const SEditorViewport> InEditorViewport) const;
 
-	/** Closes the active canvas (if any) in the given viewport */
-	void CloseCanvas(TSharedPtr<SEditorViewport> InEditorViewport, TSharedRef<SEditorCanvas> InCanvas);
+	/** Closes the active overlay (if any) in the given viewport */
+	void CloseOverlay(TSharedPtr<SEditorViewport> InEditorViewport, TSharedRef<SEditorOverlay> InOverlay);
 
-	/** Removes all the stale entries from ActiveCanvases */
-	void CleanupStaleActiveCanvases();
+	/** Removes all the stale entries from ActiveOverlays */
+	void CleanupStaleActiveOverlays();
 
-	/** Stops referencing the owned contexts that no longer belong to an active canvas */
-	void RemoveUnreferencedOwnedContexts();
-
-	/** All the active canvases in the session */
-	TArray<FActiveCanvas> ActiveCanvases;
-
-	/** Contexts we created ourselves. Referenced here to keep them from being collected */
-	TArray<TObjectPtr<UUnrealEdViewportToolbarContext>> OwnedContexts;
+	/** All the active overlays in the session */
+	TArray<FActiveOverlay> ActiveOverlays;
 
 	/** Names of the viewport toolbars that have been extended */
 	TArray<FName> ExtendedToolbarNames;
