@@ -6,8 +6,6 @@
 
 #pragma once
 
-// HEADER_UNIT_SKIP - Not included directly
-
 #include "OpenGLUtil.h"
 #include "OpenGLPlatform.h"
 #include "OpenGL.h"
