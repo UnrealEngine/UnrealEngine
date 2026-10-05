@@ -186,6 +186,8 @@ void UCapsuleComponent::SetCapsuleSize(float NewRadius, float NewHalfHeight, boo
 			UpdateOverlaps();
 		}
 	}
+
+	OnCapsuleSizeChanged.Broadcast(*this);
 }
 
 

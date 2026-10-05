@@ -1,18 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TransformComponentBridge.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "Entity.h"
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "GameFramework/Actor.h"
-#include "SpatialMath/Vector3.h"
-#include "TransformBridgeOffsetInfo.h"
+#include "GameFramework/Pawn.h"
 #include "TransformEntityComponent.h"
 
 #include "SceneGraph.transform_bridge_offset_interface.gen.h"
 #include "SceneGraph.transform_bridge_offset_interface.gen.ipp"
-#include "SceneGraph.transform_bridge_offset_info.gen.ipp"
+#include "SceneGraph.transform_bridge_origin.gen.h"
+#include "SceneGraph.transform_bridge_origin.gen.ipp"
 
 float CVar_EqualityTolerance_EntityToActor = UE_KINDA_SMALL_NUMBER;
 static FAutoConsoleVariableRef CVarEqualityToleranceEntityToActor(TEXT("ActorEntity.TransformBridge.EqualityTolerance.EntityToActor"), CVar_EqualityTolerance_EntityToActor, TEXT(""), ECVF_Default);
@@ -52,6 +53,12 @@ void FTransformComponentBridge::Bind()
 
 		SceneComponent->TransformUpdated.AddSP(this, &FTransformComponentBridge::OnActorComponentTransformChanged);
 
+		// A ground origin is offset by the capsule's half height, which can change at runtime.
+		if (UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(SceneComponent.Get()))
+		{
+			CapsuleComponent->OnCapsuleSizeChanged.AddSP(this, &FTransformComponentBridge::OnCapsuleSizeChanged);
+		}
+
 		AActor* Actor = SceneComponent->GetOwner();
 		if (CVar_AllowEntityToActorOnClient || (Actor && Actor->HasAuthority()))
 		{
@@ -80,6 +87,11 @@ void FTransformComponentBridge::UnBind()
 	if (SceneComponent.IsValid())
 	{
 		SceneComponent->TransformUpdated.RemoveAll(this);
+
+		if (UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(SceneComponent.Get()))
+		{
+			CapsuleComponent->OnCapsuleSizeChanged.RemoveAll(this);
+		}
 	}
 
 	if (UExecutionSubsystem* ExecutionSubSystem = UExecutionSubsystem::Get())
@@ -118,43 +130,76 @@ void FTransformComponentBridge::OnActorComponentTransformChanged(USceneComponent
 	}
 }
 
+void FTransformComponentBridge::OnCapsuleSizeChanged(UCapsuleComponent& CapsuleComponent)
+{
+	RefreshTransformOffset();
+
+	// A resize doesn't move the component, so push the new offset now rather than on the next transform update.
+	OnActorComponentTransformChanged(&CapsuleComponent);
+}
+
 void FTransformComponentBridge::RefreshTransformOffset()
 {
 	TransformOffset = FVector::ZeroVector;
 
+	USceneComponent* LocalSceneComponent = SceneComponent.Get();
+	AActor* Actor = LocalSceneComponent ? LocalSceneComponent->GetOwner() : nullptr;
+	if (!Actor)
+	{
+		return;
+	}
+
+	if (FindTransformOrigin(*Actor) != Etransform_bridge_origin::Ground)
+	{
+		return;
+	}
+
+	// Read the capsule rather than AActor::GetSimpleCollisionHalfHeight(), which needs the actor's
+	// components to be registered and returns 0 while the interop is set up during pre-spawn.
+	double HalfHeight = 0.0;
+	if (const UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(LocalSceneComponent))
+	{
+		HalfHeight = CapsuleComponent->GetScaledCapsuleHalfHeight();
+	}
+	else
+	{
+		HalfHeight = Actor->GetSimpleCollisionHalfHeight();
+	}
+
+	TransformOffset = FVector(0.0, 0.0, -HalfHeight);
+}
+
+Etransform_bridge_origin FTransformComponentBridge::FindTransformOrigin(AActor& Actor) const
+{
+	TOptional<Etransform_bridge_origin> Origin;
+
 	verse::transform_component* LocalTransformComponent = TransformComponent.Get();
-	if (!LocalTransformComponent)
+	if (verse::entity* OwnerEntity = LocalTransformComponent ? LocalTransformComponent->GetEntity() : nullptr)
 	{
-		return;
-	}
-
-	verse::entity* OwnerEntity = LocalTransformComponent->GetEntity();
-	if (!OwnerEntity)
-	{
-		return;
-	}
-
-	// Ask each of the entity's own components, via transform_bridge_offset_interface, how far the entity
-	// transform should sit from the actor transform. The first component to provide an offset wins.
-	FForEachEntityComponentHelper::ForEachComponent(OwnerEntity, [this](verse::component* Component)
-	{
-		if (!Component->GetClass()->ImplementsInterface(verse::transform_bridge_offset_interface::StaticClass()))
+		// The first of the entity's own components to pick an origin wins.
+		FForEachEntityComponentHelper::ForEachComponent(OwnerEntity, [&Origin](verse::component* Component)
 		{
+			if (!Component->GetClass()->ImplementsInterface(verse::transform_bridge_offset_interface::StaticClass()))
+			{
+				return true;
+			}
+
+			TIfNoRuntimeError<TOptional<Etransform_bridge_origin>> FoundOrigin = TInterfaceInstance<verse::transform_bridge_offset_interface>(Component)->GetTransformOrigin(verse::FExecutionContext::GetActiveContext());
+
+			if (FoundOrigin.IsSet() && FoundOrigin.GetValue().IsSet())
+			{
+				Origin = FoundOrigin.GetValue().GetValue();
+				return false;
+			}
+
 			return true;
-		}
-		
-		verse::transform_bridge_offset_info Info;
-		Info.Actor = SceneComponent->GetOwner();
+		});
+	}
 
-		TOptional<FVVector3> FoundOffset;
-		EVerseNativeCallResult CallResult = TInterfaceInstance<verse::transform_bridge_offset_interface>(Component)->GetTransformOffset(verse::FExecutionContext::GetActiveContext(), Info, FoundOffset);
+	if (Origin.IsSet())
+	{
+		return *Origin;
+	}
 
-		if (CallResult == EVerseNativeCallResult::Valid && FoundOffset.IsSet())
-		{
-			TransformOffset = VerseSpatialMath::ToFVector(*FoundOffset);
-			return false;
-		}
-
-		return true;
-	});
+	return Etransform_bridge_origin::Center;
 }

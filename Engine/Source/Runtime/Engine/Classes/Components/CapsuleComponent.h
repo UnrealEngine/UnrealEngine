@@ -65,6 +65,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Components|Capsule")
 	void SetCapsuleHalfHeight(float HalfHeight, bool bUpdateOverlaps=true);
 
+	/** Broadcast by SetCapsuleSize once the new size is applied, for systems that cache values derived from the capsule size. */
+	TMulticastDelegate<void(UCapsuleComponent&)> OnCapsuleSizeChanged;
+
 	//~ Begin UObject Interface
 	ENGINE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA

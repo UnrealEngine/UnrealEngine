@@ -13,7 +13,11 @@ namespace verse
 	class entity;
 }
 
+class AActor;
+class UCapsuleComponent;
 class USceneComponent;
+
+enum class Etransform_bridge_origin : uint8;
 
 class FTransformComponentBridge : public TActorEntityBridge<verse::transform_component>
 {
@@ -27,9 +31,16 @@ private:
 
 	void OnEntityComponentTransformChanged();
 	void OnActorComponentTransformChanged(USceneComponent* SceneComponent, EUpdateTransformFlags UpdateTransformFlags = EUpdateTransformFlags::None, ETeleportType Teleport = ETeleportType::None);
+	void OnCapsuleSizeChanged(UCapsuleComponent& CapsuleComponent);
 
-	/** Asks the entity's components, via transform_bridge_offset_interface, how far the entity transform should sit from the actor transform. */
+	/** Recomputes how far the entity transform sits from the actor transform, from the origin picked by FindTransformOrigin. */
 	void RefreshTransformOffset();
+
+	/**
+	 * Asks the entity's components, via transform_bridge_offset_interface, where the entity transform sits relative to the actor.
+	 * Pawns whose components don't pick an origin use the actor entity subsystem's default; other actors use their own transform.
+	 */
+	Etransform_bridge_origin FindTransformOrigin(AActor& Actor) const;
 
 	TWeakObjectPtr<USceneComponent> SceneComponent;
 	TWeakObjectPtr<verse::transform_component> TransformComponent;
