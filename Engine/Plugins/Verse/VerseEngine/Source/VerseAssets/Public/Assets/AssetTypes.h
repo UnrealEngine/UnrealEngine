@@ -70,7 +70,8 @@ public:
 	/**
 	 * The path AssetForEditor names, as one combined name: with the casing of the string it was last assigned from when that
 	 * names the same path, since FSoftObjectPath splits package and asset names and either can lose its casing on builds that
-	 * do not preserve name case.
+	 * do not preserve name case. On a replicated copy it is the server's path, which can be ahead of AssetForEditor until
+	 * OnRep_AssetPathName. A direct write of AssetForEditor only shows here after the next read (Get, Load, GetSoftObjectPtr).
 	 */
 	FName GetAssetPath() const { return ResolvedAssetPath; }
 
@@ -81,7 +82,10 @@ public:
 	UE_API void SetAssetPath(const FString& InAssetPath);
 	virtual void PostSetAssetPath() {}
 
-	/** Brings the resolved path and soft pointer in line with AssetForEditor. */
+	/**
+	 * Brings the resolved path and soft pointer in line with AssetForEditor. For the editor and the server only: on a replicated
+	 * copy it would replace a received path with AssetForEditor before OnRep_AssetPathName.
+	 */
 	UE_API void UpdateAssetForEditor();
 
 	UE_API const TSoftObjectPtr<UObject>& GetSoftObjectPtr();
@@ -133,6 +137,10 @@ public:
 
 protected:
 
+	/**
+	 * For reads: syncs from AssetForEditor only when it was written since the last sync, and otherwise points SoftObjectPtr at
+	 * ResolvedAssetPath without changing it, since on a replicated copy it can be ahead of AssetForEditor.
+	 */
 	UE_API void UpdateSoftObjectPtr();
 
 	/**
@@ -178,6 +186,9 @@ protected:
 	TObjectPtr<UObject> Object = nullptr;
 
 	TSoftObjectPtr<UObject> SoftObjectPtr;
+
+	/** AssetForEditor's path as of the last sync, to tell a direct write of AssetForEditor from a replicated path. */
+	FSoftObjectPath SyncedAssetForEditorPath;
 
 	FSimpleMulticastDelegate OnAssetPathNameReplicated;
 

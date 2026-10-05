@@ -606,7 +606,7 @@ bool FSceneGraphMassMeshPathChangeReportedTest::RunTest(const FString& Parameter
 	UTEST_EQUAL(TEXT("The fragment snapshots the initial static mesh"), InitialFragment->Mesh.Get(), static_cast<const UStaticMesh*>(InitialStaticMesh));
 	UTEST_EQUAL(TEXT("Nothing is reported while the path stands"), ReportedPathChanges, 0);
 
-	// A second real asset rather than an empty path, since the editor's UpdateSoftObjectPtr backfills an empty path from AssetForEditor.
+	// A second real asset rather than an empty path, so the changed path still resolves to a mesh.
 	static const TCHAR* SecondMeshAssetPath = TEXT("/Engine/BasicShapes/Sphere.Sphere");
 	verse::mesh* SameWrapper = MeshComponent->Mesh.Get().Get();
 	UTEST_NOT_NULL(TEXT("The component's resolved mesh wrapper is reachable"), SameWrapper);
@@ -758,8 +758,7 @@ bool FSceneGraphMassMaterialPathChangeReportedTest::RunTest(const FString& Param
 
 	UTEST_EQUAL(TEXT("Nothing is reported while the path stands"), ReportedPathChanges, 0);
 
-	// A second real material rather than unassigning: in the editor UpdateSoftObjectPtr backfills an empty path from the
-	// editor asset, which would undo the change.
+	// A second real material rather than unassigning, so the changed path still resolves to a material.
 	{
 #if !UE_BUILD_SHIPPING
 		// The path change is meant to ensure; keep an attached debugger from breaking on it.

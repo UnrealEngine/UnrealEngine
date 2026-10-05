@@ -173,7 +173,28 @@ UObject* UVerseAssetPtr::Get(bool bLoadIfNotFound)
 
 void UVerseAssetPtr::UpdateSoftObjectPtr()
 {
-	SyncAssetPath();
+	// AssetForEditor written directly, without SetAssetPath (property importers, tools): the resolved path follows it
+	if (AssetForEditor.ToSoftObjectPath() != SyncedAssetForEditorPath)
+	{
+		SyncAssetPath();
+		return;
+	}
+
+	// Otherwise the resolved path is the current one. A replicated copy gets the path in ResolvedAssetPath before
+	// OnRep_AssetPathName moves it into AssetForEditor, and PostNetReceive reads it in between: a sync from AssetForEditor there
+	// would replace the server's path with the stale local one.
+	const FString ResolvedPathString = ResolvedAssetPath.IsNone() ? FString() : ResolvedAssetPath.ToString();
+	const FSoftObjectPath ResolvedPath(ResolvedPathString);
+	if (SoftObjectPtr.ToSoftObjectPath() != ResolvedPath)
+	{
+#if WITH_VERSE_ASSET_PATH_CHECKS
+		// The replicated value is already in ResolvedAssetPath; the soft pointer still names the previous path.
+		ReportPathChangeUnderSnapshotConsumers(SoftObjectPtr.ToString(), ResolvedPathString);
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
+
+		SoftObjectPtr = TSoftObjectPtr<UObject>(ResolvedPath);
+		Object = nullptr;
+	}
 }
 
 bool UVerseAssetPtr::SyncAssetPath(bool bReportToSnapshotConsumers, const FString* AuthoredPath)
@@ -206,6 +227,7 @@ bool UVerseAssetPtr::SyncAssetPath(bool bReportToSnapshotConsumers, const FStrin
 	{
 		SoftObjectPtr = AssetForEditor;
 	}
+	SyncedAssetForEditorPath = Path;
 	return bChanged;
 }
 
@@ -213,6 +235,7 @@ void UVerseAssetPtr::InitializeDefaultAssetPath(const FString& InAssetPath)
 {
 	AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(InAssetPath));
 	SoftObjectPtr = AssetForEditor;
+	SyncedAssetForEditorPath = AssetForEditor.ToSoftObjectPath();
 	ResolvedAssetPath = InAssetPath.IsEmpty() ? NAME_None : FName(*InAssetPath);
 }
 
@@ -314,7 +337,8 @@ const TSoftObjectPtr<UObject>& UVerseAssetPtr::GetSoftObjectPtr()
 void UVerseAssetPtr::OnRep_AssetPathName()
 {
 	const FString ReplicatedPath = ResolvedAssetPath.IsNone() ? FString() : ResolvedAssetPath.ToString();
-	if (!ReplicatedPath.Equals(SoftObjectPtr.ToString()))
+	// The soft pointer splits package and asset names, and either can lose its casing on builds that do not preserve name case
+	if (!ReplicatedPath.Equals(SoftObjectPtr.ToString(), ESearchCase::IgnoreCase))
 	{
 #if WITH_VERSE_ASSET_PATH_CHECKS
 		// The replicated value is already in ResolvedAssetPath; the soft pointer still names the previous path.
@@ -326,6 +350,7 @@ void UVerseAssetPtr::OnRep_AssetPathName()
 	// The server's path is authoritative: AssetForEditor follows it, so the next sync keeps it
 	AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(ReplicatedPath));
 	SoftObjectPtr = AssetForEditor;
+	SyncedAssetForEditorPath = AssetForEditor.ToSoftObjectPath();
 
 	PostSetAssetPath();
 	OnAssetPathNameReplicated.Broadcast();
