@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "DataStorage/Handles.h"
 #include "Misc/Variant.h"
 #include "TedsQueryStackInterfaces.h"
 #include "TedsRowFilterNode.h"
@@ -41,6 +42,8 @@ namespace UE::Editor::DataStorage
 
 		SLATE_BEGIN_ARGS(STedsSearchBox)
 			: _FocusSearchBoxWhenOpened(false)
+			, _HintText( NSLOCTEXT("STedsSearchBox", "SearchHint", "Search") )
+			, _DelayChangeNotificationsWhileTyping(false)
 		{}
 
 		/** 
@@ -69,16 +72,35 @@ namespace UE::Editor::DataStorage
 		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>*, OutSearchNode)
 			
 		SLATE_ARGUMENT(bool, FocusSearchBoxWhenOpened)
-
+	
+		/**
+		 * If using a row node, this can be set to override the default Filter function with custom logic. By
+		 * default, it will search over the FTypedElementLabelColumn. GetSearchText() should be used to get 
+		 * the current search string and batching should be used when possible.
+		 */
+		SLATE_ARGUMENT(Queries::TConstQueryFunction<bool>, InSearchQueryFunction)
+		
+		/** Placeholder text shown while the box is empty */
+		SLATE_ATTRIBUTE(FText, HintText)
+		
+		/** Whether to delay the change notification until the user stops typing */
+		SLATE_ARGUMENT(bool, DelayChangeNotificationsWhileTyping)
+		
+		/** Broadcasts the new search text when changed */
+		SLATE_EVENT(FOnTextChanged, OnTextChanged)
+		
 		SLATE_END_ARGS()
-
+		
 		TEDSTABLEVIEWER_API void Construct(const FArguments& InArgs);
-
+		
 		TEDSTABLEVIEWER_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 		/** Set the table viewer this search box searches; its row widgets highlight the search text. */
 		TEDSTABLEVIEWER_API void SetTableViewerOwner(TWeakPtr<ITableViewer> InTableViewerOwner);
 
+		TEDSTABLEVIEWER_API void SetSearchText(const FText& InSearchText);
+		const FText& GetSearchText() const { return SearchText; }
+		
 	private:
 		void OnTextChanged(const FText& InSearchText);
 
@@ -87,6 +109,8 @@ namespace UE::Editor::DataStorage
 		bool bPendingFocusNextFrame = false;
 		
 		TSharedPtr<SSearchBox> SearchBox;
+
+		FOnTextChanged OnTextChangedDelegate;
 
 		TVariant<
 			TSharedPtr<QueryStack::FRowFilterNode>,
