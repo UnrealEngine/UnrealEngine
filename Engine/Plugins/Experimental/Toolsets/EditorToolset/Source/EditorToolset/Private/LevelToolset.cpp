@@ -26,6 +26,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "LevelEditorSubsystem.h"
 #include "LevelInstance/LevelInstanceActor.h"
+#include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Misc/PackageName.h"
 #include "StaticMeshEditorSubsystem.h"
@@ -314,8 +315,8 @@ TArray<FActorDesc> ULevelToolset::FindActors(const FActorSearchFilter& Filter)
 		Root, Filter.Name, ActorType, Filter.Tag, Filter.Bounds, Filter.CollisionChannels, DataLayerPath);
 	// Unloaded actors can only be filtered on descriptor-available fields, so the filters that
 	// need a live actor (Root, Tag, CollisionChannels) restrict the result to loaded actors when
-	// any is set.
-	if (!Root && Filter.Tag.IsEmpty() && Filter.CollisionChannels.IsEmpty())
+	// any is set. The descriptors belong to the editor world, which is not queryable during PIE.
+	if (!IsPie() && !Root && Filter.Tag.IsEmpty() && Filter.CollisionChannels.IsEmpty())
 	{
 		Descs.Append(QueryUnloadedActors(Filter.Name, ActorType, Filter.Bounds, DataLayerPath));
 	}
@@ -745,24 +746,25 @@ ALevelInstance* ULevelToolset::CreateLevelInstance(
 	return LevelInstanceActor;
 }
 
-void ULevelToolset::EditLevelInstance(ALevelInstance* LevelInstance)
+void ULevelToolset::EditLevelInstance(AActor* LevelInstance)
 {
-	if (!LevelInstance)
+	ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
+	if (!Interface)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must not be null."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
 		return;
 	}
 	ULevelInstanceSubsystem* Subsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(LevelInstance->GetWorld());
 	bool bEntered = false;
 	if (Subsystem)
 	{
-		if (Subsystem->IsEditingLevelInstance(LevelInstance))
+		if (Subsystem->IsEditingLevelInstance(Interface))
 		{
 			bEntered = true;
 		}
-		else if (Subsystem->CanEditLevelInstance(LevelInstance))
+		else if (Subsystem->CanEditLevelInstance(Interface))
 		{
-			Subsystem->EditLevelInstance(LevelInstance);
+			Subsystem->EditLevelInstance(Interface);
 			bEntered = true;
 		}
 	}
@@ -774,11 +776,12 @@ void ULevelToolset::EditLevelInstance(ALevelInstance* LevelInstance)
 	}
 }
 
-void ULevelToolset::CommitLevelInstance(ALevelInstance* LevelInstance, bool bDiscard)
+void ULevelToolset::CommitLevelInstance(AActor* LevelInstance, bool bDiscard)
 {
-	if (!LevelInstance)
+	ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
+	if (!Interface)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must not be null."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
 		return;
 	}
 	if (!bDiscard)
@@ -791,13 +794,13 @@ void ULevelToolset::CommitLevelInstance(ALevelInstance* LevelInstance, bool bDis
 	}
 
 	ULevelInstanceSubsystem* Subsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(LevelInstance->GetWorld());
-	auto TryCommit = [Subsystem](ALevelInstance* Instance, bool bDiscardEdits)
+	auto TryCommit = [Subsystem, Interface](bool bDiscardEdits)
 	{
-		return Subsystem && Subsystem->CanCommitLevelInstance(Instance)
-			&& Subsystem->CommitLevelInstance(Instance, bDiscardEdits);
+		return Subsystem && Subsystem->CanCommitLevelInstance(Interface)
+			&& Subsystem->CommitLevelInstance(Interface, bDiscardEdits);
 	};
 
-	if (!TryCommit(LevelInstance, bDiscard))
+	if (!TryCommit(bDiscard))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Failed to commit '%s'. The level instance may not be in edit mode."),
@@ -807,9 +810,9 @@ void ULevelToolset::CommitLevelInstance(ALevelInstance* LevelInstance, bool bDis
 	// A save commit (bDiscard=false) does not always exit edit mode synchronously. If the level
 	// instance is still in edit mode after saving, force-exit by discarding - safe because all
 	// changes were already written to disk above.
-	if (!bDiscard && Subsystem && Subsystem->IsEditingLevelInstance(LevelInstance))
+	if (!bDiscard && Subsystem && Subsystem->IsEditingLevelInstance(Interface))
 	{
-		if (!TryCommit(LevelInstance, true))
+		if (!TryCommit(true))
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 				TEXT("Failed to exit edit mode for '%s' after saving."), *LevelInstance->GetActorLabel()));

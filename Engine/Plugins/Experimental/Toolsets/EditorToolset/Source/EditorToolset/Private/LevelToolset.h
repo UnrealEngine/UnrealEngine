@@ -335,7 +335,7 @@ public:
 	 * @param LevelInstance The level instance actor to open for editing.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LevelToolset")
-	static void EditLevelInstance(ALevelInstance* LevelInstance);
+	static void EditLevelInstance(AActor* LevelInstance);
 
 	/**
 	 * Saves or discards edits to a level instance and exits edit mode.
@@ -343,7 +343,7 @@ public:
 	 * @param bDiscard If true, discards all changes without saving.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LevelToolset")
-	static void CommitLevelInstance(ALevelInstance* LevelInstance, bool bDiscard = false);
+	static void CommitLevelInstance(AActor* LevelInstance, bool bDiscard = false);
 
 	/**
 	 * Returns the content path that identifies this actor on disk.

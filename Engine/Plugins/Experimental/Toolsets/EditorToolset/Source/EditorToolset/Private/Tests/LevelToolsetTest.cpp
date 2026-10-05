@@ -24,6 +24,7 @@
 #include "LevelEditorSubsystem.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
+#include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
@@ -1413,6 +1414,50 @@ void FLevelToolsetSpec::Define()
 			}
 			ULevelToolset::CommitLevelInstance(LevelInstance);
 			TestEqual(TEXT("Saved: found once"), ULevelToolset::FindActors(FindInner).Num(), 1);
+		});
+
+		It(TEXT("EditLevelInstance/CommitLevelInstance accept a level instance subclass through its interface"), [this]()
+		{
+			const FString SubLevelPath = Sandbox->Folder() + TEXT("/LISubclassSubLevel");
+			const FString WorkingLevelPath = Sandbox->Folder() + TEXT("/LISubclassWorkingLevel");
+			Les()->NewLevel(SubLevelPath);
+			Les()->NewLevel(WorkingLevelPath);
+
+			AActor* Actor = ULevelToolset::AddToSceneFromClass(
+				ALevelToolsetTestLevelInstance::StaticClass(), TEXT("SubclassLI"), FTransform());
+			if (!TestNotNull(TEXT("Created"), Actor))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(Actor));
+			ALevelInstance* LevelInstance = CastChecked<ALevelInstance>(Actor);
+			if (!TestTrue(TEXT("World asset assigned"), LevelInstance->SetWorldAsset(TSoftObjectPtr<UWorld>(FSoftObjectPath(SubLevelPath + TEXT(".") + FPackageName::GetShortName(SubLevelPath))))))
+			{
+				return;
+			}
+			Les()->SaveCurrentLevel();
+
+			ULevelToolset::EditLevelInstance(Actor);
+			TestNotNull(TEXT("Editing"), UWorld::GetSubsystem<ULevelInstanceSubsystem>(Actor->GetWorld())->GetEditingLevelInstance());
+			ULevelToolset::CommitLevelInstance(Actor, /*bDiscard=*/true);
+			TestNull(TEXT("No longer editing"), UWorld::GetSubsystem<ULevelInstanceSubsystem>(Actor->GetWorld())->GetEditingLevelInstance());
+		});
+
+		It(TEXT("EditLevelInstance/CommitLevelInstance raise for an actor that is not a level instance"), [this]()
+		{
+			AActor* Plain = ULevelToolset::AddToSceneFromClass(AActor::StaticClass(), TEXT("NotALI"), FTransform());
+			if (!TestNotNull(TEXT("Created"), Plain))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(Plain));
+
+			const FString EditError = CaptureError([&]() { ULevelToolset::EditLevelInstance(Plain); });
+			TestTrue(TEXT("Edit raises"), EditError.Contains(TEXT("LevelInstanceInterface")));
+			const FString CommitError = CaptureError([&]() { ULevelToolset::CommitLevelInstance(Plain); });
+			TestTrue(TEXT("Commit raises"), CommitError.Contains(TEXT("LevelInstanceInterface")));
+			const FString NullError = CaptureError([&]() { ULevelToolset::EditLevelInstance(nullptr); });
+			TestTrue(TEXT("Null raises"), NullError.Contains(TEXT("LevelInstanceInterface")));
 		});
 
 		It(TEXT("FindActors finds an actor inside a level instance that is not in edit mode"), [this]()

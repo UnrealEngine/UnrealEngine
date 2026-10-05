@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "LevelInstance/LevelInstanceActor.h"
 #include "UObject/Object.h"
 
 #include "ToolsetRegistry/ToolsetPermissionProvider.h"
@@ -25,4 +26,12 @@ public:
 	virtual TArray<FString> GetGrantedRoles() const override { return {}; }
 	virtual bool IsRestricted() const override { return bRestricted; }
 	//~ End IToolsetPermissionProvider
+};
+
+// Level instance that is only reachable through its ALevelInstance base and ILevelInstanceInterface,
+// standing in for level instance types that add behavior on top of ALevelInstance.
+UCLASS(Hidden)
+class ALevelToolsetTestLevelInstance : public ALevelInstance
+{
+	GENERATED_BODY()
 };
