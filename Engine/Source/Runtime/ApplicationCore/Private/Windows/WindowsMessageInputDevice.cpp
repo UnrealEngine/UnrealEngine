@@ -518,6 +518,7 @@ bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wP
 		// (De)activation can swallow key-up transitions; forget all held keys so the next real press is not
 		// suppressed as a repeat. Observe only — the application owns activation processing.
 		FMemory::Memzero(bRawKeyDown);
+		FMemory::Memzero(bSuppressNextKeyUp);
 		return false;
 
 		// ---- Mouse ----
@@ -673,6 +674,7 @@ void FWindowsMessageInputDevice::ProcessKeyDown(WPARAM wParam, LPARAM lParam)
 	if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
 	{
 		bRawKeyDown[ActualKey] = true;
+		bSuppressNextKeyUp[ActualKey] = false;
 	}
 
 	// Get the character code from the virtual key pressed. If 0, no translation from virtual key to character exists
@@ -743,6 +745,11 @@ void FWindowsMessageInputDevice::ProcessKeyUp(WPARAM wParam, LPARAM lParam)
 	if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
 	{
 		bRawKeyDown[ActualKey] = false;
+		if (bSuppressNextKeyUp[ActualKey])
+		{
+			bSuppressNextKeyUp[ActualKey] = false;
+			return;
+		}
 	}
 
 	// Key up events are never repeats
@@ -1139,6 +1146,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (bKeyDown)
 			{
+				bSuppressNextKeyUp[ActualKey] = false;
 				if (!bRawKeyDown[ActualKey])
 				{
 					// Track the key before emitting it, mirroring ProcessKeyDown's reentrancy handling
@@ -1161,7 +1169,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				bRawKeyDown[ActualKey] = false;
 
-				MessageHandler->OnKeyUp(ActualKey, CharCode, false);
+				if (bSuppressNextKeyUp[ActualKey])
+				{
+					bSuppressNextKeyUp[ActualKey] = false;
+				}
+				else
+				{
+					MessageHandler->OnKeyUp(ActualKey, CharCode, false);
+				}
 			}
 		}
 		else
@@ -1447,6 +1462,40 @@ void FWindowsMessageInputDevice::ClearStaleKeyDownTracking()
 	}
 }
 
+void FWindowsMessageInputDevice::ClearReleasedModifierKeys()
+{
+	struct FModifierKeyCode
+	{
+		int32 KeyCode;
+		FWindowsApplication::EModifierKey::Type ModifierKey;
+	};
+	static constexpr FModifierKeyCode ModifierKeyCodes[] =
+	{
+		{ VK_LSHIFT, FWindowsApplication::EModifierKey::LeftShift },
+		{ VK_RSHIFT, FWindowsApplication::EModifierKey::RightShift },
+		{ VK_LCONTROL, FWindowsApplication::EModifierKey::LeftControl },
+		{ VK_RCONTROL, FWindowsApplication::EModifierKey::RightControl },
+		{ VK_LMENU, FWindowsApplication::EModifierKey::LeftAlt },
+		{ VK_RMENU, FWindowsApplication::EModifierKey::RightAlt },
+	};
+
+	// Only clear: marking a queued press as held would misclassify it as a repeat.
+	for (const FModifierKeyCode& ModifierKeyCode : ModifierKeyCodes)
+	{
+		if (WindowsApplication.GetModifierKeyState(ModifierKeyCode.ModifierKey) && ((::GetAsyncKeyState(ModifierKeyCode.KeyCode) & 0x8000) == 0))
+		{
+			WindowsApplication.SetModifierKeyState(ModifierKeyCode.ModifierKey, false);
+			bRawKeyDown[ModifierKeyCode.KeyCode] = false;
+			bSuppressNextKeyUp[ModifierKeyCode.KeyCode] = true;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			MessageHandler->OnKeyUp(ModifierKeyCode.KeyCode, 0, false);
+		}
+	}
+}
+
 int32 FWindowsMessageInputDevice::GetTouchIndexForID(int32 TouchID)
 {
 	for (int32 Index = 0; Index < TouchInfoArray.Num(); ++Index)
@@ -1540,6 +1589,13 @@ void FWindowsMessageInputDevice::HandlePostPumpMessages()
 		CheckForShiftUpEvents(VK_LSHIFT);
 		CheckForShiftUpEvents(VK_RSHIFT);
 	}
+
+	// Preserve queued input's modifier state before repairing missed releases.
+	if (bClearReleasedModifierKeysAfterPump)
+	{
+		bClearReleasedModifierKeysAfterPump = false;
+		ClearReleasedModifierKeys();
+	}
 }
 
 void FWindowsMessageInputDevice::RegisterHighPrecisionMouseMode()
@@ -1568,6 +1624,7 @@ void FWindowsMessageInputDevice::RegisterHighPrecisionMouseMode()
 		RawInputDevice.dwFlags = RIDEV_NOLEGACY | RIDEV_APPKEYS;
 		RawInputDevice.hwndTarget = HighPrecisionMouseInputWindowHandle;
 		::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
+		bClearReleasedModifierKeysAfterPump = true;
 	}
 
 	bCachedUseWorkerThreadForRawInput = bUseWorkerThreadForRawInputLocal;
@@ -1585,6 +1642,7 @@ void FWindowsMessageInputDevice::UnregisterHighPrecisionMouseMode()
 		RawInputDevice.hwndTarget = nullptr;
 		::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
 		bRawInputKeyboardActive = false;
+		bClearReleasedModifierKeysAfterPump = true;
 	}
 
 	if (bCachedUseWorkerThreadForRawInput)

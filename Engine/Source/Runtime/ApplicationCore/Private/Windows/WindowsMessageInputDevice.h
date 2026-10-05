@@ -125,6 +125,9 @@ private:
 	/** Polls for a missed shift key-up (VK_SHIFT does not generate an up message if the other shift is held). */
 	void CheckForShiftUpEvents(int32 KeyCode);
 
+	/** Repairs missed modifier releases across raw keyboard registration changes. */
+	void ClearReleasedModifierKeys();
+
 	/** Gets the engine touch index for a given Windows touch/pointer ID, or INDEX_NONE. */
 	int32 GetTouchIndexForID(int32 TouchID);
 
@@ -151,12 +154,17 @@ private:
 	bool bRawInputKeyboardActive = false;
 	HWND HighPrecisionMouseInputWindowHandle = nullptr;
 
+	bool bClearReleasedModifierKeysAfterPump = false;
+
 	/**
 	 * Which keys are currently reported down, indexed by virtual key. Raw input (RIDEV_NOLEGACY) reports
 	 * auto-repeats as fresh key-makes, so this is what turns them into a single key-down; it also dedupes
 	 * presses that span the raw/legacy transition. Cleared on WM_ACTIVATE (missed key-ups while inactive).
 	 */
 	bool bRawKeyDown[255] = {};
+
+	/** Suppress a late real release after synthesizing one for a missed modifier release. */
+	bool bSuppressNextKeyUp[255] = {};
 
 	/** RDP raw-input simulation state (absolute-to-relative cursor wrapping). */
 	bool bSimulatingHighPrecisionMouseInputForRDP = false;
