@@ -691,33 +691,53 @@ void FAutomationControllerManager::ProcessAvailableTasks()
 			{
 				//we don't need to test this cluster anymore
 				ClusterDistributionMask &= ~( 1 << ClusterIndex );
-
-				if ( ClusterDistributionMask == 0 )
-				{
-					ProcessResults();
-
-					// Close play window
-					#if WITH_EDITOR
-					if (!bKeepPIEOpen)
-					{
-						GetAutomationControllerRequestEndPlayMapDelegate().ExecuteIfBound();
-					}
-					#endif
-
-					// Notify the workers about stopping the session.
-					StopStartedTestSessions();
-
-					//Notify the graphical layout we are done processing results.
-					TestsCompleteDelegate.Broadcast();
-				}
 			}
 		}
+
+		// Once per pass, not per cluster: a cluster already out of the mask passed the check above too and ended the run again.
+		TryCompleteTestRun();
 	}
 
 	if ( bIsLocalSession == false )
 	{
 		// Update the test status for timeouts if this is not a local session
 		UpdateTests();
+	}
+}
+
+void FAutomationControllerManager::CompleteTestRun()
+{
+	ProcessResults();
+
+	// Close play window
+#if WITH_EDITOR
+	if (!bKeepPIEOpen)
+	{
+		GetAutomationControllerRequestEndPlayMapDelegate().ExecuteIfBound();
+	}
+#endif
+
+	// Notify the workers about stopping the session.
+	StopStartedTestSessions();
+
+	//Notify the graphical layout we are done processing results.
+	TestsCompleteDelegate.Broadcast();
+
+	// Decided here rather than in the retirement branch, so a run that ends on a late verdict reports it the same way.
+	if ( !DeviceClusterManager.HasActiveDevice() )
+	{
+		UE_LOGF(LogAutomationController, Display, "Module disabled");
+		SetControllerStatus(EAutomationControllerModuleState::Disabled);
+	}
+}
+
+void FAutomationControllerManager::TryCompleteTestRun()
+{
+	// Only CompleteTestRun and StopTests clear the Running state, so when several drops in one pass find the mask empty the run still ends once.
+	// A request never outlives its device (HandleWorkerOfflineMessage fails them first), so an empty mask means nothing is in flight.
+	if ( AutomationTestState == EAutomationControllerModuleState::Running && !IsDistributingTests() )
+	{
+		CompleteTestRun();
 	}
 }
 
@@ -1401,6 +1421,58 @@ void FAutomationControllerManager::ResetDevicePingTimes()
 	}
 }
 
+void FAutomationControllerManager::FailRunningRequest(const int32 Index, const FString& Reason)
+{
+	// Copied out first, as the entry is dropped at the end.
+	const FGuid OwnerInstanceId = TestRunningArray[Index].OwnerInstanceId;
+	const int32 ClusterIndex = TestRunningArray[Index].ClusterIndex;
+
+	// The request records its own report, which stays right even if the device has moved on.
+	TSharedPtr<IAutomationReport> Report = TestRunningArray[Index].OwnerReport;
+	check(Report.IsValid());
+
+	bHasErrors = true;
+
+	++ReportsWithErrorsCount;
+	++ErrorTotal;
+
+	int32 FoundClusterIndex = INDEX_NONE;
+	int32 DeviceIndex = INDEX_NONE;
+	const bool bDeviceKnown = DeviceClusterManager.FindDevice(OwnerInstanceId, FoundClusterIndex, DeviceIndex);
+
+	FAutomationTestResults TestResults;
+	TestResults.State = EAutomationState::Fail;
+	FString DeviceName = TEXT("unknown");
+	if (bDeviceKnown)
+	{
+		TestResults.GameInstance = DeviceClusterManager.GetClusterGameInstanceId(FoundClusterIndex, DeviceIndex).ToString();
+		DeviceName = DeviceClusterManager.GetClusterDeviceName(FoundClusterIndex, DeviceIndex);
+	}
+	// ReportAutomationResult below logs these against the test, so they are not logged again here.
+	TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Error, Reason));
+	TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Device: %s"), *DeviceName)));
+
+	// Set the results
+	SetTestResults(Report, ClusterIndex, TestResults);
+	bTestResultsAvailable = true;
+
+	const FAutomationTestResults& FinalResults = Report->GetResults(ClusterIndex, CurrentTestPass);
+
+	// Report the verdict as the reply path does; without it the failure reaches the json report but never the log.
+	ReportAutomationResult(Report, ClusterIndex, CurrentTestPass);
+
+	// Gather all of the data relevant to this test for our json reporting.
+	CollectTestResults(Report, FinalResults);
+
+	// Drop the test, as a device left holding one is never selectable again.
+	if (bDeviceKnown)
+	{
+		DeviceClusterManager.SetTest(FoundClusterIndex, DeviceIndex, NULL);
+	}
+
+	TestRunningArray.RemoveAt(Index);
+}
+
 void FAutomationControllerManager::UpdateTests()
 {
 	const double kIgnoreAsFrameHitchDelta = 2.0f;
@@ -1425,88 +1497,42 @@ void FAutomationControllerManager::UpdateTests()
 				const bool bResultLost = TestRunningArray[Index].NotRunningPongCount > LostResultPongCount;
 				if (TestRunningArray[Index].LastPingTime > GameInstanceLostTimerSeconds || bResultLost)
 				{
-					// An offline worker is removed from its cluster but its requests are not, so the device may be gone. The verdict is written
-					// either way; only the device work below needs it present.
+					const int32 ClusterIndex = TestRunningArray[Index].ClusterIndex;
+					// Looked up to retire it below; FailRunningRequest writes the verdict whether or not the device is still known.
 					int32 FoundClusterIndex = INDEX_NONE;
 					int32 DeviceIndex = INDEX_NONE;
 					const bool bDeviceKnown = DeviceClusterManager.FindDevice(TestRunningArray[Index].OwnerInstanceId, FoundClusterIndex, DeviceIndex);
-					const int32 ClusterIndex = TestRunningArray[Index].ClusterIndex;
 
-					// The request records its own report, which stays right even if the device has moved on.
-					TSharedPtr <IAutomationReport> Report = TestRunningArray[Index].OwnerReport;
-					check(Report.IsValid());
-
-					bHasErrors = true;
-
-					++ReportsWithErrorsCount;
-					++ErrorTotal;
-
-					FAutomationTestResults TestResults;
-					TestResults.State = EAutomationState::Fail;
-					FString DeviceName = TEXT("unknown");
-					if (bDeviceKnown)
-					{
-						TestResults.GameInstance = DeviceClusterManager.GetClusterGameInstanceId(FoundClusterIndex, DeviceIndex).ToString();
-						DeviceName = DeviceClusterManager.GetClusterDeviceName(FoundClusterIndex, DeviceIndex);
-					}
-					// ReportAutomationResult below logs these against the test, so they are not logged again here.
-					TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Error, !bDeviceKnown
-						? TEXT("Device went offline before reporting a result")
+					const FString Reason = !bDeviceKnown
+						? FString(TEXT("Device went offline before reporting a result"))
 						: bResultLost
-							? (TestRunningArray[Index].bStartConfirmed
+							? FString(TestRunningArray[Index].bStartConfirmed
 								? TEXT("Device ran the test but its result never arrived")
 								: TEXT("Device never ran the test and reported no result"))
-							: FString::Printf(TEXT("Timeout waiting for device after %.1f seconds"), GameInstanceLostTimerSeconds)));
-					TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Device: %s"), *DeviceName)));
+							: FString::Printf(TEXT("Timeout waiting for device after %.1f seconds"), GameInstanceLostTimerSeconds);
+					FailRunningRequest(Index--, Reason);
 
-					// Set the results
-					SetTestResults(Report, ClusterIndex, TestResults);
-					bTestResultsAvailable = true;
-
-					const FAutomationTestResults& FinalResults = Report->GetResults(ClusterIndex, CurrentTestPass);
-
-					// Report the verdict as the reply path does; without it the failure reaches the json report but never the log.
-					ReportAutomationResult(Report, ClusterIndex, CurrentTestPass);
-
-					// Gather all of the data relevant to this test for our json reporting.
-					CollectTestResults(Report, FinalResults);
-
-					// Drop the test either way, as a device left holding one is never selectable again. Only retire one that stopped answering.
-					if (bDeviceKnown)
+					// Only retire a device that stopped answering; one that answered but lost the request stays in service.
+					if (bDeviceKnown && !bResultLost)
 					{
-						DeviceClusterManager.SetTest(FoundClusterIndex, DeviceIndex, NULL);
-						if (!bResultLost)
-						{
-							DeviceClusterManager.DisableDevice(FoundClusterIndex, DeviceIndex);
-						}
+						DeviceClusterManager.DisableDevice(FoundClusterIndex, DeviceIndex);
 					}
 
-					// Remove the running test
-					TestRunningArray.RemoveAt(Index--);
-
-					// If there are no more devices, set the module state to disabled
+					// With no active device left there is nothing to distribute to; otherwise only a cluster left without one leaves the mask.
 					if ( DeviceClusterManager.HasActiveDevice() == false )
 					{
-						// Process results first to write out the report
-						ProcessResults();
-
-						UE_LOGF(LogAutomationController, Display, "Module disabled");
-						SetControllerStatus(EAutomationControllerModuleState::Disabled);
 						ClusterDistributionMask = 0;
 					}
 					else
 					{
 						UE_LOGF(LogAutomationController, Display, "Module not disabled. Keep looking.");
-						// Remove the cluster from the mask if there are no active devices left
 						if ( DeviceClusterManager.GetNumActiveDevicesInCluster(ClusterIndex) == 0 )
 						{
 							ClusterDistributionMask &= ~( 1 << ClusterIndex );
 						}
-						if ( TestRunningArray.Num() == 0 )
-						{
-							SetControllerStatus(EAutomationControllerModuleState::Ready);
-						}
 					}
+					// ProcessAvailableTasks only ends a run from a cluster still in the mask, so one whose last cluster left here ends here.
+					TryCompleteTestRun();
 				}
 				else
 				{
@@ -1667,7 +1693,7 @@ void FAutomationControllerManager::HandlePongMessage( const FAutomationWorkerPon
 	}
 
 	// Back to work only when a build that can answer reports itself idle: zero means idle or busy for one that cannot, and handing it
-	// another test puts two on it at once. Gated on distribution, as the run state goes Ready mid-run once nothing is dispatched.
+	// another test puts two on it at once. Gated on distribution so an idle pong after the run has finished does not re-arm a cluster.
 	if (Message.bReportsDispatchId && Message.CurrentDispatchId == 0 && IsDistributingTests())
 	{
 		int32 ClusterIndex = INDEX_NONE;
@@ -2055,8 +2081,17 @@ void FAutomationControllerManager::HandleRunTestsReplyMessage(const FAutomationW
 
 void FAutomationControllerManager::HandleWorkerOfflineMessage( const FAutomationWorkerWorkerOffline& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context )
 {
-	FGuid DeviceInstanceId = Message.InstanceId;
-	DeviceClusterManager.Remove(DeviceInstanceId);
+	// Failed before the device goes, so a request never outlives its device: nothing can answer them any more, and a run would
+	// otherwise wait on them for the lost-instance timeout, or for ever in a local session, which never times a request out.
+	for ( int32 Index = 0; Index < TestRunningArray.Num(); Index++ )
+	{
+		if ( TestRunningArray[Index].OwnerInstanceId == Message.InstanceId )
+		{
+			FailRunningRequest(Index--, TEXT("Device went offline before reporting a result"));
+		}
+	}
+
+	DeviceClusterManager.Remove(Message.InstanceId);
 }
 
 bool FAutomationControllerManager::IsDeviceGroupFlagSet( EAutomationDeviceGroupTypes::Type InDeviceGroup ) const

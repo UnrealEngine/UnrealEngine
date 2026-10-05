@@ -330,6 +330,15 @@ protected:
 	/** Processes the results after tests are complete. */
 	void ProcessResults();
 
+	/** Ends the run: exports the results, stops the worker sessions, fires the complete delegate and reports Disabled if no active device is left. */
+	void CompleteTestRun();
+
+	/** Ends the run if it is still Running and no cluster is distributing. Idempotent, so any site that may have emptied the mask can call it. */
+	void TryCompleteTestRun();
+
+	/** Fails the tracked request at Index with Reason, reports and collects the verdict, frees its device and drops the request. */
+	void FailRunningRequest(const int32 Index, const FString& Reason);
+
 	/**
 	 * Removes the test info for a request. Keyed on the request, as the device may be holding a later one by now.
 	 *
@@ -520,7 +529,7 @@ private:
 		TSharedPtr<IAutomationReport> OwnerReport;
 		/** Identifies this request, echoed by the worker so its reply and progress can be matched to it */
 		uint32 DispatchId;
-		/** The cluster dispatched to, so results can still be recorded if the device is gone by then */
+		/** The cluster dispatched to, so results land in the right place if the device has moved on by then */
 		int32 ClusterIndex;
 		/** True once a pong reported the worker running this request. Only affects how a failure is worded */
 		bool bStartConfirmed;
