@@ -199,7 +199,8 @@ FText SNiagaraOverviewGraphTitleBar::GetSystemSubheaderText() const
 	{
 		for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterModel : SystemViewModel.Pin()->GetEmitterHandleViewModels())
 		{
-			if (FVersionedNiagaraEmitterData* EmitterData = EmitterModel->GetEmitterHandle()->GetEmitterData())
+			FNiagaraEmitterHandle* EmitterHandle = EmitterModel->GetEmitterHandle();
+			if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle ? EmitterHandle->GetEmitterData() : nullptr)
 			{
 				if (FVersionedNiagaraEmitterData* ParentData = EmitterData->GetParent().GetEmitterData())
 				{
@@ -383,13 +384,13 @@ bool SNiagaraOverviewGraphTitleBar::IsUsingDeprecatedEmitter() const
 	{
 		for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterModel : SystemViewModel.Pin()->GetEmitterHandleViewModels())
 		{
-			if (FVersionedNiagaraEmitterData* EmitterData = EmitterModel->GetEmitterHandle()->GetEmitterData())
+			FNiagaraEmitterHandle* EmitterHandle = EmitterModel->GetEmitterHandle();
+			FVersionedNiagaraEmitterData* EmitterData = EmitterHandle ? EmitterHandle->GetEmitterData() : nullptr;
+			FVersionedNiagaraEmitterData* ParentData = EmitterData ? EmitterData->GetParent().GetEmitterData() : nullptr;
+			if(ParentData)
 			{
-				if(FVersionedNiagaraEmitterData* ParentData = EmitterData->GetParent().GetEmitterData())
-				{
-					bool bHasDeprecatedParentAsset = UE::UserAssetTags::HasUserAssetTag(EmitterData->GetParent().Emitter, "Deprecated");
-					return ParentData->bDeprecated || bHasDeprecatedParentAsset;
-				}
+				const bool bHasDeprecatedParentAsset = UE::UserAssetTags::HasUserAssetTag(EmitterData->GetParent().Emitter, "Deprecated");
+				return ParentData->bDeprecated || bHasDeprecatedParentAsset;
 			}
 		}
 	}
