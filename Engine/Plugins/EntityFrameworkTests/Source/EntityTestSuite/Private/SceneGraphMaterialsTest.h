@@ -8,6 +8,8 @@
 #include "EntityTestSuite.test_material_component.gen.h"
 #include "EntityTestSuite.test_material.gen.h"
 #include "EntityTestSuite.test_different_material_component.gen.h"
+#include "EntityTestSuite.test_grouped_material.gen.h"
+#include "EntityTestSuite.test_grouped_material_component.gen.h"
 
 namespace verse
 {
@@ -60,6 +62,39 @@ public:
 
 	TPtr<TOptional<TNonNullPtr<test_material>>> DynamicMaterial;
 
+};
+
+//------------------------------------------------------------------------
+class test_grouped_material : public material
+{
+	TEST_GROUPED_MATERIAL_BODY();
+
+public:
+
+	virtual void OnRep_GroupedVerseAssetProperty(const FGroupedRepNotifyInfo& Info) override;
+
+	/** Properties received by OnRep_GroupedVerseAssetProperty, in call order. */
+	TArray<FName> GroupedRepNotifyProperties;
+};
+
+//------------------------------------------------------------------------
+class test_grouped_material_component : public component
+{
+	TEST_GROUPED_MATERIAL_COMPONENT_BODY();
+
+public:
+
+	test_grouped_material* GetDynamicMaterial() const
+	{
+		return DynamicMaterial.Get().IsSet() ? DynamicMaterial.Get().GetValue().Get() : nullptr;
+	}
+
+	TPtr<TOptional<TNonNullPtr<test_grouped_material>>> DynamicMaterial;
+
+protected:
+
+	virtual void OnBeginSimulation() override;
+	virtual void OnEndSimulation() override;
 };
 
 

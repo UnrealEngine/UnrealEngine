@@ -60,3 +60,30 @@ test_different_material_component<native><epic_internal> := class<final_super>(c
 
     @replicated("")
     var DynamicMaterial<native>:?test_material = false
+
+@hide_in_editor
+test_grouped_material<native><epic_internal> := class(material):
+
+    MaterialPath<override>:string = "/EntityFrameworkTests/MaterialsTest/Material_MaterialsTest.Material_MaterialsTest"
+
+    @replicated("GroupedRepNotify=OnRep_GroupedVerseAssetProperty")
+    var BaseColor:color = NamedColors.Red
+
+    GetColor<native_callable>():color=
+        BaseColor
+
+@hide_in_editor
+test_grouped_material_component<native><epic_internal> := class<final_super>(component):
+
+    @replicated("")
+    var DynamicMaterial<native>:?test_grouped_material = false
+
+    OnBeginSimulation<override>():void=
+        Mat := test_grouped_material{}
+        set DynamicMaterial = option{ Mat }
+        set Mat.BaseColor = NamedColors.Blue
+        (super:)OnBeginSimulation()
+
+    ChangeDynamicColor<native_callable>():void=
+        if (Mat := DynamicMaterial?):
+            set Mat.BaseColor = NamedColors.Green

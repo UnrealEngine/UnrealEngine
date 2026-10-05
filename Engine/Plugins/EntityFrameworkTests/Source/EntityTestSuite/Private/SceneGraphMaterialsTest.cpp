@@ -30,6 +30,8 @@
 #include "EntityTestSuite.test_material_component.gen.ipp"
 #include "EntityTestSuite.test_material.gen.ipp"
 #include "EntityTestSuite.test_different_material_component.gen.ipp"
+#include "EntityTestSuite.test_grouped_material.gen.ipp"
+#include "EntityTestSuite.test_grouped_material_component.gen.ipp"
 
 namespace verse
 {
@@ -140,6 +142,38 @@ void test_different_material_component::ChangeDynamicMaterial(test_material* New
 			test_material* Material = DynamicMaterial.Get().GetValue();
 			Material->CreateReplicationLink(Entity);
 		}
+	}
+}
+
+//------------------------------------------------------------------------
+
+void test_grouped_material::OnRep_GroupedVerseAssetProperty(const FGroupedRepNotifyInfo& Info)
+{
+	GroupedRepNotifyProperties.Add(Info.Property ? Info.Property->GetFName() : NAME_None);
+	Super::OnRep_GroupedVerseAssetProperty(Info);
+}
+
+//------------------------------------------------------------------------
+
+void test_grouped_material_component::OnBeginSimulation()
+{
+	Super::OnBeginSimulation();
+
+	replication_component* RepComp = Entity->GetComponentByType<replication_component>();
+	if (material::IsRootObjectReplicationEnabled() && RepComp && RepComp->IsReplicationEnabled() && DynamicMaterial.Get().IsSet())
+	{
+		DynamicMaterial.Get().GetValue()->CreateReplicationLink(Entity);
+	}
+}
+
+void test_grouped_material_component::OnEndSimulation()
+{
+	Super::OnEndSimulation();
+
+	replication_component* RepComp = Entity->GetComponentByType<replication_component>();
+	if (material::IsRootObjectReplicationEnabled() && RepComp && RepComp->IsReplicationEnabled() && DynamicMaterial.Get().IsSet())
+	{
+		DynamicMaterial.Get().GetValue()->RemoveReplicationLink(Entity);
 	}
 }
 
@@ -345,6 +379,56 @@ void FSceneGraphMaterials::Define()
 
 				ENTITY_TEST_EQUAL(TEXT("Asset path is not correctly initialized on the client"), ClientPrefabEntity.TestComponent->EditableMaterial.Get()->GetAssetPath().ToString(), MaterialAssetPath.ToString());
 			}
+		});
+
+		It("Test material property replication with a GroupedRepNotify", [this]()
+		{
+			const FProperty* BaseColorProperty = verse::test_grouped_material::StaticClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(TEXT("BaseColor"))));
+			ENTITY_TEST_NOT_NULL(TEXT("BaseColor property exists"), BaseColorProperty);
+			ENTITY_TEST_TRUE(TEXT("BaseColor is flagged CPF_GroupedRepNotify"), BaseColorProperty->HasAnyPropertyFlags(CPF_GroupedRepNotify));
+			ENTITY_TEST_EQUAL(TEXT("BaseColor RepNotify is the grouped asset RepNotify"), BaseColorProperty->RepNotifyFunc, GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetProperty));
+
+			verse::test_grouped_material_component* ServerComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::test_grouped_material_component>(ServerEntity.Entity);
+			ENTITY_TEST_NOT_NULL(TEXT("Unable to create the grouped material component on the server entity"), ServerComponent);
+
+			TestWorld->TickAll();
+
+			verse::test_grouped_material_component* ClientComponent = ClientEntity.Entity->GetComponentByType<verse::test_grouped_material_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("Unable to get the grouped material component on the client entity"), ClientComponent);
+
+			verse::test_grouped_material* ServerMaterial = ServerComponent->GetDynamicMaterial();
+			ENTITY_TEST_NOT_NULL(TEXT("Server grouped material exists"), ServerMaterial);
+			verse::test_grouped_material* ClientMaterial = ClientComponent->GetDynamicMaterial();
+			ENTITY_TEST_NOT_NULL(TEXT("Client grouped material was replicated"), ClientMaterial);
+
+			auto GetColor = [](verse::test_grouped_material* Material, verse::entity* Entity)
+			{
+				verse::color Color{ -1.0, -1.0, -1.0 };
+				UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity));
+				Material->GetColor(verse::FExecutionContext::GetActiveContext(), Color);
+				return Color;
+			};
+
+			auto IsSameColor = [](const verse::color& A, const verse::color& B)
+			{
+				return (A.R == B.R) && (A.G == B.G) && (A.B == B.B);
+			};
+
+			ENTITY_TEST_TRUE(TEXT("Initial client color matches the server"), IsSameColor(GetColor(ServerMaterial, ServerEntity.Entity), GetColor(ClientMaterial, ClientEntity.Entity)));
+			ENTITY_TEST_EQUAL(TEXT("Grouped RepNotify called once on initial replication"), ClientMaterial->GroupedRepNotifyProperties.Num(), 1);
+			ENTITY_TEST_EQUAL(TEXT("Grouped RepNotify received BaseColor on initial replication"), ClientMaterial->GroupedRepNotifyProperties[0], BaseColorProperty->GetFName());
+
+			ClientMaterial->GroupedRepNotifyProperties.Reset();
+			{
+				UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(ServerEntity.Entity));
+				ServerComponent->ChangeDynamicColor(verse::FExecutionContext::GetActiveContext());
+			}
+
+			TestWorld->TickAll();
+
+			ENTITY_TEST_TRUE(TEXT("Changed client color matches the server"), IsSameColor(GetColor(ServerMaterial, ServerEntity.Entity), GetColor(ClientMaterial, ClientEntity.Entity)));
+			ENTITY_TEST_EQUAL(TEXT("Grouped RepNotify called once after a change"), ClientMaterial->GroupedRepNotifyProperties.Num(), 1);
+			ENTITY_TEST_EQUAL(TEXT("Grouped RepNotify received BaseColor after a change"), ClientMaterial->GroupedRepNotifyProperties[0], BaseColorProperty->GetFName());
 		});
 	});
 }

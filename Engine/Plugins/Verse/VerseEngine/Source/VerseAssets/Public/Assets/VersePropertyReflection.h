@@ -218,6 +218,7 @@ namespace IPropertyReflection
 		bool							bEmitEditableOnInternalStorage = false;
 		bool							bEmitInternalStorageAsPrivate = false;
 		uLang::CUTF8String				BaseClassOverride;		// Optional base class override, when empty uses the base asset class
+		uLang::CUTF8String				GroupedRepNotifyMethod;	// Optional native GroupedRepNotify method, when set it replaces the per-property ___PropertyInterface RepNotify
 	};
 
 

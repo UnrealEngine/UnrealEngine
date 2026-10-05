@@ -729,7 +729,11 @@ namespace IPropertyReflection
 
 						if (!AvailableSetConversion && Entry.bIsReplicated && !Entry.InterfaceReference.IsSet())
 						{
-							const uLang::CUTF8String RepNotifyString = Entry.bHasRepNotify ? uLang::CUTF8String("RepNotify=___PropertyInterface_On_%s_Changed", *Entry.Name) : uLang::CUTF8String("");
+							uLang::CUTF8String RepNotifyString;
+							if (Entry.bHasRepNotify)
+							{
+								RepNotifyString = VerseProperties.GroupedRepNotifyMethod.IsFilled() ? uLang::CUTF8String("GroupedRepNotify=%s", *VerseProperties.GroupedRepNotifyMethod) : uLang::CUTF8String("RepNotify=___PropertyInterface_On_%s_Changed", *Entry.Name);
+							}
 							ClassStringBuilder.AppendFormat("%s@replicated(\"%s\")\n", *Input.Indent[1], *RepNotifyString);
 						}
 

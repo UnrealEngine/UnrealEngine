@@ -5433,6 +5433,52 @@ private:
         return Data.IsVar() && !Data.IsNative();
     }
 
+    bool HasStringLiteralContaining(const CExpressionBase& Expression, const CUTF8StringView& Text)
+    {
+        const EAstNodeType NodeType = Expression.GetNodeType();
+        if (NodeType == EAstNodeType::Literal_String)
+        {
+            return static_cast<const CExprString&>(Expression)._String.ToStringView().Contains(Text);
+        }
+        if (NodeType == EAstNodeType::Invoke_Invocation)
+        {
+            return HasStringLiteralContaining(*static_cast<const CExprInvocation&>(Expression).GetArgument(), Text);
+        }
+        if (NodeType == EAstNodeType::Invoke_MakeTuple)
+        {
+            for (const TSRef<CExpressionBase>& SubExpr : static_cast<const CExprMakeTuple&>(Expression).GetSubExprs())
+            {
+                if (HasStringLiteralContaining(*SubExpr, Text))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (NodeType == EAstNodeType::Invoke_MakeNamed)
+        {
+            const TSPtr<CExpressionBase>& Value = static_cast<const CExprMakeNamed&>(Expression).GetValue();
+            return Value && HasStringLiteralContaining(*Value, Text);
+        }
+        if (NodeType == EAstNodeType::Invoke_Type)
+        {
+            return HasStringLiteralContaining(*static_cast<const CExprInvokeType&>(Expression)._Argument, Text);
+        }
+        return false;
+    }
+
+    bool IsNamedByAttributeText(const CDefinition& Definition, const CUTF8String& Name)
+    {
+        for (const SAttribute& Attribute : Definition.GetAttributes()._Attributes)
+        {
+            if (HasStringLiteralContaining(*Attribute._Expression, Name.ToStringView()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void TrySynthesizePropertyChangedInterfaceVarOnChangeHooks(CClass* Class,
                                                           const TSRef<CExprClassDefinition>& ClassDefinition,
                                                           const SExprCtx& ExprCtx)
@@ -5475,11 +5521,19 @@ private:
 
             const CUTF8String VarName = DataDef->_DataMember->GetName().AsString();
 
-            TSPtr<CExpressionBase> FuncBody = MakePropertyChangedInterfaceFuncInvocation(VarName, nullptr);
-
             // we prefix the OnChanged function name with "___PropertyInterface_" to avoid naming collisions with potential
             // user-defined functions
-            const CSymbol OnChangedFuncName{_Program->GetSymbols()->AddChecked(CUTF8String{"___PropertyInterface_On_"} + VarName + "_Changed")};
+            const CUTF8String OnChangedFuncNameString = CUTF8String{"___PropertyInterface_On_"} + VarName + "_Changed";
+
+            // The hook is only needed when an attribute names it, e.g. @replicated("RepNotify=___PropertyInterface_On_X_Changed").
+            if (!IsNamedByAttributeText(*DataDef->_DataMember->GetPrototypeDefinition(), OnChangedFuncNameString))
+            {
+                continue;
+            }
+
+            TSPtr<CExpressionBase> FuncBody = MakePropertyChangedInterfaceFuncInvocation(VarName, nullptr);
+
+            const CSymbol OnChangedFuncName{_Program->GetSymbols()->AddChecked(OnChangedFuncNameString)};
             TSRef<CExpressionBase> FuncDef = AddVstMapping(
                 TSRef<CExprDefinition>::New(
                     AddVstMapping(

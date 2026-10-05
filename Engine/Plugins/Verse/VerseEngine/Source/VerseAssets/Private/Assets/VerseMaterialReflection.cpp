@@ -294,6 +294,8 @@ namespace MaterialReflection
 			Output.bUseGetterSetterReflection = true;
 		}
 
+		Output.GroupedRepNotifyMethod = FULangConversionUtils::FNameToULangStr(GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetProperty));
+
 		/**
 		* This bool diverges the code depending on whether the MIC has a parent in an accessible digest/module. 
 		* If true, we only write out the overridden paramaters for that MIC, if false we reflect as normal.
@@ -613,34 +615,34 @@ namespace MaterialReflection
 
 					MatchesParentByInfo.Add(ParamInfo.Key, bMatchesParent);
 					if (!bMatchesParent)
-					{
+				{
 						DivergentParameterNames.Add(ParamInfo.Key.Name);
 					}
 				}
-			}
+					}
 #endif
 
 			for (const FEmittedParameter& Entry : Gathered.Emitted)
 			{
 				FVerseProperty VerseProperty = Entry.Property;
-				VerseProperty.Category		= MaterialParamCategory;
+					VerseProperty.Category		= MaterialParamCategory;
 				// The root parent class always declares the full parameter set, so anything that's a child can assume all
 				// parameters it declares are overrides.
-				VerseProperty.bIsOverride	= bIsValidChild;
+					VerseProperty.bIsOverride	= bIsValidChild;
 
-				// Ideally we would skip CPD values, but some islands appear to be using them, so to avoid breaking we need to deprecate vs remove which is not ideal
-				// Next step might be to have an asset creation cut off where we can remove rather than deprecated
+					// Ideally we would skip CPD values, but some islands appear to be using them, so to avoid breaking we need to deprecate vs remove which is not ideal
+					// Next step might be to have an asset creation cut off where we can remove rather than deprecated
 				VerseProperty.bIsDeprecated	= Entry.Metadata.PrimitiveDataIndex != INDEX_NONE;
 
 #if WITH_EDITORONLY_DATA
 				if (const bool* bMatchesParent = MatchesParentByInfo.Find(Entry.Info); bMatchesParent && *bMatchesParent)
-				{
+					{
 					InheritedParameterEntries.Emplace(Output.ParametersFound.Num(), Entry.Info.Name);
-				}
+					}
 #endif
 
-				// Add the property
-				Output.ParametersFound.Emplace(MoveTemp(VerseProperty));
+					// Add the property
+					Output.ParametersFound.Emplace(MoveTemp(VerseProperty));
 				bAddColorsDependency |= Entry.Metadata.Value.Type == EMaterialParameterType::Vector;
 			}
 

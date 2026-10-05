@@ -13,6 +13,7 @@ public class VerseAssets : ModuleRules
 		PublicIncludePathModuleNames.AddRange(
 			new string[] {
 				"Engine",
+				"NetCore",
 			}
 		);
 		

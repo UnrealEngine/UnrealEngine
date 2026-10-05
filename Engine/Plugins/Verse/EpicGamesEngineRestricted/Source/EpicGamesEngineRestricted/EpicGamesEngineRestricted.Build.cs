@@ -39,6 +39,7 @@ public class EpicGamesEngineRestricted : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"NetCore",
 				"Solaris",
 				"Verse",
 				"uLangCore",

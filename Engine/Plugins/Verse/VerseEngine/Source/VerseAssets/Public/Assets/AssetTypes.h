@@ -6,6 +6,7 @@
 #include "Colors/VerseColor.h" 
 #include "Engine/StreamableManager.h"
 #include "Engine/WorldInitializationValues.h"
+#include "Net/Core/GroupedRepNotify.h"
 #include "Net/Iris/ReplicationSystem/NetRootObjectAdapter.h"
 #include "Net/Iris/ReplicationSystem/NetRootObjectFactory.h"
 #include "UObject/SoftObjectPtr.h"
@@ -119,6 +120,10 @@ public:
 	UE_API virtual TSharedPtr<FStreamableHandle> AsyncLoad(FStreamableDelegate DelegateToCall = FStreamableDelegate());
 
 	FSimpleMulticastDelegate& GetOnAssetPathNameReplicated() { return OnAssetPathNameReplicated; }
+
+	/** Empty UFunction necessary for verse classes that want to use GroupedRepNotify */
+	UFUNCTION()
+	UE_API virtual void OnRep_GroupedVerseAssetProperty(const FGroupedRepNotifyInfo& Info);
 
 	/**
 	 * Consumers that resolve the asset once and keep that resolution (mesh_component snapshots its slot materials) register while they hold it.
@@ -327,6 +332,8 @@ public:
 
 	UE_API virtual void OnPropertyChangedFromVerse(verse::string const& PropertyName);
 
+	UE_API virtual void OnRep_GroupedVerseAssetProperty(const FGroupedRepNotifyInfo& Info) override;
+
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// Create and initialize a MID if one does not already exist.
@@ -349,6 +356,8 @@ protected:
 
 private:
 	void ResolveAssetPathFromMaterialPath();
+
+	void OnPropertyChanged(const FProperty* Property);
 
 	void OnMIDAssigned(const UVerseMaterialInstanceDynamic* MaterialInstance, const UObject* Owner);
 	void OnMIDRemoved(const UVerseMaterialInstanceDynamic* MaterialInstance, const UObject* Owner);

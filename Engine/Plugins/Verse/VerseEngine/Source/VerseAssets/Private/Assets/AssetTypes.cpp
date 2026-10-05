@@ -356,6 +356,11 @@ void UVerseAssetPtr::OnRep_AssetPathName()
 	OnAssetPathNameReplicated.Broadcast();
 }
 
+void UVerseAssetPtr::OnRep_GroupedVerseAssetProperty(const FGroupedRepNotifyInfo& Info)
+{
+	ensureMsgf(false, TEXT("%s replicates %s a GroupedRepNotify, but no class overrides this functions."), *GetPathName(), Info.Property ? *Info.Property->GetName() : TEXT("<none>"));
+}
+
 void UVerseAssetPtr::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -1031,20 +1036,30 @@ void verse::material::OnPropertyChangedFromVerse(verse::string const& PropertyNa
 {
 	if (const FProperty* Property = GetClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(PropertyName))))
 	{
-		MARK_PROPERTY_DIRTY(this, Property);
+		OnPropertyChanged(Property);
+	}
+}
 
-		if (MID)
-		{
-			if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID->IsInitialized())
-			{
-				verse::MaterialReflection::SetMaterialParameterFromProperty(MID, this, Property);
-			}
-		}
+void verse::material::OnRep_GroupedVerseAssetProperty(const FGroupedRepNotifyInfo& Info)
+{
+	OnPropertyChanged(Info.Property);
+}
 
-		if (CVar_VerseMaterial_EnableNestedReplicationLinks && IsReplicatedAsRootObject() && NetAdapter.IsReplicating())
+void verse::material::OnPropertyChanged(const FProperty* Property)
+{
+	MARK_PROPERTY_DIRTY(this, Property);
+
+	if (MID)
+	{
+		if ((CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender()) && MID->IsInitialized())
 		{
-			RefreshNestedMaterialLink(Property);
+			verse::MaterialReflection::SetMaterialParameterFromProperty(MID, this, Property);
 		}
+	}
+
+	if (CVar_VerseMaterial_EnableNestedReplicationLinks && IsReplicatedAsRootObject() && NetAdapter.IsReplicating())
+	{
+		RefreshNestedMaterialLink(Property);
 	}
 }
 
