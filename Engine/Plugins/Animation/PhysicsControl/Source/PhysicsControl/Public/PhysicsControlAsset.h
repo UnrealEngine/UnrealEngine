@@ -5,6 +5,7 @@
 #include "PhysicsControlData.h"
 #include "PhysicsControlLimbData.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "Interfaces/Interface_PreviewMeshProvider.h"
 
 #include "PhysicsControlAsset.generated.h"
@@ -76,13 +77,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = SetupEditing, Meta = (EditCondition="AutoCompileSetup"))
 	bool bAutoInvokeProfileAfterSetup = true;
 
-	// A profile asset to inherit from (can be null). If set, we will just add/modify data in that
-	UPROPERTY(EditAnywhere, Category = Inheritance)
+	// A profile asset to inherit from (can be null). If set, we will just add/modify data in that.
+	// An asset that refers back to this asset (through its parent or additional profile assets) cannot be used.
+	UPROPERTY(EditAnywhere, Category = Inheritance, meta = (GetAssetFilter = "WouldCreateInheritanceCycle"))
 	TSoftObjectPtr<UPhysicsControlAsset> ParentAsset;
 
 	// Additional profile assets from which profiles (not the setup data, extra sets etc) will be added
-	// to this asset.
-	UPROPERTY(EditAnywhere, Category = Inheritance)
+	// to this asset. An asset that refers back to this asset (through its parent or additional profile
+	// assets) cannot be used.
+	UPROPERTY(EditAnywhere, Category = Inheritance, meta = (GetAssetFilter = "WouldCreateInheritanceCycle"))
 	TArray<TSoftObjectPtr<UPhysicsControlAsset>> AdditionalProfileAssets;
 
 	// The PhysicsAsset that this control asset is targeting. This will also determine the preview
@@ -146,24 +149,43 @@ public:
 	UFUNCTION(CallInEditor, Category = Actions)
 	UE_API bool IsSetupDirty() const;
 
-
-	// Combines and returns data from our parent and ourself
+	// Combines and returns data from our parent hierarchy and ourself
 	UE_API FPhysicsControlCharacterSetupData GetCharacterSetupData() const;
 
-	// Combines and returns data from our parent and ourself
+	// Combines and returns data from our parent hierarchy and ourself
 	UE_API FPhysicsControlAndBodyModifierCreationDatas GetAdditionalControlsAndModifiers() const;
 
-	// Combines and returns data from our parent and ourself
+	// Combines and returns data from our parent hierarchy and ourself
 	UE_API FPhysicsControlSetUpdates GetAdditionalSets() const;
 
-	// Combines and returns data from our parent and ourself
+	// Combines and returns data from our parent hierarchy and ourself
 	UE_API TArray<FPhysicsControlControlAndModifierUpdates> GetInitialControlAndModifierUpdates() const;
 
-	// Combines and returns data from our parent and ourself
+	// Combines and returns data from our parent hierarchy and ourself
 	UE_API TMap<FName, FPhysicsControlControlAndModifierUpdates> GetProfiles() const;
+
+	// UObject interface
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	// END UObject interface
 
 protected:
 	FOnControlAssetCompiled OnControlAssetCompiledDelegate;
+
+private:
+	// Returns true if using the asset as our parent or as an additional profile asset would make a cycle in
+	// the asset references. The editor uses this to hide these assets in the asset picker.
+	UFUNCTION()
+	bool WouldCreateInheritanceCycle(const FAssetData& AssetData) const;
+
+	// Returns the inheritance chain in order from the root ancestor to this asset. If ParentAsset
+	// makes a cycle, the chain stops before the asset that repeats.
+	TArray<const UPhysicsControlAsset*> GetInheritanceChain() const;
+
+	// Combines and returns profiles from our parent, our additional profile assets and ourself. AssetPath
+	// contains the assets in the current recursion. An asset that is already in AssetPath is skipped, to
+	// prevent infinite recursion when the asset references make a cycle.
+	TMap<FName, FPhysicsControlControlAndModifierUpdates> GetProfiles(
+		TArray<const UPhysicsControlAsset*>& AssetPath) const;
 
 #endif
 

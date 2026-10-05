@@ -2,8 +2,12 @@
 
 #include "PhysicsControlAsset.h"
 
+#include "Algo/Reverse.h"
 #include "Engine/SkeletalMesh.h"
+#include "Logging/MessageLog.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+
+#define LOCTEXT_NAMESPACE "PhysicsControlAsset"
 
 //======================================================================================================================
 
@@ -140,14 +144,29 @@ TArray<FName> UPhysicsControlAsset::GetDirtyProfiles() const
 
 
 //======================================================================================================================
+TArray<const UPhysicsControlAsset*> UPhysicsControlAsset::GetInheritanceChain() const
+{
+	TArray<const UPhysicsControlAsset*> Chain;
+	for (const UPhysicsControlAsset* Asset = this; Asset; Asset = Asset->ParentAsset.LoadSynchronous())
+	{
+		if (Chain.Contains(Asset))
+		{
+			break;
+		}
+		Chain.Push(Asset);
+	}
+	Algo::Reverse(Chain);
+	return Chain;
+}
+
+//======================================================================================================================
 FPhysicsControlCharacterSetupData UPhysicsControlAsset::GetCharacterSetupData() const
 {
 	FPhysicsControlCharacterSetupData CompiledCharacterSetupData;
-	if (ParentAsset.LoadSynchronous())
+	for (const UPhysicsControlAsset* Asset : GetInheritanceChain())
 	{
-		CompiledCharacterSetupData = ParentAsset->GetCharacterSetupData();
+		CompiledCharacterSetupData += Asset->MyCharacterSetupData;
 	}
-	CompiledCharacterSetupData += MyCharacterSetupData;
 	return CompiledCharacterSetupData;
 }
 
@@ -155,12 +174,11 @@ FPhysicsControlCharacterSetupData UPhysicsControlAsset::GetCharacterSetupData() 
 FPhysicsControlAndBodyModifierCreationDatas UPhysicsControlAsset::GetAdditionalControlsAndModifiers() const
 {
 	FPhysicsControlAndBodyModifierCreationDatas CompiledAdditionalControlsAndModifiers;
-	if (ParentAsset.LoadSynchronous())
+	for (const UPhysicsControlAsset* Asset : GetInheritanceChain())
 	{
-		CompiledAdditionalControlsAndModifiers = ParentAsset->GetAdditionalControlsAndModifiers();
+		// this will overwrite duplicates with the value from the child asset
+		CompiledAdditionalControlsAndModifiers += Asset->MyAdditionalControlsAndModifiers;
 	}
-	// this will overwrite duplicates with our value
-	CompiledAdditionalControlsAndModifiers += MyAdditionalControlsAndModifiers; 
 	return CompiledAdditionalControlsAndModifiers;
 }
 
@@ -168,11 +186,10 @@ FPhysicsControlAndBodyModifierCreationDatas UPhysicsControlAsset::GetAdditionalC
 FPhysicsControlSetUpdates UPhysicsControlAsset::GetAdditionalSets() const
 {
 	FPhysicsControlSetUpdates CompiledAdditionalSets;
-	if (ParentAsset.LoadSynchronous())
+	for (const UPhysicsControlAsset* Asset : GetInheritanceChain())
 	{
-		CompiledAdditionalSets = ParentAsset->GetAdditionalSets();
+		CompiledAdditionalSets += Asset->MyAdditionalSets;
 	}
-	CompiledAdditionalSets += MyAdditionalSets;
 	return CompiledAdditionalSets;
 }
 
@@ -180,31 +197,139 @@ FPhysicsControlSetUpdates UPhysicsControlAsset::GetAdditionalSets() const
 TArray<FPhysicsControlControlAndModifierUpdates> UPhysicsControlAsset::GetInitialControlAndModifierUpdates() const
 {
 	TArray<FPhysicsControlControlAndModifierUpdates> CompiledInitialControlAndModifierUpdates;
-	if (ParentAsset.LoadSynchronous())
+	for (const UPhysicsControlAsset* Asset : GetInheritanceChain())
 	{
-		CompiledInitialControlAndModifierUpdates = ParentAsset->GetInitialControlAndModifierUpdates();
+		CompiledInitialControlAndModifierUpdates.Append(Asset->MyInitialControlAndModifierUpdates);
 	}
-	CompiledInitialControlAndModifierUpdates.Append(MyInitialControlAndModifierUpdates);
 	return CompiledInitialControlAndModifierUpdates;
 }
 
 //======================================================================================================================
 TMap<FName, FPhysicsControlControlAndModifierUpdates> UPhysicsControlAsset::GetProfiles() const
 {
+	TArray<const UPhysicsControlAsset*> AssetPath;
+	return GetProfiles(AssetPath);
+}
+
+//======================================================================================================================
+TMap<FName, FPhysicsControlControlAndModifierUpdates> UPhysicsControlAsset::GetProfiles(
+	TArray<const UPhysicsControlAsset*>& AssetPath) const
+{
 	TMap<FName, FPhysicsControlControlAndModifierUpdates> CompiledProfiles;
-	if (ParentAsset.LoadSynchronous())
+	if (AssetPath.Contains(this))
 	{
-		CompiledProfiles = ParentAsset->GetProfiles();
+		return CompiledProfiles;
+	}
+	AssetPath.Push(this);
+
+	if (const UPhysicsControlAsset* Parent = ParentAsset.LoadSynchronous())
+	{
+		CompiledProfiles = Parent->GetProfiles(AssetPath);
 	}
 	for (const TSoftObjectPtr<UPhysicsControlAsset>& AdditionalProfileAsset : AdditionalProfileAssets)
 	{
-		if (AdditionalProfileAsset.LoadSynchronous())
+		if (const UPhysicsControlAsset* Additional = AdditionalProfileAsset.LoadSynchronous())
 		{
-			CompiledProfiles.Append(AdditionalProfileAsset->GetProfiles());
+			CompiledProfiles.Append(Additional->GetProfiles(AssetPath));
 		}
 	}
 	CompiledProfiles.Append(MyProfiles); // this will overwrite duplicates with our value
+
+	AssetPath.Pop();
 	return CompiledProfiles;
+}
+
+//======================================================================================================================
+// Returns true if Target can be reached from Start by following ParentAsset and AdditionalProfileAssets
+static bool CanReachAsset(const UPhysicsControlAsset* Start, const UPhysicsControlAsset* Target)
+{
+	TSet<const UPhysicsControlAsset*> VisitedAssets;
+	TArray<const UPhysicsControlAsset*> AssetsToVisit;
+	AssetsToVisit.Push(Start);
+	while (!AssetsToVisit.IsEmpty())
+	{
+		const UPhysicsControlAsset* Asset = AssetsToVisit.Pop();
+		if (!Asset)
+		{
+			continue;
+		}
+		if (Asset == Target)
+		{
+			return true;
+		}
+		bool bIsAlreadyVisited = false;
+		VisitedAssets.Add(Asset, &bIsAlreadyVisited);
+		if (bIsAlreadyVisited)
+		{
+			continue;
+		}
+		AssetsToVisit.Push(Asset->ParentAsset.LoadSynchronous());
+		for (const TSoftObjectPtr<UPhysicsControlAsset>& AdditionalProfileAsset : Asset->AdditionalProfileAssets)
+		{
+			AssetsToVisit.Push(AdditionalProfileAsset.LoadSynchronous());
+		}
+	}
+	return false;
+}
+
+//======================================================================================================================
+bool UPhysicsControlAsset::WouldCreateInheritanceCycle(const FAssetData& AssetData) const
+{
+	if (AssetData.GetSoftObjectPath() == FSoftObjectPath(this))
+	{
+		return true;
+	}
+	// This loads each candidate asset and the assets it refers to. The first time the asset picker opens, this can
+	// cause a short stall. Each load is small, because all the references are soft pointers. In the editor, a loaded
+	// asset has RF_Standalone, so garbage collection does not unload it. Later calls find the loaded asset and do not
+	// load it again.
+	return CanReachAsset(Cast<UPhysicsControlAsset>(AssetData.GetAsset()), this);
+}
+
+//======================================================================================================================
+void UPhysicsControlAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+
+	// The asset picker hides assets that would make a cycle, but a value can also be set in other ways (for
+	// example from Python). If a cycle is made, clear the reference and tell the user.
+	FMessageLog EditorErrors("EditorErrors");
+	bool bClearedReference = false;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsControlAsset, ParentAsset))
+	{
+		if (CanReachAsset(ParentAsset.LoadSynchronous(), this))
+		{
+			EditorErrors.Warning(FText::Format(
+				LOCTEXT("ParentAssetCycle",
+					"Parent asset {0} was cleared because it makes a cycle in the references of {1}"),
+				FText::FromString(ParentAsset.ToString()), FText::FromString(GetPathName())));
+			ParentAsset.Reset();
+			bClearedReference = true;
+		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsControlAsset, AdditionalProfileAssets))
+	{
+		for (TSoftObjectPtr<UPhysicsControlAsset>& AdditionalProfileAsset : AdditionalProfileAssets)
+		{
+			if (CanReachAsset(AdditionalProfileAsset.LoadSynchronous(), this))
+			{
+				EditorErrors.Warning(FText::Format(
+					LOCTEXT("AdditionalProfileAssetCycle",
+						"Additional profile asset {0} was cleared because it makes a cycle in the references of {1}"),
+					FText::FromString(AdditionalProfileAsset.ToString()), FText::FromString(GetPathName())));
+				AdditionalProfileAsset.Reset();
+				bClearedReference = true;
+			}
+		}
+	}
+
+	if (bClearedReference)
+	{
+		EditorErrors.Notify(LOCTEXT("InheritanceCycleNotify", "A Physics Control Asset reference was cleared"));
+	}
 }
 
 #endif
@@ -252,3 +377,5 @@ USkeletalMesh* UPhysicsControlAsset::GetPreviewMesh() const
 #endif
 	return nullptr;
 }
+
+#undef LOCTEXT_NAMESPACE
