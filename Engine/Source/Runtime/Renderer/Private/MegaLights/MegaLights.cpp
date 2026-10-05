@@ -2139,7 +2139,8 @@ bool FMegaLightsViewContext::IsAsyncComputeAllowed() const
 bool FMegaLightsViewContext::VolumeUseAsyncCompute() const
 {
 	return IsAsyncComputeAllowed()
-		&& CVarMegaLightsAsyncComputeVolume.GetValueOnRenderThread() != 0;
+		&& CVarMegaLightsAsyncComputeVolume.GetValueOnRenderThread() != 0
+		&& MegaLights::CanTraceOnAsyncCompute(ViewFamily, /*bIsVolumePass*/ true);
 }
 
 bool FMegaLightsViewContext::GenerateSamplesUseAsyncCompute() const
@@ -2254,6 +2255,24 @@ bool MegaLights::GenerateSamplesUseAsyncCompute(const TSharedPtr<FMegaLightsFram
 	}
 
 	return bView0UseAsyncCompute;
+}
+
+bool MegaLights::ShouldFrontLayerTranslucencyUseAsyncCompute(const FSceneViewFamily& ViewFamily)
+{
+	if (!MegaLights::IsEnabled(ViewFamily))
+	{
+		return true;
+	}
+
+	const FMegaLightsViewFamilyConfig* MegaLightsViewFamilyConfig = ViewFamily.GetExtentionData<FMegaLightsViewFamilyConfig>();
+	const int32 ReferenceShadingPassCountOverride = MegaLightsViewFamilyConfig ? MegaLightsViewFamilyConfig->ReferenceNumShadingPassOverride : -1;
+
+	// Must run on graphics pipe if:
+	// - running reference shading loop (running on the async path hangs the GPU at high pass count);
+	// - raygen shaders will be used but RHI doesn't support dispatch rays on async.
+	// Tile classification runs on the same pipe since MegaLights consumes its outputs immediately, so running it on async would only add a fork/join.
+	return MegaLights::GetReferenceShadingPassCount(ViewFamily.GetShaderPlatform(), ReferenceShadingPassCountOverride) <= 1
+		&& MegaLights::CanTraceOnAsyncCompute(ViewFamily, /*bIsVolumePass*/ false);
 }
 
 TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::CreateMegaLightsFrameTemporaries(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
@@ -2537,12 +2556,9 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 			MegaLightsFrameTemporaries->BlueNoiseUniformBuffer,
 			EMegaLightsInput::FrontLayerTranslucency);
 
-		// The reference shading loop is only supported on the regular compute path (running it on the async path hang the GPU at high pass count).
-		const ERDGPassFlags ViewComputePassFlags = ViewContextFrontLayerTranslucency.GetReferenceShadingPassCount() > 1 ? ERDGPassFlags::Compute : ComputePassFlags;
+		ViewContextFrontLayerTranslucency.SetupStageTwo(nullptr, LumenFrameTemporaries, ComputePassFlags);
 
-		ViewContextFrontLayerTranslucency.SetupStageTwo(nullptr, LumenFrameTemporaries, ViewComputePassFlags);
-
-		ViewContextFrontLayerTranslucency.GenerateSamples(nullptr, /* ShadingPassIndex */ 0, ViewComputePassFlags);
+		ViewContextFrontLayerTranslucency.GenerateSamples(nullptr, /* ShadingPassIndex */ 0, ComputePassFlags);
 
 		View.FrontLayerTranslucency.bDirectLightingEnabled = true;
 		View.FrontLayerTranslucency.bSpecularOnly = CVarMegaLightsFrontLayerTranslucencySpecularOnly.GetValueOnRenderThread();
@@ -2557,7 +2573,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 			nullptr,
 			nullptr /*MegaLightsVolume*/,
 			View.FrontLayerTranslucency.DirectLighting,
-			ViewComputePassFlags);
+			ComputePassFlags);
 	}
 }
 

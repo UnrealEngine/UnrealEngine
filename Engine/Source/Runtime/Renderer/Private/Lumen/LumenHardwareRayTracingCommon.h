@@ -224,6 +224,9 @@ static void AddStochasticLightingRayTraceDispatchPass(
 	bool bUseMinimalPayload, 
 	ERDGPassFlags ComputePassFlags)
 {
+	checkf(!EnumHasAnyFlags(ComputePassFlags, ERDGPassFlags::AsyncCompute) || GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch,
+		TEXT("RHI doesn't support ray trace dispatch on the async compute pipe"));
+
 	ClearUnusedGraphResources(RayGenerationShader, Parameters);
 
 	GraphBuilder.AddPass(
@@ -267,6 +270,9 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 	ERDGPassFlags ComputePassFlags
 	)
 {
+	checkf(!EnumHasAnyFlags(ComputePassFlags, ERDGPassFlags::AsyncCompute) || GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch,
+		TEXT("RHI doesn't support ray trace dispatch on the async compute pipe"));
+
 	ClearUnusedGraphResources(RayGenerationShader, Parameters, { IndirectArgsBuffer });
 	
 	GraphBuilder.AddPass(

@@ -3523,14 +3523,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// Lumen / MegaLights / VSM translucency front layer
 			FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, false /*VSM page marking*/);
 
+			const ERDGPassFlags FrontLayerTranslucencyComputePassFlags = MegaLights::ShouldFrontLayerTranslucencyUseAsyncCompute(ViewFamily) ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
+
 			if (FrontLayerTranslucencyData.IsValid())
 			{
-				StochasticLightingFrontLayerTranslucencyTileClassificationMark(GraphBuilder, SceneTextures, FrontLayerTranslucencyData, ERDGPassFlags::AsyncCompute);
+				StochasticLightingFrontLayerTranslucencyTileClassificationMark(GraphBuilder, SceneTextures, FrontLayerTranslucencyData, FrontLayerTranslucencyComputePassFlags);
 			}
 
 			if (MegaLightsContext.IsValid())
 			{
-				RenderMegaLightsFrontLayerTranslucency(GraphBuilder, MegaLightsContext, LumenFrameTemporaries, FrontLayerTranslucencyData, ERDGPassFlags::AsyncCompute);
+				RenderMegaLightsFrontLayerTranslucency(GraphBuilder, MegaLightsContext, LumenFrameTemporaries, FrontLayerTranslucencyData, FrontLayerTranslucencyComputePassFlags);
 			}
 		}
 

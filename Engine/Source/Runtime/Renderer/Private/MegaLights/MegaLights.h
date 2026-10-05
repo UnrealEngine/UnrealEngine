@@ -89,6 +89,9 @@ namespace MegaLights
 	bool VolumeUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 	bool GenerateSamplesUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 
+	/** Whether front layer translucency can run on async compute. */
+	bool ShouldFrontLayerTranslucencyUseAsyncCompute(const FSceneViewFamily& ViewFamily);
+
 	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View);
 	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries, bool bOverview);
 	bool IsUsingLightNames(const FViewInfo& View);

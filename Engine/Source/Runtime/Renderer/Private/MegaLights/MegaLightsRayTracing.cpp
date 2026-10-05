@@ -579,6 +579,17 @@ namespace MegaLights
 		return MaterialMode;
 	}
 
+	bool CanTraceOnAsyncCompute(const FSceneViewFamily& ViewFamily, bool bIsVolumePass)
+	{
+		if (GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch)
+		{
+			return true;
+		}
+
+		// Ray generation shaders are used when material evaluation is enabled (except for volumes which never evaluates materials)
+		return UseInlineHardwareRayTracing(ViewFamily) && (bIsVolumePass || GetMaterialMode() == EMaterialMode::Disabled);
+	}
+
 	bool ShouldUseMeshSectionVisibilityTest()
 	{
 		return CVarMegaLightsHardwareRayTracingMeshSectionVisibilityTest.GetValueOnRenderThread();
