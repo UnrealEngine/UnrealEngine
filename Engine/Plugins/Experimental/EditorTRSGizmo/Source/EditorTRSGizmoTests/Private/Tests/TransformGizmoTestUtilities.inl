@@ -516,7 +516,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			InEndLocator);
 
 		this->TestCommandBuilder
-			.Then(*FString::Printf(TEXT("Check that the actor was %s in the %s axis"), *InValuePastFormLabel, LexToString(InAxis)),
+			.Then(*this->CommandDescriptions.Add_GetRef(FString::Printf(TEXT("Check that the actor was %s in the %s axis"), *InValuePastFormLabel, LexToString(InAxis))),
 				[this, InitialTransform, InAxis, InValuePastFormLabel, TestActor,
 					GetDeltaFunction = InGetDeltaFunction,
 					GetValueStringFunction = InGetValueStringFunction]()
@@ -564,7 +564,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 					CVarDragSteps.GetValueOnAnyThread()));
 
 		this->TestCommandBuilder
-			.Then(*FString::Printf(TEXT("Check that the actor was %s in the %s axis"), *InValuePastFormLabel, LexToString(InAxis)),
+			.Then(*this->CommandDescriptions.Add_GetRef(FString::Printf(TEXT("Check that the actor was %s in the %s axis"), *InValuePastFormLabel, LexToString(InAxis))),
 				[this, InitialTransform, InAxis, InValuePastFormLabel, TestActor,
 					GetDeltaFunction = InGetDeltaFunction,
 					GetValueStringFunction = InGetValueStringFunction]()

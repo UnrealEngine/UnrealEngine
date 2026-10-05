@@ -172,6 +172,9 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 
 	protected:
 		static FVector2D UserDragDirectionMultiplier; // Flip the Y axis so that positive Y = upper right
+
+		/** Owns dynamically built command descriptions; FTestCommandBuilder only stores the raw TCHAR* until the command runs. */
+		TArray<FString> CommandDescriptions;
 	};
 }
 
