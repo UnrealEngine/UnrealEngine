@@ -2945,7 +2945,11 @@ TArray<uint8> UCustomizableObjectPrivate::BuildDerivedDataKey(FCompilationOption
 		TArray<TTuple<FName, FGuid>> ParticipatingObjects = Module->GetParticipatingObjects(GetPublic(), &Options).Array();
 		ParticipatingObjects.Sort([](const TTuple<FName, FGuid>& A, const TTuple<FName, FGuid>& B)
 		{
-			return A.Get<0>().LexicalLess(B.Get<0>()) && A.Get<1>() < B.Get<1>();
+			if (A.Get<0>() == B.Get<0>())
+			{
+				return A.Get<1>() < B.Get<1>();
+			}
+			return A.Get<0>().LexicalLess(B.Get<0>());		
 		});
 		
 		for (const TTuple<FName, FGuid>& Tuple : ParticipatingObjects)
