@@ -264,8 +264,8 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::DecodeAccessUnit(const F
 		if (SliceInfos[0].Header.bIsIRAP)
 		{
 			const int32 DPBSize = spsPtr->GetDPBSize();
-			int32 dw, dh;
-			spsPtr->GetDisplaySize(dw, dh);
+			const int32 dw = spsPtr->GetWidth();
+			const int32 dh = spsPtr->GetHeight();
 
 			// Check if the decoder heap parameters have changed such that we have to create a new one.
 			if (DPBSize != CurrentConfig.MaxNumInDPB || dw != CurrentConfig.VideoDecoderDPBWidth || dh != CurrentConfig.VideoDecoderDPBHeight)

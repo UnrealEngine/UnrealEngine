@@ -239,8 +239,8 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H264::DecodeAccessUnit(const F
 		{
 			const int32 Alignment = 16;
 			const int32 DPBSize = spsPtr->GetDPBSize();
-			int32 dw, dh;
-			spsPtr->GetDisplaySize(dw, dh);
+			const int32 dw = spsPtr->GetWidth();
+			const int32 dh = spsPtr->GetHeight();
 
 			// Check if the decoder heap parameters have changed such that we have to create a new one.
 			if (DPBSize != CurrentConfig.MaxNumInDPB || dw != CurrentConfig.VideoDecoderDPBWidth || dh != CurrentConfig.VideoDecoderDPBHeight)
