@@ -1811,6 +1811,97 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 	return Result;
 }
 
+static void ValidateShadingBinUBs(const FScene& Scene, const FNaniteShadingCommands& ShadingCommands, ENaniteMeshPass::Type MeshPass)
+{
+	const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
+	const Nanite::FMaterialsSceneExtension& MaterialsExtension = Scene.GetExtension<Nanite::FMaterialsSceneExtension>();
+	const FNaniteShadingPipelineMap& PipelineMap = MaterialsExtension.GetShadingPipelines(MeshPass).GetShadingPipelineMap();
+
+	bool bStaleUBsFound = false;
+
+	auto ValidatePipeline = [&](const FNaniteShadingCommand& ShadingCommand, const FNaniteShadingPipeline& Pipeline)
+	{
+		const FMaterialRenderProxy* MaterialProxy = Pipeline.MaterialProxy;
+		FRHIUniformBuffer* CachedUB = Pipeline.MaterialUB;
+		FRHIUniformBuffer* CurrentUB = MaterialProxy ? MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer.GetReference() : nullptr;
+
+		if (CachedUB == CurrentUB)
+		{
+			return;
+		}
+
+		bStaleUBsFound = true;
+
+		// Find the map entry owning this pipeline so the bin id and registration count can be reported.
+		int32 BinId = INDEX_NONE;
+		uint16 BinIndex = 0xFFFFu;
+		uint32 RefCount = 0u;
+		for (auto Iter = PipelineMap.begin(); Iter != PipelineMap.end(); ++Iter)
+		{
+			const FNaniteShadingEntry& Entry = (*Iter).Value;
+			if (Entry.ShadingPipeline.Get() == &Pipeline)
+			{
+				BinId = Iter.GetElementId().GetIndex();
+				BinIndex = Entry.BinIndex;
+				RefCount = Entry.ReferenceCount;
+				break;
+			}
+		}
+
+		const int32 CurrentSN = MaterialProxy ? MaterialProxy->GetExpressionCacheSerialNumber() : -1;
+		UMaterialInterface* MI = MaterialProxy ? MaterialProxy->GetMaterialInterface() : nullptr;
+		UE_LOGF(LogRenderer, Error,
+			"Stale uniform buffer found for material '%ls': CachedUB=%p (serial %d), CurrentUB=%p (serial %d)! Details:\n"
+			"    RefCount=%u, ArgsIndex=%u, BinId=%d, BinIndex=%u, bVisible=%s, MaterialProxy=%p, MaterialInterface=%p\n"
+			"Owners:",
+			MI ? *MI->GetFullName() : TEXT("null"), CachedUB, Pipeline.MaterialUBSerialNumber, CurrentUB, CurrentSN,
+			RefCount, ShadingCommand.ArgsIndex, BinId, BinIndex, ShadingCommand.bVisible ? "true" : "false", MaterialProxy, MI
+		);
+
+		// Report every primitive still referencing the stale bin; an empty list means the registration leaked.
+		int32 NumOwners = 0;
+		if (BinId != INDEX_NONE)
+		{
+			const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
+			for (FPersistentPrimitiveIndex ScenePrimitiveId : Scene.PrimitiveData.GetIdView())
+			{
+				for (const FNaniteShadingBin& ShadingBin : MaterialsExtension.GetNaniteShadingBins(ScenePrimitiveId, MeshPass))
+				{
+					if (ShadingBin.BinId == BinId)
+					{
+						const FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
+						const FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
+						UE_LOGF(LogRenderer, Error,
+							"    [%d] Name='%ls', Resource='%ls', SceneProxy=%p, PrimitiveId=%u, PrimitiveSceneInfo=%p, PersistentIndex=%d",
+							NumOwners , *SceneProxy->GetOwnerName().ToString(), *SceneProxy->GetResourceName().ToString(),
+							SceneProxy, SceneProxy->GetPrimitiveComponentId().PrimIDValue, PrimitiveSceneInfo, ScenePrimitiveId.Index
+						);
+						++NumOwners;
+						break;
+					}
+				}
+			}
+		}
+	};
+
+	for (const FNaniteShadingCommand& ShadingCommand : ShadingCommands.Commands)
+	{
+		if (ShadingCommand.PipelineGroup)
+		{
+			for (const auto& Pipeline : ShadingCommand.PipelineGroup->Pipelines)
+			{
+				ValidatePipeline(ShadingCommand, *Pipeline);
+			}
+		}
+		else if (ShadingCommand.Pipeline)
+		{
+			ValidatePipeline(ShadingCommand, *ShadingCommand.Pipeline);
+		}
+	}
+
+	check(!bStaleUBsFound);
+}
+
 void DispatchBasePass(
 	FRDGBuilder& GraphBuilder,
 	FNaniteShadingCommands& ShadingCommands,
@@ -1837,39 +1928,9 @@ void DispatchBasePass(
 		return;
 	}
 
-	// Validate that all shading pipelines have up-to-date MaterialUB pointers.
 	if (GNaniteValidateShadingBinUB)
 	{
-		const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
-
-		auto ValidatePipeline = [FeatureLevel](const FNaniteShadingPipeline& Pipeline)
-		{
-			FRHIUniformBuffer* CachedUB = Pipeline.MaterialUB;
-			FRHIUniformBuffer* CurrentUB = Pipeline.MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
-
-			const int32 CachedSerialNumber = Pipeline.MaterialUBSerialNumber;
-			const int32 CurrentSerialNumber = Pipeline.MaterialProxy->GetExpressionCacheSerialNumber();
-
-			checkf(CachedUB == CurrentUB,
-				TEXT("Nanite shading pipeline has stale MaterialUB for material '%s'. Cached=%p, Current=%p. SerialNumber at capture: %d, current: %d"),
-				*Pipeline.MaterialProxy->GetMaterialName(), CachedUB, CurrentUB,
-				CachedSerialNumber, CurrentSerialNumber);
-		};
-
-		for (const FNaniteShadingCommand& ShadingCommand : ShadingCommands.Commands)
-		{
-			if (ShadingCommand.PipelineGroup)
-			{
-				for (const TSharedPtr<FNaniteShadingPipeline>& Pipeline : ShadingCommand.PipelineGroup->Pipelines)
-				{
-					ValidatePipeline(*Pipeline);
-				}
-			}
-			else if (ShadingCommand.Pipeline)
-			{
-				ValidatePipeline(*ShadingCommand.Pipeline);
-			}
-		}
+		ValidateShadingBinUBs(Scene, ShadingCommands, ENaniteMeshPass::BasePass);
 	}
 
 	FShaderBundleRHIRef ShaderBundle = ShadingCommands.ShaderBundle;
