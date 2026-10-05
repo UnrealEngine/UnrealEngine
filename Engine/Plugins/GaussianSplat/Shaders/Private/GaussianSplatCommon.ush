@@ -77,6 +77,11 @@ FShadedGaussianSplatData UnpackShadedGaussianSplat(FPackedShadedGaussianSplatDat
 	return Out;
 }
 
+float GaussianSplatFalloff(float r2, float3 FalloffParameters)
+{
+	return saturate(FalloffParameters.x * exp(-r2) + FalloffParameters.y * r2 + FalloffParameters.z);
+}
+
 uint2 ComputeTile2D(float2 ScreenPos, uint2 TileSize)
 {
 	return ScreenPos / TileSize;

@@ -31,6 +31,7 @@
 
 float OpacityThreshold;
 float ExpectedDepthScale;
+float3 FalloffParameters;
 #if !GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
 StructuredBuffer<FPackedShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 #if !GAUSSIAN_SPLAT_GATHER_SHADED_SPLATS
@@ -150,7 +151,7 @@ void MainPS(
 		discard;
 	}
 
-	float SplatWeight = exp(-r2);
+	float SplatWeight = GaussianSplatFalloff(r2, FalloffParameters);
 	float SrcAlpha    = Input.Color.a * SplatWeight;
 	if (SrcAlpha < OpacityThreshold)
 	{
@@ -191,7 +192,7 @@ void MainPS_StochasticDepth(
 		discard;
 	}
 
-	float SplatWeight = exp(-r2);
+	float SplatWeight = GaussianSplatFalloff(r2, FalloffParameters);
 	float Alpha       = Input.Color.a * SplatWeight;
 
 #if USE_BLUE_NOISE

@@ -170,6 +170,17 @@ static TAutoConsoleVariable<float> CVarGaussianSplatErrorThreshold(
 	TEXT("Error Threshold for LOD in pixels (default=1)"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarGaussianSplatFalloff(
+	TEXT("r.GaussianSplat.Falloff"),
+	1,
+	TEXT("Gaussian falloff function used during rasterization\n")
+	TEXT("0: Standard Gaussian falloff, truncated at the boundary\n")
+	TEXT("1: C0 continuous, peak normalized. Drives falloff to 0 at the boundary, and normalized based on peak intensity (default)\n")
+	TEXT("2: C0 continuous, mass normalized. Drives falloff to 0 at the boundary, and normalized based on integrated energy\n")
+	TEXT("3: C1 continuous, peak normalized. Drives falloff and slope to 0 at the boundary, and normalized based on peak intensity\n")
+	TEXT("4: C1 continuous, mass normalized. Drives falloff and slope to 0 at the boundary, and normalized based on integrated energy"),
+	ECVF_RenderThreadSafe);
+
 namespace
 {
 	int32 GetTileSize()
@@ -283,6 +294,61 @@ namespace
 	float GetExpectedDepthScale()
 	{
 		return FMath::Max(CVarGaussianSplatExpectedDepthScale.GetValueOnRenderThread(), 0.001f);
+	}
+
+	enum class EGaussianSplatFalloff : uint8
+	{
+		Standard = 0,
+		C0_PeakNormalized = 1,
+		C0_MassNormalized = 2,
+		C1_PeakNormalized = 3,
+		C1_MassNormalized = 4
+	};
+
+	EGaussianSplatFalloff GetFalloff()
+	{
+		return static_cast<EGaussianSplatFalloff>(FMath::Clamp(CVarGaussianSplatFalloff.GetValueOnRenderThread(), 0, 4));
+	}
+
+	FVector3f GetFalloffParameters()
+	{
+		const float RadiusSquared = GAUSSIAN_SPLAT_RADIUS_SQUARED;
+		const float E = FMath::Exp(-RadiusSquared);
+
+		// Gaussian function falloff applied in the form:
+		// A * exp(-r^2) + B * r^2 + C
+		// E = exp(-R^2), R = GAUSSIAN_SPLAT_RADIUS
+		switch (GetFalloff())
+		{
+			// (exp(-r^2) - E) / (1 - E)
+			case EGaussianSplatFalloff::C0_PeakNormalized:
+			{
+				const float Scale = 1.0f / (1.0f - E);
+				return FVector3f(Scale, 0.0f, -E * Scale);
+			}
+			// (exp(-r^2) - E) / (1 - E * (1 + R^2))
+			case EGaussianSplatFalloff::C0_MassNormalized:
+			{
+				const float Scale = 1.0f / (1.0f - E * (1.0f + RadiusSquared));
+				return FVector3f(Scale, 0.0f, -E * Scale);
+			}
+			// (exp(-r^2) + E * r^2 - E * (1 + R^2)) / (1 - E * (1 + R^2))
+			case EGaussianSplatFalloff::C1_PeakNormalized:
+			{
+				const float Scale = 1.0f / (1.0f - E * (1.0f + RadiusSquared));
+				return FVector3f(Scale, E * Scale, -E * (1.0f + RadiusSquared) * Scale);
+			}
+			// (exp(-r^2) + E * r^2 - E * (1 + R^2)) / I, with I = (1 - E) + 0.5 * E * R^4 - E * (1 + R^2) * R^2
+			case EGaussianSplatFalloff::C1_MassNormalized:
+			{
+				const float Integral = (1.0f - E) + 0.5f * E * RadiusSquared * RadiusSquared - E * (1.0f + RadiusSquared) * RadiusSquared;
+				const float Scale = 1.0f / Integral;
+				return FVector3f(Scale, E * Scale, -E * (1.0f + RadiusSquared) * Scale);
+			}
+			// exp(-r^2)
+			default:
+				return FVector3f(1.0f, 0.0f, 0.0f);
+		}
 	}
 
 	bool IsGLES31EmulationEnabled()
@@ -776,6 +842,7 @@ class FRasterizeGaussianSplatCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, NumSplats)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FShadedGaussianSplatData>, ShadedGaussianSplatBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint32>, SortedIndexBuffer)
+		SHADER_PARAMETER(FVector3f, FalloffParameters)
 
 		// Output
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWColorTexture)
@@ -823,6 +890,7 @@ class FTileRasterizeGaussianSplatCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SplatOffsetPerTileBuffer)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SplatIndexBuffer)
+		SHADER_PARAMETER(FVector3f, FalloffParameters)
 
 		// Output
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWColorTexture)
@@ -927,6 +995,7 @@ class FHardwareRasterizeGaussianSplatPS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 		SHADER_PARAMETER(float, OpacityThreshold)
 		SHADER_PARAMETER(float, ExpectedDepthScale)
+		SHADER_PARAMETER(FVector3f, FalloffParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1033,6 +1102,7 @@ class FHardwareRasterizeStochasticDepthPS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
+		SHADER_PARAMETER(FVector3f, FalloffParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1285,6 +1355,7 @@ void RasterizeHardware(
 			PassParameters->PS.BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
 			PassParameters->PS.OpacityThreshold = GetHardwareRasterizationOpacityThreshold();
 			PassParameters->PS.ExpectedDepthScale = GetExpectedDepthScale();
+			PassParameters->PS.FalloffParameters = GetFalloffParameters();
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ColorLoadAction);
 			if (bStochasticDepth)
 			{
@@ -1462,6 +1533,7 @@ void RasterizeHardware(
 			PassParameters->VS.SortedIndexBuffer = GraphBuilder.CreateSRV(GPUSortValuesBuffer[SortedBufferIndex], PF_R32_UINT);
 			PassParameters->PS.View = View.ViewUniformBuffer;
 			PassParameters->PS.BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
+			PassParameters->PS.FalloffParameters = GetFalloffParameters();
 			if (bVelocity)
 			{
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneVelocityTexture, ERenderTargetLoadAction::ELoad);
@@ -1686,6 +1758,7 @@ void RasterizeTiledCompute(
 			PassParameters->NumSplatsPerTileBuffer = GraphBuilder.CreateSRV(NumSplatsPerTileBuffer, PF_R32_UINT);
 			PassParameters->SplatOffsetPerTileBuffer = GraphBuilder.CreateSRV(SplatOffsetPerTileBuffer, PF_R32_UINT);
 			PassParameters->SplatIndexBuffer = GraphBuilder.CreateSRV(GPUSortValuesBuffer[SortedBufferIndex], PF_R32_UINT);
+			PassParameters->FalloffParameters = GetFalloffParameters();
 			PassParameters->RWColorTexture = GraphBuilder.CreateUAV(Output.Texture);
 		}
 
