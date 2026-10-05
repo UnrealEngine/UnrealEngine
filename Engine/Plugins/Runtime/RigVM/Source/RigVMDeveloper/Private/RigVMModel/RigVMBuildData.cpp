@@ -49,6 +49,7 @@ bool URigVMBuildData::bInitialized = false;
 URigVMBuildData::URigVMBuildData()
 : UObject()
 , bIsRunningUnitTest(false)
+, bMayContainTransientReferences(false)
 {
 }
 
@@ -438,7 +439,8 @@ void URigVMBuildData::RegisterFunctionReference(const FRigVMGraphFunctionIdentif
 	// ClearInvalidReferences() drops these again, but it only runs once a package is saved. A picker that
 	// previews a function never saves anything, so until then the preview would keep that function
 	// reported as used and any "unused functions" filter would stop hiding it.
-	if(!bIsRunningUnitTest && IsTransientFunctionReference(InReference))
+	const bool bIsTransientReference = IsTransientFunctionReference(InReference);
+	if(!bIsRunningUnitTest && bIsTransientReference)
 	{
 		return;
 	}
@@ -461,6 +463,8 @@ void URigVMBuildData::RegisterFunctionReference(const FRigVMGraphFunctionIdentif
 		GraphFunctionReferences.Add(FunctionGuid, NewReferenceEntry);
 	}
 	
+	bMayContainTransientReferences |= bIsTransientReference;
+
 	MarkPackageDirty();
 }
 
@@ -547,6 +551,13 @@ void URigVMBuildData::ClearInvalidReferences()
 		return;
 	}
 	
+	// RegisterFunctionReference rejects transient references outside unit tests, so there is nothing to sweep
+	// unless one was registered during a unit test.
+	if (!bMayContainTransientReferences)
+	{
+		return;
+	}
+
 	Modify(false);
 	
 	// check each function's each reference
@@ -560,6 +571,7 @@ void URigVMBuildData::ClearInvalidReferences()
 			return IsTransientFunctionReference(Referencer);
 		});
 	}
+	bMayContainTransientReferences = false;
 
 	if (NumRemoved > 0)
 	{
@@ -1087,6 +1099,7 @@ void URigVMBuildData::Reset()
 	bInitialized = false;
 	GraphFunctionReferences.Reset();
 	PublicGraphFunctions.Reset();
+	bMayContainTransientReferences = false;
 }
 
 
