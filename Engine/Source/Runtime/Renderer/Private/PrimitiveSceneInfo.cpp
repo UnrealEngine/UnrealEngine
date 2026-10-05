@@ -172,7 +172,7 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	LightList(NULL),
 	Scene(InScene),
 	NumMobileDynamicLocalLights(0),
-	PersistentIndex(FPersistentPrimitiveIndex{ INDEX_NONE }),
+	ScenePrimitiveId(FScenePrimitiveId{ INDEX_NONE }),
 	PrimitiveComponentInterfaceForDebuggingOnly(InAdapter.PrimitiveComponentInterface),
 	SceneData(InAdapter.SceneData),	
 	bNeedsUniformBufferUpdate(false),
@@ -531,7 +531,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 					FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index];
 					FPrimitiveSceneProxy* SceneProxy = SceneInfo->Proxy;
 
-					const FPersistentPrimitiveIndex ScenePrimitiveId = SceneInfo->GetPersistentIndex();
+					const FScenePrimitiveId ScenePrimitiveId = SceneInfo->GetSceneId();
 					const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
 
 #if DO_CHECK
@@ -718,7 +718,7 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(
 	}
 
 	// At this point (in AddToScene()) PrimitiveIndex has been set
-	check(SceneInfo->GetPersistentIndex().IsValid());
+	check(SceneInfo->GetSceneId().IsValid());
 	OutCachedRayTracingInstance.DefaultUserData = SceneInfo->GetInstanceSceneDataOffset();
 	OutCachedRayTracingInstance.bIncrementUserDataPerInstance = true;
 
@@ -814,7 +814,7 @@ static void OnLightmapVirtualTextureDestroyed(const FVirtualTextureProducerHandl
 	PrimitiveSceneInfo->UpdateStaticLightingBuffer();
 
 	// Also need to update lightmap data inside GPUScene
-	PrimitiveSceneInfo->Scene->GPUScene.AddPrimitiveToUpdate(PrimitiveSceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedStaticLighting);
+	PrimitiveSceneInfo->Scene->GPUScene.AddPrimitiveToUpdate(PrimitiveSceneInfo->GetSceneId(), EPrimitiveDirtyState::ChangedStaticLighting);
 }
 
 void FPrimitiveSceneInfo::ReleaseLightmapVirtualTextureCallbacks()
@@ -896,7 +896,7 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene)
 
 		const auto SceneInfosView = Scene->PrimitiveData.SceneInfos.GetReadView();
 
-		for (FPersistentPrimitiveIndex Id : IdView)
+		for (FScenePrimitiveId Id : IdView)
 		{
 			if (FPrimitiveSceneInfo* SceneInfo = SceneInfosView[Id])
 			{
@@ -913,23 +913,23 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene)
 
 void FPrimitiveSceneInfo::RequestStaticMeshUpdate()
 {
-	if (PersistentIndex.IsValid())
+	if (ScenePrimitiveId.IsValid())
 	{
 		// Note: public entry point called from arbitrary points in the frame. Thus we must sync for each access, which is somewhat inefficient since it will always
 		// perform a lookup and sync (though not terribly because we track the sync-state).
 		auto NeedsUpdateRW = Scene->PrimitiveData.PrimitivesNeedingStaticMeshUpdate.GetWriteView();
-		NeedsUpdateRW.MarkDirty(PersistentIndex);
+		NeedsUpdateRW.MarkDirty(ScenePrimitiveId);
 	}
 }
 
 bool FPrimitiveSceneInfo::RequestUniformBufferUpdate()
 {
-	if (PersistentIndex.IsValid())
+	if (ScenePrimitiveId.IsValid())
 	{
 		// Note: public entry point called from arbitrary points in the frame. Thus we must sync for each access, which is somewhat inefficient since it will always
 		// perform a lookup and sync (though not terribly because we track the sync-state).
 		auto UniformBufferDirtyRW = Scene->PrimitiveData.PrimitivesNeedingUniformBufferUpdate.GetWriteView();
-		UniformBufferDirtyRW.MarkDirty(PersistentIndex);
+		UniformBufferDirtyRW.MarkDirty(ScenePrimitiveId);
 		return true;
 	}
 	return false;
@@ -937,18 +937,18 @@ bool FPrimitiveSceneInfo::RequestUniformBufferUpdate()
 
 const FInstanceSceneDataBuffers* FPrimitiveSceneInfo::GetInstanceSceneDataBuffers() const
 { 
-	if (!Scene->PrimitiveData.InstanceData.Contains(PersistentIndex))
+	if (!Scene->PrimitiveData.InstanceData.Contains(ScenePrimitiveId))
 	{
 		return nullptr;
 	}
-	return Scene->PrimitiveData.InstanceData[PersistentIndex].GetDataBuffers(); 
+	return Scene->PrimitiveData.InstanceData[ScenePrimitiveId].GetDataBuffers(); 
 }
 
 TConstArrayView<int32> FPrimitiveSceneInfo::GetDistanceFieldInstanceIndices() const
 {
-	if (Scene && PersistentIndex.IsValid())
+	if (Scene && ScenePrimitiveId.IsValid())
 	{
-		return Scene->GetExtension<FDistanceFieldSceneExtension>().GetPrimitiveInstanceIndices(PersistentIndex);
+		return Scene->GetExtension<FDistanceFieldSceneExtension>().GetPrimitiveInstanceIndices(ScenePrimitiveId);
 	}
 	return TConstArrayView<int32>();
 }
@@ -957,7 +957,7 @@ bool FPrimitiveSceneInfo::RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDi
 {
 	if (Scene && IsIndexValid())
 	{
-		Scene->GPUScene.AddPrimitiveToUpdate(GetPersistentIndex(), PrimitiveDirtyState);
+		Scene->GPUScene.AddPrimitiveToUpdate(GetSceneId(), PrimitiveDirtyState);
 		return true;
 	}
 
@@ -971,20 +971,20 @@ uint32 FPrimitiveSceneInfo::GetMemoryFootprint()
 
 int32 FPrimitiveSceneInfo::GetLightmapDataOffset() const
 {
-	return Scene->GPUScene.GetLightmapDataOffset(PersistentIndex);
+	return Scene->GPUScene.GetLightmapDataOffset(ScenePrimitiveId);
 }
 
 int32 FPrimitiveSceneInfo::GetNumLightmapDataEntries() const
 {
-	return Scene->GPUScene.GetNumLightmapDataEntries(PersistentIndex);
+	return Scene->GPUScene.GetNumLightmapDataEntries(ScenePrimitiveId);
 }
 
 void FPrimitiveSceneInfo::GetStaticMeshesLODRange(int8& OutMinLOD, int8& OutMaxLOD) const
 {
-	if (PersistentIndex.IsValid())
+	if (ScenePrimitiveId.IsValid())
 	{
 		const auto StaticMeshesView = Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
-		FStaticMeshSceneExtension::GetStaticMeshesLODRange(StaticMeshesView[PersistentIndex], OutMinLOD, OutMaxLOD);
+		FStaticMeshSceneExtension::GetStaticMeshesLODRange(StaticMeshesView[ScenePrimitiveId], OutMinLOD, OutMaxLOD);
 	}
 	else
 	{
@@ -995,10 +995,10 @@ void FPrimitiveSceneInfo::GetStaticMeshesLODRange(int8& OutMinLOD, int8& OutMaxL
 
 const FMeshBatch* FPrimitiveSceneInfo::GetMeshBatch(int8 InLODIndex) const
 {
-	if (PersistentIndex.IsValid())
+	if (ScenePrimitiveId.IsValid())
 	{
 		const auto StaticMeshesView = Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
-		const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshesView[PersistentIndex];
+		const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshesView[ScenePrimitiveId];
 		if (StaticMeshesEntry.Meshes.IsValidIndex(InLODIndex))
 		{
 			return &StaticMeshesEntry.Meshes[InLODIndex];
@@ -1010,33 +1010,33 @@ const FMeshBatch* FPrimitiveSceneInfo::GetMeshBatch(int8 InLODIndex) const
 
 int32 FPrimitiveSceneInfo::GetNumStaticMeshes() const
 {
-	if (!PersistentIndex.IsValid())
+	if (!ScenePrimitiveId.IsValid())
 	{
 		return 0;
 	}
 
 	const auto StaticMeshesView = Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
-	return StaticMeshesView[PersistentIndex].Meshes.Num();
+	return StaticMeshesView[ScenePrimitiveId].Meshes.Num();
 }
 
 int32 FPrimitiveSceneInfo::GetInstanceSceneDataOffset() const 
 { 
-	return Scene->PrimitiveData.InstanceDataAllocations[PersistentIndex].InstanceSceneDataOffset; 
+	return Scene->PrimitiveData.InstanceDataAllocations[ScenePrimitiveId].InstanceSceneDataOffset; 
 }
 
 int32 FPrimitiveSceneInfo::GetNumInstanceSceneDataEntries() const 
 { 
-	return Scene->PrimitiveData.InstanceDataAllocations[PersistentIndex].NumInstanceSceneDataEntries; 
+	return Scene->PrimitiveData.InstanceDataAllocations[ScenePrimitiveId].NumInstanceSceneDataEntries; 
 }
 
 int32 FPrimitiveSceneInfo::GetInstancePayloadDataOffset() const 
 { 
-	return Scene->PrimitiveData.InstanceDataAllocations[PersistentIndex].InstancePayloadDataOffset; 
+	return Scene->PrimitiveData.InstanceDataAllocations[ScenePrimitiveId].InstancePayloadDataOffset; 
 }
 
 int32 FPrimitiveSceneInfo::GetInstancePayloadDataStride() const 
 { 
-	return Scene->PrimitiveData.InstanceDataAllocations[PersistentIndex].InstancePayloadDataStride; 
+	return Scene->PrimitiveData.InstanceDataAllocations[ScenePrimitiveId].InstancePayloadDataStride; 
 }
 
 void FPrimitiveSceneInfo::UpdateComponentLastRenderTime(float CurrentWorldTime, bool bUpdateLastRenderTimeOnScreen)

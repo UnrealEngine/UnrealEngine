@@ -185,18 +185,25 @@ public:
 	/** 
 	 * Retrieves the index of the primitive in the scene's primitives array.
 	 */
-	UE_DEPRECATED(6.0, "The packed index no longer exists, use GetPersistentIndex.")
-	inline int32 GetIndex() const { return PersistentIndex.GetIndex(); }
+	UE_DEPRECATED(6.0, "The packed index no longer exists, use GetSceneId.")
+	inline int32 GetIndex() const { return ScenePrimitiveId.GetIndex(); }
 
 	/** True if the primitive is currently in the scene. */
-	inline bool IsIndexValid() const { return PersistentIndex.IsValid(); }
+	inline bool IsIndexValid() const { return ScenePrimitiveId.IsValid(); }
 
 	/**
 	 * Persistent index of the primitive in the range [0, FScene::GetMaxPersistentPrimitiveIndex() ). Where the max is never higher than the high watermark of the primitives in the scene.
 	 * This index remains stable for the life-time of the primitive in the scene. It is also used for primitives in GPU-Scene.
 	 * It is managed by the FScene PrimitiveData manager and is used to index into managed scenedata arrays.
 	 */
-	inline FPersistentPrimitiveIndex GetPersistentIndex() const { return PersistentIndex; }
+	inline FPersistentPrimitiveIndex GetPersistentIndex() const { return ScenePrimitiveId; }
+
+	/**
+	 * Id of the primtive in the Scene.
+	 * This index remains stable for the life-time of the primitive in the scene. It is also used for primitives in GPU-Scene.
+	 * It is managed by the FScene PrimitiveData manager and is used to index into managed SceneData arrays.
+	 */
+	FScenePrimitiveId GetSceneId() const { return ScenePrimitiveId; }
 
 	/** Releases any virtual texture producer-destroyed callbacks registered by UpdateStaticLightingBuffer. */
 	void ReleaseLightmapVirtualTextureCallbacks();
@@ -246,7 +253,7 @@ public:
 	/** Return primitive Owner actor name (for debugging only). */
 	FString GetOwnerActorNameOrLabelForDebuggingOnly() const;
 
-	inline FMeshDrawCommandPrimitiveIdInfo GetMDCIdInfo() const { return FMeshDrawCommandPrimitiveIdInfo(PersistentIndex, GetInstanceSceneDataOffset());}
+	inline FMeshDrawCommandPrimitiveIdInfo GetMDCIdInfo() const { return FMeshDrawCommandPrimitiveIdInfo(ScenePrimitiveId, GetInstanceSceneDataOffset());}
 
 	UPrimitiveComponent* GetComponentForDebugOnly() const;
 	IPrimitiveComponent* GetComponentInterfaceForDebugOnly() const;
@@ -270,9 +277,9 @@ private:
 	friend class FStaticMeshSceneExtension;
 
 	/**
-	 * See GetPersistentIndex()
+	 * See GetSceneId()
 	 */
-	FPersistentPrimitiveIndex PersistentIndex;
+	FScenePrimitiveId ScenePrimitiveId;
 
 	/** 
 	 * The IPrimitiveComponentInterface this scene info is for, useful for quickly inspecting properties on the corresponding component while debugging.
