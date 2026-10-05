@@ -51,7 +51,7 @@ void FDisplayClusterViewport::CleanupViewState()
 {
 	check(IsInGameThread());
 
-	for (TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe>& ViewState : ViewStates)
+	for (TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& ViewState : ViewStates)
 	{
 		if (ViewState.IsValid())
 		{
@@ -64,13 +64,6 @@ void FDisplayClusterViewport::CleanupViewState()
 }
 
 TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> FDisplayClusterViewport::GetOrCreateViewState(uint32 ViewIndex)
-{
-	const TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe> ViewState = GetOrCreateViewportViewState(ViewIndex);
-
-	return ViewState.IsValid() ? ViewState->GetSceneViewStateReference() : nullptr;
-}
-
-TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe> FDisplayClusterViewport::GetOrCreateViewportViewState(uint32 ViewIndex)
 {
 	check(IsInGameThread());
 
@@ -97,10 +90,15 @@ TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe> FDisplayClust
 
 	if (!ViewStates[ViewIndex].IsValid())
 	{
+		ViewStates[ViewIndex] = MakeShared<FSceneViewStateReference>();
+	}
+
+	if (ViewStates[ViewIndex]->GetReference() == nullptr)
+	{
 		const UWorld* CurrentWorld = Configuration->GetCurrentWorld();
 		const EShaderPlatform ShaderPlatform = CurrentWorld ? CurrentWorld->GetShaderPlatform() : GMaxRHIShaderPlatform;
 
-		ViewStates[ViewIndex] = MakeShared<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe>(ShaderPlatform);
+		ViewStates[ViewIndex]->Allocate(ShaderPlatform);
 	}
 
 	return ViewStates[ViewIndex];

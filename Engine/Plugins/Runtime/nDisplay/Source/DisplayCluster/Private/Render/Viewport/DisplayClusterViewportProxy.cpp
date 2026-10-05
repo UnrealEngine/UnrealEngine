@@ -124,7 +124,6 @@ void FDisplayClusterViewportProxy::UpdateViewportProxyData_RenderThread(const FD
 
 	// Update viewport proxy resources from container
 	Resources = InViewportProxyData.Resources;
-	ViewStates = InViewportProxyData.ViewStates;
 
 	// Discard any per-frame RHI overrides so stale external textures are never used in the next frame.
 	TransientRHIOverrides.Reset();
@@ -622,9 +621,6 @@ void FDisplayClusterViewportProxy::ReleaseAllResources_RenderThread()
 {
 	// Release textures
 	Resources.ReleaseAllResources();
-
-	// Release references to the ViewState data
-	ViewStates.Reset();
 }
 
 FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncoding_RenderThread(const EDisplayClusterViewportResourceType InResourceType) const

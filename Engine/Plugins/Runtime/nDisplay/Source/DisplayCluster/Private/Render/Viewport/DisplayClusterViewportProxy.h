@@ -6,7 +6,6 @@
 #include "Render/Viewport/IDisplayClusterViewportProxy.h"
 #include "Render/Viewport/DisplayClusterViewportResources.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_OverscanRuntimeSettings.h"
-#include "Render/Viewport/Containers/DisplayClusterViewport_ViewState.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationProxy.h"
 
 #include "Render/DisplayDevice/IDisplayClusterDisplayDeviceProxy.h"
@@ -437,9 +436,6 @@ protected:
 
 	// Unified repository of viewport resources
 	FDisplayClusterViewportResources Resources;
-
-	// Used ViewStates
-	TArray<TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe>> ViewStates;
 
 private:
 	/** A raw RHI texture paired with the subrect it occupies within that texture. */

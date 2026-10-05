@@ -177,7 +177,6 @@ FDisplayClusterViewportProxyData* FDisplayClusterViewport::CreateViewportProxyDa
 	OutViewportProxyData->CurrentFrameData = CurrentFrameData;
 
 	OutViewportProxyData->Resources = Resources;
-	OutViewportProxyData->ViewStates = ViewStates;
 
 	return OutViewportProxyData;
 }
@@ -300,12 +299,10 @@ void FDisplayClusterViewport::ReleaseAllResources()
 	// Release viewport-owned render resources (textures, RTT).
 	Resources.ReleaseAllResources();
 
-	// Release material/view-state references on the game thread.
+	// Release material/view-state references.
 	CleanupViewState();
 
-	// Drop game-thread view state references held by this viewport.
-	// The viewport proxy keeps its own copy of these references;
-	// FDisplayClusterViewport_ViewState forwards the final release to the game thread.
+	// Drop game-thread view state references held by this viewport
 	ViewStates.Reset();
 }
 
@@ -349,7 +346,6 @@ void FDisplayClusterViewport::OnHandleEndScene()
 
 void FDisplayClusterViewport::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	// FDisplayClusterViewport_ViewState always releases the engine view state on the game thread.
 }
 
 

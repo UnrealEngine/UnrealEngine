@@ -9,7 +9,6 @@
 #include "Render/Viewport/Containers/DisplayClusterViewport_RenderSettingsICVFX.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_PostRenderSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_OverscanRuntimeSettings.h"
-#include "Render/Viewport/Containers/DisplayClusterViewport_ViewState.h"
 #include "Render/Viewport/Containers/DisplayClusterViewportFrameData.h"
 
 class IDisplayClusterProjectionPolicy;
@@ -60,7 +59,4 @@ public:
 
 	// Unified repository of viewport resources
 	FDisplayClusterViewportResources Resources;
-
-	// Used ViewStates
-	TArray<TSharedPtr<FDisplayClusterViewport_ViewState, ESPMode::ThreadSafe>> ViewStates;
 };
