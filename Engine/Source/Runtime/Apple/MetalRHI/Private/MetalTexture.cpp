@@ -796,6 +796,9 @@ FMetalExternalSurface::FMetalExternalSurface(FMetalDevice& MetalDevice, MTLTextu
 	
 	FormatKey = GetMetalPixelFormatKey(Texture->pixelFormat());
 	
+	// Externally created, so it bypasses the allocators that register residency
+	Device.GetCommandQueue(EMetalQueueType::Direct).AddResidencyDeferred((MTL::Allocation*)Texture.get());
+	
 	// calculate size of the texture
 	TotalTextureSize = GetMemorySize();
 	
@@ -815,7 +818,9 @@ FMetalExternalSurface::FMetalExternalSurface(FMetalDevice& MetalDevice, MTLTextu
 
 FMetalExternalSurface::~FMetalExternalSurface()
 {
-	FMetalDynamicRHI::Get().DeferredDelete([DeleteFunction=MoveTemp(OnDeleteFunction), InTexture=Texture]{
+	// Residency removal can evict before deallocation, so it must wait for the GPU like the delete itself
+	FMetalDynamicRHI::Get().DeferredDelete([DevicePtr=&Device, DeleteFunction=MoveTemp(OnDeleteFunction), InTexture=Texture]{
+		DevicePtr->GetCommandQueue(EMetalQueueType::Direct).RemoveResidencyDeferred((MTL::Allocation*)InTexture.get());
 		DeleteFunction();
 	});
 	
