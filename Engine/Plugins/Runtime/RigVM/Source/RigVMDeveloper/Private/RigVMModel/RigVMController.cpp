@@ -12972,7 +12972,10 @@ bool URigVMController::AddLink(URigVMPin* OutputPin, URigVMPin* InputPin, bool b
 		bool bCanLink = true;
 		if(bIsRestoringLinks || bSuspendASTLinkChecks)
 		{
-			bCanLink = URigVMPin::CanLink(OutputPin, InputPin, &FailureReason, nullptr, UserLinkDirection, bCreateCastNode);
+			// While restoring, pins can still carry their pre-repopulate names, so the template-argument
+			// check would reject links that RepopulatePins is about to make valid again. Pins that remain
+			// invalid are orphaned by the repopulate and their links relay onto the orphan pins.
+			bCanLink = URigVMPin::CanLink(OutputPin, InputPin, &FailureReason, nullptr, UserLinkDirection, true);
 		}
 		else
 		{
