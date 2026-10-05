@@ -2081,7 +2081,7 @@ void UObject::BuildSubobjectMapping(UObject* OtherObject, TMap<UObject*, UObject
 	{
 		if (ObjectMapping.Contains(SubObject))
 		{
-			return;
+			continue;
 		}
 
 		FString NewSubObjectName = SubObject->GetName();
@@ -2105,7 +2105,7 @@ void UObject::BuildSubobjectMapping(UObject* OtherObject, TMap<UObject*, UObject
 		{
 			SubObject->BuildSubobjectMapping(OtherSubObject, ObjectMapping);
 		}
-	};
+	}
 }
 
 /**
