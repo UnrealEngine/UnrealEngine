@@ -1084,13 +1084,20 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 
 		for (int32 Index = Context->NumGenerationPassesScheduled; Index < Context->LandscapeComponents.Num(); ++Index)
 		{
-			if (!Context->LandscapeComponents[Index].IsValid())
+			ULandscapeComponent* LandscapeComponent = Context->LandscapeComponents[Index].Get();
+			if (!LandscapeComponent)
 			{
 				PCGLog::LogErrorOnGraph(PCGGenerateLandscapeTextures::LandscapeComponentLostError, InContext);
 				return true;
 			}
 
-			ULandscapeComponent* LandscapeComponent = Context->LandscapeComponents[Index].Get();
+			// Components can become unavailable between time-sliced batches after the initial readiness check.
+			if (!LandscapeComponent->IsRegistered() || !LandscapeComponent->CanRenderGrassMap())
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("LandscapeComponentUnavailable", "Landscape component is no longer ready to render, grass maps will not be generated."), InContext);
+				return true;
+			}
+
 			LandscapeComponents.Add(LandscapeComponent);
 			LandscapeComponentKeys.Add(LandscapeComponent->GetComponentKey());
 			LandscapeComponentBounds += LandscapeComponent->Bounds.GetBox();
