@@ -108,7 +108,7 @@ struct FVertexFactoryInterpolantsVSToPS
 #endif
 
 #if NEEDS_PARTICLE_COLOR
-	nointerpolation float4	ParticleColor : COLOR1;
+	nointerpolation half4	ParticleColor : COLOR1;
 #endif
 
 #if (DYNAMIC_PARAMETERS_MASK & 1)
@@ -541,7 +541,19 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 #endif // (VF_USE_PRIMITIVE_SCENE_DATA == 1)
 
 	Intermediates.ParticleColor = SafeGetVec4(NiagaraMeshVF.ColorDataOffset, Intermediates.ParticleIndex, NiagaraMeshVF.DefaultColor);
-	Intermediates.ParticleVelocity = NiagaraGetVelocityDirMag(NiagaraMeshVF.VelocityDataOffset, NiagaraMeshVF.DefaultVelocity, Intermediates.ParticleIndex);
+	// Velocity feeds the material, velocity facing and approximate motion vectors; GPU Scene supplies transforms directly
+#if USE_PARTICLE_VELOCITY
+	const bool bNeedsParticleVelocity = true;
+#elif (VF_USE_PRIMITIVE_SCENE_DATA == 1)
+	const bool bNeedsParticleVelocity = false;
+#else
+	const bool bNeedsParticleVelocity = NiagaraMeshVF.FacingMode == MESH_FACING_VELOCITY || NiagaraMeshVF.AccurateMotionVectors == 0;
+#endif
+	BRANCH
+	if (bNeedsParticleVelocity)
+	{
+		Intermediates.ParticleVelocity = NiagaraGetVelocityDirMag(NiagaraMeshVF.VelocityDataOffset, NiagaraMeshVF.DefaultVelocity, Intermediates.ParticleIndex);
+	}
 
 #if (DYNAMIC_PARAMETERS_MASK & 1)
 	Intermediates.DynamicParameter = SafeGetVec4(NiagaraMeshVF.MaterialParamDataOffset, Intermediates.ParticleIndex, NiagaraMeshVF.DefaultDynamicMaterialParameter0);
@@ -607,7 +619,12 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Params.DefaultPrevPosition 			= NiagaraMeshVF.DefaultPrevPosition;
 	Params.DefaultPrevCameraOffset 		= NiagaraMeshVF.DefaultPrevCameraOffset;
 	Params.VelocityDirMag				= Intermediates.ParticleVelocity;
-	Params.PrevVelocityDirMag			= NiagaraGetVelocityDirMag(NiagaraMeshVF.PrevVelocityDataOffset, NiagaraMeshVF.DefaultPrevVelocity, Intermediates.ParticleIndex);
+	Params.PrevVelocityDirMag = float4(0, 0, 0, 0);
+	BRANCH
+	if (Params.bPreciseMotionVectors && Params.FacingMode == MESH_FACING_VELOCITY)
+	{
+		Params.PrevVelocityDirMag = NiagaraGetVelocityDirMag(NiagaraMeshVF.PrevVelocityDataOffset, NiagaraMeshVF.DefaultPrevVelocity, Intermediates.ParticleIndex);
+	}
 	Params.CameraOrigin 				= ResolvedView.TileOffset.WorldCameraOrigin;
 	Params.CameraForwardDir				= ResolvedView.ViewForward;
 	Params.CameraUpDir					= ResolvedView.ViewUp;

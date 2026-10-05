@@ -573,24 +573,8 @@ void GetTangents(FVertexFactoryInput Input, float3 ParticleTranslatedPosition, f
 	float3 CustomFacingVector = NiagaraSpriteVFLooseParameters.ParticleFacingMode == FACING_MODE_CUSTOMFACINGVECTOR ? CustomFacing : CameraDirection;
 	
 	// the particle's movement direction.
-	float3 DirectionVector	= lerp(ParticleDirection, CustomAlignment, NiagaraSpriteVFLooseParameters.ParticleAlignmentMode == ALIGNMENT_MODE_CUSTOMALIGNMENT);
+	float3 DirectionVector	= NiagaraSpriteVFLooseParameters.ParticleAlignmentMode == ALIGNMENT_MODE_CUSTOMALIGNMENT ? CustomAlignment : ParticleDirection;
 	
-	// Tangent vectors for any non-default alignment mode.
-	float3 CameraRightAligned	= SafeNormalize(cross(CustomFacingVector, DirectionVector));
-	float3 CameraUpAligned = lerp(-DirectionVector, cross(CustomFacingVector, CameraRightAligned), NiagaraSpriteVFLooseParameters.ParticleFacingMode == FACING_MODE_CUSTOMFACINGVECTOR);
-
-	// Tangent vectors for camera plane facing mode
-	float3 CameraRightPlaneFacing = SafeNormalize(cross(CameraFacingVector,ResolvedViewUp));
-	float3 CameraUpPlaneFacing = cross(CameraFacingVector, CameraRightPlaneFacing);
-
-	// Tangent vectors for camera custom facing mode
-	float3 CameraRightCustomFacing = SafeNormalize(cross(CustomFacingVector,ResolvedViewUp));
-	float3 CameraUpCustomFacing = cross(CustomFacingVector, CameraRightCustomFacing);
-
-	// Tangent vectors for camera facing position.
-	float3 CameraRightPosition = SafeNormalize(cross(CameraDirection,float3(0,0,1)));
-	float3 CameraUpPosition = cross(CameraDirection, CameraRightPosition);
-
 	float3 Right;
 	float3 Up;
 	
@@ -598,7 +582,7 @@ void GetTangents(FVertexFactoryInput Input, float3 ParticleTranslatedPosition, f
 	BRANCH
 	if(NiagaraSpriteVFLooseParameters.ParticleAlignmentMode == ALIGNMENT_MODE_UNALIGNED)
 	{
-		FLATTEN
+		BRANCH
 		if (NiagaraSpriteVFLooseParameters.ParticleFacingMode == FACING_MODE_FACECAMERADISTANCEBLEND)
 		{
 			float CameraDistanceSq = dot(CameraVector, CameraVector);
@@ -615,24 +599,24 @@ void GetTangents(FVertexFactoryInput Input, float3 ParticleTranslatedPosition, f
 		}		 
 		else if(NiagaraSpriteVFLooseParameters.ParticleFacingMode == FACING_MODE_FACECAMERAPLANE)
 		{
-			Right = CameraRightPlaneFacing;
-			Up = CameraUpPlaneFacing;
+			Right = SafeNormalize(cross(CameraFacingVector,ResolvedViewUp));
+			Up = cross(CameraFacingVector, Right);
 		}
 		else if(NiagaraSpriteVFLooseParameters.ParticleFacingMode == FACING_MODE_CUSTOMFACINGVECTOR)
 		{
-			Right = CameraRightCustomFacing;
-			Up = CameraUpCustomFacing;
+			Right = SafeNormalize(cross(CustomFacingVector,ResolvedViewUp));
+			Up = cross(CustomFacingVector, Right);
 		}
 		else//(NiagaraSpriteVFLooseParameters.ParticleFacingMode == FACING_MODE_FACECAMERAPOSITION)
 		{
-			Right = CameraRightPosition;
-			Up = CameraUpPosition;
+			Right = SafeNormalize(cross(CameraDirection, float3(0,0,1)));
+			Up = cross(CameraDirection, Right);
 		}
 	}
 	else 
 	{	
-		Right = CameraRightAligned;
-		Up = CameraUpAligned;
+		Right = SafeNormalize(cross(CustomFacingVector, DirectionVector));
+		Up = lerp(-DirectionVector, cross(CustomFacingVector, Right), NiagaraSpriteVFLooseParameters.ParticleFacingMode == FACING_MODE_CUSTOMFACINGVECTOR);
 	}
 
 
@@ -664,13 +648,8 @@ float3x3 CalcTangentBasis(FVertexFactoryIntermediates Intermediates)
 	//@todo - use static branching
 	if (NiagaraSpriteVF.NormalsType < .5f)
 	{
-		Result[2] = normalize(cross(Result[0],Result[1]));
-		
-		if (UVSign.x != UVSign.y)
-		{
-			Result[2] *= -1.0f;
-		}
-		
+		// The UV sign flips on Result[0] and Result[1] cancel in the cross product
+		Result[2] = normalize(cross(Intermediates.TangentRight, Intermediates.TangentUp));
 	}
 	// ENM_Spherical
 	else if (NiagaraSpriteVF.NormalsType < 1.5f)
@@ -940,10 +919,32 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 
 	const float ParticleRotation = GetNiagaraParticleRotation(ParticleID);
 	const float2 ParticleSize = GetNiagaraParticleSize(ParticleID);
-	const float3 ParticleVelocity = GetNiagaraParticleVelocity(ParticleID);
+	// Velocity feeds aligned tangents, approximate motion vectors and the material (unaligned sprites without material velocity skip it here)
+#if USE_PARTICLE_VELOCITY
+	const bool bNeedsParticleVelocity = true;
+#else
+	const bool bNeedsParticleVelocity = NiagaraSpriteVFLooseParameters.ParticleAlignmentMode == ALIGNMENT_MODE_VELOCITYALIGNED;
+#endif
+	float3 ParticleVelocity = float3(0, 0, 0);
+	BRANCH
+	if (bNeedsParticleVelocity)
+	{
+		ParticleVelocity = GetNiagaraParticleVelocity(ParticleID);
+	}
 	const float SubImageIndex = GetNiagaraParticleSubimage(ParticleID);
-	const float3 CustomFacing = SafeNormalize(GetNiagaraParticleFacingVector(ParticleID));
-	const float3 CustomAlignment = SafeNormalize(GetNiagaraParticleAlignmentVector(ParticleID));	
+
+	float3 CustomFacing = float3(0, 0, 0);
+	BRANCH
+	if (NiagaraSpriteVFLooseParameters.ParticleFacingMode == FACING_MODE_CUSTOMFACINGVECTOR)
+	{
+		CustomFacing = SafeNormalize(GetNiagaraParticleFacingVector(ParticleID));
+	}
+	float3 CustomAlignment = float3(0, 0, 0);
+	BRANCH
+	if (NiagaraSpriteVFLooseParameters.ParticleAlignmentMode == ALIGNMENT_MODE_CUSTOMALIGNMENT)
+	{
+		CustomAlignment = SafeNormalize(GetNiagaraParticleAlignmentVector(ParticleID));
+	}
 	const float2 PivotOffset = GetNiagaraPivotOffset(ParticleID);
 	const float2 UVScale = GetNiagaraUVScale(ParticleID);
 	const float3 CameraOffset = SafeNormalize(ResolvedView.TranslatedWorldCameraOrigin - ParticleTranslatedWorldPosition) * GetNiagaraCameraOffset(ParticleID);
@@ -954,7 +955,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Intermediates.Size = ParticleSize;
 	Intermediates.Color	= GetNiagaraParticleColor(ParticleID);
 	Intermediates.CustomFacingVector = CustomFacing;
-	Intermediates.CustomAlignmentVector = SafeNormalize(GetNiagaraParticleAlignmentVector(ParticleID));
+	Intermediates.CustomAlignmentVector = CustomAlignment;
 	Intermediates.UVScale = UVScale;
 
 #if (DYNAMIC_PARAMETERS_MASK & 1) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
@@ -1024,9 +1025,25 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 		const float3 PrevParticleTranslatedWorldPosition = LWCToFloat(LWCAdd(PrevParticlePosition, ResolvedView.TileOffset.PrevPreViewTranslation));
 		const float PrevParticleRotation = GetNiagaraPreviousParticleRotation(ParticleID);
 		const float2 PrevParticleSize = GetNiagaraPreviousParticleSize(ParticleID);
-		const float3 PrevParticleVelocity = GetNiagaraPreviousParticleVelocity(ParticleID);		
-		const float3 PrevCustomFacing = SafeNormalize(GetNiagaraPreviousParticleFacingVector(ParticleID));
-		const float3 PrevCustomAlignment = SafeNormalize(GetNiagaraPreviousParticleAlignmentVector(ParticleID));
+		// Only velocity-aligned tangents consume the previous direction
+		float3 PrevParticleVelocity = float3(0, 0, 0);
+		BRANCH
+		if (NiagaraSpriteVFLooseParameters.ParticleAlignmentMode == ALIGNMENT_MODE_VELOCITYALIGNED)
+		{
+			PrevParticleVelocity = GetNiagaraPreviousParticleVelocity(ParticleID);
+		}
+		float3 PrevCustomFacing = float3(0, 0, 0);
+		BRANCH
+		if (NiagaraSpriteVFLooseParameters.ParticleFacingMode == FACING_MODE_CUSTOMFACINGVECTOR)
+		{
+			PrevCustomFacing = SafeNormalize(GetNiagaraPreviousParticleFacingVector(ParticleID));
+		}
+		float3 PrevCustomAlignment = float3(0, 0, 0);
+		BRANCH
+		if (NiagaraSpriteVFLooseParameters.ParticleAlignmentMode == ALIGNMENT_MODE_CUSTOMALIGNMENT)
+		{
+			PrevCustomAlignment = SafeNormalize(GetNiagaraPreviousParticleAlignmentVector(ParticleID));
+		}
 		const float2 PrevPivotOffset = GetNiagaraPreviousPivotOffset(ParticleID);
 		PrevCameraOffset = SafeNormalize(LWCToFloat(LWCSubtract(ResolvedView.TileOffset.PrevWorldCameraOrigin, PrevParticlePosition))) * GetNiagaraPreviousCameraOffset(ParticleID);
 		const float3 PrevParticleDirection = SafeNormalizeWithFallback(PrevParticleVelocity, float3(0,0,1));
@@ -1047,8 +1064,15 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	}
 	else
 	{
-		Intermediates.PreviousVertexWorldPosition = LWCSubtract(Intermediates.VertexWorldPosition, LWCPromote(ParticleVelocity * NiagaraSpriteVF.DeltaSeconds));
-		PrevParticlePosition = LWCSubtract(Intermediates.Position, LWCPromote(ParticleVelocity * NiagaraSpriteVF.DeltaSeconds));
+		// Fetched here only when skipped above, so passes that don't consume the previous position drop the load
+		float3 MotionVelocity = ParticleVelocity;
+		BRANCH
+		if (!bNeedsParticleVelocity)
+		{
+			MotionVelocity = GetNiagaraParticleVelocity(ParticleID);
+		}
+		Intermediates.PreviousVertexWorldPosition = LWCSubtract(Intermediates.VertexWorldPosition, LWCPromote(MotionVelocity * NiagaraSpriteVF.DeltaSeconds));
+		PrevParticlePosition = LWCSubtract(Intermediates.Position, LWCPromote(MotionVelocity * NiagaraSpriteVF.DeltaSeconds));
 	}
 
 #if USE_PARTICLE_POSITION
@@ -1126,7 +1150,7 @@ float3 VertexFactoryGetInstanceSpacePosition(FVertexFactoryInput Input, FVertexF
 
 float3 VertexFactoryGetWorldNormal(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
-	return CalcTangentBasis(Intermediates)[2].xyz;
+	return Intermediates.TangentToLocal[2].xyz;
 }
 
 float4 VertexFactoryGetRasterizedWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, float4 TranslatedWorldPosition)

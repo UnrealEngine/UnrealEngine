@@ -619,8 +619,12 @@ FRibbonPositionIntermediates GetRibbonPositionIntermediates(
 	
 	// Flip the normal only for multiplane shape if the normal is looking away from the camera.
 	// This lets us still render as two sided, but at least gets the normals corrected so the plane faces the camera.
-	float3 ViewNormal = SafeNormalize(LWCToFloat(LWCSubtract(ResolvedView.TileOffset.WorldCameraOrigin, Intermediates.Position)), float3(0,0,0));
-	Intermediates.TangentZ *= (NiagaraRibbonVF.ShouldFlipNormalToView > 0 && dot(ViewNormal, Intermediates.TangentZ) < 0) ? -1 : 1;
+	BRANCH
+	if (NiagaraRibbonVF.ShouldFlipNormalToView > 0)
+	{
+		float3 ViewNormal = SafeNormalize(LWCToFloat(LWCSubtract(ResolvedView.TileOffset.WorldCameraOrigin, Intermediates.Position)), float3(0,0,0));
+		Intermediates.TangentZ *= (dot(ViewNormal, Intermediates.TangentZ) < 0) ? -1 : 1;
+	}
 	
 	Intermediates.TangentX = cross(Intermediates.TangentZ, Intermediates.TangentY);
 
@@ -654,7 +658,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	const float2 SliceVertexNormals = UnpackParticleVertexNormal(Input.InterpVtxId);
 
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveDataFromUniformBuffer();
-	FLWCMatrix LocalToWorld = DFFastToTileOffset(GetPrimitiveDataFromUniformBuffer().LocalToWorld);
+	FLWCMatrix LocalToWorld = DFFastToTileOffset(PrimitiveData.LocalToWorld);
 	float3 InvScale = PrimitiveData.InvNonUniformScale;
 
 	Intermediates.Current = GetRibbonPositionIntermediates(
@@ -667,8 +671,13 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 		LocalToWorld,
 		InvScale);
 
+#if USE_PARTICLE_VELOCITY
+	const bool bNeedsParticleVelocity = true;
+#else
+	const bool bNeedsParticleVelocity = !NiagaraRibbonVFLooseParameters.NeedsPreciseMotionVectors;
+#endif
 	BRANCH
-	if(NiagaraRibbonVF.VelocityDataOffset != -1)
+	if (NiagaraRibbonVF.VelocityDataOffset != -1 && bNeedsParticleVelocity)
 	{
 		const float3 Velocity0 = GetVec3(NiagaraRibbonVF.VelocityDataOffset, InterpVtxData.ParticleId0);
 		const float3 Velocity1 = GetVec3(NiagaraRibbonVF.VelocityDataOffset, InterpVtxData.ParticleId1);
@@ -801,16 +810,18 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 		U1ForSegment = lerp(GetFloat(NiagaraRibbonVF.DistanceFromStartOffset, InterpVtxData.ParticleId0), GetFloat(NiagaraRibbonVF.DistanceFromStartOffset, InterpVtxData.ParticleId1), InterpVtxData.Alpha) * SegmentData.U1DistributionScaler;
 	}
 
+	const float TextureV = UnpackParticleVertexTextureV(Input.InterpVtxId);
+
 	float V0ForSegment;
 	BRANCH
 	if (NiagaraRibbonVF.V0RangeOverrideDataOffset != -1)
 	{
 		float2 V0RangeForSegment = lerp(GetVec2(NiagaraRibbonVF.V0RangeOverrideDataOffset, InterpVtxData.ParticleId0), GetVec2(NiagaraRibbonVF.V0RangeOverrideDataOffset, InterpVtxData.ParticleId1), InterpVtxData.Alpha);
-		V0ForSegment = lerp(V0RangeForSegment.x, V0RangeForSegment.y, UnpackParticleVertexTextureV(Input.InterpVtxId));
+		V0ForSegment = lerp(V0RangeForSegment.x, V0RangeForSegment.y, TextureV);
 	}
 	else
 	{
-		V0ForSegment = UnpackParticleVertexTextureV(Input.InterpVtxId);
+		V0ForSegment = TextureV;
 	}
 	
 	float V1ForSegment;
@@ -818,11 +829,11 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	if (NiagaraRibbonVF.V1RangeOverrideDataOffset != -1)
 	{
 		float2 V1RangeForSegment = lerp(GetVec2(NiagaraRibbonVF.V1RangeOverrideDataOffset, InterpVtxData.ParticleId0), GetVec2(NiagaraRibbonVF.V1RangeOverrideDataOffset, InterpVtxData.ParticleId1), InterpVtxData.Alpha);
-		V1ForSegment = lerp(V1RangeForSegment.x, V1RangeForSegment.y, UnpackParticleVertexTextureV(Input.InterpVtxId));
+		V1ForSegment = lerp(V1RangeForSegment.x, V1RangeForSegment.y, TextureV);
 	}
 	else
 	{
-		V1ForSegment = UnpackParticleVertexTextureV(Input.InterpVtxId);
+		V1ForSegment = TextureV;
 	}
 	
 	float2 UV0ForSegment = float2(U0ForSegment, V0ForSegment);
