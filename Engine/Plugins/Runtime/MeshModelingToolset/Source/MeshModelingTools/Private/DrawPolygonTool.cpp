@@ -211,6 +211,9 @@ void UDrawPolygonTool::ApplyUndoPoints(const TArray<FVector3d>& ClickPointsIn, c
 
 	bHaveSelfIntersection = false;
 
+	// The active snap may reference segments of the point history that are about to be removed
+	SnapEngine.ResetActiveSnap();
+
 	if (bInFixedPolygonMode == false)
 	{
 		PolygonVertices = PolygonVerticesIn;
@@ -362,16 +365,19 @@ void UDrawPolygonTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 			if (SnapEngine.HaveActiveSnapDistance())
 			{
-				int iSegment = SnapEngine.GetActiveSnapDistanceID();
-				TArray<FVector3d>& HistoryPoints = (bInFixedPolygonMode) ? FixedPolygonClickPoints : PolygonVertices;
-				FVector3d UseNormal = PlaneMechanic->Plane.Rotation.AxisZ();
-				DrawEdgeTicks(PDI, FSegment3d(HistoryPoints[iSegment], HistoryPoints[iSegment+1]),
-					0.75f*ElementSize, UseNormal, SnapHighlightColor, SDPG_Foreground, 1.0f*PDIScale, true);
-				DrawEdgeTicks(PDI, FSegment3d(HistoryPoints[HistoryPoints.Num()-1], PreviewVertex),
-					0.75f*ElementSize, UseNormal, SnapHighlightColor, SDPG_Foreground, 1.0f*PDIScale, true);
-				// Drawing a highlight
-				PDI->DrawLine((FVector)HistoryPoints[iSegment], (FVector)HistoryPoints[iSegment + 1],
-					SnapHighlightColor, SDPG_Foreground, 2.0f*PDIScale, 1.0f, true);
+				const int iSegment = SnapEngine.GetActiveSnapDistanceID();
+				const TArray<FVector3d>& HistoryPoints = (bInFixedPolygonMode) ? FixedPolygonClickPoints : PolygonVertices;
+				if (HistoryPoints.IsValidIndex(iSegment) && HistoryPoints.IsValidIndex(iSegment + 1))
+				{
+					const FVector3d UseNormal = PlaneMechanic->Plane.Rotation.AxisZ();
+					DrawEdgeTicks(PDI, FSegment3d(HistoryPoints[iSegment], HistoryPoints[iSegment+1]),
+						0.75f*ElementSize, UseNormal, SnapHighlightColor, SDPG_Foreground, 1.0f*PDIScale, true);
+					DrawEdgeTicks(PDI, FSegment3d(HistoryPoints[HistoryPoints.Num()-1], PreviewVertex),
+						0.75f*ElementSize, UseNormal, SnapHighlightColor, SDPG_Foreground, 1.0f*PDIScale, true);
+					// Drawing a highlight
+					PDI->DrawLine((FVector)HistoryPoints[iSegment], (FVector)HistoryPoints[iSegment + 1],
+						SnapHighlightColor, SDPG_Foreground, 2.0f*PDIScale, 1.0f, true);
+				}
 			}
 		}
 	}
