@@ -663,18 +663,11 @@ void UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::Reset()
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	PSORecreateBatch.Reset();
 #endif
-	bHasNonPSORecreate = false;
 }
 
 void UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::Add(FFastGeoComponent* Component)
 {
 	Components.Emplace(Component);
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	if (!Component->NeedsPSORecreate())
-#endif
-	{
-		bHasNonPSORecreate = true;
-	}
 }
 
 void UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::Process(UWorld* World)
@@ -682,25 +675,37 @@ void UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::Process(UWorld* Wor
 	CSV_CUSTOM_STAT(FastGeo, PendingRecreate, Components.Num(), ECsvCustomStatOp::Set);
 
 	// Pass 1: Process non-PSO recreates immediately (preserve same-frame guarantee).
-	// Skipped when only PSO recreates are pending (common case during PSO completion bursts).
-	if (bHasNonPSORecreate)
+	// Walked unconditionally: a frame holding only PSO recreates can still contain entries whose
+	// container started unregistering, and the branch below is the only thing that destroys their proxy.
+	for (int32 i = Components.Num() - 1; i >= 0; --i)
 	{
-		bHasNonPSORecreate = false;
-		for (int32 i = Components.Num() - 1; i >= 0; --i)
+		if (FFastGeoComponent* Component = Components[i].TryGetRegistered<FFastGeoComponent>())
 		{
-			if (FFastGeoComponent* Component = Components[i].TryGetRegistered<FFastGeoComponent>())
-			{
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-				if (Component->NeedsPSORecreate())
-				{
-					continue;
+			if (Component->NeedsPSORecreate())
+			{
+				continue;
 			}
 #endif
 			Component->DestroyRenderState(nullptr);
 			Component->CreateRenderState(nullptr);
 		}
-			Components.RemoveAtSwap(i, EAllowShrinking::No);
+		else if (FFastGeoComponent* UnregisteringComponent = Components[i].Component.Get<FFastGeoComponent>())
+		{
+			// The container's destroy pass can span several frames and may not reach this component before the next frame is rendered,
+			// while whoever marked it dirty may already have released render resources its proxy references (e.g. a material
+			// uniform buffer replaced after a shader map update). Remove the proxy now; the destroy pass skips components without one.
+			// Restricted to the registration the entry was queued in: a container that has since re-registered owns a new proxy
+			// that nothing would recreate.
+			// This check is inlined here rather than added to FFastGeoRegisteredComponent as a TryGetUnregistering() helper to
+			// avoid adding a new function to FastGeoRegisteredComponent.h in a point release.
+			UFastGeoContainer* Container = UnregisteringComponent->GetOwnerContainer();
+			if (Container && Container->GetWorld() && Container->IsUnregistering() && (Container->RegistrationEpoch == Components[i].RegistrationEpoch))
+			{
+				UnregisteringComponent->DestroyRenderState(nullptr);
+			}
 		}
+		Components.RemoveAtSwap(i, EAllowShrinking::No);
 	}
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
