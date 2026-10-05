@@ -7,6 +7,8 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SharedPointerFwd.h"
 
@@ -17,6 +19,9 @@ class IPCGGraphExecutionSource;
 struct FPCGExecutionSourceOctreeID : public TSharedFromThis<FPCGExecutionSourceOctreeID, ESPMode::ThreadSafe>
 {
 	FOctreeElementId2 Id;
+
+	/** Liveness of the execution source, kept here rather than on the octree element so that both the octree and the source-to-id map can test it without going through the octree. */
+	TWeakObjectPtr<UObject> WeakExecutionSource;
 };
 
 using FPCGExecutionSourceOctreeIDSharedRef = TSharedRef<struct FPCGExecutionSourceOctreeID, ESPMode::ThreadSafe>;
@@ -25,11 +30,17 @@ struct FPCGExecutionSourceRef
 {
 	FPCGExecutionSourceRef(IPCGGraphExecutionSource* InExecutionSource, const FPCGExecutionSourceOctreeIDSharedRef& InIdShared);
 
+	void SetExecutionSource(IPCGGraphExecutionSource* InExecutionSource);
+	IPCGGraphExecutionSource* GetExecutionSource() const { return ExecutionSource; }
+	bool IsExecutionSourceValid() const;
 	void UpdateBounds();
 
 	FPCGExecutionSourceOctreeIDSharedRef IdShared;
-	IPCGGraphExecutionSource* ExecutionSource = nullptr;
 	FBoxSphereBounds Bounds;
+
+private:
+	/** Only safe to dereference once IsExecutionSourceValid has returned true. */
+	IPCGGraphExecutionSource* ExecutionSource = nullptr;
 };
 
 struct FPCGExecutionSourceRefSemantics
@@ -43,11 +54,6 @@ struct FPCGExecutionSourceRefSemantics
 	inline static const FBoxSphereBounds& GetBoundingBox(const FPCGExecutionSourceRef& InVolume)
 	{
 		return InVolume.Bounds;
-	}
-
-	inline static const bool AreElementsEqual(const FPCGExecutionSourceRef& A, const FPCGExecutionSourceRef& B)
-	{
-		return A.ExecutionSource == B.ExecutionSource;
 	}
 
 	inline static void ApplyOffset(FPCGExecutionSourceRef& InVolume, const FVector& Offset)
@@ -78,7 +84,13 @@ public:
 	inline void FindElementsWithBoundsTest(const FBoxCenterAndExtent& BoxBounds, const IterateBoundsFunc& Func) const
 	{
 		UE::TReadScopeLock ReadLock(Lock);
-		return Octree.FindElementsWithBoundsTest(BoxBounds, Func);
+		return Octree.FindElementsWithBoundsTest(BoxBounds, [&Func](const FPCGExecutionSourceRef& ExecutionSourceRef)
+		{
+			if (ExecutionSourceRef.IsExecutionSourceValid())
+			{
+				Func(ExecutionSourceRef);
+			}
+		});
 	}
 
 	bool Contains(const IPCGGraphExecutionSource* InExecutionSource) const;
