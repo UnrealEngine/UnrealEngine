@@ -1,6 +1,6 @@
 /*********************************************************************************************************\
 |*                                                                                                        *|
-|* SPDX-FileCopyrightText: Copyright (c) 2019-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.  *|
+|* SPDX-FileCopyrightText: Copyright (c) 2019-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.  *|
 |* SPDX-License-Identifier: MIT                                                                           *|
 |*                                                                                                        *|
 |* Permission is hereby granted, free of charge, to any person obtaining a                                *|
@@ -25,10 +25,10 @@
 \*********************************************************************************************************/
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
-// Date: Jan 30, 2025 
+// Date: Sep 2, 2026 
 // File: nvapi.h
 //
-// NvAPI provides an interface to NVIDIA devices. This file contains the 
+// NvAPI provides an interface to NVIDIA devices. This file contains the
 // interface constants, structure definitions and function prototypes.
 //
 //   Target Profile: Open-Source
@@ -201,6 +201,22 @@ typedef enum _NV_DP_LINK_RATE
     NV_EDP_4_32GBPS           = 0x10
 } NV_DP_LINK_RATE;
 
+typedef enum _NV_DP2X_LINK_RATE
+{
+    NV_DP2X_1_62Gbps          = 0x00A2,   //  162
+    NV_DP2X_2_16Gbps          = 0x00D8,   //  216
+    NV_DP2X_2_43Gbps          = 0x00F3,   //  243
+    NV_DP2X_2_50Gbps          = 0x00FA,   //  250
+    NV_DP2X_2_70Gbps          = 0x010E,   //  270
+    NV_DP2X_3_24Gbps          = 0x0144,   //  324
+    NV_DP2X_4_32Gbps          = 0x01B0,   //  432
+    NV_DP2X_5_40Gbps          = 0x021C,   //  540
+    NV_DP2X_6_75Gbps          = 0x02A3,   //  675
+    NV_DP2X_8_10Gbps          = 0x032A,   //  810
+    NV_DP2X_10_0Gbps          = 0x03E8,   // 1000
+    NV_DP2X_13_5Gbps          = 0x0546,   // 1350
+    NV_DP2X_20_0Gbps          = 0x07D0,   // 2000
+} NV_DP2X_LINK_RATE;
 
 //! \ingroup dispcontrol
 //! Used in NV_DISPLAY_PORT_INFO.
@@ -1972,7 +1988,7 @@ typedef struct _NV_GPU_DISPLAYIDS
 //!
 //! \retval  NVAPI_INVALID_ARGUMENT: hPhysicalGpu or pDisplayIds or pDisplayIdCount is NULL
 //! \retval  NVAPI_OK: *pDisplayIds contains a set of GPU-output identifiers
-//! \retval  NVAPI_NVIDIA_DEVICE_NOT_FOUND: no NVIDIA GPU driving a display was found
+//! \retval  NVAPI_NO_CONNECTOR_FOUND: the hPhysicalGpu doesn't have valid display connectors
 //! \retval  NVAPI_EXPECTED_PHYSICAL_GPU_HANDLE: hPhysicalGpu was not a physical GPU handle
 //! 
 //! \ingroup gpu
@@ -3623,11 +3639,46 @@ typedef struct
 typedef void(__cdecl *NVAPI_CALLBACK_QSYNCEVENT)(NV_QSYNC_EVENT_DATA qyncEventData, void *callbackParam);
 
 
+typedef struct _NV_DISPLAY_OUTPUT_MODE_CHANGE_EVENT_DATA
+{
+    NvU32 displayId;                                 //!< displayId of the display
+    NvU32 outputMode;                                //!< display output mode
+} NV_DISPLAY_OUTPUT_MODE_CHANGE_EVENT_DATA;
+
+//! Callback for Display Output Mode change events
+typedef void(__cdecl *NVAPI_CALLBACK_DISPLAY_OUTPUT_MODE_CHANGE_EVENT)(NV_DISPLAY_OUTPUT_MODE_CHANGE_EVENT_DATA* pEventData, void *callbackParam);
+
+typedef struct _NV_DISPLAY_COLORIMETRY_CHANGE_EVENT_DATA
+{
+    NvU32 displayId;                                //!< displayId of the monitor
+
+    float min_luminance;                            //!< min luminance, cd/m^2
+    float max_full_frame_luminance;                 //!< max 100% frame luminance, cd/m^2
+    float max_luminance;                            //!< max 10% frame luminance, cd/m^2
+
+    float hdrBrightnessLuminanceScalingFactor;      //!< HDR brightness luminance scaling factor applied by GPU on output pixels
+
+    float red_primary_x;                            //!< red primary chromaticity coordinate x
+    float red_primary_y;                            //!< red primary chromaticity coordinate y
+    float green_primary_x;                          //!< green primary chromaticity coordinate x
+    float green_primary_y;                          //!< green primary chromaticity coordinate y
+    float blue_primary_x;                           //!< blue primary chromaticity coordinate x
+    float blue_primary_y;                           //!< blue primary chromaticity coordinate y
+    float white_point_x;                            //!< white point chromaticity coordinate x
+    float white_point_y;                            //!< white point chromaticity coordinate y
+} NV_DISPLAY_COLORIMETRY_CHANGE_EVENT_DATA;
+
+//! Callback for Display Colorimetry change events
+typedef void(__cdecl *NVAPI_CALLBACK_DISPLAY_COLORIMETRY_CHANGE_EVENT)(NV_DISPLAY_COLORIMETRY_CHANGE_EVENT_DATA* pEventData, void *callbackParam);
+
+
 //! Enum for Event IDs
 typedef enum
 {
     NV_EVENT_TYPE_NONE = 0,
     NV_EVENT_TYPE_QSYNC = 6,
+    NV_EVENT_TYPE_DISPLAY_OUTPUT_MODE_CHANGE = 103,
+    NV_EVENT_TYPE_DISPLAY_COLORIMETRY_CHANGE = 104,
 } NV_EVENT_TYPE;
 
 //! Core NV_EVENT_REGISTER_CALLBACK structure declaration
@@ -3639,6 +3690,8 @@ typedef struct
     union
     {
         NVAPI_CALLBACK_QSYNCEVENT    nvQSYNCEventCallback;                     //!< Callback function pointer for QSYNC events
+        NVAPI_CALLBACK_DISPLAY_OUTPUT_MODE_CHANGE_EVENT    nvDisplayOutputModeChangeEventCallback;  //!< Callback function pointer for Display Output Mode change events
+        NVAPI_CALLBACK_DISPLAY_COLORIMETRY_CHANGE_EVENT    nvDisplayColorimetryChangeEventCallback; //!< Callback function pointer for Display Colorimetry change events
     }nvCallBackFunc;
 
 } NV_EVENT_REGISTER_CALLBACK, *PNV_EVENT_REGISTER_CALLBACK;
@@ -4149,6 +4202,7 @@ typedef enum _NV_LICENSE_FEATURE_TYPE
     NV_LICENSE_FEATURE_QUADRO    = NV_LICENSE_FEATURE_NVIDIA_RTX, //!< DEPRECATED name - do not use
     NV_LICENSE_FEATURE_GAMING    = 3,
     NV_LICENSE_FEATURE_COMPUTE   = 4,
+    NV_LICENSE_FEATURE_VGAMEDEV = 5,
 } NV_LICENSE_FEATURE_TYPE;
 
 //! Used in NV_LICENSE_FEATURE_DETAILS
@@ -4299,299 +4353,12 @@ typedef NV_LICENSABLE_FEATURES_V4     NV_LICENSABLE_FEATURES;
 NVAPI_INTERFACE NvAPI_GPU_GetLicensableFeatures(__in NvPhysicalGpuHandle hPhysicalGpu, __inout NV_LICENSABLE_FEATURES *pLicensableFeatures);
 
 
-#define NVAPI_NVLINK_COUNTER_MAX_TYPES                    32
-#define NVAPI_NVLINK_MAX_LINKS                            32
-
-//! \ingroup nvlink
-//! @{
-//! Used in NvAPI_GPU_NVLINK_GetCaps()
-
-/* caps format is byte_index:bit_mask */
-#define NVAPI_NVLINK_CAPS_SUPPORTED                          0x00000001                   //!< Set if NVLink is present and supported on this GPU.This field is used for *global* caps only and NOT for per-link caps
-#define NVAPI_NVLINK_CAPS_P2P_SUPPORTED                      0x00000002                   //!< Set if P2P over NVLink is supported on this GPU.
-#define NVAPI_NVLINK_CAPS_SYSMEM_ACCESS                      0x00000004                   //!< Set if sysmem can be accessed over NVLink on this GPU.
-#define NVAPI_NVLINK_CAPS_P2P_ATOMICS                        0x00000008                   //!< Set if P2P atomics are supported over NVLink on this GPU.
-#define NVAPI_NVLINK_CAPS_SYSMEM_ATOMICS                     0x00000010                   //!< Set if sysmem atomic transcations are supported over NVLink on this GPU.
-#define NVAPI_NVLINK_CAPS_PEX_TUNNELING                      0x00000020                   //!< Set if PEX tunneling over NVLink is supported on this GPU.
-#define NVAPI_NVLINK_CAPS_SLI_BRIDGE                         0x00000040                   //!< Set if SLI over NVLink is supported on this GPU.
-#define NVAPI_NVLINK_CAPS_SLI_BRIDGE_SENSABLE                0x00000080                    //!< This bit is set if capable of sensing SLI bridges.
-#define NVAPI_NVLINK_CAPS_POWER_STATE_L0                     0x00000100                    //!< This bit is set if L0 is a supported power state on this GPU.
-#define NVAPI_NVLINK_CAPS_POWER_STATE_L1                     0x00000200                    //!< This bit is set if L1 is a supported power state on this GPU.
-#define NVAPI_NVLINK_CAPS_POWER_STATE_L2                     0x00000400                    //!< This bit is set if L2 is a supported power state on this GPU.
-#define NVAPI_NVLINK_CAPS_POWER_STATE_L3                     0x00000800                    //!< This bit is set if L3 is a supported power state on this GPU.
-
-#define NVAPI_NVLINK_CAPS_VALID                              0x00001000                   //!< Set if this link is supported on this GPU.This field is used for *per-link* caps only and NOT for global caps.
-
-#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_INVALID             (0x00000000)
-#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_1_0                 (0x00000001)
-#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_2_0                 (0x00000002)
-#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_2_2                 (0x00000004U)
-#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_3_0                 (0x00000005U)
-#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_3_1                 (0x00000006U)
-#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_4_0                 (0x00000007U)
-#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_5_0                 (0x00000008U)
-
-#define NVAPI_NVLINK_CAPS_NCI_VERSION_INVALID                (0x00000000)
-#define NVAPI_NVLINK_CAPS_NCI_VERSION_1_0                    (0x00000001)
-#define NVAPI_NVLINK_CAPS_NCI_VERSION_2_0                    (0x00000002)
-#define NVAPI_NVLINK_CAPS_NCI_VERSION_2_2                    (0x00000004U)
-#define NVAPI_NVLINK_CAPS_NCI_VERSION_3_0                    (0x00000005U)
-#define NVAPI_NVLINK_CAPS_NCI_VERSION_3_1                    (0x00000006U)
-#define NVAPI_NVLINK_CAPS_NCI_VERSION_4_0                    (0x00000007U)
-#define NVAPI_NVLINK_CAPS_NCI_VERSION_5_0                    (0x00000008U)
-
-typedef struct
-{
-    NvU32   version;               //!< Version of this structure. Must always be first element in this structure.
-    NvU32   capsTbl;               //!< This is bit field for getting different global caps.The individual bitfields are specified by NVAPI_NVLINK_CAPS_*
-    NvU8    lowestNvlinkVersion;   //!< This field specifies the lowest supported NVLink version for this GPU.
-    NvU8    highestNvlinkVersion;  //!< This field specifies the highest supported NVLink version for this GPU.
-    NvU8    lowestNciVersion;      //!< This field specifies the lowest supported NCI version for this GPU.
-    NvU8    highestNciVersion;     //!< This field specifies the highest supported NCI version for this GPU.
-    NvU32   linkMask;              //!< This field provides a bitfield mask of NVLink links enabled on this GPU.
-}NVLINK_GET_CAPS_V1;
-
-typedef NVLINK_GET_CAPS_V1 NVLINK_GET_CAPS;
-#define NVLINK_GET_CAPS_VER1 MAKE_NVAPI_VERSION(NVLINK_GET_CAPS_V1, 1)
-
-#define NVLINK_GET_CAPS_VER NVLINK_GET_CAPS_VER1
-//! @}
-///////////////////////////////////////////////////////////////////////////////
-//
-// FUNCTION NAME:    NvAPI_GPU_NVLINK_GetCaps
-//
-//! DESCRIPTION:     This function returns the NVLink capabilities supported by the GPU.
-//! SUPPORTED OS:  Windows 10 and higher
-//!
-//!
-//! \since Release: 361
-//!
-//! \param [in]         hPhysicalGpu                                        GPU selection
-//!
-//! \param [in,out]      NVLINK_GET_CAPS                                     This structure contains the output parameters.
-//!                                                                         Also need to specify the version.
-//!
-//! \retval ::NVAPI_INVALID_USER_PRIVILEGE       - The caller does not have administrative privileges
-//!
-//! \return  This API can return any of the error codes enumerated in
-//!          #NvAPI_Status.  If there are return error codes with specific
-//!          meaning for this API, they are listed below.
-//!
-//! \ingroup   nvlink
-///////////////////////////////////////////////////////////////////////////////
-NVAPI_INTERFACE NvAPI_GPU_NVLINK_GetCaps(__in NvPhysicalGpuHandle hPhysicalGpu, __inout NVLINK_GET_CAPS *capsParams);
-
-
-//! \ingroup nvlink
-//! @{
-//! Used in NvAPI_GPU_NVLINK_GetStatus()
-
-#define NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_NONE   (0x00000000)
-#define NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_PCI    (0x00000001)
-#define NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_UUID   (0x00000002)
-
-typedef enum _NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE
-{
-    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_EBRIDGE,
-    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_NPU,
-    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_GPU,
-    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_SWITCH,
-    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_TEGRA,
-    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_NONE,
-    NVAPI_NVLINK_DEVICE_INFO_DEVICE_UUID_INVALID,
-} NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE;
-
-typedef struct
-{
-    NvU32  deviceIdFlags;    //!< ID Flags, Bitmask that specifies which IDs are valid for the GPU. Refer NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_* for possible values.
-                             //!< If NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_PCI is set, PCI information is valid.
-                             //!< If NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_UUID is set, UUID is valid.
-    NvU16  domain;           //!< domain, bus, device, function, pciDeviceId : PCI information for the GPU.
-    NvU16  bus;
-    NvU16  device;
-    NvU16  function;
-    NvU32  pciDeviceId;
-    NvU64  deviceType;       //!< GPU Type. See NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_* for possible values.
-    NvU8   deviceUUID[16];   //!< GPU UUID
-}NVLINK_DEVICE_INFO_V1;
-
-typedef enum _NVAPI_NVLINK_STATUS_LINK_STATE
-{
-    NVAPI_NVLINK_STATUS_LINK_STATE_UNKNOWN,
-    NVAPI_NVLINK_STATUS_LINK_STATE_INIT,
-    NVAPI_NVLINK_STATUS_LINK_STATE_HWCFG,
-    NVAPI_NVLINK_STATUS_LINK_STATE_SWCFG,
-    NVAPI_NVLINK_STATUS_LINK_STATE_ACTIVE,
-    NVAPI_NVLINK_STATUS_LINK_STATE_FAULT,
-    NVAPI_NVLINK_STATUS_LINK_STATE_RECOVERY,
-    NVAPI_NVLINK_STATUS_LINK_STATE_RECOVERY_AC,
-    NVAPI_NVLINK_STATUS_LINK_STATE_RECOVERY_AX,
-    NVAPI_NVLINK_STATUS_LINK_STATE_INVALID = 0xFFFFFFFF,
-}NVAPI_NVLINK_STATUS_LINK_STATE;
-
-typedef enum _NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE
-{
-    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_UNKNOWN,
-    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_HIGH_SPEED_1,
-    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_LOW_POWER,
-    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_TRAINING,
-    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_SAFE_MODE,
-    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_OFF,
-    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_TEST,
-    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_FAULT,
-    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_INVALID = 0xFF,
-}NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE;
-
-typedef enum _NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE
-{
-    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_UNKNOWN,
-    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_HIGH_SPEED_1,
-    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_LOW_POWER,
-    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_TRAINING,
-    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_SAFE_MODE,
-    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_OFF,
-    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_TEST,
-    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_FAULT,
-
-    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_INVALID= 0xFF,
-} NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE;
-
-
-#define NVAPI_NVLINK_STATUS_PHY_NVHS                      (0x00000001)
-#define NVAPI_NVLINK_STATUS_PHY_GRS                       (0x00000002)
-#define NVAPI_NVLINK_STATUS_PHY_INVALID                   (0x000000FF)
-
-#define NVAPI_NVLINK_STATUS_NVLINK_VERSION_1_0            (0x00000001)
-#define NVAPI_NVLINK_STATUS_NVLINK_VERSION_2_0            (0x00000002)
-#define NVAPI_NVLINK_STATUS_NVLINK_VERSION_INVALID        (0x000000FF)
-
-#define NVAPI_NVLINK_STATUS_NCI_VERSION_1_0               (0x00000001)
-#define NVAPI_NVLINK_STATUS_NCI_VERSION_2_0               (0x00000002)
-#define NVAPI_NVLINK_STATUS_NCI_VERSION_INVALID           (0x000000FF)
-
-#define NVAPI_NVLINK_STATUS_NVHS_VERSION_1_0              (0x00000001)
-#define NVAPI_NVLINK_STATUS_NVHS_VERSION_INVALID          (0x000000FF)
-
-#define NVAPI_NVLINK_STATUS_GRS_VERSION_1_0               (0x00000001)
-#define NVAPI_NVLINK_STATUS_GRS_VERSION_INVALID           (0x000000FF)
-
-#define NVAPI_NVLINK_STATUS_CONNECTED_TRUE                (0x00000001)
-#define NVAPI_NVLINK_STATUS_CONNECTED_FALSE               (0x00000000)
-
-#define NVAPI_NVLINK_STATUS_LOOP_PROPERTY_LOOPBACK        (0x00000001)
-#define NVAPI_NVLINK_STATUS_LOOP_PROPERTY_LOOPOUT         (0x00000002)
-#define NVAPI_NVLINK_STATUS_LOOP_PROPERTY_NONE            (0x00000000)
-
-#define NVAPI_NVLINK_STATUS_REMOTE_LINK_NUMBER_INVALID    (0x000000FF)
-
-#define NVAPI_NVLINK_REFCLK_TYPE_INVALID                  (0x00)
-#define NVAPI_NVLINK_REFCLK_TYPE_NVHS                     (0x01)
-#define NVAPI_NVLINK_REFCLK_TYPE_PEX                      (0x02)
-
-
-typedef struct
-{
-    NvU32   capsTbl;                                //!< This is bit field for getting different global caps.The individual bitfields are specified by NVAPI_NVLINK_CAPS_*.
-    NvU8    phyType;                                //!< This field specifies the type of PHY (NVHS or GRS) being used for this link.
-    NvU8    subLinkWidth;                           //!< This field specifies the no. of lanes per sublink.
-    NvU32   linkState;                              //!< This field specifies the current state of the link.See NVAPI_NVLINK_GET_NVLINK_STATUS_LINK_STATE_* for possible values.
-    NvU8    rxSublinkStatus;                        //!< This field specifies the current state of RX sublink.See NVAPI_NVLINK_GET_NVLINK_STATUS_SUBLINK_RX_STATE_* for possible values.
-    NvU8    txSublinkStatus;                        //!< This field specifies the current state of TX sublink.See NVAPI_NVLINK_GET_NVLINK_STATUS_SUBLINK_TX_STATE_* for possible values.
-    NvU8    nvlinkVersion;                          //!< This field specifies the NVLink version supported by the link.
-    NvU8    nciVersion;                             //!< This field specifies the NCI version supported by the link.
-    NvU8    phyVersion;                             //!< This field specifies the version of PHY being used by the link.
-    NvU32   nvlinkCommonClockSpeedMhz;              //!< This field gives the value of nvlink common clock in MHz.
-    NvU32   nvlinkRefClkSpeedMhz;                   //!< This field gives the value of nvlink refclk clock in MHz.
-    NvU8    nvlinkRefClkType;                       //!< This field specifies whether refclk is taken from NVHS reflck or PEX refclk for the current GPU.See NVAPI_NVLINK_REFCLK_TYPE_INVALID* for possible values.
-    NvU32   nvlinkLinkClockMhz;                     //!< This field gives the actual clock/speed at which links is running in MHz.
-    NvU32   connected:1 ;                           //!< This field specifies if any device is connected on the other end of the link.
-    NvU32   reserved:31;                            //!< Reserved for future use.
-    NvU8    loopProperty;                           //!< This field specifies if the link is a loopback/loopout link. See NVAPI_NVLINK_STATUS_LOOP_PROPERTY_* for possible values.
-    NvU8    remoteDeviceLinkNumber;                 //!< This field specifies the link number on the remote end of the link.
-    NVLINK_DEVICE_INFO_V1 remoteDeviceInfo;         //!< This field stores the GPU information for the remote end of the link
-}NVLINK_LINK_STATUS_INFO_V1;
-
-typedef struct
-{
-    NvU32   capsTbl;                                //!< This is bit field for getting different global caps.The individual bitfields are specified by NVAPI_NVLINK_CAPS_*.
-    NvU8    phyType;                                //!< This field specifies the type of PHY (NVHS or GRS) being used for this link.
-    NvU8    subLinkWidth;                           //!< This field specifies the no. of lanes per sublink.
-    NvU32   linkState;                              //!< This field specifies the current state of the link.See NVAPI_NVLINK_GET_NVLINK_STATUS_LINK_STATE_* for possible values.
-    NvU8    rxSublinkStatus;                        //!< This field specifies the current state of RX sublink.See NVAPI_NVLINK_GET_NVLINK_STATUS_SUBLINK_RX_STATE_* for possible values.
-    NvU8    txSublinkStatus;                        //!< This field specifies the current state of TX sublink.See NVAPI_NVLINK_GET_NVLINK_STATUS_SUBLINK_TX_STATE_* for possible values.
-    NvU8    nvlinkVersion;                          //!< This field specifies the NVLink version supported by the link.
-    NvU8    nciVersion;                             //!< This field specifies the NCI version supported by the link.
-    NvU8    phyVersion;                             //!< This field specifies the version of PHY being used by the link.
-    NvU32   nvlinkCommonClockSpeedMhz;              //!< This field gives the value of nvlink common clock in MHz.
-    NvU32   nvlinkRefClkSpeedMhz;                   //!< This field gives the value of nvlink refclk clock in MHz.
-    NvU8    nvlinkRefClkType;                       //!< This field specifies whether refclk is taken from NVHS reflck or PEX refclk for the current GPU.See NVAPI_NVLINK_REFCLK_TYPE_INVALID* for possible values.
-    NvU32   nvlinkLinkClockMhz;                     //!< This field gives the actual clock/speed at which links is running in MHz.
-    NvU32   connected:1 ;                           //!< This field specifies if any device is connected on the other end of the link.
-    NvU32   reserved:31;                            //!< Reserved for future use.
-    NvU8    loopProperty;                           //!< This field specifies if the link is a loopback/loopout link. See NVAPI_NVLINK_STATUS_LOOP_PROPERTY_* for possible values.
-    NvU8    remoteDeviceLinkNumber;                 //!< This field specifies the link number on the remote end of the link.
-    NVLINK_DEVICE_INFO_V1 remoteDeviceInfo;         //!< This field stores the device information for the remote end of the link
-    NvU8    localDeviceLinkNumber;                  //!< This field specifies the link number on the local end of the link.
-    NVLINK_DEVICE_INFO_V1 localDeviceInfo;          //!< This field stores the device information for the local end of the link.
-    NvU32   nvlinkLineRateMbps;                     //!< Bit rate at which bits toggle on wires in megabits per second.
-    NvU32   reservedEx[8];                          //!< Reserved for future use to avoid versioning.
-}NVLINK_LINK_STATUS_INFO_V2;
-
-typedef struct
-{
-    NvU32 version;                                                        //!< Version of this structure.  Must always be first element in this structure.
-    NvU32 linkMask;                                                       //!< This parameter specifies for which links we want the status.
-    NVLINK_LINK_STATUS_INFO_V1 linkInfo[NVAPI_NVLINK_MAX_LINKS];          //!< This structure stores the per-link status of different NVLink parameters. The link is identified by the index.
-}NVLINK_GET_STATUS_V1;
-
-typedef struct
-{
-    NvU32 version;                                                        //!< Version of this structure.  Must always be first element in this structure.
-    NvU32 linkMask;                                                       //!< This parameter specifies for which links we want the status.
-    NVLINK_LINK_STATUS_INFO_V2 linkInfo[NVAPI_NVLINK_MAX_LINKS];          //!< This structure stores the per-link status of different NVLink parameters. The link is identified by the index.
-}NVLINK_GET_STATUS_V2;
-
-
-typedef NVLINK_GET_STATUS_V2   NVLINK_GET_STATUS;
-#define NVLINK_GET_STATUS_VER1 MAKE_NVAPI_VERSION(NVLINK_GET_STATUS_V1, 1)
-#define NVLINK_GET_STATUS_VER2 MAKE_NVAPI_VERSION(NVLINK_GET_STATUS_V2, 2)
-
-#define NVLINK_GET_STATUS_VER NVLINK_GET_STATUS_VER2
-//! @}
-///////////////////////////////////////////////////////////////////////////////
-//
-// FUNCTION NAME:    NvAPI_GPU_NVLINK_GetStatus
-//
-//! DESCRIPTION:     This function returns the NVLink status.
-//! SUPPORTED OS:  Windows 10 and higher
-//!
-//!
-//! \since Release: 361
-//!
-//! \param [in]         hPhysicalGpu                                        GPU selection
-//!
-//! \param [in,out]      NVLINK_GET_STATUS                                   This structure contains the input and output parameters.
-//!                                                                         linkMask is the input param while others are output parameters.
-//!                                                                         Also need to specify the version.
-//!
-//! \retval ::NVAPI_INVALID_USER_PRIVILEGE       - The caller does not have administrative privileges
-//!
-//! \return  This API can return any of the error codes enumerated in
-//!          #NvAPI_Status.  If there are return error codes with specific
-//!          meaning for this API, they are listed below.
-//!
-//! \ingroup   nvlink
-///////////////////////////////////////////////////////////////////////////////
-NVAPI_INTERFACE NvAPI_GPU_NVLINK_GetStatus(__in NvPhysicalGpuHandle hPhysicalGpu, __inout NVLINK_GET_STATUS* statusParams);
-
-
-
 typedef struct _NV_ENCODER_STATISTICS_V1
 {
     NvU32 version;                       //!< [in]  Structure version value.
     NvU32 sessionsCount;                 //!< [out] Count of active encoder sessions.
     NvU32 averageFps;                    //!< [out] Trailing average FPS of all active sessions.
-    NvU32 averageLatency;                //!< [out] Encode latency in milliseconds.
+    NvU32 averageLatency;                //!< [out] Encode latency in microseconds.
 } NV_ENCODER_STATISTICS_V1;
 
 typedef NV_ENCODER_STATISTICS_V1    NV_ENCODER_STATISTICS;
@@ -4644,7 +4411,7 @@ typedef struct _NV_ENCODER_PER_SESSION_INFO_V1
     NvU32             hResolution;                 //!< Current encode horizontal resolution.
     NvU32             vResolution;                 //!< Current encode vertical resolution.
     NvU32             averageEncodeFps;            //!< Moving average encode frames per second.
-    NvU32             averageEncodeLatency;        //!< Moving average encode latency in milliseconds.
+    NvU32             averageEncodeLatency;        //!< Moving average encode latency in microseconds.
 }NV_ENCODER_PER_SESSION_INFO_V1;
 
 #define NV_ENCODER_SESSION_INFO_MAX_ENTRIES_V1             0x200  //!< 512 entries.
@@ -4835,6 +4602,417 @@ typedef NV_GPU_GSP_INFO_V1               NV_GPU_GSP_INFO;
 //!  \ingroup  gpu
 ///////////////////////////////////////////////////////////////////////////////
 NVAPI_INTERFACE NvAPI_GPU_GetGspFeatures(__in NvPhysicalGpuHandle hPhysicalGpu, __inout NV_GPU_GSP_INFO *pGspInfo);
+
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME: NvAPI_GPU_GetUUID
+//
+//! \fn NvAPI_GPU_GetUUID(NvPhysicalGpuHandle hPhysicalGpu, NV_GPU_UUID *pGpuUuid)
+//!  DESCRIPTION: This function returns the GPU UUID for the specified physical GPU handle.
+//!               The UUID is returned in GUID format (16 bytes).
+//!
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//! TCC_SUPPORTED
+//!
+//! MCDM_SUPPORTED
+//!
+//! \since Release: 595
+//!
+//! \param [in]     hPhysicalGpu   Physical GPU handle to get UUID for
+//! \param [in,out] pGpuUuid       Pointer to structure that will receive the GPU UUID
+//!
+//! \retval NVAPI_OK                            Request completed successfully
+//! \return This API can return any of the error codes enumerated in #NvAPI_Status.
+//!
+//! \ingroup gpu
+///////////////////////////////////////////////////////////////////////////////
+//! Used in NvAPI_GPU_GetUUID()
+typedef struct _NV_GPU_UUID_V1
+{
+    NvU32   version;                  // structure version
+    NvU8    uuid[NVAPI_UUID_LEN];     // GPU UUID in GUID format (16 bytes)
+} NV_GPU_UUID_V1;
+typedef NV_GPU_UUID_V1    NV_GPU_UUID;
+#define NV_GPU_UUID_VER1  MAKE_NVAPI_VERSION(NV_GPU_UUID_V1,1)
+#define NV_GPU_UUID_VER   NV_GPU_UUID_VER1
+NVAPI_INTERFACE NvAPI_GPU_GetUUID(__in NvPhysicalGpuHandle hPhysicalGpu, __inout NV_GPU_UUID *pGpuUuid);
+
+#define NVAPI_NVLINK_COUNTER_MAX_TYPES                    32
+#define NVAPI_NVLINK_MAX_LINKS                            32
+
+#define NVAPI_NVLINK_MAX_LINKS_V2                     128
+
+typedef struct _NVAPI_NVLINK_LINK_MASK_V1
+{
+    NvU32 lenMasks;                                        //!< [IN/OUT]  For Get APIs:This value indicates the number of array elements that clients should read.
+                                                           //!            For Set APIs:Clients must specify the length of the masks array by providing this value.
+    NvU64 masks[NVAPI_NVLINK_MAX_LINKS_V2];
+} NVAPI_NVLINK_LINK_MASK_V1;
+
+//! \ingroup nvlink
+//! @{
+//! Used in NvAPI_GPU_NVLINK_GetCaps()
+
+/* caps format is byte_index:bit_mask */
+#define NVAPI_NVLINK_CAPS_SUPPORTED                          0x00000001                   //!< Set if NVLink is present and supported on this GPU.This field is used for *global* caps only and NOT for per-link caps
+#define NVAPI_NVLINK_CAPS_P2P_SUPPORTED                      0x00000002                   //!< Set if P2P over NVLink is supported on this GPU.
+#define NVAPI_NVLINK_CAPS_SYSMEM_ACCESS                      0x00000004                   //!< Set if sysmem can be accessed over NVLink on this GPU.
+#define NVAPI_NVLINK_CAPS_P2P_ATOMICS                        0x00000008                   //!< Set if P2P atomics are supported over NVLink on this GPU.
+#define NVAPI_NVLINK_CAPS_SYSMEM_ATOMICS                     0x00000010                   //!< Set if sysmem atomic transcations are supported over NVLink on this GPU.
+#define NVAPI_NVLINK_CAPS_PEX_TUNNELING                      0x00000020                   //!< Set if PEX tunneling over NVLink is supported on this GPU.
+#define NVAPI_NVLINK_CAPS_SLI_BRIDGE                         0x00000040                   //!< Set if SLI over NVLink is supported on this GPU.
+#define NVAPI_NVLINK_CAPS_SLI_BRIDGE_SENSABLE                0x00000080                    //!< This bit is set if capable of sensing SLI bridges.
+#define NVAPI_NVLINK_CAPS_POWER_STATE_L0                     0x00000100                    //!< This bit is set if L0 is a supported power state on this GPU.
+#define NVAPI_NVLINK_CAPS_POWER_STATE_L1                     0x00000200                    //!< This bit is set if L1 is a supported power state on this GPU.
+#define NVAPI_NVLINK_CAPS_POWER_STATE_L2                     0x00000400                    //!< This bit is set if L2 is a supported power state on this GPU.
+#define NVAPI_NVLINK_CAPS_POWER_STATE_L3                     0x00000800                    //!< This bit is set if L3 is a supported power state on this GPU.
+
+#define NVAPI_NVLINK_CAPS_VALID                              0x00001000                   //!< Set if this link is supported on this GPU.This field is used for *per-link* caps only and NOT for global caps.
+#define NVAPI_NVLINK_CAPS_UNCONTAINED_ERROR_RECOVERY         0x00002000                   //!< Set if this GPU supports resetless recovery from uncontained packet errors.
+
+#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_INVALID             (0x00000000)
+#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_1_0                 (0x00000001)
+#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_2_0                 (0x00000002)
+#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_2_2                 (0x00000004U)
+#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_3_0                 (0x00000005U)
+#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_3_1                 (0x00000006U)
+#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_4_0                 (0x00000007U)
+#define NVAPI_NVLINK_CAPS_NVLINK_VERSION_5_0                 (0x00000008U)
+
+#define NVAPI_NVLINK_CAPS_NCI_VERSION_INVALID                (0x00000000)
+#define NVAPI_NVLINK_CAPS_NCI_VERSION_1_0                    (0x00000001)
+#define NVAPI_NVLINK_CAPS_NCI_VERSION_2_0                    (0x00000002)
+#define NVAPI_NVLINK_CAPS_NCI_VERSION_2_2                    (0x00000004U)
+#define NVAPI_NVLINK_CAPS_NCI_VERSION_3_0                    (0x00000005U)
+#define NVAPI_NVLINK_CAPS_NCI_VERSION_3_1                    (0x00000006U)
+#define NVAPI_NVLINK_CAPS_NCI_VERSION_4_0                    (0x00000007U)
+#define NVAPI_NVLINK_CAPS_NCI_VERSION_5_0                    (0x00000008U)
+
+typedef struct
+{
+    NvU32   version;               //!< Version of this structure. Must always be first element in this structure.
+    NvU32   capsTbl;               //!< This is bit field for getting different global caps.The individual bitfields are specified by NVAPI_NVLINK_CAPS_*
+    NvU8    lowestNvlinkVersion;   //!< This field specifies the lowest supported NVLink version for this GPU.
+    NvU8    highestNvlinkVersion;  //!< This field specifies the highest supported NVLink version for this GPU.
+    NvU8    lowestNciVersion;      //!< This field specifies the lowest supported NCI version for this GPU.
+    NvU8    highestNciVersion;     //!< This field specifies the highest supported NCI version for this GPU.
+    NvU32   linkMask;              //!< This field provides a bitfield mask of NVLink links enabled on this GPU.
+}NVLINK_GET_CAPS_V1;
+
+typedef NVLINK_GET_CAPS_V1 NVLINK_GET_CAPS;
+#define NVLINK_GET_CAPS_VER1 MAKE_NVAPI_VERSION(NVLINK_GET_CAPS_V1, 1)
+
+#define NVLINK_GET_CAPS_VER NVLINK_GET_CAPS_VER1
+//! @}
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME:    NvAPI_GPU_NVLINK_GetCaps
+//
+//! DESCRIPTION:     This function returns the NVLink capabilities supported by the GPU.
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//! \since Release: 361
+//!
+//! \param [in]         hPhysicalGpu                                        GPU selection
+//!
+//! \param [in,out]      NVLINK_GET_CAPS                                     This structure contains the output parameters.
+//!                                                                         Also need to specify the version.
+//!
+//! \retval ::NVAPI_INVALID_USER_PRIVILEGE       - The caller does not have administrative privileges
+//!
+//! \return  This API can return any of the error codes enumerated in
+//!          #NvAPI_Status.  If there are return error codes with specific
+//!          meaning for this API, they are listed below.
+//!
+//! \ingroup   nvlink
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_GPU_NVLINK_GetCaps(__in NvPhysicalGpuHandle hPhysicalGpu, __inout NVLINK_GET_CAPS *capsParams);
+
+typedef struct _NVLINK_GET_CAPS_EX_V1
+{
+    NvU32   version;                         //!< [IN] Version of this structure. Must always be first element in this structure.
+    NvU32   capsTbl;                         //!< [OUT] This bit field is used for getting global caps.The individual bitfields are specified by NVAPI_NVLINK_CAPS_*
+    NvU8    lowestNvlinkVersion;             //!< [OUT] This field specifies the lowest supported NVLink version for this GPU.
+    NvU8    highestNvlinkVersion;            //!< [OUT] This field specifies the highest supported NVLink version for this GPU.
+    NvU8    lowestNciVersion;                //!< [OUT] This field specifies the lowest supported NCI version for this GPU.
+    NvU8    highestNciVersion;               //!< [OUT] This field specifies the highest supported NCI version for this GPU.
+    NVAPI_NVLINK_LINK_MASK_V1 links;         //!< [OUT] Returns the mask of links enabled
+    NvU32   reserved[2];                     //!< [OUT] Reserved for future.
+} NVLINK_GET_CAPS_EX_V1;
+
+typedef NVLINK_GET_CAPS_EX_V1 NVLINK_GET_CAPS_EX;
+#define NVLINK_GET_CAPS_EX_VER1 MAKE_NVAPI_VERSION(NVLINK_GET_CAPS_EX_V1, 1)
+
+#define NVLINK_GET_CAPS_EX_VER NVLINK_GET_CAPS_EX_VER1
+//! @}
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME:    NvAPI_GPU_NVLINK_GetCapsEx
+//
+//! DESCRIPTION:     This function returns the NVLink capabilities supported by the GPU.
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//! \since Release: 590
+//!
+//! \param [in]         hPhysicalGpu                                       GPU selection.
+//! \param [in,out]     NVLINK_GET_CAPS_EX                                 This structure contains the output parameters.
+//!                                                                         Also need to specify the version.
+//!//!
+//! \return  This API can return any of the error codes enumerated in
+//!          #NvAPI_Status.  If there are return error codes with specific
+//!          meaning for this API, they are listed below.
+//! \retval ::NVAPI_INVALID_USER_PRIVILEGE       - The caller does not have administrative privileges
+//!
+//! \ingroup   nvlink
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_GPU_NVLINK_GetCapsEx(__in NvPhysicalGpuHandle hPhysicalGpu, __inout NVLINK_GET_CAPS_EX *pCapsEx);
+
+
+//! \ingroup nvlink
+//! @{
+//! Used in NvAPI_GPU_NVLINK_GetStatus()
+
+#define NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_NONE   (0x00000000)
+#define NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_PCI    (0x00000001)
+#define NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_UUID   (0x00000002)
+
+typedef enum _NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE
+{
+    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_EBRIDGE,
+    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_NPU,
+    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_GPU,
+    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_SWITCH,
+    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_TEGRA,
+    NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_NONE,
+    NVAPI_NVLINK_DEVICE_INFO_DEVICE_UUID_INVALID,
+} NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE;
+
+typedef struct
+{
+    NvU32  deviceIdFlags;    //!< ID Flags, Bitmask that specifies which IDs are valid for the GPU. Refer NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_* for possible values.
+                             //!< If NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_PCI is set, PCI information is valid.
+                             //!< If NVAPI_NVLINK_DEVICE_INFO_DEVICE_ID_FLAGS_UUID is set, UUID is valid.
+    NvU16  domain;           //!< domain, bus, device, function, pciDeviceId : PCI information for the GPU.
+    NvU16  bus;
+    NvU16  device;
+    NvU16  function;
+    NvU32  pciDeviceId;
+    NvU64  deviceType;       //!< GPU Type. See NVAPI_NVLINK_DEVICE_INFO_DEVICE_TYPE_* for possible values.
+    NvU8   deviceUUID[NVAPI_UUID_LEN];   //!< GPU UUID
+}NVLINK_DEVICE_INFO_V1;
+
+typedef enum _NVAPI_NVLINK_STATUS_LINK_STATE
+{
+    NVAPI_NVLINK_STATUS_LINK_STATE_UNKNOWN,
+    NVAPI_NVLINK_STATUS_LINK_STATE_INIT,
+    NVAPI_NVLINK_STATUS_LINK_STATE_HWCFG,
+    NVAPI_NVLINK_STATUS_LINK_STATE_SWCFG,
+    NVAPI_NVLINK_STATUS_LINK_STATE_ACTIVE,
+    NVAPI_NVLINK_STATUS_LINK_STATE_FAULT,
+    NVAPI_NVLINK_STATUS_LINK_STATE_RECOVERY,
+    NVAPI_NVLINK_STATUS_LINK_STATE_RECOVERY_AC,
+    NVAPI_NVLINK_STATUS_LINK_STATE_RECOVERY_AX,
+    NVAPI_NVLINK_STATUS_LINK_STATE_INVALID = 0xFFFFFFFF,
+}NVAPI_NVLINK_STATUS_LINK_STATE;
+
+typedef enum _NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE
+{
+    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_UNKNOWN,
+    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_HIGH_SPEED_1,
+    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_LOW_POWER,
+    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_TRAINING,
+    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_SAFE_MODE,
+    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_OFF,
+    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_TEST,
+    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_FAULT,
+    NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE_INVALID = 0xFF,
+}NVAPI_NVLINK_STATUS_SUBLINK_RX_STATE;
+
+typedef enum _NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE
+{
+    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_UNKNOWN,
+    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_HIGH_SPEED_1,
+    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_LOW_POWER,
+    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_TRAINING,
+    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_SAFE_MODE,
+    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_OFF,
+    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_TEST,
+    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_FAULT,
+
+    NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE_INVALID= 0xFF,
+} NVAPI_NVLINK_STATUS_SUBLINK_TX_STATE;
+
+
+#define NVAPI_NVLINK_STATUS_PHY_NVHS                      (0x00000001)
+#define NVAPI_NVLINK_STATUS_PHY_GRS                       (0x00000002)
+#define NVAPI_NVLINK_STATUS_PHY_INVALID                   (0x000000FF)
+
+#define NVAPI_NVLINK_STATUS_NVLINK_VERSION_1_0            (0x00000001)
+#define NVAPI_NVLINK_STATUS_NVLINK_VERSION_2_0            (0x00000002)
+#define NVAPI_NVLINK_STATUS_NVLINK_VERSION_INVALID        (0x000000FF)
+
+#define NVAPI_NVLINK_STATUS_NCI_VERSION_1_0               (0x00000001)
+#define NVAPI_NVLINK_STATUS_NCI_VERSION_2_0               (0x00000002)
+#define NVAPI_NVLINK_STATUS_NCI_VERSION_INVALID           (0x000000FF)
+
+#define NVAPI_NVLINK_STATUS_NVHS_VERSION_1_0              (0x00000001)
+#define NVAPI_NVLINK_STATUS_NVHS_VERSION_INVALID          (0x000000FF)
+
+#define NVAPI_NVLINK_STATUS_GRS_VERSION_1_0               (0x00000001)
+#define NVAPI_NVLINK_STATUS_GRS_VERSION_INVALID           (0x000000FF)
+
+#define NVAPI_NVLINK_STATUS_CONNECTED_TRUE                (0x00000001)
+#define NVAPI_NVLINK_STATUS_CONNECTED_FALSE               (0x00000000)
+
+#define NVAPI_NVLINK_STATUS_LOOP_PROPERTY_LOOPBACK        (0x00000001)
+#define NVAPI_NVLINK_STATUS_LOOP_PROPERTY_LOOPOUT         (0x00000002)
+#define NVAPI_NVLINK_STATUS_LOOP_PROPERTY_NONE            (0x00000000)
+
+#define NVAPI_NVLINK_STATUS_REMOTE_LINK_NUMBER_INVALID    (0x000000FF)
+
+#define NVAPI_NVLINK_REFCLK_TYPE_INVALID                  (0x00)
+#define NVAPI_NVLINK_REFCLK_TYPE_NVHS                     (0x01)
+#define NVAPI_NVLINK_REFCLK_TYPE_PEX                      (0x02)
+
+
+typedef struct
+{
+    NvU32   capsTbl;                                //!< This is bit field for getting different global caps.The individual bitfields are specified by NVAPI_NVLINK_CAPS_*.
+    NvU8    phyType;                                //!< This field specifies the type of PHY (NVHS or GRS) being used for this link. See NVAPI_NVLINK_STATUS_PHY* for possible values.
+    NvU8    subLinkWidth;                           //!< This field specifies the no. of lanes per sublink.
+    NvU32   linkState;                              //!< This field specifies the current state of the link.See NVAPI_NVLINK_GET_NVLINK_STATUS_LINK_STATE_* for possible values.
+    NvU8    rxSublinkStatus;                        //!< This field specifies the current state of RX sublink.See NVAPI_NVLINK_GET_NVLINK_STATUS_SUBLINK_RX_STATE_* for possible values.
+    NvU8    txSublinkStatus;                        //!< This field specifies the current state of TX sublink.See NVAPI_NVLINK_GET_NVLINK_STATUS_SUBLINK_TX_STATE_* for possible values.
+    NvU8    nvlinkVersion;                          //!< This field specifies the NVLink version supported by the link.
+    NvU8    nciVersion;                             //!< This field specifies the NCI version supported by the link.
+    NvU8    phyVersion;                             //!< This field specifies the version of PHY being used by the link.
+    NvU32   nvlinkCommonClockSpeedMhz;              //!< This field gives the value of nvlink common clock in MHz.
+    NvU32   nvlinkRefClkSpeedMhz;                   //!< This field gives the value of nvlink refclk clock in MHz.
+    NvU8    nvlinkRefClkType;                       //!< This field specifies whether refclk is taken from NVHS reflck or PEX refclk for the current GPU.See NVAPI_NVLINK_REFCLK_TYPE_INVALID* for possible values.
+    NvU32   nvlinkLinkClockMhz;                     //!< This field gives the actual clock/speed at which links is running in MHz.
+    NvU32   connected:1 ;                           //!< This field specifies if any device is connected on the other end of the link.
+    NvU32   reserved:31;                            //!< Reserved for future use.
+    NvU8    loopProperty;                           //!< This field specifies if the link is a loopback/loopout link. See NVAPI_NVLINK_STATUS_LOOP_PROPERTY_* for possible values.
+    NvU8    remoteDeviceLinkNumber;                 //!< This field specifies the link number on the remote end of the link.
+    NVLINK_DEVICE_INFO_V1 remoteDeviceInfo;         //!< This field stores the GPU information for the remote end of the link
+}NVLINK_LINK_STATUS_INFO_V1;
+
+typedef struct
+{
+    NvU32   capsTbl;                                //!< This is bit field for getting different global caps.The individual bitfields are specified by NVAPI_NVLINK_CAPS_*.
+    NvU8    phyType;                                //!< This field specifies the type of PHY (NVHS or GRS) being used for this link.
+    NvU8    subLinkWidth;                           //!< This field specifies the no. of lanes per sublink.
+    NvU32   linkState;                              //!< This field specifies the current state of the link.See NVAPI_NVLINK_GET_NVLINK_STATUS_LINK_STATE_* for possible values.
+    NvU8    rxSublinkStatus;                        //!< This field specifies the current state of RX sublink.See NVAPI_NVLINK_GET_NVLINK_STATUS_SUBLINK_RX_STATE_* for possible values.
+    NvU8    txSublinkStatus;                        //!< This field specifies the current state of TX sublink.See NVAPI_NVLINK_GET_NVLINK_STATUS_SUBLINK_TX_STATE_* for possible values.
+    NvU8    nvlinkVersion;                          //!< This field specifies the NVLink version supported by the link.
+    NvU8    nciVersion;                             //!< This field specifies the NCI version supported by the link.
+    NvU8    phyVersion;                             //!< This field specifies the version of PHY being used by the link.
+    NvU32   nvlinkCommonClockSpeedMhz;              //!< This field gives the value of nvlink common clock in MHz.
+    NvU32   nvlinkRefClkSpeedMhz;                   //!< This field gives the value of nvlink refclk clock in MHz.
+    NvU8    nvlinkRefClkType;                       //!< This field specifies whether refclk is taken from NVHS reflck or PEX refclk for the current GPU.See NVAPI_NVLINK_REFCLK_TYPE_INVALID* for possible values.
+    NvU32   nvlinkLinkClockMhz;                     //!< This field gives the actual clock/speed at which links is running in MHz.
+    NvU32   connected:1 ;                           //!< This field specifies if any device is connected on the other end of the link.
+    NvU32   reserved:31;                            //!< Reserved for future use.
+    NvU8    loopProperty;                           //!< This field specifies if the link is a loopback/loopout link. See NVAPI_NVLINK_STATUS_LOOP_PROPERTY_* for possible values.
+    NvU8    remoteDeviceLinkNumber;                 //!< This field specifies the link number on the remote end of the link.
+    NVLINK_DEVICE_INFO_V1 remoteDeviceInfo;         //!< This field stores the device information for the remote end of the link
+    NvU8    localDeviceLinkNumber;                  //!< This field specifies the link number on the local end of the link.
+    NVLINK_DEVICE_INFO_V1 localDeviceInfo;          //!< This field stores the device information for the local end of the link.
+    NvU32   nvlinkLineRateMbps;                     //!< Bit rate at which bits toggle on wires in megabits per second.
+    NvU32   nvlinkMinL1Threshold;                   //!< This field stores the Min L1 Threshold of the link
+    NvU32   nvlinkMaxL1Threshold;                   //!< This field stores the Max L1 Threshold of the link
+    NvU32   nvlinkL1ThresholdUnits;                 //!< This field stores the L1 Threshold units of the link
+    NvU32   reservedEx[5];                          //!< Reserved for future use to avoid versioning.
+}NVLINK_LINK_STATUS_INFO_V2;
+
+typedef struct
+{
+    NvU32 version;                                                        //!< Version of this structure.  Must always be first element in this structure.
+    NvU32 linkMask;                                                       //!< This parameter specifies for which links we want the status.
+    NVLINK_LINK_STATUS_INFO_V1 linkInfo[NVAPI_NVLINK_MAX_LINKS];          //!< This structure stores the per-link status of different NVLink parameters. The link is identified by the index.
+}NVLINK_GET_STATUS_V1;
+
+typedef struct
+{
+    NvU32 version;                                                        //!< Version of this structure.  Must always be first element in this structure.
+    NvU32 linkMask;                                                       //!< This parameter specifies for which links we want the status.
+    NVLINK_LINK_STATUS_INFO_V2 linkInfo[NVAPI_NVLINK_MAX_LINKS];          //!< This structure stores the per-link status of different NVLink parameters. The link is identified by the index.
+}NVLINK_GET_STATUS_V2;
+
+
+typedef NVLINK_GET_STATUS_V2   NVLINK_GET_STATUS;
+#define NVLINK_GET_STATUS_VER1 MAKE_NVAPI_VERSION(NVLINK_GET_STATUS_V1, 1)
+#define NVLINK_GET_STATUS_VER2 MAKE_NVAPI_VERSION(NVLINK_GET_STATUS_V2, 2)
+
+#define NVLINK_GET_STATUS_VER NVLINK_GET_STATUS_VER2
+//! @}
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME:    NvAPI_GPU_NVLINK_GetStatus
+//
+//! DESCRIPTION:     This function returns the NVLink status.
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//! \since Release: 361
+//!
+//! \param [in]         hPhysicalGpu                                        GPU selection
+//!
+//! \param [in,out]      NVLINK_GET_STATUS                                   This structure contains the input and output parameters.
+//!                                                                         linkMask is the input param while others are output parameters.
+//!                                                                         Also need to specify the version.
+//!
+//! \retval ::NVAPI_INVALID_USER_PRIVILEGE       - The caller does not have administrative privileges
+//!
+//! \return  This API can return any of the error codes enumerated in
+//!          #NvAPI_Status.  If there are return error codes with specific
+//!          meaning for this API, they are listed below.
+//!
+//! \ingroup   nvlink
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_GPU_NVLINK_GetStatus(__in NvPhysicalGpuHandle hPhysicalGpu, __inout NVLINK_GET_STATUS* statusParams);
+
+typedef struct _NVLINK_GET_STATUS_EX_V1
+{
+    NvU32 version;                                                        //!< [IN] Version of this structure.  Must always be first element in this structure.
+    NVAPI_NVLINK_LINK_MASK_V1 links;                                      //!< [OUT] This parameter specifies the active links.
+    NVLINK_LINK_STATUS_INFO_V2 linkInfo[NVAPI_NVLINK_MAX_LINKS_V2];       //!< [OUT] This structure stores the per-link status of different NVLink parameters. The link is identified by the index.
+} NVLINK_GET_STATUS_EX_V1;
+
+typedef NVLINK_GET_STATUS_EX_V1     NVLINK_GET_STATUS_EX;
+#define NVLINK_GET_STATUS_EX_VER1   MAKE_NVAPI_VERSION(NVLINK_GET_STATUS_EX_V1, 1)
+
+#define NVLINK_GET_STATUS_EX_VER NVLINK_GET_STATUS_EX_VER1
+
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME:    NvAPI_GPU_NVLINK_GetStatusEx
+//
+//! DESCRIPTION:     This function returns the NVLink status details like capabilities, link version, device information and l1 thresholds etc.
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//!
+//! \since Release: 590
+//! \param [in]         hPhysicalGpu                            GPU selection
+//! \param [in,out]     pStatusEx                               This structure contains the output parameters.
+//!                                                             The caller must specify the version.
+//!
+//!
+//! \return  This API can return any of the error codes enumerated in
+//!          #NvAPI_Status.  If there are return error codes with specific meaning for this API, they are listed below.
+//! \retval ::NVAPI_INVALID_USER_PRIVILEGE       - The caller does not have administrative privileges
+//!
+//! \ingroup   nvlink
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_GPU_NVLINK_GetStatusEx(__in NvPhysicalGpuHandle hPhysicalGpu, __inout NVLINK_GET_STATUS_EX* pStatusEx);
+
+
 
 //! Used in NvAPI_GPU_GetPerfDecreaseInfo.
 //! Bit masks for knowing the exact reason for performance decrease
@@ -5355,6 +5533,75 @@ typedef NV_GPU_CLOCK_FREQUENCIES_V2 NV_GPU_CLOCK_FREQUENCIES;
 //! \ingroup gpuclock
 ///////////////////////////////////////////////////////////////////////////////
 NVAPI_INTERFACE NvAPI_GPU_GetAllClockFrequencies(__in NvPhysicalGpuHandle hPhysicalGPU, __inout NV_GPU_CLOCK_FREQUENCIES *pClkFreqs);
+
+
+
+//! \addtogroup gpuclock
+//! @{
+
+/*!
+ * Structure representing the overclock detection status of a GPU.
+ */
+typedef struct _NV_GPU_OVERCLOCK_STATUS_V1
+{
+    /*!
+     * Version of NV_GPU_OVERCLOCK_STATUS structure. Must always
+     * be first element in this structure.
+     */
+    NvU32 version;
+    /*!
+     * Boolean indicating if any overclocking has been performed by the user.
+     */
+    NvU32 bOverclockingDetected:1;
+    NvU32 reserved:31;
+    /*!
+     * Reserved for future use.
+     */
+    NvU32 rsvd[16];
+} NV_GPU_OVERCLOCK_STATUS_V1,
+*PNV_GPU_OVERCLOCK_STATUS_V1;
+
+typedef NV_GPU_OVERCLOCK_STATUS_V1 NV_GPU_OVERCLOCK_STATUS, *PNV_GPU_OVERCLOCK_STATUS;
+
+//! Macro for constructing the version field of NV_GPU_OVERCLOCK_STATUS_V1
+#define NV_GPU_OVERCLOCK_STATUS_VER1  MAKE_NVAPI_VERSION(NV_GPU_OVERCLOCK_STATUS_V1,1)
+
+//! Macro to alias to latest version
+#define NV_GPU_OVERCLOCK_STATUS_VER NV_GPU_OVERCLOCK_STATUS_VER1
+
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME:    NvAPI_GPU_GetOverclockStatus()
+//
+//! DESCRIPTION: This API retrieves information about whether the GPU has any
+//!              overclocking.
+//!
+//!              This API is intended for game developers who want to detect if the GPU
+//!              is running a non-default clocking configuration, which may affect
+//!              overall workload stability.
+//!
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//! TCC_SUPPORTED
+//!
+//! MCDM_SUPPORTED
+//!
+//! \since Release: 595
+//!
+//! \param [in]      hPhysicalGpu      Physical GPU handle
+//! \param [inout]   pOverclockStatus  Pointer to NV_GPU_OVERCLOCK_STATUS structure
+//!                                    that receives the overclock detection status.
+//!
+//! \return  This API can return any of the error codes enumerated in
+//!          #NvAPI_Status.  If there are return error codes with specific
+//!          meaning for this API, they are listed below.
+//!
+//! \ingroup   gpuclock
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_GPU_GetOverclockStatus(__in NvPhysicalGpuHandle hPhysicalGpu, __inout PNV_GPU_OVERCLOCK_STATUS pOverclockStatus);
+
+//! @}
 
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -7796,7 +8043,8 @@ typedef struct _NV_HDR_CAPABILITIES_V3
     NvU32 isDolbyVisionSupported                :1;                 //!< Dolby Vision Support. Boolean: 0 = not supported, 1 = supported;
     NvU32 isHdr10PlusSupported                  :1;                 //!< HDR10+ (Sink Side Tonemapping) is supported
     NvU32 isHdr10PlusGamingSupported            :1;                 //!< HDR10+ Gaming, a.k.a HDR10+ Source Side Tonemapping (SSTM), is supported
-    NvU32 reserved                              :24;
+    NvU32 isNvidiaCertifiedDisplay              :1;                 //!< Nvidia certified HDR display
+    NvU32 reserved                              :23;
 
     NV_STATIC_METADATA_DESCRIPTOR_ID static_metadata_descriptor_id; //!< Static Metadata Descriptor Id (0 for static metadata type 1)
 
@@ -8216,6 +8464,50 @@ NVAPI_INTERFACE NvAPI_Disp_SetHdrToneMapping(__in NvU32 displayId, __in NV_HDR_T
 //
 ///////////////////////////////////////////////////////////////////////////////
 NVAPI_INTERFACE NvAPI_Disp_GetHdrToneMapping(__in NvU32 displayId, __inout NV_HDR_TONEMAPPING_METHOD* pHdrTonemapping);
+
+typedef struct _NV_DISPLAY_COLORIMETRY_V1
+{
+    NvU32    version;                               //!< Version of this structure
+
+    float min_luminance;                            //!< min luminance, cd/m^2
+    float max_full_frame_luminance;                 //!< max 100% frame luminance, cd/m^2
+    float max_luminance;                            //!< max 10% frame luminance, cd/m^2
+
+    float hdrBrightnessLuminanceScalingFactor;      //!< HDR brightness luminance scaling factor applied by GPU on output pixels
+
+    float red_primary_x;                            //!< red primary chromaticity coordinate x
+    float red_primary_y;                            //!< red primary chromaticity coordinate y
+    float green_primary_x;                          //!< green primary chromaticity coordinate x
+    float green_primary_y;                          //!< green primary chromaticity coordinate y
+    float blue_primary_x;                           //!< blue primary chromaticity coordinate x
+    float blue_primary_y;                           //!< blue primary chromaticity coordinate y
+    float white_point_x;                            //!< white point chromaticity coordinate x
+    float white_point_y;                            //!< white point chromaticity coordinate y
+} NV_DISPLAY_COLORIMETRY_V1;
+
+#define NV_DISPLAY_COLORIMETRY_VER1 MAKE_NVAPI_VERSION(NV_DISPLAY_COLORIMETRY_V1, 1)
+#define NV_DISPLAY_COLORIMETRY_VER NV_DISPLAY_COLORIMETRY_VER1
+typedef NV_DISPLAY_COLORIMETRY_V1 NV_DISPLAY_COLORIMETRY;
+
+///////////////////////////////////////////////////////////////////////////////
+// FUNCTION NAME:   NvAPI_Disp_GetColorimetry
+//
+//! \fn NvAPI_Disp_GetColorimetry(__in NvU32 displayId, __inout NV_DISPLAY_COLORIMETRY* pColorimetry)
+//! DESCRIPTION:    This API gets colorimetry parameters for the display.
+//!
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//! \since Release: 580
+//!
+//! \param [in]  displayId          display identifier
+//! \param [out] pColorimetry       display colorimetry
+//!
+//! \return    This API can return any of the error codes enumerated in #NvAPI_Status. If there are return error codes with
+//!            specific meaning for this API, they are listed below.
+//
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_Disp_GetColorimetry(__in NvU32 displayId, __inout NV_DISPLAY_COLORIMETRY* pColorimetry);
 //! @}
 
 //! \ingroup dispcontrol
@@ -8376,7 +8668,9 @@ typedef struct _NV_MONITOR_CAPS_GENERIC
     NvU8    isTrueGsync                  : 1;  //!< whether the monitor is actually GSYNC or adaptive sync monitor : 0 for adaptive sync.
     NvU8    isRLACapable                 : 1;  //!< whether monitor supports RLA
     NvU8    currentlyCapableOfVRR        : 1;  //!< monitor currently supports VRR on applied display settings. Valid for NV_MONITOR_CAPS_TYPE_GENERIC only.
-    NvU8    reserved                     : 3;
+    NvU8    isBasicVRR                   : 1;
+    NvU8    isBasicEdp                   : 1;  //!< whether a monitor is considered "Basic eDP"
+    NvU8    reserved                     : 1;
 } NV_MONITOR_CAPS_GENERIC;
 
 //! See NvAPI_DISP_GetMonitorCapabilities().
@@ -8861,13 +9155,13 @@ typedef struct _NV_GET_ADAPTIVE_SYNC_DATA_V1
 {
     NvU32  version ;                      //!< [in]    structure version
     NvU32  maxFrameInterval;              //!< [out]   maximum frame interval in micro seconds as set previously using NvAPI_DISP_SetAdaptiveSyncData function.
-                                          //!<         If default values from EDID are used, this parameter returns 0.
     NvU32  bDisableAdaptiveSync : 1;      //!< [out]   Indicates if adaptive sync is disabled on the display.
     NvU32  bDisableFrameSplitting : 1;    //!< [out]   Indicates if frame splitting is disabled on the display.
-    NvU32  reserved : 30;                 //!< reserved for future use.
+    NvU32  reserved : 30;                 //!<         reserved for future use.
     NvU32  lastFlipRefreshCount;          //!< [out]   Number of times the last flip was shown on the screen
     NvU64  lastFlipTimeStamp;             //!< [out]   Timestamp for the lastest flip on the screen
-    NvU32  reservedEx[4];                 //!< reserved for future use.
+    NvU32  flipToken;                     //!< [out]   flipToken for the latest flip on the screen
+    NvU32  reservedEx[3];                 //!<         reserved for future use.
 } NV_GET_ADAPTIVE_SYNC_DATA_V1;
 
 #define NV_GET_ADAPTIVE_SYNC_DATA_VER1  MAKE_NVAPI_VERSION(NV_GET_ADAPTIVE_SYNC_DATA_V1,1)
@@ -8900,16 +9194,20 @@ NVAPI_INTERFACE NvAPI_DISP_GetAdaptiveSyncData(__in NvU32 displayId, __inout NV_
 typedef struct _NV_SET_ADAPTIVE_SYNC_DATA_V1
 {
     NvU32  version ;                      //!< [in]    structure version
-    NvU32  maxFrameInterval;              //!< [in]    maximum frame interval in micro seconds.
-                                          //!<         If maxFrameInterval is send as 0, default values from EDID will be used.
+    NvU32  maxFrameInterval;              //!< [in]    deprecated, please use maxFrameIntervalNs instead
+                                          //!<         If maxFrameInterval is sent as 0, default values from EDID will be used.
     NvU32  bDisableAdaptiveSync : 1;      //!< [in]    Indicates if adaptive sync is disabled on the display.
     NvU32  bDisableFrameSplitting : 1;    //!< [in]    Indicates if Frame Splitting should be disabled.
-    NvU32  reserved : 30;                 //!< reserved for future use.
-    NvU32  reservedEx[7];                 //!< reserved for future use.
+    NvU32  reserved : 30;                 //!<         reserved for future use.
+    NvU32  reserved1;                     //!<         Ensure the alignment is 8 bytes and reserve it for future use.
+    NvU64  maxFrameIntervalNs;            //!< [in]    maximum frame interval in nano seconds.
+                                          //!<         If maxFrameIntervalNs is sent as 0, default values from EDID will be used.
+    NvU32  reservedEx[4];                 //!<         reserved for future use.
 } NV_SET_ADAPTIVE_SYNC_DATA_V1;
 
 #define NV_SET_ADAPTIVE_SYNC_DATA_VER1  MAKE_NVAPI_VERSION(NV_SET_ADAPTIVE_SYNC_DATA_V1,1)
-#define NV_SET_ADAPTIVE_SYNC_DATA_VER   NV_SET_ADAPTIVE_SYNC_DATA_VER1
+#define NV_SET_ADAPTIVE_SYNC_DATA_VER2  MAKE_NVAPI_VERSION(NV_SET_ADAPTIVE_SYNC_DATA_V1,2)
+#define NV_SET_ADAPTIVE_SYNC_DATA_VER   NV_SET_ADAPTIVE_SYNC_DATA_VER2
 
 typedef NV_SET_ADAPTIVE_SYNC_DATA_V1  NV_SET_ADAPTIVE_SYNC_DATA;
 
@@ -8941,14 +9239,25 @@ typedef struct _NV_GET_VIRTUAL_REFRESH_RATE_DATA_V1
     NvU32  version;                       //!< [in]    structure version
     NvU32  frameIntervalUs;               //!< [out]   frame interval in micro seconds if Virtual RR is currently applied
     NvU32  rrx1k;                         //!< [out]   Refresh Rate * 1000
-    NvU32  bIsGamingVrr;                     //!< [out]   If the content is Gaming
-    NvU32  reservedEx[6];                 //!< reserved for future use.
+    NvU32  bIsGamingVrr;                  //!< [out]   If the content is Gaming
+    NvU32  reservedEx[6];                 //!<         reserved for future use.
 } NV_GET_VIRTUAL_REFRESH_RATE_DATA_V1;
 
-#define NV_GET_VIRTUAL_REFRESH_RATE_DATA_VER1  MAKE_NVAPI_VERSION(_NV_GET_VIRTUAL_REFRESH_RATE_DATA_V1,1)
-#define NV_GET_VIRTUAL_REFRESH_RATE_DATA_VER   NV_GET_VIRTUAL_REFRESH_RATE_DATA_VER1
+typedef struct _NV_GET_VIRTUAL_REFRESH_RATE_DATA_V2
+{
+    NvU32  version;                       //!< [in]    structure version
+    NvU32  frameIntervalUs;               //!< [out]   frame interval in micro seconds if Virtual RR is currently applied. This variable is deprecated in V2 and should not be used.
+    NvU32  rrx1k;                         //!< [out]   Refresh Rate * 1000
+    NvU32  bIsGamingVrr;                  //!< [out]   If the content is Gaming
+    NvU64  frameIntervalNs;               //!< [out]   frame interval in nano seconds if Virtual RR is currently applied
+    NvU32  reservedEx[4];                 //!<         reserved for future use.
+} NV_GET_VIRTUAL_REFRESH_RATE_DATA_V2;
 
-typedef NV_GET_VIRTUAL_REFRESH_RATE_DATA_V1  NV_GET_VIRTUAL_REFRESH_RATE_DATA;
+#define NV_GET_VIRTUAL_REFRESH_RATE_DATA_VER1  MAKE_NVAPI_VERSION(_NV_GET_VIRTUAL_REFRESH_RATE_DATA_V1,1)
+#define NV_GET_VIRTUAL_REFRESH_RATE_DATA_VER2  MAKE_NVAPI_VERSION(_NV_GET_VIRTUAL_REFRESH_RATE_DATA_V2,2)
+#define NV_GET_VIRTUAL_REFRESH_RATE_DATA_VER   NV_GET_VIRTUAL_REFRESH_RATE_DATA_VER2
+
+typedef NV_GET_VIRTUAL_REFRESH_RATE_DATA_V2  NV_GET_VIRTUAL_REFRESH_RATE_DATA;
 
 ///////////////////////////////////////////////////////////////////////////////
 //
@@ -8977,14 +9286,25 @@ typedef struct _NV_SET_VIRTUAL_REFRESH_RATE_DATA_V1
     NvU32  version;                       //!< [in]   structure version
     NvU32  frameIntervalUs;               //!< [in]   frame interval in micro seconds if Virtual RR is currently applied
     NvU32  rrx1k;                         //!< [in]   Refresh Rate * 1000
-    NvU32  bIsGamingVrr;                     //!< [in]   If the content is Gaming
-    NvU32  reservedEx[6];                 //!< reserved for future use.
+    NvU32  bIsGamingVrr;                  //!< [in]   If the content is Gaming
+    NvU32  reservedEx[6];                 //!<        reserved for future use.
 } NV_SET_VIRTUAL_REFRESH_RATE_DATA_V1;
 
-#define NV_SET_VIRTUAL_REFRESH_RATE_DATA_VER1  MAKE_NVAPI_VERSION(_NV_SET_VIRTUAL_REFRESH_RATE_DATA_V1,1)
-#define NV_SET_VIRTUAL_REFRESH_RATE_DATA_VER   NV_SET_VIRTUAL_REFRESH_RATE_DATA_VER1
+typedef struct _NV_SET_VIRTUAL_REFRESH_RATE_DATA_V2
+{
+    NvU32  version;                       //!< [in]   structure version
+    NvU32  frameIntervalUs;               //!< [in]   frame interval in micro seconds if Virtual RR is currently applied. This variable is deprecated in V2 and should not be used.
+    NvU32  rrx1k;                         //!< [in]   Refresh Rate * 1000
+    NvU32  bIsGamingVrr;                  //!< [in]   If the content is Gaming
+    NvU64  frameIntervalNs;               //!< [in]   frame interval in nano seconds if Virtual RR is currently applied
+    NvU32  reservedEx[4];                 //!<        reserved for future use.
+} NV_SET_VIRTUAL_REFRESH_RATE_DATA_V2;
 
-typedef NV_SET_VIRTUAL_REFRESH_RATE_DATA_V1  NV_SET_VIRTUAL_REFRESH_RATE_DATA;
+#define NV_SET_VIRTUAL_REFRESH_RATE_DATA_VER1  MAKE_NVAPI_VERSION(_NV_SET_VIRTUAL_REFRESH_RATE_DATA_V1,1)
+#define NV_SET_VIRTUAL_REFRESH_RATE_DATA_VER2  MAKE_NVAPI_VERSION(_NV_SET_VIRTUAL_REFRESH_RATE_DATA_V2,2)
+#define NV_SET_VIRTUAL_REFRESH_RATE_DATA_VER   NV_SET_VIRTUAL_REFRESH_RATE_DATA_VER2
+
+typedef NV_SET_VIRTUAL_REFRESH_RATE_DATA_V2  NV_SET_VIRTUAL_REFRESH_RATE_DATA;
 
 ///////////////////////////////////////////////////////////////////////////////
 //
@@ -10570,19 +10890,34 @@ typedef struct _NV_GSYNC_GPU
     NvU32                               reserved : 31;      //!< Should be set to ZERO
 } NV_GSYNC_GPU;
 
-typedef struct _NV_GSYNC_DISPLAY
+#define NV_GSYNC_GPU_VER      MAKE_NVAPI_VERSION(NV_GSYNC_GPU,1)
+
+typedef struct _NV_GSYNC_DISPLAY_V1
 {
     NvU32                               version;            //!< Version of the structure
-    NvU32                               displayId;          //!< display identifier for displays.The GPU to which it is connected, can be retireved from NvAPI_SYS_GetPhysicalGpuFromDisplayId
+    NvU32                               displayId;          //!< display identifier for displays.The GPU to which it is connected, can be retrieved from NvAPI_SYS_GetPhysicalGpuFromDisplayId
     NvU32                               isMasterable : 1;   //!< Can this display be the master? (Read only)
     NvU32                               reserved : 31;      //!< Should be set to ZERO
     NVAPI_GSYNC_DISPLAY_SYNC_STATE      syncState;          //!< Is this display slave/master
                                                             //!< (Retrieved with topology or set by caller for enable/disable sync)
-} NV_GSYNC_DISPLAY;
+} NV_GSYNC_DISPLAY_V1;
 
-#define NV_GSYNC_DISPLAY_VER  MAKE_NVAPI_VERSION(NV_GSYNC_DISPLAY,1)
-#define NV_GSYNC_GPU_VER      MAKE_NVAPI_VERSION(NV_GSYNC_GPU,1)
+typedef struct _NV_GSYNC_DISPLAY_V2
+{
+    NvU32                               version;            //!< Version of the structure
+    NvU32                               displayId;          //!< display identifier for displays.The GPU to which it is connected, can be retrieved from NvAPI_SYS_GetPhysicalGpuFromDisplayId
+    NvU32                               isMasterable : 1;   //!< Can this display be the master? (Read only)
+    NvU32                               useExactTiming : 1; //!< The exact timing details provided should be used
+    NvU32                               reserved : 30;      //!< Should be set to ZERO
+    NVAPI_GSYNC_DISPLAY_SYNC_STATE      syncState;          //!< Is this display slave/master
+                                                            //!< (Retrieved with topology or set by caller for enable/disable sync)
+    NvU32 reserved2[20];
+} NV_GSYNC_DISPLAY_V2;
 
+#define NV_GSYNC_DISPLAY_VER1  MAKE_NVAPI_VERSION(NV_GSYNC_DISPLAY_V1,1)
+#define NV_GSYNC_DISPLAY_VER2  MAKE_NVAPI_VERSION(NV_GSYNC_DISPLAY_V2,2)
+typedef NV_GSYNC_DISPLAY_V2    NV_GSYNC_DISPLAY;
+#define NV_GSYNC_DISPLAY_VER   NV_GSYNC_DISPLAY_VER2
 
 ///////////////////////////////////////////////////////////////////////////////
 //
@@ -10650,7 +10985,7 @@ NVAPI_INTERFACE NvAPI_GSync_GetTopology(__in NvGSyncDeviceHandle hNvGSyncDevice,
 //!
 //! \ingroup gsyncapi
 ///////////////////////////////////////////////////////////////////////////////
-NVAPI_INTERFACE NvAPI_GSync_SetSyncStateSettings(__in NvU32 gsyncDisplayCount, __in_ecount(gsyncDisplayCount) NV_GSYNC_DISPLAY *pGsyncDisplays, __in NvU32 flags);
+NVAPI_INTERFACE NvAPI_GSync_SetSyncStateSettings(__in NvU32 gsyncDisplayCount, __inout_ecount(gsyncDisplayCount) NV_GSYNC_DISPLAY *pGsyncDisplays, __in NvU32 flags);
 
 
 //! \ingroup gsyncapi
@@ -15546,7 +15881,74 @@ NVAPI_INTERFACE NvAPI_D3D_IsGSyncCapable(__in IUnknown *pDeviceOrContext, __in N
 NVAPI_INTERFACE NvAPI_D3D_IsGSyncActive(__in IUnknown *pDeviceOrContext, __in NVDX_ObjectHandle primarySurface, __out BOOL *pIsGsyncActive);
 #endif //if defined(_D3D9_H_) || defined(__d3d10_h__) || defined(__d3d11_h__)
 
+//! \ingroup dx
 
+//! values contained in NV_FLIP_CONFIG::flipConfigFeedback
+typedef enum
+{
+    NVAPI_FLIP_CONFIG_FEEDBACK_OK = 0,
+    NVAPI_FLIP_CONFIG_FEEDBACK_NO_IFLIP = NV_BIT(0),
+    NVAPI_FLIP_CONFIG_FEEDBACK_MIRRORING_DETECTED = NV_BIT(1)
+} NVAPI_FLIP_CONFIG_FEEDBACK_MASK;
+
+//! Maximum number of frames per batch for flip metering
+#define NVAPI_MAX_FRAMES_PER_FLIP_BATCH 8
+
+#if defined(__d3d12_h__) || defined(__d3d10_h__) || defined(__d3d10_1_h__) || defined(__d3d11_h__)
+typedef struct _NV_FLIP_CONFIG_V1
+{
+    NvU32   version;                //!< [in] Structure version
+    NvU32   nFramesPerBatch;        //!< [in] Number of frames per batch for flip metering (must be <= NVAPI_MAX_FRAMES_PER_FLIP_BATCH), 0 = flip metering disabled
+    NvU32   flipConfigFeedbackMask; //!< [out] Feedback from the driver, a mask of bits from \ref NVAPI_FLIP_CONFIG_FEEDBACK_MASK
+    NvU32   reserved[3];            //!< Reserved, must be 0
+} NV_FLIP_CONFIG_V1;
+
+typedef struct _NV_FLIP_CONFIG_V2
+{
+    NvU32   version;                  //!< [in] Structure version
+    NvU32   nFramesPerBatch;          //!< [in] Number of frames per batch for flip metering (must be <= NVAPI_MAX_FRAMES_PER_FLIP_BATCH), 0 = flip metering disabled
+    NvU32   flipConfigFeedbackMask;   //!< [out] Feedback from the driver, a mask of bits from \ref NVAPI_FLIP_CONFIG_FEEDBACK_MASK
+    NvU32   nPresentedFramesPerBatch; //!< [in] Number of presented frames per batch (always provided to driver, even when flip metering is disabled)
+    NvF32   timePerBatchMs;           //!< [in] Time per batch in milliseconds, <= 0 if unknown
+    NvF32   minControlFrameTimeMs;    //!< [in] Minimum time between control frame and previous frame, typically 0
+} NV_FLIP_CONFIG_V2;
+
+typedef NV_FLIP_CONFIG_V2     NV_FLIP_CONFIG;
+
+#define NV_FLIP_CONFIG_VER1   MAKE_NVAPI_VERSION(NV_FLIP_CONFIG_V1, 1)
+#define NV_FLIP_CONFIG_VER2   MAKE_NVAPI_VERSION(NV_FLIP_CONFIG_V2, 2)
+#define NV_FLIP_CONFIG_VER    NV_FLIP_CONFIG_VER2
+#endif // defined(__d3d12_h__) || defined(__d3d10_h__) || defined(__d3d10_1_h__) || defined(__d3d11_h__)
+
+#if defined(__d3d12_h__)
+///////////////////////////////////////////////////////////////////////////////
+//!
+//! FUNCTION NAME: NvAPI_D3D12_SetFlipConfig
+//!   DESCRIPTION: This API configures flip metering for frame pacing control. When enabled, the display
+//!                driver will equally space the flips for all frames within a batch, helping to achieve
+//!                smoother frame delivery. The batch size and timing parameters are specified via the
+//!                \ref NV_FLIP_CONFIG structure. This function must be called right before the first
+//!                Present() of each batch of frames.
+//!
+//! \since Release: 570
+//! \param [in]     pCommandQueue    The D3D12 command queue associated with the swap chain
+//! \param [in]     vidpnSrcID       The VidPN source ID for the target display
+//! \param [in,out] pFlipConfig      Pointer to \ref NV_FLIP_CONFIG structure. On return, flipConfigFeedbackMask
+//!                                  contains feedback from the driver.
+//!
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//! RETURN STATUS: This API can return any of the error codes enumerated in #NvAPI_Status. 
+//!                If there are return error codes with specific meaning for this API, they are listed below.
+//!
+//! \retval        NVAPI_INVALID_ARGUMENT   nFramesPerBatch exceeds NVAPI_MAX_FRAMES_PER_FLIP_BATCH
+//!
+//! \ingroup dx
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_D3D12_SetFlipConfig(__in IUnknown *pCommandQueue,
+    __in UINT vidpnSrcID, __inout NV_FLIP_CONFIG *pFlipConfig);
+#endif // defined(__d3d12_h__)
 
 //! SUPPORTED OS:  Windows 10 and higher
 //!
@@ -16605,9 +17007,11 @@ typedef struct _NV_D3D1x_GRAPHICS_CAPS_V2
     NvU32   bVariablePixelRateShadingSupported      :  1;     //!< (OUT) Outputs whether Variable Pixel Shading Rates are supported or not
     NvU32   bFastUAVClearSupported                  :  1;     //!< (OUT) Outputs whether UAVClear is implemented using ZBC rather than compute shader
     NvU32   reservedBits                            : 29;     // Reserved bits for future expansion
-    NvU16   majorSMVersion;                                   //!< (OUT) Major SM version of the device
-    NvU16   minorSMVersion;                                   //!< (OUT) Minor SM version of the device
-    NvU32   reserved[14];                                     // Reserved for future expansion
+    NvU16   majorSMVersion;                                   //!< (OUT) Major SM version of the device, generally referring to internal architecture SM/SPA capabilities.
+    NvU16   minorSMVersion;                                   //!< (OUT) Minor SM version of the device, generally referring to internal architecture SM/SPA capabilities.
+    NvU16   majorCudaSMVersion;                               //!< (OUT) Major CUDA SM version of the device, corresponding to externally documented CUDA SM capabilities. No implied compatibility with the above internal SM version.
+    NvU16   minorCudaSMVersion;                               //!< (OUT) Minor CUDA SM version of the device, corresponding to externally documented CUDA SM capabilities. No implied compatibility with the above internal SM version.
+    NvU32   reserved[13];                                     // Reserved for future expansion
 } NV_D3D1x_GRAPHICS_CAPS_V2;
 
 typedef NV_D3D1x_GRAPHICS_CAPS_V2    NV_D3D1x_GRAPHICS_CAPS;
@@ -16654,9 +17058,11 @@ typedef struct _NV_D3D12_GRAPHICS_CAPS_V1
     NvU32   bVariablePixelRateShadingSupported      :  1;     //!< (OUT) Outputs whether Variable Pixel Shading Rates are supported or not
     NvU32   bFastUAVClearSupported                  :  1;     //!< (OUT) Outputs whether UAVClear is implemented using ZBC rather than compute shader
     NvU32   reservedBits                            : 29;     // Reserved bits for future expansion
-    NvU16   majorSMVersion;                                   //!< (OUT) Major SM version of the device
-    NvU16   minorSMVersion;                                   //!< (OUT) Minor SM version of the device
-    NvU32   reserved[6];                                      // Reserved for future expansion
+    NvU16   majorSMVersion;                                   //!< (OUT) Major SM version of the device, generally referring to internal architecture SM/SPA capabilities.
+    NvU16   minorSMVersion;                                   //!< (OUT) Minor SM version of the device, generally referring to internal architecture SM/SPA capabilities.
+    NvU16   majorCudaSMVersion;                               //!< (OUT) Major CUDA SM version of the device, corresponding to externally documented CUDA SM capabilities. No implied compatibility with the above internal SM version.
+    NvU16   minorCudaSMVersion;                               //!< (OUT) Minor CUDA SM version of the device, corresponding to externally documented CUDA SM capabilities. No implied compatibility with the above internal SM version.
+    NvU32   reserved[5];                                      // Reserved for future expansion
 } NV_D3D12_GRAPHICS_CAPS_V1;
 
 typedef NV_D3D12_GRAPHICS_CAPS_V1    NV_D3D12_GRAPHICS_CAPS;
@@ -17850,7 +18256,11 @@ typedef struct _NV_GET_SLEEP_STATUS_PARAMS
     NvBool bCplVsyncOn;                                   //!< (OUT) Is Control Panel overriding VSYNC ON?
     NvU32  sleepIntervalUs;                               //!< (OUT) Latest sleep interval in microseconds.
     NvBool bUseGameSleep;                                 //!< (OUT) Is NvAPI_D3D_Sleep() being called?
-    NvU8   rsvd[121];                                     //!< (IN) Reserved. Must be set to 0s.
+    NvBool bFullscreenIFlip;                              //!< (OUT) Is in fullscreen/iFlip mode?
+    NvU8   fgMultiplier;                                  //!< (OUT) Latest Frame Generation multiplier used.
+    NvBool bDfgControl;                                   //!< (OUT) Dynamic Frame Generation control active.
+    NvU32  dfgFrameTimeTargetUs;                          //!< (OUT) Dynamic Frame Generation frame time target in microseconds.
+    NvU8   rsvd[114];                                     //!< (IN) Reserved. Must be set to 0s.
 } NV_GET_SLEEP_STATUS_PARAMS_V1;
 
 typedef NV_GET_SLEEP_STATUS_PARAMS_V1            NV_GET_SLEEP_STATUS_PARAMS;
@@ -17897,7 +18307,8 @@ typedef struct _NV_SET_SLEEP_MODE_PARAMS
     NvBool bLowLatencyBoost;                              //!< (IN) Request maximum GPU clock frequency regardless of workload.
     NvU32  minimumIntervalUs;                             //!< (IN) Minimum frame interval in microseconds. 0 = no frame rate limit.
     NvBool bUseMarkersToOptimize;                         //!< (IN) Allow latency markers to be used for runtime optimizations.
-    NvU8   rsvd[31];                                      //!< (IN) Reserved. Must be set to 0s.
+    NvBool bUseMinQueueTime;                              //!< (IN) Consider all submission overlaps (both in between frames and within each frame).
+    NvU8   rsvd[30];                                      //!< (IN) Reserved. Must be set to 0s.
 } NV_SET_SLEEP_MODE_PARAMS_V1;
 
 typedef NV_SET_SLEEP_MODE_PARAMS_V1            NV_SET_SLEEP_MODE_PARAMS;
@@ -17986,7 +18397,11 @@ typedef struct _NV_SET_REFLEX_SYNC_PARAMS
     NvU32  vblankIntervalUs;                              //!< (IN) Interval between VBLANKs in microseconds. (0 means N/A)
     NvS32  timeInQueueUs;                                 //!< (IN) Amount of time in the completed frame queue. Can be negative. (0 means N/A)
     NvU32  timeInQueueUsTarget;                           //!< (IN) Target amount of time in the completed frame queue. (0 means N/A)
-    NvU8   rsvd[28];                                      //!< (IN) Reserved. Must be set to 0s.
+    NvU8   fgMultiplier;                                  //!< (IN) Specify the frame generation multipler to use. (0 means driver should auto-detect)
+    NvU8   dfgMaxMultiplier;                              //!< (IN) Specify the Dynamic Frame Generation's max multipler. (0 means disable driver control)
+    NvU8   rsvd1[2];                                      //!< (IN) Reserved. Must be set to 0s.
+    NvU32  dfgTargetFps;                                  //!< (IN) Dynamic Frame Generation's target FPS. (0 means disable driver control)
+    NvU8   rsvd[20];                                      //!< (IN) Reserved. Must be set to 0s.
 } NV_SET_REFLEX_SYNC_PARAMS_V1;
 
 typedef NV_SET_REFLEX_SYNC_PARAMS_V1            NV_SET_REFLEX_SYNC_PARAMS;
@@ -18023,23 +18438,26 @@ typedef struct _NV_LATENCY_RESULT_PARAMS
 {
     NvU32  version;                                       //!< (IN) Structure version
     struct FrameReport {
-        NvU64 frameID;
-        NvU64 inputSampleTime;
-        NvU64 simStartTime;
-        NvU64 simEndTime;
-        NvU64 renderSubmitStartTime;
-        NvU64 renderSubmitEndTime;
-        NvU64 presentStartTime;
-        NvU64 presentEndTime;
-        NvU64 driverStartTime;
-        NvU64 driverEndTime;
-        NvU64 osRenderQueueStartTime;
-        NvU64 osRenderQueueEndTime;
-        NvU64 gpuRenderStartTime;
-        NvU64 gpuRenderEndTime;
+        NvU64 frameID;                                    //!< (OUT)
+        NvU64 inputSampleTime;                            //!< (OUT)
+        NvU64 simStartTime;                               //!< (OUT)
+        NvU64 simEndTime;                                 //!< (OUT)
+        NvU64 renderSubmitStartTime;                      //!< (OUT)
+        NvU64 renderSubmitEndTime;                        //!< (OUT)
+        NvU64 presentStartTime;                           //!< (OUT)
+        NvU64 presentEndTime;                             //!< (OUT)
+        NvU64 driverStartTime;                            //!< (OUT)
+        NvU64 driverEndTime;                              //!< (OUT)
+        NvU64 osRenderQueueStartTime;                     //!< (OUT)
+        NvU64 osRenderQueueEndTime;                       //!< (OUT)
+        NvU64 gpuRenderStartTime;                         //!< (OUT)
+        NvU64 gpuRenderEndTime;                           //!< (OUT)
         NvU32 gpuActiveRenderTimeUs;                      //!< (OUT) Difference between gpuRenderStartTime and gpuRenderEndTime, excluding the idles in between, in microseconds.
         NvU32 gpuFrameTimeUs;                             //!< (OUT) Difference between previous and current frame's gpuRenderEndTime, in microseconds.
-        NvU8  rsvd[120];
+        NvU64 cameraConstructedTime;                      //!< (OUT)
+        NvU32 crossAdapterCopyTimeUs;                     //!< (OUT) Cross adapter copy time in microseconds.
+        NvU32 aiFrameTimeUs;                              //!< (OUT) Frame generation time in microseconds.
+        NvU8  rsvd[104];
     } frameReport[64];
     NvU8  rsvd[32];
 } NV_LATENCY_RESULT_PARAMS_V1;
@@ -18217,6 +18635,7 @@ typedef enum
     OUT_OF_BAND_PRESENT = 1,
     OUT_OF_BAND_IGNORE  = 2,
     OUT_OF_BAND_RENDER_PRESENT = 3,
+    OUT_OF_BAND_EXPLICIT_COPY = 4,
 } NV_OUT_OF_BAND_CQ_TYPE;
 
 #if defined(__cplusplus) && defined(__d3d12_h__)
@@ -19586,7 +20005,7 @@ typedef struct _NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS_EX
     NvU32                                                        numDescs;                  //!< If \c type is \c D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TOP_LEVEL, it represents the number of descriptions stored in \c instanceDescs.
                                                                                             //!< Otherwise, it contains the number of geometry descriptions stored in \c pGeometryDescs or \c ppGeometryDescs.
     D3D12_ELEMENTS_LAYOUT                                        descsLayout;               //!< If \c type is \c D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BOTTOM_LEVEL, it specifies which of \c pGeometryDescs and \c ppGeometryDescs to use.
-                                                                                            //!< Otherwise, this parameter is unused.
+                                                                                            //!< If \c type is \c D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TOP_LEVEL, it specifies wheather \c instanceDescs contains an array of instance descs or an array of addresses to instance descs.
     NvU32                                                        geometryDescStrideInBytes; //!< Stride between consecutive geometry descriptors. Should typically be set to sizeof(NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX).
                                                                                             //!< Only used if \c type is \c D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL and \c descLayout is \c D3D12_ELEMENTS_LAYOUT_ARRAY.
                                                                                             //!< This field guarantees backwards compatibility, even if the geometry descriptor size increases in future NVAPI versions.
@@ -20112,6 +20531,9 @@ typedef enum _NVAPI_RAY_FLAGS_EX
     NVAPI_RAY_FLAG_CULL_OPAQUE_EX                     = NV_BIT( 6), //!< Never intersect geometries that were flagged as opaque.
     NVAPI_RAY_FLAG_CULL_NON_OPAQUE_EX                 = NV_BIT( 7), //!< Never intersect geometries that were not flagged as opaque.
     NVAPI_RAY_FLAG_SKIP_TRIANGLES_EX                  = NV_BIT( 8), //!< Never intersect triangle geometries.
+                                                                    //!< Going forward, SKIP_BUILTIN_PRIMITIVES should be used instead of SKIP_TRIANGLES.
+    NVAPI_RAY_FLAG_SKIP_BUILTIN_PRIMITIVES_EX         = NV_BIT( 8), //!< Never intersect any built-in primitive geometries (triangles, spheres, linear swept spheres).
+                                                                    //!< This is aliased with SKIP_TRIANGLES and is intended as a replacement.
     NVAPI_RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES_EX      = NV_BIT( 9), //!< Never intersect AABB geometries.
 
     // NVAPI_RAY_FLAGS_EX specific flags
@@ -20290,7 +20712,7 @@ typedef struct _NVAPI_CONVERT_COOPERATIVE_VECTOR_MATRIX_DESC_V1
     NvU32                                   numRows;                //!< [in]    Is the number of rows in the matrix.
     NvU32                                   numColumns;             //!< [in]    Is the number of columns in the matrix.
     NVAPI_COOPERATIVE_VECTOR_MATRIX_LAYOUT  srcLayout;              //!< [in]    Is the layout of the source matrix.
-    size_t                                  srcStride;              //!< [in]    Is the number of elements between a consecutive row or column (depending on srcLayout) of the source matrix, if it is row-major or column-major.
+    size_t                                  srcStride;              //!< [in]    Is the number of bytes between a consecutive row or column (depending on srcLayout) of the source matrix, if it is row-major or column-major.
     NVAPI_COOPERATIVE_VECTOR_MATRIX_LAYOUT  dstLayout;              //!< [in]    Is the layout the matrix is converted to.
     size_t                                  dstStride;              //!< [in]    Is the number of bytes between a consecutive row or column (depending on dstLayout) of the destination matrix if it is row-major or column-major.
 } NVAPI_CONVERT_COOPERATIVE_VECTOR_MATRIX_DESC_V1;
@@ -20476,11 +20898,11 @@ typedef enum _NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_GEOMETRY_F
 //! \ingroup dx
 typedef enum _NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE
 {
-    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_MOVE_CLUSTER_OBJECT                     = 0, //!< Copies/moves CLAS, Cluster BLAS or Templates, use NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MOVES_DESC as desc. Alignment requirement depends on the type of object moved.
-    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_BUILD_BLAS_FROM_CLAS                    = 1, //!< Constructs Cluster BLAS from arrays of CLAS addresses, use NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_CLAS_DESC as desc. Alignment of Cluster BLAS is a multiple of D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT.
-    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_BUILD_CLAS_FROM_TRIANGLES               = 2, //!< Constructs CLAS from triangle data, use NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TRIANGLES_DESC as desc. Alignment of CLAS is a multiple of NVAPI_D3D12_RAYTRACING_CLAS_BYTE_ALIGNMENT.
-    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_BUILD_CLUSTER_TEMPLATES_FROM_TRIANGLES  = 3, //!< Constructs Cluster Templates from triangle data, use NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TRIANGLES_DESC as desc. Alignment of Cluster Templates is a multiple of NVAPI_D3D12_RAYTRACING_CLUSTER_TEMPLATE_BYTE_ALIGNMENT.
-    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_INSTANTIATE_CLUSTER_TEMPLATES           = 4, //!< Instantiates Cluster Templates to create CLAS results, use NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TRIANGLES_DESC as desc. Alignment of CLAS is a multiple of NVAPI_D3D12_RAYTRACING_CLAS_BYTE_ALIGNMENT.
+    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_MOVE_CLUSTER_OBJECT                     = 0, //!< Copies/moves CLAS, Cluster BLAS or Templates, use NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUT_MOVES_DESC as desc. Alignment requirement depends on the type of object moved.
+    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_BUILD_BLAS_FROM_CLAS                    = 1, //!< Constructs Cluster BLAS from arrays of CLAS addresses, use NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUT_CLAS_DESC as desc. Alignment of Cluster BLAS is a multiple of D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT.
+    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_BUILD_CLAS_FROM_TRIANGLES               = 2, //!< Constructs CLAS from triangle data, use NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUT_TRIANGLES_DESC as desc. Alignment of CLAS is a multiple of NVAPI_D3D12_RAYTRACING_CLAS_BYTE_ALIGNMENT.
+    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_BUILD_CLUSTER_TEMPLATES_FROM_TRIANGLES  = 3, //!< Constructs Cluster Templates from triangle data, use NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUT_TRIANGLES_DESC as desc. Alignment of Cluster Templates is a multiple of NVAPI_D3D12_RAYTRACING_CLUSTER_TEMPLATE_BYTE_ALIGNMENT.
+    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_INSTANTIATE_CLUSTER_TEMPLATES           = 4, //!< Instantiates Cluster Templates to create CLAS results, use NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_INPUT_TRIANGLES_DESC as desc. Alignment of CLAS is a multiple of NVAPI_D3D12_RAYTRACING_CLAS_BYTE_ALIGNMENT.
 } NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE;
 
 //! Specifies the index format to use for cluster operations.
@@ -20501,7 +20923,8 @@ typedef enum _NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE
 {
     NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_IMPLICIT_DESTINATIONS   = 0, //!< User provides total buffer space, driver places results within, returns VAs and actual sizes
     NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_EXPLICIT_DESTINATIONS   = 1, //!< User provides individual target VAs, driver places them there, returns actual sizes
-    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_GET_SIZES               = 2, //!< Driver returns maximum sizes per element, results may only be used with NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_EXPLICIT_DESTINATIONS
+    NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_GET_SIZES               = 2, //!< Driver returns maximum sizes per element, results may only be used with NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_EXPLICIT_DESTINATIONS.
+                                                                                              //!< Per-arg vertex and index buffer pointers may be NULL in this mode; a conservative worst-case size derived from the triangle/vertex counts is returned then.
 } NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE;
 
 //! Desc used for operation type NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_TYPE_BUILD_BLAS_FROM_CLAS
@@ -20708,6 +21131,7 @@ typedef struct _NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_MOV
     D3D12_GPU_VIRTUAL_ADDRESS            srcAccelerationStructure;  //!< [in] The address of the object to copy/move. The source object will not become clobbered unless the destinations of the call overlap with it.
 } NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_MOVE_ARGS;
 
+
 //! Enumeration listing permitted address resolution flag values for NvAPI_D3D12_RaytracingMultiIndirectClusterOperation
 //! Unless flags are set, each address in NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_DESC will point directly to the data value or array of data values
 //! By setting these flags the behavior is changed (one flag per field) for the field to be interpreted as containing the address of a piece of memory holding the address to the data value or array of data values.
@@ -20737,7 +21161,7 @@ typedef struct _NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_DESC
     D3D12_GPU_VIRTUAL_ADDRESS_AND_STRIDE                           destinationAddressArray; //!< [inout] Address and stride of an array of D3D12_GPU_VIRTUAL_ADDRESS. If inputs.mode is NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_IMPLICIT_DESTINATIONS this will be filled out by the call, otherwise if inputs.mode is NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_EXPLICIT_DESTINATIONS each element of the array must contain the destination address with sufficient memory for either resultDataMaxSizeInBytes or a previous call with NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_GET_SIZES.
                                                                                             //!< The array must be in D3D12_RESOURCE_STATE_UNORDERED_ACCESS state. If inputs.mode is NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_EXPLICIT_DESTINATIONS the addresses referenced by the array must be in D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE state.
     D3D12_GPU_VIRTUAL_ADDRESS_AND_STRIDE                           resultSizeArray;         //!< [out] Address and stride of an array of 32bit values. If inputs.mode is equal to NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_MODE_EXPLICIT_DESTINATIONS, will be populated by the call with the projected sizes of each result object based on the provided input. Otherwise, this field is optional and will be populated with the sizes of the objects written to destinationAddressArray. Must be in D3D12_RESOURCE_STATE_UNORDERED_ACCESS state.
-    D3D12_GPU_VIRTUAL_ADDRESS_AND_STRIDE                           indirectArgArray;        //!< [in] Address and stride of an array of type determined by inputs.type, see NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_*_ARGS. Structures must be tightly packed and aligned to the default C structure alignment of the structures. The memory pointed to must be in state D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.
+    D3D12_GPU_VIRTUAL_ADDRESS_AND_STRIDE                           indirectArgArray;        //!< [in] Address and stride of an array of type determined by inputs.type, see NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_MULTI_INDIRECT_*_ARGS. Structures must be aligned to the default C structure alignment of the structures. The memory pointed to must be in state D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.
     D3D12_GPU_VIRTUAL_ADDRESS                                      indirectArgCount;        //!< [in] Determines the argument count, if 0 the value of inputs.maxArgCount will be used instead. If non-zero, the arrays in destinationAddressArray, resultSizeArray and indirectArgArray must all be equal to the argument count. The memory pointed to must be in state D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.
 } NVAPI_D3D12_RAYTRACING_MULTI_INDIRECT_CLUSTER_OPERATION_DESC;
 
@@ -21000,7 +21424,9 @@ typedef enum {
     NV_NGX_DLSS_OVERRIDE_FLAG_SCALING_RATIO     = NV_BIT(7),
     NV_NGX_DLSS_OVERRIDE_FLAG_OPTIMAL_SETTINGS  = NV_BIT(8),
     NV_NGX_DLSS_OVERRIDE_FLAG_CREATED           = NV_BIT(9),
+    NV_NGX_DLSS_OVERRIDE_FLAG_EVALUATE          = NV_BIT(10),
 
+    NV_NGX_DLSS_OVERRIDE_FLAG_FG_MODE           = NV_BIT(13),
     NV_NGX_DLSS_OVERRIDE_FLAG_SR_DLAA_MODE      = NV_BIT(14),
     NV_NGX_DLSS_OVERRIDE_FLAG_FG_MULTI_FRAME    = NV_BIT(15),
 
@@ -21014,6 +21440,7 @@ typedef enum {
 #define NV_NGX_DLSS_OVERRIDE_FEATURE_INDEX_SR       1
 #define NV_NGX_DLSS_OVERRIDE_FEATURE_INDEX_RR       2
 #define NV_NGX_DLSS_OVERRIDE_FEATURE_INDEX_FG       3
+#define NV_NGX_DLSS_OVERRIDE_FEATURE_INDEX_RESERVED 4
 
 typedef struct _NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_V1
 {
@@ -21022,12 +21449,38 @@ typedef struct _NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_V1
     NvU64  feedbackMaskSR;          //!< [out] Feedback bits for Super Resolution
     NvU64  feedbackMaskRR;          //!< [out] Feedback bits for Ray Reconstruction
     NvU64  feedbackMaskFG;          //!< [out] Feedback bits for Frame Generation
-    NvU64  reserved[4];             //!< Reserved for future use. Must be zero.
+    NvF32  scalingRatio;            //!< [out] Scaling Ratio
+    NvU32  performanceMode;         //!< [out] Performance Mode
+    NvU32  renderPreset;            //!< [out] Render Preset for SR/RR
+    NvU32  frameGenerationCount;    //!< [out] FG Override Frame Count Target
+    NvU32  frameGenerationPreset;   //!< [out] Render Preset for FG
+    NvU32  frameGenerationMode;     //!< [out] Frame Generation Mode
+    NvU32  reserved[2];             //!< Reserved for future use. Must be zero.
 } NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_V1;
 
+typedef struct _NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_V2
+{
+    NvU32  version;                 //!< [in] Structure version
+    NvU32  processIdentifier;       //!< [in] Process Identifier
+    NvU64  feedbackMaskSR;          //!< [out] Feedback bits for Super Resolution
+    NvU64  feedbackMaskRR;          //!< [out] Feedback bits for Ray Reconstruction
+    NvU64  feedbackMaskFG;          //!< [out] Feedback bits for Frame Generation
+    NvF32  scalingRatio;            //!< [out] Scaling Ratio
+    NvU32  performanceMode;         //!< [out] Performance Mode
+    NvU32  renderPreset;            //!< [out] Render Preset for SR/RR
+    NvU32  frameGenerationCount;    //!< [out] FG Override Frame Count Target
+    NvU32  frameGenerationPreset;   //!< [out] Render Preset for FG
+    NvU32  frameGenerationMode;     //!< [out] Frame Generation Mode
+    NvU64  reserved0;               //!< Reserved for future use. Must be zero.
+    NvU32  reserved1;               //!< Reserved for future use. Must be zero.
+    NvU32  reserved[7];             //!< Reserved for future use. Must be zero.
+} NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_V2;
+
+
 #define NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_VER1  MAKE_NVAPI_VERSION(NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_V1, 1)
-#define NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_VER   NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_VER1
-typedef NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_V1    NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS;
+#define NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_VER2  MAKE_NVAPI_VERSION(NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_V2, 2)
+#define NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_VER   NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_VER2
+typedef NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS_V2    NV_NGX_DLSS_OVERRIDE_GET_STATE_PARAMS;
 ///////////////////////////////////////////////////////////////////////////////
 //
 // FUNCTION NAME: NvAPI_NGX_GetNGXOverrideState
@@ -21081,6 +21534,209 @@ typedef NV_NGX_DLSS_OVERRIDE_SET_STATE_PARAMS_V1    NV_NGX_DLSS_OVERRIDE_SET_STA
 //! \ingroup dx
 ///////////////////////////////////////////////////////////////////////////////
 NVAPI_INTERFACE NvAPI_NGX_SetNGXOverrideState(__in NV_NGX_DLSS_OVERRIDE_SET_STATE_PARAMS* pSetOverrideStateParams);
+
+
+//! Runtime keys are carried as NvU64 in NV_NGX_RUNTIME_KEY_VALUE::value; use
+//! NV_NGX_PACK_FP / NV_NGX_UNPACK_FP for fixed-point float payloads. When persist is
+//! true, values are stored in DRS as QWORD settings.
+#ifndef NV_NGX_RUNTIME_KEY_DEFINED
+#define NV_NGX_RUNTIME_KEY_DEFINED
+
+typedef enum _NV_NGX_RUNTIME_KEY
+{
+    NV_NGX_RUNTIME_KEY_RESERVED0                    = 0,   //!< reserved
+    NV_NGX_RUNTIME_KEY_RESERVED1                    = 1,   //!< reserved
+    NV_NGX_RUNTIME_KEY_RESERVED2                    = 2,   //!< reserved
+    NV_NGX_RUNTIME_KEY_RESERVED3                    = 3,   //!< reserved
+    NV_NGX_RUNTIME_KEY_RESERVED4                    = 4,   //!< reserved
+    NV_NGX_RUNTIME_KEY_RESERVED5                    = 5,   //!< reserved
+    NV_NGX_RUNTIME_KEY_RESERVED6                    = 6,   //!< reserved
+    NV_NGX_RUNTIME_KEY_RESERVED7                    = 7,   //!< reserved
+    NV_NGX_RUNTIME_KEY_RESERVED8                    = 8,   //!< reserved
+    NV_NGX_RUNTIME_KEY_RESERVED9                    = 9,   //!< reserved
+} NV_NGX_RUNTIME_KEY;
+
+
+#define NV_NGX_RUNTIME_KEY_COUNT 10
+
+typedef struct _NV_NGX_RUNTIME_KEY_VALUE
+{
+    NV_NGX_RUNTIME_KEY  key;       //!< Which parameter
+    NvU32               bIsSet   : 1;  //!< [out] 1 if this key was explicitly written via NvAPI_NGX_SetRuntimeParams.
+                                       //!<       Always 0 on input. NvAPI_NGX_GetRuntimeParams fills this field.
+    NvU32               bClear   : 1;  //!< [in]  1 in NvAPI_NGX_SetRuntimeParams to erase this key from MMF and/or DRS.
+                                       //!<       Always 0 on output from NvAPI_NGX_GetRuntimeParams. value is ignored when bClear=1.
+    NvU32               reserved : 30; //!< Reserved. Must be zero.
+    NvU64               value;     //!< Raw 64-bit transport value; interpret per key type (see enum comments)
+} NV_NGX_RUNTIME_KEY_VALUE;
+
+//! Packs a floating-point value into an NvU64 fixed-point value at 1/1000 precision
+//! for use as NV_NGX_RUNTIME_KEY_VALUE::value.
+#define NV_NGX_PACK_FP(fpValue) \
+    ((NvU64)(NvS64)((double)(fpValue) * 1000.0))
+
+//! Unpacks an NvU64 fixed-point value produced by NV_NGX_PACK_FP back to a
+//! double-precision floating-point value.
+#define NV_NGX_UNPACK_FP(packedValue) \
+    ((double)(NvS64)(packedValue) / 1000.0)
+
+//! Packs a boolean into an NvU64 value (0 or 1) for use as
+//! NV_NGX_RUNTIME_KEY_VALUE::value.
+#define NV_NGX_PACK_BOOL(bValue) \
+    ((NvU64)((bValue) ? 1u : 0u))
+
+#endif // NV_NGX_RUNTIME_KEY_DEFINED
+
+//! Opaque handle to an NGX session.
+//! Internally wraps a pointer to a platform-specific session struct.
+//! Callers must not interpret or dereference; obtain via NvAPI_NGX_OpenSession.
+typedef NvU64 NV_NGX_SESSION;
+
+typedef struct _NV_NGX_SESSION_PARAMS_V1
+{
+    NvU32              version;              //!< [in] Structure version
+    NvU32              processIdentifier;    //!< [in] PID to target (0 = global/DRS-only session)
+    NV_NGX_SESSION     hSession;             //!< [out] Open: opaque session handle; [in] Close: handle to release
+    NvU32              reserved[8];          //!< Reserved for future use. Must be zero.
+} NV_NGX_SESSION_PARAMS_V1;
+
+#define NV_NGX_SESSION_PARAMS_VER1  MAKE_NVAPI_VERSION(NV_NGX_SESSION_PARAMS_V1, 1)
+#define NV_NGX_SESSION_PARAMS_VER   NV_NGX_SESSION_PARAMS_VER1
+typedef NV_NGX_SESSION_PARAMS_V1    NV_NGX_SESSION_PARAMS;
+
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME: NvAPI_NGX_OpenSession
+//
+//! DESCRIPTION: Opens an NGX session for MMF-based IPC.
+//!              Allocates an internal session struct, opens/maps the shared MMF,
+//!              and locates the PID slot. Returns an opaque handle the caller must
+//!              pass to all subsequent Set/Get calls.
+//!              If processIdentifier is 0, the session is DRS-only (no MMF mapping).
+//!
+//!
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//!
+//! \since Release: 615
+//!
+//! \param [inout] pParams  //!< [inout] Session params; processIdentifier in, hSession out
+//!
+//! \return  This API can return any of the error codes enumerated in #NvAPI_Status.
+//!          NVAPI_FILE_NOT_FOUND if the MMF does not exist.
+//!
+//! \ingroup dx
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_NGX_OpenSession(__inout NV_NGX_SESSION_PARAMS* pParams);
+
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME: NvAPI_NGX_CloseSession
+//
+//! DESCRIPTION: Closes an NGX session previously opened with
+//!              NvAPI_NGX_OpenSession. Unmaps the MMF view, closes the
+//!              handle, frees the internal session struct, and zeroes hSession.
+//!
+//!
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//!
+//! \since Release: 615
+//!
+//! \param [inout] pParams  //!< [inout] Session params; hSession in (zeroed on return)
+//!
+//! \return  This API can return any of the error codes enumerated in #NvAPI_Status.
+//!
+//! \ingroup dx
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_NGX_CloseSession(__inout NV_NGX_SESSION_PARAMS* pParams);
+
+
+typedef struct _NV_NGX_SET_RUNTIME_PARAMS_V1
+{
+    NvU32                     version;              //!< [in] Structure version
+    NV_NGX_SESSION            hSession;             //!< [in] Session handle from NvAPI_NGX_OpenSession
+    NvBool                    persist;              //!< [in] true = write to DRS + MMF; false = MMF only
+    NvU32                     count;                //!< [in] Number of entries in pRuntimeValues
+    NV_NGX_RUNTIME_KEY_VALUE* pRuntimeValues;       //!< [in] Array of key/value entries
+    NvU32                     reserved[8];          //!< Reserved for future use. Must be zero.
+} NV_NGX_SET_RUNTIME_PARAMS_V1;
+
+#define NV_NGX_SET_RUNTIME_PARAMS_VER1  MAKE_NVAPI_VERSION(NV_NGX_SET_RUNTIME_PARAMS_V1, 1)
+#define NV_NGX_SET_RUNTIME_PARAMS_VER   NV_NGX_SET_RUNTIME_PARAMS_VER1
+typedef NV_NGX_SET_RUNTIME_PARAMS_V1    NV_NGX_SET_RUNTIME_PARAMS;
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME: NvAPI_NGX_SetRuntimeParams
+//
+//! DESCRIPTION: This API sets NGX runtime parameters (slider values, mode toggles)
+//!              for a given session. If the session has an active MMF mapping,
+//!              values are written to the inbound MMF region.
+//!              If persist is true, values are also written to DRS for persistence.
+//!              Persisted DRS values are QWORD settings: bool keys must be 0 or 1,
+//!              and float keys are fixed-point values packed with NV_NGX_PACK_FP.
+//!              If bClear is 1 on an entry, the key is erased (MMF validMask bit
+//!              cleared, DRS setting deleted if persist is true). value is ignored
+//!              when bClear is 1.
+//!
+//!
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//!
+//! \since Release: 615
+//!
+//! \param [in]   pSetParams  //!< [in] Runtime parameters including session handle and key/value array
+//!
+//! \return  This API can return any of the error codes enumerated in #NvAPI_Status.
+//!
+//! \ingroup dx
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_NGX_SetRuntimeParams(__in NV_NGX_SET_RUNTIME_PARAMS* pSetParams);
+
+
+typedef struct _NV_NGX_GET_RUNTIME_PARAMS_V1
+{
+    NvU32                     version;              //!< [in] Structure version
+    NV_NGX_SESSION            hSession;             //!< [in] Session handle from NvAPI_NGX_OpenSession
+    NvBool                    persist;              //!< [in] true = read from DRS; false = read from MMF inbound
+    NvU32                     count;                //!< [in] Number of entries in pRuntimeValues
+    NV_NGX_RUNTIME_KEY_VALUE* pRuntimeValues;       //!< [in/out] Caller sets .key; NVAPI fills .value and .bIsSet
+    NvU32                     reserved[8];          //!< Reserved for future use. Must be zero.
+} NV_NGX_GET_RUNTIME_PARAMS_V1;
+
+#define NV_NGX_GET_RUNTIME_PARAMS_VER1  MAKE_NVAPI_VERSION(NV_NGX_GET_RUNTIME_PARAMS_V1, 1)
+#define NV_NGX_GET_RUNTIME_PARAMS_VER   NV_NGX_GET_RUNTIME_PARAMS_VER1
+typedef NV_NGX_GET_RUNTIME_PARAMS_V1    NV_NGX_GET_RUNTIME_PARAMS;
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME: NvAPI_NGX_GetRuntimeParams
+//
+//! DESCRIPTION: This API reads NGX runtime parameters for a given session.
+//!              If persist is true, values are read from DRS (persisted settings).
+//!              DRS-backed values are decoded from QWORD settings using the same
+//!              bool and fixed-point contract as NvAPI_NGX_SetRuntimeParams.
+//!              If persist is false, values are read from the MMF inbound region.
+//!              Caller allocates the key/value array with desired keys; NVAPI fills
+//!              .value and .bIsSet per key. bIsSet is 1 if the key was previously
+//!              written via NvAPI_NGX_SetRuntimeParams, 0 otherwise. bClear is always 0 on output.
+//!
+//!
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//!
+//! \since Release: 615
+//!
+//! \param [inout] pGetParams  //!< [inout] Runtime parameters including session handle and key/value array
+//!
+//! \return  This API can return any of the error codes enumerated in #NvAPI_Status.
+//!
+//! \ingroup dx
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_NGX_GetRuntimeParams(__inout NV_NGX_GET_RUNTIME_PARAMS* pGetParams);
 
 
 //! SUPPORTED OS:  Windows 10 and higher
@@ -23743,7 +24399,8 @@ typedef enum _NVDRS_SETTING_TYPE
      NVDRS_DWORD_TYPE,
      NVDRS_BINARY_TYPE,
      NVDRS_STRING_TYPE,
-     NVDRS_WSTRING_TYPE
+     NVDRS_WSTRING_TYPE,
+     NVDRS_QWORD_TYPE
 } NVDRS_SETTING_TYPE;
 
 typedef enum _NVDRS_SETTING_LOCATION
@@ -23798,29 +24455,34 @@ typedef struct _NVDRS_BINARY_SETTING
      NvU8                 valueData[NVAPI_BINARY_DATA_MAX];
 } NVDRS_BINARY_SETTING;
 
+#pragma pack(push, 4)
 typedef struct _NVDRS_SETTING_VALUES
 {
      NvU32                      version;                //!< Structure Version
      NvU32                      numSettingValues;       //!< Total number of values available in a setting.
      NVDRS_SETTING_TYPE         settingType;            //!< Type of setting value.  
-     union                                              //!< Setting can hold either DWORD or Binary value or string. Not mixed types.
+     union                                              //!< Setting can hold either DWORD or Binary value or string or QWORD. Not mixed types.
      {
          NvU32                      u32DefaultValue;    //!< Accessing default DWORD value of this setting.
          NVDRS_BINARY_SETTING       binaryDefaultValue; //!< Accessing default Binary value of this setting.
                                                         //!< Must be allocated by caller with valueLength specifying buffer size, or only valueLength will be filled in.
          NvAPI_UnicodeString        wszDefaultValue;    //!< Accessing default unicode string value of this setting.
+         NvU64                      u64DefaultValue;    //!< Accessing default QWORD value of this setting.
      };
-     union                                                //!< Setting values can be of either DWORD, Binary values or String type,
+     union                                                //!< Setting values can be of either DWORD, Binary values, String or QWORD type,
      {                                                    //!< NOT mixed types.
          NvU32                      u32Value;           //!< All possible DWORD values for a setting
          NVDRS_BINARY_SETTING       binaryValue;        //!< All possible Binary values for a setting
          NvAPI_UnicodeString        wszValue;           //!< Accessing current unicode string value of this setting.
+         NvU64                      u64Value;           //!< All possible QWORD values for a setting
      }settingValues[NVAPI_SETTING_MAX_VALUES];
 } NVDRS_SETTING_VALUES;
+#pragma pack(pop)
 
 //! Macro for constructing the version field of ::_NVDRS_SETTING_VALUES
 #define NVDRS_SETTING_VALUES_VER    MAKE_NVAPI_VERSION(NVDRS_SETTING_VALUES,1)
      
+#pragma pack(push, 4)
 typedef struct _NVDRS_SETTING_V1
 {
      NvU32                      version;                //!< Structure Version
@@ -23831,23 +24493,26 @@ typedef struct _NVDRS_SETTING_V1
      NvU32                      isCurrentPredefined;    //!< It is different than 0 if the currentValue is a predefined Value, 
                                                         //!< 0 if the currentValue is a user value. 
      NvU32                      isPredefinedValid;      //!< It is different than 0 if the PredefinedValue union contains a valid value. 
-     union                                              //!< Setting can hold either DWORD or Binary value or string. Not mixed types.
+     union                                              //!< Setting can hold either DWORD or Binary value or string or QWORD. Not mixed types.
      {
          NvU32                      u32PredefinedValue;    //!< Accessing default DWORD value of this setting.
          NVDRS_BINARY_SETTING       binaryPredefinedValue; //!< Accessing default Binary value of this setting.
                                                            //!< Must be allocated by caller with valueLength specifying buffer size, 
                                                            //!< or only valueLength will be filled in.
          NvAPI_UnicodeString        wszPredefinedValue;    //!< Accessing default unicode string value of this setting.
+         NvU64                      u64PredefinedValue;    //!< Accessing default QWORD value of this setting.
      };
-     union                                              //!< Setting can hold either DWORD or Binary value or string. Not mixed types.
+     union                                              //!< Setting can hold either DWORD or Binary value or string or QWORD. Not mixed types.
      {
          NvU32                      u32CurrentValue;    //!< Accessing current DWORD value of this setting.
          NVDRS_BINARY_SETTING       binaryCurrentValue; //!< Accessing current Binary value of this setting.
                                                         //!< Must be allocated by caller with valueLength specifying buffer size, 
                                                         //!< or only valueLength will be filled in.
          NvAPI_UnicodeString        wszCurrentValue;    //!< Accessing current unicode string value of this setting.
+         NvU64                      u64CurrentValue;    //!< Accessing current QWORD value of this setting.
      };                                                 
 } NVDRS_SETTING_V1;
+#pragma pack(pop)
 
 //! Macro for constructing the version field of ::_NVDRS_SETTING
 #define NVDRS_SETTING_VER1        MAKE_NVAPI_VERSION(NVDRS_SETTING_V1, 1)
@@ -24240,6 +24905,7 @@ NVAPI_INTERFACE NvAPI_DRS_GetNumProfiles(NvDRSSessionHandle hSession, NvU32 *num
 //! \retval ::NVAPI_OK     SUCCESS
 //! \retval ::NVAPI_ERROR  For miscellaneous errors.
 //!
+//! Note: The recommendation is to provide absolute path of the application in appName field of NVDRS_APPLICATION
 //! \ingroup drsapi
 ///////////////////////////////////////////////////////////////////////////////
 NVAPI_INTERFACE NvAPI_DRS_CreateApplication(NvDRSSessionHandle hSession, NvDRSProfileHandle  hProfile, NVDRS_APPLICATION *pApplication);
@@ -24630,7 +25296,7 @@ typedef struct
     NvAPI_ShortString   szChipsetName;      //!< Chipset device Name
     NvU32               flags;              //!< Chipset info flags - obsolete
     NvU32               subSysVendorId;     //!< Chipset subsystem vendor identification
-    NvU32               subSysDeviceId;     //!< Chipset subsystem device identification 
+    NvU32               subSysDeviceId;     //!< Chipset subsystem device identification
     NvAPI_ShortString   szSubSysVendorName; //!< subsystem vendor Name
     NvU32               HBvendorId;         //!< Host bridge vendor identification
     NvU32               HBdeviceId;         //!< Host bridge device identification
@@ -24707,7 +25373,7 @@ NVAPI_INTERFACE NvAPI_SYS_GetChipSetInfo(NV_CHIPSET_INFO *pChipSetInfo);
 
 //! \ingroup sysgeneral
 //! Lid and dock information - used in NvAPI_GetLidDockInfo()
-typedef struct 
+typedef struct
 {
     NvU32 version;    //! Structure version, constructed from the macro #NV_LID_DOCK_PARAMS_VER
     NvU32 currentLidState;
@@ -24732,11 +25398,11 @@ typedef struct
 //!
 //! \since Release: 177
 //!
-//! \retval ::NVAPI_OK  
+//! \retval ::NVAPI_OK
 //! \retval ::NVAPI_ERROR
 //! \retval ::NVAPI_NOT_SUPPORTED
 //! \retval ::NVAPI_HANDLE_INVALIDATED
-//! \retval ::NVAPI_API_NOT_INTIALIZED 
+//! \retval ::NVAPI_API_NOT_INTIALIZED
 //!
 //! \ingroup sysgeneral
 ///////////////////////////////////////////////////////////////////////////////
@@ -24755,7 +25421,7 @@ NVAPI_INTERFACE NvAPI_SYS_GetLidAndDockInfo(NV_LID_DOCK_PARAMS *pLidAndDock);
 //!
 //!
 //! \param [in]     hPhysicalGpu   Handle to the physical GPU
-//! \param [in]     outputId       Connected display output ID on the 
+//! \param [in]     outputId       Connected display output ID on the
 //!                                target GPU - must only have one bit set
 //! \param [out]    displayId      Pointer to an NvU32 which contains
 //!                                 the display ID
@@ -24778,19 +25444,19 @@ NVAPI_INTERFACE NvAPI_SYS_GetDisplayIdFromGpuAndOutputId(NvPhysicalGpuHandle hPh
 //! SUPPORTED OS:  Windows 10 and higher
 //!
 //!
-//! \param [in]     displayId       Display ID of display to retrieve 
+//! \param [in]     displayId       Display ID of display to retrieve
 //!                                 GPU and outputId for
 //! \param [out]    hPhysicalGpu    Handle to the physical GPU
-//! \param [out]    outputId )      Connected display output ID on the 
+//! \param [out]    outputId )      Connected display output ID on the
 //!                                 target GPU will only have one bit set.
 //!
-//! \retval ::NVAPI_OK 
-//! \retval ::NVAPI_API_NOT_INTIALIZED 
-//! \retval ::NVAPI_ID_OUT_OF_RANGE    The DisplayId corresponds to a 
+//! \retval ::NVAPI_OK
+//! \retval ::NVAPI_API_NOT_INTIALIZED
+//! \retval ::NVAPI_ID_OUT_OF_RANGE    The DisplayId corresponds to a
 //!                                    display which is not within the
 //!                                    normal outputId range.
-//! \retval ::NVAPI_ERROR   
-//! \retval ::NVAPI_INVALID_ARGUMENT 
+//! \retval ::NVAPI_ERROR
+//! \retval ::NVAPI_INVALID_ARGUMENT
 //!
 //! \ingroup sysgeneral
 ///////////////////////////////////////////////////////////////////////////////
@@ -24808,7 +25474,7 @@ NVAPI_INTERFACE NvAPI_SYS_GetGpuAndOutputIdFromDisplayId(NvU32 displayId, NvPhys
 //! SUPPORTED OS:  Windows 10 and higher
 //!
 //!
-//! PARAMETERS:      displayId(IN)     - Display ID of display to retrieve 
+//! PARAMETERS:      displayId(IN)     - Display ID of display to retrieve
 //!                                      GPU handle
 //!                  hPhysicalGpu(OUT) - Handle to the physical GPU
 //!
@@ -24904,7 +25570,7 @@ typedef struct _NV_PHYSICAL_GPUS
 {
     NvU32                           version;                                    //<! [IN]  Structure Version
     NV_PHYSICAL_GPU_HANDLE_DATA     gpuHandleData[NVAPI_MAX_PHYSICAL_GPUS];     //<! [OUT] The GPU handle data returned by the API.
-    NvU32                           gpuHandleCount;                             //<! [OUT] The number of GPU handles returned by the API in 'gpuHandleData' array. 
+    NvU32                           gpuHandleCount;                             //<! [OUT] The number of GPU handles returned by the API in 'gpuHandleData' array.
     NvU32                           reserved[4];                                //<! Reserved for future use
 } NV_PHYSICAL_GPUS_V1;
 
@@ -24984,6 +25650,59 @@ typedef NV_LOGICAL_GPUS_V1          NV_LOGICAL_GPUS;
 ///////////////////////////////////////////////////////////////////////////////
 NVAPI_INTERFACE NvAPI_SYS_GetLogicalGPUs(__inout NV_LOGICAL_GPUS *pLogicalGPUs);
 
+
+typedef enum _NV_NGX_DRIVER_FEATURE_ID
+{
+    NV_NGX_DRIVER_FEATURE_ID_SET_FLIP_CONFIG_V2             = 0x00343dcf,
+    NV_NGX_DRIVER_FEATURE_ID_FRAME_PRESENT_NOTIFY_HYBRID    = 0x836af07b,
+    NV_NGX_DRIVER_FEATURE_ID_RESERVED0                      = 0x429a2d34,
+} NV_NGX_DRIVER_FEATURE_ID;
+
+
+#define NVAPI_MAX_NGX_FEATURES_PER_QUERY 16
+
+typedef struct _NV_NGX_DRIVER_FEATURE_SUPPORT_INFO
+{
+    NV_NGX_DRIVER_FEATURE_ID    featureId;      //!< [IN] Feature ID to query
+    NvU32                       bSupported:1;   //!< [OUT] Feature support (NV_TRUE = supported, NV_FALSE = unsupported)
+    NvU32                       reserved1:31;   //!< Reserved for future use
+    NvU32                       reserved2[2];   //!< Reserved for future use
+} NV_NGX_DRIVER_FEATURE_SUPPORT_INFO;
+
+typedef struct _NV_NGX_GET_DRIVER_FEATURE_SUPPORT_PARAMS_V1
+{
+    NvU32                               version;                                              //!< [IN] Structure version
+    NvU32                               featureCount;                                         //!< [IN] Number of features to query (must be <= NVAPI_MAX_NGX_FEATURES_PER_QUERY)
+    NV_NGX_DRIVER_FEATURE_SUPPORT_INFO  featureSupportInfo[NVAPI_MAX_NGX_FEATURES_PER_QUERY]; //!< [INOUT] Feature query array
+    NvU32                               reserved[6];                                          //!< Reserved for future use
+} NV_NGX_GET_DRIVER_FEATURE_SUPPORT_PARAMS_V1;
+
+typedef NV_NGX_GET_DRIVER_FEATURE_SUPPORT_PARAMS_V1 NV_NGX_GET_DRIVER_FEATURE_SUPPORT_PARAMS;
+
+#define NV_NGX_GET_DRIVER_FEATURE_SUPPORT_PARAMS_VER1  MAKE_NVAPI_VERSION(NV_NGX_GET_DRIVER_FEATURE_SUPPORT_PARAMS_V1,1)
+#define NV_NGX_GET_DRIVER_FEATURE_SUPPORT_PARAMS_VER   NV_NGX_GET_DRIVER_FEATURE_SUPPORT_PARAMS_VER1
+
+///////////////////////////////////////////////////////////////////////////////
+//
+// FUNCTION NAME: NvAPI_NGX_GetDriverFeatureSupport
+//
+//! DESCRIPTION: Query driver support for NGX features.
+//!              Returns a boolean support status for each queried feature. 
+//!              NV_TRUE indicates the feature is supported, NV_FALSE indicates 
+//!              the feature is unsupported.
+//!
+//! SUPPORTED OS:  Windows 10 and higher
+//!
+//!
+//! \since Release: 595
+//!
+//! \param [inout]  pParams   Pointer to NV_NGX_GET_DRIVER_FEATURE_SUPPORT_PARAMS structure
+//!
+//! \return  This API can return any of the error codes enumerated in #NvAPI_Status.
+//!
+//! \ingroup sysgeneral
+///////////////////////////////////////////////////////////////////////////////
+NVAPI_INTERFACE NvAPI_NGX_GetDriverFeatureSupport(__inout NV_NGX_GET_DRIVER_FEATURE_SUPPORT_PARAMS* pParams);
 
 /*!
  * Callback settings common to all client callbacks.
@@ -25192,7 +25911,8 @@ typedef enum _NV_RISE_CONTENT_TYPE
     NV_RISE_CONTENT_TYPE_INSTALLING               = 5,
     NV_RISE_CONTENT_TYPE_PROGRESS_UPDATE          = 6,
     NV_RISE_CONTENT_TYPE_READY                    = 7,
-    NV_RISE_CONTENT_TYPE_DOWNLOAD_REQUEST         = 8
+    NV_RISE_CONTENT_TYPE_DOWNLOAD_REQUEST         = 8,
+    NV_RISE_CONTENT_TYPE_UPDATE_INFO              = 9,
 } NV_RISE_CONTENT_TYPE;
 
 /*!

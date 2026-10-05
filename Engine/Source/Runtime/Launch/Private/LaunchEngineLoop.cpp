@@ -6400,6 +6400,12 @@ bool LaunchCorrectEditorExecutable(const FString& EditorTargetFileName)
 	if(EditorTargetFileName.Len() == 0)
 	{
 		LaunchExecutableName = FPlatformProcess::GenerateApplicationPath(TEXT("UnrealEditor"), FApp::GetBuildConfiguration());
+		if(const TCHAR* ArchitectureSuffix = FPlatformProcess::GetArchitectureSuffix())
+		{
+			// GenerateApplicationPath does not add the architecture suffix; insert it where UBT places it, immediately before the extension.
+			const FString Extension = FPaths::GetExtension(LaunchExecutableName, /*bIncludeDot*/ true);
+			LaunchExecutableName.InsertAt(LaunchExecutableName.Len() - Extension.Len(), ArchitectureSuffix);
+		}
 	}
 	else
 	{
