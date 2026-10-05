@@ -1432,23 +1432,24 @@ FLightSceneData GetLightSceneData(uint LightId)
 #else
 	FLightSceneData Output;
 
-	uint Offset = LightId * (uint)SIZEOF_LIGHT_SCENE_DATA;
+	const uint LightOffset = LightId * (uint)SIZEOF_LIGHT_SCENE_DATA;
+	uint FieldOffset = 0;
 
-	LoadAndIncrementOffset(Output.WorldPosition.High, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.WorldPosition.Low, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.InvRadius, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.FalloffExponent, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.Direction, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.InverseExposureBlend, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.Tangent, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.SourceRadius, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.SpotAngles, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.SoftSourceRadius, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.SourceLength, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.RectLightBarnCosAngle, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.RectLightBarnLength, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.SpecularScale, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.DiffuseScale, GPUSceneLightsBuffer, Offset);
+	LoadAndIncrementOffset(Output.WorldPosition.High,    GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.WorldPosition.Low,     GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.InvRadius,             GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.FalloffExponent,       GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.Direction,             GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.InverseExposureBlend,  GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.Tangent,               GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.SourceRadius,          GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.SpotAngles,            GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.SoftSourceRadius,      GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.SourceLength,          GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.RectLightBarnCosAngle, GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.RectLightBarnLength,   GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.SpecularScale,         GPUSceneLightsBuffer, LightOffset, FieldOffset);
+	LoadAndIncrementOffset(Output.DiffuseScale,          GPUSceneLightsBuffer, LightOffset, FieldOffset);
 #endif
 
 	return Output;

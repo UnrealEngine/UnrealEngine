@@ -652,7 +652,10 @@ void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
 		return;
 	}
 
-	// Directional lights allocated first
+	// Each light's VSMs (clipmaps, cube faces) must be allocated back to back: the projection pass may copy them
+	// as one contiguous range into the projection data uniform buffer (see FVSMProjectionDataUniformBuffer).
+
+	// Directional lights allocated first.
 	for (const FDirectionalLightShadowFrameSetup& FrameSetup : DirectionalLights)
 	{
 		for (int32 TypeId = 0; TypeId < EVirtualShadowTypeId::Max; ++TypeId)
@@ -1148,6 +1151,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 						InputType,
 						*LightSceneInfo,
 						LocalLightSetup.PerLightCacheEntry->GetVirtualShadowMapId(),
+						LocalLightSetup.PerLightCacheEntry->ShadowMapEntries.Num(),
 						OutputScreenShadowMask.Get(/*bForWrite*/ true));
 				}
 			}			
