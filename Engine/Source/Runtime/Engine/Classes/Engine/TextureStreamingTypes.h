@@ -339,6 +339,9 @@ ENGINE_API void UnpackRelativeBox(const FBoxSphereBounds& InRefBounds, uint32 In
 extern ENGINE_API TAutoConsoleVariable<int32> CVarStreamingUseNewMetrics;
 extern ENGINE_API TAutoConsoleVariable<int32> CVarFramesForFullUpdate;
 
+/** Default extra boost the texture streamer applies to wanted sizes (FStreamingRenderAsset::GetDefaultExtraBoost, depends on r.Streaming.UseNewMetrics). */
+ENGINE_API float GetTextureStreamingDefaultExtraBoost();
+
 /** Reset the history of the value returned by GetAverageRequiredTexturePoolSize() */
 ENGINE_API void ResetAverageRequiredTexturePoolSize();
 

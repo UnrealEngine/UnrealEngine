@@ -31,6 +31,7 @@ LandscapeRender.cpp: New terrain rendering
 #include "LandscapeLight.h"
 #include "Algo/Find.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureStreamingTypes.h"
 #include "LandscapeInfo.h"
 #include "LandscapeDataAccess.h"
 #include "DrawDebugHelpers.h"
@@ -259,6 +260,57 @@ static FAutoConsoleVariableRef CVarLandscapePSOPrecacheMeshProxyCreationStrategy
 	TEXT(" 1 : Delay proxy creation when PSOs are still compiling (default)\n")
 	TEXT(" 2 : Use fallback material when PSOs are still compiling"),
 	ECVF_ReadOnly);
+
+static int32 GLandscapeDeriveTexelFactorFromLODHeightmap = 0;
+static FAutoConsoleVariableRef CVarLandscapeDeriveTexelFactorFromLODHeightmap(
+	TEXT("landscape.DeriveTexelFactorFromLOD.Heightmap"),
+	GLandscapeDeriveTexelFactorFromLODHeightmap,
+	TEXT("Derive the streaming texel factor of landscape heightmaps from the component's LOD settings instead of its texel density:\n")
+	TEXT("each mip is streamed out where a reference camera (80 degree horizontal FOV, system resolution) stops rendering the matching LOD (mip N <-> LOD N).\n")
+	TEXT("One texel factor per texture (max over the mips): exact for the dominant mip, the other mips are kept past their LOD transition. LODDistribution < 2:\n")
+	TEXT("mip 0 dominates. LODDistribution > 2: the last transition mip dominates and mip 0 is kept up to (LODDistribution / 2)^(LastLOD - 1) times further.\n")
+	TEXT("Memory / quality trade-off: only the vertex displacement follows the LOD. The pixel shader samples the normals (heightmap BA channels) with\n")
+	TEXT("hardware mip selection, so past the LOD transition they come from a coarser mip than texel density would keep (softer lighting at mid distance).\n")
+	TEXT(" 0: off, texel density (default)\n")
+	TEXT(" 1: on\n")
+	TEXT(" 2: on, plus a per-mip height error bound (landscape.DeriveTexelFactorFromLOD.Heightmap.MaxHeightErrorPixels, MipToMipMaxDeltas)\n")
+	TEXT("    (only lowers the texel factor when it bounds the dominant mip; only bounds the displacement: flat components with visible normal detail lose it earlier)\n")
+	TEXT("Applied when components register their streaming data (i.e. the next map load)."),
+	ECVF_Default);
+
+static bool GLandscapeDeriveTexelFactorFromLODWeightmap = false;
+static FAutoConsoleVariableRef CVarLandscapeDeriveTexelFactorFromLODWeightmap(
+	TEXT("landscape.DeriveTexelFactorFromLOD.Weightmap"),
+	GLandscapeDeriveTexelFactorFromLODWeightmap,
+	TEXT("Derive the streaming texel factor of landscape weightmaps from the component's LOD settings instead of its texel density:\n")
+	TEXT("each mip is streamed out where a reference camera (80 degree horizontal FOV, system resolution) stops rendering the matching LOD (mip N <-> LOD N).\n")
+	TEXT("Same single texel factor per texture as landscape.DeriveTexelFactorFromLOD.Heightmap (exact for the dominant mip only).\n")
+	TEXT("Memory / quality trade-off: weightmaps are not sampled by LOD. Layer blending (and the visibility layer) uses hardware mip selection, so past\n")
+	TEXT("the LOD transition it comes from a coarser mip than texel density would keep (softer layer transitions and holes at mid distance).\n")
+	TEXT("Applied when components register their streaming data (i.e. the next map load)."),
+	ECVF_Default);
+
+static float GLandscapeDeriveTexelFactorFromLODDistanceMultiplier = 1.0f;
+static FAutoConsoleVariableRef CVarLandscapeDeriveTexelFactorFromLODDistanceMultiplier(
+	TEXT("landscape.DeriveTexelFactorFromLOD.DistanceMultiplier"),
+	GLandscapeDeriveTexelFactorFromLODDistanceMultiplier,
+	TEXT("With landscape.DeriveTexelFactorFromLOD.Heightmap/Weightmap, multiplier on the distance at which each mip is streamed out, relative to the\n")
+	TEXT("distance where the reference camera stops rendering the matching LOD:\n")
+	TEXT(" < 1: streamed out slightly before the LOD transition (saves memory, the LOD can be clamped to the resident mip in that band)\n")
+	TEXT(" 1: at the LOD transition\n")
+	TEXT(" > 1: requested earlier and kept longer (absorbs the streaming latency, costs memory)\n")
+	TEXT("Combined with the landscape proxy's StreamingDistanceMultiplier."),
+	ECVF_Default);
+
+static float GLandscapeDeriveTexelFactorFromLODHeightmapMaxHeightErrorPixels = 1.0f;
+static FAutoConsoleVariableRef CVarLandscapeDeriveTexelFactorFromLODHeightmapMaxHeightErrorPixels(
+	TEXT("landscape.DeriveTexelFactorFromLOD.Heightmap.MaxHeightErrorPixels"),
+	GLandscapeDeriveTexelFactorFromLODHeightmapMaxHeightErrorPixels,
+	TEXT("With landscape.DeriveTexelFactorFromLOD.Heightmap=2: bounds the distance at which each heightmap mip is needed to where dropping it (the vertex\n")
+	TEXT("factory then samples the next mip) moves the geometry by less than this many pixels for the reference camera, using the component's MipToMipMaxDeltas.\n")
+	TEXT("The texel factor stays the max over the mips, so the bound only has an effect on the dominant mip (mip 0 when LODDistribution < 2).\n")
+	TEXT("Never streams a mip out later than the LOD settings do. Only considers the displacement, not the normals. <= 0 disables the bound."),
+	ECVF_Default);
 
 #if WITH_EDITOR
 extern TAutoConsoleVariable<int32> CVarLandscapeShowDirty;
@@ -1392,6 +1444,40 @@ FLandscapeRenderSystem* FLandscapeSceneViewExtension::GetLandscapeRenderSystem(c
 ULandscapeEditResourcesSubsystem* FLandscapeComponentSceneProxy::LandscapeEditResourcesSubsystem = nullptr;
 #endif // WITH_EDITOR
 
+/** LOD settings of a landscape proxy (scalability, distribution scales and debug overrides applied). */
+static void GetLandscapeLODSettings(const ALandscapeProxy* Proxy, float& OutLOD0ScreenSize, float& OutLOD0Distribution, float& OutLODDistribution)
+{
+	if (Proxy->bUseScalableLODSettings)
+	{
+		const int32 LandscapeQuality = Scalability::GetQualityLevels().LandscapeQuality;
+
+		OutLOD0ScreenSize = Proxy->ScalableLOD0ScreenSize.GetValue(LandscapeQuality);
+		OutLOD0Distribution = Proxy->ScalableLOD0DistributionSetting.GetValue(LandscapeQuality);
+		OutLODDistribution = Proxy->ScalableLODDistributionSetting.GetValue(LandscapeQuality);
+	}
+	else
+	{
+		OutLOD0ScreenSize = Proxy->LOD0ScreenSize;
+		OutLOD0Distribution = Proxy->LOD0DistributionSetting * GLandscapeLOD0DistributionScale;
+		OutLODDistribution = Proxy->LODDistributionSetting * GLandscapeLODDistributionScale;
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (GLandscapeLOD0ScreenSizeOverride > 0.0)
+	{
+		OutLOD0ScreenSize = GLandscapeLOD0ScreenSizeOverride;
+	}
+	if (GLandscapeLOD0DistributionOverride > 0.0)
+	{
+		OutLOD0Distribution = GLandscapeLOD0DistributionOverride;
+	}
+	if (GLandscapeLODDistributionOverride > 0.0)
+	{
+		OutLODDistribution = GLandscapeLODDistributionOverride;
+	}
+#endif // !UE_BUILD_SHIPPING
+}
+
 FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent* InComponent)
 	: FPrimitiveSceneProxy(InComponent, NAME_LandscapeResourceNameForDebugging)
 	, FLandscapeSectionInfo(InComponent->GetWorld(), InComponent->GetLandscapeProxy()->GetLandscapeGuid(), InComponent->GetSectionBase() / InComponent->ComponentSizeQuads, InComponent->GetLandscapeProxy()->LODGroupKey, InComponent->GetLandscapeProxy()->ComputeLandscapeKey())
@@ -1499,38 +1585,13 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	float LOD0ScreenSize;
 	float LOD0Distribution;
 	float LODDistribution;
+	GetLandscapeLODSettings(Proxy, LOD0ScreenSize, LOD0Distribution, LODDistribution);
+
 	VirtualShadowMapConstantDepthBias = Proxy->NonNaniteVirtualShadowMapConstantDepthBias;
 	VirtualShadowMapInvalidationHeightErrorThreshold = Proxy->NonNaniteVirtualShadowMapInvalidationHeightErrorThreshold;
 	float NonNaniteVirtualShadowMapInvalidationScreenSizeLimit = Proxy->NonNaniteVirtualShadowMapInvalidationScreenSizeLimit;
-	
-	if (Proxy->bUseScalableLODSettings)
-	{
-		const int32 LandscapeQuality = Scalability::GetQualityLevels().LandscapeQuality;
-		
-		LOD0ScreenSize = Proxy->ScalableLOD0ScreenSize.GetValue(LandscapeQuality);
-		LOD0Distribution = Proxy->ScalableLOD0DistributionSetting.GetValue(LandscapeQuality);
-		LODDistribution = Proxy->ScalableLODDistributionSetting.GetValue(LandscapeQuality);		
-	}
-	else
-	{
-		LOD0ScreenSize = Proxy->LOD0ScreenSize;
-		LOD0Distribution = Proxy->LOD0DistributionSetting * GLandscapeLOD0DistributionScale;
-		LODDistribution = Proxy->LODDistributionSetting * GLandscapeLODDistributionScale;
-	}
 
 #if !UE_BUILD_SHIPPING
-	if (GLandscapeLOD0ScreenSizeOverride > 0.0)
-	{
-		LOD0ScreenSize = GLandscapeLOD0ScreenSizeOverride;
-	}
-	if (GLandscapeLOD0DistributionOverride > 0.0)
-	{
-		LOD0Distribution = GLandscapeLOD0DistributionOverride;
-	}
-	if (GLandscapeLODDistributionOverride > 0.0)
-	{
-		LODDistribution = GLandscapeLODDistributionOverride;
-	}
 	if (GLandscapeNonNaniteVirtualShadowMapConstantDepthBiasOverride > 0.0)
 	{
 		VirtualShadowMapConstantDepthBias = GLandscapeNonNaniteVirtualShadowMapConstantDepthBiasOverride;
@@ -4280,6 +4341,126 @@ bool ULandscapeMaterialInstanceConstant::HasOverridenBaseProperties() const
 
 //////////////////////////////////////////////////////////////////////////
 
+/**
+ * Modify the texel factor to make it correspond to the LOD distribution of the landscape component (mip N <-> LOD N):
+ * each mip is streamed out at the distance where a reference camera stops rendering the matching LOD (exact for the dominant mip, see the equations above the mip loop).
+ * Memory / quality trade-off: only the vertex displacement follows mip N <-> LOD N. Per-pixel samples (heightmap normals, weightmap layers) use
+ * hardware mip selection and get a coarser mip than texel density would keep past the LOD transition.
+ * Returns 0 when the component has no LOD transition (the caller then keeps the stock texel factor).
+ */
+static float ComputeLandscapeLODTexelFactor(const ULandscapeComponent* Component, const ALandscapeProxy* Proxy, const UTexture2D* Texture, float BoundsRadius, bool bAllowHeightError)
+{
+	float LOD0ScreenSize;
+	float LOD0Distribution;
+	float LODDistribution;
+	GetLandscapeLODSettings(Proxy, LOD0ScreenSize, LOD0Distribution, LODDistribution);
+
+	// Same as the scene proxy's LastLOD: its MinStreamedLOD adjustment never exceeds the component's max LOD, and ForcedLOD components keep the stock texel factor.
+	// Derived from the component and not from resident mips, which would make the texel factor depend on what is currently streamed in.
+	int32 LastLOD = FMath::CeilLogTwo(Component->SubsectionSizeQuads + 1) - 1;
+	if (Proxy->MaxLODLevel >= 0)
+	{
+		LastLOD = FMath::Min<int32>(LastLOD, Proxy->MaxLODLevel);
+	}
+
+	// ComputeLODFromScreenSize clamps to LastLOD: mip LastLOD has no transition, it is used at any distance
+	if (LastLOD <= 0)
+	{
+		return 0.f;	// no LOD transition: keep the stock texel factor
+	}
+
+	// Retrieve the boost factor applied by the streamer to the wanted size of terrain textures so that we can cancel it out when using this texel factor computation method.
+	const float StreamerBoost = GetTextureStreamingDefaultExtraBoost();
+
+	static const float ReferenceFOV = 80.0f;
+	const float HalfFOVRadians = FMath::DegreesToRadians(ReferenceFOV * 0.5f);
+	// Reference view = system resolution when the component registers. Snapshot: the LOD settings, resolution and MaxEffectiveScreenSize are read here.
+	// Dynamic streaming components (e.g. landscape layer texel factors above r.Streaming.MaxTextureUVDensity) are re-gathered with their render state,
+	// so the LOD CVar callbacks refresh them too; static ones keep the snapshot until the next map load. A smaller live view than the reference
+	// streams mips out earlier than the LOD transition (Switch handheld after docked registration: ~0.67x, same on-screen error with LODDistribution 1.5).
+	const float ReferenceViewWidth = GSystemResolution.ResX > 0 ? static_cast<float>(GSystemResolution.ResX) : 1280.f;
+	const float ReferenceViewHeight = GSystemResolution.ResY > 0 ? static_cast<float>(GSystemResolution.ResY) : 720.f;
+	// Streamer screen size: min(r.Streaming.MaxEffectiveScreenSize, view width) when the CVar is set (FRenderAssetStreamingMipCalcTask)
+	static const TConsoleVariableData<float>* CVarMaxEffectiveScreenSize = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Streaming.MaxEffectiveScreenSize"));
+	const float MaxEffectiveScreenSize = CVarMaxEffectiveScreenSize ? CVarMaxEffectiveScreenSize->GetValueOnAnyThread() : 0.f;
+	const float ReferenceStreamingScreenSize = MaxEffectiveScreenSize > 0.f ? FMath::Min(MaxEffectiveScreenSize, ReferenceViewWidth) : ReferenceViewWidth;
+	// Same as ComputeBoundsScreenRadiusSquared: max(0.5 * ProjMatrix[0][0], 0.5 * ProjMatrix[1][1]) with a horizontal FOV
+	const float ScreenMultiple = 0.5f * FMath::Max(1.f, ReferenceViewWidth / ReferenceViewHeight) / FMath::Tan(HalfFOVRadians);
+
+	// Height error bound: MipToMipMaxDeltas is empty when not computed (same test as ShouldInvalidateShadows).
+	const int32 NumRelevantMips = Component->GetNumRelevantMips();
+	const bool bUseHeightError = bAllowHeightError && GLandscapeDeriveTexelFactorFromLODHeightmapMaxHeightErrorPixels > 0.f && !Component->MipToMipMaxDeltas.IsEmpty();
+	check(!bUseHeightError || Component->MipToMipMaxDeltas.Num() == UE::Landscape::Private::ComputeMipToMipMaxDeltasCount(NumRelevantMips));
+	const float ComponentScaleZ = static_cast<float>(FMath::Abs(Component->GetComponentTransform().GetScale3D().Z));
+	const float MaxHeightErrorPixels = GLandscapeDeriveTexelFactorFromLODHeightmapMaxHeightErrorPixels;
+
+	const float LODDistributionScalar = FMath::Max(LODDistribution, 1.01f);
+	float MipScreenSize = LOD0ScreenSize / FMath::Max(LOD0Distribution, 1.01f);
+	float MipResolution = static_cast<float>(FMath::Max(Texture->GetSizeX(), Texture->GetSizeY()));
+	float MaxMipTexelFactor = 0.f;
+
+	// For each mip with a LOD transition (MipIndex < LastLOD), Distance = distance from the view to the component:
+	//
+	// MipScreenSize = screen size under which the LOD reaches MipIndex + 1, i.e. this mip is no longer sampled by the vertex factory (ComputeLODFromScreenSize):
+	//   MipScreenSize = LOD0ScreenSize / LOD0Distribution / LODDistribution^MipIndex
+	//
+	// 1) Landscape LOD: screen size = ScreenMultiple * BoundsRadius / Distance (ComputeBoundsScreenRadiusSquared), so the mip is used while
+	//      Distance < LODDistance = ScreenMultiple * BoundsRadius / MipScreenSize
+	// 2) Streamer: wanted size = TexelFactor * (ReferenceStreamingScreenSize / 2) * StreamerBoost / Distance, and the ceil in GetWantedMipsFromSize keeps
+	//    the mip while wanted size > MipResolution / 2, so the mip is kept while
+	//      Distance < StreamingDistance = TexelFactor * ReferenceStreamingScreenSize * StreamerBoost / MipResolution
+	//
+	// Equating StreamingDistance = LODDistance:
+	//   MipTexelFactor = LODDistance * MipResolution / (ReferenceStreamingScreenSize * StreamerBoost)
+	//
+	// Optional height error bound (heightmaps), MaxDelta = MipToMipMaxDeltas[MipIndex -> MipIndex + 1]:
+	//   dropping the mip moves the geometry by MaxDelta * ComponentScaleZ, i.e. MaxDelta * ComponentScaleZ * ReferenceViewWidth / (2 * Distance * tan(HalfFOVRadians)) pixels,
+	//   which is under MaxHeightErrorPixels while
+	//      Distance > HeightErrorDistance = MaxDelta * ComponentScaleZ * ReferenceViewWidth / (2 * tan(HalfFOVRadians) * MaxHeightErrorPixels)
+	//   Equating StreamingDistance = HeightErrorDistance:
+	//      HeightErrorTexelFactor = HeightErrorDistance * MipResolution / (ReferenceStreamingScreenSize * StreamerBoost)
+	//      MipTexelFactor = min(MipTexelFactor, HeightErrorTexelFactor)
+	//
+	// A single texel factor per texture: TexelFactor = DistanceMultiplier * StreamingDistanceMultiplier * max(MipTexelFactor).
+	// The max never streams a mip out before its LOD transition, but only the dominant mip is streamed out exactly there. For mip N:
+	//   StreamingDistance = max over the mips of (LODDistance * MipResolution) / MipResolution of mip N
+	// and MipTexelFactor grows by LODDistribution / 2 from one mip to the next:
+	//   LODDistribution < 2: mip 0 dominates, the coarser mips are kept longer
+	//   LODDistribution > 2: the last transition mip dominates, mip 0 is kept up to (LODDistribution / 2)^(LastLOD - 1) times further than its LOD transition
+	// The height error bound only lowers the texel factor when it bounds the dominant mip.
+	for (int32 MipIndex = 0; MipIndex < LastLOD && MipResolution >= 1.f; ++MipIndex)
+	{
+		// 1) Distance at which the LOD stops using this mip
+		const float LODDistance = ScreenMultiple * BoundsRadius / FMath::Max(MipScreenSize, UE_SMALL_NUMBER);
+
+		// 2) Texel factor for which the streamer drops this mip at LODDistance
+		float MipTexelFactor = LODDistance * MipResolution / (ReferenceStreamingScreenSize * StreamerBoost);
+
+		if (bUseHeightError && MipIndex < NumRelevantMips - 1)
+		{
+			const float MaxDelta = static_cast<float>(Component->MipToMipMaxDeltas[UE::Landscape::Private::ComputeMipToMipMaxDeltasIndex(MipIndex, MipIndex + 1, NumRelevantMips)]);
+
+			// Distance beyond which the geometry added by this mip is under MaxHeightErrorPixels on screen
+			const float HeightErrorDistance = MaxDelta * ComponentScaleZ * ReferenceViewWidth / (2.f * FMath::Tan(HalfFOVRadians) * MaxHeightErrorPixels);
+
+			// Texel factor for which the streamer drops this mip at HeightErrorDistance
+			const float HeightErrorTexelFactor = HeightErrorDistance * MipResolution / (ReferenceStreamingScreenSize * StreamerBoost);
+
+			MipTexelFactor = FMath::Min(MipTexelFactor, HeightErrorTexelFactor);
+		}
+
+		MaxMipTexelFactor = FMath::Max(MaxMipTexelFactor, MipTexelFactor);
+
+		// Next mip: half the resolution, used down to a smaller screen size
+		MipResolution *= 0.5f;
+		MipScreenSize /= LODDistributionScalar;
+	}
+
+	// Perfectly flat components have null deltas: keep the texel factor positive.
+	const float DistanceMultiplier = FMath::Max(GLandscapeDeriveTexelFactorFromLODDistanceMultiplier, 0.f) * FMath::Max(Proxy->StreamingDistanceMultiplier, 0.f);
+	return FMath::Max(DistanceMultiplier * MaxMipTexelFactor, 1.f);
+}
+
 void ULandscapeComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 	ALandscapeProxy* Proxy = Cast<ALandscapeProxy>(GetOuter());
@@ -4296,6 +4477,16 @@ void ULandscapeComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCont
 		LocalStreamingDistanceMultiplier = FMath::Max(0.0f, Proxy->StreamingDistanceMultiplier);
 		TexelFactor = static_cast<float>(0.75f * LocalStreamingDistanceMultiplier * ComponentSizeQuads * ScaleFactor);
 	}
+	// Texture mip N <-> component LOD N only holds when the texture size matches the component resolution: no heightmap sharing, and no top mips
+	// stripped at cook time (GetSizeX() is the cooked top mip size). Weightmaps can be shared between components (on different channels) but are
+	// component sized: the per-texture size check is what guarantees the mapping, for heightmaps and weightmaps alike.
+	const int32 ComponentResolution = (SubsectionSizeQuads + 1) * NumSubsections;
+	const bool bCanDeriveTexelFactorFromLOD = Proxy && !GIsEditor && ForcedLOD < 0;
+	const bool bDeriveHeightmapTexelFactorFromLOD = bCanDeriveTexelFactorFromLOD && GLandscapeDeriveTexelFactorFromLODHeightmap > 0
+		&& HeightmapTexture && ComponentResolution == HeightmapTexture->GetSizeX();
+	const bool bAllowHeightErrorForHeightmapTexelFactorFromLOD = bDeriveHeightmapTexelFactorFromLOD && GLandscapeDeriveTexelFactorFromLODHeightmap > 1;
+	const bool bDeriveWeightmapTexelFactorFromLOD = bCanDeriveTexelFactorFromLOD && GLandscapeDeriveTexelFactorFromLODWeightmap;
+	
 
 	ERHIFeatureLevel::Type FeatureLevel = LevelContext.GetFeatureLevel();
 	int32 MaterialInstanceCount = GetCurrentRuntimeMaterialInstanceCount();
@@ -4325,7 +4516,16 @@ void ULandscapeComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCont
 				StreamingTexture.TexelFactor = TexelFactor;
 				StreamingTexture.RenderAsset = Texture2D;
 
-				if (LandscapeMaterial)
+				const float WeightmapLODTexelFactor = bDeriveWeightmapTexelFactorFromLOD && StreamingTexture.TexelFactor > 0.f && Texture2D->LODGroup == TEXTUREGROUP_Terrain_Weightmap
+					&& Texture2D->GetSizeX() == ComponentResolution
+					? ComputeLandscapeLODTexelFactor(this, Proxy, Texture2D, static_cast<float>(BoundingSphere.W), /*bAllowHeightError*/ false)
+					: 0.f;
+
+				if (WeightmapLODTexelFactor > 0.f)
+				{
+					StreamingTexture.TexelFactor = WeightmapLODTexelFactor;
+				}
+				else if (LandscapeMaterial)
 				{
 					const float MaterialTexelFactor = LandscapeMaterial->GetLandscapeTexelFactor(Texture2D->GetFName());
 					StreamingTexture.TexelFactor *= MaterialTexelFactor;
@@ -4370,6 +4570,14 @@ void ULandscapeComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCont
 		StreamingHeightmap.Bounds = BoundingSphere;
 
 		float HeightmapTexelFactor = TexelFactor * (static_cast<float>(HeightmapTexture->GetSizeY()) / (ComponentSizeQuads + 1));
+		if (bDeriveHeightmapTexelFactorFromLOD && HeightmapTexelFactor > 0.f)
+		{
+			const float HeightmapLODTexelFactor = ComputeLandscapeLODTexelFactor(this, Proxy, HeightmapTexture, static_cast<float>(BoundingSphere.W), bAllowHeightErrorForHeightmapTexelFactorFromLOD);
+			if (HeightmapLODTexelFactor > 0.f)
+			{
+				HeightmapTexelFactor = HeightmapLODTexelFactor;
+			}
+		}
 		StreamingHeightmap.TexelFactor = ForcedLOD >= 0 ? -(1 << (13 - ForcedLOD)) : HeightmapTexelFactor; // Minus Value indicate forced resolution (Mip 13 for 8k texture)
 		StreamingHeightmap.RenderAsset = HeightmapTexture;
 	}

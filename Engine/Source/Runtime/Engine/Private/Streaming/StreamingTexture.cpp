@@ -3,6 +3,7 @@
 #include "Streaming/StreamingTexture.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "Streaming/StreamingManagerTexture.h"
+#include "Engine/TextureStreamingTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -311,6 +312,11 @@ float FStreamingRenderAsset::GetExtraBoost(TextureGroup	LODGroup, const FRenderA
 	{
 		return DistanceScale;
 	}
+}
+
+float GetTextureStreamingDefaultExtraBoost()
+{
+	return FStreamingRenderAsset::GetDefaultExtraBoost(CVarStreamingUseNewMetrics.GetValueOnAnyThread() != 0);
 }
 
 int32 FStreamingRenderAsset::GetWantedMipsFromSize(float Size, float InvMaxScreenSizeOverAllViews) const
