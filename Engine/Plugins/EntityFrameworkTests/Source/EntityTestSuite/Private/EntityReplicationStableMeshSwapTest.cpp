@@ -4,6 +4,7 @@
 #include "Entity.h"
 #include "EntityReplicationTestClasses.h"
 #include "EntityTestUtils.h"
+#include "ReplicationEntityComponent.h"
 #include "MeshEntityComponent.h"
 #include "SceneGraphPhysicsTests.h"
 #include "SimulationEntity.h"
