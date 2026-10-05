@@ -26,6 +26,7 @@
 #include "HeadlessValidate.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "HttpModule.h"
 
 #include "Parameters/SubmitToolParameters.h"
@@ -142,6 +143,11 @@ void FSlateUI::Build(FSubmitToolUserPrefs* UserPrefs, TSharedPtr<FSubmitToolOutp
 	{
 		Tab->GetParentWindow()->Maximize();
 	}
+
+#if PLATFORM_MAC
+	// Otherwise, launches from P4V leave the window behind it.
+	FMacPlatformApplicationMisc::ActivateApplication();
+#endif
 }
 
 static TSharedRef<ITelemetryService> CreateTelemetryService(const FTelemetryParameters& InParams, const FString& InStreamName)
