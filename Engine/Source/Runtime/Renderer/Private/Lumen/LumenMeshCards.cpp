@@ -664,6 +664,13 @@ void FLumenSceneData::RemovePrimitiveGroupCullingInfo(FLumenPrimitiveGroup& Prim
 			{
 				check(PrimitiveGroup.PrimitiveInstanceIndex >= 0);
 				check(PrimitiveGroup.InstanceCullingInfoIndex == PrimitiveCullingInfo.InstanceCullingInfoOffset + PrimitiveGroup.PrimitiveInstanceIndex);
+			#if DO_CHECK
+				for (int32 Index = 0; Index < (int32)PrimitiveCullingInfo.NumInstances; ++Index)
+				{
+					checkf(InstanceCullingInfos.IsAllocated(PrimitiveCullingInfo.InstanceCullingInfoOffset + Index), TEXT("Index=%d Offset=%d Instances=%d Num=%d"),
+						Index, PrimitiveCullingInfo.InstanceCullingInfoOffset, PrimitiveCullingInfo.NumInstances, InstanceCullingInfos.Num());
+				}
+			#endif
 				InstanceCullingInfos.RemoveSpan(PrimitiveCullingInfo.InstanceCullingInfoOffset, PrimitiveCullingInfo.NumInstances);
 			}
 
