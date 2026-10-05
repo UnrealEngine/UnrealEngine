@@ -2,6 +2,7 @@
 
 #include "ASDToolCommands.h"
 #include "ASDToolUtil.h"
+#include "ASDD3D12Utils.h"
 
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -13,20 +14,6 @@
 #include "Misc/EngineVersion.h"
 
 #include "Compression/OodleDataCompression.h"
-
-
-// COM and D3D12 headers for shader cache registration
-#include "Windows/AllowWindowsPlatformTypes.h"
-THIRD_PARTY_INCLUDES_START
-#include <initguid.h>
-#include <combaseapi.h>
-#include <d3d12.h>
-#include <dxgi.h>
-#include <d3dshadercacheregistration.h>
-THIRD_PARTY_INCLUDES_END
-#include "Windows/HideWindowsPlatformTypes.h"
-
-
 
 namespace ASDTool
 {

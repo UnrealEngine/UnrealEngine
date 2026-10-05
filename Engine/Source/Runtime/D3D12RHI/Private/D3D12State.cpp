@@ -7,6 +7,7 @@
 #include "D3D12State.h"
 #include "D3D12RHIPrivate.h"
 #include "RHIUtilities.h"
+#include "D3D12ShaderUtils.h"
 
 // MSFT: Need to make sure sampler state is thread safe
 // Cache of Sampler States; we store pointers to both as we don't want the TMap to be artificially
@@ -343,21 +344,22 @@ FD3D12SamplerState* FD3D12Device::CreateSampler(const FSamplerStateInitializerRH
 	}
 }
 
+void TranslateRasterizerState(const FRasterizerStateInitializerRHI& Initializer, D3D12_RASTERIZER_DESC& OutDesc)
+{
+	FMemory::Memzero(&OutDesc, sizeof(D3D12_RASTERIZER_DESC));
+	OutDesc.CullMode              = TranslateCullMode(Initializer.CullMode);
+	OutDesc.FillMode              = TranslateFillMode(Initializer.FillMode);
+	OutDesc.SlopeScaledDepthBias  = Initializer.SlopeScaleDepthBias;
+	OutDesc.FrontCounterClockwise = true;
+	OutDesc.DepthBias             = FMath::FloorToInt(Initializer.DepthBias * (float)(1 << 24));
+	OutDesc.DepthClipEnable       = Initializer.DepthClipMode == ERasterizerDepthClipMode::DepthClip;
+	OutDesc.MultisampleEnable     = Initializer.bAllowMSAA;
+}
+
 FRasterizerStateRHIRef FD3D12DynamicRHI::RHICreateRasterizerState(const FRasterizerStateInitializerRHI& Initializer)
 {
 	FD3D12RasterizerState* RasterizerState = new FD3D12RasterizerState;
-
-	D3D12_RASTERIZER_DESC& RasterizerDesc = RasterizerState->Desc;
-	FMemory::Memzero(&RasterizerDesc, sizeof(D3D12_RASTERIZER_DESC));
-
-	RasterizerDesc.CullMode = TranslateCullMode(Initializer.CullMode);
-	RasterizerDesc.FillMode = TranslateFillMode(Initializer.FillMode);
-	RasterizerDesc.SlopeScaledDepthBias = Initializer.SlopeScaleDepthBias;
-	RasterizerDesc.FrontCounterClockwise = true;
-	RasterizerDesc.DepthBias = FMath::FloorToInt(Initializer.DepthBias * (float)(1 << 24));
-	RasterizerDesc.DepthClipEnable = Initializer.DepthClipMode == ERasterizerDepthClipMode::DepthClip;
-	RasterizerDesc.MultisampleEnable = Initializer.bAllowMSAA;
-
+	TranslateRasterizerState(Initializer, RasterizerState->Desc);
 	return RasterizerState;
 }
 
@@ -372,37 +374,46 @@ bool FD3D12RasterizerState::GetInitializer(struct FRasterizerStateInitializerRHI
 	return true;
 }
 
+void TranslateDepthStencilState(const FDepthStencilStateInitializerRHI& Initializer, bool bDepthBounds, D3D12_DEPTH_STENCIL_DESC1& OutDesc)
+{
+	FMemory::Memzero(&OutDesc, sizeof(D3D12_DEPTH_STENCIL_DESC1));
+
+	// depth part
+	OutDesc.DepthEnable    = Initializer.DepthTest != CF_Always || Initializer.bEnableDepthWrite;
+	OutDesc.DepthWriteMask = Initializer.bEnableDepthWrite ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+	OutDesc.DepthFunc      = TranslateCompareFunction(Initializer.DepthTest);
+
+	// stencil part
+	OutDesc.StencilEnable    = Initializer.bEnableFrontFaceStencil || Initializer.bEnableBackFaceStencil;
+	OutDesc.StencilReadMask  = Initializer.StencilReadMask;
+	OutDesc.StencilWriteMask = Initializer.StencilWriteMask;
+	OutDesc.FrontFace.StencilFunc        = TranslateCompareFunction(Initializer.FrontFaceStencilTest);
+	OutDesc.FrontFace.StencilFailOp      = TranslateStencilOp(Initializer.FrontFaceStencilFailStencilOp);
+	OutDesc.FrontFace.StencilDepthFailOp = TranslateStencilOp(Initializer.FrontFaceDepthFailStencilOp);
+	OutDesc.FrontFace.StencilPassOp      = TranslateStencilOp(Initializer.FrontFacePassStencilOp);
+	if (Initializer.bEnableBackFaceStencil)
+	{
+		OutDesc.BackFace.StencilFunc        = TranslateCompareFunction(Initializer.BackFaceStencilTest);
+		OutDesc.BackFace.StencilFailOp      = TranslateStencilOp(Initializer.BackFaceStencilFailStencilOp);
+		OutDesc.BackFace.StencilDepthFailOp = TranslateStencilOp(Initializer.BackFaceDepthFailStencilOp);
+		OutDesc.BackFace.StencilPassOp      = TranslateStencilOp(Initializer.BackFacePassStencilOp);
+	}
+	else
+	{
+		OutDesc.BackFace = OutDesc.FrontFace;
+	}
+
+	OutDesc.DepthBoundsTestEnable = bDepthBounds;
+}
+
 FDepthStencilStateRHIRef FD3D12DynamicRHI::RHICreateDepthStencilState(const FDepthStencilStateInitializerRHI& Initializer)
 {
 	FD3D12DepthStencilState* DepthStencilState = new FD3D12DepthStencilState;
 
-	D3D12_DEPTH_STENCIL_DESC1 &DepthStencilDesc = DepthStencilState->Desc;
-	FMemory::Memzero(&DepthStencilDesc, sizeof(D3D12_DEPTH_STENCIL_DESC1));
-
-	// depth part
-	DepthStencilDesc.DepthEnable = Initializer.DepthTest != CF_Always || Initializer.bEnableDepthWrite;
-	DepthStencilDesc.DepthWriteMask = Initializer.bEnableDepthWrite ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-	DepthStencilDesc.DepthFunc = TranslateCompareFunction(Initializer.DepthTest);
-
-	// stencil part
-	DepthStencilDesc.StencilEnable = Initializer.bEnableFrontFaceStencil || Initializer.bEnableBackFaceStencil;
-	DepthStencilDesc.StencilReadMask = Initializer.StencilReadMask;
-	DepthStencilDesc.StencilWriteMask = Initializer.StencilWriteMask;
-	DepthStencilDesc.FrontFace.StencilFunc = TranslateCompareFunction(Initializer.FrontFaceStencilTest);
-	DepthStencilDesc.FrontFace.StencilFailOp = TranslateStencilOp(Initializer.FrontFaceStencilFailStencilOp);
-	DepthStencilDesc.FrontFace.StencilDepthFailOp = TranslateStencilOp(Initializer.FrontFaceDepthFailStencilOp);
-	DepthStencilDesc.FrontFace.StencilPassOp = TranslateStencilOp(Initializer.FrontFacePassStencilOp);
-	if (Initializer.bEnableBackFaceStencil)
-	{
-		DepthStencilDesc.BackFace.StencilFunc = TranslateCompareFunction(Initializer.BackFaceStencilTest);
-		DepthStencilDesc.BackFace.StencilFailOp = TranslateStencilOp(Initializer.BackFaceStencilFailStencilOp);
-		DepthStencilDesc.BackFace.StencilDepthFailOp = TranslateStencilOp(Initializer.BackFaceDepthFailStencilOp);
-		DepthStencilDesc.BackFace.StencilPassOp = TranslateStencilOp(Initializer.BackFacePassStencilOp);
-	}
-	else
-	{
-		DepthStencilDesc.BackFace = DepthStencilDesc.FrontFace;
-	}
+	// TODO: Keep DBT enabled if available, until it's added as part of a member to the Initializer's DepthStencilState.
+	// bDepthBounds is on FGraphicsPipelineStateInitializer, not FDepthStencilStateInitializerRHI, so we pass false here.
+	// The PSO creation path (GetLowLevelGraphicsPipelineStateDesc) sets DepthBoundsTestEnable separately via GSupportsDepthBoundsTest.
+	TranslateDepthStencilState(Initializer, false, DepthStencilState->Desc);
 
 	const bool bStencilOpIsKeep =
 		Initializer.FrontFaceStencilFailStencilOp == SO_Keep
@@ -442,36 +453,47 @@ bool FD3D12DepthStencilState::GetInitializer(struct FDepthStencilStateInitialize
 	return true;
 }
 
+void TranslateBlendState(const FBlendStateInitializerRHI& Initializer, uint32 NumActiveRTs, D3D12_BLEND_DESC& OutDesc)
+{
+	FMemory::Memzero(&OutDesc, sizeof(D3D12_BLEND_DESC));
+	OutDesc.AlphaToCoverageEnable  = Initializer.bUseAlphaToCoverage;
+	OutDesc.IndependentBlendEnable = Initializer.bUseIndependentRenderTargetBlendStates;
+
+	static_assert(MaxSimultaneousRenderTargets <= D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT, "Too many MRTs.");
+	for (uint32 RTIdx = 0; RTIdx < MaxSimultaneousRenderTargets; ++RTIdx)
+	{
+		// Zero out blend state for slots beyond active RT count to avoid driver hash collisions
+		if (RTIdx >= NumActiveRTs)
+		{
+			OutDesc.RenderTarget[RTIdx] = D3D12_RENDER_TARGET_BLEND_DESC{};
+			continue;
+		}
+
+		const FBlendStateInitializerRHI::FRenderTarget& Src = Initializer.RenderTargets[RTIdx];
+		D3D12_RENDER_TARGET_BLEND_DESC& Dst = OutDesc.RenderTarget[RTIdx];
+		Dst.BlendEnable =
+			Src.ColorBlendOp != BO_Add || Src.ColorDestBlend != BF_Zero || Src.ColorSrcBlend != BF_One ||
+			Src.AlphaBlendOp != BO_Add || Src.AlphaDestBlend != BF_Zero || Src.AlphaSrcBlend != BF_One;
+		Dst.BlendOp        = TranslateBlendOp(Src.ColorBlendOp);
+		Dst.SrcBlend       = TranslateBlendFactor(Src.ColorSrcBlend);
+		Dst.DestBlend      = TranslateBlendFactor(Src.ColorDestBlend);
+		Dst.BlendOpAlpha   = TranslateBlendOp(Src.AlphaBlendOp);
+		Dst.SrcBlendAlpha  = TranslateBlendFactor(Src.AlphaSrcBlend);
+		Dst.DestBlendAlpha = TranslateBlendFactor(Src.AlphaDestBlend);
+		Dst.RenderTargetWriteMask =
+			((Src.ColorWriteMask & CW_RED)   ? D3D12_COLOR_WRITE_ENABLE_RED   : 0u) |
+			((Src.ColorWriteMask & CW_GREEN)  ? D3D12_COLOR_WRITE_ENABLE_GREEN : 0u) |
+			((Src.ColorWriteMask & CW_BLUE)   ? D3D12_COLOR_WRITE_ENABLE_BLUE  : 0u) |
+			((Src.ColorWriteMask & CW_ALPHA)  ? D3D12_COLOR_WRITE_ENABLE_ALPHA : 0u);
+	}
+}
+
 FBlendStateRHIRef FD3D12DynamicRHI::RHICreateBlendState(const FBlendStateInitializerRHI& Initializer)
 {
 	FD3D12BlendState* BlendState = new FD3D12BlendState;
-	D3D12_BLEND_DESC &BlendDesc = BlendState->Desc;
-	FMemory::Memzero(&BlendDesc, sizeof(D3D12_BLEND_DESC));
-
-	BlendDesc.AlphaToCoverageEnable = Initializer.bUseAlphaToCoverage;
-	BlendDesc.IndependentBlendEnable = Initializer.bUseIndependentRenderTargetBlendStates;
-
-	static_assert(MaxSimultaneousRenderTargets <= D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT, "Too many MRTs.");
-	for (uint32 RenderTargetIndex = 0; RenderTargetIndex < MaxSimultaneousRenderTargets; ++RenderTargetIndex)
-	{
-		const FBlendStateInitializerRHI::FRenderTarget& RenderTargetInitializer = Initializer.RenderTargets[RenderTargetIndex];
-		D3D12_RENDER_TARGET_BLEND_DESC& RenderTarget = BlendDesc.RenderTarget[RenderTargetIndex];
-		RenderTarget.BlendEnable =
-			RenderTargetInitializer.ColorBlendOp != BO_Add || RenderTargetInitializer.ColorDestBlend != BF_Zero || RenderTargetInitializer.ColorSrcBlend != BF_One ||
-			RenderTargetInitializer.AlphaBlendOp != BO_Add || RenderTargetInitializer.AlphaDestBlend != BF_Zero || RenderTargetInitializer.AlphaSrcBlend != BF_One;
-		RenderTarget.BlendOp = TranslateBlendOp(RenderTargetInitializer.ColorBlendOp);
-		RenderTarget.SrcBlend = TranslateBlendFactor(RenderTargetInitializer.ColorSrcBlend);
-		RenderTarget.DestBlend = TranslateBlendFactor(RenderTargetInitializer.ColorDestBlend);
-		RenderTarget.BlendOpAlpha = TranslateBlendOp(RenderTargetInitializer.AlphaBlendOp);
-		RenderTarget.SrcBlendAlpha = TranslateBlendFactor(RenderTargetInitializer.AlphaSrcBlend);
-		RenderTarget.DestBlendAlpha = TranslateBlendFactor(RenderTargetInitializer.AlphaDestBlend);
-		RenderTarget.RenderTargetWriteMask =
-			((RenderTargetInitializer.ColorWriteMask & CW_RED) ? D3D12_COLOR_WRITE_ENABLE_RED : 0)
-			| ((RenderTargetInitializer.ColorWriteMask & CW_GREEN) ? D3D12_COLOR_WRITE_ENABLE_GREEN : 0)
-			| ((RenderTargetInitializer.ColorWriteMask & CW_BLUE) ? D3D12_COLOR_WRITE_ENABLE_BLUE : 0)
-			| ((RenderTargetInitializer.ColorWriteMask & CW_ALPHA) ? D3D12_COLOR_WRITE_ENABLE_ALPHA : 0);
-	}
-
+	// Pass MaxSimultaneousRenderTargets -- RHICreateBlendState doesn't know the active RT count,
+	// so no zeroing beyond active slots happens here (same behaviour as before).
+	TranslateBlendState(Initializer, MaxSimultaneousRenderTargets, BlendState->Desc);
 	return BlendState;
 }
 
@@ -831,4 +853,97 @@ void FD3D12SamplerState::FreeDescriptor()
 FD3D12SamplerState::~FD3D12SamplerState()
 {
 	FreeDescriptor();
+}
+
+void InitializeD3D12PixelFormats(bool bUseD24)
+{
+	GPixelFormats[PF_Unknown          ].PlatformFormat = DXGI_FORMAT_UNKNOWN;
+	GPixelFormats[PF_A32B32G32R32F    ].PlatformFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
+	GPixelFormats[PF_B8G8R8A8         ].PlatformFormat = DXGI_FORMAT_B8G8R8A8_TYPELESS;
+	GPixelFormats[PF_G8               ].PlatformFormat = DXGI_FORMAT_R8_UNORM;
+	GPixelFormats[PF_G16              ].PlatformFormat = DXGI_FORMAT_R16_UNORM;
+	GPixelFormats[PF_DXT1             ].PlatformFormat = DXGI_FORMAT_BC1_TYPELESS;
+	GPixelFormats[PF_DXT3             ].PlatformFormat = DXGI_FORMAT_BC2_TYPELESS;
+	GPixelFormats[PF_DXT5             ].PlatformFormat = DXGI_FORMAT_BC3_TYPELESS;
+	GPixelFormats[PF_BC4              ].PlatformFormat = DXGI_FORMAT_BC4_UNORM;
+	GPixelFormats[PF_UYVY             ].PlatformFormat = DXGI_FORMAT_UNKNOWN;
+	if (bUseD24)
+	{
+		GPixelFormats[PF_DepthStencil].PlatformFormat           = DXGI_FORMAT_R24G8_TYPELESS;
+		GPixelFormats[PF_DepthStencil].BlockBytes               = 4;
+		GPixelFormats[PF_DepthStencil].Supported                = true;
+		GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil = true;
+		GPixelFormats[PF_X24_G8].PlatformFormat                 = DXGI_FORMAT_X24_TYPELESS_G8_UINT;
+		GPixelFormats[PF_X24_G8].BlockBytes                     = 4;
+		GPixelFormats[PF_X24_G8].Supported                      = true;
+	}
+	else
+	{
+		GPixelFormats[PF_DepthStencil].PlatformFormat           = DXGI_FORMAT_R32G8X24_TYPELESS;
+		GPixelFormats[PF_DepthStencil].BlockBytes               = 5;
+		GPixelFormats[PF_DepthStencil].Supported                = true;
+		GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil = false;
+		GPixelFormats[PF_X24_G8].PlatformFormat                 = DXGI_FORMAT_X32_TYPELESS_G8X24_UINT;
+		GPixelFormats[PF_X24_G8].BlockBytes                     = 5;
+		GPixelFormats[PF_X24_G8].Supported                      = true;
+	}
+	GPixelFormats[PF_ShadowDepth      ].PlatformFormat = DXGI_FORMAT_R16_TYPELESS;
+	GPixelFormats[PF_ShadowDepth      ].BlockBytes     = 2;
+	GPixelFormats[PF_ShadowDepth      ].Supported      = true;
+	GPixelFormats[PF_R32_FLOAT        ].PlatformFormat = DXGI_FORMAT_R32_FLOAT;
+	GPixelFormats[PF_G16R16           ].PlatformFormat = DXGI_FORMAT_R16G16_UNORM;
+	GPixelFormats[PF_G16R16F          ].PlatformFormat = DXGI_FORMAT_R16G16_FLOAT;
+	GPixelFormats[PF_G16R16F_FILTER   ].PlatformFormat = DXGI_FORMAT_R16G16_FLOAT;
+	GPixelFormats[PF_G32R32F          ].PlatformFormat = DXGI_FORMAT_R32G32_FLOAT;
+	GPixelFormats[PF_A2B10G10R10      ].PlatformFormat = DXGI_FORMAT_R10G10B10A2_UNORM;
+	GPixelFormats[PF_A16B16G16R16     ].PlatformFormat = DXGI_FORMAT_R16G16B16A16_UNORM;
+	GPixelFormats[PF_D24              ].PlatformFormat = DXGI_FORMAT_R24G8_TYPELESS;
+	GPixelFormats[PF_R16F             ].PlatformFormat = DXGI_FORMAT_R16_FLOAT;
+	GPixelFormats[PF_R16F_FILTER      ].PlatformFormat = DXGI_FORMAT_R16_FLOAT;
+	GPixelFormats[PF_FloatRGB         ].PlatformFormat = DXGI_FORMAT_R11G11B10_FLOAT;
+	GPixelFormats[PF_FloatRGB         ].BlockBytes     = 4;
+	GPixelFormats[PF_FloatRGBA        ].PlatformFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+	GPixelFormats[PF_FloatRGBA        ].BlockBytes     = 8;
+	GPixelFormats[PF_FloatR11G11B10   ].PlatformFormat = DXGI_FORMAT_R11G11B10_FLOAT;
+	GPixelFormats[PF_FloatR11G11B10   ].Supported      = true;
+	GPixelFormats[PF_FloatR11G11B10   ].BlockBytes     = 4;
+	GPixelFormats[PF_V8U8             ].PlatformFormat = DXGI_FORMAT_R8G8_SNORM;
+	GPixelFormats[PF_BC5              ].PlatformFormat = DXGI_FORMAT_BC5_UNORM;
+	GPixelFormats[PF_A1               ].PlatformFormat = DXGI_FORMAT_R1_UNORM;
+	GPixelFormats[PF_A8               ].PlatformFormat = DXGI_FORMAT_A8_UNORM;
+	GPixelFormats[PF_R32_UINT         ].PlatformFormat = DXGI_FORMAT_R32_UINT;
+	GPixelFormats[PF_R32_SINT         ].PlatformFormat = DXGI_FORMAT_R32_SINT;
+	GPixelFormats[PF_R16_UINT         ].PlatformFormat = DXGI_FORMAT_R16_UINT;
+	GPixelFormats[PF_R16_SINT         ].PlatformFormat = DXGI_FORMAT_R16_SINT;
+	GPixelFormats[PF_R16G16B16A16_UINT].PlatformFormat = DXGI_FORMAT_R16G16B16A16_UINT;
+	GPixelFormats[PF_R16G16B16A16_SINT].PlatformFormat = DXGI_FORMAT_R16G16B16A16_SINT;
+	GPixelFormats[PF_R5G6B5_UNORM     ].PlatformFormat = DXGI_FORMAT_B5G6R5_UNORM;
+	GPixelFormats[PF_R5G6B5_UNORM     ].Supported      = true;
+	GPixelFormats[PF_B5G5R5A1_UNORM   ].PlatformFormat = DXGI_FORMAT_B5G5R5A1_UNORM;
+	GPixelFormats[PF_B5G5R5A1_UNORM   ].Supported      = true;
+	GPixelFormats[PF_R8G8B8A8         ].PlatformFormat = DXGI_FORMAT_R8G8B8A8_TYPELESS;
+	GPixelFormats[PF_R8G8B8A8_UINT    ].PlatformFormat = DXGI_FORMAT_R8G8B8A8_UINT;
+	GPixelFormats[PF_R8G8B8A8_SNORM   ].PlatformFormat = DXGI_FORMAT_R8G8B8A8_SNORM;
+	GPixelFormats[PF_R8G8             ].PlatformFormat = DXGI_FORMAT_R8G8_UNORM;
+	GPixelFormats[PF_R32G32B32A32_UINT].PlatformFormat = DXGI_FORMAT_R32G32B32A32_UINT;
+	GPixelFormats[PF_R16G16_UINT      ].PlatformFormat = DXGI_FORMAT_R16G16_UINT;
+	GPixelFormats[PF_R16G16_SINT      ].PlatformFormat = DXGI_FORMAT_R16G16_SINT;
+	GPixelFormats[PF_R32G32_UINT      ].PlatformFormat = DXGI_FORMAT_R32G32_UINT;
+	GPixelFormats[PF_BC6H             ].PlatformFormat = DXGI_FORMAT_BC6H_UF16;
+	GPixelFormats[PF_BC7              ].PlatformFormat = DXGI_FORMAT_BC7_TYPELESS;
+	GPixelFormats[PF_R8_UINT          ].PlatformFormat = DXGI_FORMAT_R8_UINT;
+	GPixelFormats[PF_R8               ].PlatformFormat = DXGI_FORMAT_R8_UNORM;
+	GPixelFormats[PF_R16G16B16A16_UNORM].PlatformFormat = DXGI_FORMAT_R16G16B16A16_UNORM;
+	GPixelFormats[PF_R16G16B16A16_SNORM].PlatformFormat = DXGI_FORMAT_R16G16B16A16_SNORM;
+	GPixelFormats[PF_NV12             ].PlatformFormat  = DXGI_FORMAT_NV12;
+	GPixelFormats[PF_NV12             ].Supported       = true;
+	GPixelFormats[PF_G16R16_SNORM     ].PlatformFormat  = DXGI_FORMAT_R16G16_SNORM;
+	GPixelFormats[PF_R8G8_UINT        ].PlatformFormat  = DXGI_FORMAT_R8G8_UINT;
+	GPixelFormats[PF_R32G32B32_UINT   ].PlatformFormat  = DXGI_FORMAT_R32G32B32_UINT;
+	GPixelFormats[PF_R32G32B32_SINT   ].PlatformFormat  = DXGI_FORMAT_R32G32B32_SINT;
+	GPixelFormats[PF_R32G32B32F       ].PlatformFormat  = DXGI_FORMAT_R32G32B32_FLOAT;
+	GPixelFormats[PF_R8_SINT          ].PlatformFormat  = DXGI_FORMAT_R8_SINT;
+	GPixelFormats[PF_R9G9B9EXP5       ].PlatformFormat  = DXGI_FORMAT_R9G9B9E5_SHAREDEXP;
+	GPixelFormats[PF_P010             ].PlatformFormat  = DXGI_FORMAT_P010;
+	GPixelFormats[PF_P010             ].Supported       = true;
 }

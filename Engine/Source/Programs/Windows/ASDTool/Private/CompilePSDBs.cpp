@@ -7,22 +7,13 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 
-
-// initguid.h must be included before any D3D12 headers to instantiate GUIDs
-#include "Windows/AllowWindowsPlatformTypes.h"
-THIRD_PARTY_INCLUDES_START
-#include <initguid.h>
-#include <d3d12.h>
-#include <d3d12compiler.h>
-THIRD_PARTY_INCLUDES_END
-#include "Windows/HideWindowsPlatformTypes.h"
-
 #include "SODBFile.h"
 #include "ASDToolUtil.h"
+#include "ASDSqlUtils.h"
+#include "ASDD3D12Utils.h"
 
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
-
 
 namespace ASDTool
 {
@@ -547,62 +538,14 @@ static void CompileOnThread(
 		GroupKey.pKey    = Entry.Key.GetData();
 		GroupKey.KeySize = Entry.Key.Num();
 
-		// Build pipeline state stream with live pointers on the stack
-		D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = {};
-		struct { D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type; D3D12_SERIALIZED_ROOT_SIGNATURE_DESC Desc; } RootSigSubobject = {};
-		struct { D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type; D3D12_SHADER_BYTECODE Desc; }                CSSubobject       = {};
-		uint8 StreamBuffer[sizeof(RootSigSubobject) + sizeof(CSSubobject)];
-
-		// TODO: Graphics PSOs written via -DirectWrite have StreamData empty and StageDXBC populated.
-		// Building a graphics pipeline stream from per-stage DXBC (VS/PS/GS/MS/AS + root sig) is not
-		// yet implemented here. This will be addressed when graphics PSO compilation is productionized.
-		// For now, graphics entries from the direct SQLite path will be skipped (logged below).
-		if (Entry.bIsGraphics && Entry.StreamData.IsEmpty())
-		{
-			UE_LOGF(LogASDTool, Verbose, "  Skipping graphics entry -- direct-write compile path not yet implemented (key size: %d)", Entry.Key.Num());
-			++FailedCount;
-			continue;
-		}
-
-		if (Entry.StreamData.Num() > 0)
-		{
-			StreamDesc = Entry.GetDesc();
-		}
-		else if (Entry.StageDXBC[SF_Compute].Num() > 0)
-		{
-			uint8* WritePtr = StreamBuffer;
-
-			if (Entry.RootSigData.Num() > 0)
-			{
-				RootSigSubobject.Type                           = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SERIALIZED_ROOT_SIGNATURE;
-				RootSigSubobject.Desc.pSerializedBlob           = Entry.RootSigData.GetData();
-				RootSigSubobject.Desc.SerializedBlobSizeInBytes = Entry.RootSigData.Num();
-				FMemory::Memcpy(WritePtr, &RootSigSubobject, sizeof(RootSigSubobject));
-				WritePtr += sizeof(RootSigSubobject);
-			}
-			else if (Entry.RootSigBlob)
-			{
-				RootSigSubobject.Type                           = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SERIALIZED_ROOT_SIGNATURE;
-				RootSigSubobject.Desc.pSerializedBlob           = Entry.RootSigBlob->GetBufferPointer();
-				RootSigSubobject.Desc.SerializedBlobSizeInBytes = Entry.RootSigBlob->GetBufferSize();
-				FMemory::Memcpy(WritePtr, &RootSigSubobject, sizeof(RootSigSubobject));
-				WritePtr += sizeof(RootSigSubobject);
-			}
-
-			CSSubobject.Type                  = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS;
-			CSSubobject.Desc.pShaderBytecode  = Entry.StageDXBC[SF_Compute].GetData();
-			CSSubobject.Desc.BytecodeLength   = Entry.StageDXBC[SF_Compute].Num();
-			FMemory::Memcpy(WritePtr, &CSSubobject, sizeof(CSSubobject));
-			WritePtr += sizeof(CSSubobject);
-
-			StreamDesc.SizeInBytes                 = WritePtr - StreamBuffer;
-			StreamDesc.pPipelineStateSubobjectStream = StreamBuffer;
-		}
-		else
+		// All entries should have StreamData populated by ReadEntries (both compute and graphics).
+		if (Entry.StreamData.IsEmpty())
 		{
 			++FailedCount;
 			continue;
 		}
+
+		D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = Entry.GetDesc();
 
 		int64 CompileStart  = FPlatformTime::Cycles64();
 		HRESULT CompileHr   = Compiler->CompilePipelineState(&GroupKey, Entry.Version, &StreamDesc);
