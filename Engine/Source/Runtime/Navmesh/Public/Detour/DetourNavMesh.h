@@ -184,9 +184,6 @@ enum dtStraightPathOptions
 {
 	DT_STRAIGHTPATH_AREA_CROSSINGS = 0x01,	///< Add a vertex at every polygon edge crossing where area changes.
 	DT_STRAIGHTPATH_ALL_CROSSINGS = 0x02,	///< Add a vertex at every polygon edge crossing.
-	//@UE BEGIN
-	DT_STRAIGHTPATH_HEIGHT_CROSSINGS = 0x04,	///< Add a vertex at the polygon edge crossings required to keep the path within a given vertical distance of the corridor.
-	//@UE END
 };
 
 /// Flags representing the type of a navigation mesh polygon.

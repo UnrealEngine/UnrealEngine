@@ -2492,98 +2492,11 @@ dtStatus dtNavMeshQuery::appendVertex(const dtReal* pos, const unsigned char fla
 	return DT_IN_PROGRESS;
 }
 
-//@UE BEGIN
-constexpr dtReal PORTAL_VERTICAL_ANCHOR_MIN_DS = 1e-4f;
-
-// vertical funnel to make sure the path segment is not too far away from the polygons
-// keep track of the segment slope to stay within a specified height tolerance from crossed poly edges
-// [slopeMin, slopeMax] is the intersection of the tolerance intervals of the crossings since the anchor.
-// A crossing is reachable when its exact slope from the anchor lies within that funnel (tested before adding its own interval).
-// Invariant: the pending vertex is always reachable from the anchor, so every emitted segment respects the tolerance.
-struct dtPortalVerticalAnchor
-{	
-	dtReal anchorS = 0;
-	dtReal anchorH = 0;
-	dtReal slopeMin = -DT_REAL_MAX;
-	dtReal slopeMax = DT_REAL_MAX;
-	
-	dtReal pendingPos[3] = { 0, 0, 0 };
-	dtReal pendingS = 0;
-	dtPolyRef pendingRef = 0;
-	unsigned char pendingFlags = 0;
-	
-	void resetAnchor(const dtReal inS, const dtReal inH)
-	{
-		anchorS = inS;
-		anchorH = inH;
-		slopeMin = -DT_REAL_MAX;
-		slopeMax = DT_REAL_MAX;
-		pendingRef = 0;
-	}
-	
-	void transferPendingAsAnchor(const dtReal s, const dtReal h, const dtReal heightTolerance)
-	{
-		anchorS = pendingS;
-		anchorH = pendingPos[1];
-		pendingRef = 0;	
-
-		// Restart the funnel from the new anchor, constrained by the current crossing only.
-		const dtReal newDs = s - anchorS;
-		const bool validDs = newDs > PORTAL_VERTICAL_ANCHOR_MIN_DS;
-		slopeMin = validDs ? (h - heightTolerance - anchorH) / newDs : -DT_REAL_MAX;
-		slopeMax = validDs ? (h + heightTolerance - anchorH) / newDs : DT_REAL_MAX;
-	}
-	
-	void updatePending(const dtReal s, const dtReal* pos, const dtPolyRef polyRef, const unsigned char flags)
-	{
-		// Candidate vertex for the next sleeve closure.
-		dtVcopy(pendingPos, pos);
-		pendingS = s;
-		pendingRef = polyRef;
-		pendingFlags = flags;
-	}
-	
-	void updateSlopeInterval(const dtReal slopeLo, const dtReal slopeHi)
-	{
-		slopeMin = dtMax(slopeMin, slopeLo);
-		slopeMax = dtMin(slopeMax, slopeHi);
-	}
-	
-	bool computePointSlope(const dtReal s, const dtReal h, const dtReal heightTolerance, dtReal& outSlope, dtReal& outSlopeLo, dtReal& outSlopeHi) const
-	{
-		const dtReal ds = s - anchorS;
-		if (ds <= PORTAL_VERTICAL_ANCHOR_MIN_DS)
-			return false;
-
-		outSlope = (h - anchorH) / ds;
-		outSlopeLo = (h - heightTolerance - anchorH) / ds;
-		outSlopeHi = (h + heightTolerance - anchorH) / ds;
-		return true;
-	}
-
-	bool shouldAppendVertex(const dtReal slope) const
-	{
-		// append the pending vertex if the point can't be reached from the anchor at its exact height
-		return pendingRef && (slope > slopeMax || slope < slopeMin);
-	}
-};
-//@UE END
-
 dtStatus dtNavMeshQuery::appendPortals(const int startIdx, const int endIdx, const dtReal* endPos, const dtPolyRef* path,
-									   dtQueryResult& result, const int options, const dtReal heightTolerance) const		//@UE heightTolerance
+									   dtQueryResult& result, const int options) const
 {
 	dtReal startPos[3];
 	result.getPos(result.size() - 1, startPos);
-
-	//@UE BEGIN
-	const bool allCrossings = (options & DT_STRAIGHTPATH_ALL_CROSSINGS) != 0;
-	// if "All crossings" is requested, we can skip the others
-	const bool areaCrossings = !allCrossings && (options & DT_STRAIGHTPATH_AREA_CROSSINGS) != 0;
-	const bool heightCrossings = !allCrossings && (options & DT_STRAIGHTPATH_HEIGHT_CROSSINGS) != 0 && heightTolerance > 0;
-
-	dtPortalVerticalAnchor verticalAnchor;
-	verticalAnchor.resetAnchor(0, startPos[1]);
-	//@UE END
 
 	// Append or update last vertex
 	dtStatus stat = 0;
@@ -2606,41 +2519,23 @@ dtStatus dtNavMeshQuery::appendPortals(const int startIdx, const int endIdx, con
 		if (dtStatusFailed(getPortalPoints(from, fromPoly, fromTile, to, toPoly, toTile, left, right)))
 			break;
 	
-		//@UE BEGIN
-		const bool currentCrossingRequired = allCrossings || (areaCrossings && fromPoly->getArea() != toPoly->getArea());
-		if (!currentCrossingRequired && !heightCrossings)
+		if (options & DT_STRAIGHTPATH_AREA_CROSSINGS)
 		{
-			continue;
+			// Skip intersection if only area crossings are requested.
+			if (fromPoly->getArea() == toPoly->getArea())
+				continue;
 		}
-		//@UE END
-
+		
 		// Append intersection
 		dtReal s,t;
 		if (!dtIntersectSegSeg2D(startPos, endPos, left, right, s, t))
 		{
 			// failsafe for vertical navlinks: if left and right are the same and either start or end matches, append intersection
-			//@UE BEGIN
-			if (dtVequal(left, right))
+			if (dtVequal(left, right) && (dtVequal(left, startPos) || dtVequal(left, endPos)))
 			{
-				if (dtVequal(left, startPos))
-				{
-					// valid intersection, initialize interp value
-					t = 0.0f;
-					s = 0.0f;
-				}
-				else if (dtVequal(left, endPos))
-				{
-					// valid intersection, initialize interp value
-					t = 0.0f;
-					s = 1.0f;
-				}
-				else
-				{
-					// invalid intersection, skip it
-					continue;
-				}
+				// valid intersection, initialize interp value
+				t = 0.0f;
 			}
-			//@UE END
 			else
 			{
 				continue;
@@ -2654,60 +2549,10 @@ dtStatus dtNavMeshQuery::appendPortals(const int startIdx, const int endIdx, con
 		if (toPoly->getType() != DT_POLYTYPE_GROUND)
 			flags = DT_STRAIGHTPATH_OFFMESH_CONNECTION;
 
-		//@UE BEGIN
-		if (heightCrossings)
-		{
-			dtReal slope, slopeLo, slopeHi;
-			if (verticalAnchor.computePointSlope(s, pt[1], heightTolerance, slope, slopeLo, slopeHi))
-			{
-				if (verticalAnchor.shouldAppendVertex(slope))
-				{
-					stat = appendVertex(verticalAnchor.pendingPos, verticalAnchor.pendingFlags, verticalAnchor.pendingRef, result);
-					if (stat != DT_IN_PROGRESS)
-						return stat;
-
-					verticalAnchor.transferPendingAsAnchor(s, pt[1], heightTolerance);
-				}
-				else
-				{
-					verticalAnchor.updateSlopeInterval(slopeLo, slopeHi);
-				}
-
-				if (!currentCrossingRequired)
-				{
-					verticalAnchor.updatePending(s, pt, path[i + 1], flags);
-				}
-			}
-		}
-
-		if (!currentCrossingRequired)
-			continue;
-		//@UE END
-
 		stat = appendVertex(pt, flags, path[i + 1], result);
 		if (stat != DT_IN_PROGRESS)
 			return stat;
-
-		//@UE BEGIN
-		if (heightCrossings)
-			verticalAnchor.resetAnchor(s, pt[1]);
-		//@UE END
 	}
-
-	//@UE BEGIN
-	// check the slope leading to the end pos as well
-	dtReal slopeToEnd, dummySlopeLo, dummySlopeHi;
-	if (verticalAnchor.pendingRef && verticalAnchor.computePointSlope(1, endPos[1], 0, slopeToEnd, dummySlopeLo, dummySlopeHi))
-	{
-		if (verticalAnchor.shouldAppendVertex(slopeToEnd))
-		{
-			stat = appendVertex(verticalAnchor.pendingPos, verticalAnchor.pendingFlags, verticalAnchor.pendingRef, result);
-			if (stat != DT_IN_PROGRESS)
-				return stat;
-		}
-	}
-	//@UE END
-
 	return DT_IN_PROGRESS;
 }
 
@@ -2733,25 +2578,15 @@ enum class ESegmentLinkPortalEntryTestState : uint8
 /// with the end point will always be zero.  This allows, for example, matching 
 /// off-mesh link points to their representative polygons.
 ///
-/// If the provided result buffers are too small for the entire result set,
-/// they will be filled as far as possible from the start toward the end
+/// If the provided result buffers are too small for the entire result set, 
+/// they will be filled as far as possible from the start toward the end 
 /// position.
-///
-/// @UE The funnel only reasons on the xz-plane, so nothing constrains the height of a segment
-/// between two corners. Pass DT_STRAIGHTPATH_HEIGHT_CROSSINGS along with a positive
-/// @p heightTolerance to insert the extra vertices needed to keep every segment within that
-/// vertical distance of the portals it crosses.
 ///
 dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* endPos,
 										  const dtPolyRef* path, const int pathSize,
-										  dtQueryResult& result, const int options, const dtReal heightTolerance) const	// @UE heightTolerance
+										  dtQueryResult& result, const int options) const
 {
 	dtAssert(m_nav);
-
-	//@UE BEGIN
-	// Options that make appendPortals insert vertices between two funnel corners.
-	constexpr int CROSSING_OPTIONS = DT_STRAIGHTPATH_AREA_CROSSINGS | DT_STRAIGHTPATH_ALL_CROSSINGS | DT_STRAIGHTPATH_HEIGHT_CROSSINGS;
-	//@UE END
 	
 	if (!path[0])
 		return DT_FAILURE | DT_INVALID_PARAM;
@@ -2818,9 +2653,9 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 					}
 
 					// Apeend portals along the current straight path segment.
-					if (options & CROSSING_OPTIONS)	//@UE
+					if (options & (DT_STRAIGHTPATH_AREA_CROSSINGS | DT_STRAIGHTPATH_ALL_CROSSINGS))
 					{
-						stat = appendPortals(apexIndex, i, closestEndPos, path, result, options, heightTolerance);	//@UE heightTolerance
+						stat = appendPortals(apexIndex, i, closestEndPos, path, result, options);
 					}
 
 					stat = appendVertex(closestEndPos, 0, path[i], result);
@@ -2921,11 +2756,11 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 				else
 				{
 					// Append portals along the current straight path segment.
-					if (options & CROSSING_OPTIONS)	//@UE
+					if (options & (DT_STRAIGHTPATH_AREA_CROSSINGS | DT_STRAIGHTPATH_ALL_CROSSINGS))
 					{
-						stat = appendPortals(apexIndex, leftIndex, portalLeft, path, result, options, heightTolerance);	//@UE heightTolerance
+						stat = appendPortals(apexIndex, leftIndex, portalLeft, path, result, options);
 						if (stat != DT_IN_PROGRESS)
-							return stat;
+							return stat;					
 					}
 				
 					dtVcopy(portalApex, portalLeft);
@@ -2976,9 +2811,9 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 				else
 				{
 					// Append portals along the current straight path segment.
-					if (options & CROSSING_OPTIONS)	//@UE
+					if (options & (DT_STRAIGHTPATH_AREA_CROSSINGS | DT_STRAIGHTPATH_ALL_CROSSINGS))
 					{
-						stat = appendPortals(apexIndex, rightIndex, portalRight, path, result, options, heightTolerance);	//@UE heightTolerance
+						stat = appendPortals(apexIndex, rightIndex, portalRight, path, result, options);
 						if (stat != DT_IN_PROGRESS)
 							return stat;
 					}
@@ -3069,9 +2904,9 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 		}
 
 		// Append portals along the current straight path segment.
-		if (options & CROSSING_OPTIONS)	//@UE
+		if (options & (DT_STRAIGHTPATH_AREA_CROSSINGS | DT_STRAIGHTPATH_ALL_CROSSINGS))
 		{
-			stat = appendPortals(apexIndex, pathSize - 1, closestEndPos, path, result, options, heightTolerance);	//@UE heightTolerance
+			stat = appendPortals(apexIndex, pathSize - 1, closestEndPos, path, result, options);
 			if (stat != DT_IN_PROGRESS)
 				return stat;
 		}

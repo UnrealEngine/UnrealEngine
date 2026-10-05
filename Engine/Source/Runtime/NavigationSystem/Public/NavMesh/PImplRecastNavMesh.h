@@ -82,20 +82,14 @@ public:
 
 	/** Supported queries */
 
-	UE_DEPRECATED(5.9, "Use the version with StringPullingHeightTolerance instead.")
-	NAVIGATIONSYSTEM_API ENavigationQueryResult::Type FindPath(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const bool bRequireNavigableEndLocation, FNavMeshPath& Path, const FNavigationQueryFilter& Filter, const UObject* Owner) const;
 	/** Generates path from the given query. Synchronous. */
-	NAVIGATIONSYSTEM_API ENavigationQueryResult::Type FindPath(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const bool bRequireNavigableEndLocation, const FVector::FReal StringPullingHeightTolerance, FNavMeshPath& Path, const FNavigationQueryFilter& Filter, const UObject* Owner) const;
+	NAVIGATIONSYSTEM_API ENavigationQueryResult::Type FindPath(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const bool bRequireNavigableEndLocation, FNavMeshPath& Path, const FNavigationQueryFilter& Filter, const UObject* Owner) const;
 
 	/** Check if path exists */
 	NAVIGATIONSYSTEM_API ENavigationQueryResult::Type TestPath(const FVector& StartLoc, const FVector& EndLoc, const bool bRequireNavigableEndLocation, const FNavigationQueryFilter& Filter, const UObject* Owner, int32* NumVisitedNodes = 0) const;
 
 	template< typename TRecastAStar, typename TRecastAStartGraph, typename TRecastGraphAStarFilter, typename TRecastAStarResult >
-	UE_DEPRECATED(5.9, "Use the version with StringPullingHeightTolerance instead.")
 	ENavigationQueryResult::Type FindPathCustomAStar(TRecastAStartGraph& RecastGraphWrapper, TRecastAStar& AStarAlgo, const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, FNavMeshPath& Path, const FNavigationQueryFilter& Filter, const UObject* Owner) const;
-	
-	template< typename TRecastAStar, typename TRecastAStartGraph, typename TRecastGraphAStarFilter, typename TRecastAStarResult >
-	ENavigationQueryResult::Type FindPathCustomAStar(TRecastAStartGraph& RecastGraphWrapper, TRecastAStar& AStarAlgo, const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const FVector::FReal StringPullingHeightTolerance, FNavMeshPath& Path, const FNavigationQueryFilter& Filter, const UObject* Owner) const;
 
 	/** Checks if the whole segment is in navmesh */
 	NAVIGATIONSYSTEM_API void Raycast(const FVector& StartLoc, const FVector& EndLoc, const FNavigationQueryFilter& InQueryFilter, const UObject* Owner,
@@ -146,10 +140,8 @@ public:
 	//@todo document
 	NAVIGATIONSYSTEM_API void GetEdgesForPathCorridor(const TArray<NavNodeRef>* PathCorridor, TArray<FNavigationPortalEdge>* PathCorridorEdges) const;
 
-	UE_DEPRECATED(5.9, "Use the version with HeightTolerance instead.")
-	NAVIGATIONSYSTEM_API bool FindStraightPath(const FVector& StartLoc, const FVector& EndLoc, const TArray<NavNodeRef>& PathCorridor, TArray<FNavPathPoint>& PathPoints, TArray<FNavLinkId>* CustomLinks = NULL) const;
 	/** finds stringpulled path from given corridor */
-	NAVIGATIONSYSTEM_API bool FindStraightPath(const FVector& StartLoc, const FVector& EndLoc, const TArray<NavNodeRef>& PathCorridor, const FVector::FReal HeightTolerance, TArray<FNavPathPoint>& PathPoints, TArray<FNavLinkId>* CustomLinks = NULL) const;
+	NAVIGATIONSYSTEM_API bool FindStraightPath(const FVector& StartLoc, const FVector& EndLoc, const TArray<NavNodeRef>& PathCorridor, TArray<FNavPathPoint>& PathPoints, TArray<FNavLinkId>* CustomLinks = NULL) const;
 
 	/** Filters nav polys in PolyRefs with Filter */
 	NAVIGATIONSYSTEM_API bool FilterPolys(TArray<NavNodeRef>& PolyRefs, const FRecastQueryFilter* Filter, const UObject* Owner) const;
@@ -304,21 +296,12 @@ public:
 		FVector& RecastEnd, dtPolyRef& EndPoly,
 		FNavMeshPath* OutPath = nullptr) const;
 
-	UE_DEPRECATED(5.9, "Use the version with StringPullingHeightTolerance instead.")
-	NAVIGATIONSYSTEM_API void PostProcessPath(dtStatus PathfindResult, FNavMeshPath& Path,
-		const dtNavMeshQuery& Query, const dtQueryFilter* Filter,
-		NavNodeRef StartNode, NavNodeRef EndNode,
-		FVector UnrealStart, FVector UnrealEnd,
-		FVector RecastStart, FVector RecastEnd,
-		dtQueryResult& PathResult) const;
-	
 	/** Marks path flags, perform string pulling if needed */
 	NAVIGATIONSYSTEM_API void PostProcessPath(dtStatus PathfindResult, FNavMeshPath& Path,
 		const dtNavMeshQuery& Query, const dtQueryFilter* Filter,
 		NavNodeRef StartNode, NavNodeRef EndNode,
 		FVector UnrealStart, FVector UnrealEnd,
 		FVector RecastStart, FVector RecastEnd,
-		const FVector::FReal StringPullingHeightTolerance,
 		dtQueryResult& PathResult) const;
 
 	UE_DEPRECATED(5.5, "Use GetTilePolyEdges instead.")
@@ -353,30 +336,15 @@ protected:
 	 */
 	NAVIGATIONSYSTEM_API int32 GetTilesDebugGeometry(const FRecastNavMeshGenerator* Generator, const dtMeshTile& Tile, int32 VertBase, FRecastDebugGeometry& OutGeometry, int32 TileIdx = INDEX_NONE, uint16 ForbiddenFlags = 0) const;
 
-	UE_DEPRECATED(5.9, "Use the version with StringPullingHeightTolerance instead.")
 	NAVIGATIONSYSTEM_API ENavigationQueryResult::Type PostProcessPathInternal(dtStatus FindPathStatus, FNavMeshPath& Path, 
 		const dtNavMeshQuery& NavQuery, const dtQueryFilter* QueryFilter, 
 		NavNodeRef StartPolyID, NavNodeRef EndPolyID, 
 		const FVector& RecastStartPos, const FVector& RecastEndPos, 
-		dtQueryResult& PathResult) const;
-	
-	NAVIGATIONSYSTEM_API ENavigationQueryResult::Type PostProcessPathInternal(dtStatus FindPathStatus, FNavMeshPath& Path, 
-		const dtNavMeshQuery& NavQuery, const dtQueryFilter* QueryFilter, 
-		NavNodeRef StartPolyID, NavNodeRef EndPolyID, 
-		const FVector& RecastStartPos, const FVector& RecastEndPos, 
-		const FVector::FReal StringPullingHeightTolerance,
 		dtQueryResult& PathResult) const;
 };
 
-// deprecated
 template< typename TRecastAStar, typename TRecastAStartGraph, typename TRecastGraphAStarFilter, typename TRecastAStarResult >
 ENavigationQueryResult::Type FPImplRecastNavMesh::FindPathCustomAStar(TRecastAStartGraph& RecastGraphWrapper, TRecastAStar& AStarAlgo, const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, FNavMeshPath& Path, const FNavigationQueryFilter& InQueryFilter, const UObject* Owner) const
-{
-	return FindPathCustomAStar<TRecastAStar, TRecastAStartGraph, TRecastGraphAStarFilter, TRecastAStarResult>(RecastGraphWrapper, AStarAlgo, StartLoc, EndLoc, CostLimit, -1, Path, InQueryFilter, Owner);
-}
-
-template< typename TRecastAStar, typename TRecastAStartGraph, typename TRecastGraphAStarFilter, typename TRecastAStarResult >
-ENavigationQueryResult::Type FPImplRecastNavMesh::FindPathCustomAStar(TRecastAStartGraph& RecastGraphWrapper, TRecastAStar& AStarAlgo, const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const FVector::FReal StringPullingHeightTolerance, FNavMeshPath& Path, const FNavigationQueryFilter& InQueryFilter, const UObject* Owner) const
 {
 	const FRecastQueryFilter* FilterImplementation = (const FRecastQueryFilter*)(InQueryFilter.GetImplementation());
 	if (FilterImplementation == nullptr)
@@ -415,7 +383,7 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::FindPathCustomAStar(TRecastASt
 	return PostProcessPathInternal(FindPathStatus, Path, RecastGraphWrapper.GetRecastQuery(), FilterImplementation, StartNode.NodeRef, EndNode.NodeRef, 
 		FVector(StartNode.Position[0], StartNode.Position[1], StartNode.Position[2]), 
 		FVector(EndNode.Position[0], EndNode.Position[1], EndNode.Position[2]),
-		StringPullingHeightTolerance, PathResult);
+		PathResult);
 }
 
 #endif	// WITH_RECAST

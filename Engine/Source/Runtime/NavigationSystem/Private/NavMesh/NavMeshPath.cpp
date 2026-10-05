@@ -127,13 +127,13 @@ const TArray<FNavigationPortalEdge>& FNavMeshPath::GeneratePathCorridorEdges() c
 	return PathCorridorEdges;
 }
 
-void FNavMeshPath::PerformStringPulling(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal HeightTolerance)
+void FNavMeshPath::PerformStringPulling(const FVector& StartLoc, const FVector& EndLoc)
 {
 #if WITH_RECAST
 	const ARecastNavMesh* MyOwner = Cast<ARecastNavMesh>(GetNavigationDataUsed());
 	if (::IsValid(MyOwner) && PathCorridor.Num())
 	{
-		bStringPulled = MyOwner->FindStraightPath(StartLoc, EndLoc, PathCorridor, HeightTolerance, PathPoints, &CustomNavLinkIds);
+		bStringPulled = MyOwner->FindStraightPath(StartLoc, EndLoc, PathCorridor, PathPoints, &CustomNavLinkIds);
 	}
 #endif	// WITH_RECAST
 }

@@ -35,10 +35,6 @@ struct FPathFindingQueryData
 	/** cost limit of nodes allowed to be added to the open list */
 	FVector::FReal CostLimit;
 	
-	/** when performing string pulling, define the vertical tolerance between the segment and the crossed polygon edge
-	 * Zero means height tolerance is not tested, while negative values will default to the navigation data tolerance. */
-	FVector::FReal StringPullingHeightTolerance;
-	
 	/** additional flags passed to navigation data handling request */
 	int32 NavDataFlags;
 
@@ -48,10 +44,10 @@ struct FPathFindingQueryData
 	/** if set, require the end location to be linked to the navigation data */
 	uint32 bRequireNavigableEndLocation : 1;
 
-	FPathFindingQueryData() : StartLocation(FNavigationSystem::InvalidLocation), EndLocation(FNavigationSystem::InvalidLocation), CostLimit(TNumericLimits<FVector::FReal>::Max()), StringPullingHeightTolerance(-1), NavDataFlags(0), bAllowPartialPaths(true), bRequireNavigableEndLocation(true) {}
+	FPathFindingQueryData() : StartLocation(FNavigationSystem::InvalidLocation), EndLocation(FNavigationSystem::InvalidLocation), CostLimit(TNumericLimits<FVector::FReal>::Max()), NavDataFlags(0), bAllowPartialPaths(true), bRequireNavigableEndLocation(true) {}
 
 	FPathFindingQueryData(const UObject* InOwner, const FVector& InStartLocation, const FVector& InEndLocation, FSharedConstNavQueryFilter InQueryFilter = nullptr, int32 InNavDataFlags = 0, bool bInAllowPartialPaths = true, const  FVector::FReal InCostLimit = TNumericLimits<FVector::FReal>::Max(), const bool bInRequireNavigableEndLocation = true) :
-		Owner(InOwner), StartLocation(InStartLocation), EndLocation(InEndLocation), QueryFilter(InQueryFilter), CostLimit(InCostLimit), StringPullingHeightTolerance(-1), NavDataFlags(InNavDataFlags), bAllowPartialPaths(bInAllowPartialPaths), bRequireNavigableEndLocation(bInRequireNavigableEndLocation) {}
+		Owner(InOwner), StartLocation(InStartLocation), EndLocation(InEndLocation), QueryFilter(InQueryFilter), CostLimit(InCostLimit), NavDataFlags(InNavDataFlags), bAllowPartialPaths(bInAllowPartialPaths), bRequireNavigableEndLocation(bInRequireNavigableEndLocation) {}
 };
 
 struct FPathFindingQuery : public FPathFindingQueryData
