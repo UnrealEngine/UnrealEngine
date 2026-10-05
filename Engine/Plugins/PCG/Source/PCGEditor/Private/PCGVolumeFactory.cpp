@@ -3,6 +3,7 @@
 #include "PCGVolumeFactory.h"
 
 #include "PCGComponentBase.h"
+#include "PCGComponent.h"
 #include "PCGEngineSettings.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
@@ -141,7 +142,9 @@ void UPCGVolumeFactory::PostPlaceAsset(TArrayView<const FTypedElementHandle> InE
 				{
 					if (UPCGComponentBase* Component = ComponentPtr.Get())
 					{
-						if (!Component->IsRegistered() || Component->IsManagedByRuntimeGenSystem())
+						UPCGComponent* LegacyComponent = Cast<UPCGComponent>(Component);
+						const bool bIsManagedByRuntimeGenSystem = LegacyComponent && LegacyComponent->IsManagedByRuntimeGenSystem();
+						if (!Component->IsRegistered() || bIsManagedByRuntimeGenSystem)
 						{
 							return true;
 						}
