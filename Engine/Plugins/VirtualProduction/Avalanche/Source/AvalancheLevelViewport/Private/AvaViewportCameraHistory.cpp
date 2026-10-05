@@ -31,6 +31,7 @@ namespace UE::AvaEditor::Private
 
 FAvaViewportCameraHistory::FAvaViewportCameraHistory()
 {
+	Reset();
 	FEditorDelegates::OnMapOpened.AddRaw(this, &FAvaViewportCameraHistory::MapOpened);
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvaViewportCameraHistory::PostEngineInit);
 }
@@ -93,7 +94,7 @@ void FAvaViewportCameraHistory::PostEngineInit()
 void FAvaViewportCameraHistory::Reset()
 {
 	CameraTransformHistory.Reset();
-	CameraTransformHistory.SetNumUninitialized(UE::AvaEditor::Internal::CameraUndoHistoryCapacity, EAllowShrinking::No);
+	CameraTransformHistory.SetNum(UE::AvaEditor::Internal::CameraUndoHistoryCapacity, EAllowShrinking::No);
 	CameraTransformHistoryIndex = INDEX_NONE;
 	CameraTransformHistoryHeadIndex = 1;
 }
