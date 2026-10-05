@@ -898,7 +898,7 @@ FTransform UDEPRECATED_RootMotionModifier_SimpleWarp::ProcessRootMotion(const FT
 // URootMotionModifier_Scale
 ///////////////////////////////////////////////////////////////
 
-URootMotionModifier_Scale* URootMotionModifier_Scale::AddRootMotionModifierScale(UMotionWarpingComponent* InMotionWarpingComp, const UAnimSequenceBase* InAnimation, float InStartTime, float InEndTime, FVector InScale)
+URootMotionModifier_Scale* URootMotionModifier_Scale::AddRootMotionModifierScale(UMotionWarpingComponent* InMotionWarpingComp, const UAnimSequenceBase* InAnimation, float InStartTime, float InEndTime, FVector InScale, int32 InTrackIndex)
 {
 	if (ensureAlways(InMotionWarpingComp))
 	{
@@ -907,6 +907,7 @@ URootMotionModifier_Scale* URootMotionModifier_Scale::AddRootMotionModifierScale
 		NewModifier->StartTime = InStartTime;
 		NewModifier->EndTime = InEndTime;
 		NewModifier->Scale = InScale;
+		NewModifier->ModifierTrackIndex = InTrackIndex;
 
 		InMotionWarpingComp->AddModifier(NewModifier);
 

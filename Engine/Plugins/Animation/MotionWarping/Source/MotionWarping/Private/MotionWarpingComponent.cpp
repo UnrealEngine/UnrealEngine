@@ -324,11 +324,12 @@ UMotionWarpingBaseAdapter* UMotionWarpingComponent::CreateOwnerAdapter(TSubclass
 	return OwnerAdapter;
 }
 
-bool UMotionWarpingComponent::ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime) const
+bool UMotionWarpingComponent::ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex) const
 {
 	return Modifiers.ContainsByPredicate([=](const URootMotionModifier* Modifier)
 		{
-			return (Modifier->Animation == Animation && Modifier->StartTime == StartTime && Modifier->EndTime == EndTime);
+			return (Modifier->Animation == Animation && Modifier->StartTime == StartTime && Modifier->EndTime == EndTime &&
+				(TrackIndex == INDEX_NONE || Modifier->ModifierTrackIndex == INDEX_NONE || Modifier->ModifierTrackIndex == TrackIndex));
 		});
 }
 
@@ -453,9 +454,9 @@ void UMotionWarpingComponent::UpdateWithContext(const FMotionWarpingUpdateContex
 
 				if (PreviousPosition >= StartTime && PreviousPosition < EndTime)
 				{
-					if (!ContainsModifier(Animation, StartTime, EndTime))
+					if (!ContainsModifier(Animation, StartTime, EndTime, NotifyEvent.TrackIndex))
 					{
-						MotionWarpingNotify->OnBecomeRelevant(this, Animation, StartTime, EndTime);
+						MotionWarpingNotify->OnBecomeRelevant(this, Animation, StartTime, EndTime, NotifyEvent.TrackIndex);
 					}
 				}
 			}
@@ -494,9 +495,9 @@ void UMotionWarpingComponent::UpdateWithContext(const FMotionWarpingUpdateContex
 
 									if (PreviousPosition >= StartTime && PreviousPosition < EndTime)
 									{
-										if (!ContainsModifier(Montage, StartTime, EndTime))
+										if (!ContainsModifier(Montage, StartTime, EndTime, NotifyEvent.TrackIndex))
 										{
-											MotionWarpingNotify->OnBecomeRelevant(this, Montage, StartTime, EndTime);
+											MotionWarpingNotify->OnBecomeRelevant(this, Montage, StartTime, EndTime, NotifyEvent.TrackIndex);
 										}
 									}
 								}
@@ -952,7 +953,7 @@ void UMotionWarpingComponent::AddOrUpdateWarpTargetFromComponent(FName WarpTarge
 	AddOrUpdateWarpTarget(FMotionWarpingTarget(WarpTargetName, Component, BoneName, bFollowComponent, LocationOffsetDirection, GetOwner(), LocationOffset, RotationOffset));
 }
 
-URootMotionModifier* UMotionWarpingComponent::AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime)
+URootMotionModifier* UMotionWarpingComponent::AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex)
 {
 	if (ensureAlways(Template))
 	{
@@ -962,6 +963,7 @@ URootMotionModifier* UMotionWarpingComponent::AddModifierFromTemplate(URootMotio
 		NewRootMotionModifier->Animation = Animation;
 		NewRootMotionModifier->StartTime = StartTime;
 		NewRootMotionModifier->EndTime = EndTime;
+		NewRootMotionModifier->ModifierTrackIndex = TrackIndex;
 
 		AddModifier(NewRootMotionModifier);
 

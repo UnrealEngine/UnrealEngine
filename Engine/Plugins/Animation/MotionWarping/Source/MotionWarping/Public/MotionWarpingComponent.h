@@ -136,8 +136,11 @@ public:
 	/** Returns the list of root motion modifiers */
 	inline const TArray<URootMotionModifier*>& GetModifiers() const { return Modifiers; }
 
-	/** Check if we contain a RootMotionModifier for the supplied animation and time range */
-	UE_API bool ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime) const;
+	/**
+	 * Check if we contain a RootMotionModifier for the supplied animation and time range.
+	 * If TrackIndex is not INDEX_NONE, only modifiers from that notify track, or modifiers with no track, are considered a match.
+	 */
+	UE_API bool ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex = INDEX_NONE) const;
 
 	/** Add a new modifier */
 	UE_API int32 AddModifier(URootMotionModifier* Modifier);
@@ -146,7 +149,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
 	UE_API void DisableAllRootMotionModifiers();
 
-	UE_API URootMotionModifier* AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime);
+	UE_API URootMotionModifier* AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex = INDEX_NONE);
 
 	/** Find the target associated with a specified name */
 	inline const FMotionWarpingTarget* FindWarpTarget(const FName& WarpTargetName) const
