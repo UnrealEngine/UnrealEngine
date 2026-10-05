@@ -123,6 +123,13 @@ namespace UE::Gameplay::CVars
 		TEXT("If true, APlayerController's input component stack will be sorted by priority after being built. False will maintain 'legacy' ordering."),
 		ECVF_Default);
 
+	bool bAllowMakingInvisibleUpdatesForUnmountedLevels = true;
+	static FAutoConsoleVariableRef CVarAllowMakingInvisibleUpdatesForUnmountedLevels(
+		TEXT("net.AllowMakingInvisibleUpdatesForUnmountedLevels"),
+		bAllowMakingInvisibleUpdatesForUnmountedLevels,
+		TEXT("If true, the server accepts and acks a client's making-invisible level visibility update when the level's package name is well formed but its package root is not mounted (e.g. its plugin was unmounted)."),
+		ECVF_Default);
+
 	extern bool bAlwaysNotifyClientOnControllerChange;
 }
 
@@ -482,6 +489,17 @@ void APlayerController::ServerUpdateLevelVisibility_Implementation(const FUpdate
 	}
 }
 
+namespace UE::Gameplay::CVars
+{
+	static bool IsMakingInvisibleUpdateForUnmountedLevel(const FUpdateLevelVisibilityLevelInfo& LevelVisibility)
+	{
+		return bAllowMakingInvisibleUpdatesForUnmountedLevels
+			&& !LevelVisibility.bIsVisible
+			&& !LevelVisibility.bTryMakeVisible
+			&& FPackageName::IsValidTextForLongPackageName(LevelVisibility.PackageName.ToString());
+	}
+}
+
 bool APlayerController::ServerUpdateLevelVisibility_Validate(const FUpdateLevelVisibilityLevelInfo& LevelVisibility)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ServerUpdateLevelVisibility_Validate);
@@ -492,6 +510,12 @@ bool APlayerController::ServerUpdateLevelVisibility_Validate(const FUpdateLevelV
 
 	if (!FPackageName::IsValidLongPackageName(LevelVisibility.PackageName.ToString(), true, &Reason))
 	{
+		if (UE::Gameplay::CVars::IsMakingInvisibleUpdateForUnmountedLevel(LevelVisibility))
+		{
+			UE_LOGF(LogPlayerController, Log, "ServerUpdateLevelVisibility() Accepting making-invisible update for level whose package root is not mounted: %ls (%ls)", *LevelVisibility.PackageName.ToString(), *Reason.ToString());
+			return true;
+		}
+
 		UE_LOGF(LogPlayerController, Warning, "ServerUpdateLevelVisibility() Invalid package name: %ls (%ls)", *LevelVisibility.PackageName.ToString(), *Reason.ToString());
 		return false;
 	}
