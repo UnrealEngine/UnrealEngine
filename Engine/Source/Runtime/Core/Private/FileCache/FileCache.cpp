@@ -683,6 +683,23 @@ void FFileCacheHandle::ReadLine(FFileCache& Cache, CacheSlotID SlotID, CacheLine
 	const int64 LineOffsetInFile = LineID.GetOffset();
 	uint8* CacheSlotMemory = Cache.GetSlotMemory(SlotID);
 
+	if (LineSizeInFile <= 0)
+	{
+		// The caller asked for a range the file does not contain, typically a cache file left short by a failed write.
+		// The async file handle asserts on an empty read, so complete the request with zeroed data instead.
+		UE_LOGF(LogStreamingFileCache, Warning, "Cache line %d at file offset %" INT64_FMT " lies beyond the end of the file (%" INT64_FMT " bytes), returning zeroed data",
+			LineID.Get(), LineOffsetInFile, FileSize);
+		FMemory::Memzero(CacheSlotMemory, CacheSlotID::GetSize());
+		CompletionEvent->DispatchSubsequents();
+		return;
+	}
+
+	if (LineSizeInFile < CacheSlotID::GetSize())
+	{
+		// Only the last line of a file is short. Zero what the read will not fill so a caller reading past the end of the file sees zeros rather than stale slot contents.
+		FMemory::Memzero(CacheSlotMemory + LineSizeInFile, CacheSlotID::GetSize() - LineSizeInFile);
+	}
+
 	// callback triggered when async read operation is complete, used to signal task graph event
 	FAsyncFileCallBack ReadCallbackFunction = [CompletionEvent](bool bWasCancelled, IAsyncReadRequest* Request)
 	{
