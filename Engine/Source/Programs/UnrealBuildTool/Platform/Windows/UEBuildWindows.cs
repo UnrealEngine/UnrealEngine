@@ -828,6 +828,22 @@ namespace UnrealBuildTool
 		private bool? bMergeIdenticalCOMDATsPrivate;
 
 		/// <summary>
+		/// Write the PE image checksum (/RELEASE) for all non-incremental links, not just Shipping. Windows only verifies the
+		/// checksum for drivers, but Wine's loader compares TimeDateStamp and CheckSum to cheaply tell loaded images apart before
+		/// making a server call per loaded module. Deterministic MSVC links zero the timestamp, so without a checksum every
+		/// load in a modular build is compared against every loaded module, which costs seconds of startup under Wine.
+		/// </summary>
+		[XmlConfigFile(Category = "WindowsPlatform")]
+		[CommandLine("-SetImageChecksum")]
+		[CommandLine("-NoSetImageChecksum", Value = "false")]
+		public bool bSetImageChecksum
+		{
+			get => bSetImageChecksumPrivate ?? (Target.Platform == UnrealTargetPlatform.Win64);
+			set => bSetImageChecksumPrivate = value;
+		}
+		private bool? bSetImageChecksumPrivate;
+
+		/// <summary>
 		/// Whether to put global symbols in their own sections (/Gw), allowing the linker to discard any that are unused.
 		/// </summary>
 		public bool bOptimizeGlobalData { get; set; } = true;

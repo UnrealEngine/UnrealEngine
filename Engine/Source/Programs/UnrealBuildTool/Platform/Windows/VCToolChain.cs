@@ -1883,12 +1883,16 @@ namespace UnrealBuildTool
 				//Result += " /VERBOSE";
 			}
 
-			//
-			//	Shipping binary
-			//
-			if (LinkEnvironment.Configuration == CppConfiguration.Shipping)
+			// Avoid /INCREMENTAL getting ignored (LNK4075) due to /LTCG, /RELEASE, and /OPT:ICF
+			bool bUseIncrementalLinking = LinkEnvironment.bUseIncrementalLinking &&
+				LinkEnvironment.Configuration != CppConfiguration.Shipping &&
+				!Target.WindowsPlatform.bMergeIdenticalCOMDATs &&
+				!LinkEnvironment.bAllowLTCG &&
+				Target.WindowsPlatform.Architecture == UnrealArch.X64;
+
+			// Generate an image checksum. Always for Shipping, and for other non-incremental links if enabled (see bSetImageChecksum)
+			if (LinkEnvironment.Configuration == CppConfiguration.Shipping || (Target.WindowsPlatform.bSetImageChecksum && !bUseIncrementalLinking))
 			{
-				// Generate an EXE checksum.
 				Arguments.Add("/RELEASE");
 			}
 
@@ -1912,12 +1916,8 @@ namespace UnrealBuildTool
 				Arguments.Add("/OPT:NOICF");
 			}
 
-			// Enable incremental linking if wanted. ( avoid /INCREMENTAL getting ignored (LNK4075) due to /LTCG, /RELEASE, and /OPT:ICF )
-			if (LinkEnvironment.bUseIncrementalLinking &&
-				LinkEnvironment.Configuration != CppConfiguration.Shipping &&
-				!Target.WindowsPlatform.bMergeIdenticalCOMDATs &&
-				!LinkEnvironment.bAllowLTCG &&
-				Target.WindowsPlatform.Architecture == UnrealArch.X64)
+			// Enable incremental linking if wanted.
+			if (bUseIncrementalLinking)
 			{
 				Arguments.Add("/INCREMENTAL");
 				Arguments.Add("/verbose:incr");
