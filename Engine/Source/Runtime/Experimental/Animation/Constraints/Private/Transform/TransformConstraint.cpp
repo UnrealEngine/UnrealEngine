@@ -630,6 +630,7 @@ void UTickableTransformConstraint::InitConstraint(UWorld *InWorld)
 	if (ConstraintTick.ConstraintFunctions.IsEmpty())
 	{
 		ConstraintTick.RegisterFunction(GetFunction());
+		ConstraintTick.SetTickFunctionEnable(true);
 	}
 
 	if (!ConstraintTick.IsTickFunctionRegistered())
@@ -662,6 +663,13 @@ void UTickableTransformConstraint::TeardownConstraint(UWorld* InWorld)
 		
 		ConstraintTick->UnRegisterTickFunction();
 		ConstraintTick->SetTickFunctionEnable(false);
+
+		// the tick function is deliberately kept alive and left in ConstraintTicks: tick functions elsewhere may still
+		// hold it as a prerequisite, and they validate it against this constraint, so it cannot be freed before it.
+		// Being unregistered is enough for FTickFunction::QueueTickFunction to skip it.
+		// InitConstraint reuses the same allocation, so it is emptied here down to what a newly created one would hold.
+		ConstraintTick->ConstraintFunctions.Reset();
+		ConstraintTick->GetPrerequisites().Reset();
 
 		if (FTickFunction* ChildTickFunction = GetChildHandleTickFunction())
 		{
@@ -697,15 +705,20 @@ void UTickableTransformConstraint::TeardownConstraint(UWorld* InWorld)
 				}
 			}
 		}
-	
-		if (FTickFunction* ParentTickFunction = GetParentHandleTickFunction())
-		{
-			ConstraintTick->RemovePrerequisite(ParentTRSHandle->GetPrerequisiteObject(), *ParentTickFunction);	
-		}
 
-		ConstraintTicks.Remove(Level);
+		auto HasRegisteredTickFunction = [&ConstraintTicksRef = ConstraintTicks]()
+		{
+			for (const auto& [WeakLevel, UniqueFunction] : ConstraintTicksRef)
+			{
+				if (UniqueFunction.IsValid() && UniqueFunction->IsTickFunctionRegistered())
+				{
+					return true;
+				}
+			}
+			return false;
+		};
 		
-		if (ConstraintTicks.IsEmpty())
+		if (!HasRegisteredTickFunction())
 		{
 			Active = false;
 		}
