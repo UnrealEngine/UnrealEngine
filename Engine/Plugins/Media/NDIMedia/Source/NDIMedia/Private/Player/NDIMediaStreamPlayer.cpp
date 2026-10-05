@@ -610,9 +610,16 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 			}
 			else if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_BGRA
 				|| InVideoFrame.FourCC == NDIlib_FourCC_video_type_RGBA
-				|| InVideoFrame.FourCC == NDIlib_FourCC_video_type_BGRX)
+				|| InVideoFrame.FourCC == NDIlib_FourCC_video_type_BGRX
+				|| InVideoFrame.FourCC == NDIlib_FourCC_video_type_RGBX)
 			{
 				EncodePixelFormat = EMediaIOCoreEncodePixelFormat::CharBGRA;
+			}
+			else if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_P216
+				|| InVideoFrame.FourCC == NDIlib_FourCC_video_type_PA16)
+			{
+				// Note: for PA16, we write in the P216 planes and leave the alpha plane as is.
+				EncodePixelFormat = EMediaIOCoreEncodePixelFormat::YUVP216;
 			}
 			else
 			{

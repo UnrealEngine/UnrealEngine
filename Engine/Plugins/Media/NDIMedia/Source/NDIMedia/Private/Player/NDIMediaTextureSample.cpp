@@ -51,7 +51,8 @@ bool FNDIMediaTextureSample::Initialize(const NDIlib_video_frame_v2_t& InVideoFr
 		FrameBufferSize = InVideoFrame.line_stride_in_bytes * InVideoFrame.yres;
 		FrameSampleFormat = EMediaTextureSampleFormat::CharUYVY;
 	}
-	else if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_BGRA)
+	else if (InVideoFrame.FourCC == NDIlib_FourCC_video_type_BGRA
+		|| InVideoFrame.FourCC == NDIlib_FourCC_video_type_BGRX)
 	{
 		FrameBufferSize = InVideoFrame.line_stride_in_bytes * InVideoFrame.yres;
 		FrameSampleFormat = EMediaTextureSampleFormat::CharBGRA;

@@ -24,10 +24,12 @@ static TAutoConsoleVariable<bool> CVarNDIUseFrameSync(
 // Receiver color format preference.
 // 0 = best (default, may return P216/PA16 when available)
 // 1 = fastest (legacy behavior, typically UYVY/UYVA)
+// 2 to 5 = the fixed 8-bit formats, mostly to test every frame format the player supports.
 static TAutoConsoleVariable<int32> CVarNDIReceiverColorFormat(
 	TEXT("NDIMediaReceiver.ColorFormat"),
 	0,
-	TEXT("Receiver color format preference. 0=best (default), 1=fastest. Note: need to restart the streams for this cvar to take effect."),
+	TEXT("Receiver color format preference. 0=best (default), 1=fastest, 2=BGRX/BGRA, 3=UYVY/BGRA, 4=RGBX/RGBA, 5=UYVY/RGBA ")
+	TEXT("(source without/with alpha; with 4, the runtime sends BGRX for sources without alpha). Note: need to restart the streams for this cvar to take effect."),
 	ECVF_Default);
 
 namespace UE::NDIStreamReceiver::Private
@@ -61,6 +63,14 @@ namespace UE::NDIStreamReceiver::Private
 		{
 		case 1:
 			return NDIlib_recv_color_format_fastest;
+		case 2:
+			return NDIlib_recv_color_format_BGRX_BGRA;
+		case 3:
+			return NDIlib_recv_color_format_UYVY_BGRA;
+		case 4:
+			return NDIlib_recv_color_format_RGBX_RGBA;
+		case 5:
+			return NDIlib_recv_color_format_UYVY_RGBA;
 		case 0:
 		default:
 			return NDIlib_recv_color_format_best;
