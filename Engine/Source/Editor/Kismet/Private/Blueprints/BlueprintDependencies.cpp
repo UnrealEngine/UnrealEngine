@@ -518,8 +518,11 @@ public:
 	~FDefaultObjectSnapshot();
 	UE_NONCOPYABLE(FDefaultObjectSnapshot);
 
-	/** Writes back every property whose value changed since the snapshot. Changes that cannot be undone are warnings. */
-	void Restore(const UClass* HashedClass) const;
+	/**
+	 * Writes back every property whose value changed since the snapshot. Changes that cannot be undone are warnings.
+	 * @return The number of values that could not be restored.
+	 */
+	int32 Restore(const UClass* HashedClass) const;
 
 private:
 	struct FSavedValue
@@ -527,9 +530,13 @@ private:
 		UObject* Object = nullptr;
 		const FProperty* Property = nullptr;
 		void* Value = nullptr;
+		/** Text of the live value when the snapshot was taken. Empty for values compared by bytes. */
+		FString Text;
 	};
 
 	static bool ShouldSnapshotProperty(const FProperty* Property);
+	static bool IsComparedByBytes(const FProperty* Property);
+	static FString ExportValue(const FProperty* Property, const void* Value);
 	static bool HasChanged(const FSavedValue& SavedValue);
 
 	const UObject* DefaultObject = nullptr;
@@ -563,9 +570,10 @@ UE::Private::FDefaultObjectSnapshot::FDefaultObjectSnapshot(const UObject* InDef
 			const FProperty* Property = *PropertyIt;
 			if (ShouldSnapshotProperty(Property))
 			{
+				const void* LiveValue = Property->ContainerPtrToValuePtr<void>(Object);
 				void* Value = Property->AllocateAndInitializeValue();
-				Property->CopyCompleteValue(Value, Property->ContainerPtrToValuePtr<void>(Object));
-				SavedValues.Add({ Object, Property, Value });
+				Property->CopyCompleteValue(Value, LiveValue);
+				SavedValues.Add({ Object, Property, Value, IsComparedByBytes(Property) ? FString() : ExportValue(Property, LiveValue) });
 			}
 		}
 	}
@@ -592,31 +600,41 @@ bool UE::Private::FDefaultObjectSnapshot::ShouldSnapshotProperty(const FProperty
 	return !Property->IsA<FDelegateProperty>() && !Property->IsA<FMulticastDelegateProperty>();
 }
 
+bool UE::Private::FDefaultObjectSnapshot::IsComparedByBytes(const FProperty* Property)
+{
+	// Bitfield bools share storage with other members.
+	return Property->HasAnyPropertyFlags(CPF_IsPlainOldData) && !Property->IsA<FBoolProperty>();
+}
+
+FString UE::Private::FDefaultObjectSnapshot::ExportValue(const FProperty* Property, const void* Value)
+{
+	// The ExportText test FJsonStringifyImpl::WriteIdentifierAndValueToJson uses for deltas.
+	FString Text;
+	for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
+	{
+		const uint8* Element = static_cast<const uint8*>(Value) + Index * Property->GetElementSize();
+		Property->ExportText_Direct(Text, Element, Element, nullptr, PPF_ForDiff);
+	}
+	return Text;
+}
+
 bool UE::Private::FDefaultObjectSnapshot::HasChanged(const FSavedValue& SavedValue)
 {
 	const FProperty* Property = SavedValue.Property;
-	const uint8* LiveValue = Property->ContainerPtrToValuePtr<uint8>(SavedValue.Object);
-	// Plain data is compared by bytes. Everything else, including bitfield bools that share storage with other members,
-	// uses the ExportText test FJsonStringifyImpl::WriteIdentifierAndValueToJson uses for deltas.
-	if (Property->HasAnyPropertyFlags(CPF_IsPlainOldData) && !Property->IsA<FBoolProperty>())
+	const void* LiveValue = Property->ContainerPtrToValuePtr<void>(SavedValue.Object);
+	if (IsComparedByBytes(Property))
 	{
 		return FMemory::Memcmp(SavedValue.Value, LiveValue, Property->GetSize()) != 0;
 	}
 
-	FString SavedText;
-	FString LiveText;
-	for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
-	{
-		const uint8* SavedElement = static_cast<const uint8*>(SavedValue.Value) + Index * Property->GetElementSize();
-		const uint8* LiveElement = LiveValue + Index * Property->GetElementSize();
-		Property->ExportText_Direct(SavedText, SavedElement, SavedElement, nullptr, PPF_ForDiff);
-		Property->ExportText_Direct(LiveText, LiveElement, LiveElement, nullptr, PPF_ForDiff);
-	}
-	return !SavedText.Equals(LiveText, ESearchCase::CaseSensitive);
+	// Compared with the live text from the snapshot, not with the copy: a struct copy assignment can skip members that
+	// identify the containing object (FDataflowInstance::Owner), so the copy does not export the same text as the original.
+	return !ExportValue(Property, LiveValue).Equals(SavedValue.Text, ESearchCase::CaseSensitive);
 }
 
-void UE::Private::FDefaultObjectSnapshot::Restore(const UClass* HashedClass) const
+int32 UE::Private::FDefaultObjectSnapshot::Restore(const UClass* HashedClass) const
 {
+	int32 NumNotRestored = 0;
 	for (const FSavedValue& SavedValue : SavedValues)
 	{
 		if (!HasChanged(SavedValue))
@@ -631,6 +649,7 @@ void UE::Private::FDefaultObjectSnapshot::Restore(const UClass* HashedClass) con
 		{
 			UE_LOGF(LogCookBlueprint, Warning, "Could not restore %ls.%ls after hashing native class %ls.",
 				*SavedValue.Object->GetPathName(), *SavedValue.Property->GetName(), *HashedClass->GetPathName());
+			++NumNotRestored;
 		}
 		else
 		{
@@ -646,6 +665,7 @@ void UE::Private::FDefaultObjectSnapshot::Restore(const UClass* HashedClass) con
 		UE_CLOGF(Objects.Num() > NumSubobjects, LogCookBlueprint, Warning, "Hashing native class %ls created subobjects (%d), which cannot be undone.",
 			*HashedClass->GetPathName(), Objects.Num() - NumSubobjects);
 	}
+	return NumNotRestored;
 }
 
 bool UE::Private::NeedsSparseClassDataCreation(const UClass* Class)
@@ -1293,6 +1313,36 @@ bool FBlueprintDependenciesSnapshotWarnsOnNewSubobjectTest::RunTest(const FStrin
 
 	AddExpectedMessage(TEXT("created subobjects"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, /*IsRegex*/ false);
 	Snapshot.Restore(USceneComponent::StaticClass());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesSnapshotRestoresPartialCopyStructTest, "System.Core.Cooker.BlueprintDependencies.Snapshot.RestoresPartialCopyStruct",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBlueprintDependenciesSnapshotRestoresPartialCopyStructTest::RunTest(const FString& Parameters)
+{
+	// FDataflowInstance copy assignment keeps the destination's Owner, so a copy of it never exports the same text as the original.
+	const UClass* Class = FindObject<UClass>(nullptr, TEXT("/Script/GeometryCollectionEngine.GeometryCollection"));
+	const FStructProperty* InstanceProperty = Class ? FindFProperty<FStructProperty>(Class, FName("DataflowInstance")) : nullptr;
+	const FNameProperty* TerminalProperty = InstanceProperty ? FindFProperty<FNameProperty>(InstanceProperty->Struct, FName("DataflowTerminal")) : nullptr;
+	if (!TerminalProperty)
+	{
+		AddInfo(TEXT("/Script/GeometryCollectionEngine.GeometryCollection is not loaded; skipped."));
+		return true;
+	}
+
+	UObject* Object = NewObject<UObject>(GetTransientPackage(), Class, NAME_None, RF_Transient);
+	FName* Terminal = TerminalProperty->ContainerPtrToValuePtr<FName>(InstanceProperty->ContainerPtrToValuePtr<void>(Object));
+	const FName OriginalTerminal = *Terminal;
+	{
+		const UE::Private::FDefaultObjectSnapshot Snapshot(Object);
+		TestEqual(TEXT("Values not restored without a change"), Snapshot.Restore(Class), 0);
+	}
+	{
+		const UE::Private::FDefaultObjectSnapshot Snapshot(Object);
+		*Terminal = FName("Changed");
+		TestEqual(TEXT("Values not restored after a change"), Snapshot.Restore(Class), 0);
+	}
+	TestEqual(TEXT("DataflowTerminal"), *Terminal, OriginalTerminal);
 	return true;
 }
 
