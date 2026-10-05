@@ -69,6 +69,7 @@
 #include "ControlRig.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditorModeManager.h"
+#include "EditorModes.h"
 #include "Engine/Selection.h"
 #include "ControlRigObjectBinding.h"
 #include "LevelEditorViewport.h"
@@ -3597,7 +3598,8 @@ void FControlRigParameterTrackEditor::OnActivateSequenceChanged(FMovieSceneSeque
 						return;
 					}
 					
-					constexpr bool bForceActivate = true;
+					const FEditorModeTools* EditorModeTools = SharedThis->GetEditorModeTools();
+					const bool bForceActivate = EditorModeTools && EditorModeTools->IsOnlyVisibleActiveMode(FBuiltinEditorModes::EM_Default);
 					if (FControlRigEditMode* ControlRigEditMode = SharedThis->GetEditMode(bForceActivate))
 					{
 						bool bSequencerSet = false;

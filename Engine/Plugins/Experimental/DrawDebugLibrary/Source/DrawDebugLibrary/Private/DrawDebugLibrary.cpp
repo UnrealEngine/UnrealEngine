@@ -1759,12 +1759,11 @@ void UDrawDebugLibrary::DrawDebugCheckMark(const FDebugDrawer& Drawer, const FVe
 		}, LineStyle, bDepthTest);
 }
 
-void UDrawDebugLibrary::DrawDebugFoot(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Scale, const bool bMirror)
+namespace
 {
-	// Foot outline as a closed loop in the local XY plane, +X forward (toes), +Y the foot's left. In
-	// centimeters so Scale 1.0 draws a life sized foot (about 32 cm long). Asymmetric, with the big toe
-	// on the +Y side, the front edge sloping back to the little toe, plus heel, instep and ball.
-	static const FVector2D FootOutline[] = {
+	// Asymmetric outline in centimeters, with toes toward +X and the big toe on +Y.
+	// The closing edge is implicit.
+	const FVector2D FootOutline[] = {
 		FVector2D(-13.0, 0.0), // Heel back center.
 		FVector2D(-12.0, 2.6),
 		FVector2D(-10.2, 4.4),
@@ -1800,6 +1799,16 @@ void UDrawDebugLibrary::DrawDebugFoot(const FDebugDrawer& Drawer, const FVector&
 		FVector2D(-10.2, -4.2),
 		FVector2D(-12.0, -2.4),
 	};
+
+}
+
+TConstArrayView<FVector2D> UDrawDebugLibrary::GetDebugFootOutline()
+{
+	return FootOutline;
+}
+
+void UDrawDebugLibrary::DrawDebugFoot(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Scale, const bool bMirror)
+{
 
 	// Mirroring flips the outline across the +X axis so the big toe moves to the other side.
 	const double YSign = bMirror ? -1.0 : 1.0;
@@ -3011,7 +3020,7 @@ void UDrawDebugLibrary::DrawDebugSwingLimit(
 	const int32 Segments,
 	const int32 SpokeNum)
 {
-	const int32 Num = FMath::Max(Segments, 3);
+	const int32 Num = Segments < 3 ? 3 : Segments;
 	const int32 Spokes = FMath::Clamp(SpokeNum, 0, Num);
 	const FQuat Frame = Rotation.Quaternion();
 
