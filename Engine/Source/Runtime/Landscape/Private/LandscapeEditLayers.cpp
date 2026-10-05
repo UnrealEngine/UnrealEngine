@@ -7906,11 +7906,6 @@ void ALandscapeProxy::DeleteLayer(const FGuid& InLayerGuid)
 
 void ALandscapeProxy::InitializeLayerWithEmptyContent(const FGuid& InLayerGuid)
 {
-	if (IsPendingKillPending() || !GetLandscapeActor() || !LandscapeGuid.IsValid())
-	{
-		return;
-	}
-
 	// Build a mapping between each Heightmaps and Component in them
 	TMap<UTexture2D*, TArray<ULandscapeComponent*>> ComponentsPerHeightmaps;
 
