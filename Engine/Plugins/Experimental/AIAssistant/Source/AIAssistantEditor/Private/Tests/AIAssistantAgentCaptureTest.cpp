@@ -13,7 +13,6 @@
 
 #include "AIAssistantAgentTransBuffer.h"
 #include "AIAssistantAgentUndoRecords.h"
-#include "AIAssistantTransactionBufferManager.h"
 #include "Tests/AIAssistantAgentUndoTestObjects.h"
 #include "Tests/AIAssistantTestFlags.h"
 
@@ -27,13 +26,12 @@ namespace UE::AIAssistant
 		AIAssistantTest::Flags)
 		TSharedPtr<FAgentUndoRecordStore> Store;
 		TStrongObjectPtr<UAIAssistantAgentUndoTestObject> Object;
-		UAIAssistantAgentTransBuffer* Buffer = nullptr;
 
-		// A buffer for the tracker specs, which have to install one: a tracker
-		// claims a creation only while its own buffer is the editor's.
-		TStrongObjectPtr<UAIAssistantAgentTransBuffer> TrackerBuffer;
-
-		static constexpr const TCHAR* BufferName = TEXT("AgentCaptureSpecBuffer");
+		// Owned the way a tool call owns its capture buffer, so the specs
+		// exercise the same lifetime production does. The tracker specs also
+		// install it: a tracker claims a creation only while its own buffer is
+		// the editor's.
+		TStrongObjectPtr<UAIAssistantAgentTransBuffer> Buffer;
 
 		void SetInitialState()
 		{
@@ -69,12 +67,7 @@ namespace UE::AIAssistant
 
 		AfterEach([this]
 		{
-			if (Buffer)
-			{
-				(void)FTransactionBufferManager::DestroyTransactionBuffer(BufferName);
-				Buffer = nullptr;
-			}
-			TrackerBuffer.Reset();
+			Buffer.Reset();
 			Store.Reset();
 			Object.Reset();
 		});
@@ -149,10 +142,7 @@ namespace UE::AIAssistant
 		{
 			BeforeEach([this]
 			{
-				Buffer = NewObject<UAIAssistantAgentTransBuffer>();
-				(void)TestTrue(
-					TEXT("Registered"),
-					FTransactionBufferManager::RegisterTransactionBuffer(BufferName, Buffer));
+				Buffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
 				Buffer->SetRecordStore(Store);
 			});
 
@@ -226,10 +216,10 @@ namespace UE::AIAssistant
 		{
 			It(TEXT("tracks transactional objects created while active"), [this]
 			{
-				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				Buffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
 				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
-					TrackerBuffer.Get());
-				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
+					Buffer.Get());
+				FAgentCreatedObjectTracker Tracker(Buffer.Get());
 				UAIAssistantAgentUndoTestObject* Created =
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
@@ -243,10 +233,10 @@ namespace UE::AIAssistant
 
 			It(TEXT("ignores objects without RF_Transactional"), [this]
 			{
-				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				Buffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
 				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
-					TrackerBuffer.Get());
-				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
+					Buffer.Get());
+				FAgentCreatedObjectTracker Tracker(Buffer.Get());
 				(void)NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage());
 				Tracker.FlushTo(*Store);
 
@@ -255,10 +245,10 @@ namespace UE::AIAssistant
 
 			It(TEXT("ignores transient objects"), [this]
 			{
-				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				Buffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
 				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
-					TrackerBuffer.Get());
-				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
+					Buffer.Get());
+				FAgentCreatedObjectTracker Tracker(Buffer.Get());
 				(void)NewObject<UAIAssistantAgentUndoTestObject>(
 					GetTransientPackage(), NAME_None, RF_Transactional | RF_Transient);
 				Tracker.FlushTo(*Store);
@@ -268,10 +258,10 @@ namespace UE::AIAssistant
 
 			It(TEXT("ignores objects that died before the flush"), [this]
 			{
-				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				Buffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
 				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
-					TrackerBuffer.Get());
-				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
+					Buffer.Get());
+				FAgentCreatedObjectTracker Tracker(Buffer.Get());
 				UAIAssistantAgentUndoTestObject* Created =
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
@@ -283,10 +273,10 @@ namespace UE::AIAssistant
 
 			It(TEXT("transfers tracking from a replaced instance to its replacement"), [this]
 			{
-				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				Buffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
 				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
-					TrackerBuffer.Get());
-				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
+					Buffer.Get());
+				FAgentCreatedObjectTracker Tracker(Buffer.Get());
 				UAIAssistantAgentUndoTestObject* Old =
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
@@ -312,10 +302,10 @@ namespace UE::AIAssistant
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
 
-				TrackerBuffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
+				Buffer.Reset(NewObject<UAIAssistantAgentTransBuffer>());
 				const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
-					TrackerBuffer.Get());
-				FAgentCreatedObjectTracker Tracker(TrackerBuffer.Get());
+					Buffer.Get());
+				FAgentCreatedObjectTracker Tracker(Buffer.Get());
 				UAIAssistantAgentUndoTestObject* Replacement =
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						GetTransientPackage(), NAME_None, RF_Transactional);
@@ -327,61 +317,6 @@ namespace UE::AIAssistant
 
 				(void)TestTrue(TEXT("StoreEmpty"), Store->IsEmpty());
 				(void)TestTrue(TEXT("ReplacementAlive"), IsValid(Replacement));
-			});
-		});
-
-		Describe(TEXT("RegisterTransactionBuffer"), [this]
-		{
-			It(TEXT("registers an external buffer and refuses duplicate names"), [this]
-			{
-				AddExpectedMessage(
-					TEXT("already exists"), ELogVerbosity::Warning,
-					EAutomationExpectedMessageFlags::Contains,
-					/*Occurrences=*/1, /*IsRegex=*/false);
-
-				Buffer = NewObject<UAIAssistantAgentTransBuffer>();
-				(void)TestTrue(
-					TEXT("FirstRegister"),
-					FTransactionBufferManager::RegisterTransactionBuffer(BufferName, Buffer));
-				(void)TestEqual(
-					TEXT("Lookup"),
-					static_cast<UTransBuffer*>(
-						FTransactionBufferManager::GetTransactionBuffer(BufferName)),
-					static_cast<UTransBuffer*>(Buffer));
-
-				UAIAssistantAgentTransBuffer* Other = NewObject<UAIAssistantAgentTransBuffer>();
-				(void)TestFalse(
-					TEXT("DuplicateRefused"),
-					FTransactionBufferManager::RegisterTransactionBuffer(BufferName, Other));
-			});
-
-			It(TEXT("refuses registering one buffer under a second name"), [this]
-			{
-				AddExpectedMessage(
-					TEXT("already registered as"), ELogVerbosity::Warning,
-					EAutomationExpectedMessageFlags::Contains,
-					/*Occurrences=*/1, /*IsRegex=*/false);
-
-				Buffer = NewObject<UAIAssistantAgentTransBuffer>();
-				(void)TestTrue(
-					TEXT("FirstRegister"),
-					FTransactionBufferManager::RegisterTransactionBuffer(BufferName, Buffer));
-				(void)TestFalse(
-					TEXT("SecondNameRefused"),
-					FTransactionBufferManager::RegisterTransactionBuffer(
-						TEXT("AgentCaptureSpecBufferAlias"), Buffer));
-			});
-
-			It(TEXT("rejects null buffers"), [this]
-			{
-				AddExpectedMessage(
-					TEXT("buffer is null"), ELogVerbosity::Warning,
-					EAutomationExpectedMessageFlags::Contains,
-					/*Occurrences=*/1, /*IsRegex=*/false);
-
-				(void)TestFalse(
-					TEXT("NullRefused"),
-					FTransactionBufferManager::RegisterTransactionBuffer(BufferName, nullptr));
 			});
 		});
 	}

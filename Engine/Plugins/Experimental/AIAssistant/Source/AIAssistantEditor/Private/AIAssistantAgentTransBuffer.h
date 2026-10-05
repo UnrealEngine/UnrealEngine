@@ -16,10 +16,11 @@ namespace UE::AIAssistant
  * Transaction buffer for agent tool-call capture windows.
  *
  * Installed as the GEditor->Trans override while an agent tool call runs (see
- * UE::AIAssistant::FTransactionBufferManager), so internal FScopedTransaction /
- * BeginTransaction calls made by tools route here instead of the editor's undo
- * queue. Every transaction it begins is a FAgentCaptureTransaction wired to the
- * record store, so Modify() snapshots tee into reinstancing-safe records.
+ * UE::AIAssistant::FAgentUndoManager, which owns one buffer per call), so
+ * internal FScopedTransaction / BeginTransaction calls made by tools route here
+ * instead of the editor's undo queue. Every transaction it begins is a
+ * FAgentCaptureTransaction wired to the record store, so Modify() snapshots tee
+ * into reinstancing-safe records.
  *
  * Undo and Redo are refused: applying the captured engine records would
  * flip-deserialize snapshots that go stale under Blueprint reinstancing - the
