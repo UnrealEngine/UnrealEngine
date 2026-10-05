@@ -3339,8 +3339,9 @@ public:
 				}
 				else
 				{
-					UE_LOGF(LogSerialization, Warning, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' FAILED: %ls",
-						*LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize(), *Status.Status().ToString());
+					const bool bUnmappable = Status.Status().GetErrorCode() == EIoErrorCode::FileOpenFailed;
+					UE_CLOGF(bUnmappable,  LogSerialization, Verbose, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' FAILED: %ls", *LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize(), *Status.Status().ToString());
+					UE_CLOGF(!bUnmappable, LogSerialization, Warning, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' FAILED: %ls", *LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize(), *Status.Status().ToString());
 
 					BulkData.ForceBulkDataResident();
 				}

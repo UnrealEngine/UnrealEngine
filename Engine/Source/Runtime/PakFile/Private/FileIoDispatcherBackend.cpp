@@ -61,17 +61,13 @@ public:
 		, SharedMappedFileHandle(MoveTemp(InSharedMappedFileHandle))
 		, BlockOffset(InBlockOffset)
 	{
+		check(SharedMappedFileHandle.IsValid());
 	}
 
 	virtual ~FMappedFileProxy() { }
 
 	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) override
 	{
-		if (!SharedMappedFileHandle.IsValid())
-		{
-			return nullptr;
-		}
-
 		const int64 OffsetInPartition = BlockOffset + Offset;
 		TUniquePtr<IMappedFileRegion> Region(SharedMappedFileHandle->MapRegion(OffsetInPartition, BytesToMap, Flags));
 		if (!Region.IsValid())
@@ -233,6 +229,7 @@ struct FContainerPartition
 	// Shared rather than unique: regions mapped out of this handle hold their own references and
 	// can outlive the partition, which is destroyed when the container is unmounted.
 	TSharedPtr<IMappedFileHandle>	MappedFileHandle;
+	bool							bOpenMappedFailed = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1277,7 +1274,7 @@ TIoStatusOr<FIoMappedRegion> FFileIoDispatcherBackend::OpenMapped(const FIoChunk
 	uint64 BlockOffsetInPartition					= MAX_uint64;
 	FContainerPartition& Partition					= Container.GetPartition(Block.GetOffset(), BlockOffsetInPartition);
 
-	if (Partition.MappedFileHandle.IsValid() == false)
+	if (Partition.MappedFileHandle.IsValid() == false && Partition.bOpenMappedFailed == false)
 	{
 		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
 		if (FOpenMappedResult Result = Ipf.OpenMappedEx2(*Partition.Filename); !Result.HasError())
@@ -1286,8 +1283,8 @@ TIoStatusOr<FIoMappedRegion> FFileIoDispatcherBackend::OpenMapped(const FIoChunk
 		}
 		else
 		{
-			UE_LOGF(LogIoStore, Error, "Failed to memory map chunk, ChunkId='%ls', Filename='%ls', Reason='%ls'",
-				*LexToString(ChunkId), *Partition.Filename, *Result.GetError().GetMessage());
+			Partition.bOpenMappedFailed = true;
+			UE_LOGF(LogIoStore, Error, "Failed to memory map container file, Filename='%ls', Reason='%ls'", *Partition.Filename, *Result.GetError().GetMessage());
 		}
 	}
 
@@ -1316,7 +1313,7 @@ TIoStatusOr<FIoMappedRegion> FFileIoDispatcherBackend::OpenMapped(const FIoChunk
 			*LexToString(ChunkId), *Partition.Filename, BlockOffsetInPartition + Options.GetOffset(), ResolvedSize);
 	}
 
-	return FIoStatus(EIoErrorCode::FileOpenFailed);
+	return FIoStatus(EIoErrorCode::ReadError);
 }
 
 void FFileIoDispatcherBackend::HandleSignatureError(FIoRequestImpl& DispatcherRequest, uint32 FailedBlockIndex)

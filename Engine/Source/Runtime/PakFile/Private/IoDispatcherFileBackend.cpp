@@ -66,6 +66,7 @@ public:
 		, PartitionSize(InPartitionSize)
 		, SharedMappedFileHandle(MoveTemp(InSharedMappedFileHandle))
 	{
+		check(SharedMappedFileHandle.IsValid());
 	}
 
 	virtual ~FMappedFileProxy() { }
@@ -76,11 +77,6 @@ public:
 		if (PartitionSize)
 		{
 			Offset %= PartitionSize;
-		}
-
-		if (!SharedMappedFileHandle.IsValid())
-		{
-			return nullptr;
 		}
 
 		TUniquePtr<IMappedFileRegion> Region(SharedMappedFileHandle->MapRegion(Offset, BytesToMap, Flags));
@@ -725,7 +721,7 @@ FFileIoStoreContainerFilePartition::~FFileIoStoreContainerFilePartition()
 TSharedPtr<IMappedFileHandle> FFileIoStoreContainerFilePartition::BorrowMappedFileHandle()
 {
 	UE::TUniqueLock Lock(MappedFileHandleMutex);
-	if (UNLIKELY(!MappedFileHandle.IsValid()))
+	if (UNLIKELY(!MappedFileHandle.IsValid() && !bOpenMappedFailed))
 	{
 		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
 		FOpenMappedResult Result = Ipf.OpenMappedEx2(*FilePath);
@@ -735,7 +731,8 @@ TSharedPtr<IMappedFileHandle> FFileIoStoreContainerFilePartition::BorrowMappedFi
 		}
 		else
 		{
-			UE_LOGF(LogIoDispatcher, Error, "OpenMappedEx failed on: %ls", *FilePath);
+			bOpenMappedFailed = true;
+			UE_LOGF(LogIoDispatcher, Error, "OpenMappedEx failed on: %ls: %ls", *FilePath, *Result.GetError().GetMessage());
 		}
 	}
 	return MappedFileHandle;
@@ -987,6 +984,11 @@ TUniquePtr<IMappedFileHandle> FFileIoStoreReader::GetMappedContainerFileHandle(u
 	if (!EnumHasAnyFlags(ContainerFile.ContainerFlags, EIoContainerFlags::Encrypted))
 	{
 		MappedFileHandle = Partition.BorrowMappedFileHandle();
+	}
+
+	if (!MappedFileHandle.IsValid())
+	{
+		return nullptr;
 	}
 
 	check(Partition.FileSize > 0);
@@ -2333,6 +2335,10 @@ TIoStatusOr<FIoMappedRegion> FFileIoStore::OpenMapped(const FIoChunkId& ChunkId,
 			// pointer/size, handling arbitrary offset/size.
 			// check(BlockOffset > 0 && IsAligned(BlockOffset, FPlatformProperties::GetMemoryMappingAlignment()));
 			TUniquePtr<IMappedFileHandle> MappedFileHandle = Reader->GetMappedContainerFileHandle(BlockOffset);
+			if (!MappedFileHandle.IsValid())
+			{
+				return FIoStatus(EIoErrorCode::FileOpenFailed);
+			}
 			const int64 MappingOffset = BlockOffset + Options.GetOffset();
 			IMappedFileRegion* MappedFileRegion = MappedFileHandle->MapRegion(MappingOffset, ResolvedSize);
 			if (MappedFileRegion != nullptr)

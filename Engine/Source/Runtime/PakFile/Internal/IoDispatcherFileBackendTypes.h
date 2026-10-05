@@ -52,6 +52,7 @@ struct FFileIoStoreContainerFilePartition
 private:
 	TSharedPtr<IMappedFileHandle> MappedFileHandle;
 	UE::FMutex MappedFileHandleMutex;
+	bool bOpenMappedFailed = false;
 };
 
 struct FFileIoStoreContainerFile
