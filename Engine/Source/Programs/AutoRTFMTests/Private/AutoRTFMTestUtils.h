@@ -4,6 +4,7 @@
 
 #include "AutoRTFM.h"
 #include "AutoRTFM/Defines.h"
+#include "AutoRTFM/Testing.h"
 #include "Containers/StringConv.h"
 #include "HAL/Platform.h"
 #include "Logging/StructuredLog.h"
@@ -33,6 +34,27 @@ struct FScopedRetry
 
 	AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState OldRetry;
 };
+
+#if AUTORTFM_SANITIZER && AUTORTFM_ENABLE_TEST_UTILS
+using FCaptureCallstack = size_t (*)(size_t, autortfm_callstack_frame*);
+
+// Overrides capture only on the calling thread; the installed callback itself stays unchanged.
+class FScopedCaptureCallstack final
+{
+public:
+	AUTORTFM_DISABLE explicit FScopedCaptureCallstack(FCaptureCallstack Capture);
+	AUTORTFM_DISABLE ~FScopedCaptureCallstack();
+
+	FScopedCaptureCallstack(const FScopedCaptureCallstack&) = delete;
+	FScopedCaptureCallstack& operator=(const FScopedCaptureCallstack&) = delete;
+
+private:
+	FCaptureCallstack Previous;
+};
+
+// Called only during the pre-initialization InterceptExternAPIs hook.
+AUTORTFM_DISABLE void InstallCaptureCallstackOverride(autortfm_extern_api& API);
+#endif
 
 #if AUTORTFM_SANITIZER
 // A helper class that temporarily changes the AutoRTFM sanitizer mode for the

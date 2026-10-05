@@ -392,7 +392,9 @@ void FSanitizer::AbortTransaction(TransactionID ID)
 	const autortfm_log_severity Severity = (Mode == Sanitizer::EMode::Error) ? autortfm_log_error : autortfm_log_warn;
 	FCallstackTree::FHandle const OpenHandle = GetCallstackHandle(ProgramCounter);
 
-	if (Severity == autortfm_log_warn)
+	// An invalid handle has no origin to compare: deduplicating InvalidHandle would
+	// silently hide unrelated collisions (including different callers of one open helper).
+	if (Severity == autortfm_log_warn && OpenHandle != FCallstackTree::InvalidHandle)
 	{
 		if (!ReportedCallstacks.emplace(OpenHandle).second)
 		{

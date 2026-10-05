@@ -3,6 +3,7 @@
 #include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
 #include "AutoRTFM/AutoRTFMTestingUE.h"
+#include "AutoRTFMTestUtils.h"
 #include "CoreMinimal.h"
 #include "Misc/EventPool.h"
 #include "Misc/LazySingleton.h"
@@ -15,6 +16,39 @@
 #include "Serialization/PackageStore.h"
 
 IMPLEMENT_APPLICATION(AutoRTFMTests, "AutoRTFMTests");
+
+#if AUTORTFM_SANITIZER && AUTORTFM_ENABLE_TEST_UTILS
+namespace AutoRTFMTestUtils
+{
+namespace
+{
+thread_local FCaptureCallstack CaptureOverride = nullptr;
+FCaptureCallstack RealCapture = nullptr;
+
+AUTORTFM_DISABLE size_t CaptureCallstack(size_t MaxFrames, autortfm_callstack_frame* StackOut)
+{
+	return (CaptureOverride ? CaptureOverride : RealCapture)(MaxFrames, StackOut);
+}
+}
+
+AUTORTFM_DISABLE FScopedCaptureCallstack::FScopedCaptureCallstack(FCaptureCallstack Capture)
+	: Previous(CaptureOverride)
+{
+	CaptureOverride = Capture;
+}
+
+AUTORTFM_DISABLE FScopedCaptureCallstack::~FScopedCaptureCallstack()
+{
+	CaptureOverride = Previous;
+}
+
+AUTORTFM_DISABLE void InstallCaptureCallstackOverride(autortfm_extern_api& API)
+{
+	RealCapture = API.CaptureCallstack;
+	API.CaptureCallstack = &CaptureCallstack;
+}
+}
+#endif
 
 #define CATCH_AMALGAMATED_CUSTOM_MAIN
 #include "catch_amalgamated.cpp"
@@ -198,6 +232,9 @@ AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 	AutoRTFM::Testing::InterceptExternAPIs([&](autortfm_extern_api& API)
 	{
 		AutoRTFMTrackingAllocator.Install(API, bRecordAllocationStackTraces);
+#if AUTORTFM_SANITIZER && AUTORTFM_ENABLE_TEST_UTILS
+		AutoRTFMTestUtils::InstallCaptureCallstackOverride(API);
+#endif
 	});
 #endif // AUTORTFM_ENABLE_TEST_UTILS
 

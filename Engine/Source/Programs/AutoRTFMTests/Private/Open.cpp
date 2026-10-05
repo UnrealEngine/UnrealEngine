@@ -897,6 +897,77 @@ TEST_CASE("Open.Collision")
 }
 #endif // AUTORTFM_SANITIZER
 
+#if AUTORTFM_SANITIZER && AUTORTFM_ENABLE_TEST_UTILS
+namespace
+{
+AUTORTFM_DISABLE size_t CaptureNoFrames(size_t, autortfm_callstack_frame*)
+{
+    return 0;
+}
+
+AUTORTFM_DISABLE void SyntheticOpenWriteFrame() {}
+
+AUTORTFM_DISABLE size_t CaptureOneFrame(size_t MaxFrames, autortfm_callstack_frame* StackOut)
+{
+    if (!MaxFrames)
+    {
+        return 0;
+    }
+    StackOut[0] = reinterpret_cast<autortfm_callstack_frame>(&SyntheticOpenWriteFrame);
+    return 1;
+}
+}
+
+TEST_CASE("Open.Collision.EmptyCaptureReportsEveryConflict")
+{
+    AUTORTFM_SCOPED_DISABLE_RETRY();
+    AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
+    AutoRTFMTestUtils::FScopedCaptureCallstack Capture(&CaptureNoFrames);
+
+    int Value = 0;
+    for (int Iteration = 0; Iteration < 2; ++Iteration)
+    {
+        // Capture separately for each transaction, as for fresh Catch sections:
+        // an earlier empty-stack report must not suppress this transaction's warning.
+        FCaptureWarningContext WarningContext;
+        REQUIRE(AutoRTFM::ETransactionResult::Committed == AutoRTFM::Transact([&]
+        {
+            Value = 42 + Iteration;
+            AssignIntPointer(&Value, 24 + Iteration);
+        }));
+        REQUIRE(Value == 24 + Iteration);
+        REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+    }
+}
+
+TEST_CASE("Open.Collision.ValidCaptureDeduplicates")
+{
+    AUTORTFM_SCOPED_DISABLE_RETRY();
+    AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
+    AutoRTFMTestUtils::FScopedCaptureCallstack Capture(&CaptureOneFrame);
+
+    int Value = 0;
+    for (int Iteration = 0; Iteration < 2; ++Iteration)
+    {
+        FCaptureWarningContext WarningContext;
+        REQUIRE(AutoRTFM::ETransactionResult::Committed == AutoRTFM::Transact([&]
+        {
+            Value = 42 + Iteration;
+            AssignIntPointer(&Value, 24 + Iteration);
+        }));
+        REQUIRE(Value == 24 + Iteration);
+        if (Iteration == 0)
+        {
+            REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+        }
+        else
+        {
+            REQUIRE(!WarningContext.HasWarnings());
+        }
+    }
+}
+#endif // AUTORTFM_SANITIZER && AUTORTFM_ENABLE_TEST_UTILS
+
 TEST_CASE("Open.OpenBehavior.OnCommit")
 {
     SECTION("SameAsClosed.FromOpen.Commit")
