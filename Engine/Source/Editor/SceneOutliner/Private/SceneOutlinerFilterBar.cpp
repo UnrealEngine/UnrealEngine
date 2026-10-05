@@ -53,22 +53,20 @@ void SSceneOutlinerFilterBar::SaveSettings()
 		return;
 	}
 
-	// Get the settings unique to this instance and the common settings
+	// Get the settings unique to this instance
 	FFilterBarSettings* InstanceSettings = &UFilterBarConfig::Get()->FilterBars.FindOrAdd(FilterBarIdentifier);
-	FFilterBarSettings* SharedSettings = &UFilterBarConfig::Get()->FilterBars.FindOrAdd(SharedIdentifier);
 
-	// Empty both the configs, we are just going to re-save everything there
+	// Empty the config, we are just going to re-save everything there
 	InstanceSettings->Empty();
-	SharedSettings->Empty();
 
 	// Save all the programatically added filters normally
 	SaveFilters(InstanceSettings);
 
-	/** For each custom text filter: Save the filterdata into the common settings, so that all instances that use it
-	 *	are synced.
-	 *	For each CHECKED custom text filter: Save just the filter name, and the checked and active state into the
+	/** For each checked custom text filter: Save just the filter name, and the checked/active state into the
 	 *	instance settings. Those are specific to this instance (i.e we don't want a filter to be active in all
 	 *	instances if activated in one)
+	 *
+	 *	The shared definitions of custom text filters are saved separately by the CustomTextFilter handlers.
 	 */
 	for (const TSharedRef<ICustomTextFilter<SceneOutliner::FilterBarType>>& CustomTextFilter : this->CustomTextFilters)
 	{
@@ -76,26 +74,17 @@ void SSceneOutlinerFilterBar::SaveSettings()
 		TSharedRef<FFilterBase<SceneOutliner::FilterBarType>> CustomFilter = CustomTextFilter->GetFilter().ToSharedRef();
 			
 		// Is the filter "checked", i.e visible in the filter bar
-		bool bIsChecked = IsFrontendFilterInUse(CustomFilter);
-
-		// Is the filter "active", i.e visible and enabled in the filter bar
-		bool bIsActive = IsFilterActive(CustomFilter);
-
-		// Get the data associated with this filter
-		FCustomTextFilterData FilterData = CustomTextFilter->CreateCustomTextFilterData();
-
-		// Just save the filter data into the shared settings
-		FCustomTextFilterState SharedFilterState;
-		SharedFilterState.FilterData = FilterData;
-		SharedSettings->CustomTextFilters.Add(SharedFilterState);
-
+		const bool bIsChecked = IsFrontendFilterInUse(CustomFilter);
 		if(bIsChecked)
 		{
+			// Is the filter "active", i.e visible and enabled in the filter bar
+			const bool bIsActive = IsFilterActive(CustomFilter);
+			
 			// Create a duplicate filter data that just contains the filter label for this instance to know
 			FCustomTextFilterData InstanceFilterData;
-			InstanceFilterData.FilterLabel = FilterData.FilterLabel;
+			InstanceFilterData.FilterLabel = CustomTextFilter->CreateCustomTextFilterData().FilterLabel;
 			
-			// Just save the filter name and enabled/active state into the shared settings
+			// Just save the filter name and enabled/active state into the instance settings
 			FCustomTextFilterState InstanceFilterState;
 			InstanceFilterState.bIsChecked = bIsChecked;
 			InstanceFilterState.bIsActive = bIsActive;
@@ -104,6 +93,47 @@ void SSceneOutlinerFilterBar::SaveSettings()
 			InstanceSettings->CustomTextFilters.Add(InstanceFilterState);
 		}
 	}
+
+	SaveConfig();
+}
+
+void SSceneOutlinerFilterBar::AddSharedCustomTextFilter(const FCustomTextFilterData& InFilterData)
+{
+	FFilterBarSettings* SharedSettings = &UFilterBarConfig::Get()->FilterBars.FindOrAdd(SharedIdentifier);
+
+	FCustomTextFilterState* ExistingFilterState = SharedSettings->CustomTextFilters.FindByPredicate(
+		[&InFilterData](const FCustomTextFilterState& FilterState)
+		{
+			return FilterState.FilterData.FilterLabel.EqualTo(InFilterData.FilterLabel);
+		});
+
+	if(ExistingFilterState)
+	{
+		ExistingFilterState->FilterData = InFilterData;
+	}
+	else
+	{
+		FCustomTextFilterState NewFilterState;
+		NewFilterState.FilterData = InFilterData;
+		SharedSettings->CustomTextFilters.Add(NewFilterState);
+	}
+
+	SaveConfig();
+}
+
+void SSceneOutlinerFilterBar::RemoveSharedCustomTextFilter(const FText& InFilterLabel)
+{
+	if(InFilterLabel.IsEmpty())
+	{
+		return;
+	}
+
+	FFilterBarSettings* SharedSettings = &UFilterBarConfig::Get()->FilterBars.FindOrAdd(SharedIdentifier);
+	SharedSettings->CustomTextFilters.RemoveAll(
+		[&InFilterLabel](const FCustomTextFilterState& FilterState)
+		{
+			return FilterState.FilterData.FilterLabel.EqualTo(InFilterLabel);
+		});
 
 	SaveConfig();
 }
@@ -163,6 +193,12 @@ void SSceneOutlinerFilterBar::AddTypeFilter(const TSharedRef<FFilterBase<SceneOu
 void SSceneOutlinerFilterBar::CreateTypeFiltersMenuSection(UToolMenu* InMenu,
 	TArray<TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>> InFilters)
 {
+	// Don't rely on the order the filters were passed in, sort alphabetically here
+	InFilters.Sort([](const TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>& A, const TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>& B)
+	{
+		return A.IsValid() && B.IsValid() && A->GetDisplayName().CompareTo(B->GetDisplayName()) < 0;
+	});
+
 	FToolMenuSection& Section = InMenu->AddSection("Section");
 	for (const TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>& Filter : InFilters)
 	{
@@ -448,35 +484,46 @@ void SSceneOutlinerFilterBar::OnCreateCustomTextFilter(const FCustomTextFilterDa
 	// If we are using shared settings (i.e sharing custom text filters) broadcast the event for all other instances to update
 	if(bUseSharedSettings)
 	{
-		// First save the shared settings for other instances to use
 		SaveSettings();
-		CustomTextFilterEvent.Broadcast(AsShared());
+		AddSharedCustomTextFilter(InFilterData);
+		CustomTextFilterEvent.Broadcast(AsShared(), FText::GetEmpty());
 	}
 }
 
 void SSceneOutlinerFilterBar::OnModifyCustomTextFilter(const FCustomTextFilterData& InFilterData, TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>> InFilter)
 {
+	const FText PreviousLabel = InFilter ? InFilter->CreateCustomTextFilterData().FilterLabel : FText::GetEmpty();
+
 	SAssetFilterBar<SceneOutliner::FilterBarType>::OnModifyCustomTextFilter(InFilterData, InFilter);
 
 	// If we are using shared settings (i.e sharing custom text filters) broadcast the event for all other instances to update
 	if(bUseSharedSettings)
 	{
-		// First save the shared settings for other instances to use
 		SaveSettings();
-		CustomTextFilterEvent.Broadcast(AsShared());
+
+		if(!PreviousLabel.EqualTo(InFilterData.FilterLabel))
+		{
+			RemoveSharedCustomTextFilter(PreviousLabel);
+		}
+		AddSharedCustomTextFilter(InFilterData);
+
+		// Tell listeners the previous label so a rename can be matched to their existing copy
+		CustomTextFilterEvent.Broadcast(AsShared(), PreviousLabel);
 	}
 }
 
 void SSceneOutlinerFilterBar::OnDeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>> InFilter)
 {
+	const FText DeletedLabel = InFilter ? InFilter->CreateCustomTextFilterData().FilterLabel : FText::GetEmpty();
+
 	SAssetFilterBar<SceneOutliner::FilterBarType>::OnDeleteCustomTextFilter(InFilter);
 
 	// If we are using shared settings (i.e sharing custom text filters) broadcast the event for all other instances to update
 	if(bUseSharedSettings)
 	{
-		// First save the shared settings for other instances to use
 		SaveSettings();
-		CustomTextFilterEvent.Broadcast(AsShared());
+		RemoveSharedCustomTextFilter(DeletedLabel);
+		CustomTextFilterEvent.Broadcast(AsShared(), FText::GetEmpty());
 	}
 }
 
@@ -529,7 +576,7 @@ bool SSceneOutlinerFilterBar::RestoreCustomTextFilterState(const FCustomTextFilt
 	return true;
 }
 
-void SSceneOutlinerFilterBar::OnExternalCustomTextFilterCreated(TSharedPtr<SWidget> BroadcastingFilterBar)
+void SSceneOutlinerFilterBar::OnExternalCustomTextFilterCreated(TSharedPtr<SWidget> BroadcastingFilterBar, FText PreviousLabel)
 {
 	// Do nothing if we aren't using shared settings or if the event was broadcasted by this filter list
 	if(!bUseSharedSettings || BroadcastingFilterBar == AsShared())
@@ -537,53 +584,74 @@ void SSceneOutlinerFilterBar::OnExternalCustomTextFilterCreated(TSharedPtr<SWidg
 		return;
 	}
 
-	/* We are going to remove all our custom text filters and re-load them from the shared settings, since a different
-	 * instance modified them.
-	 */
-
-	// To preserve the state of any checked/active custom text filters
-	TArray<FCustomTextFilterState> CurrentCustomTextFilterStates;
-	
-	for (const TSharedRef<ICustomTextFilter<SceneOutliner::FilterBarType>>& CustomTextFilter : this->CustomTextFilters)
+	const FFilterBarSettings* SharedSettings = UFilterBarConfig::Get()->FilterBars.Find(SharedIdentifier);
+	if(!SharedSettings)
 	{
-		// Get the actual FFilterBase
-		TSharedRef<FFilterBase<SceneOutliner::FilterBarType>> CustomFilter = CustomTextFilter->GetFilter().ToSharedRef();
-			
-		// Is the filter "checked", i.e visible in the filter bar
-		bool bIsChecked = IsFrontendFilterInUse(CustomFilter);
+		return;
+	}
+	
+	auto FindByLabel = [this](const FText& Label)
+	{
+		return this->CustomTextFilters.FindByPredicate(
+			[&Label](const TSharedRef<ICustomTextFilter<SceneOutliner::FilterBarType>>& Element)
+			{
+				return Element->CreateCustomTextFilterData().FilterLabel.EqualTo(Label);
+			});
+	};
 
-		// Is the filter "active", i.e visible and enabled in the filter bar
-		bool bIsActive = IsFilterActive(CustomFilter);
-
-		// Only save the state if the filter is checked so we can restore it
-		if(bIsChecked)
+	for (const FCustomTextFilterState& FilterState : SharedSettings->CustomTextFilters)
+	{
+		// Only look for the Previous Label if a filter goes unfound (meaning it was renamed)
+		TSharedRef<ICustomTextFilter<SceneOutliner::FilterBarType>>* ExistingFilter = FindByLabel(FilterState.FilterData.FilterLabel);
+		if(!ExistingFilter && !PreviousLabel.IsEmpty())
 		{
-			/* Remove the filter from the list (calling SBasicFilterBar::RemoveFilter because we get a compiler error
-			*  due to SAssetFilterBar overriding RemoveFilter that takes in an SFilter that hides the parent class function
-			*/
-			SBasicFilterBar<SceneOutliner::FilterBarType>::RemoveFilter(CustomFilter, false);
-			
-			FCustomTextFilterState FilterState;
-			FilterState.FilterData = CustomTextFilter->CreateCustomTextFilterData();
-			FilterState.bIsChecked = bIsChecked;
-			FilterState.bIsActive = bIsActive;
-			
-			CurrentCustomTextFilterStates.Add(FilterState);
+			ExistingFilter = FindByLabel(PreviousLabel);
+		}
+		
+		if(ExistingFilter)
+		{
+			(*ExistingFilter)->SetFromCustomTextFilterData(FilterState.FilterData);
+			TSharedRef<FFilterBase<SceneOutliner::FilterBarType>> UpdatedFilter = (*ExistingFilter)->GetFilter().ToSharedRef();
+
+			if(IsFrontendFilterInUse(UpdatedFilter))
+			{
+				const bool bWasActive = IsFilterActive(UpdatedFilter);
+				SBasicFilterBar<SceneOutliner::FilterBarType>::RemoveFilter(UpdatedFilter, false);
+
+				TSharedRef<SFilter> RefreshedFilter = AddFilterToBar(UpdatedFilter);
+				RefreshedFilter->SetEnabled(bWasActive, false);
+				SetFrontendFilterActive(UpdatedFilter, bWasActive);
+			}
+		}
+		else // A new custom filter was created in another window
+		{
+			TSharedRef<ICustomTextFilter<SceneOutliner::FilterBarType>> NewTextFilter = this->CreateTextFilter.Execute().ToSharedRef();
+			NewTextFilter->SetFromCustomTextFilterData(FilterState.FilterData);
+			this->CustomTextFilters.Add(NewTextFilter);
 		}
 	}
 
-	// Get the shared settings and reload the filters
-	FFilterBarSettings* SharedSettings = &UFilterBarConfig::Get()->FilterBars.FindOrAdd(SharedIdentifier);
-	LoadCustomTextFilters(SharedSettings);
-
-	// Restore the state of any previously active ones
-	for(const FCustomTextFilterState& SavedFilterState : CurrentCustomTextFilterStates)
+	// Anything we still have that's no longer in the shared settings was deleted in another window
+	for (int32 Index = this->CustomTextFilters.Num() - 1; Index >= 0; --Index)
 	{
-		RestoreCustomTextFilterState(SavedFilterState);
+		const FText Label = this->CustomTextFilters[Index]->CreateCustomTextFilterData().FilterLabel;
+
+		const bool bDeletedFilter = !SharedSettings->CustomTextFilters.ContainsByPredicate(
+			[&Label](const FCustomTextFilterState& FilterState)
+			{
+				return FilterState.FilterData.FilterLabel.EqualTo(Label);
+			});
+
+		if(bDeletedFilter)
+		{
+			SBasicFilterBar<SceneOutliner::FilterBarType>::RemoveFilter(this->CustomTextFilters[Index]->GetFilter().ToSharedRef(), false);
+			this->CustomTextFilters.RemoveAt(Index);
+		}
 	}
 
-	// Save the settings for this instance
+	// Save this instance and tell the owning Outliner to refresh its content
 	SaveSettings();
+	this->OnFilterChanged.ExecuteIfBound();
 }
 
 #undef LOCTEXT_NAMESPACE

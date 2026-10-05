@@ -11,9 +11,10 @@ public:
 	
 	/**
 	 * An event delegate that is executed when a custom text filter has been created/modified/deleted in any SSceneOutlinerFilterBar
-	 * that is using shared settings.
+	 * that is using shared settings. PreviousLabel is only set for a modify that renamed the filter, so other Outliners can find
+	 * their own copy instead of mistaking the rename for an unrelated new filter.
 	 */
-	DECLARE_EVENT_OneParam(SSceneOutlinerFilterBar, FCustomTextFilterEvent, TSharedPtr<SWidget> /* BroadcastingFilterBar */);
+	DECLARE_EVENT_TwoParams(SSceneOutlinerFilterBar, FCustomTextFilterEvent, TSharedPtr<SWidget> /* BroadcastingFilterBar */, FText /* PreviousLabel */);
 	
 	using FOnFilterChanged = typename SBasicFilterBar<SceneOutliner::FilterBarType>::FOnFilterChanged;
 	using FCompareItemWithClassNames = typename FAssetFilter<SceneOutliner::FilterBarType>::FCompareItemWithClassNames;
@@ -113,11 +114,17 @@ private:
 		TArray<TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>> Filters;
 	};
 	
-	/** Handler for when another Filter Bar using shared settings creates a custom text filter */
-	void OnExternalCustomTextFilterCreated(TSharedPtr<SWidget> BroadcastingFilterBar);
+	/** Handler for when another Filter Bar using shared settings creates/modifies/deletes a custom text filter */
+	void OnExternalCustomTextFilterCreated(TSharedPtr<SWidget> BroadcastingFilterBar, FText PreviousLabel);
 	
 	/** Empty our list of custom text filters, and load from the given config */
 	void LoadCustomTextFilters(const FFilterBarSettings* FilterBarConfig);
+
+	/** Add or update (if already existing) a  custom text filter's definition in the shared settings */
+	void AddSharedCustomTextFilter(const FCustomTextFilterData& InFilterData);
+
+	/** Remove a custom text filter's definition from the shared settings */
+	void RemoveSharedCustomTextFilter(const FText& InFilterLabel);
 
 	/** Find the custom text filter corresponding to the specified state, and restore it's state to what is specified
 	 *  @return True if the filter was restored successfully, false if not
