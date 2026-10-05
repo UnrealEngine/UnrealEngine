@@ -1301,9 +1301,56 @@ class MultiOptionSetting(OptionSetting):
     which may optionally be a subset of a fixed set of options.
     '''
 
+    signal_possible_values_changed = QtCore.Signal()
+
+    def __init__(
+        self,
+        *args,
+        refresh_callback: Optional[Callable[[Optional[str]], None]] = None,
+        **kwargs
+    ):
+        '''
+        Args:
+            refresh_callback: If provided, a refresh button is shown next to
+                the combo. Clicking it invokes the callback with the override
+                device name; the callback is expected to (eventually) call
+                update_possible_values().
+        '''
+        super().__init__(*args, **kwargs)
+        self._refresh_callback = refresh_callback
+        self.signal_possible_values_changed.connect(
+            self._refresh_possible_values)
+
+    def update_possible_values(self, possible_values: list):
+        '''
+        Replace the set of selectable options and refresh any live widgets.
+        '''
+        if self.possible_values == possible_values:
+            return
+
+        self.possible_values = list(possible_values)
+        self.signal_possible_values_changed.emit()
+
+    @QtCore.Slot()
+    def _refresh_possible_values(self):
+        widgets = {None: self._base_widget, **self._override_widgets}
+        for device_name, widget in widgets.items():
+            if widget is None:
+                continue
+
+            # Rebuild the combo's rows (keeping its disabled placeholder row 0)
+            # without emitting selection changes, so the stored value is
+            # untouched and nothing is saved.
+            with QtCore.QSignalBlocker(widget):
+                widget.model().removeRows(1, widget.count() - 1)
+                selected_values = self.get_value(device_name)
+                widget.add_items(
+                    selected_values, self.possible_values or selected_values)
+                widget.on_stateChanged(None)
+
     def _create_widgets(
             self, override_device_name: Optional[str] = None
-    ) -> sb_widgets.MultiSelectionComboBox:
+    ) -> sb_widgets.MultiSelectionComboBox | QtWidgets.QHBoxLayout:
         combo = sb_widgets.MultiSelectionComboBox()
         if self.tool_tip:
             combo.setToolTip(self.tool_tip)
@@ -1322,7 +1369,27 @@ class MultiOptionSetting(OptionSetting):
                 self._on_widget_value_changed(
                     entries, override_device_name=override_device_name))
 
-        return combo
+        if self._refresh_callback is None:
+            return combo
+
+        # Same combo + refresh button arrangement as UAssetSetting. The combo
+        # must expand or the layout splits the row evenly with the button.
+        combo.setSizePolicy(
+            QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
+
+        btn_refresh = sb_widgets.ControlQPushButton()
+        btn_refresh.setIcon(QtGui.QIcon(':/icons/images/icon_refresh.png'))
+        btn_refresh.setProperty("frameless", True)
+        btn_refresh.setToolTip("Refresh list")
+        btn_refresh.setDefault(False)
+        btn_refresh.setAutoDefault(False)
+        btn_refresh.clicked.connect(
+            lambda: self._refresh_callback(override_device_name))
+
+        layout = QtWidgets.QHBoxLayout()
+        layout.addWidget(combo)
+        layout.addWidget(btn_refresh)
+        return layout
 
     def _on_setting_changed(
             self, new_value,
