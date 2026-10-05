@@ -16,7 +16,6 @@
 #include "VisualizeTexture.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "Lumen/Lumen.h"
-#include "MegaLights/MegaLights.h"
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
@@ -797,11 +796,6 @@ bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 	}
 
 	if (Renderer->IsLumenEnabled(View) && Lumen::UseGlobalSDFObjectGrid(ViewFamily))
-	{
-		return true;
-	}
-
-	if (MegaLights::IsUsingGlobalSDF(ViewFamily))
 	{
 		return true;
 	}

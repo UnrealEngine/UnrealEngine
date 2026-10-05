@@ -1,10 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../Common.ush"
-#define DISTANCE_FIELD_IN_VIEW_UB 1
 #include "../BlueNoise.ush"
-#include "../DistanceField/GlobalDistanceFieldShared.ush"
-#include "../DistanceField/GlobalDistanceFieldUtils.ush"
 #if SCREEN_TRACE_QUALITY == 1
 	#define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
 	#define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 1
@@ -18,9 +15,6 @@
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsTileClassification.ush"
 #include "../StochasticLighting/StochasticLightingRayTracing.ush"
-#if HAIR_VOXEL_TRACES
-	#include "../HairStrands/HairStrandsRaytracing.ush"
-#endif
 
 Buffer<uint> CompactedTraceTexelAllocator;
 
@@ -414,85 +408,6 @@ void ScreenSpaceRayTraceLightSamplesCS(
 
 #endif
 
-
-#ifdef SoftwareRayTraceLightSamplesCS
-
-[numthreads(THREADGROUP_SIZE, 1, 1)]
-void SoftwareRayTraceLightSamplesCS(
-	uint3 GroupId : SV_GroupID,
-	uint3 GroupThreadId : SV_GroupThreadID,
-	uint3 DispatchThreadId : SV_DispatchThreadID)
-{
-	uint TraceTexelIndex = DispatchThreadId.x;
-
-	if (TraceTexelIndex < CompactedTraceTexelAllocator[0])
-	{
-		uint2 SampleCoord = UnpackTraceTexel(CompactedTraceTexelData[TraceTexelIndex]);
-		uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
-		uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
-
-		FDebugContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.55, 0.45));
-
-		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-		float SceneDepth = DownsampledSceneDepth[DownsampledScreenCoord];
-		float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
-
-		FLightSample LightSample = UnpackLightSample(RWLightSamples[SampleCoord]);
-		FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
-		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);
-		
-		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
-
-		const float RayTMin = LightSampleRay.RayDistance;
-		const float RayTMax = max(RayTMin, LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData));
-
-		FGlobalSDFTraceInput TraceInput = SetupGlobalSDFTraceInput(TranslatedWorldPosition, LightSampleTrace.Direction, RayTMin, RayTMax, 1.0f, 1.0f);
-
-		// #ml_todo: setup bias
-		TraceInput.VoxelSizeRelativeBias = 0.5f;
-		TraceInput.VoxelSizeRelativeRayEndBias = 0.5f;
-		TraceInput.DitherScreenCoord = SampleCoord;
-
-		FGlobalSDFTraceResult SDFResult = RayTraceGlobalDistanceField(TraceInput);
-
-		#if HAIR_VOXEL_TRACES
-		{
-			// #ml_todo: replace with spatiotemporal blue noise
-			// #ml_todo: also check if DownsampledScreenCoord should be used instead to benefit from error-diffusion 
-			FRandomSequence RandSequence = RandomSequenceCreate(uint3(SampleCoord, MegaLightsStateFrameIndex), 0, 1);
-			SDFResult.HitTime = TraverseHair(ScreenCoord, RandSequence, TraceInput.TranslatedWorldRayStart, TraceInput.WorldRayDirection, SDFResult.HitTime, VirtualVoxel.Raytracing_ShadowOcclusionThreshold);
-		}
-		#endif
-
-		const bool bHit = GlobalSDFTraceResultIsHit(SDFResult);
-		if (bHit)
-		{
-			LightSample.bVisible = false;
-			RWLightSamples[SampleCoord] = PackLightSample(LightSample);
-		}
-
-		#if DEBUG_MODE
-		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
-		{
-			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
-
-			float3 RayStart = TraceInput.TranslatedWorldRayStart + TraceInput.WorldRayDirection * TraceInput.MinTraceDistance;
-			float3 RayEnd = TraceInput.TranslatedWorldRayStart + TraceInput.WorldRayDirection * (bHit ? SDFResult.HitTime : TraceInput.MaxTraceDistance);
-			float4 RayColor = float4(LightData.Color.xyz / Luminance(LightData.Color.xyz), 1.0f);
-
-			if (bHit)
-			{
-				RayColor.xyz = 0.0f;
-			}
-
-			AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
-			AddCrossTWS(DebugContext, RayEnd, 2.0f, RayColor);
-		}
-		#endif
-	}
-}
-
-#endif
 
 #ifdef PrintTraceStatsCS
 

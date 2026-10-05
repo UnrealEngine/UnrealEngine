@@ -540,14 +540,9 @@ namespace MegaLights
 			&& ShouldCompileShaders(ViewFamily.GetShaderPlatform());
 	}
 
-	bool HasRequiredTracingData(const FSceneViewFamily& ViewFamily)
-	{
-		return IsHardwareRayTracingSupported(ViewFamily) || IsSoftwareRayTracingSupported(ViewFamily);
-	}
-
 	bool IsEnabled(const FSceneViewFamily& ViewFamily)
 	{
-		return IsRequested(ViewFamily) && HasRequiredTracingData(ViewFamily) && !LumenPT::IsEnabledForDirectLighting(ViewFamily);
+		return IsRequested(ViewFamily) && IsHardwareRayTracingSupported(ViewFamily) && !LumenPT::IsEnabledForDirectLighting(ViewFamily);
 	}
 
 	bool IsEnabledInProject(EShaderPlatform ShaderPlatform)
@@ -2604,7 +2599,7 @@ namespace MegaLights
 	{
 		const bool bRequested = IsRequested(*View.Family);
 
-		if (bRequested && (!HasRequiredTracingData(*View.Family) || IsMissingDirectionalLightData(*View.Family)))
+		if (bRequested && (!IsHardwareRayTracingSupported(*View.Family) || IsMissingDirectionalLightData(*View.Family)))
 		{
 			return true;
 		}
@@ -2631,7 +2626,7 @@ namespace MegaLights
 
 		const bool bRequested = IsRequested(*View.Family);
 
-		if (bRequested && !HasRequiredTracingData(*View.Family))
+		if (bRequested && !IsHardwareRayTracingSupported(*View.Family))
 		{
 			static const FText MainMessage = NSLOCTEXT("Renderer", "MegaLightsCantDisplay", "MegaLights is enabled, but has no ray tracing data and won't operate correctly.");
 			Writer.DrawLine(MainMessage);
