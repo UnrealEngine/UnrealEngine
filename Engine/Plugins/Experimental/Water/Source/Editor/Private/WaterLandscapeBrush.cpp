@@ -360,8 +360,6 @@ void AWaterLandscapeBrush::PostRegisterAllComponents()
 	{
 		if (!OnLoadedActorRemovedFromLevelEventHandle.IsValid())
 		{
-			check(!OnLoadedActorRemovedFromLevelEventHandle.IsValid());
-
 			// In world partition, actors don't belong to levels and the on loaded/removed callbacks are different : 
 			// Since these are world events, we register/unregister to it in AWaterLandscapeBrush::RegisterAllComponents() / AWaterLandscapeBrush::UnregisterAllComponents() to make sure that the world is in a valid state when it's called :
 			UWorld* World = GetWorld();
