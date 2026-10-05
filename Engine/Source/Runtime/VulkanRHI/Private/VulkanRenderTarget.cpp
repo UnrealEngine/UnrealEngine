@@ -176,6 +176,19 @@ static void ConvertRawDataToFLinearColor(VkFormat VulkanFormat, uint32 DestWidth
 template<typename ColorType>
 static void ReadSurfaceData(FVulkanDevice* Device, FRHITexture* TextureRHI, FIntRect Rect, TArray<ColorType>& OutData, FReadSurfaceDataFlags InFlags)
 {
+	if (Rect.Width() == 0 || Rect.Height() == 0)
+	{
+		OutData.Empty();
+		return;
+	}
+
+	if (!ensure(TextureRHI))
+	{
+		OutData.SetNumUninitialized(Rect.Width() * Rect.Height());
+		FMemory::Memzero(OutData.GetData(), sizeof(ColorType) * OutData.Num());
+		return;
+	}
+
 	checkf((!TextureRHI->GetDesc().IsTextureCube()) || (InFlags.GetCubeFace() == CubeFace_MAX), TEXT("Cube faces not supported yet."));
 	checkf(((Rect.Max.X > 0) && (Rect.Min.X >=0) && (Rect.Max.X >= Rect.Min.X)), TEXT("Width must be positive."));
 	checkf(((Rect.Max.Y > 0) && (Rect.Min.Y >= 0) && (Rect.Max.Y >= Rect.Min.Y)), TEXT("Height must be positive."));
