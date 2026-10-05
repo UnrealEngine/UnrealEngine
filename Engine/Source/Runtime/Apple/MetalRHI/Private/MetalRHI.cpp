@@ -61,6 +61,7 @@ bool GIsMetalInitialized = false;
 
 FMetalBufferFormat GMetalBufferFormats[PF_MAX];
 
+#if !PLATFORM_MAC
 static TAutoConsoleVariable<int32> CVarUseIOSRHIThread(
 													TEXT("r.Metal.IOSRHIThread"),
 													0,
@@ -70,6 +71,7 @@ static TAutoConsoleVariable<int32> CVarUseIOSRHIThread(
 													TEXT("Default is 0."),
 													ECVF_Default | ECVF_RenderThreadSafe
 													);
+#endif
 
 static TAutoConsoleVariable<int32> CVarMetalParallel(
 													TEXT("r.Metal.Parallel"),
@@ -586,16 +588,15 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GRHITransitionPrivateData_SizeInBytes = sizeof(FMetalTransitionData);
 	GRHITransitionPrivateData_AlignInBytes = alignof(FMetalTransitionData);
 
-	GRHISupportsRHIThread = false;
-	if (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5)
-	{
-		GRHISupportsRHIThread = true;
-	}
-	else
-	{
-		GRHISupportsRHIThread = FParse::Param(FCommandLine::Get(),TEXT("rhithread")) || (CVarUseIOSRHIThread.GetValueOnAnyThread() > 0);
-	}
-	
+#if PLATFORM_MAC
+	// Mac does not need the mobile RHI-thread opt-in at ES3_1.
+	GRHISupportsRHIThread = true;
+#else
+	GRHISupportsRHIThread = (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5) ||
+		FParse::Param(FCommandLine::Get(),TEXT("rhithread")) ||
+		(CVarUseIOSRHIThread.GetValueOnAnyThread() > 0);
+#endif
+
 	bool bSupportsParallel = CVarMetalParallel.GetValueOnAnyThread() || FParse::Param(FCommandLine::Get(),TEXT("rhiparallel"));
 
 	GRHISupportsParallelRHIExecute = bSupportsParallel;
