@@ -5,6 +5,7 @@
 #include "Internationalization/Text.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Stack.h"
 
 #include "Tests/ToolCallTestHelpers.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
@@ -12,7 +13,6 @@
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/RaiseScriptError.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
-#include "ToolsetRegistry/ToolCallExceptionHandlerInternal.h"
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -178,7 +178,7 @@ void FToolCallExceptionHandlerSpec::Define()
 					TestEqual(TEXT("No error"), *Handler.GetException(), TEXT(""));
 				};
 			HandlerCatchesNoErrors();
-			UE::ToolsetRegistry::Internal::CallWithinBlueprintScript(
+			FScopedScriptExceptionCapture::CallWithinScriptContext(
 				[]()
 				{
 					UE::ToolsetRegistry::RaiseScriptError();
