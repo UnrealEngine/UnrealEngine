@@ -118,8 +118,7 @@ public:
 
 	inline int32 Len() const
 	{
-		SIZE_T Length = CurPos - Base;
-		return IntCastChecked<int32>(Length);
+		return int32(CurPos - Base);
 	}
 
 	/** Returns a pointer to Len() code units that are not necessarily null-terminated. */
@@ -160,11 +159,7 @@ public:
 	/** Returns the last character, technically the last code unit. */
 	inline CharType LastChar() const
 	{
-		check( CurPos > Base );
-		if ( CurPos == Base )
-		{
-			return 0;
-		}
+		check(CurPos > Base);
 		return *(CurPos - 1);
 	}
 
@@ -212,10 +207,10 @@ public:
 	inline void Reserve(int32 InNewCapacity)
 	{
 		checkSlow(InNewCapacity >= 0);
-		const SIZE_T CurrentCapacity = End - Base;
-		if (CurrentCapacity < (SIZE_T)InNewCapacity)
+		const int32 CurrentCapacity = (int32)(End - Base);
+		if (CurrentCapacity < InNewCapacity)
 		{
-			Extend(InNewCapacity - CurrentCapacity);
+			Extend(InNewCapacity - Len());
 		}
 	}
 
@@ -480,7 +475,7 @@ protected:
 		Extend(RequiredAdditionalCapacity);
 	}
 
-	CORE_API void Extend(SIZE_T ExtraCapacity);
+	CORE_API void Extend(int32 ExtraCapacity);
 
 	void*	AllocBuffer(SIZE_T CharCount);
 	void	FreeBuffer(void* Buffer);

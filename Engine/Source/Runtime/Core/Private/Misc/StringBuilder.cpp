@@ -2,8 +2,10 @@
 
 #include "Misc/StringBuilder.h"
 
-#include "HAL/PlatformMath.h"
+#include "CoreGlobals.h"
 #include "HAL/UnrealMemory.h"
+#include "Logging/StructuredLog.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/CString.h"
 #include "Misc/ScopeExit.h"
 
@@ -17,18 +19,22 @@ TStringBuilderBase<C>::~TStringBuilderBase()
 }
 
 template <typename C>
-void TStringBuilderBase<C>::Extend(SIZE_T ExtraCapacity)
+void TStringBuilderBase<C>::Extend(int32 ExtraCapacity)
 {
-	checkf(!bIsExternal, TEXT("Extending the capacity of an external string builder is not supported. "
-		"Size = %" SIZE_T_FMT " Capacity = %" SIZE_T_FMT" ExtraCapacity = %" SIZE_T_FMT "."),
-		SIZE_T(CurPos - Base), SIZE_T(End - Base), ExtraCapacity);
+	UE_CLOGFMT(bIsExternal, LogCore, Fatal,
+		"Extending the capacity of an external string builder is not supported. "
+		"Size = {Size:L} Capacity = {Capacity:L} ExtraCapacity = {ExtraCapacity:L}.",
+		Len(), int32(End - Base), ExtraCapacity);
 
-	const SIZE_T OldCapacity = End - Base;
-	const SIZE_T NewCapacity = FPlatformMath::Max<SIZE_T>(FMath::RoundUpToPowerOfTwo64(OldCapacity + ExtraCapacity), 32);
+	const int32 Pos = Len();
+	UE_CLOGFMT(ExtraCapacity > MAX_int32 - Pos, LogCore, Fatal,
+		"String builder exceeded the maximum capacity of {MaxCapacity:L} characters. Size = {Size:L} ExtraCapacity = {ExtraCapacity:L}.",
+		int32(MAX_int32), Pos, ExtraCapacity);
+
+	const int32 NewCapacity = (int32)FMath::Clamp<uint64>(FMath::RoundUpToPowerOfTwo64(Pos + ExtraCapacity), 32, MAX_int32);
 
 	C* NewBase = (C*)AllocBuffer(NewCapacity);
 
-	SIZE_T Pos = CurPos - Base;
 	if (Pos)
 	{
 		FMemory::Memcpy(NewBase, Base, Pos * sizeof(C));
@@ -62,8 +68,7 @@ TStringBuilderBase<C>& TStringBuilderBase<C>::AppendV(const C* Fmt, va_list Args
 {
 	for (;;)
 	{
-		const SIZE_T RemainingSizePtrDiff = End - CurPos;
-		const int32 RemainingSize = IntCastChecked<int32>(RemainingSizePtrDiff);
+		const int32 RemainingSize = (int32)(End - CurPos);
 
 		va_list ArgPack;
 		va_copy(ArgPack, Args);
@@ -82,8 +87,13 @@ TStringBuilderBase<C>& TStringBuilderBase<C>::AppendV(const C* Fmt, va_list Args
 			return *this;
 		}
 
+		// Space is needed for the null terminator, which is not included in RequiredSize.
+		UE_CLOGFMT(RequiredSize >= MAX_int32 - Len(), LogCore, Fatal,
+			"String builder exceeded the maximum capacity of {MaxCapacity:L} characters. Size = {Size:L} ExtraCapacity = {ExtraCapacity:L}.",
+			int32(MAX_int32), Len(), int64(RequiredSize) + 1);
+
 		// Total size will be rounded up to the next power of two.
-		Extend(RequiredSize - RemainingSize + 1);
+		Extend(RequiredSize + 1);
 	}
 }
 
