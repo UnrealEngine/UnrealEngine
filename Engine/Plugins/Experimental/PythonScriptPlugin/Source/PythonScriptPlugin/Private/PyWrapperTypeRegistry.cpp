@@ -3266,6 +3266,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 			PythonScript.WriteLine(TEXT("_ValueType = TypeVar('_ValueType')")); // For Mapping[KV, KT] used by Map class.
 			PythonScript.WriteLine(TEXT("_EngineSubsystemTypeVar = TypeVar('_EngineSubsystemTypeVar', bound='EngineSubsystem')"));
 			PythonScript.WriteLine(TEXT("_EditorSubsystemTypeVar  = TypeVar('_EditorSubsystemTypeVar', bound='EditorSubsystem')"));
+			PythonScript.WriteLine(TEXT("_WorldSubsystemTypeVar  = TypeVar('_WorldSubsystemTypeVar', bound='WorldSubsystem')"));
 			PythonScript.WriteNewLine();
 		}
 	}

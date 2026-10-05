@@ -4,7 +4,9 @@
 #include "PyGenUtil.h"
 #include "PyWrapperTypeRegistry.h"
 
+#include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Subsystems/WorldSubsystem.h"
 
 #if WITH_PYTHON
 
@@ -200,7 +202,41 @@ PyObject* GetBlueprintGeneratedTypes(PyObject* InSelf, PyObject* InArgs)
 	}
 }
 
+PyObject* GetWorldSubsystem(PyObject* InSelf, PyObject* InArgs)
+{
+	PyObject* PyWorldObj = nullptr;
+	PyObject* PySubsystemObj = nullptr;
+	if (!PyArg_ParseTuple(InArgs, "OO:get_world_subsystem", &PyWorldObj, &PySubsystemObj))
+	{
+		return nullptr;
+	}
+	check(PyWorldObj && PySubsystemObj);
+
+	UWorld* World = nullptr;
+	if (!PyConversion::Nativize(PyWorldObj, World, PyConversion::ESetErrorState::No) || !World)
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, TEXT("get_world_subsystem"), *FString::Printf(TEXT("Parameter 'world' must be a 'World' not '%s'"), *PyUtil::GetFriendlyTypename(PyWorldObj)));
+		return nullptr;
+	}
+
+	// NativizeClass accepts None as a null class, which GetSubsystemBase doesn't
+	UClass* SubsystemClass = nullptr;
+	if (!PyConversion::NativizeClass(PySubsystemObj, SubsystemClass, UWorldSubsystem::StaticClass()) || !SubsystemClass)
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, TEXT("get_world_subsystem"), *FString::Printf(TEXT("Parameter 'subsystem' must be a 'Class' derived from WorldSubsystem not '%s'"), *PyUtil::GetFriendlyTypename(PySubsystemObj)));
+		return nullptr;
+	}
+
+	if (UWorldSubsystem* Subsystem = World->GetSubsystemBase(SubsystemClass))
+	{
+		return PyConversion::Pythonize(Subsystem);
+	}
+
+	Py_RETURN_NONE;
+}
+
 PyMethodDef PyEngineMethods[] = {
+	{ "get_world_subsystem", PyCFunctionCast(&GetWorldSubsystem), METH_VARARGS, "get_world_subsystem(world: World, subsystem: Union[Class, type[_WorldSubsystemTypeVar]]) -> Optional[_WorldSubsystemTypeVar] -- returns the requested World subsystem of the given world (editor, Play In Editor or game world), or None if that world doesn't create it" },
 	{ "get_blueprint_generated_types", PyCFunctionCast(&GetBlueprintGeneratedTypes), METH_VARARGS, "get_blueprint_generated_types(paths: Iterable[str]) -> Optional[Union[type, Tuple[type, ...]]] -- get the Python types (will return a tuple for multiple types) for the given set of Blueprint asset paths (may be a sequence type or set of arguments)" },
 	{ nullptr, nullptr, 0, nullptr }
 };
