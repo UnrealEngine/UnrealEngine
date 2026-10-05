@@ -5,6 +5,7 @@
 
 #include "ActorToolset.h"
 #include "AssetToolset.h"
+#include "BlueprintToolset.h"
 #include "CurveAtlasToolset.h"
 #include "CurveTableToolset.h"
 #include "DataAssetToolset.h"
@@ -33,6 +34,7 @@ class FEditorToolsetModule : public IModuleInterface
 	{
 		UToolsetRegistry::RegisterToolsetClass(UActorToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UAssetToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UBlueprintToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UCurveAtlasToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UCurveTableToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UDataAssetToolset::StaticClass());
@@ -75,6 +77,7 @@ class FEditorToolsetModule : public IModuleInterface
 		UToolsetRegistry::UnregisterToolsetClass(UDataAssetToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UCurveTableToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UCurveAtlasToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UBlueprintToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UAssetToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UActorToolset::StaticClass());
 	}

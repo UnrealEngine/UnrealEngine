@@ -43,10 +43,6 @@
 		{
 			"Name": "EditorToolset",
 			"Enabled": true
-		},
-		{
-			"Name": "BlueprintToolsets",
-			"Enabled": true
 		}
 	]
 }

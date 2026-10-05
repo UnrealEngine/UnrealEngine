@@ -8,17 +8,6 @@ public class BlueprintToolsets : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		// UBlueprintGraphEditor is BlueprintEditorLibrary's Python-facing Blueprint graph editing
-		// API - a UCLASS reflected for the Python bridge, but its header lives in that module's
-		// Private folder (not part of its public C++ surface) since nothing in C++ needed it
-		// before now. BlueprintToolset is the first native consumer, and reimplementing its ~40
-		// operations via a different API (FBlueprintEditorUtils/FKismetEditorUtilities) would
-		// risk subtle behavioral drift from the exact logic Python has relied on; reaching into
-		// the private header directly preserves 1:1 parity at the cost of a private-header
-		// dependency on another module (the same tradeoff the porting playbook calls out for
-		// cross-plugin private-header access).
-		PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source", "Editor", "BlueprintEditorLibrary", "Private"));
-
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -30,13 +19,11 @@ public class BlueprintToolsets : ModuleRules
 			}
 		);
 
-		/** Kismet access for the DSL's native operations provider and palette lookup, and for
-		 *  BlueprintToolset's asset, graph, and component operations. */
+		/** Kismet access stays behind FBlueprintDslOps. These private dependencies support the native
+		 *  operations provider, palette lookup, and helpers that inspect live nodes. */
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"AssetRegistry",
-				"AssetTools",
 				"BlueprintEditorLibrary",
 				"BlueprintGraph",
 				/** Conformance tests register a native tag to exercise gameplay-tag switches.
@@ -44,9 +31,6 @@ public class BlueprintToolsets : ModuleRules
 				"GameplayTags",
 				// Input event entries (Key|F5, ...) construct and validate FKey identities.
 				"InputCore",
-				"Json",
-				"SubobjectDataInterface",
-				"ToolsetRegistryEditor",
 				"UnrealEd",
 			}
 		);

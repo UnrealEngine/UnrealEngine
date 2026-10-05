@@ -23,10 +23,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-// Unity builds concatenate files; scoping keeps these using-directives out of later files.
-namespace LayeredGraphLayoutPropertyTestScope
-{
-
 using namespace UE::EditorToolset;
 
 namespace
@@ -526,7 +522,7 @@ namespace
 	}
 }
 
-BEGIN_DEFINE_SPEC(FEditorToolsetLayeredLayoutPropertySpec, "AIAssistant.Toolsets.BlueprintToolsets.LayeredLayoutProperties", EditorToolsetLayoutTest::Flags)
+BEGIN_DEFINE_SPEC(FEditorToolsetLayeredLayoutPropertySpec, "AIAssistant.Toolsets.EditorToolset.LayeredLayoutProperties", EditorToolsetLayoutTest::Flags)
 	// Runs one seed and stops the caller from reporting a cascade after the first failure.
 	bool RunSeed(int32 Seed, int32 MinNodes, int32 MaxNodes)
 	{
@@ -714,6 +710,5 @@ void FEditorToolsetLayeredLayoutPropertySpec::Define()
 		});
 	});
 }
-} // namespace LayeredGraphLayoutPropertyTestScope
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

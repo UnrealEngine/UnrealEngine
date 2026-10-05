@@ -29,10 +29,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "BlueprintToolsets",
-			"Enabled": true
-		},
-		{
 			"Name": "DataValidation",
 			"Enabled": true
 		},
