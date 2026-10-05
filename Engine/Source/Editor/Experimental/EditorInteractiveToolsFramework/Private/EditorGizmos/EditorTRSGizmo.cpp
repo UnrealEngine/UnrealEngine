@@ -5241,9 +5241,8 @@ void UEditorTRSGizmo::OnUpdateModifierState(int ModifierID, bool bIsOn)
 				{
 					RestoreCursorPosition();
 				}
+				UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart);
 			}
-
-			UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart);
 		}
 	}
 	else if (ModifierID == UE::Editor::ViewportInteractions::AltKeyMod)
@@ -5283,9 +5282,8 @@ void UEditorTRSGizmo::OnUpdateModifierState(int ModifierID, bool bIsOn)
 						// Precision mode ends: restore cursor position
 						RestoreCursorPosition();
 					}
+					UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart);
 				}
-
-				UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart);
 			}
 		}
 	}
