@@ -343,7 +343,7 @@ void FMacWindow::Maximize()
 {
 	MainThreadCall(^{
 		SCOPED_AUTORELEASE_POOL;
-		if (!WindowHandle.zoomed)
+		if (WindowHandle && !WindowHandle.zoomed)
 		{
 			WindowHandle->bZoomed = true;
 			[WindowHandle zoom:nil];
@@ -365,7 +365,11 @@ void FMacWindow::Restore()
 		}
 	}, true, UnrealResizeEventMode);
 
-	WindowHandle->bZoomed = WindowHandle.zoomed;
+	// The window can be destroyed while MainThreadCall waits, since the wait pumps game thread work.
+	if (WindowHandle)
+	{
+		WindowHandle->bZoomed = WindowHandle.zoomed;
+	}
 }
 
 void FMacWindow::Show()
@@ -458,7 +462,7 @@ bool FMacWindow::IsMinimized() const
 	SCOPED_AUTORELEASE_POOL;
 	// @TODO: UE-227397
 	// Currently using cached property to avoid triggering a MainThreadChecker issue.
-	return WindowHandle == nullptr || WindowHandle->bMinimized;
+	return WindowHandle != nullptr && WindowHandle->bMinimized;
 }
 
 bool FMacWindow::IsVisible() const
@@ -513,7 +517,7 @@ bool FMacWindow::IsPointInWindow( int32 X, int32 Y ) const
 	bool PointInWindow = false;
 	// @TODO: UE-227397
 	// Currently using cached property to avoid triggering a MainThreadChecker issue.
-	if (!WindowHandle->bMinimized)
+	if (WindowHandle && !WindowHandle->bMinimized)
 	{
 		NSRect WindowFrame = [WindowHandle frame];
 		WindowFrame.size = [WindowHandle openGLFrame].size;
