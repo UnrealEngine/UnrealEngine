@@ -929,7 +929,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			OutputBoundsMin.Y = (OutputOffsetTexels.Y * QuadSizeWorld) + Context->TotalLandscapeComponentBounds.Min.Y;
 
 			// Convert texel space back to world space.
-			const FVector2D OutputExtents = OutputExtentTexels * QuadSizeWorld;
+			const FVector2D OutputExtents = FVector2D(OutputExtentTexels) * QuadSizeWorld;
 
 			FBox OutputBounds;
 			OutputBounds.Min.X = OutputBoundsMin.X;
