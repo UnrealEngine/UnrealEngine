@@ -32,6 +32,8 @@
 #include "VT/VirtualTextureSpace.h"
 #include "VirtualTextureDefinitions.h"
 
+#include <atomic>
+
 #define LOCTEXT_NAMESPACE "VirtualTexture"
 
 CSV_DEFINE_CATEGORY(VirtualTexturing, (!UE_BUILD_SHIPPING));
@@ -2227,7 +2229,8 @@ void FVirtualTextureSystem::SubmitThrottledRequests(FRHICommandList& RHICmdList,
 }
 
 // Global flag used to request early out of work inside SubmitRequests.
-volatile bool GAsyncTaskEarlyOut = false;
+// Written on the render thread while the async update task reads it. It is only a hint, so relaxed ordering is enough.
+static std::atomic<bool> GAsyncTaskEarlyOut = false;
 
 void FVirtualTextureSystem::SubmitRequests(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FConcurrentLinearBulkObjectAllocator& Allocator, FVirtualTextureUpdateSettings const& Settings, FUniqueRequestList* RequestList)
 {
@@ -2278,7 +2281,7 @@ void FVirtualTextureSystem::SubmitRequests(FRHICommandList& RHICmdList, ERHIFeat
 
 			// Always process locked tiles but skip work if we have run past our time slice or have been asked to early out.
 			const double CurrentTime = FPlatformTime::Seconds();
-			if (!bLockTile && ((GAsyncTaskEarlyOut && TimeSliceEarlyOut > 0 && CurrentTime > TimeSliceEarlyOut) || (TimeSliceEnd > 0 && CurrentTime > TimeSliceEnd)))
+			if (!bLockTile && ((GAsyncTaskEarlyOut.load(std::memory_order_relaxed) && TimeSliceEarlyOut > 0 && CurrentTime > TimeSliceEarlyOut) || (TimeSliceEnd > 0 && CurrentTime > TimeSliceEnd)))
 			{
 				NumPagesThrottled++;
 				continue;
@@ -2942,7 +2945,7 @@ void FVirtualTextureSystem::WaitForTasks(FVirtualTextureUpdater* Updater)
 	// Set flag that will start dropping work from the updater task.
 	// This can helps in extreme cases where the amount of virtual texture update work is causing us to wait here.
 	// Setting FVirtualTextureUpdateSettings::MaxGatherTime and FVirtualTextureUpdateSettings::MaxSubmitTime are other ways to load balance the work.
-	GAsyncTaskEarlyOut = true;
+	GAsyncTaskEarlyOut.store(true, std::memory_order_relaxed);
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ProcessRequests_WaitTasks);
@@ -2951,7 +2954,7 @@ void FVirtualTextureSystem::WaitForTasks(FVirtualTextureUpdater* Updater)
 	}
 
 	bUpdating = false;
-	GAsyncTaskEarlyOut = false;
+	GAsyncTaskEarlyOut.store(false, std::memory_order_relaxed);
 }
 
 void FVirtualTextureSystem::EndUpdate(FRDGBuilder& GraphBuilder, TUniquePtr<FVirtualTextureUpdater>&& Updater, ERHIFeatureLevel::Type FeatureLevel)
