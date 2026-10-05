@@ -158,6 +158,27 @@ void FMetal4Compiler::GetFunctionAsync(MTLLibraryPtr Library,
 	Library->newFunction(Descriptor, CompletionHandler);
 }
 
+// Missing stage functions abort Metal validation instead of returning an error.
+static bool LibraryContainsFunction(const FMetalShaderReference& Ref)
+{
+	if (!Ref.IsValid())
+	{
+		return false;
+	}
+
+	MTL::Function* Function = Ref.Library->newFunction(Ref.GetFunctionNameNS());
+	if (!Function)
+	{
+		UE_LOGF(LogMetal, Error, "Metal4 pipeline: function '%ls' not found in library %p '%ls'",
+			*Ref.FunctionName,
+			Ref.Library.get(),
+			Ref.Library->label() ? *NSStringToFString(Ref.Library->label()) : TEXT(""));
+		return false;
+	}
+	Function->release();
+	return true;
+}
+
 MTL4::FunctionDescriptor* FMetal4Compiler::CreateFunctionDescriptor(const FMetalShaderReference& Ref)
 {
 	if (!Ref.IsValid())
@@ -311,8 +332,7 @@ FMetalPipelineResult FMetal4Compiler::CreateRenderPipeline(const FMetalRenderPip
 	MTL4::RenderPipelineDescriptor* Desc = MTL4::RenderPipelineDescriptor::alloc()->init();
 	check(Desc);
 
-	// Create function descriptors (not function objects). Null = alloc failure: fail fast.
-	MTL4::FunctionDescriptor* VertexFuncDesc = CreateFunctionDescriptor(Config.VertexShader);
+	MTL4::FunctionDescriptor* VertexFuncDesc = LibraryContainsFunction(Config.VertexShader) ? CreateFunctionDescriptor(Config.VertexShader) : nullptr;
 	if (!VertexFuncDesc)
 	{
 		UE_LOGF(LogMetal, Error, "CreateRenderPipeline (Metal4): Failed to create vertex function descriptor for '%ls'",
@@ -325,7 +345,7 @@ FMetalPipelineResult FMetal4Compiler::CreateRenderPipeline(const FMetalRenderPip
 	MTL4::FunctionDescriptor* FragmentFuncDesc = nullptr;
 	if (Config.FragmentShader.IsValid())
 	{
-		FragmentFuncDesc = CreateFunctionDescriptor(Config.FragmentShader);
+		FragmentFuncDesc = LibraryContainsFunction(Config.FragmentShader) ? CreateFunctionDescriptor(Config.FragmentShader) : nullptr;
 		if (!FragmentFuncDesc)
 		{
 			UE_LOGF(LogMetal, Error, "CreateRenderPipeline (Metal4): Failed to create fragment function descriptor for '%ls'",
@@ -425,7 +445,7 @@ FMetalPipelineResult FMetal4Compiler::CreateComputePipeline(const FMetalComputeP
 	MTL4::ComputePipelineDescriptor* Desc = MTL4::ComputePipelineDescriptor::alloc()->init();
 	check(Desc);
 
-	MTL4::FunctionDescriptor* ComputeFuncDesc = CreateFunctionDescriptor(Config.ComputeShader);
+	MTL4::FunctionDescriptor* ComputeFuncDesc = LibraryContainsFunction(Config.ComputeShader) ? CreateFunctionDescriptor(Config.ComputeShader) : nullptr;
 	if (!ComputeFuncDesc)
 	{
 		Desc->release();
