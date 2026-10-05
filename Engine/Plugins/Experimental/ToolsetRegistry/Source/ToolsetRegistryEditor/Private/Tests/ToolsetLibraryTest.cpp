@@ -1434,6 +1434,36 @@ void FToolsetLibrarySpec::Define()
 			TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(TestObject, PropertiesJson));
 		});
 
+		It(TEXT("reports an unparseable properties argument."), [this]()
+		{
+			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[this, TestObject]()
+				{
+					TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(
+						TestObject, TEXT("not json at all")));
+				});
+			TestFalse("Property not modified", TestObject->VisibleProperty);
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("Reports the parse failure"),
+				Exception.Contains(TEXT("is not a JSON object")));
+			TestTrue(TEXT("Echoes the received value"), Exception.Contains(TEXT("not json at all")));
+		});
+
+		It(TEXT("distinguishes an empty properties argument."), [this]()
+		{
+			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[this, TestObject]()
+				{
+					TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(TestObject, FString()));
+				});
+			TestTrue(TEXT("Names the empty argument"),
+				ExceptionHandler.GetException().Contains(TEXT("an empty string")));
+		});
+
 		It(TEXT("returns false when the object has been destroyed."), [this]()
 		{
 			// A destroyed object is still reachable through a pointer or an object path until it is

@@ -128,6 +128,7 @@ void FPCGToolsetNodesSpec::Define()
 
 		It(TEXT("rejects malformed JsonParams"), [this]()
 		{
+			AddExpectedErrorPlain(TEXT("is not a JSON object"));
 			AddExpectedErrorPlain(TEXT("Could not set params on node"));
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);

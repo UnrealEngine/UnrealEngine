@@ -450,6 +450,17 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		JsonStringToJsonObject(PropertiesJson);
 	if (!PropertyData.IsValid())
 	{
+		// Any malformed or non-object JSON fails here, including a JSON object sent in place of the
+		// JSON-encoded string, which arrives empty.
+		static constexpr int32 MaxEchoedChars = 120;
+		const FString Received = PropertiesJson.IsEmpty()
+			? FString(TEXT("an empty string (a JSON object passed as the string arrives empty)."))
+			: FString::Printf(TEXT("'%s%s'."), *PropertiesJson.Left(MaxEchoedChars),
+				PropertiesJson.Len() > MaxEchoedChars ? TEXT("...") : TEXT(""));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SetObjectProperties on '%s' (%s): the properties argument is not a JSON object "
+				"such as {\"PropertyName\":value}. Received %s"),
+			*Object->GetPathName(), *Object->GetClass()->GetName(), *Received));
 		return false;
 	}
 
