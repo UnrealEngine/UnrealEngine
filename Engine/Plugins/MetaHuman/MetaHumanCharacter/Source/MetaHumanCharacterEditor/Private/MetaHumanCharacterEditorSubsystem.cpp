@@ -6906,6 +6906,14 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 			InMetaHumanCharacter->MarkPackageDirty();
 		}
 	}
+	else if (InMetaHumanCharacter->HasBodyDNA())
+	{
+		// The preset's body is described entirely by its body state, so any body DNA already on this
+		// character no longer describes it. Left in place it would be reloaded in preference to the
+		// state when the asset is next opened.
+		InMetaHumanCharacter->SetBodyDNABuffer({});
+		InMetaHumanCharacter->MarkPackageDirty();
+	}
 
 	if (InPresetCharacter->HasFaceDNA())
 	{
