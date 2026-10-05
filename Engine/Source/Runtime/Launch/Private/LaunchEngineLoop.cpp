@@ -5848,6 +5848,16 @@ void FEngineLoop::Tick()
 		{
 			SCOPED_NAMED_EVENT(FEngineLoop_FlushThreadedLogs, SystemColor);
 			GLog->FlushThreadedLogs(EOutputDeviceRedirectorFlushOptions::Async);
+
+			// wait for logging from two ticks ago to be flushed
+			static int32 FenceIndex = 0;
+			static TOptional<FOutputDeviceFence> Fences[2];
+			FenceIndex ^= 1;
+			Fences[FenceIndex] = GLog->CreateFence();
+			if (const TOptional<FOutputDeviceFence>& PreviousFence = Fences[FenceIndex ^ 1])
+			{
+				PreviousFence->Wait();
+			}
 		}
 
 		// exit if frame limit is reached in benchmark mode, or if time limit is reached
