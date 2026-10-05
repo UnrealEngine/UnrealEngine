@@ -292,7 +292,13 @@ FPyTickerDelegateHandle* RegisterTickerCallback(const float InDelay, PyObject* I
 			PythonTickerCallbacks.Add({ ContentModuleName, TickerDelegateHandle, CallbackId, FPyAutoGILPtr(FPyObjectPtr::NewReference(InPyCallable)) });
 		}
 
-		return FPyTickerDelegateHandle::CreateInstance(TickerDelegateHandle);
+		FPyTickerDelegateHandle* PyTickerDelegateHandle = FPyTickerDelegateHandle::CreateInstance(TickerDelegateHandle);
+		if (!PyTickerDelegateHandle)
+		{
+			// Python would have no way to unregister the callback without its handle
+			RemoveTickerCallback(CallbackId);
+		}
+		return PyTickerDelegateHandle;
 	}
 }
 
@@ -2425,7 +2431,14 @@ PyObject* RegisterPythonShutdownCallback(PyObject* InSelf, PyObject* InArgs, PyO
 	}
 	if (!ContentModuleName.IsEmpty() || !AdditionalContentModuleName.IsEmpty())
 	{
-		return reinterpret_cast<PyObject*>(FPyDelegateHandle::CreateInstance(PyCoreUtil::RegisterContentModuleTeardownCallback(ContentModuleName, AdditionalContentModuleName, PyObj)));
+		const FDelegateHandle TeardownCallbackHandle = PyCoreUtil::RegisterContentModuleTeardownCallback(ContentModuleName, AdditionalContentModuleName, PyObj);
+		FPyDelegateHandle* PyTeardownCallbackHandle = FPyDelegateHandle::CreateInstance(TeardownCallbackHandle);
+		if (!PyTeardownCallbackHandle)
+		{
+			// Python would have no way to unregister the callback without its handle
+			PyCoreUtil::UnregisterContentModuleTeardownCallback(TeardownCallbackHandle);
+		}
+		return reinterpret_cast<PyObject*>(PyTeardownCallbackHandle);
 	}
 
 	FDelegateHandle PythonShutdownDelegateHandle = PythonPlugin->OnPythonShutdown().AddLambda([PyCallable = FPyAutoGILPtr(FPyObjectPtr::NewReference(PyObj))]() mutable
@@ -2437,7 +2450,13 @@ PyObject* RegisterPythonShutdownCallback(PyObject* InSelf, PyObject* InArgs, PyO
 		}
 	});
 
-	return (PyObject*)FPyDelegateHandle::CreateInstance(PythonShutdownDelegateHandle);
+	FPyDelegateHandle* PyShutdownDelegateHandle = FPyDelegateHandle::CreateInstance(PythonShutdownDelegateHandle);
+	if (!PyShutdownDelegateHandle)
+	{
+		// Python would have no way to unregister the callback without its handle
+		PythonPlugin->OnPythonShutdown().Remove(PythonShutdownDelegateHandle);
+	}
+	return (PyObject*)PyShutdownDelegateHandle;
 }
 
 PyObject* UnregisterPythonShutdownCallback(PyObject* InSelf, PyObject* InArgs)

@@ -50,7 +50,14 @@ FPyDelegateHandle* RegisterSlateTickCallback(FSlateApplication::FSlateTickEvent&
 		InOutPythonCallbackHandles.Add(TickEventDelegateHandle);
 	}
 
-	return FPyDelegateHandle::CreateInstance(TickEventDelegateHandle);
+	FPyDelegateHandle* PyTickEventDelegateHandle = FPyDelegateHandle::CreateInstance(TickEventDelegateHandle);
+	if (!PyTickEventDelegateHandle && TickEventDelegateHandle.IsValid())
+	{
+		// Python would have no way to unregister the callback without its handle
+		InOutPythonCallbackHandles.Remove(TickEventDelegateHandle);
+		InSlateTickEvent.Remove(TickEventDelegateHandle);
+	}
+	return PyTickEventDelegateHandle;
 }
 
 bool UnregisterSlateTickCallback(FSlateApplication::FSlateTickEvent& InSlateTickEvent, TArray<FDelegateHandle>& InOutPythonCallbackHandles, PyObject* InCallbackHandle)
