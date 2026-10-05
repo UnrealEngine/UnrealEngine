@@ -14,8 +14,10 @@ enum class ERigMapperFeatureType : uint8;
 class URigMapperDefinitionEditorGraphNode;
 class SRigMapperDefinitionStructureView;
 class SRigMapperDefinitionGraphEditor;
+class FRigMapperPoseAuthoringViewModel;
 class FRigMapperPreviewScene;
 class FRigMapperPreviewViewModel;
+class SRigMapperPosePairsPanel;
 class SRigMapperPreviewPanel;
 
 /**
@@ -60,6 +62,14 @@ public:
 	 */
 	UE_API void InvokePreviewTab();
 
+	/**
+	 * Open the Pose Pairs tab, or bring it to front if it is already open.
+	 *
+	 * Public for the same reason as InvokePreviewTab: the toolbar entry lives on FRigMapperEditorModule's
+	 * statics and cannot reach a per-editor-instance FTabManager.
+	 */
+	UE_API void InvokePosePairsTab();
+
 	class FDetailsViewCustomization : public IDetailCustomization
 	{
 	public:
@@ -74,6 +84,7 @@ public:
 	};
 
 protected:
+	virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
 	void OnClose() override;
 	
 private:
@@ -81,6 +92,7 @@ private:
 	UE_API TSharedRef<SDockTab> SpawnDetailsTab(const FSpawnTabArgs& SpawnTabArgs);
 	UE_API TSharedRef<SDockTab> SpawnStructureTab(const FSpawnTabArgs& SpawnTabArgs);
 	UE_API TSharedRef<SDockTab> SpawnPreviewTab(const FSpawnTabArgs& SpawnTabArgs);
+	UE_API TSharedRef<SDockTab> SpawnPosePairsTab(const FSpawnTabArgs& SpawnTabArgs);
 
 	UE_API bool HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
 	UE_API void HandleNodePropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
@@ -107,6 +119,7 @@ private:
 	static UE_API const FName DefinitionEditorStructureTabId;
 	static UE_API const FName DefinitionEditorDetailsTabId;
 	static UE_API const FName DefinitionEditorPreviewTabId;
+	static UE_API const FName DefinitionEditorPosePairsTabId;
 
 	static UE_API const TMap<FName, ERigMapperFeatureType> PropertyNameToNodeTypeMapping;
 	
@@ -124,6 +137,10 @@ private:
 	TSharedPtr<FRigMapperPreviewScene> PreviewScene;
 	TSharedPtr<FRigMapperPreviewViewModel> PreviewViewModel;
 	TSharedPtr<SRigMapperPreviewPanel> PreviewPanel;
+
+	// Lazy-created authoring session. Its poses and world are independent of Preview.
+	TSharedPtr<FRigMapperPoseAuthoringViewModel> PosePairViewModel;
+	TSharedPtr<SRigMapperPosePairsPanel> PosePairsPanel;
 
 };
 

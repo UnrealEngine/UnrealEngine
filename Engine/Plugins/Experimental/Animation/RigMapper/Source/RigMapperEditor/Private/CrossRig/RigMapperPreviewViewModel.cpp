@@ -454,7 +454,7 @@ FString FRigMapperPreviewViewModel::GetSetupWarning() const
 	const USkeletalMesh* TargetMesh = GetTargetMesh();
 	if (TargetMesh && !TargetMesh->GetPostProcessAnimBlueprint())
 	{
-		return TEXT("The target mesh has no post-process anim blueprint. Output curves will be written but nothing will turn them into deformation - the target needs whatever consumes curves for its rig type (RigLogic on a MetaHuman, a PoseAsset on a legacy Fortnite head, morph targets elsewhere).");
+		return TEXT("The target mesh has no post-process anim blueprint. Output curves will be written but nothing will turn them into deformation - the target needs whatever consumes curves for its rig type (RigLogic on a MetaHuman, a deformation PoseAsset, morph targets elsewhere).");
 	}
 
 	return FString();

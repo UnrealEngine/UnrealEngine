@@ -267,6 +267,14 @@ void FRigMapperEditorModule::RegisterRigMapperDefinitionToolbarEntries()
 		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::OpenPreviewTab, true)
 	);
 	Section.AddMenuEntry(
+		"RigMapperDefinition_OpenPosePairs",
+		LOCTEXT("RigMapperDefinitionToolbar_PosePairs_Label", "Pose Pairs"),
+		LOCTEXT("RigMapperDefinitionToolbar_PosePairs_Tooltip",
+			"Open the Pose Pairs wizard: choose rigs, pose channels independently, and create a mapping"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"),
+		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::OpenPosePairsTab, true)
+	);
+	Section.AddMenuEntry(
 		"RigMapperDefinition_PopulateInputsFromMesh",
 		LOCTEXT("RigMapperDefinitionToolbar_InputImport_Label", "Populate Inputs from Mesh"),
 		LOCTEXT("RigMapperDefinitionToolbar_InputImport_Tooltip", "Pick a Skeletal Mesh and auto-create Input nodes from its curves and controls"),
@@ -865,6 +873,24 @@ void FRigMapperEditorModule::OpenPreviewTab(const FToolMenuContext& ToolMenuCont
 		if (FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::Editor::Private::FindDefinitionToolkit(AssetEditorSubsystem, Definition))
 		{
 			Toolkit->InvokePreviewTab();
+		}
+	}
+}
+
+void FRigMapperEditorModule::OpenPosePairsTab(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor)
+{
+	const TArray<URigMapperDefinition*> Definitions = GetDefinitionsFromContext(ToolMenuContext, bFromAssetEditor);
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	if (!AssetEditorSubsystem)
+	{
+		return;
+	}
+
+	for (URigMapperDefinition* Definition : Definitions)
+	{
+		if (FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::Editor::Private::FindDefinitionToolkit(AssetEditorSubsystem, Definition))
+		{
+			Toolkit->InvokePosePairsTab();
 		}
 	}
 }

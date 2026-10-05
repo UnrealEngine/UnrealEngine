@@ -12,8 +12,10 @@
 
 #include "CrossRig/RigMapperGraphPatchService.h"
 #include "CrossRig/RigMapperInjectionResolver.h"
+#include "CrossRig/RigMapperPoseAuthoringViewModel.h"
 #include "CrossRig/RigMapperPreviewScene.h"
 #include "CrossRig/RigMapperPreviewViewModel.h"
+#include "CrossRig/SRigMapperPosePairsPanel.h"
 #include "CrossRig/SRigMapperPreviewPanel.h"
 
 #include "DetailsViewObjectFilter.h"
@@ -21,6 +23,7 @@
 #include "Modules/ModuleManager.h"
 #include "RigMapperGraph/SRigMapperDefinitionStructureView.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Text/STextBlock.h"
@@ -32,6 +35,7 @@ const FName FRigMapperDefinitionEditorToolkit::DefinitionEditorGraphTabId("RigMa
 const FName FRigMapperDefinitionEditorToolkit::DefinitionEditorStructureTabId("RigMapperEditor_DefinitionStructureView");
 const FName FRigMapperDefinitionEditorToolkit::DefinitionEditorDetailsTabId("RigMapperEditor_DefinitionDetailsView");
 const FName FRigMapperDefinitionEditorToolkit::DefinitionEditorPreviewTabId("RigMapperEditor_DefinitionPreview");
+const FName FRigMapperDefinitionEditorToolkit::DefinitionEditorPosePairsTabId("RigMapperEditor_DefinitionPosePairs");
 
 const TMap<FName, ERigMapperFeatureType> FRigMapperDefinitionEditorToolkit::PropertyNameToNodeTypeMapping = {
 	{ GET_MEMBER_NAME_CHECKED(URigMapperDefinition, Inputs), ERigMapperFeatureType::Input },
@@ -105,13 +109,14 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 		PreviewViewModel->OnRequestGraphSelection.BindRaw(this, &FRigMapperDefinitionEditorToolkit::HandleRequestGraphSelection);
 
 		PreviewViewModel->SetGraph(Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph));
+
 	}
 
 	// todo
 	// GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.AddSP(this, &FSimpleAssetEditor::HandleAssetPostImport);
 	// FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &FSimpleAssetEditor::OnObjectsReplaced);
 	
-	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("Standalone_RigMapperDefinitionEditor_Layout_v2")
+	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("Standalone_RigMapperDefinitionEditor_Layout_v4")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
@@ -133,8 +138,8 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 				->Split
 				(
 					FTabManager::NewStack() 
-					->SetHideTabWell(true)
 					->AddTab(DefinitionEditorGraphTabId, ETabState::OpenedTab)
+					->AddTab(DefinitionEditorPosePairsTabId, ETabState::ClosedTab)
 					->SetSizeCoefficient(0.65f)
 				)
 				->Split
@@ -166,6 +171,21 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 	);
 
 	FRigMapperEditorModule::RegisterRigMapperDefinitionToolbarEntries();
+}
+
+bool FRigMapperDefinitionEditorToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReason)
+{
+	// Only a user-driven close may be vetoed with a save prompt (host closed, close-all, close-others).
+	// Force-delete, unload, refresh, and CloseAllEditorsForAsset must complete: the asset is going
+	// away regardless, and a modal dialog here would strand an editor on a definition that no longer exists.
+	const bool bUserInitiated = InCloseReason == EAssetEditorCloseReason::AssetEditorHostClosed
+		|| InCloseReason == EAssetEditorCloseReason::CloseAllAssetEditors
+		|| InCloseReason == EAssetEditorCloseReason::CloseOtherEditors;
+	if (bUserInitiated && PosePairsPanel.IsValid() && !PosePairsPanel->ConfirmClose())
+	{
+		return false;
+	}
+	return FAssetEditorToolkit::OnRequestClose(InCloseReason);
 }
 
 void FRigMapperDefinitionEditorToolkit::OnClose()
@@ -238,6 +258,14 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 	PreviewPanel.Reset();
 	PreviewViewModel.Reset();
 	PreviewScene.Reset();
+
+	// Slate tabs may outlive the toolkit; explicitly stop the authoring world and retire its rigs.
+	if (PosePairViewModel.IsValid())
+	{
+		PosePairViewModel->Shutdown();
+	}
+	PosePairsPanel.Reset();
+	PosePairViewModel.Reset();
 }
 
 void FRigMapperDefinitionEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -265,6 +293,10 @@ void FRigMapperDefinitionEditorToolkit::RegisterTabSpawners(const TSharedRef<FTa
 		.SetDisplayName(LOCTEXT("RigMapperDefinitionEditorPreviewName", "Preview"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
+	InTabManager->RegisterTabSpawner(DefinitionEditorPosePairsTabId, FOnSpawnTab::CreateSP(this, &FRigMapperDefinitionEditorToolkit::SpawnPosePairsTab))
+		.SetDisplayName(LOCTEXT("RigMapperDefinitionEditorPosePairsName", "Pose Pairs"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"));
 }
 
 void FRigMapperDefinitionEditorToolkit::UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -273,6 +305,7 @@ void FRigMapperDefinitionEditorToolkit::UnregisterTabSpawners(const TSharedRef<F
 	InTabManager->UnregisterTabSpawner(DefinitionEditorStructureTabId);
 	InTabManager->UnregisterTabSpawner(DefinitionEditorDetailsTabId);
 	InTabManager->UnregisterTabSpawner(DefinitionEditorPreviewTabId);
+	InTabManager->UnregisterTabSpawner(DefinitionEditorPosePairsTabId);
 }
 
 FName FRigMapperDefinitionEditorToolkit::GetToolkitFName() const
@@ -383,6 +416,10 @@ void FRigMapperDefinitionEditorToolkit::HandleDefinitionPatched(URigMapperDefini
 	{
 		PreviewViewModel->RefreshFromGraph();
 	}
+	if (PosePairViewModel.IsValid())
+	{
+		PosePairViewModel->NotifyGraphEdited();
+	}
 }
 
 void FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated()
@@ -408,6 +445,11 @@ void FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated()
 	if (PreviewViewModel.IsValid())
 	{
 		PreviewViewModel->RefreshFromGraph();
+	}
+	// A proposal reviewed against an older graph must not be silently committed.
+	if (PosePairViewModel.IsValid())
+	{
+		PosePairViewModel->NotifyGraphEdited();
 	}
 }
 
@@ -526,6 +568,46 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnPreviewTab(const FS
 	return DockTab;
 }
 
+TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnPosePairsTab(const FSpawnTabArgs& SpawnTabArgs)
+{
+	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+	.TabColorScale(GetTabColorScale())
+	.Label(LOCTEXT("RigMapperDefinitionEditorToolkitPosePairsTab", "Pose Pairs"));
+
+	if (!PosePairViewModel.IsValid() && Definition)
+	{
+		PosePairViewModel = MakeShared<FRigMapperPoseAuthoringViewModel>(
+			Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph));
+	}
+	if (PosePairViewModel.IsValid())
+	{
+		if (!PosePairsPanel.IsValid())
+		{
+			SAssignNew(PosePairsPanel, SRigMapperPosePairsPanel, PosePairViewModel.ToSharedRef());
+		}
+		DockTab->SetContent(PosePairsPanel.ToSharedRef());
+		PosePairViewModel->SetActive(true);
+		const TWeakPtr<FRigMapperPoseAuthoringViewModel> WeakSession = PosePairViewModel;
+		DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([WeakSession](TSharedRef<SDockTab>)
+		{
+			if (const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = WeakSession.Pin())
+			{
+				Session->SetActive(false);
+			}
+		}));
+	}
+	else
+	{
+		// Same guard as the Preview tab: reachable only for a definition with no editor graph.
+		DockTab->SetContent(
+			SNew(STextBlock)
+			.Text(LOCTEXT("PosePairsUnavailable", "Pose-pair capture is unavailable for this definition."))
+			.AutoWrapText(true));
+	}
+
+	return DockTab;
+}
+
 TArray<FRigMapperInjectionNode> FRigMapperDefinitionEditorToolkit::MakeInjectionNodes(const TSet<UObject*>& InNodes)
 {
 	TArray<FRigMapperInjectionNode> InjectionNodes;
@@ -561,6 +643,14 @@ void FRigMapperDefinitionEditorToolkit::InvokePreviewTab()
 		// TryInvokeTab both opens a closed tab and focuses an already-open one, which is exactly the
 		// behaviour wanted from a toolbar button that may be pressed either way.
 		Manager->TryInvokeTab(FTabId(DefinitionEditorPreviewTabId));
+	}
+}
+
+void FRigMapperDefinitionEditorToolkit::InvokePosePairsTab()
+{
+	if (const TSharedPtr<FTabManager> Manager = GetTabManager())
+	{
+		Manager->TryInvokeTab(FTabId(DefinitionEditorPosePairsTabId));
 	}
 }
 
@@ -676,6 +766,10 @@ void FRigMapperDefinitionEditorToolkit::HandleNodePropertyChanged(
 	{
 		PreviewViewModel->RefreshFromGraph();
 	}
+	if (PosePairViewModel.IsValid())
+	{
+		PosePairViewModel->NotifyGraphEdited();
+	}
 }
 
 bool FRigMapperDefinitionEditorToolkit::MatchesContext(
@@ -719,6 +813,10 @@ void FRigMapperDefinitionEditorToolkit::PostUndo(bool bSuccess)
 		if (PreviewViewModel.IsValid())
 		{
 			PreviewViewModel->RefreshFromGraph();
+		}
+		if (PosePairViewModel.IsValid())
+		{
+			PosePairViewModel->NotifyGraphEdited();
 		}
 	}
 }

@@ -7,6 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "ControlRig.h"
 #include "CrossRig/RigMapperRigDescriptorBuilder.h"
+#include "Misc/MemStack.h"
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "Rigs/RigHierarchyElements.h"
@@ -58,6 +59,8 @@ bool FRigMapperPoseCapture::CaptureFromAnimSequence(
 	const float SampleTime = FMath::Clamp(InTimeSeconds, 0.0f, InSequence->GetPlayLength());
 	FAnimExtractContext ExtractContext(static_cast<double>(SampleTime));
 
+	// Capture can run from a Slate action, outside the animation tick's stack-allocation scope.
+	FMemMark Mark(FMemStack::Get());
 	FBlendedCurve BlendedCurve;
 	InSequence->EvaluateCurveData(BlendedCurve, ExtractContext, /*bForceUseRawData=*/true);
 

@@ -48,6 +48,7 @@ private:
 	static void BakeDefinitions(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static void ValidateLinkedDefinitions(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static void OpenPreviewTab(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
+	static void OpenPosePairsTab(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static void PopulateInputNodesFromMesh(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static void PopulateOutputNodesFromMesh(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static TArray<URigMapperDefinition*> GetDefinitionsFromContext(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
