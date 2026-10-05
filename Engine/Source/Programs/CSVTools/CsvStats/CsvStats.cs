@@ -1093,7 +1093,7 @@ namespace CSVStats
 			string line = reader.ReadLine();
 			if (line == null)
 			{
-				throw new Exception(filename + " is empty. Aborting further processing to avoid unexpected results.");
+				throw new InvalidCsvException(filename + " is empty. Aborting further processing to avoid unexpected results.");
 			}
 
 			bool bIsUnicode = false;
@@ -1505,8 +1505,9 @@ namespace CSVStats
 			{
 				return read();
 			}
-			// EndOfStreamException is a truncated file rather than an I/O failure
-			catch (Exception e) when (e is not IOException || e is EndOfStreamException)
+			// The runtime's own signals for truncated or corrupt data. Anything else (OOM, access errors) is an
+			// environment or tool failure and must not be reported as bad input.
+			catch (Exception e) when (e is EndOfStreamException || e is InvalidDataException)
 			{
 				throw new InvalidCsvException("Failed to read CSV " + source + ": " + e.Message, e);
 			}
@@ -1525,12 +1526,12 @@ namespace CSVStats
 			// Read the header
 			if ( fileReader.ReadString() != "CSVBIN" )
 			{
-				throw new Exception("Failed to read "+filename+". Bad format");
+				throw new InvalidCsvException("Failed to read "+filename+". Bad format");
 			}
 			int version=fileReader.ReadInt32();
 			if (version < (int)CsvBinVersion.InitialRelease )
 			{
-				throw new Exception("Failed to read "+filename+". Version mismatch. Version is "+version.ToString()+". Expected: "+((int)CsvBinVersion.InitialRelease).ToString()+" or later");
+				throw new InvalidCsvException("Failed to read "+filename+". Version mismatch. Version is "+version.ToString()+". Expected: "+((int)CsvBinVersion.InitialRelease).ToString()+" or later");
 			}
 
 			// Read flags
@@ -1547,7 +1548,7 @@ namespace CSVStats
 				{
 					if (fileReader.ReadByte() != (byte)CsvBinCompressionType.MsDeflate)
 					{
-						throw new Exception("Bad compression type found!");
+						throw new InvalidCsvException("Failed to read " + filename + ". Bad compression type found!");
 					}
 				}
 			}
@@ -1604,7 +1605,7 @@ namespace CSVStats
 				string statName = fileReader.ReadString();
 				if (statName != headerStatName)
 				{
-					throw new Exception("Failed to read " + filename + ". Stat name doesn't match header!");
+					throw new InvalidCsvException("Failed to read " + filename + ". Stat name doesn't match header!");
 				}
 				float statAverage = fileReader.ReadSingle();
 				double statTotal = fileReader.ReadDouble();
@@ -1643,13 +1644,13 @@ namespace CSVStats
 								int bytesRead = decompressionStream.Read(uncompressedValuesBuffer, offset, uncompressedBufferLength - offset);
 								if (bytesRead == 0)
 								{
-									throw new Exception("Decompression error!");
+									throw new InvalidCsvException("Failed to read " + filename + ". Decompression error!");
 								}
 								offset += bytesRead;
 							}
 							if (offset != uncompressedBufferLength)
 							{
-								throw new Exception("Decompression error!");
+								throw new InvalidCsvException("Failed to read " + filename + ". Decompression error!");
 							}
 						}
 					}
@@ -1672,7 +1673,7 @@ namespace CSVStats
 					// Decode the samples from the mask and unique list
 					if (statUniqueMask.Count != sampleCount)
 					{
-						throw new Exception("Failed to read " + filename + ". Stat sample count doesn't match header!");
+						throw new InvalidCsvException("Failed to read " + filename + ". Stat sample count doesn't match header!");
 					}
 					float currentVal = 0;
 					int uniqueListIndex = 0;
@@ -2368,12 +2369,11 @@ namespace CSVStats
 
         public static CsvStats ReadCSVFromLines(string[] linesArray, string[] statNames=null, int numRowsToSkip = 0, bool skipReadingData=false, CsvFileInfo fileInfo=null)
         {
-            return GuardedCsvRead("lines", () => ReadCSVFromLinesUnguarded(linesArray, statNames, numRowsToSkip, skipReadingData, fileInfo));
-        }
-
-        static CsvStats ReadCSVFromLinesUnguarded(string[] linesArray, string[] statNames, int numRowsToSkip, bool skipReadingData, CsvFileInfo fileInfo)
-        {
             List<string> lines = linesArray.ToList();
+			if (lines.Count == 0)
+			{
+				throw new InvalidCsvException("CSV contains no lines");
+			}
 
             // Check if we have any metadata
             bool bHasMetaData = LineIsMetadata(lines.Last());
@@ -2390,6 +2390,10 @@ namespace CSVStats
 				// since the profiler writes out the file incrementally.
 				if ("1" == metaData.GetValue("hasheaderrowatend", null))
 				{
+					if (lines.Count < 2)
+					{
+						throw new InvalidCsvException("CSV metadata expects a header row at the end, but the file has no other rows");
+					}
 					// Swap the header row for the one at the end of the file,
 					// then remove the end one.
 					lines[0] = lines[lines.Count - 2];
