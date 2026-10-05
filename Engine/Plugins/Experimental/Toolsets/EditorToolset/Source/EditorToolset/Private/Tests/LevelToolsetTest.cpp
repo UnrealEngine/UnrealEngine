@@ -4,7 +4,7 @@
 
 #include "ActorToolset.h"
 #include "AssetToolset.h"
-#include "BlueprintToolset.h"
+#include "BlueprintEditorLibrary.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DiffTestHelpers.h"
@@ -463,7 +463,7 @@ void FLevelToolsetSpec::Define()
 				SpawnedActors.Add(TStrongObjectPtr<AActor>(First));
 			}
 
-			UBlueprint* Bp = UBlueprintToolset::Create(Sandbox->Folder(), TEXT("SingletonSunBp"), ADirectionalLight::StaticClass());
+			UBlueprint* Bp = UBlueprintEditorLibrary::CreateBlueprintAssetWithParent(Sandbox->Folder() / TEXT("SingletonSunBp"), ADirectionalLight::StaticClass());
 			if (!TestNotNull(TEXT("Blueprint created"), Bp))
 			{
 				return;

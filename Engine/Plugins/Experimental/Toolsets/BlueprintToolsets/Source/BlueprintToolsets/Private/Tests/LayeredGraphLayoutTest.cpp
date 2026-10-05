@@ -19,6 +19,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+// Unity builds concatenate files; scoping keeps these using-directives out of later files.
+namespace LayeredGraphLayoutTestScope
+{
+
 using namespace UE::EditorToolset;
 
 namespace
@@ -43,7 +47,7 @@ namespace
 	}
 }
 
-BEGIN_DEFINE_SPEC(FEditorToolsetLayeredLayoutSpec, "AIAssistant.Toolsets.EditorToolset.LayeredLayout", EditorToolsetLayoutTest::Flags)
+BEGIN_DEFINE_SPEC(FEditorToolsetLayeredLayoutSpec, "AIAssistant.Toolsets.BlueprintToolsets.LayeredLayout", EditorToolsetLayoutTest::Flags)
 	void ExpectPos(const TCHAR* What, const FIntPoint& Actual, const FIntPoint& Expected)
 	{
 		TestTrue(FString::Printf(TEXT("%s: got (%d, %d), expected (%d, %d)"),
@@ -539,5 +543,6 @@ void FEditorToolsetLayeredLayoutSpec::Define()
 	});
 	// END DIV-cluster-parent-validation
 }
+} // namespace LayeredGraphLayoutTestScope
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -71,11 +71,11 @@ namespace UE::EditorToolset
 		};
 
 		// Estimate a footprint from title and pin text only.
-		EDITORTOOLSET_API FIntPoint EstimateNodeSize(const FString& Title, int32 InputPinCount,
+		BLUEPRINTTOOLSETS_API FIntPoint EstimateNodeSize(const FString& Title, int32 InputPinCount,
 			int32 OutputPinCount, int32 MaxInputNameLen, int32 MaxOutputNameLen,
 			const FDslSizeModel& Model = FDslSizeModel());
 
-		EDITORTOOLSET_API int32 EstimatedPinRowOffset(int32 RowIndex,
+		BLUEPRINTTOOLSETS_API int32 EstimatedPinRowOffset(int32 RowIndex,
 			const FDslSizeModel& Model = FDslSizeModel());
 
 		/**
@@ -83,12 +83,12 @@ namespace UE::EditorToolset
 		 * band when it has none. Only origins in the candidate column are collision-tested, so
 		 * wide nodes in adjacent columns may overlap until the next full layout.
 		 */
-		EDITORTOOLSET_API FIntPoint PlaceCreatedNode(const TOptional<FIntPoint>& DeepestUpstream,
+		BLUEPRINTTOOLSETS_API FIntPoint PlaceCreatedNode(const TOptional<FIntPoint>& DeepestUpstream,
 			int32 AnchorWidth, TConstArrayView<FIntPoint> Occupied);
 
 		/** Return the nearest ancestor with a layout cluster, skipping memberless boxes.
 		 *  MaxHops bounds malformed parent cycles. */
-		EDITORTOOLSET_API int32 NearestClusterAncestor(int32 Start, int32 MaxHops,
+		BLUEPRINTTOOLSETS_API int32 NearestClusterAncestor(int32 Start, int32 MaxHops,
 			TFunctionRef<int32(int32)> GetParent, TFunctionRef<int32(int32)> GetCluster);
 	}
 
@@ -129,20 +129,20 @@ namespace UE::EditorToolset
 
 	/** Lay out Nodes deterministically. OutPositions is parallel to Nodes and preserves pinned
 	 *  positions. */
-	EDITORTOOLSET_API void RunLayeredLayout(
+	BLUEPRINTTOOLSETS_API void RunLayeredLayout(
 		const TArray<FLayeredLayoutNode>& Nodes,
 		const TArray<FLayeredLayoutEdge>& Edges,
 		TArray<FIntPoint>& OutPositions);
 
 	/** Nested-box variant. ClusterParents maps each cluster to its enclosing box; an empty table
 	 *  selects flat layout. The first pinned descendant anchors the outermost containing box. */
-	EDITORTOOLSET_API void RunLayeredLayout(
+	BLUEPRINTTOOLSETS_API void RunLayeredLayout(
 		const TArray<FLayeredLayoutNode>& Nodes,
 		const TArray<FLayeredLayoutEdge>& Edges,
 		const TArray<int32>* ClusterParents,
 		TArray<FIntPoint>& OutPositions);
 
-	EDITORTOOLSET_API void RunLayeredLayout(
+	BLUEPRINTTOOLSETS_API void RunLayeredLayout(
 		const TArray<FLayeredLayoutNode>& Nodes,
 		const TArray<TPair<int32, int32>>& Edges,
 		TArray<FIntPoint>& OutPositions);

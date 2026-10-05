@@ -27,6 +27,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "BlueprintToolsets",
+			"Enabled": true
+		},
+		{
 			"Name": "SceneCaptureToolset",
 			"Enabled": true
 		},
