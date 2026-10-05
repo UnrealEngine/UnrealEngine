@@ -9,6 +9,7 @@
 #include "ControlRigAssetReference.h"
 #include "ControlRigObjectBinding.h"
 #include "Graph/UAFSystemOutputComponent.h"
+#include "UAFControlRigTestUtils.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/UAFControlRigNode.h"
@@ -22,14 +23,6 @@
 
 namespace UE::UAF::Tests
 {
-	struct FUAFControlRigNodeTests
-	{
-		static void SetSkeletalMeshComponent(FUAFSystemOutputComponent& OutputComponent, USkeletalMeshComponent* MeshComponent)
-		{
-			OutputComponent.MeshComponent = MeshComponent;
-		}
-	};
-
 	namespace
 	{
 		UControlRig* FindControlRigOuteredTo(UObject* HostObject)

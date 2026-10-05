@@ -6,14 +6,52 @@
 #include "Animation/Skeleton.h"
 #include "Components/SceneComponent.h"
 #include "ControlRig.h"
+#include "ControlRigAssetReference.h"
+#include "ControlRigRuntimeAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/UAFMeshTransformComponent.h"
 #include "RigVMCore/RigVMWorldTransformDataSource.h"
+#include "UAFAssetInstance.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 
 namespace UE::UAF::ControlRig::Utils
 {
+	bool IsControlRigLoaded(const FControlRigAssetStrongReference& ControlRigAssetReference)
+	{
+		if (UClass* BlueprintClass = ControlRigAssetReference.GetBlueprintClass())
+		{
+			if (BlueprintClass->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+			{
+				return false;
+			}
+		}
+
+		if (UControlRigRuntimeAsset* ControlRig = ControlRigAssetReference.GetControlRigAsset())
+		{
+			if (ControlRig->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+			{
+				return false;
+			}
+		}
+
+		// We are fully loaded or we don't have a valid reference
+		return true;
+	}
+
+	bool CanRefresh(const FControlRigAssetStrongReference& ControlRigAssetReference)
+	{
+		// We can refresh our data if we are on the game thread and our ControlRig is fully loaded
+		return IsInGameThread() && IsControlRigLoaded(ControlRigAssetReference);
+	}
+
+	FAnimNextModuleInstance* GetModuleInstance(const FUAFAnimGraphUpdateContext& Context)
+	{
+		FUAFAssetInstance* RootAsset = Context.GetVariablesOwner();
+		return RootAsset != nullptr ? RootAsset->GetRootInstance() : nullptr;
+	}
+
 	static USkeleton* ResolveFallbackOwnerSkeleton(FAnimNextModuleInstance* ModuleInstance, USkeleton* PreferredSkeleton)
 	{
 		if (PreferredSkeleton != nullptr)

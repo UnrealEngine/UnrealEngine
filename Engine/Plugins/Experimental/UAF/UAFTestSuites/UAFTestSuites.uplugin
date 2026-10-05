@@ -89,6 +89,14 @@
 		{
 			"Name": "UAFPoseSearch",
 			"Enabled": true
+		},
+		{
+			"Name": "ControlRig",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFControlRig",
+			"Enabled": true
 		}
 	]
 }
