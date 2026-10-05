@@ -1003,7 +1003,7 @@ static FRDGBufferRef RayTracingPerformPicking(
 	SharedParameters.InstanceBuffer = GraphBuilder.CreateSRV(RayTracingScene.GetInstanceBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()));
 	SharedParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 	SharedParameters.SceneUniformBuffer = GetSceneUniformBufferRef(GraphBuilder, View); // TODO: use a separate params structure
-	SharedParameters.NaniteRayTracingUniformBuffer = Nanite::GRayTracingManager.GetUniformBuffer();
+	SharedParameters.NaniteRayTracingUniformBuffer = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	SharedParameters.PickingOutput = GraphBuilder.CreateUAV(PickingBuffer);
 
 	if (bInlineRayTracing)
@@ -1323,7 +1323,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 	RayGenParameters->OpaqueOnly = IsRayTracingVisualizeOpaqueOnly() ? 1 : 0;
 	RayGenParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	RayGenParameters->SceneUniformBuffer = GetSceneUniformBufferRef(GraphBuilder, View); // TODO: use a separate params structure
-	RayGenParameters->NaniteRayTracingUniformBuffer = Nanite::GRayTracingManager.GetUniformBuffer();
+	RayGenParameters->NaniteRayTracingUniformBuffer = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	RayGenParameters->RayTracingDebugHitStatsUniformBuffer = DebugHitStatsUniformBuffer;
 
 	AddClearUAVPass(GraphBuilder, DebugHitStatsUniformBufferParameters->HitStatsOutput, 0);
@@ -1809,7 +1809,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	SharedParameters.TopKHitStats = GraphBuilder.CreateSRV(StatsBuffer);
 
 	SharedParameters.SceneUniformBuffer = GetSceneUniformBufferRef(GraphBuilder, View); // TODO: use a separate params structure
-	SharedParameters.NaniteRayTracingUniformBuffer = Nanite::GRayTracingManager.GetUniformBuffer();
+	SharedParameters.NaniteRayTracingUniformBuffer = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 
 	FIntRect ViewRect = View.ViewRect;
 

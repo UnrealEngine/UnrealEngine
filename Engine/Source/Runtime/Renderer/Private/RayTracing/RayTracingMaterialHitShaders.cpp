@@ -865,7 +865,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRHIUniformBuffer* SceneUB = GetSceneUniforms().GetBufferRHI(GraphBuilder);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	FRHIUniformBuffer* NaniteRayTracingUB = Nanite::GRayTracingManager.GetUniformBufferRHI(GraphBuilder);
+	FRHIUniformBuffer* NaniteRayTracingUB = Nanite::GetRayTracingUniformBufferRHI(GraphBuilder);
 
 	// material hit groups
 	AddRayTracingLocalShaderBindingWriterTasks(GraphBuilder, RayTracingShaderBindings, View.MaterialRayTracingData.MaterialBindings, 

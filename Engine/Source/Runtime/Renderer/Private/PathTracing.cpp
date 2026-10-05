@@ -4245,7 +4245,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					PassParameters->EnableDBuffer = CVarPathTracingUseDBuffer.GetValueOnRenderThread();
 	
 					PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-					PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+					PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 
 					FirstPassParameters = PassParameters;
 				}
@@ -4422,7 +4422,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		FPathTracingInitExtinctionCoefficientRG::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingInitExtinctionCoefficientRG::FParameters>();
 		PassParameters->TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+		PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->RWStartingMediumData = GraphBuilder.CreateUAV(StartingMediumData, PF_R32_FLOAT);
 
@@ -4979,7 +4979,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							PassParameters->TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
 							PassParameters->DecalTLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Decals, View.GetRayTracingSceneViewHandle());
 							PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-							PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+							PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 							PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 							PassParameters->PathTracingData = Config.PathTracingData;
 							PassParameters->RandomSequenceSpaceFillingCurve = GSystemTextures.GetSpaceFillingCurveTexture(GraphBuilder);

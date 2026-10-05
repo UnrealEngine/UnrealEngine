@@ -1940,7 +1940,7 @@ void MegaLights::SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewI
 	Parameters.HitGroupData = View.LumenHardwareRayTracingHitDataBuffer ? GraphBuilder.CreateSRV(View.LumenHardwareRayTracingHitDataBuffer) : nullptr;
 	Parameters.LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
 	Parameters.RayTracingSceneMetadata = View.InlineRayTracingBindingDataBuffer ? GraphBuilder.CreateSRV(View.InlineRayTracingBindingDataBuffer) : nullptr;
-	Parameters.NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+	Parameters.NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	Parameters.RWInstanceHitCountBuffer = View.GetRayTracingInstanceHitCountUAV(GraphBuilder);
 #endif
 }

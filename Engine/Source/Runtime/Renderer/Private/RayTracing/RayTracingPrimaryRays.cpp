@@ -181,7 +181,7 @@ void RenderRayTracingPrimaryRaysView(
 
 	PassParameters->SceneTextures = SceneTextureParameters;
 	PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
-	PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+	PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 
 	PassParameters->SceneColorTexture = GetIfProduced(SceneTextures.Color.Resolve, FRDGSystemTextures::Get(GraphBuilder).Black);
 

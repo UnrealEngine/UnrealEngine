@@ -455,7 +455,7 @@ void SetLumenHardwareRayTracingSharedParameters(
 	SharedParameters->LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
 	SharedParameters->RayTracingSceneMetadata = View.InlineRayTracingBindingDataBuffer ? GraphBuilder.CreateSRV(View.InlineRayTracingBindingDataBuffer) : nullptr;
 	SharedParameters->RWInstanceHitCountBuffer = View.GetRayTracingInstanceHitCountUAV(GraphBuilder);
-	SharedParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+	SharedParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	
 	// Lumen
 	SharedParameters->TracingParameters = TracingParameters;

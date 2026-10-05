@@ -2535,7 +2535,7 @@ namespace Nanite
 
 		StatsBufferRDG = nullptr;
 		StatsBufferUAV = nullptr;
-		UniformBuffer = nullptr;
+		LastUniformBuffer = nullptr;
 	}
 
 	void FRayTracingManager::RenderDebugInfo(FRDGBuilder& GraphBuilder)
@@ -5208,32 +5208,28 @@ namespace Nanite
 		}
 	}
 
-	void FRayTracingManager::UpdateUniformBuffer(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite)
+	void FRayTracingManager::SetUniformParameters(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite, FNaniteRayTracingUniformParameters& OutParameters) const
 	{
-		FNaniteRayTracingUniformParameters* Parameters = GraphBuilder.AllocParameters<FNaniteRayTracingUniformParameters>();
-
 		if (bShouldRenderNanite && bCurrentMode != ERayTracingMode::Fallback)
 		{
-			Parameters->PageConstants.X = 0;
-			Parameters->PageConstants.Y = Nanite::GStreamingManager.GetMaxStreamingPages();
-			Parameters->MaxNodes = Nanite::FGlobalResources::GetMaxNodes();
-			Parameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
-			Parameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
-			Parameters->RayTracingDataBuffer = Nanite::GRayTracingManager.GetAuxiliaryDataSRV(GraphBuilder);
-			Parameters->UsingCLAS = bCurrentMode == ERayTracingMode::CLAS ? 1 : 0;
+			OutParameters.PageConstants.X = 0;
+			OutParameters.PageConstants.Y = Nanite::GStreamingManager.GetMaxStreamingPages();
+			OutParameters.MaxNodes = Nanite::FGlobalResources::GetMaxNodes();
+			OutParameters.ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+			OutParameters.HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
+			OutParameters.RayTracingDataBuffer = GetAuxiliaryDataSRV(GraphBuilder);
+			OutParameters.UsingCLAS = bCurrentMode == ERayTracingMode::CLAS ? 1 : 0;
 		}
 		else
 		{
-			Parameters->PageConstants.X = 0;
-			Parameters->PageConstants.Y = 0;
-			Parameters->MaxNodes = 0;
-			Parameters->ClusterPageData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
-			Parameters->HierarchyBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
-			Parameters->RayTracingDataBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 8u));
-			Parameters->UsingCLAS = 0;
+			OutParameters.PageConstants.X = 0;
+			OutParameters.PageConstants.Y = 0;
+			OutParameters.MaxNodes = 0;
+			OutParameters.ClusterPageData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
+			OutParameters.HierarchyBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
+			OutParameters.RayTracingDataBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 8u));
+			OutParameters.UsingCLAS = 0;
 		}
-
-		UniformBuffer = GraphBuilder.CreateUniformBuffer(Parameters);
 	}
 
 	TGlobalResource<FRayTracingManager> GRayTracingManager;

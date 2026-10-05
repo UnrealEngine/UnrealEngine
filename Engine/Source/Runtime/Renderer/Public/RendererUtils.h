@@ -67,5 +67,9 @@ DECLARE_UNIFORM_BUFFER_STRUCT(FNaniteRayTracingUniformParameters, RENDERER_API)
 
 namespace Nanite
 {
+	// Uniform buffer of the scene renderer active in GraphBuilder, or a default one when there is none.
+	RENDERER_API TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetPublicRayTracingUniformBuffer(FRDGBuilder& GraphBuilder);
+
+	UE_DEPRECATED(6.0, "The Nanite ray tracing uniform buffer is now created per scene renderer. Use GetPublicRayTracingUniformBuffer(FRDGBuilder&) instead.")
 	RENDERER_API TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetPublicGlobalRayTracingUniformBuffer();
 }

@@ -663,7 +663,7 @@ static void RenderRaytracedDirectionalShadowVolume(
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
 		PassParameters->SceneTextures = GetSceneTextureShaderParameters(View);
-		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+		PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 		PassParameters->ForwardDirLightShadowStruct = View.ForwardLightingResources.ForwardDirLightShadowUniformBuffer;
 		PassParameters->LightScatteringSampleJitterMultiplier = GVolumetricFogJitter ? GLightScatteringSampleJitterMultiplier : 0;
@@ -1061,7 +1061,7 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 				PassParameters->FirstSlice = VolumeZBounds.X;
 				PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
-				PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+				PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 
 				bool bValid = SetupInjectShadowedLocalLightCommonParameters(
 					GraphBuilder,

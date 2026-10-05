@@ -735,7 +735,7 @@ void LumenPT::SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 	RayTracingParameters.HitGroupData = View.LumenHardwareRayTracingHitDataBuffer ? GraphBuilder.CreateSRV(View.LumenHardwareRayTracingHitDataBuffer) : nullptr;
 	RayTracingParameters.LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
 	RayTracingParameters.RayTracingSceneMetadata = View.InlineRayTracingBindingDataBuffer ? GraphBuilder.CreateSRV(View.InlineRayTracingBindingDataBuffer) : nullptr;
-	RayTracingParameters.NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+	RayTracingParameters.NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 	RayTracingParameters.RWInstanceHitCountBuffer = View.GetRayTracingInstanceHitCountUAV(GraphBuilder);
 	RayTracingParameters.GBufferRayBias.X = CVarLumenPTGBufferRayBias.GetValueOnRenderThread();
 	RayTracingParameters.GBufferRayBias.Y = CVarLumenPTGBufferRayNormalBias.GetValueOnRenderThread();

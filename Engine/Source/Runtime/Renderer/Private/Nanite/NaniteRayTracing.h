@@ -77,17 +77,13 @@ namespace Nanite
 
 		void OnModeChanged();
 
-		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetUniformBuffer() const
-		{
-			return UniformBuffer;
-		}
+		// Fills the scene independent part of the uniform parameters.
+		void SetUniformParameters(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite, FNaniteRayTracingUniformParameters& OutParameters) const;
 
-		FRHIUniformBuffer* GetUniformBufferRHI(FRDGBuilder& GraphBuilder)
-		{
-			return GraphBuilder.ConvertToExternalUniformBuffer(GetUniformBuffer());
-		}
-
-		void UpdateUniformBuffer(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite);
+		UE_DEPRECATED(6.0, "Only kept for the deprecated GetPublicGlobalRayTracingUniformBuffer().")
+		void SetLastUniformBuffer(TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> InUniformBuffer) { LastUniformBuffer = InUniformBuffer; }
+		UE_DEPRECATED(6.0, "Only kept for the deprecated GetPublicGlobalRayTracingUniformBuffer().")
+		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetLastUniformBuffer() const { return LastUniformBuffer; }
 
 	private:
 		class FClusterStreamOutBuffers
@@ -417,7 +413,8 @@ namespace Nanite
 		FRDGBufferRef StatsBufferRDG = nullptr;
 		FRDGBufferUAVRef StatsBufferUAV = nullptr;
 
-		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> UniformBuffer;
+		// Only kept for the deprecated GetPublicGlobalRayTracingUniformBuffer().
+		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> LastUniformBuffer;
 
 		const uint32 MaxReadbackBuffers = 4;
 
@@ -441,6 +438,10 @@ namespace Nanite
 	};
 
 	extern RENDERER_API TGlobalResource<FRayTracingManager> GRayTracingManager;
+
+	// Uniform buffer of the scene renderer active in GraphBuilder. Returns a default one when no scene renderer with Nanite ray tracing state is active.
+	TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetRayTracingUniformBuffer(FRDGBuilder& GraphBuilder);
+	FRHIUniformBuffer* GetRayTracingUniformBufferRHI(FRDGBuilder& GraphBuilder);
 
 } // namespace Nanite
 

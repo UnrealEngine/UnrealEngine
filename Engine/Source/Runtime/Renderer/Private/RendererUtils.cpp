@@ -248,10 +248,22 @@ namespace Substrate
 
 namespace Nanite
 {
+	TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetPublicRayTracingUniformBuffer(FRDGBuilder& GraphBuilder)
+	{
+#if RHI_RAYTRACING
+		return Nanite::GetRayTracingUniformBuffer(GraphBuilder);
+#else
+		return nullptr;
+#endif
+	}
+
 	TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetPublicGlobalRayTracingUniformBuffer()
 	{
 #if RHI_RAYTRACING
-		return Nanite::GRayTracingManager.GetUniformBuffer();
+		// Can't tell which scene render the caller belongs to, so this is whichever uniform buffer a scene renderer created last.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Nanite::GRayTracingManager.GetLastUniformBuffer();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #else
 		return nullptr;
 #endif

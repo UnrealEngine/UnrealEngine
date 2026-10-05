@@ -87,6 +87,7 @@
 #include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "Nanite/NaniteComposition.h"
 #include "Nanite/NaniteRayTracing.h"
+#include "Nanite/NaniteRayTracingSceneExtension.h"
 #include "Nanite/NaniteShading.h"
 #include "Nanite/Voxel.h"
 #include "NaniteDefinitions.h"
@@ -1146,7 +1147,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 	const bool bShouldRenderNanite = ShouldRenderNanite();
 
-	Nanite::GRayTracingManager.UpdateUniformBuffer(GraphBuilder, bShouldRenderNanite);
+	GetSceneExtensionRenderer<FNaniteRayTracingSceneExtensionRenderer>().UpdateUniformBuffer(GraphBuilder, bShouldRenderNanite);
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingDynamicBindings);
