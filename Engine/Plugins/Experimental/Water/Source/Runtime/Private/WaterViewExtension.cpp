@@ -72,7 +72,7 @@ void FWaterViewExtension::OnWorldDestroyed(UWorld* InWorld)
 void FWaterViewExtension::Initialize()
 {
 	// Register the view extension to the Gerstner Wave subsystem so we can rebuild the water gpu data when waves change.
-	if (UGerstnerWaterWaveSubsystem* GerstnerWaterWaveSubsystem = GEngine->GetEngineSubsystem<UGerstnerWaterWaveSubsystem>())
+	if (UGerstnerWaterWaveSubsystem* GerstnerWaterWaveSubsystem = GEngine ? GEngine->GetEngineSubsystem<UGerstnerWaterWaveSubsystem>() : nullptr)
 	{
 		GerstnerWaterWaveSubsystem->Register(this);
 	}
@@ -92,7 +92,7 @@ void FWaterViewExtension::Deinitialize()
 		[WaterGPUData=WaterGPUData](FRHICommandListImmediate& RHICmdList){}
 	);
 
-	if (UGerstnerWaterWaveSubsystem* GerstnerWaterWaveSubsystem = GEngine->GetEngineSubsystem<UGerstnerWaterWaveSubsystem>())
+	if (UGerstnerWaterWaveSubsystem* GerstnerWaterWaveSubsystem = GEngine ? GEngine->GetEngineSubsystem<UGerstnerWaterWaveSubsystem>() : nullptr)
 	{
 		GerstnerWaterWaveSubsystem->Unregister(this);
 	}
