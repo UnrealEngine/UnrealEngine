@@ -352,110 +352,98 @@ bool FAVPlayerMovieStreamer::LoadMovieAsync(FString InMovieName)
 	}
 
 	// Load the Movie with the appropriate URL.
-    AVMovie = [[AVURLAsset alloc] initWithURL:nsURL options:nil];
+	AVMovie = [[AVURLAsset alloc] initWithURL:nsURL options:nil];
 
-    // Obtain the tracks asynchronously.
-    NSArray* nsTrackKeys = @[@"tracks"];
-    [AVMovie loadValuesAsynchronouslyForKeys:nsTrackKeys completionHandler:^()
-    {
-    	FScopeLock AynscLockVideoTracksLoading(&VideoTracksLoadingLock);
+	AVURLAsset* RequestedMovie = AVMovie;
+	[AVMovie loadTracksWithMediaType:AVMediaTypeVideo completionHandler:^(NSArray<AVAssetTrack*>* VideoTracks, NSError* LoadError)
+	{
+		FScopeLock AynscLockVideoTracksLoading(&VideoTracksLoadingLock);
 
-        // Once loaded, initialize our reader object to start pulling frames
-        bVideoTracksLoaded = FinishLoadingTracks();
-        
+		// Ignore loads completed after playback was stopped or restarted.
+		if (RequestedMovie != AVMovie)
+		{
+			return;
+		}
+
+		bVideoTracksLoaded = FinishLoadingTracks(VideoTracks, LoadError);
+
 #if PLATFORM_IOS
 		bIsMovieInterrupted = GIsSuspended;
 #endif
-    }];
+	}];
 	
-    return true;
+	return true;
 }
 
-bool FAVPlayerMovieStreamer::FinishLoadingTracks()
+bool FAVPlayerMovieStreamer::FinishLoadingTracks(NSArray<AVAssetTrack*>* VideoTracks, NSError* LoadError)
 {
-    NSError *nsError = nil;
-    AVKeyValueStatus TrackStatus = [AVMovie statusOfValueForKey:@"tracks" error:&nsError];
+	bool bLoadedAndReading = false;
+	if( LoadError != nil )
+	{
+		UE_LOGF(LogMoviePlayer, Error, "Failed to load Tracks for Movie: %s", [[LoadError localizedDescription] UTF8String] );
+	}
+	else
+	{
+		NSError *nsError = nil;
 
-    bool bLoadedAndReading = false;
-    switch( TrackStatus )
-    {
-    case AVKeyValueStatusLoaded:
-        {
-            // Tracks loaded correctly!
+		// Create a reader to actually process the tracks.
+		AVReader = [[AVAssetReader alloc] initWithAsset: AVMovie error: &nsError];
+		check(AVReader != nil);
 
-            // Create a reader to actually process the tracks.
-            AVReader = [[AVAssetReader alloc] initWithAsset: AVMovie error: &nsError];
-            check(AVReader != nil);
+		// The media may have multiple tracks (like audio), but we'll just grab the first Video track.
+		if( [VideoTracks count] == 0 )
+		{
+			UE_LOGF(LogMoviePlayer, Error, "Movie contains no Video tracks." );
+			return false;
+		}
+		else
+		{
+			// Save the track for later.
+			AVVideoTrack = [VideoTracks objectAtIndex:0];
+			
+			CGSize naturalSize = [AVVideoTrack naturalSize];
+			if((int(naturalSize.width) % 16) != 0)
+			{
+				UE_LOGF(LogMoviePlayer, Error, "Movie width must be a multiple of 16 pixels." );
+				return false;
+			}
+			
+			// Initialize our video output to match the format of the texture we'll create later.
+			NSMutableDictionary* OutputSettings = [NSMutableDictionary dictionary];
+			
+			[OutputSettings setObject:[NSNumber numberWithInt:kCVPixelFormatType_32BGRA] forKey:(NSString*)kCVPixelBufferPixelFormatTypeKey];
+			[OutputSettings setObject:[NSDictionary dictionary] forKey:(id)kCVPixelBufferIOSurfacePropertiesKey];
+			[OutputSettings setObject:[NSNumber numberWithBool:YES] forKey:(NSString*)kCVPixelBufferMetalCompatibilityKey];
+			[OutputSettings setObject:[NSNumber numberWithInteger:1] forKey:(NSString*)kCVPixelBufferBytesPerRowAlignmentKey];
+			
+			AVVideoOutput = [[AVAssetReaderTrackOutput alloc] initWithTrack:AVVideoTrack outputSettings:OutputSettings];
+			AVVideoOutput.alwaysCopiesSampleData = NO;
 
-            // The media may have multiple tracks (like audio), but we'll just grab the first Video track.
-            NSArray* nsVideoTracks = [AVMovie tracksWithMediaType:AVMediaTypeVideo];
-            if( [nsVideoTracks count] == 0 )
-            {
-                UE_LOGF(LogMoviePlayer, Error, "Movie contains no Video tracks." );
-                return false;
-            }
-            else
-            {
-                // Save the track for later.
-                AVVideoTrack = [nsVideoTracks objectAtIndex:0];
-				
-				CGSize naturalSize = [AVVideoTrack naturalSize];
-				if((int(naturalSize.width) % 16) != 0)
-				{
-					UE_LOGF(LogMoviePlayer, Error, "Movie width must be a multiple of 16 pixels." );
-					return false;
-				}
-				
-                // Initialize our video output to match the format of the texture we'll create later.
-                NSMutableDictionary* OutputSettings = [NSMutableDictionary dictionary];
-				
-                [OutputSettings setObject:[NSNumber numberWithInt:kCVPixelFormatType_32BGRA] forKey:(NSString*)kCVPixelBufferPixelFormatTypeKey];
-                [OutputSettings setObject:[NSDictionary dictionary] forKey:(id)kCVPixelBufferIOSurfacePropertiesKey];
-				[OutputSettings setObject:[NSNumber numberWithBool:YES] forKey:(NSString*)kCVPixelBufferMetalCompatibilityKey];
-				[OutputSettings setObject:[NSNumber numberWithInteger:1] forKey:(NSString*)kCVPixelBufferBytesPerRowAlignmentKey];
-				
-                AVVideoOutput = [[AVAssetReaderTrackOutput alloc] initWithTrack:AVVideoTrack outputSettings:OutputSettings];
-                AVVideoOutput.alwaysCopiesSampleData = NO;
+			// Assign the track to the reader.
+			[AVReader addOutput:AVVideoOutput];
 
-                // Assign the track to the reader.
-                [AVReader addOutput:AVVideoOutput];
+			// Begin reading!
+			[AVReader setTimeRange : CMTimeRangeMake(ResumeTime, kCMTimePositiveInfinity)];
 
-                // Begin reading!
-				[AVReader setTimeRange : CMTimeRangeMake(ResumeTime, kCMTimePositiveInfinity)];
+			if( ![AVReader startReading] )
+			{
+				UE_LOGF(LogMoviePlayer, Error, "AVReader 'startReading' returned failure.");
+				return false;
+			}
 
-                if( ![AVReader startReading] )
-                {
-                    UE_LOGF(LogMoviePlayer, Error, "AVReader 'startReading' returned failure.");
-                    return false;
-                }
+			// Save the rate of playback.
+			check( AVVideoTrack.nominalFrameRate );
+			VideoRate = 1.0f / AVVideoTrack.nominalFrameRate;
 
-                // Save the rate of playback.
-                check( AVVideoTrack.nominalFrameRate );
-                VideoRate = 1.0f / AVVideoTrack.nominalFrameRate;
+			// Reset the starting time.
+			StartTime = 0.0;
 
-                // Reset the starting time.
-                StartTime = 0.0;
+			// Good to go.
+			bLoadedAndReading = true;
+		}
+	}
 
-                // Good to go.
-                bLoadedAndReading = true;
-            }
-
-        } break;
-    case AVKeyValueStatusFailed:
-        {
-            UE_LOGF(LogMoviePlayer, Error, "Failed to load Tracks for Movie." );
-        } break;
-    case AVKeyValueStatusCancelled:
-        {
-            UE_LOGF(LogMoviePlayer, Error, "Cancelled loading Tracks for Movie." );
-        } break;
-    default:
-        {
-            UE_LOGF(LogMoviePlayer, Error, "Unknown error loading Tracks for Movie." );
-        } break;
-    }
-
-    return bLoadedAndReading;
+	return bLoadedAndReading;
 }
 
 bool FAVPlayerMovieStreamer::CheckForNextFrameAndCopy(FRHICommandListBase& RHICmdList)

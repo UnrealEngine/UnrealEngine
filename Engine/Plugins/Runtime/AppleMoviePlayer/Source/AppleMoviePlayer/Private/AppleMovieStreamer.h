@@ -88,7 +88,7 @@ private:
 	 */
 	bool StartNextMovie();
 
-    bool FinishLoadingTracks();
+    bool FinishLoadingTracks(NSArray<AVAssetTrack*>* VideoTracks, NSError* LoadError);
 
     void TeardownPlayback();
 
