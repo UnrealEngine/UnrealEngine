@@ -73,6 +73,9 @@ protected:
 	virtual void RemoveOutputPin(UEdGraphPin* Pin);
 
 private:
+	bool CanMoveOutputPin(const UEdGraphPin* Pin, int32 DirectionToMove) const;
+
+	void MoveOutputPin(UEdGraphPin* Pin, int32 DirectionToMove);
 
 	/** Gets the display text for a pin. */
 	FText GetPinNameText(UEdGraphPin* Pin) const;

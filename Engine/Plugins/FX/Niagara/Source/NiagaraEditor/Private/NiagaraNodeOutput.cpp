@@ -57,6 +57,36 @@ void UNiagaraNodeOutput::RemoveOutputPin(UEdGraphPin* Pin)
 	}
 }
 
+bool UNiagaraNodeOutput::CanMoveOutputPin(const UEdGraphPin* Pin, int32 DirectionToMove) const
+{
+	const int32 Index = Outputs.IndexOfByPredicate([Pin](const FNiagaraVariable& InVar) { return Pin->PinName == InVar.GetName(); });
+	return Index != INDEX_NONE && Outputs.IsValidIndex(Index + DirectionToMove);
+}
+
+void UNiagaraNodeOutput::MoveOutputPin(UEdGraphPin* Pin, int32 DirectionToMove)
+{
+	const int32 Index = Outputs.IndexOfByPredicate([Pin](const FNiagaraVariable& InVar) { return Pin->PinName == InVar.GetName(); });
+	const int32 OtherIndex = Index + DirectionToMove;
+	if (Index == INDEX_NONE || Outputs.IsValidIndex(OtherIndex) == false)
+	{
+		return;
+	}
+
+	FScopedTransaction MovePinTransaction(LOCTEXT("MovePinTransaction", "Move pin"));
+	Modify();
+
+	const FName OtherPinName = Outputs[OtherIndex].GetName();
+	const int32 PinIndex = Pins.Find(Pin);
+	const int32 OtherPinIndex = Pins.IndexOfByPredicate([OtherPinName](const UEdGraphPin* OtherPin) { return OtherPin->PinName == OtherPinName; });
+
+	Outputs.Swap(Index, OtherIndex);
+	if (PinIndex != INDEX_NONE && OtherPinIndex != INDEX_NONE)
+	{
+		Pins.Swap(PinIndex, OtherPinIndex);
+	}
+	MarkNodeRequiresSynchronization(__FUNCTION__, true);
+}
+
 FText UNiagaraNodeOutput::GetPinNameText(UEdGraphPin* Pin) const
 {
 	return FText::FromName(Pin->PinName);
@@ -150,6 +180,28 @@ void UNiagaraNodeOutput::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 					.OnTextCommitted_UObject(const_cast<UNiagaraNodeOutput*>(this), &UNiagaraNodeOutput::PinNameTextCommitted, Pin)
 				];
 			Section.AddEntry(FToolMenuEntry::InitWidget("RenameWidget", RenameWidget, LOCTEXT("NameMenuItem", "Name")));
+		}
+
+		UEdGraphPin* ContextPin = const_cast<UEdGraphPin*>(Context->Pin);
+		if (CanMoveOutputPin(ContextPin, -1))
+		{
+			Section.AddMenuEntry(
+				"MoveOutputPinUp",
+				LOCTEXT("MoveOutputPinUp", "Move pin up"),
+				LOCTEXT("MoveOutputPinUpToolTip", "Move this output and any connections one slot up."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ChevronUp"),
+				FUIAction(FExecuteAction::CreateUObject(const_cast<UNiagaraNodeOutput*>(this), &UNiagaraNodeOutput::MoveOutputPin, ContextPin, -1))
+			);
+		}
+		if (CanMoveOutputPin(ContextPin, 1))
+		{
+			Section.AddMenuEntry(
+				"MoveOutputPinDown",
+				LOCTEXT("MoveOutputPinDown", "Move pin down"),
+				LOCTEXT("MoveOutputPinDownToolTip", "Move this output and any connections one slot down."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ChevronDown"),
+				FUIAction(FExecuteAction::CreateUObject(const_cast<UNiagaraNodeOutput*>(this), &UNiagaraNodeOutput::MoveOutputPin, ContextPin, 1))
+			);
 		}
 
 		{
