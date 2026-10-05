@@ -13,6 +13,7 @@
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Templates/Function.h"
+#include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -305,12 +306,16 @@ namespace UE::AIAssistant
 		}
 
 		TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
-			const FToolCallContent& ToolCall, const FString& ConversationId) override
+			const FToolCallContent& ToolCall,
+			const FString& ConversationId,
+			UE::ToolsetRegistry::FToolCancellationToken CancellationToken = {}) override
 		{
 			ProcessToolCallContentCalls.Add(ToolCall);
+			ProcessToolCallContentTokens.Add(CancellationToken);
 			if (bCallBaseProcessToolCallContent || ProcessToolCallContentFakeResults.IsEmpty())
 			{
-				return FWebApplication::ProcessToolCallContent(ToolCall, ConversationId);
+				return FWebApplication::ProcessToolCallContent(
+					ToolCall, ConversationId, MoveTemp(CancellationToken));
 			}
 			TSharedPtr<TPromise<TValueOrError<void, FString>>> ResultPromise;
 			bool Successful = ProcessToolCallContentFakeResults.Dequeue(ResultPromise);
@@ -331,6 +336,9 @@ namespace UE::AIAssistant
 
 		bool bCallBaseProcessToolCallContent = true;
 		TArray<FToolCallContent> ProcessToolCallContentCalls;
+		// The token each dispatch carried, so a test can tell a scheduled call's live
+		// token from the null one an unscheduled caller passes. Parallel to the array above.
+		TArray<UE::ToolsetRegistry::FToolCancellationToken> ProcessToolCallContentTokens;
 		TQueue<TSharedPtr<TPromise<TValueOrError<void, FString>>>>
 			ProcessToolCallContentFakeResults;
 	};
@@ -1960,7 +1968,8 @@ namespace UE::AIAssistant
 		// through a host executor instead of the registry.
 		void BuildApplication(bool bWithHostExecutor);
 		void TearDownApplication();
-		void DispatchOneToolCall();
+		void DispatchOneToolCall(
+			UE::ToolsetRegistry::FToolCancellationToken CancellationToken = {});
 
 		static constexpr const TCHAR* ToolCallName = TEXT("SpreadPeanutButter");
 		static constexpr const TCHAR* QualifiedToolName =
@@ -2029,16 +2038,22 @@ namespace UE::AIAssistant
 		Tracker.Reset();
 		Registry.Reset();
 		SandwichToolset.Reset();
+		// One spec instance serves every It, and this holds a token later assertions read
+		// directly. Left behind, a run that never reaches the host executor would assert on
+		// an earlier test's token.
+		HostContext = UE::ToolsetRegistry::FToolCallContext();
 #if WITH_EDITOR
 		CaptureBuffer.Reset();
 #endif
 	}
 
-	void FAIAssistantWebApplicationToolCallContextSpec::DispatchOneToolCall()
+	void FAIAssistantWebApplicationToolCallContextSpec::DispatchOneToolCall(
+		UE::ToolsetRegistry::FToolCancellationToken CancellationToken)
 	{
 		WebApplication->ProcessToolCallContent(
 			MakeToolCallContent(QualifiedToolName, TEXT("{}"), MakeTuple(1, 1)),
-			TEXT("conv-1"));
+			TEXT("conv-1"),
+			MoveTemp(CancellationToken));
 	}
 
 	void FAIAssistantWebApplicationToolCallContextSpec::Define()
@@ -2065,6 +2080,44 @@ namespace UE::AIAssistant
 			TestFalse(
 				TEXT("No capture buffer without a staging backend"),
 				HostContext.CaptureBuffer.IsValid());
+		});
+
+		It(TEXT("hands the host executor no token when the caller has none"), [this]
+		{
+			BuildApplication(true);
+			FAIAssistantWebApplicationAccessor::SetStagingBackend(*WebApplication, nullptr);
+
+			DispatchOneToolCall();
+
+			TestFalse(
+				TEXT("An unscheduled call cannot be stopped"),
+				HostContext.CancellationToken.IsValid());
+		});
+
+		It(TEXT("lets the caller stop the tool through the token it passed"), [this]
+		{
+			BuildApplication(true);
+			FAIAssistantWebApplicationAccessor::SetStagingBackend(*WebApplication, nullptr);
+			const UE::ToolsetRegistry::FToolCancellationSource Source =
+				MakeShared<UE::Tasks::FCancellationToken>();
+
+			DispatchOneToolCall(Source);
+
+			if (!TestTrue(
+				TEXT("The host executor was handed a token"),
+				HostContext.CancellationToken.IsValid()))
+			{
+				return;
+			}
+			TestFalse(
+				TEXT("Untripped until the user asks"),
+				HostContext.CancellationToken->IsCanceled());
+
+			Source->Cancel();
+
+			TestTrue(
+				TEXT("The tool's token reports the request"),
+				HostContext.CancellationToken->IsCanceled());
 		});
 
 #if WITH_EDITOR
@@ -2509,21 +2562,167 @@ namespace UE::AIAssistant
 
 			WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
 
-			// Same abandonment the page reset produces, reached without the reset.
+			// Both the running call and the one still queued behind it: a stop is owed an
+			// answer now, rather than whenever a cooperative tool notices it was asked.
 			if (!TestEqual(TEXT("AnsweredCount"),
-				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+				WebApplication->AddUserMessageToConversationCalls.Num(), 2))
 			{
 				return;
 			}
-			const FToolResponseContent* Abandoned =
-				WebApplication->AddUserMessageToConversationCalls[0]
-					.Message.MessageContent[0].Content.TryGet<FToolResponseContent>();
-			if (!TestNotNull(TEXT("Abandoned"), Abandoned))
+			// By id, so answering one call twice cannot stand in for answering both.
+			TArray<FString> AnsweredIds;
+			for (const FAddMessageToConversationOptions& Answered :
+				WebApplication->AddUserMessageToConversationCalls)
+			{
+				const FToolResponseContent* Abandoned =
+					Answered.Message.MessageContent[0].Content
+						.TryGet<FToolResponseContent>();
+				if (!TestNotNull(TEXT("Abandoned"), Abandoned))
+				{
+					return;
+				}
+				TestEqual(TEXT("AbandonedReason"), Abandoned->ErrorMessage.Get(FString()),
+					FString(TEXT("Tool call aborted: user stopped generation")));
+				AnsweredIds.Add(Abandoned->ToolCallId);
+			}
+			TestTrue(TEXT("RunningCallAnswered"),
+				AnsweredIds.Contains(MakeToolCallId(1, 1)));
+			TestTrue(TEXT("QueuedCallAnswered"),
+				AnsweredIds.Contains(MakeToolCallId(1, 2)));
+		});
+
+		It(TEXT("asks a running tool to stop through the token it was dispatched with"),
+			[this]
+		{
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+
+			// At the dispatch boundary first: the scheduler is what mints the source, and
+			// handing it to ProcessToolCallContent is what gets it as far as the tool.
+			if (!TestEqual(TEXT("DispatchCount"),
+				WebApplication->ProcessToolCallContentTokens.Num(), 1))
 			{
 				return;
 			}
-			TestEqual(TEXT("AbandonedReason"), Abandoned->ErrorMessage.Get(FString()),
-				FString(TEXT("Tool call aborted: user stopped generation")));
+			TestTrue(TEXT("DispatchedWithALiveToken"),
+				WebApplication->ProcessToolCallContentTokens[0].IsValid());
+
+			const UE::ToolsetRegistry::FToolCancellationToken Token =
+				SandwichToolset->LastToolCallContext.CancellationToken;
+			if (!TestTrue(TEXT("ToolWasHandedAToken"), Token.IsValid()))
+			{
+				return;
+			}
+			TestFalse(TEXT("UntrippedBeforeTheStop"), Token->IsCanceled());
+
+			WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+
+			TestTrue(TEXT("TrippedByTheStop"), Token->IsCanceled());
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("keeps a cancelled call's changes instead of rolling them back"), [this]
+		{
+			// Stopping the agent asks it to stop working, not to undo what it already did.
+			// Reverting is the pending-change review's job, at the user's request.
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+
+			WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+			ToolCallPromise->SetValue(
+				MakeError(TEXT("CancelledError: the tool call was canceled")));
+
+			TestEqual(TEXT("AbortCount"), Backend->AbortCount, 0);
+			TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 1);
+		});
+
+		It(TEXT("answers a cancelled call once, not again when its tool lands"), [this]
+		{
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+			const int32 AnswersAfterStop =
+				WebApplication->AddUserMessageToConversationCalls.Num();
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			TestEqual(TEXT("AnswersAfterStop"), AnswersAfterStop, 1);
+			TestEqual(
+				TEXT("AnswersOnceTheToolLanded"),
+				WebApplication->AddUserMessageToConversationCalls.Num(),
+				1);
+		});
+
+		It(TEXT("answers a stopped call once, not again when its blocking window expires"),
+			[this]
+		{
+			// A tool that has not noticed the stop still outlasts its window. The call was
+			// answered when the user asked, so the expiry has no answer left to post.
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			TestEqual(
+				TEXT("AnswersOnceTheWindowExpired"),
+				WebApplication->AddUserMessageToConversationCalls.Num(),
+				1);
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("keeps a stopped call's slot when its window expires before its tool"), [this]
+		{
+			// The window answering for a call the user already stopped is not a
+			// backgrounding: its tool is still editing, so the next call waits for it rather
+			// than opening a second staging scope over the same edits. A second conversation
+			// because a stop cancels the queued calls in its own.
+			AddToolCall(TEXT("SpreadJelly"));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(2, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadJelly"), TEXT("{}"), MakeTuple(2, 1))}),
+				TEXT("conv-2"));
+			if (!TestEqual(TEXT("OnlyTheFirstDispatched"),
+				WebApplication->ProcessToolCallContentCalls.Num(), 1))
+			{
+				return;
+			}
+
+			WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			TestEqual(
+				TEXT("StillWaitingWhileTheStoppedToolRuns"),
+				WebApplication->ProcessToolCallContentCalls.Num(), 1);
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			TestEqual(
+				TEXT("DispatchedOnceTheStoppedToolFinished"),
+				WebApplication->ProcessToolCallContentCalls.Num(), 2);
 		});
 
 		It(TEXT("reports a backgrounded call's failure as hidden context"), [this]

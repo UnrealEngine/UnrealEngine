@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
+#include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/ValueOrError.h"
 
@@ -42,6 +44,9 @@ namespace UE::AIAssistant
 			FString State;
 			TOptional<FString> Value;
 			TOptional<FString> Error;
+			// Whether the record carried a cancellation source when it was answered. The
+			// only view of a call that was never dispatched, which the sink sees no other way.
+			bool bHadCancellationSource = false;
 		};
 
 		FRecordedAnswer Flatten(FToolCallRecord Record)
@@ -49,6 +54,7 @@ namespace UE::AIAssistant
 			FRecordedAnswer Recorded;
 			Recorded.ToolCallId = Record.ToolCallId;
 			Recorded.State = LexToString(Record.State);
+			Recorded.bHadCancellationSource = Record.CancellationSource.IsSet();
 			if (Record.Result.IsSet())
 			{
 				if (Record.Result->HasError())
@@ -69,6 +75,10 @@ namespace UE::AIAssistant
 			virtual void Dispatch(FToolCallRecord Record) override
 			{
 				Dispatched.Add(Record.ToolCallId);
+				if (Record.CancellationSource.IsSet())
+				{
+					DispatchedSources.Add(Record.ToolCallId, *Record.CancellationSource);
+				}
 				if (!SettleInline)
 				{
 					return;
@@ -123,7 +133,23 @@ namespace UE::AIAssistant
 					});
 			}
 
+			// Whether the token this call was dispatched with has been tripped. Unset when
+			// the call never dispatched, so a test can tell an untripped token from the
+			// absence of one.
+			TOptional<bool> TokenTripped(FName ToolCallId) const
+			{
+				const UE::ToolsetRegistry::FToolCancellationSource* Source =
+					DispatchedSources.Find(ToolCallId);
+				if (!Source)
+				{
+					return TOptional<bool>();
+				}
+				return (*Source)->IsCanceled();
+			}
+
 			TArray<FName> Dispatched;
+			// Kept past Dispatch so a test can poll a token after the record is gone.
+			TMap<FName, UE::ToolsetRegistry::FToolCancellationSource> DispatchedSources;
 			TArray<FRecordedAnswer> Answers;
 			TArray<FRecordedAnswer> Outcomes;
 			/** Set to make every dispatched tool finish before Dispatch returns. */
@@ -221,6 +247,32 @@ namespace UE::AIAssistant
 					TEXT("SecondState"),
 					Fixture->StateOf(TEXT("call-b")),
 					FString(TEXT("Pending")));
+			});
+
+			It(TEXT("gives a dispatched call an untripped cancellation source"), [this]
+			{
+				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a")});
+
+				const TOptional<bool> Tripped = Fixture->Sink.TokenTripped(TEXT("call-a"));
+				if (!TestTrue(TEXT("HasSource"), Tripped.IsSet()))
+				{
+					return;
+				}
+				TestFalse(TEXT("Tripped"), *Tripped);
+			});
+
+			It(TEXT("gives each dispatched call a source of its own"), [this]
+			{
+				Fixture->Scheduler.SetMaxConcurrentCalls(2);
+				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
+				Fixture->Scheduler.RequestCancel(TEXT("call-a"));
+
+				const TOptional<bool> Sibling = Fixture->Sink.TokenTripped(TEXT("call-b"));
+				if (!TestTrue(TEXT("SiblingHasSource"), Sibling.IsSet()))
+				{
+					return;
+				}
+				TestFalse(TEXT("SiblingTripped"), *Sibling);
 			});
 
 			It(TEXT("drops a tool call that has no id"), [this]
@@ -422,6 +474,35 @@ namespace UE::AIAssistant
 					FString(TEXT("Canceling")));
 			});
 
+			It(TEXT("signals the running call's cancellation token"), [this]
+			{
+				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a")});
+				Fixture->Scheduler.RequestCancel(TEXT("call-a"));
+
+				const TOptional<bool> Tripped = Fixture->Sink.TokenTripped(TEXT("call-a"));
+				if (!TestTrue(TEXT("HasSource"), Tripped.IsSet()))
+				{
+					return;
+				}
+				TestTrue(TEXT("Tripped"), *Tripped);
+			});
+
+			It(TEXT("mints no cancellation source for a call that never ran"), [this]
+			{
+				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
+				Fixture->Scheduler.RequestCancel(TEXT("call-b"));
+
+				// Read off the answered record, not the dispatch: the sink only ever sees a
+				// source for a call it was handed, so asking it there would pass whichever
+				// way enqueue behaved.
+				const FRecordedAnswer* Answer = Fixture->Sink.FindAnswer(TEXT("call-b"));
+				if (!TestNotNull(TEXT("Answer"), Answer))
+				{
+					return;
+				}
+				TestFalse(TEXT("HadSource"), Answer->bHadCancellationSource);
+			});
+
 			It(TEXT("leaves a sibling in the same round running"), [this]
 			{
 				Fixture->Scheduler.SetMaxConcurrentCalls(2);
@@ -433,6 +514,39 @@ namespace UE::AIAssistant
 					Fixture->StateOf(TEXT("call-b")),
 					FString(TEXT("Running")));
 				TestEqual(TEXT("SiblingAnswers"), Fixture->Sink.CountAnswers(TEXT("call-b")), 0);
+			});
+
+			It(TEXT("spares the round when a stopped tool reports the stop as an error"), [this]
+			{
+				// A tool that honors its token settles with an error like any other failure,
+				// and a failed call skips its round's remaining calls. Cancelling one call is
+				// meant to leave its siblings alone, so the tripped token is what tells the
+				// two apart.
+				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
+				Fixture->Scheduler.RequestCancel(TEXT("call-a"));
+				Fixture->SettleFailed(TEXT("call-a"));
+
+				TestEqual(
+					TEXT("SiblingState"),
+					Fixture->StateOf(TEXT("call-b")),
+					FString(TEXT("Running")));
+			});
+
+			It(TEXT("holds a stopped call's slot until its tool settles"), [this]
+			{
+				// Cancellation is cooperative, so the tool may still be editing. Starting the
+				// next call beside it would leave two staging scopes open over the same
+				// edits, and each attributes whatever changed while it was open.
+				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
+				Fixture->Scheduler.RequestCancel(TEXT("call-a"));
+
+				TestEqual(
+					TEXT("DispatchedWhileStopping"), Fixture->Sink.Dispatched.Num(), 1);
+
+				Fixture->SettleSucceeded(TEXT("call-a"));
+
+				TestEqual(
+					TEXT("DispatchedOnceItSettled"), Fixture->Sink.Dispatched.Num(), 2);
 			});
 
 			It(TEXT("leaves another conversation's call untouched"), [this]
@@ -492,6 +606,39 @@ namespace UE::AIAssistant
 				Fixture->Scheduler.RequestCancelConversation(ConversationOne);
 
 				TestEqual(TEXT("OtherAnswers"), Fixture->Sink.CountAnswers(TEXT("call-b")), 0);
+			});
+
+			It(TEXT("signals every running call's cancellation token"), [this]
+			{
+				Fixture->Scheduler.SetMaxConcurrentCalls(2);
+				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
+				Fixture->Scheduler.RequestCancelConversation(ConversationOne);
+
+				const TOptional<bool> First = Fixture->Sink.TokenTripped(TEXT("call-a"));
+				const TOptional<bool> Second = Fixture->Sink.TokenTripped(TEXT("call-b"));
+				if (!TestTrue(TEXT("BothDispatched"), First.IsSet() && Second.IsSet()))
+				{
+					return;
+				}
+				TestTrue(TEXT("FirstTripped"), *First);
+				TestTrue(TEXT("SecondTripped"), *Second);
+			});
+
+			It(TEXT("leaves another conversation's cancellation token untripped"), [this]
+			{
+				// Both must be running before the stop. At one call at a time call-b would
+				// still be pending, so it would have no token for the cancel to leave alone.
+				Fixture->Scheduler.SetMaxConcurrentCalls(2);
+				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a")});
+				Fixture->EnqueueRound(RoundTwo, ConversationTwo, {TEXT("call-b")});
+				Fixture->Scheduler.RequestCancelConversation(ConversationOne);
+
+				const TOptional<bool> Other = Fixture->Sink.TokenTripped(TEXT("call-b"));
+				if (!TestTrue(TEXT("OtherDispatched"), Other.IsSet()))
+				{
+					return;
+				}
+				TestFalse(TEXT("OtherTripped"), *Other);
 			});
 
 			It(TEXT("does not answer a call that already reached a terminal state"), [this]

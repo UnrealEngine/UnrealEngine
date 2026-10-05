@@ -23,6 +23,7 @@
 #include "AIAssistantToolCallScheduler.h"
 #include "AIAssistantWebHostServices.h"
 #include "ToolsetRegistry/DelegateHandle.h"
+#include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
 class SAIAssistantWebBrowser;
@@ -227,9 +228,22 @@ namespace UE::AIAssistant
 		// them in ProcessedToolCallIds.
 		AIASSISTANT_API void TrackToolResponses(const TArray<FMessage>& Messages);
 
-		// Process a tool call message.
+		/**
+		 * Execute one tool call and post its response to the conversation.
+		 *
+		 * @param ToolCall The call to run. One with no id is rejected, because a call that
+		 *        cannot be named cannot be answered.
+		 * @param ConversationId The conversation the response is posted to.
+		 * @param CancellationToken Polled by the tool to stop early. A null token - the
+		 *        default - runs the call uncancellable, which is what a caller with no
+		 *        scheduler record to signal should pass.
+		 * @return Settles when the call is answered, which for a backgrounded call is
+		 *         before its tool finishes.
+		 */
 		virtual AIASSISTANT_API TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
-			const FToolCallContent& ToolCall, const FString& ConversationId);
+			const FToolCallContent& ToolCall,
+			const FString& ConversationId,
+			UE::ToolsetRegistry::FToolCancellationToken CancellationToken = {});
 
 		// Answer a tool call that outlasted its blocking window. The tool keeps running.
 		void OnToolCallBackgrounded(
@@ -283,9 +297,16 @@ namespace UE::AIAssistant
 		// Set of tool call IDs that have been processed.
 		TSet<FString> ProcessedToolCallIds;
 		// Tool calls whose tool is still running. A tool outlives the page that started it,
-		// so this deliberately survives a page reset: it is what tells the scheduler's
-		// abandon path that the tool will answer for itself.
+		// so this deliberately survives a page reset, where it is what tells the abandon
+		// path that the tool will answer for itself. On a user's stop it means the opposite:
+		// the answer is owed now, and the tool's own result is dropped when it lands.
 		TSet<FString> RunningToolCallIds;
+		// Tool calls already answered as aborted while their tool kept running. The tool's
+		// own result arrives later and would be a second response to the same call, so it
+		// is dropped instead. An id is removed when that result lands, and for the same
+		// reason as RunningToolCallIds this survives a page reset: the answer it is there to
+		// suppress was already posted, and the tool outlives the page that asked for it.
+		TSet<FString> AbortedToolCallIds;
 		// True only while ResetPageState drains the scheduler. Drain forces every unfinished
 		// call to Canceled, the state a user's stop also produces, so this is what keeps a
 		// navigation from being reported to the agent as a stop.

@@ -10,6 +10,8 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
 
+#include "ToolsetRegistry/ToolCallContext.h"
+
 #include "AIAssistantConversationTypes.h"
 
 namespace UE::AIAssistant
@@ -48,6 +50,14 @@ namespace UE::AIAssistant
 		bool bAnswered = false;
 		/** Set once the tool settles, whether it succeeded or failed. */
 		TOptional<TValueOrError<FString, FString>> Result;
+		/**
+		 * Trips to ask the running tool to stop. Minted at dispatch, so a call that was
+		 * cancelled before it started has none: there is no tool to ask.
+		 *
+		 * Cancellation is cooperative. Tripping this asks; a tool that never polls runs
+		 * to completion regardless.
+		 */
+		TOptional<UE::ToolsetRegistry::FToolCancellationSource> CancellationSource;
 	};
 
 	/**
@@ -171,7 +181,20 @@ namespace UE::AIAssistant
 		/** Drop records for rounds whose every call is terminal. */
 		void EvictFinishedRounds();
 
-		int32 CountRunning() const;
+		/**
+		 * How many calls hold a concurrency slot. A cancelled call keeps its slot until its
+		 * tool settles: cancellation is cooperative, so the tool may still be editing, and
+		 * starting the next one beside it would run two staging scopes over the same edits.
+		 *
+		 * Canceling means one thing here - a call stopped inside its blocking window - and
+		 * that rests on when a backgrounded call is retired. A call whose window expires is
+		 * answered and settled in the same step, reaching a terminal state before a stop can
+		 * reach it, so Backgrounded and Canceling never describe the same call. Code that
+		 * lets a backgrounded call outlive its window, so that a stop can still signal its
+		 * tool, owes this a way to tell the two apart: a backgrounded call has already given
+		 * its slot up, and stopping it must not take one back.
+		 */
+		int32 CountOccupiedSlots() const;
 
 		/** The owner. Outlives this scheduler by construction. */
 		TNotNull<IToolCallSink*> Sink;

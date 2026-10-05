@@ -3,6 +3,8 @@
 #include "AIAssistantToolCallScheduler.h"
 
 #include "Containers/Set.h"
+#include "Tasks/Task.h"
+#include "Templates/SharedPointer.h"
 
 #include "AIAssistantLog.h"
 
@@ -41,6 +43,13 @@ namespace UE::AIAssistant
 			if (Record.State == EToolCallState::Skipped)
 			{
 				return true;
+			}
+			// A tool that honors its token reports the stop as an error like any other, so
+			// the state it settles in cannot tell the two apart. The tripped token can.
+			if (Record.CancellationSource.IsSet()
+				&& (*Record.CancellationSource)->IsCanceled())
+			{
+				return false;
 			}
 			return Record.State == EToolCallState::Completed
 				&& Record.Result.IsSet()
@@ -235,6 +244,12 @@ namespace UE::AIAssistant
 		{
 			return;
 		}
+		// Asked before the answer is posted, so the request is already visible to anything
+		// the answer re-enters.
+		if (Record.CancellationSource.IsSet())
+		{
+			(*Record.CancellationSource)->Cancel();
+		}
 		if (!Record.bAnswered)
 		{
 			Answer(Record);
@@ -252,7 +267,10 @@ namespace UE::AIAssistant
 			{
 				continue;
 			}
-			// The one place a state is forced. Teardown has no tool left to ask.
+			// The one place a state is forced. Teardown goes straight to terminal rather than
+			// through CancelRecord, so no cancellation token is tripped: a tool that outlives
+			// the page runs to completion and posts its own result, which is what the
+			// page-reset branch of FWebApplication::Answer leaves it to do.
 			Record->State = EToolCallState::Canceled;
 			if (!Record->bAnswered)
 			{
@@ -338,7 +356,7 @@ namespace UE::AIAssistant
 		const TSet<FName> FailedRounds = GatherFailedRounds();
 		TArray<FName> ToSkip;
 		TArray<FName> ToDispatch;
-		int32 RemainingSlots = MaxConcurrentCalls - CountRunning();
+		int32 RemainingSlots = MaxConcurrentCalls - CountOccupiedSlots();
 
 		for (const FName ToolCallId : DispatchOrder)
 		{
@@ -390,16 +408,20 @@ namespace UE::AIAssistant
 		}
 		if (Transition(*Record, EToolCallState::Running))
 		{
+			// Minted here rather than at enqueue so that holding a source means the call
+			// has a tool to ask, and so a never-dispatched call allocates nothing.
+			Record->CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
 			Sink->Dispatch(*Record);
 		}
 	}
 
-	int32 FToolCallScheduler::CountRunning() const
+	int32 FToolCallScheduler::CountOccupiedSlots() const
 	{
 		int32 Count = 0;
 		for (const TPair<FName, FToolCallRecord>& Pair : Records)
 		{
-			if (Pair.Value.State == EToolCallState::Running)
+			if (Pair.Value.State == EToolCallState::Running
+				|| Pair.Value.State == EToolCallState::Canceling)
 			{
 				++Count;
 			}

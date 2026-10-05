@@ -35,7 +35,9 @@ public:
 	}
 
 	TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
-		const FToolCallContent& ToolCall, const FString& ConversationId) override
+		const FToolCallContent& ToolCall,
+		const FString& ConversationId,
+		UE::ToolsetRegistry::FToolCancellationToken CancellationToken = {}) override
 	{
 		ProcessedToolCalls.Add(ToolCall);
 		TSharedPtr<TPromise<TValueOrError<void, FString>>> ResultPromise;
@@ -305,18 +307,27 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			(void)TestEqual(
 				TEXT("SecondProcessed"), Spy->ProcessedToolCalls[1].Name, TEXT("ToolB"));
 
-			// C should receive user cancellation abort response.
-			if (!TestEqual(TEXT("AbortMessageCount"), Spy->AddMessageCalls.Num(), 1))
+			// B was in flight and C had not started; a stop answers both, rather than
+			// leaving the running one to be answered whenever its tool notices.
+			if (!TestEqual(TEXT("AbortMessageCount"), Spy->AddMessageCalls.Num(), 2))
 			{
 				return;
 			}
-			FString CToolCallId = MakeToolCallId(1, 3);
-			auto ExpectedAbort = CreateToolResponseMessage(
-				C.Name, CToolCallId, TEXT("conv"),
-				MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
-			(void)TestEqual(TEXT("AbortResponseContent"),
+			const FAddMessageToConversationOptions ExpectedRunningAbort =
+				CreateToolResponseMessage(
+					B.Name, MakeToolCallId(1, 2), TEXT("conv"),
+					MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
+			(void)TestEqual(TEXT("RunningCallAbortContent"),
 				Spy->AddMessageCalls[0].ToJson(true),
-				ExpectedAbort.ToJson(true));
+				ExpectedRunningAbort.ToJson(true));
+
+			const FAddMessageToConversationOptions ExpectedPendingAbort =
+				CreateToolResponseMessage(
+					C.Name, MakeToolCallId(1, 3), TEXT("conv"),
+					MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
+			(void)TestEqual(TEXT("PendingCallAbortContent"),
+				Spy->AddMessageCalls[1].ToJson(true),
+				ExpectedPendingAbort.ToJson(true));
 		});
 
 		It(TEXT("should not affect tool calls for a different conversation"), [this]
