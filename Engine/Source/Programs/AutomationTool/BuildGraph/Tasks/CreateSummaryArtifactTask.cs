@@ -2,19 +2,13 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
-using EpicGames.Horde;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
-using EpicGames.Horde.Storage;
-using EpicGames.Horde.Utilities;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using EpicGames.Horde.Streams;
 
 #nullable enable
 
@@ -57,82 +51,39 @@ namespace AutomationTool.Tasks
 
 	/// <summary>
 	/// Uploads an artifact to Horde and writes a job-summary report containing a direct link to the artifact.
-	/// Extends <see cref="CreateArtifactTask"/> so all artifact upload behaviour is inherited unchanged;
-	/// the only addition is writing the .md / .report.json pair to the step log folder after upload completes.
+	/// This task is a thin BuildGraph entrypoint: it parses the XML parameters, then delegates to
+	/// <see cref="CommandUtils.CreateSummaryArtifactAsync"/>, which is also callable directly from C# BuildGraph scripts.
 	/// </summary>
 	[TaskElement("Horde-CreateSummaryArtifact", typeof(CreateSummaryArtifactTaskParameters))]
-	public class CreateSummaryArtifactTask : CreateArtifactTask
+	public class CreateSummaryArtifactTask : BgTaskImpl
 	{
 		readonly CreateSummaryArtifactTaskParameters _summaryParameters;
+		readonly ArtifactName _name;
+		readonly ArtifactType _type;
 
 		/// <summary>
 		/// Constructor.
 		/// </summary>
 		/// <param name="parameters">Parameters for this task.</param>
-		public CreateSummaryArtifactTask(CreateSummaryArtifactTaskParameters parameters) : base(parameters)
-			=> _summaryParameters = parameters;
+		public CreateSummaryArtifactTask(CreateSummaryArtifactTaskParameters parameters)
+		{
+			_summaryParameters = parameters;
+			_name = new ArtifactName(parameters.Name);
+			_type = new ArtifactType(parameters.Type);
+		}
 
 		/// <inheritdoc/>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			await base.ExecuteAsync(job, buildProducts, tagNameToFileSet);
+			DirectoryReference baseDir = ResolveDirectory(_summaryParameters.BaseDir);
+			List<FileReference> files = ResolveFilespec(baseDir, _summaryParameters.Files, tagNameToFileSet).ToList();
 
-			IHordeClient hordeClient = CommandUtils.ServiceProvider.GetRequiredService<IHordeClient>();
-			string uploadedArtifactid = String.Empty;
-			try
-			{
-				// Find the artifact that was just uploaded.
-				IArtifact? uploadedArtifact = await hordeClient.Artifacts.FindAsync(StreamId, minCommitId: CommitId, maxCommitId: CommitId, name: Name, type: Type).FirstOrDefaultAsync();
-				if (uploadedArtifact == null)
-				{
-					Logger.LogError("Could not find the uploaded artifact of {Name}", Name);
-				}
-				else
-				{
-					uploadedArtifactid = uploadedArtifact.Id.ToString();
-				}
-			}
-			catch (RefNameNotFoundException ex)
-			{
-				Logger.LogInformation(ex, "Unable to read ref for artifact ({RefName}).", ex.Name);
-			}
-			catch (Exception ex)
-			{
-				Logger.LogInformation(ex, "Unable to read artifact: {Message}", ex.Message);
-			}
-			if (String.IsNullOrEmpty(uploadedArtifactid))
-			{
-				Logger.LogError("Unable to find artifact id for uploaded data. Unable to create report.");
-				return;
-			}
+			StreamId? streamId = String.IsNullOrEmpty(_summaryParameters.StreamId) ? null : new StreamId(_summaryParameters.StreamId);
+			CommitId? commitId = String.IsNullOrEmpty(_summaryParameters.Commit) ? null : new CommitId(_summaryParameters.Commit);
+			List<string> keys = (_summaryParameters.Keys ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+			List<string> metadata = (_summaryParameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
-			// Substitute tokens in the caller-supplied report text.
-			string hordeUrl = (HordeEnvVars.HordeUrl?.ToString() ?? "").TrimEnd('/');
-			string text = _summaryParameters.ReportText
-				.Replace("{ArtifactId}", uploadedArtifactid, StringComparison.Ordinal)
-				.Replace("{HordeUrl}", hordeUrl, StringComparison.Ordinal);
-
-			// Write the .md and .report.json files that Horde picks up as a job report.
-			DirectoryReference logDir = new DirectoryReference(CommandUtils.CmdEnv.LogFolder);
-			string reportName = _summaryParameters.ReportName;
-
-			FileReference mdFile   = FileReference.Combine(logDir, $"{reportName}.md");
-			FileReference jsonFile = FileReference.Combine(logDir, $"{reportName}.report.json");
-
-			await FileReference.WriteAllTextAsync(mdFile, text);
-
-			using (FileStream jsonStream = FileReference.Open(jsonFile, FileMode.Create, FileAccess.Write, FileShare.Read))
-			using (Utf8JsonWriter writer = new Utf8JsonWriter(jsonStream))
-			{
-				writer.WriteStartObject();
-				writer.WriteString("scope",		_summaryParameters.Scope);
-				writer.WriteString("name",      reportName);
-				writer.WriteString("placement", _summaryParameters.ReportPlacement);
-				writer.WriteString("fileName",  mdFile.GetFileName());
-				writer.WriteEndObject();
-			}
-
-			Logger.LogInformation("Written summary report '{Name}' for artifact {ArtifactId}", reportName, uploadedArtifactid);
+			await CommandUtils.CreateSummaryArtifactAsync(_name, _type, baseDir, files, _summaryParameters.ReportName, _summaryParameters.ReportText, _summaryParameters.Scope, _summaryParameters.ReportPlacement, _summaryParameters.Description, streamId, commitId, keys, metadata, _summaryParameters.Symbols, _summaryParameters.Dedupe);
 		}
 
 		/// <inheritdoc/>

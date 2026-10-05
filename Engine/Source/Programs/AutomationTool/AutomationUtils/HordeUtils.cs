@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Secrets;
@@ -8,7 +9,9 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -73,6 +76,40 @@ namespace AutomationTool
 				throw new AutomationException("Secret '{secretId}' does not contain a value for '{propertyName}'");
 			}
 			return propertyValue;
+		}
+
+		/// <summary>
+		/// Creates a Horde report, which will be displayed on the dashboard for the job running this step. Writes a
+		/// markdown file containing the report text and a .report.json descriptor that Horde picks up from the log folder.
+		/// </summary>
+		/// <param name="name">Name for the report. Also used as the base filename for the files that are written.</param>
+		/// <param name="scope">Where to display the report (for example, Job or Step)</param>
+		/// <param name="placement">Where to show the report (for example, Summary)</param>
+		/// <param name="text">Markdown text to be displayed</param>
+		/// <param name="outputDir">Directory to write the report files to. Defaults to the log folder (<see cref="CommandEnvironment.LogFolder"/>).</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public static async Task CreateHordeReportAsync(string name, string scope, string placement, string text, DirectoryReference? outputDir = null, CancellationToken cancellationToken = default)
+		{
+			outputDir ??= new DirectoryReference(CmdEnv.LogFolder);
+
+			FileReference reportTextFile = FileReference.Combine(outputDir, $"{name}.md");
+			await FileReference.WriteAllTextAsync(reportTextFile, text, cancellationToken);
+
+			FileReference reportJsonFile = FileReference.Combine(outputDir, $"{name}.report.json");
+			await using (FileStream reportJsonStream = FileReference.Open(reportJsonFile, FileMode.Create, FileAccess.Write, FileShare.Read))
+			{
+				await using (Utf8JsonWriter writer = new Utf8JsonWriter(reportJsonStream))
+				{
+					writer.WriteStartObject();
+					writer.WriteString("scope", scope);
+					writer.WriteString("name", name);
+					writer.WriteString("placement", placement);
+					writer.WriteString("fileName", reportTextFile.GetFileName());
+					writer.WriteEndObject();
+				}
+			}
+
+			Logger.LogInformation("Written report to {TextFile} and {JsonFile}: \"{Text}\"", reportTextFile, reportJsonFile, text);
 		}
 
 		public static async Task AddHordeJobMetadata(JobId id, IEnumerable<string>? jobMetaData = null, Dictionary<string, List<string>>? stepMetaData = null, CancellationToken cancellationToken = default)

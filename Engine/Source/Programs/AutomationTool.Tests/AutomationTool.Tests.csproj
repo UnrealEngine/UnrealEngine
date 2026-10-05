@@ -25,6 +25,7 @@
     <ProjectReference Include="..\AutomationTool\Gauntlet\Gauntlet.Automation.csproj" />
     <ProjectReference Include="..\AutomationTool\Scripts\AutomationScripts.Automation.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
+    <ProjectReference Include="..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.IoStore\EpicGames.IoStore.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />
   </ItemGroup>

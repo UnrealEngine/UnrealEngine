@@ -1,13 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 
 namespace AutomationTool.Tasks
 {
@@ -43,6 +40,7 @@ namespace AutomationTool.Tasks
 
 	/// <summary>
 	/// Creates a Horde report file, which will be displayed on the dashboard with any job running this task.
+	/// Delegates to <see cref="CommandUtils.CreateHordeReportAsync"/>, which is also callable directly from C# BuildGraph scripts.
 	/// </summary>
 	[TaskElement("Horde-CreateReport", typeof(HordeCreateReportTaskParameters))]
 	public class HordeCreateReportTask : BgTaskImpl
@@ -69,24 +67,7 @@ namespace AutomationTool.Tasks
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include.</param>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			FileReference reportTextFile = FileReference.Combine(new DirectoryReference(CommandUtils.CmdEnv.LogFolder), $"{_parameters.Name}.md");
-			await FileReference.WriteAllTextAsync(reportTextFile, _parameters.Text);
-
-			FileReference reportJsonFile = FileReference.Combine(new DirectoryReference(CommandUtils.CmdEnv.LogFolder), $"{_parameters.Name}.report.json");
-			using (FileStream reportJsonStream = FileReference.Open(reportJsonFile, FileMode.Create, FileAccess.Write, FileShare.Read))
-			{
-				using (Utf8JsonWriter writer = new Utf8JsonWriter(reportJsonStream))
-				{
-					writer.WriteStartObject();
-					writer.WriteString("scope", _parameters.Scope);
-					writer.WriteString("name", _parameters.Name);
-					writer.WriteString("placement", _parameters.Placement);
-					writer.WriteString("fileName", reportTextFile.GetFileName());
-					writer.WriteEndObject();
-				}
-			}
-
-			Logger.LogInformation("Written report to {TextFile} and {JsonFile}: \"{Text}\"", reportTextFile, reportJsonFile, _parameters.Text);
+			await CommandUtils.CreateHordeReportAsync(_parameters.Name, _parameters.Scope, _parameters.Placement, _parameters.Text);
 		}
 
 		/// <summary>

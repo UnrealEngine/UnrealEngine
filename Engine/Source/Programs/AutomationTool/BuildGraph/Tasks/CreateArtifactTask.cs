@@ -1,24 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
-using EpicGames.Horde;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
-using EpicGames.Horde.Storage;
-using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Streams;
-using EpicGames.Horde.Symbols;
-using EpicGames.Horde.Utilities;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 #nullable enable
 
@@ -97,24 +87,15 @@ namespace AutomationTool.Tasks
 	}
 
 	/// <summary>
-	/// Uploads an artifact to Horde
+	/// Uploads an artifact to Horde. This task is a thin BuildGraph entrypoint: it parses the XML parameters, then
+	/// delegates to <see cref="CommandUtils.CreateArtifactAsync"/>, which is also callable directly from C# BuildGraph scripts.
 	/// </summary>
 	[TaskElement("CreateArtifact", typeof(CreateArtifactTaskParameters))]
 	public class CreateArtifactTask : BgTaskImpl
 	{
 		readonly CreateArtifactTaskParameters _parameters;
-
-		/// <summary> The name of the artifact we are uploading. </summary>
-		protected ArtifactName Name { get; private set; }
-
-		/// <summary> The type of the artifact being uploaded </summary>
-		protected ArtifactType Type { get; private set; }
-
-		/// <summary> Stream Id resolved from parameters or environment variable </summary>
-		protected StreamId? StreamId { get; private set; }
-
-		/// <summary> Commit Id resolved from parameters or environment variable </summary>
-		protected CommitId? CommitId { get; private set; }
+		readonly ArtifactName _name;
+		readonly ArtifactType _type;
 
 		/// <summary>
 		/// Constructor.
@@ -123,8 +104,8 @@ namespace AutomationTool.Tasks
 		public CreateArtifactTask(CreateArtifactTaskParameters parameters)
 		{
 			_parameters = parameters;
-			Name = new ArtifactName(_parameters.Name);
-			Type = new ArtifactType(_parameters.Type);
+			_name = new ArtifactName(_parameters.Name);
+			_type = new ArtifactType(_parameters.Type);
 		}
 
 		/// <summary>
@@ -135,209 +116,15 @@ namespace AutomationTool.Tasks
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include.</param>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
+			DirectoryReference baseDir = ResolveDirectory(_parameters.BaseDir);
+			List<FileReference> files = ResolveFilespec(baseDir, _parameters.Files, tagNameToFileSet).ToList();
+
+			StreamId? streamId = String.IsNullOrEmpty(_parameters.StreamId) ? null : new StreamId(_parameters.StreamId);
+			CommitId? commitId = String.IsNullOrEmpty(_parameters.Commit) ? null : new CommitId(_parameters.Commit);
 			List<string> keys = (_parameters.Keys ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 			List<string> metadata = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
-			// Add keys for the job that's executing
-			string? jobId = HordeEnvVars.JobId;
-			if (!String.IsNullOrEmpty(jobId))
-			{
-				keys.Add($"job:{jobId}");
-
-				string? stepId = HordeEnvVars.StepId;
-				if (!String.IsNullOrEmpty(stepId))
-				{
-					keys.Add($"job:{jobId}/step:{stepId}");
-				}
-			}
-
-			// Figure out the current change and stream id
-			if (!String.IsNullOrEmpty(_parameters.StreamId))
-			{
-				StreamId = new StreamId(_parameters.StreamId);
-			}
-			else
-			{
-				string? streamIdEnvVar = HordeEnvVars.StreamId;
-				if (!String.IsNullOrEmpty(streamIdEnvVar))
-				{
-					StreamId = new StreamId(streamIdEnvVar);
-				}
-				else
-				{
-					throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
-				}
-			}
-
-			
-			if (!String.IsNullOrEmpty(_parameters.Commit))
-			{
-				CommitId = new CommitId(_parameters.Commit);
-			}
-			else
-			{
-				int change = CommandUtils.P4Env.Changelist;
-				if (change > 0)
-				{
-					CommitId = CommitId.FromPerforceChange(CommandUtils.P4Env.Changelist);
-				}
-				else
-				{
-					throw new AutomationException("Unknown changelist. Please run with -P4.");
-				}
-			}
-
-			// Resolve the files to include
-			DirectoryReference baseDir = ResolveDirectory(_parameters.BaseDir);
-			List<FileReference> files = BgTaskImpl.ResolveFilespec(baseDir, _parameters.Files, tagNameToFileSet).ToList();
-
-			bool validFiles = true;
-			foreach (FileReference file in files)
-			{
-				if (!file.IsUnderDirectory(baseDir))
-				{
-					Logger.LogError("Artifact file {File} is not under {BaseDir}", file, baseDir);
-					validFiles = false;
-				}
-			}
-
-			if (!validFiles)
-			{
-				throw new AutomationException($"Unable to create artifact {Name} with given file list.");
-			}
-
-			// Find the total file size
-			long totalSize = files.Sum(x => x.ToFileInfo().Length);
-
-			// Create the new artifact
-			IHordeClient hordeClient = CommandUtils.ServiceProvider.GetRequiredService<IHordeClient>();
-			IArtifactBuilder artifact = await hordeClient.Artifacts.CreateAsync(Name, Type, _parameters.Description, StreamId.Value, CommitId, keys, metadata);
-			Logger.LogInformation("Creating artifact {ArtifactId} '{ArtifactName}' ({ArtifactType}) from {NumFiles} files ({TotalSize:n1}mb). Namespace: {NamespaceId}, ref {RefName} ({Link})", artifact.Id, Name, Type, files.Count, totalSize / (1024.0 * 1024.0), artifact.NamespaceId, artifact.RefName, new Uri(hordeClient.ServerUrl, $"/api/v1/storage/{artifact.NamespaceId}/refs/{artifact.RefName}").ToString());
-
-			// Upload the files
-			Stopwatch timer = Stopwatch.StartNew();
-
-			IHashedBlobRef<DirectoryNode> rootRef;
-			await using (IBlobWriter blobWriter = artifact.CreateBlobWriter())
-			{
-				if (_parameters.Dedupe)
-				{
-					await using DedupeBlobWriter dedupeWriter = new DedupeBlobWriter(blobWriter);
-					try
-					{
-						IArtifact? prevArtifact = await hordeClient.Artifacts.FindAsync(StreamId, maxCommitId: CommitId, name: Name, type: Type).FirstOrDefaultAsync(x => x.CommitId != CommitId);
-						if (prevArtifact == null)
-						{
-							Logger.LogInformation("Could not find a previous artifact; dedupe will be disabled");
-						}
-						else if (prevArtifact.NamespaceId != artifact.NamespaceId)
-						{
-							Logger.LogInformation("Previous artifact {ArtifactId} is from namespace {PrevNamespaceId}, not {NamespaceId}. Will disable dedupe.", artifact.Id, prevArtifact.NamespaceId, artifact.NamespaceId);
-						}
-						else
-						{
-							Logger.LogInformation("Caching blobs from previous artifact ({ArtifactId})", prevArtifact.Id);
-							await dedupeWriter.AddToCacheAsync(prevArtifact.Content);
-						}
-					}
-					catch (RefNameNotFoundException ex)
-					{
-						Logger.LogInformation(ex, "Unable to read ref for previous artifact ({RefName}).", ex.Name);
-					}
-					catch (Exception ex)
-					{
-						Logger.LogInformation(ex, "Unable to read previous artifact: {Message}", ex.Message);
-					}
-
-					rootRef = await dedupeWriter.AddFilesAsync(baseDir, files);
-
-					StorageStats stats = dedupeWriter.GetStats();
-					Logger.LogInformation("Stats:");
-					stats.Print(Logger);
-				}
-				else
-				{
-					rootRef = await blobWriter.AddFilesAsync(baseDir, files);
-				}
-			}
-			double uploadTimeSecs = timer.Elapsed.TotalSeconds;
-
-			// Tag any uploaded symbols
-			if (_parameters.Symbols)
-			{
-				// Find all the hashes
-				ConcurrentBag<(IBlobRef Blob, string Alias)> aliases = new ConcurrentBag<(IBlobRef Blob, string Alias)>();
-				await Parallel.ForEachAsync(files, (file, cancellationToken) => ComputeHashAsync(baseDir, file, rootRef, aliases, cancellationToken));
-				
-				// Add them to the artifact
-				foreach ((IBlobRef blob, string alias) in aliases)
-				{
-					await artifact.AddAliasAsync(alias, blob);
-				}
-			}
-
-			// Finalize the artifact
-			await artifact.CompleteAsync(rootRef);
-			Logger.LogInformation("Uploaded artifact {ArtifactId} in {Time:n1}s ({Rate:n1}mb/s, {RateMbps:n1}mbps)", artifact.Id, timer.Elapsed.TotalSeconds, totalSize / (uploadTimeSecs * 1024.0 * 1024.0), (totalSize * 8.0) / (uploadTimeSecs * 1024.0 * 1024.0));
-		}
-
-		static async ValueTask ComputeHashAsync(DirectoryReference baseDir, FileReference file, IBlobRef<DirectoryNode> rootRef, ConcurrentBag<(IBlobRef, string)> aliases, CancellationToken cancellationToken)
-		{
-			string? hash = await SymStore.GetHashAsync(file, Logger, cancellationToken);
-			if (hash != null)
-			{
-				string path = file.MakeRelativeTo(baseDir);
-
-				FileEntry? fileEntry = await FindFileAsync(rootRef, path, cancellationToken);
-				if (fileEntry == null)
-				{
-					Logger.LogWarning("Unable to find file {Path} in uploaded data.", path);
-				}
-				else
-				{
-					string fileName = file.GetFileName().ToUpperInvariant();
-					string alias = $"sym:{fileName}/{hash}/{fileName}";
-					Logger.LogInformation("Adding symbol alias: {Alias}", alias);
-					aliases.Add((fileEntry.Target, alias));
-				}
-			}
-		}
-
-		static async Task<FileEntry?> FindFileAsync(IBlobRef<DirectoryNode> rootDir, string path, CancellationToken cancellationToken = default)
-		{
-			string[] fragments = path.Split('/', '\\');
-			if (fragments.Length == 0)
-			{
-				return null;
-			}
-
-			IBlobRef<DirectoryNode> directoryRef = rootDir;
-			for (int idx = 0; ; idx++)
-			{
-				DirectoryNode directory = await directoryRef.ReadBlobAsync(cancellationToken);
-				if (idx + 1 < fragments.Length)
-				{
-					if (directory.TryGetDirectoryEntry(fragments[idx], out DirectoryEntry? directoryEntry))
-					{
-						directoryRef = directoryEntry.Handle;
-					}
-					else
-					{
-						return null;
-					}
-				}
-				else
-				{
-					if (directory.TryGetFileEntry(fragments[idx], out FileEntry? fileEntry))
-					{
-						return fileEntry;
-					}
-					else
-					{
-						return null;
-					}
-				}
-			}
+			await CommandUtils.CreateArtifactAsync(_name, _type, baseDir, files, _parameters.Description, streamId, commitId, keys, metadata, _parameters.Symbols, _parameters.Dedupe);
 		}
 
 		/// <inheritdoc/>
