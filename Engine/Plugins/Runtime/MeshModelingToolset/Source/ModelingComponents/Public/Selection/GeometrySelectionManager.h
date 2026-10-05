@@ -551,6 +551,9 @@ public:
 	UE_API void SetHitBackFaces(bool bInHitBackFaces);
 	bool GetHitBackFaces() const { return bHitBackFaces; }
 
+	UE_API void SetIncludeOccluded(bool bInIncludeOccluded);
+	bool GetIncludeOccluded() const { return bIncludeOccluded; }
+
 	// Soft Selection
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API void SetSoftSelectionEnabled(bool bEnable);
@@ -574,6 +577,7 @@ public:
 
 protected:
 	bool bHitBackFaces = true;
+	bool bIncludeOccluded = false;
 	
 	// ITF references
 

@@ -392,6 +392,17 @@ namespace UE::SkeletalMeshModelingTools
 									FToolMenuEntry::InitMenuEntryWithCommandList(
 										FSkeletalMeshModelingToolsCommands::Get().BeginSelectionAction_Contract, CommandList));
 							}
+
+							{
+								FToolMenuSection& DragModeSection =
+								Submenu->FindOrAddSection("Drag Mode", LOCTEXT("DragModeLabel", "Drag Mode"));
+								DragModeSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FModelingToolsManagerCommands::Get().SelectionDragMode_RectangleMarquee, CommandList));
+								DragModeSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FModelingToolsManagerCommands::Get().SelectionDragMode_PolyLassoMarquee, CommandList));
+							}
 							
 							// Section for Local Frame Mode setting
 							{
@@ -412,6 +423,9 @@ namespace UE::SkeletalMeshModelingTools
 								SelectionFilterSection.AddEntry(
 									FToolMenuEntry::InitMenuEntryWithCommandList(
 										FModelingToolsManagerCommands::Get().SelectionHitBackFaces, CommandList));
+								SelectionFilterSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FModelingToolsManagerCommands::Get().SelectionIncludeOccluded, CommandList));
 							}
 							
 							// Section for Geometry Isolation

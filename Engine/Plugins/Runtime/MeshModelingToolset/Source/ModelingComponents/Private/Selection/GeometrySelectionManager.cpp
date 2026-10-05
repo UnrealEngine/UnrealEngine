@@ -315,7 +315,7 @@ FGeometrySelectionHitQueryConfig UGeometrySelectionManager::GetCurrentSelectionQ
 	FGeometrySelectionHitQueryConfig HitQueryConfig;
 	HitQueryConfig.TopologyType = GetSelectionTopologyType();
 	HitQueryConfig.ElementType = GetSelectionElementType();
-	HitQueryConfig.bOnlyVisible = true;
+	HitQueryConfig.bOnlyVisible = !GetIncludeOccluded();
 	HitQueryConfig.bHitBackFaces = GetHitBackFaces();
 	return HitQueryConfig;
 }
@@ -334,6 +334,17 @@ void UGeometrySelectionManager::SetHitBackFaces(const bool bInHitBackFaces)
 	if (IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface())
 	{
 		Visualizer->SetShowBackFaces(bHitBackFaces);
+	}
+}
+
+void UGeometrySelectionManager::SetIncludeOccluded(const bool bInIncludeOccluded)
+{
+	bIncludeOccluded = bInIncludeOccluded;
+	for (const TSharedPtr<FGeometrySelectionTarget>& Target : ActiveTargetReferences)
+	{
+		FGeometrySelectionHitQueryConfig TargetQueryConfig = Target->SelectionEditor->GetQueryConfig();
+		TargetQueryConfig.bOnlyVisible = !bIncludeOccluded;
+		Target->SelectionEditor->UpdateQueryConfig(TargetQueryConfig, Target->SelectionEditor->GetIsTopologyIDFilteringEnabled());
 	}
 }
 
