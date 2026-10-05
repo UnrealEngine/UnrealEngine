@@ -1092,6 +1092,7 @@ public:
 	virtual NIAGARA_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual NIAGARA_API void PostEditChangeVersionedProperty(FPropertyChangedEvent& PropertyChangedEvent, const FGuid& Version);
 	virtual NIAGARA_API void PostEditUndo();
+	virtual NIAGARA_API void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif
 	virtual NIAGARA_API void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 

@@ -6,7 +6,11 @@
 #include "HAL/IConsoleManager.h"
 #include "NiagaraPlatformSet.generated.h"
 
+class ITargetPlatform;
 class UDeviceProfile;
+#if WITH_EDITOR
+namespace UE::Cook { class ICookInfo; }
+#endif
 
 UENUM()
 enum class ENiagaraPlatformSelectionState : uint8
@@ -163,9 +167,12 @@ struct FDeviceProfileValueCache
 {
 	static void Empty();
 
-	static const FNiagaraCVarValues& GetValues(const UDeviceProfile* DeviceProfile, IConsoleVariable* CVar, FName CVarName);
+	/** Returns a copy; cook saves call this from several threads. */
+	static FNiagaraCVarValues GetValues(const UDeviceProfile* DeviceProfile, IConsoleVariable* CVar, FName CVarName);
 
 private:
+
+	static FCriticalSection CachedValuesCritSec;
 
 	typedef TMap<IConsoleVariable*, FNiagaraCVarValues> FCVarValueMap;
 	/** Cached values for any polled CVar on particular device profiles. */
@@ -396,6 +403,17 @@ public:
 	/** Inspects the passed sets and generates an array of all conflicts between these sets. Used to keep arrays of platform sets orthogonal. */
 	static NIAGARA_API bool GatherConflicts(TConstArrayView<const FNiagaraPlatformSet*> PlatformSets, TArray<FNiagaraPlatformSetConflictInfo>& OutConflicts);
 	
+	/** Fills the platform-ini and quality-mask caches for TargetPlatform's device profiles. Game thread only: async cook saves cannot read config on a miss. */
+	static NIAGARA_API void PrimeCookCaches(const ITargetPlatform* TargetPlatform);
+
+	/** Fills the device profile CVar value cache for this set's CVar conditions on every device profile of TargetPlatform. Game thread only; see PrimeCookCaches. */
+	NIAGARA_API void PrimeCookCVarConditionCaches(const ITargetPlatform* TargetPlatform) const;
+
+	/** Primes the caches for the session platforms. Until OnCookFinished, InvalidateCachedData defers clearing the caches. */
+	static NIAGARA_API void OnCookStarted(UE::Cook::ICookInfo& CookInfo);
+	/** Clears the caches if InvalidateCachedData was called during the cook. The cooker calls it after all saves are complete. */
+	static NIAGARA_API void OnCookFinished(UE::Cook::ICookInfo& CookInfo);
+
 	DECLARE_DELEGATE_RetVal(int32, FOnOverrideQualityLevel);
 	FOnOverrideQualityLevel OnOverrideQualityLevelDelegate;
 	DECLARE_DELEGATE_RetVal(TOptional<TObjectPtr<UDeviceProfile>>, FOnOverrideActiveDeviceProfile);
@@ -429,7 +447,8 @@ public:
 
 		TArray<int32> QualityLevelsPerEffectsQuality;
 	};
-	static NIAGARA_API FPlatformIniSettings& GetPlatformIniSettings(const FString& PlatformName);
+	/** Returns a copy; cook saves call this from several threads. */
+	static NIAGARA_API FPlatformIniSettings GetPlatformIniSettings(const FString& PlatformName);
 
 	static NIAGARA_API int32 GetEffectQualityMaskForPlatform(const FString& PlatformName);
 #endif
@@ -464,6 +483,18 @@ private:
 
 	//Cached final QualityLevel setting for each device profile.
 	static NIAGARA_API TMap<const UDeviceProfile*, int32> CachedQLMasksPerDeviceProfile;
+
+	/** True between OnCookStarted and OnCookFinished; InvalidateCachedData keeps the caches meanwhile. Guarded by CachedPlatformIniCritSec. */
+	static bool bCookSessionActive;
+
+	/** InvalidateCachedData kept the caches during the cook; OnCookFinished clears them. Guarded by CachedPlatformIniCritSec. */
+	static bool bCookCacheInvalidationDeferred;
+
+	/** Finds or reads the settings for PlatformName. CachedPlatformIniCritSec must be held for as long as the returned reference is used. */
+	static const FPlatformIniSettings& FindOrAddPlatformIniSettings(const FString& PlatformName);
+
+	/** PrimeCookCaches for an ini platform name. CachedPlatformIniCritSec must be held. */
+	static void PrimeCookCachesForPlatform(const FString& PlatformName);
 #endif
 
 	/**

@@ -15,6 +15,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraPlatformSet)
 
 #if WITH_EDITOR
+#include "Interfaces/ITargetPlatform.h"
+#include "UObject/ICookInfo.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "NiagaraPlatformSet"
@@ -296,6 +298,8 @@ uint32 FNiagaraPlatformSet::LastDirtiedFrame = 0;
 FCriticalSection FNiagaraPlatformSet::CachedPlatformIniCritSec;
 TMap<const UDeviceProfile*, int32> FNiagaraPlatformSet::CachedQLMasksPerDeviceProfile;
 TMap<FName, FNiagaraPlatformSet::FPlatformIniSettings> FNiagaraPlatformSet::CachedPlatformIniSettings;
+bool FNiagaraPlatformSet::bCookSessionActive = false;
+bool FNiagaraPlatformSet::bCookCacheInvalidationDeferred = false;
 #endif
 
 FText FNiagaraPlatformSet::GetQualityLevelText(int32 QualityLevel)
@@ -481,7 +485,7 @@ int32 FNiagaraPlatformSet::GetActiveQualityMaskForDeviceProfile(const UDevicePro
 		return INDEX_NONE;
 	}
 
-	FPlatformIniSettings& PlatformSettings = GetPlatformIniSettings(Profile->DeviceType);
+	const FPlatformIniSettings& PlatformSettings = FindOrAddPlatformIniSettings(Profile->DeviceType);
 	int32 QLMask = PlatformSettings.QualityLevelMask;
 
 	if (PlatformSettings.bCanChangeScalabilitySettingsAtRuntime)
@@ -533,8 +537,8 @@ int32 FNiagaraPlatformSet::GetAvailableQualityMaskForDeviceProfile(const UDevice
 	
 	//We can no longer rely on trawling the device profiles and ini files for all the quality levels a platform can be at
 	//So we rely on manual min/max values from the inis
-	FPlatformIniSettings& PlatformSettings = GetPlatformIniSettings(Profile->DeviceType);
-	return PlatformSettings.QualityLevelMask;
+	FScopeLock Lock(&CachedPlatformIniCritSec);
+	return FindOrAddPlatformIniSettings(Profile->DeviceType).QualityLevelMask;
 
 #else
 	
@@ -570,7 +574,7 @@ FNiagaraPlatformSetEnabledState FNiagaraPlatformSet::IsEnabled(const UDeviceProf
 #if WITH_EDITOR
 	if (OutDetails)
 	{
-		FPlatformIniSettings& PlatformSettings = GetPlatformIniSettings(Profile->DeviceType);
+		const FPlatformIniSettings PlatformSettings = GetPlatformIniSettings(Profile->DeviceType);
 
 		OutDetails->DefaultQualityMask = ActiveProfileMask;
 		OutDetails->AvailableQualityMask = AvailableProfileMask;
@@ -624,7 +628,7 @@ FNiagaraPlatformSetEnabledState FNiagaraPlatformSet::IsEnabled(const UDeviceProf
 #if WITH_EDITOR
 		if (OutDetails)
 		{
-			FPlatformIniSettings& PlatformSettings = GetPlatformIniSettings(Profile->DeviceType);
+			const FPlatformIniSettings PlatformSettings = GetPlatformIniSettings(Profile->DeviceType);
 			OutDetails->ReasonsForDisabled.Emplace(FText::Format(LOCTEXT("PlatformSetDisabledFmt", "{1} is outside the Min/Max quality for {0}."), QLText, FText::FromString(Profile->GetName())));
 		}
 #endif
@@ -1085,12 +1089,25 @@ bool FNiagaraPlatformSet::CanConsiderDeviceProfile(const UDeviceProfile* Profile
 void FNiagaraPlatformSet::InvalidateCachedData()
 {
 #if WITH_EDITOR
+	bool bInvalidateCookCaches = false;
 	{
 		FScopeLock Lock(&CachedPlatformIniCritSec);
-		CachedQLMasksPerDeviceProfile.Empty();
-		CachedPlatformIniSettings.Empty();
+		// Async cook saves read these caches and can't refill them, so a cook defers clearing them to OnCookFinished.
+		bInvalidateCookCaches = !bCookSessionActive;
+		if (bInvalidateCookCaches)
+		{
+			CachedQLMasksPerDeviceProfile.Empty();
+			CachedPlatformIniSettings.Empty();
+		}
+		else
+		{
+			bCookCacheInvalidationDeferred = true;
+		}
 	}
-	FDeviceProfileValueCache::Empty();
+	if (bInvalidateCookCaches)
+	{
+		FDeviceProfileValueCache::Empty(); // Outside the ini lock: GetValues takes the values lock, then the ini lock.
+	}
 #endif
 
 	CachedQualityLevel = INDEX_NONE;
@@ -1120,8 +1137,8 @@ bool FNiagaraPlatformSet::IsEnabledForPlatform(const FString& PlatformName)const
 bool FNiagaraPlatformSet::ShouldPruneEmittersOnCook(const FString& PlatformName)
 {
 #if WITH_EDITOR
-	FPlatformIniSettings& Settings = GetPlatformIniSettings(PlatformName);
-	return Settings.bPruneEmittersOnCook != 0;
+	FScopeLock Lock(&CachedPlatformIniCritSec);
+	return FindOrAddPlatformIniSettings(PlatformName).bPruneEmittersOnCook != 0;
 #else
 	return GbPruneEmittersOnCook != 0;
 #endif
@@ -1132,8 +1149,8 @@ bool FNiagaraPlatformSet::CanChangeScalabilityAtRuntime(const UDeviceProfile* De
 	if (ensure(DeviceProfile))
 	{
 #if WITH_EDITOR
-		FPlatformIniSettings& PlatformSettings = GetPlatformIniSettings(DeviceProfile->DeviceType);
-		return PlatformSettings.bCanChangeScalabilitySettingsAtRuntime != 0;
+		FScopeLock Lock(&CachedPlatformIniCritSec);
+		return FindOrAddPlatformIniSettings(DeviceProfile->DeviceType).bCanChangeScalabilitySettingsAtRuntime != 0;
 #else
 		return CanChangeScalabilityAtRuntime();
 #endif
@@ -1284,10 +1301,14 @@ bool FNiagaraPlatformSet::GatherConflicts(TConstArrayView<const FNiagaraPlatform
 	return OutConflicts.Num() > 0;
 }
 
-FNiagaraPlatformSet::FPlatformIniSettings& FNiagaraPlatformSet::GetPlatformIniSettings(const FString& PlatformName)
+FNiagaraPlatformSet::FPlatformIniSettings FNiagaraPlatformSet::GetPlatformIniSettings(const FString& PlatformName)
 {
 	FScopeLock Lock(&CachedPlatformIniCritSec);
+	return FindOrAddPlatformIniSettings(PlatformName);
+}
 
+const FNiagaraPlatformSet::FPlatformIniSettings& FNiagaraPlatformSet::FindOrAddPlatformIniSettings(const FString& PlatformName)
+{
 	if (FPlatformIniSettings* CachedSettings = CachedPlatformIniSettings.Find(*PlatformName))
 	{
 		return *CachedSettings;
@@ -1365,8 +1386,83 @@ FNiagaraPlatformSet::FPlatformIniSettings& FNiagaraPlatformSet::GetPlatformIniSe
 
 int32 FNiagaraPlatformSet::GetEffectQualityMaskForPlatform(const FString& PlatformName)
 {
-	FPlatformIniSettings& PlatformSettings = GetPlatformIniSettings(PlatformName);
-	return PlatformSettings.QualityLevelMask;
+	FScopeLock Lock(&CachedPlatformIniCritSec);
+	return FindOrAddPlatformIniSettings(PlatformName).QualityLevelMask;
+}
+
+void FNiagaraPlatformSet::PrimeCookCaches(const ITargetPlatform* TargetPlatform)
+{
+	check(IsInGameThread());
+	FScopeLock Lock(&CachedPlatformIniCritSec);
+	PrimeCookCachesForPlatform(TargetPlatform->IniPlatformName());
+}
+
+void FNiagaraPlatformSet::PrimeCookCachesForPlatform(const FString& PlatformName)
+{
+	FindOrAddPlatformIniSettings(PlatformName);
+	for (const UObject* ProfileObj : UDeviceProfileManager::Get().Profiles)
+	{
+		const UDeviceProfile* Profile = Cast<const UDeviceProfile>(ProfileObj);
+		if (Profile && Profile->DeviceType == PlatformName)
+		{
+			GetActiveQualityMaskForDeviceProfile(Profile);
+		}
+	}
+}
+
+void FNiagaraPlatformSet::PrimeCookCVarConditionCaches(const ITargetPlatform* TargetPlatform) const
+{
+	check(IsInGameThread());
+	if (CVarConditions.IsEmpty())
+	{
+		return;
+	}
+
+	const FString PlatformName = TargetPlatform->IniPlatformName();
+	for (const UObject* ProfileObj : UDeviceProfileManager::Get().Profiles)
+	{
+		const UDeviceProfile* Profile = Cast<const UDeviceProfile>(ProfileObj);
+		if (Profile && Profile->DeviceType == PlatformName)
+		{
+			for (const FNiagaraPlatformSetCVarCondition& CVarCondition : CVarConditions)
+			{
+				if (IConsoleVariable* CVar = CVarCondition.GetCVar())
+				{
+					FDeviceProfileValueCache::GetValues(Profile, CVar, CVarCondition.CVarName);
+				}
+			}
+		}
+	}
+}
+
+void FNiagaraPlatformSet::OnCookStarted(UE::Cook::ICookInfo& CookInfo)
+{
+	check(IsInGameThread());
+	FScopeLock Lock(&CachedPlatformIniCritSec);
+	// Platforms added later (e.g. cook on the fly) are primed by UNiagaraSystem::BeginCacheForCookedPlatformData.
+	bCookSessionActive = true;
+	for (const ITargetPlatform* TargetPlatform : CookInfo.GetSessionPlatforms())
+	{
+		PrimeCookCachesForPlatform(TargetPlatform->IniPlatformName());
+	}
+}
+
+void FNiagaraPlatformSet::OnCookFinished(UE::Cook::ICookInfo& CookInfo)
+{
+	check(IsInGameThread());
+	bool bInvalidationDeferred = false;
+	{
+		FScopeLock Lock(&CachedPlatformIniCritSec);
+		bCookSessionActive = false;
+		bInvalidationDeferred = bCookCacheInvalidationDeferred;
+		bCookCacheInvalidationDeferred = false;
+	}
+
+	// Platform sets rebuilt during the cook used the kept caches, so clear them and dirty the sets again.
+	if (bInvalidationDeferred)
+	{
+		InvalidateCachedData();
+	}
 }
 
 FNiagaraPlatformSet::FPlatformIniSettings::FPlatformIniSettings()
@@ -1403,11 +1499,14 @@ FNiagaraPlatformSet::FPlatformIniSettings::FPlatformIniSettings(int32 InbCanChan
 //////////////////////////////////////////////////////////////////////////
 
 #if WITH_EDITOR
+FCriticalSection FDeviceProfileValueCache::CachedValuesCritSec;
 TMap<const UDeviceProfile*, FDeviceProfileValueCache::FCVarValueMap> FDeviceProfileValueCache::CachedDeviceProfileValues;
 
-const FNiagaraCVarValues& FDeviceProfileValueCache::GetValues(const UDeviceProfile* DeviceProfile, IConsoleVariable* CVar, FName CVarName)
+FNiagaraCVarValues FDeviceProfileValueCache::GetValues(const UDeviceProfile* DeviceProfile, IConsoleVariable* CVar, FName CVarName)
 {
 	check(CVar);
+
+	FScopeLock Lock(&CachedValuesCritSec);
 
 	//First look if we've asked for this CVar for this device profile before.
 	FCVarValueMap& CVarMap = CachedDeviceProfileValues.FindOrAdd(DeviceProfile);
@@ -1440,7 +1539,7 @@ const FNiagaraCVarValues& FDeviceProfileValueCache::GetValues(const UDeviceProfi
 	if (DeviceProfile->GetConsolidatedCVarValue(*CVarName.ToString(), DefaultStr, false) == false)
 	{
 		//Try to grab a default from our initial scalability group.
-		FNiagaraPlatformSet::FPlatformIniSettings& PlatformIniSettings = FNiagaraPlatformSet::GetPlatformIniSettings(PlatformName);
+		const FNiagaraPlatformSet::FPlatformIniSettings PlatformIniSettings = FNiagaraPlatformSet::GetPlatformIniSettings(PlatformName);
 		
 		int32 EffectsQuality = INDEX_NONE;
 		//See if this profile overrides effects quality.
@@ -1510,6 +1609,7 @@ const FNiagaraCVarValues& FDeviceProfileValueCache::GetValues(const UDeviceProfi
 
 void FDeviceProfileValueCache::Empty()
 {
+	FScopeLock Lock(&CachedValuesCritSec);
 	CachedDeviceProfileValues.Empty();
 }
 

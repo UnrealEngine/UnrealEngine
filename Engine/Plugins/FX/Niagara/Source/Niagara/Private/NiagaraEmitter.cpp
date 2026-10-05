@@ -24,6 +24,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraTrace.h"
 
+#include "Cooker/CookEvents.h"
 #include "Engine/Engine.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -1324,6 +1325,20 @@ void UNiagaraEmitter::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 	UpdateEmitterAfterLoad();
+}
+
+void UNiagaraEmitter::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking())
+	{
+		return;
+	}
+
+	// The emitter graph is synchronized with its subscribed parameter definitions on load, which makes them compile
+	// inputs. Parameter collections are declared by the emitter's scripts.
+	AddParameterDefinitionsCookDependencies(CookContext, *this, ParameterDefinitionsSubscriptions);
 }
 
 

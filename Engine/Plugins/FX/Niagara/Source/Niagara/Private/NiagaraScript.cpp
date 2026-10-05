@@ -49,6 +49,11 @@
 #include "ShaderCompilerCore.h"
 
 #if WITH_EDITOR
+	#include "Cooker/CookDependency.h"
+	#include "Cooker/CookEvents.h"
+	#include "Misc/PackageAccessTracking.h"
+	#include "NiagaraParameterCollection.h"
+	#include "NiagaraParameterDefinitionsSubscriber.h"
 	#include "DerivedDataCacheInterface.h"
 	#include "DerivedDataCacheKey.h"
 	#include "INiagaraEditorOnlyDataUtlities.h"
@@ -2263,6 +2268,51 @@ void UNiagaraScript::PostEditUndo()
 	UpdateContext.Add(this, true);
 
 	InvalidateCompileResults(TEXT("Post Undo"));
+}
+
+void UNiagaraScript::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking())
+	{
+		return;
+	}
+
+	// Referenced collections feed the compile id; declare the stored paths, since a tracked read records them only when
+	// this load loaded them.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
+	const FName OwnPackageName = GetPackage()->GetFName();
+
+	TArray<FName> CollectionPackageNames;
+	for (const FString& CollectionPath : CachedScriptVM.ParameterCollectionPaths)
+	{
+		CollectionPackageNames.Add(FSoftObjectPath(CollectionPath).GetLongPackageFName());
+	}
+	for (const UNiagaraParameterCollection* Collection : CachedParameterCollectionReferences)
+	{
+		if (Collection)
+		{
+			CollectionPackageNames.Add(Collection->GetPackage()->GetFName());
+		}
+	}
+	Algo::Sort(CollectionPackageNames, FNameLexicalLess());
+	CollectionPackageNames.SetNum(Algo::Unique(CollectionPackageNames));
+	for (FName CollectionPackageName : CollectionPackageNames)
+	{
+		if (!CollectionPackageName.IsNone() && CollectionPackageName != OwnPackageName)
+		{
+			CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(CollectionPackageName));
+		}
+	}
+
+	TArray<FParameterDefinitionsSubscription> Subscriptions;
+	for (const FVersionedNiagaraScriptData& Data : VersionData)
+	{
+		Subscriptions.Append(Data.ParameterDefinitionsSubscriptions);
+	}
+	INiagaraParameterDefinitionsSubscriber::AddParameterDefinitionsCookDependencies(CookContext, *this, Subscriptions);
 }
 
 void UNiagaraScript::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

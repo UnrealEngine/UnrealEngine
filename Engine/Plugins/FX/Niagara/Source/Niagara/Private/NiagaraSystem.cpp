@@ -376,6 +376,9 @@ void UNiagaraSystem::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCook
 	{
 		UpdateHasGPUEmitters();
 		NiagaraSystemPrivate::RegisterCookDependencies(CookContext, bHasAnyGPUEmitters);
+
+		// The system graph is synchronized with its subscribed parameter definitions on load, which makes them compile inputs.
+		AddParameterDefinitionsCookDependencies(CookContext, *this, GetParameterDefinitionsSubscriptions());
 	}
 }
 
@@ -385,6 +388,32 @@ void UNiagaraSystem::BeginCacheForCookedPlatformData(const ITargetPlatform *Targ
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
 	
 	EnsureFullyLoaded();
+
+	// NeedsLoadForTargetPlatform runs off the game thread during MT save; prime the platform-set caches it reads.
+	if (TargetPlatform != nullptr && IsInGameThread())
+	{
+		FNiagaraPlatformSet::PrimeCookCaches(TargetPlatform);
+		auto PrimePlatformSet = [TargetPlatform](const FNiagaraPlatformSet& PlatformSet)
+		{
+			PlatformSet.PrimeCookCVarConditionCaches(TargetPlatform);
+		};
+		PrimePlatformSet(GetScalabilityPlatformSet());
+		ForEachPlatformSet(PrimePlatformSet);
+		for (const FNiagaraEmitterHandle& EmitterHandle : EmitterHandles)
+		{
+			if (UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle.GetStatelessEmitter())
+			{
+				PrimePlatformSet(StatelessEmitter->GetPlatformSet());
+				for (UNiagaraRendererProperties* Renderer : StatelessEmitter->GetRenderers())
+				{
+					if (Renderer)
+					{
+						Renderer->ForEachPlatformSet(PrimePlatformSet);
+					}
+				}
+			}
+		}
+	}
 
 	bool bShouldRequestCompile = NeedsRequestCompile();
 	if (!bShouldRequestCompile && TargetPlatform != nullptr && FNiagaraPlatformSet::ShouldPruneEmittersOnCook(TargetPlatform->IniPlatformName()))

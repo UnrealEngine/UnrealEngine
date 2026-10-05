@@ -20,7 +20,102 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 
+#if WITH_EDITOR
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/CookAssetRegistryAccessTracker_IgnoreScope.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
+#include "Misc/PackageAccessTracking.h"
+#include "NiagaraParameterCollection.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/UObjectThreadContext.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessEmitter)
+
+#if WITH_EDITOR
+namespace NiagaraStatelessEmitterPrivate
+{
+	template<typename TAction>
+	void ForEachParameterCollectionBinding(TConstArrayView<TObjectPtr<UNiagaraStatelessModule>> Modules, TAction Action)
+	{
+		for (const UNiagaraStatelessModule* Module : Modules)
+		{
+			FNiagaraParameterReferenceWalk::ForEachReference(
+				Module->GetClass(),
+				Module,
+				[&Action](const FNiagaraParameterReference& Reference)
+				{
+					if (Reference.Parameter.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString))
+					{
+						Action(Reference.Parameter);
+					}
+				}
+			);
+		}
+	}
+
+	FARFilter MakeParameterCollectionFilter()
+	{
+		FARFilter Filter;
+		Filter.ClassPaths.Add(UNiagaraParameterCollection::StaticClass()->GetClassPathName());
+		Filter.bRecursiveClasses = true;
+		Filter.bIncludeOnlyOnDiskAssets = true;
+		return Filter;
+	}
+
+	/** Saved parameter collections sorted by package name. Read from the asset registry so the set does not depend on what is loaded. */
+	TArray<FAssetData> GetParameterCollectionAssets()
+	{
+		// Callers that depend on the result declare MakeParameterCollectionFilter as a dependency themselves.
+		UE::CookAssetRegistryAccessTracker::FIgnoreScope IgnoreAssetRegistryAccess;
+
+		TArray<FAssetData> CollectionAssets;
+		IAssetRegistry::GetChecked().GetAssets(MakeParameterCollectionFilter(), CollectionAssets);
+		Algo::Sort(CollectionAssets, [](const FAssetData& A, const FAssetData& B) { return A.PackageName.LexicalLess(B.PackageName); });
+		return CollectionAssets;
+	}
+
+	/** False if the collection's namespace rules out Variable. A collection saved without the namespace tag cannot be ruled out. */
+	bool CanHoldParameter(const FAssetData& CollectionAsset, const FNiagaraVariableBase& Variable)
+	{
+		static const FName NAME_Namespace(TEXT("Namespace"));
+		FString Namespace;
+		if (!CollectionAsset.GetTagValue(NAME_Namespace, Namespace))
+		{
+			return true;
+		}
+		const FString FullNamespace = FString::Printf(TEXT("%s%s."), PARAM_MAP_NPC_STR, *Namespace);
+		return Variable.GetName().ToString().StartsWith(FullNamespace, ESearchCase::IgnoreCase);
+	}
+
+	/** The first saved collection, in package name order, that holds Variable. Collections that are not loaded are skipped unless bCanLoad. */
+	UNiagaraParameterCollection* FindSavedParameterCollection(TConstArrayView<FAssetData> CollectionAssets, const FNiagaraVariableBase& Variable, bool bCanLoad)
+	{
+		for (const FAssetData& CollectionAsset : CollectionAssets)
+		{
+			if (!CanHoldParameter(CollectionAsset, Variable))
+			{
+				continue;
+			}
+			UNiagaraParameterCollection* Collection = Cast<UNiagaraParameterCollection>(CollectionAsset.FastGetAsset(false));
+			if (!Collection && bCanLoad)
+			{
+				Collection = Cast<UNiagaraParameterCollection>(CollectionAsset.GetSoftObjectPath().TryLoad());
+			}
+			if (Collection && Collection->GetParameters().Contains(Variable))
+			{
+				return Collection;
+			}
+		}
+		return nullptr;
+	}
+}
+#endif //WITH_EDITOR
 
 namespace NiagaraStatelessInternal
 {
@@ -211,6 +306,69 @@ void UNiagaraStatelessEmitter::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		CacheParameterCollectionReferences();
 	}
 }
+
+void UNiagaraStatelessEmitter::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	// PostLoad cannot load collections; re-cache so the saved references do not depend on load order.
+	if (ObjectSaveContext.IsCooking())
+	{
+		CacheParameterCollectionReferences();
+	}
+}
+
+void UNiagaraStatelessEmitter::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking())
+	{
+		return;
+	}
+
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
+	// A binding resolves to the first saved collection whose namespace and parameters hold it, and editing any
+	// collection's namespace can change that. So with any binding, every saved collection is a dependency, as is
+	// the set of collections itself.
+	bool bHasParameterCollectionBinding = false;
+	NiagaraStatelessEmitterPrivate::ForEachParameterCollectionBinding(Modules,
+		[&bHasParameterCollectionBinding](const FNiagaraVariableBase&)
+		{
+			bHasParameterCollectionBinding = true;
+		}
+	);
+
+	TArray<FName> CollectionPackageNames;
+	if (bHasParameterCollectionBinding)
+	{
+		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::AssetRegistryQuery(NiagaraStatelessEmitterPrivate::MakeParameterCollectionFilter()));
+		for (const FAssetData& CollectionAsset : NiagaraStatelessEmitterPrivate::GetParameterCollectionAssets())
+		{
+			CollectionPackageNames.Add(CollectionAsset.PackageName);
+		}
+	}
+
+	for (const UNiagaraParameterCollection* Collection : CachedParameterCollectionReferences)
+	{
+		if (Collection)
+		{
+			CollectionPackageNames.Add(Collection->GetPackage()->GetFName());
+		}
+	}
+
+	Algo::Sort(CollectionPackageNames, FNameLexicalLess());
+	CollectionPackageNames.SetNum(Algo::Unique(CollectionPackageNames));
+	const FName OwnPackageName = GetPackage()->GetFName();
+	for (FName CollectionPackageName : CollectionPackageNames)
+	{
+		if (CollectionPackageName != OwnPackageName)
+		{
+			CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(CollectionPackageName));
+		}
+	}
+}
 #endif //WITH_EDITOR
 
 bool UNiagaraStatelessEmitter::CanObtainParticleAttribute(const FNiagaraVariableBase& InVar, const FGuid& EmitterVersion, FNiagaraTypeDefinition& OutBoundType) const
@@ -374,31 +532,40 @@ void UNiagaraStatelessEmitter::CacheParameterCollectionReferences()
 	TArray<TObjectPtr<UNiagaraParameterCollection>> OriginalReferences;
 	Swap(OriginalReferences, CachedParameterCollectionReferences);
 
-	for (const UNiagaraStatelessModule* Module : Modules)
-	{
-		FNiagaraParameterReferenceWalk::ForEachReference(
-			Module->GetClass(),
-			Module,
-			[this](const FNiagaraParameterReference& Reference)
+	// Collections are found through the asset registry so the result does not depend on which ones are loaded.
+	// Outside the cook, collections that have not been saved yet can only be found among the loaded objects.
+	const bool bCanLoad = !FUObjectThreadContext::Get().IsRoutingPostLoad;
+	const bool bSearchLoadedCollections = !IsRunningCookCommandlet();
+	TOptional<TArray<FAssetData>> CollectionAssets;
+	NiagaraStatelessEmitterPrivate::ForEachParameterCollectionBinding(Modules,
+		[this, bCanLoad, bSearchLoadedCollections, &CollectionAssets](const FNiagaraVariableBase& Variable)
+		{
+			if (!CollectionAssets.IsSet())
 			{
-				if (!Reference.Parameter.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString))
-				{
-					return;
-				}
+				CollectionAssets.Emplace(NiagaraStatelessEmitterPrivate::GetParameterCollectionAssets());
+			}
 
+			UNiagaraParameterCollection* FoundCollection = NiagaraStatelessEmitterPrivate::FindSavedParameterCollection(CollectionAssets.GetValue(), Variable, bCanLoad);
+			if (!FoundCollection && bSearchLoadedCollections)
+			{
 				for (TObjectIterator<UNiagaraParameterCollection> NPCIt; NPCIt; ++NPCIt)
 				{
 					UNiagaraParameterCollection* NPC = *NPCIt;
-					if (NPC->GetParameters().Contains(Reference.Parameter))
+					if (NPC->GetParameters().Contains(Variable))
 					{
-						CachedParameterCollectionReferences.AddUnique(NPC);
+						FoundCollection = NPC;
 						break;
 					}
 				}
 			}
-		);
-	}
-	
+
+			if (FoundCollection)
+			{
+				CachedParameterCollectionReferences.AddUnique(FoundCollection);
+			}
+		}
+	);
+
 	if ( OriginalReferences != CachedParameterCollectionReferences )
 	{
 		Modify();

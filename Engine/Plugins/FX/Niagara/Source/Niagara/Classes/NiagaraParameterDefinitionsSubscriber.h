@@ -12,6 +12,7 @@
 class UNiagaraEditorParametersAdapterBase;
 class UNiagaraParameterDefinitionsBase;
 class UNiagaraScriptSourceBase;
+namespace UE::Cook { class FCookEventContext; }
 
 
 USTRUCT()
@@ -87,5 +88,15 @@ private:
 private:
 	/** Update the cached change Id of specified Synchronized Subscribed Parameter Definition subscriptions so that they are not marked pending sync. */
 	NIAGARA_API void MarkParameterDefinitionSubscriptionsSynchronized(TArray<FGuid> SynchronizedParameterDefinitionsIds /*= TArray<FGuid>()*/);
+#endif
+
+#if WITH_EDITOR
+public:
+	/**
+	 * Declares Package cook dependencies on the parameter definitions that feed Subscriber's cooked data (and, for its
+	 * package's asset, those of every script/emitter it references, plus those scripts/emitters). Asset registry only;
+	 * loads nothing.
+	 */
+	static NIAGARA_API void AddParameterDefinitionsCookDependencies(UE::Cook::FCookEventContext& CookContext, const UObject& Subscriber, TConstArrayView<FParameterDefinitionsSubscription> Subscriptions);
 #endif
 };

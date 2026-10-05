@@ -2,13 +2,23 @@
 
 #include "NiagaraParameterDefinitionsSubscriber.h"
 
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Cooker/CookAssetRegistryAccessTracker_IgnoreScope.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraCommon.h"
 #include "NiagaraEditorDataBase.h"
+#include "NiagaraEmitter.h"
 #include "NiagaraParameterDefinitionsBase.h"
+#include "NiagaraScript.h"
 #include "NiagaraScriptSourceBase.h"
+#include "UObject/ObjectRedirector.h"
+#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraParameterDefinitionsSubscriber)
 
@@ -346,3 +356,162 @@ void INiagaraParameterDefinitionsSubscriber::MarkParameterDefinitionSubscription
 }
 #endif
 
+
+#if WITH_EDITOR
+namespace NiagaraParameterDefinitionsSubscriberPrivate
+{
+	/** Collects the parameter definitions, scripts and emitters reachable from a package through asset registry package references. */
+	class FCookDependencyWalker
+	{
+	public:
+		FCookDependencyWalker(const IAssetRegistry& InAssetRegistry, TArray<FName>& InDependencyPackageNames)
+			: AssetRegistry(InAssetRegistry)
+			, DependencyPackageNames(InDependencyPackageNames)
+		{
+		}
+
+		void Walk(FName RootPackageName)
+		{
+			VisitedPackages.Add(RootPackageName, false);
+			PackageNamesToWalk.Add(RootPackageName);
+			TArray<FName> ReferencedPackageNames;
+			while (!PackageNamesToWalk.IsEmpty())
+			{
+				const FName PackageName = PackageNamesToWalk.Pop(EAllowShrinking::No);
+				ReferencedPackageNames.Reset();
+				AssetRegistry.GetDependencies(PackageName, ReferencedPackageNames, UE::AssetRegistry::EDependencyCategory::Package);
+				for (FName ReferencedPackageName : ReferencedPackageNames)
+				{
+					VisitReference(ReferencedPackageName);
+				}
+			}
+		}
+
+	private:
+		enum class EPackageKind : uint8
+		{
+			Other,
+			Definitions,
+			ScriptOrEmitter,
+			Redirector,
+		};
+
+		EPackageKind GetPackageKind(FName PackageName)
+		{
+			EPackageKind Kind = EPackageKind::Other;
+			PackageAssets.Reset();
+			AssetRegistry.GetAssetsByPackageName(PackageName, PackageAssets, true /* bIncludeOnlyOnDiskAssets */, false /* bSkipARFilteredAssets */);
+			for (const FAssetData& PackageAsset : PackageAssets)
+			{
+				const UClass* AssetClass = PackageAsset.GetClass();
+				if (!AssetClass)
+				{
+					continue;
+				}
+				if (AssetClass->IsChildOf<UNiagaraParameterDefinitionsBase>())
+				{
+					return EPackageKind::Definitions;
+				}
+				if (AssetClass->IsChildOf<UNiagaraScript>() || AssetClass->IsChildOf<UNiagaraEmitter>())
+				{
+					return EPackageKind::ScriptOrEmitter;
+				}
+				if (AssetClass->IsChildOf<UObjectRedirector>())
+				{
+					Kind = EPackageKind::Redirector;
+				}
+			}
+			return Kind;
+		}
+
+		/** Declares the package if it is, or redirects to, a definitions, script or emitter package. Returns whether it was declared. */
+		bool VisitReference(FName PackageName)
+		{
+			if (const bool* bDeclared = VisitedPackages.Find(PackageName))
+			{
+				return *bDeclared;
+			}
+			// Added before redirector targets are visited, so a redirector cycle resolves to not declared.
+			VisitedPackages.Add(PackageName, false);
+
+			bool bDeclared = false;
+			switch (GetPackageKind(PackageName))
+			{
+			case EPackageKind::Definitions:
+				bDeclared = true;
+				break;
+			case EPackageKind::ScriptOrEmitter:
+				bDeclared = true;
+				PackageNamesToWalk.Add(PackageName);
+				break;
+			case EPackageKind::Redirector:
+			{
+				// A redirector left by a move references the moved asset, and loads through the old path follow it.
+				TArray<FName> TargetPackageNames;
+				AssetRegistry.GetDependencies(PackageName, TargetPackageNames, UE::AssetRegistry::EDependencyCategory::Package);
+				for (FName TargetPackageName : TargetPackageNames)
+				{
+					bDeclared |= VisitReference(TargetPackageName);
+				}
+				break;
+			}
+			default:
+				break;
+			}
+
+			if (bDeclared)
+			{
+				DependencyPackageNames.Add(PackageName);
+				VisitedPackages.FindChecked(PackageName) = true;
+			}
+			return bDeclared;
+		}
+
+		const IAssetRegistry& AssetRegistry;
+		TArray<FName>& DependencyPackageNames;
+		/** Value is whether the package was declared. */
+		TMap<FName, bool> VisitedPackages;
+		TArray<FName> PackageNamesToWalk;
+		TArray<FAssetData> PackageAssets;
+	};
+}
+
+void INiagaraParameterDefinitionsSubscriber::AddParameterDefinitionsCookDependencies(UE::Cook::FCookEventContext& CookContext, const UObject& Subscriber, TConstArrayView<FParameterDefinitionsSubscription> Subscriptions)
+{
+	// Everything this reads is declared explicitly below.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+	UE::CookAssetRegistryAccessTracker::FIgnoreScope IgnoreAssetRegistryAccess;
+
+	const FName OwnPackageName = Subscriber.GetPackage()->GetFName();
+
+	TArray<FName> DependencyPackageNames;
+	for (const FParameterDefinitionsSubscription& Subscription : Subscriptions)
+	{
+		if (const UNiagaraParameterDefinitionsBase* Definitions = Subscription.Definitions)
+		{
+			DependencyPackageNames.Add(Definitions->GetPackage()->GetFName());
+		}
+	}
+
+	// Referenced module and dynamic input scripts are synchronized with their own subscriptions on load, and their graphs
+	// are compiled into this package. Scratch pad scripts are editor-only subobjects that the cook skips, but their
+	// subscriptions are references of this package. Only the package's asset walks the references, so the walk runs once per package.
+	// The walked scripts and emitters are declared as well because their references decide what the walk finds.
+	// Redirectors are followed, and declared only when they lead to a declared package; other assets are neither walked nor declared.
+	if (Subscriber.GetOuter() == Subscriber.GetPackage())
+	{
+		NiagaraParameterDefinitionsSubscriberPrivate::FCookDependencyWalker Walker(IAssetRegistry::GetChecked(), DependencyPackageNames);
+		Walker.Walk(OwnPackageName);
+	}
+
+	Algo::Sort(DependencyPackageNames, FNameLexicalLess());
+	DependencyPackageNames.SetNum(Algo::Unique(DependencyPackageNames));
+	for (FName DependencyPackageName : DependencyPackageNames)
+	{
+		if (DependencyPackageName != OwnPackageName)
+		{
+			CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(DependencyPackageName));
+		}
+	}
+}
+#endif

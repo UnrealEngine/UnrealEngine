@@ -54,6 +54,11 @@
 #include "NiagaraOpenVDB.h"
 #endif
 
+#if WITH_EDITOR
+#include "NiagaraPlatformSet.h"
+#include "UObject/ICookInfo.h"
+#endif
+
 IMPLEMENT_MODULE(INiagaraModule, Niagara);
 
 #define LOCTEXT_NAMESPACE "NiagaraModule"
@@ -113,6 +118,14 @@ const FNiagaraAssetTagDefinition INiagaraModule::DeprecatedTagDefinition = {
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 std::atomic<bool> INiagaraModule::bDataChannelRefreshRequested = false;
+
+#if WITH_EDITOR
+namespace NiagaraModulePrivate
+{
+	FDelegateHandle CookStartedHandle;
+	FDelegateHandle CookFinishedHandle;
+}
+#endif
 
 int32 GEnableVerboseNiagaraChangeIdLogging = 0;
 static FAutoConsoleVariableRef CVarEnableVerboseNiagaraChangeIdLogging(
@@ -364,6 +377,9 @@ void INiagaraModule::StartupModule()
 	FModuleManager::Get().LoadModule(TEXT("NiagaraEditor"));
 
 	FCoreUObjectDelegates::OnAssetLoaded.AddRaw(this, &INiagaraModule::OnAssetLoaded);
+
+	NiagaraModulePrivate::CookStartedHandle = UE::Cook::FDelegates::CookStarted.AddStatic(&FNiagaraPlatformSet::OnCookStarted);
+	NiagaraModulePrivate::CookFinishedHandle = UE::Cook::FDelegates::CookFinished.AddStatic(&FNiagaraPlatformSet::OnCookFinished);
 #endif
 
 	//Init commonly used FNiagaraVariables
@@ -679,6 +695,8 @@ void INiagaraModule::ShutdownModule()
 
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnAssetLoaded.RemoveAll(this);
+	UE::Cook::FDelegates::CookStarted.Remove(NiagaraModulePrivate::CookStartedHandle);
+	UE::Cook::FDelegates::CookFinished.Remove(NiagaraModulePrivate::CookFinishedHandle);
 #endif
 
 #if WITH_NIAGARA_DEBUGGER
