@@ -377,8 +377,8 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice)
 	
 	CaptureManager = new FMetalCaptureManager(MetalDevice, *CommandQueues[(uint32_t)EMetalQueueType::Direct]);
 
-	// Hook into the ios framepacer, if it's enabled for this platform.
 	FrameReadyEvent = NULL;
+#if PLATFORM_IOS
 	if( FPlatformRHIFramePacer::IsEnabled() )
 	{
 		FrameReadyEvent = FPlatformProcess::GetSynchEventFromPool();
@@ -399,7 +399,8 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice)
 			}
 		}
 	}
-	
+#endif
+
     const bool bIsVisionOS = PLATFORM_VISIONOS;
 	if (bIsVisionOS || FParse::Param(FCommandLine::Get(), TEXT("MetalIntermediateBackBuffer")) || FParse::Param(FCommandLine::Get(), TEXT("MetalOffscreenOnly")))
 	{

@@ -5,8 +5,6 @@
 
 #if PLATFORM_IOS
 #include "IOS/IOSPlatformFramePacer.h"
-#elif PLATFORM_MAC
-#include "Mac/MacPlatformFramePacer.h"
 #elif PLATFORM_ANDROID
 #include "Android/AndroidPlatformFramePacer.h"
 #else
