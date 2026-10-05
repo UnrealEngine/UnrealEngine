@@ -11,6 +11,17 @@
 #define ASSET_REGISTRY_LOAD_NAMES_IN_ORDER 0
 #endif
 
+// Loading names in shard order batches the name pool insertions, which is much faster than inserting them one at a time,
+// especially when several asset registries are loaded concurrently (e.g. the sharded asset registry cache preload).
+static ENameBatchLoadingFlags GetNameBatchLoadingFlags()
+{
+#if ASSET_REGISTRY_LOAD_NAMES_IN_ORDER
+	return ENameBatchLoadingFlags::RespectOrder;
+#else
+	return ENameBatchLoadingFlags::None;
+#endif
+}
+
 constexpr uint32 AssetRegistryNumberedNameBit = 0x80000000;
 
 static void SaveBundleEntries(FArchive& Ar, TArray<FAssetBundleEntry*>& Entries)
@@ -303,11 +314,7 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner,
 		TRefCountPtr<const FixedTagPrivate::FStore> PreviousStore = PreviousLoadedStore.Pin();
 		if (NumWorkers > 0 && !PreviousStore) // Multithreaded loading does not yet support PreviousStore
 		{
-			ENameBatchLoadingFlags LoadingFlags = ENameBatchLoadingFlags::None;
-#if ASSET_REGISTRY_LOAD_NAMES_IN_ORDER
-			LoadingFlags |= ENameBatchLoadingFlags::RespectOrder;
-#endif
-			TFunction<TArray<FDisplayNameEntryId> ()> GetFutureNames = LoadNameBatchAsync(*this, NumWorkers, LoadingFlags);
+			TFunction<TArray<FDisplayNameEntryId> ()> GetFutureNames = LoadNameBatchAsync(*this, NumWorkers, GetNameBatchLoadingFlags());
 
 			FixedTagPrivate::FAsyncStoreLoader StoreLoader;
 			StoreLoader.SetStoreBackingFile(InBackingFile);
@@ -318,7 +325,7 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner,
 		}
 		else
 		{
-			Names = LoadNameBatch(Inner, ENameBatchLoadingFlags::RespectOrder);
+			Names = LoadNameBatch(Inner, GetNameBatchLoadingFlags());
 			if (PreviousStore)
 			{
 				Tags = MoveTemp(PreviousStore);
