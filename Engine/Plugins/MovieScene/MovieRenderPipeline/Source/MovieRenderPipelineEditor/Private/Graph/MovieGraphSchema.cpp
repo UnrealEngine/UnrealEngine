@@ -860,6 +860,12 @@ UEdGraphNode* FMovieGraphSchemaAction_NewVariableNode::PerformAction(UEdGraph* P
 
 UEdGraphNode* FMovieGraphSchemaAction_NewComment::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
+	UMoviePipelineEdGraph* EdGraph = Cast<UMoviePipelineEdGraph>(ParentGraph);
+	if (!EdGraph)
+	{
+		return nullptr;
+	}
+
 	UEdGraphNode_Comment* CommentTemplate = NewObject<UEdGraphNode_Comment>();
 
 	const TSharedPtr<SGraphEditor> GraphEditorPtr = SGraphEditor::FindGraphEditorForGraph(ParentGraph);
@@ -872,11 +878,8 @@ UEdGraphNode* FMovieGraphSchemaAction_NewComment::PerformAction(UEdGraph* Parent
 		SpawnLocation.X = CommentTemplate->NodePosX;
 		SpawnLocation.Y = CommentTemplate->NodePosY;
 	}
-	
-	const FScopedTransaction Transaction(LOCTEXT("GraphEditor_NewCommentNode", "Add New Comment Node"));
-	ParentGraph->Modify();
-	
-	return FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(ParentGraph, CommentTemplate, SpawnLocation, bSelectNewNode);;
+
+	return EdGraph->AddCommentNode(CommentTemplate, SpawnLocation, bSelectNewNode);
 }
 
 #undef LOCTEXT_NAMESPACE // "MoviePipelineGraphSchema"

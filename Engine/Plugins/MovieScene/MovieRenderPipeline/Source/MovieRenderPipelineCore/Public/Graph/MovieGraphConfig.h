@@ -21,6 +21,9 @@ class UMovieGraphSubgraphNode;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMovieGraphVariableChanged, class UMovieGraphMember*);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMovieGraphInputChanged, class UMovieGraphMember*);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMovieGraphOutputChanged, class UMovieGraphMember*);
+
+	// Declared in the module's Internal headers (Graph/IMovieGraphEditorBridge.h); see UMovieGraphConfig::SetEditorBridge()
+	class IMovieGraphEditorBridge;
 #endif
 
 UCLASS(MinimalAPI, Abstract)
@@ -315,6 +318,43 @@ struct FMovieGraphEvaluatedSettingsStack
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMovieGraphNode>> NodeInstances;
+};
+
+/** A comment box in a graph. Comment boxes annotate the graph in the editor and have no effect on evaluation. */
+USTRUCT(BlueprintType)
+struct FMovieGraphCommentBox
+{
+	GENERATED_BODY()
+
+	/** Identifies the comment box within its graph. Assigned when the comment box is added to a graph. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	FGuid Id;
+
+	/** The text shown in the comment box's title bar. */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	FString Text;
+
+	/**
+	 * Position of the comment box's top-left corner, in graph units. Rounded to whole units when applied, and must be within the range of a
+	 * 32-bit integer.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	FVector2D Position = FVector2D::ZeroVector;
+
+	/**
+	 * Width and height of the comment box, in graph units. Both must be at least 1 and within the range of a 32-bit integer. Rounded to whole
+	 * units when applied.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	FVector2D Size = FVector2D(400.0, 100.0);
+
+	/** Color of the comment box's title bar and background. */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	FLinearColor Color = FLinearColor::White;
+
+	/** Font size of the comment box's text, from 1 to 1000. */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	int32 FontSize = 18;
 };
 
 /**
@@ -918,6 +958,49 @@ public:
 
 	/** Sets the editor-only nodes in this graph. */
 	UE_API void SetEditorOnlyNodes(const TArray<TObjectPtr<const UObject>>& InNodes);
+
+	/**
+	 * Adds a comment box to the graph, the same as adding one in the graph editor, and returns it with its ID assigned (any ID in
+	 * InCommentBox is ignored). Works whether or not the graph is open in the editor.
+	 *
+	 * Raises a script error, and adds nothing, if the position or size is invalid (see FMovieGraphCommentBox), the font size is outside 1-1000,
+	 * or the graph's asset is in a folder that can't be written to.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API FMovieGraphCommentBox AddCommentBox(const FMovieGraphCommentBox& InCommentBox);
+
+	/** Gets every comment box in the graph. */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API TArray<FMovieGraphCommentBox> GetCommentBoxes() const;
+
+	/**
+	 * Changes an existing comment box's text, position, size, color and font size to the values in InCommentBox. InCommentBox's ID selects
+	 * which comment box to change, so start from a comment box returned by GetCommentBoxes() or AddCommentBox(), edit its values, and pass it
+	 * here.
+	 *
+	 * Raises a script error, and changes nothing, if the graph has no comment box with that ID, the position or size is invalid (see
+	 * FMovieGraphCommentBox), the font size is outside 1-1000, or the graph's asset is in a folder that can't be written to.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API void UpdateCommentBox(const FMovieGraphCommentBox& InCommentBox);
+
+	/**
+	 * Removes the comment box with the given ID. The nodes inside it are not removed.
+	 *
+	 * Raises a script error, and removes nothing, if the graph has no comment box with that ID or the graph's asset is in a folder that can't
+	 * be written to.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API void RemoveCommentBox(const FGuid& InCommentBoxId);
+
+	/**
+	 * Gets the nodes inside the comment box with the given ID, including the Inputs and Outputs nodes. A node is inside if its position (its
+	 * top-left corner, see UMovieGraphNode::GetNodePosX() and GetNodePosY()) is on or within the comment box's bounds.
+	 *
+	 * Raises a script error if the graph has no comment box with that ID.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API TArray<UMovieGraphNode*> GetNodesInCommentBox(const FGuid& InCommentBoxId) const;
 #endif
 
 	/**
@@ -1099,6 +1182,14 @@ private:
 
 	/** Adds members to the graph that should always be available. */
 	UE_API void AddDefaultMembers();
+
+#if WITH_EDITOR
+	// Only the editor module may register the bridge to the graph's editor representation
+	friend class FMovieRenderPipelineEditorModule;
+
+	/** Sets the bridge to the graph's editor representation. Called by the editor module on startup and shutdown. */
+	static UE_API void SetEditorBridge(TSharedPtr<IMovieGraphEditorBridge> InEditorBridge);
+#endif
 
 private:
 	/** All user (not global) variables which are available for use in the graph. */

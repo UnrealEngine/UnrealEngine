@@ -42,7 +42,9 @@
 #include "Customizations/MoviePipelineNameEditSinks.h"
 #include "LevelSequence.h"
 #include "ToolMenus.h"
+#include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphEditorBridge.h"
 #include "Graph/MovieGraphNamedResolution.h"
 #include "Graph/MovieGraphPinFactory.h"
 
@@ -265,6 +267,8 @@ void FMovieRenderPipelineEditorModule::StartupModule()
 	GraphPanelPinFactory = MakeShared<FMovieGraphPanelPinFactory>();
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 
+	UMovieGraphConfig::SetEditorBridge(MakeShared<FMovieGraphEditorBridge>());
+
 	// Register Object Name sinks for the job/shot so their title appearance is customized in the details panel.
 	const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
 	JobNameEditSink = MakeShared<FMoviePipelineJobNameEditSink>();
@@ -280,7 +284,9 @@ void FMovieRenderPipelineEditorModule::ShutdownModule()
 	UnregisterTypeCustomizations();
 	UnregisterSettings();
 	FMoviePipelineCommands::Unregister();
-	
+
+	UMovieGraphConfig::SetEditorBridge(nullptr);
+
 	if (GraphPanelPinFactory.IsValid())
 	{
 		FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);

@@ -4,6 +4,7 @@
 
 #include "Algo/Transform.h"
 #include "CineCameraComponent.h"
+#include "Graph/IMovieGraphEditorBridge.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphEdge.h"
 #include "Graph/MovieGraphPin.h"
@@ -1490,6 +1491,171 @@ void UMovieGraphConfig::SetEditorOnlyNodes(const TArray<TObjectPtr<const UObject
 	{
 		EditorOnlyNodes.Add(DuplicateObject(Node.Get(), this));
 	}
+}
+
+namespace
+{
+	TSharedPtr<IMovieGraphEditorBridge> GMovieGraphEditorBridge;
+
+	/** Gets the editor bridge, or raises a script error on behalf of InFunctionName and returns nullptr if it isn't registered. */
+	IMovieGraphEditorBridge* GetEditorBridgeForScript(const ANSICHAR* InFunctionName)
+	{
+		if (!GMovieGraphEditorBridge)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: This requires the MovieRenderPipelineEditor module, which is not loaded."), InFunctionName));
+		}
+
+		return GMovieGraphEditorBridge.Get();
+	}
+
+	/** Determines if InGraph can be modified, raising a script error on behalf of InFunctionName if it can't. */
+	bool CheckGraphIsWritable(const IMovieGraphEditorBridge& InEditorBridge, const UMovieGraphConfig* InGraph, const ANSICHAR* InFunctionName)
+	{
+		if (!InEditorBridge.IsGraphWritable(InGraph))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Graph %s is in a folder that can't be written to."), InFunctionName, *InGraph->GetPathName()));
+			return false;
+		}
+
+		return true;
+	}
+
+	/** Determines if InValue rounds to a whole number that fits in an int32, the type comment node bounds are stored as. False for NaN and infinity. */
+	bool RoundsToInt32(const double InValue)
+	{
+		const double RoundedValue = FMath::RoundToDouble(InValue);
+		return RoundedValue >= TNumericLimits<int32>::Min() && RoundedValue <= TNumericLimits<int32>::Max();
+	}
+
+	/** Determines if InCommentBox's values can be applied to a comment box, raising a script error on behalf of InFunctionName if they can't. */
+	bool CheckCommentBoxIsValid(const FMovieGraphCommentBox& InCommentBox, const ANSICHAR* InFunctionName)
+	{
+		const FVector2D& Position = InCommentBox.Position;
+		if (!RoundsToInt32(Position.X) || !RoundsToInt32(Position.Y))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Comment box position (%s) must be finite and within the range of a 32-bit integer."), InFunctionName, *Position.ToString()));
+			return false;
+		}
+
+		const FVector2D& Size = InCommentBox.Size;
+		if (Size.X < 1.0 || Size.Y < 1.0 || !RoundsToInt32(Size.X) || !RoundsToInt32(Size.Y))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Comment box size (%s) must be at least 1 in each dimension, and within the range of a 32-bit integer."), InFunctionName, *Size.ToString()));
+			return false;
+		}
+
+		if (InCommentBox.FontSize < 1 || InCommentBox.FontSize > 1000)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%hs: Comment box font size (%d) must be from 1 to 1000."), InFunctionName, InCommentBox.FontSize));
+			return false;
+		}
+
+		return true;
+	}
+}
+
+FMovieGraphCommentBox UMovieGraphConfig::AddCommentBox(const FMovieGraphCommentBox& InCommentBox)
+{
+	IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);
+	if (!EditorBridge || !CheckGraphIsWritable(*EditorBridge, this, __FUNCTION__) || !CheckCommentBoxIsValid(InCommentBox, __FUNCTION__))
+	{
+		return FMovieGraphCommentBox();
+	}
+
+	return EditorBridge->AddCommentBox(this, InCommentBox);
+}
+
+TArray<FMovieGraphCommentBox> UMovieGraphConfig::GetCommentBoxes() const
+{
+	const IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);
+	if (!EditorBridge)
+	{
+		return {};
+	}
+
+	return EditorBridge->GetCommentBoxes(this);
+}
+
+void UMovieGraphConfig::UpdateCommentBox(const FMovieGraphCommentBox& InCommentBox)
+{
+	IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);
+	if (!EditorBridge || !CheckGraphIsWritable(*EditorBridge, this, __FUNCTION__) || !CheckCommentBoxIsValid(InCommentBox, __FUNCTION__))
+	{
+		return;
+	}
+
+	if (!EditorBridge->UpdateCommentBox(this, InCommentBox))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Graph %s has no comment box with Id %s."), __FUNCTION__, *GetPathName(), *InCommentBox.Id.ToString()));
+	}
+}
+
+void UMovieGraphConfig::RemoveCommentBox(const FGuid& InCommentBoxId)
+{
+	IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);
+	if (!EditorBridge || !CheckGraphIsWritable(*EditorBridge, this, __FUNCTION__))
+	{
+		return;
+	}
+
+	if (!EditorBridge->RemoveCommentBox(this, InCommentBoxId))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Graph %s has no comment box with Id %s."), __FUNCTION__, *GetPathName(), *InCommentBoxId.ToString()));
+	}
+}
+
+TArray<UMovieGraphNode*> UMovieGraphConfig::GetNodesInCommentBox(const FGuid& InCommentBoxId) const
+{
+	TArray<UMovieGraphNode*> NodesInCommentBox;
+
+	const IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);
+	if (!EditorBridge)
+	{
+		return NodesInCommentBox;
+	}
+
+	const TArray<FMovieGraphCommentBox> CommentBoxes = EditorBridge->GetCommentBoxes(this);
+	const FMovieGraphCommentBox* CommentBox = CommentBoxes.FindByPredicate([&InCommentBoxId](const FMovieGraphCommentBox& InCandidate)
+	{
+		return InCandidate.Id == InCommentBoxId;
+	});
+	if (!CommentBox)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Graph %s has no comment box with ID %s."), __FUNCTION__, *GetPathName(), *InCommentBoxId.ToString()));
+		return NodesInCommentBox;
+	}
+
+	// Node sizes aren't stored (they're only known once the editor has drawn the node), so containment is based on position alone
+	const FBox2D CommentBoxBounds(CommentBox->Position, CommentBox->Position + CommentBox->Size);
+	auto AddNodeIfInside = [&CommentBoxBounds, &NodesInCommentBox](UMovieGraphNode* InNode)
+	{
+		if (InNode && CommentBoxBounds.IsInsideOrOn(FVector2D(InNode->GetNodePosX(), InNode->GetNodePosY())))
+		{
+			NodesInCommentBox.Add(InNode);
+		}
+	};
+
+	AddNodeIfInside(InputNode);
+	AddNodeIfInside(OutputNode);
+	for (const TObjectPtr<UMovieGraphNode>& Node : AllNodes)
+	{
+		AddNodeIfInside(Node);
+	}
+
+	return NodesInCommentBox;
+}
+
+void UMovieGraphConfig::SetEditorBridge(TSharedPtr<IMovieGraphEditorBridge> InEditorBridge)
+{
+	GMovieGraphEditorBridge = MoveTemp(InEditorBridge);
 }
 #endif	// WITH_EDITOR
 
