@@ -5,7 +5,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Text;
-using EpicGames.Core;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -22,10 +21,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <summary>
 		/// Generate the file ID for the header file
 		/// </summary>
-		/// <param name="headerFile"></param>
-		public UhtHeaderFileID(UhtHeaderFile headerFile)
+		/// <param name="module">Module containing the optional header</param>
+		/// <param name="headerFile">Option header.  If null, file id will be based on module's base directory</param>
+		public UhtHeaderFileID(UhtModule module, UhtHeaderFile? headerFile)
 		{
-			_fileID = GenerateFileID(headerFile.Session, headerFile.FilePath);
+			_fileID = GenerateFileID(module.Session, headerFile != null ? headerFile.FilePath : module.Module.BaseDirectory);
 		}
 
 		/// <inheritdoc/>
@@ -505,18 +505,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	public static class UhtCodeGeneratorFormattablesExtensions
 #pragma warning restore CA1708 // Identifiers should differ by more than case
 	{
-
-#pragma warning disable CA1034 // Nested types should not be visible
-		extension(UhtHeaderFile headerFile)
-#pragma warning restore CA1034 // Nested types should not be visible
-		{
-
-			/// <summary>
-			/// Return the file id for the header (THIS IS EXPENSIVE)
-			/// </summary>
-			/// <returns></returns>
-			public UhtHeaderFileID ExpensiveFileID => new(headerFile);
-		}
 
 #pragma warning disable CA1034 // Nested types should not be visible
 		extension(UhtType type)

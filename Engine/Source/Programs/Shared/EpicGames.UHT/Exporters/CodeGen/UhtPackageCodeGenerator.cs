@@ -135,6 +135,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public UhtTypeInfo TypeInfo => Linker.TypeInfo;
 		public UhtModule Module => Linker.Module;
 		public virtual UhtExportTypeMode ExportTypeMode => UhtExportTypeMode.None;
+		protected readonly UhtPreprocessorDefineFactory DefineFactory = new(new(linker.Module, linker.HeaderFile));
 
 
 		protected StringBuilder AppendExports(StringBuilder builder, UhtReferenceCollector references)
@@ -224,7 +225,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		protected virtual void ExportPartial(StringBuilder builder, UhtPartial partialObj)
 		{
-			throw new NotImplementedException("The code generator doesn't support exporting partials");
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Declarations))
+			{
+				using UhtCodeBlockComment blockComment = new(builder, partialObj);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, partialObj.DefineScope);
+				builder.AppendPartialDecl(DefineFactory, partialObj);
+			}
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Definitions))
+			{
+				using UhtCodeBlockComment blockComment = new(builder, partialObj);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, partialObj.DefineScope);
+				builder.AppendPartialDef(Linker, partialObj);
+			}
 		}
 
 		protected virtual void ExportFunction(StringBuilder builder, UhtFunction functionObj)

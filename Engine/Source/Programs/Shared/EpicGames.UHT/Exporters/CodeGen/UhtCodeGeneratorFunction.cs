@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Linq;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Types;
@@ -248,6 +249,329 @@ static class UhtCodeGeneratorFunction
 		}
 		#endregion
 
+		#region Class specific function C++ definition
+		public StringBuilder AppendClassFunction(UhtObjectLinker linker, UhtClass classObj, UhtFunction function, ReadOnlyMemory<UhtDefineScopeNext<UhtFunction>> nexts)
+		{
+			bool isNotDelegate = !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate);
+			bool isRpc = function.IsRpcFunction && function.ShouldExportFunction;
+			bool isCallback = function.IsCallbackFunction;
+			bool isVerseNativeCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable);
+			bool isVerseCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable);
+
+			if (isNotDelegate || isRpc || isCallback)
+			{
+				using UhtCodeBlockComment blockComment = new(builder, classObj, function);
+				using UhtPreprocessorConditionalBlock blockEmitter = new(builder, function.DefineScope);
+				if (isCallback)
+				{
+					builder.AppendEventParameter(function, function.StrippedFunctionName, UhtPropertyTextType.EventParameterMember, true, 0, "\r\n");
+					builder.AppendClassFunctionCallback(classObj, function);
+					if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+					{
+						AppendInterfaceCallFunction(builder, classObj, function);
+					}
+				}
+				if (isNotDelegate)
+				{
+					builder.AppendFunction(linker, function, nexts, classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport), false);
+					if (isVerseNativeCallable)
+					{
+						builder.AppendVerseNativeCallableFunctionStub(classObj, function);
+						builder.AppendVerseNativeCallableFunction(classObj, function, classObj.SelfOrNativeInterface.SourceName);
+						if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+						{
+							builder.AppendVerseNativeCallableFunction(classObj, function, classObj.VerseProxyName.ToString());
+						}
+					}
+					if (isVerseCallable)
+					{
+						builder.AppendVerseCallableFunction(classObj, function);
+					}
+				}
+				if (isRpc)
+				{
+					if (function.Outer is UhtPartial partial)
+					{
+						builder.Append($"DEFINE_FUNCTION({partial.SourceName}::{function.UnMarshalAndCallName})\r\n");
+						builder.Append("{\r\n");
+						builder.Append($"\ttypedef {classObj.Namespace.FullSourceName}{classObj.SourceName} ThisClass;\r\n");
+						builder.AppendFunctionThunk(classObj, function);
+						builder.Append("}\r\n");
+					}
+					else
+					{
+						builder.Append($"DEFINE_FUNCTION({classObj.SelfOrNativeInterface.FullyQualifiedSourceName}::{function.UnMarshalAndCallName})\r\n");
+						builder.Append("{\r\n");
+						builder.AppendFunctionThunk(classObj, function);
+						builder.Append("}\r\n");
+					}
+				}
+			}
+			return builder;
+		}
+
+		private StringBuilder AppendClassFunctionCallback(UhtClass classObj, UhtFunction function)
+		{
+			// Net response functions don't go into the VM
+			if (classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport) || function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetResponse))
+			{
+				return builder;
+
+			}
+
+			bool isInterfaceClass = classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface);
+			using UhtPreprocessorConditionalBlock blockEmitter = new(builder, function.DefineScope);
+
+			if (!isInterfaceClass)
+			{
+				// Do not make this a static const.  It causes issues with live coding
+				builder.Append("static FName NAME_").Append(classObj.SourceName).Append('_').Append(function.EngineName).Append(" = FName(TEXT(\"").Append(function.EngineName).Append("\"));\r\n");
+			}
+
+			builder.AppendNativeFunctionHeader(function, UhtPropertyTextType.EventFunctionArgOrRetVal, false, null, null, UhtFunctionExportFlags.None, 0, "\r\n");
+
+			if (isInterfaceClass)
+			{
+				builder.Append("{\r\n");
+
+				// assert if this is ever called directly
+				builder.Append($"\tcheck(0 && \"Do not directly call Event functions in Interfaces. Call Execute_{function.EngineName} instead.\");\r\n");
+
+				// satisfy compiler if it's expecting a return value
+				if (function.ReturnProperty != null)
+				{
+					builder.Append($"\t{classObj.GetEventStructParametersName(function.EngineName)} Parms;\r\n");
+					builder.Append("\treturn Parms.ReturnValue;\r\n");
+				}
+				builder.Append("}\r\n");
+			}
+			else
+			{
+				bool isBlueprintEvent = function.FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintEvent);
+				bool isNetEvent = function.FunctionFlags.HasAnyFlags(EFunctionFlags.Net);
+				bool isNetRemoteEvent = isNetEvent && !function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetClient | EFunctionFlags.NetServer | EFunctionFlags.NetMulticast);
+				bool isCallInEditor = function.MetaData.ContainsKey(UhtNames.CallInEditor);
+				bool isEditorFunction = function.FunctionFlags.HasAnyFlags(EFunctionFlags.EditorOnly);
+				bool hasValidCppImpl = (function.StrippedFunctionName != function.CppImplName);
+
+				// This is a small optimization that we can do for BlueprintNativeEvents.
+				// If there is a native "_Implementation" of the current function, then we can do a small
+				// optimization where we only call "ProcessEvent" if there is actually a BP script override
+				// of the native implementation. This saves us the cost of unnecessarily copying the function
+				// params to the BPVM if we don't have to. We can only do this optimization
+				// if the implementation function name is not the same as the actual C++ function name, as that
+				// would just call the function recursively. We cannot do this optimization for networked events
+				// because ProcessEvent does some important replication behavior which we do not want to lose.
+				bool doNativeImplOptimization =
+					isBlueprintEvent &&
+					!isNetEvent &&
+					!isCallInEditor &&
+					!isEditorFunction &&
+					hasValidCppImpl;
+
+				if (!doNativeImplOptimization)
+				{
+					builder.AppendEventFunctionPrologue(function, function.EngineName, 0, "\r\n", false);
+					builder.AppendFindUFunction(classObj, function, 1, "\r\n");
+				}
+				else
+				{
+					builder.Append("{\r\n");
+					builder.AppendFindUFunction(classObj, function, 1, "\r\n");
+					builder.Append("\tif (!Func->GetOwnerClass()->HasAnyClassFlags(CLASS_Native))\r\n");
+					builder.Append("\t{\r\n");
+					builder.AppendEventFunctionPrologue(function, function.EngineName, /*tabs*/ 1, "\r\n", /*addEventParameterStruct=*/false,/*addEventParameterStruct*/ false);
+				}
+
+				// For remote net functions add them to our tracking stack
+				if (isNetRemoteEvent)
+				{
+					builder.Append("\tUE::Net::Private::FScopedRemoteRPCMode CallingRemoteRPC(Func, UE::Net::Private::ERemoteFunctionMode::Sending);\r\n");
+				}
+
+				// Cast away const just in case, because ProcessEvent isn't const
+				builder.Append('\t');
+				if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const))
+				{
+					builder.Append($"\tconst_cast<{classObj.SourceName}*>(this)->");
+				}
+
+				builder.Append($"ProcessEvent(Func,{(function.Children.Count > 0 ? "&Parms" : "NULL")});\r\n");
+
+				// Call into the native implementation of the function if there is one
+				// We don't want to do this all the time, like for BlueprintInternalUseOnly functions
+				// which will not have a "_Implementation" appended to their name
+				if (doNativeImplOptimization)
+				{
+					builder.AppendEventFunctionEpilogue(function, /*tabs*/ 1, "\r\n", /*bAddFunctionScopeBracket=*/true);
+					builder.Append("\telse\r\n");
+					builder.Append("\t{\r\n");
+					builder.Append($"\t\t{(function.HasReturnProperty ? "return " : "")}");
+
+					// Cast away const just in case, because ProcessEvent isn't const
+					if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const))
+					{
+						builder.Append($"const_cast<{classObj.SourceName}*>(this)->");
+					}
+
+					// Begin the native function call...
+					builder.Append($"{function.CppImplName}(");
+
+					// For every param in this function call, pass it to our native C++ function
+					UhtFirstAppend firstAppend = new(builder);
+					foreach (UhtProperty property in function.ParameterProperties.Span)
+					{
+						firstAppend.AppendNotFirst(", ");
+						builder.Append(property.SourceName);
+					}
+
+					// ...close the function call
+					builder
+						.Append(");\r\n")
+						.Append("\t}\r\n}\r\n");
+				}
+				else
+				{
+					builder.AppendEventFunctionEpilogue(function, /*tabs*/ 0, "\r\n", /*bAddFunctionScopeBracket=*/true);
+				}
+			}
+
+			return builder;
+		}
+
+		private StringBuilder AppendInterfaceCallFunction(UhtClass classObj, UhtFunction function)
+		{
+			builder.Append("static FName NAME_").Append(function.Outer?.SourceName).Append('_').Append(function.SourceName).Append(" = FName(TEXT(\"").Append(function.EngineName).Append("\"));\r\n");
+			string extraParameter = function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const) ? "const UObject* O" : "UObject* O";
+			builder.AppendNativeFunctionHeader(function, UhtPropertyTextType.InterfaceFunctionArgOrRetVal, false, null, extraParameter, UhtFunctionExportFlags.None, 0, "\r\n");
+			builder.Append("{\r\n");
+			builder.Append("\tcheck(O != NULL);\r\n");
+			builder.Append("\tcheck(O->GetClass()->ImplementsInterface(").Append(classObj.SourceName).Append("::StaticClass()));\r\n");
+			if (function.Children.Count > 0)
+			{
+				builder.Append($"\t{classObj.GetEventStructParametersName(function.StrippedFunctionName)} Parms;\r\n");
+			}
+			builder.Append("\tUFunction* const Func = O->FindFunction(NAME_").Append(function.Outer?.SourceName).Append('_').Append(function.SourceName).Append(");\r\n");
+			builder.Append("\tif (Func)\r\n");
+			builder.Append("\t{\r\n");
+			foreach (UhtProperty property in function.ParameterProperties.Span)
+			{
+				builder.Append("\t\tParms.").Append(property.SourceName).Append("=std::move(").Append(property.SourceName).Append(");\r\n");
+			}
+			builder
+				.Append("\t\t")
+				.Append(function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const) ? "const_cast<UObject*>(O)" : "O")
+				.Append("->ProcessEvent(Func, ")
+				.Append(function.Children.Count > 0 ? "&Parms" : "NULL")
+				.Append(");\r\n");
+			foreach (UhtProperty property in function.ParameterProperties.Span)
+			{
+				if (property.PropertyFlags.HasExactFlags(EPropertyFlags.OutParm | EPropertyFlags.ConstParm, EPropertyFlags.OutParm))
+				{
+					builder.Append("\t\t").Append(property.SourceName).Append("=std::move(Parms.").Append(property.SourceName).Append(");\r\n");
+				}
+			}
+			builder.Append("\t}\r\n");
+
+			// else clause to call back into native if it's a BlueprintNativeEvent
+			if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Native))
+			{
+				builder
+					.Append("\telse if (auto I = (")
+					.Append(function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const) ? "const " : "")
+					.Append(classObj.NativeInterfaceClass.SourceName)
+					.Append("*)(O->GetNativeInterfaceAddress(")
+					.Append(classObj.SourceName)
+					.Append("::StaticClass())))\r\n");
+				builder.Append("\t{\r\n");
+				builder.Append("\t\t");
+				if (function.HasReturnProperty)
+				{
+					builder.Append("Parms.ReturnValue = ");
+				}
+				builder.Append("I->").Append(function.SourceName).Append("_Implementation(");
+
+				UhtFirstAppend firstAppend = new(builder);
+				foreach (UhtProperty property in function.ParameterProperties.Span)
+				{
+					firstAppend.AppendNotFirst(",");
+					builder.Append(property.SourceName);
+				}
+				builder.Append(");\r\n");
+				builder.Append("\t}\r\n");
+			}
+
+			if (function.HasReturnProperty)
+			{
+				builder.Append("\treturn Parms.ReturnValue;\r\n");
+			}
+			builder.Append("}\r\n");
+			return builder;
+		}
+
+		private StringBuilder AppendFunctionThunk(UhtClass classObj, UhtFunction function)
+		{
+
+			// TEMPORARY: Verse suspends methods can't be called but must exist.  So generate an error
+			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
+			{
+				builder.Append("\tcheckf(false, TEXT(\"Verse coroutines can not be invoked from their UFunction\"));\r\n");
+				return builder;
+			}
+
+			// TEMPORARY: If the function contains a TVerseFunction, then we can't emit a thunk ATM
+			if (function.Children.Any(x => x is UhtVerseFunctionProperty))
+			{
+				builder.Append("\tcheckf(false, TEXT(\"TVerseFunctions are not currently supported in UE generated thunks\"));\r\n");
+				return builder;
+			}
+
+			// Export the GET macro for the parameters
+			foreach (UhtProperty property in function.ParameterProperties.Span)
+			{
+				builder.Append('\t').AppendFunctionThunkParameterGet(property).Append(";\r\n");
+			}
+
+			builder.Append("\tP_FINISH;\r\n");
+			builder.Append("\tP_NATIVE_BEGIN;\r\n");
+
+			// Call the validate function if there is one
+			if (!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic) && function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetValidate))
+			{
+				builder.Append("\tif (!P_THIS->").Append(function.CppValidationImplName).Append('(').AppendFunctionThunkParameterNames(function).Append("))\r\n");
+				builder.Append("\t{\r\n");
+				builder.Append("\t\tRPC_ValidateFailed(TEXT(\"").Append(function.CppValidationImplName).Append("\"));\r\n");
+				builder.Append("\t\treturn;\r\n");   // If we got here, the validation function check failed
+				builder.Append("\t}\r\n");
+			}
+
+			// Write out the return value
+			builder.Append('\t');
+			UhtProperty? returnProperty = function.ReturnProperty;
+			if (returnProperty != null)
+			{
+				builder.Append("*(").AppendFunctionThunkReturn(returnProperty).Append("*)Z_Param__Result=");
+			}
+
+			// Export the call to the C++ version
+			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic))
+			{
+				builder.Append($"{classObj.SourceName}::{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
+			}
+			else if (function.Outer is UhtPartial partial)
+			{
+				// Function is in an partial - call through GetPartial<>()
+				builder.Append("P_THIS->GetPartial<").Append(partial.SourceName).Append(">().").Append(function.CppImplName).Append('(').AppendFunctionThunkParameterNames(function).Append(");\r\n");
+			}
+			else
+			{
+				builder.Append("P_THIS->").Append(function.CppImplName).Append('(').AppendFunctionThunkParameterNames(function).Append(");\r\n");
+			}
+			builder.Append("\tP_NATIVE_END;\r\n");
+			return builder;
+		}
+		#endregion
+
 		/// <summary>
 		/// Find the UFUNCTION associated with this event so that we can check if there is a BP implementation of it
 		/// </summary>
@@ -256,7 +580,7 @@ static class UhtCodeGeneratorFunction
 		/// <param name="tabs"></param>
 		/// <param name="endl"></param>
 		/// <returns></returns>
-		public StringBuilder AppendFindUFunction(UhtClass classObj, UhtFunction functionObj, int tabs, string endl = "\r\n")
+		private StringBuilder AppendFindUFunction(UhtClass classObj, UhtFunction functionObj, int tabs, string endl = "\r\n")
 		{
 			return builder.Append($"{tabs.Tabs}UFunction* Func = FindFunctionChecked(NAME_{classObj.SourceName}_{functionObj.EngineName});{endl}");
 		}

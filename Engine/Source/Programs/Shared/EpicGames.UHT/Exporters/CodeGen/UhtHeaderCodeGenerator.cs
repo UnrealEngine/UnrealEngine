@@ -12,9 +12,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	class UhtHeaderCodeGenerator(UhtObjectLinker linker) : UhtPackageCodeGenerator(linker)
 	{
 
-		public readonly UhtHeaderFile HeaderFile = linker.HeaderFile;
-		public UhtHeaderFileID FileID { get; } = new(linker.HeaderFile);
+		public UhtHeaderFile HeaderFile => Linker.HeaderFile!;
 
+		public UhtHeaderFileID FileID => DefineFactory.FileID;
+	
 		#region Function helper methods
 		/// <summary>
 		/// Type of constructor on the class regardless of explicit or generated.

@@ -85,7 +85,7 @@ static class UhtClassGeneratorPackage
 
 			UhtSession session = linker.Session;
 			UhtTypeInfo typeInfo = linker.TypeInfo;
-			UhtHeaderFileID fileID = new(linker.HeaderFile); // This must appear after the early exit since this is being called from the main package file which doesn't have a header.
+			UhtHeaderFileID fileID = new(linker.Module, linker.HeaderFile);
 
 			UhtUsedDefineScopes<UhtScriptStruct> rigVMStructScopes = new(packageRegistrations.RigVMStructs);
 			UhtUsedDefineScopes<UhtEnum> enumScopes = new(packageRegistrations.Enumerations);
@@ -243,6 +243,7 @@ static class UhtClassGeneratorPackage
 			});
 			return builder;
 		}
+	}
 
 		private static (int Start, int End) GetTypeRange<T>(ReadOnlyCollection<UhtObject> objects, int start) where T : UhtObject
 		{
@@ -259,5 +260,4 @@ static class UhtClassGeneratorPackage
 			}
 			return (start, start);
 		}
-	}
 }

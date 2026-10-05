@@ -120,8 +120,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// </summary>
 	readonly record struct UhtObjectLinker : IUhtObjectLinker
 	{
-		private readonly UhtHeaderFile? _headerFile;
-
 		/// <summary>
 		/// Construct a new instance
 		/// </summary>
@@ -132,7 +130,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			TypeInfo = typeInfo;
 			Module = module;
-			_headerFile = headerFile;
+			HeaderFile = headerFile;
 		}
 
 		/// <summary>
@@ -146,6 +144,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public readonly UhtModule Module;
 
 		/// <summary>
+		/// The header file being processed
+		/// </summary>
+		public readonly UhtHeaderFile? HeaderFile;
+
+		/// <summary>
 		/// Factory object associated with the code generation
 		/// </summary>
 		public readonly IUhtExportFactory Factory => TypeInfo.Factory;
@@ -154,11 +157,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// Session associated with this run
 		/// </summary>
 		public readonly UhtSession Session => TypeInfo.Session;
-
-		/// <summary>
-		/// The header file being processed
-		/// </summary>
-		public readonly UhtHeaderFile HeaderFile => _headerFile ?? throw new UhtIceException("Attempt to access the header when null");
 
 		/// <inheritdoc/>
 		public readonly bool IsCrossModuleRef(UhtObject obj) => obj.Module != Module;
