@@ -1474,6 +1474,14 @@ namespace FEntityTest
 						TEST_PHYS_TASK(Task, 15.0f);
 					});
 
+				It("CollisionEventsStopAfterRemoveFromParent", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_CollisionEventsStopAfterRemoveFromParent, /*bDoCleanup=*/ true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 15.0f);
+					});
+
 				It("FindSweepHits_MeshParts", [this]()
 					{
 						SERVER_SCOPE();

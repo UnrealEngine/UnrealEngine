@@ -37,6 +37,9 @@ TestPhysicsHook<epic_internal> := module:
     DynamicSphereRowPitch:float = 101.0
     DynamicSphereSettleSeconds:float = 1.5
 
+    # UE-386246: long enough for the dropped sphere to land and raise collision events before removal.
+    CollisionRemovalDelaySeconds:float = 1.0
+
     @available{MinUploadedAtFNVersion := 4100}
     physics_test<epic_internal><native> := enum<open>:
         Test_SetDynamic
@@ -79,6 +82,7 @@ TestPhysicsHook<epic_internal> := module:
         Test_FindOverlapHits_DynamicMeshPart_Single
         Test_FindOverlapHits_DynamicMeshParts_Multiple
         Test_FindOverlapHits_DynamicMeshPart_AfterRemoval
+        Test_CollisionEventsStopAfterRemoveFromParent
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -121,6 +125,7 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_MoverSeesOwnSameFrameAddedExit => "Test_MoverSeesOwnSameFrameAddedExit"
             physics_test.Test_StationaryListenerSeesPlacedMoverExit => "Test_StationaryListenerSeesPlacedMoverExit"
             physics_test.Test_LateListenerSeesPlacedMoverExit => "Test_LateListenerSeesPlacedMoverExit"
+            physics_test.Test_CollisionEventsStopAfterRemoveFromParent => "Test_CollisionEventsStopAfterRemoveFromParent"
         if:
             String := Mapping[In]
         then:
@@ -224,6 +229,80 @@ TestPhysicsHook<epic_internal> := module:
         Bodies<epic_internal>:association_noop_cube_bodies_mesh_part = association_noop_cube_bodies_mesh_part{}
         @experimental
         Shapes<epic_internal>:association_noop_cube_shapes_mesh_part = association_noop_cube_shapes_mesh_part{}
+
+    # UE-386246: counts one has_collision event, and how many arrived after the owner's simulation ended.
+    @experimental
+    @available{MinUploadedAtFNVersion := 4300}
+    collision_event_tally<epic_internal> := class<final><epic_internal>():
+        var Count<epic_internal>:int = 0
+        var CountAtEndSimulation<epic_internal>:int = 0
+
+        @experimental
+        OnHits<epic_internal>(Hits:generator(collision_hit)):void =
+            set Count += 1
+
+        MarkEndSimulation<epic_internal>():void =
+            set CountAtEndSimulation = Count
+
+        CountAfterEndSimulation<epic_internal>()<transacts>:int = Count - CountAtEndSimulation
+
+        Summary<epic_internal>(Name:string):string = "{Name} {CountAtEndSimulation}->{Count}"
+
+    # UE-386246: subscribes to Begin / Collided / End and never cancels, so a delivery after removal shows up.
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4300}
+    collision_event_counter_component<epic_internal> := class<final_super><epic_internal>(component):
+        BeginCollision<epic_internal>:collision_event_tally = collision_event_tally{}
+        Collided<epic_internal>:collision_event_tally = collision_event_tally{}
+        EndCollision<epic_internal>:collision_event_tally = collision_event_tally{}
+        var Subscriptions<epic_internal>:[]cancelable = array{}
+        var EndSimulationCount<epic_internal>:int = 0
+
+        OnBeginSimulation<override>():void =
+            (super:)OnBeginSimulation()
+            if (Mesh := Entity.GetComponent[test_physics_cube_mesh_component]):
+                set Subscriptions = array:
+                    Mesh.Body.GetBeginCollisionEvent().Subscribe(BeginCollision.OnHits)
+                    Mesh.Body.GetCollisionEvent().Subscribe(Collided.OnHits)
+                    Mesh.Body.GetEndCollisionEvent().Subscribe(EndCollision.OnHits)
+
+        OnEndSimulation<override>():void =
+            (super:)OnEndSimulation()
+            for (Tally : Tallies()):
+                Tally.MarkEndSimulation()
+            set EndSimulationCount += 1
+
+        Tallies<epic_internal>()<transacts>:[]collision_event_tally = array{BeginCollision, Collided, EndCollision}
+
+        EventsAfterEndSimulation<epic_internal>()<transacts>:int =
+            var Total:int = 0
+            for (Tally : Tallies()):
+                set Total += Tally.CountAfterEndSimulation()
+            Total
+
+        Summary<epic_internal>():string =
+            "{BeginCollision.Summary("Begin")}, {Collided.Summary("Collided")}, {EndCollision.Summary("End")}"
+
+    # UE-386246: calls Entity.RemoveFromParent() on its own entity DelaySeconds into simulation.
+    @hide_in_editor
+    @available{MinUploadedAtFNVersion := 4300}
+    remove_from_parent_after_delay_component<epic_internal> := class<final_super><epic_internal>(component):
+        DelaySeconds<epic_internal>:float
+
+        OnSimulate<override>()<suspends>:void =
+            Sleep(DelaySeconds)
+            Entity.RemoveFromParent()
+
+    # UE-386246: makes its entity's sphere mesh_part dynamic on BeginSimulation.
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4100}
+    set_dynamic_on_begin_simulation_component<epic_internal> := class<final_super><epic_internal>(component):
+        OnBeginSimulation<override>():void =
+            (super:)OnBeginSimulation()
+            if (Mesh := Entity.GetComponent[test_physics_sphere_mesh_component]):
+                Mesh.Body.SetDynamic(true)
 
     TupleToVector3<internal>(In:tuple(float, float, float)):vector3 = vector3{Left:=In(0), Up:=In(1), Forward:=In(2)}
 
@@ -335,6 +414,12 @@ TestPhysicsHook<epic_internal> := module:
     EntityGetTransformLeftAxis<internal>(Entity:entity):float = Entity.GetGlobalTransform().Translation.Left
     EntityGetTransformUpAxis<internal>(Entity:entity):float = Entity.GetGlobalTransform().Translation.Up
     EntityGetTransformForwardAxis<internal>(Entity:entity):float = Entity.GetGlobalTransform().Translation.Forward
+
+    # Succeeds once Target has no parent.
+    cond_removed_from_parent_timeout<internal> := class<internal>(cond_timeout):
+        Target<internal>:entity
+        Condition<override>():logic =
+            if (Target.GetParent[]) then false else true
 
     @experimental
     HasDynamicsGetLinearVelocityLeftAxis<internal>(Dyn:has_dynamics):float = Dyn.GetLinearVelocity().Left
@@ -456,6 +541,8 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_FindOverlapHits_DynamicMeshParts_Multiple()
                 physics_test.Test_FindOverlapHits_DynamicMeshPart_AfterRemoval =>
                     set Result = Test_FindOverlapHits_DynamicMeshPart_AfterRemoval()
+                physics_test.Test_CollisionEventsStopAfterRemoveFromParent =>
+                    set Result = Test_CollisionEventsStopAfterRemoveFromParent()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -1719,6 +1806,61 @@ TestPhysicsHook<epic_internal> := module:
                     return Fail("Expected the remaining mesh_part to still be named, got {HitsB}")
                 return Succeed(?AdditionalInfo := "after removal: {AfterTotal} hit(s); A={HitsA} B={HitsB}; {PartlessHits} partless")
             return Fail("Failed to SpawnDynamicSpheresUnderVolume")
+
+        # UE-386246 / FNE-TC-53260: has_collision events fire before a mid-session Entity.RemoveFromParent() and never after.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_CollisionEventsStopAfterRemoveFromParent<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Ground: a collidable cube. collision_event_counter_component subscribes to its Begin/Collided/End
+                # has_collision events (never cancelled), and remove_from_parent_after_delay_component calls
+                # RemoveFromParent() on it mid-session, after CollisionRemovalDelaySeconds.
+                Ground := Init_Ground(Sim, ?Translation:=LocationOffset)
+                Ground.Body.SetCollidable(true)
+                GroundEntity:entity = Ground.Entity
+                Counter := collision_event_counter_component{Entity := GroundEntity}
+                GroundEntity.AddComponents(array{Counter, remove_from_parent_after_delay_component{Entity := GroundEntity, DelaySeconds := CollisionRemovalDelaySeconds}})
+                if (Counter.Subscriptions.Length <> 3):
+                    return Fail("Expected 3 has_collision subscriptions, got {Counter.Subscriptions.Length}")
+                set TestEventListeners += Counter.Subscriptions
+
+                # Sphere: initialized above the ground, made dynamic on BeginSimulation, and dropped 50cm onto the
+                # ground's top face (Up 50), firing Begin/Collided. Once the ground is removed there is nothing
+                # under it, so it falls; FellCond below checks it drops past Up -100.
+                Sphere := Init_Sphere(Sim, vector3{Up:=150.0} + LocationOffset)
+                Sphere.Entity.AddComponents(array{set_dynamic_on_begin_simulation_component{Entity := Sphere.Entity}})
+                if (not Sphere.Body.GetDynamic()?):
+                    return Fail("Sphere mesh_part was not made dynamic on BeginSimulation")
+
+                RemovedCond := cond_removed_from_parent_timeout:
+                    Target := GroundEntity
+                    Timeout := CollisionRemovalDelaySeconds + 5.0
+                bRemoved:logic = RemovedCond.Await()
+                if (not bRemoved?):
+                    return Fail("Entity.RemoveFromParent() never took effect")
+                if (Counter.EndSimulationCount <> 1):
+                    return Fail("Expected exactly one OnEndSimulation on removal, got {Counter.EndSimulationCount}")
+                if (Counter.BeginCollision.CountAtEndSimulation = 0 or Counter.Collided.CountAtEndSimulation = 0):
+                    return Fail("Collision events never fired before removal: {Counter.Summary()}")
+                if (GroundEntity.GetSimulationEntity[]):
+                    return Fail("Removed entity is still under the simulation entity")
+
+                FellCond := cond_comparison_timeout(entity, float):
+                    Timeout := 3.0
+                    Data := Sphere.Entity
+                    GetA := EntityGetTransformUpAxis
+                    ABComparison := ABComparisonLtFloat
+                    B := LocationOffset.Up - 100.0
+                bFell:logic = FellCond.Await()
+                if (not bFell?):
+                    return Fail("Sphere did not fall through the removed entity; its body is still in the physics scene")
+
+                if (Counter.EventsAfterEndSimulation() <> 0):
+                    return Fail("Collision events delivered after removal: {Counter.Summary()}")
+                return Succeed(?AdditionalInfo := Counter.Summary())
+            return Fail("Failed to find simulation entity")
 
         @experimental
         Test_FindSweepHits_MeshParts<epic_internal>()<suspends>:test_physics_result =
