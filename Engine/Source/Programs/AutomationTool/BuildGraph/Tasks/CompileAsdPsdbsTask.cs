@@ -55,6 +55,12 @@ namespace AutomationTool.Tasks
 		public bool WriteEmptyPsdb { get; set; } = false;
 
 		/// <summary>
+		/// Fetch cached PSOs from DDC but never put compiled ones.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool DdcFetchOnly { get; set; } = false;
+
+		/// <summary>
 		/// Write an Insights trace of the compile.
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -105,7 +111,8 @@ namespace AutomationTool.Tasks
 				_parameters.Profile,
 				_parameters.WriteEmptyPsdb,
 				traceFile,
-				string.IsNullOrEmpty(_parameters.PluginDir) ? null : ResolveDirectory(_parameters.PluginDir));
+				string.IsNullOrEmpty(_parameters.PluginDir) ? null : ResolveDirectory(_parameters.PluginDir),
+				ddcFetchOnly: _parameters.DdcFetchOnly);
 
 			return Task.CompletedTask;
 		}

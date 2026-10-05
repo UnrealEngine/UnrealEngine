@@ -369,6 +369,7 @@ namespace AutomationTool
 		/// <param name="outputDirOverride">PSDB output directory, when not the conventional one.</param>
 		/// <param name="compileProfileFileOverride">Compile profile file, when not the conventional one.</param>
 		/// <param name="existingManifest">Baseline used by setup to select groups and write the publication plan.</param>
+		/// <param name="ddcFetchOnly">Fetch cached PSOs from DDC but never put compiled ones.</param>
 		public static DirectoryReference CompilePsdbs(
 			FileReference projectFile,
 			string cookPlatform,
@@ -381,7 +382,8 @@ namespace AutomationTool
 			DirectoryReference sodbDirOverride = null,
 			DirectoryReference outputDirOverride = null,
 			FileReference compileProfileFileOverride = null,
-			FileReference existingManifest = null)
+			FileReference existingManifest = null,
+			bool ddcFetchOnly = false)
 		{
 			if (projectFile == null)
 			{
@@ -437,6 +439,10 @@ namespace AutomationTool
 				"-ExclusiveRemoteShaderCompiling",
 			};
 
+			if (ddcFetchOnly)
+			{
+				compileArgs.Add("-DDCFetchOnly");
+			}
 			if (CommandUtils.IsBuildMachine)
 			{
 				compileArgs.Add("-buildmachine");
