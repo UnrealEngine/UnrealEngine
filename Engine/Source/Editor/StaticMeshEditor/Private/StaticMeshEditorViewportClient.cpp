@@ -131,6 +131,28 @@ struct HSMECollisionProxy : public HHitProxy
 };
 IMPLEMENT_HIT_PROXY(HSMECollisionProxy, HHitProxy);
 
+/** Whether the given prim data refers to an existing element of the body setup's aggregate geometry. */
+static bool IsCollisionPrimValid(const UBodySetup& BodySetup, const IStaticMeshEditor::FPrimData& PrimData)
+{
+	const FKAggregateGeom& AggGeom = BodySetup.AggGeom;
+
+	switch (PrimData.PrimType)
+	{
+	case EAggCollisionShape::Sphere:
+		return AggGeom.SphereElems.IsValidIndex(PrimData.PrimIndex);
+	case EAggCollisionShape::Box:
+		return AggGeom.BoxElems.IsValidIndex(PrimData.PrimIndex);
+	case EAggCollisionShape::Sphyl:
+		return AggGeom.SphylElems.IsValidIndex(PrimData.PrimIndex);
+	case EAggCollisionShape::Convex:
+		return AggGeom.ConvexElems.IsValidIndex(PrimData.PrimIndex);
+	case EAggCollisionShape::LevelSet:
+		return AggGeom.LevelSetElems.IsValidIndex(PrimData.PrimIndex);
+	default:
+		return false;
+	}
+}
+
 /**
  * A hit proxy class for sockets.
  */
@@ -1123,31 +1145,41 @@ void FStaticMeshEditorViewportClient::ProcessClick(class FSceneView& InView, cla
 		}
 		else if (HitProxy->IsA(HSMECollisionProxy::StaticGetType()) && StaticMesh->GetBodySetup())
 		{
-			HSMECollisionProxy* CollisionProxy = (HSMECollisionProxy*)HitProxy;			
+			HSMECollisionProxy* CollisionProxy = (HSMECollisionProxy*)HitProxy;
 
-			if (StaticMeshEditorPtr.Pin()->IsSelectedPrim(CollisionProxy->PrimData))
+			if (IsCollisionPrimValid(*StaticMesh->GetBodySetup(), CollisionProxy->PrimData))
 			{
-				if (!bCtrlDown)
+				if (StaticMeshEditorPtr.Pin()->IsSelectedPrim(CollisionProxy->PrimData))
 				{
-					StaticMeshEditorPtr.Pin()->AddSelectedPrim(CollisionProxy->PrimData, true);
+					if (!bCtrlDown)
+					{
+						StaticMeshEditorPtr.Pin()->AddSelectedPrim(CollisionProxy->PrimData, true);
+					}
+					else
+					{
+						StaticMeshEditorPtr.Pin()->RemoveSelectedPrim(CollisionProxy->PrimData);
+					}
 				}
 				else
 				{
-					StaticMeshEditorPtr.Pin()->RemoveSelectedPrim(CollisionProxy->PrimData);
+					StaticMeshEditorPtr.Pin()->AddSelectedPrim(CollisionProxy->PrimData, !bCtrlDown);
 				}
+
+				// Force the widget to translate, if not already set
+				if (WidgetMode == UE::Widget::WM_None)
+				{
+					WidgetMode = UE::Widget::WM_Translate;
+				}
+
+				ClearSelectedPrims = false;
 			}
 			else
 			{
-				StaticMeshEditorPtr.Pin()->AddSelectedPrim(CollisionProxy->PrimData, !bCtrlDown);
+				// The hit proxy is stale: the collision geometry was modified (e.g. by a tool outside this
+				// editor) without this viewport's cached hit proxies being refreshed. Invalidate the cache
+				// and ignore the click rather than selecting a prim that no longer exists.
+				Viewport->InvalidateHitProxy();
 			}
-
-			// Force the widget to translate, if not already set
-			if (WidgetMode == UE::Widget::WM_None)
-			{
-				WidgetMode = UE::Widget::WM_Translate;
-			}
-
-			ClearSelectedPrims = false;
 		}
 		else if (IsShowSocketsChecked() && HitProxy->IsA(HSMEVertexProxy::StaticGetType()))
 		{
