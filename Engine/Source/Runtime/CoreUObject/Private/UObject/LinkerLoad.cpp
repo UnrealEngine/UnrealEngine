@@ -4792,13 +4792,6 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 		return nullptr;
 	}
 
-	if (UEVer() < EUnrealEngineObjectUE5Version::IMPORT_TYPE_HIERARCHIES)
-	{
-		UE_LOGF(LogLinker, Warning, "Skipping creating a placeholder for '%ls', because it was saved in a UE version before IMPORT_TYPE_HIERARCHIES",
-			*Import.ObjectName.ToString());
-		return nullptr;
-	}
-	
 	if (UObject* ImportClassPackage = FindObjectFast<UPackage>(nullptr, Import.ClassPackage, EFindObjectFlags::ExactClass))
 	{
 		if (UClass* ImportClass = FindObjectFast<UClass>(ImportClassPackage, Import.ClassName, EFindObjectFlags::None))
@@ -4808,6 +4801,14 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 
 			if (UE::CanCreatePropertyBagPlaceholderTypeForImportClass(ImportClass, ImportTypeHierarchy))
 			{
+				if (UEVer() < EUnrealEngineObjectUE5Version::IMPORT_TYPE_HIERARCHIES)
+				{
+					UE_LOGF(LogLinker, Warning,
+						"Skipping creating a placeholder for '%ls', because it was saved in a UE version before IMPORT_TYPE_HIERARCHIES",
+						*Import.ObjectName.ToString());
+					return nullptr;
+				}
+
 				// If the outer package import is also missing, create it now so that the full path remains the same.
 				UPackage* ClassObjectPackage = Cast<UPackage>(IndexToObject(Import.OuterIndex));
 				if (!ClassObjectPackage && Import.OuterIndex.IsImport())
