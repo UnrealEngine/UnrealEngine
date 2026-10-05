@@ -47,17 +47,20 @@ float3 DecodeSurfaceCacheAlbedo(float3 EncodedAlbedo)
 	return Albedo;
 }
 
-float3 CombineFinalLighting(float3 Albedo, float3 Emissive, float3 DirectLighting, float3 IndirectLighting)
+float3 CombineFinalLightingInternal(float3 DecodedAlbedo, float3 Emissive, float3 DirectLighting, float3 IndirectLighting)
 {
-	Albedo = DecodeSurfaceCacheAlbedo(Albedo);
-
-	float3 DiffuseLambert = Albedo * (1 / PI);
+	float3 DiffuseLambert = DecodedAlbedo * (1 / PI);
 	float3 FinalLighting = (DirectLighting + IndirectLighting) * DiffuseLambert + Emissive;
 
 	// Secure against strange values, as we are writing it to a persistent atlas with a feedback loop
 	FinalLighting = max(MakeFinite(FinalLighting), float3(0.0f, 0.0f, 0.0f));
 
 	return FinalLighting;
+}
+
+float3 CombineFinalLighting(float3 Albedo, float3 Emissive, float3 DirectLighting, float3 IndirectLighting)
+{
+	return CombineFinalLightingInternal(DecodeSurfaceCacheAlbedo(Albedo), Emissive, DirectLighting, IndirectLighting);
 }
 
 struct FLumenSurfaceCacheData
@@ -72,6 +75,11 @@ struct FLumenSurfaceCacheData
 	float3 WorldPosition;
 	float3 WorldNormal;
 };
+
+float3 CombineFinalLighting(FLumenSurfaceCacheData SurfaceCacheData, float3 DirectLighting, float3 IndirectLighting)
+{
+	return CombineFinalLightingInternal(SurfaceCacheData.Albedo, SurfaceCacheData.Emissive, DirectLighting, IndirectLighting);
+}
 
 #ifdef LUMEN_CARD_DATA_STRIDE
 FLumenSurfaceCacheData GetSurfaceCacheData(FLumenCardData Card, float2 CardUV, float2 AtlasUV)
@@ -89,7 +97,7 @@ FLumenSurfaceCacheData GetSurfaceCacheData(FLumenCardData Card, float2 CardUV, f
 	if (SurfaceCacheData.bValid)
 	{
 		SurfaceCacheData.Albedo = DecodeSurfaceCacheAlbedo(Texture2DSampleLevel(LumenCardScene.AlbedoAtlas, GlobalPointClampedSampler, AtlasUV, 0).xyz);
-		SurfaceCacheData.Emissive = Texture2DSampleLevel(LumenCardScene.EmissiveAtlas, GlobalPointClampedSampler, AtlasUV, 0).x;
+		SurfaceCacheData.Emissive = Texture2DSampleLevel(LumenCardScene.EmissiveAtlas, GlobalPointClampedSampler, AtlasUV, 0).xyz;
 		NormalXY = Texture2DSampleLevel(LumenCardScene.NormalAtlas, GlobalPointClampedSampler, AtlasUV, 0).xy;
 	}
 

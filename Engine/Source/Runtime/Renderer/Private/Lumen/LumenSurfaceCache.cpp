@@ -785,9 +785,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 
 	// Fill lighting for newly captured cards
 	{
-		// Downsampled radiosity atlas copy not implemented yet
-		check(LumenRadiosity::GetAtlasDownsampleFactor() == 1);
-
 		extern int32 GLumenSceneSurfaceCacheResampleLighting;
 		const bool bResample = GLumenSceneSurfaceCacheResampleLighting != 0 && ResampledCardCaptureAtlas.DirectLighting != nullptr;
 		const bool bRadiosityEnabled = LumenRadiosity::IsEnabled(ViewFamily);

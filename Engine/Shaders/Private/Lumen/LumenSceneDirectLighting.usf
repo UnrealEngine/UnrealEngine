@@ -45,6 +45,8 @@ float3 GetIrradianceForLight(
 #endif
 
 RWTexture2D<float3> RWDirectLightingAtlas;
+RWTexture2D<float3> RWFinalLightingAtlas;
+Texture2D IndirectLightingAtlas;
 StructuredBuffer<uint> CardTiles;
 StructuredBuffer<uint> LightTileOffsetNumPerCardTile;
 StructuredBuffer<uint2> LightTilesPerCardTile;
@@ -160,5 +162,12 @@ void LumenCardBatchDirectLightingCS(
 		WriteLumenCardTileShadowDownsampleFactor(TileShadowDownsampleFactor, AtlasCoord / CARD_TILE_SIZE, LumenCardScene.PhysicalAtlasSize.x / CARD_TILE_SIZE);
 	}
 
-	RWDirectLightingAtlas[AtlasCoord] = QuantizeForFloatRenderTarget(Irradiance * CachedLightingPreExposure, int3(AtlasCoord, CardPage.DirectLightingTemporalIndex));
+	float3 DirectLighting = Irradiance * CachedLightingPreExposure;
+
+	RWDirectLightingAtlas[AtlasCoord] = QuantizeForFloatRenderTarget(DirectLighting, int3(AtlasCoord, CardPage.DirectLightingTemporalIndex));
+
+	float3 IndirectLighting = Texture2DSampleLevel(IndirectLightingAtlas, GlobalBilinearClampedSampler, AtlasUV, 0).xyz;
+	float3 FinalLighting = CombineFinalLighting(SurfaceCacheData, DirectLighting, IndirectLighting);
+
+	RWFinalLightingAtlas[AtlasCoord] = QuantizeForFloatRenderTarget(FinalLighting, int3(AtlasCoord, CardPage.DirectLightingTemporalIndex));
 }

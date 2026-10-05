@@ -52,9 +52,9 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
 	SHADER_PARAMETER(uint32, NumPrimitiveGroups)
 	SHADER_PARAMETER(FVector2f, PhysicalAtlasSize)
 	SHADER_PARAMETER(FVector2f, InvPhysicalAtlasSize)
-	SHADER_PARAMETER(float, IndirectLightingAtlasDownsampleFactor)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, CardData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, CardPageData)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, CardPageUpdateData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, MeshCardsData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, HeightfieldData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, PrimitiveGroupData)
@@ -1024,6 +1024,8 @@ struct FLumenSceneFrameTemporaries
 	FRDGBufferSRV* PageTableBufferSRV = nullptr;
 	FRDGBufferSRV* CardPageBufferSRV = nullptr;
 	FRDGBufferUAV* CardPageBufferUAV = nullptr;
+	FRDGBufferSRVRef CardPageUpdateDataBufferSRV = nullptr;
+	FRDGBufferUAVRef CardPageUpdateDataBufferUAV = nullptr;
 
 	FRDGBufferUAV* CardPageLastUsedBufferUAV = nullptr;
 	FRDGBufferSRV* CardPageLastUsedBufferSRV = nullptr;
@@ -1157,6 +1159,10 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> CardPageBuffer;
 	FRDGAsyncScatterUploadBuffer CardPageUploadBuffer;
 
+	// Last update frame and temporal indices for direct lighting and radiosity
+	TRefCountPtr<FRDGPooledBuffer> CardPageUpdateDataBuffer;
+	FRDGAsyncScatterUploadBuffer CardPageUpdateDataUploadBuffer;
+
 	// Last frame index when this page was sampled from. Used to controlling page update rate
 	TRefCountPtr<FRDGPooledBuffer> CardPageLastUsedBuffer;
 	TRefCountPtr<FRDGPooledBuffer> CardPageHighResLastUsedBuffer;
@@ -1265,6 +1271,7 @@ public:
 	FLumenPageTableEntry& GetPageTableEntry(int32 PageTableIndex) { return PageTable[PageTableIndex]; }
 	void MapSurfaceCachePage(const FLumenSurfaceMipMap& MipMap, int32 PageTableIndex, FRHIGPUMask GPUMask);
 	int32 GetNumCardPages() const { return PageTable.Num(); }
+	int32 GetNumHiResPages() const { return UnlockedAllocationHeap.Num(); }
 	FIntPoint GetPhysicalAtlasSize() const { return PhysicalAtlasSize; }
 	FIntPoint GetRadiosityAtlasSize() const;
 	FIntPoint GetCardCaptureAtlasSizeInPages() const;

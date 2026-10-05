@@ -335,6 +335,8 @@ uint64 FLumenSceneData::GetGPUSizeBytes(bool bLogSizes) const
 		SceneInstanceIndexToMeshCardsIndexUploadBuffer.GetNumBytes() +
 		GetBufferGPUSizeBytes(CardPageBuffer, bLogSizes) +
 		CardPageUploadBuffer.GetNumBytes() +
+		GetBufferGPUSizeBytes(CardPageUpdateDataBuffer, bLogSizes) +
+		CardPageUpdateDataUploadBuffer.GetNumBytes() +
 		GetBufferGPUSizeBytes(CardPageLastUsedBuffer, bLogSizes) +
 		GetBufferGPUSizeBytes(CardPageHighResLastUsedBuffer, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(AlbedoAtlas, bLogSizes) +

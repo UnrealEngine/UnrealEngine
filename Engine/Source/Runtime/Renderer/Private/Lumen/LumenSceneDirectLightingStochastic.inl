@@ -371,7 +371,6 @@ class FLumenSceneShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenSceneDebugData)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWFinalLightingAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWDirectLightingAtlas)
-		SHADER_PARAMETER(FVector2f, IndirectLightingAtlasHalfTexelSize)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -469,7 +468,6 @@ class FLumenSceneDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, DiffuseLightingAndSecondMomentHistoryTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, NumFramesAccumulatedHistoryTexture)
 		SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
-		SHADER_PARAMETER(FVector2f, IndirectLightingAtlasHalfTexelSize)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWDiffuseLightingAndSecondMoment)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float>, RWNumFramesAccumulated)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileAllocator)
@@ -648,8 +646,6 @@ static void ComputeStochasticLighting(
 		PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		PassParameters->RWFinalLightingAtlas = GraphBuilder.CreateUAV(FrameTemporaries.FinalLightingAtlas);
 		PassParameters->RWDirectLightingAtlas = GraphBuilder.CreateUAV(FrameTemporaries.DirectLightingAtlas);
-		const FIntPoint IndirectLightingAtlasSize = LumenSceneData.GetRadiosityAtlasSize();
-		PassParameters->IndirectLightingAtlasHalfTexelSize = FVector2f(0.5f / IndirectLightingAtlasSize.X, 0.5f / IndirectLightingAtlasSize.Y);
 		PassParameters->TileAllocator = GraphBuilder.CreateSRV(CardTileUpdateContext.CardTileAllocator);
 		PassParameters->TileData = GraphBuilder.CreateSRV(CardTileUpdateContext.CardTiles);
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
@@ -991,7 +987,6 @@ static void ComputeStochasticLighting(
 					nullptr,
 					nullptr,
 					nullptr,
-					nullptr,
 					ComputePassFlags);
 			}
 		}
@@ -1014,8 +1009,6 @@ static void ComputeStochasticLighting(
 			PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			PassParameters->RWFinalLightingAtlas = GraphBuilder.CreateUAV(FrameTemporaries.FinalLightingAtlas);
 			PassParameters->RWDirectLightingAtlas = GraphBuilder.CreateUAV(ResolvedDirectLightingAtlas);
-			const FIntPoint IndirectLightingAtlasSize = LumenSceneData.GetRadiosityAtlasSize();
-			PassParameters->IndirectLightingAtlasHalfTexelSize = FVector2f(0.5f / IndirectLightingAtlasSize.X, 0.5f / IndirectLightingAtlasSize.Y);
 			PassParameters->TileAllocator = GraphBuilder.CreateSRV(CardTileUpdateContext.CardTileAllocator);
 			PassParameters->TileData = GraphBuilder.CreateSRV(CardTileUpdateContext.CardTiles);
 			PassParameters->LightSamples = LightSamples;
@@ -1065,8 +1058,6 @@ static void ComputeStochasticLighting(
 			PassParameters->TileAllocator = GraphBuilder.CreateSRV(CardTileUpdateContext.CardTileAllocator);
 			PassParameters->TileData = GraphBuilder.CreateSRV(CardTileUpdateContext.CardTiles);
 			
-			const FIntPoint IndirectLightingAtlasSize = LumenSceneData.GetRadiosityAtlasSize();
-			PassParameters->IndirectLightingAtlasHalfTexelSize = FVector2f(0.5f / IndirectLightingAtlasSize.X, 0.5f / IndirectLightingAtlasSize.Y);
 			PassParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
 			PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 			PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas;

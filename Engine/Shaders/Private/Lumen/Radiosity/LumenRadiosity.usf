@@ -15,7 +15,6 @@
 	#define THREADGROUP_SIZE 1
 #endif
 
-RWBuffer<uint> RWDispatchCardTilesIndirectArgs;
 RWBuffer<uint> RWDispatchRadiosityTilesIndirectArgs;
 uint HardwareRayTracingThreadGroupSize;
 
@@ -29,17 +28,6 @@ void SetHardwareRayTracingIndirectArgs(uint ArgIndex, uint NumThreads, uint Thre
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void LumenRadiosityIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	if (DispatchThreadId.x == 0)
-	{
-		uint NumCardTiles = CardTileAllocator[0];
-
-		// One thread per card tile
-		WriteDispatchIndirectArgs(RWDispatchCardTilesIndirectArgs, 0, DivideAndRoundUp64(NumCardTiles), 1, 1);
-
-		// One thread group per card tile
-		WriteDispatchIndirectArgs(RWDispatchCardTilesIndirectArgs, 1, NumCardTiles, 1, 1);
-	}
-
 	if (DispatchThreadId.x < NumViews)
 	{
 		// View offset
@@ -504,6 +492,7 @@ void SampleRadiositySH(
 #ifdef LumenRadiosityIntegrateCS
 
 RWTexture2D<float3> RWRadiosityAtlas;
+RWTexture2D<float3> RWFinalLightingAtlas;
 RWTexture2D<UNORM float> RWRadiosityNumFramesAccumulatedAtlas;
 
 groupshared float SharedNumFramesAccumulated;
@@ -588,7 +577,7 @@ void LumenRadiosityIntegrateCS(
 		float3 HistoryRadiosity = RWRadiosityAtlas[RadiosityTexel.AtlasCoord];
 		TexelRadiance = lerp(HistoryRadiosity, TexelRadiance, Alpha);
 
-		TexelRadiance = QuantizeForFloatRenderTarget(TexelRadiance, int3(RadiosityTexel.AtlasCoord, CardPage.IndirectLightingTemporalIndex + 2));
+		TexelRadiance = QuantizeForFloatRenderTarget(TexelRadiance, int3(RadiosityTexel.AtlasCoord, CardPage.IndirectLightingTemporalIndex));
 #endif
 
 		////////////////////////
@@ -607,6 +596,11 @@ void LumenRadiosityIntegrateCS(
 	}
 
 	RWRadiosityAtlas[RadiosityTexel.AtlasCoord] = TexelRadiance;
+
+	float3 DirectLighting = DirectLightingAtlas[RadiosityTexel.AtlasCoord].xyz;
+	float3 FinalLighting = CombineFinalLighting(RadiosityTexel.SurfaceCacheData, DirectLighting, TexelRadiance);
+
+	RWFinalLightingAtlas[RadiosityTexel.AtlasCoord] = QuantizeForFloatRenderTarget(FinalLighting, int3(RadiosityTexel.AtlasCoord, CardPage.IndirectLightingTemporalIndex));
 }
 
 #endif

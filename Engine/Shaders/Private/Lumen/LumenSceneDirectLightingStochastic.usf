@@ -687,7 +687,6 @@ SamplerState BilinearClampedSampler;
 RWTexture2D<float3> RWFinalLightingAtlas;
 RWTexture2D<float3> RWDirectLightingAtlas;
 
-float2 IndirectLightingAtlasHalfTexelSize;
 Texture2D DirectLightingAtlas;
 Texture2D IndirectLightingAtlas;
 Texture2D AlbedoAtlas;
@@ -695,16 +694,9 @@ Texture2D EmissiveAtlas;
 
 float3 GetFinalLighting(float2 AtlasUV, float3 DirectLighting, FLumenCardPageData CardPage)
 {
-	#if RADIOSITY_ATLAS_DOWNSAMPLE_FACTOR == 1
-	float2 IndirectLightingAtlasUV = AtlasUV;
-	#else
-	// When sampling from a downsampled Indirect Lighting atlas we need to appropriately clamp input UVs to prevent bilinear reading outside of the valid area
-	float2 IndirectLightingAtlasUV = clamp(AtlasUV, CardPage.PhysicalAtlasUVRect.xy + IndirectLightingAtlasHalfTexelSize, CardPage.PhysicalAtlasUVRect.zw - IndirectLightingAtlasHalfTexelSize);
-	#endif
-
 	const float3 Albedo = Texture2DSampleLevel(AlbedoAtlas, BilinearClampedSampler, AtlasUV, 0).xyz;
 	const float3 Emissive = Texture2DSampleLevel(EmissiveAtlas, BilinearClampedSampler, AtlasUV, 0).xyz;
-	const float3 IndirectLighting = Texture2DSampleLevel(IndirectLightingAtlas, BilinearClampedSampler, IndirectLightingAtlasUV, 0).xyz;
+	const float3 IndirectLighting = Texture2DSampleLevel(IndirectLightingAtlas, BilinearClampedSampler, AtlasUV, 0).xyz;
 
 	return CombineFinalLighting(Albedo, Emissive, DirectLighting, IndirectLighting);
 }

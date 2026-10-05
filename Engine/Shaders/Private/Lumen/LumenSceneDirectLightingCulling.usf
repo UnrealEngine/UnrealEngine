@@ -101,93 +101,8 @@ void SpliceCardPagesIntoTilesCS(
 
 StructuredBuffer<uint> CardTileAllocator;
 StructuredBuffer<uint> CardTiles;
-RWBuffer<uint> RWDispatchCardTilesIndirectArgs;
-
-#ifdef InitializeCardTileIndirectArgsCS
-
-[numthreads(THREADGROUP_SIZE, 1, 1)]
-void InitializeCardTileIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
-{
-	if (DispatchThreadId.x == 0)
-	{
-		uint NumCardTiles = CardTileAllocator[0];
-
-		// One thread per card tile
-		WriteDispatchIndirectArgs(RWDispatchCardTilesIndirectArgs, 0, DivideAndRoundUp64(NumCardTiles), 1, 1);
-
-		// One thread group per card tile
-		WriteDispatchIndirectArgs(RWDispatchCardTilesIndirectArgs, 1, NumCardTiles, 1, 1);
-	}
-}
-
-#endif
-
-#ifdef CalculateCardTileDepthRangesCS
-
-RWStructuredBuffer<uint> RWCardTileDepthRanges;
-
-groupshared uint SharedMinTileDepth;
-groupshared uint SharedMaxTileDepth;
-
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void CalculateCardTileDepthRangesCS(
-	uint GroupId : SV_GroupID,
-	uint2 GroupThreadId : SV_GroupThreadID)
-{
-	uint CardTileIndex = GroupId;
-
-	if (GroupThreadId.x == 0 && GroupThreadId.y == 0)
-	{
-		SharedMinTileDepth = 0xFFFFFFFF;
-		SharedMaxTileDepth = 0;
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	if (CardTileIndex < CardTileAllocator[0])
-	{
-		FCardTileData CardTile = UnpackCardTileData(CardTiles[CardTileIndex]);
-		FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
-
-		if (CardPage.CardIndex >= 0)
-		{
-			uint2 TexelInCardPageCoord = CardTile.TileCoord * CARD_TILE_SIZE + GroupThreadId.xy;
-			float2 AtlasUV = CardPage.PhysicalAtlasUVRect.xy + CardPage.PhysicalAtlasUVTexelScale * (TexelInCardPageCoord + 0.5f);
-			float Depth = Texture2DSampleLevel(LumenCardScene.DepthAtlas, GlobalPointClampedSampler, AtlasUV, 0).x;
-
-			if (IsSurfaceCacheDepthValid(Depth))
-			{
-				InterlockedMax(SharedMaxTileDepth, asuint(Depth));
-				InterlockedMin(SharedMinTileDepth, asuint(Depth));
-			}
-		}
-	}
-	
-	GroupMemoryBarrierWithGroupSync();
-
-	if (GroupThreadId.x == 0 && GroupThreadId.y == 0)
-	{
-		float MinTileDepth = SharedMinTileDepth == 0xFFFFFFFF ? 0.0f : asfloat(SharedMinTileDepth);
-		float MaxTileDepth = SharedMaxTileDepth == 0 ? 1.0f : asfloat(SharedMaxTileDepth);
-		RWCardTileDepthRanges[CardTileIndex] = f32tof16(MinTileDepth) | (f32tof16(MaxTileDepth) << 16);
-	}
-}
-
-#endif
 
 uint CullToCardTileDepthRange;
-StructuredBuffer<uint> CardTileDepthRanges;
-
-float2 GetCardTileDepthRange(uint CardTileIndex)
-{
-	if (CullToCardTileDepthRange)
-	{
-		uint Packed = CardTileDepthRanges[CardTileIndex];
-		return float2(f16tof32(Packed & 0xFFFF), f16tof32(Packed >> 16));
-	}
-	
-	return float2(0.0f, 1.0f);
-}
 
 bool DoesLightInfluenceSphereAffectCardPageUVRange(float4 InfluenceSphere, FLumenCardPageData CardPage, FLumenCardData Card, float2 UVMin, float2 UVMax, float2 CardTileDepthRange)
 {
@@ -366,6 +281,44 @@ float GetLightWeight(FLumenLight LumenLight, float3 TranslatedWorldPosition)
 
 groupshared uint SharedScratchMemory[THREADGROUP_SIZE];
 
+uint GetGroupMin(uint GroupThreadIndex, uint Value)
+{
+	uint WaveLaneCount = 1;
+
+#if WAVE_OP_WAVE_SIZE > 0
+	WaveLaneCount = WaveGetLaneCount();
+	Value = WaveActiveMin(Value);
+#endif
+
+	if (WaveLaneCount < THREADGROUP_SIZE)
+	{
+		GroupMemoryBarrierWithGroupSync();
+
+		uint WaveIndex = GroupThreadIndex / WaveLaneCount;
+
+		if (GroupThreadIndex % WaveLaneCount == 0)
+		{
+			SharedScratchMemory[WaveIndex] = Value;
+		}
+
+		for (uint Stride = THREADGROUP_SIZE / WaveLaneCount / 2; Stride >= 1; Stride /= 2)
+		{
+			GroupMemoryBarrierWithGroupSync();
+
+			if (GroupThreadIndex < Stride)
+			{
+				SharedScratchMemory[GroupThreadIndex] = min(SharedScratchMemory[GroupThreadIndex], SharedScratchMemory[GroupThreadIndex + Stride]);
+			}
+		}
+
+		GroupMemoryBarrierWithGroupSync();
+
+		Value = SharedScratchMemory[0];
+	}
+
+	return Value;
+}
+
 uint GetGroupMax(uint GroupThreadIndex, uint Value)
 {
 	uint WaveLaneCount = 1;
@@ -377,6 +330,8 @@ uint GetGroupMax(uint GroupThreadIndex, uint Value)
 
 	if (WaveLaneCount < THREADGROUP_SIZE)
 	{
+		GroupMemoryBarrierWithGroupSync();
+
 		uint WaveIndex = GroupThreadIndex / WaveLaneCount;
 
 		if (GroupThreadIndex % WaveLaneCount == 0)
@@ -439,19 +394,45 @@ void BuildLightTilesCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-#if ONE_GROUP_PER_TILE
 	uint CardTileIndex = GroupId.x;
-#else
-	// One thread per tile
-	uint CardTileIndex = DispatchThreadId.x;
-#endif
+
+	FCardTileData CardTile;
+	FLumenCardPageData CardPage;
+	float2 CardTileDepthRange = float2(0, 1);
+
+	if (CardTileIndex < CardTileAllocator[0])
+	{
+		CardTile = UnpackCardTileData(CardTiles[CardTileIndex]);
+		CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
+
+		if (CardPage.CardIndex >= 0 && CullToCardTileDepthRange)
+		{
+			CardTileDepthRange = float2(1, 0);
+
+			if (GroupThreadId.x < (CARD_TILE_SIZE / 2) * (CARD_TILE_SIZE / 2))
+			{
+				uint2 TexelInCardPageCoord = CardTile.TileCoord * CARD_TILE_SIZE + ZOrder2D(GroupThreadId.x, log2(CARD_TILE_SIZE / 2)) * 2;
+				float2 AtlasUV = CardPage.PhysicalAtlasUVRect.xy + CardPage.PhysicalAtlasUVTexelScale * (TexelInCardPageCoord + 1.0);
+				float4 Depth4 = LumenCardScene.DepthAtlas.GatherRed(GlobalPointClampedSampler, AtlasUV).wzxy;
+
+				for (uint SampleIndex = 0; SampleIndex < 4; ++SampleIndex)
+				{
+					float Depth = Depth4[SampleIndex];
+					CardTileDepthRange.x = min(CardTileDepthRange.x, IsSurfaceCacheDepthValid(Depth) ? Depth : 1.0);
+					CardTileDepthRange.y = max(CardTileDepthRange.y, IsSurfaceCacheDepthValid(Depth) ? Depth : 0.0);
+				}
+			}
+
+			CardTileDepthRange.x = asfloat(GetGroupMin(GroupThreadId.x, asuint(CardTileDepthRange.x)));
+			CardTileDepthRange.y = asfloat(GetGroupMax(GroupThreadId.x, asuint(CardTileDepthRange.y)));
+			CardTileDepthRange = CardTileDepthRange.x > CardTileDepthRange.y ? float2(0, 1) : CardTileDepthRange;
+		}
+	}
 
 	FLightSampleAccumulator LightSampleAccumulator = InitLightSampleAccumulator();
 
 	if (CardTileIndex < CardTileAllocator[0])
 	{
-		FCardTileData CardTile = UnpackCardTileData(CardTiles[CardTileIndex]);
-		FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
 		uint PackedOffsetNum = 0;
 
 		if (CardPage.CardIndex >= 0)
@@ -466,16 +447,10 @@ void BuildLightTilesCS(
 			UVMin.y = 1.0f - UVMax.y;
 			UVMax.y = 1.0f - SwapY;
 
-			float2 CardTileDepthRange = GetCardTileDepthRange(CardTileIndex);
-
 			uint ViewIndex = GetCardViewIndex(CardPage, Card, UVMin, UVMax, CardTileDepthRange, NumViews, true);
 
 			// Loop over lights to select N most important lights
-		#if ONE_GROUP_PER_TILE
 			for (uint LightIndex = GroupThreadId.x; LightIndex < NumLights; LightIndex += THREADGROUP_SIZE)
-		#else
-			for (uint LightIndex = 0; LightIndex < NumLights; ++LightIndex)
-		#endif
 			{
 				if (DoesLightInfluenceSphereAffectCardPageUVRange(LoadLumenLightInfluenceSphere(LightIndex), CardPage, Card, UVMin, UVMax, CardTileDepthRange))
 				{
@@ -499,7 +474,6 @@ void BuildLightTilesCS(
 				}
 			}
 
-		#if ONE_GROUP_PER_TILE
 			FLightSampleAccumulator MergedLightSampleAccumulator;
 			uint NumPackedLightSamples = 0;
 			uint PackedSampleIndex = 0;
@@ -524,34 +498,16 @@ void BuildLightTilesCS(
 			}
 
 			LightSampleAccumulator = MergedLightSampleAccumulator;
-		#else
-			uint NumPackedLightSamples = 0;
-			for (uint PackedSampleIndex = 0; PackedSampleIndex < MAX_LIGHT_SAMPLES; ++PackedSampleIndex)
-			{
-				if (LightSampleAccumulator.PackedSamples[PackedSampleIndex] > 0)
-				{
-					++NumPackedLightSamples;
-				}
-			}
-		#endif
 
 			uint LightTileOffset = 0;
-		#if ONE_GROUP_PER_TILE
 			if (NumPackedLightSamples > 0 && GroupThreadId.x == 0)
-		#else
-			if (NumPackedLightSamples > 0)
-		#endif
 			{
 				InterlockedAdd(RWLightTileAllocator[0], NumPackedLightSamples, LightTileOffset);
 			}
 
-		#if ONE_GROUP_PER_TILE
 			LightTileOffset = GroupReadThreadFirst(GroupThreadId.x, LightTileOffset);
 
 			for (uint LightSampleIndex = GroupThreadId.x; LightSampleIndex < NumPackedLightSamples; LightSampleIndex += THREADGROUP_SIZE)
-		#else
-			for (uint LightSampleIndex = 0; LightSampleIndex < NumPackedLightSamples; ++LightSampleIndex)
-		#endif
 			{
 				FLightSample LightSample = UnpackLightSample(LightSampleAccumulator.PackedSamples[LightSampleIndex]);
 
@@ -571,11 +527,7 @@ void BuildLightTilesCS(
 				InterlockedAdd(RWLightTileAllocatorPerLight[SlotIndex * NumViews + ViewIndex], 1);
 			}
 
-		#if ONE_GROUP_PER_TILE
 			if (NumPackedLightSamples > 0 && GroupThreadId.x == 0)
-		#else
-			if (NumPackedLightSamples > 0)
-		#endif
 			{
 				uint CardLightTilesOffset;
 				InterlockedAdd(RWLightTileAllocatorForPerCardTileDispatch[0], NumPackedLightSamples, CardLightTilesOffset);
@@ -583,9 +535,7 @@ void BuildLightTilesCS(
 			}
 		}
 
-	#if ONE_GROUP_PER_TILE
 		if (GroupThreadId.x == 0)
-	#endif
 		{
 			RWLightTileOffsetNumPerCardTile[CardTileIndex] = PackedOffsetNum;
 		}

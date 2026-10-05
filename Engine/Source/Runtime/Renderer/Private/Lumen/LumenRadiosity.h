@@ -25,6 +25,5 @@ namespace LumenRadiosity
 
 	bool IsEnabled(const FSceneViewFamily& ViewFamily);
 	void InitFrameTemporaries(FRDGBuilder& GraphBuilder, const FLumenSceneData& LumenSceneData, const FSceneViewFamily& ViewFamily, const TArray<FViewInfo>& Views, LumenRadiosity::FFrameTemporaries& RadiosityFrameTemporaries);
-	uint32 GetAtlasDownsampleFactor();
 	void ClearSurfaceCacheAtlas(FRDGBuilder& GraphBuilder, const FLumenSceneFrameTemporaries& FrameTemporaries, const FGlobalShaderMap* GlobalShaderMap);
 };

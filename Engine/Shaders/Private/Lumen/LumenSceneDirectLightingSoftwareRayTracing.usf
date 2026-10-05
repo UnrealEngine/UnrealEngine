@@ -236,21 +236,3 @@ void LumenSceneDirectLightingTraceDistanceFieldShadowsCS(
 	}
 }
 #endif
-
-RWBuffer<uint> RWShadowTraceIndirectArgs;
-StructuredBuffer<uint> ShadowTraceAllocator;
-
-[numthreads(THREADGROUP_SIZE, 1, 1)]
-void InitShadowTraceIndirectArgsCS(
-	uint3 GroupId : SV_GroupID,
-	uint3 DispatchThreadId : SV_DispatchThreadID,
-	uint3 GroupThreadId : SV_GroupThreadID)
-{
-	if (all(DispatchThreadId.xyz == 0))
-	{
-		uint NumShadowTraces = ShadowTraceAllocator[0];
-
-		// One thread per card tile
-		WriteDispatchIndirectArgs(RWShadowTraceIndirectArgs, 0, DivideAndRoundUp64(NumShadowTraces), 1, 1);
-	}
-}

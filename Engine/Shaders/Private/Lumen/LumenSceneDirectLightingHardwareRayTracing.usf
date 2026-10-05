@@ -31,20 +31,15 @@
 #include "../DeferredLightingCommon.ush"
 #include "LumenSceneDirectLighting.ush"
 
-Buffer<uint> DispatchLightTilesIndirectArgs;
+StructuredBuffer<uint> ShadowTraceAllocator;
 RWBuffer<uint> RWHardwareRayTracingIndirectArgs;
 uint2 OutputThreadGroupSize;
-uint bStochastic;
 
 #ifdef LumenDirectLightingHardwareRayTracingIndirectArgsCS
 [numthreads(1, 1, 1)]
 void LumenDirectLightingHardwareRayTracingIndirectArgsCS()
 {
-	uint GroupOf64Traces = DispatchLightTilesIndirectArgs[0];
-	if (bStochastic)
-	{
-		GroupOf64Traces = DivideAndRoundUp64(GroupOf64Traces);
-	}
+	uint GroupOf64Traces = DivideAndRoundUp64(ShadowTraceAllocator[0]);
 
 	WriteDispatchIndirectArgs(RWHardwareRayTracingIndirectArgs, 0,
 		(CARD_TILE_SIZE * CARD_TILE_SIZE + OutputThreadGroupSize.x - 1) / OutputThreadGroupSize.x,
@@ -94,7 +89,6 @@ bool IsRayOccluded(FRayTracedLightingResult RayResult)
 	return RayResult.bIsHit || !RayResult.bIsCompleted;
 }
 
-StructuredBuffer<uint> ShadowTraceAllocator;
 StructuredBuffer<uint> ShadowTraces;
 
 // Only used by the stochastic lighting
