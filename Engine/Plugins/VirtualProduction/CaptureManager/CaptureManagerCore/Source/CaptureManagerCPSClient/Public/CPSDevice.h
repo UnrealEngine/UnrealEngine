@@ -8,6 +8,7 @@
 
 #include "Async/EventSourceUtils.h"
 #include "Misc/Optional.h"
+#include "Interfaces/IPv4/IPv4Address.h"
 
 #include "Async/CaptureTimerManager.h"
 
@@ -69,11 +70,12 @@ private:
 
 public:
 
-	UE_API static TSharedPtr<FCPSDevice> MakeCPSDevice(FString InDeviceIpAddress, uint16 InDevicePort);
+	UE_API static TSharedPtr<FCPSDevice> MakeCPSDevice(FString InDeviceIpAddress, uint16 InDevicePort, TOptional<FIPv4Address> InLocalAddress = NullOpt);
 
 	UE_API FCPSDevice(FPrivateToken,
 			   FString InDeviceIpAddress,
-			   uint16 InDevicePort);
+			   uint16 InDevicePort,
+			   TOptional<FIPv4Address> InLocalAddress = NullOpt);
 
 	UE_API virtual ~FCPSDevice() override;
 
@@ -137,6 +139,7 @@ private:
 
 	FString DeviceIpAddress;
 	uint16 DeviceControlPort;
+	const TOptional<FIPv4Address> LocalAddress;
 
 	std::atomic_bool bIsConnected;
 

@@ -11,6 +11,7 @@ public class CaptureManagerCPSClient : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
+			"Networking",
 			"CaptureUtils",
 			"CaptureProtocolStack",
 		});

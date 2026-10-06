@@ -6,6 +6,9 @@
 #include "Control/Messages/ControlUpdate.h"
 
 #include "HAL/FileManager.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/TransactionObjectEvent.h"
+#include "UObject/UnrealType.h"
 
 #include "LiveLinkHub/ILiveLinkRecordingSession.h"
 
@@ -19,8 +22,98 @@
 #include "RtspMediaSource.h"
 
 #include "Network/NetworkMisc.h"
+#include "Interfaces/IPv4/IPv4Address.h"
+#include "IPAddress.h"
+#include "SocketSubsystem.h"
+
+#define LOCTEXT_NAMESPACE "LiveLinkFaceDevice"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkFaceDevice, Log, All);
+
+#if WITH_EDITOR
+void ULiveLinkFaceDeviceSettings::PostTransacted(const FTransactionObjectEvent& InTransactionEvent)
+{
+	Super::PostTransacted(InTransactionEvent);
+
+	// Finalized and snapshot events are already covered by normal details-panel notifications.
+	if (InTransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		for (FName PropertyName : InTransactionEvent.GetChangedProperties())
+		{
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkFaceDeviceSettings, bBindLocalAddress) ||
+				PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkFaceDeviceSettings, LocalAddress))
+			{
+				if (ULiveLinkFaceDevice* FaceDevice = GetTypedOuter<ULiveLinkFaceDevice>())
+				{
+					FaceDevice->OnSettingChanged(FPropertyChangedEvent(GetClass()->FindPropertyByName(PropertyName)));
+				}
+				// The device validates both restored values together, so one notification is sufficient.
+				break;
+			}
+		}
+	}
+}
+#endif
+
+bool ULiveLinkFaceDevice::ValidateLocalAddress(TOptional<FIPv4Address>& OutLocalAddress)
+{
+	OutLocalAddress.Reset();
+	LocalAddressError = FText::GetEmpty();
+	ON_SCOPE_EXIT
+	{
+		LocalAddressValidated.Broadcast();
+	};
+
+	const ULiveLinkFaceDeviceSettings* DeviceSettings = GetSettings();
+	// Automatic selection ignores the retained manual value and requires no adapter lookup.
+	if (!DeviceSettings->bBindLocalAddress)
+	{
+		return true;
+	}
+
+	const FString& LocalAddress = DeviceSettings->LocalAddress;
+	if (TOptional<FText> Error = UE::CaptureManager::ValidateIPv4Address(LocalAddress); Error.IsSet())
+	{
+		LocalAddressError = Error.GetValue();
+		return false;
+	}
+
+	FIPv4Address ParsedAddress;
+	if (!FIPv4Address::Parse(LocalAddress, ParsedAddress))
+	{
+		LocalAddressError = LOCTEXT("InvalidLocalAddress", "Failed to parse the address.");
+		return false;
+	}
+	if (ParsedAddress == FIPv4Address::Any || ParsedAddress.A == 127)
+	{
+		LocalAddressError = LOCTEXT("DisallowedLocalAddress", "The address cannot be wildcard (0.0.0.0) or loopback (127.0.0.0/8).");
+		return false;
+	}
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	TArray<TSharedPtr<FInternetAddr>> AdapterAddresses;
+	if (!SocketSubsystem || !SocketSubsystem->GetLocalAdapterAddresses(AdapterAddresses))
+	{
+		LocalAddressError = LOCTEXT("LocalAddressEnumerationFailed", "Unable to enumerate local adapter addresses.");
+		return false;
+	}
+	for (const TSharedPtr<FInternetAddr>& AdapterAddress : AdapterAddresses)
+	{
+		if (AdapterAddress.IsValid() && AdapterAddress->GetProtocolType() == FNetworkProtocolTypes::IPv4)
+		{
+			uint32 AddressValue = 0;
+			AdapterAddress->GetIp(AddressValue);
+			if (AddressValue == ParsedAddress.Value)
+			{
+				OutLocalAddress = ParsedAddress;
+				return true;
+			}
+		}
+	}
+
+	LocalAddressError = LOCTEXT("LocalAddressUnavailable", "The selected address is not assigned to a local adapter.");
+	return false;
+}
 
 const ULiveLinkFaceDeviceSettings* ULiveLinkFaceDevice::GetSettings() const
 {
@@ -85,6 +178,13 @@ void ULiveLinkFaceDevice::OnDeviceRemoved()
 
 void ULiveLinkFaceDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
+	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkFaceDeviceSettings, bBindLocalAddress) ||
+		InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkFaceDeviceSettings, LocalAddress))
+	{
+		TOptional<FIPv4Address> LocalAddress;
+		ValidateLocalAddress(LocalAddress);
+	}
+
 	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkDeviceSettings, DisplayName))
 	{
 		SetMediaSourceName(GetDisplayName().ToString());
@@ -280,6 +380,14 @@ bool ULiveLinkFaceDevice::Connect_Implementation()
 
 	using namespace UE::CaptureManager;
 
+	TOptional<FIPv4Address> LocalAddress;
+	if (!ValidateLocalAddress(LocalAddress))
+	{
+		UE_LOGF(LogLiveLinkFaceDevice, Error, "Local Address validation failed for '%ls': %ls",
+			*DeviceSettings->LocalAddress, *LocalAddressError.ToString());
+		return false;
+	}
+
 	TOptional<FString> IpAddressOpt = UE::CaptureManager::ResolveHostname(DeviceSettings->IpAddress.IpAddressString);
 	if (!IpAddressOpt.IsSet())
 	{
@@ -288,7 +396,7 @@ bool ULiveLinkFaceDevice::Connect_Implementation()
 
 	const FString IpAddress = IpAddressOpt.GetValue();
 
-	Device = FCPSDevice::MakeCPSDevice(IpAddress, static_cast<uint16>(DeviceSettings->Port));
+	Device = FCPSDevice::MakeCPSDevice(IpAddress, static_cast<uint16>(DeviceSettings->Port), LocalAddress);
 	
 	Device->SubscribeToEvent(FConnectionStateChangedEvent::Name, FCaptureEventHandler(
 		FCaptureEventHandler::Type::CreateUObject(this, &ULiveLinkFaceDevice::HandleConnectionChanged),
@@ -642,3 +750,4 @@ void ULiveLinkFaceDevice::RemoveDownloadedTakeData(const UE::CaptureManager::FTa
 	IFileManager::Get().DeleteDirectory(**DownloadedTake, false, true);
 }
 
+#undef LOCTEXT_NAMESPACE

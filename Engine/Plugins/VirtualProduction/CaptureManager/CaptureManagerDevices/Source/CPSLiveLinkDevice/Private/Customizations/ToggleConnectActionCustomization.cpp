@@ -136,7 +136,14 @@ bool FToggleConnectActionCustomization::IsConnectButtonEnabled() const
 		return false;
 	}
 
-	if (CastChecked<ULiveLinkFaceDevice>(Device)->GetSettings()->IpAddress.IpAddressString.IsEmpty())
+	// Invalid settings must not prevent disconnecting an established connection.
+	if (Status == ELiveLinkDeviceConnectionStatus::Connected)
+	{
+		return true;
+	}
+
+	const ULiveLinkFaceDevice* FaceDevice = CastChecked<ULiveLinkFaceDevice>(Device);
+	if (FaceDevice->GetSettings()->IpAddress.IpAddressString.IsEmpty() || !FaceDevice->GetLocalAddressError().IsEmpty())
 	{
 		return false;
 	}

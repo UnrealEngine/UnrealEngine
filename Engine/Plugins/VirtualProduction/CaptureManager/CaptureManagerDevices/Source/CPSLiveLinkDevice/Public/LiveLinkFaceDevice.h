@@ -21,6 +21,8 @@
 #include "LiveLinkFaceDevice.generated.h"
 
 class URtspMediaSource;
+class FTransactionObjectEvent;
+struct FIPv4Address;
 
 
 UCLASS(BlueprintType)
@@ -35,11 +37,29 @@ public:
 		DisplayName = TEXT("Live Link Face");
 	}
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face", DisplayName = "Ip Address/Hostname")
+#if WITH_EDITOR
+	/**
+	 * Forwards undo/redo changes to bBindLocalAddress or LocalAddress to the owning device's OnSettingChanged().
+	 * Normal details edits reach that handler through OnFinishedChangingProperties, but undo/redo does not.
+	 * Revalidating the restored settings keeps the local-address error and Connect enablement in sync.
+	 * Other properties and transaction events retain their existing notification behavior.
+	 */
+	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
+#endif
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face", DisplayName = "IP Address/Hostname")
 	FDeviceIpAddress IpAddress;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Live Link Face")
 	int32 Port = 14785;
+
+	/** Bind TCP sockets to the selected local address before connecting. When disabled, sockets are not explicitly bound and the operating system chooses the local address. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Live Link Face", meta = (DisplayName = "Bind Local Address"))
+	bool bBindLocalAddress = false;
+
+	/** The local source address to bind TCP sockets to when Bind Local Address is enabled. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Live Link Face", meta = (EditCondition = "bBindLocalAddress"))
+	FString LocalAddress;
 
 	UPROPERTY(VisibleAnywhere, Category = "Live Link Face")
 	FToggleConnectAction ConnectAction;
@@ -57,6 +77,9 @@ class CPSLIVELINKDEVICE_API ULiveLinkFaceDevice : public UBaseIngestLiveLinkDevi
 public:
 	UFUNCTION(BlueprintCallable, Category = "LiveLinkFaceDeviceSettings")
 	const ULiveLinkFaceDeviceSettings* GetSettings() const;
+
+	const FText& GetLocalAddressError() const { return LocalAddressError; }
+	FSimpleMulticastDelegate& OnLocalAddressValidated() { return LocalAddressValidated; }
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
@@ -118,6 +141,11 @@ private:
 	void RemoveDownloadedTakeData(const UE::CaptureManager::FTakeId InTakeId);
 
 	TSharedPtr<UE::CaptureManager::FCPSDevice> Device;
+
+	/** Validates the local address from settings against the current adapters and updates the reported error. */
+	bool ValidateLocalAddress(TOptional<FIPv4Address>& OutLocalAddress);
+	FText LocalAddressError;
+	FSimpleMulticastDelegate LocalAddressValidated;
 
 	mutable FCriticalSection DownloadedTakesMutex;
 	TMap<UE::CaptureManager::FTakeId, FString> DownloadedTakes;

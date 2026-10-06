@@ -81,13 +81,13 @@ TOptional<FText> ValidateIPv4Address(const FString& InIpAddress)
 {
 	if (InIpAddress.IsEmpty())
 	{
-		return LOCTEXT("IpAddress_Empty", "Ip Address (v4) must not be empty");
+		return LOCTEXT("IpAddress_Empty", "IP address (v4) must not be empty");
 	}
 
 	constexpr uint16 IPv4AddressMaxSize = 15;
 	if (InIpAddress.Len() > IPv4AddressMaxSize)
 	{
-		return LOCTEXT("IpAddress_InvalidSize", "Ip Address (v4) contains too many characters");
+		return LOCTEXT("IpAddress_InvalidSize", "IP address (v4) contains too many characters");
 	}
 
 	// Inspect the full FString before splitting, including any embedded NULs that
@@ -96,7 +96,7 @@ TOptional<FText> ValidateIPv4Address(const FString& InIpAddress)
 	{
 		if ((Character < TEXT('0') || Character > TEXT('9')) && Character != TEXT('.'))
 		{
-			return LOCTEXT("IpAddress_InvalidCharacters", "Ip Address (v4) must contain only ASCII decimal digits and dots");
+			return LOCTEXT("IpAddress_InvalidCharacters", "IP address (v4) must contain only ASCII decimal digits and dots");
 		}
 	}
 
@@ -105,7 +105,7 @@ TOptional<FText> ValidateIPv4Address(const FString& InIpAddress)
 
 	if (Components.Num() != 4)
 	{
-		return LOCTEXT("IpAddress_InvalidFormat", "Ip Address (v4) must contain exactly four dot-separated octets");
+		return LOCTEXT("IpAddress_InvalidFormat", "IP address (v4) must contain exactly four dot-separated octets");
 	}
 
 	const TRange<int32> IpRange = TRange<int32>::Inclusive(0, 255);
@@ -114,13 +114,13 @@ TOptional<FText> ValidateIPv4Address(const FString& InIpAddress)
 	{
 		if (Component.Len() < 1 || Component.Len() > 3)
 		{
-			return LOCTEXT("IpAddress_InvalidOctetSize", "Each Ip Address (v4) octet must contain 1-3 ASCII decimal digits");
+			return LOCTEXT("IpAddress_InvalidOctetSize", "Each IP address (v4) octet must contain 1-3 ASCII decimal digits");
 		}
 
 		const int32 ComponentNum = FCString::Atoi(*Component);
 		if (!IpRange.Contains(ComponentNum))
 		{
-			return LOCTEXT("IpAddress_Numeric_NumbersInRange", "Ip Address (v4) must only contain numbers in range [0-255]");
+			return LOCTEXT("IpAddress_Numeric_NumbersInRange", "IP address (v4) must only contain numbers in range [0-255]");
 		}
 	}
 
@@ -227,7 +227,7 @@ TOptional<FString> ResolveHostname(const FString& InHostname)
 		
 			const FString ResolvedIpAddress = Addr->ToString(false); // false = no port suffix
 
-			UE_LOGF(LogNetworkMisc, Verbose, "Resolved Ip Address: %ls", *ResolvedIpAddress);
+			UE_LOGF(LogNetworkMisc, Verbose, "Resolved IP Address: %ls", *ResolvedIpAddress);
 
 			if (Index == 0)
 			{

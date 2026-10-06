@@ -9,6 +9,18 @@
 #include "Engine/Engine.h"
 
 #include "PropertyHandle.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "Interfaces/IPv4/IPv4Address.h"
+#include "IPAddress.h"
+#include "IPropertyUtilities.h"
+#include "Network/NetworkMisc.h"
+#include "SocketSubsystem.h"
+#include "Widgets/Input/SComboBox.h"
+#include "Widgets/Notifications/SPopUpErrorText.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "DeviceSettingsCustomization"
 
@@ -157,12 +169,149 @@ void FDeviceSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 
 		InDetailBuilder.AddPropertyToCategory(DisplayNameProperty);
 		InDetailBuilder.AddPropertyToCategory(IpAddressProperty);
-		InDetailBuilder.AddPropertyToCategory(PortProperty);
 		InDetailBuilder.AddPropertyToCategory(ConnectActionProperty);
+
+		// Advanced connection controls follow the Connect action in the existing category.
+		InDetailBuilder.AddPropertyToCategory(PortProperty);
+		BindLocalAddressProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkFaceDeviceSettings, bBindLocalAddress));
+		InDetailBuilder.AddPropertyToCategory(BindLocalAddressProperty);
+		LocalAddressProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkFaceDeviceSettings, LocalAddress));
+		InDetailBuilder.HideProperty(LocalAddressProperty);
+		RefreshLocalAddressOptions();
+
+		const FText LocalAddressLabel = LOCTEXT("LocalAddress", "Local Address");
+		const FText LocalAddressTooltip = LocalAddressProperty->GetToolTipText();
+		FString LocalAddress;
+		LocalAddressProperty->GetValue(LocalAddress);
+		IDetailCategoryBuilder& LocalAddressCategory = InDetailBuilder.EditCategory(LocalAddressProperty->GetDefaultCategoryName());
+		LocalAddressCategory.AddCustomRow(LocalAddressLabel, /*bForAdvanced=*/true)
+			.NameContent()
+			[
+				LocalAddressProperty->CreatePropertyNameWidget(LocalAddressLabel, LocalAddressTooltip)
+			]
+			.ValueContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				[
+					SNew(SComboBox<TSharedPtr<FString>>)
+					.OptionsSource(&LocalAddressOptions)
+					.InitiallySelectedItem(FindLocalAddressOption(LocalAddress))
+					.ToolTipText(LocalAddressTooltip)
+					.IsEnabled_Lambda([this]
+					{
+						bool bBindLocalAddress = false;
+						return BindLocalAddressProperty->GetValue(bBindLocalAddress) == FPropertyAccess::Success &&
+							bBindLocalAddress && LocalAddressProperty->IsEditable();
+					})
+					.OnGenerateWidget_Lambda([](TSharedPtr<FString> InOption)
+					{
+						return SNew(STextBlock)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+							.Text(FText::FromString(*InOption));
+					})
+					.OnSelectionChanged_Lambda([this](TSharedPtr<FString> InOption, ESelectInfo::Type InSelectInfo)
+					{
+						if (InOption.IsValid() && InSelectInfo != ESelectInfo::Direct)
+						{
+							LocalAddressProperty->SetValue(*InOption);
+						}
+					})
+					[
+						SNew(STextBlock)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.Text(this, &FDeviceSettingsCustomization::GetLocalAddressText)
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(3, 0)
+				[
+					SAssignNew(LocalAddressErrorWidget, SPopupErrorText)
+				]
+			];
 
 		CategoryBuilder.SetSortOrder(1000);
 		DisplayNameCategory.SetSortOrder(1001);
+
+		if (ULiveLinkFaceDevice* FaceDevice = Cast<ULiveLinkFaceDevice>(GetDevice()))
+		{
+			FaceDevice->OnLocalAddressValidated().AddSPLambda(this, [this, &LocalAddressCategory]
+			{
+				UpdateLocalAddressError(LocalAddressCategory);
+			});
+		}
+		// Present an existing connection/edit error, without validating on panel creation.
+		UpdateLocalAddressError(LocalAddressCategory);
 	}
+}
+
+void FDeviceSettingsCustomization::UpdateLocalAddressError(IDetailCategoryBuilder& InCategoryBuilder)
+{
+	const ULiveLinkFaceDevice* FaceDevice = Cast<ULiveLinkFaceDevice>(GetDevice());
+	const FText Error = FaceDevice ? FaceDevice->GetLocalAddressError() : FText::GetEmpty();
+	LocalAddressErrorWidget->SetError(Error);
+	LocalAddressErrorWidget->SetVisibility(Error.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible);
+	if (!Error.IsEmpty())
+	{
+		InCategoryBuilder.SetShowAdvanced(true);
+		InCategoryBuilder.GetParentLayout().GetPropertyUtilities()->RequestRefresh();
+	}
+}
+
+void FDeviceSettingsCustomization::RefreshLocalAddressOptions()
+{
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	TArray<TSharedPtr<FInternetAddr>> AdapterAddresses;
+	if (!SocketSubsystem || !SocketSubsystem->GetLocalAdapterAddresses(AdapterAddresses))
+	{
+		AdapterAddresses.Reset();
+	}
+
+	LocalAddressOptions.Reset();
+	TArray<uint32> AddressValues;
+	for (const TSharedPtr<FInternetAddr>& AdapterAddress : AdapterAddresses)
+	{
+		if (AdapterAddress.IsValid() && AdapterAddress->GetProtocolType() == FNetworkProtocolTypes::IPv4)
+		{
+			uint32 AddressValue = 0;
+			AdapterAddress->GetIp(AddressValue);
+			const FIPv4Address Address(AddressValue);
+			if (Address != FIPv4Address::Any && Address.A != 127)
+			{
+				AddressValues.AddUnique(AddressValue);
+			}
+		}
+	}
+	AddressValues.Sort();
+	for (uint32 AddressValue : AddressValues)
+	{
+		LocalAddressOptions.Add(MakeShared<FString>(FIPv4Address(AddressValue).ToString()));
+	}
+}
+
+TSharedPtr<FString> FDeviceSettingsCustomization::FindLocalAddressOption(const FString& InLocalAddress) const
+{
+	FIPv4Address Address;
+	if (ValidateIPv4Address(InLocalAddress).IsSet() || !FIPv4Address::Parse(InLocalAddress, Address))
+	{
+		return nullptr;
+	}
+	const FString CanonicalAddress = Address.ToString();
+	const TSharedPtr<FString>* Option = LocalAddressOptions.FindByPredicate([&CanonicalAddress](const TSharedPtr<FString>& InOption)
+	{
+		return *InOption == CanonicalAddress;
+	});
+	return Option ? *Option : nullptr;
+}
+
+FText FDeviceSettingsCustomization::GetLocalAddressText() const
+{
+	FString LocalAddress;
+	LocalAddressProperty->GetValue(LocalAddress);
+	return FText::FromString(LocalAddress);
 }
 
 ULiveLinkDevice* FDeviceSettingsCustomization::GetDevice()

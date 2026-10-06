@@ -13,7 +13,7 @@ struct CPSLIVELINKDEVICE_API FDeviceIpAddress
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = DeviceAddress, DisplayName = "Ip Address / Hostname")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = DeviceAddress, DisplayName = "IP Address / Hostname")
 	FString IpAddressString;
 };
 

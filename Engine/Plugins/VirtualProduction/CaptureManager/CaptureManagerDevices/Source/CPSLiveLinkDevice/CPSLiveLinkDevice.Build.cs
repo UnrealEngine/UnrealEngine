@@ -21,6 +21,7 @@ public class CPSLiveLinkDevice : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Engine",
+			"InputCore",
 			"Json",
 			"CaptureManagerMediaRW",
 			"DataIngestCore",
@@ -41,6 +42,8 @@ public class CPSLiveLinkDevice : ModuleRules
 			"UnrealEd",
 			"LiveLinkFaceDiscovery",
 			"LiveLinkFaceSourceEditor",
+			"Networking",
+			"PropertyEditor",
 			"Sockets"
 		});
 

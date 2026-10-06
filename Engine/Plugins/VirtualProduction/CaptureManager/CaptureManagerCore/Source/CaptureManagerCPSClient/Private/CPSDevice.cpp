@@ -52,9 +52,9 @@ FCPSStateEvent::FCPSStateEvent(FGetStateResponse InGetStateResponse)
 
 FCPSStateEvent::~FCPSStateEvent() = default;
 
-TSharedPtr<FCPSDevice> FCPSDevice::MakeCPSDevice(FString InDeviceIpAddress, uint16 InDevicePort)
+TSharedPtr<FCPSDevice> FCPSDevice::MakeCPSDevice(FString InDeviceIpAddress, uint16 InDevicePort, TOptional<FIPv4Address> InLocalAddress)
 {
-	TSharedPtr<FCPSDevice> CPSDevice = MakeShared<FCPSDevice>(FPrivateToken(), MoveTemp(InDeviceIpAddress), InDevicePort);
+	TSharedPtr<FCPSDevice> CPSDevice = MakeShared<FCPSDevice>(FPrivateToken(), MoveTemp(InDeviceIpAddress), InDevicePort, InLocalAddress);
 	CPSDevice->InitializeDelegates();
 
 	return CPSDevice;
@@ -62,10 +62,12 @@ TSharedPtr<FCPSDevice> FCPSDevice::MakeCPSDevice(FString InDeviceIpAddress, uint
 
 FCPSDevice::FCPSDevice(FCPSDevice::FPrivateToken,
 					   FString InDeviceIpAddress,
-					   uint16 InDevicePort)
+					   uint16 InDevicePort,
+					   TOptional<FIPv4Address> InLocalAddress)
 	: TimerManager(GetTimerManager())
 	, DeviceIpAddress(MoveTemp(InDeviceIpAddress))
 	, DeviceControlPort(InDevicePort)
+	, LocalAddress(InLocalAddress)
 	, bIsConnected(false)
 {
 	RegisterEvent(FConnectionStateChangedEvent::Name); // Connection changed
@@ -389,7 +391,7 @@ void FCPSDevice::ConnectControlClient(FEmpty)
 		}
 	};
 
-	if (ControlMessenger.Start(DeviceIpAddress, DeviceControlPort).HasError())
+	if (ControlMessenger.Start(DeviceIpAddress, DeviceControlPort, LocalAddress).HasError())
 	{
 		UE_LOGF(LogCPSProtocolDevice, Verbose, "Failed to connect to %ls:%d", *DeviceIpAddress, DeviceControlPort);
 		return;
@@ -403,7 +405,7 @@ void FCPSDevice::ConnectControlClient(FEmpty)
 	CHECK_LOG_RETURN(GetServerInformationResult.HasError(), "Failed to fetch the Control server information");
 	FGetServerInformationResponse GetServerInformationResponse = GetServerInformationResult.StealValue();
 
-	ExportClient = MakeUnique<FExportClient>(DeviceIpAddress, GetServerInformationResponse.GetExportPort());
+	ExportClient = MakeUnique<FExportClient>(DeviceIpAddress, GetServerInformationResponse.GetExportPort(), LocalAddress);
 
 	TProtocolResult<FGetStateResponse> GetStateResult = ControlMessenger.SendRequest(FGetStateRequest());
 	CHECK_LOG_RETURN(GetStateResult.HasError(), "Failed to fetch the current state of the Control server");

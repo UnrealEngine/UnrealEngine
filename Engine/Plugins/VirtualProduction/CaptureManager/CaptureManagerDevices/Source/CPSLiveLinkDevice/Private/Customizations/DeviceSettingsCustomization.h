@@ -9,9 +9,10 @@
 #include "LiveLinkFaceDiscovery.h"
 #include "SLiveLinkFaceDiscoveryPanel.h"
 
-class ULiveLinkFaceDeviceSettings;
 class ULiveLinkDevice;
 class IPropertyHandle;
+class IDetailCategoryBuilder;
+class SPopupErrorText;
 
 namespace UE::CaptureManager
 {
@@ -31,6 +32,10 @@ public:
 private:
 
 	ULiveLinkDevice* GetDevice();
+	void RefreshLocalAddressOptions();
+	TSharedPtr<FString> FindLocalAddressOption(const FString& InLocalAddress) const;
+	FText GetLocalAddressText() const;
+	void UpdateLocalAddressError(IDetailCategoryBuilder& InCategoryBuilder);
 
 	TSharedPtr<SLiveLinkFaceDiscoveryPanel> DiscoveryPanel;
 	TSharedRef<FLiveLinkFaceDiscovery> LiveLinkFaceDiscovery;
@@ -39,6 +44,10 @@ private:
 
 	TSharedPtr<IPropertyHandle> PortProperty;
 	TSharedPtr<IPropertyHandle> IpStringProperty;
+	TSharedPtr<IPropertyHandle> BindLocalAddressProperty;
+	TSharedPtr<IPropertyHandle> LocalAddressProperty;
+	TArray<TSharedPtr<FString>> LocalAddressOptions;
+	TSharedPtr<SPopupErrorText> LocalAddressErrorWidget;
 
 	FGuid DeviceGuid;
 };
