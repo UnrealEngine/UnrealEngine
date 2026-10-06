@@ -313,8 +313,14 @@ void HashSoundWaveLoadingBehaviorDependenciesForCook(FCbFieldViewIterator Args, 
 		return;
 	}
 
-	TSet<FAssetData> ClassDependenciesFromAssetRegistryQuery;
 	FSoundWaveLoadingBehaviorUtil* Util = static_cast<FSoundWaveLoadingBehaviorUtil*>(FSoundWaveLoadingBehaviorUtil::Get());
+	if (!Util)
+	{
+		Context.LogError(TEXT("SoundWave loading behavior util is unavailable; cannot hash sound class dependencies."));
+		return;
+	}
+
+	TSet<FAssetData> ClassDependenciesFromAssetRegistryQuery;
 	Util->CollectAllRelevantSoundClassAssetData(Context.GetPackageName(), ClassDependenciesFromAssetRegistryQuery);
 
 	TArray<FName> SortedClassDependencies;
@@ -340,33 +346,37 @@ void RecordSoundWaveLoadingBehaviorDependenciesForCook(UE::Cook::FCookEventConte
 	// This is due to how we determine the sound wave loading behavior and associated chunk sizes
 	// Anything that impacts the result of FindOwningLoadingBehavior needs to be encapsulated so that the cooker can
 	// determine whether the results might be different from when the base cook was made
-	FCbWriter Writer;
-	Writer << HashSoundWaveLoadingBehaviorDependenciesForCookArgsVersion;
 
-	// 1. We depend on the set of USoundClass objects which are dependencies of any USoundCue that depends on our USoundWave
-	// Those classes are identified via a series of asset registry queries encapsulated in CollectAllRelevantSoundClassAssetData
-	// HashSoundWaveLoadingBehaviorDependenciesForCook is used to package up that query and make it deterministic for the cooker
-	// dependency checking
-	
-	CookContext.AddLoadBuildDependency(
-		UE::Cook::FCookDependency::Function(
-			UE_COOK_DEPENDENCY_FUNCTION_CALL(HashSoundWaveLoadingBehaviorDependenciesForCook), Writer.Save()));
-
-	FSoundWaveLoadingBehaviorUtil* Util = static_cast<FSoundWaveLoadingBehaviorUtil*>(FSoundWaveLoadingBehaviorUtil::Get());
-
-	// 2. For each class in 1, we have an additional dependency on a its inheritance hierarchy as identified by 
-	// GetChainOfClassesForLoadingBehaviorInheritance 
-	TSet<FAssetData> ClassDependenciesFromAssetRegistryQuery;
-	Util->CollectAllRelevantSoundClassAssetData(SoundWave->GetPackage()->GetFName(), ClassDependenciesFromAssetRegistryQuery);
-
-	for (const FAssetData& DependencyFromRegistry : ClassDependenciesFromAssetRegistryQuery)
+	// The util is null when owner loading behavior is disabled or the save is not part of a cook commandlet
+	// (e.g. UCookFunctionLibrary::CookAsset); no owner loading behavior was resolved, so there is nothing to record.
+	if (FSoundWaveLoadingBehaviorUtil* Util = static_cast<FSoundWaveLoadingBehaviorUtil*>(FSoundWaveLoadingBehaviorUtil::Get()))
 	{
-		TArray<FName> SoundCueHierarchyDependencies;
-		Util->GetChainOfClassesForLoadingBehaviorInheritance(DependencyFromRegistry.PackageName, SoundCueHierarchyDependencies);
+		FCbWriter Writer;
+		Writer << HashSoundWaveLoadingBehaviorDependenciesForCookArgsVersion;
 
-		for (FName SoundCue : SoundCueHierarchyDependencies)
+		// 1. We depend on the set of USoundClass objects which are dependencies of any USoundCue that depends on our USoundWave
+		// Those classes are identified via a series of asset registry queries encapsulated in CollectAllRelevantSoundClassAssetData
+		// HashSoundWaveLoadingBehaviorDependenciesForCook is used to package up that query and make it deterministic for the cooker
+		// dependency checking
+
+		CookContext.AddLoadBuildDependency(
+			UE::Cook::FCookDependency::Function(
+				UE_COOK_DEPENDENCY_FUNCTION_CALL(HashSoundWaveLoadingBehaviorDependenciesForCook), Writer.Save()));
+
+		// 2. For each class in 1, we have an additional dependency on a its inheritance hierarchy as identified by
+		// GetChainOfClassesForLoadingBehaviorInheritance
+		TSet<FAssetData> ClassDependenciesFromAssetRegistryQuery;
+		Util->CollectAllRelevantSoundClassAssetData(SoundWave->GetPackage()->GetFName(), ClassDependenciesFromAssetRegistryQuery);
+
+		for (const FAssetData& DependencyFromRegistry : ClassDependenciesFromAssetRegistryQuery)
 		{
-			CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(SoundCue));
+			TArray<FName> SoundCueHierarchyDependencies;
+			Util->GetChainOfClassesForLoadingBehaviorInheritance(DependencyFromRegistry.PackageName, SoundCueHierarchyDependencies);
+
+			for (FName SoundCue : SoundCueHierarchyDependencies)
+			{
+				CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(SoundCue));
+			}
 		}
 	}
 
