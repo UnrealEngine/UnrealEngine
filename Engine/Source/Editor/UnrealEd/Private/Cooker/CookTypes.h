@@ -146,6 +146,7 @@ namespace UE::Cook
 		CookFilter,
 		NotYetReadyForRequest,
 		GeneratedPackageNeedsRequestUpdate,
+		AssetManagerRejectedBeforeLoad,
 		Count,
 		BitCount = FPlatformMath::ConstExprCeilLogTwo(Count),
 	};

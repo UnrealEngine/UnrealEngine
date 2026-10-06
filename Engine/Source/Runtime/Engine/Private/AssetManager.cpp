@@ -5055,6 +5055,12 @@ bool UAssetManager::ShouldCookForPlatform(const UPackage* Package, const ITarget
 	return true;
 }
 
+bool UAssetManager::ShouldCookForPlatformBeforeLoad(FName PackageName, uint32 PackageFlags,
+	const ITargetPlatform* TargetPlatform) const
+{
+	return true;
+}
+
 EPrimaryAssetCookRule UAssetManager::GetPackageCookRule(FName PackageName) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAssetManager::GetPackageCookRule);

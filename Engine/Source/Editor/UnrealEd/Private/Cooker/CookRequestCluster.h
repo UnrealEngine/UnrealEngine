@@ -111,6 +111,12 @@ public:
 	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, const FPackageData& PackageData,
 		UCookOnTheFlyServer& COTFS, ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable);
 
+	/**
+	 * Returns UAssetManager::ShouldCookForPlatformBeforeLoad for the package's AssetRegistry package flags. Returns
+	 * true for packages without AssetRegistry data. Callers must not pass generated packages.
+	 */
+	static bool ShouldCookForPlatformBeforeLoad(FName PackageName, const ITargetPlatform* TargetPlatform);
+
 private:
 	struct FGraphSearch;
 
@@ -443,6 +449,11 @@ private:
 			TMap<FName, FScratchPlatformDependencyBits> PlatformDependencyMap;
 			TSet<FName> HardDependenciesSet;
 			TSet<FName> SkippedPackages;
+			/**
+			 * AssetRegistry SoftGameDependencies removed by the startup SoftObjectPath exclusions. Also removed from
+			 * the RuntimeDependencies replayed from the oplog, except at TargetPlatform reachability.
+			 */
+			TSet<FName> ExcludedSoftGameDependencies;
 			TArray<FVertexData*> UnreadyTransitiveBuildVertices;
 			FName PackageName;
 			int32 LocalNumFetchPlatforms = 0;

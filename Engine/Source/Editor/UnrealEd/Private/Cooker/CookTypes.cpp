@@ -91,6 +91,7 @@ const TCHAR* LexToString(ESuppressCookReason Reason)
 	case ESuppressCookReason::CookFilter: return TEXT("CookFilter");
 	case ESuppressCookReason::NotYetReadyForRequest: return TEXT("NotYetReadyForRequest");
 	case ESuppressCookReason::GeneratedPackageNeedsRequestUpdate: return TEXT("GeneratedPackageNeedsRequestUpdate");
+	case ESuppressCookReason::AssetManagerRejectedBeforeLoad: return TEXT("AssetManagerRejectedBeforeLoad");
 	default: return TEXT("Invalid");
 	}
 }

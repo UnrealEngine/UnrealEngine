@@ -7,6 +7,7 @@
 #include "Algo/Sort.h"
 #include "Algo/TopologicalSort.h"
 #include "Algo/Unique.h"
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
@@ -1931,6 +1932,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::Initialize(FVertexData
 	PlatformDependencyMap.Reset();
 	HardDependenciesSet.Reset();
 	SkippedPackages.Reset();
+	ExcludedSoftGameDependencies.Reset();
 	UnreadyTransitiveBuildVertices.Reset();
 
 	LocalNumFetchPlatforms = Cluster.GetNumFetchPlatforms();
@@ -2301,7 +2303,12 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDeclaredDepen
 		{
 			SoftGameDependencies.RemoveAll([this](FName SoftDependency)
 				{
-					return SkippedPackages.Contains(SoftDependency);
+					if (SkippedPackages.Contains(SoftDependency))
+					{
+						ExcludedSoftGameDependencies.Add(SoftDependency);
+						return true;
+					}
+					return false;
 				});
 		}
 
@@ -2634,6 +2641,28 @@ FRequestCluster::FGraphSearch::FExploreEdgesContext::TryProcessOplogDependencies
 			{
 				TArray<FName, TInlineAllocator<16>> RuntimeContentDependencies;
 				PlatformAttachments.Artifacts.GetRuntimeContentDependencies(RuntimeContentDependencies);
+				// Outside TargetPlatform reachability the stored list includes the AssetRegistry Game dependencies,
+				// which bypass the startup SoftObjectPath exclusions that CalculateDeclaredDependenciesPlatformAgnostic
+				// applies. Remove the entries those exclusions removed from SoftGameDependencies. At TargetPlatform
+				// reachability the stored list holds only SavePackage dependencies, which the full cook follows
+				// unfiltered.
+				if (!ExcludedSoftGameDependencies.IsEmpty()
+					&& Cluster.COTFS.RequiredReachability != ERequiredReachability::TargetPlatform)
+				{
+					const bool bLogDrops = PlatformIndex == FirstSessionPlatformIndex;
+					RuntimeContentDependencies.RemoveAll([this, bLogDrops](FName DependencyName)
+						{
+							if (!ExcludedSoftGameDependencies.Contains(DependencyName))
+							{
+								return false;
+							}
+							UE_CLOGF(bLogDrops, LogCook, Verbose,
+								"Incremental: not replaying stored runtime dependency %ls -> %ls "
+								"(excluded startup SoftObjectPath)",
+								*WriteToString<256>(PackageName), *WriteToString<256>(DependencyName));
+							return true;
+						});
+				}
 				AddPlatformDependencyRange(RuntimeContentDependencies, PlatformIndex, EInstigator::SoftDependency);
 			}
 		}
@@ -3472,6 +3501,15 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 		}
 	}
 
+	if (!PackageData.IsGenerated() && !ShouldCookForPlatformBeforeLoad(PackageName, Platform))
+	{
+		// Explorable so that the package's AssetRegistry dependencies are still cooked.
+		OutReason = ESuppressCookReason::AssetManagerRejectedBeforeLoad;
+		bOutCookable = false;
+		bOutExplorable = true;
+		return;
+	}
+
 	// The package is ordinarily cookable and explorable. In some cases we filter out for testing
 	// packages that are ordinarily cookable; set bOutCookable to false if so.
 	bOutExplorable = true;
@@ -3535,6 +3573,29 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 
 	OutReason = ESuppressCookReason::NotSuppressed;
 	bOutCookable = true;
+}
+
+bool FRequestCluster::ShouldCookForPlatformBeforeLoad(FName PackageName, const ITargetPlatform* TargetPlatform)
+{
+	const UAssetManager* AssetManager = UAssetManager::GetIfInitialized();
+	if (!AssetManager)
+	{
+		return true;
+	}
+
+	TArray<FAssetData> Assets;
+	IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, Assets, true /* bIncludeOnlyOnDiskAssets */,
+		false /* bSkipARFilteredAssets */);
+	if (Assets.IsEmpty())
+	{
+		return true;
+	}
+	uint32 PackageFlags = 0;
+	for (const FAssetData& Asset : Assets)
+	{
+		PackageFlags |= Asset.PackageFlags;
+	}
+	return AssetManager->ShouldCookForPlatformBeforeLoad(PackageName, PackageFlags, TargetPlatform);
 }
 
 TConstArrayView<FName> FRequestCluster::GetLocalizationReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS)

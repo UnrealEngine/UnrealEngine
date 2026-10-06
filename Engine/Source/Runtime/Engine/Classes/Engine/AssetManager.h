@@ -864,6 +864,16 @@ public:
 	/** Returns whether or not a specific UPackage should be cooked for the provied TargetPlatform */
 	ENGINE_API virtual bool ShouldCookForPlatform(const UPackage* Package, const ITargetPlatform* TargetPlatform);
 
+	/**
+	 * Returns false if the package should not be cooked for the platform and that can be decided without loading
+	 * it, so the cooker can skip the load. Returns true when the package is allowed or when deciding needs the
+	 * loaded package; ShouldCookForPlatform still runs at save time for those. Every package rejected here must also
+	 * be rejected by ShouldCookForPlatform. Must be deterministic and safe to call from any thread.
+	 * @param PackageFlags The package's EPackageFlags as recorded in the AssetRegistry (FAssetData::PackageFlags).
+	 */
+	ENGINE_API virtual bool ShouldCookForPlatformBeforeLoad(FName PackageName, uint32 PackageFlags,
+		const ITargetPlatform* TargetPlatform) const;
+
 	/** Returns cook rule for a package name using Management rules, games should override this to take into account their individual workflows */
 	ENGINE_API virtual EPrimaryAssetCookRule GetPackageCookRule(FName PackageName) const;
 
