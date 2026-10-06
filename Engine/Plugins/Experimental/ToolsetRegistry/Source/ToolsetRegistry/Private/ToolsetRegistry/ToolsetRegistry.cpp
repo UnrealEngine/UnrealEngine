@@ -280,6 +280,7 @@ namespace UE::ToolsetRegistry
 				FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass);
 				if (ToolsetHandlers.Find(ToolsetName))
 				{
+					UE_LOGF(LogToolsetRegistry, Display, "Unregistering Toolset %ls because its class is unloading", *ToolsetName);
 					ToolsetHandlers.Remove(ToolsetName);
 					RemovedToolsetNames.Add(MoveTemp(ToolsetName));
 				}
