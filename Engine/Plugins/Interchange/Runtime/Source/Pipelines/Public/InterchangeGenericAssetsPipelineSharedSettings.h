@@ -94,10 +94,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes")
 	bool bImportLods = true;
 
-	/** If enabled, meshes are baked with the scene instance hierarchy transform. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes")
+	/**
+	 * If enabled, meshes are baked with the scene instance hierarchy transform.
+	 * Forced off and read-only when the pipeline stack imports the scene as a prefab, since the prefab entities already carry the hierarchy transforms.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (editcondition = "!bIsBakeMeshesForcedOff", HideEditConditionToggle))
 	bool bBakeMeshes = true;
-	
+
+	/**
+	 * Set by another pipeline of the stack (see UInterchangePipelineBase::AdjustOtherPipelinesSettings) when it requires bBakeMeshes to be off.
+	 * Transient so it is recomputed for every import and never persisted in the settings or the asset import data.
+	 */
+	UPROPERTY(Transient)
+	bool bIsBakeMeshesForcedOff = false;
+
 	/** If enabled, the inverse node rotation pivot will be apply to the mesh vertices. The pivot from the DCC will then be the origin of the mesh.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (editcondition = "!bBakeMeshes"))
 	bool bBakePivotMeshes = false;

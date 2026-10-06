@@ -208,6 +208,25 @@ namespace UE::Private
 				return (StackInfo.StackName == StackName);
 			}) != nullptr;
 	}
+
+	/** Lets each pipeline apply its constraints on the other pipelines of the stack, so the dialog shows the values that will be imported. */
+	void AdjustOtherPipelinesSettings(const TArray<TSharedPtr<FInterchangePipelineItemType>>& PipelineItems)
+	{
+		TArray<UInterchangePipelineBase*> StackPipelines;
+		StackPipelines.Reserve(PipelineItems.Num());
+		for (const TSharedPtr<FInterchangePipelineItemType>& PipelineItem : PipelineItems)
+		{
+			if (PipelineItem.IsValid() && PipelineItem->Pipeline)
+			{
+				StackPipelines.Add(PipelineItem->Pipeline);
+			}
+		}
+
+		for (UInterchangePipelineBase* Pipeline : StackPipelines)
+		{
+			Pipeline->AdjustOtherPipelinesSettings(StackPipelines);
+		}
+	}
 }
 
 SInterchangePipelineConfigurationDialog::SInterchangePipelineConfigurationDialog()
@@ -247,6 +266,8 @@ FString SInterchangePipelineConfigurationDialog::GetPipelineDisplayName(const UI
 
 void SInterchangePipelineConfigurationDialog::SetEditPipeline(FInterchangePipelineItemType* PipelineItemToEdit)
 {
+	UE::Private::AdjustOtherPipelinesSettings(PipelineListViewItems);
+
 	TArray<UObject*> ObjectsToEdit;
 	ObjectsToEdit.Add(!PipelineItemToEdit ? nullptr : PipelineItemToEdit->Pipeline);
 
@@ -1536,6 +1557,9 @@ void SInterchangePipelineConfigurationDialog::UpdateStack(const FName& NewStackN
 			}
 		}
 	}
+	//The pipelines are not selected below when the settings are hidden, so SetEditPipeline does not run
+	UE::Private::AdjustOtherPipelinesSettings(PipelineListViewItems);
+
 	//Select the first pipeline
 	if (PipelineListViewItems.Num() > 0)
 	{

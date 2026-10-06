@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
@@ -383,6 +384,17 @@ public:
 	 */
 	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams);
 	UE_API virtual void AdjustSettingsFromCache();
+
+	/**
+	 * Called with every pipeline of the stack, before the import dialog displays them and again right before the pipelines execute.
+	 * Override it when this pipeline's settings constrain the settings of other pipelines in the same stack.
+	 * The function must be idempotent, since it is called many times while the user edits the stack.
+	 *
+	 * #interchange_todo find a way to make different pipelines share logic between their settings, this is a stopgap.
+	 */
+	virtual void AdjustOtherPipelinesSettings(TConstArrayView<UInterchangePipelineBase*> StackPipelines)
+	{
+	}
 
 	/** Transfer the source pipeline adjust settings to this pipeline. */
 	UE_API void TransferAdjustSettings(const UInterchangePipelineBase* SourcePipeline);
