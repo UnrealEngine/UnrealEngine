@@ -1559,6 +1559,11 @@ namespace
 	}
 }
 
+bool UE::MovieGraph::Private::CheckGraphIsWritableForScript(const UMovieGraphConfig* InGraph, const ANSICHAR* InFunctionName)
+{
+	return !InGraph || !GMovieGraphEditorBridge || CheckGraphIsWritable(*GMovieGraphEditorBridge, InGraph, InFunctionName);
+}
+
 FMovieGraphCommentBox UMovieGraphConfig::AddCommentBox(const FMovieGraphCommentBox& InCommentBox)
 {
 	IMovieGraphEditorBridge* EditorBridge = GetEditorBridgeForScript(__FUNCTION__);

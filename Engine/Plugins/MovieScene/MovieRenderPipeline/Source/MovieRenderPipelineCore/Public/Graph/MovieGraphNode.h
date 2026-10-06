@@ -380,9 +380,9 @@ public:
 	int32 GetNodePosY() const { return NodePosY; }
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetNodePosX(const int32 InNodePosX) { NodePosX = InNodePosX; }
+	MOVIERENDERPIPELINECORE_API void SetNodePosX(const int32 InNodePosX);
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetNodePosY(const int32 InNodePosY) { NodePosY = InNodePosY; }
+	MOVIERENDERPIPELINECORE_API void SetNodePosY(const int32 InNodePosY);
 
 	/** Gets the node's title color, as visible in the graph. */
 	MOVIERENDERPIPELINECORE_API virtual FLinearColor GetNodeTitleColor() const;
@@ -393,17 +393,33 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	FString GetNodeComment() const { return NodeComment; }
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetNodeComment(const FString& InNodeComment) { NodeComment = InNodeComment; }
+	MOVIERENDERPIPELINECORE_API void SetNodeComment(const FString& InNodeComment);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	bool IsCommentBubblePinned() const { return bIsCommentBubblePinned; }
+	/** Any non-zero value pins the comment bubble. From script, prefer SetCommentBubblePinned(), which takes a bool. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetIsCommentBubblePinned(const uint8 bIsPinned) { bIsCommentBubblePinned = bIsPinned; }
+	MOVIERENDERPIPELINECORE_API void SetIsCommentBubblePinned(const uint8 bIsPinned);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	bool IsCommentBubbleVisible() const { return bIsCommentBubbleVisible; }
+	/** Any non-zero value shows the comment bubble. From script, prefer SetCommentBubbleVisible(), which takes a bool. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetIsCommentBubbleVisible(uint8 bIsVisible) { bIsCommentBubbleVisible = bIsVisible; }
+	MOVIERENDERPIPELINECORE_API void SetIsCommentBubbleVisible(uint8 bIsVisible);
+
+	/**
+	 * Sets whether the node's comment bubble stays shown, even when zoomed out. Raises a script error, and changes nothing, if the graph's asset
+	 * is in a folder that can't be written to. Unlike this function, SetIsCommentBubblePinned() doesn't check the folder.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API void SetCommentBubblePinned(const bool bInIsPinned);
+
+	/**
+	 * Sets whether the node's comment bubble is shown. Raises a script error, and changes nothing, if the graph's asset is in a folder that
+	 * can't be written to. Unlike this function, SetIsCommentBubbleVisible() doesn't check the folder.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API void SetCommentBubbleVisible(const bool bInIsVisible);
 
 	/**
 	 * Gets the properties on this node that should be hidden by the base UMovieGraphNode customization. The FName in the pair is the property
@@ -423,6 +439,11 @@ public:
 
 public:
 	FOnMovieGraphNodeChanged OnNodeChangedDelegate;
+
+#if WITH_EDITOR
+	/** Broadcast when the node's position, comment, comment bubble state, or disabled state changes. */
+	FOnMovieGraphNodeChanged OnNodePresentationChangedDelegate;
+#endif
 
 	/**
 	 * Tags that can be used to identify this node within a pre/post render script. Tags can be unique in order to identify this specific node,

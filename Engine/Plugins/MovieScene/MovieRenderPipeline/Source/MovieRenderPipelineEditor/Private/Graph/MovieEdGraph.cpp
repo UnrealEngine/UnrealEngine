@@ -177,6 +177,11 @@ void UMoviePipelineEdGraph::InitFromRuntimeGraph(UMovieGraphConfig* InGraph)
 	// the editor nodes together to match the Runtime Layout.
 	for (const TPair<UMovieGraphNode*, UMoviePipelineEdGraphNodeBase*>& Pair : NodeLookup)
 	{
+		// Existing editor nodes may have been saved before scripted changes to their runtime node were synced to them. Syncing without
+		// dirtying the package keeps opening the graph from prompting a save.
+		constexpr bool bMarkDirty = false;
+		Pair.Value->SyncPresentationFromRuntimeNode(bMarkDirty);
+
 		constexpr bool bCreateInboundLinks = false;
 		constexpr bool bCreateOutboundLinks = true;
 		CreateLinks(Pair.Value, bCreateInboundLinks, bCreateOutboundLinks, NodeLookup);

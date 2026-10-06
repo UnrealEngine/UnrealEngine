@@ -35,4 +35,13 @@ public:
 	virtual bool IsGraphWritable(const UMovieGraphConfig* InGraph) const = 0;
 };
 
+namespace UE::MovieGraph::Private
+{
+	/**
+	 * Determines if a script may modify InGraph, raising a script error on behalf of InFunctionName if it can't. True for a null graph, or if
+	 * the editor bridge isn't registered, since folder permissions only exist in the editor.
+	 */
+	bool CheckGraphIsWritableForScript(const UMovieGraphConfig* InGraph, const ANSICHAR* InFunctionName);
+}
+
 #endif // WITH_EDITOR
