@@ -198,7 +198,7 @@ UNiagaraDataInterfaceSimCacheReader::UNiagaraDataInterfaceSimCacheReader(FObject
 {
 	using namespace NDISimCacheReaderLocal;
 
-	SimCacheBinding.Parameter.SetType(FNiagaraTypeDefinition::GetSimCacheClassDef());
+	SimCacheBinding.Parameter.SetType(FNiagaraTypeDefinition(UNiagaraSimCache::StaticClass()));
 
 	Proxy.Reset(new FNDIProxy());
 }
