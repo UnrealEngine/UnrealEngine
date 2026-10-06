@@ -1126,15 +1126,10 @@ void FGenericPlatformMisc::SetUTF8Output()
 	// assume that UTF-8 is possible by default anyway
 }
 
-void FGenericPlatformMisc::LocalPrint( const TCHAR* Str )
+void FGenericPlatformMisc::LocalPrint(const TCHAR* Str)
 {
-#if PLATFORM_TCHAR_IS_CHAR16
-	printf("%s", TCHAR_TO_UTF8(Str));
-#elif PLATFORM_USE_LS_SPEC_FOR_WIDECHAR
-	printf("%ls", Str);
-#else
-	wprintf(TEXT("%s"), Str);
-#endif
+	const auto Utf8Str = StrCast<UTF8CHAR, 512>(Str, FCString::Strlen(Str));
+	printf("%.*s", Utf8Str.Length(), (const char*)Utf8Str.Get());
 }
 
 bool FGenericPlatformMisc::HasSeparateChannelForDebugOutput()

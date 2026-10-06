@@ -77,7 +77,6 @@ typedef FWindowsPlatformTypes FPlatformTypes;
 	#define PLATFORM_ALWAYS_HAS_FMA3						0
 #endif
 
-#define PLATFORM_USE_LS_SPEC_FOR_WIDECHAR					0
 //#define PLATFORM_USE_SYSTEM_VSWPRINTF						1
 #define PLATFORM_HAS_BSD_TIME								0
 #define PLATFORM_USE_PTHREADS								0

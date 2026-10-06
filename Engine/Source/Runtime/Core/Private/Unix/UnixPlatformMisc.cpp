@@ -310,8 +310,8 @@ void FUnixPlatformMisc::SetEnvironmentVar(const TCHAR* InVariableName, const TCH
 
 void FUnixPlatformMisc::LowLevelOutputDebugString(const TCHAR *Message)
 {
-	static_assert(PLATFORM_USE_LS_SPEC_FOR_WIDECHAR, "Check printf format");
-	fprintf(stderr, "%s", TCHAR_TO_UTF8(Message));	// there's no good way to implement that really
+	const auto Utf8Message = StrCast<UTF8CHAR>(Message, FCString::Strlen(Message));
+	fprintf(stderr, "%.*s", Utf8Message.Length(), (const char*)Utf8Message.Get());	// there's no good way to implement that really
 }
 
 extern volatile sig_atomic_t GEnteredSignalHandler;

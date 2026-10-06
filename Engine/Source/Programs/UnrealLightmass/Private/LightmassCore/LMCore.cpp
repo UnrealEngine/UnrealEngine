@@ -74,11 +74,8 @@ void FLightmassLog::Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, co
 	}
 
 	// also print it to the screen and debugger output
-#if PLATFORM_USE_LS_SPEC_FOR_WIDECHAR
-	printf("%s\n", TCHAR_TO_UTF8(V));
-#else
-	wprintf(TEXT("%s\n"), V);
-#endif
+	const auto Utf8V = StrCast<UTF8CHAR>(V, FCString::Strlen(V));
+	printf("%.*s\n", Utf8V.Length(), (const char*)Utf8V.Get());
 	fflush( stdout );
 
 	// FUnixPlatformMisc::LowLevelOutputDebugString does a "fprintf(stderr..."

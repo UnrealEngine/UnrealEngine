@@ -24,30 +24,11 @@
 namespace UE::Logging::Private
 {
 
-#if PLATFORM_WINDOWS || PLATFORM_TCHAR_IS_UTF8CHAR || PLATFORM_TCHAR_IS_CHAR16
-using StdOutCharType = UTF8CHAR;
-#else
-using StdOutCharType = WIDECHAR;
-#endif
-
 static void WriteLineToStdOut(FUtf8StringBuilderBase& Line)
 {
 	fwrite(Line.GetData(), 1, Line.Len(), stdout);
 	fflush(stdout);
 }
-
-#if PLATFORM_WINDOWS || !(PLATFORM_TCHAR_IS_UTF8CHAR || PLATFORM_TCHAR_IS_CHAR16)
-static void WriteLineToStdOut(FWideStringBuilderBase& Line)
-{
-#if PLATFORM_USE_LS_SPEC_FOR_WIDECHAR
-	// printf prints wchar_t strings just fine with %ls, while mixing printf()/wprintf() is not recommended (see https://stackoverflow.com/questions/8681623/printf-and-wprintf-in-single-c-code)
-	printf("%ls", *Line);
-#else
-	wprintf(TEXT("%s"), *Line);
-#endif
-	fflush(stdout);
-}
-#endif
 
 #if PLATFORM_WINDOWS
 static void WriteLineToConsole(FWideStringBuilderBase& Line)
@@ -235,13 +216,13 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeAsText(const TCHAR* V, ELogV
 #if PLATFORM_WINDOWS
 	if (bIsConsoleOutput)
 	{
-		TStringBuilderWithBuffer<WIDECHAR, 512> Line;
+		TWideStringBuilder<512> Line;
 		WriteLineToConsole(FormatLine(Line));
 		return;
 	}
 #endif
 
-	TStringBuilderWithBuffer<StdOutCharType, 512> Line;
+	TUtf8StringBuilder<512> Line;
 	WriteLineToStdOut(FormatLine(Line));
 }
 
@@ -341,12 +322,12 @@ FORCENOINLINE void FOutputDeviceStdOutput::WriteAsJson(const FCbWriter& Writer)
 #if PLATFORM_WINDOWS
 	if (bIsConsoleOutput)
 	{
-		TStringBuilderWithBuffer<WIDECHAR, 512> Line;
+		TWideStringBuilder<512> Line;
 		WriteLineToConsole(FormatLine(Object, Line));
 		return;
 	}
 #endif
 
-	TStringBuilderWithBuffer<StdOutCharType, 512> Line;
+	TUtf8StringBuilder<512> Line;
 	WriteLineToStdOut(FormatLine(Object, Line));
 }
