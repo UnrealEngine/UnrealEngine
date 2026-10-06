@@ -1078,6 +1078,44 @@ TEST_CASE("UPackage.AsyncLoading")
 		});
 	}
 
+	SECTION("Cached successful async load after GC")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker Scope(Name);
+		const FPackagePath Path = FPackagePath::FromPackageNameUnchecked(*Name);
+
+		REQUIRE(LoadPackage(nullptr, *Name, LOAD_None) != nullptr);
+
+		// A full flush can return before deferred loader cleanup; pump until all loader work completes.
+		REQUIRE(ProcessAsyncLoadingUntilComplete([] { return false; }, 0.0) == EAsyncPackageState::Complete);
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		REQUIRE(FindObject<UPackage>(nullptr, *Name) == nullptr);
+		REQUIRE(IPlatformFile::GetPlatformPhysical().DeleteFile(*Scope.PackagePath));
+
+		int32 Attempts = 0;
+		AutoRTFM::Testing::Commit([&]
+		{
+			// Count outside rollback; allow the test harness retry and async flush retry.
+			// A stale-success loop aborts here, and Commit asserts on abort.
+			if (AutoRTFM::Open([&] { return ++Attempts > 4; }))
+			{
+				AutoRTFM::AbortTransaction();
+				return;
+			}
+
+			bool bCompleted = false;
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage* Package, EAsyncLoadingResult::Type Result)
+			{
+				REQUIRE(Package == nullptr);
+				REQUIRE(Result == EAsyncLoadingResult::FailedMissing);
+				bCompleted = true;
+			});
+			FlushAsyncLoading(LoadPackageAsync(Path, NAME_None, CompletionDelegate));
+			REQUIRE(bCompleted);
+		});
+	}
+
 	SECTION("Packaged Load Fails First Time")
 	{
 		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));

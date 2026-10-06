@@ -757,6 +757,7 @@ private:
 					}
 
 					Payload->LoadedPackages.Add(Package);
+					Payload->Result = Type;
 				}
 				else
 				{
