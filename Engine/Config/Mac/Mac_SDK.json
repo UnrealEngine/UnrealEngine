@@ -1,12 +1,12 @@
 {
 	"ParentSDKFile": "../Apple/Apple_SDK.json",
 
-	"EditorDeploymentTarget": "14.00",
-	"EditorBuildTarget": "14.00",
+	"EditorDeploymentTarget": "15.00",
+	"EditorBuildTarget": "15.00",
 
-	"DeploymentTarget": "14.00",
-	"BuildTarget": "14.00",
+	"DeploymentTarget": "15.00",
+	"BuildTarget": "15.00",
 
-	"//": "macOS Sonoma 14.0 (Released Sept 26, 2023)",
-	"MinSoftwareVersion": "14.00"
+	"//": "macOS Sequoia 15.0 (Released Sept 16, 2024)",
+	"MinSoftwareVersion": "15.00"
 }

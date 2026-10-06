@@ -16,10 +16,16 @@ static void LockRuntimeDispatch(os_unfair_lock_t lock, os_unfair_lock_flags_t fl
 	// os_unfair_lock_lock_with_flags is available on: 
 	//   iOS 18.0+, iPadOS 18.0+, Mac Catalyst 18.0+, macOS 15.0+, tvOS 18.0+, visionOS 2.0+, watchOS 11.0+
 	//
-	// It is a weak import, so will be nullptr on older OS's. Hence, we can do a
-	// runtime dispatch on the first lock call.
+	// Older OS's lack it, so dispatch at runtime on the first lock call.
 	//
-	LockWithFlags = os_unfair_lock_lock_with_flags ? os_unfair_lock_lock_with_flags : &LockFallback;
+	if (__builtin_available(macOS 15.0, iOS 18.0, tvOS 18.0, watchOS 11.0, visionOS 2.0, *))
+	{
+		LockWithFlags = os_unfair_lock_lock_with_flags;
+	}
+	else
+	{
+		LockWithFlags = &LockFallback;
+	}
 	LockWithFlags(lock, flags);
 }
 
