@@ -1173,6 +1173,37 @@ FRDGBufferRef FRDGBuilder::RegisterExternalBuffer(
 
 void FRDGBuilder::AddPassDependency(FRDGPass* Producer, FRDGPass* Consumer)
 {
+	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateAddPassDependency(Producer, Consumer));
+
+	if (AsyncSetupQueue.bEnabled)
+	{
+		// Pass dependencies are built by the async setup task, which may be setting up the consumer right now.
+		// Queue the edge behind the consumer's own setup op instead of mutating the pass from this thread.
+		const FAsyncSetupOp::FPassDependency* Dependency = Allocators.Root.AllocNoDestruct<FAsyncSetupOp::FPassDependency>(FAsyncSetupOp::FPassDependency{ Producer, Consumer });
+		AsyncSetupQueue.Push(FAsyncSetupOp::PassDependency(Dependency));
+	}
+	else
+	{
+		SetupUserPassDependency(Producer, Consumer);
+	}
+}
+
+void FRDGBuilder::SetupUserPassDependency(FRDGPass* Producer, FRDGPass* Consumer)
+{
+	AddPassDependencyInternal(Producer, Consumer);
+
+	// With the async setup queue, the consumer's culling was already resolved by SetupPassDependencies, so a consumer
+	// that is already kept alive must propagate to the new producer here. A culled consumer picks the producer up later
+	// through its Producers list if it becomes reachable. Without the queue, all dependencies are resolved in Compile.
+	if (AsyncSetupQueue.bEnabled && !Consumer->bCulled)
+	{
+		CullPassStack.Emplace(Producer);
+		FlushCullStack();
+	}
+}
+
+void FRDGBuilder::AddPassDependencyInternal(FRDGPass* Producer, FRDGPass* Consumer)
+{
 	auto& Producers = Consumer->Producers;
 
 	if (Producers.Find(Producer) == INDEX_NONE)
@@ -1234,7 +1265,7 @@ bool FRDGBuilder::AddCullingDependency(FRDGProducerStatesByPipeline& LastProduce
 
 			if (LastProducerPass)
 			{
-				AddPassDependency(LastProducerPass, NextState.Pass);
+				AddPassDependencyInternal(LastProducerPass, NextState.Pass);
 			}
 		}
 	}
@@ -1246,7 +1277,7 @@ bool FRDGBuilder::AddCullingDependency(FRDGProducerStatesByPipeline& LastProduce
 		// Add a dependency between the last read of a resource on the other pipe and the new write (this is necessary for async compute fencing).
 		if (FRDGPass* PassIfReadAccess = LastProducers[NextPipeline == ERHIPipeline::Graphics ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics].PassIfReadAccess)
 		{
-			AddPassDependency(PassIfReadAccess, NextState.Pass);
+			AddPassDependencyInternal(PassIfReadAccess, NextState.Pass);
 		}
 
 		// A separate producer pass is tracked for UAV -> UAV dependencies that are skipped. Consider the following scenario:
@@ -1738,6 +1769,10 @@ void FRDGBuilder::ProcessAsyncSetupQueue()
 			case FAsyncSetupOp::EType::ReservedBufferCommit:
 				ensureMsgf(!Op.Buffer->AccessModeState.IsExternalAccess(), TEXT("Buffer %s has a pending reserved commit of %" UINT64_FMT " bytes but is marked for external access! The commit will be ignored!"), Op.Buffer->Name, Op.Payload);
 				Op.Buffer->PendingCommitSize = Op.Payload;
+				break;
+
+			case FAsyncSetupOp::EType::PassDependency:
+				SetupUserPassDependency(Op.Dependency->Producer, Op.Dependency->Consumer);
 				break;
 			}
 		}
