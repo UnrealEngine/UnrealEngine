@@ -735,7 +735,13 @@ void FShaderMapContent::DumpShaderList(const FShaderMapBase& InShaderMap, FShade
 	}
 	for (int32 ShaderIndex = 0; ShaderIndex < Shaders.Num(); ++ShaderIndex)
 	{
-		FShader* Shader = Shaders[ShaderIndex].GetChecked();
+		// Slots can be empty while a shader map is still compiling or when shaders are compiled on demand.
+		FShader* Shader = Shaders[ShaderIndex].Get();
+		if (!Shader)
+		{
+			continue;
+		}
+
 		uint32 ShaderCodeSizeBytes = 0;
 		FRHIShader* RHIShader = nullptr;
 		FString Hash;
