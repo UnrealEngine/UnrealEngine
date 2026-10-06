@@ -129,6 +129,7 @@ void CSourcePackage::GenerateFingerprint(uLang::TSRef<uLang::ISolFingerprintGene
             uLang::TOptional<uLang::CUTF8String> Text = SourceSnippet->GetText();
             if (Text.IsSet())
             {
+                Generator->Update(SourceSnippet->GetPath().AsCString(), SourceSnippet->GetPath().ByteLen(), CUTF8String("Snippet Path - %s", *SourceSnippet->GetPath()).AsCString());
                 Generator->Update(Text->AsCString(), Text->ByteLen(), CUTF8String("Snippet - %s", *SourceSnippet->GetPath()).AsCString());
             }
         }
