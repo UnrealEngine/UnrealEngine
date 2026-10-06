@@ -338,13 +338,18 @@ TSharedPtr<SWidget> FPreflightValidator::GetValidatorUI() const
 								}
 							}
 
+							// Equal counts mean a shelved file was edited, so the counts would only add noise.
+							const FString MismatchDetail = PreflightedFileCount == LocalFileCount
+								? FString(TEXT("the content of the shelved files changed"))
+								: FString::Printf(TEXT("preflighted %d files, the shelf now has %d"), PreflightedFileCount, LocalFileCount);
+
 							if(GetTypedDefinition<FPreflightValidatorDefinition>()->bShelfFingerprintStealthMode)
 							{
-								UE_LOGF(LogValidators, Verbose, "[%ls] %ls ran against a different shelf than the one being submitted (preflighted %d files, the shelf now has %d), reporting only", *GetValidatorName(), *PreflightId, PreflightedFileCount, LocalFileCount);
+								UE_LOGF(LogValidators, Verbose, "[%ls] %ls ran against a different shelf than the one being submitted (%ls), reporting only", *GetValidatorName(), *PreflightId, *MismatchDetail);
 							}
 							else
 							{
-								LogFailure(FString::Printf(TEXT("[%s] %s ran against a different shelf than the one being submitted (preflighted %d files, the shelf now has %d), reshelve and run a new preflight."), *GetValidatorName(), *PreflightId, PreflightedFileCount, LocalFileCount));
+								LogFailure(FString::Printf(TEXT("[%s] %s ran against a different shelf than the one being submitted (%s), reshelve and run a new preflight."), *GetValidatorName(), *PreflightId, *MismatchDetail));
 								FailedPreflights.Add(FoundData);
 								continue;
 							}
