@@ -820,15 +820,19 @@ bool UOpenColorIOConfiguration::GetHash(FString& OutHash) const
 void UOpenColorIOConfiguration::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	const UOpenColorIOSettings* Settings = GetDefault<UOpenColorIOSettings>();
+	const FName PropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.GetMemberPropertyName() : PropertyChangedEvent.GetPropertyName();
+
+	// Scripted edits may leave the change type unspecified and can both add and remove selections.
+	const bool bUnspecifiedChange = PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified;
 
 	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, ConfigurationFile))
 	{
 		// Note: Reload calls LoadConfiguration() internally.
 		SetConfigurationFile(ConfigurationFile);
 	}
-	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredColorSpaces))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredColorSpaces))
 	{
-		if (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::ValueSet))
+		if (bUnspecifiedChange || (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::ValueSet)))
 		{
 			for (int32 indexTop = 0; indexTop < DesiredColorSpaces.Num(); ++indexTop)
 			{
@@ -854,14 +858,14 @@ void UOpenColorIOConfiguration::PostEditChangeProperty(FPropertyChangedEvent& Pr
 			}
 		}
 
-		if (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ValueSet))
+		if (bUnspecifiedChange || (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ValueSet)))
 		{
 			CleanupTransforms();
 		}
 	}
-	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredDisplayViews))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredDisplayViews))
 	{
-		if (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::ValueSet))
+		if (bUnspecifiedChange || (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::ValueSet)))
 		{
 			for (const FOpenColorIODisplayView& DisplayView : DesiredDisplayViews)
 			{
@@ -877,7 +881,7 @@ void UOpenColorIOConfiguration::PostEditChangeProperty(FPropertyChangedEvent& Pr
 			}
 		}
 
-		if (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ValueSet))
+		if (bUnspecifiedChange || (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ValueSet)))
 		{
 			CleanupTransforms();
 		}
