@@ -32,6 +32,9 @@ struct FLODPose
 {
 	static constexpr int32 INVALID_LOD_LEVEL = -1;
 
+	// The space flags only describe an additive pose, so a pose that stops being additive loses them too
+	static constexpr ELODPoseFlags AdditiveFlags = ELODPoseFlags::Additive | ELODPoseFlags::MeshSpaceAdditive | ELODPoseFlags::LocalSpaceAdditive;
+
 	FTransformArrayView LocalTransformsView;
 	const FReferencePose* RefPose = nullptr;
 	int32 LODLevel = INVALID_LOD_LEVEL;
@@ -131,7 +134,7 @@ struct FLODPose
 			}
 		}
 
-		Flags = (ELODPoseFlags)(bAdditive ? (Flags | ELODPoseFlags::Additive) : Flags & ELODPoseFlags::Additive);
+		Flags = (ELODPoseFlags)(bAdditive ? (Flags | ELODPoseFlags::Additive) : (Flags & ~AdditiveFlags));
 	}
 
 	const FReferencePose& GetRefPose() const
@@ -307,7 +310,7 @@ struct FLODPose
 	/** Disable Retargeting */
 	void SetDisableRetargeting(bool bDisableRetargeting)
 	{
-		Flags = (ELODPoseFlags)(bDisableRetargeting ? (Flags | ELODPoseFlags::DisableRetargeting) : Flags & ELODPoseFlags::DisableRetargeting);
+		Flags = (ELODPoseFlags)(bDisableRetargeting ? (Flags | ELODPoseFlags::DisableRetargeting) : (Flags & ~ELODPoseFlags::DisableRetargeting));
 	}
 
 	/** True if retargeting is disabled */
@@ -319,7 +322,7 @@ struct FLODPose
 	/** Ignore compressed data and use RAW data instead, for debugging. */
 	void SetUseRAWData(bool bUseRAWData)
 	{
-		Flags = (ELODPoseFlags)(bUseRAWData ? (Flags | ELODPoseFlags::UseRawData) : Flags & ELODPoseFlags::UseRawData);
+		Flags = (ELODPoseFlags)(bUseRAWData ? (Flags | ELODPoseFlags::UseRawData) : (Flags & ~ELODPoseFlags::UseRawData));
 	}
 
 	/** True if we're requesting RAW data instead of compressed data. For debugging. */
@@ -331,7 +334,7 @@ struct FLODPose
 	/** Use Source data instead.*/
 	void SetUseSourceData(bool bUseSourceData)
 	{
-		Flags = (ELODPoseFlags)(bUseSourceData ? (Flags | ELODPoseFlags::UseSourceData) : Flags & ELODPoseFlags::UseSourceData);
+		Flags = (ELODPoseFlags)(bUseSourceData ? (Flags | ELODPoseFlags::UseSourceData) : (Flags & ~ELODPoseFlags::UseSourceData));
 	}
 
 	/** True if we're requesting Source data instead of RawAnimationData. For debugging. */
@@ -383,7 +386,7 @@ struct TLODPose : public FLODPose
 		LocalTransforms.SetNumUninitialized(NumTransforms, EAllowShrinking::No);	// Don't shrink, our LOD might increase back causing us to churn
 		LocalTransformsView = LocalTransforms.GetView();
 
-		Flags = (ELODPoseFlags)(bAdditive ? (Flags | ELODPoseFlags::Additive) : Flags & ELODPoseFlags::Additive);
+		Flags = (ELODPoseFlags)(bAdditive ? (Flags | ELODPoseFlags::Additive) : (Flags & ~AdditiveFlags));
 
 		if (NumTransforms > 0)
 		{
