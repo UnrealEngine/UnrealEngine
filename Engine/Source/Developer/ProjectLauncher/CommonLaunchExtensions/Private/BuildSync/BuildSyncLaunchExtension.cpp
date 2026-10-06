@@ -43,7 +43,12 @@ FBuildSyncLaunchExtensionInstance::FBuildSyncLaunchExtensionInstance( FArgs& InA
 	bPlatformFilterInitialised = GetConfigBool(EConfig::PerProfile, TEXT("PlatformFilterInitialised")) || !CachedPlatformFilter.IsEmpty();
 	CachedCookPlatforms = GetCookPlatforms();
 
-	SetDestinationDirectory(GetConfigString(EConfig::PerProfile, TEXT("DestinationDirectory")));
+	DestinationDirectory = GetConfigString(EConfig::PerProfile, TEXT("DestinationDirectory"));
+	if (DestinationDirectory.IsEmpty())
+	{
+		FString CookedDir = FPaths::Combine(*FPaths::RootDir(), *InArgs.Profile->GetProjectBasePath(), TEXT("Saved"), TEXT("StagedBuilds"));
+		SetDestinationDirectory(CookedDir);
+	}
 
 	// create build info helper
 	BuildInfo = MakeShared<FBuildInfoHelper>();
@@ -781,12 +786,14 @@ TArray<FString> FBuildSyncLaunchExtensionInstance::GetNamedArtifacts() const
 
 void FBuildSyncLaunchExtensionInstance::SetDestinationDirectory(FString InPath)
 {
-	// stored workspace-relative where possible, so profiles can move between workspaces
-	if (InPath.IsEmpty())
+	if (FPaths::IsRelative(InPath))
 	{
-		InPath = FPaths::Combine(GetProfile()->GetProjectBasePath(), TEXT("Saved"), TEXT("StagedBuilds"));
+		DestinationDirectory = FPaths::ConvertRelativePathToFull(InPath);
 	}
-	DestinationDirectory = ProjectLauncher::FModel::MakeWorkspaceRelative(InPath);
+	else
+	{
+		DestinationDirectory = InPath;
+	}
 	SetConfigString(EConfig::PerProfile, TEXT("DestinationDirectory"), DestinationDirectory);
 
 	TArray<ILauncherProfileBuildCookRunRef> BCRs = GetProfile()->GetBuildCookRunCommands();
@@ -1069,8 +1076,7 @@ void FBuildSyncLaunchExtensionInstance::CustomizeUATCommandLine( FString& InOutC
 
 	if (!DestinationDirectory.IsEmpty())
 	{
-		const FString FullDestinationDirectory = FPaths::ConvertRelativePathToFull(FPaths::RootDir(), DestinationDirectory);
-		CommandLine += FString::Printf(TEXT(" -stagingdirectory=\"%s\""), *FullDestinationDirectory);
+		CommandLine += FString::Printf(TEXT(" -stagingdirectory=\"%s\""), *DestinationDirectory);
 	}
 
 	const bool bSkipContent = GetConfigBool(EConfig::PerProfile, TEXT("SkipContentInStaged"));

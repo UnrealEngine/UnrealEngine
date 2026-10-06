@@ -72,6 +72,7 @@ void FUserInterfaceCommand::Run(  )
 	FModuleManager::Get().LoadModule("ProfilerClient");
 #endif
 	FModuleManager::Get().LoadModule("LegacyProjectLauncher");
+	FModuleManager::Get().LoadModule("ProjectLauncher");
 	FModuleManager::Get().LoadModule("SessionFrontend");
 	FModuleManager::Get().LoadModule("SettingsEditor");
 	IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::Default);

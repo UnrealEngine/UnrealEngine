@@ -267,6 +267,7 @@ public class UnrealEd : ModuleRules
 				new string[] {
 					"SessionFrontend",
 					"LegacyProjectLauncher",
+					"ProjectLauncher",
 					"DeviceManager",
 					"ProjectTargetPlatformEditor",
 					"PListEditor",

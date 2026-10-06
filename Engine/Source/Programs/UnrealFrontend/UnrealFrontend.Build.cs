@@ -29,6 +29,7 @@ public class UnrealFrontend : ModuleRules
 				"Messaging",
 				"OutputLog",
 				"LegacyProjectLauncher",
+				"ProjectLauncher",
 				"Projects",
 				"SessionFrontend",
 				"SessionServices",

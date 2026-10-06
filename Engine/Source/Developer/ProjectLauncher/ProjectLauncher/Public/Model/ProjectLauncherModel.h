@@ -260,9 +260,6 @@ namespace ProjectLauncher
 		static UE_API TArray<const PlatformInfo::FTargetPlatformInfo*> GetPlatformInfos(const ILauncherProfileBuildCookRunRef& BuildCookRun);
 		static UE_API TArray<const PlatformInfo::FTargetPlatformInfo*> GetPlatformInfosForAllCommands(const ILauncherProfilePtr& Profile);
 
-		/* Returns the path relative to the workspace root if it is under it, so saved profiles can move between workspaces. Otherwise returns the path unchanged */
-		static UE_API FString MakeWorkspaceRelative(const FString& InFullPath);
-
 		/* Returns true if profile or platform name refers to host platform */
 		UE_DEPRECATED(5.8, "No longer in use. IsUsingRemotePlatform may be of use")
 		static UE_API bool IsHostPlatform(const ILauncherProfilePtr& Profile);

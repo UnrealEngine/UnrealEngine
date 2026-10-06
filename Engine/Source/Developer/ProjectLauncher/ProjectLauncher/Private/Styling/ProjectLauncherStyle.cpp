@@ -11,7 +11,6 @@
 #include "Brushes/SlateImageBrush.h"
 #include "Brushes/SlateNoResource.h"
 #include "Misc/Paths.h"
-#include "Interfaces/IPluginManager.h"
 #include "PlatformInfo.h"
 
 // This is to fix the issue that SlateStyleMacros like IMAGE_BRUSH look for RootToContentDir but StyleSet->RootToContentDir is how this style is set up
@@ -41,7 +40,7 @@ void FProjectLauncherStyle::Initialize()
 	StyleSet = MakeShareable(new FSlateStyleSet("ProjectLauncherStyle") );
 
 	StyleSet->SetParentStyleName("CoreStyle");
-	StyleSet->SetContentRoot(IPluginManager::Get().FindPlugin("ProjectLauncher")->GetBaseDir() / TEXT("Resources"));
+	StyleSet->SetContentRoot(FPaths::EngineDir() / TEXT("Source/Developer/ProjectLauncher/Resources"));
 	StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
 	StyleSet->Set("WhiteGroupBorder", new CORE_BOX_BRUSH(TEXT("Common/WhiteGroupBorder"), FMargin(4.0f/16.0f)));

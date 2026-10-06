@@ -88314,18 +88314,6 @@
     <File Name="Engine/Plugins/Developer/PixWinPlugin/Resources/Icon40.png" Hash="16aed180460eb62136c99491fcce76a2c06ba49e" />
     <File Name="Engine/Plugins/Developer/PixWinPlugin/Resources/ViewportIcon16.png" Hash="3f3751cf24b1ad76ad5cd3720459558bbde4293c" />
     <File Name="Engine/Plugins/Developer/PluginUtils/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/BadgeOutlinedError_15.svg" Hash="66e41181160af295d9d19802a572d2e4b991673c" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/BadgeOutlinedSuccess_15-1.svg" Hash="b0bd12be2b5ee4d800bdc03b8a3d7e7334be1673" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/BadgeOutlinedSuccess_15.svg" Hash="72c9fb64a5a5fbfde789ee0c83e557a332681baf" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/ClearLog.svg" Hash="69fef6132b3963320b62638e16b08c7bca544c73" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/Icon128.png" Hash="4bb1440ef61253b17041749adedead4107a2c206" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/SidePanelRightClose.svg" Hash="ddbdf8b66f040d5126d97f7f1f79912f426c6fc0" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/Zen_16.svg" Hash="569609dcb62cdf8a9dd787b39371e5d5b3b17481" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/full_circle_white.svg" Hash="d9cf9373d907570fb992a025b09d3582622e707a" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/inner_circle_white.svg" Hash="93bd5ea15ef6490657b669bb58a463264f4c6375" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/outer_circle_busy.png" Hash="77c0896907eb32264556c127b0bdc49480e50300" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/outer_circle_busy_512px.png" Hash="57929e3d62b020d6e592302c0b6cfcf7e096d80b" />
-    <File Name="Engine/Plugins/Developer/ProjectLauncher/Resources/outer_circle_white.svg" Hash="92c7f3d91aabe0f70ef8c4891ffdfd0e5de23f74" />
     <File Name="Engine/Plugins/Developer/RenderDocPlugin/Resources/Icon128.png" Hash="eb60928ed423fda8a022c77849220d5b0f1f3ae2" />
     <File Name="Engine/Plugins/Developer/RenderDocPlugin/Resources/Icon20.png" Hash="64f6f2968acf492c6a1f82b470ee8c0756b14eab" />
     <File Name="Engine/Plugins/Developer/RenderDocPlugin/Resources/Icon40.png" Hash="5641277814b9560ef1596dc9c712357722357084" />
@@ -109769,6 +109757,18 @@
     <File Name="Engine/Programs/SubmitTool/Build/Mac/Resources/Assets.xcassets/AppIcon.appiconset/icon_32x32.png" Hash="85057abc4efbbd7a946c86bb68f97ab826cd0361" />
     <File Name="Engine/Source/Developer/Android/AndroidZenServerPlugin/Binaries/Win64/AndroidPortForwarder.dll" Hash="664f118c0b19709c3b2d749be121fe518da0a1ca" />
     <File Name="Engine/Source/Developer/Android/AndroidZenServerPlugin/Binaries/Win64/AndroidPortForwarder2.dll" Hash="3023e7ad4909f190a2258789635a5313c45f0e94" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/BadgeOutlinedError_15.svg" Hash="66e41181160af295d9d19802a572d2e4b991673c" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/BadgeOutlinedSuccess_15-1.svg" Hash="b0bd12be2b5ee4d800bdc03b8a3d7e7334be1673" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/BadgeOutlinedSuccess_15.svg" Hash="72c9fb64a5a5fbfde789ee0c83e557a332681baf" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/ClearLog.svg" Hash="69fef6132b3963320b62638e16b08c7bca544c73" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/Icon128.png" Hash="4bb1440ef61253b17041749adedead4107a2c206" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/SidePanelRightClose.svg" Hash="ddbdf8b66f040d5126d97f7f1f79912f426c6fc0" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/Zen_16.svg" Hash="569609dcb62cdf8a9dd787b39371e5d5b3b17481" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/full_circle_white.svg" Hash="d9cf9373d907570fb992a025b09d3582622e707a" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/inner_circle_white.svg" Hash="93bd5ea15ef6490657b669bb58a463264f4c6375" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/outer_circle_busy.png" Hash="77c0896907eb32264556c127b0bdc49480e50300" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/outer_circle_busy_512px.png" Hash="57929e3d62b020d6e592302c0b6cfcf7e096d80b" />
+    <File Name="Engine/Source/Developer/ProjectLauncher/Resources/outer_circle_white.svg" Hash="92c7f3d91aabe0f70ef8c4891ffdfd0e5de23f74" />
     <File Name="Engine/Source/Developer/TextureFormatOodle/Sdks/2.9.10/lib/Linux/liboo2texlinux64.a" Hash="7d82ae15d581d20056c677708d612616edfd33c8" />
     <File Name="Engine/Source/Developer/TextureFormatOodle/Sdks/2.9.10/lib/Linux/liboo2texlinux64.so.9" Hash="16ce268618deeebe5157d2b505b799c6b1b13b7d" />
     <File Name="Engine/Source/Developer/TextureFormatOodle/Sdks/2.9.10/lib/Linux/liboo2texlinux64_dbg.a" Hash="ea89eb612241d7aa1c855986e386638565c8c407" />

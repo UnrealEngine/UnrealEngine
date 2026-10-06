@@ -30,8 +30,5 @@ public class UnrealFrontendTarget : TargetRules
 
 		// Old Profiler (SessionFrontend/Profiler) is deprecated since UE 5.0. Use Trace/UnrealInsights instead.
 		//GlobalDefinitions.Add("UE_DEPRECATED_PROFILER_ENABLED=1");
-
-		// new project launcher
-		AdditionalPlugins.Add("ProjectLauncher");
 	}
 }

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ProjectLauncherModule.h"
+#include "Modules/ModuleManager.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Dialog/DialogCommands.h"
@@ -59,6 +60,11 @@ public:
 			.SetTooltipText(LOCTEXT("SpawnTabToolTip", "Configure custom launch profiles for advanced packaging, deploying and launching of your project"))
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Launcher.TabIcon"))
 			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory());
+
+		FModuleManager::Get().LoadModule(TEXT("CommonLaunchExtensions"));
+
+		// the internal extensions only exist in Restricted source trees, and LoadModule is silent when a module is absent
+		FModuleManager::Get().LoadModule(TEXT("InternalLaunchExtensions"));
 	}
 
 	virtual void ShutdownModule() override

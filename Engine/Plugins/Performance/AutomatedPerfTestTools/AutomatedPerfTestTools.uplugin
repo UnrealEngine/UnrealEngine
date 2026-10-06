@@ -28,16 +28,5 @@
 			"ProgramAllowList": [ "UnrealFrontend" ]
 		}
 	],
-	"SupportedPrograms": [ "UnrealFrontend" ],
-	"Plugins": [
-		{
-			"Name": "ProjectLauncher",
-			"Enabled": true,
-			"SupportedTargetPlatforms": [
-				"Win64",
-				"Linux",
-				"Mac"
-			]
-		}
-	]
+	"SupportedPrograms": [ "UnrealFrontend" ]
 }
