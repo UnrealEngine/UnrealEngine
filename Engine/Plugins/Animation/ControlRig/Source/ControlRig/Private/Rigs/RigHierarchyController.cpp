@@ -2437,7 +2437,8 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 
 		FRigBaseElement* NewElement = Hierarchy->MakeElement(PerElementData.Key.Type, PerElementData.Key.Name);
 		check(NewElement);
-		NewElement->StaticStruct()->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, NewElement->StaticStruct()->GetName(), true);
+		UScriptStruct* ElementStruct = NewElement->GetScriptStruct();
+		ElementStruct->ImportText(*PerElementData.Content, NewElement, nullptr, EPropertyPortFlags::PPF_None, &ErrorPipe, ElementStruct->GetName(), true);
 
 		if (ErrorPipe.NumErrors > 0)
 		{
