@@ -59,6 +59,14 @@ namespace UE::UAF
 		return MakeAnimNode<FUAFNullPoseNode>(Context);
 	}
 
+	void FUAFOverrideAssetSlotNode::BeginDestroy(FUAFAnimGraphUpdateContext& Context)
+	{
+		FUAFBlendStackNode::BeginDestroy(Context);
+
+		// The override is part of our sub-graph, release it so it is destroyed before we are
+		ActiveOverrideNode = nullptr;
+	}
+
 	void FUAFOverrideAssetSlotNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_OverrideAssetSlot_PreUpdate, FColor::Red);

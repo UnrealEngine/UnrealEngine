@@ -88,6 +88,17 @@ namespace UE::UAF
 		}
 	}
 
+	void FUAFBlendSpacePlayerNode::BeginDestroy(FUAFAnimGraphUpdateContext& Context)
+	{
+		FUAFAnimNode::BeginDestroy(Context);
+
+		// Each sample sub-graph reads the desc we hold for it, release them so they are destroyed before we are
+		for (FSampleState& SampleState : SampleStates)
+		{
+			SampleState.RootNode = nullptr;
+		}
+	}
+
 	void FUAFBlendSpacePlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		if (!BlendSpace)

@@ -62,12 +62,6 @@ FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UU
 	}
 }
 
-FUAFAnimTreeNode::~FUAFAnimTreeNode()
-{
-	// Ensure children are deleted before AssetInstance they may have references to (eg as the Host of their own)
-	ResetChildren();
-}
-
 void FUAFAnimTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 {
 	FUAFAnimTreeNode* That = static_cast<FUAFAnimTreeNode*>(This);

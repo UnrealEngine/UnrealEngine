@@ -50,6 +50,8 @@ namespace UE::UAF::OverrideAssetSlotTests
 		TMap<UObject*, FTestAssetParams> AssetParams;
 		int32 LeafConstructionCount = 0;
 		int32 TimelineConstructionCount = 0;
+		// The destruction of the slot and override nodes, in the order that it occurs
+		TArray<FString> DestructionLog;
 	};
 
 	// A small leaf node that gives a pose. It represents a fallback branch, or an override with no timeline.
@@ -82,6 +84,7 @@ namespace UE::UAF::OverrideAssetSlotTests
 		FTestTimelineNode(FUAFAnimGraphUpdateContext& Context, const FTestAssetParams& InParams, FTestEnv* InEnv)
 			: FUAFAnimNode(Context)
 			, Params(InParams)
+			, Env(InEnv)
 		{
 			InitializeAs<FTestTimelineNode>(Context);
 
@@ -90,6 +93,14 @@ namespace UE::UAF::OverrideAssetSlotTests
 			if (InEnv != nullptr)
 			{
 				++InEnv->TimelineConstructionCount;
+			}
+		}
+
+		virtual ~FTestTimelineNode() override
+		{
+			if (Env != nullptr)
+			{
+				Env->DestructionLog.Add(TEXT("~Override"));
 			}
 		}
 
@@ -124,7 +135,30 @@ namespace UE::UAF::OverrideAssetSlotTests
 	private:
 		Tests::FUAFDummyPostAnimOp PostOp;
 		FTestAssetParams Params;
+		FTestEnv* Env = nullptr;
 		float CurrentTime = 0.0f;
+	};
+
+	// The node under test. It records its destruction, so a test can find whether it outlives its override.
+	class FTestSlotNode : public FUAFOverrideAssetSlotNode
+	{
+	public:
+		FTestSlotNode(FUAFAnimGraphUpdateContext& Context, const FUAFOverrideAssetSlotNodeDesc& InDesc, FTestEnv* InEnv)
+			: FUAFOverrideAssetSlotNode(Context, InDesc)
+			, Env(InEnv)
+		{
+		}
+
+		virtual ~FTestSlotNode() override
+		{
+			if (Env != nullptr)
+			{
+				Env->DestructionLog.Add(TEXT("~Slot"));
+			}
+		}
+
+	private:
+		FTestEnv* Env = nullptr;
 	};
 
 	// This object registers a test asset class with the anim node factory for one test.
@@ -1038,6 +1072,43 @@ TEST_CASE("FUAFOverrideAssetSlotNode.AutoBlendOutDisabledHoldsOverride", "[UAF][
 
 	CHECK_FALSE(Harness.IsChildTransition());
 	CHECK_EQUAL(Harness.Env.LeafConstructionCount, FallbackCountAfterBuild);
+}
+
+TEST_CASE("FUAFOverrideAssetSlotNode.ActiveOverrideIsDestroyedBeforeTheSlot", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	FSlotHarness Harness;
+	Harness.UseTestFallback();
+	FScopedTestAssetRegistration Registration(Harness.Env);
+
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, Harness.GCReferences, FSlotHarness::DefaultDeltaTime);
+		Harness.Root = MakeAnimNode<FTestSlotNode>(Context, Harness.Desc, &Harness.Env);
+		UpdateGraph(Context, *Harness.Root);
+	}
+
+	FUAFOverrideAssetRequest Request;
+	Request.Asset = MakeTestAsset(Harness.Env, FTestAssetParams());
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.bAutoBlendOut = false;
+	Harness.SetRequest(Request);
+	Harness.TickFor(0.1f, FSlotHarness::DefaultDeltaTime);
+
+	// The override is the only child now. The slot also holds it outside of its children.
+	REQUIRE(Harness.Env.TimelineConstructionCount == 1);
+	REQUIRE_FALSE(Harness.IsChildTransition());
+
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, Harness.GCReferences, 0.0f);
+		Harness.Root = nullptr;
+	}
+
+	// The slot releases its own reference in BeginDestroy, thus the override does not outlive the slot
+	REQUIRE(Harness.Env.DestructionLog.Num() == 2);
+	CHECK(Harness.Env.DestructionLog[0] == TEXT("~Override"));
+	CHECK(Harness.Env.DestructionLog[1] == TEXT("~Slot"));
 }
 
 TEST_CASE("FUAFOverrideAssetSlotNode.UnknownDurationBlendsOutOnFinished", "[UAF][UAFAnimNode][unit][MustPass]")

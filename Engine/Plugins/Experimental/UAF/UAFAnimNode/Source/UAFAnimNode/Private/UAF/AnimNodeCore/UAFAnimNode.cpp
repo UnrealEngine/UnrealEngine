@@ -13,6 +13,18 @@ namespace UE::UAF
 		checkf(bIsInitialized, TEXT("Attempting to destroy an anim node that was not initialized. Did you forget to call InitializeAs?"));
 #endif
 
+		// BeginDestroy detached our children. Any child left here means that the contract was broken (e.g. the owner
+		// of a detached inline node did not begin its destruction). The destruction queue raises an ensure when we
+		// release them below.
+		// This is a safety net: we detach them anyway so that they don't point to us once we are gone.
+		for (const FUAFAnimNodePtr& Child : Children)
+		{
+			if (Child)
+			{
+				Child->ClearParent();
+			}
+		}
+
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 		if (ClusterHandle.IsOwner())
 		{
@@ -421,6 +433,36 @@ namespace UE::UAF
 		// Don't inline to ensure that we have a unique branch target for derived types that don't override this
 	}
 
+	void FUAFAnimNode::BeginDestroy(FUAFAnimGraphUpdateContext& Context)
+	{
+#if DO_CHECK
+		bHasCalledBaseBeginDestroy = true;
+#endif
+
+		const int32 NumChildren = Children.Num();
+		for (int32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+		{
+			// Inline children live within us and are never queued, they are destroyed along with us
+			// Begin their destruction now so that their own children are destroyed before we are
+			// We assume that an inline node in our children is one of our members, an inline node is never
+			// attached to a node other than its owner
+			// An owner that detaches its inline node calls TUAFInlineAnimNode::BeginDestroy in its own override
+			if (Children[ChildIndex] && Children[ChildIndex]->bIsInline)
+			{
+				Children[ChildIndex]->ConditionalBeginDestroy(Context);
+			}
+
+			// Children we held the last reference to are queued above us and destroyed first
+			// The wrapper of an inline child keeps a reference, so clearing its slot doesn't queue it
+			// We clear the slots instead of removing them since some nodes index their reserved slots without a
+			// bounds check (e.g. a modifier's child) and can still be reached until we are destroyed
+			if (Children[ChildIndex])
+			{
+				SetChildAt(ChildIndex, nullptr);
+			}
+		}
+	}
+
 #if DO_CHECK
 	uint32 FUAFAnimNode::ValidateAnimOps(uint32 NumAnimOpInputs)
 	{
@@ -485,6 +527,26 @@ namespace UE::UAF
 
 		// We queue ourself for destruction to avoid recursive tear down
 		UpdateContext->QueueForDestruction(this);
+	}
+
+	bool FUAFAnimNode::ConditionalBeginDestroy(FUAFAnimGraphUpdateContext& Context)
+	{
+		if (bHasBegunDestroy)
+		{
+			return false;
+		}
+
+		// Set the flag first, releasing our children must not lead back here
+		bHasBegunDestroy = true;
+		BeginDestroy(Context);
+
+#if DO_CHECK
+		// Without the base implementation our children stay attached and outlive us, and an inline child is
+		// destroyed while our children still reference it
+		checkf(bHasCalledBaseBeginDestroy, TEXT("An anim node BeginDestroy override did not call the base implementation."));
+#endif
+
+		return true;
 	}
 
 	void* FUAFAnimNode::FindInterfaceImpl(FUAFAnimNodeInterfaceId Id, EUAFAnimNodeSearchMode SearchMode)

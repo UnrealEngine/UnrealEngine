@@ -66,6 +66,7 @@ namespace UE::UAF
 	protected:
 		//~ Begin FUAFAnimNode API
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void BeginDestroy(FUAFAnimGraphUpdateContext& Context) override;
 		//~ End FUAFAnimNode API
 
 	private:

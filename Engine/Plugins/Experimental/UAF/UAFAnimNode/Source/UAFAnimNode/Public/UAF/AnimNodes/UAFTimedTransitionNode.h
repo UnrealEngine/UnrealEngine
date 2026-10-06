@@ -87,6 +87,9 @@ namespace UE::UAF
 #endif
 
 	protected:
+		// FUAFAnimNode impl
+		UE_API virtual void BeginDestroy(FUAFAnimGraphUpdateContext& Context) override;
+
 		static constexpr int32 SourceChildIndex = 0;
 		static constexpr int32 TargetChildIndex = 1;
 

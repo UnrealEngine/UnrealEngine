@@ -43,7 +43,6 @@ namespace UE::UAF
 	{
 	public:
 		UE_API FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree*  InAsset);
-		UE_API ~FUAFAnimTreeNode();
 
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 

@@ -77,6 +77,15 @@ namespace UE::UAF
 		}
 	}
 
+	void FUAFTimedTransitionNode::BeginDestroy(FUAFAnimGraphUpdateContext& Context)
+	{
+		FUAFAnimNode::BeginDestroy(Context);
+
+		// The base implementation only reaches the source modifier while it is in our children, it is detached when
+		// it wraps nothing
+		SourceModifier.BeginDestroy(Context);
+	}
+
 	void FUAFTimedTransitionNode::SetSource(const FUAFAnimNodePtr& NewSource)
 	{
 		SourceModifier->SetWrappedNode(NewSource);

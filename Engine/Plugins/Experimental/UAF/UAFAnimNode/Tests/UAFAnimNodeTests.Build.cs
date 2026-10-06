@@ -22,6 +22,7 @@ public class UAFAnimNodeTests : TestModuleRules
 				"Engine",
 				"RigVM",
 				"UAF",
+				"UAFAnimGraph",
 				"UAFAnimNode"
 			}
 		);

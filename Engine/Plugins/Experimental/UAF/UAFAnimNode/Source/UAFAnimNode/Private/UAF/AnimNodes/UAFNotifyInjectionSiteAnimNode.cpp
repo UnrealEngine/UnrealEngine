@@ -57,6 +57,18 @@ namespace UE::UAF
 		}
 	}
 
+	void FUAFNotifyInjectionSiteAnimNode::BeginDestroy(FUAFAnimGraphUpdateContext& Context)
+	{
+		FUAFAnimNode::BeginDestroy(Context);
+
+		// The injected modifiers are part of our sub-graph, release them so they are destroyed before we are
+		// The slots stay, our destructor still needs their span ids
+		for (FInjectedSlot& Slot : InjectedSlots)
+		{
+			Slot.Modifier = nullptr;
+		}
+	}
+
 	void FUAFNotifyInjectionSiteAnimNode::HandleModifierDespawns(FUAFAnimGraphUpdateContext& Context)
 	{
 		FUAFNotifyDispatcherComponent* Dispatcher = GetCachedComponent<FUAFNotifyDispatcherComponent>();
