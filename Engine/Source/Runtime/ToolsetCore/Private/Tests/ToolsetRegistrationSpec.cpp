@@ -25,18 +25,30 @@ namespace UE::Toolset::Test
 	public:
 		virtual bool RegisterToolsetClass(UClass* ProviderClass) override
 		{
-			Registered.Add(ProviderClass);
+			if (IsTestProvider(ProviderClass))
+			{
+				Registered.Add(ProviderClass);
+			}
 			return bAccept;
 		}
 
 		virtual void UnregisterToolsetClass(UClass* ProviderClass) override
 		{
-			Unregistered.Add(ProviderClass);
+			if (IsTestProvider(ProviderClass))
+			{
+				Unregistered.Add(ProviderClass);
+			}
 		}
 
 		bool bAccept = true;
 		TArray<UClass*> Registered;
 		TArray<UClass*> Unregistered;
+
+	private:
+		static bool IsTestProvider(const UClass* ProviderClass)
+		{
+			return ProviderClass && ProviderClass->IsChildOf(UToolsetCoreTestProvider::StaticClass());
+		}
 	};
 
 	// GetModularFeature hands back the first implementation, so a fake only gets used once any
