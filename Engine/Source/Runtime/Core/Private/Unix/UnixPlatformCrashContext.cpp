@@ -1061,7 +1061,10 @@ void DefaultCrashHandler(const FUnixCrashContext & Context)
 	printf("DefaultCrashHandler: Signal=%d\n", Context.Signal);
 
 	// Stop the heartbeat thread so that it doesn't interfere with crashreporting
-	FThreadHeartBeat::Get().Stop();
+	if (FThreadHeartBeat* HeartBeat = FThreadHeartBeat::GetNoInit())
+	{
+		HeartBeat->Stop();
+	}
 
 	// at this point we should already be using malloc crash handler (see PlatformCrashHandler)
 	const_cast<FUnixCrashContext&>(Context).CaptureStackTrace(Context.ErrorFrame);
@@ -1131,7 +1134,10 @@ void PlatformCrashHandler(int32 Signal, siginfo_t* Info, void* Context)
 	fprintf(stderr, "Signal %d caught.\n", Signal);
 
 	// Stop the heartbeat thread
-	FThreadHeartBeat::Get().Stop();
+	if (FThreadHeartBeat* HeartBeat = FThreadHeartBeat::GetNoInit())
+	{
+		HeartBeat->Stop();
+	}
 
 	// Switch to malloc crash.
 	FPlatformMallocCrash::Get().SetAsGMalloc();
