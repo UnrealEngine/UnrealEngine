@@ -57,70 +57,53 @@ static uint64 LoadAssetRegistry(FCookedPackageStore* InPackageStore, const FStri
 	return 0;
 }
 
-FString FindMetadataFilesDir(const FString& InCookedDir)
+FString FindMetadataFilesDir(FCookedPackageStore* InPackageStore, const FString& InCookedDir)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FindMetadataFilesDir);
 
-	// Should be \\GameName\\Metadata, but we don't know what "GameName" is. Identify it by a directory named
-	// Metadata with a CookedSettings.txt file in it.
-	TArray<FString> PossibleMetadataDirs;
-	IFileManager::Get().FindFilesRecursive(PossibleMetadataDirs, *InCookedDir, TEXT("Metadata"), false, true);
-	PossibleMetadataDirs.RemoveAll([](const FString& Dir)
-		{
-			return !IFileManager::Get().FileExists(*(Dir / TEXT("CookedSettings.txt")));
-		});
+	// Look for the development registry. Should be in \\GameName\\Metadata\\DevelopmentAssetRegistry.bin, but we don't know what "GameName" is.
+	TArray<FString> PossibleAssetRegistryFiles;
+	IFileManager::Get().FindFilesRecursive(PossibleAssetRegistryFiles, *InCookedDir, GetDevelopmentAssetRegistryFilename(), true, false);
 
-	if (PossibleMetadataDirs.Num() > 1)
+	if (PossibleAssetRegistryFiles.Num() > 1)
 	{
-		UE_LOGF(LogIoStore, Warning, "Found multiple possible Metadata directories:");
-		for (FString& Dir : PossibleMetadataDirs)
+		UE_LOGF(LogIoStore, Warning, "Found multiple possible development asset registries:");
+		for (FString& Filename : PossibleAssetRegistryFiles)
 		{
-			UE_LOGF(LogIoStore, Warning, "    %ls", *Dir);
+			UE_LOGF(LogIoStore, Warning, "    %ls", *Filename);
 		}
 	}
 
-	if (PossibleMetadataDirs.Num() == 0)
+	if ((PossibleAssetRegistryFiles.Num() == 0) && InPackageStore)
+	{
+		if (UE::FZenStoreHttpClient* ZenStoreClient = InPackageStore->GetZenStoreClient())
+		{
+			TIoStatusOr<FCbObject> ProjectInfoStatus = ZenStoreClient->GetProjectInfo().Get();
+			if (ProjectInfoStatus.IsOk())
+			{
+				FCbObject ProjectInfo = ProjectInfoStatus.ConsumeValueOrDie();
+				FString ProjectFile(ProjectInfo["projectfile"].AsString());
+				FString ProjectName = FPaths::GetBaseFilename(ProjectFile);
+				if (!ProjectName.IsEmpty())
+				{
+					FString CandidateAssetRegistryFilename = FPaths::Combine(InCookedDir, ProjectName, "Metadata", GetDevelopmentAssetRegistryFilename());
+					FPaths::NormalizeFilename(CandidateAssetRegistryFilename);
+					if (InPackageStore->GetChunkIdFromFileName(CandidateAssetRegistryFilename).IsValid())
+					{
+						PossibleAssetRegistryFiles.Add(MoveTemp(CandidateAssetRegistryFilename));
+					}
+				}
+			}
+		}
+	}
+
+	if (PossibleAssetRegistryFiles.Num() == 0)
 	{
 		return FString();
 	}
 
-	FPaths::NormalizeFilename(PossibleMetadataDirs[0]);
-	return MoveTemp(PossibleMetadataDirs[0]);
-}
-
-/**
- * When the development asset registry is not on disk, look for it in the zenserver oplog under the project's
- * Metadata folder. Returns the asset registry filename and sets OutChunkId on success, or returns empty.
- */
-static FString FindZenDevelopmentAssetRegistry(FCookedPackageStore& InPackageStore, const FString& InCookedDir,
-	FIoChunkId& OutChunkId)
-{
-	UE::FZenStoreHttpClient* ZenStoreClient = InPackageStore.GetZenStoreClient();
-	if (!ZenStoreClient)
-	{
-		return FString();
-	}
-	TIoStatusOr<FCbObject> ProjectInfoStatus = ZenStoreClient->GetProjectInfo().Get();
-	if (!ProjectInfoStatus.IsOk())
-	{
-		return FString();
-	}
-	FCbObject ProjectInfo = ProjectInfoStatus.ConsumeValueOrDie();
-	FString ProjectFile(ProjectInfo["projectfile"].AsString());
-	FString ProjectName = FPaths::GetBaseFilename(ProjectFile);
-	if (ProjectName.IsEmpty())
-	{
-		return FString();
-	}
-
-	FString CandidateAssetRegistryFilename = FPaths::Combine(InCookedDir, ProjectName, "Metadata", GetDevelopmentAssetRegistryFilename());
-	FPaths::NormalizeFilename(CandidateAssetRegistryFilename);
-	OutChunkId = InPackageStore.GetChunkIdFromFileName(CandidateAssetRegistryFilename);
-	if (!OutChunkId.IsValid())
-	{
-		return FString();
-	}
-	return CandidateAssetRegistryFilename;
+	FPaths::NormalizeFilename(PossibleAssetRegistryFiles[0]);
+	return FPaths::GetPath(PossibleAssetRegistryFiles[0]);
 }
 
 ECookMetadataFiles FindAndLoadMetadataFiles(
@@ -131,28 +114,10 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LoadingAssetRegistry);
 
-	FString MetadataFilesDir = InPackageStore
+	const FString MetadataFilesDir = InPackageStore
 		? InPackageStore->GetMetadataFilesDir()
-		: FindMetadataFilesDir(InCookedDir);
-	FString AssetRegistryFileName;
-	FIoChunkId AssetRegistryChunkId = FIoChunkId::InvalidChunkId;
-	if (!MetadataFilesDir.IsEmpty())
-	{
-		AssetRegistryFileName = MetadataFilesDir / GetDevelopmentAssetRegistryFilename();
-		if (!IFileManager::Get().FileExists(*AssetRegistryFileName))
-		{
-			AssetRegistryFileName.Reset();
-		}
-	}
-	if (AssetRegistryFileName.IsEmpty() && InPackageStore)
-	{
-		AssetRegistryFileName = FindZenDevelopmentAssetRegistry(*InPackageStore, InCookedDir, AssetRegistryChunkId);
-		if (!AssetRegistryFileName.IsEmpty())
-		{
-			MetadataFilesDir = FPaths::GetPath(AssetRegistryFileName);
-		}
-	}
-	if (AssetRegistryFileName.IsEmpty())
+		: FindMetadataFilesDir(nullptr, InCookedDir);
+	if (MetadataFilesDir.IsEmpty())
 	{
 		if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::AssetRegistry))
 		{
@@ -163,6 +128,14 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 			UE_LOGF(LogIoStore, Display, "No development asset registry file found!");
 		}
 		return ECookMetadataFiles::None;
+	}
+
+	FString AssetRegistryFileName = MetadataFilesDir / GetDevelopmentAssetRegistryFilename();
+	// Files on disk take priority; only read from zenserver if the file was found only in the zen oplog.
+	FIoChunkId AssetRegistryChunkId = FIoChunkId::InvalidChunkId;
+	if (InPackageStore && InPackageStore->HasZenStoreClient() && !IFileManager::Get().FileExists(*AssetRegistryFileName))
+	{
+		AssetRegistryChunkId = InPackageStore->GetChunkIdFromFileName(AssetRegistryFileName);
 	}
 
 	UE_LOGF(LogIoStore, Display, "Using input asset registry: %ls", *AssetRegistryFileName);
