@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/Map.h"
@@ -37,7 +38,10 @@ enum class EDigestWriteFlags : uint8_t
     WriteVerseProjectFile = 1 << 5,
     WriteVSCodeWorkspaceFile = 1 << 6,
 };
-ULANG_ENUM_BIT_FLAGS(EDigestWriteFlags, inline);
+
+// Enum bit operators are AUTORTFM_ENABLE'd as this module defaults to AutoRTFM-disable,
+// and they're pure.
+ULANG_ENUM_BIT_FLAGS(EDigestWriteFlags, AUTORTFM_ENABLE inline);
 
 ULANGDIGESTS_API bool DoesPackageHaveSourceAvailable(const CSourcePackage& Package, IFileSystem& FileSystem);
 
