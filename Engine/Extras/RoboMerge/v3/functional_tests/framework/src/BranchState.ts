@@ -130,6 +130,15 @@ export class BranchState {
 		return this.rawBranchData.tick_count
 	}
 
+	getNagCount(targetBranchName: string): number {
+		const conflict = (this.rawBranchData.conflicts || []).find((c: any) =>
+			c.target && c.target.toUpperCase() === targetBranchName.toUpperCase())
+		if (!conflict) {
+			throw new Error(`No conflict for ${this.name} -> ${targetBranchName}`)
+		}
+		return conflict.nagCount
+	}
+
 	getEdgeState(targetBranchName: string): EdgeState {
 		const edgeJson = this.rawBranchData.edges[targetBranchName.toUpperCase()]
 

@@ -226,7 +226,8 @@ export type ConflictStatusFields = {
 	author: string
 	owner: string
 	slackLinks: string[]
-	ops?: BlockageOps 
+	ops?: BlockageOps
+	nagCount: number
 }
 
 type GraphBotError = {

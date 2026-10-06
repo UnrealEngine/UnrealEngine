@@ -46,30 +46,41 @@ export class NagWhenPaused extends FunctionalTest {
 		const pootleCl = await this.getConflictCl('Dev-Pootle')
 		const perkinCl = await this.getConflictCl('Dev-Perkin')
 
-		// both edges nag while they're blocked and unpaused
+		// both edges nag while they're blocked and unpaused, and the nags reach Slack
 		await Promise.all([
-			this.waitForNags(pootleCl, 'Dev-Pootle', 1),
-			this.waitForNags(perkinCl, 'Dev-Perkin', 1)
+			this.waitForSlackNags(pootleCl, 'Dev-Pootle', 1),
+			this.waitForSlackNags(perkinCl, 'Dev-Perkin', 1)
 		])
 
+		// From here on, count nag decisions, not Slack messages. A nag decided just before the
+		// pause can reach Slack after it, so counting messages races. The pause and every nag
+		// decision run in the same process, and a nag pass doesn't yield between checking for a
+		// pause and counting the nag, so once pauseEdge returns the paused edge's count is final.
 		this.info('Pausing Main -> Dev-Pootle')
 		await this.pauseEdge('Main', 'Dev-Pootle', 'Checking that a paused edge stops nagging')
+		const nagsAtPause = await this.nagCount('Dev-Pootle')
 
-		const nagsAtPause = await this.countNags(pootleCl, 'Dev-Pootle')
+		// let the control edge nag twice, so nag passes have run while the edge was paused
+		await this.waitForNagCount('Dev-Perkin', await this.nagCount('Dev-Perkin') + 2)
 
-		// give the paused edge several nag windows to stay quiet in, timed off the control edge
-		const controlNags = await this.countNags(perkinCl, 'Dev-Perkin')
-		await this.waitForNags(perkinCl, 'Dev-Perkin', controlNags + 2)
-
-		const nagsWhilePaused = await this.countNags(pootleCl, 'Dev-Pootle')
-		if (nagsWhilePaused > nagsAtPause) {
+		const nagsWhilePaused = await this.nagCount('Dev-Pootle')
+		if (nagsWhilePaused !== nagsAtPause) {
 			throw new Error(`paused edge nagged ${nagsWhilePaused - nagsAtPause} more time(s) while paused`)
 		}
 
 		this.info('Unpausing Main -> Dev-Pootle')
 		await this.unpauseEdge('Main', 'Dev-Pootle')
 
-		await this.waitForNags(pootleCl, 'Dev-Pootle', nagsAtPause + 1)
+		await this.waitForNagCount('Dev-Pootle', nagsAtPause + 1)
+	}
+
+	private async nagCount(target: string) {
+		return (await this.getBranchState('Main')).getNagCount(this.fullBranchName(target))
+	}
+
+	private waitForNagCount(target: string, count: number) {
+		return retryWithBackoff(`Main -> ${target} to decide to nag ${count} time(s)`, async () =>
+			(await this.nagCount(target)) >= count || null)
 	}
 
 	private async getConflictCl(target: string) {
@@ -81,14 +92,14 @@ export class NagWhenPaused extends FunctionalTest {
 		return conflictCl
 	}
 
-	private async countNags(cl: number, target: string) {
+	private async countSlackNags(cl: number, target: string) {
 		const messages = await this.getSlackThreadMessages(cl, target)
 		return messages.filter(message => message.indexOf(NAG_TEXT) >= 0).length
 	}
 
-	private waitForNags(cl: number, target: string, count: number) {
-		return retryWithBackoff(`Main -> ${target} to nag ${count} time(s)`, async () =>
-			(await this.countNags(cl, target)) >= count || null)
+	private waitForSlackNags(cl: number, target: string, count: number) {
+		return retryWithBackoff(`Main -> ${target} to nag ${count} time(s) in Slack`, async () =>
+			(await this.countSlackNags(cl, target)) >= count || null)
 	}
 
 	getBotSettings() {
