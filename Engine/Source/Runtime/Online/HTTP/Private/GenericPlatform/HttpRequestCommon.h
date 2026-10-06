@@ -16,6 +16,9 @@ class FHttpRequestCommon : public FHttpRequestImpl
 public:
 	// IHttpBase
 	virtual FString GetURLParameter(const FString& ParameterName) const override;
+	virtual FString GetContentType() const override;
+	virtual uint64 GetContentLength() const override;
+	virtual const TArray<uint8>& GetContent() const override;
 
 	// IHttpRequest
 	virtual void SetHeader(const FString& HeaderName, const FString& HeaderValue) override;
@@ -52,7 +55,7 @@ public:
 	virtual float GetElapsedTime() const override;
 
 	virtual bool IsThreadedRequestComplete() = 0;
-	virtual bool StartThreadedRequest();
+	bool StartThreadedRequest();
 	virtual void TickThreadedRequest(float DeltaSeconds) = 0;
 
 	void StartWaitingInQueue();
@@ -79,6 +82,7 @@ protected:
 	void PostProcess();
 	void PopulateUserAgentHeader();
 	virtual bool SetupRequest() = 0;
+	virtual bool StartThreadedRequestImpl() = 0;
 	bool PreCheck() const;
 
 	/**
@@ -112,7 +116,13 @@ protected:
 
 	float GetActivityTimeoutOrDefault() const;
 
+	virtual void SetContent(const TArray<uint8>& ContentPayload) override;
+	virtual void SetContent(TArray<uint8>&& ContentPayload) override;
+	virtual void SetContentAsString(const FString& ContentString) override;
+	bool SetContentDefaultImpl(TArray<uint8>&& ContentPayload);
+	bool SetContentAsStringDefaultImpl(const FString& ContentString);
 	bool SetContentAsStreamedFileDefaultImpl(const FString& Filename);
+	bool SetContentFromStreamDefaultImpl(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream);
 	bool OpenRequestPayloadDefaultImpl();
 	void CloseRequestPayloadDefaultImpl();
 

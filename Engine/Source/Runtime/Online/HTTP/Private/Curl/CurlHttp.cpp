@@ -278,22 +278,6 @@ TArray<FString> FCurlHttpRequest::GetAllHeaders() const
 	return Result;
 }
 
-FString FCurlHttpRequest::GetContentType() const
-{
-	return GetHeader(TEXT( "Content-Type" ));
-}
-
-uint64 FCurlHttpRequest::GetContentLength() const
-{
-	return RequestPayload.IsValid() ? RequestPayload->GetContentLength() : 0;
-}
-
-const TArray<uint8>& FCurlHttpRequest::GetContent() const
-{
-	static const TArray<uint8> EmptyContent;
-	return RequestPayload.IsValid() ? RequestPayload->GetContent() : EmptyContent;
-}
-
 void FCurlHttpRequest::SetVerb(const FString& InVerb)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
@@ -323,30 +307,18 @@ void FCurlHttpRequest::SetContent(const TArray<uint8>& ContentPayload)
 
 void FCurlHttpRequest::SetContent(TArray<uint8>&& ContentPayload)
 {
-	if (CompletionStatus == EHttpRequestStatus::Processing)
+	if (SetContentDefaultImpl(MoveTemp(ContentPayload)))
 	{
-		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest::SetContent() - attempted to set content on a request that is inflight");
-		return;
+		bIsRequestPayloadSeekable = true;
 	}
-
-	RequestPayload = MakeUnique<FRequestPayloadInMemory>(MoveTemp(ContentPayload));
-	bIsRequestPayloadSeekable = true;
 }
 
 void FCurlHttpRequest::SetContentAsString(const FString& ContentString)
 {
-	if (CompletionStatus == EHttpRequestStatus::Processing)
+	if (SetContentAsStringDefaultImpl(ContentString))
 	{
-		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest::SetContentAsString() - attempted to set content on a request that is inflight");
-		return;
+		bIsRequestPayloadSeekable = true;
 	}
-
-	uint64 Utf8Length = FPlatformString::ConvertedLength<UTF8CHAR>(*ContentString, ContentString.Len());
-	TArray<uint8> Buffer;
-	Buffer.SetNumUninitialized(Utf8Length);
-	FPlatformString::Convert((UTF8CHAR*)Buffer.GetData(), Buffer.Num(), *ContentString, ContentString.Len());
-	RequestPayload = MakeUnique<FRequestPayloadInMemory>(MoveTemp(Buffer));
-	bIsRequestPayloadSeekable = true;
 }
 
 bool FCurlHttpRequest::SetContentAsStreamedFile(const FString& Filename)
@@ -362,15 +334,11 @@ bool FCurlHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 
 bool FCurlHttpRequest::SetContentFromStream(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream)
 {
-	UE_LOGF(LogHttp, Verbose, "FCurlHttpRequest::SetContentFromStream() - %ls", *Stream->GetArchiveName());
-
-	if (CompletionStatus == EHttpRequestStatus::Processing)
+	if (!SetContentFromStreamDefaultImpl(Stream))
 	{
-		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest::SetContentFromStream() - attempted to set content on a request that is inflight");
 		return false;
 	}
 
-	RequestPayload = MakeUnique<FRequestPayloadInFileStream>(Stream);
 	bIsRequestPayloadSeekable = false;
 	return true;
 }
@@ -920,7 +888,7 @@ bool FCurlHttpRequest::SetupRequest()
 	return true;
 }
 
-bool FCurlHttpRequest::StartThreadedRequest()
+bool FCurlHttpRequest::StartThreadedRequestImpl()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest);
 	{
@@ -1081,8 +1049,8 @@ bool FCurlHttpRequest::StartThreadedRequest()
 #endif
 
 	ElapsedTime = 0.0f;
-	
-	return FHttpRequestCommon::StartThreadedRequest();
+
+	return true;
 }
 
 void FCurlHttpRequest::SetupOptionUnixSocketPath()

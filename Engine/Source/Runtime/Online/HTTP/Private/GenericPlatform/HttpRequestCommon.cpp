@@ -678,6 +678,10 @@ float FHttpRequestCommon::GetElapsedTime() const
 
 bool FHttpRequestCommon::StartThreadedRequest()
 {
+	if (!StartThreadedRequestImpl())
+	{
+		return false;
+	}
 	LogRequest();
 	return true;
 }
@@ -746,6 +750,44 @@ float FHttpRequestCommon::GetActivityTimeoutOrDefault() const
 	return ActivityTimeoutSecs.Get(FHttpModule::Get().GetHttpActivityTimeout());
 }
 
+FString FHttpRequestCommon::GetContentType() const
+{
+	return GetHeader(TEXT("Content-Type"));
+}
+
+uint64 FHttpRequestCommon::GetContentLength() const
+{
+	return RequestPayload.IsValid() ? RequestPayload->GetContentLength() : 0;
+}
+
+const TArray<uint8>& FHttpRequestCommon::GetContent() const
+{
+	static const TArray<uint8> EmptyContent;
+	return RequestPayload.IsValid() ? RequestPayload->GetContent() : EmptyContent;
+}
+
+void FHttpRequestCommon::SetContent(const TArray<uint8>& ContentPayload)
+{
+	SetContent(CopyTemp(ContentPayload));
+}
+
+void FHttpRequestCommon::SetContent(TArray<uint8>&& ContentPayload)
+{
+	SetContentDefaultImpl(MoveTemp(ContentPayload));
+}
+
+bool FHttpRequestCommon::SetContentDefaultImpl(TArray<uint8>&& ContentPayload)
+{
+	if (CompletionStatus == EHttpRequestStatus::Processing)
+	{
+		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetContentDefaultImpl() - attempted to set content on a request that is inflight");
+		return false;
+	}
+
+	RequestPayload = MakeUnique<FRequestPayloadInMemory>(MoveTemp(ContentPayload));
+	return true;
+}
+
 bool FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl(const FString& Filename)
 {
 	UE_LOGF(LogHttp, Verbose, "FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl() - %ls", *Filename);
@@ -757,6 +799,41 @@ bool FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl(const FString& File
 	}
 
 	RequestPayload = MakeUnique<FRequestPayloadInFileStream>(*Filename);
+	return true;
+}
+
+void FHttpRequestCommon::SetContentAsString(const FString& ContentString)
+{
+	SetContentAsStringDefaultImpl(ContentString);
+}
+
+bool FHttpRequestCommon::SetContentAsStringDefaultImpl(const FString& ContentString)
+{
+	if (CompletionStatus == EHttpRequestStatus::Processing)
+	{
+		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetContentAsStringDefaultImpl() - attempted to set content on a request that is inflight");
+		return false;
+	}
+
+	uint64 Utf8Length = FPlatformString::ConvertedLength<UTF8CHAR>(*ContentString, ContentString.Len());
+	TArray<uint8> Buffer;
+	Buffer.SetNumUninitialized(Utf8Length);
+	FPlatformString::Convert((UTF8CHAR*)Buffer.GetData(), Buffer.Num(), *ContentString, ContentString.Len());
+	RequestPayload = MakeUnique<FRequestPayloadInMemory>(MoveTemp(Buffer));
+	return true;
+}
+
+bool FHttpRequestCommon::SetContentFromStreamDefaultImpl(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream)
+{
+	UE_LOGF(LogHttp, Verbose, "FHttpRequestCommon::SetContentFromStreamDefaultImpl() - %ls", *Stream->GetArchiveName());
+
+	if (CompletionStatus == EHttpRequestStatus::Processing)
+	{
+		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetContentFromStreamDefaultImpl() - attempted to set content on a request that is inflight");
+		return false;
+	}
+
+	RequestPayload = MakeUnique<FRequestPayloadInFileStream>(Stream);
 	return true;
 }
 

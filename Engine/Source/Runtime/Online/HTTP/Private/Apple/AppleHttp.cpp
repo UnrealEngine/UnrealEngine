@@ -15,6 +15,7 @@
 #include "Apple/ScopeAutoreleasePool.h"
 
 #include "Interfaces/IHttpRequest.h"
+#include "GenericPlatform/HttpRequestPayload.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/App.h"
 #include "Misc/Base64.h"
@@ -510,79 +511,39 @@ TArray<FString> FAppleHttpRequest::GetAllHeaders() const
 
 const TArray<uint8>& FAppleHttpRequest::GetContent() const
 {
-	StorageForGetContent.Empty();
-	if (StreamedContentSource.IsType<FNoStreamSource>())
-	{
-		SCOPED_AUTORELEASE_POOL;
-		NSData* Body = Request.HTTPBody; // accessing HTTPBody will call retain autorelease on the value, increasing its retain count
-		StorageForGetContent.Append((const uint8*)Body.bytes, Body.length);
-	}
-	else
+	if (!StreamedContentSource.IsType<FNoStreamSource>())
 	{
 		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::GetContent() called on a request that is set up for streaming a file. Return value is an empty buffer");
+		static const TArray<uint8> EmptyContent;
+		return EmptyContent;
 	}
-	return StorageForGetContent;
-}
-
-void FAppleHttpRequest::SetContent(const TArray<uint8>& ContentPayload)
-{
-	if (CompletionStatus == EHttpRequestStatus::Processing)
-	{
-		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContent() - attempted to set content on a request that is inflight");
-		return;
-	}
-	
-	StreamedContentSource.Emplace<FNoStreamSource>();
-	Request.HTTPBody = [NSData dataWithBytes:ContentPayload.GetData() length:ContentPayload.Num()];
-	ContentBytesLength = ContentPayload.Num();
-}
-
-void FAppleHttpRequest::SetContent(TArray<uint8>&& ContentPayload)
-{
-	if (CompletionStatus == EHttpRequestStatus::Processing)
-	{
-		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContent() - attempted to set content on a request that is inflight");
-		return;
-	}
-
-	UE_LOGF(LogHttp, Verbose, "FAppleHttpRequest::SetContent(). Payload size %d", ContentPayload.Num());
-
-	StreamedContentSource.Emplace<FNoStreamSource>();
-	// We cannot use NSData dataWithBytesNoCopy:length:freeWhenDone: and keep the data in this instance because we don't have control
-	// over the lifetime of the request copy that NSURLSessionTask keeps
-	Request.HTTPBody = [NSData dataWithBytes:ContentPayload.GetData() length:ContentPayload.Num()];
-	ContentBytesLength = ContentPayload.Num();
-
-	// Clear argument content since client code probably expects that
-	ContentPayload.Empty();
-}
-
-FString FAppleHttpRequest::GetContentType() const
-{
-	FString ContentType = GetHeader(TEXT("Content-Type"));
-	return ContentType;
+	return FHttpRequestCommon::GetContent();
 }
 
 uint64 FAppleHttpRequest::GetContentLength() const
 {
+	if (StreamedContentSource.IsType<FNoStreamSource>())
+	{
+		return FHttpRequestCommon::GetContentLength();
+	}
 	return ContentBytesLength;
+}
+
+void FAppleHttpRequest::SetContent(TArray<uint8>&& ContentPayload)
+{
+	if (SetContentDefaultImpl(MoveTemp(ContentPayload)))
+	{
+		StreamedContentSource.Emplace<FNoStreamSource>();
+	}
 }
 
 void FAppleHttpRequest::SetContentAsString(const FString& ContentString)
 {
-	if (CompletionStatus == EHttpRequestStatus::Processing)
-	{
-		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContentAsString() - attempted to set content on a request that is inflight");
-		return;
-	}
-
 	UE_LOGF(LogHttp, Verbose, "FAppleHttpRequest::SetContentAsString() - %ls", *ContentString);
-	FTCHARToUTF8 Converter(*ContentString);
-
-	StreamedContentSource.Emplace<FNoStreamSource>();
-	// The extra length computation here is unfortunate, but it's technically not safe to assume the length is the same.
-	Request.HTTPBody = [NSData dataWithBytes:(ANSICHAR*)Converter.Get() length:Converter.Length()];
-	ContentBytesLength = Converter.Length();
+	if (SetContentAsStringDefaultImpl(ContentString))
+	{
+		StreamedContentSource.Emplace<FNoStreamSource>();
+	}
 }
 
 bool FAppleHttpRequest::SetContentAsStreamedFile(const FString& Filename)
@@ -592,7 +553,7 @@ bool FAppleHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 	FString PlatformFilename = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*Filename);
 
 	UE_LOGF(LogHttp, Verbose, "FAppleHttpRequest::SetContentAsStreamedFile() - %ls", *PlatformFilename);
-	
+
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
 		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContentAsStreamedFile() - attempted to set content on a request that is inflight");
@@ -673,6 +634,8 @@ bool FAppleHttpRequest::ProcessRequest()
 	{
 
 		FHttpModule::Get().GetHttpManager().AddRequest(SharedThis(this));
+
+		SetNativeRequestBodyFromPayload();
 
 		// for background sessions we must use the download/upload APIs instead of the dataTask ones
 		// it is a requirement for the background session to handle these requests while in background
@@ -762,6 +725,21 @@ bool FAppleHttpRequest::SetupRequest()
 	}
 	
 	return true;
+}
+
+void FAppleHttpRequest::SetNativeRequestBodyFromPayload()
+{
+	if (!StreamedContentSource.IsType<FNoStreamSource>() || !RequestPayload.IsValid())
+	{
+		return;
+	}
+
+	SCOPED_AUTORELEASE_POOL;
+	// Assign even when empty so a reused request doesn't resend the body from a previous run.
+	// We cannot use NSData dataWithBytesNoCopy:length:freeWhenDone: and keep the data in this instance because
+	// we don't have control over the lifetime of the request copy that NSURLSessionTask keeps
+	const TArray<uint8>& PayloadContent = RequestPayload->GetContent();
+	Request.HTTPBody = PayloadContent.IsEmpty() ? nil : [NSData dataWithBytes:PayloadContent.GetData() length:PayloadContent.Num()];
 }
 
 FHttpResponsePtr FAppleHttpRequest::CreateResponse()
@@ -915,8 +893,10 @@ void FAppleHttpRequest::CheckProgressDelegate()
 	}
 }
 
-bool FAppleHttpRequest::StartThreadedRequest()
+bool FAppleHttpRequest::StartThreadedRequestImpl()
 {
+	SetNativeRequestBodyFromPayload();
+
 	if (bCanceled)
 	{
 		UE_LOGF(LogHttp, Verbose, "StartThreadedRequest ignored because request has been canceled. %ls url=%ls", *GetVerb(), *GetURL());
@@ -944,8 +924,8 @@ bool FAppleHttpRequest::StartThreadedRequest()
 	Task.delegate = Response->ResponseDelegate;
 
 	[[Task retain] resume];
-	
-	return FHttpRequestCommon::StartThreadedRequest();
+
+	return true;
 }
 
 bool FAppleHttpRequest::IsThreadedRequestComplete()

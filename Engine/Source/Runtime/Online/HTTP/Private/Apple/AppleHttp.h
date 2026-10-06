@@ -27,8 +27,7 @@ public:
 	friend class FAppleHttpResponse;
 
 	//~ Begin IHttpBase Interface
-	virtual TArray<FString> GetAllHeaders() const override;	
-	virtual FString GetContentType() const override;
+	virtual TArray<FString> GetAllHeaders() const override;
 	virtual uint64 GetContentLength() const override;
 	virtual const TArray<uint8>& GetContent() const override;
 	//~ End IHttpBase Interface
@@ -36,10 +35,9 @@ public:
 	//~ Begin IHttpRequest Interface
 	virtual FString GetVerb() const override;
 	virtual void SetVerb(const FString& Verb) override;
-	virtual void SetContent(const TArray<uint8>& ContentPayload) override;
 	virtual void SetContent(TArray<uint8>&& ContentPayload) override;
 	virtual void SetContentAsString(const FString& ContentString) override;
-    virtual bool SetContentAsStreamedFile(const FString& Filename) override;
+	virtual bool SetContentAsStreamedFile(const FString& Filename) override;
 	virtual bool SetContentFromStream(TSharedRef<FArchive> Stream) override;
 	virtual void SetHeader(const FString& HeaderName, const FString& HeaderValue) override;
 	virtual void AppendToHeader(const FString& HeaderName, const FString& AdditionalHeaderValue) override;
@@ -48,7 +46,7 @@ public:
 	//~ End IHttpRequest Interface
 
 	//~ Begin IHttpRequestThreaded Interface
-	virtual bool StartThreadedRequest() override;
+	virtual bool StartThreadedRequestImpl() override;
 	virtual void FinishRequest() override;
 	virtual bool IsThreadedRequestComplete() override;
 	virtual void TickThreadedRequest(float DeltaSeconds) override;
@@ -96,6 +94,13 @@ private:
 	 */
 	virtual bool SetupRequest() override;
 
+	/**
+	 * Copy the in-memory payload into the native request body. Must be called right before the native task is
+	 * created: from StartThreadedRequestImpl() normally, or from ProcessRequest() in ImmediateRequest mode which
+	 * creates the task without going through the http thread.
+	 */
+	void SetNativeRequestBodyFromPayload();
+
 	virtual FHttpResponsePtr CreateResponse() override;
 	virtual void MockResponseData() override;
 
@@ -128,11 +133,8 @@ private:
 	 */
 	TVariant<FNoStreamSource, FInvalidStreamSource, FString, TSharedRef<FArchive>> StreamedContentSource;
 
-	/** The request payload length in bytes. This must be tracked separately for a file stream */
+	/** The streamed request payload length in bytes. In-memory payload length comes from RequestPayload instead */
 	uint64 ContentBytesLength;
-
-	/** Array used to retrieve back content set on the ObjC request when calling GetContent*/
-	mutable TArray<uint8> StorageForGetContent;
 
 	/** Last reported bytes written */
 	int32 LastReportedBytesWritten;

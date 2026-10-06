@@ -47,9 +47,6 @@ public:
 
 	//~ Begin IHttpBase Interface
 	virtual TArray<FString> GetAllHeaders() const override;
-	virtual FString GetContentType() const override;
-	virtual uint64 GetContentLength() const override;
-	virtual const TArray<uint8>& GetContent() const override;
 	//~ End IHttpBase Interface
 
 	//~ Begin IHttpRequest Interface
@@ -67,7 +64,7 @@ public:
 	//~ End IHttpRequest Interface
 
 	//~ Begin IHttpRequestThreaded Interface
-	virtual bool StartThreadedRequest() override;
+	virtual bool StartThreadedRequestImpl() override;
 	virtual void FinishRequest() override;
 	virtual bool IsThreadedRequestComplete() override;
 	virtual void TickThreadedRequest(float DeltaSeconds) override;
