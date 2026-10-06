@@ -1886,10 +1886,10 @@ void AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& Packag
 
 static void FullyLoadAndResetLoaderForPackages(TArray<FString>& InPackageNamesToLoad, TArray<UPackage*>& OutLoadedPackages)
 {
-	TArray<UObject*, TInlineAllocator<32>> LoadedObjects;
+	TArray<UObject*, TInlineAllocator<32>> PackagesToResetLoaders;
 	TArray<int32, TInlineAllocator<32>> PendingPackageRequestIds;
 
-	LoadedObjects.Reserve(InPackageNamesToLoad.Num());
+	PackagesToResetLoaders.Reserve(InPackageNamesToLoad.Num());
 	OutLoadedPackages.Reserve(InPackageNamesToLoad.Num());
 	PendingPackageRequestIds.Reserve(InPackageNamesToLoad.Num());
 	for (const FString& PackageName : InPackageNamesToLoad)
@@ -1897,19 +1897,27 @@ static void FullyLoadAndResetLoaderForPackages(TArray<FString>& InPackageNamesTo
 		UPackage* Package = FindPackage(nullptr, *PackageName);
 		if (Package)
 		{
-			LoadedObjects.Emplace(Package);
+			PackagesToResetLoaders.Emplace(Package);
 			OutLoadedPackages.Emplace(Package);
 
 			if (!Package->IsFullyLoaded())
 			{
-				PendingPackageRequestIds.Emplace(LoadPackageAsync(PackageName));
+				const int32 RequestId = LoadPackageAsync(Package->GetName(), FLoadPackageAsyncOptionalParams{ .PackagePriority = INT32_MAX });
+				if (RequestId != INDEX_NONE)
+				{
+					PendingPackageRequestIds.Emplace(RequestId);
+				}
 			}
 		}
 	}
 
 	// Detach the linkers of any loaded packages so that SCC can overwrite the files...
-	FlushAsyncLoading(PendingPackageRequestIds);
-	ResetLoaders(LoadedObjects);
+	if (PendingPackageRequestIds.Num() > 0)
+	{
+		FlushAsyncLoading(PendingPackageRequestIds);
+	}
+
+	ResetLoaders(PackagesToResetLoaders);
 }
 
 bool AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& PackageNames)

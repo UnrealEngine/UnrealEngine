@@ -1186,22 +1186,30 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 	{
 		const double TimeStartedFlush = FPlatformTime::Seconds();
 
-		TArray<UObject*> LoadedObjects;
+		TArray<UObject*> PackagesToResetLoaders;
 		TArray<int32> PendingPackageRequestIds;
-		LoadedObjects.Reserve(UnlinkPackages.Num());
+		PackagesToResetLoaders.Reserve(UnlinkPackages.Num());
 		PendingPackageRequestIds.Reserve(UnlinkPackages.Num());
 		for (UPackage* Package : UnlinkPackages)
 		{
-			LoadedObjects.Emplace(Package);
+			PackagesToResetLoaders.Emplace(Package);
 
 			if (!Package->IsFullyLoaded())
 			{
-				PendingPackageRequestIds.Emplace(LoadPackageAsync(Package->GetName()));
+				const int32 RequestId = LoadPackageAsync(Package->GetName(), FLoadPackageAsyncOptionalParams{ .PackagePriority = INT32_MAX });
+				if (RequestId != INDEX_NONE)
+				{
+					PendingPackageRequestIds.Emplace(RequestId);
+				}
 			}
 		}
 
-		FlushAsyncLoading(PendingPackageRequestIds);
-		ResetLoaders(LoadedObjects);
+		if (PendingPackageRequestIds.Num() > 0)
+		{
+			FlushAsyncLoading(PendingPackageRequestIds);
+		}
+
+		ResetLoaders(PackagesToResetLoaders);
 
 		TimeTakenFlush = FPlatformTime::Seconds() - TimeStartedFlush;
 	}

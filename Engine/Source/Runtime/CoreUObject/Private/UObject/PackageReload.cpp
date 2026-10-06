@@ -428,10 +428,46 @@ void DumpExternalReferences(UObject* InObject, UPackage* InPackage)
 }
 
 /**
- * Given a package, validate and prepare it for reload.
+ * Given an array of package references, prepare them for reload.
+ */
+void PreparePackagesForReload(const TArray<FExistingPackageReference>& InPackageReferences)
+{
+	TArray<UObject*> PackagesToResetLoaders;
+	TArray<int32> PendingPackageRequestIds;
+
+	PackagesToResetLoaders.Reserve(InPackageReferences.Num());
+	PendingPackageRequestIds.Reserve(InPackageReferences.Num());
+
+	for (const FExistingPackageReference& PackageReference : InPackageReferences)
+	{
+		if (UPackage* Package = PackageReference.RawRef)
+		{
+			PackagesToResetLoaders.Emplace(Package);
+
+			if (!Package->IsFullyLoaded())
+			{
+				const int32 RequestId = LoadPackageAsync(Package->GetName(), FLoadPackageAsyncOptionalParams{ .PackagePriority = INT32_MAX });
+				if (RequestId != INDEX_NONE)
+				{
+					PendingPackageRequestIds.Emplace(RequestId);
+				}
+			}
+		}
+	}
+
+	if (PendingPackageRequestIds.Num() > 0)
+	{
+		FlushAsyncLoading(PendingPackageRequestIds);
+	}
+
+	ResetLoaders(PackagesToResetLoaders);
+}
+
+/**
+ * Given a package, validate for reload.
  * @return The package to be reloaded, or null if the given package isn't valid to be reloaded.
  */
-UPackage* ValidateAndPreparePackageForReload(UPackage* InExistingPackage)
+UPackage* ValidatePackageForReload(UPackage* InExistingPackage)
 {
 	// We can't reload memory-only packages
 	if (InExistingPackage->HasAnyPackageFlags(PKG_InMemoryOnly))
@@ -439,14 +475,6 @@ UPackage* ValidateAndPreparePackageForReload(UPackage* InExistingPackage)
 		UE_LOGF(LogUObjectGlobals, Warning, "ReloadPackage cannot reload '%ls' as it is marked PKG_InMemoryOnly.", *InExistingPackage->GetName());
 		return nullptr;
 	}
-
-	// Make sure the package has finished loading before we try and unload it again
-	if (!InExistingPackage->IsFullyLoaded())
-	{
-		FlushAsyncLoading();
-		InExistingPackage->FullyLoad();
-	}
-	ResetLoaders(InExistingPackage);
 
 	return InExistingPackage;
 }
@@ -646,14 +674,21 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 	PackageReloadInternal::FExistingPackageReferences ExistingPackages;
 	ExistingPackages.Refs.Reserve(InPackagesToReload.Num());
 	{
-		FScopedSlowTask PreparingPackagesForReloadSlowTask((float)InPackagesToReload.Num(), NSLOCTEXT("CoreUObject", "PreparingPackagesForReload", "Preparing Packages for Reload"));
+		FScopedSlowTask PreparingPackagesForReloadSlowTask(3.f, NSLOCTEXT("CoreUObject", "PreparingPackagesForReload", "Preparing Packages for Reload"));
 
+		PreparingPackagesForReloadSlowTask.EnterProgressFrame(1.0f);
 		for (const FReloadPackageData& PackageToReloadData : InPackagesToReload)
 		{
-			PreparingPackagesForReloadSlowTask.EnterProgressFrame(1.0f);
-			ExistingPackages.Refs.Emplace(PackageReloadInternal::ValidateAndPreparePackageForReload(PackageToReloadData.PackageToReload));
+			ExistingPackages.Refs.Emplace(PackageReloadInternal::ValidatePackageForReload(PackageToReloadData.PackageToReload));
 		}
 
+		PreparingPackagesForReloadSlowTask.EnterProgressFrame(1.0f);
+		if (ExistingPackages.Refs.Num() > 0)
+		{
+			PackageReloadInternal::PreparePackagesForReload(ExistingPackages.Refs);
+		}
+
+		PreparingPackagesForReloadSlowTask.EnterProgressFrame(1.0f);
 		if (ExistingPackages.Refs.Num() > 0)
 		{
 			// Run a GC before we start to clean-up any lingering objects that may reference things we're about to reload
@@ -709,6 +744,14 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 
 			FScopedSlowTask FixingUpReferencesSlowTask((float)((NumPackagesInBatch * 4) + GUObjectArray.GetObjectArrayNum()), NSLOCTEXT("CoreUObject", "FixingUpReferences", "Fixing-Up References"));
 
+			// Finish any in-flight async loads before fixing up references, as objects that are still being loaded are skipped by the
+			// fix-up sweep, and don't exist yet for the PrePackageFixup/OnPackageFixup listeners that handle references the sweep can't.
+			// Any of their references to the old package would never be fixed-up (later batches only fix-up references to their own packages).
+			if (IsAsyncLoading())
+			{
+				FlushAsyncLoading();
+			}
+
 			// Pre-pass to notify things that the package old package is about to be fixed-up
 			TArray<UObject*> PotentialReferencers;
 			TMap<UObject*, PackageReloadInternal::FObjectAndPackageIndex> OldObjectToNewData;
@@ -736,6 +779,12 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 						}
 					}
 				}
+			}
+
+			// The fix-up listeners above may have started loads of their own; finish those too so the sweep doesn't skip half-loaded objects
+			if (IsAsyncLoading())
+			{
+				FlushAsyncLoading();
 			}
 
 			// Main pass to go through and fix-up any references pointing to data from the old package to point to data from the new package
