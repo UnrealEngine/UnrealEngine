@@ -1315,7 +1315,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	}
 	else
 	{
-		ensureMsgf(NumProcessed == AssetDataList.Num(),
+		ensureMsgf(OutResults.bWasCancelled || NumProcessed == AssetDataList.Num(),
 			TEXT("Not all assets were processed: %d skipped + %d checked != %d total"),
 			ValidationRange.GetNumSkipped(), OutResults.NumChecked, AssetDataList.Num());
 	}
