@@ -1024,8 +1024,13 @@ void SControlRigBaseListWidget::HandlePathSelected(const FString& NewPath)
 
 void SControlRigBaseListWidget::HandleAssetViewFolderEntered(const FString& NewPath)
 {
-	SetCurrentlySelectedPath(NewPath);
+	FString InternalPath;
+	if (IContentBrowserDataModule::Get().GetSubsystem()->TryConvertVirtualPath(NewPath, InternalPath) == EContentBrowserPathType::Internal)
+	{
+		SetCurrentlySelectedPath(InternalPath);
+	}
 
+	// Asset Dialog delegate needs the virtual path
 	TArray<FString> NewPaths;
 	NewPaths.Add(NewPath);
 	SetPathsDelegate.Execute(NewPaths);
