@@ -504,25 +504,34 @@ static TMap<uint32, int32> GatherLandscapeLODOverrides(const UWorld* World, cons
 		{
 			continue;
 		}
-		
+
+		// Skip proxies without quads (never imported); they keep the default landscape LOD.
+		if (LandscapeProxy->SubsectionSizeQuads <= 0 || LandscapeProxy->ComponentSizeQuads <= 0)
+		{
+			continue;
+		}
+
 		const uint32 LandscapeKey = LandscapeProxy->ComputeLandscapeKey();
 		int32 OptimalLODLevel = INDEX_NONE;
 
 		// All components within the same landscape (and thus its render system) should have the same number of quads and the same extent.
 		// therefore we can simply find the first component and compute its optimal LOD level.
-		const double FullExtent = LandscapeProxy->SubsectionSizeQuads * FMath::Max(LandscapeProxy->GetTransform().GetScale3D().X, LandscapeProxy->GetTransform().GetScale3D().Y);
+		// Use the absolute scale so that a landscape mirrored on both axes is measured by its extent rather than by the sign of its scale.
+		const double FullExtent = LandscapeProxy->SubsectionSizeQuads * FVector2D(LandscapeProxy->GetTransform().GetScale3D()).GetAbsMax();
 		const double NumQuads = LandscapeProxy->ComponentSizeQuads;
 		const double LandscapeResolution = FullExtent / NumQuads;
 
 		// Double the required landscape resolution to achieve 2 quads per pixel.
 		const double LandscapeComponentUnitsPerQuad = 2.0 * LandscapeResolution;
-		check(LandscapeComponentUnitsPerQuad > 0.f);
+		// A non-positive quad size means the X/Y scale is zero (or NaN); leave the landscape at its default LOD.
+		if (LandscapeComponentUnitsPerQuad > 0.0)
+		{
+			// Derived from:
+			// (ComponentWorldExtent / WaterInfoWorldspaceExtent) * WaterInfoTextureResolution = (NumComponentQuads / 2 ^ (LodLevel))
+			OptimalLODLevel = FMath::Max(WaterInfoRenderLandscapeMinimumMipLevel, FMath::FloorToInt(FMath::Log2(WaterInfoUnitsPerPixel / LandscapeComponentUnitsPerQuad)));
 
-		// Derived from:
-		// (ComponentWorldExtent / WaterInfoWorldspaceExtent) * WaterInfoTextureResolution = (NumComponentQuads / 2 ^ (LodLevel))
-		OptimalLODLevel = FMath::Max(WaterInfoRenderLandscapeMinimumMipLevel, FMath::FloorToInt(FMath::Log2(WaterInfoUnitsPerPixel / LandscapeComponentUnitsPerQuad)));
-
-		LandscapeLODOverrides.Add(LandscapeKey, OptimalLODLevel);
+			LandscapeLODOverrides.Add(LandscapeKey, OptimalLODLevel);
+		}
 	}
 
 	return LandscapeLODOverrides;
