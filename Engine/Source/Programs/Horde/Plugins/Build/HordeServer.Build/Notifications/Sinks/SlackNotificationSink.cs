@@ -1108,7 +1108,7 @@ namespace HordeServer.Notifications.Sinks
 			string prefix = workflow.TriagePrefix ?? String.Empty;
 			if (issue.Severity == IssueSeverity.Error && (span.LastFailure.Annotations.BuildBlocker ?? false))
 			{
-				prefix = $"{prefix}*[BUILD BLOCKER]* ";
+				prefix = $"{prefix} *[BUILD BLOCKER]* ";
 			}
 
 			string issueSummary = issue.UserSummary ?? issue.Summary;
