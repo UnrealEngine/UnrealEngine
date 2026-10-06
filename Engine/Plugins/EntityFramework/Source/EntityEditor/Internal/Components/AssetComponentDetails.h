@@ -21,8 +21,5 @@ public:
 	ENTITYEDITOR_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayoutBuilder) override;
 
 private:
-	void CustomizeDetailsForBaseAssetComponent(TNotNull<verse::component*> BaseAssetComponent, IDetailLayoutBuilder& DetailLayoutBuilder) const;
-	void CustomizeDetailsForChildAssetComponent(TNotNull<verse::component*> ChildAssetComponent, IDetailLayoutBuilder& DetailLayoutBuilder) const;
-
 	static FReply ReplaceComponent(TWeakObjectPtr<verse::component> TargetComponentWeak, TWeakObjectPtr<UClass> TargetClassWeak, TWeakPtr<IPropertyUtilities> PropertyUtilitiesWeak);
 };

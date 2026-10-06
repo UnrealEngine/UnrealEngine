@@ -11,7 +11,6 @@ FEntityComponentCommands::FEntityComponentCommands()
 
 void FEntityComponentCommands::RegisterCommands()
 {
-	UI_COMMAND(RemoveComponent, "Remove Component", "Remove this component from the entity", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(OverrideAllObjectProperties, "Override All Component Properties", "Override all of the properties of this component from its inherited definition.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(OverrideProperty, "Override Property", "Override this property from its inherited value.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ResetPropertyToDefault, "Reset to Default", "Revert this property to its inherited value, but retain its override.", EUserInterfaceActionType::Button, FInputChord());

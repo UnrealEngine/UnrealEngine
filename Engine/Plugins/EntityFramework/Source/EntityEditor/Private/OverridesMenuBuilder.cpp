@@ -2,9 +2,7 @@
 
 #include "OverridesMenuBuilder.h"
 
-#include "CardLayoutCvar.h"
 #include "Editor/UnrealEdEngine.h"
-#include "EntityDetailsDisplayManager.h"
 #include "HAL/IConsoleManager.h"
 #include "PropertyPath.h"
 #include "ToolMenuSection.h"
@@ -31,9 +29,8 @@ static FAutoConsoleVariableRef CVarGuardBandMultiplier(
 
 FOverridesMenuBuilder::FOnClearOverrideRequested FOverridesMenuBuilder::OnClearOverrideRequestedEvent;
 
-FOverridesMenuBuilder::FOverridesMenuBuilder(bool bInIsCategoryOverride, TWeakObjectPtr<UObject> InObject, const TWeakPtr<FEntityDetailsDisplayManager>& InDisplayManager)
+FOverridesMenuBuilder::FOverridesMenuBuilder(bool bInIsCategoryOverride, TWeakObjectPtr<UObject> InObject)
 	: FToolElementRegistrationArgs("FOverridesMenuBuilder")
-	, DisplayManager(InDisplayManager)
 	, bIsCategoryOverride(bInIsCategoryOverride)
 	, Object(InObject)
 {
@@ -96,44 +93,6 @@ void FOverridesMenuBuilder::OnClearOverrideRequested(UObject* ObjectToClear, TSh
 	{
 		ClearOverride();
 	}
-}
-
-void FOverridesMenuBuilder::RemoveComponent()
-{
-	TSharedPtr<FEntityDetailsDisplayManager> DisplayManagerShared = DisplayManager.Pin();
-	if( DisplayManagerShared )
-	{
-		const verse::component* ResolvedComponent = Cast<verse::component>(Object.Get());
-		if (ResolvedComponent)
-		{
-			DisplayManagerShared->RemoveComponent(ResolvedComponent);
-		}
-		else
-		{
-			const FString ObjectName = Object.IsValid() ? Object->GetName() : TEXT("nullptr");
-			const FString ClassName = Object.IsValid() ? Object->GetClass()->GetName() : TEXT("nullptr");
-			ensureMsgf(false, TEXT("Object [%s : %s] is not of type verse::component. Ignoring RemoveComponent"), *ObjectName, *ClassName);
-		}
-	}
-	else
-	{
-		verse::component* Component = Cast<verse::component>(Object.Get());
-		if (Component && ensure(Component->GetEntity()))
-		{
-			const FScopedTransaction Transaction(LOCTEXT("RemoveComponent", "Remove Component"));
-			Component->GetEntity()->Modify();
-			UE::SceneGraphAPI::DestroyComponent(Component->GetEntityChecked(), Component);
-		}
-	}
-}
-
-bool FOverridesMenuBuilder::CanRemoveComponent() const
-{
-	// The Remove Component button is only visible with card layout since a context menu
-	// is not available on the category row
-	// In non-card layout, the remove component button already exists in the context menu
-	// in the same way as remove actor component
-	return UE::Editor::SceneGraph::IsCardlayoutEnabled();
 }
 
 void FOverridesMenuBuilder::ClearOverride()
@@ -270,20 +229,6 @@ void FOverridesMenuBuilder::InitializeMenu()
 		FCanExecuteAction::CreateSP(this, &FOverridesMenuBuilder::CanOverrideAllObjectProperties),
 		EUIActionRepeatMode::RepeatDisabled);
 
-	// TODO Pull verse::component specific actions from this class
-	// The Remove Component button is only visible with card layout since a context menu
-	// is not available on the category row
-	// In non-card layout, the remove component button already exists in the context menu
-	// in the same way as remove actor component
-	if (Cast<verse::component>(Object) && UE::Editor::SceneGraph::IsCardlayoutEnabled())
-	{
-		ActionList->MapAction(
-			Commands.RemoveComponent,
-			FExecuteAction::CreateSP(this, &FOverridesMenuBuilder::RemoveComponent),
-			FCanExecuteAction::CreateSP(this, &FOverridesMenuBuilder::CanRemoveComponent),
-			EUIActionRepeatMode::RepeatDisabled);
-	}
-
 	ActionList->MapAction(
 		Commands.OverrideProperty,
 		FExecuteAction::CreateSP(this, &FOverridesMenuBuilder::OverrideProperty),
@@ -314,11 +259,6 @@ void FOverridesMenuBuilder::InitializeMenu()
 		OverrideSection.AddMenuEntryWithCommandList(Commands.OverrideAllObjectProperties, ActionList);
 		OverrideSection.AddMenuEntryWithCommandList(Commands.ResetPropertyToDefault, ActionList, TAttribute<FText>() /* Label override */, LOCTEXT("ResetCategoryTooltip", "Revert this component to its inherited definition, but retain its override." /* Tooltip override */));
 		OverrideSection.AddMenuEntryWithCommandList(Commands.ClearOverride, ActionList, TAttribute<FText>() /* Label override */, LOCTEXT("ClearCategoryTooltip", "Revert this component to its inherited definition, and clear its override.." /* Tooltip override */));
-		if (Cast<verse::component>(Object) && UE::Editor::SceneGraph::IsCardlayoutEnabled())
-		{
-			OverrideSection.AddSeparator(TEXT("="));
-			OverrideSection.AddMenuEntryWithCommandList(Commands.RemoveComponent, ActionList);
-		}
 	}
 	else
 	{

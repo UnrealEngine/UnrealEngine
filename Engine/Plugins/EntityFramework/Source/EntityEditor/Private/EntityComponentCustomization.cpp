@@ -44,7 +44,6 @@ void FEntityComponentCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 	for (const FProperty* Property = ComponentClass->PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
 	{
 		// Customization will move all property handles for this class into a category with the same name as the class itself
-		// This is to facilitate the card layout for scene graph
 		TSharedPtr<IPropertyHandle> PropertyHandle;
 		{
 			UClass* PropertyOwnerClass = Property->GetOwnerClass();

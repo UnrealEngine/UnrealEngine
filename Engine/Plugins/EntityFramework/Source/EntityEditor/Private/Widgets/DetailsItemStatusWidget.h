@@ -22,6 +22,13 @@ struct FDetailsItemStatusWidgetStyle
 	FSlateIcon SlateIcon;
 };
 
+namespace DetailsItemStatusWidget::Private
+{
+	const FDetailsItemStatusWidgetStyle* GetDefaultStyle();
+	const FDetailsItemStatusWidgetStyle* MatchObjectState(const FPropertyStateChangeMonitor::FWatchToken& Token);
+	const FDetailsItemStatusWidgetStyle* MatchPropertyState(const FPropertyStateChangeMonitor::FWatchToken& Token);
+}
+
 class SDetailsItemStatusWidget;
 
 template <>

@@ -9,7 +9,6 @@
 #include "OverridesMenuBuilder.h"
 #include "PropertyEditorDelegates.h"
 #include "Widgets/DetailsItemStatusWidget.h"
-#include "Widgets/DetailsItemStatusWidgetBuilder.h" // MatchPropertyState
 
 namespace UE::SceneGraphEditorUIUtil
 {
@@ -29,7 +28,7 @@ bool InitializeDetailPanelOverrideButton(UObject* Object, TSharedRef<FPropertyPa
 	// TODO Update FOverridesMenuBuilder to handle multiple selection
 	const bool bIsCategoryUpdateWidget = false;
 	TSharedPtr<FOverridesMenuBuilder> OverrideContextMenuBuilder =
-		MakeShared<FOverridesMenuBuilder>(bIsCategoryUpdateWidget, Object, nullptr).ToSharedPtr();
+		MakeShared<FOverridesMenuBuilder>(bIsCategoryUpdateWidget, Object).ToSharedPtr();
 	{
 		OverrideContextMenuBuilder->SetPropertyPath(TrimmedPropertyPath);
 		OverrideContextMenuBuilder->Set_ResetToDefault(FExecuteAction::CreateLambda(ResetToDefaultFunc));

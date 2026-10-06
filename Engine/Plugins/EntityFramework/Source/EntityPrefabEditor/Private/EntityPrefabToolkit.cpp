@@ -3,7 +3,6 @@
 #include "EntityPrefabToolkit.h"
 
 #include "AssetEditorModeManager.h"
-#include "CardLayoutCvar.h"
 #include "Columns/EntityIdentificationColumns.h" // FEntityTag
 #include "EditorViewportCommands.h"
 #include "EditorViewportTabContent.h"
@@ -2180,8 +2179,6 @@ public:
 	FEntityDetailsPrefabSubobjectEditorUICustomization();
 	virtual bool HideAddComponentButton(TArrayView<UObject*> Context) const override;
 	virtual bool HideBlueprintButtons(TArrayView<UObject*> Context) const override;
-	virtual bool HideComponentsTree(TArrayView<UObject*> Context) const override;
-	virtual bool HideComponentsFilterBox(TArrayView<UObject*> Context) const override;
 };
 
 FEntityDetailsPrefabSubobjectEditorUICustomization::FEntityDetailsPrefabSubobjectEditorUICustomization() = default;
@@ -2204,16 +2201,6 @@ bool FEntityDetailsPrefabSubobjectEditorUICustomization::HideBlueprintButtons(TA
 	return true;
 }
 
-bool FEntityDetailsPrefabSubobjectEditorUICustomization::HideComponentsTree(TArrayView<UObject*> Context) const
-{
-	return UE::Editor::SceneGraph::IsCardlayoutEnabled();
-}
-	
-bool FEntityDetailsPrefabSubobjectEditorUICustomization::HideComponentsFilterBox(TArrayView<UObject*> Context) const
-{
-	return UE::Editor::SceneGraph::IsCardlayoutEnabled();
-}
-
 void FEntityPrefabToolkit::CreateWidgets()
 {
 	// Push the prefab editor context so child widgets (e.g. SSubobjectBlueprintEditor)
@@ -2230,11 +2217,8 @@ void FEntityPrefabToolkit::CreateWidgets()
 
 	DetailsView->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateSP(this, &FEntityPrefabToolkit::IsEditingEnabled));
 
-	if (!UE::Editor::SceneGraph::IsCardlayoutEnabled())
-	{
-		// The right column holds the override widget as an "
-		DetailsView->SetRightColumnMinWidth(44);
-	}
+	// The right column holds the override widget
+	DetailsView->SetRightColumnMinWidth(44);
 
 	SAssignNew(SubobjectEditor, SSubobjectBlueprintEditor)
 		.ObjectContext(this, &FEntityPrefabToolkit::GetSubobjectEditorContextObject)
@@ -2478,7 +2462,6 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_Details(const FSpawnTabArgs&
 	}
 	FPushScopeGuard PushScopeGuard(DetailsPanelScopeRow);
 
-	const SSplitter::ESizeRule SubobjectSizeRule = UE::Editor::SceneGraph::IsCardlayoutEnabled() ? SSplitter::ESizeRule::SizeToContent : SSplitter::ESizeRule::FractionOfParent;
 	TSharedPtr<SDockTab> DetailsTab = SNew(SDockTab)
 		.Label(LOCTEXT("BaseDetailsTitle", "Details"))
 		[
@@ -2491,7 +2474,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_Details(const FSpawnTabArgs&
 					.Style(FAppStyle::Get(), "SplitterDark")
 					.PhysicalSplitterHandleSize(2.0f)
 				+ SSplitter::Slot()
-				.SizeRule(SubobjectSizeRule)
+				.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 				[
 					SNew(SOverlay)
 					+ SOverlay::Slot()
@@ -3464,65 +3447,21 @@ UObject* FEntityPrefabToolkit::GetSubobjectEditorContextObject() const
 {
 	using namespace EntityPrefabToolkitLocals;
 
-	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
+	TArray<TWeakObjectPtr<verse::entity>> SelectedEntities = QuerySelectedEntities();
+	if (HaveSingleElementSelection(SelectedEntities))
 	{
-		auto GetContextFromEntity = [](TNotNull<verse::entity*> Entity) -> UObject*
-		{
-			UWorld* World = Entity->GetWorld();
-			if (ensure(World))
-			{
-				if (UE::Editor::SceneGraph::IsCardlayoutEnabled())
-				{
-					TNotNull<ALevelEntity*> LevelEntity = ALevelEntity::GetOrCreateLevelEntityActor(World->PersistentLevel);
-					AEntityProxyActor* ProxyActor = LevelEntity->GetEntityProxyFromEntity(Entity);
-					if (ensure(ProxyActor))
-					{
-						return ProxyActor;
-					}
-				}
-				else
-				{
-					return NotNullGet(Entity);
-				}
-			}
-			return nullptr;
-		};
-
-		TArray<TWeakObjectPtr<verse::entity>> SelectedEntities = QuerySelectedEntities();
-		if (HaveSingleElementSelection(SelectedEntities))
-		{
-			TNotNull<verse::entity*> Entity = SelectedEntities[0].Get();
-			return GetContextFromEntity(Entity);
-		}
-
-		TArray<TWeakObjectPtr<verse::component>> SelectedComponents = QuerySelectedComponents();
-		verse::entity* CommonEntityParent = nullptr;
-		if (ComponentsHaveCommonEntity(SelectedComponents, CommonEntityParent))
-		{
-			return GetContextFromEntity(CommonEntityParent);
-		}
-
-		// Multi selection is not supported, just show an empty details panel
-		return nullptr;
+		return SelectedEntities[0].Get();
 	}
-	else
+
+	TArray<TWeakObjectPtr<verse::component>> SelectedComponents = QuerySelectedComponents();
+	verse::entity* CommonEntityParent = nullptr;
+	if (ComponentsHaveCommonEntity(SelectedComponents, CommonEntityParent))
 	{
-		TArray<TWeakObjectPtr<verse::entity>> SelectedEntities = QuerySelectedEntities();
-		if (HaveSingleElementSelection(SelectedEntities))
-		{
-			return SelectedEntities[0].Get();
-		}
-
-		TArray<TWeakObjectPtr<verse::component>> SelectedComponents = QuerySelectedComponents();
-		verse::entity* CommonEntityParent = nullptr;
-		if (ComponentsHaveCommonEntity(SelectedComponents, CommonEntityParent))
-		{
-			return CommonEntityParent;
-		}
-
-		// Multi selection is not supported, just show an empty details panel
-		return nullptr;
+		return CommonEntityParent;
 	}
+
+	// Multi selection is not supported, just show an empty details panel
+	return nullptr;
 }
 
 void FEntityPrefabToolkit::OnSubobjectEditorSelectionChanged(const TArray<TSharedPtr<FSubobjectEditorTreeNode, ESPMode::ThreadSafe>>& SelectedNodes)

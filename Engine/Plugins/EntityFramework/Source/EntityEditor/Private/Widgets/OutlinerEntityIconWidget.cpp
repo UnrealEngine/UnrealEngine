@@ -3,7 +3,6 @@
 #include "Widgets/OutlinerEntityIconWidget.h"
 
 #include "Columns/EntityIdentificationColumns.h"
-#include "DetailsItemStatusWidgetBuilder.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"

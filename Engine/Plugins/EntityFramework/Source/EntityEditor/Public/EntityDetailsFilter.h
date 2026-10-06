@@ -29,8 +29,6 @@ public:
 	UE_API virtual TArray<FDetailsViewObjectRoot> FilterObjects(const TArray<UObject*>& SourceObjects) override;
 
 private:
-	TArray<FDetailsViewObjectRoot> FilterObjects_CardLayoutDisabled(const TArray<UObject*>& SourceObjects);
-	TArray<FDetailsViewObjectRoot> FilterObjects_CardLayoutEnabled(const TArray<UObject*>& SourceObjects);
 	EComponentRedirection ComponentRedirection = EComponentRedirection::None;
 
 	/**

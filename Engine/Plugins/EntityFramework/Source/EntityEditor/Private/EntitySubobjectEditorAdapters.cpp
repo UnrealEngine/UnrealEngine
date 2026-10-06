@@ -2,7 +2,6 @@
 
 #include "EntitySubobjectEditorAdapters.h"
 
-#include "CardLayoutCvar.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "Component.h"
@@ -202,52 +201,33 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 		TArray<RowHandle> RowHandles;
 	} EntityData;
 
-	if (!UE::Editor::SceneGraph::IsBulkEditWorkflowEnabled())
+	if (auto SelectionSet = Context.SelectionSet.Get())
 	{
-		if (Context.ObjectContext)
+		SelectionSet->ForEachSelectedElement<ITypedElementObjectInterface>([this, CoreProvider, &EntityData](const TTypedElement<ITypedElementObjectInterface>& InObjectElement)->bool
 		{
-			if (verse::entity* Entity = Cast<verse::entity>(Context.ObjectContext))
-			{
-				RowHandle EntityRow = CoreProvider->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Context.ObjectContext));
+			verse::entity* Entity = GetEntity(InObjectElement);
 
-				if (EntityRow != InvalidRowHandle)
+			if (!Entity)
+			{
+				if (verse::component* const Component = GetEntityComponent(InObjectElement))
 				{
-					EntityData.Entities.Add(Entity);
-					EntityData.RowHandles.Add(EntityRow);
+					Entity = Component->GetEntity();	// Get the parent entity
 				}
 			}
-		}
-	}
-	else
-	{
-		if (auto SelectionSet = Context.SelectionSet.Get())
-		{
-			SelectionSet->ForEachSelectedElement<ITypedElementObjectInterface>([this, CoreProvider, &EntityData](const TTypedElement<ITypedElementObjectInterface>& InObjectElement)->bool
+
+			if (!Entity)
 			{
-				verse::entity* Entity = GetEntity(InObjectElement);
-
-				if (!Entity)
-				{
-					if (verse::component* const Component = GetEntityComponent(InObjectElement))
-					{
-						Entity = Component->GetEntity();	// Get the parent entity
-					}
-				}
-
-				if (!Entity)
-				{
-					return true;
-				}
-
-				RowHandle EntityRow = CoreProvider->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(static_cast<UObject*>(Entity)));
-				if (CoreProvider->IsRowAvailable(EntityRow))
-				{
-					EntityData.Entities.Add(Entity);
-					EntityData.RowHandles.Add(EntityRow);
-				}
 				return true;
-			});
-		}
+			}
+
+			RowHandle EntityRow = CoreProvider->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(static_cast<UObject*>(Entity)));
+			if (CoreProvider->IsRowAvailable(EntityRow))
+			{
+				EntityData.Entities.Add(Entity);
+				EntityData.RowHandles.Add(EntityRow);
+			}
+			return true;
+		});
 	}
 
 	if (EntityData.RowHandles.IsEmpty())

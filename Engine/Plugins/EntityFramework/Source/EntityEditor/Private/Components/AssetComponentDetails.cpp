@@ -5,7 +5,6 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetThumbnail.h"
-#include "CardLayoutCvar.h"
 #include "Component.h"
 #include "Components/AssetComponentHelpers.h"
 #include "DetailCategoryBuilder.h"
@@ -401,177 +400,25 @@ void FAssetComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	DetailLayoutBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
 
-	if (UE::Editor::SceneGraph::IsCardlayoutEnabled())
-	{
-		if (ObjectsBeingCustomized.Num() != 1)
-		{
-			return;
-		}
+	IDetailCategoryBuilder& AssetCategoryBuilder = DetailLayoutBuilder.EditCategory(TEXT("Asset"), FText::GetEmpty(), ECategoryPriority::Important);
+	AssetCategoryBuilder.HeaderContent(SNullWidget::NullWidget, /* bWholeRowContent */ true);
 
-		verse::component* VerseComponentBeingCustomized = Cast<verse::component>(ObjectsBeingCustomized[0].Get());
-		if (VerseComponentBeingCustomized == nullptr)
-		{
-			return;
-		}
+	const FAssetComponentCustomizationInfo SharedCustomizationInfo = GetSharedCustomizationInfoForAssetObjects(ObjectsBeingCustomized);
 
-		if (FAssetComponentHelpers::IsAssetComponentBaseClass(VerseComponentBeingCustomized->GetClass()))
-		{
-			CustomizeDetailsForBaseAssetComponent(VerseComponentBeingCustomized, DetailLayoutBuilder);
-		}
-		else if (FAssetComponentHelpers::IsAssetComponent(VerseComponentBeingCustomized))
-		{
-			CustomizeDetailsForChildAssetComponent(VerseComponentBeingCustomized, DetailLayoutBuilder);
-		}
-	}
-	else
-	{
-		IDetailCategoryBuilder& AssetCategoryBuilder = DetailLayoutBuilder.EditCategory(TEXT("Asset"), FText::GetEmpty(), ECategoryPriority::Important);
-		AssetCategoryBuilder.HeaderContent(SNullWidget::NullWidget, /* bWholeRowContent */ true);
-
-		FAssetComponentCustomizationInfo SharedCustomizationInfo = GetSharedCustomizationInfoForAssetObjects(ObjectsBeingCustomized);
-		if (ObjectsBeingCustomized.Num() > 1 && UE::Editor::SceneGraph::IsBulkEditWorkflowEnabled() == false)
-		{
-			SharedCustomizationInfo = {};
-		}
-
-		AssetCategoryBuilder.AddCustomRow(FText::GetEmpty())
-			.ValueContent()
-			[
-				SNew(SAssetComponentPreviewRow)
-					.ObjectsBeingCustomized(ObjectsBeingCustomized)
-					.PropertyUtilities(DetailLayoutBuilder.GetPropertyUtilities())
-					.ReplaceComponentFunction(&FAssetComponentDetails::ReplaceComponent)
-					.ThumbnailPool(DetailLayoutBuilder.GetThumbnailPool())
-					.TopLevelAssetPath(SharedCustomizationInfo.AssetPath)
-					.AssetObject(SharedCustomizationInfo.AssetObject)
-					.AssetComponentBaseClass(SharedCustomizationInfo.AssetComponentBaseClass)
-					.AssetComponentClass(SharedCustomizationInfo.AssetComponentClass)
-					.AssetClass(SharedCustomizationInfo.AssetClass)
-			];
-	}
-}
-
-void FAssetComponentDetails::CustomizeDetailsForBaseAssetComponent(TNotNull<verse::component*> BaseAssetComponent, IDetailLayoutBuilder& DetailLayoutBuilder) const
-{
-	TSubclassOf<verse::component> TargetAssetComponentClass;
-	FTopLevelAssetPath TargetAssetPath = FAssetComponentHelpers::GetAssetPathFromComponent(BaseAssetComponent);
-	UClass* TargetAssetClass = FAssetComponentHelpers::GetFirstAssetClassForAssetComponentBaseClass(BaseAssetComponent->GetClass());
-	if (TargetAssetPath.IsValid() && TargetAssetClass != nullptr)
-	{
-		TargetAssetComponentClass = FAssetComponentHelpers::FindAssetComponentChildClassForAssetPath(TargetAssetPath);
-	}
-
-	FText RowFilterText = NSLOCTEXT("AssetComponentDetails", "DeprecatedFilterText", "Deprecated Component");
-	FText DeprecatedHeaderText = NSLOCTEXT("AssetComponentDetails", "DeprecatedComponentHeader", "Direct use of this component has been deprecated");
-
-	const FText& ParentCategoryName = TargetAssetClass->GetDisplayNameText();
-	IDetailCategoryBuilder& DetailCategoryBuilder = DetailLayoutBuilder.EditCategory(*ParentCategoryName.ToString(), ParentCategoryName);
-	
-	if (TargetAssetComponentClass.Get() != nullptr)
-	{
-		DetailCategoryBuilder.AddCustomRow(RowFilterText)
-			.WholeRowContent()
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0, 5)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(0, 0, 5, 0)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("Icons.WarningWithColor"))
-					]
-					+ SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.BoldFont"))
-						.Text(DeprecatedHeaderText)
-					]
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0, 0, 0, 5)
-				[
-					SNew(STextBlock)
-					.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
-					.AutoWrapText(true)
-					.Text(NSLOCTEXT("AssetComponentDetails", "ReplaceLabel", "This component is deprecated and it should be replaced with its derived asset component using the button below. The derived component represents the same asset, but other property changes may be lost."))
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0, 0, 0, 5)
-				.HAlign(HAlign_Left)
-				[
-					SNew(SButton)
-					.OnClicked_Static(&FAssetComponentDetails::ReplaceComponent, TWeakObjectPtr<verse::component>(BaseAssetComponent),
-						TWeakObjectPtr<UClass>(TargetAssetComponentClass.Get()), TWeakPtr<IPropertyUtilities>(DetailLayoutBuilder.GetPropertyUtilities()))
-					.Content()
-					[	
-						SNew(STextBlock)
-						.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.BoldFont"))
-						.Text(NSLOCTEXT("AssetComponentDetails", "ReplaceButtonLabel", "Replace with Derived Component"))
-					]
-				]
-			];
-	}
-	else
-	{
-		DetailCategoryBuilder.AddCustomRow(RowFilterText)
-			.WholeRowContent()
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0, 5)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(0, 0, 5, 0)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("Icons.WarningWithColor"))
-					]
-					+ SHorizontalBox::Slot()
-					[
-						SNew(STextBlock)
-						.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.BoldFont"))
-						.Text(DeprecatedHeaderText)
-					]
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0, 0, 0, 5)
-				[
-					SNew(STextBlock)
-					.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
-					.AutoWrapText(true)
-					.Text(NSLOCTEXT("AssetComponentDetails", "ReplacementNotFoundLabel",
-						"This component is deprecated and it should be replaced with a derived asset component.  A derived component for the referenced asset could not be found.  Possible reasons for this are that the asset isn't in your user content folder, or you may need to build verse code."))
-				]
-			];
-	}
-}
-
-void FAssetComponentDetails::CustomizeDetailsForChildAssetComponent(TNotNull<verse::component*> ChildAssetComponent, IDetailLayoutBuilder& DetailLayoutBuilder) const
-{
-	UClass* AssetComponentBaseClass = FAssetComponentHelpers::GetAssetComponentBaseClass(ChildAssetComponent);
-	FName AssetPropertyName = FAssetComponentHelpers::GetAssetPropertyNameFromAssetComponentBaseClass(AssetComponentBaseClass);
-	if (AssetPropertyName != NAME_None)
-	{
-		TSharedRef<IPropertyHandle> AssetPropertyHandle = DetailLayoutBuilder.GetProperty(AssetPropertyName);
-		if (AssetPropertyHandle->IsValidHandle())
-		{
-			DetailLayoutBuilder.HideProperty(AssetPropertyName);
-		}
-	}
+	AssetCategoryBuilder.AddCustomRow(FText::GetEmpty())
+		.ValueContent()
+		[
+			SNew(SAssetComponentPreviewRow)
+				.ObjectsBeingCustomized(ObjectsBeingCustomized)
+				.PropertyUtilities(DetailLayoutBuilder.GetPropertyUtilities())
+				.ReplaceComponentFunction(&FAssetComponentDetails::ReplaceComponent)
+				.ThumbnailPool(DetailLayoutBuilder.GetThumbnailPool())
+				.TopLevelAssetPath(SharedCustomizationInfo.AssetPath)
+				.AssetObject(SharedCustomizationInfo.AssetObject)
+				.AssetComponentBaseClass(SharedCustomizationInfo.AssetComponentBaseClass)
+				.AssetComponentClass(SharedCustomizationInfo.AssetComponentClass)
+				.AssetClass(SharedCustomizationInfo.AssetClass)
+		];
 }
 
 FReply FAssetComponentDetails::ReplaceComponent(TWeakObjectPtr<verse::component> TargetComponentWeak, TWeakObjectPtr<UClass> TargetClassWeak, TWeakPtr<IPropertyUtilities> PropertyUtilitiesWeak)

@@ -3,7 +3,6 @@
 #include "EntityDetails.h"
 
 #include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
-#include "CardLayoutCvar.h"
 #include "ClassViewerModule.h"
 #include "ContentBrowserModule.h"
 #include "DataStorage/Features.h"
@@ -27,6 +26,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Overrides/OverridesUtil.h"
+#include "OverridesMenuBuilder.h"
 #include "Component.h"
 #include "SVerseClassCombo.h"
 #include "DetailLayoutBuilder.h"
@@ -93,7 +93,6 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Overrides/PropertyStateChangeMonitor.h"
 #include "Widgets/DetailsItemStatusWidget.h"
-#include "Widgets/DetailsItemStatusWidgetBuilder.h"
 #include "Widgets/OutlinerIconWidget.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SVerseAssetComponentCombo.h"
@@ -110,7 +109,7 @@
 namespace EntityDetailsLocals
 {
 	static bool bSelectTransformComponentByDefault = false;
-	static FAutoConsoleVariableRef CVarEnableCardLayout(
+	static FAutoConsoleVariableRef CVarSelectTransformComponentByDefault(
 		TEXT("SceneGraph.SelectTransformComponentByDefault"),
 		bSelectTransformComponentByDefault,
 		TEXT("When selecting a new entity, assuming no matching component exists on this entity, whether to select the transform component.")
@@ -491,16 +490,9 @@ namespace UE::EntityDetails
 
 	TSubclassOf<UActorComponent> FEntityDetailsSCSEditorUICustomization::GetComponentTypeFilter(TArrayView<UObject*> Context) const
 	{
-		if (UE::SceneGraph::AreEntityProxyActorsEnabled() && UE::Editor::SceneGraph::IsCardlayoutEnabled())
-		{
-			// If the CardLayout is disabled, then the SubobjectEditor is NOT provided AEntityProxyActor or proxy components
-			// The API for GetComponentTypeFilter doesn't make sense for non Actor based objects and therefore return null
-			return SelectingEntity(Context) ? UEntityProxyActorComponent::StaticClass() : nullptr;
-		}
-		else
-		{
-			return nullptr;
-		}
+		// The SubobjectEditor is provided entities rather than AEntityProxyActor or proxy components, and the
+		// API for GetComponentTypeFilter doesn't make sense for non Actor based objects
+		return nullptr;
 	}
 
 	bool FEntityDetailsSCSEditorUICustomization::FilterSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) const
@@ -534,7 +526,7 @@ namespace UE::EntityDetails
 				return false;
 			}
 
-			// Apply similar filtering as FEntityDetailsViewObjectFilter::FilterObjects_CardLayoutEnabled
+			// Apply similar filtering as FEntityDetailsViewObjectFilter
 			const UClass* Class = UE::SceneGraphEditorUtil::GetRepresentedClass(*CoreProvider, *TedsRowAdapter);
 
 			auto DisconnectNode = [&SubobjectDataHandle]()
@@ -754,23 +746,11 @@ namespace UE::EntityDetails
 				return false;
 			}
 
-			
-			if (UE::SceneGraph::AreEntityProxyActorsEnabled() && UE::Editor::SceneGraph::IsCardlayoutEnabled()) 
+			// Entities are passed directly as ContextObjects to the SubobjectEditor
+			if (!Object->IsA<verse::entity>())
 			{
-				if (!Object->GetClass()->IsChildOf<AEntityProxyActor>())
-				{
-					return false;
-				}
+				return false;
 			}
-			else
-			{
-				// Non-card layout passes entities directly as ContextObjects to the SubobjectEditor
-				if (!Object->IsA<verse::entity>())
-				{
-					return false;
-				}
-			}
-				
 		}
 
 		return true;
@@ -1085,7 +1065,7 @@ namespace UE::EntityDetails
 
 						constexpr bool bIsCategoryUpdateWidget = true;
 						TSharedPtr<FOverridesMenuBuilder> OverrideContextMenuBuilder =
-							MakeShared<FOverridesMenuBuilder>(bIsCategoryUpdateWidget, Component, nullptr).ToSharedPtr();
+							MakeShared<FOverridesMenuBuilder>(bIsCategoryUpdateWidget, Component).ToSharedPtr();
 						TWeakObjectPtr<UObject> ComponentWeak = Component;
 						OverrideContextMenuBuilder->Set_ResetToDefault(FExecuteAction::CreateLambda([ComponentWeak]()
 						{
@@ -1257,25 +1237,12 @@ namespace UE::EntityDetails
 			
 
 			// Normally, the subobject editor does not show up if you have more than one item selected, but
-			//  we want to continue showing it if the selected items are all entities or components and we 
-			//  have bulk edit enabled.
-			if (UE::Editor::SceneGraph::IsBulkEditWorkflowEnabled())
+			//  we want to continue showing it if the selected items are all entities or components.
+			// We only have entities in the selection if there are any selected entities and no selected non entities
+			if (SelectedEntitiesAndComponentsCount > 0 && SelectedEntitiesAndComponentsCount == SelectedElementsCount)
 			{
-				// We only have entities in the selection if there are any selected entities and no selected non entities
-				if (SelectedEntitiesAndComponentsCount > 0 && SelectedEntitiesAndComponentsCount == SelectedElementsCount)
-				{
-					VisibilityOut = EVisibility::Visible;
-					return true;
-				}
-			}
-			else
-			{
-				// We only have entities in the selection if there are any selected entities and no selected non entities
-				if (SelectedEntitiesAndComponentsCount > 1 && SelectedEntitiesAndComponentsCount == SelectedElementsCount)
-				{
-					VisibilityOut = EVisibility::Visible;
-					return true;
-				}
+				VisibilityOut = EVisibility::Visible;
+				return true;
 			}
 			
 		}
@@ -2252,30 +2219,14 @@ namespace UE::EntityDetails
 			}
 		};
 
-		auto IsCreatePrefabVisible = [GetSelectedEntity, CountSelectedEntities, IsSubobjectEditorEditingAllowed]() -> bool
+		auto IsCreatePrefabVisible = [CountSelectedEntities, IsSubobjectEditorEditingAllowed]() -> bool
 		{
 			if (!IsSubobjectEditorEditingAllowed())
 			{
 				return false;
 			}
 
-			if (!UE::Editor::SceneGraph::IsCardlayoutEnabled())
-			{
-				const int32 Count = CountSelectedEntities();
-				if (Count == 1)
-				{
-					return true;
-				}
-			}
-			else
-			{
-				if (verse::entity* Entity = GetSelectedEntity())
-				{
-					return true;
-				}
-			}
-		
-			return false;
+			return CountSelectedEntities() == 1;
 		};
 
 		auto CreatePrefabClickedLambda = [GetSelectedEntity]() -> FReply
@@ -2326,7 +2277,6 @@ namespace UE::EntityDetails
 		auto GenerateAddEntityComponentButton =
 			[
 				ExtensionContext,
-				GetSelectedEntity,
 				ShouldSelectSubclassesPredicate,
 				EntityComponentClassSelectedLambda,
 				GetAdditionalIconForClass,
@@ -2334,67 +2284,32 @@ namespace UE::EntityDetails
 				IsSubobjectEditorEditingAllowed
 			]()->TSharedRef<SVerseClassCombo>
 		{
+			using namespace UE::Editor::DataStorage;
+
+			auto GetAddClassFilter = [ ExtensionContext ]() -> TSharedPtr<IClassViewerFilterWithReason>
+			{
+				TWeakObjectPtr<USubobjectEditorExtensionContext> Context = Cast<USubobjectEditorExtensionContext>(ExtensionContext.Get());
+				return MakeShared<FEntitiesOwnedComponentClassFilter>(Context);
+			};
+
 			// The current scope is only set while the button is built, so it is captured for the selection handler and the combo's scope metadata.
-			const UE::Editor::DataStorage::RowHandle ScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
+			const RowHandle ScopeRow = Scope::GetCurrentScope();
 
-			if (UE::Editor::SceneGraph::IsCardlayoutEnabled())
-			{
-				auto GetAddClassFilter = [ ExtensionContext ]() -> TSharedPtr<IClassViewerFilterWithReason>
-					{
-						verse::entity* Entity = nullptr;
-
-						if (const USubobjectEditorExtensionContext* SCSEditorExtensionContext = Cast<USubobjectEditorExtensionContext>(ExtensionContext.Get()))
-						{
-							if ( SCSEditorExtensionContext && SCSEditorExtensionContext->GetSubobjectEditor().IsValid() )
-							{
-								const TSharedPtr<SSubobjectEditor> SubObjectEditor = SCSEditorExtensionContext->GetSubobjectEditor().Pin();				
-								Entity = SceneGraphEditorUtil::CastToEntity( SubObjectEditor->GetObjectContext() ); 
-							}
-						}
-						return MakeShared<FEntityOwnedComponentClassFilter>(Entity);
-					};
-				return
-					SNew(SVerseClassCombo)
-						.InName(LOCTEXT("AddEntityComponent", "Component"))
-						.InClassTypeRegistry(&FEntityComponentTypeRegistry::Get())
-						.AllowAssetConversion(true)
-						.ClassViewerFilter_Lambda([GetAddClassFilter]() { return GetAddClassFilter(); })
-						.ShouldSelectSubclassesPredicate(FClassPickerClassPredicate::CreateLambda(ShouldSelectSubclassesPredicate))
-						.Visibility_Lambda([GetSelectedEntity, IsSubobjectEditorEditingAllowed]() {return (GetSelectedEntity() && IsSubobjectEditorEditingAllowed()) ? EVisibility::Visible : EVisibility::Collapsed; })
-						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("Entity.AddEntityComponent")))
-						.OnVerseClassSelected(FVerseClassSelected::CreateLambda(EntityComponentClassSelectedLambda, ScopeRow))
-						.ToolTipText(LOCTEXT("AddComponent_Tooltip", "Add a new component to this entity."))
-						.ClassListEmptyMessage(LOCTEXT("VerseClassListEmpty", "There are no component classes available. Build verse to populate the component list."))
-						.SubclassListEmptyMessage(LOCTEXT("VerseSubclassListEmpty", "There are no subclasses available for the selected component class.  For asset components you may need to add the content to your project folder, or you may need to add a verse class to your project and build verse."))
-						.OnGetAdditionalClassIcon(FOnGetAdditionalClassIcon::CreateLambda(GetAdditionalIconForClass));
-			}
-			else
-			{
-
-				using namespace UE::Editor::DataStorage;
-
-				auto GetAddClassFilter = [ ExtensionContext ]() -> TSharedPtr<IClassViewerFilterWithReason>
-				{
-					TWeakObjectPtr<USubobjectEditorExtensionContext> Context = Cast<USubobjectEditorExtensionContext>(ExtensionContext.Get());
-					return MakeShared<FEntitiesOwnedComponentClassFilter>(Context);
-				};
-
-				return
-					SNew(SVerseClassCombo)
-						.AddMetaData(MakeWidgetScopeMetaData(ScopeRow))
-						.InName(LOCTEXT("AddEntityComponent", "Component"))
-						.InClassTypeRegistry(&FEntityComponentTypeRegistry::Get())
-						.AllowAssetConversion(true)
-						.ClassViewerFilter_Lambda([GetAddClassFilter]() { return GetAddClassFilter(); })
-						.ShouldSelectSubclassesPredicate(FClassPickerClassPredicate::CreateLambda(ShouldSelectSubclassesPredicate))
-						.Visibility_Lambda([CountSelectedEntities, IsSubobjectEditorEditingAllowed]() { return (CountSelectedEntities() > 0 && IsSubobjectEditorEditingAllowed()) ? EVisibility::Visible : EVisibility::Collapsed; })
-						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("Entity.AddEntityComponent")))
-						.OnVerseClassSelected(FVerseClassSelected::CreateLambda(EntityComponentClassSelectedLambda, ScopeRow))
-						.ToolTipText(LOCTEXT("AddComponent_Tooltip", "Add a new component to this entity."))
-						.ClassListEmptyMessage(LOCTEXT("VerseClassListEmpty", "There are no component classes available. Build verse to populate the component list."))
-						.SubclassListEmptyMessage(LOCTEXT("VerseSubclassListEmpty", "There are no subclasses available for the selected component class.  For asset components you may need to add the content to your project folder, or you may need to add a verse class to your project and build verse."))
-						.OnGetAdditionalClassIcon(FOnGetAdditionalClassIcon::CreateLambda(GetAdditionalIconForClass));
-			}
+			return
+				SNew(SVerseClassCombo)
+					.AddMetaData(MakeWidgetScopeMetaData(ScopeRow))
+					.InName(LOCTEXT("AddEntityComponent", "Component"))
+					.InClassTypeRegistry(&FEntityComponentTypeRegistry::Get())
+					.AllowAssetConversion(true)
+					.ClassViewerFilter_Lambda([GetAddClassFilter]() { return GetAddClassFilter(); })
+					.ShouldSelectSubclassesPredicate(FClassPickerClassPredicate::CreateLambda(ShouldSelectSubclassesPredicate))
+					.Visibility_Lambda([CountSelectedEntities, IsSubobjectEditorEditingAllowed]() { return (CountSelectedEntities() > 0 && IsSubobjectEditorEditingAllowed()) ? EVisibility::Visible : EVisibility::Collapsed; })
+					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("Entity.AddEntityComponent")))
+					.OnVerseClassSelected(FVerseClassSelected::CreateLambda(EntityComponentClassSelectedLambda, ScopeRow))
+					.ToolTipText(LOCTEXT("AddComponent_Tooltip", "Add a new component to this entity."))
+					.ClassListEmptyMessage(LOCTEXT("VerseClassListEmpty", "There are no component classes available. Build verse to populate the component list."))
+					.SubclassListEmptyMessage(LOCTEXT("VerseSubclassListEmpty", "There are no subclasses available for the selected component class.  For asset components you may need to add the content to your project folder, or you may need to add a verse class to your project and build verse."))
+					.OnGetAdditionalClassIcon(FOnGetAdditionalClassIcon::CreateLambda(GetAdditionalIconForClass));
 		};
 
 		return SNew(SHorizontalBox)

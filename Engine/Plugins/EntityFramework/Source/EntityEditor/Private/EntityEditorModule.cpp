@@ -6,7 +6,6 @@
 #include "ActorGroupingUtils.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
-#include "CardLayoutCvar.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "Columns/EntityIdentificationColumns.h"
@@ -591,10 +590,7 @@ void FEntityEditorModule::StartupModule()
 	PropertyModule.RegisterCustomClassLayout(verse::transform_component::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&UE::SceneGraph::FTransformComponentCustomization::MakeInstance));
 
-	if (!UE::Editor::SceneGraph::IsCardlayoutEnabled())
-	{
-		PropertyModule.GetGlobalRowExtensionDelegate().AddRaw(this, &FEntityEditorModule::HandleDetailsPanelRowExtension);
-	}
+	PropertyModule.GetGlobalRowExtensionDelegate().AddRaw(this, &FEntityEditorModule::HandleDetailsPanelRowExtension);
 	
 	// Cache the names of our customized properties/classes as Verse types can fail to fetch their Static class during Module Shutdown
 	CustomizedProperties.Emplace(verse::entity::StaticClass()->GetFName());
@@ -668,33 +664,30 @@ void FEntityEditorModule::StartupModule()
 			Operations::RegisterDeletionOperations(*Storage);
 		}
 	
-		if (!UE::Editor::SceneGraph::IsCardlayoutEnabled())
-		{
-			USubobjectDataSubsystem::FSubobjectDataAdapterFilter SubobjectDataAdapterFilter = USubobjectDataSubsystem::FSubobjectDataAdapterFilter(
-				[](const FSubobjectData& Data) -> bool
+		USubobjectDataSubsystem::FSubobjectDataAdapterFilter SubobjectDataAdapterFilter = USubobjectDataSubsystem::FSubobjectDataAdapterFilter(
+			[](const FSubobjectData& Data) -> bool
+				{
+					if (Data.IsValid())
 					{
-						if (Data.IsValid())
+						if (const FSubobjectDataSubsystemContextData_TedsRow* TedsRowsContext = Data.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>())
 						{
-							if (const FSubobjectDataSubsystemContextData_TedsRow* TedsRowsContext = Data.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>())
+							const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+							if (!DataStorage)
 							{
-								const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
-								if (!DataStorage)
-								{
-									return false;
-								}
-								return UE::SceneGraphEditorUtil::RepresentsSceneGraphItem(*DataStorage, *TedsRowsContext);
+								return false;
 							}
+							return UE::SceneGraphEditorUtil::RepresentsSceneGraphItem(*DataStorage, *TedsRowsContext);
 						}
-						return false;
-					});
-			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			SubobjectDataAdapterHandle = USubobjectDataSubsystem::Get()->RegisterSubobjectDataAdapter(MoveTemp(SubobjectDataAdapterFilter), MakeUnique<FEntitySubobjectDataAdapter>());
-			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+					}
+					return false;
+				});
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		SubobjectDataAdapterHandle = USubobjectDataSubsystem::Get()->RegisterSubobjectDataAdapter(MoveTemp(SubobjectDataAdapterFilter), MakeUnique<FEntitySubobjectDataAdapter>());
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			SubobjectDataSubsystemAdapterHandle = USubobjectDataSubsystem::Get()->RegisterSubsystemAdapter(MakeUnique<FEntitySubobjectDataSubsystemAdapter>());
-			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-		}
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		SubobjectDataSubsystemAdapterHandle = USubobjectDataSubsystem::Get()->RegisterSubsystemAdapter(MakeUnique<FEntitySubobjectDataSubsystemAdapter>());
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			
 		PropertyStateChangeWatcher->Initialize();
 		
@@ -1061,13 +1054,10 @@ void FEntityEditorModule::PlugIntoTypedElementSelection()
 	
 	ObjectsReplacedHandle = FCoreUObjectDelegates::OnObjectsReplaced.AddStatic(&UE::EntityTypedElementSupport::Private::ReplaceEntityElementHandles);
 	
-	if (!UE::Editor::SceneGraph::IsCardlayoutEnabled())
-	{
-		// Override the Actor DetailsInterface in the engine to provide verse::entity* if the ActorType is a AEntityProxyActor
-		// This is necessary for the Details Panel to be given a raw verse::entity* instead of the EntityActorProxy object which should never
-		// be visible
-		Registry->RegisterElementInterface<ITypedElementDetailsInterface>(NAME_Actor, NewObject<UEntityProxyActorElementDetailsInterface>(), /*bAllowOverride*/true);
-	}
+	// Override the Actor DetailsInterface in the engine to provide verse::entity* if the ActorType is a AEntityProxyActor
+	// This is necessary for the Details Panel to be given a raw verse::entity* instead of the EntityActorProxy object which should never
+	// be visible
+	Registry->RegisterElementInterface<ITypedElementDetailsInterface>(NAME_Actor, NewObject<UEntityProxyActorElementDetailsInterface>(), /*bAllowOverride*/true);
 
 	// Override the Actor WorldInterface to forward calls from AEntityProxyActor to its entity, and
 	//  to allow ALevelEntity to forward some selection calls to entities when AEntityProxyActor is
@@ -1215,7 +1205,7 @@ void FEntityEditorModule::PlugIntoPropertyMatrix()
 
 void FEntityEditorModule::PreUnloadCallback()
 {
-	if (!UE::Editor::SceneGraph::IsCardlayoutEnabled() && GEditor)
+	if (GEditor)
 	{
 		USubobjectDataSubsystem::Get()->UnregisterSubobjectDataAdapter(SubobjectDataAdapterHandle);
 		USubobjectDataSubsystem::Get()->UnregisterSubsystemAdapter(SubobjectDataSubsystemAdapterHandle);

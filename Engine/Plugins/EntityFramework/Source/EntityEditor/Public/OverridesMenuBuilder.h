@@ -7,7 +7,6 @@
 #include "Widgets/SWidget.h"
 
 class FPropertyPath;
-class FEntityDetailsDisplayManager;
 
 /**
  * Builder for the Entity Component menu that goes on the top right side of each Entity
@@ -31,10 +30,7 @@ public:
 	 *
 	 * @param bIsCategoryOverride if true, this override menu is for an object (ie. component) as opposed to a property
 	 */
-	FOverridesMenuBuilder(
-		bool bIsCategoryOverride,
-		TWeakObjectPtr<UObject> InObject,
-		const TWeakPtr<FEntityDetailsDisplayManager>& InDisplayManager);
+	FOverridesMenuBuilder(bool bIsCategoryOverride, TWeakObjectPtr<UObject> InObject);
 
 	~FOverridesMenuBuilder() override;
 
@@ -80,10 +76,6 @@ public:
 	bool CanResetToDefault() const;
 	bool IsResetToDefaultVisible() const;
 
-	void RemoveComponent();
-	bool CanRemoveComponent() const;
-
-
 private:
 	/**
 	* The function to call clear override w/o manual interaction via the details panel. Needed for an automation.
@@ -94,8 +86,6 @@ private:
 	 * The UToolMenu providing the context menu
 	 */
 	TWeakObjectPtr<UToolMenu> ToolMenu;
-
-	TWeakPtr<FEntityDetailsDisplayManager> DisplayManager;
 
 	/**
 	 * A delegate for resetting the active property row

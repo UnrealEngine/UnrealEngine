@@ -16,9 +16,6 @@ public:
 	/** Initialize commands */
 	virtual void RegisterCommands() override;
 
-	/** A Command for removing the component */
-	TSharedPtr<FUICommandInfo> RemoveComponent;
-	
 	/** Push the current state of the Object to the parent Object to override it */
 	TSharedPtr<FUICommandInfo> OverrideAllObjectProperties;
 	
