@@ -18,7 +18,7 @@ bool FUAFLayerContentProviderWithInput::CreateLayerContentAnimNodeDesc(const UE:
 {
 	UE::UAF::FUAFAnimNodeDescEx InputPoseNodeDesc;
 
-	if (!CreateInputPoseAnimNodeDesc(LayerCreationContext, InputPoseNodeDesc))
+	if (UsesInputPose() && !CreateInputPoseAnimNodeDesc(LayerCreationContext, InputPoseNodeDesc))
 	{
 		return false;
 	}
@@ -81,6 +81,10 @@ TSharedRef<SWidget> FUAFLayerContentProviderWithInput::CreateLayerContentWidget(
 		.Padding(0.0f, 0.0f, 0.0f, 4.0f)
 		[
 			SNew(SHorizontalBox)
+			.Visibility_Lambda([this]() -> EVisibility
+				{
+					return UsesInputPose() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)

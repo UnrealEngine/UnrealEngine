@@ -44,7 +44,13 @@ namespace UE::UAF
 		// The fallback branch is the first child. Thus each override is one call to TransitionTo, and the
 		// blend back to the fallback pose is one more call. The constructor of the base class reserved the
 		// child slot, and therefore the ensure in SetChild is satisfied.
-		SetChild(CreateFallbackNode(Context));
+		//
+		// A node whose parent controls its fade starts empty. The parent hides it while it has no
+		// request, and the first request then starts without a blend from the fallback pose.
+		if (!Desc.bParentControlsFade)
+		{
+			SetChild(CreateFallbackNode(Context));
+		}
 	}
 
 	FUAFAnimNodePtr FUAFOverrideAssetSlotNode::CreateFallbackNode(FUAFAnimGraphUpdateContext& Context) const
@@ -74,6 +80,15 @@ namespace UE::UAF
 		// Call the base class first. It prunes a transition that is complete, and it examines the child
 		// again. Thus the code below uses the correct child and not a transition that is already complete.
 		FUAFBlendStackNode::PreUpdate(Context);
+
+		// A held override keeps playing only so the parent can fade it out. Once the parent reports through
+		// ReleaseHeldContent that it no longer shows it, drop it.
+		// The slot stays empty until the next override, which then starts without a blend.
+		if (ContentState == EUAFNodeContentState::Releasing)
+		{
+			ReleaseChild();
+			ContentState = EUAFNodeContentState::Inactive;
+		}
 
 		// The node needs the complete request only on the update that starts an override. ActiveRequest keeps
 		// the copy that lives longer, and thus this read goes to the stack.
@@ -163,6 +178,11 @@ namespace UE::UAF
 
 		ActiveRequest = NewRequest;
 		ActiveOverrideNode = OverrideNode;
+		CacheChildFadeDurationOverride(Context, ActiveRequest.BlendInOverride);
+
+		// A held override no longer waits for the parent to release it.
+		// It stays the child and is the source of the blend below.
+		ContentState = EUAFNodeContentState::Active;
 
 		// The node that controls the slot now becomes the source of the blend. That node is the fallback
 		// pose, an override that plays now, or a transition that is not complete. Thus a new override can
@@ -190,7 +210,7 @@ namespace UE::UAF
 		}
 
 		const FUAFTransitionDesc* BlendOut = Private::PickTransition(ActiveRequest.BlendOutOverride, Desc.DefaultBlendOut);
-		const float BlendOutDuration = BlendOut->GetDuration(Context);
+		const float BlendOutDuration = GetAutoBlendOutDuration(Context, *BlendOut);
 		const float TimeRemaining = TimelineState.Duration - TimelineState.CurrentTime;
 		const bool bIsTimedBlendOut = TimelineState.Duration > 0.0f && BlendOutDuration > 0.0f;
 
@@ -220,8 +240,75 @@ namespace UE::UAF
 		// override. A second reference would keep the override after the transition prunes it.
 		ActiveOverrideNode = nullptr;
 
+		// ActiveRequest is still the request of the override that ends here
+		CacheChildFadeDurationOverride(Context, ActiveRequest.BlendOutOverride);
+
+		// The parent fades the held override out, and then releases it through ReleaseHeldContent
+		if (Desc.bParentControlsFade)
+		{
+			ContentState = EUAFNodeContentState::Holding;
+			return;
+		}
+
+		ContentState = EUAFNodeContentState::Inactive;
 		const FUAFAnimNodePtr FallbackNode = CreateFallbackNode(Context);
 		TransitionTo(Context, FallbackNode, BlendOut);
+	}
+
+	void FUAFOverrideAssetSlotNode::CacheChildFadeDurationOverride(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFTransitionDesc>& RequestedBlend)
+	{
+		if (RequestedBlend.IsValid())
+		{
+			FadeDurationOverride = RequestedBlend.Get().GetDuration(Context);
+		}
+		else
+		{
+			FadeDurationOverride.Reset();
+		}
+	}
+
+	float FUAFOverrideAssetSlotNode::GetAutoBlendOutDuration(FUAFAnimGraphUpdateContext& Context, const FUAFTransitionDesc& BlendOut) const
+	{
+		if (!ActiveRequest.BlendOutOverride.IsValid() && ParentFadeOutDurationBinding != nullptr)
+		{
+			return ParentFadeOutDurationBinding->GetValue(Context.GetVariablesOwner());
+		}
+
+		return BlendOut.GetDuration(Context);
+	}
+
+	void* FUAFOverrideAssetSlotNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
+	{
+		// Only exposed when opted in. A parent that finds it drives its own visibility with it.
+		if (Id == IUAFNodeContentState::InterfaceId && Desc.bParentControlsFade)
+		{
+			return static_cast<IUAFNodeContentState*>(this);
+		}
+
+		return FUAFBlendStackNode::GetInterface(Id, VisitorStack);
+	}
+
+	bool FUAFOverrideAssetSlotNode::IsActive() const
+	{
+		return ContentState == EUAFNodeContentState::Active;
+	}
+
+	TOptional<float> FUAFOverrideAssetSlotNode::GetChildFadeDurationOverride() const
+	{
+		return FadeDurationOverride;
+	}
+
+	void FUAFOverrideAssetSlotNode::SetParentFadeOutDurationBinding(const FBindableFloat& Duration)
+	{
+		ParentFadeOutDurationBinding = &Duration;
+	}
+
+	void FUAFOverrideAssetSlotNode::ReleaseHeldContent()
+	{
+		if (ContentState == EUAFNodeContentState::Holding)
+		{
+			ContentState = EUAFNodeContentState::Releasing;
+		}
 	}
 
 	void FUAFOverrideAssetSlotNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)

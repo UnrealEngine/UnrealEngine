@@ -8,6 +8,7 @@
 #include "UAFLayerNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFBlendOutModifierNode.h"
+#include "UAF/AnimNodes/IUAFNodeContentState.h"
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
 #include "UAF/AnimOps/UAFPopPoseAnimOp.h"
@@ -47,6 +48,7 @@ namespace UE::UAF::Layering
 	// It is expected to consume the previous layers output and blend it together with the output of its own child node.
 	// Lifecycle is managed by the owning FUAFLayerStackNode, and it is not advised to use this node standalone.
 	// A layer fades away when it gets disabled, so it marks its content as blending out while that happens.
+	// Content that exposes IUAFNodeContentState also suspends the layer while it has nothing to play.
 	class FUAFLayerNode : public FUAFBlendOutModifierNode, public IUAFLayerNode
 	{
 	public:
@@ -54,6 +56,7 @@ namespace UE::UAF::Layering
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		
 		UE_API virtual void ResetBlendState() override;
+		UE_API virtual bool CanBePruned() const override;
 		UE_API virtual bool IsFullyBlendedOut() const override;
 
 #if UAF_TRACE_ENABLED
@@ -72,12 +75,30 @@ namespace UE::UAF::Layering
 	protected:
 		// Layer description for this layer
 		const FUAFDefaultLayerNodeDesc& LayerDesc;
-		
+
+		// Our content's state, or null if the content does not expose it. The content is fixed after construction.
+		IUAFNodeContentState* ChildContentState = nullptr;
+
 		// Instance data for this layers blend (discrete blend when a layer gets enabled/disabled)
 		// Keeps track of things like the effective layer weight to use, the active alpha blend, blend times etc
 		FUAFLayerBlendData LayerBlendInstanceData;
 	};
-	
+
+	// A layer node for cache only layers.
+	// Applies no blend, but tracks its activation like any other layer so it can be pruned and driven by its content.
+	// Once a disabled layer is pruned it stops writing its cache. Unless something else writes a cache under the
+	// same name, readers of that cache then get the reference pose.
+	class FUAFCacheOnlyLayerNode : public FUAFLayerNode
+	{
+	public:
+		UE_API FUAFCacheOnlyLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc);
+
+	protected:
+#if DO_CHECK
+		UE_API virtual uint32 ValidateAnimOps(uint32 NumAnimOpInputs) override;
+#endif
+	};
+
 	// A layer node that performs a simple two-way blend between its child nodes output and the topmost entry on the eval stack
 	class FUAFBlendLayerNode : public FUAFLayerNode
 	{

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodes/IUAFNodeContentState.h"
 #include "UAF/AnimNodes/UAFBlendStackNode.h"
 #include "UAF/AnimNodes/UAFOverrideAssetRequest.h"
 
@@ -47,18 +48,45 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, NoClear, Category = Properties)
 		TInstancedStruct<FUAFTransitionDesc> DefaultBlendOut = MakeDefaultTransitionDesc();
 
+		// Set this flag when a parent fades the node in and out through IUAFNodeContentState.
+		// The node never uses the fallback pose; instead it is empty while there is no request, and the first request starts without a blend.
+		// When a request ends, the node keeps playing its asset until the parent has faded it out and releases it.
+		// A request ends when its asset reaches the automatic blend out, or when a request without a playable asset replaces it.
+		UPROPERTY()
+		bool bParentControlsFade = false;
+
 		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
 
+	// Content state of FUAFOverrideAssetSlotNode, which can hold its last content for IUAFNodeContentState
+	enum class EUAFNodeContentState : uint8
+	{
+		// No content to play, the node plays its empty or fallback pose
+		Inactive,
+		// The node plays valid content
+		Active,
+		// The content became invalid, the node keeps playing the last valid content until ReleaseHeldContent
+		Holding,
+		// ReleaseHeldContent was called, the node drops the held content in its next PreUpdate
+		Releasing,
+	};
+
 	// Override Asset Slot instance
-	struct FUAFOverrideAssetSlotNode : public FUAFBlendStackNode
+	struct FUAFOverrideAssetSlotNode : public FUAFBlendStackNode, public IUAFNodeContentState
 	{
 		UE_API explicit FUAFOverrideAssetSlotNode(FUAFAnimGraphUpdateContext& Context, const FUAFOverrideAssetSlotNodeDesc& InDesc);
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+
+		// IUAFNodeContentState impl
+		UE_API virtual bool IsActive() const override;
+		UE_API virtual TOptional<float> GetChildFadeDurationOverride() const override;
+		UE_API virtual void SetParentFadeOutDurationBinding(const FBindableFloat& Duration) override;
+		UE_API virtual void ReleaseHeldContent() override;
 
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
@@ -77,13 +105,22 @@ namespace UE::UAF
 		// blend would continue past the end of the asset.
 		void UpdateAutoBlendOut(FUAFAnimGraphUpdateContext& Context);
 
-		// Blends to a new fallback branch and forgets the active override
+		// Blends to a new fallback branch and forgets the active override.
+		// With bParentControlsFade the node keeps holding onto the override instead.
 		void BlendToFallback(FUAFAnimGraphUpdateContext& Context, const FUAFTransitionDesc* BlendOut);
 
 		// Makes the fallback pose branch. This function always gives a valid node.
 		// It makes a new branch for each blend out, because the blend in transition destroys the previous
 		// branch when the transition prunes.
 		FUAFAnimNodePtr CreateFallbackNode(FUAFAnimGraphUpdateContext& Context) const;
+
+		// Cache the duration of the given blend that the request sets, for GetChildFadeDurationOverride
+		void CacheChildFadeDurationOverride(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFTransitionDesc>& RequestedBlend);
+
+		// How long before the end of the asset the automatic blend out starts.
+		// Uses the parent's fade out duration if a parent controls the fade and the request has no BlendOutOverride.
+		// Otherwise, uses the duration of BlendOut, the blend that ends the override.
+		float GetAutoBlendOutDuration(FUAFAnimGraphUpdateContext& Context, const FUAFTransitionDesc& BlendOut) const;
 
 		const FUAFOverrideAssetSlotNodeDesc& Desc;
 
@@ -100,6 +137,18 @@ namespace UE::UAF
 		// only its target if the phase synchronization is not Continuous. A search would therefore change
 		// the result in the middle of a blend.
 		FUAFAnimNodePtr ActiveOverrideNode;
+
+		// The duration of the blend override that the last started or ended request sets.
+		// It is unset if the request sets no blend, and the parent then uses its own duration.
+		TOptional<float> FadeDurationOverride;
+
+		// Set by a parent that drives the content state, and owned by the parent's desc, which outlives this node.
+		// Replaces DefaultBlendOut when the node times the automatic blend out, see GetAutoBlendOutDuration.
+		const FBindableFloat* ParentFadeOutDurationBinding = nullptr;
+
+		// The state of the content this node plays.
+		// Only reaches Holding and Releasing with bParentControlsFade, where an ended override keeps playing until the parent releases it.
+		EUAFNodeContentState ContentState = EUAFNodeContentState::Inactive;
 	};
 }
 

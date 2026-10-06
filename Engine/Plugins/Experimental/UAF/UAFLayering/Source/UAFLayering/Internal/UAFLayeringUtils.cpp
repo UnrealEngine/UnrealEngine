@@ -30,8 +30,9 @@ namespace UE::UAF::Layering
 		{
 			InstanceData.LayerBlendInTime = DesiredBlendInTime;
 			
-			// If we are currently blending in, we also have to update the blend time on the alpha blend
-			if (!InstanceData.AlphaBlend.IsComplete() && InstanceData.AlphaBlend.GetDesiredValue() > 0.0f)
+			// If we are currently blending in, we also have to update the blend time on the alpha blend.
+			// A blend the content timed keeps its time.
+			if (!InstanceData.bIsBlendTimedByContent && !InstanceData.AlphaBlend.IsComplete() && InstanceData.AlphaBlend.GetDesiredValue() > 0.0f)
 			{
 				InstanceData.AlphaBlend.SetBlendTime(InstanceData.LayerBlendInTime);
 			}
@@ -42,8 +43,9 @@ namespace UE::UAF::Layering
 		if (DesiredBlendOutTime != InstanceData.LayerBlendOutTime)
 		{
 			InstanceData.LayerBlendOutTime = DesiredBlendOutTime;
-			// If we are currently blending out, we also have to update the blend time on the alpha blend
-			if (!InstanceData.AlphaBlend.IsComplete() && InstanceData.AlphaBlend.GetDesiredValue() <= 0.0f)
+			// If we are currently blending out, we also have to update the blend time on the alpha blend.
+			// A blend the content timed keeps its time.
+			if (!InstanceData.bIsBlendTimedByContent && !InstanceData.AlphaBlend.IsComplete() && InstanceData.AlphaBlend.GetDesiredValue() <= 0.0f)
 			{
 				InstanceData.AlphaBlend.SetBlendTime(InstanceData.LayerBlendOutTime);
 			}
@@ -58,9 +60,13 @@ namespace UE::UAF::Layering
 			// Update the layer weight blend to take into account the changed layer weight 
 			if (InstanceData.AlphaBlend.IsComplete())
 			{
-				// If we are fully blended in with no active blend, set the weight directly 
-				InstanceData.AlphaBlend.SetDesiredValue(InstanceData.TargetLayerWeight);
-				InstanceData.AlphaBlend.SetAlpha(1.0f);
+				// If we are fully blended in with no active blend, set the weight directly.
+				// A disabled or suspended layer stays at zero, its next blend in picks up the new weight.
+				if (InstanceData.bLayerEnabled)
+				{
+					InstanceData.AlphaBlend.SetDesiredValue(InstanceData.TargetLayerWeight);
+					InstanceData.AlphaBlend.SetAlpha(1.0f);
+				}
 			}
 			else
 			{
@@ -77,13 +83,30 @@ namespace UE::UAF::Layering
 		}
 		
 		// Handle layers being enabled/disabled
-		const bool bDesiredLayerActivation = LayerProperties.LayerEnabled.GetValue(AssetInstance);
+		const bool bIsEnabledByBinding = LayerProperties.LayerEnabled.GetValue(AssetInstance);
+		const bool bWasEnabledByBinding = InstanceData.bLayerEnabled || InstanceData.bLayerSuspended;
+
+		// Content can only suspend a layer that its binding enables
+		InstanceData.bLayerSuspended = bIsEnabledByBinding && InstanceData.bContentRequestsSuspension;
+
+		const bool bDesiredLayerActivation = bIsEnabledByBinding && !InstanceData.bLayerSuspended;
 		if (bDesiredLayerActivation != InstanceData.bLayerEnabled)
 		{
 			InstanceData.bLayerEnabled = bDesiredLayerActivation;
-			
-			// If the layer is now enabled, we are blending in. 
-			InstanceData.AlphaBlend.SetBlendTime(bDesiredLayerActivation ? InstanceData.LayerBlendInTime : InstanceData.LayerBlendOutTime); 
+
+			// If the layer is now enabled, we are blending in.
+			float BlendTime = bDesiredLayerActivation ? InstanceData.LayerBlendInTime : InstanceData.LayerBlendOutTime;
+
+			// The binding stayed on, so the content caused this change and may time it. The first update snaps to
+			// the state the content reports instead of blending to it.
+			const bool bIsChangedByContent = bWasEnabledByBinding && bIsEnabledByBinding;
+			if (bIsChangedByContent)
+			{
+				BlendTime = InstanceData.bHasUpdated ? InstanceData.ContentBlendTime.Get(BlendTime) : 0.0f;
+			}
+			InstanceData.bIsBlendTimedByContent = bIsChangedByContent && (!InstanceData.bHasUpdated || InstanceData.ContentBlendTime.IsSet());
+
+			InstanceData.AlphaBlend.SetBlendTime(BlendTime);
 			InstanceData.AlphaBlend.SetValueRange(InstanceData.EffectiveLayerWeight, bDesiredLayerActivation ? InstanceData.TargetLayerWeight : 0.0f);
 		}
 	}
