@@ -16,6 +16,10 @@ public class UnrealEditorServicesTarget : TargetRules
 		bBuildDeveloperTools = false;
 
 		bCompileICU = false;
+
+		// The installed service must run without Engine's TBB dylibs.
+		bUsesIntelTBB = false;
+
 		// Editor-only data, however, is needed
 		bBuildWithEditorOnlyData = false;
 
