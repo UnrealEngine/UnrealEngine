@@ -334,8 +334,8 @@ namespace UnrealBuildBase
 					dir.Files ??= new();
 					dir.Files.TargetRules.Add(File.Location);
 				}
-				// UnrealEngine.CSharp.targets recognises plugin projects by these two suffixes as well, in IsUnrealPluginProject;
-				// keep them in sync
+				// UnrealEngine.CSharp.targets recognises plugin projects by these two suffixes as well, in IsUnrealPluginProject
+				// and IsUnrealUbtPluginProject; keep them in sync
 				else if (File.HasExtension(".automation.csproj"))
 				{
 					dir.Files ??= new();
