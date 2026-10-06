@@ -1455,6 +1455,11 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 	return DynamicRHI;
 }
 
+void RHIReleaseCachedAdapterDevices()
+{
+	FWindowsD3D::ReleaseCachedAdapterDevices();
+}
+
 const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup)
 {
 	check(FApp::CanEverRender());

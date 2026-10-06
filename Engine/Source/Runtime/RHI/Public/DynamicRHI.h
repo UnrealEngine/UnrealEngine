@@ -1459,6 +1459,9 @@ FDynamicRHI* PlatformCreateDynamicRHI();
 // NOTE: This function is very slow when called before RHIInit
 extern RHI_API const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup = true);
 
+// Releases the devices adapter selection caches until PlatformCreateDynamicRHI releases them itself.
+extern RHI_API void RHIReleaseCachedAdapterDevices();
+
 extern RHI_API bool GDynamicRHIFailedToInitializeAdvancedPlatform;
 extern RHI_API bool GDynamicRHIIgnoredSM5Preference;
 extern RHI_API FString GDynamicRHIIgnoredPreferredRHI;
