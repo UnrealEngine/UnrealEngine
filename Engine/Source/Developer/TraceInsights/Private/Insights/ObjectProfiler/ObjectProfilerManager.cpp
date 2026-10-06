@@ -173,6 +173,7 @@ void FObjectProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("ObjectProfilerTooltipText", "Open the Object Insights tab."))
 				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ObjectProfiler"))
 				.SetMenuType(MenuType);
+			FTabManager::RegisterDefaultTabWindowSize(FTabId(MajorTabId), FVector2D(1280.0, 720.0));
 
 			if (MenuType != ETabSpawnerMenuType::Hidden)
 			{
@@ -188,6 +189,7 @@ void FObjectProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 void FObjectProfilerManager::UnregisterMajorTabs()
 {
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(MajorTabId);
+	FTabManager::UnregisterDefaultTabWindowSize(FTabId(MajorTabId));
 	bIsTabRegistered = false;
 }
 

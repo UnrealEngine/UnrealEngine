@@ -130,6 +130,7 @@ void FSpatialProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsM
 		/*       TabId */ SpatialProfilerTabId,
 		/*  OnSpawnTab */ FOnSpawnTab::CreateSP(AsShared(), &ThisClass::SpatialInsightsWindow_SpawnTab),
 		/* CanSpawnTab */ FCanSpawnTab::CreateSP(AsShared(), &ThisClass::SpatialInsightsWindow_CanSpawnTab));
+	FTabManager::RegisterDefaultTabWindowSize(FTabId(SpatialProfilerTabId), FVector2D(1280.0, 720.0));
 	TabSpawnerEntry.SetDisplayName(Config.TabLabel.Get(LOCTEXT("SpatialInsights_TabLabel", "Spatial Insights")));
 	TabSpawnerEntry.SetTooltipText(Config.TabTooltip.Get(LOCTEXT("SpatialInsights_TabTooltip", "Open the Spatial Insights tab.")));
 
@@ -146,6 +147,7 @@ void FSpatialProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsM
 void FSpatialProfilerManager::UnregisterMajorTabs()
 {
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(SpatialProfilerTabId);
+	FTabManager::UnregisterDefaultTabWindowSize(FTabId(SpatialProfilerTabId));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
