@@ -193,6 +193,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 			IAutomationDriverModule::Get().Enable();
 
 			Driver = IAutomationDriverModule::Get().CreateAsyncDriver().ToSharedPtr();
+			Driver->GetConfiguration()->ImplicitWait = DriverWaitTimeout;
 		}
 
 		if (!SharedEnvironment.IsValid())
