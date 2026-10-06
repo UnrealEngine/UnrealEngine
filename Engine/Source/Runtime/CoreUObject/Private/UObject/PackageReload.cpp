@@ -259,6 +259,7 @@ class FReplaceObjectReferencesArchive : public FArchiveUObject, public FReferenc
 public:
 	FReplaceObjectReferencesArchive(UObject* InPotentialReferencer, const TMap<UObject*, FObjectAndPackageIndex>& InOldObjectToNewData, const TArray<FExistingPackageReference>& InExistingPackages, const TArray<FNewPackageReference>& InNewPackages)
 		: PotentialReferencer(InPotentialReferencer)
+		, PotentialReferencerOutermost(InPotentialReferencer->GetOutermost())
 		, OldObjectToNewData(InOldObjectToNewData)
 		, ExistingPackages(InExistingPackages)
 		, NewPackages(InNewPackages)
@@ -323,7 +324,7 @@ public:
 		const FObjectAndPackageIndex* ObjectAndPackageIndexPtr = OldObjectToNewData.Find(InOldObject);
 
 		// Only fix-up references to objects outside of the potential referencer package, as internal object references will be orphaned automatically
-		if (ObjectAndPackageIndexPtr && PotentialReferencer->GetOutermost() != ExistingPackages[ObjectAndPackageIndexPtr->PackageIndex].RawRef)
+		if (ObjectAndPackageIndexPtr && PotentialReferencerOutermost != ExistingPackages[ObjectAndPackageIndexPtr->PackageIndex].RawRef)
 		{
 			OutNewObject = ObjectAndPackageIndexPtr->Object;
 			OutEventData = NewPackages[ObjectAndPackageIndexPtr->PackageIndex].EventData;
@@ -334,6 +335,7 @@ public:
 	}
 
 	UObject* PotentialReferencer;
+	const UPackage* PotentialReferencerOutermost;
 	const TMap<UObject*, FObjectAndPackageIndex>& OldObjectToNewData;
 	const TArray<FExistingPackageReference>& ExistingPackages;
 	const TArray<FNewPackageReference>& NewPackages;
