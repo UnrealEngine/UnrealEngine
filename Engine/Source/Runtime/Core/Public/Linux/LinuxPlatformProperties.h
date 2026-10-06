@@ -160,6 +160,11 @@ struct FLinuxPlatformProperties
 		return !IsServerOnly();
 	}
 
+	static constexpr UE_FORCEINLINE_HINT bool SupportsMemoryMappedFiles()
+	{
+		return true;
+	}
+
 	static constexpr UE_FORCEINLINE_HINT int64 GetMemoryMappingAlignment()
 	{
 		return 4096;
