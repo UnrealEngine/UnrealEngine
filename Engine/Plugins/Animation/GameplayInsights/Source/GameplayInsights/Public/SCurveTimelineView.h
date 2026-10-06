@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RewindDebuggerRebuildGate.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
@@ -30,14 +31,26 @@ public:
 	
 	SLATE_BEGIN_ARGS(SCurveTimelineView)
 		: _ViewRange(TRange<double>(0,10))
+		, _RebuildInputs(ERewindDebuggerInputs::None)
+		, _RebuildMinIntervalSeconds(0.0)
 		, _DesiredSize(FVector2D(100.f,20.f))
 		, _RenderFill(false)
 	{}
     	/** View time range */
      	SLATE_ATTRIBUTE(TRange<double>, ViewRange);
 
-		/** Data for curve to render */
+		/**
+		 * Data for curve to render.
+		 * With RebuildInputs set, the getter runs only when one of those inputs moved
+		 * and may return null while it has nothing readable, see RewindDebugger::TGatedAttribute.
+		 */
 		SLATE_ATTRIBUTE(TSharedPtr<FTimelineCurveData>, CurveData);
+
+		/** Rewind Debugger inputs whose movement reruns the CurveData getter, None to run it on every paint. */
+		SLATE_ARGUMENT(ERewindDebuggerInputs, RebuildInputs);
+
+		/** Minimum time between two CurveData getter runs while RebuildInputs keep moving, such as during a pan. */
+		SLATE_ARGUMENT(double, RebuildMinIntervalSeconds);
 
 		/** Desired widget size */
 		SLATE_ATTRIBUTE(FVector2D, DesiredSize);
@@ -86,7 +99,7 @@ protected:
 	UE_API void UpdateCurveToolTip(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	
 	TAttribute<TRange<double>> ViewRange;
-	TAttribute<TSharedPtr<FTimelineCurveData>> CurveData;
+	RewindDebugger::TGatedAttribute<TSharedPtr<FTimelineCurveData>> CurveData;
 	TAttribute<FVector2D> DesiredSize;
 	TAttribute<FLinearColor> CurveColor;
 	TAttribute<FLinearColor> FillColor;

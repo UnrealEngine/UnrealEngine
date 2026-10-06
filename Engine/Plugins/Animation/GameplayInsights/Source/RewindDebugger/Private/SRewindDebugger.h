@@ -60,9 +60,18 @@ public:
 	virtual ~SRewindDebugger();
 	void TrackCursor(bool bReverse);
 	void CenterView(double Time);
+
+	/**
+	 * Requests a rebuild of both track trees on the next Tick,
+	 * so multiple change notifications in one frame cost a single rebuild.
+	 */
 	void RefreshTracks();
 
+	virtual void Tick(const FGeometry& AllottedGeometry, double InCurrentTime, float InDeltaTime) override;
+
 private:
+	void RebuildTrackTrees();
+
 	void SetViewRange(TRange<double> NewRange);
 
 	void ToggleHideTrackType(const FName& TrackType);
@@ -122,6 +131,7 @@ private:
 
 	bool bInExpansionChanged = false;
 	bool bInSelectionChanged = false;
+	bool bTracksRefreshPending = false;
 	bool bDisplayEmptyTracks = false;
 
 	URewindDebuggerSettings& Settings;

@@ -388,9 +388,8 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 			{
 				if (!bInExpansionChanged)
 				{
-					bInExpansionChanged = true;
+					TGuardValue<bool> ExpansionChangedGuard(bInExpansionChanged, true);
 					TimelinesView->RestoreExpansion();
-					bInExpansionChanged = false;
 				}
 			})
 		.OnScrolled_Lambda([this](double ScrollOffset) { TimelinesView->ScrollTo(ScrollOffset); })
@@ -402,10 +401,9 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 			{
 				if (!bInSelectionChanged)
 				{
-					bInSelectionChanged = true;
+					TGuardValue<bool> SelectionChangedGuard(bInSelectionChanged, true);
 					TimelinesView->SetSelection(SelectedItem);
 					OnSelectedTrackChanged(SelectedItem, SelectInfo);
-					bInSelectionChanged = false;
 				}
 			});
 
@@ -416,9 +414,8 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 			{
 				if (!bInExpansionChanged)
 				{
-					bInExpansionChanged = true;
+					TGuardValue<bool> ExpansionChangedGuard(bInExpansionChanged, true);
 					TrackTreeView->RestoreExpansion();
-					bInExpansionChanged = false;
 				}
 			})
 		.OnScrolled_Lambda([this](double ScrollOffset) { TrackTreeView->ScrollTo(ScrollOffset); })
@@ -441,10 +438,9 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 			{
 				if (!bInSelectionChanged)
 				{
-					bInSelectionChanged = true;
+					TGuardValue<bool> SelectionChangedGuard(bInSelectionChanged, true);
 					TrackTreeView->SetSelection(SelectedItem);
 					OnSelectedTrackChanged(SelectedItem, SelectInfo);
-					bInSelectionChanged = false;
 				}
 			});
 
@@ -686,6 +682,22 @@ bool FilterTrack(const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, 
 
 void SRewindDebugger::RefreshTracks()
 {
+	bTracksRefreshPending = true;
+}
+
+void SRewindDebugger::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (bTracksRefreshPending)
+	{
+		bTracksRefreshPending = false;
+		RebuildTrackTrees();
+	}
+}
+
+void SRewindDebugger::RebuildTrackTrees()
+{
 	if (Tracks)
 	{
 		for (TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& DebugComponent : *Tracks)
@@ -694,6 +706,10 @@ void SRewindDebugger::RefreshTracks()
 		}
 	}
 
+	// Both trees restore their own expansion state below.
+	// Without this guard every node whose state the tree view had not seen yet would fire OnExpansionChanged
+	// and re-walk the entire other tree, which is quadratic in the track count.
+	TGuardValue<bool> ExpansionChangedGuard(bInExpansionChanged, true);
 	TrackTreeView->Refresh();
 	TimelinesView->Refresh();
 }

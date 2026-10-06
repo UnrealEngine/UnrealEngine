@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 			PublicIncludePathModuleNames.AddRange(
 				new string[]
 				{
+					"RewindDebuggerInterface",
 					"TraceServices"
 				}
 			);

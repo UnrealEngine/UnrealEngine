@@ -17,7 +17,7 @@ void SCurveTimelineView::Construct( const SCurveTimelineView::FArguments& InArgs
 	FillColor = InArgs._FillColor;
 	RenderFill = InArgs._RenderFill;
 	DesiredSize = InArgs._DesiredSize;
-	CurveData = InArgs._CurveData;
+	CurveData.Bind(InArgs._CurveData, InArgs._RebuildInputs, InArgs._RebuildMinIntervalSeconds);
 	TrackName = InArgs._TrackName;
 
 	// set clipping on by default, since the OnPaint function is drawing outside the bounds

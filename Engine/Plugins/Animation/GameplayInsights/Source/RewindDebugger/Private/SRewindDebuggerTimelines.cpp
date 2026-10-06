@@ -182,7 +182,11 @@ int32 SRewindDebuggerTimelines::OnPaint(const FPaintArgs& Args, const FGeometry&
 
 static void RestoreTimelineExpansion(TSharedPtr<RewindDebugger::FRewindDebuggerTrack> Track, TSharedPtr<STreeView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>>>& TreeView)
 {
-	TreeView->SetItemExpansion(Track, Track->GetIsExpanded());
+	const bool bShouldBeExpanded = Track->GetIsExpanded();
+	if (TreeView->IsItemExpanded(Track) != bShouldBeExpanded)
+	{
+		TreeView->SetItemExpansion(Track, bShouldBeExpanded);
+	}
 	if (Track->IsVisible())
 	{
 		Track->IterateSubTracks([&TreeView](TSharedPtr<RewindDebugger::FRewindDebuggerTrack> SubTrack)

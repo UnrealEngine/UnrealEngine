@@ -181,7 +181,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Visit the current track along with its child hierarchy recursively
 	 * to call provided function on each track until a call returns EVisitResult::Break
 	 */
-	static EVisitResult Visit(TSharedPtr<FRewindDebuggerTrack> Track, TFunction<EVisitResult(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+	static EVisitResult Visit(const TSharedPtr<FRewindDebuggerTrack>& Track, TFunctionRef<EVisitResult(const TSharedPtr<FRewindDebuggerTrack>& SubTrack)> IteratorFunction)
 	{
 		if (IteratorFunction(Track) == EVisitResult::Break)
 		{
@@ -195,7 +195,7 @@ private:
 	/**
 	 * Visit the child hierarchy recursively to call provided function on each track until a call returns EVisitResult::Break
 	 */
-	EVisitResult Visit(TFunction<EVisitResult(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+	EVisitResult Visit(TFunctionRef<EVisitResult(const TSharedPtr<FRewindDebuggerTrack>& SubTrack)> IteratorFunction)
 	{
 		// GetChildrenInternal can provide children using the returned array view,
 		// the output parameter, or both.
@@ -221,7 +221,7 @@ private:
 public:
 
 	/** iterates over all sub-tracks of this track and call Iterator function */
-	void IterateSubTracks(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction) const
+	void IterateSubTracks(TFunctionRef<void(const TSharedPtr<FRewindDebuggerTrack>& SubTrack)> IteratorFunction) const
 	{
 		// GetChildrenInternal can provide children using the returned array view,
 		// the output parameter, or both.

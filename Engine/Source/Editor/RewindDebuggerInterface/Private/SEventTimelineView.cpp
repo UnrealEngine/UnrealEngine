@@ -10,7 +10,7 @@ void SEventTimelineView::Construct(const SEventTimelineView::FArguments& InArgs)
 {
 	ViewRange = InArgs._ViewRange;
 	DesiredSize = InArgs._DesiredSize;
-	EventData = InArgs._EventData;
+	EventData.Bind(InArgs._EventData, InArgs._RebuildInputs, InArgs._RebuildMinIntervalSeconds);
 
 	// set clipping on by default, since the OnPaint function is drawing outside the bounds
 	// Clipping = EWidgetClipping::ClipToBounds;

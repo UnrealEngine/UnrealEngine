@@ -156,7 +156,11 @@ void SRewindDebuggerTrackTree::Construct(const FArguments& InArgs)
 
 static void RestoreExpansion(const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, TSharedPtr<STreeView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>>>& TreeView)
 {
-	TreeView->SetItemExpansion(Track, Track->GetIsExpanded());
+	const bool bShouldBeExpanded = Track->GetIsExpanded();
+	if (TreeView->IsItemExpanded(Track) != bShouldBeExpanded)
+	{
+		TreeView->SetItemExpansion(Track, bShouldBeExpanded);
+	}
 	Track->IterateSubTracks([&TreeView](const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& SubTrack)
 		{
 			RestoreExpansion(SubTrack, TreeView);

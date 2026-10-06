@@ -25,6 +25,7 @@
 #include "RewindDebuggerModule.h"
 #include "RewindDebuggerObjectTrack.h"
 #include "RewindDebuggerPlaceholderTrack.h"
+#include "RewindDebuggerRebuildGate.h"
 #include "RewindDebuggerRecordingControls.h"
 #include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
 #include "RewindDebuggerSettings.h"
@@ -33,6 +34,7 @@
 #include "SessionInfo.h"
 #include "ToolMenuDelegates.h"
 #include "ToolMenus.h"
+#include "TraceServices/Model/AnalysisSession.h"
 #include "TraceSessionsManager.h"
 #include "UnrealEdGlobals.h"
 #include "VisualLogger/VisualLogger.h"
@@ -457,6 +459,15 @@ void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutT
 		}
 	}
 #endif
+}
+
+void FRewindDebugger::AdvanceInputVersion(uint32& Version)
+{
+	++Version;
+	if (Version == 0)
+	{
+		++Version;
+	}
 }
 
 void FRewindDebugger::RefreshDebugTracks()
@@ -1303,6 +1314,9 @@ void FRewindDebugger::SetSelectedAnalysisSession(const UE::TraceBasedDebuggers::
 
 	// A new analysis session was selected so make sure to read all the data
 	bAutoScrollToLastItem = true;
+
+	// Tracks kept across the switch must not serve data gated on the previous session.
+	AdvanceInputVersion(InputVersions.RecordingData);
 }
 
 void FRewindDebugger::OpenAnalysisSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor)
@@ -1476,7 +1490,46 @@ void FRewindDebugger::Tick(float DeltaTime)
 		}
 		RecordingDuration.Set(RecordingDurationValue);
 
-		RefreshDebugTracks();
+		// Data keeps arriving while analysis streams, so completion counts as recording data alongside the duration.
+		// The session duration advances with any analyzed event, including the ones of a frame analyzed after its recording info.
+		bool bAnalysisComplete = true;
+		double SessionDuration = 0.0;
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+			bAnalysisComplete = Session->IsAnalysisComplete();
+			SessionDuration = Session->GetDurationSeconds();
+		}
+
+		const double TraceTimeValue = CurrentTraceTime();
+		if (TraceTimeValue != LastInputTraceTime)
+		{
+			LastInputTraceTime = TraceTimeValue;
+			AdvanceInputVersion(InputVersions.ScrubTime);
+		}
+
+		const TRange<double>& ViewRangeValue = GetCurrentViewRange();
+		if (ViewRangeValue != LastInputViewRange)
+		{
+			LastInputViewRange = ViewRangeValue;
+			AdvanceInputVersion(InputVersions.ViewRange);
+		}
+
+		if (RecordingDurationValue != LastInputRecordingDuration || SessionDuration != LastInputSessionDuration || bAnalysisComplete != bLastInputAnalysisComplete)
+		{
+			LastInputRecordingDuration = RecordingDurationValue;
+			LastInputSessionDuration = SessionDuration;
+			bLastInputAnalysisComplete = bAnalysisComplete;
+			AdvanceInputVersion(InputVersions.RecordingData);
+		}
+
+		// The pass runs at a fixed rate regardless of the inputs so every track keeps receiving Update calls.
+		// Tracks gate their own rebuilds on the input versions, see FRewindDebuggerRebuildGate.
+		if (FPlatformTime::Seconds() - LastTracksRefreshTime >= ::RewindDebugger::GetTracksRefreshIntervalSeconds())
+		{
+			RefreshDebugTracks();
+			// Taken after the pass so its own duration does not eat into the idle time before the next one.
+			LastTracksRefreshTime = FPlatformTime::Seconds();
+		}
 
 		if (bAutoScrollToLastItem)
 		{

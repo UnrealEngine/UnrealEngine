@@ -52,13 +52,22 @@ private:
 		return Category;
 	}
 
+	/**
+	 * Rebuilds the event points of the visible trace range.
+	 * The timeline widget runs it when the visible range or the recording data moved,
+	 * rate limited since it walks every event of the category in range.
+	 * Returns null while no provider is readable so the widget keeps the previous points and retries.
+	 */
 	TSharedPtr<SEventTimelineView::FTimelineEventData> GetEventData() const;
-	
+
 	mutable TSharedPtr<SEventTimelineView::FTimelineEventData> EventData;
-	mutable int EventUpdateRequested = 0;
-	
+
+	/** Kept across row regenerations so the rebuild gate the widget owns survives a track list refresh. */
+	TSharedPtr<SWidget> TimelineView;
+
 	uint64 ObjectId;
 	FName Category;
+
 	FSlateIcon Icon;
 	FText TrackName;
 	TSharedPtr<SListView<TSharedPtr<FLogEntryItem>>> ListView;

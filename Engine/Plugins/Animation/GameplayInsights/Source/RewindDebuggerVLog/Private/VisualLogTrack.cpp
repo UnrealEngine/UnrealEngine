@@ -7,6 +7,7 @@
 #include "IRewindDebugger.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "RewindDebuggerRebuildGate.h"
 #include "VisualLoggerProvider.h"
 #include "SVisualLoggerTableRow.h"
 #include "TraceServices/Model/Frames.h"
@@ -68,12 +69,55 @@ FVisualLogCategoryTrack::FVisualLogCategoryTrack(uint64 InObjectId, const FName&
 
 TSharedPtr<SEventTimelineView::FTimelineEventData> FVisualLogCategoryTrack::GetEventData() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FVisualLogCategoryTrack::GetEventData);
+
 	if (!EventData.IsValid())
 	{
 		EventData = MakeShared<SEventTimelineView::FTimelineEventData>();
 	}
 
-	EventUpdateRequested++;
+	// Driving the rebuild from the paint path shows the events as data streams in,
+	// regardless of how often the track list is refreshed.
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
+	const FVisualLoggerProvider* VisLogProvider = AnalysisSession != nullptr
+		? AnalysisSession->ReadProvider<FVisualLoggerProvider>(FVisualLoggerProvider::ProviderName)
+		: nullptr;
+	if (VisLogProvider == nullptr)
+	{
+		return nullptr;
+	}
+
+	const TRange<double> TraceTimeRange = RewindDebugger->GetCurrentTraceRange();
+	const double StartTime = TraceTimeRange.GetLowerBoundValue();
+	const double EndTime = TraceTimeRange.GetUpperBoundValue();
+
+	EventData->EventPoints.SetNum(0, EAllowShrinking::No);
+	EventData->EventWindows.SetNum(0);
+
+	TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
+	VisLogProvider->ReadVisualLogEntryTimeline(ObjectId, [this, StartTime, EndTime](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
+		{
+			InTimeline.EnumerateEvents(StartTime, EndTime, [this](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& InMessage)
+				{
+					for (const FVisualLogShapeElement& Element : InMessage.ElementsToDraw)
+					{
+						if (Element.Category == Category)
+						{
+							EventData->EventPoints.Add({ InMessage.TimeStamp, GetCategoryNameAsText(Element.Category), FText::FromString(Element.Description), Element.GetFColor() });
+						}
+					}
+					for (const FVisualLogLine& Line : InMessage.LogLines)
+					{
+						if (Line.Category == Category)
+						{
+							// No Description from log lines.
+							EventData->EventPoints.Add({ InMessage.TimeStamp, GetCategoryNameAsText(Line.Category), FText::GetEmpty(), Line.Color });
+						}
+					}
+					return TraceServices::EEventEnumerate::Continue;
+				});
+		});
 
 	return EventData;
 }
@@ -87,48 +131,11 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 {
 	IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 
-	TRange<double> TraceTimeRange = RewindDebugger->GetCurrentTraceRange();
-	double StartTime = TraceTimeRange.GetLowerBoundValue();
-	double EndTime = TraceTimeRange.GetUpperBoundValue();
-
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
 
 	if (const FVisualLoggerProvider* VisLogProvider = AnalysisSession->ReadProvider<FVisualLoggerProvider>(FVisualLoggerProvider::ProviderName))
 	{
-		if (EventUpdateRequested > 10)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FVisualLogTrack::UpdateEventPointsInternal);
-			EventUpdateRequested = 0;
-
-			EventData->EventPoints.SetNum(0, EAllowShrinking::No);
-			EventData->EventWindows.SetNum(0);
-
-			TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
-
-			VisLogProvider->ReadVisualLogEntryTimeline(ObjectId, [this, StartTime, EndTime, VisLogProvider, AnalysisSession](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
-				{
-					InTimeline.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, VisLogProvider, AnalysisSession](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& InMessage)
-						{
-							for (const FVisualLogShapeElement& Element : InMessage.ElementsToDraw)
-							{
-								if (Element.Category == Category)
-								{
-									EventData->EventPoints.Add({ InMessage.TimeStamp,GetCategoryNameAsText(Element.Category), FText::FromString(Element.Description),Element.GetFColor() });
-								}
-							}
-							for (const FVisualLogLine& Line : InMessage.LogLines)
-							{
-								if (Line.Category == Category)
-								{
-									// No Description from log lines.
-									EventData->EventPoints.Add({ InMessage.TimeStamp, GetCategoryNameAsText(Line.Category), FText::GetEmpty(), Line.Color });
-								}
-							}
-							return TraceServices::EEventEnumerate::Continue;
-						});
-				});
-		}
-
+		// The timeline event points are rebuilt lazily in GetEventData, so they are not tied to the refresh cadence here.
 
 		double CurrentScrubTime = IRewindDebugger::Instance()->CurrentTraceTime();
 		if (PreviousScrubTime != CurrentScrubTime)
@@ -148,7 +155,7 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 			{
 				TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
 				VisLogProvider->ReadVisualLogEntryTimeline(ObjectId,
-					[this, &Entries = *LogEntries, &MarkerFrame, EndTime, VisLogProvider, AnalysisSession](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
+					[this, &Entries = *LogEntries, &MarkerFrame, VisLogProvider, AnalysisSession](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
 					{
 						InTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime,
 							[this, &Entries, VisLogProvider, AnalysisSession](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& InMessage)
@@ -198,9 +205,21 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 
 TSharedPtr<SWidget> FVisualLogCategoryTrack::GetTimelineViewInternal()
 {
-	return SNew(SEventTimelineView)
-		.ViewRange_Lambda([]() { return IRewindDebugger::Instance()->GetCurrentViewRange(); })
-		.EventData_Raw(this, &FVisualLogCategoryTrack::GetEventData);
+	if (!TimelineView.IsValid())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FVisualLogCategoryTrack::CreateTimelineView);
+		TimelineView = SNew(SEventTimelineView)
+			// Evaluated every paint, which includes the window where this track outlives the debugger it was built from.
+			.ViewRange_Lambda([]()
+				{
+					const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+					return RewindDebugger != nullptr ? RewindDebugger->GetCurrentViewRange() : TRange<double>(0.0, 0.0);
+				})
+			.EventData_Raw(this, &FVisualLogCategoryTrack::GetEventData)
+			.RebuildInputs(ERewindDebuggerInputs::ViewRange | ERewindDebuggerInputs::RecordingData)
+			.RebuildMinIntervalSeconds(RewindDebugger::TracksRefreshIntervalSeconds);
+	}
+	return TimelineView;
 }
 
 FText FVisualLogCategoryTrack::GetStepCommandTooltipInternal(const RewindDebugger::EStepMode StepMode) const

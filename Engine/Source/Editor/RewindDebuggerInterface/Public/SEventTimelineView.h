@@ -5,6 +5,7 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "CoreMinimal.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RewindDebuggerRebuildGate.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
@@ -68,16 +69,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SLATE_BEGIN_ARGS(SEventTimelineView)
 		: _ViewRange(TRange<double>(0, 10))
 		, _DesiredSize(FVector2D(100.f, 20.f))
+		, _RebuildInputs(ERewindDebuggerInputs::None)
+		, _RebuildMinIntervalSeconds(0.0)
 	{
 	}
 	/** View time range */
 	SLATE_ATTRIBUTE(TRange<double>, ViewRange);
 
-	/** Data for events to render */
+	/**
+	 * Data for events to render.
+	 * With RebuildInputs set, the getter runs only when one of those inputs moved
+	 * and may return null while it has nothing readable, see RewindDebugger::TGatedAttribute.
+	 */
 	SLATE_ATTRIBUTE(TSharedPtr<FTimelineEventData>, EventData);
 
 	/** Desired widget size */
 	SLATE_ATTRIBUTE(FVector2D, DesiredSize);
+
+	/** Rewind Debugger inputs whose movement reruns the EventData getter, None to run it on every paint. */
+	SLATE_ARGUMENT(ERewindDebuggerInputs, RebuildInputs);
+
+	/** Minimum time between two EventData getter runs while RebuildInputs keep moving, such as during a pan. */
+	SLATE_ARGUMENT(double, RebuildMinIntervalSeconds);
 
 	SLATE_END_ARGS()
 
@@ -108,7 +121,7 @@ protected:
 		, bool bParentEnabled) const;
 
 	TAttribute<TRange<double>> ViewRange;
-	TAttribute<TSharedPtr<FTimelineEventData>> EventData;
+	RewindDebugger::TGatedAttribute<TSharedPtr<FTimelineEventData>> EventData;
 	TAttribute<FVector2D> DesiredSize;
 
 	const FSlateBrush* EventBrush = nullptr;

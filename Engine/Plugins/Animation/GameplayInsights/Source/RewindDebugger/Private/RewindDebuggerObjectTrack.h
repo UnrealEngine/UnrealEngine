@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "RewindDebuggerRebuildGate.h"
 #include "RewindDebuggerTrack.h"
 #include "SEventTimelineView.h"
 
 namespace TraceServices { class IAnalysisSession; }
+class IGameplayProvider;
 
 namespace RewindDebugger
 {
@@ -23,10 +25,13 @@ public:
 
 	FRewindDebuggerObjectTrack(const FObjectId& InObjectId, const FString& InObjectName, bool bInAddController = false);
 
-	TSharedPtr<SEventTimelineView::FTimelineEventData> GetExistenceRange() const
-	{
-		return ExistenceRange;
-	}
+	/**
+	 * Rebuilds the existence window from the recorded lifetime.
+	 * The timeline widget runs it when the recording data moved,
+	 * so only painted rows query the provider and only when lifetimes can have changed.
+	 * Returns null while no provider is readable so the widget keeps the previous window and retries.
+	 */
+	TSharedPtr<SEventTimelineView::FTimelineEventData> GetExistenceRange() const;
 
 private:
 	virtual TSharedPtr<SWidget> GetDetailsViewInternal() override;
@@ -51,13 +56,42 @@ private:
 	 */
 	void ResolveChildTrackCreators(const TraceServices::IAnalysisSession& InSession);
 
+	/**
+	 * Recomputes which creator tracks, fallback views, subobjects and controller this track exposes for the current inputs.
+	 * Returns true when membership changed.
+	 */
+	bool UpdateChildMembership(const IRewindDebugger& RewindDebugger, const TraceServices::IAnalysisSession& Session, const IGameplayProvider& GameplayProvider);
+
+	/** Rebuilds AllChildren from the creator tracks and Children after membership changed. */
+	void RebuildAllChildren();
+
 	mutable FText DisplayName;
 	FString ObjectName;
 	FSlateIcon Icon;
 	TSharedPtr<SEventTimelineView::FTimelineEventData> ExistenceRange;
+	mutable TRange<double> CachedExistence = TRange<double>::Empty();
+
+	/**
+	 * Kept across row regenerations so the rebuild gate the widget owns survives a track list refresh.
+	 * A widget re-parents cleanly, so the same instance serves each new row.
+	 */
+	TSharedPtr<SWidget> ExistenceTimelineView;
+
+	/**
+	 * Children appear or disappear when any input moves.
+	 * Discovery runs on the first update after one did.
+	 * Otherwise Update only forwards to existing children.
+	 */
+	FRewindDebuggerRebuildGate MembershipGate{ ERewindDebuggerInputs::All };
 	FObjectId ObjectId;
 	TArray<FTrackCreatorAndTrack> ChildTrackCreators;
 	TArray<TSharedPtr<FRewindDebuggerTrack>> Children;
+
+	/**
+	 * Creator tracks followed by Children, rebuilt by UpdateInternal whenever membership changes.
+	 * GetChildrenInternal returns a view on it so tree walks do not allocate per node.
+	 */
+	TArray<TSharedPtr<FRewindDebuggerTrack>> AllChildren;
 
 	/** This child track will be used by the current object track to replace its own appearance and timeline values */
 	TSharedPtr<FRewindDebuggerTrack> PrimaryChildTrack;

@@ -110,6 +110,44 @@ TSharedPtr<SWidget> FRewindDebuggerObjectTrack::GetDetailsViewInternal()
 	return TSharedPtr<SWidget>();
 }
 
+TSharedPtr<SEventTimelineView::FTimelineEventData> FRewindDebuggerObjectTrack::GetExistenceRange() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::GetExistenceRange);
+
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+	const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
+	const IGameplayProvider* GameplayProvider = Session != nullptr ? Session->ReadProvider<IGameplayProvider>("GameplayProvider") : nullptr;
+	if (GameplayProvider == nullptr)
+	{
+		return nullptr;
+	}
+
+	TRange<double> Existence;
+	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+		Existence = GameplayProvider->GetObjectRecordingLifetime(ObjectId);
+		if (Existence.HasUpperBound() && Existence.GetUpperBoundValue() == std::numeric_limits<double>::infinity())
+		{
+			Existence.SetUpperBoundValue(GameplayProvider->GetRecordingDuration());
+		}
+	}
+
+	if (Existence == CachedExistence)
+	{
+		return ExistenceRange;
+	}
+	CachedExistence = Existence;
+
+	ExistenceRange->EventWindows.SetNum(0, EAllowShrinking::No);
+	if (Existence.HasLowerBound() && Existence.HasUpperBound())
+	{
+		static const FText ExistenceLabel = LOCTEXT("Object Existence", "Object Existence");
+		ExistenceRange->EventWindows.Add({ Existence.GetLowerBoundValue(), Existence.GetUpperBoundValue(), ExistenceLabel, ExistenceLabel, FLinearColor(0.1f, 0.11f, 0.1f) });
+	}
+
+	return ExistenceRange;
+}
+
 TSharedPtr<SWidget> FRewindDebuggerObjectTrack::GetTimelineViewInternal()
 {
 	if (PrimaryChildTrack.IsValid())
@@ -120,14 +158,20 @@ TSharedPtr<SWidget> FRewindDebuggerObjectTrack::GetTimelineViewInternal()
 		}
 	}
 
-	return SNew(SEventTimelineView)
-		// Evaluated every paint, which includes the window where this track outlives the debugger it was built from.
-		.ViewRange_Lambda([]()
-			{
-				const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-				return RewindDebugger != nullptr ? RewindDebugger->GetCurrentViewRange() : TRange<double>(0.0, 0.0);
-			})
-		.EventData_Raw(this, &FRewindDebuggerObjectTrack::GetExistenceRange);
+	if (!ExistenceTimelineView.IsValid())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::CreateTimelineView);
+		ExistenceTimelineView = SNew(SEventTimelineView)
+			// Evaluated every paint, which includes the window where this track outlives the debugger it was built from.
+			.ViewRange_Lambda([]()
+				{
+					const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+					return RewindDebugger != nullptr ? RewindDebugger->GetCurrentViewRange() : TRange<double>(0.0, 0.0);
+				})
+			.EventData_Raw(this, &FRewindDebuggerObjectTrack::GetExistenceRange)
+			.RebuildInputs(ERewindDebuggerInputs::RecordingData);
+	}
+	return ExistenceTimelineView;
 }
 
 bool FRewindDebuggerObjectTrack::HandleDoubleClickInternal()
@@ -221,15 +265,22 @@ TOptional<double> FRewindDebuggerObjectTrack::GetStepFrameTimeInternal(const ESt
 
 TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FRewindDebuggerObjectTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
+	// Every child is exposed through the cached view, so OutTracks is left untouched.
+	return AllChildren;
+}
+
+void FRewindDebuggerObjectTrack::RebuildAllChildren()
+{
+	AllChildren.Reset(ChildTrackCreators.Num() + Children.Num());
+	AllChildren.Append(Children);
+
 	for (const FTrackCreatorAndTrack& Creator : ChildTrackCreators)
 	{
 		if (Creator.Track.IsValid())
 		{
-			OutTracks.Push(Creator.Track);
+			AllChildren.Add(Creator.Track);
 		}
 	}
-
-	return Children;
 }
 
 FName FRewindDebuggerObjectTrack::GetNameInternal() const
@@ -335,54 +386,23 @@ bool FRewindDebuggerObjectTrack::HasDebugDataInternal() const
 	return false;
 }
 
-bool FRewindDebuggerObjectTrack::UpdateInternal()
+bool FRewindDebuggerObjectTrack::UpdateChildMembership(const IRewindDebugger& RewindDebugger,
+	const TraceServices::IAnalysisSession& Session,
+	const IGameplayProvider& GameplayProvider)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateInternal);
-	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateChildMembership);
 
 	bool bChanged = false;
 
-	// Track updates run while a session is being swapped, so there is a window with tracks alive and no session to read.
-	const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
-	if (Session == nullptr)
 	{
-		return false;
-	}
-
-	const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-	if (GameplayProvider == nullptr)
-	{
-		return false;
-	}
-
-	// The constructor skips creator discovery when it runs without a session, so the first update with one does it before the creator loop below.
-	if (!bChildTrackCreatorsResolved)
-	{
-		ResolveChildTrackCreators(*Session);
-	}
-
-	{
-		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
-
-		const TRange<double> Existence = GameplayProvider->GetObjectRecordingLifetime(ObjectId);
-
-		ExistenceRange->EventWindows.SetNum(0, EAllowShrinking::No);
-		if (Existence.HasLowerBound() && Existence.HasUpperBound())
-		{
-			double EndTime = Existence.GetUpperBoundValue();
-			if (EndTime == std::numeric_limits<double>::infinity())
-			{
-				EndTime = GameplayProvider->GetRecordingDuration();
-			}
-			ExistenceRange->EventWindows.Add({ Existence.GetLowerBoundValue(), EndTime, LOCTEXT("Object Existence","Object Existence"), LOCTEXT("Object Existence","Object Existence"), FLinearColor(0.1f,0.11f,0.1f) });
-		}
+		TraceServices::FProviderReadScopeLock ProviderReadScope(GameplayProvider);
 
 		if (!bIconSearched)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::FindIcon);
-			if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(ObjectId))
+			if (const FObjectInfo* ObjectInfo = GameplayProvider.FindObjectInfo(ObjectId))
 			{
-				Icon = GameplayProvider->FindIconForClass(ObjectInfo->ClassId);
+				Icon = GameplayProvider.FindIconForClass(ObjectInfo->ClassId);
 			}
 
 			if (!Icon.IsSet())
@@ -394,49 +414,56 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 		}
 	}
 
-	TArray<FObjectId, TInlineAllocator<32>> FoundObjects;
+	// Looked up once per existing child below, so a set keeps that pass linear in the subobject count.
+	TSet<FObjectId, DefaultKeyFuncs<FObjectId>, TInlineSetAllocator<32>> FoundObjects;
 
 	FoundObjects.Add(ObjectId); // prevent debug views from being removed
 
 	// add debug views as children and make sure primary child track is up-to-date
 	PrimaryChildTrack.Reset();
 
-	for (FTrackCreatorAndTrack& CreatorAndTrack : ChildTrackCreators)
 	{
-		const bool bHasDebugInfo = CreatorAndTrack.Creator->HasDebugInfo(ObjectId);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateInternal_UpdateCreatorTracks);
+		for (FTrackCreatorAndTrack& CreatorAndTrack : ChildTrackCreators)
+		{
+			const bool bHasDebugInfo = CreatorAndTrack.Creator->HasDebugInfo(ObjectId);
 
-		if (CreatorAndTrack.Track.IsValid())
-		{
-			if (!bHasDebugInfo)
+			if (CreatorAndTrack.Track.IsValid())
 			{
-				bChanged = true;
-				CreatorAndTrack.Track.Reset();
+				if (!bHasDebugInfo)
+				{
+					bChanged = true;
+					CreatorAndTrack.Track.Reset();
+				}
 			}
-		}
-		else
-		{
-			if (bHasDebugInfo)
+			else
 			{
-				bChanged = true;
-				CreatorAndTrack.Track = CreatorAndTrack.Creator->CreateTrack(ObjectId);
+				if (bHasDebugInfo)
+				{
+					bChanged = true;
+					CreatorAndTrack.Track = CreatorAndTrack.Creator->CreateTrack(ObjectId);
+				}
 			}
-		}
 
-		if (CreatorAndTrack.Track.IsValid()
-			&& CreatorAndTrack.Creator->IsCreatingPrimaryChildTrack())
-		{
-			ensureMsgf(!PrimaryChildTrack.IsValid(), TEXT("Multiple primary tracks is not supported yet."));
-			PrimaryChildTrack = CreatorAndTrack.Track;
-			// Hide the track since its data will be exposed by the current Object track
-			PrimaryChildTrack->SetHiddenFlag(ETrackHiddenFlags::HiddenByCode);
+			if (CreatorAndTrack.Track.IsValid()
+				&& CreatorAndTrack.Creator->IsCreatingPrimaryChildTrack())
+			{
+				ensureMsgf(!PrimaryChildTrack.IsValid(), TEXT("Multiple primary tracks is not supported yet."));
+				PrimaryChildTrack = CreatorAndTrack.Track;
+				// Hide the track since its data will be exposed by the current Object track
+				PrimaryChildTrack->SetHiddenFlag(ETrackHiddenFlags::HiddenByCode);
+			}
 		}
 	}
+
+	TArray<const TCHAR*> TypeNames;
+	GetTypeHierarchyNames(ObjectId, Session, TypeNames);
 
 	// Fallback code path to add views with no track implementation
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateInternal_AddViews);
 
-		if (TArray<const TCHAR*> TypeNames; GetTypeHierarchyNames(ObjectId, *Session, TypeNames))
+		if (!TypeNames.IsEmpty())
 		{
 			FRewindDebuggerViewCreators::EnumerateCreators([ObjectId = ObjectId.GetMainId(), &Children = Children, &bChanged, &TypeNames](const IRewindDebuggerViewCreator* Creator)
 				{
@@ -470,23 +497,29 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateInternal_AddChildComponents);
 
-		TRange<double> ViewRange = RewindDebugger->GetCurrentViewRange();
+		TRange<double> ViewRange = RewindDebugger.GetCurrentViewRange();
 
-		auto AddChildObject = [this, &FoundObjects, &bChanged, &ViewRange, GameplayProvider](const FObjectId& SubObjectId)
+		// A single object can own tens of thousands of traced subobjects,
+		// so a per-subobject linear search over Children is quadratic.
+		TSet<FObjectId> ExistingChildIds;
+		ExistingChildIds.Reserve(Children.Num());
+		for (const TSharedPtr<FRewindDebuggerTrack>& Child : Children)
 		{
-			const TRange<double> Lifetime = GameplayProvider->GetObjectRecordingLifetime(SubObjectId);
+			ExistingChildIds.Add(Child->GetAssociatedObjectId());
+		}
+
+		auto AddChildObject = [this, &FoundObjects, &bChanged, &ViewRange, &ExistingChildIds, &GameplayProvider](const FObjectId& SubObjectId)
+		{
+			const TRange<double> Lifetime = GameplayProvider.GetObjectRecordingLifetime(SubObjectId);
 			const TRange<double> Overlap = TRange<double>::Intersection(Lifetime, ViewRange);
 			// only display the track if the lifetime of the object and the view range overlap
 			if (!Overlap.IsEmpty())
 			{
-				const int32 FoundIndex = Children.FindLastByPredicate([SubObjectId](const TSharedPtr<FRewindDebuggerTrack>& Track)
-					{
-						return Track->GetAssociatedObjectId() == SubObjectId;
-					});
-
-				if (FoundIndex == INDEX_NONE)
+				bool bAlreadyChild = false;
+				ExistingChildIds.Add(SubObjectId, &bAlreadyChild);
+				if (!bAlreadyChild)
 				{
-					const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(SubObjectId);
+					const FObjectInfo& ObjectInfo = GameplayProvider.GetObjectInfo(SubObjectId);
 					Children.Add(MakeShared<FRewindDebuggerObjectTrack>(SubObjectId, ObjectInfo.Name));
 					bChanged = true;
 				}
@@ -495,8 +528,8 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 			}
 		};
 
-		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
-		GameplayProvider->EnumerateSubobjects(ObjectId, [this, AddChildObject](const FObjectId& SubObjectId)
+		TraceServices::FProviderReadScopeLock ProviderReadScope(GameplayProvider);
+		GameplayProvider.EnumerateSubobjects(ObjectId, [this, AddChildObject](const FObjectId& SubObjectId)
 		{
 			AddChildObject(SubObjectId);
 		});
@@ -506,34 +539,20 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 		// the level sequence is not part of the same world - and it is not using an outer
 		// relationship to the level sequence actor. We introduce a fake parenting relationship
 		// here to allow inspection of the level sequence under the level sequence actor.
-		if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(ObjectId))
-		{
-			if (const FClassInfo* LevelSequenceActorClassInfo = GameplayProvider->FindClassInfo(*ALevelSequenceActor::StaticClass()->GetPathName()))
+		// Traced class names carry no prefix, so the class hierarchy gathered above is matched by the bare class name.
+		static const FString LevelSequenceActorClassName = ALevelSequenceActor::StaticClass()->GetName();
+		const bool bIsLevelSequenceActor = TypeNames.ContainsByPredicate([](const TCHAR* TypeName)
 			{
-				const uint64 LevelSequenceActorClassId = LevelSequenceActorClassInfo->Id;
-				bool bIsLevelSequenceActor = false;
-	
-				uint64 ClassId = ObjectInfo->ClassId;
-				while (ClassId != FObjectId::InvalidId)
-				{
-					if (ClassId == LevelSequenceActorClassId)
-					{
-						bIsLevelSequenceActor = true;
-						break;
-					}
-					const FClassInfo& ClassInfo = GameplayProvider->GetClassInfo(ClassId);
-					ClassId = ClassInfo.SuperId;
-				}
+				return LevelSequenceActorClassName == TypeName;
+			});
 
-				if (bIsLevelSequenceActor)
-				{
-					const ALevelSequenceActor* LevelSequenceActor = Cast<ALevelSequenceActor>(FObjectTrace::GetObjectFromId(ObjectId.GetMainId()));
-					if (LevelSequenceActor)
-					{
-						const FObjectId LevelSequenceObjectId(FObjectTrace::GetObjectId(LevelSequenceActor->LevelSequenceAsset));
-						AddChildObject(LevelSequenceObjectId);
-					}
-				}
+		if (bIsLevelSequenceActor)
+		{
+			const ALevelSequenceActor* LevelSequenceActor = Cast<ALevelSequenceActor>(FObjectTrace::GetObjectFromId(ObjectId.GetMainId()));
+			if (LevelSequenceActor)
+			{
+				const FObjectId LevelSequenceObjectId(FObjectTrace::GetObjectId(LevelSequenceActor->LevelSequenceAsset));
+				AddChildObject(LevelSequenceObjectId);
 			}
 		}
 #endif
@@ -543,11 +562,11 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 	if (bAddController)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::FindController);
-		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+		TraceServices::FProviderReadScopeLock ProviderReadScope(GameplayProvider);
 		// Should probably update this to use a time range and return all possessing controllers from the visible time range.  For now just returns the one at the current time.
-		if (uint64 ControllerId = GameplayProvider->FindPossessingController(ObjectId.GetMainId(), RewindDebugger->CurrentTraceTime()))
+		if (uint64 ControllerId = GameplayProvider.FindPossessingController(ObjectId.GetMainId(), RewindDebugger.CurrentTraceTime()))
 		{
-			const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(ControllerId);
+			const FObjectInfo& ObjectInfo = GameplayProvider.GetObjectInfo(ControllerId);
 			const int32 FoundIndex = Children.FindLastByPredicate([ObjectInfo](const TSharedPtr<FRewindDebuggerTrack>& Track)
 				{
 					return Track->GetAssociatedObjectId() == ObjectInfo.GetId();
@@ -593,6 +612,44 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 					return A->GetUObjectId() < B->GetUObjectId();
 				});
 		}
+
+		RebuildAllChildren();
+	}
+
+	return bChanged;
+}
+
+bool FRewindDebuggerObjectTrack::UpdateInternal()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateInternal);
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+
+	bool bChanged = false;
+
+	// Track updates run while a session is being swapped, so there is a window with tracks alive and no session to read.
+	const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
+	if (Session == nullptr)
+	{
+		return false;
+	}
+
+	const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+	if (GameplayProvider == nullptr)
+	{
+		return false;
+	}
+
+	// The constructor skips creator discovery when it runs without a session, so the first update with one does it before the creator loop below.
+	if (!bChildTrackCreatorsResolved)
+	{
+		ResolveChildTrackCreators(*Session);
+	}
+
+	// Children only appear or disappear when an input moves, so skip discovery while the inputs hold still.
+	// The forwarding below still runs so child tracks keep receiving Update calls at the refresh rate.
+	if (MembershipGate.ShouldRebuild(*RewindDebugger))
+	{
+		bChanged = UpdateChildMembership(*RewindDebugger, *Session, *GameplayProvider);
 	}
 
 	{

@@ -7,6 +7,7 @@
 #include "UObject/NameTypes.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
+#include "Misc/EnumClassFlags.h"
 #include "RewindDebuggerTypes.h"
 #include "IRewindDebugger.generated.h"
 
@@ -79,6 +80,37 @@ public:
 
 class UE_DEPRECATED(5.7, "Use URewindDebuggerTrackContextMenuContext instead") UComponentContextMenuContext : public URewindDebuggerTrackContextMenuContext
 {
+};
+
+/**
+ * Inputs the Rewind Debugger tracks derive their content from,
+ * selectable as flags by RewindDebugger::FRewindDebuggerRebuildGate.
+ */
+enum class ERewindDebuggerInputs : uint8
+{
+	None = 0,
+	/** The trace time tracks show details for. */
+	ScrubTime = 1 << 0,
+	/** The visible time range of the timeline. */
+	ViewRange = 1 << 1,
+	/**
+	 * The recorded data: the recording grew, analysis completed,
+	 * or an extension made new data readable through IRewindDebugger::RequestTracksRefresh.
+	 */
+	RecordingData = 1 << 2,
+	All = ScrubTime | ViewRange | RecordingData,
+};
+ENUM_CLASS_FLAGS(ERewindDebuggerInputs);
+
+/**
+ * Version of each track input, advancing when that input moves.
+ * A version left at zero means the implementation does not track that input, so a consumer treats it as moved on every call.
+ */
+struct FRewindDebuggerInputVersions
+{
+	uint32 ScrubTime = 0;
+	uint32 ViewRange = 0;
+	uint32 RecordingData = 0;
 };
 
 /**
@@ -209,6 +241,26 @@ public:
 
 	/** @return the length of the current recording */
 	virtual double GetRecordingDuration() const = 0;
+
+	/**
+	 * @return the current version of each track input, which RewindDebugger::FRewindDebuggerRebuildGate
+	 * compares to skip rebuilds while a track's inputs hold still.
+	 * The default reports no versions, so tracks driven by another implementation of this interface treat every input as moved.
+	 */
+	virtual FRewindDebuggerInputVersions GetInputVersions() const
+	{
+		return FRewindDebuggerInputVersions();
+	}
+
+	/**
+	 * Advances the RecordingData input version so tracks gated on it rebuild on their next update or paint.
+	 * For code that makes new debug data readable without the recording growing,
+	 * such as an extension resolving assets after analysis completed.
+	 * Game thread only.
+	 */
+	virtual void RequestTracksRefresh()
+	{
+	}
 
 	/** Opens the Rewind Debugger details panel tab */
 	virtual void OpenDetailsPanel() = 0;

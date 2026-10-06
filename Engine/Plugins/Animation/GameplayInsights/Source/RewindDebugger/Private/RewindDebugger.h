@@ -96,6 +96,16 @@ public:
 		return bPIEStarted;
 	}
 
+	virtual FRewindDebuggerInputVersions GetInputVersions() const override
+	{
+		return InputVersions;
+	}
+
+	virtual void RequestTracksRefresh() override
+	{
+		AdvanceInputVersion(InputVersions.RecordingData);
+	}
+
 	virtual double GetRecordingDuration() const override
 	{
 		return RecordingDuration.Get();
@@ -436,6 +446,29 @@ private:
 	TRange<double> CurrentViewRange{ 0, 10 };
 	TRange<double> CurrentTraceRange{ 0, 0 };
 	uint16 RecordingIndex = 0;
+
+	/** End time of the last Tick driven RefreshDebugTracks pass, which rate limits those passes. */
+	double LastTracksRefreshTime = 0;
+
+	/**
+	 * Inputs behind GetInputVersions as of the last Tick,
+	 * compared once per tick so a version advances only when its input moved.
+	 * Analysis completion counts as recording data because data keeps arriving while a session streams.
+	 */
+	double LastInputTraceTime = -1;
+	double LastInputRecordingDuration = -1;
+	double LastInputSessionDuration = -1;
+	TRange<double> LastInputViewRange{ 0, 0 };
+	bool bLastInputAnalysisComplete = false;
+
+	/**
+	 * See IRewindDebugger::GetInputVersions.
+	 * Starts at one so the versions read as tracked from the first tick.
+	 */
+	FRewindDebuggerInputVersions InputVersions{ 1, 1, 1 };
+
+	/** Steps a version, skipping zero on wrap since zero means untracked. */
+	static void AdvanceInputVersion(uint32& Version);
 
 	FScrubTimeInformation ScrubTimeInformation;
 	FScrubTimeInformation LowerBoundViewTimeInformation;
