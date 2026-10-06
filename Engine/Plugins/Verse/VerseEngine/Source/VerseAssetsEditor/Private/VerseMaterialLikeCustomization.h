@@ -9,12 +9,6 @@
 
 class FObjectProperty;
 class UClass;
-struct FAssetData;
-
-namespace verse
-{
-	class asset;
-}
 
 /**
  * Customization for a property typed as a verse interface such as material_like.
@@ -31,6 +25,4 @@ protected:
 		const TArray<void*>& RawData,
 		TArray<TObjectKey<UClass>>& OutBaseClasses,
 		TArray<UClass*>& OutAllClasses) const override;
-
-	virtual void InitializeNewVerseAsset(const FAssetData& AssetData, verse::asset* NewVerseAsset) const override;
 };

@@ -105,6 +105,12 @@ public:
 
 	// Whether the given asset may be referenced by this verse asset type; used by editor pickers, drag/drop, and paste filtering.
 	UE_API virtual bool IsAssetDataSupported(const FAssetData& InAssetData) const;
+
+	/**
+	 * Sets the asset-type properties only knowable from the asset's registry data. Runs once on a fresh wrapper,
+	 * before its asset path is set; init-once properties must not be assigned anywhere else.
+	 */
+	virtual void InitializeFromAssetData(const FAssetData& AssetData) {}
 #endif
 
 	UE_API virtual UClass* GetAssetStaticClass() const;
@@ -513,6 +519,10 @@ public:
 	{}
 
 	UE_API virtual UClass* GetAssetStaticClass() const override;
+
+#if WITH_EDITOR
+	UE_API virtual void InitializeFromAssetData(const FAssetData& AssetData) override;
+#endif
 
 	TVal<double> Width;
 	TVal<double> Height;

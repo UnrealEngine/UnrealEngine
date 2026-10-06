@@ -13,11 +13,6 @@ class FObjectProperty;
 class IPropertyHandle;
 class UClass;
 
-namespace verse
-{
-	class asset;
-}
-
 class FVerseAssetCustomizationBase : public IPropertyTypeCustomization
 {
 protected:
@@ -32,13 +27,6 @@ protected:
 		const TArray<void*>& RawData,
 		TArray<TObjectKey<UClass>>& OutBaseClasses,
 		TArray<UClass*>& OutAllClasses) const = 0;
-
-	/**
-	 * Initialize any asset-type specific property on creation/before it is registered.
-	 * It runs before SetFromAsset, so the asset path is still empty here, and the targeted
-	 * properties are immutable so Init() is the only legal write.
-	 */
-	virtual void InitializeNewVerseAsset(const FAssetData& AssetData, verse::asset* NewVerseAsset) const {}
 
 private:
 	void OnAssetPicked(const FAssetData& AssetData) const;

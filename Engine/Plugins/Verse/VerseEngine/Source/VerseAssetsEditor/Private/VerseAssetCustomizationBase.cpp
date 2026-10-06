@@ -359,8 +359,7 @@ void FVerseAssetCustomizationBase::SetValueAsNewVerseAsset(
 		UObject* Outer = const_cast<UObject*>(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(OuterObject));
 		Outer = Outer ? Outer : OuterObject;
 
-		const UVerseAssetPtr* Asset = UE::VerseAssetsEditor::NewVerseAsset(Outer, VerseAssetPtrClass, AssetData,
-			[this, &AssetData](UVerseAssetPtr& NewAsset) { InitializeNewVerseAsset(AssetData, CastChecked<verse::asset>(&NewAsset)); });
+		const UVerseAssetPtr* Asset = UE::VerseAssetsEditor::NewVerseAsset(Outer, VerseAssetPtrClass, AssetData);
 		PerObjectValues.Push(Asset->GetPathName());
 	}
 

@@ -6,7 +6,6 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "Templates/Function.h"
 #include "UObject/ObjectKey.h"
 
 class UClass;
@@ -52,19 +51,9 @@ namespace UE::VerseAssetsEditor
 	VERSEASSETSEDITOR_API UClass* FindVerseAssetClass(const FAssetData& AssetData, UClass* DeclaredClass);
 
 	/**
-	 * Creates a wrapper of VerseAssetClass, owned by Outer, and sets its asset reference.
+	 * Creates a wrapper of VerseAssetClass, owned by Outer, initializes it from the asset's registry data and sets its asset reference.
 	 * Marks all properties as overridden when prefab override tracking is enabled.
 	 * The caller is responsible for assigning the wrapper to the property.
-	 *
-	 * @param Initialize Called after the wrapper is created, before its asset path is set.
-	 *                   Use this to set properties that can only be initialized at creation.
 	 */
-	VERSEASSETSEDITOR_API UVerseAssetPtr* NewVerseAsset(
-		UObject* Outer,
-		const UClass* VerseAssetClass,
-		const FAssetData& AssetData,
-		TFunctionRef<void(UVerseAssetPtr&)> Initialize);
-
-	/** Convenience overload without the Initialize callback, for wrapper classes with nothing to set before the asset path. */
 	VERSEASSETSEDITOR_API UVerseAssetPtr* NewVerseAsset(UObject* Outer, const UClass* VerseAssetClass, const FAssetData& AssetData);
 }

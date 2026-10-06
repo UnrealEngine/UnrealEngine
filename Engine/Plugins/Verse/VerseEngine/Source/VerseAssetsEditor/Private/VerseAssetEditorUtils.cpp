@@ -87,15 +87,11 @@ namespace UE::VerseAssetsEditor
 		return FindVerseAssetClass(AssetData, BaseClasses, MakeAssetPathToVerseClassMap(AllClasses));
 	}
 
-	UVerseAssetPtr* NewVerseAsset(
-		UObject* Outer,
-		const UClass* VerseAssetClass,
-		const FAssetData& AssetData,
-		TFunctionRef<void(UVerseAssetPtr&)> Initialize)
+	UVerseAssetPtr* NewVerseAsset(UObject* Outer, const UClass* VerseAssetClass, const FAssetData& AssetData)
 	{
 		// A fresh wrapper per target keeps it a local subobject rather than a cross-prefab reference.
 		UVerseAssetPtr* Asset = NewObject<UVerseAssetPtr>(Outer, VerseAssetClass, NAME_None, Outer->GetMaskedFlags(RF_PropagateToSubObjects));
-		Initialize(*Asset);
+		Asset->InitializeFromAssetData(AssetData);
 
 		// Always populate the asset path: a verse::material subclass CDO doesn't carry it (see the MaterialPath workaround
 		// in MakeAssetPathToVerseClassMap), so a bare NewObject would commit a wrapper the editor renders as None.
@@ -106,10 +102,5 @@ namespace UE::VerseAssetsEditor
 			FOverridableManager::Get().OverrideAllObjectProperties(Asset);
 		}
 		return Asset;
-	}
-
-	UVerseAssetPtr* NewVerseAsset(UObject* Outer, const UClass* VerseAssetClass, const FAssetData& AssetData)
-	{
-		return NewVerseAsset(Outer, VerseAssetClass, AssetData, [](UVerseAssetPtr&) {});
 	}
 }

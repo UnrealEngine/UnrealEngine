@@ -85,7 +85,12 @@
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetData.h"
+#include "Assets/ManifestGenerationUtils.h"
 #include "ControlRigBlueprintLegacy.h"
+#include "Math/Vector2D.h"
+#include "SpatialMath/Vector3.h"
+#include "SpatialMath/VerseScreenCoords.h"
+#include "VerseLogging.h"
 #endif
 
 #include "MetasoundSource.h"
@@ -1462,6 +1467,25 @@ UClass* verse::texture::GetAssetStaticClass() const
 {
 	return UTexture2D::StaticClass();
 }
+
+#if WITH_EDITOR
+void verse::texture::InitializeFromAssetData(const FAssetData& AssetData)
+{
+#if WITH_VERSE_COMPILER
+	int32 PixelWidth = 0;
+	int32 PixelHeight = 0;
+	if (!VerseAssetsReflection::TryParseTextureDimensions(AssetData, PixelWidth, PixelHeight))
+	{
+		UE_LOGF(LogVerseFramework, Warning, "Unable to extract texture dimensions for %ls", *AssetData.GetObjectPathString());
+		return;
+	}
+
+	const FVVector3 SizeInCentimetres = VerseScreenCoords::SizePixelsToCm(FVector2D(PixelWidth, PixelHeight), 1.0f);
+	Width.Init(SizeInCentimetres.Left, this);
+	Height.Init(SizeInCentimetres.Up, this);
+#endif // WITH_VERSE_COMPILER
+}
+#endif // WITH_EDITOR
 
 UClass* verse::animation_sequence::GetAssetStaticClass() const
 {
