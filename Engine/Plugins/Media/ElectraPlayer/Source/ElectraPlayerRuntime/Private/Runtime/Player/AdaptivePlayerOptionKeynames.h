@@ -50,9 +50,7 @@ namespace Electra
 
 	const FName OptionKeyCurrentAvgStartingVideoBitrate(TEXT("current:avg_video_bitrate"));
 
-	const FName OptionKeyPreferredCodecsVideo(TEXT("preferred_codecs_video"));
-	const FName OptionKeyPreferredCodecsAudio(TEXT("preferred_codecs_audio"));
-	const FName OptionKeyPreferredCodecsSubtitles(TEXT("preferred_codecs_subtitles"));
+	const FName OptionKeyCodecPriorities(TEXT("codec_priorities"));
 
 	const FName OptionKeyResponseCacheMaxEntries(TEXT("httpcache_max_entries"));
 	const FName OptionKeyResponseCacheMaxByteSize(TEXT("httpcache_max_bytesize"));

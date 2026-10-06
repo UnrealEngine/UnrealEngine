@@ -67,7 +67,7 @@ namespace ElectraMediaOptions
 	static const FName ElectraGetDenyStreamCode(TEXT("ElectraGetDenyStreamCode"));
 	static const FName MaxResolutionForMediaStreaming(TEXT("MaxResolutionForMediaStreaming"));
 	static const FName Mimetype(TEXT("mimetype"));
-	static const FName CodecOptions[] = { TEXT("preferred_codecs_video"), TEXT("preferred_codecs_audio"),TEXT("preferred_codecs_subtitles") };
+	static const FName CodecPriorities(TEXT("codec_priorities"));
 	static const FName ElectraGetPlaylistData(TEXT("ElectraGetPlaylistData"));
 	static const FName ElectraGetLicenseKeyData(TEXT("ElectraGetLicenseKeyData"));
 	static const FName ElectraGetPlaystartPosFromSeekPositions(TEXT("ElectraGetPlaystartPosFromSeekPositions"));
@@ -529,13 +529,11 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	// Set the content ID if provided. If not one will be created by the underlying player.
 	PlayerOptions.Set(Electra::OptionKeyContentID, Electra::FVariantValue(InOptions->GetMediaOption(ElectraMediaOptions::ContentID, FString())));
 
-	for(auto &CodecOption : ElectraMediaOptions::CodecOptions)
+	// Preferred codecs?
+	FString CodecPriorities = InOptions->GetMediaOption(ElectraMediaOptions::CodecPriorities, FString());
+	if (CodecPriorities.Len())
 	{
-		FString Value = InOptions->GetMediaOption(CodecOption, FString());
-		if (Value.Len())
-		{
-			PlayerOptions.Set(CodecOption, Electra::FVariantValue(Value));
-		}
+		PlayerOptions.Set(Electra::OptionKeyCodecPriorities, Electra::FVariantValue(CodecPriorities));
 	}
 	// Required playlist properties?
 	FString PlaylistProperties = InOptions->GetMediaOption(ElectraMediaOptions::PlaylistProperties, FString());

@@ -4730,32 +4730,28 @@ void FAdaptiveStreamingPlayer::InternalInitialize()
 	// Create renderers.
 	CreateRenderers();
 
-	auto GetCodecSelectionPriorities = [this](const FParamDictTS& InOptions, const FName& InKey, const TCHAR* const InType) -> TOptional<FCodecSelectionPriorities>
-	{
-		if (InOptions.HaveKey(InKey))
-		{
-			FCodecSelectionPriorities csp;
-			if (csp.Initialize(InOptions.GetValue(InKey).GetFString()))
-			{
-				return TOptional<FCodecSelectionPriorities>(MoveTemp(csp));
-			}
-			else
-			{
-				PostLog(Facility::EFacility::Player, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Failed to parse %s codec selection priority configuration"), InType));
-			}
-		}
-		return TOptional<FCodecSelectionPriorities>();
-	};
-	auto cspV = GetCodecSelectionPriorities(PlayerOptions, OptionKeyPreferredCodecsVideo, TEXT("video"));
-	auto cspA = GetCodecSelectionPriorities(PlayerOptions, OptionKeyPreferredCodecsAudio, TEXT("audio"));
-	auto cspS = GetCodecSelectionPriorities(PlayerOptions, OptionKeyPreferredCodecsSubtitles, TEXT("subtitle"));
-	if (cspV.IsSet() || cspA.IsSet() || cspS.IsSet())
+	// Have codec priorities?
+	if (PlayerOptions.HaveKey(OptionKeyCodecPriorities))
 	{
 		FCodecSelectionPriorities csp;
-		csp.Append(cspV.Get(FCodecSelectionPriorities()));
-		csp.Append(cspA.Get(FCodecSelectionPriorities()));
-		csp.Append(cspS.Get(FCodecSelectionPriorities()));
-		CodecPriorities = MoveTemp(csp);
+		FString Prios(PlayerOptions.GetValue(OptionKeyCodecPriorities).GetFString());
+		if (!Prios.IsEmpty())
+		{
+			if (!Prios.Contains(TEXT("=")))
+			{
+				TArray<FString> Codecs;
+				Prios.ParseIntoArrayWS(Codecs);
+				for(int32 i=0; i<Codecs.Num(); ++i)
+				{
+					Codecs[i] += FString::Printf(TEXT("=%d"), Codecs.Num() - i);
+				}
+				Prios = FString::Join(Codecs, TEXT(","));
+			}
+			if (csp.Initialize(Prios))
+			{
+				CodecPriorities = MoveTemp(csp);
+			}
+		}
 	}
 
 	// Unless already specified in the options to either value, enable frame accurate seeking now.
