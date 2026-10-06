@@ -67,12 +67,13 @@ namespace P4VUtils.Commands
 
 				Logger.LogInformation("Created pending changelist {Change}", NewChangeRecord.Number);
 
-				// Move the files to the new CL
+				// Move the files to the new CL. Pass a null file type so reopen only changes the CL; passing the
+				// opened type back as -t can cause the server to apply typemap modifiers (e.g. text -> text+C).
 				foreach (OpenedRecord OpenedRecord in OpenedRecords)
 				{
 					if (OpenedRecord.ClientFile != null)
 					{
-						await Perforce.ReopenAsync(NewChangeRecord.Number, OpenedRecord.Type, OpenedRecord.ClientFile!, CancellationToken.None);
+						await Perforce.ReopenAsync(NewChangeRecord.Number, null, OpenedRecord.ClientFile!, CancellationToken.None);
 						Logger.LogInformation("moving opened {File} to CL {CL}", OpenedRecord.ClientFile.ToString(), NewChangeRecord.Number);
 					}
 				}
@@ -85,7 +86,7 @@ namespace P4VUtils.Commands
 				{
 					if (OpenedRecord.ClientFile != null)
 					{
-						await Perforce.ReopenAsync(Change, OpenedRecord.Type, OpenedRecord.ClientFile!, CancellationToken.None);
+						await Perforce.ReopenAsync(Change, null, OpenedRecord.ClientFile!, CancellationToken.None);
 						Logger.LogInformation("moving opened {File} to CL {CL}", OpenedRecord.ClientFile.ToString(), Change);
 					}
 				}
