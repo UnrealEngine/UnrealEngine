@@ -1017,6 +1017,7 @@ void FVulkanDynamicRHI::InitInstance()
 
 		// Set after the vendor compatibility checks above, which can still disable ray tracing shaders.
 		GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch = GRHISupportsRayTracingShaders && Device->HasAsyncComputeQueue();
+		GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect = GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch && GRHIGlobals.RayTracing.SupportsDispatchIndirect;
 
 		GSupportsVolumeTextureRendering = FVulkanPlatform::SupportsVolumeTextureRendering();
 

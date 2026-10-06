@@ -443,6 +443,11 @@ void RHIInit(bool bHasEditorToken)
 					GDynamicRHI->Init();
 				}
 
+				// Renderer code gates async indirect ray dispatch on this flag alone, so RHIs must only set it when both prerequisites are supported.
+				ensureMsgf(!GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect
+					|| (GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch && GRHIGlobals.RayTracing.SupportsDispatchIndirect),
+					TEXT("GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect requires SupportsAsyncRayTraceDispatch and SupportsDispatchIndirect."));
+
 				// Validation of contexts.
 				FRHICommandListImmediate::Get().GetContext();
 				check(GIsRHIInitialized);

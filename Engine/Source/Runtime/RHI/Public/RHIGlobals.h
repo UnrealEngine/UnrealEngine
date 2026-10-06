@@ -449,6 +449,9 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports async ray trace dispatch calls. */
 		bool SupportsAsyncRayTraceDispatch = false;
 
+		/** Whether or not the RHI supports async indirect ray trace dispatch calls. Implies SupportsAsyncRayTraceDispatch and SupportsDispatchIndirect. */
+		bool SupportsAsyncRayTraceDispatchIndirect = false;
+
 		/** Whether or not the RHI supports NVIDIA Cluster Operations **/
 		bool SupportsClusterOps = false;
 

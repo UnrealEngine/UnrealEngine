@@ -74,8 +74,8 @@ bool Lumen::UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
 		
 	if (Lumen::UseHardwareRayTracing(ViewFamily))
 	{
-		// Async for Lumen HWRT path can only be used by inline ray tracing or if RHI support async ray trace dispatch calls
-		bUseAsync &= CVarLumenAsyncCompute.GetValueOnRenderThread() != 0 && (GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch || Lumen::UseHardwareInlineRayTracing(ViewFamily));
+		// Async for Lumen HWRT path can only be used by inline ray tracing or if RHI support async indirect DispatchRays
+		bUseAsync &= CVarLumenAsyncCompute.GetValueOnRenderThread() != 0 && (GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect || Lumen::UseHardwareInlineRayTracing(ViewFamily));
 	}
 
 	return bUseAsync;

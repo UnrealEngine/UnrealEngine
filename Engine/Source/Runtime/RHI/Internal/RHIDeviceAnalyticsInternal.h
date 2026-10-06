@@ -186,7 +186,8 @@ static const uint16 RHIDeviceAnalyticsBaseSchemaVersion = 1;
 	M(C, RHIG_, MaxWgInvoc,            MaxWorkGroupInvocations,                                       168) \
 	M(C, RHIG_, MaxInflightQ,          MaximumInFlightQueries,                                        169) \
 	M(C, RHIG_, PersistTgCount,        PersistentThreadGroupCount,                                    170) \
-	M(C, RHIG_, SerAccel,              SupportsAcceleratedShaderExecutionReordering,                  171)
+	M(C, RHIG_, SerAccel,              SupportsAcceleratedShaderExecutionReordering,                  171) \
+	M(C, RHIG_, RtAsyncDispIndirect,   RayTracing.SupportsAsyncRayTraceDispatchIndirect,              172)
 
 #define RHI_CONCAT_IMPL(A, B) A##B
 #define RHI_CONCAT(A, B) RHI_CONCAT_IMPL(A, B)

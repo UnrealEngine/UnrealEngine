@@ -263,7 +263,8 @@ namespace LumenPT
 
 	bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
 	{
-		return GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch
+		// LumenPT issues both direct and indirect (world cache) ray dispatches on the async pipe
+		return GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect // Indirect implies SupportsAsyncRayTraceDispatch
 			&& GSupportsEfficientAsyncCompute
 			&& CVarLumenPTAsyncCompute.GetValueOnRenderThread();
 	}

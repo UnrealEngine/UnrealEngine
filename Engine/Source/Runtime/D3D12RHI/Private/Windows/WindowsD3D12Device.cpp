@@ -1254,6 +1254,7 @@ static void DisableRayTracingSupport()
 	GRHISupportsRayTracingShaders = false;
 
 	GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch = false;
+	GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect = false;
 }
 
 static void ClearPSODriverCache()
@@ -2102,6 +2103,7 @@ void FD3D12DynamicRHI::Init()
 	if (GRHIGlobals.RayTracing.Supported)
 	{
 		GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch = true;
+		GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect = GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch && GRHIGlobals.RayTracing.SupportsDispatchIndirect;
 		GRHIGlobals.RayTracing.SupportsPersistentSBTs = true;
 	}
 

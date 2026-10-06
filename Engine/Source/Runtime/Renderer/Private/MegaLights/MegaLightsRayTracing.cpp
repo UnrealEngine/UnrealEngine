@@ -581,7 +581,7 @@ namespace MegaLights
 
 	bool CanTraceOnAsyncCompute(const FSceneViewFamily& ViewFamily, bool bIsVolumePass)
 	{
-		if (GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch)
+		if (GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect)
 		{
 			return true;
 		}

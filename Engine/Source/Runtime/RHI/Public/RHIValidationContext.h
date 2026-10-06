@@ -160,6 +160,9 @@ public:
 		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 		uint32 Width, uint32 Height) override final
 	{
+		RHI_VALIDATION_CHECK(GetPipeline() != ERHIPipeline::AsyncCompute || GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch,
+			TEXT("Ray trace dispatch on the async compute pipe is not supported by this RHI. Check GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch."));
+
 		FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(RayTracingPipelineState, RayGenShader, GlobalResourceBindings);
 		SBT->ValidateStateForDispatch(Tracker);
 		RHIContext->RHIRayTraceDispatch(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, Width, Height);
@@ -169,6 +172,9 @@ public:
 		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 		FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) override final
 	{
+		RHI_VALIDATION_CHECK(GetPipeline() != ERHIPipeline::AsyncCompute || GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect,
+			TEXT("Indirect ray trace dispatch on the async compute pipe is not supported by this RHI. Check GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect."));
+
 		FValidationRHI::ValidateDispatchIndirectArgsBuffer(ArgumentBuffer, ArgumentOffset);
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
