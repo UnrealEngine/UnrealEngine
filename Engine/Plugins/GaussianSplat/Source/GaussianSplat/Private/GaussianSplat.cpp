@@ -433,7 +433,7 @@ void UGaussianSplat::BuildDerivedData()
 
 void UGaussianSplat::CacheDerivedData()
 {
-	if (!bUseQuantizedFormat)
+	if (!bUseQuantizedFormat || IsRunningCookCommandlet())
 	{
 		BuildDerivedData();
 		return;
