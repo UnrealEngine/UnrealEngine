@@ -352,6 +352,12 @@ public:
 		meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bEnableFootLocking = true;
 
+	/* Refine the estimated camera pitch and roll to fix cases where the bodies are leaning unnaturally.
+	 * When off, the camera is left exactly as the image-based calibration estimated it. */
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbEnableTiltCorrection", DisplayName = "Enable Tilt Correction", Category = "Processing Parameters",
+		meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	bool bEnableTiltCorrection = true;
+
 	/* Flag indicating if the process should run per-vertex solve (which is slow to process but gives slightly better animation results) */
 	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbSkipPerVertexSolve", DisplayName = "Run Per Vertex Solve", Category = "Processing Parameters",
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
@@ -481,6 +487,17 @@ public:
 	/** Stores data to extend body tracker functionality */
 	UPROPERTY()
 	TArray<uint8> AdditionalBodyTrackerData;
+
+	/**
+	 * Height, in metres, that the body solver lifted the shaped SMPL-X rest pose by so its feet sit
+	 * at y = 0. RawBodyAnimationSMPLXTranslation is relative to that floor-origin rest pose, so a
+	 * consumer expecting standard pelvis-origin SMPL-X has to add this to the translation. Shape
+	 * dependent, so it is only meaningful for the solve that produced it. Zero when unsolved.
+	 * Written by the solve, so it is only valid once processing has completed: read during
+	 * processing it gives zero, or the value from the previous solve.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Body Animation")
+	float RawBodyAnimationSMPLXHeightOffset = 0.0f;
 
 	// Export options
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
@@ -879,6 +896,9 @@ private:
 
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetbEnableFootLocking(bool bInEnableFootLocking);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbEnableTiltCorrection(bool bInEnableTiltCorrection);
 
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetbSkipPerVertexSolve(bool bInSkipPerVertexSolve);

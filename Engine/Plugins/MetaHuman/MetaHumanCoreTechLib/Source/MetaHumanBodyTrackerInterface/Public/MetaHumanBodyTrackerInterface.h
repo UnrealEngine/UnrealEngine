@@ -93,6 +93,7 @@ public:
 		float BodyHeight = 180.0f;
 		class UMetaHumanPerformance* Performance = nullptr;
 		bool bEnableFootLocking = true;
+		bool bEnableTiltCorrection = true;
 
 		TSharedPtr<FBodyTrackerDataInterface> BodyTrackerData;
 	};
