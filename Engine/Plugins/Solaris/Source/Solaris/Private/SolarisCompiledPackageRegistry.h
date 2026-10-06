@@ -144,6 +144,8 @@ struct FCompiledPackageRegistry : FGCObject
 	// They are generated for uncooked packages, stored here, and retrieved to be saved in the generated UVerseDigest.
 	// They are then loaded from cooked packages, stored here, and retrieved by VHR builds.
 	void AddManifest(FName VersePackageName, const uLang::CUTF8String& Manifest, const TSet<uLang::CUTF8String>& InDependencyPackages, const TSet<FSoftObjectPath>& InClassImports);
+	// Copies the manifest out of a cooked digest without retaining the digest or its package.
+	void CacheManifestFromDigest(FName VersePackageName, const UVerseDigest* Digest);
 	const uLang::CUTF8String* GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports);
 	void ResetManifest(FName VersePackageName);
 

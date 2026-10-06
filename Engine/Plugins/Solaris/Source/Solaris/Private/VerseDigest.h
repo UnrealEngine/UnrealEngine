@@ -58,6 +58,7 @@ public:
 
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	virtual void PostLoad() override;
 
 private:
 	SOLARIS_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;

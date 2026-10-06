@@ -16,6 +16,7 @@ class ISolExecutionContext;
 class UClass;
 class UVerseClass;
 class UVerseDebugData;
+class UVerseDigest;
 struct FSolMethodDiagnosticLocus;
 typedef TMap<uLang::CUTF8String, TSet<FName>> FVersePathAssetPathMap;
 typedef TMap<FString, TSet<FPrimaryAssetId>> FVersePathPreloadPathMap;
@@ -109,6 +110,9 @@ public:
 #endif // WITH_EDITORONLY_DATA
 #endif // WITH_VERSE_COMPILER
 	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void DebugDataLoaded(FName VersePackageName, UVerseDebugData* DebugData) = 0;
+
+	// Copies an assets package's manifest out of a cooked digest into storage that survives the package being unloaded
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void CacheManifestFromDigest(FName VersePackageName, const UVerseDigest* Digest) = 0;
 
 	virtual Verse::EVersePackageCompiled IsCompiled(FName VersePackageName) const = 0;
 

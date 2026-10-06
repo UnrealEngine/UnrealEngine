@@ -876,6 +876,12 @@ void FSolarisRuntime::DebugDataLoaded(FName VersePackageName, UVerseDebugData* D
 	GetOrCreateDebugDatabase()->SetOrAddPackage(VersePackageName, DebugData);
 }
 
+void FSolarisRuntime::CacheManifestFromDigest(FName VersePackageName, const UVerseDigest* Digest)
+{
+	EnsureCompiledPackageRegistryExists();
+	CompiledPackageRegistry->CacheManifestFromDigest(VersePackageName, Digest);
+}
+
 #if WITH_VERSE_COMPILER
 
 // Normal VNI loading (IVerseNativeModule::GetAllVniPackages -> FSolarisModule::JitVniPackages) only ever

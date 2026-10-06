@@ -2,9 +2,12 @@
 
 #include "VerseDigest.h"
 
+#include "ISolarisModule.h"
+#include "ISolarisRuntime.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectEditorOptionalSupport.h"
 #include "UObject/ObjectSaveContext.h"
+#include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerse.h"
 
 #if WITH_EDITOR
@@ -186,6 +189,31 @@ void UVerseDigest::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		EditorOnlyPayload = UE::EditorOptional::CreateEditorOptionalObject<UVerseDigestEditorOptionalData>(this);
 	}
 #endif	  // WITH_EDITORONLY_DATA
+}
+
+void UVerseDigest::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_VERSE_COMPILER && !WITH_EDITORONLY_DATA
+	// Verse Hot Reload's recompile needs this digests cooked asset manifest after asset packages have been unloaded 
+	// so pin the manifest into the compiled package registry which survives the unload
+	if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject)
+		|| Variant != EVerseDigestVariant::PublicOnly
+		|| ManifestCode.IsEmpty())
+	{
+		return;
+	}
+
+	EVersePackageType PackageType;
+	const FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(GetPackage()->GetFName(), &PackageType);
+	if (VersePackageName == NAME_None || PackageType != EVersePackageType::Assets)
+	{
+		return;
+	}
+
+	ISolarisModule::Get().GetRuntime()->CacheManifestFromDigest(VersePackageName, this);
+#endif // WITH_VERSE_COMPILER && !WITH_EDITORONLY_DATA
 }
 
 void UVerseDigest::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const

@@ -890,6 +890,11 @@ void FCompiledPackageRegistry::AddManifest(FName VersePackageName, const uLang::
 	CompiledPackage.ClassImports = InClassImports;
 }
 
+void FCompiledPackageRegistry::CacheManifestFromDigest(FName VersePackageName, const UVerseDigest* Digest)
+{
+	AssetsPackages.FindOrAdd(VersePackageName).SetFromDigest(Digest);
+}
+
 const uLang::CUTF8String* FCompiledPackageRegistry::GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports)
 {
 	if (FAssetsPackage* CompiledPackage = AssetsPackages.Find(VersePackageName))
