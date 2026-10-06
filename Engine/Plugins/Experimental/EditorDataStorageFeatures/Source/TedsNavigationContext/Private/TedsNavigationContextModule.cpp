@@ -6,6 +6,8 @@
 
 #include "DataStorage/Features.h"
 #include "TedsNavigationContextStyle.h"
+#include "TedsNavigationMappedTargetProvider.h"
+#include "TedsTypeInfo/Public/Elements/Columns/TedsTypeInfoColumns.h"
 
 namespace UE::Editor::DataStorage::NavigationContext
 {
@@ -14,10 +16,24 @@ namespace UE::Editor::DataStorage::NavigationContext
 		FModuleManager::Get().LoadModule(TEXT("TypedElementFramework"));
 
 		FTedsNavigationContextStyle::Initialize();
+
+		RegisterTargetProvider(MakeMappedPathTargetProvider<FDataStorageTypeInfoVersePathColumn>(TEXT("Verse"),
+			[](const FDataStorageTypeInfoVersePathColumn& Column)
+			{
+				return Column.VersePath.ToString();
+			}));
+
+		RegisterTargetProvider(MakeMappedPathTargetProvider<FDataStorageTypeInfoObjectPathColumn>(TEXT("Object"),
+			[](const FDataStorageTypeInfoObjectPathColumn& Column)
+			{
+				return Column.ObjectPath;
+			}));
 	}
 
 	void FTedsNavigationContextModule::ShutdownModule()
 	{
+		TargetProviders.Empty();
+
 		FTedsNavigationContextStyle::Shutdown();
 
 		IModuleInterface::ShutdownModule();
@@ -31,6 +47,29 @@ namespace UE::Editor::DataStorage::NavigationContext
 	FTedsNavigationContextModule& FTedsNavigationContextModule::GetChecked()
 	{
 		return FModuleManager::Get().LoadModuleChecked<FTedsNavigationContextModule>(TEXT("TedsNavigationContext"));
+	}
+
+	void FTedsNavigationContextModule::RegisterTargetProvider(TSharedRef<ITargetProvider> Provider)
+	{
+		TargetProviders.AddUnique(MoveTemp(Provider));
+	}
+
+	void FTedsNavigationContextModule::UnregisterTargetProvider(const TSharedRef<ITargetProvider>& Provider)
+	{
+		TargetProviders.Remove(Provider);
+	}
+
+	RowHandle FTedsNavigationContextModule::ResolveTargetPath(ICoreProvider* DataStorage, const FPathInfo& Info) const
+	{
+		for (const TSharedRef<ITargetProvider>& Provider : TargetProviders)
+		{
+			const RowHandle Result = Provider->ResolvePath(Info);
+			if (DataStorage->IsRowAvailable(Result))
+			{
+				return Result;
+			}
+		}
+		return InvalidRowHandle;
 	}
 } // namespace UE::Editor::DataStorage::NavigationContext
 

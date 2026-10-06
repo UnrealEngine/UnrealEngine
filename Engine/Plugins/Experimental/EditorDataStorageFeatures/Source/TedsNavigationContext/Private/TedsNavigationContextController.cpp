@@ -6,6 +6,7 @@
 #include "TedsNavigationContextColumns.h"
 #include "TedsNavigationContextFactory.h"
 #include "TedsNavigationContextLinks.h"
+#include "TedsNavigationContextModule.h"
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TedsSlateMetaData.h"
 #include "TedsTypeInfo/Public/Elements/Columns/TedsTypeInfoColumns.h"
@@ -27,6 +28,14 @@ FPathInfo GetPathInfo(const FString& Source)
 	Result.FullPath = Source;
 	Source.ParseIntoArray(Result.PathSegments, TEXT("/"));
 	
+	return Result;
+}
+
+FPathInfo GetPathInfo(const FNavigationPathColumn& Source)
+{
+	FPathInfo Result;
+	Result.FullPath = Source.FullPath;
+	Result.PathSegments = Source.PathSegments;
 	return Result;
 }
 
@@ -70,70 +79,76 @@ FPathRelation GetRelation(const FPathInfo& Context, const FPathInfo& Other)
 	return Result;
 }
 
-TOptional<FPathInfo> GetRowPath(ICoreProvider* DataStorage, RowHandle Row)
+// For now, the context is not necessary, but it is anticipated
+RowHandle ResolveTarget(ICoreProvider* DataStorage, RowHandle ContextRow, const FPathInfo& Path)
 {
-	// TODO: This should be replaced with some kind of context-derived setup rather than being hard-coded
-	if (const FDataStorageTypeInfoVersePathColumn* VersePathColumn = DataStorage->GetColumn<FDataStorageTypeInfoVersePathColumn>(Row))
+	FMapKey Key(Path.FullPath);
+	
+	RowHandle Target = DataStorage->LookupMappedRow(NavigationTargetMappingDomain, Key);
+	if (DataStorage->IsRowAvailable(Target))
 	{
-		return GetPathInfo(VersePathColumn->VersePath.ToString());
+		return Target;
 	}
-
-	if (const FDataStorageTypeInfoObjectPathColumn* ObjectPathColumn = DataStorage->GetColumn<FDataStorageTypeInfoObjectPathColumn>(Row))
+	
+	Target = FTedsNavigationContextModule::GetChecked().ResolveTargetPath(DataStorage, Path);
+	if (DataStorage->IsRowAvailable(Target))
 	{
-		return GetPathInfo(ObjectPathColumn->ObjectPath);
+		IncorporateTarget(DataStorage, Target, Path);
+	
+		return Target;
 	}
-	return {};
+	
+	return InvalidRowHandle;
 }
 
-RowHandle GetLocationForTargetRow(ICoreProvider* DataStorage, RowHandle TargetRow)
+void IncorporateTarget(ICoreProvider* DataStorage, RowHandle TargetRow, const FPathInfo& Path)
 {
-	// A navigable target must resolve to a path; if it doesn't there's nothing to represent as a location.
-	TOptional<FPathInfo> PathInfo = GetRowPath(DataStorage, TargetRow);
-	if (!PathInfo.IsSet())
-	{
-		UE_LOGF(LogTedsNavigationContext, Error, "Could not find a path for the target row %llu", TargetRow);
-		return InvalidRowHandle;
-	}
+	const FMapKey Key(Path.FullPath);
 	
-	UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Looking up location for (%llu)\"%ls\"", TargetRow, *PathInfo->FullPath);
-
-	RelationTypeHandle ViewedByRelationHandle = DataStorage->FindRelationType(ViewedByRelationName);
-	if (ViewedByRelationHandle == InvalidRelationTypeHandle)
+	const RowHandle Existing = DataStorage->LookupMappedRow(NavigationTargetMappingDomain, Key);
+	if (Existing != InvalidRowHandle)
 	{
-		UE_LOGF(LogTedsNavigationContext, Error, "ViewedByRelation not found!");
-		return InvalidRowHandle;
-	}
-
-	const RowHandle ExistingLocation = DataStorage->GetRelationObject(ViewedByRelationHandle, TargetRow);
-	if (DataStorage->IsRowAvailable(ExistingLocation))
-	{
-		return ExistingLocation;
-	}
-
-	const TableHandle LocationTable = DataStorage->FindTable(NavigationLocationTableName);
-	if (LocationTable == InvalidTableHandle)
-	{
-		UE_LOGF(LogTedsNavigationContext, Error, "No navigation location table found!");
-		return InvalidRowHandle;
-	}
-	
-	const RowHandle LocationRow = DataStorage->AddRow(LocationTable, [DataStorage, &PathInfo](RowHandle Row)
-	{
-		DataStorage->AddColumn(Row, FNavigationPathColumn
+		if (DataStorage->IsRowAvailable(Existing))
 		{
-			.FullPath = PathInfo->FullPath,
-			.PathSegments = PathInfo->PathSegments
-		});
-	});
+			constexpr bool bAllowOverwrites = false;
+			if constexpr (!bAllowOverwrites)
+			{
+				return;
+			}
+			else
+			{
+				DataStorage->RemoveRowMapping(NavigationTargetMappingDomain, Key);
+			}
+		}
+		else
+		{
+			DataStorage->RemoveRowMapping(NavigationTargetMappingDomain, Key);
+		}
+	}
+
+	DataStorage->MapRow(NavigationTargetMappingDomain, Key, TargetRow);
 	
-	UE_LOGF(LogTedsNavigationContext, Verbose, "Making new location for %ls: %llu", *PathInfo->FullPath, LocationRow);
-
-	DataStorage->CreateRelation(ViewedByRelationHandle, TargetRow, LocationRow);
-
-	return LocationRow;
+	DataStorage->AddColumn(TargetRow, FNavigationPathColumn {
+		.FullPath = Path.FullPath,
+		.PathSegments = Path.PathSegments
+	});
 }
 
-RowHandle GetViewRelationshipRowForLocation(ICoreProvider* DataStorage, RowHandle ContextRow, RowHandle LocationRow)
+void DropTarget(ICoreProvider* DataStorage, RowHandle TargetRow)
+{
+	if (FNavigationPathColumn* PathColumn = DataStorage->GetColumn<FNavigationPathColumn>(TargetRow))
+	{
+		const FMapKey Key(PathColumn->FullPath);
+		if (DataStorage->LookupMappedRow(NavigationTargetMappingDomain, Key) == TargetRow)
+		{
+			DataStorage->RemoveRowMapping(NavigationTargetMappingDomain, Key);
+		}
+		
+		DataStorage->RemoveColumn<FNavigationPathColumn>(TargetRow);
+	}
+}
+
+RowHandle GetViewRelationshipRowForTarget(ICoreProvider* DataStorage, RowHandle ContextRow, RowHandle TargetRow)
 {
 	RelationTypeHandle RelationType = DataStorage->FindRelationType(ViewedByRelationName);
 	if (RelationType == InvalidRelationTypeHandle)
@@ -142,10 +157,10 @@ RowHandle GetViewRelationshipRowForLocation(ICoreProvider* DataStorage, RowHandl
 		return InvalidRowHandle;
 	}
 
-	RowHandle RelationRow = DataStorage->FindRelation(RelationType, LocationRow, ContextRow);
+	RowHandle RelationRow = DataStorage->FindRelation(RelationType, TargetRow, ContextRow);
 	if (RelationRow == InvalidRowHandle)
 	{
-		RelationRow = DataStorage->CreateRelation(RelationType, LocationRow, ContextRow);
+		RelationRow = DataStorage->CreateRelation(RelationType, TargetRow, ContextRow);
 	}
 	
 	return RelationRow;
@@ -240,19 +255,6 @@ const FNavigationViewScopeColumn* FNavigationController::GetCurrentViewScope() c
 	return nullptr;
 }
 
-// TODO: This is absolutely placeholder. Something needs to provide a Path -> Target resolution mechanism. 
-static RowHandle FindRowForPath(ICoreProvider* DataStorage, const FString& Path)
-{
-	using namespace UE::Editor::DataStorage::Queries;
-
-	if (!DataStorage || Path.IsEmpty())
-	{
-		return InvalidRowHandle;
-	}
-	
-	return DataStorage->LookupMappedRow(NavigationTargetMappingDomain, FMapKey(Path));
-}
-
 RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 {
 	if (!DataStorage)
@@ -260,45 +262,24 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 		UE_LOGF(LogTedsNavigationContext, Error, "Navigation Controller has no data storage!");
 		return InvalidRowHandle;
 	}
-	
+
 	RowHandle TargetRow = Args.TargetRow;
-	
+
 	if (TargetRow == InvalidRowHandle && !Args.TargetPath.IsEmpty())
 	{
-		TargetRow = FindRowForPath(DataStorage, Args.TargetPath);
+		TargetRow = ResolveTarget(DataStorage, Row, GetPathInfo(Args.TargetPath));
 		if (TargetRow == InvalidRowHandle)
 		{
 			UE_LOGF(LogTedsNavigationContext, Error, "Could not get a target row from \"%ls\"", *Args.TargetPath);
 			return InvalidRowHandle;
 		}
-		
+
 		UE_LOGF(LogTedsNavigationContext, Verbose, "Found %llu for \"%ls\"", TargetRow, *Args.TargetPath);
 	}
 	
 	if (!DataStorage->IsRowAvailable(TargetRow))
 	{
 		UE_LOGF(LogTedsNavigationContext, Error, "Pushed an invalid target row into a navigation controller");
-		return InvalidRowHandle;
-	}
-	
-	// Allow the target to just be an existing location
-	const RowHandle LocationRow = [this, TargetRow]
-	{
-		FTableInfoView TableInfo = DataStorage->GetTableInfo(NavigationLocationTableName);
-		if (TableInfo.Type != ETableType::Invalid && TableInfo.IdTag)
-		{
-			const TArray<const UScriptStruct*, TInlineAllocator<1>> Tags = { TableInfo.IdTag };
-			if (DataStorage->HasColumns(TargetRow, Tags))
-			{
-				return TargetRow;
-			}
-		}
-		return GetLocationForTargetRow(DataStorage, TargetRow);
-	}();
-	
-	if (!DataStorage->IsRowAvailable(LocationRow))
-	{
-		UE_LOGF(LogTedsNavigationContext, Error, "Could not derive a location for %llu", TargetRow);
 		return InvalidRowHandle;
 	}
 	
@@ -309,7 +290,7 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 		return InvalidRowHandle;
 	}
 	
-	UE_LOGF(LogTedsNavigationContext, Verbose, "Navigating to location: %llu", LocationRow);
+	UE_LOGF(LogTedsNavigationContext, Verbose, "Navigating to target: %llu", TargetRow);
 	
 	const FNavigationViewScopeColumn* CurrentScope = GetCurrentViewScope();
 	
@@ -317,19 +298,19 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 	
 	if (CurrentScope)
 	{
-		if (CurrentScope->CurrentLocation == LocationRow)
+		if (CurrentScope->CurrentTarget == TargetRow)
 		{
-			UE_LOGF(LogTedsNavigationContext, Verbose, "  Location already selected.");
+			UE_LOGF(LogTedsNavigationContext, Verbose, "  Target already selected.");
 			// No need to do anything, that view is already selected
 			return History->Current;
 		}
 		
-		const int32 ExistingIndex = CurrentScope->Locations.IndexOfByPredicate([LocationRow](const FTedsRowHandle& Handle) { return Handle == LocationRow; });
+		const int32 ExistingIndex = CurrentScope->Targets.IndexOfByPredicate([TargetRow](const FTedsRowHandle& Handle) { return Handle == TargetRow; });
 		if (ExistingIndex >= 0)
 		{
 			NextScope = FNavigationViewScopeColumn {
-				.Locations = CurrentScope->Locations,
-				.CurrentLocation = { LocationRow }
+				.Targets = CurrentScope->Targets,
+				.CurrentTarget = { TargetRow }
 			};
 		}
 	}
@@ -341,14 +322,14 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 			const FTedsRowHandle RelativeTarget = [&Args, CurrentScope]
 			{
 				FTedsRowHandle RelativeHandle = { Args.RelativeTo };
-				if (RelativeHandle.IsValid() && CurrentScope->Locations.Contains(RelativeHandle))
+				if (RelativeHandle.IsValid() && CurrentScope->Targets.Contains(RelativeHandle))
 				{
 					return RelativeHandle;
 				}
-				return CurrentScope->CurrentLocation;
+				return CurrentScope->CurrentTarget;
 			}();
 			
-			const int32 TargetIndex = CurrentScope->Locations.Find(RelativeTarget);
+			const int32 TargetIndex = CurrentScope->Targets.Find(RelativeTarget);
 			if (!ensure(TargetIndex != INDEX_NONE))
 			{
 				return InvalidRowHandle;
@@ -357,30 +338,30 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 			TArray<FTedsRowHandle> Rows;
 			
 			NextScope = FNavigationViewScopeColumn {
-				.CurrentLocation = { LocationRow }
+				.CurrentTarget = { TargetRow }
 			};
 			
 			switch (Args.Direction)
 			{
 			// TODO: the rest
 			case EViewDirection::Left:
-				NextScope->Locations.Reserve(CurrentScope->Locations.Num() + 1);
-				NextScope->Locations.Append(CurrentScope->Locations);
-				NextScope->Locations.Insert(FTedsRowHandle(LocationRow), TargetIndex);
+				NextScope->Targets.Reserve(CurrentScope->Targets.Num() + 1);
+				NextScope->Targets.Append(CurrentScope->Targets);
+				NextScope->Targets.Insert(FTedsRowHandle(TargetRow), TargetIndex);
 				break;
 			case EViewDirection::Right:
 			default:
-				NextScope->Locations.Reserve(TargetIndex + 2);
-				NextScope->Locations.Append(CurrentScope->Locations.GetData(), TargetIndex + 1);
-				NextScope->Locations.Add(FTedsRowHandle(LocationRow));
+				NextScope->Targets.Reserve(TargetIndex + 2);
+				NextScope->Targets.Append(CurrentScope->Targets.GetData(), TargetIndex + 1);
+				NextScope->Targets.Add(FTedsRowHandle(TargetRow));
 				break;
 			}
 		}
 		else
 		{
 			NextScope = FNavigationViewScopeColumn {
-				.Locations = { FTedsRowHandle(LocationRow) },
-				.CurrentLocation = { LocationRow }
+				.Targets = { FTedsRowHandle(TargetRow) },
+				.CurrentTarget = { TargetRow }
 			};
 		}
 	}
@@ -397,7 +378,7 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 	{
 		*ViewScope = NextScope.GetValue();
 		
-		UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Creating view scope %llu. Current: %llu", NewViewScopeRow, ViewScope->CurrentLocation.RowHandle);
+		UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Creating view scope %llu. Current: %llu", NewViewScopeRow, ViewScope->CurrentTarget.RowHandle);
 	}
 	
 	const RowHandle PreviousViewScopeRow = History->Current;

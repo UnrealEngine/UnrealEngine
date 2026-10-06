@@ -10,14 +10,10 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Misc/ScopeExit.h"
-#include "TedsTypeInfo/Public/Elements/Columns/TedsTypeInfoColumns.h"
 #include "Widgets/NavigationContextWidgets.h"
 #include "Widgets/NavigationPurposes.h"
 
 #define LOCTEXT_NAMESPACE "TedsNavigationContext"
-
-// The warnings were getting in the way of normal operations.
-constexpr bool bLogPathWarnings = false;
 
 void UTedsNavigationContextFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
@@ -26,10 +22,6 @@ void UTedsNavigationContextFactory::RegisterTables(UE::Editor::DataStorage::ICor
 
 	Super::RegisterTables(DataStorage);
 	
-	NavigationLocationTable = DataStorage.RegisterTable({
-		FNavigationPathColumn::StaticStruct()
-	}, NavigationLocationTableName);
-
 	ViewScopeTable = DataStorage.RegisterTable({
 		FNavigationViewScopeColumn::StaticStruct(),
 		FNavigationHistoryLinkColumn::StaticStruct()
@@ -108,142 +100,6 @@ void UTedsNavigationContextFactory::RegisterQueries(UE::Editor::DataStorage::ICo
 			.SubQuery(ViewScopeLinkQuery)
 		.Compile()
 	);
-	
-	{
-		struct FRegisterVersePathCommand
-		{
-			void operator()()
-			{
-				if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-				{
-					if (const FDataStorageTypeInfoVersePathColumn* Column = DataStorage->GetColumn<FDataStorageTypeInfoVersePathColumn>(Row))
-					{
-						if (!Column->VersePath.IsEmpty())
-						{
-							const FMapKey Key(Column->VersePath.ToString());
-							const RowHandle Existing = DataStorage->LookupMappedRow(NavigationTargetMappingDomain, Key); 
-							if (DataStorage->IsRowAvailable(Existing))
-							{
-								UE_CLOGF(bLogPathWarnings, LogTedsNavigationContext, Warning, "Multiple rows contain the verse path \"%ls\": %llu & %llu", *Column->VersePath.ToString(), Existing, Row);
-							}
-							else
-							{
-								DataStorage->MapRow(NavigationTargetMappingDomain, Key, Row);
-							}
-						}
-					}
-				}
-			}
-	
-			RowHandle Row;
-		};
-	
-		struct FRemovePathCommand
-		{
-			void operator()()
-			{
-				if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-				{
-					const FMapKey Key(Path);
-					if (DataStorage->LookupMappedRow(NavigationTargetMappingDomain, Key) == Row)
-					{
-						DataStorage->RemoveRowMapping(NavigationTargetMappingDomain, Key);
-					}
-				}
-			}
-	
-			RowHandle Row;
-			FString Path;
-		};
-		
-		DataStorage.RegisterQuery(
-			Select(
-				"Verse Paths automatically key themselves based on their path",
-				FObserver::OnAdd<FDataStorageTypeInfoVersePathColumn>(),
-				[](IQueryContext& Context, RowHandle Row, const FDataStorageTypeInfoVersePathColumn& Path)
-				{
-					if (!Path.VersePath.IsEmpty())
-					{
-						Context.PushCommand(FRegisterVersePathCommand { .Row = Row });
-					}
-				}
-			)
-			.Compile()
-		);
-	
-		DataStorage.RegisterQuery(
-			Select(
-				"Verse Paths automatically drop their path mappings",
-				FObserver::OnRemove<FDataStorageTypeInfoVersePathColumn>(),
-				[](IQueryContext& Context, RowHandle Row, const FDataStorageTypeInfoVersePathColumn& Path)
-				{
-					if (!Path.VersePath.IsEmpty())
-					{
-						Context.PushCommand(FRemovePathCommand { .Row = Row, .Path = Path.VersePath.ToString() });
-					}
-				}
-			)
-			.Compile()
-		);
-	
-		struct FRegisterObjectPathCommand
-		{
-			void operator()()
-			{
-				if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-				{
-					if (const FDataStorageTypeInfoObjectPathColumn* Column = DataStorage->GetColumn<FDataStorageTypeInfoObjectPathColumn>(Row))
-					{
-						if (!Column->ObjectPath.IsEmpty())
-						{
-							const FMapKey Key(Column->ObjectPath);
-							const RowHandle Existing = DataStorage->LookupMappedRow(NavigationTargetMappingDomain, Key); 
-							if (DataStorage->IsRowAvailable(Existing))
-							{
-								UE_CLOGF(bLogPathWarnings, LogTedsNavigationContext, Warning, "Multiple rows contain the object path \"%ls\": %llu & %llu", *Column->ObjectPath, Existing, Row);
-							}
-							else
-							{
-								DataStorage->MapRow(NavigationTargetMappingDomain, Key, Row);
-							}
-						}
-					}
-				}
-			}
-	
-			RowHandle Row;
-		};
-
-		DataStorage.RegisterQuery(
-			Select(
-				"Object Paths automatically key themselves based on their path",
-				FObserver::OnAdd<FDataStorageTypeInfoObjectPathColumn>(),
-				[](IQueryContext& Context, RowHandle Row, const FDataStorageTypeInfoObjectPathColumn& Path)
-				{
-					if (!Path.ObjectPath.IsEmpty())
-					{
-						Context.PushCommand(FRegisterObjectPathCommand { .Row = Row });
-					}
-				}
-			)
-			.Compile()
-		);
-	
-		DataStorage.RegisterQuery(
-			Select(
-				"Object Paths automatically drop their path mappings",
-				FObserver::OnRemove<FDataStorageTypeInfoObjectPathColumn>(),
-				[](IQueryContext& Context, RowHandle Row, const FDataStorageTypeInfoObjectPathColumn& Path)
-				{
-					if (!Path.ObjectPath.IsEmpty())
-					{
-						Context.PushCommand(FRemovePathCommand { .Row = Row, .Path = Path.ObjectPath });
-					}
-				}
-			)
-			.Compile()
-		);
-	}
 }
 
 void UTedsNavigationContextFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const

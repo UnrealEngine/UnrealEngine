@@ -3,6 +3,7 @@
 #pragma once
 #include "TedsNavigationContextColumns.h"
 #include "TedsNavigationContextLinks.h"
+#include "TedsNavigationTargetProvider.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ProfilingDebugging/HttpTrace.h"
@@ -11,15 +12,6 @@
 
 namespace UE::Editor::DataStorage::NavigationContext
 {
-
-struct FPathInfo
-{
-	FString FullPath;
-	// In theory, this could just be pairs of indices into the full path, but not worrying about that right now
-	TArray<FString> PathSegments;
-	
-	UE_API bool IsValid() const;
-};
 
 enum class EViewDirection
 {
@@ -46,11 +38,20 @@ struct FPathRelation
 };
 
 UE_API FPathInfo GetPathInfo(const FString& Source);
+UE_API FPathInfo GetPathInfo(const FNavigationPathColumn& Source);
 UE_API FPathRelation GetRelation(const FPathInfo& Context, const FPathInfo& Other);
 
-TOptional<FPathInfo> GetRowPath(ICoreProvider* DataStorage, RowHandle Row);
-RowHandle GetLocationForTargetRow(ICoreProvider* DataStorage, RowHandle TargetRow);
-RowHandle GetViewRelationshipRowForLocation(ICoreProvider* DataStorage, RowHandle ContextRow, RowHandle LocationRow);
+/** Index & markup a TargetRow into the navigation system */
+UE_API void IncorporateTarget(ICoreProvider* DataStorage, RowHandle TargetRow, const FPathInfo& Path);
+
+/** Remove a target from the navigation system. Never necessary for deletion. */
+UE_API void DropTarget(ICoreProvider* DataStorage, RowHandle TargetRow);
+
+/** Attempt to find a target row from the given path within the given context. */
+UE_API RowHandle ResolveTarget(ICoreProvider* DataStorage, RowHandle ContextRow, const FPathInfo& Path);
+
+/** Gets the row representing the relationship between the context and the target, or creates one if it doesn't exist. */
+RowHandle GetViewRelationshipRowForTarget(ICoreProvider* DataStorage, RowHandle ContextRow, RowHandle TargetRow);
 
 struct FNavigateArgs
 {

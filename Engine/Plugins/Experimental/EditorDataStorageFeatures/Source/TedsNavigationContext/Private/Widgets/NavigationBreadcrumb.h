@@ -22,7 +22,7 @@ public:
 	SLATE_BEGIN_ARGS(SBreadcrumb)
 		: _DataStorage(nullptr)
 		, _NavigationContextRow(InvalidRowHandle)
-		, _LocationRow(InvalidRowHandle)
+		, _TargetRow(InvalidRowHandle)
 		, _ViewRow(InvalidRowHandle)
 		, _Style(&FNavigationBarStyle::GetDefault())
 	{}
@@ -32,8 +32,8 @@ public:
 		/** The row that owns this view */ 
 		SLATE_ARGUMENT(RowHandle, NavigationContextRow)
 	
-		/** The location row this breadcrumb represents. */
-		SLATE_ARGUMENT(RowHandle, LocationRow)
+		/** The target row this breadcrumb represents. */
+		SLATE_ARGUMENT(RowHandle, TargetRow)
 
 		/** The view row associated with this breadcrumb's location. */
 		SLATE_ARGUMENT(RowHandle, ViewRow)
@@ -54,7 +54,7 @@ public:
 	void SetIsSelected(bool bInIsSelected);
 	void SetContext(const TSharedPtr<SBreadcrumb>& InPrevious, const TSharedPtr<SBreadcrumb>& InNext);
 
-	RowHandle GetLocationRow() const { return LocationRow; }
+	RowHandle GetTargetRow() const { return TargetRow; }
 	RowHandle GetViewRow() const { return ViewRow; }
 	const FPathInfo& GetPathInfo() const { return PathInfo; }
 
@@ -89,7 +89,7 @@ private:
 
 	ICoreProvider* DataStorage = nullptr;
 	RowHandle NavigationContextRow = InvalidRowHandle;
-	RowHandle LocationRow = InvalidRowHandle;
+	RowHandle TargetRow = InvalidRowHandle;
 	RowHandle ViewRow = InvalidRowHandle;
 	FPathInfo PathInfo;
 

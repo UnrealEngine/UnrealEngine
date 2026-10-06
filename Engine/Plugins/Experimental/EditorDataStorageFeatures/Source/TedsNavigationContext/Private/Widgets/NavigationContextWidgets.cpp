@@ -345,13 +345,13 @@ TSharedRef<SWidget> SNavigationContent::GetContentForCurrentScope()
 		return SNullWidget::NullWidget;
 	}
 	
-	const RowHandle LocationRow = ViewScope->CurrentLocation;
-	if (!DataStorage->IsRowAvailable(LocationRow))
+	const RowHandle TargetRow = ViewScope->CurrentTarget;
+	if (!DataStorage->IsRowAvailable(TargetRow))
 	{
 		return SNullWidget::NullWidget;
 	}
 	
-	const RowHandle ViewRow = GetViewRelationshipRowForLocation(DataStorage, ContextRow, LocationRow);
+	const RowHandle ViewRow = GetViewRelationshipRowForTarget(DataStorage, ContextRow, TargetRow);
 	if (!DataStorage->IsRowAvailable(ViewRow))
 	{
 		return SNullWidget::NullWidget;
@@ -390,21 +390,8 @@ TSharedRef<SWidget> SNavigationContent::GetContentForCurrentScope()
 		return Cache.ToSharedRef();
 	}
 	
-	const RelationTypeHandle RelationHandle = DataStorage->FindRelationType(ViewedByRelationName);
-	if (!ensure(DataStorage->IsValidRelationType(RelationHandle)))
-	{
-		return SNullWidget::NullWidget;
-	}
-	
-	const RowHandle TargetRow = DataStorage->GetRelationSubject(RelationHandle, LocationRow);
-	if (!DataStorage->IsRowAvailable(TargetRow))
-	{
-		return SNew(STextBlock).Text(LOCTEXT("NoTargetMessage", "No Data Found"));
-	}
-	
 	FMetaData ConstructorMetaData;
 	ConstructorMetaData.AddImmutableData(FMetadataKeys::ViewRow, ViewRow);
-	ConstructorMetaData.AddImmutableData(FMetadataKeys::LocationRow, LocationRow);
 	
 	TSharedPtr<SWidget> NewWidget = DataStorageUi->ConstructWidget(
 		TargetPurpose.Row,

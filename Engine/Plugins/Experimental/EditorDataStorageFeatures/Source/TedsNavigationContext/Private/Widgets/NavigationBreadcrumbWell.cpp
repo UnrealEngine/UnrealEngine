@@ -80,12 +80,12 @@ void SBreadcrumbWell::UpdateBreadcrumbs()
 		return;
 	}
 
-	auto MakeBreadcrumb = [this](RowHandle LocationRow)
+	auto MakeBreadcrumb = [this](RowHandle TargetRow)
 	{
-		const RowHandle ViewRow = GetViewRelationshipRowForLocation(DataStorage, HistoryRow, LocationRow);
+		const RowHandle ViewRow = GetViewRelationshipRowForTarget(DataStorage, HistoryRow, TargetRow);
 
 		FPathInfo PathInfo;
-		if (FNavigationPathColumn* PathColumn = DataStorage->GetColumn<FNavigationPathColumn>(LocationRow))
+		if (FNavigationPathColumn* PathColumn = DataStorage->GetColumn<FNavigationPathColumn>(TargetRow))
 		{
 			PathInfo.FullPath = PathColumn->FullPath;
 			PathInfo.PathSegments = PathColumn->PathSegments;
@@ -95,13 +95,13 @@ void SBreadcrumbWell::UpdateBreadcrumbs()
 			.Style(Style)
 			.DataStorage(DataStorage)
 			.NavigationContextRow(HistoryRow)
-			.LocationRow(LocationRow)
+			.TargetRow(TargetRow)
 			.ViewRow(ViewRow)
 			.PathInfo(PathInfo);
 	};
 
 	// Trim any breadcrumb widgets beyond the current path length.
-	while (Breadcrumbs.Num() > CurrentViewScope->Locations.Num())
+	while (Breadcrumbs.Num() > CurrentViewScope->Targets.Num())
 	{
 		Breadcrumbs.RemoveAt(Breadcrumbs.Num() - 1);
 	}
@@ -110,13 +110,13 @@ void SBreadcrumbWell::UpdateBreadcrumbs()
 	// Having the previous/next data is pretty important for layout, which complicates things.
 	// Reuse the persistent SBreadcrumb widget for a slot whenever its location still matches; only
 	// build a fresh widget when the location changed or the slot didn't exist yet.
-	for (int32 Index = 0; Index < CurrentViewScope->Locations.Num(); ++Index)
+	for (int32 Index = 0; Index < CurrentViewScope->Targets.Num(); ++Index)
 	{
-		const RowHandle LocationRow = CurrentViewScope->Locations[Index];
+		const RowHandle LocationRow = CurrentViewScope->Targets[Index];
 
 		if (Index < Breadcrumbs.Num())
 		{
-			if (Breadcrumbs[Index]->GetLocationRow() != LocationRow)
+			if (Breadcrumbs[Index]->GetTargetRow() != LocationRow)
 			{
 				// Replace via the managed mutators so parent-widget attachment and ChildOrder
 				// invalidation are handled (direct operator[] assignment would bypass both).
@@ -144,7 +144,7 @@ void SBreadcrumbWell::UpdateBreadcrumbs()
 	for (int32 Index = 0; Index < Breadcrumbs.Num(); ++Index)
 	{
 		const TSharedRef<SBreadcrumb>& Item = Breadcrumbs[Index];
-		const bool bIsSelected = Item->GetLocationRow() == CurrentViewScope->CurrentLocation;
+		const bool bIsSelected = Item->GetTargetRow() == CurrentViewScope->CurrentTarget;
 		Item->SetIsSelected(bIsSelected);
 		Item->SetContext(GetBreadcrumbSafe(Index - 1), GetBreadcrumbSafe(Index + 1));
 

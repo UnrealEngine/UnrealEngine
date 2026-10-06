@@ -14,9 +14,6 @@ namespace UE::Editor::DataStorage
 
 namespace UE::Editor::DataStorage::NavigationContext
 {
-	/** Represents a place that has been navigated to. Many views can observe the same location. */
-	static const FName NavigationLocationTableName = "NavigationLocation";
-
 	/** Allows for data rows to be mapped & discovered by their full path strings. */
 	static const FName NavigationTargetMappingDomain = "NavigationTarget";
 	
@@ -33,9 +30,6 @@ namespace UE::Editor::DataStorage::NavigationContext
 	{
 		/** Provides the view row that is presenting a target */
 		static const inline FName ViewRow = "ViewRow";
-		
-		/** Provides the location row that shadows a target */
-		static const inline FName LocationRow = "LocationRow";
 	};
 	
 	class INavigationViewFactory
@@ -97,12 +91,12 @@ struct FNavigationViewScopeColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 	
-	/** Points to NavigationLocation rows */
+	/** Points to all target rows in scope */
 	UPROPERTY()
-	TArray<FTedsRowHandle> Locations;
+	TArray<FTedsRowHandle> Targets;
 	
 	UPROPERTY()
-	FTedsRowHandle CurrentLocation;
+	FTedsRowHandle CurrentTarget;
 };
 
 /**

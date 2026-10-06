@@ -29,13 +29,13 @@ void SBreadcrumb::Construct(const FArguments& InArgs)
 	Style = InArgs._Style;
 	DataStorage = InArgs._DataStorage;
 	NavigationContextRow = InArgs._NavigationContextRow;
-	LocationRow = InArgs._LocationRow;
+	TargetRow = InArgs._TargetRow;
 	ViewRow = InArgs._ViewRow;
 	PathInfo = InArgs._PathInfo;
 	
 	if (!ensure(DataStorage
 		&& DataStorage->IsRowAvailable(NavigationContextRow)
-		&& DataStorage->IsRowAvailable(LocationRow)
+		&& DataStorage->IsRowAvailable(TargetRow)
 		&& DataStorage->IsRowAvailable(ViewRow)
 		&& PathInfo.IsValid()
 	))
@@ -144,7 +144,7 @@ FReply SBreadcrumb::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 		{
 			FNavigationController Controller(DataStorage, NavigationContextRow);
 			Controller.NavigateTo({
-				.TargetRow = LocationRow
+				.TargetRow = TargetRow
 			});
 			
 			bIsPressed = true;
@@ -220,7 +220,7 @@ void SBreadcrumb::OnDirectoryStepClicked(const FString& TargetPath)
 	FNavigationController Controller(DataStorage, NavigationContextRow);
 	Controller.NavigateTo({
 		.TargetPath = TargetPath,
-		.RelativeTo = LocationRow,
+		.RelativeTo = TargetRow,
 		.Direction = EViewDirection::Left,
 	});
 }
@@ -268,23 +268,27 @@ void SBreadcrumb::OnPreviousChanged()
 	{
 		TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
 
+		int32 Backsteps = 0;
 		if (Previous.Relation.CommonSteps > 0)
 		{
-			// Add "backstep" steps
 			if (TSharedPtr<SBreadcrumb> PreviousCrumb = Previous.Crumb.Pin())
 			{
-				const int32 Delta = PreviousCrumb->PathInfo.PathSegments.Num() - Previous.Relation.CommonSteps;
-				for (int32 Index = 0; Index < Delta; ++Index)
-				{
-					Box->AddSlot()
-					.AutoWidth()
-					[
-						SNew(STextBlock)
-						.Text(INVTEXT("../"))
-						.TextStyle(&Style->DirectoryText)
-						.ColorAndOpacity(this, &SBreadcrumb::GetDirectoryColor)
-					];
-				}
+				Backsteps = PreviousCrumb->PathInfo.PathSegments.Num() - Previous.Relation.CommonSteps;
+			}
+		}
+		
+		if (Backsteps > 0)
+		{
+			for (int32 Index = 0; Index < Backsteps; ++Index)
+			{
+				Box->AddSlot()
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(INVTEXT("../"))
+					.TextStyle(&Style->DirectoryText)
+					.ColorAndOpacity(this, &SBreadcrumb::GetDirectoryColor)
+				];
 			}
 		}
 
@@ -353,7 +357,7 @@ FSlateColor SBreadcrumb::GetForegroundColor() const
 
 	return Crumb.NormalForegroundColor;
 }
-
+	
 const FNavigationBreadcrumbStyle& SBreadcrumb::GetCurrentCrumbStyle() const
 {
 	// The selection state chooses which crumb style drives the breadcrumb's appearance.
@@ -424,7 +428,7 @@ FReply SBreadcrumbStep::OnMouseButtonDown(const FGeometry& MyGeometry, const FPo
 	TSharedPtr<SBreadcrumb> Owner = OwnerCrumb.Pin();
 
 	// Until the crumb is pierced the step is inert: return Unhandled so the event bubbles up to the
-	// crumb, which navigates to its own location.
+	// crumb, which navigates to its own target.
 	if (Owner && Owner->IsPierceActive() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		bIsPressed = true;

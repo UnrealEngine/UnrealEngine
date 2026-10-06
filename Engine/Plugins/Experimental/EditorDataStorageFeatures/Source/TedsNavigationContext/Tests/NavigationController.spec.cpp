@@ -5,6 +5,7 @@
 #if WITH_AUTOMATION_TESTS
 
 #include "Algo/Transform.h"
+#include "Containers/Ticker.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -30,9 +31,15 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 
 		TArray<RowHandle> TargetRows;
 
+		/** Frames a latent test waits for deferred work to land before giving up. */
+		static constexpr int32 MaxFramesToWait = 10;
+
+		/** Ticker used by latent tests to wait on deferred work. Removed after each test in case it didn't finish. */
+		FTSTicker::FDelegateHandle PendingTicker;
+
 		/**
-		 * Location rows are shared across the whole editor, so every test works in its own
-		 * path space to keep one test's locations from being handed to the next one.
+		 * Targets are mapped by path across the whole editor, so every test works in its own
+		 * path space to keep one test's targets from being handed to the next one.
 		 */
 		FGuid RunId;
 
@@ -60,40 +67,34 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 			return AddTargetRowForPath(MakePath(Name));
 		}
 
-		RowHandle FindLocationForPath(const FString& Path) const
+		/** Creates a target row with an empty object path, which nothing maps on its own. */
+		RowHandle AddUnmappedTarget()
 		{
-			const RowHandle Target = DataStorage->LookupMappedRow(NavigationTargetMappingDomain, FMapKeyView(Path));
-			if (DataStorage->IsRowAvailable(Target))
-			{
-				const RelationTypeHandle RelationHandle = DataStorage->FindRelationType(ViewedByRelationName);
-				if (DataStorage->IsValidRelationType(RelationHandle))
-				{
-					return DataStorage->GetRelationObject(RelationHandle, Target);
-				}		
-			}
-			return InvalidRowHandle;
+			const RowHandle Row = DataStorage->AddRow(TargetTable);
+			TargetRows.Add(Row);
+			return Row;
 		}
 
-		/** The location row that navigating to Name resolves to, or InvalidRowHandle if it hasn't been visited yet. */
-		RowHandle LocationOf(const TCHAR* Name) const
+		/** The target row mapped to this test's path for Name, or InvalidRowHandle if there isn't one. */
+		RowHandle TargetOf(const TCHAR* Name) const
 		{
-			return FindLocationForPath(MakePath(Name));
+			return DataStorage->LookupMappedRow(NavigationTargetMappingDomain, FMapKeyView(MakePath(Name)));
 		}
 
-		TArray<RowHandle> GetLocations(RowHandle ViewScopeRow) const
+		TArray<RowHandle> GetTargets(RowHandle ViewScopeRow) const
 		{
 			TArray<RowHandle> Result;
 			if (const FNavigationViewScopeColumn* Scope = DataStorage->GetColumn<FNavigationViewScopeColumn>(ViewScopeRow))
 			{
-				Algo::Transform(Scope->Locations, Result, [](const FTedsRowHandle& Handle) { return Handle.RowHandle; });
+				Algo::Transform(Scope->Targets, Result, [](const FTedsRowHandle& Handle) { return Handle.RowHandle; });
 			}
 			return Result;
 		}
 
-		RowHandle GetCurrentLocation(RowHandle ViewScopeRow) const
+		RowHandle GetCurrentTarget(RowHandle ViewScopeRow) const
 		{
 			const FNavigationViewScopeColumn* Scope = DataStorage->GetColumn<FNavigationViewScopeColumn>(ViewScopeRow);
-			return Scope ? Scope->CurrentLocation.RowHandle : InvalidRowHandle;
+			return Scope ? Scope->CurrentTarget.RowHandle : InvalidRowHandle;
 		}
 
 		int32 GetHistoryLength() const
@@ -102,14 +103,14 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 			return History ? History->HistoryLength : INDEX_NONE;
 		}
 
-		void TestLocations(const TCHAR* What, RowHandle ViewScopeRow, TConstArrayView<RowHandle> Expected)
+		void TestTargets(const TCHAR* What, RowHandle ViewScopeRow, TConstArrayView<RowHandle> Expected)
 		{
-			const TArray<RowHandle> Actual = GetLocations(ViewScopeRow);
-			if (TestEqual(*FString::Printf(TEXT("%s: number of locations"), What), Actual.Num(), Expected.Num()))
+			const TArray<RowHandle> Actual = GetTargets(ViewScopeRow);
+			if (TestEqual(*FString::Printf(TEXT("%s: number of targets"), What), Actual.Num(), Expected.Num()))
 			{
 				for (int32 Index = 0; Index < Expected.Num(); ++Index)
 				{
-					TestEqual(*FString::Printf(TEXT("%s: location %i"), What, Index), Actual[Index], Expected[Index]);
+					TestEqual(*FString::Printf(TEXT("%s: target %i"), What, Index), Actual[Index], Expected[Index]);
 				}
 			}
 		}
@@ -146,28 +147,24 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 
 		AfterEach([this]
 		{
+			if (PendingTicker.IsValid())
+			{
+				FTSTicker::RemoveTicker(PendingTicker);
+				PendingTicker.Reset();
+			}
+
 			Controller.Reset();
 
 			if (DataStorage)
 			{
-				// Removing the history row takes the view scopes it owns with it.
+				// Removing the history row takes the view scopes and view relationships it owns with it.
 				if (DataStorage->IsRowAvailable(ContextRow))
 				{
 					DataStorage->RemoveRow(ContextRow);
 				}
-				
-				const RelationTypeHandle RelationHandle = DataStorage->FindRelationType(ViewedByRelationName);
-				
+
 				for (RowHandle Row : TargetRows)
 				{
-					if (RelationHandle != InvalidRelationTypeHandle)
-					{
-						const RowHandle LocationRow = DataStorage->GetRelationObject(RelationHandle, Row);
-						if (DataStorage->IsRowAvailable(LocationRow))
-						{
-							DataStorage->RemoveRow(LocationRow);
-						}
-					}
 					DataStorage->RemoveRow(Row);
 				}
 			}
@@ -208,7 +205,7 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 
 		Describe("NavigateTo", [this]
 		{
-			It("Creates a view scope holding the location of the target row", [this]
+			It("Creates a view scope holding the target row itself", [this]
 			{
 				const RowHandle Target = AddTarget(TEXT("A"));
 
@@ -219,24 +216,8 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				TestNotNull(TEXT("Current view scope"), Controller->GetCurrentViewScope());
 				TestEqual(TEXT("History length"), GetHistoryLength(), 1);
 
-				const RowHandle Location = LocationOf(TEXT("A"));
-				TestNotEqual(TEXT("Location row"), Location, InvalidRowHandle);
-				TestLocations(TEXT("View scope"), ViewScope, { Location });
-				TestEqual(TEXT("Current location"), GetCurrentLocation(ViewScope), Location);
-			});
-
-			It("Records the path of the target on the location row", [this]
-			{
-				const RowHandle Target = AddTarget(TEXT("A"));
-				Controller->NavigateTo({ .TargetRow = Target });
-
-				const FNavigationPathColumn* Path = DataStorage->GetColumn<FNavigationPathColumn>(LocationOf(TEXT("A")));
-				if (TestNotNull(TEXT("Path column"), Path))
-				{
-					TestEqual(TEXT("Full path"), Path->FullPath, MakePath(TEXT("A")));
-					TestEqual(TEXT("Number of path segments"), Path->PathSegments.Num(), 3);
-					TestEqual(TEXT("Last path segment"), Path->PathSegments.Last(), FString(TEXT("A")));
-				}
+				TestTargets(TEXT("View scope"), ViewScope, { Target });
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), Target);
 			});
 
 			It("Resolves a target row from a path when no target row is given", [this]
@@ -246,11 +227,11 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				const RowHandle ViewScope = Controller->NavigateTo({ .TargetPath = MakePath(TEXT("A")) });
 
 				TestNotEqual(TEXT("Returned view scope"), ViewScope, InvalidRowHandle);
-				TestLocations(TEXT("View scope"), ViewScope, { LocationOf(TEXT("A")) });
+				TestTargets(TEXT("View scope"), ViewScope, { Target });
 				TestTrue(TEXT("Target row is still available"), DataStorage->IsRowAvailable(Target));
 			});
 
-			It("Does nothing when the requested location is already current", [this]
+			It("Does nothing when the requested target is already current", [this]
 			{
 				const RowHandle Target = AddTarget(TEXT("A"));
 				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = Target });
@@ -260,97 +241,102 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				TestEqual(TEXT("History length"), GetHistoryLength(), 1);
 			});
 
-			It("Accepts a location row as the target", [this]
+			It("Appends the new target to the right of the current one", [this]
 			{
-				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("A")) });
-				const RowHandle Location = LocationOf(TEXT("A"));
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
 
-				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("B")) });
-				TestEqual(TEXT("Current location"), GetCurrentLocation(ViewScope), LocationOf(TEXT("B")));
+				Controller->NavigateTo({ .TargetRow = A });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = B });
 
-				const RowHandle BackToFirst = Controller->NavigateTo({ .TargetRow = Location });
-				TestNotEqual(TEXT("Returned view scope"), BackToFirst, InvalidRowHandle);
-				TestEqual(TEXT("Current location"), GetCurrentLocation(BackToFirst), Location);
-			});
-
-			It("Appends the new location to the right of the current one", [this]
-			{
-				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("A")) });
-				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("B")) });
-
-				TestLocations(TEXT("View scope"), ViewScope, { LocationOf(TEXT("A")), LocationOf(TEXT("B")) });
-				TestEqual(TEXT("Current location"), GetCurrentLocation(ViewScope), LocationOf(TEXT("B")));
+				TestTargets(TEXT("View scope"), ViewScope, { A, B });
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), B);
 				TestEqual(TEXT("History length"), GetHistoryLength(), 2);
 			});
 
-			It("Inserts the new location to the left of the current one", [this]
+			It("Inserts the new target to the left of the current one", [this]
 			{
-				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("A")) });
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+
+				Controller->NavigateTo({ .TargetRow = A });
 				const RowHandle ViewScope = Controller->NavigateTo({
-					.TargetRow = AddTarget(TEXT("B")),
+					.TargetRow = B,
 					.Direction = EViewDirection::Left
 				});
 
-				TestLocations(TEXT("View scope"), ViewScope, { LocationOf(TEXT("B")), LocationOf(TEXT("A")) });
-				TestEqual(TEXT("Current location"), GetCurrentLocation(ViewScope), LocationOf(TEXT("B")));
+				TestTargets(TEXT("View scope"), ViewScope, { B, A });
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), B);
 			});
 
-			It("Drops the locations to the right of the current one when branching", [this]
+			It("Drops the targets to the right of the current one when branching", [this]
 			{
-				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("A")) });
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle D = AddTarget(TEXT("D"));
+
+				Controller->NavigateTo({ .TargetRow = A });
 				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("B")) });
 				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("C")) });
 
 				// Re-select A within the scope, then navigate somewhere new from there.
-				Controller->NavigateTo({ .TargetRow = LocationOf(TEXT("A")) });
-				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("D")) });
+				Controller->NavigateTo({ .TargetRow = A });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = D });
 
-				TestLocations(TEXT("View scope"), ViewScope, { LocationOf(TEXT("A")), LocationOf(TEXT("D")) });
-				TestEqual(TEXT("Current location"), GetCurrentLocation(ViewScope), LocationOf(TEXT("D")));
+				TestTargets(TEXT("View scope"), ViewScope, { A, D });
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), D);
 			});
 
-			It("Re-selecting a location in the scope keeps the location list intact", [this]
+			It("Re-selecting a target in the scope keeps the target list intact", [this]
 			{
-				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("A")) });
-				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("B")) });
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
 
-				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = LocationOf(TEXT("A")) });
+				Controller->NavigateTo({ .TargetRow = A });
+				Controller->NavigateTo({ .TargetRow = B });
 
-				TestLocations(TEXT("View scope"), ViewScope, { LocationOf(TEXT("A")), LocationOf(TEXT("B")) });
-				TestEqual(TEXT("Current location"), GetCurrentLocation(ViewScope), LocationOf(TEXT("A")));
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = A });
+
+				TestTargets(TEXT("View scope"), ViewScope, { A, B });
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), A);
 				TestEqual(TEXT("History length"), GetHistoryLength(), 3);
 			});
 
 			It("Branches from RelativeTo when it is part of the current scope", [this]
 			{
-				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("A")) });
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle D = AddTarget(TEXT("D"));
+
+				Controller->NavigateTo({ .TargetRow = A });
 				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("B")) });
 				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("C")) });
 
 				const RowHandle ViewScope = Controller->NavigateTo({
-					.TargetRow = AddTarget(TEXT("D")),
-					.RelativeTo = LocationOf(TEXT("A"))
+					.TargetRow = D,
+					.RelativeTo = A
 				});
 
-				TestLocations(TEXT("View scope"), ViewScope, { LocationOf(TEXT("A")), LocationOf(TEXT("D")) });
-				TestEqual(TEXT("Current location"), GetCurrentLocation(ViewScope), LocationOf(TEXT("D")));
+				TestTargets(TEXT("View scope"), ViewScope, { A, D });
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), D);
 			});
 
-			It("Falls back to the current location when RelativeTo is not part of the current scope", [this]
+			It("Falls back to the current target when RelativeTo is not part of the current scope", [this]
 			{
-				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("A")) });
-				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("B")) });
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				const RowHandle C = AddTarget(TEXT("C"));
 
-				// A location that exists but was never added to this scope.
-				const RowHandle Stranger = GetLocationForTargetRow(DataStorage, AddTarget(TEXT("Stranger")));
+				Controller->NavigateTo({ .TargetRow = A });
+				Controller->NavigateTo({ .TargetRow = B });
+
+				// A target that exists but was never added to this scope.
+				const RowHandle Stranger = AddTarget(TEXT("Stranger"));
 
 				const RowHandle ViewScope = Controller->NavigateTo({
-					.TargetRow = AddTarget(TEXT("C")),
+					.TargetRow = C,
 					.RelativeTo = Stranger
 				});
 
-				TestLocations(TEXT("View scope"), ViewScope,
-					{ LocationOf(TEXT("A")), LocationOf(TEXT("B")), LocationOf(TEXT("C")) });
+				TestTargets(TEXT("View scope"), ViewScope, { A, B, C });
 			});
 
 			It("Chains each new view scope onto the one it was navigated from", [this]
@@ -420,18 +406,134 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 					Controller->NavigateTo({ .TargetPath = MakePath(TEXT("NothingLivesHere")) }), InvalidRowHandle);
 				TestEqual(TEXT("History length"), GetHistoryLength(), 0);
 			});
+		});
 
-			It("Reports an error when the target row has no path", [this]
+		Describe("Target incorporation", [this]
+		{
+			It("Maps an incorporated target by its path and records the path on it", [this]
 			{
-				AddExpectedErrorPlain(TEXT("Could not find a path for the target row"),
-					EAutomationExpectedErrorFlags::Contains, 1);
-				AddExpectedErrorPlain(TEXT("Could not derive a location for"),
-					EAutomationExpectedErrorFlags::Contains, 1);
+				const RowHandle Target = AddUnmappedTarget();
 
-				// The history row is a perfectly valid row that simply carries no path to navigate to.
-				TestEqual(TEXT("Returned view scope"),
-					Controller->NavigateTo({ .TargetRow = ContextRow }), InvalidRowHandle);
-				TestEqual(TEXT("History length"), GetHistoryLength(), 0);
+				IncorporateTarget(DataStorage, Target, GetPathInfo(MakePath(TEXT("Incorporated"))));
+
+				TestEqual(TEXT("Mapped target"), TargetOf(TEXT("Incorporated")), Target);
+
+				const FNavigationPathColumn* Path = DataStorage->GetColumn<FNavigationPathColumn>(Target);
+				if (TestNotNull(TEXT("Path column"), Path))
+				{
+					TestEqual(TEXT("Full path"), Path->FullPath, MakePath(TEXT("Incorporated")));
+					TestEqual(TEXT("Number of path segments"), Path->PathSegments.Num(), 3);
+					TestEqual(TEXT("Last path segment"), Path->PathSegments.Last(), FString(TEXT("Incorporated")));
+				}
+			});
+
+			It("Navigates to an incorporated target by its path", [this]
+			{
+				const RowHandle Target = AddUnmappedTarget();
+				IncorporateTarget(DataStorage, Target, GetPathInfo(MakePath(TEXT("Incorporated"))));
+
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetPath = MakePath(TEXT("Incorporated")) });
+
+				TestTargets(TEXT("View scope"), ViewScope, { Target });
+			});
+
+			It("Drops the mapping and path of a target", [this]
+			{
+				const RowHandle Target = AddUnmappedTarget();
+				IncorporateTarget(DataStorage, Target, GetPathInfo(MakePath(TEXT("Incorporated"))));
+
+				DropTarget(DataStorage, Target);
+
+				TestEqual(TEXT("Mapped target"), TargetOf(TEXT("Incorporated")), InvalidRowHandle);
+				TestNull(TEXT("Path column"), DataStorage->GetColumn<FNavigationPathColumn>(Target));
+				TestTrue(TEXT("Target row is still available"), DataStorage->IsRowAvailable(Target));
+			});
+
+			It("Leaves another row's mapping alone when dropping a target", [this]
+			{
+				const RowHandle Target = AddTarget(TEXT("A"));
+				const RowHandle Other = AddUnmappedTarget();
+				DataStorage->AddColumn(Other, FNavigationPathColumn{ .FullPath = MakePath(TEXT("A")) });
+
+				DropTarget(DataStorage, Other);
+
+				TestEqual(TEXT("Mapped target"), TargetOf(TEXT("A")), Target);
+			});
+		});
+
+		Describe("View relationships", [this]
+		{
+			It("Relates the context row directly to the target it views", [this]
+			{
+				const RowHandle Target = AddTarget(TEXT("A"));
+				Controller->NavigateTo({ .TargetRow = Target });
+
+				const RowHandle RelationRow = GetViewRelationshipRowForTarget(DataStorage, ContextRow, Target);
+				TestTrue(TEXT("Relation row is available"), DataStorage->IsRowAvailable(RelationRow));
+
+				const RelationTypeHandle RelationHandle = DataStorage->FindRelationType(ViewedByRelationName);
+				if (TestTrue(TEXT("Viewed-by relation is registered"), DataStorage->IsValidRelationType(RelationHandle)))
+				{
+					TestEqual(TEXT("Relation between target and context"), DataStorage->FindRelation(RelationHandle, Target, ContextRow), RelationRow);
+					TestEqual(TEXT("Context viewing the target"), DataStorage->GetRelationObject(RelationHandle, Target), ContextRow);
+				}
+			});
+
+			It("Reuses the existing relationship for a target", [this]
+			{
+				const RowHandle Target = AddTarget(TEXT("A"));
+				Controller->NavigateTo({ .TargetRow = Target });
+
+				const RowHandle First = GetViewRelationshipRowForTarget(DataStorage, ContextRow, Target);
+				const RowHandle Second = GetViewRelationshipRowForTarget(DataStorage, ContextRow, Target);
+
+				TestEqual(TEXT("Relation row"), Second, First);
+			});
+
+			It("Keeps a separate relationship for each target", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				Controller->NavigateTo({ .TargetRow = A });
+				Controller->NavigateTo({ .TargetRow = B });
+
+				const RowHandle RelationA = GetViewRelationshipRowForTarget(DataStorage, ContextRow, A);
+				const RowHandle RelationB = GetViewRelationshipRowForTarget(DataStorage, ContextRow, B);
+
+				TestTrue(TEXT("Relation for A is available"), DataStorage->IsRowAvailable(RelationA));
+				TestTrue(TEXT("Relation for B is available"), DataStorage->IsRowAvailable(RelationB));
+				TestNotEqual(TEXT("Relation rows"), RelationA, RelationB);
+			});
+
+			LatentIt("Removes the relationship along with the context row, leaving the target", [this](const FDoneDelegate& Done)
+			{
+				const RowHandle Target = AddTarget(TEXT("A"));
+				Controller->NavigateTo({ .TargetRow = Target });
+
+				const RowHandle RelationRow = GetViewRelationshipRowForTarget(DataStorage, ContextRow, Target);
+				const RelationTypeHandle RelationHandle = DataStorage->FindRelationType(ViewedByRelationName);
+
+				Controller.Reset();
+				DataStorage->RemoveRow(ContextRow);
+
+				// The relation is dropped right away, but its row is destroyed through Mass's deferred commands.
+				TestFalse(TEXT("Relation between target and context"), DataStorage->HasRelation(RelationHandle, Target, ContextRow));
+
+				PendingTicker = FTSTicker::GetCoreTicker().AddTicker(TEXT("NavigationControllerSpec"), 0.0f,
+					[this, Done, RelationRow, Target, FramesLeft = MaxFramesToWait](float) mutable
+					{
+						if (DataStorage->IsRowAvailable(RelationRow) && --FramesLeft > 0)
+						{
+							return true;
+						}
+
+						TestFalse(TEXT("Relation row is available"), DataStorage->IsRowAvailable(RelationRow));
+						TestTrue(TEXT("Target row is still available"), DataStorage->IsRowAvailable(Target));
+
+						PendingTicker.Reset();
+						Done.Execute();
+						return false;
+					});
 			});
 		});
 
@@ -448,12 +550,13 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 
 			It("Goes back to the previous view scope", [this]
 			{
-				const RowHandle First = Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("A")) });
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle First = Controller->NavigateTo({ .TargetRow = A });
 				const RowHandle Second = Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("B")) });
 
 				TestEqual(TEXT("Go back"), Controller->GoBack(), First);
 				TestEqual(TEXT("Current view scope row"), Controller->GetCurrentViewScopeRow(), First);
-				TestEqual(TEXT("Current location"), GetCurrentLocation(First), LocationOf(TEXT("A")));
+				TestEqual(TEXT("Current target"), GetCurrentTarget(First), A);
 				TestFalse(TEXT("Can go back"), Controller->CanGoBack());
 				TestTrue(TEXT("Can go forward"), Controller->CanGoForward());
 				TestTrue(TEXT("Forward view scope is still available"), DataStorage->IsRowAvailable(Second));
