@@ -664,16 +664,19 @@ namespace PythonContentModuleLifecycleTests
 		{
 			LoadedHandle = Python.OnPythonContentModuleLoaded().AddRaw(this, &FContentModuleEventRecorder::OnLoaded);
 			UnloadingHandle = Python.OnPythonContentModuleUnloading().AddRaw(this, &FContentModuleEventRecorder::OnUnloading);
+			UnloadedHandle = Python.OnPythonContentModuleUnloaded().AddRaw(this, &FContentModuleEventRecorder::OnUnloaded);
 		}
 
 		~FContentModuleEventRecorder()
 		{
 			Python.OnPythonContentModuleLoaded().Remove(LoadedHandle);
 			Python.OnPythonContentModuleUnloading().Remove(UnloadingHandle);
+			Python.OnPythonContentModuleUnloaded().Remove(UnloadedHandle);
 		}
 
 		int32 LoadedCount = 0;
 		int32 UnloadingCount = 0;
+		int32 UnloadedCount = 0;
 		bool bModuleImportableWhenUnloading = false;
 		bool bGeneratedClassAliveWhenUnloading = false;
 		FPythonContentModuleInfo LastLoadedContentModule;
@@ -702,10 +705,19 @@ namespace PythonContentModuleLifecycleTests
 			}
 		}
 
+		void OnUnloaded(const FPythonContentModuleInfo& InContentModule)
+		{
+			if (InContentModule.Name == Fixture.GetContentModuleName())
+			{
+				++UnloadedCount;
+			}
+		}
+
 		IPythonScriptPlugin& Python;
 		const FContentModuleFixture& Fixture;
 		FDelegateHandle LoadedHandle;
 		FDelegateHandle UnloadingHandle;
+		FDelegateHandle UnloadedHandle;
 	};
 
 	/**
@@ -885,6 +897,7 @@ protected:
 	bool RunContentModuleBatchUnload(const FString& Parameters);
 	bool RunContentModuleResources(const FString& Parameters);
 	bool RunContentModuleLoadedNotifications(const FString& Parameters);
+	bool RunContentModuleUnloadedNotifications(const FString& Parameters);
 	bool RunContentModulePermissionModes(const FString& Parameters);
 	bool RunPermissionModeCase(
 		PythonContentModuleLifecycleTests::FContentModuleFixture& Fixture,
@@ -2385,6 +2398,7 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleResources(const FStr
 		AddExpectedError(TEXT("failed to block imports from closing roots"), EAutomationExpectedErrorFlags::Contains, 1);
 		TestFalse(TEXT("Failed teardown is not reported as an unload"), Python->UnloadPythonContentModule(Fixture.GetContentModuleName()));
 	}
+	TestEqual(TEXT("Failed cleanup does not broadcast completion"), Recorder.UnloadedCount, 0);
 	TestTrue(TEXT("Failed teardown remains pending"), PythonImplementation->IsPythonContentModuleUnloadPending(Fixture.GetContentModuleName()));
 	TestFalse(TEXT("Failed teardown cannot reload"), Python->LoadPythonContentModule(Fixture.GetContentModuleName()));
 	TestTrue(TEXT("Generated class survives blocker failure"), WeakClass.IsValid());
@@ -2411,12 +2425,14 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleResources(const FStr
 		AddExpectedError(TEXT("Cannot finish purging Python content modules"), EAutomationExpectedErrorFlags::Contains, 1);
 		TestFalse(TEXT("Failed module purge is not reported as an unload"), Python->UnloadPythonContentModule(Fixture.GetContentModuleName()));
 	}
+	TestEqual(TEXT("Failed purge does not broadcast completion"), Recorder.UnloadedCount, 0);
 	TestEqual(TEXT("Retries notify unloading only once"), Recorder.UnloadingCount, 1);
 	TestEqual(TEXT("Retries run script teardown only once"), EvalInt(*this, *Python, Fixture.StateEntry(TEXT("torn_down"))), 1);
 	TestTrue(TEXT("Module remains available for a purge retry"), EvalBool(*this, *Python, FString::Printf(TEXT("'%s' in __import__('sys').modules"), *Fixture.GetModuleName())));
 	TestNotNull(TEXT("Purge failure retains path ownership"), PythonImplementation->FindContentModuleForPythonPath(Fixture.GetPythonDir()));
 	TestFalse(TEXT("Flagged types are collected even when module purge fails"), WeakClass.IsValid());
 	TestTrue(TEXT("Content module unloaded while its mount remains registered"), Python->UnloadPythonContentModule(Fixture.GetContentModuleName()));
+	TestEqual(TEXT("Successful cleanup retry broadcasts completion once"), Recorder.UnloadedCount, 1);
 	TestTrue(TEXT("Unloading leaves the content mount registered"), FPackageName::MountPointExists(Fixture.GetMountPoint()));
 	CheckFixtureUnloaded(*this, *Python, Fixture, Recorder);
 	TestFalse(TEXT("Retry removes the module cache entry"), PyUtil::GetOnDiskUnrealModulesCache().HasModule(*CachedModuleName));
@@ -2580,6 +2596,99 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleLoadedNotifications(
 	Python->OnPythonContentModuleLoaded().Remove(OrderReplay);
 	TestTrue(TEXT("Replay follows successful load order"), ReplayedNames == ExpectedOrder);
 	return true;
+}
+
+bool FPythonContentModuleLifecycleTestBase::RunContentModuleUnloadedNotifications(const FString& Parameters)
+{
+	using namespace PythonContentModuleLifecycleTests;
+	IPythonScriptPlugin* Python = GetInitializedPython(*this);
+	if (!Python)
+	{
+		return false;
+	}
+	FPythonScriptPlugin* Implementation = FPythonScriptPlugin::Get();
+	IConsoleVariable* RestrictiveMode = IConsoleManager::Get().FindConsoleVariable(TEXT("Engine.Python.IsPythonInRestrictiveMode"));
+	IConsoleVariable* DynamicLifecycle = IConsoleManager::Get().FindConsoleVariable(TEXT("Engine.Python.IsPythonLifeCycleDynamic"));
+	if (!TestNotNull(TEXT("Restrictive mode exists"), RestrictiveMode) || !TestNotNull(TEXT("Dynamic lifecycle exists"), DynamicLifecycle))
+	{
+		return false;
+	}
+	FScopedContentModulePermissions Permissions(*Implementation, *RestrictiveMode, *DynamicLifecycle);
+	FContentModuleFixture First(TEXT("UnloadedFirst"));
+	FContentModuleFixture Second(TEXT("UnloadedSecond"));
+	FContentModuleFixture Pending(TEXT("UnloadedPending"));
+	FContentModuleEventRecorder FirstRecorder(*Python, First);
+	FContentModuleEventRecorder PendingRecorder(*Python, Pending);
+	for (FContentModuleFixture* Fixture : { &First, &Second, &Pending })
+	{
+		Permissions.AddContentModule(Fixture->GetContentModuleName());
+		Fixture->WriteScripts(EFixtureResources::PythonOnly);
+	}
+	TestTrue(TEXT("First fixture mounted"), First.Mount());
+	TestTrue(TEXT("Second fixture mounted"), Second.Mount());
+	TestTrue(TEXT("Pending fixture mounted without permission"), Pending.Mount(false));
+	TestEqual(TEXT("Denied fixture has not loaded"), PendingRecorder.LoadedCount, 0);
+	TestTrue(TEXT("Pending registration unloads"), Python->UnloadPythonContentModule(Pending.GetContentModuleName()));
+	TestEqual(TEXT("Never-started registration broadcasts completion"), PendingRecorder.UnloadedCount, 1);
+	TestEqual(TEXT("Never-started registration needs no unloading callback"), PendingRecorder.UnloadingCount, 0);
+
+	int32 CompletionCount = 0;
+	bool bReloadOnCompletion = true;
+	const FDelegateHandle CompletionHandle = Python->OnPythonContentModuleUnloaded().AddLambda([this, Python, Implementation, &First, &Second, &CompletionCount, &bReloadOnCompletion](const FPythonContentModuleInfo& ContentModule)
+	{
+		if (ContentModule.Name != First.GetContentModuleName() && ContentModule.Name != Second.GetContentModuleName())
+		{
+			return;
+		}
+		if (CompletionCount == 0)
+		{
+			TestFalse(TEXT("First reservation released before batch completion"), Implementation->PythonContentModuleReservations.Contains(First.GetContentModuleName()));
+			TestFalse(TEXT("Second reservation released before batch completion"), Implementation->PythonContentModuleReservations.Contains(Second.GetContentModuleName()));
+		}
+		++CompletionCount;
+		if (bReloadOnCompletion)
+		{
+			TestTrue(TEXT("Reload accepted inside completion callback"), Python->LoadPythonContentModule(ContentModule.Name));
+			const FContentModuleFixture& Fixture = ContentModule.Name == First.GetContentModuleName() ? First : Second;
+			TestTrue(TEXT("Startup imports work inside completion callback"), EvalBool(*this, *Python, FString::Printf(TEXT("'%s' in __import__('sys').modules"), *Fixture.GetModuleName())));
+		}
+	});
+	FDelegateHandle LoadedHandle;
+	ON_SCOPE_EXIT
+	{
+		Python->OnPythonContentModuleUnloaded().Remove(CompletionHandle);
+		Python->OnPythonContentModuleLoaded().Remove(LoadedHandle);
+		Implementation->NextDeferredContentModuleCheckTime = 0.0;
+		Implementation->ProcessDeferredContentModuleUnloads();
+	};
+	const TArray<FString> Names = { First.GetContentModuleName(), Second.GetContentModuleName() };
+	TestEqual(TEXT("Entire batch unloaded"), Python->UnloadPythonContentModules(Names), 2);
+	TestEqual(TEXT("One completion per removed registration"), CompletionCount, 2);
+	TestEqual(TEXT("First fixture reloaded synchronously"), FirstRecorder.LoadedCount, 2);
+
+	bReloadOnCompletion = false;
+	TestTrue(TEXT("First fixture removed before deferred case"), Python->UnloadPythonContentModule(First.GetContentModuleName()));
+	const int32 BeforeDeferredUnload = CompletionCount;
+	LoadedHandle = Python->OnPythonContentModuleLoaded().AddLambda([this, Python, &First](const FPythonContentModuleInfo& ContentModule)
+	{
+		if (ContentModule.Name == First.GetContentModuleName())
+		{
+			TestFalse(TEXT("Unload waits for loaded listeners"), Python->UnloadPythonContentModule(ContentModule.Name));
+		}
+	});
+	Python->LoadPythonContentModule(First.GetContentModuleName());
+	Python->OnPythonContentModuleLoaded().Remove(LoadedHandle);
+	LoadedHandle.Reset();
+	TestTrue(TEXT("Unload is pending after loaded dispatch"), Implementation->IsPythonContentModuleUnloadPending(First.GetContentModuleName()));
+	TestEqual(TEXT("Deferral does not report completion"), CompletionCount, BeforeDeferredUnload);
+	TestFalse(TEXT("Reload is rejected while teardown is pending"), Python->LoadPythonContentModule(First.GetContentModuleName()));
+	bReloadOnCompletion = true;
+	Implementation->NextDeferredContentModuleCheckTime = 0.0;
+	Implementation->ProcessDeferredContentModuleUnloads();
+	TestEqual(TEXT("Deferred unload broadcasts completion once"), CompletionCount, BeforeDeferredUnload + 1);
+	TestFalse(TEXT("Reloaded generation is not pending unload"), Implementation->IsPythonContentModuleUnloadPending(First.GetContentModuleName()));
+	TestEqual(TEXT("Deferred completion restarted the fixture"), FirstRecorder.LoadedCount, 4);
+	return !HasAnyErrors();
 }
 
 bool FPythonContentModuleLifecycleTestBase::RunContentModulePermissionModes(const FString& Parameters)
@@ -4887,6 +4996,13 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonLoadedNotificationsTest, FPythonC
 bool FPythonLoadedNotificationsTest::RunTest(const FString& Parameters)
 {
 	RunPhase(TEXT("ReplayReentrantAndSubsequentLoads"), &FPythonLoadedNotificationsTest::RunContentModuleLoadedNotifications);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonUnloadedNotificationsTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.UnloadedNotifications", PythonContentModuleLifecycleTests::TestFlags)
+bool FPythonUnloadedNotificationsTest::RunTest(const FString& Parameters)
+{
+	RunPhase(TEXT("BatchReloadPendingAndDeferredCompletion"), &FPythonUnloadedNotificationsTest::RunContentModuleUnloadedNotifications);
 	return !HasAnyErrors();
 }
 

@@ -134,6 +134,14 @@ public:
 	virtual FOnPythonContentModuleEvent& OnPythonContentModuleUnloading() = 0;
 
 	/**
+	 * Called on the game thread after a content module's entire unload batch has successfully finished cleanup.
+	 * Includes registrations removed before startup. Failed/deferred cleanup and interpreter shutdown do not broadcast.
+	 * Listeners may request loads immediately; permission reconciliation or remounting may already have restored content.
+	 * Subscribe before requesting an unload, which may complete synchronously. This event does not replay past unloads.
+	 */
+	virtual FOnPythonContentModuleEvent& OnPythonContentModuleUnloaded() = 0;
+
+	/**
 	 * Append the currently loaded Python Content Modules to OutContentModules in load order; existing entries are retained.
 	 * Call on the game thread. Content modules awaiting startup/permission are omitted.
 	 */

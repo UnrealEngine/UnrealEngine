@@ -138,6 +138,7 @@ public:
 	virtual FOnPythonContentModuleEvent& OnPythonContentModuleLoaded() override;
 	virtual FDelegateHandle RegisterOnPythonContentModuleLoaded(FOnPythonContentModuleEvent::FDelegate&& Callback) override;
 	virtual FOnPythonContentModuleEvent& OnPythonContentModuleUnloading() override;
+	virtual FOnPythonContentModuleEvent& OnPythonContentModuleUnloaded() override;
 	virtual void GetPythonContentModules(TArray<FPythonContentModuleInfo>& OutContentModules) const override;
 	virtual bool LoadPythonContentModule(const FString& InContentModuleName) override;
 	virtual bool UnloadPythonContentModule(const FString& InContentModuleName) override;
@@ -560,8 +561,8 @@ private:
 	double NextDeferredContentModuleCheckTime = 0.0;
 	bool bProcessingDeferredContentModuleUnloads = false;
 
-	/** Loaded listeners may still register resources that teardown must not remove until dispatch finishes. */
-	int32 ContentModuleLoadedDispatchDepth = 0;
+	/** Lifecycle listeners may register resources that teardown must not remove until dispatch finishes. */
+	int32 ContentModuleEventDispatchDepth = 0;
 
 	/** Retained through purge so callbacks cannot reload a content module whose resources are still being removed. */
 	TMap<FString, FPythonContentModuleInfo> UnloadingPythonContentModules;
@@ -582,4 +583,5 @@ private:
 	FSimpleMulticastDelegate OnPythonShutdownDelegate;
 	FOnPythonContentModuleEvent OnPythonContentModuleLoadedDelegate;
 	FOnPythonContentModuleEvent OnPythonContentModuleUnloadingDelegate;
+	FOnPythonContentModuleEvent OnPythonContentModuleUnloadedDelegate;
 };

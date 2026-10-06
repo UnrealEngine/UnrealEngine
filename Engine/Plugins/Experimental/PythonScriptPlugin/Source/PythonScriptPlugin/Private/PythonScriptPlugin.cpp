@@ -791,7 +791,7 @@ bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(const FString& Location)
 void FPythonScriptPlugin::ForceDisablePythonAtRuntime(UE::FSourceLocation Location)
 {
 #if WITH_PYTHON
-	if (!ActiveContentModuleStack.IsEmpty() || !UnloadingPythonContentModules.IsEmpty() || bProcessingDeferredContentModuleUnloads || bProcessingDeferredPythonContentMounts || ContentModuleLoadedDispatchDepth > 0)
+	if (!ActiveContentModuleStack.IsEmpty() || !UnloadingPythonContentModules.IsEmpty() || bProcessingDeferredContentModuleUnloads || bProcessingDeferredPythonContentMounts || ContentModuleEventDispatchDepth > 0)
 	{
 		FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, TEXT("Cannot shut down Python from an active content module lifecycle operation."), TEXT(""));
 		return;
@@ -1011,7 +1011,7 @@ FDelegateHandle FPythonScriptPlugin::RegisterOnPythonContentModuleLoaded(FOnPyth
 
 		// Nested loads can reallocate PythonContentModules while the callback is using its argument.
 		const FPythonContentModuleInfo ContentModuleInfo = ContentModule.Info;
-		TGuardValue<int32> DispatchGuard(ContentModuleLoadedDispatchDepth, ContentModuleLoadedDispatchDepth + 1);
+		TGuardValue<int32> DispatchGuard(ContentModuleEventDispatchDepth, ContentModuleEventDispatchDepth + 1);
 		SharedCallback->ExecuteIfBound(ContentModuleInfo);
 	}
 #endif	// WITH_PYTHON
@@ -1021,6 +1021,11 @@ FDelegateHandle FPythonScriptPlugin::RegisterOnPythonContentModuleLoaded(FOnPyth
 FOnPythonContentModuleEvent& FPythonScriptPlugin::OnPythonContentModuleUnloading()
 {
 	return OnPythonContentModuleUnloadingDelegate;
+}
+
+FOnPythonContentModuleEvent& FPythonScriptPlugin::OnPythonContentModuleUnloaded()
+{
+	return OnPythonContentModuleUnloadedDelegate;
 }
 
 void FPythonScriptPlugin::GetPythonContentModules(TArray<FPythonContentModuleInfo>& OutContentModules) const
@@ -1743,7 +1748,7 @@ bool FPythonScriptPlugin::InitializePython()
 
 void FPythonScriptPlugin::ShutdownPython()
 {
-	if (!bIsInterpreterInitialized || bIsShuttingDown || ContentModuleLoadedDispatchDepth > 0)
+	if (!bIsInterpreterInitialized || bIsShuttingDown || ContentModuleEventDispatchDepth > 0)
 	{
 		return;
 	}
@@ -3128,7 +3133,7 @@ bool FPythonScriptPlugin::QueueContentModuleUnloadIfBusy(TConstArrayView<FString
 		FPyScopedGIL GIL;
 		TArray<PyThreadState*> Threads = FindThreadsExecutingContentModules(InContentModuleNames);
 		// Pending teardown callbacks and loaded listeners may still depend on these content modules.
-		if (Threads.IsEmpty() && !AreContentModulesInitializing(InContentModuleNames) && UnloadingPythonContentModules.IsEmpty() && ContentModuleLoadedDispatchDepth == 0)
+		if (Threads.IsEmpty() && !AreContentModulesInitializing(InContentModuleNames) && UnloadingPythonContentModules.IsEmpty() && ContentModuleEventDispatchDepth == 0)
 		{
 			return false;
 		}
@@ -3181,7 +3186,7 @@ void FPythonScriptPlugin::QueueContentModuleUnload(TConstArrayView<FString> InCo
 
 void FPythonScriptPlugin::ProcessDeferredContentModuleUnloads()
 {
-	if (bProcessingDeferredContentModuleUnloads || ContentModuleLoadedDispatchDepth > 0 || DeferredContentModuleUnloads.IsEmpty() || !UnloadingPythonContentModules.IsEmpty() || !bIsInterpreterInitialized || !PyUtil::CanTickPython()
+	if (bProcessingDeferredContentModuleUnloads || ContentModuleEventDispatchDepth > 0 || DeferredContentModuleUnloads.IsEmpty() || !UnloadingPythonContentModules.IsEmpty() || !bIsInterpreterInitialized || !PyUtil::CanTickPython()
 		|| FPlatformTime::Seconds() < NextDeferredContentModuleCheckTime)
 	{
 		return;
@@ -3584,7 +3589,7 @@ void FPythonScriptPlugin::CompletePythonContentModuleLoad(const FString& InConte
 	PythonContentModules[ContentModuleIndex].LoadOrder = NextContentModuleLoadOrder++;
 	PythonContentModules[ContentModuleIndex].bLoaded = true;
 	const FPythonContentModuleInfo LoadedContentModuleInfo = PythonContentModules[ContentModuleIndex].Info;
-	TGuardValue<int32> DispatchGuard(ContentModuleLoadedDispatchDepth, ContentModuleLoadedDispatchDepth + 1);
+	TGuardValue<int32> DispatchGuard(ContentModuleEventDispatchDepth, ContentModuleEventDispatchDepth + 1);
 	UE_LOGF(LogPython, Verbose, "Python Content Module '%ls' loaded", *LoadedContentModuleInfo.Name);
 	OnPythonContentModuleLoadedDelegate.Broadcast(LoadedContentModuleInfo);
 }
@@ -3620,7 +3625,7 @@ void FPythonScriptPlugin::ReconcilePythonContentModulePermissions()
 	check(IsInGameThread());
 	bPendingContentModulePermissionReconciliation = true;
 	if (!bIsInterpreterInitialized || bIsShuttingDown || bRunningStartupScripts || bReconcilingContentModulePermissions
-		|| !ActiveContentModuleStack.IsEmpty() || ContentModuleLoadedDispatchDepth > 0 || !UnloadingPythonContentModules.IsEmpty())
+		|| !ActiveContentModuleStack.IsEmpty() || ContentModuleEventDispatchDepth > 0 || !UnloadingPythonContentModules.IsEmpty())
 	{
 		return;
 	}
@@ -3721,6 +3726,15 @@ FPythonScriptPlugin::FContentModuleTeardownResult FPythonScriptPlugin::ExecuteCo
 	if (!Result.bSucceeded)
 	{
 		QueueContentModuleUnload(AffectedContentModuleNames, Request);
+	}
+	else if (!bIsShuttingDown && !IsEngineExitRequested())
+	{
+		// Teardown's import blocker and reservations are gone, and any permission-driven restoration has finished.
+		TGuardValue<int32> DispatchGuard(ContentModuleEventDispatchDepth, ContentModuleEventDispatchDepth + 1);
+		for (const FPythonContentModuleInfo& ContentModule : Result.TornDownContentModules)
+		{
+			OnPythonContentModuleUnloadedDelegate.Broadcast(ContentModule);
+		}
 	}
 	return Result;
 }
