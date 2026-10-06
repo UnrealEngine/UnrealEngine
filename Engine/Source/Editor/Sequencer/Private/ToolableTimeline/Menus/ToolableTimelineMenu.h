@@ -34,8 +34,9 @@ protected:
 	static void AddPlaybackRangeSection(UToolMenu* const InMenu);
 	static void AddSelectionRangeSection(UToolMenu* const InMenu);
 	static void AddParentChainSection(UToolMenu* const InMenu);
-	static void AddMarkedFramesSection(UToolMenu* const InMenu);
-	static void AddMarkedFrameRangesSection(UToolMenu* const InMenu);
+	/** @return True when the click resolved to a single mark and that mark is now the selection */
+	static bool AddMarkedFramesSection(UToolMenu* const InMenu);
+	static void AddMarkedFrameRangesSection(UToolMenu* const InMenu, const bool bInSelectMarkRangeUnderMouse);
 	static void AddMarkedFramesAndRangesSection(UToolMenu* const InMenu);
 
 	static void AddEditSection(UToolMenu* const InMenu);

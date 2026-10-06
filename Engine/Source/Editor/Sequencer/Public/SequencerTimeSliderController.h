@@ -283,8 +283,10 @@ protected:
 		, const FPointerEvent& InPointerEvent
 		, const bool bInFromTimeSlider);
 
-	/** Recompute which mark or mark range the cursor hovers in the time slider band */
-	void UpdateMarkedFrameHover(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
+	/** Recompute which mark or mark range the cursor hovers in the time slider band. The selection and
+	 * playback range handles suppress the hover at their frame unless bInIgnoreRangeHandles is set, which
+	 * a middle press does because the handles never take it. */
+	void UpdateMarkedFrameHover(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, const bool bInIgnoreRangeHandles = false);
 
 	virtual FReply OnMouseButtonUp_ContextMenu(SWidget& WidgetOwner, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
 	virtual FReply OnMouseButtonUp_MouseDragType(SWidget& WidgetOwner
@@ -530,6 +532,14 @@ protected:
 	 */
 	bool HitTestRangeEnd(const FScrubRangeToScreen& RangeToScreen, const TRange<double>& Range, float HitPixel) const;
 
+	/**
+	 * Hit test the selection and playback range handles, the drag targets that outrank every mark. The
+	 * scrub handle outranks them in turn, so a pixel on it is not a handle hit.
+	 *
+	 * @return Whether either bound of either range is hit
+	 */
+	bool HitTestRangeHandles(const FScrubRangeToScreen& InRangeToScreen, const float InHitPixel) const;
+
 public:
 
 	/** The vertical breakdown of a timeline into the marked frame mark range band and the base (tick/key) area below it */
@@ -592,7 +602,9 @@ public:
 	/**
 	 * Hit test marks. When InHitPixelY is provided, each mark only hits from the row/lane it is
 	 * drawn on (matching DrawMarkedFrames) downward - never from rows above. Without InHitPixelY the
-	 * hit test is horizontal-only.
+	 * hit test is horizontal-only. Mark ranges hit at their start frame too, and a single mark hit wins
+	 * over them, matching the draw order except while the mark range is hovered. A label box hit counts
+	 * as a hit on its mark, so a mark's label wins over a mark range edge it covers.
 	 *
 	 * @return Whether a mark was hit. The hit mark's index is written to OutMarkIndex.
 	 */

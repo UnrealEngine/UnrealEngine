@@ -257,6 +257,8 @@ FText FSequencerMarkedFrameContextMenu::GetMarkRangeDisplayText(const FMovieScen
 
 // Helpers that need no class state live here as file-local statics rather than on FSequencerMarkedFrameContextMenu
 static bool FindMarkedFrameAtMousePosition(const FSequencerMarkedFrameContextMenu::FArgs& InArgs, int32* OutMarkedFrameIndex = nullptr, bool* bOutIsRange = nullptr);
+static int32 HitTestMarkedFrameIndex(const FSequencerTimeSliderController& InTimeSliderController
+	, const FSequencerMarkedFrameContextMenu::FArgs& InArgs, const bool bInIncludeMarkLinesAndLabels);
 static bool HasMarkedFrameType(const TSharedPtr<FSequencer>& InSequencer, const EMarkedFrameType InMarkedFrameType);
 static bool HasSelectedMarkedFrameType(const TSharedPtr<FSequencer>& InSequencer, const EMarkedFrameType InMarkedFrameType);
 static void DeleteMarkedFrames(const TSharedPtr<FSequencer>& InSequencer, const EMarkedFrameType InMarkedFrameType, const bool bInSelectedOnly);
@@ -961,7 +963,8 @@ static void AddMarkedFrameContextSectionInternal(UToolMenu* const InMenu
 	}
 }
 
-void FSequencerMarkedFrameContextMenu::AddMarkedFrameRangesSection(UToolMenu* const InMenu, const FArgs& InArgs)
+void FSequencerMarkedFrameContextMenu::AddMarkedFrameRangesSection(UToolMenu* const InMenu, const FArgs& InArgs
+	, const bool bInSelectMarkRangeUnderMouse)
 {
 	if (!InMenu)
 	{
@@ -989,7 +992,16 @@ void FSequencerMarkedFrameContextMenu::AddMarkedFrameRangesSection(UToolMenu* co
 	const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
 
 	int32 HitMarkRangeIndex = INDEX_NONE;
-	SelectMarkedFrameRangeAtMousePosition(InArgs, &HitMarkRangeIndex);
+	if (bInSelectMarkRangeUnderMouse)
+	{
+		SelectMarkedFrameRangeAtMousePosition(InArgs, &HitMarkRangeIndex);
+	}
+	else
+	{
+		// A single mark already holds this click's selection, so the mark range under the mouse only
+		// fills the Edit entry
+		HitMarkRangeIndex = HitTestMarkedFrameIndex(*TimeSliderController, InArgs, /*bInIncludeMarkLinesAndLabels=*/false);
+	}
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("MarkRanges"), LOCTEXT("MarkRangesHeader", "Mark Ranges"));
 
@@ -1268,10 +1280,10 @@ void FSequencerMarkedFrameContextMenu::AddTimelineMarkedFramesSections(UToolMenu
 
 	FToolMenuSection& MarksSection = InMenu->FindOrAddSection(TEXT("Marks"), LOCTEXT("MarksHeader", "Marks"));
 
-	if (MarkedIndex != INDEX_NONE)
+	const bool bSelectedSingleMark = MarkedIndex != INDEX_NONE
+		&& FSequencerMarkedFrameHelper::SelectMarkedFrame(*Sequencer, MarkedIndex);
+	if (bSelectedSingleMark)
 	{
-		FSequencerMarkedFrameHelper::SelectMarkedFrame(*Sequencer, MarkedIndex);
-
 		MarksSection.AddSubMenu(TEXT("MarkProperties"),
 			LOCTEXT("MarkPropertiesLabel", "Properties"),
 			LOCTEXT("MarkPropertiesTooltip", "Edit the selected mark's label and color"),
@@ -1291,7 +1303,7 @@ void FSequencerMarkedFrameContextMenu::AddTimelineMarkedFramesSections(UToolMenu
 	AddAddMarkAtPlayheadEntry(MarksSection, InArgs.WeakSequencer);
 	AddDeleteMarkEntries(MarksSection, InArgs.WeakSequencer);
 
-	AddMarkedFrameRangesSection(InMenu, InArgs);
+	AddMarkedFrameRangesSection(InMenu, InArgs, /*bInSelectMarkRangeUnderMouse=*/!bSelectedSingleMark);
 
 	AddMarkedFrameDisplayModeSection(InMenu);
 }
@@ -1397,9 +1409,11 @@ TSharedPtr<SWidget> FSequencerMarkedFrameContextMenu::GenerateMarkedFrameContext
 	return ToolMenus->GenerateWidget(MenuName, MenuContext);
 }
 
-/** Returns the marked frame index hit by the mouse (range edges first, then single mark lines and label
- * boxes, then range bodies, then a range's own start line or label), or INDEX_NONE. Single marks beat
- * range bodies to match the hover, click, and drag priority (see UpdateMarkedFrameHover). */
+/** Returns the marked frame index hit by the mouse (single mark lines and label boxes first, then range
+ * edges, then range bodies, then a range's own start line or label), or INDEX_NONE. Single marks beat
+ * range edges and bodies, matching how the hover and the drag rank the mark targets against each other.
+ * The selection and playback range handles are not tested, they outrank every mark for a drag but have
+ * no context menu of their own, so a right-click on one still targets the mark under it. */
 static int32 HitTestMarkedFrameIndex(const FSequencerTimeSliderController& InTimeSliderController
 	, const FSequencerMarkedFrameContextMenu::FArgs& InArgs
 	, const bool bInIncludeMarkLinesAndLabels)
@@ -1413,13 +1427,10 @@ static int32 HitTestMarkedFrameIndex(const FSequencerTimeSliderController& InTim
 	const TOptional<float> MarkHitPixelY = InArgs.bFromTimeSlider ? TOptional<float>(MarkLocalMousePosition.Y) : TOptional<float>();
 	const FSequencerTimeSliderController::FMarkedFrameHitTestContext MarkedFrameContext(InTimeSliderController);
 	int32 HitMarkedFrameIndex = INDEX_NONE;
-	if (InTimeSliderController.HitTestMarkedFrameRangeEitherEdge(MarkGeometry, RangeToScreen, MarkLocalMousePosition.X, MarkedFrameContext, &HitMarkedFrameIndex, nullptr, /*bInIncludeTimelineArea=*/true, MarkHitPixelY))
-	{
-		return HitMarkedFrameIndex;
-	}
 
-	// A single mark draws on top of a range body and wins the hover and the click, so it must also win
-	// the double-click and the context menu. Range hits (line or label) resolve as the body below.
+	// A single mark draws on top of a range body and of a range's edges and wins the hover and the click,
+	// so it must also win the double-click and the context menu. A range's own line or label is the last
+	// resort, after the edges and the body, as the order above describes.
 	int32 HitMarkIndex = INDEX_NONE;
 	const bool bHitMark = bInIncludeMarkLinesAndLabels && InTimeSliderController.HitTestMark(MarkGeometry
 		, RangeToScreen
@@ -1433,6 +1444,11 @@ static int32 HitTestMarkedFrameIndex(const FSequencerTimeSliderController& InTim
 	if (bHitMark && MarkedFrames.IsValidIndex(HitMarkIndex) && !MarkedFrames[HitMarkIndex].IsRange())
 	{
 		return HitMarkIndex;
+	}
+
+	if (InTimeSliderController.HitTestMarkedFrameRangeEitherEdge(MarkGeometry, RangeToScreen, MarkLocalMousePosition.X, MarkedFrameContext, &HitMarkedFrameIndex, nullptr, /*bInIncludeTimelineArea=*/true, MarkHitPixelY))
+	{
+		return HitMarkedFrameIndex;
 	}
 
 	if (InArgs.bFromTimeSlider

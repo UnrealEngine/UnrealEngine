@@ -582,6 +582,15 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 	{
 		if (ActiveDragTarget->IsMark() && !TimeSliderArgs.AreMarkedFramesLocked.Get())
 		{
+			// The middle button never drags a mark, matching the full view. The press takes capture and
+			// defers, the first move starts a scrub and a release without one clicks the mark.
+			if (EffectingButton == EKeys::MiddleMouseButton)
+			{
+				LastMousePosition = MouseDownPosition.GetValue();
+
+				return Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
+			}
+
 			OutReply = TryBeginMarkDrag(MouseInput);
 			if (OutReply.IsEventHandled())
 			{
@@ -724,6 +733,14 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 		|| ScrubDragOperation.IsSet()
 		|| KeyAndMarkDragOperation.IsValid();
 	const bool bHasTransactionalDrag = HasTransactionalDrag();
+
+	// A middle press on a mark deferred without starting a drag, see OnMouseButtonDown. Releasing it
+	// without a move is a click on that mark, matching the full view, so it resolves before the key
+	// selection below can take the release.
+	if (bMiddleMouseUp && !bHasControllerDrag && ActiveDragTarget.IsSet() && ActiveDragTarget->IsMark())
+	{
+		return HandleMarkClickRelease(EffectingButton);
+	}
 
 	// 3) Key click/selection handling
 	if (!bHasTransactionalDrag && HandleScrubReleaseKeySelection(MouseInput))
@@ -925,6 +942,12 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 	}
 	else if (bLeftMouseDown || bMiddleMouseDown)
 	{
+		// A middle press on a mark deferred, so its first move starts a scrub, matching the full view
+		if (bMiddleMouseDown && MouseDragType == DRAG_NONE && ActiveDragTarget.IsSet() && ActiveDragTarget->IsMark())
+		{
+			return BeginScrubAt(MouseInput);
+		}
+
 		const bool bHasDragType = MouseDragType != DRAG_NONE;
 		const bool bIsTargetRangeStartEnd = ActiveDragTarget.IsSet()
 				&& (ActiveDragTarget->IsPlaybackRange() || ActiveDragTarget->IsSelectionRange());
@@ -1896,11 +1919,60 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 		return Result;
 	}
 
-	// 3) Marks. Deliberately tested BEFORE the selection/playback range handles. The range hit tests
-	// are X-only, and mark ranges commonly start/end exactly at the playback bounds (and the selection
-	// range can be set from a mark range), so testing ranges first would make those mark range edges
-	// and marks permanently un-draggable. Only the scrub handle keeps priority. The base time slider
-	// orders its drag resolution the same way.
+	// The middle button never starts a range handle drag, so the handles do not take its press and the
+	// marks below resolve it instead. Move events carry no effecting button, so the pressed set covers a
+	// held middle drag.
+	const bool bMiddleButtonPress = InMouseInput.PointerEvent.GetEffectingButton() == EKeys::MiddleMouseButton
+		|| InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
+
+	const FFrameRate TickResolution = GetTickResolution();
+
+	// 3) Selection Range. Unless the middle button is down the handles keep their frame, so a mark or a
+	// mark range edge on that frame yields to them, including both edges of a mark range while Sync
+	// Selection Range To Mark Range is on. The base time slider orders its drag resolution the same way.
+	const TRange<double> SelectionRange = TimeSliderArgs.SelectionRange.Get() / TickResolution;
+	if (!bMiddleButtonPress && !bHitScrubber && !SelectionRange.IsEmpty())
+	{
+		if (HitTestRangeEnd(InMouseInput.RangeToScreen, SelectionRange, MousePixel))
+		{
+			Result.HitType = EResolvedMouseHit::SelectionEnd;
+			return Result;
+		}
+
+		if (HitTestRangeStart(InMouseInput.RangeToScreen, SelectionRange, MousePixel))
+		{
+			Result.HitType = EResolvedMouseHit::SelectionStart;
+			return Result;
+		}
+	}
+
+	// 4) Playback Range
+	const TRange<double> PlaybackRange = TimeSliderArgs.PlaybackRange.Get() / TickResolution;
+	if (!bMiddleButtonPress && !bHitScrubber && !TimeSliderArgs.IsPlaybackRangeLocked.Get())
+	{
+		if (HitTestRangeEnd(InMouseInput.RangeToScreen, PlaybackRange, MousePixel))
+		{
+			Result.HitType = EResolvedMouseHit::PlaybackEnd;
+			return Result;
+		}
+
+		if (HitTestRangeStart(InMouseInput.RangeToScreen, PlaybackRange, MousePixel))
+		{
+			Result.HitType = EResolvedMouseHit::PlaybackStart;
+			return Result;
+		}
+	}
+
+	// Resolved after the single mark lines and the mark range edges below, which are thin targets a wide
+	// mark range body would otherwise swallow. A mark range's own line or label is recorded here only
+	// when no body was hit, so it stays the last resort it has always been.
+	int32 MarkRangeBodyIndex = INDEX_NONE;
+	int32 MarkLineOrLabelIndex = INDEX_NONE;
+	bool bMarkLineOrLabelIsRange = false;
+
+	// 5) Marks and mark range edges. The keys, the scrub handle and the range handles above keep priority
+	// over these, and so does the active tool when it claims priority or blocks content. A tool that only
+	// has a hover hit is resolved after the marks, below.
 	if (!bHitScrubber && !TimeSliderArgs.AreMarkedFramesLocked.Get())
 	{
 		const float MarkedFrameLayerHeight = GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCountThisFrame());
@@ -1908,6 +1980,30 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 		const float TickLabelAreaStartY = FMath::Max(0.f, InMouseInput.Geometry.GetLocalSize().Y - MajorTickDrawSize);
 
 		const FMarkedFrameHitTestContext MarkedFrameContext(*this);
+
+		// A single mark draws on top of a range body and of a range's edges, so it wins the hover and the
+		// grab over both. Range hits (line or label) resolve as the body on hover so ranges still
+		// highlight. On mouse-down the body is only taken on a miss.
+		int32 HitTestMarkIndex = INDEX_NONE;
+		const bool bHitTestMarkHit = HitTestMark(InMouseInput.Geometry
+			, InMouseInput.RangeToScreen
+			, MousePixel
+			, bInFromTimeSlider
+			, MarkedFrameContext
+			, &HitTestMarkIndex
+			, nullptr
+			, bInFromTimeSlider ? TOptional<float>(InMouseInput.LocalPosition.Y) : TOptional<float>());
+
+		const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MarkedFrameContext.MarkedFrames;
+		const bool bHitSingleMark = bHitTestMarkHit
+			&& MarkedFrames.IsValidIndex(HitTestMarkIndex)
+			&& !MarkedFrames[HitTestMarkIndex].IsRange();
+		if (bHitSingleMark)
+		{
+			Result.MarkIndex = HitTestMarkIndex;
+			Result.HitType = EResolvedMouseHit::Mark;
+			return Result;
+		}
 
 		const bool bCanHitMarkedFrameRangeEdges = bInFromTimeSlider
 			&& (InMouseInput.LocalPosition.Y <= MarkedFrameLayerHeight || InMouseInput.LocalPosition.Y >= TickLabelAreaStartY);
@@ -1923,81 +2019,43 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 			}
 		}
 
-		// A single mark draws on top of a range body and wins the hover and the grab.
-		// Range hits (line or label) resolve as the body on hover so ranges still highlight.
-		// On mouse-down the body is only taken on a miss.
-		int32 HitTestMarkIndex = INDEX_NONE;
-		const bool bHitTestMarkHit = HitTestMark(InMouseInput.Geometry
-			, InMouseInput.RangeToScreen
-			, MousePixel
-			, bInFromTimeSlider
-			, MarkedFrameContext
-			, &HitTestMarkIndex
-			, nullptr
-			, bInFromTimeSlider ? TOptional<float>(InMouseInput.LocalPosition.Y) : TOptional<float>());
-
-		const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MarkedFrameContext.MarkedFrames;
-		if (bHitTestMarkHit && MarkedFrames.IsValidIndex(HitTestMarkIndex)
-			&& (bUseMouseDownPosition || !MarkedFrames[HitTestMarkIndex].IsRange()))
+		// A mouse-down on a range's own line or label grabs the range whole, before its body
+		if (bHitTestMarkHit && bUseMouseDownPosition && MarkedFrames.IsValidIndex(HitTestMarkIndex))
 		{
 			Result.MarkIndex = HitTestMarkIndex;
 			Result.HitType = EResolvedMouseHit::Mark;
 			return Result;
 		}
 
-		if (bInFromTimeSlider
-			&& HitTestMarkedFrameRange(InMouseInput.Geometry, InMouseInput.RangeToScreen, InMouseInput.LocalPosition, MarkedFrameContext, &Result.MarkIndex))
+		if (bInFromTimeSlider)
 		{
-			Result.HitType = EResolvedMouseHit::Mark;
-			Result.bIsRangeBody = true;
-			return Result;
+			HitTestMarkedFrameRange(InMouseInput.Geometry, InMouseInput.RangeToScreen, InMouseInput.LocalPosition, MarkedFrameContext, &MarkRangeBodyIndex);
 		}
 
-		if (bHitTestMarkHit)
+		if (MarkRangeBodyIndex == INDEX_NONE && bHitTestMarkHit)
 		{
-			// A range's line or label with no body under the cursor. Carry the range flag so the
-			// hover gate treats the hit like the body it belongs to instead of a single-frame mark.
-			Result.MarkIndex = HitTestMarkIndex;
-			Result.HitType = EResolvedMouseHit::Mark;
-			Result.bIsRangeBody = MarkedFrames.IsValidIndex(HitTestMarkIndex) && MarkedFrames[HitTestMarkIndex].IsRange();
-			return Result;
+			MarkLineOrLabelIndex = HitTestMarkIndex;
+			bMarkLineOrLabelIsRange = MarkedFrames.IsValidIndex(HitTestMarkIndex) && MarkedFrames[HitTestMarkIndex].IsRange();
 		}
 	}
 
-	const FFrameRate TickResolution = GetTickResolution();
-
-	// 4) Selection Range
-	const TRange<double> SelectionRange = TimeSliderArgs.SelectionRange.Get() / TickResolution;
-	if (!bHitScrubber && !SelectionRange.IsEmpty())
+	// 6) Mark range bodies, and a mark range's own line or label when the cursor is off its body
+	if (MarkRangeBodyIndex != INDEX_NONE)
 	{
-		if (HitTestRangeEnd(InMouseInput.RangeToScreen, SelectionRange, MousePixel))
-		{
-			Result.HitType = EResolvedMouseHit::SelectionEnd;
-			return Result;
-		}
-
-		if (HitTestRangeStart(InMouseInput.RangeToScreen, SelectionRange, MousePixel))
-		{
-			Result.HitType = EResolvedMouseHit::SelectionStart;
-			return Result;
-		}
+		Result.MarkIndex = MarkRangeBodyIndex;
+		Result.HitType = EResolvedMouseHit::Mark;
+		Result.bIsRangeBody = true;
+		return Result;
 	}
 
-	// 5) Playback Range
-	const TRange<double> PlaybackRange = TimeSliderArgs.PlaybackRange.Get() / TickResolution;
-	if (!bHitScrubber && !TimeSliderArgs.IsPlaybackRangeLocked.Get())
+	if (MarkLineOrLabelIndex != INDEX_NONE)
 	{
-		if (HitTestRangeEnd(InMouseInput.RangeToScreen, PlaybackRange, MousePixel))
-		{
-			Result.HitType = EResolvedMouseHit::PlaybackEnd;
-			return Result;
-		}
-
-		if (HitTestRangeStart(InMouseInput.RangeToScreen, PlaybackRange, MousePixel))
-		{
-			Result.HitType = EResolvedMouseHit::PlaybackStart;
-			return Result;
-		}
+		// Carry the range flag so the hover gate treats the hit like the body it belongs to instead of a
+		// single-frame mark
+		Result.MarkIndex = MarkLineOrLabelIndex;
+		Result.HitType = EResolvedMouseHit::Mark;
+		Result.bIsRangeBody = bMarkLineOrLabelIsRange;
+		return Result;
 	}
 
 	if (ActiveTool.IsValid() && ActiveTool->HasHoverHit())

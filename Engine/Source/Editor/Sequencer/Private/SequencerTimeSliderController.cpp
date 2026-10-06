@@ -678,6 +678,17 @@ int32 FSequencerTimeSliderController::DrawMarkedFrames(const FGeometry& InGeomet
 			{
 				return InA.RowIndex < InB.RowIndex;
 			}
+			// Global marks draw below local ones, and within each source mark ranges draw below single
+			// marks, so a mark range that starts on a single mark's frame does not cover it. The hover
+			// key above still wins, a hovered mark range draws over an unhovered single mark. In the row
+			// display modes the rows already order them, this is what carries it in Stack and in a band
+			// too short for its rows.
+			const int32 DrawOrderKeyA = (InA.bIsGlobal ? 0 : 2) + (InA.MarkedFrame->IsRange() ? 0 : 1);
+			const int32 DrawOrderKeyB = (InB.bIsGlobal ? 0 : 2) + (InB.MarkedFrame->IsRange() ? 0 : 1);
+			if (DrawOrderKeyA != DrawOrderKeyB)
+			{
+				return DrawOrderKeyA < DrawOrderKeyB;
+			}
 			if (InA.DrawPriority != InB.DrawPriority)
 			{
 				return InA.DrawPriority < InB.DrawPriority;
@@ -1689,10 +1700,11 @@ FReply FSequencerTimeSliderController::OnTimeSliderMouseButtonDown(SWidget& Owne
 FReply FSequencerTimeSliderController::OnMouseButtonDownImpl(SWidget& WidgetOwner, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, const bool bInFromTimeSlider)
 {
 	// Hover only updates on mouse moves, so a wheel zoom without a move can leave it pointing at a
-	// mark no longer under the cursor. Refresh it so ResetMouseDown snapshots current hits.
+	// mark no longer under the cursor. Refresh it so ResetMouseDown snapshots current hits. The middle
+	// button never starts a range handle drag, so its hover keeps the mark under a handle.
 	if (bInFromTimeSlider)
 	{
-		UpdateMarkedFrameHover(InGeometry, InPointerEvent);
+		UpdateMarkedFrameHover(InGeometry, InPointerEvent, /*bInIgnoreRangeHandles=*/InPointerEvent.GetEffectingButton() == EKeys::MiddleMouseButton);
 	}
 
 	ResetMouseDown(InGeometry, InPointerEvent);
@@ -1752,8 +1764,12 @@ FReply FSequencerTimeSliderController::OnMouseButtonDownImpl(SWidget& WidgetOwne
 			&& HitTestMarkedFrameRangeEitherEdge(InGeometry, RangeToScreen, MarkedFrameLocalPosition.X, MarkedFrameContext, &HitMarkedFrameRangeIndex, nullptr, /*bInIncludeTimelineArea=*/true, MarkHitPixelY);
 
 		// Track area moves never fill the hover state the click snapshots copy, so a track area press
-		// stores its own line hits for the release's click handling
-		if (!bInFromTimeSlider)
+		// stores its own line hits for the release's click handling. A press the range handles will take
+		// records nothing, so the release cannot click a mark the drag would not have grabbed. The middle
+		// button never starts a handle drag, so it still records its mark.
+		const bool bHandlesTakeThePress = EffectingButton != EKeys::MiddleMouseButton
+			&& HitTestRangeHandles(RangeToScreen, MarkedFrameLocalPosition.X);
+		if (!bInFromTimeSlider && !bHandlesTakeThePress)
 		{
 			MouseDownHoverMarkIndex = HitMarkIndex;
 			MouseDownHoverMarkedFrameRangeIndex = HitMarkedFrameRangeIndex;
@@ -2127,7 +2143,7 @@ FReply FSequencerTimeSliderController::OnMouseMoveImpl(SWidget& WidgetOwner
 	return FReply::Handled();
 }
 
-void FSequencerTimeSliderController::UpdateMarkedFrameHover(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+void FSequencerTimeSliderController::UpdateMarkedFrameHover(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, const bool bInIgnoreRangeHandles)
 {
 	HoverMarkIndex = INDEX_NONE;
 	HoverMarkedFrameRangeIndex = INDEX_NONE;
@@ -2140,23 +2156,37 @@ void FSequencerTimeSliderController::UpdateMarkedFrameHover(const FGeometry& InG
 	const TRange<double> LocalViewRange = GetViewRange();
 	const FScrubRangeToScreen MarkedFrameRangeToScreen(LocalViewRange, InGeometry.Size);
 	const FVector2D MarkedFrameLocalMousePosition = InGeometry.AbsoluteToLocal(InPointerEvent.GetScreenSpacePosition());
-	const FMarkedFrameHitTestContext MarkedFrameContext(*this);
-	if (!HitTestMarkedFrameRangeEitherEdge(InGeometry, MarkedFrameRangeToScreen, MarkedFrameLocalMousePosition.X, MarkedFrameContext, &HoverMarkedFrameRangeIndex, nullptr, /*bInIncludeTimelineArea=*/true, MarkedFrameLocalMousePosition.Y))
+
+	// The selection and playback range handles take the drag at their frame, so nothing marked hovers
+	// there either, otherwise the highlight would promise a mark drag the press does not start. A middle
+	// press is the exception, the handles never take it, so its hover and click snapshot keep the mark.
+	if (!bInIgnoreRangeHandles && HitTestRangeHandles(MarkedFrameRangeToScreen, MarkedFrameLocalMousePosition.X))
 	{
-		// A single mark draws on top of a range body and wins the hover and the click.
-		// Range hits (line or label) resolve as the body below.
-		const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MarkedFrameContext.MarkedFrames;
-		int32 HitMarkIndex = INDEX_NONE;
-		const bool bHitMark = HitTestMark(InGeometry, MarkedFrameRangeToScreen, MarkedFrameLocalMousePosition.X, /*bInTestLabelBox=*/true, MarkedFrameContext, &HitMarkIndex, nullptr, MarkedFrameLocalMousePosition.Y);
-		if (bHitMark && !MarkedFrames[HitMarkIndex].IsRange())
-		{
-			HoverMarkIndex = HitMarkIndex;
-		}
-		else if (!HitTestMarkedFrameRange(InGeometry, MarkedFrameRangeToScreen, MarkedFrameLocalMousePosition, MarkedFrameContext, &HoverMarkedFrameRangeIndex) && bHitMark)
-		{
-			// A range's line or label with no body under the cursor
-			HoverMarkIndex = HitMarkIndex;
-		}
+		return;
+	}
+
+	const FMarkedFrameHitTestContext MarkedFrameContext(*this);
+
+	// A single mark draws on top of a range body and of a range's edges, so it wins the hover and the
+	// click over both. Range hits (line or label) resolve as the body below.
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MarkedFrameContext.MarkedFrames;
+	int32 HitMarkIndex = INDEX_NONE;
+	const bool bHitMark = HitTestMark(InGeometry, MarkedFrameRangeToScreen, MarkedFrameLocalMousePosition.X, /*bInTestLabelBox=*/true, MarkedFrameContext, &HitMarkIndex, nullptr, MarkedFrameLocalMousePosition.Y);
+	if (bHitMark && !MarkedFrames[HitMarkIndex].IsRange())
+	{
+		HoverMarkIndex = HitMarkIndex;
+		return;
+	}
+
+	if (HitTestMarkedFrameRangeEitherEdge(InGeometry, MarkedFrameRangeToScreen, MarkedFrameLocalMousePosition.X, MarkedFrameContext, &HoverMarkedFrameRangeIndex, nullptr, /*bInIncludeTimelineArea=*/true, MarkedFrameLocalMousePosition.Y))
+	{
+		return;
+	}
+
+	if (!HitTestMarkedFrameRange(InGeometry, MarkedFrameRangeToScreen, MarkedFrameLocalMousePosition, MarkedFrameContext, &HoverMarkedFrameRangeIndex) && bHitMark)
+	{
+		// A range's line or label with no body under the cursor
+		HoverMarkIndex = HitMarkIndex;
 	}
 }
 
@@ -2206,80 +2236,29 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 		int32 HitMarkIndex = INDEX_NONE;
 		const FMarkedFrameHitTestContext MarkedFrameContext(*this);
 
-		// Marks are deliberately tested before the selection/playback range handles. Mark ranges commonly
-		// start/end exactly at the playback bounds, so testing the range handles first would make those mark
-		// range edges permanently un-draggable. See the full rationale on
-		// FToolableTimeSliderController::ResolveDragTarget, which orders its drag resolution the same way.
-		bool bIsStartEdge = false;
-		if (bCanStartMarkedFrameDrag
-			&& HitTestMarkedFrameRangeEitherEdge(InGeometry, InRangeToScreen, MarkedFrameMouseDownLocalPosition.X, MarkedFrameContext, &HitMarkIndex, &bIsStartEdge, /*bInIncludeTimelineArea=*/true, MarkHitPixelY))
-		{
-			MouseDragType = bIsStartEdge ? DRAG_MARK_START : DRAG_MARK_END;
-			DragMarkedFrameIndex = HitMarkIndex;
-			const FMovieSceneMarkedFrame& HitMarkedFrame = MarkedFrameContext.MarkedFrames[HitMarkIndex];
-			DragMarkedFrameBounds = TRange<FFrameNumber>(HitMarkedFrame.GetStartFrame(), HitMarkedFrame.GetEndFrame());
-
-			HandleDragMark_NoDragType(HitMarkIndex, /*bInForDragStart=*/true);
-
-			TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
-		}
-		else if (bCanStartMarkedFrameDrag
+		// Among the mark targets a single mark draws on top of a range body and of a range's edges, so it
+		// wins the grab over both. Range hits (line or label) resolve after the edges, before the body.
+		int32 HitTestMarkIndex = INDEX_NONE;
+		const bool bHitTestMarkHit = bCanStartMarkedFrameDrag
 			&& HitTestMark(InGeometry
 				, InRangeToScreen
 				, MarkedFrameMouseDownLocalPosition.X
 				, /*bInTestLabelBox=*/bInFromTimeSlider
 				, MarkedFrameContext
-				, &HitMarkIndex
+				, &HitTestMarkIndex
 				, nullptr
-				, MarkHitPixelY))
-		{
-			MouseDragType = DRAG_MARK;
-			DragMarkedFrameIndex = HitMarkIndex;
-			bDragMarkMovesRangeContents = false;
+				, MarkHitPixelY);
+		const bool bHitSingleMark = bHitTestMarkHit && !MarkedFrameContext.MarkedFrames[HitTestMarkIndex].IsRange();
 
-			ResetPendingMarkDrag();
+		bool bIsStartEdge = false;
 
-			HandleDragMark_NoDragType(HitMarkIndex, /*bInForDragStart=*/true);
-
-			// Alt (with no other modifier) also drags every mark that starts on the same frame.
-			// Runs after the selection handling above so its pre-select cannot make that grab read as
-			// a grab of an already selected mark.
-			if (InPointerEvent.IsAltDown() && !InPointerEvent.IsControlDown() && !InPointerEvent.IsShiftDown())
-			{
-				SelectMarksAtSameStartFrame(HitMarkIndex);
-			}
-
-			CaptureDragMarkedFrameStartFrames();
-
-			TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
-		}
-		// Drag anywhere on a mark range body moves it. This must precede DRAG_SETTING_RANGE so the mark
-		// range drag wins over the Control-drag view-range marquee.
-		else if (bCanStartMarkedFrameRangeDrag
-			&& HitTestMarkedFrameRange(InGeometry, InRangeToScreen, MarkedFrameMouseDownLocalPosition, MarkedFrameContext, &HitMarkIndex))
-		{
-			MouseDragType = DRAG_MARK;
-			DragMarkedFrameIndex = HitMarkIndex;
-
-			ResetPendingMarkDrag();
-
-			HandleDragMark_NoDragType(HitMarkIndex, /*bInForDragStart=*/true);
-
-			bDragMarkMovesRangeContents = InPointerEvent.IsShiftDown();
-
-			CaptureDragMarkedFrameStartFrames();
-
-			TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
-
-			// Shift also carries the range's contents. Capture the keys and sections inside the range so
-			// HandleDragMark moves them along with the mark, matching the toolable timeline.
-			if (bDragMarkMovesRangeContents)
-			{
-				CaptureMarkRangeContents(HitMarkIndex);
-			}
-		}
+		// The selection and playback range handles keep their frame on a left press, as they did before
+		// mark ranges existed, so a mark or a mark range edge there yields to the handle. With Sync Selection
+		// Range To Mark Range on, the selection range matches the mark range, so neither of its edges can
+		// be resized from the band until that option is off. See
+		// FToolableTimeSliderController::ResolveDragTarget, which orders its drag resolution the same way.
 		// Disable selection range test if it's empty so that the playback range scrubbing gets priority
-		else if (bCanStartDrag
+		if (bCanStartDrag
 			&& !SelectionRange.IsEmpty()
 			&& HitTestRangeEnd(InRangeToScreen, SelectionRange, MouseDownPixel))
 		{
@@ -2310,6 +2289,66 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 			// playback range start scrubber
 			MouseDragType = DRAG_PLAYBACK_START;
 			TimeSliderArgs.OnPlaybackRangeBeginDrag.ExecuteIfBound();
+		}
+		else if (!bHitSingleMark
+			&& bCanStartMarkedFrameDrag
+			&& HitTestMarkedFrameRangeEitherEdge(InGeometry, InRangeToScreen, MarkedFrameMouseDownLocalPosition.X, MarkedFrameContext, &HitMarkIndex, &bIsStartEdge, /*bInIncludeTimelineArea=*/true, MarkHitPixelY))
+		{
+			MouseDragType = bIsStartEdge ? DRAG_MARK_START : DRAG_MARK_END;
+			DragMarkedFrameIndex = HitMarkIndex;
+			const FMovieSceneMarkedFrame& HitMarkedFrame = MarkedFrameContext.MarkedFrames[HitMarkIndex];
+			DragMarkedFrameBounds = TRange<FFrameNumber>(HitMarkedFrame.GetStartFrame(), HitMarkedFrame.GetEndFrame());
+
+			HandleDragMark_NoDragType(HitMarkIndex, /*bInForDragStart=*/true);
+
+			TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
+		}
+		else if (bHitTestMarkHit)
+		{
+			MouseDragType = DRAG_MARK;
+			DragMarkedFrameIndex = HitTestMarkIndex;
+			bDragMarkMovesRangeContents = false;
+
+			ResetPendingMarkDrag();
+
+			HandleDragMark_NoDragType(HitTestMarkIndex, /*bInForDragStart=*/true);
+
+			// Alt (with no other modifier) also drags every mark that starts on the same frame.
+			// Runs after the selection handling above so its pre-select cannot make that grab read as
+			// a grab of an already selected mark.
+			if (InPointerEvent.IsAltDown() && !InPointerEvent.IsControlDown() && !InPointerEvent.IsShiftDown())
+			{
+				SelectMarksAtSameStartFrame(HitTestMarkIndex);
+			}
+
+			CaptureDragMarkedFrameStartFrames();
+
+			TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
+		}
+		// Drag anywhere on a mark range body moves it. This must precede DRAG_SETTING_RANGE so the mark
+		// range drag wins over the Control-drag view-range marquee.
+		else if (bCanStartMarkedFrameRangeDrag
+			&& HitTestMarkedFrameRange(InGeometry, InRangeToScreen, MarkedFrameMouseDownLocalPosition, MarkedFrameContext, &HitMarkIndex))
+		{
+			MouseDragType = DRAG_MARK;
+			DragMarkedFrameIndex = HitMarkIndex;
+
+			ResetPendingMarkDrag();
+
+			HandleDragMark_NoDragType(HitMarkIndex, /*bInForDragStart=*/true);
+
+			bDragMarkMovesRangeContents = InPointerEvent.IsShiftDown();
+
+			CaptureDragMarkedFrameStartFrames();
+
+			TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
+
+			// Shift also carries the range's contents. Capture the keys and sections inside the range so
+			// HandleDragMark moves them along with the mark, matching the toolable timeline.
+			if (bDragMarkMovesRangeContents)
+			{
+				CaptureMarkRangeContents(HitMarkIndex);
+			}
 		}
 		else if (FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Control) && bHandleMiddleMouseButton == false)
 		{
@@ -2621,12 +2660,21 @@ FCursorReply FSequencerTimeSliderController::OnCursorQuery( const SWidget& Owner
 	{
 		const FMarkedFrameHitTestContext MarkedFrameContext(*this);
 
+		// A single mark draws on top of a range body and of a range's edges, so it keeps its move cursor
+		// over both. Range hits (line or label) resolve after the edges, as the body does.
+		int32 HitMarkIndex = INDEX_NONE;
+		const bool bHitMark = HitTestMark(MyGeometry, RangeToScreen, LocalMousePosition.X, /*bInTestLabelBox=*/true, MarkedFrameContext, &HitMarkIndex, nullptr, LocalMousePosition.Y);
+		if (bHitMark && !MarkedFrameContext.MarkedFrames[HitMarkIndex].IsRange())
+		{
+			return FCursorReply::Cursor(EMouseCursor::CardinalCross);
+		}
+
 		if (HitTestMarkedFrameRangeEitherEdge(MyGeometry, RangeToScreen, LocalMousePosition.X, MarkedFrameContext, nullptr, nullptr, /*bInIncludeTimelineArea=*/true, LocalMousePosition.Y))
 		{
 			return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
 		}
 
-		if (HitTestMark(MyGeometry, RangeToScreen, LocalMousePosition.X, /*bInTestLabelBox=*/true, MarkedFrameContext, nullptr, nullptr, LocalMousePosition.Y))
+		if (bHitMark)
 		{
 			return FCursorReply::Cursor(EMouseCursor::CardinalCross);
 		}
@@ -3472,6 +3520,34 @@ bool FSequencerTimeSliderController::HitTestRangeEnd(const FScrubRangeToScreen& 
 		HitPixel <= RangeEndPixel + MouseTolerance + DragToleranceSlateUnits;
 }
 
+bool FSequencerTimeSliderController::HitTestRangeHandles(const FScrubRangeToScreen& InRangeToScreen, const float InHitPixel) const
+{
+	if (GetHitTestScrubPixelMetrics(InRangeToScreen).HandleRangePx.Contains(InHitPixel))
+	{
+		return false;
+	}
+
+	const FFrameRate TickResolution = GetTickResolution();
+
+	const TRange<double> SelectionRange = TimeSliderArgs.SelectionRange.Get() / TickResolution;
+	if (!SelectionRange.IsEmpty()
+		&& (HitTestRangeEnd(InRangeToScreen, SelectionRange, InHitPixel)
+			|| HitTestRangeStart(InRangeToScreen, SelectionRange, InHitPixel)))
+	{
+		return true;
+	}
+
+	if (TimeSliderArgs.IsPlaybackRangeLocked.Get())
+	{
+		return false;
+	}
+
+	const TRange<double> PlaybackRange = TimeSliderArgs.PlaybackRange.Get() / TickResolution;
+
+	return HitTestRangeEnd(InRangeToScreen, PlaybackRange, InHitPixel)
+		|| HitTestRangeStart(InRangeToScreen, PlaybackRange, InHitPixel);
+}
+
 FSequencerTimeSliderController::FMarkedFrameHitTestContext::FMarkedFrameHitTestContext(const FSequencerTimeSliderController& InController)
 {
 	// Every hit test rejects hidden marks and empty mark arrays before reading them, so skip
@@ -3508,25 +3584,44 @@ const UE::Sequencer::FScopedMarkedFrameLayout& FSequencerTimeSliderController::F
 
 namespace UE::Sequencer::Private
 {
-	/**
-	 * Accumulates loop hits so overlapping marks and mark ranges resolve to the selected one, keeping
-	 * hit tests in agreement with the draw order (see DrawPriority in DrawMarkedFrames)
-	 */
-	struct FSelectedWinsMarkHit
+
+/**
+ * Accumulates loop hits so overlapping marks and mark ranges resolve to the single mark, then to the
+ * selected one, keeping hit tests in agreement with the draw order (see the DrawItems sort in
+ * DrawMarkedFrames)
+ */
+struct FTopMostMarkHit
+{
+	void Accumulate(const int32 InMarkIndex, const bool bInIsSelected, const bool bInIsRange)
 	{
-		void Accumulate(const int32 InMarkIndex, const bool bInIsSelected)
+		// Mark ranges draw before single marks, so a single mark is on top in every display mode except
+		// while the mark range itself is hovered, and a hit on one beats a coincident mark range whatever
+		// either one's selection state.
+		if (HitIndex != INDEX_NONE && bInIsRange != bHitIsRange)
 		{
-			if (bInIsSelected || !bHitIsSelected)
+			if (!bInIsRange)
 			{
 				HitIndex = InMarkIndex;
 				bHitIsSelected = bInIsSelected;
+				bHitIsRange = false;
 			}
+			return;
 		}
 
-		int32 HitIndex = INDEX_NONE;
-		bool bHitIsSelected = false;
-	};
-}
+		if (bInIsSelected || !bHitIsSelected)
+		{
+			HitIndex = InMarkIndex;
+			bHitIsSelected = bInIsSelected;
+			bHitIsRange = bInIsRange;
+		}
+	}
+
+	int32 HitIndex = INDEX_NONE;
+	bool bHitIsSelected = false;
+	bool bHitIsRange = false;
+};
+
+} // namespace UE::Sequencer::Private
 
 bool FSequencerTimeSliderController::SetupMarkedFrameRangeHitTest(const FGeometry& InGeometry
 	, const FMarkedFrameHitTestContext& InContext
@@ -3587,7 +3682,7 @@ bool FSequencerTimeSliderController::HitTestMark(const FGeometry& InGeometry
 	const FFrameRate TickResolution = GetTickResolution();
 	const UE::Sequencer::FMarkedFrameSelection& MarkedFrameSelection = Sequencer->GetSelection().MarkedFrames;
 
-	UE::Sequencer::Private::FSelectedWinsMarkHit Hit;
+	UE::Sequencer::Private::FTopMostMarkHit Hit;
 
 	for (int32 MarkIndex = 0; MarkIndex < MarkedFrames.Num(); ++MarkIndex)
 	{
@@ -3630,7 +3725,7 @@ bool FSequencerTimeSliderController::HitTestMark(const FGeometry& InGeometry
 
 		if (bHit)
 		{
-			Hit.Accumulate(MarkIndex, MarkedFrameSelection.IsSelected(MarkIndex));
+			Hit.Accumulate(MarkIndex, MarkedFrameSelection.IsSelected(MarkIndex), MarkedFrames[MarkIndex].IsRange());
 		}
 	}
 
@@ -3678,7 +3773,7 @@ bool FSequencerTimeSliderController::HitTestMarkedFrameRange(const FGeometry& In
 	const FFrameRate TickResolution = GetTickResolution();
 	const UE::Sequencer::FMarkedFrameSelection& MarkedFrameSelection = Sequencer->GetSelection().MarkedFrames;
 
-	UE::Sequencer::Private::FSelectedWinsMarkHit Hit;
+	UE::Sequencer::Private::FTopMostMarkHit Hit;
 
 	for (int32 MarkedFrameIndex = 0; MarkedFrameIndex < MarkedFrames.Num(); ++MarkedFrameIndex)
 	{
@@ -3706,7 +3801,7 @@ bool FSequencerTimeSliderController::HitTestMarkedFrameRange(const FGeometry& In
 		const float EndPixel = InRangeToScreen.InputToLocalX(EndFrame / TickResolution);
 		if (InLocalMousePosition.X >= StartPixel && InLocalMousePosition.X <= EndPixel)
 		{
-			Hit.Accumulate(MarkedFrameIndex, MarkedFrameSelection.IsSelected(MarkedFrameIndex));
+			Hit.Accumulate(MarkedFrameIndex, MarkedFrameSelection.IsSelected(MarkedFrameIndex), MarkedFrame.IsRange());
 		}
 	}
 
@@ -3756,7 +3851,7 @@ bool FSequencerTimeSliderController::HitTestMarkedFrameRangeEdge(const FGeometry
 	const FFrameRate TickResolution = GetTickResolution();
 	const UE::Sequencer::FMarkedFrameSelection& MarkedFrameSelection = Sequencer->GetSelection().MarkedFrames;
 
-	UE::Sequencer::Private::FSelectedWinsMarkHit Hit;
+	UE::Sequencer::Private::FTopMostMarkHit Hit;
 
 	for (int32 MarkedFrameIndex = 0; MarkedFrameIndex < MarkedFrames.Num(); ++MarkedFrameIndex)
 	{
@@ -3795,7 +3890,7 @@ bool FSequencerTimeSliderController::HitTestMarkedFrameRangeEdge(const FGeometry
 		if (InHitPixel >= EdgePixel - MouseTolerance - BrushSizeInSlateUnits - DragToleranceSlateUnits
 			&& InHitPixel <= EdgePixel + MouseTolerance + BrushSizeInSlateUnits + DragToleranceSlateUnits)
 		{
-			Hit.Accumulate(MarkedFrameIndex, MarkedFrameSelection.IsSelected(MarkedFrameIndex));
+			Hit.Accumulate(MarkedFrameIndex, MarkedFrameSelection.IsSelected(MarkedFrameIndex), MarkedFrame.IsRange());
 		}
 	}
 

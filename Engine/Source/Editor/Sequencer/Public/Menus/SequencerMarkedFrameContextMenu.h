@@ -60,7 +60,10 @@ public:
 		bool bFromTimeSlider = true;
 	};
 
-	static void AddMarkedFrameRangesSection(UToolMenu* const InMenu, const FArgs& InArgs);
+	/** Pass false when the caller already selected a single mark for this click, so the mark range under
+	 * the mouse fills the Edit entry without replacing that selection */
+	static void AddMarkedFrameRangesSection(UToolMenu* const InMenu, const FArgs& InArgs
+		, const bool bInSelectMarkRangeUnderMouse);
 	static void AddMarkedFrameDisplayModeSection(UToolMenu* const InMenu);
 
 	static void AddLockAllMarkedFramesEntry(FToolMenuSection& InSection
