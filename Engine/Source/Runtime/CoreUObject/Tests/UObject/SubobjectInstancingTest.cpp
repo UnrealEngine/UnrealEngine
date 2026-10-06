@@ -3113,6 +3113,13 @@ namespace SubobjectInstancingTest::Private
 
 	void RunSubobjectInstancingTests_Validation(UClass* InstancingTestClass)
 	{
+		// Note: Low level test runners do not configure UPS at boot time, and validation tests that rely on duplicating referenced
+		// object values depend on it, or the tests will assert at runtime. For now, just bypass validation testing on those targets.
+		if (!CanUseUnversionedPropertySerialization(nullptr))
+		{
+			return;
+		}
+
 		// Set console variables required for testing (in case they are switched off by default via config).
 		static IConsoleVariable* CVar_EnableDiscardOfRebasedInstancedSubobjects = IConsoleManager::Get().FindConsoleVariable(TEXT("s.EnableDiscardOfRebasedInstancedSubobjects"));
 		REQUIRE(CVar_EnableDiscardOfRebasedInstancedSubobjects != nullptr);
