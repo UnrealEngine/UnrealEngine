@@ -50,6 +50,8 @@ Level.cpp: Level-related functions
 #include "Misc/ArchiveMD5.h"
 #if WITH_EDITOR
 #include "StaticMeshCompiler.h"
+#include "ProfilingDebugging/CookStats.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 #include "ActorDeferredScriptManager.h"
 #include "Editor/IEditorKismetUtilsProvider.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
@@ -1091,6 +1093,12 @@ void ULevel::AddLoadedActors(const TArray<AActor*>& ActorList, const FTransform*
 	// Rerun construction scripts
 	if (bAreComponentsCurrentlyRegistered)
 	{
+		// A script that reads a compiling static mesh gets a timing-dependent result. The level's component update defers
+		// such scripts, but a deferred script here would run after the cook's transformations, so a cook waits instead.
+		if (IsRunningCookCommandlet())
+		{
+			FinishStaticMeshCompilationForConstructionScripts(ActorsQueue);
+		}
 		for (AActor* Actor : ActorsQueue)
 		{
 			// RegisterAllComponents/RerunConstructionScripts can destroy child actors
@@ -2360,6 +2368,40 @@ bool ULevel::HasStaticMeshCompilationPending()
 	);
 
 	return bHasStaticMeshCompilationPending;
+}
+
+#if ENABLE_COOK_STATS
+namespace ConstructionScriptCookStats
+{
+	static double FinishStaticMeshCompilationTimeSec = 0.0;
+	static int32 FinishStaticMeshCompilationCalls = 0;
+	static FCookStatsManager::FAutoRegisterCallback RegisterCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
+	{
+		AddStat(TEXT("Level.ConstructionScripts"), FCookStatsManager::CreateKeyValueArray(
+			TEXT("FinishStaticMeshCompilationTimeSec"), FinishStaticMeshCompilationTimeSec,
+			TEXT("FinishStaticMeshCompilationCalls"), FinishStaticMeshCompilationCalls));
+	});
+}
+#endif
+
+void ULevel::FinishStaticMeshCompilationForConstructionScripts(TArrayView<AActor* const> InActors)
+{
+	if (FStaticMeshCompilingManager::Get().GetNumRemainingMeshes() == 0)
+	{
+		return;
+	}
+	for (const AActor* Actor : InActors)
+	{
+		if (IsValid(Actor) && Actor->HasNonTrivialUserConstructionScript())
+		{
+			// The wait blocks the cooker's game thread, so its cost is reported with the cook stats.
+			TRACE_CPUPROFILER_EVENT_SCOPE(ULevel::FinishStaticMeshCompilationForConstructionScripts);
+			COOK_STAT(FScopedDurationTimer Timer(ConstructionScriptCookStats::FinishStaticMeshCompilationTimeSec));
+			COOK_STAT(++ConstructionScriptCookStats::FinishStaticMeshCompilationCalls);
+			FStaticMeshCompilingManager::Get().FinishAllCompilation();
+			return;
+		}
+	}
 }
 
 bool ULevel::DeferRunningConstructionScripts(AActor* InActor)

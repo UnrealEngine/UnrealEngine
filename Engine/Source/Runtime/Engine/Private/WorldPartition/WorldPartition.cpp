@@ -2650,6 +2650,14 @@ void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 			{
 				return IsValid(InActor) && !InActor->IsChildActor();
 			});
+
+			// As in ULevel::AddLoadedActors, a cook waits for static mesh compilation so the scripts, and the transformers
+			// below that consume their result, read final geometry. Child actors are rerun through their parents, so the
+			// whole level decides whether a script is involved.
+			if (IsRunningCookCommandlet())
+			{
+				ULevel::FinishStaticMeshCompilationForConstructionScripts(ObjectPtrDecay(InLevel->Actors));
+			}
 		
 			TMap<UObject*, UObject*> CombinedReplacementMap;
 

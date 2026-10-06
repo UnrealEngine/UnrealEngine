@@ -1421,6 +1421,13 @@ public:
 	 * Returns true if the level contains static meshes that have not finished compiling yet.
 	 */
 	ENGINE_API bool HasStaticMeshCompilationPending();
+
+	/**
+	 * Blocks on all async static mesh compilation when rerunning the construction scripts of the given actors would run a
+	 * non-trivial script, so that the scripts read final geometry whether they look at their own meshes or query the world.
+	 * Meant for a cook, where the rerun's result is what gets saved; does nothing when no mesh is compiling.
+	 */
+	UE_INTERNAL static ENGINE_API void FinishStaticMeshCompilationForConstructionScripts(TArrayView<AActor* const> InActors);
 #endif
 
 	/** @todo document */
