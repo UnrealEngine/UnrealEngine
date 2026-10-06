@@ -650,6 +650,8 @@ namespace uba
 					if (fcopyfile(sourceFd, targetFd, 0, COPYFILE_ALL) == -1)
 						return m_logger.Error(TC("Failed to do fcopyfile from temporary %s to file %s (%s)"), realFileName, m_fileName, strerror(errno));
 					#else
+					if (sourceFd < 0)
+						return m_logger.Error(TC("Invalid temporary file handle for move of %s"), realFileName);
 					if (lseek(sourceFd, 0, SEEK_SET) == -1)
 						return m_logger.Error(TC("Failed to do lseek to beginning for sendfile (%s)"), strerror(errno));
 					u64 sourceSize = m_size; // m_size is what the file was created with, which streamed writers don't know up front

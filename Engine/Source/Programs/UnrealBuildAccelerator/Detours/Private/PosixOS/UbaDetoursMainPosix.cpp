@@ -195,12 +195,13 @@ static void __attribute__((constructor(102))) PreInitCtor()
 
 	const char* sessionPidStr = getenv("UBA_SESSION_PROCESS");
 	UBA_ASSERT(sessionPidStr);
-	g_sessionPid = atoi(sessionPidStr);
+	g_sessionPid = sessionPidStr ? atoi(sessionPidStr) : 0;
 	#if PLATFORM_LINUX
 	WatchSessionParent(g_sessionPid);
 	#endif
 
-	g_rulesIndex = strtoul(getenv("UBA_RULES"), nullptr, 10);
+	const char* rulesStr = getenv("UBA_RULES");
+	g_rulesIndex = rulesStr ? strtoul(rulesStr, nullptr, 10) : 0;
 	g_rules = GetApplicationRules()[g_rulesIndex].rules;
 	unsetenv("UBA_RULES");
 
@@ -210,7 +211,8 @@ static void __attribute__((constructor(102))) PreInitCtor()
 
 	const char* realCwd = getenv("UBA_CWD");
 	UBA_ASSERT(realCwd);
-	chdir(realCwd);
+	if (realCwd)
+		chdir(realCwd);
 	unsetenv("UBA_CWD");
 
 	g_stats.attach.time += GetTime() - startTime;

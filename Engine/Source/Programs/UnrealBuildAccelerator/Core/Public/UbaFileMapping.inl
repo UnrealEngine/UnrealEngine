@@ -1329,7 +1329,10 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 	if (u64 toRelease = targetCapacity - targetOffset - size)
 	{
 		//TimerScope ts(kernelStats.virtualFree);
+		#pragma warning(push)
+		#pragma warning(disable:28160 6333) // MEM_PRESERVE_PLACEHOLDER splits the placeholder, which takes a size
 		bool res = VirtualFree((u8*)targetAddress + targetOffset + size, toRelease, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
+		#pragma warning(pop)
 		//UBA_ASSERTF(res, TC("VirtualFree for placeholder failed releasing %llu at %llu (Capacity: %llu MappedSize: %llu) - %s (%s)"), toRelease, size, m_capacity, m_mappedSize, LastErrorToText().data, hint);
 		if (!res)
 			return nullptr;//false;
@@ -1397,8 +1400,11 @@ bool FileMapping_UnmapPlaceholder(void* memory, u64 capacity, u64 mappedSize, u6
 		if (mappedSize < capacity || subMappingsCount)
 		{
 			TimerScope ts(kernelStats.virtualFree);
+			#pragma warning(push)
+			#pragma warning(disable:28160 6333) // MEM_COALESCE_PLACEHOLDERS merges placeholders, which takes a size
 			if (!VirtualFree(memory, capacity, MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS))
 				UBA_ASSERTF(false, TC("VirtualFree failed (%u)"), GetLastError());
+			#pragma warning(pop)
 		}
 	}
 	if (!VirtualFree(memory, 0, MEM_RELEASE))

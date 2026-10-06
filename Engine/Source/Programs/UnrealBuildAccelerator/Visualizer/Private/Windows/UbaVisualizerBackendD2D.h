@@ -321,6 +321,8 @@ namespace uba
 
 				ID2D1Bitmap* textBitmap = nullptr;
 				lastSelectedBitmap->GetBitmap(&textBitmap);
+				if (!textBitmap)
+					return;
 				renderTarget.DrawBitmap(textBitmap, &destRect, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &sourceRect);
 				textBitmap->Release();
 			}

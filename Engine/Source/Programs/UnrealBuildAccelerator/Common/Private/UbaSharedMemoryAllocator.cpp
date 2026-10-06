@@ -330,7 +330,7 @@ namespace uba
 		u32 newCount = u32(slices.size());
 		bool extendedLastSlice = sliceCount && slices[sliceCount - 1].size != lastSliceSize;
 
-		out.WriteU32(newCount - sliceCount + extendedLastSlice);
+		out.WriteU32(newCount - sliceCount + u32(extendedLastSlice));
 		if (extendedLastSlice)
 		{
 			const Slice& slice = slices[sliceCount - 1];
@@ -760,12 +760,6 @@ namespace uba
 		u64 committed = 0;
 		for (auto& slice : h.slices)
 			committed += slice.size;
-
-		u32 protect = PAGE_READWRITE;
-		if (mapType == SharedMemoryMapType_ReadOnly)
-			protect = PAGE_READONLY;
-		else if (mapType == SharedMemoryMapType_CopyOnWrite)
-			protect = PAGE_WRITECOPY;
 
 		auto& kernelStats = KernelStats::GetCurrent();
 

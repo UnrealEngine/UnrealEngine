@@ -583,7 +583,7 @@ namespace uba
 		StringView fileName;
 		StringBuffer<> fixedFilePath;
 		StringKeyHasher hasher;
-		StringKey filePathKey = GetKeyAndFixedName2(fixedFilePath, hasher, filePath, &dirKey, &fileName);
+		GetKeyAndFixedName2(fixedFilePath, hasher, filePath, &dirKey, &fileName);
 		if (!WriteOverlayEntry(scope, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote, symlinkContent, outOffset, written))
 			return false;
 		if (IsDirectory(fileInfo.attributes))
@@ -880,6 +880,8 @@ namespace uba
 			reader.ReadVolumeSerial();
 			u64 oldFileIndex = reader.ReadFileIndex();(void)oldFileIndex;
 
+			u64 oldLastWriteTime = reader.ReadFileTime();
+			bool isUnchanged = lastWriteTime == oldLastWriteTime;
 			#if UBA_SUPPORT_SYMLINKS
 			// Old entry was a symlink: skip the matching-lastWriteTime
 			// fast-path (its semantics differ from regular files) and fall
@@ -887,13 +889,9 @@ namespace uba
 			// but AOSP/Horde edges hit this whenever a path the host-side
 			// dirtable previously cached as a symlink gets reported back
 			// as a regular file from an edge running on an AL2025 helper.
-			const bool oldWasSymlink = IsSymlink(oldAttr);
-			#else
-			constexpr bool oldWasSymlink = false;
+			isUnchanged = isUnchanged && !IsSymlink(oldAttr);
 			#endif
-
-			u64 oldLastWriteTime = reader.ReadFileTime();
-			if (!oldWasSymlink && lastWriteTime == oldLastWriteTime)
+			if (isUnchanged)
 			{
 #if !PLATFORM_WINDOWS
 				if (oldFileIndex == fileIndex)
@@ -1096,7 +1094,7 @@ namespace uba
 		bool hasParent = false;
 		if (dirlen)
 		{
-			StringView parentDirPath2 = dirPath.GetPath();
+			UBA_FOR_ASSERT(StringView parentDirPath2 = dirPath.GetPath();)
 
 
 			const tchar* rit = (tchar*)dirPath.data + dirlen - 2;
@@ -1842,7 +1840,7 @@ namespace uba
 
 						pathBuf.Resize(prefixLen);
 						pathBuf.Append(PathSeparator);
-						u32 nameStart = pathBuf.count;
+						[[maybe_unused]] u32 nameStart = pathBuf.count;
 						r.ReadString(pathBuf);
 						if (CaseInsensitiveFs)
 							for (u32 j = nameStart; j < pathBuf.count; ++j)
@@ -1931,7 +1929,7 @@ namespace uba
 					BinaryReader r = table->GetReader(readerOffset);
 					if (prePushLen == 0 || pathBuf.data[prePushLen - 1] != PathSeparator)
 						pathBuf.Append(PathSeparator);
-					u32 nameStart = pathBuf.count;
+					[[maybe_unused]] u32 nameStart = pathBuf.count;
 					r.ReadString(pathBuf);
 					if (CaseInsensitiveFs)
 						for (u32 j = nameStart; j < pathBuf.count; ++j)

@@ -352,7 +352,7 @@ int Shared_fstat(const char* funcName, int fd, struct stat* attr, const True_fst
 	// Diag: dirtable size > kernel size → mmap past EOF SIGBUS. DEBUG_LOG_DETOURED only (holding g_fileHandlesLock read-lock — ::open would upgrade and deadlock).
 	if (res == 0 && !g_runningRemote && !IsVfsEnabled() && !S_ISDIR(attr->st_mode))
 	{
-		struct stat truthAttr;
+		struct stat truthAttr = {};
 		if (trueFstat(fd, &truthAttr) == 0 && attr->st_size > truthAttr.st_size)
 		{
 			DEBUG_LOG_DETOURED(funcName, "(%i) UBA size %lld > kernel size %lld for %s — mmap past EOF will SIGBUS",
@@ -488,7 +488,7 @@ int Shared_access(const char* funcName, const char* pathname, int mode, bool str
 
 	FileAttributes attr;
 	bool followSymlink = true;
-	const char* realName = Shared_GetFileAttributes(attr, fixedPath, followSymlink, checkIfDir);
+	[[maybe_unused]] const char* realName = Shared_GetFileAttributes(attr, fixedPath, followSymlink, checkIfDir); // Only read by debug logs and UBA_DEBUG_VALIDATE
 
 	int res = attr.lastError == 0 ? 0 : -1;
 
@@ -566,7 +566,7 @@ UBA_EXPORT int UBA_WRAPPER(chdir)(const char* path)
 		uba::DevirtualizePath(devirt);
 		if (uba::IsUnderPassThroughRoot(StringView(devirt.data, devirt.count)))
 		{
-			long krc = ::syscall(SYS_chdir, g_virtualWorkingDir.data); // NS-virtual form (post-pivot kernel)
+			[[maybe_unused]] long krc = ::syscall(SYS_chdir, g_virtualWorkingDir.data); // NS-virtual form (post-pivot kernel)
 			DEBUG_LOG_TRUE("chdir", "(passthrough kernel) %s -> %ld", g_virtualWorkingDir.data, krc);
 		}
 	}
@@ -964,6 +964,9 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 		// lookups, etc.). Suppress detouring around the libc call so it sees a clean libc.
 		SuppressDetourScope sds;
 		char ourBuf[PATH_MAX];
+		#if defined(__clang_analyzer__) // Passes the caller's arguments through unchanged, like libc would get them
+		[[clang::suppress]]
+		#endif
 		auto res = TRUE_WRAPPER(realpath)(path, ourBuf);
 		if (!res)
 		{
@@ -1848,6 +1851,9 @@ UBA_EXPORT int UBA_WRAPPER(fclose)(FILE* stream)
 
 	if (!stream)
 	{
+		#if defined(__clang_analyzer__) // Passes the caller's arguments through unchanged, like libc would get them
+		[[clang::suppress]]
+		#endif
 		int res = TRUE_WRAPPER(fclose)(stream);
 		DEBUG_LOG_TRUE("fclose", "(null) -> %i (%s)", res, StrError(res, errno));
 		return res;
@@ -2767,7 +2773,7 @@ int Shared_link(const char* func, const char* oldpath, const char* newpath)
 	reader.ReadString(newFromPath);
 	reader.ReadString(newToPath);
 	u32 closeId = reader.ReadU32();
-	u32 lastError = reader.ReadU32();
+	reader.ReadU32(); // Last error
 	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 	RPC_MESSAGE_END;
 

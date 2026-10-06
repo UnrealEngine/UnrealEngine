@@ -179,14 +179,14 @@ namespace uba
 		auto& pth = *(pthread_t*)&m_handle;
 
 		pthread_attr_t tattr;
-		err = pthread_attr_init(&tattr);
+		pthread_attr_init(&tattr);
 
 		// Have no idea if this is needed but play safe for now (intel macs are becoming very uncommon)
 		#if PLATFORM_MAC && !defined(__arm__) && !defined(__arm64__)
 		stackSize = 4 * 1024 * 1024;
 		#endif
 
-		err = pthread_attr_setstacksize(&tattr, stackSize);
+		pthread_attr_setstacksize(&tattr, stackSize);
 
 		err = pthread_create(&pth, &tattr, [](void* p) -> void*
 			{
@@ -277,7 +277,7 @@ namespace uba
 			return false;
 		removeThread();
 		int* ptr = 0;
-		int res = pthread_join(*(pthread_t*)&m_handle, (void**)&ptr);
+		UBA_FOR_ASSERT(int res =) pthread_join(*(pthread_t*)&m_handle, (void**)&ptr);
 		UBA_ASSERT(res == 0);
 #endif
 
@@ -547,7 +547,7 @@ namespace uba
 			thread_suspend(thread);
 			auto g = MakeGuard([&] { thread_resume(thread); });
 
-			uint64_t pc = 0, fp = 0;
+			uint64_t fp = 0;
 
 			#if defined(__x86_64__)
 				x86_thread_state64_t state;
@@ -555,7 +555,6 @@ namespace uba
 				kr = thread_get_state(thread, x86_THREAD_STATE64, (thread_state_t)&state, &count);
 				if (kr != KERN_SUCCESS)
 					return false;
-				pc = state.__rip;
 				fp = state.__rbp;
 			#elif defined(__arm64__)
 				arm_thread_state64_t state;
@@ -563,7 +562,6 @@ namespace uba
 				kr = thread_get_state(thread, ARM_THREAD_STATE64, (thread_state_t)&state, &count);
 				if (kr != KERN_SUCCESS)
 					return false;
-				pc = state.__pc;
 				fp = state.__fp;
 			#else
 				#error "Unsupported architecture"

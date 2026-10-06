@@ -98,8 +98,9 @@ namespace uba
 		CHECK_TRUE(CreateTestFile(file, logger, directory, TCV("CaseSensitiveFinalPath.txt"), TCV("contents")));
 
 		const tchar* firstSlash = TStrchr(file.data + 3, PathSeparator);
+		CHECK_TRUE(firstSlash);
 		const tchar* secondSlash = TStrchr(firstSlash + 1, PathSeparator);
-		CHECK_TRUE(firstSlash && secondSlash);
+		CHECK_TRUE(secondSlash);
 
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		StringBuffer<> rootDirectory;

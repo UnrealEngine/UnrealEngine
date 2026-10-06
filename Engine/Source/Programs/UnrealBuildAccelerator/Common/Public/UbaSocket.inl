@@ -8,17 +8,20 @@ Socket SocketCreate(int family, int type, int protocol)
 {
 #if PLATFORM_WINDOWS
 	return FromPlatformSocket(WSASocketW(family, type, protocol, NULL, 0, WSA_FLAG_OVERLAPPED));
-#elif PLATFORM_LINUX
-	return FromPlatformSocket(::socket(family, type | SOCK_CLOEXEC, protocol));
 #else
-	return FromPlatformSocket(::socket(family, type, protocol));
+	#if PLATFORM_LINUX
+	int fd = ::socket(family, type | SOCK_CLOEXEC, protocol);
+	#else
+	int fd = ::socket(family, type, protocol);
+	#endif
+	return fd < 0 ? InvalidSocket : FromPlatformSocket(fd);
 #endif
 }
 
 int SocketConnect(Socket s, const sockaddr* addr, u32 addrSize, bool isBlocking)
 {
 	int res = ::connect(ToPlatformSocket(s), addr, addrSize);
-	if (isBlocking)
+	if (isBlocking || res == 0)
 		return res;
 #if PLATFORM_WINDOWS
 	if (WSAGetLastError() != WSAEWOULDBLOCK)

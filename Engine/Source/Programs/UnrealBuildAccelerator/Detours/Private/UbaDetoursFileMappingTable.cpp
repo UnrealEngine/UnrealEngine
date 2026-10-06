@@ -238,14 +238,13 @@ namespace uba
 		if (exists == DirectoryTable::Exists_Yes)
 			return true;
 
-		u32 dirNameLen = entryName.count;
-		if (const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator))
-			dirNameLen = u32(lastPathSeparator - entryName.data);
-		else
+		const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator);
+		if (!lastPathSeparator)
 		{
 			UBA_ASSERTF(false, TC("No path separator in entry %s (count=%u)"), entryName.count > 0 ? entryName.data : TC("(NULL)"), entryName.count);
 			return false;
 		}
+		u32 dirNameLen = u32(lastPathSeparator - entryName.data);
 
 		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
 		auto& dirTable = *g_directoryTable;

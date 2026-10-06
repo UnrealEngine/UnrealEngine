@@ -1978,7 +1978,8 @@ namespace uba
 				funcName, fd, fo->fileInfo->name ? fo->fileInfo->name : "<null>");
 		}
 
-		if (!fo->closeId)
+		UBA_ASSERTF(!fo->closeId || fo->fileInfo, "%s: fd=%i has a closeId but no fileInfo, Rpc_UpdateCloseHandle will be skipped", funcName, fd);
+		if (!fo->closeId || !fo->fileInfo)
 			return runClose();
 
 		// Snapshot the file metadata BEFORE closing the original fd so any

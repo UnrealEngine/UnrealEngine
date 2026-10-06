@@ -1078,6 +1078,7 @@ int wmain(int argc, wchar_t* argv[])
 			wchar_t buf[32];
 			if (ReadTestFile(buf, sizeof(buf), L"File.h") == -1)
 				return -1;
+			buf[sizeof(buf)/sizeof(buf[0]) - 1] = 0;
 			if (wcscmp(toExpect, buf) != 0)
 				return LogError(L"-readFileMap did not read what was expected (read %s, expected %s)", buf, toExpect);
 		}

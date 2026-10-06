@@ -166,7 +166,6 @@ errno_t Detoured__waccess_s(const wchar_t* path, int mode)
 	FixPath(fixedPath, path);
 
 	const wchar_t* originalPath = path;(void)originalPath;
-	path = fixedPath.data;
 
 	if (g_runningRemote && fixedPath.StartsWith(g_exeDir.data))
 	{

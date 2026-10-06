@@ -820,7 +820,7 @@ namespace uba
 		return m_OLEReferenceCount;
 	}
 
-	HRESULT VisualizerWin::DragEnter(IDataObject* pDataObj, ::DWORD grfKeyState, POINTL pt, ::DWORD* pdwEffect)
+	HRESULT VisualizerWin::DragEnter(__RPC__in_opt IDataObject* pDataObj, ::DWORD grfKeyState, POINTL pt, __RPC__inout ::DWORD* pdwEffect)
 	{
 		if (pDataObj == nullptr)
 			return E_FAIL;
@@ -830,7 +830,7 @@ namespace uba
 		return S_OK;
 	}
 
-	HRESULT VisualizerWin::DragOver(::DWORD grfKeyState, POINTL pt, ::DWORD* pdwEffect)
+	HRESULT VisualizerWin::DragOver(::DWORD grfKeyState, POINTL pt, __RPC__inout ::DWORD* pdwEffect)
 	{
 		if (pdwEffect == nullptr)
 			return E_POINTER;
@@ -843,7 +843,7 @@ namespace uba
 		return S_OK;
 	}
 
-	HRESULT VisualizerWin::Drop(IDataObject* pDataObj, ::DWORD grfKeyState, POINTL pt, ::DWORD* pdwEffect)
+	HRESULT VisualizerWin::Drop(__RPC__in_opt IDataObject* pDataObj, ::DWORD grfKeyState, POINTL pt, __RPC__inout ::DWORD* pdwEffect)
 	{
 		if (pDataObj == nullptr)
 			return E_FAIL;

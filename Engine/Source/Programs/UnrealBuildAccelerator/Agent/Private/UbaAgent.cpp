@@ -379,7 +379,7 @@ namespace uba
 		bool poll = true;
 		bool allowProxy = true;
 		bool proxyUseLocalStorage = false;
-		bool couldBeCloud = true;
+		[[maybe_unused]] bool couldBeCloud = true; // Only read with UBA_USE_CLOUD
 		bool printTips = true;
 		bool useStorage = true;
 		bool resetStore = false;
@@ -979,7 +979,8 @@ namespace uba
 							FILE* getver = popen(command.data, "r");
 							if (getver == nullptr || fgets(xcodeVer.data, xcodeVer.capacity, getver) == nullptr)
 							{
-								pclose(getver);
+								if (getver)
+									pclose(getver);
 								logger.Error("Failed to get DTXcodeBuild from /Applications/%s", e.name);
 								return;
 							}
@@ -1542,7 +1543,11 @@ namespace uba
 				if (systemError)
 				{
 					isTerminating = true;
-					sessionClient->SetIsTerminating(TStrdup(LastErrorToText(systemError).data), 0); // Leak allocation
+					tchar* reason = TStrdup(LastErrorToText(systemError).data);
+					sessionClient->SetIsTerminating(reason, 0); // Leak allocation
+					#if defined(__clang_analyzer__)
+					free(reason); // analyzer doesn't see that it is handed over
+					#endif
 				}
 
 				if (sessionClient->Wait(sessionWaitTimeout, &wakeupSessionWait))

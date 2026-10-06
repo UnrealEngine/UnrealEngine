@@ -275,7 +275,7 @@ namespace uba
 		auto& host = m_traceView.sessions[0];
 		if (host.memTotal && !host.memAvail.empty())
 			field(value.Clear().Appendf(TC("Mem %u%%"), u32(100ull * (host.memTotal - Min(host.memTotal, host.memAvail.back())) / host.memTotal)), m_mutedColor, true);
-		if (m_config.showProgress && m_traceView.progressProcessesTotal)
+		if (m_config.showProgress && total)
 		{
 			int width = int(u64(m_clientWidth) * Min(done, total) / total);
 			context.FillRect({ 0, primaryHeight - 2, width, primaryHeight }, errors ? m_processBrushes[0].error : cancelled ? m_summaryNeutralBrush : m_processBrushes[0].success);
@@ -343,8 +343,6 @@ namespace uba
 					m_statusLinks.push_back({r, status.link});
 				}
 			}
-			if (lastRow != ~0u)
-				y += m_defaultFont.height + 2;
 		}
 		context.SetPen(m_separatorPen);
 		context.Line(0, GetSummaryHeight() - 1, m_clientWidth, GetSummaryHeight() - 1);

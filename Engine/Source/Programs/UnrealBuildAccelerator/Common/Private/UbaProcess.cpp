@@ -216,7 +216,13 @@ namespace uba
 		if (UseSemaphoreForSharedEvents())
 			return *new SharedEvent();
 		else
+		{
+			// Without com memory the references are bound but never used
+			#if defined(__clang_analyzer__)
+			[[clang::suppress]]
+			#endif
 			return *(mem ? (new (mem + sizeof(SharedEvent)*index) SharedEvent) : (SharedEvent*)nullptr);
+		}
 	}
 	#endif
 
@@ -532,7 +538,7 @@ namespace uba
 #endif
 		}
 
-		siginfo_t signalInfo;
+		siginfo_t signalInfo = {};
 		while (m_nativeProcessId != 0)
 		{
 			memset(&signalInfo, 0, sizeof(signalInfo));
@@ -575,7 +581,6 @@ namespace uba
 					return true;
 
 				const char* codeType = nullptr;
-				const char* extraString = "";
 				switch (signalInfo.si_code)
 				{
 				case CLD_KILLED:
@@ -583,7 +588,6 @@ namespace uba
 					break;
 				case CLD_DUMPED:
 					codeType = "killed";
-					extraString = " (dumped core)";
 					break;
 				case CLD_STOPPED:
 					codeType = "stopped";
@@ -1300,7 +1304,7 @@ namespace uba
 	{
 		StringBuffer<> fileName;
 		reader.ReadString(fileName);
-		StringKey fileNameKey = reader.ReadStringKey();
+		reader.ReadStringKey();
 		DirTableOffset offset;
 		{
 			OverlayEditScope scope(m_shared.overlay);
@@ -1678,7 +1682,7 @@ namespace uba
 #else
 		u64 nativeProcessHandle = reader.ReadU64();
 		u32 nativeProcessId = reader.ReadU32();
-		u64 nativeThreadHandle = reader.ReadU64();
+		reader.ReadU64(); // Thread handle, Windows only
 		process.m_nativeProcessHandle = (ProcHandle)nativeProcessHandle;
 		process.m_nativeProcessId = nativeProcessId;
 		#if PLATFORM_MAC
@@ -2851,7 +2855,7 @@ namespace uba
 			auto argsArray = arguments2.data();
 
 			posix_spawnattr_t attr;
-			int res = posix_spawnattr_init(&attr);
+			[[maybe_unused]] int res = posix_spawnattr_init(&attr); // Only read by asserts
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_init (%s)"), strerror(errno));
 			auto attrGuard = MakeGuard([&]() { posix_spawnattr_destroy(&attr); });
 
@@ -3395,8 +3399,6 @@ namespace uba
 
 		bool outClosed = (m_stdOutPipe == -1);
 		bool errClosed = (m_stdErrPipe == -1);
-
-		PipeReader* pipeReaders[] = { &outReader, &errReader };
 
 		while (!outClosed || !errClosed)
 		{

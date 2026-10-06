@@ -45,6 +45,9 @@ inline long Real_readlinkat(int& outError, int dirfd, const char* path, char* bu
 	if (r.r1 < 0) { outError = (int)-r.r1; return -1; }
 	return r.r1;
 #else
+#if defined(__clang_analyzer__) // Passes the caller's arguments through unchanged, like libc would get them
+	[[clang::suppress]]
+#endif
 	long r = TRUE_WRAPPER(readlinkat)(dirfd, path, buf, bufSize);
 	if (r < 0) outError = errno;
 	return r;
@@ -400,6 +403,9 @@ inline int Real_symlinkat(int& outError, const char* target, int newdirfd, const
 	if (r.r1 < 0) { outError = (int)-r.r1; return -1; }
 	return 0;
 #else
+#if defined(__clang_analyzer__) // Passes the caller's arguments through unchanged, like libc would get them
+	[[clang::suppress]]
+#endif
 	int r = TRUE_WRAPPER(symlinkat)(target, newdirfd, linkpath);
 	if (r < 0) outError = errno;
 	return r;

@@ -490,6 +490,9 @@ namespace uba
 
 	void BinaryReader::ReadString(StringBufferBase& out)
 	{
+		#if defined(__clang_analyzer__) // Loses the bound on the previous string read into a message and reports the next member's count as garbage
+		[[clang::suppress]]
+		#endif
 		out.count += u32(ReadString(out.data + out.count, (out.capacity - out.count)));
 	}
 

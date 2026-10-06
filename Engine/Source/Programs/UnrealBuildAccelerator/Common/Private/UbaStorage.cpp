@@ -3094,7 +3094,7 @@ namespace uba
 					if (fileAttributes & S_IXUSR)
 					{
 						struct stat destStat;
-						int res = stat(destination, &destStat);
+						[[maybe_unused]] int res = stat(destination, &destStat); // Only read by asserts
 						UBA_ASSERTF(res == 0, TC("stat failed (%s) error: %s"), destination, strerror(errno));
 						if ((destStat.st_mode & S_IXUSR) == 0)
 						{

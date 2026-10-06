@@ -730,8 +730,10 @@ namespace uba
 		#endif
 
 		u8 startWaitPercent = m_settings.startWaitPercent;
+		#if PLATFORM_WINDOWS
 		// Stops the ratchet dropping the threshold below physical memory, which only means anything while the percent applies to the commit limit
 		u8 startWaitPercentMin = m_settings.thresholdMode != MemThresholdMode::Legacy ? 1 : u8(double(memInfo.physicalTotal)/double(memTotal) * 100.0f);
+		#endif
 		u64 lastPageFileWriteTimeMs = 0;
 		u32 timeoutMs = 0;
 

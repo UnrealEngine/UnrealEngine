@@ -269,7 +269,7 @@ namespace uba
 		bool overflow = m_traceTabs.size() > capacity;
 		int moreWidth = Max(40, m_defaultFont.height * 3 + 8);
 		if (overflow) available = Max(1, available - moreWidth - 4);
-		capacity = Min(u32(m_traceTabs.size()), Max(1u, u32((available + 4) / (minWidth + 4))));
+		capacity = Max(1u, Min(u32(m_traceTabs.size()), u32((available + 4) / (minWidth + 4))));
 		m_firstTraceTab = Min(m_firstTraceTab, u32(m_traceTabs.size()) - capacity);
 		// The chooser replaces manual paging: always keep the selected tab visible,
 		// including after shrinking the window or enlarging the interface font.

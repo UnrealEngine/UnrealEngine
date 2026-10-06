@@ -300,6 +300,8 @@ namespace uba
 		out.index = u64(ToLargeInteger(info.nFileIndexHigh, info.nFileIndexLow).QuadPart);
 		return true;
 #else
+		if (hFile == InvalidFileHandle)
+			return logger.Error(TC("GetFileInformationByHandle called with invalid handle for %s"), fileName);
 		struct stat attr;
 		int res = fstat(AsFileDescriptor(hFile), &attr);
 		if (res != 0)
@@ -413,6 +415,8 @@ namespace uba
 			return logger.Error(TC("SetFilePointerEx failed on %s (%s)"), fileName, LastErrorToText().data);
 		return true;
 #else
+		if (handle == InvalidFileHandle)
+			return logger.Error("lseek called with invalid handle for %s", fileName);
 		if (lseek(AsFileDescriptor(handle), position, SEEK_SET) != position)
 			return logger.Error("lseek to %llu failed for %s: %s", position, fileName, strerror(errno));
 		return true;
@@ -932,7 +936,7 @@ namespace uba
 		if (ioctl(targetFd, FICLONE, sourceFd) != 0)
 		{
 			if (ftruncate(targetFd, info.st_size) != 0) return false;
-			std::unique_ptr<u8[]> ownedBuffer;
+			Vector<u8> ownedBuffer;
 			bool sparse = true, kernelCopy = true;
 			off_t position = 0;
 			while (position < info.st_size)
@@ -974,8 +978,8 @@ namespace uba
 					#endif
 					if (!scratch || !scratchSize)
 					{
-						ownedBuffer.reset(new u8[64 * 1024]);
-						scratch = ownedBuffer.get();
+						ownedBuffer.resize(64 * 1024);
+						scratch = ownedBuffer.data();
 						scratchSize = 64 * 1024;
 					}
 					ssize_t count = pread(sourceFd, scratch, Min(u64(end - position), scratchSize), position);
@@ -1022,6 +1026,11 @@ namespace uba
 		outTime = (u64&)lastWriteTime;
 		return res;
 #else
+		if (fileHandle == InvalidFileHandle)
+		{
+			SetLastError(ERROR_FILE_NOT_FOUND); // Same as the fstat failure below
+			return false;
+		}
 		struct stat attr;
 		int res = fstat(AsFileDescriptor(fileHandle), &attr);
 		if (res != 0)
@@ -1040,6 +1049,11 @@ namespace uba
 #if PLATFORM_WINDOWS
 		return SetFileTime(AsHANDLE(fileHandle), (FILETIME*)&writeTime, NULL, (FILETIME*)&writeTime);
 #else
+		if (fileHandle == InvalidFileHandle)
+		{
+			errno = EBADF;
+			return false;
+		}
 		struct timespec times[2];
 		times[0] = times[1] = ToTimeSpec(writeTime);
 		if (futimens(AsFileDescriptor(fileHandle), times) == 0)
@@ -1104,6 +1118,11 @@ namespace uba
 		outFileSize = u64(lpFileSize.QuadPart);
 		return true;
 #else
+		if (hFile == InvalidFileHandle)
+		{
+			errno = EBADF;
+			return false;
+		}
 		struct stat attr;
 		int res = fstat(AsFileDescriptor(hFile), &attr);
 		if (res == 0)
@@ -1333,7 +1352,7 @@ namespace uba
 
 	bool DirectoryCache::CreateDirectory(Logger& logger, const tchar* dir, bool* outAlreadyExists)
 	{
-		bool throwaway;
+		bool throwaway = false;
 		bool& alreadyExists = outAlreadyExists ? *outAlreadyExists : throwaway;
 
 		u64 dirLen = TStrlen(dir);

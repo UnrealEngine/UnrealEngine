@@ -1030,7 +1030,7 @@ namespace uba
 
 				outResult.hit = true;
 				success = true;
-				return true;
+				return success;
 			}
 		}
 

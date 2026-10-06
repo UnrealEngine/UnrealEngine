@@ -881,8 +881,6 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 		FileObject& fo = *h.fileObject;
 		fo.newName = newName.ToString();
 
-		StringKey newFileNameKey = ToStringKeyLower(newName);
-
 		DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"File is set to be renamed on close (from %ls to %ls)", HandleToName(FileHandle), fo.newName.c_str());
 
 		if (auto memoryFile = fo.fileInfo->memoryFile)
@@ -1021,7 +1019,7 @@ NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitSt
 		if (isDetouredHandle(trueProcess))
 			trueProcess = asDetouredHandle(trueProcess).trueHandle;
 
-	DWORD pid = GetProcessId(trueProcess);
+	DWORD pid = trueProcess ? GetProcessId(trueProcess) : GetCurrentProcessId();
 	if (!isSelf)
 		isSelf = pid == GetCurrentProcessId();
 
@@ -1088,7 +1086,9 @@ NTSTATUS Detoured_NtSetInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS in
 	SCOPED_WRITE_LOCK(g_jobsLock, lock);
 	JobInfo& jobInfo = g_jobs[dh.fileObject];
 	jobInfo.shouldKill = true;
+	#if UBA_DEBUG_LOG_ENABLED
 	prefix = TC("(KillOnClose) ");
+	#endif
 	return res;
 }
 
@@ -1381,7 +1381,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		{
 			auto& lh = asListDirectoryHandle(ObjectAttributes->RootDirectory);
 			fileName.Append(lh.originalName);
-			allowLocal = false;
+			UBA_FOR_ASSERT(allowLocal = false;)
 		}
 		else
 		{
@@ -2508,6 +2508,7 @@ NTSTATUS NTAPI Detoured_NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROU
 	{
 		memcpy(mf.baseAddress + offset, Buffer, Length);
 	}
+	#pragma warning(suppress:6322) // The filter handles the fault
 	__except(WriteFileAccessViolation(GetExceptionInformation()))
 	{
 	}
@@ -3045,10 +3046,9 @@ NTSTATUS Detoured_NtQuerySecurityObject(HANDLE Handle, SECURITY_INFORMATION Secu
 	//DWORD userSidLen = sizeof(userSid);
 	HANDLE token;
 	OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
+	alignas(TOKEN_USER) BYTE tokenBuf[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
 	DWORD len;
-	GetTokenInformation(token, TokenUser, nullptr, 0, &len);
-	BYTE* tokenBuf = (BYTE*)_alloca(len);
-	GetTokenInformation(token, TokenUser, tokenBuf, len, &len);
+	GetTokenInformation(token, TokenUser, tokenBuf, sizeof(tokenBuf), &len);
 	PSID srcUser = ((TOKEN_USER*)tokenBuf)->User.Sid;
 	CopySid(sizeof(userSid), userSid, srcUser);
 	CloseHandle(token);

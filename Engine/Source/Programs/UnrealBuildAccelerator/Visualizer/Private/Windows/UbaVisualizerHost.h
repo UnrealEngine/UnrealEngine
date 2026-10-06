@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
-#include <windef.h>
+
+// Same declaration windows.h makes with STRICT. windef.h on its own fails without a target architecture defined
+struct HWND__;
+typedef HWND__* HWND;
 
 // Optional embedding-host contract. No dependency on the UBA trace protocol.
 // On an explicit source-link click, the child sends WM_COPYDATA to its parent

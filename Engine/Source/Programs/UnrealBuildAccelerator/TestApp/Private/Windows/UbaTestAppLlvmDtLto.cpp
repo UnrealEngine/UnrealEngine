@@ -97,7 +97,10 @@ namespace
 				return 13;
 		}
 		using SendMessage = unsigned(const void*, unsigned, void*, unsigned);
-		auto send = reinterpret_cast<SendMessage*>(GetProcAddress(GetModuleHandleW(L"UbaDetours.dll"), "UbaSendCustomMessage"));
+		HMODULE detours = GetModuleHandleW(L"UbaDetours.dll");
+		if (!detours)
+			return 14;
+		auto send = reinterpret_cast<SendMessage*>(GetProcAddress(detours, "UbaSendCustomMessage"));
 		if (!send)
 			return 14;
 		unsigned char response[2] = {};
@@ -132,7 +135,10 @@ int RunLlvmDtLtoTest(int argc, wchar_t* argv[])
 			return 42;
 		}
 		using RunningRemote = bool();
-		auto remote = reinterpret_cast<RunningRemote*>(GetProcAddress(GetModuleHandleW(L"UbaDetours.dll"), "UbaRunningRemote"));
+		HMODULE detours = GetModuleHandleW(L"UbaDetours.dll");
+		if (!detours)
+			return 43;
+		auto remote = reinterpret_cast<RunningRemote*>(GetProcAddress(detours, "UbaRunningRemote"));
 		if (!remote || remote() != (wcscmp(argv[6], L"remote") == 0))
 			return 43;
 		if (!CheckInput(argv[3], 0) || !CheckInput(index.import, 2))
@@ -144,7 +150,10 @@ int RunLlvmDtLtoTest(int argc, wchar_t* argv[])
 		fprintf(stderr, "DTLTO cancellation probe error\n");
 		fflush(stderr);
 		using SendMessage = unsigned(const void*, unsigned, void*, unsigned);
-		auto send = reinterpret_cast<SendMessage*>(GetProcAddress(GetModuleHandleW(L"UbaDetours.dll"), "UbaSendCustomMessage"));
+		HMODULE detours = GetModuleHandleW(L"UbaDetours.dll");
+		if (!detours)
+			return 32;
+		auto send = reinterpret_cast<SendMessage*>(GetProcAddress(detours, "UbaSendCustomMessage"));
 		if (!send)
 			return 32;
 		send(nullptr, 0, nullptr, 0);
@@ -200,7 +209,10 @@ int RunLlvmDtLtoTest(int argc, wchar_t* argv[])
 	if (!GetTempPathW(1024, temp) || _wcsicmp(temp, producerTemp) == 0)
 		return 22;
 	using RunningRemote = bool();
-	auto remote = reinterpret_cast<RunningRemote*>(GetProcAddress(GetModuleHandleW(L"UbaDetours.dll"), "UbaRunningRemote"));
+	HMODULE detours = GetModuleHandleW(L"UbaDetours.dll");
+	if (!detours)
+		return 23;
+	auto remote = reinterpret_cast<RunningRemote*>(GetProcAddress(detours, "UbaRunningRemote"));
 	if (!remote || remote() != (wcscmp(argv[4], L"remote") == 0))
 		return 23;
 	std::wstring prefix(producerTemp);

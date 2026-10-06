@@ -174,13 +174,18 @@ namespace uba
 #else
 
 #include <dirent.h>
+#include <limits.h>
 
 namespace uba
 {
 	inline bool TraverseDir(Logger& logger, StringView dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound = false, const DirectoryInfoFunc& infoFunc = {})
 	{
-		char dirPath2[1024];
+		char dirPath2[MaxPath + NAME_MAX + 2]; // Path, separator, entry name and terminator
 		u32 dirPathLen = dirPath.count;
+		if (!dirPathLen)
+			return !errorOnNotFound;
+		if (dirPathLen > MaxPath)
+			return logger.Error("TraverseDir path is longer than %u characters: %.*s", MaxPath, int(dirPathLen), dirPath.data);
 
 		memcpy(dirPath2, dirPath.data, dirPathLen);
 		dirPath2[dirPathLen] = 0;
@@ -240,7 +245,10 @@ namespace uba
 			if (fileName[0] == '.' && (fileName[1] == 0 || (fileName[1] == '.' && fileName[2] == 0))) 
 				continue;
 
-			strcpy(dirPath2 + dirPathLen, fileName);
+			u32 fileNameLen = u32(strlen(fileName));
+			if (dirPathLen + fileNameLen >= sizeof_array(dirPath2)) // Darwin entry names can be longer than NAME_MAX
+				return logger.Error("TraverseDir entry path is too long: %.*s%s", int(dirPathLen), dirPath2, fileName);
+			memcpy(dirPath2 + dirPathLen, fileName, fileNameLen + 1);
 
 			struct stat attr;
 			bool skipEntry = false;
@@ -273,7 +281,7 @@ namespace uba
 
 			DirectoryEntry entry;
 			entry.name = fileName;
-			entry.nameLen = strlen(fileName);
+			entry.nameLen = fileNameLen;
 			entry.lastWritten = FromTimeSpec(attr.st_mtimespec);
 			entry.attributes = attr.st_mode;
 			entry.volumeSerial = attr.st_dev;

@@ -827,7 +827,6 @@ namespace uba
 				auto cg = MakeGuard([&]() { pclose(fp); });
 
 				u32 index = 0;
-				u32 countBeforeCallstack = out.count;
 				errno = 0;
 				StringBuffer<1024> str;
 				while (true)

@@ -493,10 +493,8 @@ namespace uba
 			auto SigHandler = [](int sig) { shouldExit = true; if (actualChild && sig == SIGTERM) kill(actualChild, sig); };
 
 			logger.Info(TC("  Starting cache server fork"));
-			forkProcess = false;
 			while (true)
 			{
-				u64 startTime = GetTime();
 				pid_t childPid = fork();
 				if (childPid < 0)
 					return logger.Error(TC("Failed to fork process. (%s)"), strerror(errno));

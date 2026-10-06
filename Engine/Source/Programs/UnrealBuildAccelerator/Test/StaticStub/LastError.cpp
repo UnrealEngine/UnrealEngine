@@ -2,7 +2,7 @@
 
 // Built with the actual freestanding stub objects by UBA_STUB_TEST=1 DetoursStatic/Build.sh.
 // No libc: using the regular UbaTest runtime would test its GetLastError implementation.
-#if UBA_STUB_BUILD && defined(__x86_64__)
+#if defined(UBA_STUB_BUILD) && UBA_STUB_BUILD && defined(__x86_64__)
 #include "UbaFileMapping.h"
 #include "UbaPlatform.h"
 #include "UbaLinuxRawSyscall.h"

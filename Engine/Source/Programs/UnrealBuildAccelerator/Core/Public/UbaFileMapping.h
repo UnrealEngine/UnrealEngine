@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaFileMappingHandle.h"
+#include "UbaPlatform.h"
 #if !PLATFORM_WINDOWS
 #include <sys/mman.h> // PROT_READ/WRITE
 #endif

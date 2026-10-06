@@ -112,13 +112,8 @@ namespace uba
 		return true;
 	}
 
-	UBA_TEST(Storage, Basic)
+	UBA_TEST_IF(Storage, Basic, !IsLinux) // TODO: Revisit Linux... fails on farm but works locally
 	{
-		#if PLATFORM_LINUX
-		if (true) // TODO: Revisit this... fails on farm but works locally
-			return true;
-		#endif
-
 		WorkManagerImpl workManager(1);
 		StringBuffer<> rootDir;
 		rootDir.Append(testRootDir).Append(TCV("Uba"));

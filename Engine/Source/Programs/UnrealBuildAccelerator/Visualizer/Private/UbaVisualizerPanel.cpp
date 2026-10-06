@@ -408,7 +408,6 @@ namespace uba
 			RECT line{10, y, m_clientWidth - 10, y + m_defaultFont.height + 3};
 			context.SetTextColor(m_mutedColor); context.Text(10, y, value, &line);
 			if (!horde->second.link.empty()) m_statusLinks.push_back({line, horde->second.link});
-			y = line.bottom;
 		}
 		RECT body{16, header, m_clientWidth, Max(header, m_clientHeight - GetTimelineHeight())};
 		PaintPanelWatermark(context, body);

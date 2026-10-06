@@ -341,8 +341,11 @@ namespace uba
 		{
 			UBA_ASSERTF(workingDir && *workingDir, "Need workingDir to fix path %s", fileName);
 			UBA_ASSERTF(workingDirCharLen < bufferCharCapacity, TC("Buffer overflow (Capacity %llu, workingDirCharLen %llu) fixing path %s with workingDir %s"), bufferCharCapacity, workingDirCharLen, fileName, workingDir);
-			memcpy(buffer, workingDir, workingDirCharLen);
-			memPos = workingDirCharLen;
+			if (workingDir)
+			{
+				memcpy(buffer, workingDir, workingDirCharLen);
+				memPos = workingDirCharLen;
+			}
 		}
 		else
 		{

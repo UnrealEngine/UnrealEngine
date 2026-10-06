@@ -930,6 +930,8 @@ namespace uba
 							++leafIndex;
 						}
 
+						if (!count)
+							break;
 						u32 base = offsets[0];
 						u32 lastDelta = offsets[count - 1] - base;
 						u32 width = lastDelta <= 0xffff ? 2 : 3;

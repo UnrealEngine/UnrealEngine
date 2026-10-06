@@ -61,6 +61,10 @@ namespace uba
 			const tchar* expected = nullptr;
 			if (!name.compare_exchange_strong(expected, copy))
 				delete[] copy;
+			#if defined(__clang_analyzer__)
+			else
+				delete[] copy; // analyzer doesn't see the hand-over through the atomic
+			#endif
 		}
 		
 		bool SetDisconnectReason(const tchar* reason) // returns true when this call set the reason (first wins)
@@ -72,7 +76,12 @@ namespace uba
 			memcpy(copy, reason, (len + 1) * sizeof(tchar));
 			const tchar* expected = nullptr;
 			if (disconnectReason.compare_exchange_strong(expected, copy))
+			{
+				#if defined(__clang_analyzer__)
+				delete[] copy; // analyzer doesn't see the hand-over through the atomic
+				#endif
 				return true;
+			}
 			delete[] copy;
 			return false;
 		}

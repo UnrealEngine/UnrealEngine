@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaVisualizerBackend.h"
+#include "Windows/UbaVisualizerWin.h"
 
 #pragma comment(lib, "Msimg32.lib")
 

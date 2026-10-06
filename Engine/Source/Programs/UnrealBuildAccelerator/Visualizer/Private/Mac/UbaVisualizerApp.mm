@@ -70,14 +70,18 @@ namespace uba
 			if ([NSThread isMainThread])
 			{
 				[NSApp activateIgnoringOtherApps:YES];
-				[createAlert() runModal];
+				NSAlert* alert = createAlert();
+				[alert runModal];
+				[alert release];
 			}
 			else
 			{
 				dispatch_sync(dispatch_get_main_queue(), ^{
-					[createAlert() beginSheetModalForWindow:_window completionHandler:nil];
+					NSAlert* alert = createAlert();
+					[alert beginSheetModalForWindow:_window completionHandler:^(NSModalResponse) { [alert release]; }];
 				});
 			}
+			[text release];
 
 			if (type == LogEntryType_Error)
 				_Exit(-1);
@@ -187,7 +191,7 @@ namespace uba
 				left = ShiftX(left); right = ShiftX(right);
 				CGContextSaveGState(ctx);
 				CGContextClipToRect(ctx, CGRectMake(left, top, right - left, bottom - top));
-				DrawText(ShiftX(x), top + (bottom - top - activeFont.height) * .5f, str, clip);
+				DrawText(ShiftX(x), top + (bottom - top - float(activeFont.height)) * .5f, str, clip);
 				CGContextRestoreGState(ctx);
 			}
 			void SetTextOpacity(float opacity) override { textOpacity = Max(0.0f, Min(1.0f, opacity)); }
@@ -622,6 +626,7 @@ namespace uba
 			NSPasteboard* pasteboard = [NSPasteboard generalPasteboard];
 			[pasteboard clearContents];
 			[pasteboard setString:text forType:NSPasteboardTypeString];
+			[text release];
 		}
 		void MarkSettingsDirty() override { m_settingsDirty = true; if (m_config.AutoSaveSettings) SaveSettings(); }
 		void ExecutePlatformMenuCommand(u32 command) override { MenuClicked(int(command)); SaveSettings(); }
@@ -1346,7 +1351,6 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 - (BOOL)application:(NSApplication *)sender openFile:(NSString *)filename
 {
 	using namespace uba;
-	const char* pendingFile = [filename UTF8String];
 	auto& visualizer = *g_visualizerMac;
 	//m_newTraceName.Clear();//.Append(newTrace);
 
@@ -1375,7 +1379,7 @@ int main(int argc, const char * argv[]) {
 		NSApplication* app = [NSApplication sharedApplication];
 		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
 
-		AppDelegate* delegate = [[AppDelegate alloc] init];
+		static AppDelegate* delegate = [[AppDelegate alloc] init]; // NSApplication does not retain its delegate, so it lives for the whole run
 		app.delegate = delegate; 
 
 
@@ -1396,6 +1400,10 @@ int main(int argc, const char * argv[]) {
 
 		[appMenu addItem:quitItem];
 		[appMenuItem setSubmenu:appMenu];
+		[quitItem release];
+		[appMenu release];
+		[appMenuItem release];
+		[menubar release];
 		// --- end menu setup ---
 
 		NSRect frame = NSMakeRect(200, 200, 800, 600);

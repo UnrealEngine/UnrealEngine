@@ -860,7 +860,7 @@ namespace uba
 		}
 
 		RPC_MESSAGE2(messageType, messageName, messageTimer);
-		writer.WriteString(path); // Application
+		writer.WriteString(path ? path : ""); // Application
 		#if UBA_STUB_BUILD
 		u64 trailingBytes = GetStringWriteSize(g_virtualWorkingDir.data, g_virtualWorkingDir.count) + 2;
 		#if UBA_USE_CUSTOM_STRING_COMPRESSION
@@ -1636,7 +1636,7 @@ namespace uba
 	// User+system CPU time of this process in GetFrequency() ticks (the unit the host prints cpuTime in).
 	static u64 Shared_GetCpuTimeTicks()
 	{
-		struct rusage ru;
+		struct rusage ru = {};
 	#if PLATFORM_LINUX
 		if (RawSyscallDirect(SYS_getrusage, RUSAGE_SELF, (long)&ru, 0).r1 != 0)
 			return 0;

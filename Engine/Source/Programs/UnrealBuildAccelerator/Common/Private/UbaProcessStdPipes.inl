@@ -21,6 +21,8 @@ struct ProcessImpl::StdPipes
 	~StdPipes()
 	{
 		Stop();
+		#pragma warning(push)
+		#pragma warning(disable:6001) // analyzer misses the member initializers of the pipes array elements
 		for (auto& pipe : pipes)
 		{
 			if (pipe.io)
@@ -28,6 +30,7 @@ struct ProcessImpl::StdPipes
 			if (pipe.handle != INVALID_HANDLE_VALUE)
 				CloseHandle(pipe.handle);
 		}
+		#pragma warning(pop)
 		if (drainEvent)
 			CloseHandle(drainEvent);
 	}

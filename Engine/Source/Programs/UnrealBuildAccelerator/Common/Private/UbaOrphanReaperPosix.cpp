@@ -328,7 +328,7 @@ namespace uba
 	{
 		long scanFd = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)path, O_RDONLY | O_DIRECTORY | O_CLOEXEC).r1;
 		if (scanFd < 0) return;
-		char buffer[8192];
+		char buffer[8192] = {}; // getdents64 fills it through a raw syscall the analyzer cannot see
 		for (;;)
 		{
 			long bytes = RawSyscallDirect(SYS_getdents64, scanFd, (long)buffer, sizeof(buffer)).r1;

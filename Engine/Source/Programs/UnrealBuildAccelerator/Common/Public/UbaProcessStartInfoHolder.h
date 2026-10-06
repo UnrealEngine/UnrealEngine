@@ -13,12 +13,14 @@ namespace uba
 
 	inline void FixFileName(StringBufferBase& out, const tchar* fileName, const tchar* workingDir)
 	{
-		tchar buffer[1024];
+		// FixPath2 can fail after writing part of a path without a terminator; the old behaviour of appending what it wrote is kept
+		tchar buffer[1024] = {};
 		u32 charLen;
 		u64 workingDirLen = 0;
 		if (workingDir)
 			workingDirLen = TStrlen(workingDir);
 		FixPath2(fileName, ~0u, workingDir, workingDirLen, buffer, sizeof_array(buffer), &charLen);
+		buffer[sizeof_array(buffer) - 1] = 0;
 		out.Append(buffer);
 	}
 
@@ -32,7 +34,8 @@ namespace uba
 
 			StringBuffer<512> temp;
 			FixFileName(temp, si.workingDir, nullptr);
-			temp.EnsureEndsWithSlash();
+			if (temp.count)
+				temp.EnsureEndsWithSlash();
 			workingDirStr = temp.data;
 			workingDir = workingDirStr.c_str();
 
