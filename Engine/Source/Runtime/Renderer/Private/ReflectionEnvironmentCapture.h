@@ -13,7 +13,7 @@
 #include "RenderGraphDefinitions.h"
 
 // OutIrradianceEnvironmentMap is optional -- if not set, diffuse irradiance is written back to the low mips of LightingSource
-extern void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* LightingSource,  FSHVectorRGB3* OutIrradianceEnvironmentMap);
+extern void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* LightingSource,  FSHVectorRGB3* OutIrradianceEnvironmentMap, FRDGTexture* LightingDest = nullptr);
 
 // LightingSource and LightingDest can be the same texture
 extern void ComputeDiffuseIrradianceReference(

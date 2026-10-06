@@ -124,7 +124,7 @@ class FDiffuseIrradianceReferenceCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDiffuseIrradianceReferenceCS, "/Engine/Private/ReflectionEnvironmentShaders.usf", "DiffuseIrradianceReferenceCS", SF_Compute)
 
-void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* LightingSource, FSHVectorRGB3* OutIrradianceEnvironmentMap)
+void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* LightingSource, FSHVectorRGB3* OutIrradianceEnvironmentMap, FRDGTexture* LightingDest)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "ComputeDiffuseIrradiance");
 
@@ -272,8 +272,9 @@ void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shade
 	}
 	else
 	{
-		// If no SH result OutIrradianceEnvironmentMap pointer is provided, diffuse irradiance is written back to low mips of LightingSource
-		int32 LightingNumMips = LightingSource->Desc.NumMips;
+		// If no SH result OutIrradianceEnvironmentMap pointer is provided, diffuse irradiance is written back to low mips of LightingSource, or LightingDest if provided.
+		LightingDest = LightingDest ? LightingDest : LightingSource;
+		int32 LightingNumMips = LightingDest->Desc.NumMips;
 		if (LightingNumMips == 1)
 		{
 			// No mips to write to!
@@ -285,7 +286,7 @@ void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shade
 			int32 MipSize = 1 << MipLog2;
 
 			FSHCoefficientsToCubemapCS::FParameters* Parameters = GraphBuilder.AllocParameters<FSHCoefficientsToCubemapCS::FParameters>();
-			Parameters->OutCubeFaces = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(LightingSource, LightingNumMips - 1 - MipLog2, PF_Unknown, 0, 1));
+			Parameters->OutCubeFaces = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(LightingDest, LightingNumMips - 1 - MipLog2, PF_Unknown, 0, 1));
 			Parameters->SHTexture = SkySHIrradianceTexture;
 			Parameters->MipInvSize = 1.0f / MipSize;
 

@@ -1697,6 +1697,8 @@ static const int32 GCubeFaceViewportOffsets[6][2] =
 	{ 2,1 },
 };
 
+FRDGTexture* FilterReflectionEnvironment(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* CubemapTexture, FSHVectorRGB3* OutIrradianceEnvironmentMap);
+
 void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureComponent, ISceneRenderBuilder& SceneRenderBuilder)
 {
 	using namespace UE::Renderer::SceneCapture::Private;
@@ -2122,7 +2124,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 			] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 		{
 			FReflectionEnvironmentSceneData& ReflectionSceneData = Inputs.Renderer->Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
-			int32 ReflectionCaptureIndex = INDEX_NONE;
+			int32 AmbientLightingVolumeReflectionCaptureIndex = INDEX_NONE;
 			if (AmbientLightingVolumeComponent)
 			{
 				// Assume allocation of the reflection state may have failed, and skip rendering
@@ -2131,8 +2133,9 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				{
 					return false;
 				}
-				ReflectionCaptureIndex = CaptureSceneState->CubemapIndex;
+				AmbientLightingVolumeReflectionCaptureIndex = CaptureSceneState->CubemapIndex;
 			}
+			const bool bIsCaptureALVWithValidCubeIndex = AmbientLightingVolumeReflectionCaptureIndex >= 0;
 
 			CubeFaceTarget->InitRHI(GraphBuilder.RHICmdList);
 
@@ -2168,9 +2171,12 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 					CaptureSize.X,
 					PF_FloatRGBA,
 					FClearValueBinding::None,
-					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV,
+					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV | (bIsCaptureALVWithValidCubeIndex ? ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::TargetArraySlicesIndependently | ETextureCreateFlags::DisableDCC : ETextureCreateFlags::None),
 					ReflectionSceneData.CubemapArray.GetRenderTarget()->GetDesc().NumMips), TEXT("SceneCaptureTexture"));
 			}
+
+			// ALV do not generate mips because it will be done as part of FilterReflectionEnvironment called here.
+			bool bShouldGenerateMips = bGenerateMips && bIncludesLastFace && !bIsCaptureALVWithValidCubeIndex;
 
 			UpdateSceneCaptureContent_RenderThread(
 				GraphBuilder,
@@ -2179,12 +2185,12 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				CubeFaceTarget.Get(),
 				OutputTexture,
 				CopyInfos,
-				bGenerateMips && bIncludesLastFace,
+				bShouldGenerateMips,
 				GenerateMipsParams,
 				bClearRenderTarget,
 				bOrthographicCamera);
 
-			if (ReflectionCaptureIndex >= 0)
+			if (bIsCaptureALVWithValidCubeIndex)
 			{
 				// If we failed to properly render shadows due to the timesliced shadow atlas going invalid (typically due to an edit operation
 				// causing the light render proxy to be recreated), skip copying it back to the reflection cube map array, to avoid a glitch.
@@ -2192,23 +2198,28 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				// wait on its next timeslice.
 				if (bIncludesLastFace && !ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed)
 				{
+					// Diffuse for this capture is handled here separately, so FilterReflectionEnvironment should skip the IrradianceEnvMap.
+					FSHVectorRGB3* OutIrradianceEnvironmentMap = nullptr;
+					FRDGTextureRef ConvolvedCapture = FilterReflectionEnvironment(GraphBuilder, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, OutIrradianceEnvironmentMap);
+
 					// Only generate diffuse irradiance mips if the rendering feature is enabled and the ambient lighting volume runtime capture opts in.
 					if (bDoesRuntimeCaptureContributeDiffuse && PlatformSupportsDiffuseFromCapture(Inputs.Renderer->ShaderPlatform))
 					{
 						if (CVarDiffuseIrradianceReference.GetValueOnRenderThread())
 						{
-							// Uses exhaustive convolution to 8x8 cube map mips and below
-							ComputeDiffuseIrradianceReference(GraphBuilder, Inputs.Renderer->ShaderPlatform, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, OutputTexture);
+							// Uses exhaustive convolution to 8x8 cube map mips and below and write them into ConvolvedCapture.
+							ComputeDiffuseIrradianceReference(GraphBuilder, Inputs.Renderer->ShaderPlatform, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, ConvolvedCapture);
 						}
 						else
 						{
 							// Generates Spherical Harmonics from 32x32 mip, then evaluates that for the 8x8 cube map mips and below
-							ComputeDiffuseIrradiance(GraphBuilder, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, nullptr);
+							ComputeDiffuseIrradiance(GraphBuilder, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, nullptr, ConvolvedCapture);
 						}
 					}
+					OutputTexture = ConvolvedCapture;
 
 					FRHICopyTextureInfo ReflectionCopyInfo;
-					ReflectionCopyInfo.DestSliceIndex = ReflectionCaptureIndex * 6;
+					ReflectionCopyInfo.DestSliceIndex = AmbientLightingVolumeReflectionCaptureIndex * 6;
 					ReflectionCopyInfo.NumSlices = 6;
 					ReflectionCopyInfo.NumMips = ReflectionSceneData.CubemapArray.GetRenderTarget()->GetDesc().NumMips;
 					AddCopyTexturePass(GraphBuilder, OutputTexture, GraphBuilder.RegisterExternalTexture(ReflectionSceneData.CubemapArray.GetRenderTarget()), ReflectionCopyInfo);
