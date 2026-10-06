@@ -186,9 +186,12 @@ namespace PixelInspector
 		FViewport *ActiveViewport = GEditor->GetActiveViewport();
 		for (FEditorViewportClient *EditorViewport : GEditor->GetAllViewportClients())
 		{
-			if (ActiveViewport == EditorViewport->Viewport && EditorViewport->ViewState.GetReference() != nullptr)
+			if (ActiveViewport == EditorViewport->Viewport)
 			{
-				LastViewportId = EditorViewport->ViewState.GetReference()->GetViewKey();
+				if (FSceneViewStateInterface* ViewState = EditorViewport->ViewState.GetForWorld(EditorViewport->GetWorld()))
+				{
+					LastViewportId = ViewState->GetViewKey();
+				}
 			}
 		}
 
@@ -431,9 +434,9 @@ namespace PixelInspector
 		//Force viewport refresh
 		for (FEditorViewportClient *EditorViewport : GEditor->GetAllViewportClients())
 		{
-			if (EditorViewport->ViewState.GetReference() != nullptr)
+			if (FSceneViewStateInterface* ViewState = EditorViewport->ViewState.GetForWorld(EditorViewport->GetWorld()))
 			{
-				if (EditorViewport->ViewState.GetReference()->GetViewKey() == LastViewportId)
+				if (ViewState->GetViewKey() == LastViewportId)
 				{
 					if (!EditorViewport->IsRealtime())
 					{

@@ -38,12 +38,7 @@ void UApertureSamplingRenderer::AddReferencedObjects(UObject* InThis, FReference
 	// (UMaterialInterface::OverrideBlendableSettings -> FSceneViewState::GetReusableMID). Nothing
 	// else references them, so without this they are collected and the pool is left holding
 	// dangling pointers that the next sample reuses.
-	UApertureSamplingRenderer& This = *CastChecked<UApertureSamplingRenderer>(InThis);
-
-	if (FSceneViewStateInterface* Ref = This.SceneViewState.GetReference())
-	{
-		Ref->AddReferencedObjects(Collector);
-	}
+	CastChecked<UApertureSamplingRenderer>(InThis)->SceneViewState.AddReferencedObjects(Collector);
 }
 
 void UApertureSamplingRenderer::Initialize(UWorld* InWorld, FSceneViewStateInterface* InExposureViewState)
@@ -86,16 +81,13 @@ void UApertureSamplingRenderer::SetupRenderTargets(const FApertureSamplingConfig
 	}
 
 	// Initialize scene view state for temporal history (TAA/TSR)
-	if (!SceneViewState.GetReference() && World.IsValid())
+	if (World.IsValid() && World->Scene)
 	{
-		SceneViewState.Allocate(World->GetShaderPlatform());
-	}
-
-	// Add Lumen scene data to the view state
-	if (SceneViewState.GetReference() && World.IsValid() && World->Scene)
-	{
-		// This is a no-op if the data is already there
-		SceneViewState.GetReference()->AddLumenSceneData(World->Scene, 1.0f);
+		if (FSceneViewStateInterface* ViewState = SceneViewState.GetForWorld(World.Get()))
+		{
+			// This is a no-op if the data is already there
+			ViewState->AddLumenSceneData(World->Scene, 1.0f);
+		}
 	}
 
 	bIsInitialized = true;
@@ -321,7 +313,7 @@ bool UApertureSamplingRenderer::RenderWithInjection(
 	ViewInitOptions.DesiredFOV = CameraView.FOV;
 
 	// Assign scene view state for temporal history
-	ViewInitOptions.SceneViewStateInterface = SceneViewState.GetReference();
+	ViewInitOptions.SceneViewStateInterface = SceneViewState.GetForWorld(World.Get());
 
 	// Share exposure from main viewport if configured
 	if (ExposureViewState)
@@ -508,7 +500,7 @@ FSceneViewInitOptions UApertureSamplingRenderer::CreateViewInitOptions(
 	ViewInitOptions.DesiredFOV = Params.FOVDegrees;
 
 	// Assign scene view state for temporal history
-	ViewInitOptions.SceneViewStateInterface = SceneViewState.GetReference();
+	ViewInitOptions.SceneViewStateInterface = SceneViewState.GetForWorld(World.Get());
 
 	// Share exposure from main viewport if configured
 	if (ExposureViewState)

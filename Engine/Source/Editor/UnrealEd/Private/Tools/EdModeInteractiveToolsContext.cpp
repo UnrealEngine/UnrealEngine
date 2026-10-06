@@ -116,7 +116,7 @@ public:
 		CachedViewState.DPIScale = ViewportClient->GetDPIScale();
 		CachedViewState.NearClipPlane = ViewportClient->GetNearClipPlane();
 
-		if (const FSceneViewStateInterface* const ViewState = ViewportClient->ViewState.GetReference())
+		if (const FSceneViewStateInterface* const ViewState = ViewportClient->ViewState.GetForWorld(ViewportClient->GetWorld()))
 		{
 			CachedViewState.ViewKey = ViewState->GetViewKey();
 		}
@@ -632,7 +632,7 @@ public:
 		ViewCameraState.DPIScale = ViewportClient->GetDPIScale();
 		ViewCameraState.NearClipPlane = ViewportClient->GetNearClipPlane();
 
-		if (const FSceneViewStateInterface* const ViewState = ViewportClient->ViewState.GetReference())
+		if (const FSceneViewStateInterface* const ViewState = ViewportClient->ViewState.GetForWorld(ViewportClient->GetWorld()))
 		{
 			ViewCameraState.ViewKey = ViewState->GetViewKey();
 		}

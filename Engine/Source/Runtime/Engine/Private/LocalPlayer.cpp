@@ -875,6 +875,8 @@ bool ULocalPlayer::CalcSceneViewInitOptions(
 	const bool bUseExternalViewState = GEngine->IsStereoscopic3D(Viewport)
 		&& GEngine->StereoRenderingDevice->HasExternalViewState(StereoViewIndex);
 
+	UWorld* CurrentWorld = GetWorld();
+
 	if (!bUseExternalViewState)
 	{
 		const uint32 ViewIndex = StereoViewIndex != INDEX_NONE ? StereoViewIndex : 0;
@@ -889,22 +891,13 @@ bool ULocalPlayer::CalcSceneViewInitOptions(
 			}
 		}
 
-		// Allocate the current ViewState if necessary
-		if (ViewStates[ViewIndex].GetReference() == nullptr)
-		{
-			const UWorld* CurrentWorld = GetWorld();
-			const EShaderPlatform ShaderPlatform = CurrentWorld ? CurrentWorld->GetShaderPlatform() : GMaxRHIShaderPlatform;
-
-			ViewStates[ViewIndex].Allocate(ShaderPlatform);
-		}
-
 		// Use ViewState from ULocalPlayer
-		ViewInitOptions.SceneViewStateInterface = ViewStates[ViewIndex].GetReference();
+		ViewInitOptions.SceneViewStateInterface = ViewStates[ViewIndex].GetForWorld(CurrentWorld);
 	}
 	else
 	{
 		// Use ViewState from IStereoRendering
-		ViewInitOptions.SceneViewStateInterface = GEngine->StereoRenderingDevice->GetExternalViewState(StereoViewIndex);
+		ViewInitOptions.SceneViewStateInterface = GEngine->StereoRenderingDevice->GetExternalViewState(StereoViewIndex, CurrentWorld);
 	}
 
 	ViewInitOptions.ViewActor = PlayerController->GetViewTarget();
@@ -1590,12 +1583,9 @@ bool ULocalPlayer::Exec(UWorld* InWorld, const TCHAR* Cmd,FOutputDevice& Ar)
 	else if (FParse::Command(&Cmd, TEXT("r.ResetViewState")))
 	{
 		// Reset states (e.g. TemporalAA index) to make rendering more deterministic (for automated screenshot verification)
-		for (auto& State : ViewStates)
+		for (FSceneViewStateReference& State : ViewStates)
 		{
-			if (FSceneViewStateInterface* Ref = State.GetReference())
-			{
-				Ref->ResetViewState();
-			}
+			State.ResetViewState_Debug();
 		}
 
 		return true;
@@ -1883,11 +1873,7 @@ void ULocalPlayer::AddReferencedObjects(UObject* InThis, FReferenceCollector& Co
 
 	for (FSceneViewStateReference& ViewState : This->ViewStates)
 	{
-		FSceneViewStateInterface* Ref = ViewState.GetReference();
-		if (Ref)
-		{
-			Ref->AddReferencedObjects(Collector);
-		}
+		ViewState.AddReferencedObjects(Collector);
 	}
 
 	This->SubsystemCollection.AddReferencedObjects(This, Collector);
@@ -1904,11 +1890,7 @@ void ULocalPlayer::CleanupViewState(FStringView MidParentRootPath /*= {}*/)
 {
 	for (FSceneViewStateReference& State : ViewStates)
 	{
-		FSceneViewStateInterface* Ref = State.GetReference();
-		if (Ref)
-		{
-			Ref->ClearMIDPool(MidParentRootPath);
-		}
+		State.ClearObjectReferences(MidParentRootPath);
 	}
 }
 

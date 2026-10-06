@@ -15,6 +15,7 @@
 #include "MovieSceneSequenceID.h"
 #include "MovieRenderDebugWidget.h"
 #include "Graph/MovieGraphRenderDataIdentifier.h"
+#include "RHIFwd.h"
 #include "MovieRenderPipelineDataTypes.generated.h"
 
 #define UE_API MOVIERENDERPIPELINECORE_API
@@ -1130,36 +1131,30 @@ public:
 	FOpenColorIODisplayConfiguration* OCIOConfiguration;
 };
 
-enum EShaderPlatform : uint16;
-
 namespace MoviePipeline
 {
 	struct FMoviePipelineRenderPassInitSettings
 	{
 	public:
-		UE_DEPRECATED(5.0, "FMoviePipelineRenderPassInitSettings must be constructed with arguments")
-		FMoviePipelineRenderPassInitSettings();
+		FMoviePipelineRenderPassInitSettings() = delete;
+		UE_API FMoviePipelineRenderPassInitSettings(UWorld* InWorld, const FIntPoint& InBackbufferResolution, const FIntPoint& InTileCount);
 
-		FMoviePipelineRenderPassInitSettings(ERHIFeatureLevel::Type InFeatureLevel, EShaderPlatform InShaderPlatform, const FIntPoint& InBackbufferResolution, const FIntPoint& InTileCount)
-			:	BackbufferResolution(InBackbufferResolution)
-			,	TileCount(InTileCount)
-			,	FeatureLevel(InFeatureLevel)
-			,	ShaderPlatform(InShaderPlatform)
-		{
-		}
-
-		UE_DEPRECATED(6.0, "Use the constructor that takes an EShaderPlatform.")
+		UE_DEPRECATED(6.0, "Use the constructor that takes a World.")
 		UE_API FMoviePipelineRenderPassInitSettings(ERHIFeatureLevel::Type InFeatureLevel, const FIntPoint& InBackbufferResolution, const FIntPoint& InTileCount);
 
 	public:
+		UWorld* World;
+
 		/** This takes into account any padding needed for tiled rendering overlap. Different than the output resolution of the final image. */
 		FIntPoint BackbufferResolution = FIntPoint(0, 0);
 
 		/** How many tiles (in each direction) are we rendering with. */
 		FIntPoint TileCount = FIntPoint(0, 0);
 
+		UE_DEPRECATED(6.0, "FeatureLevel is unused.")
 		ERHIFeatureLevel::Type FeatureLevel;
 
+		UE_DEPRECATED(6.0, "ShaderPlatform is unused.")
 		EShaderPlatform ShaderPlatform;
 	};
 

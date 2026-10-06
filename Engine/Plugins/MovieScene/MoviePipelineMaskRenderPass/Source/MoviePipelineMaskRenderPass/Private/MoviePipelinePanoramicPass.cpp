@@ -79,7 +79,7 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 
 		for (int32 Index = 0; Index < OptionalPaneViewStates.Num(); Index++)
 		{
-			OptionalPaneViewStates[Index].Allocate(InPassInitSettings.ShaderPlatform);
+			OptionalPaneViewStates[Index].SetWorld(InPassInitSettings.World);
 		}
 
 		bool bManualExposureEnabled = false;
@@ -106,9 +106,9 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 				AutoExposureViewStates[Index].ShareOrigin(&AutoExposureViewStates[0]);
 			}
 
-			for (int32 Index = 0; Index < CubeFace_MAX; Index++)
+			for (FSceneViewStateReference& ViewStateRef : AutoExposureViewStates)
 			{
-				AutoExposureViewStates[Index].Allocate(InPassInitSettings.ShaderPlatform);
+				ViewStateRef.SetWorld(InPassInitSettings.World);
 			}
 		}
 	}
@@ -131,28 +131,11 @@ void UMoviePipelinePanoramicPass::TeardownImpl()
 	PanoramicOutputBlender.Reset();
 	AccumulatorPool.Reset();
 
-	for (int32 Index = 0; Index < OptionalPaneViewStates.Num(); Index++)
-	{
-		FSceneViewStateInterface* Ref = OptionalPaneViewStates[Index].GetReference();
-		if (Ref)
-		{
-			Ref->ClearMIDPool();
-		}
-		OptionalPaneViewStates[Index].Destroy();
-	}
 	OptionalPaneViewStates.Reset();
 
 	if (AutoExposureViewStates.Num() > 0)
 	{
 		check(AutoExposureViewStates.Num() == CubeFace_MAX)
-		for (int32 Index = 0; Index < CubeFace_MAX; Index++)
-		{
-			FSceneViewStateInterface* Ref = AutoExposureViewStates[Index].GetReference();
-			if (Ref)
-			{
-				Ref->ClearMIDPool();
-			}
-		}
 
 		// View states using FSceneViewStateReference::ShareOrigin need to be destroyed before their target, so remove last 5 elements first
 		AutoExposureViewStates.RemoveAt(1, CubeFace_MAX - 1);
@@ -170,33 +153,26 @@ void UMoviePipelinePanoramicPass::AddReferencedObjects(UObject* InThis, FReferen
 	Super::AddReferencedObjects(InThis, Collector);
 
 	UMoviePipelinePanoramicPass& This = *CastChecked<UMoviePipelinePanoramicPass>(InThis);
-	for (int32 Index = 0; Index < This.OptionalPaneViewStates.Num(); Index++)
+
+	for (FSceneViewStateReference& ViewStateRef : This.OptionalPaneViewStates)
 	{
-		FSceneViewStateInterface* Ref = This.OptionalPaneViewStates[Index].GetReference();
-		if (Ref)
-		{
-			Ref->AddReferencedObjects(Collector);
-		}
+		ViewStateRef.AddReferencedObjects(Collector);
 	}
 
-	for (int32 Index = 0; Index < This.AutoExposureViewStates.Num(); Index++)
+	for (FSceneViewStateReference& ViewStateRef : This.AutoExposureViewStates)
 	{
-		FSceneViewStateInterface* Ref = This.AutoExposureViewStates[Index].GetReference();
-		if (Ref)
-		{
-			Ref->AddReferencedObjects(Collector);
-		}
+		ViewStateRef.AddReferencedObjects(Collector);
 	}
 }
 
-FSceneViewStateInterface* UMoviePipelinePanoramicPass::GetSceneViewStateInterface(IViewCalcPayload* OptPayload)
+FSceneViewStateInterface* UMoviePipelinePanoramicPass::GetSceneViewStateInterface(UWorld* InWorld, IViewCalcPayload* OptPayload)
 {
 	check(OptPayload);
 	FPanoPane* PanoPane = (FPanoPane*)OptPayload;
 
 	if (bAllocateHistoryPerPane)
 	{
-		return OptionalPaneViewStates[PanoPane->Data.GetAbsoluteIndex()].GetReference();
+		return OptionalPaneViewStates[PanoPane->Data.GetAbsoluteIndex()].GetForWorld(InWorld);
 	}
 	else
 	{
@@ -204,12 +180,12 @@ FSceneViewStateInterface* UMoviePipelinePanoramicPass::GetSceneViewStateInterfac
 	}
 }
 
-FSceneViewStateInterface* UMoviePipelinePanoramicPass::GetExposureSceneViewStateInterface(IViewCalcPayload* OptPayload, int32 CubeFaceIndex)
+FSceneViewStateInterface* UMoviePipelinePanoramicPass::GetExposureSceneViewStateInterface(UWorld* InWorld, IViewCalcPayload* OptPayload, int32 CubeFaceIndex)
 {
 	if (AutoExposureViewStates.Num() > 0)
 	{
 		// Index -1 is passed in when not a cube face, so use zero for that, as the eye adaptation source
-		return AutoExposureViewStates[FMath::Max(CubeFaceIndex,0)].GetReference();
+		return AutoExposureViewStates[FMath::Max(CubeFaceIndex,0)].GetForWorld(InWorld);
 	}
 	else
 	{
@@ -398,11 +374,12 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 		ViewInitOptions.ProjectionMatrix = BaseProjMatrix;
 	}
 
-	ViewInitOptions.SceneViewStateInterface = InOutSampleState.bAutoExposureCubePass ? GetExposureSceneViewStateInterface(OptPayload, InOutSampleState.AutoExposureCubeFace) : GetSceneViewStateInterface(OptPayload);
+	UWorld* World = ViewFamily->Scene ? ViewFamily->Scene->GetWorld() : nullptr;
+	ViewInitOptions.SceneViewStateInterface = InOutSampleState.bAutoExposureCubePass ? GetExposureSceneViewStateInterface(World, OptPayload, InOutSampleState.AutoExposureCubeFace) : GetSceneViewStateInterface(World, OptPayload);
 	ViewInitOptions.FOV = ViewFOV;
 
 	// If exposure isn't active, this will return nullptr
-	ViewInitOptions.ExposureSceneViewStateInterface = GetExposureSceneViewStateInterface(OptPayload, 0);
+	ViewInitOptions.ExposureSceneViewStateInterface = GetExposureSceneViewStateInterface(World, OptPayload, 0);
 
 	FSceneView* View = new FSceneView(ViewInitOptions);
 	ViewFamily->Views.Add(View);
@@ -579,7 +556,7 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 				// Optional system memory mirroring
 				if (bAllocateHistoryPerPane && bPageToSystemMemory)
 				{
-					FSceneViewStateInterface* SceneViewState = GetSceneViewStateInterface(&Pane);
+					FSceneViewStateInterface* SceneViewState = GetSceneViewStateInterface(GetPipeline()->GetWorld(), &Pane);
 					check(SceneViewState);
 					SceneViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
 				}
@@ -627,7 +604,7 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 				// Optional system memory mirroring
 				if (bAllocateHistoryPerPane && bPageToSystemMemory)
 				{
-					FSceneViewStateInterface* SceneViewState = GetSceneViewStateInterface(&Pane);
+					FSceneViewStateInterface* SceneViewState = GetSceneViewStateInterface(GetPipeline()->GetWorld(), &Pane);
 					check(SceneViewState);
 					SceneViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
 				}

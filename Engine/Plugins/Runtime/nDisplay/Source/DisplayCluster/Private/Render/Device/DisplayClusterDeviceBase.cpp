@@ -309,7 +309,7 @@ bool FDisplayClusterDeviceBase::HasExternalViewState(const int32 StereoViewIndex
 	return FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex);
 }
 
-FSceneViewStateInterface* FDisplayClusterDeviceBase::GetExternalViewState(const int32 StereoViewIndex)
+FSceneViewStateInterface* FDisplayClusterDeviceBase::GetExternalViewState(const int32 StereoViewIndex, UWorld* InWorld)
 {
 	check(IsInGameThread());
 	check(FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex));
@@ -321,7 +321,7 @@ FSceneViewStateInterface* FDisplayClusterDeviceBase::GetExternalViewState(const 
 		if (FDisplayClusterViewport* ViewportPtr = ViewportManager->ImplFindViewport(StereoViewIndex, &ViewportContextNum))
 		{
 			TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> ViewState = ViewportPtr->GetOrCreateViewState(ViewportContextNum);
-			return ViewState.IsValid() ? ViewState->GetReference() : nullptr;
+			return ViewState.IsValid() ? ViewState->GetForWorld(InWorld) : nullptr;
 		}
 
 		UE_LOGF(LogDisplayClusterRender, Warning, "Viewport StereoViewIndex='%i' not found", StereoViewIndex);

@@ -87,7 +87,6 @@ namespace
 		ViewFamily.EngineShowFlags.SetMegaLights(false);
 
 		FSceneViewStateReference ViewState;
-		ViewState.Allocate(Scene->GetShaderPlatform());
 
 		FSceneViewInitOptions ViewInitOptions;
 		ViewInitOptions.SetViewRectangle(FIntRect(0, 0, TargetSize.X, TargetSize.Y));
@@ -95,7 +94,7 @@ namespace
 		ViewInitOptions.ViewOrigin = ViewOrigin;
 		ViewInitOptions.ViewRotationMatrix = ViewRotationMatrix;
 		ViewInitOptions.ProjectionMatrix = ProjectionMatrix;
-		ViewInitOptions.SceneViewStateInterface = ViewState.GetReference();
+		ViewInitOptions.SceneViewStateInterface = ViewState.GetForWorld(Scene ? Scene->GetWorld() : nullptr);
 
 		// If no "show only" primitives are provided, we must pass an unset TOptional - otherwise an empty set will mean no primitive should be visible.
 		ViewInitOptions.ShowOnlyPrimitives = !ShowOnlyPrimitives.IsEmpty() ? TOptional<TSet<FPrimitiveComponentId>>(ShowOnlyPrimitives) : TOptional<TSet<FPrimitiveComponentId>>();

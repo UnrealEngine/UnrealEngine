@@ -454,8 +454,7 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 		ModeTools = MakeShared<FAssetEditorModeManager>();
 	}
 
-	FSceneInterface* Scene = GetScene();
-	ViewState.Allocate(Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform);
+	ViewState.SetWorld(GetWorld());
 
 	// NOTE: StereoViewState will be allocated on demand, for viewports than end up drawing in stereo
 
@@ -1346,16 +1345,12 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 		{
 			StereoViewStates.SetNum(ViewStateIndex + 1);
 		}
-
-		if (StereoViewStates[ViewStateIndex].GetReference() == nullptr)
-		{
-			FSceneInterface* Scene = GetScene();
-			StereoViewStates[ViewStateIndex].Allocate(Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform);
-		}
 	}
 
+	FSceneViewStateReference& ViewStateReference = (ViewStateIndex == 0) ? ViewState : StereoViewStates[ViewStateIndex];
+
 	ViewInitOptions.ViewFamily = ViewFamily;
-	ViewInitOptions.SceneViewStateInterface = ( (ViewStateIndex == 0) ? ViewState.GetReference() : StereoViewStates[ViewStateIndex].GetReference() );
+	ViewInitOptions.SceneViewStateInterface = ViewStateReference.GetForWorld(GetWorld());
 	ViewInitOptions.StereoViewIndex = StereoViewIndex;
 
 	if (CVarEditorViewGPUMirrorTest.GetValueOnGameThread())
@@ -4352,17 +4347,11 @@ void FEditorViewportClient::AddReferencedObjects( FReferenceCollector& Collector
 		PreviewScene->AddReferencedObjects( Collector );
 	}
 
-	if (ViewState.GetReference())
-	{
-		ViewState.GetReference()->AddReferencedObjects(Collector);
-	}
+	ViewState.AddReferencedObjects(Collector);
 
-	for (FSceneViewStateReference &StereoViewState : StereoViewStates)
+	for (FSceneViewStateReference& StereoViewState : StereoViewStates)
 	{
-		if (StereoViewState.GetReference())
-		{
-			StereoViewState.GetReference()->AddReferencedObjects(Collector);
-		}
+		StereoViewState.AddReferencedObjects(Collector);
 	}
 }
 

@@ -62,7 +62,7 @@ public:
 	virtual FMatrix GetStereoProjectionMatrix(const int32 ViewIndex) const override;
 	
 	virtual bool HasExternalViewState(const int32 ViewIndex) const override;
-	virtual FSceneViewStateInterface* GetExternalViewState(const int32 ViewIndex) override;
+	virtual FSceneViewStateInterface* GetExternalViewState(const int32 ViewIndex, UWorld* InWorld) override;
 
 	virtual void RenderTexture_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FVector2f WindowSize) const override;
 

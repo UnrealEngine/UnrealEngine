@@ -81,6 +81,8 @@ void FSceneViewGameState::Destroy()
 {
 	check(IsInGameThread());
 
+	ClearMIDPool();
+
 	ExposureCompensationCurve.Release();
 
 	if (RenderState)

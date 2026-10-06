@@ -17,6 +17,7 @@
 #include "UnrealClient.h"
 #include "SceneViewExtensionContext.h"
 #include "SceneViewExtension.h"
+#include "SceneInterface.h"
 #include "Engine/Engine.h"
 #include "ImageUtils.h"
 
@@ -80,11 +81,6 @@ float FMovieGraphImagePassBase::GetRenderCameraOverscan() const
 	}
 
 	return GraphRenderer->GetCameraOverscan(GetRenderCameraIndex(), GetRenderCameraSource().Get());
-}
-
-FSceneViewInitOptions FMovieGraphImagePassBase::CreateViewInitOptions(const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo, FSceneViewFamilyContext* InViewFamily, FSceneViewStateReference& InViewStateRef) const
-{
-	return CreateViewInitOptions(InCameraInfo, InViewFamily, InViewStateRef.GetReference());
 }
 
 FSceneViewInitOptions FMovieGraphImagePassBase::CreateViewInitOptions(const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo, FSceneViewFamilyContext* InViewFamily, FSceneViewStateInterface* InViewStateInterface) const

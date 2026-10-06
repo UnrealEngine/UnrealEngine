@@ -88,11 +88,7 @@ namespace UE
 
 	void FCameraViewportClient::AddReferencedObjects(FReferenceCollector& Collector)
 	{
-		FSceneViewStateInterface* Ref = ViewState.GetReference();
-		if (Ref)
-		{
-			Ref->AddReferencedObjects(Collector);
-		}
+		ViewState.AddReferencedObjects(Collector);
 	}
 
 	FString FCameraViewportClient::GetReferencerName() const
@@ -151,7 +147,7 @@ namespace UE
 
 		FSceneViewInitOptions ViewInitOptions;
 		ViewInitOptions.ViewFamily = ViewFamily.Get();
-		ViewInitOptions.SceneViewStateInterface = ViewState.GetReference();
+		ViewInitOptions.SceneViewStateInterface = ViewState.GetForWorld(World);
 
 		if (!CalcSceneViewInitOptions(ViewInitOptions, Viewport))
 		{
@@ -183,13 +179,9 @@ namespace UE
 			return;
 		}
 
-		// Hypothetically, a camera can move from one world to another
-		if (ViewStateWorld != World)
-		{
-			ViewState.Destroy();
-			ViewState.Allocate(World->GetShaderPlatform());
-			ViewStateWorld = World;
-		}
+		// Hypothetically, a camera can move from one world to another.
+		// SetWorld handles World changes.
+		ViewState.SetWorld(World);
 
 		TUniquePtr<FSceneViewFamilyContext> ViewFamily = BuildViewFamily(*Viewport);
 		if (!ViewFamily)

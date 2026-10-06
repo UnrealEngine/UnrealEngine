@@ -5973,14 +5973,7 @@ void FLevelEditorViewportClient::AddReferencedObjects( FReferenceCollector& Coll
 {
 	FEditorViewportClient::AddReferencedObjects( Collector );
 
-	{
-		FSceneViewStateInterface* Ref = ViewState.GetReference();
-
-		if(Ref)
-		{
-			Ref->AddReferencedObjects(Collector);
-		}
-	}
+	ViewState.AddReferencedObjects(Collector);
 }
 
 /**
@@ -6252,13 +6245,8 @@ void FLevelEditorViewportClient::OnEditorCleanse()
 {
 	FViewportHoverEffects::ClearHoverFromObjects();
 
-	FSceneViewStateInterface* ViewStateInterface = ViewState.GetReference();
-	if (ViewStateInterface)
-	{
-		// The view state can reference materials from the world being cleaned up. (Example post process materials)
-		ViewStateInterface->ClearMIDPool();
-	}
-
+	// The view state can reference materials from the world being cleaned up. (Example post process materials)
+	ViewState.ClearObjectReferences();
 }
 
 void FLevelEditorViewportClient::OnPreBeginPIE(const bool bIsSimulating)

@@ -17,6 +17,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineModule.h"
 #include "LegacyScreenPercentageDriver.h"
+#include "SceneInterface.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "OpenColorIODisplayExtension.h"
@@ -104,16 +105,23 @@ int32 FMovieGraphDeferredPass::GetRenderCameraIndex() const
 	return LayerData.CameraIndex;
 }
 
-FSceneViewStateInterface* FMovieGraphDeferredPass::GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY)
+FSceneViewStateInterface* FMovieGraphDeferredPass::GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY, UWorld* InWorld)
 {
 	check(ParentNodeThisFrame);
 
 	// If history per tile isn't supported then we only allocated one scene view at [0,0]
 	FIntPoint TileIndex = ParentNodeThisFrame->GetEnableHistoryPerTile() ? FIntPoint(TileX, TileY) : FIntPoint(0, 0);
 
-	// This function can't be const because GetReference() isn't const
-	return SceneViewStates[TileIndex].GetReference();
+	return SceneViewStates[TileIndex].GetForWorld(InWorld);
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FSceneViewStateInterface* FMovieGraphDeferredPass::GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY)
+{
+	checkNoEntry();
+	return nullptr;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FMovieGraphDeferredPass::FResolutionAndCameraInfo FMovieGraphDeferredPass::GetResolutionAndCameraInfo(UMovieGraphEvaluatedConfig* InEvaluatedConfig) const
 {
@@ -268,7 +276,7 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 	{
 		// Once we call Allocate, FSceneViewStateReference is no longer trivially relocatable, so we
 		// have to wait until all of the states are added before initializing them.
-		Pair.Value.Allocate(InRenderer->GetWorld()->GetShaderPlatform());
+		Pair.Value.SetWorld(InRenderer->GetWorld());
 	}
 
 	// The InRenderPassNode is not initialized with user's config. Use InLayer to 
@@ -289,11 +297,6 @@ void FMovieGraphDeferredPass::Teardown()
 {
 	for (TPair<FIntPoint, FSceneViewStateReference>& ViewState : SceneViewStates)
 	{
-		FSceneViewStateInterface* SceneViewInterface = ViewState.Value.GetReference();
-		if (SceneViewInterface)
-		{
-			SceneViewInterface->ClearMIDPool();
-		}
 		ViewState.Value.Destroy();
 	}
 }
@@ -331,11 +334,7 @@ void FMovieGraphDeferredPass::AddReferencedObjects(FReferenceCollector& Collecto
 
 	for (TPair<FIntPoint, FSceneViewStateReference>& ViewState : SceneViewStates)
 	{
-		FSceneViewStateInterface* SceneViewInterface = ViewState.Value.GetReference();
-		if (SceneViewInterface)
-		{
-			SceneViewInterface->AddReferencedObjects(Collector);
-		}
+		ViewState.Value.AddReferencedObjects(Collector);
 	}
 }
 
@@ -401,7 +400,7 @@ FMovieGraphDeferredPass::FCreateViewResult FMovieGraphDeferredPass::CreateConfig
 	const int32 TileX,
 	const int32 TileY)
 {
-	FSceneViewStateInterface* ViewState = GetSceneViewState(InParentNode, TileX, TileY);
+	FSceneViewStateInterface* ViewState = GetSceneViewState(InParentNode, TileX, TileY, InViewFamilyInitData.World);
 
 	// Optional system memory mirroring. Skipped when bAutoRestoreViewStateMirror is false so derived passes
 	// can drive restore/backup as needed.
@@ -712,7 +711,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				// After submission, if we're paging to system memory, mark the resources for download into system memory.
 				if (ParentNodeThisFrame->GetEnableHistoryPerTile() && ParentNodeThisFrame->GetEnablePageToSystemMemory())
 				{
-					if (FSceneViewStateInterface* ViewState = GetSceneViewState(ParentNodeThisFrame, TileX, TileY))
+					if (FSceneViewStateInterface* ViewState = GetSceneViewState(ParentNodeThisFrame, TileX, TileY, ViewFamily->Scene ? ViewFamily->Scene->GetWorld() : nullptr))
 					{
 						ViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
 					}

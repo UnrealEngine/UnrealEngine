@@ -164,8 +164,21 @@ protected:
 	virtual bool IsScreenPercentageSupported() const { return true; }	
 	virtual bool IsAntiAliasingSupported() const { return true; }
 	virtual int32 GetOutputFileSortingOrder() const { return -1; }
-	virtual FSceneViewStateInterface* GetSceneViewStateInterface(IViewCalcPayload* OptPayload = nullptr) { return ViewState.GetReference(); }
-	virtual FSceneViewStateInterface* GetExposureSceneViewStateInterface(IViewCalcPayload* OptPayload = nullptr, int32 CubeFaceIndex = INDEX_NONE) { return nullptr; }
+	virtual FSceneViewStateInterface* GetSceneViewStateInterface(UWorld* InWorld, IViewCalcPayload* OptPayload = nullptr) { return ViewState.GetForWorld(InWorld); }
+	virtual FSceneViewStateInterface* GetExposureSceneViewStateInterface(UWorld* InWorld, IViewCalcPayload* OptPayload = nullptr, int32 CubeFaceIndex = INDEX_NONE) { return nullptr; }
+
+	UE_DEPRECATED(6.0, "Use the overload that takes a UWorld.")
+	virtual FSceneViewStateInterface* GetSceneViewStateInterface(IViewCalcPayload* OptPayload = nullptr) final
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ViewState.GetReference();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	UE_DEPRECATED(6.0, "Use the overload that takes a UWorld.")
+	virtual FSceneViewStateInterface* GetExposureSceneViewStateInterface(IViewCalcPayload* OptPayload = nullptr, int32 CubeFaceIndex = INDEX_NONE) final
+	{
+		return nullptr;
+	}
 	virtual void AddViewExtensions(FSceneViewFamilyContext& InContext, FMoviePipelineRenderPassMetrics& InOutSampleState) { }
 	virtual bool IsAutoExposureAllowed(const FMoviePipelineRenderPassMetrics& InSampleState) const { return true; }
 	UE_API virtual FSceneView* GetSceneViewForSampleState(FSceneViewFamily* ViewFamily, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload = nullptr);

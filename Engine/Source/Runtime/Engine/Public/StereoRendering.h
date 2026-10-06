@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "RenderGraphFwd.h"
 
+class UWorld;
 class FSceneView;
 class IStereoLayers;
 class IStereoRenderTargetManager;
@@ -175,7 +176,13 @@ public:
 	* Note: The device may return nullptr, but it is expected to configure
 	*       rendering properly (disable TemporalAA, Postprocessing, etc.).
 	*/
-	virtual FSceneViewStateInterface* GetExternalViewState(const int32 ViewIndex)
+	virtual FSceneViewStateInterface* GetExternalViewState(const int32 ViewIndex, UWorld* InWorld)
+	{
+		return nullptr;
+	}
+
+	UE_DEPRECATED(6.0, "GetExternalViewState now also requires a UWorld")
+	virtual FSceneViewStateInterface* GetExternalViewState(const int32 ViewIndex) final
 	{
 		return nullptr;
 	}

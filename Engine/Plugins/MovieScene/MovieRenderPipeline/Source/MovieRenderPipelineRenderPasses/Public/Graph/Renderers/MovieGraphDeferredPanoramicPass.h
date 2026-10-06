@@ -34,7 +34,10 @@ namespace UE::MovieGraph::Rendering
 
 	protected:
 		UE_API virtual bool ShouldDiscardOutput(const TSharedRef<FSceneViewFamilyContext>& InFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const;
-		UE_API virtual FSceneViewStateInterface* GetSceneViewState(UMovieGraphDeferredPanoramicNode* ParentNodeThisFrame, int32_t PaneX, int32_t PaneY);
+		UE_API virtual FSceneViewStateInterface* GetSceneViewState(UMovieGraphDeferredPanoramicNode* ParentNodeThisFrame, int32_t PaneX, int32_t PaneY, UWorld* InWorld);
+
+		UE_DEPRECATED(6.0, "GetSceneViewState now also requires a UWorld.")
+		UE_API virtual FSceneViewStateInterface* GetSceneViewState(UMovieGraphDeferredPanoramicNode* ParentNodeThisFrame, int32_t PaneX, int32_t PaneY) final;
 
 	protected:
 		// A view state for each Pane (if History Per Pane is enabled)

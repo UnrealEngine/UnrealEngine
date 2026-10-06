@@ -331,10 +331,7 @@ void UAvaGameViewportClient::AddReferencedObjects(UObject* InThis, FReferenceCol
 	UAvaGameViewportClient* This = CastChecked<UAvaGameViewportClient>(InThis);
 	for (FSceneViewStateReference& ViewState : This->ViewStates)
 	{
-		if (ViewState.GetReference())
-		{
-			ViewState.GetReference()->AddReferencedObjects(InCollector);
-		}
+		ViewState.AddReferencedObjects(InCollector);
 	}
 	Super::AddReferencedObjects(InThis, InCollector);
 }

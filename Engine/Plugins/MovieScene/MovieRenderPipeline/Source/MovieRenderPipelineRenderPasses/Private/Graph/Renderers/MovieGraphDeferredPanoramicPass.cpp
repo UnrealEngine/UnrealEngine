@@ -306,45 +306,27 @@ void FMovieGraphDeferredPanoramicPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRe
 				AutoExposureViewStates[Index].ShareOrigin(&AutoExposureViewStates[0]);
 			}
 
-			for (int32 Index = 0; Index < CubeFace_MAX; Index++)
+			for (FSceneViewStateReference& ViewState : AutoExposureViewStates)
 			{
-				AutoExposureViewStates[Index].Allocate(InRenderer->GetWorld()->GetShaderPlatform());
+				ViewState.SetWorld(InRenderer->GetWorld());
 			}
 		}
 
 		// Now that we've stopped allocating View States, we can Allocate them all.
-		for (int32 Index = 0; Index < PaneViewStates.Num(); Index++)
+		for (FSceneViewStateReference& ViewState : PaneViewStates)
 		{
-			PaneViewStates[Index].Allocate(InRenderer->GetWorld()->GetShaderPlatform());
+			ViewState.SetWorld(InRenderer->GetWorld());
 		}
-
 	}
 }
 
 void FMovieGraphDeferredPanoramicPass::Teardown()
 {
-	for (int32 Index = 0; Index < PaneViewStates.Num(); Index++)
-	{
-		FSceneViewStateInterface* Ref = PaneViewStates[Index].GetReference();
-		if (Ref)
-		{
-			Ref->ClearMIDPool();
-		}
-		PaneViewStates[Index].Destroy();
-	}
 	PaneViewStates.Reset();
 
 	if (AutoExposureViewStates.Num() > 0)
 	{
 		check(AutoExposureViewStates.Num() == CubeFace_MAX)
-			for (int32 Index = 0; Index < CubeFace_MAX; Index++)
-			{
-				FSceneViewStateInterface* Ref = AutoExposureViewStates[Index].GetReference();
-				if (Ref)
-				{
-					Ref->ClearMIDPool();
-				}
-			}
 
 		// View states using FSceneViewStateReference::ShareOrigin need to be destroyed before their target, so remove last 5 elements first
 		AutoExposureViewStates.RemoveAt(1, CubeFace_MAX - 1);
@@ -358,22 +340,14 @@ void FMovieGraphDeferredPanoramicPass::AddReferencedObjects(FReferenceCollector&
 {
 	FMovieGraphImagePassBase::AddReferencedObjects(Collector);
 
-	for (int32 Index = 0; Index < PaneViewStates.Num(); Index++)
+	for (FSceneViewStateReference& ViewState : PaneViewStates)
 	{
-		FSceneViewStateInterface* Ref = PaneViewStates[Index].GetReference();
-		if (Ref)
-		{
-			Ref->AddReferencedObjects(Collector);
-		}
+		ViewState.AddReferencedObjects(Collector);
 	}
 
-	for (int32 Index = 0; Index < AutoExposureViewStates.Num(); Index++)
+	for (FSceneViewStateReference& ViewState : AutoExposureViewStates)
 	{
-		FSceneViewStateInterface* Ref = AutoExposureViewStates[Index].GetReference();
-		if (Ref)
-		{
-			Ref->AddReferencedObjects(Collector);
-		}
+		ViewState.AddReferencedObjects(Collector);
 	}
 }
 
@@ -412,7 +386,7 @@ bool FMovieGraphDeferredPanoramicPass::ShouldDiscardOutput(const TSharedRef<FSce
 	return false;
 }
 
-FSceneViewStateInterface* FMovieGraphDeferredPanoramicPass::GetSceneViewState(UMovieGraphDeferredPanoramicNode* ParentNodeThisFrame, int32_t PaneX, int32_t PaneY)
+FSceneViewStateInterface* FMovieGraphDeferredPanoramicPass::GetSceneViewState(UMovieGraphDeferredPanoramicNode* ParentNodeThisFrame, int32_t PaneX, int32_t PaneY, UWorld* InWorld)
 {
 	check(ParentNodeThisFrame);
 
@@ -423,12 +397,19 @@ FSceneViewStateInterface* FMovieGraphDeferredPanoramicPass::GetSceneViewState(UM
 	// If they don't have history-per-pane enabled, we don't allocate any view states.
 	if (PaneViewStates.Num() > 0)
 	{
-		// This function can't be const because GetReference() isn't const
-		return PaneViewStates[PaneIndex1D].GetReference();
+		return PaneViewStates[PaneIndex1D].GetForWorld(InWorld);
 	}
 
 	return nullptr;
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FSceneViewStateInterface* FMovieGraphDeferredPanoramicPass::GetSceneViewState(UMovieGraphDeferredPanoramicNode* ParentNodeThisFrame, int32_t PaneX, int32_t PaneY)
+{
+	checkNoEntry();
+	return nullptr;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FName FMovieGraphDeferredPanoramicPass::GetBranchName() const
 {
@@ -644,7 +625,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				ViewFamilyInitData.ViewModeIndex = ParentNodeThisFrame->GetViewModeIndex();
 				ViewFamilyInitData.ProjectionMode = CameraInfo.ViewInfo.ProjectionMode;
 
-				FSceneViewStateInterface* ViewState = GetSceneViewState(ParentNodeThisFrame, PaneX, PaneY);
+				FSceneViewStateInterface* ViewState = GetSceneViewState(ParentNodeThisFrame, PaneX, PaneY, ViewFamilyInitData.World);
 				if (ViewState && ParentNodeThisFrame->bAllocateHistoryPerPane && ParentNodeThisFrame->bPageToSystemMemory)
 				{
 					// If paging to system memory, restore the data needed for this particular Scene View History,

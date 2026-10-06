@@ -3,7 +3,20 @@
 #include "SceneViewStateReference.h"
 #include "EngineModule.h"
 #include "RendererInterface.h"
+#include "Engine/World.h"
 #include "SceneManagement.h"
+
+FSceneViewStateReference::FSceneViewStateReference(FSceneViewStateReference&& Other)
+	: Reference(Other.Reference)
+	, CachedWorld_DontAccess(Other.CachedWorld_DontAccess)
+	, ShareOriginTarget(Other.ShareOriginTarget)
+	, ShareOriginRefCount(Other.ShareOriginRefCount)
+{
+	Other.Reference = nullptr;
+	Other.CachedWorld_DontAccess = nullptr;
+	Other.ShareOriginTarget = nullptr;
+	Other.ShareOriginRefCount = 0;
+}
 
 FSceneViewStateReference::~FSceneViewStateReference()
 {
@@ -18,28 +31,54 @@ FSceneViewStateReference::~FSceneViewStateReference()
 	Destroy();
 }
 
-void FSceneViewStateReference::AllocateInternal(EShaderPlatform InShaderPlatform)
+void FSceneViewStateReference::AllocateInternal(UWorld* InWorld)
 {
+	check(CachedWorld_DontAccess == nullptr && Reference == nullptr);
+
+	const EShaderPlatform ShaderPlatform = InWorld ? InWorld->GetShaderPlatform() : GMaxRHIShaderPlatform;
+
 	FSceneViewStateInterface* ShareOriginInterface = nullptr;
 	if (ShareOriginTarget)
 	{
-		check(ShareOriginTarget->Reference);
-		ShareOriginInterface = ShareOriginTarget->Reference;
+		ShareOriginInterface = ShareOriginTarget->GetForWorld(InWorld);
+		check(ShareOriginInterface);
 	}
 
-	Reference = GetRendererModule().AllocateViewState(InShaderPlatform, ShareOriginInterface);
+	Reference = GetRendererModule().AllocateViewState(ShaderPlatform, ShareOriginInterface);
+	CachedWorld_DontAccess = InWorld;
 }
 
-void FSceneViewStateReference::Allocate(EShaderPlatform InShaderPlatform)
+void FSceneViewStateReference::SetWorld(UWorld* InWorld)
 {
-	check(!Reference);
+	if (Reference && InWorld != CachedWorld_DontAccess)
+	{
+		Destroy();
+	}
 
-	AllocateInternal(InShaderPlatform);
+	if (!Reference)
+	{
+		AllocateInternal(InWorld);
+	}
+}
+
+FSceneViewStateInterface* FSceneViewStateReference::GetForWorld(UWorld* InWorld)
+{
+	if (Reference && InWorld != CachedWorld_DontAccess)
+	{
+		Destroy();
+	}
+
+	if (!Reference)
+	{
+		AllocateInternal(InWorld);
+	}
+
+	return Reference;
 }
 
 void FSceneViewStateReference::Allocate(ERHIFeatureLevel::Type FeatureLevel)
 {
-	Allocate(GetFeatureLevelShaderPlatform(FeatureLevel));
+	checkNoEntry();
 }
 
 void FSceneViewStateReference::ShareOrigin(FSceneViewStateReference* Target)
@@ -58,5 +97,30 @@ void FSceneViewStateReference::Destroy()
 	{
 		Reference->Destroy();
 		Reference = nullptr;
+	}
+	CachedWorld_DontAccess = nullptr;
+}
+
+void FSceneViewStateReference::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (Reference)
+	{
+		Reference->AddReferencedObjects(Collector);
+	}
+}
+
+void FSceneViewStateReference::ClearObjectReferences(FStringView PackagePrefix)
+{
+	if (Reference)
+	{
+		Reference->ClearMIDPool(PackagePrefix);
+	}
+}
+
+void FSceneViewStateReference::ResetViewState_Debug()
+{
+	if (Reference)
+	{
+		Reference->ResetViewState();
 	}
 }

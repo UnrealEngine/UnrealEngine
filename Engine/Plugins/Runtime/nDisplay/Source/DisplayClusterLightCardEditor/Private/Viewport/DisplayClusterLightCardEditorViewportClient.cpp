@@ -2215,7 +2215,7 @@ void FDisplayClusterLightCardEditorViewportClient::GetSceneViewInitOptions(FScen
 		GetDPIScale()
 	);
 
-	ViewInitOptions.SceneViewStateInterface = ViewState.GetReference();
+	ViewInitOptions.SceneViewStateInterface = ViewState.GetForWorld(GetWorld());
 	ViewInitOptions.ViewElementDrawer = this;
 
 	ViewInitOptions.BackgroundColor = GetBackgroundColor();
@@ -2273,7 +2273,7 @@ void FDisplayClusterLightCardEditorViewportClient::GetNormalMapSceneViewInitOpti
 		MinZ,
 		MaxZ);
 
-	OutViewInitOptions.SceneViewStateInterface = ViewState.GetReference();
+	OutViewInitOptions.SceneViewStateInterface = ViewState.GetForWorld(GetWorld());
 	OutViewInitOptions.ViewElementDrawer = this;
 
 	OutViewInitOptions.EditorViewBitflag = (uint64)1 << ViewIndex, // send the bit for this view - each actor will check it's visibility bits against this

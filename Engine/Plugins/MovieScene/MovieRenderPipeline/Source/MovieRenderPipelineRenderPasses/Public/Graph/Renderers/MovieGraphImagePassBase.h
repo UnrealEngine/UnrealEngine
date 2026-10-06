@@ -137,9 +137,6 @@ namespace UE::MovieGraph::Rendering
 			const FIntPoint& InAccumulatorResolution,
 			const FIntPoint& InOutputResolution);
 
-		UE_DEPRECATED(5.6, "Use the version which takes a FSceneViewStateInterface pointer instead.")
-		UE_API virtual FSceneViewInitOptions CreateViewInitOptions(const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo, FSceneViewFamilyContext* InViewFamily, FSceneViewStateReference& InViewStateRef) const;
-		
 		/** Utility function for creating a FSceneView for the given InitOptions, Family, and Camera. */
 		UE_API virtual FSceneView* CreateSceneView(const FSceneViewInitOptions& InInitOptions, TSharedRef<FSceneViewFamilyContext> InViewFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const;
 

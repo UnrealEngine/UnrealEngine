@@ -442,7 +442,7 @@ void FAccumulationDOFViewportExtension::TickAmortizedRendering()
 		// Share exposure state with main viewport to prevent exposure divergence
 		if (FEditorViewportClient* EditorClient = LinkedViewportClient)
 		{
-			Config.ExposureViewState = EditorClient->ViewState.GetReference();
+			Config.ExposureViewState = EditorClient->ViewState.GetForWorld(World);
 		}
 
 		if (!ApertureSampler)

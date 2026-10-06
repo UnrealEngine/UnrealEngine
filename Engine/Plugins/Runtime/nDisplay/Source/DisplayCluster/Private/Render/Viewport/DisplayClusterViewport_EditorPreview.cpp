@@ -55,10 +55,7 @@ void FDisplayClusterViewport::CleanupViewState()
 	{
 		if (ViewState.IsValid())
 		{
-			if (FSceneViewStateInterface* Ref = ViewState->GetReference())
-			{
-				Ref->ClearMIDPool();
-			}
+			ViewState->ClearObjectReferences();
 		}
 	}
 }
@@ -91,14 +88,6 @@ TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> FDisplayClusterViewpor
 	if (!ViewStates[ViewIndex].IsValid())
 	{
 		ViewStates[ViewIndex] = MakeShared<FSceneViewStateReference>();
-	}
-
-	if (ViewStates[ViewIndex]->GetReference() == nullptr)
-	{
-		const UWorld* CurrentWorld = Configuration->GetCurrentWorld();
-		const EShaderPlatform ShaderPlatform = CurrentWorld ? CurrentWorld->GetShaderPlatform() : GMaxRHIShaderPlatform;
-
-		ViewStates[ViewIndex]->Allocate(ShaderPlatform);
 	}
 
 	return ViewStates[ViewIndex];

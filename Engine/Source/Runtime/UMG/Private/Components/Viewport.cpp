@@ -100,8 +100,7 @@ FUMGViewportClient::FUMGViewportClient(FPreviewScene* InPreviewScene)
 	, Viewport(nullptr)
 	, EngineShowFlags(ESFIM_Game)
 {
-	FSceneInterface* Scene = GetScene();
-	ViewState.Allocate(Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform);
+	ViewState.SetWorld(GetWorld());
 
 	BackgroundColor = FColor(55, 55, 55);
 }
@@ -291,7 +290,7 @@ FSceneView* FUMGViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily)
 	FMinimalViewInfo::CalculateProjectionMatrixGivenView(ViewInfo, AspectRatioAxisConstraint, Viewport, /*inout*/ ViewInitOptions);
 
 	ViewInitOptions.ViewFamily = ViewFamily;
-	ViewInitOptions.SceneViewStateInterface = ViewState.GetReference();
+	ViewInitOptions.SceneViewStateInterface = ViewState.GetForWorld(GetWorld());
 	ViewInitOptions.ViewElementDrawer = this;
 
 	ViewInitOptions.BackgroundColor = GetBackgroundColor();

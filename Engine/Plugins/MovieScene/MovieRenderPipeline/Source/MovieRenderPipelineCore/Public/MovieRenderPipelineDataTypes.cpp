@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieRenderPipelineDataTypes.h"
+
+#include "Engine/World.h"
 #include "MoviePipeline.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "RHI.h"
@@ -110,18 +112,27 @@ void FMoviePipelineCameraCutInfo::SetNextStateAfter(const EMovieRenderShotState 
 
 }
 
+MoviePipeline::FMoviePipelineRenderPassInitSettings::FMoviePipelineRenderPassInitSettings(UWorld* InWorld, const FIntPoint& InBackbufferResolution, const FIntPoint& InTileCount)
+	: World(InWorld)
+	, BackbufferResolution(InBackbufferResolution)
+	, TileCount(InTileCount)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-MoviePipeline::FMoviePipelineRenderPassInitSettings::FMoviePipelineRenderPassInitSettings()
+	, FeatureLevel(InWorld ? InWorld->GetFeatureLevel() : GMaxRHIFeatureLevel)
+	, ShaderPlatform(InWorld ? InWorld->GetShaderPlatform() : GMaxRHIShaderPlatform)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
-	FeatureLevel = GMaxRHIFeatureLevel;
-	ShaderPlatform = GMaxRHIShaderPlatform;
 }
 
 MoviePipeline::FMoviePipelineRenderPassInitSettings::FMoviePipelineRenderPassInitSettings(ERHIFeatureLevel::Type InFeatureLevel, const FIntPoint& InBackbufferResolution, const FIntPoint& InTileCount)
-	: FMoviePipelineRenderPassInitSettings(InFeatureLevel, GetFeatureLevelShaderPlatform(InFeatureLevel), InBackbufferResolution, InTileCount)
+	: World(nullptr)
+	, BackbufferResolution(InBackbufferResolution)
+	, TileCount(InTileCount)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	, FeatureLevel(InFeatureLevel)
+	, ShaderPlatform(GShaderPlatformForFeatureLevel[InFeatureLevel])
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool MoviePipeline::FTileWeight1D::operator==(const FTileWeight1D& Rhs) const
 {

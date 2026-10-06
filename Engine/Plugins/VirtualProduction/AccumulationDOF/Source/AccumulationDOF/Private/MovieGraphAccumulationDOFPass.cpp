@@ -57,7 +57,7 @@ void FMovieGraphAccumulationDOFPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRend
 	CachedActualNumSamples = 0;
 	CachedEffectiveDOFSplatSize = 0.f;
 
-	const UWorld* World = InRenderer->GetWorld();
+	UWorld* World = InRenderer->GetWorld();
 	if (!World)
 	{
 		UE_LOGF(LogAccumulationDOFMRG, Warning, "Invalid world found. Accumulation DOF pass will not be set up properly.");
@@ -83,9 +83,8 @@ void FMovieGraphAccumulationDOFPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRend
 	}
 	for (TPair<FIntPoint, FSceneViewStateReference>& Pair : InjectionViewStates)
 	{
-		// Allocate after the map is populated
-		Pair.Value.Allocate(World->GetShaderPlatform());
-		if (FSceneViewStateInterface* ViewStateInterface = Pair.Value.GetReference())
+		// SetWorld/Allocate after the map is populated
+		if (FSceneViewStateInterface* ViewStateInterface = Pair.Value.GetForWorld(World))
 		{
 			if (World->Scene)
 			{
@@ -116,15 +115,6 @@ void FMovieGraphAccumulationDOFPass::Teardown()
 	CaptureExtension.Reset();
 	InjectionExtension.Reset();
 
-	for (TPair<FIntPoint, FSceneViewStateReference>& Pair : InjectionViewStates)
-	{
-		if (FSceneViewStateInterface* ViewStateInterface = Pair.Value.GetReference())
-		{
-			ViewStateInterface->ClearMIDPool();
-		}
-		Pair.Value.Destroy();
-	}
-
 	InjectionViewStates.Empty();
 	InjectionStatesInitialized.Empty();
 
@@ -143,10 +133,7 @@ void FMovieGraphAccumulationDOFPass::AddReferencedObjects(FReferenceCollector& C
 	// Protect the per-tile injection view states from garbage collection
 	for (TPair<FIntPoint, FSceneViewStateReference>& Pair : InjectionViewStates)
 	{
-		if (FSceneViewStateInterface* InjectionViewRef = Pair.Value.GetReference())
-		{
-			InjectionViewRef->AddReferencedObjects(Collector);
-		}
+		Pair.Value.AddReferencedObjects(Collector);
 	}
 }
 
@@ -242,6 +229,8 @@ void FMovieGraphAccumulationDOFPass::Render(const FMovieGraphTraversalContext& I
 		FMath::CeilToInt(ResolutionAndCameraInfo.TileSize.X * TileOverlapFraction),
 		FMath::CeilToInt(ResolutionAndCameraInfo.TileSize.Y * TileOverlapFraction));
 
+	UWorld* GraphWorld = GraphRenderer->GetWorld();
+
 	for (int32 TileY = 0; TileY < CurrentTileCount.Y; ++TileY)
 	{
 		for (int32 TileX = 0; TileX < CurrentTileCount.X; ++TileX)
@@ -255,7 +244,7 @@ void FMovieGraphAccumulationDOFPass::Render(const FMovieGraphTraversalContext& I
 				&& ParentNodeThisFrame->GetEnablePageToSystemMemory();
 			if (bMirrorViewStates)
 			{
-				if (FSceneViewStateInterface* CaptureViewState = FMovieGraphDeferredPass::GetSceneViewState(ParentNodeThisFrame, CurrentTileIndex.X, CurrentTileIndex.Y))
+				if (FSceneViewStateInterface* CaptureViewState = FMovieGraphDeferredPass::GetSceneViewState(ParentNodeThisFrame, CurrentTileIndex.X, CurrentTileIndex.Y, GraphWorld))
 				{
 					CaptureViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
 				}
@@ -314,7 +303,7 @@ void FMovieGraphAccumulationDOFPass::Render(const FMovieGraphTraversalContext& I
 			// per-tile map and has its own backup inside RenderInjectionAndSubmit.
 			if (bMirrorViewStates)
 			{
-				if (FSceneViewStateInterface* CaptureViewState = FMovieGraphDeferredPass::GetSceneViewState(ParentNodeThisFrame, CurrentTileIndex.X, CurrentTileIndex.Y))
+				if (FSceneViewStateInterface* CaptureViewState = FMovieGraphDeferredPass::GetSceneViewState(ParentNodeThisFrame, CurrentTileIndex.X, CurrentTileIndex.Y, GraphWorld))
 				{
 					CaptureViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
 				}
@@ -458,7 +447,7 @@ void FMovieGraphAccumulationDOFPass::ApplyMovieGraphOverridesToSceneView(
 	}
 }
 
-FSceneViewStateInterface* FMovieGraphAccumulationDOFPass::GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY)
+FSceneViewStateInterface* FMovieGraphAccumulationDOFPass::GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY, UWorld* InWorld)
 {
 	// During injection pass, use the per-tile dedicated injection view state.
 	if (bInInjectionPass)
@@ -467,17 +456,25 @@ FSceneViewStateInterface* FMovieGraphAccumulationDOFPass::GetSceneViewState(UMov
 		if (ensureMsgf(Ref, TEXT("AccumulationDOF: missing per-tile injection view state for [%d,%d] (CurrentTileCount [%d,%d]). Falling back to base view state — temporal history will be wrong."),
 				TileX, TileY, CurrentTileCount.X, CurrentTileCount.Y))
 		{
-			if (FSceneViewStateInterface* ViewStateInterface = Ref->GetReference())
+			if (FSceneViewStateInterface* ViewStateInterface = Ref->GetForWorld(InWorld))
 			{
 				return ViewStateInterface;
 			}
 		}
 	}
 
-	FSceneViewStateInterface* BaseState = FMovieGraphDeferredPass::GetSceneViewState(ParentNodeThisFrame, TileX, TileY);
+	FSceneViewStateInterface* BaseState = FMovieGraphDeferredPass::GetSceneViewState(ParentNodeThisFrame, TileX, TileY, InWorld);
 
 	return BaseState;
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FSceneViewStateInterface* FMovieGraphAccumulationDOFPass::GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY)
+{
+	checkNoEntry();
+	return nullptr;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FMovieGraphAccumulationDOFPass::GetPreviewBannerMessages(TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const
 {
@@ -846,9 +843,11 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	// Build view family init data
 	const ESceneCaptureSource SceneCaptureSource = ParentNodeThisFrame->GetDisableToneCurve() ? ESceneCaptureSource::SCS_FinalColorHDR : ESceneCaptureSource::SCS_FinalToneCurveHDR;
 
+	UWorld* GraphWorld = GraphRenderer->GetWorld();
+
 	UE::MovieGraph::Rendering::FViewFamilyInitData ViewFamilyInitData;
 	ViewFamilyInitData.RenderTarget = RenderTargetResource;
-	ViewFamilyInitData.World = GraphRenderer->GetWorld();
+	ViewFamilyInitData.World = GraphWorld;
 	ViewFamilyInitData.TimeData = InTimeData;
 	ViewFamilyInitData.SceneCaptureSource = SceneCaptureSource;
 	ViewFamilyInitData.bWorldIsPaused = false;
@@ -865,7 +864,7 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	{
 		if (FSceneViewStateReference* InjectionRef = InjectionViewStates.Find(CurrentTileIndex))
 		{
-			if (FSceneViewStateInterface* InjectionViewState = InjectionRef->GetReference())
+			if (FSceneViewStateInterface* InjectionViewState = InjectionRef->GetForWorld(GraphWorld))
 			{
 				InjectionViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
 			}
@@ -897,7 +896,7 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	}
 
 	// Render injection
-	FCanvas Canvas = FCanvas(RenderTargetResource, nullptr, GraphRenderer->GetWorld(), GraphRenderer->GetWorld()->GetShaderPlatform(), FCanvas::CDM_DeferDrawing, 1.0f);
+	FCanvas Canvas = FCanvas(RenderTargetResource, nullptr, GraphWorld, GraphWorld->GetShaderPlatform(), FCanvas::CDM_DeferDrawing, 1.0f);
 	GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.ToSharedPtr().Get());
 
 	// Transition the render target from RTV to SRV so the surface reader can safely
@@ -915,7 +914,7 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	{
 		if (FSceneViewStateReference* InjectionRef = InjectionViewStates.Find(CurrentTileIndex))
 		{
-			if (FSceneViewStateInterface* InjectionViewState = InjectionRef->GetReference())
+			if (FSceneViewStateInterface* InjectionViewState = InjectionRef->GetForWorld(GraphWorld))
 			{
 				InjectionViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
 			}

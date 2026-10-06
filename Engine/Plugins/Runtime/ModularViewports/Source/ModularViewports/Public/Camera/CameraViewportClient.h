@@ -22,7 +22,6 @@ namespace UE
 	class FCameraViewportClient : public FGameplayViewportClient, public FGCObject
 	{
 		TWeakObjectPtr<const UCameraComponent> Camera;
-		TWeakObjectPtr<UWorld> ViewStateWorld;
 		FSceneViewStateReference ViewState;
 		ETouchEventFamilies EnabledTouchEventFamilies;
 		ECollisionChannel TouchTraceChannel;

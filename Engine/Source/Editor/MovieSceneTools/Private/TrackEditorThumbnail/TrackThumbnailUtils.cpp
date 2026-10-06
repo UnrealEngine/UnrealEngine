@@ -9,6 +9,7 @@
 #include "MovieSceneToolsUserSettings.h"
 #include "SceneViewExtension.h"
 #include "RendererInterface.h"
+#include "SceneInterface.h"
 
 static TAutoConsoleVariable<int32> CVarSequencerUsePostProcessThumbnails(
 	TEXT("Sequencer.UsePostProcessThumbnails"),
@@ -65,13 +66,7 @@ namespace UE::MoveSceneTools
 
 			// Default eye adaptation requires a viewstate.
 			ViewFamily.EngineShowFlags.EyeAdaptation = true;
-			UMovieSceneUserThumbnailSettings* ThumbnailSettings = GetMutableDefault<UMovieSceneUserThumbnailSettings>();
-			FSceneViewStateInterface* Ref = ThumbnailSettings->ViewState.GetReference();
-			if (!Ref)
-			{
-				ThumbnailSettings->ViewState.Allocate(ViewFamily.GetShaderPlatform());
-			}
-			ViewStateInterface = ThumbnailSettings->ViewState.GetReference();
+			ViewStateInterface = GetMutableDefault<UMovieSceneUserThumbnailSettings>()->ViewState.GetForWorld(Scene.GetWorld());
 			break;
 		}
 

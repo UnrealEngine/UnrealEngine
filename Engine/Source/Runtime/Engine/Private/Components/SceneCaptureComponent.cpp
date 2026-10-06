@@ -309,13 +309,9 @@ void USceneCaptureComponent::AddReferencedObjects(UObject* InThis, FReferenceCol
 {
 	USceneCaptureComponent* This = CastChecked<USceneCaptureComponent>(InThis);
 
-	for (int32 ViewIndex = 0; ViewIndex < This->ViewStates.Num(); ViewIndex++)
+	for (FSceneViewStateReference& ViewState : This->ViewStates)
 	{
-		FSceneViewStateInterface* Ref = This->ViewStates[ViewIndex].GetReference();
-		if (Ref)
-		{
-			Ref->AddReferencedObjects(Collector);
-		}
+		ViewState.AddReferencedObjects(Collector);
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -412,25 +408,20 @@ FSceneViewStateInterface* USceneCaptureComponent::GetViewState(int32 ViewIndex)
 		ViewStates.Add(new FSceneViewStateReference());
 
 		// Cube map view states can share an origin, saving memory and performance
-		if ((ViewStates.Num() > 1) && IsCube())
+		if (ViewStates.Num() > 1 && IsCube())
 		{
 			ViewStates.Last().ShareOrigin(&ViewStates[0]);
 		}
 	}
 
-	FSceneViewStateInterface* ViewStateInterface = ViewStates[ViewIndex].GetReference();
-	if ((bCaptureEveryFrame || bAlwaysPersistRenderingState) && ViewStateInterface == NULL)
+	if (bCaptureEveryFrame || bAlwaysPersistRenderingState)
 	{
-		const EShaderPlatform ShaderPlatform = GetScene() ? GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
-		ViewStates[ViewIndex].Allocate(ShaderPlatform);
-		ViewStateInterface = ViewStates[ViewIndex].GetReference();
+		return ViewStates[ViewIndex].GetForWorld(GetWorld());
 	}
-	else if (!bCaptureEveryFrame && ViewStateInterface && !bAlwaysPersistRenderingState)
-	{
-		ViewStates[ViewIndex].Destroy();
-		ViewStateInterface = NULL;
-	}
-	return ViewStateInterface;
+
+	ViewStates[ViewIndex].Destroy();
+
+	return nullptr;
 }
 
 void USceneCaptureComponent::UpdateShowFlags()
@@ -606,10 +597,6 @@ void USceneCaptureComponent::OnUnregister()
 	{
 		FScopeLock ScopeLock(&SceneCapturesToUpdateMapCS);
 		SceneCapturesToUpdateMap.Remove(GetWorld(), this);
-	}
-	for (int32 ViewIndex = 0; ViewIndex < ViewStates.Num(); ViewIndex++)
-	{
-		ViewStates[ViewIndex].Destroy();
 	}
 
 	// Manually destroy the view state array here.  To account for the possibility of "FSceneViewStateReference::ShareOrigin" being used,
@@ -1245,13 +1232,11 @@ void UPlanarReflectionComponent::PostEditChangeProperty(FPropertyChangedEvent& P
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	for (int32 ViewIndex = 0; ViewIndex < ViewStates.Num(); ViewIndex++)
+	for (FSceneViewStateReference& ViewState : ViewStates)
 	{
-		const EShaderPlatform ShaderPlatform = GetScene() ? GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
-
 		// Recreate the view state to reset temporal history so that property changes can be seen immediately
-		ViewStates[ViewIndex].Destroy();
-		ViewStates[ViewIndex].Allocate(ShaderPlatform);
+		ViewState.Destroy();
+		ViewState.SetWorld(GetWorld());
 	}
 
 	if (ProxyMeshComponent)

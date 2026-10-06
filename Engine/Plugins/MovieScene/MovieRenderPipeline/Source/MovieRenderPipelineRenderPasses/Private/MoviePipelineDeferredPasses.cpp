@@ -336,9 +336,9 @@ void UMoviePipelineDeferredPassBase::SetupImpl(const MoviePipeline::FMoviePipeli
 		// Now that we have an array of view states, allocate each one.
 		for (TPair<FIntPoint, FMultiCameraViewStateData::FPerTile>& Pair : CameraData.TileData)
 		{
-			for (int32 Index = 0; Index < Pair.Value.SceneViewStates.Num(); Index++)
+			for (FSceneViewStateReference& ViewStateRef : Pair.Value.SceneViewStates)
 			{
-				Pair.Value.SceneViewStates[Index].Allocate(InPassInitSettings.ShaderPlatform);
+				ViewStateRef.SetWorld(InPassInitSettings.World);
 			}
 		}
 	}
@@ -404,21 +404,6 @@ void UMoviePipelineDeferredPassBase::TeardownImpl()
 	ActiveHighPrecisionPostProcessMaterials.Reset();
 	UniqueStencilLayerNames.Reset();
 
-	for (FMultiCameraViewStateData& CameraData : CameraViewStateData)
-	{
-		for (TPair<FIntPoint, FMultiCameraViewStateData::FPerTile>& Pair : CameraData.TileData)
-		{
-			for (int32 Index = 0; Index < Pair.Value.SceneViewStates.Num(); Index++)
-			{
-				FSceneViewStateInterface* Ref = Pair.Value.SceneViewStates[Index].GetReference();
-				if (Ref)
-				{
-					Ref->ClearMIDPool();
-				}
-				Pair.Value.SceneViewStates[Index].Destroy();
-			}
-		}
-	}
 	CameraViewStateData.Reset();
 	
 	OCIOSceneViewExtension.Reset();
@@ -453,11 +438,7 @@ void UMoviePipelineDeferredPassBase::AddReferencedObjects(UObject* InThis, FRefe
 		{
 			for (int32 Index = 0; Index < Pair.Value.SceneViewStates.Num(); Index++)
 			{
-				FSceneViewStateInterface* Ref = Pair.Value.SceneViewStates[Index].GetReference();
-				if (Ref)
-				{
-					Ref->AddReferencedObjects(Collector);
-				}
+				Pair.Value.SceneViewStates[Index].AddReferencedObjects(Collector);
 			}
 		}
 	}
@@ -477,7 +458,7 @@ struct FDeferredPassRenderStatePayload : public UMoviePipelineImagePassBase::IVi
 }
 
 
-FSceneViewStateInterface* UMoviePipelineDeferredPassBase::GetSceneViewStateInterface(IViewCalcPayload* OptPayload)
+FSceneViewStateInterface* UMoviePipelineDeferredPassBase::GetSceneViewStateInterface(UWorld* InWorld, IViewCalcPayload* OptPayload)
 {
 	UE::MoviePipeline::FDeferredPassRenderStatePayload* Payload = (UE::MoviePipeline::FDeferredPassRenderStatePayload*)OptPayload;
 	check(Payload);
@@ -489,13 +470,13 @@ FSceneViewStateInterface* UMoviePipelineDeferredPassBase::GetSceneViewStateInter
 	FIntPoint TileIndex = CameraData.TileData.Num() == 1 ? FIntPoint(0, 0) : Payload->TileIndex;
 	if (FMultiCameraViewStateData::FPerTile* TileData = CameraData.TileData.Find(TileIndex))
 	{
-		return TileData->SceneViewStates[Payload->SceneViewIndex].GetReference();
+		return TileData->SceneViewStates[Payload->SceneViewIndex].GetForWorld(InWorld);
 	}
 
 	return nullptr;
 }
 
-FSceneViewStateInterface* UMoviePipelineDeferredPassBase::GetExposureSceneViewStateInterface(IViewCalcPayload* OptPayload, int32 CubeFaceIndex)
+FSceneViewStateInterface* UMoviePipelineDeferredPassBase::GetExposureSceneViewStateInterface(UWorld* InWorld, IViewCalcPayload* OptPayload, int32 CubeFaceIndex)
 {
 	UE::MoviePipeline::FDeferredPassRenderStatePayload* Payload = (UE::MoviePipeline::FDeferredPassRenderStatePayload*)OptPayload;
 	check(Payload);
@@ -507,7 +488,7 @@ FSceneViewStateInterface* UMoviePipelineDeferredPassBase::GetExposureSceneViewSt
 	FMultiCameraViewStateData& CameraData = CameraViewStateData[LocalCameraIndex];
 	if (FMultiCameraViewStateData::FPerTile* TileData = CameraData.TileData.Find(FIntPoint(-1,-1)))
 	{
-		return TileData->SceneViewStates[0].GetReference();
+		return TileData->SceneViewStates[0].GetForWorld(InWorld);
 	}
 	else
 	{
@@ -847,6 +828,8 @@ void UMoviePipelineDeferredPassBase::RenderSample_GameThreadImpl(const FMoviePip
 
 void UMoviePipelineDeferredPassBase::OnTileStartImpl(FIntPoint TileIndexes)
 {
+	UWorld* LocalWorld = GetWorld();
+
 	for (FMultiCameraViewStateData& CameraData : CameraViewStateData)
 	{
 		if (CameraData.SystemMemoryMirror && bRenderMainPass)
@@ -854,7 +837,7 @@ void UMoviePipelineDeferredPassBase::OnTileStartImpl(FIntPoint TileIndexes)
 			FMultiCameraViewStateData::FPerTile* TileData = CameraData.TileData.Find(TileIndexes);
 			if (TileData && TileData->SceneViewStates.Num())
 			{
-				TileData->SceneViewStates[0].GetReference()->SystemMemoryMirrorRestore(CameraData.SystemMemoryMirror.Get());
+				TileData->SceneViewStates[0].GetForWorld(LocalWorld)->SystemMemoryMirrorRestore(CameraData.SystemMemoryMirror.Get());
 			}
 		}
 	}
@@ -862,6 +845,8 @@ void UMoviePipelineDeferredPassBase::OnTileStartImpl(FIntPoint TileIndexes)
 
 void UMoviePipelineDeferredPassBase::OnTileEndImpl(FIntPoint TileIndexes)
 {
+	UWorld* LocalWorld = GetWorld();
+
 	for (FMultiCameraViewStateData& CameraData : CameraViewStateData)
 	{
 		if (CameraData.SystemMemoryMirror && bRenderMainPass)
@@ -869,7 +854,7 @@ void UMoviePipelineDeferredPassBase::OnTileEndImpl(FIntPoint TileIndexes)
 			FMultiCameraViewStateData::FPerTile* TileData = CameraData.TileData.Find(TileIndexes);
 			if (TileData && TileData->SceneViewStates.Num())
 			{
-				TileData->SceneViewStates[0].GetReference()->SystemMemoryMirrorBackup(CameraData.SystemMemoryMirror.Get());
+				TileData->SceneViewStates[0].GetForWorld(LocalWorld)->SystemMemoryMirrorBackup(CameraData.SystemMemoryMirror.Get());
 			}
 		}
 	}

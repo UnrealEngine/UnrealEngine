@@ -45,7 +45,7 @@ void UMoviePipelineImagePassBase::SetupImpl(const MoviePipeline::FMoviePipelineR
 	Super::SetupImpl(InPassInitSettings);
 
 	// Allocate 
-	ViewState.Allocate(InPassInitSettings.ShaderPlatform);
+	ViewState.SetWorld(InPassInitSettings.World);
 }
 
 void UMoviePipelineImagePassBase::WaitUntilTasksComplete()
@@ -79,11 +79,6 @@ void UMoviePipelineImagePassBase::TeardownImpl()
 	SurfaceQueues.Empty();
 	TileRenderTargets.Empty();
 
-	FSceneViewStateInterface* Ref = ViewState.GetReference();
-	if (Ref)
-	{
-		Ref->ClearMIDPool();
-	}
 	ViewState.Destroy();
 
 	Super::TeardownImpl();
@@ -93,12 +88,7 @@ void UMoviePipelineImagePassBase::AddReferencedObjects(UObject* InThis, FReferen
 {
 	Super::AddReferencedObjects(InThis, Collector);
 
-	UMoviePipelineImagePassBase& This = *CastChecked<UMoviePipelineImagePassBase>(InThis);
-	FSceneViewStateInterface* Ref = This.ViewState.GetReference();
-	if (Ref)
-	{
-		Ref->AddReferencedObjects(Collector);
-	}
+	CastChecked<UMoviePipelineImagePassBase>(InThis)->ViewState.AddReferencedObjects(Collector);
 }
 
 void UMoviePipelineImagePassBase::RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState)
@@ -654,12 +644,13 @@ FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFa
 	// Scale the DoF sensor scale to counteract overscan, otherwise the size of Bokeh changes when you have Overscan enabled.
 	DofSensorScale *= 1.0 + InOutSampleState.OverscanPercentage;
 
-	ViewInitOptions.SceneViewStateInterface = GetSceneViewStateInterface(OptPayload);
+	UWorld* World = GetPipeline()->GetWorld();
+	ViewInitOptions.SceneViewStateInterface = GetSceneViewStateInterface(World, OptPayload);
 
 	// If not the auto exposure pass, attempt to get the view state interface from the auto exposure pass
 	if (!bAutoExposurePass)
 	{
-		ViewInitOptions.ExposureSceneViewStateInterface = GetExposureSceneViewStateInterface(OptPayload);
+		ViewInitOptions.ExposureSceneViewStateInterface = GetExposureSceneViewStateInterface(World, OptPayload);
 	}
 
 	FSceneView* View = new FSceneView(ViewInitOptions);

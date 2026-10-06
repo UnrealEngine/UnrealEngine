@@ -33,11 +33,7 @@ void UMovieSceneUserThumbnailSettings::PostEditChangeProperty(FPropertyChangedEv
 
 void UMovieSceneUserThumbnailSettings::AddReferencedObjects(UObject* InThis, FReferenceCollector& InCollector)
 {
-	UMovieSceneUserThumbnailSettings* This = CastChecked<UMovieSceneUserThumbnailSettings>(InThis);
-	if (This->ViewState.GetReference())
-	{
-		This->ViewState.GetReference()->AddReferencedObjects(InCollector);
-	}
+	CastChecked<UMovieSceneUserThumbnailSettings>(InThis)->ViewState.AddReferencedObjects(InCollector);
 	Super::AddReferencedObjects(InThis, InCollector);
 }
 
