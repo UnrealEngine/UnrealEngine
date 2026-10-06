@@ -5185,7 +5185,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 				UE::AssetDataGather::FDirectoryResults& DirectoryResults = FindOrAddAssetDirResults(AssetData->PackagePath);
 				DirectoryResults.AssetResults.Add(MoveTemp(AssetData));
 			}
-			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResultsForGameThread)
+			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResultsForGameThread) //-V1078
 			{
 				UE::AssetDataGather::FDirectoryResults& DirectoryResults = FindOrAddAssetDirResults(AssetData->PackagePath);
 				DirectoryResults.AssetResultsForGameThread.Add(MoveTemp(AssetData));
@@ -5211,7 +5211,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			{
 				FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResults.Add(MoveTemp(DependencyData));
 			}
-			for (FPackageDependencyData& DependencyData : LocalDependencyResultsForGameThread)
+			for (FPackageDependencyData& DependencyData : LocalDependencyResultsForGameThread) //-V1078
 			{
 				FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResultsForGameThread.Add(MoveTemp(DependencyData));
 			}
