@@ -14,7 +14,7 @@ namespace UE::UAF
 	// Reads a cached pose by name and pushes a non-owning immutable reference to it onto the eval stack.
 	// The pose must have been cached earlier in the same eval pass with the same name.
 	// Downstream ops that need to mutate the pushed entry will copy lazily via GetMutable().
-	// If no pose with the given name exists, pushes an empty bundle as a fallback.
+	// If no pose with the given name exists, pushes an empty bundle as a fallback and warns once until the pose is cached again.
 	USTRUCT()
 	struct FUAFPushCachedPoseAnimOp : public FUAFAnimOp
 	{
@@ -29,6 +29,9 @@ namespace UE::UAF
 	private:
 		// Name of the cached pose to read back. Must match the name used when caching.
 		FName CachedPoseName = NAME_None;
+
+		// Set after warning about a missing cached pose, so a pose that stays missing logs once and not every evaluation
+		bool bHasWarnedMissingCachedPose = false;
 	};
 }
 
