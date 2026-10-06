@@ -385,8 +385,9 @@ public:
 	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams);
 	UE_API virtual void AdjustSettingsFromCache();
 
+#if WITH_EDITOR
 	/**
-	 * Called with every pipeline of the stack, before the import dialog displays them and again right before the pipelines execute.
+	 * Temporary solution for UE-392470: Called with every pipeline of the stack, before the import dialog displays them and again right before the pipelines execute.
 	 * Override it when this pipeline's settings constrain the settings of other pipelines in the same stack.
 	 * The function must be idempotent, since it is called many times while the user edits the stack.
 	 *
@@ -395,6 +396,7 @@ public:
 	virtual void AdjustOtherPipelinesSettings(TConstArrayView<UInterchangePipelineBase*> StackPipelines)
 	{
 	}
+#endif //WITH_EDITOR
 
 	/** Transfer the source pipeline adjust settings to this pipeline. */
 	UE_API void TransferAdjustSettings(const UInterchangePipelineBase* SourcePipeline);
