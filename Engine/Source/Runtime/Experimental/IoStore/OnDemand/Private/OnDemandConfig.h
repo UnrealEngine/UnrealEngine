@@ -6,6 +6,7 @@
 #include "Containers/AnsiString.h"
 #include "Containers/StringView.h"
 #include "IO/IoStatus.h"
+#include "OnDemandContentFilter.h"
 #include "UObject/NameTypes.h"
 
 namespace UE::IoStore
@@ -25,6 +26,7 @@ struct FOnDemandIoStoreConfig
 {
 	TArray<FOnDemandHostGroupConfig>	HostConfigs;
 	TArray<FOnDemandMountArgs>			StartupMountArgs;
+	TArray<FOnDemandContentFilter>		ContentFilters;
 	bool								bUsePerContainerTocs = false;
 };
 

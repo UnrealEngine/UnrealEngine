@@ -4190,6 +4190,7 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
 			InstallArgs.MountId = InstallBundle.ToString();
+			InstallArgs.EnabledContentFilters = GetDefault<UGameFeaturesSubsystemSettings>()->OnDemandContentFilters;
 			InstallArgs.TagSets.Emplace(TEXTVIEW("mount"));
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			InstallArgs.ContentHandle = ShaderLibraryContentHandles[i];
@@ -4295,6 +4296,7 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
 			InstallArgs.MountId = InstallBundle.ToString();
+			InstallArgs.EnabledContentFilters = GetDefault<UGameFeaturesSubsystemSettings>()->OnDemandContentFilters;
 			if (InstallMode == EStreamingAssetInstallMode::GfpRequiredOnly)
 			{
 				InstallArgs.TagSets.Emplace(TEXTVIEW("required"));

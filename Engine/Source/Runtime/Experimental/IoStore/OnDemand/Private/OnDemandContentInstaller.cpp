@@ -243,6 +243,24 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+FString GetPackageIdDebugString(FPackageId PackageId)
+{
+#if WITH_PACKAGEID_NAME_MAP
+	if (const FName Name = PackageId.GetName(); Name.IsNone() == false)
+	{
+		return Name.ToString();
+	}
+#endif
+	TUtf8StringBuilder<128> Filename;
+	TStringBuilder<128> PackageName;
+	if (const FStringView View = TryConvertChunkIdToPackageName(CreatePackageDataChunkId(PackageId), Filename, PackageName); View.IsEmpty() == false)
+	{
+		return FString(View);
+	}
+	return LexToString(PackageId);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void VisitPackageDependencies(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FPackageId>& PackageIds, 
@@ -278,6 +296,8 @@ void VisitPackageDependencies(
 			FPackageId	RedirectedToPackageId;
 			if (PackageStore.GetPackageRedirectInfo(PackageId, SourcePackageName, RedirectedToPackageId))
 			{
+				UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Dependency walk redirected '%ls' to '%ls'",
+					*GetPackageIdDebugString(PackageId), *GetPackageIdDebugString(RedirectedToPackageId));
 				PackageId = RedirectedToPackageId;
 			}
 		}
@@ -297,6 +317,9 @@ void VisitPackageDependencies(
 			PackageId,
 			PackageStoreEntry,
 			bOnDemand });
+
+		UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Dependency walk visited '%ls', Status=%ls, OnDemand=%d, Imports=%d",
+			*GetPackageIdDebugString(PackageId), LexToString(EntryStatus), bOnDemand ? 1 : 0, PackageStoreEntry.ImportedPackageIds.Num());
 
 		const bool bContinue = Visitor(PackageId, EntryStatus, PackageStoreEntry, bOnDemand);
 		if (bContinue == false)
@@ -321,20 +344,70 @@ void VisitPackageDependencies(
 				for (uint32 Idx : Indices)
 				{
 					const FPackageId& SoftRef = SoftReferences[Idx];
-					if (SoftRefFilter && !(*SoftRefFilter)(SoftRef))
+					if (Visited.Contains(SoftRef))
 					{
 						continue;
 					}
 
-					if (!Visited.Contains(SoftRef))
+					if (SoftRefFilter)
 					{
-						Queue.Add(SoftRef);
+						// Filter the redirect target as well, filters match the packages that are actually installed
+						FName		SourcePackageName;
+						FPackageId	RedirectedToPackageId;
+						const bool	bIsRedirected = PackageStore.GetPackageRedirectInfo(SoftRef, SourcePackageName, RedirectedToPackageId);
+						if (!(*SoftRefFilter)(SoftRef, PackageId) || (bIsRedirected && !(*SoftRefFilter)(RedirectedToPackageId, PackageId)))
+						{
+							continue;
+						}
 					}
+
+					Queue.Add(SoftRef);
 				}
 			}
 		}
 	}
 }
+////////////////////////////////////////////////////////////////////////////////
+/** Soft reference filter for an install request, combining its ExcludedPackageIds and content filters. */
+struct FInstallSoftRefFilter
+{
+	FInstallSoftRefFilter(const TArray<FPackageId>& InExcludedPackageIds, const FOnDemandContentFilterSet& InContentFilters)
+		: ExcludedPackageIds(InExcludedPackageIds)
+		, ContentFilters(InContentFilters)
+	{
+	}
+
+	bool IsEmpty() const
+	{
+		return ExcludedPackageIds.IsEmpty() && ContentFilters.IsEmpty();
+	}
+
+	bool operator()(FPackageId SoftRef, FPackageId Referencer)
+	{
+		// This might need to be a set but right now the expectation is that its a small list
+		if (ExcludedPackageIds.Contains(SoftRef))
+		{
+			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Excluded soft reference '%ls' -> '%ls'",
+				*GetPackageIdDebugString(Referencer), *GetPackageIdDebugString(SoftRef));
+			return false;
+		}
+
+		if (const FName FilterName = ContentFilters.FindFilter(SoftRef); FilterName.IsNone() == false)
+		{
+			++FilteredCount;
+			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Content filter '%ls' skipped soft reference '%ls' -> '%ls'",
+				*FilterName.ToString(), *GetPackageIdDebugString(Referencer), *GetPackageIdDebugString(SoftRef));
+			return false;
+		}
+
+		return true;
+	}
+
+	const TArray<FPackageId>&			ExcludedPackageIds;
+	const FOnDemandContentFilterSet&	ContentFilters;
+	int32								FilteredCount = 0;
+};
+
 ////////////////////////////////////////////////////////////////////////////////
 static bool IsPackageStoreEntryMissing(EPackageStoreEntryStatus EntryStatus)
 {
@@ -355,6 +428,7 @@ void ResolveChunksToInstall(
 	const FStringView MountId,
 	const TSet<FPackageId>& PackageIds,
 	const TArray<FPackageId>& ExcludedPackageIds,
+	const FOnDemandContentFilterSet& ContentFilters,
 	bool bIncludeSoftReferences,
 	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing)
@@ -384,25 +458,21 @@ void ResolveChunksToInstall(
 		}
 	}
 
-	auto FilterSoftRefs = [&ExcludedPackageIds](FPackageId SoftRef)
-	{
-		// This might need to be a set but right now the expectation is that its a small list
-		return !ExcludedPackageIds.Contains(SoftRef);
-	};
-
+	FInstallSoftRefFilter InstallSoftRefFilter(ExcludedPackageIds, ContentFilters);
 	TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter;
-	if (ExcludedPackageIds.IsEmpty() == false)
+	if (InstallSoftRefFilter.IsEmpty() == false)
 	{
-		SoftRefFilter = FilterSoftRefs;
+		SoftRefFilter.Emplace(InstallSoftRefFilter);
 	}
 
 	TSet<FPackageId> ResolvedPackageIds;
 	TSet<FIoChunkId> ShaderMapChunkIds;
+	int32 LocalPackageCount = 0;
 	VisitPackageDependencies(
 		OnDemandPackageStore,
 		PackageIds,
 		bIncludeSoftReferences,
-		[&ResolvedPackageIds, &ShaderMapChunkIds, &OutMissing](
+		[&ResolvedPackageIds, &ShaderMapChunkIds, &OutMissing, &LocalPackageCount](
 			FPackageId PackageId,
 			EPackageStoreEntryStatus EntryStatus,
 			const FPackageStoreEntry& PackageStoreEntry,
@@ -425,11 +495,20 @@ void ResolveChunksToInstall(
 							});
 					}
 				}
+				else
+				{
+					++LocalPackageCount;
+				}
 
 				return true;
 			},
 			SoftRefFilter
 		);
+
+	UE_LOGF(LogIoStoreOnDemand, Verbose,
+		"Dependency walk resolved MountId='%ls', Roots=%d, SoftReferences=%d, OnDemand=%d, Local=%d, Missing=%d, ContentFilters='%ls', FilteredReferences=%d",
+		*FString(MountId), PackageIds.Num(), bIncludeSoftReferences ? 1 : 0, ResolvedPackageIds.Num(), LocalPackageCount, OutMissing.Num(),
+		*ContentFilters.GetActiveFilterNames(), InstallSoftRefFilter.FilteredCount);
 
 	auto FindChunkEntry = [&OutResolvedContainerChunks](const FIoChunkId& ChunkId, int32& OutIndex) -> FOnDemandChunkInfoList*
 	{
@@ -1186,9 +1265,11 @@ void FOnDemandContentInstaller::CompleteInstallRequestWithoutCache(FRequest& Req
 	// based on a given request.
 	TSet<FSharedOnDemandContainer> ContainersForInstallation;
 	TSet<FPackageId> RequestedPackageIds;
+	FOnDemandContentFilterSet ContentFilterSet;
 	const FIoStatus ExpandStatus = IoStore.GetContainersAndPackagesForInstall(
 		Args.MountId, Args.TagSets, Args.PackageIds, Args.ExcludedPackageIds,
-		ContainersForInstallation, RequestedPackageIds);
+		Args.EnabledContentFilters, Args.DisabledContentFilters,
+		ContainersForInstallation, RequestedPackageIds, ContentFilterSet);
 
 	bool bContentAvailableLocally = ExpandStatus.IsOk();
 	if (bContentAvailableLocally)
@@ -1196,15 +1277,11 @@ void FOnDemandContentInstaller::CompleteInstallRequestWithoutCache(FRequest& Req
 		const bool bIncludeSoftReferences = EnumHasAnyFlags(Args.Options, EOnDemandInstallOptions::InstallSoftReferences);
 		const bool bAllowMissingDependencies = EnumHasAnyFlags(Args.Options, EOnDemandInstallOptions::AllowMissingDependencies);
 
-		auto FilterSoftRefs = [&Args](FPackageId SoftRef)
-		{
-			return !Args.ExcludedPackageIds.Contains(SoftRef);
-		};
-
+		FInstallSoftRefFilter InstallSoftRefFilter(Args.ExcludedPackageIds, ContentFilterSet);
 		TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter;
-		if (Args.ExcludedPackageIds.IsEmpty() == false)
+		if (InstallSoftRefFilter.IsEmpty() == false)
 		{
-			SoftRefFilter = FilterSoftRefs;
+			SoftRefFilter.Emplace(InstallSoftRefFilter);
 		}
 
 		FPackageStoreReadScope ReadScope(FPackageStore::Get());
@@ -1318,13 +1395,17 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	TSet<FSharedOnDemandContainer> ContainersForInstallation;
 	TSet<FPackageId> PackageIdsToInstall;
+	FOnDemandContentFilterSet ContentFilterSet;
 	if (FIoStatus Status = IoStore.GetContainersAndPackagesForInstall(
 		InstallRequest.Args.MountId,
 		InstallRequest.Args.TagSets,
 		InstallRequest.Args.PackageIds,
 		InstallRequest.Args.ExcludedPackageIds,
+		InstallRequest.Args.EnabledContentFilters,
+		InstallRequest.Args.DisabledContentFilters,
 		ContainersForInstallation,
-		PackageIdsToInstall); !Status.IsOk())
+		PackageIdsToInstall,
+		ContentFilterSet); !Status.IsOk())
 	{
 		Request.Result = MakeError(UE::Core::ArgumentError(TEXT("InstallArgs"), Status.ToString()));
 		return CompleteInstallRequest(Request);
@@ -1367,6 +1448,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		InstallRequest.Args.MountId,
 		PackageIdsToInstall,
 		InstallRequest.Args.ExcludedPackageIds,
+		ContentFilterSet,
 		bIncludeSoftReferences,
 		InstallRequest.ResolvedChunks,
 		Missing);

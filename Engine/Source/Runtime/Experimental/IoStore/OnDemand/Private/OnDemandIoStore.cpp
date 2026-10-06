@@ -526,6 +526,11 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to parse config, reason '%ls'", *Status.Status().ToString());
 	}
 
+	{
+		TUniqueLock Lock(ContentFiltersMutex);
+		ContentFilters = MakeShared<TArray<FOnDemandContentFilter>, ESPMode::ThreadSafe>(MoveTemp(Config.ContentFilters));
+	}
+
 	bool bFirstAttempt = false;
 	if (FIoStatus Status = LoadDefaultHttpCertificates(bFirstAttempt); !Status.IsOk())
 	{
@@ -858,14 +863,18 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 
 	TSet<FSharedOnDemandContainer> ContainersForInstallation;
 	TSet<FPackageId> PackageIdsToInstall;
+	FOnDemandContentFilterSet ContentFilterSet;
 
 	if (FIoStatus Status = GetContainersAndPackagesForInstall(
 		Args.MountId,
 		Args.TagSets,
 		Args.PackageIds,
 		Args.ExcludedPackageIds,
+		Args.EnabledContentFilters,
+		Args.DisabledContentFilters,
 		ContainersForInstallation,
-		PackageIdsToInstall); !Status.IsOk())
+		PackageIdsToInstall,
+		ContentFilterSet); !Status.IsOk())
 	{
 		return Status;
 	}
@@ -881,6 +890,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 		Args.MountId,
 		PackageIdsToInstall,
 		Args.ExcludedPackageIds,
+		ContentFilterSet,
 		bIncludeSoftReferences,
 		ResolvedChunks,
 		Missing);
@@ -903,14 +913,18 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 
 	TSet<FSharedOnDemandContainer> ContainersForInstallation;
 	TSet<FPackageId> PackageIdsToInstall;
+	FOnDemandContentFilterSet ContentFilterSet;
 
 	if (FIoStatus Status = GetContainersAndPackagesForInstall(
 		Args.MountId,
 		Args.TagSets,
 		Args.PackageIds,
 		Args.ExcludedPackageIds,
+		Args.EnabledContentFilters,
+		Args.DisabledContentFilters,
 		ContainersForInstallation,
-		PackageIdsToInstall); !Status.IsOk())
+		PackageIdsToInstall,
+		ContentFilterSet); !Status.IsOk())
 	{
 		return Status;
 	}
@@ -926,6 +940,7 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 		Args.MountId,
 		PackageIdsToInstall,
 		Args.ExcludedPackageIds,
+		ContentFilterSet,
 		bIncludeSoftReferences,
 		ResolvedChunks,
 		Missing);
@@ -972,7 +987,7 @@ FIoStatus FOnDemandIoStore::GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArg
 		FOnDemandIsOnDemandResult& Result = OutResults[Index++];
 		Result.bIsOnDemand = false;
 
-		auto FilterSoftRefs = [&Args](FPackageId SoftRef)
+		auto FilterSoftRefs = [&Args](FPackageId SoftRef, FPackageId /*Referencer*/)
 		{
 			// This might need to be a set but right now the expectation is that its a small list
 			return !Args.ExcludedPackageIds.Contains(SoftRef);
@@ -1873,8 +1888,11 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 	const TArray<FString>& TagSets,
 	const TArray<FPackageId>& PackageIds,
 	const TArray<FPackageId>& ExcludedPackageIds,
+	TConstArrayView<FName> EnabledContentFilters,
+	TConstArrayView<FName> DisabledContentFilters,
 	TSet<FSharedOnDemandContainer>& OutContainersForInstallation, 
-	TSet<FPackageId>& OutPackageIdsToInstall) const
+	TSet<FPackageId>& OutPackageIdsToInstall,
+	FOnDemandContentFilterSet& OutContentFilters) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::GetContainersAndPackagesForInstall);
 
@@ -1896,6 +1914,12 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 			<< TEXT("Trying to install content from all mounted containers");
 		return Status;
 	}
+
+	OutContentFilters = MakeContentFilterSet(MountId, EnabledContentFilters, DisabledContentFilters, OutContainersForInstallation);
+	ON_SCOPE_EXIT
+	{
+		RemoveFilteredPackages(MountId, OutContentFilters, OutPackageIdsToInstall);
+	};
 
 	const bool bInstallAllPackages = TagSets.IsEmpty() && PackageIds.IsEmpty();
 	if (bInstallAllPackages)
@@ -1971,6 +1995,99 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 	OutPackageIdsToInstall.Append(PackageIds);
 
 	return FIoStatus::Ok;
+}
+
+void FOnDemandIoStore::RemoveFilteredPackages(FStringView MountId, const FOnDemandContentFilterSet& ContentFilters, TSet<FPackageId>& InOutPackageIds)
+{
+	if (ContentFilters.IsEmpty())
+	{
+		return;
+	}
+
+	FPackageStore& PackageStore = FPackageStore::Get();
+	FPackageStoreReadScope ReadScope(PackageStore);
+
+	// Also check the redirect target, like the soft reference filter, since that is the package the walk installs
+	auto FindFilter = [&ContentFilters, &PackageStore](FPackageId PackageId) -> FName
+	{
+		if (const FName FilterName = ContentFilters.FindFilter(PackageId); FilterName.IsNone() == false)
+		{
+			return FilterName;
+		}
+
+		FName		SourcePackageName;
+		FPackageId	RedirectedToPackageId;
+		if (PackageStore.GetPackageRedirectInfo(PackageId, SourcePackageName, RedirectedToPackageId))
+		{
+			return ContentFilters.FindFilter(RedirectedToPackageId);
+		}
+		return NAME_None;
+	};
+
+	int32 FilteredCount = 0;
+	FPackageId FilteredPackageId;
+	FName FilteredFilterName;
+	for (auto It = InOutPackageIds.CreateIterator(); It; ++It)
+	{
+		if (const FName FilterName = FindFilter(*It); FilterName.IsNone() == false)
+		{
+			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Content filter '%ls' skipped requested package '%ls'",
+				*FilterName.ToString(), *Private::GetPackageIdDebugString(*It));
+			if (FilteredCount++ == 0)
+			{
+				FilteredPackageId = *It;
+				FilteredFilterName = FilterName;
+			}
+			It.RemoveCurrent();
+		}
+	}
+
+	// Requested packages are skipped rather than failing the request so that callers that unintentionally
+	// reach filtered content keep working, but the warning makes the call site easy to find.
+	UE_CLOGF(FilteredCount > 0, LogIoStoreOnDemand, Warning,
+		"Skipped %d requested package(s) matching an enabled content filter, e.g. Package='%ls' Filter='%ls'. MountId='%ls'",
+		FilteredCount, *Private::GetPackageIdDebugString(FilteredPackageId), *FilteredFilterName.ToString(), *FString(MountId));
+}
+
+FOnDemandContentFilterSet FOnDemandIoStore::MakeContentFilterSet(
+	FStringView MountId,
+	TConstArrayView<FName> EnabledContentFilters,
+	TConstArrayView<FName> DisabledContentFilters,
+	const TSet<FSharedOnDemandContainer>& ContainersForInstallation) const
+{
+	FSharedOnDemandContentFilters Filters;
+	{
+		TUniqueLock Lock(ContentFiltersMutex);
+		Filters = ContentFilters;
+	}
+
+	if (Filters.IsValid() == false)
+	{
+		if (EnabledContentFilters.IsEmpty() == false || DisabledContentFilters.IsEmpty() == false)
+		{
+			TUniqueLock Lock(ContentFiltersMutex);
+			UE_CLOGF(!bWarnedContentFiltersNotInitialized, LogIoStoreOnDemand, Warning,
+				"Install request references content filters before they are initialized by InitializePostHotfix, content filters are ignored");
+			bWarnedContentFiltersNotInitialized = true;
+		}
+		return FOnDemandContentFilterSet();
+	}
+
+	TArray<FName> UnknownNames;
+	TArray<const FOnDemandContentFilter*> ActiveFilters = GetActiveContentFilters(*Filters, EnabledContentFilters, DisabledContentFilters, &UnknownNames);
+
+	if (UnknownNames.IsEmpty() == false)
+	{
+		TUniqueLock Lock(ContentFiltersMutex);
+		for (FName Name : UnknownNames)
+		{
+			bool bAlreadyWarned = false;
+			WarnedUnknownContentFilters.Add(Name, &bAlreadyWarned);
+			UE_CLOGF(!bAlreadyWarned, LogIoStoreOnDemand, Warning, "Install request references unknown content filter '%ls'", *Name.ToString());
+		}
+	}
+
+	return FOnDemandContentFilterSet(MoveTemp(Filters), MoveTemp(ActiveFilters), ContainersForInstallation, MountId);
 }
 
 void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)

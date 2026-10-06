@@ -52,6 +52,7 @@
 #include "String/LexFromString.h"
 #include "Tasks/Pipe.h"
 #include "GameFeaturesProjectPolicies.h"
+#include "GameFeaturesSubsystemSettings.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tests/TransientPlugin.h"
@@ -2051,6 +2052,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		{
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
 			InstallArgs.MountId = InstallBundle.ToString();
+			InstallArgs.EnabledContentFilters = GetDefault<UGameFeaturesSubsystemSettings>()->OnDemandContentFilters;
 			// "mount" may not be a real tagset. Requesting it resolves no packages in that case, but the install
 			// still pulls the container's shader library header, which is what the Mounting state needs to open
 			// the plugin shader library before asset dependency streaming resolves any shader groups.
@@ -3330,6 +3332,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
 			InstallArgs.MountId = InstallBundle.ToString();
+			InstallArgs.EnabledContentFilters = GetDefault<UGameFeaturesSubsystemSettings>()->OnDemandContentFilters;
 
 			if (UE::GameFeatures::CVarEnableBuiltinGFPStreaming.GetValueOnGameThread())
 			{

@@ -301,6 +301,8 @@ TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 	}
 #endif
 
+	OutConfig.ContentFilters = ParseContentFilters(CommandLine);
+
 	return OutConfig;
 }
 

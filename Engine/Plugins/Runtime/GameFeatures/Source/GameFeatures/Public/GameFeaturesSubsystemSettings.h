@@ -38,6 +38,15 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=GameFeatures)
 	TArray<FString> AdditionalPluginMetadataKeys;
 
+	/**
+	 * IoStoreOnDemand content filters (configured with [OnDemandInstall] ContentFilters in the engine ini) to enable for every
+	 * on-demand install made for a game feature plugin. Requested packages and soft references matched by these filters are
+	 * skipped; hard imports and the plugin's own install bundle content are always installed. Filtered content needs to be
+	 * installed by requests that don't enable these filters.
+	 */
+	UPROPERTY(config, EditAnywhere, Category=GameFeatures)
+	TArray<FName> OnDemandContentFilters;
+
 	/** 
 	  * Returns true if the specified (normalized or full) path is a game feature plugin
 	  * Safe to call from any thread.

@@ -13,6 +13,7 @@
 #include "IO/IoContainers.h"
 #include "IO/HttpIoDispatcher.h"
 #include "Misc/TVariant.h"
+#include "OnDemandContentFilter.h"
 #include "OnDemandIoStore.h"
 #include "Serialization/PackageStore.h"
 #include "HAL/Runnable.h"
@@ -47,8 +48,8 @@ using FPackageDependencyVisitor = TFunctionRef<
 		bool /*bOnDemand*/
 	)>;
 
-/** Returns true if the soft package reference should be included */
-using FFPackageDependencySoftRefFilter = TFunctionRef<bool(FPackageId /*PackageId*/)>;
+/** Returns true if the soft package reference should be included. Referencer is the package holding the soft reference. */
+using FFPackageDependencySoftRefFilter = TFunctionRef<bool(FPackageId /*SoftRef*/, FPackageId /*Referencer*/)>;
 
 void VisitPackageDependencies(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
@@ -58,6 +59,9 @@ void VisitPackageDependencies(
 	TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter = {},
 	FPackageStoreReadScope* InReadScope = nullptr);
 
+/** Package name when it can be resolved (editor, or container metadata staged with -ContainerMeta), otherwise the ID. Only intended for logging. */
+FString GetPackageIdDebugString(FPackageId PackageId);
+
 ////////////////////////////////////////////////////////////////////////////////
 void ResolveChunksToInstall(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
@@ -65,6 +69,7 @@ void ResolveChunksToInstall(
 	const FStringView MountId,
 	const TSet<FPackageId>& PackageIds,
 	const TArray<FPackageId>& ExcludedPackageIds,
+	const FOnDemandContentFilterSet& ContentFilters,
 	bool bIncludeSoftReferences,
 
 	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,

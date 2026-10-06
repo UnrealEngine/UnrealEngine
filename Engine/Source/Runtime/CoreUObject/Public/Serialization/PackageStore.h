@@ -44,7 +44,7 @@ enum class EPackageStoreEntryStatus
 	Pending,
 	Ok,
 };
-const TCHAR* LexToString(EPackageStoreEntryStatus PackageLoader);
+COREUOBJECT_API const TCHAR* LexToString(EPackageStoreEntryStatus PackageLoader);
 
 /**
  * Package store entry.

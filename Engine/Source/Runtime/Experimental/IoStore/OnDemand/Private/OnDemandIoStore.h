@@ -21,6 +21,7 @@
 #include "IO/OnDemandDevelopmentExtension.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasHostGroup.h"
+#include "OnDemandContentFilter.h"
 #include "Misc/AES.h"
 #include "Misc/EnumClassFlags.h"
 #include "Serialization/AsyncPackageImportObserver.h"
@@ -760,8 +761,20 @@ private:
 											const TArray<FString>& TagSets,
 											const TArray<FPackageId>& PackageIds,
 											const TArray<FPackageId>& ExcludedPackageIds,
+											TConstArrayView<FName> EnabledContentFilters,
+											TConstArrayView<FName> DisabledContentFilters,
 											TSet<FSharedOnDemandContainer>& OutContainersForInstallation,
-											TSet<FPackageId>& OutPackageIdsToInstall) const;
+											TSet<FPackageId>& OutPackageIdsToInstall,
+											FOnDemandContentFilterSet& OutContentFilters) const;
+	static void							RemoveFilteredPackages(
+											FStringView MountId,
+											const FOnDemandContentFilterSet& ContentFilters,
+											TSet<FPackageId>& InOutPackageIds);
+	FOnDemandContentFilterSet			MakeContentFilterSet(
+											FStringView MountId,
+											TConstArrayView<FName> EnabledContentFilters,
+											TConstArrayView<FName> DisabledContentFilters,
+											const TSet<FSharedOnDemandContainer>& ContainersForInstallation) const;
 	FIoStatus							InitializeInstallCache(const FOnDemandInstallCacheConfig& OnDemandInstallCacheConfig);
 	void								TryEnterTickLoop();
 	void								TickLoop();
@@ -807,6 +820,15 @@ private:
 
 	TArray<FSharedMountRequest>				MountRequests;
 	UE::FMutex								RequestMutex;
+
+	/**
+	 * Set by InitializePostHotfix and not re-read afterwards, so changing [OnDemandInstall] ContentFilters requires a restart.
+	 * Requests hold a reference for their duration. Requests made before InitializePostHotfix are not filtered.
+	 */
+	FSharedOnDemandContentFilters			ContentFilters;
+	mutable TSet<FName>						WarnedUnknownContentFilters;
+	mutable bool							bWarnedContentFiltersNotInitialized = false;
+	mutable UE::FMutex						ContentFiltersMutex;
 
 	EOnDemandStreamingOptions				StreamingOptions = EOnDemandStreamingOptions::Default;
 	bool									bTicking = false;

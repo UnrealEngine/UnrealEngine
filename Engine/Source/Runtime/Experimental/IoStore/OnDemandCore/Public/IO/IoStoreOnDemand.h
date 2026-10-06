@@ -276,6 +276,15 @@ struct FOnDemandInstallArgs
 	 * If the package is otherwise reachable, it will still be included. 
 	 */
 	TArray<FPackageId> ExcludedPackageIds;
+	/**
+	 * Content filters to enable in addition to the filters enabled by default.
+	 * Content filters are configured with [OnDemandInstall] ContentFilters in the engine ini. Requested packages and soft
+	 * references matched by an enabled filter are skipped along with their dependencies, without being reported as missing.
+	 * Hard imports are always installed, even when matched by a filter, and content mounted with MountId is never filtered.
+	 */
+	TArray<FName> EnabledContentFilters;
+	/** Content filters to disable, including filters enabled by default. Takes precedence over EnabledContentFilters. */
+	TArray<FName> DisabledContentFilters;
 	/** Content handle. */
 	FOnDemandContentHandle ContentHandle;
 	/** Install options. */
@@ -489,6 +498,10 @@ struct FOnDemandGetInstallSizeArgs
 	 * If the package is otherwise reachable, it will still be included.
 	 */
 	TArray<FPackageId> ExcludedPackageIds;
+	/** Content filters to enable in addition to the filters enabled by default. See FOnDemandInstallArgs::EnabledContentFilters. */
+	TArray<FName> EnabledContentFilters;
+	/** Content filters to disable, including filters enabled by default. See FOnDemandInstallArgs::DisabledContentFilters. */
+	TArray<FName> DisabledContentFilters;
 	/** Options */
 	EOnDemandGetInstallSizeOptions Options = EOnDemandGetInstallSizeOptions::None;
 };
