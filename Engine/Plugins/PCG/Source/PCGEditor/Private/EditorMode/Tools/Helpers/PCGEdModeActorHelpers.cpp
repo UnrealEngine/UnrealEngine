@@ -2,7 +2,7 @@
 
 #include "EditorMode/Tools/Helpers/PCGEdModeActorHelpers.h"
 
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGGraph.h"
 #include "ActorFactories/ActorFactoryEmptyActor.h"
 #include "Helpers/PCGActorHelpers.h"
@@ -48,24 +48,24 @@ namespace UE::PCG::EditorMode
 
 	namespace PCGComponent
 	{
-		UPCGComponent* Find(const AActor* Owner, const FName ToolTag)
+		UPCGComponentBase* Find(const AActor* Owner, const FName ToolTag)
 		{
 			if (!Owner)
 			{
 				return nullptr;
 			}
 
-			TArray<UPCGComponent*, TInlineAllocator<8>> Components;
-			Owner->GetComponents<UPCGComponent>(Components);
+			TArray<UPCGComponentBase*, TInlineAllocator<8>> Components;
+			Owner->GetComponents<UPCGComponentBase>(Components);
 
 			// Priority order:
 			// 1. A tool-marked pcg component with a graph that has the same tool tags
 			// 2. A pcg component with a graph that has the same tool tags ("tentative").
 			// 3. Any pcg component with no graph - especially useful to pickup PCG components on PCG Volumes ("fallback").
-			UPCGComponent* TentativeComponent = nullptr;
-			UPCGComponent* FallbackComponent = nullptr;
+			UPCGComponentBase* TentativeComponent = nullptr;
+			UPCGComponentBase* FallbackComponent = nullptr;
 
-			for (UPCGComponent* Component : Components)
+			for (UPCGComponentBase* Component : Components)
 			{
 				if (Component)
 				{
@@ -91,23 +91,23 @@ namespace UE::PCG::EditorMode
 			return TentativeComponent ? TentativeComponent : FallbackComponent;
 		}
 
-		UPCGComponent* Create(AActor* Owner, const FName ComponentName)
+		UPCGComponentBase* Create(AActor* Owner, const FName ComponentName, TSubclassOf<UPCGComponentBase> ComponentClass)
 		{
-			if (!ensure(Owner && !ComponentName.IsNone()))
+			if (!ensure(Owner && !ComponentName.IsNone() && ComponentClass && !ComponentClass->HasAnyClassFlags(CLASS_Abstract)))
 			{
 				return nullptr;
 			}
 
-			UPCGComponent* PCGComponent = NewObject<UPCGComponent>(Owner, MakeUniqueObjectName(Owner, UPCGComponent::StaticClass(), ComponentName));
+			UPCGComponentBase* PCGComponent = NewObject<UPCGComponentBase>(Owner, ComponentClass, MakeUniqueObjectName(Owner, ComponentClass, ComponentName));
 			PCGComponent->ComponentTags.Add(Tags::ToolGeneratedTag);
 			PCGComponent->RegisterComponent();
 			Owner->AddInstanceComponent(PCGComponent);
 			return PCGComponent;
 		}
 
-		UPCGComponent* CreateWorking(AActor* Owner)
+		UPCGComponentBase* CreateWorking(AActor* Owner, TSubclassOf<UPCGComponentBase> ComponentClass)
 		{
-			return Create(Owner, Actor::DefaultWorkingActorName);
+			return Create(Owner, Actor::DefaultWorkingActorName, ComponentClass);
 		}
 	}
 }

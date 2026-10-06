@@ -8,7 +8,7 @@
 #include "PCGManualEditTool.generated.h"
 
 class AActor;
-class UPCGComponent;
+class UPCGComponentBase;
 class UPCGNode;
 
 UCLASS(BlueprintType)
@@ -29,7 +29,7 @@ public:
 	TWeakObjectPtr<AActor> SelectedActor;
 
 	UPROPERTY(VisibleAnywhere, Category = "Manual Edit")
-	TArray<TWeakObjectPtr<UPCGComponent>> TrackedPCGComponents;
+	TArray<TWeakObjectPtr<UPCGComponentBase>> TrackedPCGComponents;
 
 	// The number of nodes with Static Mesh Spawners in the graph. Useful data to see in the tool properties panel.
 	UPROPERTY(VisibleAnywhere, Category = "Manual Edit", DisplayName = "Static Mesh Spawner Nodes")
@@ -60,7 +60,7 @@ private:
 	friend class UPCGManualEditToolBuilder;
 
 	void RefreshFromSelectedActor();
-	void EnableSpawnersOnComponent(UPCGComponent* InComponent);
+	void EnableSpawnersOnComponent(UPCGComponentBase* InComponent);
 	void RestoreEnabledSpawners();
 	void OnEditorSelectionChanged(UObject* Object);
 	void OnPostUndoRedo();

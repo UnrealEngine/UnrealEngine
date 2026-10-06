@@ -9,7 +9,7 @@
 
 #include "InteractiveTool.h"
 #include "NativeGameplayTags.h"
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "TickableEditorObject.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 
@@ -100,6 +100,9 @@ public:
 	 * If your target actor has any special requirements, create an actor for that purpose and return it in your settings. */
 	virtual TSubclassOf<AActor> GetWorkingActorClass() const;
 
+	/** The PCG component class to add when the working actor has no component the tool can use: the Lite component when the PCG module spawns Lite volumes, the PCG component otherwise. */
+	virtual TSubclassOf<UPCGComponentBase> GetWorkingComponentClass() const;
+
 	/** Whether we are operating on a spawned or a previously-existing actor. */
 	bool UsesExistingActor() const;
 	
@@ -123,7 +126,7 @@ public:
 	bool HasGeneratedPCGComponent() const;
 	
 	IPCGGraphExecutionSource* GetWorkingGraphExecutionSource() const;
-	UPCGComponent* GetWorkingPCGComponent() const;
+	UPCGComponentBase* GetWorkingPCGComponent() const;
 	UPCGGraphInstance* GetGraphInstance() const;
 
 	UFUNCTION()
@@ -247,7 +250,7 @@ protected:
 	virtual void OnRefreshInternal();
 
 private:
-	UPCGComponent* FindOrGeneratePCGComponent(AActor& OwningActor) const;
+	UPCGComponentBase* FindOrGeneratePCGComponent(AActor& OwningActor) const;
 	
 	void DeleteGeneratedResources() const;
 	
@@ -286,14 +289,14 @@ public:
 	float GraphRefreshTimer = 0.f;
 	
 	UPROPERTY(meta = (TransientToolProperty))
-	mutable TWeakObjectPtr<UPCGComponent> WorkingComponentCache;
-	
+	mutable TWeakObjectPtr<UPCGComponentBase> WorkingComponentCache;
+
 	TMap<TWeakObjectPtr<UObject>, FPropertyChangedEvent> PropertyChangedEventQueue;
 
 	struct FGeneratedResources
 	{
 		TWeakObjectPtr<AActor> SpawnedActor;
-		TWeakObjectPtr<UPCGComponent> GeneratedPCGComponent;
+		TWeakObjectPtr<UPCGComponentBase> GeneratedPCGComponent;
 		/** A list of working data identifiers added this tool instantiation. Used to delete data on Cancel. */
 		TArray<FPCGSourceDataStorageKey> AddedWorkingDataIdentifiers;
 	};

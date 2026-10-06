@@ -2,8 +2,12 @@
 
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "PCGComponent.h"
+#include "PCGComponentLite.h"
 #include "PCGEditorModule.h"
 #include "PCGEditorSettings.h"
+#include "PCGModule.h"
+#include "PCGVolume.h"
+#include "PCGVolumeLite.h"
 #include "Data/Tool/PCGToolBaseData.h"
 #include "EditorMode/PCGEdModeHelpers.h"
 #include "EditorMode/PCGEdModeSettings.h"
@@ -45,6 +49,20 @@ namespace UE::PCG::EditorMode::Tool
 				PCGToolSettings->Shutdown();
 			}
 		}
+	}
+}
+
+namespace PCGInteractiveToolSettings::Helpers
+{
+	/** The actor class spawned for the class a graph or a tool asks for: the Lite volume stands in for the PCG volume when the PCG module spawns Lite volumes. */
+	TSubclassOf<AActor> ResolveActorClassToSpawn(TSubclassOf<AActor> InRequestedClass)
+	{
+		if (InRequestedClass == APCGVolume::StaticClass() && FPCGModule::ShouldUsePCGVolumeLite())
+		{
+			return APCGVolumeLite::StaticClass();
+		}
+
+		return InRequestedClass;
 	}
 }
 
@@ -91,7 +109,7 @@ TValueOrError<bool, FText> UPCGInteractiveToolSettings::Initialize(UInteractiveT
 		return InitState;
 	}
 
-	if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
+	if (UPCGComponentBase* PCGComponent = GetWorkingPCGComponent())
 	{
 		UPCGGraphInstance* GraphInstance = PCGComponent->GetGraphInstance();
 		CacheGraphInstance(GraphInstance); // Guaranteed to be an instance.
@@ -156,7 +174,7 @@ TValueOrError<bool, FText> UPCGInteractiveToolSettings::InitActorAndComponent()
 		return MakeError(LOCTEXT("InvalidEditActorDuringInit", "Invalid selected actor - either as a previously existing actor or a newly spawned actor."));
 	}
 
-	TWeakObjectPtr<UPCGComponent> PCGComponent = FindOrGeneratePCGComponent(*EditActor.Get());
+	TWeakObjectPtr<UPCGComponentBase> PCGComponent = FindOrGeneratePCGComponent(*EditActor.Get());
 	if (!ensure(PCGComponent.IsValid()))
 	{
 		return MakeError(LOCTEXT("InvalidPCGComponentDuringInit", "Invalid PCG Component - either as a previously existing or transient generated component."));
@@ -170,7 +188,7 @@ TValueOrError<bool, FText> UPCGInteractiveToolSettings::InitActorAndComponent()
 			return MakeError(LOCTEXT("ToolHasNoDefaultGraph", "The PCG component has no graph and no default graph for this tool was found in the editor preferences. Shutting down the tool."));
 		}
 
-		PCGComponent->SetGraph(ToolGraph);
+		PCGComponent->SetGraphInterface(ToolGraph);
 		// Mark as we should try to generate - note that it will fail until the actor has bounds.
 		bTryToGenerate = true;
 	}
@@ -212,7 +230,7 @@ void UPCGInteractiveToolSettings::Apply(UInteractiveTool* OwningTool)
 		// to create it, and it is the tool that keeps the reference and is responsible to clear the transient flag.
 		// In the mean time for 5.7.4, we will just look all outered objects to the actor and clear their flags. The Root component is assumed to be
 		// outered to the actor.
-		const UPCGComponent* WorkingPCGComponent = GetWorkingPCGComponent();
+		const UPCGComponentBase* WorkingPCGComponent = GetWorkingPCGComponent();
 		ForEachObjectWithOuter(GeneratedResources.SpawnedActor.Get(),
 			[WorkingPCGComponent](UObject* Obj) 
 			{
@@ -301,7 +319,7 @@ void UPCGInteractiveToolSettings::Shutdown()
 	MarkAsGarbage();
 	
 	// On Shutdown, we flush the cache and regenerate to make sure our results are up to date
-	if(UPCGComponent* Component = GetWorkingPCGComponent())
+	if(UPCGComponentBase* Component = GetWorkingPCGComponent())
 	{
 		if (UPCGSubsystem* PCGSubsystem = Component->GetSubsystem())
 		{
@@ -316,7 +334,9 @@ void UPCGInteractiveToolSettings::Shutdown()
 		// For 5.7.4, just clear the flag here before the generation.
 		Component->ClearFlags(RF_Transient);
 
-		Component->Generate(true);
+		IPCGGraphExecutionState::FGenerateParams GenerateParams;
+		GenerateParams.bEvenIfAlreadyGenerated = true;
+		Component->GetExecutionState().Generate(GenerateParams);
 	}
 }
 
@@ -384,7 +404,7 @@ void UPCGInteractiveToolSettings::RegisterPropertyWatchers()
 
 bool UPCGInteractiveToolSettings::InitializeWorkingData(FName DataInstanceIdentifier, bool bAllowRetryAfterInit)
 {	
-	UPCGComponent* PCGComponent = GetWorkingPCGComponent();
+	UPCGComponentBase* PCGComponent = GetWorkingPCGComponent();
 	FPCGSourceDataContainer* SourceDataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
 	const UScriptStruct* Struct = GetWorkingDataType();
 	ensureMsgf(Struct->IsChildOf<FPCGInteractiveToolWorkingData>(), TEXT("Working Data Type must inherit from FPCGInteractiveToolWorkingData."));
@@ -492,17 +512,20 @@ void UPCGInteractiveToolSettings::SetActorLabel(FName InLabel)
 	PostEditChangeProperty(Event);
 }
 
-UPCGComponent* UPCGInteractiveToolSettings::FindOrGeneratePCGComponent(AActor& OwningActor) const
+UPCGComponentBase* UPCGInteractiveToolSettings::FindOrGeneratePCGComponent(AActor& OwningActor) const
 {
 	using namespace UE::PCG::EditorMode;
-	
-	UPCGComponent* PCGComponent = PCGComponent::Find(&OwningActor, GetToolTag());
+
+	UPCGComponentBase* PCGComponent = PCGComponent::Find(&OwningActor, GetToolTag());
 
 	if(PCGComponent == nullptr)
 	{
-		PCGComponent = PCGComponent::Create(&OwningActor, NewPCGComponentName);
-		PCGComponent->SetFlags(RF_Transient);
-		GeneratedResources.GeneratedPCGComponent = PCGComponent;
+		PCGComponent = PCGComponent::Create(&OwningActor, NewPCGComponentName, GetWorkingComponentClass());
+		if (PCGComponent)
+		{
+			PCGComponent->SetFlags(RF_Transient);
+			GeneratedResources.GeneratedPCGComponent = PCGComponent;
+		}
 	}
 
 	return PCGComponent;
@@ -524,37 +547,39 @@ void UPCGInteractiveToolSettings::DeleteGeneratedResources() const
 	
 	if(GeneratedResources.GeneratedPCGComponent.IsValid())
 	{
-		UPCGSubsystem* Subsystem = GeneratedResources.GeneratedPCGComponent->GetSubsystem();
+		UPCGComponentBase* GeneratedComponent = GeneratedResources.GeneratedPCGComponent.Get();
 
-		if (Subsystem)
+		if (UPCGSubsystem* Subsystem = GeneratedComponent->GetSubsystem())
 		{
 			// We schedule a cleanup and deletion
-			FPCGTaskId CleanupTaskId = GeneratedResources.GeneratedPCGComponent->GetSubsystem()->ScheduleCleanup(GeneratedResources.GeneratedPCGComponent.Get(), true, {});
+			IPCGGraphExecutionState::FCleanupParams CleanupParams;
+			CleanupParams.bReleaseManagedResources = true;
+			const FPCGTaskId CleanupTaskId = GeneratedComponent->GetExecutionState().Cleanup(CleanupParams);
 			TArray<FPCGTaskId> DestroyTaskDependencies;
 			if (CleanupTaskId != InvalidPCGTaskId)
 			{
 				DestroyTaskDependencies.Add(CleanupTaskId);
 			}
 
-			GeneratedResources.GeneratedPCGComponent->GetSubsystem()->ScheduleGeneric([PCGComponent = GeneratedResources.GeneratedPCGComponent]() -> bool
+			Subsystem->ScheduleGeneric([PCGComponent = GeneratedResources.GeneratedPCGComponent]() -> bool
 			{
 				if (PCGComponent.IsValid())
 				{
 					PCGComponent->DestroyComponent();
 				}
-			
+
 				return true;
 			},
-			GeneratedResources.GeneratedPCGComponent.Get(),
+			GeneratedComponent,
 			DestroyTaskDependencies);
 		}
-		
+
 		GeneratedResources.GeneratedPCGComponent.Reset();
 	}
 
 	// If we still have a PCG Component, this means it was not a generated one. We have to remove the working data.
 	WorkingComponentCache.Reset();
-	UPCGComponent* PCGComponent = GetWorkingPCGComponent();
+	UPCGComponentBase* PCGComponent = GetWorkingPCGComponent();
 	if (FPCGSourceDataContainer* SourceDataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr)
 	{
 		for (const FPCGSourceDataStorageKey& AddedWorkingDataIdentifier : GeneratedResources.AddedWorkingDataIdentifiers)
@@ -592,7 +617,7 @@ TValueOrError<bool, FText> UPCGInteractiveToolSettings::TryLoadDefaults()
 		
 		// At this point, the delegates (OnPropertyModified) aren't setup, so we need to set things up manually.
 		SetToolGraph(DefaultGraphInterface);
-		SetActorClassToSpawn(DefaultActorClassToSpawn);
+		SetActorClassToSpawn(PCGInteractiveToolSettings::Helpers::ResolveActorClassToSpawn(DefaultActorClassToSpawn));
 		SetDataInstance(GetDefaultDataInstanceName());
 		SetActorLabel(GraphToolData.GetValue().NewActorLabel);
 
@@ -631,9 +656,11 @@ void UPCGInteractiveToolSettings::OnRefresh()
 
 		if (bTryToGenerate)
 		{
-			if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
+			if (UPCGComponentBase* PCGComponent = GetWorkingPCGComponent())
 			{
-				PCGComponent->GenerateLocal(/*bForce=*/true);
+				IPCGGraphExecutionState::FGenerateParams GenerateParams;
+				GenerateParams.bEvenIfAlreadyGenerated = true;
+				PCGComponent->GetExecutionState().Generate(GenerateParams);
 				bTryToGenerate = !PCGComponent->IsGenerating();
 			}
 		}
@@ -683,11 +710,11 @@ void UPCGInteractiveToolSettings::RestoreGraphInstanceInitialState(UPCGGraphInst
 	}
 	else // Otherwise, initial instance state was null, or the final state became null, or the graph was changed. In those cases, revert it all.
 	{
-		if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
+		if (UPCGComponentBase* PCGComponent = GetWorkingPCGComponent())
 		{
 			if (GraphInstanceCache)
 			{
-				PCGComponent->SetGraph(GraphInstanceCache->GetGraph());
+				PCGComponent->SetGraphInterface(GraphInstanceCache->GetGraph());
 				if (UPCGGraphInstance* Instance = PCGComponent->GetGraphInstance())
 				{
 					Instance->ParametersOverrides = GraphInstanceCache->ParametersOverrides;
@@ -698,7 +725,7 @@ void UPCGInteractiveToolSettings::RestoreGraphInstanceInitialState(UPCGGraphInst
 			}
 			else // If the original graph was null, reset back to null.
 			{
-				PCGComponent->SetGraph(nullptr);
+				PCGComponent->SetGraphInterface(nullptr);
 				SetToolGraph(nullptr);
 			}
 		}
@@ -735,7 +762,7 @@ TSubclassOf<AActor> UPCGInteractiveToolSettings::GetCompatibleActorClassFromGrap
 		}
 	}
 
-	return Result;
+	return PCGInteractiveToolSettings::Helpers::ResolveActorClassToSpawn(Result);
 }
 
 void UPCGInteractiveToolSettings::CommitPropertyChangedEvents()
@@ -819,11 +846,11 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 
 	if(Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ToolGraph))
 	{
-		if (UPCGComponent* WorkingComponent = GetWorkingPCGComponent())
+		if (UPCGComponentBase* WorkingComponent = GetWorkingPCGComponent())
 		{
 			if (ToolGraph != WorkingComponent->GetGraph())
 			{
-				WorkingComponent->SetGraph(ToolGraph);
+				WorkingComponent->SetGraphInterface(ToolGraph);
 			}
 		}
 
@@ -847,9 +874,11 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 		if(InitializeWorkingDataForGraph())
 		{
 			// We generate again to make sure the initialized working data has a chance to register its tracking keys.
-			if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
+			if (UPCGComponentBase* PCGComponent = GetWorkingPCGComponent())
 			{
-				PCGComponent->GenerateLocal(/*bForce=*/true);
+				IPCGGraphExecutionState::FGenerateParams GenerateParams;
+				GenerateParams.bEvenIfAlreadyGenerated = true;
+				PCGComponent->GetExecutionState().Generate(GenerateParams);
 			}
 		}
 	}
@@ -858,9 +887,11 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 		if (InitializeWorkingData(DataInstance))
 		{
 			// We generate again to make sure the initialized working data has a chance to register its tracking keys.
-			if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
+			if (UPCGComponentBase* PCGComponent = GetWorkingPCGComponent())
 			{
-				PCGComponent->GenerateLocal(/*bForce=*/true);
+				IPCGGraphExecutionState::FGenerateParams GenerateParams;
+				GenerateParams.bEvenIfAlreadyGenerated = true;
+				PCGComponent->GetExecutionState().Generate(GenerateParams);
 			}
 		}
 	}
@@ -889,7 +920,7 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 			}
 			
 			AActor* PreviouslySpawnedActor = EditActor.Get();
-			UPCGComponent* PreviousComponent = GetWorkingPCGComponent();
+			UPCGComponentBase* PreviousComponent = GetWorkingPCGComponent();
 			EditActor = nullptr;
 			GeneratedResources.SpawnedActor = nullptr;
 			GeneratedResources.GeneratedPCGComponent = nullptr;
@@ -902,7 +933,7 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 			Tool->GetToolManager()->RequestSelectionChange(ChangeList);
 
 			InitActorAndComponent();
-			if (UPCGComponent* NewComponent = GetWorkingPCGComponent(); NewComponent && PreviousComponent && NewComponent->GetGraph() == PreviousComponent->GetGraph())
+			if (UPCGComponentBase* NewComponent = GetWorkingPCGComponent(); NewComponent && PreviousComponent && NewComponent->GetGraph() == PreviousComponent->GetGraph())
 			{
 				// Copy parameters from previous component to new component
 				NewComponent->GetGraphInstance()->ParametersOverrides = PreviousComponent->GetGraphInstance()->ParametersOverrides;
@@ -947,6 +978,11 @@ TSubclassOf<AActor> UPCGInteractiveToolSettings::GetWorkingActorClass() const
 	return ActorClassToSpawn;
 }
 
+TSubclassOf<UPCGComponentBase> UPCGInteractiveToolSettings::GetWorkingComponentClass() const
+{
+	return FPCGModule::ShouldUsePCGVolumeLite() ? UPCGComponentLite::StaticClass() : UPCGComponent::StaticClass();
+}
+
 bool UPCGInteractiveToolSettings::GraphAssetFilter(const FAssetData& AssetData) const
 {
 	using namespace UE::PCG::EditorMode;
@@ -978,19 +1014,19 @@ bool UPCGInteractiveToolSettings::UsesExistingActor() const
 	return !GeneratedResources.SpawnedActor.IsValid() && EditActor.IsValid();
 }
 
-UPCGComponent* UPCGInteractiveToolSettings::GetWorkingPCGComponent() const
+UPCGComponentBase* UPCGInteractiveToolSettings::GetWorkingPCGComponent() const
 {
 	if(WorkingComponentCache.IsValid() == false)
 	{
 		WorkingComponentCache = UE::PCG::EditorMode::PCGComponent::Find(EditActor.Get(), GetToolTag());
 	}
-	
+
 	return WorkingComponentCache.Get();
 }
 
 UPCGGraphInstance* UPCGInteractiveToolSettings::GetGraphInstance() const
 {
-	if(UPCGComponent* PCGComponent = GetWorkingPCGComponent())
+	if(UPCGComponentBase* PCGComponent = GetWorkingPCGComponent())
 	{
 		return PCGComponent->GetGraphInstance();
 	}

@@ -2,7 +2,7 @@
 
 #include "Data/Tool/PCGToolBaseData.h"
 
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGContext.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 
@@ -75,9 +75,11 @@ void FPCGInteractiveToolWorkingDataGeneratedResources::Cleanup()
 	{
 		if (GeneratedComponent.IsValid())
 		{
-			if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(GeneratedComponent))
+			if (UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(GeneratedComponent))
 			{
-				PCGComponent->Cleanup(true);
+				IPCGGraphExecutionState::FCleanupParams CleanupParams;
+				CleanupParams.bReleaseManagedResources = true;
+				PCGComponent->GetExecutionState().Cleanup(CleanupParams);
 			}
 
 			GeneratedComponent->DestroyComponent();

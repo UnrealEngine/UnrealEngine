@@ -989,7 +989,7 @@ AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const TArray<FName>& R
 
 AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const FPCGMoveResourceParams& InParams)
 {
-	UPCGComponent* PCGComponent = Actor ? Actor->GetComponentByClass<UPCGComponent>() : nullptr;
+	UPCGComponentBase* PCGComponent = Actor ? Actor->GetComponentByClass<UPCGComponentBase>() : nullptr;
 
 	if (!PCGComponent)
 	{
@@ -1054,8 +1054,8 @@ AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const FPCGMoveResource
 	// but we don't know this unfortunately.
 	else if (AActor* TargetActor = Params.GetTarget<AActor>())
 	{
-		TArray<UPCGComponent*> PCGComponents;
-		TargetActor->GetComponents<UPCGComponent>(PCGComponents);
+		TArray<UPCGComponentBase*> PCGComponents;
+		TargetActor->GetComponents<UPCGComponentBase>(PCGComponents);
 
 		TargetActor->ForEachComponent(/*bIncludeFromChildActors=*/true, [&PCGComponents](UActorComponent* Component)
 		{
@@ -1066,7 +1066,7 @@ AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const FPCGMoveResource
 
 				TArrayView<const UObject*> ViewOnComponent = MakeArrayView(&PtrOnComponent, 1);
 
-				for (UPCGComponent* PCGComponent : PCGComponents)
+				for (UPCGComponentBase* PCGComponent : PCGComponents)
 				{
 					bRemoveTag &= !PCGComponent->IsAnyObjectManagedByResource(ViewOnComponent);
 				}

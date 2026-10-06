@@ -8,7 +8,7 @@
 
 class SLevelViewport;
 class SPCGManualEditPanel;
-class UPCGComponent;
+class UPCGComponentBase;
 class UPCGGraph;
 class SWidget;
 class UObject;
@@ -44,5 +44,5 @@ private:
 	TSharedPtr<SWidget> ManualEditOverlayWidget;
 	TWeakPtr<SLevelViewport> OverlayViewport;
 	FDelegateHandle SelectionChangedDelegateHandle;
-	TWeakObjectPtr<UPCGComponent> TrackedPCGComponent;
+	TWeakObjectPtr<UPCGComponentBase> TrackedPCGComponent;
 };

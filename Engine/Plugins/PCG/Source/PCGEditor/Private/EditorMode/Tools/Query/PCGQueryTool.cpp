@@ -5,6 +5,7 @@
 #include "PCGEditorModule.h"
 #include "EditorMode/PCGEdModeStyle.h"
 
+#include "PCGComponentBase.h"
 #include "PCGIsolatedActor.h"
 #include "PCGManagedResource.h"
 #include "Helpers/PCGHelpers.h"
@@ -273,7 +274,7 @@ FName UPCGInteractiveToolSettings_Isolate::GetToolTag() const
 
 bool UPCGInteractiveToolSettings_Isolate::IsSelectionAllowed(AActor* InActor, bool bInSelection) const
 {
-	return InActor && InActor->GetComponentByClass<UPCGComponent>() != nullptr;
+	return InActor && InActor->GetComponentByClass<UPCGComponentBase>() != nullptr;
 }
 
 FName UPCGIsolateTool::StaticGetToolTag()
@@ -294,7 +295,7 @@ bool UPCGIsolateTool::CanAccept() const
 	{
 		if (AActor* SelectedActor = Settings->SelectedActor.Get())
 		{
-			return SelectedActor->GetComponentByClass<UPCGComponent>() != nullptr;
+			return SelectedActor->GetComponentByClass<UPCGComponentBase>() != nullptr;
 		}
 	}
 

@@ -2,7 +2,7 @@
 
 #include "PCGManualEditPanelManager.h"
 
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGComponentVisualizer.h"
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
@@ -74,7 +74,7 @@ void FPCGManualEditPanelManager::OnEditorSelectionChanged(UObject* Object)
 	}
 
 	// Find a PCG component on the selected actor
-	UPCGComponent* FoundComponent = nullptr;
+	UPCGComponentBase* FoundComponent = nullptr;
 	for (FSelectionIterator It(*Selection); It; ++It)
 	{
 		const AActor* Actor = Cast<AActor>(*It);
@@ -83,10 +83,10 @@ void FPCGManualEditPanelManager::OnEditorSelectionChanged(UObject* Object)
 			continue;
 		}
 
-		TArray<UPCGComponent*> PCGComponents;
-		Actor->GetComponents<UPCGComponent>(PCGComponents, /*bIncludeFromChildActors=*/true);
+		TArray<UPCGComponentBase*> PCGComponents;
+		Actor->GetComponents<UPCGComponentBase>(PCGComponents, /*bIncludeFromChildActors=*/true);
 
-		for (UPCGComponent* Component : PCGComponents)
+		for (UPCGComponentBase* Component : PCGComponents)
 		{
 			if (Component && Component->GetGraph())
 			{
@@ -125,7 +125,7 @@ void FPCGManualEditPanelManager::UpdateManualEditPanelVisibility()
 		return;
 	}
 
-	UPCGComponent* Component = TrackedPCGComponent.Get();
+	UPCGComponentBase* Component = TrackedPCGComponent.Get();
 	if (!Component || !IsValid(Component))
 	{
 		HideManualEditPanel();
@@ -327,7 +327,7 @@ void FPCGManualEditPanelManager::DismissManualEditPanel()
 		OverlayViewport.Reset();
 	}
 
-	const UPCGComponent* Component = TrackedPCGComponent.Get();
+	const UPCGComponentBase* Component = TrackedPCGComponent.Get();
 	if (const UPCGGraph* PCGGraph = Component ? Component->GetGraph() : nullptr)
 	{
 		PCGGraph->ForEachNodeRecursively([](UPCGNode* Node)

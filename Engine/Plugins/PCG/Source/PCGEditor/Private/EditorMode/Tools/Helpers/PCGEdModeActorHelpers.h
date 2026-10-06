@@ -4,6 +4,10 @@
 
 #include "Helpers/PCGActorHelpers.h"
 
+#include "Templates/SubclassOf.h"
+
+class UPCGComponentBase;
+
 namespace UE::PCG::EditorMode
 {
 	namespace Tags
@@ -24,10 +28,10 @@ namespace UE::PCG::EditorMode
 	namespace PCGComponent
 	{
 		/** Find a PCG Component on an actor if it exists. */
-		UPCGComponent* Find(const AActor* Owner, const FName ToolTag);
-		/** Spawn a PCG Component on an actor. */
-		UPCGComponent* Create(AActor* Owner, FName ComponentName);
+		UPCGComponentBase* Find(const AActor* Owner, const FName ToolTag);
+		/** Spawn a PCG Component of the given class on an actor. */
+		UPCGComponentBase* Create(AActor* Owner, FName ComponentName, TSubclassOf<UPCGComponentBase> ComponentClass);
 		/** Helper to spawn a temporary working PCG component for a tool. */
-		UPCGComponent* CreateWorking(AActor* Owner);
+		UPCGComponentBase* CreateWorking(AActor* Owner, TSubclassOf<UPCGComponentBase> ComponentClass);
 	}
 }

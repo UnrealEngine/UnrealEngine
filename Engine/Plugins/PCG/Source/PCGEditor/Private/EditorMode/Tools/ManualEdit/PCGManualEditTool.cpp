@@ -2,7 +2,7 @@
 
 #include "EditorMode/Tools/ManualEdit/PCGManualEditTool.h"
 
-#include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
@@ -32,7 +32,7 @@ namespace PCGManualEditTool::Constants
 
 namespace PCGManualEditTool::Helpers
 {
-	TArray<UPCGNode*> CollectSpawnerNodes(const UPCGComponent* InComponent)
+	TArray<UPCGNode*> CollectSpawnerNodes(const UPCGComponentBase* InComponent)
 	{
 		TArray<UPCGNode*> Result;
 		if (const UPCGGraph* Graph = InComponent ? InComponent->GetGraph() : nullptr)
@@ -292,10 +292,10 @@ void UPCGManualEditTool::RefreshFromSelectedActor()
 		return;
 	}
 
-	TArray<UPCGComponent*> PCGComponents;
-	SelectedActor->GetComponents<UPCGComponent>(PCGComponents, /*bIncludeFromChildActors=*/true);
+	TArray<UPCGComponentBase*> PCGComponents;
+	SelectedActor->GetComponents<UPCGComponentBase>(PCGComponents, /*bIncludeFromChildActors=*/true);
 
-	for (UPCGComponent* Component : PCGComponents)
+	for (UPCGComponentBase* Component : PCGComponents)
 	{
 		if (!Component || !Component->GetGraph())
 		{
@@ -311,7 +311,7 @@ void UPCGManualEditTool::RefreshFromSelectedActor()
 	FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").UpdateManualEditPanelVisibility();
 }
 
-void UPCGManualEditTool::EnableSpawnersOnComponent(UPCGComponent* InComponent)
+void UPCGManualEditTool::EnableSpawnersOnComponent(UPCGComponentBase* InComponent)
 {
 	TArray<UPCGNode*> Spawners = PCGManualEditTool::Helpers::CollectSpawnerNodes(InComponent);
 	for (UPCGNode* Node : Spawners)
@@ -353,10 +353,10 @@ bool UPCGManualEditToolBuilder::CanBuildTool(const FToolBuilderState& SceneState
 		return false;
 	}
 
-	TArray<UPCGComponent*> PCGComponents;
-	SceneState.SelectedActors[0]->GetComponents<UPCGComponent>(PCGComponents, /*bIncludeFromChildActors=*/true);
+	TArray<UPCGComponentBase*> PCGComponents;
+	SceneState.SelectedActors[0]->GetComponents<UPCGComponentBase>(PCGComponents, /*bIncludeFromChildActors=*/true);
 
-	return Algo::AnyOf(PCGComponents, [](const UPCGComponent* Component)
+	return Algo::AnyOf(PCGComponents, [](const UPCGComponentBase* Component)
 	{
 		return Component && Component->GetGraph();
 	});

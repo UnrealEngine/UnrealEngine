@@ -9,6 +9,7 @@
 
 class UInteractiveTool;
 class UInteractiveToolPropertySet;
+class UPCGComponentBase;
 struct FPCGContext;
 
 /** [EXPERIMENTAL]
@@ -48,7 +49,7 @@ struct FPCGInteractiveToolWorkingDataContext
 #if WITH_EDITORONLY_DATA
 	/** The owning PCG Component. Should always be valid. Can be used as an Outer for new objects. */
 	UPROPERTY(Transient)
-	TWeakObjectPtr<UPCGComponent> OwningPCGComponent;
+	TWeakObjectPtr<UPCGComponentBase> OwningPCGComponent;
 
 	/** An optional DataInstanceIdentifier. Can be used to find or create a specific object, such as a Spline Component with a certain tag.
 	 *  Represents a Data Instance of a tool within a PCG graph.*/
