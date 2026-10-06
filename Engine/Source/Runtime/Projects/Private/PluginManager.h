@@ -259,6 +259,16 @@ public:
 
 	void GetExplanationForUnavailablePackage(const FName& UnavailablePackageName, FStringBuilderBase& InOutExplanation) override;
 
+#if WITH_TESTS
+	/**
+	 * Test-only entry point for the dependency resolution done by ConfigureEnabledPluginForTarget. Runs it over in-memory
+	 * descriptors keyed by plugin name, without touching the discovered plugins, so tests can control the dependency graph.
+	 * Returns false if resolution failed. OutEnabledPluginNames receives every plugin enabled by this single pass.
+	 */
+	static bool ConfigureEnabledPluginForTargetForTest(const FPluginReferenceDescriptor& FirstReference, const TMap<FString, FPluginDescriptor>& Descriptors,
+		const FString& Platform, EBuildConfiguration Configuration, EBuildTargetType TargetType, const TSet<FString>& AllowedOptionalDependencies, TSet<FString>& OutEnabledPluginNames);
+#endif
+
 private:
 	using FDiscoveredPluginMap = TMap<FString, TArray<TSharedRef<FPlugin>>>;
 

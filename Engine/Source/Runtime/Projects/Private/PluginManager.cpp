@@ -2701,6 +2701,13 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		};
 
 
+	// The per-reference checks applied to each queued reference below, which skip it for this target
+	auto IsReferenceEnabledForTarget = [&Platform, Configuration, TargetType, bLoadPluginsForTargetPlatforms](const FPluginReferenceDescriptor& InReference)
+		{
+			return InReference.IsEnabledForPlatform(Platform) && InReference.IsEnabledForTargetConfiguration(Configuration) && InReference.IsEnabledForTarget(TargetType)
+				&& (bLoadPluginsForTargetPlatforms || InReference.IsSupportedTargetPlatform(Platform));
+		};
+
 	// Loop through the queue of plugin references that need to be enabled, queuing more items as we go
 	NewPluginQueue.Add(&FirstReference);
 	SeenPlugins.Add(FirstReference.Name, FSeenPluginItem(&FirstReference, FirstReference.bOptional));
@@ -2840,6 +2847,36 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		for (const FPluginReferenceDescriptor& NextReference : Plugin.Descriptor.Plugins)
 		{
 			const TSharedRef<FPlugin>* NextPluginPtr = DiscoveredPluginMapUtils::FindPluginInMap(AllPlugins, NextReference.Name);
+
+			if (NextPluginPtr != nullptr && NextPluginPtr->Get().Descriptor.bIsSealed)
+			{
+				OutResultInfo = FConfigurePluginResultInfo(EConfigurePluginResultCode::PluginSealed, &NextReference);
+				// Keep the first referencer if the dependency was already seen, so the caller sees the reference chain that reached it
+				SeenPlugins.FindOrAdd(NextReference.Name, FSeenPluginItem(&Reference, NextReference.bOptional));
+				SetReferenceChain(&NextReference);
+				return false;
+			}
+
+			if (NextPluginPtr != nullptr && Plugin.Descriptor.DisallowedPlugins.ContainsByPredicate(
+				[&NextPluginPtr](const FPluginDisallowedDescriptor& Other) { return Other.Name == (*NextPluginPtr)->Name; }))
+			{
+				OutResultInfo = FConfigurePluginResultInfo(EConfigurePluginResultCode::DisallowedDependency, &NextReference);
+				// If the dependency was previously referenced by another plugin, overwrite that other plugin with the current Plugin,
+				// so that the caller will see the reference chain that has the DisallowedDependency
+				SeenPlugins.FindOrAdd(NextReference.Name, FSeenPluginItem(&Reference, NextReference.bOptional)).Reference = &Reference;
+				SetReferenceChain(&NextReference);
+				return false;
+			}
+
+			// A reference that is filtered out for this target does not enable the plugin, so it must not be recorded as seen either.
+			// Otherwise it hides any enabled reference to the same plugin later in this pass, and the plugin is skipped even though an
+			// enabled plugin depends on it. Staged plugin manifests drop "Optional" from disabled references, which makes this common.
+			if (!IsReferenceEnabledForTarget(NextReference))
+			{
+				UE_LOGF(LogPluginManager, Verbose, "Ignoring reference to '%ls' plugin from '%ls' plugin for platform/configuration", *NextReference.Name, *Plugin.GetName());
+				continue;
+			}
+
 			bool bIsNewlySeen = false;
 			FSeenPluginItem& SeenReferencer = SeenPlugins.FindOrAdd(NextReference.Name, FSeenPluginItem(nullptr, NextReference.bOptional));
 
@@ -2859,25 +2896,6 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 			}
 
 			const bool bUpgradedFromOptional = bWasOptional && !SeenReferencer.bOptionalSoFar;
-
-
-			if (NextPluginPtr != nullptr && NextPluginPtr->Get().Descriptor.bIsSealed)
-			{
-				OutResultInfo = FConfigurePluginResultInfo(EConfigurePluginResultCode::PluginSealed, &NextReference);
-				SetReferenceChain(&NextReference);
-				return false;
-			}
-
-			if (NextPluginPtr != nullptr && Plugin.Descriptor.DisallowedPlugins.ContainsByPredicate(
-				[&NextPluginPtr](const FPluginDisallowedDescriptor& Other) { return Other.Name == (*NextPluginPtr)->Name; }))
-			{
-				OutResultInfo = FConfigurePluginResultInfo(EConfigurePluginResultCode::DisallowedDependency, &NextReference);
-				// If the dependency was previously referenced by another plugin, overwrite that other plugin with the current Plugin,
-				// so that the caller will see the reference chain that has the DisallowedDependency
-				SeenReferencer.Reference = &Reference;
-				SetReferenceChain(&NextReference);
-				return false;
-			}
 
 #if !UE_BUILD_SHIPPING
 			// Allowed optional plugins are compiled enabled or enabled via the commandline. Ignore those that are not.
@@ -2901,6 +2919,29 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 	}
 	return true;
 }
+
+#if WITH_TESTS
+bool FPluginManager::ConfigureEnabledPluginForTargetForTest(const FPluginReferenceDescriptor& FirstReference, const TMap<FString, FPluginDescriptor>& Descriptors,
+	const FString& Platform, EBuildConfiguration Configuration, EBuildTargetType TargetType, const TSet<FString>& AllowedOptionalDependencies, TSet<FString>& OutEnabledPluginNames)
+{
+	FDiscoveredPluginMap TestPlugins;
+	for (const TPair<FString, FPluginDescriptor>& Pair : Descriptors)
+	{
+		// FPlugin derives its name from the filename; the file itself is never read
+		const FString FileName = FString::Printf(TEXT("/TestPlugins/%s/%s.uplugin"), *Pair.Key, *Pair.Key);
+		TestPlugins.Add(Pair.Key).Add(MakeShared<FPlugin>(FileName, Pair.Value, EPluginType::Engine));
+	}
+
+	TMap<FString, FPlugin*> EnabledPlugins;
+	FConfigurePluginResultInfo ResultInfo;
+	const bool bSuccess = ConfigureEnabledPluginForTarget(FirstReference, /*ProjectDescriptor=*/ nullptr, /*TargetName=*/ FString(), Platform, Configuration, TargetType,
+		/*bLoadPluginsForTargetPlatforms=*/ false, TestPlugins, EnabledPlugins, AllowedOptionalDependencies, ResultInfo);
+
+	OutEnabledPluginNames.Reset();
+	EnabledPlugins.GetKeys(OutEnabledPluginNames);
+	return bSuccess;
+}
+#endif
 
 bool FPluginManager::PromptToDownloadPlugin(const FString& PluginName, const FString& MarketplaceURL)
 {
