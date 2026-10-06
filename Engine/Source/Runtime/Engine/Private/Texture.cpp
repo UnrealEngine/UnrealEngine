@@ -960,7 +960,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BaseMaterialsThatUseThisTexture.Add(Material, &MaterialAlreadyCompute);
 			if (!MaterialAlreadyCompute)
 			{
-				if (Material->IsTextureForceRecompileCacheRessource(this))
+				if (Material->NeedsRecompileForTextureEdit(this))
 				{
 					MaterialsToUpdate.Add(Material);
 					Material->UpdateMaterialShaderCacheAndTextureReferences();

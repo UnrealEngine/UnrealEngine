@@ -3716,7 +3716,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 
 					if (!MaterialAlreadyCompute)
 					{
-						if (Material->IsTextureForceRecompileCacheRessource(Texture))
+						if (Material->NeedsRecompileForTextureEdit(Texture))
 						{
 							UpdateContext.AddMaterial(Material);
 							Material->UpdateMaterialShaderCacheAndTextureReferences();
@@ -5813,7 +5813,7 @@ void ALandscape::SplitHeightmap(ULandscapeComponent* Comp, ALandscapeProxy* Targ
 
 				if (!MaterialAlreadyCompute)
 				{
-					if (Material->IsTextureForceRecompileCacheRessource(NewHeightmapTexture))
+					if (Material->NeedsRecompileForTextureEdit(NewHeightmapTexture))
 					{
 						InOutUpdateContext->AddMaterial(Material);
 						Material->UpdateMaterialShaderCacheAndTextureReferences();

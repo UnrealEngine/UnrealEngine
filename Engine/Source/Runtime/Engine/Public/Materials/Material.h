@@ -1814,11 +1814,18 @@ private:
 	 * Retrieves a hash of all texture references which should force a recompile of this material
 	 */
 	uint64 GetForceRecompileTextureIdsHash() const;
+
+	/** GetForceRecompileTextureIdsHash() as of the last CacheResourceShadersForRendering, MAX_uint64 when unset. */
+	uint64 CachedForceRecompileTextureIdsHash = MAX_uint64;
 #endif // WITH_EDITOR
 
 public:
 #if WITH_EDITOR
+	UE_DEPRECATED(6.0, "Use NeedsRecompileForTextureEdit.")
 	ENGINE_API bool IsTextureForceRecompileCacheRessource(UTexture *Texture);
+
+	/** Returns true if this material recompiles on edits to InTexture, and the state of its textures may have changed since its shaders were last cached for rendering. */
+	ENGINE_API bool NeedsRecompileForTextureEdit(UTexture const* InTexture) const;
 
 	/* Recompute the ddc cache key and reload the material in case the key is not the same.
 	 * It will also make sure lightmass texture reference are up to date

@@ -2596,6 +2596,43 @@ uint64 UMaterial::GetForceRecompileTextureIdsHash() const
 	return ForceRecompileTexturesHash;
 }
 
+bool UMaterial::NeedsRecompileForTextureEdit(UTexture const* InTexture) const
+{
+	// A real hash that happens to equal MAX_uint64 is treated as unset, which only costs a redundant recompile
+	const bool bCompareHash = GTextureStateInShaderMapHash && CachedForceRecompileTextureIdsHash != MAX_uint64;
+
+	// Single walk that both finds InTexture and accumulates the same hash as GetForceRecompileTextureIdsHash
+	bool bReferencesTexture = false;
+	uint64 ForceRecompileTexturesHash = 0;
+	TArray<UTexture*> ExpressionForceRecompileTextures;
+	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GetAllExpressions();
+	for (const UMaterialExpression* MaterialExpression : Expressions)
+	{
+		if (!MaterialExpression)
+		{
+			continue;
+		}
+
+		if (!bReferencesTexture)
+		{
+			ExpressionForceRecompileTextures.Reset();
+			MaterialExpression->GetTexturesForceMaterialRecompile(ExpressionForceRecompileTextures);
+			bReferencesTexture = ExpressionForceRecompileTextures.Contains(InTexture);
+			if (bReferencesTexture && !bCompareHash)
+			{
+				return true;
+			}
+		}
+
+		if (bCompareHash)
+		{
+			ForceRecompileTexturesHash += MaterialExpression->GetTexturesForceMaterialRecompileHash();
+		}
+	}
+
+	return bReferencesTexture && ForceRecompileTexturesHash != CachedForceRecompileTextureIdsHash;
+}
+
 bool UMaterial::IsTextureForceRecompileCacheRessource(UTexture *Texture)
 {
 	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GetAllExpressions();
@@ -2679,6 +2716,11 @@ void UMaterial::CacheResourceShadersForRendering(bool bRegenerateId, EMaterialSh
 
 	if (FApp::CanEverRender())
 	{
+#if WITH_EDITOR
+		// Record the texture state the shadermap ids are about to be built from.
+		CachedForceRecompileTextureIdsHash = GetForceRecompileTextureIdsHash();
+#endif
+
 		const EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
 		uint32 FeatureLevelsToCompile = GetFeatureLevelsToCompileForRendering();
 
