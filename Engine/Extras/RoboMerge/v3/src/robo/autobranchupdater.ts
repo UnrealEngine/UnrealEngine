@@ -160,6 +160,59 @@ export class AutoBranchUpdater implements Bot {
 		return true
 	}
 
+	/** 'Possibly @user (CL 123)' for the authors of the branchmap changes since the last check,
+	 *  adding them to the alert channel first so the ping lands. Returns an empty string
+	 *  when Slack is unavailable or the authors cannot be worked out. */
+	private async describeLikelyAuthors(): Promise<string> {
+		try {
+			return await this.describeLikelyAuthorsImpl(this.prevLastCl)
+		}
+		catch (err) {
+			this.abuLogger.printException(err, 'Could not work out who changed the branchmap')
+			return ''
+		}
+	}
+
+	private async describeLikelyAuthorsImpl(sinceCl: number): Promise<string> {
+		const slackMessages = this.graphBot.getSlackMessages()
+		// a forced update leaves no previous CL: that would name every author the file ever had
+		if (!slackMessages || sinceCl === this.lastCl || sinceCl <= 0) {
+			return ''
+		}
+
+		const changes: Change[] = await this.p4.changes(this.filePath, {since: sinceCl+1, until: this.lastCl})
+		if (changes.length === 0) {
+			return ''
+		}
+
+		const uniqueUsers = changes.reduce((map, change) => {
+			if (!map.has(change.user)) {
+				map.set(change.user, {
+					changes: [],
+					emailPromise: this.p4.getEmail(change.user)
+				})
+			}
+			map.get(change.user)!.changes.push(change)
+			return map
+		}, new Map<string, { changes: Change[], emailPromise: Promise<any> }>())
+
+		await Promise.all(
+			Array.from(uniqueUsers.values())
+				 .map(userInfo => userInfo.emailPromise
+				 .then(email => email ? slackMessages.addUserToChannel(email, RoboArgs.slackAlertChannel) : undefined)))
+
+		const userMessages = await Promise.all(
+			Array.from(uniqueUsers.entries()).map(async ([username, userInfo]) => {
+				const pingTarget = await slackMessages.getPingTarget(userInfo.emailPromise, username)
+				const changeList = userInfo.changes.map(change => this.p4.swarmURL
+					? `<${this.p4.swarmURL}/changes/${change.change}|CL ${change.change}>`
+					: `CL ${change.change}`).join(', ')
+				return `${pingTarget} (${changeList})`
+			})
+		)
+		return '\nPossibly ' + userMessages.join(', ')
+	}
+
 	async _tryReloadBranchDefs() {
 		let branchGraphText
 		try {
@@ -175,48 +228,41 @@ export class AutoBranchUpdater implements Bot {
 
 		const result = await BranchDefs.parseAndValidate(this.abuLogger, branchGraphText)
 		if (!result.branchGraphDef) {
-			const slackMessages = this.graphBot.getSlackMessages()
-			let changes: Change[] = []
-			if (slackMessages && this.prevLastCl != this.lastCl) {
-				changes = await this.p4.changes(this.filePath, {since: this.prevLastCl+1, until: this.lastCl})
-			}
 			let errText = `Failed to parse/validate branch specs file for ${botname}`
-			if (changes.length > 0) {
-				const uniqueUsers = changes.reduce((map, change) => {
-					if (!map.has(change.user)) {
-						map.set(change.user, {
-							changes: [],
-							emailPromise: this.p4.getEmail(change.user)
-						})
-					}
-					map.get(change.user)!.changes.push(change)
-					return map
-				}, new Map<string, { changes: Change[], emailPromise: Promise<any> }>())
-
-				await Promise.all(
-					Array.from(uniqueUsers.values())
-						 .map(userInfo => userInfo.emailPromise
-						 .then(email => email ? slackMessages!.addUserToChannel(email, RoboArgs.slackAlertChannel) : undefined)))
-
-				const userMessages = await Promise.all(
-					Array.from(uniqueUsers.entries()).map(async ([username, userInfo]) => {
-						const pingTarget = await slackMessages!.getPingTarget(userInfo.emailPromise, username)
-						const changeList = userInfo.changes.map(change => this.p4.swarmURL
-							? `<${this.p4.swarmURL}/changes/${change.change}|CL ${change.change}>`
-							: `CL ${change.change}`).join(', ')
-						return `${pingTarget} (${changeList})`
-					})
-				)
-				errText += '\nPossibly ' + userMessages.join(', ')
-			}
+			errText += await this.describeLikelyAuthors()
 			const validationErrorText = result.validationErrors.join('\n')
 			const file: SlackFile = {
 				content: validationErrorText,
 				channels: RoboArgs.slackAlertChannel,
 				filename: "branchspecerrors.txt"
 			}
-			postToRobomergeAlerts(errText, [file])
+			postToRobomergeAlerts(errText, [file]).catch(err => this.abuLogger.printException(err, 'Could not post branchmap errors'))
 			this.abuLogger.error(`${errText}\n${validationErrorText}`.trim())
+			return
+		}
+
+		// Renames and cross-bot moves only happen at startup: refuse a reload that needs one.
+		const pending = await this.graphBot.pendingMigrationsIn(result.config, result.branchGraphDef,
+			() => this.readOtherBranchmaps())
+		if (pending.refuse.length > 0) {
+			let errText = `Branchmap for ${botname} not reloaded: persisted state moved by previousNames or previousBot ` +
+				`only moves when RoboMerge restarts (reasons attached)`
+			errText += await this.describeLikelyAuthors()
+			const pendingText = [...pending.refuse, ...pending.retry].join('\n')
+			const file: SlackFile = {
+				content: pendingText,
+				channels: RoboArgs.slackAlertChannel,
+				filename: "branchspecerrors.txt"
+			}
+			postToRobomergeAlerts(errText, [file]).catch(err => this.abuLogger.printException(err, 'Could not post reload refusal'))
+			this.abuLogger.error(`${errText}\n${pendingText}`.trim())
+			return
+		}
+		if (pending.retry.length > 0) {
+			// a read failed: check again next tick rather than drop this branchmap change
+			this.abuLogger.warn(`Branchmap for ${botname} not reloaded yet, will retry: ${pending.retry.join('; ')}`)
+			this.lastCl = this.prevLastCl
+			this.lastModifiedTime = undefined
 			return
 		}
 
@@ -243,6 +289,30 @@ export class AutoBranchUpdater implements Bot {
 
 			await this.updateMirror(mirrorWorkspace)
 		})
+	}
+
+	/** The other bots' branchmaps at this reload's CL, by file name, printed from the depot so
+	 *  the shared workspace is left alone (each updater syncs only its own file). In dev mode,
+	 *  or with no depot path, the local files. Throws if they cannot be read. */
+	private async readOtherBranchmaps() {
+		const texts = new Map<string, string>()
+		const ownFile = this.graphBot.filename.toLowerCase()
+		const isOther = (file: string) => file.toLowerCase().endsWith('.branchmap.json') && file.toLowerCase() !== ownFile
+		const rootPath = AutoBranchUpdater.config?.rootPath
+		if (!rootPath || AutoBranchUpdater.config.devMode) {
+			for (const file of fs.readdirSync(this.workspace.directory).filter(isOther)) {
+				texts.set(file, fs.readFileSync(path.join(this.workspace.directory, file), 'utf8'))
+			}
+			return texts
+		}
+		for (const file of await this.p4.files(`${rootPath}/*.branchmap.json@${this.lastCl}`)) {
+			const depotFile = String(file.depotFile)
+			const name = depotFile.substring(depotFile.lastIndexOf('/') + 1)
+			if (isOther(name) && !String(file.action).includes('delete')) {
+				texts.set(name, await this.p4.print(`${depotFile}@${this.lastCl}`))
+			}
+		}
+		return texts
 	}
 
 	forceUpdate() {

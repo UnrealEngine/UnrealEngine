@@ -389,9 +389,9 @@ export class Graph {
 export function addBranchGraph(graph: Graph, branchGraph: BranchGraphInterface) {
 
 	graph.branchGraphAliases  = new Map([
-		[branchGraph.botname.toUpperCase(), branchGraph],
+		...(branchGraph.config.aliases.map(s => [s.toUpperCase(), branchGraph]) as [[string, BranchGraphInterface]]),
 		...graph.branchGraphAliases.entries(),
-		...(branchGraph.config.aliases.map(s => [s.toUpperCase(), branchGraph]) as [[string, BranchGraphInterface]])
+		[branchGraph.botname.toUpperCase(), branchGraph]
 	])
 
 	const botname = branchGraph.botname as BotName

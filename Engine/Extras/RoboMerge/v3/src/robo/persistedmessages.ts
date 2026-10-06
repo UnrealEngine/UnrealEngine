@@ -271,6 +271,42 @@ export async function renameBranchInPersistedMessages(
 	return changed
 }
 
+export async function moveBranchMessagesToBot(sourceBotname: string, destBotname: string,
+	oldBranchName: string, newBranchName: string, cls: number[], channels: string[],
+	log?: (msg: string) => void): Promise<number> {
+
+	if (!RoboArgs.useMongo || cls.length === 0) {
+		return 0
+	}
+
+	// Only records in channels the new bot posts to: it looks threads up by channel, and
+	// its updates must not land in a channel meant for the old bot's audience. Direct
+	// messages (channel IDs starting with D) go too: their audience is the conflict's owner.
+	const sourceFilter = { botname: sourceBotname, branchName: oldBranchName.toUpperCase(), cl: { $in: cls },
+		$or: [{ channel: { $in: channels } }, { channel: { $regex: '^D' } }] }
+
+	// Where the new bot already has its own thread for a conflict (it posted one after a
+	// move that failed part way), keep that one: two records for one key make lookups throw.
+	const destKey = (cl: number, channel: string) => `${cl}|${channel}`
+	const destHas = new Set<string>((await SlackMessagesModel.collection.find(
+		{ botname: destBotname, branchName: newBranchName.toUpperCase(), cl: { $in: cls } }).toArray())
+		.map((record: any) => destKey(record.cl, record.channel)))
+	const superseded = (await SlackMessagesModel.collection.find(sourceFilter).toArray())
+		.filter((record: any) => destHas.has(destKey(record.cl, record.channel)))
+	if (superseded.length > 0) {
+		await SlackMessagesModel.collection.deleteMany({ _id: { $in: superseded.map((record: any) => record._id) } })
+	}
+
+	const res = await SlackMessagesModel.collection.updateMany(sourceFilter,
+		{ $set: { botname: destBotname, branchName: newBranchName.toUpperCase() } })
+
+	if (res.modifiedCount > 0 || superseded.length > 0) {
+		log?.(`Moved ${res.modifiedCount} Slack message(s) for ${oldBranchName} from ${sourceBotname} to ${destBotname}` +
+			(superseded.length > 0 ? `, dropped ${superseded.length} the new bot already has its own thread for` : ''))
+	}
+	return res.modifiedCount
+}
+
 export async function migrateMessagesToDB(botSettings: Settings) {
 	const filePersistedMessages = botSettings.getContext(NOTIFICATIONS_PERSISTENCE_KEY)?.get(SLACK_MESSAGES_PERSISTENCE_KEY)
 	if (filePersistedMessages) {

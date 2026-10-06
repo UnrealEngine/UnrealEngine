@@ -79,19 +79,34 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(obj.SIBLING.conflicts[0].blockedBranchName === 'SIBLING', 'sibling blocked name untouched')
 	}
 
-	// ---- safe to re-run: new name already has state, old is a leftover ----
-	testName = 'safe re-run keeps live state'
+	// ---- safe to re-run: both names have state, so neither is touched ----
+	testName = 'safe re-run keeps both records'
 	{
 		const obj: any = {
 			version: '1.0.0',
 			NEW: { lastCl: 100, edges: {} },   // live state accrued under the new name
-			OLD: { lastCl: 42, edges: {} }     // stale leftover
+			OLD: { lastCl: 42, edges: {} }     // leftover, can't be merged into NEW
 		}
 		const res = applyNodeRenames(obj, [{ newName: 'NEW', previousNames: ['OLD'] }])
 		assert(obj.NEW.lastCl === 100, 'live NEW state must not be clobbered by the old record')
-		assert(obj.OLD === undefined, 'leftover old record should be dropped')
-		assert(res.removedNames.indexOf('OLD') >= 0, 'OLD still reported for DB deletion')
-		assert(res.mutated, 'mutated should be true when a leftover old record is dropped')
+		assert(obj.OLD && obj.OLD.lastCl === 42, 'old record kept: it is the only copy of that history')
+		assert(res.removedNames.length === 0, 'nothing reported for DB deletion')
+		assert(res.collisions.length === 1, 'the clash should be reported')
+		assert(!res.mutated, 'mutated should be false when nothing could be moved')
+	}
+
+	// ---- an edge sub-record clash is reported, not dropped ----
+	testName = 'edge clash keeps both sub-records'
+	{
+		const obj: any = {
+			version: '1.0.0',
+			SIBLING: { lastCl: 1, edges: { OLD: { lastCl: 99 }, NEW: { lastCl: 120 } } },
+			NEW: { lastCl: 5, edges: {} }
+		}
+		const res = applyNodeRenames(obj, [{ newName: 'NEW', previousNames: ['OLD'] }])
+		assert(obj.SIBLING.edges.NEW.lastCl === 120, 'live NEW edge must not be clobbered')
+		assert(obj.SIBLING.edges.OLD && obj.SIBLING.edges.OLD.lastCl === 99, 'old edge sub-record kept')
+		assert(res.collisions.length === 1, 'the edge clash should be reported')
 	}
 
 	// ---- no matching records is a no-op (old name never existed) ----

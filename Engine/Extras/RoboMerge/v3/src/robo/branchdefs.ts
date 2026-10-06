@@ -47,6 +47,7 @@ export interface BotConfig {
 	jiraOnSkip: boolean
 	jira: JiraProjectConfig | null
 	slowMergeNoRetrySeconds: number | null
+	previousBot: string
 
 	macros: { [name: string]: string[] }
 }
@@ -131,6 +132,7 @@ const nodeOptionFieldsPrototype = {
 	disabled: false,
 	forceAll: false,
 	previousNames: [''],
+	previousBot: '',
 	blockAssetFlow: [''],
 	blockAssetReconsider: [''],
 	graphFilteredEdges: [''],
@@ -165,8 +167,9 @@ const edgeOptionFieldsPrototype = {
 
 	branchspec: '',
 	additionalSlackChannel: '',
-
 	postOnlyToAdditionalChannel: false,
+
+	previousBot: '',
 
 	resolver: '',
 	triager: '',
@@ -365,6 +368,7 @@ export class BranchDefs {
 			jiraOnSkip: false,
 			jira: null,
 			slowMergeNoRetrySeconds: null,
+			previousBot: '',
 			macros: {},
 			badgeUrlOverride: ''
 		}
@@ -576,6 +580,30 @@ export class BranchDefs {
 			}
 		}
 
+		// Validate previousBot (bot, node and edge): the bot that last owned this state. Not
+		// an error without Mongo: a startup validationError takes the whole service down, so
+		// the migration pass warns and skips instead. It may name one of this bot's aliases:
+		// that is how a rename keeps the old name working, if the migrating person wants it.
+		const botPreviousBot = defaultConfigForWholeBot.previousBot
+		const checkPreviousBot = (previousBot: unknown, what: string) => {
+			if (typeof previousBot !== 'string') {
+				validationErrors.push(`${what}: previousBot must be a single bot name, not ${JSON.stringify(previousBot)}`)
+				return
+			}
+			if (!previousBot.match(/^[-a-zA-Z0-9_\.]+$/)) {
+				validationErrors.push(`${what}: previousBot '${previousBot}' must be alphanumeric, dash, underscore or dot`)
+			}
+		}
+
+		if (botPreviousBot) {
+			checkPreviousBot(botPreviousBot, 'Bot')
+		}
+		for (const def of branchGraph.branches) {
+			if (def.previousBot) {
+				checkPreviousBot(def.previousBot, `'${def.name}'`)
+			}
+		}
+
 		// Check edge properties
 		if (branchGraph.edges) {
 			await Promise.all(branchGraph.edges.map(async (edge) => {
@@ -591,6 +619,10 @@ export class BranchDefs {
 					if (keyName !== 'from' && keyName !== 'to' && !isCommentKey(keyName) && !edgeOptionFieldNames.has(keyName)) {
 						throw new Error(`Unknown property '${keyName}' specified for edge ${edge.from}->${edge.to}`)
 					}
+				}
+
+				if (edge.previousBot) {
+					checkPreviousBot(edge.previousBot, `Edge ${edge.from}->${edge.to}`)
 				}
 
 				if (edge.approval) {

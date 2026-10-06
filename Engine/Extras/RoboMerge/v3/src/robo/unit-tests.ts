@@ -4,6 +4,8 @@ import { ContextualLogger } from '../common/logger';
 import { runTests as backout_restore_runTests } from './backout-restore-tests';
 import { runTests as backout_runTests } from './backout-tests';
 import { runTests as blockage_ops_runTests } from './blockage-ops-tests';
+import { runTests as botMigration_runTests } from './bot-migration-tests';
+import { runTests as botMigrationChain_runTests } from './bot-migration-chain-tests';
 import { runTests as gate_runTests } from './gate';
 import { runTests as integrationCollisionLog_runTests } from './integration-collision-log-tests';
 import { runTests as ipcVisibility_runTests } from './ipc-visibility-tests';
@@ -24,6 +26,8 @@ const tests = [
 	gate_runTests,
 	graph_runTests,
 	nodeRename_runTests,
+	botMigration_runTests,
+	botMigrationChain_runTests,
 	sharedArgs_runTests,
 	notifications_runTests,
 	targets_runTests,
