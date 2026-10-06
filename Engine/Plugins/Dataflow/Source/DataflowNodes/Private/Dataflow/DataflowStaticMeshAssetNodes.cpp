@@ -46,6 +46,11 @@ void FDataflowStaticMeshTerminalNode::Evaluate(UE::Dataflow::FContext& Context) 
 	SetValue(Context, OutStaticMesh, &StaticMeshAsset);
 }
 
+UClass* FDataflowStaticMeshTerminalNode::GetAssetClass() const
+{
+	return UStaticMesh::StaticClass();
+}
+
 void FDataflowStaticMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	const TObjectPtr<UStaticMesh> NullStaticMeshPtr = nullptr;

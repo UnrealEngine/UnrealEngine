@@ -26,6 +26,7 @@ private:
 	TObjectPtr<UTexture2D> TextureAsset = nullptr;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 
 public:
@@ -56,6 +57,7 @@ private:
 	TObjectPtr<UTexture2D> TextureAsset = nullptr;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 
 public:

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once 
 
@@ -9,6 +9,7 @@
 #include "DataflowSkeletonAssetTerminalNode.generated.h"
 
 class USkeleton;
+class UClass;
 
 /*
 * Dataflow terminal node to save a skeleton asset
@@ -33,6 +34,7 @@ private:
 
 	//~ Begin FDataflowTerminalNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 	//~ End FDataflowTerminalNode interface
 };

@@ -118,6 +118,11 @@ FGeometryCollectionTerminalDataflowNode_v2::FGeometryCollectionTerminalDataflowN
 	RegisterOutputConnection(&InstancedMeshes, &InstancedMeshes);
 }
 
+UClass* FGeometryCollectionTerminalDataflowNode_v2::GetAssetClass() const
+{
+	return UGeometryCollection::StaticClass();
+}
+
 void FGeometryCollectionTerminalDataflowNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	using FGeometryCollectionPtr = TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe>;
@@ -193,7 +198,10 @@ FGeometryCollectionTerminalDataflowNode::FGeometryCollectionTerminalDataflowNode
 	RegisterOutputConnection(&InstancedMeshes, &InstancedMeshes);
 }
 
-
+UClass* FGeometryCollectionTerminalDataflowNode::GetAssetClass() const
+{
+	return UGeometryCollection::StaticClass();
+}
 
 void FGeometryCollectionTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {

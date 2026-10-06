@@ -405,6 +405,11 @@ void FMeshToSkeletalMeshTerminalNode::Evaluate(UE::Dataflow::FContext& Context) 
 	SetValue(Context, OutSkeleton, &SkeletonAsset);
 }
 
+UClass* FMeshToSkeletalMeshTerminalNode::GetAssetClass() const
+{
+	return USkeletalMesh::StaticClass();
+}
+
 void FMeshToSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	auto SetOutputsOnFailure = [this, &Context]()
@@ -593,6 +598,11 @@ void FSkeletalMeshTerminalNode::Evaluate(UE::Dataflow::FContext& Context) const
 	SetValue(Context, OutSkeletalMeshAsset, &SkeletalMeshAsset);
 }
 
+UClass* FSkeletalMeshTerminalNode::GetAssetClass() const
+{
+	return USkeletalMesh::StaticClass();
+}
+
 void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	const TObjectPtr<USkeletalMesh> NullSkeletalMeshPtr = nullptr;
@@ -756,6 +766,11 @@ void FMeshToSkeletalMeshTerminalNode_v2::Evaluate(UE::Dataflow::FContext& Contex
 		OutSkeleton = OutSkeletalMesh->GetSkeleton();
 	}
 	SetValue(Context, OutSkeleton, &SkeletonAsset);
+}
+
+UClass* FMeshToSkeletalMeshTerminalNode_v2::GetAssetClass() const
+{
+	return USkeletalMesh::StaticClass();
 }
 
 void FMeshToSkeletalMeshTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const

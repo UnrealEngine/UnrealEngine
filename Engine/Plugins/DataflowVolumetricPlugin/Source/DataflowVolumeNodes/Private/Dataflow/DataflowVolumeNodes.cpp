@@ -1534,6 +1534,10 @@ void FVolumeTextureTerminalNode::Evaluate(UE::Dataflow::FContext& Context) const
 	ForwardInput(Context, &Volume, &Volume);
 }
 
+UClass* FVolumeTextureTerminalNode::GetAssetClass() const
+{
+	return UVolumeTexture::StaticClass();
+}
 
 void FVolumeTextureTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {

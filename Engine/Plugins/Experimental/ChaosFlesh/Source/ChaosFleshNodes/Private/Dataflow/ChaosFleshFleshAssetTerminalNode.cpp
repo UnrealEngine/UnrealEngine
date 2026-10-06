@@ -11,6 +11,12 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosFleshFleshAssetTerminalNode)
 
 
+UClass* FFleshAssetTerminalDataflowNode::GetAssetClass() const
+{
+	return UFleshAsset::StaticClass();
+}
+
+
 void FFleshAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	if (UFleshAsset* InFleshAsset = Cast<UFleshAsset>(Asset.Get()))
@@ -36,6 +42,10 @@ void FCurveSamplingAnimationAssetTerminalNode::Evaluate(UE::Dataflow::FContext& 
 	TObjectPtr<UAnimSequence> InAnimationAsset = GetValue(Context, &AnimationAsset);
 }
 
+UClass* FCurveSamplingAnimationAssetTerminalNode::GetAssetClass() const
+{
+	return UAnimSequence::StaticClass();
+}
 
 void FCurveSamplingAnimationAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {

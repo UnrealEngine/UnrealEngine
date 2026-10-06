@@ -58,9 +58,11 @@ struct FDataflowTerminalNode : public FDataflowNode
 	/** Return the terminal asset */
 	virtual TObjectPtr<UObject> GetTerminalAsset() const {return nullptr;}
 
-	//
-	// Error Checking
-	//
+	/**
+	* Get the asset class this terminal node is able to write ( @see SetAssetValue )
+	*/
+	virtual UClass* GetAssetClass() const { return nullptr; }
+
 	/**
 	 * Write the terminal node's evaluated value into the bound asset.
 	 * Note: Asset may be null when the graph is evaluated standalone (no owning asset).
@@ -68,10 +70,7 @@ struct FDataflowTerminalNode : public FDataflowNode
 	 */
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const { ensure(false); }
 
-	//
-	// Evaluate
-	//
-
+	/** Evaluate the terminal node */
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const { ensure(false); }
 
 protected:

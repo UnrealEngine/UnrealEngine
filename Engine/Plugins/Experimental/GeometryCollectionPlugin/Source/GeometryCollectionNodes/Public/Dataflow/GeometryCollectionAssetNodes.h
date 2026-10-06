@@ -14,6 +14,7 @@ namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 
 class UGeometryCollection;
 class UBlueprint;
+class UClass;
 
 USTRUCT()
 struct FDataflowRootProxyMesh
@@ -132,6 +133,7 @@ private:
 	TArray<FDataflowRootProxyMesh> RootProxyMeshes;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 
 public:
@@ -167,6 +169,7 @@ public:
 	FGeometryCollectionTerminalDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 };
 

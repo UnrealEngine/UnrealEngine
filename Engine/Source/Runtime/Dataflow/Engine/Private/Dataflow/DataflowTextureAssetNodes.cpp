@@ -70,6 +70,11 @@ void FDataflowTextureTerminalNode::Evaluate(UE::Dataflow::FContext& Context) con
 	SetValue(Context, OutTexture, &TextureAsset);
 }
 
+UClass* FDataflowTextureTerminalNode::GetAssetClass() const
+{
+	return UTexture2D::StaticClass();
+}
+
 void FDataflowTextureTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	UTexture2D* AssetToSet = Cast<UTexture2D>(Asset.Get());
@@ -106,6 +111,11 @@ void FDataflowTexture2DTerminalNode::Evaluate(UE::Dataflow::FContext& Context) c
 	const FString& InAssetPath = GetValue(Context, &AssetPath);
 	TObjectPtr<UTexture2D> OutTexture = ::LoadObject<UTexture2D>(nullptr, InAssetPath);
 	SetValue(Context, OutTexture, &TextureAsset);
+}
+
+UClass* FDataflowTexture2DTerminalNode::GetAssetClass() const
+{
+	return UTexture2D::StaticClass();
 }
 
 void FDataflowTexture2DTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const

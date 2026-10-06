@@ -54,6 +54,11 @@ FSkeletonAssetTerminalNode::FSkeletonAssetTerminalNode(const UE::Dataflow::FNode
 void FSkeletonAssetTerminalNode::Evaluate(UE::Dataflow::FContext& Context) const
 {}
 
+UClass* FSkeletonAssetTerminalNode::GetAssetClass() const
+{
+	return USkeleton::StaticClass();
+}
+
 void FSkeletonAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	USkeleton* AssetToSet = Cast<USkeleton>(Asset.Get());

@@ -20,6 +20,11 @@ FCardsAssetTerminalNode::FCardsAssetTerminalNode(const UE::Dataflow::FNodeParame
 	RegisterOutputConnection(&Collection, &Collection);
 }
 
+UClass* FCardsAssetTerminalNode::GetAssetClass() const
+{
+	return UGroomAsset::StaticClass();
+}
+
 void FCardsAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	if (UGroomAsset* GroomAsset = Cast<UGroomAsset>(Asset.Get()))

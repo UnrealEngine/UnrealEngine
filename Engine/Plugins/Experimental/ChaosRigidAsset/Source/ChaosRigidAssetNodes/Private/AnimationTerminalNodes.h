@@ -8,6 +8,7 @@
 
 class UAnimSequence;
 class UAnimBank;
+class UClass;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -32,6 +33,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowInput))
 	TObjectPtr<UAnimSequence> AnimationAsset;
 
+	virtual UClass* GetAssetClass() const override;
 	void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 	void Evaluate(UE::Dataflow::FContext& Context) const override;
 };
@@ -77,6 +79,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = Animation, meta = (ClampMin = "1", UIMin = "1", ClampMax = "10.0", UIMax = "10.0"))
 	float BoundsScale = 1.0f;
 
+	virtual UClass* GetAssetClass() const override;
 	void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 	void Evaluate(UE::Dataflow::FContext& Context) const override;
 

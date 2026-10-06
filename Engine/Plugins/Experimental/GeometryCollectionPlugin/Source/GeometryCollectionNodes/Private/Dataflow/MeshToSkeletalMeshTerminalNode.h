@@ -11,6 +11,7 @@
 #include "MeshToSkeletalMeshTerminalNode.generated.h"
 
 
+class UClass;
 class UDataflowMesh;
 
 /*
@@ -51,6 +52,7 @@ private:
 	TObjectPtr<USkeleton> SkeletonAsset = nullptr;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 
 #if WITH_EDITOR
@@ -95,6 +97,7 @@ private:
 	TObjectPtr<USkeleton> SkeletonAsset = nullptr;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 
 #if WITH_EDITOR
@@ -134,6 +137,7 @@ private:
 	TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 
 //#if WITH_EDITOR

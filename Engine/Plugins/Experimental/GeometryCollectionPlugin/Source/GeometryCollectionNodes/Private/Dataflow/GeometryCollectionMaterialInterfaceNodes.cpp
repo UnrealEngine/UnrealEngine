@@ -534,6 +534,11 @@ void FMaterialInterfaceTerminalDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 	SetValue(Context, OutMaterial, &Material);
 }
 
+UClass* FMaterialInterfaceTerminalDataflowNode::GetAssetClass() const
+{
+	return UMaterialInterface::StaticClass();
+}
+
 void FMaterialInterfaceTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	TObjectPtr<UMaterialInterface> NullMaterialPtr = nullptr;

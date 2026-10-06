@@ -25,6 +25,11 @@ FDataflowAnimSequenceAssetTerminalNode::FDataflowAnimSequenceAssetTerminalNode(c
 	RegisterInputConnection(&AnimationAsset);
 }
 
+UClass* FDataflowAnimSequenceAssetTerminalNode::GetAssetClass() const
+{
+	return UAnimSequence::StaticClass();
+}
+
 void FDataflowAnimSequenceAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	UAnimSequence* AnimTarget = Asset ? Cast<UAnimSequence>(Asset.Get()) : nullptr;
@@ -65,6 +70,11 @@ FDataflowAnimBankAssetTerminalNode::FDataflowAnimBankAssetTerminalNode(const UE:
 	{
 		AddPins();
 	}
+}
+
+UClass* FDataflowAnimBankAssetTerminalNode::GetAssetClass() const
+{
+	return UAnimBank::StaticClass();
 }
 
 void FDataflowAnimBankAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const

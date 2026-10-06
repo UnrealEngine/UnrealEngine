@@ -101,6 +101,11 @@ FChaosClothAssetTerminalNode_v2::FChaosClothAssetTerminalNode_v2(const UE::Dataf
 	check(GetNumInputs() == NumRequiredInputs + NumInitialCollectionLods);  // Update NumRequiredInputs if you add more Inputs. This is used by Serialize.
 }
 
+UClass* FChaosClothAssetTerminalNode_v2::GetAssetClass() const
+{
+	return UChaosClothAsset::StaticClass();
+}
+
 void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	if (UChaosClothAsset* ClothAsset = Cast<UChaosClothAsset>(Asset.Get()))
@@ -298,6 +303,13 @@ FChaosClothAssetTerminalNode::FChaosClothAssetTerminalNode(const UE::Dataflow::F
 	RegisterInputConnection(&CollectionLod0);
 	check(NumInitialCollectionLods + NumRequiredInputs == GetNumInputs()); // Update NumRequiredInputs if you add more Inputs. This is used by Serialize.
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+UClass* FChaosClothAssetTerminalNode::GetAssetClass() const
+{
+	return UChaosClothAsset::StaticClass();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FChaosClothAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {

@@ -60,6 +60,11 @@ void FDataflowGuidesToJointsNode::Evaluate(UE::Dataflow::FContext& Context) cons
 	SetValue(Context, OutSkeleton, &SkeletonAsset);
 }
 
+UClass* FDataflowGuidesToJointsNode::GetAssetClass() const
+{
+	return USkeletalMesh::StaticClass();
+}
+
 void FDataflowGuidesToJointsNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	TObjectPtr<USkeletalMesh> NullSkeletalMeshPtr = nullptr;

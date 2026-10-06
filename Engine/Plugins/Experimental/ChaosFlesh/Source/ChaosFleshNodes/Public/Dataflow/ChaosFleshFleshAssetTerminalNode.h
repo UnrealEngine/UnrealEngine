@@ -10,6 +10,7 @@
 #include "ChaosFleshFleshAssetTerminalNode.generated.h"
 
 class UAnimSequence;
+class UClass;
 class USkeletalMesh;
 
 USTRUCT(meta = (DataflowFlesh, DataflowTerminal))
@@ -37,6 +38,7 @@ public:
 	/** Return the terminal asset */
 	virtual TObjectPtr<UObject> GetTerminalAsset() const override {return FleshAsset;}
 
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
@@ -69,6 +71,7 @@ private:
 	int32 NumFramesPerMuscle = 10;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 
 public:

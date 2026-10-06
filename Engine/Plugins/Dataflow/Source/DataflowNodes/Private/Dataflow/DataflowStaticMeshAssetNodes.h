@@ -9,6 +9,7 @@
 class UStaticMesh;
 class UDynamicMesh;
 class UMaterialInterface;
+class UClass;
 
 /*
 * terminal node to a save a static mesh asset
@@ -40,6 +41,7 @@ private:
 	TObjectPtr<UStaticMesh> StaticMeshAsset = nullptr;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 
 	bool ConvertDynamicMeshToStaticMesh(UE::Dataflow::FContext& Context, const UDynamicMesh& InMesh, const TArray<TObjectPtr<UMaterialInterface>>& InMaterials, UStaticMesh& OutMesh) const;

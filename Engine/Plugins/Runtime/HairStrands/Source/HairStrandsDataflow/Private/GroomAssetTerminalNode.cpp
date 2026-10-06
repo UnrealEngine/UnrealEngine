@@ -396,6 +396,13 @@ FGroomAssetTerminalDataflowNode::FGroomAssetTerminalDataflowNode(const UE::Dataf
 	RegisterOutputConnection(&Collection, &Collection);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+UClass* FGroomAssetTerminalDataflowNode::GetAssetClass() const
+{
+	return nullptr; // SetAssetValue does nothing , no output 
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 void FGroomAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 }
@@ -415,6 +422,11 @@ FGroomAssetTerminalDataflowNode_v2::FGroomAssetTerminalDataflowNode_v2(const UE:
 
 	RegisterInputConnection(&GuidesCollection);
 	RegisterInputConnection(&StrandsCollection);
+}
+
+UClass* FGroomAssetTerminalDataflowNode_v2::GetAssetClass() const
+{
+	return UGroomAsset::StaticClass();
 }
 
 void FGroomAssetTerminalDataflowNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const

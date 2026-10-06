@@ -98,6 +98,11 @@ FChaosOutfitAssetTerminalNode::FChaosOutfitAssetTerminalNode(const UE::Dataflow:
 	RegisterInputConnection(&Outfit);
 }
 
+UClass* FChaosOutfitAssetTerminalNode::GetAssetClass() const
+{
+	return UChaosOutfitAsset::StaticClass();
+}
+
 void FChaosOutfitAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
 {
 	if (TObjectPtr<UChaosOutfitAsset> OutfitAsset = Cast<UChaosOutfitAsset>(Asset))
