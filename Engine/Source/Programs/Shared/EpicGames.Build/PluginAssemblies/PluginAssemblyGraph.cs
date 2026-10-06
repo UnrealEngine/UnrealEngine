@@ -299,10 +299,14 @@ public sealed class PluginAssemblyGraph
 		KeyValuePair<string, Dictionary<string, AssemblyVersionAccumulator>>[] names = [.. assembliesByName];
 		NamePartition[] partitions = new NamePartition[names.Length];
 		ConcurrentDictionary<FileReference, ModuleVersionIdRead> moduleVersionIds = new();
-		Dictionary<string, FileReference> pluginAssemblyFiles = new(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, PluginAssemblyFile> pluginAssemblyFiles = new(StringComparer.OrdinalIgnoreCase);
 		foreach (FileReference pluginAssembly in pluginAssemblyArray)
 		{
-			pluginAssemblyFiles.TryAdd(pluginAssembly.GetFileNameWithoutExtension(), pluginAssembly);
+			string ownName = pluginAssembly.GetFileNameWithoutExtension();
+			RuntimeLibrary? ownLibrary = pluginAssemblyDeps.TryGetValue(pluginAssembly, out DependencyContext? deps)
+				? GetRuntimeAssemblies(deps).Where(x => String.Equals(x.SimpleName, ownName, StringComparison.OrdinalIgnoreCase)).Select(x => x.Library).FirstOrDefault()
+				: null;
+			pluginAssemblyFiles.TryAdd(ownName, new PluginAssemblyFile(pluginAssembly, ownLibrary));
 		}
 		Parallel.For(0, names.Length, idx => partitions[idx] = PartitionName(names[idx].Key, names[idx].Value,
 			hostAssemblies, hostAssembly, pluginAssemblyFiles, resolvers, resolveAssemblyPath, moduleVersionIds, unreadableDependencies));
@@ -380,8 +384,9 @@ public sealed class PluginAssemblyGraph
 			}
 		}
 
-		// A name is only shared while some plugin assembly that depends on it does not load it privately.
-		foreach (string privateName in privateAssemblies.Values.SelectMany(x => x).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+		// A name is only shared while some plugin assembly that depends on it does not load it privately. A plugin
+		// assembly's own file is loaded in its own right, so its name stays shared.
+		foreach (string privateName in privateAssemblies.Values.SelectMany(x => x).Distinct(StringComparer.OrdinalIgnoreCase).Where(x => !pluginAssemblyFiles.ContainsKey(x)).ToList())
 		{
 			IEnumerable<FileReference> dependents = assembliesByName.TryGetValue(privateName, out Dictionary<string, AssemblyVersionAccumulator>? versions)
 				? versions.Values.SelectMany(x => x.PluginAssemblies)
@@ -434,7 +439,7 @@ public sealed class PluginAssemblyGraph
 		// Conflicts with the host get categories of their own below; do not report them twice. The rest are not
 		// findings, but they say which plugin assemblies load what privately.
 		LogCategory(logger, detailLevel, "Isolated conflicts",
-			"The first build of each is the most used, and is shared. The plugin assemblies using another build load it privately, with everything they use that depends on it.",
+			"The first build of each is shared: a plugin assembly's own file for its name, or else the most used. The plugin assemblies using another build load it privately, with everything they use that depends on it.",
 			[.. Conflicts.Where(x => !UnfixableConflicts.Contains(x.SimpleName) && !AllowedConflicts.Contains(x.SimpleName))],
 			x => logger.Log(detailLevel, "Plugin assemblies disagree about {Description}\n{Chains}", x.Describe(), FormatChains(x)));
 
@@ -661,7 +666,7 @@ public sealed class PluginAssemblyGraph
 		Dictionary<string, AssemblyVersionAccumulator> versions,
 		Dictionary<string, HostSuppliedAssembly> hostAssemblies,
 		FileReference? hostAssembly,
-		Dictionary<string, FileReference> pluginAssemblyFiles,
+		Dictionary<string, PluginAssemblyFile> pluginAssemblyFiles,
 		Dictionary<FileReference, AssemblyDependencyResolver> resolvers,
 		Func<FileReference, string, FileReference?>? resolveAssemblyPath,
 		ConcurrentDictionary<FileReference, ModuleVersionIdRead> moduleVersionIds,
@@ -690,10 +695,10 @@ public sealed class PluginAssemblyGraph
 		}
 
 		// A plugin assembly is loaded from its own file whatever the others copy, so that build is the shared one.
-		if (pluginAssemblyFiles.TryGetValue(simpleName, out FileReference? ownFile) &&
-			GetModuleVersionId(ownFile, moduleVersionIds).ModuleVersionId is Guid ownBuild)
+		if (pluginAssemblyFiles.TryGetValue(simpleName, out PluginAssemblyFile own) &&
+			GetModuleVersionId(own.File, moduleVersionIds).ModuleVersionId is Guid ownBuild)
 		{
-			return PartitionPluginAssemblyName(simpleName, ownFile, ownBuild, versions, resolvers, resolveAssemblyPath, moduleVersionIds, unreadableDependencies);
+			return PartitionPluginAssemblyName(simpleName, own, ownBuild, versions, resolvers, resolveAssemblyPath, moduleVersionIds, unreadableDependencies);
 		}
 
 		// One version is not one build, since some packages keep one assembly version across releases. Only the
@@ -732,7 +737,7 @@ public sealed class PluginAssemblyGraph
 	/// Partitions the name of a plugin assembly that other plugin assemblies copy. Its own file is the shared build,
 	/// and a copy of any other build is a conflict.
 	/// </summary>
-	private static NamePartition PartitionPluginAssemblyName(string simpleName, FileReference ownFile, Guid ownBuild,
+	private static NamePartition PartitionPluginAssemblyName(string simpleName, PluginAssemblyFile own, Guid ownBuild,
 		Dictionary<string, AssemblyVersionAccumulator> versions,
 		Dictionary<FileReference, AssemblyDependencyResolver> resolvers,
 		Func<FileReference, string, FileReference?>? resolveAssemblyPath,
@@ -745,24 +750,29 @@ public sealed class PluginAssemblyGraph
 		bool isCopied = copies.Count > otherBuilds.Count;
 		if (otherBuilds.Count == 0)
 		{
-			return new NamePartition(null, false, ownFile, isCopied);
+			return new NamePartition(null, false, own.File, isCopied);
 		}
 
 		Version? ownVersion;
 		try
 		{
-			ownVersion = AssemblyName.GetAssemblyName(ownFile.FullName).Version;
+			ownVersion = AssemblyName.GetAssemblyName(own.File.FullName).Version;
 		}
 		catch (Exception)
 		{
 			ownVersion = null;
 		}
 
-		IEnumerable<FileReference> sameBuildUsers = copies.Where(x => x.ModuleVersionId == ownBuild).SelectMany(x => x.PluginAssemblies);
-		string libraryVersions = String.Join(", ", versions.Values.SelectMany(x => x.LibraryByPluginAssembly.Values).Select(x => x.Version).Distinct().Order(StringComparer.Ordinal));
-		AssemblySource own = new(ownVersion, ownBuild, versions.Values.First().LibraryName, libraryVersions,
-			[ownFile, .. sameBuildUsers.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)]);
-		return new NamePartition(new AssemblyConflict(simpleName, [own, .. otherBuilds]), false, ownFile, isCopied);
+		// The plugin assembly's own entry in its .deps.json describes its file; without that, the copies of the
+		// same build do.
+		HashSet<FileReference> sameBuildUsers = [.. copies.Where(x => x.ModuleVersionId == ownBuild).SelectMany(x => x.PluginAssemblies)];
+		string libraryVersion = own.Library?.Version ?? String.Join(", ", versions.Values
+			.SelectMany(x => x.LibraryByPluginAssembly.Where(y => sameBuildUsers.Contains(y.Key)).Select(y => y.Value.Version))
+			.Distinct()
+			.Order(StringComparer.Ordinal));
+		AssemblySource ownSource = new(ownVersion, ownBuild, own.Library?.Name ?? simpleName, libraryVersion,
+			[own.File, .. sameBuildUsers.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)]);
+		return new NamePartition(new AssemblyConflict(simpleName, [ownSource, .. otherBuilds]), false, own.File, isCopied);
 	}
 
 	/// <summary>
@@ -1320,6 +1330,11 @@ public sealed class PluginAssemblyGraph
 	/// another build of that makes it private, which may be the assembly itself.
 	/// </summary>
 	private readonly record struct PrivateAssembly(string SimpleName, string ConflictedName);
+
+	/// <summary>
+	/// A plugin assembly's own file, with its own entry in its .deps.json if that was read.
+	/// </summary>
+	private readonly record struct PluginAssemblyFile(FileReference File, RuntimeLibrary? Library);
 
 	/// <summary>
 	/// The MVID read from a file, or why it could not be read.
