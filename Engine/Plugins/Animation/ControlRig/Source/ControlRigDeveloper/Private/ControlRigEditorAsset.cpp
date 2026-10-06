@@ -3474,6 +3474,20 @@ URigHierarchy* UControlRigEditorAsset::GetHierarchy() const
 
 }
 
+TArray<UControlRigEditorAsset*> UControlRigEditorAsset::GetCurrentlyOpenRigEditorAssets()
+{
+	TArray<UControlRigEditorAsset*> EditorAssets;
+	for (const FControlRigAssetInterfacePtr& Asset : GetCurrentlyOpenRigAssets())
+	{
+		if (UControlRigEditorAsset* EditorAsset = Cast<UControlRigEditorAsset>(Asset.GetObject()))
+		{
+			EditorAssets.Add(EditorAsset);
+		}
+	}
+
+	return EditorAssets;
+}
+
 void UControlRigEditorAsset::PreSave(FObjectPreSaveContext SaveContext)
 {
 	URigVMEditorAsset::PreSave(SaveContext);

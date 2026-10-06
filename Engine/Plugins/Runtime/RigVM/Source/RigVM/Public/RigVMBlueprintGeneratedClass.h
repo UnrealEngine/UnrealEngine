@@ -63,6 +63,11 @@ public:
 	virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override { return GetDefaultObject<URigVMHost>()->GetAssetUserDataArray(); }
 #if WITH_EDITOR
 	virtual FRigVMDebugInfo& GetDebugInfo() override { return GetDefaultObject<URigVMHost>()->GetDebugInfo(); }
+
+	/** Returns the editor asset. */
+	UFUNCTION(BlueprintCallable, Category = "VM")
+	UObject* GetEditorAsset() const { return ClassGeneratedBy; }
+
 #endif
 
 	/**

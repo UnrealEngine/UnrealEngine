@@ -112,7 +112,11 @@ public:
 	virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() override { return VMRuntimeSettings; }
 	virtual FName GetVMRuntimeSettingsPropertyName() const override { return GET_MEMBER_NAME_CHECKED(URigVMBlueprint, VMRuntimeSettings); }
 	virtual bool IsRegeneratingOnLoad() const override { return bIsRegeneratingOnLoad;}
+
+	/** Returns the asset variables. */
+	UFUNCTION(BlueprintCallable, Category = "VM")
 	UE_API virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const override;
+
 	virtual TArray<struct FEditedDocumentInfo>& GetLastEditedDocuments() override { return LastEditedDocuments;}
 	UE_API virtual const TArray<FString>& GetRequiredPlugins(bool bRefresh = true) const override;
 	virtual FRigVMEdGraphDisplaySettings& GetRigGraphDisplaySettings() override { return RigGraphDisplaySettings; }
