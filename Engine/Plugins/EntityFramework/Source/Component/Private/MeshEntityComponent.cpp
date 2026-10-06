@@ -1702,6 +1702,10 @@ namespace verse {
 		{
 			Impl->RemoveFromWorld();
 		}
+		else if (bImplInWorld)
+		{
+			Impl->OnDetailModeChanged();
+		}
 	}
 
 	void mesh_component::OnScalabilitySettingsChanged(const Scalability::FQualityLevels& /*NewLevels*/)

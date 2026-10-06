@@ -78,6 +78,9 @@ struct FMeshEntityComponentBaseImpl
 	/** Called after Collidable, Queryable or CanAffectNavigation changed on the owning component. */
 	virtual void OnCollisionSettingsChanged() {}
 
+	/** Called when r.DetailMode or the owning component's detail mode may have changed and the implementation stays in the world. */
+	virtual void OnDetailModeChanged() {}
+
 #if MESH_DRAW_COMMAND_STATS
 	// Overridden by the render-aware impl; default no-op for impls without a primitive (e.g. mass).
 	virtual void SetMeshDrawCommandStatsCategory(FName InCategory) {}

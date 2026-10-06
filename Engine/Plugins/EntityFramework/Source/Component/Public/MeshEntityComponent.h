@@ -449,7 +449,7 @@ namespace verse {
 		bool IsAllowedByDetailMode() const;
 
 		// Adds or removes the impl from the world to match `Enabled() && IsAllowedByDetailMode() && IsInScene()`
-		// Safe to call repeatedly as the work only acts on the transition
+		// If the impl stays in the world, calls its OnDetailModeChanged() instead
 		void RefreshDetailModeVisibility();
 
 		// Bound to Scalability::OnScalabilitySettingsChanged so quality slider changes propagate in real time
