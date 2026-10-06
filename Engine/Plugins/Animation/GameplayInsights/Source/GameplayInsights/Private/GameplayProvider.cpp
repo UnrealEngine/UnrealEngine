@@ -819,6 +819,13 @@ void FGameplayProvider::AppendRecordingInfo(uint64 InWorldId, double InProfileTi
 				return W.Type == FWorldInfo::EType::PIE;
 			});
 
+			// All worlds share one frame timeline, and frame stepping relies on it holding a single ElapsedTime sequence.
+			// A Client world traced alongside a DedicatedServer world, as when PIE hosts the server in-process, keeps the server's frames out.
+			const bool bAnyClientWorld = WorldInfos.ContainsByPredicate([](const FWorldInfo& W)
+			{
+				return (W.Type == FWorldInfo::EType::PIE || W.Type == FWorldInfo::EType::Game) && W.NetMode == FWorldInfo::ENetMode::Client;
+			});
+
 			const FWorldInfo& WI = WorldInfos[*WorldIndex];
 			const bool bIsPIEOrGame = WI.Type == FWorldInfo::EType::PIE || WI.Type == FWorldInfo::EType::Game;
 			const bool bIsEditor    = WI.Type == FWorldInfo::EType::Editor;
@@ -826,14 +833,14 @@ void FGameplayProvider::AppendRecordingInfo(uint64 InWorldId, double InProfileTi
 			// Accept PIE/Game worlds with appropriate net modes, and the Editor world when no PIE session is active.
 			// Note: ListenServer is intentionally excluded (pre-existing limitation).
 			// DedicatedServer worlds are accepted unless build-target info positively rules it out (TargetType == Client,
-			// which can never legitimately host a DedicatedServer-NetMode world).
+			// which can never legitimately host a DedicatedServer-NetMode world) or a Client world is traced alongside it.
 			// Server is not required: TargetType can still be Unknown if Diagnostics.Session2 (an Important event sent
 			// once, at process boot) never reached this analysis session - e.g. attaching to an already-running
 			// server's trace stream well after boot - and PIE-hosted dedicated server instances report Editor, not Server.
 			const bool bShouldRecord =
 				   (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::Standalone)
 				|| (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::Client)
-				|| (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::DedicatedServer && TargetType != EBuildTargetType::Client)
+				|| (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::DedicatedServer && TargetType != EBuildTargetType::Client && !bAnyClientWorld)
 				|| (bIsEditor && !bAnyPIEWorld);
 
 			if (bShouldRecord)
@@ -844,9 +851,28 @@ void FGameplayProvider::AppendRecordingInfo(uint64 InWorldId, double InProfileTi
 				NewRecordingInfo.RecordingIndex = InRecordingIndex;
 				NewRecordingInfo.FrameIndex = InFrameIndex;
 				NewRecordingInfo.ElapsedTime = InElapsedTime;
+
+				TSharedRef<TraceServices::TPointTimeline<FRecordingInfoMessage>>* ExistingRecording = Recordings.Find(InRecordingIndex);
+
+				// A Client world created while recording, as with auto-record on PIE, starts ticking after the in-process server already wrote frames.
+				// Appended frames cannot be removed and the new world's ElapsedTime restarts near zero, so the timeline starts over.
+				if (ExistingRecording != nullptr && WI.NetMode == FWorldInfo::ENetMode::Client)
+				{
+					const uint64 ExistingEventCount = (*ExistingRecording)->GetEventCount();
+					const int32* LastWorldIndex = ExistingEventCount > 0
+						? WorldIdToIndexMap.Find((*ExistingRecording)->GetEvent(ExistingEventCount - 1).WorldId)
+						: nullptr;
+					if (LastWorldIndex != nullptr && WorldInfos[*LastWorldIndex].NetMode == FWorldInfo::ENetMode::DedicatedServer)
+					{
+						Recordings.Remove(InRecordingIndex);
+						ExistingRecording = nullptr;
+						RecordingDuration = 0.0;
+					}
+				}
+
 				RecordingDuration = FMath::Max(RecordingDuration, InElapsedTime);
 
-				if (TSharedRef<TraceServices::TPointTimeline<FRecordingInfoMessage>>* ExistingRecording = Recordings.Find(InRecordingIndex))
+				if (ExistingRecording != nullptr)
 				{
 					(*ExistingRecording)->AppendEvent(InProfileTime, NewRecordingInfo);
 				}
