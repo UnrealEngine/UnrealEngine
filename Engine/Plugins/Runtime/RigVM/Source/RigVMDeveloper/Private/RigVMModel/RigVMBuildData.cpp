@@ -277,17 +277,18 @@ void URigVMBuildData::InitializeIfNeeded()
 
 void URigVMBuildData::RegisterReferencesFromAsset(const FAssetData& InAssetData)
 {
-	URigVMBuildData* BuildData = URigVMBuildData::Get();
-
-	// EditorOnlyCollect prevents the cooker from treating these tag-parsed soft paths as
-	// EInstigator::StartupSoftObjectPath references that bypass cook exclusion.
-	FSoftObjectPathSerializationScope EditorOnlyScope(ESoftObjectPathCollectType::EditorOnlyCollect);
-
-	// It's faster to check for a key directly then trying to get the class
+	// It's faster to check for a key directly then trying to get the class.
+	// This is called for every asset added to the AssetRegistry, so only set up the rest for assets that have the tag.
 	FAssetDataTagMapSharedView::FFindTagResult FoundValue = InAssetData.TagsAndValues.FindTag(FunctionReferenceNodeDataName);
 
 	if (FoundValue.IsSet())
 	{
+		URigVMBuildData* BuildData = URigVMBuildData::Get();
+
+		// EditorOnlyCollect prevents the cooker from treating these tag-parsed soft paths as
+		// EInstigator::StartupSoftObjectPath references that bypass cook exclusion.
+		FSoftObjectPathSerializationScope EditorOnlyScope(ESoftObjectPathCollectType::EditorOnlyCollect);
+
 		if (UClass* Class = InAssetData.GetClass())
 		{
 			const FArrayProperty* ReferenceNodeDataProperty =
@@ -332,17 +333,18 @@ void URigVMBuildData::RegisterReferencesFromAsset(const FAssetData& InAssetData)
 
 void URigVMBuildData::RegisterPublicFunctionsFromAsset(const FAssetData& InAssetData)
 {
-	URigVMBuildData* BuildData = URigVMBuildData::Get();
-
-	// EditorOnlyCollect prevents the cooker from treating these tag-parsed soft paths as
-	// EInstigator::StartupSoftObjectPath references that bypass cook exclusion.
-	FSoftObjectPathSerializationScope EditorOnlyScope(ESoftObjectPathCollectType::EditorOnlyCollect);
-
-	// It's faster to check for a key directly then trying to get the class
+	// It's faster to check for a key directly then trying to get the class.
+	// This is called for every asset added to the AssetRegistry, so only set up the rest for assets that have the tag.
 	FAssetDataTagMapSharedView::FFindTagResult FoundValue = InAssetData.TagsAndValues.FindTag(PublicFunctionsPropertyName);
 
 	if (FoundValue.IsSet())
 	{
+		URigVMBuildData* BuildData = URigVMBuildData::Get();
+
+		// EditorOnlyCollect prevents the cooker from treating these tag-parsed soft paths as
+		// EInstigator::StartupSoftObjectPath references that bypass cook exclusion.
+		FSoftObjectPathSerializationScope EditorOnlyScope(ESoftObjectPathCollectType::EditorOnlyCollect);
+
 		// Do not rely on a class property to find the PublicHeaders, the RigVMBlueprintGeneratedClass actually does not contain that property
 		const FArrayProperty* PublicFunctionsProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
 		if(PublicFunctionsProperty)

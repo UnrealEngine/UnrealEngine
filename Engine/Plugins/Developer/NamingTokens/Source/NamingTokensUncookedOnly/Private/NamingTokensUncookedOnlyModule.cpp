@@ -29,10 +29,15 @@ void FNamingTokensUncookedOnlyModule::OnAssetAdded(const FAssetData& InAssetData
 	// We can't rely on a single factory because we have to account for Editor Utility Blueprint versions too.
 	
 	// Check with fast methods to determine if we are dealing with our asset or not. The asset should
-	// already be loaded into memory.
-	if ((InAssetData.IsValid() && !InAssetData.IsRedirector() && !InAssetData.HasAnyPackageFlags(PKG_Cooked) && InAssetData.IsAssetLoaded())
-		&& (InAssetData.AssetClassPath == UBlueprint::StaticClass()->GetClassPathName()
-			|| InAssetData.AssetClassPath == UEditorUtilityBlueprint::StaticClass()->GetClassPathName()))
+	// already be loaded into memory. This is called for every asset, so check the class before IsAssetLoaded, which
+	// has to find the object.
+	const bool bIsBlueprintClass = InAssetData.AssetClassPath == UBlueprint::StaticClass()->GetClassPathName()
+		|| InAssetData.AssetClassPath == UEditorUtilityBlueprint::StaticClass()->GetClassPathName();
+	if (!bIsBlueprintClass)
+	{
+		return;
+	}
+	if (InAssetData.IsValid() && !InAssetData.IsRedirector() && !InAssetData.HasAnyPackageFlags(PKG_Cooked) && InAssetData.IsAssetLoaded())
 	{
 		FString NativeParentPathStr;
 		if (!InAssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, NativeParentPathStr))
