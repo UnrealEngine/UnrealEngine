@@ -39,16 +39,17 @@ inline bool VNativeConstructorWrapper::CreateFieldCached(FAllocationContext Cont
 		}
 		case FCreateFieldCacheCase::EKind::UObject:
 		{
-			UObject* UEObject = WrappedObject().ExtractUObject();
-			UVerseClass* VerseClass = Cast<UVerseClass>(UEObject->GetClass());
-			VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
+			UObject* Object = WrappedObject().ExtractUObject();
+			// TODO(SOL-9782): Prefabs always declare their superclass as `entity`, which can be wrong.
+			// To compensate, use GetShapeForLoadField to use a superclass shape if necessary.
+			VShape& Shape = UVerseClass::GetShapeForLoadField(Context, Object->GetClass());
 			const VShape::VEntry& Field = Shape.GetField(Cache.FieldIndex);
 			if (bNewField)
 			{
 				SetEmergentType(Context, FHeap::EmergentTypeOffsetToPtr(Cache.NextEmergentTypeOffset));
 				if (Field.IsProperty())
 				{
-					InitializeProperty(Context, Field, UEObject);
+					InitializeProperty(Context, Field, Object);
 				}
 			}
 			break;
@@ -95,40 +96,40 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 			}
 		}
 	}
-	else if (UObject* UEObject = WrappedObject().ExtractUObject())
+	else if (UObject* Object = WrappedObject().ExtractUObject())
 	{
-		if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject->GetClass()))
+		// TODO(SOL-9782): Prefabs always declare their superclass as `entity`, which can be wrong.
+		// To compensate, use GetShapeForLoadField to use a superclass shape if necessary.
+		VShape& Shape = UVerseClass::GetShapeForLoadField(Context, Object->GetClass());
+
+		int32 FieldIndex = Shape.GetFieldIndex(FieldName);
+		const VShape::VEntry& Field = Shape.GetField(FieldIndex);
+		if (Field.IsProperty() || Field.IsAccessor())
 		{
-			VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
-			int32 FieldIndex = Shape.GetFieldIndex(FieldName);
-			const VShape::VEntry& Field = Shape.GetField(FieldIndex);
-			if (Field.IsProperty() || Field.IsAccessor())
+			if (IsFieldCreated(FieldIndex))
 			{
-				if (IsFieldCreated(FieldIndex))
-				{
-					if (OutCacheCase)
-					{
-						OutCacheCase->Kind = FCreateFieldCacheCase::EKind::UObject;
-						OutCacheCase->FieldIndex = FieldIndex;
-						OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(GetEmergentType());
-					}
-					return false;
-				}
-				VEmergentType* NewType = GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex);
-				SetEmergentType(Context, NewType);
 				if (OutCacheCase)
 				{
 					OutCacheCase->Kind = FCreateFieldCacheCase::EKind::UObject;
 					OutCacheCase->FieldIndex = FieldIndex;
-					OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(NewType);
+					OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(GetEmergentType());
 				}
-
-				if (Field.IsProperty())
-				{
-					InitializeProperty(Context, Field, UEObject);
-				}
-				return true;
+				return false;
 			}
+			VEmergentType* NewType = GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex);
+			SetEmergentType(Context, NewType);
+			if (OutCacheCase)
+			{
+				OutCacheCase->Kind = FCreateFieldCacheCase::EKind::UObject;
+				OutCacheCase->FieldIndex = FieldIndex;
+				OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(NewType);
+			}
+
+			if (Field.IsProperty())
+			{
+				InitializeProperty(Context, Field, Object);
+			}
+			return true;
 		}
 	}
 	V_DIE("Could not create field for imported class/struct!");
