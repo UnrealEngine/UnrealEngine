@@ -149,15 +149,24 @@ namespace UE::MassEngine::Mesh
 
 
 #if WITH_EDITOR
-	void InitializePrimitiveSceneProxyDescFromEditorFragment(const FMassEditorVisualizationMeshFragment& EditorMeshFragment, FPrimitiveSceneProxyDesc& PrimitiveSceneProxyDesc)
+	void InitializePrimitiveSceneProxyDescFromEditorFragment(const FMassEditorVisualizationFragment& EditorMeshFragment, FPrimitiveSceneProxyDesc& PrimitiveSceneProxyDesc)
 	{
-		PrimitiveSceneProxyDesc.bShouldRenderSelected = EditorMeshFragment.bShouldRenderSelected;
-		PrimitiveSceneProxyDesc.bSelected = EditorMeshFragment.bShouldRenderSelected;
-		PrimitiveSceneProxyDesc.bIndividuallySelected = false;
-		PrimitiveSceneProxyDesc.bIsHiddenEd = EditorMeshFragment.bHiddenInEditor;
-		PrimitiveSceneProxyDesc.bIsVisibleEditor = !EditorMeshFragment.bHiddenInEditor;
-		PrimitiveSceneProxyDesc.bLevelInstanceEditingState = EditorMeshFragment.bLevelInstanceEditingState;
+		InitializePrimitiveSceneProxyDescFromEditorState(
+			{
+				.bShouldRenderSelected = static_cast<bool>(EditorMeshFragment.bShouldRenderSelected),
+				.bHiddenInEditor = static_cast<bool>(EditorMeshFragment.bHiddenInEditor),
+				.bLevelInstanceEditingState = static_cast<bool>(EditorMeshFragment.bLevelInstanceEditingState),
+			}, PrimitiveSceneProxyDesc);
+	}
 
+	void InitializePrimitiveSceneProxyDescFromEditorState(const FMassEditorPrimitiveVisualizationState& State, FPrimitiveSceneProxyDesc& PrimitiveSceneProxyDesc)
+	{
+		PrimitiveSceneProxyDesc.bShouldRenderSelected = State.bShouldRenderSelected;
+		PrimitiveSceneProxyDesc.bSelected = State.bShouldRenderSelected;
+		PrimitiveSceneProxyDesc.bIndividuallySelected = false;
+		PrimitiveSceneProxyDesc.bIsHiddenEd = State.bHiddenInEditor;
+		PrimitiveSceneProxyDesc.bIsVisibleEditor = !State.bHiddenInEditor;
+		PrimitiveSceneProxyDesc.bLevelInstanceEditingState = State.bLevelInstanceEditingState;
 	}
 #endif // WITH_EDITOR
 

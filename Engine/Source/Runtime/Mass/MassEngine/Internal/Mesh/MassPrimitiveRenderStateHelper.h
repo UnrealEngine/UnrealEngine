@@ -12,6 +12,7 @@
 #include "PipelineStateCache.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneInfoData.h"
+#include "PSOPrecacheValidation.h"
 #include "SceneTypes.h"
 
 struct FPrimitiveSceneProxyDesc;
@@ -23,7 +24,12 @@ enum EShaderPlatform : uint16;
 #define UE_API MASSENGINE_API
 
 /**
- * Helper to handle all the communication to the renderer from Mass for all type of primitives
+ * Helper to handle all the communication to the renderer from Mass for all type of primitives.
+ *
+ * Implements the FMassRenderStateHelper contract over an FPrimitiveSceneProxy: the proxy creation state machine, PSO precaching,
+ * the entity hit proxy and the in-place transform, selection and level-editing updates are shared by every primitive kind.
+ * A kind supplies the desc, the proxy construction and RefreshFromFragments,
+ * which re-derives the desc from the kind's authored fragments.
  */
 struct FMassPrimitiveRenderStateHelper : FMassRenderStateHelper, IPrimitiveComponent
 {
@@ -50,14 +56,25 @@ public:
 		return GetTransform();
 	}
 
-	// Primitive Fragments helpers
-	UE_API const FMassRenderPrimitiveFragment& GetRenderPrimitiveFragment() const;
-	UE_API FMassRenderPrimitiveFragment& GetMutableRenderPrimitiveFragment();
+	/**
+	 * The bounds, visibility and custom data the primitive publishes.
+	 * Lives on the entity for the mesh kinds.
+	 * A kind that must not share the entity's one FMassRenderPrimitiveFragment
+	 * (the editor sprite beside a mesh) owns its copy and overrides both.
+	 */
+	UE_API virtual const FMassRenderPrimitiveFragment& GetRenderPrimitiveFragment() const;
+	UE_API virtual FMassRenderPrimitiveFragment& GetMutableRenderPrimitiveFragment();
 
 #if WITH_EDITOR
 	UE_API virtual void NotifyRenderStateChanged();
 	void UpdateSelection();
 	void UpdateLevelInstanceEditingState();
+	/**
+	 * Whether the entity's publisher hid this primitive in the editor, read from the entity on every visibility update.
+	 * The mesh kinds read FMassEditorVisualizationFragment.
+	 * A kind with its own visualization fragment (the editor sprite) overrides this to read it.
+	 */
+	UE_API virtual bool IsHiddenInEditor() const;
 #endif // WITH_EDITOR
 	bool IsDrawnInGame() const;
 	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
@@ -67,12 +84,46 @@ public:
 	 * (mesh, materials, or visual flags feeding the precache params).
 	 * Clears the latch MarkPrecachePSOsRequired sets, so the next create pass collects and precaches again.
 	 */
-	UE_API virtual void InvalidatePSOPrecache() override;
+	UE_API virtual void InvalidatePSOPrecache();
+	UE_API virtual void MarkPrecachePSOsRequired();
 	void SetCollisionEnabled(bool bInCollisionEnabled);
-	UE_API virtual void UpdateVisibility() override;
+	UE_API virtual void UpdateVisibility();
 	void UpdateTransform();
+	UE_API bool IsRenderStateDelayed() const;
 
 	EComponentMobility::Type GetMobility() const;
+
+	//~ Begin FMassRenderStateHelper interface
+	/**
+	 * The create pass over one primitive: waits out a delayed PSO precache,
+	 * then precaches and creates once the state calls for a proxy.
+	 * Done as soon as the proxy exists or none is wanted.
+	 * Pending while precaching or after a creation that did not produce a proxy, so the pass retries.
+	 */
+	UE_API virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
+	/**
+	 * RefreshFromFragments for the kind, then the in-place updates the live proxy takes:
+	 * transform, and in the editor selection and level-editing state.
+	 * Any other handled change moved fields the proxy copied at construction,
+	 * so the PSO precache is re-armed and RebuildProxy returned.
+	 */
+	UE_API virtual EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
+	UE_API virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
+	/**
+	 * Destroys the proxy within the calling frame and clears the created tag,
+	 * then raises RenderStateDirty so the dirty pass re-arms the PSO precache.
+	 * Deferring the destruction is not safe:
+	 * dirty can mean the proxy's cached material state (e.g. the raw MaterialUB captured in its Nanite shading pipelines)
+	 * already references a uniform buffer released by a shader recompile,
+	 * and any dispatch before a deferred rebuild binds freed memory.
+	 */
+	UE_API virtual void InvalidateRenderState(FMassDestroyRenderStateContext* Context) override;
+	/**
+	 * FMassSceneProxyCreatedTag, the primitive kinds' tag.
+	 * A primitive kind that must be gated apart from the meshes overrides it.
+	 */
+	UE_API virtual TNotNull<const UScriptStruct*> GetSceneProxyCreatedTagType() const override;
+	//~ End FMassRenderStateHelper interface
 
 	//~ Begin IPrimitiveComponent interface
 	UE_API virtual bool IsRenderStateDirty() const override;
@@ -85,6 +136,7 @@ public:
 	UE_API virtual UWorld* GetWorld() const override;
 	UE_API virtual FSceneInterface* GetScene() const override;
 	UE_API virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
+	/** The IPrimitiveComponent form of InvalidateRenderState, with no removal batch. */
 	UE_API virtual void MarkRenderStateDirty() override;
 	UE_API virtual void DestroyRenderState() override;
 	UE_API virtual void CreateRenderState(FRegisterComponentContext* Context) override;
@@ -114,11 +166,6 @@ public:
 	UE_API virtual HHitProxy* CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;
 	//~ End IPrimitiveComponent interface
 
-	//~ Begin FMassRenderStateHelper interface
-	UE_API virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
-	UE_API virtual void MarkPrecachePSOsRequired() override;
-	//~End FMassRenderStateHelper interface
-
 	//~ Begin Materials
 	virtual UMaterialInterface* GetMaterial(int32 ElementIndex) const = 0;
 	virtual int32 GetNumMaterials() const = 0;
@@ -126,6 +173,15 @@ public:
 	//~ End Materials
 
 protected:
+	/**
+	 * Re-derives the desc, and the bounds where the kind computes them, from the entity's authored fragments for Changes.
+	 * Called by ApplyChanges before anything is pushed to the proxy,
+	 * so both the in-place updates and a rebuild read a current desc.
+	 * Reads by entity handle: the derived fragments the kind's setup added
+	 * are present by the time a signal reaches the entity.
+	 */
+	virtual void RefreshFromFragments(EMassRenderStateChange Changes) = 0;
+
 	UE_API virtual void InitializeSceneProxyDescDynamicProperties();
 	UE_API virtual void ResetSceneProxyDescUnsupportedProperties();
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() = 0;
@@ -133,13 +189,23 @@ protected:
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(EMassSceneProxyCreationError* OutError) = 0;
 	UE_API FPrimitiveSceneDesc BuildSceneDesc();
 
-	friend class UMassCreateRenderSceneProxyProcessor;
+	enum class EProxyCreationState : uint8
+	{
+		None, // Constructed/Initialized
+		Creating, // Actively creating the proxy
+		Created, // Proxy is now created
+		Delayed // Proxy creation delayed (used when PSO precaching is not ready when creating proxy)
+	};
+
+	EProxyCreationState ProxyState = EProxyCreationState::None;
+	bool bRenderStateDirty = false;
+
 private:
 	bool UsePSOPrecacheFallbackMaterial() const;
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 public:
-	UE_API virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted) override;
+	UE_API virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted);
 
 protected:
 	void RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents);

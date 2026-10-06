@@ -106,7 +106,7 @@ protected:
 
 /**
  * Strips the derived playback state once the authored audio fragments are removed, so an entity that stops being a sound stops sounding.
- * Mirrors UMassLightDestroyRenderStateProcessor.
+ * Mirrors UMassStripRenderStateProcessor.
  */
 UCLASS()
 class UMassActiveSoundDestroyStateProcessor : public UMassObserverProcessor

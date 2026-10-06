@@ -2,30 +2,29 @@
 
 #include "Mesh/MassEngineRenderStateProcessors.h"
 
-#include "AI/MassEngineNavigationProcessors.h"
+#include "Mass/CommandBuffer.h"
 #include "Mass/EntityFragments.h"
-#include "MassEngineTypes.h"
-#include "Mesh/MassEngineMeshUtils.h"
 #include "Mass/ExecutionContext.h"
-#include "MassSignalSubsystem.h"
-#include "Mesh/MassEngineMeshFragments.h"
-#include "Mesh/MassISMRenderStateHelper.h"
-#include "Mesh/MassRenderStateHelper.h"
-#include "Mesh/MassStaticMeshRenderStateHelper.h"
-#include "RenderDeferredCleanup.h"
-#include "RenderingThread.h"
-#include "StaticMeshComponentHelper.h"
+#include "Mass/ObserverProcessor.h"
+#include "MassCreateRenderStateContext.h"
 #include "MassDestroyRenderStateContext.h"
 #include "MassEngineSceneUtils.h"
+#include "MassEngineTypes.h"
+#include "MassRenderStateBindings.h"
+#include "MassSignalSubsystem.h"
+#include "MassUpdateRenderStateContext.h"
+#include "Mesh/MassEngineMeshUtils.h"
+#include "Mesh/MassRenderStateHelper.h"
 #include "Misc/Optional.h"
-#include "StaticMeshSceneProxyDesc.h"
+#include "RenderDeferredCleanup.h"
+#include "RenderingThread.h"
 #if WITH_EDITOR
 #include "Editor.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEngineRenderStateProcessors)
 
-namespace UE::MassEngine::Mesh
+namespace UE::MassEngine::RenderState::Private
 {
 	// Keeps stolen render state helpers alive until BeginCleanup deletes them on the game thread, once the render thread has drained.
 	// Chosen over a ticker hop because it survives engine shutdown; see the call site for what the fence does not cover.
@@ -40,6 +39,182 @@ namespace UE::MassEngine::Mesh
 	private:
 		TArray<TSharedPtr<FMassRenderStateHelper>> Helpers;
 	};
+
+	// The element types the observed operation touches, empty outside an observer execution.
+	static TConstArrayView<const UScriptStruct*> GetTypesInOperation(const FMassExecutionContext& ExecutionContext)
+	{
+		const FMassObserverExecutionContext* ObserverContext = ExecutionContext.GetAuxData().GetPtr<FMassObserverExecutionContext>();
+		return ObserverContext ? ObserverContext->GetTypesInOperation() : TConstArrayView<const UScriptStruct*>();
+	}
+
+	static bool ContainsAny(const TConstArrayView<const UScriptStruct*> Types, const TConstArrayView<const UScriptStruct*> Candidates)
+	{
+		for (const UScriptStruct* Candidate : Candidates)
+		{
+			if (Types.Contains(Candidate))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Registers one member query per binding, FirstBindingIndex onward,
+	// and validates the table the processors are about to drive.
+	// Mass requires the queries to be the processor's own member variables,
+	// hence arrays of MaxBindings rather than one per table entry.
+	static void RegisterBindingQueries(UMassProcessor& Processor, const TArrayView<FMassEntityQuery> Queries, const int32 FirstBindingIndex = 0)
+	{
+		const TConstArrayView<FMassRenderStateBinding> Bindings = GetBindings();
+		checkf(Bindings.Num() <= MaxBindings, TEXT("The render-state binding table outgrew the per-binding query arrays; raise UE::MassEngine::RenderState::MaxBindings"));
+		for (int32 BindingIndex = FirstBindingIndex; BindingIndex < Bindings.Num(); ++BindingIndex)
+		{
+			checkf(Bindings[BindingIndex].DerivedTypes.Contains(Bindings[BindingIndex].RenderStateFragmentType)
+				, TEXT("Binding %s must list its render-state fragment among its derived types, or the strip pass never removes it"), *Bindings[BindingIndex].Name.ToString());
+			Processor.RegisterQuery(Queries[BindingIndex - FirstBindingIndex]);
+		}
+	}
+
+	// The command buffer takes element lists, so a single tag travels as a one-element view.
+	static void AddCreatedTag(FMassExecutionContext& Context, const FMassEntityHandle Entity, const FMassRenderStateBinding& Binding)
+	{
+		Context.Defer().AddElements(Entity, MakeArrayView(&Binding.SceneProxyCreatedTagType, 1));
+	}
+
+	static void RemoveCreatedTag(FMassExecutionContext& Context, const FMassEntityHandle Entity, const FMassRenderStateBinding& Binding)
+	{
+		Context.Defer().RemoveElements(Entity, MakeArrayView(&Binding.SceneProxyCreatedTagType, 1));
+	}
+
+	// The binding's render-state fragments of one chunk,
+	// seen through the base type every kind derives from without adding members.
+	// The static_asserts beside the derived types pin that.
+	static TArrayView<FMassRenderStateFragmentBase> GetRenderStateFragments(FMassExecutionContext& Context, const FMassRenderStateBinding& Binding)
+	{
+		return Context.GetMutableFragmentView<FMassRenderStateFragmentBase>(Binding.RenderStateFragmentType);
+	}
+
+	static void CreateChunk(FMassExecutionContext& Context, const FMassRenderStateBinding& Binding, FMassCreateRenderStateContext& CreateContext)
+	{
+		const TArrayView<FMassRenderStateFragmentBase> RenderStateFragments = GetRenderStateFragments(Context, Binding);
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			const FMassEntityHandle Entity = Context.GetEntity(*EntityIt);
+			FMassRenderStateHelper& Helper = RenderStateFragments[*EntityIt].GetRenderStateHelper();
+			// The helper clears the tag on its own in InvalidateRenderState, so the two views of the kind's tag must agree.
+			checkf(Helper.GetSceneProxyCreatedTagType() == Binding.SceneProxyCreatedTagType
+				, TEXT("Binding %s and its helper disagree on the created tag"), *Binding.Name.ToString());
+			switch (Helper.TryCreateRenderState(CreateContext))
+			{
+			case EMassRenderStateCreateResult::Done:
+				AddCreatedTag(Context, Entity, Binding);
+				break;
+			case EMassRenderStateCreateResult::Pending:
+				break;
+			case EMassRenderStateCreateResult::DestroyEntity:
+				Context.Defer().DestroyEntity(Entity);
+				break;
+			}
+		}
+	}
+
+	static void ApplyChangesChunk(FMassExecutionContext& Context, const FMassRenderStateBinding& Binding, FMassSignalNameLookup& EntitySignals, TArray<FName>& SignalsScratch
+		, FMassUpdateRenderStateContext& UpdateContext)
+	{
+		const TArrayView<FMassRenderStateFragmentBase> RenderStateFragments = GetRenderStateFragments(Context, Binding);
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			const FMassEntityHandle Entity = Context.GetEntity(*EntityIt);
+
+			SignalsScratch.Reset();
+			EntitySignals.GetSignalsForEntity(Entity, SignalsScratch);
+			EMassRenderStateChange Changes = EMassRenderStateChange::None;
+			for (const FName& Signal : SignalsScratch)
+			{
+				Changes |= GetChangeForSignal(Signal);
+			}
+
+			// Only the bits this kind acts on:
+			// the other kinds on the entity get their own pass, and a change none of them handles is not a rebuild.
+			FMassRenderStateHelper& Helper = RenderStateFragments[*EntityIt].GetRenderStateHelper();
+			Changes &= Helper.GetHandledChanges();
+			if (Changes == EMassRenderStateChange::None)
+			{
+				continue;
+			}
+
+			if (Helper.ApplyChanges(Changes, UpdateContext) == EMassRenderStateApplyResult::RebuildProxy)
+			{
+				Helper.DestroyRenderState(UpdateContext.GetDestroyContext());
+				RemoveCreatedTag(Context, Entity, Binding);
+			}
+		}
+	}
+
+	static void DestroyChunk(FMassExecutionContext& Context, const FMassRenderStateBinding& Binding, FMassDestroyRenderStateContext* DestroyContext
+		, TArray<TSharedPtr<FMassRenderStateHelper>>& HelpersPendingRelease, const bool bEntityDestroyed)
+	{
+		const TArrayView<FMassRenderStateFragmentBase> RenderStateFragments = GetRenderStateFragments(Context, Binding);
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			RenderStateFragments[*EntityIt].GetRenderStateHelper().DestroyRenderState(DestroyContext);
+			// A stolen helper outlives its entity, but its fragment getters resolve through the dead EntityHandle:
+			// Nothing on it may be called after this point.
+			// It is kept alive only so the scene's raw FPrimitiveSceneInfoData pointer stays valid until the deferred delete.
+			HelpersPendingRelease.Add(RenderStateFragments[*EntityIt].ReleaseRenderStateHelper());
+			if (!bEntityDestroyed)
+			{
+				RemoveCreatedTag(Context, Context.GetEntity(*EntityIt), Binding);
+			}
+		}
+	}
+}
+
+// ----------------------------------------------------------------------//
+// UMassSetupRenderStateProcessor
+//----------------------------------------------------------------------//
+UMassSetupRenderStateProcessor::UMassSetupRenderStateProcessor(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	// The kinds' setups read class default objects and build render-state helpers, both game-thread state.
+	bRequiresGameThreadExecution = true;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::SetupRenderState;
+
+	UE::MassEngine::RenderState::Private::RegisterBindingQueries(*this, BindingQueries);
+}
+
+void UMassSetupRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		const FMassRenderStateBinding& Binding = Bindings[BindingIndex];
+		FMassEntityQuery& Query = BindingQueries[BindingIndex];
+
+		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+		Binding.ConfigureSetupQuery(Query);
+		// Absent derived fragments: an entity is set up once per kind,
+		// and drops out of the query as soon as the deferred addition lands.
+		for (const UScriptStruct* DerivedType : Binding.DerivedTypes)
+		{
+			Query.AddRequirement(DerivedType, EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
+		}
+	}
+}
+
+void UMassSetupRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
+{
+	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		const FMassRenderStateBinding& Binding = Bindings[BindingIndex];
+		BindingQueries[BindingIndex].ForEachEntityChunk(ExecutionContext,
+			[&Binding, &EntityManager](FMassExecutionContext& Context)
+			{
+				Binding.SetupChunk(Context, EntityManager);
+			});
+	}
 }
 
 // ----------------------------------------------------------------------//
@@ -47,7 +222,6 @@ namespace UE::MassEngine::Mesh
 //----------------------------------------------------------------------//
 UMassCreateRenderStateProcessor::UMassCreateRenderStateProcessor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, EntityQuery(*this)
 {
 	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
@@ -55,6 +229,8 @@ UMassCreateRenderStateProcessor::UMassCreateRenderStateProcessor(const FObjectIn
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SetupRenderState);
 	// Runs after dirty consumption and PSO-precache invalidation so per-frame state is deterministic before creation.
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::UpdateRenderState);
+
+	UE::MassEngine::RenderState::Private::RegisterBindingQueries(*this, BindingQueries);
 }
 
 #if WITH_EDITOR
@@ -73,98 +249,42 @@ void UMassCreateRenderStateProcessor::InitializeInternal(UObject& Owner, const T
 
 void UMassCreateRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	EntityQuery.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadWrite);
-	// Present on ISM group entities only: lets Execute skip proxy creation for groups whose instances are all tombstoned, and rebuild their bounds.
-	EntityQuery.AddRequirement<FMassRenderISMFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
-	// Every producer of FMassRenderStateFragment requires a transform, and FMassPrimitiveRenderStateHelper::GetTransform asserts on it.
-	// Requiring it here keeps an entity whose transform was stripped ahead of its deferred render-fragment removal out of the pass.
-	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FMassRenderPrimitiveFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
-	EntityQuery.AddTagRequirement<FMassSceneProxyCreatedTag>(EMassFragmentPresence::None);
+	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		FMassEntityQuery& Query = BindingQueries[BindingIndex];
+		Query.AddRequirement(Bindings[BindingIndex].RenderStateFragmentType, EMassFragmentAccess::ReadWrite);
+		// Every kind's helper reads the entity transform, and the primitive helper's GetTransform asserts on it.
+		// Requiring it here keeps an entity whose transform was stripped ahead of its deferred render-fragment removal out of the pass.
+		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+		Query.AddTagRequirement(Bindings[BindingIndex].SceneProxyCreatedTagType, EMassFragmentPresence::None);
+	}
 }
 
 void UMassCreateRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
-	FRegisterComponentContext BatchingContext(nullptr);
+	FMassCreateRenderStateContext CreateContext(EntityManager);
 
-	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&BatchingContext](FMassExecutionContext& Context)
-		{
-			const TArrayView<FMassRenderStateFragment>& RenderStateFragments = Context.GetMutableFragmentView<FMassRenderStateFragment>();
-			const TConstArrayView<FMassRenderISMFragment> ISMDescFragments = Context.GetFragmentView<FMassRenderISMFragment>();
-			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
-			const TArrayView<FMassRenderPrimitiveFragment> RenderPrimitiveFragments = Context.GetMutableFragmentView<FMassRenderPrimitiveFragment>();
-
-			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
-			{
-				// An ISM group with no live instances must not build a proxy - it would be a zombie rendering nothing.
-				// Destroy it instead of skipping: the tombstone paths already queue this destroy themselves (the command dedupes),
-				// but a group populated empty by an external producer has no pending destroy and would otherwise re-match this query forever.
-				if (!ISMDescFragments.IsEmpty() && ISMDescFragments[*EntityIt].NumLiveInstances == 0)
-				{
-					Context.Defer().DestroyEntity(Context.GetEntity(*EntityIt));
-					continue;
-				}
-
-				FMassPrimitiveRenderStateHelper& Helper = RenderStateFragments[*EntityIt].GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
-
-				// Delayed entities are never tagged, so this query keeps matching them
-				// until the completion task resets state to None.
-				// DestroyRenderState() below guards a force-completion path that could advance the job set without resetting state;
-				// CreateRenderState requires state None on entry.
-				if (Helper.IsRenderStateDelayed())
-				{
-					if (Helper.IsPSOPrecaching())
-					{
-						continue;
-					}
-					Helper.DestroyRenderState();
-				}
-
-				if (!Helper.IsRenderStateCreated() && Helper.ShouldCreateRenderState())
-				{
-					// Rebuilding here coalesces every instance move and removal since the last proxy into a single walk of the group.
-					// This covers proxy creation only. UpdateInstances is owned by UMassDirtyRenderISMInstanceProcessor's drain, which refreshes on the line before it.
-					// UpdateTransform is owned by nobody: it publishes LocalBounds and GetBounds() as they stand, and no caller refreshes first,
-					// so a group whose root transform moves would republish stale bounds. Nothing writes a group's transform today; see UE-389924.
-					if (!ISMDescFragments.IsEmpty())
-					{
-						checkf(ISMDescFragments.Num() == RenderPrimitiveFragments.Num(),
-							TEXT("An ISM group must carry the primitive fragment the bounds rebuild writes"));
-
-						UE::MassEngine::Mesh::CalculateInstancedStaticMeshBounds(TransformFragments[*EntityIt], ISMDescFragments[*EntityIt],
-							RenderPrimitiveFragments[*EntityIt].LocalBounds, RenderPrimitiveFragments[*EntityIt].WorldBounds);
-					}
-
-					if (!BatchingContext.IsInitialized())
-					{
-						BatchingContext.Initialize(Helper.GetWorld());
-					}
-
-					// Must run before CreateRenderState, whose precache-strategy branch depends on this job set.
-					// Both calls are no-ops on a retry or once precached.
-					Helper.MarkPrecachePSOsRequired();
-					Helper.PrecachePSOs();
-					Helper.CreateRenderState(&BatchingContext);
-				}
-				else
-				{
-					Context.Defer().AddTag<FMassSceneProxyCreatedTag>(Context.GetEntity(*EntityIt));
-				}
-			}
-		});
-
-	if (BatchingContext.IsInitialized())
+	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
 	{
-		BatchingContext.Process();
-#if WITH_EDITOR
-		// Make sure any new created hit proxies are taken into account by the ProxyMap
-		if (GEditor)
-		{
-			GEditor->RedrawLevelEditingViewports(/*bInvalidateProxies*/true);
-		}
-#endif // WITH_EDITOR
+		const FMassRenderStateBinding& Binding = Bindings[BindingIndex];
+		BindingQueries[BindingIndex].ForEachEntityChunk(ExecutionContext, [&Binding, &CreateContext](FMassExecutionContext& Context)
+			{
+				UE::MassEngine::RenderState::Private::CreateChunk(Context, Binding, CreateContext);
+			});
 	}
+
+	const bool bAddedPrimitives = CreateContext.HasPrimitiveContext();
+	CreateContext.Process();
+
+#if WITH_EDITOR
+	// Make sure any new created hit proxies are taken into account by the ProxyMap
+	if (bAddedPrimitives && GEditor)
+	{
+		GEditor->RedrawLevelEditingViewports(/*bInvalidateProxies*/true);
+	}
+#endif // WITH_EDITOR
 }
 
 // ----------------------------------------------------------------------//
@@ -177,6 +297,14 @@ UMassRenderStateDirtyUpdateProcessor::UMassRenderStateDirtyUpdateProcessor(const
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::UpdateRenderState;
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SetupRenderState);
+
+	// The base class registered EntityQuery, which serves the first binding.
+	UE::MassEngine::RenderState::Private::RegisterBindingQueries(*this, ExtraBindingQueries, /*FirstBindingIndex*/1);
+}
+
+FMassEntityQuery& UMassRenderStateDirtyUpdateProcessor::GetBindingQuery(const int32 BindingIndex)
+{
+	return BindingIndex == 0 ? EntityQuery : ExtraBindingQueries[BindingIndex - 1];
 }
 
 void UMassRenderStateDirtyUpdateProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
@@ -187,128 +315,113 @@ void UMassRenderStateDirtyUpdateProcessor::InitializeInternal(UObject& Owner, co
 	{
 		if (UMassSignalSubsystem* SignalSubsystem = World->GetSubsystem<UMassSignalSubsystem>())
 		{
-			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::TransformChanged);
-			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::MeshVisualPropertyChanged);
-			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::MeshChanged);
-#if WITH_EDITOR
-			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::SelectionChanged);
-			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::LevelEditingStateChanged);
-#endif // WITH_EDITOR
-			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::RenderStateDirty);
+			for (const FName& Signal : UE::MassEngine::RenderState::GetSubscribedSignals())
+			{
+				SubscribeToSignal(*SignalSubsystem, Signal);
+			}
 		}
 	}
 }
 
 void UMassRenderStateDirtyUpdateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	EntityQuery.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadWrite);
+	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		FMassEntityQuery& Query = GetBindingQuery(BindingIndex);
+		Query.AddRequirement(Bindings[BindingIndex].RenderStateFragmentType, EMassFragmentAccess::ReadWrite);
+		// As in the create pass: the helpers read the transform with checked accessors,
+		// and the light and sprite kinds keep their render state past a transform removal until their own fragments go.
+		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	}
 }
 
-void UMassRenderStateDirtyUpdateProcessor::SignalEntities(
-	FMassEntityManager& EntityManager,
-	FMassExecutionContext& ExecutionContext,
-	FMassSignalNameLookup& EntitySignals)
+void UMassRenderStateDirtyUpdateProcessor::SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, FMassSignalNameLookup& EntitySignals)
 {
-	const UObject* EntityManagerOwner = ExecutionContext.GetEntityManagerChecked().GetOwner();
-	check(EntityManagerOwner);
+	// One context for the whole pass:
+	// the in-place light updates and the removals of proxies being rebuilt each reach the scene in one call.
+	// UMassSignalProcessorBase calls SignalEntities once per signalled archetype,
+	// so the batches span the entities of one archetype, not the frame.
+	FMassUpdateRenderStateContext UpdateContext(EntityManager);
+	TArray<FName> SignalsScratch;
 
-	TArray<FName> SignalsForEntity;
-	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&EntitySignals, &SignalsForEntity](FMassExecutionContext& Context)
-		{
-			const TArrayView<FMassRenderStateFragment>& RenderStateFragments = Context.GetMutableFragmentView<FMassRenderStateFragment>();
-
-			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		const FMassRenderStateBinding& Binding = Bindings[BindingIndex];
+		GetBindingQuery(BindingIndex).ForEachEntityChunk(ExecutionContext, [&Binding, &EntitySignals, &SignalsScratch, &UpdateContext](FMassExecutionContext& Context)
 			{
-				FMassPrimitiveRenderStateHelper& Helper = RenderStateFragments[*EntityIt].GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
-				SignalsForEntity.Reset();
-				EntitySignals.GetSignalsForEntity(Context.GetEntity(*EntityIt), SignalsForEntity);
-
-				bool bHandled = false;
-				if (SignalsForEntity.Num() == 1)
-				{
-					if (SignalsForEntity[0] == UE::Mass::Signals::TransformChanged)
-					{
-						Helper.UpdateTransform();
-						bHandled = true;
-					}
-#if WITH_EDITOR
-					else if (SignalsForEntity[0] == UE::Mass::Signals::SelectionChanged)
-					{
-						Helper.UpdateSelection();
-						bHandled = true;
-					}
-					else if (SignalsForEntity[0] == UE::Mass::Signals::LevelEditingStateChanged)
-					{
-						Helper.UpdateLevelInstanceEditingState();
-						bHandled = true;
-					}
-#endif // WITH_EDITOR
-				}
-
-				if (!bHandled)
-				{
-					// A full rebuild changes mesh, materials, or visual flags feeding the PSO collect, so precaching must re-arm here.
-					Helper.InvalidatePSOPrecache();
-					Helper.DestroyRenderState();
-					Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(Context.GetEntity(*EntityIt));
-				}
-			}
-		});
+				UE::MassEngine::RenderState::Private::ApplyChangesChunk(Context, Binding, EntitySignals, SignalsScratch, UpdateContext);
+			});
+	}
+	// The context flushes as it goes out of scope, on the game thread the pass runs on.
 }
 
 // ----------------------------------------------------------------------//
 // UMassDestroyRenderStateProcessor
 //----------------------------------------------------------------------//
 UMassDestroyRenderStateProcessor::UMassDestroyRenderStateProcessor()
-	: EntityQuery(*this)
 {
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
-	ObservedTypes.Add(FMassRenderStateFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
+
+	for (const FMassRenderStateBinding& Binding : UE::MassEngine::RenderState::GetBindings())
+	{
+		ObservedTypes.Add(Binding.RenderStateFragmentType);
+	}
+	UE::MassEngine::RenderState::Private::RegisterBindingQueries(*this, BindingQueries);
 }
 
 void UMassDestroyRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	EntityQuery.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadWrite);
+	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		BindingQueries[BindingIndex].AddRequirement(Bindings[BindingIndex].RenderStateFragmentType, EMassFragmentAccess::ReadWrite);
+	}
 }
 
 void UMassDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
+	using namespace UE::MassEngine::RenderState::Private;
+
 	TOptional<FMassDestroyRenderStateContext> BatchingContext;
 	if (FSceneInterface* Scene = UE::MassEngine::GetScene(EntityManager))
 	{
 		BatchingContext.Emplace(Scene);
 	}
 
-	// The scene keeps a raw pointer to each helper's PrimitiveSceneData until a later FScene::Update consumes the proxy removal, so the helpers must outlive it:
-	// steal them here and hand them to the deferred-cleanup fence below, which deletes them on the game thread once the render thread has caught up.
+	// The scene keeps a raw pointer to each primitive helper's PrimitiveSceneData until a later FScene::Update consumes the proxy removal, so the helpers must outlive it.
+	// They move to the deferred-cleanup fence below, which deletes them on the game thread once the render thread has caught up.
+	// Light and sprite helpers ride the same fence.
+	// The delay costs them nothing.
 	TArray<TSharedPtr<FMassRenderStateHelper>> HelpersPendingRelease;
-	HelpersPendingRelease.Reserve(EntityQuery.GetNumMatchingEntities(MakeArrayView(&ExecutionContext.GetEntityCollection(), 1)));
 
-	// On the DestroyEntity path the entity and its tags cease to exist right after this observer runs, so the FMassSceneProxyCreatedTag removal is pure waste;
-	// it is only meaningful on the explicit fragment-removal path.
+	// On the DestroyEntity path the entity and its tags cease to exist right after this observer runs, so the created-tag removal is pure waste.
+	// It is only meaningful on the explicit fragment-removal path.
 	const bool bEntityDestroyed = UE::MassEngine::Mesh::IsDestroyEntityPass(ExecutionContext);
 
-	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&BatchingContext, &HelpersPendingRelease, bEntityDestroyed](FMassExecutionContext& Context)
+	// The observer runs once per batch however many of its observed types the operation removes,
+	// so only the fragment types actually leaving are released.
+	// An entity losing its light state keeps its sprite state, and the other way round.
+	const TConstArrayView<const UScriptStruct*> TypesInOperation = GetTypesInOperation(ExecutionContext);
+	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		const FMassRenderStateBinding& Binding = Bindings[BindingIndex];
+		if (!TypesInOperation.Contains(Binding.RenderStateFragmentType))
 		{
-			const TArrayView<FMassRenderStateFragment>& RenderStateFragments = Context.GetMutableFragmentView<FMassRenderStateFragment>();
+			continue;
+		}
 
-			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		FMassEntityQuery& Query = BindingQueries[BindingIndex];
+		HelpersPendingRelease.Reserve(HelpersPendingRelease.Num() + Query.GetNumMatchingEntities(MakeArrayView(&ExecutionContext.GetEntityCollection(), 1)));
+		Query.ForEachEntityChunk(ExecutionContext, [&Binding, &BatchingContext, &HelpersPendingRelease, bEntityDestroyed](FMassExecutionContext& Context)
 			{
-				FMassPrimitiveRenderStateHelper& Helper = RenderStateFragments[*EntityIt].GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
-				Helper.DestroyRenderState(BatchingContext.GetPtrOrNull());
-				// A stolen helper outlives its entity, but its fragment getters resolve through the dead EntityHandle:
-				// nothing on it may be called after this point; it is kept alive only so the scene's raw FPrimitiveSceneInfoData pointer stays valid until the deferred delete.
-				HelpersPendingRelease.Add(RenderStateFragments[*EntityIt].ReleaseRenderStateHelper());
-				if (!bEntityDestroyed)
-				{
-					Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(Context.GetEntity(*EntityIt));
-				}
-			}
-		});
+				DestroyChunk(Context, Binding, BatchingContext.GetPtrOrNull(), HelpersPendingRelease, bEntityDestroyed);
+			});
+	}
 
 	if (BatchingContext.IsSet())
 	{
@@ -319,6 +432,71 @@ void UMassDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager
 	{
 		// Narrows the dangling window rather than closing it: the FPrimitiveSceneInfo holding the raw pointer survives until the next FScene::Update,
 		// which this fence does not run. Closing it means moving the payload out of the helper entirely, tracked separately.
-		BeginCleanup(new UE::MassEngine::Mesh::FMassRenderStateHelperCleanup(MoveTemp(HelpersPendingRelease)));
+		BeginCleanup(new FMassRenderStateHelperCleanup(MoveTemp(HelpersPendingRelease)));
+	}
+}
+
+// ----------------------------------------------------------------------//
+// UMassStripRenderStateProcessor
+//----------------------------------------------------------------------//
+UMassStripRenderStateProcessor::UMassStripRenderStateProcessor()
+{
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	ObservedOperations = EMassObservedOperationFlags::Remove;
+	bRequiresGameThreadExecution = true;
+
+	for (const FMassRenderStateBinding& Binding : UE::MassEngine::RenderState::GetBindings())
+	{
+		for (const UScriptStruct* TriggerType : Binding.StripTriggerTypes)
+		{
+			ObservedTypes.AddUnique(TriggerType);
+		}
+	}
+	UE::MassEngine::RenderState::Private::RegisterBindingQueries(*this, BindingQueries);
+}
+
+void UMassStripRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
+
+	// Present derived fragments: only an entity the kind was set up on has anything to strip.
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		for (const UScriptStruct* DerivedType : Bindings[BindingIndex].DerivedTypes)
+		{
+			BindingQueries[BindingIndex].AddRequirement(DerivedType, EMassFragmentAccess::ReadOnly);
+		}
+	}
+}
+
+void UMassStripRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
+{
+	using namespace UE::MassEngine::RenderState::Private;
+
+	// On the DestroyEntity path UMassDestroyRenderStateProcessor
+	// already runs with the full composition and releases the proxies.
+	// The removals below would target an entity that is dead by flush time,
+	// which the command buffer validates and drops anyway.
+	if (UE::MassEngine::Mesh::IsDestroyEntityPass(ExecutionContext))
+	{
+		return;
+	}
+
+	// The observer runs once per batch however many of its observed types the operation removes,
+	// so every kind with a trigger in the operation is stripped.
+	const TConstArrayView<const UScriptStruct*> TypesInOperation = GetTypesInOperation(ExecutionContext);
+	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		const FMassRenderStateBinding& Binding = Bindings[BindingIndex];
+		if (!ContainsAny(TypesInOperation, Binding.StripTriggerTypes))
+		{
+			continue;
+		}
+
+		BindingQueries[BindingIndex].ForEachEntityChunk(ExecutionContext, [&Binding](FMassExecutionContext& Context)
+			{
+				Context.Defer().RemoveElements(Context.GetEntities(), Binding.DerivedTypes);
+			});
 	}
 }

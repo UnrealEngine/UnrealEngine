@@ -4,15 +4,14 @@
 
 #include "Engine/World.h"
 #include "Mass/CommandBuffer.h"
-#include "MassEngineTypes.h"
 #include "Mass/EntityManager.h"
-#include "MassSignalSubsystem.h"
+#include "MassEngineTypes.h"
 #include "Mesh/MassEngineMeshFragments.h"
 
 // ----------------------------------------------------------------------//
-// FMassRenderStateFragment
+// FMassRenderStateFragmentBase
 //----------------------------------------------------------------------//
-TSharedPtr<FMassRenderStateHelper> FMassRenderStateFragment::ReleaseRenderStateHelper()
+TSharedPtr<FMassRenderStateHelper> FMassRenderStateFragmentBase::ReleaseRenderStateHelper()
 {
 	return MoveTemp(RenderStateHelper);
 }
@@ -45,97 +44,78 @@ FMassEntityManager& FMassRenderStateHelper::GetEntityManager() const
 	return EntityManager.Get();
 }
 
-const FMassRenderStateFragment& FMassRenderStateHelper::GetRenderStateFragment() const
+void FMassRenderStateHelper::RemoveSceneProxyCreatedTag()
 {
-	return GetEntityManager().GetFragmentDataChecked<FMassRenderStateFragment>(EntityHandle);
-}
-
-FMassRenderStateFragment& FMassRenderStateHelper::GetMutableRenderStateFragment()
-{
-	return GetEntityManager().GetFragmentDataChecked<FMassRenderStateFragment>(EntityHandle);
-}
-
-bool FMassRenderStateHelper::IsRenderStateCreated() const
-{
-	return ProxyState == EProxyCreationState::Created;
-}
-
-bool FMassRenderStateHelper::ShouldCreateRenderState() const
-{
-	return false;
-}
-
-void FMassRenderStateHelper::CreateRenderState(FRegisterComponentContext* Context)
-{
-}
-
-void FMassRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
-{
-}
-
-void FMassRenderStateHelper::UpdateVisibility()
-{
-}
-
-void FMassRenderStateHelper::MarkPrecachePSOsRequired()
-{
-}
-
-void FMassRenderStateHelper::PrecachePSOs()
-{
-}
-
-void FMassRenderStateHelper::InvalidatePSOPrecache()
-{
-}
-
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-void FMassRenderStateHelper::OnPrecacheFinished(int32 JobSetThatJustCompleted)
-{
-}
-#endif // !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-
-bool FMassRenderStateHelper::IsRenderStateDelayed() const
-{
-	return ProxyState == EProxyCreationState::Delayed;
-}
-
-bool FMassRenderStateHelper::IsRenderStateDirty() const
-{
-	return bRenderStateDirty;
-}
-
-void FMassRenderStateHelper::MarkRenderStateDirty()
-{
-	if ((IsRenderStateCreated() || IsRenderStateDelayed()) && !bRenderStateDirty)
+	const UScriptStruct* TagType = GetSceneProxyCreatedTagType();
+	FMassEntityManager& Manager = GetEntityManager();
+	if (Manager.IsProcessing())
 	{
-		check(IsInGameThread());
+		Manager.Defer().RemoveElements(EntityHandle, MakeArrayView(&TagType, 1));
+	}
+	else
+	{
+		Manager.RemoveTagFromEntity(EntityHandle, TagType);
+	}
+}
 
-		// Destroy now and clear the created tag so the owning create path rebuilds next pass.
-		// Deferring the destruction is not safe: dirty can mean the proxy's cached material state
-		// (e.g. the raw MaterialUB captured in its Nanite shading pipelines) already references a uniform buffer released by a shader recompile,
-		// and any dispatch before a deferred rebuild binds freed memory.
-		// Destroying within the notifying frame guarantees no further dispatch through the stale material state;
-		// the rebuild lands on the next create pass, the same one-frame proxy gap the RenderStateDirty signal path always had.
-		DestroyRenderState(nullptr);
-		// Set after the destroy call, which resets the flag: dirty means "destroyed, rebuild pending" until the create path clears it.
-		bRenderStateDirty = true;
+// ----------------------------------------------------------------------//
+// UE::MassEngine::RenderState
+//----------------------------------------------------------------------//
+namespace UE::MassEngine::RenderState
+{
+	namespace Private
+	{
+		struct FSignalChange
+		{
+			FName Signal;
+			EMassRenderStateChange Change;
+		};
 
-		// This can be reached from engine callbacks outside any Mass processing window (e.g. FStaticMeshCompilingManager -> PostStaticMeshCompilation),
-		// where nothing is guaranteed to flush a deferred command; remove the tag synchronously in that case so the recreate cannot be lost.
-		FMassEntityManager& Manager = GetEntityManager();
-		if (Manager.IsProcessing())
+		// One entry per subscribed signal.
+		// GetSubscribedSignals and GetChangeForSignal are two views of this one table.
+		static TConstArrayView<FSignalChange> GetSignalChanges()
 		{
-			Manager.Defer().RemoveTag<FMassSceneProxyCreatedTag>(EntityHandle);
+			static const FSignalChange Table[] =
+			{
+				{ UE::Mass::Signals::TransformChanged, EMassRenderStateChange::Transform },
+				{ UE::Mass::Signals::MeshChanged, EMassRenderStateChange::Mesh },
+				{ UE::Mass::Signals::MeshVisualPropertyChanged, EMassRenderStateChange::MeshVisualProperty },
+#if WITH_EDITOR
+				{ UE::Mass::Signals::SelectionChanged, EMassRenderStateChange::Selection },
+				{ UE::Mass::Signals::LevelEditingStateChanged, EMassRenderStateChange::LevelEditingState },
+				{ UE::Mass::Signals::EditorSpriteVisualizationChanged, EMassRenderStateChange::EditorSpriteVisualization },
+#endif // WITH_EDITOR
+				{ UE::Mass::Signals::RenderStateDirty, EMassRenderStateChange::RenderStateDirty },
+				{ UE::Mass::Signals::LightDynamicPropertyChanged, EMassRenderStateChange::LightDynamicProperty },
+				{ UE::Mass::Signals::LightRenderStateInvalidated, EMassRenderStateChange::LightRenderStateInvalidated },
+			};
+			return Table;
 		}
-		else
-		{
-			Manager.RemoveTagFromEntity(EntityHandle, FMassSceneProxyCreatedTag::StaticStruct());
-		}
+	}
 
-		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(GetWorld()))
+	TConstArrayView<FName> GetSubscribedSignals()
+	{
+		static const TArray<FName> Signals = []()
+			{
+				TArray<FName> Result;
+				for (const Private::FSignalChange& Entry : Private::GetSignalChanges())
+				{
+					Result.Add(Entry.Signal);
+				}
+				return Result;
+			}();
+		return Signals;
+	}
+
+	EMassRenderStateChange GetChangeForSignal(const FName SignalName)
+	{
+		for (const Private::FSignalChange& Entry : Private::GetSignalChanges())
 		{
-			SignalSubsystem->SignalEntity(UE::Mass::Signals::RenderStateDirty, EntityHandle);
+			if (Entry.Signal == SignalName)
+			{
+				return Entry.Change;
+			}
 		}
+		return EMassRenderStateChange::None;
 	}
 }

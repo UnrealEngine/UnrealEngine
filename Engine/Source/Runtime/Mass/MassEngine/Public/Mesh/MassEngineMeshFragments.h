@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -80,10 +80,15 @@ struct FMassVisualizationMeshFragment : public FMassConstSharedFragment
 };
 
 /**
- * Const shared fragment holding the editor visualization flags for a mesh
+ * Const shared fragment holding the editor visualization state of an entity's mesh:
+ * rendered as selected, hidden in the editor, inside a level instance being edited.
+ * Owned by the mesh publisher alone.
+ * The editor selects and hides components individually, so another render kind on the same entity
+ * (the editor sprite) keeps its own state in its own fragment rather than sharing this one.
+ * Republished by the producer with the SelectionChanged, MeshVisualPropertyChanged or LevelEditingStateChanged signal.
  */
 USTRUCT()
-struct FMassEditorVisualizationMeshFragment : public FMassConstSharedFragment
+struct FMassEditorVisualizationFragment : public FMassConstSharedFragment
 {
 	GENERATED_BODY()
 
@@ -334,7 +339,11 @@ struct TMassFragmentTraits<FMassTypeElementFragment> final
 };
 
 /**
- * Tag to tell if the SceneProxy was created
+ * Marks an entity whose primitive create pass has run, whether or not it produced a proxy.
+ * The mesh and ISM group kinds' tag.
+ * The other kinds carry their own (see FMassRenderStateHelper::GetSceneProxyCreatedTagType),
+ * so kinds sharing an entity are gated independently.
+ * A plain tag: the create pass relies on the archetype-level exclusion, which a sparse tag would not give it.
  */
 USTRUCT()
 struct FMassSceneProxyCreatedTag : public FMassTag

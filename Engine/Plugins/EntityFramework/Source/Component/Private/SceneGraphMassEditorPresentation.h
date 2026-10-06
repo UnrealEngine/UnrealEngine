@@ -1,0 +1,59 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#if WITH_EDITOR
+
+#include "Misc/NotNull.h"
+#include "UObject/NameTypes.h"
+
+class UTexture2D;
+struct FInstancedStruct;
+
+namespace verse
+{
+	class entity;
+}
+
+/**
+ * Editor-only Mass presentation fragments shared by every actor-less SceneGraph component that must stay selectable
+ * and visualizable in the editor without a proxy actor.
+ *
+ * Two ownership scopes:
+ * - The typed element handle is the entity's.
+ *   Any publisher may add it, none removes it: it lives until the entity's Mass state is destroyed.
+ * - Visualization state (selected, hidden) is per publisher, in a fragment type per render kind
+ *   (FMassEditorVisualizationFragment for a mesh, FMassEditorSpriteVisualizationFragment for a sprite).
+ *   The editor selects and hides components individually, so a light and a mesh on one entity must be able to disagree,
+ *   and each publisher strips only its own fragment on removal.
+ * Publishers route through here so the composition and republish rules stay identical across component kinds.
+ */
+namespace UE::SceneGraphMass::EditorPresentation
+{
+	/**
+	 * Publishes the entity's typed element handle, the value a hit proxy carries back to resolve a viewport click to this entity.
+	 * Writes the live entity as well as a pending one, so a component added to an entity already in the scene gets it too.
+	 * Idempotent across publishers: the handle is the entity's, so every publisher writes the same value.
+	 */
+	void PublishTypedElement(TNotNull<verse::entity*> Entity);
+
+	/**
+	 * Publishes one render kind's editor visualization state as a const shared fragment.
+	 * Adds the fragment on the first publish and swaps the value on later ones; same-value publishes are absorbed.
+	 */
+	void PublishVisualizationState(TNotNull<verse::entity*> Entity, FInstancedStruct&& State);
+
+	/**
+	 * Publishes the visualization state, then raises SignalName once the entity is in the scene.
+	 * Before scene entry the entity has no Mass state to signal, and its creation consumes the fragment as just published.
+	 */
+	void RepublishVisualizationState(TNotNull<verse::entity*> Entity, FInstancedStruct&& State, FName SignalName);
+
+	/**
+	 * Publishes the editor icon fragment for an entity that draws no primitive of its own.
+	 * The icon is fixed per component class, so callers publish it once at initialization and never republish it.
+	 */
+	void PublishSprite(TNotNull<verse::entity*> Entity, UTexture2D* Sprite, float SpriteScale, FName SpriteCategory);
+}
+
+#endif // WITH_EDITOR

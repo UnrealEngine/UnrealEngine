@@ -5,12 +5,11 @@
 #include "MeshEntityComponentBaseImpl.h"
 #include "SceneTypes.h"
 
-#define UE_API COMPONENT_API
-
 class UBodySetup;
 class UMaterialInterface;
 struct FMassOverrideMaterialsFragment;
 struct FMassVisualizationMeshFragment;
+struct FMassEditorVisualizationFragment;
 
 // Mass implementation for a mesh_component
 struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
@@ -44,16 +43,16 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	 * is indistinguishable from an untouched field and also falls through.
 	 * Returns true when any explicitly assigned entry remains.
 	 */
-	UE_API static bool NullOutUnassignedDefaultMaterials(TArray<TObjectPtr<UMaterialInterface>>& InOutOverrideMaterials);
+	static bool NullOutUnassignedDefaultMaterials(TArray<TObjectPtr<UMaterialInterface>>& InOutOverrideMaterials);
 
 	/** Fills the visualization fragment from the component's authored mesh flags. */
-	UE_API static void BuildVisualizationMeshFragment(TNotNull<const verse::mesh_component*> Component, FMassVisualizationMeshFragment& OutFragment);
+	static void BuildVisualizationMeshFragment(TNotNull<const verse::mesh_component*> Component, FMassVisualizationMeshFragment& OutFragment);
 
 	/**
 	 * Replaces the override materials fragment's slots with the component's slot-aligned materials, with unassigned defaults nulled out
 	 * (see NullOutUnassignedDefaultMaterials). Returns true when any slot is an explicit override, i.e. the fragment is worth staging.
 	 */
-	UE_API static bool BuildOverrideMaterialsFragment(TNotNull<const verse::mesh_component*> Component, FMassOverrideMaterialsFragment& OutFragment);
+	static bool BuildOverrideMaterialsFragment(TNotNull<const verse::mesh_component*> Component, FMassOverrideMaterialsFragment& OutFragment);
 
 #if WITH_EDITOR
 	virtual  void SetRenderAsSelected(bool bSelected) override;
@@ -97,9 +96,10 @@ private:
 	bool bHiddenInEditor = false;
 	bool bLevelInstanceEditingState = false;
 
+	/** The editor visualization state as the three flags above describe it, ready to publish. */
+	FMassEditorVisualizationFragment BuildEditorVisualizationFragment() const;
 	void SetupEditorVisualizationMeshFragment(TNotNull<verse::entity*> Entity) const;
-	void UpdateEditorVisualizationMeshFragment(const FName SignalName) const;
+	void UpdateEditorVisualizationMeshFragment(FName SignalName) const;
 #endif// WITH_EDITOR
 };
 
-#undef UE_API

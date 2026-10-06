@@ -66,8 +66,37 @@ public:
 	 */
 	void UpdateInstances();
 
+	//~ Begin FMassRenderStateHelper interface
+	/**
+	 * A group with no live instances must not build a proxy -
+	 * it would be a zombie rendering nothing -
+	 * so it asks the create pass to destroy the group entity instead.
+	 * The tombstone paths already queue that destroy themselves (the command dedupes),
+	 * but a group populated empty by an external producer has no pending destroy
+	 * and would otherwise re-match the create query forever.
+	 * Rebuilds the group bounds right before a proxy build,
+	 * coalescing every instance move and removal since the last proxy into a single walk of the group.
+	 */
+	virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
+	/**
+	 * The group entity itself accepts a move and the sweep, though nothing writes a group's transform today.
+	 * Its instances reach it through UMassDirtyRenderISMInstanceProcessor.
+	 */
+	virtual EMassRenderStateChange GetHandledChanges() const override
+	{
+		return EMassRenderStateChange::Transform | EMassRenderStateChange::RenderStateDirty;
+	}
+	//~ End FMassRenderStateHelper interface
+
 protected:
 	//~ Begin FMassPrimitiveRenderStateHelper interface
+	/**
+	 * Nothing authored on the group entity moves through signals:
+	 * its instances refresh it through UMassDirtyRenderISMInstanceProcessor.
+	 */
+	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override
+	{
+	}
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const override;
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;

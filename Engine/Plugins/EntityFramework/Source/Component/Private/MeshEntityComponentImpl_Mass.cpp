@@ -3,7 +3,6 @@
 #include "MeshEntityComponentImpl_Mass.h"
 
 #include "Assets/AssetTypes.h"
-#include "EntityTypedElementSupport.h"
 #include "Engine/StaticMesh.h"
 #include "MassEngineTypes.h"
 #include "EntityMassHelper.h"
@@ -14,6 +13,7 @@
 #include "Mesh/MassEngineMeshFragments.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "SceneGraphMassCVarNames.h"
+#include "SceneGraphMassEditorPresentation.h"
 #include "VerseVM/VVMNames.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMeshEntityComponentMass, Log, All);
@@ -66,13 +66,7 @@ void FMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Enti
 
 #if WITH_EDITOR
 			SetupEditorVisualizationMeshFragment(Entity);
-
-			{
-				FMassTypeElementFragment TypeElementFragment;
-				TypeElementFragment.TypeElementHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, /*bAllowCreate*/true);
-
-				UE::SceneGraphAPI::Mass::AddInitializationFragment(Entity, FStructView::Make(TypeElementFragment));
-			}
+			UE::SceneGraphMass::EditorPresentation::PublishTypedElement(Entity);
 #endif // WITH_EDITOR
 
 		}
@@ -105,8 +99,8 @@ void FMeshEntityComponentImpl_Mass::RemoveFromWorld()
 		, FMassOverrideMaterialsFragment::StaticStruct()
 		, FMassCustomPrimitiveDataFragment::StaticStruct()
 #if WITH_EDITOR
-		, FMassTypeElementFragment::StaticStruct()
-		, FMassEditorVisualizationMeshFragment::StaticStruct()
+		// Not the typed element fragment: it is the entity's, and a light on the same entity carries its hit proxy through it too.
+		, FMassEditorVisualizationFragment::StaticStruct()
 #endif // WITH_EDITOR
 		, FMassRenderISMCandidateTag::StaticStruct()
 		});
@@ -290,15 +284,18 @@ void FMeshEntityComponentImpl_Mass::FlushCustomPrimitiveDataToScene()
 }
 
 #if WITH_EDITOR
-void FMeshEntityComponentImpl_Mass::SetupEditorVisualizationMeshFragment(TNotNull<verse::entity*> Entity) const
+FMassEditorVisualizationFragment FMeshEntityComponentImpl_Mass::BuildEditorVisualizationFragment() const
 {
-	FMassEditorVisualizationMeshFragment EditorMeshFragment;
-	EditorMeshFragment.bShouldRenderSelected = bRenderAsSelected;
-	EditorMeshFragment.bHiddenInEditor = bHiddenInEditor;
-	EditorMeshFragment.bLevelInstanceEditingState = bLevelInstanceEditingState;
-	// Swap adds the fragment on the initial InitializeMass path and replaces the value in a single archetype/chunk change on later updates;
-	// same-value calls are absorbed inside SwapConstFragmentToShare.
-	UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(EditorMeshFragment));
+	FMassEditorVisualizationFragment EditorFragment;
+	EditorFragment.bShouldRenderSelected = bRenderAsSelected;
+	EditorFragment.bHiddenInEditor = bHiddenInEditor;
+	EditorFragment.bLevelInstanceEditingState = bLevelInstanceEditingState;
+	return EditorFragment;
+}
+
+void FMeshEntityComponentImpl_Mass::SetupEditorVisualizationMeshFragment(const TNotNull<verse::entity*> Entity) const
+{
+	UE::SceneGraphMass::EditorPresentation::PublishVisualizationState(Entity, FInstancedStruct::Make(BuildEditorVisualizationFragment()));
 }
 
 void FMeshEntityComponentImpl_Mass::UpdateEditorVisualizationMeshFragment(const FName SignalName) const
@@ -306,8 +303,10 @@ void FMeshEntityComponentImpl_Mass::UpdateEditorVisualizationMeshFragment(const 
 	verse::mesh_component* Component = GetMeshComponentChecked();
 	verse::entity* Entity = Component->GetEntity();
 
-	SetupEditorVisualizationMeshFragment(Entity);
-	UE::SceneGraphAPI::Mass::Signal(Entity, SignalName);
+	// The helper signals only once the entity is in the scene.
+	// A signal raised earlier queues with the initialization signals and is redundant,
+	// since the entity's creation consumes the fragment as just published.
+	UE::SceneGraphMass::EditorPresentation::RepublishVisualizationState(Entity, FInstancedStruct::Make(BuildEditorVisualizationFragment()), SignalName);
 }
 
 void FMeshEntityComponentImpl_Mass::SetRenderAsSelected(bool bSelected)

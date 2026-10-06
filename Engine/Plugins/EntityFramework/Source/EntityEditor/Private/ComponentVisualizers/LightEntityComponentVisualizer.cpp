@@ -30,9 +30,6 @@ void FLightEntityComponentVisualizer::DrawVisualization(const UActorComponent* C
 
 const UActorComponent* FLightEntityComponentVisualizer::GetActorComponentForVisualizer(verse::light_component* Component)
 {
-	if (Component)
-	{
-		return Component->GetProxyLightComponent();
-	}
-	return nullptr;
+	// Null for a light presenting through Mass, which has no proxy actor to visualize, and for one not in the scene.
+	return Component ? Component->GetProxyLightComponent() : nullptr;
 }

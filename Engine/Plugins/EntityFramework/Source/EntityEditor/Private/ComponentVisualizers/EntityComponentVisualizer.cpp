@@ -85,8 +85,9 @@ TOptional<TPair<TSharedPtr<FComponentVisualizer>, const UActorComponent*>> FindB
 	FBridgeVisualizerData* VisualizerData = EntityComponentVisualizerMap.Find(EntityComponentClassName);
 	if (VisualizerData && ensure(VisualizerData->Visualizer && VisualizerData->ComponentGetter))
 	{
-		const UActorComponent* ComponentToUse = VisualizerData->ComponentGetter(Component);
-		if (ensure(ComponentToUse))
+		// A component presenting through Mass has no actor component behind it,
+		// so it gets no bridge visualizer rather than a failed lookup.
+		if (const UActorComponent* ComponentToUse = VisualizerData->ComponentGetter(Component))
 		{
 			ReturnValue.Emplace(VisualizerData->Visualizer, ComponentToUse);
 		}

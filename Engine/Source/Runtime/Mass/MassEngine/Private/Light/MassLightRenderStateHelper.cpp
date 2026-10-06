@@ -2,118 +2,207 @@
 
 #include "Light/MassLightRenderStateHelper.h"
 
-#include "Components/PointLightComponent.h"
-#include "Components/RectLightComponent.h"
-#include "Components/SpotLightComponent.h"
 #include "Engine/Scene.h"
+#include "Light/MassAddLightContext.h"
 #include "Light/MassEngineLightFragments.h"
 #include "Light/MassEngineLightUtils.h"
-#include "Light/MassLightRenderStateFragment.h"
+#include "Light/MassLocalLightProxyBuilder.h"
 #include "LightSceneDesc.h"
+#include "Mass/EntityFragments.h"
+#include "Mass/EntityManager.h"
+#include "MassCreateRenderStateContext.h"
 #include "MassDestroyRenderStateContext.h"
-#include "PointLightSceneProxy.h"
-#include "RectLightSceneProxy.h"
-#include "SceneTypes.h"
-#include "SpotLightSceneProxy.h"
+#include "MassEngineTypes.h"
+#include "MassUpdateRenderStateContext.h"
+#include "Misc/App.h"
 
 //----------------------------------------------------------------------//
-// FMassLightRenderStateFragment
+// FMassLightRenderStateHelper
 //----------------------------------------------------------------------//
-void FMassLightRenderStateFragment::ReleaseSceneProxy(FMassDestroyRenderStateContext& InContext)
+FMassLightRenderStateHelper::FMassLightRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager
+	, TUniquePtr<FMassLocalLightProxyBuilder>&& InBuilder)
+	: Super(InEntityHandle, InEntityManager)
+	, Builder(MoveTemp(InBuilder))
+	, LightComponentId(FLightComponentId::GetNextId())
 {
-	if (SceneProxy)
-	{
-		FMassDestroyRenderStateContext::DestroyProxy(&InContext, SceneProxy, InContext.GetScene());
-		SceneProxy = nullptr;
-	}
+	checkf(Builder, TEXT("A light helper is only built for a light type with a builder; the setup pass tags the others unsupported"));
 }
 
-//----------------------------------------------------------------------//
-// FMassLocalLightRenderStateHelper
-//----------------------------------------------------------------------//
-bool FMassLocalLightRenderStateHelper::RefreshFromFragments(const FMassLightFragment& LightFragment, const FMassLightRadianceFragment& RadianceFragment
+FMassLightRenderStateHelper::~FMassLightRenderStateHelper() = default;
+
+bool FMassLightRenderStateHelper::RefreshDesc(const FMassLightFragment& LightFragment, const FMassLightRadianceFragment& RadianceFragment
 	, const FMassLightInfluenceFragment& InfluenceFragment, const FMassLightAssetsFragment* AssetsFragment)
 {
-	RefreshDesc(LightFragment, RadianceFragment, InfluenceFragment, AssetsFragment);
-	return ComputeShouldCreateRenderState(LightFragment, RadianceFragment, InfluenceFragment);
-}
-
-bool FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(const FMassLightFragment& LightFragment, const FMassLightRadianceFragment& RadianceFragment
-	, const FMassLightInfluenceFragment& InfluenceFragment)
-{
-	// A zero or negative intensity leaves nothing to render, except under EV where zero is a valid stop.
-	// ULightComponent applies the same gate and ignores an IES brightness override there, so a Mass light with the same values is culled like a placed one.
-	const bool bHasVisibleIntensity = RadianceFragment.Intensity > 0.0f || RadianceFragment.IntensityUnits == ELightUnits::EV;
-	return LightFragment.bAffectsWorld && bHasVisibleIntensity && InfluenceFragment.AttenuationRadius > 0.0f;
-}
-
-bool FMassLocalLightRenderStateHelper::TryBuildRadianceUpdate(const FMassLightRenderStateFragment& RenderStateFragment, const FMassLightFragment& LightFragment
-	, const FMassLightRadianceFragment& RadianceFragment, const FMassLightInfluenceFragment& InfluenceFragment, const FMassLightAssetsFragment* AssetsFragment
-	, FLightSceneColorDesc& OutUpdate)
-{
-	if (!RenderStateFragment.SceneProxy)
+	if (!Builder)
 	{
+		bShouldCreateRenderState = false;
 		return false;
 	}
 
-	FLocalLightSceneProxyDesc& Desc = GetLocalLightSceneProxyDesc();
-	const bool bNeedsRebuild = ComputeShouldCreateRenderState(LightFragment, RadianceFragment, InfluenceFragment) != RenderStateFragment.bShouldCreateRenderState
-		|| Desc.SpecularScale != RadianceFragment.SpecularScale
-		|| Desc.DiffuseScale != RadianceFragment.DiffuseScale;
-	if (bNeedsRebuild)
+	// FApp::CanEverRender covers servers and commandlets, whose FNullScene would accept the proxy and drop it on the floor.
+	const bool bFragmentsRender = Builder->RefreshFromFragments(LightFragment, RadianceFragment, InfluenceFragment, AssetsFragment);
+	bShouldCreateRenderState = bFragmentsRender && FApp::CanEverRender();
+	return bShouldCreateRenderState;
+}
+
+bool FMassLightRenderStateHelper::RefreshDesc(const FAuthoredFragments& Authored)
+{
+	return RefreshDesc(Authored.Light, Authored.Radiance, Authored.Influence, Authored.Assets);
+}
+
+FMassLightRenderStateHelper::FAuthoredFragments FMassLightRenderStateHelper::ReadAuthoredFragments() const
+{
+	FMassEntityManager& Manager = GetEntityManager();
+	return FAuthoredFragments
 	{
-		return false;
+		.Light = Manager.GetFragmentDataChecked<FMassLightFragment>(EntityHandle),
+		.Radiance = Manager.GetFragmentDataChecked<FMassLightRadianceFragment>(EntityHandle),
+		.Influence = Manager.GetFragmentDataChecked<FMassLightInfluenceFragment>(EntityHandle),
+		.Assets = Manager.GetConstSharedFragmentDataPtr<FMassLightAssetsFragment>(EntityHandle),
+	};
+}
+
+FTransform FMassLightRenderStateHelper::GetTransform() const
+{
+	return GetEntityManager().GetFragmentDataChecked<FTransformFragment>(EntityHandle).GetTransform();
+}
+
+bool FMassLightRenderStateHelper::HasBuilderForLightType(const EMassLightType LightType) const
+{
+	if (!Builder)
+	{
+		return RejectedLightType == LightType;
+	}
+	ELightComponentType LightComponentType = LightType_Point;
+	return UE::MassEngine::Light::TryGetLightComponentType(LightType, LightComponentType) && LightComponentType == Builder->GetLightType();
+}
+
+void FMassLightRenderStateHelper::ResetBuilderForLightType(const EMassLightType LightType)
+{
+	Builder = UE::MassEngine::Light::CreateLocalLightProxyBuilder(LightType);
+	RejectedLightType.Reset();
+	if (!Builder)
+	{
+		// Survives Test and Shipping, unlike an assert.
+		// The entity keeps its render state and creates nothing until the type is supported again.
+		UE_LOGF(LogMassEngine, Error, "Unhandled EMassLightType %d on entity %d; the entity stops being a light until its light type is one MassEngine presents"
+			, static_cast<int32>(LightType), EntityHandle.Index);
+		RejectedLightType = LightType;
+		bShouldCreateRenderState = false;
+	}
+}
+
+EMassRenderStateCreateResult FMassLightRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
+{
+	if (SceneProxy || !bShouldCreateRenderState || !Builder)
+	{
+		return EMassRenderStateCreateResult::Done;
 	}
 
-	// Mirrors what ULightComponent::UpdateColorAndBrightness pushes, and nothing else, so the desc stays in step with the live proxy.
-	const UTextureLightProfile* IESTexture = AssetsFragment ? AssetsFragment->IESTexture.Get() : nullptr;
-	OutUpdate.SceneProxy = RenderStateFragment.SceneProxy;
-	OutUpdate.ColoredBrightness = UE::MassEngine::Light::ComputeLightBrightness(LightFragment, RadianceFragment, IESTexture);
-	OutUpdate.IndirectLightingScale = RadianceFragment.IndirectLightingScale;
-	OutUpdate.VolumetricScatteringIntensity = FMath::Max(RadianceFragment.VolumetricScatteringIntensity, 0.0f);
+	// Without a scene the pass still runs, so the light leaves the query tagged and is not re-examined every frame.
+	FMassAddLightContext* LightContext = Context.GetLightContext();
+	if (!LightContext)
+	{
+		return EMassRenderStateCreateResult::Done;
+	}
 
-	Desc.Color = OutUpdate.ColoredBrightness;
-	Desc.IndirectLightingScale = OutUpdate.IndirectLightingScale;
-	Desc.VolumetricScatteringIntensity = OutUpdate.VolumetricScatteringIntensity;
-	return true;
+	// FLightSceneProxy's constructor asserts on both of these, and neither can come from the fragments.
+	FLocalLightSceneProxyDesc& Desc = Builder->GetLocalLightSceneProxyDesc();
+	Desc.SceneInterface = LightContext->GetScene();
+	Desc.LightComponentId = LightComponentId;
+
+	// The scene stamps this transform onto the proxy inside BatchAddLights, and removal later keys on the proxy alone.
+	SceneProxy = Builder->CreateSceneProxy();
+	LightContext->Add(FLightSceneDesc{ .Transform = GetTransform(), .SceneProxy = SceneProxy });
+	return EMassRenderStateCreateResult::Done;
 }
 
-//----------------------------------------------------------------------//
-// TMassLocalLightRenderStateHelper
-//----------------------------------------------------------------------//
-template <typename TComponent, typename TDesc, typename TProxy, ELightComponentType InLightType>
-TMassLocalLightRenderStateHelper<TComponent, TDesc, TProxy, InLightType>::TMassLocalLightRenderStateHelper()
+EMassRenderStateApplyResult FMassLightRenderStateHelper::ApplyChanges(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
 {
-	// The class default object has no owner, world or scene, and every BuildSceneProxyDesc overload guards those lookups.
-	Desc = TComponent::BuildSceneProxyDesc(*GetDefault<TComponent>());
-	checkf(static_cast<ELightComponentType>(Desc.LightType) == InLightType, TEXT("The component class must build the light type this helper drives"));
+	const bool bInvalidated = EnumHasAnyFlags(Changes, EMassRenderStateChange::LightRenderStateInvalidated);
+	const bool bRadianceChanged = EnumHasAnyFlags(Changes, EMassRenderStateChange::LightDynamicProperty);
 
-	// Identity and scene belong to the entity, not to the default object the values were read from.
-	Desc.LightComponent = nullptr;
-	Desc.LightComponentId = FLightComponentId();
-	Desc.SceneInterface = nullptr;
-#if ACTOR_HAS_LABELS
-	Desc.OwnerNameOrLabel.Reset();
-#endif
-	Desc.ComponentName = NAME_None;
-	Desc.LevelName = NAME_None;
-	Desc.bSelected = false;
+	if (bInvalidated || bRadianceChanged)
+	{
+		// A component-only removal strips the authored fragments at once and this render state through a deferred command,
+		// so a signal raised before the removal can land in between.
+		if (!GetEntityManager().GetFragmentDataPtr<FMassLightFragment>(EntityHandle))
+		{
+			return EMassRenderStateApplyResult::Applied;
+		}
+		const FAuthoredFragments Authored = ReadAuthoredFragments();
+
+		// The builder is fixed per light type.
+		// A pure transform change never reads the cold fragment: the two refreshing branches check it first.
+		if (!HasBuilderForLightType(Authored.Light.LightType))
+		{
+			ResetBuilderForLightType(Authored.Light.LightType);
+			RefreshDesc(Authored);
+			return EMassRenderStateApplyResult::RebuildProxy;
+		}
+
+		// The type is still the rejected one: no desc to refresh and no proxy to rebuild until it changes.
+		if (!Builder)
+		{
+			return EMassRenderStateApplyResult::Applied;
+		}
+
+		if (bInvalidated)
+		{
+			RefreshDesc(Authored);
+			return EMassRenderStateApplyResult::RebuildProxy;
+		}
+
+		// A radiance change updates the live proxy in place when the builder can,
+		// so a flickering light keeps its shadow history like a ULightComponent does.
+		// Otherwise it rebuilds like an invalidation.
+		FLightSceneColorDesc ColorUpdate;
+		if (Builder->TryBuildRadianceUpdate(SceneProxy, bShouldCreateRenderState, Authored.Light, Authored.Radiance, Authored.Influence, Authored.Assets, ColorUpdate))
+		{
+			Context.AddLightColorUpdate(MoveTemp(ColorUpdate));
+		}
+		else
+		{
+			// With neither a proxy to drop nor one to create, the refreshed desc is all the change amounts to.
+			const bool bCreates = RefreshDesc(Authored);
+			if (SceneProxy || bCreates)
+			{
+				return EMassRenderStateApplyResult::RebuildProxy;
+			}
+		}
+	}
+
+	// The desc holds no transform, so a move touches nothing but the live proxy.
+	if (SceneProxy && EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform))
+	{
+		Context.AddLightTransformUpdate(FLightSceneDesc{ .Transform = GetTransform(), .SceneProxy = SceneProxy });
+	}
+
+	return EMassRenderStateApplyResult::Applied;
 }
 
-template <typename TComponent, typename TDesc, typename TProxy, ELightComponentType InLightType>
-FLightSceneProxy* TMassLocalLightRenderStateHelper<TComponent, TDesc, TProxy, InLightType>::CreateSceneProxy()
+void FMassLightRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
 {
-	checkf(Desc.SceneInterface && Desc.LightComponentId.IsValid(), TEXT("The create pass sets the scene and the light id before constructing a proxy"));
-	return new TProxy(Desc);
+	if (!SceneProxy)
+	{
+		return;
+	}
+
+	FSceneInterface* Scene = Context ? NotNullGet(Context->GetScene()) : GetScene();
+	checkf(Scene, TEXT("A light cannot hold a proxy in a world without a scene"));
+	FMassDestroyRenderStateContext::DestroyProxy(Context, SceneProxy, Scene);
+	SceneProxy = nullptr;
 }
 
-template <typename TComponent, typename TDesc, typename TProxy, ELightComponentType InLightType>
-void TMassLocalLightRenderStateHelper<TComponent, TDesc, TProxy, InLightType>::RefreshDesc(const FMassLightFragment& LightFragment
-	, const FMassLightRadianceFragment& RadianceFragment, const FMassLightInfluenceFragment& InfluenceFragment, const FMassLightAssetsFragment* AssetsFragment)
+TNotNull<const UScriptStruct*> FMassLightRenderStateHelper::GetSceneProxyCreatedTagType() const
 {
-	UE::MassEngine::Light::ApplyLightFragments(LightFragment, RadianceFragment, InfluenceFragment, AssetsFragment, Desc);
+	return FMassLightSceneProxyCreatedTag::StaticStruct();
 }
 
-template struct TMassLocalLightRenderStateHelper<UPointLightComponent, FPointLightSceneProxyDesc, FPointLightSceneProxy, LightType_Point>;
-template struct TMassLocalLightRenderStateHelper<USpotLightComponent, FSpotLightSceneProxyDesc, FSpotLightSceneProxy, LightType_Spot>;
-template struct TMassLocalLightRenderStateHelper<URectLightComponent, FRectLightSceneProxyDesc, FRectLightSceneProxy, LightType_Rect>;
+void FMassLightRenderStateHelper::InvalidateRenderState(FMassDestroyRenderStateContext* Context)
+{
+	DestroyRenderState(Context);
+	// Cleared even without a proxy: a light that could not be added when it was last tagged
+	// gets another look at the next create pass.
+	RemoveSceneProxyCreatedTag();
+}

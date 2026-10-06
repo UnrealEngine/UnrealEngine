@@ -13,8 +13,7 @@
 #include "GameFramework/Actor.h"
 #include "Light/MassEngineLightFragments.h"
 #include "Light/MassEngineLightUtils.h"
-#include "Light/MassLightRenderStateFragment.h"
-#include "Light/MassLightRenderStateHelper.h"
+#include "Light/MassLocalLightProxyBuilder.h"
 #include "LightSceneDesc.h"
 #include "Materials/Material.h"
 #include "PointLightSceneProxyDesc.h"
@@ -231,17 +230,18 @@ void FillCommonFragments(
 	OutAssets.SourceTexture = Authoring.SourceTexture;
 }
 
-// Builds the desc the way the processors do: a helper seeded from the class default object, refreshed from the fragments.
-template <typename THelper>
-const FLocalLightSceneProxyDesc& BuildDescFromFragments(THelper& Helper, const FLightAuthoring& Authoring, const EMassLightType LightType)
+// Builds the desc the way the light kind does:
+// a builder seeded from the class default object, refreshed from the fragments.
+template <typename TBuilder>
+const FLocalLightSceneProxyDesc& BuildDescFromFragments(TBuilder& Builder, const FLightAuthoring& Authoring, const EMassLightType LightType)
 {
 	FMassLightFragment LightFragment;
 	FMassLightRadianceFragment RadianceFragment;
 	FMassLightInfluenceFragment InfluenceFragment;
 	FMassLightAssetsFragment AssetsFragment;
 	FillCommonFragments(Authoring, LightType, LightFragment, RadianceFragment, InfluenceFragment, AssetsFragment);
-	[[maybe_unused]] const bool bRenders = Helper.RefreshFromFragments(LightFragment, RadianceFragment, InfluenceFragment, &AssetsFragment);
-	return Helper.GetLocalLightSceneProxyDesc();
+	[[maybe_unused]] const bool bRenders = Builder.RefreshFromFragments(LightFragment, RadianceFragment, InfluenceFragment, &AssetsFragment);
+	return Builder.GetLocalLightSceneProxyDesc();
 }
 
 #define UE_MASS_LIGHT_TEST_FIELD(Field) Test.TestEqual(What + TEXT(" " #Field), FromFragments.Field, FromComponent.Field)
@@ -407,8 +407,8 @@ bool FMassEngineLightPointDescParityTest::RunTest(const FString& Parameters)
 		Component->SetSourceLength(Authoring.SourceLength);
 		const FPointLightSceneProxyDesc FromComponent = UPointLightComponent::BuildSceneProxyDesc(*Component);
 
-		FMassPointLightRenderStateHelper Helper;
-		const FLocalLightSceneProxyDesc& FromFragments = BuildDescFromFragments(Helper, Authoring, EMassLightType::Point);
+		FMassPointLightProxyBuilder Builder;
+		const FLocalLightSceneProxyDesc& FromFragments = BuildDescFromFragments(Builder, Authoring, EMassLightType::Point);
 		TestPointDescParity(*this, FString::Printf(TEXT("Point [%s]"), *Case.Key), static_cast<const FPointLightSceneProxyDesc&>(FromFragments), FromComponent);
 	}
 
@@ -440,8 +440,8 @@ bool FMassEngineLightSpotDescParityTest::RunTest(const FString& Parameters)
 		Component->SetOuterConeAngle(Authoring.OuterConeAngle);
 		const FSpotLightSceneProxyDesc FromComponent = USpotLightComponent::BuildSceneProxyDesc(*Component);
 
-		FMassSpotLightRenderStateHelper Helper;
-		const FLocalLightSceneProxyDesc& FromFragments = BuildDescFromFragments(Helper, Authoring, EMassLightType::Spot);
+		FMassSpotLightProxyBuilder Builder;
+		const FLocalLightSceneProxyDesc& FromFragments = BuildDescFromFragments(Builder, Authoring, EMassLightType::Spot);
 		TestSpotDescParity(*this, FString::Printf(TEXT("Spot [%s]"), *UEnum::GetValueAsString(Units)), static_cast<const FSpotLightSceneProxyDesc&>(FromFragments)
 			, FromComponent);
 	}
@@ -470,8 +470,8 @@ bool FMassEngineLightRectDescParityTest::RunTest(const FString& Parameters)
 		Component->SetSourceTexture(Authoring.SourceTexture);
 		const FRectLightSceneProxyDesc FromComponent = URectLightComponent::BuildSceneProxyDesc(*Component);
 
-		FMassRectLightRenderStateHelper Helper;
-		const FLocalLightSceneProxyDesc& FromFragments = BuildDescFromFragments(Helper, Authoring, EMassLightType::Rect);
+		FMassRectLightProxyBuilder Builder;
+		const FLocalLightSceneProxyDesc& FromFragments = BuildDescFromFragments(Builder, Authoring, EMassLightType::Rect);
 		TestRectDescParity(*this, FString::Printf(TEXT("Rect [%s]"), *UEnum::GetValueAsString(Units)), static_cast<const FRectLightSceneProxyDesc&>(FromFragments)
 			, FromComponent);
 	}
@@ -494,19 +494,19 @@ bool FMassEngineLightRadianceUpdateTest::RunTest(const FString& Parameters)
 	FMassLightAssetsFragment AssetsFragment;
 	FillCommonFragments(Authoring, EMassLightType::Point, LightFragment, RadianceFragment, InfluenceFragment, AssetsFragment);
 
-	FMassPointLightRenderStateHelper Helper;
-	FMassLightRenderStateFragment RenderStateFragment;
-	RenderStateFragment.bShouldCreateRenderState = Helper.RefreshFromFragments(LightFragment, RadianceFragment, InfluenceFragment, nullptr);
-	TestTrue(TEXT("The authored light renders"), RenderStateFragment.bShouldCreateRenderState);
+	FMassPointLightProxyBuilder Builder;
+	FLightSceneProxy* SceneProxy = nullptr;
+	const bool bCreateGate = Builder.RefreshFromFragments(LightFragment, RadianceFragment, InfluenceFragment, nullptr);
+	TestTrue(TEXT("The authored light renders"), bCreateGate);
 
 	FLightSceneColorDesc Update;
 	TestFalse(TEXT("No live proxy: the change rebuilds")
-		, Helper.TryBuildRadianceUpdate(RenderStateFragment, LightFragment, RadianceFragment, InfluenceFragment, nullptr, Update));
+		, Builder.TryBuildRadianceUpdate(SceneProxy, bCreateGate, LightFragment, RadianceFragment, InfluenceFragment, nullptr, Update));
 
 	// The update never dereferences the proxy, it only routes the change to it, so any non-null address stands in for one without a scene.
 	uint8 ProxyStandIn = 0;
-	RenderStateFragment.SceneProxy = reinterpret_cast<FLightSceneProxy*>(&ProxyStandIn);
-	const FLocalLightSceneProxyDesc& Desc = Helper.GetLocalLightSceneProxyDesc();
+	SceneProxy = reinterpret_cast<FLightSceneProxy*>(&ProxyStandIn);
+	const FLocalLightSceneProxyDesc& Desc = Builder.GetLocalLightSceneProxyDesc();
 	const FLinearColor ColorBefore = Desc.Color;
 	const float AttenuationRadiusBefore = Desc.AttenuationRadius;
 
@@ -514,8 +514,8 @@ bool FMassEngineLightRadianceUpdateTest::RunTest(const FString& Parameters)
 	RadianceFragment.IndirectLightingScale = 0.1f;
 	InfluenceFragment.AttenuationRadius *= 2.0f;
 	TestTrue(TEXT("Intensity change applies in place")
-		, Helper.TryBuildRadianceUpdate(RenderStateFragment, LightFragment, RadianceFragment, InfluenceFragment, nullptr, Update));
-	TestEqual(TEXT("The update targets the live proxy"), Update.SceneProxy, RenderStateFragment.SceneProxy);
+		, Builder.TryBuildRadianceUpdate(SceneProxy, bCreateGate, LightFragment, RadianceFragment, InfluenceFragment, nullptr, Update));
+	TestEqual(TEXT("The update targets the live proxy"), Update.SceneProxy, SceneProxy);
 	TestEqual(TEXT("The update carries the new colour"), Update.ColoredBrightness, UE::MassEngine::Light::ComputeLightBrightness(LightFragment, RadianceFragment, nullptr));
 	TestEqual(TEXT("The update carries the new indirect scale"), Update.IndirectLightingScale, 0.1f);
 	TestEqual(TEXT("The desc follows the colour"), Desc.Color, Update.ColoredBrightness);
@@ -524,14 +524,15 @@ bool FMassEngineLightRadianceUpdateTest::RunTest(const FString& Parameters)
 
 	FMassLightRadianceFragment ScaleChange = RadianceFragment;
 	ScaleChange.SpecularScale *= 0.5f;
-	TestFalse(TEXT("A specular scale change rebuilds"), Helper.TryBuildRadianceUpdate(RenderStateFragment, LightFragment, ScaleChange, InfluenceFragment, nullptr, Update));
+	TestFalse(TEXT("A specular scale change rebuilds")
+		, Builder.TryBuildRadianceUpdate(SceneProxy, bCreateGate, LightFragment, ScaleChange, InfluenceFragment, nullptr, Update));
 
 	FMassLightRadianceFragment Dark = RadianceFragment;
 	Dark.Intensity = 0.0f;
 	TestFalse(TEXT("Dimming to zero flips the create gate and rebuilds")
-		, Helper.TryBuildRadianceUpdate(RenderStateFragment, LightFragment, Dark, InfluenceFragment, nullptr, Update));
+		, Builder.TryBuildRadianceUpdate(SceneProxy, bCreateGate, LightFragment, Dark, InfluenceFragment, nullptr, Update));
 
-	RenderStateFragment.SceneProxy = nullptr;
+	SceneProxy = nullptr;
 	return true;
 }
 
@@ -551,32 +552,33 @@ bool FMassEngineLightCreateGateTest::RunTest(const FString& Parameters)
 	FMassLightInfluenceFragment InfluenceFragment;
 	FMassLightAssetsFragment AssetsFragment;
 	FillCommonFragments(Authoring, EMassLightType::Point, LightFragment, RadianceFragment, InfluenceFragment, AssetsFragment);
-	TestTrue(TEXT("The authored light renders"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(LightFragment, RadianceFragment, InfluenceFragment));
+	TestTrue(TEXT("The authored light renders"), FMassLocalLightProxyBuilder::ComputeShouldCreateRenderState(LightFragment, RadianceFragment, InfluenceFragment));
 
 	FMassLightRadianceFragment Dark = RadianceFragment;
 	Dark.Intensity = 0.0f;
-	TestFalse(TEXT("Zero intensity is culled"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(LightFragment, Dark, InfluenceFragment));
+	TestFalse(TEXT("Zero intensity is culled"), FMassLocalLightProxyBuilder::ComputeShouldCreateRenderState(LightFragment, Dark, InfluenceFragment));
 	Dark.Intensity = -1.0f;
-	TestFalse(TEXT("Negative intensity is culled"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(LightFragment, Dark, InfluenceFragment));
+	TestFalse(TEXT("Negative intensity is culled"), FMassLocalLightProxyBuilder::ComputeShouldCreateRenderState(LightFragment, Dark, InfluenceFragment));
 
 	FMassLightRadianceFragment DarkEV = Dark;
 	DarkEV.Intensity = 0.0f;
 	DarkEV.IntensityUnits = ELightUnits::EV;
-	TestTrue(TEXT("Zero is a valid EV stop"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(LightFragment, DarkEV, InfluenceFragment));
+	TestTrue(TEXT("Zero is a valid EV stop"), FMassLocalLightProxyBuilder::ComputeShouldCreateRenderState(LightFragment, DarkEV, InfluenceFragment));
 
 	FMassLightFragment IESOverride = LightFragment;
 	IESOverride.bUseIESBrightness = true;
 	Dark.Intensity = 0.0f;
 	TestFalse(TEXT("An IES brightness override does not stand in for intensity, matching the component gate")
-		, FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(IESOverride, Dark, InfluenceFragment));
+		, FMassLocalLightProxyBuilder::ComputeShouldCreateRenderState(IESOverride, Dark, InfluenceFragment));
 
 	FMassLightFragment Detached = LightFragment;
 	Detached.bAffectsWorld = false;
-	TestFalse(TEXT("A light that does not affect the world is culled"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(Detached, RadianceFragment, InfluenceFragment));
+	TestFalse(TEXT("A light that does not affect the world is culled")
+		, FMassLocalLightProxyBuilder::ComputeShouldCreateRenderState(Detached, RadianceFragment, InfluenceFragment));
 
 	FMassLightInfluenceFragment NoReach = InfluenceFragment;
 	NoReach.AttenuationRadius = 0.0f;
-	TestFalse(TEXT("A light with no reach is culled"), FMassLocalLightRenderStateHelper::ComputeShouldCreateRenderState(LightFragment, RadianceFragment, NoReach));
+	TestFalse(TEXT("A light with no reach is culled"), FMassLocalLightProxyBuilder::ComputeShouldCreateRenderState(LightFragment, RadianceFragment, NoReach));
 
 	return true;
 }

@@ -17,6 +17,7 @@
 #include "Mesh/MassISMRenderStateHelper.h"
 #include "Mesh/MassRenderStateHelper.h"
 #include "Mesh/MassStaticMeshRenderStateHelper.h"
+#include "Mesh/MassStaticMeshRenderStateBinding.h"
 #include "Misc/HashBuilder.h"
 #include "Misc/Optional.h"
 #include "StaticMeshComponentHelper.h"
@@ -136,9 +137,23 @@ namespace UE::MassEngine::Mesh
 //----------------------------------------------------------------------//
 // UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor
 //----------------------------------------------------------------------//
+UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+	, EntityQuery(*this)
+{
+	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::SetupRenderState;
+}
+
 void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	Super::ConfigureQueries(EntityManager);
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	UE::MassEngine::RenderState::ConfigureStaticMeshAuthoredRequirements(EntityQuery);
+	// An instance never carries its own primitive render state.
+	// That lives on the group entity this pass creates.
+	EntityQuery.AddRequirement<FMassRenderPrimitiveFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
+	EntityQuery.AddRequirement<FMassPrimitiveRenderStateFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
 	EntityQuery.AddRequirement<FMassTypeElementFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FMassRenderISMCandidateTag>(EMassFragmentPresence::All);
 	EntityQuery.AddConstSharedRequirement<FMassRenderISMLinkFragment>(EMassFragmentPresence::None);
@@ -147,7 +162,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::ConfigureQuerie
 
 	ISMEntityComposition.Add<FTransformFragment>();
 	ISMEntityComposition.Add<FMassVisualizationMeshFragment>();
-	ISMEntityComposition.Add<FMassRenderStateFragment>();
+	ISMEntityComposition.Add<FMassPrimitiveRenderStateFragment>();
 	ISMEntityComposition.Add<FMassRenderPrimitiveFragment>();
 	ISMEntityComposition.Add<FMassRenderISMFragment>();
 	ISMEntityArchetype = EntityManager->CreateArchetype(ISMEntityComposition, FMassArchetypeCreationParams{"RenderISM"});
@@ -160,12 +175,12 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::ConfigureQuerie
 
 #if WITH_EDITOR
 	ISMEntityCompositionWithEditorMesh = ISMEntityComposition;
-	ISMEntityCompositionWithEditorMesh.Add<FMassEditorVisualizationMeshFragment>();
+	ISMEntityCompositionWithEditorMesh.Add<FMassEditorVisualizationFragment>();
 	ISMEntityArchetypeWithEditorMesh = EntityManager->CreateArchetype(ISMEntityCompositionWithEditorMesh, FMassArchetypeCreationParams{"RenderISMwEditorMesh"});
 	ProcessorEntityCreationRequirements.AddCreatedArchetype(ISMEntityCompositionWithEditorMesh);
 
 	ISMEntityCompositionWithMaterialOverridesAndEditorMesh = ISMEntityCompositionWithMaterialOverrides;
-	ISMEntityCompositionWithMaterialOverridesAndEditorMesh.Add<FMassEditorVisualizationMeshFragment>();
+	ISMEntityCompositionWithMaterialOverridesAndEditorMesh.Add<FMassEditorVisualizationFragment>();
 	ISMEntityArchetypeWithMaterialOverridesAndEditorMesh = EntityManager->CreateArchetype(ISMEntityCompositionWithMaterialOverridesAndEditorMesh, FMassArchetypeCreationParams{"RenderISMwMaterialOverridesAndEditorMesh"});
 	ProcessorEntityCreationRequirements.AddCreatedArchetype(ISMEntityCompositionWithMaterialOverridesAndEditorMesh);
 #endif // WITH_EDITOR
@@ -187,7 +202,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 	struct FISMEntityBatch
 	{
 		const FMassOverrideMaterialsFragment* OverrideMaterialsFragment = nullptr;
-		const FMassEditorVisualizationMeshFragment* EditorMeshFragment = nullptr;
+		const FMassEditorVisualizationFragment* EditorMeshFragment = nullptr;
 		TArray<FISMEntityInfo> EntitiesInfo;
 		TArray<FMassEntityHandle> CreatedEntities;
 	};
@@ -203,7 +218,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 		const FMassStaticMeshFragment& StaticMeshFragment,
 		const FMassVisualizationMeshFragment& MeshFragment,
 		const FMassOverrideMaterialsFragment* OverrideMaterialsFragment,
-		const FMassEditorVisualizationMeshFragment* EditorMeshFragment,
+		const FMassEditorVisualizationFragment* EditorMeshFragment,
 		const FMassISMGroupingFragment* ISMGrouping,
 		bool bMirrored,
 		bool bCreateIfNotFound,
@@ -270,9 +285,9 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 			const FMassVisualizationMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassVisualizationMeshFragment>();
 			const FMassOverrideMaterialsFragment* OverrideMaterialsFragment = Context.GetConstSharedFragmentPtr<FMassOverrideMaterialsFragment>();
 #if WITH_EDITOR
-			const FMassEditorVisualizationMeshFragment* EditorMeshFragment = Context.GetConstSharedFragmentPtr<FMassEditorVisualizationMeshFragment>();
+			const FMassEditorVisualizationFragment* EditorMeshFragment = Context.GetConstSharedFragmentPtr<FMassEditorVisualizationFragment>();
 #else
-			const FMassEditorVisualizationMeshFragment* EditorMeshFragment = nullptr;
+			const FMassEditorVisualizationFragment* EditorMeshFragment = nullptr;
 #endif // WITH_EDITOR
 
 			// DoMeshMaterialsSupportISMRendering rejects materials that would draw the default material through this path.
@@ -362,9 +377,9 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const TConstArrayView<FMassTypeElementFragment> TypeElementFragments = Context.GetFragmentView<FMassTypeElementFragment>();
 #if WITH_EDITOR
-			const FMassEditorVisualizationMeshFragment* EditorMeshFragment = Context.GetConstSharedFragmentPtr<FMassEditorVisualizationMeshFragment>();
+			const FMassEditorVisualizationFragment* EditorMeshFragment = Context.GetConstSharedFragmentPtr<FMassEditorVisualizationFragment>();
 #else
-			const FMassEditorVisualizationMeshFragment* EditorMeshFragment = nullptr;
+			const FMassEditorVisualizationFragment* EditorMeshFragment = nullptr;
 #endif // WITH_EDITOR
 
 			// The first pass's deferred tag removals only flush after this processor finishes, so its opted-out
@@ -442,7 +457,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 			FTransformFragment& TransformFragment = ISMEntityView.GetFragmentData<FTransformFragment>();
 			FMassRenderPrimitiveFragment& RenderPrimitiveFragment = ISMEntityView.GetFragmentData<FMassRenderPrimitiveFragment>();
 			FMassRenderISMFragment& ISMDescFragment = ISMEntityView.GetFragmentData<FMassRenderISMFragment>();
-			FMassRenderStateFragment& RenderStateFragment = ISMEntityView.GetFragmentData<FMassRenderStateFragment>();
+			FMassPrimitiveRenderStateFragment& RenderStateFragment = ISMEntityView.GetFragmentData<FMassPrimitiveRenderStateFragment>();
 
 
 			checkf(ISMDescFragment.InstancedStaticMeshSceneProxyDesc, TEXT("Expecting a valid proxy desc"));
@@ -504,7 +519,7 @@ void UMassDirtyRenderISMInstanceProcessor::ConfigureQueries(const TSharedRef<FMa
 	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FMassRenderISMLinkFragment>();
 	EntityQuery.AddLinkedEntityRequirement<FMassRenderISMFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.AddLinkedEntityRequirement<FMassRenderStateFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddLinkedEntityRequirement<FMassPrimitiveRenderStateFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
 	// Declared for the bounds rebuild in the drain below. FMassEntityView bypasses requirement checking, so nothing would assert,
 	// but the write only stays safe while these processors are kept off each other's threads.
 	EntityQuery.AddLinkedEntityRequirement<FTransformFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadOnly);
@@ -539,7 +554,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 			const FMassRenderISMLinkFragment LinkedISMEntityFragment = Context.GetConstSharedFragment<FMassRenderISMLinkFragment>();
 			FMassRenderISMFragment* ISMDescFragment = Context.GetLinkedEntityFragmentPtr<FMassRenderISMFragment>();
 			checkf(ISMDescFragment, TEXT("Expecting a ISM desc fragment"));
-			FMassRenderStateFragment* RenderStateFragment = Context.GetLinkedEntityFragmentPtr<FMassRenderStateFragment>();
+			FMassPrimitiveRenderStateFragment* RenderStateFragment = Context.GetLinkedEntityFragmentPtr<FMassPrimitiveRenderStateFragment>();
 			checkf(RenderStateFragment, TEXT("Expecting a render state fragment"));
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 
@@ -638,7 +653,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 		if (GroupView.GetFragmentData<FMassRenderISMFragment>().NumLiveInstances > 0)
 		{
 			UE::MassEngine::Mesh::RefreshGroupBounds(GroupView);
-			GroupView.GetFragmentData<FMassRenderStateFragment>().GetRenderStateHelper<FMassISMRenderStateHelper>().UpdateInstances();
+			GroupView.GetFragmentData<FMassPrimitiveRenderStateFragment>().GetRenderStateHelper<FMassISMRenderStateHelper>().UpdateInstances();
 		}
 	}
 }
@@ -647,23 +662,29 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 // UMassISMDestroyRenderStateProcessor
 //----------------------------------------------------------------------//
 UMassISMDestroyRenderStateProcessor::UMassISMDestroyRenderStateProcessor()
+	: EntityQuery(*this)
 {
-	// The base class ctor already registered the transform/mesh/visualization types because its ConfigureQueries cannot express the real requirements (see the @Todo there),
-	// so this observer also fires for non-ISM entities and relies on the INDEX_NONE skip in Execute to stay correct.
+	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// The authored static mesh types fire this observer for non-ISM entities too.
+	// The query below keeps it to instances.
+	// The INDEX_NONE skip in Execute covers an instance already tombstoned by an earlier removal in the same batch.
+	ObservedTypes.Add(FTransformFragment::StaticStruct());
+	ObservedTypes.Add(FMassStaticMeshFragment::StaticStruct());
+	ObservedTypes.Add(FMassVisualizationMeshFragment::StaticStruct());
 	ObservedTypes.Add(FMassRenderISMInstanceFragment::StaticStruct());
 	ObservedTypes.Add(FMassRenderISMLinkFragment::StaticStruct());
 	ObservedTypes.Add(FMassRenderISMCandidateTag::StaticStruct());
+	ObservedOperations = EMassObservedOperationFlags::Remove;
 }
 
 void UMassISMDestroyRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	Super::ConfigureQueries(EntityManager);
-
 	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FMassRenderISMLinkFragment>();
 	EntityQuery.AddLinkedEntityRequirement<FMassRenderISMFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
 	// ReadWrite: Execute mutates the group's render state through the fragment's helper (DestroyRenderState), matching UMassDestroyRenderStateProcessor's declaration.
-	EntityQuery.AddLinkedEntityRequirement<FMassRenderStateFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddLinkedEntityRequirement<FMassPrimitiveRenderStateFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
 }
 
 void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
@@ -703,7 +724,8 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 
 			FMassRenderISMFragment* ISMDescFragment = Context.GetIndirectFragmentPtr<FMassRenderISMFragment>(LinkedISMEntityFragment.LinkedEntityHandle);
 			checkf(ISMDescFragment, TEXT("Expecting a ISM desc fragment"));
-			FMassRenderStateFragment* RenderStateFragment = Context.GetIndirectFragmentPtr<FMassRenderStateFragment>(LinkedISMEntityFragment.LinkedEntityHandle);
+			FMassPrimitiveRenderStateFragment* RenderStateFragment =
+				Context.GetIndirectFragmentPtr<FMassPrimitiveRenderStateFragment>(LinkedISMEntityFragment.LinkedEntityHandle);
 			checkf(RenderStateFragment, TEXT("Expecting a render state fragment"));
 
 			bool bAnyInstanceTombstoned = false;
@@ -712,8 +734,7 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 			{
 				const int32 InstanceIndex = ISMInfoFragments[*EntityIt].InstanceIndex;
 
-				// @Todo: Temps fix for a bug in Mass that prevents us from adding right requirements which would prevent multiple observer call
-				// Check description of the problem here: UMassBaseStaticMeshDestroyRenderStateProcessor::ConfigureQueries
+				// An instance already tombstoned by an earlier removal in the same batch.
 				if (InstanceIndex == INDEX_NONE)
 				{
 					continue;

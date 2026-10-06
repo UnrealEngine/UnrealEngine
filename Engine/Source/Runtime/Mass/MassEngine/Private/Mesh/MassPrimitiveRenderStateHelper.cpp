@@ -7,7 +7,11 @@
 #include "Engine/World.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
+#include "MassCreateRenderStateContext.h"
 #include "MassDestroyRenderStateContext.h"
+#include "MassEngineTypes.h"
+#include "MassSignalSubsystem.h"
+#include "MassUpdateRenderStateContext.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "PrimitiveComponentHelper.h"
@@ -102,13 +106,19 @@ void FMassPrimitiveRenderStateHelper::UpdateVisibility()
 	SceneProxyDesc.bIsVisible = RenderPrimitiveFragment.bIsVisible;
 #if WITH_EDITOR
 	// Editor views (Simulate) consult DrawInEditor: it must reflect game visibility (or a hidden proxy stays visible in Simulate-in-editor)
-	// AND the editor fragment's hidden-in-editor state.
+	// AND the publisher's hidden-in-editor state.
 	// Re-derive both terms every update - accumulating onto the previous value would latch false permanently once the entity is game-hidden.
-	const FMassEditorVisualizationMeshFragment* EditorMeshFragment = GetEntityManager().GetConstSharedFragmentDataPtr<FMassEditorVisualizationMeshFragment>(EntityHandle);
-	const bool bHiddenInEditor = EditorMeshFragment && EditorMeshFragment->bHiddenInEditor;
-	SceneProxyDesc.bIsVisibleEditor = !bHiddenInEditor && SceneProxyDesc.bIsVisible;
+	SceneProxyDesc.bIsVisibleEditor = !IsHiddenInEditor() && SceneProxyDesc.bIsVisible;
 #endif // WITH_EDITOR
 }
+
+#if WITH_EDITOR
+bool FMassPrimitiveRenderStateHelper::IsHiddenInEditor() const
+{
+	const FMassEditorVisualizationFragment* EditorMeshFragment = GetEntityManager().GetConstSharedFragmentDataPtr<FMassEditorVisualizationFragment>(EntityHandle);
+	return EditorMeshFragment && EditorMeshFragment->bHiddenInEditor;
+}
+#endif // WITH_EDITOR
 
 void FMassPrimitiveRenderStateHelper::UpdateTransform()
 {
@@ -302,12 +312,108 @@ void FMassPrimitiveRenderStateHelper::NotifyRenderStateChanged()
 
 bool FMassPrimitiveRenderStateHelper::IsRenderStateDirty() const
 {
-	return Super::IsRenderStateDirty();
+	return bRenderStateDirty;
 }
 
 bool FMassPrimitiveRenderStateHelper::IsRenderStateCreated() const
 {
-	return Super::IsRenderStateCreated();
+	return ProxyState == EProxyCreationState::Created;
+}
+
+bool FMassPrimitiveRenderStateHelper::IsRenderStateDelayed() const
+{
+	return ProxyState == EProxyCreationState::Delayed;
+}
+
+EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
+{
+	// Delayed entities are never tagged,
+	// so the create query keeps matching them until the completion task resets the state to None.
+	// DestroyRenderState below guards a force-completion path that could advance the job set without resetting the state.
+	// CreateRenderState requires None on entry.
+	if (IsRenderStateDelayed())
+	{
+		if (IsPSOPrecaching())
+		{
+			return EMassRenderStateCreateResult::Pending;
+		}
+		DestroyRenderState(nullptr);
+	}
+
+	if (IsRenderStateCreated() || !ShouldCreateRenderState())
+	{
+		return EMassRenderStateCreateResult::Done;
+	}
+
+	// Must run before CreateRenderState, whose precache-strategy branch depends on this job set.
+	// Both calls are no-ops on a retry or once precached.
+	MarkPrecachePSOsRequired();
+	PrecachePSOs();
+	CreateRenderState(&Context.GetPrimitiveContext());
+
+	// A creation that ended Delayed, or produced no proxy at all,
+	// keeps the entity in the create query for another attempt.
+	return IsRenderStateCreated() ? EMassRenderStateCreateResult::Done : EMassRenderStateCreateResult::Pending;
+}
+
+EMassRenderStateApplyResult FMassPrimitiveRenderStateHelper::ApplyChanges(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
+{
+	RefreshFromFragments(Changes);
+
+	// The changes the live proxy takes in place.
+	// Whatever is left moved fields the proxy copied at construction.
+	EMassRenderStateChange Remaining = Changes;
+	if (EnumHasAnyFlags(Remaining, EMassRenderStateChange::Transform))
+	{
+		UpdateTransform();
+		EnumRemoveFlags(Remaining, EMassRenderStateChange::Transform);
+	}
+#if WITH_EDITOR
+	if (EnumHasAnyFlags(Remaining, EMassRenderStateChange::Selection))
+	{
+		UpdateSelection();
+		EnumRemoveFlags(Remaining, EMassRenderStateChange::Selection);
+	}
+	if (EnumHasAnyFlags(Remaining, EMassRenderStateChange::LevelEditingState))
+	{
+		UpdateLevelInstanceEditingState();
+		EnumRemoveFlags(Remaining, EMassRenderStateChange::LevelEditingState);
+	}
+#endif // WITH_EDITOR
+
+	if (Remaining == EMassRenderStateChange::None)
+	{
+		return EMassRenderStateApplyResult::Applied;
+	}
+
+	// A full rebuild changes mesh, materials, or visual flags feeding the PSO collect, so precaching must re-arm here.
+	InvalidatePSOPrecache();
+	return EMassRenderStateApplyResult::RebuildProxy;
+}
+
+void FMassPrimitiveRenderStateHelper::InvalidateRenderState(FMassDestroyRenderStateContext* Context)
+{
+	// Nothing without a live or pending proxy: this also runs from a PSO callback that may land after the entity died,
+	// and from inside the create pass, where a tag removal would cancel the tag the pass is adding.
+	if ((IsRenderStateCreated() || IsRenderStateDelayed()) && !bRenderStateDirty)
+	{
+		check(IsInGameThread());
+
+		// Destroying within the notifying frame guarantees no further dispatch through the stale material state.
+		// The rebuild lands on the next create pass,
+		// the same one-frame proxy gap the RenderStateDirty signal path always had.
+		DestroyRenderState(Context);
+		// Set after the destroy call, which resets the flag:
+		// dirty means "destroyed, rebuild pending" until the create path clears it.
+		bRenderStateDirty = true;
+
+		RemoveSceneProxyCreatedTag();
+
+		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(GetWorld()))
+		{
+			SignalSubsystem->SignalEntity(UE::Mass::Signals::RenderStateDirty, EntityHandle);
+		}
+	}
 }
 
 bool FMassPrimitiveRenderStateHelper::ShouldCreateRenderState() const
@@ -390,7 +496,12 @@ FPrimitiveSceneProxy* FMassPrimitiveRenderStateHelper::GetSceneProxy() const
 
 void FMassPrimitiveRenderStateHelper::MarkRenderStateDirty()
 {
-	Super::MarkRenderStateDirty();
+	InvalidateRenderState(nullptr);
+}
+
+TNotNull<const UScriptStruct*> FMassPrimitiveRenderStateHelper::GetSceneProxyCreatedTagType() const
+{
+	return FMassSceneProxyCreatedTag::StaticStruct();
 }
 
 void FMassPrimitiveRenderStateHelper::DestroyRenderState()

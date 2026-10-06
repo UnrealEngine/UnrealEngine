@@ -279,7 +279,8 @@ static_assert(sizeof(FMassLightAssetsFragment) == 3 * sizeof(TObjectPtr<UObject>
 
 /**
  * Marks a light entity whose create pass has run, whether or not it produced a proxy.
- * Distinct from the mesh path's FMassSceneProxyCreatedTag so an entity that is both a mesh and a light is gated by each path independently.
+ * Distinct from FMassSceneProxyCreatedTag so an entity that is both a mesh and a light is gated by each kind independently
+ * (see FMassRenderStateHelper::GetSceneProxyCreatedTagType).
  * A plain tag: the create pass relies on the archetype-level exclusion, which a sparse tag would not give it.
  */
 USTRUCT()
@@ -289,9 +290,12 @@ struct FMassLightSceneProxyCreatedTag : public FMassTag
 };
 
 /**
- * Terminal state of a light entity whose FMassLightFragment::LightType nothing can present.
- * UMassLightSetupRenderStateProcessor logs once and adds it, so the entity leaves the setup query instead of being retried and re-logged every frame.
+ * Terminal state of a light entity whose FMassLightFragment::LightType nothing can present at setup.
+ * UMassSetupRenderStateProcessor logs once and adds it,
+ * so the entity leaves the setup query instead of being retried and re-logged every frame.
  * Removing the tag after fixing the light type lets the setup pass retry.
+ * Light-specific on purpose: an unsupported light type must not keep the same entity's other kinds,
+ * the editor sprite for one, from being set up.
  */
 USTRUCT()
 struct FMassLightUnsupportedTag : public FMassTag

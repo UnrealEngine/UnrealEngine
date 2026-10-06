@@ -1,0 +1,195 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Sprite/MassSpriteRenderStateHelper.h"
+
+#if WITH_EDITOR
+
+#include "Components/BillboardComponent.h"
+#include "Engine/Texture2D.h"
+#include "Mass/EntityFragments.h"
+#include "Mass/EntityManager.h"
+#include "Mesh/MassEngineMeshUtils.h"
+#include "Sprite/MassEngineSpriteFragments.h"
+#include "Sprite/MassSpriteRenderStateFragment.h"
+
+// The fragment header cannot include the Engine/Internal desc header, so it carries its own copy of the default.
+static_assert(UE::MassEngine::Sprite::DefaultScreenSize == UE::Sprite::DefaultScreenSize, "FMassEditorSpriteFragment::ScreenSize must default like UBillboardComponent");
+
+namespace UE::MassEngine::Sprite::Private
+{
+	// The bounds and visibility of a sprite that has not been placed in the scene yet, from the fragments its setup reads.
+	static FMassRenderPrimitiveFragment BuildPrimitiveState(const FMassEditorSpriteFragment& SpriteFragment, const FTransform& Transform)
+	{
+		FMassRenderPrimitiveFragment PrimitiveState;
+		PrimitiveState.bIsVisible = true;
+		FMassSpriteRenderStateHelper::CalculateSpriteBounds(SpriteFragment, Transform, PrimitiveState.LocalBounds, PrimitiveState.WorldBounds);
+		return PrimitiveState;
+	}
+}
+
+//----------------------------------------------------------------------//
+// FMassSpriteRenderStateHelper
+//----------------------------------------------------------------------//
+FMassSpriteRenderStateHelper::FMassSpriteRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager
+	, const FMassEditorSpriteFragment& SpriteFragment, const FMassEditorSpriteVisualizationFragment* VisualizationFragment, const FTransform& Transform)
+	: FMassSpriteRenderStateHelper(InEntityHandle, InEntityManager, SpriteFragment, VisualizationFragment
+		, UE::MassEngine::Sprite::Private::BuildPrimitiveState(SpriteFragment, Transform))
+{
+}
+
+FMassSpriteRenderStateHelper::FMassSpriteRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager
+	, const FMassEditorSpriteFragment& SpriteFragment, const FMassEditorSpriteVisualizationFragment* VisualizationFragment, FMassRenderPrimitiveFragment&& InPrimitiveState)
+	: Super(InEntityHandle, InEntityManager, InPrimitiveState)
+	, PrimitiveState(MoveTemp(InPrimitiveState))
+{
+	InitializeSpriteSceneProxyDescFromFragments(SpriteFragment, VisualizationFragment, SpriteSceneProxyDesc);
+}
+
+void FMassSpriteRenderStateHelper::CalculateSpriteBounds(const FMassEditorSpriteFragment& SpriteFragment, const FTransform& Transform
+	, FBoxSphereBounds& OutLocalBounds, FBoxSphereBounds& OutWorldBounds)
+{
+	// Mirrors UBillboardComponent::CalcBounds, minus its transform scale: a billboard draws with absolute scale,
+	// so the entity's own scale must not grow the icon's bounds either.
+	const UTexture2D* Sprite = SpriteFragment.Sprite;
+	const double Extent = Sprite ? static_cast<double>(FMath::Max(Sprite->GetSizeX(), Sprite->GetSizeY())) : 1.0;
+
+	OutLocalBounds = FBoxSphereBounds(FVector::ZeroVector, FVector(Extent, Extent, Extent), FMath::Sqrt(3.0 * FMath::Square(Extent)));
+	OutWorldBounds = FBoxSphereBounds(Transform.GetLocation(), OutLocalBounds.BoxExtent, OutLocalBounds.SphereRadius);
+}
+
+void FMassSpriteRenderStateHelper::InitializeSpriteSceneProxyDescFromFragments(const FMassEditorSpriteFragment& SpriteFragment
+	, const FMassEditorSpriteVisualizationFragment* VisualizationFragment, FSpriteSceneProxyDesc& OutSpriteSceneProxyDesc)
+{
+	OutSpriteSceneProxyDesc.Sprite = SpriteFragment.Sprite;
+	OutSpriteSceneProxyDesc.SpriteCategory = SpriteFragment.SpriteCategory;
+	OutSpriteSceneProxyDesc.Color = SpriteFragment.Color;
+	OutSpriteSceneProxyDesc.ScreenSize = SpriteFragment.ScreenSize;
+	OutSpriteSceneProxyDesc.SpriteScale = SpriteFragment.SpriteScale;
+	OutSpriteSceneProxyDesc.bIsScreenSizeScaled = SpriteFragment.bIsScreenSizeScaled;
+
+	// The entity transform only positions the icon.
+	// A billboard component uses absolute scale and this keeps that property.
+	OutSpriteSceneProxyDesc.TransformScale = 1.0f;
+	// A change of the global editor scale reaches a live icon on its next rebuild.
+	OutSpriteSceneProxyDesc.EditorScale = UBillboardComponent::EditorScale;
+
+	// Matches UBillboardComponent::bHiddenInGame.
+	// The icon is editor furniture, so a world that honours the game hidden flag gets no proxy at all
+	// (see FMassPrimitiveRenderStateHelper::ShouldCreateRenderState),
+	// while an editor world still draws it.
+	OutSpriteSceneProxyDesc.bIsHidden = true;
+
+	if (VisualizationFragment)
+	{
+		// No level-instance editing state: the editor drives it on mesh components only, so an icon never renders in it.
+		UE::MassEngine::Mesh::InitializePrimitiveSceneProxyDescFromEditorState(
+			{
+				.bShouldRenderSelected = static_cast<bool>(VisualizationFragment->bShouldRenderSelected),
+				.bHiddenInEditor = static_cast<bool>(VisualizationFragment->bHiddenInEditor),
+			}, OutSpriteSceneProxyDesc);
+	}
+}
+
+void FMassSpriteRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes)
+{
+	FMassEntityManager& Manager = GetEntityManager();
+	// A component-only removal strips the authored fragment at once and this render state through a deferred command,
+	// so a signal raised before the removal can land in between.
+	const FMassEditorSpriteFragment* SpriteFragmentPtr = Manager.GetConstSharedFragmentDataPtr<FMassEditorSpriteFragment>(EntityHandle);
+	if (!SpriteFragmentPtr)
+	{
+		return;
+	}
+	const FMassEditorSpriteFragment& SpriteFragment = *SpriteFragmentPtr;
+	const FMassEditorSpriteVisualizationFragment* VisualizationFragment = Manager.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>(EntityHandle);
+
+	// Bounds are the one piece of state that lives outside the desc, so a move is the one change needing its own branch.
+	if (EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform | EMassRenderStateChange::RenderStateDirty))
+	{
+		const FTransformFragment& TransformFragment = Manager.GetFragmentDataChecked<FTransformFragment>(EntityHandle);
+		CalculateSpriteBounds(SpriteFragment, TransformFragment.GetTransform(), PrimitiveState.LocalBounds, PrimitiveState.WorldBounds);
+	}
+
+	// Every change this kind hears about feeds the desc, so rewrite it whole rather than mapping each bit to the fields it moved.
+	InitializeSpriteSceneProxyDescFromFragments(SpriteFragment, VisualizationFragment, SpriteSceneProxyDesc);
+}
+
+bool FMassSpriteRenderStateHelper::IsHiddenInEditor() const
+{
+	const FMassEditorSpriteVisualizationFragment* VisualizationFragment
+		= GetEntityManager().GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>(EntityHandle);
+	return VisualizationFragment && VisualizationFragment->bHiddenInEditor;
+}
+
+TNotNull<const UScriptStruct*> FMassSpriteRenderStateHelper::GetSceneProxyCreatedTagType() const
+{
+	return FMassEditorSpriteSceneProxyCreatedTag::StaticStruct();
+}
+
+UMaterialInterface* FMassSpriteRenderStateHelper::GetMaterial(const int32 ElementIndex) const
+{
+	return nullptr;
+}
+
+int32 FMassSpriteRenderStateHelper::GetNumMaterials() const
+{
+	return 0;
+}
+
+void FMassSpriteRenderStateHelper::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, const bool bGetDebugMaterials) const
+{
+	// Only ever adds to the caller's list, like every other implementation; a sprite has nothing to add.
+}
+
+bool FMassSpriteRenderStateHelper::ShouldCreateRenderState() const
+{
+	return SpriteSceneProxyDesc.Sprite && Super::ShouldCreateRenderState();
+}
+
+FPrimitiveSceneProxyDesc& FMassSpriteRenderStateHelper::GetSceneProxyDesc()
+{
+	return SpriteSceneProxyDesc;
+}
+
+const FPrimitiveSceneProxyDesc& FMassSpriteRenderStateHelper::GetSceneProxyDesc() const
+{
+	return SpriteSceneProxyDesc;
+}
+
+void FMassSpriteRenderStateHelper::ResetSceneProxyDescUnsupportedProperties()
+{
+	Super::ResetSceneProxyDescUnsupportedProperties();
+
+	// Restores what the primitive base clears for meshes: an editor sprite is exactly the case editor compositing exists for.
+	// Without it the icon rasterizes into the main pass, depth-tested against the world instead of drawn over it.
+	SpriteSceneProxyDesc.bUseEditorCompositing = true;
+}
+
+FPrimitiveSceneProxy* FMassSpriteRenderStateHelper::CreateSceneProxy(EMassSceneProxyCreationError* OutError)
+{
+	if (OutError)
+	{
+		*OutError = EMassSceneProxyCreationError::None;
+	}
+
+	if (!SpriteSceneProxyDesc.Sprite)
+	{
+		// A guard the create pass never reaches: ShouldCreateRenderState gates on the texture.
+		// InvalidMesh rather than WaitingPSOs: a sprite never precaches.
+		if (OutError)
+		{
+			*OutError = EMassSceneProxyCreationError::InvalidMesh;
+		}
+		return nullptr;
+	}
+
+	check(GetWorld());
+	check(GetScene());
+
+	InitializeSceneProxyDescDynamicProperties();
+
+	PrimitiveSceneData.SceneProxy = ::CreateSpriteSceneProxy(SpriteSceneProxyDesc);
+	return PrimitiveSceneData.SceneProxy;
+}
+
+#endif // WITH_EDITOR

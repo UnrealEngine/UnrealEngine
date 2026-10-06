@@ -202,34 +202,8 @@ static verse::material* CreateWrappedSlotMaterial(const bool bUsableWithInstance
 	return Wrapper;
 }
 
-/**
- * Instantiates and initializes one of the Mass render-state processors by class path, so the tests can drive it
- * deterministically through UE::Mass::Executor instead of depending on world phase ticking.
- * Resolved by path because the processor classes are not API-exported outside MassEngine.
- */
-static UMassProcessor* CreateRenderStateProcessor(FAutomationTestBase& Test, FSceneGraphMassTestFixture& Fixture, const TCHAR* ClassPath)
-{
-	UClass* ProcessorClass = FindObject<UClass>(nullptr, ClassPath);
-	if (!ProcessorClass)
-	{
-		Test.AddError(FString::Printf(TEXT("Processor class %s was not found"), ClassPath));
-		return nullptr;
-	}
-	UMassProcessor* Processor = NewObject<UMassProcessor>(GetTransientPackage(), ProcessorClass, NAME_None, RF_Transient);
-	Processor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
-	return Processor;
-}
-
-/** Runs one processor over the fixture's entity manager and flushes its deferred commands. */
-static void RunRenderStateProcessor(FSceneGraphMassTestFixture& Fixture, TNotNull<UMassProcessor*> Processor)
-{
-	UE::Mass::FProcessingContext ProcessingContext(*Fixture.EntityManager, /*InDeltaSeconds*/0.f, /*bInFlushCommandBuffer*/true);
-	UMassProcessor* Processors[] = {Processor};
-	UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
-}
-
 static const TCHAR* BatchingProcessorClassPath = TEXT("/Script/MassEngine.MassInstantiateStaticMeshAndCreateISMRenderStateProcessor");
-static const TCHAR* PerMeshSetupProcessorClassPath = TEXT("/Script/MassEngine.MassStaticMeshSetupRenderStateProcessor");
+static const TCHAR* SetupProcessorClassPath = TEXT("/Script/MassEngine.MassSetupRenderStateProcessor");
 static const TCHAR* DirtyInstanceProcessorClassPath = TEXT("/Script/MassEngine.MassDirtyRenderISMInstanceProcessor");
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassISMMaterialUsageOptOutTest, TEST_NAME_ROOT ".ISMBatching.MaterialWithoutUsageFlagOptsOut", WorldTestFlags)
@@ -269,7 +243,7 @@ bool FSceneGraphMassISMMaterialUsageOptOutTest::RunTest(const FString& Parameter
 	UTEST_TRUE(TEXT("The flagged mesh enters the scene as an ISM candidate"), UE::SceneGraphAPI::Mass::GetEntityView(FlaggedChild).HasTag<FMassRenderISMCandidateTag>());
 
 	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
-	UMassProcessor* PerMeshSetupProcessor = CreateRenderStateProcessor(*this, Fixture, PerMeshSetupProcessorClassPath);
+	UMassProcessor* PerMeshSetupProcessor = CreateRenderStateProcessor(*this, Fixture, SetupProcessorClassPath);
 	if (!BatchingProcessor || !PerMeshSetupProcessor)
 	{
 		return false;

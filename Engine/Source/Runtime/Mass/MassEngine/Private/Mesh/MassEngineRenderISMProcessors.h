@@ -2,10 +2,11 @@
 
 #pragma once
 
-#include "Mesh/MassEngineRenderStaticMeshProcessors.h"
-#include "Mass/ObserverProcessor.h"
-#include "MassSignalProcessorBase.h"
 #include "Mass/ArchetypeTypes.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/ObserverProcessor.h"
+#include "Mass/Processor.h"
+#include "MassSignalProcessorBase.h"
 
 #include "MassEngineRenderISMProcessors.generated.h"
 
@@ -13,16 +14,25 @@ struct FMassEntityManager;
 struct FMassExecutionContext;
 
 /**
- * Processor responsible for creating instanced static mesh entity and setting up its render state for the renderer
+ * Processor responsible for creating instanced static mesh entity and setting up its render state for the renderer.
+ * The ISM group entity it builds carries FMassPrimitiveRenderStateFragment with an FMassISMRenderStateHelper,
+ * so the generic render-state passes own the group's proxy from there.
+ * A setup pass of its own rather than a kind in UE::MassEngine::RenderState::GetBindings:
+ * it batches instances into groups, which no per-entity setup expresses.
  */
 UCLASS()
-class UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor : public UMassBaseStaticMeshSetupRenderStateProcessor
+class UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
+
+public:
+	UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext) override;
+
+	FMassEntityQuery EntityQuery;
 
 	FMassElementBitSet ISMEntityComposition;
 	FMassArchetypeHandle ISMEntityArchetype;
@@ -59,10 +69,12 @@ protected:
 };
 
 /**
- * Processor responsible for removing instances when the required fragments are being removed
+ * Processor responsible for removing instances when the required fragments are being removed.
+ * Observes the static mesh authored fragments like the generic strip pass does,
+ * plus the ISM instance fragments and the candidate tag.
  */
 UCLASS()
-class UMassISMDestroyRenderStateProcessor : public UMassBaseStaticMeshDestroyRenderStateProcessor
+class UMassISMDestroyRenderStateProcessor : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
@@ -72,4 +84,6 @@ public:
 protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	FMassEntityQuery EntityQuery;
 };

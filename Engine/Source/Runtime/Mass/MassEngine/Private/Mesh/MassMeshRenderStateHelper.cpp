@@ -32,9 +32,9 @@ const FMassVisualizationMeshFragment& FMassMeshRenderStateHelper::GetMeshFragmen
 }
 
 #if WITH_EDITOR
-const FMassEditorVisualizationMeshFragment* FMassMeshRenderStateHelper::GetEditorMeshFragment() const
+const FMassEditorVisualizationFragment* FMassMeshRenderStateHelper::GetEditorMeshFragment() const
 {
-	return GetEntityManager().GetConstSharedFragmentDataPtr<FMassEditorVisualizationMeshFragment>(EntityHandle);
+	return GetEntityManager().GetConstSharedFragmentDataPtr<FMassEditorVisualizationFragment>(EntityHandle);
 }
 #endif // WITH_EDITOR
 

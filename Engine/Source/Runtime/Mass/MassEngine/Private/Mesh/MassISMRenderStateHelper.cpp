@@ -4,8 +4,10 @@
 
 #include "InstanceData/InstanceDataHelpers.h"
 #include "InstancedStaticMeshComponentHelper.h"
+#include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassEngineMeshUtils.h"
 #include "NaniteSceneProxy.h"
 #include "RenderingThread.h"
 #include "SceneInterface.h"
@@ -84,7 +86,7 @@ TSharedPtr<FMassMutableInstanceDataSceneProxy, ESPMode::ThreadSafe>& FMassISMRen
 	// Hit proxies
 	if (RenderISMFragment.PerInstanceHitProxy.Num())
 	{
-		const FMassEditorVisualizationMeshFragment* EditorMeshFragment = GetEditorMeshFragment();
+		const FMassEditorVisualizationFragment* EditorMeshFragment = GetEditorMeshFragment();
 		const bool bSelected = EditorMeshFragment ? EditorMeshFragment->bShouldRenderSelected : false;
 
 		View.Flags.bHasPerInstanceEditorData = true;
@@ -132,7 +134,7 @@ void FMassISMRenderStateHelper::UpdateInstances()
 	TArray<uint32> SnapshotInstanceEditorData;
 	if (RenderISMFragment.PerInstanceHitProxy.Num() > 0)
 	{
-		const FMassEditorVisualizationMeshFragment* EditorMeshFragment = GetEditorMeshFragment();
+		const FMassEditorVisualizationFragment* EditorMeshFragment = GetEditorMeshFragment();
 		const bool bSelected = EditorMeshFragment ? EditorMeshFragment->bShouldRenderSelected : false;
 
 		SnapshotInstanceEditorData.Reserve(RenderISMFragment.PerInstanceHitProxy.Num());
@@ -227,6 +229,32 @@ const FMassRenderISMFragment& FMassISMRenderStateHelper::GetRenderISMFragment() 
 FMassRenderISMFragment& FMassISMRenderStateHelper::GetMutableRenderISMFragment()
 {
 	return GetEntityManager().GetFragmentDataChecked<FMassRenderISMFragment>(EntityHandle);
+}
+
+EMassRenderStateCreateResult FMassISMRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
+{
+	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
+	if (RenderISMFragment.NumLiveInstances == 0)
+	{
+		return EMassRenderStateCreateResult::DestroyEntity;
+	}
+
+	// This covers proxy creation only.
+	// UpdateInstances is owned by UMassDirtyRenderISMInstanceProcessor's drain, which refreshes on the line before it.
+	// UpdateTransform is owned by nobody:
+	// it publishes LocalBounds and GetBounds() as they stand, and no caller refreshes first,
+	// so a group whose root transform moves would republish stale bounds.
+	// Nothing writes a group's transform.
+	const bool bAboutToCreate = !IsRenderStateCreated() && !(IsRenderStateDelayed() && IsPSOPrecaching()) && ShouldCreateRenderState();
+	if (bAboutToCreate)
+	{
+		const FTransformFragment& TransformFragment = GetEntityManager().GetFragmentDataChecked<FTransformFragment>(EntityHandle);
+		FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
+		UE::MassEngine::Mesh::CalculateInstancedStaticMeshBounds(TransformFragment, RenderISMFragment, RenderPrimitiveFragment.LocalBounds
+			, RenderPrimitiveFragment.WorldBounds);
+	}
+
+	return Super::TryCreateRenderState(Context);
 }
 
 void FMassISMRenderStateHelper::InitializeSceneProxyDescDynamicProperties()

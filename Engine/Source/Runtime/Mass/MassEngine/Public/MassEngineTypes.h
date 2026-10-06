@@ -29,6 +29,11 @@ namespace UE::Mass::Signals
 #if WITH_EDITOR
 	const FName SelectionChanged = FName(TEXT("SelectionChanged"));
 	const FName LevelEditingStateChanged = FName(TEXT("LevelEditingStateChanged"));
+	/**
+	 * The editor sprite's visualization state changed in a way its proxy only takes at construction (hidden in editor).
+	 * Only the sprite kind handles it, so a sprite rebuild never reaches a mesh on the same entity the way RenderStateDirty does.
+	 */
+	const FName EditorSpriteVisualizationChanged = FName(TEXT("EditorSpriteVisualizationChanged"));
 #endif // WITH_EDITOR
 }
 

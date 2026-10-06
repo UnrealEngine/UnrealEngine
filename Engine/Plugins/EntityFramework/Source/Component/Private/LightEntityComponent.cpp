@@ -4,7 +4,11 @@
 
 #include "Assets/AssetTypes.h"
 #include "Colors/VerseColor.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/LightComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/RectLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Engine/Level.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureLightProfile.h"
@@ -20,8 +24,11 @@
 #include "Logging/MessageLog.h"
 #include "MassEngineTypes.h"
 #include "Materials/MaterialInterface.h"
+#include "Mesh/MassEngineMeshFragments.h"
 #include "Misc/NotNull.h"
 #include "SceneGraphMassCVarNames.h"
+#include "SceneGraphMassEditorPresentation.h"
+#include "Sprite/MassEngineSpriteFragments.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
 #include "TransformEntityComponent.h"
@@ -42,8 +49,41 @@ namespace UE::SceneGraphConfig
 	static FAutoConsoleVariableRef CVarMassLightsRenderingEnabled(
 		MassLightsRenderingEnabledCVarName, bMassLightsRenderingEnabled,
 		TEXT("Present SceneGraph local lights (sphere, capsule, spot, rect) through Mass light entities instead of proxy actors. ")
-		TEXT("Applies to lights initialized after the change, in game worlds only."));
+		TEXT("Applies to lights initialized after the change, in game and editor worlds."));
 } // UE::SceneGraphConfig
+
+namespace UE::SceneGraphLights
+{
+#if WITH_EDITOR
+	/**
+	 * The category the editor's per-view sprite visibility toggles use for lights,
+	 * matching ULightComponentBase::OnRegister.
+	 */
+	static const FName SpriteCategory(TEXT("Lighting"));
+
+	/**
+	 * The light component class presenting one SceneGraph light type,
+	 * whose class default object owns that type's editor icon.
+	 */
+	static const ULightComponentBase* GetLightComponentClassDefaults(const ESceneGraphLightType LightType)
+	{
+		switch (LightType)
+		{
+		case ESceneGraphLightType::Sphere:
+		case ESceneGraphLightType::Capsule:
+			return GetDefault<UPointLightComponent>();
+		case ESceneGraphLightType::Spot:
+			return GetDefault<USpotLightComponent>();
+		case ESceneGraphLightType::Rect:
+			return GetDefault<URectLightComponent>();
+		case ESceneGraphLightType::Directional:
+			return GetDefault<UDirectionalLightComponent>();
+		default:
+			return nullptr;
+		}
+	}
+#endif // WITH_EDITOR
+} // UE::SceneGraphLights
 
 namespace verse
 {
@@ -56,6 +96,12 @@ namespace verse
 		FMassLightRadianceFragment Radiance;
 		FMassLightInfluenceFragment Influence;
 		FMassLightAssetsFragment Assets;
+#if WITH_EDITOR
+		/**
+		 * The sprite's editor visualization state as last published, so a setter that owns one flag republishes the whole fragment.
+		 */
+		FMassEditorSpriteVisualizationFragment EditorVisualization;
+#endif // WITH_EDITOR
 	};
 
 	light_component::light_component() = default;
@@ -80,8 +126,12 @@ namespace verse
 			}
 		}
 
-		// Editor worlds keep selection and the light sprite on the proxy actor, and a dedicated server has no scene to light.
-		return World && World->IsGameWorld() && World->GetNetMode() != NM_DedicatedServer;
+		// A dedicated server has no scene to light.
+		// The level editor world does present through Mass:
+		// the light publishes an editor sprite carrying its entity hit proxy, so it stays selectable without a proxy actor.
+		// Not IsEditorWorld, which also covers asset editor preview worlds.
+		// Those keep the proxy actor.
+		return World && (World->IsGameWorld() || World->WorldType == EWorldType::Editor) && World->GetNetMode() != NM_DedicatedServer;
 	}
 
 	void light_component::OnInitializedInternal()
@@ -102,6 +152,9 @@ namespace verse
 			FillLightFragments(Fragments.Light, Fragments.Radiance, Fragments.Influence, Fragments.Assets);
 			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), Fragments.Light, Fragments.Radiance, Fragments.Influence);
 			UE::SceneGraphAPI::Mass::AddConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(Fragments.Assets));
+#if WITH_EDITOR
+			PublishEditorFragments();
+#endif // WITH_EDITOR
 		}
 	}
 
@@ -147,12 +200,24 @@ namespace verse
 
 		if (bPresentsThroughMass)
 		{
-			// Serves the component-only removal, where the entity stays: stripping the authored fragments dispatches the light destroy observers, which release the proxy.
+			// Serves the component-only removal, where the entity stays.
+			// Stripping the authored fragments dispatches the strip observer, and the destroy observer releases the proxy when the render-state fragment removal flushes.
 			// When the whole entity leaves, entity::RemovingFromScene has already marked its Mass entity pending destroy, so this call is a no-op.
 			// DestroyMassEntity then releases the proxy.
 			if (entity* OwningEntity = GetEntity())
 			{
-				UE::SceneGraphAPI::Mass::RemoveElements<FMassLightFragment, FMassLightRadianceFragment, FMassLightInfluenceFragment, FMassLightAssetsFragment>(OwningEntity);
+				// Only what this component owns.
+				// The typed element fragment is the entity's and stays: a mesh on the same entity carries its hit proxy through it too.
+				UE::SceneGraphAPI::Mass::RemoveElements(OwningEntity,
+					{ FMassLightFragment::StaticStruct()
+					, FMassLightRadianceFragment::StaticStruct()
+					, FMassLightInfluenceFragment::StaticStruct()
+					, FMassLightAssetsFragment::StaticStruct()
+#if WITH_EDITOR
+					, FMassEditorSpriteFragment::StaticStruct()
+					, FMassEditorSpriteVisualizationFragment::StaticStruct()
+#endif // WITH_EDITOR
+					});
 			}
 			// A setter arriving before the entity leaves the scene must not republish onto the stripped entity.
 			PublishedLightFragments.Reset();
@@ -222,6 +287,9 @@ namespace verse
 		LightProxy->SetActorTransform(TransformComponent->GetGlobalFTransform());
 #if WITH_EDITOR
 		LightProxy->SetSelectionEntity(GetEntity());
+		// A re-added light spawns a fresh proxy, which must come back as the light left.
+		LightProxy->SetIsTemporarilyHiddenInEditor(bHiddenInEditor);
+		LightProxy->SetRenderSelected(bRenderAsSelected);
 #endif // WITH_EDITOR
 	}
 
@@ -229,7 +297,11 @@ namespace verse
 		, FMassLightAssetsFragment& OutAssets) const
 	{
 		// Enabled folds into bAffectsWorld: a disabled light keeps its fragments and never reaches the scene.
+		// So does the editor's hidden state, which on the actor path hides the proxy actor's light component.
 		OutLight.bAffectsWorld = Enabled.Get();
+#if WITH_EDITORONLY_DATA
+		OutLight.bAffectsWorld &= !bHiddenInEditor;
+#endif // WITH_EDITORONLY_DATA
 		OutLight.bCastDynamicShadow = _CastShadows.Get();
 		OutLight.bCastVolumetricShadow = CastVolumetricShadow.Get();
 		OutLight.bAffectGlobalIllumination = AffectGlobalIllumination.Get();
@@ -305,6 +377,10 @@ namespace verse
 			// A const shared fragment is swapped for the interned value of the new set rather than written in place.
 			UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(Fragments.Assets));
 		}
+#if WITH_EDITOR
+		// The sprite's state is not part of this publish; the setters that own it republish it on their own.
+		Fragments.EditorVisualization = PublishedLightFragments->EditorVisualization;
+#endif // WITH_EDITOR
 		*PublishedLightFragments = MoveTemp(Fragments);
 
 		// A radiance-only change updates the live scene proxy in place, like ULightComponent::SetIntensity does; anything else rebuilds it.
@@ -524,9 +600,59 @@ namespace verse
 		}
 	}
 
+	void light_component::PublishEditorFragments()
+	{
+		checkf(PublishedLightFragments, TEXT("The Mass initialization publish allocates the published fragments before calling this"));
+
+		// The handle the sprite's hit proxy carries, so clicking the icon selects this entity.
+		UE::SceneGraphMass::EditorPresentation::PublishTypedElement(GetEntityChecked());
+
+		// The icon itself: fixed per light class, so it is published once and never republished.
+		UTexture2D* Sprite = nullptr;
+		float SpriteScale = 1.0f;
+		if (const ULightComponentBase* LightComponentDefaults = UE::SceneGraphLights::GetLightComponentClassDefaults(GetLightType()))
+		{
+			Sprite = LightComponentDefaults->GetEditorSprite();
+			SpriteScale = LightComponentDefaults->GetEditorSpriteScale();
+		}
+		UE::SceneGraphMass::EditorPresentation::PublishSprite(GetEntityChecked(), Sprite, SpriteScale, UE::SceneGraphLights::SpriteCategory);
+
+		// The sprite's visualization state,
+		// which the selection and hidden setters then republish through PublishEditorVisualizationFragment.
+		PublishedLightFragments->EditorVisualization.bHiddenInEditor = bHiddenInEditor;
+		PublishedLightFragments->EditorVisualization.bShouldRenderSelected = bRenderAsSelected;
+		UE::SceneGraphMass::EditorPresentation::PublishVisualizationState(GetEntityChecked(), FInstancedStruct::Make(PublishedLightFragments->EditorVisualization));
+	}
+
+	void light_component::PublishEditorVisualizationFragment(const FName SignalName)
+	{
+		checkf(PublishedLightFragments, TEXT("The callers check this: a setter arriving outside the published window has nothing to republish onto"));
+
+		UE::SceneGraphMass::EditorPresentation::RepublishVisualizationState(GetEntityChecked(), FInstancedStruct::Make(PublishedLightFragments->EditorVisualization)
+			, SignalName);
+	}
+
 	void light_component::SetHiddenInEditor(bool bInHidden)
 	{
-		if (LightProxy)
+		if (bHiddenInEditor == bInHidden)
+		{
+			return;
+		}
+		bHiddenInEditor = bInHidden;
+
+		if (bPresentsThroughMass)
+		{
+			if (PublishedLightFragments)
+			{
+				// The light itself: bAffectsWorld follows the hidden state, so the light proxy goes with the icon.
+				PublishLightFragments();
+
+				// The icon: the sprite proxy takes its editor visibility at construction, so this is a rebuild rather than an in-place update.
+				PublishedLightFragments->EditorVisualization.bHiddenInEditor = bInHidden;
+				PublishEditorVisualizationFragment(UE::Mass::Signals::EditorSpriteVisualizationChanged);
+			}
+		}
+		else if (LightProxy)
 		{
 			LightProxy->SetIsTemporarilyHiddenInEditor(bInHidden);
 		}
@@ -534,7 +660,21 @@ namespace verse
 
 	void light_component::SetRenderAsSelected(bool bInSelected)
 	{
-		if (LightProxy)
+		if (bRenderAsSelected == bInSelected)
+		{
+			return;
+		}
+		bRenderAsSelected = bInSelected;
+
+		if (bPresentsThroughMass)
+		{
+			if (PublishedLightFragments)
+			{
+				PublishedLightFragments->EditorVisualization.bShouldRenderSelected = bInSelected;
+				PublishEditorVisualizationFragment(UE::Mass::Signals::SelectionChanged);
+			}
+		}
+		else if (LightProxy)
 		{
 			LightProxy->SetRenderSelected(bInSelected);
 		}

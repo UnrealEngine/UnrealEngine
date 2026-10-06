@@ -134,8 +134,24 @@ public:
 	const FMassRenderStaticMeshFragment& GetRenderStaticMeshFragment() const;
 	FMassRenderStaticMeshFragment& GetMutableRenderStaticMeshFragment();
 
+	//~ Begin FMassRenderStateHelper interface
+	virtual EMassRenderStateChange GetHandledChanges() const override
+	{
+		return EMassRenderStateChange::Transform | EMassRenderStateChange::Mesh | EMassRenderStateChange::MeshVisualProperty | EMassRenderStateChange::Selection
+			| EMassRenderStateChange::LevelEditingState | EMassRenderStateChange::RenderStateDirty;
+	}
+	//~ End FMassRenderStateHelper interface
+
 protected:
 	//~ Begin FMassPrimitiveRenderStateHelper interface
+	/**
+	 * Rewrites the bounds for a transform or mesh change,
+	 * the mesh desc for a mesh or visual property change,
+	 * the custom primitive data copy for a visual property change,
+	 * and the editor fields for a visual property, selection or level-editing change.
+	 * RenderStateDirty rewrites everything: it carries no information about what moved.
+	 */
+	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override;
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const override;
 	//~ End FMassPrimitiveRenderStateHelper interface

@@ -15,16 +15,17 @@ namespace UE::MassEngine::Mesh
 	 * Proxies must leave the scene before it is deleted, because its destructor checks that no primitive remains.
 	 * It must also run before entity manager deinitialization, which discards pending commands without running observers.
 	 * Covers in particular the ISM group entities created by UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor, which no gameplay teardown path owns.
-	 * Light entities (FMassLightRenderStateFragment) are swept as well, since their proxies must leave the scene before it is deleted too.
+	 * Every kind in the binding table is swept (lights and editor sprites included),
+	 * since their proxies must leave the scene before it is deleted too.
 	 * The internal flushes are load-bearing: instance entities must be destroyed and their deferred commands drained before the linked group entities go away.
 	 * Sequencing is owned by UMassRenderStateTeardownSubsystem below; call this directly only from a context that can prove the same ordering.
 	 */
 	void DestroyAllRenderStateEntities(FMassEntityManager& EntityManager);
 
 	/**
-	 * Calls FMassRenderStateHelper::MarkRenderStateDirty on every entity still holding an FMassRenderStateFragment,
-	 * and releases the proxy of every entity still holding an FMassLightRenderStateFragment.
-	 * This destroys each proxy synchronously (not merely signaling) before UMassRenderStateDirtyUpdateProcessor or UMassCreateLightRenderStateProcessor rebuilds it on its next tick.
+	 * Calls FMassRenderStateHelper::InvalidateRenderState on every entity still holding render state of any kind.
+	 * This destroys each proxy synchronously (not merely signaling)
+	 * before UMassCreateRenderStateProcessor rebuilds it on its next tick.
 	 * The rebuild takes the same tag/archetype-consistent path a live visual-property change already uses.
 	 * The synchronous destroy matters here: this sweep also runs off a material shader-map recompile completing.
 	 * A stale proxy must not survive to dispatch against the uniform state the recompile just replaced.

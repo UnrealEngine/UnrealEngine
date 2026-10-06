@@ -8,15 +8,16 @@
 #include "Mass/EntityManager.h"
 #include "MassEntitySubsystem.h"
 #include "Mass/EntityUtils.h"
-#include "Light/MassEngineLightFragments.h"
-#include "Light/MassLightRenderStateFragment.h"
-#include "Mass/CommandBuffer.h"
 #include "Mass/ExecutionContext.h"
 #include "MassDestroyRenderStateContext.h"
 #include "MassEngineSceneUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "MassRenderStateBindings.h"
 #include "Mesh/MassRenderStateHelper.h"
+#include "Misc/Optional.h"
+#include "Misc/NotNull.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "StructUtils/StructView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRenderStateTeardown)
 
@@ -57,22 +58,24 @@ namespace UE::MassEngine::Mesh
 		});
 		EntityManager.FlushCommands();
 
-		// Then everything still holding render state: the ISM group entities, any non-gameplay-owned primitive entity, and the lights.
+		// Then everything still holding render state of any kind:
+		// the ISM group entities, any non-gameplay-owned primitive entity, the lights and the editor sprites.
 		DestroyMatchingEntities([](FMassEntityQuery& Query)
 		{
-			Query.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Any);
-			Query.AddRequirement<FMassLightRenderStateFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Any);
+			for (const FMassRenderStateBinding& Binding : UE::MassEngine::RenderState::GetBindings())
+			{
+				Query.AddRequirement(Binding.RenderStateFragmentType, EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Any);
+			}
 		});
 		EntityManager.FlushCommands();
 	}
 
 	// Gathers every entity carrying the fragment before any mutation.
-	// Marking dirty can move an entity between archetypes underneath a live chunk iterator.
-	template <typename TRenderStateFragment>
-	TArray<FMassEntityHandle> GatherRenderStateEntities(FMassEntityManager& EntityManager)
+	// Invalidating can move an entity between archetypes underneath a live chunk iterator.
+	TArray<FMassEntityHandle> GatherRenderStateEntities(FMassEntityManager& EntityManager, TNotNull<const UScriptStruct*> RenderStateFragmentType)
 	{
 		FMassEntityQuery Query(EntityManager.AsShared());
-		Query.AddRequirement<TRenderStateFragment>(EMassFragmentAccess::ReadOnly);
+		Query.AddRequirement(RenderStateFragmentType, EMassFragmentAccess::ReadOnly);
 
 		TArray<FMassEntityHandle> Entities;
 		FMassExecutionContext Context(EntityManager);
@@ -83,48 +86,18 @@ namespace UE::MassEngine::Mesh
 		return Entities;
 	}
 
-	void MarkAllPrimitiveRenderStateDirty(FMassEntityManager& EntityManager)
+	// Destroys every proxy of the kind synchronously into one removal batch and clears the created tags,
+	// so the next create pass rebuilds them.
+	// Synchronous because this sweep also runs off a material shader-map recompile:
+	// a stale proxy must not survive to dispatch against the released uniform buffer.
+	// The fragment is read through the base type every kind's render-state fragment derives from
+	// without adding members (see the static_asserts beside them).
+	void InvalidateAllRenderState(FMassEntityManager& EntityManager, const FMassRenderStateBinding& Binding, FMassDestroyRenderStateContext* BatchingContext)
 	{
-		for (const FMassEntityHandle& Entity : GatherRenderStateEntities<FMassRenderStateFragment>(EntityManager))
+		for (const FMassEntityHandle& Entity : GatherRenderStateEntities(EntityManager, Binding.RenderStateFragmentType))
 		{
-			// Destroys the proxy synchronously: this sweep also runs off a material shader-map recompile,
-			// so a stale proxy must not survive to dispatch against the released uniform buffer.
-			EntityManager.GetFragmentDataChecked<FMassRenderStateFragment>(Entity).GetRenderStateHelper().MarkRenderStateDirty();
-		}
-	}
-
-	// Lights destroy into one batch and drop their created tag for the whole set.
-	void MarkAllLightRenderStateDirty(FMassEntityManager& EntityManager)
-	{
-		const TArray<FMassEntityHandle> Entities = GatherRenderStateEntities<FMassLightRenderStateFragment>(EntityManager);
-		if (Entities.IsEmpty())
-		{
-			return;
-		}
-
-		// A world without a scene never created a proxy, so only the tags need clearing.
-		if (FSceneInterface* Scene = UE::MassEngine::GetScene(EntityManager))
-		{
-			// Flushed as the scope ends, which keeps the synchronous-destroy guarantee of the primitive sweep.
-			FMassDestroyRenderStateContext BatchingContext(Scene);
-			for (const FMassEntityHandle& Entity : Entities)
-			{
-				EntityManager.GetFragmentDataChecked<FMassLightRenderStateFragment>(Entity).ReleaseSceneProxy(BatchingContext);
-			}
-		}
-
-		// Reachable from engine delegates inside a processing window, where only a deferred command may change a composition.
-		if (EntityManager.IsProcessing())
-		{
-			EntityManager.Defer().RemoveTag<FMassLightSceneProxyCreatedTag>(Entities);
-		}
-		else
-		{
-			FMassTagBitSet CreatedTag;
-			CreatedTag.Add<FMassLightSceneProxyCreatedTag>();
-			TArray<FMassArchetypeEntityCollection> Collections;
-			UE::Mass::Utils::CreateEntityCollections(EntityManager, Entities, FMassArchetypeEntityCollection::NoDuplicates, Collections);
-			EntityManager.BatchChangeTagsForEntities(Collections, FMassTagBitSet(), CreatedTag);
+			const FStructView RenderStateFragment = EntityManager.GetFragmentDataStruct(Entity, Binding.RenderStateFragmentType);
+			RenderStateFragment.Get<FMassRenderStateFragmentBase>().GetRenderStateHelper().InvalidateRenderState(BatchingContext);
 		}
 	}
 
@@ -132,9 +105,22 @@ namespace UE::MassEngine::Mesh
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassEngine::RefreshAllRenderStateEntities);
 
-		MarkAllPrimitiveRenderStateDirty(EntityManager);
-		// Light proxies capture their light function material at construction, so the same recompile invalidates them.
-		MarkAllLightRenderStateDirty(EntityManager);
+		// A world without a scene never created a proxy, so only the tags need clearing.
+		// The helpers handle a null batch.
+		// Flushed as the scope ends, which keeps the synchronous-destroy guarantee.
+		TOptional<FMassDestroyRenderStateContext> BatchingContext;
+		if (FSceneInterface* Scene = UE::MassEngine::GetScene(EntityManager))
+		{
+			BatchingContext.Emplace(Scene);
+		}
+
+		// Every kind:
+		// light proxies, for one, capture their light function material at construction,
+		// so the same recompile invalidates them.
+		for (const FMassRenderStateBinding& Binding : UE::MassEngine::RenderState::GetBindings())
+		{
+			InvalidateAllRenderState(EntityManager, Binding, BatchingContext.GetPtrOrNull());
+		}
 	}
 }
 

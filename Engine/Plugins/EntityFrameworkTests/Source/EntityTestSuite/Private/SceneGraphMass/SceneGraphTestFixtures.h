@@ -16,6 +16,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
+#include "Mass/Executor.h"
+#include "Mass/ProcessingContext.h"
+#include "Mass/Processor.h"
 #include "MassCommonFragments.h"
 #include "MassEntitySubsystem.h"
 #include "MeshEntityComponent.h"
@@ -37,6 +40,62 @@ constexpr EAutomationTestFlags EditorWorldTestFlags = EAutomationTestFlags::Edit
 
 /** Prebuilt engine asset, resolving to a real UStaticMesh so a mesh_component picks the static mesh implementation. */
 constexpr const TCHAR* CubeMeshAssetPath = TEXT("/Engine/BasicShapes/Cube.Cube");
+
+/**
+ * Binds the engine cube to a mesh_component, so it picks the static mesh implementation at scene entry.
+ * Returns false, after reporting, when the asset does not resolve to a static mesh.
+ */
+inline bool BindCubeMesh(FAutomationTestBase& Test, const TNotNull<verse::mesh_component*> MeshComponent)
+{
+	verse::mesh* MeshAsset = NewObject<verse::mesh>(MeshComponent, NAME_None, RF_Transient);
+	MeshAsset->SetAssetPath(CubeMeshAssetPath);
+	MeshComponent->Mesh.Init(MeshAsset, MeshComponent);
+
+	// The implementation factory is keyed on the asset class: only an asset resolving to a UStaticMesh selects one.
+	if (!Cast<UStaticMesh>(MeshComponent->GetUEAsset()))
+	{
+		Test.AddError(FString::Printf(TEXT("Failed to resolve '%s' as a static mesh"), CubeMeshAssetPath));
+		return false;
+	}
+	return true;
+}
+
+/**
+ * The root simulation entity of a world, creating the simulation entity actor when needed.
+ * Returns nullptr, after reporting, when the world cannot provide one.
+ */
+inline verse::simulation_entity* ResolveRootSimulationEntity(FAutomationTestBase& Test, const TNotNull<UWorld*> World)
+{
+	USimulationEntitySubsystem* SimulationSubsystem = World->GetSubsystem<USimulationEntitySubsystem>();
+	if (!SimulationSubsystem || !SimulationSubsystem->GetOrCreateSimulationEntityActor())
+	{
+		Test.AddError(TEXT("The world has no simulation entity actor"));
+		return nullptr;
+	}
+	verse::simulation_entity* Root = ASimulationEntity::GetRootSimulationEntity(World);
+	if (!Root)
+	{
+		Test.AddError(TEXT("The world has no root simulation entity"));
+	}
+	return Root;
+}
+
+/**
+ * Creates a child of the root carrying a transform, then detaches it.
+ * A detached entity is uninitialized, so its components pick their presentation path at scene entry,
+ * under the console state the test has set by then.
+ */
+inline verse::entity* CreateDetachedChildUnder(FAutomationTestBase& Test, const TNotNull<verse::simulation_entity*> Root)
+{
+	verse::entity* Child = Root->CreateEntityNative<verse::entity>();
+	if (!Child || !Child->RemoveFromParentNative())
+	{
+		Test.AddError(TEXT("Failed to create a detached child entity"));
+		return nullptr;
+	}
+	Child->GetOrCreateComponentByType<verse::transform_component>();
+	return Child;
+}
 
 /** Scoped override of a boolean console variable, restored on destruction. */
 struct FScopedBoolCVar
@@ -90,16 +149,9 @@ struct FSceneGraphGameWorldFixture
 		}
 
 		UWorld* World = WorldWrapper.GetTestWorld();
-		USimulationEntitySubsystem* SimulationSubsystem = World->GetSubsystem<USimulationEntitySubsystem>();
-		if (!SimulationSubsystem || !SimulationSubsystem->GetOrCreateSimulationEntityActor())
-		{
-			Test.AddError(TEXT("The test world has no simulation entity actor"));
-			return false;
-		}
-		RootEntity = ASimulationEntity::GetRootSimulationEntity(World);
+		RootEntity = ResolveRootSimulationEntity(Test, World);
 		if (!RootEntity)
 		{
-			Test.AddError(TEXT("The test world has no root simulation entity"));
 			return false;
 		}
 
@@ -113,21 +165,9 @@ struct FSceneGraphGameWorldFixture
 		return true;
 	}
 
-	/**
-	 * Creates a detached child carrying a transform.
-	 * A detached entity is uninitialized, so its components pick their presentation path at scene entry,
-	 * under the console state the test has set by then.
-	 */
 	verse::entity* CreateDetachedChild(FAutomationTestBase& Test)
 	{
-		verse::entity* Child = RootEntity->CreateEntityNative<verse::entity>();
-		if (!Child || !Child->RemoveFromParentNative())
-		{
-			Test.AddError(TEXT("Failed to create a detached child entity"));
-			return nullptr;
-		}
-		Child->GetOrCreateComponentByType<verse::transform_component>();
-		return Child;
+		return CreateDetachedChildUnder(Test, RootEntity);
 	}
 
 	/** CreateDetachedChild plus one component of the requested class on it. */
@@ -156,19 +196,8 @@ struct FSceneGraphGameWorldFixture
 	verse::mesh_component* CreateDetachedMeshChild(FAutomationTestBase& Test, verse::entity*& OutChild)
 	{
 		verse::mesh_component* MeshComponent = CreateDetachedChildWith<verse::mesh_component>(Test, OutChild);
-		if (!MeshComponent)
+		if (!MeshComponent || !BindCubeMesh(Test, MeshComponent))
 		{
-			return nullptr;
-		}
-
-		verse::mesh* MeshAsset = NewObject<verse::mesh>(MeshComponent, NAME_None, RF_Transient);
-		MeshAsset->SetAssetPath(CubeMeshAssetPath);
-		MeshComponent->Mesh.Init(MeshAsset, MeshComponent);
-
-		// The implementation factory is keyed on the asset class: only an asset resolving to a UStaticMesh selects one.
-		if (!Cast<UStaticMesh>(MeshComponent->GetUEAsset()))
-		{
-			Test.AddError(FString::Printf(TEXT("Failed to resolve '%s' as a static mesh"), CubeMeshAssetPath));
 			return nullptr;
 		}
 		return MeshComponent;
@@ -194,6 +223,33 @@ struct FSceneGraphGameWorldFixture
 	verse::simulation_entity* RootEntity = nullptr;
 	FMassEntityManager* EntityManager = nullptr;
 };
+
+/**
+ * Instantiates and initializes one of the Mass render-state processors by class path.
+ * A test can drive it deterministically through UE::Mass::Executor instead of depending on world phase ticking.
+ * Resolved by path because the processor classes are not API-exported outside MassEngine.
+ * Returns nullptr, after reporting, when the class is missing.
+ */
+inline UMassProcessor* CreateRenderStateProcessor(FAutomationTestBase& Test, FSceneGraphGameWorldFixture& Fixture, const TCHAR* ClassPath)
+{
+	UClass* ProcessorClass = FindObject<UClass>(nullptr, ClassPath);
+	if (!ProcessorClass)
+	{
+		Test.AddError(FString::Printf(TEXT("Processor class %s was not found"), ClassPath));
+		return nullptr;
+	}
+	UMassProcessor* Processor = NewObject<UMassProcessor>(GetTransientPackage(), ProcessorClass, NAME_None, RF_Transient);
+	Processor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
+	return Processor;
+}
+
+/** Runs one processor over the fixture's entity manager and flushes its deferred commands. */
+inline void RunRenderStateProcessor(FSceneGraphGameWorldFixture& Fixture, TNotNull<UMassProcessor*> Processor)
+{
+	UE::Mass::FProcessingContext ProcessingContext(*Fixture.EntityManager, /*InDeltaSeconds*/0.f, /*bInFlushCommandBuffer*/true);
+	UMassProcessor* Processors[] = {Processor};
+	UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
+}
 
 /** The shared game world plus the transform contributions the bridge scenarios build their entities from. */
 struct FSceneGraphMassTestFixture : public FSceneGraphGameWorldFixture

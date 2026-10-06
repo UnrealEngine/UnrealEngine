@@ -4,7 +4,7 @@
 
 #include "Mesh/MassPrimitiveRenderStateHelper.h"
 
-struct FMassEditorVisualizationMeshFragment;
+struct FMassEditorVisualizationFragment;
 struct FMassVisualizationMeshFragment;
 class UMaterialInterface;
 struct FMaterialRelevance;
@@ -34,7 +34,7 @@ public:
 	const FMassOverrideMaterialsFragment* GetOverrideMaterialsFragment() const;
 	const FMassVisualizationMeshFragment& GetMeshFragment() const;
 #if WITH_EDITOR
-	const FMassEditorVisualizationMeshFragment* GetEditorMeshFragment() const;
+	const FMassEditorVisualizationFragment* GetEditorMeshFragment() const;
 #endif // WITH_EDITOR
 
 	/**

@@ -21,9 +21,7 @@ class entity;
 /**
  * Transient actor carrying the ULightComponent that presents a SceneGraph light on the proxy actor path.
  * Each derived proxy actor swaps in its ULightComponent subclass through SetDefaultSubobjectClass.
- * Temporary: the actor path goes away once Mass lights are selectable in the editor (UE-396925).
- * That needs an editor-only sprite primitive per light entity carrying the entity hit proxy, HTypeElementHandleHitProxy from FMassTypeElementFragment as on the mesh path.
- * It also needs a replacement for the ULightComponent visualizers.
+ * The ULightComponent visualizers (attenuation sphere, spot cone, rect plane) draw off GetProxyLightComponent, which only this path provides.
  */
 UCLASS(MinimalAPI, Transient)
 class ALightProxyActor : public AActor
