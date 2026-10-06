@@ -20,6 +20,7 @@
 #include "CommonRenderResources.h"
 #include "PixelShaderUtils.h"
 #include "GenerateMips.h"
+#include "AmbientLightingVolumeDefinitions.h"
 
 // For non-reference implementation, Mipmap size diffuse irradiance SH is computed from
 static const int32 GDiffuseIrradianceCubemapSize = 32;
@@ -30,6 +31,8 @@ static const int32 GDiffuseIrradianceReferenceMip = 3;
 
 // The number of tail mips diffuse irradiance is written back to.
 static const int32 GDiffuseIrradianceResultMips = 4;
+
+static_assert(GDiffuseIrradianceResultMips == AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT);
 
 int32 GetDiffuseConvolutionSourceMip(FRDGTexture* Texture)
 {

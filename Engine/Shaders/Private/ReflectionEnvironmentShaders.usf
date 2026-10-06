@@ -505,6 +505,11 @@ void ComputeCubeMaxLuminancePS(out float4 OutColor : SV_Target0)
 #define HammersleyDistribution Hammersley
 #endif
 
+#include "/Engine/Shared/AmbientLightingVolumeDefinitions.h"
+#ifdef FilterPS
+int FilterRemapMipsToIgnoreLowerDiffuseMips;
+#endif
+
 #ifdef USE_COMPUTE
 int CubeFaceOffset;
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
@@ -533,7 +538,15 @@ void FilterPS(
 	float3 N = normalize(CubeCoordinates);
 	float3x3 TangentToWorld = GetTangentBasis( N );
 
-	float Roughness = ComputeReflectionCaptureRoughnessFromMip( MipIndex, NumMips - 1 );
+	float NumMipsForRoughness = NumMips - 1; // hardcoded for now
+#ifdef FilterPS
+	if (FilterRemapMipsToIgnoreLowerDiffuseMips)
+	{
+		// Roughness 1 must land on the last specular mip (NumMips - 1 - DIFFUSE_MIP).
+		NumMipsForRoughness -= AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT - 1 - REFLECTION_CAPTURE_ROUGHEST_MIP;
+	}
+#endif
+	float Roughness = ComputeReflectionCaptureRoughnessFromMip(MipIndex, NumMipsForRoughness);
 
 	if( Roughness < 0.01 )
 	{

@@ -31,7 +31,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 #endif
 	)
 {
-	float Mip = ComputeReflectionCaptureMipFromRoughness(Roughness, View.ReflectionCubemapMaxMip);
+	float SpecularMip = ComputeReflectionCaptureMipFromRoughness(Roughness, View.ReflectionCubemapMaxMip);
 	float4 ImageBasedReflections = float4(0, 0, 0, CompositeAlpha);
 	float2 CompositedAverageBrightness = float2(0.0f, 1.0f);
 
@@ -45,19 +45,19 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 	LOOP
 	for (uint TileCaptureIndex = 0; TileCaptureIndex < NumCapturesAffectingTile; TileCaptureIndex++) 
 	{
-#if DIFFUSE_FROM_CAPTURE
+	#if DIFFUSE_FROM_CAPTURE
 		BRANCH
 		if (OutDiffuseIBL.a < 0.001 && ImageBasedReflections.a < 0.001)
 		{
 			break;
 		}
-#else
+	#else
 		BRANCH
 		if (ImageBasedReflections.a < 0.001)
 		{
 			break;
 		}
-#endif
+	#endif
 
 		uint CaptureIndex = 0;
 #ifdef REFLECTION_COMPOSITE_NO_CULLING_DATA
@@ -90,15 +90,18 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 		BRANCH
 		if (CaptureVectorLength < CaptureRadius)
 		{
-			float3 ProjectedCaptureVector = RayDirection;
+			float3 ProjectedSpecularCaptureVector = RayDirection;
 			float4 CaptureOffsetAndAverageBrightness = GetReflectionCaptureOffsetAndAverageBrightness(CaptureIndex);
 
 			// Fade out based on distance to capture
 			float DistanceAlpha = 0;
 
-#if DIFFUSE_FROM_CAPTURE
-			float3 ProjectedNormalVector = NormalVector;
-#endif
+		#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
+			bool bIsAmbientLightingVolumeCapture = ReflectionCaptureIsAmbientLightingVolume(CaptureProperties);
+		#if DIFFUSE_FROM_CAPTURE
+			float3 ProjectedDiffuseCaptureVector = NormalVector;
+		#endif
+		#endif
 
 #if REFLECTION_COMPOSITE_HAS_BOX_CAPTURES
 			// Box or Plane
@@ -114,15 +117,15 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 				// Both falloff functions compare against the extents in world units
 				const float3 BoxLocalPos = BoxLocalPosNorm * CaptureScales.xyz;
 
-				ProjectedCaptureVector = GetLookupVectorForBoxCapture(RayDirection, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), BoxLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
+				ProjectedSpecularCaptureVector = GetLookupVectorForBoxCapture(RayDirection, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), BoxLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
 
 			#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
-				BRANCH if (ReflectionCaptureIsAmbientLightingVolume(CaptureProperties))
+				BRANCH if (bIsAmbientLightingVolumeCapture)
 				{
 					DistanceAlpha = GetAmbientLightingVolumeBoxFalloff(BoxLocalPos, CaptureScales.xyz, .5f * NormalAdjust, CaptureScales.w);
 
 				#if DIFFUSE_FROM_CAPTURE
-					ProjectedNormalVector = GetLookupVectorForBoxCaptureDiffuse(NormalVector, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), BoxLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
+					ProjectedDiffuseCaptureVector = GetLookupVectorForBoxCaptureDiffuse(NormalVector, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), BoxLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
 				#endif
 				}
 				else
@@ -130,7 +133,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 				{
 					DistanceAlpha = GetReflectionCaptureBoxFalloff(BoxLocalPos, CaptureScales, NormalAdjust);
 
-					// No need to calculate ProjectedNormalVector since traditional captures cannot contribute diffuse.
+					// No need to calculate ProjectedDiffuseCaptureVector since traditional captures cannot contribute diffuse.
 				}
 			}
 #endif // REFLECTION_COMPOSITE_HAS_BOX_CAPTURES
@@ -143,7 +146,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 			{
 			#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
 				// Ambient lighting volume captures support ellipsoid shapes (sphere with non-uniform axis scaling) to match skylight tint behavior.
-				BRANCH if (ReflectionCaptureIsAmbientLightingVolume(CaptureProperties))
+				BRANCH if (bIsAmbientLightingVolumeCapture)
 				{
 					const float4 CaptureScales = GetReflectionCaptureScales(CaptureIndex);
 					const float3 InvScales = rcp(max(CaptureScales.xyz, 0.0001f));
@@ -151,11 +154,11 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 					// Normalized local space, so the ellipsoid surface sits at length 1
 					const float3 EllipsoidLocalPosNorm = mul(CaptureVector, (float3x3)GetReflectionInverseTransform(CaptureIndex));
 
-					ProjectedCaptureVector = GetLookupVectorForEllipsoidCapture(RayDirection, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), EllipsoidLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
+					ProjectedSpecularCaptureVector = GetLookupVectorForEllipsoidCapture(RayDirection, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), EllipsoidLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
 					DistanceAlpha = GetAmbientLightingVolumeSphereFalloff(EllipsoidLocalPosNorm, CaptureScales.xyz, InvScales, NormalAdjust, CaptureScales.w);
 
 				#if DIFFUSE_FROM_CAPTURE
-					ProjectedNormalVector = GetLookupVectorForEllipsoidCapture(NormalVector, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), EllipsoidLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
+					ProjectedDiffuseCaptureVector = GetLookupVectorForEllipsoidCapture(NormalVector, TranslatedWorldPosition, CaptureTranslatedWorldPosition, GetReflectionInverseTransform(CaptureIndex), EllipsoidLocalPosNorm, CaptureOffsetAndAverageBrightness.xyz);
 				#endif
 				}
 				else
@@ -164,10 +167,10 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 					// Traditional captures are uniformly scaled, so the original world-space sphere math applies.
 					const float4 CapturePositionAndRadius = float4(CaptureTranslatedWorldPosition, CaptureRadius);
 
-					ProjectedCaptureVector = GetLookupVectorForSphereCapture(RayDirection, TranslatedWorldPosition, CapturePositionAndRadius, CaptureOffsetAndAverageBrightness.xyz);
+					ProjectedSpecularCaptureVector = GetLookupVectorForSphereCapture(RayDirection, TranslatedWorldPosition, CapturePositionAndRadius, CaptureOffsetAndAverageBrightness.xyz);
 					DistanceAlpha = GetReflectionCaptureSphereFalloff(saturate((CaptureVectorLength + NormalAdjust) / CaptureRadius));
 
-					// No need to calculate ProjectedNormalVector since traditional captures cannot contribute diffuse.
+					// No need to calculate ProjectedDiffuseCaptureVector since traditional captures cannot contribute diffuse.
 				}
 			}
 #endif // REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES
@@ -182,12 +185,22 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 
 			float CaptureArrayIndex = CaptureProperties.g;
 
+			float CaptureSpecularMip = SpecularMip;
 			{
-				float4 Sample = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedCaptureVector, CaptureArrayIndex), Mip);
+			#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && DIFFUSE_FROM_CAPTURE
+				// Make sure specular reflection never sample the bottom of the mip chain for ambient lighting volume captures because it is reserved for diffuse.
+				// And Roughness 1 must land on the last specular mip (NumMips - 1 - DIFFUSE_MIP).
+				if (bIsAmbientLightingVolumeCapture && bCaptureContributesDiffuse)
+				{
+					CaptureSpecularMip = ComputeReflectionCaptureMipFromRoughness(Roughness,
+						View.ReflectionCubemapMaxMip - (AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT - 1 - REFLECTION_CAPTURE_ROUGHEST_MIP));
+				}
+			#endif
+				float4 Sample = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedSpecularCaptureVector, CaptureArrayIndex), CaptureSpecularMip);
 
-#if DIFFUSE_FROM_CAPTURE
-				float DiffuseMip = View.ReflectionCubemapMaxMip - 3;		// 8x8 mip used for diffuse
-				half3 DiffuseSample = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedNormalVector, CaptureArrayIndex), DiffuseMip).rgb;
+			#if DIFFUSE_FROM_CAPTURE
+				float CaptureDiffuseMip = View.ReflectionCubemapMaxMip - (AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT - 1);
+				half3 DiffuseSample = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedDiffuseCaptureVector, CaptureArrayIndex), CaptureDiffuseMip).rgb;
 
 				// Smooth blend on refresh.  PositionLow.w packs the source cubemap array index (integer part) and the
 				// blend alpha (fractional part); zero means no active blend.  Sample the old cubemap and lerp toward
@@ -198,12 +211,12 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 				{
 					float SourceArrayIndex = floor(SmoothBlendPacked);
 					float BlendAlpha = SmoothBlendPacked - SourceArrayIndex;
-					float4 SourceSpecular = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedCaptureVector, SourceArrayIndex), Mip);
-					half3 SourceDiffuse = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedNormalVector, SourceArrayIndex), DiffuseMip).rgb;
+					float4 SourceSpecular = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedSpecularCaptureVector, SourceArrayIndex), CaptureSpecularMip);
+					half3  SourceDiffuse  = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedDiffuseCaptureVector,  SourceArrayIndex), CaptureDiffuseMip).rgb;
 					Sample = lerp(Sample, SourceSpecular, BlendAlpha);
 					DiffuseSample = lerp(DiffuseSample, SourceDiffuse, (half)BlendAlpha);
 				}
-#endif
+			#endif
 
 				Sample.rgb *= SpecularAlpha * CaptureProperties.r * IndirectSpecularOcclusion * ImageBasedReflections.a;
 				Sample.a *= SpecularAlpha;
@@ -216,10 +229,10 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 				CompositedAverageBrightness.x += AverageBrightness * SpecularAlpha * CompositedAverageBrightness.y;
 				CompositedAverageBrightness.y *= 1 - SpecularAlpha;
 
-#if DIFFUSE_FROM_CAPTURE
+			#if DIFFUSE_FROM_CAPTURE
 				OutDiffuseIBL.rgb += DiffuseSample * (DiffuseAlpha * CaptureProperties.r * OutDiffuseIBL.a);
 				OutDiffuseIBL.a *= (1 - DiffuseAlpha);
-#endif
+			#endif
 			}
 		}
 	}
@@ -250,7 +263,7 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 		ProjectedCaptureVector = lerp(RayDirection, normalize(ProjectedCaptureVector), DistanceAlpha);
 	#endif
 
-	float4 Sample = TextureCubeArraySampleLevel(ReflectionStruct.ReflectionCubemap, ReflectionStruct.ReflectionCubemapSampler, ProjectedCaptureVector, SingleCaptureArrayIndex, Mip);
+	float4 Sample = TextureCubeArraySampleLevel(ReflectionStruct.ReflectionCubemap, ReflectionStruct.ReflectionCubemapSampler, ProjectedCaptureVector, SingleCaptureArrayIndex, SpecularMip);
 
 	Sample.rgb *= SingleCaptureBrightness;
 	ImageBasedReflections = float4(Sample.rgb, 1 - Sample.a);

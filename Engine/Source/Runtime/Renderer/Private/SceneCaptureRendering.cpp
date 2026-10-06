@@ -1697,7 +1697,7 @@ static const int32 GCubeFaceViewportOffsets[6][2] =
 	{ 2,1 },
 };
 
-FRDGTexture* FilterReflectionEnvironment(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* CubemapTexture, FSHVectorRGB3* OutIrradianceEnvironmentMap);
+FRDGTexture* FilterReflectionEnvironment(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* CubemapTexture, FSHVectorRGB3* OutIrradianceEnvironmentMap, bool bALVWithDiffuseInLowerMip);
 
 void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureComponent, ISceneRenderBuilder& SceneRenderBuilder)
 {
@@ -1759,7 +1759,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 	}
 
 	const bool bIsAmbientLightingVolumeRuntimeCapture = CaptureComponent->AmbientLightingVolumeComponent != nullptr;
-	const bool bDoesRuntimeCaptureContributeDiffuse = bIsAmbientLightingVolumeRuntimeCapture && CaptureComponent->AmbientLightingVolumeComponent->bApplyDiffuse;
+	const bool bDoesRuntimeCaptureContributeDiffuse = bIsAmbientLightingVolumeRuntimeCapture && CaptureComponent->AmbientLightingVolumeComponent->bApplyDiffuse && PlatformSupportsDiffuseFromCapture(ShaderPlatform);
 
 	UTextureRenderTargetCube* TextureTarget = nullptr;
 	FTextureRenderTargetCubeResource* TextureRenderTarget = nullptr;
@@ -2200,10 +2200,10 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				{
 					// Diffuse for this capture is handled here separately, so FilterReflectionEnvironment should skip the IrradianceEnvMap.
 					FSHVectorRGB3* OutIrradianceEnvironmentMap = nullptr;
-					FRDGTextureRef ConvolvedCapture = FilterReflectionEnvironment(GraphBuilder, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, OutIrradianceEnvironmentMap);
+					FRDGTextureRef ConvolvedCapture = FilterReflectionEnvironment(GraphBuilder, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, OutIrradianceEnvironmentMap, bDoesRuntimeCaptureContributeDiffuse);
 
 					// Only generate diffuse irradiance mips if the rendering feature is enabled and the ambient lighting volume runtime capture opts in.
-					if (bDoesRuntimeCaptureContributeDiffuse && PlatformSupportsDiffuseFromCapture(Inputs.Renderer->ShaderPlatform))
+					if (bDoesRuntimeCaptureContributeDiffuse)
 					{
 						if (CVarDiffuseIrradianceReference.GetValueOnRenderThread())
 						{
@@ -2212,7 +2212,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 						}
 						else
 						{
-							// Generates Spherical Harmonics from 32x32 mip, then evaluates that for the 8x8 cube map mips and below
+							// Generates Spherical Harmonics from 32x32 mip, then evaluates that for the 8x8 cube map mips and below and write them into ConvolvedCapture.
 							ComputeDiffuseIrradiance(GraphBuilder, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, nullptr, ConvolvedCapture);
 						}
 					}

@@ -7,6 +7,7 @@
 #include "ReflectionEnvironmentCapture.h"
 #include "CoreMinimal.h"
 
+#include "AmbientLightingVolumeDefinitions.h"
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "CommonRenderResources.h"
 #include "Components/ActorComponent.h"
@@ -299,6 +300,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCubeShaderParameters, )
 	SHADER_PARAMETER(int32, SourceMipIndex)
 	SHADER_PARAMETER(int32, MipIndex)
 	SHADER_PARAMETER(int32, NumMips)
+	SHADER_PARAMETER(int32, FilterRemapMipsToIgnoreLowerDiffuseMips)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -520,6 +522,7 @@ void CreateCubeMips(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDG
 			PassParameters->MipIndex = MipIndex;
 			PassParameters->NumMips = NumMips;
 			PassParameters->SvPositionToUVScale = FVector2f(1.0f / MipSize, 1.0f / MipSize);
+			PassParameters->FilterRemapMipsToIgnoreLowerDiffuseMips = 0;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(CubemapTexture, ERenderTargetLoadAction::ENoAction, MipIndex, CubeFace);
 
 			FPixelShaderUtils::AddFullscreenPass(
@@ -572,17 +575,19 @@ void ComputeAverageBrightness(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shade
 	ComputeSingleAverageBrightnessFromCubemap(GraphBuilder, ShaderMap, CubemapTexture, OutAverageBrightness);
 }
 
-FRDGTexture* FilterCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* SourceTexture)
+FRDGTexture* FilterCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* SourceTexture, bool bALVWithDiffuseInLowerMip)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "FilterCubeMap");
 
 	FRDGTexture* FilteredCubemapTexture = GraphBuilder.CreateTexture(SourceTexture->Desc, TEXT("FilteredCubemapTexture"));
 
 	const int32 NumMips = SourceTexture->Desc.NumMips;
+	check(!bALVWithDiffuseInLowerMip || NumMips > AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT);
+	const int32 NumMipsClamped = bALVWithDiffuseInLowerMip ? NumMips - AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT : NumMips;
 
 	TShaderMapRef<FCubeFilterPS> PixelShader(ShaderMap);
 
-	for (int32 MipIndex = 0; MipIndex < NumMips; MipIndex++)
+	for (int32 MipIndex = 0; MipIndex < NumMipsClamped; MipIndex++)
 	{
 		const int32 MipSize = 1 << (NumMips - MipIndex - 1);
 		const FIntRect ViewRect(0, 0, MipSize, MipSize);
@@ -596,6 +601,7 @@ FRDGTexture* FilterCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMa
 			PassParameters->MipIndex = MipIndex;
 			PassParameters->NumMips = NumMips;
 			PassParameters->SvPositionToUVScale = FVector2f(1.0f / MipSize, 1.0f / MipSize);
+			PassParameters->FilterRemapMipsToIgnoreLowerDiffuseMips = bALVWithDiffuseInLowerMip ? 1 : 0;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(FilteredCubemapTexture, ERenderTargetLoadAction::ENoAction, MipIndex, CubeFace);
 
 			FPixelShaderUtils::AddFullscreenPass(
@@ -611,6 +617,7 @@ FRDGTexture* FilterCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMa
 	return FilteredCubemapTexture;
 }
 
+// Only called by the real time sky light capture component.
 void ConvolveCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, uint32 CubeMipStart, uint32 CubeMipEnd, uint32 FaceStart, uint32 FaceCount, FRDGTexture* RDGSrcRenderTarget, FRDGTexture* RDGDstRenderTarget)
 {
 	TShaderMapRef<FCubeFilterPS> PixelShader(ShaderMap);
@@ -631,6 +638,7 @@ void ConvolveCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, uin
 			PassParameters->MipIndex = MipIndex;
 			PassParameters->NumMips = NumMips;
 			PassParameters->SvPositionToUVScale = FVector2f(1.0f / MipSize, 1.0f / MipSize);
+			PassParameters->FilterRemapMipsToIgnoreLowerDiffuseMips = 0;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(RDGDstRenderTarget, ERenderTargetLoadAction::ENoAction, MipIndex, CubeFace);
 
 			FPixelShaderUtils::AddFullscreenPass(
@@ -672,7 +680,7 @@ void PremultiplyCubeMipAlpha(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shader
 }
 
 /** Generates mips for glossiness and filters the cubemap for a given reflection. */
-FRDGTexture* FilterReflectionEnvironment(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* CubemapTexture, FSHVectorRGB3* OutIrradianceEnvironmentMap)
+FRDGTexture* FilterReflectionEnvironment(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* CubemapTexture, FSHVectorRGB3* OutIrradianceEnvironmentMap, bool bALVWithDiffuseInLowerMip)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "FilterReflectionEnvironment");
 
@@ -684,7 +692,7 @@ FRDGTexture* FilterReflectionEnvironment(FRDGBuilder& GraphBuilder, FGlobalShade
 		ComputeDiffuseIrradiance(GraphBuilder, ShaderMap, CubemapTexture, OutIrradianceEnvironmentMap);
 	}
 
-	return FilterCubeMap(GraphBuilder, ShaderMap, CubemapTexture);
+	return FilterCubeMap(GraphBuilder, ShaderMap, CubemapTexture, bALVWithDiffuseInLowerMip);
 }
 
 static int32 FindOrAllocateBakedCubemapIndex(FScene* Scene, const UReflectionCaptureComponent* Component)
@@ -1317,7 +1325,8 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 			FLinearColor::White,
 			/*bClampToFP16*/ true);
 
-		FRDGTexture* FilteredCube = FilterReflectionEnvironment(GraphBuilder, ShaderMap, ScratchCube, nullptr);
+		bool bALVWithDiffuseInLowerMip = bWantsDiffuse;
+		FRDGTexture* ConvolvedCapture = FilterReflectionEnvironment(GraphBuilder, ShaderMap, ScratchCube, nullptr, bALVWithDiffuseInLowerMip);
 
 		// Matches logic in UpdateSceneCaptureContents
 		if (bWantsDiffuse)
@@ -1326,17 +1335,17 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 
 			if (CVarDiffuseReference && CVarDiffuseReference->GetValueOnAnyThread())
 			{
-				// Uses exhaustive convolution to 8x8 cube map mips and below
-				ComputeDiffuseIrradianceReference(GraphBuilder, Scene.GetShaderPlatform(), ShaderMap, FilteredCube, FilteredCube);
+				// Uses exhaustive convolution to 8x8 cube map mips and below and write them into ConvolvedCapture.
+				ComputeDiffuseIrradianceReference(GraphBuilder, Scene.GetShaderPlatform(), ShaderMap, ScratchCube, ConvolvedCapture);
 			}
 			else
 			{
-				// Generates Spherical Harmonics from 32x32 mip, then evaluates that for the 8x8 cube map mips and below
-				ComputeDiffuseIrradiance(GraphBuilder, ShaderMap, FilteredCube, nullptr);
+				// Generates Spherical Harmonics from 32x32 mip, then evaluates that for the 8x8 cube map mips and below and write them into ConvolvedCapture.
+				ComputeDiffuseIrradiance(GraphBuilder, ShaderMap, ScratchCube, nullptr, ConvolvedCapture);
 			}
 		}
 
-		CopyToSceneArray(GraphBuilder, &Scene, FilteredCube, CubemapIndex);
+		CopyToSceneArray(GraphBuilder, &Scene, ConvolvedCapture, CubemapIndex);
 
 		GraphBuilder.Execute();
 
@@ -3081,7 +3090,8 @@ void FReflectionEnvironmentSceneExtension::CaptureOrUploadReflectionCapture(URef
 
 				ComputeAverageBrightness(GraphBuilder, ShaderMap, SceneCubemapTexture, &FoundState.AverageBrightness);
 
-				FRDGTexture* FilteredSceneCubemapTexture = FilterReflectionEnvironment(GraphBuilder, ShaderMap, SceneCubemapTexture, nullptr);
+				bool bALVWithDiffuseInLowerMip = false; // This is for reflection captures, not ALV.
+				FRDGTexture* FilteredSceneCubemapTexture = FilterReflectionEnvironment(GraphBuilder, ShaderMap, SceneCubemapTexture, nullptr, bALVWithDiffuseInLowerMip);
 
 				if (FeatureLevel >= ERHIFeatureLevel::SM5)
 				{
@@ -3214,6 +3224,7 @@ void ComputeSpecifiedCubemapColorScale(
 				PassParameters->MipIndex = MipIndex;
 				PassParameters->NumMips = NumMips;
 				PassParameters->SvPositionToUVScale = FVector2f(1.0f / MipSize, 1.0f / MipSize);
+				PassParameters->FilterRemapMipsToIgnoreLowerDiffuseMips = 0;
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(ReflectionMaxLuminanceCubeTexture, ERenderTargetLoadAction::ENoAction, MipIndex, CubeFace);
 
 				FPixelShaderUtils::AddFullscreenPass(
@@ -3378,15 +3389,16 @@ void FScene::UpdateSkyCaptureContents(
 
 			FRDGTexture* FilteredSceneCubemapTexture;
 
+			bool bALVWithDiffuseInLowerMip = false; // This is for skylight captures, not ALV.
 			if (FeatureLevel <= ERHIFeatureLevel::ES3_1)
 			{
 				MobileReflectionEnvironmentCapture::ComputeAverageBrightness(GraphBuilder, ShaderMap, SceneCubemapTexture, OutAverageBrightness);
-				FilteredSceneCubemapTexture = MobileReflectionEnvironmentCapture::FilterReflectionEnvironment(GraphBuilder, ShaderMap, SceneCubemapTexture, OutIrradianceEnvironmentMap);
+				FilteredSceneCubemapTexture = MobileReflectionEnvironmentCapture::FilterReflectionEnvironment(GraphBuilder, ShaderMap, SceneCubemapTexture, OutIrradianceEnvironmentMap, bALVWithDiffuseInLowerMip);
 			}
 			else
 			{
 				ComputeAverageBrightness(GraphBuilder, ShaderMap, SceneCubemapTexture, OutAverageBrightness);
-				FilteredSceneCubemapTexture = FilterReflectionEnvironment(GraphBuilder, ShaderMap, SceneCubemapTexture, OutIrradianceEnvironmentMap);
+				FilteredSceneCubemapTexture = FilterReflectionEnvironment(GraphBuilder, ShaderMap, SceneCubemapTexture, OutIrradianceEnvironmentMap, bALVWithDiffuseInLowerMip);
 			}
 
 			if (OutProcessedTexture)

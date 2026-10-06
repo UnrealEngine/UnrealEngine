@@ -15,7 +15,7 @@
 /** Computes the average brightness of the given reflection capture and stores it in the scene. */
 extern void ComputeSingleAverageBrightnessFromCubemap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* CubemapTexture, float* OutAverageBrightness);
 
-extern FRDGTexture* FilterCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* SourceTexture);
+extern FRDGTexture* FilterCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* SourceTexture, bool bALVWithDiffuseInLowerMip);
 
 extern void PremultiplyCubeMipAlpha(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* CubemapTexture, int32 MipIndex);
 
@@ -28,7 +28,7 @@ namespace MobileReflectionEnvironmentCapture
 	}
 
 	/** Generates mips for glossiness and filters the cubemap for a given reflection. */
-	FRDGTexture* FilterReflectionEnvironment(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* CubemapTexture, FSHVectorRGB3* OutIrradianceEnvironmentMap)
+	FRDGTexture* FilterReflectionEnvironment(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* CubemapTexture, FSHVectorRGB3* OutIrradianceEnvironmentMap, bool bALVWithDiffuseInLowerMip)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "FilterReflectionEnvironment");
 
@@ -40,6 +40,6 @@ namespace MobileReflectionEnvironmentCapture
 			ComputeDiffuseIrradiance(GraphBuilder, ShaderMap, CubemapTexture, OutIrradianceEnvironmentMap);
 		}
 
-		return FilterCubeMap(GraphBuilder, ShaderMap, CubemapTexture);
+		return FilterCubeMap(GraphBuilder, ShaderMap, CubemapTexture, bALVWithDiffuseInLowerMip);
 	}
 }
