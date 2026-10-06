@@ -5,6 +5,10 @@
 #include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
+#include "Containers/CompactSet.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Containers/SparseSet.h"
 
 #include <atomic>
 #include <catch_amalgamated.hpp>
@@ -232,6 +236,12 @@ TEST_CASE("Open.ReturnValue")
     static_assert(AutoRTFM::ReturnFromOpenModeFor<std::string> == AutoRTFM::EReturnFromOpenMode::Unsupported);
     static_assert(AutoRTFM::ReturnFromOpenModeFor<TArray<std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
     static_assert(AutoRTFM::ReturnFromOpenModeFor<TOptional<std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<TSet<std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<TMap<int, std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<TSparseSet<std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<TCompactSet<std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<TSparseMap<int, std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
+    static_assert(AutoRTFM::ReturnFromOpenModeFor<TCompactMap<int, std::string>> == AutoRTFM::EReturnFromOpenMode::Unsupported);
 
     SECTION("int")
     {
@@ -404,6 +414,120 @@ TEST_CASE("Open.ReturnValue")
             REQUIRE(Optional->Num() == 2);
             REQUIRE(Optional.GetValue()[0] == FString{"Hello"});
             REQUIRE(Optional.GetValue()[1] == FString{"World"});
+        });
+    }
+
+    SECTION("TSet<FString>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TSet<FString>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+
+        AutoRTFM::Testing::Commit([&]
+        {
+            TSet<FString> Set = AutoRTFM::Open([]
+            {
+                return TSet<FString>{FString{"Hello"}, FString{"World"}};
+            });
+            REQUIRE(Set.Num() == 2);
+            REQUIRE(Set.Contains(FString{"Hello"}));
+            REQUIRE(Set.Contains(FString{"World"}));
+        });
+    }
+
+    SECTION("TMap<FString, TSet<int>>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TMap<FString, TSet<int>>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+
+        AutoRTFM::Testing::Commit([&]
+        {
+            TMap<FString, TSet<int>> Map = AutoRTFM::Open([]
+            {
+                TMap<FString, TSet<int>> OpenMap;
+                OpenMap.Add(FString{"Odd"}, TSet<int>{1, 3});
+                OpenMap.Add(FString{"Even"}, TSet<int>{2});
+                return OpenMap;
+            });
+            REQUIRE(Map.Num() == 2);
+            REQUIRE(Map[FString{"Odd"}].Num() == 2);
+            REQUIRE(Map[FString{"Odd"}].Contains(1));
+            REQUIRE(Map[FString{"Odd"}].Contains(3));
+            REQUIRE(Map[FString{"Even"}].Num() == 1);
+            REQUIRE(Map[FString{"Even"}].Contains(2));
+        });
+    }
+
+    SECTION("TSparseSet<FString>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TSparseSet<FString>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+
+        AutoRTFM::Testing::Commit([&]
+        {
+            TSparseSet<FString> Set = AutoRTFM::Open([]
+            {
+                return TSparseSet<FString>{FString{"Hello"}, FString{"World"}};
+            });
+            REQUIRE(Set.Num() == 2);
+            REQUIRE(Set.Contains(FString{"Hello"}));
+            REQUIRE(Set.Contains(FString{"World"}));
+        });
+    }
+
+    SECTION("TCompactSet<FString>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TCompactSet<FString>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+
+        AutoRTFM::Testing::Commit([&]
+        {
+            TCompactSet<FString> Set = AutoRTFM::Open([]
+            {
+                return TCompactSet<FString>{FString{"Hello"}, FString{"World"}};
+            });
+            REQUIRE(Set.Num() == 2);
+            REQUIRE(Set.Contains(FString{"Hello"}));
+            REQUIRE(Set.Contains(FString{"World"}));
+        });
+    }
+
+    SECTION("TSparseMap<FString, TSparseSet<int>>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TSparseMap<FString, TSparseSet<int>>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+
+        AutoRTFM::Testing::Commit([&]
+        {
+            TSparseMap<FString, TSparseSet<int>> Map = AutoRTFM::Open([]
+            {
+                TSparseMap<FString, TSparseSet<int>> OpenMap;
+                OpenMap.Add(FString{"Odd"}, TSparseSet<int>{1, 3});
+                OpenMap.Add(FString{"Even"}, TSparseSet<int>{2});
+                return OpenMap;
+            });
+            REQUIRE(Map.Num() == 2);
+            REQUIRE(Map[FString{"Odd"}].Num() == 2);
+            REQUIRE(Map[FString{"Odd"}].Contains(1));
+            REQUIRE(Map[FString{"Odd"}].Contains(3));
+            REQUIRE(Map[FString{"Even"}].Num() == 1);
+            REQUIRE(Map[FString{"Even"}].Contains(2));
+        });
+    }
+
+    SECTION("TCompactMap<FString, TCompactSet<int>>")
+    {
+        static_assert(AutoRTFM::ReturnFromOpenModeFor<TCompactMap<FString, TCompactSet<int>>> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed);
+
+        AutoRTFM::Testing::Commit([&]
+        {
+            TCompactMap<FString, TCompactSet<int>> Map = AutoRTFM::Open([]
+            {
+                TCompactMap<FString, TCompactSet<int>> OpenMap;
+                OpenMap.Add(FString{"Odd"}, TCompactSet<int>{1, 3});
+                OpenMap.Add(FString{"Even"}, TCompactSet<int>{2});
+                return OpenMap;
+            });
+            REQUIRE(Map.Num() == 2);
+            REQUIRE(Map[FString{"Odd"}].Num() == 2);
+            REQUIRE(Map[FString{"Odd"}].Contains(1));
+            REQUIRE(Map[FString{"Odd"}].Contains(3));
+            REQUIRE(Map[FString{"Even"}].Num() == 1);
+            REQUIRE(Map[FString{"Even"}].Contains(2));
         });
     }
 }

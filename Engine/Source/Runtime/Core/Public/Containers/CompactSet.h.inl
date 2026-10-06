@@ -5,6 +5,7 @@
 #endif
 
 #include "ContainersFwd.h"
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Concepts/Const.h"
 #include "Concepts/SameAs.h"
 #include "Concepts/StrictlyDerivedFrom.h"
@@ -75,6 +76,14 @@ class alignas(Allocator::template AllocatorAlignment<InElementType>::Value) UE_T
 public:
 	using ElementType = InElementType;
 	using KeyFuncsType = KeyFuncs;
+
+#if UE_AUTORTFM
+	// Sets can be returned from AutoRTFM::Open() via a copy-construction in the closed,
+	// so long as the element type also supports copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode =
+		(AutoRTFM::ReturnFromOpenModeFor<ElementType> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed) ?
+		AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed : AutoRTFM::EReturnFromOpenMode::Unsupported;
+#endif
 
 private:
 	using Super = TCompactSetBase<typename Allocator::template ElementAllocator<sizeof(InElementType)>>;

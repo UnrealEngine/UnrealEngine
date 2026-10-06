@@ -4,6 +4,7 @@
 #error "SparseSet.h.inl should only be included after defining UE_TSPARSE_SET"
 #endif
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Concepts/Const.h"
 #include "Concepts/SameAs.h"
 #include "Concepts/StrictlyDerivedFrom.h"
@@ -68,6 +69,14 @@ public:
 	using SizeType = typename Allocator::SparseArrayAllocator::ElementAllocator::SizeType;
 
 	static_assert(std::is_same_v<SizeType, int32>, "UE_TSPARSE_SET currently only supports 32-bit allocators");
+
+#if UE_AUTORTFM
+	// Sets can be returned from AutoRTFM::Open() via a copy-construction in the closed,
+	// so long as the element type also supports copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode =
+		(AutoRTFM::ReturnFromOpenModeFor<ElementType> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed) ?
+		AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed : AutoRTFM::EReturnFromOpenMode::Unsupported;
+#endif
 
 private:
 	using USizeType = std::make_unsigned_t<SizeType>;

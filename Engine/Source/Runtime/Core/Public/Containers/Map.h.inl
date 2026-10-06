@@ -1192,6 +1192,15 @@ public:
 	typedef TSORTABLEMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs> Super;
 	typedef typename Super::KeyInitType KeyInitType;
 
+#if UE_AUTORTFM
+	// Maps can be returned from AutoRTFM::Open() via a copy-construction in the closed,
+	// so long as both the key and value types also support copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode =
+		(AutoRTFM::ReturnFromOpenModeFor<KeyType> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed &&
+		 AutoRTFM::ReturnFromOpenModeFor<ValueType> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed) ?
+		AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed : AutoRTFM::EReturnFromOpenMode::Unsupported;
+#endif
+
 	[[nodiscard]] constexpr TMAP() = default;
 	[[nodiscard]] explicit consteval TMAP(EConstEval)
 	: Super(ConstEval)
