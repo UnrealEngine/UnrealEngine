@@ -166,20 +166,37 @@ void USequencerToolsFunctionLibrary::CancelMovieRender()
 
 TArray<FSequencerBoundObjects> USequencerToolsFunctionLibrary::GetBoundObjects(UWorld* InWorld, ULevelSequence* InSequence, const TArray<FMovieSceneBindingProxy>& InBindings, const FSequencerScriptingRange& InRange)
 {
+	TArray<FSequencerBoundObjects> BoundObjects;
+
+	if (!InSequence)
+	{
+		return BoundObjects;
+	}
+
+	const UMovieScene* const MovieScene = InSequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return BoundObjects;
+	}
+
 	ALevelSequenceActor* OutActor;
 	FMovieSceneSequencePlaybackSettings Settings;
-	FLevelSequenceCameraSettings CameraSettings;
-
-	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(InWorld, InSequence, Settings, OutActor);
+	ULevelSequencePlayer* const Player = ULevelSequencePlayer::CreateLevelSequencePlayer(InWorld, InSequence, Settings, OutActor);
+	if (!Player)
+	{
+		return BoundObjects;
+	}
 
 	// Evaluation needs to occur in order to obtain spawnables
-	FFrameRate Resolution = InSequence->GetMovieScene()->GetTickResolution();
+	FFrameRate Resolution = MovieScene->GetTickResolution();
 	TRange<FFrameNumber> SpecifiedRange = InRange.ToNative(Resolution);
-	Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(SpecifiedRange.GetLowerBoundValue().Value, EUpdatePositionMethod::Play));
+	// A default range has no start, so evaluate at the sequence's playback start rather than asking an open bound for its value
+	const FFrameNumber EvaluationFrame = SpecifiedRange.HasLowerBound() ? SpecifiedRange.GetLowerBoundValue() : UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
+	const FFrameTime EvaluationTime = ConvertFrameTime(EvaluationFrame, Resolution, Player->GetFrameRate());
+	Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(EvaluationTime, EUpdatePositionMethod::Play));
 
 	FMovieSceneSequenceID SequenceId = Player->GetEvaluationState()->FindSequenceId(InSequence);
 
-	TArray<FSequencerBoundObjects> BoundObjects;
 	for (FMovieSceneBindingProxy Binding : InBindings)
 	{
 		FMovieSceneObjectBindingID ObjectBinding = UE::MovieScene::FFixedObjectBindingID(Binding.BindingID, SequenceId);
@@ -194,17 +211,33 @@ TArray<FSequencerBoundObjects> USequencerToolsFunctionLibrary::GetBoundObjects(U
 
 TArray<FSequencerBoundObjects> USequencerToolsFunctionLibrary::GetObjectBindings(UWorld* InWorld, ULevelSequence* InSequence, const TArray<UObject*>& InObjects, const FSequencerScriptingRange& InRange)
 {
+	TArray<FSequencerBoundObjects> BoundObjects;
+
+	if (!InSequence)
+	{
+		return BoundObjects;
+	}
+
+	const UMovieScene* const MovieScene = InSequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return BoundObjects;
+	}
+
 	ALevelSequenceActor* OutActor;
 	FMovieSceneSequencePlaybackSettings Settings;
-	FLevelSequenceCameraSettings CameraSettings;
+	ULevelSequencePlayer* const Player = ULevelSequencePlayer::CreateLevelSequencePlayer(InWorld, InSequence, Settings, OutActor);
+	if (!Player)
+	{
+		return BoundObjects;
+	}
 
-	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(InWorld, InSequence, Settings, OutActor);
-
-	FFrameRate Resolution = InSequence->GetMovieScene()->GetTickResolution();
+	FFrameRate Resolution = MovieScene->GetTickResolution();
 	TRange<FFrameNumber> SpecifiedRange = InRange.ToNative(Resolution);
-	Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(SpecifiedRange.GetLowerBoundValue().Value, EUpdatePositionMethod::Play));
-
-	TArray<FSequencerBoundObjects> BoundObjects;
+	// A default range has no start, so evaluate at the sequence's playback start rather than asking an open bound for its value
+	const FFrameNumber EvaluationFrame = SpecifiedRange.HasLowerBound() ? SpecifiedRange.GetLowerBoundValue() : UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
+	const FFrameTime EvaluationTime = ConvertFrameTime(EvaluationFrame, Resolution, Player->GetFrameRate());
+	Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(EvaluationTime, EUpdatePositionMethod::Play));
 
 	for (UObject* Object : InObjects)
 	{
