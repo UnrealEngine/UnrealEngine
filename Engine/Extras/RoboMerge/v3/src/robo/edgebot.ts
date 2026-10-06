@@ -1565,10 +1565,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			const targetWorkspaceDef = await p4util.chooseBestWorkspaceForUser(p4, owner, branch_stream)
 			if (targetWorkspaceDef) {
 				targetWorkspace = targetWorkspaceDef.client
-				if (targetWorkspaceDef.Stream) {
-					pending.change.targetWorkspaceIsPartialMatch = targetWorkspaceDef.Stream.toLowerCase() == branch_stream
-				}
-				if (pending.change.targetWorkspaceIsPartialMatch) {
+				pending.change.targetWorkspaceStream = targetWorkspaceDef.Stream
+				if (targetWorkspaceDef.Stream && targetWorkspaceDef.Stream.toLowerCase() != branch_stream) {
 					this.edgeBotLogger.info(`Chose workspace ${targetWorkspace} (${targetWorkspaceDef.Stream}) as a partial match for ${branch_stream}`)
 				}
 				else {

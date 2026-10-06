@@ -2370,13 +2370,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				const targetWorkspaceDef = await p4util.chooseBestWorkspaceForUser(targetServerP4, result.info.owner||result.info.author, targetStream)
 				if (targetWorkspaceDef) {
 					result.info.targetWorkspaceForShelf = targetWorkspaceDef.client
-					if (targetWorkspaceDef.Stream) {
-						result.info.targetWorkspaceIsPartialMatch = targetWorkspaceDef.Stream.toLowerCase() != targetStream
-					}
+					result.info.targetWorkspaceStream = targetWorkspaceDef.Stream
 				}
 				optWorkspaceOverride = result.info.targetWorkspaceForShelf
 				if (optWorkspaceOverride) {
-					if (result.info.targetWorkspaceIsPartialMatch) {
+					if (targetWorkspaceDef && targetWorkspaceDef.Stream && targetWorkspaceDef.Stream.toLowerCase() != targetStream) {
 						this.nodeBotLogger.info(`Chose workspace ${optWorkspaceOverride} (${targetWorkspaceDef!.Stream}) as a partial match for ${targetStream}`)
 					}
 					else {
@@ -3094,17 +3092,19 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const clLink = makeClLink(pending.change.cl, swarmURLForBranch(pending.change.branch), `Change ${pending.change.cl}`)
 			let message = `While reconsidering ${clLink}`
 
-			if (!failure.details) {
-				message += '\n' + failure.description
-			}
+			// details are sent separately, so still say what kind of failure it was
+			message += '\n' + (failure.details ? `${failure.kind} merging to ${targetBranch.name}` : failure.description)
 
 			if (postIntegrate && pending.change.targetWorkspaceForShelf) {
-				message += `\n\nShelved ${makeClLink(pending.newCl, swarmURLForBranch(pending.action.branch))} in workspace ${pending.change.targetWorkspaceForShelf}`
+				const workspace = pending.change.targetWorkspaceForShelf
+				message += `\n\nShelved ${makeClLink(pending.newCl, swarmURLForBranch(pending.action.branch))} in workspace ${workspace}`
 
-				if (pending.change.targetWorkspaceIsPartialMatch) {
-					message += `\n\n*NOTE: The target workspace was not an exact match for the shelved files. `
-					message += "You may need to remap the workspace to the target stream, move the files to "
-					message += "another workspace, or create a workspace for these files and reconsider again.*"
+				const workspaceStream = pending.change.targetWorkspaceStream
+				const targetStream = targetBranch.stream
+				if (workspaceStream && targetStream && workspaceStream.toLowerCase() != targetStream.toLowerCase()) {
+					message += `\n\n*NOTE: The shelved files are for ${targetStream}, but ${workspace} is on ${workspaceStream}. `
+					message += `The files are likely outside that workspace's view, so unshelving there may fail. Switch `
+					message += `${workspace} to ${targetStream}, or create a workspace on ${targetStream} and reconsider again.*`
 				}
 			}
 
@@ -3131,7 +3131,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				}
 			}
 			else {
-				this.sendErrorEmail(new Recipients(owner), shortMessage, message)
+				this.sendErrorEmail(new Recipients(owner), shortMessage, failure.details ? `${message}\n\n${failure.details}` : message)
 			}
 			return false
 		}
