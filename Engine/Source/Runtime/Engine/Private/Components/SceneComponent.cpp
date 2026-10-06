@@ -663,7 +663,6 @@ bool USceneComponent::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPl
 	{
 		return true;
 	}
-	
 
 	UE_LOGFMT(LogSceneComponent, Log, "Scene component {ParentComponent} will be culled for target because {Reason}, checking children",
 		FSoftObjectPath(this), Info.ToReasonString());
@@ -676,8 +675,8 @@ bool USceneComponent::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPl
 	if (!ChildrenNotCulled.IsEmpty())
 	{
 		const FString FixHint = (Info.Reason == ESceneComponentCullReason::DetailMode)
-			? FString::Printf(TEXT("Give each of those children a detail mode of at least %s, or detach them from this component."), *LexToStringDetailMode(Info.DetailMode))
-			: FString(TEXT("Mark each of those children editor-only, or detach them from this component."));
+			? FString::Printf(TEXT("To fix, give each of those children a detail mode of at least %s, reparent them, or lower this component's detail mode to match its lowest-detail child (preserves existing behavior)."), *LexToStringDetailMode(Info.DetailMode))
+			: FString(TEXT("To fix, mark each of those children editor-only, reparent them, or clear this component's editor-only flag (preserves existing behavior)."));
 
 		UE_LOGFMT(LogSceneComponent, Warning,
 			"Component {ParentComponent} was not removed from client data. It would be culled because {Reason}, "
