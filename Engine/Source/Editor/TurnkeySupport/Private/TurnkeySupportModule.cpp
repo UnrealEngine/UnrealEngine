@@ -33,7 +33,6 @@ IMPLEMENT_MODULE(FTurnkeySupportModuleEmpty, TurnkeySupport)
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/IProjectManager.h"
-#include "Interfaces/IPluginManager.h"
 #include "SourceControlHelpers.h"
 #include "ISourceControlModule.h"
 #include "ITargetDeviceProxy.h"
@@ -3198,16 +3197,13 @@ TSharedRef<SWidget> FTurnkeySupportModule::MakeTurnkeyMenuWidget() const
 
 		FToolMenuSection& ProjectLauncherSection = Menu->AddSection("ProjectLauncher", LOCTEXT("TurnkeySection_ProjectLauncher", "Project Launcher"));
 		{
-			if (IPluginManager::Get().FindEnabledPlugin(TEXT("ProjectLauncher")) != nullptr)
-			{
-				ProjectLauncherSection.AddMenuEntry(
-					NAME_None,
-					LOCTEXT("OpenProjectLauncher", "Project Launcher..."),
-					LOCTEXT("OpenProjectLauncher_ToolTip", "Open the Project Launcher for advanced packaging, deploying and launching of your projects"),
-					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Launcher.TabIcon"),
-					FUIAction(FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenProjectLauncher))
-				);
-			}
+			ProjectLauncherSection.AddMenuEntry(
+				NAME_None,
+				LOCTEXT("OpenProjectLauncher", "Project Launcher..."),
+				LOCTEXT("OpenProjectLauncher_ToolTip", "Open the Project Launcher for advanced packaging, deploying and launching of your projects"),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Launcher.TabIcon"),
+				FUIAction(FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenProjectLauncher))
+			);
 		}
 
 		FToolMenuSection& ContentManagementSection = Menu->AddSection("ContentManagementSection", LOCTEXT("TurnkeySection_ContentManagement", "Cook or Package"));
