@@ -111,12 +111,29 @@ namespace UE::NavMesh::Private
 	static constexpr float DirtyBaseBuildPriority = 1.f;
 	static constexpr float CoveragePriority = 0.5f * DirtyBaseBuildPriority;
 
+	/** Peek budget per coverage tile the drain may inject in one tick; the walk resumes where it stopped. Each skipped candidate costs one
+	 *  peek and one linear IsTileBuildInFlight search, so the budget bounds that search time. */
+	static constexpr int32 PeeksPerInjection = 4;
+
+	/** Held tiles ReleaseHeldTilesToHeadroom may remove in one tick. Landings beyond that shrink the headroom until later ticks restore it. */
+	static constexpr int32 MaxHeldTileReleasesPerTick = 64;
+
+	/** Bounds of GetPoolHeadroomInSlots: at least one slot, or a candidate that wins the comparison lands into a full pool and drops; at most
+	 *  the pool divided by MaxPoolHeadroomDivisor, so a misconfigured setting leaves the rest to held tiles. */
+	static constexpr int32 MinPoolHeadroomInSlots = 1;
+	static constexpr int32 MaxPoolHeadroomDivisor = 4;
+
+	/** Peeks ReleaseHeldTilesToHeadroom may spend in one tick walking past held tiles it cannot remove; each costs one IsTileBuildInFlight search. */
+	static constexpr int32 MaxHeldTilePeeksPerTick = 256;
+
 	/** Experimental tile significance. On where bEnableProgressiveBuild is, which is the only configuration that can use it. */
 	static int32 GTileSignificanceEnable = 1;
 	static FAutoConsoleVariableRef CVarTileSignificanceEnable(
 		TEXT("ai.nav.TileSignificance.Enable")
 		, GTileSignificanceEnable
-		, TEXT("Experimental. 1 computes the per-tile significance field each refresh, 0 skips it. Also needs bEnableProgressiveBuild.")
+		, TEXT("Experimental. 1 computes the per-tile significance field each refresh. 0 skips it, which stops background coverage, ")
+		  TEXT("the headroom release and holding newly landed tiles, all of which rank by it; tiles already held stay held until the grid ")
+		  TEXT("extent changes. Also needs bEnableProgressiveBuild.")
 		, ECVF_Default);
 
 	/** The significance grid halves until neither side exceeds this, which holds the sweep cost flat as maps grow. */
@@ -176,24 +193,6 @@ FORCEINLINE bool DoesBoxContainOrOverlapVector(const FBox& BigBox, const FVector
 FORCEINLINE bool DoesBoxContainBox(const FBox& BigBox, const FBox& SmallBox)
 {
 	return DoesBoxContainOrOverlapVector(BigBox, SmallBox.Min) && DoesBoxContainOrOverlapVector(BigBox, SmallBox.Max);
-}
-
-int32 GetTilesCountHelper(const dtNavMesh* DetourMesh)
-{
-	int32 NumTiles = 0;
-	if (DetourMesh)
-	{
-		for (int32 i = 0; i < DetourMesh->getMaxTiles(); i++)
-		{
-			const dtMeshTile* TileData = DetourMesh->getTile(i);
-			if (TileData && TileData->header && TileData->dataSize > 0)
-			{
-				NumTiles++;
-			}
-		}
-	}
-
-	return NumTiles;
 }
 
 /**
@@ -5875,17 +5874,15 @@ static bool IsGeometryRebuildDisabled(ARecastNavMesh* InNavMesh)
 //----------------------------------------------------------------------//
 
 FRecastNavMeshGenerator::FRecastNavMeshGenerator(ARecastNavMesh& InDestNavMesh)
-	: NumActiveTiles(0)
-	, MaxTileGeneratorTasks(1)
+	: MaxTileGeneratorTasks(1)
 	, DestNavMesh(&InDestNavMesh)
 	, bInitialized(false)
 	, bRestrictBuildingToActiveTiles(false)
 	, bPreserveExistingTiles(false)
 	, Version(0)
-	, InitialFrontierScanCursor(0)
-	, bInitialFrontierScanComplete(false)
 	, bCoverageScanInactiveUntilReset(false)
 	, bCoverageExpansionLogged(false)
+	, bHeldTileRemovalRefusalLogged(false)
 {
 	INC_DWORD_STAT_BY(STAT_NavigationMemory, sizeof(*this));
 }
@@ -6129,7 +6126,6 @@ void FRecastNavMeshGenerator::Init()
 	const int32 NumberOfWorkerThreads = FTaskGraphInterface::Get().GetNumWorkerThreads();
 	MaxTileGeneratorTasks = FMath::Min(FMath::Max(NumberOfWorkerThreads * 2, 1), GetOwner() ? GetOwner()->GetMaxSimultaneousTileGenerationJobsCount() : INT_MAX);
 	UE_LOGF(LogNavigation, Log, "Using max of %d workers to build navigation.", MaxTileGeneratorTasks);
-	NumActiveTiles = 0;
 
 	// prepare voxel cache if needed
 	if (ARecastNavMesh::IsVoxelCacheEnabled())
@@ -6222,7 +6218,6 @@ void FRecastNavMeshGenerator::Init()
 	{
 		// otherwise just update generator params
 		Config.MaxPolysPerTile = MaxPolysPerTile;
-		NumActiveTiles = GetTilesCountHelper(DestNavMesh->GetRecastNavMeshImpl()->DetourNavMesh);
 	}
 }
 
@@ -6305,8 +6300,8 @@ void FRecastNavMeshGenerator::UpdateNavMeshTileStateGridExtent()
 		}
 	}
 
-	// A genuine extent change clears the navmesh's CoverageFrontier; the cold-start scan must re-run and the inactive
-	// flag clear. No-op when the extent is unchanged (e.g. repeated bounds updates that resolve to the same tiling).
+	// A changed extent reshapes the grid: every count made under the old extent is wrong, and the inactive flag is cleared. Nothing
+	// happens when the extent is unchanged, as with repeated bounds updates that resolve to the same tiling.
 	if (DestNavMesh->GetTileGridExtent() != PreviousExtent)
 	{
 		ResetCoverageScanState();
@@ -6318,14 +6313,21 @@ void FRecastNavMeshGenerator::ResetCoverageScanState()
 	check(IsInGameThread());
 
 	bCoverageScanInactiveUntilReset = false;
-	bInitialFrontierScanComplete = false;
 	bCoverageExpansionLogged = false;
-	InitialFrontierScanCursor = 0;
+	bHeldTileRemovalRefusalLogged = false;
 
-	// TileToFieldCoord indexes off TileExtent.Origin, so a new extent makes every stored value name a different tile.
-	// Zeroing the deadline rebuilds on the next tick instead of leaving the field invalid until the throttle elapses.
+	// The field and both counters store one value per cell, indexed from TileExtent.Origin. A new extent moves that origin, so the
+	// stored values describe the wrong tiles: drop them. A zero refresh time rebuilds them on the next tick instead of after the interval.
 	TileSignificanceField.Reset();
+	HeldTilesBySignificance.Reset();
+	NotBuiltTilesBySignificance.Reset();
 	NextTileSignificanceRefreshTime = 0.;
+	NumReleasesSinceRefresh = 0;
+	NumReleasesLastRefreshInterval = 0;
+	LastComparedCandidateSignificance = -1;
+	LastComparedHeldSignificance = -1;
+	NumCoverageTicks = 0;
+	NumCoverageTicksStoppedAtComparison = 0;
 }
 
 bool FRecastNavMeshGenerator::IsTileSignificanceAllowed() const
@@ -6340,6 +6342,12 @@ bool FRecastNavMeshGenerator::IsTileSignificanceAllowed() const
 	// Runtime only, matching RunCoverageScan: in the editor there are no invokers and baking volumes own the build.
 	const UWorld* World = GetWorld();
 	if (World == nullptr || !World->IsGameWorld())
+	{
+		return false;
+	}
+
+	// A released or coverage tile is rebuilt from geometry, so Static and DynamicModifiersOnly navmeshes neither hold nor release.
+	if (IsGeometryRebuildDisabled(DestNavMesh))
 	{
 		return false;
 	}
@@ -6394,9 +6402,19 @@ void FRecastNavMeshGenerator::RefreshTileSignificance()
 
 	if (!IsTileSignificanceAllowed())
 	{
-		// Drop the field so IsValid() reports the feature as off; the debug draw and the dump command test nothing else.
-		// Reset keeps the array capacity, so on a navmesh that never enables significance this costs a few stores a tick.
-		TileSignificanceField.Reset();
+		// Significance was just turned off while the field was valid: drop the field, and drop the counts because the hooks cannot map
+		// tiles to cells without it. The drain then has no ranking and injects nothing.
+		if (TileSignificanceField.IsValid())
+		{
+			TileSignificanceField.Reset();
+			HeldTilesBySignificance.Reset();
+			NotBuiltTilesBySignificance.Reset();
+			NumReleasesSinceRefresh = 0;
+			NumReleasesLastRefreshInterval = 0;
+			LastComparedCandidateSignificance = -1;
+			LastComparedHeldSignificance = -1;
+		}
+
 		return;
 	}
 
@@ -6427,75 +6445,173 @@ void FRecastNavMeshGenerator::RefreshTileSignificance()
 	Params.MaxSignificance = GTileSignificanceMaxValue;
 
 	TileSignificanceField.Refresh(Params, Anchors);
+	if (!TileSignificanceField.IsValid())
+	{
+		// An empty or oversized extent produces no field. The hooks cannot map tiles to cells without one, so the counts are dropped as well.
+		HeldTilesBySignificance.Reset();
+		NotBuiltTilesBySignificance.Reset();
+		return;
+	}
 
 	UE_LOGF(LogNavigation, Verbose
-		, "%ls: tile significance refreshed - %d invoker anchor(s) of %d registered, field %dx%d at 1/%d tiles, max %d, %d cell(s) changed, %d bytes."
+		, "%ls: tile significance refreshed - %d invoker anchor(s) of %d registered, field %dx%d at 1/%d tiles, max %d, %d cell(s) changed, "
+		  "%d bytes plus %d in the two counters."
 		, *DestNavMesh->GetName(), Anchors.Num(), NavSys->GetInvokerLocations().Num()
 		, TileSignificanceField.GetFieldExtent().Width, TileSignificanceField.GetFieldExtent().Height
 		, 1 << TileSignificanceField.GetDownsampleShift(), (int32)TileSignificanceField.GetMaxSignificance()
-		, TileSignificanceField.GetChangedCells().Num(), TileSignificanceField.GetAllocatedSize());
+		, TileSignificanceField.GetChangedCells().Num(), TileSignificanceField.GetAllocatedSize()
+		, HeldTilesBySignificance.GetAllocatedSize() + NotBuiltTilesBySignificance.GetAllocatedSize());
+
+	// Both walks are sorted under the new significance here: the drain takes NotBuilt tiles from the most significant end, the headroom pass
+	// takes held tiles from the least significant end. The release count restarts here too.
+	UE_CLOGF(NumReleasesSinceRefresh > 0, LogNavigation, Verbose
+		, "%ls: coverage releases - %d held tile(s) released for pool headroom since the last refresh (last compared: candidate %d vs held %d, "
+		  "margin %d), %d mismatch recount(s) in total."
+		, *DestNavMesh->GetName(), NumReleasesSinceRefresh, LastComparedCandidateSignificance, LastComparedHeldSignificance
+		, DestNavMesh->GetCoverageSignificanceMargin()
+		, HeldTilesBySignificance.GetNumMismatchRecounts() + NotBuiltTilesBySignificance.GetNumMismatchRecounts());
+	NumReleasesLastRefreshInterval = NumReleasesSinceRefresh;
+	NumReleasesSinceRefresh = 0;
+	HeldTilesBySignificance.SortLeastSignificantFirst(TileSignificanceField, ExistingTileSet);
+	NotBuiltTilesBySignificance.SortMostSignificantFirst(TileSignificanceField, DestNavMesh->GetNotBuiltTiles());
 }
 
-void FRecastNavMeshGenerator::RunInitialFrontierScanSlice()
+int32 FRecastNavMeshGenerator::GetTilePoolUsage() const
 {
 	check(IsInGameThread());
 
-	const FNavMeshTileGridExtent& Extent = DestNavMesh->GetTileGridExtent();
-	const int32 TotalTiles = Extent.Num();
-	if (TotalTiles <= 0 || Extent.Width <= 0)
+	// The mesh's tiles and getMaxTiles() both count layers. A build in flight counts as one layer, the least it can land. A tile built
+	// synchronously is the third holder: it left PendingDirtyTiles when it started and never enters RunningDirtyTiles.
+	const int32 NumSyncTiles = SyncTimeSlicedData.TileGeneratorSync.IsValid() ? 1 : 0;
+	return DestNavMesh->GetNumActiveTiles() + PendingDirtyTiles.Num() + RunningDirtyTiles.Num() + NumSyncTiles;
+}
+
+bool FRecastNavMeshGenerator::IsTileBuildInFlight(const FIntPoint& Coord) const
+{
+	check(IsInGameThread());
+
+	// The same three holders GetTilePoolUsage counts: pending, running and the tile built synchronously.
+	const TSharedPtr<FRecastTileGenerator>& SyncGenerator = SyncTimeSlicedData.TileGeneratorSync;
+	const auto IsAtCoord = [&Coord](const TRunningTileElement<FRecastTileGeneratorWrapper>& Running)
 	{
-		// Empty grid: nothing to seed; treat the scan as done so the steady-state drain takes over.
-		bInitialFrontierScanComplete = true;
-		InitialFrontierScanCursor = 0;
-		return;
+		return Running.Coord == Coord;
+	};
+
+	return PendingDirtyTiles.Contains(Coord)
+		|| RunningDirtyTiles.ContainsByPredicate(IsAtCoord)
+		|| (SyncGenerator.IsValid() && SyncGenerator->GetTileX() == Coord.X && SyncGenerator->GetTileY() == Coord.Y);
+}
+
+void FRecastNavMeshGenerator::OnTileBuildStateChanged(const FIntPoint& TileCoord, ENavMeshTileBuildState NewState)
+{
+	check(IsInGameThread());
+
+	if (NewState == ENavMeshTileBuildState::NotBuilt)
+	{
+		NotBuiltTilesBySignificance.OnTileAdded(TileSignificanceField, TileCoord);
 	}
-
-	const int32 SliceSize = FMath::Max(DestNavMesh->MaxCoverageInitialScanTilesPerTick, 0);
-
-	// 0 disables the cold-start scan (per the property doc). Mark it complete so the steady-state drain takes over; the
-	// frontier then seeds reactively as tiles become Built. Without this, SliceSize 0 would wedge the scan forever.
-	if (SliceSize == 0)
+	else
 	{
-		UE_LOGF(LogNavigation, Log,
-			"%ls: background coverage - cold-start frontier scan disabled (MaxCoverageInitialScanTilesPerTick=0); seeding reactively.",
-			*DestNavMesh->GetName());
-		bInitialFrontierScanComplete = true;
-		InitialFrontierScanCursor = 0;
-		return;
-	}
-
-	// int64 intermediate so an oversized slice (e.g. from a hand-edited config) cannot overflow the cursor sum.
-	const int32 ScanEnd = static_cast<int32>(
-		FMath::Min(static_cast<int64>(InitialFrontierScanCursor) + SliceSize, static_cast<int64>(TotalTiles)));
-
-	// Timestamp the first slice so the scan duration (start -> "scan complete") is visible in the log; paired with the
-	// drain-yield log it separates "scan still walking the grid" from "drain yielding to invoker work" as the delay.
-	UE_CLOGF(InitialFrontierScanCursor == 0, LogNavigation, Log,
-		"%ls: background coverage - initial frontier scan starting (extent %d tiles, %d tiles/tick).",
-		*DestNavMesh->GetName(), TotalTiles, SliceSize);
-
-	for (int32 LinearIndex = InitialFrontierScanCursor; LinearIndex < ScanEnd; ++LinearIndex)
-	{
-		const FIntPoint Coord(Extent.Origin.X + (LinearIndex % Extent.Width), Extent.Origin.Y + (LinearIndex / Extent.Width));
-
-		if (DestNavMesh->GetTileBuildState(Coord) == ENavMeshTileBuildState::NotBuilt && DestNavMesh->HasBuiltNeighbor(Coord))
-		{
-			DestNavMesh->AddToCoverageFrontier(Coord, TEXT("initial scan"));
-		}
-	}
-
-	InitialFrontierScanCursor = ScanEnd;
-	if (InitialFrontierScanCursor >= TotalTiles)
-	{
-		bInitialFrontierScanComplete = true;
-
-		UE_LOGF(LogNavigation, Log,
-			"%ls: background coverage - initial frontier scan complete, %d boundary tiles seeded (extent covers %d tiles).",
-			*DestNavMesh->GetName(), DestNavMesh->CoverageFrontier.Num(), TotalTiles);
+		NotBuiltTilesBySignificance.OnTileRemoved(TileSignificanceField, TileCoord);
 	}
 }
 
-void FRecastNavMeshGenerator::RunCoverageScan()
+bool FRecastNavMeshGenerator::PeekNextRemovableHeldTile(int32& InOutPeekBudget, FIntPoint& OutHeldTileCoord, uint8& OutHeldSignificance)
+{
+	check(IsInGameThread());
+
+	FIntPoint HeldTileCoord;
+	uint8 HeldSignificance = 0;
+	while (InOutPeekBudget > 0 && HeldTilesBySignificance.Peek(TileSignificanceField, ExistingTileSet, HeldTileCoord, HeldSignificance))
+	{
+		--InOutPeekBudget;
+
+		// A tile an invoker holds or a build uses cannot be removed now; popping it keeps the walk moving, and the next sort lists it again.
+		if (ActiveTileSet.Contains(HeldTileCoord) || IsTileBuildInFlight(HeldTileCoord))
+		{
+			HeldTilesBySignificance.Pop();
+			continue;
+		}
+
+		OutHeldTileCoord = HeldTileCoord;
+		OutHeldSignificance = HeldSignificance;
+		return true;
+	}
+
+	return false;
+}
+
+int32 FRecastNavMeshGenerator::GetPoolHeadroomInSlots(const dtNavMesh& DetourMesh) const
+{
+	using namespace UE::NavMesh::Private;
+
+	return FMath::Clamp(DestNavMesh->CoveragePoolHeadroomInSlots, MinPoolHeadroomInSlots
+		, FMath::Max(MinPoolHeadroomInSlots, DetourMesh.getMaxTiles() / MaxPoolHeadroomDivisor));
+}
+
+int32 FRecastNavMeshGenerator::ReleaseHeldTilesToHeadroom(const dtNavMesh& DetourMesh, TArray<FNavTileRef>& OutReleasedTileRefs)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::ReleaseHeldTilesToHeadroom);
+
+	check(IsInGameThread());
+
+	using namespace UE::NavMesh::Private;
+
+	const int32 Headroom = GetPoolHeadroomInSlots(DetourMesh);
+	int32 FreeSlots = DetourMesh.getMaxTiles() - DetourMesh.getTileCount();
+	int32 PeekBudget = MaxHeldTilePeeksPerTick;
+	int32 NumReleased = 0;
+	TArray<FNavTileRef> CoordRefs;
+	FIntPoint HeldTileCoord;
+	uint8 HeldSignificance = 0;
+	while (PeekNextRemovableHeldTile(PeekBudget, HeldTileCoord, HeldSignificance))
+	{
+		if (FreeSlots >= Headroom || NumReleased >= MaxHeldTileReleasesPerTick)
+		{
+			// The peeked tile is the one the next removal takes, so the drain compares its candidates against it. It stays peeked for that removal.
+			return HeldSignificance;
+		}
+
+		HeldTilesBySignificance.Pop();
+
+		// The refs are read first, since RemoveTiles returns nothing. A held coord with no layer left in the mesh is dropped from the set instead.
+		CoordRefs.Reset();
+		DestNavMesh->GetNavMeshTilesAt(HeldTileCoord.X, HeldTileCoord.Y, CoordRefs);
+		if (CoordRefs.IsEmpty())
+		{
+			UnregisterExistingTile(HeldTileCoord);
+			continue;
+		}
+
+		const int32 TileCountBeforeRemoval = DetourMesh.getTileCount();
+		DestNavMesh->RemoveTiles({ HeldTileCoord });
+		const int32 NumLayersRemoved = TileCountBeforeRemoval - DetourMesh.getTileCount();
+		if (NumLayersRemoved <= 0)
+		{
+			// The navmesh refused (an override may, see ARecastNavMesh::RemoveTiles). Nothing is injected at the line this tick; the next tick
+			// tries the next held tile.
+			UE_CLOGF(!bHeldTileRemovalRefusalLogged, LogNavigation, Log
+				, "%ls: the navmesh removed none of held tile (%d,%d); coverage idles at the headroom line while removals are refused."
+				, *DestNavMesh->GetName(), HeldTileCoord.X, HeldTileCoord.Y);
+			bHeldTileRemovalRefusalLogged = true;
+			return -1;
+		}
+
+		bHeldTileRemovalRefusalLogged = false;
+		FreeSlots += NumLayersRemoved;
+		OutReleasedTileRefs.Append(CoordRefs);
+		++NumReleased;
+		++NumReleasesSinceRefresh;
+		UE_LOGF(LogNavigation, VeryVerbose, "%ls: released held tile (%d,%d) at significance %d for pool headroom, %d of %d slots free."
+			, *DestNavMesh->GetName(), HeldTileCoord.X, HeldTileCoord.Y, (int32)HeldSignificance, FreeSlots, DetourMesh.getMaxTiles());
+	}
+
+	// No removable held tile is left in this walk, or the peek budget is spent. That can happen before the headroom is restored or on
+	// the release that restores it. Either way the drain has no tile to compare against and injects nothing at the line until the next sort.
+	return -1;
+}
+
+void FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTileRefs)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::RunCoverageScan);
 
@@ -6511,8 +6627,8 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 		return;
 	}
 
-	// Runtime only: the scan below grows the navmesh outward by one ring of tiles per tick. In the editor it would
-	// spread from the tiles a baking volume built until it covered the whole map.
+	// Runtime only: the drain below grows the navmesh from the invokers outward. In the editor it would spread from the tiles a
+	// baking volume built until it covered the whole map.
 	const UWorld* World = GetWorld();
 	if (World == nullptr || !World->IsGameWorld())
 	{
@@ -6529,14 +6645,6 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 		return;
 	}
 
-	// Cold start: seed the frontier from existing boundaries. Runs before the pool/queue gates
-	// so an invoker build burst cannot stall it; the drain below still yields to invokers via those gates.
-	if (!bInitialFrontierScanComplete)
-	{
-		RunInitialFrontierScanSlice();
-		return;
-	}
-
 	const FPImplRecastNavMesh* NavMeshImpl = DestNavMesh->GetRecastNavMeshImpl();
 	const dtNavMesh* DetourMesh = NavMeshImpl ? NavMeshImpl->GetRecastMesh() : nullptr;
 	if (DetourMesh == nullptr)
@@ -6544,94 +6652,88 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 		return;
 	}
 
-	// Compact when the queue holds far more entries than the frontier has tiles. This runs before the gates below, so
-	// the queue stays bounded even when injection is throttled or turned off (the drain may not run in those cases).
-	if (DestNavMesh->CoverageFrontierQueue.Num() > 2 * (DestNavMesh->CoverageFrontier.Num() + 1))
+	// The drain follows the significance ranking. Without a field the NotBuilt walk has no counts and yields nothing.
+	if (!TileSignificanceField.IsValid())
 	{
-		DestNavMesh->CompactCoverageFrontierQueue();
-	}
-
-	// Pool-capacity gate: never attempt a coverage build that cannot fit; reserve headroom for invoker-driven builds.
-	// NumActiveTiles and getMaxTiles() are both layer counts, so the headroom fraction compares like with like.
-	const int32 PoolMax = DetourMesh->getMaxTiles();
-	if (PoolMax <= 0
-		|| static_cast<float>(NumActiveTiles) >= static_cast<float>(PoolMax) * DestNavMesh->CoveragePoolMaxUsageFraction)
-	{
-		UE_CLOGF(DestNavMesh->CoverageFrontier.Num() > 0, LogNavigation, VeryVerbose,
-			"%ls: background coverage idle - tile pool headroom reached (%d/%d), %d frontier tile(s) waiting.",
-			*DestNavMesh->GetName(), NumActiveTiles, PoolMax, DestNavMesh->CoverageFrontier.Num());
 		return;
 	}
+
+	// The headroom pass runs before the backlog gate: the builds in flight consume the headroom whether or not the drain injects this tick.
+	// Its released refs join the tick's updated tiles, so paths through them are invalidated and the debug draw refreshes with the landings.
+	const int32 NumUpdatedBeforeRelease = OutUpdatedTileRefs.Num();
+	const int32 LowestRemovableHeldSignificance = ReleaseHeldTilesToHeadroom(*DetourMesh, OutUpdatedTileRefs);
+	const bool bReleasedThisTick = OutUpdatedTileRefs.Num() > NumUpdatedBeforeRelease;
 
 	// Backlog gate: yield to invoker-driven work while the pending build list is deep.
 	if (PendingDirtyTiles.Num() >= DestNavMesh->CoveragePendingBacklogLimit)
 	{
-		UE_CLOGF(DestNavMesh->CoverageFrontier.Num() > 0, LogNavigation, VeryVerbose,
-			"%ls: background coverage yielding - pending build backlog deep (%d >= %d).",
-			*DestNavMesh->GetName(), PendingDirtyTiles.Num(), DestNavMesh->CoveragePendingBacklogLimit);
+		UE_LOGF(LogNavigation, VeryVerbose, "%ls: background coverage yielding - pending build backlog deep (%d >= %d)."
+			, *DestNavMesh->GetName(), PendingDirtyTiles.Num(), DestNavMesh->CoveragePendingBacklogLimit);
 		return;
 	}
 
-	// Coverage tiles rank strictly below the dirty-tile baseline so essential builds always outrank coverage (both
-	// constants live in UE::NavMesh::Private so the relationship cannot drift). Ring order comes from the order the
-	// queue is drained below, not from this value.
+	// Headroom line: the pass keeps GetPoolHeadroomInSlots() slots free for builds in flight. A claim reserves SlotsPerClaim slots (usage
+	// counts a build once, it lands up to AverageLayersPerTile layers, and a release frees a whole coord), and the drain is at the line
+	// when no whole claim fits below it. At the line every candidate must beat the tile the pass removes next by the margin; below it
+	// the drain fills with whole claims and no comparison. The design doc records why one comparison serves the whole batch.
+	const int32 PoolMax = DetourMesh->getMaxTiles();
+	const int32 LineUsage = PoolMax - GetPoolHeadroomInSlots(*DetourMesh);
+	const int32 PoolUsage = GetTilePoolUsage();
+	const int32 MeshTiles = DetourMesh->getTileCount();
+	const int32 SlotsPerClaim = FMath::Max(1, FMath::CeilToInt32(DestNavMesh->AverageLayersPerTile));
+	const int32 SlotsBelowLine = LineUsage - PoolUsage;
+	const bool bPoolAtLine = PoolMax <= 0 || bReleasedThisTick || SlotsBelowLine <= SlotsPerClaim;
+	const int32 MaxInjectSetting = FMath::Max(DestNavMesh->MaxCoverageTilesPerTick, 0);
+	const int32 MaxInject = bPoolAtLine
+		? FMath::Clamp((PoolMax - MeshTiles) / SlotsPerClaim - (PoolUsage - MeshTiles), 0, MaxInjectSetting)
+		: FMath::Min(MaxInjectSetting, SlotsBelowLine / SlotsPerClaim);
+	const int32 Margin = DestNavMesh->GetCoverageSignificanceMargin();
+
+	// Counted here so the stat's total includes only the ticks that passed the gates above.
+	++NumCoverageTicks;
+
+	// Coverage tiles rank below the dirty-tile baseline so essential builds outrank coverage; both constants live in
+	// UE::NavMesh::Private so the relationship cannot drift. Build order comes from the significance walk below, not from this value.
 	constexpr float CoveragePriority = UE::NavMesh::Private::CoveragePriority;
 
-	const int32 MaxInject = FMath::Max(DestNavMesh->MaxCoverageTilesPerTick, 0);
+	int32 CandidatePeekBudget = UE::NavMesh::Private::PeeksPerInjection * MaxInject;
 
-	// Oldest-first drain: pop from the front. A tile one ring out only enters the queue after its inner-ring neighbor
-	// builds, so the order tiles were added is already ring order - expands as a clean ring, no sort, no invoker dependence.
-	TArray<FIntPoint>& Queue = DestNavMesh->CoverageFrontierQueue;
-	int32& ReadIndex = DestNavMesh->CoverageFrontierQueueReadIndex;
-
-	// Capture the length now: AddToCoverageFrontier calls from SetTileBuildState (fired by ProcessTileTasksAndGetUpdatedTiles
-	// after this function returns) append past ScanLimit, so they are left for the next tick.
-	const int32 ScanLimit = Queue.Num();
-
+	// Most significant first: coverage grows outward from the invokers while the pass takes tiles from the far end of the same ranking.
+	// A candidate stays peeked until it is injected or found in flight, so one that loses the comparison waits for the next tick. A re-sort at
+	// the walk's end can offer a popped candidate again; ReAddTiles merges duplicate coords, so it is built once.
 	int32 Injected = 0;
 	TArray<FNavMeshDirtyTileElement> Batch;
 	Batch.Reserve(MaxInject);
 
-	while (ReadIndex < ScanLimit && Injected < MaxInject)
+	const FNavMeshNotBuiltTiles NotBuiltTiles = DestNavMesh->GetNotBuiltTiles();
+	FIntPoint Coord;
+	uint8 CandidateSignificance = 0;
+	while (Injected < MaxInject && CandidatePeekBudget > 0
+		&& NotBuiltTilesBySignificance.Peek(TileSignificanceField, NotBuiltTiles, Coord, CandidateSignificance))
 	{
-		const FIntPoint Coord = Queue[ReadIndex];
-		++ReadIndex; // every pop consumes its slot; a coord is popped at most once per time it was added to the frontier
+		--CandidatePeekBudget;
 
-		// Dead entry: this coord left the frontier (built / orphaned / injected) after it was added here, so skip it.
-		if (!DestNavMesh->CoverageFrontier.Contains(Coord))
+		// Already queued or building, by an invoker or by an earlier drain: leave it to that build and move past it.
+		if (IsTileBuildInFlight(Coord))
 		{
+			NotBuiltTilesBySignificance.Pop();
 			continue;
 		}
 
-		const ENavMeshTileBuildState CoordState = DestNavMesh->GetTileBuildState(Coord);
-
-		// Built via another path, or no longer next to a Built tile, or fell outside the grid extent: drop it from the set
-		// in all three cases.
-		if (CoordState != ENavMeshTileBuildState::NotBuilt || !DestNavMesh->HasBuiltNeighbor(Coord))
+		if (bPoolAtLine)
 		{
-			const TCHAR* Reason =
-				CoordState == ENavMeshTileBuildState::Built ? TEXT("drain: already Built") :
-				CoordState == ENavMeshTileBuildState::OutOfExtent ? TEXT("drain: out of extent") :
-				TEXT("drain: orphan, no Built neighbor");
-			DestNavMesh->RemoveFromCoverageFrontier(Coord, Reason);
-			continue;
+			// Each candidate must beat the tile the pass removes next; the walk is sorted, so the first that fails ends the tick. -1 means the
+			// pass found no removable held tile or the navmesh refused a removal: nothing is injected at the line.
+			LastComparedCandidateSignificance = CandidateSignificance;
+			LastComparedHeldSignificance = LowestRemovableHeldSignificance;
+			if (LowestRemovableHeldSignificance < 0 || CandidateSignificance <= LowestRemovableHeldSignificance + Margin)
+			{
+				++NumCoverageTicksStoppedAtComparison;
+				break;
+			}
 		}
 
-		// Already queued/building via a non-coverage path: it is being handled, so drop it rather than double-inject.
-		// If that build is lost it re-enters the frontier via a neighbor's later "neighbor of new Built" transition.
-		const bool bPending = PendingDirtyTiles.Contains(Coord);
-		const bool bRunning = !bPending
-			&& RunningDirtyTiles.ContainsByPredicate(
-				[&Coord](const TRunningTileElement<FRecastTileGeneratorWrapper>& Running) { return Running.Coord == Coord; });
-		if (bPending || bRunning)
-		{
-			DestNavMesh->RemoveFromCoverageFrontier(Coord, TEXT("drain: in flight elsewhere"));
-			continue;
-		}
-
-		// Inject, then drop from the frontier so each coord has one live queue entry.
-		// An empty build is re-added only when a neighbor later builds, so retries are bounded.
-		DestNavMesh->RegisterExistingTile(Coord);
+		NotBuiltTilesBySignificance.Pop();
 		if (GetTileBuildPriority(Coord) < CoveragePriority)
 		{
 			SetTileBuildPriority(Coord, CoveragePriority);
@@ -6640,20 +6742,16 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 		// Distance is MAX so ReAddTiles derives a ~0 proximity priority; the 0.5 set just above is what ranks this tile
 		// (below dirty tiles at 1.0). Priority is max-merged there, so the 0.5 survives.
 		Batch.Add(FNavMeshDirtyTileElement{ Coord, TNumericLimits<FVector::FReal>::Max(), ENavigationInvokerPriority::VeryLow });
-		DestNavMesh->RemoveFromCoverageFrontier(Coord, TEXT("injected"));
 		++Injected;
 
-		UE_LOGF(LogNavigation, VeryVerbose, "%ls: background coverage injecting tile (%d,%d).",
-			*DestNavMesh->GetName(), Coord.X, Coord.Y);
+		UE_LOGF(LogNavigation, VeryVerbose, "%ls: background coverage injecting tile (%d,%d).", *DestNavMesh->GetName(), Coord.X, Coord.Y);
 	}
 
-	// Save the read index and size for the log, then compact once the drain has read at least half the queue, so the
-	// queue stays sized to the frontier instead of growing with every tile ever added.
-	const int32 ReadIndexBeforeCompaction = ReadIndex;
-	const int32 QueueNumBeforeCompaction = Queue.Num();
-	if (ReadIndex > 0 && ReadIndex >= Queue.Num() / 2)
+	// Registered as held at injection so IsAllowedToAddTileLayers accepts the landing on a World Partition dynamic navmesh. Done after the
+	// loop, right before ReAddTiles marks the builds in flight, so the next headroom pass sees these tiles in flight rather than removable.
+	for (const FNavMeshDirtyTileElement& Element : Batch)
 	{
-		DestNavMesh->CompactCoverageFrontierQueue();
+		RegisterExistingTile(Element.Coordinates);
 	}
 
 	// One batched ReAddTiles: it re-merges the whole pending queue each call, so inject the entire slice at once.
@@ -6663,14 +6761,14 @@ void FRecastNavMeshGenerator::RunCoverageScan()
 
 		if (!bCoverageExpansionLogged)
 		{
-			UE_LOGF(LogNavigation, Log, "%ls: background coverage active - expanding outward from the built region (breadth-first ring order).",
-				*DestNavMesh->GetName());
+			UE_LOGF(LogNavigation, Log, "%ls: background coverage active - expanding outward from the invokers, most significant tiles first."
+				, *DestNavMesh->GetName());
 			bCoverageExpansionLogged = true;
 		}
 
-		UE_LOGF(LogNavigation, VeryVerbose, "%ls: background coverage injected %d tile(s) - frontier=%d, queue=%d/%d, pool=%d/%d, pending=%d.",
-			*DestNavMesh->GetName(), Batch.Num(), DestNavMesh->CoverageFrontier.Num(),
-			ReadIndexBeforeCompaction, QueueNumBeforeCompaction, NumActiveTiles, PoolMax, PendingDirtyTiles.Num());
+		UE_LOGF(LogNavigation, VeryVerbose
+			, "%ls: background coverage injected %d tile(s) - pool usage %d/%d counting builds in flight, line at %d, pending=%d."
+			, *DestNavMesh->GetName(), Batch.Num(), PoolUsage, PoolMax, LineUsage, PendingDirtyTiles.Num());
 	}
 }
 
@@ -6733,7 +6831,6 @@ bool FRecastNavMeshGenerator::ConstructTiledNavMesh()
 
 				if (bSuccess)
 				{
-					NumActiveTiles = GetTilesCountHelper(DetourMesh);
 					DestNavMesh->GetRecastNavMeshImpl()->SetRecastMesh(DetourMesh);
 
 					UE::NavMesh::Private::CheckTileIndicesInValidRange(InclusionBounds, *DestNavMesh);
@@ -6899,6 +6996,7 @@ bool FRecastNavMeshGenerator::RebuildAll()
 			ActiveTileSet = ActiveTileSet.Intersect(BakingVolumeTileSet);
 			ExistingTileSet = ExistingTileSet.Intersect(BakingVolumeTileSet);
 			DeferredDirtyTileSet = DeferredDirtyTileSet.Intersect(BakingVolumeTileSet);
+			HeldTilesBySignificance.Reset();
 		}
 #endif // WITH_EDITOR
 
@@ -7014,14 +7112,17 @@ void FRecastNavMeshGenerator::TickAsyncBuild(float DeltaSeconds)
 
 	const int32 NumTasksToSubmit = (bDoAsyncDataGathering ? 1 : MaxTileGeneratorTasks) - NumRunningTasks;
 
-	// Self-gated and self-throttled; without progressive build this is disabled.
+	// Checks its own conditions and its own refresh interval, and does nothing without progressive build. It runs before the coverage
+	// drain so both walks are sorted under this tick's field before the drain reads them.
 	RefreshTileSignificance();
 
 	// Inject background coverage tiles before consuming the queue so they are sorted and eligible this same tick.
-	// Self-gated (progressive build + invoker mode + preserve + pool/queue headroom); a cheap no-op otherwise.
-	RunCoverageScan();
+	// Self-gated (progressive build + invoker mode + preserve + pool/queue headroom); a cheap no-op otherwise. The held tiles it
+	// released this tick join the updated list, so they take the same invalidation and redraw as the landings below.
+	TArray<FNavTileRef> UpdatedTileRefs;
+	RunCoverageScan(UpdatedTileRefs);
 
-	TArray<FNavTileRef> UpdatedTileRefs = ProcessTileTasksAndGetUpdatedTiles(NumTasksToSubmit);
+	UpdatedTileRefs.Append(ProcessTileTasksAndGetUpdatedTiles(NumTasksToSubmit));
 			
 	if (UpdatedTileRefs.Num() > 0)
 	{
@@ -7177,6 +7278,7 @@ void FRecastNavMeshGenerator::RestrictBuildingToActiveTiles(bool InRestrictBuild
 			{
 				ExistingTileSet.Reset();
 				DeferredDirtyTileSet.Reset();
+				HeldTilesBySignificance.Reset();
 			}
 
 #if WITH_EDITOR
@@ -7199,11 +7301,7 @@ void FRecastNavMeshGenerator::RestrictBuildingToActiveTiles(bool InRestrictBuild
 						const FIntPoint TileCoord(Tile->header->x, Tile->header->y);
 
 						ActiveTileSet.FindOrAdd(TileCoord);
-
-						if (bPreserveExistingTiles)
-						{
-							ExistingTileSet.FindOrAdd(TileCoord);
-						}
+						RegisterExistingTile(TileCoord);
 					}
 				}
 			}
@@ -7220,6 +7318,7 @@ void FRecastNavMeshGenerator::RestrictBuildingToActiveTiles(bool InRestrictBuild
 			{
 				ExistingTileSet.Reset();
 				DeferredDirtyTileSet.Reset();
+				HeldTilesBySignificance.Reset();
 			}
 		}
 	}
@@ -7337,12 +7436,68 @@ void FRecastNavMeshGenerator::ResetTimeSlicedTileGeneratorSync()
 	SyncTimeSlicedData.AddGenTilesLayerIndex = 0;
 }
 
+void FRecastNavMeshGenerator::RegisterExistingTile(const FIntPoint& TileCoord)
+{
+	check(IsInGameThread());
+
+	if (!bPreserveExistingTiles)
+	{
+		return;
+	}
+
+	bool bAlreadyInSet = false;
+	ExistingTileSet.Add(TileCoord, &bAlreadyInSet);
+	if (!bAlreadyInSet)
+	{
+		HeldTilesBySignificance.OnTileAdded(TileSignificanceField, TileCoord);
+	}
+}
+
+void FRecastNavMeshGenerator::UnregisterExistingTile(const FIntPoint& TileCoord)
+{
+	check(IsInGameThread());
+
+	if (!bPreserveExistingTiles)
+	{
+		return;
+	}
+
+	if (ExistingTileSet.Remove(TileCoord) > 0)
+	{
+		HeldTilesBySignificance.OnTileRemoved(TileSignificanceField, TileCoord);
+	}
+
+	DeferredDirtyTileSet.Remove(TileCoord);
+}
+
+int32 FRecastNavMeshGenerator::GetNumActiveTiles() const
+{
+	return DestNavMesh ? DestNavMesh->GetNumActiveTiles() : 0;
+}
+
+#if !UE_BUILD_SHIPPING
+void FRecastNavMeshGenerator::ValidateSignificanceTileCounts(FOutputDevice& Out) const
+{
+	check(IsInGameThread());
+
+	Out.Logf(TEXT("Held tiles (ExistingTileSet):"));
+	HeldTilesBySignificance.ValidateTileCounts(TileSignificanceField, ExistingTileSet, Out);
+	if (DestNavMesh != nullptr)
+	{
+		Out.Logf(TEXT("NotBuilt tiles (TileStateGrid):"));
+		NotBuiltTilesBySignificance.ValidateTileCounts(TileSignificanceField, DestNavMesh->GetNotBuiltTiles(), Out);
+	}
+}
+#endif // !UE_BUILD_SHIPPING
+
 //@TODO Investigate removing from RunningDirtyTiles here too (or at least not using the results in any way)
 void FRecastNavMeshGenerator::RemoveTiles(const TArray<FIntPoint>& Tiles)
 {
+	check(IsInGameThread());
+
 	dtNavMesh* DetourMesh = DestNavMesh->GetRecastNavMeshImpl()->GetRecastMesh();
 	const bool bIsDetourMeshValid = DetourMesh && !DetourMesh->isEmpty(); 
-	
+
 	for (const FIntPoint& TileXY : Tiles)
 	{
 		if (bIsDetourMeshValid)
@@ -7365,11 +7520,7 @@ void FRecastNavMeshGenerator::RemoveTiles(const TArray<FIntPoint>& Tiles)
 			}
 		}
 
-		if (bPreserveExistingTiles)
-		{
-			ExistingTileSet.Remove(TileXY);
-			DeferredDirtyTileSet.Remove(TileXY);
-		}
+		UnregisterExistingTile(TileXY);
 	}
 }
 
@@ -7518,7 +7669,6 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::RemoveTileLayersAndGetUpdatedTiles(
 				const int32 LayerIndex = Tiles[i]->header->layer;
 				dtPolyRef TileRef = DetourMesh->getTileRef(Tiles[i]);
 
-				NumActiveTiles--;
 				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, TileRef);
 
 				DetourMesh->removeTile(TileRef, nullptr, nullptr);
@@ -7572,7 +7722,6 @@ void FRecastNavMeshGenerator::RemoveTileLayers(dtNavMesh* DetourMesh, const int3
 		for (int32 i = 0; i < NumLayers; i++)
 		{
 			const dtPolyRef TileRef = DetourMesh->getTileRef(Tiles[i]);
-			NumActiveTiles--;
 
 			UE_SUPPRESS(LogNavigation, VeryVerbose,
 			{
@@ -7600,15 +7749,14 @@ void FRecastNavMeshGenerator::RemoveTileLayers(dtNavMesh* DetourMesh, const int3
 	}
 }
 
-void FRecastNavMeshGenerator::MarkProgressiveTileProcessed(const FIntPoint& Coord)
+void FRecastNavMeshGenerator::MarkTileProcessed(const FIntPoint& Coord)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::MarkProgressiveTileProcessed);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastNavMeshGenerator::MarkTileProcessed);
 
 	check(IsInGameThread());
 
-	// The tile was processed but produced no geometry. Under the "Built == processed" contract mark it Built so
-	// background coverage advances past it (SetTileBuildState's frontier maintenance expands the ring to its further
-	// neighbors) instead of leaving it NotBuilt and re-injecting it every tick.
+	// The tile was processed but produced no geometry. Under the "Built == processed" contract mark it Built so background
+	// coverage moves past it instead of leaving it NotBuilt and re-injecting it every tick.
 	if (!DestNavMesh->bEnableProgressiveBuild)
 	{
 		return;
@@ -7625,11 +7773,30 @@ void FRecastNavMeshGenerator::MarkProgressiveTileProcessed(const FIntPoint& Coor
 
 	// Nothing to preserve when the tile ended empty: drop it from the preserved set so ExistingTileSet stays bounded by
 	// real navmesh. Guard on the live tile count - with geometry-rebuild disabled, stale geometry may remain.
+	UnregisterExistingTileIfNoLayerLeft(Coord);
+}
+
+void FRecastNavMeshGenerator::MarkTileUnprocessed(const FIntPoint& Coord)
+{
+	check(IsInGameThread());
+
+	if (!DestNavMesh->bEnableProgressiveBuild)
+	{
+		return;
+	}
+
+	// NotBuilt puts the tile back in the NotBuilt walk. It stays held while any layer remains.
+	DestNavMesh->SetTileBuildState(Coord, ENavMeshTileBuildState::NotBuilt);
+	UnregisterExistingTileIfNoLayerLeft(Coord);
+}
+
+void FRecastNavMeshGenerator::UnregisterExistingTileIfNoLayerLeft(const FIntPoint& Coord)
+{
 	const FPImplRecastNavMesh* NavMeshImpl = DestNavMesh->GetRecastNavMeshImpl();
 	const dtNavMesh* DetourMesh = NavMeshImpl ? NavMeshImpl->GetRecastMesh() : nullptr;
-	if (DetourMesh != nullptr && DetourMesh->getTileCountAt(Coord.X, Coord.Y) == 0)
+	if (DetourMesh == nullptr || DetourMesh->getTileCountAt(Coord.X, Coord.Y) == 0)
 	{
-		DestNavMesh->UnregisterExistingTile(Coord);
+		UnregisterExistingTile(Coord);
 	}
 }
 
@@ -7645,11 +7812,13 @@ FRecastNavMeshGenerator::FSyncTimeSlicedData::FSyncTimeSlicedData()
 	, ProcessTileTasksSyncState(EProcessTileTasksSyncTimeSlicedState::Init)
 	, AddGeneratedTilesState(EAddGeneratedTilesTimeSlicedState::Init)
 	, AddGenTilesLayerIndex(0)
+	, bAddGenTilesLayerDropped(false)
 	, TimeSliceManager(nullptr)
 {
 }
 
-void FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTileGenerator& TileGenerator, const TMap<int32, dtPolyRef>& OldLayerTileIdMap, TArray<FNavTileRef>& OutResultTileRefs)
+bool FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTileGenerator& TileGenerator
+	, const TMap<int32, dtPolyRef>& OldLayerTileIdMap, TArray<FNavTileRef>& OutResultTileRefs)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastAddGeneratedTileLayer);
 
@@ -7669,13 +7838,13 @@ void FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 	TArray<FNavMeshTileData>& TileLayers = TileGenerator.GetNavigationData();
 	dtTileRef OldTileRef = DetourMesh->getTileRefAt(TileX, TileY, LayerIndex);
 	const int32 LayerDataIndex = TileLayers.IndexOfByPredicate(FLayerIndexFinder(LayerIndex));
+	bool bLayerDropped = false;
 
 	if (LayerDataIndex != INDEX_NONE)
 	{
 		FNavMeshTileData& LayerData = TileLayers[LayerDataIndex];
 		if (OldTileRef)
 		{
-			NumActiveTiles--;
 			DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, OldTileRef);
 
 			DetourMesh->removeTile(OldTileRef, nullptr, nullptr);
@@ -7712,15 +7881,23 @@ void FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 			{
 				if (dtStatusDetail(status, DT_OUT_OF_MEMORY))
 				{
-					UE_LOGF(LogNavigation, Warning, 
-						"%ls> Failed to add tile (%d,%d:%d), %d tile limit reached! (from %s). Increase AverageLayersPerTile or, if using FixedTilePoolSize, increase the TilePoolSize or use bigger tiles.",
+					// The tile is not marked Built below: a dropped layer is not finished.
+					bLayerDropped = true;
+					UE_LOGF(LogNavigation, Warning,
+						"%ls> Failed to add tile (%d,%d:%d), %d tile limit reached! (from %s). "
+						"Increase AverageLayersPerTile or, if using FixedTilePoolSize, increase the TilePoolSize or use bigger tiles.",
 						*DestNavMesh->GetName(), TileX, TileY, LayerIndex, DetourMesh->getMaxTiles(), __FUNCTION__);
 				}
 			}
 			else
 			{
 				OutResultTileRefs.AddUnique(FNavTileRef(ResultTileRef));
-				NumActiveTiles++;
+				// Held only where the headroom pass can release it: IsTileSignificanceAllowed is the configuration ReleaseHeldTilesToHeadroom
+				// needs. Elsewhere, invoker tiles stay transient.
+				if (bPreserveExistingTiles && IsTileSignificanceAllowed())
+				{
+					RegisterExistingTile(FIntPoint(TileX, TileY));
+				}
 
 				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("added generated"), *DetourMesh, TileX, TileY, LayerIndex, ResultTileRef);
 
@@ -7733,21 +7910,20 @@ void FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 	}
 	else
 	{
-		// remove the layer since it ended up empty
+		// The layer ended up empty: remove the one it replaces.
 		DetourMesh->removeTile(OldTileRef, nullptr, nullptr);
 
 		OutResultTileRefs.AddUnique(FNavTileRef(OldTileRef));
 	}
 
-	// A finished tile is Built whether or not it produced geometry, so coverage treats empty (water/cliff/void) tiles as
-	// processed and expands past them instead of re-injecting them. Empty tiles leave ExistingTileSet at per-tile completion.
-	// Note: this is per-layer, so a multi-layer tile re-marks Built (and re-adds its neighbors to the frontier) once per
-	// layer. Harmless: the adds are idempotent and the drain only runs between ProcessTileTasks passes, by which point the
-	// tile is fully built; at worst a neighbor builds a tick early in the time-sliced path (ring order is approximate).
-	if (DestNavMesh->bEnableProgressiveBuild)
+	// A finished tile is Built whether or not it produced geometry, so coverage walks past empty (water/cliff/void) tiles instead of
+	// re-injecting them. A dropped layer is not finished. Called per layer; SetTileBuildState counts only the first change.
+	if (DestNavMesh->bEnableProgressiveBuild && !bLayerDropped)
 	{
 		DestNavMesh->SetTileBuildState(FIntPoint(TileX, TileY), ENavMeshTileBuildState::Built);
 	}
+
+	return !bLayerDropped;
 }
 
 bool FRecastNavMeshGenerator::IsAllowedToAddTileLayers(const FIntPoint Tile) const
@@ -7859,6 +8035,7 @@ ETimeSliceWorkResult FRecastNavMeshGenerator::AddGeneratedTilesTimeSliced(FRecas
 		SyncTimeSlicedData.OldLayerTileIdMapCached.Reset();
 		SyncTimeSlicedData.OldLayerTileIdMapCached.Reserve(TileLayers.Num());
 		SyncTimeSlicedData.AddGenTilesLayerIndex = TileGenerator.GetDirtyLayersMask().Find(true);
+		SyncTimeSlicedData.bAddGenTilesLayerDropped = false;
 		if (TileGenerator.IsFullyRegenerated())
 		{
 			// remove all layers
@@ -7883,7 +8060,12 @@ ETimeSliceWorkResult FRecastNavMeshGenerator::AddGeneratedTilesTimeSliced(FRecas
 						break;
 					}
 
-					AddGeneratedTileLayer(SyncTimeSlicedData.AddGenTilesLayerIndex, TileGenerator, SyncTimeSlicedData.OldLayerTileIdMapCached, SyncTimeSlicedData.ResultTileRefsCached);
+					const bool bLayerProcessed = AddGeneratedTileLayer(SyncTimeSlicedData.AddGenTilesLayerIndex, TileGenerator
+						, SyncTimeSlicedData.OldLayerTileIdMapCached, SyncTimeSlicedData.ResultTileRefsCached);
+					if (!bLayerProcessed)
+					{
+						SyncTimeSlicedData.bAddGenTilesLayerDropped = true;
+					}
 
 					MARK_TIMESLICE_SECTION_DEBUG(SyncTimeSlicedData.TimeSliceManager->GetTimeSlicer(), AddTiles);
 
@@ -7914,12 +8096,18 @@ ETimeSliceWorkResult FRecastNavMeshGenerator::AddGeneratedTilesTimeSliced(FRecas
 			ClearTileBuildPriority(FIntPoint(TileX, TileY));
 		}
 
-		// Built with no geometry: AddGeneratedTileLayer never ran, so the tile is still NotBuilt. Mark it processed
-		// (Built) so coverage expands past it, and drop it from the preserved set so ExistingTileSet stays bounded by
-		// real navmesh and empty tiles do not ride the deferred-dirty / IsAllowedToAddTileLayers paths.
-		if (DestNavMesh->bEnableProgressiveBuild && DetourMesh != nullptr && DetourMesh->getTileCountAt(TileX, TileY) == 0)
+		// A dropped layer leaves the tile NotBuilt (MarkTileUnprocessed). A coord left with no layer and no drop produced no geometry: Built,
+		// and out of the held set.
+		if (DestNavMesh->bEnableProgressiveBuild)
 		{
-			MarkProgressiveTileProcessed(FIntPoint(TileX, TileY));
+			if (SyncTimeSlicedData.bAddGenTilesLayerDropped)
+			{
+				MarkTileUnprocessed(FIntPoint(TileX, TileY));
+			}
+			else if (DetourMesh != nullptr && DetourMesh->getTileCountAt(TileX, TileY) == 0)
+			{
+				MarkTileProcessed(FIntPoint(TileX, TileY));
+			}
 		}
 
 		SyncTimeSlicedData.AddGenTilesLayerIndex = 0;
@@ -7949,6 +8137,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 	dtNavMesh* DetourMesh = DestNavMesh->GetRecastNavMeshImpl()->GetRecastMesh();
 	const int32 FirstDirtyTileIndex = TileGenerator.GetDirtyLayersMask().Find(true);
 
+	bool bLayerDropped = false;
 	if (DetourMesh != nullptr
 		&& IsAllowedToAddTileLayers(FIntPoint(TileX, TileY))
 		&& FirstDirtyTileIndex != INDEX_NONE)
@@ -7958,9 +8147,9 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 
 		for (int32 LayerIndex = FirstDirtyTileIndex; LayerIndex < TileGenerator.GetDirtyLayersMask().Num(); ++LayerIndex)
 		{
-			if (TileGenerator.IsLayerChanged(LayerIndex))
+			if (TileGenerator.IsLayerChanged(LayerIndex) && !AddGeneratedTileLayer(LayerIndex, TileGenerator, OldLayerTileIdMap, ResultTileRefs))
 			{
-				AddGeneratedTileLayer(LayerIndex, TileGenerator, OldLayerTileIdMap, ResultTileRefs);
+				bLayerDropped = true;
 			}
 		}
 	}
@@ -7971,12 +8160,18 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 		ClearTileBuildPriority(FIntPoint(TileX, TileY));
 	}
 
-	// Built with no geometry: AddGeneratedTileLayer never ran, so the tile is still NotBuilt. Mark it processed
-	// (Built) so coverage expands past it, and drop it from the preserved set so ExistingTileSet stays bounded by
-	// real navmesh and empty tiles do not ride the deferred-dirty / IsAllowedToAddTileLayers paths.
-	if (DestNavMesh->bEnableProgressiveBuild && DetourMesh != nullptr && DetourMesh->getTileCountAt(TileX, TileY) == 0)
+	// A dropped layer leaves the tile NotBuilt (MarkTileUnprocessed). A coord left with no layer and no drop produced no geometry: Built, and
+	// out of the held set.
+	if (DestNavMesh->bEnableProgressiveBuild)
 	{
-		MarkProgressiveTileProcessed(FIntPoint(TileX, TileY));
+		if (bLayerDropped)
+		{
+			MarkTileUnprocessed(FIntPoint(TileX, TileY));
+		}
+		else if (DetourMesh != nullptr && DetourMesh->getTileCountAt(TileX, TileY) == 0)
+		{
+			MarkTileProcessed(FIntPoint(TileX, TileY));
+		}
 	}
 
 	return ResultTileRefs;
@@ -7984,6 +8179,8 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 
 void FRecastNavMeshGenerator::DiscardCurrentBuildingTasks()
 {
+	check(IsInGameThread());
+
 	PendingDirtyTiles.Empty();
 	
 	for (TRunningTileElement<FRecastTileGeneratorWrapper>& Element : RunningDirtyTiles)
@@ -8004,18 +8201,25 @@ void FRecastNavMeshGenerator::DiscardCurrentBuildingTasks()
 	ClearAllTileBuildPriorities();
 
 	// Coverage registers tiles before they build; the discard above abandoned those builds, so prune preserved coords
-	// with no live geometry to avoid leaving a dead-zone. They re-seed into the frontier on the next scan/neighbor build.
+	// with no live geometry. They stay NotBuilt in the grid, where the NotBuilt walk reaches them again.
 	if (DestNavMesh && DestNavMesh->bEnableProgressiveBuild && bPreserveExistingTiles && !ExistingTileSet.IsEmpty())
 	{
 		const FPImplRecastNavMesh* NavMeshImpl = DestNavMesh->GetRecastNavMeshImpl();
 		if (const dtNavMesh* DetourMesh = NavMeshImpl ? NavMeshImpl->GetRecastMesh() : nullptr)
 		{
-			for (TSet<FIntPoint>::TIterator It = ExistingTileSet.CreateIterator(); It; ++It)
+			// Collect first: UnregisterExistingTile removes from the set, which cannot happen while it is being iterated.
+			TArray<FIntPoint> PreservedTilesWithoutGeometry;
+			for (const FIntPoint& TileCoord : ExistingTileSet)
 			{
-				if (DetourMesh->getTileCountAt(It->X, It->Y) == 0)
+				if (DetourMesh->getTileCountAt(TileCoord.X, TileCoord.Y) == 0)
 				{
-					It.RemoveCurrent();
+					PreservedTilesWithoutGeometry.Add(TileCoord);
 				}
+			}
+
+			for (const FIntPoint& TileCoord : PreservedTilesWithoutGeometry)
+			{
+				UnregisterExistingTile(TileCoord);
 			}
 		}
 	}
@@ -8750,12 +8954,12 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAsyncAndGetUpdatedT
 			else if (!bGeometryRebuildDisabled)
 			{
 				RemoveLayers(PendingElement.Coord, UpdatedTiles);
-				MarkProgressiveTileProcessed(PendingElement.Coord);
+				MarkTileProcessed(PendingElement.Coord);
 			}
 			else
 			{
 				// Geometry rebuild disabled: RemoveLayers is skipped, but the tile was still processed.
-				MarkProgressiveTileProcessed(PendingElement.Coord);
+				MarkTileProcessed(PendingElement.Coord);
 			}
 
 			// Remove submitted element from pending list
@@ -8957,7 +9161,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncTimeSlicedAndGe
 						RemoveLayers(TileLocation, UpdatedTiles);
 					}
 
-					MarkProgressiveTileProcessed(TileLocation);
+					MarkTileProcessed(TileLocation);
 				}
 
 				MARK_TIMESLICE_SECTION_DEBUG(SyncTimeSlicedData.TimeSliceManager->GetTimeSlicer(), CreateTileGenerator);
@@ -9135,12 +9339,12 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncAndGetUpdatedTi
 		else if (!bGeometryRebuildDisabled)
 		{
 			RemoveLayers(TileLocation, UpdatedTiles);
-			MarkProgressiveTileProcessed(TileLocation);
+			MarkTileProcessed(TileLocation);
 		}
 		else
 		{
 			// Geometry rebuild disabled: RemoveLayers is skipped, but the tile was still processed.
-			MarkProgressiveTileProcessed(TileLocation);
+			MarkTileProcessed(TileLocation);
 		}
 
 		NumProcessedTasks++;

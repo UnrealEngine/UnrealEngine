@@ -463,13 +463,11 @@ namespace NavMeshToolset
 		OutStats.GridTileCount = EngineStats.GridTileCount;
 		OutStats.BuiltCount = EngineStats.BuiltCount;
 		OutStats.NotBuiltCount = EngineStats.NotBuiltCount;
-		OutStats.FrontierCount = EngineStats.FrontierCount;
 		OutStats.PendingCount = EngineStats.PendingCount;
 		OutStats.BuildingCount = EngineStats.BuildingCount;
 		OutStats.ActiveCount = EngineStats.ActiveCount;
 		OutStats.PassiveCount = EngineStats.PassiveCount;
 		OutStats.DeferredDirtyCount = EngineStats.DeferredDirtyCount;
-		OutStats.bInitialScanComplete = EngineStats.bInitialScanComplete;
 		OutStats.bPreserveTiles = EngineStats.bPreserveTiles;
 	}
 

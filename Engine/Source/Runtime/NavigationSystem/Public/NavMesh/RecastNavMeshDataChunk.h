@@ -37,7 +37,7 @@ struct FRecastTileData
 	int32					TileCacheDataSize;
 	TSharedPtr<FRawData>	TileCacheRawData;
 
-	// Whether this tile is attached to NavMesh
+	// Set by AttachTiles, cleared by DetachTiles. A headroom release can free the tile in between; the entry then has no data.
 	bool					bAttached;	
 };
 

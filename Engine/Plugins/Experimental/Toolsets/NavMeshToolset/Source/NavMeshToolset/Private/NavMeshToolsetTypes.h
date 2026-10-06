@@ -513,10 +513,6 @@ struct FNavMeshToolsetAdaptiveBuildStats
 	UPROPERTY()
 	int32 NotBuiltCount = 0;
 
-	/** NotBuilt tiles adjacent to a Built tile, queued for expansion. */
-	UPROPERTY()
-	int32 FrontierCount = 0;
-
 	/** Tiles waiting on the generator queue. */
 	UPROPERTY()
 	int32 PendingCount = 0;
@@ -536,10 +532,6 @@ struct FNavMeshToolsetAdaptiveBuildStats
 	/** Dirty tiles deferred because they are passive. */
 	UPROPERTY()
 	int32 DeferredDirtyCount = 0;
-
-	/** True once the initial coverage scan finished. */
-	UPROPERTY()
-	bool bInitialScanComplete = false;
 
 	/** True when preserve-tiles (hybrid invoker) mode is on. */
 	UPROPERTY()

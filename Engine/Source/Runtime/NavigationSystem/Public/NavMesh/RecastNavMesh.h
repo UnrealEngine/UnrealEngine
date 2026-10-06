@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/ObjectMacros.h"
+#include "Containers/ArrayView.h"
 #include "Templates/SubclassOf.h"
 #include "EngineDefines.h"
 #include "LinkGenerationConfig.h"
@@ -583,7 +584,13 @@ enum class ENavMeshTileBuildState : uint8
 	// @todo More states will be added in the future
 };
 
-/** Rectangle of tile coords covered by ARecastNavMesh::TileStateGrid. */
+/**
+ * Rectangle of tile coords covered by ARecastNavMesh::TileStateGrid, and the mapping between a tile coord and its index in that
+ * row-major grid. Origin is the lowest tile coord of the rectangle; Width and Height count tiles. ToIndex returns INDEX_NONE for a
+ * coord outside the rectangle and ToCoord inverts it for a valid index. Num is Width times Height, and the grid sizing code caps it at
+ * MaxAllowedNum so bad bounds or tiny tiles cannot allocate gigabytes. FNavMeshNotBuiltTiles indexes its grid bytes with the same struct,
+ * so an extent change means every stored index names a different tile.
+ */
 struct FNavMeshTileGridExtent
 {
 	/** Upper bound on Width*Height. Prevents accidental multi-GB allocations from bad bounds or unreasonably small tile sizes. */
@@ -609,6 +616,12 @@ struct FNavMeshTileGridExtent
 		return Index <= MAX_int32 ? static_cast<int32>(Index) : INDEX_NONE;
 	}
 
+	/** Inverse of ToIndex for a valid index, 0 <= Index < Num(). An empty extent has no valid index, and Width 0 divides by zero. */
+	FIntPoint ToCoord(int32 Index) const
+	{
+		return FIntPoint(Origin.X + Index % Width, Origin.Y + Index / Width);
+	}
+
 	int32 Num() const
 	{
 		// Use int64 multiplication to avoid silent int32 overflow before clamping.
@@ -632,21 +645,105 @@ struct FNavMeshTileGridExtent
 	bool operator==(const FNavMeshTileGridExtent& Other) const = default;
 };
 
-/** Snapshot of the progressive-build / hybrid-invoker tile state, for the on-screen debug stats panel.
- *  Filled by ARecastNavMesh::GetAdaptiveBuildStats. All counts are tile counts within the grid extent. */
+/**
+ * Set-like view of the NotBuilt tiles in ARecastNavMesh::TileStateGrid. It stores no tiles of its own: Contains reads one grid byte, Num
+ * is the count the grid's writers keep (the grid size minus NumBuiltTiles), and iteration walks the bytes in grid order and skips the
+ * Built ones. ARecastNavMesh::GetNotBuiltTiles makes one for a single game-thread call. The view points into the grid, so it must not
+ * outlive it or be kept across a grid resize.
+ */
+struct FNavMeshNotBuiltTiles
+{
+	/** Forward iterator over the view: yields the coord of each NotBuilt byte in grid order and skips Built bytes as it advances.
+	 *  It holds a reference to the view, so it lives no longer than the view does. */
+	class FConstIterator
+	{
+	public:
+		FConstIterator(const FNavMeshNotBuiltTiles& InTiles, int32 InIndex)
+			: Tiles(InTiles)
+			, Index(InIndex)
+		{
+			SkipBuiltTiles();
+		}
+
+		FIntPoint operator*() const
+		{
+			return Tiles.Extent.ToCoord(Index);
+		}
+
+		FConstIterator& operator++()
+		{
+			++Index;
+			SkipBuiltTiles();
+			return *this;
+		}
+
+		bool operator!=(const FConstIterator& Other) const
+		{
+			return Index != Other.Index;
+		}
+
+	private:
+		void SkipBuiltTiles()
+		{
+			while (Index < Tiles.TileStates.Num() && Tiles.TileStates[Index] != static_cast<uint8>(ENavMeshTileBuildState::NotBuilt))
+			{
+				++Index;
+			}
+		}
+
+		const FNavMeshNotBuiltTiles& Tiles;
+		int32 Index;
+	};
+
+	bool Contains(const FIntPoint& Coord) const
+	{
+		const int32 Index = Extent.ToIndex(Coord);
+		return Index != INDEX_NONE && TileStates[Index] == static_cast<uint8>(ENavMeshTileBuildState::NotBuilt);
+	}
+
+	int32 Num() const
+	{
+		return NumNotBuiltTiles;
+	}
+
+	FConstIterator begin() const
+	{
+		return FConstIterator(*this, 0);
+	}
+
+	FConstIterator end() const
+	{
+		return FConstIterator(*this, TileStates.Num());
+	}
+
+	/** One ENavMeshTileBuildState per tile of Extent, in row-major order. */
+	TConstArrayView<uint8> TileStates;
+	FNavMeshTileGridExtent Extent;
+	int32 NumNotBuiltTiles = 0;
+};
+
+/**
+ * Snapshot of the progressive-build / hybrid-invoker tile state for an on-screen debug stats panel.
+ * ARecastNavMesh::GetAdaptiveBuildStats fills it on the game thread from the tile state grid, the generator's build queues and the
+ * coverage drain: tile counts by state within the grid extent, the invoker sets, the releases of the last refresh interval with the
+ * pair the last comparison read, and the coverage tick counters.
+ */
 struct FAdaptiveNavMeshBuildStats
 {
 	int32 GridTileCount = 0;	// Total tiles in the grid extent (Width * Height).
 	int32 BuiltCount = 0;		// Tiles whose cached state is Built.
 	int32 NotBuiltCount = 0;	// Tiles whose cached state is NotBuilt.
-	int32 FrontierCount = 0;	// NotBuilt tiles queued for the background coverage scan.
 	int32 PendingCount = 0;		// Tiles queued for a build worker (FRecastNavMeshGenerator::PendingDirtyTiles).
 	int32 BuildingCount = 0;	// Tiles with a build task submitted (RunningDirtyTiles; may include unreaped tasks).
 	int32 ActiveCount = 0;		// Tiles inside an invoker's GenerationRadius (ActiveTileSet).
 	int32 PassiveCount = 0;		// Preserved but not active (ExistingTileSet minus ActiveTileSet).
 	int32 DeferredDirtyCount = 0;	// Passive tiles with a queued geometry change (DeferredDirtyTileSet).
-	int32 InitialScanCursor = 0;	// Linear cursor into the grid extent for the cold-start frontier scan.
-	bool bInitialScanComplete = false;	// True once the cold-start frontier scan has walked the whole extent.
+	int32 ReleasesLastRefreshInterval = 0;	// Held tiles released for pool headroom between the previous two significance refreshes.
+	int32 LastComparedCandidateSignificance = -1;	// The NotBuilt tile of the last coverage comparison at the headroom line; -1 with none.
+	int32 LastComparedHeldSignificance = -1;	// The held tile the pass would have removed next, at that comparison; -1 with none.
+	int32 CoverageSignificanceMargin = 0;	// ARecastNavMesh::CoverageSignificanceMargin clamped at 0.
+	int32 CoverageTickCount = 0;	// Coverage drain ticks that passed the gates since the last reset.
+	int32 StoppedAtComparisonTickCount = 0;	// Of those, ticks ending at the comparison: candidate lost, no removable held tile or refused removal.
 	bool bPreserveTiles = false;	// True when the generator preserves tiles outside invoker radius.
 };
 
@@ -814,26 +911,33 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
 	uint32 bEnableProgressiveBuild:1;
 
-	/** Experimental background coverage scan: max coverage tile injections per tick (0 disables injection). Active only in
-	 *  game worlds, with bEnableProgressiveBuild, invoker mode and bPreserveTilesOutsideInvokerRadius all on. Default 16. */
+	/** Experimental background coverage scan: max coverage tile injections per tick (0 disables injection; the headroom release still runs).
+	 *  Active only in game worlds, with bEnableProgressiveBuild, invoker mode and bPreserveTilesOutsideInvokerRadius all on. Default 16. */
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="1024"))
 	int32 MaxCoverageTilesPerTick = 16;
-
-	/** Experimental background coverage scan: cold-start initial frontier-scan slice size, in tiles examined per tick (0 disables the
-	 *  cold-start scan). Only the one-time initial scan reads this; the steady-state drain is capped by
-	 *  MaxCoverageTilesPerTick. Default 256. */
-	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="65536"))
-	int32 MaxCoverageInitialScanTilesPerTick = 256;
 
 	/** Experimental background coverage scan: while at least this many tiles are already pending build, coverage skips
 	 *  injecting (0 stops it). Higher values also raise per-tick ReAddTiles rebuild/sort cost. Default 64. */
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="65536"))
 	int32 CoveragePendingBacklogLimit = 64;
 
-	/** Experimental background coverage scan: max tile-pool usage fraction for coverage. While pool usage is at/above this fraction,
-	 *  coverage is skipped each tick, reserving the remainder for invoker-driven essential builds. Default 0.9 (reserve top 10%). */
-	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0.0", ClampMax="1.0"))
-	float CoveragePoolMaxUsageFraction = 0.9f;
+	/** Experimental background coverage scan: pool slots kept free for the tiles being built, by removing the least significant held
+	 *  tiles whenever fewer are free. Clamped between 1 and a quarter of the pool. At that line coverage builds only NotBuilt tiles that
+	 *  beat the next tile to be removed by CoverageSignificanceMargin, as many per tick as fit in the free slots after the builds in flight
+	 *  at AverageLayersPerTile slots each, capped by MaxCoverageTilesPerTick. Default 256. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="1", ClampMax="65536"))
+	int32 CoveragePoolHeadroomInSlots = 256;
+
+	/** Experimental. At the headroom line, coverage builds a NotBuilt tile only when its significance exceeds that of the next held tile to
+	 *  be removed by more than this. One level is one field cell from the nearest invoker. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="16"))
+	int32 CoverageSignificanceMargin = 2;
+
+	/** The margin the coverage comparison uses. Config can bypass the property's ClampMin, and a negative margin would let a worse tile win. */
+	int32 GetCoverageSignificanceMargin() const
+	{
+		return FMath::Max(0, CoverageSignificanceMargin);
+	}
 
 	/**
 	 * Note that we are not using _DEPRECATED on the following deprecated properties
@@ -1247,6 +1351,8 @@ protected:
 
 public:
 	NAVIGATIONSYSTEM_API void RegisterExistingTile(const FIntPoint& TileCoord);
+
+	/** Unregisters the tile only when no layer is left at TileCoord; a coord another data chunk still covers stays held. */
 	NAVIGATIONSYSTEM_API void UnregisterExistingTile(const FIntPoint& TileCoord);
 
 	/** Get the CellSize for the given resolution. */
@@ -1317,7 +1423,7 @@ public:
 
 	/** Retrieves number of tiles in this navmesh */
 	NAVIGATIONSYSTEM_API int32 GetNavMeshTilesCount() const;
-	/** Returns the number of tiles that have active data (header and dataSize > 0). Unlike GetNavMeshTilesCount, this counts actual populated tiles rather than pool capacity. */
+	/** Tiles allocated from the Detour pool (dtNavMesh::getTileCount), each holding data; 0 without a mesh. GetNavMeshTilesCount is the capacity. */
 	NAVIGATIONSYSTEM_API int32 GetNumActiveTiles() const;
 
 	/** Returns the lifetime total of tiles passed to OnNavMeshTilesUpdated on this navmesh. */
@@ -1432,9 +1538,6 @@ public:
 	/** True when Coord is inside the current grid extent. Useful to distinguish "not in grid" from "in grid, NotBuilt". */
 	bool IsTileCoordInGrid(const FIntPoint& Coord) const { return TileGridExtent.Contains(Coord); }
 
-	/** Returns the set of NotBuilt tile coords currently queued for background coverage scan. Game-thread only. */
-	const TSet<FIntPoint>& GetCoverageFrontier() const { return CoverageFrontier; }
-
 #if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
 	/** Keyed by world XY rounded to whole units. A key is traced once and kept, hit or "no ground" alike, so editing
 	 *  the geometry under one leaves the old height; only ApplyWorldOffset and the size-cap trim drop entries. Game-thread only. */
@@ -1465,19 +1568,6 @@ private:
 	 *  (e.g. the linker mutex held during Serialize-load on FPImplRecastNavMesh::ReleaseDetourNavMesh).
 	 *  See ReleaseDetourNavMesh for the audited list of callers. */
 	void ResetTileStateGridInternal();
-
-	/** True if any of Coord's 4-connected neighbors is Built.
-	 *  Game-thread only. */
-	bool HasBuiltNeighbor(const FIntPoint& Coord) const;
-
-	/** Add or remove a coord to/from CoverageFrontier. Add also appends to CoverageFrontierQueue on a genuinely-new
-	 *  insertion, keeping the tiles in the order they were added so the drain reads them in that order. */
-	void AddToCoverageFrontier(const FIntPoint& Coord, const TCHAR* Reason);
-	void RemoveFromCoverageFrontier(const FIntPoint& Coord, const TCHAR* Reason);
-
-	/** Rebuild CoverageFrontierQueue with only the tiles still in the frontier (in order), dropping read entries and
-	 *  gaps from removed tiles, so it can't grow past the live frontier size. Game-thread only. */
-	void CompactCoverageFrontierQueue();
 
 	/** Invoker/seed positions are measured in a navmesh-relative frame as (NavMeshOrigin - WorldLocation). */
 	static FVector ToNavMeshRelativeLocation(const FVector& NavMeshOrigin, const FVector& WorldLocation)
@@ -1747,6 +1837,8 @@ public:
 	int32 GetTileNumberHardLimit() const { return TileNumberHardLimit; }
 
 	NAVIGATIONSYSTEM_API virtual void UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& InvokerLocations);
+
+	/** Removes every layer of Tiles. An override may refuse and remove nothing. */
 	NAVIGATIONSYSTEM_API virtual void RemoveTiles(const TArray<FIntPoint>& Tiles);
 
 	NAVIGATIONSYSTEM_API void RebuildTile(const TArray<FNavMeshDirtyTileElement>& Tiles);
@@ -1867,15 +1959,14 @@ private:
 	 *  Tracks whether dtNavMesh::getTileCountAt(X,Y) > 0 for coords inside TileGridExtent. Game-thread only. */
 	TArray<uint8> TileStateGrid;
 
-	/** Background coverage scan frontier: NotBuilt tiles next to a Built tile, waiting to be built. This set is the source
-	 *  of truth for which tiles are in the frontier (CoverageFrontierQueue just holds their order); maintained at the
-	 *  SetTileBuildState chokepoint and drained by RunCoverageScan. Game-thread only; cleared with the grid; not saved. */
-	TSet<FIntPoint> CoverageFrontier;
+	/** Built bytes in TileStateGrid, kept by its writers so GetNotBuiltTiles and the stats need no byte walk. Game-thread only. */
+	int32 NumBuiltTiles = 0;
 
-	/** Frontier tiles in insertion order: the drain pops from the front, so the built area expands as a ring with no
-	 *  per-tick sort. May hold dead/duplicate slots (harmless - injection clears set membership); CompactCoverageFrontierQueue reclaims them. */
-	TArray<FIntPoint> CoverageFrontierQueue;
-	int32 CoverageFrontierQueueReadIndex = 0;
+	/** The grid's NotBuilt tiles as a set-like view. It points into TileStateGrid, so it lives inside the call that made it. Game-thread only. */
+	FNavMeshNotBuiltTiles GetNotBuiltTiles() const
+	{
+		return FNavMeshNotBuiltTiles{ TileStateGrid, TileGridExtent, TileStateGrid.Num() - NumBuiltTiles };
+	}
 
 	/** Lifetime total of tiles passed to OnNavMeshTilesUpdated. Cheap churn indicator; never reset. */
 	uint64 TotalUpdatedTilesCount = 0;

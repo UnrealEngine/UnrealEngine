@@ -2,6 +2,11 @@
 
 #include "NavMesh/NavMeshTileSignificance.h"
 
+#include "Containers/Set.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/OutputDevice.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 namespace UE::NavMesh::Private
 {
 	/** Halves LongestSide until it fits TargetFieldExtent. A power-of-two factor makes the tile-to-field map a shift. */
@@ -41,8 +46,7 @@ void FNavMeshTileSignificanceField::Refresh(const FRefreshParams& Params, TConst
 
 	const int32 NumCells = NewFieldExtent.Num();
 
-	// The field never has more cells than the tile grid, and ARecastNavMesh::UpdateTileStateGridExtent refuses a grid past
-	// MaxAllowedNum, so an oversized extent came from a caller that built its own.
+	// The field never has more cells than the tile grid, so only a tile extent already past MaxAllowedNum gets here.
 	const bool bOversized = !ensureMsgf(NumCells <= FNavMeshTileGridExtent::MaxAllowedNum
 		, TEXT("Refusing a %dx%d field of %d cells (max %d) for a %dx%d tile extent at shift %d. The field stays invalid.")
 		, NewFieldExtent.Width, NewFieldExtent.Height, NumCells, FNavMeshTileGridExtent::MaxAllowedNum
@@ -198,7 +202,6 @@ void FNavMeshTileSignificanceField::CommitAndCollectChanges()
 	// Compare significance, not raw chamfer distance: a distance moving by 1 or 2 usually leaves significance alone, which
 	// keeps the change list roughly three times shorter than the raw difference would.
 	const int32 NumCells = DistanceInChamferUnits.Num();
-	const int32 Width = FieldExtent.Width;
 
 	for (int32 Index = 0; Index < NumCells; ++Index)
 	{
@@ -217,7 +220,7 @@ void FNavMeshTileSignificanceField::CommitAndCollectChanges()
 
 		if (bWasSentinel || ToSignificance(NewDistance) != ToSignificance(OldDistance))
 		{
-			ChangedCells.Add(FIntPoint(Index % Width, Index / Width));
+			ChangedCells.Add(FieldExtent.ToCoord(Index));
 		}
 	}
 }
@@ -237,24 +240,38 @@ bool FNavMeshTileSignificanceField::TileToFieldCoord(const FIntPoint& TileCoord,
 
 uint8 FNavMeshTileSignificanceField::GetTileSignificance(const FIntPoint& TileCoord) const
 {
+	// An invalid field has an empty TileExtent, so the lookup fails and the tile gets significance 0.
+	FIntPoint FieldCoord;
+	return TileToFieldCoord(TileCoord, FieldCoord) ? GetCellSignificance(FieldCoord) : 0;
+}
+
+uint8 FNavMeshTileSignificanceField::GetCellSignificance(const FIntPoint& FieldCoord) const
+{
 	if (!IsValid())
 	{
 		return 0;
 	}
 
-	FIntPoint FieldCoord;
-	if (!TileToFieldCoord(TileCoord, FieldCoord))
-	{
-		return 0;
-	}
-
 	const int32 Index = FieldExtent.ToIndex(FieldCoord);
-	if (Index == INDEX_NONE)
+	return Index != INDEX_NONE ? ToSignificance(DistanceInChamferUnits[Index]) : 0;
+}
+
+FNavMeshTileGridExtent FNavMeshTileSignificanceField::GetCellTileExtent(const FIntPoint& FieldCoord) const
+{
+	if (!IsValid() || !FieldExtent.Contains(FieldCoord))
 	{
-		return 0;
+		return FNavMeshTileGridExtent();
 	}
 
-	return ToSignificance(DistanceInChamferUnits[Index]);
+	// The last row and column of cells run past the tile extent when its side is not a multiple of the cell side.
+	const int32 CellSide = 1 << DownsampleShift;
+	const FIntPoint CellOrigin(TileExtent.Origin.X + (FieldCoord.X << DownsampleShift), TileExtent.Origin.Y + (FieldCoord.Y << DownsampleShift));
+	return FNavMeshTileGridExtent
+	{
+		CellOrigin
+		, FMath::Min(CellSide, TileExtent.Origin.X + TileExtent.Width - CellOrigin.X)
+		, FMath::Min(CellSide, TileExtent.Origin.Y + TileExtent.Height - CellOrigin.Y)
+	};
 }
 
 void FNavMeshTileSignificanceField::Reset()
@@ -272,3 +289,365 @@ int32 FNavMeshTileSignificanceField::GetAllocatedSize() const
 	return static_cast<int32>(DistanceInChamferUnits.GetAllocatedSize() + Scratch.GetAllocatedSize()
 		+ ChangedCells.GetAllocatedSize());
 }
+
+//----------------------------------------------------------------------//
+// TNavMeshTilesBySignificance
+//----------------------------------------------------------------------//
+
+template<typename TileSourceType>
+int32 TNavMeshTilesBySignificance<TileSourceType>::CellIndexOf(const FNavMeshTileSignificanceField& Field, const FIntPoint& TileCoord)
+{
+	FIntPoint FieldCoord;
+	return Field.TileToFieldCoord(TileCoord, FieldCoord) ? Field.GetFieldExtent().ToIndex(FieldCoord) : INDEX_NONE;
+}
+
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::CountTiles(const FNavMeshTileSignificanceField& Field
+	, const TileSourceType& TileSource
+	, TArray<uint32>& OutNumTilesPerCell
+	, int32& OutNumTilesInsideExtent
+	, int32& OutNumTilesOutsideExtent)
+{
+	OutNumTilesPerCell.Reset();
+	OutNumTilesPerCell.SetNumZeroed(Field.GetFieldExtent().Num());
+	OutNumTilesInsideExtent = 0;
+	OutNumTilesOutsideExtent = 0;
+
+	for (const FIntPoint& TileCoord : TileSource)
+	{
+		const int32 CellIndex = CellIndexOf(Field, TileCoord);
+		if (CellIndex == INDEX_NONE)
+		{
+			++OutNumTilesOutsideExtent;
+			continue;
+		}
+
+		++OutNumTilesPerCell[CellIndex];
+		++OutNumTilesInsideExtent;
+	}
+}
+
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::OnTileAdded(const FNavMeshTileSignificanceField& Field, const FIntPoint& TileCoord)
+{
+	if (!HasCounts())
+	{
+		return;
+	}
+
+	if (!CountsMatchField(Field))
+	{
+		// The counts were made under another tile-to-cell mapping. Updating them here would corrupt them, and they would pass as valid
+		// again if that mapping came back, so they are dropped now.
+		Reset();
+		return;
+	}
+
+	const int32 CellIndex = CellIndexOf(Field, TileCoord);
+	if (CellIndex == INDEX_NONE)
+	{
+		++NumTilesOutsideExtent;
+		return;
+	}
+
+	++NumTilesPerCell[CellIndex];
+	++NumTilesInsideExtent;
+	Cursor.bTilesAddedSinceSort = true;
+}
+
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::OnTileRemoved(const FNavMeshTileSignificanceField& Field, const FIntPoint& TileCoord)
+{
+	if (!HasCounts())
+	{
+		return;
+	}
+
+	if (!CountsMatchField(Field))
+	{
+		Reset();
+		return;
+	}
+
+	const int32 CellIndex = CellIndexOf(Field, TileCoord);
+	if (CellIndex == INDEX_NONE)
+	{
+		if (!ensureMsgf(NumTilesOutsideExtent > 0
+			, TEXT("Tile (%d,%d) lies outside the counted extent and was removed without being added or counted."), TileCoord.X, TileCoord.Y))
+		{
+			Reset();
+			return;
+		}
+
+		--NumTilesOutsideExtent;
+		return;
+	}
+
+	if (!ensureMsgf(NumTilesPerCell[CellIndex] > 0
+		, TEXT("Field cell %d counts no tiles, so tile (%d,%d) was removed without being added or counted."), CellIndex, TileCoord.X, TileCoord.Y))
+	{
+		Reset();
+		return;
+	}
+
+	--NumTilesPerCell[CellIndex];
+	--NumTilesInsideExtent;
+}
+
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::Recount(const FNavMeshTileSignificanceField& Field, const TileSourceType& TileSource)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(TNavMeshTilesBySignificance::Recount);
+
+	TileExtent = Field.GetTileExtent();
+	DownsampleShift = Field.GetDownsampleShift();
+
+	// The sorted cell list holds indices into the counts, so new counts make that list wrong; it is cleared.
+	CellsBySignificance.Reset();
+	RestartWalk();
+
+	if (!Field.IsValid())
+	{
+		NumTilesPerCell.Reset();
+		NumTilesInsideExtent = 0;
+		NumTilesOutsideExtent = 0;
+		return;
+	}
+
+	// @todo: the NotBuilt recount walks every tile of the grid on the game thread, which can be costly on large maps. Move it to
+	// UpdateNavMeshTileStateGridExtent, where the grid is sized, or slice it over a few ticks.
+	CountTiles(Field, TileSource, NumTilesPerCell, NumTilesInsideExtent, NumTilesOutsideExtent);
+}
+
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::Reset()
+{
+	NumTilesPerCell.Reset();
+	NumTilesInsideExtent = 0;
+	NumTilesOutsideExtent = 0;
+	TileExtent = FNavMeshTileGridExtent();
+	DownsampleShift = 0;
+	SignificancePerCell.Reset();
+	CellsBySignificance.Reset();
+	CellStartPerSignificance.Reset();
+	Cursor = FCursor();
+}
+
+template<typename TileSourceType>
+int32 TNavMeshTilesBySignificance<TileSourceType>::GetAllocatedSize() const
+{
+	return static_cast<int32>(NumTilesPerCell.GetAllocatedSize() + SignificancePerCell.GetAllocatedSize() + CellsBySignificance.GetAllocatedSize()
+		+ CellStartPerSignificance.GetAllocatedSize());
+}
+
+template<typename TileSourceType>
+bool TNavMeshTilesBySignificance<TileSourceType>::CountsMatchField(const FNavMeshTileSignificanceField& Field) const
+{
+	return HasCounts() && Field.IsValid() && Field.GetTileExtent() == TileExtent && Field.GetDownsampleShift() == DownsampleShift;
+}
+
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::SortLeastSignificantFirst(const FNavMeshTileSignificanceField& Field
+	, const TileSourceType& TileSource)
+{
+	Sort(Field, TileSource, /*bLeastSignificantFirst*/ true);
+}
+
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::SortMostSignificantFirst(const FNavMeshTileSignificanceField& Field
+	, const TileSourceType& TileSource)
+{
+	Sort(Field, TileSource, /*bLeastSignificantFirst*/ false);
+}
+
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::Sort(const FNavMeshTileSignificanceField& Field, const TileSourceType& TileSource
+	, bool bLeastSignificantFirst)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(TNavMeshTilesBySignificance::Sort);
+
+	Cursor.bLeastSignificantFirst = bLeastSignificantFirst;
+	if (!Field.IsValid())
+	{
+		CellsBySignificance.Reset();
+		RestartWalk();
+		return;
+	}
+
+	if (!CountsMatchField(Field))
+	{
+		Recount(Field, TileSource);
+	}
+	else if (NumTilesInsideExtent + NumTilesOutsideExtent != TileSource.Num())
+	{
+		// A writer skipped a hook. A missed add and a missed remove that cancel are the only drift this cannot see.
+		++NumMismatchRecounts;
+		Recount(Field, TileSource);
+	}
+
+	SortCellsBySignificance(Field);
+	RestartWalk();
+}
+
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::SortCellsBySignificance(const FNavMeshTileSignificanceField& Field)
+{
+	// Counting sort of the cells that hold tiles, ascending by significance. NumTilesPerCell is indexed by FieldExtent.ToIndex.
+	const FNavMeshTileGridExtent& FieldExtent = Field.GetFieldExtent();
+	const int32 NumCells = NumTilesPerCell.Num();
+	const int32 NumSignificanceValues = Field.GetMaxSignificance() + 1;
+
+	CellStartPerSignificance.Reset();
+	CellStartPerSignificance.SetNumZeroed(NumSignificanceValues + 1);
+	SignificancePerCell.SetNumUninitialized(NumCells);
+
+	int32 NumCellsWithTiles = 0;
+	for (int32 CellIndex = 0; CellIndex < NumCells; ++CellIndex)
+	{
+		const uint32 NumTiles = NumTilesPerCell[CellIndex];
+		if (NumTiles == 0)
+		{
+			continue;
+		}
+
+		const uint8 Significance = Field.GetCellSignificance(FieldExtent.ToCoord(CellIndex));
+		SignificancePerCell[CellIndex] = Significance;
+		++CellStartPerSignificance[Significance + 1];
+		++NumCellsWithTiles;
+	}
+
+	for (int32 Significance = 1; Significance <= NumSignificanceValues; ++Significance)
+	{
+		CellStartPerSignificance[Significance] += CellStartPerSignificance[Significance - 1];
+	}
+
+	TArray<int32, TInlineAllocator<FNavMeshTileSignificanceField::MaxSupportedSignificance + 2>> NextSlotPerSignificance;
+	NextSlotPerSignificance.Append(CellStartPerSignificance);
+	CellsBySignificance.SetNumUninitialized(NumCellsWithTiles);
+	for (int32 CellIndex = 0; CellIndex < NumCells; ++CellIndex)
+	{
+		if (NumTilesPerCell[CellIndex] > 0)
+		{
+			CellsBySignificance[NextSlotPerSignificance[SignificancePerCell[CellIndex]]++] = CellIndex;
+		}
+	}
+}
+
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::RestartWalk()
+{
+	Cursor.Slot = Cursor.bLeastSignificantFirst ? 0 : CellsBySignificance.Num() - 1;
+	Cursor.TileIndex = 0;
+	Cursor.bHasPeeked = false;
+	Cursor.bTilesAddedSinceSort = false;
+}
+
+template<typename TileSourceType>
+bool TNavMeshTilesBySignificance<TileSourceType>::Peek(const FNavMeshTileSignificanceField& Field, const TileSourceType& TileSource
+	, FIntPoint& OutTileCoord, uint8& OutSignificance)
+{
+	// The held member was counted under another mapping and now points at a different tile, so it is dropped with the counts.
+	if (!CountsMatchField(Field))
+	{
+		Cursor.bHasPeeked = false;
+		return false;
+	}
+
+	// The owner may have removed the held member since the last Peek; the search then resumes at its position.
+	if (Cursor.bHasPeeked && !TileSource.Contains(Cursor.PeekedTileCoord))
+	{
+		Cursor.bHasPeeked = false;
+	}
+
+	if (!Cursor.bHasPeeked && !FindNextLiveTile(Field, TileSource) && Cursor.bTilesAddedSinceSort)
+	{
+		// Members added through the hooks since the last sort may sit in cells the walk passed or the sort never listed.
+		Sort(Field, TileSource, Cursor.bLeastSignificantFirst);
+		FindNextLiveTile(Field, TileSource);
+	}
+
+	if (!Cursor.bHasPeeked)
+	{
+		return false;
+	}
+
+	OutTileCoord = Cursor.PeekedTileCoord;
+	OutSignificance = Cursor.PeekedSignificance;
+	return true;
+}
+
+template<typename TileSourceType>
+bool TNavMeshTilesBySignificance<TileSourceType>::FindNextLiveTile(const FNavMeshTileSignificanceField& Field, const TileSourceType& TileSource)
+{
+	// A cell's count says how many members it holds, not which, so the tiles of a cell are tested against the source in tile order.
+	const FNavMeshTileGridExtent& FieldExtent = Field.GetFieldExtent();
+	const int32 Step = Cursor.bLeastSignificantFirst ? 1 : -1;
+	while (CellsBySignificance.IsValidIndex(Cursor.Slot))
+	{
+		const int32 CellIndex = CellsBySignificance[Cursor.Slot];
+
+		// The hooks keep each count current, so a cell emptied since the sort costs one read and no tile test.
+		if (NumTilesPerCell[CellIndex] > 0)
+		{
+			const FNavMeshTileGridExtent CellTiles = Field.GetCellTileExtent(FieldExtent.ToCoord(CellIndex));
+			const int32 NumCellTiles = CellTiles.Num();
+			while (Cursor.TileIndex < NumCellTiles)
+			{
+				const FIntPoint TileCoord = CellTiles.ToCoord(Cursor.TileIndex);
+				if (TileSource.Contains(TileCoord))
+				{
+					Cursor.PeekedTileCoord = TileCoord;
+					Cursor.PeekedSignificance = SignificancePerCell[CellIndex];
+					Cursor.bHasPeeked = true;
+					return true;
+				}
+
+				++Cursor.TileIndex;
+			}
+		}
+
+		Cursor.Slot += Step;
+		Cursor.TileIndex = 0;
+	}
+
+	return false;
+}
+
+#if !UE_BUILD_SHIPPING
+template<typename TileSourceType>
+void TNavMeshTilesBySignificance<TileSourceType>::ValidateTileCounts(const FNavMeshTileSignificanceField& Field
+	, const TileSourceType& TileSource
+	, FOutputDevice& Out) const
+{
+	if (!CountsMatchField(Field))
+	{
+		Out.Logf(TEXT("Tile counts: %s. The next sort recounts."), HasCounts() ? TEXT("made under another field mapping") : TEXT("none"));
+		return;
+	}
+
+	TArray<uint32> ExpectedNumTilesPerCell;
+	int32 ExpectedNumTilesInsideExtent = 0;
+	int32 ExpectedNumTilesOutsideExtent = 0;
+	CountTiles(Field, TileSource, ExpectedNumTilesPerCell, ExpectedNumTilesInsideExtent, ExpectedNumTilesOutsideExtent);
+
+	int32 NumMismatches = 0;
+	for (int32 CellIndex = 0; CellIndex < ExpectedNumTilesPerCell.Num(); ++CellIndex)
+	{
+		if (ExpectedNumTilesPerCell[CellIndex] != NumTilesPerCell[CellIndex])
+		{
+			++NumMismatches;
+			const FIntPoint FieldCoord = Field.GetFieldExtent().ToCoord(CellIndex);
+			Out.Logf(TEXT("Cell %d (%d,%d): counted %u, the source holds %u."), CellIndex, FieldCoord.X, FieldCoord.Y
+				, NumTilesPerCell[CellIndex], ExpectedNumTilesPerCell[CellIndex]);
+		}
+	}
+
+	Out.Logf(TEXT("Tile counts: %d cell(s) disagree. Counted %d inside + %d outside the extent (source holds %d + %d, %d in all); ")
+		TEXT("%d mismatch recount(s) so far.")
+		, NumMismatches, NumTilesInsideExtent, NumTilesOutsideExtent, ExpectedNumTilesInsideExtent, ExpectedNumTilesOutsideExtent
+		, TileSource.Num(), NumMismatchRecounts);
+}
+#endif // !UE_BUILD_SHIPPING
+
+template class NAVIGATIONSYSTEM_API TNavMeshTilesBySignificance<TSet<FIntPoint>>;
+template class NAVIGATIONSYSTEM_API TNavMeshTilesBySignificance<FNavMeshNotBuiltTiles>;

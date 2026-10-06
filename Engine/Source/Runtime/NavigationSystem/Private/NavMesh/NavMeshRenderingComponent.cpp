@@ -390,7 +390,7 @@ namespace FNavMeshRenderingHelpers
 				}
 			}
 
-			// Pad by 1 so the frontier ring (NotBuilt tiles bordering built ones) stays visible.
+			// Pad by 1 so the NotBuilt tiles bordering built ones stay visible.
 			if (WindowMinX <= WindowMaxX)
 			{
 				OutScanMin.X = FMath::Max(OutScanMin.X, WindowMinX - 1);
@@ -446,12 +446,10 @@ namespace FNavMeshRenderingHelpers
 	};
 
 	static constexpr FColor StateGridColorBuilt(0, 200, 0, 90);
-	static constexpr FColor StateGridColorFrontier(230, 200, 0, 120);
 	static constexpr FColor StateGridColorNotBuilt(200, 0, 0, 90);
-	static constexpr int32 NumStateGridColors = 3;
+	static constexpr int32 NumStateGridColors = 2;
 	static constexpr int32 StateGridColorIndexBuilt = 0;
-	static constexpr int32 StateGridColorIndexFrontier = 1;
-	static constexpr int32 StateGridColorIndexNotBuilt = 2;
+	static constexpr int32 StateGridColorIndexNotBuilt = 1;
 
 	/** Band 0 is the floor: everything at or below the bottom of the draw range, drawn flat gray so it does not read as the
 	 *  end of the ramp. Bands 1 to 7 rise from red to green at the most significant. */
@@ -803,7 +801,6 @@ namespace FNavMeshRenderingHelpers
 			else
 			{
 				OverlayColors[StateGridColorIndexBuilt] = StateGridColorBuilt;
-				OverlayColors[StateGridColorIndexFrontier] = StateGridColorFrontier;
 				OverlayColors[StateGridColorIndexNotBuilt] = StateGridColorNotBuilt;
 			}
 
@@ -811,8 +808,6 @@ namespace FNavMeshRenderingHelpers
 			// quad spans - a tile wide enough to hide a hill inside it needs this raised.
 			const FVector::FReal DrawOffsetZ = NavMeshDrawOffset.Z + ((OverlayMode == ETileGridOverlayMode::Significance)
 				? GNavMeshTileSignificanceHeightOffset : GNavMeshTileStateGridHeightOffset);
-
-			const TSet<FIntPoint>& Frontier = NavMesh->GetCoverageFrontier();
 
 			FNavMeshSceneProxyData::FDebugMeshData OverlayMeshes[MaxTileGridOverlayColors];
 			TArray<int32> OverlayCornerVertices[MaxTileGridOverlayColors];
@@ -849,9 +844,7 @@ namespace FNavMeshRenderingHelpers
 					}
 					else
 					{
-						ColorIndex = (State == ENavMeshTileBuildState::Built)
-							? StateGridColorIndexBuilt
-							: (Frontier.Contains(Coord) ? StateGridColorIndexFrontier : StateGridColorIndexNotBuilt);
+						ColorIndex = (State == ENavMeshTileBuildState::Built) ? StateGridColorIndexBuilt : StateGridColorIndexNotBuilt;
 					}
 
 					FNavMeshSceneProxyData::FDebugMeshData& MeshData = OverlayMeshes[ColorIndex];

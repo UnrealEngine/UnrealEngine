@@ -27,6 +27,7 @@
 #include "NavMesh/RecastInternalDebugData.h"
 #endif
 
+class FOutputDevice;
 class UBodySetup;
 class ARecastNavMesh;
 class FNavigationOctree;
@@ -906,6 +907,24 @@ public:
 	/** The significance field, for the debug draw and for logging. Game-thread only. */
 	const FNavMeshTileSignificanceField& GetTileSignificanceField() const { return TileSignificanceField; }
 
+	/** True while TileCoord is in ExistingTileSet. Game-thread only. */
+	bool IsTileHeld(const FIntPoint& TileCoord) const { return ExistingTileSet.Contains(TileCoord); }
+
+	/** Adds a tile to ExistingTileSet and keeps HeldTilesBySignificance counted. No-op unless ShouldPreserveExistingTiles(). Game-thread only. */
+	NAVIGATIONSYSTEM_API void RegisterExistingTile(const FIntPoint& TileCoord);
+
+	/** Drops a tile from ExistingTileSet and DeferredDirtyTileSet whether or not layers remain at it, and keeps HeldTilesBySignificance
+	 *  counted. No-op unless ShouldPreserveExistingTiles(). Game-thread only. */
+	NAVIGATIONSYSTEM_API void UnregisterExistingTile(const FIntPoint& TileCoord);
+
+	/** Keeps NotBuiltTilesBySignificance counted. Call once per tile whose stored state moved between NotBuilt and Built. Game-thread only. */
+	NAVIGATIONSYSTEM_API void OnTileBuildStateChanged(const FIntPoint& TileCoord, ENavMeshTileBuildState NewState);
+
+#if !UE_BUILD_SHIPPING
+	/** Recounts ExistingTileSet and the grid's NotBuilt tiles per significance-field cell and logs every cell a counter disagrees on. */
+	NAVIGATIONSYSTEM_API void ValidateSignificanceTileCounts(FOutputDevice& Out) const;
+#endif
+
 protected:
 	// Performs initial setup of member variables so that generator is ready to
 	// do its thing from this point on. Called just after construction by ARecastNavMesh
@@ -920,35 +939,59 @@ protected:
 	// Rebuilds DestNavMesh's TileGridExtent from TotalNavBounds
 	NAVIGATIONSYSTEM_API void UpdateNavMeshTileStateGridExtent();
 
-	/** Background coverage scan: drains DestNavMesh->CoverageFrontier in FIFO order, injecting
-	 *  NotBuilt-adjacent-to-Built tiles as low-priority builds so the built region expands outward as a clean ring.
-	 *  Game-thread only. */
-	NAVIGATIONSYSTEM_API void RunCoverageScan();
+	/** Background coverage drain: first releases held tiles until CoveragePoolHeadroomInSlots slots are free, then injects up to
+	 *  MaxCoverageTilesPerTick NotBuilt tiles, most significant first. At the headroom line it injects at most as many as fit in the free
+	 *  slots after the builds in flight, at AverageLayersPerTile slots per build, each beating the held tile the next release would take by
+	 *  CoverageSignificanceMargin. The refs of the held tiles it released join OutUpdatedTileRefs. Game-thread only. */
+	NAVIGATIONSYSTEM_API void RunCoverageScan(TArray<FNavTileRef>& OutUpdatedTileRefs);
 
-	/** Advances the one-time sliced cold-start frontier scan by up to MaxCoverageInitialScanTilesPerTick tiles, seeding the
-	 *  frontier from an already-built navmesh. Sets bInitialFrontierScanComplete once the whole extent is walked. */
-	NAVIGATIONSYSTEM_API void RunInitialFrontierScanSlice();
-
-	/** Clears the coverage scan run state (inactive-until-reset flag, initial-scan cursor, one-time log gates) and drops the
-	 *  significance field. Called when the grid extent changes; a fresh generator gets the same state from the constructor. */
+	/** Clears every coverage run state (flags, log gates, tick counters, release stats, both counters) and drops the significance
+	 *  field. Called when the grid extent changes; a fresh generator gets the same state from the constructor. */
 	NAVIGATIONSYSTEM_API void ResetCoverageScanState();
 
-	/** Experimental: recomputes the significance field from the current anchors, or drops it once IsTileSignificanceAllowed is
-	 *  false. Game-thread only. Throttled to GetActiveTilesUpdateInterval, so a call every tick is cheap while it waits. */
+	/** Experimental: recomputes the significance field from the current anchors and sorts both counters under it, or drops the
+	 *  field and the counters once IsTileSignificanceAllowed is false. Throttled to GetActiveTilesUpdateInterval. Game-thread only. */
 	NAVIGATIONSYSTEM_API void RefreshTileSignificance();
 
-	/** True when significance may run: the cvar is on, progressive build and invoker mode are on, this is a game world,
-	 *  and the grid extent is non-empty. */
+	/** True when significance may run: the cvar is on, progressive build and invoker mode are on, this is a game world whose navmesh
+	 *  rebuilds geometry at runtime (Dynamic), and the grid extent is non-empty. */
 	NAVIGATIONSYSTEM_API bool IsTileSignificanceAllowed() const;
 
 	/** Collects one anchor with no penalty per invoker that supports this navmesh's agent. The only place that decides
 	 *  what makes a tile an anchor. */
 	NAVIGATIONSYSTEM_API void GatherSignificanceAnchors(const UNavigationSystemV1& NavSys, TArray<FNavMeshSignificanceAnchor>& OutAnchors) const;
 
-	/** Marks a progressive-build tile that finished with no geometry as Built ("Built == processed") so background
+	/** Layers in the mesh plus the tiles queued, running or being built synchronously: the pool slots in use once every build lands.
+	 *  A tile rebuilt in place counts twice. */
+	NAVIGATIONSYSTEM_API int32 GetTilePoolUsage() const;
+
+	/** True when a build for Coord is queued in PendingDirtyTiles, running in RunningDirtyTiles, or being built synchronously.
+	 *  Game-thread only. */
+	NAVIGATIONSYSTEM_API bool IsTileBuildInFlight(const FIntPoint& Coord) const;
+
+	/** Walks the held tiles least significant first, popping those an invoker holds or a build uses, and leaves the first removable one
+	 *  peeked. False when the walk or InOutPeekBudget is used up; each Peek costs one unit. Game-thread only. */
+	NAVIGATIONSYSTEM_API bool PeekNextRemovableHeldTile(int32& InOutPeekBudget, FIntPoint& OutHeldTileCoord, uint8& OutHeldSignificance);
+
+	/** Pool slots ReleaseHeldTilesToHeadroom keeps free: CoveragePoolHeadroomInSlots clamped between 1 and a quarter of getMaxTiles(). */
+	NAVIGATIONSYSTEM_API int32 GetPoolHeadroomInSlots(const dtNavMesh& DetourMesh) const;
+
+	/** Removes held tiles least significant first, through the virtual ARecastNavMesh::RemoveTiles, until GetPoolHeadroomInSlots() slots are
+	 *  free or the per-tick budget is spent; the removed refs join OutReleasedTileRefs. Returns the significance of the held tile the next
+	 *  removal takes, or -1 when none was found in budget or the navmesh refused a removal. Game-thread only. */
+	NAVIGATIONSYSTEM_API int32 ReleaseHeldTilesToHeadroom(const dtNavMesh& DetourMesh, TArray<FNavTileRef>& OutReleasedTileRefs);
+
+	/** Marks a tile that finished with no geometry as Built ("Built == processed") so background
 	 *  coverage expands past it instead of re-injecting it, clears its transient build priority, and drops it from the
 	 *  preserved set when it ended empty. No-op unless bEnableProgressiveBuild. Game-thread only. */
-	NAVIGATIONSYSTEM_API void MarkProgressiveTileProcessed(const FIntPoint& Coord);
+	NAVIGATIONSYSTEM_API void MarkTileProcessed(const FIntPoint& Coord);
+
+	/** Sets a tile NotBuilt after its landing dropped a layer. It leaves the held set only when no layer remains at Coord. No-op unless
+	 *  bEnableProgressiveBuild. Game-thread only. */
+	NAVIGATIONSYSTEM_API void MarkTileUnprocessed(const FIntPoint& Coord);
+
+	/** Drops Coord from the held set when the mesh holds no layer at it. */
+	void UnregisterExistingTileIfNoLayerLeft(const FIntPoint& Coord);
 
 	// Sorts pending build tiles by proximity to player, so tiles closer to player will get generated first
 	NAVIGATIONSYSTEM_API virtual void SortPendingBuildTiles();
@@ -985,9 +1028,6 @@ protected:
 	 *  editor build then narrows the marking to a populated BakingVolumeTileSet, which is all the flag does. */
 	NAVIGATIONSYSTEM_API bool MarkNavBoundsDirty(bool bWholeMeshRebuild = false);
 
-	/** Returns the number of tiles currently populated with navigation data. O(1) - reads the maintained counter directly. */
-	int32 GetNumActiveTiles() const { return NumActiveTiles; }
-
 	NAVIGATIONSYSTEM_API void RemoveLayers(const FIntPoint& Tile, TArray<FNavTileRef>& UpdatedTiles);
 	NAVIGATIONSYSTEM_API void RemoveAllTiles(TArray<FNavTileRef>& UpdatedTiles);
 	
@@ -1018,7 +1058,7 @@ public:
 	/** Adds generated tiles to NavMesh, replacing old ones, uses time slicing returns Failed if any layer failed */
 	NAVIGATIONSYSTEM_API ETimeSliceWorkResult AddGeneratedTilesTimeSliced(FRecastTileGenerator& TileGenerator, TArray<FNavTileRef>& OutResultTileRefs);
 
-	/** Adds generated tiles to NavMesh, replacing old ones */
+	/** Adds generated tiles to NavMesh, replacing old ones. */
 	NAVIGATIONSYSTEM_API TArray<FNavTileRef> AddGeneratedTilesAndGetUpdatedTiles(FRecastTileGenerator& TileGenerator);
 
 public:
@@ -1028,6 +1068,8 @@ public:
 	/** Removes all tiles at specified grid location */
 	NAVIGATIONSYSTEM_API void RemoveTileLayers(dtNavMesh* DetourMesh, const int32 TileX, const int32 TileY);
 
+	/** Removes every layer at each coord and drops the coords from the pending, sync and preserved bookkeeping. Not virtual, so it
+	 *  removes unconditionally. */
 	NAVIGATIONSYSTEM_API void RemoveTiles(const TArray<FIntPoint>& Tiles);
 
 	NAVIGATIONSYSTEM_API void ReAddTiles(const TArray<FNavMeshDirtyTileElement>& Tiles);
@@ -1094,7 +1136,9 @@ protected:
 	NAVIGATIONSYSTEM_API virtual uint32 LogMemUsed() const override;
 
 	NAVIGATIONSYSTEM_API bool IsAllowedToAddTileLayers(const FIntPoint Tile) const;
-	NAVIGATIONSYSTEM_API void AddGeneratedTileLayer(int32 LayerIndex, FRecastTileGenerator& TileGenerator, const TMap<int32, dtPolyRef>& OldLayerTileIdMap, TArray<FNavTileRef>& OutResultTileRefs);
+	/** Adds one layer of TileGenerator to the mesh. False when the pool was full: the layer's data is dropped and the tile is not marked Built. */
+	NAVIGATIONSYSTEM_API bool AddGeneratedTileLayer(int32 LayerIndex, FRecastTileGenerator& TileGenerator
+		, const TMap<int32, dtPolyRef>& OldLayerTileIdMap, TArray<FNavTileRef>& OutResultTileRefs);
 
 #if !UE_BUILD_SHIPPING
 	/** Data struct used by 'LogDirtyAreas' that contains all the information regarding the areas that are being dirtied, per dirtied tile. */
@@ -1158,7 +1202,6 @@ protected:
 	 * Used to grow generic element bounds to match this generator's properties (most notably Config.borderSize) */
 	FVector BBoxGrowthHigh;
 	
-	int32 NumActiveTiles;
 	/** the limit to number of asynchronous tile generators running at one time,
 	 *  this is also used by the sync non time sliced regeneration ProcessTileTasksSync,
 	 *  but not by ProcessTileTasksSyncTimeSliced.
@@ -1193,15 +1236,35 @@ protected:
 	/** Tiles within invoker GenerationRadius. */
 	TSet<FIntPoint> ActiveTileSet;
 
-	/** Pre-existing tiles (built, loaded, streamed in) preserved when invokers depart. */
+	/** Tiles kept in the pool when invokers depart: pre-existing tiles (built, loaded, streamed in), every tile that lands with data, and
+	 *  coverage tiles from their injection on. */
 	TSet<FIntPoint> ExistingTileSet;
+
+	UE_DEPRECATED(6.0, "Read ARecastNavMesh::GetNumActiveTiles, which counts the tiles in the Detour mesh.")
+	NAVIGATIONSYSTEM_API int32 GetNumActiveTiles() const;
+
+	UE_DEPRECATED(6.0, "No longer maintained. Read ARecastNavMesh::GetNumActiveTiles.")
+	int32 NumActiveTiles = 0;
 
 	/** ExistingTileSet tiles with pending dirty areas while passive; rebuilt when an invoker re-activates them. */
 	TSet<FIntPoint> DeferredDirtyTileSet;
 
-	/** Experimental: significance per tile, rebuilt by RefreshTileSignificance. Read through GetTileSignificanceField by the
-	 *  debug draw and ai.debug.nav.DumpTileSignificance; nothing ranks by it yet. */
+	/** Experimental: significance per tile, rebuilt by RefreshTileSignificance and ranked by the two counters below. */
 	FNavMeshTileSignificanceField TileSignificanceField;
+
+	/** Experimental: ExistingTileSet counted per field cell by RegisterExistingTile and UnregisterExistingTile, sorted least significant
+	 *  first at each refresh for ReleaseHeldTilesToHeadroom. Reset together with the field or with the set. */
+	TNavMeshTilesBySignificance<TSet<FIntPoint>> HeldTilesBySignificance;
+
+	/** Experimental: the grid's NotBuilt tiles counted per field cell by OnTileBuildStateChanged. Sorted most significant first at
+	 *  each refresh; the drain walks it from there. Reset with the field. */
+	TNavMeshTilesBySignificance<FNavMeshNotBuiltTiles> NotBuiltTilesBySignificance;
+
+	/** Release stats; FAdaptiveNavMeshBuildStats documents each. NumReleasesSinceRefresh restarts at every significance refresh. */
+	int32 NumReleasesSinceRefresh = 0;
+	int32 NumReleasesLastRefreshInterval = 0;
+	int32 LastComparedCandidateSignificance = -1;
+	int32 LastComparedHeldSignificance = -1;
 
 	/** World time the next significance refresh may run. */
 	double NextTileSignificanceRefreshTime = 0.;
@@ -1241,12 +1304,9 @@ protected:
 	 *  See SetTileBuildPriority / GetTileBuildPriority / ClearTileBuildPriority. */
 	TMap<FIntPoint, float> TileBuildPriorityMap;
 
-	/** Background coverage scan: linear cursor into the grid extent for the sliced cold-start initial frontier scan. */
-	int32 InitialFrontierScanCursor;
-
-	/** Background coverage scan: set once the cold-start frontier scan has walked the whole grid extent.
-	 *  Reset on generator recreation and grid extent change (see ResetCoverageScanState). */
-	uint32 bInitialFrontierScanComplete : 1;
+	/** Coverage tick stats; FAdaptiveNavMeshBuildStats documents each. Reset by ResetCoverageScanState. */
+	int32 NumCoverageTicks = 0;
+	int32 NumCoverageTicksStoppedAtComparison = 0;
 
 	/** Background coverage scan: set true when progressive build is on but preserve is
 	 *  off, so coverage stays inactive without per-tick logging. Stays set until ResetCoverageScanState clears it on a
@@ -1256,7 +1316,14 @@ protected:
 	/** Background coverage scan: gates the one-time "expansion started" log so it fires once per session/extent. */
 	uint32 bCoverageExpansionLogged : 1;
 
-	/** Grouping all the member variables used by the time slicing code together for neatness */
+	/** Gates ReleaseHeldTilesToHeadroom's log for a removal the navmesh refused to once per streak. Cleared by the next removal that frees a
+	 *  slot and by ResetCoverageScanState. */
+	uint32 bHeldTileRemovalRefusalLogged : 1;
+
+	/** State of the time-sliced synchronous tile build, kept across ticks while one tile is generated in slices: the tile generator in
+	 *  progress, the time spent so far, the state machines of ProcessTileTasksSyncTimeSliced and AddGeneratedTilesTimeSliced with the
+	 *  results they carry between slices, and whether a layer of the current tile was dropped at a full pool. The generator is reset
+	 *  through ResetTimeSlicedTileGeneratorSync only. */
 	struct FSyncTimeSlicedData
 	{
 		FSyncTimeSlicedData();
@@ -1295,6 +1362,9 @@ protected:
 
 		/** Used by AddGeneratedTilesTimeSliced */
 		int32 AddGenTilesLayerIndex;
+
+		/** Set by AddGeneratedTilesTimeSliced when AddGeneratedTileLayer drops a layer of the current tile. Reset at Init. */
+		bool bAddGenTilesLayerDropped;
 
 		/** Do not null or Reset this directly instead call ResetTimeSlicedTileGeneratorSync(). The only exception currently is in ProcessTileTasksSyncTimeSliced */
 		TSharedPtr<FRecastTileGenerator> TileGeneratorSync;

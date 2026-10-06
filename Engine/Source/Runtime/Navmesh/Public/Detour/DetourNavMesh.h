@@ -664,6 +664,10 @@ public:
 	/// The maximum number of tiles supported by the navigation mesh.
 	/// @return The maximum number of tiles supported by the navigation mesh.
 	NAVMESH_API int getMaxTiles() const;
+
+	/// The number of tiles currently allocated from the pool, each holding data. //@UE
+	/// @return Tiles added and not yet removed; at most #getMaxTiles(). //@UE
+	NAVMESH_API int getTileCount() const; //@UE
 	
 	/// Gets the tile at the specified index.
 	///  @param[in]	i		The tile index. [Limit: 0 >= index < #getMaxTiles()]
@@ -1029,6 +1033,7 @@ public:
 	dtReal m_tileWidth, m_tileHeight;	///< Dimensions of each tile.
 
 	int m_maxTiles;						///< Max number of tiles.
+	int m_tileCount;					///< Tiles allocated from the free list and holding data. //@UE
 	int m_tileLutSize;					///< Tile hash lookup size (must be pot).
 	int m_tileLutMask;					///< Tile hash lookup mask.
 

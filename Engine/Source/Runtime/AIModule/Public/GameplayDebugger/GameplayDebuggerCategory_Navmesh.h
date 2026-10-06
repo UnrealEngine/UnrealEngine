@@ -42,6 +42,9 @@ protected:
 	/** Draws the replicated navmesh memory use and tile pool occupancy. */
 	void DrawMemoryStats(FGameplayDebuggerCanvasContext& CanvasContext) const;
 
+	/** Everything the server sends the gameplay debugger client about the navmesh under the debug actor: names and lock state, build
+	 *  task counts, the progressive-build tile stats (valid when bHasAdaptiveStats), the dtNavMesh memory and pool occupancy (valid when
+	 *  bHasMemoryStats), and the flags Serialize packs into one byte. CollectData fills it on the server, DrawData reads it on the client. */
 	struct FRepData
 	{
 		void Serialize(FArchive& Ar);
@@ -59,13 +62,17 @@ protected:
 		int32 AdaptiveGridTileCount = 0;
 		int32 AdaptiveBuiltCount = 0;
 		int32 AdaptiveNotBuiltCount = 0;
-		int32 AdaptiveFrontierCount = 0;
 		int32 AdaptivePendingCount = 0;
 		int32 AdaptiveBuildingCount = 0;
 		int32 AdaptiveActiveCount = 0;
 		int32 AdaptivePassiveCount = 0;
 		int32 AdaptiveDeferredDirtyCount = 0;
-		int32 AdaptiveInitialScanCursor = 0;
+		int32 AdaptiveReleasesLastRefreshInterval = 0;
+		int32 AdaptiveLastComparedCandidateSignificance = -1;
+		int32 AdaptiveLastComparedHeldSignificance = -1;
+		int32 AdaptiveCoverageSignificanceMargin = 0;
+		int32 AdaptiveCoverageTickCount = 0;
+		int32 AdaptiveStoppedAtComparisonTickCount = 0;
 
 		// Runtime dtNavMesh memory, in bytes, and pool occupancy in layer slots (only valid when bHasMemoryStats is set).
 		uint64 NavMeshPoolBytes = 0;
@@ -83,7 +90,6 @@ protected:
 		bool bIsNavDataRebuildingSuspended = false;
 		bool bHasAdaptiveStats = false;
 		bool bAdaptivePreserveTiles = false;
-		bool bAdaptiveInitialScanComplete = false;
 		bool bHasMemoryStats = false;
 	};
 

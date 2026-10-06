@@ -968,6 +968,7 @@ dtNavMesh::dtNavMesh() :
 	m_tileWidth(0),
 	m_tileHeight(0),
 	m_maxTiles(0),
+	m_tileCount(0), //@UE
 	m_tileLutSize(0),
 	m_tileLutMask(0),
 	m_posLookup(0),
@@ -1039,6 +1040,7 @@ dtStatus dtNavMesh::init(const dtNavMeshParams* params)
 	memset((void*)m_tiles, 0, sizeof(dtMeshTile)*m_maxTiles);
 	memset(m_posLookup, 0, sizeof(dtMeshTile*)*m_tileLutSize);
 	m_nextFree = 0;
+	m_tileCount = 0; //@UE
 	for (int i = m_maxTiles-1; i >= 0; --i)
 	{
 		m_tiles[i].salt = DT_SALT_BASE;
@@ -1996,6 +1998,7 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 	// Make sure we could allocate a tile.
 	if (!tile)
 		return DT_FAILURE | DT_OUT_OF_MEMORY;
+	m_tileCount++;
 	
 	// Insert tile into the position lut.
 	int h = computeTileHash(header->x, header->y, m_tileLutMask);
@@ -2510,6 +2513,13 @@ int dtNavMesh::getMaxTiles() const
 	return m_maxTiles;
 }
 
+//@UE BEGIN
+int dtNavMesh::getTileCount() const
+{
+	return m_tileCount;
+}
+//@UE END
+
 dtMeshTile* dtNavMesh::getTile(int i)
 {
 	return &m_tiles[i];
@@ -2707,6 +2717,7 @@ dtStatus dtNavMesh::removeTile(dtTileRef ref, unsigned char** data, int* dataSiz
 	// Add to free list.
 	tile->next = m_nextFree;
 	m_nextFree = tile;
+	m_tileCount--; //@UE
 
 	return DT_SUCCESS;
 }

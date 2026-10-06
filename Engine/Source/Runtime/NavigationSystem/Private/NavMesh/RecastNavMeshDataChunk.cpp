@@ -236,7 +236,10 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 			{
 				if (TileData.TileRawData->RawData == nullptr)
 				{
-					UE_LOGF(LogNavigation, Warning, "Null rawdata. This can be caused by the reuse of unloaded sublevels. 'LevelStreaming.ShouldReuseUnloadedButStillAroundLevels 0' can be used until this gets fixed.");
+					UE_LOGF(LogNavigation, Warning
+						, "Null rawdata for tile (%d,%d): this chunk object attached before and did not get its data back, after a reuse of an"
+						  " unloaded sublevel ('LevelStreaming.ShouldReuseUnloadedButStillAroundLevels 0' avoids it) or a headroom release;"
+						  " the coord is rebuilt from geometry.", TileData.OriginalX, TileData.OriginalY);
 					continue;
 				}
 				
@@ -298,9 +301,9 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 					ActiveTiles->FindOrAdd(FIntPoint(TileData.X, TileData.Y));
 				}
 				
-				// Tiles in a URecastNavMeshDataChunk are always prebaked (serialized during cook);
-				// invoker-built tiles are transient and never reach this path. Register as existing
-				// so the tile is preserved when no invoker covers it (bPreserveTilesOutsideInvokerRadius).
+				// Held like any built tile: kept when no invoker covers it (bPreserveTilesOutsideInvokerRadius) and released for pool headroom
+				// when least significant. A release frees the bytes this chunk hands to the mesh below, so the entry stays bAttached with no data
+				// until DetachTiles; a reused chunk object then skips the tile at the RawData check above, and the coord is rebuilt from geometry.
 				NavMesh.RegisterExistingTile(FIntPoint(TileData.X, TileData.Y));
 
 				// Pre-built tile is now attached/processed.
@@ -308,7 +311,8 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 
 				if (bKeepCopyOfData == false)
 				{
-					// We don't own tile data anymore it will be released by recast navmesh 
+					// The mesh owns the bytes from here (DT_TILE_FREE_DATA); DetachTiles takes them back, a headroom release frees them.
+					// @todo Hand released bytes back to the owning chunk (needs a coord-to-chunk lookup) so a reused level re-attaches the bake.
 					TileData.TileDataSize = 0;
 					TileData.TileRawData->RawData = nullptr;
 				}
@@ -426,7 +430,8 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 
 					if (bTakeDataOwnership)
 					{
-						// Remove tile from navmesh and take ownership of tile raw data
+						// Remove the tile at this entry's index and take its bytes. After a headroom release it may be a tile the generator rebuilt;
+						// its bytes become this chunk's data from now on.
 						DetourNavMesh->removeTile(TileRef, &TileData.TileRawData->RawData, &TileData.TileDataSize);
 					}
 					else

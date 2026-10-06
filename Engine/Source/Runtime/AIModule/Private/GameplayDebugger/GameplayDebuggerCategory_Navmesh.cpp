@@ -111,8 +111,7 @@ void FGameplayDebuggerCategory_Navmesh::FRepData::Serialize(FArchive& Ar)
 		((bReferenceTooFarFromNavData	? 1 : 0) << 3) |
 		((bHasAdaptiveStats				? 1 : 0) << 4) |
 		((bAdaptivePreserveTiles		? 1 : 0) << 5) |
-		((bAdaptiveInitialScanComplete	? 1 : 0) << 6) |
-		((bHasMemoryStats				? 1 : 0) << 7);
+		((bHasMemoryStats				? 1 : 0) << 6);
 
 	Ar << Flags;
 
@@ -122,8 +121,7 @@ void FGameplayDebuggerCategory_Navmesh::FRepData::Serialize(FArchive& Ar)
 	bReferenceTooFarFromNavData = (Flags & (1 << 3)) != 0;
 	bHasAdaptiveStats			= (Flags & (1 << 4)) != 0;
 	bAdaptivePreserveTiles		= (Flags & (1 << 5)) != 0;
-	bAdaptiveInitialScanComplete = (Flags & (1 << 6)) != 0;
-	bHasMemoryStats				= (Flags & (1 << 7)) != 0;
+	bHasMemoryStats				= (Flags & (1 << 6)) != 0;
 
 	// Stat counts are only meaningful when progressive build is on.
 	if (bHasAdaptiveStats)
@@ -131,13 +129,17 @@ void FGameplayDebuggerCategory_Navmesh::FRepData::Serialize(FArchive& Ar)
 		Ar << AdaptiveGridTileCount;
 		Ar << AdaptiveBuiltCount;
 		Ar << AdaptiveNotBuiltCount;
-		Ar << AdaptiveFrontierCount;
 		Ar << AdaptivePendingCount;
 		Ar << AdaptiveBuildingCount;
 		Ar << AdaptiveActiveCount;
 		Ar << AdaptivePassiveCount;
 		Ar << AdaptiveDeferredDirtyCount;
-		Ar << AdaptiveInitialScanCursor;
+		Ar << AdaptiveReleasesLastRefreshInterval;
+		Ar << AdaptiveLastComparedCandidateSignificance;
+		Ar << AdaptiveLastComparedHeldSignificance;
+		Ar << AdaptiveCoverageSignificanceMargin;
+		Ar << AdaptiveCoverageTickCount;
+		Ar << AdaptiveStoppedAtComparisonTickCount;
 	}
 
 	// Memory numbers are only present when the navmesh has a runtime Detour mesh.
@@ -290,15 +292,18 @@ void FGameplayDebuggerCategory_Navmesh::CollectData(APlayerController* OwnerPC, 
 				DataPack.AdaptiveGridTileCount = AdaptiveStats.GridTileCount;
 				DataPack.AdaptiveBuiltCount = AdaptiveStats.BuiltCount;
 				DataPack.AdaptiveNotBuiltCount = AdaptiveStats.NotBuiltCount;
-				DataPack.AdaptiveFrontierCount = AdaptiveStats.FrontierCount;
 				DataPack.AdaptivePendingCount = AdaptiveStats.PendingCount;
 				DataPack.AdaptiveBuildingCount = AdaptiveStats.BuildingCount;
 				DataPack.AdaptiveActiveCount = AdaptiveStats.ActiveCount;
 				DataPack.AdaptivePassiveCount = AdaptiveStats.PassiveCount;
 				DataPack.AdaptiveDeferredDirtyCount = AdaptiveStats.DeferredDirtyCount;
-				DataPack.AdaptiveInitialScanCursor = AdaptiveStats.InitialScanCursor;
+				DataPack.AdaptiveReleasesLastRefreshInterval = AdaptiveStats.ReleasesLastRefreshInterval;
+				DataPack.AdaptiveLastComparedCandidateSignificance = AdaptiveStats.LastComparedCandidateSignificance;
+				DataPack.AdaptiveLastComparedHeldSignificance = AdaptiveStats.LastComparedHeldSignificance;
+				DataPack.AdaptiveCoverageSignificanceMargin = AdaptiveStats.CoverageSignificanceMargin;
+				DataPack.AdaptiveCoverageTickCount = AdaptiveStats.CoverageTickCount;
+				DataPack.AdaptiveStoppedAtComparisonTickCount = AdaptiveStats.StoppedAtComparisonTickCount;
 				DataPack.bAdaptivePreserveTiles = AdaptiveStats.bPreserveTiles;
-				DataPack.bAdaptiveInitialScanComplete = AdaptiveStats.bInitialScanComplete;
 			}
 		}
 #endif // WITH_RECAST
@@ -472,29 +477,32 @@ void FGameplayDebuggerCategory_Navmesh::DrawAdaptiveBuildStats(FGameplayDebugger
 	CanvasContext.Printf(TEXT("\n{green}Progressive build: ON{white}  (grid %d tiles)"), DataPack.AdaptiveGridTileCount);
 	CanvasContext.Printf(TEXT("Built: {green}%d{white}  (%.1f%% coverage)   NotBuilt: %d"), DataPack.AdaptiveBuiltCount, CoveragePercent,
 		DataPack.AdaptiveNotBuiltCount);
-	CanvasContext.Printf(TEXT("Frontier: {yellow}%d{white}   Pending: {orange}%d{white}   Building: {red}%d{white} (submitted tasks)"),
-		DataPack.AdaptiveFrontierCount, DataPack.AdaptivePendingCount, DataPack.AdaptiveBuildingCount);
+	CanvasContext.Printf(TEXT("Pending: {orange}%d{white}   Building: {red}%d{white} (submitted tasks)")
+		, DataPack.AdaptivePendingCount, DataPack.AdaptiveBuildingCount);
 
 	if (DataPack.bAdaptivePreserveTiles)
 	{
 		CanvasContext.Printf(TEXT("Active: {blue}%d{white}   Passive: {cyan}%d{white}   Deferred-dirty: {magenta}%d"),
 			DataPack.AdaptiveActiveCount, DataPack.AdaptivePassiveCount, DataPack.AdaptiveDeferredDirtyCount);
+
+		// Releasing held tiles and the coverage comparison only run with preserved tiles. The count covers the last significance refresh
+		// interval. -1 on both sides means no comparison has happened yet; -1 on the held side alone means the pass found no removable held
+		// tile or the navmesh refused a removal.
+		CanvasContext.Printf(TEXT("Released: {yellow}%d{white} last interval   last compared: candidate %d vs held %d, margin %d")
+			, DataPack.AdaptiveReleasesLastRefreshInterval, DataPack.AdaptiveLastComparedCandidateSignificance
+			, DataPack.AdaptiveLastComparedHeldSignificance, DataPack.AdaptiveCoverageSignificanceMargin);
+
+		const float StoppedPercent = DataPack.AdaptiveCoverageTickCount > 0
+			? (100.f * DataPack.AdaptiveStoppedAtComparisonTickCount / DataPack.AdaptiveCoverageTickCount) : 0.f;
+		CanvasContext.Printf(TEXT("Coverage: stopped at the comparison %d / %d ticks (%.0f%%)")
+			, DataPack.AdaptiveStoppedAtComparisonTickCount, DataPack.AdaptiveCoverageTickCount, StoppedPercent);
 	}
 	else
 	{
 		CanvasContext.Printf(TEXT("Active: {blue}%d{white}   Preserve tiles: OFF (no passive tiles)"), DataPack.AdaptiveActiveCount);
 	}
 
-	if (DataPack.bAdaptiveInitialScanComplete)
-	{
-		CanvasContext.Printf(TEXT("Initial scan: {green}complete"));
-	}
-	else
-	{
-		CanvasContext.Printf(TEXT("Initial scan: {yellow}running{white} (cursor %d / %d)"), DataPack.AdaptiveInitialScanCursor, DataPack.AdaptiveGridTileCount);
-	}
-
-	// Single stacked coverage bar: built | building | pending | frontier | notbuilt.
+	// Single stacked coverage bar: built | building | pending | notbuilt.
 	if (TrackedTiles > 0)
 	{
 		static constexpr int32 BarWidth = 40;
@@ -511,16 +519,14 @@ void FGameplayDebuggerCategory_Navmesh::DrawAdaptiveBuildStats(FGameplayDebugger
 		const int32 BuiltSeg = Segment(DataPack.AdaptiveBuiltCount);
 		const int32 BuildingSeg = Segment(DataPack.AdaptiveBuildingCount);
 		const int32 PendingSeg = Segment(DataPack.AdaptivePendingCount);
-		const int32 FrontierSeg = Segment(DataPack.AdaptiveFrontierCount);
 		// NotBuilt and rounding slack fill whatever space is left.
 		const int32 NotBuiltSeg = Remaining;
 
-		CanvasContext.Printf(TEXT("[{green}%s{red}%s{orange}%s{yellow}%s{grey}%s{white}]"),
-			*FString::ChrN(BuiltSeg, TEXT('#')),
-			*FString::ChrN(BuildingSeg, TEXT('#')),
-			*FString::ChrN(PendingSeg, TEXT('#')),
-			*FString::ChrN(FrontierSeg, TEXT('#')),
-			*FString::ChrN(NotBuiltSeg, TEXT('.')));
+		CanvasContext.Printf(TEXT("[{green}%s{red}%s{orange}%s{grey}%s{white}]")
+			, *FString::ChrN(BuiltSeg, TEXT('#'))
+			, *FString::ChrN(BuildingSeg, TEXT('#'))
+			, *FString::ChrN(PendingSeg, TEXT('#'))
+			, *FString::ChrN(NotBuiltSeg, TEXT('.')));
 	}
 }
 
