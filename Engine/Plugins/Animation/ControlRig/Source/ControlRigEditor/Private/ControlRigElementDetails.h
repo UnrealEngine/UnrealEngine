@@ -564,6 +564,24 @@ public:
 		return A == B;
 	}
 
+	// returns true if the slider for a single value control should be bounded by the given limit
+	static bool IsLimitEnabled(const URigHierarchy* InHierarchy, const FRigElementKey& InKey, ERigControlValueType InValueType, ERigControlValueType InLimitType)
+	{
+		if(InValueType != ERigControlValueType::Current && InValueType != ERigControlValueType::Initial)
+		{
+			return false;
+		}
+		if(const FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InKey))
+		{
+			const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+			if(ControlElementSettings.LimitEnabled.Num() == 1)
+			{
+				return ControlElementSettings.LimitEnabled[0].GetForValueType(InLimitType);
+			}
+		}
+		return false;
+	}
+
 private:
 
 	template<typename T>
@@ -645,8 +663,12 @@ private:
 					return FirstValue.GetValue() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				});
 
+			// the spin box only evaluates whether it has a slider range on construction,
+			// so the row has to be rebuilt when a limit is toggled
+			const TWeakPtr<IPropertyUtilities> WeakPropertyUtilities = CategoryBuilder.GetParentLayout().GetPropertyUtilities().ToWeakPtr();
+
 			OnToggleChanged = FOnCheckStateChanged::CreateLambda(
-				[ValueType, Keys, HierarchyToChange](ECheckBoxState InValue)
+				[ValueType, Keys, HierarchyToChange, WeakPropertyUtilities](ECheckBoxState InValue)
 				{
 					if(InValue == ECheckBoxState::Undetermined)
 					{
@@ -666,6 +688,11 @@ private:
 								HierarchyToChange->SetElementControlSettings(ControlElement, ControlElementSettings, true, true, true);
 							}
 						}
+					}
+
+					if(const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
+					{
+						PropertyUtilities->ForceRefresh();
 					}
 				});
 		}
@@ -727,7 +754,9 @@ private:
 	        .Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
 	        .AllowSpin(ValueType == ERigControlValueType::Current || ValueType == ERigControlValueType::Initial)
 	        .LinearDeltaSensitivity(1)
-			.Delta(0.01f)
+			.Delta(std::is_integral_v<T> ? T(1) : T(0.01))
+			.MinValue(TOptional<T>())
+			.MaxValue(TOptional<T>())
 	        .Value_Lambda([ValueType, Keys, Hierarchy]() -> TOptional<T>
 	        {
 		        const T FirstValue = Hierarchy->GetControlValue<T>(Keys[0], ValueType);
@@ -780,7 +809,7 @@ private:
 			})
 			.MinSliderValue_Lambda([ValueType, Keys, Hierarchy]() -> TOptional<T>
 			 {
-				 if(ValueType == ERigControlValueType::Current || ValueType == ERigControlValueType::Initial)
+				 if(IsLimitEnabled(Hierarchy, Keys[0], ValueType, ERigControlValueType::Minimum))
 				 {
 			 		return Hierarchy->GetControlValue<T>(Keys[0], ERigControlValueType::Minimum);
 				 }
@@ -788,7 +817,7 @@ private:
 			 })
 			 .MaxSliderValue_Lambda([ValueType, Keys, Hierarchy]() -> TOptional<T>
 			 {
-		 		if(ValueType == ERigControlValueType::Current || ValueType == ERigControlValueType::Initial)
+		 		if(IsLimitEnabled(Hierarchy, Keys[0], ValueType, ERigControlValueType::Maximum))
 		 		{
 					 return Hierarchy->GetControlValue<T>(Keys[0], ERigControlValueType::Maximum);
 				 }
