@@ -115,6 +115,7 @@ private:
 
 	/** Starts to track an unsaved package.*/
 	void StartTrackingDirtyPackage(const UPackage* Package);
+	void StartTrackingDirtyPackage(const UPackage* Package, const FString& PackagePathname);
 
 	/** Stops tracking the specified unsaved package if the package was previously tracked. */
 	void StopTrackingDirtyPackage(const FString& PackagePathname);
@@ -136,6 +137,7 @@ private:
 
 	/** Whether the specified package should be tracked. */
 	bool ShouldTrackDirtyPackage(const UPackage* Package);
+	bool ShouldTrackDirtyPackage(const UPackage* Package, const FString& PackagePathname);
 
 	/** Queues a TEDS update to be flushed on next tick. */
 	void QueueTedsUpdate(const FString& PackagePathname, bool bIsDirty);

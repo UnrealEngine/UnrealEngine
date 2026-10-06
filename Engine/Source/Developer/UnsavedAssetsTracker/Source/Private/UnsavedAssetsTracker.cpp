@@ -97,18 +97,23 @@ FString GetHumanFriendlyAssetName(const UPackage* Package)
 	return AssetName.ToString();
 }
 
-bool IsPackageMeantToBeSaved(const UPackage* Package)
+bool IsPackageMeantToBeSaved(const UPackage* Package, const FString& PackagePathname)
 {
 	// Ignore the packages that aren't meant to be persistent.
 	if (Package->HasAnyFlags(RF_Transient) ||
 		Package->HasAnyPackageFlags(PKG_CompiledIn) ||
 		Package->HasAnyPackageFlags(PKG_PlayInEditor) ||
 		Package == GetTransientPackage() ||
-		FPackageName::IsMemoryPackage(Package->GetPathName()))
+		FPackageName::IsMemoryPackage(PackagePathname))
 	{
 		return false;
 	}
 	return true;
+}
+
+bool IsPackageMeantToBeSaved(const UPackage* Package)
+{
+	return IsPackageMeantToBeSaved(Package, Package->GetPathName());
 }
 
 bool HasPackageWritePermissions(const UPackage* Package)
@@ -258,14 +263,14 @@ TMap<FString, FString> FUnsavedAssetsTracker::GetWarnings() const
 	return Warnings;
 }
 
-bool FUnsavedAssetsTracker::ShouldTrackDirtyPackage(const UPackage* Package)
+bool FUnsavedAssetsTracker::ShouldTrackDirtyPackage(const UPackage* Package, const FString& PackagePathname)
 {
 	// Ignore the packages that aren't meant to be persistent.
-	if (!IsPackageMeantToBeSaved(Package))
+	if (!IsPackageMeantToBeSaved(Package, PackagePathname))
 	{
 		return false;
 	}
-	else if (FPackageName::IsTempPackage(Package->GetPathName()))
+	else if (FPackageName::IsTempPackage(PackagePathname))
 	{
 		// When working on an 'Untitled' map, the map is in a temp packages until saved. For a OFPA map,
 		// added actors to the temp map are counted dirty, but when saving, the engine only propose to save
@@ -278,18 +283,24 @@ bool FUnsavedAssetsTracker::ShouldTrackDirtyPackage(const UPackage* Package)
 	return true;
 }
 
+bool FUnsavedAssetsTracker::ShouldTrackDirtyPackage(const UPackage* Package)
+{
+	return ShouldTrackDirtyPackage(Package, Package->GetPathName());
+}
+
 void FUnsavedAssetsTracker::OnPackageMarkedDirty(UPackage* Package, bool bWasDirty)
 {
-	if (ShouldTrackDirtyPackage(Package))
+	const FString PackagePathname = Package->GetPathName();
+	if (ShouldTrackDirtyPackage(Package, PackagePathname))
 	{
 		if (IsInGameThread())
 		{
-			StartTrackingDirtyPackage(Package);
+			StartTrackingDirtyPackage(Package, PackagePathname);
 		}
 		else
 		{
 			FScopeLock Lock(&DirtyNotificationLock);
-			DirtyPackageEventsReportedOnBackgroundThread.Emplace(Package->GetPathName(), Package);
+			DirtyPackageEventsReportedOnBackgroundThread.Emplace(PackagePathname, Package);
 		}
 	}
 }
@@ -418,9 +429,13 @@ void FUnsavedAssetsTracker::OnMapChanged(UWorld* InWorld, EMapChangeType InMapCh
 
 void FUnsavedAssetsTracker::StartTrackingDirtyPackage(const UPackage* Package)
 {
+	StartTrackingDirtyPackage(Package, Package->GetPathName());
+}
+
+void FUnsavedAssetsTracker::StartTrackingDirtyPackage(const UPackage* Package, const FString& PackagePathname)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FUnsavedAssetsTracker::StartTrackingDirtyPackage);
 
-	FString PackagePathname = Package->GetPathName();
 	if (UnsavedPackages.Contains(PackagePathname))
 	{
 		return; // Early out if the package is already tracked.
