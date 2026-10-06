@@ -161,7 +161,7 @@ export type IssueNavInfo = { issueKey?: string, selectedKeys?: string[] };
 export const issueNavInfoKey = 'issueNavInfo';
 
 // global (not per-test), sticky across mounts, never auto-cleared
-type IssueFilterState = { values: Map<string, Set<string>>, text: Map<string, string> };
+type IssueFilterState = { values: Map<string, Set<string>>, text: Map<string, string>, showResolved?: boolean };
 export const issueFilterStateKey = 'issueFilterState';
 
 // single registry driving filter state, matching and UI; add new filters here only
@@ -176,6 +176,8 @@ export type IssueFilterDef = {
     pinnedValue?: (ctx: TestIssueContext) => string | undefined;
     // allValues lets a def disambiguate clashes (same stream name in two projects)
     displayValue?: (value: string, allValues: string[]) => string;
+    // option tooltip, defaults to the display value
+    tooltipValue?: (value: string) => string | undefined;
 };
 
 export const issueFilterDefs: IssueFilterDef[] = [
@@ -193,7 +195,12 @@ export const issueFilterDefs: IssueFilterDef[] = [
             const clashes = allIds.some(other => other !== id && (projectStore.streamById(other)?.name ?? other) === name);
             if (!clashes) return name;
             const projectName = projectStore.streamById(id)?.project?.name;
-            return projectName ? `${projectName}: ${name}` : name;
+            return projectName ? `${projectName} - ${name}` : name;
+        },
+        tooltipValue: (id) => {
+            const stream = projectStore.streamById(id);
+            const name = stream?.name ?? id;
+            return stream?.project?.name ? `${stream.project.name} - ${name}` : name;
         }
     },
 ];
@@ -209,6 +216,7 @@ export class TestIssueContext extends PollBase {
         const saved = userNavData.getData(issueFilterStateKey) as IssueFilterState | undefined;
         this._filterValues = new Map(Array.from(saved?.values ?? [], ([id, values]) => [id, new Set(values)]));
         this._filterText = new Map(saved?.text ?? []);
+        this._showResolved = !!saved?.showResolved;
         makeObservable(this);
         this.init();
     }
@@ -352,7 +360,7 @@ export class TestIssueContext extends PollBase {
         // fetch none failing outcomes
         testIssueHandler.queryLatestOutcomes(streams, phases).then(() => {
             if (isCancelled()) return;
-            // scan all the latest results from related phases. And look for fingerprints or skipped outcome
+            // scan the current stream's latest results from related phases. And look for fingerprints or skipped outcome
             let possiblyReproduced = false;
             const sum = new TestPhaseOutcomeResult();
             this.walkAllLatestPhaseOutcomes((chain, entry) => {
@@ -363,7 +371,7 @@ export class TestIssueContext extends PollBase {
                 } else if (entry.outcome === TestPhaseOutcome.Skipped || entry.outcome === TestPhaseOutcome.Success) {
                     sum.add(entry.outcome, chain.meta);
                 }
-            }, phases.map(p => p.id));
+            }, phases.map(p => p.id), this.stream);
             if (!possiblyReproduced && sum.outcome !== TestPhaseOutcome.Unknown) onResult(sum);
         });
     }
@@ -806,9 +814,34 @@ export class TestIssueContext extends PollBase {
         return this.allIssues.filter(i => this.getIssueMetadata(i).some(m => m.isMatch(sidebarMeta)));
     }
 
+    // stale known issue whose related phases all latest-succeeded (Skipped doesn't count)
+    isIssueResolved(issue: TestIssueType): boolean {
+        if (!issue.isProxy || !issue.phases?.length) return false;
+        // session updates change the phase count, outcomes are partial while pending
+        const version = testIssueHandler.outcomesVersion;
+        const hit = this._issueResolvedCache.get(issue);
+        if (hit && hit.updated === issue.updated && hit.version === version && hit.contextUpdated === this.updated) return hit.value;
+        const value = this.computeIssueResolved(issue);
+        if (!this.outcomesPending) this._issueResolvedCache.set(issue, { updated: issue.updated, version, contextUpdated: this.updated, value });
+        return value;
+    }
+
+    private computeIssueResolved(issue: TestIssueType): boolean {
+        if (this.getPhaseCount(issue)) return false;
+        let seen = false;
+        let resolved = true;
+        this.walkAllLatestPhaseOutcomes((_, entry) => {
+            // Unknown is a no-result placeholder
+            if (!entry.isCurrent || entry.outcome === TestPhaseOutcome.Unknown) return;
+            seen = true;
+            if (entry.outcome !== TestPhaseOutcome.Success || !!entry.errorFingerprint) resolved = false;
+        }, this.getExpectedPhaseRefs(issue).map(p => p.id), this.stream);
+        return seen && resolved;
+    }
+
     get filteredIssues(): TestIssueType[] {
         const pending = this.outcomesPending;
-        return this.sidebarScopedIssues.filter(issue => issueFilterDefs.every(def => {
+        return this.sidebarScopedIssues.filter(issue => (pending || this._showResolved || !this.isIssueResolved(issue)) && issueFilterDefs.every(def => {
             if (pending && def.needsOutcomes) return true;
             const values = def.getValues(issue, this);
             if (def.kind === 'text') {
@@ -832,11 +865,18 @@ export class TestIssueContext extends PollBase {
         this.saveFilterState();
         this.setUpdated();
     }
+    get showResolved() { return this._showResolved }
+    setShowResolved(value: boolean) {
+        this._showResolved = value;
+        this.saveFilterState();
+        this.setUpdated();
+    }
     getFilterValues(filterId: string): Set<string> { return this._filterValues.get(filterId) ?? new Set(); }
     getFilterText(filterId: string): string { return this._filterText.get(filterId) ?? ''; }
     clearFilters() {
         this._filterValues.clear();
         this._filterText.clear();
+        this._showResolved = false;
         this.saveFilterState();
         this.setUpdated();
     }
@@ -844,10 +884,10 @@ export class TestIssueContext extends PollBase {
     // in-memory only: kept across navigation, lost on full refresh
     private saveFilterState() {
         const values = new Map(Array.from(this._filterValues, ([id, v]) => [id, new Set(v)] as [string, Set<string>]));
-        userNavData.setData(issueFilterStateKey, { values, text: new Map(this._filterText) });
+        userNavData.setData(issueFilterStateKey, { values, text: new Map(this._filterText), showResolved: this._showResolved });
     }
     get hasActiveFilters() {
-        return this._filterValues.values().some(s => s.size > 0) || this._filterText.values().some(t => !!t.trim());
+        return this._showResolved || this._filterValues.values().some(s => s.size > 0) || this._filterText.values().some(t => !!t.trim());
     }
     get isKnownIssuesLoaded() { return !!this._knownIssues }
     get duplicateIssueGroups(): TestIssueProxy[][] {
@@ -957,12 +997,14 @@ export class TestIssueContext extends PollBase {
     private _knownIssues?: TestIssueProxy[];
     private _filterValues: Map<string, Set<string>>;
     private _filterText: Map<string, string>;
+    private _showResolved: boolean;
     private _prefetchedTokens = new Set<string>();
     private _failedTokens = new Set<string>();
     private _retryEpoch = 0;
     private _pendingCache?: { key: string, value: boolean };
     private _issueMetaCache = new Map<TestIssueType, { updated: number, version: number, value: MetadataRef[] }>();
     private _issueStreamCache = new Map<TestIssueType, { updated: number, version: number, value: string[] }>();
+    private _issueResolvedCache = new Map<TestIssueType, { updated: number, version: number, contextUpdated: number, value: boolean }>();
     private _onFilterChangeCallback?: (testId: string, filters: string[]) => void;
     private _onDismissCallback?: () => void;
 

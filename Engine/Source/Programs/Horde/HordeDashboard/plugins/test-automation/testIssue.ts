@@ -476,6 +476,7 @@ class TestIssueHandler implements ITestIssueData {
                                 this._fetchedPhaseOutcomes.set(phase.id, (cached ?? []).concat(chain));
                             }
                         });
+                        this.setOutcomesArrived();
                     })().finally(() => phasesToFetched.forEach(p => this._outcomeFetchesPending.delete(key(p))));
                     phasesToFetched.forEach(p => this._outcomeFetchesPending.set(key(p), fetchPromise));
                     await fetchPromise;
@@ -643,6 +644,19 @@ class TestIssueHandler implements ITestIssueData {
 
     subscribeToQueryPhaseOutcomesLoading() {
         if (this.queryPhaseOutcomesLoading) { }
+    }
+
+    // bumped per stored batch of outcomes, so readers can update before the whole query ends
+    @observable
+    outcomesArrived: number = 0;
+
+    @action
+    private setOutcomesArrived() {
+        this.outcomesArrived++;
+    }
+
+    subscribeToOutcomesArrived() {
+        if (this.outcomesArrived) { }
     }
 
     @observable

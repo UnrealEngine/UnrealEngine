@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Callout, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, IButtonStyles, IconButton, IContextualMenuProps, IDetailsHeaderProps, IDetailsRowProps, IPage, IPickerItemProps, IPlainCardProps, IRenderFunction, ITag, Label, Link, List, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollToMode, SearchBox, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, TagPicker, Text, TextField, TooltipHost } from "@fluentui/react";
+import { Callout, Checkbox, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, IButtonStyles, IconButton, IContextualMenuProps, IDetailsHeaderProps, IDetailsRowProps, IPage, IPickerItemProps, IPlainCardProps, IRenderFunction, ITag, Label, Link, List, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollToMode, SearchBox, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, TagPicker, Text, TextField, TooltipHost } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MetadataRef, TestDataHandler, TestMetaStatus } from "./testData";
@@ -132,13 +132,15 @@ const TestIssueRefreshIndicator: React.FC<{ statusContext: TestIssueContext }> =
             </TooltipHost>
 });
 
-const onRenderFilterSuggestionsItem = (item: ITag) => {
+type FilterTag = ITag & { title?: string };
+
+const onRenderFilterSuggestionsItem = (item: FilterTag) => {
     return <Stack style={{height: 24, padding: 4}}>
-                <Text title={item.name} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: 300, fontSize: 12}}>{item.name}</Text>
+                <Text title={item.title ?? item.name} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: 300, fontSize: 12}}>{item.name}</Text>
             </Stack>
 }
 
-const onRenderFilterItem = (props: IPickerItemProps<ITag>) => {
+const onRenderFilterItem = (props: IPickerItemProps<FilterTag>) => {
     const item = props.item;
     return <Stack style={{ marginTop: 2, marginLeft: 3 }} key={`issue_filter_item_${item.key}`}>
                 <PrimaryButton
@@ -146,7 +148,7 @@ const onRenderFilterItem = (props: IPickerItemProps<ITag>) => {
                     styles={{label: { textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', minWidth: 0, maxWidth: 150, margin: 0, paddingLeft: 3 }}}
                     style={{ padding: 2, paddingLeft: 5, paddingRight: 5, fontSize: 12, height: "unset" }}
                     text={item.name}
-                    title={item.name}
+                    title={item.title ?? item.name}
                     onClick={props.onRemoveItem} />
             </Stack>;
 }
@@ -164,14 +166,17 @@ const IssueMultiSelectFilter: React.FC<{ def: IssueFilterDef, statusContext: Tes
     // options aren't final until outcomes are in
     const unsettled = !!def.needsOutcomes && statusContext.outcomesPending;
     const noMatch = !unsettled && selected.size > 0 && missing.length === selected.size;
-    const tags: ITag[] = useMemo(() => {
+    const tags: FilterTag[] = useMemo(() => {
         const all = missingKey ? [...values, ...missingKey.split('\n')] : values;
         const missingSet = new Set(unsettled || !missingKey ? [] : missingKey.split('\n'));
-        return all.map(v => ({ key: v, name: `${missingSet.has(v) ? "! " : ""}${def.displayValue?.(v, all) ?? v}` }));
+        return all.map(v => {
+            const prefix = missingSet.has(v) ? "! " : "";
+            return { key: v, name: `${prefix}${def.displayValue?.(v, all) ?? v}`, title: def.tooltipValue ? `${prefix}${def.tooltipValue(v)}` : undefined };
+        });
     }, [values, missingKey, unsettled, def]);
-    const selectedItems: ITag[] = tags.filter(t => selected.has(t.key as string));
+    const selectedItems: FilterTag[] = tags.filter(t => selected.has(t.key as string));
 
-    const onResolveSuggestions = useCallback((filterText: string, selectedTags?: ITag[]): ITag[] => {
+    const onResolveSuggestions = useCallback((filterText: string, selectedTags?: ITag[]): FilterTag[] => {
         const excluded = new Set((selectedTags ?? []).map(t => t.key));
         const pinned = def.pinnedValue?.(statusContext);
         const remaining = tags.filter(t => values.includes(t.key as string) && !excluded.has(t.key))
@@ -283,6 +288,13 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
                             }
                         </Stack>
                     )}
+                    <Checkbox
+                        label="Show resolved"
+                        title="Include known issues whose related phases all succeeded"
+                        styles={{ label: { fontSize: 12 } }}
+                        checked={statusContext.showResolved}
+                        onChange={(_, checked) => statusContext.setShowResolved(!!checked)}
+                    />
                 </Stack>
             </Callout>
         }
@@ -1016,23 +1028,20 @@ const onRenderStreamsCard = (props: {streams?: Set<StreamData>, project: string}
 }
 
 export const TestIssueStreams: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext }> = observer(({ issue, statusContext }) => {
-    const [streams, setStreams] = useState<MapSet<StreamData> | undefined>();
-
-    useEffect(() => {
-        if (!testIssueHandler.queryPhaseOutcomesLoading) {
-            const streamSet = new MapSet<StreamData>();
-            statusContext.getIssueStreamIds(issue).forEach(streamId => {
-                const streamData = projectStore.streamById(streamId);
-                if (!!streamData) {
-                    streamSet.get(streamData.project?.name ?? "").add(streamData);
-                }
-            });
-            setStreams(streamSet);
-        }
-    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
-
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
+    testIssueHandler.subscribeToOutcomesArrived();
     statusContext.subscribeUpdate();
+
+    const streams = useMemo(() => {
+        const streamSet = new MapSet<StreamData>();
+        statusContext.getIssueStreamIds(issue).forEach(streamId => {
+            const streamData = projectStore.streamById(streamId);
+            if (!!streamData) {
+                streamSet.get(streamData.project?.name ?? "").add(streamData);
+            }
+        });
+        return streamSet;
+    }, [testIssueHandler.outcomesArrived, testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated]);
 
     const projects = useMemo(() => Array.from(streams?.entries().map(([key, ]) => key) ?? []).sort((a, b) => a.localeCompare(b)), [streams]);
 
@@ -1044,7 +1053,7 @@ export const TestIssueStreams: React.FC<{ issue: TestIssueType, statusContext: T
     });
 
     return <Stack tokens={{childrenGap: 2}}>
-            { !testIssueHandler.queryPhaseOutcomesLoading && projects.map(p =>
+            { projects.map(p =>
                 <HoverCard key={`p-${p}`}
                     plainCardProps={DetailsCardProps({streams: streams?.get(p), project: p})}
                     type={HoverCardType.plain} cardOpenDelay={300} sticky={false} styles={{host: {width: '100%'}}}>
@@ -1059,7 +1068,7 @@ export const TestIssueStreams: React.FC<{ issue: TestIssueType, statusContext: T
                     </Stack>
                 </HoverCard>
             )}
-            { testIssueHandler.queryPhaseOutcomesLoading &&
+            { testIssueHandler.queryPhaseOutcomesLoading && !projects.length &&
                 <Spinner size={SpinnerSize.xSmall} />
             }
         </Stack>
@@ -1076,18 +1085,19 @@ export const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext:
 
     useEffect(() => {
         let cancelled = false;
-        if (!testIssueHandler.queryPhaseOutcomesLoading) {
-            const reproduced = statusContext.getIssueMetadata(issue);
-            setMetas(reproduced);
-            // not reproduced: show the worst outcome's metadata
-            if (!reproduced.length) {
-                statusContext.resolveIssueOutcome(issue, () => cancelled, r => { if (!cancelled && r.metadata.length) setMetas(r.metadata) });
-            }
+        const loading = testIssueHandler.queryPhaseOutcomesLoading;
+        const reproduced = statusContext.getIssueMetadata(issue);
+        // keep what is shown while loading until something replaces it
+        if (reproduced.length || !loading) setMetas(reproduced);
+        // not reproduced: show the worst outcome's metadata
+        if (!reproduced.length) {
+            statusContext.resolveIssueOutcome(issue, () => cancelled, r => { if (!cancelled && r.metadata.length) setMetas(r.metadata) });
         }
         return () => { cancelled = true };
-    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
+    }, [testIssueHandler.outcomesArrived, testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
 
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
+    testIssueHandler.subscribeToOutcomesArrived();
     statusContext.subscribeUpdate();
 
     const commonKeys = useMemo(() => MetadataRef.identifyCommonKeys(metas ?? []), [metas]);
@@ -1103,7 +1113,7 @@ export const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext:
     });
 
     return <>
-                { !testIssueHandler.queryPhaseOutcomesLoading &&
+                { (!testIssueHandler.queryPhaseOutcomesLoading || !!metas?.length) &&
                     <HoverCard
                         plainCardProps={DetailsCardProps}
                         type={HoverCardType.plain} cardOpenDelay={300} sticky={false} styles={{host: {width: '100%'}}}>
@@ -1114,7 +1124,7 @@ export const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext:
                         </Stack>
                     </HoverCard>
                 }
-                { testIssueHandler.queryPhaseOutcomesLoading &&
+                { testIssueHandler.queryPhaseOutcomesLoading && !metas?.length &&
                     <Spinner size={SpinnerSize.xSmall} />
                 }
             </>
